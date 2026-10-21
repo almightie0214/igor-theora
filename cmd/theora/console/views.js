@@ -559,13 +559,11 @@ export function eventChip(e) {
   const shown=e.kind==='stage_start'?stageName(e.label):(kindNames[e.label]||e.label);
   return `<span class="kind-chip kind-${tone}" title="${esc(e.kind)}">${esc(shown)}</span>`;
 }
-function quotaReset(at,now) {
- if(!dateAt(at)||Date.parse(at)<=now)return '<small class="quota-reset-time"><span>갱신 대기</span><span>—</span></small>';
- return `<small class="quota-reset-time">${timeTag(at,now)}</small>`;
-}
+// ponytail: reset time sits on the window's label row; one line per window plus the bar.
+const quotaReset=(at,now)=>`<small class="quota-reset-time">${!dateAt(at)||Date.parse(at)<=now?'갱신 대기':timeTag(at,now)}</small>`;
 export function quotaWindows(q,now=Date.now()) {
  if(q.kind==='api_key')return `<small>${esc(keyCredits(q))}</small>`;
- return (q.windows||[]).map(w=>`<div class="quota-window ${quotaTone(w)}"><div class="row"><span>${esc(w.label)}</span><strong>${Math.round(w.used_percent)}%</strong></div><progress max="100" value="${w.used_percent}"></progress>${quotaReset(w.resets_at,now)}</div>`).join('') || '<small>한도 정보 없음</small>';
+ return (q.windows||[]).map(w=>`<div class="quota-window ${quotaTone(w)}"><div class="row"><span>${esc(w.label)}</span>${quotaReset(w.resets_at,now)}<strong>${Math.round(w.used_percent)}%</strong></div><progress max="100" value="${w.used_percent}"></progress></div>`).join('') || '<small>한도 정보 없음</small>';
 }
 export function accountBadge(a) {
  const text=a.state==='active'?'사용 중':a.state==='exhausted'?(a.reason?.startsWith('credit:')?'크레딧 소진':'한도 소진'):a.state==='rejected'?'거부됨':'대기';
@@ -587,7 +585,7 @@ export function quotaCredits(value) {
 }
 export function quotaDetails(q,selected) {
  const issue=['exhausted','rejected'].includes(q.state)?accountBadge({...q,reason:quotaName(q.reason)}):'';
- return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><strong class="quota-name">${q.rank}. ${esc(quotaName(q.name,q.key)||'계정 '+q.rank)}</strong>${issue}${!q.connected?'<small class="warning">연결 안 됨 · <a href="/settings/accounts">계정 연결 설정</a></small>':''}${q.kind==='api_key'?'':`<small class="quota-meta">플랜 ${esc(quotaName(q.plan)||'—')}${q.provider==='codex'?' · credits '+esc(quotaCredits(q.credits)):''}</small>`}${quotaWindows(q)}${quotaTracked(q)?`<small class="quota-observed">관측 ${timeTag(q.observed_at)}</small>${q.error?stale(q.observed_at,quotaName(q.error)):''}`:''}</div>`;
+ return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><span class="quota-head"><strong class="quota-name">${q.rank}. ${esc(quotaName(q.name,q.key)||'계정 '+q.rank)}</strong>${quotaTracked(q)?`<small class="quota-observed" data-tip="관측 시각">${timeTag(q.observed_at)}</small>`:''}</span>${issue}${!q.connected?'<small class="warning">연결 안 됨 · <a href="/settings/accounts">계정 연결 설정</a></small>':''}${q.kind==='api_key'?'':`<small class="quota-meta">${esc(quotaName(q.plan)||'플랜 —')}${q.provider==='codex'?' · credits '+esc(quotaCredits(q.credits)):''}</small>`}${quotaWindows(q)}${quotaTracked(q)&&q.error?stale(q.observed_at,quotaName(q.error)):''}</div>`;
 }
 let source = () => [];
 export const setProviderSource = fn => { source = fn; };

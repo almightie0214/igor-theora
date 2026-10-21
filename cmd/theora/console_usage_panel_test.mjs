@@ -14,7 +14,7 @@ for(const [name,want] of [['alpha@example.invalid','al***@example.invalid'],['a@
 for(const [value,want] of [[0,'0'],['0','0'],['62400.651','62,400'],[null,'—'],['','—'],['unlimited','unlimited']])assert.equal(V.quotaCredits(value),want);
 for(const at of [new Date(now-1).toISOString(),new Date(now).toISOString(),'',null,'0001-01-01T00:00:00Z','bad']) {
  const html=V.quotaWindows({windows:[{label:'5h',used_percent:12.8,resets_at:at}]},now);
- assert.match(html,/갱신 대기/);assert.match(html,/<span>—<\/span>/);assert.doesNotMatch(html,/리셋 지남|10\/15/);
+ assert.match(html,/갱신 대기/);assert.doesNotMatch(html,/리셋 지남|10\/15/);
 }
 const fresh=V.quotaWindows({windows:[{label:'5h',used_percent:12.8,resets_at:future}]},now);
 assert.ok(fresh.includes('data-tip="2026-10-16 00:12 KST"'));assert.ok(fresh.includes('tabindex="0"'));assert.ok(fresh.includes('datetime="'+future+'"'));

@@ -167,7 +167,7 @@ progress{width:100%;height:6px;accent-color:var(--accent)}
 #project-list a{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;color:var(--text)}
 #project-list a:hover{background:var(--bg-hover)}
 .avatar{width:20px;height:20px;border-radius:6px;background:var(--accent-fill);color:var(--on-accent);display:grid;place-items:center;font-size:11px;font-weight:600;flex:none}
-#quota-card{position:relative;min-width:0;flex:1}
+#quota-card{min-width:0;flex:1}
 #quota-card summary{list-style:none;display:flex;align-items:center;gap:6px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer}
 #quota-card summary::-webkit-details-marker{display:none}
 .quota-text{display:flex;align-items:center;gap:6px;min-width:0;flex:1}
@@ -178,18 +178,21 @@ progress{width:100%;height:6px;accent-color:var(--accent)}
 #quota-list .quota-account{padding:5px 6px;border-top:1px solid var(--line);cursor:pointer;min-width:0}
 #quota-list .quota-account.selected{background:var(--accent-soft)}
 #quota-list .quota-account:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
-.quota-list-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:2px 0 4px}
-.quota-list-head small{font-size:11px}
+.quota-status{position:absolute;top:6px;right:8px;display:inline-flex;color:var(--muted)}
+.quota-status.pending svg{animation:log-spin 1s linear infinite}
+.quota-head{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
 .quota-provider h3{font-size:11px;color:var(--muted);margin:4px 0 2px}
-.quota-name{display:block;font-size:12px;overflow-wrap:anywhere}
-.quota-meta,.quota-observed,.quota-balance{display:block;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.quota-name{min-width:0;font-size:12px;overflow-wrap:anywhere}
+.quota-observed{flex:none;font-size:11px;color:var(--muted)}
+.quota-meta,.quota-balance{display:block;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
 #quota-list p{margin:2px 0;font-size:11px;overflow-wrap:anywhere}
-#quota-list .quota-window{margin:4px 0}
-#quota-list .quota-window .row{font-size:11px;gap:4px}
+#quota-list .quota-window{margin:2px 0}
+#quota-list .quota-window .row{font-size:11px;gap:4px;flex-wrap:nowrap}
+#quota-list .quota-window .row span:first-child{flex:none}
+#quota-list .quota-window .row .quota-reset-time{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #quota-list .quota-window .row span{min-width:0;overflow-wrap:anywhere}
-#quota-list progress{display:block;width:100%;height:3px;margin:2px 0}
-.quota-reset-time{display:flex;justify-content:space-between;gap:4px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
-.quota-reset-time span:last-child{white-space:nowrap}
+#quota-list progress{display:block;width:100%;height:3px;margin:1px 0}
+.quota-reset-time{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--muted);display:inline-block;flex:none}
 #quota-card .dot.on{background:var(--done)}
 #workspace{margin-left:220px;height:100vh;min-height:0;display:flex;flex-direction:column;overflow:hidden}
@@ -453,7 +456,7 @@ body.collapsed .side-head{flex-direction:column}
 body.collapsed #sidebar nav a{justify-content:center;padding:0;width:28px;min-height:28px}
 body.collapsed #collapse svg{transform:scaleX(-1)}
 body.collapsed #quota-card summary{justify-content:center}
-body.collapsed #quota-list{position:absolute;left:48px;bottom:8px;width:320px;max-height:60vh;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-pop);z-index:7;padding:8px}
+body.collapsed #quota-list{position:absolute;left:0;bottom:0;width:320px;max-height:60vh;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-pop);z-index:7;padding:8px}
 .run-toggle{min-width:78px}
 #page-create,#page-tools{flex:none}
 #page-summary{font-size:12px;white-space:normal;overflow-wrap:anywhere;min-width:0}
@@ -892,7 +895,7 @@ tr.group .icon-btn.icon-btn:hover{background:var(--bg-hover)}
 tr.group .icon-btn.btn-accent,tr.group .bulk-execution .icon-btn.btn-accent{background:var(--accent-fill);color:var(--on-accent)}
 table,#counts,.count,.pager,time{font-variant-numeric:tabular-nums}
 /* Shell: one fixed toolbar; overflow remains operable in the top layer. */
-.side-bottom{margin-top:auto;display:flex;align-items:center;gap:4px;padding-top:12px}
+.side-bottom{position:relative;margin-top:auto;display:flex;align-items:center;gap:4px;padding-top:12px}
 body.collapsed .side-bottom{flex-direction:column}
 body.collapsed #sidebar nav{margin-top:auto;margin-bottom:auto}
 body.collapsed #quota-card summary{width:28px;min-height:28px;padding:0;border:0;background:transparent}

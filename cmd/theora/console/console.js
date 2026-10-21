@@ -838,10 +838,10 @@ function quotas() {
  const summary=`<i class="dot ${q.connected?'on':''}"></i><span class="quota-text"><span class="quota-who">${V.esc(V.providerName(q.provider))} · ${V.esc(V.quotaName(q.name,q.key)||'계정 '+q.rank)}</span>${pct}${q.error||state.quotaReadError?V.stale(q.observed_at,q.error||state.quotaReadError):''}</span>`;
  const node=$('quota-menu').querySelector('summary');
  if(node.innerHTML!==summary)node.innerHTML=summary;
- const status=state.snapshot.engine.state==='stopped'?'엔진 정지':state.quotaPending?'조회 중…':state.quotaError;
+ const pending=state.snapshot.engine.state!=='stopped'&&state.quotaPending, status=state.snapshot.engine.state==='stopped'?'엔진 정지':pending?'조회 중…':state.quotaError;
  const shown=state.quotas.map(row=>({...row,error:row.error||state.quotaReadError}));
  const groups=[...new Set(shown.map(row=>row.provider))].map(provider=>`<section class="quota-provider"><h3>${V.esc(V.providerName(provider))}</h3>${shown.filter(row=>row.provider===provider).sort((a,b)=>a.rank-b.rank).map(row=>V.quotaDetails(row,q.key)).join('')}</section>`).join('');
- const html=`<div class="quota-list-head"><strong>사용현황${state.snapshot.project?.name?' · '+V.esc(state.snapshot.project.name):''}</strong>${status?`<small role="status">${V.esc(status)}</small>`:''}</div>${groups}${V.judgeLine(state.snapshot.judge)}`;
+ const html=`${status?`<span class="quota-status ${pending?'pending':''}" role="status" tabindex="0" aria-label="${V.esc(status)}" data-tip="${V.esc(status)}">${pending?V.icons.refresh:V.icons.alert}</span>`:''}${groups}${V.judgeLine(state.snapshot.judge)}`;
  if (html===state.quotaHTML) return;
  const scrollTop=$('quota-list').scrollTop||0;
  const focusKey=document.activeElement?.closest('[data-quota]')?.dataset.quota, focusLink=document.activeElement?.closest('a')?.getAttribute('href');
