@@ -18,6 +18,54 @@ import (
 	"time"
 )
 
+// caseConsoleWriteSourceBoundary covers the paths that never change one
+// project: they reject a foreign source with 400 and still accept the
+// console's own source.
+func caseConsoleWriteSourceBoundary(t *testing.T) {
+	a, _ := executionTestProject(t)
+	b, _ := executionTestProject(t)
+	home := filepath.Join(a, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
+	sa, err := store.Open(filepath.Join(a, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sa.Close() })
+	signals := newConsoleSignals()
+	c := newConsoleControl(context.Background(), a, "", signals)
+	h := uiHandlerControl(sa, a, "127.0.0.1:1234", "", signals, c)
+	sources := consoleProjectSources(a).Sources
+	foreign, current := sources[1].ID, sources[0].ID
+	target, err := json.Marshal(filepath.Join(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/settings/limits", "/project/add"} {
+		body := `{"path":` + string(target) + `}`
+		if path == "/settings/limits" {
+			body = `{"max_parallel_tasks":3}`
+		}
+		if out := projectRequest(h, "POST", path+"?project="+foreign, "application/json", body); out.Code != 400 || strings.Contains(out.Body.String(), "max_parallel_tasks") || strings.Contains(out.Body.String(), "repository") {
+			t.Fatal(path, "foreign source was accepted past the boundary", out.Code, out.Body)
+		}
+		if out := projectRequest(h, "POST", path+"?project="+foreign+"&project="+foreign, "application/json", body); out.Code != 400 {
+			t.Fatal(path, "repeated source", out.Code, out.Body)
+		}
+	}
+	// The configuration path rejects an unknown source and accepts its own.
+	if out := projectRequest(h, "POST", "/settings/limits?project="+strings.Repeat("0", 64), "application/json", `{"max_parallel_tasks":3}`); out.Code != 400 {
+		t.Fatal("unknown source", out.Code, out.Body)
+	}
+	if out := projectRequest(h, "POST", "/settings/limits?project="+current+"&days=7", "application/json", `{"max_parallel_tasks":3}`); out.Code != 400 {
+		t.Fatal("extra query", out.Code, out.Body)
+	}
+	if out := projectRequest(h, "POST", "/settings/limits?project="+current, "application/json", `{"max_parallel_tasks":3}`); out.Code != 200 {
+		t.Fatal("current source", out.Code, out.Body)
+	}
+}
+
 func caseConsoleGoalAddMatchesCLI(t *testing.T) {
 	t.Parallel()
 	_, s, _, h := writeConsole(t)
@@ -113,10 +161,10 @@ func caseConsoleCacheSettings(t *testing.T) {
 	original := `{"roles": {"implementer": {"model":"custom"}}, "limits": {"max_attempts": 7}, "tools": {"run_allow": [["go"]]}}`
 	writeTestFile(t, path, original)
 	wakes := 0
-	c.wakeSettings = func(address string) {
+	c.wakeEngine = func(project, address string) {
 		wakes++
 		cfg, err := config.Load(path)
-		if address != c.wake || err != nil || cfg.Cache.ClaudeTTL != "5m" {
+		if project != c.home || address != "127.0.0.1:1234" || err != nil || cfg.Cache.ClaudeTTL != "5m" {
 			t.Error("wake before save", cfg, err)
 		}
 	}
@@ -342,8 +390,8 @@ func cacheConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Han
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	signals := newConsoleSignals()
-	c := newConsoleControl(context.Background(), dir, "unused-test-address", signals)
-	return dir, s, c, uiHandlerControl(s, dir, "127.0.0.1:1234", c.wake, signals, c)
+	c := newConsoleControl(context.Background(), dir, "127.0.0.1:1234", signals)
+	return dir, s, c, uiHandlerControl(s, dir, "127.0.0.1:1234", "127.0.0.1:1234", signals, c)
 }
 
 func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
@@ -353,10 +401,10 @@ func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
 	original := `{"roles": {"implementer": {"model":"custom"}}, "limits": {"max_attempts": 7}, "tools": {"run_allow": [["go"]]}}`
 	writeTestFile(t, path, original)
 	wakes := 0
-	c.wakeSettings = func(address string) {
+	c.wakeEngine = func(project, address string) {
 		wakes++
 		cfg, err := config.Load(path)
-		if address != c.wake || err != nil || cfg.Limits.MaxParallelTasks != 4 {
+		if project != c.home || address != "127.0.0.1:1234" || err != nil || cfg.Limits.MaxParallelTasks != 4 {
 			t.Error("wake before save", cfg, err)
 		}
 	}
@@ -435,9 +483,9 @@ func limitsConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Ha
 		}
 	})
 	signals := newConsoleSignals()
-	c := newConsoleControl(context.Background(), dir, "unused-test-address", signals)
-	c.wakeSettings = func(string) { t.Error("unexpected wake") }
-	return dir, s, c, uiHandlerControl(s, dir, "127.0.0.1:1234", c.wake, signals, c)
+	c := newConsoleControl(context.Background(), dir, "127.0.0.1:1234", signals)
+	c.wakeEngine = func(string, string) { t.Error("unexpected wake") }
+	return dir, s, c, uiHandlerControl(s, dir, "127.0.0.1:1234", "127.0.0.1:1234", signals, c)
 }
 
 func quotaListener(t *testing.T) (string, <-chan struct{}) {
@@ -468,11 +516,16 @@ func quotaListener(t *testing.T) (string, <-chan struct{}) {
 }
 
 func writeConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Handler) {
+	return writeConsoleWake(t, "127.0.0.1:1")
+}
+
+// writeConsoleWake builds the console whose engine endpoint the wake reaches.
+func writeConsoleWake(t *testing.T, wake string) (string, *store.Store, *consoleControl, http.Handler) {
 	dir, s := projectStore(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	signals := newConsoleSignals()
-	c := newConsoleControl(ctx, dir, "127.0.0.1:1", signals)
+	c := newConsoleControl(ctx, dir, wake, signals)
 	c.issues = testIssues()
-	return dir, s, c, uiHandlerControl(s, dir, "127.0.0.1:1234", c.wake, signals, c)
+	return dir, s, c, uiHandlerControl(s, dir, "127.0.0.1:1234", wake, signals, c)
 }

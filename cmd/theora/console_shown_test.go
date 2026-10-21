@@ -69,18 +69,20 @@ func checkSavedCompareModels(t *testing.T) {
 	dir, s, _ := compareFixture(t)
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	writeTestFile(t, path, `{"models":{"shown":["codex:first","claude:second","codex:other"],"capabilities":{"codex:first":{"context_tokens":400000},"claude:second":{"context_tokens":200000},"codex:other":{"context_tokens":300000}}}}`)
-	c := &consoleControl{project: dir, models: func(context.Context, string, string) (consoleModelList, error) {
+	c := &consoleControl{home: dir, models: func(context.Context, string, string) (consoleModelList, error) {
 		t.Error("comparison queried provider")
 		return consoleModelList{}, nil
 	}}
+	c.wakeEngine = func(string, string) {}
+	target := consoleTarget{Path: dir, Store: s}
 	plan := comparePlanJSON("saved", "a", "b")
-	if _, code, err := c.compareAdd(context.Background(), plan, s); code != 200 || err != nil {
+	if _, code, err := c.compareAdd(context.Background(), plan, target); code != 200 || err != nil {
 		t.Fatal(code, err)
 	}
 	// Same model id under different providers must keep the smaller real window.
 	writeTestFile(t, path, `{"models":{"shown":["codex:first","claude:first","codex:other"],"capabilities":{"codex:first":{"context_tokens":100000},"claude:first":{"context_tokens":400000},"codex:other":{"context_tokens":300000}}}}`)
 	shared := strings.ReplaceAll(string(comparePlanJSON("shared", "a", "b")), `"second"`, `"first"`)
-	if _, code, err := c.compareAdd(context.Background(), []byte(shared), s); code != 200 || err != nil {
+	if _, code, err := c.compareAdd(context.Background(), []byte(shared), target); code != 200 || err != nil {
 		t.Fatal(code, err)
 	}
 	tasks, err := s.Tasks(context.Background(), "theora-compare-shared")
@@ -98,7 +100,7 @@ func checkSavedCompareModels(t *testing.T) {
 	}
 	// A fallback arm outside the saved list is rejected, even with an explicit window.
 	bad := strings.ReplaceAll(string(comparePlanJSON("outside", "a", "b")), `"second"`, `"outside"`)
-	if _, code, err := c.compareAdd(context.Background(), []byte(bad), s); code != 400 || err == nil {
+	if _, code, err := c.compareAdd(context.Background(), []byte(bad), target); code != 400 || err == nil {
 		t.Fatal(code, err)
 	}
 }

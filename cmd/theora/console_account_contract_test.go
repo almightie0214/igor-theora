@@ -16,9 +16,8 @@ import (
 
 func caseConsoleProviderDisconnectAccount(t *testing.T) {
 	t.Parallel()
-	dir, _, c, h := writeConsole(t)
 	address, accepted := quotaListener(t)
-	c.wake = address
+	dir, _, _, h := writeConsoleWake(t, address)
 	first := consoleAccountFile(t, dir, "codex", "codex", "", "one")
 	second := consoleAccountFile(t, dir, "codex", "codex-2", "", "two")
 	other := consoleAccountFile(t, dir, "claude", "claude", "", "three")

@@ -43,7 +43,8 @@ func goalStopCommand(ctx context.Context, s *store.Store, a arguments, out io.Wr
 	return resultCode(err), err
 }
 
-func (c *consoleControl) goalStop(ctx context.Context, data []byte, s *store.Store) (row consoleRow, code int, err error) {
+func (c *consoleControl) goalStop(ctx context.Context, data []byte, target consoleTarget) (row consoleRow, code int, err error) {
+	s := target.Store
 	var input struct {
 		Goal   string `json:"goal"`
 		Action string `json:"action"`
@@ -55,7 +56,7 @@ func (c *consoleControl) goalStop(ctx context.Context, data []byte, s *store.Sto
 		return nil, 400, errors.New("expected goal and action stop|start")
 	}
 	// Serialize the contract check and old adapter effects with cold activation.
-	lock, err := lockExecutionControl(ctx, c.project)
+	lock, err := lockExecutionControl(ctx, target.Path)
 	if err != nil {
 		return nil, 500, err
 	}
@@ -82,6 +83,6 @@ func (c *consoleControl) goalStop(ctx context.Context, data []byte, s *store.Sto
 			return nil, 500, err
 		}
 	}
-	connectProjectWake(c.project, c.wake)
+	c.wakeEngine(target.Path, target.Wake)
 	return consoleRow{"goal": input.Goal, "stopped": stopped}, 200, nil
 }

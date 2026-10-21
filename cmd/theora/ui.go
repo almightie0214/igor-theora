@@ -18,8 +18,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-type uiProjectPath struct{}
-
 func uiCommand(ctx context.Context, command, project, wakeAt string) error {
 	if command == "ui stop" {
 		return stopUI(ctx, project)
@@ -74,7 +72,6 @@ func uiHandlerControl(s *store.Store, project, address, wakeAt string, signals *
 			return
 		}
 		if r.Method == http.MethodPost {
-			r = r.WithContext(context.WithValue(r.Context(), uiProjectPath{}, project))
 			consoleProjectWrite(w, r, s, project, wakeAt, control)
 			return
 		}
@@ -166,23 +163,23 @@ func uiRead(w http.ResponseWriter, r *http.Request, s *store.Store, project stri
 	_, _ = w.Write(output.Bytes())
 }
 
-func uiWrite(w http.ResponseWriter, r *http.Request, s *store.Store, address string) {
+func (c *consoleControl) uiWrite(w http.ResponseWriter, r *http.Request, target consoleTarget) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	a, err := uiWriteArguments(r)
-	a.wakeAt = address
-	a.project, _ = r.Context().Value(uiProjectPath{}).(string)
+	a.wakeAt = target.Wake
+	a.project = target.Path
 	code, body := 2, "ok"
 	if err == nil {
 		if a.command == "goal close" {
 			var count int
-			count, err = s.CloseGoal(r.Context(), a.values[0], a.values[1], "human")
+			count, err = target.Store.CloseGoal(r.Context(), a.values[0], a.values[1], "human")
 			code = resultCode(err)
 			if err == nil {
-				connectProjectWake(a.project, address)
+				c.wakeEngine(target.Path, target.Wake)
 			}
 			body = fmt.Sprintf("closed %d tasks", count)
 		} else {
-			code, err = taskCommand(r.Context(), s, a)
+			code, err = taskCommand(r.Context(), target.Store, a)
 		}
 	}
 	if err != nil {

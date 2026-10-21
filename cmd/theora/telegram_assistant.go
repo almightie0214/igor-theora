@@ -26,7 +26,7 @@ func (b *telegramBot) assistantRequest(ctx context.Context, s *store.Store, m *t
 	if err != nil {
 		return "비서에게 전달하지 못했습니다", true
 	}
-	model, _, err := (&consoleControl{project: b.project}).designInputModel(ctx, nil, s, id)
+	model, _, err := (&consoleControl{home: b.project}).designInputModel(ctx, nil, s, id)
 	if err != nil {
 		return "비서 모델을 확인하지 못했습니다", true
 	}

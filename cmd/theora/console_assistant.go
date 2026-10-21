@@ -101,7 +101,8 @@ func assistantTurnFiles(project string, turn int64) ([]string, error) {
 	return files, nil
 }
 
-func (c *consoleControl) assistantDecide(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) assistantDecide(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
+	s := target.Store
 	var in struct {
 		Run      int64  `json:"run"`
 		Seq      int64  `json:"seq"`
@@ -125,16 +126,17 @@ func (c *consoleControl) assistantDecide(ctx context.Context, data []byte, s *st
 	result := consoleRow{"decision": in.Decision}
 	if in.Decision == "always" {
 		rule := ask.Rule
-		err := config.AddAssistantRule(filepath.Join(c.project, ".theora", "config", "theora.json"), config.AssistantRule{Kind: rule.Kind, Target: rule.Target, Outside: rule.Outside, Action: rule.Action})
+		err := config.AddAssistantRule(filepath.Join(c.home, ".theora", "config", "theora.json"), config.AssistantRule{Kind: rule.Kind, Target: rule.Target, Outside: rule.Outside, Action: rule.Action})
 		if err != nil {
 			result["warning"] = fmt.Sprintf("허용했지만 규칙 저장 실패: %s", err)
 		}
 	}
-	connectProjectWake(c.project, c.wake)
+	c.wakeEngine(c.home, target.Wake)
 	return result, 200, nil
 }
 
-func (c *consoleControl) assistantUndo(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) assistantUndo(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
+	s := target.Store
 	var in struct {
 		Turn int64 `json:"turn"`
 	}
@@ -163,14 +165,14 @@ func (c *consoleControl) assistantUndo(ctx context.Context, data []byte, s *stor
 	if stopping[turn.RunID] {
 		return nil, 409, errors.New("실행이 끝난 뒤 되돌릴 수 있습니다")
 	}
-	files, err := assistantTurnFiles(c.project, in.Turn)
+	files, err := assistantTurnFiles(target.Path, in.Turn)
 	if os.IsNotExist(err) {
 		return nil, 404, errors.New("되돌릴 파일이 없습니다")
 	}
 	if err != nil {
 		return nil, 500, err
 	}
-	skipped, err := engine.RestoreAssistantTurn(c.project, in.Turn)
+	skipped, err := engine.RestoreAssistantTurn(target.Path, in.Turn)
 	if err != nil {
 		return nil, 500, err
 	}

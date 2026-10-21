@@ -199,7 +199,7 @@ func consoleReadyDesign(t *testing.T, s *store.Store) int64 {
 func caseConsoleDesignSend(t *testing.T) {
 	_, s, c, h := writeConsole(t)
 	wakes := 0
-	c.wakeSettings = func(string) { wakes++ }
+	c.wakeEngine = func(string, string) { wakes++ }
 	snapshot := designRead(t, h, "/api/snapshot")
 	if snapshot["engine"].(map[string]any)["state"] != "stopped" {
 		t.Fatal(snapshot)
@@ -294,7 +294,7 @@ func designFresh(project string, s *store.Store) http.Handler {
 	signals := newConsoleSignals()
 	c := newConsoleControl(context.Background(), project, "127.0.0.1:1", signals)
 	c.issues = testIssues()
-	return uiHandlerControl(s, project, "127.0.0.1:1234", c.wake, signals, c)
+	return uiHandlerControl(s, project, "127.0.0.1:1234", "127.0.0.1:1", signals, c)
 }
 
 func designImage(t *testing.T) []byte {
@@ -311,6 +311,55 @@ func designPost(h http.Handler, path string, chat, revision int64, text string) 
 		body, _ = json.Marshal(map[string]any{"chat": chat, "revision": revision})
 	}
 	return consolePost(h, path, string(body))
+}
+
+// caseConsoleDesignSourceScope checks that design input wakes the project the
+// request names and that the chat is stored there, not in the console project.
+func caseConsoleDesignSourceScope(t *testing.T) {
+	a, sa := executionTestProject(t)
+	b, sb := executionTestProject(t)
+	home := filepath.Join(a, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
+	wakeA := readyConsoleExecution(t, a)
+	wakeB := readyConsoleExecution(t, b)
+	signals := newConsoleSignals()
+	c := newConsoleControl(context.Background(), a, "", signals)
+	h := uiHandlerControl(sa, a, "127.0.0.1:1234", "", signals, c)
+	id := consoleProjectSources(a).Sources[1].ID
+	out := projectRequest(h, "POST", "/design/send?project="+id, "application/json", "{\"chat\":0,\"text\":\"sent to B\"}")
+	if out.Code != 200 {
+		t.Fatal("send", out.Code, out.Body)
+	}
+	awaitSignal(t, wakeB)
+	select {
+	case <-wakeA:
+		t.Fatal("design send woke the console project")
+	default:
+	}
+	chats, err := sb.DesignChats(context.Background())
+	if err != nil || len(chats) != 1 {
+		t.Fatal(chats, err)
+	}
+	if consoleChats, err := sa.DesignChats(context.Background()); err != nil || len(consoleChats) != 0 {
+		t.Fatal("console project gained the chat", consoleChats, err)
+	}
+	// A stop names the same project and reaches only that engine.
+	_, turns, err := sb.DesignChat(context.Background(), chats[0].ID)
+	if err != nil || len(turns) != 1 {
+		t.Fatal(turns, err)
+	}
+	out = projectRequest(h, "POST", "/design/stop?project="+id, "application/json", fmt.Sprintf(`{"chat":%d,"turn":%d}`, chats[0].ID, turns[0].ID))
+	if out.Code != 200 {
+		t.Fatal("stop", out.Code, out.Body)
+	}
+	awaitSignal(t, wakeB)
+	select {
+	case <-wakeA:
+		t.Fatal("design stop woke the console project")
+	default:
+	}
 }
 
 func designRead(t *testing.T, h http.Handler, path string) map[string]any {

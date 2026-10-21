@@ -17,7 +17,7 @@ import (
 func caseConsoleChatActions(t *testing.T) {
 	_, s, c, h := assistantConsole(t)
 	ctx, at := context.Background(), time.Now()
-	c.wakeSettings = func(string) {}
+	c.wakeEngine = func(string, string) {}
 	labels := map[string]bool{}
 	// The OS label boundary is fake; chatPost still requires no label warnings.
 	c.labelLow = func(path string) error { labels[path] = true; return nil }
@@ -61,7 +61,7 @@ func caseConsoleChatActions(t *testing.T) {
 func checkConsoleChatDefaults(t *testing.T, s *store.Store, c *consoleControl, h http.Handler, folder string, labels map[string]bool) {
 	ctx := context.Background()
 	// Settings defaults join the label set even before any chat uses them.
-	path := filepath.Join(c.project, ".theora", "config", "theora.json")
+	path := filepath.Join(c.home, ".theora", "config", "theora.json")
 	before := mcpBytes(t, path)
 	designStatus(t, consolePost(h, "/settings/assistant", `{"enabled":false}`), 400, "")
 	if !reflect.DeepEqual(before, mcpBytes(t, path)) {
@@ -80,7 +80,7 @@ func checkConsoleChatDefaults(t *testing.T, s *store.Store, c *consoleControl, h
 	}
 	// Defaults can change after admission; execution must consume this chat's range.
 	chatPost(t, h, "/settings/assistant", consoleRow{"name": "나래", "mode": "sandbox", "folders": []string{t.TempDir()}, "detect_threshold": 0.8}, 200)
-	checkConsoleChatWrite(t, s, c.project, latest.ID, folder)
+	checkConsoleChatWrite(t, s, c.home, latest.ID, folder)
 	cfg, err := config.Load(path)
 	designOK(t, err)
 	if cfg.Assistant == nil || cfg.Assistant.Name != "나래" {

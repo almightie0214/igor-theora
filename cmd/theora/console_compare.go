@@ -103,19 +103,19 @@ func compareCandidatePage(ctx context.Context, s *store.Store, rows []consoleRow
 	return result, nil
 }
 
-func (c *consoleControl) addConsoleGoal(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) addConsoleGoal(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
 	if path == "/compare/add" {
-		return c.compareAdd(ctx, data, s)
+		return c.compareAdd(ctx, data, target)
 	}
-	return c.goal(ctx, data, s)
+	return c.goal(ctx, data, target)
 }
 
-func (c *consoleControl) compareAdd(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) compareAdd(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
 	var plan comparePlan
 	if err := decodeConsole(data, &plan); err != nil {
 		return nil, 400, err
 	}
-	cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
+	cfg, err := config.Load(filepath.Join(c.home, ".theora", "config", "theora.json"))
 	if err != nil {
 		return nil, 500, err
 	}
@@ -141,10 +141,11 @@ func (c *consoleControl) compareAdd(ctx context.Context, data []byte, s *store.S
 		}
 		return catalogs, nil
 	}
-	code, err := addComparePlan(ctx, s, plan, data, cfg, io.Discard, c.wake, catalog, slog.Default())
+	code, err := addComparePlan(ctx, target.Store, plan, data, cfg, io.Discard, target.Wake, catalog, slog.Default())
 	if err != nil {
 		return nil, compareAddCode(code, err), err
 	}
+	c.wakeEngine(target.Path, target.Wake)
 	return consoleRow{"goal": "theora-compare-" + plan.ID, "pairs": len(plan.Tasks), "tasks": len(plan.Tasks) * len(plan.Arms)}, 200, nil
 }
 

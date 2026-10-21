@@ -113,7 +113,7 @@ func consoleRetroSettings(ctx context.Context, s *store.Store, retro config.Retr
 	return consoleRow{"every": retro.Every, "at": retro.At, "configured": configured, "next": next, "last": last, "running": running}, nil
 }
 
-func (c *consoleControl) retroSettings(data []byte) (consoleRow, int, error) {
+func (c *consoleControl) retroSettings(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		Revision string       `json:"revision"`
 		Retro    config.Retro `json:"retro"`
@@ -121,7 +121,7 @@ func (c *consoleControl) retroSettings(data []byte) (consoleRow, int, error) {
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	revision, err := config.SaveRetro(filepath.Join(c.project, ".theora", "config", "theora.json"), input.Retro, input.Revision)
+	revision, err := config.SaveRetro(filepath.Join(c.home, ".theora", "config", "theora.json"), input.Retro, input.Revision)
 	code := 200
 	if err != nil {
 		code = 400
@@ -134,38 +134,38 @@ func (c *consoleControl) retroSettings(data []byte) (consoleRow, int, error) {
 		code = 500
 	}
 	if err == nil {
-		c.wakeSettings(c.wake)
+		c.wakeEngine(c.home, target.Wake)
 	}
 	return consoleRow{"revision": revision}, code, err
 }
 
-func (c *consoleControl) retroRun(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) retroRun(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
 	if err := decodeConsole(data, &struct{}{}); err != nil {
 		return nil, 400, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
+	cfg, err := config.Load(filepath.Join(c.home, ".theora", "config", "theora.json"))
 	if err != nil {
 		return nil, 500, err
 	}
 	if cfg.Roles.Retro.Provider == "" {
 		return nil, 409, errors.New("역할 미설정")
 	}
-	runs, err := s.OpenRuns(ctx, graph.TaskRef{GoalID: store.RetroGoal, ID: store.RetroTask})
+	runs, err := target.Store.OpenRuns(ctx, graph.TaskRef{GoalID: store.RetroGoal, ID: store.RetroTask})
 	if err != nil {
 		return nil, 500, err
 	}
 	if len(runs) > 0 {
 		return nil, 409, errors.New("실행 중")
 	}
-	dir := filepath.Join(c.project, ".theora", "retro")
+	dir := filepath.Join(target.Path, ".theora", "retro")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, 500, err
 	}
 	if err := os.WriteFile(filepath.Join(dir, "run-now"), nil, 0600); err != nil {
 		return nil, 500, err
 	}
-	c.wakeSettings(c.wake)
+	c.wakeEngine(target.Path, target.Wake)
 	return consoleRow{}, 200, nil
 }

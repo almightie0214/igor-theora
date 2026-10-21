@@ -219,7 +219,7 @@ func caseConsoleProjectInput(t *testing.T) {
 	}
 	for _, source := range consoleProjectSources(cwd).Sources {
 		if !source.Current {
-			if r := consolePost(h, "/project/add?project="+source.ID, `{"path":`+string(path)+`}`); r.Code != 403 {
+			if r := consolePost(h, "/project/add?project="+source.ID, `{"path":`+string(path)+`}`); r.Code != 400 {
 				t.Fatal("external project write", r.Code, r.Body)
 			}
 			return

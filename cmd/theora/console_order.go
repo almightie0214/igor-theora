@@ -27,7 +27,7 @@ func consoleCredits(dir string, accounts []consoleRow) map[string]bool {
 
 // credits is POST /provider/credits {account, allow}. It writes credits.json
 // whether or not the engine runs, then wakes it (§8.5).
-func (c *consoleControl) credits(data []byte) (consoleRow, int, error) {
+func (c *consoleControl) credits(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		Account string `json:"account"`
 		Allow   *bool  `json:"allow"`
@@ -40,8 +40,8 @@ func (c *consoleControl) credits(data []byte) (consoleRow, int, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	dir := filepath.Join(c.project, ".theora", "config")
-	allow := consoleCredits(dir, consoleAccounts(c.project))
+	dir := filepath.Join(c.home, ".theora", "config")
+	allow := consoleCredits(dir, consoleAccounts(c.home))
 	if _, found := allow[input.Account]; !found {
 		return nil, 400, errors.New("account must be a current subscription account")
 	}
@@ -49,7 +49,7 @@ func (c *consoleControl) credits(data []byte) (consoleRow, int, error) {
 	if err := writeConfigJSON(dir, "credits.json", allow); err != nil {
 		return nil, 500, err
 	}
-	connectProjectWake(c.project, c.wake)
+	c.wakeEngine(c.home, target.Wake)
 	return consoleRow{"credits": allow}, 200, nil
 }
 
@@ -62,7 +62,7 @@ func containsAccount(keys []string, key string) bool {
 	return false
 }
 
-func (c *consoleControl) disconnect(data []byte) (consoleRow, int, error) {
+func (c *consoleControl) disconnect(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		Provider string `json:"provider"`
 		Account  string `json:"account"`
@@ -81,18 +81,18 @@ func (c *consoleControl) disconnect(data []byte) (consoleRow, int, error) {
 	if c.login {
 		return nil, 409, errors.New("로그인이 진행 중이다")
 	}
-	err := logoutAccount(c.project, input.Provider, input.Account)
+	err := logoutAccount(c.home, input.Provider, input.Account)
 	if errors.Is(err, errInvalidAccount) {
 		return nil, 400, err
 	}
 	if err != nil {
 		return nil, 500, err
 	}
-	connectProjectWake(c.project, c.wake)
+	c.wakeEngine(c.home, target.Wake)
 	return consoleRow{}, 200, nil
 }
 
-func (c *consoleControl) order(data []byte) (consoleRow, int, error) {
+func (c *consoleControl) order(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		Provider string   `json:"provider"`
 		Accounts []string `json:"accounts"`
@@ -105,7 +105,7 @@ func (c *consoleControl) order(data []byte) (consoleRow, int, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	dir := filepath.Join(c.project, ".theora", "config")
+	dir := filepath.Join(c.home, ".theora", "config")
 	keys := accountFiles(dir, input.Provider)
 	if !accountPermutation(keys, input.Accounts) {
 		return nil, 400, errors.New("accounts must contain each current provider key exactly once")
@@ -118,7 +118,7 @@ func (c *consoleControl) order(data []byte) (consoleRow, int, error) {
 	if err := writeOrderDoc(dir, doc); err != nil {
 		return nil, 500, err
 	}
-	connectProjectWake(c.project, c.wake)
+	c.wakeEngine(c.home, target.Wake)
 	return consoleRow{}, 200, nil
 }
 

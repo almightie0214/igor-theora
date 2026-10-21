@@ -203,7 +203,7 @@ func consoleCurrentAPI(r *http.Request, s *store.Store, project string) (any, er
 	case "/api/settings/budget":
 		value = consoleBudget(project)
 	case "/api/settings/models":
-		value, err = (&consoleControl{project: project, models: consoleModels}).settingsModels(r.Context())
+		value, err = (&consoleControl{home: project, models: consoleModels}).settingsModels(r.Context())
 	case "/api/usage":
 		value, err = consoleUsage(r.Context(), s, project, r.URL.Query().Get("by"))
 	case "/api/done":

@@ -25,35 +25,36 @@ func designAddress(path, prefix string) (int64, bool) {
 	return id, err == nil && id > 0
 }
 
-func (c *consoleControl) designAction(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) designAction(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
+	s := target.Store
 	if path == "/design/decide" {
-		return c.assistantDecide(ctx, data, s)
+		return c.assistantDecide(ctx, data, target)
 	}
 	if path == "/design/undo" {
-		return c.assistantUndo(ctx, data, s)
+		return c.assistantUndo(ctx, data, target)
 	}
 	if path == "/design/delete" || path == "/design/scope" || path == "/design/compact" || path == "/design/reset" {
-		return c.designChange(ctx, path, data, s)
+		return c.designChange(ctx, path, data, s, target)
 	}
 	if path == "/design/model" {
 		return c.designSaveModel(ctx, data, s)
 	}
 	if path == "/design/send" {
-		return c.designSend(ctx, data, s)
+		return c.designSend(ctx, data, target)
 	}
 	if path == "/design/stop" {
-		return c.designStop(ctx, data, s)
+		return c.designStop(ctx, data, target)
 	}
 	if path == "/design/read" {
 		return designReadMark(ctx, data, s)
 	}
 	if strings.HasPrefix(path, "/design/queue/") {
-		return c.designQueue(ctx, path, data, s)
+		return c.designQueue(ctx, path, data, s, target)
 	}
 	if path == "/design/choice/answer" {
-		return c.designChoiceAnswer(ctx, data, s)
+		return c.designChoiceAnswer(ctx, data, s, target)
 	}
-	return c.designRegister(ctx, data, s)
+	return c.designRegister(ctx, data, s, target)
 }
 
 func designChatRow(c store.DesignChat) consoleRow {
@@ -247,7 +248,8 @@ func designWriteError(ctx context.Context, s *store.Store, chat int64, err error
 }
 
 // Serialize chat admission with scope and label changes.
-func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) designSend(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
+	s := target.Store
 	var input designInput
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
@@ -258,7 +260,7 @@ func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.S
 	}
 	prior, err := s.FindDesignRequest(ctx, input.Chat, 0, nil, turnInput)
 	if !errors.Is(err, sql.ErrNoRows) {
-		return c.designDeliveryResult(ctx, s, input.Chat, prior, err)
+		return c.designDeliveryResult(ctx, s, input.Chat, prior, err, target)
 	}
 	model, code, err := c.designInputModel(ctx, input.Model, s, input.Chat)
 	if err != nil {
@@ -270,7 +272,7 @@ func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.S
 	c.telegram.chatMu.Lock()
 	defer c.telegram.chatMu.Unlock()
 	if input.Chat == 0 {
-		cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
+		cfg, err := config.Load(filepath.Join(c.home, ".theora", "config", "theora.json"))
 		if err != nil {
 			return nil, 500, err
 		}
@@ -281,7 +283,7 @@ func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.S
 		turnInput.ScopeMode, turnInput.ScopeFolders = defaults.Mode, defaults.Folders
 	}
 	turn, err := s.AcceptDesignTurn(ctx, input.Chat, turnInput, c.now())
-	return c.designDeliveryResult(ctx, s, input.Chat, turn, err)
+	return c.designDeliveryResult(ctx, s, input.Chat, turn, err, target)
 }
 
 func consoleDesignAttachment(w http.ResponseWriter, r *http.Request, s *store.Store) {
@@ -310,7 +312,7 @@ func consoleDesignAttachment(w http.ResponseWriter, r *http.Request, s *store.St
 }
 
 func (c *consoleControl) designModel(ctx context.Context, window config.RoleWindow) (string, int, error) {
-	cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
+	cfg, err := config.Load(filepath.Join(c.home, ".theora", "config", "theora.json"))
 	if err != nil {
 		return "", 500, err
 	}
@@ -337,7 +339,7 @@ func (c *consoleControl) designModel(ctx context.Context, window config.RoleWind
 	return string(data), 200, nil
 }
 
-func (c *consoleControl) designRegister(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) designRegister(ctx context.Context, data []byte, s *store.Store, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		Chat     int64  `json:"chat"`
 		Goal     string `json:"goal"`
@@ -358,10 +360,10 @@ func (c *consoleControl) designRegister(ctx context.Context, data []byte, s *sto
 	case err != nil:
 		return nil, 500, err
 	}
-	warning, err := syncGoalIssue(ctx, c.project, c.issues, s, card)
+	warning, err := syncGoalIssue(ctx, target.Path, c.issues, s, card)
 	if err != nil {
 		warning = strings.TrimSpace(warning + fmt.Sprintf("\nissue 동기화 실패: %v. theora goal issue %s로 다시 동기화하세요.", err, input.Goal))
 	}
-	connectProjectWake(c.project, c.wake)
+	c.wakeEngine(target.Path, target.Wake)
 	return consoleRow{"goal": input.Goal, "warning": warning}, 200, nil
 }

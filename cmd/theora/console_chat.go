@@ -38,19 +38,19 @@ func consoleDesignDrafts(ctx context.Context, s *store.Store, chat int64) ([]con
 	return rows, err
 }
 
-func (c *consoleControl) designChange(ctx context.Context, route string, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) designChange(ctx context.Context, route string, data []byte, s *store.Store, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		Chat    int64    `json:"chat"`
 		Mode    string   `json:"mode"`
 		Folders []string `json:"folders"`
 	}
-	target := any(&struct {
+	fields := any(&struct {
 		Chat *int64 `json:"chat"`
 	}{&input.Chat})
 	if route == "/design/scope" {
-		target = &input
+		fields = &input
 	}
-	if err := decodeConsole(data, target); err != nil {
+	if err := decodeConsole(data, fields); err != nil {
 		return nil, 400, err
 	}
 	if input.Chat <= 0 {
@@ -61,7 +61,7 @@ func (c *consoleControl) designChange(ctx context.Context, route string, data []
 	c.telegram.chatMu.Lock()
 	defer c.telegram.chatMu.Unlock()
 	if route == "/design/compact" || route == "/design/reset" {
-		return c.designContextChange(ctx, route, input.Chat, s)
+		return c.designContextChange(ctx, route, input.Chat, s, target)
 	}
 	if route == "/design/scope" {
 		if err := config.ValidateAssistantScope(input.Mode, input.Folders); err != nil {
@@ -71,7 +71,7 @@ func (c *consoleControl) designChange(ctx context.Context, route string, data []
 			return nil, 400, err
 		}
 	}
-	cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
+	cfg, err := config.Load(filepath.Join(c.home, ".theora", "config", "theora.json"))
 	if err != nil {
 		return nil, 500, err
 	}
@@ -95,7 +95,7 @@ func (c *consoleControl) designChange(ctx context.Context, route string, data []
 		chats[i].Mode, chats[i].Folders = input.Mode, input.Folders
 	}
 	warnings := c.assistantLabels(before, chatLabelFolders(chats, cfg.Assistant))
-	c.wakeSettings(c.wake)
+	c.wakeEngine(c.home, target.Wake)
 	return consoleRow{"chat": input.Chat, "warnings": warnings}, 200, nil
 }
 
@@ -132,7 +132,7 @@ func (c *consoleControl) assistantLabels(old, next []string) []consoleRow {
 			warnings = append(warnings, consoleRow{"folder": folder, "operation": op, "error": err.Error()})
 		}
 	}
-	tmp := filepath.Join(c.project, ".theora", "assistant", "tmp")
+	tmp := filepath.Join(c.home, ".theora", "assistant", "tmp")
 	next = append(next, tmp)
 	kept := map[string]bool{}
 	for _, folder := range next {
@@ -163,7 +163,7 @@ func (c *consoleControl) assistantLabels(old, next []string) []consoleRow {
 	return warnings
 }
 
-func (c *consoleControl) designContextChange(ctx context.Context, route string, chat int64, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) designContextChange(ctx context.Context, route string, chat int64, s *store.Store, target consoleTarget) (consoleRow, int, error) {
 	var turn int64
 	var err error
 	if route == "/design/compact" {
@@ -174,6 +174,6 @@ func (c *consoleControl) designContextChange(ctx context.Context, route string, 
 	if err != nil {
 		return designWriteError(ctx, s, chat, err)
 	}
-	c.wakeSettings(c.wake)
+	c.wakeEngine(c.home, target.Wake)
 	return consoleRow{"chat": chat, "turn": turn}, 200, nil
 }
