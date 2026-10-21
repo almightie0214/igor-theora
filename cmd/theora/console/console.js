@@ -1373,9 +1373,20 @@ function accountQuotas() {
   const found=state.quotas.find(q=>q.key===row.dataset.account);
   const q=found&&{...found,error:found.error||state.quotaReadError};
   const a=state.settings?.accounts.find(a=>a.key===row.dataset.account)||{};
-  row.querySelector('.quota-use').innerHTML=V.quotaCells(q,state.settings?.credits);
+  const use=row.querySelector('.quota-use');
+  use.innerHTML=V.quotaCells(q,state.settings?.credits);
+  use.dataset.sortValue=String(Math.max(0,...(q?.windows||[]).map(w=>w.used_percent||0)));
   row.querySelector('.account-detail').innerHTML=V.accountDetail({...a,...q,plan:q?.plan||a.plan});
  }
+ const table=document.querySelector('[data-table="accounts"]');
+ T.applyOrder(table);accountOrderHint(table);
+}
+function accountOrderable(table) {
+ return !table?.querySelector('th[aria-sort="ascending"],th[aria-sort="descending"]');
+}
+function accountOrderHint(table) {
+ const ordered=accountOrderable(table);
+ for(const row of table?.querySelectorAll('tr[data-account]')||[])row.setAttribute('aria-roledescription',ordered?'드래그로 순서 변경 · Alt+위/아래':'기본 순서에서만 순서를 바꿀 수 있습니다');
 }
 function selectedModel(entry) {
  const value=entry.dataset.model||'', colon=value.indexOf(':');
@@ -1548,6 +1559,7 @@ document.addEventListener('pointerdown',event=>{
  const kind=dragKinds.find(kind=>event.target.closest(kind.handle));
  if(!kind || event.button!==0 || state.dragging || event.target.closest(kind.skip))return;
  const line=event.target.closest(kind.handle), entry=line.closest(kind.item), list=entry.closest(kind.list);
+ if(entry.matches('tr[data-account]') && !accountOrderable(entry.closest('table')))return;
  dragPointer={kind,id:event.pointerId,line,entry,list,x:event.clientX,y:event.clientY,order:[...list.querySelectorAll(kind.item)]};
 });
 document.addEventListener('pointermove',event=>{
@@ -2535,7 +2547,7 @@ async function assistantSettingsAction(action,button) {
   }
   const data=await get('/api/settings');state.settings.assistant=data.assistant;state.settings.revision=data.revision;
   if(section!==$('assistant-settings'))return;
-  if(ruleAction)$('assistant-rules').innerHTML=V.assistantRules(data.assistant.rules);
+  if(ruleAction){$('assistant-rules').innerHTML=V.assistantRules(data.assistant.rules);T.applyOrder($('assistant-rules').closest('table'));}
   else if(avatarAction){$('assistant-profile-photo').innerHTML=V.assistantPhoto(data.assistant);button.disabled=true;}
   else {const node=document.createElement('div');node.innerHTML=V.assistantSettings(data.assistant);section.replaceWith(node.firstChild);bindAssistantSettings();}
   $('assistant-settings-notice').innerHTML='';$('assistant-settings-notice').setAttribute('aria-label','');$('assistant-settings-notice').title='';
@@ -2675,6 +2687,11 @@ const tableSizing=T.bindSizing(document,()=>{
  if(state.tablePending){state.tablePending=false;view(state.serial).catch(fail);}
  else if(state.browse)state.doneHTML=V.doneTable(state.browse,state.doneOpen,state.tableOrders.done,!!state.query||!!state.tableOrders.done.filters.goal.size);
 });
+// The frame's capture listener has already set the mark when this listener updates the row hint.
+document.addEventListener('click',event=>{
+ const sort=event.target.closest?.('[data-sort]'), table=sort?.closest('[data-table="accounts"]');
+ if(table)accountOrderHint(table);
+},true);
 document.addEventListener('click',event=>{
  const column=event.target.closest?.('[data-column-filter]');
  if(column){openColumnFilter(column);return;}
@@ -2708,6 +2725,7 @@ document.addEventListener('click',event=>{
  const doneGoal=event.target.closest('[data-done-goal]');if(doneGoal){toggleDoneGoal(doneGoal.dataset.doneGoal);return;}
  const sort=event.target.closest('[data-sort]');
  if(sort){
+  if(T.tableDef(sort.closest('[data-table]')?.dataset.table)?.dom)return;
   const col=sort.dataset.sort;
   if(screen==='tasks'){state.tableOrders[boardScreen()]=T.nextOrder(boardOrder(),col,boardScreen());board();return;}
   state.tableOrders.done=T.nextOrder(state.tableOrders.done,col,'done');state.page=1;state.doneFocus=['sort',col];home=listPath('/done');address(state.selected?taskAddress(state.selected):home);view(++state.serial).catch(fail);return;
@@ -2761,6 +2779,7 @@ document.addEventListener('keydown',event=>{
  const row=event.target.closest?.('.provider-table tr[data-account]');
  if(row && event.altKey && ['ArrowUp','ArrowDown'].includes(event.key) && !state.dragging) {
   event.preventDefault();
+  if(!accountOrderable(row.closest('table')))return;
   const up=event.key==='ArrowUp', other=up?row.previousElementSibling:row.nextElementSibling;
   if(other?.matches('tr[data-account]')){row.parentElement.insertBefore(up?row:other,up?other:row);accountDropped({entry:row,list:row.parentElement},true);}
  }

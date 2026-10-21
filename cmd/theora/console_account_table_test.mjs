@@ -205,6 +205,40 @@ await dragTo(row('claude-2'),true);assert.deepEqual(posts(),[]);
 await dragTo(row('claude-2'));assert.deepEqual(posts(),[{path:'/provider/order',body:{provider:'claude',accounts:['claude-2','claude','claude-3']}}]);
 // A previously valid move followed by an invalid final drop also cancels.
 clear();let source=row('claude');point('pointerdown',source,20,410);point('pointermove',source,20,485);point('pointerup',source,20,320);await flush();assert.deepEqual(posts(),[]);
+// Sorting is presentation, never account priority; quota notices re-order live cells (§18.9).
+run(`const orderLimits=JSON.stringify(accountLimits);
+ accountRows.push({...accountRows[0],key:'codex-2',rank:2,name:'Codex second'});
+ accountLimits.push({...accountLimits[0],key:'codex-2',rank:2});
+ for(const q of accountLimits)q.windows=[{used_percent:5,label:'5h'},{used_percent:({codex:85,'codex-2':25,claude:90,'claude-2':30,'claude-3':60,coral:10})[q.key],label:'week'}];`);
+await run('refresh(true)');await flush();clear();
+const usageHead=()=>table().querySelector('th[data-col="usage"]');
+usageHead().querySelector('button').click();
+assert.deepEqual(keys(),['claude-2','claude-3','claude']);
+assert.deepEqual(table().querySelector('tbody[data-provider="codex"]').querySelectorAll('tr[data-account]').map(r=>r.dataset.account),['codex-2','codex']);
+for(const body of table().querySelectorAll('tbody[data-provider]'))assert.equal(body.children[0].className,'provider-group group');
+assert.equal(usageHead().getAttribute('aria-sort'),'ascending');
+assert.equal(row('claude').getAttribute('aria-roledescription'),'기본 순서에서만 순서를 바꿀 수 있습니다');
+const sortedTable=table();
+run(`accountLimits.find(q=>q.key==='claude').windows[1].used_percent=20;accountLimits.find(q=>q.key==='claude-2').windows[1].used_percent=95;`);
+await run('events.handlers.tables({data:JSON.stringify({project:currentProject(),tables:["quotas"]})})');await flush();
+assert.equal(table(),sortedTable,'quota notice replaced the table instead of updating its cells');
+assert.deepEqual(keys(),['claude','claude-3','claude-2']);
+assert.equal(usageHead().getAttribute('aria-sort'),'ascending');assert.deepEqual(posts(),[]);
+for(const key of ['ArrowUp','ArrowDown'])dispatch('keydown',{target:row('claude'),altKey:true,key});
+await flush();assert.deepEqual(posts(),[]);assert.deepEqual(keys(),['claude','claude-3','claude-2']);
+await dragTo(row('claude-2'));assert.deepEqual(keys(),['claude','claude-3','claude-2']);assert.deepEqual(posts(),[]);
+await run('refresh(true)');await flush();assert.deepEqual(keys(),['claude','claude-3','claude-2']);
+assert.equal(usageHead().getAttribute('aria-sort'),'ascending','settings redraw lost the chosen order');
+usageHead().querySelector('button').click();assert.equal(usageHead().getAttribute('aria-sort'),'descending');
+assert.deepEqual(keys(),['claude-2','claude-3','claude']);
+usageHead().querySelector('button').click();assert.equal(usageHead().getAttribute('aria-sort'),'none');
+assert.deepEqual(keys(),['claude','claude-2','claude-3']);
+assert.match(row('claude').getAttribute('aria-roledescription'),/드래그.*Alt/);
+clear();dispatch('keydown',{target:row('claude'),altKey:true,key:'ArrowDown'});await flush();
+assert.deepEqual(posts(),[{path:'/provider/order',body:{provider:'claude',accounts:['claude-2','claude','claude-3']}}]);
+run(`accountRows.pop();accountLimits.splice(0,accountLimits.length,...JSON.parse(orderLimits));`);
+await run('refresh(true)');await flush();
+console.log('PASS account sorting: per-provider maximum window usage, fixed group rows, live quota notice swaps rows without priority writes, redraw keeps sort, sorted keyboard/drag blocked, default restores priority editing');
 // Credit and disconnect buttons cannot initiate dragging; credit changes use the account key.
 for(const target of [row('claude').querySelector('[data-credits]'),row('claude').querySelector('[data-action="provider-disconnect"]')]){
  point('pointerdown',target,20,410);assert.equal(run('dragPointer'),null);
@@ -298,6 +332,65 @@ for(const percent of [99,100])for(const reset of ['2020-01-01','2099-01-01'])for
  assert.equal(lines[1].querySelectorAll('.quota-credit,.quota-skip').length,0);
 }
 
+// Settings tables use the real controller's sizing and delete paths (§18.9).
+run(`const settingsTableFetch=fetch;
+ accountSettings.assistant={mode:'sandbox',detect_threshold:0.65,rules:[
+  {kind:'run',target:['last'],outside:false,action:'deny'},
+  {kind:'run',target:['first'],outside:true,action:'ask'},
+  {kind:'run',target:['middle'],outside:false,action:'allow'}]};
+ const tableBudget={root:'fixture',limits:{core_lines:2000,core_package_lines:2000,cmd_theora_lines:2000,core_packages:20,sqlite_tables:20},measured:{core_lines:1200,core_package_lines:900,cmd_theora_lines:1000,core_packages:10,sqlite_tables:5}};
+ const tableMCP={servers:[{name:'large',kind:'command',command:['large'],state:'connected',tool_count:1200,tools:['write']},{name:'small',kind:'url',url:'https://example.invalid',state:'error',error:'offline',tool_count:900}]};
+ fetch=async(path,options={})=>{
+  const url=new URL(path,location),reply=data=>({ok:true,status:200,json:async()=>data,text:async()=>JSON.stringify(data)});
+  if(url.pathname==='/api/settings/budget')return reply(tableBudget);
+  if(url.pathname==='/api/mcp')return reply(tableMCP);
+  if(url.pathname==='/settings/assistant/rule'){
+   const body=JSON.parse(options.body);accountPosts.push({path:url.pathname,body});
+   accountSettings.assistant.rules=accountSettings.assistant.rules.filter(r=>JSON.stringify(r)!==JSON.stringify(body.rule));return reply({});
+  }
+  return settingsTableFetch(path,options);
+ };`);
+function settingsFrame(name,cols,boundary) {
+ const table=document.querySelector(`[data-table="${name}"]`);assert.ok(table,name+' must use the shared frame');
+ assert.deepEqual(table.querySelectorAll('th').map(n=>n.dataset.col),cols);
+ assert.deepEqual(table.querySelectorAll('[data-sort]').map(n=>n.dataset.sort),cols);
+ assert.equal(table.querySelectorAll('[data-size]').length,cols.length-1);
+ // The fixture has no mutation delivery; perform the resize-observer layout explicitly.
+ run('tableSizing.layout()');
+ const widths=()=>table.querySelectorAll('col').map(n=>Number(n.getAttribute('width')));
+ const target=table.querySelector(`[data-size="${boundary}"]`),index=cols.indexOf(boundary);
+ target.closest('th').getBoundingClientRect=()=>({width:widths()[index]});
+ const press=key=>{dispatch('keydown',{target,key});dispatch('keyup',{target,key});};
+ press('ArrowLeft');const before=widths();press('ArrowRight');
+ assert.deepEqual(widths(),before.map((n,i)=>n+(i===index?10:i===index+1?-10:0)),name+' neighbouring widths');
+ assert.equal(widths().reduce((n,v)=>n+v,0),before.reduce((n,v)=>n+v,0),name+' total width');
+ const saved=JSON.parse(run(`localStorage.getItem('theora.table.${name}')`));
+ assert.equal(saved[cols[index+1]],widths()[index+1],name+' fixed widths must be stored locally');
+ assert.equal(saved[boundary],undefined,name+' room width must not be stored');
+ assert.ok(table.querySelectorAll('th').every(n=>n.getAttribute('aria-sort')==='none'));
+ return table;
+}
+await move('/settings/execution');await flush();
+const budgetTable=settingsFrame('budget',['item','limit','measured','rate'],'item');
+budgetTable.querySelector('[data-sort="rate"]').click();
+assert.deepEqual(budgetTable.querySelectorAll('tbody tr').map(r=>r.querySelector('[data-col="rate"]').getAttribute('data-sort-value')),['25','45','50','50','60']);
+await move('/settings/mcp');await flush();
+const mcpTable=settingsFrame('mcp',['name','kind','status','tools','actions'],'name');
+mcpTable.querySelector('[data-sort="tools"]').click();
+assert.deepEqual(mcpTable.querySelectorAll('[data-action="mcp-delete"]').map(n=>n.dataset.name),['small','large']);
+await move('/settings/chat');await flush();
+const rulesTable=settingsFrame('rules',['target','outside','action','delete'],'target');
+rulesTable.querySelector('[data-sort="action"]').click();
+const firstRule=$('assistant-rules').querySelector('tr');
+assert.equal(firstRule.querySelector('[data-col="action"]').textContent,'매번 묻기');
+assert.equal(firstRule.querySelector('button').dataset.index,'1');
+clear();firstRule.querySelector('button').click();await flush();
+assert.deepEqual(posts(),[{path:'/settings/assistant/rule',body:{op:'delete',rule:{kind:'run',target:['first'],outside:true,action:'ask'}}}]);
+assert.equal($('assistant-rules').querySelector('tr [data-col="action"]').textContent,'바로 허락','the updated rule rows lost the chosen order');
+assert.equal($('assistant-rules').querySelector('button').dataset.index,'1','updated rows must use the new saved array indices');
+assert.equal(rulesTable.querySelector('th[data-col="action"]').getAttribute('aria-sort'),'ascending');
+run('fetch=settingsTableFetch');await move('/settings/accounts');
+console.log('PASS budget/MCP/rules: shared heads and adjacent +10/-10 sizing, raw numeric rate/tool order, sorted deletion sends original rule and updated rows retain sort with new indices');
 // Shared scripted API and clock: all edits go through shipped event handlers.
 run(`
  const settingsFetch=fetch, settingsPosts=[], settingsReplies=[], settingsReads=[], settingsTimers=new Map();let settingsTimerID=0,settingsTick=0;
