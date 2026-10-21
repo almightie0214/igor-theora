@@ -826,7 +826,8 @@ export function roleRow(name,r,index,count,view={},hidden=false) {
 // The role's head row: fold chevron, name, its note, the inheritance note, an off chip, the model count,
 // the save mark and the add button right (§18.9).
 function roleHead(name,{list,off,collapsed,view}) {
- const parent=(view.inherited||{})[name], count=list.length;
+ // A role with its own array no longer follows a parent, so the note goes with that edit (§18.9).
+ const parent=view.edited?.has?.(name)?'':(view.inherited||{})[name], count=list.length;
  return `<tr class="role-group group"><td colspan="7"><div class="group-head"><button type="button" class="icon-btn role-fold" data-role-fold="${esc(name)}" aria-expanded="${!collapsed}" aria-label="${esc(roleName(name))} ${collapsed?'펼치기':'접기'}">${chevron(collapsed)}</button><strong>${roleName(name)}</strong><small class="role-note" title="${esc(roleNotes[name])}">${esc(roleNotes[name])}</small><small class="role-inherited">${parent?esc(roleName(parent))+' 설정을 따름':''}</small>${off?'<span class="chip">꺼짐</span>':''}<span class="count">${count}</span><small class="save-status" data-save="role:${esc(name)}" role="status"></small>${actionButton('모델 추가','role-add',`data-role-add="${esc(name)}"`)}</div></td></tr>`;
 }
 // The head followed by the saved array's rows in its own order; an empty optional role still shows one

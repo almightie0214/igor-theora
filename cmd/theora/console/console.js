@@ -1385,6 +1385,8 @@ function fillModelChoices() {
   if(focused!==undefined)[...menu.querySelectorAll('[data-pick]')].find(option=>option.dataset.pick===focused)?.focus();
  }
  paintShownModels();
+ // A redrawn menu loses the disabled moves a sorted table draws (§18.9).
+ roleOrderHint();
 }
 // The edit panel is a top-layer popover over the models table: only the parts the provider did not give,
 // with 측정 filling them like a person's own typing (§18.9).
@@ -1523,12 +1525,12 @@ function roleArray(name,seen=new Set()) {
  return (state.settings?.roles?.[name]||[]).map(r=>({...r}));
 }
 // A role edit writes the array and saves it; the rows are drawn from the array, never read back.
-function roleEdit(name,change,index) {
+function roleEdit(name,change) {
  if(state.dragging)return;
  const entries=roleArray(name);
  change(entries);
  state.roleArrays.set(name,entries);
- roleChanged(name,index);
+ roleChanged(name);
 }
 const roleRowsOf=name=>[...document.querySelectorAll(`[data-table="roles"] tbody[data-role="${name}"] tr[data-role-row]`)];
 function roleView() {
@@ -1539,7 +1541,12 @@ const roleTable=()=>document.querySelector('[data-table="roles"]');
 const roleOrderable=()=>!roleTable()?.querySelector('th[aria-sort="ascending"],th[aria-sort="descending"]');
 function roleOrderHint() {
  const ordered=roleOrderable();
- for(const row of roleTable()?.querySelectorAll('tr[data-role-row]')||[])row.setAttribute('aria-roledescription',ordered?'드래그로 순서 변경 · Alt+위/아래':'기본 순서에서만 순서를 바꿀 수 있습니다');
+ for(const row of roleTable()?.querySelectorAll('tr[data-role-row]')||[]){
+  row.setAttribute('aria-roledescription',ordered?'드래그로 순서 변경 · Alt+위/아래':'기본 순서에서만 순서를 바꿀 수 있습니다');
+  // A sorted table shows another order, so its menu offers no move at all (§18.9).
+  const list=[...(row.parentElement?.children||[])].filter(node=>node.matches?.('tr[data-role-row]')), at=list.indexOf(row);
+  for(const move of row.querySelectorAll('[data-move="up"],[data-move="down"]'))move.disabled=!ordered||(move.dataset.move==='up'?at===0:at===list.length-1);
+ }
 }
 // One role's rows are drawn from its array; the table keeps its remembered order (§18.4).
 function paintRole(name) {
@@ -1557,6 +1564,8 @@ function paintRole(name) {
   if(control && !control.disabled)control.focus({preventScroll:true});
  }
  T.applyOrder(roleTable());roleOrderHint();
+ // A freshly drawn body has no failure line, so the role's current mark is drawn again (§18.9).
+ paintSaveMarks();
 }
 function pickModel(option) {
  if(option.closest('.compare-arm')){pickCompareModel(option);return;}
@@ -1569,7 +1578,7 @@ function pickModel(option) {
  const index=Number(row.dataset.roleRow), colon=value.indexOf(':');
  const provider=value.slice(0,colon), model=value.slice(colon+1);
  const fast=V.fastTier(state.settings.models?.[provider]?.find(m=>m.id===model)||{});
- roleEdit(name,entries=>{const at=entries[index]||{};entries[index]={...at,provider,model,service_tier:fast?(at.service_tier||''):''};},index);
+ roleEdit(name,entries=>{const at=entries[index]||{};entries[index]={...at,provider,model,service_tier:fast?(at.service_tier||''):''};});
 }
 function toggleFast(button) {
  const arm=button.closest('.compare-arm');
@@ -1578,7 +1587,7 @@ function toggleFast(button) {
  const tier=button.getAttribute('aria-pressed')==='true'?button.dataset.tier:'default';
  if(arm){arm.dataset.tier=tier;return;}
  const row=button.closest('tr[data-role-row]');
- roleEdit(row.closest('tbody[data-role]').dataset.role,entries=>{const at=Number(row.dataset.roleRow);entries[at]={...entries[at],service_tier:tier};},Number(row.dataset.roleRow));
+ roleEdit(row.closest('tbody[data-role]').dataset.role,entries=>{const at=Number(row.dataset.roleRow);entries[at]={...entries[at],service_tier:tier};});
 }
 function closeMenus(except=null) {
  for(const menu of document.querySelectorAll('.model-menu'))if(menu!==except && !menu.hidden){
@@ -1632,11 +1641,12 @@ function editRole(action,button) {
  const body=button.closest('tbody[data-role]'), name=body?.dataset.role||button.dataset.roleAdd;
  if(!name)return;
  const row=button.closest('tr[data-role-row]'), index=row?Number(row.dataset.roleRow):0, count=roleArray(name).length;
- if(action==='role-add'){roleEdit(name,entries=>entries.push({provider:'',model:'',effort:'high'}),count);openMenu(roleRowsOf(name).at(-1)?.querySelector('.model-name'));return;}
+ if(action==='role-add'){roleEdit(name,entries=>entries.push({provider:'',model:'',effort:'high'}));openMenu(roleRowsOf(name).at(-1)?.querySelector('.model-name'));return;}
  if(action==='role-delete'){if(count>1)roleEdit(name,entries=>entries.splice(index,1));return;}
  const next=index+(action==='role-up'?-1:1);
  if(action==='role-up'||action==='role-down'){
-  if(next<0||next>=count)return;
+  // A sorted table shows another order, so its menu accepts no move either (§18.9).
+  if(!roleOrderable()||next<0||next>=count)return;
   roleEdit(name,entries=>{[entries[index],entries[next]]=[entries[next],entries[index]]});
   roleRowsOf(name)[next]?.querySelector('.model-name')?.focus({preventScroll:true});
  }
@@ -1669,14 +1679,12 @@ function roleEffort(row) {
  paint();
  range.onchange=()=>{
   const name=row.closest('tbody[data-role]').dataset.role, at=Number(row.dataset.roleRow), value=range.dataset.current;
-  roleEdit(name,entries=>{entries[at]={...entries[at],effort:value};},at);
+  roleEdit(name,entries=>{entries[at]={...entries[at],effort:value};});
  };
 }
-function roleChanged(name,index) {
+function roleChanged(name) {
  state.roleEdited.add(name);
- const kind='role:'+name, prior=state.saveDrafts.has(kind)?state.saveMarks.get(kind)?.rows:undefined;
- const rows=index===undefined||prior===null?null:new Set([...(prior||[]),index]);
- state.saveMarks.set(kind,{rows,entries:roleArray(name).map(r=>({...r}))});
+ const kind='role:'+name;
  if(!state.dragging){paintRole(name);fillModelChoices();}
  autosave(kind);
 }
@@ -1689,6 +1697,10 @@ function syncRoleCards(before=null,saved='') {
   if(before&&!dirty&&JSON.stringify(before[name])===JSON.stringify((state.settings.roles||{})[name]))state.roleEdited.delete(name);
   const changed=before?JSON.stringify(before[name])!==JSON.stringify((state.settings.roles||{})[name]):!!state.settings.roles_inherited?.[name];
   if(changed && name!==saved && !dirty && !state.roleArrays.has(name))paintRole(name);
+  // The inheritance note is a head fact, so every role's head follows the file even when its rows stay (§18.9).
+  const parent=state.roleArrays.has(name)?'':state.settings.roles_inherited?.[name]||'';
+  const note=body.querySelector('.role-inherited');
+  if(note)note.textContent=parent?V.roleName(parent)+' 설정을 따름':'';
  }
  roleBadges();
 }
@@ -2346,6 +2358,8 @@ async function sendSettings() {
  if(kind.startsWith('role:')&&!validRoles(kind.slice(5))){keepInvalidSettings(kind);saveMark(kind,'invalid');return;}
  const payload=state.saveDrafts.get(kind);
  if(['retro','models'].includes(kind)&&!payload.revision)payload.revision=state.settings.revision;
+ // The array this request carries is recorded as sent, so a late error names a row of it (§18.9).
+ if(kind.startsWith('role:'))state.saveMarks.set(kind,{...state.saveMarks.get(kind),sent:payload.entries.map(r=>({...r}))});
  saveMark(kind,'saving');
  try {
   const path=kind.startsWith('role:')?'/settings/roles':kind==='judge'?'/judge/enabled':kind.startsWith('credits:')?'/provider/credits':'/settings/'+kind;
@@ -2397,8 +2411,8 @@ async function sendSettings() {
   else throw new Error(result.error||result.message||String(result.status));
  } catch(error) {if(!error.cancelled)settingsError(kind,error.message);}
 }
-function saveMark(kind,phase,error='') {
- state.saveMarks.set(kind,{...state.saveMarks.get(kind),phase,error});paintSaveMarks();
+function saveMark(kind,phase,error='',row=null) {
+ state.saveMarks.set(kind,{...state.saveMarks.get(kind),phase,error,row});paintSaveMarks();
 }
 function paintSaveMarks() {
  for(const node of document.querySelectorAll('[data-save]')) {
@@ -2408,24 +2422,34 @@ function paintSaveMarks() {
   node.innerHTML=saving?V.icons.spinner:'';
   const label=saving?'저장 중':'';
   node.setAttribute('aria-label',label);node.title=label;
-  // A role has one mark in its head; a failure stays on the rows that save carried (§18.9).
-  const boxes=kind.startsWith('role:')?[...(node.closest('tbody[data-role]')?.querySelectorAll('tr[data-role-row]')||[])].filter(row=>!mark.rows||mark.rows.has(Number(row.dataset.roleRow))):[node.closest('.settings-section,.account-actions')];
-  for(const box of boxes){
-   box?.classList.toggle('save-failed',phase==='error');
-   const message=box?.querySelector('.model-error');
-   if(message)message.innerHTML=V.esc(error)+(error?V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`):'');
+  const retry=()=>V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`);
+  // A role has one mark in its head; a failure sits in the row the server named, and only while
+  // the role's array is still the one that save carried. Otherwise the head's mark carries it (§18.9).
+  if(kind.startsWith('role:')){
+   const named=phase==='error'?mark.row:null, head=phase==='error'&&!Number.isInteger(named);
+   if(head)node.innerHTML=V.esc(error)+retry();
+   for(const row of node.closest('tbody[data-role]')?.querySelectorAll('tr[data-role-row]')||[]){
+    const hit=Number.isInteger(named)&&Number(row.dataset.roleRow)===named;
+    row.classList.toggle('save-failed',hit);
+    const message=row.querySelector('.model-error');
+    if(message)message.innerHTML=hit?V.esc(error)+retry():'';
+   }
+   continue;
   }
+  const box=node.closest('.settings-section,.account-actions');
+  box?.classList.toggle('save-failed',phase==='error');
+  const message=box?.querySelector('.model-error');
+  if(message)message.innerHTML=V.esc(error)+(error?retry():'');
  }
 }
 function settingsError(kind,message) {
- saveMark(kind,'error',message||'저장하지 못했습니다. 다시 시도하세요.');
  const match=String(message).match(/roles\.(\w+)\[(\d+)\]/);
- const sent=match&&state.saveMarks.get(kind)?.entries;
- // The server's index names an entry of the array that was sent; it stays on that row only while the
- // role's array is still that one, else only the role's save mark carries it (§18.9).
+ // The server's index names an entry of the array that was sent; it names a row of this screen only
+ // while the role's array is still that one, else only the role's save mark carries it (§18.9).
+ const sent=match&&state.saveMarks.get(kind)?.sent;
  const same=match&&Array.isArray(sent)&&JSON.stringify(sent)===JSON.stringify(roleArray(match[1]));
- const node=kind==='retro'?document.querySelector('#retro-card .model-error'):same?roleRowsOf(match[1]).find(row=>Number(row.dataset.roleRow)===Number(match[2]))?.querySelector('.model-error'):null;
- if(node)node.innerHTML=V.esc(message)+V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`);
+ saveMark(kind,'error',message||'저장하지 못했습니다. 다시 시도하세요.',same?Number(match[2]):null);
+ if(kind==='retro'){const node=document.querySelector('#retro-card .model-error');if(node)node.innerHTML=V.esc(message)+V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`);}
 }
 // A window edit is confirmed as it is typed, so a repaint and a plain focus move both keep it.
 function windowEdit(input) {
@@ -2834,8 +2858,9 @@ const tableSizing=T.bindSizing(document,()=>{
 });
 // The frame's capture listener has already set the mark when this listener updates the row hint.
 document.addEventListener('click',event=>{
- const sort=event.target.closest?.('[data-sort]'), table=sort?.closest('[data-table="accounts"]');
- if(table)accountOrderHint(table);
+ const sort=event.target.closest?.('[data-sort]'), table=sort?.closest?.('[data-table]');
+ if(table?.dataset.table==='accounts')accountOrderHint(table);
+ if(table?.dataset.table==='roles')roleOrderHint();
 },true);
 document.addEventListener('click',event=>{
  const column=event.target.closest?.('[data-column-filter]');

@@ -422,7 +422,7 @@ console.log('PASS budget/MCP/rules: shared heads and adjacent +10/-10 sizing, ra
 run(`
  const settingsFetch=fetch, settingsPosts=[], settingsReplies=[], settingsReads=[], settingsTimers=new Map();let settingsTimerID=0,settingsTick=0;
  setTimeout=(fn,ms)=>{const id=++settingsTimerID;settingsTimers.set(id,{fn,at:settingsTick+ms});return id;};clearTimeout=id=>settingsTimers.delete(id);
- let settingsHold=false,settingsRelease,settingsStatus=200,settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease,cacheReads=[],cacheHold=false,cachePending=[],cacheFail=false,cacheFailFor=new Set(),cacheTag=0;
+ let settingsHold=false,settingsRelease,settingsStatus=200,settingsRoleError='roles.implementer[0]: invalid model',settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease,cacheReads=[],cacheHold=false,cachePending=[],cacheFail=false,cacheFailFor=new Set(),cacheTag=0;
  let measureHold=false,measureRelease,measureReply={};
  const measure={reply:value=>measureReply=value,hold:on=>{measureHold=on;}};
  // Each read carries the tag current when it started, so a test can tell which
@@ -464,7 +464,7 @@ run(`
     }
    }
    settingsReplies.push(status);settingsServer.revision='r'+(++settingsRevision);
-   return {ok:status===200,status,text:async()=>JSON.stringify(status===200?{revision:settingsServer.revision,roles:settingsServer.roles,roles_inherited:settingsServer.roles_inherited}:{error:url.pathname==='/settings/roles'?'roles.implementer[0]: invalid model':'test refusal'})};
+   return {ok:status===200,status,text:async()=>JSON.stringify(status===200?{revision:settingsServer.revision,roles:settingsServer.roles,roles_inherited:settingsServer.roles_inherited}:{error:url.pathname==='/settings/roles'?settingsRoleError:'test refusal'})};
   }
   if(url.pathname==='/api/settings'){settingsReads.push(url.pathname+url.search);if(settingsReadHold)await new Promise(resolve=>settingsReadRelease=resolve);return reply(settingsServer);}
   if(url.pathname==='/api/settings/models'){modelsReads++;if(modelsHold)await new Promise(resolve=>modelsRelease=resolve);return reply(modelCatalog);}
@@ -1062,6 +1062,105 @@ await advance();assert.equal(sent().length,2);assert.equal(sent()[1].body.role,'
 const curatorBefore=run('JSON.stringify(settingsServer.roles.curator)');
 const curatorSlider=entries('curator')[0].querySelector('[name="effort"]');curatorSlider.dataset.current='medium';curatorSlider.onchange();await save();
 assert.deepEqual(JSON.parse(curatorBefore)[0].provider,'codex');assert.equal(sent().at(-1).body.before[0].effort,'high');assert.equal(run('state.saveDrafts.size'),0);
+// §0 확인 3 roles: the array is the authority, a sorted table refuses every reorder path, and a
+// server index names the array that was sent (§18.9).
+run(`settingsServer.roles_inherited={maestro:'implementer',briefer:'maestro'};for(const name of Object.keys(settingsObjects))delete settingsObjects[name];
+ for(const name of ['reviewer','maestro','briefer','curator','retro'])settingsServer.roles[name]=[target('codex','sol')];
+ settingsServer.roles.implementer=[target('codex','sol'),target('codex','extra'),target('codex','retired')];settingsRoleError='';`);
+await run('refresh(true)');clearSent();
+const rolesTable=()=>document.querySelector('[data-table="roles"]'),models=name=>Array.from(entries(name),r=>r.dataset.model);
+const sortedRow=index=>entries('implementer').find(r=>r.dataset.roleRow===String(index));
+assert.deepEqual(models('implementer'),['codex:sol','codex:extra','codex:retired']);
+// (a) A sorted table shows another order, so no path moves a row.
+rolesTable().querySelector('[data-sort="provider"]').click();
+assert.equal(rolesTable().querySelector('th[data-col="provider"]').getAttribute('aria-sort'),'ascending');
+assert.match(entries('implementer')[0].getAttribute('aria-roledescription'),/기본 순서에서만/,'a sorted row still offered dragging');
+for(const key of ['ArrowUp','ArrowDown'])dispatch('keydown',{target:entries('implementer')[0],altKey:true,key});
+await flush();assert.deepEqual(sent(),[],'a sorted table accepted Alt+arrow');
+const sortedDrag=entries('implementer')[0];point('pointerdown',sortedDrag,20,110);assert.equal(run('dragPointer'),null,'a sorted table started a drag');
+entries('implementer')[0].querySelector('.model-name').click();
+const sortedMenu=entries('implementer')[0].querySelector('.model-menu');
+assert.deepEqual(sortedMenu.querySelectorAll('[data-move="up"],[data-move="down"]').map(n=>n.disabled),[true,true],'a sorted menu offered a move');
+sortedMenu.querySelector('[data-move="down"]').click();await flush();assert.deepEqual(sent(),[],'a sorted menu moved a row');
+// Even when the sort happened while the menu was open, the action itself refuses the move.
+run(`for(const n of document.querySelectorAll('[data-move="up"],[data-move="down"]'))n.disabled=false`);
+sortedMenu.querySelector('[data-move="down"]').click();await flush();assert.deepEqual(sent(),[],'a sorted move reached the array');
+entries('implementer')[0].querySelector('.model-name').click();await flush();assert.deepEqual(sent(),[]);
+// (c) The server's index names an entry of the sent array; the mark stays on that row under a sort.
+run(`settingsStatus=400;settingsRoleError='roles.implementer[1]: 창을 모른다. 사용 모델에서 창을 적어라'`);
+sortedRow(0).querySelector('.fast-toggle').click();await save();
+const named=()=>entries('implementer').find(r=>r.dataset.roleRow==='1');
+assert.match(named().querySelector('.model-error').textContent,/roles\.implementer\[1\]/, 'the named row showed no error');
+assert.equal(named().dataset.model,'codex:extra','the error named the wrong entry');
+for(const other of entries('implementer'))if(other!==named())assert.equal(other.querySelector('.model-error').textContent,'','unrelated rows showed the error');
+rolesTable().querySelector('[data-sort="order"]').click();
+assert.deepEqual(models('implementer'),['codex:sol','codex:extra','codex:retired']);
+assert.match(named().querySelector('.model-error').textContent,/roles\.implementer\[1\]/,'the mark left its row when the order changed');
+run('settingsStatus=200;state.saveDrafts.clear();state.saveQueue.clear();state.saveMarks.clear()');clearSent();
+// (b) Changing a strength and deleting two rows under a sort keeps the array order in the body.
+rolesTable().querySelector('[data-sort="model"]').click();
+assert.deepEqual(models('implementer'),['codex:extra','codex:retired','codex:sol'],'the model sort did not show another order');
+const extraRow=sortedRow(1),extraSlider=extraRow.querySelector('[name="effort"]');
+assert.equal(extraRow.dataset.model,'codex:extra');
+extraSlider.value='1';extraSlider.oninput();extraSlider.onchange();await save();
+assert.deepEqual(sent().at(-1).body.entries.map(r=>r.model),['sol','extra','retired'],'a sorted row saved its screen position');
+assert.equal(sent().at(-1).body.entries[1].effort,'max','the strength edit missed its array entry');
+assert.deepEqual(models('implementer'),['codex:extra','codex:retired','codex:sol'],'the strength edit dropped the shown order');
+clearSent();
+for(const model of ['codex:sol','codex:extra']){
+ const target=Array.from(entries('implementer')).find(r=>r.dataset.model===model);
+ target.querySelector('[data-move="delete"]').click();
+}
+await save();
+assert.deepEqual(sent().at(-1).body.entries.map(r=>r.model),['retired'],'deletes under a sort lost the array order');
+// (d) A late 400 for an array that has since changed stays on the role's save mark only.
+run(`state.saveMarks.clear();state.saveDrafts.clear();state.saveQueue.clear();
+ settingsServer.roles.implementer=[target('codex','sol'),target('codex','extra'),target('codex','retired')];
+ settingsRoleError='roles.implementer[1]: 창을 모른다. 사용 모델에서 창을 적어라';settingsStatus=400;`);
+await run('refresh(true)');clearSent();run('settingsHold=true');
+entries('implementer')[0].querySelector('.fast-toggle').click();await advance();
+assert.equal(sent().length,1,'the first role save was not sent');
+assert.deepEqual(sent()[0].body.entries.map(r=>r.model),['sol','extra','retired']);
+entries('implementer')[0].querySelector('[data-move="delete"]').click();await advance();
+run('state.saveQueue.clear();state.saveDrafts.delete("role:implementer");clearTimeout(state.saveTimer);state.saveTimer=null;settingsHold=false;settingsRelease()');await flush();
+assert.deepEqual(Array.from(run('settingsReplies')),[400]);
+for(const row of entries('implementer'))assert.equal(row.querySelector('.model-error').textContent,'','the late error landed on a changed array row');
+assert.match(role('implementer').querySelector('[data-save]').textContent,/roles\.implementer\[1\]/,'the role save mark did not carry the late error');
+run('settingsStatus=200;state.saveMarks.clear();state.saveDrafts.clear()');
+// (e) A stored value outside a one-item support list can still take that value.
+run(`settingsServer.roles.implementer=[target('codex','sol')];
+ settingsServer.models.claude.find(m=>m.id==='a').reasoning_efforts=['low'];
+ settingsServer.roles.implementer[0]={provider:'claude',model:'a',effort:'high',service_tier:'default'};
+ state.roleArrays.clear();state.roleEdited.clear();`);
+await run('refresh(true)');clearSent();
+assert.match(first().querySelector('output').textContent,/high · 지원 목록에 없음/);
+const oneLevel=first().querySelector('[name="effort"]');assert.equal(oneLevel.max,0);assert.equal(oneLevel.disabled,false);
+oneLevel.value='0';oneLevel.oninput();oneLevel.onchange();await save();
+assert.equal(sent().at(-1).body.entries[0].effort,'low','a one-item list could not replace the stored value');
+// (f) A role's rows never move into another role, and moving one role leaves the rest alone.
+run(`settingsServer.roles_inherited={};settingsServer.roles.implementer=[target('codex','sol'),target('codex','extra')];settingsServer.roles.maestro=[target('codex','sol')];
+ state.roleArrays.clear();state.roleEdited.clear();`);
+await run('refresh(true)');clearSent();
+const crossRow=entries('maestro')[0];point('pointerdown',crossRow,20,110);point('pointermove',crossRow,20,185);point('pointerup',crossRow,20,185);await flush();
+assert.deepEqual(sent(),[],'a role row moved into another role');
+assert.deepEqual(models('maestro'),['codex:sol']);assert.deepEqual(models('implementer'),['codex:sol','codex:extra']);
+dispatch('keydown',{target:entries('implementer')[0],altKey:true,key:'ArrowDown'});await save();
+assert.deepEqual(sent().at(-1).body.entries.map(r=>r.model),['extra','sol'],'Alt+arrow did not swap the role array');
+assert.deepEqual(models('implementer'),['codex:extra','codex:sol']);
+// (g) A role that gains its own array no longer claims it follows a parent.
+run(`settingsServer.roles_inherited={maestro:'implementer'};for(const name of ['implementer','maestro'])settingsServer.roles[name]=[target('codex','sol')];
+ state.roleArrays.clear();state.roleEdited.clear();`);
+await run('refresh(true)');clearSent();
+const inheritance=()=>role('maestro').querySelector('.role-inherited').textContent;
+assert.equal(inheritance(),'구현자 설정을 따름');
+const maestroSlider=entries('maestro')[0].querySelector('[name="effort"]');maestroSlider.dataset.current='low';maestroSlider.onchange();
+assert.equal(inheritance(),'','an edited role still claimed to follow a parent');
+await save();
+assert.equal(run('settingsServer.roles_inherited.maestro'),undefined,'the server kept the inherited mark');
+assert.equal(inheritance(),'','a saved role kept the parent note until the tab was reopened');
+assert.deepEqual(models('maestro'),['codex:sol']);
+console.log('PASS role inheritance note: a role with its own saved array stops claiming a parent, before and after the save reply');
+console.log('PASS role table: sorted reorder refused on keyboard/drag/menu, sorted edit and deletes keep the substitute order, a server index names its sent array under a sort, a late error stays on the save mark, one-item list replaces a stored value, rows stay in their role');
 // Aliases use the usage panel's quotaDetails path; malicious text is not markup.
 box.innerHTML=V.quotaDetails({key:hostile,provider:'codex',rank:1,name:'Alias '+hostile,plan:'Plan '+hostile,error:'Error '+hostile,reason:'Reason '+hostile,connected:true,windows:[]},hostile);safe(box,hostile);assert.equal(box.querySelector('[data-quota]').dataset.quota,hostile);safe(box.querySelector('.quota-name'),hostile);
 await move('/settings/accounts');
