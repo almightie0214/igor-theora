@@ -18,7 +18,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RoleFiles — 저장소 역할 계약과 skill은 지정 길이·형식 및 역할별 권한·작업·검증 보고 규칙을 지킨다. — DESIGN §12
 - SkillLoading — 역할의 유효한 skill만 정해진 순서·개수로 제공하고 skill 호출은 안내를 읽을 뿐 권한을 늘리지 않는다. — DESIGN §7.7·§12
 - Packet — 작업 packet은 Goal·Task·의존 결과·저장소·이전 시도·현재 round를 구분해 전달하며 이전 시도 지적을 현재 disposition 의무로 만들지 않는다. — DESIGN §7.7·§7.8
-- AgentLoop — 응답의 호출을 순서대로 실행하고 종료 tool 뒤 호출은 실행하거나 다음 대화에 넣지 않는다. — DESIGN §7.2
+- AgentLoop — 응답의 호출을 순서대로 실행하고 종료 tool 뒤 호출은 실행하거나 다음 대화에 넣지 않으며, 같은 run의 직전 완결 응답(compaction delta 제외)이 캐시 판정 조건을 만족할 때만 모델·계정·앞부분·간격으로 끊김과 이유 또는 간격 구간 적중을 model_response에 남긴다. — DESIGN §7.2
 - RunLimits — step cap 없이 캐시 입력을 뺀 토큰·실행 시간·무진전·거부 한도를 적용하고 provider 실패·context 초과·취소를 해당 실패로 돌려준다. — DESIGN §7.2·§7.6
 - SubmitContract — implement와 review의 종료 결과는 summary·검증 근거·현재 지적별 disposition 및 prior 판정의 유효성을 검사한 뒤에만 받아들인다. — DESIGN §7.3·§12
 - PathBoundary — 저장소 파일 tool은 링크를 푼 실제 경로까지 작업 경계를 지켜 `.git`·`.theora`·외부 경로에 닿지 않는다. — DESIGN §7.3
@@ -196,7 +196,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RunEvents — run의 식별·결과·실패·사용량과 append-only events는 자기 Task에 귀속되며 실패한 쓰기는 부분 결과를 남기지 않는다. 착륙 검증 중 미발행 줄 수 조회는 미완료 Task의 검증만 commit별 첫 seq로 내고 keys 있는 line_step·자기 seq를 가리키는 빈 line_step·done Task로 종결된 commit은 뺀다. — DESIGN §5
 - RequestReferences — 대화 요청 압축·치환은 검증된 run만 원자 변경하고 실패 run과 다른 run의 events를 바꾸지 않는다. — DESIGN §5.4·§10.6
 - TaskLogs — 필터·증분·원문 조회는 해당 Task의 run·event만 일관된 snapshot으로 읽고 event 없는 run 머리와 중첩 gate 관계를 잃지 않는다. — DESIGN §5.4·§18.6
-- UsageQueries — Goal·Task·stage·모델·attempt 집계는 캐시·tried를 구별해 실제 사용량을 합산하고 사용 기록 없는 예약 Goal을 숨긴다. — DESIGN §5.4·§8.5·§10.7
+- UsageQueries — Goal·Task·stage·모델·attempt 집계는 캐시·tried를 구별해 실제 사용량을 합산하고 사용 기록 없는 예약 Goal을 숨기며, 응답별 캐시 연속성 판정은 run에 누적되어 기간 안 run만 행 키별로 합산된다. — DESIGN §5.4·§8.5·§10.7
 - QuotaStorage — 관측 갱신은 조회 snapshot과 헤더 병합 규칙을 지키며 조회 실패가 마지막 성공 관측을 지우지 않는다. — DESIGN §5.5·§8.5
 - JudgeUsage — 판정의 요청·토큰·오류를 purpose별로 기록하고 UTC 오늘·월·전체·Goal별 집계를 제공하며, 옛 CHECK의 DB는 open에서 `memory` purpose를 받도록 재구성된다. — DESIGN §5.1·§5.5·§12.9
 - MaestroNotices — Maestro 결정·한도는 원인 run과 목적지를 기준으로 읽어 해결된 사건을 현재 사람 넘김으로 오인하지 않으며 상담 트리거를 거부하고 저장된 상담은 이력에만 남긴다. — DESIGN §12.4·§19.1
