@@ -22,6 +22,7 @@ func caseConsoleModelCapabilities(t *testing.T) {
 	const cfg = `{"roles":{"reviewer":{"provider":"codex","model":"saved","effort":"ultra","service_tier":"priority"}},"models":{"shown":["xai:kept"],"capabilities":{"xai:kept":{"context_tokens":4321}}}}`
 	writeTestFile(t, path, cfg)
 	c.models = capabilityModels(t, map[string]string{
+		"/hive":   `{"data":[]}`,
 		"/codex":  `{"models":[{"slug":"z","max_context_window":900,"supported_reasoning_levels":[{"effort":"ultra"},{"effort":"low"},{"effort":"max"},{"effort":"xhigh"},{"effort":"high"},{"effort":"medium"}],"service_tiers":[{"id":"priority","name":"Fast","description":"Additional usage"}]},{"slug":"a","max_context_window":800,"supported_reasoning_levels":[],"service_tiers":[]},{"slug":"no-window","supported_reasoning_levels":[{"effort":"high"}]},{"slug":"shared"}]}`,
 		"/claude": `{"data":[{"id":"claude-new","max_input_tokens":1000000,"supported_reasoning_levels":[{"effort":"max"},{"effort":"high"}]},{"id":"claude-opus-9"}]}`,
 		"/coral":  `{"data":[{"id":"deepseek","context_length":1048576,"reasoning":{"supported_efforts":["low","high","max"]}},{"id":"shared","context_length":777}]}`,
@@ -31,12 +32,12 @@ func caseConsoleModelCapabilities(t *testing.T) {
 	checkConsoleCapabilities(t, got)
 	checkSavedModelEfforts(t)
 	var settings struct{ Models map[string][]consoleModelItem }
-	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil || !reflect.DeepEqual(settings.Models, map[string][]consoleModelItem{"codex": {}, "claude": {}, "xai": {{ID: "kept", ContextTokens: 4321, Listed: true}}, "coral": {}}) {
+	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil || !reflect.DeepEqual(settings.Models, map[string][]consoleModelItem{"codex": {}, "claude": {}, "xai": {{ID: "kept", ContextTokens: 4321, Listed: true}}, "coral": {}, "hive": {}}) {
 		t.Fatal("cached metadata differs", settings, err)
 	}
 	checkCapabilityFailure(t, c, h)
 
-	c.models = capabilityModels(t, map[string]string{"/codex": `{"models":[{"slug":"z","max_context_window":901}]}`, "/claude": `{"data":[]}`, "/xai": `{"data":[]}`, "/coral": `{"data":[]}`})
+	c.models = capabilityModels(t, map[string]string{"/codex": `{"models":[{"slug":"z","max_context_window":901}]}`, "/claude": `{"data":[]}`, "/xai": `{"data":[]}`, "/coral": `{"data":[]}`, "/hive": `{"data":[]}`})
 	got = readModelResponse(t, h)
 	if !got.Status["codex"].OK || !reflect.DeepEqual(got.Codex[2], consoleModelItem{ID: "z", ProviderTokens: 901, ContextTokens: 901, Listed: true}) {
 		t.Fatal("old capability retained", got)
@@ -106,7 +107,7 @@ func checkCapabilityFailure(t *testing.T, c *consoleControl, h http.Handler) {
 		t.Fatal("saved model disappeared", got.Codex)
 	}
 	var settings struct{ Models map[string][]consoleModelItem }
-	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil || !reflect.DeepEqual(settings.Models, map[string][]consoleModelItem{"codex": {}, "claude": {}, "xai": {{ID: "kept", ContextTokens: 4321, Listed: true}}, "coral": {}}) {
+	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil || !reflect.DeepEqual(settings.Models, map[string][]consoleModelItem{"codex": {}, "claude": {}, "xai": {{ID: "kept", ContextTokens: 4321, Listed: true}}, "coral": {}, "hive": {}}) {
 		t.Fatal("cached failure differs", settings, err)
 	}
 	if c.catalogByProvider["codex"]["z"] != 900 || c.catalogByProvider["xai"]["grok-new"] != 700000 {
@@ -116,6 +117,7 @@ func checkCapabilityFailure(t *testing.T, c *consoleControl, h http.Handler) {
 
 func checkConsoleCapabilities(t *testing.T, got modelResponse) {
 	want := map[string][]consoleModelItem{
+		"hive": {},
 		"codex": {
 			{ID: "a", ProviderTokens: 800, ContextTokens: 800, Listed: true, ModelCapabilities: codex.ModelCapabilities{ReasoningEfforts: []string{}, ServiceTiers: []codex.ServiceTier{}}},
 			{ID: "gpt-6.1-sol", ContextTokens: 1050000},
