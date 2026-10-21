@@ -777,7 +777,8 @@ export function accountGroups(data) {
  const groups=providerIDs().map(provider=>{
   const accounts=data.accounts.filter(a=>a.provider===provider);
   const error=data.login_error?.provider===provider?data.login_error:null;
-  return `<tbody data-provider="${provider}"><tr class="provider-group"><td colspan="4"><div class="provider-band"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span></div></td></tr>${error?`<tr class="provider-error"><td colspan="4" class="error-text" role="alert">${esc(error.message)} · ${timeTag(error.at)}</td></tr>`:''}${accounts.map(a=>accountRow(a,data.credits)).join('')||'<tr><td colspan="4" class="muted">연결 안 됨</td></tr>'}</tbody>`;
+  // The provider band wears the board's group row shape: dot, name, count in the cell (UI 표준 §5.2).
+  return `<tbody data-provider="${provider}"><tr class="provider-group group"><td colspan="4"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span></td></tr>${error?`<tr class="provider-error"><td colspan="4" class="error-text" role="alert">${esc(error.message)} · ${timeTag(error.at)}</td></tr>`:''}${accounts.map(a=>accountRow(a,data.credits)).join('')||'<tr><td colspan="4" class="muted">연결 안 됨</td></tr>'}</tbody>`;
  }).join('');
  return '<div class="row account-tools">'+actionButton('계정 정보 새로고침','accounts-refresh')+actionButton('계정 추가','account-add','class="btn-accent"')+'</div><div class="table-scroll" tabindex="0" role="region" aria-label="Provider 계정 표 가로 스크롤"><table class="provider-table" data-table="accounts">'+tableCols('accounts')+'<thead>'+tableHead('accounts')+'</thead>'+groups+'</table></div>';
 }
