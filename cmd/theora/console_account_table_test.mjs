@@ -528,16 +528,24 @@ await advance();assert.equal(sent().length,2);
 assert.ok(sent()[1].body.shown.includes('codex:typed'),'the newer draft lost its model');
 assert.ok(sent()[1].body.shown.includes('codex:later'));
 assert.equal(sent()[1].body.capabilities['codex:typed'].context_tokens,555,'the newer window draft was lost');
-// (j) Text typed into a window before its change event survives a repaint.
+// (j) Typing a window confirms it without waiting for a later change event.
 clearSent();run('settingsHold=true');
 const laterOff=shownCard().querySelector('[data-shown="codex:later"]');laterOff.checked=false;dispatch('change',{target:laterOff});await advance();
 assert.equal(sent().length,1);
 const typedInput=windowField('codex:typed');assert.ok(typedInput,'a checked model has no window field');
-typedInput.focus();typedInput.value='888';
+typedInput.focus();typedInput.value='888';dispatch('input',{target:typedInput});
+assert.equal(run('state.windowEdits.get("codex:typed")'),888,'typed text was not recorded as an edit');
 run('settingsHold=false;settingsRelease()');await flush();
-assert.equal(windowField('codex:typed').value,'888','a repaint erased text typed before its change event');
-assert.equal(document.activeElement?.dataset?.window,'codex:typed');
-await typeWindow('codex:typed','888');assert.equal(sent().at(-1).body.capabilities['codex:typed'].context_tokens,888,'the typed window was not saved');
+assert.equal(windowField('codex:typed').value,'888','a repaint erased the typed window');
+assert.equal(document.activeElement?.dataset?.window,'codex:typed','a repaint dropped focus from the typed window');
+await advance();assert.equal(sent().at(-1).body.capabilities['codex:typed'].context_tokens,888,'a typed window moved on to the next field unsaved');
+assert.equal(run('state.windowEdits.size'),0,'the saved edit stayed pending');
+run('document.activeElement=document.body;fillModelChoices()');
+assert.equal(windowField('codex:typed').value,'888','the saved typed window was not the stored one');
+// A negative keystroke is not an edit; the stored window stays.
+const badInput=windowField('codex:typed');badInput.focus();badInput.value='-5';dispatch('input',{target:badInput});
+assert.equal(run('state.windowEdits.size'),0,'an invalid keystroke became an edit');
+assert.equal(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:typed"].context_tokens)')),888,'an invalid keystroke changed the stored window');
 // Slider input is display-only, change queues a keepalive request; 400 stays at the matching entry.
 clearSent();const range=first().querySelector('[name="effort"]');range.value=0;range.oninput();await advance();assert.deepEqual(sent(),[]);assert.equal(range.getAttribute('aria-valuetext'),'low');
 run('settingsStatus=400');range.onchange();await save();assert.equal(sent().at(-1).keepalive,true);assert.match(first().querySelector('.model-error').textContent,/roles.implementer\[0\]/);assert.equal(first().querySelector('[data-save]').innerHTML,'');assert.equal(first().querySelector('[data-save]').getAttribute('aria-label'),'');assert.equal(first().classList.contains('save-failed'),true);

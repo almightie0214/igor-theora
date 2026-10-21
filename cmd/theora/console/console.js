@@ -1292,14 +1292,12 @@ function paintShownModels() {
  if(state.dragging){state.modelsPaint=true;return;}
  const card=$('shown-models');
  if(!card)return;
- // Keep the open panel, the focused control and text typed before its change event.
+ // The open panel and the focused control survive a repaint; a typed window lives in windowEdits.
  const open=!card.querySelector('.shown-menu').hidden, focus=document.activeElement;
- const typed=focus?.dataset?.window?[focus.dataset.window,focus.value]:null;
  const selector=card.contains(focus)?(focus.dataset.shown?`[data-shown="${CSS.escape(focus.dataset.shown)}"]`:focus.dataset.window?`[data-window="${CSS.escape(focus.dataset.window)}"]`:focus.dataset.action?`[data-action="${focus.dataset.action}"]`:'.shown-toggle'):focus===document.body?state.shownFocus||'':'';
  card.outerHTML=V.shownModelsCard(state.settings.models,state.settings.models_shown||[],readRoles(),Object.fromEntries(state.windowEdits),state.settings.savedModels,state.newModels,state.modelsBusy);
  paintSaveMarks();
  const next=$('shown-models');
- if(typed){const input=next.querySelector(`[data-window="${CSS.escape(typed[0])}"]`);if(input)input.value=typed[1];}
  if(open)openMenu(next.querySelector('.shown-toggle'),false);
  const target=selector?next.querySelector(selector):null;
  state.shownFocus=target&&target.disabled?selector:'';
@@ -2193,18 +2191,23 @@ function settingsError(kind,message) {
  const node=kind==='retro'?document.querySelector('#retro-card .model-error'):match?document.querySelector(`[data-role=${match[1]}] .role-entry[data-index="${match[2]}"] .model-error`):document.querySelector(kind==='models'?'#shown-models .model-error':'.role-entry .model-error');
  if(match&&node)node.innerHTML=V.esc(message)+V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`);
 }
+// A window edit is confirmed as it is typed, so a repaint and a plain focus move both keep it.
+function windowEdit(input) {
+ const value=Number(input.value||0);
+ if(!Number.isInteger(value)||value<0)return;
+ state.windowEdits.set(input.dataset.window,value);
+ autosave('models');
+}
 document.addEventListener('change',event=>{
- if(event.target.matches('[data-window]')){
-  // An explicit 0 or blank is an edit: it clears the stored window instead of restoring it.
-  state.windowEdits.set(event.target.dataset.window,Number(event.target.value||0));
-  autosave('models');return;
- }
+ if(event.target.matches('[data-window]')){windowEdit(event.target);return;}
  if(!event.target.matches('[data-shown]'))return;
  state.settings.models_shown=[...document.querySelectorAll('[data-shown]:checked')].map(input=>input.dataset.shown);
  fillModelChoices();autosave('models');
 });
 document.addEventListener('input',event=>{
  if(state.columnMenu && event.target===state.columnMenu.input){state.columnMenu.index=-1;paintColumnFilter();return;}
+ // Typing is also an edit: it survives a repaint and needs no later change event.
+ if(event.target.matches('[data-window]')){windowEdit(event.target);return;}
  if(event.target.id==='max-parallel-tasks')autosave('limits');
 });
 document.addEventListener('click',event=>{
