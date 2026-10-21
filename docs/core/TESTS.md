@@ -260,7 +260,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - JudgeSettings — Jev 키 검증·토글·삭제는 비밀을 응답에 싣지 않으며 다음 판정부터 반영되고 키가 없어도 엔진은 fail-open으로 시작하며, 설정 모델의 401 외 실패는 jev-latest로 한 번 재시도한다. — DESIGN §13.2·§12.9
 - SettingsReload — 저장된 유효 설정만 다음 run·admission에 전달하고 캐시 시간은 다음 Claude 요청부터 적용하며 한 파일 판본을 한 번 읽어 검증하며 잘못된 새 파일은 마지막 유효 설정을 대체하지 않는다. — DESIGN §15.5·§11.6
 - EngineParent — 부모는 단일 소유·지원 냉기동·백업·자식 종료·교체·실패 한도를 지키고 자동 교체가 실행 선택을 초기화하거나 다른 부모 관측을 덮지 않으며 선택된 Theora 하네스 파일을 읽을 수 없으면 설정 오류로 시작하지 않는다. — DESIGN §10·§15.1·§15.2
-- ExecutionRequests — CLI·HTTP·Telegram 실행은 출처·계약·generation 경계를 공유해 요청 snapshot만 선택하고 제거된 명령이나 다른 프로젝트를 바꾸지 않는다. — DESIGN §10.1·§15.7·§19.5
+- ExecutionRequests — CLI·HTTP·Telegram 실행은 출처·계약·generation 경계를 공유해 요청 snapshot만 선택하고 제거된 명령이나 다른 프로젝트를 바꾸지 않는다. 콘솔 쓰기는 `?project=<출처>`가 가리키는 프로젝트의 DB·엔진만 바꾸고 시작 프로젝트는 그대로 두며, 출처를 받지 않는 경로에 다른 출처를 지정하거나 모르는·반복 출처를 보내면 store를 열기 전에 400이다. — DESIGN §10.1·§15.7·§18.11·§19.5
 - EngineWake — 프로젝트별 wake·hub는 성공한 변경과 관측을 해당 소비자에게 전달하고 실패·분리·재연결에서 다른 프로젝트나 닫힌 연결에 쓰지 않는다. — DESIGN §15.3·§18.3
 - UILifecycle — UI 시작·정지·재시작은 listener·pid 소유와 HTTP 응답을 검사해 처리하고 엔진과 독립된 수명을 유지한다. — DESIGN §15.6
 - HTTPBoundary — 콘솔은 loopback·Host·Origin·method·JSON·크기 경계를 검사하고 읽기·쓰기 경로에 올바른 상태 코드·보안 헤더를 준다. — DESIGN §18.2

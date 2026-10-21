@@ -16,7 +16,7 @@ func caseConsoleDesignStop(t *testing.T) {
 	_, s, c, h := writeConsole(t)
 	ctx := context.Background()
 	wakes := 0
-	c.wakeSettings = func(string) { wakes++ }
+	c.wakeEngine = func(string, string) { wakes++ }
 	chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "stop"}, c.now())
 	if err != nil {
 		t.Fatal(err)

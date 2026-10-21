@@ -110,6 +110,9 @@ func TestConsoleData(t *testing.T) {
 
 func TestConsoleDesign(t *testing.T) {
 	t.Run("ConsoleDesignSend", caseConsoleDesignSend)
+	t.Run("ConsoleDesignSourceScope", caseConsoleDesignSourceScope)
+	t.Run("ConsoleDesignStartPathScope", checkDesignStartPathScope)
+	t.Run("ConsoleDesignCompareScope", checkDesignCompareScope)
 	t.Run("ConsoleDesignAttachment", caseConsoleDesignAttachment)
 	t.Run("ConsoleDesignRegisterLocks", caseConsoleDesignRegisterLocks)
 	t.Run("ConsoleDesignStop", caseConsoleDesignStop)
@@ -127,6 +130,7 @@ func TestConsoleEngine(t *testing.T) {
 func TestConsoleExecution(t *testing.T) {
 	t.Run("executionBrowser", executionBrowser)
 	t.Run("ConsoleExecutionScope", caseConsoleExecutionScope)
+	t.Run("ConsoleExecutionWriteScope", caseConsoleExecutionWriteScope)
 	t.Run("ExecutionResponseWithoutSnapshot", caseExecutionResponseWithoutSnapshot)
 }
 
@@ -292,6 +296,7 @@ func TestHTTPBoundary(t *testing.T) {
 	t.Run("UIPostRejectsInvalidForms", caseUIPostRejectsInvalidForms)
 	t.Run("ConsoleRoutesAndHeaders", caseConsoleRoutesAndHeaders)
 	t.Run("ConsoleWritesRejectForeignOrigin", caseConsoleWritesRejectForeignOrigin)
+	t.Run("ConsoleWriteSourceBoundary", caseConsoleWriteSourceBoundary)
 }
 
 func TestJudgeSettings(t *testing.T) {

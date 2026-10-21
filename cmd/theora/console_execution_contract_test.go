@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func caseConsoleExecutionScope(t *testing.T) {
@@ -133,8 +134,12 @@ func checkConsoleExecutionRejections(t *testing.T, h http.Handler, a, b, id stri
 	for _, query := range []string{"project=", "project=unknown", "project=" + id + "&project=" + id, "bad=x", "bad=%zz", "project=" + id + ";x=1"} {
 		assertExecutionRejected(t, h, a, b, "/execution?"+query, valid, 400, log)
 	}
-	for _, path := range []string{"/run/control", "/engine/start", "/settings/limits", "/goal/add", "/task/retry"} {
-		assertExecutionRejected(t, h, a, b, path+"?project="+id, `{}`, 403, log)
+	// Only paths that change one project's database or engine accept a source.
+	for path, code := range map[string]int{
+		"/run/control": 409, "/engine/start": 409,
+		"/settings/limits": 400, "/goal/add": 400, "/task/retry": 400,
+	} {
+		assertExecutionRejected(t, h, a, b, path+"?project="+id, `{}`, code, log)
 	}
 	checkConsoleExecutionHTTP(t, h, valid)
 	writeConsoleSourceRegistry(t, filepath.Join(a, "home"), []projectEntry{{Path: b}, {Path: filepath.Join(b, "unavailable")}})
@@ -146,6 +151,157 @@ func checkConsoleExecutionRejections(t *testing.T, h http.Handler, a, b, id stri
 }
 
 func consoleExecutionEvidence(t *testing.T) func(string, ...any) { return t.Logf }
+
+// caseConsoleExecutionWriteScope checks the shared write boundary: a request that
+// names a registered source changes that project's database and wakes only that
+// project's engine, while the console's own project stays untouched.
+func caseConsoleExecutionWriteScope(t *testing.T) {
+	log := consoleExecutionEvidence(t)
+	a, sa := executionTestProject(t)
+	b, sb := executionTestProject(t)
+	home := filepath.Join(a, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
+	seedConsoleExecution(t, b, sb)
+	wakeA := readyConsoleExecution(t, a)
+	wakeB := readyConsoleExecution(t, b)
+	// No injected endpoint: every wake resolves from the project it names.
+	signals := newConsoleSignals()
+	c := newConsoleControl(context.Background(), a, "", signals)
+	c.issues = testIssues()
+	h := uiHandlerControl(sa, a, "127.0.0.1:1234", "", signals, c)
+	ctx := context.Background()
+	id := consoleProjectSources(a).Sources[1].ID
+	if err := sb.AddGoal(ctx, graph.Goal{ID: "w"}, []graph.Task{{GoalID: "w", ID: "t", Title: "w", Spec: "s", Touches: []string{"w.txt"}, Status: graph.ReadyStatus}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	consoleTransition(t, sb, graph.TaskRef{GoalID: "w", ID: "t"}, graph.Event{Kind: graph.AttemptStarted})
+	consoleTransition(t, sb, graph.TaskRef{GoalID: "w", ID: "t"}, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+	request := consoleRunRequest(t, sb, graph.TaskRef{GoalID: "g", ID: "a"}, "approve")
+	beforeA, beforeB := projectDBImage(t, a), projectDBImage(t, b)
+	for _, tc := range []struct {
+		path, media, body string
+	}{{"/task/retry", "application/x-www-form-urlencoded", "task=w/t"},
+		{"/task/approve_run", "application/json", fmt.Sprintf(`{"goal":"g","task":"a","seq":%d,"approve":true}`, request.Seq)},
+		{"/goal/add", "application/json", `{"id":"added","title":"Added","spec":"s","tasks":[{"id":"one","title":"One","spec":"s","touches":["x.txt"]}]}`},
+		{"/goal/close", "application/x-www-form-urlencoded", "goal=other&reason=withdrawn"},
+	} {
+		out := projectRequest(h, "POST", tc.path+"?project="+id, tc.media, tc.body)
+		log("%s?project=%s -> HTTP %d %s", tc.path, id, out.Code, out.Body.String())
+		if out.Code != 200 {
+			t.Fatal(tc.path, out.Code, out.Body)
+		}
+		awaitSignal(t, wakeB)
+		if projectDBImage(t, a) != beforeA {
+			t.Fatal(tc.path, "changed the console project")
+		}
+		select {
+		case <-wakeA:
+			t.Fatal(tc.path, "wake reached the console project")
+		default:
+		}
+	}
+	if projectDBImage(t, b) == beforeB {
+		t.Fatal("requested project unchanged")
+	}
+	checkConsoleHomeWrites(t, h, a, wakeA, wakeB)
+	consoleContractZeroGoal(t, h, sb, b, id)
+	log("requested project only; console project unchanged; unknown source 400; contract 0 goal add: verified")
+}
+
+// checkConsoleHomeWrites proves an unnamed or explicitly current source stays
+// on the console project for both an accepted and a refused request.
+func checkConsoleHomeWrites(t *testing.T, h http.Handler, a string, wakeA, wakeB <-chan struct{}) {
+	for i, query := range []string{"", "?project=" + consoleProjectSources(a).Sources[0].ID} {
+		before := projectDBImage(t, a)
+		body := fmt.Sprintf(`{"id":"home%d","title":"Home","spec":"s","tasks":[{"id":"one","title":"One","spec":"s","touches":["x.txt"]}]}`, i)
+		out := consoleProjectPost(h, "/goal/add"+query, body)
+		if out.Code != 200 || projectDBImage(t, a) == before {
+			t.Fatal(query, out.Code, out.Body)
+		}
+		awaitSignal(t, wakeA)
+		select {
+		case <-wakeB:
+			t.Fatal(query, "console project write woke the requested project")
+		default:
+		}
+	}
+	before := projectDBImage(t, a)
+	if out := consoleProjectPost(h, "/goal/add?project="+strings.Repeat("0", 64), `{}`); out.Code != 400 || projectDBImage(t, a) != before {
+		t.Fatal("unknown source", out.Code, out.Body)
+	}
+}
+
+// consoleContractZeroGoal proves registration never implies an execution contract.
+func consoleContractZeroGoal(t *testing.T, h http.Handler, sb *store.Store, b, id string) {
+	setEndpointContract(t, b, 0)
+	before := projectDBImage(t, b)
+	body := `{"id":"contract0","title":"Zero","spec":"s","tasks":[{"id":"one","title":"One","spec":"s","touches":["x.txt"]}]}`
+	if out := projectRequest(h, "POST", "/goal/add?project="+id, "application/json", body); out.Code != 200 || projectDBImage(t, b) == before {
+		t.Fatal("contract 0 goal add", out.Code, out.Body)
+	}
+	if goals, err := sb.Goals(context.Background()); err != nil || !consoleHasGoal(goals, "contract0") {
+		t.Fatal(goals, err)
+	}
+}
+
+func consoleProjectPost(h http.Handler, path, body string) *httptest.ResponseRecorder {
+	return projectRequest(h, "POST", path, "application/json", body)
+}
+
+// consoleRunRequest seeds the blocked task and Maestro escalation that
+// /task/approve_run decides. The request is valid only for a blocked task.
+func consoleRunRequest(t *testing.T, s *store.Store, ref graph.TaskRef, reason string) store.RunRequest {
+	ctx, at := context.Background(), time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	blocked, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishRun(ctx, blocked, "failed", "gate_failed", `{}`, store.Usage{}, at); err != nil {
+		t.Fatal(err)
+	}
+	consoleTransition(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	consoleTransition(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+	id, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "maestro", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RequestRun(ctx, ref, id, []string{"go", "version"}, reason, "maestro"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishRun(ctx, id, "succeeded", "", `{"action":"escalate","to":"human","reason":"approve command"}`, store.Usage{}, at); err != nil {
+		t.Fatal(err)
+	}
+	requests, err := s.RunRequests(ctx, ref)
+	if err != nil || len(requests) == 0 {
+		t.Fatal(requests, err)
+	}
+	return requests[len(requests)-1]
+}
+
+func consoleTransition(t *testing.T, s *store.Store, ref graph.TaskRef, ev graph.Event) {
+	task, err := s.Task(context.Background(), ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := graph.Next(task, ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApplyTransition(context.Background(), ref, tr, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func consoleHasGoal(goals []graph.Goal, id string) bool {
+	for _, goal := range goals {
+		if goal.ID == id {
+			return true
+		}
+	}
+	return false
+}
 
 func consoleExecutionFixture(t *testing.T) (string, *store.Store, string, *store.Store, string, *consoleControl, http.Handler) {
 	a, sa := executionTestProject(t)
@@ -181,7 +337,7 @@ func consoleExecutionFixture(t *testing.T) (string, *store.Store, string, *store
 	c.start = func(string, []string, string, string) (int, func() error, error) {
 		return 0, nil, errors.New("unexpected launch")
 	}
-	return a, sa, b, sb, id, c, uiHandlerControl(sa, a, "127.0.0.1:1234", c.wake, signals, c)
+	return a, sa, b, sb, id, c, uiHandlerControl(sa, a, "127.0.0.1:1234", "127.0.0.1:1", signals, c)
 }
 
 func executionBody(id, scope, action, target string, generation int64) string {

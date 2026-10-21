@@ -32,7 +32,7 @@ func (c *consoleControl) designInputModel(ctx context.Context, raw json.RawMessa
 			return room.Model, 200, nil
 		}
 	}
-	return designInitialModel(c.project)
+	return designInitialModel(c.home)
 }
 
 func designInitialModel(project string) (string, int, error) {
@@ -58,7 +58,7 @@ func designRoleWindow(role config.Role, models config.Models) (config.RoleWindow
 	return config.NewRoleWindow(role, window), nil
 }
 
-func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s *store.Store, target consoleTarget) (consoleRow, int, error) {
 	var in struct {
 		designInput
 		Source  int64                `json:"source_turn_id"`
@@ -81,7 +81,7 @@ func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s 
 	defer c.telegram.chatMu.Unlock()
 	prior, err := s.FindDesignRequest(ctx, in.Chat, in.Source, in.Answers, input)
 	if !errors.Is(err, sql.ErrNoRows) {
-		return c.designDeliveryResult(ctx, s, in.Chat, prior, err)
+		return c.designDeliveryResult(ctx, s, in.Chat, prior, err, target)
 	}
 	if code, err := designChoiceAnswers(ctx, s, in.Chat, in.Source, in.Answers); err != nil {
 		return nil, code, err
@@ -92,7 +92,7 @@ func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s 
 		return nil, code, err
 	}
 	d, err := s.AnswerDesignChoice(ctx, in.Chat, in.Source, in.Answers, input, c.now())
-	return c.designDeliveryResult(ctx, s, in.Chat, d, err)
+	return c.designDeliveryResult(ctx, s, in.Chat, d, err, target)
 }
 
 // designAnswerCard is the stored question card read back for pre-admission

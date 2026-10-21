@@ -41,7 +41,7 @@ func (in designInput) turnInput(answer bool) (store.DesignTurnInput, error) {
 	return input, nil
 }
 
-func (c *consoleControl) designDeliveryResult(ctx context.Context, s *store.Store, chat int64, d store.DesignDelivery, err error) (consoleRow, int, error) {
+func (c *consoleControl) designDeliveryResult(ctx context.Context, s *store.Store, chat int64, d store.DesignDelivery, err error, target consoleTarget) (consoleRow, int, error) {
 	if err != nil {
 		return designWriteError(ctx, s, chat, err)
 	}
@@ -54,7 +54,7 @@ func (c *consoleControl) designDeliveryResult(ctx context.Context, s *store.Stor
 		return nil, 500, err
 	}
 	designDeliveryFields(row, d)
-	c.wakeSettings(c.wake)
+	c.wakeEngine(target.Path, target.Wake)
 	return consoleRow{"chat": d.ChatID, "turn": d.ID, "input": row}, 200, nil
 }
 
@@ -63,7 +63,7 @@ func designDeliveryFields(row consoleRow, d store.DesignDelivery) {
 	row["previous_turn_id"], row["source_turn_id"] = d.PreviousTurnID, d.SourceTurnID
 }
 
-func (c *consoleControl) designQueue(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) designQueue(ctx context.Context, path string, data []byte, s *store.Store, target consoleTarget) (consoleRow, int, error) {
 	var in struct {
 		designInput
 		Turn    int64  `json:"turn"`
@@ -95,7 +95,7 @@ func (c *consoleControl) designQueue(ctx context.Context, path string, data []by
 	case "/design/queue/now":
 		d, err = s.PromoteDesignQueue(ctx, in.Chat, in.Turn, *in.Version, c.now())
 	}
-	return c.designDeliveryResult(ctx, s, in.Chat, d, err)
+	return c.designDeliveryResult(ctx, s, in.Chat, d, err, target)
 }
 
 func checkDesignModel(role config.Role, roles map[string][]config.Role, models config.Models) error {

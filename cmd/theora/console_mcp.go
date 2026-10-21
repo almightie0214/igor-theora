@@ -143,7 +143,7 @@ func consoleMCPInput(data []byte) (string, config.MCPServer, error) {
 func (c *consoleControl) mcpSet(path string, data []byte) (consoleRow, int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	dir := filepath.Join(c.project, ".theora", "config")
+	dir := filepath.Join(c.home, ".theora", "config")
 	servers, invalid, err := config.LoadMCP(filepath.Join(dir, "mcp.json"))
 	if err != nil {
 		return nil, 409, errors.New("mcp.json을 고쳐야 합니다")
@@ -154,7 +154,7 @@ func (c *consoleControl) mcpSet(path string, data []byte) (consoleRow, int, erro
 			names = append(names, name)
 		}
 		sort.Strings(names)
-		return nil, 409, errors.New("mcp.json에 고칠 서버가 있습니다: " + consoleMCPMask(c.project, servers)(strings.Join(names, ", ")))
+		return nil, 409, errors.New("mcp.json에 고칠 서버가 있습니다: " + consoleMCPMask(c.home, servers)(strings.Join(names, ", ")))
 	}
 	if path == "/mcp/add" {
 		name, s, err := consoleMCPInput(data)

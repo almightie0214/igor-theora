@@ -20,7 +20,7 @@ func caseConsoleDesignDecision(t *testing.T) {
 			chat := designProposed(t, s, issueSpec, "register", "answered")
 			before, _ := designDecisionChat(t, s, chat)
 			wakes := 0
-			c.wakeSettings = func(string) { wakes++ }
+			c.wakeEngine = func(string, string) { wakes++ }
 			designStatus(t, designPost(h, "/design/send", chat, 0, text), 200, `"turn":`)
 			after, turns := designDecisionChat(t, s, chat)
 			if !after.Pending || after.Revision != before.Revision || string(after.Draft) != string(before.Draft) || len(turns) != 2 || turns[1].Text != text || turns[1].Answer != "" || turns[1].Kind != "" || after.GoalID != "" || after.RegisteringRevision != nil || wakes != 1 {

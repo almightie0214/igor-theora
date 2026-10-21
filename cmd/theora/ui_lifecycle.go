@@ -106,7 +106,7 @@ func consoleUIExit(ctx context.Context, c *consoleControl, done <-chan error) (s
 }
 
 func consoleUIExitWait(ctx context.Context, c *consoleControl, done <-chan error, after func(time.Duration) (<-chan time.Time, func())) (string, error) {
-	changes, remove, err := c.signals.subscribeChanges(c.project, []string{"run.state"})
+	changes, remove, err := c.signals.subscribeChanges(c.home, []string{"run.state"})
 	if err != nil {
 		return "", err
 	}
@@ -117,7 +117,7 @@ func consoleUIExitWait(ctx context.Context, c *consoleControl, done <-chan error
 	check := func() {
 		stop()
 		alarm = nil
-		row, _, err := c.lifecycle(ctx, "/ui/update")
+		row, _, err := c.lifecycle(ctx, "/ui/update", consoleTarget{Path: c.home, Wake: ""})
 		if err == nil {
 			select {
 			case c.exit <- row["next"].(string):

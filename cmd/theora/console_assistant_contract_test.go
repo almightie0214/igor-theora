@@ -234,7 +234,7 @@ func assistantSavedRule(t *testing.T, path string) {
 
 func checkAssistantUndoStopping(t *testing.T) {
 	dir, s, c, h := assistantConsole(t)
-	c.wakeSettings = func(string) {}
+	c.wakeEngine = func(string, string) {}
 	chat, turn, run := assistantConsoleAsk(t, s, time.Now())
 	assistantFiles(t, dir, turn)
 	body := fmt.Sprintf("{\"turn\":%d}", turn)

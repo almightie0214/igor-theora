@@ -21,7 +21,7 @@ import (
 
 func TestAssistantAvatar(t *testing.T) {
 	dir, _, c, h := assistantConsole(t)
-	c.wakeSettings = func(string) {}
+	c.wakeEngine = func(string, string) {}
 	c.labelLow = func(string) error { return nil }
 	c.unlabelLow = func(string) error { return nil }
 	path := filepath.Join(dir, ".theora", "data", "assistant-avatar")
@@ -66,7 +66,7 @@ func TestAssistantAvatar(t *testing.T) {
 
 func checkAssistantNameNav(t *testing.T) {
 	_, _, c, h := assistantConsole(t)
-	c.wakeSettings = func(string) {}
+	c.wakeEngine = func(string, string) {}
 	c.labelLow = func(string) error { return nil }
 	c.unlabelLow = func(string) error { return nil }
 	designStatus(t, consolePost(h, "/settings/assistant", `{"name":"  나래 <&\"  ","mode":"sandbox","folders":[],"detect_threshold":0.8}`), 200, "")
@@ -155,7 +155,7 @@ func caseConsoleAssistantSettingsInitialOffDOM(t *testing.T) {
 	if a != nil {
 		t.Fatal("fixture must start with assistant=nil")
 	}
-	c.wakeSettings = func(string) {}
+	c.wakeEngine = func(string, string) {}
 	c.labelLow = func(string) error { return nil }
 	c.unlabelLow = func(string) error { return nil }
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

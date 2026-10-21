@@ -92,7 +92,7 @@ func capabilityModels(t *testing.T, bodies map[string]string) func(context.Conte
 }
 
 func checkWindowMeasure(t *testing.T, c *consoleControl, h http.Handler) {
-	project := c.project
+	project := c.home
 	writeTestFile(t, authPath(project, "hive"), `{"provider":"hive","api_key":"hive-measure-key-0123456789"}`)
 	configPath := filepath.Join(project, ".theora", "config", "theora.json")
 	before, err := os.ReadFile(configPath)
@@ -122,7 +122,7 @@ func checkMeasureNoRefresh(t *testing.T, c *consoleControl, h http.Handler) {
 		w.Write([]byte(`{"access_token":"exchanged-access","refresh_token":"exchanged-refresh","expires_in":3600}`))
 	}))
 	defer tokens.Close()
-	path := authPath(c.project, "codex")
+	path := authPath(c.home, "codex")
 	writeTestFile(t, path, `{"provider":"codex","access_token":"stale-access","refresh_token":"stale-refresh","account_id":"acct","expires_at":"2020-01-01T00:00:00Z"}`)
 	before, err := os.ReadFile(path)
 	if err != nil {

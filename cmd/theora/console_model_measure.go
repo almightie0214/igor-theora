@@ -32,7 +32,7 @@ func (c *consoleControl) measureModel(ctx context.Context, data []byte) (console
 	if !containsAccount(accountProviders, input.Provider) {
 		return nil, 400, errors.New(input.Provider + "은 아는 provider가 아니다")
 	}
-	auth, _, err := consoleModelAuth(c.project, input.Provider)
+	auth, _, err := consoleModelAuth(c.home, input.Provider)
 	if err != nil {
 		return nil, 400, errors.New("연결된 계정이 없다")
 	}

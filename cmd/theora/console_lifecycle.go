@@ -11,20 +11,20 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (c *consoleControl) lifecycle(ctx context.Context, path string) (consoleRow, int, error) {
+func (c *consoleControl) lifecycle(ctx context.Context, path string, target consoleTarget) (consoleRow, int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if path == "/ui/stop" {
 		return consoleRow{}, 200, nil
 	}
 	if path == "/ui/restart" {
-		next, err := nextChildBinary(c.project, nil)
+		next, err := nextChildBinary(c.home, nil)
 		if err != nil || next == "" {
 			next, err = c.executable()
 		}
 		return consoleRow{"next": next}, statusForError(err), err
 	}
-	state, err := c.engineState(ctx, c.project)
+	state, err := c.engineState(ctx, target.Path)
 	if err != nil {
 		return nil, 500, err
 	}
@@ -40,16 +40,16 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string) (consoleRow
 		} else if path == "/engine/reload" {
 			name = "reload"
 		}
-		if err := writeRuntimeSignal(c.project, name); err != nil {
+		if err := writeRuntimeSignal(target.Path, name); err != nil {
 			return nil, 500, err
 		}
-		connectProjectWake(c.project, c.wake)
+		c.wakeEngine(target.Path, target.Wake)
 		return consoleRow{}, 200, nil
 	case "/ui/update":
 		if !c.uiUpdate.ready(state, c.now()) {
 			return nil, 409, errors.New("새 UI 버전이 없다")
 		}
-		next, err := nextChildBinary(c.project, nil)
+		next, err := nextChildBinary(c.home, nil)
 		return consoleRow{"next": next}, statusForError(err), err
 	}
 	return nil, 404, errors.New("not found")
@@ -57,21 +57,21 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string) (consoleRow
 
 // Contract 1 starts a cold parent without selecting work. Do not take the
 // contract-0 file lock: the new parent needs it while initializing.
-func (c *consoleControl) startExecutionEngine(ctx context.Context, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) startExecutionEngine(ctx context.Context, target consoleTarget) (consoleRow, int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	parent, err := consoleExecutionParent(c.project)
+	parent, err := consoleExecutionParent(target.Path)
 	if err != nil {
 		return nil, 500, err
 	}
-	if parent.PID > 0 && processAlive(parent.PID) || c.executionProcess(c.project) != nil {
+	if parent.PID > 0 && processAlive(parent.PID) || c.executionProcess(target.Path) != nil {
 		return nil, 409, errors.New("엔진이 이미 실행 중이다")
 	}
-	control, err := s.ExecutionControl(ctx)
+	control, err := target.Store.ExecutionControl(ctx)
 	if err != nil {
 		return nil, 500, err
 	}
-	if _, err := c.executionEngine(ctx, c.project, s, control.Generation); err != nil {
+	if _, err := c.executionEngine(ctx, target.Path, target.Store, control.Generation); err != nil {
 		return nil, 500, err
 	}
 	return consoleRow{}, 200, nil
@@ -96,8 +96,8 @@ func consoleControlInput(data []byte) (consoleRunInput, error) {
 	return input, nil
 }
 
-func (c *consoleControl) runControl(ctx context.Context, data []byte, s *store.Store) (row consoleRow, code int, err error) {
-	control, err := s.ExecutionControl(ctx)
+func (c *consoleControl) runControl(ctx context.Context, data []byte, target consoleTarget) (row consoleRow, code int, err error) {
+	control, err := target.Store.ExecutionControl(ctx)
 	if err != nil {
 		return nil, 500, err
 	}
@@ -110,7 +110,7 @@ func (c *consoleControl) runControl(ctx context.Context, data []byte, s *store.S
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	release, err := lockExecutionControl(ctx, c.project)
+	release, err := lockExecutionControl(ctx, target.Path)
 	if err != nil {
 		code = 500
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -123,23 +123,23 @@ func (c *consoleControl) runControl(ctx context.Context, data []byte, s *store.S
 			code, err = 500, errors.Join(err, failure)
 		}
 	}()
-	control, err = s.ExecutionControl(ctx)
+	control, err = target.Store.ExecutionControl(ctx)
 	if err != nil {
 		return nil, 500, err
 	}
 	if control.Contract == 1 {
 		return nil, 409, errors.New("execution contract 1 requires /execution; old run control is disabled")
 	}
-	if uiRunState(c.project) != "stopped" {
-		result, err := applyRunControl(ctx, s, c.project, c.wake, input.Action, input.Target)
+	if uiRunState(target.Path) != "stopped" {
+		result, err := applyRunControl(ctx, target.Store, target.Path, target.Wake, input.Action, input.Target)
 		return consoleRow{"control": result.Control, "child": result.Child}, consoleControlCode(err), err
 	}
-	return c.startRunControl(ctx, input, s)
+	return c.startRunControl(ctx, input, target)
 }
 
 // The caller owns both the console mutex and the contract lock through launch.
-func (c *consoleControl) startRunControl(ctx context.Context, input consoleRunInput, s *store.Store) (consoleRow, int, error) {
-	state, err := consoleEngine(ctx, c.project)
+func (c *consoleControl) startRunControl(ctx context.Context, input consoleRunInput, target consoleTarget) (consoleRow, int, error) {
+	state, err := consoleEngine(ctx, target.Path)
 	if err != nil {
 		return nil, 500, err
 	}
@@ -150,13 +150,13 @@ func (c *consoleControl) startRunControl(ctx context.Context, input consoleRunIn
 	if input.Action == "until" {
 		ctl.Mode, ctl.Target = store.ControlUntil, input.Target
 	}
-	if _, err := s.SetRunControl(ctx, ctl, nil); err != nil {
+	if _, err := target.Store.SetRunControl(ctx, ctl, nil); err != nil {
 		return nil, consoleControlCode(err), err
 	}
-	if _, code, err := c.startEngine(input); err != nil {
+	if _, code, err := c.startEngine(input, target.Path); err != nil {
 		return nil, code, err
 	}
-	connectProjectWake(c.project, c.wake)
+	c.wakeEngine(target.Path, target.Wake)
 	return consoleRow{"control": ctl, "child": 0}, 200, nil
 }
 
@@ -175,7 +175,7 @@ func consoleControlCode(err error) int {
 	}
 }
 
-func (c *consoleControl) startEngine(input consoleRunInput) (consoleRow, int, error) {
+func (c *consoleControl) startEngine(input consoleRunInput, project string) (consoleRow, int, error) {
 	binary, err := c.executable()
 	if err != nil {
 		return nil, 500, err
@@ -184,7 +184,7 @@ func (c *consoleControl) startEngine(input consoleRunInput) (consoleRow, int, er
 	if input.Action == "until" {
 		args = []string{"run", "--until", input.Target}
 	}
-	pid, wait, err := c.start(binary, args, c.project, "run.log")
+	pid, wait, err := c.start(binary, args, project, "run.log")
 	if err != nil {
 		return nil, 500, err
 	}
@@ -196,7 +196,7 @@ func (c *consoleControl) startEngine(input consoleRunInput) (consoleRow, int, er
 			c.enginePID = 0
 		}
 		c.mu.Unlock()
-		c.signals.change(c.project, []string{"run.state"})
+		c.signals.change(project, []string{"run.state"})
 	}()
 	return consoleRow{}, 200, nil
 }

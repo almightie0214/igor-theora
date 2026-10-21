@@ -44,16 +44,16 @@ func (f *uiTestClock) state(context.Context, string) (consoleRow, error) {
 func caseUIExitOnStateNotice(t *testing.T) {
 	c, f, cancel, result := uiExitFixture(t)
 	defer cancel()
-	expected, err := filepath.EvalSymlinks(runtimePath(c.project, "new.exe"))
+	expected, err := filepath.EvalSymlinks(runtimePath(c.home, "new.exe"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.set(0, 10, true)
-	c.signals.change(c.project, []string{"run.state"})
+	c.signals.change(c.home, []string{"run.state"})
 	alarm := nextUIAlarm(t, f, 15*time.Second)
 	<-f.reads
-	c.signals.change(c.project, []string{"events"})
-	c.signals.change(c.project+"-other", []string{"run.state"})
+	c.signals.change(c.home, []string{"events"})
+	c.signals.change(c.home+"-other", []string{"run.state"})
 	f.set(15, 10, true)
 	alarm.fire <- f.now()
 	select {
@@ -62,7 +62,7 @@ func caseUIExitOnStateNotice(t *testing.T) {
 			t.Fatal(next)
 		}
 	case <-contractContext(t).Done():
-		row, code, err := c.lifecycle(t.Context(), "/ui/update")
+		row, code, err := c.lifecycle(t.Context(), "/ui/update", consoleTarget{Path: c.home})
 		t.Fatalf("no replacement after one notice and fifteen fake seconds: %v %d %v", row, code, err)
 	}
 	<-f.reads
@@ -83,14 +83,14 @@ func caseUIExitStateDeadlineReset(t *testing.T) {
 	c, f, cancel, result := uiExitFixture(t)
 	defer cancel()
 	f.set(0, 10, true)
-	c.signals.change(c.project, []string{"run.state"})
+	c.signals.change(c.home, []string{"run.state"})
 	first := nextUIAlarm(t, f, 15*time.Second)
 	f.set(5, 11, true)
-	c.signals.change(c.project, []string{"run.state"})
+	c.signals.change(c.home, []string{"run.state"})
 	second := nextUIAlarm(t, f, 15*time.Second)
 	<-first.stopped
 	f.set(10, 11, true)
-	c.signals.change(c.project, []string{"run.state"})
+	c.signals.change(c.home, []string{"run.state"})
 	third := nextUIAlarm(t, f, 10*time.Second)
 	<-second.stopped
 	f.set(20, 11, false)
@@ -140,9 +140,9 @@ func uiExitFixture(t *testing.T) (*consoleControl, *uiTestClock, context.CancelF
 	f := &uiTestClock{reads: make(chan consoleRow, 16), alarms: make(chan uiTestAlarm, 16)}
 	f.set(0, 10, false)
 	c.now, c.engineState = f.now, f.state
-	binary := runtimePath(c.project, "new.exe")
+	binary := runtimePath(c.home, "new.exe")
 	writeTestFile(t, binary, "new UI")
-	writeTestFile(t, runtimePath(c.project, "next"), binary)
+	writeTestFile(t, runtimePath(c.home, "next"), binary)
 	result := make(chan string, 1)
 	go func() {
 		next, err := consoleUIExitWait(ctx, c, nil, f.after)

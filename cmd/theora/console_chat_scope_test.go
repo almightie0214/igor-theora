@@ -20,14 +20,14 @@ func checkConsoleChatChoiceScope(t *testing.T) {
 
 func checkConsoleChatChoiceChange(t *testing.T, route string) {
 	_, s, c, h := assistantConsole(t)
-	c.wakeSettings = func(string) {}
+	c.wakeEngine = func(string, string) {}
 	labels := map[string]bool{}
 	c.labelLow = func(path string) error { labels[path] = true; return nil }
 	c.unlabelLow = func(path string) error { delete(labels, path); return nil }
 	ctx := contractContext(t)
 	at := time.Now()
 	folder := t.TempDir()
-	model, code, err := designInitialModel(c.project)
+	model, code, err := designInitialModel(c.home)
 	if err != nil || code != 200 {
 		t.Fatal(code, err)
 	}
@@ -103,7 +103,7 @@ func assertConsoleChatLabelUse(t *testing.T, ctx context.Context, s *store.Store
 
 func checkConsoleChatLabelError(t *testing.T) {
 	_, s, c, h := assistantConsole(t)
-	c.wakeSettings = func(string) {}
+	c.wakeEngine = func(string, string) {}
 	folder := t.TempDir()
 	c.labelLow = func(path string) error {
 		if path == folder {
@@ -135,7 +135,7 @@ func checkConsoleChatTelegramScope(t *testing.T) {
 	for _, text := range []string{"hello", "/compact", "/reset"} {
 		t.Run(text, func(t *testing.T) {
 			_, s, c, h := assistantConsole(t)
-			c.wakeSettings = func(string) {}
+			c.wakeEngine = func(string, string) {}
 			ctx := contractContext(t)
 			folder := t.TempDir()
 			labels := map[string]bool{}
@@ -232,7 +232,7 @@ func (c *chatReadContext) Done() <-chan struct{} {
 }
 func checkTelegramScopeAdmission(t *testing.T) {
 	_, s, c, h := assistantConsole(t)
-	c.wakeSettings = func(string) {}
+	c.wakeEngine = func(string, string) {}
 	ctx := contractContext(t)
 	folder := t.TempDir()
 	labels := map[string]bool{}
