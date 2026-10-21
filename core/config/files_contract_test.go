@@ -110,6 +110,65 @@ func checkShownModelsSave(t *testing.T) {
 	}
 }
 
+// The configuration file's directory is the only project path source (§11.1).
+func checkProjectPathLocation(t *testing.T) {
+	root := t.TempDir()
+	elsewhere := filepath.Join(t.TempDir(), "elsewhere")
+	data, err := json.Marshal(map[string]any{"project": map[string]string{"path": elsewhere}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(root, "first")
+	path := writeProjectConfig(t, folder, data)
+	if cfg := loadProjectConfig(t, path, folder); !reflect.DeepEqual(cfg.Unknown, []string{"project.path"}) {
+		t.Fatalf("unknown keys = %v; want the dropped key", cfg.Unknown)
+	}
+	if err := Save(path, loadProjectConfig(t, path, folder)); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := projectFields(t, saved)["path"]; ok {
+		t.Fatalf("writer saved project.path: %s", saved)
+	}
+	loadProjectConfig(t, path, folder)
+	// A copy keeps the old file value, and the new location still wins.
+	moved := filepath.Join(root, "moved")
+	loadProjectConfig(t, writeProjectConfig(t, moved, data), moved)
+}
+
+func writeProjectConfig(t *testing.T, dir string, data []byte) string {
+	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func loadProjectConfig(t *testing.T, path, folder string) Config {
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	if cfg.Project.Path != folder {
+		t.Fatalf("%s: project = %q; want %q", path, cfg.Project.Path, folder)
+	}
+	return cfg
+}
+
+func projectFields(t *testing.T, data []byte) map[string]json.RawMessage {
+	var project map[string]json.RawMessage
+	if err := json.Unmarshal(rawFields(t, data)["project"], &project); err != nil {
+		t.Fatal(err)
+	}
+	return project
+}
+
 func checkParseMatchesLoad(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
