@@ -1,133 +1,191 @@
 package codex
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 )
 
-// The search range is the largest window current providers advertise. The
-// prompt adds a few tokens, so the result is that much smaller than the real
-// window (§8.3).
 const (
-	windowProbeMin = 1
-	windowProbeMax = 4194304
+	// measurePrompt is the one-word input every measured request sends.
+	measurePrompt = "hi"
+	// measureCeiling is the largest output limit the search tries (§8.3).
+	measureCeiling = 4194304
+	measureBodyCap = 64 << 10
 )
 
-// ErrWindowUnmeasured means the preset has no confirmed overflow response, so
-// its windows can only be typed in by hand.
-var ErrWindowUnmeasured = errors.New("window measurement is unsupported by this provider")
+// measureEfforts are the strengths probed one at a time (§8.3).
+var measureEfforts = []string{"low", "medium", "high", "xhigh", "max"}
 
-// MeasureWindow finds the largest max_tokens the model accepts. Only a preset
-// with Options.WindowOverflow is measured: they answer an over-long request
-// with one response the preset recognizes, and every other failure stops the
-// search instead of being saved as a window.
-func (c *Client) MeasureWindow(ctx context.Context, model string) (int, error) {
-	if c.opts.WindowOverflow == nil {
-		return 0, ErrWindowUnmeasured
-	}
+// probeOutcome classifies one measured request.
+type probeOutcome int
+
+const (
+	probeFailed probeOutcome = iota
+	probeAccepted
+	probeOverflow
+	probeRefused
+)
+
+// Probe sends one measured request through the preset's own encoder and
+// decoder, so any provider can be measured without a second protocol path.
+// It never retries: a cancelled request, a network failure, an unreadable
+// stream or a failed stream is a failure, not a window or a strength.
+func (c *Client) Probe(ctx context.Context, model, prompt string, maxOutput int, effort string) (Response, probeOutcome, error) {
 	if c.auth == nil {
-		return 0, ErrNotLoggedIn
+		return Response{}, probeFailed, ErrNotLoggedIn
 	}
 	if _, err := c.prepareAuth(ctx); err != nil {
-		return 0, err
+		return Response{}, probeFailed, err
 	}
-	accepted, err := c.probeWindow(ctx, model, windowProbeMin)
+	body, err := c.opts.Encode(Request{Model: model, Effort: effort, MaxOutputTokens: maxOutput,
+		Items: []Item{{Kind: "message", Role: "user", Text: prompt}}})
 	if err != nil {
-		return 0, err
-	}
-	if !accepted {
-		return 0, errors.New("measure window: the first token count was refused")
-	}
-	lo, hi := windowProbeMin, windowProbeMax
-	for lo < hi {
-		next := lo + (hi-lo+1)/2
-		accepted, err := c.probeWindow(ctx, model, next)
-		if err != nil {
-			return 0, err
-		}
-		if accepted {
-			lo = next
-		} else {
-			hi = next - 1
-		}
-	}
-	if accepted, err := c.probeWindow(ctx, model, lo); err != nil {
-		return 0, err
-	} else if !accepted {
-		return 0, errors.New("measure window: the last accepted token count was refused again")
-	}
-	if accepted, err := c.probeWindow(ctx, model, lo+1); err != nil {
-		return 0, err
-	} else if accepted {
-		return 0, errors.New("measure window: the next token count was accepted")
-	}
-	return lo, nil
-}
-
-// probeWindow reports whether the provider accepted one measured request.
-// A refusal the preset recognizes is a window overflow; any other answer is an
-// error, so a general 400 or 500 never becomes a window.
-func (c *Client) probeWindow(ctx context.Context, model string, maxTokens int) (bool, error) {
-	body, err := json.Marshal(map[string]any{
-		"model": model, "stream": true, "max_tokens": maxTokens,
-		"messages": []map[string]string{{"role": "user", "content": "hi"}},
-	})
-	if err != nil {
-		return false, err
+		return Response{}, probeFailed, fmt.Errorf("encode measured request: %w", err)
 	}
 	resp, sent, err := c.send(ctx, "", body)
-	secrets := limitSecrets(sent.secrets, c.auth)
 	if err != nil {
 		if ctx.Err() != nil {
-			return false, ctx.Err()
+			return Response{}, probeFailed, ctx.Err()
 		}
-		return false, fmt.Errorf("measure window: %w", ErrProviderUnavailable)
+		return Response{}, probeFailed, fmt.Errorf("measured request: %w", ErrProviderUnavailable)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusOK {
-		return measureAccepted(resp.Body, secrets)
+		result, err := c.readResponse(ctx, resp, sent.secrets, nil)
+		if err != nil {
+			if ctx.Err() != nil {
+				return Response{}, probeFailed, ctx.Err()
+			}
+			return Response{}, probeFailed, err
+		}
+		if result.Status != "completed" && result.Status != "incomplete" {
+			return Response{}, probeFailed, fmt.Errorf("measured request ended %q: %w", result.Status, ErrProviderUnavailable)
+		}
+		return result, probeAccepted, nil
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, measureBodyCap))
+	resp.Body.Close()
 	if ctx.Err() != nil {
-		return false, ctx.Err()
+		return Response{}, probeFailed, ctx.Err()
 	}
 	if err != nil {
-		return false, fmt.Errorf("measure window: %w", ErrProviderUnavailable)
+		return Response{}, probeFailed, fmt.Errorf("measured rejection: %w", ErrProviderUnavailable)
 	}
-	if c.opts.WindowOverflow(resp.StatusCode, raw) {
-		return false, nil
+	if resp.StatusCode == http.StatusBadRequest {
+		if overflowMessage(providerMessage(raw)) {
+			return Response{}, probeOverflow, nil
+		}
+		return Response{}, probeRefused, nil
 	}
-	return false, fmt.Errorf("measure window refused (HTTP %d): %s: %w", resp.StatusCode, safeBody(raw, secrets...), ErrProviderUnavailable)
+	// Every other status is a failure, so a 401, 405, 429 or 500 never becomes
+	// a window or a strength; the rejection keeps its redacted body.
+	return Response{}, probeFailed, fmt.Errorf("measured request: %w: %w",
+		c.rejection(resp.StatusCode, raw, limitSecrets(sent.secrets, c.auth)), ErrProviderUnavailable)
 }
 
-// measureAccepted reads up to the first stream line. A chunk confirms the
-// request; the caller closes the connection and never reads the completion.
-// Reader failures keep the same redaction boundary as a completed stream: the
-// transport can echo a credential in a broken chunked trailer.
-func measureAccepted(r io.Reader, secrets []string) (bool, error) {
-	scan := bufio.NewScanner(r)
-	scan.Buffer(make([]byte, 4096), 1<<20)
-	for scan.Scan() {
-		value, ok := strings.CutPrefix(scan.Text(), "data:")
-		if !ok {
-			continue
+// overflowMessage reports whether a refusal message names an over-long
+// context. The wording is provider-independent, so one function classifies
+// every preset; the message of a general 400 usually carries no such word.
+func overflowMessage(message string) bool {
+	lower := strings.ToLower(message)
+	for _, wording := range []string{"context length", "context window", "maximum context", "reduce the length"} {
+		if strings.Contains(lower, wording) {
+			return true
 		}
-		var chunk struct {
-			Object string `json:"object"`
-		}
-		if json.Unmarshal([]byte(strings.TrimSpace(value)), &chunk) != nil || chunk.Object != "chat.completion.chunk" {
-			return false, fmt.Errorf("measure window: the first stream line is not a completion chunk: %w", ErrProviderUnavailable)
-		}
-		return true, nil
 	}
-	if err := scan.Err(); err != nil {
-		return false, fmt.Errorf("measure window: read stream line: %s: %w", scrub(err.Error(), secrets...), ErrProviderUnavailable)
+	return false
+}
+
+// providerMessage reads the message of an error body. Only the message fields
+// count, so the same wording in a diagnostic field never turns a general
+// refusal into an overflow; JSON escapes decode normally.
+func providerMessage(body []byte) string {
+	var payload struct {
+		Message json.RawMessage `json:"message"`
+		Error   struct {
+			Message json.RawMessage `json:"message"`
+		} `json:"error"`
 	}
-	return false, fmt.Errorf("measure window: the provider sent no stream line: %w", ErrProviderUnavailable)
+	if json.Unmarshal(body, &payload) != nil {
+		return ""
+	}
+	for _, field := range []json.RawMessage{payload.Error.Message, payload.Message} {
+		if text := messageText(field); text != "" {
+			return text
+		}
+	}
+	return ""
+}
+
+// messageText decodes a JSON string, or the message field of a JSON object.
+func messageText(raw json.RawMessage) string {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return text
+	}
+	var object struct {
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(raw, &object)
+	return object.Message
+}
+
+// MeasureWindow returns the input tokens of a one-word request plus the
+// largest output limit the model accepts, within 25 requests (§8.3).
+func (c *Client) MeasureWindow(ctx context.Context, model string) (int, error) {
+	short, outcome, err := c.Probe(ctx, model, measurePrompt, 1, "")
+	if outcome != probeAccepted {
+		return 0, measureError("window", "one output token", outcome, err)
+	}
+	if _, outcome, err := c.Probe(ctx, model, measurePrompt, measureCeiling, ""); outcome != probeOverflow {
+		return 0, measureError("window", "the largest output limit", outcome, err)
+	}
+	lo, hi := 1, measureCeiling
+	for hi-lo > 1 {
+		middle := lo + (hi-lo)/2
+		_, outcome, err := c.Probe(ctx, model, measurePrompt, middle, "")
+		switch outcome {
+		case probeAccepted:
+			lo = middle
+		case probeOverflow:
+			hi = middle
+		default:
+			return 0, measureError("window", "a middle output limit", outcome, err)
+		}
+	}
+	return short.Usage.Input + lo, nil
+}
+
+// MeasureEfforts returns the strengths the model does not refuse. One failure
+// ends the whole measurement, so a temporary outage cannot shorten the list.
+func (c *Client) MeasureEfforts(ctx context.Context, model string) ([]string, error) {
+	measured := make([]string, 0, len(measureEfforts))
+	for _, effort := range measureEfforts {
+		_, outcome, err := c.Probe(ctx, model, measurePrompt, 1, effort)
+		switch outcome {
+		case probeAccepted:
+			measured = append(measured, effort)
+		case probeRefused:
+		default:
+			return nil, measureError("efforts", effort, outcome, err)
+		}
+	}
+	if len(measured) == 0 {
+		return nil, fmt.Errorf("measure efforts: every strength was refused: %w", ErrProviderUnavailable)
+	}
+	return measured, nil
+}
+
+// measureError explains a search that could not finish without a number.
+func measureError(what, where string, outcome probeOutcome, err error) error {
+	if err != nil {
+		return err
+	}
+	if outcome == probeRefused {
+		return fmt.Errorf("measure %s: the provider refused %s: %w", what, where, ErrProviderUnavailable)
+	}
+	return fmt.Errorf("measure %s: the provider accepted %s without an overflow: %w", what, where, ErrProviderUnavailable)
 }

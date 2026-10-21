@@ -59,6 +59,8 @@ type Request struct {
 	Items                              []Item
 	Tools                              []ToolSpec
 	CacheTTL                           string `json:"CacheTTL,omitempty"` // provider prompt cache time (§8.2)
+	// MaxOutputTokens caps the output of a measured request; 0 omits it.
+	MaxOutputTokens int `json:"MaxOutputTokens,omitempty"`
 }
 
 type Item struct {
@@ -264,6 +266,9 @@ func responsesBody(req Request, include bool) ([]byte, error) {
 		"prompt_cache_key": req.cacheID(),
 		"reasoning":        map[string]string{"effort": req.Effort, "summary": "auto"},
 		"store":            false, "stream": true}
+	if req.MaxOutputTokens > 0 {
+		body["max_output_tokens"] = req.MaxOutputTokens
+	}
 	// Codex always sends tool_choice; xAI rejects it when no tools are supplied.
 	if include || len(req.Tools) > 0 {
 		body["tool_choice"] = "auto"

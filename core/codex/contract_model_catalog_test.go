@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestModelCatalog(t *testing.T) {
@@ -23,6 +25,8 @@ func TestModelCatalog(t *testing.T) {
 		{"CatalogCapabilitiesFailure", checkCatalogCapabilitiesFailure},
 		{"WindowMeasurement", checkWindowMeasurement},
 		{"WindowMeasurementFailures", checkWindowMeasurementFailures},
+		{"ResponseProtocolMeasurement", checkResponseProtocolMeasurement},
+		{"EffortMeasurement", checkEffortMeasurement},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -139,28 +143,38 @@ func checkCoralModelCapabilities(t *testing.T) {
 	}
 }
 
-const windowChunk = "data: {\"object\":\"chat.completion.chunk\",\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n"
+const windowChunk = "data: {\"object\":\"chat.completion.chunk\",\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"object\":\"chat.completion.chunk\",\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":PROMPT,\"completion_tokens\":1}}\n\ndata: [DONE]\n\n"
 
-// measureServer answers like Hive: a chunk stream below the window and the
-// numberless overflow 400 above it.
+// withPrompt fills the accepted chunk stream's reported input tokens.
+func withPrompt(prompt int) string {
+	return strings.ReplaceAll(windowChunk, "PROMPT", strconv.Itoa(prompt))
+}
+
+// measureServer answers like Hive: a chunk stream while input plus output fits
+// the window, and the numberless overflow 400 above it.
 func measureServer(t *testing.T, limit int, requests *int) *httptest.Server {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		*requests++
 		var body struct {
 			MaxTokens int `json:"max_tokens"`
+			Messages  []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
 		}
 		if json.NewDecoder(r.Body).Decode(&body) != nil {
 			t.Error("invalid measurement body")
 		}
-		if body.MaxTokens > limit {
+		prompt := 0
+		for _, message := range body.Messages {
+			prompt += utf8.RuneCountInString(message.Content)
+		}
+		if prompt+body.MaxTokens > limit {
 			w.WriteHeader(http.StatusBadRequest)
 			w.Write([]byte(`{"error":{"message":"Please reduce the length of the messages or completion"}}`))
 			return
 		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Write([]byte(windowChunk))
+		w.Write([]byte(withPrompt(prompt)))
 	}))
-	return server
 }
 
 func hiveMeasureClient(url string) *Client {
@@ -170,14 +184,15 @@ func hiveMeasureClient(url string) *Client {
 	return NewClient(auth, opts)
 }
 
-// MeasureWindow reports the largest accepted max_tokens within 25 requests,
-// and only the confirmed overflow response ends the search.
+// MeasureWindow reports the measured input tokens plus the largest accepted
+// output limit within 25 requests, and only the overflow refusal ends the search.
 func checkWindowMeasurement(t *testing.T) {
 	for _, limit := range []int{1048545, 65536, 3} {
 		requests := 0
 		server := measureServer(t, limit, &requests)
 		tokens, err := hiveMeasureClient(server.URL).MeasureWindow(context.Background(), "deepseek-ai/deepseek-v4.1-flash-1017")
 		server.Close()
+		// The prompt "hi" is two input tokens, so the window is limit itself.
 		if err != nil || tokens != limit {
 			t.Fatalf("limit %d: got %d, %v", limit, tokens, err)
 		}
@@ -187,20 +202,90 @@ func checkWindowMeasurement(t *testing.T) {
 	}
 }
 
-// A provider without the hook, a refused first probe, a rejected stream line,
-// and every other status, connection, or cancellation failure stop without a
-// number.
-func checkWindowMeasurementFailures(t *testing.T) {
-	requests := 0
-	plain := measureServer(t, 1000, &requests)
-	defer plain.Close()
-	opts := HiveOptions()
-	opts.URL = plain.URL
-	opts.WindowOverflow = nil
-	if _, err := NewClient(&Auth{Provider: "hive", APIKey: "k"}, opts).MeasureWindow(context.Background(), "m"); !errors.Is(err, ErrWindowUnmeasured) || requests != 0 {
-		t.Fatalf("unmeasured preset made %d requests: %v", requests, err)
+// A Responses preset is measured through its own encoder and decoder, so the
+// output limit travels as max_output_tokens.
+func checkResponseProtocolMeasurement(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			MaxOutputTokens int `json:"max_output_tokens"`
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil {
+			t.Error("invalid measurement body")
+		}
+		if body.MaxOutputTokens > 4096 {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":{"message":"maximum context length is 4100 tokens"}}`))
+			return
+		}
+		w.Write([]byte("event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":4,\"output_tokens\":1}}}\n\n"))
+	}))
+	defer server.Close()
+	opts := XAIOptions()
+	opts.URL = server.URL
+	client := NewClient(&Auth{Provider: "xai", APIKey: "xai-test-key-0123456789"}, opts)
+	if tokens, err := client.MeasureWindow(context.Background(), "grok"); tokens != 4100 || err != nil {
+		t.Fatalf("responses window: %d, %v", tokens, err)
+	}
+}
+
+// MeasureEfforts keeps the accepted strengths and drops refused ones. One
+// failure, or every strength refused, ends the measurement without a list.
+func checkEffortMeasurement(t *testing.T) {
+	var seen []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ReasoningEffort string `json:"reasoning_effort"`
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil {
+			t.Error("invalid measurement body")
+		}
+		seen = append(seen, body.ReasoningEffort)
+		if body.ReasoningEffort == "xhigh" {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":{"message":"unsupported reasoning effort"}}`))
+			return
+		}
+		w.Write([]byte(withPrompt(2)))
+	}))
+	defer server.Close()
+	levels, err := hiveMeasureClient(server.URL).MeasureEfforts(context.Background(), "m")
+	if err != nil || !reflect.DeepEqual(levels, []string{"low", "medium", "high", "max"}) {
+		t.Fatalf("efforts %v: %v", levels, err)
+	}
+	if !reflect.DeepEqual(seen, []string{"low", "medium", "high", "xhigh", "max"}) {
+		t.Fatalf("probed %v", seen)
 	}
 
+	none := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"error":{"message":"unsupported reasoning effort"}}`))
+	}))
+	defer none.Close()
+	if levels, err := hiveMeasureClient(none.URL).MeasureEfforts(context.Background(), "m"); levels != nil || !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("every strength refused: %v, %v", levels, err)
+	}
+
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ReasoningEffort string `json:"reasoning_effort"`
+		}
+		json.NewDecoder(r.Body).Decode(&body)
+		if body.ReasoningEffort == "medium" {
+			w.WriteHeader(http.StatusTooManyRequests)
+			w.Write([]byte(`{"error":{"message":"slow down"}}`))
+			return
+		}
+		w.Write([]byte(withPrompt(2)))
+	}))
+	defer broken.Close()
+	if levels, err := hiveMeasureClient(broken.URL).MeasureEfforts(context.Background(), "m"); levels != nil || !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("outage during efforts: %v, %v", levels, err)
+	}
+}
+
+// A refused first probe, a rejected stream line, and every other status,
+// connection, cancellation, or failed stream stop without a number.
+func checkWindowMeasurementFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		respond func(tokens int) (int, string)
@@ -215,13 +300,13 @@ func checkWindowMeasurementFailures(t *testing.T) {
 			if tokens > 1000 {
 				return http.StatusBadRequest, `{"error":{"message":"model is not supported"}}`
 			}
-			return http.StatusOK, windowChunk
+			return http.StatusOK, withPrompt(2)
 		}},
 		{"ordinary bad request with the overflow wording outside the message", func(tokens int) (int, string) {
 			if tokens > 1000 {
 				return http.StatusBadRequest, `{"error":{"message":"model is not supported"},"diagnostic":"Please reduce the length of the messages or completion"}`
 			}
-			return http.StatusOK, windowChunk
+			return http.StatusOK, withPrompt(2)
 		}},
 		{"unauthorized", func(int) (int, string) { return http.StatusUnauthorized, "hive-test-key-0123456789" }},
 		{"rate limited", func(int) (int, string) {
@@ -231,12 +316,27 @@ func checkWindowMeasurementFailures(t *testing.T) {
 			if tokens > 1000 {
 				return http.StatusInternalServerError, `{"error":{"message":"Internal Server Error"}}`
 			}
-			return http.StatusOK, windowChunk
+			return http.StatusOK, withPrompt(2)
 		}},
 		{"not a chunk", func(int) (int, string) {
-			return http.StatusOK, "data: {\"object\":\"chat.completion\",\"choices\":[]}\n\n"
+			return http.StatusOK, "data: {\"object\":\"chat.completion\",\"choices\":[]}\n\ndata: [DONE]\n\n"
 		}},
 		{"no stream line", func(int) (int, string) { return http.StatusOK, "\n\n" }},
+		{"failed stream", func(int) (int, string) {
+			return http.StatusOK, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"error\":{\"code\":\"server_error\",\"message\":\"upstream\"}}\n\ndata: [DONE]\n\n"
+		}},
+		// A failed stream at the one-token probe must not become an accepted
+		// probe: without the terminal-state check the search would return a
+		// number even though the model never finished.
+		{"failed stream at the first probe", func(tokens int) (int, string) {
+			if tokens == 1 {
+				return http.StatusOK, "data: {\"choices\":[{\"delta\":{}}],\"error\":{\"code\":\"content_filter\",\"message\":\"blocked\"}}\n\ndata: [DONE]\n\n"
+			}
+			if tokens > 1000 {
+				return http.StatusBadRequest, `{"error":{"message":"Please reduce the length of the messages or completion"}}`
+			}
+			return http.StatusOK, withPrompt(2)
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -272,7 +372,7 @@ func checkWindowMeasurementFailures(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if tokens, err := hiveMeasureClient(plain.URL).MeasureWindow(ctx, "m"); tokens != 0 || err == nil {
+	if tokens, err := hiveMeasureClient("http://127.0.0.1:1/measure").MeasureWindow(ctx, "m"); tokens != 0 || err == nil {
 		t.Fatalf("cancelled measurement: %d, %v", tokens, err)
 	}
 }
@@ -292,10 +392,10 @@ func checkWindowMeasurementEscapedWording(t *testing.T) {
 			w.Write([]byte(`{"error":{"message":"Please reduce the length of the messages or complet\u0069on"}}`))
 			return
 		}
-		w.Write([]byte(windowChunk))
+		w.Write([]byte(withPrompt(2)))
 	}))
 	defer server.Close()
-	if tokens, err := hiveMeasureClient(server.URL).MeasureWindow(context.Background(), "m"); tokens != 777 || err != nil {
+	if tokens, err := hiveMeasureClient(server.URL).MeasureWindow(context.Background(), "m"); tokens != 779 || err != nil {
 		t.Fatalf("escaped wording: %d, %v", tokens, err)
 	}
 }

@@ -32,10 +32,6 @@ type Options struct {
 	ModelsURL        string
 	QuotaFromHeaders func(http.Header, string) (Quota, bool)
 	NoRefresh        bool
-
-	// WindowOverflow recognizes the provider's confirmed window-overflow
-	// response. A nil hook means the preset is not measured (§8.3).
-	WindowOverflow func(status int, body []byte) bool
 }
 
 type Client struct {

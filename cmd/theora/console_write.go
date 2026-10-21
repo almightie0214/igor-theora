@@ -250,7 +250,7 @@ func (c *consoleControl) configuration(ctx context.Context, path string, data []
 	case "/settings/models":
 		return c.shownModels(data)
 	case "/settings/models/measure":
-		return c.measureModelWindow(ctx, data)
+		return c.measureModel(ctx, data)
 	case "/settings/cache":
 		return c.cacheTTL(data)
 	case "/settings/retro":
