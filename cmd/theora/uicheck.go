@@ -91,21 +91,22 @@ func uicheckCommand(ctx context.Context, a arguments, out io.Writer) (int, error
 		}
 	}
 	u := uicheck{out: a.out, browser: a.browser, calibrate: a.calibrate, questions: uicheckQuestions(), capture: uicheckCapture, stdout: out}
+	lines := func() []string { return u.reportLines(nil, 0, 0, 0) }
 	checkout, err := uicheckCheckout(ctx, a.project)
 	if err != nil {
-		return u.skip(err.Error())
+		return u.skip(lines(), err.Error())
 	}
 	u.evidence, u.head = checkout, uicheckHead(ctx, a.project)
 	cfg, err := config.Load(filepath.Join(checkout, ".theora", "config", "theora.json"))
 	if err != nil {
-		return u.skip(err.Error())
+		return u.skip(lines(), err.Error())
 	}
 	u.judge = liveJudge{project: checkout, settings: judgeSettings(cfg.Judge)}
 	if u.browser == "" {
 		u.browser = uicheckBrowser()
 	}
 	if u.browser == "" {
-		return u.skip("no headless browser")
+		return u.skip(lines(), "no headless browser")
 	}
 	return u.run(ctx)
 }
@@ -138,31 +139,32 @@ func (u uicheck) run(ctx context.Context) (int, error) {
 // judgeRun captures every screen first and only then sends the requests, so a
 // capture failure costs none of them (rule 4).
 func (u uicheck) judgeRun(ctx context.Context, s *store.Store, project string, fixture uicheckFixture, captures string, started time.Time) (int, error) {
+	pngs, values, tokens := []string{}, []uicheckValue{}, 0
+	lines := func() []string { return u.reportLines(values, len(pngs), tokens, time.Since(started)) }
 	if !u.judge.Ready() {
-		return u.skip("judge off")
+		return u.skip(lines(), "judge off")
 	}
 	screens := uicheckScreens(fixture)
 	address, stop, err := u.serve(ctx, s, project, "")
 	if err != nil {
 		return 2, err
 	}
-	pngs := make([]string, len(screens))
 	size := uicheckWidths()[0]
 	for i, screen := range screens {
-		pngs[i] = filepath.Join(captures, fmt.Sprintf("%d%s.png", i+1, strings.ReplaceAll(screen.name(), "/", "-")))
-		if err = u.capture(ctx, u.browser, "http://"+address+screen.path, pngs[i], size[0], size[1]); err != nil {
+		png := filepath.Join(captures, fmt.Sprintf("%d%s.png", i+1, strings.ReplaceAll(screen.name(), "/", "-")))
+		pngs = append(pngs, png)
+		if err = u.capture(ctx, u.browser, "http://"+address+screen.path, png, size[0], size[1]); err != nil {
 			break
 		}
 	}
 	stop()
 	if err != nil {
-		return u.skip("capture failed: " + err.Error())
+		return u.skip(lines(), "capture failed: "+err.Error())
 	}
-	values, tokens := []uicheckValue{}, 0
 	for i, screen := range screens {
 		asked, usage, err := u.ask(ctx, pngs[i], screen)
 		if err != nil {
-			return u.skip(err.Error())
+			return u.skip(lines(), err.Error())
 		}
 		tokens += usage.InputTokens
 		values = append(values, asked...)
@@ -171,7 +173,11 @@ func (u uicheck) judgeRun(ctx context.Context, s *store.Store, project string, f
 	for _, value := range values {
 		failed = failed || value.over
 	}
-	return u.writeReport(pngs, values, tokens, failed, time.Since(started))
+	verdict := "PASS"
+	if failed {
+		verdict = "FAIL"
+	}
+	return u.finish(lines(), verdict, pngs)
 }
 
 // ask sends one capture as the single asset of one judging request and records
@@ -237,27 +243,32 @@ func (u uicheck) reportLines(values []uicheckValue, screens, tokens int, elapsed
 	return lines
 }
 
-// writeReport prints the table, keeps it under --out and, for a FAIL without
-// --out, copies the captures to the main checkout; PASS keeps nothing (§14.2).
-func (u uicheck) writeReport(pngs []string, values []uicheckValue, tokens int, failed bool, elapsed time.Duration) (int, error) {
-	verdict := "PASS"
-	if failed {
-		verdict = "FAIL"
-	}
-	lines := u.reportLines(values, len(pngs), tokens, elapsed)
-	table := strings.Join(append(lines, "uicheck: "+verdict), "\n") + "\n"
+// write prints lines and keeps them under --out when one is given.
+func (u uicheck) write(lines []string, verdict string) error {
+	table := strings.Join(append(lines, verdict), "\n") + "\n"
 	for _, line := range lines {
 		if _, err := fmt.Fprintln(u.stdout, line); err != nil {
-			return 1, err
+			return err
 		}
 	}
-	if u.out != "" {
-		if err := os.WriteFile(filepath.Join(u.out, "uicheck.txt"), []byte(table), 0600); err != nil {
-			return 1, err
-		}
+	if u.out == "" {
+		return nil
 	}
-	if failed && u.out == "" {
-		dir, err := u.keep(pngs, table)
+	if err := os.MkdirAll(u.out, 0700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(u.out, "uicheck.txt"), []byte(table), 0600)
+}
+
+// finish prints the summary and table, keeps them under --out and, for a FAIL
+// without --out, copies the captures to the main checkout; PASS keeps nothing
+// (§14.2 rule 5).
+func (u uicheck) finish(lines []string, verdict string, pngs []string) (int, error) {
+	if err := u.write(lines, "uicheck: "+verdict); err != nil {
+		return 1, err
+	}
+	if verdict == "FAIL" && u.out == "" {
+		dir, err := u.keep(pngs, strings.Join(append(lines, "uicheck: "+verdict), "\n")+"\n")
 		if err != nil {
 			return 1, err
 		}
@@ -268,7 +279,7 @@ func (u uicheck) writeReport(pngs []string, values []uicheckValue, tokens int, f
 	if _, err := fmt.Fprintln(u.stdout, "uicheck: "+verdict); err != nil {
 		return 1, err
 	}
-	if failed {
+	if verdict == "FAIL" {
 		return 1, nil
 	}
 	return 0, nil
@@ -295,9 +306,11 @@ func (u uicheck) keep(pngs []string, table string) (string, error) {
 	return dir, os.WriteFile(filepath.Join(dir, "uicheck.txt"), []byte(table), 0600)
 }
 
-func (u uicheck) skip(reason string) (int, error) {
-	_, err := fmt.Fprintln(u.stdout, "uicheck: SKIPPED "+reason)
-	return resultCode(err), err
+// skip reports a run that could not judge at all. The summary, reason and the
+// --out table are still written so an operator sees this run's captures and
+// cost; without --out a SKIPPED run keeps nothing (§14.2 rule 5).
+func (u uicheck) skip(lines []string, reason string) (int, error) {
+	return u.finish(lines, "SKIPPED "+reason, nil)
 }
 
 // serve starts the fixture console on a free loopback port and returns its
@@ -359,93 +372,106 @@ func uicheckVariants() []uicheckVariant {
 // captures and the clean captures of the screens it applies to (rule 3).
 type uicheckSamples struct{ positives, negatives []float64 }
 
-// calibrateRun measures every question and prints its sample counts, AUROC and
-// split threshold. It judges nothing and exits 0.
-func (u uicheck) calibrateRun(ctx context.Context, s *store.Store, project string, fixture uicheckFixture, captures string) (int, error) {
-	if !u.judge.Ready() {
-		return u.skip("judge off")
-	}
-	samples := map[string]*uicheckSamples{}
-	for _, q := range u.questions {
-		samples[q.ID] = &uicheckSamples{}
-	}
-	taken := 0
-	for _, size := range uicheckWidths() {
-		if err := u.calibrateWidth(ctx, s, project, uicheckScreens(fixture), size, captures, samples, &taken); err != nil {
-			return u.skip(err.Error())
-		}
-	}
-	lines := []string{fmt.Sprintf("uicheck: calibrate %d widths, %d captures", len(uicheckWidths()), taken)}
-	lines = append(lines, fmt.Sprintf("%-20s %-9s %-9s %-6s %s", "question", "positive", "negative", "auroc", "threshold"))
-	for _, q := range u.questions {
-		sample := samples[q.ID]
-		lines = append(lines, fmt.Sprintf("%-20s %-9d %-9d %-6.2f %s", q.ID, len(sample.positives), len(sample.negatives), uicheckAuroc(sample), uicheckSplit(sample)))
-	}
-	for _, line := range lines {
-		if _, err := fmt.Fprintln(u.stdout, line); err != nil {
-			return 1, err
-		}
-	}
-	if u.out != "" {
-		return resultCode(os.WriteFile(filepath.Join(u.out, "uicheck.txt"), []byte(strings.Join(lines, "\n")+"\n"), 0600)), nil
-	}
-	return 0, nil
+// uicheckPlan is one calibration capture. The empty question is a clean screen;
+// otherwise the question names the question whose defect the stylesheet adds.
+type uicheckPlan struct {
+	question, css string
+	screen        uicheckScreen
+	size          [2]int
+	png           string
 }
 
-// calibrateWidth records one width's clean captures as negatives and, for each
-// question on each screen whose defect it can create, that variant's capture as
-// a positive (rule 3).
-func (u uicheck) calibrateWidth(ctx context.Context, s *store.Store, project string, screens []uicheckScreen, size [2]int, captures string, samples map[string]*uicheckSamples, taken *int) error {
-	variants := map[string]string{}
+// calibratePlans lists every calibration capture: each width's clean screens
+// and, for each question, its defect on each screen that can show it.
+func (u uicheck) calibratePlans(fixture uicheckFixture, captures string) []uicheckPlan {
+	css := map[string]string{}
 	for _, variant := range uicheckVariants() {
-		variants[variant.question] = variant.css
+		css[variant.question] = variant.css
 	}
-	for _, screen := range screens {
-		values, err := u.calibrateCapture(ctx, s, project, "", screen, size, filepath.Join(captures, fmt.Sprintf("clean-%d", *taken+1)))
-		if err != nil {
-			return err
-		}
-		*taken++
-		for _, value := range values {
-			samples[value.question].negatives = append(samples[value.question].negatives, value.value)
-		}
+	plans := []uicheckPlan{}
+	add := func(plan uicheckPlan) {
+		plan.png = filepath.Join(captures, fmt.Sprintf("%s%d.png", plan.question, len(plans)+1))
+		plans = append(plans, plan)
 	}
-	for _, q := range u.questions {
-		css, injected := variants[q.ID]
-		if !injected {
-			continue
+	for _, size := range uicheckWidths() {
+		for _, screen := range uicheckScreens(fixture) {
+			add(uicheckPlan{screen: screen, size: size})
 		}
-		for _, screen := range screens {
-			if !uicheckApplies(q, screen.kind) {
+		for _, q := range u.questions {
+			if _, injected := css[q.ID]; !injected {
 				continue
 			}
-			values, err := u.calibrateCapture(ctx, s, project, css, screen, size, filepath.Join(captures, fmt.Sprintf("%s-%d", q.ID, *taken+1)))
-			if err != nil {
-				return err
-			}
-			*taken++
-			for _, value := range values {
-				if value.question == q.ID {
-					samples[q.ID].positives = append(samples[q.ID].positives, value.value)
+			for _, screen := range uicheckScreens(fixture) {
+				if uicheckApplies(q, screen.kind) {
+					add(uicheckPlan{question: q.ID, css: css[q.ID], screen: screen, size: size})
 				}
 			}
 		}
 	}
-	return nil
+	return plans
 }
 
-func (u uicheck) calibrateCapture(ctx context.Context, s *store.Store, project, css string, screen uicheckScreen, size [2]int, png string) ([]uicheckValue, error) {
-	address, stop, err := u.serve(ctx, s, project, css)
+// capturePlans finishes every calibration capture in plan order before any
+// request is sent, so a capture failure costs none of them (rule 4). It returns
+// the number of captures written.
+func (u uicheck) capturePlans(ctx context.Context, s *store.Store, project string, plans []uicheckPlan) (int, error) {
+	taken := 0
+	for _, plan := range plans {
+		address, stop, err := u.serve(ctx, s, project, plan.css)
+		if err != nil {
+			return taken, err
+		}
+		if err := u.capture(ctx, u.browser, "http://"+address+plan.screen.path, plan.png, plan.size[0], plan.size[1]); err != nil {
+			stop()
+			return taken, fmt.Errorf("capture failed: %w", err)
+		}
+		stop()
+		taken++
+	}
+	return taken, nil
+}
+
+// calibrateRun measures every question and prints its sample counts, AUROC and
+// split threshold. It judges nothing and exits 0.
+func (u uicheck) calibrateRun(ctx context.Context, s *store.Store, project string, fixture uicheckFixture, captures string) (int, error) {
+	plans := u.calibratePlans(fixture, captures)
+	samples := map[string]*uicheckSamples{}
+	for _, q := range u.questions {
+		samples[q.ID] = &uicheckSamples{}
+	}
+	if !u.judge.Ready() {
+		return u.skip(u.calibrateLines(samples, 0), "judge off")
+	}
+	taken, err := u.capturePlans(ctx, s, project, plans)
 	if err != nil {
-		return nil, err
+		return u.skip(u.calibrateLines(samples, taken), err.Error())
 	}
-	defer stop()
-	png += ".png"
-	if err := u.capture(ctx, u.browser, "http://"+address+screen.path, png, size[0], size[1]); err != nil {
-		return nil, fmt.Errorf("capture failed: %w", err)
+	for _, plan := range plans {
+		values, _, err := u.ask(ctx, plan.png, plan.screen)
+		if err != nil {
+			return u.skip(u.calibrateLines(samples, taken), err.Error())
+		}
+		for _, value := range values {
+			if plan.question == "" {
+				samples[value.question].negatives = append(samples[value.question].negatives, value.value)
+			} else if value.question == plan.question {
+				samples[value.question].positives = append(samples[value.question].positives, value.value)
+			}
+		}
 	}
-	values, _, err := u.ask(ctx, png, screen)
-	return values, err
+	return resultCode(u.write(u.calibrateLines(samples, taken), "")), nil
+}
+
+func (u uicheck) calibrateLines(samples map[string]*uicheckSamples, taken int) []string {
+	lines := []string{
+		fmt.Sprintf("uicheck: calibrate %d widths, %d captures", len(uicheckWidths()), taken),
+		fmt.Sprintf("%-20s %-9s %-9s %-6s %s", "question", "positive", "negative", "auroc", "threshold"),
+	}
+	for _, q := range u.questions {
+		sample := samples[q.ID]
+		lines = append(lines, fmt.Sprintf("%-20s %-9d %-9d %-6.2f %s", q.ID, len(sample.positives), len(sample.negatives), uicheckAuroc(sample), uicheckSplit(sample)))
+	}
+	return lines
 }
 
 // uicheckAuroc is the probability that a defect capture scores above a clean
@@ -469,7 +495,10 @@ func uicheckAuroc(sample *uicheckSamples) float64 {
 }
 
 // uicheckSplit is the midpoint between the lowest defect answer and the highest
-// clean one, or "-" when the two ranges touch.
+// clean one, or "-" when the two ranges touch. The printed value keeps every
+// digit a float64 answer can carry, so writing it back into the question table
+// separates the same two sets instead of rounding a clean answer above the
+// threshold (§14.2 rule 3).
 func uicheckSplit(sample *uicheckSamples) string {
 	if len(sample.positives) == 0 || len(sample.negatives) == 0 {
 		return "-"
@@ -478,7 +507,7 @@ func uicheckSplit(sample *uicheckSamples) string {
 	if low <= high {
 		return "-"
 	}
-	return fmt.Sprintf("%.2f", (low+high)/2)
+	return strconv.FormatFloat((low+high)/2, 'g', -1, 64)
 }
 
 // uicheckCapture runs one headless browser against a captured URL (rule 1).

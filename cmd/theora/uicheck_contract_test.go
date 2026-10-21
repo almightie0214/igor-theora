@@ -11,7 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -29,6 +31,7 @@ func TestUICheck(t *testing.T) {
 	t.Run("Verdict", caseUICheckVerdict)
 	t.Run("JudgeOff", caseUICheckJudgeOff)
 	t.Run("CaptureFailure", caseUICheckCaptureFailure)
+	t.Run("LateCaptureFailure", caseUICheckLateCaptureFailure)
 	t.Run("JudgeError", caseUICheckJudgeError)
 	t.Run("OutDirectory", caseUICheckOut)
 	t.Run("FailEvidence", caseUICheckEvidence)
@@ -47,16 +50,24 @@ func TestUICheck(t *testing.T) {
 			}
 		}
 	})
-	// The production table starts every question disabled at the same
-	// threshold, so an uncalibrated question never decides the verdict.
+	// The production table stays the eight questions §0 rule 2 asks for with
+	// their instructions and screens. enabled/threshold are calibration output
+	// (§0 rule 3), so they are not asserted here: Task 3 changes them, and the
+	// verdict tests use the injected table below.
 	t.Run("ProductionQuestions", func(t *testing.T) {
+		want := map[string][]string{
+			"clipped": nil, "overlap": nil, "emoji_icon": nil, "header_two_lines": nil,
+			"rows_uneven": {"tasks", "task"}, "status_no_label": {"tasks", "task"},
+			"side_stripe": {"tasks", "task"}, "selected_row_unclear": {"task"},
+		}
 		questions := uicheckQuestions()
-		if len(questions) != 8 {
-			t.Fatalf("production questions: %d", len(questions))
+		if len(questions) != len(want) {
+			t.Fatalf("production questions: %d; want %d", len(questions), len(want))
 		}
 		for _, q := range questions {
-			if q.Enabled || q.Threshold != 0.5 || q.Instructions == "" || q.True == "" || q.False == "" {
-				t.Fatalf("production question %+v", q)
+			screens, listed := want[q.ID]
+			if !listed || !slices.Equal(q.Screens, screens) || q.Instructions == "" || q.True == "" || q.False == "" {
+				t.Fatalf("production question %+v; want screens %v", q, screens)
 			}
 		}
 	})
@@ -77,6 +88,7 @@ type uicheckHarness struct {
 	requests  []uicheckRequest
 	styled    []bool
 	status    int
+	failFrom  int
 	check     uicheck
 	out       *bytes.Buffer
 	score     func(styled bool) float64
@@ -117,6 +129,9 @@ func (h *uicheckHarness) serve(t *testing.T) string {
 		h.mu.Lock()
 		h.requests = append(h.requests, uicheckRequest{model: body.Model, header: r.Header.Get("TypeSafe-Danger-Zone-Images"), assets: len(body.Assets), screen: body.State.Screen, name: body.State.Name, questions: questions})
 		n, status, score := len(h.requests), h.status, h.score
+		if h.failFrom > 0 && n >= h.failFrom {
+			status = http.StatusInternalServerError
+		}
 		styled := len(h.styled) >= n && h.styled[n-1]
 		h.mu.Unlock()
 		if status != 0 {
@@ -245,13 +260,14 @@ func caseUICheckVerdict(t *testing.T) {
 }
 
 func caseUICheckJudgeOff(t *testing.T) {
-	h := newUICheckHarness(t, "")
+	h := newUICheckHarness(t, t.TempDir())
 	h.score = func(bool) float64 { return 0.9 }
 	writeTestFile(t, filepath.Join(h.check.judge.project, ".theora", "config", "judge.json"), `{"enabled":false}`)
 	code, err := h.check.run(context.Background())
-	if code != 0 || err != nil || len(h.seen()) != 0 || !strings.Contains(h.out.String(), "uicheck: SKIPPED") {
+	if code != 0 || err != nil || len(h.seen()) != 0 || !strings.Contains(h.out.String(), "uicheck: SKIPPED judge off") {
 		t.Fatalf("judge off: %d %v %d %q", code, err, len(h.seen()), h.out)
 	}
+	uicheckCheckSkipReport(t, h)
 }
 
 func caseUICheckCaptureFailure(t *testing.T) {
@@ -263,16 +279,92 @@ func caseUICheckCaptureFailure(t *testing.T) {
 	}
 }
 
-func caseUICheckJudgeError(t *testing.T) {
-	h := newUICheckHarness(t, "")
-	h.status = http.StatusInternalServerError
-	code, err := h.check.run(context.Background())
-	seen := h.seen()
-	if code != 0 || err != nil || len(seen) != 2 || !strings.Contains(h.out.String(), "uicheck: SKIPPED") {
-		t.Fatalf("judge error: %d %v %d %q", code, err, len(seen), h.out)
+// caseUICheckLateCaptureFailure fails the fourth capture and, in calibration,
+// the tenth. No capture may be followed by a request, and no request may be
+// sent at all when a later capture fails (rule 4).
+func caseUICheckLateCaptureFailure(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		calibrate bool
+		skipAt    int
+	}{
+		{"judge", false, 4}, {"calibrate", true, 10},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newUICheckHarness(t, "")
+			h.check.calibrate = c.calibrate
+			inner := h.capture
+			h.check.capture = func(ctx context.Context, browser, url, png string, width, height int) error {
+				if h.captured()+1 == c.skipAt {
+					return os.ErrNotExist
+				}
+				return inner(ctx, browser, url, png, width, height)
+			}
+			code, err := h.check.run(context.Background())
+			if code != 0 || err != nil || len(h.seen()) != 0 || !strings.Contains(h.out.String(), "uicheck: SKIPPED capture failed") {
+				t.Fatalf("%s: %d %v requests %d %q", c.name, code, err, len(h.seen()), h.out)
+			}
+		})
 	}
-	if seen[0].model != "jev-preview" || seen[1].model != "jev-latest" {
-		t.Fatalf("models: %+v", seen)
+}
+
+// uicheckCheckSkipReport asserts a SKIPPED run still writes this run's summary
+// and reason to --out, replacing any earlier report there (rule 5).
+func uicheckCheckSkipReport(t *testing.T, h *uicheckHarness) {
+	lines := strings.Split(strings.TrimSuffix(h.out.String(), "\n"), "\n")
+	if len(lines) < 2 || !strings.HasPrefix(lines[0], "uicheck: ") || !strings.HasPrefix(lines[len(lines)-1], "uicheck: SKIPPED ") {
+		t.Fatalf("skipped output: %q", h.out)
+	}
+	table, err := os.ReadFile(filepath.Join(h.check.out, "uicheck.txt"))
+	if err != nil || !strings.HasSuffix(strings.TrimSuffix(string(table), "\n"), lines[len(lines)-1]) {
+		t.Fatalf("skipped table: %q %v; want it to end with %q", table, err, lines[len(lines)-1])
+	}
+}
+
+// caseUICheckJudgeError fails every request and then, in a second run, only the
+// second screen's request. Both keep this run's summary, first line and tokens
+// in the --out report instead of leaving the previous PASS standing (rule 5).
+func caseUICheckJudgeError(t *testing.T) {
+	for _, c := range []struct {
+		name                       string
+		failFrom, requests, tokens int
+		models                     []string
+	}{
+		{"all", 1, 2, 0, []string{"jev-preview", "jev-latest"}},
+		{"second screen", 2, 3, 5, []string{"jev-preview", "jev-preview", "jev-latest"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out := t.TempDir()
+			writeTestFile(t, filepath.Join(out, "uicheck.txt"), "uicheck: PASS\n")
+			h := newUICheckHarness(t, out)
+			if c.failFrom == 1 {
+				h.status = http.StatusInternalServerError
+			}
+			h.failFrom = c.failFrom
+			code, err := h.check.run(context.Background())
+			seen := h.seen()
+			if code != 0 || err != nil || len(seen) != c.requests || !strings.Contains(h.out.String(), "uicheck: SKIPPED") {
+				t.Fatalf("judge error: %d %v %d %q", code, err, len(seen), h.out)
+			}
+			models := []string{}
+			for _, request := range seen {
+				models = append(models, request.model)
+			}
+			if !reflect.DeepEqual(models, c.models) {
+				t.Fatalf("models: %v; want %v", models, c.models)
+			}
+			// The four captures were written before the first request, so the
+			// operator sees them beside this run's own report.
+			if uicheckPNGCount(t, out) != 4 {
+				t.Fatalf("captures: %d", uicheckPNGCount(t, out))
+			}
+			uicheckCheckSkipReport(t, h)
+			// The summary reports what the run spent: the failed request is not
+			// accounted, the answer of the first screen is.
+			if want := fmt.Sprintf(", %d tokens", c.tokens); !strings.Contains(strings.SplitN(h.out.String(), "\n", 2)[0], want) {
+				t.Fatalf("summary lacks %q: %q", want, h.out)
+			}
+		})
 	}
 }
 
@@ -356,15 +448,20 @@ func caseUICheckEvidence(t *testing.T) {
 // that never arrives would leave every AUROC at 0.50.
 func caseUICheckCalibrate(t *testing.T) {
 	for _, c := range []struct {
-		name  string
-		score func(styled bool) float64
-		auroc string
+		name      string
+		score     func(styled bool) float64
+		threshold string
 	}{{"separated", func(styled bool) float64 {
 		if styled {
 			return 0.95
 		}
 		return 0.05
-	}, "1.00"}, {"tie", func(bool) float64 { return 0.5 }, "0.50"}} {
+	}, "0.5"}, {"narrow", func(styled bool) float64 {
+		if styled {
+			return 0.504
+		}
+		return 0.501
+	}, "0.5025"}, {"tie", func(bool) float64 { return 0.5 }, "-"}} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newUICheckHarness(t, "")
 			h.score = c.score
@@ -392,10 +489,30 @@ func caseUICheckCalibrate(t *testing.T) {
 			}
 			for i, want := range []struct{ question, counts string }{{"clipped", "8 8"}, {"selected_row_unclear", "2 2"}} {
 				fields := strings.Fields(lines[2+i])
-				if len(fields) != 5 || fields[0] != want.question || fields[1]+" "+fields[2] != want.counts || fields[3] != c.auroc {
-					t.Fatalf("row %q; want %s %s %s", lines[2+i], want.question, want.counts, c.auroc)
+				if len(fields) != 5 || fields[0] != want.question || fields[1]+" "+fields[2] != want.counts || fields[4] != c.threshold {
+					t.Fatalf("row %q; want %s %s threshold %s", lines[2+i], want.question, want.counts, c.threshold)
 				}
+				uicheckCheckSplitSeparates(t, fields[3], fields[4], c.score)
 			}
 		})
+	}
+}
+
+// uicheckCheckSplitSeparates reads the printed threshold back the way Task 3
+// writes it into the question table and confirms it separates the same two
+// answer sets, so a rounded clean answer never crosses above it.
+func uicheckCheckSplitSeparates(t *testing.T, auroc, threshold string, score func(styled bool) float64) {
+	if threshold == "-" {
+		if auroc == "1.00" {
+			t.Fatalf("separated sample reported no threshold")
+		}
+		return
+	}
+	value, err := strconv.ParseFloat(threshold, 64)
+	if err != nil {
+		t.Fatalf("threshold %q: %v", threshold, err)
+	}
+	if score(false) > value || value > score(true) {
+		t.Fatalf("threshold %s does not separate clean %v from defect %v", threshold, score(false), score(true))
 	}
 }
