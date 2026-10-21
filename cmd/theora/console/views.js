@@ -329,7 +329,8 @@ export const relative = (value,now=Date.now()) => {
   const hours = Math.floor(abs/3600), minutes = Math.floor((abs%3600)/60);
   return (minutes ? `${hours}시간 ${minutes}분` : `${hours}시간`) + ` ${tail}`;
  }
- return `${Math.floor(abs/86400)}일 ${tail}`;
+ const days = Math.floor(abs/86400), hours = Math.floor((abs%86400)/3600);
+ return (hours ? `${days}일 ${hours}시간` : `${days}일`) + ` ${tail}`;
 };
 const pad = value => String(value).padStart(2,'0');
 function dateAt(at) {
@@ -563,7 +564,7 @@ export function eventChip(e) {
 const quotaReset=(at,now)=>`<small class="quota-reset-time">${!dateAt(at)||Date.parse(at)<=now?'갱신 대기':timeTag(at,now)}</small>`;
 export function quotaWindows(q,now=Date.now()) {
  if(q.kind==='api_key')return `<small>${esc(keyCredits(q))}</small>`;
- return (q.windows||[]).map(w=>`<div class="quota-window ${quotaTone(w)}"><div class="row"><span>${esc(w.label)}</span>${quotaReset(w.resets_at,now)}<strong>${Math.round(w.used_percent)}%</strong></div><progress max="100" value="${w.used_percent}"></progress></div>`).join('') || '<small>한도 정보 없음</small>';
+ return (q.windows||[]).map(w=>`<div class="quota-window ${quotaTone(w)}"><div class="row"><span class="chip quota-label" tabindex="0" data-tip="${esc(w.label)}">${esc(w.label)}</span>${quotaReset(w.resets_at,now)}<strong>${Math.round(w.used_percent)}%</strong></div><progress max="100" value="${w.used_percent}"></progress></div>`).join('') || '<small>한도 정보 없음</small>';
 }
 export function accountBadge(a) {
  const text=a.state==='active'?'사용 중':a.state==='exhausted'?(a.reason?.startsWith('credit:')?'크레딧 소진':'한도 소진'):a.state==='rejected'?'거부됨':'대기';
