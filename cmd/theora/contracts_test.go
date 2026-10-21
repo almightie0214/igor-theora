@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -21,6 +24,7 @@ func TestAccountSelection(t *testing.T) {
 	t.Run("FileProviderSwitchesOnRejected", caseFileProviderSwitchesOnRejected)
 	t.Run("FileProviderFallsToNextModel", caseFileProviderFallsToNextModel)
 	t.Run("FileProviderDropsReasoningAfterSwitch", caseFileProviderDropsReasoningAfterSwitch)
+	t.Run("FileProviderCacheTTL", caseFileProviderCacheTTL)
 	t.Run("ScopedWindowSkipsOnlyThatModel", caseScopedWindowSkipsOnlyThatModel)
 }
 
@@ -255,6 +259,44 @@ func TestSettingsReload(t *testing.T) {
 	t.Run("SettingsReloadFileVersions", caseSettingsReloadFileVersions)
 	t.Run("SettingsReloadInvalidJSON", caseSettingsReloadInvalidJSON)
 	t.Run("SettingsReloadSingleRead", caseSettingsReloadSingleRead)
+	t.Run("SettingsReloadCacheTTL", caseSettingsReloadCacheTTL)
+}
+
+// A reload publishes the file's Claude cache time and a rejected file publishes none.
+func caseSettingsReloadCacheTTL(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
+	writeTestFile(t, path, `{"cache":{"claude_ttl":"5m"}}`)
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var applied []string
+	r := newSettingsReader(cfg, quietLogger(), func(context.Context, string) (*codex.Client, error) {
+		return nil, codex.ErrNotLoggedIn
+	}).withCacheTTL(func(ttl string) { applied = append(applied, ttl) })
+	for _, tc := range []struct {
+		name string
+		data string
+		// want is the applied list, or nil for a rejected file that changes nothing.
+		want []string
+	}{
+		{"unchanged file", `{"cache":{"claude_ttl":"5m"}}`, []string{"5m"}},
+		{"invalid", `{"cache":{"claude_ttl":"2h"}}`, []string{"5m"}},
+		{"changed", `{"cache":{"claude_ttl":"1h"}}`, []string{"5m", "1h"}},
+		{"absent key", `{}`, []string{"5m", "1h", "1h"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeTestFile(t, path, tc.data)
+			s, err := r.reload(context.Background())
+			rejected := tc.data == `{"cache":{"claude_ttl":"2h"}}`
+			if (err != nil) != rejected || (s == nil) != rejected {
+				t.Fatalf("reload = %v, %v", s, err)
+			}
+			if !reflect.DeepEqual(applied, tc.want) {
+				t.Fatalf("applied %v; want %v", applied, tc.want)
+			}
+		})
+	}
 }
 
 func TestStatusOutput(t *testing.T) {

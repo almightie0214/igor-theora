@@ -58,6 +58,7 @@ type Request struct {
 	OutputSchema                       json.RawMessage `json:",omitempty"`
 	Items                              []Item
 	Tools                              []ToolSpec
+	CacheTTL                           string `json:"CacheTTL,omitempty"` // provider prompt cache time (§8.2)
 }
 
 type Item struct {
@@ -86,6 +87,7 @@ type Response struct {
 	Items                    []Item
 	Usage                    Usage
 	Status, Error, ErrorCode string
+	CacheTTL                 string `json:"CacheTTL,omitempty"` // cache time the request applied (§8.2)
 }
 
 var ErrProviderUnavailable = errors.New("provider_unavailable")

@@ -50,7 +50,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/claude
 
-- MessagesProtocol — Messages 요청과 SSE 응답은 tool·메시지·이미지·캐시·사용량을 보존하며 Options.Reject의 가린 context 초과 오류와 잘못된 입력·provider 실패를 구별한다. — DESIGN §8.2
+- MessagesProtocol — Messages 요청과 SSE 응답은 tool·메시지·이미지·캐시 시간·사용량을 보존하며 Options.Reject의 가린 context 초과 오류와 잘못된 입력·provider 실패를 구별한다. — DESIGN §8.2
 - ClaudeAuthentication — OAuth와 API 키는 각자의 헤더·갱신·거부 규칙을 지키고 실행 중 바뀐 계정 자격을 다음 요청부터 쓴다. — DESIGN §8.1
 - ClaudeQuota — Claude Options의 헤더·Limit·Reject와 Quota 파서가 성공·거부 응답과 조회의 한도·크레딧을 읽고 모델 전용 창을 계정 전체 한도로 오인하지 않는다. — DESIGN §8.5
 - ClaudeModels — 모델 목록에서 각 id의 알려진 창을 반환하고 모르는 창을 지어내지 않는다. — DESIGN §8.3
@@ -71,10 +71,10 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 ## core/config
 
 - ShownModelCapabilities — 보일 모델의 이름과 능력을 원자 저장하고 미확인·빈 능력을 구별하며 목록 밖 능력·잘못된 형식·revision 충돌을 처리한다. — DESIGN §11.3·§11.6
-- ConfigParsing — 파일과 같은 바이트의 파싱은 동일한 기본값을 적용하고 허용되지 않은 값을 일관되게 거부하며 모르는 키는 경로를 모아 버린다. — DESIGN §11
+- ConfigParsing — 파일과 같은 바이트의 파싱은 동일한 기본값(캐시 시간 포함)을 적용하고 허용되지 않은 값을 일관되게 거부하며 모르는 키는 경로를 모아 버린다. — DESIGN §11
 - RoleConfiguration — 역할 목록은 명시값·상속·선택 역할 끄기를 구분하고 유효한 provider·모델·effort·tier만 실행 설정으로 만든다. — DESIGN §11.2·§12.1
 - ContextWindow — 모델 창은 저장 능력·provider 카탈로그·알려진 표 순으로 결정하고 모르는 모델은 역할 항목에 창이 있어도 실행하지 않으며 역할 항목은 창을 저장하지 않는다. — DESIGN §11.2
-- ConfigWrites — 역할·보일 모델·limits·retro·비서 설정 저장은 revision 충돌·동시 writer·검증 실패 때 기존 파일을 유지하고 해당 설정 밖의 아는 키를 보존하고 모르는 키는 남기지 않는다. — DESIGN §11.6
+- ConfigWrites — 역할·보일 모델·limits·retro·비서·캐시 시간 설정 저장은 revision 충돌·동시 writer·검증 실패 때 기존 파일을 유지하고 해당 설정 밖의 아는 키를 보존하고 모르는 키는 남기지 않는다. — DESIGN §11.6
 - HarnessConfiguration — 계약 출처·공유 경로·MCP·비서 설정은 지정된 경로·형식·기본값을 따르며 자격을 일반 설정에 넣지 않는다. — DESIGN §3.2·§11·§12
 
 ## core/engine
@@ -250,11 +250,11 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - UsageOutput — 사용량·회고·attempt 명령은 지정 기간·필터의 캐시 제외 입력·전체 입력·출력과 판정 추정 비용을 구별해 보여 준다. — DESIGN §10.7·§8.5·§12.9
 - GateCommand — gate 명령은 엔진과 같은 현재 tree 정의·affected·없음 규칙으로 실행하고 결과·revision·exit를 보고한다. — DESIGN §6·§10
 - LoginAccounts — 등록 표·설정의 provider ID와 생성자 대응이 같고 추가한 키 provider도 auth 파일로 로드·요청하며, CLI는 Login인 항목만 받고 로그인·logout은 다음 계정 연결·지정 계정 해제와 엔진 알림을 한다. — DESIGN §8.1·§8.4
-- AccountSelection — 요청은 역할 모델·계정 순서를 따르며 거부·모델 미지원·사용량·크레딧에 따라 같은 요청을 다음 유효 대상으로 보내고 reasoning은 provider 출처·계정 전환 규칙대로 전달한다. — DESIGN §8.4·§8.5
+- AccountSelection — 요청은 역할 모델·계정 순서를 따르며 거부·모델 미지원·사용량·크레딧에 따라 같은 요청을 다음 유효 대상으로 보내고 reasoning은 provider 출처·계정 전환 규칙대로 전달하며 Claude 요청·응답에만 설정된 캐시 시간을 붙인다. — DESIGN §8.4·§8.5
 - AccountProfiles — 프로필 조회는 허용 시점·provider만 읽어 이메일·플랜·추정 갱신일을 표시하고 실패 때 이전 유효 정보를 지킨다. — DESIGN §8.5
 - QuotaRefresh — 사용량은 계정별 저장 관측으로 읽고 명시 새로고침과 제한된 한도 거부 조회만 수행해 로그아웃된 계정을 되살리지 않는다. — DESIGN §8.5
 - JudgeSettings — Jev 키 검증·토글·삭제는 비밀을 응답에 싣지 않으며 다음 판정부터 반영되고 키가 없어도 엔진은 fail-open으로 시작하며, 설정 모델의 401 외 실패는 jev-latest로 한 번 재시도한다. — DESIGN §13.2·§12.9
-- SettingsReload — 저장된 유효 설정만 다음 run·admission에 전달하고 한 파일 판본을 한 번 읽어 검증하며 잘못된 새 파일은 마지막 유효 설정을 대체하지 않는다. — DESIGN §15.5·§11.6
+- SettingsReload — 저장된 유효 설정만 다음 run·admission에 전달하고 캐시 시간은 다음 Claude 요청부터 적용하며 한 파일 판본을 한 번 읽어 검증하며 잘못된 새 파일은 마지막 유효 설정을 대체하지 않는다. — DESIGN §15.5·§11.6
 - EngineParent — 부모는 단일 소유·지원 냉기동·백업·자식 종료·교체·실패 한도를 지키고 자동 교체가 실행 선택을 초기화하거나 다른 부모 관측을 덮지 않는다. — DESIGN §10·§15.1·§15.2
 - ExecutionRequests — CLI·HTTP·Telegram 실행은 출처·계약·generation 경계를 공유해 요청 snapshot만 선택하고 제거된 명령이나 다른 프로젝트를 바꾸지 않는다. — DESIGN §10.1·§15.7·§19.5
 - EngineWake — 프로젝트별 wake·hub는 성공한 변경과 관측을 해당 소비자에게 전달하고 실패·분리·재연결에서 다른 프로젝트나 닫힌 연결에 쓰지 않는다. — DESIGN §15.3·§18.3

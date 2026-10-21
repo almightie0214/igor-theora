@@ -23,7 +23,13 @@ type Config struct {
 	Judge     *Judge     `json:"judge,omitempty"`
 	Retro     Retro      `json:"retro"`
 	Assistant *Assistant `json:"assistant,omitempty"`
+	Cache     Cache      `json:"cache"`
 	Unknown   []string   `json:"-"`
+}
+
+// Cache is the provider cache choice from the configuration (§11.3).
+type Cache struct {
+	ClaudeTTL string `json:"claude_ttl"`
 }
 
 type Project struct {
@@ -113,6 +119,7 @@ func Default(projectPath, roleContracts string) Config {
 		Project: Project{Path: projectPath, Branch: "main", RoleContracts: roleContracts, HarnessContract: DefaultHarness()},
 		Models:  Models{Shown: []string{}},
 		Retro:   Retro{Every: "1d", At: "09:00"},
+		Cache:   Cache{ClaudeTTL: "1h"},
 		Roles: Roles{
 			Implementer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 			Reviewer:    Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
@@ -329,6 +336,9 @@ func (c Config) validate() error {
 	}
 	if err := validateAssistant(c.Assistant); err != nil {
 		return err
+	}
+	if c.Cache.ClaudeTTL != "5m" && c.Cache.ClaudeTTL != "1h" {
+		return fmt.Errorf("cache.claude_ttl must be 5m or 1h")
 	}
 	return validateCommands("tools.run_allow", c.Tools.RunAllow)
 }
