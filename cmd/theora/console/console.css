@@ -524,8 +524,6 @@ body[data-screen=settings] #content{padding:0}
 .segments{display:flex;background:var(--bg-sub);border:1px solid var(--line);border-radius:6px;padding:2px}
 .segments button{border:0;min-height:24px;background:transparent;padding:0 8px}
 .segments .active,.theme-color .segments [aria-pressed=true]{background:var(--bg-active);color:var(--text)}
-.provider-band{display:flex;align-items:center;gap:8px;background:var(--bg-sub);padding:8px 10px}
-.provider-band .count{color:var(--muted)}
 .provider-codex{background:var(--accent)}
 .provider-claude{background:var(--warn)}
 .provider-coral{background:var(--accent)}
@@ -535,11 +533,16 @@ body[data-screen=settings] #content{padding:0}
 .provider-table[data-table="accounts"]{min-width:880px}
 .provider-table th{height:32px}
 .provider-table td{padding:10px}
+/* The band is the board's group cell: tr.group gives its 32 height, --bg-group face, 600 name and count
+   (§5.2). The account table's own 10 cell padding has to stay off it — a border-box height of 32 cannot
+   hold it — so the cell keeps the global 12 padding the board's group cells use. The dot takes the
+   board's flex gap as its own margin, because this cell is a plain text line. */
+.provider-table .provider-group>td{padding:0 12px}
+.provider-group>td>.dot{margin-right:6px;vertical-align:middle}
 .provider-table small:not(.save-status),.goal-table small{display:block}
 .provider-table p{margin:4px 0;font-size:12px;color:var(--muted)}
 .provider-table p.warning{color:var(--text-sub)}
 .provider-table .account-actions{position:relative;padding-top:24px;white-space:normal;text-align:right}
-.provider-group>td{padding:0}
 .account-tools{margin-bottom:16px}
 .account-actions .credit-toggle{margin:0 0 8px;justify-content:flex-end}
 .provider-table .quota-line{margin:var(--sp-2) 0 0}
