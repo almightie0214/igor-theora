@@ -4,7 +4,8 @@
     ["go", "build", "./..."],
     ["go", "vet", "./..."],
     ["go", "run", "./cmd/gatetest", "-timeout=45m", "{affected}"],
-    ["go", "run", "./cmd/structurecheck", "-root", "."]
+    ["go", "run", "./cmd/structurecheck", "-root", "."],
+    ["go", "run", "./cmd/theora", "uicheck"]
   ],
   "timeout": "60m"
 }
