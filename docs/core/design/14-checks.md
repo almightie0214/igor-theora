@@ -18,6 +18,12 @@ cmd/theora 공용 fixture의 `configProject`는 설정과 gate 초안만 만들�
 
 gate의 화면 동작 검사는 이 Node fixture 경계이며 실제 브라우저의 렌더링·스타일·크기·뷰포트 sweep을 전수 검사하지 않는다. [UI 디자인 표준](../ui-design-standard.md)의 모양과 [UI/UX 원칙](../uiux-principles.md)의 동작 기준은 설계·구현·리뷰가 따른다. 리뷰어는 diff에서 기준 위반을 blocking으로 지적할 수 있지만 전수 브라우저 검사를 요구하지 않는다. 리뷰 기준과 절차는 [REVIEW-PROTOCOL §4](../REVIEW-PROTOCOL.md#4-적대적-읽기-diff-전체를-한-줄씩)를 따른다.
 
+`theora uicheck`는 그 렌더링 결함을 기계적으로 보는 별도 검사다. 자기 프로세스의 `HOME`·`USERPROFILE`을 빈 임시 디렉터리로 바꿔 홈의 프로젝트 등록과 설정을 읽지 않게 하고, 따로 만든 임시 디렉터리에 프로젝트 설정·store·fixture를 심은 뒤 `uiHandler`를 `127.0.0.1:0`에 띄운다. fixture는 상태가 섞인 보드 Goal 하나와 대기 Goal 하나, run 둘과 로그가 있는 Task 하나, 메시지 둘의 design chat 하나다. 화면 네 장(`/tasks`, `/task/<goal>/<task>?run=<id>`, `/settings`, `/design/<chat>`)을 1440×900 라이트로 headless 브라우저(`--browser`, 기본은 설치된 Edge 다음 PATH의 `msedge`·`chrome`)로 캡처한다. 캡처를 모두 마친 뒤 화면마다 한 번 `liveJudge.NoulsImages`를 state `{"screen":"shot","name":"<화면>"}`·asset 하나·그 화면을 적용 화면에 둔 질문만으로 보내고, enabled 질문이 임계값을 넘으면 FAIL exit 1이다. 질문 표는 `cmd/theora/uicheck.go`의 Go 리터럴 하나이며 적용 화면을 함께 가진다: `rows_uneven`·`status_no_label`·`side_stripe`는 `/tasks`·`/task/...`, `selected_row_unclear`는 `/task/...`, 나머지는 네 화면 모두다.
+
+`--calibrate`는 같은 fixture를 폭 1440×900과 1280×800에서 정상 네 화면과 질문별 변형 화면으로 캡처해 질문별 양성·음성 수와 AUROC, 분리 임계값을 출력하고 판정하지 않는다. 변형은 `/static/console.css` 응답 끝에 붙는 CSS 하나이고(질문 하나당 변형 하나), 양성은 그 질문의 변형 캡처, 음성은 같은 적용 화면·폭의 정상 캡처다. 1280을 쓰는 이유는 보정 배치가 gate 배치와 같아야 하기 때문이다: 1024에서는 상세 패널이 목록 행을 덮는다. AUROC ≥ 0.9인 질문만 `enabled:true`로 판정에 쓰고 임계값은 출력된 분리값이다.
+
+판정은 fail-open이다: `ErrJudgeOff`·git 밖·브라우저 실행 파일 없음·캡처 실패·Jev 요청 오류(401 포함)는 모두 `uicheck: SKIPPED <사유>` exit 0이고, 앞의 넷은 요청 전에 판단한다. 키 문제와 외부 서비스 상태가 병합을 막지 않게 하려는 것이다. 운영 DB `judge_usage`에는 기록하지 않는다. `--out`이 있으면 PNG와 표를 그 디렉터리에 남기고, `--out`이 없고 결과가 FAIL이면 주 checkout(공유 git 디렉터리의 부모)의 `.theora/evidence/uicheck/<HEAD 12자>-<UnixNano>/`에 남겨 착륙 뒤 참/거짓 판별에 쓴다. PASS·SKIPPED는 남기지 않는다. 질문 목록 밖의 결함과 미적 판단은 여전히 §8 운영자 검수의 몫이며 이 검사는 그것을 대신하지 않는다.
+
 제공 정적 파일의 글자를 단언하는 Go 검사는 외부 주소·금지 API·CSP 같은 금지·보안 확인에만 쓴다. HTTP 응답·헤더·거부·저장 결과의 계약 검사는 Go에서 할 수 있지만, JS 이름·마크업 문자열을 화면 동작의 증거로 삼지 않는다. 글자 단언은 같은 동작의 리팩터를 깨뜨리면서 이벤트·요청·상태 적용의 결함은 놓치기 때문이다.
 
 ### 14.3 리뷰 전 필수 확인과 근거
