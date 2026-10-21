@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -64,6 +65,8 @@ func CoralOptions() Options {
 }
 
 // HiveOptions uses Bearer API keys and the Chat Completions protocol.
+// Hive refuses an over-long window with a 400 whose message has no numbers;
+// that single response is the overflow signal MeasureWindow can use.
 func HiveOptions() Options {
 	return Options{
 		URL:       "https://api-cdn.thehive.ai/api/v3/chat/completions",
@@ -71,6 +74,9 @@ func HiveOptions() Options {
 		Encode:    completionsBody,
 		Decode:    decodeCompletions,
 		Headers:   func(string) map[string]string { return map[string]string{} },
+		WindowOverflow: func(status int, body []byte) bool {
+			return status == http.StatusBadRequest && bytes.Contains(body, []byte("reduce the length of the messages or completion"))
+		},
 		Reject: func(status int, _ []byte, message string) error {
 			if status == http.StatusMethodNotAllowed {
 				return &ErrCreditExhausted{Status: status, Body: message}

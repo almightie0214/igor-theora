@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -19,6 +20,8 @@ func TestModelCatalog(t *testing.T) {
 		{"ListedModelCapabilities", checkListedModelCapabilities},
 		{"CoralModelCapabilities", checkCoralModelCapabilities},
 		{"CatalogCapabilitiesFailure", checkCatalogCapabilitiesFailure},
+		{"WindowMeasurement", checkWindowMeasurement},
+		{"WindowMeasurementFailures", checkWindowMeasurementFailures},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -132,6 +135,135 @@ func checkCoralModelCapabilities(t *testing.T) {
 				t.Fatalf("model=%+v err=%v", got, err)
 			}
 		})
+	}
+}
+
+const windowChunk = "data: {\"object\":\"chat.completion.chunk\",\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n"
+
+// measureServer answers like Hive: a chunk stream below the window and the
+// numberless overflow 400 above it.
+func measureServer(t *testing.T, limit int, requests *int) *httptest.Server {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		*requests++
+		var body struct {
+			MaxTokens int `json:"max_tokens"`
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil {
+			t.Error("invalid measurement body")
+		}
+		if body.MaxTokens > limit {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":{"message":"Please reduce the length of the messages or completion"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Write([]byte(windowChunk))
+	}))
+	return server
+}
+
+func hiveMeasureClient(url string) *Client {
+	auth := &Auth{Provider: "hive", APIKey: "hive-test-key-0123456789"}
+	opts := HiveOptions()
+	opts.URL = url
+	return NewClient(auth, opts)
+}
+
+// MeasureWindow reports the largest accepted max_tokens within 25 requests,
+// and only the confirmed overflow response ends the search.
+func checkWindowMeasurement(t *testing.T) {
+	for _, limit := range []int{1048545, 65536, 3} {
+		requests := 0
+		server := measureServer(t, limit, &requests)
+		tokens, err := hiveMeasureClient(server.URL).MeasureWindow(context.Background(), "deepseek-ai/deepseek-v4.1-flash-1017")
+		server.Close()
+		if err != nil || tokens != limit {
+			t.Fatalf("limit %d: got %d, %v", limit, tokens, err)
+		}
+		if requests > 25 {
+			t.Fatalf("limit %d took %d requests", limit, requests)
+		}
+	}
+}
+
+// A provider without the hook, a refused first probe, a rejected stream line,
+// and every other status, connection, or cancellation failure stop without a
+// number.
+func checkWindowMeasurementFailures(t *testing.T) {
+	requests := 0
+	plain := measureServer(t, 1000, &requests)
+	defer plain.Close()
+	opts := HiveOptions()
+	opts.URL = plain.URL
+	opts.WindowOverflow = nil
+	if _, err := NewClient(&Auth{Provider: "hive", APIKey: "k"}, opts).MeasureWindow(context.Background(), "m"); !errors.Is(err, ErrWindowUnmeasured) || requests != 0 {
+		t.Fatalf("unmeasured preset made %d requests: %v", requests, err)
+	}
+
+	for _, tc := range []struct {
+		name    string
+		respond func(tokens int) (int, string)
+	}{
+		{"first probe refused", func(int) (int, string) {
+			return http.StatusBadRequest, `{"error":{"message":"Please reduce the length of the messages or completion"}}`
+		}},
+		{"ordinary bad request", func(int) (int, string) {
+			return http.StatusBadRequest, `{"error":{"message":"model is not supported"}}`
+		}},
+		{"ordinary bad request above the window", func(tokens int) (int, string) {
+			if tokens > 1000 {
+				return http.StatusBadRequest, `{"error":{"message":"model is not supported"}}`
+			}
+			return http.StatusOK, windowChunk
+		}},
+		{"unauthorized", func(int) (int, string) { return http.StatusUnauthorized, "hive-test-key-0123456789" }},
+		{"rate limited", func(int) (int, string) {
+			return http.StatusTooManyRequests, `{"error":{"message":"slow down"}}`
+		}},
+		{"server error above the window", func(tokens int) (int, string) {
+			if tokens > 1000 {
+				return http.StatusInternalServerError, `{"error":{"message":"Internal Server Error"}}`
+			}
+			return http.StatusOK, windowChunk
+		}},
+		{"not a chunk", func(int) (int, string) {
+			return http.StatusOK, "data: {\"object\":\"chat.completion\",\"choices\":[]}\n\n"
+		}},
+		{"no stream line", func(int) (int, string) { return http.StatusOK, "\n\n" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					MaxTokens int `json:"max_tokens"`
+				}
+				if json.NewDecoder(r.Body).Decode(&body) != nil {
+					t.Error("invalid measurement body")
+				}
+				status, text := tc.respond(body.MaxTokens)
+				w.WriteHeader(status)
+				w.Write([]byte(text))
+			}))
+			defer server.Close()
+			tokens, err := hiveMeasureClient(server.URL).MeasureWindow(context.Background(), "zai-org/glm-5.3-flash")
+			if tokens != 0 || err == nil {
+				t.Fatalf("got %d, %v", tokens, err)
+			}
+			if strings.Contains(err.Error(), "hive-test-key-0123456789") {
+				t.Fatalf("secret in error: %v", err)
+			}
+		})
+	}
+
+	down := HiveOptions()
+	down.URL = "http://127.0.0.1:1/measure"
+	if tokens, err := NewClient(&Auth{Provider: "hive", APIKey: "k"}, down).MeasureWindow(context.Background(), "m"); tokens != 0 || err == nil {
+		t.Fatalf("connection failure: %d, %v", tokens, err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if tokens, err := hiveMeasureClient(plain.URL).MeasureWindow(ctx, "m"); tokens != 0 || err == nil {
+		t.Fatalf("cancelled measurement: %d, %v", tokens, err)
 	}
 }
 

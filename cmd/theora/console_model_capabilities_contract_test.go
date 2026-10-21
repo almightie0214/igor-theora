@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -36,6 +38,7 @@ func caseConsoleModelCapabilities(t *testing.T) {
 		t.Fatal("cached metadata differs", settings, err)
 	}
 	checkCapabilityFailure(t, c, h)
+	checkWindowMeasure(t, c, h)
 
 	c.models = capabilityModels(t, map[string]string{"/codex": `{"models":[{"slug":"z","max_context_window":901}]}`, "/claude": `{"data":[]}`, "/xai": `{"data":[]}`, "/coral": `{"data":[]}`, "/hive": `{"data":[]}`})
 	got = readModelResponse(t, h)
@@ -87,8 +90,154 @@ func capabilityModels(t *testing.T, bodies map[string]string) func(context.Conte
 	}
 }
 
-func checkCapabilityFailure(t *testing.T, c *consoleControl, h http.Handler) {
+func checkWindowMeasure(t *testing.T, c *consoleControl, h http.Handler) {
+	status := readModelResponse(t, h).Status
+	for provider, want := range map[string]bool{"hive": true, "codex": false, "claude": false, "xai": false, "coral": false} {
+		if got := status[provider].Measure; got != want {
+			t.Fatalf("%s measure=%v; want %v", provider, got, want)
+		}
+	}
+	project := c.project
+	writeTestFile(t, authPath(project, "hive"), `{"provider":"hive","api_key":"hive-measure-key-0123456789"}`)
+	configPath := filepath.Join(project, ".theora", "config", "theora.json")
+	before, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := newMeasureFake(t, 4096)
+	fake.use(c)
 
+	r := consolePost(h, "/settings/models/measure", `{"provider":"hive","model":"deepseek-ai/deepseek-v4.1-flash-1017"}`)
+	if r.Code != 200 || !strings.Contains(r.Body.String(), `"context_tokens":4096`) {
+		t.Fatal(r.Code, r.Body)
+	}
+	if data, err := os.ReadFile(configPath); err != nil || string(data) != string(before) {
+		t.Fatal("measurement wrote settings", string(data), err)
+	}
+	checkMeasureSerial(t, c, h, fake)
+	checkMeasureRefusal(t, c, h, fake)
+	checkMeasureCancelled(t, c, h)
+}
+
+// Two measurements at once do not overlap; the later one waits.
+func checkMeasureSerial(t *testing.T, c *consoleControl, h http.Handler, fake *measureFake) {
+	var waiting sync.WaitGroup
+	codes := make([]int, 2)
+	for i := range codes {
+		waiting.Add(1)
+		go func() {
+			defer waiting.Done()
+			codes[i] = consolePost(h, "/settings/models/measure", `{"provider":"hive","model":"m"}`).Code
+		}()
+	}
+	waiting.Wait()
+	if hits, peak := fake.counts(); !reflect.DeepEqual(codes, []int{200, 200}) || peak != 1 || hits == 0 {
+		t.Fatal("concurrent measurements", codes, peak, hits)
+	}
+}
+
+// A provider without the hook is refused without a request.
+func checkMeasureRefusal(t *testing.T, c *consoleControl, h http.Handler, fake *measureFake) {
+	hits, _ := fake.counts()
+	if r := consolePost(h, "/settings/models/measure", `{"provider":"codex","model":"gpt-6"}`); r.Code != 400 || !strings.Contains(r.Body.String(), "측정하지 않는다") {
+		t.Fatal("unmeasured provider", r.Code, r.Body)
+	} else if after, _ := fake.counts(); after != hits {
+		t.Fatal("unmeasured provider was queried", after-hits)
+	}
+}
+
+// A cancelled request stops its measurement instead of waiting for an answer.
+func checkMeasureCancelled(t *testing.T, c *consoleControl, h http.Handler) {
+	blocking, stalled := make(chan struct{}), make(chan struct{}, 1)
+	stall := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		stalled <- struct{}{}
+		select {
+		case <-blocking:
+		case <-r.Context().Done():
+		}
+	}))
+	// Release the blocked handler before closing its server.
+	defer func() { close(blocking); stall.Close() }()
+	c.providerPreset = func(name string, auth *codex.Auth) codex.Options {
+		opts := providerOptions(name, auth)
+		opts.URL = stall.URL
+		return opts
+	}
+	ctx, cancel := context.WithCancel(contractContext(t))
+	defer cancel()
+	done := make(chan int, 1)
+	go func() {
+		req := httptest.NewRequest("POST", "http://localhost:1234/settings/models/measure", strings.NewReader(`{"provider":"hive","model":"m"}`)).WithContext(ctx)
+		req.Header.Set("Content-Type", "application/json")
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, req)
+		done <- out.Code
+	}()
+	awaitSignal(t, stalled)
+	cancel()
+	select {
+	case code := <-done:
+		if code == 200 {
+			t.Fatal("cancelled measurement succeeded")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("cancelled measurement kept running")
+	}
+}
+
+// measureFake answers like Hive and records the request count and the largest
+// overlap of its measurement requests.
+type measureFake struct {
+	mu           sync.Mutex
+	window, hits int
+	live, peak   int
+	server       *httptest.Server
+}
+
+func newMeasureFake(t *testing.T, window int) *measureFake {
+	f := &measureFake{window: window}
+	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.hits, f.live = f.hits+1, f.live+1
+		f.peak = max(f.peak, f.live)
+		f.mu.Unlock()
+		defer func() { f.mu.Lock(); f.live--; f.mu.Unlock() }()
+		if r.Header.Get("Authorization") != "Bearer hive-measure-key-0123456789" {
+			t.Error("measurement did not use the first account's key", r.Header)
+		}
+		var body struct {
+			MaxTokens int `json:"max_tokens"`
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil {
+			t.Error("invalid measurement body")
+		}
+		time.Sleep(2 * time.Millisecond)
+		if body.MaxTokens > f.window {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":{"message":"Please reduce the length of the messages or completion"}}`))
+			return
+		}
+		w.Write([]byte("data: {\"object\":\"chat.completion.chunk\",\"choices\":[]}\n\n"))
+	}))
+	t.Cleanup(f.server.Close)
+	return f
+}
+
+func (f *measureFake) counts() (int, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.hits, f.peak
+}
+
+func (f *measureFake) use(c *consoleControl) {
+	c.providerPreset = func(name string, auth *codex.Auth) codex.Options {
+		opts := providerOptions(name, auth)
+		opts.URL = f.server.URL
+		return opts
+	}
+}
+
+func checkCapabilityFailure(t *testing.T, c *consoleControl, h http.Handler) {
 	c.models = func(context.Context, string, string) (consoleModelList, error) {
 		return consoleModelList{}, errors.New("catalog offline")
 	}

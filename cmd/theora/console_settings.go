@@ -163,8 +163,9 @@ type consoleModelList struct {
 }
 
 type consoleModelStatus struct {
-	OK    bool   `json:"ok"`
-	Error string `json:"error,omitempty"`
+	OK      bool   `json:"ok"`
+	Error   string `json:"error,omitempty"`
+	Measure bool   `json:"measure"`
 }
 
 func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error) {
@@ -181,7 +182,7 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 		if errors.Is(err, codex.ErrTokenExpired) && c.engineRefreshed(ctx, provider, before) {
 			_, err = c.queryModels(ctx, provider)
 		}
-		state := consoleModelStatus{OK: err == nil}
+		state := consoleModelStatus{OK: err == nil, Measure: c.providerPreset(provider, nil).WindowOverflow != nil}
 		if err != nil {
 			state.Error = strings.Join(strings.Fields(err.Error()), " ")
 		}

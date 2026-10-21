@@ -1,14 +1,48 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 )
+
+// measureModelWindow asks the provider for one model's largest accepted
+// max_tokens. It writes nothing; the screen saves the number through the usual
+// models save. Only one measurement runs at a time and each has a 2 minute cap.
+func (c *consoleControl) measureModelWindow(ctx context.Context, data []byte) (consoleRow, int, error) {
+	var input struct {
+		Provider string `json:"provider"`
+		Model    string `json:"model"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	if input.Provider == "" || input.Model == "" {
+		return nil, 400, errors.New("provider and model are required")
+	}
+	if !containsAccount(accountProviders, input.Provider) || c.providerPreset(input.Provider, nil).WindowOverflow == nil {
+		return nil, 400, errors.New(input.Provider + " 모델의 창은 측정하지 않는다")
+	}
+	auth, _, err := consoleModelAuth(c.project, input.Provider)
+	if err != nil {
+		return nil, 400, err
+	}
+	c.measureMu.Lock()
+	defer c.measureMu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	tokens, err := codex.NewClient(auth, c.providerPreset(input.Provider, auth)).MeasureWindow(ctx, input.Model)
+	if err != nil {
+		return nil, 400, err
+	}
+	return consoleRow{"context_tokens": tokens}, 200, nil
+}
 
 func (c *consoleControl) shownModels(data []byte) (consoleRow, int, error) {
 	var input struct {
