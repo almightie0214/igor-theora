@@ -4,7 +4,7 @@ import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
-const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
+const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),modelsPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
 V.setProviderSource(() => state.snapshot?.providers || []);
 Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneSort:'completed',doneDir:'desc',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
@@ -212,6 +212,8 @@ function applyRoute(firstSend=null) {
  if(screen!=='tasks' || state.boardView!=='graph'){state.graphPick=null;state.graphCache.clear();}
  if(['tasks','done'].includes(screen))home=listPath(home);
  if(screen==='settings' && previous!=='settings')state.settingsDirty=true;
+ // The continuity table reads the store when its tab opens, not on every repaint (§18.9).
+ if(route!=='/settings/execution'){state.cacheLoaded=null;state.cacheReport=null;}
  if(!routeTask || state.selected!==[state.source||currentProject(),routeTask].filter(Boolean).join('/'))clearTaskDetail(false);
  $('title').textContent=titles[screen];document.body.dataset.screen=screen;
  $('counts').hidden=screen==='design' || ['projects','usage','settings','compare'].includes(screen);
@@ -263,7 +265,7 @@ window.addEventListener('popstate',async()=>{
  applyRoute();try{await view(serial,true);}catch(error){if(serial===state.serial)fail(error);}
 });
 function consolePath(path) {
- return ['/compare', '/design', '/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/mcp', '/settings/chat', '/settings/notify', '/settings/budget', '/settings/theme'].includes(path) || /^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path) || /^\/design\/[1-9]\d*$/.test(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
+ return ['/compare', '/design', '/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/execution', '/settings/mcp', '/settings/chat', '/settings/notify', '/settings/theme'].includes(path) || /^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path) || /^\/design\/[1-9]\d*$/.test(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
 }
 function taskRunLink(url) {
  return /^\/task\/[^/]+\/[^/]+$/.test(url.pathname) && [...url.searchParams.keys()].every(key=>key==='run') && /^[1-9]\d*$/.test(url.searchParams.get('run')||'');
@@ -1239,6 +1241,7 @@ function applySettingsDrafts(data) {
   if(kind==='models')data.models_shown=payload.shown;
   if(kind==='retro')Object.assign(data.retro,payload.retro);
   if(kind==='limits')data.limits={max_parallel_tasks:payload.max_parallel_tasks};
+  if(kind==='cache')data.cache={claude_ttl:payload.claude_ttl};
   if(kind==='judge')data.judge={...data.judge,enabled:payload.enabled};
   if(kind.startsWith('credits:')){
    if(data.accounts.some(a=>a.key===payload.account))data.credits={...data.credits,[payload.account]:payload.allow};
@@ -1251,7 +1254,7 @@ function paintSettings(data) {
  for(const [kind,draft] of state.saveDrafts)if(kind.startsWith('role:'))roles[draft.role]=draft.entries;
  const tab=route.split('/')[2]||'accounts';
  if(tab==='theme'&&$('theme-editor'))return;
- $('content').innerHTML=V.settings({...data,roles,windowEdits:Object.fromEntries(state.windowEdits)},tab);
+ $('content').innerHTML=V.settings({...data,roles,windowEdits:Object.fromEntries(state.windowEdits),cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
  if(tab==='theme'){const theme=currentTheme(savedTheme),body=document.querySelector('.settings-body');body.innerHTML=Th.settingsTheme(theme);themePaint=Th.bind(body,theme,selectTheme,(message,kind='success')=>toast(message,kind));return;}
  accountQuotas();
  for(const card of document.querySelectorAll('.role')){
@@ -1265,16 +1268,44 @@ function paintSettings(data) {
  tableSizing.layout();
  loadSettingsModels();
  loadBudget();
+ loadCache();
  loadMCP();
 }
 async function loadBudget() {
- if(route!=='/settings/budget')return;
+ if(route!=='/settings/execution')return;
  const card=document.querySelector('.budget-card');
  try {
   const budget=await get('/api/settings/budget');
-  if(route!=='/settings/budget' || card!==document.querySelector('.budget-card'))return;
+  if(route!=='/settings/execution' || card!==document.querySelector('.budget-card'))return;
   card.outerHTML=V.budgetCard(budget);
  }catch(error){if(card===document.querySelector('.budget-card'))fail(error);}
+}
+// The cache table reads the store only when the tab opens or the period changes.
+// Each read owns a generation: a late reply, success or failure, applies only
+// while it is still the newest read for the current period.
+async function loadCache() {
+ if(route!=='/settings/execution')return;
+ if(!document.querySelector('[data-cache-report]'))return;
+ const days=state.cacheDays||'7';
+ if(state.cacheLoaded===days)return;
+ const serial=++state.cacheSerial;
+ const current=()=>serial===state.cacheSerial && route==='/settings/execution' && state.cacheDays===days;
+ state.cacheLoaded=days;
+ try {
+  const report=await get('/api/settings/cache?days='+days);
+  if(!current())return;
+  state.cacheReport=report;
+ }catch(error) {
+  if(error.cancelled || !current())return;
+  // A failed read stays a visible error instead of a zero-filled table.
+  state.cacheLoaded=null;state.cacheReport={error:error.message};
+ }
+ const box=document.querySelector('[data-cache-report]');
+ if(box)box.innerHTML=V.cacheReport(state.cacheReport);
+}
+// A changed period abandons the reads in flight so their replies cannot paint.
+function cacheDaysChanged(value) {
+ state.cacheDays=value;state.cacheLoaded=null;state.cacheReport=null;state.cacheSerial++;
 }
 async function loadSettingsModels(force=false) {
  if(route!=='/settings/roles'||state.modelsBusy||state.dragging||(!force&&state.modelsRequested))return;
@@ -2055,6 +2086,7 @@ function settingsPayload(kind) {
  if(kind.startsWith('role:')){const role=kind.slice(5);return {role,before:state.saveDrafts.get(kind)?.before||state.settings.roles[role],entries:readRoles()[role]};}
  if(kind==='retro')return {retro:{every:state.settings.retro.every,at:state.settings.retro.at}};
  if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value)};
+ if(kind==='cache')return {claude_ttl:document.querySelector('[data-cache]:checked')?.value||state.settings.cache?.claude_ttl||'1h'};
  if(kind==='judge')return {enabled:document.querySelector('[data-judge-enabled]').getAttribute('aria-pressed')==='true'};
  if(kind.startsWith('credits:'))return {account:kind.slice(8),allow:document.querySelector(`[data-credits="${CSS.escape(kind.slice(8))}"]`).getAttribute('aria-pressed')==='true'};
  const shown=[...(state.settings.models_shown||[])],capabilities={};
@@ -2093,6 +2125,7 @@ function autosave(kind) {
  state.saveDrafts.set(kind,payload);
  if(kind==='retro')Object.assign(state.settings.retro,payload.retro);
  if(kind==='limits')state.settings.limits={max_parallel_tasks:payload.max_parallel_tasks};
+ if(kind==='cache')state.settings.cache={claude_ttl:payload.claude_ttl};
  if(kind==='judge')state.settings.judge={...state.settings.judge,enabled:payload.enabled};
  if(kind.startsWith('credits:'))state.settings.credits={...state.settings.credits,[payload.account]:payload.allow};
  state.saveQueue.add(kind);saveMark(kind,'pending');
@@ -2141,7 +2174,7 @@ async function sendSettings() {
     for(const entry of document.querySelectorAll('.role-entry'))roleEffort(entry);
     paintShownModels();
    }
-   if(kind==='limits')state.settings.revision=(await get('/api/settings')).revision;
+   if(['limits','cache'].includes(kind))state.settings.revision=(await get('/api/settings')).revision;
    const newer=state.saveDrafts.get(kind);
    if(result.revision&&payload.revision&&newer&&newer!==payload&&newer.revision===payload.revision)newer.revision=result.revision;
    if(kind.startsWith('role:')) {
@@ -2206,6 +2239,8 @@ function windowEdit(input) {
 }
 document.addEventListener('change',event=>{
  if(event.target.matches('[data-window]')){windowEdit(event.target);return;}
+ if(event.target.matches('[data-cache]')){autosave('cache');return;}
+ if(event.target.matches('[data-cache-days]')){cacheDaysChanged(event.target.value);paintSettings(state.settings);return;}
  if(!event.target.matches('[data-shown]'))return;
  state.settings.models_shown=[...document.querySelectorAll('[data-shown]:checked')].map(input=>input.dataset.shown);
  fillModelChoices();autosave('models');

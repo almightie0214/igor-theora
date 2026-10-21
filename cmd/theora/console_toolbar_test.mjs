@@ -19,6 +19,7 @@ run(`
   if(url.pathname==='/api/compare/report/sample')return reply({id:'sample',goal:'g',arms:[{name:'a',provider:'codex',model:'m'}],summary:[{arm:'a',n:2,passed:1,r1_passed:1,r1_pass_rate:0.5,rounds_mean:1.5,implement_uncached:12000,implement_output:3000,wall_mean_min:4.5,findings:7}],pairs:[{pair:1,source:'g/t',source_title:'<img src=x onerror=bad> \"',source_seq:{goal:7,task:71},arms:{a:{task:'p1-a',finished:true,outcome:'passed',rounds:2,implement_uncached:12000,implement_output:3000,wall_min:4.5}}}],tasks:{done:1,total:2},pairs_total:1});
   if(url.pathname==='/api/settings')return reply({accounts:[],models:{},roles:{},telegram:{}});
   if(url.pathname==='/api/settings/budget')return reply({limits:{},measured:{}});
+  if(url.pathname==='/api/settings/cache')return reply({days:7,since:null,rows:[]});
   const response=await toolbarFetch(path,options);
   if(url.pathname==='/api/project-board'){
    const data=await response.json();data.execution={A:{contract:1,generation:1,available:true,auto_start:false}};
@@ -147,9 +148,9 @@ async function checkShellRoutes() {
  await move('/tasks');await move('/settings/accounts');assert.equal(run('settingsReads'),2);
  await move('/tasks');run('settingsRelease=null');const late=run("navigate('/settings/accounts')");await flush();
  await move('/tasks');const board=$('board');run('settingsRelease()');await late;await flush();assert.equal($('board'),board);assert.equal(document.querySelector('.settings-layout'),null);
- await move('/settings/accounts');run('budgetRelease=null');await move('/settings/budget');assert.equal(run('budgetReads'),1);
+ await move('/settings/accounts');run('budgetRelease=null');await move('/settings/execution');assert.equal(run('budgetReads'),1);
  const old=document.querySelector('.budget-card');let writes=0;Object.defineProperty(old,'outerHTML',{set(){writes++;}});
- await move('/settings/accounts');await move('/settings/budget');assert.equal(run('budgetReads'),2);
+ await move('/settings/accounts');await move('/settings/execution');assert.equal(run('budgetReads'),2);
  assert.notEqual(document.querySelector('.budget-card'),old);
  run('budgetRelease()');await flush();assert.equal(writes,0,'late budget response painted an obsolete card');
  run('fetch=shellFetch');

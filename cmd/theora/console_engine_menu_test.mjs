@@ -63,9 +63,9 @@ for(const [action,path,waiting] of [['engine-start','/engine/start','켜는 중�
 }
 const settings={accounts:[],models:{},roles:Object.fromEntries(['implementer','reviewer','maestro','briefer','curator','retro'].map(k=>[k,[]])),telegram:{}};
 const root=document.createElement('div');
-for(const tab of ['accounts','roles','budget','notify']){
+for(const tab of ['accounts','roles','execution','notify']){
  root.innerHTML=V.settings(settings,tab);assert.equal(root.querySelector('.settings-exit'),null);assert.doesNotMatch(root.textContent,/엔진 끄기|UI 종료/);
- assert.deepEqual(root.querySelectorAll('.settings-nav a').map(n=>[n.getAttribute('href'),n.textContent]),[['/settings/accounts','Provider 계정'],['/settings/roles','Role·모델'],['/settings/budget','병렬 수·코드 예산'],['/settings/mcp','MCP'],['/settings/chat','대화'],['/settings/notify','알림'],['/settings/theme','테마']]);
+ assert.deepEqual(root.querySelectorAll('.settings-nav a').map(n=>[n.getAttribute('href'),n.textContent]),[['/settings/accounts','Provider 계정'],['/settings/roles','Role·모델'],['/settings/execution','실행 설정'],['/settings/mcp','MCP'],['/settings/chat','대화'],['/settings/notify','알림'],['/settings/theme','테마']]);
  assert.equal(root.querySelector('.settings-nav .active').getAttribute('href'),'/settings/'+tab);assert.equal(root.querySelector('.settings-heading .mono').textContent,'.theora/config/theora.json');
 }
 // Render all six roles, inherited labels and the optional-off choices.
@@ -114,5 +114,5 @@ console.log('PASS engine menu: header DOM, contract 0/1 chip, states, popover/AR
 settings.retro={role_set:false,every:'off',at:'09:00'};
 root.innerHTML=V.settings(settings,'notify');assert.match(root.textContent,/역할 미설정/);assert.match(root.textContent,/지금 한 번 실행/);
 settings.budget={limits:{core_lines:10000},measured:{core_lines:9000},next_step:{core_lines:15000}};
-root.innerHTML=V.settings(settings,'budget');assert.match(root.querySelector('tbody tr').textContent,/다음 단계 15000/);
+root.innerHTML=V.settings(settings,'execution');assert.match(root.querySelector('.budget-card tbody tr').textContent,/다음 단계 15000/);
 console.log('PASS notify retro role/run labels and budget next step row');
