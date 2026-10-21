@@ -1,6 +1,6 @@
 // Execute shipped controller and views in the shared isolated DOM/API fixture.
 import assert from 'node:assert/strict';
-import {document,run,flush,move,boot,V} from './console_project_route_test.mjs';
+import {document,run,flush,move,boot,V,projects} from './console_project_route_test.mjs';
 const $=id=>document.getElementById(id);
 assert.ok(document.querySelector('#sidebar a[href="/design"]'),'sidebar design link');
 // The Goal row id is another escaped output path formerly pinned by Go text.
@@ -68,7 +68,8 @@ await move('/done?project=A');toolbar();assert.equal($('project-operations').hid
 await move('/projects');toolbar();
 assert.equal($('page-summary').parent,$('toolbar-right'));
 assert.match($('page-summary').textContent,/프로젝트 2 · Goal \d+ · 실행 \d+ · 대기 \d+/);
-assert.equal($('page-create').parent,$('toolbar-left'));assert.equal($('page-create').querySelector('button').getAttribute('aria-label'),'Goal 추가');
+assert.equal($('page-create').parent,$('toolbar-left'));assert.equal($('page-create').querySelector('button').getAttribute('aria-label'),'프로젝트 추가');
+await checkProjectCreate();
 await move('/usage');toolbar();
 assert.equal($('page-tools').parent,$('toolbar-left'));
 assert.deepEqual($('page-tools').querySelectorAll('[data-usage]').map(n=>n.textContent),['Goal별','역할별','모델별']);
@@ -122,6 +123,65 @@ run("state.usage='goal'");
  run('fetch=usageRaceFetch');
 }
 await checkShellRoutes();
+async function checkProjectCreate() {
+ // Supply only native dialog operations missing from the shared DOM fixture.
+ const proto=Object.getPrototypeOf(document.createElement('dialog'));
+ proto.showModal=function(){this.open=true;};
+ proto.close=function(){this.open=false;this.onclose?.();for(const fn of this.handlers.close||[])fn();};
+ // Browsers serialize self-closing SVG paths with an explicit closing tag.
+ const box=$('page-create'),markup=Object.getOwnPropertyDescriptor(proto,'innerHTML');
+ Object.defineProperty(box,'innerHTML',{configurable:true,get(){return markup.get.call(this).replace(/<path ([^>]+)\/>/g,'<path $1></path>');},set(text){markup.set.call(this,text);}});
+ const opener=box.querySelector('button');opener.focus();await run('refresh()');await flush();
+ assert.equal(box.querySelector('button'),opener,'project refresh discarded the dialog opener');
+ opener.click();await flush();
+ assert.equal($('project-dialog').open,true);assert.equal($('project-dialog').getAttribute('aria-label'),'프로젝트 추가');
+ assert.equal($('project-path').value,'');assert.equal($('project-branch').value,'main');assert.equal(document.activeElement,$('project-path'));
+ $('project-dialog').querySelector('[data-action="project-cancel"]').click();await flush();assert.equal(document.activeElement,opener);
+ run(`
+  const projectFetch=fetch;let projectMode='failure',projectBody,projectTarget,projectReads=0;
+  const projectOutput='+ .theora/config/theora.json\\ngate: 없음\\ngit: initialized\\ncommit: abcdef123456\\n목록: 기록됨';
+  fetch=async(path,options)=>{
+   const url=new URL(path,location);
+   if(url.pathname==='/project/add'){
+    projectBody=JSON.parse(options.body);projectTarget=url.searchParams.get('project');
+    const ok=projectMode!=='failure',data=ok?{output:projectMode==='warn'?projectOutput.replace('목록: 기록됨','목록: WARN locked'):projectOutput}:{error:'invalid primary repository\\nbranch mismatch\\n프로젝트 검증 실패'};
+    return {ok,status:ok?200:400,text:async()=>JSON.stringify(data)};
+   }
+   if(url.pathname==='/api/projects')projectReads++;
+   return projectFetch(path,options);
+  };
+ `);
+ opener.click();await flush();$('project-path').value='/isolated/new';$('project-branch').value='topic';
+ $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
+ assert.equal($('project-dialog').open,true);assert.equal($('project-path').value,'/isolated/new');assert.equal($('project-branch').value,'topic');
+ assert.equal($('project-error').textContent,'invalid primary repository\nbranch mismatch\n프로젝트 검증 실패');
+ assert.equal(run('projectTarget'),'A');assert.deepEqual(JSON.parse(run('JSON.stringify(projectBody)')),{path:'/isolated/new',branch:'topic'});
+ // Registry WARN is a successful add but has no new row and must remain visible.
+ run("projectMode='warn'");
+ $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
+ assert.equal($('project-dialog'),null);assert.equal(document.activeElement,opener);
+ const warning=$('toasts').querySelector('[data-toast-key="project-add"]');assert.equal(warning.getAttribute('role'),'status');
+ assert.match(warning.textContent,/목록: WARN locked/);assert.equal(warning.dataset.toastStay,'true');
+ assert.equal(document.querySelector('.project-table a[href="/tasks?project=C"]'),null);assert.ok(run('projectReads')>0);
+ projects.push({id:'C',name:'New project',path:'/isolated/new',branch:'main',current:false});
+ run("projectMode='success';projectReads=0");opener.click();await flush();$('project-path').value='/isolated/new';
+ $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
+ assert.equal($('project-dialog'),null);assert.equal(document.activeElement,opener);assert.ok(run('projectReads')>0);
+ assert.ok(document.querySelector('.project-table a[href="/tasks?project=C"]'),'successful add did not refresh the project rows');
+ const notice=$('toasts').querySelector('[data-toast-key="project-add"]');assert.equal(notice.getAttribute('role'),'status');
+ assert.ok(notice.textContent.includes(run('projectOutput')));assert.equal(notice.dataset.toastStay,undefined);
+ projects.pop();run("fetch=projectFetch;closeToast('project-add')");
+ for(const scope of ['','A','B']) {
+  await move('/tasks?project='+scope);
+  assert.equal($('page-create').hidden,scope==='B');
+  if(scope==='B')continue;
+  const goal=$('page-create').querySelector('button');assert.equal(goal.getAttribute('aria-label'),'Goal 추가');goal.click();await flush();
+  assert.equal($('goal-dialog').open,true);assert.ok($('goal-json'));assert.match($('goal-dialog').textContent,/Goal 추가/);
+  $('goal-dialog').querySelector('[data-action="goal-cancel"]').click();await flush();assert.equal(document.activeElement,goal);
+ }
+ delete box.innerHTML;
+ console.log('PASS project/Goal create: dialog, input/error retention, operating write target, success list refresh/summary, persistent registry WARN and scope hiding');
+}
 async function checkShellRoutes() {
  for(const [path,screen] of [['/','tasks'],['/usage-view','usage']]){await move(path);assert.equal(document.body.dataset.screen,screen);assert.ok($('content').children.length);}
  for(const [by,last] of [['goal','run 수'],['stage','run 수'],['model','응답 수']]) {
@@ -274,3 +334,7 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  theme.focus=focus;run('resetToolbar()');
  console.log('PASS folded theme focus: Esc leaves parent open for native child dismissal; closing both reopens parent before focusing theme');
 }
+// A fresh controller initially knows no operating id. The list must repaint +.
+boot('http://fixture.invalid/tasks?project=A');assert.equal($('page-create').hidden,true);await flush();
+assert.equal($('page-create').hidden,false);assert.equal($('page-create').querySelector('button').getAttribute('aria-label'),'Goal 추가');
+console.log('PASS direct operating-project board entry: Goal create appears after project list arrives');

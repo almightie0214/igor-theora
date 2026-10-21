@@ -129,6 +129,7 @@ function boardData() {
  return {...state.snapshot,...state.browse,graph_tasks:state.browse.graph_sources?.flatMap(s=>s.graph_tasks)||[]};
 }
 function browseHeader(data=state.browse) {
+ paintCreate();
  const projects=state.projects;
  $('title').textContent=titles[screen];
  $('project-list').innerHTML=projects.map(p=>`<a href="/tasks?project=${V.esc(p.id)}" class="${state.project===p.id?'active':''}" title="${V.esc(p.path)}"><span data-user class="avatar">${V.esc(p.name[0])}</span><span data-user>${V.esc(p.name)}</span></a>`).join('');
@@ -220,9 +221,7 @@ function applyRoute(firstSend=null) {
  $('page-tools').hidden=!['tasks','done','usage'].includes(screen);
  $('page-summary').hidden=!['projects','usage'].includes(screen);
  resetToolbar();
- const create=screen==='projects'?['Goal 추가','goal-add']:screen==='compare' && route==='/compare'?['비교 만들기','compare-new']:null;
- $('page-create').hidden=!create;
- $('page-create').innerHTML=create?toolbarAction(...create):'';
+ paintCreate();
  $('project-operations').hidden=true;
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
  state.tablePending=false;tableSizing.cancel();
@@ -370,6 +369,11 @@ const toolbarMoved=new Map();
 let toolbarTimer, toolbarWidth=0;
 function toolbarAction(label,action) {
  return `<button class="icon-btn" data-action="${action}" aria-label="${label}">${V.icons.plus}</button>`;
+}
+function paintCreate() {
+ const create=screen==='projects'?['프로젝트 추가','project-add']:screen==='tasks' && localSource(state.project)?['Goal 추가','goal-add']:screen==='compare' && route==='/compare'?['비교 만들기','compare-new']:null;
+ const box=$('page-create');
+ box.hidden=!create;if(box.querySelector('button')?.dataset.action!==create?.[1])box.innerHTML=create?toolbarAction(...create):'';
 }
 function resetToolbar() {
  const menu=$('toolbar-menu');
@@ -2411,6 +2415,32 @@ function accountDialog(opener) {
  dialog.setAttribute('aria-label','계정 추가');dialog.returnFocus=opener||document.activeElement;dialog.onclose=()=>{const back=dialog.returnFocus;dialog.remove();queueMicrotask(()=>returnFocus(back));};
  document.body.append(dialog);dialog.showModal();
 }
+function projectDialog(opener) {
+ if($('project-dialog'))return;
+ const dialog=document.createElement('dialog');dialog.id='project-dialog';
+ dialog.setAttribute('aria-label','프로젝트 추가');
+ dialog.innerHTML=V.dialogShell({title:'프로젝트 추가',body:'<label>경로<input id="project-path" aria-label="경로" required autofocus></label><label>브랜치<input id="project-branch" aria-label="브랜치" value="main" required></label><p id="project-error" class="error-text" role="alert"></p>',confirm:'추가',cancelAction:'project-cancel',confirmAction:'project-submit'});
+ dialog.returnFocus=opener||document.activeElement;
+ dialog.onclose=()=>{const back=dialog.returnFocus;dialog.remove();queueMicrotask(()=>returnFocus(back));};
+ dialog.oncancel=event=>{if(dialog.busy)event.preventDefault();};
+ document.body.append(dialog);dialog.showModal();$('project-path').focus();
+}
+async function projectAction(action,button) {
+ if(action==='project-add'){projectDialog(button);return;}
+ const dialog=$('project-dialog');if(!dialog || dialog.busy)return;
+ if(action==='project-cancel'){dialog.close();return;}
+ if(state.writeBusy)return;
+ const controls=[...dialog.querySelectorAll('button,input')];
+ dialog.busy=true;state.writeBusy=true;controls.forEach(node=>node.disabled=true);$('project-error').textContent='';
+ try {
+  const result=await post('/project/add',{path:$('project-path').value,branch:$('project-branch').value});
+  dialog.close();
+  const output=document.createElement('span');output.textContent=result.output;
+  toast('프로젝트 추가','info','project-add',output,/^목록: WARN/m.test(result.output));
+  projectData(await get('/api/projects'));await view(state.serial);
+ }catch(error){if(dialog.open)$('project-error').textContent=error.message;else fail(error);}
+ finally{dialog.busy=false;state.writeBusy=false;controls.forEach(node=>node.disabled=false);}
+}
 function goalDialog(opener) {
  let dialog=$('goal-dialog');
  if(!dialog){dialog=document.createElement('dialog');dialog.id='goal-dialog';dialog.innerHTML='<form class="dialog-form"><h2>Goal 추가</h2><p class="dialog-note">Goal JSON을 붙여 넣습니다. design은 Markdown이고 최대 256 KiB입니다.</p><div class="dialog-body"><label>Goal JSON<textarea id="goal-json" rows="16" cols="70" aria-label="Goal JSON"></textarea></label><p id="goal-error" class="error-text" role="alert"></p></div><div class="dialog-actions"><button type="button" data-action="goal-cancel">취소</button><button type="button" class="btn-accent" data-action="goal-submit">추가</button></div></form>';document.body.append(dialog);dialog.addEventListener('close',()=>{const opener=dialog.returnFocus;queueMicrotask(()=>returnFocus(opener));});}
@@ -2546,6 +2576,7 @@ async function writeAction(button) {
   if(action==='confirm-cancel'){$('confirm-dialog')?.close();return;}
   if(action==='confirm-ok'){await confirmBulk();return;}
  if(action.startsWith('compare-')){await compareAction(action,button);return;}
+ if(['project-add','project-cancel','project-submit'].includes(action)){await projectAction(action,button);return;}
  const engineAction=action.startsWith('run-')||action==='engine-stop'||action==='engine-start';
  if(engineAction && state.enginePending)return;
  if(action==='goal-add'){goalDialog(button);return;}

@@ -244,7 +244,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ConsoleDesignRoomModels — 방 모델은 reviewer 첫 항목으로 시작하고 즉시 저장·다른 조회·입력·질문 답에 반영되며 모델의 저장 능력 창만 쓰고 잘못된 선택과 출처를 거부한다. — DESIGN §20.2·§20.10
 
 - CLICommands — 명령은 지정된 인자·프로젝트·종료 코드로 store와 엔진 경계를 호출하고 잘못된 입력으로 상태나 잠금을 만들지 않는다. — DESIGN §10
-- ProjectAdd — 프로젝트 추가는 경로·저장소·기존 설정을 검증하고 대상 초기 파일만 게시해 사용자 변경을 지키며 홈 목록 경합은 경고로 보고한다. — DESIGN §10
+- ProjectAdd — CLI와 콘솔 `/project/add`의 프로젝트 추가는 같은 절차로 경로·저장소·기존 설정을 검증하고 대상 초기 파일만 게시해 사용자 변경을 지키며 홈 목록 경합은 경고로 보고한다. — DESIGN §10.2·§18.11
 - GoalCommands — Goal 등록·갱신·닫기·issue 명령은 CLI와 HTTP에서 같은 검증·원자성을 사용하고 issue 실패에도 로컬 Goal을 정본으로 둔다. — DESIGN §10.3·§10.4
 - TaskCommands — retry·answer·tell·grant·approve는 현재 대상·질문·표시 seq를 검사하고 같은 store transaction으로 처리해 성공 뒤에만 wake한다. — DESIGN §10.4
 - NumberArguments — Goal·Task 표시 번호는 재사용하지 않으며 명령 인자는 기존 slug를 우선하고 유효한 번호는 같은 대상을 가리킨다. — DESIGN §10.1
@@ -268,7 +268,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ConsoleScreen — 최초 base 뒤 변경 행·로그·tables를 출처별 cursor로 보내고 재연결·busy·삭제에서도 같은 판본의 화면을 구성한다. — DESIGN §18.3
 - ConsoleInbox — 받은편지함은 현재 사람 넘김·결정·승인·엔진 정지·회고·구조 검토를 보여 주고 해결된 사건은 제거하며 dismiss는 다른 사건을 숨기지 않는다. — DESIGN §19.1·§19.2·§19.3
 - ConsoleLog — 호출·결과·토큰·모델 전환·병합 gate를 해당 run에 결합해 증분 표시하고 펼친 원문·스크롤을 유지하며 다른 Task 원문은 읽지 못한다. — DESIGN §18.6
-- ConsoleNavigation — 화면·상세 주소·검색·보기·정렬·페이지·포커스는 전환과 갱신 뒤 같은 출처·선택 문맥을 유지하고 외부 자산 없이 작동한다. — DESIGN §18.4·§18.8
+- ConsoleNavigation — 화면·상세 주소·검색·보기·정렬·페이지·포커스는 전환과 갱신 뒤 같은 출처·선택 문맥을 유지하고, 프로젝트의 프로젝트 추가·운영 범위 보드의 Goal 추가를 제공하며 외부 자산 없이 작동한다. — DESIGN §18.4·§18.8
 - ConsoleTheme — 테마 탭은 토큰마다 자동·섞기·직접 값을 즉시 적용하고 저장한 테마를 팝오버와 재방문에 유지하며 지운 테마가 선택 중이면 그 바탕 테마로 돌아간다. — DESIGN §18.9
 - ThemeContrast — 테마 블록 28개는 파생 규칙을 같은 수식으로 풀어 모든 scheme에서 §3.9 조합을 만족한다. — UI 표준 §3.1·§3.9
 - ConsoleTables — 표의 정렬·Goal 접기·열 조절·폭 저장은 포인터와 키보드로 같은 결과를 내고 좁아져도 데이터 열이나 저장 폭을 잃지 않는다. — DESIGN §18.5·§18.8·§18.9

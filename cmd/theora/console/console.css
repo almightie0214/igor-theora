@@ -1032,6 +1032,8 @@ dialog h2{margin:0;font-size:15px;font-weight:600}
 .dialog-form{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;margin:0}
 .dialog-body{min-height:0;flex:1 1 auto;overflow:auto;margin-top:12px}
 .dialog-actions{display:flex;justify-content:flex-end;gap:8px;flex:none;margin-top:16px}
+#project-dialog label{display:grid;gap:4px;margin-bottom:12px}
+#project-error{white-space:pre-wrap;overflow-wrap:anywhere}
 .menu-sep{height:1px;margin:4px;background:var(--line)}
 .menu-danger{color:var(--danger-text)}
 .source-box{position:relative;max-height:240px;overflow:auto;margin:8px 0;padding:8px 32px 8px 8px;background:var(--bg-sub);border-radius:var(--r-md)}
