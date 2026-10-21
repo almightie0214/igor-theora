@@ -74,6 +74,9 @@ const code=(await read('console/console.js')).replace(/^import .*;\r?\n/gm,'');
 const themeCode=(await read('console/theme.js')).replace(/^import .*;\r?\n/gm,'').replace(/export /g,'');
 const html=await read('console/index.html');
 const attrName=name=>name.replace(/-([a-z])/g,(_,c)=>c.toUpperCase());
+// A browser drops the focus of a node it takes out of the document; this holds that document
+// before the const below exists.
+let focusedDocument=null;
 class Element {
  constructor(tag='div'){this.tag=tag;this.style={setProperty(k,v){this[k]=v;},getPropertyValue(k){return this[k]||'';},removeProperty(k){delete this[k];}};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.value='';this.scrollTop=0;this.scrollHeight=0;this.clientHeight=100;this.clientWidth=1168;this._text='';this._html='';this.handlers={};}
  get id(){return this.attrs.id||'';} set id(x){this.attrs.id=x;}
@@ -86,7 +89,7 @@ class Element {
  append(...nodes){for(const n of nodes){n.remove();n.parent=this;this.children.push(n);}}
  insertBefore(n,next){if(!next){this.append(n);return n;}n.remove();this.children.splice(this.children.indexOf(next),0,n);n.parent=this;return n;}
  before(n){n.remove();const p=this.parent;p.children.splice(p.children.indexOf(this),0,n);n.parent=p;}
- remove(){if(this.parent)this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;}
+ remove(){if(focusedDocument?.activeElement&&this.contains(focusedDocument.activeElement)){focusedDocument.activeElement=focusedDocument.body;focusedDocument.drops=(focusedDocument.drops||0)+1;}if(this.parent)this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;}
  replaceChildren(...nodes){for(const n of this.children)n.parent=null;this.children=[];this._html='';this._text='';this.append(...nodes);}
  set innerHTML(text){this.replaceChildren();this._html=text;parse(text,this);}
  get innerHTML(){return this._html||this._text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')+this.children.map(n=>'<'+n.tag+Object.entries(n.attrs).map(([k,v])=>' '+k+'="'+v.replaceAll('&','&amp;').replaceAll('"','&quot;')+'"').join('')+'>'+n.innerHTML+'</'+n.tag+'>').join('');}
@@ -96,6 +99,7 @@ class Element {
  getBoundingClientRect(){return this.bounds||{bottom:60};}
  get firstChild(){return this.children[0];}
   get parentElement(){return this.parent;}
+  get ownerDocument(){return document;}
   get isConnected(){return this===body||!!this.parent?.isConnected;}
   get nextElementSibling(){return this.parent?.children[this.parent.children.indexOf(this)+1];}
  contains(el){return el===this||this.children.some(n=>n.contains(el));}
@@ -131,6 +135,7 @@ const head=new Element('head'),body=new Element('body');body.innerHTML=html.slic
 const handlers={},windowHandlers={};
 const document={body,documentElement:new Element('html'),activeElement:null,getElementById:id=>body.querySelector('#'+id),querySelector:s=>head.querySelector(s)||body.querySelector(s),querySelectorAll:s=>[...head.querySelectorAll(s),...body.querySelectorAll(s)],createElement:tag=>new Element(tag),createTextNode:text=>{const n=new Element('text');n.textContent=text;return n;},addEventListener:(type,fn)=>(handlers[type]??=[]).push(fn)};
 document.defaultView={ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();}unobserve(node){delete node.resize;}}};
+focusedDocument=document;
 const $=document.getElementById;
 let location=new URL('http://fixture.invalid/tasks');
 const entries=[location.href];let position=0;
