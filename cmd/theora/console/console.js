@@ -352,6 +352,8 @@ function showInbox(open) {
 $('bell').onclick=()=>showInbox($('inbox').hidden);
 document.addEventListener('click',event=>{
  if(!$('inbox').hidden && !event.target.closest('#inbox,#bell'))showInbox(false);
+ const quota=$('quota-menu');
+ if(quota?.open && !event.target.closest('#quota-card,#bottom-quota'))quota.open=false;
 });
 const phoneWidth=window.matchMedia('(width < 689px)');
 function phoneNav() {
