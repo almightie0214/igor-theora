@@ -415,14 +415,15 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .role-inherited{flex:none;white-space:nowrap}
 .role-inherited:empty{display:none}
 .role-entry{position:relative}
-.model-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:36px;padding:0 12px;border-bottom:1px solid var(--line);touch-action:none}
+/* The save marker sits over this row's top-right corner without taking flow space (UI 표준 §5.7), so the row keeps a constant right gutter for it and the controls never move or overlap. */
+.model-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:36px;padding:0 64px 0 12px;border-bottom:1px solid var(--line);touch-action:none}
 .model-pick{position:relative;flex:1;min-width:120px}
 .model-name{height:auto;width:100%;align-items:flex-start;flex-direction:column;border:0;padding:0;white-space:normal;text-align:left;background:transparent}
 .model-name strong{font-size:16px;overflow-wrap:anywhere}
 .model-name small{font-size:12px}
 .role-entry .model-name{flex-direction:row;justify-content:flex-start;align-items:baseline;gap:8px;min-width:0;white-space:nowrap}
-.role-entry .model-name strong{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.role-entry .model-name small{flex:none;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.role-entry .model-name strong{flex:1 1 auto;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.role-entry .model-name small{flex:0 1 auto;min-width:0;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
 .fast-toggle{height:auto;padding:2px 4px;border:0;background:transparent}
 .fast-toggle[aria-pressed=true]{opacity:1;color:var(--accent)}
 .fast-toggle:disabled{opacity:.4}
@@ -572,7 +573,7 @@ tr[data-project]:hover{background:var(--bg-hover)}
 .role-grid .settings-section::before{content:none}
 .settings-section .model-name strong{font-size:13px}
 .settings-section .effort-control{max-width:none;flex-wrap:nowrap}
-.model-choice{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
+.model-choice{display:flex;align-items:center;gap:8px;flex:1;min-width:min(100%,280px)}
 .settings-section .model-pick{flex:1;min-width:0}
 .settings-section .model-line{gap:8px}
 .shown-models{max-width:1136px;margin-bottom:0}
