@@ -19,6 +19,9 @@ func TestDraftRegister(t *testing.T) {
 	for _, mode := range []string{"success", "warning", "issue-error", "nil", "changed", "atomic", "input", "duplicate", "update", "update-atomic", "completed"} {
 		t.Run(mode, func(t *testing.T) { t.Parallel(); checkDraftRegistration(t, mode) })
 	}
+	for _, mode := range []string{"console-first", "console-reset"} {
+		t.Run(mode, func(t *testing.T) { t.Parallel(); checkDraftConsoleFirst(t, mode) })
+	}
 	for _, after := range []bool{false, true} {
 		t.Run(map[bool]string{false: "before-write", true: "after-write"}[after], func(t *testing.T) { t.Parallel(); checkDraftReset(t, after) })
 	}
@@ -183,6 +186,56 @@ func checkDraftReset(t *testing.T, after bool) {
 	}
 	if !strings.Contains(row.Notice, want) || row.Answer != "설계 리뷰 r1: PASS. Verified diff" || row.Error != "" {
 		t.Fatal(row)
+	}
+	checkReviewDelivery(t, f, turn)
+}
+
+func checkDraftConsoleFirst(t *testing.T, mode string) {
+	f := newDesignFixture(t, nil)
+	chat, passRun := passedDraft(t, f)
+	turn := queueDraftRegister(t, f, chat, 1)
+	a, err := f.e.openDesignTurn(f.ctx, turn)
+	designOK(t, err)
+	_, err = f.db.ClaimDesignQueue(f.ctx, chat, turn.ID, 0, a.runID, f.clock.Now())
+	designOK(t, err)
+	meta, err := f.e.runDesignReview(f.ctx, a, turn)
+	designOK(t, err)
+	value := a.result.(*designReviewResult)
+	if value.Reused != passRun {
+		t.Fatal(value)
+	}
+	// Console commits after reuse was chosen, before this run publishes its result.
+	_, err = f.db.RegisterReadyDesign(f.ctx, chat, "draft", 1, f.clock.Now())
+	designOK(t, err)
+	// A visible change after console registration detects any second Goal write.
+	card := draftGoal("draft")
+	card["title"], card["design"] = "Console wins", reviewDraftText
+	_, err = f.db.UpdateGoal(f.ctx, []byte(briefJSON(card)), "human")
+	designOK(t, err)
+	designOK(t, f.db.SetDesignRunResult(f.ctx, a.runID, value, store.Usage{}))
+	f.e.deps.RegisterGoal = func(context.Context, []byte) (string, error) {
+		t.Error("duplicate registration must not synchronize an issue")
+		return "", nil
+	}
+	want := "r1은 이미 등록했습니다 (Goal draft)."
+	if mode == "console-reset" {
+		f.e = New(f.deps)
+		designOK(t, f.e.resetDesigner(f.ctx))
+		want = "Goal draft 등록을 재시작 뒤 확인했습니다."
+	} else {
+		designOK(t, f.e.finishDesignTurn(f.ctx, turn, a.runID, value, meta, nil))
+		designOK(t, f.db.FinishRun(f.ctx, a.runID, "succeeded", "", briefJSON(value), store.Usage{}, f.clock.Now()))
+	}
+	row := readDesignTurn(t, f, turn)
+	if row.Error != "" || !strings.Contains(row.Notice, want) || !strings.Contains(row.Answer, "재사용") {
+		t.Fatal(row)
+	}
+	goal, err := f.db.Goal(f.ctx, "draft")
+	designOK(t, err)
+	drafts, err := f.db.DesignDrafts(f.ctx, chat)
+	designOK(t, err)
+	if goal.Title != "Console wins" || drafts[0].RegisteredRun != passRun || f.provider.count("/reviewer") != 1 {
+		t.Fatal("second registration wrote the Goal", goal, drafts)
 	}
 	checkReviewDelivery(t, f, turn)
 }

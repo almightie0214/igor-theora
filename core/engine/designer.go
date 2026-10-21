@@ -401,14 +401,9 @@ func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *ag
 	if len(draft.Body) == 0 || draft.Revision != a.Revision {
 		return "초안 동작 제안이 현재 초안 id·revision과 일치하지 않습니다. 현재 초안을 확인해 새 제안을 요청하세요. 등록하지 않았습니다.", nil
 	}
-	var notice string
-	switch a.Action {
-	case "review":
-		notice = fmt.Sprintf("r%d 설계 리뷰를 시작합니다. PASS하면 지적 대응을 보이고 등록 요청을 기다립니다.", a.Revision)
-	case "register":
-		notice = fmt.Sprintf("r%d 설계 리뷰를 시작합니다. PASS하면 바로 등록하고, 지적이 있으면 설계자가 고친 뒤 다시 리뷰합니다.", a.Revision)
-	default:
-		return "", errors.New("draft action must be review or register")
+	notice, err := e.designProposalNotice(ctx, chat, a)
+	if err != nil {
+		return "", err
 	}
 	latest, err := e.designReviewLatest(ctx, turns, 0, a.Goal)
 	if err != nil {

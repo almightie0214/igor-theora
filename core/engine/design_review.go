@@ -19,6 +19,7 @@ type designReviewResult struct {
 	Revision    int64         `json:"revision"`
 	Goal        string        `json:"goal"`
 	Review      *agent.Review `json:"review"`
+	Reused      int64         `json:"reused,omitempty"`
 	card        []byte
 	action      string
 	registering bool
@@ -44,6 +45,13 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 	if err := e.designReviewDraft(ctx, &chat, proposal); err != nil {
 		return store.DesignTurnMeta{}, err
 	}
+	if proposal.Action == "register" {
+		value, err := e.reuseDesignReview(ctx, chat)
+		if err != nil || value != nil {
+			a.result = value
+			return store.DesignTurnMeta{}, err
+		}
+	}
 	prior, err := e.designReviewPrior(ctx, turns, turn.ID, proposal.Goal)
 	if err != nil {
 		return store.DesignTurnMeta{}, err
@@ -68,6 +76,60 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 		err = &agent.RunError{Failure: string(graph.NoSubmit)}
 	}
 	return e.designContext(spec, result), err
+}
+
+func (e *Engine) designProposalNotice(ctx context.Context, chat int64, a *agent.DraftAction) (string, error) {
+	switch a.Action {
+	case "review":
+		return fmt.Sprintf("r%d 설계 리뷰를 시작합니다. PASS하면 지적 대응을 보이고 등록 요청을 기다립니다.", a.Revision), nil
+	case "register":
+		id, err := e.designReadyRun(ctx, chat, a.Goal, a.Revision)
+		if err != nil {
+			return "", err
+		}
+		if id != 0 {
+			return fmt.Sprintf("r%d은 리뷰 PASS한 판본이라 다시 리뷰하지 않고 등록합니다.", a.Revision), nil
+		}
+		return fmt.Sprintf("r%d 설계 리뷰를 시작합니다. PASS하면 바로 등록하고, 지적이 있으면 설계자가 고친 뒤 다시 리뷰합니다.", a.Revision), nil
+	default:
+		return "", errors.New("draft action must be review or register")
+	}
+}
+
+func (e *Engine) designReadyRun(ctx context.Context, chat int64, goal string, revision int64) (int64, error) {
+	ready, err := e.deps.Store.DesignReady(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for _, draft := range ready {
+		if draft.ChatID == chat && draft.ID == goal && draft.Revision == revision {
+			return draft.PassRun, nil
+		}
+	}
+	return 0, nil
+}
+
+func (e *Engine) reuseDesignReview(ctx context.Context, chat store.DesignChat) (*designReviewResult, error) {
+	id, err := e.designReadyRun(ctx, chat.ID, chat.DraftID, chat.Revision)
+	if err != nil || id == 0 {
+		return nil, err
+	}
+	runs, err := e.deps.Store.Runs(ctx, designRef(), nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, run := range runs {
+		if run.ID != id {
+			continue
+		}
+		var value designReviewResult
+		if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+			return nil, fmt.Errorf("read design review %d: %w", id, err)
+		}
+		value.Reused, value.card, value.action = id, chat.Draft, "register"
+		return &value, nil
+	}
+	return nil, fmt.Errorf("design review %d not found", id)
 }
 
 func designReviewSource(turns []store.DesignDelivery, id int64) store.DesignTurn {
@@ -329,6 +391,10 @@ func (e *Engine) registerDesignReview(ctx context.Context, turn store.DesignTurn
 		if errors.Is(err, store.ErrDesignSteered) {
 			return err
 		}
+		if errors.Is(err, store.ErrDesignAlreadyRegistered) {
+			meta.Notice = fmt.Sprintf("r%d은 이미 등록했습니다 (Goal %s).", value.Revision, value.Goal)
+			return e.deps.Store.AnswerDesignTurn(ctx, turn.ID, runID, designPassAnswer(value), meta, e.deps.Clock.Now())
+		}
 		meta.Notice = "Goal을 등록하지 못했습니다: " + err.Error()
 		return e.deps.Store.AnswerDesignTurn(ctx, turn.ID, runID, designPassAnswer(value), meta, e.deps.Clock.Now())
 	}
@@ -352,6 +418,9 @@ func (e *Engine) registerDesignReview(ctx context.Context, turn store.DesignTurn
 }
 
 func designPassAnswer(value *designReviewResult) string {
+	if value.Reused != 0 {
+		return fmt.Sprintf("설계 리뷰 r%d: PASS (run %d 재사용).", value.Revision, value.Reused)
+	}
 	return fmt.Sprintf("설계 리뷰 r%d: PASS. %s", value.Revision, value.Review.Summary)
 }
 
@@ -426,7 +495,7 @@ func (e *Engine) resetDesignRegistration(ctx context.Context, chat store.DesignC
 		return err
 	}
 	for _, draft := range drafts {
-		if draft.ID == value.Goal && draft.RegisteredRun == turn.RunID {
+		if draft.ID == value.Goal && draft.RegisteredRevision == value.Revision {
 			notice = fmt.Sprintf("Goal %s 등록을 재시작 뒤 확인했습니다. [Goal 확인](/projects).", draft.GoalID)
 		}
 	}
