@@ -38,6 +38,7 @@ type consoleControl struct {
 	executable        func() (string, error)
 	start             func(string, []string, string, string) (int, func() error, error)
 	loginRun          func(context.Context, string, string, io.Writer) error
+	projectAdd        func(context.Context, arguments, string, io.Writer) (int, error)
 	models            func(context.Context, string, string) (consoleModelList, error)
 	modelMu           sync.Mutex
 	catalogByProvider map[string]map[string]int
@@ -53,14 +54,14 @@ type consoleControl struct {
 }
 
 func newConsoleControl(ctx context.Context, project, wake string, signals *consoleSignals) *consoleControl {
-	return &consoleControl{labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: consoleEngine, wakeSettings: func(address string) { connectProjectWake(project, address) }, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, project, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, providerPreset: providerOptions, ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
+	return &consoleControl{projectAdd: projectAdd, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: consoleEngine, wakeSettings: func(address string) { connectProjectWake(project, address) }, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, project, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, providerPreset: providerOptions, ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
 		return authenticate(ctx, "login", provider, "", project, out)
 	}}
 }
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -162,9 +163,9 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 		return c.runAction(ctx, path, data, s)
 	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind":
 		return c.telegram.action(ctx, path, data, s)
-	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/limits", "/settings/cache", "/settings/retro":
+	case "/project/add", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/limits", "/settings/cache", "/settings/retro":
 		return c.configuration(ctx, path, data, s)
-	case "/design/decide", "/design/undo", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer":
+	case "/design/decide", "/design/undo", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer":
 		return c.designAction(ctx, path, data, s)
 	case "/goal/add", "/compare/add":
 		return c.addConsoleGoal(ctx, path, data, s)
@@ -181,6 +182,39 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 		return nil, 400, err
 	}
 	return c.lifecycle(ctx, path)
+}
+
+func (c *consoleControl) addProject(ctx context.Context, data []byte) (consoleRow, int, error) {
+	var input struct {
+		Path   string          `json:"path"`
+		Branch json.RawMessage `json:"branch"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	if strings.TrimSpace(input.Path) == "" || !filepath.IsAbs(input.Path) {
+		return nil, 400, errors.New("path must be an absolute project path")
+	}
+	branch := "main"
+	if len(input.Branch) > 0 {
+		branch = ""
+		if err := json.Unmarshal(input.Branch, &branch); err != nil {
+			return nil, 400, err
+		}
+	}
+	if strings.TrimSpace(branch) == "" {
+		return nil, 400, errors.New("branch must not be blank")
+	}
+	var output bytes.Buffer
+	code, err := c.projectAdd(ctx, arguments{project: filepath.Clean(input.Path), branch: branch}, c.project, &output)
+	if err != nil {
+		status := 500
+		if code == 2 || errors.Is(err, errProjectAdded) {
+			status = 400
+		}
+		return nil, status, fmt.Errorf("%s%w", output.String(), err)
+	}
+	return consoleRow{"output": output.String()}, 200, nil
 }
 
 // The engine-start endpoint is the empty-body form of run/control's start action.
@@ -203,6 +237,8 @@ func (c *consoleControl) runAction(ctx context.Context, path string, data []byte
 
 func (c *consoleControl) configuration(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {
 	switch path {
+	case "/project/add":
+		return c.addProject(ctx, data)
 	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule":
 		return c.assistantSettings(ctx, path, data, s)
 	case "/mcp/add", "/mcp/delete":

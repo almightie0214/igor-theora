@@ -73,7 +73,7 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | `task`·`log`·`usage`·`tell` | briefer | `ref`, log의 `limit?`(기본 30·최대 100), usage의 `goal?`, tell의 `text`. 조회 또는 원문 지시 전달이며 비종료다. |
 | `reply` | briefer | `text`. 브리핑 답으로 종료한다. |
 | `save_draft`·`update_card` | designer 대화 | 각각 `design`+`goal`, 또는 `id`+`status?`·`reason?`·`body?`. 검증 결과를 반환하는 비종료 tool이다. |
-| `reply` | designer 대화 | `text`, capability가 있을 때의 `decision?`, `draft_action?`. 초안 행동 제안이지 등록·삭제 실행이 아니다. 상세 검증은 §20. |
+| `reply` | designer 대화 | `text`, capability가 있을 때의 `decision?`, `draft_action?`(`review`·`register`). 초안 행동 제안이지 등록·삭제 실행이 아니다. review PASS는 등록하지 않고, register만 사람의 명시적 등록 요청을 나타낸다. 결정 카드 답 턴은 review만 허용한다. 상세 검증은 §20. |
 | `submit_digest` | curator | `content`. CheckDigest 통과 때 종료, 거절은 이유를 돌려주고 같은 run에서 재제출한다(§12.7). 다른 tool은 없다. |
 | `submit_cards` | retro | `cards`(0–5개). 구조와 Metrics 근거 검사를 통과하면 종료한다(§12.8). |
 

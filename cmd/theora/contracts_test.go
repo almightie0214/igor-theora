@@ -138,6 +138,7 @@ func TestConsoleGraph(t *testing.T) {
 func TestConsoleInbox(t *testing.T) {
 	t.Run("ConsoleInboxDismiss", caseConsoleInboxDismiss)
 	t.Run("InboxShowsRunRequest", caseInboxShowsRunRequest)
+	t.Run("InboxShowsDesignReady", caseInboxShowsDesignReady)
 	t.Run("ConsoleInboxDropsResolvedMaestro", caseConsoleInboxDropsResolvedMaestro)
 }
 
@@ -452,6 +453,7 @@ func TestTelegramNotices(t *testing.T) {
 	t.Run("TelegramNotifiesOnce", caseTelegramNotifiesOnce)
 	t.Run("TelegramSeedsWithoutSending", caseTelegramSeedsWithoutSending)
 	t.Run("TelegramWaitsForMaestroHandover", caseTelegramWaitsForMaestroHandover)
+	t.Run("TelegramSettingsDuringSend", caseTelegramSettingsDuringSend)
 }
 
 func TestUILifecycle(t *testing.T) {

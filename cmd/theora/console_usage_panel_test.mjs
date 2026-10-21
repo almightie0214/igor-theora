@@ -10,6 +10,18 @@ const V = await import(dataURL((await read('console/views.js')).replace("'./grap
 const script = await read('console/console.js');
 const section = (start,end) => script.slice(script.indexOf(start),script.indexOf(end,script.indexOf(start)));
 const now=Date.parse('2026-10-15T12:00:00Z'), future=new Date(now+3*3600000+12*60000).toISOString();
+for(const [hours,minutes,want] of [[53,0,'2일 5시간 후'],[53,30,'2일 5시간 후'],[48,0,'2일 후'],[-79,0,'3일 7시간 전'],[-72,0,'3일 전'],[3,16,'3시간 16분 후']]) {
+ const at=new Date(now+hours*3600000+minutes*60000).toISOString();
+ assert.equal(V.relative(at,now),want);
+}
+for(const [render,hours,want] of [[V.resetText,53,'2일 5시간 후'],[V.resetText,-79,'리셋 지남'],[V.doneTime,-79,'3일 7시간 전']]) {
+ assert.equal(render(new Date(now+hours*3600000).toISOString(),now),want);
+}
+const dayReset=new Date(now+53*3600000).toISOString();
+const dayWindow=V.quotaWindows({windows:[{label:'1주 · Fable',used_percent:12.8,resets_at:dayReset}]},now);
+const [,windowLabel,windowReset]=dayWindow.match(/<span class="chip quota-label"[^>]*>([^<]*)<\/span><small class="quota-reset-time">([\s\S]*?)<\/small>/)||[];
+assert.equal(windowLabel,'1주 · Fable');assert.match(windowReset,/>2일 5시간 후<\/time>/);
+console.log('PASS day display: days plus whole hours in both directions, zero hours omitted, minutes below a day only, past reset unchanged, window badge separate from reset');
 for(const [name,want] of [['alpha@example.invalid','al***@example.invalid'],['a@example.invalid','***@example.invalid'],['ab@example.invalid','a***@example.invalid'],['팀 별칭','팀 별칭']])assert.equal(V.quotaName(name),want);
 for(const [value,want] of [[0,'0'],['0','0'],['62400.651','62,400'],[null,'—'],['','—'],['unlimited','unlimited']])assert.equal(V.quotaCredits(value),want);
 for(const at of [new Date(now-1).toISOString(),new Date(now).toISOString(),'',null,'0001-01-01T00:00:00Z','bad']) {

@@ -10,7 +10,7 @@ import (
 
 var ErrDesignProposalAbsent = errors.New("latest design turn has no eligible proposal")
 
-// DraftAction requests registration review for a saved draft.
+// DraftAction requests review or registration of a saved draft.
 type DraftAction struct {
 	Action   string `json:"action"`
 	Revision int64  `json:"revision"`
@@ -28,10 +28,22 @@ func designDraftAction(result string) *DraftAction {
 		return nil
 	}
 	a := value.DraftAction
-	if a.Action != "register" || a.Revision <= 0 || strings.TrimSpace(a.Goal) == "" {
+	if (a.Action != "review" && a.Action != "register") || a.Revision <= 0 || strings.TrimSpace(a.Goal) == "" {
 		return nil
 	}
 	return a
+}
+
+// A decision's answer may request review, but never grants registration authority.
+func (t *DesignTurn) readDraftAction(result string) {
+	if len(t.Decision) != 0 {
+		return
+	}
+	a := designDraftAction(result)
+	if t.Kind == "answer" && (a == nil || a.Action != "review") {
+		return
+	}
+	t.DraftAction = a
 }
 
 // Clean up markers and processing answers left by old UI registrations in one

@@ -30,13 +30,16 @@ function composer() {
 <div id="design-model-menu" hidden><input id="design-model-search" class="menu-search" type="search" role="combobox" aria-label="모델 검색" aria-autocomplete="list" aria-expanded="true" aria-controls="design-model-list"><div id="design-model-list" role="listbox" aria-label="모델"></div></div></div><small id="design-model-note" role="status"></small>`;
 }
 
-function chatBadge(c) {
+function chatBadge(c,open) {
  const tone=c.pending?'running':c.error?'blocked':'pending';
  const label=c.pending?'답하는 중':c.error?'오류':'';
- return (c.kind==='telegram'?'<span class="badge">Telegram</span>':'')+(label?`<span class="badge ${tone}">${V.esc(label)}</span>`:'');
+ // A count group is its own flex child, so the 240px list wraps it below the
+ // title instead of squeezing the title away.
+ const counts=c.id===open?'':(c.unread_answers>0||c.unread_errors>0?`<span class="design-chat-badges">${c.unread_answers>0?`<span class="badge open">${V.esc('새 답 '+c.unread_answers)}</span>`:''}${c.unread_errors>0?`<span class="badge blocked">${V.esc('새 오류 '+c.unread_errors)}</span>`:''}</span>`:'');
+ return (c.kind==='telegram'?'<span class="badge">Telegram</span>':'')+(label?`<span class="badge ${tone}">${V.esc(label)}</span>`:'')+counts;
 }
 function chatList(chats,id) {
- return `<button id="design-new" class="small-label">새 대화</button>`+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id?'active':''}" href="/design/${c.id}"><strong data-user>${V.esc(chatTitle(c))}</strong><small>${V.timeTag(c.updated_at)}</small>${chatBadge(c)}</a>`).join(''):V.empty('아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
+ return `<button id="design-new" class="small-label">새 대화</button>`+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id?'active':''}" href="/design/${c.id}"><strong data-user>${V.esc(chatTitle(c))}</strong><small>${V.timeTag(c.updated_at)}</small>${chatBadge(c,id)}</a>`).join(''):V.empty('아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
 }
 function turnRequest(t,clock) {
  if(t.kind==='review'||t.kind==='revise') {
@@ -102,7 +105,7 @@ function draftPanel(drafts,tab,current) {
   if(tab==='tasks')body='<div class="md-table"><table><thead><tr><th>id</th><th>제목</th><th>deps</th><th>touches</th></tr></thead><tbody>'+d.tasks.map(t=>`<tr><td data-user>${V.esc(t.id)}</td><td data-user>${V.esc(t.title)}</td><td data-user>${V.esc((t.deps||[]).join(', '))}</td><td data-user>${V.esc((t.touches||[]).join(', '))}</td></tr>`).join('')+'</tbody></table></div>';
   if(tab==='json')body=`<pre data-user>${V.esc(JSON.stringify(d,null,2))}</pre>`;
  }
- return `<div class="design-draft-heading"><h2>초안 r${current?.revision||0}</h2><nav aria-label="초안 목록">${drafts.map(d=>`<button data-draft-id="${V.esc(d.id)}" aria-pressed="${d===current}" data-user>${V.esc(d.id)} · ${V.esc(d.title)}</button>`).join('')}</nav><nav class="panel-tabs" aria-label="초안 보기">${[['design','설계'],['tasks','Task'],['json','JSON']].map(([k,v])=>`<button data-draft-tab="${k}" aria-pressed="${tab===k}" class="${tab===k?'active':''}">${v}</button>`).join('')}</nav>${d?`<button id="design-copy" class="icon-btn" aria-label="초안 JSON 복사">${V.icons.copy}</button>`:''}</div><div class="design-draft-body">${body}</div>`;
+ return `<div class="design-draft-heading"><h2>초안 r${current?.revision||0}</h2><nav aria-label="초안 목록">${drafts.map(d=>`<button data-draft-id="${V.esc(d.id)}" aria-pressed="${d===current}" data-user>${V.esc(d.id)} · ${V.esc(d.title)}</button>`).join('')}</nav><nav class="panel-tabs" aria-label="초안 보기">${[['design','설계'],['tasks','Task'],['json','JSON']].map(([k,v])=>`<button data-draft-tab="${k}" aria-pressed="${tab===k}" class="${tab===k?'active':''}">${v}</button>`).join('')}</nav>${d?`<button id="design-copy" class="icon-btn" aria-label="초안 JSON 복사">${V.icons.copy}</button>`:''}${current?.ready?'<button id="design-register" class="small-label">등록</button>':''}</div><div class="design-draft-body">${body}</div>`;
 }
 
 function captureReading(thread) {
@@ -117,7 +120,7 @@ function restoreReading(thread,position) {
 }
 
 // One console owns the current draft and outstanding chat actions.
-export function create(get,post,navigate,fail,reload,drawLogRun) {
+export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
  let selectedDraft='',chatDialog=null;
  const undoResults=new Map();
  const currentChat=()=>location.pathname==='/design/'+chatID;
@@ -211,7 +214,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  const progress=new Map();
  let stream=null,choiceState=null;
  let progressTimer=null,progressValid=()=>false,engineState='stopped';
- const draftOpen=()=>draftState?draftState==='open':!!data?.drafts?.some(d=>!d.goal_id);
+ const draftOpen=()=>draftState?draftState==='open':!!data?.drafts?.some(d=>!d.goal_id||d.ready);
  let reading=null,readingThread=null,readingClose=()=>{},readingApplied=0,readingHeight=0,readingView=0,editor=null;
  const currentEditor=e=>!!e&&editor===e&&e.input.isConnected&&$('design-text')===e.input;
  function put(node,html) {
@@ -358,7 +361,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   put(listNode,chatList(list.chats,id));
   put(root.querySelector('.design-heading'),content.heading);
   put(root.querySelector('.design-messages'),content.messages);
-  const drafts=(data?.drafts||[]).filter(d=>!d.goal_id),current=drafts.find(d=>d.id===selectedDraft)||drafts[0];
+  const drafts=(data?.drafts||[]).filter(d=>!d.goal_id||d.ready),current=drafts.find(d=>d.id===selectedDraft)||drafts[0];
   selectedDraft=current?.id||'';
   put(draftNode,draftPanel(drafts,tab,current));draftNode.querySelector('.design-draft-body').scrollTop=draftTop;
   if(listNode){listNode.scrollTop=listTop;listNode.scrollLeft=listLeft;}
@@ -375,6 +378,34 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   for(const button of root.querySelectorAll('[data-draft-tab]'))button.onclick=()=>{tab=button.dataset.draftTab;reload();};
   for(const button of root.querySelectorAll('[data-draft-id]'))button.onclick=()=>{selectedDraft=button.dataset.draftId;reload().catch(fail);};
   if($('design-copy'))$('design-copy').onclick=()=>navigator.clipboard.writeText(JSON.stringify(current.body,null,2)).catch(fail);
+  const register=$('design-register');
+  if(register)register.onclick=async()=>{
+   if(register.disabled)return;
+   register.disabled=true;
+   try {
+    const result=await post('/design/register',{chat:id,goal:current.id,revision:current.revision});
+    if(result.status!==200)throw new Error(result.error);
+    toast(`Goal ${result.goal}를 등록했습니다.`+(result.warning?' '+result.warning:''),'info');
+    if(chatID===id&&currentChat())await reload();
+   }catch(error){fail(error);}
+   finally{register.disabled=false;}
+  };
+  markRead(id,valid);
+ }
+ // Reading is stored only for turns this draw showed in a visible tab of the
+ // current chat. A draw also happens in a hidden tab and for a chat the person
+ // already left, so both are checked here and not by skipping the draw.
+ const readMarks=new Set();
+ function markRead(id,valid) {
+  const chat=data?.chat;
+  if(!chat||chat.id!==id||chatID!==id||document.hidden||!valid())return;
+  const turns=(data.turns||[]).filter(t=>t.unread===true).map(t=>t.id);
+  if(!turns.length)return;
+  const key=id+':'+turns.join(',');
+  if(readMarks.has(key))return;
+  readMarks.add(key);
+  // A failed request leaves the badges as its only sign, and the next draw asks again.
+  post('/design/read',{chat:id,turns}).catch(()=>{}).finally(()=>readMarks.delete(key));
  }
  function bindChatMenu(root) {
   const menu=$('design-chat-menu'),opener=$('design-menu-button');if(!menu)return;

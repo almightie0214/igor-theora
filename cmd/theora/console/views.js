@@ -1,5 +1,5 @@
 import {card,graphLayout,graphRoutes} from './graph.js';
-import {tableFrame,columnCount,tableCols,tableHead} from './table.js';
+import {tableFrame,tableDef,columnCount} from './table.js';
 export {columnCount};
 
 export const themes=[
@@ -329,7 +329,8 @@ export const relative = (value,now=Date.now()) => {
   const hours = Math.floor(abs/3600), minutes = Math.floor((abs%3600)/60);
   return (minutes ? `${hours}시간 ${minutes}분` : `${hours}시간`) + ` ${tail}`;
  }
- return `${Math.floor(abs/86400)}일 ${tail}`;
+ const days = Math.floor(abs/86400), hours = Math.floor((abs%86400)/3600);
+ return (hours ? `${days}일 ${hours}시간` : `${days}일`) + ` ${tail}`;
 };
 const pad = value => String(value).padStart(2,'0');
 function dateAt(at) {
@@ -563,7 +564,7 @@ export function eventChip(e) {
 const quotaReset=(at,now)=>`<small class="quota-reset-time">${!dateAt(at)||Date.parse(at)<=now?'갱신 대기':timeTag(at,now)}</small>`;
 export function quotaWindows(q,now=Date.now()) {
  if(q.kind==='api_key')return `<small>${esc(keyCredits(q))}</small>`;
- return (q.windows||[]).map(w=>`<div class="quota-window ${quotaTone(w)}"><div class="row"><span>${esc(w.label)}</span>${quotaReset(w.resets_at,now)}<strong>${Math.round(w.used_percent)}%</strong></div><progress max="100" value="${w.used_percent}"></progress></div>`).join('') || '<small>한도 정보 없음</small>';
+ return (q.windows||[]).map(w=>`<div class="quota-window ${quotaTone(w)}"><div class="row"><span class="chip quota-label" tabindex="0" data-tip="${esc(w.label)}">${esc(w.label)}</span>${quotaReset(w.resets_at,now)}<strong>${Math.round(w.used_percent)}%</strong></div><progress max="100" value="${w.used_percent}"></progress></div>`).join('') || '<small>한도 정보 없음</small>';
 }
 export function accountBadge(a) {
  const text=a.state==='active'?'사용 중':a.state==='exhausted'?(a.reason?.startsWith('credit:')?'크레딧 소진':'한도 소진'):a.state==='rejected'?'거부됨':'대기';
@@ -607,21 +608,22 @@ export function quotaCells(q,credits) {
  const lines=windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip quota-label" tabindex="0" data-tip="${esc(w.label)}">${esc(w.label)}</span><progress max="100" value="${w.used_percent}"></progress><strong>${Math.round(w.used_percent)}%</strong><small class="quota-reset">${timeTag(w.resets_at,Date.now(),resetText(w.resets_at))}</small><span class="quota-mark">${quotaSkipChip(q,w,credits)}</span></div>`).join('');
  return balance+error+lines||'<small>한도 정보 없음</small>';
 }
+const numericCell = (key,value,content=esc(value)) => `<td data-col="${key}" data-sort-value="${esc(value)}">${content}</td>`;
 const projectProgress = d => ({total:d.goals.reduce((n,g)=>n+g.total,0),done:d.goals.reduce((n,g)=>n+g.done,0)});
 export function projects(d) {
  const rows=d.projects.map(p=>{
   const {done,total}=projectProgress({goals:d.goals.filter(g=>g.project===p.id)});
-  return `<tr><td><a data-user data-tip="${esc(p.name)}" href="/tasks?project=${esc(p.id)}">${esc(p.name)}</a>${p.current?'<small>운영 대상</small>':p.execution_ui?.execution_control?.available?'<small>실행 제어 · 기타 읽기 전용</small>':'<small>읽기 전용</small>'}</td><td class="mono">${clipped(p.path)}${p.error?`<small>${esc(p.error)}</small>`:''}</td><td>${p.error?'—':`${progress(total,done)} <small>${total?Math.round(done/total*100):0}%</small>`}</td><td>${p.counts?.running??'—'}</td><td>${p.counts?p.counts.pending+p.counts.ready:'—'}</td><td><span class="row-actions"><button class="small-label" data-project="${esc(p.id)}">Goal · 개요</button>${bulkExecution(p.execution_ui,false,true)}</span></td></tr>`;
+  return `<tr><td data-col="project"><a data-user data-tip="${esc(p.name)}" href="/tasks?project=${esc(p.id)}">${esc(p.name)}</a>${p.current?'<small>운영 대상</small>':p.execution_ui?.execution_control?.available?'<small>실행 제어 · 기타 읽기 전용</small>':'<small>읽기 전용</small>'}</td><td data-col="path" class="mono">${clipped(p.path)}${p.error?`<small>${esc(p.error)}</small>`:''}</td>${numericCell('progress',p.error?'':total?done/total:0,p.error?'—':`${progress(total,done)} <small>${total?Math.round(done/total*100):0}%</small>`)}${numericCell('running',p.counts?.running,p.counts?.running??'—')}${numericCell('pending',p.counts?p.counts.pending+p.counts.ready:'',p.counts?p.counts.pending+p.counts.ready:'—')}<td data-col="detail"><span class="row-actions"><button class="small-label" data-project="${esc(p.id)}">Goal · 개요</button>${bulkExecution(p.execution_ui,false,true)}</span></td></tr>`;
  }).join('');
  const bulk=d.projects.some(p=>p.execution_ui?.execution_control?.contract===1);
- return `${bulk?'<div class="table-scroll" tabindex="0" aria-label="프로젝트 표 가로 스크롤">':''}<table class="project-table${bulk?' bulk-project-table':''}"><thead><tr><th>프로젝트</th><th>경로</th><th>진행</th><th>실행</th><th>대기</th><th>상세</th></tr></thead><tbody>${rows}</tbody></table>${bulk?'</div>':''}`;
+ return tableFrame({...tableDef('projects'),class:'project-table'+(bulk?' bulk-project-table':'')},'',rows,{arrow:icons.down});
 }
 export function projectPanel(d,tab='goals') {
  const {total,done}=projectProgress(d), p=d.project;
- const goals=d.goals.length?`<table class="goal-table"><thead><tr><th>Goal</th><th>상태</th><th>진행</th></tr></thead><tbody>${d.goals.map(g=>{
+ const goals=d.goals.length?tableFrame('project-goals','',d.goals.map(g=>{
   const task=(d.goal_tasks||d.tasks||[]).find(t=>t.project===p.id && t.goal===g.id);
-  return `<tr id="project-goal-${esc(g.id)}"><td><span class="goal-line">${task?`<button class="goal-title" data-goal-open="${esc(taskKey(task))}">${clipped(goalLabel(g,true))}</button>`:`<strong>${clipped(goalLabel(g,true))}</strong>`}<small>${clipped(g.summary || g.id)}</small></span></td><td>${badge(g.status)}${goalIssueCard(g)}</td><td>${progress(g.total,g.done)}</td></tr>`;
- }).join('')}</tbody></table>`:empty('등록된 Goal이 없습니다.',p.current?'goal-add':'');
+  return `<tr id="project-goal-${esc(g.id)}"><td data-col="goal"><span class="goal-line">${task?`<button class="goal-title" data-goal-open="${esc(taskKey(task))}">${clipped(goalLabel(g,true))}</button>`:`<strong>${clipped(goalLabel(g,true))}</strong>`}<small>${clipped(g.summary || g.id)}</small></span></td><td data-col="status" data-sort-value="${esc(statusName(g.status))}">${badge(g.status)}${goalIssueCard(g)}</td>${numericCell('progress',g.total?g.done/g.total:0,progress(g.total,g.done))}</tr>`;
+ }).join(''),{arrow:icons.down}):empty('등록된 Goal이 없습니다.',p.current?'goal-add':'');
  return `<h2 data-user>${esc(p.name)}</h2><div class="row detail-state">${badge(d.engine.restarting?'재시작 중':d.engine.state)}<span class="chip">${progress(total,done)}</span></div><nav class="panel-tabs"><button data-project-tab="goals" class="${tab==='goals'?'active':''}">목표</button><button data-project-tab="overview" class="${tab==='overview'?'active':''}">개요</button></nav>`+(tab==='goals'?goals:`<dl class="overview-values"><dt>경로</dt><dd class="mono">${esc(p.path)}</dd><dt>병합 브랜치</dt><dd class="mono">${esc(p.branch||'—')}</dd><dt>설정 파일</dt><dd class="mono">${esc(p.path)}/.theora/config/theora.json</dd></dl>`);
 }
 export function goalIssueCard(g) {
@@ -646,16 +648,22 @@ export function usageSummary(totals) {
 export function usage(data,goals=[],by='goal') {
  const model='responses' in data.total;
  const jev=by==='goal' && 'jev' in data.total;
- const cols=[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],[model?'responses':'runs',model?'응답 수':'run 수']];
+ const cols=[[by,by==='goal'?'Goal':by==='stage'?'역할':'모델'],['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],[model?'responses':'runs',model?'응답 수':'run 수'],...(model?[]:[['failed','실패']]),...(jev?[['jev','Jev (추정)']]:[])];
+ const def={name:'usage',label:'사용량',class:'usage-table',dom:true,memory:'page',cols:cols.map(([key])=>key),room:by,saved:cols.slice(1).map(([key])=>key),sorts:Object.fromEntries(cols.map(([key])=>[key,'asc'])),
+  columns:Object.fromEntries(cols.map(([key,label])=>[key,{label,min:key===by?160:64,width:key===by?160:64}]))};
  const max=Math.max(1,...data.rows.map(r=>r.uncached));
  const label=r=>by==='goal'?goalLabel(goals.find(g=>g.id===r.id)||{id:r.id,title:r.id},true):by==='stage'?stageName(r.id):r.id;
- return data.rows.length?`<table class="usage-table"><thead><tr><th>${by==='goal'?'Goal':by==='stage'?'역할':'모델'}</th>${cols.map(([,label])=>`<th>${label}</th>`).join('')}${model?'':'<th>실패</th>'}${jev?'<th>Jev (추정)</th>':''}</tr></thead><tbody>${data.rows.map(r=>`<tr><td>${clipped(label(r),'',by!=='stage')}</td><td>${r.uncached.toLocaleString()}<progress value="${r.uncached}" max="${max}"></progress></td><td>${r.input.toLocaleString()}</td><td>${r.output.toLocaleString()}</td><td>${model?r.responses:r.runs}</td>${model?'':`<td>${r.failed}</td>`}${jev?`<td>${esc(r.jev)}</td>`:''}</tr>`).join('')}</tbody></table>`:empty('사용량이 없습니다.');
+ const rows=data.rows.map(r=>`<tr><td data-col="${by}">${clipped(label(r),'',by!=='stage')}</td>${cols.slice(1).map(([key])=>{
+  const value=r[key], text=['uncached','input','output'].includes(key)?value.toLocaleString():esc(value);
+  return numericCell(key,key==='jev'?String(value).replace(/^\$/,''):value,text+(key==='uncached'?`<progress value="${value}" max="${max}"></progress>`:''));
+ }).join('')}</tr>`).join('');
+ return data.rows.length?tableFrame(def,'',rows,{arrow:icons.down}):empty('사용량이 없습니다.');
 }
 // judgeUsage is the Jev (TypeSafe) table, apart from provider rows. No balance API exists.
 export function judgeUsage(j) {
  if(!j)return '';
- const rows=[['today','오늘 (UTC)'],['month','이번 달 (UTC)'],['all','전체']].map(([k,label])=>`<tr><td>${label}</td><td>${j[k].requests.toLocaleString()}</td><td>${j[k].input.toLocaleString()}</td><td>${j[k].output.toLocaleString()}</td><td>${esc(j[k].cost)}</td></tr>`).join('');
- return `<section class="judge-usage" id="judge-usage"><h3>${esc(j.name)}</h3><table class="usage-table"><thead><tr><th>기간</th><th>요청</th><th>입력</th><th>출력</th><th>비용 (추정)</th></tr></thead><tbody>${rows}</tbody></table><small>${j.cap?`월 상한 ${esc(j.cap)} · ${j.percent}% · `:''}${esc(j.status)} · 잔액은 <a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔</a>에서 확인</small></section>`;
+ const rows=[['today','오늘 (UTC)'],['month','이번 달 (UTC)'],['all','전체']].map(([k,label])=>`<tr><td data-col="period">${label}</td>${['requests','input','output'].map(key=>numericCell(key,j[k][key],j[k][key].toLocaleString())).join('')}${numericCell('cost',String(j[k].cost).replace(/^\$/,''),esc(j[k].cost))}</tr>`).join('');
+ return `<section class="judge-usage" id="judge-usage"><h3>${esc(j.name)}</h3>${tableFrame('jev-usage','',rows,{arrow:icons.down})}<small>${j.cap?`월 상한 ${esc(j.cap)} · ${j.percent}% · `:''}${esc(j.status)} · 잔액은 <a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔</a>에서 확인</small></section>`;
 }
 // judgeLine is the sidebar Jev line: this month's estimate, cap, status and console link.
 export function judgeLine(j) {
@@ -680,7 +688,9 @@ export function taskOverviewData(t, goal={}) {
  const where=`<code>theora/${esc(t.goal+'/'+t.id)}/a${esc(t.attempt)}</code> <code>goal/${esc(t.goal)}</code><br>touches: ${esc((t.touches||[]).join(', '))}<br>merged_commit: <code>${esc(t.merged_commit)||'—'}</code>`;
  const rows=[['왜',mdInline(esc(brief.why))],['무엇을',mdInline(esc(brief.what))],['어떻게',mdInline(esc(brief.how))],['누가',esc(who)],['언제',when],['어디서',where]];
  const range=t.execution?`<section class="execution-range"><h3>시작 범위</h3><p>이 Task와 필요한 미완료 선행 Task 전체를 시작합니다. 종료는 이 Task만 대상으로 합니다.</p>${(t.execution_before||[]).map(dep=>taskLink({...dep,project:t.project})+badge(taskStatus(dep))).join(' ')||'미완료 선행 없음'}</section>`:'';
- return range+`<table class="task-brief"><tbody>${rows.map(([label,text])=>`<tr><th scope="row">${label}</th><td ${['왜','무엇을','어떻게','어디서'].includes(label)?'data-user ':''}class="markdown">${text}</td></tr>`).join('')}</tbody></table><details><summary>완료 조건 · 변경 허용 경로 · spec 원문</summary><div data-user class="markdown">${md(t.spec)}</div></details><div class="run-table"><table><thead><tr>${['id','시도','검토 회차','단계','상태','실패','시작','종료','uncached 입력','출력'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${t.runs.map(r=>`<tr>${[esc(r.id),esc(r.attempt),esc(r.round),esc(stageName(r.stage)),esc(statusName(r.status)),`<span data-user>${esc(r.failure)}</span>`,timeTag(r.started_at),timeTag(r.finished_at),esc(r.uncached),esc(r.output)].map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+ const overview=rows.map(([label,text])=>`<tr><th scope="row" data-col="item">${label}</th><td data-col="content" ${['왜','무엇을','어떻게','어디서'].includes(label)?'data-user ':''}class="markdown">${text}</td></tr>`).join('');
+ const runs=t.runs.map(r=>`<tr>${numericCell('id',r.id)}${numericCell('attempt',r.attempt)}${numericCell('round',r.round)}<td data-col="stage">${esc(stageName(r.stage))}</td><td data-col="status">${esc(statusName(r.status))}</td><td data-col="failure"><span data-user>${esc(r.failure)}</span></td>${numericCell('started',dateAt(r.started_at)?.getTime()??'',timeTag(r.started_at))}${numericCell('finished',dateAt(r.finished_at)?.getTime()??'',timeTag(r.finished_at))}${numericCell('uncached',r.uncached)}${numericCell('output',r.output)}</tr>`).join('');
+ return range+tableFrame('overview','',overview,{arrow:icons.down})+`<details><summary>완료 조건 · 변경 허용 경로 · spec 원문</summary><div data-user class="markdown">${md(t.spec)}</div></details><div class="run-table">${tableFrame('runs','',runs,{arrow:icons.down})}</div>`;
 }
 export function roleEntryBadge(accounts,provider,now=Date.now()) {
  const rows=accounts.filter(a=>a.provider===provider && a.connected);
@@ -762,7 +772,7 @@ export function accountRow(a,credits={}) {
  const tokenAt=String(a.expires_at??'');
  const tokenPast=tokenAt && !tokenAt.startsWith('0001') && Date.parse(tokenAt)<Date.now();
  const tokenText=a.kind==='api_key'?'':tokenPast?`토큰 만료됨 · 다음 사용 때 갱신 (${stamp(a.expires_at)})`:`토큰 만료 ${stamp(a.expires_at)}`;
- return `<tr ${attrs} tabindex="0" aria-roledescription="드래그로 순서 변경 · Alt+위/아래"><td title="${esc([a.account_id,tokenText].filter(Boolean).join(' · '))}"><strong data-user>${a.rank}. ${esc(a.name||'계정 '+a.rank)}</strong>${accountBadge(a)}${a.kind==='api_key'?'<span class="chip">API 키</span>':''}${!a.connected?'<small>연결 안 됨</small>':''}<p class="error-text">${esc(a.error)}</p></td><td class="quota-use"></td><td class="account-detail">${accountDetail(a)}</td><td class="account-actions">${a.kind==='api_key'?'':`<button type="button" class="small-label credit-toggle" data-credits="${esc(a.key)}" aria-pressed="${!!credits[a.key]}">한도 뒤 크레딧</button><small class="save-status" data-save="credits:${esc(a.key)}" role="status"></small><p class="model-error"></p>`}${actionButton(a.kind==='api_key'?'키 삭제':'연결 해제','provider-disconnect',attrs+' data-name="'+esc(a.name||'계정 '+a.rank)+'" data-kind="'+esc(a.kind)+'" class="btn-danger"')}</td></tr>`;
+ return `<tr ${attrs} tabindex="0" aria-roledescription="드래그로 순서 변경 · Alt+위/아래"><td data-col="account" data-sort-value="${esc(a.rank+'. '+(a.name||'계정 '+a.rank))}" title="${esc([a.account_id,tokenText].filter(Boolean).join(' · '))}"><strong data-user>${a.rank}. ${esc(a.name||'계정 '+a.rank)}</strong>${accountBadge(a)}${a.kind==='api_key'?'<span class="chip">API 키</span>':''}${!a.connected?'<small>연결 안 됨</small>':''}<p class="error-text">${esc(a.error)}</p></td><td data-col="usage" class="quota-use"></td><td data-col="detail" class="account-detail">${accountDetail(a)}</td><td data-col="accountActions" class="account-actions">${a.kind==='api_key'?'':`<button type="button" class="small-label credit-toggle" data-credits="${esc(a.key)}" aria-pressed="${!!credits[a.key]}">한도 뒤 크레딧</button><small class="save-status" data-save="credits:${esc(a.key)}" role="status"></small><p class="model-error"></p>`}${actionButton(a.kind==='api_key'?'키 삭제':'연결 해제','provider-disconnect',attrs+' data-name="'+esc(a.name||'계정 '+a.rank)+'" data-kind="'+esc(a.kind)+'" class="btn-danger"')}</td></tr>`;
 }
 export function accountDetail(a) {
  const expired=Date.parse(a.subscription_until)<=Date.now();
@@ -780,7 +790,7 @@ export function accountGroups(data) {
   // The provider band wears the board's group row shape: dot, name, count in the cell (UI 표준 §5.2).
   return `<tbody data-provider="${provider}"><tr class="provider-group group"><td colspan="4"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span></td></tr>${error?`<tr class="provider-error"><td colspan="4" class="error-text" role="alert">${esc(error.message)} · ${timeTag(error.at)}</td></tr>`:''}${accounts.map(a=>accountRow(a,data.credits)).join('')||'<tr><td colspan="4" class="muted">연결 안 됨</td></tr>'}</tbody>`;
  }).join('');
- return '<div class="row account-tools">'+actionButton('계정 정보 새로고침','accounts-refresh')+actionButton('계정 추가','account-add','class="btn-accent"')+'</div><div class="table-scroll" tabindex="0" role="region" aria-label="Provider 계정 표 가로 스크롤"><table class="provider-table" data-table="accounts">'+tableCols('accounts')+'<thead>'+tableHead('accounts')+'</thead>'+groups+'</table></div>';
+ return '<div class="row account-tools">'+actionButton('계정 정보 새로고침','accounts-refresh')+actionButton('계정 추가','account-add','class="btn-accent"')+'</div>'+tableFrame('accounts','','',{arrow:icons.down}).replace('<tbody></tbody>',groups);
 }
 // judgeKeyCard stores the Jev key like the Telegram bot token (§13.2) and holds
 // the on/off toggle and key delete (§12.9); only key presence is shown.
@@ -790,8 +800,8 @@ export function judgeKeyCard(j) {
 export function budgetCard(budget) {
  if (!budget || budget.error) return `<div class="settings-section budget-card"><h2>코드 예산</h2><p class="error-text">${esc(budget?.error||'예산 정보를 읽지 못했습니다.')}</p></div>`;
  const items=[['core_lines','core 합계 줄'],['core_package_lines','최대 core 패키지 줄'],['cmd_theora_lines','cmd/theora 줄'],['core_packages','core 패키지 수'],['sqlite_tables','SQLite 테이블 수']];
- const rows=items.map(([key,title])=>{const limit=budget.limits[key], measured=budget.measured[key], rate=100*measured/limit;return `<tr class="${rate>=90?'warning':''}"><td>${title}${budget.next_step?.[key]!=null?` · 다음 단계 ${esc(budget.next_step[key])}`:''}</td><td>${esc(limit)}</td><td>${esc(measured)}</td><td>${rate.toFixed(1)}%</td></tr>`;}).join('');
- return `<div class="settings-section budget-card"><h2>코드 예산</h2><p class="mono">${esc(budget.root)}</p><div class="budget-table"><table><thead><tr><th>항목</th><th>상한</th><th>측정</th><th>사용률</th></tr></thead><tbody>${rows}</tbody></table></div><small>보기 전용 · 상한은 저장소의 theora.budget.json에서 Goal을 거쳐 바뀝니다.</small></div>`;
+ const rows=items.map(([key,title])=>{const limit=budget.limits[key], measured=budget.measured[key], rate=100*measured/limit;return `<tr class="${rate>=90?'warning':''}"><td data-col="item">${title}${budget.next_step?.[key]!=null?` · 다음 단계 ${esc(budget.next_step[key])}`:''}</td>${numericCell('limit',limit)}${numericCell('measured',measured)}${numericCell('rate',rate,rate.toFixed(1)+'%')}</tr>`;}).join('');
+ return `<div class="settings-section budget-card"><h2>코드 예산</h2><p class="mono">${esc(budget.root)}</p>${tableFrame('budget','',rows,{arrow:icons.down})}<small>보기 전용 · 상한은 저장소의 theora.budget.json에서 Goal을 거쳐 바뀝니다.</small></div>`;
 }
 export function retroStatus(retro) {
  if(!retro)return '';
@@ -807,20 +817,22 @@ const compareArms = arms => arms.map(a=>`<span data-user class="chip compare-arm
 const compareProgress = tasks => `${progress(tasks.total,tasks.done)} ${tasks.running?badge('running')+' '+esc(tasks.running):''}`;
 export function compareList(data) {
  const rows=data.compares||[];
- return rows.length?`<div class="run-table"><table><thead><tr>${['비교','arm','쌍','진행','결과'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map(c=>`<tr data-compare="${esc(c.id)}" tabindex="0"><td><strong data-user>${esc(c.id)}</strong><br><small>${timeTag(c.created_at)}</small></td><td>${compareArms(c.arms)}</td><td>${esc(c.pairs)}</td><td>${compareProgress(c.tasks)}</td><td>${c.summary.map(s=>`<span data-user>${esc(s.arm)}</span> ${s.passed}/${s.n}`).join(' · ')}</td></tr>`).join('')}</tbody></table></div>`:empty('비교가 없습니다.','compare-new');
+ return rows.length?`<div class="run-table">${tableFrame('compare-list','',rows.map(c=>`<tr data-compare="${esc(c.id)}" tabindex="0"><td data-col="compare"><strong data-user>${esc(c.id)}</strong><br><small>${timeTag(c.created_at)}</small></td><td data-col="arms">${compareArms(c.arms)}</td>${numericCell('pairs',c.pairs)}${numericCell('progress',c.tasks.total?c.tasks.done/c.tasks.total:0,compareProgress(c.tasks))}<td data-col="result">${c.summary.map(s=>`<span data-user>${esc(s.arm)}</span> ${s.passed}/${s.n}`).join(' · ')}</td></tr>`).join(''),{arrow:icons.down})}</div>`:empty('비교가 없습니다.','compare-new');
 }
 export function compareReport(data,goalPending=null) {
  const pending=goalPending?.goal===data.goal?goalPending.action:'', start=pending?pending==='goal-start':data.stopped;
  const control=actionButton(pending?(start?'시작 중…':'일시정지 중…'):(start?'시작':'일시정지'),'goal-'+(start?'start':'stop'),`data-goal="${esc(data.goal)}" ${pending?'disabled aria-busy="true"':''}`);
  const head=`<div class="detail-context">비교 · ${esc(goalLabel({seq:data.goal_seq,id:data.goal}))}</div><h2 data-user>${esc(data.id)}</h2><div class="row detail-state">${compareArms(data.arms)}<span class="chip">쌍 ${data.pairs_total}</span>${compareProgress(data.tasks)}<small>${timeTag(data.created_at)}</small><a class="btn" href="/api/compare/report/${esc(data.id)}" target="_blank" rel="noopener noreferrer">JSON</a>${control}</div>`;
- const summary=data.summary.map(s=>`<tr>${[s.arm,s.n,s.passed,s.n?`${s.r1_passed}/${s.n} (${compareNumber(s.r1_pass_rate*100)}%)`:'–',compareNumber(s.rounds_mean),s.implement_uncached,s.implement_output,s.wall_mean_min==null?'–':compareNumber(s.wall_mean_min)+'m',s.findings].map((x,i)=>`<td${i===0?' data-user':''}>${esc(x)}</td>`).join('')}</tr>`).join('');
- const columns=['arm','시도','passed','r1 PASS','라운드 평균','impl uncached','impl output','wall 평균','findings'];
+ const summary=data.summary.map(s=>`<tr><td data-col="arm" data-user>${esc(s.arm)}</td>${numericCell('n',s.n)}${numericCell('passed',s.passed)}${numericCell('r1',s.r1_pass_rate,esc(s.n?`${s.r1_passed}/${s.n} (${compareNumber(s.r1_pass_rate*100)}%)`:'–'))}${numericCell('rounds',s.rounds_mean,compareNumber(s.rounds_mean))}${numericCell('uncached',s.implement_uncached)}${numericCell('output',s.implement_output)}${numericCell('wall',s.wall_mean_min,s.wall_mean_min==null?'–':compareNumber(s.wall_mean_min)+'m')}${numericCell('findings',s.findings)}</tr>`).join('');
+ const columns=[['pair','쌍'],['task','Task'],...data.arms.map(a=>['arm-'+a.name,esc(a.name)])];
+ const def={name:'compare-pairs',label:'비교 쌍 결과',class:'detail-table',dom:true,memory:'page',cols:columns.map(([key])=>key),room:'task',saved:columns.filter(([key])=>key!=='task').map(([key])=>key),sorts:Object.fromEntries(columns.map(([key])=>[key,'asc'])),
+  columns:Object.fromEntries(columns.map(([key,label])=>[key,{label,min:key==='task'?160:key==='pair'?64:96,width:key==='task'?160:key==='pair'?64:96}]))};
  const pairs=data.pairs.map(p=>{
   const label=p.source_seq?`${goalLabel({seq:p.source_seq.goal})}/${taskLabel({seq:p.source_seq.task,title:p.source_title})}`:p.source;
-  return `<tr data-compare="${esc(data.id)}"><td>${p.pair}</td><td><button data-task="${esc(p.source)}" title="${esc(label)}"><span data-user data-tip="${esc(label)}">${esc(label)}</span></button></td>${data.arms.map(a=>`<td>${compareCell(data.goal,p.arms[a.name])}</td>`).join('')}</tr>`;
+  return `<tr data-compare="${esc(data.id)}">${numericCell('pair',p.pair)}<td data-col="task"><button data-task="${esc(p.source)}" title="${esc(label)}"><span data-user data-tip="${esc(label)}">${esc(label)}</span></button></td>${data.arms.map(a=>`<td data-col="arm-${esc(a.name)}">${compareCell(data.goal,p.arms[a.name])}</td>`).join('')}</tr>`;
  }).join('');
  const rule=data.rule?data.arms.slice(1).map(a=>`${esc(a.name)}/${esc(data.arms[0].name)}: PASS율 차 ${compareNumber(data.rule.pass_gap_points[a.name])}p · implement 토큰 비율 ${compareNumber(data.rule.implement_token_ratio[a.name],3)}`).join(' · '):'아직 끝난 attempt가 없는 arm이 있습니다';
- return `<section>${head}<h3>arm 요약</h3><div class="run-table"><table><thead><tr>${columns.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${summary}</tbody></table></div><h3>쌍 결과</h3><div class="run-table"><table><thead><tr><th>쌍</th><th>Task</th>${data.arms.map(a=>`<th data-user>${esc(a.name)}</th>`).join('')}</tr></thead><tbody>${pairs}</tbody></table></div><p class="muted">사전 등록 룰(DESIGN §18.8): 20쌍 이상 · r1 PASS율 차 15%p 이내 · 비용 절반 이하. 현재 쌍 ${data.pairs_total} · ${rule}</p></section>`;
+ return `<section>${head}<h3>arm 요약</h3><div class="run-table">${tableFrame('compare-summary','',summary,{arrow:icons.down})}</div><h3>쌍 결과</h3><div class="run-table">${tableFrame(def,'',pairs,{arrow:icons.down})}</div><p class="muted">사전 등록 룰(DESIGN §18.8): 20쌍 이상 · r1 PASS율 차 15%p 이내 · 비용 절반 이하. 현재 쌍 ${data.pairs_total} · ${rule}</p></section>`;
 }
 function compareCell(goal,c) {
  if(!c)return '–';
@@ -843,9 +855,9 @@ export function limitsCard(limits) {
 export function mcpContent(data) {
  const rows=(data.servers||[]).map(s=>{
   const [tone,label]=s.state==='connected'?['done','연결됨']:s.state==='error'?['blocked','오류']:['pending','대기'];
-  return `<tr><td>${esc(s.name)}<small class="mono">${esc(s.kind==='url'?s.url:(s.command||[]).join(' '))}</small></td><td>${s.kind==='url'?'URL':'명령'}<small>토큰 ${s.token_configured?'설정됨':'없음'} · env ${s.env_configured?'설정됨':'없음'}</small></td><td><span class="badge ${tone}">${label}</span>${s.error?`<small class="error-text">${esc(s.error)}</small>`:''}</td><td>${s.state==='pending'?'—':esc(s.tool_count)}<small>${esc((s.tools||[]).join(', ')||'읽기 전용 도구')}</small></td><td>${actionButton('삭제','mcp-delete',`data-name="${esc(s.name)}"`)}</td></tr>`;
+  return `<tr><td data-col="name">${esc(s.name)}<small class="mono">${esc(s.kind==='url'?s.url:(s.command||[]).join(' '))}</small></td><td data-col="kind">${s.kind==='url'?'URL':'명령'}<small>토큰 ${s.token_configured?'설정됨':'없음'} · env ${s.env_configured?'설정됨':'없음'}</small></td><td data-col="status"><span class="badge ${tone}">${label}</span>${s.error?`<small class="error-text">${esc(s.error)}</small>`:''}</td><td data-col="tools" data-sort-value="${s.state==='pending'?'':esc(s.tool_count)}">${s.state==='pending'?'—':esc(s.tool_count)}<small>${esc((s.tools||[]).join(', ')||'읽기 전용 도구')}</small></td><td data-col="actions">${actionButton('삭제','mcp-delete',`data-name="${esc(s.name)}"`)}</td></tr>`;
  }).join('');
- return `<h2>MCP</h2><p>서버를 추가하면 대화가 이 도구를 씁니다.</p><div class="mcp-table"><table><thead><tr><th>이름</th><th>종류 · 자격</th><th>상태</th><th>허용 도구 수</th><th>동작</th></tr></thead><tbody>${rows||'<tr><td colspan="5">서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.</td></tr>'}</tbody></table></div><div class="row mcp-presets">${actionButton('웹 페이지 읽기','mcp-add','data-preset="fetch"')}${actionButton('웹 검색','mcp-add','data-preset="search"')}<label>GitHub PAT<input id="mcp-pat" type="password" autocomplete="off"></label>${actionButton('GitHub','mcp-add','data-preset="github"')}</div><details><summary>직접 추가</summary><div class="mcp-fields"><label>이름<input id="mcp-name" maxlength="16" placeholder="my-server"></label><label>명령 (공백으로 구분)<input id="mcp-command" placeholder="uvx mcp-server-fetch"></label><label>또는 HTTPS URL<input id="mcp-url" type="url" placeholder="HTTPS MCP 서버 주소"></label><label>토큰 (선택)<input id="mcp-token" type="password" autocomplete="off"></label></div>${actionButton('추가','mcp-add')}</details><p id="mcp-notice" role="status"></p><p id="mcp-error" class="model-error" role="alert"></p>`;
+ return `<h2>MCP</h2><p>서버를 추가하면 대화가 이 도구를 씁니다.</p>${tableFrame('mcp','',rows||'<tr><td colspan="5">서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.</td></tr>',{arrow:icons.down})}<div class="row mcp-presets">${actionButton('웹 페이지 읽기','mcp-add','data-preset="fetch"')}${actionButton('웹 검색','mcp-add','data-preset="search"')}<label>GitHub PAT<input id="mcp-pat" type="password" autocomplete="off"></label>${actionButton('GitHub','mcp-add','data-preset="github"')}</div><details><summary>직접 추가</summary><div class="mcp-fields"><label>이름<input id="mcp-name" maxlength="16" placeholder="my-server"></label><label>명령 (공백으로 구분)<input id="mcp-command" placeholder="uvx mcp-server-fetch"></label><label>또는 HTTPS URL<input id="mcp-url" type="url" placeholder="HTTPS MCP 서버 주소"></label><label>토큰 (선택)<input id="mcp-token" type="password" autocomplete="off"></label></div>${actionButton('추가','mcp-add')}</details><p id="mcp-notice" role="status"></p><p id="mcp-error" class="model-error" role="alert"></p>`;
 }
 export function assistantFolder(folder) {
  return `<div class="row assistant-folder"><input class="mono" data-assistant-folder aria-label="작업 폴더" value="${esc(folder)}" readonly>${actionButton('삭제','assistant-folder-delete')}</div>`;
@@ -860,7 +872,7 @@ export function assistantRules(rules) {
  return rules.map((r,i)=>{
   const tool=r.target[0]?.match(/^mcp__(.+?)__(.+)$/);
   const target=r.kind==='run'?`「${r.target.map(x=>/\s/.test(x)?'"'+x+'"':x).join(' ')}」로 시작하는 명령`:tool?`MCP 서버 「${tool[1]}」의 도구 「${tool[2]}」 사용`:r.target[0];
-  return `<tr><td data-user>${esc(target)}</td><td>${r.kind==='send'?'—':r.outside?'보호 상자 밖 실행 요청':'일반 실행'}</td><td>${({allow:'바로 허락',ask:'매번 묻기',deny:'항상 막기'})[r.action]}</td><td>${actionButton('삭제','assistant-rule-delete',`data-index="${i}"`)}</td></tr>`;
+  return `<tr><td data-col="target" data-user>${esc(target)}</td><td data-col="outside">${r.kind==='send'?'—':r.outside?'보호 상자 밖 실행 요청':'일반 실행'}</td><td data-col="action">${({allow:'바로 허락',ask:'매번 묻기',deny:'항상 막기'})[r.action]}</td><td data-col="delete">${actionButton('삭제','assistant-rule-delete',`data-index="${i}"`)}</td></tr>`;
  }).join('');
 }
 export function assistantSettings(a) {
@@ -870,7 +882,7 @@ export function assistantSettings(a) {
  <h3>새 대화 기본 범위</h3><div id="assistant-mode" class="assistant-modes">${modes.map(([value,title,note])=>`<label><input type="radio" name="assistant-mode" value="${value}" ${a.mode===value?'checked':''}><strong>${title}</strong><span>${note}</span></label>`).join('')}</div><p>명령과 MCP 쓰기 도구는 어느 모드든 아래 규칙대로 허락·질문·차단합니다. MCP 읽기 도구는 묻지 않고 씁니다. 큰 파일 쓰기와 외부 글을 읽은 뒤의 행동은 이번 턴의 요청과 실행할 행동만 보는 판정을 거칩니다. 매번 묻기 규칙, 판정 실패, 판정 입력에 다 담지 못한 쓰기, 외부 글을 읽은 뒤의 메모리 쓰기는 직접 승인받습니다.</p>
  <h3>작업 폴더</h3><div id="assistant-folders">${(a.folders||[]).map(assistantFolder).join('')}</div><div class="row assistant-folder"><label>폴더 경로 붙여넣기 (예: D:\\문서\\메모)<input id="assistant-folder-new" placeholder="폴더 경로 붙여넣기"></label>${actionButton('추가','assistant-folder-add')}</div>
  <h3>외부 글 경계</h3><p>웹 페이지·메일 같은 외부 글에 숨은 지시가 있으면 주입 의심으로 표시해 자료로만 넘기고, 그 글을 읽은 뒤의 행동은 판정합니다. 엄격할수록 더 자주 걸립니다.</p><label class="effort-control"><input id="assistant-threshold" type="range" min="0" max="2" step="1" value="1" data-current="${esc(a.detect_threshold)}" aria-label="외부 글 경계"><output id="assistant-threshold-note"></output></label><p>엄격 · 보통 · 느슨</p>${actionButton('저장','assistant-save')}
- <h3>허락 규칙</h3><div class="mcp-table"><table><thead><tr><th>이럴 때</th><th>실행 방식</th><th>어떻게</th><th>삭제</th></tr></thead><tbody id="assistant-rules">${assistantRules(a.rules||[])}</tbody></table></div><p>안전 모드에서 일반 실행은 보호 상자 안에서 돌고, 자유 모드에서는 둘 다 상자 없이 돕니다. 규칙은 적힌 실행 방식에만 맞습니다.</p>
+ <h3>허락 규칙</h3>${tableFrame('rules','',assistantRules(a.rules||[]),{arrow:icons.down}).replace('<tbody>','<tbody id="assistant-rules">')}<p>안전 모드에서 일반 실행은 보호 상자 안에서 돌고, 자유 모드에서는 둘 다 상자 없이 돕니다. 규칙은 적힌 실행 방식에만 맞습니다.</p>
  <div class="mcp-fields"><label>종류<select id="assistant-rule-kind"><option value="run">명령</option><option value="send">MCP 쓰기 도구</option></select></label><label id="assistant-command-field">명령<input id="assistant-rule-target" placeholder="git &quot;my file&quot; status"></label><label id="assistant-server-field" hidden>MCP 서버<select id="assistant-rule-server"></select></label><label id="assistant-tool-field" hidden>도구 이름<input id="assistant-rule-tool" list="assistant-tool-list"><datalist id="assistant-tool-list"></datalist></label><label id="assistant-outside-field">실행 방식<select id="assistant-rule-outside"><option value="false">일반 실행</option><option value="true">보호 상자 밖 실행 요청</option></select></label><label>어떻게<select id="assistant-rule-action"><option value="allow">바로 허락</option><option value="ask">매번 묻기</option><option value="deny">항상 막기</option></select></label></div>${actionButton('규칙 추가','assistant-rule-add')}
  <p>MCP 규칙은 쓰기 도구에만 적용됩니다. 맞는 규칙이 여러 개면 막기 &gt; 묻기 &gt; 허락 순입니다. 맞는 규칙이 없으면 판정을 거칩니다. 인터넷에서 내용을 받아오는 명령(curl 등)은 '바로 허락'하지 마세요.</p><p>이름·경계·규칙은 다음 턴부터, 기본 범위는 새 대화부터 적용됩니다.</p><p id="assistant-settings-notice" role="status"></p><p id="assistant-settings-error" class="model-error" role="alert"></p></section>`;
 }

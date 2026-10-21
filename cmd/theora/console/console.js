@@ -6,7 +6,7 @@ import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
 const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),modelsPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
 V.setProviderSource(() => state.snapshot?.providers || []);
-Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneSort:'completed',doneDir:'desc',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
+Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
 let addressKey=location.href, detailAddress='', readID=0, retiredReads=[];
 const liveReads=new Map();
@@ -31,7 +31,6 @@ function listPath(path=screen==='done'?'/done':'/tasks') {
  return path+'?'+q;
 }
 const doneView=value=>['tasks','done'].includes(value)?'tasks':'goals';
-const doneDirection=column=>['goal','task'].includes(column)?'asc':'desc';
 function boardAddress(path) {
  const url=new URL(path,location.href);
  const done=url.pathname==='/done' || url.pathname.startsWith('/task/') && url.searchParams.get('from')==='done';
@@ -129,6 +128,7 @@ function boardData() {
  return {...state.snapshot,...state.browse,graph_tasks:state.browse.graph_sources?.flatMap(s=>s.graph_tasks)||[]};
 }
 function browseHeader(data=state.browse) {
+ paintCreate();
  const projects=state.projects;
  $('title').textContent=titles[screen];
  $('project-list').innerHTML=projects.map(p=>`<a href="/tasks?project=${V.esc(p.id)}" class="${state.project===p.id?'active':''}" title="${V.esc(p.path)}"><span data-user class="avatar">${V.esc(p.name[0])}</span><span data-user>${V.esc(p.name)}</span></a>`).join('');
@@ -185,7 +185,7 @@ async function readBoard(serial) {
  rebuildBoard();return true;
 }
 const titles={tasks:'Task 보드',done:'작업 이력',projects:'프로젝트',usage:'사용량',settings:'설정',design:'대화',compare:'비교'};
-const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);
+const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun,toast);
 function applyRoute(firstSend=null) {
  clearAreaError();
  const continued=firstSend && route==='/design' && location.pathname==='/design/'+firstSend.chat && firstSend.current();
@@ -220,9 +220,7 @@ function applyRoute(firstSend=null) {
  $('page-tools').hidden=!['tasks','done','usage'].includes(screen);
  $('page-summary').hidden=!['projects','usage'].includes(screen);
  resetToolbar();
- const create=screen==='projects'?['Goal 추가','goal-add']:screen==='compare' && route==='/compare'?['비교 만들기','compare-new']:null;
- $('page-create').hidden=!create;
- $('page-create').innerHTML=create?toolbarAction(...create):'';
+ paintCreate();
  $('project-operations').hidden=true;
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
  state.tablePending=false;tableSizing.cancel();
@@ -370,6 +368,11 @@ const toolbarMoved=new Map();
 let toolbarTimer, toolbarWidth=0;
 function toolbarAction(label,action) {
  return `<button class="icon-btn" data-action="${action}" aria-label="${label}">${V.icons.plus}</button>`;
+}
+function paintCreate() {
+ const create=screen==='projects'?['프로젝트 추가','project-add']:screen==='tasks' && localSource(state.project)?['Goal 추가','goal-add']:screen==='compare' && route==='/compare'?['비교 만들기','compare-new']:null;
+ const box=$('page-create');
+ box.hidden=!create;if(box.querySelector('button')?.dataset.action!==create?.[1])box.innerHTML=create?toolbarAction(...create):'';
 }
 function resetToolbar() {
  const menu=$('toolbar-menu');
@@ -790,7 +793,7 @@ function paintInbox(d) {
  for(const key of state.inboxHidden)if(!present.has(key))state.inboxHidden.delete(key);
  const shown=d.inbox.filter(n=>!state.inboxHidden.has(n.key));
  const focus=$('inbox').contains(document.activeElement)?document.activeElement?.closest('[data-action="inbox-dismiss"]')?.dataset.key:null;
- const kinds={needs_input:'질문',blocked:V.statusName('blocked'),maestro:V.roleName('maestro')+' 결정',decision:V.roleName('maestro')+' 결정',structure:'구조 검토',retro:'자가개선',engine_stopped:'엔진 정지',release:'release',auth_paused:'계정',push_failed:'전송 실패'};
+ const kinds={needs_input:'질문',blocked:V.statusName('blocked'),maestro:V.roleName('maestro')+' 결정',decision:V.roleName('maestro')+' 결정',structure:'구조 검토',retro:'자가개선',design_ready:'설계 등록',engine_stopped:'엔진 정지',release:'release',auth_paused:'계정',push_failed:'전송 실패'};
  $('inbox-count').textContent=shown.length;
  const items=shown.map(n=>{
   const task=n.task?d.tasks.find(t=>t.goal===n.goal && t.id===n.task):null;
@@ -799,6 +802,7 @@ function paintInbox(d) {
   const line=`<div class="inbox-line"><span class="inbox-kind">${n.kind==='decision'?V.esc(inboxTitle(n)):kinds[n.kind]||V.esc(n.kind)}</span><strong data-user class="inbox-title">${title}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>`;
   const text=line+(body?`<span data-user class="inbox-body">${body}</span>`:'');
   if (n.kind==='run_request') return `<div class="inbox-item"><div class="inbox-line"><span class="inbox-kind">명령 승인</span><strong data-user class="inbox-title">${V.esc(inboxTitle(n))}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>${V.sourceBox(n.argv,true,'argv')}${n.text?V.sourceBox(n.text,true,'text'):''}<div class="dialog-actions">${[false,true].map(approve=>V.actionButton(approve?'승인':'거부','approve-command',`class="${approve?'btn-accent':''}" data-goal="${V.esc(n.goal)}" data-task-id="${V.esc(n.task)}" data-seq="${n.seq}" data-approve="${approve}"`)).join('')}</div></div>`;
+  if (n.kind==='design_ready') return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}">${text}</button>`+V.actionButton('등록','design-register',`data-chat="${n.chat}" data-goal="${V.esc(n.goal)}" data-revision="${n.revision}"`);
   if (n.kind==='retro') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}">${text}</button>`;
   if (n.kind==='structure') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}">${text}</button>`;
   if (n.task) {
@@ -858,23 +862,27 @@ function quotas() {
  if(focusKey){const card=[...$('quota-list').querySelectorAll('[data-quota]')].find(card=>card.dataset.quota===focusKey);(focusLink?card?.querySelector('a'):card)?.focus({preventScroll:true});}
  $('quota-list').scrollTop=scrollTop;
 }
+// Every table starts in its default order: the empty order is distinct from choosing that column.
 function resetTables() {
  state.runningChip='';
- state.tableOrders={board:{sort:'id',dir:'asc',filters:{goal:new Map()}},goals:{sort:'id',dir:'asc',filters:{status:new Map()}},done:{filters:{goal:new Map()}}};
- state.doneSort='completed';state.doneDir='desc';
+ state.tableOrders={board:{sort:'',dir:'',filters:{goal:new Map()}},goals:{sort:'',dir:'',filters:{status:new Map()}},done:{sort:'',dir:'',filters:{goal:new Map()}}};
+ T.resetOrders(document);
 }
 resetTables();
 const boardScreen=()=>state.boardView==='goals'?'goals':'board';
 const boardOrder=()=>state.tableOrders[boardScreen()];
 const columnOrder=()=>screen==='done'?state.tableOrders.done:boardOrder();
+// The server's own default order for 작업 이력 is what the empty order shows.
+const doneQuery=()=>{const order=state.tableOrders.done;return {sort:order.sort||'completed',dir:order.dir||'desc'};};
 const columnValue=(t,column)=>column==='goal'?V.goalKey(t):V.taskStatus(t);
 const columnLabel=(t,column,value)=>column==='goal'?V.goalLabel({id:t.goal,seq:t.goal_seq,title:t.goal_title},true):V.statusName(value);
 const hasColumnFilter=()=>Object.values(boardOrder().filters).some(values=>values.size);
 const columnMatches=(t,except='')=>Object.entries(boardOrder().filters).every(([column,values])=>column===except || !values.size || values.has(columnValue(t,column)));
+// The default board order is the ID order, and a chosen column reverses only when it asks to.
 function compareTasks(a,b) {
  const {sort,dir}=boardOrder();
  const n=sort==='task'?(a.title||'').localeCompare(b.title||'','ko'):sort==='goal'?(a.goal_seq||0)-(b.goal_seq||0):sort==='status'?V.taskStatuses.indexOf(V.taskStatus(a))-V.taskStatuses.indexOf(V.taskStatus(b)):a.seq-b.seq;
- return (dir==='asc'?n:-n)||a.seq-b.seq;
+ return (sort && dir==='desc'?-n:n)||a.seq-b.seq;
 }
 function paintBoardHead() {
  const table=document.querySelector('[data-table="'+boardScreen()+'"]');if(!table)return;
@@ -998,7 +1006,7 @@ function doneTools() {
  }
 }
 function paintDone() {
- const root=$('content'), html=V.doneTable(state.browse,state.doneOpen,{sort:state.doneSort,dir:state.doneDir,filters:state.tableOrders.done.filters},!!state.query||!!state.tableOrders.done.filters.goal.size);
+ const root=$('content'), html=V.doneTable(state.browse,state.doneOpen,state.tableOrders.done,!!state.query||!!state.tableOrders.done.filters.goal.size);
  if(!$('prev') || html!==state.doneHTML) {
   const focused=document.activeElement?.closest('[data-done-goal]')||document.activeElement, focus=state.doneFocus||(['doneGoal','sort','columnFilter','size','task'].map(key=>[key,focused?.dataset[key]]).find(([,value])=>value)), left=root.querySelector('.table-scroll')?.scrollLeft||0;
   root.innerHTML=html;state.doneHTML=html;state.doneFocus=null;
@@ -1180,7 +1188,7 @@ async function view(serial,redraw=false) {
   paintProjects();paintPagePanel();return;
  }
  if (screen==='done') {
-  const query=new URLSearchParams({project:state.project,q:state.query,view:state.doneView,sort:state.doneSort,dir:state.doneDir,page:String(state.page)});
+  const order=doneQuery(), query=new URLSearchParams({project:state.project,q:state.query,view:state.doneView,sort:order.sort,dir:order.dir,page:String(state.page)});
   for(const value of state.tableOrders.done.filters.goal.keys())query.append('goal',value);
   const data=await get('/api/project-done?'+query);
   if (serial!==state.serial) return;
@@ -1367,9 +1375,20 @@ function accountQuotas() {
   const found=state.quotas.find(q=>q.key===row.dataset.account);
   const q=found&&{...found,error:found.error||state.quotaReadError};
   const a=state.settings?.accounts.find(a=>a.key===row.dataset.account)||{};
-  row.querySelector('.quota-use').innerHTML=V.quotaCells(q,state.settings?.credits);
+  const use=row.querySelector('.quota-use');
+  use.innerHTML=V.quotaCells(q,state.settings?.credits);
+  use.dataset.sortValue=String(Math.max(0,...(q?.windows||[]).map(w=>w.used_percent||0)));
   row.querySelector('.account-detail').innerHTML=V.accountDetail({...a,...q,plan:q?.plan||a.plan});
  }
+ const table=document.querySelector('[data-table="accounts"]');
+ T.applyOrder(table);accountOrderHint(table);
+}
+function accountOrderable(table) {
+ return !table?.querySelector('th[aria-sort="ascending"],th[aria-sort="descending"]');
+}
+function accountOrderHint(table) {
+ const ordered=accountOrderable(table);
+ for(const row of table?.querySelectorAll('tr[data-account]')||[])row.setAttribute('aria-roledescription',ordered?'드래그로 순서 변경 · Alt+위/아래':'기본 순서에서만 순서를 바꿀 수 있습니다');
 }
 function selectedModel(entry) {
  const value=entry.dataset.model||'', colon=value.indexOf(':');
@@ -1542,6 +1561,7 @@ document.addEventListener('pointerdown',event=>{
  const kind=dragKinds.find(kind=>event.target.closest(kind.handle));
  if(!kind || event.button!==0 || state.dragging || event.target.closest(kind.skip))return;
  const line=event.target.closest(kind.handle), entry=line.closest(kind.item), list=entry.closest(kind.list);
+ if(entry.matches('tr[data-account]') && !accountOrderable(entry.closest('table')))return;
  dragPointer={kind,id:event.pointerId,line,entry,list,x:event.clientX,y:event.clientY,order:[...list.querySelectorAll(kind.item)]};
 });
 document.addEventListener('pointermove',event=>{
@@ -1787,6 +1807,13 @@ function ensureWaiting(section) {
  section.insertBefore(waiting,section.querySelector(':scope>.run-nested'));
  paintIcons();
  return waiting;
+}
+function toggleTaskDetail(target) {
+ if(!$('detail').hidden && taskParts(target.dataset.task).join('/')===state.selected) {
+  state.graphPick=null;clearTaskDetail();paintPagePanel();return;
+ }
+ if(target.matches('.graph-node'))selectGraphNode(target);
+ openTask(target.dataset.task);
 }
 async function openTask(key,changeURL=true) {
  saveDraft();
@@ -2413,6 +2440,32 @@ function accountDialog(opener) {
  dialog.setAttribute('aria-label','계정 추가');dialog.returnFocus=opener||document.activeElement;dialog.onclose=()=>{const back=dialog.returnFocus;dialog.remove();queueMicrotask(()=>returnFocus(back));};
  document.body.append(dialog);dialog.showModal();
 }
+function projectDialog(opener) {
+ if($('project-dialog'))return;
+ const dialog=document.createElement('dialog');dialog.id='project-dialog';
+ dialog.setAttribute('aria-label','프로젝트 추가');
+ dialog.innerHTML=V.dialogShell({title:'프로젝트 추가',body:'<label>경로<input id="project-path" aria-label="경로" required autofocus></label><label>브랜치<input id="project-branch" aria-label="브랜치" value="main" required></label><p id="project-error" class="error-text" role="alert"></p>',confirm:'추가',cancelAction:'project-cancel',confirmAction:'project-submit'});
+ dialog.returnFocus=opener||document.activeElement;
+ dialog.onclose=()=>{const back=dialog.returnFocus;dialog.remove();queueMicrotask(()=>returnFocus(back));};
+ dialog.oncancel=event=>{if(dialog.busy)event.preventDefault();};
+ document.body.append(dialog);dialog.showModal();$('project-path').focus();
+}
+async function projectAction(action,button) {
+ if(action==='project-add'){projectDialog(button);return;}
+ const dialog=$('project-dialog');if(!dialog || dialog.busy)return;
+ if(action==='project-cancel'){dialog.close();return;}
+ if(state.writeBusy)return;
+ const controls=[...dialog.querySelectorAll('button,input')];
+ dialog.busy=true;state.writeBusy=true;controls.forEach(node=>node.disabled=true);$('project-error').textContent='';
+ try {
+  const result=await post('/project/add',{path:$('project-path').value,branch:$('project-branch').value});
+  dialog.close();
+  const output=document.createElement('span');output.textContent=result.output;
+  toast('프로젝트 추가','info','project-add',output,/^목록: WARN/m.test(result.output));
+  projectData(await get('/api/projects'));await view(state.serial);
+ }catch(error){if(dialog.open)$('project-error').textContent=error.message;else fail(error);}
+ finally{dialog.busy=false;state.writeBusy=false;controls.forEach(node=>node.disabled=false);}
+}
 function goalDialog(opener) {
  let dialog=$('goal-dialog');
  if(!dialog){dialog=document.createElement('dialog');dialog.id='goal-dialog';dialog.innerHTML='<form class="dialog-form"><h2>Goal 추가</h2><p class="dialog-note">Goal JSON을 붙여 넣습니다. design은 Markdown이고 최대 256 KiB입니다.</p><div class="dialog-body"><label>Goal JSON<textarea id="goal-json" rows="16" cols="70" aria-label="Goal JSON"></textarea></label><p id="goal-error" class="error-text" role="alert"></p></div><div class="dialog-actions"><button type="button" data-action="goal-cancel">취소</button><button type="button" class="btn-accent" data-action="goal-submit">추가</button></div></form>';document.body.append(dialog);dialog.addEventListener('close',()=>{const opener=dialog.returnFocus;queueMicrotask(()=>returnFocus(opener));});}
@@ -2496,7 +2549,7 @@ async function assistantSettingsAction(action,button) {
   }
   const data=await get('/api/settings');state.settings.assistant=data.assistant;state.settings.revision=data.revision;
   if(section!==$('assistant-settings'))return;
-  if(ruleAction)$('assistant-rules').innerHTML=V.assistantRules(data.assistant.rules);
+  if(ruleAction){$('assistant-rules').innerHTML=V.assistantRules(data.assistant.rules);T.applyOrder($('assistant-rules').closest('table'));}
   else if(avatarAction){$('assistant-profile-photo').innerHTML=V.assistantPhoto(data.assistant);button.disabled=true;}
   else {const node=document.createElement('div');node.innerHTML=V.assistantSettings(data.assistant);section.replaceWith(node.firstChild);bindAssistantSettings();}
   $('assistant-settings-notice').innerHTML='';$('assistant-settings-notice').setAttribute('aria-label','');$('assistant-settings-notice').title='';
@@ -2532,6 +2585,7 @@ function askSetting(button) {
 }
 async function writeAction(button) {
  const action=button.dataset.action;
+ if(action==='design-open'){showInbox(false);await navigate('/design/'+button.dataset.chat);return;}
  if(action==='inbox-dismiss'||action==='inbox-dismiss-all'){
   const keys=action==='inbox-dismiss'?[button.dataset.key]:[...$('inbox').querySelectorAll('[data-action="inbox-dismiss"]')].map(b=>b.dataset.key);
   dismissInbox(keys,button);return;
@@ -2548,6 +2602,7 @@ async function writeAction(button) {
   if(action==='confirm-cancel'){$('confirm-dialog')?.close();return;}
   if(action==='confirm-ok'){await confirmBulk();return;}
  if(action.startsWith('compare-')){await compareAction(action,button);return;}
+ if(['project-add','project-cancel','project-submit'].includes(action)){await projectAction(action,button);return;}
  const engineAction=action.startsWith('run-')||action==='engine-stop'||action==='engine-start';
  if(engineAction && state.enginePending)return;
  if(action==='goal-add'){goalDialog(button);return;}
@@ -2593,6 +2648,12 @@ async function sendAction(action,button) {
  if(action==='engine-reload')return post('/engine/reload',{});
  if(action==='approve-command')return post('/task/approve_run',{goal:button.dataset.goal,task:button.dataset.taskId,seq:Number(button.dataset.seq),approve:button.dataset.approve==='true'});
  if(action==='retro-run')return post('/retro/run',{});
+ if(action==='design-register'){
+  const result=await post('/design/register',{chat:Number(button.dataset.chat),goal:button.dataset.goal,revision:Number(button.dataset.revision)});
+  if(result.status!==200)throw new Error(result.error);
+  toast(`Goal ${result.goal}를 등록했습니다.`+(result.warning?' '+result.warning:''),'info');
+  return result;
+ }
  if(action==='design-chat'){
   const card=state.snapshot.inbox.find(n=>(n.kind==='retro'||n.kind==='structure')&&n.id===button.dataset.card);
   if(!card)throw new Error('카드가 더 이상 열려 있지 않습니다.');
@@ -2626,8 +2687,13 @@ const tableSizing=T.bindSizing(document,()=>{
  if(screen==='settings'){if(state.tablePending){state.tablePending=false;refresh(true).catch(fail);}return;}
  if(screen!=='done')return;
  if(state.tablePending){state.tablePending=false;view(state.serial).catch(fail);}
- else if(state.browse)state.doneHTML=V.doneTable(state.browse,state.doneOpen,{sort:state.doneSort,dir:state.doneDir,filters:state.tableOrders.done.filters},!!state.query||!!state.tableOrders.done.filters.goal.size);
+ else if(state.browse)state.doneHTML=V.doneTable(state.browse,state.doneOpen,state.tableOrders.done,!!state.query||!!state.tableOrders.done.filters.goal.size);
 });
+// The frame's capture listener has already set the mark when this listener updates the row hint.
+document.addEventListener('click',event=>{
+ const sort=event.target.closest?.('[data-sort]'), table=sort?.closest('[data-table="accounts"]');
+ if(table)accountOrderHint(table);
+},true);
 document.addEventListener('click',event=>{
  const column=event.target.closest?.('[data-column-filter]');
  if(column){openColumnFilter(column);return;}
@@ -2661,9 +2727,10 @@ document.addEventListener('click',event=>{
  const doneGoal=event.target.closest('[data-done-goal]');if(doneGoal){toggleDoneGoal(doneGoal.dataset.doneGoal);return;}
  const sort=event.target.closest('[data-sort]');
  if(sort){
+  if(T.tableDef(sort.closest('[data-table]')?.dataset.table)?.dom)return;
   const col=sort.dataset.sort;
-  if(screen==='tasks'){const order=boardOrder();order.dir=order.sort===col && order.dir==='asc'?'desc':'asc';order.sort=col;board();return;}
-  state.doneDir=state.doneSort===col?(state.doneDir==='asc'?'desc':'asc'):doneDirection(col);state.doneSort=col;state.page=1;state.doneFocus=['sort',col];home=listPath('/done');address(state.selected?taskAddress(state.selected):home);view(++state.serial).catch(fail);return;
+  if(screen==='tasks'){state.tableOrders[boardScreen()]=T.nextOrder(boardOrder(),col,boardScreen());board();return;}
+  state.tableOrders.done=T.nextOrder(state.tableOrders.done,col,'done');state.page=1;state.doneFocus=['sort',col];home=listPath('/done');address(state.selected?taskAddress(state.selected):home);view(++state.serial).catch(fail);return;
  }
  const doneView=event.target.closest('[data-done-view]');
  if(doneView){state.doneView=doneView.dataset.doneView;state.page=1;navigate(listPath('/done'));return;}
@@ -2674,7 +2741,7 @@ document.addEventListener('click',event=>{
  const group=event.target.closest('[data-group]');if(group){const row=group.closest('tr');row.dataset.collapsed=String(row.dataset.collapsed!=='true');board();return;}
  const clear=event.target.closest('[data-clear-filter]');if(clear){event.preventDefault();$('search').value='';state.query='';state.runningChip='';for(const order of Object.values(state.tableOrders))for(const values of Object.values(order.filters))values.clear();state.page=1;navigate(listPath());return;}
  const action=event.target.closest('[data-action]');if(action){if(action.dataset.action==='run-halt'){event.preventDefault();return;}if(!action.disabled)writeAction(action);return;}
- const task=event.target.closest('[data-task]');if(task){if(task.matches('.graph-node'))selectGraphNode(task);openTask(task.dataset.task);return;}
+ const task=event.target.closest('[data-task]');if(task){if(task.matches('tr[data-task],.graph-node'))toggleTaskDetail(task);else openTask(task.dataset.task);return;}
  if(event.target.closest('[data-graph-goal]')){state.graphPick=null;paintGraphSelection();}
  const compare=event.target.closest('tr[data-compare]');if(compare){navigate('/compare/report/'+compare.dataset.compare).catch(fail);return;}
  const quota=event.target.closest('[data-quota]');if(quota&&!event.target.closest('a')){state.quota=quota.dataset.quota;remember('quota',state.quota);quotas();return;}
@@ -2704,23 +2771,24 @@ document.addEventListener('keydown',event=>{
  if(event.key==='Escape' && dragPointer){finishDrag(true);return;}
  if(event.key==='Escape' && state.graphPick){state.graphPick=null;paintGraphSelection();}
  if(['Enter',' '].includes(event.key) && event.target.matches('.graph-node[data-task]')) {
-  event.preventDefault();selectGraphNode(event.target);if(event.key==='Enter')openTask(event.target.dataset.task);
+  event.preventDefault();if(event.key==='Enter')toggleTaskDetail(event.target);else selectGraphNode(event.target);
  }
  const doneGoal=event.target.closest('[data-done-goal]');
  if(['Enter',' '].includes(event.key) && doneGoal){event.preventDefault();toggleDoneGoal(doneGoal.dataset.doneGoal);}
- if(event.key==='Enter'&&event.target.matches('tr[data-task]'))openTask(event.target.dataset.task);
+ if(event.key==='Enter'&&event.target.matches('tr[data-task]'))toggleTaskDetail(event.target);
  if(['Enter',' '].includes(event.key)&&event.target.matches('tr[data-project],[data-quota],tr[data-compare]')){event.preventDefault();event.target.click();}
  // Keyboard reorder for account rows: Alt+↑/↓ moves the focused row and saves like a drop.
  const row=event.target.closest?.('.provider-table tr[data-account]');
  if(row && event.altKey && ['ArrowUp','ArrowDown'].includes(event.key) && !state.dragging) {
   event.preventDefault();
+  if(!accountOrderable(row.closest('table')))return;
   const up=event.key==='ArrowUp', other=up?row.previousElementSibling:row.nextElementSibling;
   if(other?.matches('tr[data-account]')){row.parentElement.insertBefore(up?row:other,up?other:row);accountDropped({entry:row,list:row.parentElement},true);}
  }
 });
 $('search').oninput=()=>{state.query=$('search').value;state.page=1;const serial=++state.serial;home=listPath();address(state.selected?taskAddress(state.selected):home,'replace');view(serial).catch(fail);};
 $('project-filter').onchange=()=>{closeColumnFilter();resetTables();state.project=$('project-filter').value;state.page=1;navigate(listPath());};
-const panelTables={task:['tasks','runs','events'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','runs'],done:['tasks','goals','runs'],usage:['runs','model_usage','judge_usage'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
+const panelTables={task:['tasks','runs','events'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','design_drafts','runs'],done:['tasks','goals','runs'],usage:['runs','model_usage','judge_usage'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
 const panelReads=new Map();
 function readPanels(message,base=false) {
  const project=message?.project||currentProject(),owner=addressKey,key=owner+'|'+project;

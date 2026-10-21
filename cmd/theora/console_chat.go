@@ -14,13 +14,26 @@ import (
 
 func consoleDesignDrafts(ctx context.Context, s *store.Store, chat int64) ([]consoleRow, error) {
 	drafts, err := s.DesignDrafts(ctx, chat)
+	if err != nil {
+		return nil, err
+	}
+	ready, err := s.DesignReady(ctx)
+	if err != nil {
+		return nil, err
+	}
+	readyRevisions := map[string]int64{}
+	for _, draft := range ready {
+		if draft.ChatID == chat {
+			readyRevisions[draft.ID] = draft.Revision
+		}
+	}
 	rows := []consoleRow{}
 	for _, draft := range drafts {
 		var body any
 		if err := json.Unmarshal(draft.Body, &body); err != nil {
 			return nil, err
 		}
-		rows = append(rows, consoleRow{"id": draft.ID, "title": draft.Title, "revision": draft.Revision, "goal_id": draft.GoalID, "body": body})
+		rows = append(rows, consoleRow{"id": draft.ID, "title": draft.Title, "revision": draft.Revision, "goal_id": draft.GoalID, "body": body, "ready": readyRevisions[draft.ID] == draft.Revision})
 	}
 	return rows, err
 }

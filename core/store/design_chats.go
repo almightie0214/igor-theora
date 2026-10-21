@@ -521,9 +521,7 @@ func designTurns(ctx context.Context, q designQuery, where string, args ...any) 
 		if decision != "" {
 			t.Decision = json.RawMessage(decision)
 		}
-		if t.Kind != "answer" && decision == "" {
-			t.DraftAction = designDraftAction(result)
-		}
+		t.readDraftAction(result)
 		turns = append(turns, t)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {

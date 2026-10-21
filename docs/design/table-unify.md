@@ -389,7 +389,8 @@
        - 보드 ID 머리를 세 번 누르면 ID 머리 `aria-sort`와 행 순서가 ascending(ID 순) → descending(ID 역순) → ascending(ID 순)이고, 네 번째 누름은 다시 ascending, 다섯 번째는 descending이다.
        - 작업 이력 시도 머리를 세 번 누르면 세 번째 요청이 `sort=completed&dir=desc`다.
        - 작업 이력 완료 머리를 세 번 누르면 요청이 `sort=completed&dir=desc` → `sort=completed&dir=asc` → `sort=completed&dir=desc`이고, 네 번째 누름은 `dir=desc`, 다섯 번째는 `dir=asc`다.
-   - 변경 허용 경로: cmd/theora/console/table.js, cmd/theora/console/console.js, cmd/theora/console/console.css, cmd/theora/console_table_test.mjs, cmd/theora/console_project_route_test.mjs, cmd/theora/console_account_table_test.mjs, cmd/theora/browser_contract_test.go, docs/core/design/18-console.md, docs/core/uiux-principles.md, docs/core/TESTS.md.
+   - 변경 허용 경로: cmd/theora/console/table.js, cmd/theora/console/console.js, cmd/theora/console/console.css, cmd/theora/console_table_test.mjs, cmd/theora/console_project_route_test.mjs, cmd/theora/console_account_table_test.mjs, cmd/theora/console_board_columns_test.mjs, cmd/theora/browser_contract_test.go, docs/core/design/18-console.md, docs/core/uiux-principles.md, docs/core/TESTS.md.
+   - `console_board_columns_test.mjs`의 변경은 명시적 범위 예외로 두 가지에 한정한다. ID 내림차순 검사 전에 ID 머리 클릭을 한 번 더 보내고, 프로젝트 변경 뒤 기본 정렬 기대값을 `sort:''`로 맞춘다. 기본 상태와 선택한 ID 오름차순을 구별하는 §4 계약 때문에 옛 테스트의 준비·기대값이 바뀌며, 기존 행 순서·포커스·필터·timeout 단언과 production의 세 상태 정렬은 그대로 둔다.
    - touches: cmd/theora/console/table.js, cmd/theora/console/console.js, docs/core/design/18-console.md, docs/core/uiux-principles.md, docs/core/TESTS.md.
    - deps: 없음.
 

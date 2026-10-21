@@ -20,6 +20,7 @@ func TestRunEvents(t *testing.T) {
 		{"RunAndEventRejections", checkRunAndEventRejections},
 		{"EventsAreAppendOnly", checkEventsAreAppendOnly},
 		{"UnpublishedLineMeasures", checkUnpublishedLineMeasures},
+		{"NoticeReadsByRun", checkNoticeReadsByRun},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -212,6 +213,49 @@ func lineStepNote(commit string, validation int64, keyed bool) string {
 		keys = `{"core_lines":{"lines":5001,"from":5000,"to":5000}}`
 	}
 	return fmt.Sprintf(`{"line_step":{"commit":%q,"package":"core/store","task":{"goal":"g","id":"b"},"validation_seq":%d,"keys":%s}}`, commit, validation, keys)
+}
+
+// Line step notes are read from merge runs by the events run index: a merge
+// run's notes come in seq order and another stage's note never appears.
+func checkNoticeReadsByRun(t *testing.T) {
+	s := newStore(t)
+	ref := addTasks(t, s)
+	at := time.Date(2026, 10, 20, 1, 0, 0, 0, time.UTC)
+	mergeRun := lineStepRun(t, s, ref, "merge")
+	otherRun := lineStepRun(t, s, ref, "implement")
+	noteLineStep(t, s, mergeRun, lineStepKeyed("a", "core_lines", 5001), at)
+	noteLineStep(t, s, otherRun, lineStepKeyed("b", "cmd_theora_lines", 2001), at)
+	noteLineStep(t, s, mergeRun, lineStepKeyed("c", "cmd_theora_lines", 2001), at)
+	steps, err := s.LineSteps(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) != 2 || steps[0].Key != "core_lines" || steps[1].Key != "cmd_theora_lines" || steps[0].EventSeq >= steps[1].EventSeq {
+		t.Fatalf("steps = %+v", steps)
+	}
+	for _, step := range steps {
+		if step.Task.GoalID != "g" || step.Task.ID != "b" || step.TaskSeq == 0 || step.To != 5000 {
+			t.Fatalf("step = %+v", step)
+		}
+	}
+}
+
+func lineStepRun(t *testing.T, s *Store, ref graph.TaskRef, stage string) int64 {
+	id, err := s.StartRun(context.Background(), Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Stage: stage, StartedAt: time.Date(2026, 10, 20, 1, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func noteLineStep(t *testing.T, s *Store, run int64, payload string, at time.Time) {
+	if err := s.AppendEvent(context.Background(), run, "note", payload, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func lineStepKeyed(commit, key string, lines int) string {
+	return fmt.Sprintf(`{"line_step":{"commit":%q,"package":"core/store","task":{"goal":"g","id":"b"},"keys":{%q:{"lines":%d,"from":0,"to":5000}}}}`, commit, key, lines)
 }
 
 func checkUnpublishedLineMeasures(t *testing.T) {

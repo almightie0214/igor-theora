@@ -217,6 +217,11 @@ func TestDesignRegistration(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"DesignReviewChanges", caseDesignReviewChanges},
 		{"DesignReviewLateReply", caseDesignReviewLateReply},
+		{"DesignReviewStopsAtPass", caseDesignReviewStopsAtPass},
+		{"DesignChoiceAction", caseDesignChoiceAction},
+		{"DesignReviewReset", caseDesignReviewReset},
+		{"DesignRegisterPassed", caseDesignRegisterPassed},
+		{"DesignRegisterReadFailure", caseDesignRegisterReadFailure},
 	})
 }
 

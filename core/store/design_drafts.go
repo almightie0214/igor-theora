@@ -11,10 +11,11 @@ import (
 // DesignDraft is one draft of a chat. The body is the design Markdown and Goal
 // card, and the Goal link is per draft so several drafts stay independent.
 type DesignDraft struct {
-	ID, Title, GoalID string
-	Revision          int64
-	RegisteredRun     int64
-	Body              []byte
+	ID, Title, GoalID  string
+	Revision           int64
+	RegisteredRun      int64
+	RegisteredRevision int64
+	Body               []byte
 }
 
 // PutDesignDraft upserts one draft of a chat and returns its new revision. A
@@ -51,13 +52,17 @@ func putDesignDraft(ctx context.Context, tx *sql.Tx, chat int64, id string, body
 }
 
 // DesignDrafts returns every draft of the chat in id order.
-func (s *Store) DesignDrafts(ctx context.Context, chat int64) ([]DesignDraft, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,title,revision,body,COALESCE(goal_id,''),COALESCE(registered_run,0) FROM design_drafts WHERE chat_id=? ORDER BY id`, chat)
+func (s *Store) DesignDrafts(ctx context.Context, chat int64) (drafts []DesignDraft, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer rollback(tx, &err)
+	rows, err := tx.QueryContext(ctx, `SELECT id,title,revision,body,COALESCE(goal_id,''),COALESCE(registered_run,0) FROM design_drafts WHERE chat_id=? ORDER BY id`, chat)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var drafts []DesignDraft
 	for rows.Next() {
 		var draft DesignDraft
 		var body string
@@ -67,7 +72,16 @@ func (s *Store) DesignDrafts(ctx context.Context, chat int64) ([]DesignDraft, er
 		draft.Body = []byte(body)
 		drafts = append(drafts, draft)
 	}
-	return drafts, rows.Err()
+	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	for i := range drafts {
+		drafts[i].RegisteredRevision, err = designRegisteredRevision(ctx, tx, chat, drafts[i].ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return drafts, tx.Commit()
 }
 
 // DeleteDesignChat removes a chat's attachments, turns, drafts and the chat row

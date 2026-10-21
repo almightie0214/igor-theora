@@ -9,7 +9,8 @@ import (
 )
 
 func TestConsoleTables(t *testing.T) {
-	runConsoleBrowser(t, consoleModuleDir(t, "console_table_test.mjs"), "console_table_test.mjs")
+	runConsoleBrowser(t, consoleModuleDir(t, "console_table_test.mjs", "restart_dom.mjs"), "console_table_test.mjs")
+	runConsoleBrowser(t, consoleModuleDir(t, "console_table_views_test.mjs", "restart_dom.mjs"), "console_table_views_test.mjs")
 }
 
 func navigationBrowser(t *testing.T) {
