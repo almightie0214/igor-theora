@@ -175,6 +175,7 @@ func TestConsoleSettings(t *testing.T) {
 	t.Run("settingsBrowser", settingsBrowser)
 	t.Run("ConsoleRolesSaveAndConflict", caseConsoleRolesSaveAndConflict)
 	t.Run("SaveLimitsKeepsOtherKeys", caseSaveLimitsKeepsOtherKeys)
+	t.Run("ConsoleCacheSettings", caseConsoleCacheSettings)
 }
 
 func TestEngineParent(t *testing.T) {

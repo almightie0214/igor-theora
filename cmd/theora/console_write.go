@@ -60,7 +60,7 @@ func newConsoleControl(ctx context.Context, project, wake string, signals *conso
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -162,7 +162,7 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 		return c.runAction(ctx, path, data, s)
 	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind":
 		return c.telegram.action(ctx, path, data, s)
-	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/limits", "/settings/retro":
+	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/limits", "/settings/cache", "/settings/retro":
 		return c.configuration(ctx, path, data, s)
 	case "/design/decide", "/design/undo", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer":
 		return c.designAction(ctx, path, data, s)
@@ -211,6 +211,8 @@ func (c *consoleControl) configuration(ctx context.Context, path string, data []
 		return c.roles(ctx, data)
 	case "/settings/models":
 		return c.shownModels(data)
+	case "/settings/cache":
+		return c.cacheTTL(data)
 	case "/settings/retro":
 		return c.retroSettings(data)
 	default:
@@ -271,6 +273,25 @@ func (c *consoleControl) limits(data []byte) (consoleRow, int, error) {
 	}
 	c.wakeSettings(c.wake)
 	return consoleRow{"max_parallel_tasks": input.MaxParallel}, 200, nil
+}
+
+// cacheTTL saves only the Claude cache time; the engine reads it before its
+// next Claude request.
+func (c *consoleControl) cacheTTL(data []byte) (consoleRow, int, error) {
+	var input struct {
+		ClaudeTTL string `json:"claude_ttl"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	if input.ClaudeTTL != "5m" && input.ClaudeTTL != "1h" {
+		return nil, 400, errors.New("claude_ttl must be 5m or 1h")
+	}
+	if err := config.SaveCache(filepath.Join(c.project, ".theora", "config", "theora.json"), input.ClaudeTTL); err != nil {
+		return nil, 500, err
+	}
+	c.wakeSettings(c.wake)
+	return consoleRow{"claude_ttl": input.ClaudeTTL}, 200, nil
 }
 
 func registerGoalCard(ctx context.Context, project string, issues *goalIssues, s *store.Store, data []byte) (string, error) {

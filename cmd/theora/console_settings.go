@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -95,7 +96,33 @@ func consoleSettings(project string) (consoleRow, error) {
 		*config.Assistant
 		Avatar string `json:"avatar"`
 	}{cfg.Assistant, avatar}
-	return consoleRow{"assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks}, "roles": roleLists, "roles_inherited": consoleRolesInherited(data), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "telegram": telegram, "credits": consoleCredits(filepath.Dir(path), accounts), "judge": consoleRow{"key": readJudgeKey(project) != "", "enabled": judgeEnabled(project), "url": judgeConsoleHome}}, nil
+	return consoleRow{"assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks}, "cache": consoleRow{"claude_ttl": cfg.Cache.ClaudeTTL}, "roles": roleLists, "roles_inherited": consoleRolesInherited(data), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "telegram": telegram, "credits": consoleCredits(filepath.Dir(path), accounts), "judge": consoleRow{"key": readJudgeKey(project) != "", "enabled": judgeEnabled(project), "url": judgeConsoleHome}}, nil
+}
+
+// consoleCachePeriods are the accepted table periods, with the default (§18.11).
+var consoleCachePeriods = map[string]int{"": 7, "7": 7, "1": 1, "30": 30}
+
+// consoleCacheAPI lists the period's cache rows. Each row keeps the counts the
+// trigger stored, so a reason the API does not know still reaches the table.
+func consoleCacheAPI(ctx context.Context, s *store.Store, query url.Values) (consoleRow, error) {
+	period, ok := consoleCachePeriods[query.Get("days")]
+	if !ok || len(query["days"]) > 1 {
+		return nil, consoleInvalid("days must be 1, 7 or 30")
+	}
+	report, err := s.CacheStats(ctx, time.Now().AddDate(0, 0, -period))
+	if err != nil {
+		return nil, err
+	}
+	var since any
+	rows := make([]consoleRow, len(report.Rows))
+	for i, row := range report.Rows {
+		provider, ttl, _ := strings.Cut(row.ID, "/")
+		rows[i] = consoleRow{"provider": provider, "ttl": ttl, "counts": row.Counts}
+		if i == 0 {
+			since = report.Since
+		}
+	}
+	return consoleRow{"days": period, "since": since, "rows": rows}, nil
 }
 
 func consoleBudget(root string) consoleRow {

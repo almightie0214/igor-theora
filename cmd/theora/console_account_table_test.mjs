@@ -297,10 +297,11 @@ for(const percent of [99,100])for(const reset of ['2020-01-01','2099-01-01'])for
 run(`
  const settingsFetch=fetch, settingsPosts=[], settingsReplies=[], settingsReads=[], settingsTimers=new Map();let settingsTimerID=0,settingsTick=0;
  setTimeout=(fn,ms)=>{const id=++settingsTimerID;settingsTimers.set(id,{fn,at:settingsTick+ms});return id;};clearTimeout=id=>settingsTimers.delete(id);
- let settingsHold=false,settingsRelease,settingsStatus=200,settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease;
+ let settingsHold=false,settingsRelease,settingsStatus=200,settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease,cacheReads=[],cacheHold=false,cacheRelease,cacheFail=false;
+ const cacheServer={days:7,since:'2026-10-20T00:00:00Z',rows:[{provider:'claude',ttl:'1h',counts:{follows:4,prefix:1,target:0,gap_5_60:0,gap_60:0,unknown:0,hit_5_60:3}},{provider:'claude',ttl:'5m',counts:{follows:2,prefix:0,target:0,gap_5_60:1,gap_60:0,unknown:0,hit_5_60:0}}]};
  const target=(provider,model)=>({provider,model,effort:'high',service_tier:'default'});
  const settingsObjects={};
- const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],maestro:[target('codex','sol')],briefer:[target('codex','sol')],curator:[],retro:[]},roles_inherited:{maestro:'implementer',briefer:'maestro'}};
+ const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2},cache:{claude_ttl:'1h'},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],maestro:[target('codex','sol')],briefer:[target('codex','sol')],curator:[],retro:[]},roles_inherited:{maestro:'implementer',briefer:'maestro'}};
  const modelCatalog={codex:[{id:'sol',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'unknown',provider_tokens:0,context_tokens:0,listed:true},{id:'tabled',provider_tokens:0,context_tokens:1000000,listed:true},{id:'retired',provider_tokens:0,context_tokens:0,listed:false}],claude:[{id:'a',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]}],xai:[{id:'x',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','high']}],status:{codex:{ok:true},claude:{ok:false,error:'lookup failed'},xai:{ok:true}}};
  // /api/settings carries the saved selection and its stored capabilities, not the live lookup.
  settingsServer.models={codex:[{id:'sol',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'tabled',context_tokens:0,listed:true}],claude:[{id:'a',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]},{id:'retained',context_tokens:234567,listed:true,reasoning_efforts:['high','max'],service_tiers:[]}],xai:[{id:'x',context_tokens:100,listed:true,reasoning_efforts:['low','high']}]};
@@ -312,6 +313,7 @@ run(`
    settingsPosts.push({path:url.pathname,body:JSON.parse(options.body),keepalive:options.keepalive});
    if(settingsHold)await new Promise(resolve=>settingsRelease=resolve);
    const body=JSON.parse(options.body);let status=settingsStatus;
+   if(status===200&&url.pathname==='/settings/cache'){settingsServer.cache={claude_ttl:body.claude_ttl};}
    if(status===200&&url.pathname==='/settings/roles'){
     if(JSON.stringify(body.before)!==JSON.stringify(settingsServer.roles[body.role]))status=409;
     else {
@@ -330,6 +332,7 @@ run(`
   if(url.pathname==='/api/settings'){settingsReads.push(url.pathname+url.search);if(settingsReadHold)await new Promise(resolve=>settingsReadRelease=resolve);return reply(settingsServer);}
   if(url.pathname==='/api/settings/models'){modelsReads++;if(modelsHold)await new Promise(resolve=>modelsRelease=resolve);return reply(modelCatalog);}
   if(url.pathname==='/api/settings/budget')return reply({error:'fixture budget unavailable'});
+  if(url.pathname==='/api/settings/cache'){cacheReads.push(url.search);if(cacheHold)await new Promise(resolve=>cacheRelease=resolve);if(cacheFail)throw new Error('cache rows unavailable');return reply(cacheServer);}
   return settingsFetch(path,options);
  };
  state.settings=null;state.models=null;state.modelsRequested=false;
@@ -341,12 +344,50 @@ const advance=async(ms=500)=>{run(`settingsTick+=${ms}`);for(const [id,timer] of
 const role=name=>document.querySelector(`[data-role="${name}"]`), entries=name=>role(name).querySelectorAll('.role-entry');
 const first=()=>entries('implementer')[0], picks=entry=>entry.querySelectorAll('[data-pick]');
 const pick=(entry,key)=>{const option=picks(entry).find(n=>n.dataset.pick===key);assert.ok(option,'missing '+key);option.click();};
-await run('refresh(true)');await move('/settings/budget');assert.equal(run('modelsReads'),0);
+await run('refresh(true)');await move('/settings/execution');assert.equal(run('modelsReads'),0);
 assert.deepEqual(Array.from(run('settingsReads')),['/api/settings?profiles=1']);
 const limit=$('max-parallel-tasks');assert.equal(limit.value,'2');assert.equal(limit.getAttribute('required'),'');assert.equal($('limits-section').querySelector('[data-save="limits"]').getAttribute('role'),'status');
 limit.value='20';dispatch('input',{target:limit});await save();assert.deepEqual(sent(),[]);assert.match($('limits-section').querySelector('.model-error').textContent,/1~16/);
 run('settingsStatus=400');limit.value='3';dispatch('input',{target:limit});await save();assert.equal(sent().at(-1).body.max_parallel_tasks,3);assert.match($('limits-section').querySelector('.model-error').textContent,/test refusal/);
 run('state.saveDrafts.clear();state.saveQueue.clear();state.saveMarks.clear();settingsStatus=200');clearSent();
+// The cache card shows the file's time and the period table read on this visit only (§18.9).
+// A browser radio group unchecks its siblings; select one the same way here.
+const chooseTtl=value=>{for(const input of document.querySelectorAll('#cache-section [data-cache]'))input.checked=input.value===value;dispatch('change',{target:document.querySelector(`#cache-section [data-cache][value="${value}"]`)});};
+assert.equal(document.querySelector('#cache-section [data-cache]:checked').value,'1h');
+assert.deepEqual(Array.from(run('cacheReads')),['?days=7']);
+assert.deepEqual(Array.from(document.querySelectorAll('#cache-section [data-cache-report] tbody tr')).map(r=>r.dataset.cacheRow),['claude/1h','claude/5m']);
+assert.match(document.querySelector('[data-cache-row="claude/1h"]').textContent,/Claude 1시간/);
+const cells=row=>Array.from(document.querySelectorAll(`[data-cache-row="${row}"] td`)).map(n=>n.textContent);
+assert.equal(cells('claude/1h').length,9);
+assert.equal(cells('claude/1h')[0],'Claude 1시간');assert.equal(cells('claude/1h')[1],'4');assert.equal(cells('claude/1h')[2],'1 (25%)');
+assert.equal(cells('claude/5m')[2],'1 (50%)');
+const reasonCells=row=>cells(row).slice(3,8);
+assert.deepEqual(reasonCells('claude/1h'),['1','0','0','0','0']);
+assert.deepEqual(reasonCells('claude/5m'),['0','0','1','0','0']);
+assert.match(document.querySelector('#cache-section [data-cache-report] small').textContent,/집계 시작/);
+// A chosen time autosaves through the shared queue and clears the draft on success.
+chooseTtl('5m');await save();
+assert.equal(sent().at(-1).path,'/settings/cache');assert.equal(sent().at(-1).body.claude_ttl,'5m');
+assert.equal(run('state.saveDrafts.has("cache")'),false);assert.equal(document.querySelector('#cache-section [data-cache]:checked').value,'5m');
+// A refused save keeps the choice, shows the error on the card and offers a retry.
+run('settingsStatus=400');chooseTtl('1h');await save();
+assert.equal(document.querySelector('#cache-section [data-cache]:checked').value,'1h');assert.match(document.querySelector('#cache-section .model-error').textContent,/test refusal/);
+run('settingsStatus=200');clearSent();
+// Changing the period reads once for the new period and keeps rows for it.
+const daysSelect=document.querySelector('[data-cache-days]');daysSelect.value='30';dispatch('change',{target:daysSelect});await flush();
+assert.deepEqual(Array.from(run('cacheReads')),['?days=7','?days=30']);assert.equal(run('state.cacheDays'),'30');
+assert.deepEqual(Array.from(document.querySelectorAll('[data-cache-days] option')).map(n=>[n.getAttribute('value'),n.hasAttribute('selected')]),[['1',false],['7',false],['30',true]]);
+// Leaving the tab forgets the visit so returning reads again instead of showing a stale table.
+await move('/settings/accounts');await move('/settings/execution');await flush();
+assert.deepEqual(Array.from(run('cacheReads')),['?days=7','?days=30','?days=30']);
+// A failed read is an error on the card, never an empty zero table.
+run(`cacheHold=true;cacheRelease=null`);daysSelect.value='1';dispatch('change',{target:daysSelect});await flush();
+run('cacheFail=true');await run('cacheHold=false;cacheRelease()');await flush();
+assert.match(document.querySelector('#cache-section [data-cache-report]').textContent,/cache rows unavailable/);assert.equal(document.querySelector('#cache-section [data-cache-report] table'),null);
+run('cacheFail=false');
+console.log('PASS execution cache card: file time selected, period read on tab open and change, reason counts with integer percent, autosave queue, refused save and failed read kept visible');
+// Clear this block's kept draft and mark so later queue assertions count only their own kind.
+run('state.saveDrafts.delete("cache");state.saveMarks.delete("cache");state.saveQueue.delete("cache")');
 await move('/settings/roles');assert.equal(run('modelsReads'),1);await advance();assert.deepEqual(sent(),[]);
 assert.equal(entries('reviewer')[0].querySelector('.fast-toggle').hidden,true);assert.equal(entries('reviewer')[0].querySelector('.toggle-state'),null);
 assert.equal(run('readRoles().reviewer[0].service_tier'),'priority','hidden Fast changed stored tier');

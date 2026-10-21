@@ -867,15 +867,40 @@ export function assistantSettings(a) {
  <div class="mcp-fields"><label>종류<select id="assistant-rule-kind"><option value="run">명령</option><option value="send">MCP 쓰기 도구</option></select></label><label id="assistant-command-field">명령<input id="assistant-rule-target" placeholder="git &quot;my file&quot; status"></label><label id="assistant-server-field" hidden>MCP 서버<select id="assistant-rule-server"></select></label><label id="assistant-tool-field" hidden>도구 이름<input id="assistant-rule-tool" list="assistant-tool-list"><datalist id="assistant-tool-list"></datalist></label><label id="assistant-outside-field">실행 방식<select id="assistant-rule-outside"><option value="false">일반 실행</option><option value="true">보호 상자 밖 실행 요청</option></select></label><label>어떻게<select id="assistant-rule-action"><option value="allow">바로 허락</option><option value="ask">매번 묻기</option><option value="deny">항상 막기</option></select></label></div>${actionButton('규칙 추가','assistant-rule-add')}
  <p>MCP 규칙은 쓰기 도구에만 적용됩니다. 맞는 규칙이 여러 개면 막기 &gt; 묻기 &gt; 허락 순입니다. 맞는 규칙이 없으면 판정을 거칩니다. 인터넷에서 내용을 받아오는 명령(curl 등)은 '바로 허락'하지 마세요.</p><p id="assistant-settings-notice" role="status"></p><p id="assistant-settings-error" class="model-error" role="alert"></p></section>`;
 }
+// cacheReasons are the break reasons in the API's row-count order (§18.9).
+export const cacheReasons=[['prefix','앞부분 변경'],['target','모델·계정 변경'],['gap_5_60','간격 5–60분'],['gap_60','간격 60분 이상'],['unknown','원인 불명']];
+// cacheReport lists each recorded row key with its break reasons (§18.9).
+export function cacheReport(report) {
+ if(report===null)return '<p role="status">불러오는 중…</p>';
+ if(report?.error)return `<p class="error-text" role="alert">${esc(report.error)}</p>`;
+ const rows=report?.rows||[];
+ if(!rows.length)return '<p class="muted">아직 기록이 없습니다</p>';
+ // The break total and its integer percentage both come from the same counts.
+ const breaks=row=>cacheReasons.reduce((sum,[key])=>sum+(row.counts?.[key]||0),0);
+ const count=(row,key)=>row.counts?.[key]||0;
+ const percent=row=>count(row,'follows')>0?Math.round(breaks(row)*100/count(row,'follows'))+'%':'—';
+ const head=`<tr><th>provider</th><th>이어진 응답</th><th>끊김</th>${cacheReasons.map(([,label])=>`<th>${label}</th>`).join('')}<th>5–60분 간격 적중</th></tr>`;
+ const body=rows.map(row=>`<tr data-cache-row="${esc(row.provider+(row.ttl?'/'+row.ttl:''))}"><td>${esc(providerName(row.provider)+(row.ttl?` ${esc(cacheTTLName(row.ttl))}`:''))}</td><td>${esc(count(row,'follows'))}</td><td>${esc(breaks(row))} (${percent(row)})</td>${cacheReasons.map(([key])=>`<td>${esc(count(row,key))}</td>`).join('')}<td>${esc(count(row,'hit_5_60'))}</td></tr>`).join('');
+ return `<div class="budget-table"><table><thead>${head}</thead><tbody>${body}</tbody></table></div><small>집계 시작 ${report.since?timeTag(report.since):'—'} · Claude 1시간 행의 ‘5–60분 간격 적중’은 5분이었다면 만료됐을 응답이고, Claude 5분 행의 ‘간격 5–60분’ 끊김은 1시간이었다면 만료 전이었을 응답입니다.</small>`;
+}
+const cacheTTLName=ttl=>ttl==='5m'?'5분':ttl==='1h'?'1시간':ttl;
+// cacheCard chooses the Claude cache time and shows the periods' continuity table.
+export function cacheCard(cache,days='7',report=null) {
+ const ttl=cache?.claude_ttl||'1h';
+ const radio=(value,label)=>`<label><input type="radio" name="cache-ttl" value="${value}" data-cache ${ttl===value?'checked':''}>${label}</label>`;
+ return `<section class="settings-section" id="cache-section"><div class="row"><h2>프롬프트 캐시</h2><small class="save-status" data-save="cache" role="status"></small></div><p>Claude 캐시 유지 시간입니다. 저장하면 다음 Claude 요청부터 씁니다. 쓰기 단가는 5분 1.25배·1시간 2배이고, 캐시를 읽으면 유지 시간이 다시 시작되므로 다음 요청이 5분 안에 오면 둘 다 적중합니다. Codex·xAI·Coral은 provider가 정합니다.</p><div class="row cache-ttl">${radio('5m','5분')}${radio('1h','1시간')}</div><p class="model-error" role="alert"></p><div class="row"><label>기간<select data-cache-days>${[['1','1일'],['7','7일'],['30','30일']].map(([value,label])=>`<option value="${value}" ${days===value?'selected':''}>${label}</option>`).join('')}</select></label></div><div data-cache-report>${cacheReport(report)}</div></section>`;
+}
 export function settings(data,tab) {
+ // An old or unknown tab address opens the account screen (§18.9).
+ const menus=[['accounts','Provider 계정'],['roles','Role·모델'],['execution','실행 설정'],['mcp','MCP'],['chat','대화'],['notify','알림'],['theme','테마']];
+ if(!menus.some(([key])=>key===tab))tab='accounts';
  let body='';
  if (tab==='accounts') body=accountGroups(data)+judgeKeyCard(data.judge);
  if (tab==='mcp') body='<section class="settings-section" id="mcp-section"><h2>MCP</h2><p role="status">서버를 읽는 중…</p></section>';
  if (tab==='chat') body=assistantSettings(data.assistant);
  if (tab==='roles') body=shownModelsCard(data.models,data.models_shown||[],data.roles,data.windowEdits||{},data.savedModels||{})+roleCards(data.roles,data.models,data.roles_inherited,data.accounts,data.models_shown);
  if (tab==='notify') body=`<div class="settings-section"><h2>Telegram</h2><p>@BotFather의 토큰을 확인한 뒤 봇에게 개인 메시지를 보내세요.</p><label>봇 토큰<input id="telegram-token" type="password" autocomplete="off" placeholder="Bot token"></label><div class="key-actions"><button type="button" data-action="key-cancel" data-input="telegram-token">취소</button><button type="button" data-action="telegram-token">저장</button></div><div id="telegram-state">${telegramState(data.telegram)}</div></div>`+retroCard(data.retro);
- if (tab==='budget') body=limitsCard(data.limits)+budgetCard(data.budget);
- const menus=[['accounts','Provider 계정'],['roles','Role·모델'],['budget','병렬 수·코드 예산'],['mcp','MCP'],['chat','대화'],['notify','알림'],['theme','테마']];
+ if (tab==='execution') body=limitsCard(data.limits)+cacheCard(data.cache,data.cacheDays,data.cacheReport)+budgetCard(data.budget);
  return `<div class="settings-layout"><nav class="settings-nav" aria-label="설정 메뉴">${menus.map(([key,title])=>`<a href="/settings/${key}" class="${tab===key?'active':''}">${title}</a>`).join('')}</nav><div class="settings-body"><div class="settings-heading"><div><h2>${menus.find(([key])=>key===tab)?.[1]||'Provider 계정'}</h2>${tab==='chat'?'':`<small class="mono">.theora/config/${tab==='mcp'?'mcp':'theora'}.json</small>`}${tab==='roles'?'<p>저장하면 실행 중인 엔진이 다음 run부터 씁니다. 진행 중인 run은 원래 모델로 끝납니다.</p>':''}</div></div>${body}</div></div>`;
 }
 
