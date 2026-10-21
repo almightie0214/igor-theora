@@ -47,6 +47,7 @@ UI의 쓰기는 [§18](18-console.md)의 등록된 POST 경로만 받는다. Hos
 | Claude | api.anthropic.com의 Messages·모델 목록·API 키 확인(`/v1/models?limit=1`)·구독 usage·프로필(`/api/oauth/profile`), platform.claude.com token·브라우저 성공 페이지, claude.com 브라우저 승인 |
 | xAI | api.x.ai Responses·모델 목록, auth.x.ai device/token, cli-chat-proxy.grok.com billing·프로필(`/v1/user?include=subscription`), accounts.x.ai 브라우저 승인 |
 | Coral | inference.coralbricks.ai Responses(`/v1/responses`)·모델 목록(`/v1/models`)·잔액(`/v1/quota`), Bearer API 키 |
+| Hive | api-cdn.thehive.ai Chat Completions(`/api/v3/chat/completions`)·모델 목록과 API 키 확인(`/api/v3/models`), Bearer API 키. 잔액 조회 없음 |
 | CLI UA 버전 | api.github.com의 releases/latest, §8.1의 로그인·계정별 첫 요청/24시간 검사 |
 | Telegram | telegram.json이 있을 때 api.telegram.org, §19의 polling·발송 |
 | GitHub issue 사본 | main에 upstream이 있을 때 그 remote의 git fetch·non-force push, 연결된 gh의 GitHub API |

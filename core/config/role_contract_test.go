@@ -29,6 +29,11 @@ func TestRoleConfiguration(t *testing.T) {
 				t.Fatal(r)
 			}
 		}},
+		{"hive", `"implementer":{"provider":"hive","model":"zai-org/glm-5.3-flash","effort":"high"}`, func(t *testing.T, r Roles) {
+			if r.Implementer.Provider != "hive" {
+				t.Fatal(r)
+			}
+		}},
 		{"inheritance", `"implementer":` + listJSON, func(t *testing.T, r Roles) {
 			entries := r.Implementer.Entries()
 			if len(entries) != 3 || entries[0].Provider != "xai" || entries[1].Provider != "codex" || entries[2].Provider != "claude" {

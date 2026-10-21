@@ -63,6 +63,23 @@ func CoralOptions() Options {
 	}
 }
 
+// HiveOptions uses Bearer API keys and the Chat Completions protocol.
+func HiveOptions() Options {
+	return Options{
+		URL:       "https://api-cdn.thehive.ai/api/v3/chat/completions",
+		ModelsURL: "https://api-cdn.thehive.ai/api/v3/models",
+		Encode:    completionsBody,
+		Decode:    decodeCompletions,
+		Headers:   func(string) map[string]string { return map[string]string{} },
+		Reject: func(status int, _ []byte, message string) error {
+			if status == http.StatusMethodNotAllowed {
+				return &ErrCreditExhausted{Status: status, Body: message}
+			}
+			return nil
+		},
+	}
+}
+
 func responseErrorCode(body []byte) string {
 	var payload struct {
 		Error struct {

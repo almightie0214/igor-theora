@@ -10,6 +10,7 @@ var providerPresets = map[string]func(*codex.Auth) codex.Options{
 	"claude": claude.Options,
 	"xai":    func(*codex.Auth) codex.Options { return codex.XAIOptions() },
 	"coral":  func(*codex.Auth) codex.Options { return codex.CoralOptions() },
+	"hive":   func(*codex.Auth) codex.Options { return codex.HiveOptions() },
 }
 
 func providerOptions(name string, auth *codex.Auth) codex.Options {

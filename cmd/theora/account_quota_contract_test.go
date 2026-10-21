@@ -233,6 +233,30 @@ func sendQuotaHeaders(w http.ResponseWriter, name string, first bool) {
 	}
 }
 
+func caseHiveKeyQuotaSkipped(t *testing.T) {
+	project, s := projectStore(t)
+	for _, name := range []string{"hive", "coral"} {
+		writeTestFile(t, authPath(project, name), fmt.Sprintf(`{"provider":%q,"api_key":"test-key-123456789012345"}`, name))
+	}
+	var calls []string
+	signals := &childSignals{project: project, store: s, ctx: context.Background(), wake: "invalid-test-address", now: func() time.Time { return time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC) }}
+	signals.query = func(_ context.Context, key string) (codex.Quota, error) {
+		calls = append(calls, key)
+		if key == "hive" {
+			return codex.Quota{}, codex.ErrQuotaUnsupported
+		}
+		return codex.Quota{Credits: "$34.14"}, nil
+	}
+	signals.refresh()
+	rows := quotaRowsByKey(t, s)
+	if !reflect.DeepEqual(calls, []string{"coral"}) || len(rows) != 1 || rows["coral"].Credits != "$34.14" {
+		t.Fatal(calls, rows)
+	}
+	if row, ok := rows["hive"]; ok {
+		t.Fatal("unqueryable Hive account left a quota row", row)
+	}
+}
+
 func caseCoralKeyQuota(t *testing.T) {
 	project, s := projectStore(t)
 	writeTestFile(t, authPath(project, "coral"), `{"provider":"coral","api_key":"cb_12345678901234567890"}`)
