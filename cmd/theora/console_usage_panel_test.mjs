@@ -14,7 +14,7 @@ for(const [name,want] of [['alpha@example.invalid','al***@example.invalid'],['a@
 for(const [value,want] of [[0,'0'],['0','0'],['62400.651','62,400'],[null,'—'],['','—'],['unlimited','unlimited']])assert.equal(V.quotaCredits(value),want);
 for(const at of [new Date(now-1).toISOString(),new Date(now).toISOString(),'',null,'0001-01-01T00:00:00Z','bad']) {
  const html=V.quotaWindows({windows:[{label:'5h',used_percent:12.8,resets_at:at}]},now);
- assert.match(html,/갱신 대기/);assert.match(html,/<span>—<\/span>/);assert.doesNotMatch(html,/리셋 지남|10\/15/);
+ assert.match(html,/갱신 대기/);assert.doesNotMatch(html,/리셋 지남|10\/15/);
 }
 const fresh=V.quotaWindows({windows:[{label:'5h',used_percent:12.8,resets_at:future}]},now);
 assert.ok(fresh.includes('data-tip="2026-10-16 00:12 KST"'));assert.ok(fresh.includes('tabindex="0"'));assert.ok(fresh.includes('datetime="'+future+'"'));
@@ -97,25 +97,28 @@ list().scrollTop=47;const second=list().children.find(n=>n.dataset.quota==='code
 key(second,'Enter');assert.equal(state.quota,'codex-2');assert.equal(document.activeElement.dataset.quota,'codex-2');assert.equal(list().scrollTop,47);
 key(document.activeElement,' ');assert.equal(posts.length,1);assert.ok(menu().open);
 await toggle(false);await toggle(true);assert.equal(posts.length,1);
-apiRows[0].observed_at=new Date(++tick).toISOString();await receive();assert.equal(state.quotaPending,0);assert.equal(timers.size,0);
-await toggle(false);await toggle(true);assert.equal(posts.length,2);
+apiRows[0].observed_at=new Date(++tick).toISOString();await receive();assert.equal(state.quotaPending,0);assert.equal(timers.size,1);assert.ok(timers.has(state.quotaResetTimer));
+// The earliest future reset schedules one refresh even while the panel is closed; new data reschedules once.
+await toggle(false);timers.get(state.quotaResetTimer)();assert.equal(posts.length,2);assert.ok(state.quotaPending);
+apiRows[0].observed_at=new Date(++tick).toISOString();await receive();assert.equal(state.quotaPending,0);assert.equal(timers.size,1);
+await toggle(false);await toggle(true);assert.equal(posts.length,3);
 // New data replaces a stale reset; no label-based estimate is invented.
 apiRows[0].windows[0].resets_at='2000-01-01T00:00:00Z';apiRows[0].observed_at=new Date(++tick).toISOString();await receive();assert.match(list().innerHTML,/갱신 대기/);
 apiRows[0].windows[0].resets_at=new Date(tick+3600000).toISOString();apiRows[0].observed_at=new Date(++tick).toISOString();await receive();assert.doesNotMatch(list().innerHTML,/갱신 대기/);
 assert.equal(reads.filter(path=>path==='/api/snapshot').length,0);assert.ok(reads.filter(path=>path==='/api/quotas').length>0);
 console.log('PASS events: grouping/rank, masked summary, Enter/Space, stable details, scroll/focus, one POST/open, pending dedup, completion/reopen, new reset');
 // Failure and timeout both release the wait and allow the next opening.
-nextPost=()=>Promise.reject(new Error('test failure'));await toggle(false);await toggle(true);assert.equal(posts.length,3);assert.equal(state.quotaPending,0);assert.match(list().innerHTML,/조회 실패/);assert.deepEqual(notices,['test failure']);
-nextPost=()=>Promise.resolve({});await toggle(false);await toggle(true);assert.equal(posts.length,4);
+nextPost=()=>Promise.reject(new Error('test failure'));await toggle(false);await toggle(true);assert.equal(posts.length,4);assert.equal(state.quotaPending,0);assert.match(list().innerHTML,/조회 실패/);assert.deepEqual(notices,['test failure']);
+nextPost=()=>Promise.resolve({});await toggle(false);await toggle(true);assert.equal(posts.length,5);
 const expire=timers.get(state.quotaTimer);expire();assert.equal(state.quotaPending,0);assert.match(list().innerHTML,/조회 시간 초과/);
-await toggle(false);await toggle(true);assert.equal(posts.length,5);
+await toggle(false);await toggle(true);assert.equal(posts.length,6);
 // A late failure from an expired POST must not clear a newer opening's wait.
 apiRows[0].observed_at=new Date(++tick).toISOString();await receive();
-let rejectOld;nextPost=()=>new Promise((_,reject)=>{rejectOld=reject;});await toggle(false);await toggle(true);assert.equal(posts.length,6);
+let rejectOld;nextPost=()=>new Promise((_,reject)=>{rejectOld=reject;});await toggle(false);await toggle(true);assert.equal(posts.length,7);
 tick+=30000;timers.get(state.quotaTimer)();
-nextPost=()=>Promise.resolve({});await toggle(false);await toggle(true);assert.equal(posts.length,7);
+nextPost=()=>Promise.resolve({});await toggle(false);await toggle(true);assert.equal(posts.length,8);
 const latest=state.quotaPending;rejectOld(new Error('late failure'));await flush();assert.equal(state.quotaPending,latest);assert.ok(latest);assert.match(list().innerHTML,/조회 중…/);
-apiSnapshot.engine.state='stopped';await receive();await toggle(false);await toggle(true);assert.equal(posts.length,7);assert.match(list().innerHTML,/엔진 정지/);
+apiSnapshot.engine.state='stopped';await receive();await toggle(false);await toggle(true);assert.equal(posts.length,8);assert.match(list().innerHTML,/엔진 정지/);
 state.quotas[0].connected=false;state.quotas[0].state='rejected';state.quotas[0].reason='denied';state.quotas[0].error='failed';draw();
 assert.match(list().innerHTML,/연결 안 됨/);assert.match(list().innerHTML,/계정 연결 설정/);assert.match(list().innerHTML,/거부됨/);assert.match(list().innerHTML,/마지막 확인/);assert.match(list().innerHTML,/data-tip="failed"/);
 state.quotas[0].state='exhausted';draw();assert.match(list().innerHTML,/한도 소진/);
@@ -147,7 +150,7 @@ for(const name of ['팀 별칭','codex-3']) {
  assert.ok(list().innerHTML.includes(`<strong class="quota-name">2. ${name}</strong>`));
  assert.ok(summary.innerHTML.includes(`Codex · ${name}`));assert.equal(apiRows[0].name,name);
 }
-assert.equal(posts.length,7);assert.equal(JSON.stringify(rows),originalRows);
+assert.equal(posts.length,8);assert.equal(JSON.stringify(rows),originalRows);
 console.log('PASS unnamed accounts: connected/disconnected API key-name, empty/null name, neutral row/summary/accessibility text, aliases and server identifiers unchanged');
 assert.match(V.quotaCells({connected:true,windows:[]}),/한도 정보 없음/);
 const choices=[{key:'codex-2',provider:'codex',connected:false},{key:'codex-3',provider:'codex',connected:true,state:'active'},{key:'claude',provider:'claude'}];
@@ -190,7 +193,7 @@ await receive();assert.ok(state.quotaPending,'Coral-only wait ended without obse
 await toggle(false);await toggle(true);assert.equal(posts.length,priorPosts+1);
 for(const render of [V.quotaCells,q=>V.quotaDetails(q,'coral')])assert.match(render(apiRows[0]),/API 크레딧/);
 apiRows[0].observed_at=new Date(++tick).toISOString();apiRows[0].credits='$34.14';await receive();
-assert.equal(state.quotaPending,0);assert.match(list().innerHTML,/잔액 \$34\.14/);
+assert.equal(state.quotaPending,0);assert.match(list().innerHTML,/잔액 \$34\.14/);assert.match(menu().querySelector('summary').innerHTML,/잔액 \$34\.14/);
 for(const render of [V.quotaCells,q=>V.quotaDetails(q,'coral')])assert.match(render(apiRows[0]),/잔액 \$34\.14/);
 await toggle(false);await toggle(true);assert.ok(state.quotaPending);
 apiRows[0].error='quota unavailable';apiRows[0].error_at=new Date(++tick).toISOString();await receive();
