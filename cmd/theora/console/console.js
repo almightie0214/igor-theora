@@ -6,7 +6,7 @@ import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
 const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),modelsPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
 V.setProviderSource(() => state.snapshot?.providers || []);
-Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneSort:'completed',doneDir:'desc',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
+Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
 let addressKey=location.href, detailAddress='', readID=0, retiredReads=[];
 const liveReads=new Map();
@@ -31,7 +31,6 @@ function listPath(path=screen==='done'?'/done':'/tasks') {
  return path+'?'+q;
 }
 const doneView=value=>['tasks','done'].includes(value)?'tasks':'goals';
-const doneDirection=column=>['goal','task'].includes(column)?'asc':'desc';
 function boardAddress(path) {
  const url=new URL(path,location.href);
  const done=url.pathname==='/done' || url.pathname.startsWith('/task/') && url.searchParams.get('from')==='done';
@@ -856,23 +855,27 @@ function quotas() {
  if(focusKey){const card=[...$('quota-list').querySelectorAll('[data-quota]')].find(card=>card.dataset.quota===focusKey);(focusLink?card?.querySelector('a'):card)?.focus({preventScroll:true});}
  $('quota-list').scrollTop=scrollTop;
 }
+// Every table starts in its default order: the empty order is distinct from choosing that column.
 function resetTables() {
  state.runningChip='';
- state.tableOrders={board:{sort:'id',dir:'asc',filters:{goal:new Map()}},goals:{sort:'id',dir:'asc',filters:{status:new Map()}},done:{filters:{goal:new Map()}}};
- state.doneSort='completed';state.doneDir='desc';
+ state.tableOrders={board:{sort:'',dir:'',filters:{goal:new Map()}},goals:{sort:'',dir:'',filters:{status:new Map()}},done:{sort:'',dir:'',filters:{goal:new Map()}}};
+ T.resetOrders();
 }
 resetTables();
 const boardScreen=()=>state.boardView==='goals'?'goals':'board';
 const boardOrder=()=>state.tableOrders[boardScreen()];
 const columnOrder=()=>screen==='done'?state.tableOrders.done:boardOrder();
+// The server's own default order for 작업 이력 is what the empty order shows.
+const doneQuery=()=>{const order=state.tableOrders.done;return {sort:order.sort||'completed',dir:order.dir||'desc'};};
 const columnValue=(t,column)=>column==='goal'?V.goalKey(t):V.taskStatus(t);
 const columnLabel=(t,column,value)=>column==='goal'?V.goalLabel({id:t.goal,seq:t.goal_seq,title:t.goal_title},true):V.statusName(value);
 const hasColumnFilter=()=>Object.values(boardOrder().filters).some(values=>values.size);
 const columnMatches=(t,except='')=>Object.entries(boardOrder().filters).every(([column,values])=>column===except || !values.size || values.has(columnValue(t,column)));
+// The default board order is the ID order, and a chosen column reverses only when it asks to.
 function compareTasks(a,b) {
  const {sort,dir}=boardOrder();
  const n=sort==='task'?(a.title||'').localeCompare(b.title||'','ko'):sort==='goal'?(a.goal_seq||0)-(b.goal_seq||0):sort==='status'?V.taskStatuses.indexOf(V.taskStatus(a))-V.taskStatuses.indexOf(V.taskStatus(b)):a.seq-b.seq;
- return (dir==='asc'?n:-n)||a.seq-b.seq;
+ return (sort && dir==='desc'?-n:n)||a.seq-b.seq;
 }
 function paintBoardHead() {
  const table=document.querySelector('[data-table="'+boardScreen()+'"]');if(!table)return;
@@ -996,7 +999,7 @@ function doneTools() {
  }
 }
 function paintDone() {
- const root=$('content'), html=V.doneTable(state.browse,state.doneOpen,{sort:state.doneSort,dir:state.doneDir,filters:state.tableOrders.done.filters},!!state.query||!!state.tableOrders.done.filters.goal.size);
+ const root=$('content'), html=V.doneTable(state.browse,state.doneOpen,state.tableOrders.done,!!state.query||!!state.tableOrders.done.filters.goal.size);
  if(!$('prev') || html!==state.doneHTML) {
   const focused=document.activeElement?.closest('[data-done-goal]')||document.activeElement, focus=state.doneFocus||(['doneGoal','sort','columnFilter','size','task'].map(key=>[key,focused?.dataset[key]]).find(([,value])=>value)), left=root.querySelector('.table-scroll')?.scrollLeft||0;
   root.innerHTML=html;state.doneHTML=html;state.doneFocus=null;
@@ -1178,7 +1181,7 @@ async function view(serial,redraw=false) {
   paintProjects();paintPagePanel();return;
  }
  if (screen==='done') {
-  const query=new URLSearchParams({project:state.project,q:state.query,view:state.doneView,sort:state.doneSort,dir:state.doneDir,page:String(state.page)});
+  const order=doneQuery(), query=new URLSearchParams({project:state.project,q:state.query,view:state.doneView,sort:order.sort,dir:order.dir,page:String(state.page)});
   for(const value of state.tableOrders.done.filters.goal.keys())query.append('goal',value);
   const data=await get('/api/project-done?'+query);
   if (serial!==state.serial) return;
@@ -2624,7 +2627,7 @@ const tableSizing=T.bindSizing(document,()=>{
  if(screen==='settings'){if(state.tablePending){state.tablePending=false;refresh(true).catch(fail);}return;}
  if(screen!=='done')return;
  if(state.tablePending){state.tablePending=false;view(state.serial).catch(fail);}
- else if(state.browse)state.doneHTML=V.doneTable(state.browse,state.doneOpen,{sort:state.doneSort,dir:state.doneDir,filters:state.tableOrders.done.filters},!!state.query||!!state.tableOrders.done.filters.goal.size);
+ else if(state.browse)state.doneHTML=V.doneTable(state.browse,state.doneOpen,state.tableOrders.done,!!state.query||!!state.tableOrders.done.filters.goal.size);
 });
 document.addEventListener('click',event=>{
  const column=event.target.closest?.('[data-column-filter]');
@@ -2660,8 +2663,8 @@ document.addEventListener('click',event=>{
  const sort=event.target.closest('[data-sort]');
  if(sort){
   const col=sort.dataset.sort;
-  if(screen==='tasks'){const order=boardOrder();order.dir=order.sort===col && order.dir==='asc'?'desc':'asc';order.sort=col;board();return;}
-  state.doneDir=state.doneSort===col?(state.doneDir==='asc'?'desc':'asc'):doneDirection(col);state.doneSort=col;state.page=1;state.doneFocus=['sort',col];home=listPath('/done');address(state.selected?taskAddress(state.selected):home);view(++state.serial).catch(fail);return;
+  if(screen==='tasks'){state.tableOrders[boardScreen()]=T.nextOrder(boardOrder(),col,boardScreen());board();return;}
+  state.tableOrders.done=T.nextOrder(state.tableOrders.done,col,'done');state.page=1;state.doneFocus=['sort',col];home=listPath('/done');address(state.selected?taskAddress(state.selected):home);view(++state.serial).catch(fail);return;
  }
  const doneView=event.target.closest('[data-done-view]');
  if(doneView){state.doneView=doneView.dataset.doneView;state.page=1;navigate(listPath('/done'));return;}
