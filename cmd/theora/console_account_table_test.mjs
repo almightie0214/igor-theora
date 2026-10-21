@@ -567,6 +567,72 @@ run('modelsHold=false;modelsRelease()');await flush();assert.equal(run('modelsRe
 assert.match($('shown-models').querySelector('[data-shown="codex:new-id"]').closest('label').textContent,/새 모델/);assert.ok(!picks(first()).some(n=>n.dataset.pick==='codex:new-id'));
 run('state.settings.models_shown=[];fillModelChoices()');assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:new-id'));assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:unknown'));
 box.innerHTML=V.shownModelsCard({},[],{});assert.match(box.textContent,/목록 받는 중/);
+// The shown list is one searched column: the field narrows the rows, a provider group without a
+// match hides, the group head counts the picks, and a list with no match says so (§5.10, §18.9).
+{
+ const menuOf=root=>root.querySelector('[data-shown-search]').parent, searchOf=root=>root.querySelector('[data-shown-search]');
+ const hiddenAbove=node=>{for(let n=node;n;n=n.parentElement)if(n.hidden)return true;return false;};
+ const shownKeys=root=>[...menuOf(root).querySelectorAll('[data-shown]')].filter(box=>!hiddenAbove(box)).map(box=>box.dataset.shown);
+ const providerOf=box=>box.closest('[aria-label]').getAttribute('aria-label');
+ const shownProviders=root=>[...new Set([...menuOf(root).querySelectorAll('[data-shown]')].filter(box=>!hiddenAbove(box)).map(providerOf))];
+ const groupLabels=root=>menuOf(root).querySelectorAll('[role=group][aria-label]').filter(group=>!group.hidden).map(group=>group.getAttribute('aria-label'));
+ const emptyNote=root=>[...menuOf(root).querySelectorAll('*')].find(node=>!node.children.length && node.textContent==='일치하는 모델 없음' && !hiddenAbove(node))||null;
+ const typeIn=async(root,text)=>{const field=searchOf(root);field.focus();field.value=text;dispatch('input',{target:field});await flush();};
+ box.innerHTML=V.shownModelsCard({codex:[{id:'sol'},{id:'extra'},{id:'other'}]},['codex:sol'],{implementer:[{provider:'codex',model:'extra'}]});
+ assert.equal(searchOf(box).getAttribute('aria-label'),'모델 찾기','the field names what it finds');
+ const extraBox=menuOf(box).querySelector('[data-shown="codex:extra"]'), extraRow=extraBox.closest('label');
+ assert.match(extraBox.closest('[aria-label]').textContent,/2 \/ 3/,'a group head counts the chosen models of its whole list');
+ assert.match(extraRow.textContent,/사용 중/,'a model a role uses says so');
+ assert.equal(extraBox.disabled,true,'a role model stays chosen');
+ assert.ok([...extraRow.querySelectorAll('[title]')].some(node=>node.getAttribute('title')==='extra'),'a clipped model id keeps its whole name in the title');
+ menuOf(box).hidden=false; // an open list, as the toggle would draw it
+ await typeIn(box,'');
+ assert.deepEqual(groupLabels(box),['Codex','Claude','xAI','Coral'],'an empty search hides no group, so a provider still loading shows its note');
+ await typeIn(box,'OTH');
+ assert.deepEqual(shownKeys(box),['codex:other'],'the search ignores letter case and keeps partial matches only');
+ assert.deepEqual(shownProviders(box),['Codex'],'a group without a match hides');
+ await typeIn(box,'nope');
+ assert.deepEqual(shownKeys(box),[]);
+ assert.ok(emptyNote(box),'a list with no match says so');
+ assert.deepEqual(shownProviders(box),[],'every group without a match hides');
+ await typeIn(box,'');
+ assert.equal(emptyNote(box),null,'clearing the search restores the whole list');
+ assert.deepEqual(shownKeys(box),['codex:sol','codex:extra','codex:other']);
+ assert.deepEqual(groupLabels(box),['Codex','Claude','xAI','Coral']);
+}
+// In the open card a repaint keeps the typed search, what it hid and the caret; closing the list
+// empties it, so a reopened list shows every model again. Arrows walk only the visible rows.
+{
+ const card=()=>$('shown-models'), menu=()=>card().querySelector('[data-shown-search]').parent, search=()=>menu().querySelector('[data-shown-search]');
+ const hiddenAbove=node=>{for(let n=node;n;n=n.parentElement)if(n.hidden)return true;return false;};
+ const shownKeys=()=>[...menu().querySelectorAll('[data-shown]')].filter(box=>!hiddenAbove(box)).map(box=>box.dataset.shown);
+ if(menu().hidden)card().querySelector('.shown-toggle').click();
+ const field=search();field.focus();field.value='n';dispatch('input',{target:field});
+ assert.deepEqual(shownKeys(),['codex:unknown','codex:new-id','claude:retained'],'the search leaves one row per matching provider');
+ let prevented=false;dispatch('keydown',{target:field,key:'Home',preventDefault(){prevented=true;}});
+ assert.equal(prevented,false,'Home in the search field moved the caret instead of the list');
+ assert.equal(document.activeElement,field);
+ dispatch('keydown',{target:field,key:'ArrowDown'});
+ assert.equal(document.activeElement.dataset.shown,'codex:unknown','the first arrow stop is the first visible row');
+ dispatch('keydown',{target:document.activeElement,key:'ArrowDown'});
+ assert.equal(document.activeElement.dataset.shown,'codex:new-id','the arrows skipped the rows the search hid');
+ dispatch('keydown',{target:document.activeElement,key:'ArrowDown'});
+ assert.equal(document.activeElement.dataset.shown,'claude:retained','the arrows reach the next provider\'s match');
+ dispatch('keydown',{target:document.activeElement,key:'ArrowDown'});
+ assert.equal(document.activeElement.dataset.shown,'codex:unknown','the arrows wrap around the visible rows');
+ search().focus();
+ run('fillModelChoices()');
+ assert.equal(search().value,'n','a repaint dropped the typed search');
+ assert.deepEqual(shownKeys(),['codex:unknown','codex:new-id','claude:retained'],'a repaint showed rows the search hides');
+ assert.equal(document.activeElement,search(),'a repaint dropped the caret');
+ dispatch('keydown',{target:document.activeElement,key:'Escape'});
+ assert.equal(menu().hidden,true);
+ assert.equal(search().value,'','a closed list keeps no search');
+ card().querySelector('.shown-toggle').click();
+ assert.equal(search().value,'','a reopened list starts with no search');
+ assert.ok(shownKeys().includes('codex:sol') && shownKeys().includes('codex:tabled'),'a reopened list shows the rows the old search hid');
+ dispatch('keydown',{target:document.activeElement,key:'Escape'});
+}
 // Window input lives on the used-model list: only a successful lookup that gave no window (§18.9).
 run(`state.settings.models_shown=['codex:sol','codex:extra','claude:a','xai:x','claude:retained'];fillModelChoices();`);
 const shownCard=()=>$('shown-models'), windowField=key=>shownCard().querySelector(`[data-window="${key}"]`);

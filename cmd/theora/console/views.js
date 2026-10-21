@@ -711,20 +711,24 @@ export function modelMenu(name,value,models,shown=[],configured=new Set(),index=
 }
 export function shownModelsCard(models,shown,roles,windowEdits={},saved={},newModels=new Set(),busy=false) {
  const configured=configuredModels(roles);
+ // The list opens under a search field; every model is one row and its group head counts the picks (§18.9).
  const groups=providerIDs().map(provider=>{
   const items=models[provider]||[], status=models.status?.[provider];
   const note=!status?'목록 받는 중…':!status.ok?'목록을 받지 못함 · 설정값만':!items.length?'이 provider의 모델 없음':'';
-  return `<div class="shown-group"><strong>${providerName(provider)}</strong> <small title="${esc(status?.error||'')}">${note}</small><div>${items.map(m=>{
+  let picked=0;
+  const rows=items.map(m=>{
    const key=provider+':'+m.id, used=configured.has(key), checked=shown.includes(key)||used;
+   if(checked)picked++;
    // Only a successful lookup that gave no window leaves the number to the user (§18.9).
    const edit=windowEdits[key], savedWindow=Number((saved[provider]||[]).find(s=>s.id===m.id)?.context_tokens||0);
    const value=edit===undefined?savedWindow:edit;
    const field=status?.ok && !m.capability_lookup_failed && Number(m.provider_tokens||0)===0 && checked
     ?`<label class="shown-window"><input type="number" min="0" data-window="${esc(key)}" aria-label="${esc(m.id)} 컨텍스트 창 (토큰)" value="${value>0?value:''}" placeholder="${m.context_tokens>0?m.context_tokens:''}"><small>창</small></label>`:'';
-   return `<div class="shown-item"><label title="${used?'역할에 설정됨':''}"><input type="checkbox" data-shown="${esc(key)}" ${checked?'checked':''} ${used?'disabled':''}>${esc(m.id)}${newModels.has(key)?'<span class="badge">새 모델</span>':''}</label>${field}</div>`;
-  }).join('')}</div></div>`;
+   return `<div class="menu-item" data-shown-id="${esc(m.id)}"><label class="shown-check" title="${used?'역할에 설정됨':''}"><input type="checkbox" data-shown="${esc(key)}" ${checked?'checked':''} ${used?'disabled':''}><span class="shown-name" title="${esc(m.id)}">${esc(m.id)}</span>${newModels.has(key)?'<span class="badge">새 모델</span>':''}${used?'<small class="shown-used">사용 중</small>':''}</label>${field}</div>`;
+  }).join('');
+  return `<div class="shown-group" role="group" aria-label="${providerName(provider)}"><div class="menu-head"><strong>${providerName(provider)}</strong><small class="menu-note" title="${esc(status?.error||'')}">${note}</small><small>${picked} / ${items.length}</small></div>${rows}</div>`;
  }).join('');
- return `<section class="settings-section shown-models" id="shown-models"><div class="row"><h2>사용 모델</h2>${actionButton(busy?'갱신 중…':'새 모델 갱신','models-refresh',busy?'disabled':'')}</div><p>역할에서 선택할 모델을 고릅니다. 이미 사용 중인 모델은 목록에 남습니다.</p><div class="row"><div class="shown-pick"><button type="button" class="shown-toggle" aria-haspopup="true" aria-expanded="false">사용 모델 · ${shown.length}개 ${icons.down}</button><div class="shown-menu" role="group" aria-label="사용 모델" hidden>${groups}</div></div><small class="save-status" data-save="models" role="status"></small></div><p class="model-error"></p></section>`;
+ return `<section class="settings-section shown-models" id="shown-models"><div class="row"><h2>사용 모델</h2>${actionButton(busy?'갱신 중…':'새 모델 갱신','models-refresh',busy?'disabled':'')}</div><p>역할에서 선택할 모델을 고릅니다. 이미 사용 중인 모델은 목록에 남습니다.</p><div class="row"><div class="shown-pick"><button type="button" class="shown-toggle" aria-haspopup="true" aria-expanded="false">사용 모델 · ${shown.length}개 ${icons.down}</button><div class="shown-menu" role="group" aria-label="사용 모델" hidden><input type="search" class="menu-search" data-shown-search aria-label="모델 찾기" placeholder="모델 찾기">${groups}<p class="menu-empty" data-shown-empty hidden>일치하는 모델 없음</p></div></div><small class="save-status" data-save="models" role="status"></small></div><p class="model-error"></p></section>`;
 }
 export const effortOrder=['none','low','medium','high','xhigh','max'];
 export const modelLevels=c=>effortOrder.filter(e=>c.reasoning_efforts?.includes(e));

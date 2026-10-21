@@ -1326,13 +1326,15 @@ function paintShownModels() {
  if(state.dragging){state.modelsPaint=true;return;}
  const card=$('shown-models');
  if(!card)return;
- // The open panel and the focused control survive a repaint; a typed window lives in windowEdits.
- const open=!card.querySelector('.shown-menu').hidden, focus=document.activeElement;
- const selector=card.contains(focus)?(focus.dataset.shown?`[data-shown="${CSS.escape(focus.dataset.shown)}"]`:focus.dataset.window?`[data-window="${CSS.escape(focus.dataset.window)}"]`:focus.dataset.action?`[data-action="${focus.dataset.action}"]`:'.shown-toggle'):focus===document.body?state.shownFocus||'':'';
+ // The open panel, the typed search and the focused control survive a repaint; a typed window lives in windowEdits.
+ const open=!card.querySelector('.shown-menu').hidden, search=card.querySelector('[data-shown-search]')?.value||'', focus=document.activeElement;
+ const selector=card.contains(focus)?(focus.matches('[data-shown-search]')?'[data-shown-search]':focus.dataset.shown?`[data-shown="${CSS.escape(focus.dataset.shown)}"]`:focus.dataset.window?`[data-window="${CSS.escape(focus.dataset.window)}"]`:focus.dataset.action?`[data-action="${focus.dataset.action}"]`:'.shown-toggle'):focus===document.body?state.shownFocus||'':'';
  card.outerHTML=V.shownModelsCard(state.settings.models,state.settings.models_shown||[],readRoles(),Object.fromEntries(state.windowEdits),state.settings.savedModels,state.newModels,state.modelsBusy);
  paintSaveMarks();
  const next=$('shown-models');
  if(open)openMenu(next.querySelector('.shown-toggle'),false);
+ // The open list keeps its typed search and what it hid.
+ if(open && search){const field=next.querySelector('[data-shown-search]');field.value=search;filterShownModels(next.querySelector('.shown-menu'));}
  const target=selector?next.querySelector(selector):null;
  state.shownFocus=target&&target.disabled?selector:'';
  if(target&&!target.disabled)target.focus();
@@ -1384,7 +1386,31 @@ function toggleFast(button) {
  if(!button.closest('.compare-arm'))roleChanged(button.closest('.role').dataset.role,Number(button.closest('.role-entry').dataset.index));
 }
 function closeMenus(except=null) {
- for(const menu of document.querySelectorAll('.model-menu,.shown-menu'))if(menu!==except && !menu.hidden){menu.hidden=true;menu.previousElementSibling.setAttribute('aria-expanded','false');}
+ for(const menu of document.querySelectorAll('.model-menu,.shown-menu'))if(menu!==except && !menu.hidden){
+  menu.hidden=true;menu.previousElementSibling.setAttribute('aria-expanded','false');
+  // A reopened list starts with an empty search, not the last one's text (§5.10).
+  const search=menu.querySelector('[data-shown-search]');
+  if(search){search.value='';filterShownModels(menu);}
+ }
+}
+// The search hides rows whose model id does not contain the text, and a group with no row left;
+// the shared arrow keys then walk the visible rows only (§5.10).
+function filterShownModels(menu) {
+ if(!menu)return;
+ const text=(menu.querySelector('[data-shown-search]')?.value||'').trim().toLowerCase();
+ let left=0;
+ for(const group of menu.querySelectorAll('.shown-group')){
+  let visible=0;
+  for(const row of group.querySelectorAll('[data-shown-id]')){
+   const hit=!text||String(row.dataset.shownId||'').toLowerCase().includes(text);
+   row.hidden=!hit;if(hit)visible++;
+  }
+  // A provider group hides only while a search leaves it no row; an empty search keeps every group,
+  // so a provider still loading still shows its head and note (§18.9).
+  group.hidden=Boolean(text) && !visible;left+=visible;
+ }
+ const empty=menu.querySelector('[data-shown-empty]');
+ if(empty)empty.hidden=!(text && !left);
 }
 function openMenu(button,focus=true) {
  const menu=button.nextElementSibling;
@@ -1395,7 +1421,8 @@ function openMenu(button,focus=true) {
 function toggleMenu(button) {
  if(button.nextElementSibling.hidden)openMenu(button);else closeMenus();
 }
-const menuItems=menu=>[...menu.querySelectorAll('button:not(:disabled),input:not(:disabled)')];
+const revealed=node=>{for(let n=node;n;n=n.parentElement)if(n.hidden)return false;return true;};
+const menuItems=menu=>[...menu.querySelectorAll('button:not(:disabled),input:not(:disabled)')].filter(node=>!node.matches('[data-shown-search]') && revealed(node));
 function moveMenuFocus(menu,step) {
  const items=menuItems(menu), at=items.indexOf(document.activeElement);
  items[at<0?(step>0?0:items.length-1):(at+step+items.length)%items.length]?.focus();
@@ -1406,7 +1433,7 @@ function menuKey(event) {
  if(event.key==='ArrowDown' && event.target.matches('.model-name,.shown-toggle')){event.preventDefault();openMenu(event.target);return;}
  const menu=event.target.closest('.model-menu,.shown-menu');
  if(!menu)return;
- if(event.key==='Home' || event.key==='End'){event.preventDefault();const items=menuItems(menu);items[event.key==='Home'?0:items.length-1]?.focus();return;}
+ if((event.key==='Home' || event.key==='End') && !event.target.matches('[data-shown-search]')){event.preventDefault();const items=menuItems(menu);items[event.key==='Home'?0:items.length-1]?.focus();return;}
   if(event.key==='ArrowDown' || event.key==='ArrowUp'){event.preventDefault();moveMenuFocus(menu,event.key==='ArrowDown'?1:-1);}
  if(event.key==='Enter' && event.target.matches('[data-pick]')){event.preventDefault();pickModel(event.target);}
 }
@@ -2255,6 +2282,7 @@ document.addEventListener('input',event=>{
  if(state.columnMenu && event.target===state.columnMenu.input){state.columnMenu.index=-1;paintColumnFilter();return;}
  // Typing is also an edit: it survives a repaint and needs no later change event.
  if(event.target.matches('[data-window]')){windowEdit(event.target);return;}
+ if(event.target.matches('[data-shown-search]')){filterShownModels(event.target.closest('.shown-menu'));return;}
  if(event.target.id==='max-parallel-tasks')autosave('limits');
 });
 document.addEventListener('click',event=>{

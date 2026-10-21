@@ -447,8 +447,19 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .menu-search~[role=group] .menu-head,.menu-search~[role=listbox] .menu-head{top:calc(var(--menu-field-height) + 4px)}
 .model-menu>[role=group]:not(:first-child),#design-model-list>[role=group]:not(:first-child){margin-top:4px}
 .menu-item{display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;min-height:var(--menu-item-height);height:auto;padding:0 8px;border:0;border-radius:var(--r-md);background:transparent;font-size:13px;font-weight:400;color:inherit;text-align:left;white-space:nowrap}
-/* The shown-model list keeps its present row shape; its move onto the shared rows is a separate change. */
-.shown-menu [role=option]{display:flex;align-items:center;width:100%;min-height:28px;height:auto;font-size:13px;justify-content:flex-start;padding:0 8px;border:0;border-radius:var(--r-md);background:transparent;white-space:normal;text-align:left}
+/* The shown-model list is the shared selection list: a search field over sticky group heads, one row per model (UI 표준 §5.10). */
+.shown-menu{width:360px;max-width:calc(100vw - 16px)}
+.shown-group+.shown-group{margin-top:4px}
+.shown-menu .menu-note{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The count keeps its own width right of the provider note, so a long note ellipsizes instead of squeezing it (§5.10). */
+.shown-menu .menu-head>small:last-child{flex:none}
+.shown-check{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
+.shown-check input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--accent-fill)}
+/* A model a role already uses cannot be picked away, so its box dims and the row says why (§5.10). */
+.shown-check input:disabled{opacity:.4}
+.shown-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shown-used{flex:none;font-size:12px;color:var(--muted)}
+.menu-empty{margin:8px;font-size:12px;color:var(--muted)}
 .menu-item:hover,.menu-item:focus,.menu-item.active{background:var(--bg-hover)}
 .menu-item[aria-selected=true]{color:var(--accent-text);font-weight:600}
 .menu-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -623,13 +634,6 @@ tr[data-project]:hover{background:var(--bg-hover)}
 .settings-section .model-line{gap:8px}
 .shown-models{max-width:1136px;margin-bottom:0}
 .shown-pick{position:relative}
-.shown-menu{min-width:320px;max-width:min(640px,90vw);padding:10px 12px}
-.shown-menu .menu-actions{margin-top:12px;padding-top:10px}
-.shown-group{margin-top:12px}
-.shown-group:first-child{margin-top:0}
-.shown-group>div{display:flex;flex-wrap:wrap;gap:8px 16px}
-.shown-item{display:flex;align-items:center;gap:8px}
-.shown-group label{display:flex;align-items:center;gap:5px}
 @media (width < 900px){.split,.settings-layout{grid-template-columns:1fr}.settings-layout{min-height:0}.settings-nav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}.settings-body{padding:16px 12px}.provider-table .account-actions{white-space:normal}.account-actions button{margin-bottom:4px}.effort-control{max-width:160px}#content{padding:12px}}
 @media (width < 640px){#quota-list{max-width:calc(100vw - 112px)}}
 /* Bulk controls wrap without changing stored Task column widths. */
