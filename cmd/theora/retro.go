@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -53,6 +54,13 @@ func retroMetricsCommand(ctx context.Context, a arguments, cfg config.Config, ou
 	metrics, err := s.RetroMetrics(ctx, until.Add(-duration), until, cfg.Limits.SharedPaths)
 	if err != nil {
 		return 1, err
+	}
+	groups, err := measureDuplicates(cfg.Project.Path)
+	if err != nil {
+		return 1, err
+	}
+	for name, value := range engine.DuplicateValues(groups) {
+		metrics.Values[name] = store.Metric{Value: value, Runs: []int64{}}
 	}
 	err = retroMetricsOutput(out, metrics, a.jsonOutput)
 	return resultCode(err), err

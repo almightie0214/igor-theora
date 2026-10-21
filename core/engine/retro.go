@@ -132,7 +132,7 @@ func (e *Engine) runRetro(ctx context.Context, a *attemptState, spec agent.Spec,
 	}
 	var metrics store.Metrics
 	if err == nil {
-		spec.Packet, metrics, err = e.retroPacket(ctx, runs, shared)
+		spec.Packet, metrics, err = e.retroPacket(ctx, a.worktree, runs, shared)
 	}
 	if err == nil {
 		values := map[string]float64{}
