@@ -89,12 +89,18 @@ func caseConsoleLogEventDetail(t *testing.T) {
 
 func checkConsoleBatchLog(t *testing.T, s *store.Store, id int64, handler http.Handler) {
 	batch := `{"name":"edit_file","arguments":{"edits":[{"path":"b.go","old":"a\nb","new":"c"},{"path":"a.go","old":"d","new":"e\nf"},{"path":"b.go","old":"c","new":"g"}]}}`
+	topPath := `{"name":"edit_file","arguments":{"path":"a.go","edits":[{"old":"d","new":"e\nf"},{"path":"a.go","old":"g","new":"h"}]}}`
 	failure := "tool_error: a.go: old text occurs 0 times"
 	denied := "tool_denied: .git/config: forbidden path"
-	for _, tc := range []struct{ kind, payload, text, summary, tone string }{
-		{"tool_call", batch, "b.go\n\n--- old\na\nb\n+++ new\nc\n\na.go\n\n--- old\nd\n+++ new\ne\nf\n\nb.go\n\n--- old\nc\n+++ new\ng", "b.go, a.go · −4 +4줄", ""},
-		{"tool_result", `{"output":"b.go: 1 lines, showing 1-1\n1: c\n\n` + failure + `\n\nb.go: not applied\n\ntool_denied: later"}`, "", failure, "error"},
-		{"tool_result", `{"output":"b.go: 1 lines, showing 1-1\n1: c\n\n` + denied + `\n\na.go: not applied"}`, "", denied, "error"},
+	for _, tc := range []struct {
+		kind, payload, text, summary, tone string
+		path                               string
+		removed, added                     int
+	}{
+		{"tool_call", batch, "b.go\n\n--- old\na\nb\n+++ new\nc\n\na.go\n\n--- old\nd\n+++ new\ne\nf\n\nb.go\n\n--- old\nc\n+++ new\ng", "b.go, a.go · −4 +4줄", "", "b.go, a.go", 4, 4},
+		{"tool_call", topPath, "a.go\n\n--- old\nd\n+++ new\ne\nf\n\na.go\n\n--- old\ng\n+++ new\nh", "a.go · −2 +3줄", "", "a.go", 2, 3},
+		{"tool_result", `{"output":"b.go: 1 lines, showing 1-1\n1: c\n\n` + failure + `\n\nb.go: not applied\n\ntool_denied: later"}`, "", failure, "error", "", 0, 0},
+		{"tool_result", `{"output":"b.go: 1 lines, showing 1-1\n1: c\n\n` + denied + `\n\na.go: not applied"}`, "", denied, "error", "", 0, 0},
 	} {
 		if err := s.AppendEvent(t.Context(), id, tc.kind, tc.payload, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
 			t.Fatal(err)
@@ -108,7 +114,7 @@ func checkConsoleBatchLog(t *testing.T, s *store.Store, id int64, handler http.H
 		if tc.kind == "tool_result" {
 			want["tone"], want["result"] = tc.tone, tc.summary
 		} else {
-			want["path"], want["removed"], want["added"] = "b.go, a.go", 4, 4
+			want["path"], want["removed"], want["added"] = tc.path, tc.removed, tc.added
 		}
 		checkConsoleBatchSummary(t, handler, id, seq, want)
 		if tc.kind != "tool_call" {

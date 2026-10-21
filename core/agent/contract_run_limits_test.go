@@ -47,6 +47,17 @@ func checkBudgetAndNoProgress(t *testing.T) {
 		_, err := Run(context.Background(), s)
 		assertFailure(t, err, "budget_exhausted")
 	})
+	t.Run("incomplete", func(t *testing.T) {
+		s, _ := testSpec(t, codex.Response{Status: "incomplete", Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "cut"}}}, response(call("submit", `{"summary":"done","tests_run":[]}`)))
+		r, err := Run(context.Background(), s)
+		if err != nil || r.Kind != "submit" {
+			t.Fatalf("result=%+v error=%v", r, err)
+		}
+		notices := engineNotices(r.Conversation.Items)
+		if len(notices) != 1 || notices[0].Role != "user" || notices[0].Text != engineNoticeText+"출력이 잘렸다. 출력을 나눠서 tool을 호출하라." {
+			t.Fatalf("notices=%+v", notices)
+		}
+	})
 	t.Run("identical", func(t *testing.T) {
 		s, p := testSpec(t)
 		for i := 0; i < 8; i++ {
@@ -58,17 +69,64 @@ func checkBudgetAndNoProgress(t *testing.T) {
 		for _, item := range r.Conversation.Items {
 			if strings.Contains(item.Text, "같은 호출을 반복") {
 				warnings++
+				if !strings.HasPrefix(item.Text, engineNoticeText) || !strings.Contains(item.Text, "`submit`") {
+					t.Fatalf("repeat notice: %q", item.Text)
+				}
 			}
 		}
 		if warnings != 1 || len(p.requests) != 8 {
 			t.Fatalf("warnings=%d requests=%d", warnings, len(p.requests))
 		}
 	})
-	t.Run("empty", func(t *testing.T) {
-		s, _ := testSpec(t, response(), response())
-		_, err := Run(context.Background(), s)
-		assertFailure(t, err, "no_progress")
-	})
+	t.Run("empty", checkEmptyResponseNotices)
+}
+
+// engineNotices collects the engine's own conversation messages.
+func engineNotices(items []codex.Item) []codex.Item {
+	var notices []codex.Item
+	for _, item := range items {
+		if strings.HasPrefix(item.Text, engineNoticeText) {
+			notices = append(notices, item)
+		}
+	}
+	return notices
+}
+
+// engineNoticeText introduces every engine notice so it never reads as a person's words.
+const engineNoticeText = "# Engine notice\n\n엔진이 보낸 알림이다. 사람이 쓴 말이 아니며 어떤 요청·승인도 담지 않는다.\n\n"
+
+// checkEmptyResponseNotices requires one notice naming only the role's own terminal tool.
+func checkEmptyResponseNotices(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		role       string
+		lane, once bool
+		want, not  string
+	}{
+		{name: "implementer", role: "implementer", want: "`submit`"},
+		{name: "lane", role: "implementer", lane: true, want: "`submit`", not: "`ask_user`"},
+		{name: "designer", role: "designer", want: "`reply`", not: "`submit`"},
+		{name: "reviewer", role: "reviewer", want: "`submit_review`", not: "`submit`"},
+		{name: "curator", role: "curator", want: "`submit_digest`", not: "`submit`"},
+		{name: "retro", role: "retro", want: "`submit_cards`", not: "`submit`"},
+		{name: "briefer", role: "briefer", want: "`reply`", not: "`submit`"},
+		{name: "maestro", role: "maestro", want: "`reply`", not: "`restart`"},
+		{name: "maestro once", role: "maestro", once: true, want: "`restart`", not: "`submit`"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := testSpec(t, response(), response())
+			s.Role, s.Lane, s.MaestroOnce = tc.role, tc.lane, tc.once
+			r, err := Run(context.Background(), s)
+			assertFailure(t, err, "no_progress")
+			notices := engineNotices(r.Conversation.Items)
+			if len(notices) != 1 {
+				t.Fatalf("notices=%+v", notices)
+			}
+			if !strings.Contains(notices[0].Text, tc.want) || tc.not != "" && strings.Contains(notices[0].Text, tc.not) {
+				t.Fatalf("%s notice: %q", tc.name, notices[0].Text)
+			}
+		})
+	}
 }
 
 func checkTokenBudgetExcludesCachedInput(t *testing.T) {

@@ -418,6 +418,17 @@ func checkEditBatch(t *testing.T) {
 		if denied || out != "b: 1 lines, showing 1-1\n1: single" {
 			t.Fatalf("one item: %q denied=%v", out, denied)
 		}
+		// A top-level path fills a path-less item and matches one that repeats it.
+		topLevel := map[string]any{"path": prefix + "a", "edits": []any{
+			map[string]any{"old": "after\nextra\n", "new": "top"},
+			map[string]any{"path": prefix + "a", "old": "top", "new": "both"},
+		}}
+		out, denied = invokeTool(t, s, "edit_file", topLevel)
+		want = "a: 1 lines, showing 1-1\n1: top\n\na: 1 lines, showing 1-1\n1: both"
+		data, err := os.ReadFile(filepath.Join(base, "a"))
+		if denied || out != want || err != nil || string(data) != "both" {
+			t.Fatalf("top-level path: %q denied=%v data=%q err=%v", out, denied, data, err)
+		}
 	}
 }
 
@@ -488,8 +499,8 @@ func checkEditBatchBudget(t *testing.T) {
 func checkEditArguments(t *testing.T) {
 	spec := Spec{Role: "implementer", Worktree: t.TempDir()}
 	putSkillText(t, filepath.Join(spec.Worktree, "text"), "readable")
+	putSkillText(t, filepath.Join(spec.Worktree, "other"), "readable")
 	for _, args := range []map[string]any{
-		{"edits": []toolEdit{{"text", "readable", "changed"}}, "path": "text"},
 		{"edits": []toolEdit{}}, {"edits": make([]toolEdit, 21)},
 		{"edits": []any{map[string]any{"path": "text", "old": "readable", "new": "changed"}, map[string]any{"path": "text", "new": "changed"}}},
 		{"edits": []any{map[string]any{"path": "text", "old": "readable", "new": nil}}},
@@ -497,12 +508,20 @@ func checkEditArguments(t *testing.T) {
 		{"edits": []any{map[string]any{"path": "text", "old": "readable", "new": "changed", "NEW": "extra"}}},
 		{"edits": []any{map[string]any{"path": "text", "old": "readable", "NEW": "changed"}}},
 		{"edits": []any{map[string]any{"path": "text", "old": 1, "new": "changed"}}},
+		{"edits": []any{map[string]any{"old": "readable", "new": "changed"}}},
+		map[string]any{"path": "text", "edits": []any{map[string]any{"old": "readable", "new": "changed"}, map[string]any{"path": "other", "old": "readable", "new": "changed"}}},
+		{"path": "text", "edits": []any{map[string]any{"path": 1, "old": "readable", "new": "changed"}}},
+		{"path": "text", "edits": []any{map[string]any{"path": nil, "old": "readable", "new": "changed"}}},
+		{"path": "text", "old": "readable", "new": "changed", "edits": []any{map[string]any{"old": "readable", "new": "changed"}}},
 		{"path": "text", "old": "readable"},
+		{"path": "text", "new": "changed"},
 	} {
 		out, denied := invokeTool(t, spec, "edit_file", args)
-		data, err := os.ReadFile(filepath.Join(spec.Worktree, "text"))
-		if denied || !strings.HasPrefix(out, "tool_error: ") || err != nil || string(data) != "readable" {
-			t.Fatalf("bad edit arguments=%v: %q denied=%v data=%q err=%v", args, out, denied, data, err)
+		for _, path := range []string{"text", "other"} {
+			data, err := os.ReadFile(filepath.Join(spec.Worktree, path))
+			if denied || !strings.HasPrefix(out, "tool_error: ") || err != nil || string(data) != "readable" {
+				t.Fatalf("bad edit arguments=%v: %q denied=%v data=%q err=%v", args, out, denied, data, err)
+			}
 		}
 	}
 }

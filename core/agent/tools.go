@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -75,7 +76,7 @@ func executeToolObserved(ctx context.Context, spec Spec, call codex.Item, rules 
 			items = append(items, toolArguments{Path: path})
 		}
 		for _, edit := range args.Edits {
-			items = append(items, toolArguments{Path: edit.Path, Old: edit.Old, New: edit.New})
+			items = append(items, toolArguments{Path: cmp.Or(edit.Path, args.Path), Old: edit.Old, New: edit.New})
 		}
 		return fileBatch(spec, call.Name, items, rules)
 	}

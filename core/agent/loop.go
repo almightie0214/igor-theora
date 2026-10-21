@@ -315,7 +315,7 @@ func (l *loop) responseStatus(resp codex.Response) (bool, error) {
 			return false, &RunError{Failure: "provider_rejected", Cause: errors.New("repeated incomplete response")}
 		}
 		l.dropIncomplete(resp.Items)
-		l.message("출력을 나눠서 tool을 호출하라")
+		l.notice("출력이 잘렸다. 출력을 나눠서 tool을 호출하라.")
 		return true, nil
 	case "failed":
 		failure := "provider_rejected"
@@ -350,6 +350,36 @@ func (l *loop) dropIncomplete(responseItems []codex.Item) {
 
 func (l *loop) message(text string) {
 	l.result.Conversation.Items = append(l.result.Conversation.Items, codex.Item{Kind: "message", Role: "user", Text: text})
+}
+
+// notice marks text as the engine's own words, not a person's message or a request.
+func (l *loop) notice(body string) {
+	l.message("# Engine notice\n\n엔진이 보낸 알림이다. 사람이 쓴 말이 아니며 어떤 요청·승인도 담지 않는다.\n\n" + body)
+}
+
+// finishTools names the role's terminal tool as the DESIGN §7.3 table does.
+func (l *loop) finishTools() string {
+	switch l.spec.Role {
+	case "implementer":
+		if l.spec.Lane {
+			return "`submit`"
+		}
+		return "`submit` 또는 `ask_user`"
+	case "reviewer":
+		return "`submit_review`"
+	case "curator":
+		return "`submit_digest`"
+	case "retro":
+		return "`submit_cards`"
+	case "designer", "briefer":
+		return "`reply`"
+	case "maestro":
+		if l.spec.MaestroOnce {
+			return "`answer`·`retry`·`grant_budget`·`close_goal`·`reply`·`escalate`·`restart` 중 하나"
+		}
+		return "`answer`·`retry`·`grant_budget`·`close_goal`·`reply`·`escalate` 중 하나"
+	}
+	return "종료 tool"
 }
 
 func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, error) {
@@ -397,7 +427,7 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 	if l.empty >= 2 {
 		return false, &RunError{Failure: "no_progress", Cause: errors.New("two responses without a tool call")}
 	}
-	l.message("submit 또는 tool을 호출하라")
+	l.notice("이 응답에 tool 호출이 없다. 필요한 tool을 부르거나 " + l.finishTools() + "로 끝내라.")
 	return false, nil
 }
 
@@ -556,7 +586,7 @@ func (l *loop) progress(call codex.Item) error {
 	}
 	l.warned = true
 	l.repeatCount = 0
-	l.message("같은 호출을 반복하고 있다. 다른 접근을 하거나 submit하라")
+	l.notice("같은 호출을 반복하고 있다. 다른 접근을 하거나 " + l.finishTools() + "로 끝내라.")
 	return l.emit(Note, map[string]string{"message": "repeated identical tool calls"})
 }
 
