@@ -4,7 +4,7 @@ import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
-const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),modelsPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
+const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
 V.setProviderSource(() => state.snapshot?.providers || []);
 Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
@@ -1266,9 +1266,13 @@ function paintSettings(data) {
  for(const [kind,draft] of state.saveDrafts)if(kind.startsWith('role:'))roles[draft.role]=draft.entries;
  const tab=route.split('/')[2]||'accounts';
  if(tab==='theme'&&$('theme-editor'))return;
- $('content').innerHTML=V.settings({...data,roles,windowEdits:Object.fromEntries(state.windowEdits),cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
+ // A full redraw replaces the table the panel sits over, so the panel goes with it: nothing to return to.
+ closeModelPanel(false);
+ $('content').innerHTML=V.settings({...data,roles,windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,newModels:state.newModels,modelsBusy:state.modelsBusy,cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
  if(tab==='theme'){const theme=currentTheme(savedTheme),body=document.querySelector('.settings-body');body.innerHTML=Th.settingsTheme(theme);themePaint=Th.bind(body,theme,selectTheme,(message,kind='success')=>toast(message,kind));return;}
  accountQuotas();
+ // A freshly drawn table still honours this page's search and 쓰는 모델만 state.
+ if(tab==='roles')filterModels();
  for(const card of document.querySelectorAll('.role')){
   const name=card.dataset.role;
   if(state.saveDrafts.has('role:'+name))card.dataset.edited='true';
@@ -1336,29 +1340,140 @@ async function loadSettingsModels(force=false) {
 }
 function paintShownModels() {
  if(state.dragging){state.modelsPaint=true;return;}
- const card=$('shown-models');
+ const card=$('models-card');
  if(!card)return;
- // The open panel, the typed search with its caret, and the focused control survive a repaint; a typed window lives in windowEdits.
- const typed=card.querySelector('[data-shown-search]'), open=!card.querySelector('.shown-menu').hidden, focus=document.activeElement;
- const search=typed?.value||'', caret=focus===typed?[typed.selectionStart,typed.selectionEnd,typed.selectionDirection]:null;
- const selector=card.contains(focus)?(focus.matches('[data-shown-search]')?'[data-shown-search]':focus.dataset.shown?`[data-shown="${CSS.escape(focus.dataset.shown)}"]`:focus.dataset.window?`[data-window="${CSS.escape(focus.dataset.window)}"]`:focus.dataset.action?`[data-action="${focus.dataset.action}"]`:'.shown-toggle'):focus===document.body?state.shownFocus||'':'';
- card.outerHTML=V.shownModelsCard(state.settings.models,state.settings.models_shown||[],readRoles(),Object.fromEntries(state.windowEdits),state.settings.savedModels,state.newModels,state.modelsBusy);
+ // The typed search with its caret and the focused control survive a repaint; typed values live in windowEdits·effortEdits.
+ const focus=document.activeElement, inCard=card.contains(focus), search=card.querySelector('[data-models-search]');
+ const caret=focus===search?[search.selectionStart,search.selectionEnd,search.selectionDirection]:null;
+ // A control that is disabled or detached after this repaint hands its place to the next one.
+ const mark=!inCard?'':focus.dataset.shown?`[data-shown="${CSS.escape(focus.dataset.shown)}"]`:focus.dataset.modelEdit?`[data-model-edit="${CSS.escape(focus.dataset.modelEdit)}"][data-edit-part="${focus.dataset.editPart}"]`:focus.matches('[data-models-search]')?'[data-models-search]':focus.matches('[data-models-used]')?'[data-models-used]':focus.dataset.action?`[data-action="${focus.dataset.action}"]`:'';
+ const selector=mark||(focus===document.body||focus?.isConnected===false?state.modelsFocus||'':'');
+ card.outerHTML=V.shownModelsCard(state.settings.models,state.settings.models_shown||[],readRoles(),Object.fromEntries(state.windowEdits),Object.fromEntries(state.effortEdits),state.settings.savedModels,state.newModels,state.modelsBusy,{search:state.modelsSearch,usedOnly:state.modelsUsedOnly});
+ // The panel sits over the table; a repaint refreshes what it shows from the same drafts.
+ paintModelPanel();
  paintSaveMarks();
- const next=$('shown-models');
- if(open)openMenu(next.querySelector('.shown-toggle'),false);
- // The open list keeps its typed search and what it hid.
- if(open && search){const field=next.querySelector('[data-shown-search]');field.value=search;filterShownModels(next.querySelector('.shown-menu'));}
- const target=selector?next.querySelector(selector):null;
- state.shownFocus=target&&target.disabled?selector:'';
- if(target&&!target.disabled)target.focus();
+ filterModels();
+ const next=$('models-card'), target=selector?next.querySelector(selector):null;
+ state.modelsFocus=target&&target.disabled?selector:'';
+ if(target&&!target.disabled)target.focus({preventScroll:true});
  // A repaint keeps the whole caret, not only the text: someone editing mid-word resumes there (§5.7).
- const nextTyped=next.querySelector('[data-shown-search]');
- if(caret&&nextTyped)nextTyped.setSelectionRange(caret[0],caret[1],caret[2]);
+ const nextSearch=next.querySelector('[data-models-search]');
+ if(caret&&nextSearch)nextSearch.setSelectionRange(caret[0],caret[1],caret[2]);
+}
+// The search narrows rows and hides a provider group it empties; 쓰는 모델만 keeps checked or role-used rows (§18.9).
+function filterModels() {
+ const card=$('models-card');
+ if(!card)return;
+ const text=state.modelsSearch.trim().toLowerCase();
+ let left=0;
+ for(const body of card.querySelectorAll('tbody[data-provider]')) {
+  let visible=0;
+  for(const row of body.querySelectorAll('tr[data-key]')) {
+   const hit=(!text || row.dataset.key.toLowerCase().includes(text)) && (!state.modelsUsedOnly || row.dataset.used==='true');
+   row.hidden=!hit;if(hit)visible++;
+  }
+  body.hidden=Boolean(text) && !visible;left+=visible;
+ }
+ const empty=card.querySelector('[data-models-empty]');
+ if(empty)empty.hidden=!(text && !left);
 }
 function fillModelChoices() {
  if(state.dragging){state.modelsPaint=true;return;}
  for(const entry of document.querySelectorAll('.role-entry'))roleModelChoices(entry);
  paintShownModels();
+}
+// The edit panel is a top-layer popover over the models table: only the parts the provider did not give,
+// with 측정 filling them like a person's own typing (§18.9).
+function modelParts(key) {
+ const colon=key.indexOf(':'),provider=key.slice(0,colon),id=key.slice(colon+1);
+ const live=state.settings.models[provider]?.find(m=>m.id===id),status=state.settings.models.status?.[provider];
+ const given=!!live && !live.capability_lookup_failed && status?.ok!==false;
+ const windowPart=!given || Number(live?.provider_tokens||0)===0;
+ const effortPart=!given || !Array.isArray(live?.reasoning_efforts);
+ return {provider,model:id,windowPart,effortPart};
+}
+function modelValues(key) {
+ const colon=key.indexOf(':'),provider=key.slice(0,colon),id=key.slice(colon+1);
+ const live=state.settings.models[provider]?.find(m=>m.id===id),stored=state.settings.savedModels?.[provider]?.find(m=>m.id===id);
+ const given=!!live && !live.capability_lookup_failed && state.settings.models.status?.[provider]?.ok!==false;
+ const providerWindow=given?Number(live?.provider_tokens||0):0;
+ const efforts=given && Array.isArray(live?.reasoning_efforts)?live.reasoning_efforts:state.effortEdits.get(key)??(Array.isArray(stored?.reasoning_efforts)?stored.reasoning_efforts:null);
+ return {windowValue:providerWindow>0?providerWindow:state.windowEdits.get(key)??Number(stored?.context_tokens||0),placeholder:Number(live?.context_tokens||0),effortList:efforts||[]};
+}
+function paintModelPanel() {
+ const edit=state.editPanel;
+ if(!edit)return;
+ // The panel keeps what a person is on: a repaint must not take the caret out of a half-typed number (§5.7).
+ const focus=edit.root.contains?.(document.activeElement)?document.activeElement:null;
+ const mark=!focus?'':focus.dataset.window?'[data-window]':focus.dataset.level?`[data-level="${CSS.escape(focus.dataset.level)}"]`:focus.dataset.action?`[data-action="${CSS.escape(focus.dataset.action)}"]`:'';
+ const number=focus?.tagName?.toLowerCase()==='input' && focus.type==='number';
+ const caret=number?[focus.selectionStart,focus.selectionEnd]:null;
+ edit.root.innerHTML=V.modelEditPanel({...edit,...modelParts(edit.key),...modelValues(edit.key)});
+ const next=mark?edit.root.querySelector(mark):null;
+ if(next && !next.disabled){next.focus({preventScroll:true});if(caret&&next.setSelectionRange)next.setSelectionRange(caret[0],caret[1]);}
+}
+function closeModelPanel(focus=true) {
+ const edit=state.editPanel;
+ if(!edit)return;
+ state.editPanel=null;
+ edit.request?.abort();
+ if(edit.root.matches?.(':popover-open'))edit.root.hidePopover();
+ edit.root.remove();
+ if(!focus)return;
+ // An autosave repaint replaces the cell that opened the panel, so the same key and part are looked up again.
+ const opener=edit.opener?.isConnected?edit.opener:document.querySelector(`[data-model-edit="${CSS.escape(edit.key)}"][data-edit-part="${edit.part}"]`);
+ (opener||document.querySelector(`[data-shown="${CSS.escape(edit.key)}"]`))?.focus({preventScroll:true});
+}
+function openModelPanel(button) {
+ const key=button.dataset.modelEdit, part=button.dataset.editPart, same=state.editPanel?.key===key && state.editPanel?.part===part;
+ closeModelPanel(false);
+ if(same)return;
+ const parts=modelParts(key);
+ if(!parts.windowPart && !parts.effortPart)return;
+ const root=document.createElement('div');root.className='model-panel';root.setAttribute('popover','manual');
+ root.innerHTML=V.modelEditPanel({...parts,key,...modelValues(key),windowPart:parts.windowPart,effortPart:parts.effortPart,errors:[],busy:false});
+ document.body.append(root);
+ const rect=button.getBoundingClientRect(), width=window.innerWidth||1024, height=window.innerHeight||768;
+ root.style.left=Math.max(8,Math.min(rect.left,width-328))+'px';
+ root.style.top=Math.min(rect.bottom+4,Math.max(8,height-320))+'px';
+ state.editPanel={root,key,part,opener:button,busy:false,errors:[]};
+ root.showPopover();
+ root.querySelector('[data-window],[data-effort]')?.focus({preventScroll:true});
+}
+// 측정 fills the panel's missing parts like a person's own typing, so the normal draft and autosave follow.
+async function measureModel() {
+ const edit=state.editPanel;
+ if(!edit || edit.busy)return;
+ edit.busy=true;edit.errors=[];paintModelPanel();
+ const parts=modelParts(edit.key), controller=new AbortController();
+ edit.request=controller;
+ try {
+  const result=await post('/settings/models/measure',{provider:parts.provider,model:parts.model,window:parts.windowPart,efforts:parts.effortPart},false,controller.signal);
+  if(state.editPanel!==edit)return;
+  if(result.status!==200)throw new Error(result.error||result.message||String(result.status));
+  let filled=false;
+  // The server reports a failed part as a zero window or an empty list beside its own error, so only a
+  // part without an error becomes an edit; a failed one stays a person's to type.
+  if(parts.windowPart && !result.window_error && typeof result.context_tokens==='number' && result.context_tokens>0){state.windowEdits.set(edit.key,result.context_tokens);filled=true;}
+  if(parts.effortPart && !result.efforts_error && Array.isArray(result.reasoning_efforts)){state.effortEdits.set(edit.key,[...result.reasoning_efforts]);filled=true;}
+  edit.errors=[result.window_error,result.efforts_error].filter(Boolean);
+  if(filled)autosave('models');
+ } catch(error) {
+  if(!error.cancelled && state.editPanel===edit)edit.errors=[error.message];
+ } finally {
+  if(state.editPanel===edit){edit.busy=false;edit.request=null;paintModelPanel();}
+ }
+}
+// 지우기 empties the stored parts this panel edits: a zero window and no accepted strengths.
+function clearModelParts() {
+ const edit=state.editPanel;
+ if(!edit || edit.busy)return;
+ const parts=modelParts(edit.key);
+ if(parts.windowPart)state.windowEdits.set(edit.key,0);
+ if(parts.effortPart)state.effortEdits.set(edit.key,[]);
+ edit.errors=[];
+ paintModelPanel();
+ autosave('models');
 }
 function paintPagePanel() {
  const project=screen==='projects' && state.projectOpen;
@@ -1413,31 +1528,9 @@ function toggleFast(button) {
  if(!button.closest('.compare-arm'))roleChanged(button.closest('.role').dataset.role,Number(button.closest('.role-entry').dataset.index));
 }
 function closeMenus(except=null) {
- for(const menu of document.querySelectorAll('.model-menu,.shown-menu'))if(menu!==except && !menu.hidden){
+ for(const menu of document.querySelectorAll('.model-menu'))if(menu!==except && !menu.hidden){
   menu.hidden=true;menu.previousElementSibling.setAttribute('aria-expanded','false');
-  // A reopened list starts with an empty search, not the last one's text (§5.10).
-  const search=menu.querySelector('[data-shown-search]');
-  if(search){search.value='';filterShownModels(menu);}
  }
-}
-// The search hides rows whose model id does not contain the text, and a group with no row left;
-// the shared arrow keys then walk the visible rows only (§5.10).
-function filterShownModels(menu) {
- if(!menu)return;
- const text=(menu.querySelector('[data-shown-search]')?.value||'').trim().toLowerCase();
- let left=0;
- for(const group of menu.querySelectorAll('.shown-group')){
-  let visible=0;
-  for(const row of group.querySelectorAll('[data-shown-id]')){
-   const hit=!text||String(row.dataset.shownId||'').toLowerCase().includes(text);
-   row.hidden=!hit;if(hit)visible++;
-  }
-  // A provider group hides only while a search leaves it no row; an empty search keeps every group,
-  // so a provider still loading still shows its head and note (§18.9).
-  group.hidden=Boolean(text) && !visible;left+=visible;
- }
- const empty=menu.querySelector('[data-shown-empty]');
- if(empty)empty.hidden=!(text && !left);
 }
 function openMenu(button,focus=true) {
  const menu=button.nextElementSibling;
@@ -1449,18 +1542,18 @@ function toggleMenu(button) {
  if(button.nextElementSibling.hidden)openMenu(button);else closeMenus();
 }
 const revealed=node=>{for(let n=node;n;n=n.parentElement)if(n.hidden)return false;return true;};
-const menuItems=menu=>[...menu.querySelectorAll('button:not(:disabled),input:not(:disabled)')].filter(node=>!node.matches('[data-shown-search]') && revealed(node));
+const menuItems=menu=>[...menu.querySelectorAll('button:not(:disabled),input:not(:disabled)')].filter(revealed);
 function moveMenuFocus(menu,step) {
  const items=menuItems(menu), at=items.indexOf(document.activeElement);
  items[at<0?(step>0?0:items.length-1):(at+step+items.length)%items.length]?.focus();
 }
 function menuKey(event) {
- const open=document.querySelector('.model-menu:not([hidden]),.shown-menu:not([hidden])');
+ const open=document.querySelector('.model-menu:not([hidden])');
  if(event.key==='Escape' && open){event.preventDefault();closeMenus();open.previousElementSibling.focus();return;}
- if(event.key==='ArrowDown' && event.target.matches('.model-name,.shown-toggle')){event.preventDefault();openMenu(event.target);return;}
- const menu=event.target.closest('.model-menu,.shown-menu');
+ if(event.key==='ArrowDown' && event.target.matches('.model-name')){event.preventDefault();openMenu(event.target);return;}
+ const menu=event.target.closest('.model-menu');
  if(!menu)return;
- if((event.key==='Home' || event.key==='End') && !event.target.matches('[data-shown-search]')){event.preventDefault();const items=menuItems(menu);items[event.key==='Home'?0:items.length-1]?.focus();return;}
+ if(event.key==='Home' || event.key==='End'){event.preventDefault();const items=menuItems(menu);items[event.key==='Home'?0:items.length-1]?.focus();return;}
   if(event.key==='ArrowDown' || event.key==='ArrowUp'){event.preventDefault();moveMenuFocus(menu,event.key==='ArrowDown'?1:-1);}
  if(event.key==='Enter' && event.target.matches('[data-pick]')){event.preventDefault();pickModel(event.target);}
 }
@@ -2158,16 +2251,19 @@ function settingsPayload(kind) {
  const addModel=key=>{
   const colon=key.indexOf(':'),provider=key.slice(0,colon),id=key.slice(colon+1);
   const live=state.settings.models[provider]?.find(m=>m.id===id),stored=state.settings.savedModels?.[provider]?.find(m=>m.id===id);
-  const failed=!!live?.capability_lookup_failed||state.settings.models.status?.[provider]?.ok===false, edit=state.windowEdits.get(key);
-  if((failed||!live)&&!stored&&edit===undefined)return;
-  // A provided window wins, then the typed one, then the saved one; the table value is display only (§18.9).
-  const providerTokens=failed?0:Number(live?.provider_tokens||0), meta=failed?stored:live;
-  const window=providerTokens>0?providerTokens:edit!==undefined?edit:Number(stored?.context_tokens||0);
-  capabilities[key]={context_tokens:window,reasoning_efforts:meta?.reasoning_efforts??null,service_tiers:meta?.service_tiers??null};
+  const given=!!live && !live.capability_lookup_failed && state.settings.models.status?.[provider]?.ok!==false;
+  const windowEdit=state.windowEdits.get(key), effortEdit=state.effortEdits.get(key);
+  if(!given && !stored && windowEdit===undefined && effortEdit===undefined)return;
+  // A provided value wins, then the typed one, then the saved one; the table value is display only (§18.9).
+  const providerTokens=given?Number(live?.provider_tokens||0):0, meta=given?live:stored;
+  const window=providerTokens>0?providerTokens:windowEdit!==undefined?windowEdit:Number(stored?.context_tokens||0);
+  // The provider's list wins, then the typed one, then the saved one; the table value is display only (§18.9).
+  const efforts=given && Array.isArray(live?.reasoning_efforts) ? live.reasoning_efforts : effortEdit!==undefined ? effortEdit : Array.isArray(stored?.reasoning_efforts) ? stored.reasoning_efforts : null;
+  capabilities[key]={context_tokens:window,reasoning_efforts:efforts,service_tiers:meta?.service_tiers??null};
  };
  for(const key of shown)addModel(key);
- // A window typed for a role model outside the selection joins `shown`.
- for(const key of state.windowEdits.keys())if(!shown.includes(key)&&used.has(key)){shown.push(key);addModel(key);}
+ // A window or strength typed for a role model outside the selection joins `shown`.
+ for(const key of new Set([...state.windowEdits.keys(),...state.effortEdits.keys()]))if(!shown.includes(key)&&used.has(key)){shown.push(key);addModel(key);}
  return {shown,capabilities};
 }
 function keepInvalidSettings(kind) {
@@ -2234,6 +2330,7 @@ async function sendSettings() {
     state.settings.savedModels=Object.fromEntries(V.providerIDs().map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));
     // Only this save's own values stop being pending; a newer selection or edit stays.
     for(const [key,value] of state.windowEdits)if(payload.shown.includes(key)&&payload.capabilities[key]?.context_tokens===value)state.windowEdits.delete(key);
+    for(const [key,value] of state.effortEdits)if(payload.shown.includes(key)&&JSON.stringify(payload.capabilities[key]?.reasoning_efforts)===JSON.stringify(value))state.effortEdits.delete(key);
     state.settings.models_shown=(state.saveDrafts.get('models')||payload).shown;
     for(const entry of document.querySelectorAll('.role-entry'))roleEffort(entry);
     paintShownModels();
@@ -2293,7 +2390,7 @@ function paintSaveMarks() {
 function settingsError(kind,message) {
  saveMark(kind,'error',message||'저장하지 못했습니다. 다시 시도하세요.');
  const match=String(message).match(/roles\.(\w+)\[(\d+)\]/);
- const node=kind==='retro'?document.querySelector('#retro-card .model-error'):match?document.querySelector(`[data-role=${match[1]}] .role-entry[data-index="${match[2]}"] .model-error`):document.querySelector(kind==='models'?'#shown-models .model-error':'.role-entry .model-error');
+ const node=kind==='retro'?document.querySelector('#retro-card .model-error'):match?document.querySelector(`[data-role=${match[1]}] .role-entry[data-index="${match[2]}"] .model-error`):document.querySelector(kind==='models'?'#models-card .model-error':'.role-entry .model-error');
  if(match&&node)node.innerHTML=V.esc(message)+V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`);
 }
 // A window edit is confirmed as it is typed, so a repaint and a plain focus move both keep it.
@@ -2305,19 +2402,31 @@ function windowEdit(input) {
  state.windowEdits.set(input.dataset.window,value);
  autosave('models');
 }
+// A strength list is edited together: the panel's boxes say which levels this model accepts.
+function effortEdit(input) {
+ const levels=V.effortOrder.filter(level=>document.querySelector(`[data-effort="${CSS.escape(input.dataset.effort)}"][data-level="${level}"]`)?.checked);
+ state.effortEdits.set(input.dataset.effort,levels);
+ autosave('models');
+}
 document.addEventListener('change',event=>{
  if(event.target.matches('[data-window]')){windowEdit(event.target);return;}
  if(event.target.matches('[data-cache]')){autosave('cache');return;}
  if(event.target.matches('[data-cache-days]')){cacheDaysChanged(event.target.value);paintSettings(state.settings);return;}
+ if(event.target.matches('[data-effort]')){effortEdit(event.target);return;}
  if(!event.target.matches('[data-shown]'))return;
- state.settings.models_shown=[...document.querySelectorAll('[data-shown]:checked')].map(input=>input.dataset.shown);
+ // The row order and the search state stay as they are; only the pick set changes.
+ const picked=event.target.dataset.shown, box=event.target.closest('tr[data-key]');
+ const next=new Set(state.settings.models_shown||[]);
+ if(event.target.checked)next.add(picked);else next.delete(picked);
+ state.settings.models_shown=[...next];
+ if(box)box.dataset.used=String(event.target.checked);
  fillModelChoices();autosave('models');
 });
 document.addEventListener('input',event=>{
  if(state.columnMenu && event.target===state.columnMenu.input){state.columnMenu.index=-1;paintColumnFilter();return;}
  // Typing is also an edit: it survives a repaint and needs no later change event.
  if(event.target.matches('[data-window]')){windowEdit(event.target);return;}
- if(event.target.matches('[data-shown-search]')){filterShownModels(event.target.closest('.shown-menu'));return;}
+ if(event.target.matches('[data-models-search]')){state.modelsSearch=event.target.value;filterModels();return;}
  if(event.target.id==='max-parallel-tasks')autosave('limits');
 });
 document.addEventListener('click',event=>{
@@ -2325,15 +2434,15 @@ document.addEventListener('click',event=>{
  input.setAttribute('aria-pressed',String(input.getAttribute('aria-pressed')!=='true'));
  autosave(input.matches('[data-credits]')?'credits:'+input.dataset.credits:'judge');
 });
-async function post(path,data,form=false) {
+async function post(path,data,form=false,signal=null) {
  const origin=addressKey;
  try {
- const response=await fetch(sourcePath(path,currentProject()),{method:'POST',keepalive:path.startsWith('/settings/'),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
+ const response=await fetch(sourcePath(path,currentProject()),{method:'POST',keepalive:path.startsWith('/settings/'),...(signal?{signal}:{}),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
  const text=await response.text();
  let result;try{result=JSON.parse(text);}catch{result={message:text};}
  if(!response.ok && !path.startsWith('/settings/') && !path.startsWith('/design/'))throw new Error(result.error||result.message||String(response.status));
  return {...result,status:response.status};
- }catch(error){throw Object.assign(error,{address:origin});}
+ }catch(error){if(signal?.aborted)throw Object.assign(new Error('요청 취소'),{cancelled:true});throw Object.assign(error,{address:origin});}
 }
 async function drawCompare(serial) {
  const path=route, report=path.startsWith('/compare/report/');
@@ -2594,6 +2703,8 @@ async function writeAction(button) {
  if(action.startsWith('assistant-')){await assistantSettingsAction(action,button);return;}
  if(action.startsWith('mcp-')){await mcpAction(action,button);return;}
  if(action==='settings-retry'){autosave(button.dataset.kind);clearTimeout(state.saveTimer);state.saveTimer=null;await flushSettings();return;}
+ if(action==='models-measure'){await measureModel();return;}
+ if(action==='models-clear'){clearModelParts();return;}
  if(action==='key-cancel'){$(button.dataset.input).value='';return;}
  if(['provider-disconnect','judge-delete'].includes(action)&&!await askSetting(button))return;
  if(button.closest('#engine-menu')){$('engine-menu').hidePopover();$('engine').setAttribute('aria-expanded','false');}
@@ -2710,10 +2821,13 @@ document.addEventListener('click',event=>{
    event.preventDefault();navigate(url.pathname+url.search).then(()=>{if(link.dataset.designGoal)document.getElementById('project-goal-'+link.dataset.designGoal)?.scrollIntoView({block:'center'});}).catch(fail);return;
   }
  }
- if(!event.target.closest('.model-pick,.shown-pick'))closeMenus();
+ if(!event.target.closest('.model-pick,.model-panel')){closeMenus();if(state.editPanel && !event.target.closest('[data-model-edit]'))closeModelPanel();}
  const pick=event.target.closest('[data-pick]');if(pick){pickModel(pick);return;}
  const move=event.target.closest('[data-move]');if(move){if(!move.disabled)editRole('role-'+move.dataset.move,move);return;}
- const menuButton=event.target.closest('.model-name,.shown-toggle');if(menuButton){toggleMenu(menuButton);return;}
+ const menuButton=event.target.closest('.model-name');if(menuButton){toggleMenu(menuButton);return;}
+ // A cell a person must fill opens the edit panel over the row; the same cell closes it again.
+ const editCell=event.target.closest('[data-model-edit]');if(editCell){openModelPanel(editCell);return;}
+ if(event.target.closest('[data-models-used]')){state.modelsUsedOnly=!state.modelsUsedOnly;const button=event.target.closest('[data-models-used]');button.setAttribute('aria-pressed',String(state.modelsUsedOnly));filterModels();return;}
  const fast=event.target.closest('.fast-toggle');if(fast){toggleFast(fast);return;}
  if(event.target.closest('[data-page-back]')){state.projectOpen=false;$('page-detail').classList.remove('expanded');paintPagePanel();document.querySelector('.project-table tr.selected button')?.focus({preventScroll:true});return;}
  if(event.target.closest('[data-page-expand]')){$('page-detail').classList.toggle('expanded');sizePanels();return;}
@@ -2748,6 +2862,8 @@ document.addEventListener('click',event=>{
 document.addEventListener('keydown',event=>{
  const menu=state.columnMenu;
  if(menu && event.key==='Escape'){event.preventDefault();closeColumnFilter();return;}
+ // The model edit panel closes on Escape from inside it and returns to the cell that opened it.
+ if(state.editPanel && event.key==='Escape' && state.editPanel.root.contains(event.target)){event.preventDefault();closeModelPanel();return;}
  if(menu && event.target===menu.focus && ['ArrowDown','ArrowUp','Enter',' '].includes(event.key)) {
   if(menu.input && event.key===' ' && menu.index<0)return;
   event.preventDefault();

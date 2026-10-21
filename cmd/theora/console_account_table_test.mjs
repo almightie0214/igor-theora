@@ -18,6 +18,10 @@ for(const selector of ['.role-entry','.settings-section','.provider-table .accou
 for(const selector of ['.settings-section','.provider-table .account-actions'])assert.match(cssRule(selector),/padding(?:-top)?:24px/);
 assert.match(cssRule('.role-heading'),/display:flex;align-items:center/);
 assert.match(cssRule('.save-status svg[data-icon=spinner]'),/animation:log-spin/);
+// A spanning group cell must stay a table cell; its parts are laid out in the wrapper inside it (§5.2).
+assert.doesNotMatch(cssRule('.model-table .provider-group>td'),/display:/,'the group cell stopped being a table cell');
+assert.match(cssRule('.model-table .provider-group .group-head'),/display:flex;align-items:center/);
+assert.match(cssRule('.model-table .provider-group .menu-note'),/margin-left:auto/,'the note did not sit next to the count');
 const proto=Object.getPrototypeOf(document.createElement('div'));
 Object.defineProperties(proto,{
  parentElement:{get(){return this.parent;}},tagName:{get(){return this.tag.toUpperCase();}},
@@ -416,6 +420,8 @@ run(`
  const settingsFetch=fetch, settingsPosts=[], settingsReplies=[], settingsReads=[], settingsTimers=new Map();let settingsTimerID=0,settingsTick=0;
  setTimeout=(fn,ms)=>{const id=++settingsTimerID;settingsTimers.set(id,{fn,at:settingsTick+ms});return id;};clearTimeout=id=>settingsTimers.delete(id);
  let settingsHold=false,settingsRelease,settingsStatus=200,settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease,cacheReads=[],cacheHold=false,cachePending=[],cacheFail=false,cacheFailFor=new Set(),cacheTag=0;
+ let measureHold=false,measureRelease,measureReply={};
+ const measure={reply:value=>measureReply=value,hold:on=>{measureHold=on;}};
  // Each read carries the tag current when it started, so a test can tell which
  // reply painted. Tag 0 is the default answer the earlier assertions expect.
  const cacheServer=tag=>({days:7,since:'2026-10-20T00:00:00Z',rows:[{provider:'claude',ttl:'1h',counts:{follows:4+tag,prefix:1,target:0,gap_5_60:0,gap_60:0,unknown:0,hit_5_60:3}},{provider:'claude',ttl:'5m',counts:{follows:2,prefix:0,target:0,gap_5_60:1,gap_60:0,unknown:0,hit_5_60:0}}]});
@@ -435,6 +441,10 @@ run(`
   const url=new URL(path,location),reply=data=>({ok:true,status:200,json:async()=>JSON.parse(JSON.stringify(data)),text:async()=>JSON.stringify(data)});
   if(options.method==='POST'){
    settingsPosts.push({path:url.pathname,body:JSON.parse(options.body),keepalive:options.keepalive});
+   if(url.pathname==='/settings/models/measure'){
+    if(measureHold)await new Promise(resolve=>measureRelease=resolve);
+    return {ok:true,status:200,text:async()=>JSON.stringify(measureReply)};
+   }
    if(settingsHold)await new Promise(resolve=>settingsRelease=resolve);
    const body=JSON.parse(options.body);let status=settingsStatus;
    if(status===200&&url.pathname==='/settings/cache'){settingsServer.cache={claude_ttl:body.claude_ttl};}
@@ -659,11 +669,17 @@ assert.equal(sent().length,1);assert.equal(sent()[0].body.role,'implementer');as
 entries('implementer')[1].querySelector('[data-move="up"]').click();assert.deepEqual(pendingMarks(),['role:implementer']);await save();
 entries('implementer')[0].querySelector('[data-move="delete"]').click();await save();
 assert.equal(entries('reviewer').length,2);pick(entries('reviewer')[1],'codex:sol');await save();assert.equal(sent().at(-1).body.role,'reviewer');assert.deepEqual(sent().at(-1).body.entries.map(r=>r.model),['retired','sol']);
-// Shown selection, three provider statuses, refresh locking, badge and focus retention.
-let shown=$('shown-models');assert.ok(shown.parent.children.indexOf(shown)<shown.parent.children.findIndex(n=>n.matches('.role-grid')));
-shown.querySelector('.shown-toggle').click();assert.equal(shown.querySelector('.shown-menu').getAttribute('role'),'group');assert.equal(shown.querySelector('.shown-menu').getAttribute('aria-label'),'사용 모델');
-assert.equal(shown.querySelector('[data-shown="codex:sol"]').disabled,true);assert.match(shown.textContent,/목록을 받지 못함 · 설정값만/);
-let extra=shown.querySelector('[data-shown="codex:extra"]');extra.checked=true;extra.focus();dispatch('change',{target:extra});await save();assert.ok(sent().at(-1).body.shown.includes('codex:extra'));assert.deepEqual(sent().at(-1).body.capabilities['codex:extra'],{context_tokens:100,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]});assert.deepEqual(sent().at(-1).body.capabilities['xai:x'].reasoning_efforts,['low','high']);assert.equal(document.activeElement.dataset.shown,'codex:extra');assert.equal($('shown-models').querySelector('.shown-menu').hidden,false);assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:extra'));
+// Shown selection is now the models table: its picked cell, provider group heads and refresh lock.
+const modelsTable=()=>document.querySelector('[data-table="models"]');
+assert.ok(modelsTable(),'the roles tab draws the models table');
+const modelsCard=()=>$('models-card');
+const mRow=key=>modelsCard().querySelector(`tr[data-key="${key}"]`);
+const mBox=key=>mRow(key)?.querySelector(`[data-shown="${key}"]`);
+assert.ok(modelsCard().parent.children.indexOf(modelsCard())<modelsCard().parent.children.findIndex(n=>n.matches('.role-grid')));
+assert.equal(mBox('codex:sol').disabled,true);assert.match(modelsCard().textContent,/목록을 받지 못함 · 설정값만/);
+assert.deepEqual(modelsTable().querySelectorAll('th').map(n=>n.dataset.col),['shown','model','window','efforts','fast','roles']);
+assert.deepEqual(modelsTable().querySelectorAll('tbody').map(n=>n.dataset.provider),['codex','claude','xai','coral']);
+let extra=mBox('codex:extra');extra.checked=true;extra.focus();dispatch('change',{target:extra});await save();assert.ok(sent().at(-1).body.shown.includes('codex:extra'));assert.deepEqual(sent().at(-1).body.capabilities['codex:extra'],{context_tokens:100,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]});assert.deepEqual(sent().at(-1).body.capabilities['xai:x'].reasoning_efforts,['low','high']);assert.equal(document.activeElement.dataset.shown,'codex:extra');assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:extra'));
 const savedCaps={context_tokens:234567,reasoning_efforts:['high','max'],service_tiers:[]};
 assert.deepEqual(sent().at(-1).body.capabilities['claude:retained'],savedCaps,'a failed lookup erased saved capabilities during an unrelated model save');
 run("state.settings.models.claude.find(m=>m.id==='retained').capability_lookup_failed=false");
@@ -671,72 +687,74 @@ assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabi
 run("state.settings.models.status.claude.ok=true;state.settings.models.claude.find(m=>m.id==='retained').capability_lookup_failed=true");
 assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["claude:retained"])')),savedCaps,'item failure alone must retain saved metadata');
 run("state.settings.models.claude.find(m=>m.id==='retained').capability_lookup_failed=false");
-assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["claude:retained"])')),{context_tokens:234567,reasoning_efforts:null,service_tiers:null},'a successful response without a window keeps the saved window and drops old metadata');
+assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["claude:retained"])')),{context_tokens:234567,reasoning_efforts:['high','max'],service_tiers:null},'a successful response without a window keeps the saved window and its strengths, and drops old tier metadata');
 run('state.settings.models.status.claude.ok=false;state.settings.models.status.codex.ok=false');
 assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:extra"])')),sent().at(-1).body.capabilities['codex:extra'],'a later failure must retain the most recently saved metadata');
 run('state.settings.models.status.codex.ok=true');
 run(`modelCatalog.codex.push({id:'new-id',listed:true,context_tokens:100});modelCatalog.xai=[];modelCatalog.status.xai={ok:true};modelsHold=true;`);
-const refreshButton=$('shown-models').querySelector('[data-action="models-refresh"]');refreshButton.focus();refreshButton.click();await flush();
-assert.equal($('shown-models').querySelector('[data-action="models-refresh"]').disabled,true);assert.match($('shown-models').querySelector('[data-action="models-refresh"]').getAttribute('aria-label'),/갱신 중/);
-// The refresh button is outside shown-pick, so its click currently closes the panel.
-// Open it during the held read to test repaint retention independently.
-assert.equal($('shown-models').querySelector('.shown-menu').hidden,true);$('shown-models').querySelector('.shown-toggle').click();$('shown-models').querySelector('[data-action="models-refresh"]').focus();
-run('modelsHold=false;modelsRelease()');await flush();assert.equal(run('modelsReads'),2);assert.equal($('shown-models').querySelector('.shown-menu').hidden,false);assert.equal(document.activeElement.dataset.action,'models-refresh');assert.match($('shown-models').textContent,/새 모델|이 provider의 모델 없음/);
-assert.match($('shown-models').querySelector('[data-shown="codex:new-id"]').closest('label').textContent,/새 모델/);assert.ok(!picks(first()).some(n=>n.dataset.pick==='codex:new-id'));
+const refreshButton=modelsCard().querySelector('[data-action="models-refresh"]');refreshButton.focus();refreshButton.click();await flush();
+assert.equal(modelsCard().querySelector('[data-action="models-refresh"]').disabled,true);assert.match(modelsCard().querySelector('[data-action="models-refresh"]').getAttribute('aria-label'),/갱신 중/);
+run('modelsHold=false;modelsRelease()');await flush();assert.equal(run('modelsReads'),2);assert.equal(document.activeElement.dataset.action,'models-refresh');assert.match(modelsCard().textContent,/새 모델|이 provider의 모델 없음/);
+assert.match(mRow('codex:new-id').textContent,/새 모델/);assert.ok(!picks(first()).some(n=>n.dataset.pick==='codex:new-id'));
 run('state.settings.models_shown=[];fillModelChoices()');assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:new-id'));assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:unknown'));
 box.innerHTML=V.shownModelsCard({},[],{});assert.match(box.textContent,/목록 받는 중/);
-// The shown list is one searched column: the field narrows the rows, a provider group without a
-// match hides, the group head counts the picks, and a list with no match says so (§5.10, §18.9).
+// The models table is one searched list: the field narrows rows, a provider group it empties hides,
+// the group head counts the picks, and a list with no match says so. 쓰는 모델만, on by default,
+// keeps picked or role-used rows (§5.10, §18.9).
 {
- const menuOf=root=>root.querySelector('[data-shown-search]').parent, searchOf=root=>root.querySelector('[data-shown-search]');
+ const card=()=>$('models-card'), search=()=>card().querySelector('[data-models-search]');
  const hiddenAbove=node=>{for(let n=node;n;n=n.parentElement)if(n.hidden)return true;return false;};
- const shownKeys=root=>[...menuOf(root).querySelectorAll('[data-shown]')].filter(box=>!hiddenAbove(box)).map(box=>box.dataset.shown);
- const groupLabels=root=>menuOf(root).querySelectorAll('[role=group][aria-label]').filter(group=>!group.hidden).map(group=>group.getAttribute('aria-label'));
- const emptyNote=root=>[...menuOf(root).querySelectorAll('*')].find(node=>!node.children.length && node.textContent==='일치하는 모델 없음' && !hiddenAbove(node))||null;
- const typeIn=async(root,text)=>{const field=searchOf(root);field.focus();field.value=text;dispatch('input',{target:field});await flush();};
- box.innerHTML=V.shownModelsCard({codex:[{id:'sol'},{id:'extra'},{id:'other'}]},['codex:sol'],{implementer:[{provider:'codex',model:'extra'}]});
- assert.equal(searchOf(box).getAttribute('aria-label'),'모델 찾기','the field names what it finds');
- const extraBox=menuOf(box).querySelector('[data-shown="codex:extra"]'), extraRow=extraBox.closest('label');
- assert.match(menuOf(box).querySelector('[role=group][aria-label="Codex"]').textContent,/2 \/ 3/,'a group head counts the chosen models of its whole list');
- assert.match(extraRow.textContent,/사용 중/,'a model a role uses says so');
- assert.equal(extraBox.disabled,true,'a role model stays chosen');
- assert.ok([...extraRow.querySelectorAll('[title]')].some(node=>node.getAttribute('title')==='extra'),'a clipped model id keeps its whole name in the title');
- menuOf(box).hidden=false; // an open list, as the toggle would draw it
- await typeIn(box,'');
- assert.deepEqual(groupLabels(box),['Codex','Claude','xAI','Coral'],'an empty search hides no group, so a provider still loading shows its note');
- await typeIn(box,'OTH');
- assert.deepEqual(shownKeys(box),['codex:other'],'the search ignores letter case and keeps partial matches only');
- assert.deepEqual(groupLabels(box),['Codex'],'a provider group the search empties hides with its head');
- await typeIn(box,'nope');
- assert.deepEqual(shownKeys(box),[]);
- assert.ok(emptyNote(box),'a list with no match says so');
- assert.deepEqual(groupLabels(box),[],'every provider group hides when no row matches');
- await typeIn(box,'');
- assert.equal(emptyNote(box),null,'clearing the search restores the whole list');
- assert.deepEqual(shownKeys(box),['codex:sol','codex:extra','codex:other']);
- assert.deepEqual(groupLabels(box),['Codex','Claude','xAI','Coral']);
+ const shownKeys=()=>[...card().querySelectorAll('tr[data-key]')].filter(node=>!hiddenAbove(node)).map(node=>node.dataset.key);
+ const groupLabels=()=>[...card().querySelectorAll('tbody[data-provider]')].filter(body=>!body.hidden).map(body=>body.querySelector('strong').textContent);
+ const groupNote=provider=>card().querySelector(`tbody[data-provider="${provider}"] .menu-note`).textContent;
+ const emptyNote=()=>{const node=card().querySelector('[data-models-empty]');return node&&!node.hidden?node:null;};
+ const typeIn=async text=>{const field=search();field.focus();field.value=text;dispatch('input',{target:field});await flush();};
+ const usedOnly=async on=>{const button=card().querySelector('[data-models-used]');if((button.getAttribute('aria-pressed')==='true')!==on)button.click();await flush();};
+ run(`state.settings.models_shown=['codex:sol','claude:a'];state.modelsSearch='';state.modelsUsedOnly=true;fillModelChoices()`);
+ assert.equal(search().getAttribute('aria-label'),'모델 찾기','the field names what it finds');
+ assert.equal(card().querySelector('[data-models-used]').getAttribute('aria-pressed'),'true','쓰는 모델만 starts on');
+ assert.equal(card().querySelector('[data-models-used]').textContent,'쓰는 모델만');
+ assert.ok(shownKeys().includes('codex:sol')&&shownKeys().includes('claude:a'),'picked rows stay under 쓰는 모델만');
+ assert.ok(!shownKeys().includes('codex:tabled'),'쓰는 모델만 hides an unpicked row');
+ assert.equal(mRow('codex:sol').dataset.model,'sol','a row carries its model id');
+ assert.match(mRow('codex:sol').querySelector('[data-col=model]').textContent,/사용 중/,'a model a role uses says so');
+ assert.equal(mBox('codex:sol').disabled,true,'a role model stays chosen');
+ assert.equal(mRow('codex:sol').querySelector('[data-col=roles]').textContent,'구현자 1 · 검토자 1 · 조율자 1 · 보고자 1','the roles cell names its users in role order');
+ assert.equal(mRow('codex:sol').querySelector('strong').getAttribute('title'),'sol','a clipped model id keeps its whole name in the title');
+ await usedOnly(false);
+ assert.deepEqual(groupLabels(),['Codex','Claude','xAI','Coral'],'an empty search hides no group, so a provider still loading shows its note');
+ assert.match(groupNote('claude'),/목록을 받지 못함 · 설정값만/,'a failed lookup says so beside the provider name');
+ assert.match(card().querySelector('tbody[data-provider="codex"] .count').textContent,/\d+ \/ \d+/,'the group head counts its picks');
+ // The head keeps one spanning cell and lays its name, note and count out inside it (§5.2).
+ {
+  const head=card().querySelector('tbody[data-provider="claude"] tr.provider-group td'), parts=[...head.querySelector('.group-head').children].map(node=>node.tagName.toLowerCase());
+  assert.equal(head.getAttribute('colspan'),'6','the group head lost its spanning cell');
+  assert.deepEqual(parts,['i','strong','small','span'],'the group head laid its parts out on the cell');
+ }
+ assert.ok(shownKeys().includes('codex:tabled'),'turning 쓰는 모델만 off shows the whole provider list');
+ await typeIn('NEW');
+ assert.deepEqual(shownKeys(),['codex:new-id'],'the search ignores letter case and keeps partial matches only');
+ assert.deepEqual(groupLabels(),['Codex'],'a provider group the search empties hides with its head');
+ await typeIn('nope');
+ assert.deepEqual(shownKeys(),[]);
+ assert.ok(emptyNote(),'a list with no match says so');
+ assert.deepEqual(groupLabels(),[],'every provider group hides when no row matches');
+ await typeIn('');
+ assert.equal(emptyNote(),null,'clearing the search restores the whole list');
+ assert.deepEqual(groupLabels(),['Codex','Claude','xAI','Coral']);
+ await usedOnly(true);
 }
-// In the open card a repaint keeps the typed search, what it hid and the caret; closing the list
-// empties it, so a reopened list shows every model again. Arrows walk only the visible rows.
+// A repaint keeps the typed search, what it hid and the caret; the two memory states stay (§5.7).
 {
- const card=()=>$('shown-models'), menu=()=>card().querySelector('[data-shown-search]').parent, search=()=>menu().querySelector('[data-shown-search]');
+ const card=()=>$('models-card'), search=()=>card().querySelector('[data-models-search]');
  const hiddenAbove=node=>{for(let n=node;n;n=n.parentElement)if(n.hidden)return true;return false;};
- const shownKeys=()=>[...menu().querySelectorAll('[data-shown]')].filter(box=>!hiddenAbove(box)).map(box=>box.dataset.shown);
- if(menu().hidden)card().querySelector('.shown-toggle').click();
+ const shownKeys=()=>[...card().querySelectorAll('tr[data-key]')].filter(node=>!hiddenAbove(node)).map(node=>node.dataset.key);
+ card().querySelector('[data-models-used]').click();
+ assert.equal(card().querySelector('[data-models-used]').getAttribute('aria-pressed'),'false');
  const field=search();field.focus();field.value='ne';dispatch('input',{target:field});
  // A real typist works mid-word; the caret and any selection must survive the repaint that follows.
  field.setSelectionRange(1,2,'backward');
  assert.deepEqual(shownKeys(),['codex:new-id','claude:retained'],'the search leaves one row per matching provider');
- let prevented=false;dispatch('keydown',{target:field,key:'Home',preventDefault(){prevented=true;}});
- assert.equal(prevented,false,'Home in the search field moved the caret instead of the list');
- assert.equal(document.activeElement,field);
- dispatch('keydown',{target:field,key:'ArrowDown'});
- assert.equal(document.activeElement.dataset.shown,'codex:new-id','the first arrow stop is the first visible row');
- dispatch('keydown',{target:document.activeElement,key:'ArrowDown'});
- assert.equal(document.activeElement.dataset.shown,'claude:retained','the arrows reach the next provider\'s match');
- dispatch('keydown',{target:document.activeElement,key:'ArrowDown'});
- assert.equal(document.activeElement.dataset.shown,'codex:new-id','the arrows wrap around the visible rows');
- search().focus();
  run('fillModelChoices()');
  assert.equal(search().value,'ne','a repaint dropped the typed search');
  assert.deepEqual(shownKeys(),['codex:new-id','claude:retained'],'a repaint showed rows the search hides');
@@ -744,55 +762,83 @@ box.innerHTML=V.shownModelsCard({},[],{});assert.match(box.textContent,/목록 �
  assert.equal(search().selectionStart,1,'a repaint moved the caret');
  assert.equal(search().selectionEnd,2,'a repaint dropped the selected range');
  assert.equal(search().selectionDirection,'backward','a repaint dropped the selection direction');
- dispatch('keydown',{target:document.activeElement,key:'Escape'});
- assert.equal(menu().hidden,true);
- assert.equal(search().value,'','a closed list keeps no search');
- card().querySelector('.shown-toggle').click();
- assert.equal(search().value,'','a reopened list starts with no search');
- assert.ok(shownKeys().includes('codex:sol') && shownKeys().includes('codex:tabled'),'a reopened list shows the rows the old search hid');
- dispatch('keydown',{target:document.activeElement,key:'Escape'});
+ assert.equal(card().querySelector('[data-models-used]').getAttribute('aria-pressed'),'false','a repaint dropped 쓰는 모델만');
+ run('state.modelsSearch="";state.modelsUsedOnly=true;state.settings.models_shown=["codex:new-id"];fillModelChoices()');
+ assert.equal(search().value,'','the stored search cleared');
+ assert.deepEqual(shownKeys(),['codex:sol','codex:retired','codex:new-id'],'the two memory states clear as stored');
 }
-// Window input lives on the used-model list: only a successful lookup that gave no window (§18.9).
-run(`state.settings.models_shown=['codex:sol','codex:extra','claude:a','xai:x','claude:retained'];fillModelChoices();`);
-const shownCard=()=>$('shown-models'), windowField=key=>shownCard().querySelector(`[data-window="${key}"]`);
-const checkShown=async key=>{const box=shownCard().querySelector(`[data-shown="${key}"]`);box.checked=true;dispatch('change',{target:box});await save();};
-const typeWindow=async (key,value)=>{const input=windowField(key);input.value=value;dispatch('change',{target:input});await save();};
-if(shownCard().querySelector('.shown-menu').hidden)shownCard().querySelector('.shown-toggle').click();
-// (a) A checked model whose lookup succeeded without a provider window gets the field.
+// A window or strength list is edited in the model's own panel: only the parts this lookup did
+// not give become edit buttons (§18.9).
+run(`state.settings.models_shown=['codex:sol','codex:extra','claude:a','xai:x','claude:retained','codex:unknown','codex:tabled'];state.modelsSearch='';state.modelsUsedOnly=true;fillModelChoices()`);
+const panel=()=>document.querySelector('.model-panel');
+const closePanel=()=>{if(panel())document.body.click();};
+const openPanel=async(key,part='window')=>{closePanel();const button=mRow(key)?.querySelector(`[data-model-edit="${key}"][data-edit-part="${part}"]`);assert.ok(button,key+' has no '+part+' edit button');button.click();await flush();assert.ok(panel(),'the edit panel did not open for '+key);return panel();};
+const windowField=key=>panel()?.querySelector(`[data-window="${key}"]`);
+const checkShown=async key=>{const node=mBox(key);node.checked=true;dispatch('change',{target:node});await save();};
+const typeWindow=async (key,value)=>{const input=windowField(key);assert.ok(input,'missing window field for '+key);input.value=value;dispatch('input',{target:input});await save();};
+// (a) A checked model whose lookup succeeded without a provider window gets the panel's window field.
 clearSent();await checkShown('codex:unknown');
+await openPanel('codex:unknown');
 const unknownWindow=windowField('codex:unknown');assert.ok(unknownWindow);assert.equal(unknownWindow.value,'');assert.equal(unknownWindow.getAttribute('min'),'0');assert.equal(unknownWindow.getAttribute('aria-label'),'unknown 컨텍스트 창 (토큰)');
+assert.ok(panel().querySelector('.model-efforts'),'a model with no strength list gets the level boxes');
 await typeWindow('codex:unknown','300');
 assert.equal(sent().at(-1).body.capabilities['codex:unknown'].context_tokens,300);
-run('document.activeElement=document.body;fillModelChoices()');
-assert.equal(windowField('codex:unknown').value,'300','a saved edit is shown as the stored window');
+closePanel();run('document.activeElement=document.body;fillModelChoices()');
+await openPanel('codex:unknown');
+assert.equal(windowField('codex:unknown').value,'300','a saved edit is not shown as the stored window');
 windowField('codex:unknown').focus();run('fillModelChoices()');
 assert.equal(document.activeElement?.dataset?.window,'codex:unknown','a repaint dropped focus from the window field');
-run('state.windowEdits.set("codex:unknown",321);document.activeElement=document.body;fillModelChoices()');
+run('state.windowEdits.set("codex:unknown",321);paintModelPanel()');
 assert.equal(windowField('codex:unknown').value,'321','an unsaved edit left the field');
-run('state.windowEdits.delete("codex:unknown")');
+run('state.windowEdits.delete("codex:unknown")');closePanel();
+// Choosing strength boxes in the panel saves exactly the checked levels, like the window.
+await openPanel('codex:unknown','efforts');
+const levelBox=level=>panel().querySelector(`[data-effort][data-level="${level}"]`);
+assert.equal(levelBox('high').checked,false);
+for(const level of ['high','low'])levelBox(level).checked=true;dispatch('change',{target:levelBox('low')});await save();
+assert.deepEqual(sent().at(-1).body.capabilities['codex:unknown'].reasoning_efforts,['low','high'],'the chosen strengths were not saved in their fixed order');
+// A saved strength list outlives later unrelated models saves even though this lookup never gives one.
+const otherBox=mBox('codex:extra');otherBox.checked=true;dispatch('change',{target:otherBox});await save();
+assert.deepEqual(sent().at(-1).body.capabilities['codex:unknown'].reasoning_efforts,['low','high'],'an unrelated models save erased the saved strengths');
+closePanel();await openPanel('codex:unknown','efforts');
+assert.deepEqual(['low','medium','high','xhigh','max'].filter(level=>levelBox(level).checked),['low','high'],'the saved strengths left the boxes');
+// 지우기 empties the stored strengths and the window this panel edits.
+panel().querySelector('[data-action="models-clear"]').click();await save();
+assert.deepEqual(sent().at(-1).body.capabilities['codex:unknown'].reasoning_efforts,[],'지우기 kept the stored strengths');
+assert.equal(levelBox('low').checked,false,'지우기 left a level checked');
+closePanel();
+// An autosave repaint replaces the cell that opened the panel; Esc still returns to the same cell (§5.10).
+await openPanel('codex:unknown');
+windowField('codex:unknown').focus();
+await typeWindow('codex:unknown','800');
+assert.notEqual(mRow('codex:unknown'),null,'the repaint dropped the row');
+dispatch('keydown',{target:windowField('codex:unknown')||panel(),key:'Escape'});await flush();
+assert.equal(panel(),null,'Escape kept the panel open');
+assert.equal(document.activeElement,mRow('codex:unknown').querySelector('[data-model-edit="codex:unknown"][data-edit-part="window"]'),'closing the panel after a repaint lost its cell');
+run('state.windowEdits.delete("codex:unknown")');closePanel();
 // (b) A table window is only a placeholder: leaving the field blank saves zero.
-await checkShown('codex:tabled');
+await openPanel('codex:tabled');
 const tabled=windowField('codex:tabled');assert.ok(tabled);assert.equal(tabled.value,'');assert.equal(tabled.getAttribute('placeholder'),'1000000');
-run('document.activeElement=document.body');
+await typeWindow('codex:tabled','');
 await checkShown('codex:new-id');
 assert.equal(sent().at(-1).body.capabilities['codex:tabled'].context_tokens,0,'a table window became a stored window');
-assert.equal(windowField('codex:tabled').getAttribute('placeholder'),'1000000');
+closePanel();
 // (c) A window typed for a role model outside the saved list joins it.
-const retiredWindow=windowField('codex:retired');assert.ok(retiredWindow);
+await openPanel('codex:retired');
 await typeWindow('codex:retired','555');
 assert.ok(sent().at(-1).body.shown.includes('codex:retired'));
-assert.equal(sent().at(-1).body.capabilities['codex:retired'].context_tokens,555);
+assert.equal(sent().at(-1).body.capabilities['codex:retired'].context_tokens,555);closePanel();
 // (e) A provider window needs no field and is saved as given.
-assert.equal(windowField('codex:extra'),null);assert.equal(sent().at(-1).body.capabilities['codex:extra'].context_tokens,100);
-// (f) A failed provider keeps its rows field-free and saves what was stored.
+assert.equal(mRow('codex:extra').querySelector('[data-model-edit="codex:extra"][data-edit-part="window"]'),null);
+assert.equal(sent().at(-1).body.capabilities['codex:extra'].context_tokens,100);
+// (f) A failed lookup leaves both parts to a person but saves what was stored until they type.
 run('document.activeElement=document.body;fillModelChoices()');
-assert.equal(windowField('claude:a'),null);assert.equal(windowField('claude:retained'),null);
+assert.ok(mRow('claude:retained').querySelector('[data-model-edit="claude:retained"][data-edit-part="window"]'),'a failed lookup leaves the window to a person');
 assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["claude:retained"])')),{context_tokens:234567,reasoning_efforts:['high','max'],service_tiers:[]},'a failed provider keeps its stored window and metadata');
 // A window typed before the lookup fails is still the value sent, and stays stored afterwards.
-run('settingsHold=true');windowField('codex:unknown').value='640';dispatch('change',{target:windowField('codex:unknown')});await advance();
-run('document.activeElement=document.body;state.settings.models.status.codex.ok=false;settingsHold=false;settingsRelease()');await flush();
+run('settingsHold=true');await openPanel('codex:unknown');windowField('codex:unknown').value='640';dispatch('input',{target:windowField('codex:unknown')});await advance();
+run('closeModelPanel();state.settings.models.status.codex.ok=false;settingsHold=false;settingsRelease()');await flush();
 assert.equal(sent().at(-1).body.capabilities['codex:unknown'].context_tokens,640,'a lookup failure lost the typed window');
-assert.equal(windowField('codex:unknown'),null,'a failed provider must not offer the field');assert.equal(windowField('codex:extra'),null);
 assert.equal(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:unknown"].context_tokens)')),640,'the saved edit left the stored window empty');
 assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:tabled"])')),{context_tokens:0,reasoning_efforts:null,service_tiers:null},'a failed provider keeps its stored window without reviving metadata');
 run('state.settings.models.status.codex.ok=true;fillModelChoices()');
@@ -800,25 +846,27 @@ run('state.settings.models.status.codex.ok=true;fillModelChoices()');
 clearSent();first().querySelector('.fast-toggle').click();await save();
 assert.deepEqual(Object.keys(sent().at(-1).body.entries[0]).sort(),['effort','model','provider','service_tier']);
 // (h) An explicit 0 or blank clears the stored window instead of restoring it.
-clearSent();await typeWindow('codex:retired','');
+clearSent();await openPanel('codex:retired');
+await typeWindow('codex:retired','');
 assert.equal(sent().at(-1).body.capabilities['codex:retired'].context_tokens,0,'a blank window kept the stored value');
 assert.equal(windowField('codex:retired').value,'','the cleared window was drawn again');
 assert.equal(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:retired"].context_tokens)')),0,'a cleared window came back from the stored value');
 await typeWindow('codex:retired','777');assert.equal(sent().at(-1).body.capabilities['codex:retired'].context_tokens,777);
 await typeWindow('codex:retired','0');
 assert.equal(sent().at(-1).body.capabilities['codex:retired'].context_tokens,0,'a typed zero kept the stored value');
-assert.equal(windowField('codex:retired').value,'','a typed zero was drawn as a stored window');
+assert.equal(windowField('codex:retired').value,'','a typed zero was drawn as a stored window');closePanel();
 // (i) A save already in flight keeps a newer selection and a newer window draft.
 run(`for(const id of ['later','typed'])if(!state.settings.models.codex.some(m=>m.id===id))state.settings.models.codex.push({id,provider_tokens:0,context_tokens:0,listed:true});fillModelChoices();`);
 clearSent();run('settingsHold=true');
-const laterBox=shownCard().querySelector('[data-shown="codex:later"]');laterBox.checked=true;dispatch('change',{target:laterBox});await advance();
+const laterBox=mBox('codex:later');laterBox.checked=true;dispatch('change',{target:laterBox});await advance();
 assert.equal(sent().length,1);assert.ok(!sent()[0].body.shown.includes('codex:typed'));
-const typedDraft=shownCard().querySelector('[data-shown="codex:typed"]');typedDraft.checked=true;dispatch('change',{target:typedDraft});
+const typedDraft=mBox('codex:typed');typedDraft.checked=true;dispatch('change',{target:typedDraft});
+await openPanel('codex:typed');
 const typedField=windowField('codex:typed');assert.ok(typedField,'a newly checked model has no window field');
-typedField.value='555';dispatch('change',{target:typedField});
+typedField.value='555';dispatch('input',{target:typedField});
 run('settingsHold=false;settingsRelease()');await flush();
 assert.ok(run('state.settings.models_shown').includes('codex:typed'),'an older reply dropped the newer selection');
-assert.equal(shownCard().querySelector('[data-shown="codex:typed"]').checked,true,'an older reply drew the newer selection off');
+assert.equal(mBox('codex:typed').checked,true,'an older reply drew the newer selection off');
 assert.equal(windowField('codex:typed').value,'555','an older reply erased the newer window draft');
 await advance();assert.equal(sent().length,2);
 assert.ok(sent()[1].body.shown.includes('codex:typed'),'the newer draft lost its model');
@@ -826,7 +874,7 @@ assert.ok(sent()[1].body.shown.includes('codex:later'));
 assert.equal(sent()[1].body.capabilities['codex:typed'].context_tokens,555,'the newer window draft was lost');
 // (j) Typing a window confirms it without waiting for a later change event.
 clearSent();run('settingsHold=true');
-const laterOff=shownCard().querySelector('[data-shown="codex:later"]');laterOff.checked=false;dispatch('change',{target:laterOff});await advance();
+const laterOff=mBox('codex:later');laterOff.checked=false;dispatch('change',{target:laterOff});await advance();
 assert.equal(sent().length,1);
 const typedInput=windowField('codex:typed');assert.ok(typedInput,'a checked model has no window field');
 typedInput.focus();typedInput.value='888';dispatch('input',{target:typedInput});
@@ -836,7 +884,8 @@ assert.equal(windowField('codex:typed').value,'888','a repaint erased the typed 
 assert.equal(document.activeElement?.dataset?.window,'codex:typed','a repaint dropped focus from the typed window');
 await advance();assert.equal(sent().at(-1).body.capabilities['codex:typed'].context_tokens,888,'a typed window moved on to the next field unsaved');
 assert.equal(run('state.windowEdits.size'),0,'the saved edit stayed pending');
-run('document.activeElement=document.body;fillModelChoices()');
+closePanel();run('document.activeElement=document.body;fillModelChoices()');
+await openPanel('codex:typed');
 assert.equal(windowField('codex:typed').value,'888','the saved typed window was not the stored one');
 // An unfinished number ("-", "1e") is not a blank: the stored window stays, not zero.
 const halfInput=windowField('codex:typed');halfInput.focus();halfInput.value='';halfInput.badInput=true;dispatch('input',{target:halfInput});
@@ -849,6 +898,61 @@ assert.equal(JSON.parse(run('JSON.stringify(settingsPayload("models").capabiliti
 // Clearing it on purpose still clears the stored window.
 halfInput.badInput=false;halfInput.value='';dispatch('input',{target:halfInput});await advance();
 assert.equal(sent().at(-1).body.capabilities['codex:typed'].context_tokens,0,'a deliberate blank no longer cleared the stored window');
+closePanel();
+// 측정 fills the panel's missing parts like a person's own typing and then saves like one (§18.9).
+{
+ // Keep the fixture's saved selection and abilities: this block saves a selection of its own.
+ const kept=run('JSON.stringify({shown:state.settings.models_shown,saved:state.settings.savedModels})');
+ run(`measure.hold(true);measure.reply({context_tokens:4096,reasoning_efforts:['low','high']});state.modelsSearch='';state.modelsUsedOnly=false;fillModelChoices()`);
+ await openPanel('codex:unknown');
+ clearSent();
+ const measureButton=panel().querySelector('[data-action="models-measure"]');
+ assert.equal(measureButton.textContent,'측정');
+ measureButton.click();
+ await flush();
+ const request=sent().find(entry=>entry.path==='/settings/models/measure');
+ assert.ok(request,'측정 did not call the measure endpoint');
+ assert.deepEqual(request.body,{provider:'codex',model:'unknown',window:true,efforts:true},'측정 asks only for the parts the panel shows');
+ assert.equal(panel().querySelector('[data-action="models-measure"]').textContent,'측정 중…');
+ assert.equal(windowField('codex:unknown').hasAttribute('disabled'),true,'the panel stayed editable while measuring');
+ assert.equal(panel().querySelector('[data-effort][data-level="low"]').hasAttribute('disabled'),true);
+ run('measureHold=false;measureRelease()');await flush();
+ assert.equal(windowField('codex:unknown').value,'4096','the measured window did not fill the field');
+ assert.equal(windowField('codex:unknown').hasAttribute('disabled'),false,'the panel stayed disabled after measuring');
+ assert.equal(panel().querySelector('[data-effort][data-level="low"]').checked,true);
+ assert.equal(panel().querySelector('[data-effort][data-level="medium"]').checked,false,'a level outside the measured list was checked');
+ assert.equal(panel().querySelector('[data-action="models-measure"]').textContent,'측정');
+ await advance();
+ const saved=sent().filter(entry=>entry.path==='/settings/models').at(-1);
+ assert.equal(saved.body.capabilities['codex:unknown'].context_tokens,4096,'the measured window was not saved like a typed one');
+ assert.deepEqual(saved.body.capabilities['codex:unknown'].reasoning_efforts,['low','high'],'the measured strengths were not saved like a typed one');
+ assert.equal(run('state.windowEdits.size+state.effortEdits.size'),0,'a saved measurement stayed pending');
+ // A failed part is shown in the panel and the input becomes editable again. The server answers a failed
+ // part with a zero window beside its own error, so only the part with no error may become an edit.
+ run(`measure.reply({context_tokens:0,window_error:'창 실패',reasoning_efforts:['low','high'],efforts_error:''});measure.hold(false)`);
+ panel().querySelector('[data-action="models-measure"]').click();await flush();
+ const errors=[...panel().querySelectorAll('.model-error')].map(node=>node.textContent);
+ assert.deepEqual(errors,['측정 실패 (창 실패)'],'measured errors did not show in the panel');
+ assert.equal(windowField('codex:unknown').hasAttribute('disabled'),false,'a failed measurement left the panel disabled');
+ // The failed window keeps the stored one and only the measured strengths are saved.
+ assert.equal(run('state.windowEdits.has("codex:unknown")'),false,'a failed window measurement became an edit');
+ assert.equal(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:unknown"].context_tokens)')),4096,'a failed window measurement erased the stored window');
+ assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:unknown"].reasoning_efforts)')),['low','high'],'a measured strength list beside a failed window was not saved');
+ await save();
+ run(`measure.reply({window_error:'창 실패',efforts_error:'강도 실패'});measure.hold(false)`);
+ panel().querySelector('[data-action="models-measure"]').click();await flush();
+ assert.deepEqual([...panel().querySelectorAll('.model-error')].map(node=>node.textContent),['측정 실패 (창 실패)','측정 실패 (강도 실패)'],'measured errors did not show in the panel');
+ // Closing the panel cancels a measurement that is still running.
+ run('measure.hold(true)');
+ panel().querySelector('[data-action="models-measure"]').click();await flush();
+ const running=run('state.editPanel.request');
+ closePanel();await flush();
+ assert.equal(panel(),null,'the panel stayed open');
+ assert.equal(run('state.editPanel'),null,'closing the panel kept a running measurement');
+ assert.equal(running.signal.aborted,true,'closing the panel did not cancel the measurement');
+ run('measureHold=false;measureRelease()');await flush();
+ run(`Object.assign(state.settings,${kept});fillModelChoices()`);
+}
 // Slider input is display-only, change queues a keepalive request; 400 stays at the matching entry.
 clearSent();const range=first().querySelector('[name="effort"]');range.value=0;range.oninput();await advance();assert.deepEqual(sent(),[]);assert.equal(range.getAttribute('aria-valuetext'),'low');
 run('settingsStatus=400');range.onchange();await save();assert.equal(sent().at(-1).keepalive,true);assert.match(first().querySelector('.model-error').textContent,/roles.implementer\[0\]/);assert.equal(role('implementer').querySelector('[data-save]').innerHTML,'');assert.equal(role('implementer').querySelector('[data-save]').getAttribute('aria-label'),'');assert.equal(first().classList.contains('save-failed'),true);
@@ -861,20 +965,22 @@ run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().le
 clearSent();run('settingsReads.length=0;settingsHold=true;settingsStatus=409');first().querySelector('.fast-toggle').click();await advance();first().querySelector('.fast-toggle').click();
 run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().length,1);assert.equal(first().dataset.model,'codex:sol');assert.equal(run('state.saveQueue.size'),0);assert.equal(run('state.saveDrafts.size'),0);assert.match($('toasts').textContent,/설정 파일이 다른 곳에서 바뀌어/);assert.deepEqual(Array.from(run('settingsReads')),['/api/settings?profiles=1']);run('settingsStatus=200');
 // A conflict re-read must keep the file's stored capabilities out of the rows that carry provider lookups (§18.9).
+// A window or strength list opens its edit panel only when the provider did not give it.
+const windowEdit=key=>mRow(key)?.querySelector(`[data-model-edit="${key}"][data-edit-part="window"]`)||null;
 run("state.settings.models=state.models=modelCatalog;settingsServer.models.codex.find(m=>m.id==='sol').context_tokens=50;document.activeElement=document.body;fillModelChoices()");
-assert.ok(!windowField('codex:sol'),'the file window offered a manual field while the provider gave one');
+assert.ok(!windowEdit('codex:sol'),'the file window offered an edit cell while the provider gave one');
 clearSent();run('settingsReads.length=0;settingsStatus=409');
-const conflictBox=shownCard().querySelector('[data-shown="codex:new-id"]');conflictBox.checked=true;dispatch('change',{target:conflictBox});await save();
+const conflictBox=mBox('codex:new-id');conflictBox.checked=true;dispatch('change',{target:conflictBox});await save();
 assert.equal(sent().at(-1).path,'/settings/models');assert.ok(Array.from(run('settingsReads')).includes('/api/settings?profiles=1'),'the conflict did not re-read the file');run('settingsStatus=200');
-assert.ok(!windowField('codex:sol'),'a conflict re-read turned the file window into a provider lookup');
+assert.ok(!windowEdit('codex:sol'),'a conflict re-read turned the file window into a provider lookup');
 assert.equal(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:sol"].context_tokens)')),100,'a conflict re-read let the file window override the provider one');
 console.log('PASS model conflict re-read: stored window 50 in the file, provider window 100 still hides the manual field and wins the next payload');
 run("settingsServer.models.codex.find(m=>m.id==='sol').context_tokens=100");
 // XSS payloads originate in the model API, including attribute and error-tooltip paths.
 run(`modelCatalog.codex.push({id:${JSON.stringify(hostile)},listed:true,context_tokens:100});modelCatalog.status.claude.error=${JSON.stringify(hostile)};state.settings.models_shown=[];`);
-$('shown-models').querySelector('[data-action="models-refresh"]').click();await flush();
-const evil=picks(first()).find(n=>n.dataset.pick==='codex:'+hostile);assert.ok(evil);safe(evil,hostile);safe($('shown-models'),hostile);assert.ok($('shown-models').querySelectorAll('small').some(n=>n.getAttribute('title')===hostile));
-assert.ok($('shown-models').querySelectorAll('[data-shown]').some(n=>n.dataset.shown==='codex:'+hostile));
+$('models-card').querySelector('[data-action="models-refresh"]').click();await flush();
+const evil=picks(first()).find(n=>n.dataset.pick==='codex:'+hostile);assert.ok(evil);safe(evil,hostile);safe($('models-card'),hostile);assert.ok($('models-card').querySelectorAll('small').some(n=>n.getAttribute('title')===hostile));
+assert.ok($('models-card').querySelectorAll('[data-shown]').some(n=>n.dataset.shown==='codex:'+hostile));
 evil.click();safe(first().querySelector('.model-name'),hostile);await save();assert.equal(sent().at(-1).body.entries[0].model,hostile);
 box.innerHTML=V.settings(run('state.settings'),'roles');safe(box,hostile);assert.equal(box.querySelector('[data-role="implementer"] .role-entry').dataset.model,'codex:'+hostile);
 // Role pointer drag shares the real engine with accounts, including queued autosave.
@@ -994,9 +1100,24 @@ box.innerHTML=V.modelMenu('implementer','coral:deepseek',coralModels);
 assert.deepEqual(box.querySelectorAll('[role="group"]').map(n=>n.getAttribute('aria-label')),['Codex','Claude','xAI','Coral','순서']);
 assert.equal(box.querySelector('[data-pick="coral:deepseek"]').getAttribute('aria-selected'),'true');
 box.innerHTML=V.shownModelsCard(coralModels,['coral:deepseek'],{});
-assert.deepEqual(box.querySelectorAll('.shown-group').map(n=>n.querySelector('strong').textContent),['Codex','Claude','xAI','Coral']);
+assert.deepEqual(box.querySelectorAll('tbody[data-provider]').map(n=>n.querySelector('strong').textContent),['Codex','Claude','xAI','Coral']);
 assert.equal(box.querySelector('[data-shown="coral:deepseek"]').checked,true);
-console.log('PASS Coral role model option and shown model group after existing providers');
+// Each part is decided alone: a provider window leaves the strength cell editable and the other way round,
+// and a provided strength list wins over a typed one (§18.9).
+{
+ const part=(key,name)=>box.querySelector(`[data-model-edit="${key}"][data-edit-part="${name}"]`);
+ box.innerHTML=V.shownModelsCard({codex:[{id:'half',provider_tokens:200,reasoning_efforts:null}]},['codex:half'],{});
+ assert.equal(part('codex:half','window'),null,'a provider window offered an edit button');
+ assert.ok(part('codex:half','efforts'),'an unknown strength list offered no edit button');
+ assert.equal(box.querySelector('td[data-col=window]').textContent,'200','the provider window is not shown in its thousands');
+ box.innerHTML=V.shownModelsCard({codex:[{id:'half',provider_tokens:0,reasoning_efforts:['low','max']}]},['codex:half'],{});
+ assert.ok(part('codex:half','window'),'a missing provider window offered no edit button');
+ assert.equal(part('codex:half','efforts'),null,'a provided strength list offered an edit button');
+ box.innerHTML=V.shownModelsCard({codex:[{id:'half',provider_tokens:0,reasoning_efforts:['low','max']}]},['codex:half'],{},{},{'codex:half':['low']});
+ assert.equal(box.querySelector('td[data-col=efforts]').textContent,'low · max','a provided list lost to the typed one');
+ assert.equal(box.querySelector('td[data-col=window]').textContent,'—','an unset window did not draw its empty mark');
+}
+console.log('PASS models table: provider groups after existing providers, 쓰는 모델만 and search narrowing, roles cell, edit panel typing, 측정 fill and cancel, measured values saved');
 run(`Object.assign(accountLimits.find(q=>q.key==='coral'),{credits:'$34.14',observed_at:'2026-10-20T12:00:00Z'});accountQuotas();`);
 const coralUse=()=>row('coral').querySelector('.quota-use');
 const coralBalance=()=>coralUse().querySelector('.quota-balance');
