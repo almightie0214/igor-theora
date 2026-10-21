@@ -17,7 +17,7 @@
 5. 역할의 종료 tool이 검증을 통과하면 끝낸다. 일반 tool 오류·종료 인자 오류는 tool 결과로 돌려주고 계속한다. implementer의 submit 범위 보완 안내와 lane 합류 안내도 비종료이며, 이 경우 응답의 남은 호출은 실행하지 않고 다음 모델 응답을 받는다.
 6. 성공한 쓰기의 규칙 알림을 모아 다음 요청 전에 넣고, 무진전·예산을 검사한 뒤 반복한다.
 
-호출 없는 응답에는 tool 또는 종료 tool을 요구하는 user message를 넣는다. 연속 두 번이면 `no_progress`다. `incomplete`는 해당 응답의 마지막 assistant message와 실행하지 않은 호출을 대화에서 빼고 출력을 나누라고 한 번 안내한다. 반복되면 `provider_rejected`다. 실패 상태는 기본 `provider_rejected`, context 초과는 `budget_exhausted`다. 전송 계층의 일시 장애는 `provider_unavailable`, 부모 context 취소는 `interrupted`로 구별한다(§8).
+호출 없는 응답에는 tool 또는 그 역할의 종료 tool을 §7.3 표의 이름으로 요구하는 엔진 알림(§7.8)을 넣는다. lane은 `submit`만, 부모의 일회 maestro는 `restart`도 적는다. 연속 두 번이면 `no_progress`다. `incomplete`는 해당 응답의 마지막 assistant message와 실행하지 않은 호출을 대화에서 빼고 출력을 나누라고 한 번 안내한다. 반복되면 `provider_rejected`다. 실패 상태는 기본 `provider_rejected`, context 초과는 `budget_exhausted`다. 전송 계층의 일시 장애는 `provider_unavailable`, 부모 context 취소는 `interrupted`로 구별한다(§8).
 
 원래 `model_response` event는 그대로 남긴다. 다음 요청의 대화에서는 성공한 종료 tool·submit 안내 뒤의 미실행 호출과 incomplete의 미실행 호출을 제외한다. 실행하지 않은 호출을 결과 없는 상태로 다시 보내지 않기 위해서다.
 
@@ -125,7 +125,7 @@ compaction 전 Items는 append-only다. 응답마다 그 요청 전체(instructi
 - 재시작·provider 장애·질문 답 뒤 같은 attempt·round를 이을 때 앞선 implement 사용 토큰·시간을 빼고 시작한다. review 대화를 이어 갈 때도 같은 이월을 적용한다. 새 round의 review·gate·merge에는 이월하지 않는다. 남은 한도가 0 이하이면 모델 호출 없이 예산 실패다.
 - implement의 토큰·시간 한도(`Budget: limit`)는 attempt를 소모하지 않고 `blocked`, 사유 `budget_exhausted: tokens=<사용>/<한도> duration=<사용>/<한도>`로 둔다. 가장 최근 retry 뒤 같은 attempt·round의 grant 수로 `기본 한도 × (1 + grant 수) − 앞선 사용분`을 계산한다. GrantBudget은 최신 해당 실패 run에 by·reason note를 쓰고 같은 attempt를 ready로 바꾸는 transaction이다. worktree·대화·pending conflict를 유지하며 `Operator: budget granted — <reason>`을 전한다. context 초과와 다른 stage 실패는 §4의 실패 규칙을 따른다. 증액 판단과 코드 예산은 §3.6·§12.4를 참고한다.
 - lane은 설정의 기본 토큰·시간 한도를 쓰고 부모의 소비량·승인 배수를 적용하지 않는다. 부모 run의 취소·시간 한도도 공유하며 합류 대기 중 시간 한도 만료는 `budget_exhausted`·`Budget: limit`다.
-- 최근 `no_progress_window`(기본 4)개 tool의 이름·인자가 모두 같으면 다른 접근이나 제출을 요구하는 user message를 한 번 보낸다. 그 뒤 같은 조건이면 `no_progress`다. 알림·submit 안내가 예산이나 무진전 상태를 초기화하지 않는다.
+- 최근 `no_progress_window`(기본 4)개 tool의 이름·인자가 모두 같으면 다른 접근이나 그 역할의 종료 tool을 요구하는 엔진 알림을 한 번 보낸다. 그 뒤 같은 조건이면 `no_progress`다. 알림·submit 안내가 예산이나 무진전 상태를 초기화하지 않는다.
 
 ### 7.7 프롬프트와 packet
 
@@ -163,3 +163,5 @@ fix round는 새 packet이 아니라 같은 대화 뒤의 `# Round <n>` user mes
 알림 본문은 finding이 아니며 dispositions에 넣지 말 것, notes는 reviewer에게 가지 않을 것, 명세의 실제 모순이 아니면 멈추거나 ask_user로 돌리지 않고 계속할 것을 함께 말한다. 쓰기를 막는 승인 장치도 아니며 reviewer 판정을 대신하지 않는다. submit scope notice도 finding이 아니고, 남은 호출 폐기·미제출·근거 보완과 재제출을 안내한다. 설명이나 이전 안내 자체는 승인이 아니다.
 
 질문 답은 `# Operator answer`, 승인 명령 결과는 `# Approved run`과 argv·exit·출력으로 전한다. 권한 있는 엔진 사건과 단순 모델 주장을 구별하되, 실제 실행 성공 여부는 기록된 결과로 확인한다(§12.4).
+
+호출 없음·반복·`incomplete` 알림은 첫 줄 `# Engine notice` 뒤에, 사람이 쓴 말이 아니며 요청·승인을 담지 않는다는 문장을 먼저 적는다. 머리줄 없는 user message는 사람의 말로 읽혀, 설계 대화가 `submit`을 등록 요청으로 해석하기 때문이다. 이 머리줄은 compaction 보호 대상이 아니다.
