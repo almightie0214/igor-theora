@@ -77,9 +77,11 @@ func (s *Store) LineSteps(ctx context.Context) ([]LineStep, error) {
  COALESCE(json_extract(e.payload,'$.line_step.package'),''),json_extract(e.payload,'$.line_step.commit'),
  json_extract(k.value,'$.lines'),json_extract(k.value,'$.from'),json_extract(k.value,'$.to'),
  t.goal_id,t.id,t.seq
- FROM events e JOIN json_each(e.payload,'$.line_step.keys') k
+ FROM (SELECT id FROM runs WHERE stage='merge') r
+ CROSS JOIN events e ON e.run_id=r.id AND e.kind='note'
+ JOIN json_each(e.payload,'$.line_step.keys') k
  JOIN tasks t ON t.goal_id=json_extract(e.payload,'$.line_step.task.goal') AND t.id=json_extract(e.payload,'$.line_step.task.id')
- WHERE e.kind='note' AND json_valid(e.payload) AND json_extract(e.payload,'$.line_step') IS NOT NULL
+ WHERE json_valid(e.payload) AND json_extract(e.payload,'$.line_step') IS NOT NULL
  ORDER BY e.seq,k.key`)
 	if err != nil {
 		return nil, fmt.Errorf("query line steps: %w", err)

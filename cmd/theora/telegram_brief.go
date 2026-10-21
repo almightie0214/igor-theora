@@ -54,10 +54,12 @@ func (b *telegramBot) briefRequest(ctx context.Context, s *store.Store, m *teleg
 	return ""
 }
 
-func (b *telegramBot) sendBriefings(ctx context.Context, s *store.Store, now time.Time) error {
-	rows, err := s.UnsentBriefings(ctx, b.cfg.ChatID, now)
+// sendBriefings reads the unsent rows without the settings lock, and uses the
+// notification pass's session for every send and record under sendMu.
+func (b *telegramBot) sendBriefings(ctx context.Context, s *store.Store, now time.Time, cfg telegramConfig, session context.Context) (bool, error) {
+	rows, err := s.UnsentBriefings(ctx, cfg.ChatID, now)
 	if err != nil {
-		return err
+		return false, err
 	}
 	for _, row := range rows {
 		text := row.Answer
@@ -68,13 +70,12 @@ func (b *telegramBot) sendBriefings(ctx context.Context, s *store.Store, now tim
 		if timeout {
 			text = "담당자가 답하지 못했습니다(시간 초과)"
 		}
-		if _, err := b.sendReply(ctx, telegramClip(text, 4000), false, row.MessageID); err != nil {
-			b.apiFailure(err)
-			return err
-		}
-		if err := s.MarkBriefingSent(ctx, row.ID, now, timeout); err != nil {
-			return err
+		more, err := b.sendOrdered(ctx, session, cfg, telegramSend{text: telegramClip(text, 4000), reply: row.MessageID, record: func(context.Context, int64) error {
+			return s.MarkBriefingSent(ctx, row.ID, now, timeout)
+		}})
+		if err != nil || !more {
+			return false, err
 		}
 	}
-	return nil
+	return true, nil
 }

@@ -40,7 +40,8 @@ func (c telegramChat) title() string {
 }
 
 type telegramBot struct {
-	mu                  sync.Mutex // Serializes settings, update handling and notification sends.
+	mu                  sync.Mutex // Holds settings, the pending chat, the error and the session.
+	sendMu              sync.Mutex // Orders a notice send with its record and with reply handling.
 	chatMu              sync.Mutex // Shares scope admission and label updates with the console.
 	cfg                 telegramConfig
 	pending             *telegramChat
@@ -85,10 +86,22 @@ func (b *telegramBot) public() consoleRow {
 }
 
 func (b *telegramBot) clean(text string) string {
-	if b.cfg.Token != "" {
-		return strings.ReplaceAll(text, b.cfg.Token, "<token>")
+	return b.cleanToken(b.cfg.Token, text)
+}
+
+// A send uses the token it sampled, so masking never mixes two settings states.
+func (b *telegramBot) cleanToken(token, text string) string {
+	if token != "" {
+		return strings.ReplaceAll(text, token, "<token>")
 	}
 	return text
+}
+
+// sendSession copies the settings and session one notification pass uses.
+func (b *telegramBot) sendSession() (telegramConfig, context.Context, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.cfg, b.session, b.cfg.ChatID != 0 && !b.rejected
 }
 
 func (b *telegramBot) save(cfg telegramConfig) error {
@@ -163,14 +176,21 @@ func (b *telegramBot) call(ctx context.Context, token, method string, input, res
 	return nil
 }
 
+// send is for callers that already hold mu (update handling and /telegram/test).
 func (b *telegramBot) send(ctx context.Context, text string, force bool) (int64, error) {
 	return b.sendReply(ctx, text, force, 0)
 }
 
 func (b *telegramBot) sendReply(ctx context.Context, text string, force bool, reply int64) (int64, error) {
+	return b.sendText(ctx, b.cfg.Token, b.cfg.ChatID, text, force, reply)
+}
+
+// sendText sends with an explicitly sampled token and chat, so a send never
+// reads settings that changed after the caller checked them.
+func (b *telegramBot) sendText(ctx context.Context, token string, chat int64, text string, force bool, reply int64) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	input := consoleRow{"chat_id": b.cfg.ChatID, "text": b.clean(text)}
+	input := consoleRow{"chat_id": chat, "text": b.cleanToken(token, text)}
 	if reply != 0 {
 		input["reply_to_message_id"] = reply
 	}
@@ -180,11 +200,46 @@ func (b *telegramBot) sendReply(ctx context.Context, text string, force bool, re
 	var msg struct {
 		ID int64 `json:"message_id"`
 	}
-	err := b.call(ctx, b.cfg.Token, "sendMessage", input, &msg)
+	err := b.call(ctx, token, "sendMessage", input, &msg)
 	if err == nil && msg.ID <= 0 {
 		err = errors.New("Telegram 메시지 번호 없음")
 	}
 	return msg.ID, err
+}
+
+type telegramSend struct {
+	text   string
+	force  bool
+	reply  int64
+	record func(ctx context.Context, id int64) error
+}
+
+// sendOrdered holds sendMu across the send and its record, so a reply to the
+// sent message is handled only after that record exists. It reports whether
+// this pass may continue: a changed session ends it without the rest.
+func (b *telegramBot) sendOrdered(ctx context.Context, session context.Context, cfg telegramConfig, send telegramSend) (bool, error) {
+	b.sendMu.Lock()
+	defer b.sendMu.Unlock()
+	b.mu.Lock()
+	current, token, chat, paused := b.session, b.cfg.Token, b.cfg.ChatID, b.rejected
+	b.mu.Unlock()
+	if current != session || paused || chat != cfg.ChatID || session.Err() != nil {
+		return false, nil
+	}
+	id, err := b.sendText(session, token, chat, send.text, send.force, send.reply)
+	if err != nil {
+		if session.Err() != nil {
+			return false, nil // The session ended mid-send; that is not this pass's failure.
+		}
+		b.mu.Lock()
+		b.apiFailure(session, err)
+		b.mu.Unlock()
+		return false, err
+	}
+	if err := send.record(ctx, id); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (b *telegramBot) action(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {

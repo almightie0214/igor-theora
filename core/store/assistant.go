@@ -113,9 +113,13 @@ func (s *Store) AssistantTelegramTurns(ctx context.Context, chat int64) ([]Desig
 	return designTurns(ctx, s.db, `t.chat_id IN (SELECT id FROM design_chats WHERE kind='telegram') AND (t.answer IS NOT NULL OR t.error<>'') AND EXISTS(SELECT 1 FROM telegram_messages m WHERE m.key='assistant-in:'||t.id AND m.chat_id=?) ORDER BY t.id`, chat)
 }
 
-// AssistantBlockedEvents reads blocked notes attached to any chat's turns.
+// AssistantBlockedEvents reads blocked notes from the runs linked to a chat turn.
+// A run may appear in several turns, so the run set is deduplicated.
 func (s *Store) AssistantBlockedEvents(ctx context.Context) ([]Event, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT e.seq,e.run_id,e.payload FROM events e WHERE e.kind='note' AND json_valid(e.payload) AND json_type(e.payload,'$.assistant_blocked')='object' AND EXISTS(SELECT 1 FROM design_turns t WHERE t.run_id=e.run_id) ORDER BY e.seq`)
+	rows, err := s.db.QueryContext(ctx, `SELECT e.seq,e.run_id,e.payload
+ FROM (SELECT DISTINCT run_id FROM design_turns WHERE run_id IS NOT NULL) r
+ CROSS JOIN events e ON e.run_id=r.run_id AND e.kind='note'
+ WHERE json_valid(e.payload) AND json_type(e.payload,'$.assistant_blocked')='object' ORDER BY e.seq`)
 	if err != nil {
 		return nil, err
 	}

@@ -238,7 +238,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 - gate는 `{commands:[{argv,exit_code,stdout_truncated,stderr_truncated,output_event,skipped?}],passed,output,affected?,skipped?}`다. output은 요약이고 원문은 events에 있다. gate 진행 JSON은 `runs.progress`에 저장한다. 요약·진행 형식은 §6 참고.
 - merge는 `{heads_tried,expected_old,new,reason?,files,continue?,push_error?,publication_unknown?,gate?}`다. 매 시도의 head를 heads_tried에 쌓는다. 재진입·게시 판단은 §4 참고.
 - 이어 가기의 `continued_from`은 시작 note와 result에 남으며 implement·review의 interrupted 종료 때도 note에서 result로 옮긴다(§4).
-- `merge_validated` note는 `{head,commit,measure?}`를 담는다. measure는 `{core_lines,core_package_lines,cmd_theora_lines,package}`다. `line_step` note는 `{commit,package,task:{goal,id},keys:{<key>:{lines,from,to}}}`다. main first-parent에 들어간 commit당 한 번 기록하고, 그 밖의 closed Goal validation은 `{commit,task,validation_seq,keys:{}}`로 종결한다. 같은 commit의 새 validation까지 종결하지 않도록 events.seq를 쓴다. 호출 순서는 §4, 단계·카드 판정은 §3 참고.
+- `merge_validated` note는 `{head,commit,measure?}`를 담는다. measure는 `{core_lines,core_package_lines,cmd_theora_lines,package}`다. `line_step` note는 `{commit,package,task:{goal,id},keys:{<key>:{lines,from,to}}}`다. merge run의 note로 기록하고, 조회는 merge run에서 색인으로 읽는다. main first-parent에 들어간 commit당 한 번 기록하고, 그 밖의 closed Goal validation은 `{commit,task,validation_seq,keys:{}}`로 종결한다. 같은 commit의 새 validation까지 종결하지 않도록 events.seq를 쓴다. 호출 순서는 §4, 단계·카드 판정은 §3 참고.
 
 구현: [run 종료·조회](../../../core/store/runs.go), [요청 조립](../../../core/agent/request_refs.go), [줄 수 note 조회](../../../core/store/line_steps.go), [gate 결과](../../../core/engine/stages.go), [merge 결과](../../../core/engine/merge.go), [캐시 합산](../../../core/store/cache_stats.go).
 

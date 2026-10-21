@@ -183,6 +183,167 @@ func caseTelegramReplyAnswersTask(t *testing.T) {
 	}
 }
 
+// A held send runs outside the settings lock. Settings still answer, a reply
+// waits for that send's record, and an unbind cancels the send and the rest.
+func caseTelegramSettingsDuringSend(t *testing.T) {
+	t.Parallel()
+	t.Run("settings answer during a held send", telegramSettingsDuringSend)
+	t.Run("reply waits for the record", telegramReplyWaitsForRecord)
+	t.Run("unbind cancels the held send", telegramUnbindCancelsSend)
+	t.Run("late failure keeps token rejection", telegramRejectedDuringSend)
+}
+
+type telegramHeld struct {
+	t              *testing.T
+	b              *telegramBot
+	s              *store.Store
+	api            *telegramFixture
+	session, ctx   context.Context
+	run            int64
+	hold           *telegramHold
+	done           chan error
+	question, goal string
+}
+
+// telegramHoldCandidate holds the first send of one notification pass. A Goal
+// finished after binding keeps its notice unseeded, so with more the pass then
+// has a second candidate that a cancelled pass must leave alone.
+func telegramHoldCandidate(t *testing.T, more bool) *telegramHeld {
+	b, s, api := newTelegramTest(t)
+	_, run := telegramAsked(t, s)
+	maestro := telegramEscalate(t, s)
+	telegramBind(t, b, s)
+	if more {
+		seedStatusFixGoal(t, s, "done")
+	}
+	hold := api.holdSends()
+	t.Cleanup(func() { api.releaseSends(hold) })
+	_, session, _ := b.sendSession()
+	hello := &telegramHeld{t: t, b: b, s: s, api: api, session: session, ctx: contractContext(t), run: run, hold: hold, done: make(chan error, 1), question: fmt.Sprintf("input:g/t:%d", maestro), goal: "goal:fix-7-1"}
+	go func() { hello.done <- b.notify(hello.ctx, s) }()
+	telegramWait(t, hello.ctx, hold.entered, "the notification send")
+	return hello
+}
+
+// telegramWait returns one signal or fails the case at the test deadline.
+func telegramWait[T any](t *testing.T, ctx context.Context, ch <-chan T, what string) T {
+	select {
+	case value := <-ch:
+		return value
+	case <-ctx.Done():
+		t.Fatalf("%s did not arrive before the test deadline", what)
+		var none T
+		return none
+	}
+}
+
+// finish releases the held send and joins the pass.
+func (hello *telegramHeld) finish() error {
+	hello.api.releaseSends(hello.hold)
+	return telegramWait(hello.t, hello.ctx, hello.done, "the notification pass")
+}
+
+func (hello *telegramHeld) recorded(key string) bool {
+	yes, err := hello.s.HasTelegramMessage(hello.ctx, key)
+	if err != nil {
+		hello.t.Fatal(err)
+	}
+	return yes
+}
+
+func telegramSettingsDuringSend(t *testing.T) {
+	hello := telegramHoldCandidate(t, false)
+	public := make(chan consoleRow, 1)
+	go func() { public <- hello.b.public() }()
+	if row := telegramWait(t, hello.ctx, public, "the settings response"); row["chat_title"] != "Tester (@tester)" || row["configured"] != true {
+		t.Fatal(row)
+	}
+	if err := hello.finish(); err != nil {
+		t.Fatal(err)
+	}
+	if len(hello.api.sends) != 1 || !hello.recorded(hello.question) || hello.b.public()["error"] != "" {
+		t.Fatal(hello.api.sends, hello.b.public())
+	}
+}
+
+// A reply handles its message only after that send and its record are done, so it
+// answers the original Task instead of becoming a briefing. A slow schedule can
+// let the reply start late, but not make it fail.
+func telegramReplyWaitsForRecord(t *testing.T) {
+	hello := telegramHoldCandidate(t, false)
+	accepted, started := make(chan struct{}), make(chan struct{})
+	m := &telegramMessage{ID: 7, Chat: telegramChat{ID: 42}, Text: "A로 진행", Reply: &telegramMessage{ID: 1, Text: "❓ T-5 | task"}}
+	go func() {
+		close(started)
+		hello.b.accept(hello.ctx, hello.s, hello.session, telegramUpdate{Message: m})
+		close(accepted)
+	}()
+	telegramWait(t, hello.ctx, started, "the reply handler")
+	// This Goal permits a short negative window: slow scheduling may miss an
+	// early handler, but can never fail a correctly ordered handler.
+	timer := time.NewTimer(20 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-accepted:
+		t.Fatal("the reply was handled while its message was still being sent")
+	case <-timer.C:
+	case <-hello.ctx.Done():
+		t.Fatal(hello.ctx.Err())
+	}
+	if err := hello.finish(); err != nil {
+		t.Fatal(err)
+	}
+	telegramWait(t, hello.ctx, accepted, "the reply handler")
+	telegramCheckHumanAnswer(t, hello.s, graph.TaskRef{GoalID: "g", ID: "t"}, hello.run)
+	briefing, err := hello.s.HasBriefing(hello.ctx, 42, 7)
+	if err != nil || briefing {
+		t.Fatal(briefing, err)
+	}
+	if len(hello.api.sends) != 2 || hello.api.sends[1]["text"] != "답변을 기록했습니다" {
+		t.Fatal(hello.api.sends)
+	}
+}
+
+// An unbind while a send is in flight cancels that send, so neither it nor the
+// remaining candidate is recorded, and the cancellation is not an API failure.
+func telegramUnbindCancelsSend(t *testing.T) {
+	hello := telegramHoldCandidate(t, true)
+	unbound := make(chan error, 1)
+	go func() {
+		_, code, err := hello.b.action(hello.ctx, "/telegram/unbind", []byte(`{}`), hello.s)
+		if code != 200 && err == nil {
+			err = fmt.Errorf("unbind status: %d", code)
+		}
+		unbound <- err
+	}()
+	if err := telegramWait(t, hello.ctx, unbound, "unbind"); err != nil {
+		t.Fatal(err)
+	}
+	if err := telegramWait(t, hello.ctx, hello.done, "the notification pass"); err != nil {
+		t.Fatal(err)
+	}
+	telegramWait(t, hello.ctx, hello.hold.cancelled, "request cancellation")
+	if len(hello.api.sends) != 0 || hello.recorded(hello.goal) || hello.recorded(hello.question) || hello.b.public()["error"] != "" {
+		t.Fatal(hello.api.sends, hello.b.public())
+	}
+}
+
+// Token rejection stops the next candidate even without a session change, and
+// a late polling or send error cannot replace the token-rejection problem.
+func telegramRejectedDuringSend(t *testing.T) {
+	hello := telegramHoldCandidate(t, true)
+	hello.b.mu.Lock()
+	hello.b.apiFailure(hello.session, &telegramAPIError{401})
+	hello.b.apiFailure(hello.session, &telegramAPIError{500})
+	hello.b.mu.Unlock()
+	if err := hello.finish(); err != nil {
+		t.Fatal(err)
+	}
+	if len(hello.api.sends) != 1 || !hello.recorded(hello.goal) || hello.recorded(hello.question) || hello.b.public()["error"] != "토큰 거부" {
+		t.Fatal(hello.api.sends, hello.b.public())
+	}
+}
+
 func caseTelegramSeedsWithoutSending(t *testing.T) {
 	t.Parallel()
 	b, s, api := newTelegramTest(t)
@@ -217,10 +378,11 @@ func newTelegramTest(t *testing.T) (*telegramBot, *store.Store, *telegramFixture
 	api := &telegramFixture{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		api.mu.Lock()
-		defer api.mu.Unlock()
 		api.calls++
-		if api.status != 0 {
-			w.WriteHeader(api.status)
+		status := api.status
+		api.mu.Unlock()
+		if status != 0 {
+			w.WriteHeader(status)
 			fmt.Fprint(w, `{"description":"secret-test-token"}`)
 			return
 		}
@@ -232,8 +394,14 @@ func newTelegramTest(t *testing.T) (*telegramBot, *store.Store, *telegramFixture
 			if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 				t.Error(err)
 			}
+			if !api.holdSend(r.Context()) {
+				return
+			}
+			api.mu.Lock()
 			api.sends = append(api.sends, input)
-			fmt.Fprintf(w, `{"ok":true,"result":{"message_id":%d}}`, len(api.sends))
+			id := len(api.sends)
+			api.mu.Unlock()
+			fmt.Fprintf(w, `{"ok":true,"result":{"message_id":%d}}`, id)
 		default:
 			t.Errorf("unexpected Telegram path: %s", r.URL.Path)
 		}
@@ -292,4 +460,47 @@ type telegramFixture struct {
 	sends  []consoleRow
 	status int
 	calls  int
+	hold   *telegramHold
+}
+
+type telegramHold struct {
+	entered, release, cancelled chan struct{}
+	enter, done, cancel         sync.Once
+}
+
+// holdSends pauses sendMessage until releaseSends or the end of the request.
+func (api *telegramFixture) holdSends() *telegramHold {
+	hold := &telegramHold{entered: make(chan struct{}), release: make(chan struct{}), cancelled: make(chan struct{})}
+	api.mu.Lock()
+	api.hold = hold
+	api.mu.Unlock()
+	return hold
+}
+
+func (api *telegramFixture) releaseSends(hold *telegramHold) {
+	hold.done.Do(func() { close(hold.release) })
+	api.mu.Lock()
+	if api.hold == hold {
+		api.hold = nil
+	}
+	api.mu.Unlock()
+}
+
+// holdSend reports whether the send may proceed: the first one signals entry and
+// waits for the release or the end of its request, and one that ends is dropped.
+func (api *telegramFixture) holdSend(ctx context.Context) bool {
+	api.mu.Lock()
+	hold := api.hold
+	api.mu.Unlock()
+	if hold == nil {
+		return true
+	}
+	hold.enter.Do(func() { close(hold.entered) })
+	select {
+	case <-hold.release:
+		return true
+	case <-ctx.Done():
+		hold.cancel.Do(func() { close(hold.cancelled) })
+		return false
+	}
 }
