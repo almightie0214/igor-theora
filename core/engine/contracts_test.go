@@ -199,6 +199,7 @@ func TestDesignConversation(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"DesignerStopOnlyThatChat", caseDesignerStopOnlyThatChat},
 		{"DesignerContinuesTurn", caseDesignerContinuesTurn},
+		{"DesignerOtherModelWindow", caseDesignerOtherModelWindow},
 	})
 }
 

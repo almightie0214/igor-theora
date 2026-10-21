@@ -282,7 +282,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/run/goal` | `{goal,action:"start\|stop"}` → `{goal,stopped}`. 일반 Goal의 계약 0 화면과 비교 전용 어댑터. |
 | `/engine/start`, `/engine/stop`, `/engine/reload`, `/ui/restart`, `/ui/stop` | 프로세스 제어 요청. §15. |
 | `/goal/add` | Goal 카드 JSON, 등록·issue·중복 검증은 §4·§19·§20. |
-| `/compare/add` | CLI와 같은 `{id,arms,tasks}` plan → `{goal,pairs,tasks}`. 저장된 보일 모델·능력과 명시 창으로 검증하며 provider를 조회하지 않는다. 검증 400·중복 409. |
+| `/compare/add` | CLI와 같은 `{id,arms,tasks}` plan → `{goal,pairs,tasks}`. arm 항목은 provider·model·effort·service_tier만 담고 창은 그 모델의 저장 능력으로 해석하므로 arm 창 키는 모르는 키다. 저장된 보일 모델로 검증하며 provider를 조회하지 않는다. 검증 400·중복 409. |
 | `/settings/roles`, `/settings/models`, `/settings/retro` | `{role,before,entries}`, `{revision,shown,capabilities?}`, `{revision,retro}` → 새 revision(역할 저장은 저장 뒤 해석한 전체 roles·roles_inherited도 반환). 충돌 409·검증 400. |
 | `/settings/limits` | `{max_parallel_tasks}`. 1–16 정수만 저장. |
 | `/provider/connect`, `/provider/disconnect`, `/provider/order` | 표에서 Login인 provider 로그인·계정별 해제·순서 저장. 등록되지 않은 provider와 Login이 아닌 provider의 연결은 400. 로그인 응답은 url과 필요 시 code. |

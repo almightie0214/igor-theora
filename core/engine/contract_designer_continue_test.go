@@ -68,6 +68,26 @@ func designOK(t *testing.T, err error) {
 	}
 }
 
+// A fallback response's window is that model's own saved capability, never a
+// role entry's former window value.
+func caseDesignerOtherModelWindow(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	f.write(".theora/config/theora.json", `{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high"},"implementer":[{"provider":"codex","model":"other","effort":"high","context_tokens":9999}]},"models":{"shown":["codex:other"],"capabilities":{"codex:other":{"context_tokens":4321}}}}`)
+	turn := queueDesign(t, f, 0, "other model")
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		r := response(toolCall("reply", map[string]any{"text": "other answer"}))
+		r.Provider, r.Model = "codex", "other"
+		return r, nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	row := readDesignTurn(t, f, turn)
+	if row.Answer != "other answer" || row.AnsweredModel != "codex/other" || row.ContextWindow != 4321 {
+		t.Fatal(row)
+	}
+}
+
 // chatPacket builds the packet one queued turn would receive, using the same
 // chat context the run path assembles. A turn without a model snapshot (a
 // review) borrows the standard one so the packet can be inspected.

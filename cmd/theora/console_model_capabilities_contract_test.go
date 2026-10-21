@@ -19,7 +19,7 @@ import (
 func caseConsoleModelCapabilities(t *testing.T) {
 	dir, _, c, h := writeConsole(t)
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
-	const cfg = `{"roles":{"reviewer":{"provider":"codex","model":"saved","effort":"ultra","service_tier":"priority","context_tokens":123}},"models":{"shown":["xai:kept"],"capabilities":{"xai:kept":{"context_tokens":4321}}}}`
+	const cfg = `{"roles":{"reviewer":{"provider":"codex","model":"saved","effort":"ultra","service_tier":"priority"}},"models":{"shown":["xai:kept"],"capabilities":{"xai:kept":{"context_tokens":4321}}}}`
 	writeTestFile(t, path, cfg)
 	c.models = capabilityModels(t, map[string]string{
 		"/codex":  `{"models":[{"slug":"z","max_context_window":900,"supported_reasoning_levels":[{"effort":"ultra"},{"effort":"low"},{"effort":"max"},{"effort":"xhigh"},{"effort":"high"},{"effort":"medium"}],"service_tiers":[{"id":"priority","name":"Fast","description":"Additional usage"}]},{"slug":"a","max_context_window":800,"supported_reasoning_levels":[],"service_tiers":[]},{"slug":"no-window","supported_reasoning_levels":[{"effort":"high"}]},{"slug":"shared"}]}`,

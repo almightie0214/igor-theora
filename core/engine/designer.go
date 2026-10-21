@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -357,18 +358,14 @@ func (e *Engine) designContext(spec agent.Spec, result agent.Result) store.Desig
 		meta.ContextWindow = int64(spec.ContextTokens)
 		return meta
 	}
-	// Engine role windows are chain minima; only raw explicit entries identify
-	// the other target's window. Do not query a provider catalog here.
+	// The other target's window comes from its own saved capability in
+	// models.shown; a hidden or absent entry leaves the built-in table below.
 	cfg, err := config.Load(filepath.Join(e.deps.ProjectPath, ".theora", "config", "theora.json"))
 	if err != nil {
-		e.deps.Logger.Warn("design context role windows unavailable", "error", err)
-	} else {
-		for _, role := range []config.Role{cfg.Roles.Implementer, cfg.Roles.Reviewer, cfg.Roles.Maestro, cfg.Roles.Briefer, cfg.Roles.Curator, cfg.Roles.Retro} {
-			for _, entry := range role.Entries() {
-				if entry.Provider == last.Provider && entry.Model == last.Model && entry.ContextTokens > 0 && (meta.ContextWindow == 0 || int64(entry.ContextTokens) < meta.ContextWindow) {
-					meta.ContextWindow = int64(entry.ContextTokens)
-				}
-			}
+		e.deps.Logger.Warn("design context model windows unavailable", "error", err)
+	} else if key := last.Provider + ":" + last.Model; slices.Contains(cfg.Models.Shown, key) {
+		if window := cfg.Models.Capabilities[key].ContextTokens; window > 0 {
+			meta.ContextWindow = int64(window)
 		}
 	}
 	if meta.ContextWindow == 0 {

@@ -9,15 +9,31 @@ import (
 // Providers lists the provider names accepted in roles and shown models.
 var Providers = []string{"codex", "claude", "xai", "coral"}
 
+// RoleWindow is the model snapshot a design room or design review stores.
+// It is flat rather than embedding Role, so Role's JSON methods never decide
+// which keys this shape writes or reads (DESIGN 11.2).
+type RoleWindow struct {
+	Provider      string `json:"provider"`
+	Model         string `json:"model"`
+	Effort        string `json:"effort"`
+	ServiceTier   string `json:"service_tier,omitempty"`
+	ContextTokens int    `json:"context_tokens"`
+}
+
+// Target returns the role target for provider, model, effort and tier.
+func (w RoleWindow) Target() Role {
+	return Role{Provider: w.Provider, Model: w.Model, Effort: w.Effort, ServiceTier: w.ServiceTier}
+}
+
+// NewRoleWindow pairs a role target with its resolved window.
+func NewRoleWindow(role Role, tokens int) RoleWindow {
+	return RoleWindow{Provider: role.Provider, Model: role.Model, Effort: role.Effort, ServiceTier: role.ServiceTier, ContextTokens: tokens}
+}
+
 // ResolveContextTokens is run-time resolution, not configuration loading.
-// The source is config, catalog, or table for the adopted window.
+// The window belongs to the model: the provider catalog, then the built-in
+// table. The source is catalog or table for the adopted window.
 func ResolveContextTokens(name string, role Role, catalog map[string]int) (int, string, error) {
-	if role.ContextTokens < 0 {
-		return 0, "", fmt.Errorf("roles.%s.context_tokens must not be negative", name)
-	}
-	if role.ContextTokens > 0 {
-		return role.ContextTokens, "config", nil
-	}
 	if catalog[role.Model] > 0 {
 		return catalog[role.Model], "catalog", nil
 	}
@@ -30,7 +46,7 @@ func ResolveContextTokens(name string, role Role, catalog map[string]int) (int, 
 	if strings.HasPrefix(role.Model, "claude-opus-") {
 		return 1000000, "table", nil
 	}
-	return 0, "", fmt.Errorf("모델 %s의 context_tokens를 roles.%s에 적어라", role.Model, name)
+	return 0, "", fmt.Errorf("모델 %s의 창을 모른다. 사용 모델에서 창을 적어라 (roles.%s)", role.Model, name)
 }
 
 func validateRoles(roles Roles) error {
@@ -67,9 +83,6 @@ func validateRoleList(name string, list Role) error {
 		}
 		if role.ServiceTier != "" && role.ServiceTier != "default" && role.Provider != "codex" {
 			return fmt.Errorf("roles.%s.service_tier는 codex provider에만 쓴다", name)
-		}
-		if role.ContextTokens < 0 {
-			return fmt.Errorf("roles.%s.context_tokens must not be negative", name)
 		}
 		key := role.Provider + "/" + role.Model
 		if seen[key] {

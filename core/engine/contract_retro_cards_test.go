@@ -152,7 +152,7 @@ func caseRetroCardGhFailureRetries(t *testing.T) {
 
 func newCardFixture(t *testing.T) (*fixture, *testHosting) {
 	f := newIssueFixture(t, oneTask(), nil, 0)
-	f.write(".theora/config/theora.json", `{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high","context_tokens":166667}}}`)
+	f.write(".theora/config/theora.json", `{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high"}},"models":{"shown":["codex:reviewer"],"capabilities":{"codex:reviewer":{"context_tokens":166667}}}}`)
 	f.e.reset = true
 	if _, err := f.db.SetRunControl(f.ctx, store.RunControl{Mode: store.ControlStopped}, nil); err != nil {
 		t.Fatal(err)
