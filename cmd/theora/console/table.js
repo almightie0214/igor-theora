@@ -14,7 +14,13 @@ export const tables = {
  board:{name:'board',key:'board',label:'Task',class:'task-table',cols:['id','task','goal','stage','actions'],room:'task',saved:['id','goal','stage','status','actions'],sorts:{id:'asc',task:'asc',goal:'asc'},filters:['goal'],defaultSort:'id'},
  goals:{name:'goals',key:'board',label:'Task',class:'task-table goal-board',cols:['id','task','status','actions'],room:'task',saved:['id','goal','stage','status','actions'],sorts:{id:'asc',task:'asc',status:'asc'},filters:['status'],defaultSort:'id'},
  done:{name:'done',key:'done',label:'작업 이력',class:'task-table done-table',cols:['goal','id','task','attempt','commit','completed'],room:'task',saved:['goal','id','attempt','commit','completed'],sorts:{goal:'asc',task:'asc',attempt:'desc',completed:'desc'},filters:['goal'],defaultSort:'completed'},
- accounts:{name:'accounts',key:'accounts',label:'Provider 계정',class:'provider-table',dom:true,cols:['account','usage','detail','accountActions'],room:'usage',saved:['account','detail','accountActions'],sorts:{},filters:[]}
+ accounts:{name:'accounts',key:'accounts',label:'Provider 계정',class:'provider-table',dom:true,cols:['account','usage','detail','accountActions'],room:'usage',saved:['account','detail','accountActions'],sorts:{},filters:[]},
+ projects:{name:'projects',key:'projects',label:'프로젝트',class:'project-table',dom:true,cols:['project','path','progress','running','pending','detail'],room:'path',saved:['project','progress','running','pending','detail'],sorts:{project:'asc',path:'asc',progress:'asc',running:'asc',pending:'asc',detail:'asc'},
+  columns:{project:{label:'프로젝트',min:96,width:96},path:{label:'경로',min:160,width:160},progress:{label:'진행',min:64,width:64},running:{label:'실행',min:64,width:64},pending:{label:'대기',min:64,width:64},detail:{label:'상세',min:96,width:96}}},
+ 'project-goals':{name:'project-goals',key:'project-goals',label:'프로젝트 Goal',class:'goal-table',dom:true,cols:['goal','status','progress'],room:'goal',saved:['status','progress'],sorts:{goal:'asc',status:'asc',progress:'asc'},
+  columns:{goal:{label:'Goal',min:160,width:160},status:{label:'상태',min:64,width:64},progress:{label:'진행',min:64,width:64}}},
+ 'jev-usage':{name:'jev-usage',key:'jev-usage',label:'Jev 사용량',class:'usage-table',dom:true,cols:['period','requests','input','output','cost'],room:'period',saved:['requests','input','output','cost'],sorts:{period:'asc',requests:'asc',input:'asc',output:'asc',cost:'asc'},
+  columns:{period:{label:'기간',min:160,width:160},requests:{label:'요청',min:64,width:64},input:{label:'입력',min:64,width:64},output:{label:'출력',min:64,width:64},cost:{label:'비용 (추정)',min:64,width:64}}}
 };
 const arrows=new Map(),defs=new Map(),pageValues=new Map(),orders=new Map(),drawn=new WeakMap();
 // A table whose columns change keeps its widths on this page only.
