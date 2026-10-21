@@ -285,7 +285,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - AssistantAvatar — 비서 사진은 PNG·JPEG·WebP 1 MiB 이하만 저장하고 sniff한 형식·nosniff로 읽으며 명시적 삭제 뒤에는 없고 공유 설정 저장·거부는 사진을 지우지 않는다 — DESIGN §18.11
 - ConsoleMCP — MCP 연결·preset·자격 편집은 비밀을 snapshot에 싣지 않고 손상 파일·오류 때 기존 유효 설정을 지킨다. — DESIGN §7.3·§13.5·§18.9
 - ConsoleEngine — 엔진 메뉴·교체·UI 재시작·오류 토스트는 접수와 실제 완료를 구별해 관측이 바뀔 때까지 진행 상태를 유지한다. — DESIGN §18.4·§15.6
-- ConsoleQuota — 사용현황은 계정별 실제 관측과 리셋을 표시하고 갱신 중에도 선택·스크롤·펼침을 유지하며 API 키를 구독 한도로 조회하지 않는다. — DESIGN §18.10·§8.5
+- ConsoleQuota — 사용현황은 계정별 실제 관측과 리셋을 표시하고 갱신 중에도 선택·스크롤·펼침을 유지하며 API 키를 구독 한도로 조회하지 않는다. 콘솔 Markdown 표 칸의 escape된 `|`는 칸 구분이 아니라 글자로 보인다. — DESIGN §18.10·§8.5·§18.6
 - TelegramBinding — Telegram은 설정된 private chat만 연결해 토큰을 감추고 재연결·polling 중단·backoff를 안전하게 처리한다. — DESIGN §19.4
 - TelegramNotices — Telegram은 사건 키별 전송 기록으로 중복을 억제하되 전송 성공 뒤 기록 전 중단의 중복은 허용하고 연결 직후 지난 이력 대신 답이 필요한 현재 질문·승인은 보내며 Maestro가 넘긴 질문의 답은 해당 Task에 전달한다. 알림 검사·전송은 설정 잠금 밖에서 그 순간의 토큰·chat과 세션으로 하고, 사건 키 전송과 기록·답장 처리는 한 전송 잠금으로 순서를 지키며 세션이 바뀌면 진행 중 전송을 취소하고 남은 후보를 보내지 않고 늦은 실패는 토큰 거부 표시를 덮지 않는다. — DESIGN §19.4·§19.5
 - TelegramConversation — Telegram 답장은 Task 질문·브리핑의 원래 요청에 적용하고 대화 답·안내와 승인 카드의 내용을 표시한다. — DESIGN §12·§19.5

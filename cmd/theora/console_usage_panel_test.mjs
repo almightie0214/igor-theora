@@ -191,6 +191,11 @@ console.log(`Environment: ${process.version} ${process.platform}/${process.arch}
  const syntax=V.md('# Head\n\n**bold** and \x60code\x60\n\n- [x] done\n- [ ] next\n\n1. ordered\n\n> quoted\n\n| A | B |\n| --- | --- |\n| one | two |\n\n\x60\x60\x60\n<raw>\n\x60\x60\x60');
  for(const tag of ['<h1>','<strong>','<code>','<ul>','<ol>','<blockquote>','<thead>','<pre>',' checked'])assert.ok(syntax.includes(tag),tag);
  assert.ok(syntax.includes('&lt;raw&gt;'));assert.doesNotMatch(syntax,/<raw>/);
+ for(const [row,want] of [[String.raw`| a \| b | c |`,['a | b','c']],[String.raw`a | b\|`,['a','b|']]]) {
+  const table=V.md('| A | B |\n| --- | --- |\n'+row);
+  const cells=[...table.matchAll(/<td>(.*?)<\/td>/g)].map(match=>match[1]);
+  assert.deepEqual(cells,want,row);
+ }
 }
 state.snapshot.judge={status:'정상',month:{cost:'$1'},url:'https://typesafe.invalid'};draw();
 assert.ok(list().innerHTML.indexOf('id="judge-line"')>list().innerHTML.lastIndexOf('quota-account'));

@@ -134,7 +134,7 @@
 
 #### Markdown과 입력
 
-Markdown은 전체를 escape한 뒤 지원 문법만 태그로 바꾸며 본문의 원시 HTML은 실행하지 않는다. 링크는 HTTP·HTTPS·안전한 상대 URL만 받는다. 단, 언어가 정확히 `svg` 또는 `html`인 코드 블록은 `/visual#<encoded>` iframe으로 그린다. 200,000자 초과는 코드로 남긴다. iframe은 `sandbox="allow-scripts"`로 same-origin 권한을 주지 않고, `/visual` CSP는 `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:`다. 그림 코드의 실행을 콘솔 DOM·자격·네트워크에서 격리하기 위해서다. 높이 메시지는 실제 iframe의 contentWindow와 유한한 비음수 값을 확인해 제한하여 적용한다.
+Markdown은 전체를 escape한 뒤 지원 문법만 태그로 바꾸며 본문의 원시 HTML은 실행하지 않는다. 링크는 HTTP·HTTPS·안전한 상대 URL만 받는다. 단, 언어가 정확히 `svg` 또는 `html`인 코드 블록은 `/visual#<encoded>` iframe으로 그린다. 200,000자 초과는 코드로 남긴다. iframe은 `sandbox="allow-scripts"`로 same-origin 권한을 주지 않고, `/visual` CSP는 `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:`다. 그림 코드의 실행을 콘솔 DOM·자격·네트워크에서 격리하기 위해서다. 높이 메시지는 실제 iframe의 contentWindow와 유한한 비음수 값을 확인해 제한하여 적용한다. 표 칸의 `\|`는 칸 구분이 아니라 칸 안의 `|` 글자다.
 
 답변·지시·예산 승인 입력은 대상별 초안을 남기고 갱신은 버튼 가시성만 바꾼다. needs_input 막힘에는 답변, running이고 stage가 goal_review가 아닐 때만 지시, `budget_exhausted: `·`line_budget: ` 막힘에는 사유를 받는 예산 승인을 보인다. 막힌 Task의 재시도는 별도 동작이다. 외부 출처의 이 쓰기들은 숨긴다. Ctrl+Enter 전송·Enter 줄바꿈과 IME 조합 중 전송 방지, 전송 실패 시 초안 유지 규칙은 UI/UX 원칙을 따른다.
 
