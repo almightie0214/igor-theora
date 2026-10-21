@@ -401,24 +401,30 @@ func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *ag
 	if len(draft.Body) == 0 || draft.Revision != a.Revision {
 		return "초안 동작 제안이 현재 초안 id·revision과 일치하지 않습니다. 현재 초안을 확인해 새 제안을 요청하세요. 등록하지 않았습니다.", nil
 	}
-	if a.Action == "register" {
-		latest, err := e.designReviewLatest(ctx, turns, 0, a.Goal)
-		if err != nil {
-			return "", err
-		}
-		if latest != nil && latest.Revision == a.Revision && latest.Review != nil && latest.Review.Verdict == "changes_requested" {
-			return fmt.Sprintf("초안 r%d은 이미 리뷰 지적을 받았고 바뀌지 않아 다시 리뷰하지 않습니다. 지적을 고치거나 결정을 알려 주세요.", a.Revision), nil
-		}
-		result.DraftAction = a
-		return fmt.Sprintf("r%d 설계 리뷰를 시작합니다. PASS하면 바로 등록하고, 지적이 있으면 설계자가 고친 뒤 다시 리뷰합니다.", a.Revision), nil
+	var notice string
+	switch a.Action {
+	case "review":
+		notice = fmt.Sprintf("r%d 설계 리뷰를 시작합니다. PASS하면 지적 대응을 보이고 등록 요청을 기다립니다.", a.Revision)
+	case "register":
+		notice = fmt.Sprintf("r%d 설계 리뷰를 시작합니다. PASS하면 바로 등록하고, 지적이 있으면 설계자가 고친 뒤 다시 리뷰합니다.", a.Revision)
+	default:
+		return "", errors.New("draft action must be review or register")
 	}
-	return "", errors.New("draft action must be register")
+	latest, err := e.designReviewLatest(ctx, turns, 0, a.Goal)
+	if err != nil {
+		return "", err
+	}
+	if latest != nil && latest.Revision == a.Revision && latest.Review != nil && latest.Review.Verdict == "changes_requested" {
+		return fmt.Sprintf("초안 r%d은 이미 리뷰 지적을 받았고 바뀌지 않아 다시 리뷰하지 않습니다. 지적을 고치거나 결정을 알려 주세요.", a.Revision), nil
+	}
+	result.DraftAction = a
+	return notice, nil
 }
 
 // Answer inputs carry context, never registration or deletion authority.
 func designChoiceResult(turn store.DesignTurn, value *agent.MaestroResult) (json.RawMessage, error) {
-	if turn.Kind == "answer" && value.DraftAction != nil {
-		return nil, errors.New("a question answer cannot authorize a draft action")
+	if turn.Kind == "answer" && value.DraftAction != nil && value.DraftAction.Action == "register" {
+		return nil, errors.New("a question answer cannot authorize registration")
 	}
 	if value.Decision == nil {
 		return nil, nil

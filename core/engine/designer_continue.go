@@ -95,7 +95,7 @@ func (e *Engine) publishDesignTurn(ctx context.Context, turn store.DesignTurn, r
 		return e.finishDesignReview(ctx, turn, run, result, meta, nil)
 	}
 	var next *store.DesignTurnNext
-	if proposal := value.DraftAction; proposal != nil && proposal.Action == "register" {
+	if proposal := value.DraftAction; proposal != nil && (proposal.Action == "review" || proposal.Action == "register") {
 		next = &store.DesignTurnNext{Kind: "review", Text: fmt.Sprintf("설계 리뷰 · %s r%d", proposal.Goal, proposal.Revision)}
 	}
 	return e.deps.Store.AnswerDesignTurnThen(ctx, turn.ID, run, value.Text, meta, e.deps.Clock.Now(), next)

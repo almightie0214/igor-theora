@@ -80,7 +80,7 @@ func checkDesignChoiceValidation(t *testing.T) {
 
 func checkDesignerDraftAction(t *testing.T) {
 	t.Parallel()
-	for _, action := range []string{"register", ""} {
+	for _, action := range []string{"review", "register", ""} {
 		t.Run(action, func(t *testing.T) {
 			args := `{"text":"답"}`
 			if action != "" {

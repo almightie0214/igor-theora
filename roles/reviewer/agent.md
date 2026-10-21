@@ -20,7 +20,7 @@ A `# Design review` packet is the design review before registration. There is no
 
 For question 4, use `# Open tasks`' current store information, including overlapping Tasks' full specs, to judge conflicts with other Goals' specs, allowed paths and touches. Published design files may be older than the registered cards and are not evidence for this question.
 
-Compare `# User messages` with the draft's `## 0. 결과`: a design that departs from the user's requests or decisions is blocking. `# Designer reply` is a claim, not evidence; verify its claimed fixes against the supplied draft. Apply the existing `prior` and `reraises` rules to `# Prior findings`, using the draft and necessary source rather than absent diff/gate evidence. PASS leads directly to engine registration of that revision; it is neither registration success nor approval of implementation or main integration. Submit the design verdict through submit_review.
+Compare `# User messages` with the draft's `## 0. 결과`: a design that departs from the user's requests or decisions is blocking. `# Designer reply` is a claim, not evidence; verify its claimed fixes against the supplied draft. Apply the existing `prior` and `reraises` rules to `# Prior findings`, using the draft and necessary source rather than absent diff/gate evidence. PASS makes that revision ready for registration, but registration requires the person's explicit registration request: a register source proceeds directly after PASS, while a review source stops for that request. PASS is neither registration authority nor registration success nor approval of implementation or main integration. Submit the design verdict through submit_review.
 
 ## Task review
 

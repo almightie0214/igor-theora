@@ -131,7 +131,7 @@ Task 리뷰의 기계 검사는 실행한 gate 명령별 exit code와 대상 hea
 
 리뷰 뒤 candidate가 바뀌면 기존 PASS를 새 candidate의 증거로 쓰지 않는다. main이 움직이면 엔진은 새 head에서 병합 tree gate를 실행한다 (Task 리뷰는 다시 하지 않는다, §4.3-6). push 직전 main이 전진해 non-ff로 거부되면 같은 merge run에서 fetch부터 다시 한다. 충돌·병합 tree gate 실패는 해당 Task의 round로 돌아간다. Goal의 다른 Task가 모두 done이면 마지막 `goal-review`의 슬롯 밖 Goal review run이 Task별 병합 범위와 현재 main을 검토한다. pass면 그 Task를 attempt·merge 없이 바로 done으로 만들고, 지적이면 같은 Task가 round 1 `# Findings`부터 수정·gate·독립 리뷰·main 병합한다. Task가 하나인 Goal은 그 Task의 독립 리뷰가 Goal 리뷰다.
 
-사람 쪽 **설계 리뷰의 PASS 뒤 등록은 설계 담당자**가 한다. 사용자 승인을 받아 Goal 카드(`design` 포함)로 등록한다. 엔진은 다음 tick에 설계를 main에 발행한 뒤 Task를 시작한다 (DESIGN §4.3-1, 별도 설계 PR 없음). 설계 채팅에서는 사용자의 등록 요청 뒤 `# Design review` packet을 받은 reviewer run이 PASS하면 엔진이 그 판본을 바로 등록한다 ([DESIGN §20.6](design/20-design-chat.md#206-독립-리뷰와-등록)). 지적이 있으면 설계자가 고친 새 판본으로 다시 리뷰하며, PASS와 등록 성공은 구별한다. 사람 쪽 등록 절차는 그대로다. 설계 리뷰 PASS는 구현 변경의 main 병합 승인이나 구현 완료가 아니다.
+사람 쪽 **설계 리뷰의 PASS 뒤 등록은 설계 담당자**가 한다. 사용자 승인을 받아 Goal 카드(`design` 포함)로 등록한다. 엔진은 다음 tick에 설계를 main에 발행한 뒤 Task를 시작한다 (DESIGN §4.3-1, 별도 설계 PR 없음). 설계 채팅의 `# Design review` packet을 받은 reviewer run의 PASS는 그 자체로 등록 권한이 아니다. `review` 요청은 PASS 답과 등록 준비 안내를 보이고 사람의 등록 요청을 기다린다. 사용자가 명시적으로 등록을 요청한 `register` 출처만 리뷰 PASS 뒤 엔진이 그 판본을 등록한다 ([DESIGN §20.6](design/20-design-chat.md#206-독립-리뷰와-등록)). 지적이 있으면 설계자가 고친 새 판본으로 다시 리뷰하며, PASS와 등록 성공은 구별한다. 사람 쪽 등록 절차는 그대로다. 설계 리뷰 PASS는 구현 변경의 main 병합 승인이나 구현 완료가 아니다.
 
 ## 7. 리뷰 요청 메시지 예시 (운영 세션이 새 컨텍스트에 준다)
 
