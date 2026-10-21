@@ -132,7 +132,7 @@ func (c *consoleControl) execute(ctx context.Context, input consoleExecutionInpu
 	value = consoleRow{"project": input.Project, "scope": input.Scope, "action": input.Action, "target": *input.Target, "accepted": false}
 	c.mu.Lock() // Selection and startup are one serial flow, including external sources.
 	defer c.mu.Unlock()
-	source, err := consoleProjectSources(c.project).resolve(input.Project)
+	source, err := consoleProjectSources(c.home).resolve(input.Project)
 	if err != nil {
 		return value, 400, err
 	}

@@ -735,26 +735,67 @@ export function modelMenu(name,value,models,shown=[],configured=new Set(),index=
  const move=(label,step,off)=>`<button type="button" role="option" class="menu-item" data-move="${step}" ${off?'disabled':''}>${label}</button>`;
  return (offRoles.includes(name)?option('','끄기'):'')+groups+`<div class="menu-actions" role="group" aria-label="순서">${move('위로','up',index===0)}${move('아래로','down',index===count-1)}${count>1?'<button type="button" role="option" class="menu-item menu-danger" data-move="delete">삭제</button>':''}</div>`;
 }
-export function shownModelsCard(models,shown,roles,windowEdits={},saved={},newModels=new Set(),busy=false) {
- const configured=configuredModels(roles);
- // The list opens under a search field; every model is one row and its group head counts the picks (§18.9).
+// The roles whose saved array names this model, in role order: the row's `쓰는 역할` cell, and the
+// reason a picked model cannot be unpicked (§18.9).
+const roleOrder=['implementer','reviewer','maestro','briefer','curator','retro'];
+export function modelUsers(roles,key) {
+ return roleOrder.map(name=>[name,(roles[name]||[]).filter(r=>r.provider && r.provider+':'+r.model===key).length]).filter(([,count])=>count).map(([name,count])=>roleName(name)+' '+count).join(' · ');
+}
+// A model's abilities come from this lookup first, then a typed value, then the saved one (§18.9).
+// given says whether this lookup answered, so a failed or window-less provider leaves the parts to a person.
+function modelAbilities(provider,m,status,saved,windowEdits,effortEdits) {
+ const key=provider+':'+m.id, stored=(saved[provider]||[]).find(s=>s.id===m.id)||{};
+ const given=!m.capability_lookup_failed && status?.ok!==false;
+ const providerWindow=given?Number(m.provider_tokens||0):0;
+ const providerEfforts=given && Array.isArray(m.reasoning_efforts)?m.reasoning_efforts:null;
+ const typed=windowEdits[key], typedEfforts=effortEdits[key];
+ const window=providerWindow>0?providerWindow:typed!==undefined?typed:Number(stored.context_tokens||0);
+ const efforts=providerEfforts??typedEfforts??(Array.isArray(stored.reasoning_efforts)?stored.reasoning_efforts:null);
+ return {key,stored,given,providerWindow,providerEfforts,window,efforts,tier:given?m.service_tiers:(stored.service_tiers??m.service_tiers)};
+}
+const thousands=value=>Number(value).toLocaleString();
+// A part this lookup did not give becomes a button inside its own cell that opens the model's edit panel (§18.9).
+const editable=(cell,key,part,text,note)=>`<td ${cell}>${text}${note}<button type="button" class="cell-edit" data-model-edit="${esc(key)}" data-edit-part="${part}" aria-haspopup="dialog" aria-label="${part==='window'?'창 지정':'지원 강도 지정'}">${icons.pencil}</button></td>`;
+function modelWindowCell(a,canEdit) {
+ const text=a.window>0?thousands(a.window):'—', note=a.providerWindow>0||a.window<=0?'':'<small>설정값</small>';
+ const cell=`data-col="window" data-sort-value="${a.window>0?String(a.window):''}"`;
+ return canEdit?editable(cell,a.key,'window',text,note):`<td ${cell}>${text}${note}</td>`;
+}
+function modelEffortsCell(a,canEdit) {
+ const list=a.efforts, text=!Array.isArray(list)?'미확인':!list.length?'미지원':list.join(' · ');
+ const note=a.providerEfforts || !Array.isArray(list)?'':'<small>설정값</small>';
+ const cell=`data-col="efforts" data-sort-value="${esc(text)}"`;
+ return canEdit?editable(cell,a.key,'efforts',text,note):`<td ${cell}>${text}${note}</td>`;
+}
+function modelRow(a,m,state) {
+ const users=modelUsers(state.roles,a.key), fast=fastTier({service_tiers:a.tier});
+ return `<tr data-model="${esc(m.id)}" data-key="${esc(a.key)}" data-used="${state.checked}"><td data-col="shown"><label class="model-check" title="${state.used?'역할에 설정됨':''}"><input type="checkbox" data-shown="${esc(a.key)}" ${state.checked?'checked':''} ${state.used?'disabled':''}><span class="menu-check" aria-hidden="true"></span></label></td><td data-col="model"><strong title="${esc(m.id)}">${esc(m.id)}</strong>${state.isNew?'<span class="badge">새 모델</span>':''}${state.used?'<small>사용 중</small>':''}</td>${modelWindowCell(a,state.checked&&a.providerWindow===0)}${modelEffortsCell(a,state.checked&&!a.providerEfforts)}<td data-col="fast">${fast?icons.zap:''}</td><td data-col="roles" data-sort-value="${esc(users)}">${esc(users)||'—'}</td></tr>`;
+}
+// 사용 모델 표: provider마다 tbody 하나와 그 첫 행의 그룹 머리, 모델마다 한 행 (§18.9).
+// A group head carries the provider name, the pick count and the list note left of it.
+export function shownModelsCard(models,shown,roles,windowEdits={},effortEdits={},saved={},newModels=new Set(),busy=false,view={}) {
+ const usedOnly=view.usedOnly!==false, filtered=String(view.search||'');
  const groups=providerIDs().map(provider=>{
   const items=models[provider]||[], status=models.status?.[provider];
   const note=!status?'목록 받는 중…':!status.ok?'목록을 받지 못함 · 설정값만':!items.length?'이 provider의 모델 없음':'';
   let picked=0;
   const rows=items.map(m=>{
-   const key=provider+':'+m.id, used=configured.has(key), checked=shown.includes(key)||used;
+   const ability=modelAbilities(provider,m,status,saved,windowEdits,effortEdits);
+   const used=!!modelUsers(roles,ability.key), checked=shown.includes(ability.key)||used;
    if(checked)picked++;
-   // Only a successful lookup that gave no window leaves the number to the user (§18.9).
-   const edit=windowEdits[key], savedWindow=Number((saved[provider]||[]).find(s=>s.id===m.id)?.context_tokens||0);
-   const value=edit===undefined?savedWindow:edit;
-   const field=status?.ok && !m.capability_lookup_failed && Number(m.provider_tokens||0)===0 && checked
-    ?`<label class="shown-window"><input type="number" min="0" data-window="${esc(key)}" aria-label="${esc(m.id)} 컨텍스트 창 (토큰)" value="${value>0?value:''}" placeholder="${m.context_tokens>0?m.context_tokens:''}"><small>창</small></label>`:'';
-   return `<div class="menu-item" data-shown-id="${esc(m.id)}"><label class="shown-check" title="${used?'역할에 설정됨':''}"><input type="checkbox" data-shown="${esc(key)}" ${checked?'checked':''} ${used?'disabled':''}><span class="menu-check" aria-hidden="true"></span><span class="shown-name" title="${esc(m.id)}">${esc(m.id)}</span>${newModels.has(key)?'<span class="badge">새 모델</span>':''}${used?'<small class="shown-used">사용 중</small>':''}</label>${field}</div>`;
+   return modelRow(ability,m,{roles,used,checked,isNew:newModels.has(ability.key)});
   }).join('');
-  return `<div class="shown-group" role="group" aria-label="${providerName(provider)}"><div class="menu-head"><strong>${providerName(provider)}</strong><small class="menu-note" title="${esc(status?.error||'')}">${note}</small><small>${picked} / ${items.length}</small></div>${rows}</div>`;
+  return `<tbody data-provider="${provider}"><tr class="provider-group group"><td colspan="6"><div class="group-head"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><small class="menu-note" title="${esc(status?.error||'')}">${note}</small><span class="count">${picked} / ${items.length}</span></div></td></tr>${rows}</tbody>`;
  }).join('');
- return `<section class="settings-section shown-models" id="shown-models"><div class="row"><h2>사용 모델</h2>${actionButton(busy?'갱신 중…':'새 모델 갱신','models-refresh',busy?'disabled':'')}</div><p>역할에서 선택할 모델을 고릅니다. 이미 사용 중인 모델은 목록에 남습니다.</p><div class="row"><div class="shown-pick"><button type="button" class="shown-toggle" aria-haspopup="true" aria-expanded="false">사용 모델 · ${shown.length}개 ${icons.down}</button><div class="shown-menu" role="group" aria-label="사용 모델" hidden><input type="search" class="menu-search" data-shown-search aria-label="모델 찾기" placeholder="모델 찾기">${groups}<p class="menu-empty" data-shown-empty hidden>일치하는 모델 없음</p></div></div><small class="save-status" data-save="models" role="status"></small></div><p class="model-error"></p></section>`;
+ const table=tableFrame('models','','',{arrow:icons.down}).replace('<tbody></tbody>',groups);
+ return `<section class="settings-section models-card" id="models-card"><div class="row"><h2>사용 모델</h2><small class="save-status" data-save="models" role="status"></small></div><p>역할에서 선택할 모델을 고릅니다. 이미 사용 중인 모델은 목록에 남습니다. provider가 주지 않은 창·강도는 칸을 눌러 적거나 잽니다.</p><div class="row models-tools"><input type="search" class="models-search" data-models-search aria-label="모델 찾기" placeholder="모델 찾기" value="${esc(filtered)}"><button type="button" class="small-label" data-models-used aria-pressed="${usedOnly}">쓰는 모델만</button>${actionButton(busy?'갱신 중…':'새 모델 갱신','models-refresh',busy?'disabled':'')}</div>${table}<p class="menu-empty" data-models-empty hidden>일치하는 모델 없음</p><p class="model-error"></p></section>`;
+}
+// The edit panel holds only the parts this provider did not give (§18.9).
+export function modelEditPanel(edit) {
+ const disabled=edit.busy?' disabled':'', window=edit.windowPart?`<label class="model-edit-field">창<input type="number" min="0" step="1" data-window="${esc(edit.key)}" aria-label="${esc(edit.model)} 컨텍스트 창 (토큰)" value="${edit.windowValue>0?edit.windowValue:''}" placeholder="${edit.placeholder>0?edit.placeholder:''}"${disabled}></label>`:'';
+ const efforts=edit.effortPart?`<fieldset class="model-efforts"><legend>지원 강도</legend>${effortOrder.map(level=>`<label><input type="checkbox" data-effort="${esc(edit.key)}" data-level="${level}" ${edit.effortList.includes(level)?'checked':''}${disabled}><span>${level}</span></label>`).join('')}</fieldset>`:'';
+ const errors=edit.errors.map(text=>`<p class="model-error">${esc('측정 실패 ('+text+')')}</p>`).join('');
+ return `<p class="model-edit-title"><strong>${esc(edit.model)}</strong> <small>${esc(edit.provider)}</small></p>${window}${efforts}${errors}<div class="row"><button type="button" class="small-label" data-action="models-measure"${disabled}${edit.busy?' aria-busy="true"':''}>${edit.busy?'측정 중…':'측정'}</button><button type="button" class="small-label" data-action="models-clear"${disabled}>지우기</button></div>`;
 }
 export const effortOrder=['none','low','medium','high','xhigh','max'];
 export const modelLevels=c=>effortOrder.filter(e=>c.reasoning_efforts?.includes(e));
@@ -764,21 +805,52 @@ export function effortTrack(range) {
 }
 export const fastTier=c=>c.service_tiers?.find(t=>t.id==='priority'||t.name?.toLowerCase()==='fast');
 export const effortNote=(c,value)=>!Array.isArray(c.reasoning_efforts)?'지원 미확인':!modelLevels(c).length?'강도 미지원':!modelLevels(c).includes(value)?'지원 목록에 없음':'';
-export function roleEntry(name,r,index,count,models,accounts,shown=[],configured=new Set()) {
- const value=r.provider?r.provider+':'+r.model:'', fast=fastTier(models[r.provider]?.find(m=>m.id===r.model)||{});
- // A model without a Fast tier keeps the cell in place, so model names start in one column (UI 표준 §5.2).
- const fastAttrs=fast?'':` disabled aria-hidden="true" tabindex="-1"`;
- return `<div class="role-entry" data-index="${index}" data-model="${esc(value)}" data-tier="${esc(r.service_tier||'')}"><div class="model-line" aria-roledescription="드래그로 순서 변경"><button type="button" class="icon-btn fast-toggle" aria-pressed="${!!fast&&r.service_tier===fast.id}" aria-label="빠른 모드"${fastAttrs}>${icons.zap}</button><div class="model-choice"><div class="model-pick"><button type="button" class="model-name" aria-haspopup="listbox" aria-expanded="false"><strong>${esc(r.model)||'모델 선택'}</strong></button><div class="model-menu" role="listbox" aria-label="모델" hidden>${modelMenu(name,value,models,shown,configured,index,count)}</div></div><small class="model-provider">${esc(r.provider)}</small><label class="effort-control"><input name="effort" aria-label="강도" type="range" min="0" max="0" step="1" value="0" data-current="${esc(r.effort)}"><output>${esc(r.effort)}</output></label></div><div class="entry-state">${roleEntryBadge(accounts,r.provider)}</div></div><p class="model-error"></p></div>`;
+// A role row reads the model's stored abilities for its window, its strength list comes from the saved
+// capabilities of `/api/settings` (§18.9), and only a list with a real choice keeps the steps (§5.9).
+export const roleTableOrder=['implementer','reviewer','maestro','briefer','curator','retro'];
+const roleNotes={implementer:'Task worktree에서 구현',reviewer:'독립 diff 검토',maestro:'Goal 조정',briefer:'Telegram 브리핑',curator:'교훈 갱신 · 모델의 끄기를 선택하면 끄기',retro:'운영 회고 · 모델의 끄기를 선택하면 끄기'};
+const tagText=html=>String(html).replace(/<[^>]*>/g,'').trim();
+function roleAbility(key,view={}) {
+ const colon=key.indexOf(':'), provider=colon<0?'':key.slice(0,colon), id=key.slice(colon+1);
+ const live=(view.models?.[provider]||[]).find(m=>m.id===id);
+ return modelAbilities(provider,live||{id},view.models?.status?.[provider],view.saved||{},view.windowEdits||{},{});
 }
-export function roleCards(roles,models,inherited={},accounts=[],shown=[]) {
- const descriptions={implementer:'Task worktree에서 구현',reviewer:'독립 diff 검토',maestro:'Goal 조정',briefer:'Telegram 브리핑',curator:'교훈 갱신 · 모델의 끄기를 선택하면 끄기',retro:'운영 회고 · 모델의 끄기를 선택하면 끄기'};
- const configured=configuredModels(roles);
- const card=name=>`<section class="settings-section role role-${name}" data-role="${name}" data-off="${offRoles.includes(name)&&!roles[name].length}"><div class="role-heading"><div><h2>${roleName(name)}</h2><small class="role-note" title="${esc(descriptions[name])}">${esc(descriptions[name])}</small><small class="role-inherited">${inherited[name]?esc(roleName(inherited[name]))+' 설정을 따름':''}</small></div><small class="save-status" data-save="role:${esc(name)}" role="status"></small>${actionButton('모델 추가','role-add')}</div><div class="role-entries">${(roles[name].length?roles[name]:[{provider:'',model:'',effort:'high'}]).map((r,i)=>roleEntry(name,r,i,roles[name].length,models,accounts,shown,configured)).join('')}</div></section>`;
- const size=name=>2+Math.max(1,roles[name].length), height=column=>column.reduce((n,name)=>n+size(name),0);
- const left=['implementer','maestro'], right=['reviewer','briefer'];
- // ponytail: only the optional roles float, by estimated height (2 rows of title/add + model rows); measure the DOM if estimates miss.
- for(const name of offRoles)(height(left)<=height(right)?left:right).push(name);
- return `<div class="role-grid">${[left,right].map(column=>`<div class="role-col">${column.map(card).join('')}</div>`).join('')}</div>`;
+export const roleWindowText=a=>a.window>0?thousands(a.window):'—';
+// One strength cell: the steps while there is a choice, else the value alone with its note (§5.9, §18.9).
+export function roleEffortInner(current,capability) {
+ const c=capability||{}, levels=modelLevels(c), text=[current,effortNote(c,current)].filter(Boolean).join(' · ');
+ if(!levels.length || (levels.length===1 && levels[0]===current))return `<span class="effort-text">${esc(text)}</span>`;
+ return `<label class="effort-control"><input name="effort" aria-label="강도" type="range" min="0" max="${levels.length-1}" step="1" value="${Math.max(0,levels.indexOf(current))}" data-current="${esc(current)}"><output>${esc(text)}</output></label>`;
+}
+export function roleRow(name,r,index,count,view={},hidden=false) {
+ const models=view.models||{}, value=r.provider?r.provider+':'+r.model:'', fast=fastTier(models[r.provider]?.find(m=>m.id===r.model)||{});
+ const ability=roleAbility(value,view), current=r.effort||'', badge=roleEntryBadge(view.accounts||[],r.provider);
+ // A model without a Fast tier keeps its cell slot, so names start in one column (§5.2).
+ const fastAttrs=fast?'':` disabled aria-hidden="true" tabindex="-1"`;
+ const capability=(view.saved?.[r.provider]||[]).find(m=>m.id===r.model)||{};
+ return `<tr data-role-row="${index}" data-model="${esc(value)}" data-tier="${esc(r.service_tier||'')}" data-effort="${esc(current)}" tabindex="0" aria-roledescription="드래그로 순서 변경 · Alt+위/아래"${hidden?' hidden':''}><td data-col="order" data-sort-value="${index+1}">${index+1}</td><td data-col="model"><div class="model-pick"><button type="button" class="model-name" aria-haspopup="listbox" aria-expanded="false"><strong>${esc(r.model)||'모델 선택'}</strong></button><div class="model-menu role-menu" role="listbox" aria-label="모델" popover="manual" hidden>${modelMenu(name,value,models,view.shown||[],configuredModels(view.roles||{}),index,count)}</div></div><p class="model-error"></p></td><td data-col="provider">${esc(r.provider)}</td><td data-col="window" data-sort-value="${ability.window>0?ability.window:''}">${roleWindowText(ability)}</td><td data-col="efforts" data-sort-value="${esc(current)}">${roleEffortInner(current,capability)}</td><td data-col="fast" data-sort-value="${fast?'1':''}"><button type="button" class="icon-btn fast-toggle" aria-pressed="${!!fast&&r.service_tier===fast.id}" aria-label="빠른 모드" data-tier="${esc(fast?.id||'')}"${fastAttrs}>${icons.zap}</button></td><td data-col="state" data-sort-value="${esc(tagText(badge))}"><span class="entry-state">${badge}</span></td></tr>`;
+}
+// The role's head row: fold chevron, name, its note, the inheritance note, an off chip, the model count,
+// the save mark and the add button right (§18.9).
+function roleHead(name,{list,off,collapsed,view}) {
+ // A role with its own array no longer follows a parent, so the note goes with that edit (§18.9).
+ const parent=view.edited?.has?.(name)?'':(view.inherited||{})[name], count=list.length;
+ return `<tr class="role-group group"><td colspan="7"><div class="group-head"><button type="button" class="icon-btn role-fold" data-role-fold="${esc(name)}" aria-expanded="${!collapsed}" aria-label="${esc(roleName(name))} ${collapsed?'펼치기':'접기'}">${chevron(collapsed)}</button><strong>${roleName(name)}</strong><small class="role-note" title="${esc(roleNotes[name])}">${esc(roleNotes[name])}</small><small class="role-inherited">${parent?esc(roleName(parent))+' 설정을 따름':''}</small>${off?'<span class="chip">꺼짐</span>':''}<span class="count">${count}</span><small class="save-status" data-save="role:${esc(name)}" role="status"></small>${actionButton('모델 추가','role-add',`data-role-add="${esc(name)}"`)}</div></td></tr>`;
+}
+// The head followed by the saved array's rows in its own order; an empty optional role still shows one
+// row so its model can be chosen again. The order on screen is presentation only (§18.4, §18.9).
+export function roleRows(name,view={}) {
+ const list=(view.roles||{})[name]||[], off=offRoles.includes(name)&&!list.length, collapsed=!!view.collapsed?.has?.(name);
+ const shown=list.length?list:[{provider:'',model:'',effort:'high'}];
+ return roleHead(name,{list,off,collapsed,view})+shown.map((r,i)=>roleRow(name,r,i,Math.max(1,list.length),view,collapsed)).join('');
+}
+// Roles table: one tbody per role, its first row the group head, then the role's rows (§18.9).
+export function roleGroup(name,view={}) {
+ const list=(view.roles||{})[name]||[];
+ return `<tbody data-role="${esc(name)}" data-off="${offRoles.includes(name)&&!list.length}" data-edited="${!!view.edited?.has?.(name)}">${roleRows(name,view)}</tbody>`;
+}
+export function roleCards(view={}) {
+ return tableFrame('roles','','',{arrow:icons.down}).replace('<tbody></tbody>',roleTableOrder.map(name=>roleGroup(name,view)).join(''));
 }
 export function telegramState(t) {
  return `<p>연결된 chat: ${esc(t.chat_title||'없음')}</p><p>연결 대기: ${esc(t.pending?.chat_title||'없음')}</p>${actionButton('이 chat 연결','telegram-bind',t.pending?'':'disabled')}${actionButton('테스트 메시지','telegram-test',t.chat_title?'':'disabled')}${actionButton('연결 해제','telegram-unbind',t.configured?'':'disabled')}<p class="warning">${esc(t.error)}</p>`;
@@ -935,7 +1007,7 @@ export function settings(data,tab) {
  if (tab==='accounts') body=accountGroups(data)+judgeKeyCard(data.judge);
  if (tab==='mcp') body='<section class="settings-section" id="mcp-section"><h2>MCP</h2><p role="status">서버를 읽는 중…</p></section>';
  if (tab==='chat') body=assistantSettings(data.assistant);
- if (tab==='roles') body=shownModelsCard(data.models,data.models_shown||[],data.roles,data.windowEdits||{},data.savedModels||{})+roleCards(data.roles,data.models,data.roles_inherited,data.accounts,data.models_shown);
+ if (tab==='roles') body=shownModelsCard(data.models,data.models_shown||[],data.roles,data.windowEdits||{},data.effortEdits||{},data.savedModels||{},data.newModels||new Set(),data.modelsBusy||false,{search:data.modelsSearch,usedOnly:data.modelsUsedOnly})+roleCards({roles:data.roles,models:data.models,inherited:data.roles_inherited,accounts:data.accounts,shown:data.models_shown,saved:data.savedModels,windowEdits:data.windowEdits,collapsed:data.roleFolds,edited:data.roleEdited});
  if (tab==='notify') body=`<div class="settings-section"><h2>Telegram</h2><p>@BotFather의 토큰을 확인한 뒤 봇에게 개인 메시지를 보내세요.</p><label>봇 토큰<input id="telegram-token" type="password" autocomplete="off" placeholder="Bot token"></label><div class="key-actions"><button type="button" data-action="key-cancel" data-input="telegram-token">취소</button><button type="button" data-action="telegram-token">저장</button></div><div id="telegram-state">${telegramState(data.telegram)}</div></div>`+retroCard(data.retro);
  if (tab==='execution') body=limitsCard(data.limits)+cacheCard(data.cache,data.cacheDays,data.cacheReport)+budgetCard(data.budget);
  return `<div class="settings-layout"><nav class="settings-nav" aria-label="설정 메뉴">${menus.map(([key,title])=>`<a href="/settings/${key}" class="${tab===key?'active':''}">${title}</a>`).join('')}</nav><div class="settings-body">${body}</div></div>`;

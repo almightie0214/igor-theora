@@ -45,8 +45,10 @@ func caseConsoleRetroInbox(t *testing.T) {
 
 func caseConsoleRetroRunNow(t *testing.T) {
 	t.Parallel()
-	dir, s, c, h := writeConsole(t)
+	address, accepted := quotaListener(t)
+	dir, s, _, h := writeConsoleWake(t, address)
 	path := filepath.Join(dir, ".theora", "retro", "run-now")
+
 	if r := consolePost(h, "/retro/run", `{}`); r.Code != 409 || !strings.Contains(r.Body.String(), "역할 미설정") {
 		t.Fatal(r.Code, r.Body)
 	}
@@ -54,8 +56,6 @@ func caseConsoleRetroRunNow(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"roles":{"retro":{}},"retro":{"every":"off"}}`)
-	address, accepted := quotaListener(t)
-	c.wake = address
 	if r := consolePost(h, "/retro/run", `{}`); r.Code != 200 {
 		t.Fatal(r.Code, r.Body)
 	}
@@ -101,7 +101,7 @@ func caseConsoleRetroSettings(t *testing.T) {
 		t.Fatal(retro)
 	}
 	wakes := 0
-	c.wakeSettings = func(string) { wakes++ }
+	c.wakeEngine = func(string, string) { wakes++ }
 	body := fmt.Sprintf(`{"revision":%q,"retro":{"every":"off","at":"23:45"}}`, settings["revision"])
 	if r := consolePost(h, "/settings/retro", body); r.Code != 200 {
 		t.Fatal(r.Code, r.Body)

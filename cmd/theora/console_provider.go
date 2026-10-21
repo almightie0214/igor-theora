@@ -25,15 +25,15 @@ func authPath(project, provider string) string {
 	return filepath.Join(project, ".theora", "config", provider+"-auth.json")
 }
 
-func (c *consoleControl) provider(ctx context.Context, path string, data []byte) (consoleRow, int, error) {
+func (c *consoleControl) provider(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
 	if path == "/provider/key" {
-		return c.providerKey(ctx, data)
+		return c.providerKey(ctx, data, target)
 	}
 	if path == "/provider/disconnect" {
-		return c.disconnect(data)
+		return c.disconnect(data, target)
 	}
 	if path == "/provider/order" {
-		return c.order(data)
+		return c.order(data, target)
 	}
 	var input struct {
 		Provider string `json:"provider"`
@@ -54,10 +54,10 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte)
 		return nil, 409, errors.New("로그인이 진행 중이다")
 	}
 	c.login = true
-	c.signals.change(c.project, []string{"login"})
+	c.signals.change(c.home, []string{"login"})
 	urls, done := make(chan string, 1), make(chan error, 1)
 	go func() {
-		err := c.loginRun(c.ctx, p.ID, c.project, loginURLWriter{urls})
+		err := c.loginRun(c.ctx, p.ID, c.home, loginURLWriter{urls})
 		c.mu.Lock()
 		c.login = false
 		if err != nil {
@@ -66,9 +66,9 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte)
 		}
 		c.mu.Unlock()
 		if err == nil {
-			connectProjectWake(c.project, c.wake)
+			c.wakeEngine(c.home, target.Wake)
 		}
-		c.signals.change(c.project, []string{"login"})
+		c.signals.change(c.home, []string{"login"})
 		done <- err
 	}()
 	// Release the mutex while awaiting the initial URL or startup failure.
@@ -91,7 +91,7 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte)
 }
 
 // providerKey validates access before saving; upstream bodies never reach the UI.
-func (c *consoleControl) providerKey(ctx context.Context, data []byte) (consoleRow, int, error) {
+func (c *consoleControl) providerKey(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		Provider, Key string
 		WorkspaceID   json.RawMessage `json:"workspace_id"`
@@ -127,7 +127,7 @@ func (c *consoleControl) providerKey(ctx context.Context, data []byte) (consoleR
 		return nil, status, err
 	}
 	c.mu.Lock()
-	err := addAccount(ctx, input.Provider, c.project, func(_ context.Context, temp string) error {
+	err := addAccount(ctx, input.Provider, c.home, func(_ context.Context, temp string) error {
 		fields := map[string]string{"provider": input.Provider, "api_key": input.Key}
 		if workspace != "" {
 			fields["workspace_id"] = workspace
@@ -138,7 +138,7 @@ func (c *consoleControl) providerKey(ctx context.Context, data []byte) (consoleR
 	if err != nil {
 		return nil, 500, errors.New("API 키 저장 실패")
 	}
-	connectProjectWake(c.project, c.wake)
+	c.wakeEngine(c.home, target.Wake)
 	return consoleRow{}, 200, nil
 }
 

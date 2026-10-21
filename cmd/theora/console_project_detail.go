@@ -100,6 +100,51 @@ func consoleProjectRawLog(r *http.Request, s *store.Store, project string) (text
 	return output.String(), err
 }
 
+// consoleTarget is the project one write request changes: the path, the store
+// the request writes, and the engine endpoint its wake reaches. The console's
+// own project fills it when the request names no source.
+type consoleTarget struct {
+	Path  string
+	Store *store.Store
+	Wake  string
+	// Home is the console's own project path, used to enumerate the other
+	// registered projects a host-wide permission must consider.
+	Home string
+}
+
+// consoleTargetPath reports whether a write changes one project's database or
+// engine, which lets the request name that project. The other writes change
+// shared settings, accounts, the console process or the registration list, so
+// they always act on the console's own project.
+func consoleTargetPath(path string) bool {
+	if strings.HasPrefix(path, "/design/") {
+		return true
+	}
+	switch path {
+	case "/task/answer", "/task/tell", "/task/retry", "/task/grant", "/goal/close", "/goal/add",
+		"/task/approve_run", "/compare/add", "/retro/run", "/run/control", "/run/goal", "/inbox/dismiss",
+		"/engine/start", "/engine/stop", "/engine/reload":
+		return true
+	}
+	return false
+}
+
+// consoleTargetOpen opens the requested project's own database for this one
+// write; the returned target wakes that project's engine because its wake is
+// resolved from the project rather than injected. The execution contract is
+// not checked here: only /execution requires it.
+func consoleTargetOpen(home string, source consoleProjectSource) (consoleTarget, error) {
+	path, err := consoleProjectDatabase(source.Path)
+	if err != nil {
+		return consoleTarget{}, consoleInvalid(err.Error())
+	}
+	s, err := store.Open(path)
+	if err != nil {
+		return consoleTarget{}, consoleInvalid(fmt.Sprintf("project %s cannot be written: %v", source.ID, err))
+	}
+	return consoleTarget{Path: source.Path, Store: s, Wake: "", Home: home}, nil
+}
+
 // All POST paths share this boundary; the query is not merged into either the
 // JSON object or PostForm, whose existing field validation remains unchanged.
 func consoleProjectWrite(w http.ResponseWriter, r *http.Request, s *store.Store, project, wake string, control *consoleControl) {
@@ -116,6 +161,7 @@ func consoleProjectWrite(w http.ResponseWriter, r *http.Request, s *store.Store,
 		uiRequestError(w, r, "unexpected write query parameter", http.StatusBadRequest)
 		return
 	}
+	target := consoleTarget{Path: project, Store: s, Wake: wake, Home: project}
 	if explicit {
 		source, err := consoleProjectSources(project).resolve(id)
 		if err != nil {
@@ -123,15 +169,23 @@ func consoleProjectWrite(w http.ResponseWriter, r *http.Request, s *store.Store,
 			return
 		}
 		if !source.Current {
-			uiRequestError(w, r, fmt.Sprintf("project %s is read-only", source.ID), http.StatusForbidden)
-			return
+			if !consoleTargetPath(request.URL.Path) {
+				uiRequestError(w, r, fmt.Sprintf("project %s is not a write target", source.ID), http.StatusBadRequest)
+				return
+			}
+			target, err = consoleTargetOpen(project, source)
+			if err != nil {
+				uiRequestError(w, r, err.Error(), http.StatusBadRequest)
+				return
+			}
+			defer func() { _ = target.Store.Close() }()
 		}
 	}
 	// Keep form parsing on the original request so its parsed body is retained.
 	r.URL = request.URL
 	if consoleWritePath(r.URL.Path) {
-		control.write(w, r, s)
+		control.write(w, r, target)
 	} else {
-		uiWrite(w, r, s, wake)
+		control.uiWrite(w, r, target)
 	}
 }

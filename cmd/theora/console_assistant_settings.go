@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (c *consoleControl) assistantSettings(ctx context.Context, route string, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) assistantSettings(ctx context.Context, route string, data []byte, target consoleTarget) (consoleRow, int, error) {
+	s := target.Store
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.telegram.chatMu.Lock()
@@ -19,7 +19,7 @@ func (c *consoleControl) assistantSettings(ctx context.Context, route string, da
 	if route == "/settings/assistant/avatar" || route == "/settings/assistant/avatar/delete" {
 		return c.assistantAvatarSet(route, data)
 	}
-	path := filepath.Join(c.project, ".theora", "config", "theora.json")
+	path := filepath.Join(c.home, ".theora", "config", "theora.json")
 	warnings := []consoleRow{}
 	var err error
 	if route == "/settings/assistant/rule" {
@@ -62,12 +62,12 @@ func (c *consoleControl) assistantSettings(ctx context.Context, route string, da
 	if err != nil {
 		return nil, 400, err
 	}
-	c.wakeSettings(c.wake)
+	c.wakeEngine(c.home, target.Wake)
 	return consoleRow{"saved": true, "warnings": warnings}, 200, nil
 }
 
 func (c *consoleControl) assistantAvatarSet(route string, data []byte) (consoleRow, int, error) {
-	path := filepath.Join(c.project, ".theora", "data", "assistant-avatar")
+	path := filepath.Join(c.home, ".theora", "data", "assistant-avatar")
 	if route == "/settings/assistant/avatar/delete" {
 		if err := decodeConsole(data, &struct{}{}); err != nil {
 			return nil, 400, err

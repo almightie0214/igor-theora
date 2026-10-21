@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -36,6 +39,7 @@ func caseConsoleModelCapabilities(t *testing.T) {
 		t.Fatal("cached metadata differs", settings, err)
 	}
 	checkCapabilityFailure(t, c, h)
+	checkWindowMeasure(t, c, h)
 
 	c.models = capabilityModels(t, map[string]string{"/codex": `{"models":[{"slug":"z","max_context_window":901}]}`, "/claude": `{"data":[]}`, "/xai": `{"data":[]}`, "/coral": `{"data":[]}`, "/hive": `{"data":[]}`})
 	got = readModelResponse(t, h)
@@ -87,8 +91,290 @@ func capabilityModels(t *testing.T, bodies map[string]string) func(context.Conte
 	}
 }
 
-func checkCapabilityFailure(t *testing.T, c *consoleControl, h http.Handler) {
+func checkWindowMeasure(t *testing.T, c *consoleControl, h http.Handler) {
+	project := c.home
+	writeTestFile(t, authPath(project, "hive"), `{"provider":"hive","api_key":"hive-measure-key-0123456789"}`)
+	configPath := filepath.Join(project, ".theora", "config", "theora.json")
+	before, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := newMeasureFake(t)
+	fake.use(c)
+	checkMeasureParts(t, h, fake)
+	after, err := os.ReadFile(configPath)
+	if err != nil || !bytes.Equal(after, before) {
+		t.Fatal("measurement wrote settings", string(after), err)
+	}
+	checkMeasureSerial(t, c, h, fake)
+	checkMeasureNoRefresh(t, c, h)
+	checkMeasureRefusal(t, c, h, fake)
+	checkMeasureCancelled(t, h, fake)
+}
 
+// A measurement is a console read, so it never refreshes an OAuth token: the
+// engine owns refresh (§1.2·§8.1·§18.9). An expired account therefore fails
+// without contacting the token endpoint or rewriting the credential file.
+func checkMeasureNoRefresh(t *testing.T, c *consoleControl, h http.Handler) {
+	exchanges := 0
+	tokens := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		exchanges++
+		w.Write([]byte(`{"access_token":"exchanged-access","refresh_token":"exchanged-refresh","expires_in":3600}`))
+	}))
+	defer tokens.Close()
+	path := authPath(c.home, "codex")
+	writeTestFile(t, path, `{"provider":"codex","access_token":"stale-access","refresh_token":"stale-refresh","account_id":"acct","expires_at":"2020-01-01T00:00:00Z"}`)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := newMeasureFake(t)
+	previous := c.providerPreset
+	c.providerPreset = func(name string, auth *codex.Auth) codex.Options {
+		opts := previous(name, auth)
+		opts.URL, opts.TokenURL = fake.server.URL, tokens.URL
+		return opts
+	}
+	defer func() { c.providerPreset = previous }()
+
+	r := consolePost(h, "/settings/models/measure", `{"provider":"codex","model":"gpt-6","window":true}`)
+	if r.Code != 200 || !strings.Contains(r.Body.String(), `"context_tokens":0`) || strings.Contains(r.Body.String(), `"window_error":""`) {
+		t.Fatal("expired account", r.Code, r.Body)
+	}
+	if exchanges != 0 {
+		t.Fatal("measurement exchanged a refresh token", exchanges)
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, before) {
+		t.Fatal("measurement rewrote credentials", string(after), err)
+	}
+}
+
+// checkMeasureParts covers the requested items: both together, the window
+// alone, and a window that fails while the strengths succeed.
+func checkMeasureParts(t *testing.T, h http.Handler, fake *measureFake) {
+	r := consolePost(h, "/settings/models/measure", `{"provider":"hive","model":"deepseek-ai/deepseek-v4.1-flash-1017","window":true,"efforts":true}`)
+	if r.Code != 200 || !strings.Contains(r.Body.String(), `"context_tokens":4096`) ||
+		!strings.Contains(r.Body.String(), `"reasoning_efforts":["low","medium","high"]`) ||
+		!strings.Contains(r.Body.String(), `"window_error":""`) {
+		t.Fatal(r.Code, r.Body)
+	}
+	// Measuring only the window leaves the strengths alone.
+	r = consolePost(h, "/settings/models/measure", `{"provider":"hive","model":"m","window":true}`)
+	if r.Code != 200 || strings.Contains(r.Body.String(), "reasoning_efforts") || !strings.Contains(r.Body.String(), `"context_tokens":4096`) {
+		t.Fatal("window only", r.Code, r.Body)
+	}
+	// A failed window still returns the strengths and its own error.
+	fake.setWindowStatus(500)
+	defer fake.setWindowStatus(0)
+	r = consolePost(h, "/settings/models/measure", `{"provider":"hive","model":"glm","window":true,"efforts":true}`)
+	if r.Code != 200 || !strings.Contains(r.Body.String(), `"reasoning_efforts":["low","medium","high"]`) ||
+		!strings.Contains(r.Body.String(), `"context_tokens":0`) ||
+		!strings.Contains(r.Body.String(), `"window_error":"`) || strings.Contains(r.Body.String(), `"window_error":""`) {
+		t.Fatal("window failure", r.Code, r.Body)
+	}
+}
+
+// Two measurements at once do not overlap. Every step is a signal on the
+// measurement boundary: the fake holds the first request, the server reports
+// when the second request is actually waiting for the slot, and only then is
+// the first released. Removing the slot makes the second request reach the
+// provider instead of waiting, which fails here immediately.
+func checkMeasureSerial(t *testing.T, c *consoleControl, h http.Handler, fake *measureFake) {
+	for len(fake.arrived) > 0 {
+		<-fake.arrived
+	}
+	queued := make(chan struct{}, 4)
+	c.measureQueued = func() { queued <- struct{}{} }
+	defer func() { c.measureQueued = nil }()
+	hold := make(chan struct{})
+	fake.setHold(hold)
+	defer fake.setHold(nil)
+	release := sync.OnceFunc(func() { close(hold) })
+	defer release()
+
+	first := runMeasure(h, contractContext(t), `{"provider":"hive","model":"m","window":true}`)
+	awaitSignal(t, fake.arrived)
+	second := runMeasure(h, contractContext(t), `{"provider":"hive","model":"m","window":true}`)
+	select {
+	case <-queued:
+		// The second request found the slot taken and is waiting for it.
+	case <-fake.arrived:
+		t.Fatal("the second measurement reached the provider while the first ran")
+	case <-contractContext(t).Done():
+		t.Fatal("the second measurement never reached the slot")
+	}
+	release()
+	if code := <-first; code != 200 {
+		t.Fatal("first measurement", code)
+	}
+	if code := <-second; code != 200 {
+		t.Fatal("second measurement", code)
+	}
+	if hits, peak := fake.counts(); peak != 1 || hits < 2 {
+		t.Fatal("measurements", hits, peak)
+	}
+}
+
+// runMeasure posts one measurement on its own goroutine and returns its code.
+func runMeasure(h http.Handler, ctx context.Context, body string) <-chan int {
+	done := make(chan int, 1)
+	go func() {
+		req := httptest.NewRequest("POST", "http://localhost:1234/settings/models/measure", strings.NewReader(body)).WithContext(ctx)
+		req.Header.Set("Content-Type", "application/json")
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, req)
+		done <- out.Code
+	}()
+	return done
+}
+
+// A provider without an account or a request naming no part to measure is
+// refused before any provider request.
+func checkMeasureRefusal(t *testing.T, c *consoleControl, h http.Handler, fake *measureFake) {
+	hits, _ := fake.counts()
+	if r := consolePost(h, "/settings/models/measure", `{"provider":"coral","model":"deepseek","window":true}`); r.Code != 400 {
+		t.Fatal("provider without an account", r.Code, r.Body)
+	} else if after, _ := fake.counts(); after != hits {
+		t.Fatal("measurement without an account was queried", after-hits)
+	}
+	for name, body := range map[string]string{
+		"empty measurement": `{"provider":"hive","model":"m"}`,
+		"unknown field":     `{"provider":"hive","model":"m","window":true,"extra":1}`,
+	} {
+		if r := consolePost(h, "/settings/models/measure", body); r.Code != 400 {
+			t.Fatal(name, r.Code, r.Body)
+		}
+	}
+}
+
+// A cancelled request stops its measurement instead of waiting for an answer:
+// the handler returns before the held provider request is released, with no
+// window and the failure in window_error.
+func checkMeasureCancelled(t *testing.T, h http.Handler, fake *measureFake) {
+	for len(fake.arrived) > 0 {
+		<-fake.arrived
+	}
+	hold := make(chan struct{})
+	fake.setHold(hold)
+	defer fake.setHold(nil)
+	defer close(hold)
+	ctx, cancel := context.WithCancel(contractContext(t))
+	defer cancel()
+	done := make(chan string, 1)
+	go func() {
+		req := httptest.NewRequest("POST", "http://localhost:1234/settings/models/measure", strings.NewReader(`{"provider":"hive","model":"m","window":true}`)).WithContext(ctx)
+		req.Header.Set("Content-Type", "application/json")
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, req)
+		done <- out.Body.String()
+	}()
+	awaitSignal(t, fake.arrived)
+	cancel()
+	select {
+	case body := <-done:
+		if !strings.Contains(body, `"context_tokens":0`) || strings.Contains(body, `"window_error":""`) {
+			t.Fatal("cancelled measurement", body)
+		}
+	case <-contractContext(t).Done():
+		t.Fatal("cancelled measurement kept running")
+	}
+}
+
+// measureFake answers like Hive and records the request count and the largest
+// overlap of its measurement requests. A non-nil hold keeps a request open
+// until the test closes it.
+type measureFake struct {
+	mu         sync.Mutex
+	status     int
+	hits       int
+	live, peak int
+	hold       chan struct{}
+	arrived    chan struct{}
+	server     *httptest.Server
+}
+
+// newMeasureFake serves a window of 4096 accepted output tokens and the
+// strengths low, medium and high.
+func newMeasureFake(t *testing.T) *measureFake {
+	f := &measureFake{arrived: make(chan struct{}, 16)}
+	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		status := f.status
+		f.hits, f.live = f.hits+1, f.live+1
+		f.peak = max(f.peak, f.live)
+		hold := f.hold
+		f.mu.Unlock()
+		defer func() { f.mu.Lock(); f.live--; f.mu.Unlock() }()
+		select {
+		case f.arrived <- struct{}{}:
+		default:
+		}
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		if r.Header.Get("Authorization") != "Bearer hive-measure-key-0123456789" {
+			t.Error("measurement did not use the first account's key", r.Header)
+		}
+		var body struct {
+			MaxTokens       int    `json:"max_tokens"`
+			ReasoningEffort string `json:"reasoning_effort"`
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil {
+			t.Error("invalid measurement body")
+		}
+		if status != 0 && body.MaxTokens > 2 {
+			w.WriteHeader(status)
+			w.Write([]byte(`{"error":{"message":"Internal Server Error"}}`))
+			return
+		}
+		if body.MaxTokens > 4094 {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":{"message":"Please reduce the length of the messages or completion"}}`))
+			return
+		}
+		if body.ReasoningEffort != "" && body.ReasoningEffort != "low" && body.ReasoningEffort != "medium" && body.ReasoningEffort != "high" {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":{"message":"unsupported reasoning effort"}}`))
+			return
+		}
+		w.Write([]byte("data: {\"object\":\"chat.completion.chunk\",\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1}}\n\ndata: [DONE]\n\n"))
+	}))
+	t.Cleanup(f.server.Close)
+	return f
+}
+
+// setWindowStatus makes every window probe above one token answer status.
+func (f *measureFake) setWindowStatus(status int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.status = status
+}
+
+func (f *measureFake) setHold(hold chan struct{}) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hold = hold
+}
+
+func (f *measureFake) counts() (int, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.hits, f.peak
+}
+
+func (f *measureFake) use(c *consoleControl) {
+	c.providerPreset = func(name string, auth *codex.Auth) codex.Options {
+		opts := providerOptions(name, auth)
+		opts.URL = f.server.URL
+		return opts
+	}
+}
+
+func checkCapabilityFailure(t *testing.T, c *consoleControl, h http.Handler) {
 	c.models = func(context.Context, string, string) (consoleModelList, error) {
 		return consoleModelList{}, errors.New("catalog offline")
 	}

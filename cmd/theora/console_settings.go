@@ -162,7 +162,7 @@ type consoleModelStatus struct {
 }
 
 func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error) {
-	cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
+	cfg, err := config.Load(filepath.Join(c.home, ".theora", "config", "theora.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +198,7 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 
 // savedToken is the provider's saved access token, or "" when unreadable.
 func (c *consoleControl) savedToken(provider string) string {
-	auth, _, err := consoleModelAuth(c.project, provider)
+	auth, _, err := consoleModelAuth(c.home, provider)
 	if err != nil || auth.IsAPIKey() {
 		return ""
 	}
@@ -211,7 +211,7 @@ func (c *consoleControl) savedToken(provider string) string {
 // "계정 정보 새로고침" quota pass, which refreshes rejected and expired tokens,
 // and waits up to 10s. The UI itself still never refreshes (§8.1).
 func (c *consoleControl) engineRefreshed(ctx context.Context, provider, before string) bool {
-	auth, path, err := consoleModelAuth(c.project, provider)
+	auth, path, err := consoleModelAuth(c.home, provider)
 	if err == nil && auth.IsAPIKey() {
 		return false
 	}
@@ -224,13 +224,13 @@ func (c *consoleControl) engineRefreshed(ctx context.Context, provider, before s
 		return true
 	}
 	c.mu.Lock()
-	state, err := consoleEngine(ctx, c.project)
+	state, err := consoleEngine(ctx, c.home)
 	running := err == nil && (state["state"] == "running" || c.enginePID > 0 && processAlive(c.enginePID))
 	c.mu.Unlock()
-	if !running || writeRuntimeSignal(c.project, "quota") != nil {
+	if !running || writeRuntimeSignal(c.home, "quota") != nil {
 		return false
 	}
-	connectProjectWake(c.project, c.wake)
+	c.wakeEngine(c.home, "")
 	timeout := time.After(10 * time.Second)
 	for {
 		select {
@@ -253,7 +253,7 @@ func (c *consoleControl) queryModels(ctx context.Context, provider string) (cons
 	list := consoleModelList{}
 	err := errors.New("model lookup unavailable")
 	if c.models != nil {
-		list, err = c.models(ctx, c.project, provider)
+		list, err = c.models(ctx, c.home, provider)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -369,7 +369,7 @@ func consoleModelNames(ctx context.Context, provider string, auth *codex.Auth, o
 }
 
 func (c *consoleControl) roleWindows(ctx context.Context, name string, entries []config.Role) error {
-	cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
+	cfg, err := config.Load(filepath.Join(c.home, ".theora", "config", "theora.json"))
 	if err != nil {
 		return err
 	}

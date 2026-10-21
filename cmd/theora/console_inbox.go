@@ -143,7 +143,7 @@ func consoleInboxHide(ctx context.Context, s *store.Store, d *consoleData, proje
 	return nil
 }
 
-func (c *consoleControl) inboxDismiss(data []byte) (consoleRow, int, error) {
+func (c *consoleControl) inboxDismiss(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		Keys []string `json:"keys"`
 	}
@@ -160,7 +160,7 @@ func (c *consoleControl) inboxDismiss(data []byte) (consoleRow, int, error) {
 	}
 	consoleInboxDismissing.Lock()
 	defer consoleInboxDismissing.Unlock()
-	keys, err := consoleInboxRead(c.project)
+	keys, err := consoleInboxRead(c.home)
 	if err != nil {
 		return nil, 500, err
 	}
@@ -176,10 +176,10 @@ func (c *consoleControl) inboxDismiss(data []byte) (consoleRow, int, error) {
 		}
 	}
 	if len(keys) > before {
-		if err := consoleInboxWrite(c.project, keys); err != nil {
+		if err := consoleInboxWrite(c.home, keys); err != nil {
 			return nil, 500, err
 		}
-		c.signals.change(c.project, []string{"inbox.hidden"})
+		c.signals.change(c.home, []string{"inbox.hidden"})
 	}
 	return consoleRow{"dismissed": len(keys)}, 200, nil
 }
@@ -232,7 +232,8 @@ func consoleRunRequestInbox(ctx context.Context, s *store.Store, d *consoleData,
 	return nil
 }
 
-func (c *consoleControl) approveRun(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) approveRun(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
+	s := target.Store
 	var input struct {
 		Goal    string `json:"goal"`
 		Task    string `json:"task"`
@@ -254,6 +255,6 @@ func (c *consoleControl) approveRun(ctx context.Context, data []byte, s *store.S
 	case err != nil:
 		return nil, 500, err
 	}
-	connectProjectWake(c.project, c.wake)
+	c.wakeEngine(target.Path, target.Wake)
 	return consoleRow{"seq": input.Seq, "approve": *input.Approve}, 200, nil
 }

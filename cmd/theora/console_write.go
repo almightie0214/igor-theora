@@ -22,10 +22,13 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+// consoleControl holds the state one console process owns. Writes carry their
+// own consoleTarget; home names the console's own project, which owns the
+// shared settings directory, Telegram and the UI and engine processes.
 type consoleControl struct {
 	mu                sync.Mutex
 	ctx               context.Context
-	project, wake     string
+	home              string
 	signals           *consoleSignals
 	telegram          *telegramBot
 	login             bool
@@ -41,27 +44,30 @@ type consoleControl struct {
 	projectAdd        func(context.Context, arguments, string, io.Writer) (int, error)
 	models            func(context.Context, string, string) (consoleModelList, error)
 	modelMu           sync.Mutex
+	measureMu         sync.Mutex
+	measureGate       chan struct{}
+	measureQueued     func()
 	catalogByProvider map[string]map[string]int
 	listed            map[string]consoleModelList
 	judgeModels       string
 	providerPreset    func(string, *codex.Auth) codex.Options
 	labelLow          func(string) error
 	unlabelLow        func(string) error
-	wakeSettings      func(string)
 	issues            *goalIssues
 	execution         map[string]*consoleExecutionProcess
 	support           func(context.Context, string) (executionSupport, error)
+	wakeEngine        func(string, string)
 }
 
-func newConsoleControl(ctx context.Context, project, wake string, signals *consoleSignals) *consoleControl {
-	return &consoleControl{projectAdd: projectAdd, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: consoleEngine, wakeSettings: func(address string) { connectProjectWake(project, address) }, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, project, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, providerPreset: providerOptions, ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
+func newConsoleControl(ctx context.Context, home, wake string, signals *consoleSignals) *consoleControl {
+	return &consoleControl{projectAdd: projectAdd, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: consoleEngine, wakeEngine: connectProjectWake, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, home, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
 		return authenticate(ctx, "login", provider, "", project, out)
 	}}
 }
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -110,7 +116,7 @@ func consoleWriteFetch(path string) bool {
 	return strings.HasPrefix(path, "/settings/") || strings.HasPrefix(path, "/design/")
 }
 
-func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.Store) {
+func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, target consoleTarget) {
 	if r.URL.Path == "/execution" {
 		c.executionWrite(w, r)
 		return
@@ -134,7 +140,7 @@ func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.
 		consoleJSON(w, nil, err, 400)
 		return
 	}
-	value, code, err := c.action(r.Context(), r.URL.Path, data, s)
+	value, code, err := c.action(r.Context(), r.URL.Path, data, target)
 	consoleJSON(w, value, err, code)
 	if err != nil {
 		return
@@ -149,30 +155,30 @@ func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.
 	}
 }
 
-func (c *consoleControl) action(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) action(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
 	switch path {
 	case "/task/approve_run":
-		return c.approveRun(ctx, data, s)
+		return c.approveRun(ctx, data, target)
 	case "/inbox/dismiss":
-		return c.inboxDismiss(data)
+		return c.inboxDismiss(data, target)
 	case "/retro/run":
-		return c.retroRun(ctx, data, s)
+		return c.retroRun(ctx, data, target)
 	case "/run/goal":
-		return c.goalStop(ctx, data, s)
+		return c.goalStop(ctx, data, target)
 	case "/run/control", "/engine/start":
-		return c.runAction(ctx, path, data, s)
+		return c.runAction(ctx, path, data, target)
 	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind":
-		return c.telegram.action(ctx, path, data, s)
-	case "/project/add", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/limits", "/settings/cache", "/settings/retro":
-		return c.configuration(ctx, path, data, s)
+		return c.telegram.action(ctx, path, data, target.Store)
+	case "/project/add", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/settings/cache", "/settings/retro":
+		return c.configuration(ctx, path, data, target)
 	case "/design/decide", "/design/undo", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer":
-		return c.designAction(ctx, path, data, s)
+		return c.designAction(ctx, path, data, target)
 	case "/goal/add", "/compare/add":
-		return c.addConsoleGoal(ctx, path, data, s)
+		return c.addConsoleGoal(ctx, path, data, target)
 	case "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key":
-		return c.provider(ctx, path, data)
+		return c.provider(ctx, path, data, target)
 	case "/provider/credits":
-		return c.credits(data)
+		return c.credits(data, target)
 	case "/judge/key":
 		return c.judgeKey(ctx, data)
 	case "/judge/delete", "/judge/enabled":
@@ -181,7 +187,7 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 	if err := decodeConsole(data, &struct{}{}); err != nil {
 		return nil, 400, err
 	}
-	return c.lifecycle(ctx, path)
+	return c.lifecycle(ctx, path, target)
 }
 
 func (c *consoleControl) addProject(ctx context.Context, data []byte) (consoleRow, int, error) {
@@ -206,7 +212,7 @@ func (c *consoleControl) addProject(ctx context.Context, data []byte) (consoleRo
 		return nil, 400, errors.New("branch must not be blank")
 	}
 	var output bytes.Buffer
-	code, err := c.projectAdd(ctx, arguments{project: filepath.Clean(input.Path), branch: branch}, c.project, &output)
+	code, err := c.projectAdd(ctx, arguments{project: filepath.Clean(input.Path), branch: branch}, c.home, &output)
 	if err != nil {
 		status := 500
 		if code == 2 || errors.Is(err, errProjectAdded) {
@@ -218,45 +224,47 @@ func (c *consoleControl) addProject(ctx context.Context, data []byte) (consoleRo
 }
 
 // The engine-start endpoint is the empty-body form of run/control's start action.
-func (c *consoleControl) runAction(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) runAction(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
 	if path == "/engine/start" {
 		if err := decodeConsole(data, &struct{}{}); err != nil {
 			return nil, 400, err
 		}
-		control, err := s.ExecutionControl(ctx)
+		control, err := target.Store.ExecutionControl(ctx)
 		if err != nil {
 			return nil, 500, err
 		}
 		if control.Contract == 1 {
-			return c.startExecutionEngine(ctx, s)
+			return c.startExecutionEngine(ctx, target)
 		}
 		data = []byte(`{"action":"start"}`)
 	}
-	return c.runControl(ctx, data, s)
+	return c.runControl(ctx, data, target)
 }
 
-func (c *consoleControl) configuration(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) configuration(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
 	switch path {
 	case "/project/add":
 		return c.addProject(ctx, data)
 	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule":
-		return c.assistantSettings(ctx, path, data, s)
+		return c.assistantSettings(ctx, path, data, target)
 	case "/mcp/add", "/mcp/delete":
 		return c.mcpSet(path, data)
 	case "/settings/roles":
-		return c.roles(ctx, data)
+		return c.roles(ctx, data, target)
 	case "/settings/models":
 		return c.shownModels(data)
+	case "/settings/models/measure":
+		return c.measureModel(ctx, data)
 	case "/settings/cache":
-		return c.cacheTTL(data)
+		return c.cacheTTL(data, target)
 	case "/settings/retro":
-		return c.retroSettings(data)
+		return c.retroSettings(data, target)
 	default:
-		return c.limits(data)
+		return c.limits(data, target)
 	}
 }
 
-func (c *consoleControl) roles(ctx context.Context, data []byte) (consoleRow, int, error) {
+func (c *consoleControl) roles(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		Role    string        `json:"role"`
 		Before  []config.Role `json:"before"`
@@ -271,7 +279,7 @@ func (c *consoleControl) roles(ctx context.Context, data []byte) (consoleRow, in
 	if err := c.roleWindows(ctx, input.Role, input.Entries); err != nil {
 		return nil, 400, err
 	}
-	_, err := config.SaveRole(filepath.Join(c.project, ".theora", "config", "theora.json"), input.Role, input.Before, input.Entries)
+	_, err := config.SaveRole(filepath.Join(c.home, ".theora", "config", "theora.json"), input.Role, input.Before, input.Entries)
 	code := 200
 	if err != nil {
 		code = 400
@@ -286,15 +294,15 @@ func (c *consoleControl) roles(ctx context.Context, data []byte) (consoleRow, in
 	if code != 200 {
 		return nil, code, err
 	}
-	connectProjectWake(c.project, c.wake)
-	settings, err := consoleSettings(c.project)
+	c.wakeEngine(c.home, target.Wake)
+	settings, err := consoleSettings(c.home)
 	if err != nil {
 		return nil, 500, err
 	}
 	return consoleRow{"revision": settings["revision"], "roles": settings["roles"], "roles_inherited": settings["roles_inherited"]}, code, nil
 }
 
-func (c *consoleControl) limits(data []byte) (consoleRow, int, error) {
+func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		MaxParallel int `json:"max_parallel_tasks"`
 	}
@@ -304,16 +312,16 @@ func (c *consoleControl) limits(data []byte) (consoleRow, int, error) {
 	if input.MaxParallel < 1 || input.MaxParallel > 16 {
 		return nil, 400, errors.New("max_parallel_tasks must be an integer from 1 to 16")
 	}
-	if err := config.SaveLimits(filepath.Join(c.project, ".theora", "config", "theora.json"), input.MaxParallel); err != nil {
+	if err := config.SaveLimits(filepath.Join(c.home, ".theora", "config", "theora.json"), input.MaxParallel); err != nil {
 		return nil, 500, err
 	}
-	c.wakeSettings(c.wake)
+	c.wakeEngine(c.home, target.Wake)
 	return consoleRow{"max_parallel_tasks": input.MaxParallel}, 200, nil
 }
 
 // cacheTTL saves only the Claude cache time; the engine reads it before its
 // next Claude request.
-func (c *consoleControl) cacheTTL(data []byte) (consoleRow, int, error) {
+func (c *consoleControl) cacheTTL(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		ClaudeTTL string `json:"claude_ttl"`
 	}
@@ -323,10 +331,10 @@ func (c *consoleControl) cacheTTL(data []byte) (consoleRow, int, error) {
 	if input.ClaudeTTL != "5m" && input.ClaudeTTL != "1h" {
 		return nil, 400, errors.New("claude_ttl must be 5m or 1h")
 	}
-	if err := config.SaveCache(filepath.Join(c.project, ".theora", "config", "theora.json"), input.ClaudeTTL); err != nil {
+	if err := config.SaveCache(filepath.Join(c.home, ".theora", "config", "theora.json"), input.ClaudeTTL); err != nil {
 		return nil, 500, err
 	}
-	c.wakeSettings(c.wake)
+	c.wakeEngine(c.home, target.Wake)
 	return consoleRow{"claude_ttl": input.ClaudeTTL}, 200, nil
 }
 
@@ -344,8 +352,8 @@ func registerGoalCard(ctx context.Context, project string, issues *goalIssues, s
 	return text, err
 }
 
-func (c *consoleControl) goal(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
-	warning, err := registerGoalCard(ctx, c.project, c.issues, s, data)
+func (c *consoleControl) goal(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
+	warning, err := registerGoalCard(ctx, target.Path, c.issues, target.Store, data)
 	if err != nil {
 		var invalid *graph.SpecError
 		if errors.As(err, &invalid) {
@@ -361,6 +369,6 @@ func (c *consoleControl) goal(ctx context.Context, data []byte, s *store.Store) 
 		}
 		return nil, 500, err
 	}
-	connectProjectWake(c.project, c.wake)
+	c.wakeEngine(target.Path, target.Wake)
 	return consoleRow{"warning": warning}, 200, nil
 }

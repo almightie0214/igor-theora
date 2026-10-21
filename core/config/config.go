@@ -32,8 +32,10 @@ type Cache struct {
 	ClaudeTTL string `json:"claude_ttl"`
 }
 
+// Project is the project block. Path is never read from or written to the
+// file: the location of the configuration file is the single source (§11.1).
 type Project struct {
-	Path            string `json:"path"`
+	Path            string `json:"-"`
 	Branch          string `json:"branch"`
 	RoleContracts   string `json:"role_contracts"`
 	HarnessContract string `json:"harness_contract"`
@@ -149,7 +151,8 @@ func Load(path string) (Config, error) {
 	return Parse(path, data)
 }
 
-// Parse interprets exactly these bytes, using path for project defaults.
+// Parse interprets exactly these bytes; the project path always comes from
+// the location of path, and a file value for it is dropped like any unknown key.
 func Parse(path string, data []byte) (Config, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -287,15 +290,8 @@ func Save(path string, cfg Config) error {
 }
 
 func (c Config) validateProject() error {
-	for _, entry := range []struct {
-		key, value string
-	}{
-		{"project.path", c.Project.Path},
-		{"project.role_contracts", c.Project.RoleContracts},
-	} {
-		if !filepath.IsAbs(entry.value) {
-			return fmt.Errorf("%s must be an absolute path", entry.key)
-		}
+	if !filepath.IsAbs(c.Project.RoleContracts) {
+		return fmt.Errorf("project.role_contracts must be an absolute path")
 	}
 	if c.Project.HarnessContract != "" && !filepath.IsAbs(c.Project.HarnessContract) {
 		return fmt.Errorf("project.harness_contract must be an absolute path")

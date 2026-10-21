@@ -9,7 +9,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (c *consoleControl) designStop(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) designStop(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
+	s := target.Store
 	var input struct {
 		Chat int64 `json:"chat"`
 		Turn int64 `json:"turn"`
@@ -29,7 +30,7 @@ func (c *consoleControl) designStop(ctx context.Context, data []byte, s *store.S
 	case err != nil:
 		return designWriteError(ctx, s, input.Chat, err)
 	}
-	c.wakeSettings(c.wake)
+	c.wakeEngine(target.Path, target.Wake)
 	return consoleRow{"chat": input.Chat, "turn": input.Turn}, 200, nil
 }
 

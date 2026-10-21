@@ -38,19 +38,19 @@ func consoleDesignDrafts(ctx context.Context, s *store.Store, chat int64) ([]con
 	return rows, err
 }
 
-func (c *consoleControl) designChange(ctx context.Context, route string, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) designChange(ctx context.Context, route string, data []byte, s *store.Store, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		Chat    int64    `json:"chat"`
 		Mode    string   `json:"mode"`
 		Folders []string `json:"folders"`
 	}
-	target := any(&struct {
+	fields := any(&struct {
 		Chat *int64 `json:"chat"`
 	}{&input.Chat})
 	if route == "/design/scope" {
-		target = &input
+		fields = &input
 	}
-	if err := decodeConsole(data, target); err != nil {
+	if err := decodeConsole(data, fields); err != nil {
 		return nil, 400, err
 	}
 	if input.Chat <= 0 {
@@ -61,7 +61,7 @@ func (c *consoleControl) designChange(ctx context.Context, route string, data []
 	c.telegram.chatMu.Lock()
 	defer c.telegram.chatMu.Unlock()
 	if route == "/design/compact" || route == "/design/reset" {
-		return c.designContextChange(ctx, route, input.Chat, s)
+		return c.designContextChange(ctx, route, input.Chat, s, target)
 	}
 	if route == "/design/scope" {
 		if err := config.ValidateAssistantScope(input.Mode, input.Folders); err != nil {
@@ -71,15 +71,15 @@ func (c *consoleControl) designChange(ctx context.Context, route string, data []
 			return nil, 400, err
 		}
 	}
-	cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
+	cfg, err := config.Load(filepath.Join(c.home, ".theora", "config", "theora.json"))
 	if err != nil {
 		return nil, 500, err
 	}
-	chats, err := s.DesignChats(ctx)
+	chats, peers, err := consoleLabelChats(ctx, s, target.Home, target.Path)
 	if err != nil {
 		return nil, 500, err
 	}
-	before := chatLabelFolders(chats, cfg.Assistant)
+	before := consoleLabelFolders(chats, peers, cfg.Assistant)
 	if route == "/design/delete" {
 		err = s.DeleteDesignChat(ctx, input.Chat)
 	} else {
@@ -94,8 +94,8 @@ func (c *consoleControl) designChange(ctx context.Context, route string, data []
 		}
 		chats[i].Mode, chats[i].Folders = input.Mode, input.Folders
 	}
-	warnings := c.assistantLabels(before, chatLabelFolders(chats, cfg.Assistant))
-	c.wakeSettings(c.wake)
+	warnings := c.assistantLabels(before, consoleLabelFolders(chats, peers, cfg.Assistant))
+	c.wakeEngine(target.Path, target.Wake)
 	return consoleRow{"chat": input.Chat, "warnings": warnings}, 200, nil
 }
 
@@ -125,6 +125,49 @@ func chatLabelFolders(chats []store.DesignChat, defaults *config.Assistant) []st
 	return folders
 }
 
+// consoleLabelChats reads the request project's chats and the chats of every
+// other registered project, because the Low label is one host-wide permission:
+// releasing a folder one project's chat no longer uses must keep it while any
+// project still uses it. A project that cannot be read is skipped rather than
+// failing the write.
+func consoleLabelChats(ctx context.Context, s *store.Store, home, path string) (chats, peers []store.DesignChat, err error) {
+	chats, err = s.DesignChats(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Registry sources carry canonical paths while the console's own start path
+	// need not (a drive letter, junction, symlink or redundant component may
+	// differ), so the request's own project is identified the same way.
+	identity, err := consoleProjectPath(path)
+	if err != nil {
+		identity = filepath.Clean(path)
+	}
+	for _, source := range consoleProjectSources(home).Sources {
+		if source.Error != "" || source.Path == "" || source.Path == identity {
+			continue
+		}
+		other, err := consoleProjectRead(source.Path)
+		if err != nil {
+			continue
+		}
+		own, readErr := other.DesignChats(ctx)
+		if closeErr := other.Close(); readErr == nil {
+			readErr = closeErr
+		}
+		if readErr != nil {
+			continue
+		}
+		peers = append(peers, own...)
+	}
+	return chats, peers, nil
+}
+
+// consoleLabelFolders is the union of the folders one host-wide Low label must
+// keep: the request project's chats plus every other registered project's.
+func consoleLabelFolders(chats, peers []store.DesignChat, defaults *config.Assistant) []string {
+	return append(chatLabelFolders(chats, defaults), chatLabelFolders(peers, defaults)...)
+}
+
 func (c *consoleControl) assistantLabels(old, next []string) []consoleRow {
 	warnings := []consoleRow{}
 	apply := func(folder, op string, change func(string) error) {
@@ -132,7 +175,7 @@ func (c *consoleControl) assistantLabels(old, next []string) []consoleRow {
 			warnings = append(warnings, consoleRow{"folder": folder, "operation": op, "error": err.Error()})
 		}
 	}
-	tmp := filepath.Join(c.project, ".theora", "assistant", "tmp")
+	tmp := filepath.Join(c.home, ".theora", "assistant", "tmp")
 	next = append(next, tmp)
 	kept := map[string]bool{}
 	for _, folder := range next {
@@ -163,7 +206,7 @@ func (c *consoleControl) assistantLabels(old, next []string) []consoleRow {
 	return warnings
 }
 
-func (c *consoleControl) designContextChange(ctx context.Context, route string, chat int64, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) designContextChange(ctx context.Context, route string, chat int64, s *store.Store, target consoleTarget) (consoleRow, int, error) {
 	var turn int64
 	var err error
 	if route == "/design/compact" {
@@ -174,6 +217,6 @@ func (c *consoleControl) designContextChange(ctx context.Context, route string, 
 	if err != nil {
 		return designWriteError(ctx, s, chat, err)
 	}
-	c.wakeSettings(c.wake)
+	c.wakeEngine(target.Path, target.Wake)
 	return consoleRow{"chat": chat, "turn": turn}, 200, nil
 }

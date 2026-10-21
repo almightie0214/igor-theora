@@ -2,7 +2,7 @@
 
 ```json
 {
-  "project": {"path": "<절대 경로>", "branch": "main", "role_contracts": "<Theora checkout의 roles 절대 경로>", "harness_contract": "<Theora checkout의 AGENTS.md 절대 경로>"},
+  "project": {"branch": "main", "role_contracts": "<Theora checkout의 roles 절대 경로>", "harness_contract": "<Theora checkout의 AGENTS.md 절대 경로>"},
   "roles": {"implementer": [{"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}], "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "maestro": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "briefer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
   "models": {"shown": []},
   "retro": {"every": "1d", "at": "09:00"},
@@ -22,7 +22,7 @@
 
 `theora project add`는 기본 설정을 쓴다. curator·retro 역할, judge·assistant는 기본 파일에 쓰지 않는다. 나머지는 위 기본값을 쓴다. 실행·gate 파일 등록 절차는 [§10](10-cli.md)을 따른다.
 
-`project.path` 기본은 project add의 대상 경로이며 로드 시 생략하면 설정 파일 위치에서 구한 프로젝트 루트다. path·role_contracts는 절대 경로, branch는 비어 있지 않아야 한다. `project.role_contracts` 기본은 빌드 소스 Theora checkout의 `roles/`다. 소스 절대 경로를 제거한 빌드와 빌드 당시 checkout이 지금 없는 빌드(엔진 자동 재빌드의 임시 worktree)는 `Parse` 기본이 프로젝트의 `roles/`, `project add`가 명령을 실행한 디렉터리의 `roles/`다. 소스 없이 바이너리를 옮기면 실제 역할 디렉터리를 지정한다.
+`project.path`는 설정 파일에 쓰지 않는다. 프로젝트 경로의 정본은 설정 파일의 위치이며 `<프로젝트>/.theora/config/theora.json`이 있는 곳이 그 프로젝트다. 그래서 파일에 `project.path`가 있으면 모르는 키처럼 경로별로 버리고(§11.1), 폴더를 옮기거나 통째로 복사해도 새 위치가 프로젝트 경로다. 설정 저장은 그 키를 쓰지 않으므로 다음 저장에서 사라진다. `project.role_contracts`는 절대 경로, branch는 비어 있지 않아야 한다. 그 기본은 빌드 소스 Theora checkout의 `roles/`다. 소스 절대 경로를 제거한 빌드와 빌드 당시 checkout이 지금 없는 빌드(엔진 자동 재빌드의 임시 worktree)는 `Parse` 기본이 프로젝트의 `roles/`, `project add`가 명령을 실행한 디렉터리의 `roles/`다. 소스 없이 바이너리를 옮기면 실제 역할 디렉터리를 지정한다.
 
 `project.harness_contract`는 비어 있거나 절대 경로다. 생략하면 `DefaultHarness()`가 Theora 소스 checkout의 AGENTS.md를 가리킨다. 소스 절대 경로를 제거한 빌드와 빌드 당시 checkout이 지금 없는 빌드에서는 같은 이유로 빈 값이며 대상 프로젝트로 대체하지 않는다. 명시한 빈 값도 유지한다. 프로젝트 `.theora/AGENTS.md`가 설정 경로보다, `.theora/roles/<role>/`가 해당 역할의 role_contracts보다 우선한다. run 시작에 harness 경로도 프로젝트 파일도 없거나, 프로젝트 파일이 없어 선택된 설정 harness 파일이 일반 파일이 아니거나 읽을 수 없으면 설정 오류로 실패한다(자식 exit 2). 매 agent run에 복사 없이 읽고 읽기 불가·디렉터리·링크인 프로젝트 계약은 오류이지 기본 계약으로 물러날 이유가 아니다. 탐색·길이·WARN의 정본은 [§7.7](07-agent.md)이다.
 

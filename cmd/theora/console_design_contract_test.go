@@ -199,7 +199,7 @@ func consoleReadyDesign(t *testing.T, s *store.Store) int64 {
 func caseConsoleDesignSend(t *testing.T) {
 	_, s, c, h := writeConsole(t)
 	wakes := 0
-	c.wakeSettings = func(string) { wakes++ }
+	c.wakeEngine = func(string, string) { wakes++ }
 	snapshot := designRead(t, h, "/api/snapshot")
 	if snapshot["engine"].(map[string]any)["state"] != "stopped" {
 		t.Fatal(snapshot)
@@ -294,7 +294,7 @@ func designFresh(project string, s *store.Store) http.Handler {
 	signals := newConsoleSignals()
 	c := newConsoleControl(context.Background(), project, "127.0.0.1:1", signals)
 	c.issues = testIssues()
-	return uiHandlerControl(s, project, "127.0.0.1:1234", c.wake, signals, c)
+	return uiHandlerControl(s, project, "127.0.0.1:1234", "127.0.0.1:1", signals, c)
 }
 
 func designImage(t *testing.T) []byte {
@@ -311,6 +311,169 @@ func designPost(h http.Handler, path string, chat, revision int64, text string) 
 		body, _ = json.Marshal(map[string]any{"chat": chat, "revision": revision})
 	}
 	return consolePost(h, path, string(body))
+}
+
+// caseConsoleDesignSourceScope checks that design input wakes the project the
+// request names and that the chat is stored there, not in the console project.
+func caseConsoleDesignSourceScope(t *testing.T) {
+	a, sa := executionTestProject(t)
+	b, sb := executionTestProject(t)
+	home := filepath.Join(a, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
+	wakeA := readyConsoleExecution(t, a)
+	wakeB := readyConsoleExecution(t, b)
+	signals := newConsoleSignals()
+	c := newConsoleControl(context.Background(), a, "", signals)
+	h := uiHandlerControl(sa, a, "127.0.0.1:1234", "", signals, c)
+	id := consoleProjectSources(a).Sources[1].ID
+	out := projectRequest(h, "POST", "/design/send?project="+id, "application/json", "{\"chat\":0,\"text\":\"sent to B\"}")
+	if out.Code != 200 {
+		t.Fatal("send", out.Code, out.Body)
+	}
+	awaitSignal(t, wakeB)
+	select {
+	case <-wakeA:
+		t.Fatal("design send woke the console project")
+	default:
+	}
+	chats, err := sb.DesignChats(context.Background())
+	if err != nil || len(chats) != 1 {
+		t.Fatal(chats, err)
+	}
+	if consoleChats, err := sa.DesignChats(context.Background()); err != nil || len(consoleChats) != 0 {
+		t.Fatal("console project gained the chat", consoleChats, err)
+	}
+	// A stop names the same project and reaches only that engine.
+	_, turns, err := sb.DesignChat(context.Background(), chats[0].ID)
+	if err != nil || len(turns) != 1 {
+		t.Fatal(turns, err)
+	}
+	out = projectRequest(h, "POST", "/design/stop?project="+id, "application/json", fmt.Sprintf(`{"chat":%d,"turn":%d}`, chats[0].ID, turns[0].ID))
+	if out.Code != 200 {
+		t.Fatal("stop", out.Code, out.Body)
+	}
+	awaitSignal(t, wakeB)
+	select {
+	case <-wakeA:
+		t.Fatal("design stop woke the console project")
+	default:
+	}
+	// Compaction, reset and an officer decision also land in that project's DB
+	// and must wake that engine, not the console project's.
+	for _, path := range []string{"/design/compact", "/design/reset"} {
+		out = projectRequest(h, "POST", path+"?project="+id, "application/json", fmt.Sprintf(`{"chat":%d}`, chats[0].ID))
+		if out.Code != 200 {
+			t.Fatal(path, out.Code, out.Body)
+		}
+		awaitSignal(t, wakeB)
+		select {
+		case <-wakeA:
+			t.Fatal(path, "woke the console project")
+		default:
+		}
+	}
+	decideConsoleSourceScope(t, h, sb, id, wakeA, wakeB)
+	checkDesignScopeLabels(t, c, sa, chats[0].ID, id, b)
+}
+
+// checkDesignStartPathScope checks that a console started from a non-canonical
+// spelling of its own project still releases a folder its own chat drops. An
+// unnormalised start path must not make the project its own peer.
+func checkDesignStartPathScope(t *testing.T) {
+	a, sa := executionTestProject(t)
+	start := a + string(filepath.Separator) + "."
+	labels := map[string]bool{}
+	signals := newConsoleSignals()
+	c := newConsoleControl(context.Background(), start, "", signals)
+	c.labelLow = func(path string) error { labels[path] = true; return nil }
+	c.unlabelLow = func(path string) error { delete(labels, path); return nil }
+	h := uiHandlerControl(sa, start, "127.0.0.1:1234", "", signals, c)
+	folder := t.TempDir()
+	ctx, at := context.Background(), time.Now()
+	chat, err := sa.AddDesignChat(ctx, "sandbox", []string{folder}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.labelLow(folder); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"chat":%d,"mode":"sandbox","folders":[]}`, chat)
+	if out := consolePost(h, "/design/scope", body); out.Code != 200 {
+		t.Fatal("scope", out.Code, out.Body)
+	}
+	if labels[folder] {
+		t.Fatal("the console's own dropped folder kept its Low label", labels)
+	}
+}
+
+// checkDesignScopeLabels checks that the host-wide Low label of a folder one
+// project still uses survives another project's scope change.
+func checkDesignScopeLabels(t *testing.T, c *consoleControl, sa *store.Store, chat int64, id, b string) {
+	labels := map[string]bool{}
+	c.labelLow = func(path string) error { labels[path] = true; return nil }
+	c.unlabelLow = func(path string) error { delete(labels, path); return nil }
+	folder := t.TempDir()
+	ctx, at := context.Background(), time.Now()
+	if _, err := sa.AddDesignChat(ctx, "sandbox", []string{folder}, at); err != nil {
+		t.Fatal(err)
+	}
+	// The console project's chat already gave the folder its Low label.
+	if err := c.labelLow(folder); err != nil {
+		t.Fatal(err)
+	}
+	h := uiHandlerControl(sa, c.home, "127.0.0.1:1234", "", c.signals, c)
+	for _, folders := range []string{fmt.Sprintf(`[%q]`, folder), `[]`} {
+		body := fmt.Sprintf(`{"chat":%d,"mode":"sandbox","folders":%s}`, chat, folders)
+		if out := projectRequest(h, "POST", "/design/scope?project="+id, "application/json", body); out.Code != 200 {
+			t.Fatal("scope", out.Code, out.Body)
+		}
+	}
+	if !labels[folder] {
+		t.Fatal("another project's scope change released a folder its peer still uses", labels)
+	}
+}
+
+// decideConsoleSourceScope decides an officer ask stored in the requested
+// project's DB and checks that only that project's engine wakes.
+func decideConsoleSourceScope(t *testing.T, h http.Handler, sb *store.Store, id string, wakeA, wakeB <-chan struct{}) {
+	ctx, at := context.Background(), time.Now()
+	chat, err := sb.AddDesignChat(ctx, "sandbox", nil, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := sb.AcceptDesignTurn(ctx, chat, store.DesignTurnInput{Text: "decide"}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := sb.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sb.ClaimDesignQueue(ctx, chat, turn.ID, turn.EditVersion, run, at); err != nil {
+		t.Fatal(err)
+	}
+	note, err := json.Marshal(map[string]any{"assistant_ask": store.AssistantAsk{Seq: 1, At: at, Kind: "run", Argv: []string{"echo"}, Cwd: "C:\\work", Reason: "decision"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sb.AppendEvent(ctx, run, "note", string(note), at); err != nil {
+		t.Fatal(err)
+	}
+	out := projectRequest(h, "POST", "/design/decide?project="+id, "application/json", fmt.Sprintf(`{"run":%d,"seq":1,"decision":"allow"}`, run))
+	if out.Code != 200 {
+		t.Fatal("decide", out.Code, out.Body)
+	}
+	awaitSignal(t, wakeB)
+	select {
+	case <-wakeA:
+		t.Fatal("design decide woke the console project")
+	default:
+	}
+	if decision, err := sb.AssistantDecision(ctx, run, 1); err != nil || decision != "allow" {
+		t.Fatal(decision, err)
+	}
 }
 
 func designRead(t *testing.T, h http.Handler, path string) map[string]any {

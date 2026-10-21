@@ -4,7 +4,7 @@ import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
-const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),modelsPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
+const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
 V.setProviderSource(() => state.snapshot?.providers || []);
 Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
@@ -82,8 +82,9 @@ function paintExecution() {
  paintGoal();
 }
 async function commandExecution(target,action) {
- const origin=addressKey, error=await executionUI().command(target,action);
- if(error)fail(Object.assign(error,{address:origin}));
+ const origin=addressKey, result=await executionUI().command(target,action);
+ // A refused or unconfirmed request is a failure; an unsent one already says why on the row.
+ if(result.error)fail(Object.assign(result.error,{address:origin}));
 }
 async function bulkCommand(button) {
  const {executionScope:scope,executionSource:source,target:goal}=button.dataset;
@@ -1261,18 +1262,15 @@ function applySettingsDrafts(data) {
  }
 }
 function paintSettings(data) {
- const roles={...data.roles};
- for(const [kind,draft] of state.saveDrafts)if(kind.startsWith('role:'))roles[draft.role]=draft.entries;
  const tab=route.split('/')[2]||'accounts';
  if(tab==='theme'&&$('theme-editor'))return;
- $('content').innerHTML=V.settings({...data,roles,windowEdits:Object.fromEntries(state.windowEdits),cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
+ // A full redraw replaces the table the panel sits over, so the panel goes with it: nothing to return to.
+ closeModelPanel(false);
+ $('content').innerHTML=V.settings({...data,roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
  if(tab==='theme'){const theme=currentTheme(savedTheme),body=document.querySelector('.settings-body');body.innerHTML=Th.settingsTheme(theme);themePaint=Th.bind(body,theme,selectTheme,(message,kind='success')=>toast(message,kind));return;}
  accountQuotas();
- for(const card of document.querySelectorAll('.role')){
-  const name=card.dataset.role;
-  if(state.saveDrafts.has('role:'+name))card.dataset.edited='true';
-  bindRoleEntries(card);
- }
+ // A freshly drawn table still honours this page's search and 쓰는 모델만 state.
+ if(tab==='roles'){filterModels();bindRoleRows();}
  bindAssistantSettings();
  syncRoleCards();paintSaveMarks();
  // A newly drawn table only carries stored widths; fit the columns to the current area.
@@ -1281,6 +1279,11 @@ function paintSettings(data) {
  loadBudget();
  loadCache();
  loadMCP();
+}
+// A freshly drawn roles table binds each step slider in place.
+function bindRoleRows() {
+ for(const row of document.querySelectorAll('tr[data-role-row]'))roleEffort(row);
+ roleOrderHint();
 }
 async function loadBudget() {
  if(route!=='/settings/execution')return;
@@ -1335,29 +1338,148 @@ async function loadSettingsModels(force=false) {
 }
 function paintShownModels() {
  if(state.dragging){state.modelsPaint=true;return;}
- const card=$('shown-models');
+ const card=$('models-card');
  if(!card)return;
- // The open panel, the typed search with its caret, and the focused control survive a repaint; a typed window lives in windowEdits.
- const typed=card.querySelector('[data-shown-search]'), open=!card.querySelector('.shown-menu').hidden, focus=document.activeElement;
- const search=typed?.value||'', caret=focus===typed?[typed.selectionStart,typed.selectionEnd,typed.selectionDirection]:null;
- const selector=card.contains(focus)?(focus.matches('[data-shown-search]')?'[data-shown-search]':focus.dataset.shown?`[data-shown="${CSS.escape(focus.dataset.shown)}"]`:focus.dataset.window?`[data-window="${CSS.escape(focus.dataset.window)}"]`:focus.dataset.action?`[data-action="${focus.dataset.action}"]`:'.shown-toggle'):focus===document.body?state.shownFocus||'':'';
- card.outerHTML=V.shownModelsCard(state.settings.models,state.settings.models_shown||[],readRoles(),Object.fromEntries(state.windowEdits),state.settings.savedModels,state.newModels,state.modelsBusy);
+ // The typed search with its caret and the focused control survive a repaint; typed values live in windowEdits·effortEdits.
+ const focus=document.activeElement, inCard=card.contains(focus), search=card.querySelector('[data-models-search]');
+ const caret=focus===search?[search.selectionStart,search.selectionEnd,search.selectionDirection]:null;
+ // A control that is disabled or detached after this repaint hands its place to the next one.
+ const mark=!inCard?'':focus.dataset.shown?`[data-shown="${CSS.escape(focus.dataset.shown)}"]`:focus.dataset.modelEdit?`[data-model-edit="${CSS.escape(focus.dataset.modelEdit)}"][data-edit-part="${focus.dataset.editPart}"]`:focus.matches('[data-models-search]')?'[data-models-search]':focus.matches('[data-models-used]')?'[data-models-used]':focus.dataset.action?`[data-action="${focus.dataset.action}"]`:'';
+ const selector=mark||(focus===document.body||focus?.isConnected===false?state.modelsFocus||'':'');
+ card.outerHTML=V.shownModelsCard(state.settings.models,state.settings.models_shown||[],readRoles(),Object.fromEntries(state.windowEdits),Object.fromEntries(state.effortEdits),state.settings.savedModels,state.newModels,state.modelsBusy,{search:state.modelsSearch,usedOnly:state.modelsUsedOnly});
+ // The panel sits over the table; a repaint refreshes what it shows from the same drafts.
+ paintModelPanel();
  paintSaveMarks();
- const next=$('shown-models');
- if(open)openMenu(next.querySelector('.shown-toggle'),false);
- // The open list keeps its typed search and what it hid.
- if(open && search){const field=next.querySelector('[data-shown-search]');field.value=search;filterShownModels(next.querySelector('.shown-menu'));}
- const target=selector?next.querySelector(selector):null;
- state.shownFocus=target&&target.disabled?selector:'';
- if(target&&!target.disabled)target.focus();
+ filterModels();
+ const next=$('models-card'), target=selector?next.querySelector(selector):null;
+ state.modelsFocus=target&&target.disabled?selector:'';
+ if(target&&!target.disabled)target.focus({preventScroll:true});
  // A repaint keeps the whole caret, not only the text: someone editing mid-word resumes there (§5.7).
- const nextTyped=next.querySelector('[data-shown-search]');
- if(caret&&nextTyped)nextTyped.setSelectionRange(caret[0],caret[1],caret[2]);
+ const nextSearch=next.querySelector('[data-models-search]');
+ if(caret&&nextSearch)nextSearch.setSelectionRange(caret[0],caret[1],caret[2]);
 }
+// The search narrows rows and hides a provider group it empties; 쓰는 모델만 keeps checked or role-used rows (§18.9).
+function filterModels() {
+ const card=$('models-card');
+ if(!card)return;
+ const text=state.modelsSearch.trim().toLowerCase();
+ let left=0;
+ for(const body of card.querySelectorAll('tbody[data-provider]')) {
+  let visible=0;
+  for(const row of body.querySelectorAll('tr[data-key]')) {
+   const hit=(!text || row.dataset.key.toLowerCase().includes(text)) && (!state.modelsUsedOnly || row.dataset.used==='true');
+   row.hidden=!hit;if(hit)visible++;
+  }
+  body.hidden=Boolean(text) && !visible;left+=visible;
+ }
+ const empty=card.querySelector('[data-models-empty]');
+ if(empty)empty.hidden=!(text && !left);
+}
+// Every role menu is redrawn with the current selection set; the open menu keeps its focused option.
 function fillModelChoices() {
  if(state.dragging){state.modelsPaint=true;return;}
- for(const entry of document.querySelectorAll('.role-entry'))roleModelChoices(entry);
+ for(const row of document.querySelectorAll('tr[data-role-row]')) {
+  const menu=row.querySelector('.model-menu'), focused=menu.contains(document.activeElement)?document.activeElement.dataset.pick:undefined;
+  const name=row.closest('tbody[data-role]').dataset.role, count=roleArray(name).length;
+  menu.innerHTML=V.modelMenu(name,row.dataset.model||'',state.settings.models,state.settings.models_shown||[],V.configuredModels(readRoles()),Number(row.dataset.roleRow),count);
+  if(focused!==undefined)[...menu.querySelectorAll('[data-pick]')].find(option=>option.dataset.pick===focused)?.focus();
+ }
  paintShownModels();
+ // A redrawn menu loses the disabled moves a sorted table draws (§18.9).
+ roleOrderHint();
+}
+// The edit panel is a top-layer popover over the models table: only the parts the provider did not give,
+// with 측정 filling them like a person's own typing (§18.9).
+function modelParts(key) {
+ const colon=key.indexOf(':'),provider=key.slice(0,colon),id=key.slice(colon+1);
+ const live=state.settings.models[provider]?.find(m=>m.id===id),status=state.settings.models.status?.[provider];
+ const given=!!live && !live.capability_lookup_failed && status?.ok!==false;
+ const windowPart=!given || Number(live?.provider_tokens||0)===0;
+ const effortPart=!given || !Array.isArray(live?.reasoning_efforts);
+ return {provider,model:id,windowPart,effortPart};
+}
+function modelValues(key) {
+ const colon=key.indexOf(':'),provider=key.slice(0,colon),id=key.slice(colon+1);
+ const live=state.settings.models[provider]?.find(m=>m.id===id),stored=state.settings.savedModels?.[provider]?.find(m=>m.id===id);
+ const given=!!live && !live.capability_lookup_failed && state.settings.models.status?.[provider]?.ok!==false;
+ const providerWindow=given?Number(live?.provider_tokens||0):0;
+ const efforts=given && Array.isArray(live?.reasoning_efforts)?live.reasoning_efforts:state.effortEdits.get(key)??(Array.isArray(stored?.reasoning_efforts)?stored.reasoning_efforts:null);
+ return {windowValue:providerWindow>0?providerWindow:state.windowEdits.get(key)??Number(stored?.context_tokens||0),placeholder:Number(live?.context_tokens||0),effortList:efforts||[]};
+}
+function paintModelPanel() {
+ const edit=state.editPanel;
+ if(!edit)return;
+ // The panel keeps what a person is on: a repaint must not take the caret out of a half-typed number (§5.7).
+ const focus=edit.root.contains?.(document.activeElement)?document.activeElement:null;
+ const mark=!focus?'':focus.dataset.window?'[data-window]':focus.dataset.level?`[data-level="${CSS.escape(focus.dataset.level)}"]`:focus.dataset.action?`[data-action="${CSS.escape(focus.dataset.action)}"]`:'';
+ const number=focus?.tagName?.toLowerCase()==='input' && focus.type==='number';
+ const caret=number?[focus.selectionStart,focus.selectionEnd]:null;
+ edit.root.innerHTML=V.modelEditPanel({...edit,...modelParts(edit.key),...modelValues(edit.key)});
+ const next=mark?edit.root.querySelector(mark):null;
+ if(next && !next.disabled){next.focus({preventScroll:true});if(caret&&next.setSelectionRange)next.setSelectionRange(caret[0],caret[1]);}
+}
+function closeModelPanel(focus=true) {
+ const edit=state.editPanel;
+ if(!edit)return;
+ state.editPanel=null;
+ edit.request?.abort();
+ if(edit.root.matches?.(':popover-open'))edit.root.hidePopover();
+ edit.root.remove();
+ if(!focus)return;
+ // An autosave repaint replaces the cell that opened the panel, so the same key and part are looked up again.
+ const opener=edit.opener?.isConnected?edit.opener:document.querySelector(`[data-model-edit="${CSS.escape(edit.key)}"][data-edit-part="${edit.part}"]`);
+ (opener||document.querySelector(`[data-shown="${CSS.escape(edit.key)}"]`))?.focus({preventScroll:true});
+}
+function openModelPanel(button) {
+ const key=button.dataset.modelEdit, part=button.dataset.editPart, same=state.editPanel?.key===key && state.editPanel?.part===part;
+ closeModelPanel(false);
+ if(same)return;
+ const parts=modelParts(key);
+ if(!parts.windowPart && !parts.effortPart)return;
+ const root=document.createElement('div');root.className='model-panel';root.setAttribute('popover','manual');
+ root.innerHTML=V.modelEditPanel({...parts,key,...modelValues(key),windowPart:parts.windowPart,effortPart:parts.effortPart,errors:[],busy:false});
+ document.body.append(root);
+ const rect=button.getBoundingClientRect(), width=window.innerWidth||1024, height=window.innerHeight||768;
+ root.style.left=Math.max(8,Math.min(rect.left,width-328))+'px';
+ root.style.top=Math.min(rect.bottom+4,Math.max(8,height-320))+'px';
+ state.editPanel={root,key,part,opener:button,busy:false,errors:[]};
+ root.showPopover();
+ root.querySelector('[data-window],[data-effort]')?.focus({preventScroll:true});
+}
+// 측정 fills the panel's missing parts like a person's own typing, so the normal draft and autosave follow.
+async function measureModel() {
+ const edit=state.editPanel;
+ if(!edit || edit.busy)return;
+ edit.busy=true;edit.errors=[];paintModelPanel();
+ const parts=modelParts(edit.key), controller=new AbortController();
+ edit.request=controller;
+ try {
+  const result=await post('/settings/models/measure',{provider:parts.provider,model:parts.model,window:parts.windowPart,efforts:parts.effortPart},false,controller.signal);
+  if(state.editPanel!==edit)return;
+  if(result.status!==200)throw new Error(result.error||result.message||String(result.status));
+  let filled=false;
+  // The server reports a failed part as a zero window or an empty list beside its own error, so only a
+  // part without an error becomes an edit; a failed one stays a person's to type.
+  if(parts.windowPart && !result.window_error && typeof result.context_tokens==='number' && result.context_tokens>0){state.windowEdits.set(edit.key,result.context_tokens);filled=true;}
+  if(parts.effortPart && !result.efforts_error && Array.isArray(result.reasoning_efforts)){state.effortEdits.set(edit.key,[...result.reasoning_efforts]);filled=true;}
+  edit.errors=[result.window_error,result.efforts_error].filter(Boolean);
+  if(filled)autosave('models');
+ } catch(error) {
+  if(!error.cancelled && state.editPanel===edit)edit.errors=[error.message];
+ } finally {
+  if(state.editPanel===edit){edit.busy=false;edit.request=null;paintModelPanel();}
+ }
+}
+// 지우기 empties the stored parts this panel edits: a zero window and no accepted strengths.
+function clearModelParts() {
+ const edit=state.editPanel;
+ if(!edit || edit.busy)return;
+ const parts=modelParts(edit.key);
+ if(parts.windowPart)state.windowEdits.set(edit.key,0);
+ if(parts.effortPart)state.effortEdits.set(edit.key,[]);
+ edit.errors=[];
+ paintModelPanel();
+ autosave('models');
 }
 function paintPagePanel() {
  const project=screen==='projects' && state.projectOpen;
@@ -1393,73 +1515,113 @@ function selectedModel(entry) {
  const value=entry.dataset.model||'', colon=value.indexOf(':');
  return value?{provider:value.slice(0,colon),model:value.slice(colon+1)}:{provider:'',model:''};
 }
-function bindRoleEntries(card) {
- for(const entry of card.querySelectorAll('.role-entry'))roleEffort(entry);
+// A role's array is the local edit, else the inherited parent's, else the file's (§18.9).
+// The array is the authority: the table's order is presentation only (§18.4).
+function roleArray(name,seen=new Set()) {
+ const own=state.roleArrays.get(name);
+ if(own)return own;
+ const parent=state.settings?.roles_inherited?.[name];
+ if(parent && !seen.has(parent))return roleArray(parent,new Set([...seen,name])).map(r=>({...r}));
+ return (state.settings?.roles?.[name]||[]).map(r=>({...r}));
+}
+// A role edit writes the array and saves it; the rows are drawn from the array, never read back.
+function roleEdit(name,change) {
+ if(state.dragging)return;
+ const entries=roleArray(name);
+ change(entries);
+ state.roleArrays.set(name,entries);
+ roleChanged(name);
+}
+const roleRowsOf=name=>[...document.querySelectorAll(`[data-table="roles"] tbody[data-role="${name}"] tr[data-role-row]`)];
+function roleView() {
+ return {roles:readRoles(),models:state.settings.models,inherited:state.settings.roles_inherited,accounts:state.quotas.length?state.quotas:state.settings.accounts||[],shown:state.settings.models_shown||[],saved:state.settings.savedModels,collapsed:state.roleFolds,edited:new Set(state.roleArrays.keys())};
+}
+const roleTable=()=>document.querySelector('[data-table="roles"]');
+// Reordering follows the saved array, so only the default order offers it (§18.9).
+const roleOrderable=()=>!roleTable()?.querySelector('th[aria-sort="ascending"],th[aria-sort="descending"]');
+function roleOrderHint() {
+ const ordered=roleOrderable();
+ for(const row of roleTable()?.querySelectorAll('tr[data-role-row]')||[]){
+  row.setAttribute('aria-roledescription',ordered?'드래그로 순서 변경 · Alt+위/아래':'기본 순서에서만 순서를 바꿀 수 있습니다');
+  // A sorted table shows another order, so its menu offers no move at all (§18.9).
+  const list=[...(row.parentElement?.children||[])].filter(node=>node.matches?.('tr[data-role-row]')), at=list.indexOf(row);
+  for(const move of row.querySelectorAll('[data-move="up"],[data-move="down"]'))move.disabled=!ordered||(move.dataset.move==='up'?at===0:at===list.length-1);
+ }
+}
+// One role's rows are drawn from its array; the table keeps its remembered order (§18.4).
+function paintRole(name) {
+ if(state.dragging)return;
+ const body=document.querySelector(`[data-table="roles"] tbody[data-role="${name}"]`);
+ if(!body)return;
+ const active=document.activeElement, wasFocused=active?.matches?.('[name=effort],.fast-toggle')&&body.contains(active)?active:null;
+ const at=wasFocused?Number(wasFocused.closest('tr[data-role-row]')?.dataset.roleRow):null;
+ body.innerHTML=V.roleRows(name,roleView());
+ body.dataset.off=String(V.offRoles.includes(name)&&!roleArray(name).length);
+ body.dataset.edited=String(state.roleArrays.has(name));
+ for(const each of body.querySelectorAll('tr[data-role-row]'))roleEffort(each);
+ if(wasFocused){
+  const row=body.querySelector(`tr[data-role-row="${at}"]`), control=row?.querySelector(wasFocused.matches('[name=effort]')?'[name=effort]':'.fast-toggle');
+  if(control && !control.disabled)control.focus({preventScroll:true});
+ }
+ T.applyOrder(roleTable());roleOrderHint();
+ // A freshly drawn body has no failure line, so the role's current mark is drawn again (§18.9).
+ paintSaveMarks();
 }
 function pickModel(option) {
  if(option.closest('.compare-arm')){pickCompareModel(option);return;}
- const entry=option.closest('.role-entry'), card=entry.closest('.role'), value=option.dataset.pick;
- closeMenus();entry.querySelector('.model-name').focus();
- if(state.dragging)return;
- if(V.offRoles.includes(card.dataset.role) && !value){offRole(card);return;}
- card.dataset.off='false';entry.dataset.model=value;
- roleEffort(entry,true);roleChanged(card.dataset.role,Number(entry.dataset.index));
+ const row=option.closest('tr[data-role-row]'), name=row?.closest('tbody[data-role]')?.dataset.role, value=option.dataset.pick;
+ closeMenus();row?.querySelector('.model-name')?.focus();
+ if(!row || state.dragging)return;
+ // 끄기 empties an optional role's array; a saved empty list is how an optional role is off (§18.9).
+ if(!value && V.offRoles.includes(name)){roleEdit(name,entries=>{entries.length=0;});return;}
+ if(!value)return;
+ const index=Number(row.dataset.roleRow), colon=value.indexOf(':');
+ const provider=value.slice(0,colon), model=value.slice(colon+1);
+ const fast=V.fastTier(state.settings.models?.[provider]?.find(m=>m.id===model)||{});
+ roleEdit(name,entries=>{const at=entries[index]||{};entries[index]={...at,provider,model,service_tier:fast?(at.service_tier||''):''};});
 }
 function toggleFast(button) {
+ const arm=button.closest('.compare-arm');
  if(state.dragging || button.disabled)return;
  button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
- button.closest('.role-entry,.compare-arm').dataset.tier=button.getAttribute('aria-pressed')==='true'?button.dataset.tier:'default';
- if(!button.closest('.compare-arm'))roleChanged(button.closest('.role').dataset.role,Number(button.closest('.role-entry').dataset.index));
+ const tier=button.getAttribute('aria-pressed')==='true'?button.dataset.tier:'default';
+ if(arm){arm.dataset.tier=tier;return;}
+ const row=button.closest('tr[data-role-row]');
+ roleEdit(row.closest('tbody[data-role]').dataset.role,entries=>{const at=Number(row.dataset.roleRow);entries[at]={...entries[at],service_tier:tier};});
 }
 function closeMenus(except=null) {
- for(const menu of document.querySelectorAll('.model-menu,.shown-menu'))if(menu!==except && !menu.hidden){
+ for(const menu of document.querySelectorAll('.model-menu'))if(menu!==except && !menu.hidden){
   menu.hidden=true;menu.previousElementSibling.setAttribute('aria-expanded','false');
-  // A reopened list starts with an empty search, not the last one's text (§5.10).
-  const search=menu.querySelector('[data-shown-search]');
-  if(search){search.value='';filterShownModels(menu);}
+  if(menu.matches?.(':popover-open'))menu.hidePopover();
  }
 }
-// The search hides rows whose model id does not contain the text, and a group with no row left;
-// the shared arrow keys then walk the visible rows only (§5.10).
-function filterShownModels(menu) {
- if(!menu)return;
- const text=(menu.querySelector('[data-shown-search]')?.value||'').trim().toLowerCase();
- let left=0;
- for(const group of menu.querySelectorAll('.shown-group')){
-  let visible=0;
-  for(const row of group.querySelectorAll('[data-shown-id]')){
-   const hit=!text||String(row.dataset.shownId||'').toLowerCase().includes(text);
-   row.hidden=!hit;if(hit)visible++;
-  }
-  // A provider group hides only while a search leaves it no row; an empty search keeps every group,
-  // so a provider still loading still shows its head and note (§18.9).
-  group.hidden=Boolean(text) && !visible;left+=visible;
- }
- const empty=menu.querySelector('[data-shown-empty]');
- if(empty)empty.hidden=!(text && !left);
-}
+// A role's model list opens in the top layer, so the table's scroll box cannot clip it (§5.10, §18.9).
 function openMenu(button,focus=true) {
  const menu=button.nextElementSibling;
  closeMenus(menu);
  menu.hidden=false;button.setAttribute('aria-expanded','true');
+ if(menu.showPopover && !menu.matches(':popover-open'))menu.showPopover();
+ const rect=button.getBoundingClientRect(), width=window.innerWidth||1024, height=window.innerHeight||768;
+ // A top-layer menu is placed by the viewport; an in-flow menu keeps its own anchor (§5.10).
+ if(menu.matches('.role-menu') && Number.isFinite(rect.left)){menu.style.left=Math.max(8,Math.min(rect.left,width-280))+'px';menu.style.top=Math.min(rect.bottom+4,Math.max(8,height-360))+'px';}
  if(focus)(menu.querySelector('[aria-selected=true]')||menuItems(menu)[0])?.focus();
 }
 function toggleMenu(button) {
  if(button.nextElementSibling.hidden)openMenu(button);else closeMenus();
 }
 const revealed=node=>{for(let n=node;n;n=n.parentElement)if(n.hidden)return false;return true;};
-const menuItems=menu=>[...menu.querySelectorAll('button:not(:disabled),input:not(:disabled)')].filter(node=>!node.matches('[data-shown-search]') && revealed(node));
+const menuItems=menu=>[...menu.querySelectorAll('button:not(:disabled),input:not(:disabled)')].filter(revealed);
 function moveMenuFocus(menu,step) {
  const items=menuItems(menu), at=items.indexOf(document.activeElement);
  items[at<0?(step>0?0:items.length-1):(at+step+items.length)%items.length]?.focus();
 }
 function menuKey(event) {
- const open=document.querySelector('.model-menu:not([hidden]),.shown-menu:not([hidden])');
+ const open=document.querySelector('.model-menu:not([hidden])');
  if(event.key==='Escape' && open){event.preventDefault();closeMenus();open.previousElementSibling.focus();return;}
- if(event.key==='ArrowDown' && event.target.matches('.model-name,.shown-toggle')){event.preventDefault();openMenu(event.target);return;}
- const menu=event.target.closest('.model-menu,.shown-menu');
+ if(event.key==='ArrowDown' && event.target.matches('.model-name')){event.preventDefault();openMenu(event.target);return;}
+ const menu=event.target.closest('.model-menu');
  if(!menu)return;
- if((event.key==='Home' || event.key==='End') && !event.target.matches('[data-shown-search]')){event.preventDefault();const items=menuItems(menu);items[event.key==='Home'?0:items.length-1]?.focus();return;}
+ if(event.key==='Home' || event.key==='End'){event.preventDefault();const items=menuItems(menu);items[event.key==='Home'?0:items.length-1]?.focus();return;}
   if(event.key==='ArrowDown' || event.key==='ArrowUp'){event.preventDefault();moveMenuFocus(menu,event.key==='ArrowDown'?1:-1);}
  if(event.key==='Enter' && event.target.matches('[data-pick]')){event.preventDefault();pickModel(event.target);}
 }
@@ -1469,28 +1631,25 @@ function returnFocus(opener) {
   if(pop && !pop.matches(':popover-open'))pop.showPopover();
   opener.focus();
 }
-function offRole(card) {
- if(state.dragging)finishDrag(true);
- card.dataset.off='true';
- card.querySelector('.role-entries').innerHTML=V.roleEntry(card.dataset.role,{provider:'',model:'',effort:'high'},0,1,state.settings.models,state.quotas,state.settings.models_shown);
- bindRoleEntries(card);roleChanged(card.dataset.role);
-}
 function roleBadges() {
- for(const entry of document.querySelectorAll('.role-entry'))entry.querySelector('.entry-state').innerHTML=V.roleEntryBadge(state.quotas,selectedModel(entry).provider);
+ for(const row of document.querySelectorAll('tr[data-role-row]'))row.querySelector('.entry-state').innerHTML=V.roleEntryBadge(state.quotas,selectedModel(row).provider);
 }
+// 모델 추가·지우기·위로/아래로 and 끄기 all change the role's array and draw from it (§18.9).
 function editRole(action,button) {
  if(state.dragging)return;
  closeMenus();
- const card=button.closest('.role');card.dataset.edited='true';
- const name=card.dataset.role, entries=readRoles()[name], index=Number(button.closest('.role-entry')?.dataset.index||0);
- if(action==='role-add'){card.dataset.off='false';entries.push({provider:'',model:'',effort:'high'});}
- if(action==='role-delete' && entries.length>1)entries.splice(index,1);
+ const body=button.closest('tbody[data-role]'), name=body?.dataset.role||button.dataset.roleAdd;
+ if(!name)return;
+ const row=button.closest('tr[data-role-row]'), index=row?Number(row.dataset.roleRow):0, count=roleArray(name).length;
+ if(action==='role-add'){roleEdit(name,entries=>entries.push({provider:'',model:'',effort:'high'}));openMenu(roleRowsOf(name).at(-1)?.querySelector('.model-name'));return;}
+ if(action==='role-delete'){if(count>1)roleEdit(name,entries=>entries.splice(index,1));return;}
  const next=index+(action==='role-up'?-1:1);
- if((action==='role-up'||action==='role-down') && next>=0 && next<entries.length)[entries[index],entries[next]]=[entries[next],entries[index]];
- card.querySelector('.role-entries').innerHTML=entries.map((r,i)=>V.roleEntry(name,r,i,entries.length,state.settings.models,state.quotas,state.settings.models_shown,V.configuredModels(readRoles()))).join('');
- bindRoleEntries(card);
- if(action==='role-add'){roleChanged(name);openMenu(card.querySelector('.role-entry:last-child .model-name'));return;}
- roleChanged(card.dataset.role);
+ if(action==='role-up'||action==='role-down'){
+  // A sorted table shows another order, so its menu accepts no move either (§18.9).
+  if(!roleOrderable()||next<0||next>=count)return;
+  roleEdit(name,entries=>{[entries[index],entries[next]]=[entries[next],entries[index]]});
+  roleRowsOf(name)[next]?.querySelector('.model-name')?.focus({preventScroll:true});
+ }
 }
 function entryCapability(entry,models=state.settings.savedModels) {
  const r=selectedModel(entry);
@@ -1505,54 +1664,50 @@ function entryFast(entry,c,changed=false) {
  button.setAttribute('aria-pressed',String(!!fast&&entry.dataset.tier===fast.id));
  button.title=fast?'Fast: 추가 사용량이 생길 수 있습니다.':'';
 }
-function roleEffort(entry,changed=false) {
- const range=entry.querySelector('[name=effort]'),c=entryCapability(entry);
- const levels=V.modelLevels(c);
- range.max=Math.max(0,levels.length-1);range.value=Math.max(0,levels.indexOf(range.dataset.current));range.disabled=!levels.length;
- const paint=()=>{const text=[range.dataset.current,V.effortNote(c,range.dataset.current)].filter(Boolean).join(' · ');entry.querySelector('output').textContent=text;range.setAttribute('aria-valuetext',text);V.effortTrack(range);};
+// The steps are drawn by the view; this binds their live track and saves the picked level (§5.9).
+function roleEffort(row) {
+ const range=row.querySelector('[name=effort]');
+ if(!range)return;
+ const c=entryCapability(row), levels=V.modelLevels(c);
+ // A capability change without a redraw must still leave the right counts on the drawn control.
+ range.max=Math.max(0,levels.length-1);
+ range.value=Math.max(0,levels.indexOf(range.dataset.current));
+ range.disabled=!levels.length;
+ const paint=()=>{const text=[range.dataset.current,V.effortNote(c,range.dataset.current)].filter(Boolean).join(' · ');row.querySelector('output').textContent=text;range.setAttribute('aria-valuetext',text);V.effortTrack(range);};
  range.oninput=()=>{if(range.disabled)return;range.dataset.current=levels[range.value];paint();};
  range.onkeydown=event=>{if(range.disabled||!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();range.value=Math.max(0,Math.min(levels.length-1,Number(range.value)+(event.key==='ArrowRight'?1:-1)));range.oninput();range.onchange();};
  paint();
- range.onchange=()=>roleChanged(entry.closest('.role').dataset.role,Number(entry.dataset.index));
- entryFast(entry,c,changed);
+ range.onchange=()=>{
+  const name=row.closest('tbody[data-role]').dataset.role, at=Number(row.dataset.roleRow), value=range.dataset.current;
+  roleEdit(name,entries=>{entries[at]={...entries[at],effort:value};});
+ };
 }
-function roleModelChoices(entry) {
- const card=entry.closest('.role'), menu=entry.querySelector('.model-menu'), focused=menu.contains(document.activeElement)?document.activeElement.dataset.pick:undefined;
- menu.innerHTML=V.modelMenu(card.dataset.role,entry.dataset.model||'',state.settings.models,state.settings.models_shown||[],V.configuredModels(readRoles()),Number(entry.dataset.index),card.querySelectorAll('.role-entry').length);
- if(focused!==undefined)[...menu.querySelectorAll('[data-pick]')].find(option=>option.dataset.pick===focused)?.focus();
-}
-function roleChanged(name,index) {
- const card=document.querySelector(`[data-role=${name}]`),kind='role:'+name,prior=state.saveDrafts.has(kind)?state.saveMarks.get(kind)?.rows:undefined;
- card.dataset.edited='true';
- const rows=index===undefined||prior===null?null:new Set([...(prior||[]),index]);
- state.saveMarks.set(kind,{rows});
- if(!state.dragging){syncRoleCards();fillModelChoices();}
+function roleChanged(name) {
+ state.roleEdited.add(name);
+ const kind='role:'+name;
+ if(!state.dragging){paintRole(name);fillModelChoices();}
  autosave(kind);
 }
+// A save's answer refreshes the roles the file now answers for; a role with local edits keeps them (§18.9).
 function syncRoleCards(before=null,saved='') {
- const roles=before?state.settings.roles:readRoles();
- for(const card of document.querySelectorAll('.role')) {
-  const name=card.dataset.role, parent=state.settings.roles_inherited?.[name];
-  if(before&&!state.saveDrafts.has('role:'+name))card.dataset.edited='false';
-  const follows=parent && card.dataset.edited!=='true';
-  card.querySelector('.role-inherited').textContent=follows?V.roleName(parent)+' 설정을 따름':'';
-  if((before?JSON.stringify(before[name])!==JSON.stringify(roles[name]):follows)&&name!==saved&&!state.saveDrafts.has('role:'+name)){
-   card.dataset.off=String(V.offRoles.includes(name)&&!roles[name].length);
-   card.querySelector('.role-entries').innerHTML=(roles[name].length?roles[name]:[{provider:'',model:'',effort:'high'}]).map((r,i)=>V.roleEntry(name,r,i,roles[name].length,state.settings.models,state.quotas,state.settings.models_shown,V.configuredModels(roles))).join('');
-   bindRoleEntries(card);
-  }
-  for(const entry of card.querySelectorAll('.role-entry')) {
-   const r=selectedModel(entry);
-   entry.querySelector('.model-name strong').textContent=r.model||'모델 선택';
-   entry.querySelector('.model-provider').textContent=r.provider;
-  }
+ for(const name of V.roleTableOrder) {
+  const body=document.querySelector(`[data-table="roles"] tbody[data-role="${name}"]`);
+  if(!body)continue;
+  const dirty=state.saveDrafts.has('role:'+name);
+  if(before&&!dirty&&JSON.stringify(before[name])===JSON.stringify((state.settings.roles||{})[name]))state.roleEdited.delete(name);
+  const changed=before?JSON.stringify(before[name])!==JSON.stringify((state.settings.roles||{})[name]):!!state.settings.roles_inherited?.[name];
+  if(changed && name!==saved && !dirty && !state.roleArrays.has(name))paintRole(name);
+  // The inheritance note is a head fact, so every role's head follows the file even when its rows stay (§18.9).
+  const parent=state.roleArrays.has(name)?'':state.settings.roles_inherited?.[name]||'';
+  const note=body.querySelector('.role-inherited');
+  if(note)note.textContent=parent?V.roleName(parent)+' 설정을 따름':'';
  }
  roleBadges();
 }
 // One pointer drag for every reorderable list: the ghost follows the pointer and the list reflows under it.
 // handle starts it (skip excepted), item is what moves, list holds the items, drop gets (d,changed,discard).
 const dragKinds=[
- {handle:'.model-line',skip:'.model-menu,.effort-control,[name=effort]',item:'.role-entry',list:'.role-entries',drop:roleDropped},
+ {handle:'tr[data-role-row]',skip:'button,a,input,label,.model-menu,.effort-control',item:'tr[data-role-row]',list:'tbody[data-role]',drop:roleDropped},
  {handle:'.provider-table tr[data-account]',skip:'button,a,input,label',item:'tr[data-account]',list:'tbody',drop:accountDropped},
 ];
 let dragPointer=null;
@@ -1561,6 +1716,8 @@ document.addEventListener('pointerdown',event=>{
  if(!kind || event.button!==0 || state.dragging || event.target.closest(kind.skip))return;
  const line=event.target.closest(kind.handle), entry=line.closest(kind.item), list=entry.closest(kind.list);
  if(entry.matches('tr[data-account]') && !accountOrderable(entry.closest('table')))return;
+ // A role's rows move only within their own role and only in the default order (§18.9).
+ if(entry.matches('tr[data-role-row]') && !roleOrderable())return;
  dragPointer={kind,id:event.pointerId,line,entry,list,x:event.clientX,y:event.clientY,order:[...list.querySelectorAll(kind.item)]};
 });
 document.addEventListener('pointermove',event=>{
@@ -1587,15 +1744,15 @@ function dragGhost(entry) {
  const ghost=entry.cloneNode(true);
  if(entry.tagName!=='TR'){ghost.className='drag-ghost';return ghost;}
  [...ghost.children].forEach((cell,i)=>{cell.style.width=entry.children[i].getBoundingClientRect().width+'px';});
- const table=document.createElement('table');table.className='provider-table drag-ghost';table.append(ghost);
+ const table=document.createElement('table');table.className='settings-table drag-ghost';table.append(ghost);
  return table;
 }
 function moveDragPlaceholder(d,x,y) {
- const list=d.list, rect=list.getBoundingClientRect();
- if(d.entry.matches('tr[data-account]'))d.valid=false;
+ const list=d.list, rect=list.getBoundingClientRect(), row=d.entry.matches('tr[data-account],tr[data-role-row]');
+ if(row)d.valid=false;
  if(x<rect.left || x>rect.right || y<rect.top || y>rect.bottom)return;
  const items=[...list.querySelectorAll(d.kind.item)], others=items.filter(item=>item!==d.entry);
- if(d.entry.matches('tr[data-account]')) {
+ if(row) {
   d.valid=items.some(item=>{const r=item.getBoundingClientRect();return x>=r.left && x<=r.right && y>=r.top && y<=r.bottom;});
   if(!d.valid)return;
  }
@@ -1610,14 +1767,6 @@ function moveDragPlaceholder(d,x,y) {
   item.getBoundingClientRect();
   requestAnimationFrame(()=>{item.style.transition='transform .12s';item.style.transform='';});
  }
-}
-function numberRoleEntries(card) {
- const entries=[...card.querySelectorAll('.role-entry')];
- entries.forEach((entry,index)=>{
-  entry.dataset.index=String(index);
-  entry.querySelector('[data-move=up]').disabled=index===0;
-  entry.querySelector('[data-move=down]').disabled=index===entries.length-1;
- });
 }
 function finishDrag(cancel=false,discard=false) {
  const d=dragPointer;dragPointer=null;
@@ -1635,16 +1784,15 @@ function finishDrag(cancel=false,discard=false) {
  // A settings read that arrived mid-drag was deferred (view keeps settingsDirty); apply it now.
  if(!changed && !discard && state.settingsDirty)refresh();
 }
+// The dropped row order becomes the role's array order; the screen order is never the saved order (§18.9).
 function roleDropped(d,changed,discard) {
- const card=d.list.closest('.role');
  if(changed) {
-  card.dataset.edited='true';
-  numberRoleEntries(card);
-  roleChanged(card.dataset.role);
+  const name=d.list.dataset.role, order=[...d.list.querySelectorAll('tr[data-role-row]')].map(row=>Number(row.dataset.roleRow)), base=roleArray(name);
+  roleEdit(name,entries=>{entries.length=0;entries.push(...order.map(at=>base[at]));});
  }
  if(discard)return;
  if(state.modelsPaint){state.modelsPaint=false;fillModelChoices();}
- if(state.saveQueue.size){syncRoleCards();clearTimeout(state.saveTimer);state.saveTimer=setTimeout(()=>{state.saveTimer=null;flushSettings();},500);}
+ if(state.saveQueue.size){clearTimeout(state.saveTimer);state.saveTimer=setTimeout(()=>{state.saveTimer=null;flushSettings();},500);}
 }
 // The new row order is the account priority; the server rejects anything but a permutation of the provider's keys.
 // Saves run one at a time and only the latest order per provider is sent, so a quick second move cannot be overtaken.
@@ -2130,23 +2278,12 @@ async function refreshQuota() {
  try {await post('/quota/refresh',{});await refresh();}
  catch(error){if(state.quotaPending!==pending)return;finishQuota();state.quotaError='조회 실패';quotas();fail(error);}
 }
+// The six role arrays as the screen would save them: local edits, inherited parents, else the file (§18.9).
 function readRoles() {
- const roles={};
- for(const card of document.querySelectorAll('.role')) {
-  roles[card.dataset.role]=[...card.querySelectorAll('.role-entry')].map(entry=>{
-   const input=name=>entry.querySelector(`[name=${name}]`);
-   return {...selectedModel(entry),effort:input('effort').dataset.current,service_tier:entry.dataset.tier||''};
-  });
- }
- for(const name of V.offRoles)if(document.querySelector(`[data-role=${name}]`)?.dataset.off==='true')roles[name]=[];
- for(const name of ['maestro','briefer']) {
-  const parent=state.settings.roles_inherited?.[name], card=document.querySelector(`[data-role=${name}]`);
-  if(parent && card && card.dataset.edited!=='true')roles[name]=roles[parent].map(r=>({...r}));
- }
- return roles;
+ return Object.fromEntries(V.roleTableOrder.map(name=>[name,roleArray(name)]));
 }
 function settingsPayload(kind) {
- if(kind.startsWith('role:')){const role=kind.slice(5);return {role,before:state.saveDrafts.get(kind)?.before||state.settings.roles[role],entries:readRoles()[role]};}
+ if(kind.startsWith('role:')){const role=kind.slice(5);return {role,before:state.saveDrafts.get(kind)?.before||state.settings.roles[role]||[],entries:roleArray(role).map(r=>({...r}))};}
  if(kind==='retro')return {retro:{every:state.settings.retro.every,at:state.settings.retro.at}};
  if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value)};
  if(kind==='cache')return {claude_ttl:document.querySelector('[data-cache]:checked')?.value||state.settings.cache?.claude_ttl||'1h'};
@@ -2157,16 +2294,19 @@ function settingsPayload(kind) {
  const addModel=key=>{
   const colon=key.indexOf(':'),provider=key.slice(0,colon),id=key.slice(colon+1);
   const live=state.settings.models[provider]?.find(m=>m.id===id),stored=state.settings.savedModels?.[provider]?.find(m=>m.id===id);
-  const failed=!!live?.capability_lookup_failed||state.settings.models.status?.[provider]?.ok===false, edit=state.windowEdits.get(key);
-  if((failed||!live)&&!stored&&edit===undefined)return;
-  // A provided window wins, then the typed one, then the saved one; the table value is display only (§18.9).
-  const providerTokens=failed?0:Number(live?.provider_tokens||0), meta=failed?stored:live;
-  const window=providerTokens>0?providerTokens:edit!==undefined?edit:Number(stored?.context_tokens||0);
-  capabilities[key]={context_tokens:window,reasoning_efforts:meta?.reasoning_efforts??null,service_tiers:meta?.service_tiers??null};
+  const given=!!live && !live.capability_lookup_failed && state.settings.models.status?.[provider]?.ok!==false;
+  const windowEdit=state.windowEdits.get(key), effortEdit=state.effortEdits.get(key);
+  if(!given && !stored && windowEdit===undefined && effortEdit===undefined)return;
+  // A provided value wins, then the typed one, then the saved one; the table value is display only (§18.9).
+  const providerTokens=given?Number(live?.provider_tokens||0):0, meta=given?live:stored;
+  const window=providerTokens>0?providerTokens:windowEdit!==undefined?windowEdit:Number(stored?.context_tokens||0);
+  // The provider's list wins, then the typed one, then the saved one; the table value is display only (§18.9).
+  const efforts=given && Array.isArray(live?.reasoning_efforts) ? live.reasoning_efforts : effortEdit!==undefined ? effortEdit : Array.isArray(stored?.reasoning_efforts) ? stored.reasoning_efforts : null;
+  capabilities[key]={context_tokens:window,reasoning_efforts:efforts,service_tiers:meta?.service_tiers??null};
  };
  for(const key of shown)addModel(key);
- // A window typed for a role model outside the selection joins `shown`.
- for(const key of state.windowEdits.keys())if(!shown.includes(key)&&used.has(key)){shown.push(key);addModel(key);}
+ // A window or strength typed for a role model outside the selection joins `shown`.
+ for(const key of new Set([...state.windowEdits.keys(),...state.effortEdits.keys()]))if(!shown.includes(key)&&used.has(key)){shown.push(key);addModel(key);}
  return {shown,capabilities};
 }
 function keepInvalidSettings(kind) {
@@ -2195,14 +2335,10 @@ function autosave(kind) {
  if(state.dragging)return;
  state.saveTimer=setTimeout(()=>{state.saveTimer=null;flushSettings();},500);
 }
+// A role may be saved with every entry chosen; an optional role is valid only while switched off.
 function validRoles(name) {
- let valid=true;
- for(const entry of document.querySelectorAll(`[data-role=${name}] .role-entry`)) {
-  const card=entry.closest('.role'), empty=!entry.dataset.model;
-  const off=V.offRoles.includes(card.dataset.role) && card.dataset.off==='true';
-  if(empty&&!off)valid=false;
- }
- return valid;
+ const entries=roleArray(name);
+ return entries.length?entries.every(r=>!!r.model):V.offRoles.includes(name);
 }
 async function flushSettings() {
  if(state.saveBusy)return state.saveRequest;
@@ -2222,6 +2358,8 @@ async function sendSettings() {
  if(kind.startsWith('role:')&&!validRoles(kind.slice(5))){keepInvalidSettings(kind);saveMark(kind,'invalid');return;}
  const payload=state.saveDrafts.get(kind);
  if(['retro','models'].includes(kind)&&!payload.revision)payload.revision=state.settings.revision;
+ // The array this request carries is recorded as sent, so a late error names a row of it (§18.9).
+ if(kind.startsWith('role:'))state.saveMarks.set(kind,{...state.saveMarks.get(kind),sent:payload.entries.map(r=>({...r}))});
  saveMark(kind,'saving');
  try {
   const path=kind.startsWith('role:')?'/settings/roles':kind==='judge'?'/judge/enabled':kind.startsWith('credits:')?'/provider/credits':'/settings/'+kind;
@@ -2233,8 +2371,9 @@ async function sendSettings() {
     state.settings.savedModels=Object.fromEntries(V.providerIDs().map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));
     // Only this save's own values stop being pending; a newer selection or edit stays.
     for(const [key,value] of state.windowEdits)if(payload.shown.includes(key)&&payload.capabilities[key]?.context_tokens===value)state.windowEdits.delete(key);
+    for(const [key,value] of state.effortEdits)if(payload.shown.includes(key)&&JSON.stringify(payload.capabilities[key]?.reasoning_efforts)===JSON.stringify(value))state.effortEdits.delete(key);
     state.settings.models_shown=(state.saveDrafts.get('models')||payload).shown;
-    for(const entry of document.querySelectorAll('.role-entry'))roleEffort(entry);
+    for(const row of document.querySelectorAll('tr[data-role-row]'))roleEffort(row);
     paintShownModels();
    }
    if(['limits','cache'].includes(kind))state.settings.revision=(await get('/api/settings')).revision;
@@ -2244,13 +2383,16 @@ async function sendSettings() {
     if(newer&&newer!==payload&&JSON.stringify(newer.before)===JSON.stringify(payload.before))newer.before=payload.entries;
     for(const [key,draft] of state.saveDrafts)if(key.startsWith('role:')&&key!==kind)draft.before=result.roles[draft.role];
     state.settings.roles=result.roles;state.settings.roles_inherited=result.roles_inherited;
+    // The accepted array replaces this role's local edit only if no newer edit arrived meanwhile.
+    if(!newer||JSON.stringify(newer.entries)===JSON.stringify(payload.entries))state.roleArrays.delete(payload.role);
    }
    if(state.saveDrafts.get(kind)===payload){state.saveDrafts.delete(kind);saveMark(kind,'saved');}
    if(kind.startsWith('role:')){syncRoleCards(beforeRoles,payload.role);fillModelChoices();paintSaveMarks();}
    if(kind.startsWith('credits:'))accountQuotas();
    if(kind==='retro')updateRetroStatus((await get('/api/settings')).retro);
   } else if(result.status===409) {
-   state.saveDrafts.clear();state.saveMarks.clear();
+   // A conflict discards local role edits so the file's arrays are drawn again.
+   state.saveDrafts.clear();state.saveMarks.clear();state.roleArrays.clear();state.roleEdited.clear();
    clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();
    finishDrag(true,true);
    state.settingsSerial++;
@@ -2269,8 +2411,8 @@ async function sendSettings() {
   else throw new Error(result.error||result.message||String(result.status));
  } catch(error) {if(!error.cancelled)settingsError(kind,error.message);}
 }
-function saveMark(kind,phase,error='') {
- state.saveMarks.set(kind,{...state.saveMarks.get(kind),phase,error});paintSaveMarks();
+function saveMark(kind,phase,error='',row=null) {
+ state.saveMarks.set(kind,{...state.saveMarks.get(kind),phase,error,row});paintSaveMarks();
 }
 function paintSaveMarks() {
  for(const node of document.querySelectorAll('[data-save]')) {
@@ -2280,20 +2422,34 @@ function paintSaveMarks() {
   node.innerHTML=saving?V.icons.spinner:'';
   const label=saving?'저장 중':'';
   node.setAttribute('aria-label',label);node.title=label;
-  // A role has one mark in its head; a failure stays on the rows that save carried (§18.9).
-  const boxes=kind.startsWith('role:')?[...(node.closest('.role')?.querySelectorAll('.role-entry')||[])].filter(entry=>!mark.rows||mark.rows.has(Number(entry.dataset.index))):[node.closest('.settings-section,.account-actions')];
-  for(const box of boxes){
-   box?.classList.toggle('save-failed',phase==='error');
-   const message=box?.querySelector('.model-error');
-   if(message)message.innerHTML=V.esc(error)+(error?V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`):'');
+  const retry=()=>V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`);
+  // A role has one mark in its head; a failure sits in the row the server named, and only while
+  // the role's array is still the one that save carried. Otherwise the head's mark carries it (§18.9).
+  if(kind.startsWith('role:')){
+   const named=phase==='error'?mark.row:null, head=phase==='error'&&!Number.isInteger(named);
+   if(head)node.innerHTML=V.esc(error)+retry();
+   for(const row of node.closest('tbody[data-role]')?.querySelectorAll('tr[data-role-row]')||[]){
+    const hit=Number.isInteger(named)&&Number(row.dataset.roleRow)===named;
+    row.classList.toggle('save-failed',hit);
+    const message=row.querySelector('.model-error');
+    if(message)message.innerHTML=hit?V.esc(error)+retry():'';
+   }
+   continue;
   }
+  const box=node.closest('.settings-section,.account-actions');
+  box?.classList.toggle('save-failed',phase==='error');
+  const message=box?.querySelector('.model-error');
+  if(message)message.innerHTML=V.esc(error)+(error?retry():'');
  }
 }
 function settingsError(kind,message) {
- saveMark(kind,'error',message||'저장하지 못했습니다. 다시 시도하세요.');
  const match=String(message).match(/roles\.(\w+)\[(\d+)\]/);
- const node=kind==='retro'?document.querySelector('#retro-card .model-error'):match?document.querySelector(`[data-role=${match[1]}] .role-entry[data-index="${match[2]}"] .model-error`):document.querySelector(kind==='models'?'#shown-models .model-error':'.role-entry .model-error');
- if(match&&node)node.innerHTML=V.esc(message)+V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`);
+ // The server's index names an entry of the array that was sent; it names a row of this screen only
+ // while the role's array is still that one, else only the role's save mark carries it (§18.9).
+ const sent=match&&state.saveMarks.get(kind)?.sent;
+ const same=match&&Array.isArray(sent)&&JSON.stringify(sent)===JSON.stringify(roleArray(match[1]));
+ saveMark(kind,'error',message||'저장하지 못했습니다. 다시 시도하세요.',same?Number(match[2]):null);
+ if(kind==='retro'){const node=document.querySelector('#retro-card .model-error');if(node)node.innerHTML=V.esc(message)+V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`);}
 }
 // A window edit is confirmed as it is typed, so a repaint and a plain focus move both keep it.
 function windowEdit(input) {
@@ -2304,19 +2460,31 @@ function windowEdit(input) {
  state.windowEdits.set(input.dataset.window,value);
  autosave('models');
 }
+// A strength list is edited together: the panel's boxes say which levels this model accepts.
+function effortEdit(input) {
+ const levels=V.effortOrder.filter(level=>document.querySelector(`[data-effort="${CSS.escape(input.dataset.effort)}"][data-level="${level}"]`)?.checked);
+ state.effortEdits.set(input.dataset.effort,levels);
+ autosave('models');
+}
 document.addEventListener('change',event=>{
  if(event.target.matches('[data-window]')){windowEdit(event.target);return;}
  if(event.target.matches('[data-cache]')){autosave('cache');return;}
  if(event.target.matches('[data-cache-days]')){cacheDaysChanged(event.target.value);paintSettings(state.settings);return;}
+ if(event.target.matches('[data-effort]')){effortEdit(event.target);return;}
  if(!event.target.matches('[data-shown]'))return;
- state.settings.models_shown=[...document.querySelectorAll('[data-shown]:checked')].map(input=>input.dataset.shown);
+ // The row order and the search state stay as they are; only the pick set changes.
+ const picked=event.target.dataset.shown, box=event.target.closest('tr[data-key]');
+ const next=new Set(state.settings.models_shown||[]);
+ if(event.target.checked)next.add(picked);else next.delete(picked);
+ state.settings.models_shown=[...next];
+ if(box)box.dataset.used=String(event.target.checked);
  fillModelChoices();autosave('models');
 });
 document.addEventListener('input',event=>{
  if(state.columnMenu && event.target===state.columnMenu.input){state.columnMenu.index=-1;paintColumnFilter();return;}
  // Typing is also an edit: it survives a repaint and needs no later change event.
  if(event.target.matches('[data-window]')){windowEdit(event.target);return;}
- if(event.target.matches('[data-shown-search]')){filterShownModels(event.target.closest('.shown-menu'));return;}
+ if(event.target.matches('[data-models-search]')){state.modelsSearch=event.target.value;filterModels();return;}
  if(event.target.id==='max-parallel-tasks')autosave('limits');
 });
 document.addEventListener('click',event=>{
@@ -2324,15 +2492,15 @@ document.addEventListener('click',event=>{
  input.setAttribute('aria-pressed',String(input.getAttribute('aria-pressed')!=='true'));
  autosave(input.matches('[data-credits]')?'credits:'+input.dataset.credits:'judge');
 });
-async function post(path,data,form=false) {
+async function post(path,data,form=false,signal=null) {
  const origin=addressKey;
  try {
- const response=await fetch(sourcePath(path,currentProject()),{method:'POST',keepalive:path.startsWith('/settings/'),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
+ const response=await fetch(sourcePath(path,currentProject()),{method:'POST',keepalive:path.startsWith('/settings/'),...(signal?{signal}:{}),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
  const text=await response.text();
  let result;try{result=JSON.parse(text);}catch{result={message:text};}
  if(!response.ok && !path.startsWith('/settings/') && !path.startsWith('/design/'))throw new Error(result.error||result.message||String(response.status));
  return {...result,status:response.status};
- }catch(error){throw Object.assign(error,{address:origin});}
+ }catch(error){if(signal?.aborted)throw Object.assign(new Error('요청 취소'),{cancelled:true});throw Object.assign(error,{address:origin});}
 }
 async function drawCompare(serial) {
  const path=route, report=path.startsWith('/compare/report/');
@@ -2593,6 +2761,8 @@ async function writeAction(button) {
  if(action.startsWith('assistant-')){await assistantSettingsAction(action,button);return;}
  if(action.startsWith('mcp-')){await mcpAction(action,button);return;}
  if(action==='settings-retry'){autosave(button.dataset.kind);clearTimeout(state.saveTimer);state.saveTimer=null;await flushSettings();return;}
+ if(action==='models-measure'){await measureModel();return;}
+ if(action==='models-clear'){clearModelParts();return;}
  if(action==='key-cancel'){$(button.dataset.input).value='';return;}
  if(['provider-disconnect','judge-delete'].includes(action)&&!await askSetting(button))return;
  if(button.closest('#engine-menu')){$('engine-menu').hidePopover();$('engine').setAttribute('aria-expanded','false');}
@@ -2688,8 +2858,9 @@ const tableSizing=T.bindSizing(document,()=>{
 });
 // The frame's capture listener has already set the mark when this listener updates the row hint.
 document.addEventListener('click',event=>{
- const sort=event.target.closest?.('[data-sort]'), table=sort?.closest('[data-table="accounts"]');
- if(table)accountOrderHint(table);
+ const sort=event.target.closest?.('[data-sort]'), table=sort?.closest?.('[data-table]');
+ if(table?.dataset.table==='accounts')accountOrderHint(table);
+ if(table?.dataset.table==='roles')roleOrderHint();
 },true);
 document.addEventListener('click',event=>{
  const column=event.target.closest?.('[data-column-filter]');
@@ -2709,10 +2880,25 @@ document.addEventListener('click',event=>{
    event.preventDefault();navigate(url.pathname+url.search).then(()=>{if(link.dataset.designGoal)document.getElementById('project-goal-'+link.dataset.designGoal)?.scrollIntoView({block:'center'});}).catch(fail);return;
   }
  }
- if(!event.target.closest('.model-pick,.shown-pick'))closeMenus();
+ if(!event.target.closest('.model-pick,.model-panel')){closeMenus();if(state.editPanel && !event.target.closest('[data-model-edit]'))closeModelPanel();}
  const pick=event.target.closest('[data-pick]');if(pick){pickModel(pick);return;}
  const move=event.target.closest('[data-move]');if(move){if(!move.disabled)editRole('role-'+move.dataset.move,move);return;}
- const menuButton=event.target.closest('.model-name,.shown-toggle');if(menuButton){toggleMenu(menuButton);return;}
+ const menuButton=event.target.closest('.model-name');if(menuButton){toggleMenu(menuButton);return;}
+ // A role's head folds its rows; the fold is page memory only and starts open (§18.9).
+ const fold=event.target.closest('[data-role-fold]');
+ if(fold){
+  const name=fold.dataset.roleFold;
+  if(state.roleFolds.has(name))state.roleFolds.delete(name);else state.roleFolds.add(name);
+  fold.setAttribute('aria-expanded',String(!state.roleFolds.has(name)));
+  fold.setAttribute('aria-label',V.roleName(name)+' '+(state.roleFolds.has(name)?'펼치기':'접기'));
+  for(const row of roleRowsOf(name))row.hidden=state.roleFolds.has(name);
+  if(!state.roleFolds.has(name))bindRoleRows();
+  fold.focus({preventScroll:true});return;
+ }
+ if(event.target.closest('[data-role-add]')){editRole('role-add',event.target.closest('[data-role-add]'));return;}
+ // A cell a person must fill opens the edit panel over the row; the same cell closes it again.
+ const editCell=event.target.closest('[data-model-edit]');if(editCell){openModelPanel(editCell);return;}
+ if(event.target.closest('[data-models-used]')){state.modelsUsedOnly=!state.modelsUsedOnly;const button=event.target.closest('[data-models-used]');button.setAttribute('aria-pressed',String(state.modelsUsedOnly));filterModels();return;}
  const fast=event.target.closest('.fast-toggle');if(fast){toggleFast(fast);return;}
  if(event.target.closest('[data-page-back]')){state.projectOpen=false;$('page-detail').classList.remove('expanded');paintPagePanel();document.querySelector('.project-table tr.selected button')?.focus({preventScroll:true});return;}
  if(event.target.closest('[data-page-expand]')){$('page-detail').classList.toggle('expanded');sizePanels();return;}
@@ -2747,6 +2933,8 @@ document.addEventListener('click',event=>{
 document.addEventListener('keydown',event=>{
  const menu=state.columnMenu;
  if(menu && event.key==='Escape'){event.preventDefault();closeColumnFilter();return;}
+ // The model edit panel closes on Escape from inside it and returns to the cell that opened it.
+ if(state.editPanel && event.key==='Escape' && state.editPanel.root.contains(event.target)){event.preventDefault();closeModelPanel();return;}
  if(menu && event.target===menu.focus && ['ArrowDown','ArrowUp','Enter',' '].includes(event.key)) {
   if(menu.input && event.key===' ' && menu.index<0)return;
   event.preventDefault();
@@ -2781,6 +2969,18 @@ document.addEventListener('keydown',event=>{
   if(!accountOrderable(row.closest('table')))return;
   const up=event.key==='ArrowUp', other=up?row.previousElementSibling:row.nextElementSibling;
   if(other?.matches('tr[data-account]')){row.parentElement.insertBefore(up?row:other,up?other:row);accountDropped({entry:row,list:row.parentElement},true);}
+  return;
+ }
+ // A role's rows take the same keys inside their own role and only in the default order (§18.9).
+ const roleRow=event.target.closest?.('tr[data-role-row]');
+ if(roleRow && event.altKey && ['ArrowUp','ArrowDown'].includes(event.key) && !state.dragging) {
+  event.preventDefault();
+  if(!roleOrderable())return;
+  const body=roleRow.closest('tbody[data-role]'), name=body.dataset.role;
+  const at=Number(roleRow.dataset.roleRow), next=at+(event.key==='ArrowUp'?-1:1), count=roleArray(name).length;
+  if(next<0||next>=count)return;
+  roleEdit(name,entries=>{[entries[at],entries[next]]=[entries[next],entries[at]]});
+  roleRowsOf(name)[next]?.querySelector('.model-name')?.focus({preventScroll:true});
  }
 });
 $('search').oninput=()=>{state.query=$('search').value;state.page=1;const serial=++state.serial;home=listPath();address(state.selected?taskAddress(state.selected):home,'replace');view(serial).catch(fail);};

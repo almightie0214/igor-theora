@@ -398,73 +398,47 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .settings-nav a{padding:8px 10px;border-radius:6px}
 .settings-nav .active{color:var(--accent-text);background:var(--accent-soft);font-weight:600}
 .settings-body{padding:20px 24px;min-width:0;container-type:inline-size}
-.role-grid{display:grid;grid-template-columns:1fr;max-width:560px;gap:0}
-.role-col{display:contents}
-.role-grid .role{margin:0;border-radius:0}
-.role-implementer{order:1}
-.role-reviewer{order:2}
-.role-maestro{order:3}
-.role-briefer{order:5}
-.role-curator{order:6}
-.role-retro{order:7}
-.role-heading{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 12px;background:var(--bg-sub)}
-.role-heading>div{display:flex;align-items:baseline;gap:8px;flex:1;min-width:0;overflow:hidden}
-.role-heading>div>h2{flex:none;font-size:13px}
-.role-heading small{display:block;font-size:12px;color:var(--muted)}
-.role-heading .role-note{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .role-inherited{flex:none;white-space:nowrap}
 .role-inherited:empty{display:none}
-.role-entry{position:relative}
-/* A role row packs the fast cell, the name-only trigger, the provider text and the effort steps; no save mark sits in the row, so no right gutter (UI 표준 §5.2). */
-.model-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:36px;padding:0 0 0 12px;border-bottom:1px solid var(--line);touch-action:none}
 .model-pick{position:relative;flex:1;min-width:120px}
 .model-name{height:auto;width:100%;align-items:flex-start;flex-direction:column;border:0;padding:0;white-space:normal;text-align:left;background:transparent}
 .model-name strong{font-size:16px;overflow-wrap:anywhere}
-/* The trigger hugs the name but never outgrows the width its pick is given, so a long name ellipsizes instead of pushing the provider text and the effort steps out of the row (§5.2, 표준 §9). */
-.role-entry .model-name{width:auto;max-width:100%;min-width:0;flex-direction:row;align-items:baseline;gap:8px;padding:0;white-space:nowrap}
-.role-entry .model-name strong{flex:0 1 auto;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .model-provider{flex:0 1 auto;min-width:0;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* The Fast cell keeps one 20x20 slot (14 icon) in every row, taken or not, so model names start in one column (§5.2). */
-.role-entry .icon-btn.fast-toggle{width:var(--fast-cell);min-width:var(--fast-cell);height:var(--fast-cell);min-height:var(--fast-cell);padding:0;border:0;background:transparent}
-.role-entry .icon-btn.fast-toggle svg{width:14px;height:14px}
-.role-entry .icon-btn.fast-toggle[aria-hidden=true]{visibility:hidden}
+/* The Fast cell keeps one 20x20 slot (14 icon) in every row, taken or not, so names start in one column (§5.2). */
+.role-table .icon-btn.fast-toggle{width:var(--fast-cell);min-width:var(--fast-cell);height:var(--fast-cell);min-height:var(--fast-cell);padding:0;border:0;background:transparent}
+.role-table .icon-btn.fast-toggle svg{width:14px;height:14px}
+.role-table .icon-btn.fast-toggle[aria-hidden=true]{visibility:hidden}
 .fast-toggle{height:auto;padding:2px 4px;border:0;background:transparent}
 .fast-toggle[aria-pressed=true]{opacity:1;color:var(--accent)}
 .fast-toggle:disabled{opacity:.4}
 /* UI 표준 §5.10 선택 목록 한 벌: 표면 값은 여기 한 번만 정하고 목록과 기본 select의 펼친 목록이 함께 쓴다. */
 :root{--menu-surface-bg:var(--bg);--menu-surface-border:0;--menu-surface-corner:var(--r-lg);--menu-surface-lift:var(--shadow-pop);--menu-surface-inset:var(--sp-1);--menu-surface-limit:min(360px,calc(100vh - 16px));--menu-item-height:28px;--menu-field-height:28px;--menu-head-height:24px}
-.model-menu,.shown-menu,.column-menu,#design-model-menu{max-height:var(--menu-surface-limit);overflow:auto;padding:var(--menu-surface-inset);background:var(--menu-surface-bg);border:var(--menu-surface-border);border-radius:var(--menu-surface-corner);box-shadow:var(--menu-surface-lift)}
+.model-menu,.column-menu,#design-model-menu{max-height:var(--menu-surface-limit);overflow:auto;padding:var(--menu-surface-inset);background:var(--menu-surface-bg);border:var(--menu-surface-border);border-radius:var(--menu-surface-corner);box-shadow:var(--menu-surface-lift)}
 /* The list scrolls as one region, so its sticky top band — the search field, then the group head — is not
    visible area. The scroll box reserves that band, and the keyboard's scroll-into-view keeps the active row
    below it instead of behind it (§5.10). The head sticks right under the field when both are present. */
-.model-menu,.shown-menu,.column-menu,#design-model-menu{--menu-top-field:0px;--menu-top-head:0px;scroll-padding-top:calc(var(--menu-top-field) + var(--menu-top-head))}
-.model-menu:has(.menu-search),.shown-menu:has(.menu-search),.column-menu:has(.menu-search),#design-model-menu:has(.menu-search){--menu-top-field:calc(var(--menu-field-height) + 4px)}
-.model-menu:has(.menu-head),.shown-menu:has(.menu-head),.column-menu:has(.menu-head),#design-model-menu:has(.menu-head){--menu-top-head:var(--menu-head-height)}
-.model-menu,.shown-menu{position:absolute;top:100%;left:0;z-index:20;min-width:260px;max-width:calc(100vw - 16px);margin-top:4px}
-.menu-search{position:sticky;top:0;z-index:2;width:100%;min-height:var(--menu-field-height);margin-bottom:4px;background:var(--bg)}
+.model-menu,.column-menu,#design-model-menu{--menu-top-field:0px;--menu-top-head:0px;scroll-padding-top:calc(var(--menu-top-field) + var(--menu-top-head))}
+.model-menu:has(.menu-search),.column-menu:has(.menu-search),#design-model-menu:has(.menu-search){--menu-top-field:calc(var(--menu-field-height) + 4px)}
+.model-menu:has(.menu-head),.column-menu:has(.menu-head),#design-model-menu:has(.menu-head){--menu-top-head:var(--menu-head-height)}
+.model-menu{position:absolute;top:100%;left:0;z-index:20;min-width:260px;max-width:calc(100vw - 16px);margin-top:4px}
+/* A role's model list opens in the top layer as a popover, so the table's scroll box cannot clip it (§5.10). */
+.model-menu.role-menu{position:fixed;inset:auto;margin:0}
+/* The sticky field carries the list's own top and bottom gap on its own face, so a row scrolled under
+   it never shows through the 4px above or below the text (§5.10). */
+.menu-search{position:sticky;top:calc(0px - var(--menu-surface-inset));z-index:2;width:100%;min-height:var(--menu-field-height);margin:calc(0px - var(--menu-surface-inset)) 0 4px;padding:var(--menu-surface-inset) 0;background:var(--bg)}
 .menu-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;height:var(--menu-head-height);padding:0 8px;border-radius:var(--r-sm);background:var(--bg-sub);font-size:12px;font-weight:600;color:var(--text-sub)}
 .menu-head>small{margin-left:auto;font-weight:400;color:var(--muted)}
-.menu-search~[role=group] .menu-head,.menu-search~[role=listbox] .menu-head{top:calc(var(--menu-field-height) + 4px)}
+.menu-search~[role=group] .menu-head,.menu-search~[role=listbox] .menu-head{top:calc(var(--menu-field-height) + var(--menu-surface-inset) + 4px)}
 .model-menu>[role=group]:not(:first-child),#design-model-list>[role=group]:not(:first-child){margin-top:4px}
 .menu-item{display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;min-height:var(--menu-item-height);height:auto;padding:0 8px;border:0;border-radius:var(--r-md);background:transparent;font-size:13px;font-weight:400;color:inherit;text-align:left;white-space:nowrap}
-/* The shown-model list is the shared selection list: a search field over sticky group heads, one row per model (UI 표준 §5.10). */
-.shown-menu{width:360px;max-width:calc(100vw - 16px)}
-.shown-group+.shown-group{margin-top:4px}
-.shown-menu .menu-note{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* The count keeps its own width right of the provider note, so a long note ellipsizes instead of squeezing it (§5.10). */
-.shown-menu .menu-head>small:last-child{flex:none}
-/* The label is the row's press target: it stretches over the whole row height, so on a touch row the
-   empty space above and below the text still picks the model (§3.7). The window field beside it is a
-   sibling, so its own target stays separate. */
-.shown-check{align-self:stretch;display:flex;align-items:center;gap:8px;flex:1;min-width:0;position:relative}
-/* The real checkbox sits over the cell it drives, so the row still toggles by mouse and keyboard. */
-.shown-check input{position:absolute;left:0;top:50%;translate:0 -50%;width:16px;height:16px;margin:0;opacity:0}
-.shown-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* The reason a row cannot be picked sits at the right; on hover and keyboard activity it takes the
-   shared --text-sub of §3.1 with the row's other meta text. */
-.shown-used{margin-left:auto;flex:none;font-size:12px;color:var(--muted)}
-/* A model a role already uses cannot be picked away, so its cell dims and the row says why (§5.10). */
-.shown-check input:disabled+.menu-check{opacity:.4}
+/* The models table's picked cell is the shared multi-select face (§5.10). */
+.model-check{display:flex;align-items:center;position:relative}
+.model-check input{position:absolute;left:0;top:50%;translate:0 -50%;width:16px;height:16px;margin:0;opacity:0}
+.model-check .menu-check{border:1px solid var(--line-strong);background:var(--bg)}
+.model-check input:checked+.menu-check{border-color:var(--accent-fill);background:var(--accent-fill)}
+.model-check input:checked+.menu-check::before{content:'';width:4px;height:7px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.model-check input:focus-visible+.menu-check{outline:2px solid var(--accent-ring);outline-offset:2px}
+.model-check input:disabled+.menu-check{opacity:.4}
 .menu-empty{margin:8px;font-size:12px;color:var(--muted)}
 /* The arrows focus the row's own control, so the active row lights up through :focus-within (§5.10). */
 .menu-item:hover,.menu-item:focus,.menu-item:focus-within,.menu-item.active{background:var(--bg-hover)}
@@ -472,12 +446,7 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .menu-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .menu-item>small{color:var(--text-sub);font-variant-numeric:tabular-nums}
 .menu-check{display:inline-flex;flex:none;align-items:center;justify-content:center;width:16px;height:16px;border-radius:var(--r-sm)}
-/* The used-model rows wear the shared multi-select cell: the real checkbox keeps its meaning, stays
-   clickable and focusable, and the cell beside it draws --line-strong, --accent-fill and --on-accent (§5.10). */
-.shown-check .menu-check{border:1px solid var(--line-strong);background:var(--bg)}
-.shown-check input:checked+.menu-check{border-color:var(--accent-fill);background:var(--accent-fill)}
-.shown-check input:checked+.menu-check::before{content:'';width:4px;height:7px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}
-.shown-check input:focus-visible+.menu-check{outline:2px solid var(--accent-ring);outline-offset:2px}
+/* The roles' and compare menus' multi-select rows draw --line-strong, --accent-fill and --on-accent (§5.10). */
 [aria-multiselectable=true] .menu-check{border:1px solid var(--line-strong)}
 [aria-multiselectable=true] [aria-selected=true]>.menu-check{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--on-accent)}
 [aria-multiselectable=true] [aria-disabled=true]>.menu-check{opacity:.4}
@@ -497,8 +466,6 @@ select:open option::checkmark{position:absolute;left:8px;top:0;bottom:0;margin:a
 }
 /* Press targets stay 44 high on touch: the menu rows, the base-select list and a role's fast cell read one height, and the sticky group head follows the taller search field above it. */
 @media (hover: none),(pointer: coarse){:root{--menu-item-height:44px;--menu-field-height:44px;--fast-cell:44px}}
-.shown-window input{width:96px}
-.shown-window small{font-size:11px;color:var(--muted)}
 .effort-control{display:flex;align-items:center;gap:8px;max-width:180px}
 .effort-control output{color:var(--text-sub);font-size:11px;font-weight:500;min-width:44px}
 .effort-control input{appearance:none;width:120px;min-width:120px;height:4px;min-height:4px;padding:0;border:0;border-radius:0;background:radial-gradient(circle at 2px 50%,var(--line-strong) 2px,transparent 2px) 4px 50%/calc((100% - 12px) / var(--gaps,1)) 4px repeat-x,linear-gradient(to right,var(--accent) calc(6px + (100% - 12px) * var(--at,0) / var(--gaps,1)),var(--line) 0)}
@@ -585,9 +552,24 @@ tr[data-project]:hover{background:var(--bg-hover)}
 .usage-table[data-table=jev-usage]{min-width:416px}
 .usage-table[data-table=usage]:has(col[data-col=failed]){min-width:544px}
 .usage-table[data-table=usage]:has(col[data-col=jev]){min-width:608px}
-@container (width >= 900px){.role-grid{display:flex;flex-direction:row;max-width:1136px;gap:16px;align-items:flex-start}.role-col{display:flex;flex-direction:column;gap:0;flex:1 1 0;min-width:0}.role-grid .role{margin:0}}
-@container (width < 900px){.role-col{display:contents}.role-implementer{order:1}.role-reviewer{order:2}.role-maestro{order:3}.role-briefer{order:5}.role-curator{order:6}.role-retro{order:7}}
-.role-entry{transition:transform .12s}
+.role-table{table-layout:fixed;min-width:768px}
+.role-table tr[data-role-row]{transition:transform .12s}
+.role-table .role-group>td{padding:0 12px}
+.role-table .role-group .group-head{display:flex;align-items:center;gap:8px}
+.role-table .role-group .role-note{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
+.role-table .role-group .role-inherited{font-size:12px;color:var(--muted)}
+.role-table .role-group .count{color:var(--text-sub);font-weight:400;flex:none;margin-left:auto}
+.role-table td[data-col=order]{text-align:right;font-variant-numeric:tabular-nums}
+.role-table td[data-col=model]{overflow:hidden}
+.role-table .model-pick{flex:0 1 auto;min-width:0}
+.role-table .model-name{width:auto;max-width:100%;min-width:0;flex-direction:row;align-items:baseline;gap:8px;padding:0;white-space:nowrap}
+/* The trigger hugs the name but never outgrows its cell, so a long name ellipsizes instead of pushing the row (§5.2). */
+.role-table .model-name strong{flex:0 1 auto;font-weight:500;font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.role-table .effort-control{max-width:none;flex-wrap:nowrap}
+.role-table .effort-control output{min-width:0}
+.role-table .effort-text{font-size:12px;color:var(--text-sub)}
+.role-table td[data-col=window],.role-table td[data-col=efforts]{white-space:normal;overflow-wrap:anywhere}
+.role-table tr[data-role-row]{cursor:grab;touch-action:none;user-select:none}
 .drag-ghost{z-index:1000;opacity:.9;background:var(--bg-sub);padding:12px;border-radius:8px}
 .drag-placeholder{box-sizing:border-box;border:1px dashed var(--muted)}
 .drag-placeholder>*{visibility:hidden}
@@ -595,8 +577,10 @@ tr[data-project]:hover{background:var(--bg-hover)}
 .model-error{color:var(--danger-text)}
 .model-error:empty{display:none}
 .save-status{position:absolute;top:4px;right:0;display:inline-flex;align-items:center;gap:4px;font-size:11px;line-height:16px;color:var(--muted);white-space:nowrap}
-/* A role has one mark in its card head: an icon slot in the flow left of the model add button (UI 표준 §5.7). */
-.role-heading .save-status{position:static;display:inline-flex;flex:none;width:20px;justify-content:center}
+/* A role has one mark in its group head, in the flow left of the add button (UI 표준 §5.7).
+   A failure with no row to name carries its message here, so the slot grows to the text. */
+.role-table .save-status{position:static;display:inline-flex;flex:none;min-width:20px;justify-content:center;color:var(--muted);font-size:11px}
+.role-table .save-status:not(:empty){min-width:0;color:var(--danger-text);white-space:normal}
 .settings-section{position:relative;border:0;border-radius:0;background:none;box-shadow:none;margin:0;padding:24px 0}
 .settings-section::before{content:"";position:absolute;top:0;left:0;right:0;height:1px;background:var(--line)}
 .settings-section h2{font-size:15px;font-weight:600;margin:0}
@@ -642,18 +626,34 @@ tr[data-project]:hover{background:var(--bg-hover)}
 .assistant-folder input{flex:1;min-width:0}
 #assistant-settings-error{white-space:pre-wrap;overflow-wrap:anywhere}
 .key-actions{display:inline-flex;gap:8px;margin:8px 0}
-.role-grid .settings-section{border:0;border-radius:0;margin:0;padding:0 0 24px}
-.role-grid .settings-section::before{content:none}
 .settings-section .model-name strong{font-size:13px}
-.settings-section .effort-control{max-width:none;flex-wrap:nowrap}
-.model-choice{display:flex;align-items:center;gap:8px;flex:1;min-width:min(100%,280px)}
-.settings-section .model-pick{flex:1;min-width:0}
-/* A role trigger holds only the model name, so the pick hugs it and the provider text follows as separate information; the effort label ends the row with no right gap (§5.2). */
-.role-entry .model-pick{flex:0 1 auto;min-width:0}
-.role-entry .effort-control output{min-width:0}
-.settings-section .model-line{gap:8px}
-.shown-models{max-width:1136px;margin-bottom:0}
-.shown-pick{position:relative}
+/* The models table, its tool row and the cell buttons that open a model's edit panel (§18.9). */
+.model-table{table-layout:fixed;min-width:720px}
+.models-tools{flex-wrap:wrap;margin:8px 0}
+.models-search{flex:1;min-width:160px;max-width:280px}
+.model-table [data-col=shown]{text-align:center}
+.model-table td>small{display:block;font-size:11px;color:var(--muted)}
+.model-table td[data-col=window],.model-table td[data-col=efforts],.model-table td[data-col=roles]{white-space:normal;overflow-wrap:anywhere}
+/* A cell the provider left to a person is a button: its value stays the row's text, the pencil opens the panel. */
+.model-table .cell-edit{display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:transparent;color:var(--accent-text)}
+/* The group head keeps its spanning cell a table-cell and lays its parts out inside (§5.2): the note
+   sits next to the count on the right and clips first. */
+.model-table .provider-group>td{padding:0 12px}
+.model-table .provider-group .group-head{display:flex;align-items:center;gap:8px}
+.model-table .provider-group .dot{margin-right:0}
+.model-table .provider-group .menu-note{min-width:0;margin-left:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.model-table .provider-group .count{color:var(--text-sub);font-weight:400;flex:none;margin-left:0}
+.model-panel{position:fixed;inset:auto;margin:0;width:320px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:var(--sp-3);border:0;border-radius:var(--r-lg);background:var(--bg);color:var(--text);box-shadow:var(--shadow-pop)}
+.model-panel:popover-open{display:flex;flex-direction:column;gap:8px}
+.model-panel .model-edit-title{margin:0;display:flex;align-items:baseline;gap:8px;min-width:0}
+.model-panel .model-edit-title strong{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.model-panel .model-edit-title small{color:var(--muted)}
+.model-panel .model-edit-field{display:flex;align-items:center;gap:8px}
+.model-panel .model-edit-field input{flex:1;min-width:0}
+.model-panel .model-efforts{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;border:0}
+.model-panel .model-efforts legend{padding:0;font-size:12px;color:var(--muted)}
+.model-panel .model-efforts label{display:inline-flex;align-items:center;gap:4px}
+.model-panel .model-error{margin:0;font-size:12px;color:var(--danger-text);white-space:normal}
 @media (width < 900px){.split,.settings-layout{grid-template-columns:1fr}.settings-layout{min-height:0}.settings-nav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}.settings-body{padding:16px 12px}.provider-table .account-actions{white-space:normal}.account-actions button{margin-bottom:4px}.effort-control{max-width:160px}#content{padding:12px}}
 @media (width < 640px){#quota-list{max-width:calc(100vw - 112px)}}
 /* Bulk controls wrap without changing stored Task column widths. */
@@ -938,7 +938,7 @@ tr .icon-btn.icon-btn,.design-file .icon-btn.icon-btn{width:24px;min-width:24px;
 .small-label.btn-accent,.small-label.btn-accent:hover,#filters .small-label.btn-accent,#filters .small-label.btn-accent:hover{background:var(--accent-fill);color:var(--on-accent)}
 .bulk-execution .small-label{height:auto;white-space:normal;overflow-wrap:anywhere;padding:1px 8px}
 .until.small-label{width:100%;min-height:24px;white-space:nowrap;padding:0 8px}
-.bulk-execution,.detail-toolbar,.detail-actions,#engine-actions,.design-compose-entry,#top-right,.design-model-tools,.model-line,.design-queue,#account-choices{gap:4px}
+.bulk-execution,.detail-toolbar,.detail-actions,#engine-actions,.design-compose-entry,#top-right,.design-model-tools,.design-queue,#account-choices{gap:4px}
 .chevron{display:inline-flex;flex:none;align-items:center;vertical-align:middle}
 .chevron.folded{transform:rotate(-90deg)}
 .chevron.up{transform:rotate(180deg)}
@@ -1006,7 +1006,7 @@ header{height:auto;min-height:40px;padding-top:5px;padding-bottom:5px}
 #filters input,#filters select,#filters button{height:auto}
 #filters .segments{height:auto}
 .badge{height:auto;min-height:20px}
-@media (hover: none),(pointer: coarse){.icon-btn.icon-btn, tr .icon-btn.icon-btn,tr.group .icon-btn.icon-btn,tr.group .bulk-execution .icon-btn.icon-btn,.design-file .icon-btn.icon-btn,#toolbar-menu .icon-btn,#bell{width:44px;min-width:44px;min-height:44px;height:auto;padding:0}button,.btn,input:not([type=checkbox]):not([type=range]),select,.small-label.small-label,#filters button,#filters input,#filters select,#filters .small-label,#filters .segments button,#detail nav button,.panel-tabs button,#engine-menu .btn,.row-menu .btn{min-height:44px;height:auto}header{min-height:52px}#detail nav,.panel-tabs,.tabs,#sidebar nav a,body.collapsed #sidebar nav a{min-height:44px;height:auto}:is(.task-execution,.bulk-execution,.detail-toolbar,.detail-actions,#engine-actions,#top-right,.row,.tabs,.segments.segments,#toolbar-left,#toolbar-right,.design-compose-entry,.design-model-tools,.model-line,.design-queue,#account-choices,.menu-actions){gap:0}#engine-menu:popover-open,#toolbar-menu:popover-open,#bottom-menu:popover-open,#sidebar nav,#detail nav,.panel-tabs,.design-draft .panel-tabs,#toolbar-menu .bulk-execution,#toolbar-menu #engine-actions{gap:0}#detail nav button,.panel-tabs button,.tabs button{min-width:44px;padding-left:8px;padding-right:8px}.segments.segments,#filters .segments{min-height:44px;height:auto;padding:0}tr td,tr.group td,.done-table .done-goal td{height:44px}tr .task-execution,tr .bulk-execution,tr button{opacity:1;visibility:visible}#engine-menu [role=menuitem],#toolbar-menu a,#bottom-menu>a{min-height:44px}#sidebar{padding-left:1px;padding-right:1px}body.collapsed #sidebar{padding-left:1px;padding-right:1px}body.collapsed #sidebar nav a,#sidebar #quota-card summary{min-width:44px;min-height:44px;height:auto}#bottom-tabs{gap:0}#filters.search-open #search{top:56px}}
+@media (hover: none),(pointer: coarse){.icon-btn.icon-btn, tr .icon-btn.icon-btn,tr.group .icon-btn.icon-btn,tr.group .bulk-execution .icon-btn.icon-btn,.design-file .icon-btn.icon-btn,#toolbar-menu .icon-btn,#bell{width:44px;min-width:44px;min-height:44px;height:auto;padding:0}button,.btn,input:not([type=checkbox]):not([type=range]),select,.small-label.small-label,#filters button,#filters input,#filters select,#filters .small-label,#filters .segments button,#detail nav button,.panel-tabs button,#engine-menu .btn,.row-menu .btn{min-height:44px;height:auto}header{min-height:52px}#detail nav,.panel-tabs,.tabs,#sidebar nav a,body.collapsed #sidebar nav a{min-height:44px;height:auto}:is(.task-execution,.bulk-execution,.detail-toolbar,.detail-actions,#engine-actions,#top-right,.row,.tabs,.segments.segments,#toolbar-left,#toolbar-right,.design-compose-entry,.design-model-tools,.design-queue,#account-choices,.menu-actions){gap:0}#engine-menu:popover-open,#toolbar-menu:popover-open,#bottom-menu:popover-open,#sidebar nav,#detail nav,.panel-tabs,.design-draft .panel-tabs,#toolbar-menu .bulk-execution,#toolbar-menu #engine-actions{gap:0}#detail nav button,.panel-tabs button,.tabs button{min-width:44px;padding-left:8px;padding-right:8px}.segments.segments,#filters .segments{min-height:44px;height:auto;padding:0}tr td,tr.group td,.done-table .done-goal td{height:44px}tr .task-execution,tr .bulk-execution,tr button{opacity:1;visibility:visible}#engine-menu [role=menuitem],#toolbar-menu a,#bottom-menu>a{min-height:44px}#sidebar{padding-left:1px;padding-right:1px}body.collapsed #sidebar{padding-left:1px;padding-right:1px}body.collapsed #sidebar nav a,#sidebar #quota-card summary{min-width:44px;min-height:44px;height:auto}#bottom-tabs{gap:0}#filters.search-open #search{top:56px}}
 @media (hover: none),(pointer: coarse){#detail nav [data-detail-tab]{min-width:44px;min-height:44px;height:44px}#detail nav .icon-btn{width:44px;min-width:44px;height:44px;min-height:44px;padding:0}}
 .segments button,#filters .segments button{padding-top:2px;padding-bottom:2px}
 .row-more{display:inline-flex}
@@ -1052,7 +1052,7 @@ dialog h2{margin:0;font-size:15px;font-weight:600}
 .callout.error-text{color:var(--danger-text)}
 .callout.error-text svg{color:var(--danger-icon)}
 #area-error{margin:0;padding:8px 16px}
-#toolbar-menu,#engine-menu,.row-menu,.model-menu,.shown-menu{max-width:calc(100vw - 16px)}
+#toolbar-menu,#engine-menu,.row-menu,.model-menu{max-width:calc(100vw - 16px)}
 #counts .count{font-size:12px;color:var(--text-sub)}
 .row-menu{position:fixed;inset:auto;margin:0;padding:4px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;border:0;border-radius:var(--r-lg);background:var(--bg);color:var(--text);box-shadow:var(--shadow-pop)}
 .row-menu:popover-open{display:flex;flex-direction:column}
