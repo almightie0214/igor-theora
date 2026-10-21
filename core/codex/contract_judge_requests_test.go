@@ -2,6 +2,7 @@ package codex
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,9 @@ func TestJudgeRequests(t *testing.T) {
 	}{
 		{"JudgeNoulBatches", checkJudgeNoulBatches},
 		{"NoulsConcurrentBatches", checkNoulsConcurrentBatches},
+		{"JudgeImageRequest", checkJudgeImageRequest},
+		{"JudgeWithoutImages", checkJudgeWithoutImages},
+		{"JudgeImageValidation", checkJudgeImageValidation},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -77,6 +81,103 @@ func checkJudgeNoulBatches(t *testing.T) {
 		}
 	}
 	checkJudgeErrors(t, j, key, qs)
+}
+
+// checkJudgeImageRequest: images travel in the top-level assets map with an
+// image type, the given format and standard base64 data, plus the danger-zone
+// header, and an object state is marshalled as given (§12.9).
+func checkJudgeImageRequest(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("TypeSafe-Danger-Zone-Images"); got != "true" {
+			t.Errorf("danger-zone header: %q", got)
+		}
+		var body struct {
+			State     map[string]string       `json:"state"`
+			Assets    map[string]judgeAsset   `json:"assets"`
+			Questions map[string]noulQuestion `json:"questions"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		want := map[string]judgeAsset{
+			"shot": {"image", "png", base64.StdEncoding.EncodeToString([]byte("png data"))},
+			"logo": {"image", "jpeg", base64.StdEncoding.EncodeToString([]byte{0xff, 0xd8})},
+		}
+		if !reflect.DeepEqual(body.Assets, want) {
+			t.Errorf("assets: %+v", body.Assets)
+		}
+		if !reflect.DeepEqual(body.State, map[string]string{"screen": "shot"}) {
+			t.Errorf("state: %+v", body.State)
+		}
+		if q, ok := body.Questions["clipped"]; !ok || len(body.Questions) != 1 || q.Type != "noul" || q.Criteria["true"] != "yes" {
+			t.Errorf("questions: %+v", body.Questions)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"answers": map[string]any{"clipped": map[string]float64{"noul": .25}}, "usage": map[string]int{"input_tokens": 5}})
+	}))
+	defer server.Close()
+	images := map[string]JudgeImage{
+		"shot": {Format: "png", Data: []byte("png data")},
+		"logo": {Format: "jpeg", Data: []byte{0xff, 0xd8}},
+	}
+	qs := []JudgeQuestion{{"clipped", "is it clipped?", "yes", "no"}}
+	answers, usage, err := (Judge{URL: server.URL, HTTP: server.Client()}).NoulsImages(context.Background(), map[string]string{"screen": "shot"}, images, qs)
+	if err != nil || answers["clipped"] != .25 || usage != (JudgeUsage{Requests: 1, InputTokens: 5}) {
+		t.Fatalf("answers=%v usage=%+v err=%v", answers, usage, err)
+	}
+}
+
+// checkJudgeWithoutImages: a request without images carries neither the assets
+// map nor the danger-zone header (§12.9).
+func checkJudgeWithoutImages(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("TypeSafe-Danger-Zone-Images"); got != "" {
+			t.Errorf("danger-zone header without images: %q", got)
+		}
+		var body map[string]json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		if _, ok := body["assets"]; ok {
+			t.Errorf("assets key without images: %s", body["assets"])
+		}
+		if string(body["state"]) != `"task state"` {
+			t.Errorf("state: %s", body["state"])
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"answers": map[string]any{"q": map[string]float64{"noul": .5}}, "usage": map[string]int{"input_tokens": 3}})
+	}))
+	defer server.Close()
+	answers, usage, err := (Judge{URL: server.URL, HTTP: server.Client()}).Nouls(context.Background(), "task state", []JudgeQuestion{{ID: "q"}})
+	if err != nil || answers["q"] != .5 || usage.InputTokens != 3 {
+		t.Fatalf("answers=%v usage=%+v err=%v", answers, usage, err)
+	}
+}
+
+// checkJudgeImageValidation: an image with a blank format or data is rejected
+// before any request is sent, naming the ref (§12.9).
+func checkJudgeImageValidation(t *testing.T) {
+	sent := make(chan struct{}, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent <- struct{}{}
+		w.WriteHeader(500)
+	}))
+	defer server.Close()
+	j := Judge{URL: server.URL, HTTP: server.Client()}
+	qs := []JudgeQuestion{{ID: "q"}}
+	for _, c := range []struct {
+		name  string
+		image JudgeImage
+	}{
+		{"no_format", JudgeImage{Data: []byte("png")}},
+		{"no_data", JudgeImage{Format: "png"}},
+	} {
+		_, usage, err := j.NoulsImages(context.Background(), "s", map[string]JudgeImage{"shot": c.image}, qs)
+		if err == nil || !strings.Contains(err.Error(), `"shot"`) || usage != (JudgeUsage{}) {
+			t.Fatalf("%s: usage=%+v err=%v", c.name, usage, err)
+		}
+	}
+	if len(sent) != 0 {
+		t.Fatalf("invalid images sent %d requests", len(sent))
+	}
 }
 
 func checkNoulsConcurrentBatches(t *testing.T) {
