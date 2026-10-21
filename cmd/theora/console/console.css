@@ -457,7 +457,8 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 /* The real checkbox sits over the cell it drives, so the row still toggles by mouse and keyboard. */
 .shown-check input{position:absolute;left:0;top:50%;translate:0 -50%;width:16px;height:16px;margin:0;opacity:0}
 .shown-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* The reason a row cannot be picked sits at the right, muted, as the shared list does (§5.10). */
+/* The reason a row cannot be picked sits at the right; on hover and keyboard activity it takes the
+   shared --text-sub of §3.1 with the row's other meta text. */
 .shown-used{margin-left:auto;flex:none;font-size:12px;color:var(--muted)}
 /* A model a role already uses cannot be picked away, so its cell dims and the row says why (§5.10). */
 .shown-check input:disabled+.menu-check{opacity:.4}
@@ -907,6 +908,8 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]):focus,select:focu
 .badge.warning::before{background:var(--warn)}
 .badge:is(.paused,.closed,.stopped)::before{background:var(--pending)}
 :is(tr,.graph-node,.quota-account,#sidebar a,.settings-nav a,.design-chat,.goal-checklist li,.inbox-item):is(:hover,.selected,.active,.scope-preview) :is(small,.muted,.mono,.subtext,time,.quota-meta,.quota-observed,.quota-reset-time,.inbox-kind,.inbox-time):not(.badge *){color:var(--text-sub)}
+/* A menu row takes the same hover/active background, by pointer or by the arrows focusing its control. */
+.menu-item:is(:hover,:focus,:focus-within,.active) :is(small,.muted,.subtext):not(.badge *){color:var(--text-sub)}
 .badge :is(time,small,.muted){color:inherit}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0s!important;animation:none!important}}
 /* Shared controls: Lucide buttons, named actions and top-layer tooltips. */
