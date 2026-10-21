@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -42,7 +43,7 @@ func TestConsoleDesignDefaultReads(t *testing.T) {
 				}
 			}
 			if !shown {
-				designStatus(t, designPost(h, "/design/send", 0, 0, "new input"), 400, "context_tokens")
+				designStatus(t, designPost(h, "/design/send", 0, 0, "new input"), 400, "창을 모른다")
 				designStatus(t, consolePost(h, "/design/model", fmt.Sprintf(`{"chat":%d,"model":{"provider":"codex","model":"catalog-only","effort":"high"}}`, chat)), 400, "")
 			}
 			// A broken configuration cannot hide the saved design conversation either.
@@ -58,7 +59,7 @@ func TestConsoleDesignDefaultReads(t *testing.T) {
 func TestConsoleDesignRoomModels(t *testing.T) {
 	dir, s, c, h := assistantConsole(t)
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
-	writeTestFile(t, path, `{"assistant":{"mode":"sandbox","detect_threshold":0.8},"roles":{"reviewer":[{"provider":"codex","model":"first","effort":"high","context_tokens":1234},{"provider":"codex","model":"other","effort":"high","context_tokens":9999}]},"models":{"shown":["codex:first","codex:second"],"capabilities":{"codex:first":{"context_tokens":1234},"codex:second":{"context_tokens":2345,"reasoning_efforts":["low"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`)
+	writeTestFile(t, path, `{"assistant":{"mode":"sandbox","detect_threshold":0.8},"roles":{"reviewer":[{"provider":"codex","model":"first","effort":"high","context_tokens":9999},{"provider":"codex","model":"other","effort":"high","context_tokens":9999}]},"models":{"shown":["codex:first","codex:second"],"capabilities":{"codex:first":{"context_tokens":1234},"codex:second":{"context_tokens":2345,"reasoning_efforts":["low"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`)
 	c.models = func(context.Context, string, string) (consoleModelList, error) {
 		t.Error("room selection queried provider")
 		return consoleModelList{}, nil
@@ -66,7 +67,7 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 	empty, err := s.AddDesignChat(context.Background(), "sandbox", nil, time.Now())
 	designOK(t, err)
 	initial := designRead(t, h, fmt.Sprintf("/api/design/%d", empty))["chat"].(map[string]any)["model"].(map[string]any)
-	if initial["model"] != "first" || initial["fallback"] != nil {
+	if initial["model"] != "first" || initial["fallback"] != nil || initial["context_tokens"] != float64(1234) {
 		t.Fatal(initial)
 	}
 	designStatus(t, designPost(h, "/design/send", 0, 0, "first message"), 200, "")
@@ -82,33 +83,14 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 		t.Fatal(chats, turns)
 	}
 	const model = `{"provider":"codex","model":"second","effort":"low","service_tier":"priority"}`
-	body := fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, model)
-	designStatus(t, consolePost(h, "/design/model", body), 200, `"context_tokens":2345`)
-	room := designRead(t, designFresh(dir, s), fmt.Sprintf("/api/design/%d", chat))["chat"].(map[string]any)["model"].(map[string]any)
-	if room["model"] != "second" || room["effort"] != "low" || room["service_tier"] != "priority" {
-		t.Fatal(room)
-	}
+	checkDesignRoomWindow(t, dir, s, h, chat, model)
 	designStatus(t, consolePost(h, "/design/send", fmt.Sprintf(`{"chat":%d,"text":"queue","mode":"queue","request_id":"queue"}`, chat)), 200, "")
 	_, turns = designDecisionChat(t, s, chat)
 	if turns[0].Model != original || !strings.Contains(turns[1].Model, `"model":"second"`) {
 		t.Fatal(turns)
 	}
 	t.Run("invalid requests", func(t *testing.T) {
-		for _, invalid := range []string{`{"chat":0,"model":` + model + `}`, fmt.Sprintf(`{"chat":%d,"model":null}`, chat), fmt.Sprintf(`{"chat":%d,"model":{"provider":"codex","model":"outside","effort":"high"}}`, chat), fmt.Sprintf(`{"chat":%d,"model":{"provider":"codex","model":"second","effort":"high"}}`, chat), fmt.Sprintf(`{"chat":%d,"model":%s,"extra":1}`, chat, model)} {
-			designStatus(t, consolePost(h, "/design/model", invalid), 400, "")
-		}
-		designStatus(t, consolePost(h, "/design/model", `{"chat":99999,"model":`+model+`}`), 404, "")
-		for _, check := range []struct {
-			body, origin string
-			code         int
-		}{{body, "http://foreign.invalid", 403}, {strings.Repeat(" ", 65537), "http://localhost:1234", 400}} {
-			req := httptest.NewRequest("POST", "http://localhost:1234/design/model", strings.NewReader(check.body))
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("Origin", check.origin)
-			out := httptest.NewRecorder()
-			h.ServeHTTP(out, req)
-			designStatus(t, out, check.code, "")
-		}
+		checkDesignRoomModelRejections(t, h, chat, model)
 	})
 	t.Run("card answer", func(t *testing.T) {
 		// A card answer snapshots the room, not the source question's earlier model.
@@ -130,4 +112,39 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 			t.Fatal(turns)
 		}
 	})
+}
+
+func checkDesignRoomWindow(t *testing.T, dir string, s *store.Store, h http.Handler, chat int64, model string) {
+	// The stored capability window wins over the role entry's former 9999.
+	withWindow := model[:len(model)-1] + `,"context_tokens":2345}`
+	designStatus(t, consolePost(h, "/design/model", fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, withWindow)), 200, `"context_tokens":2345`)
+	room := designRead(t, designFresh(dir, s), fmt.Sprintf("/api/design/%d", chat))["chat"].(map[string]any)["model"].(map[string]any)
+	if room["model"] != "second" || room["effort"] != "low" || room["service_tier"] != "priority" || room["context_tokens"] != float64(2345) {
+		t.Fatal(room)
+	}
+	// Omitting the window stores the same capability window.
+	designStatus(t, consolePost(h, "/design/model", fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, model)), 200, `"context_tokens":2345`)
+	room = designRead(t, designFresh(dir, s), fmt.Sprintf("/api/design/%d", chat))["chat"].(map[string]any)["model"].(map[string]any)
+	if room["context_tokens"] != float64(2345) {
+		t.Fatal(room)
+	}
+}
+
+func checkDesignRoomModelRejections(t *testing.T, h http.Handler, chat int64, model string) {
+	body := fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, model)
+	for _, invalid := range []string{`{"chat":0,"model":` + model + `}`, fmt.Sprintf(`{"chat":%d,"model":null}`, chat), fmt.Sprintf(`{"chat":%d,"model":{"provider":"codex","model":"outside","effort":"high"}}`, chat), fmt.Sprintf(`{"chat":%d,"model":{"provider":"codex","model":"second","effort":"high"}}`, chat), fmt.Sprintf(`{"chat":%d,"model":%s,"extra":1}`, chat, model), fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, model[:len(model)-1]+`,"context_tokens":9999}`), fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, model[:len(model)-1]+`,"fallback":[{"provider":"codex","model":"other"}]}`)} {
+		designStatus(t, consolePost(h, "/design/model", invalid), 400, "")
+	}
+	designStatus(t, consolePost(h, "/design/model", `{"chat":99999,"model":`+model+`}`), 404, "")
+	for _, check := range []struct {
+		body, origin string
+		code         int
+	}{{body, "http://foreign.invalid", 403}, {strings.Repeat(" ", 65537), "http://localhost:1234", 400}} {
+		req := httptest.NewRequest("POST", "http://localhost:1234/design/model", strings.NewReader(check.body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", check.origin)
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, req)
+		designStatus(t, out, check.code, "")
+	}
 }

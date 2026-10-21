@@ -302,9 +302,8 @@ func testDesignSendModels(t *testing.T) {
 		catalog, want, code        int
 	}{
 		{"catalog", `{}`, "chosen", "xhigh", 345678, 345678, 200},
-		{"role window", `{"reviewer":[` + entry(234567) + `]}`, "chosen", "high", 0, 234567, 200},
-		{"other roles minimum", `{"implementer":[` + entry(1000000) + `],"reviewer":[` + entry(200000) + `]}`, "chosen", "low", 0, 200000, 200},
-		{"catalog before other roles", `{"reviewer":[` + entry(200000) + `]}`, "chosen", "medium", 345678, 345678, 200},
+		{"leftover role window ignored", `{"reviewer":[` + entry(234567) + `]}`, "chosen", "high", 345678, 345678, 200},
+		{"leftover role window is not a window", `{"reviewer":[` + entry(234567) + `]}`, "chosen", "high", 0, 0, 400},
 		{"built in", `{}`, "gpt-6.1-sol", "high", 0, 1050000, 200},
 		{"unlisted", `{}`, "outside", "high", 345678, 0, 400},
 		{"unknown window", `{}`, "chosen", "high", 0, 0, 400},

@@ -40,9 +40,9 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 - 턴 첨부 총합 10 MiB 이하. 모든 검사 통과 뒤 턴과 첨부를 함께 저장한다.
 - 첨부 오류는 `DesignAttachmentError{Reason}`로 돌려주고 콘솔은 `errors.As`로 400으로 매핑한다.
 
-방의 `design_chats.model`은 provider·model·effort·service_tier·context_tokens 하나이며 fallback은 없다. 모델이 없는 방과 새 방은 reviewer 역할 첫 항목을 초기값으로 쓴다. 열을 더할 때 기존 방은 마지막 입력 snapshot으로 한 번 채우며 이후 설정 변경이 방 선택을 덮지 않는다. 모든 입력(전송·대기 수정·질문 답·Telegram·자동 revise)은 수용 transaction에서 방 모델을 snapshot한다. model 생략은 그 시점 방 선택, 명시 model은 입력과 방 선택을 함께 저장한다. reviewer run은 독립 reviewer 설정을 쓴다. snapshot 없는 입력은 오류로 끝내며 역할 설정으로 대체하지 않는다. 설계 대화 계약 `roles/designer/`는 유지한다. 초기 모델의 창은 콘솔·자동 revise 모두 명시 reviewer 창·보일 모델의 저장 능력·내장 창 규칙으로만 해석한다. 상세 읽기의 기본 모델 표시용 설정이나 초기 창을 해석하지 못하면 model을 null로 두고 저장 대화는 그대로 반환한다. 초기 모델 검증 오류는 전송·모델 저장 같은 입력 경계에서만 반환한다. 새 명시 선택은 현재 보일 모델 저장값으로 검증하고 request-id 비교는 원래 입력과 한다.
+방의 `design_chats.model`은 provider·model·effort·service_tier·context_tokens 다섯 키 하나이며 fallback은 없다. 모델이 없는 방과 새 방은 reviewer 역할 첫 항목을 초기값으로 쓴다. 열을 더할 때 기존 방은 마지막 입력 snapshot으로 한 번 채우며 이후 설정 변경이 방 선택을 덮지 않는다. 모든 입력(전송·대기 수정·질문 답·Telegram·자동 revise)은 수용 transaction에서 방 모델을 snapshot한다. model 생략은 그 시점 방 선택, 명시 model은 입력과 방 선택을 함께 저장한다. reviewer run은 독립 reviewer 설정을 쓴다. snapshot 없는 입력은 오류로 끝내며 역할 설정으로 대체하지 않는다. 설계 대화 계약 `roles/designer/`는 유지한다. 초기 모델의 창은 콘솔·자동 revise 모두 보일 모델의 저장 능력·내장 창 규칙으로만 해석한다. 상세 읽기의 기본 모델 표시용 설정이나 초기 창을 해석하지 못하면 model을 null로 두고 저장 대화는 그대로 반환한다. 초기 모델 검증 오류는 전송·모델 저장 같은 입력 경계에서만 반환한다. 새 명시 선택은 현재 보일 모델 저장값으로 검증하고 request-id 비교는 원래 입력과 한다.
 
-명시 모델은 저장된 보일 모델 목록과 effort·tier 능력을 확인하고 provider에 묻지 않는다. 미확인 능력을 지원 없음으로 간주하지 않으며 저장된 역할의 effort·tier도 유지한다. context 창은 `ResolveContextTokens` → 설정 역할의 명시값 최솟값 순서로 구한다. 창은 provider 조회 대신 저장된 능력의 창을 카탈로그로 사용한다. 창을 모르면 설정 안내와 400, 저장 목록 밖 모델이나 계산값과 다른 `context_tokens`도 400이다. 입력별 선택과 실제 응답 모델을 따로 저장하여 fallback 응답을 선택 모델의 측정처럼 보이지 않게 한다.
+명시 모델은 저장된 보일 모델 목록과 effort·tier 능력을 확인하고 provider에 묻지 않는다. 미확인 능력을 지원 없음으로 간주하지 않으며 저장된 역할의 effort·tier도 유지한다. context 창은 보일 모델의 저장 능력을 카탈로그로 한 `ResolveContextTokens` 하나로 구한다. 역할 항목은 창을 갖지 않으며 설정 역할의 명시값을 섞지 않는다. 창을 모르면 설정 안내와 400, 저장 목록 밖 모델이나 계산값과 다른 `context_tokens`도 400이다. 입력별 선택과 실제 응답 모델을 따로 저장하여 fallback 응답을 선택 모델의 측정처럼 보이지 않게 한다.
 
 ### 20.3 설계자 실행과 수명
 
@@ -163,7 +163,7 @@ SSE `/api/design/stream/<chat>?turn=<turn>&run=<run>[&after=<seq>]`는 지정 ch
 
 같은 대화 갱신은 연결된 입력 DOM과 progress node를 보존한다. 읽기 위치는 하단 40px 이내이면 하단 추적, 아니면 메시지 anchor 키와 상단 offset을 보존한다. reply·이미지 로딩·초안 열기·입력 높이 변화에도 이 기준을 적용한다. 전송 뒤에 과거를 읽던 사람을 강제로 아래로 보내지 않고 스트림에 `새 응답으로 이동`을 제공한다. 시각은 로컬 HH:MM, 날짜가 바뀌면 구분선을 보인다.
 
-사용량은 턴과 대화 누적 입력(캐시 포함)·캐시·출력을 구분한다. 컨텍스트 점유율은 최신 본 요청 완료 하나의 input/창이다. compaction delta나 누적 사용량을 합하지 않는다. 실제 응답 target이 선택 target과 같으면 spec 창, 다르면 명시 역할 항목의 창이나 context 해석값을 쓰며 모르면 0으로 남긴다. 대화의 최신 측정은 입력 id가 아니라 실제 run 순서로 고른다. 선택만 바뀌었으면 `다음 요청에서 확인`, 응답 측정 없으면 `측정값 없음`, 측정은 있으나 창을 모르면 `창 크기 미확인`으로 구분한다.
+사용량은 턴과 대화 누적 입력(캐시 포함)·캐시·출력을 구분한다. 컨텍스트 점유율은 최신 본 요청 완료 하나의 input/창이다. compaction delta나 누적 사용량을 합하지 않는다. 실제 응답 target이 선택 target과 같으면 spec 창, 다르면 그 응답 모델의 저장 능력 창이나 내장 표이고 모르면 0으로 남긴다. 대화의 최신 측정은 입력 id가 아니라 실제 run 순서로 고른다. 선택만 바뀌었으면 `다음 요청에서 확인`, 응답 측정 없으면 `측정값 없음`, 측정은 있으나 창을 모르면 `창 크기 미확인`으로 구분한다.
 
 답과 초안의 Markdown은 전체를 먼저 escape하고 제목·목록·표·링크·코드 등을 그린다. 정확한 svg/html fenced 블록은 200,000자 이하일 때만 `sandbox="allow-scripts"` iframe의 `/visual#<encoded content>`로 그린다. 같은 origin 권한은 주지 않고 부모의 현재 색 변수만 전달한다. 그림의 height 메시지도 해당 iframe에서 온 것인지 확인한다. 큰 블록은 코드로 남긴다. 일반 raw HTML은 실행하지 않고 text로 보인다. 생성 그림이 콘솔 DOM이나 제어 권한을 얻지 않게 하는 경계다.
 

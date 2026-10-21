@@ -32,8 +32,6 @@ func caseRolesSaveRejectsUnknownWindow(t *testing.T) {
 	if !bytes.Equal(before, after) {
 		t.Fatal("rejected save wrote file")
 	}
-	snapshot.Roles["implementer"][0].ContextTokens = 200000
-	saveModelRoles(t, h, &snapshot)
 	snapshot.Roles["implementer"] = []config.Role{{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}}
 	saveModelRoles(t, h, &snapshot)
 	checkCatalogModelSave(t)
@@ -68,7 +66,7 @@ func checkCatalogModelSave(t *testing.T) {
 			t.Fatal("catalog not shared or not fetched once", cached, calls)
 		}
 		cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
-		if err != nil || cfg.Roles.Implementer.ContextTokens != 0 || cfg.Roles.Implementer.Model != "gpt-6-astra" {
+		if err != nil || cfg.Roles.Implementer.Model != "gpt-6-astra" {
 			t.Fatal(cfg.Roles, err)
 		}
 		saveModelRoles(t, h, &snapshot)

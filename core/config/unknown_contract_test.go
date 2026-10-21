@@ -42,6 +42,11 @@ func checkConfigUnknownKeys(t *testing.T) {
 			c.Limits.MaxAttempts = 9
 		}},
 		{"removed keys", `{"gate":null,"project":{"release_branch":"old"},"limits":{"land_gate":false,"dirty_poll_interval":"0s","dirty_wait_limit":null,"max_input_chars":1,"tick_interval":"0s"},"roles":{"babysitter":null,"designer":[]}}`, []string{"gate", "limits.dirty_poll_interval", "limits.dirty_wait_limit", "limits.land_gate", "limits.max_input_chars", "limits.tick_interval", "project.release_branch", "roles.babysitter", "roles.designer"}, func(c *Config) {}},
+		{"role list window", `{"roles":{"implementer":[{"provider":"codex","model":"custom","effort":"high","context_tokens":1048576}]}}`, []string{"roles.implementer[0].context_tokens"}, func(c *Config) {
+			role := Role{Provider: "codex", Model: "custom", Effort: "high"}
+			c.Roles.Implementer, c.Roles.Maestro, c.Roles.Briefer = role, role, role
+		}},
+		{"role object window", `{"roles":{"implementer":{"context_tokens":-1}}}`, []string{"roles.implementer.context_tokens"}, func(c *Config) {}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := Parse(path, []byte(tc.data))

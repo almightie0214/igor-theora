@@ -37,7 +37,7 @@ gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-ga
 
 `service_tier`는 선택 문자열(기본 빈 값)이다. 빈 값·`default`는 Fast 끔으로 모든 provider에 허용하고 요청 키를 생략한다. 그 밖은 Codex 역할에만 허용하고 값은 검증·변환하지 않고 전달한다(예: `priority`). object 상속에서 키 생략만 상속이며 명시적 빈 문자열·default는 상속 해제다. 로드는 빈 문자열을 default로 바꾸지 않는다.
 
-`context_tokens`는 선택 정수이며 0/생략은 미설정, 음수는 오류다. run 시작과 설정 다시 읽기에서 항목별로 **설정 양수 값 → `models.shown`에 있는 저장 능력의 양수 창 → 그 provider 카탈로그 양수 창 → 코드 표** 순으로 정한다. provider별 카탈로그 필드는 §8.3을 따른다. 역할 목록에 쓰인 provider마다 한 번 조회하고 실패는 INFO 후 표로 간다. 카탈로그는 provider별 map이며 같은 모델 이름이라도 다른 provider의 창을 쓰지 않는다. 표는 `gpt-6.1-sol` 1,050,000, `grok-4.7` 500,000, 접두 `claude-opus-` 1,000,000이다. 각 항목의 값·출처(config/catalog/table, 저장 능력도 catalog)·service_tier·역할 최솟값을 INFO `role context window`로 남긴다. 창을 모르는 항목은 WARN `role context window unknown`(role·index·provider·model) 후 그 역할의 모델 사슬에서 빼고, 남는 항목이 없을 때만 오류(exit 2)다.
+역할 항목에는 창 필드가 없다. 창의 정본은 모델마다 `models.capabilities`의 `context_tokens` 하나다. run 시작과 설정 다시 읽기에서 항목별로 **`models.shown`에 있는 저장 능력의 양수 창 → 그 provider 카탈로그 양수 창 → 코드 표** 순으로 정한다. provider별 카탈로그 필드는 §8.3을 따른다. 역할 목록에 쓰인 provider마다 한 번 조회하고 실패는 INFO 후 표로 간다. 카탈로그는 provider별 map이며 같은 모델 이름이라도 다른 provider의 창을 쓰지 않는다. 표는 `gpt-6.1-sol` 1,050,000, `grok-4.7` 500,000, 접두 `claude-opus-` 1,000,000이다. 각 항목의 값·출처(catalog/table, 저장 능력도 catalog)·service_tier·역할 최솟값을 INFO `role context window`로 남긴다. 창을 모르는 항목은 WARN `role context window unknown`(role·index·provider·model) 후 그 역할의 모델 사슬에서 빼고, 남는 항목이 없을 때만 오류(exit 2)다.
 
 역할 창은 남은 항목 값의 최솟값이며 compaction·이어가기 판정에 사용한다([§7](07-agent.md)). 창을 모르는 항목은 실행 사슬에서 빠지고 역할의 모든 항목이 그럴 때만 실행이 실패한다. 남은 첫 항목이 주 모델, 나머지가 대체 순서다. 비교 arm은 항목을 빼지 않고 창을 모르는 항목이 있으면 거부한다. 콘솔 역할 저장은 같은 창 해석을 먼저 검사해 미확인이면 400과 role·index·model 안내를 주며 파일을 쓰지 않는다. provider별 카탈로그와 표시 metadata는 §8.3이 소유한다.
 
@@ -95,7 +95,7 @@ sandbox 폴더의 Low 라벨은 모든 sandbox 대화의 folders와 sandbox 기�
 
 SaveRole·SaveShownModels·SaveRetro는 같은 프로세스 mutex와 같은 디렉터리 0600 임시 파일·Load 검증·rename을 쓴다. SaveShownModels·SaveRetro는 원본 바이트 SHA-256 revision 비교와 지정 최상위 키의 RawMessage 치환을 하며 다른 아는 키 원문을 보존한다. SaveRole은 잠금 아래 현재 해석된 대상 역할 목록을 before와 비교하고 roles 객체의 역할 키 하나만 교체하여 다른 아는 역할 키와 다른 아는 최상위 키 원문을 보존한다. 해당 비교 불일치는 ErrConfigChanged(콘솔 409)다. 검증 실패는 파일을 바꾸지 않는다. 외부 편집과의 프로세스 간 잠금은 아니다. 모든 저장은 모르는 키를 남기지 않으며, 모르는 키가 없으면 저장 범위 밖 바이트를 바꾸지 않는다(§11.1).
 
-콘솔은 `{role,before,entries}`로 역할 하나를 SaveRole에 저장한다. 창 검사도 대상 역할만 본다. SaveRole은 길이 1을 object, 2 이상을 배열로 쓴다. 키가 없던 상속 역할이 부모와 같은 목록이면 생략하고 선택 역할은 비면 삭제, 비지 않으면 항상 쓴다. object의 선택값은 부모 첫 항목과 비교해 상속을 끊어야 할 때 default·context_tokens=0을 명시한다. 저장 비교에서 빈 tier와 default는 같은 끔이다. 배열은 상속 없이 받은 항목을 쓰고 빈 tier·0 창은 생략한다.
+콘솔은 `{role,before,entries}`로 역할 하나를 SaveRole에 저장한다. 창 검사도 대상 역할만 본다. SaveRole은 길이 1을 object, 2 이상을 배열로 쓴다. 키가 없던 상속 역할이 부모와 같은 목록이면 생략하고 선택 역할은 비면 삭제, 비지 않으면 항상 쓴다. object의 선택값은 부모 첫 항목과 비교해 상속을 끊어야 할 때 tier `default`를 명시한다. 저장 비교에서 빈 tier와 default는 같은 끔이다. 배열은 상속 없이 받은 항목을 쓰고 빈 tier는 생략한다.
 
 일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
 

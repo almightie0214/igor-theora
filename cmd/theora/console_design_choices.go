@@ -14,14 +14,14 @@ import (
 
 func (c *consoleControl) designInputModel(ctx context.Context, raw json.RawMessage, s *store.Store, chat int64) (string, int, error) {
 	if raw != nil {
-		var role config.Role
+		var window config.RoleWindow
 		if !strings.HasPrefix(strings.TrimSpace(string(raw)), "{") {
 			return "", 400, errors.New("model은 객체여야 합니다")
 		}
-		if err := decodeConsole(raw, &role); err != nil {
+		if err := decodeConsole(raw, &window); err != nil {
 			return "", 400, err
 		}
-		return c.designModel(ctx, role)
+		return c.designModel(ctx, window)
 	}
 	if chat > 0 {
 		room, _, err := s.DesignChat(ctx, chat)
@@ -42,18 +42,20 @@ func designInitialModel(project string) (string, int, error) {
 	}
 	role := cfg.Roles.Reviewer.Entries()[0]
 	role.Fallback = nil
-	role, err = designRoleWindows(role, cfg.Models)
+	window, err := designRoleWindow(role, cfg.Models)
 	if err != nil {
 		return "", 400, err
 	}
-	data, err := json.Marshal(role)
+	data, err := json.Marshal(window)
 	return string(data), 200, err
 }
 
-func designRoleWindows(role config.Role, models config.Models) (config.Role, error) {
+func designRoleWindow(role config.Role, models config.Models) (config.RoleWindow, error) {
 	window, _, err := config.ResolveContextTokens("reviewer", role, consoleSavedCatalog(models, role.Provider))
-	role.ContextTokens = window
-	return role, err
+	if err != nil {
+		return config.RoleWindow{}, err
+	}
+	return config.NewRoleWindow(role, window), nil
 }
 
 func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {

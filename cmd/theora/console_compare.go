@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -124,26 +123,24 @@ func (c *consoleControl) compareAdd(ctx context.Context, data []byte, s *store.S
 	if err != nil {
 		return nil, 400, err
 	}
-	for name, list := range lists {
-		entries := list.Entries()
-		for i, entry := range entries {
+	for _, list := range lists {
+		for _, entry := range list.Entries() {
 			if !containsAccount(cfg.Models.Shown, entry.Provider+":"+entry.Model) {
 				return nil, 400, errors.New("목록에 없는 모델입니다")
 			}
 			if err := checkDesignModel(entry, consoleRoleLists(cfg.Roles), cfg.Models); err != nil {
 				return nil, 400, err
 			}
-			if entry.ContextTokens == 0 {
-				entries[i].ContextTokens = designWindow(entry, consoleRoleLists(cfg.Roles), consoleSavedCatalog(cfg.Models, entry.Provider))
-			}
-		}
-		// Give each provider's entry its own window before role-list resolution.
-		plan.Arms[name], err = json.Marshal(entries)
-		if err != nil {
-			return nil, 500, err
 		}
 	}
-	catalog := func(config.Role) (map[string]map[string]int, error) { return nil, nil }
+	// Arm entries carry no window: each provider's saved capabilities decide it.
+	catalog := func(role config.Role) (map[string]map[string]int, error) {
+		catalogs := map[string]map[string]int{}
+		for _, entry := range role.Entries() {
+			catalogs[entry.Provider] = consoleSavedCatalog(cfg.Models, entry.Provider)
+		}
+		return catalogs, nil
+	}
 	code, err := addComparePlan(ctx, s, plan, data, cfg, io.Discard, c.wake, catalog, slog.Default())
 	if err != nil {
 		return nil, compareAddCode(code, err), err

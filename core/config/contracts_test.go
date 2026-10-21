@@ -26,28 +26,25 @@ func TestConfigParsing(t *testing.T) {
 }
 
 func TestContextWindow(t *testing.T) {
-	cases := []struct {
-		name, provider, model     string
-		configured, catalog, want int
-		source                    string
+	for _, tc := range []struct {
+		name, provider, model string
+		catalog, want         int
+		source                string
 	}{
-		{"config", "codex", "gpt-6.1-sol", 123, 872000, 123, "config"},
-		{"catalog", "codex", "gpt-6.1-sol", 0, 872000, 872000, "catalog"},
-		{"catalog-unknown", "codex", "new-model", 0, 456, 456, "catalog"},
-		{"gpt", "codex", "gpt-6.1-sol", 0, 0, 1050000, "table"},
-		{"grok", "xai", "grok-4.7", 0, 0, 500000, "table"},
-		{"opus", "claude", "claude-opus-4-6", 0, 0, 1000000, "table"},
-		{"opus-prefix", "claude", "claude-opus-future", 0, 0, 1000000, "table"},
-		{"negative-catalog", "codex", "gpt-6.1-sol", 0, -1, 1050000, "table"},
-		{"unknown", "codex", "new-model", 0, 0, 0, ""},
-		{"catalog-xai", "xai", "new-model", 0, 456, 456, "catalog"},
-		{"not-prefix", "claude", "not-claude-opus-4-6", 0, 0, 0, ""},
-		{"not-exact", "codex", "gpt-6.1-sol-extra", 0, 0, 0, ""},
-		{"negative-config", "codex", "gpt-6.1-sol", -1, 872000, 0, ""},
-	}
-	for _, tc := range cases {
+		{"catalog", "codex", "gpt-6.1-sol", 872000, 872000, "catalog"},
+		{"catalog-unknown", "codex", "new-model", 456, 456, "catalog"},
+		{"gpt", "codex", "gpt-6.1-sol", 0, 1050000, "table"},
+		{"grok", "xai", "grok-4.7", 0, 500000, "table"},
+		{"opus", "claude", "claude-opus-4-6", 0, 1000000, "table"},
+		{"opus-prefix", "claude", "claude-opus-future", 0, 1000000, "table"},
+		{"negative-catalog", "codex", "gpt-6.1-sol", -1, 1050000, "table"},
+		{"unknown", "codex", "new-model", 0, 0, ""},
+		{"catalog-xai", "xai", "new-model", 456, 456, "catalog"},
+		{"not-prefix", "claude", "not-claude-opus-4-6", 0, 0, ""},
+		{"not-exact", "codex", "gpt-6.1-sol-extra", 0, 0, ""},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
-			role := Role{Provider: tc.provider, Model: tc.model, ContextTokens: tc.configured}
+			role := Role{Provider: tc.provider, Model: tc.model}
 			got, source, err := ResolveContextTokens("reviewer", role, map[string]int{tc.model: tc.catalog})
 			if got != tc.want || source != tc.source || (err != nil) != (tc.want == 0) {
 				t.Fatalf("resolution = %d, %q, %v; want %d, %q", got, source, err, tc.want, tc.source)
@@ -55,7 +52,7 @@ func TestContextWindow(t *testing.T) {
 		})
 	}
 	path := filepath.Join(t.TempDir(), "theora.json")
-	data := `{"roles":{"reviewer":{"model":"unknown-model","context_tokens":0}}}`
+	data := `{"roles":{"reviewer":{"model":"new-model"}}}`
 	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -64,16 +61,28 @@ func TestContextWindow(t *testing.T) {
 		t.Fatalf("unknown model rejected at load: %v", err)
 	}
 	_, _, err = ResolveContextTokens("reviewer", cfg.Roles.Reviewer, nil)
-	if err == nil || err.Error() != "모델 unknown-model의 context_tokens를 roles.reviewer에 적어라" {
+	if err == nil || err.Error() != "모델 new-model의 창을 모른다. 사용 모델에서 창을 적어라 (roles.reviewer)" {
 		t.Fatalf("unknown model resolution error: %v", err)
 	}
-	cfg.Roles.Reviewer.ContextTokens = 1000
-	if err := Save(path, cfg); err != nil {
+	checkRoleWindowJSON(t)
+}
+
+func checkRoleWindowJSON(t *testing.T) {
+	window := NewRoleWindow(Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high", ServiceTier: "priority"}, 1050000)
+	data, err := json.Marshal(window)
+	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := Load(path)
-	if err != nil || got.Roles.Reviewer.ContextTokens != 1000 {
-		t.Fatalf("context_tokens round trip: %#v, %v", got, err)
+	if string(data) != `{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority","context_tokens":1050000}` {
+		t.Fatalf("role window JSON: %s", data)
+	}
+	var got RoleWindow
+	if err := json.Unmarshal(data, &got); err != nil || !reflect.DeepEqual(got, window) {
+		t.Fatalf("role window round trip: %#v, %v", got, err)
+	}
+	empty, err := json.Marshal(NewRoleWindow(Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}, 1050000))
+	if err != nil || string(empty) != `{"provider":"codex","model":"gpt-6.1-sol","effort":"high","context_tokens":1050000}` {
+		t.Fatalf("empty tier window JSON: %s, %v", empty, err)
 	}
 }
 
@@ -341,7 +350,7 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 		`{"roles":{"implementer":{"provider":""}}}`, `{"roles":{"reviewer":{"provider":null}}}`,
 		`{"limits":{"max_parallel_tasks":0}}`, `{"limits":{"max_attempts":-1}}`,
 		`{"limits":{"max_fix_rounds":0}}`, `{"limits":{"max_total_tokens":0}}`,
-		`{"roles":{"implementer":{"context_tokens":-1}}}`, `{"limits":{"no_progress_window":0}}`,
+		`{"limits":{"no_progress_window":0}}`,
 		`{"tools":{"run_timeout":"-1s"}}`, `{"limits":{"max_run_duration":"0s"}}`,
 		`{"limits":{"provider_backoff_initial":"0s"}}`, `{"limits":{"provider_backoff_max":"0s"}}`,
 		`{"limits":{"provider_backoff_initial":"31m"}}`,
@@ -418,7 +427,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "theora.json")
 	original := []byte(`{
- "roles": { "implementer": {"model":"custom", "context_tokens":450000} },
+ "roles": { "implementer": {"model":"custom"} },
  "limits": { "max_parallel_tasks":2, "max_attempts": 7, "max_run_duration": "37s" },
  "tools": { "run_allow": [["go", "test"]] },
  "models": { "shown": ["codex:custom"] }
