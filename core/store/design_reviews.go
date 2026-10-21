@@ -184,6 +184,22 @@ func (s *Store) FinishDesignReviewRegistration(ctx context.Context, chat, turn, 
 	return tx.Commit()
 }
 
+// designRegisteredRevision never guesses when a saved registration run is unreadable.
+func designRegisteredRevision(ctx context.Context, tx *sql.Tx, chat int64, goal string) (int64, error) {
+	var run, revision sql.NullInt64
+	err := tx.QueryRowContext(ctx, `SELECT d.registered_run,json_extract(r.result,'$.revision') FROM design_drafts d LEFT JOIN runs r ON r.id=d.registered_run WHERE d.chat_id=? AND d.id=?`, chat, goal).Scan(&run, &revision)
+	if err != nil {
+		return 0, err
+	}
+	if !run.Valid {
+		return 0, nil
+	}
+	if !revision.Valid || revision.Int64 <= 0 {
+		return 0, errors.New("registered design run has no valid revision")
+	}
+	return revision.Int64, nil
+}
+
 func registerDesignDraft(ctx context.Context, tx *sql.Tx, chat, run, revision int64, goal string, at time.Time) error {
 	var err error
 	var body, linked string
@@ -195,10 +211,16 @@ func registerDesignDraft(ctx context.Context, tx *sql.Tx, chat, run, revision in
 	if err != nil {
 		return err
 	}
+	if _, err = designRegisteredRevision(ctx, tx, chat, goal); err != nil {
+		return err
+	}
 	if err = writeDesignGoal(ctx, tx, []byte(body), linked); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE design_drafts SET goal_id=?,registered_at=?,registered_run=? WHERE chat_id=? AND id=?`, goal, timestamp(at), run, chat, goal); err != nil {
+		if strings.Contains(err.Error(), ErrDesignAlreadyRegistered.Error()) {
+			return ErrDesignAlreadyRegistered
+		}
 		return err
 	}
 	return nil
