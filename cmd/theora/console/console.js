@@ -859,7 +859,7 @@ function quotas() {
 function resetTables() {
  state.runningChip='';
  state.tableOrders={board:{sort:'',dir:'',filters:{goal:new Map()}},goals:{sort:'',dir:'',filters:{status:new Map()}},done:{sort:'',dir:'',filters:{goal:new Map()}}};
- T.resetOrders();
+ T.resetOrders(document);
 }
 resetTables();
 const boardScreen=()=>state.boardView==='goals'?'goals':'board';

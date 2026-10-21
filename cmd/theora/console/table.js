@@ -16,14 +16,14 @@ export const tables = {
  done:{name:'done',key:'done',label:'작업 이력',class:'task-table done-table',cols:['goal','id','task','attempt','commit','completed'],room:'task',saved:['goal','id','attempt','commit','completed'],sorts:{goal:'asc',task:'asc',attempt:'desc',completed:'desc'},filters:['goal'],defaultSort:'completed'},
  accounts:{name:'accounts',key:'accounts',label:'Provider 계정',class:'provider-table',dom:true,cols:['account','usage','detail','accountActions'],room:'usage',saved:['account','detail','accountActions'],sorts:{},filters:[]}
 };
-const arrows=new Map(),defs=new Map(),pageValues=new Map(),orders=new Map(),drawn=new WeakMap(),known=new Set();
+const arrows=new Map(),defs=new Map(),pageValues=new Map(),orders=new Map(),drawn=new WeakMap();
 // A table whose columns change keeps its widths on this page only.
 const pageStorage={getItem:key=>pageValues.get(key)??null,setItem:(key,value)=>pageValues.set(key,String(value))};
 export const tableDef=table=>typeof table==='string'?tables[table]??defs.get(table):table;
-const definitionOf=table=>tables[table.dataset.table]??defs.get(table.dataset.table);
+const definitionOf=table=>table.dataset.tableKey?defs.get(table.dataset.tableKey):tables[table.dataset.table];
 const columnOf=(def,key)=>def.columns?.[key]??columns[key];
 const firstDir=(def,key)=>def.sorts?.[key]==='desc'?'desc':'asc';
-export const tableKey=def=>def.name+'|'+def.cols.join(',');
+export const tableKey=def=>def.name+'|'+def.cols.map(encodeURIComponent).join(',')+(def.name==='markdown'?'|'+def.cols.map(key=>encodeURIComponent(columnOf(def,key).label)).join(','):'');
 export const columnCount=table=>tableDef(table).cols.length;
 export const storageKey=table=>{const def=tableDef(table);return def.memory==='page'?tableKey(def):'theora.table.'+def.key;};
 export function readWidths(table,storage) {
@@ -81,7 +81,7 @@ function columnHead(key,def,saved,order) {
 }
 export function tableCols(table) {
  const def=tableDef(table), saved=readWidths(def);
- return `<colgroup>${def.cols.map(key=>`<col data-col="${key}"${key===def.room?'':` width="${saved[key]??columnOf(def,key).width??columnOf(def,key).min}"}`}>`).join('')}</colgroup>`;
+ return `<colgroup>${def.cols.map(key=>`<col data-col="${key}"${key===def.room?'':` width="${saved[key]??columnOf(def,key).width??columnOf(def,key).min}"`}>`).join('')}</colgroup>`;
 }
 export function tableHead(table,order={}) {
  const def=tableDef(table), saved=readWidths(def);
@@ -95,10 +95,10 @@ export function columnFilter(options,selected,esc,check) {
  return options.map(([key,label,count],i)=>`<div id="column-option-${i}" class="menu-item${count?'':' zero'}" role="option" data-column-value="${esc(key)}" aria-selected="${selected.has(key)}" title="${esc(label)}"><span class="menu-check" aria-hidden="true">${selected.has(key)?check:''}</span><span class="menu-label" data-user>${esc(label)}</span><small>${count}</small></div>`).join('');
 }
 export function tableFrame(table,id,rows='',order={}) {
- const def=tableDef(table);
- defs.set(def.name,def);
- if(order.arrow)arrows.set(def.name,order.arrow);
- return `<div class="table-scroll" tabindex="0" role="region" aria-label="${def.label} 표 가로 스크롤"><table${id?` id="${id}"`:''} class="${def.class}" data-table="${def.name}">${tableCols(def)}<thead>${tableHead(def,order)}</thead><tbody>${rows}</tbody></table></div>`;
+ const def=tableDef(table), key=tableKey(def);
+ defs.set(key,def);
+ if(order.arrow)arrows.set(key,order.arrow);
+ return `<div class="table-scroll" tabindex="0" role="region" aria-label="${def.label} 표 가로 스크롤"><table${id?` id="${id}"`:''} class="${def.class}" data-table="${def.name}" data-table-key="${key}">${tableCols(def)}<thead>${tableHead(def,order)}</thead><tbody>${rows}</tbody></table></div>`;
 }
 // The default state, then the column's first direction, then the opposite, then the default order.
 export function nextOrder(order={},key,table) {
@@ -108,15 +108,9 @@ export function nextOrder(order={},key,table) {
 }
 const orderOf=def=>orders.get(tableKey(def))??{sort:'',dir:''};
 // Nothing is stored, so a reset returns every table to the order it was drawn in and its default mark.
-export function resetOrders() {
+export function resetOrders(root=globalThis.document) {
  orders.clear();
- for(const table of known){
-  if(table.isConnected===false){known.delete(table);continue;}
-  const def=definitionOf(table);
-  if(!def)continue;
-  drawHead(table,def,orderOf(def));
-  sortRows(table,def,orderOf(def));
- }
+ for(const table of root?.querySelectorAll('[data-table]')??[])applyOrder(table);
 }
 const tagOf=node=>String(node.tagName||node.tag||'').toLowerCase();
 const isRow=node=>tagOf(node)==='tr';
@@ -170,7 +164,6 @@ export function applyOrder(table) {
  if(!table || tagOf(table)!=='table' || table.isConnected===false)return;
  const def=definitionOf(table);
  if(!def?.dom)return;
- known.add(table);
  markDrawn(table);
  sortRows(table,def,orderOf(def));
  drawHead(table,def,orderOf(def));
@@ -196,7 +189,7 @@ function drawHead(table,def,order,focus=null) {
   head.setAttribute('aria-sort',mark);
   const button=head.querySelector('[data-sort]');
   if(!button)continue;
-  const chevron=mark==='none'?'':`<span class="chevron ${mark==='ascending'?'up':''}">${arrows.get(def.name)||''}</span>`;
+  const chevron=mark==='none'?'':`<span class="chevron ${mark==='ascending'?'up':''}">${arrows.get(tableKey(def))||''}</span>`;
   button.innerHTML=columnOf(def,column).label+chevron;
  }
  if(focus)table.querySelector(`[data-sort="${focus}"]`)?.focus({preventScroll:true});
@@ -205,7 +198,7 @@ const areaOf=table=>{const box=table.closest?.('.table-scroll');return Number(bo
 // One controller per document; it owns the live gesture, not the rendered handle.
 export function bindSizing(root,onEnd) {
  let active=null,suppress=false;
- const seen=new WeakSet(),view=root.defaultView??globalThis;
+ const seen=new WeakSet(),watched=new Set(),view=root.defaultView??globalThis;
  function fit(table) {
   const def=definitionOf(table), width=areaOf(table);
   if(!def || !(width>0))return;
@@ -222,15 +215,18 @@ export function bindSizing(root,onEnd) {
  if(content&&resize)resize.observe(content);
  // A table drawn outside the shared layout is ordered, fitted and watched when it first appears.
  function adopt() {
-  if(active)return;
+  const boxes=new Set();
   for(const table of root.querySelectorAll('[data-table]')) {
-   if(seen.has(table))continue;
-   seen.add(table);
-   if(definitionOf(table)?.dom)applyOrder(table);
-   fit(table);
+   if(!definitionOf(table))continue;
    const box=table.closest?.('.table-scroll');
-   if(box&&resize)resize.observe(box);
+   if(box)boxes.add(box);
+   if(active || seen.has(table))continue;
+   seen.add(table);
+   applyOrder(table);fit(table);
   }
+  if(!resize)return;
+  for(const box of watched)if(!boxes.has(box)){resize.unobserve(box);watched.delete(box);}
+  for(const box of boxes)if(!watched.has(box)){watched.add(box);resize.observe(box);}
  }
  const Watch=view.MutationObserver??globalThis.MutationObserver;
  if(Watch&&root.querySelectorAll)new Watch(adopt).observe(root.body??root,{subtree:true,childList:true});
@@ -269,7 +265,7 @@ export function bindSizing(root,onEnd) {
   // At the same area, keep confirmed widths or restore the gesture's starting widths.
   // Only an area change (or a failed storage write) fits the stored preferences again.
   if(drawn.get(a.table)?.area===areaOf(a.table))applyWidths(a.table,drawn.get(a.table).values);
-  layout();
+  adopt();layout();
   a.table.removeAttribute('data-sizing');
   if(a.pointer!==null && a.el.hasPointerCapture(a.pointer))a.el.releasePointerCapture(a.pointer);
   if(onEnd)onEnd();
@@ -298,7 +294,6 @@ export function bindSizing(root,onEnd) {
   if(!def?.dom)return;
   const order=nextOrder(orderOf(def),sort.dataset.sort,def);
   orders.set(tableKey(def),order);
-  known.add(table);
   markDrawn(table);sortRows(table,def,order);drawHead(table,def,order,sort.dataset.sort);
   event.preventDefault();event.stopPropagation?.();
  },true);

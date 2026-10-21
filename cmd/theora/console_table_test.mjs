@@ -2,17 +2,24 @@
 // No browser/layout sweep: widths are the controller's numbers, not measured pixels.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {setFlagsFromString} from 'node:v8';
+import {runInNewContext} from 'node:vm';
 const source=await readFile(new URL('./console/table.js',import.meta.url),'utf8');
 const T=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
 const dom=await import('./restart_dom.mjs');
 // Browser primitives the DOM fixture does not carry yet; keep them in this fixture.
 const proto=Object.getPrototypeOf(dom.document.createElement('div'));
+// col is a void element in HTML; otherwise the fixture nests a second table inside the first.
+const html=Object.getOwnPropertyDescriptor(proto,'innerHTML');
+Object.defineProperty(proto,'innerHTML',{get:html.get,set(value){html.set.call(this,value.replace(/<col\b[^>]*>/g,tag=>tag.replace(/\/?>$/,'/>')));}});
 Object.defineProperties(proto,{
  closest:{value:function closest(selector){for(let node=this;node;node=node.parent)if(node.matches?.(selector))return node;return null;}},
  setPointerCapture:{value(){this.capture=1;}},
  hasPointerCapture:{value(){return false;}},
  releasePointerCapture:{value(){}}
 });
+// Native ResizeObserver drops its reference to an element on unobserve.
+globalThis.ResizeObserver.prototype.unobserve=function(node){this.nodes=this.nodes.filter(n=>n!==node);};
 const values=new Map(),listeners=new Map(),tables=new Map();
 globalThis.localStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
 // One fake table per screen: every column of its colgroup plus a handle on each of its boundaries.
@@ -185,6 +192,7 @@ assert.ok(headRoot.querySelector('th[data-col="id"] [data-sort]').querySelector(
 assert.equal(headRoot.querySelector('th[data-col="task"] [data-sort]').querySelector('.chevron'),null,'an unsorted column shows no chevron');
 assert.equal(headRoot.querySelector('th[data-col="stage"]').getAttribute('aria-sort')??null,null);
 // A handle sits on each boundary between neighbouring columns; the last column has none.
+assert.doesNotMatch(T.tableCols('board'),/"}/,'rendered col width has a stray attribute after its value');
 headRoot.innerHTML=T.tableCols('board')+T.tableHead('board',empty);
 assert.deepEqual(headRoot.querySelectorAll('.column-size').map(n=>n.dataset.size),['id','task','goal','stage']);
 assert.deepEqual(headRoot.querySelectorAll('col').map(n=>[n.dataset.col,n.getAttribute('width')??null]),
@@ -272,10 +280,10 @@ const beforeAttempt=attemptWidth();
 dom.root.fire('keydown',{target:pageHandle,key:'ArrowRight',preventDefault(){}});
 dom.root.fire('keyup',{target:pageHandle,key:'ArrowRight',preventDefault(){}});
 assert.equal(attemptWidth(),beforeAttempt+10,'the page table boundary did not move');
-const kept=T.readWidths('sample').attempt;
+const kept=T.readWidths(pageDef).attempt;
 assert.equal(kept,beforeAttempt+10,'a page-memory width was not remembered');
-assert.equal(values.get(T.storageKey('sample')),undefined,'a page-memory width was written to localStorage');
-assert.match(T.storageKey('sample'),/^sample\|task,attempt,completed$/);
+assert.equal(values.get(T.storageKey(pageDef)),undefined,'a page-memory width was written to localStorage');
+assert.match(T.storageKey(pageDef),/^sample\|task,attempt,completed$/);
 draw(markup([...drawn,...rest]));
 assert.equal(attemptWidth(),kept,'the same column set lost its width');
 // A click right after a handle pointerup is consumed instead of sorting the table.
@@ -288,6 +296,77 @@ dom.root.fire('click',{target:sample().querySelector('[data-sort="attempt"]'),pr
 assert.equal(consumed,true,'the click after a handle pointerup was not consumed');
 assert.deepEqual(order(),['r1','r2','fixed','r3','r4'],'a handle drag changed the row order');
 assert.equal(mark('attempt'),'none');
+// Simultaneous dynamic configurations keep their own labels, boundary pair, order and page widths.
+function dynamicDef(name,keys,labels) {
+ return {name,key:name,label:name,class:'task-table',memory:'page',dom:true,cols:keys,room:keys[0],saved:keys.slice(1),
+  columns:Object.fromEntries(keys.map((key,n)=>[key,{label:labels[n],min:64,width:120}])),sorts:Object.fromEntries(keys.map(key=>[key,'asc']))};
+}
+function dynamicFrame(def,id) {
+ const rows=[['high',2],['low',1]].map(([label,value])=>`<tr data-row="${id}-${label}">${def.cols.map(key=>`<td data-col="${key}" data-sort-value="${value}">${value}</td>`).join('')}</tr>`).join('');
+ return T.tableFrame(def,id,rows);
+}
+function drawConfigs(configs) {
+ dom.root.innerHTML=configs.map(([def,id])=>dynamicFrame(def,id)).join('');
+ for(const box of dom.root.querySelectorAll('.table-scroll'))box.clientWidth=400;
+ watcher();
+}
+const colWidth=(table,key)=>Number(table.querySelector(`col[data-col="${key}"]`).getAttribute('width'));
+function resizeRight(table,key) {
+ const handle=table.querySelector(`[data-size="${key}"]`);
+ handle.closest('th').getBoundingClientRect=()=>({width:colWidth(table,key)});
+ dom.root.fire('keydown',{target:handle,key:'ArrowRight',preventDefault(){}});
+ dom.root.fire('keyup',{target:handle,key:'ArrowRight',preventDefault(){}});
+}
+const ab=dynamicDef('changing',['a','b'],['A','B']),ac=dynamicDef('changing',['a','c'],['A','C']);
+drawConfigs([[ab,'ab'],[ac,'ac']]);
+const config=id=>dom.document.getElementById(id),direction=(id,key)=>config(id).querySelector(`th[data-col="${key}"]`).getAttribute('aria-sort');
+assert.equal(config('ab').querySelector('[data-sort="b"]').textContent,'B');
+assert.equal(config('ac').querySelector('[data-sort="c"]').textContent,'C');
+click(config('ab'),'b');click(config('ac'),'c');click(config('ac'),'c');
+assert.deepEqual(rowsOf(config('ab')),['ab-low','ab-high']);assert.deepEqual(rowsOf(config('ac')),['ac-high','ac-low']);
+assert.equal(direction('ab','b'),'ascending');assert.equal(direction('ac','c'),'descending');
+for(const [id,key,def] of [['ab','b',ab],['ac','c',ac]]) {
+ const before=colWidth(config(id),'a'),pair=colWidth(config(id),key);
+ resizeRight(config(id),'a');
+ assert.equal(colWidth(config(id),'a'),before+10);assert.equal(colWidth(config(id),key),pair-10);
+ assert.deepEqual(T.readWidths(def),{[key]:pair-10});
+}
+drawConfigs([[ac,'ac'],[ab,'ab']]);
+assert.equal(colWidth(config('ab'),'b'),110);assert.equal(colWidth(config('ac'),'c'),110);
+assert.deepEqual(rowsOf(config('ab')),['ab-low','ab-high']);assert.equal(direction('ab','b'),'ascending');
+assert.deepEqual(rowsOf(config('ac')),['ac-high','ac-low']);assert.equal(direction('ac','c'),'descending');
+// Markdown column indices repeat: headings (including delimiter characters) distinguish configurations.
+const mdFirst=dynamicDef('markdown',['0','1'],['a,b','c']),mdSecond=dynamicDef('markdown',['0','1'],['a','b,c']);
+assert.notEqual(T.tableKey(mdFirst),T.tableKey(mdSecond));
+drawConfigs([[mdFirst,'md-first'],[mdSecond,'md-second']]);
+click(config('md-first'),'1');resizeRight(config('md-first'),'0');
+assert.equal(direction('md-second','1'),'none');assert.equal(colWidth(config('md-second'),'1'),120);
+assert.deepEqual(T.readWidths(mdSecond),{});
+drawConfigs([[mdSecond,'md-second'],[mdFirst,'md-first']]);
+assert.equal(config('md-first').querySelector('[data-sort="1"]').textContent,'c');
+assert.equal(config('md-second').querySelector('[data-sort="1"]').textContent,'b,c');
+assert.equal(colWidth(config('md-first'),'1'),110);assert.equal(colWidth(config('md-second'),'1'),120);
+assert.equal(direction('md-first','1'),'ascending');assert.equal(direction('md-second','1'),'none');
+assert.deepEqual(rowsOf(config('md-first')),['md-first-low','md-first-high']);
+assert.deepEqual(rowsOf(config('md-second')),['md-second-high','md-second-low']);
+// Replacing an accounts view must release its table subtree, not just hide it from reset.
+function drawAccounts() {
+ draw(T.tableFrame('accounts','', '<tr><td data-col="account">Account</td><td data-col="usage">0%</td><td data-col="detail">Ready</td><td data-col="accountActions">Edit</td></tr>'));
+ return new WeakRef(dom.root.querySelector('table'));
+}
+const discarded=Array.from({length:5},()=>drawAccounts()),currentAccount=drawAccounts();
+const resizeObserver=globalThis.ResizeObserver.all.at(-1);
+assert.deepEqual(resizeObserver.nodes,[dom.root.querySelector('.table-scroll')],'discarded scroll areas are still observed');
+// Collect in later event-loop jobs so WeakRef's same-job protection has expired.
+setFlagsFromString('--expose_gc');
+const collect=runInNewContext('gc');
+for(let n=0;n<3;n++){await new Promise(resolve=>setImmediate(resolve));collect();}
+assert.ok(discarded.every(ref=>ref.deref()===undefined),'discarded account tables are still strongly retained');
+assert.ok(currentAccount.deref(),'the connected account table disappeared');
+dom.root.innerHTML='';watcher();
+assert.deepEqual(resizeObserver.nodes,[],'the last removed scroll area is still observed');
+console.log('PASS dynamic configurations: simultaneous a/b and a/c keep their definitions, pairs, sort and page widths; Markdown headings distinguish repeated indices');
+console.log('PASS table lifetime: replaced account subtrees are collectible and only connected scroll areas remain observed');
 console.log('PASS table frame boundaries: each board and account boundary trades width with the column on its right by key and pointer in both directions, other columns and the total stay, the remaining-area column is not stored, a pair at its minimum stops the boundary, and a narrow area keeps minimums without overwriting stored widths; pointer/Esc cancellation restores scaled widths, Home/End obey pair minima and saved caps');
 console.log('PASS nextOrder: default → first direction → opposite → default for every column, done attempt/completed start descending, another column restarts at its first direction, and the default state marks the default column');
 console.log('PASS DOM order: numeric and text data-sort-value, drawn order for equal values, a colspan row keeps its place, the remembered order returns on a redraw, a cell-only change waits for applyOrder, resetOrders shows the drawn order, redraw restores aria-sort/chevron, and invalid or detached inputs do nothing');
