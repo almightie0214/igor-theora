@@ -732,9 +732,10 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-layout>aside,.design-layout>section{min-width:0;min-height:0;overflow-wrap:anywhere}
 .design-list{overflow:auto;border-right:1px solid var(--line)}
 #design-new{margin:12px}
-.design-chat{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;white-space:nowrap}
-.design-chat strong{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:500}
+.design-chat{display:flex;flex-wrap:wrap;align-items:center;align-content:center;gap:0 8px;min-height:36px;padding:0 12px;white-space:nowrap}
+.design-chat strong{min-width:0;flex:1 1 40%;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:500}
 .design-chat .badge{flex:none}
+.design-chat-badges{display:flex;flex:none;align-items:center;gap:8px}
 .design-chat small{flex:none;color:var(--muted);font-size:11px}
 .design-chat.active{color:var(--accent-text);background:var(--bg-sub)}
 .design-conversation,.design-draft{display:flex;flex-direction:column}
