@@ -53,22 +53,29 @@ type uicheckQuestion struct {
 // leave that screen's clean capture among the positives (rule 3).
 func uicheckQuestions() []uicheckQuestion {
 	return []uicheckQuestion{
-		// The header title is one clipped line on every screen, and the list cells
-		// truncate without an ellipsis once the columns narrow.
-		{ID: "clipped", Instructions: "Is any text cut off in the middle of a word or hidden without an ellipsis?", True: "Some text stops mid-word or is hidden with no ellipsis.", False: "Every text either fits or ends with an ellipsis.", Enabled: false, Threshold: 0.5, Variant: "#title{max-width:24px!important;text-overflow:clip!important}.task-table td,.task-table td button{text-overflow:clip!important}.task-table td{max-width:64px!important}"},
-		// The header is shared, so pulling its right block over the left one puts
-		// elements on top of each other on every screen.
-		{ID: "overlap", Instructions: "Does any element overlap or sit on top of another element?", True: "Elements overlap each other.", False: "No element covers another element.", Enabled: false, Threshold: 0.5, Variant: "#toolbar-right{margin-left:-140px!important}"},
-		{ID: "rows_uneven", Instructions: "Do the rows of a list have uneven height or vertically misaligned content?", True: "Row heights or the alignment inside rows differ from row to row.", False: "Every row has the same height and content alignment.", Screens: []string{"tasks", "task"}, Enabled: false, Threshold: 0.5, Variant: ".task-table tr,.task-table td{height:20px!important;min-height:0!important;padding-top:0!important;padding-bottom:0!important}"},
+		// The header title is a one-line clipped text on every screen, so capping it
+		// far below one glyph cuts it mid-word with no ellipsis; the list cells
+		// truncate the same way on the two list screens.
+		{ID: "clipped", Instructions: "Is any text cut off in the middle of a word or hidden without an ellipsis?", True: "Some text stops mid-word or is hidden with no ellipsis.", False: "Every text either fits or ends with an ellipsis.", Enabled: false, Threshold: 0.5, Variant: "#title{max-width:12px!important;text-overflow:clip!important}.task-table td,.task-table td button{text-overflow:clip!important}.task-table td{max-width:64px!important}"},
+		// The fixed sidebar is always rendered, so making it wider than the workspace
+		// offset makes it cover the header title and the content beneath on every
+		// screen, whatever the title length.
+		{ID: "overlap", Instructions: "Does any element overlap or sit on top of another element?", True: "Elements overlap each other.", False: "No element covers another element.", Enabled: false, Threshold: 0.5, Variant: "#sidebar{width:340px!important}"},
+		// Only the task rows shrink, so the status group rows keep their own height
+		// and the list shows rows of two heights on both list screens.
+		{ID: "rows_uneven", Instructions: "Do the rows of a list have uneven height or vertically misaligned content?", True: "Row heights or the alignment inside rows differ from row to row.", False: "Every row has the same height and content alignment.", Screens: []string{"tasks", "task"}, Enabled: false, Threshold: 0.5, Variant: ".task-table tr[data-task] td{height:14px!important;min-height:0!important;padding-top:0!important;padding-bottom:0!important}"},
 		// The board row badge and the detail panel's state tag are the two places a
 		// state appears, so on both screens the label text loses its size.
 		{ID: "status_no_label", Instructions: "Is any state shown only as a colored dot, without a text label?", True: "A colored dot carries a state with no text label.", False: "Every state has a text label next to any dot.", Screens: []string{"tasks", "task"}, Enabled: false, Threshold: 0.5, Variant: ".status-tag,.task-table .badge{font-size:0!important}"},
 		{ID: "side_stripe", Instructions: "Does a row, toast or notice have a colored stripe along its left or top edge?", True: "A colored stripe runs along one edge of a row, toast or notice.", False: "No row, toast or notice carries an edge stripe.", Screens: []string{"tasks", "task"}, Enabled: false, Threshold: 0.5, Variant: "tr[data-task]{border-left:3px solid var(--blocked)!important}"},
-		// The sidebar's and the toolbar's icons render on all four screens.
+		// The sidebar's and the toolbar's icons render on all four screens, and the
+		// replacement glyph is drawn into the same 16px box the icon occupied.
 		{ID: "emoji_icon", Instructions: "Is an emoji or symbol character used where an interface icon belongs?", True: "An emoji or symbol character stands in for an icon.", False: "All icons are drawn as plain interface icons.", Enabled: false, Threshold: 0.5, Variant: ".icon svg{display:none!important}.icon::before{content:'\U0001F642'!important}"},
-		// The header is shared, so wrapping it and capping its width pushes its
-		// right block below the left one on every screen.
-		{ID: "header_two_lines", Instructions: "Does the top header wrap onto two lines?", True: "The header wraps onto a second line.", False: "The header stays on one line.", Enabled: false, Threshold: 0.5, Variant: "#filters{flex-wrap:wrap!important;max-width:360px!important}"},
+		// The header's two blocks are both always rendered, and stacking them as
+		// blocks puts the right block on a second line on every screen. The wrap
+		// only allows a second line, so it is not enough: with a short title and the
+		// folding fitToolbar() does, the blocks would still fit on one line.
+		{ID: "header_two_lines", Instructions: "Does the top header wrap onto two lines?", True: "The header wraps onto a second line.", False: "The header stays on one line.", Enabled: false, Threshold: 0.5, Variant: "#filters{display:block!important}"},
 		{ID: "selected_row_unclear", Instructions: "Does the selected row look the same as the other rows?", True: "The selected row cannot be told apart from the others.", False: "The selected row is clearly distinct.", Screens: []string{"task"}, Enabled: false, Threshold: 0.5, Variant: "tr.selected,tr[data-task].selected{background:transparent!important;outline:0!important}"},
 	}
 }
