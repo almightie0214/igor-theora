@@ -3,8 +3,11 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -18,6 +21,7 @@ func TestUsageQueries(t *testing.T) {
 		{"StoreModelUsage", checkStoreModelUsage},
 		{"UsageHidesIdleBriefGoal", checkUsageHidesIdleBriefGoal},
 		{"UsageAttributesLaneTokens", checkUsageAttributesLaneTokens},
+		{"StoreCacheStats", checkStoreCacheStats},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -175,6 +179,123 @@ func checkUsageAttributesLaneTokens(t *testing.T) {
 	wantUsageRows(t, s, "", []UsageRow{{ID: "g", Runs: 1, Failed: 1, Input: 60, Cached: 34, Output: 10}, {ID: "idle"}})
 	wantUsageRows(t, s, "g", []UsageRow{{ID: "a", Runs: 1, Failed: 1, Input: 60, Cached: 34, Output: 10}, {ID: "b"}, {ID: "goal-review"}})
 	wantUsageRows(t, s, LanesGoal, []UsageRow{{ID: LanesTask}})
+}
+
+func checkStoreCacheStats(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cache.sqlite3")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	day := func(offset int) time.Time { return time.Date(2026, 10, 8+offset, 0, 0, 0, 0, time.UTC) }
+	if report, err := s.CacheStats(ctx, day(-1)); err != nil || len(report.Rows) != 0 || !report.Since.IsZero() {
+		t.Fatalf("empty cache: %+v %v", report, err)
+	}
+	seedCacheRuns(t, s, ctx, day)
+	want := []CacheRow{
+		{ID: "claude/1h", Counts: map[string]int64{"follows": 7, "prefix": 1, "target": 1, "gap_5_60": 1, "gap_60": 1, "hit_5_60": 1, "hit_60": 1}},
+		{ID: "claude/5m", Counts: map[string]int64{"follows": 1, "unknown": 1}},
+	}
+	checkCacheReport(t, s, ctx, day(0), day(0), want)
+	// Only the period's runs are summed, but the aggregation start stays the
+	// earliest recorded run start.
+	checkCacheReport(t, s, ctx, day(3), day(0), want[1:])
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := s.CacheStats(canceled, day(0)); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	// Reopening keeps the accumulated rows and leaves the trigger in place.
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	checkCacheReport(t, s, ctx, day(0), day(0), want)
+	t.Run("rebuilt runs keep cache", func(t *testing.T) { checkCacheAcrossRunsRebuild(t, ctx) })
+}
+
+// checkCacheAcrossRunsRebuild proves a rebuilt runs table keeps the cache
+// column and the trigger accumulates on the rebuilt rows afterwards.
+func checkCacheAcrossRunsRebuild(t *testing.T, ctx context.Context) {
+	path := filepath.Join(t.TempDir(), "cache.sqlite3")
+	s := runsStoreWithDefinition(t, path, "native", strings.Replace(schema, ",'release'", "", 1))
+	ref := addTasks(t, s)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// This open rebuilds the runs table for the missing stage, so the column and
+	// the trigger must both come back with it.
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	at := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
+	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(ctx, id, "model_response", cachePayload("prefix", "1h"), at); err != nil {
+		t.Fatal(err)
+	}
+	checkCacheReport(t, s, ctx, at, at, []CacheRow{{ID: "claude/1h", Counts: map[string]int64{"follows": 1, "prefix": 1}}})
+	if err := s.AppendEvent(ctx, id, "model_response", cachePayload("target", "1h"), at); err != nil {
+		t.Fatal(err)
+	}
+	checkCacheReport(t, s, ctx, at, at, []CacheRow{{ID: "claude/1h", Counts: map[string]int64{"follows": 2, "prefix": 1, "target": 1}}})
+}
+
+func checkCacheReport(t *testing.T, s *Store, ctx context.Context, since, start time.Time, want []CacheRow) {
+	report, err := s.CacheStats(ctx, since)
+	if err != nil || !report.Since.Equal(start) || !reflect.DeepEqual(report.Rows, want) {
+		t.Fatalf("cache rows since %v: %+v %v", since, report, err)
+	}
+}
+
+// seedCacheRuns records one response per run, plus four in a single run. The
+// trigger accumulates into the run row that just received the event.
+func seedCacheRuns(t *testing.T, s *Store, ctx context.Context, day func(int) time.Time) {
+	ref := addTasks(t, s)
+	for index, sample := range []struct {
+		at      time.Time
+		payload string
+	}{
+		{day(0), cachePayload("prefix", "1h")},
+		{day(1), cachePayload("hit_5_60", "1h")},
+		{day(2), cachePayload("", "1h")},
+		{day(3), cachePayload("unknown", "5m")},
+		{day(4), `{"Provider":"codex","Model":"m"}`},
+	} {
+		startCacheRun(t, s, ctx, ref, index+1, sample.at, sample.payload)
+	}
+	second, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 9, Stage: "implement", StartedAt: day(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, result := range []string{"gap_5_60", "gap_60", "target", "hit_60"} {
+		if err := s.AppendEvent(ctx, second, "model_response", cachePayload(result, "1h"), day(1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func cachePayload(result, ttl string) string {
+	return fmt.Sprintf(`{"Provider":"claude","Model":"m","Cache":{"Result":%q,"GapSeconds":30,"TTL":%q}}`, result, ttl)
+}
+
+func startCacheRun(t *testing.T, s *Store, ctx context.Context, ref graph.TaskRef, round int, at time.Time, payload string) {
+	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: round, Stage: "implement", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(ctx, id, "model_response", payload, at); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func wantUsageRows(t *testing.T, s *Store, goal string, want []UsageRow) {

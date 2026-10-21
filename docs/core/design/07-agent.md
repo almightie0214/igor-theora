@@ -12,7 +12,7 @@
 
 1. 계약과 tool·skill 사본을 준비하고(§12.1), 새 대화이면 packet과 Spec.Images를 첫 user message에만 둔다. 이어 가는 대화이면 기존 Items 뒤에 현재 round 메시지와 RoundImages를 붙인다. 마지막 본 응답의 provider·model·input은 Result.Last에 남긴다.
 2. 남은 토큰·시간을 검사하고 필요하면 compaction한다. 준비된 instructions와 전체 Items로 provider를 호출한다. provider의 서버 측 대화 저장에 의존하지 않는 stateless 요청이다.
-3. 요청·응답·사용량을 events에 기록하고 응답 Items를 대화에 붙인다. Sink 저장 오류는 `internal_error`로 run을 끝낸다. 기록되지 않은 성공을 전제로 다음 동작을 하지 않기 위해서다.
+3. 요청·응답·사용량을 events에 기록하고 응답 Items를 대화에 붙인다. Sink 저장 오류는 `internal_error`로 run을 끝낸다. 기록되지 않은 성공을 전제로 다음 동작을 하지 않기 위해서다. 같은 run의 직전 응답이 있고 그 Input이 4,096 이상이며 두 응답의 CacheTTL이 같을 때만 캐시 연속성을 판정해 이번 model_response에 `Cache: {"Result","GapSeconds","TTL"}`를 더한다. run의 첫 응답, 이어 간 run의 첫 응답, 직전 Input이 4,096 미만인 응답, 직전과 CacheTTL이 다른 응답은 판정하지 않고 키도 없다. 간격은 직전 요청을 보낸 시각부터 이번 요청을 보낸 시각까지며 캐시 유지 시간은 요청 시작부터 잰다. 이번 CachedInput이 직전 Input의 절반 미만이면 끊김이고 이유는 이 순서로 처음 맞는 하나다: `prefix`(이번 요청의 Instructions·Tools가 직전과 다르거나, 요청 기록의 Keep이 직전 요청 Items 수보다 작음), `target`(provider·model·account 중 하나라도 다름), `gap_60`(60분 이상), `gap_5_60`(5분 이상), `unknown`. 끊김이 아니면 5분 이상 60분 미만은 `hit_5_60`, 60분 이상은 `hit_60`, 그 밖은 빈 Result다.
 4. 응답의 function_call을 응답에 나온 순서대로 하나씩 실행하고 호출·결과를 기록한다. 독립 호출도 한 응답에 묶을 수 있지만 tool을 병렬 실행하지 않는다.
 5. 역할의 종료 tool이 검증을 통과하면 끝낸다. 일반 tool 오류·종료 인자 오류는 tool 결과로 돌려주고 계속한다. implementer의 submit 범위 보완 안내와 lane 합류 안내도 비종료이며, 이 경우 응답의 남은 호출은 실행하지 않고 다음 모델 응답을 받는다.
 6. 성공한 쓰기의 규칙 알림을 모아 다음 요청 전에 넣고, 무진전·예산을 검사한 뒤 반복한다.

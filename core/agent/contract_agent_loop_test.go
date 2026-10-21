@@ -27,6 +27,7 @@ func TestAgentLoop(t *testing.T) {
 		{"join errors", checkJoinErrors},
 		{"close before temp removal", checkCloseBeforeTempRemoval},
 		{"lane summary bounds", checkLaneSummaryBounds},
+		{"cache records", checkCacheRecord},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -211,6 +212,118 @@ func checkCloseBeforeTempRemoval(t *testing.T) {
 			}
 		})
 	}
+}
+
+func checkCacheRecord(t *testing.T) {
+	for _, tc := range []struct {
+		name, primeTTL, secondTTL string
+		primeModel, secondModel   string
+		primeInput, cached        int
+		gap                       time.Duration
+		want                      *cacheRecord
+	}{
+		{"break unknown", "1h", "1h", "m", "m", 5000, 10, time.Minute, &cacheRecord{Result: "unknown", GapSeconds: 60, TTL: "1h"}},
+		{"break inside five minutes", "1h", "1h", "m", "m", 5000, 0, 0, &cacheRecord{Result: "unknown", TTL: "1h"}},
+		{"break five to sixty minutes", "1h", "1h", "m", "m", 5000, 0, 10 * time.Minute, &cacheRecord{Result: "gap_5_60", GapSeconds: 600, TTL: "1h"}},
+		{"break after sixty minutes", "1h", "1h", "m", "m", 5000, 0, 61 * time.Minute, &cacheRecord{Result: "gap_60", GapSeconds: 3660, TTL: "1h"}},
+		{"break on target change", "1h", "1h", "m", "n", 5000, 0, time.Minute, &cacheRecord{Result: "target", GapSeconds: 60, TTL: "1h"}},
+		{"hit five to sixty minutes", "1h", "1h", "m", "m", 5000, 4999, 10 * time.Minute, &cacheRecord{Result: "hit_5_60", GapSeconds: 600, TTL: "1h"}},
+		{"hit after sixty minutes", "1h", "1h", "m", "m", 5000, 4999, 61 * time.Minute, &cacheRecord{Result: "hit_60", GapSeconds: 3660, TTL: "1h"}},
+		{"hit inside five minutes", "1h", "1h", "m", "m", 5000, 4999, time.Minute, &cacheRecord{GapSeconds: 60, TTL: "1h"}},
+		{"small previous input", "1h", "1h", "m", "m", 4095, 0, 10 * time.Minute, nil},
+		{"changed cache time", "1h", "5m", "m", "m", 5000, 0, time.Minute, nil},
+		{"absent cache time", "", "", "m", "m", 5000, 0, time.Minute, &cacheRecord{Result: "unknown", GapSeconds: 60}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p := testSpec(t, response(call("list_dir", `{"path":"."}`)), response(roleEnd("implementer")))
+			clock := s.Clock.(*fixedClock)
+			s.Provider = cacheProvider(t, p, clock, tc.primeInput, tc.primeTTL, tc.secondTTL, tc.primeModel, tc.secondModel, tc.cached, tc.gap)
+			var payloads []json.RawMessage
+			s.Sink = func(kind string, data json.RawMessage) error {
+				if kind == ModelResponse {
+					payloads = append(payloads, append(json.RawMessage(nil), data...))
+				}
+				return nil
+			}
+			if _, err := Run(t.Context(), s); err != nil {
+				t.Fatal(err)
+			}
+			if len(payloads) != 2 {
+				t.Fatalf("responses=%d", len(payloads))
+			}
+			var first struct{ Cache *cacheRecord }
+			if err := json.Unmarshal(payloads[0], &first); err != nil || first.Cache != nil {
+				t.Fatalf("first response judged: %s %v", payloads[0], err)
+			}
+			var second struct {
+				Cache  *cacheRecord
+				Usage  codex.Usage
+				Items  []codex.Item
+				Status string
+			}
+			if err := json.Unmarshal(payloads[1], &second); err != nil {
+				t.Fatal(err)
+			}
+			// The judgment is added beside the response, never in place of it.
+			if !reflect.DeepEqual(second.Cache, tc.want) || second.Usage.CachedInput != tc.cached ||
+				second.Status != "completed" || len(second.Items) != 1 || second.Items[0].Name != "submit" {
+				t.Fatalf("cache=%+v response=%+v; want %+v", second.Cache, second, tc.want)
+			}
+		})
+	}
+	t.Run("prefix reasons", func(t *testing.T) {
+		packet := codex.Item{Kind: "message", Role: "user", Text: "packet"}
+		answer := codex.Item{Kind: "message", Role: "assistant", Text: "answer"}
+		base := codex.Request{Instructions: "contract", Tools: []codex.ToolSpec{{Name: "read_file"}}, Items: []codex.Item{packet, answer}}
+		at := time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC)
+		prev := cacheNext(base, at, codex.Response{Provider: "claude", Model: "m", Account: "a", CacheTTL: "1h", Usage: codex.Usage{Input: 5000}})
+		log := &requestLog{}
+		if _, err := log.payload(base, AssembleRequests); err != nil {
+			t.Fatal(err)
+		}
+		for _, changed := range []codex.Request{
+			{Instructions: "amended", Tools: base.Tools, Items: base.Items},
+			{Instructions: "contract", Tools: []codex.ToolSpec{{Name: "edit_file"}}, Items: base.Items},
+			{Instructions: "contract", Tools: base.Tools, Items: []codex.Item{packet, {Kind: "message", Role: "assistant", Text: "other"}}},
+		} {
+			// The loop emits each request record before the call and hands its Keep
+			// to the judgment, so the same log produces this request's count.
+			data, err := log.payload(changed, AssembleRequests)
+			if err != nil {
+				t.Fatal(err)
+			}
+			record, judged := prev.judge(changed, requestKeep(data), at.Add(time.Minute), codex.Response{Provider: "claude", Model: "m", Account: "a", CacheTTL: "1h"})
+			if !judged || record.Result != "prefix" {
+				t.Fatalf("changed prefix: record=%+v judged=%v", record, judged)
+			}
+		}
+		record, judged := prev.judge(base, nil, at.Add(time.Minute), codex.Response{Provider: "claude", Model: "m", Account: "a", CacheTTL: "1h"})
+		if !judged || record.Result != "unknown" {
+			t.Fatalf("unchanged prefix: %+v %v", record, judged)
+		}
+	})
+}
+
+// cacheProvider answers the priming request with a cacheable input and the next
+// one with the case's cache use, target and applied cache time.
+func cacheProvider(t *testing.T, p *queuedProvider, clock *fixedClock, primeInput int, primeTTL, secondTTL, primeModel, secondModel string, cached int, gap time.Duration) Provider {
+	calls := 0
+	return measuredProvider(func(req codex.Request) codex.Response {
+		calls++
+		r, err := p.Complete(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if calls == 1 {
+			r.Provider, r.Model, r.Account, r.CacheTTL = "claude", primeModel, "a", primeTTL
+			r.Usage = codex.Usage{Input: primeInput, CachedInput: primeInput}
+			clock.advance(gap)
+			return r
+		}
+		r.Provider, r.Model, r.Account, r.CacheTTL = "claude", secondModel, "a", secondTTL
+		r.Usage = codex.Usage{Input: primeInput, CachedInput: cached}
+		return r
+	})
 }
 
 func checkLaneSummaryBounds(t *testing.T) {
