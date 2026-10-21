@@ -524,6 +524,8 @@ func uicheckSplit(sample *uicheckSamples) string {
 }
 
 // uicheckCapture runs one headless browser against a captured URL (rule 1).
+// The console keeps an EventSource open, so --virtual-time-budget never runs
+// out; --timeout bounds the wait instead.
 func uicheckCapture(ctx context.Context, browser, url, png string, width, height int) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
@@ -534,7 +536,7 @@ func uicheckCapture(ctx context.Context, browser, url, png string, width, height
 	defer os.RemoveAll(profile)
 	cmd := exec.CommandContext(ctx, browser, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
 		"--user-data-dir="+profile, "--window-size="+strconv.Itoa(width)+","+strconv.Itoa(height),
-		"--virtual-time-budget=3000", "--screenshot="+png, url)
+		"--timeout=3000", "--screenshot="+png, url)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%s: %w: %s", filepath.Base(browser), err, strings.TrimSpace(string(output)))
 	}

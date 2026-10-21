@@ -58,6 +58,7 @@ class Node {
  querySelectorAll(selector){return selector==='[data-quota]'?this.children.filter(n=>n.dataset.quota):[];}
  closest(selector){
   if(selector==='[data-quota]'&&this.dataset.quota)return this;
+  if(selector.split(',').includes('#'+this.id))return this;
   if((selector==='a'||selector==='a[href]')&&this.tag==='a')return this;
   return this.parent?.closest(selector)||null;
  }
@@ -205,3 +206,9 @@ apiRows[0]={...apiRows[0],provider:'claude',key:'claude',credits:'',error:''};aw
 assert.equal(state.quotaPending,0,'Claude key-only wait must finish immediately');
 for(const render of [V.quotaCells,q=>V.quotaDetails(q,'claude')]){const html=render(apiRows[0]);assert.match(html,/API 크레딧/);assert.doesNotMatch(html,/관측|quota unavailable/);}
 console.log('PASS key quotas: Coral-only wait/reopen dedup, balances unchanged in both views, last good balance plus query error/time, Claude key-only immediate completion');
+// Clicking outside the open panel closes it; clicks inside keep it open.
+nodes.set('inbox',Object.assign(new Node('inbox'),{hidden:true}));
+vm.runInContext(section("document.addEventListener('click',event=>{\n if(!$('inbox')",'const phoneWidth').replace("('click'","('outside'"),context);
+await toggle(true);document.dispatch('outside',{target:list().children[0]});assert.ok(menu().open);
+document.dispatch('outside',{target:new Node('elsewhere')});assert.ok(!menu().open);
+console.log('PASS outside click closes the quota panel, inside click keeps it open');
