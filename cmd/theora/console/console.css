@@ -453,18 +453,27 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .shown-menu .menu-note{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* The count keeps its own width right of the provider note, so a long note ellipsizes instead of squeezing it (§5.10). */
 .shown-menu .menu-head>small:last-child{flex:none}
-.shown-check{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
-.shown-check input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--accent-fill)}
-/* A model a role already uses cannot be picked away, so its box dims and the row says why (§5.10). */
-.shown-check input:disabled{opacity:.4}
+.shown-check{position:relative;display:flex;align-items:center;gap:8px;flex:1;min-width:0}
+/* The real checkbox sits over the cell it drives, so the row still toggles by mouse and keyboard. */
+.shown-check input{position:absolute;left:0;top:50%;translate:0 -50%;width:16px;height:16px;margin:0;opacity:0}
 .shown-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.shown-used{flex:none;font-size:12px;color:var(--muted)}
+/* The reason a row cannot be picked sits at the right, muted, as the shared list does (§5.10). */
+.shown-used{margin-left:auto;flex:none;font-size:12px;color:var(--muted)}
+/* A model a role already uses cannot be picked away, so its cell dims and the row says why (§5.10). */
+.shown-check input:disabled+.menu-check{opacity:.4}
 .menu-empty{margin:8px;font-size:12px;color:var(--muted)}
-.menu-item:hover,.menu-item:focus,.menu-item.active{background:var(--bg-hover)}
+/* The arrows focus the row's own control, so the active row lights up through :focus-within (§5.10). */
+.menu-item:hover,.menu-item:focus,.menu-item:focus-within,.menu-item.active{background:var(--bg-hover)}
 .menu-item[aria-selected=true]{color:var(--accent-text);font-weight:600}
 .menu-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .menu-item>small{color:var(--text-sub);font-variant-numeric:tabular-nums}
 .menu-check{display:inline-flex;flex:none;align-items:center;justify-content:center;width:16px;height:16px;border-radius:var(--r-sm)}
+/* The used-model rows wear the shared multi-select cell: the real checkbox keeps its meaning, stays
+   clickable and focusable, and the cell beside it draws --line-strong, --accent-fill and --on-accent (§5.10). */
+.shown-check .menu-check{border:1px solid var(--line-strong);background:var(--bg)}
+.shown-check input:checked+.menu-check{border-color:var(--accent-fill);background:var(--accent-fill)}
+.shown-check input:checked+.menu-check::before{content:'';width:4px;height:7px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.shown-check input:focus-visible+.menu-check{outline:2px solid var(--accent-ring);outline-offset:2px}
 [aria-multiselectable=true] .menu-check{border:1px solid var(--line-strong)}
 [aria-multiselectable=true] [aria-selected=true]>.menu-check{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--on-accent)}
 [aria-multiselectable=true] [aria-disabled=true]>.menu-check{opacity:.4}

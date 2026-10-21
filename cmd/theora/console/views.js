@@ -724,7 +724,7 @@ export function shownModelsCard(models,shown,roles,windowEdits={},saved={},newMo
    const value=edit===undefined?savedWindow:edit;
    const field=status?.ok && !m.capability_lookup_failed && Number(m.provider_tokens||0)===0 && checked
     ?`<label class="shown-window"><input type="number" min="0" data-window="${esc(key)}" aria-label="${esc(m.id)} 컨텍스트 창 (토큰)" value="${value>0?value:''}" placeholder="${m.context_tokens>0?m.context_tokens:''}"><small>창</small></label>`:'';
-   return `<div class="menu-item" data-shown-id="${esc(m.id)}"><label class="shown-check" title="${used?'역할에 설정됨':''}"><input type="checkbox" data-shown="${esc(key)}" ${checked?'checked':''} ${used?'disabled':''}><span class="shown-name" title="${esc(m.id)}">${esc(m.id)}</span>${newModels.has(key)?'<span class="badge">새 모델</span>':''}${used?'<small class="shown-used">사용 중</small>':''}</label>${field}</div>`;
+   return `<div class="menu-item" data-shown-id="${esc(m.id)}"><label class="shown-check" title="${used?'역할에 설정됨':''}"><input type="checkbox" data-shown="${esc(key)}" ${checked?'checked':''} ${used?'disabled':''}><span class="menu-check" aria-hidden="true"></span><span class="shown-name" title="${esc(m.id)}">${esc(m.id)}</span>${newModels.has(key)?'<span class="badge">새 모델</span>':''}${used?'<small class="shown-used">사용 중</small>':''}</label>${field}</div>`;
   }).join('');
   return `<div class="shown-group" role="group" aria-label="${providerName(provider)}"><div class="menu-head"><strong>${providerName(provider)}</strong><small class="menu-note" title="${esc(status?.error||'')}">${note}</small><small>${picked} / ${items.length}</small></div>${rows}</div>`;
  }).join('');

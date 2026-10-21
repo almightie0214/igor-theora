@@ -1326,8 +1326,9 @@ function paintShownModels() {
  if(state.dragging){state.modelsPaint=true;return;}
  const card=$('shown-models');
  if(!card)return;
- // The open panel, the typed search and the focused control survive a repaint; a typed window lives in windowEdits.
- const open=!card.querySelector('.shown-menu').hidden, search=card.querySelector('[data-shown-search]')?.value||'', focus=document.activeElement;
+ // The open panel, the typed search with its caret, and the focused control survive a repaint; a typed window lives in windowEdits.
+ const typed=card.querySelector('[data-shown-search]'), open=!card.querySelector('.shown-menu').hidden, focus=document.activeElement;
+ const search=typed?.value||'', caret=focus===typed?[typed.selectionStart,typed.selectionEnd,typed.selectionDirection]:null;
  const selector=card.contains(focus)?(focus.matches('[data-shown-search]')?'[data-shown-search]':focus.dataset.shown?`[data-shown="${CSS.escape(focus.dataset.shown)}"]`:focus.dataset.window?`[data-window="${CSS.escape(focus.dataset.window)}"]`:focus.dataset.action?`[data-action="${focus.dataset.action}"]`:'.shown-toggle'):focus===document.body?state.shownFocus||'':'';
  card.outerHTML=V.shownModelsCard(state.settings.models,state.settings.models_shown||[],readRoles(),Object.fromEntries(state.windowEdits),state.settings.savedModels,state.newModels,state.modelsBusy);
  paintSaveMarks();
@@ -1338,6 +1339,9 @@ function paintShownModels() {
  const target=selector?next.querySelector(selector):null;
  state.shownFocus=target&&target.disabled?selector:'';
  if(target&&!target.disabled)target.focus();
+ // A repaint keeps the whole caret, not only the text: someone editing mid-word resumes there (§5.7).
+ const nextTyped=next.querySelector('[data-shown-search]');
+ if(caret&&nextTyped)nextTyped.setSelectionRange(caret[0],caret[1],caret[2]);
 }
 function fillModelChoices() {
  if(state.dragging){state.modelsPaint=true;return;}

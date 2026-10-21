@@ -33,7 +33,12 @@ Object.defineProperties(proto,{
  outerHTML:{set(text){const box=document.createElement('div');box.innerHTML=text;for(const n of [...box.children])this.before(n);this.remove();}},
  disabled:{get(){return this.hasAttribute('disabled');},set(on){on?this.setAttribute('disabled',''):this.removeAttribute('disabled');}},
  checked:{get(){return this.hasAttribute('checked');},set(on){on?this.setAttribute('checked',''):this.removeAttribute('checked');}},
- validity:{get(){const n=Number(this.value),min=Number(this.getAttribute('min')??-Infinity),max=Number(this.getAttribute('max')??Infinity);return {badInput:this.badInput===true,valid:this.badInput!==true&&(!this.required||this.value!=='')&&Number.isFinite(n)&&n>=min&&n<=max&&Number.isInteger(n)};}}
+ validity:{get(){const n=Number(this.value),min=Number(this.getAttribute('min')??-Infinity),max=Number(this.getAttribute('max')??Infinity);return {badInput:this.badInput===true,valid:this.badInput!==true&&(!this.required||this.value!=='')&&Number.isFinite(n)&&n>=min&&n<=max&&Number.isInteger(n)};}},
+ // A browser keeps a caret inside a text field; the shown list must not lose it across a repaint.
+ selectionStart:{get(){return this.caretStart??0;},set(v){this.caretStart=v;this.caretEnd=v;}},
+ selectionEnd:{get(){return this.caretEnd??0;},set(v){this.caretEnd=v;}},
+ selectionDirection:{get(){return this.caretDirection??'none';}},
+ setSelectionRange:{value(start,end=start,direction='none'){this.caretStart=start;this.caretEnd=end;this.caretDirection=direction;}}
 });
 proto.matches=function(selector){return selector.split(',').some(part=>{
  const s=part.trim(),chain=s.split(/\s+/);if(chain.length>1){const last=chain.pop();return this.matches(last)&&!!this.parent?.closest(chain.join(' '));}
@@ -573,8 +578,6 @@ box.innerHTML=V.shownModelsCard({},[],{});assert.match(box.textContent,/목록 �
  const menuOf=root=>root.querySelector('[data-shown-search]').parent, searchOf=root=>root.querySelector('[data-shown-search]');
  const hiddenAbove=node=>{for(let n=node;n;n=n.parentElement)if(n.hidden)return true;return false;};
  const shownKeys=root=>[...menuOf(root).querySelectorAll('[data-shown]')].filter(box=>!hiddenAbove(box)).map(box=>box.dataset.shown);
- const providerOf=box=>box.closest('[aria-label]').getAttribute('aria-label');
- const shownProviders=root=>[...new Set([...menuOf(root).querySelectorAll('[data-shown]')].filter(box=>!hiddenAbove(box)).map(providerOf))];
  const groupLabels=root=>menuOf(root).querySelectorAll('[role=group][aria-label]').filter(group=>!group.hidden).map(group=>group.getAttribute('aria-label'));
  const emptyNote=root=>[...menuOf(root).querySelectorAll('*')].find(node=>!node.children.length && node.textContent==='일치하는 모델 없음' && !hiddenAbove(node))||null;
  const typeIn=async(root,text)=>{const field=searchOf(root);field.focus();field.value=text;dispatch('input',{target:field});await flush();};
@@ -590,11 +593,11 @@ box.innerHTML=V.shownModelsCard({},[],{});assert.match(box.textContent,/목록 �
  assert.deepEqual(groupLabels(box),['Codex','Claude','xAI','Coral'],'an empty search hides no group, so a provider still loading shows its note');
  await typeIn(box,'OTH');
  assert.deepEqual(shownKeys(box),['codex:other'],'the search ignores letter case and keeps partial matches only');
- assert.deepEqual(shownProviders(box),['Codex'],'a group without a match hides');
+ assert.deepEqual(groupLabels(box),['Codex'],'a provider group the search empties hides with its head');
  await typeIn(box,'nope');
  assert.deepEqual(shownKeys(box),[]);
  assert.ok(emptyNote(box),'a list with no match says so');
- assert.deepEqual(shownProviders(box),[],'every group without a match hides');
+ assert.deepEqual(groupLabels(box),[],'every provider group hides when no row matches');
  await typeIn(box,'');
  assert.equal(emptyNote(box),null,'clearing the search restores the whole list');
  assert.deepEqual(shownKeys(box),['codex:sol','codex:extra','codex:other']);
@@ -607,24 +610,29 @@ box.innerHTML=V.shownModelsCard({},[],{});assert.match(box.textContent,/목록 �
  const hiddenAbove=node=>{for(let n=node;n;n=n.parentElement)if(n.hidden)return true;return false;};
  const shownKeys=()=>[...menu().querySelectorAll('[data-shown]')].filter(box=>!hiddenAbove(box)).map(box=>box.dataset.shown);
  if(menu().hidden)card().querySelector('.shown-toggle').click();
- const field=search();field.focus();field.value='n';dispatch('input',{target:field});
- assert.deepEqual(shownKeys(),['codex:unknown','codex:new-id','claude:retained'],'the search leaves one row per matching provider');
+ const field=search();field.focus();field.value='ne';dispatch('input',{target:field});
+ // A real typist works mid-word; the caret and any selection must survive the repaint that follows.
+ field.setSelectionRange(1,2,'backward');
+ assert.deepEqual(shownKeys(),['codex:new-id','claude:retained'],'the search leaves one row per matching provider');
  let prevented=false;dispatch('keydown',{target:field,key:'Home',preventDefault(){prevented=true;}});
  assert.equal(prevented,false,'Home in the search field moved the caret instead of the list');
  assert.equal(document.activeElement,field);
  dispatch('keydown',{target:field,key:'ArrowDown'});
- assert.equal(document.activeElement.dataset.shown,'codex:unknown','the first arrow stop is the first visible row');
- dispatch('keydown',{target:document.activeElement,key:'ArrowDown'});
- assert.equal(document.activeElement.dataset.shown,'codex:new-id','the arrows skipped the rows the search hid');
+ assert.equal(document.activeElement.dataset.shown,'codex:new-id','the first arrow stop is the first visible row');
+ // The arrow puts focus on the row's own control, so the row that must show keyboard activity is that row.
+ assert.equal(document.activeElement.closest('[data-shown-id]').dataset.shownId,'new-id','the arrow left the focused control outside the row');
  dispatch('keydown',{target:document.activeElement,key:'ArrowDown'});
  assert.equal(document.activeElement.dataset.shown,'claude:retained','the arrows reach the next provider\'s match');
  dispatch('keydown',{target:document.activeElement,key:'ArrowDown'});
- assert.equal(document.activeElement.dataset.shown,'codex:unknown','the arrows wrap around the visible rows');
+ assert.equal(document.activeElement.dataset.shown,'codex:new-id','the arrows wrap around the visible rows');
  search().focus();
  run('fillModelChoices()');
- assert.equal(search().value,'n','a repaint dropped the typed search');
- assert.deepEqual(shownKeys(),['codex:unknown','codex:new-id','claude:retained'],'a repaint showed rows the search hides');
+ assert.equal(search().value,'ne','a repaint dropped the typed search');
+ assert.deepEqual(shownKeys(),['codex:new-id','claude:retained'],'a repaint showed rows the search hides');
  assert.equal(document.activeElement,search(),'a repaint dropped the caret');
+ assert.equal(search().selectionStart,1,'a repaint moved the caret');
+ assert.equal(search().selectionEnd,2,'a repaint dropped the selected range');
+ assert.equal(search().selectionDirection,'backward','a repaint dropped the selection direction');
  dispatch('keydown',{target:document.activeElement,key:'Escape'});
  assert.equal(menu().hidden,true);
  assert.equal(search().value,'','a closed list keeps no search');
