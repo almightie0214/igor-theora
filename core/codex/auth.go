@@ -21,6 +21,9 @@ const oauthClientID = "app_EMoamEEZ73f0CkXaXp7hrann"
 const defaultTokenURL = "https://auth.openai.com/oauth/token"
 const defaultAuthorizeURL = "https://auth.openai.com/oauth/authorize"
 
+// lockPollInterval is how often a waiting owner retries the OS file lock.
+const lockPollInterval = 100 * time.Millisecond
+
 var (
 	ErrNotLoggedIn      = errors.New("not logged in; run theora login")
 	ErrAuthFileInvalid  = errors.New("authentication file is invalid")
@@ -205,6 +208,38 @@ func (a *Auth) secretValues() []string {
 	return []string{a.AccessToken, a.RefreshToken, a.IDToken, a.APIKey}
 }
 
+// LockFile holds path's exclusive OS lock until release runs. Callers share it
+// across processes so a refresh exchange happens once and a dead owner's lock
+// disappears with its process. The file stays on disk so owners never split
+// between two files.
+func LockFile(ctx context.Context, path string) (release func() error, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return nil, err
+	}
+	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, errors.Join(err, lock.Close())
+		}
+		acquired, err := tryLockFile(lock)
+		if err != nil {
+			return nil, errors.Join(err, lock.Close())
+		}
+		if acquired {
+			return func() error { return errors.Join(unlockFile(lock), lock.Close()) }, nil
+		}
+		if err := wait(ctx, lockPollInterval); err != nil {
+			return nil, errors.Join(err, lock.Close())
+		}
+	}
+}
+
 // Refresh rotates and persists credentials before exposing them to callers.
 func (a *Auth) Refresh(ctx context.Context, client *Client) error {
 	a.mu.Lock()
@@ -226,7 +261,7 @@ func (a *Auth) refreshIfCurrent(ctx context.Context, client *Client, sent authVa
 	return true, a.refresh(ctx, client)
 }
 
-func (a *Auth) refresh(ctx context.Context, client *Client) error {
+func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -236,6 +271,17 @@ func (a *Auth) refresh(ctx context.Context, client *Client) error {
 	next := &Auth{Provider: a.Provider, UserAgent: a.UserAgent, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, IDToken: a.IDToken, AccountID: a.AccountID, Email: a.Email, path: a.path}
 	endpoint, contentType, body, headers, err := next.refreshRequest(client.opts.TokenURL)
 	if err != nil {
+		return err
+	}
+	// Every process that shares this file waits here, so a rotating refresh
+	// token is exchanged once and a dead owner's lock dies with it.
+	release, err := LockFile(ctx, a.path+".lock")
+	if err != nil {
+		return fmt.Errorf("lock authentication refresh: %w", err)
+	}
+	defer func() { err = errors.Join(err, release()) }()
+	sent := next.AccessToken
+	if adopted, err := a.adoptFileRefresh(sent); err != nil || adopted {
 		return err
 	}
 	token, err := exchangeTokens(ctx, client.http, endpoint, contentType, body, headers, 3600)
@@ -251,20 +297,29 @@ func (a *Auth) refresh(ctx context.Context, client *Client) error {
 	}
 	next.AccessToken, next.RefreshToken, next.IDToken = token.AccessToken, token.RefreshToken, token.IDToken
 	next.ExpiresAt = client.opts.Now().Add(time.Duration(token.ExpiresIn) * time.Second)
-	current, err := LoadAuth(a.path)
-	if err != nil {
-		return &ErrProviderRejected{Body: "cannot read authentication before saving refresh; run theora login", Cause: err}
-	}
-	if current.RefreshToken != a.RefreshToken {
-		return a.adopt(current)
+	// A login that landed during the exchange replaces its result.
+	if adopted, err := a.adoptFileRefresh(sent); err != nil || adopted {
+		return err
 	}
 	if err := saveAuth(next); err != nil {
 		return &ErrProviderRejected{Body: "cannot persist refreshed authentication; run theora login", Cause: err}
 	}
-	if err := a.adopt(next); err != nil {
-		return err
+	return a.adopt(next)
+}
+
+// adoptFileRefresh accepts the file's credentials when they differ from the
+// access token this request sent, which means an earlier refresh or login
+// already replaced them. Comparing access tokens also covers providers that
+// return no new refresh token, where the refresh token stays the same.
+func (a *Auth) adoptFileRefresh(sent string) (bool, error) {
+	current, err := LoadAuth(a.path)
+	if err != nil {
+		return false, &ErrProviderRejected{Body: "cannot read authentication before saving refresh; run theora login", Cause: err}
 	}
-	return nil
+	if current.AccessToken == sent {
+		return false, nil
+	}
+	return true, a.adopt(current)
 }
 
 func (a *Auth) refreshRequest(endpoint string) (string, string, io.Reader, http.Header, error) {

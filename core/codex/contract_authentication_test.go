@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -30,6 +31,10 @@ func TestAuthentication(t *testing.T) {
 		{"RefreshSkipsSaveAfterLogout", checkRefreshSkipsSaveAfterLogout},
 		{"RefreshAdoptsNewerLogin", checkRefreshAdoptsNewerLogin},
 		{"ProviderRefreshRejectsInvalidResponse", checkProviderRefreshRejectsInvalidResponse},
+		{"RefreshExchangesOnceAcrossOwners", checkRefreshExchangesOnceAcrossOwners},
+		{"RefreshFailureReleasesLock", checkRefreshFailureReleasesLock},
+		{"ClosedOwnerReleasesLock", checkClosedOwnerReleasesLock},
+		{"WaitingRefreshHonorsContext", checkWaitingRefreshHonorsContext},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -243,9 +248,9 @@ func checkRefreshSkipsSaveAfterLogout(t *testing.T) {
 	if a.AccessToken != "test-access" {
 		t.Fatal("accepted discarded refresh")
 	}
-	entries, err := os.ReadDir(filepath.Dir(a.path))
-	if err != nil || len(entries) != 0 {
-		t.Fatalf("unexpected auth artifacts: %v %v", entries, err)
+	entries := authEntries(t, filepath.Dir(a.path), filepath.Base(a.path))
+	if len(entries) != 0 {
+		t.Fatalf("unexpected auth artifacts: %v", entries)
 	}
 }
 
@@ -303,11 +308,203 @@ func checkProviderRefreshRejectsInvalidResponse(t *testing.T) {
 	}
 }
 
-func assertAuthFiles(t *testing.T, path string) {
-	entries, err := os.ReadDir(filepath.Dir(path))
+// An exchange happens once for a shared file even when two owners refresh at
+// the same time, and the owner that waited uses the file's tokens. A provider
+// that returns no new refresh token is covered by the same promise.
+func checkRefreshExchangesOnceAcrossOwners(t *testing.T) {
+	for _, rotated := range []bool{true, false} {
+		t.Run(fmt.Sprint("rotated=", rotated), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "auth.json")
+			if err := saveAuth(&Auth{Provider: "codex", AccessToken: "old-access", RefreshToken: "old-refresh", AccountID: "account-1", ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), path: path}); err != nil {
+				t.Fatal(err)
+			}
+			var exchanges atomic.Int32
+			started, gate := make(chan struct{}), make(chan struct{})
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if exchanges.Add(1) == 1 {
+					close(started)
+					<-gate
+				}
+				reply := `{"access_token":"new-access","expires_in":3600}`
+				if rotated {
+					reply = `{"access_token":"new-access","refresh_token":"new-refresh","expires_in":3600}`
+				}
+				fmt.Fprint(w, reply)
+			}))
+			defer server.Close()
+			first, err := LoadAuth(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			second, err := LoadAuth(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			errs := make(chan error, 2)
+			go func() { errs <- first.Refresh(ctx, NewClient(first, Options{TokenURL: server.URL})) }()
+			<-started
+			go func() { errs <- second.Refresh(ctx, NewClient(second, Options{TokenURL: server.URL})) }()
+			close(gate)
+			for range 2 {
+				if err := <-errs; err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := exchanges.Load(); got != 1 {
+				t.Fatalf("exchanged %d times for one shared file", got)
+			}
+			saved, err := LoadAuth(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, auth := range []*Auth{first, second} {
+				if auth.AccessToken != "new-access" || auth.AccessToken != saved.AccessToken {
+					t.Fatalf("owner uses %q, file has %q", auth.AccessToken, saved.AccessToken)
+				}
+			}
+			wantRefresh := "old-refresh"
+			if rotated {
+				wantRefresh = "new-refresh"
+			}
+			if saved.RefreshToken != wantRefresh {
+				t.Fatalf("refresh token %q", saved.RefreshToken)
+			}
+		})
+	}
+}
+
+// A rejected exchange under the lock leaves the file alone and still releases
+// the lock, so the next refresh can exchange.
+func checkRefreshFailureReleasesLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "auth.json")
+	if err := saveAuth(&Auth{Provider: "codex", AccessToken: "old-access", RefreshToken: "old-refresh", AccountID: "account-1", ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), path: path}); err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	var exchanges atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if exchanges.Add(1) == 1 {
+			w.WriteHeader(401)
+			fmt.Fprint(w, `{"refresh_token":"old-refresh"}`)
+			return
+		}
+		fmt.Fprint(w, `{"access_token":"new-access","refresh_token":"new-refresh","expires_in":3600}`)
+	}))
+	defer server.Close()
+	auth, err := LoadAuth(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := NewClient(auth, Options{TokenURL: server.URL})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var rejected *ErrProviderRejected
+	if err := auth.Refresh(ctx, client); !errors.As(err, &rejected) {
+		t.Fatalf("want rejection, got %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != string(original) || auth.AccessToken != "old-access" {
+		t.Fatal("failed exchange changed the credentials")
+	}
+	if err := auth.Refresh(ctx, client); err != nil {
+		t.Fatalf("lock stayed held after a failed exchange: %v", err)
+	}
+	if saved, err := LoadAuth(path); err != nil || saved.AccessToken != "new-access" {
+		t.Fatalf("saved %+v %v", saved, err)
+	}
+}
+
+// An owner that ends without unlocking holds nothing: closing the file handle
+// releases the OS lock, and the file itself stays as the shared lock target.
+func checkClosedOwnerReleasesLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "auth.json")
+	if err := saveAuth(&Auth{Provider: "codex", AccessToken: "old-access", RefreshToken: "old-refresh", AccountID: "account-1", ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), path: path}); err != nil {
+		t.Fatal(err)
+	}
+	held, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acquired, err := tryLockFile(held)
+	if err != nil || !acquired {
+		t.Fatalf("test owner could not hold the lock: %v %v", acquired, err)
+	}
+	if err := held.Close(); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"access_token":"new-access","refresh_token":"new-refresh","expires_in":3600}`)
+	}))
+	defer server.Close()
+	auth, err := LoadAuth(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := auth.Refresh(ctx, NewClient(auth, Options{TokenURL: server.URL})); err != nil {
+		t.Fatalf("lock left behind by an ended owner: %v", err)
+	}
+	if auth.AccessToken != "new-access" {
+		t.Fatalf("access token %q", auth.AccessToken)
+	}
+}
+
+// A refresh that waits for another owner ends with the caller's context and
+// never exchanges without the lock.
+func checkWaitingRefreshHonorsContext(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "auth.json")
+	if err := saveAuth(&Auth{Provider: "codex", AccessToken: "old-access", RefreshToken: "old-refresh", AccountID: "account-1", ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), path: path}); err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	acquired, err := tryLockFile(held)
+	if err != nil || !acquired {
+		t.Fatalf("test owner could not hold the lock: %v %v", acquired, err)
+	}
+	var exchanges atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		exchanges.Add(1)
+		fmt.Fprint(w, `{"access_token":"new-access","expires_in":3600}`)
+	}))
+	defer server.Close()
+	auth, err := LoadAuth(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	err = auth.Refresh(ctx, NewClient(auth, Options{TokenURL: server.URL}))
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("want the caller's deadline, got %v", err)
+	}
+	if got := exchanges.Load(); got != 0 {
+		t.Fatalf("exchanged %d times without the lock", got)
+	}
+	data, readErr := os.ReadFile(path)
+	if readErr != nil || string(data) != string(original) || auth.AccessToken != "old-access" {
+		t.Fatal("waiting refresh changed the credentials")
+	}
+}
+
+func assertAuthFiles(t *testing.T, path string) {
+	entries := authEntries(t, filepath.Dir(path), filepath.Base(path))
 	if len(entries) != 1 {
 		t.Fatal("temporary file left behind")
 	}
@@ -318,6 +515,21 @@ func assertAuthFiles(t *testing.T, path string) {
 	if perm := stat.Mode().Perm(); perm&0077 != 0 && perm != 0666 {
 		t.Fatalf("permissions %o", perm)
 	}
+}
+
+// authEntries lists dir without the refresh lock file, which stays on disk.
+func authEntries(t *testing.T, dir, base string) []os.DirEntry {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := make([]os.DirEntry, 0, len(entries))
+	for _, entry := range entries {
+		if entry.Name() != base+".lock" {
+			kept = append(kept, entry)
+		}
+	}
+	return kept
 }
 
 func checkRegistryKeyHeaders(t *testing.T) {

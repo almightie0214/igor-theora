@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -125,45 +126,14 @@ func checkExecutionBinary(ctx context.Context, binary string, contract int, opts
 // run.lock cannot serve this purpose: a running child owns it while receiving
 // control requests. The bounded wait also lets a console-launched parent wait
 // until its launching request has returned. The OS releases dead owners' locks.
-func lockExecutionControl(ctx context.Context, project string) (result *os.File, err error) {
+func lockExecutionControl(ctx context.Context, project string) (func() error, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("lock execution control: %w", err)
-	}
-	path := filepath.Join(project, ".theora", "data", "execution-control.lock")
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return nil, err
-	}
-	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	release, err := codex.LockFile(ctx, filepath.Join(project, ".theora", "data", "execution-control.lock"))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("execution contract control is busy; retry /execution: %w", err)
 	}
-	defer func() {
-		if result == nil {
-			err = errors.Join(err, lock.Close())
-		}
-	}()
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("lock execution control: %w", err)
-		}
-		acquired, err := tryExecutionControlLock(lock)
-		if err != nil {
-			return nil, fmt.Errorf("lock execution control: %w", err)
-		}
-		if acquired {
-			return lock, nil
-		}
-		if err := (clock{}).Wait(ctx, 100*time.Millisecond); err != nil {
-			return nil, fmt.Errorf("execution contract control is busy; retry /execution: %w", err)
-		}
-	}
-}
-
-// Keep the fixed file: deleting it could split ownership between different files.
-func closeExecutionControl(lock *os.File) error {
-	return errors.Join(unlockExecutionControl(lock), lock.Close())
+	return release, nil
 }
 
 type executionControlChanged struct{}
@@ -183,11 +153,11 @@ func oldControlCode(err error) int {
 // CLI and Telegram may have read contract 0 before a cold parent activated.
 // Keep their final check and all old control effects under the parent's lock.
 func controlRun(ctx context.Context, s *store.Store, project, wake, action, target string) (result controlResult, err error) {
-	lock, err := lockExecutionControl(ctx, project)
+	release, err := lockExecutionControl(ctx, project)
 	if err != nil {
 		return result, err
 	}
-	defer func() { err = errors.Join(err, closeExecutionControl(lock)) }()
+	defer func() { err = errors.Join(err, release()) }()
 	control, err := s.ExecutionControl(ctx)
 	if err != nil {
 		return result, err
@@ -201,12 +171,12 @@ func controlRun(ctx context.Context, s *store.Store, project, wake, action, targ
 // Hold the same exclusive lock a child needs through backup and activation,
 // then publish the parent identity before allowing any child to take it.
 func coldParentControl(ctx context.Context, project string, args []string, opts parentOptions) (code int, err error) {
-	controlLock, err := lockExecutionControl(ctx, project)
+	release, err := lockExecutionControl(ctx, project)
 	if err != nil {
 		return 1, err
 	}
 	defer func() {
-		if failure := closeExecutionControl(controlLock); failure != nil {
+		if failure := release(); failure != nil {
 			code, err = 1, errors.Join(err, failure)
 		}
 	}()

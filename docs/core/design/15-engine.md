@@ -16,7 +16,7 @@
 
 `.theora/data/run.lock`은 O_EXCL 생성과 pid 기록으로 소유한다. 평소 pid는 자식이고 냉기동 제어 중에는 부모다. 이미 있으면 기록된 pid가 살아 있거나 읽을 수 없을 때 거부하며, 죽은 pid이면 stale 파일을 지우고 한 번 다시 잡는다. 종료 때 지운다. pid 재사용과 stale 파일을 동시에 지우는 경합은 이 방식의 한계다 (`cmd/theora/run.go`의 `acquireLock`).
 
-`.theora/data/execution-control.lock`은 냉기동과 계약 0 제어의 쓰기·신호·기동을 직렬화한다. 파일은 유지하고 열린 파일의 OS 배타 잠금으로 소유하며 프로세스 사망 때 OS가 해제한다. 지우고 다시 만들면 소유권이 다른 파일로 갈라질 수 있고 Windows의 열린 핸들과도 충돌하므로 삭제하지 않는다. 경합은 100 ms 간격·최대 5초의 취소 가능한 대기 후 busy다. 잠금 안에서 DB 계약을 다시 확인한다. 자식이 계속 소유하는 run.lock과 달리 이 잠금은 살아 있는 자식에 대한 제어 요청에도 쓸 수 있다 (플랫폼 예외는 §3, 구현은 `lock_unix.go`·`lock_windows.go`).
+`.theora/data/execution-control.lock`은 냉기동과 계약 0 제어의 쓰기·신호·기동을 직렬화한다. 파일은 유지하고 열린 파일의 OS 배타 잠금으로 소유하며 프로세스 사망 때 OS가 해제한다. 지우고 다시 만들면 소유권이 다른 파일로 갈라질 수 있고 Windows의 열린 핸들과도 충돌하므로 삭제하지 않는다. 경합은 `codex.LockFile`의 100 ms 간격·취소 가능한 대기다. 이 잠금은 요청 ctx에 5초 상한을 씌운 뒤 busy 오류로 끝난다. 잠금 안에서 DB 계약을 다시 확인한다. 자식이 계속 소유하는 run.lock과 달리 이 잠금은 살아 있는 자식에 대한 제어 요청에도 쓸 수 있다 (플랫폼 예외는 §3, `core/codex/lockfile_*.go`의 `codex.LockFile`을 엔진이 자기 timeout으로 부른다).
 
 **자식 시작 검사.** 저장소·하네스 계약·gate 정의·역할 context를 검사한다. gate 부재는 INFO `gate: none`으로 허용하고 head에 알려진 표지가 있으면 gate 정의 안내를 WARN으로 남긴다. 존재하지만 잘못된 gate는 exit 2다 (§6). implementer·reviewer·maestro·briefer 각각 목록 provider 중 하나라도 client를 만들면 시작하며 `ErrAccountExhausted`도 통과한다. 빠진 provider는 INFO `role provider unavailable at start`이고 역할 전체에 사용할 client가 없으면 시작 실패다 (§8).
 

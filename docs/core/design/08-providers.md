@@ -32,7 +32,7 @@
 | claude | `https://platform.claude.com/v1/oauth/token` | JSON, 위 client id, 자격의 `User-Agent` |
 | xai | `https://auth.x.ai/oauth2/token` | form, 위 client id, `Accept: application/json` |
 
-refresh·Reload·UA 저장은 계정당 공유 `Auth`의 mutex로 직렬화한다. 저장 직전에 자격 파일을 다시 읽어 삭제돼 있으면 거부하고, refresh token이 바뀌었으면 교환 결과 대신 파일 값을 채택한다. 연결 해제한 파일을 refresh가 다시 만들지 않게 하는 검사이며 확인과 rename 사이까지 프로세스 간 원자성을 보장하지는 않는다. 교환의 연결 실패·5xx도 현재 인증 교환에서는 `ErrProviderRejected`다. 모델 요청의 일시 장애와 구분한다.
+refresh·Reload·UA 저장은 계정당 공유 `Auth`의 mutex로 직렬화한다. 교환은 그 인증 파일 옆 잠금 파일(`<auth 파일>.lock`)의 OS 배타 잠금(`codex.LockFile`)을 쥔 채 한다. 그래서 같은 파일을 쓰는 여러 프로세스가 동시에 갱신해도 교환은 한 번이고, 잠금 파일은 남기되 잠금은 죽은 프로세스와 함께 OS가 푼다. 잠금 안에서 자격 파일을 다시 읽어 access token이 이 요청이 보낸 것과 다르면 그것을 채택하고 교환하지 않는다. refresh token을 돌려주지 않는 provider는 갱신 뒤에도 refresh token이 같으므로 refresh token이 아니라 access token으로 앞선 갱신을 알아본다. 채택·교환·저장은 모두 같은 잠금 안에서 한다. 잠금을 바로 얻지 못하면 100ms마다 다시 시도하고 그 요청의 ctx가 끝나면 교환 없이 ctx 오류다. 연결 해제한 파일을 refresh가 다시 만들지 않게 하는 검사이며 확인과 rename 사이까지 프로세스 간 원자성을 보장하지는 않는다. 교환의 연결 실패·5xx도 현재 인증 교환에서는 `ErrProviderRejected`다. 모델 요청의 일시 장애와 구분한다.
 
 UI의 모델 조회는 `NoRefresh`를 써서 만료·401에 `ErrTokenExpired`로 끝낸다. UI는 토큰을 갱신하지 않는다. 엔진 실행 중 모델 조회가 이 오류를 받으면 quota 신호로 엔진에 갱신을 요청하고 자격 변경을 최대 10초 기다려 한 번 다시 조회할 수 있다.
 
