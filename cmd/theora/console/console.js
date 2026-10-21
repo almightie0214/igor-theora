@@ -2160,7 +2160,8 @@ async function sendSettings() {
    clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();
    data.savedModels=data.models;
    state.settings=data;
-   if(state.models)data.models={...data.models,status:state.models.status};
+   // Stored capabilities stay in savedModels; rows stay the provider lookup, whose windows keep winning (§18.9).
+   if(state.models)data.models=state.models;
    // A column gesture in flight keeps its table; the end callback reads the file again.
    if(screen==='settings' && tableSizing.active){state.settingsDirty=true;state.tablePending=true;}
    else if(screen==='settings')paintSettings(data);

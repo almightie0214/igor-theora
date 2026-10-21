@@ -564,6 +564,16 @@ run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().le
 // Conflict discards queued changes and paints the server's file-shaped configuration.
 clearSent();run('settingsReads.length=0;settingsHold=true;settingsStatus=409');first().querySelector('.fast-toggle').click();await advance();first().querySelector('.fast-toggle').click();
 run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().length,1);assert.equal(first().dataset.model,'codex:sol');assert.equal(run('state.saveQueue.size'),0);assert.equal(run('state.saveDrafts.size'),0);assert.match($('toasts').textContent,/설정 파일이 다른 곳에서 바뀌어/);assert.deepEqual(Array.from(run('settingsReads')),['/api/settings?profiles=1']);run('settingsStatus=200');
+// A conflict re-read must keep the file's stored capabilities out of the rows that carry provider lookups (§18.9).
+run("state.settings.models=state.models=modelCatalog;settingsServer.models.codex.find(m=>m.id==='sol').context_tokens=50;document.activeElement=document.body;fillModelChoices()");
+assert.ok(!windowField('codex:sol'),'the file window offered a manual field while the provider gave one');
+clearSent();run('settingsReads.length=0;settingsStatus=409');
+const conflictBox=shownCard().querySelector('[data-shown="codex:new-id"]');conflictBox.checked=true;dispatch('change',{target:conflictBox});await save();
+assert.equal(sent().at(-1).path,'/settings/models');assert.ok(Array.from(run('settingsReads')).includes('/api/settings?profiles=1'),'the conflict did not re-read the file');run('settingsStatus=200');
+assert.ok(!windowField('codex:sol'),'a conflict re-read turned the file window into a provider lookup');
+assert.equal(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:sol"].context_tokens)')),100,'a conflict re-read let the file window override the provider one');
+console.log('PASS model conflict re-read: stored window 50 in the file, provider window 100 still hides the manual field and wins the next payload');
+run("settingsServer.models.codex.find(m=>m.id==='sol').context_tokens=100");
 // XSS payloads originate in the model API, including attribute and error-tooltip paths.
 run(`modelCatalog.codex.push({id:${JSON.stringify(hostile)},listed:true,context_tokens:100});modelCatalog.status.claude.error=${JSON.stringify(hostile)};state.settings.models_shown=[];`);
 $('shown-models').querySelector('[data-action="models-refresh"]').click();await flush();
