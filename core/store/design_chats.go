@@ -31,6 +31,7 @@ type DesignChat struct {
 	Pending                                               bool
 	PendingChoiceID                                       int64
 	CreatedAt, UpdatedAt, RegisteredAt                    time.Time
+	UnreadAnswers, UnreadErrors                           int64
 }
 
 type DesignTurn struct {
@@ -44,6 +45,7 @@ type DesignTurn struct {
 	DraftAction                        *DraftAction
 	Decision                           json.RawMessage
 	AcceptsChoices                     bool
+	Unread                             bool
 }
 
 type DesignTurnInput struct {
@@ -422,12 +424,14 @@ const designChatColumns = `c.model,c.kind,c.id,c.title,c.draft,c.draft_revision,
  COALESCE(json_extract(NULLIF(c.draft,''),'$.id'),''),COALESCE(json_extract(NULLIF(c.draft,''),'$.title'),''),
  EXISTS(SELECT 1 FROM design_turns t WHERE t.chat_id=c.id AND t.answer IS NULL AND t.error='' AND t.delivery NOT IN ('cancelled','done','steered')),
  COALESCE((SELECT error FROM design_turns t WHERE t.chat_id=c.id ORDER BY t.id DESC LIMIT 1),''),
- COALESCE((SELECT q.id FROM design_turns q WHERE q.chat_id=c.id AND ` + designChoicePending + ` LIMIT 1),0),c.mode,c.folders,c.checkpoint,c.checkpoint_tainted`
+ COALESCE((SELECT q.id FROM design_turns q WHERE q.chat_id=c.id AND ` + designChoicePending + ` LIMIT 1),0),c.mode,c.folders,c.checkpoint,c.checkpoint_tainted,
+ CASE WHEN c.kind='telegram' THEN 0 ELSE (SELECT count(*) FROM design_turns t WHERE t.chat_id=c.id AND t.unread=1 AND t.error='') END,
+ CASE WHEN c.kind='telegram' THEN 0 ELSE (SELECT count(*) FROM design_turns t WHERE t.chat_id=c.id AND t.unread=1 AND t.error<>'') END`
 
 func scanDesignChat(row interface{ Scan(...any) error }) (DesignChat, error) {
 	var c DesignChat
 	var draft, created, updated, registered, folders string
-	err := row.Scan(&c.Model, &c.Kind, &c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Error, &c.PendingChoiceID, &c.Mode, &folders, &c.Checkpoint, &c.CheckpointTainted)
+	err := row.Scan(&c.Model, &c.Kind, &c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Error, &c.PendingChoiceID, &c.Mode, &folders, &c.Checkpoint, &c.CheckpointTainted, &c.UnreadAnswers, &c.UnreadErrors)
 	if err != nil {
 		return c, err
 	}
@@ -486,7 +490,7 @@ func (s *Store) DesignChat(ctx context.Context, id int64) (chat DesignChat, turn
 }
 
 func designTurns(ctx context.Context, q designQuery, where string, args ...any) ([]DesignTurn, error) {
-	rows, err := q.QueryContext(ctx, `SELECT t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),t.notice,COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END,COALESCE(t.decision,''),t.accepts_choices,COALESCE(t.compacted_at,'') FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
+	rows, err := q.QueryContext(ctx, `SELECT t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),t.notice,COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END,COALESCE(t.decision,''),t.accepts_choices,COALESCE(t.compacted_at,''),t.unread FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -495,7 +499,7 @@ func designTurns(ctx context.Context, q designQuery, where string, args ...any) 
 	for rows.Next() {
 		var t DesignTurn
 		var created, answered, result, decision, compacted string
-		if err := rows.Scan(&t.ID, &t.ChatID, &t.Kind, &t.Text, &created, &t.RunID, &t.Answer, &t.Notice, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result, &decision, &t.AcceptsChoices, &compacted); err != nil {
+		if err := rows.Scan(&t.ID, &t.ChatID, &t.Kind, &t.Text, &created, &t.RunID, &t.Answer, &t.Notice, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result, &decision, &t.AcceptsChoices, &compacted, &t.Unread); err != nil {
 			return nil, err
 		}
 		t.CreatedAt, err = time.Parse(time.RFC3339, created)

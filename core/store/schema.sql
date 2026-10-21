@@ -130,7 +130,8 @@ CREATE TABLE IF NOT EXISTS design_turns (
   context_used INTEGER NOT NULL DEFAULT 0,
   context_window INTEGER NOT NULL DEFAULT 0,
   compacted_at TEXT,
-  error TEXT NOT NULL DEFAULT '');
+  error TEXT NOT NULL DEFAULT '',
+  unread INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS design_attachments (
   id INTEGER PRIMARY KEY,
   turn_id INTEGER NOT NULL REFERENCES design_turns(id),

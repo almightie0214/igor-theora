@@ -43,6 +43,9 @@ func (c *consoleControl) designAction(ctx context.Context, path string, data []b
 	if path == "/design/stop" {
 		return c.designStop(ctx, data, s)
 	}
+	if path == "/design/read" {
+		return designReadMark(ctx, data, s)
+	}
 	if strings.HasPrefix(path, "/design/queue/") {
 		return c.designQueue(ctx, path, data, s)
 	}
@@ -64,7 +67,35 @@ func designChatRow(c store.DesignChat) consoleRow {
 	if c.Model != "" {
 		model = json.RawMessage(c.Model)
 	}
-	return consoleRow{"kind": c.Kind, "mode": c.Mode, "folders": c.Folders, "checkpoint": c.Checkpoint != "", "model": model, "id": c.ID, "title": c.Title, "pending": c.Pending, "pending_choice": c.PendingChoiceID, "error": c.Error, "updated_at": c.UpdatedAt, "created_at": c.CreatedAt, "status": status}
+	return consoleRow{"kind": c.Kind, "mode": c.Mode, "folders": c.Folders, "checkpoint": c.Checkpoint != "", "model": model, "id": c.ID, "title": c.Title, "pending": c.Pending, "pending_choice": c.PendingChoiceID, "error": c.Error, "unread_answers": c.UnreadAnswers, "unread_errors": c.UnreadErrors, "updated_at": c.UpdatedAt, "created_at": c.CreatedAt, "status": status}
+}
+
+// designRead stores the read mark of the turns the console showed in a visible
+// tab. It wakes no engine: the store commit already tells the console.
+func designReadMark(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+	var input struct {
+		Chat  int64   `json:"chat"`
+		Turns []int64 `json:"turns"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	if input.Chat <= 0 || len(input.Turns) == 0 {
+		return nil, 400, errors.New("chat과 turns를 확인하세요")
+	}
+	for _, turn := range input.Turns {
+		if turn <= 0 {
+			return nil, 400, errors.New("turn id는 양수여야 합니다")
+		}
+	}
+	read, err := s.MarkDesignTurnsRead(ctx, input.Chat, input.Turns)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, 404, errors.New("대화를 찾을 수 없습니다")
+	}
+	if err != nil {
+		return nil, 500, err
+	}
+	return consoleRow{"chat": input.Chat, "read": read}, 200, nil
 }
 
 func consoleDesignAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
@@ -174,7 +205,7 @@ func designTurnRow(t store.DesignTurn, stopping bool) (consoleRow, error) {
 	for _, a := range t.Attachments {
 		attachments = append(attachments, consoleRow{"id": a.ID, "name": a.Name, "mime": a.Mime, "size": a.Size})
 	}
-	row := consoleRow{"id": t.ID, "kind": t.Kind, "text": t.Text, "created_at": t.CreatedAt, "answer": t.DisplayAnswer(), "answered_at": t.AnsweredAt, "error": t.Error, "run_id": t.RunID, "stopping": stopping, "uncached": t.Uncached, "cached": t.Cached, "output": t.Output, "model": model, "answered_model": t.AnsweredModel, "context_used": t.ContextUsed, "context_window": t.ContextWindow, "attachments": attachments}
+	row := consoleRow{"id": t.ID, "kind": t.Kind, "text": t.Text, "created_at": t.CreatedAt, "answer": t.DisplayAnswer(), "answered_at": t.AnsweredAt, "error": t.Error, "run_id": t.RunID, "stopping": stopping, "unread": t.Unread, "uncached": t.Uncached, "cached": t.Cached, "output": t.Output, "model": model, "answered_model": t.AnsweredModel, "context_used": t.ContextUsed, "context_window": t.ContextWindow, "attachments": attachments}
 	row["accepts_choices"] = t.AcceptsChoices
 	if len(t.Decision) != 0 {
 		row["decision"] = t.Decision

@@ -50,7 +50,7 @@ func checkStoreDesignTurnsLifecycle(t *testing.T) {
 			t.Fatal("answered turn replaced")
 		}
 		c, turns := readDesignChat(t, s, chat)
-		want := DesignTurn{ID: first, ChatID: chat, Text: text, CreatedAt: at, RunID: 17, Answer: "answer", Notice: "engine notice", AnsweredAt: at}
+		want := DesignTurn{ID: first, ChatID: chat, Text: text, CreatedAt: at, RunID: 17, Answer: "answer", Notice: "engine notice", AnsweredAt: at, Unread: true}
 		if c.Pending || !reflect.DeepEqual(turns, []DesignTurn{want}) || want.DisplayAnswer() != "answer\n\nengine notice" || !want.Complete() {
 			t.Fatal(c, turns)
 		}
@@ -252,15 +252,19 @@ func checkStoreDesignTurnStop(t *testing.T) {
 	})
 	stoppedAt := at.Add(time.Minute)
 	designError(t, s.StopDesignTurn(ctx, chat, turn, stoppedAt), nil)
-	_, err = s.db.Exec("ALTER TABLE design_turns DROP COLUMN notice")
-	designError(t, err, nil)
+	// An older database has neither the notice column nor the completion trigger.
+	for _, statement := range []string{"DROP TRIGGER design_turn_unread", "ALTER TABLE design_turns DROP COLUMN notice"} {
+		if _, err = s.db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
 	designError(t, s.Close(), nil)
 	s, err = Open(path)
 	designError(t, err, nil)
 	c, turns := readDesignChat(t, s, chat)
 	want := turnsBefore[0]
-	want.Error, want.AnsweredAt = DesignTurnStopped, stoppedAt
-	before.Pending, before.Error = false, DesignTurnStopped
+	want.Error, want.AnsweredAt, want.Unread = DesignTurnStopped, stoppedAt, true
+	before.Pending, before.Error, before.UnreadErrors = false, DesignTurnStopped, 1
 	if !reflect.DeepEqual(c, before) || !reflect.DeepEqual(turns, []DesignTurn{want}) {
 		t.Fatal(c, turns)
 	}
