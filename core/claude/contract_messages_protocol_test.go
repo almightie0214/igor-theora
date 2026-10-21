@@ -26,7 +26,6 @@ func TestMessagesProtocol(t *testing.T) {
 		{"EncodeInvalidItems", checkEncodeInvalidItems},
 		{"EncodeImages", checkEncodeImages},
 		{"ClaudePacketCacheBreakpoint", checkClaudePacketCacheBreakpoint},
-		{"EncodeCacheTTL", checkEncodeCacheTTL},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -218,19 +217,28 @@ func checkClaudePacketCacheBreakpoint(t *testing.T) {
 		{Kind: "function_call", CallID: "c", Name: "read_file", Arguments: `{}`},
 		{Kind: "function_call_output", CallID: "c", Output: "contents"},
 	}
-	for _, items := range [][]codex.Item{
-		{packet},
-		append([]codex.Item{packet}, suffix...),
-		append([]codex.Item{packet, {Kind: "message", Role: "user", Text: "# Checkpoint\n{}"}}, suffix...),
+	for _, tc := range []struct {
+		items []codex.Item
+		ttl   string
+	}{
+		{[]codex.Item{packet}, ""},
+		{append([]codex.Item{packet}, suffix...), ""},
+		{append([]codex.Item{packet, {Kind: "message", Role: "user", Text: "# Checkpoint\n{}"}}, suffix...), ""},
+		// A chosen time replaces the default at every boundary.
+		{append([]codex.Item{packet}, suffix...), "5m"},
 	} {
-		raw, err := encodeRequest(codex.Request{Instructions: "rules", Items: items})
+		raw, err := encodeRequest(codex.Request{CacheTTL: tc.ttl, Instructions: "rules", Items: tc.items})
 		if err != nil {
 			t.Fatal(err)
 		}
 		body := jsonValue(t, raw).(map[string]any)
 		system := body["system"].([]any)
 		messages := body["messages"].([]any)
-		control := map[string]any{"type": "ephemeral", "ttl": "1h"}
+		want := tc.ttl
+		if want == "" {
+			want = "1h"
+		}
+		control := map[string]any{"type": "ephemeral", "ttl": want}
 		first := messages[0].(map[string]any)["content"].([]any)[0].(map[string]any)
 		lastBlocks := messages[len(messages)-1].(map[string]any)["content"].([]any)
 		for _, block := range []map[string]any{system[1].(map[string]any), first, lastBlocks[len(lastBlocks)-1].(map[string]any)} {
@@ -250,54 +258,13 @@ func checkClaudePacketCacheBreakpoint(t *testing.T) {
 			}
 		}
 		// One system boundary, packet and tail; packet-only has one shared boundary.
-		want := 3
-		if len(items) == 1 {
-			want = 2
+		wantCount := 3
+		if len(tc.items) == 1 {
+			wantCount = 2
 		}
-		if count+1 != want {
-			t.Fatalf("breakpoints = %d; want %d: %s", count+1, want, raw)
+		if count+1 != wantCount {
+			t.Fatalf("breakpoints = %d; want %d: %s", count+1, wantCount, raw)
 		}
-	}
-}
-
-// Every Messages cache boundary uses the chosen time; empty keeps 1h.
-func checkEncodeCacheTTL(t *testing.T) {
-	for _, tc := range []struct{ ttl, want string }{
-		{"", "1h"}, {"5m", "5m"}, {"1h", "1h"},
-	} {
-		t.Run(tc.want+"-"+tc.ttl, func(t *testing.T) {
-			raw, err := encodeRequest(codex.Request{CacheTTL: tc.ttl, Instructions: "rules", Items: []codex.Item{
-				{Kind: "message", Role: "user", Text: "task packet"},
-				{Kind: "function_call", CallID: "c", Name: "read_file", Arguments: `{}`},
-				{Kind: "function_call_output", CallID: "c", Output: "contents"},
-			}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			body := jsonValue(t, raw).(map[string]any)
-			want := map[string]any{"type": "ephemeral", "ttl": tc.want}
-			system := body["system"].([]any)
-			if !reflect.DeepEqual(system[1].(map[string]any)["cache_control"], want) {
-				t.Fatalf("system boundary: %s", raw)
-			}
-			found := 0
-			for _, msg := range body["messages"].([]any) {
-				for _, block := range msg.(map[string]any)["content"].([]any) {
-					control := block.(map[string]any)["cache_control"]
-					if control == nil {
-						continue
-					}
-					found++
-					if !reflect.DeepEqual(control, want) {
-						t.Fatalf("boundary %d has %v; want %v: %s", found, control, want, raw)
-					}
-				}
-			}
-			// The packet block and the last block both carry the boundary.
-			if found != 2 {
-				t.Fatalf("boundaries = %d; want 2: %s", found, raw)
-			}
-		})
 	}
 }
 

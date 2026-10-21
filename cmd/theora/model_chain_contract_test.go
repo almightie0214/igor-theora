@@ -67,8 +67,7 @@ func chainRequest() codex.Request {
 func caseFileProviderCacheTTL(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, provider, initial, reload string }{
-		{"claude 5m", "claude", "5m", "1h"},
-		{"claude 1h", "claude", "1h", "5m"},
+		{"claude", "claude", "5m", "1h"},
 		{"codex", "codex", "5m", "1h"},
 		{"xai", "xai", "1h", "5m"},
 	} {

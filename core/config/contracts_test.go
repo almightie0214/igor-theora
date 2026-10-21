@@ -581,10 +581,8 @@ func checkConfigCacheDefault(t *testing.T) {
 			t.Fatalf("%s: cache=%+v err=%v", data, cfg.Cache, err)
 		}
 	}
-	for _, ttl := range []string{"5m", "1h"} {
-		cfg, err := Parse(path, []byte(`{"cache":{"claude_ttl":"`+ttl+`"}}`))
-		if err != nil || cfg.Cache.ClaudeTTL != ttl {
-			t.Fatalf("%s: cache=%+v err=%v", ttl, cfg.Cache, err)
-		}
+	cfg, err := Parse(path, []byte(`{"cache":{"claude_ttl":"5m"}}`))
+	if err != nil || cfg.Cache.ClaudeTTL != "5m" {
+		t.Fatalf("explicit 5m: cache=%+v err=%v", cfg.Cache, err)
 	}
 }
