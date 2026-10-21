@@ -20,9 +20,13 @@ const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
 const detail={chat:{id:7,title:'한 대화',kind:'telegram',mode:'sandbox',folders:['/notes']},turns:[{id:1,text:'hello',answer:'안녕',delivery:'done'}],drafts:[{id:'one',title:'첫 초안',revision:1,goal_id:'',body:{design:'첫 본문',tasks:[]}},{id:'two',title:'둘째 초안',revision:3,goal_id:'',body:{design:'둘째 본문',tasks:[]}}]};
 const profile={name:'나래',mode:'sandbox',folders:[],rules:[],detect_threshold:0.65};
 const config={assistant:profile,roles:{reviewer:[{provider:'codex',model:'gpt-6.1-sol',effort:'high'}]},models:{},models_shown:[]};
-const calls=[],navigation=[];let reply={status:200};
+const calls=[],navigation=[],notices=[],failures=[];let reply={status:200},expectFailure=false;
 let api;const draw=()=>api.draw(root,7,'stopped',()=>true);
-api=D.create(async path=>path==='/api/design'?{chats:[detail.chat]}:path==='/api/settings'?config:structuredClone(detail),async(path,body)=>{calls.push({path,body});return reply;},async path=>navigation.push(path),error=>assert.fail(error.message),draw,()=>{});
+api=D.create(async path=>path==='/api/design'?{chats:[detail.chat]}:path==='/api/settings'?config:structuredClone(detail),async(path,body)=>{
+ calls.push({path,body});
+ if(path==='/design/register'&&reply.status===200){const draft=detail.drafts.find(d=>d.id===body.goal);draft.goal_id=body.goal;draft.ready=false;}
+ return reply;
+},async path=>navigation.push(path),error=>{if(!expectFailure)assert.fail(error.message);failures.push(error.message);},draw,()=>{},(text,kind)=>notices.push({text,kind}));
 
 test('unified chat list, profile, draft selection and four menu actions',async()=>{
  await draw();await flush();
@@ -52,6 +56,24 @@ test('unified chat list, profile, draft selection and four menu actions',async()
  const shown=JSON.parse(root.querySelector('.design-draft-body').textContent);
  assert.deepEqual(shown,detail.drafts[0].body);
  await document.getElementById('design-copy').onclick();assert.deepEqual(JSON.parse(copied),shown);
+ // Registration belongs to the displayed PASS revision, not the first draft.
+ assert.equal(document.getElementById('design-register'),null);
+ detail.drafts[1].ready=true;await draw();await flush();
+ root.querySelector('[data-draft-id="two"]').onclick();await flush();
+ assert.match(root.querySelector('.design-draft-body').textContent,/둘째 본문/);
+ assert.equal(document.getElementById('design-register').textContent,'등록');
+ expectFailure=true;reply={status:409,error:'등록 준비가 된 판본이 아닙니다.'};
+ await document.getElementById('design-register').onclick();
+ assert.deepEqual(calls.at(-1),{path:'/design/register',body:{chat:7,goal:'two',revision:3}});
+ assert.deepEqual(failures,['등록 준비가 된 판본이 아닙니다.']);
+ assert.equal(document.getElementById('design-register').disabled,false);
+ assert.equal(notices.length,0);expectFailure=false;
+ reply={status:200,goal:'two',warning:'issue 동기화 실패'};
+ await document.getElementById('design-register').onclick();await flush();
+ assert.equal(root.querySelector('[data-draft-id="two"]'),null,'registration must re-read and remove the ready draft');
+ assert.equal(document.getElementById('design-register'),null);
+ assert.deepEqual(notices,[{text:'Goal two를 등록했습니다. issue 동기화 실패',kind:'info'}]);
+ reply={status:200};
  const action=name=>root.querySelector(`[data-chat-action="${name}"]`).onclick();
  const confirm=()=>root.querySelector('[data-chat-dialog="dialog-confirm"]');
  const cancel=()=>root.querySelector('[data-chat-dialog="dialog-cancel"]');

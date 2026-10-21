@@ -185,7 +185,7 @@ async function readBoard(serial) {
  rebuildBoard();return true;
 }
 const titles={tasks:'Task 보드',done:'작업 이력',projects:'프로젝트',usage:'사용량',settings:'설정',design:'대화',compare:'비교'};
-const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);
+const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun,toast);
 function applyRoute(firstSend=null) {
  clearAreaError();
  const continued=firstSend && route==='/design' && location.pathname==='/design/'+firstSend.chat && firstSend.current();
@@ -793,7 +793,7 @@ function paintInbox(d) {
  for(const key of state.inboxHidden)if(!present.has(key))state.inboxHidden.delete(key);
  const shown=d.inbox.filter(n=>!state.inboxHidden.has(n.key));
  const focus=$('inbox').contains(document.activeElement)?document.activeElement?.closest('[data-action="inbox-dismiss"]')?.dataset.key:null;
- const kinds={needs_input:'질문',blocked:V.statusName('blocked'),maestro:V.roleName('maestro')+' 결정',decision:V.roleName('maestro')+' 결정',structure:'구조 검토',retro:'자가개선',engine_stopped:'엔진 정지',release:'release',auth_paused:'계정',push_failed:'전송 실패'};
+ const kinds={needs_input:'질문',blocked:V.statusName('blocked'),maestro:V.roleName('maestro')+' 결정',decision:V.roleName('maestro')+' 결정',structure:'구조 검토',retro:'자가개선',design_ready:'설계 등록',engine_stopped:'엔진 정지',release:'release',auth_paused:'계정',push_failed:'전송 실패'};
  $('inbox-count').textContent=shown.length;
  const items=shown.map(n=>{
   const task=n.task?d.tasks.find(t=>t.goal===n.goal && t.id===n.task):null;
@@ -802,6 +802,7 @@ function paintInbox(d) {
   const line=`<div class="inbox-line"><span class="inbox-kind">${n.kind==='decision'?V.esc(inboxTitle(n)):kinds[n.kind]||V.esc(n.kind)}</span><strong data-user class="inbox-title">${title}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>`;
   const text=line+(body?`<span data-user class="inbox-body">${body}</span>`:'');
   if (n.kind==='run_request') return `<div class="inbox-item"><div class="inbox-line"><span class="inbox-kind">명령 승인</span><strong data-user class="inbox-title">${V.esc(inboxTitle(n))}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>${V.sourceBox(n.argv,true,'argv')}${n.text?V.sourceBox(n.text,true,'text'):''}<div class="dialog-actions">${[false,true].map(approve=>V.actionButton(approve?'승인':'거부','approve-command',`class="${approve?'btn-accent':''}" data-goal="${V.esc(n.goal)}" data-task-id="${V.esc(n.task)}" data-seq="${n.seq}" data-approve="${approve}"`)).join('')}</div></div>`;
+  if (n.kind==='design_ready') return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}">${text}</button>`+V.actionButton('등록','design-register',`data-chat="${n.chat}" data-goal="${V.esc(n.goal)}" data-revision="${n.revision}"`);
   if (n.kind==='retro') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}">${text}</button>`;
   if (n.kind==='structure') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}">${text}</button>`;
   if (n.task) {
@@ -2570,6 +2571,7 @@ function askSetting(button) {
 }
 async function writeAction(button) {
  const action=button.dataset.action;
+ if(action==='design-open'){showInbox(false);await navigate('/design/'+button.dataset.chat);return;}
  if(action==='inbox-dismiss'||action==='inbox-dismiss-all'){
   const keys=action==='inbox-dismiss'?[button.dataset.key]:[...$('inbox').querySelectorAll('[data-action="inbox-dismiss"]')].map(b=>b.dataset.key);
   dismissInbox(keys,button);return;
@@ -2632,6 +2634,12 @@ async function sendAction(action,button) {
  if(action==='engine-reload')return post('/engine/reload',{});
  if(action==='approve-command')return post('/task/approve_run',{goal:button.dataset.goal,task:button.dataset.taskId,seq:Number(button.dataset.seq),approve:button.dataset.approve==='true'});
  if(action==='retro-run')return post('/retro/run',{});
+ if(action==='design-register'){
+  const result=await post('/design/register',{chat:Number(button.dataset.chat),goal:button.dataset.goal,revision:Number(button.dataset.revision)});
+  if(result.status!==200)throw new Error(result.error);
+  toast(`Goal ${result.goal}를 등록했습니다.`+(result.warning?' '+result.warning:''),'info');
+  return result;
+ }
  if(action==='design-chat'){
   const card=state.snapshot.inbox.find(n=>(n.kind==='retro'||n.kind==='structure')&&n.id===button.dataset.card);
   if(!card)throw new Error('카드가 더 이상 열려 있지 않습니다.');
@@ -2759,7 +2767,7 @@ document.addEventListener('keydown',event=>{
 });
 $('search').oninput=()=>{state.query=$('search').value;state.page=1;const serial=++state.serial;home=listPath();address(state.selected?taskAddress(state.selected):home,'replace');view(serial).catch(fail);};
 $('project-filter').onchange=()=>{closeColumnFilter();resetTables();state.project=$('project-filter').value;state.page=1;navigate(listPath());};
-const panelTables={task:['tasks','runs','events'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','runs'],done:['tasks','goals','runs'],usage:['runs','model_usage','judge_usage'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
+const panelTables={task:['tasks','runs','events'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','design_drafts','runs'],done:['tasks','goals','runs'],usage:['runs','model_usage','judge_usage'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
 const panelReads=new Map();
 function readPanels(message,base=false) {
  const project=message?.project||currentProject(),owner=addressKey,key=owner+'|'+project;
