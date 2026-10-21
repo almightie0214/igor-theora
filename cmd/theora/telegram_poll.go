@@ -32,7 +32,12 @@ func telegramDelay(previous time.Duration) time.Duration {
 	return previous * 2
 }
 
-func (b *telegramBot) apiFailure(err error) {
+func (b *telegramBot) apiFailure(session context.Context, err error) {
+	// A late failure from a superseded session, or one after a token rejection,
+	// must not replace the recorded problem. The caller holds mu.
+	if session != b.session || b.rejected {
+		return
+	}
 	var api *telegramAPIError
 	previous := b.problem
 	b.problem = err.Error() // Only locally constructed, credential-free API errors.
@@ -73,9 +78,7 @@ func (b *telegramBot) poll(ctx context.Context, s *store.Store, wait func(contex
 		}
 		if err != nil {
 			b.mu.Lock()
-			if session == b.session {
-				b.apiFailure(err)
-			}
+			b.apiFailure(session, err)
 			paused = b.rejected
 			b.mu.Unlock()
 			if paused {
@@ -97,6 +100,10 @@ func (b *telegramBot) poll(ctx context.Context, s *store.Store, wait func(contex
 }
 
 func (b *telegramBot) accept(ctx context.Context, s *store.Store, session context.Context, u telegramUpdate) {
+	// Held across the whole handling, so a reply never looks up a message whose
+	// send has not recorded it yet.
+	b.sendMu.Lock()
+	defer b.sendMu.Unlock()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if session != b.session || b.rejected || u.Message == nil {
@@ -119,7 +126,7 @@ func (b *telegramBot) accept(ctx context.Context, s *store.Store, session contex
 		return
 	}
 	if _, err := b.send(ctx, text, false); err != nil {
-		b.apiFailure(err)
+		b.apiFailure(b.session, err)
 	}
 }
 

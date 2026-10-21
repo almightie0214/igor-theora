@@ -83,7 +83,8 @@ func checkBriefAdmission(t *testing.T, b *telegramBot, s *store.Store, api *tele
 	}
 	briefEngineState(t, b, false)
 	before := len(api.sends)
-	if err := b.sendBriefings(ctx, s, time.Now().Add(11*time.Minute)); err != nil {
+	cfg, session, _ := b.sendSession()
+	if _, err := b.sendBriefings(ctx, s, time.Now().Add(11*time.Minute), cfg, session); err != nil {
 		t.Fatal(err)
 	}
 	if len(api.sends) != before+4 {
