@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 	"path/filepath"
@@ -131,6 +132,14 @@ func checkRetroJSON(t *testing.T, s *store.Store, cfg config.Config, dir string,
 	want, err := s.RetroMetrics(context.Background(), got.Since, got.Until, cfg.Limits.SharedPaths)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The command also adds the current tree's duplicate measurement.
+	groups, err := measureDuplicates(cfg.Project.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range engine.DuplicateValues(groups) {
+		want.Values[name] = store.Metric{Value: value, Runs: []int64{}}
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("JSON round trip: got %+v want %+v", got, want)

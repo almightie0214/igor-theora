@@ -651,6 +651,72 @@ func checkPolicyLineBudget(t *testing.T) {
 	})
 }
 
+func TestDuplicateScan(t *testing.T) {
+	named := duplicateBody("one", "Append", "first", 0)
+	other := duplicateBody("two", "Append", "second", 0)
+	twin := duplicateBody("four", "Insert", "fourth", 0)
+	longer := func(name, value string) string {
+		return strings.Replace(duplicateBody(name, "Append", value, 0), "\ttotal += ", "\ttarget.Flush()\n\ttotal += ", 1)
+	}
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  []Duplicate
+		err   string
+	}{
+		{"names and literals", map[string]string{"a.go": named, "b.go": other}, []Duplicate{{Lines: 6, Functions: []string{"a.go:3 one", "b.go:3 two"}}}, ""},
+		{"method label", map[string]string{"a.go": named, "b.go": strings.Replace(other, "func two(target Target)", "func (target Target) two()", 1)},
+			[]Duplicate{{Lines: 6, Functions: []string{"a.go:3 one", "b.go:3 Target.two"}}}, ""},
+		{"shortest body", map[string]string{"a.go": named, "b.go": duplicateBody("two", "Append", "second", 2)},
+			[]Duplicate{{Lines: 6, Functions: []string{"a.go:3 one", "b.go:3 two"}}}, ""},
+		{"other statement", map[string]string{"a.go": named, "b.go": strings.Replace(other, "\ttotal := target.Len", "\tvar total = target.Len", 1)}, nil, ""},
+		{"other selector", map[string]string{"a.go": named, "b.go": strings.Replace(other, "target.Append", "target.Prepend", 1)}, nil, ""},
+		{"short body", map[string]string{
+			"a.go": "package p\n\nfunc one() int {\n\ttotal := 1\n\ttotal++\n\treturn total\n}\n",
+			"b.go": "package p\n\nfunc two() int {\n\ttotal := 2\n\ttotal++\n\treturn total\n}\n",
+		}, nil, ""},
+		{"skipped files and directories", map[string]string{
+			"a_test.go": other, "vendor/c.go": other, "testdata/d.go": other, "node_modules/e.go": other, ".hidden/f.go": other,
+		}, nil, ""},
+		{"order", map[string]string{
+			"long.go": longer("six", "sixth"), "longer.go": longer("seven", "seventh"),
+			"a.go": named, "b.go": other, "c.go": twin, "d.go": duplicateBody("five", "Insert", "fifth", 0),
+		}, []Duplicate{
+			{Lines: 7, Functions: []string{"long.go:3 six", "longer.go:3 seven"}},
+			{Lines: 6, Functions: []string{"a.go:3 one", "b.go:3 two"}},
+			{Lines: 6, Functions: []string{"c.go:3 four", "d.go:3 five"}},
+		}, ""},
+		{"parse failure", map[string]string{"a.go": "package"}, nil, "expected"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := Duplicates(fixtureRoot(t, test.files))
+			if test.err != "" {
+				if err == nil || !strings.Contains(err.Error(), test.err) {
+					t.Fatalf("got %v; want error containing %q", err, test.err)
+				}
+				return
+			}
+			if err != nil || !reflect.DeepEqual(got, test.want) {
+				t.Fatalf("got %+v, %v; want %+v", got, err, test.want)
+			}
+		})
+	}
+}
+
+// duplicateBody writes a function whose normalized body depends only on the
+// statements it holds; names, selector names, literal values and comment lines
+// do not change it.
+func duplicateBody(name, selector, value string, notes int) string {
+	return "package p\n\nfunc " + name + "(target Target) int {\n" +
+		"\ttotal := target.Len\n" +
+		"\ttarget." + selector + "(total)\n" +
+		strings.Repeat("\t// note\n", notes) +
+		"\ttotal += len(\"" + value + "\")\n" +
+		"\treturn target.Done(total)\n" +
+		"}\n"
+}
+
 func sourceLines(count int) string {
 	return "package p\n" + strings.Repeat("var _ = 0\n", count-1)
 }

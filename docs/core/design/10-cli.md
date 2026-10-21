@@ -30,7 +30,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 | `theora task grant <goal>/<task> <reason>` | line·예산 blocked Task에 사람의 승인 기록. 코드 규모 및 implement 예산 규칙은 §3 |
 | `theora task approve <goal>/<task> --seq <n> [--deny]` | 표시한 명령 요청 note seq 하나를 승인/거부 (§10.4) |
 | `theora usage [goal]` | Goal별 또는 지정 Goal의 Task별 토큰 집계. run 없는 예약 Goal은 제외 (§5) |
-| `theora retro metrics [--since 7d\|36h] [--json]` | store 운영 지표. 이름순 이름·값·근거 run 표 또는 JSON (§12) |
+| `theora retro metrics [--since 7d\|36h] [--json]` | store 운영 지표와 현재 작업 트리의 중복 코드 지표. 이름순 이름·값·근거 run 표 또는 JSON (§12) |
 | `theora retro attempts [--since 7d\|36h] [--json]` | 실행 단위 attempt 장부 (§10.7) |
 | `theora ui` | `127.0.0.1:7470`의 공유 콘솔·Telegram. 엔진과 별개 프로세스, Ctrl+C로 종료 (§15·§18·§19) |
 | `theora ui stop` | HTTP 종료 요청과 제한된 pid 종료 경로 (§15) |
@@ -119,7 +119,7 @@ text log(UI `/log` 포함)의 model_request Instructions는 run마다 첫 요청
 
 `usage`의 Goal·Task 토큰과 attempt 장부의 implement 토큰은 lane 사용량을 부모에 더한다. run·실패 수와 장부의 결과·시간은 lane 없이 계산하며, 비교 보고의 arm 비용도 lane 토큰을 포함한다.
 
-`retro metrics`·`retro attempts`는 기본 최근 7일, 끝은 현재 시각이다. `--since`는 양의 기간(`7d`, `36h` 등)이며 잘못되면 설정 로드 전에 exit 2다. `--json`은 store 반환값을 그대로 출력한다 (`cmd/theora/retro.go`).
+`retro metrics`·`retro attempts`는 기본 최근 7일, 끝은 현재 시각이다. `--since`는 양의 기간(`7d`, `36h` 등)이며 잘못되면 설정 로드 전에 exit 2다. `--json`은 store 반환값 그대로에 `retro metrics`의 현재 트리 지표(`dup_groups`·`dup_lines`)를 더해 출력한다. 두 중복 지표는 `cfg.Project.Path`의 현재 작업 트리를 재는 값이라 `--since`와 무관하며 표와 JSON 양쪽에 들어간다 (`cmd/theora/retro.go`).
 
 attempt 표는 `NO source arm attempt exec finished models rounds outcome findings rejected impl(unc/cached/out) review(unc/cached/out) impl_min review_min gate_min wall_min spec touches allowed deps` 열이다. NO는 `G-<n>/T-<n>`, 모델은 쉼표로 잇고 unc는 input−cached다. 행이 없으면 `해당 기간 attempt 없음`이다.
 

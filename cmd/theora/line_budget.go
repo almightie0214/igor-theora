@@ -39,6 +39,15 @@ func measureLines(root string) (engine.LineBudget, error) {
 	return value, err
 }
 
+func measureDuplicates(root string) ([]engine.Duplicate, error) {
+	groups, err := policy.Duplicates(root)
+	out := make([]engine.Duplicate, len(groups))
+	for i, group := range groups {
+		out[i] = engine.Duplicate{Lines: group.Lines, Functions: group.Functions}
+	}
+	return out, err
+}
+
 func readLineBudget(data []byte) (engine.LineBudget, error) {
 	budget, err := policy.ParseBudget(data)
 	return engineLineBudget(budget), err

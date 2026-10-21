@@ -1,6 +1,15 @@
 package engine
 
-import "testing"
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/graph"
+)
 
 func TestTaskAdmission(t *testing.T) {
 	t.Parallel()
@@ -276,6 +285,7 @@ func TestRetroCards(t *testing.T) {
 		{"RetroWritesCardFiles", caseRetroWritesCardFiles},
 		{"RetroCardAdoptedByRegistration", caseRetroCardAdoptedByRegistration},
 		{"RetroCardGhFailureRetries", caseRetroCardGhFailureRetries},
+		{"RetroDuplicateMetrics", caseRetroDuplicateMetrics},
 	})
 }
 
@@ -324,6 +334,72 @@ func TestEngineState(t *testing.T) {
 type contractInput struct {
 	name string
 	run  func(*testing.T)
+}
+
+// caseRetroDuplicateMetrics covers the injected duplicate measurement: its two
+// values reach Metrics, the packet and card evidence, it is absent without a
+// measure function, and a measurement error fails the run.
+func caseRetroDuplicateMetrics(t *testing.T) {
+	card := agent.Card{Title: "중복 합치기", Problem: "같은 본문 함수가 둘이다", Improvement: "하나로 합친다", Effect: "12줄을 줄인다",
+		Evidence: []agent.Evidence{{Metric: "dup_groups", Value: 1}, {Metric: "dup_lines", Value: 12}}, Proposal: "Task 초안과 테스트"}
+	f, packet, root := retroDuplicateFixture(t, func(string) ([]Duplicate, error) {
+		return []Duplicate{{Lines: 12, Functions: []string{"a.go:3 one", "b.go:3 two"}}}, nil
+	}, []agent.Card{card})
+	run := retroRuns(t, f)[0]
+	if run.Status != "succeeded" || root != f.e.retroTree() {
+		t.Fatalf("run %+v measured %q; want the retro worktree", run, root)
+	}
+	requireText(t, packet, "# Metrics", "# Reviews", "\"dup_groups\":{\"value\":1,\"runs\":[]", "# Duplicates\nFunctions whose normalized bodies are identical (body ≥ 6 lines); evidence metrics dup_groups, dup_lines.\n12 lines: a.go:3 one, b.go:3 two\n")
+	if strings.Index(packet, "# Duplicates") < strings.Index(packet, "# Metrics") || strings.Index(packet, "# Duplicates") > strings.Index(packet, "# Reviews") {
+		t.Fatalf("# Duplicates is not between Metrics and Reviews: %s", packet)
+	}
+	requireText(t, run.Result, `"dup_groups":{"value":1`, `"dup_lines":{"value":12`)
+
+	bare, barePacket, _ := retroDuplicateFixture(t, nil, []agent.Card{})
+	if bareRun := retroRuns(t, bare)[0]; bareRun.Status != "succeeded" {
+		t.Fatalf("unmeasured run %+v", bareRun)
+	}
+	for _, text := range []string{"# Duplicates", "dup_groups", "dup_lines"} {
+		if strings.Contains(barePacket, text) {
+			t.Fatalf("unmeasured packet carries %q: %s", text, barePacket)
+		}
+	}
+
+	broken, _, _ := retroDuplicateFixture(t, func(string) ([]Duplicate, error) {
+		return nil, errors.New("parse failure")
+	}, []agent.Card{})
+	if brokenRun := retroRuns(t, broken)[0]; brokenRun.Status != "failed" || brokenRun.Failure != graph.InternalError {
+		t.Fatalf("measurement error run %+v", brokenRun)
+	}
+
+	var many []Duplicate
+	for i := 0; i < 51; i++ {
+		many = append(many, Duplicate{Lines: 6, Functions: []string{"a.go:3 one", "b.go:3 two"}})
+	}
+	_, longPacket, _ := retroDuplicateFixture(t, func(string) ([]Duplicate, error) { return many, nil }, []agent.Card{})
+	if strings.Count(longPacket, "6 lines: a.go:3 one, b.go:3 two") != 50 || !strings.Contains(longPacket, "(+1 more)") {
+		t.Fatalf("50 groups plus a count line: %s", longPacket)
+	}
+}
+
+// retroDuplicateFixture ticks one retro run whose measurement is measure, and
+// returns the fixture, the packet it was given and the measured root.
+func retroDuplicateFixture(t *testing.T, measure func(string) ([]Duplicate, error), cards []agent.Card) (*fixture, string, string) {
+	f := newRetro(t)
+	var packet, root string
+	if measure != nil {
+		f.e.deps.MeasureDuplicates = func(path string) ([]Duplicate, error) {
+			root = path
+			return measure(path)
+		}
+	}
+	f.provider.set("retro/retro", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		packet = requestText(req)
+		return response(toolCall("submit_cards", agent.Cards{Cards: cards})), nil
+	})
+	f.tick()
+	waitRetro(t, f)
+	return f, packet, root
 }
 
 func checkInputs(t *testing.T, inputs []contractInput) {

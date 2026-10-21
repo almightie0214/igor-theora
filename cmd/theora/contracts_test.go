@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -253,6 +255,46 @@ func TestRetroControls(t *testing.T) {
 	t.Run("ConsoleRetroSettings", caseConsoleRetroSettings)
 	t.Run("ConsoleRetroRunNow", caseConsoleRetroRunNow)
 	t.Run("ConsoleRetroInbox", caseConsoleRetroInbox)
+	t.Run("RetroMetricsDuplicates", caseRetroMetricsDuplicates)
+}
+
+// caseRetroMetricsDuplicates reads both tree metrics from the current project
+// tree; they appear in the table and the JSON and do not follow --since.
+func caseRetroMetricsDuplicates(t *testing.T) {
+	dir, _ := projectStore(t)
+	body := func(name, value string) string {
+		return "package p\n\nfunc " + name + "(target Target) int {\n\ttotal := target.Len\n\ttarget.Append(total)\n\ttotal += len(\"" + value + "\")\n\treturn target.Done(total)\n}\n"
+	}
+	writeTestFile(t, filepath.Join(dir, "core", "a", "a.go"), body("one", "first"))
+	writeTestFile(t, filepath.Join(dir, "core", "b", "b.go"), body("two", "second"))
+	want := map[string]string{"dup_groups": "1.00", "dup_lines": "6.00"}
+	for _, args := range [][]string{{"retro", "metrics", "--json"}, {"retro", "metrics", "--since", "36h", "--json"}} {
+		code, out, stderr := invoke(t, dir, args...)
+		var got store.Metrics
+		if code != 0 || json.Unmarshal([]byte(out), &got) != nil {
+			t.Fatalf("%v: %d %s", args, code, stderr)
+		}
+		for name, value := range want {
+			metric, ok := got.Values[name]
+			if !ok || fmt.Sprintf("%.2f", metric.Value) != value || len(metric.Runs) != 0 {
+				t.Fatalf("%v %s = %+v (present %v); want %s", args, name, metric, ok, value)
+			}
+		}
+	}
+	code, out, stderr := invoke(t, dir, "retro", "metrics")
+	if code != 0 {
+		t.Fatalf("table: %d %s", code, stderr)
+	}
+	found := map[string]string{}
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 3 && want[fields[0]] != "" {
+			found[fields[0]] = fields[1]
+		}
+	}
+	if !reflect.DeepEqual(found, want) {
+		t.Fatalf("table rows %v; want %v: %s", found, want, out)
+	}
 }
 
 func TestSettingsReload(t *testing.T) {

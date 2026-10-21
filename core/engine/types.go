@@ -121,6 +121,21 @@ func (CommandGate) Run(ctx context.Context, dir string, commands [][]string, opt
 	return gate.Run(ctx, dir, commands, opts)
 }
 
+// Duplicate is one set of same-body functions; Lines is the smallest member.
+type Duplicate struct {
+	Lines     int
+	Functions []string
+}
+
+// DuplicateValues returns dup_groups and dup_lines for the measured groups.
+func DuplicateValues(groups []Duplicate) map[string]float64 {
+	values := map[string]float64{"dup_groups": float64(len(groups))}
+	for _, group := range groups {
+		values["dup_lines"] += float64(group.Lines * (len(group.Functions) - 1))
+	}
+	return values
+}
+
 type Role struct {
 	Fallback                             []codex.Target
 	Provider, Model, Effort, ServiceTier string
@@ -138,15 +153,16 @@ type Limits struct {
 
 type Deps struct {
 	// RegisterGoal syncs only the issue copy after the draft's Goal transaction.
-	RegisterGoal   func(context.Context, []byte) (warning string, err error)
-	MeasureLines   func(string) (LineBudget, error)
-	ReadLineBudget func([]byte) (LineBudget, error)
-	TheoraRules    bool
-	Store          *store.Store
-	Git            Git
-	Gate           Gate
-	Hosting        Hosting
-	Judge          Judge
+	RegisterGoal      func(context.Context, []byte) (warning string, err error)
+	MeasureLines      func(string) (LineBudget, error)
+	ReadLineBudget    func([]byte) (LineBudget, error)
+	MeasureDuplicates func(string) ([]Duplicate, error)
+	TheoraRules       bool
+	Store             *store.Store
+	Git               Git
+	Gate              Gate
+	Hosting           Hosting
+	Judge             Judge
 	// JudgeSettings prices, caps and names judge rows; nil uses the default price without a cap.
 	JudgeSettings                                          *config.Judge
 	Provider                                               agent.Provider
