@@ -1,4 +1,4 @@
-// List-table behavior through the shipped views and their shared table module (DESIGN §18.4, §18.8).
+// Table behavior through the shipped views and their shared table module (DESIGN §18.4, §18.6, §18.8).
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import * as V from './console/views.js';
@@ -23,6 +23,7 @@ function draw(markup,name) {
  return table;
 }
 const rows=table=>table.querySelectorAll('tbody tr');
+const heads=table=>table.querySelector('thead').querySelectorAll('th');
 const values=(table,key)=>rows(table).map(row=>row.querySelector(`[data-col="${key}"]`).textContent);
 const mark=(table,key)=>table.querySelector(`th[data-col="${key}"]`).getAttribute('aria-sort');
 function click(table,key) {
@@ -39,7 +40,7 @@ function press(table,key,arrow) {
 function frame(table,cols,boundary) {
  const name=table.dataset.table;
  assert.deepEqual(table.querySelectorAll('col').map(col=>col.dataset.col),cols,name+' columns');
- assert.deepEqual(table.querySelectorAll('th').map(head=>head.dataset.col),cols,name+' heads');
+ assert.deepEqual(heads(table).map(head=>head.dataset.col),cols,name+' heads');
  assert.deepEqual(table.querySelectorAll('[data-sort]').map(button=>button.dataset.sort),cols,name+' sortable heads');
  assert.equal(table.querySelectorAll('.column-size').length,cols.length-1,name+' boundary count');
  // The room column can give its neighbour 10px before trading it back to the right.
@@ -49,8 +50,8 @@ function frame(table,cols,boundary) {
  const expected=before.map((width,n)=>width+(n===index?10:n===index+1?-10:0));
  assert.deepEqual(widths(table),expected,name+' must change only the two neighbouring columns');
  assert.equal(widths(table).reduce((n,v)=>n+v,0),before.reduce((n,v)=>n+v,0),name+' total');
- assert.ok(table.querySelectorAll('th').every(head=>head.getAttribute('aria-sort')==='none'),'sizing must not sort');
- if(name!=='usage')assert.ok(writes.includes('theora.table.'+name),name+' must store fixed-column widths locally');
+ assert.ok(heads(table).every(head=>head.getAttribute('aria-sort')==='none'),'sizing must not sort');
+ if(!['usage','compare-pairs'].includes(name))assert.ok(writes.includes('theora.table.'+name),name+' must store fixed-column widths locally');
 }
 const projects=[{id:'p1',name:'First',path:'/first',current:true,counts:{running:1200,pending:1,ready:2}},{id:'p2',name:'Second',path:'/second',counts:{running:900,pending:3,ready:4}}];
 const goals=[{id:'g1',project:'p1',seq:1,title:'Done',status:'done',total:10,done:1},{id:'g2',project:'p2',seq:2,title:'Pending',status:'pending',total:2,done:2}];
@@ -120,4 +121,82 @@ click(table,'requests');assert.deepEqual(values(table,'period'),periods);assert.
 click(table,'cost');assert.deepEqual(values(table,'period'),[periods[1],periods[0],periods[2]],'currency prefixes must not cause text order');
 assert.equal(dom.root.querySelector('a').getAttribute('href'),judge.url);
 console.log('PASS Jev usage: shared columns/boundaries, numeric requests/currency and three-state order return to today/month/all; TypeSafe link remains');
+// Detail tables use the same event path as lists, including row headers in the overview.
+const now=Date.now;
+Date.now=()=>Date.parse('2025-06-10T02:00:00Z');
+const task={goal:'detail',id:'one',title:'Task title',status:'done',attempt:1,round:1,before:[],after:[],touches:['file.go'],spec:'original spec',brief:{why:'Why',what:'What',how:'How'},runs:[
+ {id:1200,attempt:12,round:12,stage:'implement',status:'passed',failure:'',started_at:'2025-06-10T10:00:00+09:00',finished_at:'2025-06-10T10:02:00+09:00',uncached:1200,output:1200},
+ {id:900,attempt:9,round:9,stage:'review',status:'passed',failure:'',started_at:'2025-06-10T01:50:00Z',finished_at:'2025-06-10T01:52:00Z',uncached:900,output:900}
+]};
+table=draw(V.taskOverviewData(task),'overview');
+frame(table,['item','content'],'item');
+assert.deepEqual(heads(table).map(head=>head.textContent),['항목','내용']);
+const overviewOrder=['왜','무엇을','어떻게','누가','언제','어디서'];
+assert.deepEqual(values(table,'item'),overviewOrder);
+assert.ok(rows(table).every(row=>row.querySelector('th').getAttribute('scope')==='row'),'overview item cells remain row headings');
+click(table,'item');assert.deepEqual(values(table,'item'),['누가','무엇을','어디서','어떻게','언제','왜']);assert.equal(mark(table,'item'),'ascending');
+click(table,'item');assert.deepEqual(values(table,'item'),['왜','언제','어떻게','어디서','무엇을','누가']);assert.equal(mark(table,'item'),'descending');
+click(table,'item');assert.deepEqual(values(table,'item'),overviewOrder);assert.equal(mark(table,'item'),'none');
+table=draw(V.taskOverviewData(task),'runs');
+frame(table,['id','attempt','round','stage','status','failure','started','finished','uncached','output'],'failure');
+for(const key of ['id','attempt','round','uncached','output']) {
+ assert.deepEqual(rows(table).map(row=>Number(row.querySelector(`[data-col="${key}"]`).getAttribute('data-sort-value'))),task.runs.map(run=>run[key]),'run '+key+' raw numbers');
+ click(table,key);assert.deepEqual(values(table,'id'),['900','1200']);click(table,key);click(table,key);
+}
+for(const key of ['started','finished']) {
+ assert.deepEqual(rows(table).map(row=>Number(row.querySelector(`[data-col="${key}"]`).getAttribute('data-sort-value'))),task.runs.map(run=>Date.parse(run[key+'_at'])),'run '+key+' raw timestamps');
+ click(table,key);assert.deepEqual(values(table,'id'),['1200','900'],'run '+key+' chronological rather than relative text or ISO text order');assert.equal(mark(table,key),'ascending');
+ click(table,key);assert.deepEqual(values(table,'id'),['900','1200']);click(table,key);
+}
+Date.now=now;
+console.log('PASS overview and runs: shared frames/boundaries, item row headers, Korean ascending/descending/default order and raw numeric/chronological run sorting');
+const arms=names=>names.map(name=>({name,provider:'codex',model:'model'}));
+const comparisons={compares:[
+ {id:'z-last',created_at:'2025-01-01T00:00:00Z',arms:arms(['alpha','beta']),pairs:1200,tasks:{total:1200,done:900,running:0},summary:[]},
+ {id:'a-first',created_at:'2025-01-02T00:00:00Z',arms:arms(['alpha','beta']),pairs:900,tasks:{total:900,done:800,running:0},summary:[]}
+]};
+table=draw(V.compareList(comparisons),'compare-list');
+frame(table,['compare','arms','pairs','progress','result'],'arms');
+click(table,'compare');assert.deepEqual(rows(table).map(row=>row.dataset.compare),['a-first','z-last']);
+assert.ok(rows(table).every(row=>row.tabIndex===0 || row.getAttribute('tabindex')==='0'),'comparison row activation retained');
+click(table,'progress');assert.deepEqual(rows(table).map(row=>row.dataset.compare),['z-last','a-first'],'comparison progress sorts by ratio');
+click(table,'pairs');assert.deepEqual(rows(table).map(row=>row.dataset.compare),['a-first','z-last'],'comparison pair counts sort numerically');
+const report={id:'report',goal:'compare-goal',goal_seq:7,created_at:'2025-01-01T00:00:00Z',stopped:true,arms:arms(['alpha','beta']),pairs_total:2,tasks:{total:4,done:4,running:0},summary:[
+ {arm:'alpha',n:1200,passed:900,r1_passed:900,r1_pass_rate:0.75,rounds_mean:12.5,implement_uncached:1200,implement_output:1200,wall_mean_min:12.5,findings:1200},
+ {arm:'beta',n:900,passed:800,r1_passed:800,r1_pass_rate:800/900,rounds_mean:9.5,implement_uncached:900,implement_output:900,wall_mean_min:9.5,findings:900}
+],pairs:[
+ {pair:2,source:'source/two',source_seq:{goal:2,task:2},source_title:'Second',arms:{alpha:{task:'two-alpha',finished:true,outcome:'passed',attempt:1,rounds:2,implement_uncached:1200,implement_output:900,wall_min:9,execution:1},beta:{task:'two-beta',finished:false,status:'running',attempt:2,rounds:1,execution:2}}},
+ {pair:1,source:'source/one',source_seq:{goal:1,task:1},source_title:'First',arms:{alpha:{task:'one-alpha',finished:true,outcome:'passed',attempt:1,rounds:1,implement_uncached:900,implement_output:900,wall_min:2,execution:1}}}
+]};
+table=draw(V.compareReport(report),'compare-summary');
+frame(table,['arm','n','passed','r1','rounds','uncached','output','wall','findings'],'arm');
+for(const key of ['n','passed','r1','rounds','uncached','output','wall','findings']) {
+ assert.ok(rows(table).every(row=>{const value=row.querySelector(`[data-col="${key}"]`).getAttribute('data-sort-value');return value!==null && Number.isFinite(Number(value));}),'summary '+key+' has raw numeric values');
+ click(table,key);assert.deepEqual(values(table,'arm'),key==='r1'?['alpha','beta']:['beta','alpha'],'summary '+key+' numeric order');assert.equal(mark(table,key),'ascending');
+ click(table,key);click(table,key);assert.deepEqual(values(table,'arm'),['alpha','beta']);
+}
+console.log('PASS comparison list/summary: shared frames/boundaries, original comparison row targets, numeric progress/counts and summary ratios/means');
+const pairWrites=writes.length,pairWidths=[];
+const reports=[report,{...report,arms:arms(['gamma','delta'])},{...report,arms:arms(['alpha','beta','gamma'])}];
+for(const [index,data] of reports.entries()) {
+ table=draw(V.compareReport(data),'compare-pairs');
+ const cols=['pair','task',...data.arms.map(arm=>'arm-'+arm.name)];
+ frame(table,cols,'task');
+ assert.equal(heads(table).length-2,data.arms.length,'one pair result column per arm');
+ for(let move=0;move<=index;move++)press(table,'task','ArrowLeft');
+ pairWidths.push(widths(table));
+ click(table,'pair');assert.deepEqual(values(table,'pair'),['1','2']);
+ assert.deepEqual(rows(table).map(row=>row.querySelector('[data-col="task"] button').dataset.task),['source/one','source/two'],'sorted source Task buttons retain their targets');
+ if(index===0) {
+  assert.deepEqual(rows(table).map(row=>row.querySelector('[data-col="arm-alpha"] button').dataset.task),['compare-goal/one-alpha','compare-goal/two-alpha'],'sorted arm Task buttons retain their targets');
+  assert.equal(rows(table)[1].querySelector('[data-col="arm-beta"] button').dataset.task,'compare-goal/two-beta');
+ }
+ click(table,'pair');click(table,'pair');
+}
+for(const [index,data] of reports.entries()) {
+ table=draw(V.compareReport(data),'compare-pairs');
+ assert.deepEqual(widths(table),pairWidths[index],'pair arm configuration keeps independent page widths');
+}
+assert.equal(writes.length,pairWrites,'dynamic pair widths and sorting must not write localStorage');
+console.log('PASS compare-pairs: shared frame/boundary, dynamic arm count and sorted Task targets, renamed/sized arm configurations keep independent page widths without localStorage');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped views.js and table.js, restart_dom fixture; browser layout NOT tested`);

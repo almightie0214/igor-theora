@@ -124,7 +124,7 @@ function parse(text,root){
   if(token[3]){stack.at(-1)._text+=decode(token[3]);continue;}
   if(token[0].startsWith('</')){if(stack.length>1)stack.pop();continue;}
   const n=new Element(token[1]);for(const a of token[2].matchAll(/([\w-]+)(?:="([^"]*)")?/g))n.setAttribute(a[1],decode(a[2]??''));
-  stack.at(-1).append(n);if(!['input','img','meta','link','br','hr'].includes(n.tag)&&!token[0].endsWith('/>'))stack.push(n);
+  stack.at(-1).append(n);if(!['input','img','meta','link','br','hr','col'].includes(n.tag)&&!token[0].endsWith('/>'))stack.push(n);
  }
 }
 const head=new Element('head'),body=new Element('body');body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
@@ -874,7 +874,7 @@ async function checkDetail() {
  rows[0].runs=[{id:99,stage:'goal_review',status:'running',round:1}];await run('refreshTask(state.serial)');
  const taskTab=document.querySelector('[data-detail-tab="task"]');taskTab.click();await flush();
  assert.equal(storage.get('detailTab'),'task');assert.equal(taskTab.getAttribute('aria-selected'),'true');assert.equal($('raw').hidden,true);
- const overview=$('overview-data');assert.deepEqual(overview.querySelectorAll('.task-brief th').map(n=>n.textContent),['왜','무엇을','어떻게','누가','언제','어디서']);
+ const overview=$('overview-data');assert.deepEqual(overview.querySelectorAll('.task-brief tbody th').map(n=>n.textContent),['왜','무엇을','어떻게','누가','언제','어디서']);
  for(const cell of overview.querySelectorAll('.task-brief td').slice(0,3)){assert.equal(cell.textContent,hostile);assert.equal(cell.querySelector('script'),null);assert.equal(cell.querySelector('[onmouseover]'),null);}
  assert.match(overview.textContent,/theora\/g\/t\/a0/);assert.match(overview.textContent,/Goal 리뷰/);
  assert.deepEqual(overview.querySelectorAll('[data-task]').map(n=>n.dataset.task),['A/g/before','A/g/after']);

@@ -869,10 +869,10 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .goal-checklist li{display:flex;align-items:center;gap:8px;padding:6px;border-radius:6px}
 .goal-checklist li.selected{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-ring)}
 .goal-checklist button{flex:1;min-width:0;justify-content:flex-start;text-align:left;white-space:normal;height:auto;border:0;background:transparent}
-.task-brief{margin-bottom:16px}
-.task-brief th{width:72px;vertical-align:top;padding:10px}
+.task-brief{margin-bottom:16px;table-layout:fixed;min-width:256px}
+.task-brief tbody th{vertical-align:top;padding:10px}
 .task-brief td{padding:8px;height:auto;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
-.task-brief button{white-space:normal;height:auto}
+.task-brief td button{white-space:normal;height:auto}
 @media (width >= 900px){.settings-nav{position:sticky;top:0;align-self:start}}
 .column-filter.icon-btn{width:24px;height:24px;min-height:24px;vertical-align:middle;margin-left:4px}
 .column-filter[aria-pressed=true]{color:var(--accent)}
@@ -1013,7 +1013,11 @@ header{height:auto;min-height:40px;padding-top:5px;padding-bottom:5px}
 .goal-line>small{flex:1 1 0;color:var(--muted)}
 .run-table td>br{display:none}
 .run-table td>small{margin-left:6px}
-.run-table table{table-layout:fixed;min-width:760px}
+.run-table table{table-layout:fixed}
+.detail-table[data-table=runs]{min-width:800px}
+.detail-table[data-table=compare-list]{min-width:480px}
+.detail-table[data-table=compare-summary]{min-width:672px}
+.detail-table[data-table=compare-summary] :is(th,td):not(:first-child),.detail-table[data-table=runs] :is(th,td):is([data-col=id],[data-col=attempt],[data-col=round],[data-col=uncached],[data-col=output]),.detail-table[data-table=compare-list] :is(th,td)[data-col=pairs],.detail-table[data-table=compare-pairs] :is(th,td)[data-col=pair]{text-align:right;font-variant-numeric:tabular-nums}
 .run-table td>button{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .usage-table progress{display:inline-block;width:40px;height:4px;margin:0 0 0 6px}
 .project-table .bulk-execution{margin:0}
