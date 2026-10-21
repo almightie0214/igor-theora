@@ -431,11 +431,17 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .fast-toggle[aria-pressed=true]{opacity:1;color:var(--accent)}
 .fast-toggle:disabled{opacity:.4}
 /* UI 표준 §5.10 선택 목록 한 벌: 표면 값은 여기 한 번만 정하고 목록과 기본 select의 펼친 목록이 함께 쓴다. */
-:root{--menu-surface-bg:var(--bg);--menu-surface-border:0;--menu-surface-corner:var(--r-lg);--menu-surface-lift:var(--shadow-pop);--menu-surface-inset:var(--sp-1);--menu-surface-limit:min(360px,calc(100vh - 16px));--menu-item-height:28px;--menu-field-height:28px}
+:root{--menu-surface-bg:var(--bg);--menu-surface-border:0;--menu-surface-corner:var(--r-lg);--menu-surface-lift:var(--shadow-pop);--menu-surface-inset:var(--sp-1);--menu-surface-limit:min(360px,calc(100vh - 16px));--menu-item-height:28px;--menu-field-height:28px;--menu-head-height:24px}
 .model-menu,.shown-menu,.column-menu{max-height:var(--menu-surface-limit);overflow:auto;padding:var(--menu-surface-inset);background:var(--menu-surface-bg);border:var(--menu-surface-border);border-radius:var(--menu-surface-corner);box-shadow:var(--menu-surface-lift)}
+/* The list scrolls as one region, so its sticky top band — the search field, then the group head — is not
+   visible area. The scroll box reserves that band, and the keyboard's scroll-into-view keeps the active row
+   below it instead of behind it (§5.10). The head sticks right under the field when both are present. */
+.model-menu,.shown-menu,.column-menu{--menu-top-field:0px;--menu-top-head:0px;scroll-padding-top:calc(var(--menu-top-field) + var(--menu-top-head))}
+.model-menu:has(.menu-search),.shown-menu:has(.menu-search),.column-menu:has(.menu-search){--menu-top-field:calc(var(--menu-field-height) + 4px)}
+.model-menu:has(.menu-head),.shown-menu:has(.menu-head),.column-menu:has(.menu-head){--menu-top-head:var(--menu-head-height)}
 .model-menu,.shown-menu{position:absolute;top:100%;left:0;z-index:20;min-width:260px;max-width:calc(100vw - 16px);margin-top:4px}
 .menu-search{position:sticky;top:0;z-index:2;width:100%;min-height:var(--menu-field-height);margin-bottom:4px;background:var(--bg)}
-.menu-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;height:24px;padding:0 8px;border-radius:var(--r-sm);background:var(--bg-sub);font-size:12px;font-weight:600;color:var(--text-sub)}
+.menu-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;height:var(--menu-head-height);padding:0 8px;border-radius:var(--r-sm);background:var(--bg-sub);font-size:12px;font-weight:600;color:var(--text-sub)}
 .menu-head>small{margin-left:auto;font-weight:400;color:var(--muted)}
 .menu-search~[role=group] .menu-head{top:calc(var(--menu-field-height) + 4px)}
 .model-menu>[role=group]:not(:first-child){margin-top:4px}
