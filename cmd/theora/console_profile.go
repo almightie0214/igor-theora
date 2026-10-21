@@ -34,7 +34,6 @@ type accountProfile struct {
 	Email  string    `json:"email,omitempty"`
 	Plan   string    `json:"plan,omitempty"`
 	Status string    `json:"status,omitempty"`
-	Start  string    `json:"start,omitempty"`
 	At     time.Time `json:"at"`
 	Error  string    `json:"error,omitempty"`
 }
@@ -126,7 +125,6 @@ func askProfile(ctx context.Context, provider, path string, urls profileURLs, ol
 			Type   string `json:"organization_type"`
 			Tier   string `json:"rate_limit_tier"`
 			Status string `json:"subscription_status"`
-			Start  string `json:"subscription_created_at"`
 		} `json:"organization"`
 	}
 	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&body) != nil {
@@ -140,7 +138,7 @@ func askProfile(ctx context.Context, provider, path string, urls profileURLs, ol
 	if plan == body.Org.Tier {
 		plan = strings.TrimPrefix(body.Org.Type, "claude_")
 	}
-	return accountProfile{Email: body.Account.Email, Plan: planWords(plan), Status: body.Org.Status, Start: body.Org.Start, At: old.At}
+	return accountProfile{Email: body.Account.Email, Plan: planWords(plan), Status: body.Org.Status, At: old.At}
 }
 
 // planWords turns provider plan slugs into words: "max_5x" → "Max 5x", "pro" → "Pro".
@@ -150,22 +148,4 @@ func planWords(slug string) string {
 		words[i] = strings.ToUpper(w[:1]) + w[1:]
 	}
 	return strings.Join(words, " ")
-}
-
-// ponytail: Claude gives only the subscription start, so the end is the next monthly anniversary
-// (user decision 2026-10-10; a 31st start ends on the month's last day). Yearly plans would need the provider's date.
-func monthlyRenewal(start string, now time.Time) string {
-	t, err := time.Parse(time.RFC3339Nano, start)
-	if err != nil {
-		return ""
-	}
-	for i := 1; i <= 1200; i++ {
-		y, m, _ := t.Date()
-		last := time.Date(y, m+time.Month(i)+1, 0, 0, 0, 0, 0, t.Location()).Day()
-		next := time.Date(y, m+time.Month(i), min(t.Day(), last), t.Hour(), t.Minute(), t.Second(), 0, t.Location())
-		if next.After(now) {
-			return next.UTC().Format(time.RFC3339)
-		}
-	}
-	return ""
 }

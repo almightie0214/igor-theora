@@ -149,7 +149,7 @@ CreditState는 필드가 실제 있으면 갱신하고 없으면 남긴다. Clau
 
 **프로필.** `/api/settings?profiles=1` 읽기만 Claude·xAI OAuth 계정의 프로필을 자격 mtime이 마지막 답보다 새롭거나 성공 답이 24시간 넘었을 때 조회한다. 콘솔은 설정 화면의 전체 읽기(로그인 이벤트 재읽기·409 충돌 뒤 재읽기 포함)에만 이 query를 붙인다. 비서·설계·비교 진입과 설정 부분 읽기, 설정 화면 밖의 로그인 완료 대기 읽기를 비롯한 나머지 설정 읽기는 프로필 네트워크를 기다리지 않고 저장된 프로필만 쓴다. Claude `GET https://api.anthropic.com/api/oauth/profile`(Bearer·oauth beta·UA)의 account.email·organization 정보를, xAI `GET https://cli-chat-proxy.grok.com/v1/user?include=subscription`의 email·subscriptionTier를 읽는다. 조회는 한 번에 하나, 10초, 설정 요청 ctx로 취소되며 토큰 refresh는 하지 않는다. `.theora/data/account-profiles.json`(0600, temp+rename)에 key별 캐시를 둔다. 실패는 기존 필드와 오류를 남기고 다음 자격 변경 전에는 다시 묻지 않으며 캐시 쓰기 실패는 이전 파일을 유지한다. 다른 계정/한도 조회 경로는 캐시만 읽는다.
 
-이름은 자격 이메일이 없으면 프로필 이메일을 쓴다. Claude 플랜은 rate_limit_tier/organization_type에서 만들며 subscription_until은 시작일의 다음 월 같은 날(없는 날은 말일) 중 지금 뒤의 첫날이다. 실제 만료 필드가 아니므로 시작일 기준 추정임을 표시한다. Codex 플랜·구독 만료는 id token의 chatgpt_plan_type·chatgpt_subscription_active_until이고 xAI 만료는 비운다. 키 계정은 API 크레딧으로 표시하며 구독 창·프로필을 조회하지 않는다.
+이름은 자격 이메일이 없으면 프로필 이메일을 쓴다. Claude 플랜은 rate_limit_tier/organization_type에서 만든다. Codex 플랜·구독 만료는 id token의 chatgpt_plan_type·chatgpt_subscription_active_until이다. Claude·xAI 구독 만료는 비운다: 결제일은 claude.ai 웹 세션 전용 API에만 있고 OAuth 토큰은 거부되며, 시작일 기준 추정은 실제 결제일과 달라 두지 않는다. 키 계정은 API 크레딧으로 표시하며 구독 창·프로필을 조회하지 않는다.
 
 근거 구현: [Quota 조회](../../../core/codex/quota.go)·[헤더](../../../core/codex/quota_headers.go)·[Claude 창](../../../core/claude/quota.go), [건너뛰기·즉시 조회](../../../cmd/theora/quota_skip.go), [수동 조회](../../../cmd/theora/child_signals.go), [프로필](../../../cmd/theora/console_profile.go).
 
