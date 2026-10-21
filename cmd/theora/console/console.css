@@ -453,7 +453,10 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .shown-menu .menu-note{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* The count keeps its own width right of the provider note, so a long note ellipsizes instead of squeezing it (§5.10). */
 .shown-menu .menu-head>small:last-child{flex:none}
-.shown-check{position:relative;display:flex;align-items:center;gap:8px;flex:1;min-width:0}
+/* The label is the row's press target: it stretches over the whole row height, so on a touch row the
+   empty space above and below the text still picks the model (§3.7). The window field beside it is a
+   sibling, so its own target stays separate. */
+.shown-check{align-self:stretch;display:flex;align-items:center;gap:8px;flex:1;min-width:0;position:relative}
 /* The real checkbox sits over the cell it drives, so the row still toggles by mouse and keyboard. */
 .shown-check input{position:absolute;left:0;top:50%;translate:0 -50%;width:16px;height:16px;margin:0;opacity:0}
 .shown-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
