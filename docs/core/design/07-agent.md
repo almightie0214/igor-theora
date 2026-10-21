@@ -64,7 +64,7 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | `submit` | implementer | `summary`(필수, 첫 줄 72자 이하), `tests_run`(문자열 배열), `dispositions?`(fixed는 cause 필수), `notes?`, `adjacent?`. 구조·예산·범위 점검을 통과해야 성공 종료한다. |
 | `ask_user` | implementer | `question`(필수, 2,000자 이하), `context?`. 합류 안내가 없으면 `needs_input`으로 끝낸다. Lane에는 제공하지 않고 호출도 거부한다. |
 | `delegate` | implementer | `lanes`(1–4개), 각 항목은 `paths`(1–16개, 각 200바이트 이하)와 `brief`(1–4,000자). 엔진이 허용 범위·lane 간 겹침·열린 lane 부재를 검사한다. 같은 worktree에서 맡기고 비종료로 돌아온다. `Spec.Delegate`가 nil이면 제공하지 않고 호출도 `tool_denied`로 센다. |
-| `submit_review` | reviewer | `verdict`, `summary`, `findings`, `prior`. finding은 severity·file·line?·summary·reason·rule?·reraises?를 담으며 blocking은 rule 필수다. blocking이 있으면 changes_requested, 없으면 pass만 유효하다. |
+| `submit_review` | reviewer | `verdict`, `summary`, `findings`, `prior`. finding은 severity·file·line?·summary·reason·rule?·reraises?를, prior는 finding·resolved·reason·fix?를 담으며 blocking은 rule 필수다. blocking이 있으면 changes_requested, 없으면 pass만 유효하다. |
 | `answer`·`retry`·`grant_budget`·`close_goal` | maestro | 각각 `text` 또는 `reason`. 엔진 action 성공 뒤 종료한다. |
 | `reply`·`escalate` | maestro | `text` 또는 `reason`, escalate의 `to?`. 판단만 기록하고 종료한다. 목적지는 human 하나이며 생략도 human, 다른 값은 tool 오류다. |
 | `add_goal`·`update_goal` | maestro | `goal` 인자로 `add_goal`은 Goal 객체, `update_goal`은 Goal patch를 받는다. 검증·저장 결과를 돌려주며 비종료다. |
@@ -79,7 +79,7 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 
 `submit.dispositions`는 현재 RoundMessage의 `# Findings` 번호마다 finding·action(fixed/rejected)·비어 있지 않은 reason 하나씩이다. `fixed`는 비어 있지 않은 `cause`(깨진 가정·규칙과 그 자리, 같은 원인의 다른 자리 처리)를 더하며 없으면 거절이다. 현재 findings가 없으면 빈 배열이며 이전 attempt의 findings는 의무를 만들지 않는다. `adjacent`는 최대 50개의 file·rule(1/2a/2b)·reason으로 파일 중복을 거부한다. 허용되는 딸린 변경의 내용은 §3.5에서 정한다.
 
-`submit_review.prior`는 엔진이 준 직전 findings 개수의 각 번호마다 finding·resolved·reason 하나씩이다. 없으면 빈 배열이다. unresolved 번호는 정확히 한 새 finding의 reraises로 다시 올리고 resolved 번호는 다시 올리지 않는다. 새 리뷰의 번호는 새로 매기되 reraises가 직전 목록을 연결한다. 확인하지 못한 해결을 닫지 않기 위한 계약이다. resolved의 기준은 처리마다 다르다: fixed는 cause가 가리키는 원인과 finding의 rule이 코드에서 닫힌 것이고 지적된 자리에서 입력만 막은 수정은 unresolved다. rejected는 타당한 거절, 설계 review는 새 판본이 rule을 더 위반하지 않는 것이다.
+`submit_review.prior`는 엔진이 준 직전 findings 개수의 각 번호마다 finding·resolved·reason 하나씩이다. 없으면 빈 배열이다. unresolved 번호는 정확히 한 새 finding의 reraises로 다시 올리고 resolved 번호는 다시 올리지 않는다. 새 리뷰의 번호는 새로 매기되 reraises가 직전 목록을 연결한다. 확인하지 못한 해결을 닫지 않기 위한 계약이다. resolved의 기준은 처리마다 다르다: fixed는 cause가 가리키는 원인과 finding의 rule이 코드에서 닫힌 것이고 지적된 자리에서 입력만 막은 수정은 unresolved다. rejected는 타당한 거절, 설계 review는 새 판본이 rule을 어디에서도 더 위반하지 않는 것이다. 설계 review만 `Spec.PriorFix=true`로 실행하여 resolved prior의 `fix`를 `cause`(위반을 낳은 방식·가정 변경) 또는 `symptom`(방식은 유지한 채 지적된 자리에 예외·덧댐)으로 요구하고 unresolved의 fix는 거부한다. 이는 해결 여부와 별개인 해결 안의 분류다. Task·Goal 리뷰는 fix가 없어도 받으며 있어도 판정에 쓰지 않는다. schema의 fix는 선택 enum이고 설계 여부에 따른 의무는 실행 검증이 적용한다.
 
 `Spec.Lane`인 implementer는 `delegate`·`ask_user` 없이 `submit`으로 끝낸다. summary는 첫 줄 72자와 전체 2,000자 상한을 모두 지키며 tests_run을 제출한다. dispositions는 빈 배열이어야 하고 adjacent는 무시한다. summary 상한은 여러 lane의 합류 안내를 일반 tool 출력 상한 안에 담기 위한 것이다. 엔진은 lane에 Delegate·Join·Close·제출 검사 콜백을 연결하지 않는다.
 
