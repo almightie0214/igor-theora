@@ -4,7 +4,7 @@ import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
-const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
+const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
 V.setProviderSource(() => state.snapshot?.providers || []);
 Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
@@ -1262,22 +1262,15 @@ function applySettingsDrafts(data) {
  }
 }
 function paintSettings(data) {
- const roles={...data.roles};
- for(const [kind,draft] of state.saveDrafts)if(kind.startsWith('role:'))roles[draft.role]=draft.entries;
  const tab=route.split('/')[2]||'accounts';
  if(tab==='theme'&&$('theme-editor'))return;
  // A full redraw replaces the table the panel sits over, so the panel goes with it: nothing to return to.
  closeModelPanel(false);
- $('content').innerHTML=V.settings({...data,roles,windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,newModels:state.newModels,modelsBusy:state.modelsBusy,cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
+ $('content').innerHTML=V.settings({...data,roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
  if(tab==='theme'){const theme=currentTheme(savedTheme),body=document.querySelector('.settings-body');body.innerHTML=Th.settingsTheme(theme);themePaint=Th.bind(body,theme,selectTheme,(message,kind='success')=>toast(message,kind));return;}
  accountQuotas();
  // A freshly drawn table still honours this page's search and 쓰는 모델만 state.
- if(tab==='roles')filterModels();
- for(const card of document.querySelectorAll('.role')){
-  const name=card.dataset.role;
-  if(state.saveDrafts.has('role:'+name))card.dataset.edited='true';
-  bindRoleEntries(card);
- }
+ if(tab==='roles'){filterModels();bindRoleRows();}
  bindAssistantSettings();
  syncRoleCards();paintSaveMarks();
  // A newly drawn table only carries stored widths; fit the columns to the current area.
@@ -1286,6 +1279,11 @@ function paintSettings(data) {
  loadBudget();
  loadCache();
  loadMCP();
+}
+// A freshly drawn roles table binds each step slider in place.
+function bindRoleRows() {
+ for(const row of document.querySelectorAll('tr[data-role-row]'))roleEffort(row);
+ roleOrderHint();
 }
 async function loadBudget() {
  if(route!=='/settings/execution')return;
@@ -1377,9 +1375,15 @@ function filterModels() {
  const empty=card.querySelector('[data-models-empty]');
  if(empty)empty.hidden=!(text && !left);
 }
+// Every role menu is redrawn with the current selection set; the open menu keeps its focused option.
 function fillModelChoices() {
  if(state.dragging){state.modelsPaint=true;return;}
- for(const entry of document.querySelectorAll('.role-entry'))roleModelChoices(entry);
+ for(const row of document.querySelectorAll('tr[data-role-row]')) {
+  const menu=row.querySelector('.model-menu'), focused=menu.contains(document.activeElement)?document.activeElement.dataset.pick:undefined;
+  const name=row.closest('tbody[data-role]').dataset.role, count=roleArray(name).length;
+  menu.innerHTML=V.modelMenu(name,row.dataset.model||'',state.settings.models,state.settings.models_shown||[],V.configuredModels(readRoles()),Number(row.dataset.roleRow),count);
+  if(focused!==undefined)[...menu.querySelectorAll('[data-pick]')].find(option=>option.dataset.pick===focused)?.focus();
+ }
  paintShownModels();
 }
 // The edit panel is a top-layer popover over the models table: only the parts the provider did not give,
@@ -1509,33 +1513,88 @@ function selectedModel(entry) {
  const value=entry.dataset.model||'', colon=value.indexOf(':');
  return value?{provider:value.slice(0,colon),model:value.slice(colon+1)}:{provider:'',model:''};
 }
-function bindRoleEntries(card) {
- for(const entry of card.querySelectorAll('.role-entry'))roleEffort(entry);
+// A role's array is the local edit, else the inherited parent's, else the file's (§18.9).
+// The array is the authority: the table's order is presentation only (§18.4).
+function roleArray(name,seen=new Set()) {
+ const own=state.roleArrays.get(name);
+ if(own)return own;
+ const parent=state.settings?.roles_inherited?.[name];
+ if(parent && !seen.has(parent))return roleArray(parent,new Set([...seen,name])).map(r=>({...r}));
+ return (state.settings?.roles?.[name]||[]).map(r=>({...r}));
+}
+// A role edit writes the array and saves it; the rows are drawn from the array, never read back.
+function roleEdit(name,change,index) {
+ if(state.dragging)return;
+ const entries=roleArray(name);
+ change(entries);
+ state.roleArrays.set(name,entries);
+ roleChanged(name,index);
+}
+const roleRowsOf=name=>[...document.querySelectorAll(`[data-table="roles"] tbody[data-role="${name}"] tr[data-role-row]`)];
+function roleView() {
+ return {roles:readRoles(),models:state.settings.models,inherited:state.settings.roles_inherited,accounts:state.quotas.length?state.quotas:state.settings.accounts||[],shown:state.settings.models_shown||[],saved:state.settings.savedModels,collapsed:state.roleFolds,edited:new Set(state.roleArrays.keys())};
+}
+const roleTable=()=>document.querySelector('[data-table="roles"]');
+// Reordering follows the saved array, so only the default order offers it (§18.9).
+const roleOrderable=()=>!roleTable()?.querySelector('th[aria-sort="ascending"],th[aria-sort="descending"]');
+function roleOrderHint() {
+ const ordered=roleOrderable();
+ for(const row of roleTable()?.querySelectorAll('tr[data-role-row]')||[])row.setAttribute('aria-roledescription',ordered?'드래그로 순서 변경 · Alt+위/아래':'기본 순서에서만 순서를 바꿀 수 있습니다');
+}
+// One role's rows are drawn from its array; the table keeps its remembered order (§18.4).
+function paintRole(name) {
+ if(state.dragging)return;
+ const body=document.querySelector(`[data-table="roles"] tbody[data-role="${name}"]`);
+ if(!body)return;
+ const active=document.activeElement, wasFocused=active?.matches?.('[name=effort],.fast-toggle')&&body.contains(active)?active:null;
+ const at=wasFocused?Number(wasFocused.closest('tr[data-role-row]')?.dataset.roleRow):null;
+ body.innerHTML=V.roleRows(name,roleView());
+ body.dataset.off=String(V.offRoles.includes(name)&&!roleArray(name).length);
+ body.dataset.edited=String(state.roleArrays.has(name));
+ for(const each of body.querySelectorAll('tr[data-role-row]'))roleEffort(each);
+ if(wasFocused){
+  const row=body.querySelector(`tr[data-role-row="${at}"]`), control=row?.querySelector(wasFocused.matches('[name=effort]')?'[name=effort]':'.fast-toggle');
+  if(control && !control.disabled)control.focus({preventScroll:true});
+ }
+ T.applyOrder(roleTable());roleOrderHint();
 }
 function pickModel(option) {
  if(option.closest('.compare-arm')){pickCompareModel(option);return;}
- const entry=option.closest('.role-entry'), card=entry.closest('.role'), value=option.dataset.pick;
- closeMenus();entry.querySelector('.model-name').focus();
- if(state.dragging)return;
- if(V.offRoles.includes(card.dataset.role) && !value){offRole(card);return;}
- card.dataset.off='false';entry.dataset.model=value;
- roleEffort(entry,true);roleChanged(card.dataset.role,Number(entry.dataset.index));
+ const row=option.closest('tr[data-role-row]'), name=row?.closest('tbody[data-role]')?.dataset.role, value=option.dataset.pick;
+ closeMenus();row?.querySelector('.model-name')?.focus();
+ if(!row || state.dragging)return;
+ // 끄기 empties an optional role's array; a saved empty list is how an optional role is off (§18.9).
+ if(!value && V.offRoles.includes(name)){roleEdit(name,entries=>{entries.length=0;});return;}
+ if(!value)return;
+ const index=Number(row.dataset.roleRow), colon=value.indexOf(':');
+ const provider=value.slice(0,colon), model=value.slice(colon+1);
+ const fast=V.fastTier(state.settings.models?.[provider]?.find(m=>m.id===model)||{});
+ roleEdit(name,entries=>{const at=entries[index]||{};entries[index]={...at,provider,model,service_tier:fast?(at.service_tier||''):''};},index);
 }
 function toggleFast(button) {
+ const arm=button.closest('.compare-arm');
  if(state.dragging || button.disabled)return;
  button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
- button.closest('.role-entry,.compare-arm').dataset.tier=button.getAttribute('aria-pressed')==='true'?button.dataset.tier:'default';
- if(!button.closest('.compare-arm'))roleChanged(button.closest('.role').dataset.role,Number(button.closest('.role-entry').dataset.index));
+ const tier=button.getAttribute('aria-pressed')==='true'?button.dataset.tier:'default';
+ if(arm){arm.dataset.tier=tier;return;}
+ const row=button.closest('tr[data-role-row]');
+ roleEdit(row.closest('tbody[data-role]').dataset.role,entries=>{const at=Number(row.dataset.roleRow);entries[at]={...entries[at],service_tier:tier};},Number(row.dataset.roleRow));
 }
 function closeMenus(except=null) {
  for(const menu of document.querySelectorAll('.model-menu'))if(menu!==except && !menu.hidden){
   menu.hidden=true;menu.previousElementSibling.setAttribute('aria-expanded','false');
+  if(menu.matches?.(':popover-open'))menu.hidePopover();
  }
 }
+// A role's model list opens in the top layer, so the table's scroll box cannot clip it (§5.10, §18.9).
 function openMenu(button,focus=true) {
  const menu=button.nextElementSibling;
  closeMenus(menu);
  menu.hidden=false;button.setAttribute('aria-expanded','true');
+ if(menu.showPopover && !menu.matches(':popover-open'))menu.showPopover();
+ const rect=button.getBoundingClientRect(), width=window.innerWidth||1024, height=window.innerHeight||768;
+ // A top-layer menu is placed by the viewport; an in-flow menu keeps its own anchor (§5.10).
+ if(menu.matches('.role-menu') && Number.isFinite(rect.left)){menu.style.left=Math.max(8,Math.min(rect.left,width-280))+'px';menu.style.top=Math.min(rect.bottom+4,Math.max(8,height-360))+'px';}
  if(focus)(menu.querySelector('[aria-selected=true]')||menuItems(menu)[0])?.focus();
 }
 function toggleMenu(button) {
@@ -1563,28 +1622,24 @@ function returnFocus(opener) {
   if(pop && !pop.matches(':popover-open'))pop.showPopover();
   opener.focus();
 }
-function offRole(card) {
- if(state.dragging)finishDrag(true);
- card.dataset.off='true';
- card.querySelector('.role-entries').innerHTML=V.roleEntry(card.dataset.role,{provider:'',model:'',effort:'high'},0,1,state.settings.models,state.quotas,state.settings.models_shown);
- bindRoleEntries(card);roleChanged(card.dataset.role);
-}
 function roleBadges() {
- for(const entry of document.querySelectorAll('.role-entry'))entry.querySelector('.entry-state').innerHTML=V.roleEntryBadge(state.quotas,selectedModel(entry).provider);
+ for(const row of document.querySelectorAll('tr[data-role-row]'))row.querySelector('.entry-state').innerHTML=V.roleEntryBadge(state.quotas,selectedModel(row).provider);
 }
+// 모델 추가·지우기·위로/아래로 and 끄기 all change the role's array and draw from it (§18.9).
 function editRole(action,button) {
  if(state.dragging)return;
  closeMenus();
- const card=button.closest('.role');card.dataset.edited='true';
- const name=card.dataset.role, entries=readRoles()[name], index=Number(button.closest('.role-entry')?.dataset.index||0);
- if(action==='role-add'){card.dataset.off='false';entries.push({provider:'',model:'',effort:'high'});}
- if(action==='role-delete' && entries.length>1)entries.splice(index,1);
+ const body=button.closest('tbody[data-role]'), name=body?.dataset.role||button.dataset.roleAdd;
+ if(!name)return;
+ const row=button.closest('tr[data-role-row]'), index=row?Number(row.dataset.roleRow):0, count=roleArray(name).length;
+ if(action==='role-add'){roleEdit(name,entries=>entries.push({provider:'',model:'',effort:'high'}),count);openMenu(roleRowsOf(name).at(-1)?.querySelector('.model-name'));return;}
+ if(action==='role-delete'){if(count>1)roleEdit(name,entries=>entries.splice(index,1));return;}
  const next=index+(action==='role-up'?-1:1);
- if((action==='role-up'||action==='role-down') && next>=0 && next<entries.length)[entries[index],entries[next]]=[entries[next],entries[index]];
- card.querySelector('.role-entries').innerHTML=entries.map((r,i)=>V.roleEntry(name,r,i,entries.length,state.settings.models,state.quotas,state.settings.models_shown,V.configuredModels(readRoles()))).join('');
- bindRoleEntries(card);
- if(action==='role-add'){roleChanged(name);openMenu(card.querySelector('.role-entry:last-child .model-name'));return;}
- roleChanged(card.dataset.role);
+ if(action==='role-up'||action==='role-down'){
+  if(next<0||next>=count)return;
+  roleEdit(name,entries=>{[entries[index],entries[next]]=[entries[next],entries[index]]});
+  roleRowsOf(name)[next]?.querySelector('.model-name')?.focus({preventScroll:true});
+ }
 }
 function entryCapability(entry,models=state.settings.savedModels) {
  const r=selectedModel(entry);
@@ -1599,54 +1654,48 @@ function entryFast(entry,c,changed=false) {
  button.setAttribute('aria-pressed',String(!!fast&&entry.dataset.tier===fast.id));
  button.title=fast?'Fast: 추가 사용량이 생길 수 있습니다.':'';
 }
-function roleEffort(entry,changed=false) {
- const range=entry.querySelector('[name=effort]'),c=entryCapability(entry);
- const levels=V.modelLevels(c);
- range.max=Math.max(0,levels.length-1);range.value=Math.max(0,levels.indexOf(range.dataset.current));range.disabled=!levels.length;
- const paint=()=>{const text=[range.dataset.current,V.effortNote(c,range.dataset.current)].filter(Boolean).join(' · ');entry.querySelector('output').textContent=text;range.setAttribute('aria-valuetext',text);V.effortTrack(range);};
+// The steps are drawn by the view; this binds their live track and saves the picked level (§5.9).
+function roleEffort(row) {
+ const range=row.querySelector('[name=effort]');
+ if(!range)return;
+ const c=entryCapability(row), levels=V.modelLevels(c);
+ // A capability change without a redraw must still leave the right counts on the drawn control.
+ range.max=Math.max(0,levels.length-1);
+ range.value=Math.max(0,levels.indexOf(range.dataset.current));
+ range.disabled=!levels.length;
+ const paint=()=>{const text=[range.dataset.current,V.effortNote(c,range.dataset.current)].filter(Boolean).join(' · ');row.querySelector('output').textContent=text;range.setAttribute('aria-valuetext',text);V.effortTrack(range);};
  range.oninput=()=>{if(range.disabled)return;range.dataset.current=levels[range.value];paint();};
  range.onkeydown=event=>{if(range.disabled||!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();range.value=Math.max(0,Math.min(levels.length-1,Number(range.value)+(event.key==='ArrowRight'?1:-1)));range.oninput();range.onchange();};
  paint();
- range.onchange=()=>roleChanged(entry.closest('.role').dataset.role,Number(entry.dataset.index));
- entryFast(entry,c,changed);
-}
-function roleModelChoices(entry) {
- const card=entry.closest('.role'), menu=entry.querySelector('.model-menu'), focused=menu.contains(document.activeElement)?document.activeElement.dataset.pick:undefined;
- menu.innerHTML=V.modelMenu(card.dataset.role,entry.dataset.model||'',state.settings.models,state.settings.models_shown||[],V.configuredModels(readRoles()),Number(entry.dataset.index),card.querySelectorAll('.role-entry').length);
- if(focused!==undefined)[...menu.querySelectorAll('[data-pick]')].find(option=>option.dataset.pick===focused)?.focus();
+ range.onchange=()=>{
+  const name=row.closest('tbody[data-role]').dataset.role, at=Number(row.dataset.roleRow), value=range.dataset.current;
+  roleEdit(name,entries=>{entries[at]={...entries[at],effort:value};},at);
+ };
 }
 function roleChanged(name,index) {
- const card=document.querySelector(`[data-role=${name}]`),kind='role:'+name,prior=state.saveDrafts.has(kind)?state.saveMarks.get(kind)?.rows:undefined;
- card.dataset.edited='true';
+ state.roleEdited.add(name);
+ const kind='role:'+name, prior=state.saveDrafts.has(kind)?state.saveMarks.get(kind)?.rows:undefined;
  const rows=index===undefined||prior===null?null:new Set([...(prior||[]),index]);
- state.saveMarks.set(kind,{rows});
- if(!state.dragging){syncRoleCards();fillModelChoices();}
+ state.saveMarks.set(kind,{rows,entries:roleArray(name).map(r=>({...r}))});
+ if(!state.dragging){paintRole(name);fillModelChoices();}
  autosave(kind);
 }
+// A save's answer refreshes the roles the file now answers for; a role with local edits keeps them (§18.9).
 function syncRoleCards(before=null,saved='') {
- const roles=before?state.settings.roles:readRoles();
- for(const card of document.querySelectorAll('.role')) {
-  const name=card.dataset.role, parent=state.settings.roles_inherited?.[name];
-  if(before&&!state.saveDrafts.has('role:'+name))card.dataset.edited='false';
-  const follows=parent && card.dataset.edited!=='true';
-  card.querySelector('.role-inherited').textContent=follows?V.roleName(parent)+' 설정을 따름':'';
-  if((before?JSON.stringify(before[name])!==JSON.stringify(roles[name]):follows)&&name!==saved&&!state.saveDrafts.has('role:'+name)){
-   card.dataset.off=String(V.offRoles.includes(name)&&!roles[name].length);
-   card.querySelector('.role-entries').innerHTML=(roles[name].length?roles[name]:[{provider:'',model:'',effort:'high'}]).map((r,i)=>V.roleEntry(name,r,i,roles[name].length,state.settings.models,state.quotas,state.settings.models_shown,V.configuredModels(roles))).join('');
-   bindRoleEntries(card);
-  }
-  for(const entry of card.querySelectorAll('.role-entry')) {
-   const r=selectedModel(entry);
-   entry.querySelector('.model-name strong').textContent=r.model||'모델 선택';
-   entry.querySelector('.model-provider').textContent=r.provider;
-  }
+ for(const name of V.roleTableOrder) {
+  const body=document.querySelector(`[data-table="roles"] tbody[data-role="${name}"]`);
+  if(!body)continue;
+  const dirty=state.saveDrafts.has('role:'+name);
+  if(before&&!dirty&&JSON.stringify(before[name])===JSON.stringify((state.settings.roles||{})[name]))state.roleEdited.delete(name);
+  const changed=before?JSON.stringify(before[name])!==JSON.stringify((state.settings.roles||{})[name]):!!state.settings.roles_inherited?.[name];
+  if(changed && name!==saved && !dirty && !state.roleArrays.has(name))paintRole(name);
  }
  roleBadges();
 }
 // One pointer drag for every reorderable list: the ghost follows the pointer and the list reflows under it.
 // handle starts it (skip excepted), item is what moves, list holds the items, drop gets (d,changed,discard).
 const dragKinds=[
- {handle:'.model-line',skip:'.model-menu,.effort-control,[name=effort]',item:'.role-entry',list:'.role-entries',drop:roleDropped},
+ {handle:'tr[data-role-row]',skip:'button,a,input,label,.model-menu,.effort-control',item:'tr[data-role-row]',list:'tbody[data-role]',drop:roleDropped},
  {handle:'.provider-table tr[data-account]',skip:'button,a,input,label',item:'tr[data-account]',list:'tbody',drop:accountDropped},
 ];
 let dragPointer=null;
@@ -1655,6 +1704,8 @@ document.addEventListener('pointerdown',event=>{
  if(!kind || event.button!==0 || state.dragging || event.target.closest(kind.skip))return;
  const line=event.target.closest(kind.handle), entry=line.closest(kind.item), list=entry.closest(kind.list);
  if(entry.matches('tr[data-account]') && !accountOrderable(entry.closest('table')))return;
+ // A role's rows move only within their own role and only in the default order (§18.9).
+ if(entry.matches('tr[data-role-row]') && !roleOrderable())return;
  dragPointer={kind,id:event.pointerId,line,entry,list,x:event.clientX,y:event.clientY,order:[...list.querySelectorAll(kind.item)]};
 });
 document.addEventListener('pointermove',event=>{
@@ -1681,15 +1732,15 @@ function dragGhost(entry) {
  const ghost=entry.cloneNode(true);
  if(entry.tagName!=='TR'){ghost.className='drag-ghost';return ghost;}
  [...ghost.children].forEach((cell,i)=>{cell.style.width=entry.children[i].getBoundingClientRect().width+'px';});
- const table=document.createElement('table');table.className='provider-table drag-ghost';table.append(ghost);
+ const table=document.createElement('table');table.className='settings-table drag-ghost';table.append(ghost);
  return table;
 }
 function moveDragPlaceholder(d,x,y) {
- const list=d.list, rect=list.getBoundingClientRect();
- if(d.entry.matches('tr[data-account]'))d.valid=false;
+ const list=d.list, rect=list.getBoundingClientRect(), row=d.entry.matches('tr[data-account],tr[data-role-row]');
+ if(row)d.valid=false;
  if(x<rect.left || x>rect.right || y<rect.top || y>rect.bottom)return;
  const items=[...list.querySelectorAll(d.kind.item)], others=items.filter(item=>item!==d.entry);
- if(d.entry.matches('tr[data-account]')) {
+ if(row) {
   d.valid=items.some(item=>{const r=item.getBoundingClientRect();return x>=r.left && x<=r.right && y>=r.top && y<=r.bottom;});
   if(!d.valid)return;
  }
@@ -1704,14 +1755,6 @@ function moveDragPlaceholder(d,x,y) {
   item.getBoundingClientRect();
   requestAnimationFrame(()=>{item.style.transition='transform .12s';item.style.transform='';});
  }
-}
-function numberRoleEntries(card) {
- const entries=[...card.querySelectorAll('.role-entry')];
- entries.forEach((entry,index)=>{
-  entry.dataset.index=String(index);
-  entry.querySelector('[data-move=up]').disabled=index===0;
-  entry.querySelector('[data-move=down]').disabled=index===entries.length-1;
- });
 }
 function finishDrag(cancel=false,discard=false) {
  const d=dragPointer;dragPointer=null;
@@ -1729,16 +1772,15 @@ function finishDrag(cancel=false,discard=false) {
  // A settings read that arrived mid-drag was deferred (view keeps settingsDirty); apply it now.
  if(!changed && !discard && state.settingsDirty)refresh();
 }
+// The dropped row order becomes the role's array order; the screen order is never the saved order (§18.9).
 function roleDropped(d,changed,discard) {
- const card=d.list.closest('.role');
  if(changed) {
-  card.dataset.edited='true';
-  numberRoleEntries(card);
-  roleChanged(card.dataset.role);
+  const name=d.list.dataset.role, order=[...d.list.querySelectorAll('tr[data-role-row]')].map(row=>Number(row.dataset.roleRow)), base=roleArray(name);
+  roleEdit(name,entries=>{entries.length=0;entries.push(...order.map(at=>base[at]));});
  }
  if(discard)return;
  if(state.modelsPaint){state.modelsPaint=false;fillModelChoices();}
- if(state.saveQueue.size){syncRoleCards();clearTimeout(state.saveTimer);state.saveTimer=setTimeout(()=>{state.saveTimer=null;flushSettings();},500);}
+ if(state.saveQueue.size){clearTimeout(state.saveTimer);state.saveTimer=setTimeout(()=>{state.saveTimer=null;flushSettings();},500);}
 }
 // The new row order is the account priority; the server rejects anything but a permutation of the provider's keys.
 // Saves run one at a time and only the latest order per provider is sent, so a quick second move cannot be overtaken.
@@ -2224,23 +2266,12 @@ async function refreshQuota() {
  try {await post('/quota/refresh',{});await refresh();}
  catch(error){if(state.quotaPending!==pending)return;finishQuota();state.quotaError='조회 실패';quotas();fail(error);}
 }
+// The six role arrays as the screen would save them: local edits, inherited parents, else the file (§18.9).
 function readRoles() {
- const roles={};
- for(const card of document.querySelectorAll('.role')) {
-  roles[card.dataset.role]=[...card.querySelectorAll('.role-entry')].map(entry=>{
-   const input=name=>entry.querySelector(`[name=${name}]`);
-   return {...selectedModel(entry),effort:input('effort').dataset.current,service_tier:entry.dataset.tier||''};
-  });
- }
- for(const name of V.offRoles)if(document.querySelector(`[data-role=${name}]`)?.dataset.off==='true')roles[name]=[];
- for(const name of ['maestro','briefer']) {
-  const parent=state.settings.roles_inherited?.[name], card=document.querySelector(`[data-role=${name}]`);
-  if(parent && card && card.dataset.edited!=='true')roles[name]=roles[parent].map(r=>({...r}));
- }
- return roles;
+ return Object.fromEntries(V.roleTableOrder.map(name=>[name,roleArray(name)]));
 }
 function settingsPayload(kind) {
- if(kind.startsWith('role:')){const role=kind.slice(5);return {role,before:state.saveDrafts.get(kind)?.before||state.settings.roles[role],entries:readRoles()[role]};}
+ if(kind.startsWith('role:')){const role=kind.slice(5);return {role,before:state.saveDrafts.get(kind)?.before||state.settings.roles[role]||[],entries:roleArray(role).map(r=>({...r}))};}
  if(kind==='retro')return {retro:{every:state.settings.retro.every,at:state.settings.retro.at}};
  if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value)};
  if(kind==='cache')return {claude_ttl:document.querySelector('[data-cache]:checked')?.value||state.settings.cache?.claude_ttl||'1h'};
@@ -2292,14 +2323,10 @@ function autosave(kind) {
  if(state.dragging)return;
  state.saveTimer=setTimeout(()=>{state.saveTimer=null;flushSettings();},500);
 }
+// A role may be saved with every entry chosen; an optional role is valid only while switched off.
 function validRoles(name) {
- let valid=true;
- for(const entry of document.querySelectorAll(`[data-role=${name}] .role-entry`)) {
-  const card=entry.closest('.role'), empty=!entry.dataset.model;
-  const off=V.offRoles.includes(card.dataset.role) && card.dataset.off==='true';
-  if(empty&&!off)valid=false;
- }
- return valid;
+ const entries=roleArray(name);
+ return entries.length?entries.every(r=>!!r.model):V.offRoles.includes(name);
 }
 async function flushSettings() {
  if(state.saveBusy)return state.saveRequest;
@@ -2332,7 +2359,7 @@ async function sendSettings() {
     for(const [key,value] of state.windowEdits)if(payload.shown.includes(key)&&payload.capabilities[key]?.context_tokens===value)state.windowEdits.delete(key);
     for(const [key,value] of state.effortEdits)if(payload.shown.includes(key)&&JSON.stringify(payload.capabilities[key]?.reasoning_efforts)===JSON.stringify(value))state.effortEdits.delete(key);
     state.settings.models_shown=(state.saveDrafts.get('models')||payload).shown;
-    for(const entry of document.querySelectorAll('.role-entry'))roleEffort(entry);
+    for(const row of document.querySelectorAll('tr[data-role-row]'))roleEffort(row);
     paintShownModels();
    }
    if(['limits','cache'].includes(kind))state.settings.revision=(await get('/api/settings')).revision;
@@ -2342,13 +2369,16 @@ async function sendSettings() {
     if(newer&&newer!==payload&&JSON.stringify(newer.before)===JSON.stringify(payload.before))newer.before=payload.entries;
     for(const [key,draft] of state.saveDrafts)if(key.startsWith('role:')&&key!==kind)draft.before=result.roles[draft.role];
     state.settings.roles=result.roles;state.settings.roles_inherited=result.roles_inherited;
+    // The accepted array replaces this role's local edit only if no newer edit arrived meanwhile.
+    if(!newer||JSON.stringify(newer.entries)===JSON.stringify(payload.entries))state.roleArrays.delete(payload.role);
    }
    if(state.saveDrafts.get(kind)===payload){state.saveDrafts.delete(kind);saveMark(kind,'saved');}
    if(kind.startsWith('role:')){syncRoleCards(beforeRoles,payload.role);fillModelChoices();paintSaveMarks();}
    if(kind.startsWith('credits:'))accountQuotas();
    if(kind==='retro')updateRetroStatus((await get('/api/settings')).retro);
   } else if(result.status===409) {
-   state.saveDrafts.clear();state.saveMarks.clear();
+   // A conflict discards local role edits so the file's arrays are drawn again.
+   state.saveDrafts.clear();state.saveMarks.clear();state.roleArrays.clear();state.roleEdited.clear();
    clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();
    finishDrag(true,true);
    state.settingsSerial++;
@@ -2379,7 +2409,7 @@ function paintSaveMarks() {
   const label=saving?'저장 중':'';
   node.setAttribute('aria-label',label);node.title=label;
   // A role has one mark in its head; a failure stays on the rows that save carried (§18.9).
-  const boxes=kind.startsWith('role:')?[...(node.closest('.role')?.querySelectorAll('.role-entry')||[])].filter(entry=>!mark.rows||mark.rows.has(Number(entry.dataset.index))):[node.closest('.settings-section,.account-actions')];
+  const boxes=kind.startsWith('role:')?[...(node.closest('tbody[data-role]')?.querySelectorAll('tr[data-role-row]')||[])].filter(row=>!mark.rows||mark.rows.has(Number(row.dataset.roleRow))):[node.closest('.settings-section,.account-actions')];
   for(const box of boxes){
    box?.classList.toggle('save-failed',phase==='error');
    const message=box?.querySelector('.model-error');
@@ -2390,8 +2420,12 @@ function paintSaveMarks() {
 function settingsError(kind,message) {
  saveMark(kind,'error',message||'저장하지 못했습니다. 다시 시도하세요.');
  const match=String(message).match(/roles\.(\w+)\[(\d+)\]/);
- const node=kind==='retro'?document.querySelector('#retro-card .model-error'):match?document.querySelector(`[data-role=${match[1]}] .role-entry[data-index="${match[2]}"] .model-error`):document.querySelector(kind==='models'?'#models-card .model-error':'.role-entry .model-error');
- if(match&&node)node.innerHTML=V.esc(message)+V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`);
+ const sent=match&&state.saveMarks.get(kind)?.entries;
+ // The server's index names an entry of the array that was sent; it stays on that row only while the
+ // role's array is still that one, else only the role's save mark carries it (§18.9).
+ const same=match&&Array.isArray(sent)&&JSON.stringify(sent)===JSON.stringify(roleArray(match[1]));
+ const node=kind==='retro'?document.querySelector('#retro-card .model-error'):same?roleRowsOf(match[1]).find(row=>Number(row.dataset.roleRow)===Number(match[2]))?.querySelector('.model-error'):null;
+ if(node)node.innerHTML=V.esc(message)+V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`);
 }
 // A window edit is confirmed as it is typed, so a repaint and a plain focus move both keep it.
 function windowEdit(input) {
@@ -2825,6 +2859,18 @@ document.addEventListener('click',event=>{
  const pick=event.target.closest('[data-pick]');if(pick){pickModel(pick);return;}
  const move=event.target.closest('[data-move]');if(move){if(!move.disabled)editRole('role-'+move.dataset.move,move);return;}
  const menuButton=event.target.closest('.model-name');if(menuButton){toggleMenu(menuButton);return;}
+ // A role's head folds its rows; the fold is page memory only and starts open (§18.9).
+ const fold=event.target.closest('[data-role-fold]');
+ if(fold){
+  const name=fold.dataset.roleFold;
+  if(state.roleFolds.has(name))state.roleFolds.delete(name);else state.roleFolds.add(name);
+  fold.setAttribute('aria-expanded',String(!state.roleFolds.has(name)));
+  fold.setAttribute('aria-label',V.roleName(name)+' '+(state.roleFolds.has(name)?'펼치기':'접기'));
+  for(const row of roleRowsOf(name))row.hidden=state.roleFolds.has(name);
+  if(!state.roleFolds.has(name))bindRoleRows();
+  fold.focus({preventScroll:true});return;
+ }
+ if(event.target.closest('[data-role-add]')){editRole('role-add',event.target.closest('[data-role-add]'));return;}
  // A cell a person must fill opens the edit panel over the row; the same cell closes it again.
  const editCell=event.target.closest('[data-model-edit]');if(editCell){openModelPanel(editCell);return;}
  if(event.target.closest('[data-models-used]')){state.modelsUsedOnly=!state.modelsUsedOnly;const button=event.target.closest('[data-models-used]');button.setAttribute('aria-pressed',String(state.modelsUsedOnly));filterModels();return;}
@@ -2898,6 +2944,18 @@ document.addEventListener('keydown',event=>{
   if(!accountOrderable(row.closest('table')))return;
   const up=event.key==='ArrowUp', other=up?row.previousElementSibling:row.nextElementSibling;
   if(other?.matches('tr[data-account]')){row.parentElement.insertBefore(up?row:other,up?other:row);accountDropped({entry:row,list:row.parentElement},true);}
+  return;
+ }
+ // A role's rows take the same keys inside their own role and only in the default order (§18.9).
+ const roleRow=event.target.closest?.('tr[data-role-row]');
+ if(roleRow && event.altKey && ['ArrowUp','ArrowDown'].includes(event.key) && !state.dragging) {
+  event.preventDefault();
+  if(!roleOrderable())return;
+  const body=roleRow.closest('tbody[data-role]'), name=body.dataset.role;
+  const at=Number(roleRow.dataset.roleRow), next=at+(event.key==='ArrowUp'?-1:1), count=roleArray(name).length;
+  if(next<0||next>=count)return;
+  roleEdit(name,entries=>{[entries[at],entries[next]]=[entries[next],entries[at]]});
+  roleRowsOf(name)[next]?.querySelector('.model-name')?.focus({preventScroll:true});
  }
 });
 $('search').oninput=()=>{state.query=$('search').value;state.page=1;const serial=++state.serial;home=listPath();address(state.selected?taskAddress(state.selected):home,'replace');view(serial).catch(fail);};

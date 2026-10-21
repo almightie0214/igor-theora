@@ -73,13 +73,12 @@ settings.roles_inherited={maestro:'implementer',briefer:'maestro'};
 root.innerHTML=V.settings(settings,'roles');
 assert.equal(root.querySelectorAll('[data-role]').length,6);assert.equal(root.querySelector('[data-role="babysitter"]'),null);
 for(const [name,parent] of Object.entries(settings.roles_inherited))assert.equal(root.querySelector(`[data-role="${name}"] .role-inherited`).textContent,V.roleName(parent)+' 설정을 따름');
-assert.deepEqual(root.querySelectorAll('.role-col')[0].querySelectorAll('.role').slice(0,2).map(n=>n.dataset.role),['implementer','maestro']);
-assert.deepEqual(root.querySelectorAll('.role-col')[1].querySelectorAll('.role').slice(0,2).map(n=>n.dataset.role),['reviewer','briefer']);
+assert.deepEqual(root.querySelectorAll('[data-table="roles"] tbody[data-role]').map(n=>n.dataset.role).slice(0,4),['implementer','reviewer','maestro','briefer']);
 for(const name of ['curator','retro']){const card=root.querySelector(`[data-role="${name}"]`);assert.equal(card.dataset.off,'true');assert.ok(card.querySelectorAll('[data-pick]').some(n=>n.dataset.pick===''&&n.textContent==='끄기'));}
 assert.equal(root.querySelector('[data-role="designer"]'),null);
-// Enlarging the left column moves the first optional card to the shorter right one.
+// A bigger role adds rows, not a column move: the six role groups keep their order.
 settings.roles.implementer=Array.from({length:8},()=>({provider:'codex',model:'sol',effort:'high'}));root.innerHTML=V.settings(settings,'roles');
-assert.equal(root.querySelector('[data-role="curator"]').parent,root.querySelectorAll('.role-col')[1]);
+assert.deepEqual(root.querySelectorAll('[data-table="roles"] tbody[data-role]').map(n=>n.dataset.role),V.roleTableOrder);assert.equal(root.querySelector('[data-role="implementer"]').querySelectorAll('tr[data-role-row]').length,8);
 const attack=`<img onerror="bad()"> ' javascript:bad()`, decode=s=>s.replace(/&(?:lt|gt|quot|#39|amp);/g,x=>({'&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'",'&amp;':'&'}[x]));
 const render=html=>{root.innerHTML=html;const walk=n=>{n._text=decode(n._text);for(const c of n.children)walk(c);};walk(root);assert.equal(root.querySelectorAll('img,script,[onerror],[onclick]').length,0);};
 settings.roles_inherited.briefer=attack;render(V.settings(settings,'roles'));assert.equal(root.querySelector('[data-role="briefer"] .role-inherited').textContent,attack+' 설정을 따름');
