@@ -270,7 +270,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ConsoleTables — 표의 정렬·Goal 접기·열 조절·폭 저장은 포인터와 키보드로 같은 결과를 내고 좁아져도 데이터 열이나 저장 폭을 잃지 않는다. — DESIGN §18.5·§18.8·§18.9
 - ConsoleGraph — 그래프는 직접 의존·파일 대기와 프로젝트 경계를 표시하고 비동기 결과가 최신 화면만 갱신하며 노드 조작은 원 Task 상세로 이어진다. — DESIGN §18.5
 - ConsoleExecution — Task·Goal·프로젝트 실행 조작은 실제 요청 대상의 pending·실패·종료 중 상태를 유지하고, 성공 응답의 pending은 그 행의 generation이 응답에 닿을 때까지 남으며, 행 열기·다른 출처 조작과 섞이지 않는다. — DESIGN §18.7
-- ConsoleSettings — 역할·사용 모델·계정 순서·limits 편집은 유효한 값만 직렬 자동 저장하고 revision 충돌 때 최신 파일로 돌아가며 편집·드래그 도중 임시 순서를 저장하지 않는다. — DESIGN §18.9
+- ConsoleSettings — 역할·사용 모델·계정 순서·limits 편집은 유효한 값만 직렬 자동 저장하고 revision 충돌 때 최신 파일로 돌아가며 편집·드래그 도중 임시 순서를 저장하지 않는다. 충돌 뒤 다시 읽은 저장 능력은 조회 항목과 섞이지 않아 provider가 준 창이 있는 모델의 창 칸은 숨고 provider 값이 계속 저장 본문 창이 된다. — DESIGN §18.9
 - SavedModelChoices — 대화·비교 후보와 입력 검증은 저장된 보일 모델·능력만 쓰며 provider 조회와 역할 모델 합집합에 의존하지 않는다. — DESIGN §8.3·§18.9·§20.2
 - ConsoleModels — 모델 후보·창·capability의 확인됨·미확인·실패를 구별해 제공하고 저장한 설정을 추측한 지원값으로 지우거나 낮추지 않는다. — DESIGN §8.3·§18.9
 - ConsoleAccounts — API·events snapshot은 같은 등록 순서의 providers를 주고 Login·Key 허용과 공용 Client의 키 확인·헤더·저장을 따르며, 계정은 자기 한도·크레딧·플랜·토큰 갱신 상태를 표시하고 연결·해제·순서 변경은 지정 계정에만 적용된다. — DESIGN §8.4·§8.5·§18.9
