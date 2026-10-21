@@ -107,6 +107,9 @@ type consoleTarget struct {
 	Path  string
 	Store *store.Store
 	Wake  string
+	// Home is the console's own project path, used to enumerate the other
+	// registered projects a host-wide permission must consider.
+	Home string
 }
 
 // consoleTargetPath reports whether a write changes one project's database or
@@ -130,7 +133,7 @@ func consoleTargetPath(path string) bool {
 // write; the returned target wakes that project's engine because its wake is
 // resolved from the project rather than injected. The execution contract is
 // not checked here: only /execution requires it.
-func consoleTargetOpen(source consoleProjectSource) (consoleTarget, error) {
+func consoleTargetOpen(home string, source consoleProjectSource) (consoleTarget, error) {
 	path, err := consoleProjectDatabase(source.Path)
 	if err != nil {
 		return consoleTarget{}, consoleInvalid(err.Error())
@@ -139,7 +142,7 @@ func consoleTargetOpen(source consoleProjectSource) (consoleTarget, error) {
 	if err != nil {
 		return consoleTarget{}, consoleInvalid(fmt.Sprintf("project %s cannot be written: %v", source.ID, err))
 	}
-	return consoleTarget{Path: source.Path, Store: s, Wake: ""}, nil
+	return consoleTarget{Path: source.Path, Store: s, Wake: "", Home: home}, nil
 }
 
 // All POST paths share this boundary; the query is not merged into either the
@@ -158,7 +161,7 @@ func consoleProjectWrite(w http.ResponseWriter, r *http.Request, s *store.Store,
 		uiRequestError(w, r, "unexpected write query parameter", http.StatusBadRequest)
 		return
 	}
-	target := consoleTarget{Path: project, Store: s, Wake: wake}
+	target := consoleTarget{Path: project, Store: s, Wake: wake, Home: project}
 	if explicit {
 		source, err := consoleProjectSources(project).resolve(id)
 		if err != nil {
@@ -170,7 +173,7 @@ func consoleProjectWrite(w http.ResponseWriter, r *http.Request, s *store.Store,
 				uiRequestError(w, r, fmt.Sprintf("project %s is not a write target", source.ID), http.StatusBadRequest)
 				return
 			}
-			target, err = consoleTargetOpen(source)
+			target, err = consoleTargetOpen(project, source)
 			if err != nil {
 				uiRequestError(w, r, err.Error(), http.StatusBadRequest)
 				return

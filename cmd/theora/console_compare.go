@@ -141,11 +141,14 @@ func (c *consoleControl) compareAdd(ctx context.Context, data []byte, target con
 		}
 		return catalogs, nil
 	}
-	code, err := addComparePlan(ctx, target.Store, plan, data, cfg, io.Discard, target.Wake, catalog, slog.Default())
+	// The compare Goal lands in the requested project's database, so the
+	// registration helper wakes that project rather than the console's own.
+	registered := cfg
+	registered.Project.Path = target.Path
+	code, err := addComparePlan(ctx, target.Store, plan, data, registered, io.Discard, target.Wake, catalog, slog.Default())
 	if err != nil {
 		return nil, compareAddCode(code, err), err
 	}
-	c.wakeEngine(target.Path, target.Wake)
 	return consoleRow{"goal": "theora-compare-" + plan.ID, "pairs": len(plan.Tasks), "tasks": len(plan.Tasks) * len(plan.Arms)}, 200, nil
 }
 

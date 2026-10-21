@@ -75,11 +75,11 @@ func (c *consoleControl) designChange(ctx context.Context, route string, data []
 	if err != nil {
 		return nil, 500, err
 	}
-	chats, err := s.DesignChats(ctx)
+	chats, peers, err := consoleLabelChats(ctx, s, target.Home, target.Path)
 	if err != nil {
 		return nil, 500, err
 	}
-	before := chatLabelFolders(chats, cfg.Assistant)
+	before := consoleLabelFolders(chats, peers, cfg.Assistant)
 	if route == "/design/delete" {
 		err = s.DeleteDesignChat(ctx, input.Chat)
 	} else {
@@ -94,8 +94,8 @@ func (c *consoleControl) designChange(ctx context.Context, route string, data []
 		}
 		chats[i].Mode, chats[i].Folders = input.Mode, input.Folders
 	}
-	warnings := c.assistantLabels(before, chatLabelFolders(chats, cfg.Assistant))
-	c.wakeEngine(c.home, target.Wake)
+	warnings := c.assistantLabels(before, consoleLabelFolders(chats, peers, cfg.Assistant))
+	c.wakeEngine(target.Path, target.Wake)
 	return consoleRow{"chat": input.Chat, "warnings": warnings}, 200, nil
 }
 
@@ -123,6 +123,42 @@ func chatLabelFolders(chats []store.DesignChat, defaults *config.Assistant) []st
 		}
 	}
 	return folders
+}
+
+// consoleLabelChats reads the request project's chats and the chats of every
+// other registered project, because the Low label is one host-wide permission:
+// releasing a folder one project's chat no longer uses must keep it while any
+// project still uses it. A project that cannot be read is skipped rather than
+// failing the write.
+func consoleLabelChats(ctx context.Context, s *store.Store, home, path string) (chats, peers []store.DesignChat, err error) {
+	chats, err = s.DesignChats(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, source := range consoleProjectSources(home).Sources {
+		if source.Error != "" || source.Path == "" || source.Path == path {
+			continue
+		}
+		other, err := consoleProjectRead(source.Path)
+		if err != nil {
+			continue
+		}
+		own, readErr := other.DesignChats(ctx)
+		if closeErr := other.Close(); readErr == nil {
+			readErr = closeErr
+		}
+		if readErr != nil {
+			continue
+		}
+		peers = append(peers, own...)
+	}
+	return chats, peers, nil
+}
+
+// consoleLabelFolders is the union of the folders one host-wide Low label must
+// keep: the request project's chats plus every other registered project's.
+func consoleLabelFolders(chats, peers []store.DesignChat, defaults *config.Assistant) []string {
+	return append(chatLabelFolders(chats, defaults), chatLabelFolders(peers, defaults)...)
 }
 
 func (c *consoleControl) assistantLabels(old, next []string) []consoleRow {
@@ -174,6 +210,6 @@ func (c *consoleControl) designContextChange(ctx context.Context, route string, 
 	if err != nil {
 		return designWriteError(ctx, s, chat, err)
 	}
-	c.wakeEngine(c.home, target.Wake)
+	c.wakeEngine(target.Path, target.Wake)
 	return consoleRow{"chat": chat, "turn": turn}, 200, nil
 }

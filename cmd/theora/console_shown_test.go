@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func TestSavedModelChoices(t *testing.T) {
@@ -63,6 +64,45 @@ func TestSavedModelChoices(t *testing.T) {
 		designStatus(t, consolePost(h, "/settings/models", `{"revision":"`+revision+`",`+fields+`}`), 400, "")
 	}
 	checkSavedCompareModels(t)
+}
+
+// checkDesignCompareScope checks that a comparison registered for another
+// project wakes that project's engine only, never the console's own.
+func checkDesignCompareScope(t *testing.T) {
+	a, sa := executionTestProject(t)
+	b, sb, _ := compareFixture(t)
+	if _, err := sb.SetRunControl(context.Background(), store.RunControl{Mode: store.ControlStopped}, nil); err != nil {
+		t.Fatal(err)
+	}
+	setEndpointContract(t, b, 1)
+	wakeB := readyConsoleExecution(t, b)
+	wakeA := readyConsoleExecution(t, a)
+	home := filepath.Join(a, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
+	writeTestFile(t, filepath.Join(a, ".theora", "config", "theora.json"), `{"models":{"shown":["codex:first","claude:second","codex:other"],"capabilities":{"codex:first":{"context_tokens":400000},"claude:second":{"context_tokens":200000},"codex:other":{"context_tokens":300000}}}}`)
+	signals := newConsoleSignals()
+	c := newConsoleControl(context.Background(), a, "", signals)
+	c.issues = testIssues()
+	if address, err := projectWakeAddress(context.Background(), b, ""); err != nil || address == wakeAddress {
+		t.Fatalf("requested project endpoint %q %v", address, err)
+	}
+	h := uiHandlerControl(sa, a, "127.0.0.1:1234", "", signals, c)
+	id := consoleProjectSources(a).Sources[1].ID
+	out := projectRequest(h, "POST", "/compare/add?project="+id, "application/json", string(comparePlanJSON("scope", "a", "b")))
+	if out.Code != 200 {
+		t.Fatal(out.Code, out.Body)
+	}
+	awaitSignal(t, wakeB)
+	select {
+	case <-wakeA:
+		t.Fatal("compare add woke the console project")
+	default:
+	}
+	if goals, err := sb.Goals(context.Background()); err != nil || !consoleHasGoal(goals, "theora-compare-scope") {
+		t.Fatal("comparison did not land in the requested project", goals, err)
+	}
 }
 
 func checkSavedCompareModels(t *testing.T) {

@@ -360,6 +360,90 @@ func caseConsoleDesignSourceScope(t *testing.T) {
 		t.Fatal("design stop woke the console project")
 	default:
 	}
+	// Compaction, reset and an officer decision also land in that project's DB
+	// and must wake that engine, not the console project's.
+	for _, path := range []string{"/design/compact", "/design/reset"} {
+		out = projectRequest(h, "POST", path+"?project="+id, "application/json", fmt.Sprintf(`{"chat":%d}`, chats[0].ID))
+		if out.Code != 200 {
+			t.Fatal(path, out.Code, out.Body)
+		}
+		awaitSignal(t, wakeB)
+		select {
+		case <-wakeA:
+			t.Fatal(path, "woke the console project")
+		default:
+		}
+	}
+	decideConsoleSourceScope(t, h, sb, id, wakeA, wakeB)
+	checkDesignScopeLabels(t, c, sa, chats[0].ID, id, b)
+}
+
+// checkDesignScopeLabels checks that the host-wide Low label of a folder one
+// project still uses survives another project's scope change.
+func checkDesignScopeLabels(t *testing.T, c *consoleControl, sa *store.Store, chat int64, id, b string) {
+	labels := map[string]bool{}
+	c.labelLow = func(path string) error { labels[path] = true; return nil }
+	c.unlabelLow = func(path string) error { delete(labels, path); return nil }
+	folder := t.TempDir()
+	ctx, at := context.Background(), time.Now()
+	if _, err := sa.AddDesignChat(ctx, "sandbox", []string{folder}, at); err != nil {
+		t.Fatal(err)
+	}
+	// The console project's chat already gave the folder its Low label.
+	if err := c.labelLow(folder); err != nil {
+		t.Fatal(err)
+	}
+	h := uiHandlerControl(sa, c.home, "127.0.0.1:1234", "", c.signals, c)
+	for _, folders := range []string{fmt.Sprintf(`[%q]`, folder), `[]`} {
+		body := fmt.Sprintf(`{"chat":%d,"mode":"sandbox","folders":%s}`, chat, folders)
+		if out := projectRequest(h, "POST", "/design/scope?project="+id, "application/json", body); out.Code != 200 {
+			t.Fatal("scope", out.Code, out.Body)
+		}
+	}
+	if !labels[folder] {
+		t.Fatal("another project's scope change released a folder its peer still uses", labels)
+	}
+}
+
+// decideConsoleSourceScope decides an officer ask stored in the requested
+// project's DB and checks that only that project's engine wakes.
+func decideConsoleSourceScope(t *testing.T, h http.Handler, sb *store.Store, id string, wakeA, wakeB <-chan struct{}) {
+	ctx, at := context.Background(), time.Now()
+	chat, err := sb.AddDesignChat(ctx, "sandbox", nil, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := sb.AcceptDesignTurn(ctx, chat, store.DesignTurnInput{Text: "decide"}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := sb.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sb.ClaimDesignQueue(ctx, chat, turn.ID, turn.EditVersion, run, at); err != nil {
+		t.Fatal(err)
+	}
+	note, err := json.Marshal(map[string]any{"assistant_ask": store.AssistantAsk{Seq: 1, At: at, Kind: "run", Argv: []string{"echo"}, Cwd: "C:\\work", Reason: "decision"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sb.AppendEvent(ctx, run, "note", string(note), at); err != nil {
+		t.Fatal(err)
+	}
+	out := projectRequest(h, "POST", "/design/decide?project="+id, "application/json", fmt.Sprintf(`{"run":%d,"seq":1,"decision":"allow"}`, run))
+	if out.Code != 200 {
+		t.Fatal("decide", out.Code, out.Body)
+	}
+	awaitSignal(t, wakeB)
+	select {
+	case <-wakeA:
+		t.Fatal("design decide woke the console project")
+	default:
+	}
+	if decision, err := sb.AssistantDecision(ctx, run, 1); err != nil || decision != "allow" {
+		t.Fatal(decision, err)
+	}
 }
 
 func designRead(t *testing.T, h http.Handler, path string) map[string]any {

@@ -131,7 +131,7 @@ func (c *consoleControl) assistantDecide(ctx context.Context, data []byte, targe
 			result["warning"] = fmt.Sprintf("허용했지만 규칙 저장 실패: %s", err)
 		}
 	}
-	c.wakeEngine(c.home, target.Wake)
+	c.wakeEngine(target.Path, target.Wake)
 	return result, 200, nil
 }
 
