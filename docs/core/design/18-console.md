@@ -307,6 +307,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/compare/add` | CLI와 같은 `{id,arms,tasks}` plan → `{goal,pairs,tasks}`. arm 항목은 provider·model·effort·service_tier만 담고 창은 그 모델의 저장 능력으로 해석하므로 arm 창 키는 모르는 키다. 저장된 보일 모델로 검증하며 provider를 조회하지 않는다. 검증 400·중복 409. |
 | `/settings/roles`, `/settings/models`, `/settings/retro` | `{role,before,entries}`, `{revision,shown,capabilities?}`, `{revision,retro}` → 새 revision(역할 저장은 저장 뒤 해석한 전체 roles·roles_inherited도 반환). 충돌 409·검증 400. |
 | `/settings/limits` | `{max_parallel_tasks}`. 1–16 정수만 저장. |
+| `/settings/models/measure` | `{provider,model,window,efforts}` → `{context_tokens,reasoning_efforts,window_error,efforts_error}`. 요청한 항목만 그 provider의 첫 계정으로 재고("§8.3"), 창·강도를 따로 재어 하나가 실패해도 다른 하나는 돌려주며 실패한 항목은 0·nil 대신 오류 문구다. 설정 파일을 쓰지 않고, 모르는 provider·계정 없음·잴 항목 없음은 요청 없이 400이며 모르는 키도 400이다. 서버 mutex로 한 번에 하나만 재고 측정 하나는 2분 상한이며 요청이 취소되면 측정도 멈춘다. |
 | `/settings/cache` | `{claude_ttl:"5m"\|"1h"}`. `cache.claude_ttl`만 바꾸고 다른 키 원문을 보존하며 다른 값은 400이다. limits와 같은 자동 저장·상태 표시·409 처리를 쓴다. 저장 뒤 엔진을 깨워 다음 Claude 요청부터 적용한다. |
 | `/provider/connect`, `/provider/disconnect`, `/provider/order` | 표에서 Login인 provider 로그인·계정별 해제·순서 저장. 등록되지 않은 provider와 Login이 아닌 provider의 연결은 400. 로그인 응답은 url과 필요 시 code. |
 | `/provider/key`, `/provider/credits` | `{provider,key,workspace_id?}`(provider는 표에서 Key인 항목, workspace는 Claude만), `{account,allow}`. 키 확인·계정별 크레딧 설정. |

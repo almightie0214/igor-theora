@@ -127,6 +127,9 @@ func completionsBody(req Request) ([]byte, error) {
 		body["tool_choice"] = "auto"
 		body["parallel_tool_calls"] = true
 	}
+	if req.MaxOutputTokens > 0 {
+		body["max_tokens"] = req.MaxOutputTokens
+	}
 	if req.Effort != "" {
 		body["reasoning_effort"] = req.Effort
 	}

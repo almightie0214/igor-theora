@@ -65,7 +65,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ProviderRetry — 연결·일시 HTTP·과부하·broken stream만 정해진 backoff로 같은 본문을 재시도하고 Options.Reject에 원문과 가린 본문을 분리해 넘겨 훅 결과·공용 거부·취소·모델 미지원을 구별한다. — DESIGN §8.2
 - SecretRedaction — 요청·토큰 갱신·stream·로그 오류 어디에도 현재 또는 요청에 사용한 비밀을 노출하지 않는다. — DESIGN §8.1·§8.2·§13.2
 - ProviderQuota — 응답과 Options.Quota 조회 파서에서 얻은 창·크레딧을 누적하며 파서 없는 조회·사용량 한도·API 크레딧 소진·일시 429를 서로 다른 결과로 돌려준다. — DESIGN §8.5
-- ModelCatalog — provider 목록의 창·공개 capability와 조회 실패를 구별하고 확인되지 않은 reasoning·Fast 지원을 만들어내지 않는다. — DESIGN §8.3
+- ModelCatalog — provider 목록의 창·공개 capability와 조회 실패를 구별하고 확인되지 않은 reasoning·Fast 지원을 만들어내지 않는다. 지정 모델의 창·강도는 preset의 Encode·readResponse를 쓰는 Probe로 재서, 수용(200이고 completed·incomplete로 종결)·창 초과(400이고 message가 창 초과를 이름)·거부(그 밖의 400)·실패(그 밖의 상태·네트워크·취소·디코드·failed)를 구별하고, 창은 입력 토큰 + 수용되는 가장 큰 출력 상한(25회 이하)이며 상한을 무시하는 서버·탐색 중 거부·탐색 중 500·failed 종결은 숫자 없이 실패하고, 강도는 거부되지 않은 값(5회 이하, 하나라도 실패하거나 모두 거부되면 목록 없음)이며 모든 경로에서 비밀을 가린다. — DESIGN §8.3
 - StreamObserver — HTTP 시도마다 begin과 유효 fragment를 보내고 재시도·실패 전에 preview를 무효화하며 observer 오류를 provider 장애로 재시도하지 않는다. — DESIGN §8.2
 - JudgeRequests — 판정 질문을 정해진 크기·동시성으로 전송해 id별 답과 완료된 사용량을 합치고 누락·HTTP 실패·취소를 감추지 않는다. 이미지 asset은 `assets` 맵과 danger-zone 헤더로만 보낸다. — DESIGN §8.2·§12.9
 
@@ -276,7 +276,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ConsoleExecution — Task·Goal·프로젝트 실행 조작은 실제 요청 대상의 pending·실패·종료 중 상태를 유지하고, 응답의 접수는 HTTP 성공이 아니라 출처가 맞는 응답의 `accepted`로 판정해 접수·거부·미확인·미전송을 구분하며(출처가 없는 오류 본문은 그 오류 문구를 원인으로 남긴다) `accepted:true`와 오류가 함께 온 경우도 접수로 세고 그 행의 대기를 유지하고, 성공 응답의 pending은 그 행의 generation이 응답에 닿을 때까지 남으며, 확정된 일괄 목록은 첫 전송 전에 전체 고정 키를 예약해 아직 보내지 않은 대상의 개별 클릭과 다른 일괄 요청을 막고 자기 전송은 막지 않으며, 각 대상을 보내기 직전에 그 행 제어의 generation을 출처 최근 값으로 반영하고, 첫 실패에서 뒤의 전송을 멈추고 미전송 예약을 풀며, 출처별 최근 generation으로 직렬 전송하고 행 열기·다른 출처 조작과 섞이지 않는다. — DESIGN §18.7
 - ConsoleSettings — 역할·사용 모델·계정 순서·limits·캐시 시간 편집은 유효한 값만 직렬 자동 저장하고 revision 충돌 때 최신 파일로 돌아가며 편집·드래그 도중 임시 순서를 저장하지 않는다. 캐시 시간은 다른 키 원문을 보존하고 잘못된 값을 거부하며, 기간별 캐시 연속성 읽기는 1·7·30일만 받고 고른 기간만큼만 집계하며(3일 전 응답은 7일부터, 24일 전 응답은 30일부터) 집계 시작은 기간 밖 기록까지 포함한 가장 이른 시작을 주고 실패를 0으로 숨기지 않는다. 명시한 빈 `days`·중복·다른 값·`days` 밖 인자·파싱할 수 없는 query는 거부하고, 기간을 바꾸거나 탭을 다시 열 때 앞선 기간·앞선 방문의 늦은 성공·실패는 현재 표를 덮지 않으며, 행이 없는 기간에도 집계 시작과 해석 안내를 보인다. 충돌 뒤 다시 읽은 저장 능력은 조회 항목과 섞이지 않아 provider가 준 창이 있는 모델의 창 칸은 숨고 provider 값이 계속 저장 본문 창이 된다. — DESIGN §18.9
 - SavedModelChoices — 대화·비교 후보와 입력 검증은 저장된 보일 모델·능력만 쓰며 provider 조회와 역할 모델 합집합에 의존하지 않는다. — DESIGN §8.3·§18.9·§20.2
-- ConsoleModels — 모델 후보·창·capability의 확인됨·미확인·실패를 구별해 제공하고 저장한 설정을 추측한 지원값으로 지우거나 낮추지 않는다. — DESIGN §8.3·§18.9
+- ConsoleModels — 모델 후보·창·capability의 확인됨·미확인·실패를 구별해 제공하고 저장한 설정을 추측한 지원값으로 지우거나 낮추지 않는다. `/settings/models/measure`는 `{provider,model,window,efforts}`로 요청한 항목만 첫 계정으로 재어 `{context_tokens,reasoning_efforts,window_error,efforts_error}`를 돌려주며(한 항목이 실패해도 다른 항목은 돌려줌) 설정 파일을 쓰지 않고 NoRefresh로 보내며(만료된 토큰은 갱신 없이 측정 오류) 한 번에 하나만 돌리되(동시 측정은 provider에 겹치지 않음) 기다리는 요청이 취소되면 그 요청만 끝난다. — DESIGN §8.3·§18.9
 - ConsoleAccounts — API·events snapshot은 같은 등록 순서의 providers를 주고 Login·Key 허용과 공용 Client의 키 확인·헤더·저장을 따르며, 계정은 자기 한도·크레딧·플랜·토큰 갱신 상태를 표시하고 연결·해제·순서 변경은 지정 계정에만 적용된다. — DESIGN §8.4·§8.5·§18.9
 - GoalIssueSync — goal issue는 기존 issue도 현재 등록된 Goal 본문과 checklist로 갱신하며 실패를 보고한다. — DESIGN §20.6
 - ConsoleDesign — 대화는 첨부·선택·대기 입력·중단·steer·preview·초안별 판본과 등록 결과를 구별하고 등록 뒤에도 입력을 받고 등록 준비인 판본을 모델 없이 등록하며 준비가 아니면 409로 거부하고, 오래된 응답으로 편집이나 최신 결정을 덮지 않는다. — DESIGN §12·§20
