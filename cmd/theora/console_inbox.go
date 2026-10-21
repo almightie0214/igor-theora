@@ -207,7 +207,7 @@ func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, tas
 			"key": fmt.Sprintf("design-ready:%s:r%d", id, draft.Revision),
 		})
 	}
-	return consoleStructureInbox(ctx, s, d)
+	return nil
 }
 
 func consoleRunRequestInbox(ctx context.Context, s *store.Store, d *consoleData, tasks []graph.Task, closed map[string]bool) error {

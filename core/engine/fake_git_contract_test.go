@@ -207,7 +207,6 @@ func TestFakeGitContract(t *testing.T) {
 		{"design", contractDesign, []any{true, true, true, true, true, true, true, true, true, true, true, true}},
 		{"design-invalid", contractDesignInvalid, []any{true, true, true}},
 		{"CommitBudget", contractCommitBudget, []any{true, true, true, true, true, true}},
-		{"FirstParents", contractFirstParents, []any{true, true, true, true, true, true}},
 		{"task-forward", contractTaskForward, []any{true, true, true, true, true, true, true, true, true}},
 	}
 	for _, scenario := range scenarios {

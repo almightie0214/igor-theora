@@ -293,6 +293,7 @@ func TestRetroCards(t *testing.T) {
 		{"RetroCardAdoptedByRegistration", caseRetroCardAdoptedByRegistration},
 		{"RetroCardGhFailureRetries", caseRetroCardGhFailureRetries},
 		{"RetroDuplicateMetrics", caseRetroDuplicateMetrics},
+		{"RetroLineMetrics", caseRetroLineMetrics},
 	})
 }
 
@@ -407,6 +408,66 @@ func retroDuplicateFixture(t *testing.T, measure func(string) ([]Duplicate, erro
 	var packet, root string
 	if measure != nil {
 		f.e.deps.MeasureDuplicates = func(path string) ([]Duplicate, error) {
+			root = path
+			return measure(path)
+		}
+	}
+	f.provider.set("retro/retro", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		packet = requestText(req)
+		return response(toolCall("submit_cards", agent.Cards{Cards: cards})), nil
+	})
+	f.tick()
+	waitRetro(t, f)
+	return f, packet, root
+}
+
+// caseRetroLineMetrics covers the injected line measurement: the current tree's
+// counts reach Metrics, the packet's Structure section and card evidence in
+// descending order, a missing measure function omits them, and a measurement
+// error fails the run.
+func caseRetroLineMetrics(t *testing.T) {
+	card := agent.Card{Title: "engine 책임 나누기", Problem: "한 패키지가 너무 크다", Improvement: "책임을 나눈다", Effect: "engine 1,000줄을 옮긴다",
+		Evidence: []agent.Evidence{{Metric: "package_lines@core/engine", Value: 1200}, {Metric: "core_lines", Value: 1500}}, Proposal: "Task 초안과 테스트"}
+	f, packet, root := retroStructureFixture(t, func(string) (LineBudget, error) {
+		return LineBudget{CoreLines: 1500, CmdTheoraLines: 900, PackageLines: map[string]int{"core/engine": 1200, "core/store": 300}}, nil
+	}, []agent.Card{card})
+	run := retroRuns(t, f)[0]
+	if run.Status != "succeeded" || root != f.e.retroTree() {
+		t.Fatalf("run %+v measured %q; want the retro worktree", run, root)
+	}
+	section := "# Structure\nProduction Go lines per package (tests excluded); evidence metrics core_lines, cmd_theora_lines, package_lines@<package>.\ncore/engine 1200\ncmd/theora 900\ncore/store 300\n"
+	requireText(t, packet, section, `"core_lines":{"value":1500,"runs":[]`, `"cmd_theora_lines":{"value":900,"runs":[]`, `"package_lines@core/engine":{"value":1200,"runs":[]`)
+	if !(strings.Index(packet, "# Duplicates") < strings.Index(packet, "# Structure") && strings.Index(packet, "# Structure") < strings.Index(packet, "# Reviews")) {
+		t.Fatalf("# Structure is not between # Duplicates and # Reviews: %s", packet)
+	}
+	requireText(t, run.Result, `"package_lines@core/engine":{"value":1200`)
+
+	bare, barePacket, _ := retroStructureFixture(t, nil, []agent.Card{})
+	if bareRun := retroRuns(t, bare)[0]; bareRun.Status != "succeeded" {
+		t.Fatalf("unmeasured run %+v", bareRun)
+	}
+	for _, text := range []string{"# Structure", "package_lines@"} {
+		if strings.Contains(barePacket, text) {
+			t.Fatalf("unmeasured packet carries %q: %s", text, barePacket)
+		}
+	}
+
+	broken, _, _ := retroStructureFixture(t, func(string) (LineBudget, error) {
+		return LineBudget{}, errors.New("measure failure")
+	}, []agent.Card{})
+	if brokenRun := retroRuns(t, broken)[0]; brokenRun.Status != "failed" || brokenRun.Failure != graph.InternalError {
+		t.Fatalf("measurement error run %+v", brokenRun)
+	}
+}
+
+// retroStructureFixture ticks one retro run whose line measurement is measure,
+// and returns the fixture, the packet and the measured root.
+func retroStructureFixture(t *testing.T, measure func(string) (LineBudget, error), cards []agent.Card) (*fixture, string, string) {
+	f := newRetro(t)
+	f.e.deps.MeasureDuplicates = func(string) ([]Duplicate, error) { return nil, nil }
+	var packet, root string
+	if measure != nil {
+		f.e.deps.MeasureLines = func(path string) (LineBudget, error) {
 			root = path
 			return measure(path)
 		}

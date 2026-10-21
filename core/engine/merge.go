@@ -116,9 +116,6 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 func (e *Engine) integrationCandidate(ctx context.Context, a *attemptState, head string, gateRerun *bool) (string, error) {
 	fast := head == a.base && !a.mergedGateDue
 	if fast {
-		if err := e.fastLineMeasure(ctx, a); err != nil {
-			return "", err
-		}
 		grants, err := e.lineGrants(ctx, a.task)
 		if err != nil {
 			return "", err

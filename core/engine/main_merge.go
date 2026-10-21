@@ -13,9 +13,8 @@ import (
 )
 
 type mergeValidated struct {
-	Head    string       `json:"head"`
-	Commit  string       `json:"commit"`
-	Measure *lineMeasure `json:"measure,omitempty"`
+	Head   string `json:"head"`
+	Commit string `json:"commit"`
 }
 
 func (e *Engine) finishPublished(ctx context.Context, a *attemptState, head string) (bool, error) {
@@ -28,9 +27,6 @@ func (e *Engine) finishPublished(ctx context.Context, a *attemptState, head stri
 		if included {
 			// This run also needs durable evidence if its result write is interrupted.
 			if err := e.writeNote(ctx, a.runID, map[string]any{"merge_validated": v}); err != nil {
-				return false, err
-			}
-			if err := e.publishLineSteps(ctx, a.runID, head); err != nil {
 				return false, err
 			}
 			result := a.result.(*mergeResult)
@@ -63,10 +59,7 @@ func (e *Engine) refreshMergeMain(ctx context.Context, remote string) (bool, err
 
 // Publication intent must be durable before the atomic push or engine-ref CAS.
 func (e *Engine) publishMerge(ctx context.Context, a *attemptState, remote, head, next string) (bool, error) {
-	if err := e.publishLineSteps(ctx, a.runID, head); err != nil {
-		return false, err
-	}
-	note := mergeValidated{Head: head, Commit: next, Measure: landingMeasure(a.lineMeasure)}
+	note := mergeValidated{Head: head, Commit: next}
 	if err := e.writeNote(ctx, a.runID, map[string]any{"merge_validated": note}); err != nil {
 		return false, err
 	}
@@ -83,7 +76,7 @@ func (e *Engine) publishMerge(ctx context.Context, a *attemptState, remote, head
 	if remote != "" {
 		e.statePush(false)
 	}
-	return true, e.publishLineSteps(ctx, a.runID, next)
+	return true, nil
 }
 
 func readMergeValidated(events []store.Event) ([]mergeValidated, error) {

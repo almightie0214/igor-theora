@@ -109,13 +109,12 @@ func (e *Engine) checkLineBudget(ctx context.Context, a *attemptState, path, com
 	if err != nil {
 		return err
 	}
-	cap, err := e.measureAndGrantLines(ctx, a, path, head)
+	limited, count, err := e.measureAndGrantLines(ctx, a, path, head)
 	if err != nil {
 		return err
 	}
-	count := *a.lineMeasure
 	over := map[string]int{}
-	limits := cap.values()
+	limits := limited.values()
 	var parts []string
 	for key, value := range count.values() {
 		if value > limits[key] {
@@ -140,7 +139,7 @@ func (e *Engine) checkLineBudget(ctx context.Context, a *attemptState, path, com
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(cap, "", "  ")
+	data, err := json.MarshalIndent(limited, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -149,30 +148,30 @@ func (e *Engine) checkLineBudget(ctx context.Context, a *attemptState, path, com
 }
 
 // Record line growth before checking structural limits or committing the budget.
-func (e *Engine) measureAndGrantLines(ctx context.Context, a *attemptState, path, head string) (LineBudget, error) {
-	cap, _, err := e.lineLimits(ctx, a.task, head)
+// The measured counts return to the caller that checks them.
+func (e *Engine) measureAndGrantLines(ctx context.Context, a *attemptState, path, head string) (limits, count LineBudget, err error) {
+	limits, _, err = e.lineLimits(ctx, a.task, head)
 	if err != nil {
-		return LineBudget{}, err
+		return LineBudget{}, LineBudget{}, err
 	}
-	count, err := e.deps.MeasureLines(path)
+	count, err = e.deps.MeasureLines(path)
 	if err != nil {
-		return LineBudget{}, err
+		return LineBudget{}, LineBudget{}, err
 	}
-	a.lineMeasure = &count
 	over := map[string]int{}
 	for _, key := range []string{"core_lines", "core_package_lines", "cmd_theora_lines"} {
-		if value := count.values()[key] - cap.values()[key]; value > 0 {
+		if value := count.values()[key] - limits.values()[key]; value > 0 {
 			over[key] = value
 		}
 	}
 	if len(over) == 0 {
-		return cap, nil
+		return limits, count, nil
 	}
 	if err := e.writeNote(ctx, a.runID, map[string]any{"line_grant": map[string]any{"by": "engine", "reason": "auto", "over": over}}); err != nil {
-		return LineBudget{}, err
+		return LineBudget{}, LineBudget{}, err
 	}
-	cap, _, err = e.lineLimits(ctx, a.task, head)
-	return cap, err
+	limits, _, err = e.lineLimits(ctx, a.task, head)
+	return limits, count, err
 }
 
 func lineNumber(value int) string {

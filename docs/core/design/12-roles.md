@@ -160,6 +160,7 @@ retro는 숫자 근거에서 개선 카드를 제안할 뿐 Goal을 자동 등�
 | flake 후보 | 실패 candidate gate 중 같은 Task·base·candidate의 성공 candidate gate가 있는 수가 gate_flaky다. 먼저 열린 merge id로 merged-tree gate를 제외한다. test_failed_goals는 같은 실패 Test 이름이 둘 이상 Goal에 나타난 수다. |
 | 병합·보조 run | 시작이 기간 안인 run의 merge_failed, 성공 gate 끝부터 merge 시작까지 merge_wait_min.p50, aux_failed·interrupted·tokens_m·cached_pct를 계산한다. 재사용 gate는 같은 attempt·candidate의 앞 round도 찾는다. cached/input을 쓰고 input에 cached를 다시 더하지 않는다. |
 | 중복 코드 | 기간과 무관한 현재 작업 트리 측정이다. `core/policy.Duplicates`가 `_test.go`가 아닌 `.go` 파일에서 본문(여는 중괄호 줄부터 닫는 중괄호 줄까지)이 6줄 이상인 함수·메서드를 보고, 식별자 이름과 리터럴 값을 지우고 선택자 이름·문장·식의 종류와 순서·식별자 식의 수만 남긴 열이 같은 묶음을 센다. 줄 수와 `경로:줄` 위치는 `//line` 지시문과 무관한 물리 줄이다. 이름이 `.`으로 시작하는 디렉터리와 `vendor`·`testdata`·`node_modules`는 건너뛰며, 파싱 실패는 오류다. 엔진은 이를 `Deps.MeasureDuplicates`로 주입받는다(§2.2). `dup_groups`는 묶음 수, `dup_lines`는 묶음마다 구성원 본문 줄 수의 최솟값 × (함수 수 − 1)의 합이고 Go 파일이 없거나 묶음이 없으면 두 값 모두 0이다. Runs는 없다. |
+| 줄 수 | 기간과 무관한 현재 작업 트리 측정이다. 엔진이 `Deps.MeasureLines`로 재고(§3.1 셈법), `core_lines`·`cmd_theora_lines`와 core 패키지마다 `package_lines@<패키지 경로>`를 둔다. Runs는 없고 `MeasureLines`가 nil인 프로젝트에는 없다. 측정 오류는 run 실패다. |
 
 실행 이력 표는 prepare마다 execution을 구별하며 전부 interrupted인 실행은 다음에 합친다. execution·questions·finished를 보이고, 현재 attempt의 마지막 실행에서 Task가 running/ready/pending이면 미완료다. 미완 interrupted는 open, 비교 작업은 마지막 review 성공이면 passed다. attempt 번호만으로 새 실행·질문 뒤 이어 가기를 혼동하지 않기 위해서다.
 
@@ -169,7 +170,7 @@ roles.retro가 설정되고 실행 중인 retro가 없으며 ancillary 실행이
 
 정기 grid는 로컬 at, 12h이면 at와 at+12h다. slot은 현재 이하 마지막 grid다. 성공 또는 실패 두 번이면 slot을 소비하고 interrupted는 시도가 아니다. 미결 slot은 interrupted면 즉시, failed면 종료 한 시간 뒤 같은 slot으로 재시도한다. 소비 뒤 every 이후 첫 grid로 넘어가며 밀린 주기는 한 번만 실행한다. 수동 run은 slot·기준을 바꾸지 않는다. 엔진과 콘솔은 같은 RetroDue를 쓴다. 설정 값은 §11을 따른다.
 
-packet 기간은 마지막 성공 retro의 started_at부터 지금, 처음이면 최근 7일이다. Metrics JSON, Duplicates(정규화 본문이 같은 6줄 이상 함수 묶음의 줄 수와 `경로:줄 이름` 목록, 50묶음 뒤는 `(+n more)`), Reviews(findings·reraises), Lessons digest, Cards의 머리·제목, Goals(미완료와 최근 30개)를 준다. 두 중복 지표는 작업 트리를 재므로 기간 지표와 달리 packet을 만드는 그 tree의 현재 상태이며, 측정 오류는 run 실패다. Reviews가 60,000자를 넘으면 오래된 것부터 파일·severity별 개수 줄로 바꾼다. read_file·list_dir·search로 근거를 더 읽을 수 있으나 쓰기·명령은 없다.
+packet 기간은 마지막 성공 retro의 started_at부터 지금, 처음이면 최근 7일이다. Metrics JSON, Duplicates(정규화 본문이 같은 6줄 이상 함수 묶음의 줄 수와 `경로:줄 이름` 목록, 50묶음 뒤는 `(+n more)`), Structure(현재 tree의 production Go 줄 수: 첫 줄 `Production Go lines per package (tests excluded); evidence metrics core_lines, cmd_theora_lines, package_lines@<package>.` 뒤에 `cmd/theora <줄 수>`와 core 패키지마다 `<경로> <줄 수>`를 줄 수 내림차순·같으면 경로순), Reviews(findings·reraises), Lessons digest, Cards의 머리·제목, Goals(미완료와 최근 30개)를 준다. 줄 수·중복 지표는 작업 트리를 재므로 기간 지표와 달리 packet을 만드는 그 tree의 현재 상태이며, 측정 오류는 run 실패다. Reviews가 60,000자를 넘으면 오래된 것부터 파일·severity별 개수 줄로 바꾼다. read_file·list_dir·search로 근거를 더 읽을 수 있으나 쓰기·명령은 없다.
 
 submit_cards는 0–5장, title 1–80자, problem·improvement·effect 각각 1–300자, proposal 1–6,000자, evidence 1–10개다. 각 metric이 입력 Metrics 키이며 value가 소수 둘째 자리까지 같아야 한다. 거절은 tool_error 후 계속하고 빈 배열도 정상 종료다. 관측→숫자→제안 순서로 쓰며 문제는 사용자가 겪는 말, 효과는 비교할 단위로 적는다. 기존 Goal·카드와 겹치면 그 id를 적고 새 해결책을 확정하지 않는다.
 
