@@ -146,7 +146,7 @@ reviewer packet에는 candidate, diff 통계, gate 요약, touches 밖 변경 �
 
 allowed가 비어 있지 않고 범위 밖 변경이 있으면 `# Changes outside allowed paths`에 파일별 분류와 adjacent 대조를 표시한다.
 
-- 분류는 `_test.go` 파일이면 `test`, 그 밖에 allowed의 생산 파일과 같은 디렉터리이면 `same-dir`, 나머지는 `other`다. 분류 경로는 슬래시·소문자·clean으로 정규화하며 디렉터리 접두와 테스트 파일은 생산 파일로 세지 않는다.
+- 분류는 `_test.go`·`_test.mjs`·`_test.js` 파일이면 `test`, 그 밖에 allowed의 생산 파일과 같은 디렉터리이면 `same-dir`, 나머지는 `other`다. 분류 경로는 슬래시·소문자·clean으로 정규화하며 디렉터리 접두와 테스트 파일은 생산 파일로 세지 않는다.
 - 해당 파일의 adjacent 항목이 없으면 `근거 없음`, 항목이 있어도 분류와 rule이 맞지 않으면 `§3.5 밖`, 맞으면 `rule <n>: <reason>`을 표시한다. adjacent의 file은 변경 파일과 정확히 일치해야 한다.
 - `same-dir`는 2a·2b, `test`는 1 또는 같은 디렉터리의 2a 생산 파일이 adjacent에 함께 있는 2a만 맞는 것으로 표시한다. `other`는 맞는 rule이 없다. 이는 packet의 기계 대조이며 실제 허용 여부의 독립 판정은 §3.5를 따른다.
 - allowed가 비어 있으면 이 분류는 하지 않고 adjacent가 있을 때 `# Adjacent changes` 아래 file·rule·reason을 그대로 나열한다.
