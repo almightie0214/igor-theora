@@ -17,7 +17,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (e *Engine) retroPacket(ctx context.Context, runs []store.Run, shared []string) (string, store.Metrics, error) {
+func (e *Engine) retroPacket(ctx context.Context, tree string, runs []store.Run, shared []string) (string, store.Metrics, error) {
 	now := e.deps.Clock.Now()
 	since := now.AddDate(0, 0, -7)
 	for _, r := range runs {
@@ -26,6 +26,10 @@ func (e *Engine) retroPacket(ctx context.Context, runs []store.Run, shared []str
 		}
 	}
 	metrics, err := e.deps.Store.RetroMetrics(ctx, since, now, shared)
+	if err != nil {
+		return "", metrics, err
+	}
+	duplicates, err := e.duplicatePacket(tree, metrics)
 	if err != nil {
 		return "", metrics, err
 	}
@@ -47,8 +51,31 @@ func (e *Engine) retroPacket(ctx context.Context, runs []store.Run, shared []str
 	}
 	data, _ := json.Marshal(metrics)
 	cardData, _ := json.Marshal(cards)
-	packet := fmt.Sprintf("# Retro\nID: retro\nPeriod: %s ~ %s\n\n# Metrics\n%s\n\n# Reviews\n%s\n\n# Lessons\n%s\n\n# Cards\n%s\n\n# Goals\n%s", since.Format(time.RFC3339), now.Format(time.RFC3339), data, retroReviews(reviews), lessons, cardData, goals)
+	packet := fmt.Sprintf("# Retro\nID: retro\nPeriod: %s ~ %s\n\n# Metrics\n%s\n\n%s# Reviews\n%s\n\n# Lessons\n%s\n\n# Cards\n%s\n\n# Goals\n%s", since.Format(time.RFC3339), now.Format(time.RFC3339), data, duplicates, retroReviews(reviews), lessons, cardData, goals)
 	return packet, metrics, nil
+}
+
+// duplicatePacket adds the two tree metrics and their packet section. A
+// measurement failure fails the run instead of reporting an unmeasured zero.
+func (e *Engine) duplicatePacket(tree string, metrics store.Metrics) (string, error) {
+	if e.deps.MeasureDuplicates == nil {
+		return "", nil
+	}
+	groups, err := e.deps.MeasureDuplicates(tree)
+	if err != nil {
+		return "", err
+	}
+	for name, value := range DuplicateValues(groups) {
+		metrics.Values[name] = store.Metric{Value: value, Runs: []int64{}}
+	}
+	section := "# Duplicates\nFunctions whose normalized bodies are identical (body ≥ 6 lines); evidence metrics dup_groups, dup_lines.\n"
+	for _, group := range groups[:min(50, len(groups))] {
+		section += fmt.Sprintf("%d lines: %s\n", group.Lines, strings.Join(group.Functions, ", "))
+	}
+	if len(groups) > 50 {
+		section += fmt.Sprintf("(+%d more)\n", len(groups)-50)
+	}
+	return section + "\n", nil
 }
 
 func (e *Engine) retroGoals(ctx context.Context) (string, error) {

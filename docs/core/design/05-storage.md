@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS runs (
   result TEXT,
   progress TEXT,
   model TEXT NOT NULL DEFAULT '',
+  cache TEXT,
   parent_run INTEGER,
   FOREIGN KEY (goal_id, task_id) REFERENCES tasks(goal_id, id));
 CREATE TABLE IF NOT EXISTS events (
@@ -177,6 +178,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 | `design_drafts` | `CREATE TABLE IF NOT EXISTS`로 새로 만들고 옛 `design_chats.draft` 열의 백필은 하지 않는다 | 표·PK는 schema 멱등 적용. 대화마다 초안 여럿이며 `(chat_id,id)`별 `revision`·`goal_id`·`registered_at`·`registered_run`이 따로다 |
 | `design_turns.compacted_at` | 없으면 `TEXT` 추가 | 중복 열 허용. 채워진 턴은 대화 checkpoint로 접혀 다음 문맥에서 빠진다 |
 | `model_usage` 집계·`model_usage_add` 트리거 | 트리거가 없으면 집계 표를 비우고 events 전체로 다시 채운 뒤 트리거 생성 | `BEGIN IMMEDIATE` 뒤 검사. 백필·트리거를 함께 commit/rollback. 트리거 자체가 백필 완료 표시이며 이후 events INSERT와 같은 transaction에서 누적 |
+| `runs.cache`·`runs_cache_add` 트리거 | 없으면 `cache TEXT` 열을 더하고 트리거를 생성. 트리거는 `Cache`가 있는 `model_response`마다 그 run 행의 `{"<행 키>":{"follows":n,"<Result>":n}}`을 누적 | 중복 열 허용. 트리거는 `IF NOT EXISTS`라 옛 events를 다시 읽지 않으며 동시 open도 같은 결과다 |
 
 `runs.stage`는 `prepare`·`implement`·`capture`·`gate`·`review`·`merge`·`maestro`·`brief`·`curate`·`goal_review`·`design`·`design_review`·`retro`를 허용한다. `release`·`land`·`watch`는 저장된 행을 열 수 있도록 CHECK에만 남는다. 재구성 SQL은 `core/store`의 Go 문자열이며 새 표를 남기지 않는다. 기본 인덱스 `runs_task(goal_id,task_id)`·`events_run_kind(run_id,kind)`는 schema의 `CREATE INDEX IF NOT EXISTS`로 적용해 Task별 run과 run별 event 조회의 전체 스캔을 피한다.
 
@@ -224,7 +226,9 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 
 `runs`에는 `(goal_id,task_id,attempt,round,stage)` 유일 제약을 두지 않는다. 재진입마다 새 run id를 쌓기 때문이다. 최근 run은 시각이 아니라 가장 큰 id다(같은 시각인 run도 순서가 있어야 한다). attempt 번호 조회는 그 번호의 현재 실행만 돌려주며 prepare 앞 구간에 interrupted가 아닌 run이 있어야 새 실행 경계가 된다. retry·reset으로 번호가 반복돼도 앞 실행과 섞지 않는다.
 
-`FinishRun`은 같은 run events 중 Model이 비어 있지 않은 마지막 model_response의 `<Provider>/<Model>`을 `runs.model`에 쓴다. 계정은 제외한다. compaction·fallback·interrupted 종료도 같으며 모델 미기록 응답만 있거나 응답이 없으면 빈 값이다. 실제 응답과 다를 수 있으므로 요청 모델로 채우지 않는다. 모델별 사용량은 events의 model_response·Tried·provider_tried를 `model_usage_add`가 같은 transaction에서 누적한다.
+`runs.model`은 `FinishRun`이 같은 run events 중 Model이 비어 있지 않은 마지막 model_response의 `<Provider>/<Model>`을 쓴다. 계정은 제외한다. compaction·fallback·interrupted 종료도 같으며 모델 미기록 응답만 있거나 응답이 없으면 빈 값이다. 실제 응답과 다를 수 있으므로 요청 모델로 채우지 않는다. 모델별 사용량은 events의 model_response·Tried·provider_tried를 `model_usage_add`가 같은 transaction에서 누적한다.
+
+`runs.cache`는 그 run의 캐시 연속성 판정을 행 키별로 누적한 JSON이다. `model_response`의 `Cache`는 `{Result,GapSeconds,TTL}`이며 판정하지 않은 응답에는 키가 없다. 행 키는 `<provider>/<TTL>`(예 `claude/1h`)이고 TTL이 없으면 `<provider>`다. `runs_cache_add` 트리거가 `Cache`가 있는 model_response INSERT와 같은 transaction에서 `{"<행 키>":{"follows":n,"<Result>":n}}`을 더하며 빈 Result는 follows만 센다. 옛 events를 다시 읽지 않는다. `CacheStats(ctx,since)`는 `started_at>=since`이고 cache가 있는 run을 행 키별로 합산하고 cache가 있는 가장 이른 `started_at`을 함께 돌려준다. events를 읽지 않는다.
 
 `runs.result`는 stage별 JSON이다.
 
@@ -234,7 +238,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 - 이어 가기의 `continued_from`은 시작 note와 result에 남으며 implement·review의 interrupted 종료 때도 note에서 result로 옮긴다(§4).
 - `merge_validated` note는 `{head,commit,measure?}`를 담는다. measure는 `{core_lines,core_package_lines,cmd_theora_lines,package}`다. `line_step` note는 `{commit,package,task:{goal,id},keys:{<key>:{lines,from,to}}}`다. main first-parent에 들어간 commit당 한 번 기록하고, 그 밖의 closed Goal validation은 `{commit,task,validation_seq,keys:{}}`로 종결한다. 같은 commit의 새 validation까지 종결하지 않도록 events.seq를 쓴다. 호출 순서는 §4, 단계·카드 판정은 §3 참고.
 
-구현: [run 종료·조회](../../../core/store/runs.go), [요청 조립](../../../core/agent/request_refs.go), [줄 수 note 조회](../../../core/store/line_steps.go), [gate 결과](../../../core/engine/stages.go), [merge 결과](../../../core/engine/merge.go).
+구현: [run 종료·조회](../../../core/store/runs.go), [요청 조립](../../../core/agent/request_refs.go), [줄 수 note 조회](../../../core/store/line_steps.go), [gate 결과](../../../core/engine/stages.go), [merge 결과](../../../core/engine/merge.go), [캐시 합산](../../../core/store/cache_stats.go).
 
 ### 5.5 보조 표의 저장 계약
 

@@ -4,7 +4,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 ### 10.1 명령과 인자
 
-기본 프로젝트는 cwd이며 `--project <path>`로 바꾼다. `.theora/config/theora.json`을 읽는 명령과 달리 `project add`·`project list`·`version`·`gate`는 설정 없이 동작한다. `events compact`는 대상 DB를 직접 열며, DB가 없으면 새로 만들지 않고 exit 1이다. 명령에 맞지 않는 플래그·인자 수는 exit 2다 (`cmd/theora/main.go`의 `dispatch`, `validateArguments`, `flagAllowed`).
+기본 프로젝트는 cwd이며 `--project <path>`로 바꾼다. `.theora/config/theora.json`을 읽는 명령과 달리 `project add`·`project list`·`version`·`gate`·`uicheck`는 설정 없이 동작한다. `events compact`는 대상 DB를 직접 열며, DB가 없으면 새로 만들지 않고 exit 1이다. 명령에 맞지 않는 플래그·인자 수는 exit 2다 (`cmd/theora/main.go`의 `dispatch`, `validateArguments`, `flagAllowed`).
 
 | 명령 | 동작 |
 | --- | --- |
@@ -30,11 +30,12 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 | `theora task grant <goal>/<task> <reason>` | line·예산 blocked Task에 사람의 승인 기록. 코드 규모 및 implement 예산 규칙은 §3 |
 | `theora task approve <goal>/<task> --seq <n> [--deny]` | 표시한 명령 요청 note seq 하나를 승인/거부 (§10.4) |
 | `theora usage [goal]` | Goal별 또는 지정 Goal의 Task별 토큰 집계. run 없는 예약 Goal은 제외 (§5) |
-| `theora retro metrics [--since 7d\|36h] [--json]` | store 운영 지표. 이름순 이름·값·근거 run 표 또는 JSON (§12) |
+| `theora retro metrics [--since 7d\|36h] [--json]` | store 운영 지표와 현재 작업 트리의 중복 코드 지표. 이름순 이름·값·근거 run 표 또는 JSON (§12) |
 | `theora retro attempts [--since 7d\|36h] [--json]` | 실행 단위 attempt 장부 (§10.7) |
 | `theora ui` | `127.0.0.1:7470`의 공유 콘솔·Telegram. 엔진과 별개 프로세스, Ctrl+C로 종료 (§15·§18·§19) |
 | `theora ui stop` | HTTP 종료 요청과 제한된 pid 종료 경로 (§15) |
 | `theora gate [--all]` | 현재 tree의 gate 실행. exit 0은 그 정의의 검사 통과이며, 정의가 없으면 검사 없음. 상세는 [§6](06-gate.md) |
+| `theora uicheck [--out <dir>] [--browser <exe>] [--calibrate]` | 현재 tree의 콘솔을 fixture로 띄워 headless 브라우저 캡처를 Jev 질문으로 판정. Jev·브라우저 불가는 SKIPPED exit 0 (§14.2) |
 | `theora version` | 버전 출력 |
 
 계약 1의 CLI 실행 제어는 `/execution`과 같은 출처·명령 세대·기동·wake 경계를 쓰고 목표 프로젝트의 엔진만 기동한다. 필요하면 지원 부모를 대기 상태로 띄운 뒤 의도를 저장한다. stdout은 `시작 요청: … · 명령 세대 <n>` 또는 `종료 요청 (중단·정리 확인 중): … · 명령 세대 <n>`이다. 저장 뒤 wake가 실패해도 저장된 의도는 되돌리지 않으며 오류의 `accepted`·`generation`이 이를 구별한다. 계약 1에서 `run --until`·`stop --now`는 안내와 exit 2이며 실행 선택·긴급종료 파일을 바꾸지 않는다. 계약 0 경계는 §15.7에 모은다 (`cmd/theora/run_control.go`의 `executionCommand`, `console_execution.go`의 `execute`).
@@ -119,7 +120,7 @@ text log(UI `/log` 포함)의 model_request Instructions는 run마다 첫 요청
 
 `usage`의 Goal·Task 토큰과 attempt 장부의 implement 토큰은 lane 사용량을 부모에 더한다. run·실패 수와 장부의 결과·시간은 lane 없이 계산하며, 비교 보고의 arm 비용도 lane 토큰을 포함한다.
 
-`retro metrics`·`retro attempts`는 기본 최근 7일, 끝은 현재 시각이다. `--since`는 양의 기간(`7d`, `36h` 등)이며 잘못되면 설정 로드 전에 exit 2다. `--json`은 store 반환값을 그대로 출력한다 (`cmd/theora/retro.go`).
+`retro metrics`·`retro attempts`는 기본 최근 7일, 끝은 현재 시각이다. `--since`는 양의 기간(`7d`, `36h` 등)이며 잘못되면 설정 로드 전에 exit 2다. `--json`은 store 반환값 그대로에 `retro metrics`의 현재 트리 지표(`dup_groups`·`dup_lines`)를 더해 출력한다. 두 중복 지표는 `cfg.Project.Path`의 현재 작업 트리를 재는 값이라 `--since`와 무관하며 표와 JSON 양쪽에 들어간다 (`cmd/theora/retro.go`).
 
 attempt 표는 `NO source arm attempt exec finished models rounds outcome findings rejected impl(unc/cached/out) review(unc/cached/out) impl_min review_min gate_min wall_min spec touches allowed deps` 열이다. NO는 `G-<n>/T-<n>`, 모델은 쉼표로 잇고 unc는 input−cached다. 행이 없으면 `해당 기간 attempt 없음`이다.
 

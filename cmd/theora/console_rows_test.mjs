@@ -47,7 +47,7 @@ apiOverrides.set('/api/compare',{compares:[]});await move('/compare');n=requests
 console.log('PASS fixed table scopes: only visible design, usage and compare panels read; never board/snapshot');
 
 const settings={accounts:[],roles:{},models:{},credits:{},telegram:{},retro:{},revision:'1'};
-apiOverrides.set('/api/settings',settings);apiOverrides.set('/api/settings/models',{});apiOverrides.set('/api/settings/budget',{error:'isolated'});
+apiOverrides.set('/api/settings',settings);apiOverrides.set('/api/settings/models',{});apiOverrides.set('/api/settings/budget',{error:'isolated'});apiOverrides.set('/api/settings/cache',{days:7,since:null,rows:[]});
 n=requests.length;await move('/settings/accounts');await flush();
 assert.deepEqual(requests.slice(n).filter(p=>p.startsWith('/api/settings')),['/api/settings?profiles=1']);
 for(const success of [true,false]) {
@@ -129,16 +129,20 @@ await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathn
 Object.assign(run('design'),{log:api.log,refreshLogs:api.refreshLogs});
 assert.equal(designReads.filter(p=>p==='/api/settings').length,1);
 const modelButton=globalThis.document.getElementById('design-model');modelButton.onclick();
-assert.deepEqual(designRoot.querySelectorAll('#design-model-list [role=option]').map(n=>n.dataset.value),['orca:ocean','codex:outside','codex:saved','claude:disabled','claude:opus','claude:unknown-cap','xai:grok']);
-assert.equal(designRoot.querySelector('#design-model-list [role=option]').textContent,'orca / ocean');
+const designOptions=()=>designRoot.querySelector('#design-model-list').querySelectorAll('[role=option]');
+assert.deepEqual(designOptions().map(n=>n.dataset.value),['orca:ocean','codex:outside','codex:saved','claude:disabled','claude:opus','claude:unknown-cap','xai:grok']);
+// Each provider is a group head, so an option carries only its model id (UI 표준 §5.10).
+const first=designOptions()[0];
+assert.equal(first.textContent,'ocean');
+assert.equal(first.parentElement.getAttribute('aria-label'),'Orca');
 console.log('PASS design provider registry: Orca model appears in snapshot order');
 assert.equal(modelButton.textContent,'outside');assert.equal(modelButton.title,'codex / outside'); // Current out-of-list value remains visible.
 assert.equal(modelButton.designModel.service_tier,'priority');assert.equal(globalThis.document.getElementById('design-fast').hidden,true);
-designRoot.querySelectorAll('#design-model-list [role=option]').find(n=>n.dataset.value==='claude:unknown-cap').onclick();
+designRoot.querySelector('#design-model-list').querySelector('[data-value="claude:unknown-cap"]').onclick();
 assert.equal(modelButton.designModel.effort,'high','unconfirmed capabilities cleared the chosen effort');
 assert.match(globalThis.document.getElementById('design-effort-note').textContent,/지원 미확인/);
 const control=id=>globalThis.document.getElementById(id);
-const pickDesign=async value=>{control('design-model').onclick();const option=designRoot.querySelectorAll('#design-model-list [role=option]').find(n=>n.dataset.value===value);assert.equal(option.textContent,value.replace(':',' / '));option.onclick();await flush();assert.equal(control('design-model').textContent,value.slice(value.indexOf(':')+1));assert.equal(control('design-model').title,value.replace(':',' / '));};
+const pickDesign=async value=>{control('design-model').onclick();const option=designOptions().find(n=>n.dataset.value===value);assert.equal(option.textContent,value.slice(value.indexOf(':')+1),'option text must be the model id alone');option.onclick();await flush();assert.equal(control('design-model').textContent,value.slice(value.indexOf(':')+1));assert.equal(control('design-model').title,value.replace(':',' / '));};
 const fastShown=shown=>{assert.equal(control('design-fast-state'),null);assert.equal(control('design-model').querySelector('[data-icon=down]'),null);const button=control('design-fast');assert.equal(button.hidden,!shown);const note=control(button.getAttribute('aria-describedby'));assert.equal(note.hidden,true,'Fast description must not occupy a visible line');if(shown){assert.equal(button.title,'Fast: 추가 사용량이 생길 수 있습니다.');assert.match(note.textContent,/Fast: 추가 사용량/);}};
 const pressFast=async()=>{const button=control('design-fast'),before=button.getAttribute('aria-pressed');button.onclick();await flush();assert.equal(button.getAttribute('aria-pressed'),String(before!=='true'));assert.equal(modelPosts.at(-1).model.service_tier,before==='true'?'default':'priority');};
 fastShown(false);assert.equal(control('design-effort-ticks').children.length,1);

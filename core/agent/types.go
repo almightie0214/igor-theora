@@ -2,6 +2,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -262,3 +263,144 @@ func (e *RunError) Error() string {
 	return e.Failure + ": " + e.Cause.Error()
 }
 func (e *RunError) Unwrap() error { return e.Cause }
+
+// cacheMinInput is the previous response input below which the provider had no
+// prefix worth caching, so the next response's cache use says nothing (§7.2).
+const cacheMinInput = 4096
+
+const cacheHitGap, cacheLongGap = 5 * time.Minute, 60 * time.Minute
+
+// Cache record results: a first matching break reason, a hit interval, or empty
+// for a continued cache inside the shortest interval.
+const (
+	cachePrefix  = "prefix"
+	cacheTarget  = "target"
+	cacheGap60   = "gap_60"
+	cacheGap560  = "gap_5_60"
+	cacheUnknown = "unknown"
+	cacheHit560  = "hit_5_60"
+	cacheHit60   = "hit_60"
+)
+
+// cacheRecord is the stored cache continuity judgment of one response.
+type cacheRecord struct {
+	Result     string `json:"Result"`
+	GapSeconds int    `json:"GapSeconds"`
+	TTL        string `json:"TTL"`
+}
+
+// responseRecord is the model_response payload with its cache judgment. A
+// response outside the judgment scope is stored as the plain response.
+type responseRecord struct {
+	codex.Response
+	Cache *cacheRecord `json:"Cache,omitempty"`
+}
+
+// cacheState is the same run's previous complete request and response. Nothing
+// is judged until a response is recorded, so a run's first response has no key.
+// Compaction requests are not part of this chain (§7.5).
+type cacheState struct {
+	instructions string
+	tools        []byte
+	items        []codex.Item
+	sent         time.Time
+	target       codex.TargetAccount
+	ttl          string
+	input        int
+	used         bool
+}
+
+// judge returns this response's cache record, or false when the previous
+// response cannot establish cache continuity: an input below the caching
+// threshold or another applied cache time would mix different expiries.
+func (prev cacheState) judge(req codex.Request, sent time.Time, resp codex.Response) (cacheRecord, bool) {
+	if !prev.used || prev.input < cacheMinInput || prev.ttl != resp.CacheTTL {
+		return cacheRecord{}, false
+	}
+	gap := sent.Sub(prev.sent)
+	record := cacheRecord{GapSeconds: int(gap / time.Second), TTL: resp.CacheTTL}
+	if resp.Usage.CachedInput*2 < prev.input {
+		record.Result = prev.breakReason(req, gap, resp.Target())
+	} else {
+		record.Result = hitResult(gap)
+	}
+	return record, true
+}
+
+// breakReason is the first matching reason in the design's order: the request's
+// beginning, then the response target, then the interval between requests.
+func (prev cacheState) breakReason(req codex.Request, gap time.Duration, target codex.TargetAccount) string {
+	switch {
+	case req.Instructions != prev.instructions || !bytes.Equal(toolsKey(req.Tools), prev.tools) || prev.kept(req) < len(prev.items):
+		return cachePrefix
+	case target != prev.target:
+		return cacheTarget
+	case gap >= cacheLongGap:
+		return cacheGap60
+	case gap >= cacheHitGap:
+		return cacheGap560
+	}
+	return cacheUnknown
+}
+
+// kept counts the leading items of this request that repeat the previous
+// complete request, capped at that request's item count. It is the count the
+// request record stores as Keep, measured against this chain rather than a
+// checkpoint request in between (§5.4).
+func (prev cacheState) kept(req codex.Request) int {
+	keep := 0
+	for keep < len(req.Items) && keep < len(prev.items) && sameItem(req.Items[keep], prev.items[keep]) {
+		keep++
+	}
+	return keep
+}
+
+// sameItem compares serialized items, matching request-record equality.
+func sameItem(item codex.Item, kept codex.Item) bool {
+	first, err := json.Marshal(item)
+	if err != nil {
+		return false
+	}
+	second, err := json.Marshal(kept)
+	return err == nil && bytes.Equal(first, second)
+}
+
+// hitResult names the interval of a continued cache, or nothing inside the
+// shortest cache time.
+func hitResult(gap time.Duration) string {
+	switch {
+	case gap >= cacheLongGap:
+		return cacheHit60
+	case gap >= cacheHitGap:
+		return cacheHit560
+	}
+	return ""
+}
+
+// cacheNext records this request and response for the next judgment. The items
+// are copied so a later conversation append cannot change this prefix.
+func cacheNext(req codex.Request, sent time.Time, resp codex.Response) cacheState {
+	return cacheState{used: true, instructions: req.Instructions, tools: toolsKey(req.Tools),
+		items: append([]codex.Item(nil), req.Items...), sent: sent, target: resp.Target(),
+		ttl: resp.CacheTTL, input: resp.Usage.Input}
+}
+
+// toolsKey compares tool definitions without the JSON encoder's error path.
+func toolsKey(tools []codex.ToolSpec) []byte {
+	var key []byte
+	for _, tool := range tools {
+		key = append(key, tool.Name...)
+		key = append(key, tool.Description...)
+		key = append(key, tool.Parameters...)
+		key = append(key, 0)
+	}
+	return key
+}
+
+// storedResponse is the model_response payload with its cache judgment, if any.
+func storedResponse(resp codex.Response, record cacheRecord, judged bool) any {
+	if !judged {
+		return resp
+	}
+	return responseRecord{Response: resp, Cache: &record}
+}

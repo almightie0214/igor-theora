@@ -76,11 +76,12 @@ export function tableHead(screen,order={}) {
  const saved=readWidths(screen);
  return '<tr>'+screens[screen].map(key=>columnHead(key,screen,saved,order)).join('')+'</tr>';
 }
+// UI 표준 §5.10: the column filter wears the shared list's search field, rows and action line.
 export function columnMenu(label,searchable) {
- return (searchable?`<input role="combobox" aria-label="${label} 필터 값 찾기" aria-autocomplete="list" aria-expanded="true" aria-controls="column-options">`:'')+`<div id="column-options" role="listbox" aria-label="${label} 필터 값" aria-multiselectable="true"${searchable?'':' tabindex="0"'}></div><button data-column-clear>지우기</button>`;
+ return (searchable?`<input class="menu-search" role="combobox" aria-label="${label} 필터 값 찾기" aria-autocomplete="list" aria-expanded="true" aria-controls="column-options">`:'')+`<div id="column-options" role="listbox" aria-label="${label} 필터 값" aria-multiselectable="true"${searchable?'':' tabindex="0"'}></div><div class="menu-actions"><button type="button" class="menu-item" data-column-clear>지우기</button></div>`;
 }
 export function columnFilter(options,selected,esc,check) {
- return options.map(([key,label,count],i)=>`<div id="column-option-${i}" class="${count?'':'zero'}" role="option" data-column-value="${esc(key)}" aria-selected="${selected.has(key)}"><span class="column-check" aria-hidden="true">${selected.has(key)?check:''}</span><span data-user>${esc(label)}</span><small>${count}</small></div>`).join('');
+ return options.map(([key,label,count],i)=>`<div id="column-option-${i}" class="menu-item${count?'':' zero'}" role="option" data-column-value="${esc(key)}" aria-selected="${selected.has(key)}" title="${esc(label)}"><span class="menu-check" aria-hidden="true">${selected.has(key)?check:''}</span><span class="menu-label" data-user>${esc(label)}</span><small>${count}</small></div>`).join('');
 }
 export function tableFrame(screen, id, rows='', order={}) {
  return `<div class="table-scroll" tabindex="0" role="region" aria-label="${screen==='done'?'작업 이력':'Task'} 표 가로 스크롤"><table${id?` id="${id}"`:''} class="task-table ${screen==='goals'?'goal-board':screen==='done'?'done-table':''}" data-table="${screen}">${tableCols(screen)}<thead>${tableHead(screen,order)}</thead><tbody>${rows}</tbody></table></div>`;

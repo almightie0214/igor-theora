@@ -19,7 +19,7 @@
 - API의 JSON 오류는 줄바꿈을 제거한 `{error}`다. `/execution`은 접수 여부를 잃지 않도록 오류에도 명령 응답 필드를 유지한다.
 - form POST는 `/task/answer`, `/task/retry`, `/task/tell`, `/task/grant`, `/goal/close`다. `application/x-www-form-urlencoded` 본문만 해석하고 query와 합치지 않는다. 중복·미지 필드, 필수 값 누락을 거부한다. 허용 필드는 answer·tell의 `task,text`, retry의 `task`, grant의 `task,reason`, close의 `goal,reason`이다.
 - 나머지 쓰기는 JSON 객체다. 기본 64 KiB, `/design/send`와 `/design/queue/edit`·`/inbox/dismiss`는 16 MiB까지 받는다. 미지 필드·후행 JSON을 거부한다. 실행 명령은 중복 필드와 null도 거부한다.
-- `Sec-Fetch-Site`가 있으면 빈 값·`same-origin`·`none`만 허용하는 경로가 있다. GET은 `/api/assistant/avatar`, `/api/design/*`, `/api/mcp`, `/api/settings`, `/api/settings/models`, `/api/settings/budget`다. 대화 상세·stream·첨부도 모두 보호한다. POST는 `/execution`, `/mcp/add`, `/mcp/delete`, `/task/approve_run`, `/compare/add`, `/run/goal`, `/retro/run`, `/settings/*`, `/design/*`다. 모든 POST에 이 검사가 있다고 간주하지 않는다.
+- `Sec-Fetch-Site`가 있으면 빈 값·`same-origin`·`none`만 허용하는 경로가 있다. GET은 `/api/assistant/avatar`, `/api/design/*`, `/api/mcp`, `/api/settings`, `/api/settings/models`, `/api/settings/budget`, `/api/settings/cache`다. 대화 상세·stream·첨부도 모두 보호한다. POST는 `/execution`, `/mcp/add`, `/mcp/delete`, `/task/approve_run`, `/compare/add`, `/run/goal`, `/retro/run`, `/settings/*`, `/design/*`다. 모든 POST에 이 검사가 있다고 간주하지 않는다.
 
 `/static/`은 `console.css`, `console.js`, `views.js`, `design.js`, `graph.js`, `table.js`, `execution.js`, `elk.bundled.js`, `elk-license.txt`만 제공한다. CSS·JavaScript·라이선스는 각각의 MIME으로 보내며 그 밖의 이름은 404다. `/visual`은 별도 HTML과 CSP를 갖는다(18.6).
 
@@ -178,11 +178,11 @@ Goal·제목·시도·완료 머리는 정렬 가능하고 활성 머리를 다�
 
 ### 18.9 설정
 
-설정은 `Provider 계정 / Role·모델 / 병렬 수·코드 예산 / MCP / 대화 / 알림 / 테마` 탭이다. 설정 화면은 탭 제목 구역 없이 왼쪽 메뉴의 활성 항목으로 현재 탭을 알린다. Provider 계정에는 계정 표와 Jev 키만 두고, MCP와 대화는 각자 `/settings/mcp`·`/settings/chat`에서 편집한다. `/settings`는 계정 화면으로 연다. 테마 외의 설정 진입 때 `/api/settings`를 읽고, 역할 모델 목록과 예산 스캔은 해당 탭에서만 별도로 읽는다. 테마는 브라우저에만 저장하므로 서버 설정 조회 없이 연다. 편집 중 값을 SSE나 늦은 설정 응답이 덮지 않게 초안·설정 serial을 함께 관리한다.
+설정은 `Provider 계정 / Role·모델 / 실행 설정 / MCP / 대화 / 알림 / 테마` 탭이다. 설정 화면은 탭 제목 구역 없이 왼쪽 메뉴의 활성 항목으로 현재 탭을 알린다. Provider 계정에는 계정 표와 Jev 키만 두고, MCP와 대화는 각자 `/settings/mcp`·`/settings/chat`에서 편집한다. `/settings`는 계정 화면으로 연다. 모르는 탭 키는 그 키를 버리고 계정 화면으로 그린다. `/settings/execution`은 병렬 수 → 프롬프트 캐시 → 코드 예산 순으로 카드를 두고, 옛 `/settings/budget` 주소도 같은 규칙으로 계정 화면을 연다. 테마 외의 설정 진입 때 `/api/settings`를 읽고, 역할 모델 목록·예산 스캔·캐시 연속성 표는 해당 탭에서만 별도로 읽는다. 테마는 브라우저에만 저장하므로 서버 설정 조회 없이 연다. 편집 중 값을 SSE나 늦은 설정 응답이 덮지 않게 초안·설정 serial을 함께 관리한다.
 
 #### 저장
 
-독립 설정은 머리의 저장 버튼 없이 항목별로 자동 저장한다. `role:<역할>`·models·limits·retro·judge·`credits:<계정>`은 종류와 관계없이 마지막 유효 변경 뒤 공용 500ms 타이머와 직렬 큐 하나를 쓴다. 저장 대기·저장 중은 회전 아이콘만 보이고 저장되면 지운다. 역할의 회전 아이콘은 그 역할 칸 머리의 모델 추가 버튼 왼쪽에 두고, 다른 설정은 설정 칸(계정 크레딧은 동작 칸) 오른쪽 위 여백에 겹쳐 흐름의 자리를 차지하지 않는다. 회전 아이콘의 aria-label·title은 저장 중이며 일반 성공 토스트는 내지 않는다. 400·전송 실패는 입력을 남기고 오류·다시 시도를 보인다. 409는 외부 변경이므로 대기 큐·초안을 정리하고 최신 설정을 다시 읽으며 안내한다. 역할은 역할별 kind로 그 역할 목록의 before를 현재 해석값과 비교해 충돌을 검사하며 실패 표시는 조작한 행에만, 목록 조작은 그 역할 행에만 보인다. models·retro는 revision으로 덮어쓰기 충돌을 검사한다. 설정을 떠날 때 저장을 flush하고 드래그 중 이동은 하지 않는다. 파일 교체·검증·적용 시점은 §11이다.
+독립 설정은 머리의 저장 버튼 없이 항목별로 자동 저장한다. `role:<역할>`·models·limits·cache·retro·judge·`credits:<계정>`은 종류와 관계없이 마지막 유효 변경 뒤 공용 500ms 타이머와 직렬 큐 하나를 쓴다. 저장 대기·저장 중은 회전 아이콘만 보이고 저장되면 지운다. 역할의 회전 아이콘은 그 역할 칸 머리의 모델 추가 버튼 왼쪽에 두고, 다른 설정은 설정 칸(계정 크레딧은 동작 칸) 오른쪽 위 여백에 겹쳐 흐름의 자리를 차지하지 않는다. 회전 아이콘의 aria-label·title은 저장 중이며 일반 성공 토스트는 내지 않는다. 400·전송 실패는 입력을 남기고 오류·다시 시도를 보인다. 409는 외부 변경이므로 대기 큐·초안을 정리하고 최신 설정을 다시 읽으며 안내한다. 역할은 역할별 kind로 그 역할 목록의 before를 현재 해석값과 비교해 충돌을 검사하며 실패 표시는 조작한 행에만, 목록 조작은 그 역할 행에만 보인다. models·retro는 revision으로 덮어쓰기 충돌을 검사한다. 설정을 떠날 때 저장을 flush하고 드래그 중 이동은 하지 않는다. 파일 교체·검증·적용 시점은 §11이다.
 
 #### 테마
 
@@ -213,6 +213,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 - 사용 모델은 provider별로 후보를 고르는 다중 선택이다. 역할에 쓰는 모델은 숨길 수 없고 catalog에 없어도 현재 값·설정값은 남긴다. 선택을 저장할 때 각 이름의 창·추론 강도·Fast 능력을 함께 기록한다. 조회가 실패한 provider나 항목은 기존 저장 능력을 유지하며, 다른 모델을 고른 동작으로 실패한 항목의 창·능력을 지우지 않는다. 빈 저장 목록은 대화·비교의 후보 없음이며 능력이 없는 이름은 미확인이다. 새 모델 갱신은 후보를 다시 읽어 새 항목을 알린다. 모델 목록 실패와 목록이 비어 있음을 구분한다.
 - 컨텍스트 창은 모델마다 `models.capabilities[*].context_tokens` 한 곳에 있다. `/api/settings/models` 항목은 provider 원값 `provider_tokens`(그 provider의 이번 조회가 준 양수 창, 그 밖은 0)와 provider만으로 정한 해석값 `context_tokens`를 함께 내고, 화면은 `provider_tokens`로만 provider가 창을 줬는지 판단한다. `사용 모델`의 `창` 숫자 칸은 그 provider 조회가 성공했고 `capability_lookup_failed`가 아니며 `provider_tokens`가 0인 체크된 항목 또는 역할에 쓰는 항목에만 보인다(aria-label `<id> 컨텍스트 창 (토큰)`, min 0). 조회가 실패한 provider 줄에는 칸을 두지 않는다. 칸 값은 편집 중 값 → 저장 창 순이고 0이면 빈칸이며, 빈칸이고 해석값이 양수(내장 표 포함)면 그 값을 placeholder로만 보인다. 적은 0이나 빈칸도 편집으로 남겨 저장 창을 지우며, 적지 않은 창이 저장 창으로 되살아나지 않는다. 아직 숫자가 아닌 입력(`-`, `1e`처럼 `badInput`인 상태)과 음수·비정수는 편집이 아니어서 저장 창을 바꾸지 않는다. 적은 값은 `models` 자동 저장에 실려 `models.capabilities`에 남고, 역할에 쓰지만 `models.shown`에 없는 모델에 적으면 그 키를 `shown`에 넣어 함께 저장한다. 저장이 성공하면 그 저장에 실린 편집 값만 지우고 `savedModels`가 그 값을 가지며, 실패·충돌하면 남긴다. 앞선 저장의 응답은 그 뒤에 만든 선택·편집을 되돌리지 않는다. 409로 파일을 다시 읽을 때도 저장 능력은 `savedModels`로만 들어오고 보이는 줄의 provider 조회 항목은 그대로라, provider가 준 창이 있는 모델은 창 칸이 없고 저장 본문 창도 provider 값이다. 입력은 `input`마다 편집으로 확정되어 재표시 뒤에도 남고, 값을 적은 채 포커스만 옮겨도 그 값이 저장된다. 저장 본문 창은 실패가 아니고 provider가 준 양수 창 → 편집 값 → 저장 창 순이며 해석값은 쓰지 않는다. 강도·tier는 실패면 저장값, 아니면 실시간 값이다. 역할 행에는 창 칸이 없고 역할 저장 항목은 provider·model·effort·service_tier만 담는다. 창을 모르는 모델로 역할을 저장하면 서버가 400 `roles.<role>[<n>]: <model>의 창을 모른다. 사용 모델에서 창을 적어라`를 주며 그 문구는 행 아래 `.model-error`에 보인다. 거부·소진 배지는 연결 계정 전체의 상태를 근거로 한다.
 - 병렬 수는 1–16 정수만 저장한다. 예산은 보기 전용이며 `/api/settings/budget`을 열 때만 `policy.ReadBudget`·`MeasureBudget`으로 스캔한다. 다섯 상한·측정·사용률과 줄 예산 다음 단계를 보이며 실패를 0으로 숨기지 않는다.
+- 프롬프트 캐시 카드는 Claude 캐시 유지 시간을 `5분`·`1시간` 라디오로 고른다(현재 값 선택, 없으면 1시간). 저장은 다른 설정과 같은 자동 저장 큐·상태 표시·409 처리를 쓰고 `/settings/cache`가 `cache.claude_ttl`만 바꾸므로 다음 Claude 요청부터 적용된다. 카드의 한 줄 안내는 쓰기 단가(5분 1.25배·1시간 2배)와 “캐시를 읽으면 유지 시간이 다시 시작되므로 다음 요청이 5분 안에 오면 둘 다 적중한다”이며, Codex·xAI·Coral은 provider가 정하므로 고르지 않는다. 같은 카드의 표는 기간(`1일`·`7일`·`30일`, 기본 7일)별 캐시 연속성이고 행은 `runs.cache`의 행 키별이다: 이어진 응답·끊김(이어진 응답 대비 정수 %)·끊긴 이유 다섯(앞부분 변경·모델·계정 변경·간격 5–60분·간격 60분 이상·원인 불명)·`5–60분 간격 적중`. 행 이름은 provider 표시 이름이고 TTL이 있으면 `5분`·`1시간`을 붙인다. 표 아래에 집계 시작 시각(기록을 가진 가장 이른 run의 시작)과 “`Claude 1시간` 행의 `5–60분 간격 적중`은 5분이었다면 만료됐을 응답이고, `Claude 5분` 행의 `간격 5–60분` 끊김은 1시간이었다면 만료 전이었을 응답이다”를 둔다. 표는 탭을 열 때와 기간을 바꿀 때만 읽고, 읽기마다 요청 세대를 두어 늦은 성공·실패가 현재 기간의 표를 덮지 않는다. 탭을 떠날 때 표를 버리고 다시 들어오면 새로 읽으며, 떠나기 전에 보낸 읽기의 늦은 성공·실패도 새 방문의 표를 덮지 않는다. 기록이 없는 기간에는 `이 기간에 기록이 없습니다`를 보이되 집계 시작 시각과 해석 안내는 그대로 두어 최근 기간에 응답이 없는 것과 기록 수집 자체가 시작되지 않은 것을 구별한다. 읽기 실패는 0으로 채우지 않고 오류로 보인다. 기록은 이 기능이 착륙한 뒤 응답부터 쌓이며 옛 응답을 되짚어 채우지 않는다.
 - Jev는 password 키 입력의 취소·저장·삭제와 사용 토글을 분리한다. API는 키 존재만 보내고 키 자체를 돌려주지 않는다. 키 상태 글자는 `키 있음`·`키 없음`이다. 켜기/끄기는 자동 저장하며 실패 시 값을 되돌려 감추지 않고 오류·다시 시도를 둔다. 키가 없거나 꺼져 있으면 Jev 없이 진행한다(§8·§11).
 - 자가개선은 빈도·시각·다음 예정·지난 run·현재 실행과 지금 한 번 실행을 보인다. 일정과 역할 조건은 §12다. 알림 탭의 Telegram 연결·테스트·해제는 §19를 따른다.
 - 대화 탭은 프로필·새 대화 기본 범위·작업 폴더·외부 글 경계·저장·허락 규칙 순으로 보이며 켜기·끄기가 없다. 이름(빈칸이면 비서, 최대 20자)·안전 모드/자유 모드·폴더·외부 글 경계는 저장 버튼으로 함께 확정한다. 기본 범위 변경은 새 대화만 복사하고 기존 대화는 자기 범위를 유지한다. 외부 글 경계는 엄격/보통/느슨(0.5/0.65/0.95)이며 다른 저장 값은 “직접 지정 (값)”으로 남겨 움직이기 전에는 바꾸지 않는다. 없는 폴더는 “이 폴더를 찾을 수 없습니다: <경로>”로 알린다. 저장은 회전 아이콘만 보이고 끝나면 안내 줄을 비우며, 적용 시점(“이름·경계·규칙은 다음 턴부터, 기본 범위는 새 대화부터 적용됩니다.”)은 폼의 고정 도움말 글자다.
@@ -248,7 +249,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/`, `/tasks`, `/done`, `/projects`, `/usage-view` | 보드·완료·프로젝트·사용량 화면 shell. |
 | `/task/<goal>/<task>` | 출처·목록 query를 유지하는 Task 상세 shell. |
 | `/compare`, `/compare/report/<id>` | 비교 목록·보고서 shell. |
-| `/settings`, `/settings/accounts`, `/settings/roles`, `/settings/budget`, `/settings/mcp`, `/settings/chat`, `/settings/notify`, `/settings/theme` | 설정 shell. 대화 프로필과 새 대화 기본 범위는 `/settings/chat`에서 편집한다. |
+| `/settings`, `/settings/accounts`, `/settings/roles`, `/settings/execution`, `/settings/budget`, `/settings/mcp`, `/settings/chat`, `/settings/notify`, `/settings/theme` | 설정 shell. `/settings/execution`은 병렬 수·프롬프트 캐시·코드 예산 카드다. 옛 `/settings/budget`은 모르는 탭 키처럼 계정 화면을 연다. 대화 프로필과 새 대화 기본 범위는 `/settings/chat`에서 편집한다. |
 | `/design`, `/design/<chat>` | 한 대화 화면. `/assistant`는 404다. 대화와 승인 계약은 §20·§12. |
 | `/visual`, `/static/<name>` | 격리 그림 shell과 허용 자산(18.2·18.6). |
 | `/events[?project=<id,...>]` | 18.3의 출처별 SSE. 모르는·읽을 수 없는 출처와 다른 query는 400. |
@@ -261,9 +262,9 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/api/goal/<goal>[?project=…]` | Goal id·title·seq·summary·spec/design·issue·status·tasks·execution. |
 | `/api/log/<goal>/<task>[?project=…]` | 요약 run 배열. attempt·run·after 범위 또는 event 상세는 18.6. |
 | `/api/quotas` | 계정별 provider·key·name·kind·rank·state·until·connected·account·plan·credits·credit_state·windows·observed_at·error/error_at. |
-| `/api/settings` | revision·roles·roles_inherited·accounts·login_error·models·models_shown·limits·credits·judge(키 존재·enabled·url)·retro·assistant·telegram 공개 필드. assistant는 키가 없으면 기본값으로 채워 선택 name과 avatar(사진 mtime 나노초 문자열, 없으면 빈 문자열)를 포함한다. 사진 교체를 반영하도록 `/api/assistant/avatar?v=<avatar>`로 읽는다. budget은 싣지 않는다. |
+| `/api/settings` | revision·roles·roles_inherited·accounts·login_error·models·models_shown·limits·cache(`claude_ttl`)·credits·judge(키 존재·enabled·url)·retro·assistant·telegram 공개 필드. assistant는 키가 없으면 기본값으로 채워 선택 name과 avatar(사진 mtime 나노초 문자열, 없으면 빈 문자열)를 포함한다. 사진 교체를 반영하도록 `/api/assistant/avatar?v=<avatar>`로 읽는다. budget은 싣지 않는다. |
 | `/api/assistant/avatar` | 저장 사진 원문. sniff한 Content-Type·nosniff·Cache-Control: no-cache, 없으면 404. 대화 상세와 같은 Sec-Fetch-Site 보호를 받는다. |
-| `/api/settings/models`, `/api/settings/budget`, `/api/mcp` | 후보와 provider별 상태, 예산 측정, 비밀을 가린 MCP 서버 목록. |
+| `/api/settings/models`, `/api/settings/budget`, `/api/settings/cache?days=1\|7\|30`, `/api/mcp` | 후보와 provider별 상태, 예산 측정, 기간별 캐시 연속성 행(provider·ttl·저장된 이유별 수와 `hit_5_60`·집계 시작 시각), 비밀을 가린 MCP 서버 목록. `days`가 없으면 7일이고 명시한 빈 값·다른 값·중복·`days` 밖의 인자·파싱할 수 없는 query는 store 조회 전에 400이며, 집계 시작 시각은 고른 기간에 행이 없어도 기록된 가장 이른 run의 시작을 준다(기록이 하나도 없을 때만 null). |
 | `/api/usage?by=goal\|stage\|model` | 해당 사용량 rows·total과 Jev 자료. |
 | `/api/compare`, `/api/compare/report/<id>`, `/api/compare/candidates` | 비교 목록·보고서·후보. 후보는 q·page로 검색하며 50개씩 제공한다. |
 | `/status[/<goal>]`, `/log/<goal>/<task>`, `/usage[/<by>]` | CLI와 같은 텍스트 출력. log는 project 출처를 지원한다. `/usage`는 HTML Accept일 때 사용량 화면이다. |
@@ -285,6 +286,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/compare/add` | CLI와 같은 `{id,arms,tasks}` plan → `{goal,pairs,tasks}`. arm 항목은 provider·model·effort·service_tier만 담고 창은 그 모델의 저장 능력으로 해석하므로 arm 창 키는 모르는 키다. 저장된 보일 모델로 검증하며 provider를 조회하지 않는다. 검증 400·중복 409. |
 | `/settings/roles`, `/settings/models`, `/settings/retro` | `{role,before,entries}`, `{revision,shown,capabilities?}`, `{revision,retro}` → 새 revision(역할 저장은 저장 뒤 해석한 전체 roles·roles_inherited도 반환). 충돌 409·검증 400. |
 | `/settings/limits` | `{max_parallel_tasks}`. 1–16 정수만 저장. |
+| `/settings/cache` | `{claude_ttl:"5m"\|"1h"}`. `cache.claude_ttl`만 바꾸고 다른 키 원문을 보존하며 다른 값은 400이다. limits와 같은 자동 저장·상태 표시·409 처리를 쓴다. 저장 뒤 엔진을 깨워 다음 Claude 요청부터 적용한다. |
 | `/provider/connect`, `/provider/disconnect`, `/provider/order` | 표에서 Login인 provider 로그인·계정별 해제·순서 저장. 등록되지 않은 provider와 Login이 아닌 provider의 연결은 400. 로그인 응답은 url과 필요 시 code. |
 | `/provider/key`, `/provider/credits` | `{provider,key,workspace_id?}`(provider는 표에서 Key인 항목, workspace는 Claude만), `{account,allow}`. 키 확인·계정별 크레딧 설정. |
 | `/quota/refresh` | `{}`. 엔진이 한도를 수집하도록 요청하며 관측 결과는 quota 패널 읽기로 확인한다. |
