@@ -25,7 +25,7 @@ const E=await import(dataURL(await read('console/execution.js')));
   const second=ui.command(task('b'),'start');
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls.length,1,'project commands race with the same generation');
-  const reply=(n,generation,state='stopping',ok=true)=>replies[n]({ok,status:ok?200:409,json:async()=>({project:'A',generation,control:{...control,generation},...(!ok?{error:'generation changed'}:{})})});
+  const reply=(n,generation,state='stopping',ok=true)=>replies[n]({ok,status:ok?200:409,json:async()=>({project:'A',generation,accepted:ok,control:{...control,generation},...(!ok?{error:'generation changed'}:{})})});
   reply(0,2);await first;
   assert.equal(applied.length,0,'reply must acknowledge only; rows belong to SSE');
   assert.equal(ui.decorate(task('a')).execution_busy,true,'a row older than the reply still waits');
@@ -63,6 +63,94 @@ const E=await import(dataURL(await read('console/execution.js')));
   assert.equal(calls[6].expected_generation,8);reply(6,9,'waiting');await next;
  } finally {globalThis.fetch=original;}
  console.log('PASS execution commands: independent targets, ordered generations, per-row waiting until the reply generation, immediate error release, conflicts and stale replies without follow-up reads or stop polling');
+}
+// A confirmed list reserves all its fixed keys before the first send and reports each outcome apart.
+{
+ const original=globalThis.fetch, calls=[], replies=[];
+ const control=generation=>({contract:1,available:true,generation});
+ const seq={a:1,b:2,c:3,d:4};
+ const row=(id,generation=1,extra={})=>({project:'B',goal:'g',id,seq:seq[id],execution_control:{...control(1),generation},execution:{generation},...extra});
+ const rows=new Map(['a','b','c','d'].map(id=>[id,row(id)]));
+ const latest=ref=>rows.get(ref.id)||null;
+ const ui=E.create({paint(){}});
+ const reply=(n,body,ok=true)=>replies[n]({ok,status:ok?200:409,json:async()=>body});
+ const sends=project=>calls.filter(call=>call.body.project===project);
+ globalThis.fetch=async(path,options)=>{calls.push({path,body:JSON.parse(options.body)});return new Promise(resolve=>replies.push(resolve));};
+ try {
+  // A target that cannot be controlled is unsent, and it stops the list before any request.
+  const blocked=await ui.commandGroup([{project:'B',goal:'g',id:'x',seq:9},{project:'B',goal:'g',id:'a',seq:1}],'start',()=>null);
+  assert.deepEqual([blocked.total,blocked.sent,blocked.unsent,blocked.failed.reason,blocked.failed.accepted],[2,0,2,'대상을 찾을 수 없습니다.',null],'a blocked target was sent or reported as accepted');
+  assert.equal(calls.length,0,'a blocked group sent a request');
+  assert.equal((await ui.command({...rows.get('a'),execution_control:{contract:1,available:false,generation:1}},'start')).sent,false,'an unavailable control sent a request');
+  const group=ui.commandGroup(['c','a','b'].map(id=>({project:'B',goal:'g',id,seq:seq[id]})),'start',latest);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(sends('B').length,1,'the group sent more than one request before the first reply');
+  assert.equal(sends('B')[0].body.target,'g/a','the group did not send targets in stable order');
+  // Every fixed key is reserved, so neither an individual click nor another group sends it.
+  const single=ui.command(rows.get('b'),'stop');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual([ui.decorate(rows.get('b')).execution_busy,ui.decorate(rows.get('b')).execution_pending],[true,'start'],'the reserved row did not keep the group request visible');
+  const twice=await ui.commandGroup([{project:'B',goal:'g',id:'b',seq:2}],'start',latest);
+  assert.deepEqual([twice.sent,twice.unsent,twice.failed.reason],[0,1,'이미 진행 중인 일괄 요청이 있습니다.'],'a second group sent a reserved target');
+  assert.equal(sends('B').length,1,'a reserved target was sent twice');
+  reply(0,{project:'B',generation:5,accepted:true,control:control(5)});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(sends('B').length,2);assert.equal(sends('B')[1].body.target,'g/b');
+  assert.equal(sends('B')[1].body.expected_generation,5,'the next target reused an obsolete generation');
+  reply(1,{project:'B',generation:6,accepted:false,error:'generation changed'},false);
+  const outcome=await group;
+  assert.deepEqual([outcome.total,outcome.sent,outcome.accepted,outcome.refused,outcome.unsent],[3,2,1,1,1],'the group counted a refusal as acceptance');
+  // The accepted target still waits for its row generation; a reply never changes the row itself.
+  assert.equal(ui.decorate(rows.get('a')).execution_busy,true,'an accepted group target stopped waiting at the reply');
+  assert.equal(ui.decorate(row('a',5)).execution_busy,false,'the row that reached the group reply kept waiting');
+  assert.deepEqual(outcome.failed,{project:'B',target:'g/b',reason:'generation changed',accepted:false},'the first failure lost its project or target');
+  assert.equal(sends('B').length,2,'a refused target did not stop the remaining targets');
+  assert.deepEqual([(await single).sent,(await single).accepted],[false,null],'a reserved target took an individual click');
+  assert.equal(sends('B').length,2,'the reservation itself sent a request');
+  // The unreached target was only reserved, so it becomes clickable again.
+  const released=ui.command(rows.get('c'),'start');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(sends('B').length,3,'the unsent target kept its group reservation');
+  assert.equal(sends('B')[2].body.expected_generation,6,'the released target reused an obsolete generation');
+  reply(2,{project:'B',generation:7,accepted:true,control:control(7)});await released;
+  assert.equal(ui.decorate(rows.get('c')).execution_busy,true,'a normal reply released the row before its generation');
+  rows.set('c',row('c',7));
+  assert.equal(ui.decorate(rows.get('c')).execution_busy,false,'the row that reached the reply kept waiting');
+  // An accepted request whose follow-up failed is accepted, and its row still waits.
+  rows.set('a',row('a',5));
+  const partial=ui.command(rows.get('a'),'stop');
+  await new Promise(resolve=>setImmediate(resolve));
+  reply(3,{project:'B',generation:8,accepted:true,error:'wake failed',control:control(8)});
+  const partialResult=await partial;
+  assert.deepEqual([partialResult.accepted,partialResult.error.message,ui.decorate(rows.get('a')).execution_error],[true,'wake failed','wake failed'],'an accepted request with an error was read as a refusal');
+  assert.equal(ui.decorate(rows.get('a')).execution_busy,true,'an accepted request with an error dropped its wait');
+  // A reply that cannot be read is unknown: not a refusal, not a success, and it releases the click.
+  const lost=ui.command(rows.get('d'),'start');
+  await new Promise(resolve=>setImmediate(resolve));
+  replies[4]({ok:true,status:200,json:async()=>{throw new Error('broken body');}});
+  const lostResult=await lost;
+  assert.deepEqual([lostResult.sent,lostResult.accepted],[true,null],'an unreadable reply became a refusal or a success');
+  assert.equal(ui.decorate(rows.get('d')).execution_busy,false,'an unreadable reply kept the row waiting');
+  assert.equal(ui.decorate(rows.get('d')).execution_error,'broken body');
+  // Sources keep their own latest generation and never share a queue.
+  const foreign={project:'A',goal:'g',id:'a',seq:1,execution_control:control(2),execution:{generation:2}};
+  const other=ui.command(foreign,'stop');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(sends('A').length,1,'the other source waited on this source queue');
+  assert.equal(sends('A')[0].body.expected_generation,2,'the other source used this source generation');
+  reply(5,{project:'A',generation:3,accepted:true,control:control(3)});await other;
+  assert.equal(ui.decorate(rows.get('a')).execution_busy,true,'another source reply released this source row');
+  // A reply without an acceptance marker is unconfirmed: it stops the list and is never counted as either.
+  const silent=ui.commandGroup([{project:'B',goal:'g',id:'d',seq:4},{project:'B',goal:'g',id:'b',seq:2}],'start',latest);
+  await new Promise(resolve=>setImmediate(resolve));
+  const beforeSilent=sends('B').length;
+  reply(6,{project:'B',generation:9,control:control(9)});
+  const silentOutcome=await silent;
+  assert.deepEqual([silentOutcome.sent,silentOutcome.accepted,silentOutcome.refused,silentOutcome.unconfirmed,silentOutcome.unsent],[1,0,0,1,1],'an unmarked reply was counted as acceptance or refusal');
+  assert.equal(silentOutcome.failed.target,'g/b','an unconfirmed reply lost the target it stopped at');
+  assert.equal(sends('B').length,beforeSilent,'an unconfirmed reply did not stop the remaining targets');
+ } finally {globalThis.fetch=original;}
+ console.log('PASS group requests: pre-send block, all fixed keys reserved before the first send, individual click and second group refused, stable order, per-source latest generation, refusal/unconfirmed mid-way stop with unsent release, accepted-with-error kept, unreadable reply unknown');
 }
 const shipped=await import(views), graphWork=new Set();
 const V={...shipped,boardGraph:(...args)=>{
@@ -748,7 +836,7 @@ async function checkDoneViews() {
   $('#board tr[data-task="A/g/t"] [data-action="task-execution"]').click();await flush();
   assert.equal(new URL(sentPath,'http://fixture.invalid').pathname,'/execution');
   waitingTask();
-  replyBody={project:'A',generation:3,control:{contract:1,generation:3,available:true}};
+  replyBody={project:'A',generation:3,accepted:true,control:{contract:1,generation:3,available:true}};
   releaseReply();await flush();
   waitingTask();
   const stale=[{...rows[0],execution:{selected:false,active:false,stopping:false,state:'unselected',generation:2}}];

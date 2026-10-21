@@ -82,8 +82,9 @@ function paintExecution() {
  paintGoal();
 }
 async function commandExecution(target,action) {
- const origin=addressKey, error=await executionUI().command(target,action);
- if(error)fail(Object.assign(error,{address:origin}));
+ const origin=addressKey, result=await executionUI().command(target,action);
+ // A refused or unconfirmed request is a failure; an unsent one already says why on the row.
+ if(result.error)fail(Object.assign(result.error,{address:origin}));
 }
 async function bulkCommand(button) {
  const {executionScope:scope,executionSource:source,target:goal}=button.dataset;
