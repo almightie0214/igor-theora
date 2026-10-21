@@ -45,6 +45,7 @@ func ensureDisplayColumns(db *sql.DB) error {
 		{"design_chats", "checkpoint", "TEXT NOT NULL DEFAULT ''"},
 		{"design_chats", "checkpoint_tainted", "INTEGER NOT NULL DEFAULT 0"},
 		{"design_turns", "compacted_at", "TEXT"},
+		{"design_turns", "unread", "INTEGER NOT NULL DEFAULT 0"},
 	} {
 		found, err := columnExists(db, column.table, column.name)
 		if err != nil {

@@ -187,6 +187,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 - DesignChatModels — 방 모델은 입력·큐 수정·revise·Telegram 수용 시 원자 snapshot되며 거부·중복 요청이 방 선택을 덮지 않는다. — DESIGN §20.2
 - DesignChatModelAddition — 방 모델 열 추가와 마지막 입력 snapshot 백필은 한 번만 적용되고 재open은 새 방 선택을 유지한다. — DESIGN §5.1
+- DesignUnread — 완료 턴은 읽지 않은 답·오류로 표시되어 대화 목록에 수로 나타나고 Telegram·steered·미완료 턴은 빠지며, 읽음 표시는 그 대화의 지정한 턴만 지우고 재open에도 유지된다. — DESIGN §5.1·§20.1
 
 - StoreOpen — 새 DB·기존 DB·동시 open은 필요한 schema와 pragma를 일관되게 준비하고 실패한 schema 변경으로 기존 행을 잃지 않는다. — DESIGN §5
 - GoalRegistration — Goal과 Task·edge·자동 goal-review·표시 번호는 한 번에 등록되며 중복·미등록 선행·잘못된 입력은 부분 행 없이 거부된다. — DESIGN §5·§10·§4.9

@@ -137,7 +137,8 @@ CREATE TABLE IF NOT EXISTS design_turns (
   context_used INTEGER NOT NULL DEFAULT 0,
   context_window INTEGER NOT NULL DEFAULT 0,
   compacted_at TEXT,
-  error TEXT NOT NULL DEFAULT '');
+  error TEXT NOT NULL DEFAULT '',
+  unread INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS design_attachments (
   id INTEGER PRIMARY KEY,
   turn_id INTEGER NOT NULL REFERENCES design_turns(id),
@@ -177,12 +178,13 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 | `design_chats.mode`·`folders`·`checkpoint`·`checkpoint_tainted` | 없으면 `TEXT NOT NULL DEFAULT 'sandbox'`·`TEXT NOT NULL DEFAULT '[]'`·`TEXT NOT NULL DEFAULT ''`·`INTEGER NOT NULL DEFAULT 0` 추가 | 중복 열 허용. `mode`·`folders`는 대화의 작업 범위이며 `folders`는 JSON 배열이다. `checkpoint`는 대화 checkpoint JSON이고 `checkpoint_tainted`는 그 요약에 든 외부 노출 표시다 |
 | `design_drafts` | `CREATE TABLE IF NOT EXISTS`로 새로 만들고 옛 `design_chats.draft` 열의 백필은 하지 않는다 | 표·PK는 schema 멱등 적용. 대화마다 초안 여럿이며 `(chat_id,id)`별 `revision`·`goal_id`·`registered_at`·`registered_run`이 따로다 |
 | `design_turns.compacted_at` | 없으면 `TEXT` 추가 | 중복 열 허용. 채워진 턴은 대화 checkpoint로 접혀 다음 문맥에서 빠진다 |
+| `design_turns.unread`·`design_turn_unread` 트리거 | 없으면 `INTEGER NOT NULL DEFAULT 0` 추가와 완료 전이 트리거를 생성. 트리거는 미완료 행이 답·안내·오류로 완료되고 `delivery`가 `steered`가 아닐 때만 그 행의 `unread`를 1로 쓴다 | 중복 열 허용. 트리거는 `IF NOT EXISTS`라 옛 완료 행을 다시 표시하지 않으므로 열 추가 전에 끝난 턴은 읽음으로 남고, 동시 open도 같은 결과다 |
 | `model_usage` 집계·`model_usage_add` 트리거 | 트리거가 없으면 집계 표를 비우고 events 전체로 다시 채운 뒤 트리거 생성 | `BEGIN IMMEDIATE` 뒤 검사. 백필·트리거를 함께 commit/rollback. 트리거 자체가 백필 완료 표시이며 이후 events INSERT와 같은 transaction에서 누적 |
 | `runs.cache`·`runs_cache_add` 트리거 | 없으면 `cache TEXT` 열을 더하고 트리거를 생성. 트리거는 `Cache`가 있는 `model_response`마다 그 run 행의 `{"<행 키>":{"follows":n,"<Result>":n}}`을 누적 | 중복 열 허용. 트리거는 `IF NOT EXISTS`라 옛 events를 다시 읽지 않으며 동시 open도 같은 결과다 |
 
 `runs.stage`는 `prepare`·`implement`·`capture`·`gate`·`review`·`merge`·`maestro`·`brief`·`curate`·`goal_review`·`design`·`design_review`·`retro`를 허용한다. `release`·`land`·`watch`는 저장된 행을 열 수 있도록 CHECK에만 남는다. 재구성 SQL은 `core/store`의 Go 문자열이며 새 표를 남기지 않는다. 기본 인덱스 `runs_task(goal_id,task_id)`·`events_run_kind(run_id,kind)`는 schema의 `CREATE INDEX IF NOT EXISTS`로 적용해 Task별 run과 run별 event 조회의 전체 스캔을 피한다.
 
-설계 필드 보충은 답/안내/오류가 있으면 done, 열린 run 연결이면 running, 나머지는 ready로 맞춘다. 실행 predecessor와 마지막 designer는 실제 실행이 확인되는 행에서 NULL만 채우고, 재연결·완료 때 확정된 순서를 바꾸지 않는다. request id 없는 행의 hash는 빈 값, capability는 false다. source가 NULL인 review/revise는 같은 대화의 바로 앞 턴의 stage·완료 답·오류 없음·등록 제안 또는 changes_requested 결과를 검증해 source와 부모 capability를 함께 쓴다. 확인할 수 없는 pending은 원문을 유지하고 명시적 대기 오류로 자동 실행·등록에서 제외한다. open뿐 아니라 pending 조회·답/후속 턴 writer의 쓰기 transaction에서도 출처를 보충하므로 그 사이 쓰인 행도 검증한다. 새 writer는 직접 부모 id와 capability를 답과 함께 쓴다. 대화 동작은 §20 참고.
+설계 필드 보충은 답/안내/오류가 있으면 done, 열린 run 연결이면 running, 나머지는 ready로 맞춘다. 실행 predecessor와 마지막 designer는 실제 실행이 확인되는 행에서 NULL만 채우고, 재연결·완료 때 확정된 순서를 바꾸지 않는다. request id 없는 행의 hash는 빈 값, capability는 false다. source가 NULL인 review/revise는 같은 대화의 바로 앞 턴의 stage·완료 답·오류 없음·등록 제안 또는 changes_requested 결과를 검증해 source와 부모 capability를 함께 쓴다. 확인할 수 없는 pending은 원문을 유지하고 명시적 대기 오류로 자동 실행·등록에서 제외한다. open뿐 아니라 pending 조회·답/후속 턴 writer의 쓰기 transaction에서도 출처를 보충하므로 그 사이 쓰인 행도 검증한다. 새 writer는 직접 부모 id와 capability를 답과 함께 쓴다. 같은 transaction이 `design_turn_unread` 트리거도 만든다. 트리거는 미완료 턴이 답·안내·오류로 완료되는 전이에서만 그 턴의 `unread`를 1로 쓰고 `delivery`가 `steered`인 종료는 표시하지 않는다. 완료 writer가 여러 곳이고 `answered_at`이 비는 경로도 있어 판정을 writer마다 두지 않는다. 표시를 지우는 쓰기는 `MarkDesignTurnsRead` 하나이며 그 대화의 지정한 턴만 0으로 바꾸고 `design_chats.updated_at`은 바꾸지 않는다. 대화 동작은 §20 참고.
 
 그 밖의 schema 변경은 사용자가 DB 파일을 지운다. 그러면 run·events(실행·gate 출력)와 Goal 카드가 사라지며 Git의 코드·설계 이력으로 되살릴 수 없다.
 
