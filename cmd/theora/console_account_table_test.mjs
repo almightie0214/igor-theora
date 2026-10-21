@@ -14,9 +14,8 @@ assert.ok(!/--(?:tick|fill)\b/.test(css),'obsolete effort track variables');
 assert.ok(cssRule('.effort-control input').includes('background:radial-gradient(circle at 2px 50%,var(--line-strong) 2px,transparent 2px) 4px 50%/calc((100% - 12px) / var(--gaps,1)) 4px repeat-x,linear-gradient(to right,var(--accent) calc(6px + (100% - 12px) * var(--at,0) / var(--gaps,1)),var(--line) 0)'));
 assert.match(cssRule('.effort-control input[max="0"]'),/background-repeat:no-repeat/);
 assert.match(cssRule('.save-status'),/position:absolute;top:4px;right:0;[^}]*font-size:11px;line-height:16px;[^}]*color:var\(--muted\)/);
-for(const selector of ['.role-entry','.settings-section','.provider-table .account-actions']){
- const rule=cssRule(selector);assert.match(rule,/position:relative/);assert.match(rule,/padding(?:-top)?:24px/);
-}
+for(const selector of ['.role-entry','.settings-section','.provider-table .account-actions'])assert.match(cssRule(selector),/position:relative/);
+for(const selector of ['.settings-section','.provider-table .account-actions'])assert.match(cssRule(selector),/padding(?:-top)?:24px/);
 assert.match(cssRule('.role-heading'),/display:flex;align-items:center/);
 assert.match(cssRule('.save-status svg[data-icon=spinner]'),/animation:log-spin/);
 const proto=Object.getPrototypeOf(document.createElement('div'));
@@ -375,6 +374,7 @@ assert.deepEqual(menu.querySelectorAll('.menu-head').map(n=>n.textContent),['Cod
 assert.equal(picks(first()).find(n=>n.dataset.pick==='codex:sol').getAttribute('aria-selected'),'true');assert.ok(picks(first()).find(n=>n.dataset.pick==='codex:sol').querySelector('svg'));
 assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:retired'&&n.textContent.includes('(목록에 없음)')));
 assert.ok(!picks(first()).some(n=>n.dataset.pick==='codex:extra'));assert.ok(picks(first()).some(n=>n.dataset.pick==='claude:a'));assert.doesNotMatch(menu.textContent,/\[object Object\]/);
+assert.deepEqual([nameButton.querySelector('strong').textContent,nameButton.querySelector('small').textContent],['sol','codex'],'the model name and its provider share the trigger that opens the model menu');
 nameButton.click();assert.equal(menu.hidden,false);assert.equal(nameButton.getAttribute('aria-expanded'),'true');
 entries('reviewer')[0].querySelector('.model-name').click();assert.equal(menu.hidden,true);assert.equal(nameButton.getAttribute('aria-expanded'),'false');
 document.body.click();assert.equal(entries('reviewer')[0].querySelector('.model-menu').hidden,true);
