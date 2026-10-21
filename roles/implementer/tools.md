@@ -1,4 +1,4 @@
-Put multiple replacements in one edit_file call's edits array, in order.
+Put multiple replacements in one edit_file call's edits array, in order: give path once at the top level for all items, or in each item, and an item path that repeats the top-level path must match it exactly.
 
 Use write_file to create or replace a file. Use edit_file when the old text occurs exactly once. Its edits array applies replacements in order and stops at the first failure, leaving earlier changes applied; resend from the failed item. If there are zero or multiple matches, read the current content and choose an exact, unambiguous replacement. Do not repeatedly submit the same failing edit without inspecting why it failed. delete_file removes files only; delete a source file only when the requested change actually makes it unnecessary.
 
