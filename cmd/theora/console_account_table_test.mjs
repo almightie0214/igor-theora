@@ -34,7 +34,7 @@ Object.defineProperties(proto,{
  outerHTML:{set(text){const box=document.createElement('div');box.innerHTML=text;for(const n of [...box.children])this.before(n);this.remove();}},
  disabled:{get(){return this.hasAttribute('disabled');},set(on){on?this.setAttribute('disabled',''):this.removeAttribute('disabled');}},
  checked:{get(){return this.hasAttribute('checked');},set(on){on?this.setAttribute('checked',''):this.removeAttribute('checked');}},
- validity:{get(){const n=Number(this.value),min=Number(this.getAttribute('min')??-Infinity),max=Number(this.getAttribute('max')??Infinity);return {valid:(!this.required||this.value!=='')&&Number.isFinite(n)&&n>=min&&n<=max&&Number.isInteger(n)};}}
+ validity:{get(){const n=Number(this.value),min=Number(this.getAttribute('min')??-Infinity),max=Number(this.getAttribute('max')??Infinity);return {badInput:this.badInput===true,valid:this.badInput!==true&&(!this.required||this.value!=='')&&Number.isFinite(n)&&n>=min&&n<=max&&Number.isInteger(n)};}}
 });
 proto.matches=function(selector){return selector.split(',').some(part=>{
  const s=part.trim(),chain=s.split(/\s+/);if(chain.length>1){const last=chain.pop();return this.matches(last)&&!!this.parent?.closest(chain.join(' '));}
@@ -542,10 +542,17 @@ await advance();assert.equal(sent().at(-1).body.capabilities['codex:typed'].cont
 assert.equal(run('state.windowEdits.size'),0,'the saved edit stayed pending');
 run('document.activeElement=document.body;fillModelChoices()');
 assert.equal(windowField('codex:typed').value,'888','the saved typed window was not the stored one');
-// A negative keystroke is not an edit; the stored window stays.
-const badInput=windowField('codex:typed');badInput.focus();badInput.value='-5';dispatch('input',{target:badInput});
-assert.equal(run('state.windowEdits.size'),0,'an invalid keystroke became an edit');
-assert.equal(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:typed"].context_tokens)')),888,'an invalid keystroke changed the stored window');
+// An unfinished number ("-", "1e") is not a blank: the stored window stays, not zero.
+const halfInput=windowField('codex:typed');halfInput.focus();halfInput.value='';halfInput.badInput=true;dispatch('input',{target:halfInput});
+assert.equal(run('state.windowEdits.size'),0,'an unfinished number became an edit');
+assert.equal(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:typed"].context_tokens)')),888,'an unfinished number cleared the stored window');
+// A negative keystroke is not an edit either.
+const badInput=windowField('codex:typed');badInput.focus();badInput.value='-5';badInput.badInput=true;dispatch('input',{target:badInput});
+assert.equal(run('state.windowEdits.size'),0,'a negative keystroke became an edit');
+assert.equal(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:typed"].context_tokens)')),888,'a negative keystroke changed the stored window');
+// Clearing it on purpose still clears the stored window.
+halfInput.badInput=false;halfInput.value='';dispatch('input',{target:halfInput});await advance();
+assert.equal(sent().at(-1).body.capabilities['codex:typed'].context_tokens,0,'a deliberate blank no longer cleared the stored window');
 // Slider input is display-only, change queues a keepalive request; 400 stays at the matching entry.
 clearSent();const range=first().querySelector('[name="effort"]');range.value=0;range.oninput();await advance();assert.deepEqual(sent(),[]);assert.equal(range.getAttribute('aria-valuetext'),'low');
 run('settingsStatus=400');range.onchange();await save();assert.equal(sent().at(-1).keepalive,true);assert.match(first().querySelector('.model-error').textContent,/roles.implementer\[0\]/);assert.equal(first().querySelector('[data-save]').innerHTML,'');assert.equal(first().querySelector('[data-save]').getAttribute('aria-label'),'');assert.equal(first().classList.contains('save-failed'),true);

@@ -2193,6 +2193,8 @@ function settingsError(kind,message) {
 }
 // A window edit is confirmed as it is typed, so a repaint and a plain focus move both keep it.
 function windowEdit(input) {
+ // An unfinished number ("-", "1e") has an empty value and validity.badInput: it is not a blank.
+ if(input.validity?.badInput)return;
  const value=Number(input.value||0);
  if(!Number.isInteger(value)||value<0)return;
  state.windowEdits.set(input.dataset.window,value);
