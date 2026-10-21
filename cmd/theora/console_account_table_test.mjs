@@ -503,6 +503,41 @@ run('state.settings.models.status.codex.ok=true;fillModelChoices()');
 // (g) A stored role entry carries only the target and its display settings.
 clearSent();first().querySelector('.fast-toggle').click();await save();
 assert.deepEqual(Object.keys(sent().at(-1).body.entries[0]).sort(),['effort','model','provider','service_tier']);
+// (h) An explicit 0 or blank clears the stored window instead of restoring it.
+clearSent();await typeWindow('codex:retired','');
+assert.equal(sent().at(-1).body.capabilities['codex:retired'].context_tokens,0,'a blank window kept the stored value');
+assert.equal(windowField('codex:retired').value,'','the cleared window was drawn again');
+assert.equal(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:retired"].context_tokens)')),0,'a cleared window came back from the stored value');
+await typeWindow('codex:retired','777');assert.equal(sent().at(-1).body.capabilities['codex:retired'].context_tokens,777);
+await typeWindow('codex:retired','0');
+assert.equal(sent().at(-1).body.capabilities['codex:retired'].context_tokens,0,'a typed zero kept the stored value');
+assert.equal(windowField('codex:retired').value,'','a typed zero was drawn as a stored window');
+// (i) A save already in flight keeps a newer selection and a newer window draft.
+run(`for(const id of ['later','typed'])if(!state.settings.models.codex.some(m=>m.id===id))state.settings.models.codex.push({id,provider_tokens:0,context_tokens:0,listed:true});fillModelChoices();`);
+clearSent();run('settingsHold=true');
+const laterBox=shownCard().querySelector('[data-shown="codex:later"]');laterBox.checked=true;dispatch('change',{target:laterBox});await advance();
+assert.equal(sent().length,1);assert.ok(!sent()[0].body.shown.includes('codex:typed'));
+const typedDraft=shownCard().querySelector('[data-shown="codex:typed"]');typedDraft.checked=true;dispatch('change',{target:typedDraft});
+const typedField=windowField('codex:typed');assert.ok(typedField,'a newly checked model has no window field');
+typedField.value='555';dispatch('change',{target:typedField});
+run('settingsHold=false;settingsRelease()');await flush();
+assert.ok(run('state.settings.models_shown').includes('codex:typed'),'an older reply dropped the newer selection');
+assert.equal(shownCard().querySelector('[data-shown="codex:typed"]').checked,true,'an older reply drew the newer selection off');
+assert.equal(windowField('codex:typed').value,'555','an older reply erased the newer window draft');
+await advance();assert.equal(sent().length,2);
+assert.ok(sent()[1].body.shown.includes('codex:typed'),'the newer draft lost its model');
+assert.ok(sent()[1].body.shown.includes('codex:later'));
+assert.equal(sent()[1].body.capabilities['codex:typed'].context_tokens,555,'the newer window draft was lost');
+// (j) Text typed into a window before its change event survives a repaint.
+clearSent();run('settingsHold=true');
+const laterOff=shownCard().querySelector('[data-shown="codex:later"]');laterOff.checked=false;dispatch('change',{target:laterOff});await advance();
+assert.equal(sent().length,1);
+const typedInput=windowField('codex:typed');assert.ok(typedInput,'a checked model has no window field');
+typedInput.focus();typedInput.value='888';
+run('settingsHold=false;settingsRelease()');await flush();
+assert.equal(windowField('codex:typed').value,'888','a repaint erased text typed before its change event');
+assert.equal(document.activeElement?.dataset?.window,'codex:typed');
+await typeWindow('codex:typed','888');assert.equal(sent().at(-1).body.capabilities['codex:typed'].context_tokens,888,'the typed window was not saved');
 // Slider input is display-only, change queues a keepalive request; 400 stays at the matching entry.
 clearSent();const range=first().querySelector('[name="effort"]');range.value=0;range.oninput();await advance();assert.deepEqual(sent(),[]);assert.equal(range.getAttribute('aria-valuetext'),'low');
 run('settingsStatus=400');range.onchange();await save();assert.equal(sent().at(-1).keepalive,true);assert.match(first().querySelector('.model-error').textContent,/roles.implementer\[0\]/);assert.equal(first().querySelector('[data-save]').innerHTML,'');assert.equal(first().querySelector('[data-save]').getAttribute('aria-label'),'');assert.equal(first().classList.contains('save-failed'),true);

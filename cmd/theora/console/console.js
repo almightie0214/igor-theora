@@ -1292,12 +1292,14 @@ function paintShownModels() {
  if(state.dragging){state.modelsPaint=true;return;}
  const card=$('shown-models');
  if(!card)return;
- // Keep the open panel and its focused control across a repaint.
+ // Keep the open panel, the focused control and text typed before its change event.
  const open=!card.querySelector('.shown-menu').hidden, focus=document.activeElement;
+ const typed=focus?.dataset?.window?[focus.dataset.window,focus.value]:null;
  const selector=card.contains(focus)?(focus.dataset.shown?`[data-shown="${CSS.escape(focus.dataset.shown)}"]`:focus.dataset.window?`[data-window="${CSS.escape(focus.dataset.window)}"]`:focus.dataset.action?`[data-action="${focus.dataset.action}"]`:'.shown-toggle'):focus===document.body?state.shownFocus||'':'';
  card.outerHTML=V.shownModelsCard(state.settings.models,state.settings.models_shown||[],readRoles(),Object.fromEntries(state.windowEdits),state.settings.savedModels,state.newModels,state.modelsBusy);
  paintSaveMarks();
  const next=$('shown-models');
+ if(typed){const input=next.querySelector(`[data-window="${CSS.escape(typed[0])}"]`);if(input)input.value=typed[1];}
  if(open)openMenu(next.querySelector('.shown-toggle'),false);
  const target=selector?next.querySelector(selector):null;
  state.shownFocus=target&&target.disabled?selector:'';
@@ -2131,10 +2133,10 @@ async function sendSettings() {
    const beforeRoles=state.settings.roles;
    if(result.revision)state.settings.revision=result.revision;
    if(kind==='models'){
-    state.settings.models_shown=payload.shown;
     state.settings.savedModels=Object.fromEntries(V.providerIDs().map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));
-    // The saved value is the stored window now; a later edit keeps waiting for its own save.
-    for(const [key,value] of state.windowEdits)if(!payload.shown.includes(key)||payload.capabilities[key]?.context_tokens===value)state.windowEdits.delete(key);
+    // Only this save's own values stop being pending; a newer selection or edit stays.
+    for(const [key,value] of state.windowEdits)if(payload.shown.includes(key)&&payload.capabilities[key]?.context_tokens===value)state.windowEdits.delete(key);
+    state.settings.models_shown=(state.saveDrafts.get('models')||payload).shown;
     for(const entry of document.querySelectorAll('.role-entry'))roleEffort(entry);
     paintShownModels();
    }
@@ -2193,8 +2195,8 @@ function settingsError(kind,message) {
 }
 document.addEventListener('change',event=>{
  if(event.target.matches('[data-window]')){
-  const value=Number(event.target.value||0);
-  if(value>0)state.windowEdits.set(event.target.dataset.window,value);else state.windowEdits.delete(event.target.dataset.window);
+  // An explicit 0 or blank is an edit: it clears the stored window instead of restoring it.
+  state.windowEdits.set(event.target.dataset.window,Number(event.target.value||0));
   autosave('models');return;
  }
  if(!event.target.matches('[data-shown]'))return;
