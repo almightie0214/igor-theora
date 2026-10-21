@@ -185,3 +185,5 @@ prepare에서 교훈 유형 선택(§12.7)과 관련 파일의 질문별 확률�
 사용량은 judge_usage에 목적(lessons/relevant_files/memory)·Task·run·시각·model·requests·input_tokens·error로 기록한다. 소비한 토큰은 취소·실패 때도 기록하며 역할 토큰과 섞지 않는다. 월 input 비용 추정이 양수 monthly_usd_cap에 닿으면 추가 판정을 멈추고 월마다 한 번 WARN한다. 가격·상한 설정은 §11을 따른다. off·401 중단·월 상한으로 전송 전 생략한 호출에는 사용량 행을 만들지 않는다.
 
 HTTP 401은 요청에 쓴 키 revision에 대해서만 판정을 중단하고 run.state judge_unauthorized 시각을 남긴다. 키가 바뀌면 다음 호출에서 해제한다. 옛 요청의 늦은 401이 새 키를 막지 않으며 원문 키를 로그에 내지 않는다. 판정 요청의 batch 크기·동시성·시간 제한과 전송 실패는 §8을 따른다.
+
+판정 요청은 이미지를 최상위 `assets` 맵(ref → `type:image`·`format`·표준 base64 `data_base64`)과 `TypeSafe-Danger-Zone-Images: true` 헤더로만 보내고, state·질문 안의 ref 문자열이 그 이미지를 가리킨다. 이미지가 없는 요청에는 둘 다 없다. format이나 data가 빈 이미지는 요청 전에 거부한다. state는 문자열 또는 JSON 객체다. 엔진 판정 경로(교훈·관련 파일·메모리)는 이미지를 보내지 않으며 이미지 판정은 `theora uicheck`(§14.2)만 쓴다. 토글·키·jev-latest 재시도는 이미지 요청에도 같다.

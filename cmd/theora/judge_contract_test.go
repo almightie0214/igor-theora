@@ -52,14 +52,19 @@ func caseRunJudgeFailsOpen(t *testing.T) {
 
 // checkJudgeFallback: a failing preview model is retried once as jev-latest
 // with both requests counted; 401 and a failing jev-latest are not retried.
+// An image request keeps that retry rule and carries the assets map with the
+// danger-zone header, which a text request does not (§12.9).
 func checkJudgeFallback(t *testing.T, cfg config.Config) {
 	var models []string
+	var assets bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Model string `json:"model"`
+			Model  string          `json:"model"`
+			Assets json.RawMessage `json:"assets"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		models = append(models, body.Model)
+		assets = len(body.Assets) > 0 && r.Header.Get("TypeSafe-Danger-Zone-Images") == "true"
 		switch body.Model {
 		case "jev-401":
 			w.WriteHeader(401)
@@ -71,16 +76,22 @@ func checkJudgeFallback(t *testing.T, cfg config.Config) {
 	}))
 	defer srv.Close()
 	qs := []codex.JudgeQuestion{{ID: "q", Instructions: "?", True: "y", False: "n"}}
+	images := map[string]codex.JudgeImage{"shot": {Format: "png", Data: []byte("png")}}
 	for _, c := range []struct {
 		model string
 		want  []string
 		ok    bool
 	}{{"jev-preview", []string{"jev-preview", "jev-latest"}, true}, {"jev-401", []string{"jev-401"}, false}, {"jev-latest", []string{"jev-latest"}, true}} {
-		models = nil
-		cfg.Judge = &config.Judge{Provider: "typesafe", Model: c.model, URL: srv.URL}
-		answers, usage, err := runJudge(cfg).Nouls(context.Background(), "s", qs)
-		if (err == nil) != c.ok || strings.Join(models, ",") != strings.Join(c.want, ",") || usage.Requests != len(c.want) || (c.ok && (answers["q"] != 0.5 || usage.InputTokens != 7)) {
-			t.Fatalf("%s: models=%v usage=%+v err=%v", c.model, models, usage, err)
+		for _, call := range []struct {
+			state  any
+			images map[string]codex.JudgeImage
+		}{{"s", nil}, {map[string]string{"screen": "shot"}, images}} {
+			models, assets = nil, false
+			cfg.Judge = &config.Judge{Provider: "typesafe", Model: c.model, URL: srv.URL}
+			answers, usage, err := runJudge(cfg).(liveJudge).NoulsImages(context.Background(), call.state, call.images, qs)
+			if (err == nil) != c.ok || strings.Join(models, ",") != strings.Join(c.want, ",") || usage.Requests != len(c.want) || assets != (call.images != nil) || (c.ok && (answers["q"] != 0.5 || usage.InputTokens != 7)) {
+				t.Fatalf("%s state=%v: models=%v assets=%v usage=%+v err=%v", c.model, call.state, models, assets, usage, err)
+			}
 		}
 	}
 }

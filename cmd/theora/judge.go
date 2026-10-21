@@ -80,16 +80,22 @@ func keyedErr(c codex.Judge, err error) error {
 // Nouls checks the toggle and key again at the call, so a switch
 // between the engine's check and the request still sends nothing.
 func (j liveJudge) Nouls(ctx context.Context, state string, qs []codex.JudgeQuestion) (map[string]float64, codex.JudgeUsage, error) {
+	return j.NoulsImages(ctx, state, nil, qs)
+}
+
+// NoulsImages sends a judging request with images under the same toggle, key
+// snapshot and single jev-latest retry as Nouls (§12.9).
+func (j liveJudge) NoulsImages(ctx context.Context, state any, images map[string]codex.JudgeImage, qs []codex.JudgeQuestion) (map[string]float64, codex.JudgeUsage, error) {
 	c, ok := j.client()
 	if !ok {
 		return nil, codex.JudgeUsage{}, engine.ErrJudgeOff
 	}
-	answers, usage, err := c.Nouls(ctx, state, qs)
+	answers, usage, err := c.NoulsImages(ctx, state, images, qs)
 	var status *codex.JudgeStatusError
 	if err != nil && c.Model != judgeFallback && ctx.Err() == nil && !(errors.As(err, &status) && status.Status == http.StatusUnauthorized) {
 		c.Model = judgeFallback
 		var more codex.JudgeUsage
-		answers, more, err = c.Nouls(ctx, state, qs)
+		answers, more, err = c.NoulsImages(ctx, state, images, qs)
 		usage.Requests += more.Requests
 		usage.InputTokens += more.InputTokens
 	}

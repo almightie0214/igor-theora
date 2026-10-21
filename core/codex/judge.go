@@ -3,6 +3,7 @@ package codex
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,8 +46,28 @@ type noulQuestion struct {
 	Criteria     map[string]string `json:"criteria"`
 }
 
-// Nouls sends bounded batches, retaining usage for completed requests on error.
+// JudgeImage is an image sent with a judge request. State or question text
+// refers to it by the key of the images map (§12.9).
+type JudgeImage struct {
+	Format string
+	Data   []byte
+}
+
+// judgeAsset is the request form of one image: a png/jpeg with standard base64 data.
+type judgeAsset struct {
+	Type       string `json:"type"`
+	Format     string `json:"format"`
+	DataBase64 string `json:"data_base64"`
+}
+
+// Nouls sends bounded batches without images, retaining usage for completed requests on error.
 func (j Judge) Nouls(ctx context.Context, state string, qs []JudgeQuestion) (map[string]float64, JudgeUsage, error) {
+	return j.NoulsImages(ctx, state, nil, qs)
+}
+
+// NoulsImages sends bounded batches with images in the top-level assets map,
+// retaining usage for completed requests on error.
+func (j Judge) NoulsImages(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) (map[string]float64, JudgeUsage, error) {
 	answers := make(map[string]float64, len(qs))
 	usage := JudgeUsage{}
 	seen := map[string]bool{}
@@ -55,6 +76,11 @@ func (j Judge) Nouls(ctx context.Context, state string, qs []JudgeQuestion) (map
 			return nil, usage, fmt.Errorf("judge question IDs must be nonempty and unique")
 		}
 		seen[q.ID] = true
+	}
+	for ref, image := range images {
+		if image.Format == "" || len(image.Data) == 0 {
+			return nil, usage, fmt.Errorf("judge image %q needs format and data", ref)
+		}
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -78,7 +104,7 @@ batches:
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
-			batch, tokens, completed, err := j.noulBatch(ctx, state, batchQs)
+			batch, tokens, completed, err := j.noulBatch(ctx, state, images, batchQs)
 			mu.Lock()
 			defer mu.Unlock()
 			// Canceled requests have no completed response to account for.
@@ -108,20 +134,25 @@ batches:
 	return answers, usage, nil
 }
 
-func (j Judge) noulBatch(ctx context.Context, state string, qs []JudgeQuestion) (map[string]float64, int, bool, error) {
+func (j Judge) noulBatch(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) (map[string]float64, int, bool, error) {
 	questions := map[string]noulQuestion{}
 	for _, q := range qs {
 		questions[q.ID] = noulQuestion{"noul", q.Instructions, map[string]string{"true": q.True, "false": q.False}}
 	}
+	assets := make(map[string]judgeAsset, len(images))
+	for ref, image := range images {
+		assets[ref] = judgeAsset{"image", image.Format, base64.StdEncoding.EncodeToString(image.Data)}
+	}
 	body, err := json.Marshal(struct {
-		State     string                  `json:"state"`
+		State     any                     `json:"state"`
 		Model     string                  `json:"model"`
+		Assets    map[string]judgeAsset   `json:"assets,omitempty"`
 		Questions map[string]noulQuestion `json:"questions"`
-	}{state, j.Model, questions})
+	}{state, j.Model, assets, questions})
 	if err != nil {
 		return nil, 0, false, fmt.Errorf("encode judge request")
 	}
-	data, err := j.post(ctx, body)
+	data, err := j.post(ctx, body, len(images) > 0)
 	if err != nil {
 		var status *JudgeStatusError
 		return nil, 0, len(data) > 0 || errors.As(err, &status), err
@@ -148,7 +179,7 @@ func (j Judge) noulBatch(ctx context.Context, state string, qs []JudgeQuestion) 
 	return answers, response.Usage.InputTokens, true, nil
 }
 
-func (j Judge) post(ctx context.Context, body []byte) ([]byte, error) {
+func (j Judge) post(ctx context.Context, body []byte, images bool) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	endpoint := j.URL
@@ -160,6 +191,9 @@ func (j Judge) post(ctx context.Context, body []byte) ([]byte, error) {
 		return nil, fmt.Errorf("create judge request")
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if images {
+		req.Header.Set("TypeSafe-Danger-Zone-Images", "true")
+	}
 	if j.Key != "" {
 		req.Header.Set("Authorization", "Bearer "+j.Key)
 	}
