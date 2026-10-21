@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func caseConsoleGoalAddMatchesCLI(t *testing.T) {
@@ -100,6 +102,248 @@ func caseConsoleWritesRejectForeignOrigin(t *testing.T) {
 			t.Fatal(r.Code, r.Body)
 		}
 	}
+}
+
+// caseConsoleCacheSettings covers the Claude cache time save path and the
+// period table read path (§18.9·§18.11).
+func caseConsoleCacheSettings(t *testing.T) {
+	t.Parallel()
+	dir, s, c, h := cacheConsole(t)
+	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	original := `{"roles": {"implementer": {"model":"custom"}}, "limits": {"max_attempts": 7}, "tools": {"run_allow": [["go"]]}}`
+	writeTestFile(t, path, original)
+	wakes := 0
+	c.wakeSettings = func(address string) {
+		wakes++
+		cfg, err := config.Load(path)
+		if address != c.wake || err != nil || cfg.Cache.ClaudeTTL != "5m" {
+			t.Error("wake before save", cfg, err)
+		}
+	}
+	// A file without the key reads as the default hour.
+	if settings, err := consoleSettings(dir); err != nil || settings["cache"].(consoleRow)["claude_ttl"] != "1h" {
+		t.Fatal(settings, err)
+	}
+	cacheSaveRejections(t, h, wakes)
+	if r := consolePost(h, "/settings/cache", `{"claude_ttl":"5m"}`); r.Code != 200 {
+		t.Fatal(r.Code, r.Body)
+	}
+	cacheSaveKeepsKeys(t, path, original, wakes)
+	if settings, err := consoleSettings(dir); err != nil || settings["cache"].(consoleRow)["claude_ttl"] != "5m" {
+		t.Fatal(settings, err)
+	}
+	// A rejected file publishes nothing and does not wake the engine.
+	writeTestFile(t, path, `{"tools":{"run_timeout":"-1s"}}`)
+	if r := consolePost(h, "/settings/cache", `{"claude_ttl":"1h"}`); r.Code != 500 {
+		t.Fatal(r.Code, r.Body)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != `{"tools":{"run_timeout":"-1s"}}` {
+		t.Fatal("failed validation published file", string(data), err)
+	}
+	if wakes != 1 {
+		t.Fatal("failed save woke engine", wakes)
+	}
+	cacheSeedRecords(t, s)
+	cacheReportPeriods(t, h)
+	cacheReportEmptyPeriod(t)
+	cacheReportRejections(t, h)
+	cacheReportFailure(t, s, h)
+}
+
+// cacheSaveRejections rejects values outside the two choices and unknown fields
+// before anything is written.
+func cacheSaveRejections(t *testing.T, h http.Handler, wakes int) {
+	for _, body := range []string{`{"claude_ttl":"2h"}`, `{"claude_ttl":""}`, `{"claude_ttl":"5m","unknown":1}`} {
+		if r := consolePost(h, "/settings/cache", body); r.Code != 400 {
+			t.Fatal(body, r.Code, r.Body)
+		}
+	}
+	if wakes != 0 {
+		t.Fatal("rejected save woke engine", wakes)
+	}
+}
+
+// cacheSaveKeepsKeys proves the saved time reaches the file and every other
+// top-level key keeps its exact bytes.
+func cacheSaveKeepsKeys(t *testing.T, path, original string, wakes int) {
+	var before, after map[string]json.RawMessage
+	_ = json.Unmarshal([]byte(original), &before)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &after); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"roles", "limits", "tools"} {
+		if string(before[key]) != string(after[key]) {
+			t.Fatal("raw key changed", key)
+		}
+	}
+	cfg, err := config.Load(path)
+	if err != nil || cfg.Cache.ClaudeTTL != "5m" || wakes != 1 {
+		t.Fatal(cfg, wakes, err)
+	}
+}
+
+// cacheSeedRecords writes one response per run at four ages so every accepted
+// period sums differently: the hour-old runs are inside all of them, the 3-day
+// run only from a week, the 24-day run only from 30 days.
+func cacheSeedRecords(t *testing.T, s *store.Store) {
+	ctx := context.Background()
+	ref := seedTask(t, s)
+	for _, sample := range []struct {
+		ago    time.Duration
+		result string
+		ttl    string
+	}{
+		{time.Hour, "prefix", "1h"}, {time.Hour, "hit_5_60", "1h"}, {time.Hour, "", "1h"},
+		{time.Hour, "unknown", "5m"}, {time.Hour * 24 * 3, "gap_60", "1h"}, {time.Hour * 24 * 24, "target", "1h"},
+	} {
+		at := time.Now().Add(-sample.ago)
+		run, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload := fmt.Sprintf(`{"Provider":"claude","Model":"m","Cache":{"Result":%q,"GapSeconds":30,"TTL":%q}}`, sample.result, sample.ttl)
+		if err := s.AppendEvent(ctx, run, "model_response", payload, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// cacheReportPeriods proves the chosen period is the read cutoff: each period
+// drops the runs older than it, and the collection start stays the earliest
+// record regardless of the period.
+func cacheReportPeriods(t *testing.T, h http.Handler) {
+	for _, tc := range []struct {
+		days    string
+		follows float64
+		prefix  float64
+		gap60   float64
+		target  float64
+	}{
+		{"", 4, 1, 1, 0}, {"?days=1", 3, 1, 0, 0}, {"?days=7", 4, 1, 1, 0}, {"?days=30", 5, 1, 1, 1},
+	} {
+		report := cacheReadReport(t, h, tc.days)
+		if report["since"] == nil {
+			t.Fatalf("%s lost the collection start %v", tc.days, report)
+		}
+		rows := report["rows"].([]any)
+		if len(rows) != 2 {
+			t.Fatalf("%s rows %v", tc.days, rows)
+		}
+		oneHour := rows[0].(map[string]any)
+		if oneHour["provider"] != "claude" || oneHour["ttl"] != "1h" {
+			t.Fatalf("%s row %v", tc.days, oneHour)
+		}
+		// A row keeps only the counts the trigger stored: an absent reason is a zero
+		// the table renders, not a stored value.
+		counts := oneHour["counts"].(map[string]any)
+		if counts["follows"] != tc.follows || counts["prefix"] != tc.prefix {
+			t.Fatalf("%s counts %v", tc.days, counts)
+		}
+		if got, _ := counts["gap_60"].(float64); got != tc.gap60 {
+			t.Fatalf("%s gap_60 %v", tc.days, counts)
+		}
+		if _, stored := counts["target"]; stored != (tc.target == 1) {
+			t.Fatalf("%s old break presence %v", tc.days, counts)
+		}
+		fiveMinutes := rows[1].(map[string]any)
+		if fiveMinutes["ttl"] != "5m" || fiveMinutes["counts"].(map[string]any)["unknown"] != float64(1) {
+			t.Fatalf("%s row %v", tc.days, fiveMinutes)
+		}
+	}
+}
+
+// cacheReportEmptyPeriod proves a period without rows still reports the
+// collection start, so an empty recent window differs from no records at all.
+func cacheReportEmptyPeriod(t *testing.T) {
+	_, s, _, h := cacheConsole(t)
+	ref := seedTask(t, s)
+	at := time.Now().Add(-time.Hour * 24 * 40)
+	run, err := s.StartRun(context.Background(), store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(context.Background(), run, "model_response", `{"Provider":"claude","Cache":{"Result":"gap_60","TTL":"5m"}}`, at); err != nil {
+		t.Fatal(err)
+	}
+	report := cacheReadReport(t, h, "?days=30")
+	if len(report["rows"].([]any)) != 0 {
+		t.Fatalf("a 40-day-old record entered the month %v", report)
+	}
+	if report["since"] == nil {
+		t.Fatalf("an empty period lost the collection start %v", report)
+	}
+}
+
+// cacheReadReport reads the table for one query and fails on a refused one.
+func cacheReadReport(t *testing.T, h http.Handler, query string) consoleRow {
+	out := consoleCacheGet(t, h, "/api/settings/cache"+query)
+	if out.Code != 200 {
+		t.Fatal(query, out.Code, out.Body)
+	}
+	var report consoleRow
+	if err := json.Unmarshal(out.Body.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	return report
+}
+
+// cacheReportRejections rejects an empty, repeated or unknown period, an extra
+// parameter, a malformed query and a read from another site.
+func cacheReportRejections(t *testing.T, h http.Handler) {
+	for _, bad := range []string{"?days=2", "?days=0", "?days=abc", "?days=", "?days=7&days=1", "?days=7&unknown=1", "?unknown=1", "?days=%ZZ", "?days=7;x=1"} {
+		if out := consoleCacheGet(t, h, "/api/settings/cache"+bad); out.Code != 400 {
+			t.Fatal(bad, out.Code, out.Body)
+		}
+	}
+	req := httptest.NewRequest("GET", "http://localhost:1234/api/settings/cache", nil)
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, req)
+	if out.Code != 403 {
+		t.Fatal("cross-site read", out.Code, out.Body)
+	}
+}
+
+// cacheReportFailure shows a failed query as an error, never an empty table.
+func cacheReportFailure(t *testing.T, s *store.Store, h http.Handler) {
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	out := consoleCacheGet(t, h, "/api/settings/cache")
+	if out.Code != 500 || !strings.Contains(out.Body.String(), "error") {
+		t.Fatal(out.Code, out.Body)
+	}
+}
+
+func consoleCacheGet(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, req)
+	return out
+}
+
+func cacheConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Handler) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.Save(path, config.Default(dir, config.DefaultRoles(dir))); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(filepath.Join(dir, "test.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	signals := newConsoleSignals()
+	c := newConsoleControl(context.Background(), dir, "unused-test-address", signals)
+	return dir, s, c, uiHandlerControl(s, dir, "127.0.0.1:1234", c.wake, signals, c)
 }
 
 func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
