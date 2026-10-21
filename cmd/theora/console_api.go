@@ -216,7 +216,7 @@ func consoleCurrentAPI(r *http.Request, s *store.Store, project string) (any, er
 
 func consoleResourceAPI(r *http.Request, s *store.Store) (any, error, int) {
 	if r.URL.Path == "/api/settings/cache" {
-		value, err := consoleCacheAPI(r.Context(), s, r.URL.Query())
+		value, err := consoleCacheAPI(r.Context(), s, r.URL.RawQuery)
 		return value, err, consoleErrorCode(err)
 	}
 	var value any

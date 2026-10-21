@@ -297,8 +297,14 @@ for(const percent of [99,100])for(const reset of ['2020-01-01','2099-01-01'])for
 run(`
  const settingsFetch=fetch, settingsPosts=[], settingsReplies=[], settingsReads=[], settingsTimers=new Map();let settingsTimerID=0,settingsTick=0;
  setTimeout=(fn,ms)=>{const id=++settingsTimerID;settingsTimers.set(id,{fn,at:settingsTick+ms});return id;};clearTimeout=id=>settingsTimers.delete(id);
- let settingsHold=false,settingsRelease,settingsStatus=200,settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease,cacheReads=[],cacheHold=false,cacheRelease,cacheFail=false;
- const cacheServer={days:7,since:'2026-10-20T00:00:00Z',rows:[{provider:'claude',ttl:'1h',counts:{follows:4,prefix:1,target:0,gap_5_60:0,gap_60:0,unknown:0,hit_5_60:3}},{provider:'claude',ttl:'5m',counts:{follows:2,prefix:0,target:0,gap_5_60:1,gap_60:0,unknown:0,hit_5_60:0}}]};
+ let settingsHold=false,settingsRelease,settingsStatus=200,settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease,cacheReads=[],cacheHold=false,cachePending=[],cacheFail=false,cacheFailFor=new Set(),cacheTag=0;
+ // Each read carries the tag current when it started, so a test can tell which
+ // reply painted. Tag 0 is the default answer the earlier assertions expect.
+ const cacheServer=tag=>({days:7,since:'2026-10-20T00:00:00Z',rows:[{provider:'claude',ttl:'1h',counts:{follows:4+tag,prefix:1,target:0,gap_5_60:0,gap_60:0,unknown:0,hit_5_60:3}},{provider:'claude',ttl:'5m',counts:{follows:2,prefix:0,target:0,gap_5_60:1,gap_60:0,unknown:0,hit_5_60:0}}]});
+ // The month answers with a distinct row so a reply can be traced to its period.
+ // A period listed in cacheEmptyFor has records but none inside it.
+ let cacheEmptyFor=new Set();
+ const cacheFor=(search,tag)=>cacheEmptyFor.has(search)?{days:1,since:'2026-09-01T00:00:00Z',rows:[]}:search==='?days=30'?{days:30,since:'2026-10-01T00:00:00Z',rows:[{provider:'claude',ttl:'1h',counts:{follows:9+tag,prefix:0}}]}:cacheServer(tag);
  const target=(provider,model)=>({provider,model,effort:'high',service_tier:'default'});
  const settingsObjects={};
  const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2},cache:{claude_ttl:'1h'},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],maestro:[target('codex','sol')],briefer:[target('codex','sol')],curator:[],retro:[]},roles_inherited:{maestro:'implementer',briefer:'maestro'}};
@@ -332,7 +338,12 @@ run(`
   if(url.pathname==='/api/settings'){settingsReads.push(url.pathname+url.search);if(settingsReadHold)await new Promise(resolve=>settingsReadRelease=resolve);return reply(settingsServer);}
   if(url.pathname==='/api/settings/models'){modelsReads++;if(modelsHold)await new Promise(resolve=>modelsRelease=resolve);return reply(modelCatalog);}
   if(url.pathname==='/api/settings/budget')return reply({error:'fixture budget unavailable'});
-  if(url.pathname==='/api/settings/cache'){cacheReads.push(url.search);if(cacheHold)await new Promise(resolve=>cacheRelease=resolve);if(cacheFail)throw new Error('cache rows unavailable');return reply(cacheServer);}
+  if(url.pathname==='/api/settings/cache'){
+   const request={search:url.search,tag:cacheTag};cacheReads.push(url.search);
+   if(cacheHold){cachePending.push(request);await new Promise(resolve=>request.release=resolve);}
+   if(cacheFail||cacheFailFor.has(url.search))throw new Error('cache rows unavailable');
+   return reply(cacheFor(url.search,request.tag));
+  }
   return settingsFetch(path,options);
  };
  state.settings=null;state.models=null;state.modelsRequested=false;
@@ -377,15 +388,43 @@ run('settingsStatus=200');clearSent();
 const daysSelect=document.querySelector('[data-cache-days]');daysSelect.value='30';dispatch('change',{target:daysSelect});await flush();
 assert.deepEqual(Array.from(run('cacheReads')),['?days=7','?days=30']);assert.equal(run('state.cacheDays'),'30');
 assert.deepEqual(Array.from(document.querySelectorAll('[data-cache-days] option')).map(n=>[n.getAttribute('value'),n.hasAttribute('selected')]),[['1',false],['7',false],['30',true]]);
+assert.equal(cells('claude/1h')[1],'9','the month reply did not paint');
 // Leaving the tab forgets the visit so returning reads again instead of showing a stale table.
 await move('/settings/accounts');await move('/settings/execution');await flush();
 assert.deepEqual(Array.from(run('cacheReads')),['?days=7','?days=30','?days=30']);
 // A failed read is an error on the card, never an empty zero table.
-run(`cacheHold=true;cacheRelease=null`);daysSelect.value='1';dispatch('change',{target:daysSelect});await flush();
-run('cacheFail=true');await run('cacheHold=false;cacheRelease()');await flush();
+run(`cacheHold=true;cachePending.length=0`);daysSelect.value='1';dispatch('change',{target:daysSelect});await flush();
+run('cacheFail=true');await run('cachePending[0].release()');await flush();
 assert.match(document.querySelector('#cache-section [data-cache-report]').textContent,/cache rows unavailable/);assert.equal(document.querySelector('#cache-section [data-cache-report] table'),null);
 run('cacheFail=false');
-console.log('PASS execution cache card: file time selected, period read on tab open and change, reason counts with integer percent, autosave queue, refused save and failed read kept visible');
+// A late failure from an abandoned period never replaces the newest table (§18.3).
+run('cacheHold=true;cachePending.length=0;cacheFailFor.add("?days=1")');
+daysSelect.value='1';dispatch('change',{target:daysSelect});await flush();
+daysSelect.value='30';dispatch('change',{target:daysSelect});await flush();
+run('cachePending.find(r=>r.search==="?days=30").release()');await flush();
+assert.equal(cells('claude/1h')[1],'9','the newest period did not paint');
+run('cachePending.find(r=>r.search==="?days=1").release()');await flush();
+assert.equal(cells('claude/1h')[1],'9','a late failure replaced the newest table');
+assert.doesNotMatch(document.querySelector('#cache-section [data-cache-report]').textContent,/cache rows unavailable/);
+// The same in the other order: 7→30→7 keeps the second week read, not the first.
+run('cachePending.length=0;cacheFailFor.clear();cacheTag=1');
+daysSelect.value='7';dispatch('change',{target:daysSelect});await flush();
+run('cacheTag=2');daysSelect.value='30';dispatch('change',{target:daysSelect});await flush();
+run('cacheTag=3');daysSelect.value='7';dispatch('change',{target:daysSelect});await flush();
+run('cachePending.filter(r=>r.search==="?days=7").at(-1).release()');await flush();
+assert.equal(cells('claude/1h')[1],'7','the current week read did not paint');
+run('cachePending.filter(r=>r.search==="?days=7").at(0).release()');await flush();
+assert.equal(cells('claude/1h')[1],'7','an abandoned week read overwrote the current one');
+run('cacheTag=0;cacheHold=false;for(const r of cachePending.splice(0))r.release()');await flush();
+// A period with no rows still shows the collection start (§18.9).
+run('cacheHold=true;cachePending.length=0;cacheTag=4');
+run('cacheEmptyFor=new Set(["?days=1"])');daysSelect.value='1';dispatch('change',{target:daysSelect});await flush();
+run('cachePending.at(-1).release()');await flush();
+assert.equal(document.querySelector('#cache-section [data-cache-report] table'),null);
+assert.match(document.querySelector('#cache-section [data-cache-report]').textContent,/이 기간에 기록이 없습니다/);
+assert.match(document.querySelector('#cache-section [data-cache-report] small').textContent,/집계 시작/,'an empty period hid the collection start');
+run('cacheEmptyFor.clear();cacheTag=0;cacheHold=false;for(const r of cachePending.splice(0))r.release()');await flush();
+console.log('PASS execution cache card: file time selected, period read on tab open and change, reason counts with integer percent, autosave queue, refused save, failed read, empty period start and abandoned-period replies kept visible');
 // Clear this block's kept draft and mark so later queue assertions count only their own kind.
 run('state.saveDrafts.delete("cache");state.saveMarks.delete("cache");state.saveQueue.delete("cache")');
 await move('/settings/roles');assert.equal(run('modelsReads'),1);await advance();assert.deepEqual(sent(),[]);

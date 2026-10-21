@@ -146,6 +146,7 @@ func caseConsoleCacheSettings(t *testing.T) {
 	}
 	cacheSeedRecords(t, s)
 	cacheReportPeriods(t, h)
+	cacheReportEmptyPeriod(t)
 	cacheReportRejections(t, h)
 	cacheReportFailure(t, s, h)
 }
@@ -186,15 +187,21 @@ func cacheSaveKeepsKeys(t *testing.T, path, original string, wakes int) {
 	}
 }
 
-// cacheSeedRecords writes one response per run so the trigger accumulates the
-// 1h and 5m rows separately.
+// cacheSeedRecords writes one response per run at four ages so every accepted
+// period sums differently: the hour-old runs are inside all of them, the 3-day
+// run only from a week, the 24-day run only from 30 days.
 func cacheSeedRecords(t *testing.T, s *store.Store) {
 	ctx := context.Background()
 	ref := seedTask(t, s)
-	at := time.Now().Add(-time.Hour)
-	for _, sample := range []struct{ result, ttl string }{
-		{"prefix", "1h"}, {"hit_5_60", "1h"}, {"", "1h"}, {"unknown", "5m"},
+	for _, sample := range []struct {
+		ago    time.Duration
+		result string
+		ttl    string
+	}{
+		{time.Hour, "prefix", "1h"}, {time.Hour, "hit_5_60", "1h"}, {time.Hour, "", "1h"},
+		{time.Hour, "unknown", "5m"}, {time.Hour * 24 * 3, "gap_60", "1h"}, {time.Hour * 24 * 24, "target", "1h"},
 	} {
+		at := time.Now().Add(-sample.ago)
 		run, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
 		if err != nil {
 			t.Fatal(err)
@@ -206,35 +213,73 @@ func cacheSeedRecords(t *testing.T, s *store.Store) {
 	}
 }
 
-// cacheReportPeriods reads the table for every accepted period. The default is
-// 7 days, and each row carries its own reason counts under its display name.
+// cacheReportPeriods proves the chosen period is the read cutoff: each period
+// drops the runs older than it, and the collection start stays the earliest
+// record regardless of the period.
 func cacheReportPeriods(t *testing.T, h http.Handler) {
-	for _, days := range []string{"", "?days=1", "?days=7", "?days=30"} {
-		report := cacheReadReport(t, h, days)
+	for _, tc := range []struct {
+		days    string
+		follows float64
+		prefix  float64
+		gap60   float64
+		target  float64
+	}{
+		{"", 4, 1, 1, 0}, {"?days=1", 3, 1, 0, 0}, {"?days=7", 4, 1, 1, 0}, {"?days=30", 5, 1, 1, 1},
+	} {
+		report := cacheReadReport(t, h, tc.days)
+		if report["since"] == nil {
+			t.Fatalf("%s lost the collection start %v", tc.days, report)
+		}
 		rows := report["rows"].([]any)
-		if len(rows) != 2 || report["since"] == nil {
-			t.Fatalf("%s rows %v", days, rows)
+		if len(rows) != 2 {
+			t.Fatalf("%s rows %v", tc.days, rows)
 		}
 		oneHour := rows[0].(map[string]any)
 		if oneHour["provider"] != "claude" || oneHour["ttl"] != "1h" {
-			t.Fatalf("%s row %v", days, oneHour)
+			t.Fatalf("%s row %v", tc.days, oneHour)
 		}
 		// A row keeps only the counts the trigger stored: an absent reason is a zero
 		// the table renders, not a stored value.
 		counts := oneHour["counts"].(map[string]any)
-		if counts["follows"] != float64(3) || counts["prefix"] != float64(1) || counts["hit_5_60"] != float64(1) {
-			t.Fatalf("%s counts %v", days, counts)
+		if counts["follows"] != tc.follows || counts["prefix"] != tc.prefix {
+			t.Fatalf("%s counts %v", tc.days, counts)
 		}
-		if _, stored := counts["unknown"]; stored {
-			t.Fatalf("%s stored a zero reason %v", days, counts)
+		if got, _ := counts["gap_60"].(float64); got != tc.gap60 {
+			t.Fatalf("%s gap_60 %v", tc.days, counts)
+		}
+		if _, stored := counts["target"]; stored != (tc.target == 1) {
+			t.Fatalf("%s old break presence %v", tc.days, counts)
 		}
 		fiveMinutes := rows[1].(map[string]any)
 		if fiveMinutes["ttl"] != "5m" || fiveMinutes["counts"].(map[string]any)["unknown"] != float64(1) {
-			t.Fatalf("%s row %v", days, fiveMinutes)
+			t.Fatalf("%s row %v", tc.days, fiveMinutes)
 		}
 	}
 }
 
+// cacheReportEmptyPeriod proves a period without rows still reports the
+// collection start, so an empty recent window differs from no records at all.
+func cacheReportEmptyPeriod(t *testing.T) {
+	_, s, _, h := cacheConsole(t)
+	ref := seedTask(t, s)
+	at := time.Now().Add(-time.Hour * 24 * 40)
+	run, err := s.StartRun(context.Background(), store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(context.Background(), run, "model_response", `{"Provider":"claude","Cache":{"Result":"gap_60","TTL":"5m"}}`, at); err != nil {
+		t.Fatal(err)
+	}
+	report := cacheReadReport(t, h, "?days=30")
+	if len(report["rows"].([]any)) != 0 {
+		t.Fatalf("a 40-day-old record entered the month %v", report)
+	}
+	if report["since"] == nil {
+		t.Fatalf("an empty period lost the collection start %v", report)
+	}
+}
+
+// cacheReadReport reads the table for one query and fails on a refused one.
 func cacheReadReport(t *testing.T, h http.Handler, query string) consoleRow {
 	out := consoleCacheGet(t, h, "/api/settings/cache"+query)
 	if out.Code != 200 {
@@ -247,10 +292,10 @@ func cacheReadReport(t *testing.T, h http.Handler, query string) consoleRow {
 	return report
 }
 
-// cacheReportRejections rejects other periods, a repeated period and a read
-// from another site.
+// cacheReportRejections rejects an empty, repeated or unknown period, an extra
+// parameter, a malformed query and a read from another site.
 func cacheReportRejections(t *testing.T, h http.Handler) {
-	for _, bad := range []string{"?days=2", "?days=0", "?days=abc", "?days=7&days=1"} {
+	for _, bad := range []string{"?days=2", "?days=0", "?days=abc", "?days=", "?days=7&days=1", "?days=7&unknown=1", "?unknown=1", "?days=%ZZ", "?days=7;x=1"} {
 		if out := consoleCacheGet(t, h, "/api/settings/cache"+bad); out.Code != 400 {
 			t.Fatal(bad, out.Code, out.Body)
 		}

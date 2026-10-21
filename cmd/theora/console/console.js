@@ -4,7 +4,7 @@ import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
-const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),modelsPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
+const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),modelsPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
 V.setProviderSource(() => state.snapshot?.providers || []);
 Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneSort:'completed',doneDir:'desc',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
@@ -1281,27 +1281,31 @@ async function loadBudget() {
  }catch(error){if(card===document.querySelector('.budget-card'))fail(error);}
 }
 // The cache table reads the store only when the tab opens or the period changes.
+// Each read owns a generation: a late reply, success or failure, applies only
+// while it is still the newest read for the current period.
 async function loadCache() {
  if(route!=='/settings/execution')return;
+ if(!document.querySelector('[data-cache-report]'))return;
  const days=state.cacheDays||'7';
  if(state.cacheLoaded===days)return;
- if(!document.querySelector('[data-cache-report]'))return;
+ const serial=++state.cacheSerial;
+ const current=()=>serial===state.cacheSerial && route==='/settings/execution' && state.cacheDays===days;
  state.cacheLoaded=days;
  try {
   const report=await get('/api/settings/cache?days='+days);
-  if(route!=='/settings/execution' || state.cacheDays!==days)return;
+  if(!current())return;
   state.cacheReport=report;
  }catch(error) {
-  if(error.cancelled)return;
+  if(error.cancelled || !current())return;
   // A failed read stays a visible error instead of a zero-filled table.
   state.cacheLoaded=null;state.cacheReport={error:error.message};
  }
  const box=document.querySelector('[data-cache-report]');
  if(box)box.innerHTML=V.cacheReport(state.cacheReport);
 }
-// A changed period drops the visit's bookmark so the next paint reads again.
+// A changed period abandons the reads in flight so their replies cannot paint.
 function cacheDaysChanged(value) {
- state.cacheDays=value;state.cacheLoaded=null;state.cacheReport=null;
+ state.cacheDays=value;state.cacheLoaded=null;state.cacheReport=null;state.cacheSerial++;
 }
 async function loadSettingsModels(force=false) {
  if(route!=='/settings/roles'||state.modelsBusy||state.dragging||(!force&&state.modelsRequested))return;
