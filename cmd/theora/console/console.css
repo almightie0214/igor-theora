@@ -167,7 +167,7 @@ progress{width:100%;height:6px;accent-color:var(--accent)}
 #project-list a{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;color:var(--text)}
 #project-list a:hover{background:var(--bg-hover)}
 .avatar{width:20px;height:20px;border-radius:6px;background:var(--accent-fill);color:var(--on-accent);display:grid;place-items:center;font-size:11px;font-weight:600;flex:none}
-#quota-card{position:relative;min-width:0;flex:1}
+#quota-card{min-width:0;flex:1}
 #quota-card summary{list-style:none;display:flex;align-items:center;gap:6px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer}
 #quota-card summary::-webkit-details-marker{display:none}
 .quota-text{display:flex;align-items:center;gap:6px;min-width:0;flex:1}
@@ -178,18 +178,21 @@ progress{width:100%;height:6px;accent-color:var(--accent)}
 #quota-list .quota-account{padding:5px 6px;border-top:1px solid var(--line);cursor:pointer;min-width:0}
 #quota-list .quota-account.selected{background:var(--accent-soft)}
 #quota-list .quota-account:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
-.quota-list-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:2px 0 4px}
-.quota-list-head small{font-size:11px}
+.quota-status{position:absolute;top:6px;right:8px;display:inline-flex;color:var(--muted)}
+.quota-status.pending svg{animation:log-spin 1s linear infinite}
+.quota-head{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
 .quota-provider h3{font-size:11px;color:var(--muted);margin:4px 0 2px}
-.quota-name{display:block;font-size:12px;overflow-wrap:anywhere}
-.quota-meta,.quota-observed,.quota-balance{display:block;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.quota-name{min-width:0;font-size:12px;overflow-wrap:anywhere}
+.quota-observed{flex:none;font-size:11px;color:var(--muted)}
+.quota-meta,.quota-balance{display:block;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
 #quota-list p{margin:2px 0;font-size:11px;overflow-wrap:anywhere}
-#quota-list .quota-window{margin:4px 0}
-#quota-list .quota-window .row{font-size:11px;gap:4px}
+#quota-list .quota-window{margin:2px 0}
+#quota-list .quota-window .row{font-size:11px;gap:4px;flex-wrap:nowrap}
+#quota-list .quota-window .row span:first-child{flex:none}
+#quota-list .quota-window .row .quota-reset-time{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #quota-list .quota-window .row span{min-width:0;overflow-wrap:anywhere}
-#quota-list progress{display:block;width:100%;height:3px;margin:2px 0}
-.quota-reset-time{display:flex;justify-content:space-between;gap:4px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
-.quota-reset-time span:last-child{white-space:nowrap}
+#quota-list progress{display:block;width:100%;height:3px;margin:1px 0}
+.quota-reset-time{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--muted);display:inline-block;flex:none}
 #quota-card .dot.on{background:var(--done)}
 #workspace{margin-left:220px;height:100vh;min-height:0;display:flex;flex-direction:column;overflow:hidden}
@@ -427,13 +430,39 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .fast-toggle{height:auto;padding:2px 4px;border:0;background:transparent}
 .fast-toggle[aria-pressed=true]{opacity:1;color:var(--accent)}
 .fast-toggle:disabled{opacity:.4}
-.model-menu,.shown-menu{position:absolute;top:100%;left:0;z-index:20;min-width:260px;max-width:calc(100vw - 16px);max-height:min(360px,calc(100vh - 16px));overflow:auto;margin-top:4px;padding:4px;background:var(--bg);border:0;border-radius:var(--r-lg);box-shadow:var(--shadow-pop)}
-.model-menu [role=option],.shown-menu [role=option]{display:flex;align-items:center;width:100%;min-height:28px;height:auto;font-size:13px;justify-content:flex-start;padding:0 8px;border:0;border-radius:var(--r-md);background:transparent;white-space:normal;text-align:left}
-.model-menu [role=option]:hover,.model-menu [role=option]:focus{background:var(--bg-hover)}
-.model-menu [aria-selected=true]{color:var(--accent-text);font-weight:600}
-.menu-head{padding:6px 8px 2px;font-size:12px;color:var(--muted)}
-.menu-actions{display:flex;gap:4px;border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
-.menu-actions [role=option]{width:auto}
+/* UI 표준 §5.10 선택 목록 한 벌: 표면 값은 여기 한 번만 정하고 목록과 기본 select의 펼친 목록이 함께 쓴다. */
+:root{--menu-surface-bg:var(--bg);--menu-surface-border:0;--menu-surface-corner:var(--r-lg);--menu-surface-lift:var(--shadow-pop);--menu-surface-inset:var(--sp-1);--menu-surface-limit:min(360px,calc(100vh - 16px));--menu-item-height:28px;--menu-field-height:28px}
+.model-menu,.shown-menu{position:absolute;top:100%;left:0;z-index:20;min-width:260px;max-width:calc(100vw - 16px);margin-top:4px;max-height:var(--menu-surface-limit);overflow:auto;padding:var(--menu-surface-inset);background:var(--menu-surface-bg);border:var(--menu-surface-border);border-radius:var(--menu-surface-corner);box-shadow:var(--menu-surface-lift)}
+.menu-search{position:sticky;top:0;z-index:2;width:100%;min-height:var(--menu-field-height);margin-bottom:4px;background:var(--bg)}
+.menu-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;height:24px;padding:0 8px;border-radius:var(--r-sm);background:var(--bg-sub);font-size:12px;font-weight:600;color:var(--text-sub)}
+.menu-head>small{margin-left:auto;font-weight:400;color:var(--muted)}
+.menu-search~[role=group] .menu-head{top:calc(var(--menu-field-height) + 4px)}
+.model-menu>[role=group]:not(:first-child){margin-top:4px}
+.menu-item{display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;min-height:var(--menu-item-height);height:auto;padding:0 8px;border:0;border-radius:var(--r-md);background:transparent;font-size:13px;font-weight:400;color:inherit;text-align:left;white-space:nowrap}
+/* The shown-model list keeps its present row shape; its move onto the shared rows is a separate change. */
+.shown-menu [role=option]{display:flex;align-items:center;width:100%;min-height:28px;height:auto;font-size:13px;justify-content:flex-start;padding:0 8px;border:0;border-radius:var(--r-md);background:transparent;white-space:normal;text-align:left}
+.menu-item:hover,.menu-item:focus{background:var(--bg-hover)}
+.menu-item[aria-selected=true]{color:var(--accent-text);font-weight:600}
+.menu-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.menu-check{display:inline-flex;flex:none;align-items:center;justify-content:center;width:16px;height:16px;border-radius:var(--r-sm)}
+[aria-multiselectable=true] .menu-check{border:1px solid var(--line-strong)}
+[aria-multiselectable=true] [aria-selected=true]>.menu-check{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--on-accent)}
+[aria-multiselectable=true] [aria-disabled=true]>.menu-check{opacity:.4}
+.menu-actions{display:flex;align-items:center;gap:4px;margin-top:4px;border-top:1px solid var(--line);padding-top:4px}
+.menu-actions .menu-item{width:auto;flex:none}
+.menu-actions .menu-danger{margin-left:auto}
+/* 기본 select의 펼친 목록도 같은 표면과 항목을 입는다. base-select를 모르는 브라우저는 기본 모양 그대로다.
+   ::picker(select)는 DOM 조상이 아니므로 항목은 select:open을 거쳐 고른다. 닫힌 버튼은 건드리지 않는다. */
+@supports (appearance: base-select){
+select{appearance:base-select}
+select::picker(select){appearance:base-select;max-height:var(--menu-surface-limit);overflow:auto;padding:var(--menu-surface-inset);background:var(--menu-surface-bg);border:var(--menu-surface-border);border-radius:var(--menu-surface-corner);box-shadow:var(--menu-surface-lift)}
+select:open option{position:relative;display:flex;align-items:center;min-height:var(--menu-item-height);padding:4px 8px 4px 32px;border-radius:var(--r-md);font-size:13px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+select:open option:hover,select:open option:focus{background:var(--bg-hover)}
+select:open option:checked{color:var(--accent-text);font-weight:600}
+select:open option::checkmark{position:absolute;left:8px;top:0;bottom:0;margin:auto 0;width:16px;height:16px;font-size:12px;line-height:16px;color:var(--accent-text)}
+}
+/* Press targets stay 44 high on touch: the menu rows and the base-select list read one height, and the sticky group head follows the taller search field above it. */
+@media (hover: none),(pointer: coarse){:root{--menu-item-height:44px;--menu-field-height:44px}}
 .shown-window input{width:96px}
 .shown-window small{font-size:11px;color:var(--muted)}
 .effort-control{display:flex;align-items:center;gap:8px;max-width:180px}
@@ -453,7 +482,7 @@ body.collapsed .side-head{flex-direction:column}
 body.collapsed #sidebar nav a{justify-content:center;padding:0;width:28px;min-height:28px}
 body.collapsed #collapse svg{transform:scaleX(-1)}
 body.collapsed #quota-card summary{justify-content:center}
-body.collapsed #quota-list{position:absolute;left:48px;bottom:8px;width:320px;max-height:60vh;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-pop);z-index:7;padding:8px}
+body.collapsed #quota-list{position:absolute;left:0;bottom:0;width:320px;max-height:60vh;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-pop);z-index:7;padding:8px}
 .run-toggle{min-width:78px}
 #page-create,#page-tools{flex:none}
 #page-summary{font-size:12px;white-space:normal;overflow-wrap:anywhere;min-width:0}
@@ -892,7 +921,7 @@ tr.group .icon-btn.icon-btn:hover{background:var(--bg-hover)}
 tr.group .icon-btn.btn-accent,tr.group .bulk-execution .icon-btn.btn-accent{background:var(--accent-fill);color:var(--on-accent)}
 table,#counts,.count,.pager,time{font-variant-numeric:tabular-nums}
 /* Shell: one fixed toolbar; overflow remains operable in the top layer. */
-.side-bottom{margin-top:auto;display:flex;align-items:center;gap:4px;padding-top:12px}
+.side-bottom{position:relative;margin-top:auto;display:flex;align-items:center;gap:4px;padding-top:12px}
 body.collapsed .side-bottom{flex-direction:column}
 body.collapsed #sidebar nav{margin-top:auto;margin-bottom:auto}
 body.collapsed #quota-card summary{width:28px;min-height:28px;padding:0;border:0;background:transparent}
@@ -946,7 +975,7 @@ header{height:auto;min-height:40px;padding-top:5px;padding-bottom:5px}
 #filters input,#filters select,#filters button{height:auto}
 #filters .segments{height:auto}
 .badge{height:auto;min-height:20px}
-@media (hover: none),(pointer: coarse){.icon-btn.icon-btn, tr .icon-btn.icon-btn,tr.group .icon-btn.icon-btn,tr.group .bulk-execution .icon-btn.icon-btn,.design-file .icon-btn.icon-btn,#toolbar-menu .icon-btn,#bell{width:44px;min-width:44px;min-height:44px;height:auto;padding:0}button,.btn,input:not([type=checkbox]):not([type=range]),select,.small-label.small-label,#filters button,#filters input,#filters select,#filters .small-label,#filters .segments button,#detail nav button,.panel-tabs button,#engine-menu .btn,.row-menu .btn{min-height:44px;height:auto}header{min-height:52px}#detail nav,.panel-tabs,.tabs,#sidebar nav a,body.collapsed #sidebar nav a{min-height:44px;height:auto}:is(.task-execution,.bulk-execution,.detail-toolbar,.detail-actions,#engine-actions,#top-right,.row,.tabs,.segments.segments,#toolbar-left,#toolbar-right,.design-compose-entry,.design-model-tools,.model-line,.design-queue,#account-choices,.menu-actions){gap:0}#engine-menu:popover-open,#toolbar-menu:popover-open,#bottom-menu:popover-open,#sidebar nav,#detail nav,.panel-tabs,.design-draft .panel-tabs,#toolbar-menu .bulk-execution,#toolbar-menu #engine-actions{gap:0}#detail nav button,.panel-tabs button,.tabs button{min-width:44px;padding-left:8px;padding-right:8px}.segments.segments,#filters .segments{min-height:44px;height:auto;padding:0}tr td,tr.group td,.done-table .done-goal td{height:44px}tr .task-execution,tr .bulk-execution,tr button{opacity:1;visibility:visible}#engine-menu [role=menuitem],#toolbar-menu a,#bottom-menu>a,.model-menu [role=option],.column-menu [role=option]{min-height:44px}#sidebar{padding-left:1px;padding-right:1px}body.collapsed #sidebar{padding-left:1px;padding-right:1px}body.collapsed #sidebar nav a,#sidebar #quota-card summary{min-width:44px;min-height:44px;height:auto}#bottom-tabs{gap:0}#filters.search-open #search{top:56px}}
+@media (hover: none),(pointer: coarse){.icon-btn.icon-btn, tr .icon-btn.icon-btn,tr.group .icon-btn.icon-btn,tr.group .bulk-execution .icon-btn.icon-btn,.design-file .icon-btn.icon-btn,#toolbar-menu .icon-btn,#bell{width:44px;min-width:44px;min-height:44px;height:auto;padding:0}button,.btn,input:not([type=checkbox]):not([type=range]),select,.small-label.small-label,#filters button,#filters input,#filters select,#filters .small-label,#filters .segments button,#detail nav button,.panel-tabs button,#engine-menu .btn,.row-menu .btn{min-height:44px;height:auto}header{min-height:52px}#detail nav,.panel-tabs,.tabs,#sidebar nav a,body.collapsed #sidebar nav a{min-height:44px;height:auto}:is(.task-execution,.bulk-execution,.detail-toolbar,.detail-actions,#engine-actions,#top-right,.row,.tabs,.segments.segments,#toolbar-left,#toolbar-right,.design-compose-entry,.design-model-tools,.model-line,.design-queue,#account-choices,.menu-actions){gap:0}#engine-menu:popover-open,#toolbar-menu:popover-open,#bottom-menu:popover-open,#sidebar nav,#detail nav,.panel-tabs,.design-draft .panel-tabs,#toolbar-menu .bulk-execution,#toolbar-menu #engine-actions{gap:0}#detail nav button,.panel-tabs button,.tabs button{min-width:44px;padding-left:8px;padding-right:8px}.segments.segments,#filters .segments{min-height:44px;height:auto;padding:0}tr td,tr.group td,.done-table .done-goal td{height:44px}tr .task-execution,tr .bulk-execution,tr button{opacity:1;visibility:visible}#engine-menu [role=menuitem],#toolbar-menu a,#bottom-menu>a,.column-menu [role=option]{min-height:44px}#sidebar{padding-left:1px;padding-right:1px}body.collapsed #sidebar{padding-left:1px;padding-right:1px}body.collapsed #sidebar nav a,#sidebar #quota-card summary{min-width:44px;min-height:44px;height:auto}#bottom-tabs{gap:0}#filters.search-open #search{top:56px}}
 @media (hover: none),(pointer: coarse){#detail nav [data-detail-tab]{min-width:44px;min-height:44px;height:44px}#detail nav .icon-btn{width:44px;min-width:44px;height:44px;min-height:44px;padding:0}}
 .segments button,#filters .segments button{padding-top:2px;padding-bottom:2px}
 .row-more{display:inline-flex}
@@ -976,7 +1005,6 @@ dialog h2{margin:0;font-size:15px;font-weight:600}
 .dialog-actions{display:flex;justify-content:flex-end;gap:8px;flex:none;margin-top:16px}
 .menu-sep{height:1px;margin:4px;background:var(--line)}
 .menu-danger{color:var(--danger-text)}
-.menu-actions{border-top:0}
 .source-box{position:relative;max-height:240px;overflow:auto;margin:8px 0;padding:8px 32px 8px 8px;background:var(--bg-sub);border-radius:var(--r-md)}
 .source-box .source-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:"JetBrains Mono",Consolas,monospace;font-size:12px}
 .source-box.source-code{overflow-x:auto}

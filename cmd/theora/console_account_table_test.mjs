@@ -410,7 +410,7 @@ pick(first(),'codex:retired');await save();assert.equal(first().querySelector('[
 pick(first(),'xai:x');await save();
 // Adding is not a save until a valid model has been selected; deletion never removes the last item.
 clearSent();role('implementer').querySelector('[data-action="role-add"]').click();assert.equal(entries('implementer').at(-1).querySelector('.model-menu').hidden,false);await save();assert.deepEqual(sent(),[]);
-pick(entries('implementer').at(-1),'codex:sol');await save();assert.equal(sent().at(-1).body.entries.length,2);assert.equal(first().querySelector('.menu-sep').getAttribute('role'),'separator');
+pick(entries('implementer').at(-1),'codex:sol');await save();assert.equal(sent().at(-1).body.entries.length,2);
 entries('implementer')[1].querySelector('[data-move="up"]').click();await save();assert.deepEqual(sent().at(-1).body.entries.map(r=>r.model),['sol','x']);
 entries('implementer')[0].querySelector('[data-move="down"]').click();await save();assert.deepEqual(sent().at(-1).body.entries.map(r=>r.model),['x','sol']);
 entries('implementer')[0].querySelector('[data-move="delete"]').click();await save();assert.deepEqual(sent().at(-1).body.entries.map(r=>r.model),['sol']);assert.equal(first().querySelector('[data-move="delete"]'),null);
