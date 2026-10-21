@@ -420,9 +420,10 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .model-pick{position:relative;flex:1;min-width:120px}
 .model-name{height:auto;width:100%;align-items:flex-start;flex-direction:column;border:0;padding:0;white-space:normal;text-align:left;background:transparent}
 .model-name strong{font-size:16px;overflow-wrap:anywhere}
-.role-entry .model-name{width:auto;min-width:0;flex-direction:row;align-items:baseline;gap:8px;padding:0;white-space:nowrap}
+/* The trigger hugs the name but never outgrows the width its pick is given, so a long name ellipsizes instead of pushing the provider text and the effort steps out of the row (§5.2, 표준 §9). */
+.role-entry .model-name{width:auto;max-width:100%;min-width:0;flex-direction:row;align-items:baseline;gap:8px;padding:0;white-space:nowrap}
 .role-entry .model-name strong{flex:0 1 auto;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.model-provider{flex:none;min-width:0;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.model-provider{flex:0 1 auto;min-width:0;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* The Fast cell keeps one 20x20 slot (14 icon) in every row, taken or not, so model names start in one column (§5.2). */
 .role-entry .icon-btn.fast-toggle{width:var(--fast-cell);min-width:var(--fast-cell);height:var(--fast-cell);min-height:var(--fast-cell);padding:0;border:0;background:transparent}
 .role-entry .icon-btn.fast-toggle svg{width:14px;height:14px}
