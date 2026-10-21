@@ -1793,6 +1793,13 @@ function ensureWaiting(section) {
  paintIcons();
  return waiting;
 }
+function toggleTaskDetail(target) {
+ if(!$('detail').hidden && taskParts(target.dataset.task).join('/')===state.selected) {
+  state.graphPick=null;clearTaskDetail();paintPagePanel();return;
+ }
+ if(target.matches('.graph-node'))selectGraphNode(target);
+ openTask(target.dataset.task);
+}
 async function openTask(key,changeURL=true) {
  saveDraft();
  if(changeURL){state.runFocus='';address(taskAddress(key),'replace');}
@@ -2706,7 +2713,7 @@ document.addEventListener('click',event=>{
  const group=event.target.closest('[data-group]');if(group){const row=group.closest('tr');row.dataset.collapsed=String(row.dataset.collapsed!=='true');board();return;}
  const clear=event.target.closest('[data-clear-filter]');if(clear){event.preventDefault();$('search').value='';state.query='';state.runningChip='';for(const order of Object.values(state.tableOrders))for(const values of Object.values(order.filters))values.clear();state.page=1;navigate(listPath());return;}
  const action=event.target.closest('[data-action]');if(action){if(action.dataset.action==='run-halt'){event.preventDefault();return;}if(!action.disabled)writeAction(action);return;}
- const task=event.target.closest('[data-task]');if(task){if(task.matches('.graph-node'))selectGraphNode(task);openTask(task.dataset.task);return;}
+ const task=event.target.closest('[data-task]');if(task){if(task.matches('tr[data-task],.graph-node'))toggleTaskDetail(task);else openTask(task.dataset.task);return;}
  if(event.target.closest('[data-graph-goal]')){state.graphPick=null;paintGraphSelection();}
  const compare=event.target.closest('tr[data-compare]');if(compare){navigate('/compare/report/'+compare.dataset.compare).catch(fail);return;}
  const quota=event.target.closest('[data-quota]');if(quota&&!event.target.closest('a')){state.quota=quota.dataset.quota;remember('quota',state.quota);quotas();return;}
@@ -2736,11 +2743,11 @@ document.addEventListener('keydown',event=>{
  if(event.key==='Escape' && dragPointer){finishDrag(true);return;}
  if(event.key==='Escape' && state.graphPick){state.graphPick=null;paintGraphSelection();}
  if(['Enter',' '].includes(event.key) && event.target.matches('.graph-node[data-task]')) {
-  event.preventDefault();selectGraphNode(event.target);if(event.key==='Enter')openTask(event.target.dataset.task);
+  event.preventDefault();if(event.key==='Enter')toggleTaskDetail(event.target);else selectGraphNode(event.target);
  }
  const doneGoal=event.target.closest('[data-done-goal]');
  if(['Enter',' '].includes(event.key) && doneGoal){event.preventDefault();toggleDoneGoal(doneGoal.dataset.doneGoal);}
- if(event.key==='Enter'&&event.target.matches('tr[data-task]'))openTask(event.target.dataset.task);
+ if(event.key==='Enter'&&event.target.matches('tr[data-task]'))toggleTaskDetail(event.target);
  if(['Enter',' '].includes(event.key)&&event.target.matches('tr[data-project],[data-quota],tr[data-compare]')){event.preventDefault();event.target.click();}
  // Keyboard reorder for account rows: Alt+↑/↓ moves the focused row and saves like a drop.
  const row=event.target.closest?.('.provider-table tr[data-account]');
