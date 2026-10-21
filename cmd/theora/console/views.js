@@ -593,7 +593,7 @@ export const providers = () => source();
 export const providerIDs = () => providers().map(p => p.id);
 const quotaTracked = q => !(q.provider==='claude' && q.kind==='api_key');
 export const quotaQueryable = q => q.connected && quotaTracked(q);
-const keyCredits = q => q.credits!=null && String(q.credits).trim()!=='' ? '잔액 '+q.credits : 'API 크레딧';
+export const keyCredits = q => q.credits!=null && String(q.credits).trim()!=='' ? '잔액 '+q.credits : 'API 크레딧';
 export const providerName = id => providers().find(p => p.id === id)?.name || id;
 const quotaTone = w => w.used_percent>=80 || w.severity && w.severity!=='normal' ? 'warning':'';
 // quotaSkipChip marks a judged window at 100% or more (§8.5): skipped, or
