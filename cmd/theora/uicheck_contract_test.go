@@ -36,6 +36,7 @@ func TestUICheck(t *testing.T) {
 	t.Run("OutDirectory", caseUICheckOut)
 	t.Run("FailEvidence", caseUICheckEvidence)
 	t.Run("Calibrate", caseUICheckCalibrate)
+	t.Run("CalibratePlans", caseUICheckCalibratePlans)
 	// uicheck is dispatched before the project settings load, so a gate
 	// worktree without settings still runs it (§10.1).
 	t.Run("CommandLine", func(t *testing.T) {
@@ -54,7 +55,9 @@ func TestUICheck(t *testing.T) {
 	// The production table stays the eight questions §0 rule 2 asks for with
 	// their instructions and screens. enabled/threshold are calibration output
 	// (§0 rule 3), so they are not asserted here: Task 3 changes them, and the
-	// verdict tests use the injected table below.
+	// verdict tests use the injected table below. Each row must carry its own
+	// defect stylesheet, because a question without one has no positive sample
+	// and can never be calibrated (§0 rule 3).
 	t.Run("ProductionQuestions", func(t *testing.T) {
 		want := map[string][]string{
 			"clipped": nil, "overlap": nil, "emoji_icon": nil, "header_two_lines": nil,
@@ -67,8 +70,8 @@ func TestUICheck(t *testing.T) {
 		}
 		for _, q := range questions {
 			screens, listed := want[q.ID]
-			if !listed || !slices.Equal(q.Screens, screens) || q.Instructions == "" || q.True == "" || q.False == "" {
-				t.Fatalf("production question %+v; want screens %v", q, screens)
+			if !listed || !slices.Equal(q.Screens, screens) || q.Instructions == "" || q.True == "" || q.False == "" || q.Variant == "" {
+				t.Fatalf("production question %+v; want screens %v and a defect stylesheet", q, screens)
 			}
 		}
 	})
@@ -178,12 +181,14 @@ func (h *uicheckHarness) capture(ctx context.Context, _, url, png string, _, _ i
 	if err != nil {
 		return err
 	}
-	variant := false
-	for _, v := range uicheckVariants() {
-		variant = variant || strings.HasSuffix(string(css), v.css)
-	}
+	variant := ""
 	h.mu.Lock()
-	h.styled = append(h.styled, variant)
+	for _, q := range h.check.questions {
+		if q.Variant != "" && strings.HasSuffix(string(css), q.Variant) {
+			variant = q.Variant
+		}
+	}
+	h.styled = append(h.styled, variant != "")
 	h.mu.Unlock()
 	return os.WriteFile(png, []byte("\x89PNG\r\n\x1a\n"), 0600)
 }
@@ -201,11 +206,12 @@ func (h *uicheckHarness) captured() int {
 }
 
 // uicheckTestQuestions is the test's own table: one question on every screen
-// and one only on the selected-row screen, both enabled at the 0.5 threshold.
+// and one only on the selected-row screen, both enabled at the 0.5 threshold and
+// each with its own defect stylesheet.
 func uicheckTestQuestions() []uicheckQuestion {
 	return []uicheckQuestion{
-		{ID: "clipped", Instructions: "Is text cut off?", True: "yes", False: "no", Enabled: true, Threshold: 0.5},
-		{ID: "selected_row_unclear", Instructions: "Is the selected row unclear?", True: "yes", False: "no", Screens: []string{"task"}, Enabled: true, Threshold: 0.5},
+		{ID: "clipped", Instructions: "Is text cut off?", True: "yes", False: "no", Enabled: true, Threshold: 0.5, Variant: "#title{max-width:8px!important}"},
+		{ID: "selected_row_unclear", Instructions: "Is the selected row unclear?", True: "yes", False: "no", Screens: []string{"task"}, Enabled: true, Threshold: 0.5, Variant: "tr.selected{outline:0!important}"},
 	}
 }
 
@@ -481,6 +487,59 @@ func caseUICheckEvidence(t *testing.T) {
 				t.Fatalf("kept path not reported: %q", h.out)
 			}
 		})
+	}
+}
+
+// caseUICheckCalibratePlans confirms the calibration sample set comes from each
+// question's own row: a question's defect capture exists only on the screens
+// that row lists and carries that row's own stylesheet, and the clean captures
+// of those same screens and widths are its negatives. A separate variant list
+// could inject a defect on a screen the question does not judge there, leaving
+// that screen's clean capture among the positives (§14.2 rule 3).
+func caseUICheckCalibratePlans(t *testing.T) {
+	fixture := uicheckFixture{taskPath: "/task/g/t", designPath: "/design/1"}
+	h := newUICheckHarness(t, "")
+	h.check.questions = []uicheckQuestion{
+		{ID: "clipped", Enabled: true, Threshold: 0.5, Variant: "#title{max-width:8px!important}"},
+		{ID: "no_variant", Enabled: true, Threshold: 0.5},
+		{ID: "selected_row_unclear", Screens: []string{"task"}, Enabled: true, Threshold: 0.5, Variant: "tr.selected{outline:0!important}"},
+	}
+	plans := h.check.calibratePlans(fixture, t.TempDir())
+	positives := map[string][]uicheckPlan{}
+	clean := 0
+	for _, plan := range plans {
+		if plan.question == "" {
+			if plan.css != "" {
+				t.Fatalf("clean capture carries %q", plan.css)
+			}
+			clean++
+			continue
+		}
+		positives[plan.question] = append(positives[plan.question], plan)
+	}
+	// One clean capture per width and screen is the negative pool of every
+	// question, all four screens wide.
+	if want := 2 * len(uicheckScreens(fixture)); clean != want {
+		t.Fatalf("clean captures: %d; want %d", clean, want)
+	}
+	for _, q := range h.check.questions {
+		want := 0
+		if q.Variant != "" {
+			for _, screen := range uicheckScreens(fixture) {
+				if uicheckApplies(q, screen.kind) {
+					want += len(uicheckWidths())
+				}
+			}
+		}
+		captured := positives[q.ID]
+		if len(captured) != want {
+			t.Fatalf("%s defect captures: %d; want %d", q.ID, len(captured), want)
+		}
+		for _, plan := range captured {
+			if plan.css != q.Variant || !uicheckApplies(q, plan.screen.kind) {
+				t.Fatalf("%s capture %+v; want its own variant on an applied screen", q.ID, plan)
+			}
+		}
 	}
 }
 
