@@ -17,6 +17,7 @@ func TestConfigParsing(t *testing.T) {
 		run  func(*testing.T)
 	}{
 		{"ParseMatchesLoad", checkParseMatchesLoad},
+		{"ProjectPathLocation", checkProjectPathLocation},
 		{"ConfigMissingKeysAndInvalidValues", checkConfigMissingKeysAndInvalidValues},
 		{"ParseGate", checkParseGate},
 		{"UnknownKeys", checkConfigUnknownKeys},
@@ -389,7 +390,7 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 		`{"tools":{"run_timeout":"-1s"}}`, `{"limits":{"max_run_duration":"0s"}}`,
 		`{"limits":{"provider_backoff_initial":"0s"}}`, `{"limits":{"provider_backoff_max":"0s"}}`,
 		`{"limits":{"provider_backoff_initial":"31m"}}`,
-		`{"project":{"path":"relative"}}`, `{"project":{"role_contracts":"roles"}}`,
+		`{"project":{"role_contracts":"roles"}}`,
 		`{"project":{"harness_contract":"AGENTS.md"}}`, `{"project":{"harness_contract":null}}`,
 		`{"project":{"branch":""}}`,
 		`{"tools":{"run_allow":[[]]}}`, `{"tools":{"run_allow":[[""]]}}`,
