@@ -366,7 +366,8 @@ func (c *consoleControl) roles(ctx context.Context, data []byte, target consoleT
 
 func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
-		MaxParallel int `json:"max_parallel_tasks"`
+		MaxParallel       int `json:"max_parallel_tasks"`
+		CompactionPercent int `json:"compaction_percent"`
 	}
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
@@ -374,11 +375,14 @@ func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, 
 	if input.MaxParallel < 1 || input.MaxParallel > 16 {
 		return nil, 400, errors.New("max_parallel_tasks must be an integer from 1 to 16")
 	}
-	if err := config.SaveLimits(settingsPath(c.home), input.MaxParallel); err != nil {
+	if input.CompactionPercent < 50 || input.CompactionPercent > 95 {
+		return nil, 400, errors.New("compaction_percent must be an integer from 50 to 95")
+	}
+	if err := config.SaveLimits(settingsPath(c.home), input.MaxParallel, input.CompactionPercent); err != nil {
 		return nil, 500, err
 	}
 	c.wakeEngine(c.home, target.Wake)
-	return consoleRow{"max_parallel_tasks": input.MaxParallel}, 200, nil
+	return consoleRow{"max_parallel_tasks": input.MaxParallel, "compaction_percent": input.CompactionPercent}, 200, nil
 }
 
 // Only the Claude cache time is saved; the engine reads it on the next Claude request (§11.6).

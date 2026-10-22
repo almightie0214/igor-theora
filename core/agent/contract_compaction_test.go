@@ -25,6 +25,7 @@ func TestCompaction(t *testing.T) {
 		{"CompactionKeepsCallPairs", checkCompactionKeepsCallPairs},
 		{"CompactionFailsWhenProtectedOrUnchanged", checkCompactionFailsWhenProtectedOrUnchanged},
 		{"CompactionFitsTargetWindow", checkCompactionFitsTargetWindow},
+		{"CompactionPercent", checkCompactionPercent},
 		{"CompactionSplitsDeltas", checkCompactionSplitsDeltas},
 	} {
 		t.Run(scenario.name, scenario.check)
@@ -71,7 +72,7 @@ func checkCompactionUsesMeasuredInput(t *testing.T) {
 	t.Run("request window", func(t *testing.T) {
 		items := compactionPacket()
 		items[0].Text += strings.Repeat("x", 1000000-inputChars(items))
-		l := loop{spec: Spec{ContextTokens: 500000}}
+		l := loop{spec: Spec{ContextTokens: 500000, Limits: limitsWithDefaults(Limits{}, false)}}
 		l.result.Conversation.Items = items
 		if l.requestWindow(codex.Request{Items: items}) != 0 {
 			t.Fatal("unmeasured conversation required a window")
@@ -97,6 +98,58 @@ func checkCompactionUsesMeasuredInput(t *testing.T) {
 			t.Fatal("unmeasured conversation required a window")
 		}
 	})
+}
+
+func checkCompactionPercent(t *testing.T) {
+	t.Parallel()
+	for _, percent := range []int{0, 49, 50, 95, 96} {
+		t.Run(fmt.Sprintf("limits %d", percent), func(t *testing.T) {
+			limits := limitsWithDefaults(Limits{CompactionPercent: percent}, false)
+			want := percent
+			if want == 0 {
+				want = 50
+			}
+			if limits.CompactionPercent != want {
+				t.Fatalf("percent = %d, want %d", limits.CompactionPercent, want)
+			}
+			if err := validateLimits(limits, false); (err != nil) != (want < 50 || want > 95) {
+				t.Fatalf("percent %d: %v", percent, err)
+			}
+		})
+	}
+	s, _ := compactionSpec(t, 500000, 700000)
+	var first []int
+	for _, percent := range []int{50, 80} {
+		t.Run(fmt.Sprintf("target at %d", percent), func(t *testing.T) {
+			s.Limits.CompactionPercent = percent
+			normal, deltas := 0, 0
+			s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
+				if CheckpointRequest(req) {
+					deltas++
+					return deltaResponse(`{"notes":["fitted"]}`), nil
+				}
+				normal++
+				if normal == 1 {
+					first = append(first, req.NeedsWindow)
+				}
+				if r, err := refuseWindow(req, 400000); err != nil {
+					return r, err
+				}
+				return response(call("submit", `{"summary":"done","tests_run":[]}`)), nil
+			})
+			r, err := Run(t.Context(), s)
+			wantDeltas := 0
+			if percent == 50 {
+				wantDeltas = 1
+			}
+			if err != nil || r.Kind != "submit" || deltas != wantDeltas || normal != wantDeltas+1 {
+				t.Fatalf("kind=%s normal=%d deltas=%d err=%v", r.Kind, normal, deltas, err)
+			}
+		})
+	}
+	if len(first) != 2 || first[0] <= 400000 || first[1] > 400000 || first[1] >= first[0] {
+		t.Fatalf("same input windows at 50 and 80 percent = %v", first)
+	}
 }
 
 func checkCompactionMeasuresWholeRequest(t *testing.T) {
@@ -140,11 +193,11 @@ func checkCompactionMeasuresWholeRequest(t *testing.T) {
 			prev := requests[len(requests)-2]
 			ratio := float64(requestChars(prev)) / float64(requestChars(prev)/4)
 			fixed := float64(requestChars(req) - inputChars(req.Items))
-			want := int(math.Floor(float64(inputChars(req.Items))/(ratio*compactionHighWater)+fixed/ratio)) + 1
+			want := int(math.Floor(float64(inputChars(req.Items))/(ratio*0.5)+fixed/ratio)) + 1
 			if req.NeedsWindow != want {
 				t.Fatalf("needs window %d, want %d", req.NeedsWindow, want)
 			}
-			if itemsOnly := int(math.Floor(float64(inputChars(req.Items))/(ratio*compactionHighWater))) + 1; req.NeedsWindow <= itemsOnly {
+			if itemsOnly := int(math.Floor(float64(inputChars(req.Items))/(ratio*0.5))) + 1; req.NeedsWindow <= itemsOnly {
 				t.Fatalf("needs window %d counts no fixed prompt (items only %d)", req.NeedsWindow, itemsOnly)
 			}
 			r = response(call("submit", `{"summary":"done","tests_run":[]}`))
@@ -221,14 +274,17 @@ func checkCompactionFailsWhenProtectedOrUnchanged(t *testing.T) {
 
 func checkCompactionFitsTargetWindow(t *testing.T) {
 	t.Parallel()
-	t.Run("refusal compacts for that window", checkRefusalCompacts)
+	for _, percent := range []int{50, 80} {
+		t.Run(fmt.Sprintf("refusal compacts at %d percent", percent), func(t *testing.T) { checkRefusalCompacts(t, percent) })
+	}
 	t.Run("folded checkpoint matches the note", checkNoteCheckpointFolded)
 	t.Run("small refusal then a large target stops compacting", checkRefusalThenLargeTarget)
 	t.Run("same window again fails", checkSameWindowFails)
 }
 
-func checkRefusalCompacts(t *testing.T) {
+func checkRefusalCompacts(t *testing.T, percent int) {
 	s, _ := compactionSpec(t, 500000, 700000)
+	s.Limits.CompactionPercent = percent
 	normal, deltas := 0, 0
 	var notes []map[string]any
 	var sent []codex.Request
@@ -267,7 +323,7 @@ func checkRefusalCompacts(t *testing.T) {
 		t.Fatalf("note = %+v", note)
 	}
 	base := itemWindow(sent[0], 300000, 2.4)
-	if note["start_tokens"] != float64(int(float64(base)*compactionHighWater)) {
+	if note["start_tokens"] != float64(int(float64(base)*float64(percent)/100)) {
 		t.Fatalf("start_tokens = %v, base %d", note["start_tokens"], base)
 	}
 	assertNoteCheckpoint(t, note, r.Conversation.Items)

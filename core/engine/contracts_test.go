@@ -323,6 +323,45 @@ func TestSettingsReload(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"SettingsReloadNextRun", caseSettingsReloadNextRun},
+		{"SettingsReloadCompactionSnapshot", func(t *testing.T) {
+			f := newFixture(t, oneTask(), nil)
+			a := f.e.newAttempt(f.task("t1"), nil)
+			a.worktree = f.dir
+			a.packet.TaskID = "t1"
+			opened := f.e.agentSpec(f.ctx, a, "implementer")
+			next := f.e.settings()
+			next.Limits.CompactionPercent = 80
+			useSettings(f, next)
+			f.e.reloadSettings(f.ctx)
+			later := f.e.agentSpec(f.ctx, a, "implementer")
+			lane := f.e.laneSpec(f.ctx, a, &laneState{index: 1}, []agent.Lane{{Paths: []string{"t1.txt"}}}, f.e.settings())
+			if opened.Limits.CompactionPercent != 50 || later.Limits.CompactionPercent != 80 || lane.Limits.CompactionPercent != 80 {
+				t.Fatal(opened.Limits, later.Limits, lane.Limits)
+			}
+			var needs []int
+			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				needs = append(needs, req.NeedsWindow)
+				return response(toolCall("submit", map[string]any{"summary": "done", "tests_run": []string{}})), nil
+			})
+			for _, spec := range []agent.Spec{opened, later, lane} {
+				spec.Provider, spec.Sink, spec.CheckSubmit, spec.CheckAdjacent = f.provider, nil, nil, nil
+				spec.Prior = &agent.Conversation{CharsPerToken: 4, Items: []codex.Item{{Kind: "message", Role: "user", Text: "ID: t1\n"}, {Kind: "message", Role: "assistant", Text: strings.Repeat("x", 100000)}}}
+				if result, err := agent.Run(f.ctx, spec); err != nil || result.Kind != "submit" {
+					t.Fatal(result.Kind, err)
+				}
+			}
+			if len(needs) != 3 || needs[1] >= needs[0] || needs[2] >= needs[0] {
+				t.Fatalf("run and lane requirements: %v", needs)
+			}
+			for _, percent := range []int{49, 96} {
+				next.Limits.CompactionPercent = percent
+				useSettings(f, next)
+				f.e.reloadSettings(f.ctx)
+				if f.e.settings().Limits.CompactionPercent != 80 {
+					t.Fatal("invalid reload replaced active percent", percent)
+				}
+			}
+		}},
 		{"SettingsReloadRejected", caseSettingsReloadRejected},
 	})
 }

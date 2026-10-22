@@ -6,21 +6,34 @@ import (
 	"os"
 )
 
-func SaveLimits(path string, maxParallel int) error {
+func SaveLimits(path string, maxParallel, compactionPercent int) error {
 	if maxParallel < 1 || maxParallel > 16 {
 		return fmt.Errorf("max_parallel_tasks must be an integer from 1 to 16")
 	}
-	return saveKey(path, "limits", "max_parallel_tasks", json.RawMessage(fmt.Sprint(maxParallel)))
+	if err := validateCompactionPercent(compactionPercent); err != nil {
+		return err
+	}
+	return saveKeys(path, "limits", map[string]json.RawMessage{
+		"max_parallel_tasks": json.RawMessage(fmt.Sprint(maxParallel)),
+		"compaction_percent": json.RawMessage(fmt.Sprint(compactionPercent)),
+	})
+}
+
+func validateCompactionPercent(percent int) error {
+	if percent < 50 || percent > 95 {
+		return fmt.Errorf("limits.compaction_percent must be an integer from 50 to 95")
+	}
+	return nil
 }
 
 func SaveCache(path, ttl string) error {
 	if ttl != "5m" && ttl != "1h" {
 		return fmt.Errorf("claude_ttl must be 5m or 1h")
 	}
-	return saveKey(path, "cache", "claude_ttl", json.RawMessage(fmt.Sprintf("%q", ttl)))
+	return saveKeys(path, "cache", map[string]json.RawMessage{"claude_ttl": json.RawMessage(fmt.Sprintf("%q", ttl))})
 }
 
-func saveKey(path, object, key string, value json.RawMessage) error {
+func saveKeys(path, object string, changes map[string]json.RawMessage) error {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()
 	data, err := os.ReadFile(path)
@@ -43,7 +56,9 @@ func saveKey(path, object, key string, value json.RawMessage) error {
 			return fmt.Errorf("%s must be an object", object)
 		}
 	}
-	values[key] = value
+	for key, value := range changes {
+		values[key] = value
+	}
 	fields[object] = rawConfig(values)
 	_, err = writeConfig(path, rawConfig(fields))
 	return err
