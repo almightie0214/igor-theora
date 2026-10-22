@@ -144,6 +144,7 @@ type Limits struct {
 	SharedPaths                                 []string
 	MaxParallelTasks, MaxAttempts, MaxFixRounds int
 	MaxTotalTokens, NoProgressWindow            int
+	CompactionPercent                           int
 	MaxRunDuration, RunTimeout                  time.Duration
 	ProviderBackoffInitial, ProviderBackoffMax  time.Duration
 }
@@ -310,6 +311,9 @@ func validateDeps(deps Deps) error {
 }
 
 func validateLimits(l Limits) error {
+	if l.CompactionPercent < 50 || l.CompactionPercent > 95 {
+		return fmt.Errorf("engine CompactionPercent must be from 50 to 95")
+	}
 	settings := []struct {
 		name  string
 		value int64

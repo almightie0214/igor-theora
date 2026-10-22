@@ -63,7 +63,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 사용자 변경을 초기 commit에 섞지 않도록 `.gitignore`·`theora.gate.json`에 추적 변경 또는 새 staged 파일이 있으면 파일·설정 생성 전에 exit 2다. 추적되지 않은 기존 파일은 허용한다. `.theora/tmp`의 임시 index에 head tree(없으면 empty)를 읽고 대상 파일만 더하여 `commit-tree`로 만든다. 메시지는 `Theora project add`, identity는 `Theora <theora@local>`, 게시 명령은 `update-ref --no-deref refs/heads/<branch> <new> <old>` CAS다. 거부되면 exit 1이다. 게시 뒤 그 브랜치가 checkout돼 있으면 대상 파일의 index 항목만 `reset -q -- <files>`로 맞춘다. 다른 stage·작업 변경은 유지한다. unborn이면 `.gitignore`를 고치지 않아도 첫 commit을 만들며, 기존 head에 쓸 파일이 없으면 `commit: none`이다.
 
-**원격이 있는 프로젝트는 add가 끝나면 원격 브랜치가 add의 commit을 담는다.** add가 commit을 만들 때(`commit: none`이 아닐 때) 로컬 branch head가 원격 추적 head와 같아야 한다. 원격 유무는 설정이 아니라 그 branch의 remote 설정(`branch.<b>.remote`)으로 보고, 이미 있던 저장소는 비교 전에 그 branch를 `fetch`한다. 방금 clone한 저장소는 받아 오지 않으며, 로컬이 unborn이고 추적 ref가 없는 것도 같은 상태로 본다. 다르면 아무것도 쓰지 않고 exit 2다("원격과 맞춘 뒤 다시 실행"). 같으면 위 commit을 `PushCommit`으로 non-force 게시하고, 성공한 뒤에 로컬 CAS와 index 맞추기를 한다. 게시가 거부되면 exit 1이며 설정·목록은 쓰지 않는다. 빈 원격이면 이 게시가 원격 branch를 처음 만들고 따로 upstream을 설정하지 않는다. 쓸 파일이 없으면 게시도 없으므로 비교·fetch·push를 하지 않고, 로컬이 뒤처져 있어도 목록에 오른다. 원격이 없으면 로컬 CAS만 한다.
+**원격이 있는 프로젝트는 add가 끝나면 원격 브랜치가 add의 commit을 담는다.** add가 commit을 만들 때(`commit: none`이 아닐 때) 로컬 branch head가 원격 추적 head와 같아야 한다. 원격 유무는 설정이 아니라 그 branch의 remote 설정(`branch.<b>.remote`)으로 보고, 이미 있던 저장소는 비교 전에 그 원격의 설정된 refspec으로 `fetch`한다. 아직 없는 원격 branch를 이름으로 요청하지 않으므로 빈 원격도 fetch를 마친 뒤 추적 ref 없음으로 비교한다. 방금 clone한 저장소는 받아 오지 않으며, 로컬이 unborn이고 추적 ref가 없는 것도 같은 상태로 본다. 다르면 아무것도 쓰지 않고 exit 2다("원격과 맞춘 뒤 다시 실행"). 같으면 위 commit을 `PushCommit`으로 non-force 게시하고, 성공한 뒤에 로컬 CAS와 index 맞추기를 한다. 게시가 거부되면 exit 1이며 설정·목록은 쓰지 않는다. 빈 원격이면 이 게시가 원격 branch를 처음 만들고 따로 upstream을 설정하지 않는다. 쓸 파일이 없으면 게시도 없으므로 비교·fetch·push를 하지 않고, 로컬이 뒤처져 있어도 목록에 오른다. 원격이 없으면 로컬 CAS만 한다.
 
 설정은 없을 때만 기본값에 `branch`·`role_contracts = DefaultRoles`·`harness_contract = DefaultHarness`를 써서 만든다 ([§11](11-config.md)). 프로젝트 경로는 설정 파일에 쓰지 않으며 그 위치가 정본이다. 등록 끝에 프로젝트 DB(`.theora/data/core.sqlite3`)를 열어 만들고 migration을 마치며, DB를 만들지 못하면 목록은 바뀌지 않고 exit 1이다. 목록 잠금 경합·홈 조회·쓰기 실패는 WARN만 내고 add는 성공한다. 등록을 마친 프로젝트는 엔진을 한 번 띄우지 않고도 콘솔에서 읽힌다.
 
@@ -91,7 +91,7 @@ add 요약은 쓴 파일 `+`, 둔 파일 `· … (kept)`, `gate: 초안|없음`,
 
 `deps`는 같은 Goal의 Task id 또는 등록된 다른 Goal의 `<goal>/<task>`다. 같은 Goal을 긴 표기로 쓰는 것은 `deps_format`으로 거부한다. 교차 선행이 없거나 예약 Goal을 가리키면 `missing_dependency`로 exit 2이며 부분 등록은 없다. 닫힌 Task를 선행으로 등록할 수 있지만 그 Task가 done이 되기 전까지 기다린다. 의존의 실행 의미는 §4다.
 
-`touches`는 필수 1–50개 상대 경로 접두, `allowed`는 선택 최대 100개다. 절대 경로·`..` 경로 요소는 허용하지 않는다. 비어 있지 않은 allowed는 모든 touches를 포함해야 하며 위반은 `touches_outside_allowed`다. 빈 allowed는 spec 산문으로 허용 범위를 판정한다. `brief`는 선택 object 또는 null이고, object면 why·what·how 셋 모두 1–400 rune·줄바꿈 없음이며 다른 키는 거부한다. 인라인 Markdown은 허용한다.
+`touches`는 필수 1–50개 상대 경로(파일·디렉터리), `allowed`는 이름 접두인 권한 목록으로 선택 최대 100개다. touches는 경로 포함으로 잠그고 allowed는 파일 묶음을 이름 접두로 허용한다 (§4). 절대 경로·`..` 경로 요소는 허용하지 않는다. 비어 있지 않은 allowed는 모든 touches를 포함해야 하며 위반은 `touches_outside_allowed`다. 빈 allowed는 spec 산문으로 허용 범위를 판정한다. `brief`는 선택 object 또는 null이고, object면 why·what·how 셋 모두 1–400 rune·줄바꿈 없음이며 다른 키는 거부한다. 인라인 Markdown은 허용한다.
 
 Task 둘 이상이고 `goal-review`가 없으면 마지막 리뷰 Task와 다른 모든 Task에 대한 의존을 덧붙인다 (§4). 등록은 store 트랜잭션 하나라 id 중복·검증 실패 때 일부만 남지 않는다. 성공 후 대상 엔진을 깨운다 (`core/store/tasks.go`, `core/graph/goal_review.go`, `cmd/theora/tasks.go`).
 

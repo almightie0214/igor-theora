@@ -131,6 +131,14 @@ func setGoalFindings(f *fixture) {
 	})
 }
 
+func goalFileFindings(files ...string) codex.Response {
+	findings := make([]agent.Finding, 0, len(files))
+	for _, file := range files {
+		findings = append(findings, agent.Finding{Severity: "blocking", File: file, Summary: "Check behavior", Reason: "Needs evidence", Rule: "DESIGN §14 requires evidence"})
+	}
+	return response(toolCall("submit_review", agent.Review{Verdict: "changes_requested", Findings: findings, Summary: "Requires correction", Prior: []agent.PriorFinding{}}))
+}
+
 func currentRoundHasFindings(req codex.Request) bool {
 	for i := len(req.Items) - 1; i >= 0; i-- {
 		item := req.Items[i]
@@ -141,10 +149,12 @@ func currentRoundHasFindings(req codex.Request) bool {
 	return false
 }
 
-func goalFixedSubmit(body string, roundOne bool) codex.Response {
+func goalFixedSubmit(body string, roundOne bool, extra ...int) codex.Response {
 	dispositions := []agent.Disposition{}
 	if roundOne {
-		dispositions = append(dispositions, agent.Disposition{Finding: 1, Action: "fixed", Reason: "Corrected Goal interaction", Cause: "Task interaction assumption was wrong at shared source; corrected there with no other instances"})
+		for _, index := range append([]int{1}, extra...) {
+			dispositions = append(dispositions, agent.Disposition{Finding: index, Action: "fixed", Reason: "Corrected Goal interaction", Cause: "Task interaction assumption was wrong at shared source; corrected there with no other instances"})
+		}
 	}
 	return response(toolCall("write_file", map[string]any{"path": "t1.txt", "content": body}), toolCall("submit", map[string]any{"summary": "Correct Goal interaction", "tests_run": []string{"fixture gate"}, "dispositions": dispositions}))
 }

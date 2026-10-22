@@ -2,6 +2,26 @@ import assert from 'node:assert/strict';
 import {body,requests,E} from './console_dom_fixture.mjs';
 
 {
+ const original=globalThis.fetch,calls=[],replies=[],control={contract:1,available:true,generation:10};
+ const ui=E.create({paint(){}}),task={project:'A',goal:'g',id:'t',execution_control:control};
+ globalThis.fetch=async(path,options)=>{calls.push({path,body:JSON.parse(options.body)});return new Promise(resolve=>replies.push(resolve));};
+ const reply=(generation)=>replies.at(-1)({ok:true,status:200,json:async()=>({project:'A',accepted:true,generation,control:{...control,generation}})});
+ try {
+  const start=ui.command(task,'start'),goals=['b','a'],priority=ui.priority('A',goals,control);goals.reverse();
+  const duplicate=await ui.priority('A',[],control);assert.equal(duplicate.sent,false);
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(calls.length,1);assert.equal(calls[0].path,'/execution?project=A');
+  reply(11);await start;await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls[1],{path:'/execution/priority?project=A',body:{project:'A',goals:['b','a'],expected_generation:11}});
+  const stop=ui.command({...task,id:'other'},'stop');await new Promise(resolve=>setImmediate(resolve));assert.equal(calls.length,2);
+  reply(12);await priority;await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls[2].body.expected_generation,12);assert.equal(calls[2].body.action,'stop');reply(13);await stop;
+  const clear=ui.priority('A',[],control);await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(calls[3].body.goals,[]);
+  reply(14);await clear;
+ } finally {globalThis.fetch=original;}
+ console.log('PASS priority requests share the execution queue: start → priority → stop use reply generations, fixed Goal order, duplicate priority held, empty list accepted');
+}
+
+{
  const original=globalThis.fetch, calls=[], applied=[], replies=[];
  const control={contract:1,available:true,generation:1};
  const row=generation=>({generation});

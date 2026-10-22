@@ -1,5 +1,6 @@
 // Touch swipes must scroll, so only the order handle starts a touch reorder (§18.9).
 const dragKinds=[
+ {handle:'[data-priority-goal]',touch:'[data-priority-goal] .order-handle',skip:'a,input,label',item:'[data-priority-item]',list:'.priority-list',drop:priorityDropped},
  {handle:'tr[data-role-row]',touch:'tr[data-role-row] .order-handle',skip:'button,a,input,label,.model-menu,.effort-control',item:'tr[data-role-row]',list:'tbody[data-role]',drop:roleDropped},
  {handle:'.provider-table tr[data-account]',touch:'.provider-table tr[data-account] .order-handle',skip:'button,a,input,label',item:'tr[data-account]',list:'tbody',drop:accountDropped},
 ];
@@ -11,6 +12,7 @@ document.addEventListener('pointerdown',event=>{
  const line=event.target.closest(touch?kind.touch:kind.handle), entry=line.closest(kind.item), list=entry.closest(kind.list);
  if(entry.matches('tr[data-account]') && !accountOrderable(entry.closest('table')))return;
  if(entry.matches('tr[data-role-row]') && !roleOrderable())return;
+ if(entry.matches('[data-priority-goal]') && !priorityOrderable(list))return;
  dragPointer={kind,id:event.pointerId,line,entry,list,x:event.clientX,y:event.clientY,order:[...list.querySelectorAll(kind.item)]};
 });
 document.addEventListener('pointermove',event=>{
@@ -41,7 +43,7 @@ function dragGhost(entry) {
  return table;
 }
 function moveDragPlaceholder(d,x,y) {
- const list=d.list, rect=list.getBoundingClientRect(), row=d.entry.matches('tr[data-account],tr[data-role-row]');
+ const list=d.list, rect=list.getBoundingClientRect(), row=d.entry.matches('tr[data-account],tr[data-role-row],[data-priority-goal]');
  if(row)d.valid=false;
  if(x<rect.left || x>rect.right || y<rect.top || y>rect.bottom)return;
  const items=[...list.querySelectorAll(d.kind.item)], others=items.filter(item=>item!==d.entry);

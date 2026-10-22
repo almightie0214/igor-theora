@@ -397,7 +397,7 @@ func engineLimits(c config.Config) engine.Limits {
 	return engine.Limits{
 		SharedPaths:      l.SharedPaths,
 		MaxParallelTasks: l.MaxParallelTasks, MaxAttempts: l.MaxAttempts, MaxFixRounds: l.MaxFixRounds,
-		MaxTotalTokens: l.MaxTotalTokens, NoProgressWindow: l.NoProgressWindow,
+		MaxTotalTokens: l.MaxTotalTokens, NoProgressWindow: l.NoProgressWindow, CompactionPercent: l.CompactionPercent,
 		MaxRunDuration: time.Duration(l.MaxRunDuration), RunTimeout: time.Duration(c.Tools.RunTimeout),
 		ProviderBackoffInitial: time.Duration(l.ProviderBackoffInitial), ProviderBackoffMax: time.Duration(l.ProviderBackoffMax),
 	}

@@ -40,12 +40,14 @@ export function create({paint}) {
   const source=t.project, control=t.execution_control, k=key(t);
   let outcome;
   try {
-   const response=await fetch('/execution?project='+encodeURIComponent(source),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:source,scope:scope(t),action,target:scope(t)==='project'?'':scope(t)==='goal'?t.goal:t.goal+'/'+t.id,expected_generation:generations.get(source),...(action==='auto'?{enabled:!control.auto_start}:{})})});
+   const priority=scope(t)==='priority';
+   const body=priority?{project:source,goals:t.goals,expected_generation:generations.get(source)}:{project:source,scope:scope(t),action,target:scope(t)==='project'?'':scope(t)==='goal'?t.goal:t.goal+'/'+t.id,expected_generation:generations.get(source),...(action==='auto'?{enabled:!control.auto_start}:{})};
+   const response=await fetch('/execution'+(priority?'/priority':'')+'?project='+encodeURIComponent(source),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    outcome=reply(source,response,await response.json());
   } catch(error) {outcome={error};}
   // A lost, foreign or unreadable reply leaves the intent unknown: never a refusal, never a success.
   const result={sent:true,accepted:outcome.accepted??null,generation:outcome.generation??null,error:outcome.error??null};
-  if(result.accepted===true && Number.isSafeInteger(result.generation))entry.reply=result.generation;
+  if(scope(t)!=='priority' && result.accepted===true && Number.isSafeInteger(result.generation))entry.reply=result.generation;
   else pending.delete(k);
   if(result.error)errors.set(k,result.error.message);
   paint();
@@ -98,5 +100,6 @@ export function create({paint}) {
    if(released)paint();
   }
  }
- return {accept,observe,decorate,command,commandGroup};
+ const priority=(project,goals,control)=>command({project,goals:[...goals],execution_scope:'priority',execution_control:control},'priority');
+ return {accept,observe,decorate,command,commandGroup,priority};
 }

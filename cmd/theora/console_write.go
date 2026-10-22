@@ -75,7 +75,7 @@ func newConsoleControl(ctx context.Context, home, wake string, signals *consoleS
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/path", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/execution/priority", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/path", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -127,6 +127,10 @@ func consoleWriteFetch(path string) bool {
 func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, target consoleTarget) {
 	if r.URL.Path == "/execution" {
 		c.executionWrite(w, r)
+		return
+	}
+	if r.URL.Path == "/execution/priority" {
+		c.priorityWrite(w, r)
 		return
 	}
 	if consoleWriteFetch(r.URL.Path) {
@@ -366,7 +370,8 @@ func (c *consoleControl) roles(ctx context.Context, data []byte, target consoleT
 
 func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
-		MaxParallel int `json:"max_parallel_tasks"`
+		MaxParallel       int `json:"max_parallel_tasks"`
+		CompactionPercent int `json:"compaction_percent"`
 	}
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
@@ -374,11 +379,14 @@ func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, 
 	if input.MaxParallel < 1 || input.MaxParallel > 16 {
 		return nil, 400, errors.New("max_parallel_tasks must be an integer from 1 to 16")
 	}
-	if err := config.SaveLimits(settingsPath(c.home), input.MaxParallel); err != nil {
+	if input.CompactionPercent < 50 || input.CompactionPercent > 95 {
+		return nil, 400, errors.New("compaction_percent must be an integer from 50 to 95")
+	}
+	if err := config.SaveLimits(settingsPath(c.home), input.MaxParallel, input.CompactionPercent); err != nil {
 		return nil, 500, err
 	}
 	c.wakeEngine(c.home, target.Wake)
-	return consoleRow{"max_parallel_tasks": input.MaxParallel}, 200, nil
+	return consoleRow{"max_parallel_tasks": input.MaxParallel, "compaction_percent": input.CompactionPercent}, 200, nil
 }
 
 // Only the Claude cache time is saved; the engine reads it on the next Claude request (§11.6).

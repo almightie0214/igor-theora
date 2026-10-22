@@ -476,7 +476,7 @@ func caseConsoleSharedSettingsWrite(t *testing.T) {
 		t.Fatal(settings)
 	}
 	for _, save := range []struct{ path, body string }{
-		{"/settings/limits", `{"max_parallel_tasks":4}`},
+		{"/settings/limits", `{"max_parallel_tasks":4,"compaction_percent":80}`},
 		{"/settings/cache", `{"claude_ttl":"1h"}`},
 	} {
 		if r := consolePost(h, save.path, save.body); r.Code != 200 {
@@ -564,6 +564,9 @@ func TestEngineParent(t *testing.T) {
 	t.Run("hostingGitCases", hostingGitCases)
 	t.Run("ExecutionColdStart", caseExecutionColdStart)
 	t.Run("ExecutionActivation", caseExecutionActivation)
+	t.Run("ReplacementStartup", caseReplacementStartup)
+	t.Run("ReplacementAdmission", caseReplacementAdmission)
+	t.Run("ReplacementWire", caseReplacementWire)
 	t.Run("RunParentRefusesSecondParent", caseRunParentRefusesSecondParent)
 	t.Run("ParentFailureWindowAndTaskSelection", caseParentFailureWindowAndTaskSelection)
 	t.Run("RunHarnessFile", caseRunHarnessFile)
@@ -637,6 +640,7 @@ func TestEngineWake(t *testing.T) {
 }
 
 func TestExecutionRequests(t *testing.T) {
+	t.Run("GoalPriority", caseExecutionPriorityRequests)
 	t.Run("ExecutionCommandScopes", caseExecutionCommandScopes)
 	t.Run("ExecutionRemovedCommands", caseExecutionRemovedCommands)
 	t.Run("ExecutionComparisonCommands", caseExecutionComparisonCommands)
@@ -752,6 +756,26 @@ func checkRetroDuplicateRows(t *testing.T, dir string, want map[string]string) {
 }
 
 func TestSettingsReload(t *testing.T) {
+	t.Run("CompactionPercent", func(t *testing.T) {
+		r, _ := settingsFile(t)
+		for _, tc := range []struct {
+			data string
+			want int
+		}{
+			{`{}`, 50}, {`{"limits":{"compaction_percent":80}}`, 80},
+			{`{"limits":{"compaction_percent":49}}`, 0}, {`{"limits":{"compaction_percent":96}}`, 0},
+		} {
+			putSettings(t, r, tc.data)
+			s, err := r.reload(context.Background())
+			if tc.want == 0 {
+				if err == nil || s != nil {
+					t.Fatal("invalid percent published", s, err)
+				}
+			} else if err != nil || s == nil || s.Limits.CompactionPercent != tc.want {
+				t.Fatal("percent not passed to engine", s, err)
+			}
+		}
+	})
 	t.Run("SettingsReloadFileVersions", caseSettingsReloadFileVersions)
 	t.Run("SettingsReloadInvalidJSON", caseSettingsReloadInvalidJSON)
 	t.Run("SettingsReloadSingleRead", caseSettingsReloadSingleRead)

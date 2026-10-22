@@ -25,7 +25,6 @@ func addGoalStoppedColumn(db *sql.DB) error {
 	return nil
 }
 
-// Changes admission of new work without touching Task state.
 func (s *Store) SetGoalStopped(ctx context.Context, goal string, stopped bool) (changed bool, err error) {
 	if strings.HasPrefix(goal, "theora-") && !strings.HasPrefix(goal, "theora-compare-") {
 		return false, ErrGoalUnknown
