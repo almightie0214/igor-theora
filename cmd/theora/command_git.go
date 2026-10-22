@@ -284,13 +284,16 @@ func projectCommitFiles(a arguments, plan projectPlan, head, remote string, run 
 	return commit[:12], nil
 }
 
-func projectCommit(a arguments, head string, files []string, remote string, run projectGit, publish func(string) error) (string, error) {
-	index, cleanup, err := projectIndex(a.project)
-	if err != nil {
-		return "", err
+func projectCommit(a arguments, head string, files []string, remote string, run projectGit, publish func(string) error) (commit string, err error) {
+	index, cleanup, indexErr := projectIndex(a.project)
+	if indexErr != nil {
+		return "", indexErr
 	}
+	// The temporary index is always removed; a cleanup failure must reach the
+	// caller on both the success and the failure path, so it is joined into the
+	// named result instead of a local variable.
 	defer func() { err = errors.Join(err, cleanup()) }()
-	commit, err := projectCommitTree(index, head, files, run)
+	commit, err = projectCommitTree(index, head, files, run)
 	if err != nil {
 		return "", err
 	}
@@ -304,7 +307,10 @@ func projectCommit(a arguments, head string, files []string, remote string, run 
 	if err := projectMoveBranch(run, index, a.branch, commit, head); err != nil {
 		return "", err
 	}
-	return commit, projectResetIndex(run, a.branch, files)
+	if err := projectResetIndex(run, a.branch, files); err != nil {
+		return "", err
+	}
+	return commit, nil
 }
 
 // projectIndex creates the temporary index the commit is built in, so the

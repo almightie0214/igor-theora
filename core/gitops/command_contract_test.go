@@ -52,6 +52,8 @@ func checkGitCauses(t *testing.T) {
 		{"fatal: could not read Username for 'https://host': terminal prompts disabled", "auth_failed"},
 		{"git@host: Permission denied (publickey).", "auth_failed"},
 		{"remote: Repository not found.\nfatal: repository 'https://host/r.git/' not found", "repository_not_found"},
+		{"fatal: repository 'https://host/r.git/' not found", "repository_not_found"},
+		{"fatal: repository '/srv/absent.git' does not exist", "repository_not_found"},
 		{"fatal: '/srv/absent.git' does not appear to be a git repository", "repository_not_found"},
 		{"fatal: unable to access 'https://host/r.git/': Failed to connect to host port 443: Connection refused", "network_unreachable"},
 		{"fatal: unable to access 'https://host/r.git/': Could not resolve host: host", "network_unreachable"},

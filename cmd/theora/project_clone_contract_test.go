@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,11 +31,19 @@ type projectStub struct {
 	empty     bool
 	pushIndex int
 	push      projectCall
+	cloneErr  error
+	cloned    []string
+	failPush  bool
 }
 
 // Clone writes the repository Git would have created, using the branch the
-// remote's default names. Neither the address nor Git's stderr is stored.
-func (f *projectStub) Clone(_ context.Context, _, target string) error {
+// remote's default names. Neither the address nor Git's stderr is stored; the
+// address is recorded only so a test can prove Git was called with it.
+func (f *projectStub) Clone(_ context.Context, address, target string) error {
+	f.cloned = append(f.cloned, address)
+	if f.cloneErr != nil {
+		return f.cloneErr
+	}
 	if err := os.MkdirAll(filepath.Join(target, ".git"), 0700); err != nil {
 		return err
 	}
@@ -51,7 +60,8 @@ func (f *projectStub) Remote(_ context.Context, _ string) (string, bool, error) 
 
 // TrackingHead reports the remote branch's head. An empty remote has no such
 // ref, so its head is empty; a fetched remote reports what the test set.
-func (f *projectStub) TrackingHead(_ context.Context, _, _ string) (string, error) {
+func (f *projectStub) TrackingHead(_ context.Context, remote, branch string) (string, error) {
+	f.calls = append(f.calls, projectCall{args: []string{"tracking", remote, branch}})
 	if f.empty {
 		return "", nil
 	}
@@ -70,8 +80,8 @@ func (f *projectStub) PushCommit(_ context.Context, remote, commit, branch strin
 	f.pushIndex = len(f.calls)
 	f.push = projectCall{args: []string{commit, branch}}
 	f.calls = append(f.calls, projectCall{args: []string{"push", remote, commit, branch}})
-	if f.fail == "push" {
-		return errors.New("injected Git failure")
+	if f.fail == "push" || f.failPush {
+		return stubGitFailure
 	}
 	return nil
 }
@@ -85,6 +95,10 @@ func (f *projectStub) pushed() (string, string, string) {
 	return "origin", f.push.args[0], f.push.args[1]
 }
 
+// stubGitFailure is the shape gitops reports a failed command in: the reason
+// name without the raw stderr. Tests assert on the reason, never on Git's text.
+var stubGitFailure = fmt.Errorf("git status: %w (cause: permission_denied)", errors.New("exit status 1"))
+
 // projectExitError is a Git command that failed with one exit status, so the
 // stub can model an unborn branch without running git.
 type projectExitError struct{ code int }
@@ -95,7 +109,7 @@ func (e projectExitError) ExitCode() int { return e.code }
 func (f *projectStub) LocalIndex(_ context.Context, index string, args ...string) (string, error) {
 	f.calls = append(f.calls, projectCall{index, append([]string(nil), args...)})
 	if args[0] == f.fail {
-		return "", errors.New("injected Git failure")
+		return "", stubGitFailure
 	}
 	switch args[0] {
 	case "status":
@@ -182,10 +196,10 @@ func existingRepo(t *testing.T, dir string) {
 	writeTestFile(t, filepath.Join(dir, "theora.gate.json"), "{\"commands\":[]}\n")
 }
 
-// syncedRepo writes a repository on main that still lacks .gitignore, so the add
-// has one file to write and must compare the local head with its remote first.
+// syncedRepo is a repository on main with a gate file but neither settings nor
+// .gitignore, so an add there has one file to write and must compare the local
+// head with its remote before writing anything.
 func syncedRepo(t *testing.T, dir string) {
-	configProject(t, dir)
 	writeTestFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
 	writeTestFile(t, filepath.Join(dir, "theora.gate.json"), "{\"commands\":[]}\n")
 }
@@ -204,6 +218,10 @@ func caseProjectClone(t *testing.T) {
 	// The clone supplied the default branch, so the settings name it.
 	if branch, err := readProjectBranch(dir); err != nil || branch != "main" {
 		t.Fatal("clone did not store the default branch", branch, err)
+	}
+	// Git was called once, with the address the user gave.
+	if !slices.Equal(stub.cloned, []string{"https://host/r.git"}) {
+		t.Fatal("clone did not receive the address", stub.cloned)
 	}
 	registry, readErr := projectRegistryRead()
 	if readErr != nil || len(registry.Projects) != 1 || registry.Projects[0].Path != dir {
@@ -266,24 +284,96 @@ func caseProjectCloneRefusals(t *testing.T) {
 	if slices.ContainsFunc(stub.calls, func(c projectCall) bool { return c.args[0] == "clone" }) {
 		t.Fatal("occupied directory was offered to Git", stub.calls)
 	}
-	// A directory that already holds a repository is refused the same way.
+	if len(stub.cloned) != 0 {
+		t.Fatal("occupied directory reached the clone boundary", stub.cloned)
+	}
+	// A directory that already holds a repository is refused the same way, and
+	// its repository is left exactly as it was.
 	repoDir := t.TempDir()
 	existingRepo(t, repoDir)
-	code, err, out = addWith(t, arguments{project: repoDir, clone: "https://host/r.git"}, repoDir, &projectStub{})
+	repoStub := &projectStub{}
+	code, err, out = addWith(t, arguments{project: repoDir, clone: "https://host/r.git"}, repoDir, repoStub)
 	refusedAdd(t, 2, code, err, out)
+	if len(repoStub.cloned) != 0 {
+		t.Fatal("an existing repository reached the clone boundary", repoStub.cloned)
+	}
+	if readFileString(t, filepath.Join(repoDir, ".gitignore")) != ".theora/\n" {
+		t.Fatal("refusal rewrote the existing repository")
+	}
+	if registry, _ := projectRegistryRead(); len(registry.Projects) != 0 {
+		t.Fatal("refused repository reached the list", registry)
+	}
 }
 
-// caseProjectCloneFailure keeps the fetched directory and reports it when the
-// steps after a clone fail, so the user never loses what Git downloaded.
+// caseProjectCloneFailure keeps the fetched directory and names it when a step
+// after a successful clone fails, so the user never loses what Git downloaded.
 func caseProjectCloneFailure(t *testing.T) {
 	projectHome(t)
 	dir := filepath.Join(t.TempDir(), "fresh")
-	code, err, out := addWith(t, arguments{project: dir, clone: "https://host/r.git"}, dir, &projectStub{fail: "status"})
-	if code == 0 || err == nil {
-		t.Fatal("a failing step after the clone was accepted", code, err, out)
+	// The clone succeeds; the publication of the commit is refused afterwards.
+	stub := &projectStub{remote: "origin"}
+	target := projectStubInspect(t, dir, stub)
+	inspect := func(ctx context.Context, path string) (projectRepository, string, []error) {
+		if _, statErr := os.Stat(path); statErr != nil {
+			return nil, "main", nil
+		}
+		return target(ctx, path)
+	}
+	var out bytes.Buffer
+	stub.failPush = true
+	code, err := projectAddWithGit(contractContext(t), arguments{project: dir, clone: "https://host/r.git"}, dir, &out, inspect, stubBoundary(stub))
+	if code != 1 || err == nil {
+		t.Fatal("a refused publication after a clone was accepted", code, err, out.String())
 	}
 	if _, statErr := os.Stat(dir); statErr != nil {
 		t.Fatal("a failed add removed the cloned directory", statErr)
+	}
+	if registry, _ := projectRegistryRead(); len(registry.Projects) != 0 {
+		t.Fatal("failed clone reached the list", registry)
+	}
+	// The kept directory is named, and neither the address nor Git's own stderr
+	// is repeated.
+	if !strings.Contains(out.String(), dir) {
+		t.Fatal("failed clone did not name the kept directory", out.String())
+	}
+	if strings.Contains(out.String(), "https://host/r.git") || strings.Contains(out.String(), "fatal:") {
+		t.Fatal("failure output repeated the address or Git's stderr", out.String())
+	}
+}
+
+// caseProjectCloneEmptyDirectory clones into a directory that already exists and
+// is empty, which Git can fill.
+func caseProjectCloneEmptyDirectory(t *testing.T) {
+	projectHome(t)
+	dir := t.TempDir()
+	stub := &projectStub{}
+	code, err, out := addWith(t, arguments{project: dir, clone: "https://host/r.git"}, dir, stub)
+	passedAdd(t, code, err, out)
+	if !slices.Equal(stub.cloned, []string{"https://host/r.git"}) {
+		t.Fatal("empty directory was not offered to the clone", stub.cloned)
+	}
+	if branch, err := readProjectBranch(dir); err != nil || branch != "main" {
+		t.Fatal("empty-directory clone did not store the default branch", branch, err)
+	}
+	if registry, _ := projectRegistryRead(); len(registry.Projects) != 1 || registry.Projects[0].Path != dir {
+		t.Fatal("empty-directory clone did not reach the list", registry)
+	}
+}
+
+// caseProjectCloneRefused keeps nothing behind when the clone itself fails: no
+// directory, no settings and no list entry.
+func caseProjectCloneRefused(t *testing.T) {
+	projectHome(t)
+	dir := filepath.Join(t.TempDir(), "fresh")
+	stub := &projectStub{cloneErr: fmt.Errorf("git clone: %w (cause: repository_not_found)", errors.New("exit status 128"))}
+	code, err, out := addWith(t, arguments{project: dir, clone: "https://host/r.git"}, dir, stub)
+	if code != 1 || err == nil {
+		t.Fatal("a failed clone was accepted", code, err, out)
+	}
+	// The cause name reaches the user; the address and Git's raw stderr do not.
+	if !strings.Contains(err.Error(), "repository_not_found") || strings.Contains(err.Error(), "fatal:") ||
+		strings.Contains(err.Error(), "https://host/r.git") {
+		t.Fatal("clone failure did not name its cause", err)
 	}
 	if registry, _ := projectRegistryRead(); len(registry.Projects) != 0 {
 		t.Fatal("failed clone reached the list", registry)
@@ -333,8 +423,26 @@ func caseProjectRemoteSync(t *testing.T) {
 	if !slices.ContainsFunc(stub.calls, func(c projectCall) bool { return c.args[0] == "fetch" }) {
 		t.Fatal("existing remote was not fetched before the comparison", stub.calls)
 	}
+	// The fetch happens before the tracking head is read, so the comparison sees
+	// what the remote has now rather than what the last clone left.
+	fetch := slices.IndexFunc(stub.calls, func(c projectCall) bool { return c.args[0] == "fetch" })
+	tracking := slices.IndexFunc(stub.calls, func(c projectCall) bool { return c.args[0] == "tracking" })
+	if tracking < 0 || tracking < fetch {
+		t.Fatal("the tracking head was read before the fetch", stub.calls)
+	}
 	if slices.ContainsFunc(stub.calls, func(c projectCall) bool { return c.args[0] == "push" }) {
 		t.Fatal("diverged heads were published", stub.calls)
+	}
+	// Nothing is written when the heads differ: no target file, no commit, no
+	// settings and no list entry.
+	if _, statErr := os.Stat(filepath.Join(dir, ".gitignore")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatal("a refused comparison wrote a target file", statErr)
+	}
+	if _, statErr := os.Stat(projectConfigPath(dir)); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatal("a refused comparison wrote settings", statErr)
+	}
+	if registry, _ := projectRegistryRead(); len(registry.Projects) != 0 {
+		t.Fatal("a refused comparison reached the list", registry)
 	}
 }
 
@@ -354,7 +462,16 @@ func caseProjectRemotePublish(t *testing.T) {
 	if remote, commit, branch := stub.pushed(); remote != "origin" || branch != "main" || commit == "" {
 		t.Fatal("the push did not name the branch and commit", remote, commit, branch)
 	}
-	// A refused push leaves the local branch unmoved and no list entry.
+	// The published commit is built on the head the comparison accepted.
+	if !slices.ContainsFunc(stub.calls, func(c projectCall) bool {
+		return c.args[0] == "-c" && slices.Contains(c.args, "commit-tree") &&
+			slices.Contains(c.args, "-p") && slices.Contains(c.args, strings.Repeat("a", 40))
+	}) {
+		t.Fatal("the commit's parent was not the compared head", stub.calls)
+	}
+	// A refused push writes no settings, moves no local ref and leaves no list
+	// entry. This repository starts without settings, so a pre-push settings
+	// write would show up as a new file.
 	projectHome(t)
 	refused := t.TempDir()
 	syncedRepo(t, refused)
@@ -363,6 +480,9 @@ func caseProjectRemotePublish(t *testing.T) {
 	refusedAdd(t, 1, code, err, out)
 	if slices.ContainsFunc(refusedStub.calls, func(c projectCall) bool { return c.args[0] == "update-ref" }) {
 		t.Fatal("a refused push still moved the local ref", refusedStub.calls)
+	}
+	if _, statErr := os.Stat(projectConfigPath(refused)); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatal("a refused push wrote settings", statErr)
 	}
 	if registry, _ := projectRegistryRead(); len(registry.Projects) != 0 {
 		t.Fatal("a refused push reached the list", registry)

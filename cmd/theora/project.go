@@ -303,11 +303,18 @@ func projectAddWithGit(ctx context.Context, a arguments, cwd string, out io.Writ
 // missing pieces, the publication of the commit, settings and the database. It
 // rewrites a.project to the directory's physical path once it exists. The list
 // is the caller's.
-func projectInstall(ctx context.Context, a *arguments, cwd string, out io.Writer, inspect projectInspect, clone projectCloneBoundary) (int, error) {
+func projectInstall(ctx context.Context, a *arguments, cwd string, out io.Writer, inspect projectInspect, clone projectCloneBoundary) (code int, err error) {
 	target, code, err := projectTargetFor(ctx, a, out, inspect, clone)
 	if err != nil {
 		return code, err
 	}
+	// A directory this procedure fetched stays, even when a later step fails:
+	// the user must be told where it is. The failure's own exit code stands.
+	defer func() {
+		if err != nil && target.cloned {
+			fmt.Fprintf(out, "받아 온 디렉터리를 그대로 둔다: %s\n", a.project)
+		}
+	}()
 	run := func(index string, args ...string) (string, error) { return target.repo.LocalIndex(ctx, index, args...) }
 	a.branch = target.branch
 	head, err := projectHead(run, a.branch)

@@ -64,6 +64,8 @@ func TestProjectAdd(t *testing.T) {
 	t.Run("clone", caseProjectClone)
 	t.Run("clone-default-branch", caseProjectCloneDefaultBranch)
 	t.Run("clone-refusals", caseProjectCloneRefusals)
+	t.Run("clone-refused", caseProjectCloneRefused)
+	t.Run("clone-empty-directory", caseProjectCloneEmptyDirectory)
 	t.Run("clone-failure", caseProjectCloneFailure)
 	t.Run("path-clone", caseProjectPathClone)
 	t.Run("remote-sync", caseProjectRemoteSync)
@@ -387,7 +389,7 @@ func caseConsoleProjectAddMode(t *testing.T, mode string) {
 		t.Fatal(r.Code, r.Body)
 	}
 	if want != 200 {
-		text := map[string]string{"inspect-error": "invalid repository path too long 프로젝트 검증 실패", "cas-error": "injected Git failure", "duplicate": "이미 추가된 프로젝트", "branch-key": "unknown field"}[mode]
+		text := map[string]string{"inspect-error": "invalid repository path too long 프로젝트 검증 실패", "cas-error": "cause: permission_denied", "duplicate": "이미 추가된 프로젝트", "branch-key": "unknown field"}[mode]
 		if !strings.Contains(result["error"], text) || !strings.Contains(result["error"], strings.ReplaceAll(output, "\n", " ")) {
 			t.Fatal("lost add failure output", r.Body)
 		}

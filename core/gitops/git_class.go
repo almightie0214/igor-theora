@@ -254,10 +254,20 @@ func authDiagnostic(diag string) bool {
 		strings.Contains(diag, "terminal prompts disabled")
 }
 
-// absentRepositoryDiagnostic matches a remote address that names no repository.
+// absentRepositoryDiagnostic matches an address that names no repository. Git
+// puts the address between the fixed words, as in "repository '<address>' does
+// not exist" or "repository '<address>' not found", so the match is the word
+// repository together with one of those endings rather than a whole sentence.
+// The classification keeps only the reason name, never the address.
 func absentRepositoryDiagnostic(diag string) bool {
 	lower := strings.ToLower(diag)
-	return strings.Contains(lower, "repository not found") || strings.Contains(lower, "does not appear to be a git repository")
+	if strings.Contains(lower, "does not appear to be a git repository") {
+		return true
+	}
+	if !strings.Contains(lower, "repository") {
+		return false
+	}
+	return strings.Contains(lower, "not found") || strings.Contains(lower, "does not exist")
 }
 
 // unreachableDiagnostic matches a host that cannot be named or connected to.
