@@ -289,8 +289,9 @@ const retry=$('#board tr[data-task="A/g/blocked"] [data-action="retry"]');
 assert.equal(retry.textContent,'재시도');assert.ok(retry.classList.contains('small-label'));
 retry.click();await flush();const sent=run('rowRetryRequest');assert.equal(new URL(sent.path,'http://fixture.invalid').pathname,'/task/retry');assert.equal(sent.task,'g/blocked');assert.equal(new URL(sent.path,'http://fixture.invalid').searchParams.get('project'),'A');
 assert.equal(run('state.taskRef'),'g/running');
-assert.doesNotMatch(V.goalTaskRow({...rows[3],readonly:true},rows),/data-action="retry"/);
-assert.match(V.detailActions(rows[3]),/class="small-label" data-action="retry"/);
+// A row retry carries its own source; the detail retry carries the open detail's source.
+assert.match(V.goalTaskRow(rows[3],rows),/data-action="retry"[^>]*data-source="A"/);
+assert.match(V.detailActions(rows[3]),/class="small-label" data-action="retry" data-source="A"/);
 const selectedBlocked={...rows[3],execution:{selected:true,active:false}};
 for(const markup of [V.detailActions(selectedBlocked),V.goalTaskRow(selectedBlocked,rows)]){assert.match(markup,/data-action="retry"/);assert.match(markup,/data-execution-action="stop"/);}
 run("state.source=''");
@@ -507,10 +508,24 @@ await move('/done?project=A&view=tasks');await flush();headers('.done-table',['G
 assert.equal($('.done-table td[data-col="id"]').textContent,'T-530');assert.equal($('.done-table .project-origin'),null);
 const old=document.createElement('div');old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,{mode:'stopped'},'stopped');
 assert.equal(old.querySelector('[data-action="run-until"]').closest('td').dataset.col,'actions');
+// A ready row whose project's run-scope control is unknown draws no until button, while
+// the very same row with a stopped control does; a regression that hands it a control
+// therefore shows the button here.
+old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,null,'running');
+assert.equal(old.querySelector('[data-action="run-until"]'),null,'an unknown run-scope control produced an until button');
+old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,{mode:'stopped'},'running');
+assert.ok(old.querySelector('[data-action="run-until"]'),'a ready row with its own run scope lost the until button');
+// A blocked row keeps its retry with no until button until its attempt is selected.
+old.innerHTML=V.goalTaskRow({...rows[3],execution:null},rows,null,'running');
+assert.equal(old.querySelector('[data-action="run-until"]'),null);
+assert.ok(old.querySelector('[data-action="retry"]'));
+// A whole-project board names the row's project; a one-project board does not.
+old.innerHTML=V.taskRow({...rows[0],execution:null},rows,null,'running','Beta');assert.equal(old.querySelector('[data-col="id"] .row-project').textContent,'Beta');
+old.innerHTML=V.taskRow({...rows[0],execution:null},rows,{mode:'stopped'},'stopped','');assert.equal(old.querySelector('[data-col="id"] .row-project'),null);
 assert.equal(V.taskMatches({...base,title:'needle'},'alpha'),true,'project search removed');
 // Contract 0 remains live: held progress, until labels/state and scope classes.
 {
- const root=document.createElement('div'),base={...rows[0],project:'A',execution:null,execution_control:null,status:'running',stage:'',readonly:false};
+ const root=document.createElement('div'),base={...rows[0],project:'A',execution:null,execution_control:null,status:'running',stage:''};
  for(const [mode,engine,scope,stage,held,label] of [
   ['stopped','running',[],'',true,'여기까지 실행'],['running','stopped',[],'implement',true,'여기까지 실행'],
   ['running','running',[],'implement',false,'여기까지만 실행'],['draining','running',[],'implement',false,'여기까지 실행'],
