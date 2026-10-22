@@ -34,8 +34,7 @@ func TestAssistantQuotaTelegram(t *testing.T) {
 		requests <- req
 		return response(toolCall("reply", map[string]any{"text": "answer"})), nil
 	})
-	// Telegram is its own conversation, so its next turn continues the Telegram
-	// input rather than an assistant-room message.
+	// Telegram is its own conversation, so its next turn continues the Telegram input rather than an assistant-room message.
 	if _, err := f.db.AcceptAssistantTelegram(f.ctx, 42, 2, "anything next", snapshot, "sandbox", nil, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}

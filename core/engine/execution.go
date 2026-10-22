@@ -7,9 +7,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// Contract 1 does not interpret the old project mode or Goal stop flag. Compare
-// adapters select only comparison Task rows; project selection excludes them.
-// A comparison stop deselects its arms, so running arms pause like any Task.
+// Contract 1 does not read a project mode or Goal stop flag.
+// Comparison selection is only comparison rows, and a comparison stop pauses running arms like any Task.
 func (e *Engine) readExecution(ctx context.Context) (bool, error) {
 	c, err := e.deps.Store.ExecutionControl(ctx)
 	if err != nil || c.Contract != 1 {
@@ -44,8 +43,7 @@ func (e *Engine) readExecution(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// Only ordinary tasks use project request order. Comparison candidates retain
-// their own continued/group ordering and never borrow a project's Goal order.
+// Only ordinary tasks use project request order; comparison candidates never borrow a project's Goal order.
 func (c control) orderExecution(candidates []graph.TaskRef) []graph.TaskRef {
 	var project, comparisons []graph.TaskRef
 	for _, r := range candidates {
@@ -71,8 +69,7 @@ func (e *Engine) executionReady(tasks []graph.Task, edges []graph.Edge) []graph.
 	}
 	var selected []graph.TaskRef
 	for _, task := range tasks {
-		// Keep every ready comparison peer visible to compareGroups. Filtering
-		// selection here would make a partially selected pair look complete.
+		// Keep every ready comparison peer visible; filtering here would make a partially selected pair look complete.
 		if task.Compare != "" || e.ctl.scope[taskKey{task.GoalID, task.ID}] {
 			selected = append(selected, ref(task))
 		}
@@ -80,8 +77,7 @@ func (e *Engine) executionReady(tasks []graph.Task, edges []graph.Edge) []graph.
 	return e.ctl.orderExecution(graph.ExecutionCandidates(tasks, edges, selected))
 }
 
-// Retry, answer and budget actions may change lifecycle state, but they never
-// select a Task. Recheck the durable intent at dispatch, not only at tick read.
+// Retry, answer and budget never select a Task, so recheck the durable intent at dispatch, not only at tick read.
 func (e *Engine) executionSelected(ctx context.Context, r graph.TaskRef) (bool, error) {
 	if !e.ctl.execution {
 		return true, nil
@@ -90,8 +86,7 @@ func (e *Engine) executionSelected(ctx context.Context, r graph.TaskRef) (bool, 
 	return state.Selected, err
 }
 
-// Generation brackets make the separate row reads one consistent selection
-// decision. Movement holds the group for the next tick; there is no retry.
+// Generation brackets make the row reads one selection; movement holds the group for the next tick, with no retry.
 func (e *Engine) executionGroup(ctx context.Context, group []graph.TaskRef) (bool, error) {
 	before, err := e.deps.Store.ExecutionControl(ctx)
 	if err != nil {

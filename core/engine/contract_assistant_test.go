@@ -87,9 +87,7 @@ func caseAssistantTurn(t *testing.T) {
 
 }
 
-// assistantMCPFixture serves MCP in-process without changing the production
-// config's HTTPS rules or the process-wide HTTP transport. The chat opens MCP
-// through the engine's connection seam, exactly as the run path does.
+// In-process MCP, so production HTTPS rules and the process-wide transport stay unchanged; the chat still opens MCP through the engine seam.
 func assistantMCPFixture(t *testing.T, threshold float64) (*fixture, int64, *assistantMCPPeer) {
 	f, chat := newAssistantFixture(t)
 	peer := &assistantMCPPeer{t: t}
@@ -102,8 +100,7 @@ func assistantMCPFixture(t *testing.T, threshold float64) (*fixture, int64, *ass
 	return f, chat, peer
 }
 
-// runAssistantInput follows the normal claim, execution and completion writers;
-// only connection creation differs from the scheduler's production path.
+// Uses the normal claim, execution and completion writers; only connection creation differs from the scheduler path.
 func runAssistantInput(t *testing.T, f *fixture, turn store.DesignTurn) {
 	a, err := f.e.openDesignTurn(f.ctx, turn)
 	designOK(t, err)
@@ -196,7 +193,6 @@ func (p *assistantMCPPeer) called() []string {
 	return append([]string(nil), p.calls...)
 }
 
-// assistantReviewJudge records each judge input and returns one fixed score.
 type assistantReviewJudge struct {
 	testJudge
 	texts []string
@@ -212,7 +208,7 @@ func (j *assistantReviewJudge) Nouls(ctx context.Context, text string, questions
 	return answers, usage, err
 }
 
-// reviews returns the judge inputs that carried the assistant request section.
+// Only inputs that carried the assistant request section.
 func (j *assistantReviewJudge) reviews() []string {
 	var texts []string
 	for _, text := range j.texts {
@@ -261,7 +257,6 @@ func assistantTurnReviewRequest(t *testing.T, f *fixture, chat int64, j *assista
 	if calls := peer.called(); len(calls) != 1 || calls[0] != "web_read" {
 		t.Fatalf("MCP calls = %v; want only the read", calls)
 	}
-	// Every review leaves one usage row under its own purpose.
 	var usageReviews int
 	var purposes string
 	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
@@ -274,7 +269,6 @@ func assistantTurnReviewRequest(t *testing.T, f *fixture, chat int64, j *assista
 	}
 }
 
-// A detected result keeps the following turns under review through history.
 func assistantTurnReviewHistory(t *testing.T, f *fixture, chat int64, j *assistantReviewJudge, peer *assistantMCPPeer) {
 	f.deps.Judge = j
 	f.e = New(f.deps)
@@ -309,12 +303,10 @@ func assistantTurnReviewHistory(t *testing.T, f *fixture, chat int64, j *assista
 	}
 }
 
-// The third turn sees only the tainted second turn after the first is clipped.
 func assistantTurnReviewTruncated(t *testing.T, f *fixture, chat int64, j *assistantReviewJudge, peer *assistantMCPPeer) {
 	f.deps.Judge = j
 	f.e = New(f.deps)
-	// Turn 1 is detected and answers briefly, so turn 2 starts tainted. Turn 2's
-	// long answer then pushes turn 1 out of turn 3's context on its own.
+	// Turn 2's long answer pushes turn 1 out of turn 3's context by itself.
 	answer := "둘째 답 마커" + strings.Repeat("가", 39860)
 	scripted := map[int]func() codex.Response{
 		0: func() codex.Response {
@@ -386,8 +378,7 @@ func caseAssistantTurnReview(t *testing.T) {
 	})
 }
 
-// A question answer uses its linked question, not the source user's old request
-// or the assistant's surrounding prose, as the current judge request.
+// Judged from the linked question, not the source user's earlier request or the assistant's surrounding prose.
 func assistantTurnReviewAnswer(t *testing.T) {
 	t.Parallel()
 	f, chat, peer := assistantMCPFixture(t, .65)
@@ -559,8 +550,7 @@ func assistantEmptyContinuation(t *testing.T, f *fixture, turn store.DesignTurn,
 	return source
 }
 
-// The allowed send is judged only while the continued input is exposed. A
-// conservative call-only classification must not contaminate the next input.
+// Judged only while the continued input is exposed; a call-only classification must not contaminate the next input.
 func assistantContinuedExposure(t *testing.T, mode string) {
 	f, chat, peer := assistantMCPFixture(t, .65)
 	judge := &assistantReviewJudge{score: .1}
@@ -573,8 +563,7 @@ func assistantContinuedExposure(t *testing.T, mode string) {
 		designOK(t, f.e.writeNote(f.ctx, first, map[string]any{"assistant_blocked": map[string]string{"text": "detected"}}))
 	}
 	if mode == "compacted read" {
-		// A later main request is the authoritative compacted snapshot. The
-		// earlier call remains only in events, not in this request or Prior.
+		// A later main request is the authoritative compacted snapshot; the earlier call stays only in events, not in this request or Prior.
 		request := codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: "compacted conversation"}}}
 		designOK(t, f.db.AppendEvent(f.ctx, first, agent.ModelRequest, briefJSON(request), f.clock.Now()))
 	}

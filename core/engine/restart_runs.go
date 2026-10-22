@@ -88,8 +88,7 @@ func (e *Engine) readAttemptRun(ctx context.Context, a *attemptState, run store.
 			return false, fmt.Errorf("parse run %d result: %w", run.ID, err)
 		}
 	}
-	// Review events are read only when review is the selected restart entry.
-	// A damaged review conversation starts fresh rather than resetting the Task.
+	// Review events are read only when review is the selected restart entry; a damaged conversation starts fresh rather than resetting the Task.
 	if run.Stage == "review" {
 		return false, applyAttemptResult(a, run, value)
 	}
@@ -279,8 +278,7 @@ func (e *Engine) readReviewContinuation(ctx context.Context, a *attemptState, ru
 
 func (e *Engine) reviewContinuationFromRuns(ctx context.Context, a *attemptState, runs []store.Run) (*reviewContinuation, int64, error) {
 	start := len(runs)
-	// A durable completed verdict is a boundary, not an interrupted conversation.
-	// Re-reviewing it must use the findings it produced, not its old packet.
+	// A durable completed verdict is a boundary, not an interrupted conversation; re-review uses the findings it produced, not its old packet.
 	for start > 0 && runs[start-1].Stage == "review" && runs[start-1].Round == a.round && unfinishedReview(runs[start-1]) {
 		start--
 	}
@@ -319,8 +317,7 @@ func (e *Engine) reviewContinuationFromRuns(ctx context.Context, a *attemptState
 
 func unfinishedReview(run store.Run) bool {
 	var value attemptRunResult
-	// readAttemptRuns has already validated results; a verdict ends the segment
-	// even when cancellation made the terminal status interrupted.
+	// Results are already validated; a verdict ends the segment even when cancellation left the status interrupted.
 	return sameAsInterrupted(run) && json.Unmarshal(normalizeResult(run.Result), &value) == nil && value.Verdict == ""
 }
 

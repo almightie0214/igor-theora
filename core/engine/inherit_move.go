@@ -78,8 +78,7 @@ func doneJournal(payload, result string) (int64, bool) {
 		return 0, false
 	}
 	if wrap.Done.Outcome == "inherited" {
-		// The note precedes FinishRun. Until the adopted HEAD and base are
-		// durable, the journal is still needed to finish a stopped prepare.
+		// The note precedes FinishRun; until the adopted HEAD and base are durable, the journal is still needed to finish a stopped prepare.
 		var adopted struct {
 			Base      string `json:"base_commit"`
 			Inherited struct {
@@ -311,9 +310,8 @@ func (e *Engine) mergeIfMoved(ctx context.Context, repo Git, a *attemptState, wo
 	return false, recordedBase, nil
 }
 
-// journalOwner requires an ownership marker that belongs to this move.
-// Rename leaves the source marker naming the old branch. A move leaves that
-// marker beside the old path until the destination marker is written.
+// Requires an ownership marker for this move.
+// Rename leaves the source marker naming the old branch; a move leaves that marker beside the old path until the destination marker is written.
 func journalOwner(ctx context.Context, repo Git, note moveNote, fromPath, toPath string, pathDone, branchDone bool) error {
 	path := fromPath
 	if pathDone {
@@ -362,8 +360,7 @@ func (e *Engine) abandonMove(ctx context.Context, a *attemptState, repo Git, not
 			return err
 		}
 	}
-	// Keep both markers until every registered checkout has been judged and removed.
-	// A moved checkout may still be owned only by the marker beside the old path.
+	// Keep both markers until every registered checkout is judged and removed; a moved checkout may still be owned only by the old-path marker.
 	for _, path := range []string{fromPath, toPath} {
 		if path != "" {
 			if err := repo.RemoveOwner(path); err != nil {

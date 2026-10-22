@@ -15,7 +15,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Reset selects continuation or discards interrupted work once before scheduling.
 func (e *Engine) Reset(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -72,9 +71,8 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 	return nil
 }
 
-// Manual cold startup pauses comparisons before the child exists. Their open
-// runs still need the normal process-death close, including event provenance.
-// Do not put these Tasks into the running restart/reset loop or admit them.
+// Manual cold startup pauses comparisons before the child exists; their open runs still need the process-death close, including event provenance.
+// Do not put these Tasks into the running restart loop or admit them.
 func (e *Engine) interruptPausedComparisons(ctx context.Context) error {
 	tasks, _, err := e.graph(ctx)
 	if err != nil {

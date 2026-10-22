@@ -30,8 +30,7 @@ func conflictLines(content []byte) []int {
 	return lines
 }
 
-// Abort can leave new paths and unrelated edits including copies of markers.
-// Discard just those changed paths, before salvage or carry.
+// Abort can leave unrelated edits, including marker copies; discard only those changed paths, before salvage or carry.
 func (e *Engine) dropConflictMarkers(ctx context.Context, repo Git, worktree string) error {
 	files, err := repo.StageFiles(ctx, worktree)
 	if err != nil {

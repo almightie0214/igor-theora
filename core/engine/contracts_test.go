@@ -344,10 +344,7 @@ type contractInput struct {
 	run  func(*testing.T)
 }
 
-// caseRetroDuplicateMetrics covers the injected duplicate measurement: both
-// values reach Metrics, the packet and card evidence, an empty measurement
-// reports zero for both (not absent), a missing measure function omits them,
-// and a measurement error fails the run.
+// An empty measurement reports zero for both keys, not an absent key.
 func caseRetroDuplicateMetrics(t *testing.T) {
 	zero := agent.Card{Title: "중복 확인", Problem: "같은 본문 함수가 없다", Improvement: "그대로 둔다", Effect: "0줄",
 		Evidence: []agent.Evidence{{Metric: "dup_groups", Value: 0}, {Metric: "dup_lines", Value: 0}}, Proposal: "Task 초안과 테스트"}
@@ -401,8 +398,7 @@ func caseRetroDuplicateMetrics(t *testing.T) {
 	}
 }
 
-// retroDuplicateFixture ticks one retro run whose measurement is measure, and
-// returns the fixture, the packet it was given and the measured root.
+// The measurement is the injected function, not a repository walk.
 func retroDuplicateFixture(t *testing.T, measure func(string) ([]Duplicate, error), cards []agent.Card) (*fixture, string, string) {
 	f := newRetro(t)
 	var packet, root string
@@ -421,10 +417,7 @@ func retroDuplicateFixture(t *testing.T, measure func(string) ([]Duplicate, erro
 	return f, packet, root
 }
 
-// caseRetroLineMetrics covers the injected line measurement: the current tree's
-// counts reach Metrics, the packet's Structure section and card evidence in
-// descending order, a missing measure function omits them, and a measurement
-// error fails the run.
+// A missing measure function omits the counts; a measurement error fails the run.
 func caseRetroLineMetrics(t *testing.T) {
 	card := agent.Card{Title: "engine 책임 나누기", Problem: "한 패키지가 너무 크다", Improvement: "책임을 나눈다", Effect: "engine 1,000줄을 옮긴다",
 		Evidence: []agent.Evidence{{Metric: "package_lines@core/engine", Value: 1200}, {Metric: "core_lines", Value: 1500}}, Proposal: "Task 초안과 테스트"}
@@ -460,8 +453,7 @@ func caseRetroLineMetrics(t *testing.T) {
 	}
 }
 
-// retroStructureFixture ticks one retro run whose line measurement is measure,
-// and returns the fixture, the packet and the measured root.
+// The line measurement is the injected function, not a repository walk.
 func retroStructureFixture(t *testing.T, measure func(string) (LineBudget, error), cards []agent.Card) (*fixture, string, string) {
 	f := newRetro(t)
 	f.e.deps.MeasureDuplicates = func(string) ([]Duplicate, error) { return nil, nil }

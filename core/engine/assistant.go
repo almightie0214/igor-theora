@@ -54,8 +54,7 @@ func (e *Engine) pruneAssistantUndo() error {
 	return nil
 }
 
-// assistantRequest keeps a question and its answer together without including
-// earlier replies or external tool results in the action judge's request.
+// The action judge sees this question and its answer only, not earlier replies or tool results.
 func (e *Engine) assistantRequest(ctx context.Context, turn store.DesignTurn) (string, error) {
 	if turn.Kind != "answer" {
 		return turn.Text, nil
@@ -71,8 +70,7 @@ func (e *Engine) assistantRequest(ctx context.Context, turn store.DesignTurn) (s
 	return designReviewMessage(turn, turns, deliveries), nil
 }
 
-// assistantStartTaint marks a turn whose conversation still carries an earlier
-// exposed answer, inspecting only the runs of the turns actually kept.
+// Taint follows an earlier exposed answer, and only runs of turns still kept are inspected.
 func (e *Engine) assistantStartTaint(ctx context.Context, runID int64, a *agent.Assistant, chat int64, id int64) error {
 	c, turns, err := e.deps.Store.DesignChat(ctx, chat)
 	if err != nil {
@@ -108,8 +106,7 @@ func (e *Engine) assistantContinuedTaint(ctx context.Context, run int64, a *agen
 	return nil
 }
 
-// assistantContextTurns keeps every completed, unmarked turn. Compaction, not
-// silent truncation, owns the conversation budget.
+// Compaction, not silent truncation, owns the conversation budget.
 func assistantContextTurns(turns []store.DesignTurn, id int64) []store.DesignTurn {
 	var blocks []store.DesignTurn
 	for _, turn := range turns {
@@ -120,9 +117,6 @@ func assistantContextTurns(turns []store.DesignTurn, id int64) []store.DesignTur
 	return blocks
 }
 
-// assistantTurnBlock is the conversation block for one answered turn: the user's
-// own words with attachment names and the answer. Notices and error lines stay
-// out of every model context.
 func assistantTurnBlock(turn store.DesignTurn) string {
 	block := fmt.Sprintf("\n사용자: %s\n", turn.Text)
 	for _, file := range turn.Attachments {

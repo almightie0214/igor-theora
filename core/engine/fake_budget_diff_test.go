@@ -5,7 +5,7 @@ import (
 	"slices"
 )
 
-// Called with the fake repository lock held, matching Local's read-only diff.
+// Called with the fake repository lock held, like Local's read-only diff.
 func (g *fakeGitBound) localBudgetDiff(path, base string) (string, error) {
 	w, err := g.state.tree(path)
 	if err != nil {

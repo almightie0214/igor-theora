@@ -31,8 +31,7 @@ func (e *Engine) mergeGateHead(ctx context.Context, a *attemptState) (string, er
 	return head, nil
 }
 
-// The merge row stays open while each check has its own gate row. The retry
-// allowance belongs to that merge invocation, including all CAS iterations.
+// The merge row stays open while each check has its own gate row; the retry allowance covers that invocation, including every CAS iteration.
 func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, commit string, rerun *bool, measurement error) (err error) {
 	absent, readErr := e.gateAbsent(ctx, head)
 	if readErr != nil {
@@ -115,8 +114,7 @@ func (e *Engine) untouchedGatePackages(ctx context.Context, report gate.Report, 
 	return gateRerunPackages(report, data, files)
 }
 
-// gateRerunPackages maps complete Go test failures using the merged module and
-// candidate changes supplied by the caller, without inspecting a repository.
+// Maps complete Go test failures from the caller's merged module and candidate changes, without inspecting a repository.
 func gateRerunPackages(report gate.Report, data []byte, files []string) []string {
 	imports, module := failedGoPackages(report), gateModule(data)
 	if len(imports) == 0 || module == "" {

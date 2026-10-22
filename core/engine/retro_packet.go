@@ -59,8 +59,7 @@ func (e *Engine) retroPacket(ctx context.Context, tree string, runs []store.Run,
 	return packet, metrics, nil
 }
 
-// duplicatePacket adds the two tree metrics and their packet section. A
-// measurement failure fails the run instead of reporting an unmeasured zero.
+// A measurement failure fails the run instead of reporting an unmeasured zero.
 func (e *Engine) duplicatePacket(tree string, metrics store.Metrics) (string, error) {
 	if e.deps.MeasureDuplicates == nil {
 		return "", nil
@@ -82,9 +81,7 @@ func (e *Engine) duplicatePacket(tree string, metrics store.Metrics) (string, er
 	return section + "\n", nil
 }
 
-// structurePacket adds the current tree's production Go line counts and their
-// packet section. A measurement failure fails the run instead of reporting an
-// unmeasured zero.
+// A measurement failure fails the run instead of reporting an unmeasured zero.
 func (e *Engine) structurePacket(tree string, metrics store.Metrics) (string, error) {
 	if e.deps.MeasureLines == nil {
 		return "", nil

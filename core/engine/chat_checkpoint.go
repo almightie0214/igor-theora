@@ -60,8 +60,7 @@ func chatCompactCount(turns []store.DesignTurn, all bool) (int, int) {
 	return n, before
 }
 
-// One attempt per starting turn. Failed summaries leave the full conversation
-// intact, and a normal chat still proceeds with that context.
+// One attempt per starting turn; a failed summary leaves the conversation intact so the next turn still proceeds.
 func (e *Engine) compactChat(ctx context.Context, a *attemptState, turn store.DesignTurn, spec *agent.Spec, all bool) (int, error) {
 	chat, turns, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
 	if err != nil {

@@ -32,8 +32,7 @@ func (e *Engine) selectRestartEntry(ctx context.Context, a *attemptState, runs [
 		e.continueConflictRound(a)
 		return nil
 	}
-	// A synced implement already opened the merged-tree fix round. Retain its
-	// newer base/candidate instead of reopening the older merge continuation.
+	// A synced implement already opened the merged-tree fix round; keep its newer base and candidate instead of reopening the older continuation.
 	if selected, err := e.syncedImplementEntry(ctx, a, last, found); selected || err != nil {
 		return err
 	}
@@ -114,8 +113,7 @@ func (e *Engine) selectCaptureEntry(ctx context.Context, a *attemptState, last s
 	if previous == "" {
 		previous = a.base
 	}
-	// Compare with the candidate before this capture, even if its result was
-	// written just before process death.
+	// Compare with the candidate before this capture, even if its result was written just before process death.
 	committed := head != previous
 	if a.conflictTree != nil && a.round == a.conflictTree.Round+1 {
 		committed, err = repo.IsAncestor(ctx, a.conflictTree.Next.Base, head)
@@ -130,8 +128,7 @@ func (e *Engine) selectCaptureEntry(ctx context.Context, a *attemptState, last s
 	}
 	if committed {
 		if head == a.candidate && last.Status == "succeeded" {
-			// Only a completed capture has finalized head sync. An interrupted
-			// result can record C before sync; adopt C and finish the same round.
+			// Only a completed capture has finalized head sync; an interrupted result can record C before sync, so adopt C and finish the same round.
 			a.entry = "gate"
 		} else {
 			a.capturedHead = head

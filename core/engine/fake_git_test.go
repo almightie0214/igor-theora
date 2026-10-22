@@ -54,8 +54,7 @@ func newFakeGit(dir, branch string, files map[string][]byte) (*fakeGit, error) {
 	return &fakeGit{&fakeGitBound{state: s, branch: branch}}, fakeWriteTree(dir, files)
 }
 
-// begin holds the single state lock through filesystem and map changes.
-// Every public operation records its own name before checking cancellation.
+// Holds the single state lock through filesystem and map changes; every public operation records its name before checking cancellation.
 func (g *fakeGitBound) begin(ctx context.Context, method string, args ...any) error {
 	g.state.mu.Lock()
 	g.state.calls = append(g.state.calls, fmt.Sprintf("%s %v", method, args))
@@ -408,7 +407,7 @@ func (g *fakeGitBound) Local(ctx context.Context, path string, args ...string) (
 	return "", fmt.Errorf("unsupported Local argv %v", args)
 }
 
-// localStatus reports one line per uncommitted change, like git status --porcelain.
+// One line per uncommitted change, like git status --porcelain.
 func (g *fakeGitBound) localStatus(path string) (string, error) {
 	w, err := g.state.tree(path)
 	if err != nil {
