@@ -187,7 +187,7 @@ func checkPortalSaved(t *testing.T, h http.Handler, session string, now time.Tim
 	if state.Pending || state.Error != "" {
 		t.Fatal(state)
 	}
-	var portal codex.HivePortal
+	var portal codex.Portal
 	if err := json.Unmarshal([]byte(readFileString(t, session)), &portal); err != nil {
 		t.Fatal(err)
 	}

@@ -462,7 +462,7 @@ func (f *portalPoll) addAccount(provider string) {
 
 func (f *portalPoll) addSession(key, cookie string) string {
 	session, _ := portalSessionPath(settingsDir(f.project), "hive", key)
-	body, err := json.Marshal(codex.HivePortal{Org: "77", Cookies: []codex.PortalCookie{{Name: "hive-portal-production", Value: cookie, Path: "/"}}})
+	body, err := json.Marshal(codex.Portal{Org: "77", Cookies: []codex.PortalCookie{{Name: "hive-portal-production", Value: cookie, Path: "/"}}})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -800,7 +800,7 @@ func sessionCookie(t *testing.T, path string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var portal codex.HivePortal
+	var portal codex.Portal
 	if err := json.Unmarshal(data, &portal); err != nil {
 		t.Fatal(err)
 	}
