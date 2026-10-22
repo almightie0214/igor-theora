@@ -1,4 +1,3 @@
-/* Shared controls: Lucide buttons, named actions and top-layer tooltips. */
 .icon-btn.icon-btn{width:28px;min-width:28px;min-height:28px;padding:0;flex:none;border:0;border-radius:var(--r-md);background:transparent;color:var(--text-sub);gap:0}
 .icon-btn.icon-btn:hover{background:var(--bg-hover);color:var(--text)}
 .icon-btn.btn-accent,.icon-btn.btn-accent:hover{background:var(--accent-fill);color:var(--on-accent)}

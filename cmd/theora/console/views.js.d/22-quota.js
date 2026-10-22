@@ -1,4 +1,3 @@
-// ponytail: reset time sits on the window's label row; one line per window plus the bar.
 const quotaReset=(at,now)=>`<small class="quota-reset-time">${!dateAt(at)||Date.parse(at)<=now?'갱신 대기':timeTag(at,now)}</small>`;
 export function quotaWindows(q,now=Date.now()) {
  if(q.kind==='api_key')return `<small>${esc(keyCredits(q))}</small>`;
@@ -35,8 +34,6 @@ export const quotaQueryable = q => q.connected && quotaTracked(q);
 export const keyCredits = q => q.credits!=null && String(q.credits).trim()!=='' ? '잔액 '+q.credits : 'API 크레딧';
 export const providerName = id => providers().find(p => p.id === id)?.name || id;
 const quotaTone = w => w.used_percent>=80 || w.severity && w.severity!=='normal' ? 'warning':'';
-// quotaSkipChip marks a judged window at 100% or more (§8.5): skipped, or
-// kept by credits when the account allows them and credits are not known absent.
 const quotaSkipChip = (q,w,credits) => w.used_percent>=100 && Date.parse(w.resets_at)>Date.now() ? (credits?.[q.key] && q.credit_state!=='none' ? '<span class="chip quota-credit">크레딧</span>' : '<span class="chip quota-skip">건너뜀</span>') : '';
 // Five fixed cells per window line keep every bar on the same start and end (§18.9).
 export function quotaCells(q,credits) {

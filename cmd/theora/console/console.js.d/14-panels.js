@@ -9,7 +9,6 @@ function clearTaskDetail(changeURL=true) {
  if(changeURL)routeTask='';
  syncPolling();sizePanels();
 }
-// Closing a detail returns to the list it covered: selection cleared, focus on its opener.
 function closeTaskDetail(opener=null) {
  const back={element:opener||detailOpener,task:state.selected,goal:detailGoal};
  clearTaskDetail();paintPagePanel();focusListTarget(back);
@@ -26,6 +25,7 @@ const panelWidths=new Map();
 function panelKey(panel) {
  return ['panelWidth',panel.id,screen,state.project||state.source||currentProject(),panel.id==='detail'?state.taskRef:(state.projectDetail||currentProject())].join(':');
 }
+// Pane fit uses the stage width, not the viewport, because the sidebar sits outside the stage.
 function panelRange() {
  const width=$('stage').getBoundingClientRect().width;
  return {width,min:Math.max(35,420/width*100),max:Math.min(75,(width-480)/width*100)};
@@ -46,10 +46,8 @@ function sizePanels() {
  }
  const panel=[$('detail'),$('page-detail')].find(panel=>!panel.hidden);
  $('content-wrap').inert=!!panel&&(width<900||panel.classList.contains('expanded'));
- // A closed detail discards its log, and its headings leave the observation with it.
  pruneRunHeads();
 }
-// A covered list cannot be touched; a returned one gets its own item back.
 function focusListTarget(back) {
  const element=back?.element;
  if(element?.isConnected && !element.closest?.('[hidden]')){element.focus({preventScroll:true});return;}

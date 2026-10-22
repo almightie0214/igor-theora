@@ -79,8 +79,7 @@ async function assistantSettingsAction(action,button) {
   if(ruleAction){$('assistant-rules').innerHTML=V.assistantRules(data.assistant.rules);T.applyOrder($('assistant-rules').closest('table'));}
   else if(avatarAction){$('assistant-profile-photo').innerHTML=V.assistantPhoto(data.assistant);button.disabled=true;}
   else {const node=document.createElement('div');node.innerHTML=V.assistantSettings(data.assistant);section.replaceWith(node.firstChild);bindAssistantSettings();
-   // Only replacing the whole form makes the accepted values the new baseline; a rule or photo save
-   // leaves this form's other unsaved edits under their own baseline (§18.9).
+   // Only replacing the whole form makes the accepted values the new baseline; a rule or photo save leaves the form's other edits (§18.9).
    rememberSettingsForm(route?.split('/')[2]||'accounts');}
   $('assistant-settings-notice').innerHTML='';$('assistant-settings-notice').setAttribute('aria-label','');$('assistant-settings-notice').title='';
   $('assistant-settings-error').textContent=(result.warnings||[]).map(w=>`${w.folder} (${w.operation}): ${w.error}`).join('\n');
@@ -113,7 +112,6 @@ function askSetting(button) {
   document.body.append(dialog);dialog.showModal();
  });
 }
-// The assistant form and the MCP servers it lists own their buttons.
 for(const name of ['assistant-save','assistant-avatar-pick','assistant-avatar-delete','assistant-folder-add','assistant-folder-delete','assistant-rule-add','assistant-rule-delete'])
  onAction(name, button=>assistantSettingsAction(name,button));
 for(const name of ['mcp-add','mcp-delete'])onAction(name, button=>mcpAction(name,button));
