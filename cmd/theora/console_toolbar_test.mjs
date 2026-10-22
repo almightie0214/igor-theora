@@ -1,6 +1,6 @@
 // Execute shipped controller and views in the shared isolated DOM/API fixture.
 import assert from 'node:assert/strict';
-import {document,run,flush,move,boot,V,projects} from './console_project_route_test.mjs';
+import {document,run,flush,move,dispatch,boot,V,projects,writes,mediaDefaults,viewport,viewportEvent} from './console_project_route_test.mjs';
 const $=id=>document.getElementById(id);
 assert.ok(document.querySelector('#sidebar a[href="/design"]'),'sidebar design link');
 // The Goal row id is another escaped output path formerly pinned by Go text.
@@ -338,3 +338,77 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
 boot('http://fixture.invalid/tasks?project=A');assert.equal($('page-create').hidden,true);await flush();
 assert.equal($('page-create').hidden,false);assert.equal($('page-create').querySelector('button').getAttribute('aria-label'),'Goal 추가');
 console.log('PASS direct operating-project board entry: Goal create appears after project list arrives');
+
+await checkViewportFrame();
+async function checkViewportFrame() {
+ // The phone shell reads one visible-viewport measurement and folds its bottom nav on an edit (§2·§18.4).
+ mediaDefaults.set('(hover: none), (pointer: coarse)',true);
+ mediaDefaults.set('(width < 689px)',true);
+ boot('http://fixture.invalid/tasks?project=A&q=Alpha');await flush();
+ const style=()=>run('document.documentElement.style.getPropertyValue("--view-height")');
+ const path=()=>run('location.pathname+location.search');
+ const search=$('search');
+ assert.equal($('bottom-tabs').parent===$('workspace'),true,'the bottom nav belongs to the phone column');
+ search.value='Alpha';search.selectionStart=2;search.selectionEnd=4;search.focus();
+ const before=path(),writesBefore=writes.length;
+ assert.equal(style(),'844px','a valid measurement feeds the shell height');
+ viewport.height=520;viewport.offsetTop=40;viewportEvent('resize');viewportEvent('scroll');
+ assert.equal(style(),'520px','a visible-viewport resize and scroll republish the height');
+ for(const bad of [()=>{viewport.height=-1;},()=>{viewport.height=0;},()=>{viewport.height=NaN;},()=>{viewport.scale=2;},()=>{viewport.offsetTop=-3;},()=>{viewport.width=0;}]) {
+  Object.assign(viewport,{width:390,height:704,offsetTop:0,scale:1});bad();
+  viewportEvent('resize');
+  assert.equal(style(),'','invalid measurement '+JSON.stringify({...viewport})+' must fall back to the stylesheet');
+ }
+ Object.assign(viewport,{width:390,height:660,offsetTop:0,scale:1});viewportEvent('resize');
+ assert.equal(style(),'660px');
+ assert.equal(path(),before,'viewport changes must not route');
+ assert.equal($('search')===search,true,'viewport changes must keep the input node');
+ assert.equal(search.value,'Alpha');
+ assert.equal(run('state.query'),'Alpha');assert.equal(writes.length,writesBefore,'viewport changes must not write');
+ assert.equal(search.selectionStart,2,'viewport changes must keep the input selection');assert.equal(search.selectionEnd,4);
+ assert.equal(document.activeElement===search,true,'viewport changes must keep input focus');
+ run('delete window.visualViewport');
+ assert.equal(style(),'660px','the last measurement stays until the next event');
+ viewportEvent('resize');
+ assert.equal(style(),'','a missing visible-viewport API falls back to the stylesheet');
+ boot('http://fixture.invalid/tasks?project=A&q=Alpha');await flush();
+ // An editable focus folds the same nav into the header menu; its link keeps the screen.
+ const input=$('search'),menu=$('toolbar-menu');
+ input.value='Alpha';input.selectionStart=1;input.selectionEnd=3;
+ input.focus();dispatch('focusin',{target:input});
+ assert.equal($('bottom-tabs').parent===menu,true,'the folded nav belongs to the header menu');
+ assert.equal($('bottom-tabs').querySelectorAll('a').length,4);
+ assert.equal($('toolbar-more').hidden,false);
+ assert.equal(document.activeElement===input,true,'folding must not move focus off the editing input');
+ assert.equal(input.selectionStart,1,'folding must not touch the editing selection');assert.equal(input.selectionEnd,3);
+ const writesAtFold=writes.length;
+ dispatch('focusout',{target:input,relatedTarget:$('toolbar-more')});
+ assert.equal($('bottom-tabs').parent===menu,true,'reaching the header more button keeps the fold');
+ menu.showPopover();
+ const link=$('bottom-tabs').querySelector('a[href="/done"]');
+ dispatch('focusout',{target:input,relatedTarget:link});
+ assert.equal($('bottom-tabs').parent===menu,true,'focus moving into the header menu keeps the fold');
+ link.click();await flush();
+ assert.equal(run('location.pathname'),'/done','the folded nav link must reach its own screen');
+ assert.equal(document.body.dataset.screen,'done');
+ assert.equal($('title').textContent,'작업 이력');
+ assert.equal($('bottom-tabs').parent===$('workspace'),true,'following the folded link returns the original nav');
+ assert.equal($('bottom-tabs').querySelector('a[href="/done"]').classList.contains('active'),true);
+ assert.equal(menu.matches(':popover-open'),false);
+ assert.equal($('toolbar-more').hidden,true,'ending the fold releases the header menu button');
+ assert.equal(writes.length,writesAtFold,'the folded nav link must not write');
+ // A range, checkbox, readonly input is not the editable condition; a textarea is.
+ const controls=[['range',(()=>{const n=document.createElement('input');n.setAttribute('type','range');return n;})()],['checkbox',(()=>{const n=document.createElement('input');n.setAttribute('type','checkbox');return n;})()],['readonly',(()=>{const n=document.createElement('input');n.setAttribute('readonly','');return n;})()]];
+ for(const [name,node] of controls) {
+  $('content').append(node);node.focus();dispatch('focusin',{target:node});
+  assert.equal($('bottom-tabs').parent===$('workspace'),true,name+' focus must not fold the nav');
+  dispatch('focusout',{target:node});node.remove();
+ }
+ const area=document.createElement('textarea');$('content').append(area);area.focus();dispatch('focusin',{target:area});
+ assert.equal($('bottom-tabs').parent===menu,true,'a textarea is an editable field');
+ dispatch('focusout',{target:area});
+ assert.equal($('bottom-tabs').parent===$('workspace'),true,'ending the edit restores the original nav');
+ area.remove();
+ mediaDefaults.clear();
+ console.log('PASS viewport frame: a valid visible-viewport measurement feeds the shell, invalid or missing measurements fall back, resize/scroll keeps route/search/input node and writes nothing; an editable focus folds the same nav into the header menu, its link reaches the same screen, and the original nav returns');
+}
