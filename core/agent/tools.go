@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -22,6 +23,9 @@ import (
 )
 
 const toolOutputLimit = 64 << 10
+
+// batchStats counts one batch call's items and those that ended in an error.
+type batchStats struct{ items, failed int }
 
 type binaryTextError struct{}
 
@@ -33,47 +37,23 @@ type toolEdit struct {
 	New  string `json:"new"`
 }
 
-type toolArguments struct {
-	Edits   []toolEdit `json:"edits"`
-	Reason  string     `json:"reason"`
-	Ref     string     `json:"ref"`
-	From    string     `json:"from"`
-	To      string     `json:"to"`
-	Text    string     `json:"text"`
-	Goal    string     `json:"goal"`
-	CallID  string     `json:"call_id"`
-	Path    string     `json:"path"`
-	Paths   []string   `json:"paths"`
-	Lanes   []Lane     `json:"lanes"`
-	Offset  int        `json:"offset"`
-	Limit   int        `json:"limit"`
-	Pattern string     `json:"pattern"`
-	Glob    string     `json:"glob"`
-	Max     int        `json:"max"`
-	Content string     `json:"content"`
-	Old     string     `json:"old"`
-	New     string     `json:"new"`
-	Argv    []string   `json:"argv"`
-	Cwd     string     `json:"cwd"`
-	Outside bool       `json:"outside"`
-}
-
 func executeTool(ctx context.Context, spec Spec, call codex.Item) (string, bool) {
-	return executeToolObserved(ctx, spec, call, nil)
+	out, denied, _ := executeToolObserved(ctx, spec, call, nil)
+	return out, denied
 }
 
-func executeToolObserved(ctx context.Context, spec Spec, call codex.Item, rules *ruleState) (string, bool) {
+func executeToolObserved(ctx context.Context, spec Spec, call codex.Item, rules *ruleState) (string, bool, batchStats) {
 	if !toolAvailable(spec.Role, call.Name) {
-		return "unknown tool: " + call.Name, false
+		return "unknown tool: " + call.Name, false, batchStats{}
 	}
 	args, err := parseToolArguments(spec.Role, call)
 	if err != nil {
-		return clipOutput("tool_error: "+err.Error(), toolOutputLimit), false
+		return clipOutput("tool_error: "+err.Error(), toolOutputLimit), false, batchStats{}
 	}
 	if args.Paths != nil || args.Edits != nil {
 		var items []toolArguments
 		for _, path := range args.Paths {
-			items = append(items, toolArguments{Path: path})
+			items = append(items, toolArguments{Path: path, Offset: args.Offset, Limit: args.Limit})
 		}
 		for _, edit := range args.Edits {
 			items = append(items, toolArguments{Path: cmp.Or(edit.Path, args.Path), Old: edit.Old, New: edit.New})
@@ -81,9 +61,10 @@ func executeToolObserved(ctx context.Context, spec Spec, call codex.Item, rules 
 		return fileBatch(spec, call.Name, items, rules)
 	}
 	var output string
+	var denied bool
 	switch call.Name {
 	case "run":
-		return runTool(ctx, spec, args.Argv, call.CallID)
+		output, denied = runTool(ctx, spec, args.Argv, call.CallID)
 	case "diff":
 		output, err = diffTool(ctx, spec, args)
 	case "search":
@@ -94,15 +75,19 @@ func executeToolObserved(ctx context.Context, spec Spec, call codex.Item, rules 
 		output, err = fileTool(spec, args, call.Name, rules, toolOutputLimit)
 	}
 	if err != nil {
-		return toolFailure(call.Name, err)
+		output, denied = toolFailure(call.Name, err)
 	}
-	if call.Name == "diff" {
-		return clipOutput(output, 512<<10), false
+	switch call.Name {
+	case "run":
+		// runCommandTool already holds the 64 KiB budget and reserves the exit
+		// line, so clipping again could cut that trailer.
+		return output, denied, batchStats{}
+	case "diff":
+		return clipOutput(output, 512<<10), denied, batchStats{}
+	case "search":
+		return clipHeadTailOutput(output, toolOutputLimit), denied, batchStats{}
 	}
-	if call.Name == "search" {
-		return clipHeadTailOutput(output, toolOutputLimit, false), false
-	}
-	return clipOutput(output, toolOutputLimit), false
+	return clipOutput(output, toolOutputLimit), denied, batchStats{}
 }
 
 func toolFailure(name string, err error) (string, bool) {
@@ -119,71 +104,81 @@ func toolFailure(name string, err error) (string, bool) {
 	return clipOutput(prefix+err.Error(), toolOutputLimit), denied
 }
 
-func parseToolArguments(role string, call codex.Item) (toolArguments, error) {
-	var args toolArguments
-	var values map[string]json.RawMessage
-	if err := decodeArguments(call.Arguments, &values); err != nil {
-		return args, err
-	}
-	var schema struct {
-		Properties map[string]json.RawMessage
-		Required   []string
-	}
-	for _, tool := range toolSpecs(role) {
-		if tool.Name == call.Name {
-			if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
-				return args, err
-			}
-			break
-		}
-	}
-	for name, raw := range values {
-		if _, ok := schema.Properties[name]; !ok {
-			return args, fmt.Errorf("unknown argument %q", name)
-		}
-		if string(raw) == "null" {
-			return args, fmt.Errorf("argument %q must not be null", name)
-		}
-	}
-	for _, name := range schema.Required {
-		if _, ok := values[name]; !ok {
-			return args, fmt.Errorf("missing argument %q", name)
-		}
-	}
-	if err := decodeArguments(call.Arguments, &args); err != nil {
-		return args, err
-	}
-	if call.Name == "read_file" && role != "designer" {
-		return args, readFileArguments(values, args.Paths)
-	}
-	if call.Name == "edit_file" && role != "designer" {
-		return args, editFileArguments(values)
-	}
-	return args, nil
-}
-
-func toolAvailable(role, name string) bool {
-	switch name {
-	case "read_file", "list_dir", "search":
-		return writerRole(role) || role == "reviewer" || role == "maestro" || role == "designer" || role == "retro"
-	case "read_output":
-		return writerRole(role) || role == "reviewer"
-	case "write_file", "edit_file", "delete_file", "run":
-		return writerRole(role)
-	case "diff":
-		return role == "reviewer"
-	}
-	return false
-}
-
 func fileTool(spec Spec, args toolArguments, name string, rules *ruleState, budget int) (string, error) {
+	requested := args.Path
+	output, rel, err := fileToolPath(spec, args, name, rules, budget)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", missingPath(spec, requested, rel)
+	}
+	return output, err
+}
+
+// missingPath names the requested path and its nearest existing parent
+// directory, so the next call can correct the name instead of guessing. The
+// names are the list_dir names of that directory; a directory that cannot be
+// read only leaves the path.
+func missingPath(spec Spec, requested, rel string) error {
+	text := "not found: " + jsonString(strings.ToValidUTF8(requested, "\uFFFD"))
+	base, prefix := spec.Worktree, ""
+	if isTempPath(requested) {
+		var err error
+		if base, err = runTempBase(spec); err == nil {
+			prefix = "{tmp}/"
+		}
+	}
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		return errors.New(text)
+	}
+	defer root.Close()
+	for dir := filepath.Dir(rel); ; {
+		if info, err := root.Stat(dir); err == nil && info.IsDir() {
+			names, err := dirNames(root, dir)
+			if err != nil {
+				break
+			}
+			return errors.New(text + "; " + jsonString(dirText(prefix, dir)) + " has " + jsonNames(names))
+		}
+		if parent := filepath.Dir(dir); parent != dir {
+			dir = parent
+			continue
+		}
+		break
+	}
+	return errors.New(text)
+}
+
+// dirText writes a directory as the worktree-relative prefix it is reported
+// under, ending with a slash. The root is ./ and the run temp root is {tmp}/.
+func dirText(prefix, dir string) string {
+	if slash := filepath.ToSlash(dir); slash != "." {
+		return prefix + slash + "/"
+	}
+	return cmp.Or(prefix, "./")
+}
+
+// jsonNames writes at most 100 names as a JSON array and counts the rest.
+func jsonNames(names []string) string {
+	extra := max(0, len(names)-100)
+	quoted := make([]string, len(names)-extra)
+	for i := range quoted {
+		quoted[i] = jsonString(names[i])
+	}
+	text := "[" + strings.Join(quoted, ",") + "]"
+	if extra > 0 {
+		text += fmt.Sprintf(" and %d more", extra)
+	}
+	return text
+}
+
+func fileToolPath(spec Spec, args toolArguments, name string, rules *ruleState, budget int) (string, string, error) {
 	base := spec.Worktree
 	temporary := isTempPath(args.Path)
 	if temporary {
 		var err error
 		base, err = runTempBase(spec)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		args.Path = strings.TrimPrefix(strings.TrimPrefix(args.Path, "{tmp}"), "/")
 		if args.Path == "" {
@@ -194,14 +189,14 @@ func fileTool(spec Spec, args toolArguments, name string, rules *ruleState, budg
 	}
 	root, path, err := checkedPath(base, args.Path)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer root.Close()
 	if !temporary && isWrite(name) && spec.Locked != nil && spec.Locked(filepath.ToSlash(path)) {
 		if spec.Lane {
-			return "", pathDenial(path + " is outside this lane's paths")
+			return "", path, pathDenial(path + " is outside this lane's paths")
 		}
-		return "", pathDenial(path + " is owned by an open lane")
+		return "", path, pathDenial(path + " is owned by an open lane")
 	}
 	switch name {
 	case "read_file":
@@ -209,17 +204,18 @@ func fileTool(spec Spec, args toolArguments, name string, rules *ruleState, budg
 		if err == nil && output != "" {
 			rules.readFile(spec, path)
 		}
-		return output, err
+		return output, path, err
 	case "list_dir":
-		return listTool(root, path)
+		output, err := listTool(root, path)
+		return output, path, err
 	}
 	before := rules.before(spec, root, path, name)
 	output, err := writeTool(root, path, args, name, budget)
 	if err != nil {
-		return "", err
+		return "", path, err
 	}
 	rules.after(spec, root, path, name, before)
-	return output, nil
+	return output, path, nil
 }
 
 func writeTool(root *os.Root, path string, args toolArguments, name string, budget int) (string, error) {
@@ -245,8 +241,9 @@ func writeTool(root *os.Root, path string, args toolArguments, name string, budg
 	return output, err
 }
 
-func fileBatch(spec Spec, name string, items []toolArguments, rules *ruleState) (string, bool) {
+func fileBatch(spec Spec, name string, items []toolArguments, rules *ruleState) (string, bool, batchStats) {
 	// Reserve a status line for every later item before spending on this item.
+	stats := batchStats{items: len(items)}
 	markers := make([]string, len(items))
 	reserved := 2 * (len(items) - 1)
 	suffix := ": not read (64 KiB reached)"
@@ -280,6 +277,7 @@ func fileBatch(spec Spec, name string, items []toolArguments, rules *ruleState) 
 			var blocked bool
 			text, blocked = toolFailure(name, err)
 			denied = denied || blocked
+			stats.failed++
 			stopped = name == "edit_file"
 			text = strings.ReplaceAll(text, "\n", " ")
 			text = text[:outputBoundary(text, min(len(text), budget))]
@@ -291,7 +289,7 @@ func fileBatch(spec Spec, name string, items []toolArguments, rules *ruleState) 
 		}
 		out.WriteString(text)
 	}
-	return out.String(), denied
+	return out.String(), denied, stats
 }
 
 func readTool(root *os.Root, path string, offset, limit, budget int) (string, error) {
@@ -404,17 +402,19 @@ func readText(root *os.Root, path string) ([]byte, error) {
 	return data, err
 }
 
-func listTool(root *os.Root, path string) (string, error) {
+// dirNames lists one directory level as list_dir shows it: byte order, names
+// with a path syntax problem left out, and directories marked with a slash.
+func dirNames(root *os.Root, path string) ([]string, error) {
 	dir, err := root.Open(path)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer dir.Close()
 	entries, err := dir.ReadDir(-1)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	var lines []string
+	var names []string
 	for _, entry := range entries {
 		name := entry.Name()
 		if pathSyntax(name) != nil {
@@ -423,9 +423,31 @@ func listTool(root *os.Root, path string) (string, error) {
 		if entry.IsDir() {
 			name += "/"
 		}
-		lines = append(lines, name)
+		names = append(names, name)
 	}
-	return strings.Join(lines, "\n"), nil
+	slices.Sort(names)
+	return names, nil
+}
+
+// listTool writes one name per line. A name with a control character is a JSON
+// string, so no name can split the list into extra lines.
+func listTool(root *os.Root, path string) (string, error) {
+	names, err := dirNames(root, path)
+	if err != nil {
+		return "", err
+	}
+	for i, name := range names {
+		names[i] = listName(name)
+	}
+	return strings.Join(names, "\n"), nil
+}
+
+// listName is one list_dir line.
+func listName(name string) string {
+	if strings.ContainsFunc(name, unicode.IsControl) {
+		return jsonString(name)
+	}
+	return name
 }
 
 func editTool(root *os.Root, path, old, replacement string, budget int) (string, error) {
@@ -578,22 +600,14 @@ func clipOutput(text string, limit int) string {
 	if len(text) <= limit {
 		return text
 	}
-	return truncatedOutput(text, limit, false)
+	return truncatedOutput(text, limit)
 }
 
-func truncatedOutput(text string, limit int, atLeast bool) string {
-	prefix := ""
-	if atLeast {
-		prefix = "at least "
-	}
+func truncatedOutput(text string, limit int) string {
 	kept := min(len(text), limit)
 	for {
 		kept = outputBoundary(text, kept)
-		count := len(text) - kept
-		if atLeast {
-			count++
-		}
-		marker := fmt.Sprintf("\n[truncated %s%d bytes]", prefix, count)
+		marker := fmt.Sprintf("\n[truncated %d bytes]", len(text)-kept)
 		next := max(0, limit-len(marker))
 		if next >= kept {
 			return text[:kept] + marker
@@ -604,8 +618,8 @@ func truncatedOutput(text string, limit int, atLeast bool) string {
 
 // clipHeadTailOutput reserves the marker before dividing the retained bytes
 // between the head (one quarter) and tail (three quarters).
-func clipHeadTailOutput(text string, limit int, atLeast bool) string {
-	return clipHeadTailNotice(text, limit, atLeast, "")
+func clipHeadTailOutput(text string, limit int) string {
+	return clipHeadTailNotice(text, limit, false, "")
 }
 
 func clipHeadTailNotice(text string, limit int, atLeast bool, notice string) string {

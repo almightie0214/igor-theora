@@ -28,6 +28,7 @@ func TestAgentLoop(t *testing.T) {
 		{"close before temp removal", checkCloseBeforeTempRemoval},
 		{"lane summary bounds", checkLaneSummaryBounds},
 		{"cache records", checkCacheRecord},
+		{"batch result counts", checkBatchResultCounts},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -402,6 +403,61 @@ func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 	want := []*cacheRecord{nil, nil, {Result: "prefix", GapSeconds: 720, TTL: "1h", PrevInput: prevInput}}
 	if !reflect.DeepEqual(judged, want) {
 		t.Fatalf("cache=%+v; want %+v", judged, want)
+	}
+}
+
+// checkBatchResultCounts proves a batch tool_result records its item and failed
+// counts, a single call records neither, and the model still receives the item
+// output alone.
+func checkBatchResultCounts(t *testing.T) {
+	s, p := testSpec(t,
+		response(call("read_file", `{"paths":["a","missing"]}`), call("edit_file", `{"edits":[{"path":"gi","old":"none","new":"x"},{"path":"a","old":"one","new":"two"}]}`)),
+		response(call("read_file", `{"path":"a"}`)),
+		response(roleEnd("implementer")),
+	)
+	for path, text := range map[string]string{"a": "one\n", "gi": "two\n"} {
+		putSkillText(t, filepath.Join(s.Worktree, path), text)
+	}
+	var results []map[string]json.RawMessage
+	s.Sink = func(kind string, data json.RawMessage) error {
+		if kind != ToolResult {
+			return nil
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(data, &fields); err != nil {
+			return err
+		}
+		results = append(results, fields)
+		return nil
+	}
+	r, err := Run(t.Context(), s)
+	if err != nil || r.Kind != "submit" {
+		t.Fatalf("result=%s err=%v", r.Kind, err)
+	}
+	if len(results) != 4 {
+		t.Fatalf("tool results=%d", len(results))
+	}
+	for i, want := range []string{"2,1", "2,1"} {
+		if got := string(results[i]["items"]) + "," + string(results[i]["failed"]); got != want {
+			t.Fatalf("batch %d counts: %s", i, got)
+		}
+	}
+	if results[2]["items"] != nil || results[2]["failed"] != nil {
+		t.Fatalf("single call recorded batch counts: %s", results[2])
+	}
+	for _, key := range []string{"type", "call_id", "output"} {
+		if results[0][key] == nil {
+			t.Fatalf("batch result lost %s: %s", key, results[0])
+		}
+	}
+	// The conversation and the next request carry the same item output, without
+	// the recorded counts.
+	for _, items := range [][]codex.Item{r.Conversation.Items, p.requests[2].Items} {
+		for _, item := range items {
+			if strings.Contains(item.Output, "\"items\"") || strings.Contains(item.Output, "\"failed\"") {
+				t.Fatalf("counts reached the model: %q", item.Output)
+			}
+		}
 	}
 }
 

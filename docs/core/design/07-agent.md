@@ -34,6 +34,8 @@ tool의 제공 여부와 인자 검증은 역할별 schema와 실행 분기가 �
 
 저장소 파일 tool은 worktree 상대 경로만 받는다. 절대 경로·부모 탐색·`.git`·`.theora` 경로와 링크를 통한 경계 탈출을 거부하며, 실제 경로 검사와 `os.Root` 접근으로 검사 뒤 디렉터리가 바뀌는 경우도 제한한다. 거부는 사유가 있는 `tool_denied` 결과이며 run은 계속하지만 같은 run에서 열 번 누적되면 실패한다. 읽기·인자 오류와 권한 거부를 구별한다.
 
+대상이 없으면 결과는 `tool_error: not found: <인자 경로>; <가장 가까운 존재 상위 디렉터리> has <list_dir 이름 최대 100개 배열>`이며 경로·디렉터리·이름 값은 모두 JSON 문자열이라 쉼표·따옴표·제어 문자가 든 이름도 한 줄로 남는다. 상위 디렉터리는 작업 루트 상대 `/` 구분으로 `/`로 끝나며 루트는 `./`, `{tmp}` 경로는 dir 앞에 `{tmp}/`를 붙인다. 이름이 100개를 넘으면 배열 뒤에 ` and <N> more`를 붙인다. 안내를 만들 수 없으면(상위 탐색·목록 읽기 실패) `; … has …`를 뺀다. 이 안내는 덧붙임이므로 not-found 결과는 그대로 `tool_error`이고 거부 횟수에 세지 않는다.
+
 implementer의 `read_file`·`list_dir`·`write_file`·`edit_file`·`delete_file`에는 정확히 `{tmp}` 또는 `{tmp}/` 접두인 경로만 run 전용 TempDir로 푸는 예외가 있다. 같은 문법·링크·Root 경계를 적용한다. TempDir가 없거나 다른 역할이 쓰면 오류다. `{tmp}x`·`{TMP}/a`는 이 예외가 아니며 search에도 적용하지 않는다. 임시 쓰기는 작업 파일의 allowed·테스트 삭제 감시에서 제외한다. 실행용 임시 파일은 이곳에 만들고 다 쓰면 지운다. 엔진도 run 종료 때 정리하므로 후보에 실행 스크립트나 임시 데이터가 섞이지 않는다.
 
 worktree의 `write_file`·`edit_file`·`delete_file`은 실제 경로 검사 뒤 쓰기 전에 `Spec.Locked(rel)`로 lane 소유권을 검사한다. 잠긴 경로는 `tool_denied`로 거부하고 열 번 누적 제한에 센다. 부모는 합류 전 열린 lane의 paths 안, lane은 자기 paths 밖을 잠그므로 같은 worktree의 덮어쓰기를 막는다. 읽기와 `{tmp}` 쓰기는 잠그지 않고 기존 allowed 밖 쓰기의 규칙 알림도 그대로다. `CheckLanePaths`는 각 path에 임시 경로 거부와 worktree 경로 문법 검사를 적용한다.
@@ -44,8 +46,8 @@ worktree의 `write_file`·`edit_file`·`delete_file`은 실제 경로 검사 뒤
 
 | tool | 역할 | 인자와 동작 |
 | --- | --- | --- |
-| `read_file` | implementer·reviewer·maestro·designer·retro | `path`, `offset?`, `limit?` 또는 저장소 tool의 `paths`(문자열 1–20개). path·paths는 배타이고 paths에는 offset·limit을 붙이지 못한다. offset은 1부터, limit 기본·최대 2,000이다. 경로·전체 줄 수·실제 표시 범위 머리와 번호 줄을 반환하며 파일 사이는 빈 줄 하나다. 빈 범위는 0–0, NUL 포함 파일은 오류다. paths의 개별 오류는 해당 자리에 tool_error/tool_denied 한 줄로 남기고 계속하며 경계 거부는 run 거부 횟수에 센다. |
-| `list_dir` | 위 다섯 역할 | `path`. 한 단계만 나열하고 디렉터리에 `/`를 붙인다. |
+| `read_file` | implementer·reviewer·maestro·designer·retro | `path`, `offset?`, `limit?` 또는 저장소 tool의 `paths`(문자열 1–20개). path·paths는 배타이고 paths와 함께 준 offset·limit은 파일마다 같은 값으로 적용한다. offset은 1부터, limit 기본·최대 2,000이다. 경로·전체 줄 수·실제 표시 범위 머리와 번호 줄을 반환하며 파일 사이는 빈 줄 하나다. 빈 범위는 0–0, NUL 포함 파일은 오류다. paths의 개별 오류는 해당 자리에 tool_error/tool_denied 한 줄로 남기고 계속하며 경계 거부는 run 거부 횟수에 센다. |
+| `list_dir` | 위 다섯 역할 | `path`. 한 단계만 나열하고 디렉터리에 `/`를 붙인다. 이름은 바이트 순이며 제어 문자가 든 이름은 줄을 JSON 문자열로 써서 그 이름이 두 줄로 갈라지지 않게 한다. |
 | `search` | 위 다섯 역할 | `pattern`(Go regexp), `path?`, `glob?`, `max?`(기본 200). 파일:줄:내용을 반환하며 ignore 규칙과 Git 메타데이터 제외를 적용한다. |
 | `write_file` | implementer·designer | `path`, `content`. 파일 생성·덮어쓰기, 상위 디렉터리 생성. |
 | `edit_file` | implementer·designer | `path`, `old`, `new` 또는 저장소 tool의 `edits`(1–20개)와 선택 `path`. 단일 인자와 배열은 배타이며 상위 `old`·`new`는 `edits`와 함께 쓸 수 없다. 항목은 `old`·`new`와 선택 `path` 문자열이고, 항목 `path`가 없으면 상위 `path`를 쓰며 둘 다 있으면 바이트가 같을 때만 허용하고 다르면 아무것도 적용하지 않고 오류다. 상위 `path`도 항목 `path`도 없는 항목은 오류다. 채운 경로는 항목에 쓴 경로와 똑같이 해석·표시한다. old가 그 시점 내용에 정확히 한 번 있을 때만 치환한다. 0회·여러 번이면 오류다. 배열 순서대로 적용하며 첫 실패 뒤는 적용하지 않고 `<path>: not applied`로 남긴다. 앞 성공은 유지하고 경계 거부는 run 거부 횟수에 센다. 성공마다 치환 첫 줄 앞 5줄부터 마지막 줄 뒤 5줄까지를 read_file 머리·번호 형식으로 반환하며 항목 사이는 빈 줄 하나다. 줄 번호는 각 항목 직후 기준이다. 64 KiB 예산은 결과만 줄이고 적용 여부를 바꾸지 않는다(§7.4). write_file·delete_file은 ok를 유지하며 PC 도구의 단일 치환은 바꾸지 않는다. |
@@ -93,7 +95,7 @@ submit은 합류 뒤 decode → 구조 검증 → CheckSubmit → implementer Ch
 
 모든 tool 결과는 잘라내기 전에 유효한 UTF-8로 만든다. 유효하지 않은 바이트 열은 U+FFFD 하나로 바꾸며 대화와 event에 같은 문자열을 남긴다. JSON 왕복에서 요청의 내용이 달라지지 않게 하기 위해서다. run 출력 원문 파일 자체는 이 정규화로 다시 쓰지 않는다.
 
-일반 결과는 표시문까지 64 KiB, diff는 512 KiB다. run·search는 보존 바이트의 머리 1/4·꼬리 3/4를 남기고 중간에 `[truncated N bytes]`를 넣는다. diff는 꼬리를 자른다. read_file·read_output은 머리를 포함한 예산 안에서 줄 경계로 멈추고 실제 반환 범위를 머리에 쓴다. 긴 한 줄은 UTF-8 조각으로 나눠 번호를 매기므로 다음 offset으로 이어 읽을 수 있다. read_file의 paths는 파일 순서대로 64 KiB를 나누되 뒤 파일의 상태 줄 공간을 확보한다. 머리와 한 줄도 담지 못하는 파일부터는 `<path>: not read (64 KiB reached)` 한 줄을 남기며 합산 결과도 64 KiB 이하다. edit_file의 edits도 항목 순서대로 같은 예산을 나누고 뒤 항목의 상태 줄 공간을 확보한다. 머리와 한 줄도 담지 못해도 치환은 적용하고 `<path>: applied, result omitted (64 KiB reached)`로 남긴다. 오류 항목은 tool_error/tool_denied 한 줄, 뒤 항목은 not applied 한 줄이며 앞 결과의 showing 범위도 실제 반환한 줄만 가리킨다. UTF-8 경계를 지켜야 하므로 실제 보존량은 조금 작을 수 있다. run은 `[exit N]`과 오류 꼬리를 먼저 확보한다. 실행기가 stdout·stderr 각 1 MiB에서 이미 잘랐으면 총 생략량을 알 수 없으므로 `at least N bytes`로 하한만 표시한다.
+일반 결과는 표시문까지 64 KiB, diff는 512 KiB다. run·search는 보존 바이트의 머리 1/4·꼬리 3/4를 남기고 중간에 `[truncated N bytes]`를 넣는다. diff는 꼬리를 자른다. read_file·read_output은 머리를 포함한 예산 안에서 줄 경계로 멈추고 실제 반환 범위를 머리에 쓴다. 긴 한 줄은 UTF-8 조각으로 나눠 번호를 매기므로 다음 offset으로 이어 읽을 수 있다. read_file paths·edit_file edits의 tool_result event에는 `items`·`failed`(tool_error·tool_denied로 끝난 항목 수)를 남기며 모델에 보내는 function_call_output 본문과 대화 복원은 바뀌지 않는다. read_file의 paths는 파일 순서대로 64 KiB를 나누되 뒤 파일의 상태 줄 공간을 확보한다. 머리와 한 줄도 담지 못하는 파일부터는 `<path>: not read (64 KiB reached)` 한 줄을 남기며 합산 결과도 64 KiB 이하다. edit_file의 edits도 항목 순서대로 같은 예산을 나누고 뒤 항목의 상태 줄 공간을 확보한다. 머리와 한 줄도 담지 못해도 치환은 적용하고 `<path>: applied, result omitted (64 KiB reached)`로 남긴다. 오류 항목은 tool_error/tool_denied 한 줄, 뒤 항목은 not applied 한 줄이며 앞 결과의 showing 범위도 실제 반환한 줄만 가리킨다. UTF-8 경계를 지켜야 하므로 실제 보존량은 조금 작을 수 있다. run은 `[exit N]`과 오류 꼬리를 먼저 확보한다. 실행기가 stdout·stderr 각 1 MiB에서 이미 잘랐으면 총 생략량을 알 수 없으므로 `at least N bytes`로 하한만 표시한다.
 
 attempt 출력 디렉터리가 있으면 실행기가 준 stdout·stderr를 합쳐 `.theora/outputs/<goal>--<task>--a<attempt>/<call_id>.txt`에 남긴다. 파일은 실행기의 stream별 캡처 상한까지이며 무제한 원문을 뜻하지 않는다. 잘린 결과에는 `full output: read_output "<call_id>"` 안내를 넣는다. 쓰기 실패는 WARN 후 기존 결과를 유지한다. 일반 call id는 이 파일을 우선 읽고, 없으면 같은 Task의 events에 남은 결과를 읽는다. 다른 Task의 출력을 노출하지 않는다.
 

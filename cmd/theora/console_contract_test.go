@@ -29,6 +29,8 @@ func caseConsoleLogSummaries(t *testing.T) {
 		{"model_request", `{"Keep":3,"Append":[{},{}]}`, "모델", "대화 5개", true},
 		{"model_response", `{"Model":"m","Usage":{"Input":10,"CachedInput":6,"Output":3},"Items":[{"type":"message","content":[{"text":"hello"}]}]}`, "모델", "hello", true},
 		{"tool_call", `{"name":"read_file","arguments":"{\"path\":\"a.go\"}"}`, "read_file", "a.go", true},
+		{"tool_call", `{"name":"read_file","arguments":{"paths":["a.md","b.md","a.md"]}}`, "read_file", "a.md, b.md", true},
+		{"tool_call", `{"name":"read_file","arguments":{"paths":["a.md"],"limit":50}}`, "read_file", "a.md:1-50", true},
 		{"tool_call", `{"name":"read_output","arguments":{"call_id":"gate-7589-4"}}`, "read_output", "gate-7589-4", true},
 		{"tool_call", `{"name":"read_output","arguments":{"call_id":"gate-7589-4","offset":1,"limit":200}}`, "read_output", "gate-7589-4:1-200", true},
 		{"tool_call", `{"name":"read_output","arguments":{"call_id":"gate-7589-4","offset":5}}`, "read_output", "gate-7589-4:5-204", true},

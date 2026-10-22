@@ -459,21 +459,22 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 	}
 	// A chat tool already produced its result inside assistantCall; only other
 	// roles fall through to the worktree file and run tools.
+	stats := batchStats{}
 	if out == "" && !done && err == nil && l.spec.Role != "designer" && (l.spec.Role != "implementer" || call.Name != "delegate") {
 		var denied bool
-		out, denied = executeToolObserved(ctx, l.spec, call, &l.rules)
+		out, denied, stats = executeToolObserved(ctx, l.spec, call, &l.rules)
 		if denied {
 			l.denials++
 		}
 	}
-	if sinkErr := l.finishCall(call, out); sinkErr != nil {
+	if sinkErr := l.finishCall(call, out, stats); sinkErr != nil {
 		return false, sinkErr
 	}
 	return done, err
 }
 
 // finishCall records the tool result before its rule notes and advice.
-func (l *loop) finishCall(call codex.Item, out string) error {
+func (l *loop) finishCall(call codex.Item, out string, stats batchStats) error {
 	limit := 64 << 10
 	if call.Name == "diff" {
 		limit = 512 << 10
@@ -481,9 +482,14 @@ func (l *loop) finishCall(call codex.Item, out string) error {
 	item := codex.Item{Kind: "function_call_output", CallID: call.CallID, Name: call.Name, Output: clipOutput(strings.ToValidUTF8(out, "\uFFFD"), limit)}
 	l.result.Conversation.Items = append(l.result.Conversation.Items, item)
 	var payload any = item
-	if l.pauseCalls {
+	switch {
+	case l.pauseCalls:
 		// Item omits output names on the provider wire; retain the notice name in events.
 		payload = map[string]string{"type": item.Kind, "call_id": item.CallID, "name": item.Name, "output": item.Output}
+	case stats.items > 0:
+		// Batch calls record how many items ran and how many ended in an error;
+		// the model still receives the item output alone.
+		payload = map[string]any{"type": item.Kind, "call_id": item.CallID, "output": item.Output, "items": stats.items, "failed": stats.failed}
 	}
 	if err := l.emit(ToolResult, payload); err != nil {
 		return err

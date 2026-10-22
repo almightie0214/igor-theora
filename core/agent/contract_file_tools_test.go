@@ -32,9 +32,68 @@ func TestFileTools(t *testing.T) {
 		{"edit batch byte budget", checkEditBatchBudget},
 		{"lane path syntax", checkLanePathSyntax},
 		{"lane write locks", checkLaneWriteLocks},
+		{"missing paths", checkMissingPaths},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
+}
+
+// checkMissingPaths covers the not-found result: the requested path, the nearest
+// existing parent directory and that directory's names, on one line.
+func checkMissingPaths(t *testing.T) {
+	s := Spec{Role: "implementer", Worktree: t.TempDir(), TempDir: t.TempDir()}
+	putSkillText(t, filepath.Join(s.Worktree, "docs", "b.md"), "b")
+	putSkillText(t, filepath.Join(s.Worktree, "docs", "a", "c.md"), "c")
+	putSkillText(t, filepath.Join(s.Worktree, "docs", "x, y.md"), "x")
+	putSkillText(t, filepath.Join(s.TempDir, "p.md"), "p")
+	for _, tc := range []struct {
+		tool, path, want string
+	}{
+		{"read_file", "docs/c.md", `tool_error: not found: "docs/c.md"; "docs/" has ["a/","b.md","x, y.md"]`},
+		{"read_file", "docs/q/y/z.md", `tool_error: not found: "docs/q/y/z.md"; "docs/" has ["a/","b.md","x, y.md"]`},
+		{"read_file", "q/y.md", `tool_error: not found: "q/y.md"; "./" has ["docs/"]`},
+		{"read_file", "{tmp}/q/r.md", `tool_error: not found: "{tmp}/q/r.md"; "{tmp}/" has ["p.md"]`},
+		{"list_dir", "docs/nope", `tool_error: not found: "docs/nope"; "docs/" has ["a/","b.md","x, y.md"]`},
+		{"delete_file", "docs/missing.md", `tool_error: not found: "docs/missing.md"; "docs/" has ["a/","b.md","x, y.md"]`},
+	} {
+		t.Run(tc.tool+"/"+tc.path, func(t *testing.T) {
+			out, denied := invokeTool(t, s, tc.tool, map[string]any{"path": tc.path})
+			if denied || !strings.HasPrefix(out, tc.want) {
+				t.Fatalf("%s: %q", tc.tool, out)
+			}
+		})
+	}
+	t.Run("edit_file", func(t *testing.T) {
+		out, denied := invokeTool(t, s, "edit_file", map[string]any{"path": "docs/03-rules.md", "old": "a", "new": "b"})
+		if denied || out != `tool_error: not found: "docs/03-rules.md"; "docs/" has ["a/","b.md","x, y.md"]` {
+			t.Fatalf("edit_file: %q", out)
+		}
+	})
+	t.Run("long directory", func(t *testing.T) {
+		for i := 0; i < 101; i++ {
+			putSkillText(t, filepath.Join(s.Worktree, "many", fmt.Sprintf("%03d", i)), "")
+		}
+		out, _ := invokeTool(t, s, "read_file", map[string]any{"path": "many/none"})
+		names := strings.TrimSuffix(strings.TrimPrefix(out, `tool_error: not found: "many/none"; "many/" has [`), "] and 1 more")
+		if !strings.HasSuffix(out, "] and 1 more") || len(strings.Split(names, ",")) != 100 {
+			t.Fatalf("long directory: %q", out)
+		}
+	})
+	t.Run("sorted names", func(t *testing.T) {
+		// The names were created as b.md, a/c.md and "x, y.md"; list_dir reports
+		// them in byte order regardless of creation order.
+		out, denied := invokeTool(t, s, "list_dir", map[string]any{"path": "docs"})
+		if denied || out != "a/\nb.md\nx, y.md" {
+			t.Fatalf("list_dir order: %q", out)
+		}
+	})
+	t.Run("control names", func(t *testing.T) {
+		for _, tc := range []struct{ name, want string }{{"c\nd", `"c\nd"`}, {"b.md", "b.md"}, {"tab\there", `"tab\there"`}} {
+			if got := listName(tc.name); got != tc.want {
+				t.Fatalf("name %q: %q", tc.name, got)
+			}
+		}
+	})
 }
 
 func checkLanePathSyntax(t *testing.T) {
@@ -113,7 +172,7 @@ func checkFileToolRejectsBinaryAndBadArguments(t *testing.T) {
 		{"path": "", "paths": []string{"text"}}, {"paths": []string{}},
 		{"paths": strings.Split(strings.Repeat("text,", 20)+"text", ",")},
 		{"paths": "text"}, {"paths": []int{1}}, {"paths": []any{nil}},
-		{"paths": []string{"text"}, "limit": 0}, {"paths": []string{"text"}, "offset": 0},
+		{"paths": []string{"text"}, "limit": 2001},
 	} {
 		out, denied := invokeTool(t, spec, "read_file", args)
 		if denied || !strings.HasPrefix(out, "tool_error: ") {
@@ -292,7 +351,7 @@ func checkFileBatch(t *testing.T) {
 		}
 		if !reflect.DeepEqual(filePage(t, "a", parts[0], 2, 1), []string{"first", "second"}) ||
 			!reflect.DeepEqual(filePage(t, "b", parts[1], 1, 1), []string{"third"}) ||
-			!strings.HasPrefix(parts[2], "tool_error:") || strings.Contains(parts[2], "\n") {
+			!strings.HasPrefix(parts[2], `tool_error: not found: "missing"; "./" has [`) || strings.Contains(parts[2], "\n") {
 			t.Fatal(out)
 		}
 		if blocked {
@@ -302,6 +361,12 @@ func checkFileBatch(t *testing.T) {
 			filePage(t, "a", parts[5], 2, 1)
 		}
 	}
+	t.Run("paths range", func(t *testing.T) {
+		out, denied := invokeTool(t, s, "read_file", map[string]any{"paths": []string{"a", "b"}, "offset": 2, "limit": 1})
+		if denied || out != "a: 2 lines, showing 2-2\n2: second\n\nb: 1 lines, showing 0-0" {
+			t.Fatalf("paths range: %q denied=%v", out, denied)
+		}
+	})
 	t.Run("size endpoints", func(t *testing.T) {
 		for _, count := range []int{1, 20} {
 			paths := make([]string, count)

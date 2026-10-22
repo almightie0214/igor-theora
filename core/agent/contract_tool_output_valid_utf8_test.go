@@ -71,7 +71,7 @@ func checkUTF8OutputRecord(t *testing.T, name, raw, want string) {
 	s := Spec{}
 	events := captureRequestEvents(&s)
 	l := loop{spec: s}
-	if err := l.finishCall(codex.Item{Name: name, CallID: "utf8-call"}, raw); err != nil {
+	if err := l.finishCall(codex.Item{Name: name, CallID: "utf8-call"}, raw, batchStats{}); err != nil {
 		t.Fatal(err)
 	}
 	item := l.result.Conversation.Items[0]
