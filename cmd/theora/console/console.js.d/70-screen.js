@@ -8,6 +8,11 @@ function readPanels(message,base=false) {
  read={project,owner,base,tables:new Set(message?.tables||[]),again:false};panelReads.set(key,read);
  read.request=panelRounds(read).finally(()=>panelReads.delete(key));return read.request;
 }
+function readVisiblePanels() {
+ const sources=new Set([currentProject()]);
+ if(state.selected||screen==='design')sources.add(state.source||currentProject());
+ return Promise.all([...sources].map(project=>readPanels({project},true)));
+}
 async function panelRounds(read) {
  let error;
  do {
@@ -141,8 +146,7 @@ connectScreen();
 document.addEventListener('visibilitychange',()=>{
  connectScreen();
  if(!document.hidden){
-  paintPush();readPanels({project:currentProject()},true).catch(fail);
-  if(state.selected && state.source!==currentProject())readPanels({project:state.source},true).catch(fail);
+  paintPush();readVisiblePanels().catch(fail);
  }
 });
 address(boardAddress(location.href),'replace');

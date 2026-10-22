@@ -87,6 +87,56 @@ for(const fails of [false,true]) {
 }
 console.log('PASS cross-source design reads: reversed completion and stale error keep the latest answer, ready draft and enabled composer');
 
+for(const [index,mode] of ['visible-running','visible-completed','refresh-completed'].entries()) {
+ const runID=800+index,at='2026-10-17T00:00:00Z',base='/api/log/theora-designer/designer?run='+runID;
+ const event=(seq,kind,text)=>({seq,at,kind,call:'c'+seq,label:'search',text});
+ const entries=(events,open=true)=>[{run:runID,header:'run '+runID+' theora-designer/designer/a1/design-r1',open,events}];
+ const first=event(1,'tool_call','initial-'+runID),missed=[event(2,'tool_call','missed-call-'+runID),event(3,'tool_result','missed-result-'+runID)];
+ missed[1].call=missed[0].call;missed[1].result='missed-result-'+runID;
+ const turn={id:70,text:'B log test',delivery:'running',run_id:runID,created_at:at};
+ apiOverrides.set(detailPath,{chat:{id:1,project:'B',model,current_run:runID},turns:[turn],drafts:[]});
+ apiOverrides.set(base+'&after=0&project=B',entries([first]));apiOverrides.set(base+'&after=1&project=B',[]);
+ boot('http://fixture.invalid/design/1?source=B',undefined,false,D);await flush();
+ const log=document.querySelector('.design-progress-log'),responseStream=EventSource.all.at(-1);
+ assert.match(log.textContent,new RegExp('initial-'+runID));
+ document.querySelector('.design-progress-head').click();assert.equal(log.hidden,false);
+ const reads=requests.length,logReads=requests.filter(path=>path.startsWith(base)).length;
+ document.hidden=true;F.dispatch('visibilitychange',{});
+ const completed=mode!=='visible-running';
+ apiOverrides.set(base+'&after=1&project=B',entries(missed,!completed));apiOverrides.set(base+'&after=3&project=B',[]);
+ await run('projectStreams.get("B").handlers.log({data:'+JSON.stringify(JSON.stringify({project:'B',goal:'theora-designer',task:'designer',runs:entries(missed,!completed),after:3}))+'})');
+ await designTables('B',['design_turns','runs']);await flush();
+ assert.equal(requests.length,reads,'hidden log/tables events made reads');assert.doesNotMatch(log.textContent,/missed-/);
+ if(completed) {
+  const saved={chat:{id:1,project:'B',model},turns:[{...turn,delivery:'done',answer:'B completed',answered_at:at}],drafts:[]};
+  apiOverrides.set(detailPath,saved);responseStream.emit('terminal',3,saved);await flush();
+  assert.equal(responseStream.closed,true);assert.match(document.querySelector('.design-messages').textContent,/B completed/);
+  assert.equal(requests.filter(path=>path.startsWith(base)).length,logReads,'terminal reload already filled the test gap');
+ }
+ const savedDetail=apiOverrides.get(detailPath),pending=mode==='visible-completed'?[]:null;
+ if(pending)apiOverrides.set(detailPath,{then(resolve){pending.push(()=>resolve(savedDetail));}});
+ document.hidden=false;
+ if(mode==='refresh-completed')await run('refresh()');else F.dispatch('visibilitychange',{});
+ await flush();
+ if(pending) {
+  assert.equal(pending.length,2,'return did not read both visible sources');
+  const again=designTables('A',['design_turns']);
+  pending[0]();await flush();assert.equal(pending.length,3,'newer detail was not held behind the A notification');
+  pending[1]();await flush();
+  assert.match(log.textContent,new RegExp('missed-result-'+runID),'same-run log fill was discarded with an older draw serial');
+  pending[2]();await again;await flush();apiOverrides.set(detailPath,savedDetail);
+ }
+ assert.equal(document.querySelector('.design-progress-log'),log,'same-run refresh replaced the existing work log');
+ assert.match(log.textContent,new RegExp('missed-call-'+runID));assert.match(log.textContent,new RegExp('missed-result-'+runID));
+ assert.ok(requests.slice(reads).includes(base+'&after=1&project=B'),'return did not fill the B cursor');
+ assert.equal(requests.slice(reads).some(path=>path.startsWith(base)&&path.includes('project=A')),false);
+ const rows=log.querySelectorAll('.event').length;
+ document.hidden=true;F.dispatch('visibilitychange',{});document.hidden=false;F.dispatch('visibilitychange',{});await flush();
+ assert.ok(requests.includes(base+'&after=3&project=B'),'later return did not use the advanced cursor');
+ assert.equal(log.querySelectorAll('.event').length,rows,'return duplicated previously rendered events');
+}
+console.log('PASS foreign design work logs: loaded B cursor fills dropped hidden tool calls/results on return or refresh, including hidden terminal completion, keeps its node and advances without duplicates');
+
 const chats=['A','B'].map(project=>({id:1,title:(project==='A'?'Alpha':'Beta')+' conversation',project,project_name:project==='A'?'Alpha':'Beta'}));
 apiOverrides.set('/api/design',{chats:[chats[0]],partial:true,registry_error:'registry offline',projects:[{id:'A',name:'Alpha'},{id:'B',name:'Beta',error:'database unavailable'}]});
 boot('http://fixture.invalid/design',undefined,false,D);await flush();

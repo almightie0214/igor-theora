@@ -68,7 +68,7 @@
   return (labels[e.label]||e.label+' 실행 중')+path;
  }
  function loadProgress(id,p,fresh=false) {
-  if(!p.runID||!progressValid())return;
+  if(!p.runID)return;
   if(p.busy&&!fresh)return p.queue;
   p.busy++;
   return progressTask(id,p,()=>get('/api/log/theora-designer/designer?run='+p.runID+'&after='+(p.loaded?p.after:0),undefined,p.source),true).finally(()=>{p.busy--;});

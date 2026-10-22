@@ -22,7 +22,7 @@ async function refreshOnce() {
  if(!state.snapshot)return;
  const serial=state.serial;
  snapshotStatus(true);
- try {paintPush();await readPanels(null,true);if(serial===state.serial)closeToast('refresh');}
+ try {paintPush();await readVisiblePanels();if(serial===state.serial)closeToast('refresh');}
  catch(error){if(serial===state.serial)fail(error,'refresh');}
  finally{if(serial===state.serial)snapshotStatus();}
 }
