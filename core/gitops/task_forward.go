@@ -6,8 +6,6 @@ import (
 	"strings"
 )
 
-// FastForwardTask moves only the owned task worktree. A descendant of the
-// merged commit is left alone; otherwise only the recorded candidate may move.
 func (r *Repo) FastForwardTask(ctx context.Context, worktree, commit, previous string) error {
 	if !strings.HasPrefix(r.branch, "theora/") {
 		return errors.New("fast-forward requires a task branch")

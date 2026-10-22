@@ -8,9 +8,6 @@ import (
 	"strings"
 )
 
-// CommandResult records one child invocation. ExitCode is -1 if it never started.
-// Git stderr is discarded after cause classification; other children retain it.
-// Each stream retains at most the requested limit while draining all output.
 type CommandResult struct {
 	Argv           []string
 	ExitCode       int
@@ -33,8 +30,7 @@ func runCommand(ctx context.Context, cmd *exec.Cmd, limit int, operation string)
 		if err != nil {
 			err = gitCommandError(operation, err, result.Stderr)
 		}
-		// Git filters can print command strings containing secrets. Retain
-		// neither raw stderr nor exec.ExitError's stderr after classification.
+		// Git filters can print command strings containing secrets.
 		result.Stderr = ""
 		diag.data.Reset()
 	} else if err != nil {

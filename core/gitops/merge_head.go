@@ -9,7 +9,7 @@ import (
 
 var ErrMergeRefused = errors.New("git refused to start merge")
 
-// MergeHead leaves conflicting files and MERGE_HEAD for the caller to resolve.
+// Keep conflict state so the caller can resolve the merge.
 func (r *Repo) MergeHead(ctx context.Context, worktree, commit string) ([]string, error) {
 	if err := commitID(commit); err != nil {
 		return nil, err
@@ -86,7 +86,6 @@ func (r *Repo) UpstreamLog(ctx context.Context, from, to string) ([]string, erro
 	return strings.Split(text, "\n"), nil
 }
 
-// StageFiles includes renamed destinations but excludes deletions.
 func (r *Repo) StageFiles(ctx context.Context, worktree string) ([]string, error) {
 	path, err := r.taskTree(ctx, worktree)
 	if err != nil {

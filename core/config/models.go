@@ -39,7 +39,6 @@ func validateShownModels(shown []string) error {
 	return nil
 }
 
-// SaveShownModels replaces the selection and its capabilities under the config lock.
 func SaveShownModels(path string, models Models, revision string) (string, error) {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()

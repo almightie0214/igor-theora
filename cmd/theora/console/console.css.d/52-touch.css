@@ -1,4 +1,4 @@
-/* Natural control heights retain padding when text alone is enlarged. */
+/* Text-only zoom must not consume the controls' padding. */
 button,.btn,input:not([type=checkbox]):not([type=range]),select{height:auto;padding-top:3px;padding-bottom:3px}
 .icon-btn.icon-btn{height:auto;padding:4px 0}
 tr .icon-btn.icon-btn,.design-file .icon-btn.icon-btn{height:auto;padding:2px 0}

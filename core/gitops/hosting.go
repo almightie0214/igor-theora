@@ -11,7 +11,6 @@ import (
 	"strings"
 )
 
-// GitHub invokes gh in the project root. Executable defaults to gh on PATH.
 // Authentication and repository discovery belong to gh, not to Theora.
 type GitHub struct {
 	ProjectPath string

@@ -10,7 +10,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// Input includes CachedInput; CachedInput counts tokens read from the cache.
+// Input includes CachedInput, which counts tokens read from the cache.
 type Usage struct{ Input, Output, CachedInput int }
 
 type UsageRow struct {
@@ -30,8 +30,6 @@ type Run struct {
 	Result, Progress, Model                             string
 }
 
-// StartRun always opens a new row, including repeated stages of the same attempt.
-// ID and terminal fields are output-only; commit fields describe the known input.
 func (s *Store) StartRun(ctx context.Context, run Run) (int64, error) {
 	if run.ID != 0 || run.Failure != "" || !run.FinishedAt.IsZero() || run.Result != "" || run.Progress != "" || run.Model != "" || run.Usage != (Usage{}) {
 		return 0, fmt.Errorf("start run requires empty output fields")
@@ -67,7 +65,6 @@ func checkRunStage(run Run) error {
 	return nil
 }
 
-// SetRunProgress updates display-only progress while a run is open.
 func (s *Store) SetRunProgress(ctx context.Context, id int64, progress string) error {
 	if _, err := s.db.ExecContext(ctx, "UPDATE runs SET progress=? WHERE id=? AND status='running'", progress, id); err != nil {
 		return fmt.Errorf("set run progress: %w", err)
@@ -75,7 +72,6 @@ func (s *Store) SetRunProgress(ctx context.Context, id int64, progress string) e
 	return nil
 }
 
-// FinishRun closes an open run once. Result is the stage's JSON, retained verbatim.
 func (s *Store) FinishRun(ctx context.Context, id int64, status string, failure graph.Failure, result string, usage Usage, finishedAt time.Time) (err error) {
 	if err := checkRunFinish(status, failure, usage); err != nil {
 		return err
@@ -95,8 +91,7 @@ func (s *Store) FinishRun(ctx context.Context, id int64, status string, failure 
 }
 
 func finishRun(ctx context.Context, tx *sql.Tx, id int64, status string, failure graph.Failure, result string, usage Usage, finishedAt time.Time) (err error) {
-	// Acquire writer authority before sampling status. A console input can
-	// otherwise commit between the read and write, invalidating the snapshot.
+	// Take writer authority before sampling status, or a console input can commit between the read and write.
 	if _, err = tx.ExecContext(ctx, "UPDATE runs SET status=status WHERE id=?", id); err != nil {
 		return fmt.Errorf("lock run %d for finish: %w", id, err)
 	}
@@ -149,8 +144,7 @@ func checkRunFinish(status string, failure graph.Failure, usage Usage) error {
 	return nil
 }
 
-// The last response with a model is authoritative, including compaction and
-// fallback responses. Requests cannot identify the model that actually answered.
+// The last response with a model is authoritative, including compaction and fallback; a request cannot identify the model that answered.
 const runModelSQL = `COALESCE((SELECT COALESCE(json_extract(payload,'$.Provider'),'') || '/' || json_extract(payload,'$.Model')
  FROM events WHERE run_id = runs.id AND kind = 'model_response'
  AND json_extract(payload,'$.Model') IS NOT NULL AND json_extract(payload,'$.Model') <> ''
@@ -184,8 +178,6 @@ func (s *Store) OpenRuns(ctx context.Context, ref graph.TaskRef) ([]Run, error) 
 	return s.runs(ctx, "goal_id=? AND task_id=? AND status='running'", ref.GoalID, ref.ID)
 }
 
-// Runs returns all attempts when attempt is nil, otherwise that attempt's current
-// execution. Like the attempt ledger, consecutive interrupted prepares stay together.
 func (s *Store) Runs(ctx context.Context, ref graph.TaskRef, attempt *int) ([]Run, error) {
 	if attempt == nil {
 		return s.runs(ctx, "goal_id=? AND task_id=?", ref.GoalID, ref.ID)
@@ -223,8 +215,7 @@ func (s *Store) runs(ctx context.Context, where string, args ...any) ([]Run, err
 	return runs, rows.Err()
 }
 
-// Attribute lane tokens to the parent's keys before filtering reserved Goals.
-// SQLite materializes the CTE, so callers name only the run columns they read.
+// SQLite materializes the CTE, so callers name only the columns they read.
 func attributedRunsSQL(columns string) string {
 	return `WITH attributed_runs AS (
 	SELECT COALESCE(p.goal_id,r.goal_id) AS goal_id, COALESCE(p.task_id,r.task_id) AS task_id, ` + columns + `
@@ -232,12 +223,9 @@ func attributedRunsSQL(columns string) string {
 ) `
 }
 
-// usageRunsSQL omits run text such as result, which Usage rescans per Goal or Task.
+// Omits run text such as result, which Usage would otherwise rescan per Goal or Task.
 var usageRunsSQL = attributedRunsSQL("r.id,r.parent_run,r.status,r.input_tokens,r.cached_input_tokens,r.output_tokens")
 
-// Usage totals tokens including lanes, but counts only parent runs. An empty
-// goal selects goals, omitting idle reserved Goals; otherwise it
-// selects tasks in that goal, including zeros.
 func (s *Store) Usage(ctx context.Context, goal string) ([]UsageRow, error) {
 	query := usageRunsSQL + `SELECT g.id,COUNT(CASE WHEN r.parent_run IS NULL THEN r.id END),
 		COALESCE(SUM(r.id IS NOT NULL AND r.parent_run IS NULL AND r.status='failed'),0),
@@ -278,7 +266,6 @@ func (s *Store) Usage(ctx context.Context, goal string) ([]UsageRow, error) {
 	return totals, nil
 }
 
-// LastRun returns ErrRunNotFound (wrapped) when no run matches the task and stage.
 func (s *Store) LastRun(ctx context.Context, ref graph.TaskRef, stage string) (Run, error) {
 	return scanRun(s.db.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE goal_id=? AND task_id=? AND stage=? ORDER BY id DESC LIMIT 1", ref.GoalID, ref.ID, stage))
 }

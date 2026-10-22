@@ -7,8 +7,7 @@ import (
 	"path/filepath"
 )
 
-// consoleCredits reads credits.json under the fileProvider rule (§8.5):
-// a missing file, account, or invalid file is false.
+// A missing or invalid credits.json is absence, so every account is false (§8.5).
 func consoleCredits(dir string, accounts []consoleRow) map[string]bool {
 	saved := map[string]bool{}
 	data, err := os.ReadFile(filepath.Join(dir, "credits.json"))
@@ -25,8 +24,7 @@ func consoleCredits(dir string, accounts []consoleRow) map[string]bool {
 	return allow
 }
 
-// credits is POST /provider/credits {account, allow}. It writes credits.json
-// whether or not the engine runs, then wakes it (§8.5).
+// The file is written even when the engine is down; wake only asks it to reread.
 func (c *consoleControl) credits(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		Account string `json:"account"`
@@ -88,7 +86,7 @@ func (c *consoleControl) disconnect(data []byte, target consoleTarget) (consoleR
 	if err != nil {
 		return nil, 500, err
 	}
-	c.signals.change(c.home, []string{"login"}) // Snapshot providers carry connected.
+	c.signals.change(c.home, []string{"login"}) // login is the snapshot signal: providers carry connected.
 	c.wakeEngine(c.home, target.Wake)
 	return consoleRow{}, 200, nil
 }

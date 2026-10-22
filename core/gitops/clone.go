@@ -7,9 +7,7 @@ import (
 	"strings"
 )
 
-// CloneBoundary returns the Repo a clone of target runs through. Git creates
-// the target itself, so the command runs in its parent directory and this Repo
-// names a path that may not exist yet.
+// Git creates the target itself, so clone must run in its existing parent.
 func CloneBoundary(target string) (*Repo, error) {
 	path, err := filepath.Abs(target)
 	if err != nil {
@@ -22,9 +20,7 @@ func CloneBoundary(target string) (*Repo, error) {
 	return &Repo{path: filepath.Dir(path), executable: executable, refs: &refNames{valid: map[string]bool{}}}, nil
 }
 
-// Clone fetches a remote address into target. Neither the address nor Git's
-// stderr is repeated in the returned error, only the classified cause: an
-// address can carry a credential.
+// Keep addresses and Git stderr out of errors: they can carry credentials.
 func (r *Repo) Clone(ctx context.Context, address, target string) error {
 	if address == "" || strings.HasPrefix(address, "-") || strings.HasPrefix(address, "+") {
 		return errors.New("clone address is empty or starts with an option")

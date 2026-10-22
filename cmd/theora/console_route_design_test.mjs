@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import {move,$,projects,designDraws,location,back} from './console_dom_fixture.mjs';
 
-// Only design → design keeps #content children before the module draws.
 await move('/tasks');await move('/design/7');assert.deepEqual(designDraws.at(-1),[]);
 const designChild=$('content').firstChild;
 for(const path of ['/design/8','/design']) {

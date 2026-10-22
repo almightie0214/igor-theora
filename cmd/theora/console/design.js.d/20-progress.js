@@ -57,8 +57,7 @@
  async function confirmInput(p,events) {
   if(p.applied)return;
   for(const e of events.filter(e=>e.kind==='model_request')) {
-   // Checkpoint requests share the event kind, including failed checkpoints
-   // without a preceding compaction note. Inspect the existing request detail.
+   // Checkpoint requests share the event kind, including a failed checkpoint with no preceding compaction note.
    const body=await get('/api/log/theora-designer/designer?event='+e.seq);
    if(body.kind==='model_request'&&typeof body.text==='string'&&!body.text.split('\n\n',2)[1]?.startsWith('user:\n# 요약할 기록\n')){p.applied=true;return;}
   }
@@ -104,7 +103,6 @@
    if(!valid())return;
    changeReading(()=>{
     const log=p.node.querySelector('.design-progress-log'),open=!log.hidden;
-    // Measure the box before drawing, as the log screen does.
     const top=log.scrollTop,rows=log.querySelectorAll('.event,.log-commentary').length,bottom=log.scrollHeight-top-log.clientHeight<40;
     const section=log.querySelector('[data-run="'+p.runID+'"]');
     for(const run of prior) {
@@ -117,7 +115,6 @@
      progressActivity(p,events);
      p.after=Math.max(p.after,drawLogRun(section,{...run,events},'theora-designer/designer'));
     }
-    // A folded box keeps its remembered offset; the first rows start at the top.
     if(open)log.scrollTop=rows?(bottom?log.scrollHeight:top):0;
     log.querySelector('.error-text').hidden=true;p.loaded ||= initial;p.waiting=null;
     paintProgress(p);paintQueue(document);

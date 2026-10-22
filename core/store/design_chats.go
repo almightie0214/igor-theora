@@ -50,7 +50,7 @@ type DesignTurn struct {
 
 type DesignTurnInput struct {
 	Text            string
-	Model           string // Effective model snapshot, separate from client intent.
+	Model           string // Effective snapshot, separate from client intent.
 	Attachments     []DesignAttachment
 	Mode, RequestID string
 	RequestedModel  json.RawMessage // nil means the client omitted model selection.
@@ -66,12 +66,10 @@ type DesignTurnMeta struct {
 	ContextUsed, ContextWindow int64
 }
 
-// Complete reports whether a turn has a stored outcome.
 func (t DesignTurn) Complete() bool {
 	return t.Answer != "" || t.Notice != "" || t.Error != ""
 }
 
-// DisplayAnswer joins model content and display-only engine guidance.
 func (t DesignTurn) DisplayAnswer() string {
 	if t.Answer == "" {
 		return t.Notice
@@ -103,7 +101,7 @@ func (s *Store) AddDesignTurn(ctx context.Context, chat int64, input DesignTurnI
 	return turn.ChatID, turn.ID, err
 }
 
-// AcceptDesignTurn returns the current snapshot even when a retry follows an edit.
+// A retry returns the current snapshot, even after an edit.
 func (s *Store) AcceptDesignTurn(ctx context.Context, chat int64, input DesignTurnInput, at time.Time) (turn DesignDelivery, err error) {
 	hash, err := designRequestHash(chat, input)
 	if err != nil {
@@ -114,7 +112,7 @@ func (s *Store) AcceptDesignTurn(ctx context.Context, chat int64, input DesignTu
 		return turn, err
 	}
 	defer rollback(tx, &err)
-	// Writer authority precedes the global request lookup, including chat=0.
+	// Take writer authority before the global request lookup, including chat=0.
 	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE id=?`, chat); err != nil {
 		return turn, err
 	}
@@ -156,8 +154,7 @@ func insertDesignTurn(ctx context.Context, tx *sql.Tx, chat int64, input DesignT
 	if err := checkDesignChoice(ctx, tx, chat); err != nil {
 		return 0, err
 	}
-	// Registration is no longer an admission lock, so an accepted input clears
-	// the marker and processing answer an older UI registration left behind.
+	// Registration is not an admission lock, so an accepted input clears its marker and processing answer.
 	if err := cancelDesignRegistration(ctx, tx, chat); err != nil {
 		return 0, err
 	}
@@ -210,10 +207,8 @@ func checkDesignTurnInput(input DesignTurnInput) error {
 	return checkDesignAttachments(input.Attachments)
 }
 
-// Acquire the SQLite write lock before reading admission state, including across
-// stores opened by the engine and UI. A rejected operation rolls this write back.
-// Registration state is not an admission lock: a chat keeps taking input while
-// its drafts are registered, so only the row's existence is checked here.
+// Take the write lock before reading admission state, including across engine and UI stores.
+// Registration is not an admission lock, so only the row's existence is checked.
 func designChatForWrite(ctx context.Context, tx *sql.Tx, id int64) (DesignChat, error) {
 	res, err := tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE id=?`, id)
 	if err != nil {
@@ -264,8 +259,7 @@ func (s *Store) SetDesignTurnRun(ctx context.Context, id, runID int64) (err erro
 	return tx.Commit()
 }
 
-// SetDesignRunResult makes a validated reply durable before its turn is exposed.
-// The run stays open for worktree cleanup; stopped turns cannot consume its proposal.
+// The reply is durable before the turn is exposed; the run stays open for cleanup and a stopped turn cannot consume it.
 func (s *Store) SetDesignRunResult(ctx context.Context, runID int64, result any, usage Usage) error {
 	data, err := json.Marshal(result)
 	if err != nil {
@@ -401,7 +395,6 @@ func (s *Store) CancelDesignRegistration(ctx context.Context, chat int64) (err e
 	return tx.Commit()
 }
 
-// DesignChatGoalsByPrefix returns registered Goals in registration order.
 // Only the first user turn identifies the card; a numeric continuation is not a match.
 func (s *Store) DesignChatGoalsByPrefix(ctx context.Context, prefix string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT d.goal_id FROM design_drafts d JOIN design_chats c ON c.id=d.chat_id JOIN design_turns t ON t.id=(SELECT MIN(id) FROM design_turns WHERE chat_id=c.id) WHERE d.goal_id IS NOT NULL AND substr(t.text,1,length(?))=? AND (length(t.text)=length(?) OR substr(t.text,length(?)+1,1) NOT GLOB '[0-9.]') ORDER BY d.registered_at,c.id,d.id`, prefix, prefix, prefix, prefix)

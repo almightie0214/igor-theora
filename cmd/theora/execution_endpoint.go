@@ -28,8 +28,7 @@ func executionProject(project string) (string, error) {
 	return filepath.EvalSymlinks(path)
 }
 
-// Reading a destination never creates or migrates its database. Missing or
-// unreadable databases cannot authorize a consumer's contract-0 fallback.
+// Reading never creates or migrates the database; a missing or unreadable one cannot authorize a contract-0 fallback.
 func projectExecutionContract(ctx context.Context, project string) (int, error) {
 	path := filepath.Join(project, ".theora", "data", "core.sqlite3")
 	s, err := store.OpenReadOnly(path)
@@ -91,8 +90,7 @@ func readExecutionEndpoint(project string) (executionEndpoint, error) {
 	return endpoint, validateExecutionAddress(endpoint.Address)
 }
 
-// Called with run.lock held and the child's listener already bound. Rename
-// exposes the project, pid and actual address together, never partial JSON.
+// Called with run.lock held and the listener already bound. Rename exposes project, pid, and address together, never partial JSON.
 func publishExecutionEndpoint(project string, port *wakePort) (func() error, error) {
 	root, err := executionProject(project)
 	if err != nil {
@@ -122,7 +120,7 @@ func publishExecutionEndpoint(project string, port *wakePort) (func() error, err
 }
 
 func projectWakeAddress(ctx context.Context, project, injected string) (string, error) {
-	// main passes wakeAddress as its historical default, not a test override.
+	// wakeAddress is the production default, not a test override.
 	if injected != "" && injected != wakeAddress {
 		return injected, nil
 	}
@@ -154,8 +152,7 @@ func dialProjectWake(ctx context.Context, project, injected string) (net.Conn, e
 
 func openExecutionPort(ctx context.Context, project string, addresses []string) (*wakePort, bool, error) {
 	contract, err := projectExecutionContract(ctx, project)
-	// First startup may precede database creation; only the listener startup
-	// owns that case. Consumers must never infer an old endpoint from it.
+	// A missing database is first startup, owned only here; consumers must not infer an old endpoint from it.
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, false, err
 	}

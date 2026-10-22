@@ -108,10 +108,8 @@ function toggleTaskDetail(target) {
 }
 async function openTask(key,changeURL=true,opener=null) {
  saveDraft();
- // The first detail of a list starts a history entry; its target swaps reuse that entry.
  if(!state.selected)detailHome=addressKey;
- // A graph shows one Task in several display Goals; the return keeps the one that opened the detail,
- // so a swapped target takes over as the opener while the entry's home stays.
+ // A graph shows one Task in several display Goals, so the return keeps the node that opened the detail (§18.4).
  if(opener || !state.selected){
   const node=opener||document.activeElement?.closest?.('[data-task]');
   detailOpener=node||null;detailGoal=node?.closest?.('[data-graph-goal]')?.dataset.graphGoal||'';
@@ -141,7 +139,6 @@ function taskFacts(task) {
  if(facts.innerHTML!==html)facts.innerHTML=html;
  const actions=$('detail-actions'), actionHTML=V.detailActions(task);
  if(actions&&actions.innerHTML!==actionHTML){const focused=actions.contains(document.activeElement)?document.activeElement?.dataset.executionKey:null;actions.innerHTML=actionHTML;if(focused)focusExecution(actions,focused);}
- // Only visibility changes on a wake: keep compose, input, draft and open state.
  const compose=$('task-compose'), answer=task.status==='blocked'&&(task.blocked_reason||'').startsWith('needs_input:'), tell=task.status==='running' && task.stage!=='goal_review';
  compose.querySelector('[data-action="answer"]').hidden=!answer;
  compose.querySelector('[data-action="tell"]').hidden=!tell;
@@ -159,7 +156,6 @@ async function refreshTask(snapshotSerial) {
  if(data.innerHTML!==html){const open=data.querySelector('details')?.open;data.innerHTML=html;data.querySelector('details').open=open;}
 }
 
-// The compose row answers, instructs, retries and approves a task's budget.
 for(const name of ['answer','tell','retry'])
  posted(name,{send:button=>{
   const source=button.dataset.source||(button.dataset.retryRef?'':state.source);

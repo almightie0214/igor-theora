@@ -1,7 +1,5 @@
  async function draw(root,id,engine,valid) {
   const entering=!root.querySelector('.design-layout');
-  // A person's own pick returns to the body; an SSE redraw of the chat already
-  // open leaves the pane they are using alone (§3.1).
   const picked=pickedChat;pickedChat=false;
   let list,detail,config;
   try {
@@ -12,8 +10,6 @@
     readingClose();editor=null;chatID=null;
     root.querySelector('.design-conversation').replaceChildren();
     root.querySelector('.design-draft').replaceChildren();
-    // The body is empty until a retry succeeds, so the list stays operable and
-    // the same chat can be chosen again (§3.1 failure boundary).
     if(narrowScreen()){panel='list';paintPanels();
      focusList(document.querySelector('.design-list a.active')||$('design-new'));}
    }
@@ -32,12 +28,10 @@
    setRoomModel(data?.chat.model||settings?.roles.reviewer?.[0]);
   }
   if(sameChat&&!modelSaving&&!editor?.editing)setRoomModel(data?.chat.model);
-  // Capture after the reads, without touching the connected composer. A hidden
-  // body keeps the last position it showed instead of measuring a zero pane.
+  // Hidden panes report zero offsets.
   const position=sameChat&&bodyShown()?captureReading($('design-thread')):sameChat&&reading?reading:{bottom:true,top:0};
   if(sameChat&&reading)position.bottom=reading.bottom;
   if(!sameChat) {
-   // Opening a chat always lands on its body, whatever pane the list left open.
    const fromList=panel==='list';panel='chat';
    readingClose();editor=null;
    const panes=`<section class="design-conversation"><div class="design-heading"></div><div id="design-thread"><div class="design-messages"></div></div><div class="design-input">${inputPanel()}</div></section><section class="design-draft"></section>`;
@@ -54,7 +48,6 @@
    return;
   }
   if(picked&&narrowScreen()) {
-   // The chosen chat is already open, so its panes and composer stay connected.
    panel='chat';
    updateContents(root,list,id,engine,valid,position,sameChat);
    $('design-list-toggle')?.focus();
@@ -86,14 +79,10 @@
   paintFiles();resizeText();
  }
  function foldOf(node) {
-  // Standard DOM parent navigation: a real element exposes parentElement/parentNode.
   for(let n=node;n;n=n.parentElement||n.parentNode)if(n.dataset?.fold)return n;
   return null;
  }
- // The trigger names the block it opens; the model fold also names the current
- // model, so a closed fold still reads what it would change (§3.2).
  const foldName=block=>block.dataset.fold==='model'?'모델 · '+(currentModel().model||''):block.dataset.foldLabel;
- // A fold belongs to this conversation, so another chat starts folded (§3.2).
  const foldKey=block=>block.dataset.fold==='model'?'model:'+(data?.chat?.id||0):block.dataset.fold;
  function foldFace(button,name,open) {
   const face=name+'\u0000'+open;
@@ -102,8 +91,6 @@
  }
  function applyFolds(root,focusFold) {
   const narrow=narrowScreen();
-  // A wide screen shows every block; a narrow one folds it away until this page
-  // opens it, and the trigger exists only while the screen is narrow (§3.2).
   for(const block of root.querySelectorAll('[data-fold]')) {
    let button=block.designFold;
    if(!narrow){button?.remove();block.designFold=null;block.removeAttribute('data-folded');block.removeAttribute('data-fold-open');continue;}
@@ -115,22 +102,17 @@
    const open=folds.has(foldKey(block));
    button.setAttribute('aria-expanded',String(open));
    foldFace(button,foldName(block),open);
-   // The trigger leads the block it opens; one marker folds the rest away.
    block.setAttribute('data-fold-open','');
    block.toggleAttribute('data-folded',!open);
    button.onclick=()=>{
-    // Reading a block is a page choice: it never posts and never saves (§3.2).
     if(!folds.has(foldKey(block)))folds.add(foldKey(block));else folds.delete(foldKey(block));
     applyFolds(root,block.dataset.fold);
    };
   }
-  // A turn the redraw removed leaves nothing to reopen later.
   for(const key of [...folds])if(key.startsWith('turn:')&&!root.querySelector(`[data-fold="${key}"]`))folds.delete(key);
   if(focusFold){const again=root.querySelector(`[data-fold="${focusFold}"]`)?.designFold;if(again)again.focus();}
  }
- // Every path that replaces the thread or heading DOM re-applies the folds with
- // the focus the person was using, so no redraw loses an open block (§3.2).
- // The focused trigger dies with the replaced DOM, so read it before the put.
+ // Read focus before DOM replacement destroys the trigger.
  function focusFoldKey() {
   const active=document.activeElement;
   return active?.className?.split(' ')?.includes('design-fold')?foldOf(active)?.dataset.fold||null:null;

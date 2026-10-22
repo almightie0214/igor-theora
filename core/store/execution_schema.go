@@ -12,8 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// ExecutionControl distinguishes an old read-only project from a prepared (0)
-// or activated (1) project. An absent control row remains contract 0.
+// Distinguishes an old read-only project from a prepared (0) or activated (1) project; an absent row stays contract 0.
 type ExecutionControl struct {
 	Supported  bool
 	Contract   int
@@ -21,8 +20,8 @@ type ExecutionControl struct {
 	Generation int64
 }
 
-// TaskExecution is separate from the board columns, which also read old DBs.
-// GoalReviewRunID identifies a live, slot-free attempt 0 review, not an attempt.
+// Separate from board columns, which also read old databases.
+// GoalReviewRunID is a live slot-free attempt 0 review, not an attempt.
 type TaskExecution struct {
 	Selected                                       bool
 	Generation, FirstRequestOrder, GoalReviewRunID int64
@@ -54,17 +53,13 @@ func (s *Store) ExecutionControl(ctx context.Context) (ExecutionControl, error) 
 	return c, nil
 }
 
-// ResetExecution is a manual parent cold start, not child replacement. It
-// clears intent and pauses running comparisons, retaining request order, existing
-// paused state, attempts and runs. Writer authority invalidates stale UI commands.
-// It deliberately cannot activate contract 0.
+// A manual parent cold start, not child replacement. Clears intent and pauses running comparisons; keeps request order, paused state, attempts and runs.
+// Writer authority invalidates stale UI commands. Cannot activate contract 0.
 func (s *Store) ResetExecution(ctx context.Context) (int64, error) {
 	return s.resetExecution(ctx, false)
 }
 
-// ActivateExecution is only called by a supported cold parent holding the child
-// lock. VACUUM INTO includes committed WAL data; a failed transition keeps this
-// independent backup and rolls back every activation/reset write.
+// Only a supported cold parent holding the child lock. VACUUM INTO includes committed WAL data; a failed transition keeps the backup and rolls back every write.
 func (s *Store) ActivateExecution(ctx context.Context, backup string) (int64, error) {
 	control, err := s.ExecutionControl(ctx)
 	if err != nil {
@@ -128,9 +123,7 @@ func (s *Store) resetExecution(ctx context.Context, activate bool) (generation i
 	return generation, nil
 }
 
-// A manual cold start pauses running arms before the child exists, so they are
-// never admitted until a comparison-only start. Keep the attempt, runs, events
-// and worktree for the existing paused entry.
+// Pauses running arms before the child exists, so they stay unadmitted until a comparison-only start; keep the attempt, runs, events and worktree.
 func pauseColdComparisons(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE compare<>'' AND status='running'")
 	if err != nil {
@@ -201,8 +194,7 @@ func executionEvents(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 	return []graph.Event{{Kind: graph.UserStopped, GoalReviewRunning: background}, {Kind: graph.ExecutionStarted, AllDependenciesDone: dependenciesDone}}, nil
 }
 
-// No activation or status backfill happens here. All six columns and the CHECK
-// expansion commit together under writer authority, even for concurrent opens.
+// No activation or status backfill. All six columns and the CHECK expansion commit together, even for concurrent opens.
 func ensureExecutionSchema(db *sql.DB) (err error) {
 	ctx := context.Background()
 	conn, err := db.Conn(ctx)
@@ -259,8 +251,7 @@ func addExecutionColumns(ctx context.Context, conn *sql.Conn) error {
 	return nil
 }
 
-// Reuse the stored definition and column order, retaining appended columns,
-// rowids, indexes and triggers. Only the status IN list is expanded.
+// Reuse the stored definition and column order, keeping appended columns, rowids, indexes and triggers; only the status IN list grows.
 func expandTaskStatus(ctx context.Context, conn *sql.Conn) error {
 	var definition string
 	if err := conn.QueryRowContext(ctx, "SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'").Scan(&definition); err != nil {

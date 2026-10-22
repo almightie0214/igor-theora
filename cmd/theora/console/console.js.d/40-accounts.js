@@ -1,4 +1,3 @@
-// Quota cells follow every /api/quotas read; the account rows only re-render on settings reads.
 function accountQuotas() {
  for(const row of document.querySelectorAll('.provider-table tr[data-account]')) {
   const found=state.quotas.find(q=>q.key===row.dataset.account);
@@ -19,7 +18,6 @@ function accountOrderHint(table) {
  const ordered=accountOrderable(table);
  for(const row of table?.querySelectorAll('tr[data-account]')||[])row.setAttribute('aria-roledescription',ordered?'드래그로 순서 변경 · Alt+위/아래':'기본 순서에서만 순서를 바꿀 수 있습니다');
 }
-// Account and channel writes read their own fields; a token field is cleared only when unchanged.
 onAction('key-cancel', button=>{$(button.dataset.input).value='';});
 onAction('accounts-refresh', async ()=>{refreshQuota();await refresh(true);});
 posted('provider-disconnect',{confirm:true, refresh:'settings', send:button=>post('/provider/disconnect',{provider:button.dataset.provider,account:button.dataset.account})});

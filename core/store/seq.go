@@ -98,7 +98,6 @@ func columnExists(db *sql.DB, table, column string) (bool, error) {
 	return found, errors.Join(rows.Err(), rows.Close())
 }
 
-// fillNullSeq takes the write lock before reading either maximum or row order.
 func fillNullSeq(db *sql.DB) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
