@@ -31,6 +31,13 @@ type consoleControl struct {
 	telegram          *telegramBot
 	login             bool
 	loginError        *consoleLoginError
+	portalLogins      map[string]portalLoginState
+	portalWG          sync.WaitGroup
+	portalClosing     bool
+	openLogin         func(context.Context, string, string) error
+	readCookies       func(context.Context, string) ([]cdpCookie, error)
+	portalBase        string
+	portalClient      *http.Client
 	now               func() time.Time
 	uiUpdate          consoleUIUpdate
 	engineState       func(context.Context, string) (consoleRow, error)
@@ -60,14 +67,14 @@ type consoleControl struct {
 }
 
 func newConsoleControl(ctx context.Context, home, wake string, signals *consoleSignals) *consoleControl {
-	return &consoleControl{projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: consoleEngine, wakeEngine: connectProjectWake, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, home, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
+	return &consoleControl{openLogin: openLogin, readCookies: readCookies, portalBase: codex.HivePortalBase, projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: consoleEngine, wakeEngine: connectProjectWake, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, home, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
 		return authenticate(ctx, "login", provider, "", project, out)
 	}}
 }
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/path", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/path", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -173,7 +180,7 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, t
 		return c.designAction(ctx, path, data, target)
 	case "/goal/add", "/compare/add":
 		return c.addConsoleGoal(ctx, path, data, target)
-	case "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key":
+	case "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key":
 		return c.provider(ctx, path, data, target)
 	case "/provider/credits":
 		return c.credits(data, target)

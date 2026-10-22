@@ -70,6 +70,8 @@ round 1부터 §7의 implementer 루프를 실행한다. 성공하려면 `submit
 
 implementer는 `delegate`로 같은 worktree의 독립 paths를 lane 1~4개에 맡긴다. 모든 입력을 검사한 뒤 부모 루프에서 run과 spec 전부를 만들고 goroutine을 시작하므로 attempt 상태를 lane과 공유하지 않는다. lane은 예약 Goal/Task `theora-lanes/lanes`의 implement run이며 `parent_run`으로 부모를 가리켜 일반 Task run 목록·복원 순서에 끼지 않는다. 부모는 자기 몫을 계속하고 submit·ask_user에서 전부 합류한 비종료 안내를 받은 뒤 검사·재제출한다. 합류 전 부모는 lane paths 안, lane은 자기 paths 밖 쓰기를 거부한다. lane 실패는 부모가 판단하며 attempt 실패로 전파하지 않는다. lane의 internal_error도 §4.4와 같이 result.error에 원인을 최대 2,000자로 남겨 최초 note나 agent 준비·기록 실패를 나중에 조회할 수 있게 한다. 각 lane goroutine만 취소와 무관한 30초 기록 문맥으로 행을 한 번 닫고 done 채널을 닫는다. agent의 Close는 모든 반환 경로에서 lane 종료를 기다린 뒤 TempDir 삭제·salvage·부모 종료가 진행되게 한다. lane 종료 기록 실패는 implement 실행의 internal_error로 돌려 기존 fail·salvage·closeStage가 부모 행을 한 번 기록한다. 사용자 정지는 부모 attempt의 OpenLaneRuns까지 비어야 paused가 되며, 시작 초기화는 열린 lane을 interrupted로 닫는다. 재진입 Restart에는 이전 부모 run의 lane별 paths·저장 status/failure와 남은 편집을 확인해 다시 맡기거나 직접 하라는 안내를 덧붙인다.
 
+implement가 성공해 대화가 있고 마지막 본 응답의 provider가 `claude`이면, `roundStages`는 implement run을 닫기 전에 run id·마지막 비-checkpoint·비-Refresh 요청·그 응답의 송신 Provider/Model/Effort/ServiceTier/CacheTTL·요청 시작 시각·attempt provider를 snapshot으로 고정한다. run 종료 뒤 worker는 이 snapshot만 읽으며 capture·gate·review 대기 중 마지막 본 요청 또는 직전 성공 refresh 요청 시작부터 4분 30초마다 §8.2의 Refresh를 보낸다. gate·review 대기가 캐시 수명을 넘기면 다음 round에서 접두 전체를 다시 쓰므로 같은 접두를 읽어 살린다. 마지막 본 요청 시작부터 60분을 상한으로 두어 보통의 대기를 덮되 긴 대기의 반복 읽기를 제한하며, deadline은 진행 중 호출도 취소한다. 요청·응답은 고정 implement run의 events에 남기고 사용량은 `AddRunUsage`로 그 종료 행에 한 번 더한다(§5). 오류·failed·`ErrRefreshSkipped`·취소는 WARN 뒤 worker만 끝내며 attempt 결과를 바꾸지 않는다. 모든 `roundStages` 반환은 cancel+join하므로 다음 implement·merge와 겹치지 않고 blocked·paused에는 보내지 않는다.
+
 #### 4.3-3 capture
 
 엔진이 worktree의 변경을 `.gitignore`를 존중해 add·commit하고 `candidate_commit`을 기록한다. round 1 무변경은 `empty_candidate`다. 다만 worktree HEAD가 base와 다르면 그 HEAD를 candidate로 채택할 수 있고, Goal review 지적을 전부 거절하는 무변경 수정은 §4.9의 예외를 따른다. round ≥ 2 무변경은 직전 candidate와 `unchanged: true`를 기록한다 (§4.8).
@@ -316,7 +318,10 @@ pass는 구현 attempt·worktree·merge 없이 현재 main head를 merged_commit
 - start는 요청 시점 범위의 일반 미완료 Task와 필요한 미완료 선행을 추가한다. stop은 지정 범위만 해제한다. 함께 켰던 선행이나 다른 후행을 자동으로 끄거나 다시 켜지 않는다. 비교·예약 내부 역할은 명시 target·선행 closure에서도 제외하며 done·closed를 되돌리지 않는다.
 - 전체 시작 뒤 개별 종료는 유지한다. 다시 전체 start를 명시하면 그 시점의 개별 종료 대상도 포함하는 새 snapshot이다. 이후 등록·goal-review 선행 추가는 이미 선택한 snapshot을 넓히지 않는다.
 - 성공 요청은 generation을 한 번 올려 대상 Task에도 기록한다. stale·동일 generation 재전송·동시 패자는 `ErrExecutionGeneration`과 현재 generation을 받고 아무것도 바꾸지 않는다. 최신 generation으로 자동 재시도하지 않는다. generation·최초 순서가 int64 한계면 `ErrExecutionSequenceFull`로 변경 없이 거부한다.
-- 최초 start로 선택된 Goal에만 최초 요청 순서를 한 번 부여한다. 동시에 새로 선택한 여러 Goal은 Goal seq 순이다. 중복 시작·종료·재시작이나 같은 Goal의 나중 Task는 기존 순서를 유지한다. 일반 실행 가능 후보는 Goal 최초 요청 순서, 같은 Goal의 Task 등록순으로 고르며 숫자 우선순위·별도 큐는 없다. 선행 대기 중인 앞 Goal 때문에 독립적인 뒤 Goal까지 막거나 active를 선점하지 않는다.
+- 최초 start로 선택된 Goal에만 최초 요청 순서를 한 번 부여한다. 동시에 새로 선택한 여러 Goal은 Goal seq 순이다. 중복 시작·종료·재시작이나 같은 Goal의 나중 Task는 기존 순서를 유지한다.
+- 일반 후보는 Goal 우선순위가 있는 것부터 작은 순위 순으로, 같은 순위나 순위가 없으면 뒤쪽 사슬 길이가 큰 것 → Goal 최초 요청 순서 → Task seq 순으로 고른다. 사슬 길이는 끝나지 않은 후행으로 이어지는 가장 긴 경로의 Task 수이며 자기 자신은 세지 않고 다른 Goal의 후행도 포함한다. 끝나지 않은 Task는 done도 아니고 `closed: ` 사유의 blocked도 아닌 Task다. 목록이 비면 전체 작업을 빨리 끝내기 위해 긴 사슬을 먼저 푼다. 소요 시간은 추정하지 않는다. 비교 후보는 일반 후보 뒤에 둔다.
+- 프로젝트별 Goal 우선순위 목록은 그 Goal의 끝나지 않은 Task와 끝나지 않은 전이 선행 전체에 순위를 준다. 공유 선행은 각 Goal 묶음에 모두 들며 실행 순위는 가장 높은 것을 받는다. 사용자가 고른 Goal을 먼저 끝내려면 다른 Goal의 선행도 먼저 풀어야 하기 때문이다. 순위는 실행 선택과 별개라 미선택 Task를 시작하지 않는다. 순서나 큐를 따로 저장하지 않고 자리 판단마다 현재 그래프·선택·목록에서 다시 계산하여 등록·추가·목록 변경을 반영한다. 선행 대기 중인 앞 Goal 때문에 독립적인 뒤 Goal까지 막거나 active를 선점하지 않는다.
+- `SetGoalPriority`는 선택 쓰기와 같은 writer transaction에서 계약·expected generation을 확인한다. 알려진 일반 미완료 Goal만 중복 없이 받아 전체 순위를 비운 뒤 목록 순서를 저장하고 generation을 한 번 올린다. 실패는 전부 rollback한다. Goal이 done·closed가 되는 Task 전이는 같은 transaction에서 양의 순위를 지우고 generation을 한 번 올린다. 순위를 바꾸는 모든 쓰기가 generation을 올리므로 엔진이 판단 중 목록 변경을 알아챌 수 있고, 닫은 Goal을 다시 열어도 옛 순위는 돌아오지 않는다.
 - 선택 쓰기는 status·attempt·blocked reason·기록을 바꾸거나 job을 만들지 않는다. `ExecutionCandidates`는 선택된 pending·ready·paused에 의존 완료 조건을 적용하는 순수 함수이며 blocked를 우회하지 않는다. paused는 실제 dispatch 때만 `ExecutionStarted`로 기존 attempt를 잇는다.
 
 사용자 종료는 선택 해제를 먼저 저장한 뒤 해당 job만 취소한다. worker 종료·그 run 임시 자료 정리를 확인할 때까지 running의 슬롯·touches를 유지한다. worktree·브랜치·대화·attempt·출력·사용량은 남기고 paused를 기록한다. 종료 도중 start는 최신 선택·generation만 기록하며 기존 job이 끝나기 전에 새 job을 띄우지 않는다. 늦은 lifecycle·run 결과는 선택·generation을 쓰지 않는다. 확정 게시가 있으면 done이며 게시 여부가 불명확하면 새 게시 없는 확인 경로로 판정하기 전까지 running과 자료를 유지한다. 중단·정리·기록 실패를 paused 성공으로 숨기지 않는다. 같은 프로세스의 paused 재시작은 §4.7을 재사용하며 전체 reset·integration 재생성·전체 임시 자료 삭제를 하지 않는다.
@@ -327,7 +332,7 @@ attempt 0 Goal review도 소유 Task의 선택을 수집 시 확인해 Task·Goa
 
 비교는 프로젝트 선택에서 제외하고 비교 전용 Goal 시작·종료 어댑터가 비교 Task의 별도 선택만 갱신한다. 새 비교는 미선택으로 등록하며 프로젝트 auto에 끌려가지 않는다. 비교 종료는 arm 선택을 해제하므로 실행 중·process continued arm도 일반 Task 종료와 같이 취소해 paused로 두며, 비교 시작이 같은 attempt를 잇는다. paused arm만 남으면 Goal 닫기가 가능하다. 비교 내부 순서·그룹 슬롯·격리 규칙은 §4.5와 같다. 비-Task 역할을 프로젝트 종료로 일괄 취소하지 않는다. Maestro·tell은 유지하며 answer·retry·grant는 lifecycle만 바꾸고 선택을 추가하지 않는다. 사용자 종료 뒤 ready가 되어도 미선택 일반 Task는 admission하지 않는다.
 
-구현 위치: `core/store/execution.go`·`execution_schema.go`·`goal_review.go`, `core/graph/execution.go`, `core/engine/execution.go`·`task_stop.go`·`goal_review.go`. 명령·HTTP 경계는 §10·§18, 프로세스 시작 경계는 §15를 참고한다.
+구현 위치: `core/store/execution.go`·`execution_schema.go`·`goal_priority.go`·`goal_review.go`, `core/graph/execution.go`·`priority.go`, `core/engine/execution.go`·`task_stop.go`·`goal_review.go`. 명령·HTTP 경계는 §10·§18, 프로세스 시작 경계는 §15를 참고한다.
 
 #### 계약 0 (구 부모)
 

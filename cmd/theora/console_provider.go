@@ -26,6 +26,9 @@ func authPath(project, provider string) string {
 }
 
 func (c *consoleControl) provider(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
+	if path == "/provider/portal" {
+		return c.portalLogin(ctx, data, target)
+	}
 	if path == "/provider/key" {
 		return c.providerKey(ctx, data, target)
 	}
