@@ -221,7 +221,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - AssistantDecisions — 비서 승인·Telegram 연결·undo 기록은 해당 turn·요청에 한 번만 귀속되며 동시 승인이나 만료가 중복 실행 권한을 만들지 않는다. — DESIGN §12
 - CommitSignals — 변경 신호는 다른 연결에서 commit을 읽을 수 있는 시점에 표별로 합쳐 전달하고 rollback·연결 교체·종료의 알림 수명을 지키되 commit 훅 뒤 실패의 거짓 알림은 허용한다. — DESIGN §5.2·§15.3·§18.3
 - ScreenQueries — 화면 cursor·run 머리·변경 행은 같은 읽기 snapshot으로 반환하고 취소·다른 출처의 결과를 섞지 않는다. — DESIGN §18.3
-- ReadOnlyStore — 조회용 연결은 운영 schema를 바꾸거나 write하지 않으며 취소·SQL 오류를 호출자에게 돌려준다. — DESIGN §5.2·§18.3
+- ReadOnlyStore — 조회용 연결은 운영 schema를 바꾸거나 write하지 않으며 취소·SQL 오류를 호출자에게 돌려준다. 계약 읽기는 새 보드 열이 없어도 저장된 계약을 돌려주고 일부만 있는 실행 열과 없는 제어 표는 거부한다. — DESIGN §5.2·§18.3
 - RetroMetrics — 운영 지표와 attempt 장부는 지정 기간의 실행·대기·실패 근거를 보존하고 미완료·보류·비교를 성공 표본으로 꾸미지 않는다. — DESIGN §10·§12
 - IssueCopies — Goal issue 번호와 닫기 결과는 경쟁 writer에도 한 사본으로 기록되며 사본 쓰기 실패가 로컬 Goal을 지우지 않는다. — DESIGN §4.3·§10
 - AttemptRunsCurrentExecution — attempt 번호 조회는 interrupted만 있는 prepare 구간을 잇는 현재 실행의 run을 id 순으로 반환하며, prepare 없는 조회와 전체 조회는 모든 run을 유지한다. — DESIGN §5

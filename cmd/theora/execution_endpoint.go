@@ -31,12 +31,8 @@ func executionProject(project string) (string, error) {
 // Reading never creates or migrates the database; a missing or unreadable one cannot authorize a contract-0 fallback.
 func projectExecutionContract(ctx context.Context, project string) (int, error) {
 	path := filepath.Join(project, ".theora", "data", "core.sqlite3")
-	s, err := store.OpenReadOnly(path)
-	if err != nil {
-		return 0, err
-	}
-	control, err := s.ExecutionControl(ctx)
-	return control.Contract, errors.Join(err, s.Close())
+	control, err := store.ReadExecutionControl(ctx, path)
+	return control.Contract, err
 }
 
 func validateExecutionAddress(address string) error {
