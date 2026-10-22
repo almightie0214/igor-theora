@@ -4,7 +4,7 @@ import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
-const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsNav:false,settingsTab:'',settingsLinkPick:false,settingsFormTab:'',settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),rolesPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,groupBusy:new Set(),groupResult:null,navFolded:false,editFocus:false,navHold:false};
+const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsNav:false,settingsTab:'',settingsLinkPick:false,settingsDrawnNode:null,settingsDrawn:[],settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),rolesPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,groupBusy:new Set(),groupResult:null,navFolded:false,editFocus:false,navHold:false};
 V.setProviderSource(() => state.snapshot?.providers || []);
 Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null,pageFocus:null});
 let route, routeTask, home, screen;
@@ -369,7 +369,7 @@ function applyRoute(firstSend=null) {
  if(['tasks','done'].includes(screen))home=listPath(home);
  if(screen==='settings' && previous!=='settings')state.settingsDirty=true;
  // The narrow settings menu is a disclosure: another tab closes it, a repaint of the same tab keeps it (§18.9).
- if(screen==='settings'){const tab=route.split('/')[2]||'accounts';if(tab!==state.settingsTab){state.settingsTab=tab;state.settingsNav=false;state.settingsFormTab='';}}
+ if(screen==='settings'){const tab=route.split('/')[2]||'accounts';if(tab!==state.settingsTab){state.settingsTab=tab;state.settingsNav=false;}}
  // The continuity table reads the store when its tab opens, not on every repaint (§18.9).
  if(route!=='/settings/execution'){state.cacheLoaded=null;state.cacheReport=null;}
  // A panel belongs to the project list; another screen releases its entry and opener.
@@ -1549,31 +1549,54 @@ document.addEventListener('keydown',event=>{
  event.preventDefault();state.settingsNav=false;paintSettingsNav();
  document.querySelector('[data-settings-nav]')?.focus({preventScroll:true});
 });
-// An explicit-save form's unsaved edit belongs to the tab that holds it, so a settings reply arriving
-// from SSE, a login wake or a conflict re-read cannot replace the input or the focus under the person's
-// hands (§18.9). Auto-saved kinds keep their own drafts and are not this mark.
-const settingsFormField='#assistant-settings input,#assistant-settings select,#mcp-section input,#mcp-section select,#telegram-token,#judge-key-input';
-function settingsTabName() {return route?.split('/')[2]||'accounts';}
-// The mark lasts only while the tab that made it is still the tab on screen.
-function settingsFormUnsaved(tab) {return state.settingsFormTab===tab && !!document.querySelector('#content .settings-body');}
-document.addEventListener('input',event=>{if(screen==='settings' && event.target.closest?.(settingsFormField))state.settingsFormTab=settingsTabName();});
-document.addEventListener('change',event=>{if(screen==='settings' && event.target.closest?.(settingsFormField))state.settingsFormTab=settingsTabName();});
+// An explicit-save form's unsaved edit is what the person changed since it was drawn: a folder row they
+// removed, a name they typed. A settings reply replacing that body would resurrect the old value, so the
+// reply is compared with the live form and withheld while they differ (§18.9). Auto-saved kinds keep
+// their own drafts and are not compared here; a control the reply would draw identically is not an edit.
+const settingsFormField='#assistant-name,#assistant-threshold,#assistant-folders [data-assistant-folder],#assistant-folder-new,#assistant-rule-kind,#assistant-rule-outside,#assistant-rule-action,#assistant-rule-target,#assistant-rule-tool,#mcp-name,#mcp-command,#mcp-url,#mcp-token,#telegram-token,#judge-key-input';
+// The rule server's options arrive after the form is drawn, so only the person's own fields are read.
+function settingsFormValues(root) {
+ const out=[];
+ for(const node of root.querySelectorAll(settingsFormField)){
+  // A range records the chosen step in its data, not in the input's position default (§5.9).
+  out.push(node.tagName==='INPUT' && (node.getAttribute('type')||'').toLowerCase()==='range'?String(node.dataset.current??''):String(node.value??''));
+ }
+ // The mode radios carry their choice in `checked`.
+ for(const node of root.querySelectorAll('#assistant-mode input'))out.push(node.checked?'1':'');
+ return out;
+}
+// The baseline is what the currently shown body was drawn with, so a reply whose own value differs is not
+// treated as an edit while a person's change is (§18.9). Another redraw of the tab makes that body its own
+// baseline, because a freshly drawn form holds no edit yet.
+function settingsFormDirty(tab) {
+ const live=document.querySelector('#content .settings-body');
+ if(!live || live.dataset.settingsTab!==tab)return false;
+ if(state.settingsDrawnNode!==live){rememberSettingsForm(tab);return false;}
+ return JSON.stringify(settingsFormValues(live))!==JSON.stringify(state.settingsDrawn);
+}
+function rememberSettingsForm(tab) {
+ const live=document.querySelector('#content .settings-body');
+ state.settingsDrawnNode=live?.dataset.settingsTab===tab?live:null;
+ state.settingsDrawn=state.settingsDrawnNode?settingsFormValues(live):[];
+}
 function paintSettings(data,force=false) {
- const tab=settingsTabName();
+ const tab=route?.split('/')[2]||'accounts';
  if(tab==='theme'&&$('theme-editor'))return;
  // A full redraw replaces the table the panel sits over, so the panel goes with it: nothing to return to.
  closeModelPanel(false);
- // The reply still lands in state.settings; only the body being written in stays until its own save.
- if(!force && settingsFormUnsaved(tab)){accountQuotas();paintSettingsNav();return;}
- state.settingsFormTab='';
  const layout=V.settings({...data,roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
+ // The reply still lands in state.settings; the body keeps the edit until the form's own save or a tab move.
+ if(!force && settingsFormDirty(tab)){accountQuotas();paintSettingsNav();return;}
  $('content').innerHTML=layout;
+ rememberSettingsForm(tab);
  paintSettingsNav();
  if(tab==='theme'){const theme=currentTheme(savedTheme),body=document.querySelector('.settings-body');body.innerHTML=Th.settingsTheme(theme);themePaint=Th.bind(body,theme,selectTheme,(message,kind='success')=>toast(message,kind));return;}
  accountQuotas();
  // A freshly drawn table still honours this page's search and 쓰는 모델만 state.
  if(tab==='roles'){filterModels();bindRoleRows();}
  bindAssistantSettings();
+ // The binder's own writes (threshold step, rule server list) belong to the drawn form, not to an edit.
+ rememberSettingsForm(tab);
  syncRoleCards();paintSaveMarks();
  // A newly drawn table only carries stored widths; fit the columns to the current area.
  tableSizing.layout();
@@ -3090,12 +3113,13 @@ async function assistantSettingsAction(action,button) {
    throw new Error(folder?'이 폴더를 찾을 수 없습니다: '+JSON.parse(folder[1]):result.error||'비서 설정을 저장하지 못했습니다.');
   }
   const data=await get('/api/settings');state.settings.assistant=data.assistant;state.settings.revision=data.revision;
-  // The accepted values replace the form this save came from, so the unsaved mark ends here (§18.9).
-  state.settingsFormTab='';
   if(section!==$('assistant-settings'))return;
   if(ruleAction){$('assistant-rules').innerHTML=V.assistantRules(data.assistant.rules);T.applyOrder($('assistant-rules').closest('table'));}
   else if(avatarAction){$('assistant-profile-photo').innerHTML=V.assistantPhoto(data.assistant);button.disabled=true;}
-  else {const node=document.createElement('div');node.innerHTML=V.assistantSettings(data.assistant);section.replaceWith(node.firstChild);bindAssistantSettings();}
+  else {const node=document.createElement('div');node.innerHTML=V.assistantSettings(data.assistant);section.replaceWith(node.firstChild);bindAssistantSettings();
+   // Only replacing the whole form makes the accepted values the new baseline; a rule or photo save
+   // leaves this form's other unsaved edits under their own baseline (§18.9).
+   rememberSettingsForm(route?.split('/')[2]||'accounts');}
   $('assistant-settings-notice').innerHTML='';$('assistant-settings-notice').setAttribute('aria-label','');$('assistant-settings-notice').title='';
   $('assistant-settings-error').textContent=(result.warnings||[]).map(w=>`${w.folder} (${w.operation}): ${w.error}`).join('\n');
  }catch(error){if($('assistant-settings-error')){$('assistant-settings-notice').innerHTML='';$('assistant-settings-notice').setAttribute('aria-label','');$('assistant-settings-notice').title='';$('assistant-settings-error').textContent=error.message;}}

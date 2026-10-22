@@ -1028,7 +1028,7 @@ export function settings(data,tab) {
  // Below 900px the menu folds into one disclosure that names the current tab (§18.9); the links stay
  // in the same nav so the desktop column and the anchor rules are one component.
  const current=menus.find(([key])=>key===tab)[1];
- return `<div class="settings-layout"><nav class="settings-nav" aria-label="설정 메뉴"><button type="button" class="settings-nav-toggle" data-settings-nav aria-controls="settings-links" aria-expanded="false">${esc(current)}${chevron(true)}</button><div class="settings-links" id="settings-links">${menus.map(([key,title])=>`<a href="/settings/${key}" class="${tab===key?'active':''}"${tab===key?' aria-current="page"':''}>${title}</a>`).join('')}</div></nav><div class="settings-body">${body}</div></div>`;
+ return `<div class="settings-layout"><nav class="settings-nav" aria-label="설정 메뉴"><button type="button" class="settings-nav-toggle" data-settings-nav aria-controls="settings-links" aria-expanded="false">${esc(current)}${chevron(true)}</button><div class="settings-links" id="settings-links">${menus.map(([key,title])=>`<a href="/settings/${key}" class="${tab===key?'active':''}"${tab===key?' aria-current="page"':''}>${title}</a>`).join('')}</div></nav><div class="settings-body" data-settings-tab="${esc(tab)}">${body}</div></div>`;
 }
 
 export function menuKeys(event,menu,opener,close) {

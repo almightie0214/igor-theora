@@ -710,21 +710,89 @@ async function checkSettingsMenu() {
   toggle().click();toggle().click();
   assert.equal(field.value,'unsaved name','the menu erased the unsaved input');
   assert.equal(document.activeElement,field,'the menu dropped the editing focus');
-  // The form's own save ends the mark, so the accepted values are drawn afterwards.
-  field.value='accepted name';dispatch('input',{target:field});
-  apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},assistant:{name:'accepted name',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]}}));
+  // A folder row removed by a button is a change too, and it too survives the reply.
+  // The name edit above ends first, so this block starts from a form whose only pending change is the row.
+  field.value='saved name';dispatch('input',{target:field});
+  apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep','/w/drop'],detect_threshold:0.65,rules:[]}}));
+  await run('refresh(true)');await flush();
+  const rowOf=path=>[...document.querySelectorAll('#assistant-folders [data-assistant-folder]')].find(n=>n.value===path)?.closest('.assistant-folder');
+  assert.equal(rowOf('/w/drop')!==undefined,true,'the folder row was not drawn');
+  rowOf('/w/drop').querySelector('[data-action="assistant-folder-delete"]').click();
+  assert.equal(rowOf('/w/drop'),undefined,'the remove button left its row');
+  {
+   let release=null;
+   apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{claude_ttl:'5m'},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep','/w/drop'],detect_threshold:0.65,rules:[]}}));}));
+   const reading=run('readPanelsOnce({project:currentProject(),tables:[]},true)');await flush();
+   assert.equal(release!==null,true,'the base read never asked for settings');
+   release();await reading;await flush();
+   assert.equal(rowOf('/w/drop'),undefined,'a late settings reply resurrected a removed folder row');
+   assert.equal(rowOf('/w/keep')!==undefined,true);
+  }
+  // The form's own save ends that protection, so the accepted folder list is drawn again.
+  apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[]}}));
   document.querySelector('#assistant-settings [data-action="assistant-save"]').click();await flush();
-  assert.equal($('assistant-name').value,'accepted name','the save did not draw the accepted name');
+  assert.deepEqual([...document.querySelectorAll('#assistant-folders [data-assistant-folder]')].map(n=>n.value),['/w/keep'],'the folder save did not draw the accepted list');
+  // An immediately-saved rule keeps a name pending a separate save, and its own reply lands in the rows.
+  apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[]}}));
+  await run('refresh(true)');await flush();
+  {
+   const name=$('assistant-name');name.value='pending name';name.focus();dispatch('input',{target:name});
+   $('assistant-rule-target').value='rm';
+   apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[{kind:'run',target:['rm'],outside:false,action:'allow'}]}}));
+   document.querySelector('#assistant-settings [data-action="assistant-rule-add"]').click();await flush();
+   // The rule save redraws only the rule rows, so the form and its pending name stay as they were.
+   assert.equal($('assistant-name'),name,'the rule save replaced the form holding the pending name');
+   assert.equal(name.value,'pending name','an immediate rule save erased the pending name');
+   assert.equal(document.activeElement,name,'an immediate rule save dropped the editing focus');
+   assert.match($('assistant-rules').textContent,/rm/,'the rule save did not land in its rows');
+   let release=null;
+   apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{claude_ttl:'5m'},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[{kind:'run',target:['rm'],outside:false,action:'allow'}]}}));}));
+   const reading=run('readPanelsOnce({project:currentProject(),tables:[]},true)');await flush();
+   assert.equal(release!==null,true,'the reply was never armed');
+   release();await reading;await flush();
+   assert.equal($('assistant-name').value,'pending name','a later reply erased the name pending a separate save');
+   assert.equal(document.activeElement,$('assistant-name'),'a later reply dropped the editing focus');
+  }
+  // A real key typed into the Jev field and saved is drawn as present: the key input's own value is the
+  // baseline, so emptying it after the save is not a pending edit (§18.9).
+  // The name edit above ends with the form's own save so this block starts from a drawn form.
+  field.value='saved name';dispatch('input',{target:field});
+  apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[{kind:'run',target:['rm'],outside:false,action:'allow'}]}}));
+  document.querySelector('#assistant-settings [data-action="assistant-save"]').click();await flush();
+  await move('/settings/accounts');await flush();
+  {
+   apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'}}));
+   await run('refresh(true)');await flush();
+   assert.match($('judge-key').textContent,/키 없음/);
+   const input=$('judge-key-input');input.value='typed-key';input.focus();dispatch('input',{target:input});
+   apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},judge:{key:true,enabled:true,url:'https://typesafe.invalid/'}}));
+   document.querySelector('#judge-key [data-action="judge-key"]').click();await flush();
+   assert.equal(input.value,'','the accepted key stayed in its field');
+   assert.match($('judge-key').textContent,/키 있음/,'a saved key was not drawn as present');
+   assert.equal(document.querySelector('#judge-key [data-action="judge-delete"]').hasAttribute('disabled'),false,'a saved key left its delete action disabled');
+  }
+  // Cancelling the key field puts the drawn value back, so a reply is no longer withheld.
+  {
+   apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'}}));
+   await run('refresh(true)');await flush();
+   const input=$('judge-key-input');input.value='typed-key';dispatch('input',{target:input});
+   document.querySelector('#judge-key [data-action="key-cancel"]').click();
+   assert.equal(input.value,'','the cancel left the typed key');
+   apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},judge:{key:true,enabled:true,url:'https://typesafe.invalid/'}}));
+   await run('refresh(true)');await flush();
+   assert.match($('judge-key').textContent,/키 있음/,'cancelling the key field still withheld the reply');
+  }
  }
  // Only the save inside the form wrote; moving between tabs through the menu and browser back writes nothing.
  const writesAfterForms=writes.length;
  apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},assistant:{name:'accepted name',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]}}));
+ await move('/settings/chat');await run('refresh(true)');await flush();
  // Picking another tab from the open menu is the existing navigation and closes the menu.
  toggle().click();assert.equal(toggle().getAttribute('aria-expanded'),'true');
- document.querySelector('.settings-links a[href="/settings/accounts"]').click();await flush();
- assert.equal(run('location.pathname'),'/settings/accounts');
+ document.querySelector('.settings-links a[href="/settings/roles"]').click();await flush();
+ assert.equal(run('location.pathname'),'/settings/roles');
  assert.equal(toggle().getAttribute('aria-expanded'),'false','the picked tab left the menu open');
- assert.equal(toggle().textContent.includes('Provider 계정'),true,'the closed menu did not name the picked tab');
+ assert.equal(toggle().textContent.includes('Role·모델'),true,'the closed menu did not name the picked tab');
  assert.equal(document.activeElement,toggle(),'the picked tab did not restore the menu trigger');
  // Browser back returns to the tab that was left, with the menu closed and the tab named.
  await back(-1);await flush();
