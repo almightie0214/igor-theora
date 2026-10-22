@@ -605,12 +605,12 @@ func testDesignSendModels(t *testing.T) {
 }
 
 func caseConsoleDesignContinuedLog(t *testing.T) {
-	dir := consoleModuleDir(t, "console_project_route_test.mjs", "rows_dom.mjs")
+	dir := consoleModuleDir(t, "console_dom_fixture.mjs", "rows_dom.mjs")
 	writeTestFile(t, filepath.Join(dir, "continued_log_test.mjs"), `
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 process.argv[2]='rows';
-const F=await import('./console_project_route_test.mjs');
+const F=await import('./console_dom_fixture.mjs');
 const {root}=await import('./rows_dom.mjs');
 globalThis.rowsViews=F.V;
 const code=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace("import * as V from '/static/views.js';",'const V=globalThis.rowsViews;');

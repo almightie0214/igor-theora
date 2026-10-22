@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {webcrypto} from 'node:crypto';
-import {document,run,flush,move} from './console_project_route_test.mjs';
+import {document,run,flush,move} from './console_dom_fixture.mjs';
 globalThis.document=document;
 const $=id=>document.getElementById(id),proto=Object.getPrototypeOf(document.createElement('div'));
 proto.toggleAttribute=function(name,on){on??=!this.hasAttribute(name);on?this.setAttribute(name,''):this.removeAttribute(name);};

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 // The shared console fixture also carries its own contracts; skip those here.
 process.argv[2]='rows';
-const F=await import('./console_project_route_test.mjs');
+const F=await import('./console_dom_fixture.mjs');
 const {run,flush,move,dispatch,document,apiOverrides,boot,mediaDefaults}=F;
 
 // The fixture predates the design panel: give its element class the two standard

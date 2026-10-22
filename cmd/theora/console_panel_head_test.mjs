@@ -1,8 +1,8 @@
 // Exercise shipped project panels and Goal navigation; CSS/layout is checked by Go.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {document,run,flush,move,goals,projects,requests} from './console_project_route_test.mjs';
-import * as F from './console_project_route_test.mjs';
+import {document,run,flush,move,goals,projects,requests} from './console_dom_fixture.mjs';
+import * as F from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id);
 for(const p of projects) {
  p.name='Panel-name-'+p.id;

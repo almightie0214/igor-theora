@@ -1,7 +1,7 @@
 // The shipped controller receives the same JSON frames as EventSource.
 import assert from 'node:assert/strict';
 process.argv[2]='rows';
-const F=await import('./console_project_route_test.mjs');
+const F=await import('./console_dom_fixture.mjs');
 const {run,flush,move,$,document,requests,rows,projects,baseFor:fixtureBase,timers,apiOverrides}=F;
 let providerRows=[{id:'codex',name:'Codex',login:true,key:false,connected:true},{id:'claude',name:'Claude',login:true,key:true,connected:true},{id:'xai',name:'xAI',login:true,key:false,connected:true},{id:'coral',name:'Coral',login:false,key:true,connected:true}];
 const baseFor=id=>{const base=fixtureBase(id);if(id==='A')base.snapshot.providers=providerRows;return base;};

@@ -1,6 +1,6 @@
 // Exercise the shipped views/controller with the existing DOM and the real UI API.
 import assert from 'node:assert/strict';
-import {document,run,flush,move} from './console_project_route_test.mjs';
+import {document,run,flush,move} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id), section=()=>$('mcp-section');
 const proto=Object.getPrototypeOf(document.createElement('div'));
 Object.defineProperty(proto,'disabled',{get(){return this.hasAttribute('disabled');},set(on){on?this.setAttribute('disabled',''):this.removeAttribute('disabled');}});

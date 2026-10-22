@@ -2,7 +2,7 @@
 // Timers and fetch responses below are synthetic; browser layout is not measured.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {document,run,flush,move,requests} from './console_project_route_test.mjs';
+import {document,run,flush,move,requests} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id), stack=()=>[...$('toasts').children];
 const keyed=key=>stack().find(n=>n.dataset.toastKey===key);
 const messages=()=>stack().map(n=>n.dataset.message);

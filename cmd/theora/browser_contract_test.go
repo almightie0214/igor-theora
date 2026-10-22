@@ -13,30 +13,58 @@ func TestConsoleTables(t *testing.T) {
 	runConsoleBrowser(t, consoleModuleDir(t, "console_table_views_test.mjs", "restart_dom.mjs"), "console_table_views_test.mjs")
 }
 
+// consoleScenarioFiles names every prepared scenario the pattern selects, so adding a scenario
+// needs no change here.
+func consoleScenarioFiles(t *testing.T, dir, prefix string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, "_test.mjs") {
+			continue
+		}
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		t.Fatalf("no %s scenarios prepared in %s", prefix, dir)
+	}
+	return names
+}
+
+// runConsoleScenarios runs each feature scenario as its own browser process.
+func runConsoleScenarios(t *testing.T, dir, prefix string) {
+	for _, name := range consoleScenarioFiles(t, dir, prefix) {
+		runConsoleBrowser(t, dir, name)
+	}
+}
+
 func navigationBrowser(t *testing.T) {
-	runConsoleBrowser(t, consoleModuleDir(t, "console_project_route_test.mjs"), "console_project_route_test.mjs", "done-views")
-	runConsoleBrowser(t, consoleModuleDir(t, "console_panel_head_test.mjs", "console_project_route_test.mjs"), "console_panel_head_test.mjs")
-	runConsoleBrowser(t, consoleModuleDir(t, "console_toolbar_test.mjs", "console_project_route_test.mjs"), "console_toolbar_test.mjs")
+	runConsoleScenarios(t, consoleScenarioDir(t, "console_route_", "console_dom_fixture.mjs"), "console_route_")
+	runConsoleBrowser(t, consoleModuleDir(t, "console_panel_head_test.mjs", "console_dom_fixture.mjs"), "console_panel_head_test.mjs")
+	runConsoleBrowser(t, consoleModuleDir(t, "console_toolbar_test.mjs", "console_dom_fixture.mjs"), "console_toolbar_test.mjs")
 }
 
 func graphBrowser(t *testing.T) {
-	runConsoleBrowser(t, consoleModuleDir(t, "console_graph_interaction_test.mjs", "console_project_route_test.mjs"), "console_graph_interaction_test.mjs")
+	runConsoleBrowser(t, consoleModuleDir(t, "console_graph_interaction_test.mjs", "console_dom_fixture.mjs"), "console_graph_interaction_test.mjs")
 }
 
 func executionBrowser(t *testing.T) {
-	runConsoleBrowser(t, consoleModuleDir(t, "console_board_columns_test.mjs", "console_project_route_test.mjs"), "console_board_columns_test.mjs")
+	runConsoleBrowser(t, consoleModuleDir(t, "console_board_columns_test.mjs", "console_dom_fixture.mjs"), "console_board_columns_test.mjs")
 }
 
 func settingsBrowser(t *testing.T) {
-	runConsoleBrowser(t, consoleModuleDir(t, "console_account_table_test.mjs", "console_project_route_test.mjs"), "console_account_table_test.mjs")
+	runConsoleScenarios(t, consoleScenarioDir(t, "console_account_", "console_dom_fixture.mjs", "console_account_setup.mjs"), "console_account_")
 }
 
 func rowsBrowser(t *testing.T) {
-	runConsoleBrowser(t, consoleModuleDir(t, "console_rows_test.mjs", "console_project_route_test.mjs", "rows_dom.mjs"), "console_rows_test.mjs")
+	runConsoleBrowser(t, consoleModuleDir(t, "console_rows_test.mjs", "console_dom_fixture.mjs", "rows_dom.mjs"), "console_rows_test.mjs")
 }
 
 func restartBrowser(t *testing.T) {
-	dir := consoleModuleDir(t, "console_restart_test.mjs", "console_project_route_test.mjs", "restart_dom.mjs")
+	dir := consoleModuleDir(t, "console_restart_test.mjs", "console_dom_fixture.mjs", "restart_dom.mjs")
 	d := mustConsoleAsset(t, "design.js")
 	ids, err := json.Marshal(accountProviders)
 	if err != nil {

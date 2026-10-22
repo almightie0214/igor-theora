@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {deflateSync} from 'node:zlib';
-import {document,boot,run,flush,move,apiOverrides,requests} from './console_project_route_test.mjs';
+import {document,boot,run,flush,move,apiOverrides,requests} from './console_dom_fixture.mjs';
 {
  const reply=await fetch(new URL('/settings/accounts',process.argv[2]));assert.equal(reply.status,200);
  boot('http://fixture.invalid/settings/accounts',await reply.text());

@@ -163,7 +163,7 @@ func caseConsoleAssistantSettingsInitialOffDOM(t *testing.T) {
 		h.ServeHTTP(w, r)
 	}))
 	defer server.Close()
-	runConsoleBrowser(t, consoleModuleDir(t, "console_assistant_settings_test.mjs", "console_project_route_test.mjs"), "console_assistant_settings_test.mjs", server.URL, dir)
+	runConsoleBrowser(t, consoleModuleDir(t, "console_assistant_settings_test.mjs", "console_dom_fixture.mjs"), "console_assistant_settings_test.mjs", server.URL, dir)
 	after, a := assistantSettingsFile(t, path)
 	fields := assistantSettingsFields(t, after)
 	if a == nil || fields["assistant"] == nil {

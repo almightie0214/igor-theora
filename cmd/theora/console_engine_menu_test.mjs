@@ -1,6 +1,6 @@
 // Shipped console controller and views; API and native popover boundary isolated.
 import assert from 'node:assert/strict';
-import {document,run,flush,move,V} from './console_project_route_test.mjs';
+import {document,run,flush,move,V} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id);
 await move('/tasks?view=status');
 assert.equal(document.querySelector('header a[href="/status"]'),null);

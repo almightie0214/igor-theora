@@ -1,7 +1,7 @@
 // Reuse the existing isolated project DOM/API, but execute shipped controller handlers.
 import assert from 'node:assert/strict';
-import {document,run,flush,dispatch,move,rows,goals,projects,requests,V,push,back} from './console_project_route_test.mjs';
-import * as F from './console_project_route_test.mjs';
+import {document,run,flush,dispatch,move,rows,goals,projects,requests,V,push,back} from './console_dom_fixture.mjs';
+import * as F from './console_dom_fixture.mjs';
 const base={...rows[0]},goalBase={...goals[0]};
 rows.splice(0);goals.splice(0);
 for(const project of ['A','B']){

@@ -1,6 +1,6 @@
 // Shipped controller and views in the isolated DOM/API fixture; not a layout check.
 import assert from 'node:assert/strict';
-import {document,run,flush,move,rows,goals,V,executionControls,dispatch,push} from './console_project_route_test.mjs';
+import {document,run,flush,move,rows,goals,V,executionControls,dispatch,push} from './console_dom_fixture.mjs';
 const $=s=>document.querySelector(s), all=s=>document.querySelectorAll(s);
 const base={...rows[0],project:'A',project_name:'Alpha',goal:'g',goal_seq:7,goal_title:'Column Goal',execution_control:{contract:1,generation:1000,available:true}};
 rows.splice(0,rows.length,...['running','ready','pending','blocked','done','paused'].map((status,i)=>({...base,id:status,seq:530+i,title:'Task '+status,status:status==='running'?'ready':status,stage:status==='running'?'goal_review':'',round:2,deps:status==='pending'?['ready']:[],blocked_reason:status==='blocked'?'needs_input: choose branch\nsecond line':'',execution:{selected:status==='running',active:status==='running',stopping:false}})));

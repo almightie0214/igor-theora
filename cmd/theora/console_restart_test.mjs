@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {File} from 'node:buffer';
 import {webcrypto} from 'node:crypto';
-import {document as shell,run,flush,move} from './console_project_route_test.mjs';
+import {document as shell,run,flush,move} from './console_dom_fixture.mjs';
 const $=id=>shell.getElementById(id),keyed=k=>$('toasts').children.find(n=>n.dataset.toastKey===k);
 await move('/tasks?view=status');
 run(`

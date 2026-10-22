@@ -42,6 +42,24 @@ func consoleModuleDir(t *testing.T, fixtures ...string) string {
 	return dir
 }
 
+// consoleScenarioDir prepares every feature scenario whose file name starts with prefix, so a new
+// scenario file needs no list here.
+func consoleScenarioDir(t *testing.T, prefix string, fixtures ...string) string {
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := fixtures
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".mjs") {
+			continue
+		}
+		names = append(names, name)
+	}
+	return consoleModuleDir(t, names...)
+}
+
 func consoleModuleBundle(dir, rel, tableURL string) error {
 	if !strings.HasSuffix(rel, ".d") {
 		return os.MkdirAll(filepath.Join(dir, filepath.FromSlash(rel)), 0700)
