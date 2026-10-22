@@ -301,7 +301,7 @@ func designReviewTask(out *strings.Builder, task graph.Task, edges []graph.Edge,
 	}
 	fmt.Fprintf(out, "%s %s — %s; touches [%s]; allowed [%s]; deps [%s]\n", task.ID, task.Status, task.Title, strings.Join(task.Touches, ", "), strings.Join(task.Allowed, ", "), strings.Join(deps, ", "))
 	owned := append(append([]string(nil), task.Touches...), task.Allowed...)
-	if len(task.Touches) == 0 || (len(paths) > 0 && graph.TouchesOverlap(owned, paths)) {
+	if len(task.Touches) == 0 || (len(paths) > 0 && graph.PrefixesOverlap(owned, paths)) {
 		fmt.Fprintf(out, "%s\n", task.Spec)
 	}
 }

@@ -524,21 +524,35 @@ func checkReadyOrderIsDeterministic(t *testing.T) {
 
 func checkStartableExcludesOverlappingTouches(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		a, b []string
-		want bool
+		name                  string
+		a, b                  []string
+		want, prefix, covered bool
 	}{
-		{"prefix", []string{"core/"}, []string{"core/graph/a.go"}, true},
-		{"normalized", []string{`CORE\Graph\`}, []string{"core/graph/a.go"}, true},
-		{"dot", []string{"core/./graph/"}, []string{"core/graph/a.go"}, true},
-		{"literal prefix", []string{"core/graph"}, []string{"core/graphics"}, true},
-		{"separate", []string{"core/graph/"}, []string{"core/store/"}, false},
-		{"all", nil, []string{"core/"}, true},
-		{"root", []string{"."}, []string{"core/"}, true},
+		{"prefix", []string{"core/"}, []string{"core/graph/a.go"}, true, true, true},
+		{"normalized", []string{`CORE\Graph\`}, []string{"core/graph/a.go"}, true, true, true},
+		{"dot", []string{"core/./graph/"}, []string{"core/graph/a.go"}, true, true, true},
+		{"literal prefix", []string{"core/graph"}, []string{"core/graphics"}, false, true, true},
+		{"separate", []string{"core/graph/"}, []string{"core/store/"}, false, false, false},
+		{"all", nil, []string{"core/"}, true, true, false},
+		{"root", []string{"."}, []string{"core/"}, true, true, true},
+		{"file directory suffix", []string{"a/b.js"}, []string{"a/b.js.d/x.js"}, false, true, true},
+		{"file extension suffix", []string{"a/b.js"}, []string{"a/b.jsx"}, false, true, true},
+		{"same file", []string{"a/b.js"}, []string{"a/b.js"}, true, true, true},
+		{"file descendant", []string{"a/b.js"}, []string{"a/b.js/x"}, true, true, true},
+		{"directory without slash", []string{"a"}, []string{"a/x"}, true, true, true},
+		{"same directory", []string{"core/"}, []string{"core"}, true, true, false},
+		{"slash bounds authority", []string{"core/"}, []string{"corex/file.go"}, false, false, false},
+		{"name group authority", []string{"a/foo_"}, []string{"a/foo_bar.go"}, false, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if TouchesOverlap(tc.a, tc.b) != tc.want || TouchesOverlap(tc.b, tc.a) != tc.want {
 				t.Fatal("wrong overlap")
+			}
+			if PrefixesOverlap(tc.a, tc.b) != tc.prefix || PrefixesOverlap(tc.b, tc.a) != tc.prefix {
+				t.Fatal("wrong name-prefix overlap")
+			}
+			if got := CoversPath(tc.a, tc.b[0]); got != tc.covered {
+				t.Fatalf("CoversPath = %v, want %v", got, tc.covered)
 			}
 		})
 	}
@@ -599,6 +613,7 @@ func checkReviewTouches(t *testing.T) {
 		{"outside allowed", []string{"a/x.go", "b/x.go"}, []string{"a/"}, []string{"a/x.go"}},
 		{"sorted and unique", []string{"a/y.go", "a/x.go", "a/x.go"}, []string{"a/"}, []string{"a/x.go", "a/y.go"}},
 		{"no files", nil, []string{"a/"}, nil},
+		{"blank file", []string{"", "a/x.go"}, nil, []string{"a/x.go"}},
 		{"all outside", []string{"b/x.go"}, []string{"a/"}, nil},
 		{"prose allowed", []string{"a/x.go"}, nil, []string{"a/x.go"}},
 		{"exactly the limit", exact[:50], exact, exact[:50]},
@@ -656,6 +671,23 @@ func checkStartableIgnoresSharedPaths(t *testing.T) {
 	ready[1].Touches = []string{"."}
 	if got := Startable(ready, nil, shared); len(got) != 1 {
 		t.Fatal("broad declaration", got)
+	}
+	for _, tc := range []struct {
+		name, shared, touch, other string
+		want                       bool
+	}{
+		{"shared child", "core/shared/", "core/shared/x.go", "core/shared/x.go", false},
+		{"private parent", "core/shared/", "core/", "core/private/x.go", true},
+		{"shared name boundary", "core/shared", "core/sharedx/a.go", "core/sharedx/a.go", true},
+		{"shared directory itself", "core/shared/", "core/shared", "core/shared/x.go", false},
+		{"shared root", ".", "core/x.go", "core/x.go", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, b, shared := []string{tc.touch}, []string{tc.other}, []string{tc.shared}
+			if TouchesBlock(a, b, shared) != tc.want || TouchesBlock(b, a, shared) != tc.want {
+				t.Fatal("wrong shared-path blocking")
+			}
+		})
 	}
 }
 

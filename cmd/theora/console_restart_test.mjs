@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {File} from 'node:buffer';
 import {webcrypto} from 'node:crypto';
 import {document as shell,run,flush,move} from './console_dom_fixture.mjs';
-const $=id=>shell.getElementById(id),keyed=k=>$('toasts').children.find(n=>n.dataset.toastKey===k);
+const $=id=>shell.getElementById(id),keyed=k=>$('toasts').children.find(n=>n.dataset.toastKey===(['rebuild','engine-restart'].includes(k)?k+':A':k));
 await move('/tasks?view=status');
 run(`
  const restartFetch=fetch,restartData=JSON.parse(JSON.stringify(state.snapshot));
@@ -22,17 +22,17 @@ const data=run('restartData');
 const advance=async ms=>{run(`restartNow+=${ms}`);for(const [id,t] of [...run('restartTimers')])if(t.at<=run('restartNow')){run('restartTimers').delete(id);t.fn();}await flush();};
 const refresh=()=>run('screenRows({project:currentProject(),engine:structuredCloneRestart().engine});refreshOnce()');
 for(const [stage,message] of [['building','새 바이너리 빌드 중'],['ready','빌드 완료. 3분 안에 재시작됩니다.']]){
- data.engine.rebuild={stage,head:'1234567890'};await refresh();assert.equal(keyed('rebuild').dataset.message,message);assert.equal(keyed('rebuild').getAttribute('role'),'status');
+ data.engine.rebuild={stage,head:'1234567890'};await refresh();assert.equal(keyed('rebuild').dataset.message,'Alpha · '+message);assert.equal(keyed('rebuild').getAttribute('role'),'status');
  await advance(5000);assert.ok(keyed('rebuild'),'status must stay past four seconds');
 }
 data.engine.rebuild=null;await refresh();assert.equal(keyed('rebuild'),undefined);
 data.engine.rebuild={stage:'failed',head:'1234567890',error:'compile failed'};await refresh();
-assert.equal(keyed('rebuild').dataset.message,'빌드 실패 · 12345678 · compile failed');assert.equal(keyed('rebuild').getAttribute('role'),'alert');
+assert.equal(keyed('rebuild').dataset.message,'Alpha · 빌드 실패 · 12345678 · compile failed');assert.equal(keyed('rebuild').getAttribute('role'),'alert');
 await advance(5000);keyed('rebuild').querySelector('.toast-close').onclick();await refresh();assert.equal(keyed('rebuild'),undefined,'dismissed failure must stay closed for same state');
 data.engine.rebuild={...data.engine.rebuild,error:'another compile failure'};await refresh();assert.ok(keyed('rebuild'));
 data.engine.rebuild=null;await refresh();await advance(5000);assert.ok(keyed('rebuild'),'failure stays until replaced or dismissed');
 data.engine.rebuild={stage:'building',head:'new'};await refresh();assert.equal(keyed('rebuild').getAttribute('role'),'status');
-data.engine.rebuild=null;data.engine.state='running';data.engine.restarting=true;await refresh();assert.equal(keyed('engine-restart').dataset.message,'엔진 재시작 중');
+data.engine.rebuild=null;data.engine.state='running';data.engine.restarting=true;await refresh();assert.equal(keyed('engine-restart').dataset.message,'Alpha · 엔진 재시작 중');
 await advance(5000);assert.ok(keyed('engine-restart'));data.engine.restarting=false;await refresh();assert.equal(keyed('engine-restart'),undefined);
 data.engine.restarting=true;data.engine.state='stopped';await refresh();assert.equal(keyed('engine-restart'),undefined);
 run(`toast('ordinary','info','ordinary')`);await advance(4999);assert.ok(keyed('ordinary'));await advance(1);assert.equal(keyed('ordinary'),undefined);

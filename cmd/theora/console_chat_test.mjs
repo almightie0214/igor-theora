@@ -73,18 +73,28 @@ test('unified chat list, profile, draft selection and four menu actions',async()
  assert.equal(document.getElementById('design-register'),null);
  assert.deepEqual(notices,[{text:'Goal two를 등록했습니다. issue 동기화 실패',kind:'info'}]);
  reply={status:200};
- const action=name=>root.querySelector(`[data-chat-action="${name}"]`).onclick();
+ const action=name=>{document.getElementById('design-chat-menu').showPopover();root.querySelector(`[data-chat-action="${name}"]`).onclick();};
  const confirm=()=>root.querySelector('[data-chat-dialog="dialog-confirm"]');
  const cancel=()=>root.querySelector('[data-chat-dialog="dialog-cancel"]');
  action('scope');document.getElementById('chat-mode').value='unrestricted';document.getElementById('chat-folders').value='/first\n/second';
  reply={status:400,error:'invalid folder'};await confirm().onclick();
  assert.match(root.querySelector('dialog').querySelector('.error-text').textContent,/invalid folder/);
- assert.equal(document.getElementById('chat-folders').value,'/first\n/second');
+ const form=root.querySelector('dialog'),folders=document.getElementById('chat-folders'),oldOpener=document.getElementById('design-menu-button');
+ folders.selectionStart=1;folders.selectionEnd=5;folders.focus();
+ // A current heading replaces the original opener while the failed form still targets its captured chat.
+ detail.chat.title='갱신된 대화';await draw();await flush();
+ assert.equal(oldOpener.isConnected,false);assert.equal(root.querySelector('dialog'),form);
+ assert.match(form.querySelector('.error-text').textContent,/invalid folder/);
  reply={status:200};await confirm().onclick();
+ assert.equal(document.activeElement,document.getElementById('design-menu-button'));
+ const completed=calls.length;await form.querySelector('[data-chat-dialog="dialog-confirm"]').onclick();assert.equal(calls.length,completed,'a closed dialog accepted confirmation');
+ detail.chat.title='한 대화';globalThis.window.innerWidth=1024;globalThis.window.innerHeight=768;
  assert.deepEqual(calls.at(-1),{path:'/design/scope',body:{chat:7,mode:'unrestricted',folders:['/first','/second']}});
  action('compact');await flush();assert.equal(calls.at(-1).path,'/design/compact');
  action('reset');await confirm().onclick();assert.equal(calls.at(-1).path,'/design/reset');
  const before=calls.length;action('delete');cancel().onclick();assert.equal(calls.length,before);
+ assert.equal(document.activeElement,document.getElementById('design-menu-button'));
+ root.querySelector('[data-chat-action="compact"]').onclick();await flush();assert.equal(calls.length,before,'a closed chat menu accepted an action');
  action('delete');await confirm().onclick();assert.equal(calls.at(-1).path,'/design/delete');assert.deepEqual(navigation,['/design']);
 });
 
@@ -233,6 +243,113 @@ test('narrow folds hide and keep the model, usage and turn detail without postin
  assert.match(wideLine[0].textContent,/\d\d:\d\d · gpt-6\.1-sol · 소요/,'the wide line lost its time or detail order');
  detail.chat.usage=undefined;detail.chat.uncached=undefined;detail.chat.cached=undefined;detail.chat.output=undefined;detail.chat.title='한 대화';
  detail.turns=[{id:1,text:'hello',answer:'안녕',delivery:'done'}];
+});
+
+test('model popover keeps its search and delegates pointer and keyboard selections',async()=>{
+ V.setProviderSource(()=>[{id:'codex',name:'Codex',connected:true}]);
+ config.models.codex=[{id:'gpt-6.1-sol'},{id:'sol-mini'}];
+ reply={status:200};await draw();await flush();
+ const button=document.getElementById('design-model'),menu=document.getElementById('design-model-menu'),search=document.getElementById('design-model-search');
+ const click=target=>{const event={target};for(let node=target;node;node=node.parentElement)node.onclick?.(event);};
+ const key=(value)=>{let prevented=false,stopped=false;search.onkeydown({key:value,isComposing:false,preventDefault(){prevented=true;},stopPropagation(){stopped=true;}});return {prevented,stopped};};
+ const before=calls.length,measurements=[];
+ // Measurement consumes the rendered options, with a taller box as real choices are inserted.
+ const bounds=menu.getBoundingClientRect,anchor=button.getBoundingClientRect;
+ button.getBoundingClientRect=()=>({left:700,right:880,top:720,bottom:748,width:180,height:28});
+ menu.getBoundingClientRect=()=>{const choices=menu.querySelectorAll('[role=option]').map(n=>n.dataset.value);measurements.push(choices);const height=44+choices.length*44;return {left:0,right:300,top:0,bottom:height,width:300,height};};
+ const measuredChoices=()=>assert.deepEqual(measurements.at(-1),menu.querySelectorAll('[role=option]').map(n=>n.dataset.value),'placement did not consume the current rendered choices');
+ button.onkeydown({key:'ArrowDown',preventDefault(){}});measuredChoices();
+ assert.equal(menu.matches(':popover-open'),true,'the model choices did not enter the native top layer');
+ assert.equal(document.activeElement,search);
+ search.value='sol';search.selectionStart=1;search.selectionEnd=3;search.oninput();
+ assert.equal(menu.querySelectorAll('[role=option]').length,2);
+ key('End');const active=search.getAttribute('aria-activedescendant');
+ assert.equal(document.getElementById(active)?.dataset.value,'codex:sol-mini','End did not activate the last searchable choice');
+ assert.deepEqual(key('Escape'),{prevented:true,stopped:true},'the inner model menu did not consume Escape');
+ assert.equal(menu.matches(':popover-open'),false);assert.equal(button.getAttribute('aria-expanded'),'false');assert.equal(document.activeElement,button);
+ key('Enter');click(menu.querySelector('.menu-label'));await flush();assert.equal(calls.length,before,'closed choices accepted a key or pointer action');
+ button.onclick();measuredChoices();search.value='sol-mini';search.oninput();measuredChoices();
+ key('Escape');button.onclick();assert.equal(search.value,'');measuredChoices();
+ search.value='sol-mini';search.oninput();measuredChoices();key('Enter');await flush();
+ assert.deepEqual(calls.at(-1),{path:'/design/model',body:{chat:7,model:{provider:'codex',model:'sol-mini',effort:'high',service_tier:'',context_tokens:0}}});
+ assert.equal(document.activeElement,button);assert.equal(menu.matches(':popover-open'),false);
+ button.onclick();search.value='gpt-6.1-sol';search.oninput();click(menu.querySelector('.menu-label'));await flush();
+ assert.equal(calls.at(-1).body.model.model,'gpt-6.1-sol','a click on the rendered option label missed delegated selection');
+ button.onclick();menu.hidePopover();assert.equal(document.activeElement,button,'outside dismissal lost the trigger');assert.equal(menu.hidden,true);
+ // Native toggle notifications arrive after the visibility change and can be coalesced over a quick reopen.
+ menu.showPopover=function(){this.open=true;queueMicrotask(()=>this.ontoggle?.({newState:this.open?'open':'closed'}));};
+ menu.hidePopover=function(){this.open=false;queueMicrotask(()=>this.ontoggle?.({newState:this.open?'open':'closed'}));};
+ button.onclick();menu.hidePopover();button.onclick();await flush();
+ assert.equal(menu.matches(':popover-open'),true);assert.equal(menu.hidden,false);assert.equal(document.activeElement,search);
+ menu.hidePopover();await flush();assert.equal(menu.hidden,true);assert.equal(document.activeElement,button);
+ menu.getBoundingClientRect=bounds;button.getBoundingClientRect=anchor;
+ globalThis.window.innerWidth=1024;globalThis.window.innerHeight=768;
+});
+
+test('shell viewport listeners keep an open chat model search and failed scope form',async()=>{
+ const F=await import('./console_dom_fixture.mjs'),previousDocument=globalThis.document;
+ globalThis.document=F.document;
+ const p=F.Element.prototype;
+ p.toggleAttribute=function(name,on){on??=!this.hasAttribute(name);on?this.setAttribute(name,''):this.removeAttribute(name);};
+ p.removeEventListener=function(type,fn){this.handlers[type]=(this.handlers[type]||[]).filter(f=>f!==fn);};
+ Object.defineProperty(p,'disabled',{configurable:true,get(){return this.hasAttribute('disabled');},set(on){this.toggleAttribute('disabled',on);}});
+ const room=structuredClone(detail);
+ F.apiOverrides.set('/api/design',{chats:[room.chat]});F.apiOverrides.set('/api/design/7',room);F.apiOverrides.set('/api/settings',config);
+ F.mediaChange('(hover: none), (pointer: coarse)',true);F.mediaChange('(width < 689px)',true);F.mediaChange('(width < 1000px)',true);
+ F.run(`
+  ResizeObserver.prototype.disconnect=function(){};MutationObserver.prototype.disconnect=function(){};
+  state.snapshot.providers=[{id:'codex',name:'Codex',connected:true}];
+  const chatBaseFetch=fetch;let chatScopeFails=true;
+  fetch=async(path,options)=>{
+   const result=await chatBaseFetch(path,options);
+   if(new URL(path,location.href).pathname==='/design/scope'&&chatScopeFails)return {...result,ok:false,status:400,text:async()=>JSON.stringify({error:'invalid folder'})};
+   return result;
+  };
+ `);
+ const designCode=(await read('design.js')).replace(/^import .*;\r?\n/gm,'').replace('export function create','function create');
+ F.run(`Object.assign(design,(()=>{${designCode}\nreturn create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun,toast);})());`);
+ try {
+  await F.move('/design/7');
+  const $=F.$,formRoot=$('content');
+  $('design-model-tools').designFold.onclick();
+  const button=$('design-model'),menu=$('design-model-menu'),search=$('design-model-search'),input=$('design-text');
+  const key=value=>search.onkeydown({key:value,isComposing:false,preventDefault(){},stopPropagation(){}});
+  button.click();assert.equal(menu.matches(':popover-open'),true);
+  search.value='sol';search.selectionStart=1;search.selectionEnd=3;search.oninput();key('End');
+  const active=search.getAttribute('aria-activedescendant');
+  assert.equal($(active).dataset.value,'codex:sol-mini');assert.equal(F.document.activeElement,search);
+  input.value='작성 중';input.selectionStart=1;input.selectionEnd=2;
+  const before=F.writes.length,reads=F.requests.length;
+  const composerKept=()=>{assert.equal($('design-text'),input);assert.equal(input.value,'작성 중');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,2);};
+  for(const event of ['resize','scroll']){
+   Object.assign(F.viewport,event==='resize'?{height:420}:{offsetTop:60});F.viewportEvent(event);await F.flush();
+   assert.equal(F.run('location.pathname'),'/design/7');assert.equal($('design-model-menu'),menu);assert.equal(menu.matches(':popover-open'),true);
+   assert.equal($('design-model-search'),search);assert.equal(search.value,'sol');assert.equal(search.selectionStart,1);assert.equal(search.selectionEnd,3);
+   assert.equal(search.getAttribute('aria-activedescendant'),active);assert.equal(F.document.activeElement,search);composerKept();
+   assert.equal(F.writes.length,before);assert.equal(F.requests.length,reads);
+  }
+  key('Enter');await F.flush();
+  assert.deepEqual(JSON.parse(F.writes.at(-1).options.body),{chat:7,model:{provider:'codex',model:'sol-mini',effort:'high',service_tier:'',context_tokens:0}});
+  assert.equal(F.writes.at(-1).url.pathname,'/design/model');assert.equal(menu.matches(':popover-open'),false);assert.equal(F.document.activeElement,button);
+  $('design-menu-button').onkeydown({key:'ArrowDown',preventDefault(){}});
+  formRoot.querySelector('[data-chat-action="scope"]').click();
+  const dialog=F.document.querySelector('dialog'),mode=$('chat-mode'),folders=$('chat-folders'),confirm=dialog.querySelector('[data-chat-dialog="dialog-confirm"]');
+  mode.value='unrestricted';folders.value='/first\n/second';await confirm.onclick();
+  assert.match(dialog.querySelector('.error-text').textContent,/invalid folder/);
+  folders.selectionStart=1;folders.selectionEnd=5;folders.focus();
+  const failedWrites=F.writes.length,failedReads=F.requests.length;
+  for(const event of ['resize','scroll']){
+   Object.assign(F.viewport,event==='resize'?{height:360}:{offsetTop:90});F.viewportEvent(event);await F.flush();
+   assert.equal(F.document.querySelector('dialog'),dialog);assert.equal(dialog.open,true);assert.equal($('chat-mode'),mode);assert.equal(mode.value,'unrestricted');
+   assert.equal($('chat-folders'),folders);assert.equal(folders.value,'/first\n/second');assert.equal(folders.selectionStart,1);assert.equal(folders.selectionEnd,5);
+   assert.equal(F.document.activeElement,folders);assert.match(dialog.querySelector('.error-text').textContent,/invalid folder/);composerKept();
+   assert.equal(F.run('location.pathname'),'/design/7');assert.equal(F.writes.length,failedWrites);assert.equal(F.requests.length,failedReads);
+  }
+  F.run('chatScopeFails=false');await confirm.onclick();await F.flush();
+  assert.equal(F.writes.at(-1).url.pathname,'/design/scope');assert.deepEqual(JSON.parse(F.writes.at(-1).options.body),{chat:7,mode:'unrestricted',folders:['/first','/second']});
+  assert.equal(dialog.open,false);assert.equal(F.document.activeElement,$('design-menu-button'));composerKept();
+  const finished=F.writes.length;await confirm.onclick();assert.equal(F.writes.length,finished,'a closed scope form accepted confirmation');
+ } finally {globalThis.document=previousDocument;}
 });
 
 test('settings tab exposes shared conversation profile and new-chat scope',()=>{

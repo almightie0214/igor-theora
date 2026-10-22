@@ -276,22 +276,21 @@ export function bind(root,current,selected,notice) {
   palette.querySelector('.theme-palette-colors').innerHTML=values.map((value,i)=>`<button type="button" data-color="${V.esc(value)}" title="${V.esc(value)}" aria-label="색 ${i+1}"></button>`).join('');
   for(const button of palette.querySelectorAll('[data-color]'))button.style.setProperty('background',button.dataset.color);
   hsv=hsvOf(edit.vars[paletteKey]?.match(/^#[\da-f]{6}$/i)?.[0]||'#000000');showHsv();
-  const box=opener.getBoundingClientRect();
-  palette.showPopover();
-  const size=palette.getBoundingClientRect();
-  palette.style.setProperty('top',Math.max(8,Math.min(box.bottom+4,window.innerHeight-size.height-8))+'px');
-  palette.style.setProperty('left',Math.max(8,Math.min(box.left,document.documentElement.clientWidth-size.width-8))+'px');
+  palette.showPopover();V.placeSurface(palette,opener);
   root.querySelector('#theme-color-input').focus();
   const row=opener.closest('[data-token]');
-  palette.onclose=()=>(opener.isConnected?opener:row.querySelector('.theme-color-controls [data-palette]')||row.querySelector('[data-palette]')).focus();
+  palette.paletteOpener=()=>opener.isConnected?opener:row.querySelector('.theme-color-controls [data-palette]')||row.querySelector('[data-palette]');
+  palette.onclose=()=>{const target=palette.paletteOpener();if(target?.checkVisibility())target.focus({preventScroll:true});};
  }
  function chooseColor(value) {
   const row=root.querySelector(`[data-token="${paletteKey}"]`);
   if(!update(paletteKey,value,row))return false;
   row.querySelector('.theme-color-controls').innerHTML=controls(tokens.find(t=>t.key===paletteKey));
   for(const button of row.querySelectorAll('[data-mode]'))button.setAttribute('aria-pressed',String(button.dataset.mode===rowMode(paletteKey)));
+  if(palette.matches(':popover-open'))V.placeSurface(palette,palette.paletteOpener());
   return true;
  }
+ palette.addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.defaultPrevented&&palette.matches(':popover-open')){event.preventDefault();event.stopPropagation();palette.hidePopover();}});
  palette.addEventListener('toggle',event=>{if(event.newState==='closed')palette.onclose?.();});
  root.addEventListener('input',event=>{
   const input=event.target;

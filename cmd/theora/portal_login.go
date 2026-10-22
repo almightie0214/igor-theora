@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,9 +59,7 @@ func (c *consoleControl) portalLogin(ctx context.Context, data []byte, target co
 			code, err = 500, errPortalSessionWrite
 		}
 	}()
-	_, n, _ := accountNumberFromKey("hive", input.Key)
-	auth, loadErr := codex.LoadAuth(filepath.Join(filepath.Dir(session), accountFileName("hive", n, ".json")))
-	if loadErr != nil || auth.Provider != "hive" || !auth.IsAPIKey() {
+	if current, ok := portalSessionPath(settingsDir(c.home), input.Provider, input.Key); !ok || current != session {
 		return nil, 400, errInvalidAccount
 	}
 	c.mu.Lock()
@@ -75,18 +74,18 @@ func (c *consoleControl) portalLogin(ctx context.Context, data []byte, target co
 	c.portalWG.Add(1)
 	c.signals.change(c.home, []string{"login"})
 	admitted = true
-	go c.runPortalLogin(input.Key, session, target, release)
+	go c.runPortalLogin(input.Provider, input.Key, session, target, release)
 	return consoleRow{}, 202, nil
 }
 
-func (c *consoleControl) runPortalLogin(key, session string, target consoleTarget, release func() error) {
+func (c *consoleControl) runPortalLogin(provider, key, session string, target consoleTarget, release func() error) {
 	defer c.portalWG.Done()
-	err := c.savePortalLogin(session)
+	err := c.savePortalLogin(provider, key, session)
 	if err == nil {
 		// Reuse the manual query path; a stopped engine is not a login failure.
 		_, code, queryErr := c.lifecycle(c.ctx, "/quota/refresh", target)
 		if queryErr != nil && code != 409 {
-			err = errors.New("Hive 잔액 조회를 요청하지 못함")
+			err = errors.New("잔액 조회를 요청하지 못함")
 		}
 	}
 	c.mu.Lock()
@@ -103,29 +102,58 @@ func (c *consoleControl) runPortalLogin(key, session string, target consoleTarge
 	c.wakeEngine(c.home, target.Wake)
 }
 
-func (c *consoleControl) savePortalLogin(session string) error {
+func (c *consoleControl) savePortalLogin(provider, key, session string) error {
+	spec := portalProviders[provider]
+	base := c.portalBase
+	if base == "" {
+		base = spec.base
+	}
 	profile := portalProfilePath(session)
 	if os.MkdirAll(profile, 0700) != nil {
 		return errBrowserProfile
 	}
-	if err := c.openLogin(c.ctx, profile, "https://portal.thehive.ai/"); err != nil {
+	if err := c.openLogin(c.ctx, profile, spec.login); err != nil {
 		return portalBrowserError(err)
 	}
 	cookies, err := c.readCookies(c.ctx, profile)
 	if err != nil {
 		return portalBrowserError(err)
 	}
-	portal := codex.Portal{Cookies: portalCookies(cookies)}
-	if err := portal.HiveOrg(c.ctx, c.portalClient, c.portalBase, c.now()); err != nil {
+	portal := codex.Portal{Cookies: portalCookies(cookies, spec.host)}
+	if err := spec.org(c, key, &portal, base); err != nil {
+		if provider == "claude" && errors.Is(err, codex.ErrPortalLogin) {
+			return errors.New("Claude 키 조직에 로그인되지 않았습니다")
+		}
 		if errors.Is(err, codex.ErrPortalLogin) {
 			return errors.New("Hive에 로그인되지 않았습니다")
 		}
-		return errors.New("Hive 포털에 연결하지 못함")
+		name, _ := codex.ProviderByID(provider)
+		return fmt.Errorf("%s 포털에 연결하지 못함", name.Name)
 	}
 	if c.ctx.Err() != nil || writeConfigJSON(filepath.Dir(session), filepath.Base(session), &portal) != nil {
 		return errPortalSessionWrite
 	}
 	return nil
+}
+
+func (c *consoleControl) hivePortalOrg(_ string, portal *codex.Portal, base string) error {
+	return portal.HiveOrg(c.ctx, c.portalClient, base, c.now())
+}
+
+func (c *consoleControl) claudePortalOrg(key string, portal *codex.Portal, base string) error {
+	_, n, _ := accountNumberFromKey("claude", key)
+	auth, err := codex.LoadAuth(filepath.Join(settingsDir(c.home), accountFileName("claude", n, ".json")))
+	if err != nil {
+		return err
+	}
+	opts := c.providerPreset("claude", auth)
+	opts.NoRefresh, opts.Now = true, c.now
+	portal.Org, err = codex.NewClient(auth, opts).Organization(c.ctx)
+	if err != nil {
+		return err
+	}
+	_, err = portal.ClaudeBalance(c.ctx, c.portalClient, base, c.now())
+	return err
 }
 
 // Only known fixed browser errors may cross the UI boundary (§13).
@@ -138,9 +166,8 @@ func portalBrowserError(err error) error {
 	return errBrowserNotStarted
 }
 
-func portalCookies(cookies []cdpCookie) []codex.PortalCookie {
+func portalCookies(cookies []cdpCookie, host string) []codex.PortalCookie {
 	var result []codex.PortalCookie
-	const host = "portal-customer-api.thehive.ai"
 	for _, cookie := range cookies {
 		domain := strings.ToLower(cookie.Domain)
 		domainCookie := strings.HasPrefix(domain, ".")

@@ -15,6 +15,8 @@ $('collapse').onclick=()=>{if(sidebarWidth.matches)return;sidebarSaved=String(!d
 function showInbox(open) {
  $('inbox').hidden=!open;
  $('bell').setAttribute('aria-expanded',String(open));
+ if(open){V.placeSurface($('inbox'),$('bell'),document.querySelector('.design-input'));$('inbox').querySelector('button')?.focus();}
+ else $('bell').focus({preventScroll:true});
 }
 $('bell').onclick=()=>showInbox($('inbox').hidden);
 document.addEventListener('click',event=>{
@@ -63,7 +65,12 @@ document.addEventListener('focusout',event=>{
 });
 // A pointer press does not focus a button in Safari, so the press itself keeps the fold until the menu answers.
 document.addEventListener('pointerdown',event=>{state.navHold=state.navFolded && !!event.target.closest?.('#toolbar-more');});
-$('bottom-menu').addEventListener('toggle',event=>$('bottom-more').setAttribute('aria-expanded',String(event.newState==='open')));
+$('bottom-menu').addEventListener('toggle',event=>{
+ $('bottom-more').setAttribute('aria-expanded',String(event.newState==='open'));
+ if(event.newState==='open')V.placeSurface($('bottom-menu'),$('bottom-more'));
+ else if($('bottom-more').checkVisibility())$('bottom-more').focus({preventScroll:true});
+});
+$('bottom-menu').addEventListener('keydown',event=>V.menuKeys(event,$('bottom-menu'),$('bottom-more'),()=>$('bottom-menu').hidePopover()));
 $('bottom-quota').onclick=()=>{const details=$('quota-card').querySelector('details');if(details){details.open=!details.open;details.querySelector('summary')?.focus();}};
 document.querySelectorAll('#bottom-tabs,#bottom-menu').forEach(menu=>menu.addEventListener('click',event=>{
  if(!event.target.closest('a'))return;
@@ -107,7 +114,7 @@ function fitToolbar() {
  const overflowing=()=>$('toolbar-left').getBoundingClientRect().width+$('toolbar-right').getBoundingClientRect().width+8>width-24;
  const tools=$('page-tools');
  if(window.innerWidth-49<640)for(const node of [tools,$('project-operations'),$('engine-actions'),$('theme')])foldTool(node);
- for(const id of ['project-operations','engine-actions','run-mode','page-summary','counts']) {
+ for(const id of ['project-operations','engine-actions','page-summary','counts']) {
   const node=$(id);if(overflowing() && node)foldTool(node);
  }
  if((overflowing() || phoneWidth.matches) && !$('search').hidden) {
@@ -135,16 +142,19 @@ $('search-toggle').onclick=()=>{$('filters').classList.contains('search-open')?c
 $('toolbar-more').onclick=()=>{
  const menu=$('toolbar-menu');
  if(menu.matches(':popover-open')){menu.hidePopover();return;}
- const r=$('toolbar-more').getBoundingClientRect();
- menu.style.top=r.bottom+4+'px';menu.style.right='8px';menu.showPopover();
- const width=document.documentElement.clientWidth;
- menu.style.right=Math.max(8,Math.min(width-r.right,width-menu.getBoundingClientRect().width-8))+'px';
+ menu.showPopover();V.placeSurface(menu,$('toolbar-more'));
  menu.querySelector('button:not(:disabled),select,input,a')?.focus();
 };
-$('toolbar-menu').addEventListener('toggle',event=>{state.navHold=false;$('toolbar-more').setAttribute('aria-expanded',String(event.newState==='open'));if(event.newState==='closed' && !state.editFocus)navFold(false);scheduleToolbar();});
+$('toolbar-menu').addEventListener('toggle',event=>{
+ state.navHold=false;$('toolbar-more').setAttribute('aria-expanded',String(event.newState==='open'));
+ if(event.newState==='open')V.placeSurface($('toolbar-menu'),$('toolbar-more'));
+ else {if(!state.editFocus)navFold(false);if($('toolbar-more').checkVisibility())$('toolbar-more').focus({preventScroll:true});}
+ scheduleToolbar();
+});
 $('toolbar-menu').addEventListener('keydown',event=>{
  if(themeMenu.matches(':popover-open'))return;
- if(event.key==='Escape'){event.preventDefault();$('toolbar-menu').hidePopover();$('toolbar-more').focus();return;}
+ if(event.defaultPrevented)return;
+ if(event.key==='Escape'){event.preventDefault();event.stopPropagation?.();$('toolbar-menu').hidePopover();$('toolbar-more').focus();return;}
  if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key) || event.target.matches('input,select'))return;
  const items=[...$('toolbar-menu').querySelectorAll('button:not(:disabled),select,input,a')].filter(node=>node.checkVisibility());
  if(!items.length)return;
@@ -154,5 +164,5 @@ $('toolbar-menu').addEventListener('keydown',event=>{
 });
 document.addEventListener('keydown',event=>{
  if(event.key==='/' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.target.closest('input,textarea,select,[contenteditable]') && !$('search').hidden){event.preventDefault();openSearch();}
- if(event.key==='Escape' && !state.columnMenu && $('filters').classList.contains('search-open')){closeSearch();$('search-toggle').focus();}
+ if(event.key==='Escape' && !event.defaultPrevented && !state.columnMenu && $('filters').classList.contains('search-open')){closeSearch();$('search-toggle').focus();}
 });

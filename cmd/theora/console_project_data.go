@@ -21,6 +21,7 @@ import (
 type consoleProjectData struct {
 	Projects      []consoleProjectSource `json:"projects"`
 	Execution     map[string]consoleRow  `json:"execution"`
+	Engines       map[string]consoleRow  `json:"engines"`
 	Partial       bool                   `json:"partial"`
 	RegistryError string                 `json:"registry_error,omitempty"`
 	Counts        map[string]int         `json:"counts"`
@@ -45,7 +46,7 @@ func consoleProjectAPI(r *http.Request, project string) (any, error, int) {
 		return nil, err, consoleErrorCode(err)
 	}
 	if r.URL.Path == "/api/projects" {
-		return consoleRow{"projects": data.Projects, "execution": data.Execution, "partial": data.Partial, "registry_error": data.RegistryError}, nil, 200
+		return consoleRow{"projects": data.Projects, "execution": data.Execution, "engines": data.Engines, "partial": data.Partial, "registry_error": data.RegistryError}, nil, 200
 	}
 	if r.URL.Path == "/api/project-done" {
 		return consoleProjectDonePage(data, query), nil, 200
@@ -82,7 +83,7 @@ func consoleProjectQuery(query url.Values, done bool) (url.Values, error) {
 
 func consoleReadProjects(ctx context.Context, project string, query url.Values) (consoleProjectData, error) {
 	sources := consoleProjectSources(project)
-	d := consoleProjectData{Projects: sources.Sources, Execution: map[string]consoleRow{}, RegistryError: sources.Error, Partial: sources.Error != "",
+	d := consoleProjectData{Projects: sources.Sources, Execution: map[string]consoleRow{}, Engines: map[string]consoleRow{}, RegistryError: sources.Error, Partial: sources.Error != "",
 		Counts: consoleProjectCounts(), Goals: []consoleRow{}, Tasks: []consoleRow{}, GoalTasks: []consoleRow{}, GraphSources: []consoleRow{}, Done: []consoleRow{}}
 	selected := query.Get("project")
 	if selected != "" {
@@ -101,6 +102,9 @@ func consoleReadProjects(ctx context.Context, project string, query url.Values) 
 			source.Error, d.Partial = err.Error(), true
 			continue
 		}
+		engine := consoleEngineView(ctx, source.Path)
+		delete(engine, "touch_waits")
+		d.Engines[source.ID] = engine
 		d.Execution[source.ID] = execution
 		source.Counts = consoleProjectCounts()
 		if selected == "" || source.ID == selected {

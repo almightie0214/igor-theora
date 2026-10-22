@@ -22,6 +22,7 @@ const html=await read('console/index.html');
 const attrName=name=>name.replace(/-([a-z])/g,(_,c)=>c.toUpperCase());
 // A browser drops focus from a node it removes; hold that document before the const below exists.
 let focusedDocument=null;
+const pointerOwners=new Map();
 class Element {
  constructor(tag='div'){this.tag=tag;this.style={setProperty(k,v){this[k]=v;},getPropertyValue(k){return this[k]||'';},removeProperty(k){delete this[k];}};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.value='';this.selectionStart=0;this.selectionEnd=0;this.scrollTop=0;this.scrollHeight=0;this.clientHeight=100;this.clientWidth=1168;this._text='';this._html='';this.handlers={};}
  get id(){return this.attrs.id||'';} set id(x){this.attrs.id=x;}
@@ -46,26 +47,30 @@ class Element {
  get textContent(){return this._text+this.children.map(n=>n.textContent).join('');}
  get href(){return new URL(this.attrs.href||'',location.href).href;} set href(x){this.attrs.href=x;}
  getBoundingClientRect(){return this.bounds||{bottom:60};}
+  setPointerCapture(id){pointerOwners.set(id,this);}
+  hasPointerCapture(id){return pointerOwners.get(id)===this;}
+  releasePointerCapture(id){if(this.hasPointerCapture(id))pointerOwners.delete(id);}
  get firstChild(){return this.children[0];}
   get parentElement(){return this.parent;}
   get ownerDocument(){return document;}
   get isConnected(){return this===body||!!this.parent?.isConnected;}
   get nextElementSibling(){return this.parent?.children[this.parent.children.indexOf(this)+1];}
  contains(el){return el===this||this.children.some(n=>n.contains(el));}
- dispatchEvent(event){for(const fn of this.handlers[event.type]||[])fn(event);return !event.defaultPrevented;}
+ dispatchEvent(event){event.target??=this;if(event.type==='toggle')dispatch('toggle',event);this['on'+event.type]?.(event);for(const fn of this.handlers[event.type]||[])fn(event);return !event.defaultPrevented;}
  showModal(){this.open=true;this.setAttribute('open','');for(const fn of this.handlers.toggle||[])fn({newState:'open'});}
  close(value=''){this.open=false;this.returnValue=value;this.removeAttribute('open');for(const fn of this.handlers.close||[])fn();}
  matches(selector){if(selector===':popover-open')return !!this.popoverOpen;return selector.split(',').some(s=>match(this,s.trim()));}
- showPopover(){this.popoverOpen=true;for(const fn of this.handlers.toggle||[])fn({newState:'open'});}
- hidePopover(){this.popoverOpen=false;for(const fn of this.handlers.toggle||[])fn({newState:'closed'});}
+ showPopover(){this.popoverOpen=true;this.dispatchEvent({type:'toggle',target:this,newState:'open'});}
+ hidePopover(){this.popoverOpen=false;this.dispatchEvent({type:'toggle',target:this,newState:'closed'});}
  togglePopover(){if(this.popoverOpen)this.hidePopover();else this.showPopover();}
  closest(selector){return this.matches(selector)?this:this.parent?.closest(selector)||null;}
  querySelectorAll(selector){if(selector.startsWith(':scope>'))return this.children.filter(n=>n.matches(selector.slice(7)));const all=[];const walk=n=>{for(const c of n.children){if(c.matches(selector))all.push(c);walk(c);}};walk(this);return all;}
  querySelector(selector){return this.querySelectorAll(selector)[0]||null;}
  addEventListener(type,fn){(this.handlers[type]??=[]).push(fn);}
  removeEventListener(type,fn){this.handlers[type]=(this.handlers[type]||[]).filter(f=>f!==fn);}
- focus(options){document.activeElement=this;this.focusOptions=options;} scrollIntoView(options){this.scrollOptions=options;}
- click(){const event={target:this,button:0,preventDefault(){}};this.onclick?.(event);for(let n=this;n;n=n.parent)for(const fn of n.handlers.click||[])fn(event);dispatch('click',event);}
+ checkVisibility(){for(let node=this;node;node=node.parentElement){if(node.hidden||node.hasAttribute('popover')&&!node.popoverOpen||node.tag==='dialog'&&!node.open)return false;}return this.isConnected;}
+ focus(options){if(this.disabled||!this.checkVisibility())return;document.activeElement=this;this.focusOptions=options;} scrollIntoView(options){this.scrollOptions=options;}
+ click(){const event={target:this,button:0,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};for(let n=this;n;n=n.parentElement){n.onclick?.(event);for(const fn of n.handlers.click||[])fn(event);if(event.stopped)return;}dispatch('click',event);}
  get innerText(){return this.textContent;}
 }
 function match(node,s){
@@ -73,7 +78,7 @@ function match(node,s){
  const tag=s.match(/^[a-z][a-z0-9-]*/);if(tag&&node.tag!==tag[0])return false;
  for(const [,id] of s.matchAll(/#([\w-]+)/g))if(node.id!==id)return false;
  for(const [,cls] of s.matchAll(/\.([\w-]+)/g))if(!node.classList.contains(cls))return false;
- for(const [,key,value] of s.matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g))if(!node.hasAttribute(key)||(value!==undefined&&node.getAttribute(key)!==value))return false;
+ for(const [,key,quoted,bare] of s.matchAll(/\[([\w-]+)(?:=(?:"([^"]*)"|([^\]\s]+)))?\]/g)){const value=quoted??bare;if(!node.hasAttribute(key)||(value!==undefined&&node.getAttribute(key)!==value))return false;}
  return true;
 }
 const decode=text=>text.replace(/&(amp|lt|gt|quot|#39);/g,(_,key)=>({amp:'&',lt:'<',gt:'>',quot:'"','#39':"'"}[key]));
@@ -88,7 +93,7 @@ function parse(text,root){
 const head=new Element('head'),body=new Element('body');body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
 const handlers={},windowHandlers={};
 // Media queries and the visible viewport are inputs a test can change between boots.
-const mediaDefaults=new Map(),queries=new Map(),viewport={width:390,height:844,offsetTop:0,scale:1},viewportHandlers={};
+const mediaDefaults=new Map(),queries=new Map(),viewport={width:390,height:844,offsetTop:0,offsetLeft:0,scale:1},viewportHandlers={};
 // A media query object keeps its identity so a test can flip it after boot and fire change.
 function mediaQuery(pattern) {
  if(queries.has(pattern))return queries.get(pattern);
@@ -98,10 +103,10 @@ function mediaQuery(pattern) {
 function mediaChange(pattern,matches) {
  const query=mediaQuery(pattern);query.matches=matches;for(const fn of query.listeners)fn();
 }
-const visualViewport={addEventListener:(type,fn)=>viewportHandlers[type]=fn,get width(){return viewport.width;},get height(){return viewport.height;},get offsetTop(){return viewport.offsetTop;},get scale(){return viewport.scale;}};
+const visualViewport={addEventListener:(type,fn)=>viewportHandlers[type]=fn,get width(){return viewport.width;},get height(){return viewport.height;},get offsetTop(){return viewport.offsetTop;},get offsetLeft(){return viewport.offsetLeft;},get scale(){return viewport.scale;}};
 function viewportEvent(type) {viewportHandlers[type]?.();}
 const document={body,documentElement:new Element('html'),activeElement:null,getElementById:id=>body.querySelector('#'+id),querySelector:s=>head.querySelector(s)||body.querySelector(s),querySelectorAll:s=>[...head.querySelectorAll(s),...body.querySelectorAll(s)],createElement:tag=>new Element(tag),createTextNode:text=>{const n=new Element('text');n.textContent=text;return n;},addEventListener:(type,fn)=>(handlers[type]??=[]).push(fn)};
-document.defaultView={ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();}unobserve(node){delete node.resize;}}};
+document.defaultView={innerWidth:1200,innerHeight:900,ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();}unobserve(node){delete node.resize;}}};
 focusedDocument=document;
 const $=document.getElementById;
 let location=new URL('http://fixture.invalid/tasks');
@@ -113,6 +118,7 @@ const row=p=>({depth:0,project:p.id,project_name:p.name,goal:'g',id:'t',seq:1,go
 const rows=projects.map(row);
 const goals=projects.map(p=>({project:p.id,project_name:p.name,id:'g',seq:1,title:p.name+' Goal',status:'open',stopped:false,done:0,total:1,summary:'summary',tasks:[{...row(p),project:undefined}]}));
 const snapshot={project:{name:'Alpha',branch:'main',path:'/isolated/A'},engine:{state:'stopped',revision:'x',ui_revision:'x',ui_page:'page-a',ui_style:'style-a',restarts:0,last_exit:0},control:{mode:'stopped',scope:[],target:''},counts:counts(1),tasks:[{...rows[0],project:undefined}],graph_tasks:[],goals:[{...goals[0],project:undefined}],inbox:[]};
+const engines={B:{...snapshot.engine}};
 const apiOverrides=new Map(),sourceInboxes=new Map();
 let requests=[],writes=[],slow=null,partial=false,doneRows=null,executionControls={};
 const designDraws=[];
@@ -146,7 +152,7 @@ async function fetch(path,options={}){
  if(options.method==='POST')return response({});
  if(url.pathname==='/api/snapshot')return response(snapshot);
  if(url.pathname==='/api/quotas')return response([{key:'codex',provider:'codex',connected:false,rank:1,name:'fixture',windows:[]}]);
- if(url.pathname==='/api/projects')return response({projects,execution:executionControls,partial,registry_error:partial?'fixture registry offline':''});
+ if(url.pathname==='/api/projects')return response({projects,engines:{A:snapshot.engine,...engines},execution:executionControls,partial,registry_error:partial?'fixture registry offline':''});
  if(url.pathname==='/api/project-board'){
   const project=url.searchParams.get('project'),q=url.searchParams.get('q')?.toLowerCase()||'';
   const matched=rows.filter(t=>(!project||t.project===project)&&`${t.project_name} ${t.goal} ${t.goal_title} ${t.id} ${t.title} ${t.spec}`.toLowerCase().includes(q));
@@ -167,7 +173,7 @@ async function fetch(path,options={}){
 const storage=new Map();
 let context, eventStream;
 const timers=new Map();let timerID=0;
-function baseFor(id){const p=projects.find(p=>p.id===id);return {project:id,snapshot:{...(p.current?snapshot:{}),...(p.current?{project:{...snapshot.project,id}}:{}),inbox:p.current?snapshot.inbox:sourceInboxes.get(id)||[],tasks:rows.filter(t=>t.project===id),goal_tasks:rows.filter(t=>t.project===id),graph_tasks:[],goals:goals.filter(g=>g.project===id),execution:executionControls[id],counts:{...counts(rows.filter(t=>t.project===id&&t.status==='ready'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&t.status==='blocked').length,rows.filter(t=>t.project===id&&t.status==='pending'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&(t.execution?.active||t.status==='running')).length),done:id==='A'?1:0}}};}
+function baseFor(id){const p=projects.find(p=>p.id===id);return {project:id,current:p.current,snapshot:{...snapshot,project:{...snapshot.project,...p,id},engine:p.current?snapshot.engine:(engines[id]??={...snapshot.engine}),inbox:p.current?snapshot.inbox:sourceInboxes.get(id)||[],tasks:rows.filter(t=>t.project===id),goal_tasks:rows.filter(t=>t.project===id),graph_tasks:[],goals:goals.filter(g=>g.project===id),execution:executionControls[id],counts:{...counts(rows.filter(t=>t.project===id&&t.status==='ready'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&t.status==='blocked').length,rows.filter(t=>t.project===id&&t.status==='pending'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&(t.execution?.active||t.status==='running')).length),done:id==='A'?1:0}}};}
 async function push(){
  for(const p of projects)if(run('sourceViews.has('+JSON.stringify(p.id)+')')){
   const next=baseFor(p.id).snapshot,old=JSON.parse(run('JSON.stringify(sourceViews.get('+JSON.stringify(p.id)+'))')),delta={project:p.id},removed={};
@@ -204,7 +210,16 @@ function boot(path,initialHTML=html,hidden=false,designModule=null) {
 boot(location.href);
 const run=text=>vm.runInContext(text,context);
 const flush=async(waitGraph=true)=>{for(let i=0;i<8;i++){await new Promise(resolve=>setImmediate(resolve));if(waitGraph)await Promise.allSettled([...graphWork]);}};
-function dispatch(type,event){event.preventDefault??=()=>{};for(const fn of handlers[type]||[])fn(event);}
+function dispatch(type,event){
+ event.preventDefault??=()=>{};for(const fn of handlers[type]||[])fn(event);
+ if(type!=='click')return;
+ const open=document.querySelectorAll('[popover]').filter(menu=>menu.popoverOpen&&menu.getAttribute('popover')!=='manual');
+ for(const menu of open.reverse()){
+  const anchor=menu.surfaceAnchor;
+  if(menu.contains(event.target)||anchor?.contains(event.target)||open.some(child=>child.contains(event.target)&&menu.contains(child.surfaceAnchor)))continue;
+  menu.hidePopover();
+ }
+}
 async function move(path){await push();await run('navigate('+JSON.stringify(path)+')');await flush();}
 async function back(delta){position+=delta;location=new URL(entries[position]);context.location=location;await windowHandlers.popstate();}
 const boardRows=()=>document.querySelectorAll('#board tr[data-task]').map(row=>row.dataset.task);
@@ -231,4 +246,4 @@ function getDoneRows(){return doneRows;}
 function setSlow(value){slow=value;}
 function setPartial(value){partial=value;}
 function setExecutionControls(value){for(const key of Object.keys(executionControls))delete executionControls[key];Object.assign(executionControls,value);}
-export {boot,run,flush,move,dispatch,$,document,body,html,Element,response,counts,requests,rows,goals,projects,row,executionControls,setExecutionControls,baseFor,push,timers,V,apiOverrides,writes,storage,context,eventStream,snapshot,sourceInboxes,E,tick,designDraws,location,windowHandlers,mediaDefaults,mediaChange,viewport,viewportEvent,back,boardRows,filterBar,check,visibleKeys,setDoneRows,getDoneRows,setSlow,setPartial};
+export {boot,run,flush,move,dispatch,$,document,body,html,Element,response,counts,requests,rows,goals,projects,row,executionControls,setExecutionControls,baseFor,push,timers,V,apiOverrides,writes,storage,context,eventStream,snapshot,sourceInboxes,engines,E,tick,designDraws,location,windowHandlers,mediaDefaults,mediaChange,viewport,viewportEvent,back,boardRows,filterBar,check,visibleKeys,setDoneRows,getDoneRows,setSlow,setPartial};

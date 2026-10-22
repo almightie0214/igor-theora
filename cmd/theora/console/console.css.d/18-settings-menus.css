@@ -20,15 +20,15 @@
 .fast-toggle[aria-pressed=true]{opacity:1;color:var(--accent)}
 .fast-toggle:disabled{opacity:.4}
 
-:root{--menu-surface-bg:var(--bg);--menu-surface-border:0;--menu-surface-corner:var(--r-lg);--menu-surface-lift:var(--shadow-pop);--menu-surface-inset:var(--sp-1);--menu-surface-limit:min(360px,calc(100vh - 16px));--menu-item-height:28px;--menu-field-height:28px;--menu-head-height:24px}
+:root{--menu-surface-bg:var(--bg);--menu-surface-border:0;--menu-surface-corner:var(--r-lg);--menu-surface-lift:var(--shadow-pop);--menu-surface-inset:var(--sp-1);--menu-surface-limit:min(360px,var(--surface-height));--menu-item-height:28px;--menu-field-height:28px;--menu-head-height:24px}
 .model-menu,.column-menu,#design-model-menu{max-height:var(--menu-surface-limit);overflow:auto;padding:var(--menu-surface-inset);background:var(--menu-surface-bg);border:var(--menu-surface-border);border-radius:var(--menu-surface-corner);box-shadow:var(--menu-surface-lift)}
 /* Sticky search and group heads obscure scroll targets. */
 .model-menu,.column-menu,#design-model-menu{--menu-top-field:0px;--menu-top-head:0px;scroll-padding-top:calc(var(--menu-top-field) + var(--menu-top-head))}
 .model-menu:has(.menu-search),.column-menu:has(.menu-search),#design-model-menu:has(.menu-search){--menu-top-field:calc(var(--menu-field-height) + 4px)}
 .model-menu:has(.menu-head),.column-menu:has(.menu-head),#design-model-menu:has(.menu-head){--menu-top-head:var(--menu-head-height)}
-.model-menu{position:absolute;top:100%;left:0;z-index:20;min-width:260px;max-width:calc(100vw - 16px);margin-top:4px}
+.model-menu{position:absolute;top:100%;left:0;z-index:20;width:260px;min-width:0;max-width:var(--surface-width);margin-top:4px}
 /* The table's scroll box would clip the list outside the top layer (UI 표준 §5.10). */
-.model-menu.role-menu{position:fixed;inset:auto;margin:0}
+.model-menu[popover]{position:fixed;inset:auto;margin:0}
 /* Rows scrolling under the sticky field must not show through its gaps. */
 .menu-search{position:sticky;top:calc(0px - var(--menu-surface-inset));z-index:2;width:100%;min-height:var(--menu-field-height);margin:calc(0px - var(--menu-surface-inset)) 0 4px;padding:var(--menu-surface-inset) 0;background:var(--bg)}
 .menu-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;height:var(--menu-head-height);padding:0 8px;border-radius:var(--r-sm);background:var(--bg-sub);font-size:12px;font-weight:600;color:var(--text-sub)}
@@ -87,7 +87,7 @@ body.collapsed .side-head{flex-direction:column}
 body.collapsed #sidebar nav a{justify-content:center;padding:0;width:28px;min-height:28px}
 body.collapsed #collapse svg{transform:scaleX(-1)}
 body.collapsed #quota-card summary{justify-content:center}
-body.collapsed #quota-list{position:absolute;left:0;bottom:0;width:320px;max-height:60vh;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-pop);z-index:7;padding:8px}
+body.collapsed #quota-list{width:320px;max-height:min(var(--menu-surface-limit),var(--surface-room,var(--surface-height)));background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-pop);z-index:7;padding:8px}
 .run-toggle{min-width:78px}
 #page-create,#page-tools{flex:none}
 #page-summary{font-size:12px;white-space:normal;overflow-wrap:anywhere;min-width:0}

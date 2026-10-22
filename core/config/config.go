@@ -76,6 +76,7 @@ type Roles struct {
 type Limits struct {
 	SharedPaths            []string `json:"shared_paths"`
 	MaxParallelTasks       int      `json:"max_parallel_tasks"`
+	CompactionPercent      int      `json:"compaction_percent"`
 	MaxAttempts            int      `json:"max_attempts"`
 	MaxFixRounds           int      `json:"max_fix_rounds"`
 	MaxTotalTokens         int      `json:"max_total_tokens"`
@@ -123,7 +124,7 @@ func Default(projectPath, roleContracts string) Config {
 		},
 		Limits: Limits{
 			SharedPaths:      []string{"docs/"},
-			MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
+			MaxParallelTasks: 2, CompactionPercent: 50, MaxAttempts: 3, MaxFixRounds: 2,
 			MaxTotalTokens: 1000000, MaxRunDuration: Duration(2 * time.Hour), NoProgressWindow: 4,
 			ProviderBackoffInitial: Duration(time.Minute), ProviderBackoffMax: Duration(30 * time.Minute),
 		},
@@ -482,6 +483,9 @@ func (c Config) validate() error {
 		if entry.value <= 0 {
 			return fmt.Errorf("%s must be positive", entry.key)
 		}
+	}
+	if err := validateCompactionPercent(c.Limits.CompactionPercent); err != nil {
+		return err
 	}
 	if c.Limits.ProviderBackoffMax < c.Limits.ProviderBackoffInitial {
 		return fmt.Errorf("limits.provider_backoff_max must be at least provider_backoff_initial")

@@ -272,6 +272,7 @@ func TestConsoleAccounts(t *testing.T) {
 	t.Run("ProviderKeyRejections", caseProviderKeyRejections)
 	t.Run("ConsoleSettingsListsAccounts", caseConsoleSettingsListsAccounts)
 	t.Run("HivePortalSessionTracked", caseHivePortalSessionTracked)
+	t.Run("ClaudePortalSessionTracked", caseClaudePortalSessionTracked)
 	t.Run("ConsoleProviderDisconnectAccount", caseConsoleProviderDisconnectAccount)
 }
 
@@ -282,7 +283,7 @@ func TestConsoleChat(t *testing.T) {
 	t.Run("Telegram scope serialization", checkConsoleChatTelegramScope)
 	t.Run("label warning", checkConsoleChatLabelError)
 	t.Run("ChatDOM", func(t *testing.T) {
-		runConsoleBrowser(t, consoleModuleDir(t, "console_chat_test.mjs", "rows_dom.mjs"), "console_chat_test.mjs")
+		runConsoleBrowser(t, consoleModuleDir(t, "console_chat_test.mjs", "rows_dom.mjs", "console_dom_fixture.mjs"), "console_chat_test.mjs")
 	})
 	t.Run("ConsoleAssistantDecide", caseConsoleAssistantDecide)
 	t.Run("ConsoleAssistantUndo", caseConsoleAssistantUndo)
@@ -314,6 +315,9 @@ func TestConsoleDesign(t *testing.T) {
 
 func TestConsoleEngine(t *testing.T) {
 	t.Run("ConsoleEngineMenuStart", caseConsoleEngineMenuStart)
+	t.Run("ConsoleEngineSignals", caseConsoleEngineSignals)
+	t.Run("ConsoleEngineObservation", caseConsoleEngineObservation)
+	t.Run("ConsoleComparison", caseConsoleComparison)
 	t.Run("ConsoleEngineMenuJS", caseConsoleEngineMenuJS)
 	t.Run("ConsoleToastJS", caseConsoleToastJS)
 }
@@ -415,6 +419,8 @@ func TestConsoleScreen(t *testing.T) {
 	t.Run("rowsBrowser", rowsBrowser)
 	t.Run("ScreenRowsOnlyChanged", caseScreenRowsOnlyChanged)
 	t.Run("ScreenBaseFirst", caseScreenBaseFirst)
+	t.Run("ScreenProjectEngine", caseScreenProjectEngine)
+	t.Run("ScreenEngineFailure", caseScreenEngineFailure)
 	t.Run("ScreenRemovedKeys", caseScreenRemovedKeys)
 	t.Run("ScreenSharedProviderAccounts", caseScreenSharedProviderAccounts)
 }
@@ -476,7 +482,7 @@ func caseConsoleSharedSettingsWrite(t *testing.T) {
 		t.Fatal(settings)
 	}
 	for _, save := range []struct{ path, body string }{
-		{"/settings/limits", `{"max_parallel_tasks":4}`},
+		{"/settings/limits", `{"max_parallel_tasks":4,"compaction_percent":80}`},
 		{"/settings/cache", `{"claude_ttl":"1h"}`},
 	} {
 		if r := consolePost(h, save.path, save.body); r.Code != 200 {
@@ -564,6 +570,9 @@ func TestEngineParent(t *testing.T) {
 	t.Run("hostingGitCases", hostingGitCases)
 	t.Run("ExecutionColdStart", caseExecutionColdStart)
 	t.Run("ExecutionActivation", caseExecutionActivation)
+	t.Run("ReplacementStartup", caseReplacementStartup)
+	t.Run("ReplacementAdmission", caseReplacementAdmission)
+	t.Run("ReplacementWire", caseReplacementWire)
 	t.Run("RunParentRefusesSecondParent", caseRunParentRefusesSecondParent)
 	t.Run("ParentFailureWindowAndTaskSelection", caseParentFailureWindowAndTaskSelection)
 	t.Run("RunHarnessFile", caseRunHarnessFile)
@@ -637,6 +646,7 @@ func TestEngineWake(t *testing.T) {
 }
 
 func TestExecutionRequests(t *testing.T) {
+	t.Run("GoalPriority", caseExecutionPriorityRequests)
 	t.Run("ExecutionCommandScopes", caseExecutionCommandScopes)
 	t.Run("ExecutionRemovedCommands", caseExecutionRemovedCommands)
 	t.Run("ExecutionComparisonCommands", caseExecutionComparisonCommands)
@@ -698,6 +708,7 @@ func TestQuotaRefresh(t *testing.T) {
 	t.Run("QuotaPerAccount", caseQuotaPerAccount)
 	t.Run("QuotaSkipsAccountDeletedDuringRefresh", caseQuotaSkipsAccountDeletedDuringRefresh)
 	t.Run("HivePortalPoll", caseHivePortalPoll)
+	t.Run("ClaudePortalPoll", caseClaudePortalPoll)
 }
 
 func TestRetroControls(t *testing.T) {
@@ -751,6 +762,26 @@ func checkRetroDuplicateRows(t *testing.T, dir string, want map[string]string) {
 }
 
 func TestSettingsReload(t *testing.T) {
+	t.Run("CompactionPercent", func(t *testing.T) {
+		r, _ := settingsFile(t)
+		for _, tc := range []struct {
+			data string
+			want int
+		}{
+			{`{}`, 50}, {`{"limits":{"compaction_percent":80}}`, 80},
+			{`{"limits":{"compaction_percent":49}}`, 0}, {`{"limits":{"compaction_percent":96}}`, 0},
+		} {
+			putSettings(t, r, tc.data)
+			s, err := r.reload(context.Background())
+			if tc.want == 0 {
+				if err == nil || s != nil {
+					t.Fatal("invalid percent published", s, err)
+				}
+			} else if err != nil || s == nil || s.Limits.CompactionPercent != tc.want {
+				t.Fatal("percent not passed to engine", s, err)
+			}
+		}
+	})
 	t.Run("SettingsReloadFileVersions", caseSettingsReloadFileVersions)
 	t.Run("SettingsReloadInvalidJSON", caseSettingsReloadInvalidJSON)
 	t.Run("SettingsReloadSingleRead", caseSettingsReloadSingleRead)

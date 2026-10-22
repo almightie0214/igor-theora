@@ -5,6 +5,8 @@ async function drawCompare(serial) {
  if(serial!==state.serial || path!==route)return;
  state.compareData=data;paintCompare();
 }
+for(const name of ['goal-stop','goal-start'])
+ posted(name,{goalPending:true, send:button=>post('/run/goal',{goal:button.dataset.goal,action:name.slice(5)},button.dataset.source||'')});
 function paintCompare() {
  if(!state.compareData || screen!=='compare')return;
  const wrap=$('content-wrap'), top=wrap.scrollTop;

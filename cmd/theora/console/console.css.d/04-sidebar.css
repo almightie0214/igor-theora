@@ -21,7 +21,7 @@
 .quota-who{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .quota-pct{font-weight:600}
 .chip{font-size:11px;padding:1px 6px;border-radius:4px;background:var(--bg-sub);color:var(--muted);border:1px solid var(--line);white-space:nowrap}
-#quota-list{position:absolute;left:0;right:0;bottom:calc(100% + 6px);max-height:42vh;overflow:auto;background:var(--bg);border:0;border-radius:var(--r-lg);box-shadow:var(--shadow-pop);z-index:7;padding:4px}
+#quota-list{position:fixed;inset:auto;width:320px;min-width:0;max-width:var(--surface-width);max-height:var(--menu-surface-limit);overflow:auto;background:var(--bg);border:0;border-radius:var(--r-lg);box-shadow:var(--shadow-pop);z-index:7;padding:4px}
 #quota-list .quota-account{padding:5px 6px;border-top:1px solid var(--line);cursor:pointer;min-width:0}
 #quota-list .quota-account.selected{background:var(--accent-soft)}
 #quota-list .quota-account:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
@@ -42,4 +42,4 @@
 .quota-reset-time{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--muted);display:inline-block;flex:none}
 #quota-card .dot.on{background:var(--done)}
-:root{--safe-top:env(safe-area-inset-top,0px);--safe-right:env(safe-area-inset-right,0px);--safe-bottom:env(safe-area-inset-bottom,0px);--safe-left:env(safe-area-inset-left,0px)}
+:root{--safe-top:env(safe-area-inset-top,0px);--safe-right:env(safe-area-inset-right,0px);--safe-bottom:env(safe-area-inset-bottom,0px);--safe-left:env(safe-area-inset-left,0px);--surface-width:calc(var(--view-width,100vw) - var(--safe-left) - var(--safe-right) - 16px);--surface-height:calc(var(--view-height,100dvh) - var(--safe-top) - var(--safe-bottom) - 16px)}

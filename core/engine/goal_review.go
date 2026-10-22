@@ -165,9 +165,8 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 	a.base, a.candidate = head, head
 	var packet string
 	var ranges []agent.DiffRange
-	var files []string
 	if err == nil {
-		packet, ranges, files, err = e.goalReviewPacket(ctx, goal, head)
+		packet, ranges, err = e.goalReviewPacket(ctx, goal, head)
 	}
 	if err == nil {
 		err = e.removeTaskTree(ctx, a.worktree, "")
@@ -191,10 +190,10 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 			err = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
 		}
 	}
-	return e.finishGoalReview(ctx, a, result, files, err)
+	return e.finishGoalReview(ctx, a, result, err)
 }
 
-func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, result agent.Result, files []string, err error) error {
+func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, result agent.Result, err error) error {
 	task, id := a.task, a.runID
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
@@ -230,6 +229,10 @@ func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, result a
 		data = string(encoded)
 		// Persist scope before the result so a partial failure cannot admit a fix with the old locks.
 		if value.Needs == "fix" {
+			files := make([]string, 0, len(review.Findings))
+			for _, finding := range review.Findings {
+				files = append(files, finding.File)
+			}
 			if err := e.deps.Store.SetGoalReviewTouches(writeCtx, task.GoalID, task.ID, files); err != nil {
 				return err
 			}
@@ -320,12 +323,12 @@ func (e *Engine) resetGoalReviewResults(ctx context.Context) error {
 }
 
 // Each range is that Task's successful merge, never a continuous Goal diff.
-func (e *Engine) goalReviewPacket(ctx context.Context, goal graph.Goal, head string) (string, []agent.DiffRange, []string, error) {
+func (e *Engine) goalReviewPacket(ctx context.Context, goal graph.Goal, head string) (string, []agent.DiffRange, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Goal review\n\n# Goal\n\nGoal %s: %s\n\n%s\n\nDesign: docs/design/%s.md\n\n%s\n\n# Task\n\nID: goal-review\nTitle: Goal 전체 리뷰\n\n# Repository\n\nMain branch: %s\nHead: %s\n\n# Task merges\n", goal.ID, goal.Title, goal.Spec, goal.ID, goal.Design, e.deps.Branch, head)
 	tasks, err := e.deps.Store.Tasks(ctx, goal.ID)
 	if err != nil {
-		return "", nil, nil, err
+		return "", nil, err
 	}
 	var ranges []agent.DiffRange
 	var files []string
@@ -335,18 +338,18 @@ func (e *Engine) goalReviewPacket(ctx context.Context, goal graph.Goal, head str
 		}
 		span, err := e.taskMergeRange(ctx, task)
 		if err != nil {
-			return "", nil, nil, err
+			return "", nil, err
 		}
 		changed, err := e.deps.Git.ChangedFiles(ctx, span.From, span.To)
 		if err != nil {
-			return "", nil, nil, err
+			return "", nil, err
 		}
 		fmt.Fprintf(&b, "\n%s %s..%s\nTitle: %s\n%s\nFiles:\n%s\n", task.ID, span.From, span.To, task.Title, task.Spec, strings.Join(changed, "\n"))
 		ranges, files = append(ranges, span), append(files, changed...)
 	}
 	changed := sortedPaths(files)
 	fmt.Fprintf(&b, "\n# Files now\n\n%s\n\n# Finish\n\n검토가 끝나면 `submit_review`를 호출한다.\n", strings.Join(changed, "\n"))
-	return b.String(), ranges, changed, nil
+	return b.String(), ranges, nil
 }
 
 func (e *Engine) taskMergeRange(ctx context.Context, task graph.Task) (agent.DiffRange, error) {

@@ -113,14 +113,14 @@ func consoleTargetPath(path string) bool {
 	}
 	switch path {
 	case "/task/answer", "/task/tell", "/task/retry", "/task/grant", "/goal/close", "/goal/add",
-		"/task/approve_run", "/compare/add", "/retro/run", "/run/control", "/run/goal", "/inbox/dismiss",
+		"/task/approve_run", "/compare/add", "/retro/run", "/run/goal", "/inbox/dismiss",
 		"/engine/start", "/engine/stop", "/engine/reload":
 		return true
 	}
 	return false
 }
 
-// Wake is left empty so it is resolved from the project, not injected. The execution contract is not checked here: only /execution requires it.
+// Wake is left empty so it is resolved from the project, not injected. Execution endpoints check their contract before opening a write Store.
 func consoleTargetOpen(home string, source consoleProjectSource) (consoleTarget, error) {
 	path, err := consoleProjectDatabase(source.Path)
 	if err != nil {
@@ -135,8 +135,8 @@ func consoleTargetOpen(home string, source consoleProjectSource) (consoleTarget,
 
 // The project query is not merged into the JSON body or PostForm, so their field checks stay unchanged.
 func consoleProjectWrite(w http.ResponseWriter, r *http.Request, s *store.Store, project, wake string, control *consoleControl) {
-	if r.URL.Path == "/execution" {
-		consoleExecutionWriteView(w, r, control)
+	if r.URL.Path == "/execution" || r.URL.Path == "/execution/priority" {
+		control.write(w, r, consoleTarget{})
 		return
 	}
 	request, id, explicit, err := consoleDetailRequest(r)

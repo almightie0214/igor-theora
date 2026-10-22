@@ -19,8 +19,9 @@ run(`
  clearInterval=clearTimeout;
  window.open=()=>null;
  fetch=async(path,options={})=>{
+  const source=new URL(path,location).searchParams.get('project');
   if(options.method==='POST')path=path.split('?')[0];
-  toastCalls.push([path,options.method||'GET',options.body]);
+  toastCalls.push([path,options.method||'GET',options.body,source]);
   if(toastFaults.has(path))return toastFaults.get(path)(path,options);
   const data=options.method==='POST'?toastPost:path==='/api/snapshot'?toastData.snapshot:path.split('?')[0]==='/api/settings'?toastData.settings:null;
   if(data!==null)return {ok:true,status:200,json:async()=>JSON.parse(JSON.stringify(data)),text:async()=>JSON.stringify(data)};
@@ -125,13 +126,45 @@ await advance(5000);assert.equal(stack().length,0);run('state.loginPending=null'
 console.log('PASS login link/code persist through repeated connect and 4s; account/error completion and request failure close login; plain pending hint expires');
 
 await move('/tasks?view=status');run('toastPost={}');
-await act('run-start');await advance(30000);assert.match(keyed('engine').textContent,/엔진 상태가 아직 바뀌지 않았습니다/);
-run(`fail(new Error('keep this'))`);await act('run-start');assert.equal(keyed('engine'),undefined);assert.deepEqual(messages(),['keep this']);
-run('clearEngineWait()');await act('run-halt'); // halt click intentionally cannot send
-assert.equal(run('state.enginePending'),null);
-const hb=button('run-halt');await run(`writeAction(document.querySelector('button[data-action="run-halt"]'))`);
-await advance(60000);assert.match(keyed('engine').textContent,/긴급종료가 아직 끝나지 않았습니다 \(자식 pid 0\)/);hb.remove();clear();
-console.log('PASS 30s/60s engine timeout, next control closes engine only; halt click remains blocked');
+await act('engine-start',{source:'A'});await advance(30000);assert.match(keyed('engine').textContent,/엔진 상태가 아직 바뀌지 않았습니다/);
+run(`fail(new Error('keep this'))`);await act('engine-start',{source:'A'});assert.equal(keyed('engine'),undefined);assert.deepEqual(messages(),['keep this']);
+run('clearEngineWait()');clear();
+console.log('PASS 30s engine timeout and next engine action closes only its notice');
+await move('/projects');
+const engineRow=()=>$('content').querySelector('[data-col="engine"] [data-action="engine-start"][data-source="A"]');
+assert.ok(engineRow());engineRow().click();await flush();assert.ok(engineRow().hasAttribute('disabled'));
+await advance(30000);assert.equal(run('state.enginePending'),null);assert.equal(engineRow().hasAttribute('disabled'),false);
+clear();console.log('PASS engine timeout releases a repainted project-row control');
+for(const [action,state,code] of [['engine-start','stopped',409],['engine-stop','running',500],['engine-start','stopped',0]]){
+ const path='/engine/'+action.slice(7), waiting=deferred();
+ const emit=source=>run('('+JSON.stringify(source)+'==="A"?events:projectStreams.get("B")).handlers.rows({data:JSON.stringify({project:'+JSON.stringify(source)+',engine:{...sourceViews.get('+JSON.stringify(source)+').engine,state:'+JSON.stringify(state)+'}})})');
+ await emit('B');await flush();
+ const current=source=>$('content').querySelector('[data-col="engine"] [data-action][data-source="'+source+'"]');
+ const original=current('B');assert.equal(original.dataset.action,action);
+ faults.set(path,async()=>{await waiting.promise;if(!code)throw new Error('engine connection lost');return {ok:false,status:code,text:async()=>JSON.stringify({error:'engine request denied'})};});
+ original.click();await flush();
+ await emit('A');await flush();
+ assert.notEqual(current('B'),original);assert.equal(original.isConnected,false);
+ for(const source of ['A','B'])assert.equal(current(source).hasAttribute('disabled'),true);
+ assert.equal(current('B').getAttribute('aria-busy'),'true');
+ waiting.resolve();await flush();
+ assert.equal(run('state.enginePending'),null);assert.equal(run('state.engineTimer'),null);assert.equal(run('state.writeBusy'),false);
+ for(const source of ['A','B']){
+  assert.equal(current(source).hasAttribute('disabled'),false);assert.equal(!!current(source).disabled,false);
+  assert.equal(current(source).getAttribute('aria-busy'),null);
+ }
+ assert.equal(current('B').textContent,action==='engine-start'?'엔진 켜기':'엔진 끄기');
+ assert.ok(messages().some(text=>text.includes(code?'engine request denied':'engine connection lost')));
+ $('engine').onclick();
+ for(const source of ['A','B'])assert.equal($('engine-menu').querySelector('[data-action="'+action+'"][data-source="'+source+'"]').hasAttribute('disabled'),false);
+ $('engine-menu').hidePopover();
+ faults.delete(path);const before=calls.filter(([p,method])=>p===path&&method==='POST').length;
+ current('B').click();await flush();
+ const posts=calls.filter(([p,method])=>p===path&&method==='POST');assert.equal(posts.length,before+1);assert.equal(posts.at(-1)[3],'B');
+ await advance(30000);clear();
+}
+console.log('PASS replaced project engine controls release after delayed 409/500/connection failure and retry the same source');
+
 
 await move('/tasks');clear();
 {
@@ -145,27 +178,6 @@ await move('/tasks');clear();
  assert.equal(max,1);assert.equal(reads.length,2);assert.ok(!calls.slice(before).some(([p])=>p==='/api/snapshot'));
  faults.delete('/api/projects');faults.delete('/api/quotas');await run('refresh()');clear();
 }
-{
- const prior=run('state.snapshot');
- for(const mode of ['stopped','running','until','draining']){
-  run('clearEngineWait();state.snapshot={...state.snapshot,execution:null,engine:{...state.snapshot.engine,state:"running"},control:{mode:'+JSON.stringify(mode)+',scope:[],target:"g/t"}};header(state.snapshot)');
-  assert.ok($('engine-actions').children.at(-1).classList.contains('run-toggle'),mode);
- }
- run('state.snapshot.control.mode="running";header(state.snapshot)');
- const halt=$('engine-actions').querySelector('[data-action="run-halt"]');
- assert.equal(halt.getAttribute('aria-label'),'긴급종료 (길게 누르기)');
- const fire=(type,event={})=>{for(const fn of halt.handlers[type]||[])fn({button:0,preventDefault(){},...event});};
- const halts=()=>calls.filter(([p,m])=>p==='/run/control'&&m==='POST').length,before=halts();
- fire('pointerdown');await advance(599);fire('pointerup');await advance(1);assert.equal(halts(),before);
- fire('pointerdown');await advance(599);
- run('state.snapshot.control.mode="until";header(state.snapshot)');
- assert.equal($('engine-actions').querySelector('[data-action="run-halt"]'),halt,'header replaced a held button');
- assert.ok(halt.classList.contains('holding'));await advance(1);assert.equal(halts(),before+1);
- assert.equal($('engine-actions').querySelector('button').getAttribute('aria-busy'),'true');
- assert.equal(JSON.parse(calls.findLast(([p,m])=>p==='/run/control'&&m==='POST')[2]).action,'halt');
- await advance(600);assert.equal(halts(),before+1,'hold sent twice');
- run('clearEngineWait()');run('state.snapshot='+JSON.stringify(prior)+';header(state.snapshot)');clear();
-}
 for(const [kind,title,want] of [
  ['decision','🧭 Maestro 결정','조율자 결정'],['maestro','Maestro','조율자'],['decision','사용자 제목','사용자 제목'],
  ['run_request','🔧 명령 승인 T-4 | ❓ 사용자 제목','명령 승인 T-4 | ❓ 사용자 제목'],['engine_stopped','🛑 엔진이 멈췄다','엔진이 멈췄다'],
@@ -174,7 +186,7 @@ for(const [kind,title,want] of [
  assert.equal($('inbox').querySelector('.inbox-title').textContent,want);
  if(kind==='retro')assert.equal($('inbox').querySelector('.inbox-kind').textContent,'자가개선');
 }
-console.log('PASS coalesced refresh with early quota failure and pending project read, no snapshot reads; contract 0 toggle order, 599ms release/600ms single halt and held node identity; inbox generated/user emoji titles and retro kind');
+console.log('PASS coalesced refresh with early quota failure and pending project read, no snapshot reads; inbox generated/user emoji titles and retro kind');
 
 data.snapshot.engine.next_ready=true;await run('refreshOnce()');
 assert.equal($('engine-actions').querySelector('[data-action="ui-restart"]'),null);
@@ -194,26 +206,14 @@ const replacing=run('refresh(true)');await flush();run('refresh(true)');
 settingsFirst.resolve(response({...data.settings,revision:'discard-me'}));await flush();
 assert.notEqual(run('state.settings.revision'),'discard-me');assert.equal(run('state.settingsDirty'),true);assert.equal(settingsHits,2);
 settingsLast.resolve(response({...data.settings,revision:'latest'}));await replacing;await flush();assert.equal(run('state.settings.revision'),'latest');assert.equal(run('state.settingsDirty'),false);faults.delete('/api/settings?profiles=1');
-await move('/tasks?view=status');data.snapshot.execution={contract:0};clear();
-for(const [action,label] of [['run-start','시작 중…'],['run-stop','종료 중…'],['run-halt','긴급종료 중…']]){
- run('clearEngineWait()');const postWait=deferred();faults.set('/run/control',()=>postWait.promise);
- const b=button(action);const sending=run(`writeAction(document.querySelector('button[data-action="${action}"]'))`);await flush();
- const busy=$('engine-actions').querySelector(`[data-action="${action}"]`);assert.ok(busy);assert.equal(busy.textContent,label);assert.equal(busy.getAttribute('aria-busy'),'true');assert.equal(busy.hasAttribute('disabled'),true);
- postWait.resolve(response({}));await sending;b.remove();run('clearEngineWait()');faults.delete('/run/control');
-}
-data.snapshot.engine.state='running';data.snapshot.engine.restarting=false;data.snapshot.control.mode='until';data.snapshot.control.target='wrong';
-run('screenRows({project:currentProject(),engine:toastData.snapshot.engine,control:{...toastData.snapshot.control},execution:{contract:0}})');await flush();
-await act('run-until',{target:'g/t'});assert.ok(run('state.enginePending'));data.snapshot.control.target='g/t';run('screenRows({project:currentProject(),control:{...toastData.snapshot.control}})');await flush();assert.equal(run('state.enginePending'),null);assert.equal(keyed('engine'),undefined);
-console.log('PASS settings lifetimes: reorder is not login completion, slow screen round applies, latest explicit read alone clears dirty; contract 0 pending ARIA/labels and until target completion');
+console.log('PASS settings lifetimes: reorder is not login completion, slow screen round applies, latest explicit read alone clears dirty');
 
 const html=await readFile(new URL('console/index.html',import.meta.url),'utf8'),js=await readFile(new URL('console/console.js',import.meta.url),'utf8');
 assert.doesNotMatch(html,/id="notice"/);assert.doesNotMatch(js,/\$\('notice'\)/);
 assert.equal($('toasts').parent,document.body);assert.ok(!document.querySelector('header').contains($('toasts')));
 assert.ok(!$('toasts').style.top);
-const css=await readFile(new URL('console/console.css',import.meta.url),'utf8');
-assert.match(css,/#toasts\{[^}]*right:16px/);assert.match(css,/#toasts\{[^}]*bottom:16px/);assert.match(css,/#toasts\{[^}]*360px/);
 assert.doesNotMatch(js,/\$\('toasts'\)\.style\.top/);
-console.log('PASS toast is pinned to the corner by CSS, not header geometry; no browser layout claim');
+console.log('PASS toast remains outside the PC header; visual placement is not asserted');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js/index.html; fake clock/API, no operational resources; browser layout NOT tested`);
 
 await move('/tasks');

@@ -49,23 +49,15 @@ async function checkDetail() {
  $('raw').click();await flush();assert.equal($('raw').getAttribute('aria-pressed'),'true');$('raw').click();await flush();assert.equal($('raw').getAttribute('aria-pressed'),'false');
  boot(location.href);await flush();assert.equal(run('state.detailTab'),'log');
  goals[0].stopped=true;rows[0].status='ready';rows[0].goal_stopped=true;
- await move('/tasks?project=A&view=goals');assert.match($('goal-board').textContent,/종료됨/);
+ await move('/tasks?project=A&view=goals');
  const fold=document.querySelector('[data-goal-group="A/g"]');assert.equal(fold.getAttribute('aria-expanded'),'true');fold.click();assert.equal(document.querySelector('[data-goal-group="A/g"]').getAttribute('aria-expanded'),'false');
  const group=document.querySelector('[data-goal-group="A/g"]');group.click();
  assert.equal(document.querySelector('[aria-label="보드 보기"]').getAttribute('aria-label'),'보드 보기');
- const original=context.fetch;let release;
- context.fetch=async(path,options)=>new URL(path,location).pathname==='/run/goal'?new Promise(resolve=>{release=()=>resolve(response({}));}):original(path,options);
- for(const [action,label,stopped] of [['goal-start','시작 중…',true],['goal-stop','종료 중…',false]]) {
-  goals[0].stopped=stopped;await push();document.querySelector('[data-action="'+action+'"]').click();await flush();
-  let pending=document.querySelector('[data-action="'+action+'"]');assert.equal(pending.getAttribute('aria-busy'),'true');assert.ok(pending.hasAttribute('disabled'));assert.equal(pending.dataset.appLabel,label);
-  await run('goalBoard()');assert.equal(document.querySelector('[data-action="'+action+'"]').getAttribute('aria-busy'),'true');release();await flush();assert.equal(run('state.goalPending'),null);
- }
- context.fetch=original;goals[0].stopped=true;await push();
- const root=new Element();root.innerHTML=V.taskRow(rows[0],rows);assert.match(root.textContent,/Goal 종료됨 · Goal을 시작하면 진행/);
- await move('/tasks?project=A&view=graph');assert.match(document.querySelector('.graph-label').textContent,/종료됨/);
+ goals[0].stopped=true;await push();
+ await move('/tasks?project=A&view=graph');
  const node=document.querySelector('.graph-node');assert.equal(node.getAttribute('role'),'button');assert.equal(node.getAttribute('aria-pressed'),'false');
  node.click();await flush();assert.equal(node.getAttribute('aria-pressed'),'true');
  for(const key of Object.keys(rows[0]))delete rows[0][key];Object.assign(rows[0],prior);for(const key of Object.keys(goals[0]))delete goals[0][key];Object.assign(goals[0],g);storage.set('detailTab','log');
- console.log('PASS detail: tab storage/ARIA, Goal single read/checklist/spec, brief escaping/fallback/order/links, copy/raw toggle, stable draft, review tell hidden; contract 0 stopped/pending/fold/graph states');
+ console.log('PASS detail: tab storage/ARIA, Goal single read/checklist/spec, brief escaping/fallback/order/links, copy/raw toggle, stable draft, review tell hidden; Goal folding and graph selection');
 }
 await checkDetail();

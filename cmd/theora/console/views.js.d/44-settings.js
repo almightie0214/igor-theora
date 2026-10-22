@@ -13,12 +13,13 @@ export function settings(data,tab) {
 }
 
 export function menuKeys(event,menu,opener,close) {
- if(event.key==='Escape'){event.preventDefault();close();opener?.focus();return;}
+ if(event.defaultPrevented)return;
+ if(event.key==='Escape'){event.preventDefault();event.stopPropagation?.();close();if(opener?.isConnected)opener.focus({preventScroll:true});return;}
  if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key) || event.target.matches('input,select,textarea'))return;
- const items=[...menu.querySelectorAll('button:not(:disabled),[data-quota]')].filter(el=>!el.hidden);
+ const items=[...menu.querySelectorAll('button:not(:disabled),a[href],[data-quota]')].filter(el=>el.checkVisibility());
  if(!items.length)return;
  event.preventDefault();
- const at=items.indexOf(document.activeElement);
+ const at=items.indexOf(menu.ownerDocument.activeElement);
  const index=event.key==='Home'?0:event.key==='End'?items.length-1:at<0?(event.key==='ArrowDown'?0:items.length-1):(at+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;
  items[index]?.focus();
 }

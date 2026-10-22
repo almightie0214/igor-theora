@@ -14,7 +14,7 @@ function paintGoal() {
  const box=$('goal-data');if(!box)return;
  const snapshotGoal=boardData()?.goals?.find(g=>g.id===state.goal.id && g.project===state.source);
  const control=state.task?.execution_control||snapshotGoal?.execution||state.goal.execution;
- const html=V.goalOverview({...state.goal,execution:control,run_control:(state.source||currentProject())===currentProject(),execution_ui:bulkTarget('goal',state.source,state.goal.id,control)},state.selected,snapshotGoal?.issue_url);
+ const html=V.goalOverview({...state.goal,execution:control,execution_ui:bulkTarget('goal',state.source,state.goal.id,control)},state.selected,snapshotGoal?.issue_url);
  if(box.innerHTML!==html){const focus=document.activeElement?.dataset.executionKey;box.innerHTML=html;if(focus)focusExecution(box,focus);}
 }
 async function loadGoal(force=false) {

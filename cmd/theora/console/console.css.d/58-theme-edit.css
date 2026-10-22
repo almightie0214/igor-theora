@@ -33,7 +33,7 @@
 .theme-sample-log>span:last-child{min-width:0;overflow-wrap:anywhere}
 .theme-primary-button,.theme-primary-button:hover{background:var(--accent-fill);color:var(--on-accent);border-color:var(--accent-fill)}
 .theme-final.theme-final,.theme-final.theme-final:hover{background:var(--danger-fill);color:var(--on-accent);border-color:var(--danger-fill)}
-#theme-palette{position:fixed;inset:auto;margin:0;width:320px;max-width:calc(100vw - 32px);max-height:calc(var(--view-height,100dvh) - 32px);overflow:auto;padding:8px;border:0;border-radius:var(--r-lg);box-shadow:var(--shadow-pop);background:var(--bg);color:var(--text)}
+#theme-palette{position:fixed;inset:auto;margin:0;width:320px;max-width:calc(var(--surface-width) - 16px);max-height:min(calc(var(--surface-height) - 16px),var(--surface-room,var(--surface-height)));overflow:auto;padding:8px;border:0;border-radius:var(--r-lg);box-shadow:var(--shadow-pop);background:var(--bg);color:var(--text)}
 .theme-palette-colors{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
 .theme-palette-colors button{width:28px;min-height:28px;border:1px solid var(--line-strong)}
 .theme-color-area{position:relative;height:160px;margin:8px 0;border-radius:var(--r-sm);touch-action:none;cursor:crosshair;background:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,transparent),hsl(var(--theme-hue,0) 100% 50%)}
