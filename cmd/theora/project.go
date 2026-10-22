@@ -129,6 +129,7 @@ func projectPathMove(ctx context.Context, name, path, clone, cwd string, out io.
 	if err != nil {
 		return 2, err
 	}
+	cloned := false
 	if newPath != old.Path {
 		for _, entry := range registry.Projects {
 			if sameProjectPath(entry.Path, newPath) && !strings.EqualFold(entry.Name, old.Name) {
@@ -143,6 +144,7 @@ func projectPathMove(ctx context.Context, name, path, clone, cwd string, out io.
 			return code, err
 		}
 		newPath = a.project
+		cloned = a.clone != ""
 	}
 	err = projectRegistryUpdate(func(registry *projectRegistry) error {
 		j, err := projectFind(*registry, old.Name)
@@ -166,6 +168,9 @@ func projectPathMove(ctx context.Context, name, path, clone, cwd string, out io.
 		return nil
 	})
 	if err != nil {
+		if cloned {
+			fmt.Fprintf(out, "받아 온 디렉터리를 그대로 둔다: %s\n", newPath)
+		}
 		return projectExit(err)
 	}
 	fmt.Fprintf(out, "경로: %s → %s\n", old.Path, newPath)
@@ -266,7 +271,7 @@ func projectIgnoreKept(project string) (bool, error) {
 // projectAddWithGit registers one project by name. A new project and an
 // already-used project take the same steps: keep what exists, create only what
 // is missing, and write the list last.
-func projectAddWithGit(ctx context.Context, a arguments, cwd string, out io.Writer, inspect projectInspect, clone projectCloneBoundary) (int, error) {
+func projectAddWithGit(ctx context.Context, a arguments, cwd string, out io.Writer, inspect projectInspect, clone projectCloneBoundary) (code int, err error) {
 	path, err := projectPathValue(a.project)
 	if err != nil {
 		return 2, err
@@ -308,8 +313,9 @@ func projectInstall(ctx context.Context, a *arguments, cwd string, out io.Writer
 	if err != nil {
 		return code, err
 	}
-	// A directory this procedure fetched stays, even when a later step fails:
-	// the user must be told where it is. The failure's own exit code stands.
+	// A directory this procedure fetched stays, even when a later step fails: the
+	// user must be told where it is. A caller that keeps failing afterwards (the
+	// list write of project path) names the same directory again.
 	defer func() {
 		if err != nil && target.cloned {
 			fmt.Fprintf(out, "받아 온 디렉터리를 그대로 둔다: %s\n", a.project)

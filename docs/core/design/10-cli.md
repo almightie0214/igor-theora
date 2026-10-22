@@ -55,7 +55,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 브랜치는 입력이 아니라 자동이다. 설정이 있으면 그 `project.branch`이고 HEAD가 다르면 checkout을 안내하고 exit 2다. 설정이 없고 저장소가 있으면 HEAD가 `main`·`master`여야 한다 (detached·다른 브랜치는 exit 2). 저장소가 없으면 `git init -b main`, 설정이 있으면 그 브랜치다. clone이면 받아 온 기본 브랜치다(main·master가 아니면 exit 2). 있는 설정을 읽지 못하거나 `project.branch`가 비었으면 설정 부재로 보지 않고 파일·commit·DB·목록을 쓰기 전에 exit 2다. 그런 프로젝트는 등록을 성공으로 보고해도 실행할 수 없기 때문이다.
 
-`--clone <주소>`는 git이 없는 경로를 저장소 주소에서 시작한다. 주소는 `https://`·`ssh://`·`git@host:path`·로컬 절대 경로만 받고, `-`·`+`로 시작하면 git 실행 전에 exit 2다. 이미 `.git`이 있거나 비어 있지 않은 디렉터리도 clone을 부르기 전에 exit 2다. 받아 온 디렉터리는 지우지 않으며, clone 뒤 어느 단계가 실패해도 그 경로를 출력에 적는다. exit 코드는 실패 종류를 따른다: 검증(브랜치·dirty)·head 비교 불일치는 exit 2, 게시 거부를 포함한 실행 실패는 exit 1이다. clone 실행·오류 분류는 §9.1의 경계를 쓴다.
+`--clone <주소>`는 git이 없는 경로를 저장소 주소에서 시작한다. 주소는 `https://`·`ssh://`·`git@host:path`·로컬 절대 경로만 받고, `-`·`+`로 시작하면 git 실행 전에 exit 2다. 이미 `.git`이 있거나 비어 있지 않은 디렉터리도 clone을 부르기 전에 exit 2다. 받아 온 디렉터리는 지우지 않으며, clone 뒤 어느 단계가 실패해도(목록 쓰기와 `project path`의 마지막 사용 중 재검사 포함) 그 경로를 출력에 적는다. exit 코드는 실패 종류를 따른다: 검증(브랜치·dirty)·head 비교 불일치는 exit 2, 게시 거부를 포함한 실행 실패는 exit 1이다. clone 실행·오류 분류는 §9.1의 경계를 쓴다.
 
 디렉터리·primary non-bare 저장소·toplevel 일치·통합 worktree 경로 200자 이하를 검증하며, 발견된 상위 저장소의 하위 디렉터리를 새 저장소로 취급하지 않는다. 저장소가 없어도 설정이 있으면 clone 주소가 없으므로 init 뒤 목록에 오르고 설정은 그대로 둔다.
 

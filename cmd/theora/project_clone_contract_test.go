@@ -407,6 +407,42 @@ func caseProjectPathClone(t *testing.T) {
 	}
 }
 
+// caseProjectPathCloneListFailure names the fetched directory when the list
+// write of project path fails after the clone, and leaves the list unchanged.
+func caseProjectPathCloneListFailure(t *testing.T) {
+	home := projectHome(t)
+	old := t.TempDir()
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "moved", Path: old}})
+	// A held list lock file makes the final update fail after the install
+	// succeeded, the window where the list write follows a finished clone.
+	writeTestFile(t, filepath.Join(home, ".theora", "projects.json.lock"), "")
+	dir := filepath.Join(t.TempDir(), "fresh")
+	stub := &projectStub{}
+	inner := projectStubInspect(t, dir, stub)
+	inspect := func(ctx context.Context, path string) (projectRepository, string, []error) {
+		if _, statErr := os.Stat(path); statErr != nil {
+			return nil, "main", nil
+		}
+		return inner(ctx, path)
+	}
+	var out bytes.Buffer
+	code, err := projectPathMove(contractContext(t), "moved", dir, "https://host/r.git", dir, &out, inspect, stubBoundary(stub))
+	if code == 0 || err == nil {
+		t.Fatal("a failed list write after a clone was accepted", code, err, out.String())
+	}
+	// The fetched directory is named even though the failure came after the clone.
+	if !strings.Contains(out.String(), dir) {
+		t.Fatal("the kept directory was not named after a list failure", out.String())
+	}
+	if _, statErr := os.Stat(dir); statErr != nil {
+		t.Fatal("a failed list write removed the cloned directory", statErr)
+	}
+	registry, readErr := projectRegistryRead()
+	if readErr != nil || len(registry.Projects) != 1 || registry.Projects[0].Path != old {
+		t.Fatal("a failed list write changed the list", registry, readErr)
+	}
+}
+
 // caseProjectRemoteSync compares the local head with the fetched remote head, so
 // an add never commits onto a branch the user moved.
 func caseProjectRemoteSync(t *testing.T) {

@@ -68,6 +68,7 @@ func TestProjectAdd(t *testing.T) {
 	t.Run("clone-empty-directory", caseProjectCloneEmptyDirectory)
 	t.Run("clone-failure", caseProjectCloneFailure)
 	t.Run("path-clone", caseProjectPathClone)
+	t.Run("path-clone-list-failure", caseProjectPathCloneListFailure)
 	t.Run("remote-sync", caseProjectRemoteSync)
 	t.Run("remote-publish", caseProjectRemotePublish)
 	t.Run("remote-empty", caseProjectRemoteEmpty)
