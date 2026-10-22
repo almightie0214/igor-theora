@@ -14,6 +14,20 @@ import (
 )
 
 func TestProjectInitialization(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{"candidate-files", checkInitializationCandidateFiles},
+		{"clone-with-commit", checkInitializationCloneWithCommit},
+		{"clone-empty-remote", checkInitializationCloneEmptyRemote},
+		{"clone-absent-repository", checkInitializationCloneAbsentRepository},
+	} {
+		t.Run(tc.name, tc.run)
+	}
+}
+
+func checkInitializationCandidateFiles(t *testing.T) {
 	r, dir, base := repository(t)
 	ctx := context.Background()
 	put(t, dir, "file", "staged user edit\n")
