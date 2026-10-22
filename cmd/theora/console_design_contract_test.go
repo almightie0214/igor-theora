@@ -105,7 +105,6 @@ func caseConsoleDesignRegisterLocks(t *testing.T) {
 			t.Fatal(err)
 		}
 		designStatus(t, designPost(designFresh(dir, s), "/design/send", chat, 0, "new message"), 200, "")
-		// Registration no longer locks a chat: accepted input clears the stale marker.
 		designUnlocked(t, s, chat)
 	})
 }
@@ -139,7 +138,6 @@ func testConsoleDesignReadyRegistration(t *testing.T) {
 				t.Fatal(draft)
 			}
 			designStatus(t, consolePost(h, "/design/register", body), 409, "등록 준비가 된 판본이 아닙니다.")
-			// No designer or reviewer turn is added by either API request.
 			_, turns, err := s.DesignChat(ctx, chat)
 			if err != nil || len(turns) != 2 {
 				t.Fatal(turns, err)
@@ -224,7 +222,6 @@ func caseConsoleDesignSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	designOK(t, s.FinishDesignRegistration(context.Background(), chat, "g", time.Now()))
-	// A registered chat keeps taking input; only its drafts carry the Goal link.
 	designStatus(t, designPost(h, "/design/send", chat, 0, "again"), 200, "")
 	if wakes != 2 {
 		t.Fatal("accepted send did not wake the engine", wakes)
@@ -313,8 +310,6 @@ func designPost(h http.Handler, path string, chat, revision int64, text string) 
 	return consolePost(h, path, string(body))
 }
 
-// caseConsoleDesignSourceScope checks that design input wakes the project the
-// request names and that the chat is stored there, not in the console project.
 func caseConsoleDesignSourceScope(t *testing.T) {
 	a, sa := executionTestProject(t)
 	b, sb := executionTestProject(t)
@@ -345,7 +340,6 @@ func caseConsoleDesignSourceScope(t *testing.T) {
 	if consoleChats, err := sa.DesignChats(context.Background()); err != nil || len(consoleChats) != 0 {
 		t.Fatal("console project gained the chat", consoleChats, err)
 	}
-	// A stop names the same project and reaches only that engine.
 	_, turns, err := sb.DesignChat(context.Background(), chats[0].ID)
 	if err != nil || len(turns) != 1 {
 		t.Fatal(turns, err)
@@ -360,8 +354,6 @@ func caseConsoleDesignSourceScope(t *testing.T) {
 		t.Fatal("design stop woke the console project")
 	default:
 	}
-	// Compaction, reset and an officer decision also land in that project's DB
-	// and must wake that engine, not the console project's.
 	for _, path := range []string{"/design/compact", "/design/reset"} {
 		out = projectRequest(h, "POST", path+"?project="+id, "application/json", fmt.Sprintf(`{"chat":%d}`, chats[0].ID))
 		if out.Code != 200 {
@@ -378,9 +370,6 @@ func caseConsoleDesignSourceScope(t *testing.T) {
 	checkDesignScopeLabels(t, c, sa, chats[0].ID, id, b)
 }
 
-// checkDesignStartPathScope checks that a console started from a non-canonical
-// spelling of its own project still releases a folder its own chat drops. An
-// unnormalised start path must not make the project its own peer.
 func checkDesignStartPathScope(t *testing.T) {
 	a, sa := executionTestProject(t)
 	start := a + string(filepath.Separator) + "."
@@ -408,8 +397,6 @@ func checkDesignStartPathScope(t *testing.T) {
 	}
 }
 
-// checkDesignScopeLabels checks that the host-wide Low label of a folder one
-// project still uses survives another project's scope change.
 func checkDesignScopeLabels(t *testing.T, c *consoleControl, sa *store.Store, chat int64, id, b string) {
 	labels := map[string]bool{}
 	c.labelLow = func(path string) error { labels[path] = true; return nil }
@@ -419,7 +406,6 @@ func checkDesignScopeLabels(t *testing.T, c *consoleControl, sa *store.Store, ch
 	if _, err := sa.AddDesignChat(ctx, "sandbox", []string{folder}, at); err != nil {
 		t.Fatal(err)
 	}
-	// The console project's chat already gave the folder its Low label.
 	if err := c.labelLow(folder); err != nil {
 		t.Fatal(err)
 	}
@@ -435,8 +421,6 @@ func checkDesignScopeLabels(t *testing.T, c *consoleControl, sa *store.Store, ch
 	}
 }
 
-// decideConsoleSourceScope decides an officer ask stored in the requested
-// project's DB and checks that only that project's engine wakes.
 func decideConsoleSourceScope(t *testing.T, h http.Handler, sb *store.Store, id string, wakeA, wakeB <-chan struct{}) {
 	ctx, at := context.Background(), time.Now()
 	chat, err := sb.AddDesignChat(ctx, "sandbox", nil, at)
@@ -605,12 +589,12 @@ func testDesignSendModels(t *testing.T) {
 }
 
 func caseConsoleDesignContinuedLog(t *testing.T) {
-	dir := consoleModuleDir(t, "console_project_route_test.mjs", "rows_dom.mjs")
+	dir := consoleModuleDir(t, "console_dom_fixture.mjs", "rows_dom.mjs")
 	writeTestFile(t, filepath.Join(dir, "continued_log_test.mjs"), `
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 process.argv[2]='rows';
-const F=await import('./console_project_route_test.mjs');
+const F=await import('./console_dom_fixture.mjs');
 const {root}=await import('./rows_dom.mjs');
 globalThis.rowsViews=F.V;
 const code=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace("import * as V from '/static/views.js';",'const V=globalThis.rowsViews;');

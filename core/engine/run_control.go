@@ -50,8 +50,7 @@ func (c control) ancillary() bool {
 	return c.execution || c.mode == store.ControlRunning || c.mode == store.ControlUntil
 }
 
-// controlPlan fixes the admission rules for one tick, including automatic mode
-// changes. Draining counts all suspended attempts, not just the old until range.
+// Draining becomes stopped only when no attempt and no Maestro, curator or Goal review remain, not when the until scope is merely empty.
 func controlPlan(c store.RunControl, tasks []graph.Task, edges []graph.Edge, busy controlBusy, stopped map[string]bool) (control, string) {
 	p := control{mode: c.Mode, stopped: stopped}
 	if c.Mode == store.ControlUntil {
@@ -150,8 +149,7 @@ func (e *Engine) readProjectControl(ctx context.Context) error {
 	return nil
 }
 
-// Suspended running tasks occupy neither a slot nor touches. Allowed suspended
-// tasks precede new tasks in the single greedy admission pass.
+// A suspended running task occupies neither a slot nor touches; an allowed one precedes new tasks in the one greedy pass.
 func (e *Engine) controlCandidates(ready []graph.TaskRef, running []graph.Task) ([]graph.TaskRef, []graph.Task) {
 	var candidates []graph.TaskRef
 	var occupied []graph.Task

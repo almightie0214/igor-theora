@@ -56,8 +56,7 @@ func (e *Engine) capture(ctx context.Context, a *attemptState) error {
 	return e.finishCaptureSync(ctx, a, captureSyncNote{From: a.base, To: head, Candidate: a.candidate})
 }
 
-// Every replacement capture writes the same intent before inspecting/mutating
-// the worktree, so another interruption follows the identical durable path.
+// Every replacement capture writes the same intent before touching the worktree, so another interruption follows the same path.
 func (e *Engine) finishCaptureSync(ctx context.Context, a *attemptState, note captureSyncNote) error {
 	if err := e.writeNote(ctx, a.runID, map[string]any{"capture_sync": note}); err != nil {
 		return err

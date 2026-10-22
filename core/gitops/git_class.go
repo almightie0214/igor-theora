@@ -6,8 +6,6 @@ import (
 	"sync"
 )
 
-// repoLock gives queued writers priority over new readers. All waits are
-// interruptible; no process is started until admission succeeds.
 type repoLock struct {
 	mu                      sync.Mutex
 	readers, waitingWriters int
@@ -82,7 +80,7 @@ const (
 	gitNetwork
 	readCommands    = "|rev-parse|show|log|cat-file|ls-tree|for-each-ref|merge-base|rev-list|check-ref-format|--version|"
 	writeCommands   = "|worktree|branch|update-ref|commit|merge|reset|checkout|read-tree|add|tag|notes|stash|clean|apply|am|cherry-pick|revert|rm|mv|restore|switch|prune|gc|pack-refs|repack|maintenance|status|"
-	networkCommands = "|fetch|push|ls-remote|"
+	networkCommands = "|fetch|push|ls-remote|clone|"
 )
 
 func gitSubcommand(args []string) int {
@@ -133,8 +131,7 @@ func classifyGit(args []string) gitClass {
 	if strings.Contains(readCommands, "|"+name+"|") {
 		return gitRead
 	}
-	// The explicit write table documents the contract; unknown commands have
-	// exactly the same safe default (including aliases).
+	// Unknown commands, including aliases, must not bypass exclusive admission.
 	if strings.Contains(writeCommands, "|"+name+"|") {
 		return gitWrite
 	}
@@ -217,7 +214,6 @@ func filesClass(args []string) gitClass {
 	return gitRead
 }
 
-// gitArguments applies mandatory settings and disables readers' converters.
 func gitArguments(dir, hooks string, args []string, class gitClass) []string {
 	argv := []string{"-C", dir, "-c", "core.hooksPath=" + hooks, "-c", "commit.gpgsign=false", "-c", "advice.detachedHead=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.fsmonitor=false"}
 	if class == gitNetwork {
@@ -230,8 +226,7 @@ func gitArguments(dir, hooks string, args []string, class gitClass) []string {
 	}
 	argv = append(argv, args[i+1:]...)
 	if class == gitRead && args[i] == "diff" && !hasGitSeparator(args[i+1:]) {
-		// Force unmarked operands to be revisions, not worktree paths. Git
-		// validates them; a pair of filenames must not run filters as a reader.
+		// A pair of filenames must not run worktree filters under reader admission.
 		argv = append(argv, "--")
 	}
 	return argv
@@ -246,10 +241,39 @@ func hasGitSeparator(args []string) bool {
 	return false
 }
 
+func authDiagnostic(diag string) bool {
+	return strings.Contains(diag, "Authentication failed") || strings.Contains(diag, "could not read Username") ||
+		strings.Contains(diag, "could not read Password") || strings.Contains(diag, "Permission denied (publickey)") ||
+		strings.Contains(diag, "terminal prompts disabled")
+}
+
+// Git inserts the address between "repository" and the failure phrase.
+func absentRepositoryDiagnostic(diag string) bool {
+	lower := strings.ToLower(diag)
+	if strings.Contains(lower, "does not appear to be a git repository") {
+		return true
+	}
+	if !strings.Contains(lower, "repository") {
+		return false
+	}
+	return strings.Contains(lower, "not found") || strings.Contains(lower, "does not exist")
+}
+
+func unreachableDiagnostic(diag string) bool {
+	return strings.Contains(diag, "Could not resolve host") || strings.Contains(diag, "Failed to connect") ||
+		strings.Contains(diag, "Connection refused") || strings.Contains(diag, "Connection timed out")
+}
+
 func gitCause(diag string) string {
 	switch {
 	case strings.Contains(diag, "unable to access") && strings.Contains(diag, "config"), strings.Contains(diag, "unknown error occurred while reading the configuration files"):
 		return "config_unreadable"
+	case authDiagnostic(diag):
+		return "auth_failed"
+	case absentRepositoryDiagnostic(diag):
+		return "repository_not_found"
+	case unreachableDiagnostic(diag):
+		return "network_unreachable"
 	case strings.Contains(diag, "Permission denied"):
 		return "permission_denied"
 	case strings.Contains(diag, "commondir"), strings.Contains(diag, "gitdir"):

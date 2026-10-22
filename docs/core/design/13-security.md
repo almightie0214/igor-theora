@@ -6,7 +6,7 @@ Theora는 신뢰하는 저장소에만 쓴다. 파일 도구의 루트 경계와
 
 파일 도구는 자기 worktree를 기준으로 절대 경로·상위 이동·경계 밖 링크·Git 메타데이터·Theora 실행 상태 접근을 막는다. implementer의 `{tmp}`는 run마다 따로 만들고 끝에 지우는 같은 루트 경계의 임시 영역이다. 구체적 경로 문법·tool_denied 누적·도구 권한은 [§7.3](07-agent.md)이 소유한다. run은 셸이 아닌 argv로 실행하고 cwd·환경 allowlist·프로세스 종료는 [§6](06-gate.md)을 따른다. 이 제한을 파일 격리 이상의 프로세스 보안으로 해석하지 않는다.
 
-Theora는 사용자의 작업 tree를 임의 수정하지 않는다. 예외는 checkout된 main의 ff-only 전진([§4.3-6-5](04-execution.md))과 project add가 대상 파일의 index를 맞추는 동작([§10](10-cli.md))이다. git stderr 원문은 오류에 싣지 않고 고정 문구와 대조한 원인 이름(config_unreadable·permission_denied·worktree_incomplete·lock_held·object_missing·not_repository·unknown)만 붙인다. git 실행 경계의 정본은 [§9](09-git.md)이다.
+Theora는 사용자의 작업 tree를 임의 수정하지 않는다. 예외는 checkout된 main의 ff-only 전진([§4.3-6-5](04-execution.md))과 project add가 대상 파일의 index를 맞추는 동작·대상 파일 commit의 원격 게시([§10](10-cli.md))이다. git stderr 원문은 오류에 싣지 않고 고정 문구와 대조한 원인 이름(config_unreadable·permission_denied·worktree_incomplete·lock_held·object_missing·not_repository·unknown, 네트워크는 auth_failed·repository_not_found·network_unreachable)만 붙인다. clone 주소도 오류에 싣지 않는다. git 실행 경계의 정본은 [§9](09-git.md)이다.
 
 **사람의 명령 승인.** bound private chat·로컬 콘솔·CLI에서 사람이 argv JSON 원문을 보고 결정한 명령만 받는다. engine은 attempt worktree에서 셸 없이 그 argv를 그대로 실행하며 run_allow는 적용하지 않는다. 이 경로에서는 사람이 허용 목록이다. argv는 로그·note에 그대로 남으므로 토큰을 넣지 않으며 사람이 이를 보고 거부해야 한다. implementer의 run_allow 자체를 넓히는 승인이 아니다. 승인·실행 동작은 §4·§7을 따른다.
 
@@ -33,7 +33,7 @@ provider 오류 본문은 구조화 비밀 필드(access/refresh/id token·api_k
 
 UI의 쓰기는 [§18](18-console.md)의 등록된 POST 경로만 받는다. Host는 실행 포트의 `127.0.0.1:<port>`·`localhost:<port>` 또는 `.ts.net`으로 끝나는 포트 없는 이름이며, POST의 Origin이 있으면 로컬 두 Host는 각각의 http origin, `.ts.net` Host는 그 `https://<Host>` 하나만 허용한다. `.ts.net` 이름은 Tailscale이 관리하는 DNS라 rebinding으로 loopback에 닿게 할 수 없다(§18.2). serve가 공개 인터넷 요청에만 붙이는 `Tailscale-Funnel-Request` 헤더가 있는 요청은 Host와 무관하게 403이다. 다른 origin·null·복수 Origin은 403이며 Origin 없는 로컬 비브라우저 요청은 허용한다. 콘솔 JSON 쓰기는 object·엄격한 필드 검사·기본 64KiB 상한을 쓴다(첨부를 받는 design/send·design/queue/edit와 /inbox/dismiss는 16MiB). `/settings/*`, `/design/*`, `/assistant/*`, `/mcp/add`, `/mcp/delete`, `/task/approve_run`, `/compare/add`, `/run/goal`, `/retro/run`, `/execution`은 Sec-Fetch-Site가 있으면 same-origin/none만 받는다. 모든 POST가 이 추가 헤더 검사를 하는 것은 아니다. 쓰기 형식·경로별 계약은 §18·[§20](20-design-chat.md)·§19를 따른다. 한 프로젝트의 DB·엔진을 바꾸는 쓰기(§18.11의 대상 경로)는 `?project=<출처 id>`가 가리키는 등록 프로젝트에만 쓴다. 출처를 받지 않는 쓰기에 다른 출처를 지정하거나 모르는·반복 출처를 보내면 400이고, 지정이 없거나 현재 출처면 콘솔을 시작한 프로젝트다.
 
-민감 GET `/api/settings`, `/api/settings/models`, `/api/settings/budget`, `/api/design/stream/*`, `/api/design/attachment/*`, `/api/assistant`, `/api/mcp`도 Sec-Fetch-Site가 있으면 same-origin/none만 허용한다. 다른 값은 403이다. 응답은 Cache-Control: no-store, CSP `default-src 'self'`이며 콘솔 정적 자산은 외부 script·폰트·스타일에 의존하지 않는다. 브라우저에 외부 자격을 싣지 않고, 네트워크 조회는 서버가 한다.
+민감 GET `/api/settings`, `/api/settings/models`, `/api/settings/budget`, `/api/design/stream/*`, `/api/design/attachment/*`, `/api/assistant`, `/api/mcp`, `/api/project/inspect`도 Sec-Fetch-Site가 있으면 same-origin/none만 허용한다. 다른 값은 403이다. 응답은 Cache-Control: no-store, CSP `default-src 'self'`이며 콘솔 정적 자산은 외부 script·폰트·스타일에 의존하지 않는다. 브라우저에 외부 자격을 싣지 않고, 네트워크 조회는 서버가 한다.
 
 근거 구현: [Host·Origin·CSP](../../../cmd/theora/ui.go), [GET 출처](../../../cmd/theora/console_api.go), [쓰기 검사](../../../cmd/theora/console_write.go), [출처별 쓰기](../../../cmd/theora/console_project_detail.go).
 
@@ -47,14 +47,19 @@ UI의 쓰기는 [§18](18-console.md)의 등록된 POST 경로만 받는다. Hos
 | Claude | api.anthropic.com의 Messages·모델 목록·API 키 확인(`/v1/models?limit=1`)·구독 usage·프로필(`/api/oauth/profile`), platform.claude.com token·브라우저 성공 페이지, claude.com 브라우저 승인 |
 | xAI | api.x.ai Responses·모델 목록, auth.x.ai device/token, cli-chat-proxy.grok.com billing·프로필(`/v1/user?include=subscription`), accounts.x.ai 브라우저 승인 |
 | Coral | inference.coralbricks.ai Responses(`/v1/responses`)·모델 목록(`/v1/models`)·잔액(`/v1/quota`), Bearer API 키 |
-| Hive | api-cdn.thehive.ai Chat Completions(`/api/v3/chat/completions`)·모델 목록과 API 키 확인(`/api/v3/models`), Bearer API 키. 잔액 조회 없음 |
+| Hive | api-cdn.thehive.ai Chat Completions(`/api/v3/chat/completions`)·모델 목록과 API 키 확인(`/api/v3/models`), Bearer API 키. 포털 세션 파일이 있으면 포털 세션 쿠키로 portal-customer-api.thehive.ai의 조직·잔액 |
 | CLI UA 버전 | api.github.com의 releases/latest, §8.1의 로그인·계정별 첫 요청/24시간 검사 |
 | Telegram | telegram.json이 있을 때 api.telegram.org, §19의 polling·발송 |
 | GitHub issue 사본 | main에 upstream이 있을 때 그 remote의 git fetch·non-force push, 연결된 gh의 GitHub API |
+| 프로젝트 clone | `project add --clone <주소>`·`project path --clone <주소>`가 받아 오는 사용자 지정 git 주소. 진행 중 취소는 호출자 context로 끊긴다 |
 | Jev | 활성일 때 api.typesafe.ai/v1/systemone 또는 judge.url, 키 확인은 api.typesafe.ai/v1/models |
 | MCP | 사용자가 등록한 https URL 또는 command가 연결하는 서비스 |
 
-한도·잔액 조회는 provider 모두 UI가 아니라 엔진이 한다. 수동 새로고침(사용현황 패널 열기 포함)과 사용량 거절 뒤 필요할 때의 즉시 조회(계정당 1분당 한 번)만 있고 주기 조회는 없다. 모델 후보와 API 키 확인, Claude·xAI 프로필은 콘솔의 provider 요청이다. UI는 토큰 refresh를 하지 않는다. 각각의 endpoint·시간 제한·저장 규칙은 §8이 소유한다.
+한도·잔액 조회는 provider 모두 UI가 아니라 엔진이 한다. 수동 새로고침(사용현황 패널 열기 포함), 사용량 거절 뒤 필요할 때의 즉시 조회(계정당 1분당 한 번), Hive 포털 세션 계정의 30초 잔액 조회만 있다. 모델 후보와 API 키 확인, Claude·xAI 프로필은 콘솔의 provider 요청이다. UI는 토큰 refresh를 하지 않는다. 각각의 endpoint·시간 제한·저장 규칙은 §8이 소유한다.
+
+**Hive 포털 세션 파일.** 포털 세션 쿠키는 비밀이다. 세션 파일은 `writeConfigJSON`으로 0600 임시 파일에 쓴 뒤 rename하고, 값은 파일과 메모리에만 두며 로그·events·오류·UI 응답에 넣지 않는다. 포털 오류 본문은 `HivePortal`이 쿠키 값을 가린다. 오류 문구는 고정 한국어 문장(`포털 로그인 필요`)이며 쿠키·응답 본문을 담지 않는다. 세션 파일의 쓰기는 §8.1의 파일 잠금 하나가 프로세스 사이에서 지킨다.
+
+**Hive 브라우저 프로필.** 로그인 창의 전용 프로필 폴더(`<자격 파일 stem>.browser/`)도 같은 비밀로 다룬다. 브라우저가 그 안에 사이트 세션·쿠키를 두므로 파일을 복사·공유하지 않고, 경로·디렉터리 목록·오류에도 그 내용을 내보내지 않는다. 오류 문구는 고정 한국어 문장이며 프로필 경로나 응답 본문을 담지 않고, 띄운 브라우저는 어느 반환 경로에서도 남기지 않는다(§8.1). 프로필을 지우는 것은 계정 삭제 경로다(§8.4).
 
 **판정 자료.** Jev가 활성일 때 관련 파일·교훈 선택은 현재 Task id/title, Goal title, Task spec, touches/allowed, 최신 유효 finding의 번호·file·summary·reason과 출처 run/attempt를 총 6,000 rune state(머리·잘림 표시 포함)로 보낸다. 관련 파일 질문에는 base tree의 경로·선언 머리만, 교훈 선택 질문에는 유형별 When 조건을 보낸다. Goal 전체 spec·다른 Task 상세·본문·초기값·literal·diff·log·worktree 내용은 보내지 않는다. 자유 서술 필드가 새롭게 비밀 없음으로 보증되는 것은 아니다. 관련 파일 이름 신호가 0–20개면 파일 판정을 보내지 않고 20개 초과일 때 이름 붙은 후보만 최대 600문항 보낸다(교훈 선택 전송과는 별개). 키와 토글을 켜 두는 것은 이 전송에 대한 동의이며 사용자 지정 url도 같은 자료를 받는다. 활성·월 상한은 [§11](11-config.md), 선택·fail-open은 [§12](12-roles.md)을 따른다.
 

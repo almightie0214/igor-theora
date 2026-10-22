@@ -1,0 +1,25 @@
+b,strong,h1,h2,h3,h4,h5,h6{font-weight:600}
+small{font-size:var(--fs-xs)}
+button,.btn,a,input,select,textarea{transition:background-color var(--dur-fast),border-color var(--dur-fast),box-shadow var(--dur-fast)}
+input:not([type=checkbox]):not([type=radio]):not([type=range]):focus,select:focus,textarea:focus,.design-compose:focus-within,#filters input:focus,#filters select:focus,.design-layout select:focus{border:1px solid var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+#filters input,#filters select,.design-layout select,.design-compose{border:1px solid var(--line-strong)}
+#sidebar nav a:hover,.settings-nav a:hover,.design-chat:hover,#quota-list .quota-account:hover{background:var(--bg-hover)}
+#sidebar nav a.active,#project-list a.active,.settings-nav a.active,.design-chat.active,#quota-list .quota-account.selected{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-ring);color:var(--accent-text)}
+.badge,.kind-chip{color:var(--text-sub)}
+.badge:is(.pending,.paused,.closed,.stopped){color:var(--pending-label)}
+.badge.running{color:var(--running-label)}
+.badge.blocked{color:var(--blocked-label)}
+.badge:is(.done,.success){color:var(--done-label)}
+.badge.warning{color:var(--warn-label)}
+.badge.open{color:var(--ready-label)}
+.badge.pending::before{background:var(--pending)}
+.badge.running::before{background:var(--running)}
+.badge.blocked::before{background:var(--blocked)}
+.badge.done::before,.badge.success::before{background:var(--done)}
+.badge.warning::before{background:var(--warn)}
+.badge:is(.paused,.closed,.stopped)::before{background:var(--pending)}
+:is(tr,.graph-node,.quota-account,#sidebar a,.settings-nav a,.design-chat,.goal-checklist li,.inbox-item):is(:hover,.selected,.active,.scope-preview) :is(small,.muted,.mono,.subtext,time,.quota-meta,.quota-observed,.quota-reset-time,.inbox-kind,.inbox-time):not(.badge *){color:var(--text-sub)}
+
+.menu-item:is(:hover,:focus,:focus-within,.active) :is(small,.muted,.subtext):not(.badge *){color:var(--text-sub)}
+.badge :is(time,small,.muted){color:inherit}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0s!important;animation:none!important}}

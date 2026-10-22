@@ -1,0 +1,43 @@
+function currentTheme(id) {return V.themes.find(theme=>theme.id===id)||Th.customThemes().find(theme=>theme.id===id)||V.themes[0];}
+function applyTheme(id) {Th.apply(currentTheme(id));}
+let savedTheme,themePaint=null;
+function restoreThemePreview() {if(route==='/settings/theme'&&themePaint)themePaint();else applyTheme(savedTheme);}
+try { savedTheme=localStorage.getItem('theme'); state.quota=localStorage.getItem('quota')||'codex'; } catch {}
+applyTheme(savedTheme);
+try {const saved=localStorage.getItem('boardView');if(['status','goals','graph'].includes(saved))state.boardView=saved;}catch{}
+const remember=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
+savedTheme=currentTheme(savedTheme).id;
+const themeMenu=$('theme-menu');
+function paintThemes() {
+ const customs=Th.customThemes();
+ themeMenu.innerHTML=V.themeCards(V.themes,customs,savedTheme);
+ for(const card of themeMenu.querySelectorAll('[data-custom]'))for(const [key,value] of Object.entries(customs.find(t=>t.id===card.dataset.custom).vars))card.style.setProperty(key,value);
+}
+function selectTheme(id) {
+ savedTheme=id;remember('theme',id);applyTheme(id);paintThemes();
+ if(route==='/settings/theme'){$('content').replaceChildren();paintSettings(state.settings||{});}
+}
+paintThemes();
+for(const type of ['pointerover','focusin'])themeMenu.addEventListener(type,event=>{
+ const card=event.target.closest('.theme-card');if(card&&!card.hasAttribute('data-maker'))applyTheme(card.dataset.custom||card.dataset.theme);
+});
+themeMenu.addEventListener('pointerleave',restoreThemePreview);
+themeMenu.addEventListener('toggle',event=>{
+ if(event.newState==='closed'){
+  restoreThemePreview();
+  const toolbar=$('toolbar-menu');
+  if(toolbar.contains($('theme')) && !toolbar.matches(':popover-open'))toolbar.showPopover();
+  $('theme').focus();return;
+ }
+ const r=$('theme').getBoundingClientRect(),box=themeMenu.getBoundingClientRect();
+ themeMenu.style.top=Math.max(8,Math.min(r.bottom+4,window.innerHeight-box.height-8))+'px';
+ themeMenu.style.right=Math.max(8,Math.min(document.documentElement.clientWidth-r.right,document.documentElement.clientWidth-box.width-8))+'px';
+});
+themeMenu.addEventListener('click',event=>{
+ const card=event.target.closest('.theme-card');if(!card)return;
+ if(card.hasAttribute('data-maker')){themeMenu.hidePopover();navigate('/settings/theme');return;}
+ savedTheme=card.dataset.custom||card.dataset.theme;remember('theme',savedTheme);
+ for(const item of themeMenu.querySelectorAll('.theme-card'))item.setAttribute('aria-pressed',String(item===card));
+ themeMenu.hidePopover();
+ if(route==='/settings/theme'){$('content').replaceChildren();paintSettings(state.settings||{});}
+});

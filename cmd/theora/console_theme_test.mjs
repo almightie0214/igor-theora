@@ -1,7 +1,7 @@
-// Shipped editor, picker and boot controller; no CSS engine or operational data.
+// No CSS engine and no operational data.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {document,run,flush,move,boot,dispatch,V,apiOverrides} from './console_project_route_test.mjs';
+import {document,run,flush,move,boot,dispatch,V,apiOverrides,viewport,viewportEvent,mediaChange,mediaDefaults} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id),q=s=>document.querySelector(s);
 const row=key=>q(`[data-token="--${key}"]`),mode=(key,kind)=>row(key).querySelector(`[data-mode="${kind}"]`).click();
 const inline=key=>document.documentElement.style.getPropertyValue('--'+key);
@@ -18,7 +18,6 @@ run("remember('customThemes','{broken');remember('theme','light');");
 boot('http://fixture.invalid/tasks');await flush();
 assert.equal(run('Th.customThemes().length'),0);
 assert.equal(run('Th.themeRules().length'),0);
-// The maker card navigates without changing the selection.
 q('[data-maker]').click();await flush();assert.equal(run('route'),'/settings/theme');
 assert.equal(run("localStorage.getItem('theme')"),'light');
 assert.ok(q('.settings-nav a[href="/settings/theme"]'));
@@ -73,7 +72,6 @@ for(const [key,value] of [['hover',0],['active',32],['soft',25],['status-bg',40]
 }
 assert.equal(inline('ready-bg'),'color-mix(in srgb, var(--accent) 20%, transparent)','slider overwrote explicit mix');
 assert.equal(inline('accent'),'#123456');mode('ready-bg','auto');assert.equal(inline('ready-bg'),'');
-// All mutations must reject cycles, not just one disallowed dropdown choice.
 mode('accent','mix');const beforeSelf=inline('accent');part('accent','from','--accent');assert.equal(inline('accent'),beforeSelf);assert.equal(row('accent').querySelector('[data-cycle]').textContent,'순환');
 mode('bg-hover','mix');part('bg-hover','from','--accent');
 const beforeCycle=inline('accent');part('accent','from','--bg-hover');assert.equal(inline('accent'),beforeCycle);
@@ -103,7 +101,6 @@ assert.match(custom.id,/^custom-[a-z0-9]+$/);assert.equal(custom.name,'My Theme'
 assert.equal(run("localStorage.getItem('theme')"),custom.id);
 let cards=$('theme-menu').querySelectorAll('.theme-card');
 assert.deepEqual(cards.slice(0,28).map(c=>c.dataset.theme),V.themes.map(t=>t.id));assert.equal(cards[28].dataset.custom,custom.id);assert.equal(cards[28].dataset.theme,'light');assert.equal(cards[28].dataset.scheme,'dark');assert.equal(cards[28].getAttribute('style'),null);assert.equal(cards[28].style.getPropertyValue('--accent'),'#123456');assert.equal(cards.at(-1).hasAttribute('data-maker'),true);
-// Unsaved edits are ephemeral even when leaving to another settings tab.
 choose('accent','#abcdef');await move('/settings/theme');assert.equal(inline('accent'),'#123456');
 choose('accent','#abcdef');locate('accent').click();assert.equal(inline('accent'),'#ff00ff');
 const editingMenu=$('theme-menu');editingMenu.showPopover();emit(q('[data-theme="dark"]'),'pointerover');assert.equal(inline('accent'),'');
@@ -124,7 +121,7 @@ for(const fn of menu.handlers.pointerleave||[])fn({target:menu});assert.equal(do
 customCard.click();assert.equal(run("localStorage.getItem('theme')"),custom.id);assert.equal(inline('accent'),'#654321');
 await move('/settings/theme');q('[data-theme-delete]').click();assert.equal(JSON.parse(run("localStorage.getItem('customThemes')")).length,1);assert.equal(q('[data-theme-delete]').classList.contains('theme-final'),true);
 q('[data-theme-delete]').click();await flush();assert.equal(run("localStorage.getItem('customThemes')"),'[]');assert.equal(run("localStorage.getItem('theme')"),'light');assert.equal(document.documentElement.dataset.theme,'light');assert.equal(document.documentElement.dataset.scheme,'light');assert.equal(inline('accent'),'');assert.equal(q('[data-theme-delete]'),null);assert.equal(q('[data-custom]'),null);
-// Supply CSSOM-shaped declarations from the shipped stylesheet, not a second token graph.
+// Declarations come from the shipped stylesheet, not a second token graph.
 const css=await readFile(new URL('console/console.css',import.meta.url),'utf8');
 const rules=[...css.matchAll(/(?:^|\n)([^{}\n]+)\{([^{}]*)\}/g)].filter(([,selector])=>selector.includes(':root')||selector.includes('[data-theme')||selector.includes('[data-scheme')).map(([,selector,body])=>{
  const vars=Object.fromEntries(body.split(';').filter(s=>s.includes(':')).map(s=>{const at=s.indexOf(':');return [s.slice(0,at).trim(),s.slice(at+1).trim()];}));
@@ -166,7 +163,6 @@ const base=rules.find(r=>r.selectorText.includes('[data-theme="light"]')).style;
 for(const key of Array.from(base))if(key!=='--accent')assert.ok(run('copied').includes(key+':'+base.getPropertyValue(key)+';'),key+' missing from copied base');
 assert.ok(run('copied').includes('--accent:#7c7cf0;'));assert.equal((run('copied').match(/--accent:/g)||[]).length,1,'copy did not overwrite base');
 $('theme-name').value='123 Theme';q('[data-theme-copy]').click();await flush();assert.match(run('copied'),/^\[data-theme=theme-123-theme\]\{/);
-// The direct color is an in-page HSV area with hue/saturation/value rows and a hex field, not a browser color input.
 assert.deepEqual($('theme-palette').querySelectorAll('input[type="color"]'),[]);
 row('accent').querySelector('.theme-color-controls [data-palette]').click();
 const area=$('theme-palette').querySelector('[data-area]'),number=key=>$('theme-palette').querySelector(`input[type="number"][data-hsv="${key}"]`),picked=()=>['h','s','v'].map(key=>number(key).value);
@@ -186,10 +182,41 @@ change($('theme-color-input'),'#12','input');
 assert.equal(inline('accent'),'#561212','an invalid hex value was applied');
 $('theme-palette').hidePopover();
 delete document.styleSheets;
-// A settings request begun on another tab must not replace the local editor.
 await move('/tasks');run(`state.settings=null;state.settingsDirty=true;const themeFetch=fetch;let releaseThemeSettings;fetch=async(path,options)=>new URL(path,location).pathname==='/api/settings'?new Promise(resolve=>releaseThemeSettings=()=>resolve({ok:true,status:200,json:async()=>({accounts:[],roles:{},models:{}})})):themeFetch(path,options);`);
 const reading=run("navigate('/settings/accounts')");await flush();assert.equal(run('typeof releaseThemeSettings'),'function');
 await move('/settings/theme');choose('accent','#abcdef');const editingRow=row('accent');$('theme-name').value='Still editing';$('theme-name').focus();
 run('releaseThemeSettings()');await reading;await flush();assert.equal(row('accent'),editingRow);assert.equal(inline('accent'),'#abcdef');assert.equal($('theme-name').value,'Still editing');assert.equal(document.activeElement,$('theme-name'));run('fetch=themeFetch');
+{
+ await move('/settings/theme');await flush();
+ const toggle=()=>document.querySelector('[data-settings-nav]');
+ assert.equal(toggle().getAttribute('aria-expanded'),'false');
+ assert.equal(toggle().textContent.includes('테마'),true,'the collapsed theme menu did not name its tab');
+ choose('accent','#654321');
+ $('theme-name').value='Menu and viewport';$('theme-name').selectionStart=4;$('theme-name').selectionEnd=9;$('theme-name').focus();
+ const editor=$('theme-editor');
+ toggle().click();assert.equal(toggle().getAttribute('aria-expanded'),'true');
+ assert.equal(inline('accent'),'#654321','opening the menu reset the edited value');
+ assert.equal($('theme-editor'),editor,'opening the menu rebuilt the theme editor');
+ toggle().click();assert.equal(toggle().getAttribute('aria-expanded'),'false');
+ assert.equal(inline('accent'),'#654321','closing the menu reset the edited value');
+ assert.equal($('theme-name').value,'Menu and viewport','closing the menu reset the name being edited');
+ assert.equal(document.activeElement,$('theme-name'),'closing the menu dropped the editing focus');
+ assert.equal($('theme-name').selectionStart,4,'closing the menu moved the caret');
+ assert.equal($('theme-name').selectionEnd,9);
+ const before=inline('accent');
+ viewport.height=520;viewportEvent('resize');viewportEvent('scroll');
+ assert.equal(inline('accent'),before,'a viewport change reset the edited value');
+ assert.equal($('theme-editor'),editor,'a viewport change rebuilt the theme editor');
+ assert.equal(inline('accent'),'#654321');
+ assert.equal(document.activeElement,$('theme-name'),'a viewport change dropped the editing focus');
+ mediaChange('(width < 689px)',true);mediaChange('(width < 689px)',false);
+ assert.equal(inline('accent'),'#654321','a width change reset the edited value');
+ assert.equal(document.activeElement,$('theme-name'),'a width change dropped the editing focus');
+ mediaDefaults.clear();
+ toggle().click();mode('accent','direct');choose('accent','#abcdef');
+ assert.equal(inline('accent'),'#abcdef');
+ toggle().click();assert.equal(inline('accent'),'#abcdef','the menu restored the saved theme over the edit');
+ console.log('PASS ConsoleTheme menu and viewport continuity: the collapsed menu names the theme tab, opening and closing it and a visible-viewport or width change keep the edited value, the name, its selection and the focus, and the menu never restores the saved theme over the edit map');
+}
 console.log('PASS ConsoleTheme: usage-grouped token rows without details, automatic value sources from the live declarations and their refresh after mode, ratio and scheme changes; badge label rows black/white/auto without a palette; direct/mix/auto, ratios including zero, invalid percentages and map/stylesheet cycle rollback; locate toggle; scheme, CSS clipboard with base declarations; CSSOM palette, HSV area drag with pointer capture and its end, hue/saturation/value rows and the hex field; custom save/overwrite, CSP-safe picker, preview/select/boot, ephemeral edits and two-step deletion');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped theme.js/console.js/views.js; isolated DOM/API and in-memory localStorage; native layout/CSS color computation NOT tested`);

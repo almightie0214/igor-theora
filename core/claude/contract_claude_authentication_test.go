@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -93,10 +94,18 @@ func checkClaudeAPIKeyRequestHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []bool{true, false} {
-		t.Run(fmt.Sprint("key=", key), func(t *testing.T) {
+	for _, tc := range []struct {
+		name, instructions, ttl, system string
+		key                             bool
+	}{
+		{"key instructions", "rules", "", `[{"type":"text","text":"rules","cache_control":{"type":"ephemeral","ttl":"1h"}}]`, true},
+		{"key chosen ttl", "rules", "5m", `[{"type":"text","text":"rules","cache_control":{"type":"ephemeral","ttl":"5m"}}]`, true},
+		{"key no instructions", "", "", "", true},
+		{"OAuth instructions", "rules", "", `[{"type":"text","text":"You are Claude Code, Anthropic's official CLI for Claude."},{"type":"text","text":"rules","cache_control":{"type":"ephemeral","ttl":"1h"}}]`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			auth := claudeAuth()
-			if key {
+			if tc.key {
 				auth = &codex.Auth{Provider: "claude", APIKey: "test-api-key-0123456789"}
 			}
 			calls := 0
@@ -110,13 +119,23 @@ func checkClaudeAPIKeyRequestHeaders(t *testing.T) {
 				if r.Method != http.MethodPost || r.URL.Path != "/messages" {
 					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 				}
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				} else if tc.system == "" {
+					if _, exists := body["system"]; exists {
+						t.Errorf("unexpected system: %v", body["system"])
+					}
+				} else if !reflect.DeepEqual(body["system"], jsonValue(t, []byte(tc.system))) {
+					t.Errorf("system = %v; want %s", body["system"], tc.system)
+				}
 				w.Write(fixture)
 			}))
 			defer server.Close()
 			opts := Options(auth)
 			opts.URL, opts.ModelsURL = server.URL+"/messages", server.URL+"/models"
 			c := codex.NewClient(auth, opts)
-			resp, err := c.Complete(context.Background(), codex.Request{Model: "claude-test"})
+			resp, err := c.Complete(context.Background(), codex.Request{Model: "claude-test", Instructions: tc.instructions, CacheTTL: tc.ttl})
 			if err != nil || resp.Status != "completed" {
 				t.Fatalf("Complete: %+v %v", resp, err)
 			}
@@ -124,7 +143,7 @@ func checkClaudeAPIKeyRequestHeaders(t *testing.T) {
 			if err != nil || models["claude-test"] != 200000 || calls != 2 {
 				t.Fatalf("models %v calls %d err %v", models, calls, err)
 			}
-			if key {
+			if tc.key {
 				if opts.QuotaURL != "" || len(opts.Headers("")) != 2 {
 					t.Fatal("key preset has subscription options")
 				}

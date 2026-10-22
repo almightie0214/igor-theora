@@ -17,7 +17,7 @@ type RetroRun struct {
 	Trigger           RetroTrigger
 }
 
-// RetroDue reports admission and its next instant without mutating history.
+// Reports admission and the next instant without mutating history.
 func RetroDue(now time.Time, runs []RetroRun, every, at string, loc *time.Location) (bool, time.Time) {
 	due, next, _ := retroPlan(now, runs, every, at, loc)
 	return due, next
@@ -63,7 +63,6 @@ func retroPlan(now time.Time, runs []RetroRun, every, at string, loc *time.Locat
 	return !now.Before(next), next, retroSlot(now, clock, every, loc)
 }
 
-// retroProgress separates consumed slots from the last pending scheduled run.
 func retroProgress(runs []RetroRun) (*RetroRun, time.Time) {
 	history := append([]RetroRun(nil), runs...)
 	sort.SliceStable(history, func(i, j int) bool { return history[i].Started.Before(history[j].Started) })

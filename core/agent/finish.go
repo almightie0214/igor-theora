@@ -44,7 +44,7 @@ func (l *loop) terminal(call codex.Item) (bool, string, error) {
 		var value Review
 		err := decodeArguments(call.Arguments, &value)
 		if err == nil {
-			err = validateReview(value, l.spec.PriorFindings, l.spec.PriorFix)
+			err = validateReview(value, l.spec.PriorFindings)
 		}
 		if err != nil {
 			return false, "submit_review rejected: " + err.Error(), nil
@@ -160,8 +160,7 @@ func validateAdjacent(entries []Adjacent) error {
 	return nil
 }
 
-// Round messages are produced by BuildRoundMessage; only its findings section
-// carries finding indices, so numbered gate output cannot create obligations.
+// Numbered gate output must not create finding obligations.
 func roundFindings(round string) []int {
 	var indices []int
 	inside := false
@@ -190,7 +189,6 @@ func (p *PriorFinding) UnmarshalJSON(data []byte) error {
 		Finding  int    `json:"finding"`
 		Resolved *bool  `json:"resolved"`
 		Reason   string `json:"reason"`
-		Fix      string `json:"fix,omitempty"`
 	}
 	if err := decodeArguments(string(data), &fields); err != nil {
 		return err
@@ -198,12 +196,12 @@ func (p *PriorFinding) UnmarshalJSON(data []byte) error {
 	if fields.Resolved == nil {
 		return errors.New("prior resolved must be a boolean")
 	}
-	p.Finding, p.Resolved, p.Reason, p.Fix = fields.Finding, *fields.Resolved, fields.Reason, fields.Fix
+	p.Finding, p.Resolved, p.Reason = fields.Finding, *fields.Resolved, fields.Reason
 	return nil
 }
 
-// The count comes from the packet producer, never from numbered packet text.
-func validatePrior(r Review, count int, priorFix bool) error {
+// Packet text is untrusted; only the producer supplies the authoritative count.
+func validatePrior(r Review, count int) error {
 	if r.Prior == nil || len(r.Prior) != count {
 		return errors.New("prior must cover every previous finding exactly once")
 	}
@@ -212,8 +210,8 @@ func validatePrior(r Review, count int, priorFix bool) error {
 		if p.Finding < 1 || p.Finding > count || seen[p.Finding] {
 			return errors.New("prior requires unique finding numbers in 1..N")
 		}
-		if err := validatePriorReason(p, priorFix); err != nil {
-			return err
+		if strings.TrimSpace(p.Reason) == "" {
+			return errors.New("prior reason is required")
 		}
 		seen[p.Finding] = true
 	}
@@ -238,21 +236,8 @@ func validatePrior(r Review, count int, priorFix bool) error {
 	return nil
 }
 
-func validatePriorReason(p PriorFinding, priorFix bool) error {
-	if strings.TrimSpace(p.Reason) == "" {
-		return errors.New("prior reason is required")
-	}
-	if p.Fix != "" && p.Fix != "cause" && p.Fix != "symptom" {
-		return errors.New("prior fix must be cause or symptom")
-	}
-	if priorFix && p.Resolved != (p.Fix != "") {
-		return errors.New("design review requires fix for resolved prior and forbids fix for unresolved prior")
-	}
-	return nil
-}
-
-func validateReview(r Review, count int, priorFix ...bool) error {
-	if err := validatePrior(r, count, len(priorFix) > 0 && priorFix[0]); err != nil {
+func validateReview(r Review, count int) error {
+	if err := validatePrior(r, count); err != nil {
 		return err
 	}
 	if strings.TrimSpace(r.Summary) == "" || r.Findings == nil {

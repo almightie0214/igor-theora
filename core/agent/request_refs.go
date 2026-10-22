@@ -7,13 +7,10 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// EventRecord is one event in a single run, supplied in sequence order.
 type EventRecord struct {
 	Kind, Payload string
 }
 
-// AssembleRequests expands request snapshots and references without changing events.
-// References can only address responses and tool results already seen in this run.
 func AssembleRequests(events []EventRecord) ([]codex.Request, error) {
 	var requests []codex.Request
 	var responses [][]codex.Item
@@ -149,7 +146,6 @@ func responseRefItem(fields map[string]json.RawMessage, responses [][]codex.Item
 	return responses[*response][*index], nil
 }
 
-// EventItems reads response and tool-result items after a request snapshot.
 func EventItems(event EventRecord) ([]codex.Item, error) {
 	switch event.Kind {
 	case ModelResponse:

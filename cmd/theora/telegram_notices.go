@@ -69,11 +69,6 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 		}
 		result = append(result, ns...)
 	}
-	retro, err := telegramRetroNotices(ctx, s)
-	if err != nil {
-		return nil, err
-	}
-	result = append(result, retro...)
 	system, err := telegramSystemNotices(ctx, s, project)
 	return append(result, system...), err
 }
@@ -186,8 +181,7 @@ func telegramTaskNotices(ctx context.Context, s *store.Store, task graph.Task, r
 	return []telegramNotice{telegramTaskNotice(task, runs, escalated)}, nil
 }
 
-// A question key must not be sent with text from an earlier Maestro observation.
-// In particular, an unfinished run can finish with escalate under the same key.
+// A question key must not go out with an earlier Maestro observation: an unfinished run can escalate under the same key.
 func telegramQuestionCurrent(ctx context.Context, s *store.Store, task graph.Task, runs []store.Run, maestro store.MaestroNotice) (bool, error) {
 	var latest store.Run
 	for _, r := range runs {
@@ -233,13 +227,8 @@ func telegramTaskNotice(t graph.Task, runs []store.Run, escalated string) telegr
 func telegramMaestroNotices(n store.MaestroNotice, task graph.Task) []telegramNotice {
 	result := []telegramNotice{}
 	name := n.Task.GoalID + "/" + n.Task.ID
-	switch n.Action {
-	case "escalate":
-		if !strings.HasPrefix(task.BlockedReason, "needs_input: ") {
-			result = append(result, telegramNotice{task: n.Task, key: fmt.Sprintf("maestro:%s:%d", name, n.RunID), text: "🧭 " + name + "\n" + n.Text})
-		}
-	case "answer":
-		result = append(result, telegramNotice{task: n.Task, key: fmt.Sprintf("decision:%s:%d", name, n.RunID), text: fmt.Sprintf("🧭 Maestro 결정 T-%d | %s", task.Seq, task.Title) + "\n" + telegramClip(n.Text, 1500) + "\n이의가 있으면 UI의 지시(tell)로 알려 주세요"})
+	if n.Action == "escalate" && !strings.HasPrefix(task.BlockedReason, "needs_input: ") {
+		result = append(result, telegramNotice{task: n.Task, key: fmt.Sprintf("maestro:%s:%d", name, n.RunID), text: "🧭 " + name + "\n" + n.Text})
 	}
 	if n.Limit {
 		result = append(result, telegramNotice{task: n.Task, key: fmt.Sprintf("limit:%s:%d", name, n.LimitSeq), text: "🧭 " + name + " Maestro 한도 도달"})
@@ -263,8 +252,7 @@ func (b *telegramBot) seed(ctx context.Context, s *store.Store, chat int64) erro
 	return nil
 }
 
-// One pass reads every candidate without the settings lock, and each send then
-// re-checks the sampled session under sendMu before it orders send and record.
+// Candidates are read without the settings lock; each send re-checks the sampled session under sendMu.
 func (b *telegramBot) notify(ctx context.Context, s *store.Store) error {
 	cfg, session, ok := b.sendSession()
 	if !ok {

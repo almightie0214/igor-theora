@@ -11,7 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// GrantBudget records the direction on the stopped implement, not the deciding run.
+// Recorded on the stopped implement, not the run that decided it.
 func (s *Store) GrantBudget(ctx context.Context, ref graph.TaskRef, reason, by string) (err error) {
 	if strings.TrimSpace(reason) == "" {
 		return errors.New("budget grant reason must not be empty")

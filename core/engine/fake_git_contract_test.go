@@ -42,7 +42,7 @@ func (c *gitContract) command(args ...string) string {
 
 func (c *gitContract) commandEnv(extra []string, args ...string) string {
 	cmd := exec.CommandContext(c.ctx, "git", fixtureGitArgs(c.dir, args...)...)
-	// Remove repository selectors and config injection, retaining host essentials.
+	// Drop repository selectors and config injection; keep host essentials.
 	var env []string
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")

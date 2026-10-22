@@ -14,7 +14,6 @@ import (
 const compactionHighWater = 0.5
 const CheckpointInstructions = "다음 다섯 필드를 JSON 객체 하나로 적어라. `open_findings`(아직 안 고친 gate 실패·finding)·`blockers`·`remaining_work`는 이전 checkpoint의 항목 중 아직 유효한 것과 제거되는 기록에서 새로 생긴 것을 합친 활성 항목의 전체 목록으로, `decisions`(내린 결정과 거절한 선택)·`notes`(파일·심볼 경로 등 다시 찾기 어려운 사실)는 제거되는 기록의 증분으로 적어라. 바꾼 파일과 실행 결과는 적지 말라 (런타임이 만든다). 갱신 없는 필드는 null, 비우려면 빈 배열"
 
-// checkpointInputHead frames both sections as material to summarize, not a turn to continue.
 const checkpointInputHead = "# 요약할 기록\n너는 대화 기록 요약기다. 아래 '이전 checkpoint'와 '제거되는 기록'은 이어 갈 대화가 아니라 요약할 자료다. 작업을 이어 가지 말고 tool을 부르지 말고 instructions의 JSON 객체 하나만 출력하라.\n\n"
 
 const checkpointOutputSchema = `{"type":"object","additionalProperties":false,"required":["decisions","open_findings","blockers","remaining_work","notes"],"properties":{"decisions":{"type":["array","null"],"items":{"type":"string"}},"open_findings":{"type":["array","null"],"items":{"type":"string"}},"blockers":{"type":["array","null"],"items":{"type":"string"}},"remaining_work":{"type":["array","null"],"items":{"type":"string"}},"notes":{"type":["array","null"],"items":{"type":"string"}}}}`
@@ -30,9 +29,6 @@ func compactionCause(ctx context.Context, err error) error {
 	return compactionError(err)
 }
 
-// requestWindow is the smallest window that sends this request at the start
-// line: its items, at 50% of the window left after the fixed prompt (§7.5).
-// A conversation without a measure gets no decision yet.
 func (l *loop) requestWindow(req codex.Request) int {
 	ratio := l.result.Conversation.CharsPerToken
 	if ratio <= 0 {
@@ -42,15 +38,11 @@ func (l *loop) requestWindow(req codex.Request) int {
 	return int(math.Floor(float64(inputChars(req.Items))/(ratio*compactionHighWater)+fixed)) + 1
 }
 
-// itemWindow is the window a request leaves for items once its fixed prompt is
-// paid for. A nonpositive result means the prompt alone fills the window.
 func itemWindow(req codex.Request, window int, ratio float64) int {
 	return window - int(math.Ceil(float64(requestChars(req)-inputChars(req.Items))/ratio))
 }
 
-// compactToWindow summarizes the conversation for a model whose window is
-// window. The start line and the low-water marks use the window left after the
-// fixed prompt, which is what the model can actually spend on items (§7.5).
+// Fixed prompts consume window space that cannot be spent on conversation items.
 func (l *loop) compactToWindow(ctx, parent context.Context, req codex.Request, window int) error {
 	ratio := l.result.Conversation.CharsPerToken
 	items := l.result.Conversation.Items
@@ -74,7 +66,7 @@ func (l *loop) compactToWindow(ctx, parent context.Context, req codex.Request, w
 	if err != nil {
 		return errors.Join(err, l.emitStaged(staged))
 	}
-	// The mechanical fields belong to the whole removal and stay once (§7.5).
+	// Split summaries must not duplicate mechanical evidence for the whole removal.
 	last := checkpoint{checkpointDelta: merged.checkpointDelta, ChangedFiles: mechanical.ChangedFiles,
 		Commands: mechanical.Commands, Rounds: mechanical.Rounds, RetiredOutputs: mechanical.RetiredOutputs}
 	merged = mergeCheckpoint(checkpointOf(plan.Previous), last)
@@ -82,8 +74,7 @@ func (l *loop) compactToWindow(ctx, parent context.Context, req codex.Request, w
 	if err != nil {
 		return errors.Join(err, l.emitStaged(staged))
 	}
-	// Stage the events so the completed checkpoint note precedes its delta pairs.
-	// The note quotes the trimmed bytes that the conversation itself carries.
+	// Hold delta events until the success note can precede them.
 	if err := l.emit(Note, map[string]any{"compaction": map[string]any{
 		"generation": merged.Generation, "removed_items": len(plan.Removed),
 		"chars_per_token": json.RawMessage(fmt.Sprintf("%.2f", ratio)),
@@ -101,7 +92,6 @@ func (l *loop) compactToWindow(ctx, parent context.Context, req codex.Request, w
 	return nil
 }
 
-// stagedEvent is one compaction event held until its note is known.
 type stagedEvent struct {
 	kind  string
 	value any
@@ -123,10 +113,7 @@ func checkpointOf(previous *checkpoint) checkpoint {
 	return checkpoint{}
 }
 
-// summarize sends one delta request for the whole removal. Only a target
-// refusing that request splits the removed groups at their boundaries; a
-// second refusal must name a smaller window, or the run fails, because a group
-// is never split (§7.5).
+// Causal groups cannot be split, so a repeated refusal must offer a smaller window.
 func (l *loop) summarize(ctx, parent context.Context, items []codex.Item, groups [][]int, prior *checkpoint, window int) (checkpoint, int, []stagedEvent, error) {
 	previous := checkpointOf(prior).checkpointDelta
 	var sent *checkpointDelta
@@ -162,8 +149,6 @@ func (l *loop) summarize(ctx, parent context.Context, items []codex.Item, groups
 	return checkpoint{checkpointDelta: previous}, chunks, staged, nil
 }
 
-// summarizeChunk sends one delta request. A target refusing its window returns
-// that window as narrow instead of a delta.
 func (l *loop) summarizeChunk(ctx, parent context.Context, items []codex.Item, chunk [][]int, previous *checkpointDelta, staged *[]stagedEvent) (checkpointDelta, int, error) {
 	if err := l.budget(ctx, parent); err != nil {
 		return checkpointDelta{}, 0, err
@@ -201,8 +186,6 @@ func (l *loop) summarizeChunk(ctx, parent context.Context, items []codex.Item, c
 	return delta.checkpointDelta, 0, err
 }
 
-// fittingChunk takes the longest leading run of groups whose delta request fits
-// window. An unknown window or an unmeasured conversation takes every group.
 func (l *loop) fittingChunk(items []codex.Item, groups [][]int, previous *checkpointDelta, window int) ([][]int, error) {
 	if window <= 0 || l.result.Conversation.CharsPerToken <= 0 {
 		return groups, nil
@@ -237,7 +220,6 @@ func (l *loop) checkpointRequest(items []codex.Item, groups [][]int, previous *c
 	return req
 }
 
-// removedGroups lists the removed items as causal groups in their original order.
 func removedGroups(items []codex.Item, removed []int) ([][]int, error) {
 	gone := make(map[int]bool, len(removed))
 	for _, index := range removed {
@@ -265,7 +247,6 @@ func removedGroups(items []codex.Item, removed []int) ([][]int, error) {
 	return result, nil
 }
 
-// ChatCheckpointRequest summarizes completed chat turns using the run checkpoint contract.
 func ChatCheckpointRequest(spec Spec, prior []byte, removed string) codex.Request {
 	if len(prior) == 0 {
 		prior = []byte("null")
@@ -277,7 +258,6 @@ func ChatCheckpointRequest(spec Spec, prior []byte, removed string) codex.Reques
 		Items: []codex.Item{{Kind: "message", Role: "user", Text: user}}}
 }
 
-// CheckpointRequest identifies a compaction delta: only checkpoint requests fill OutputSchema.
 func CheckpointRequest(req codex.Request) bool { return len(req.OutputSchema) > 0 }
 
 func checkpointResponseDelta(resp codex.Response) (checkpoint, error) {
@@ -308,8 +288,6 @@ func checkpointResponseDelta(resp codex.Response) (checkpoint, error) {
 	return delta, nil
 }
 
-// MergeChatCheckpoint retains only the five semantic fields, with the same merge
-// rules as run checkpoints. Malformed prior state and model output are rejected.
 func MergeChatCheckpoint(prior []byte, resp codex.Response) ([]byte, error) {
 	var prev checkpoint
 	var err error
@@ -326,9 +304,7 @@ func MergeChatCheckpoint(prior []byte, resp codex.Response) ([]byte, error) {
 	return json.Marshal(mergeCheckpoint(prev, delta).checkpointDelta)
 }
 
-// compactedItems puts the merged checkpoint after the packet and appends the
-// kept groups, failing when the input did not shrink. The returned bytes are the
-// trimmed checkpoint the conversation carries, so callers report the real one.
+// Return the trimmed checkpoint bytes so notes cannot quote the untrimmed merge.
 func compactedItems(items []codex.Item, plan compactionPlan, merged checkpoint, window int, ratio float64) ([]codex.Item, []byte, error) {
 	data, err := trimCheckpoint(&merged, window, ratio)
 	if err != nil {

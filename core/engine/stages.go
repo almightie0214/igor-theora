@@ -119,7 +119,9 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 				if err := json.Unmarshal(payload, &resp); err != nil {
 					return err
 				}
-				a.priorTarget = resp.Target()
+				if !resp.Refresh {
+					a.priorTarget = resp.Target()
+				}
 			}
 			writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			defer cancel()
@@ -148,8 +150,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		spec.Limits.MaxRunDuration = time.Duration(factor)*l.MaxRunDuration - a.spentDuration
 	}
 	if a.packetContext != "" && role == "reviewer" && packetNamesBase(a.packetContext, []string{a.base}) {
-		// The implement request retains the original task, dependencies and
-		// history packet. Only the review-specific context is new.
+		// The implement request keeps the original task, dependencies and history packet; only the review-specific context is new.
 		packet := a.packet
 		packet.CandidateCommit = a.candidate
 		packet.GoalTitle, packet.GoalSpec, packet.TaskID, packet.TaskTitle, packet.TaskSpec = "", "", "", "", ""
@@ -183,7 +184,6 @@ func agentModel(s Settings, role string) Role {
 		model = selected
 	}
 	if role == "curator" && model.Provider == "" {
-		// roles.curator was removed after the lessons Goal was registered.
 		model = s.Roles.Implementer
 	}
 	return model
@@ -437,8 +437,7 @@ func (events *gateEvents) observe(p gate.Progress) {
 	_ = events.engine.deps.Store.SetRunProgress(events.ctx, events.runID, string(payload))
 }
 
-// runGate executes the committed definition; gate records its partial results
-// even when loading, selecting paths, or running a command fails.
+// A command failure still returns the report the caller records; a load or selection error does not.
 func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit string, compared []string, candidateGate bool, observe func(gate.Progress)) (gate.Report, *gateSkipRecord, error) {
 	definition, err := e.loadGate(ctx, commit)
 	if err != nil {

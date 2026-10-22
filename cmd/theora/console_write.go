@@ -22,9 +22,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// consoleControl holds the state one console process owns. Writes carry their
-// own consoleTarget; home names the console's own project, which owns the
-// shared settings directory, Telegram and the UI and engine processes.
+// home is the console's own project: it owns the shared settings directory, Telegram, and the UI and engine processes.
 type consoleControl struct {
 	mu                sync.Mutex
 	ctx               context.Context
@@ -42,6 +40,9 @@ type consoleControl struct {
 	start             func(string, []string, string, string) (int, func() error, error)
 	loginRun          func(context.Context, string, string, io.Writer) error
 	projectAdd        func(context.Context, arguments, string, io.Writer) (int, error)
+	projectRemove     func(context.Context, string, io.Writer) (int, error)
+	projectRename     func(string, string, io.Writer) (int, error)
+	projectPath       func(context.Context, string, string, string, string, io.Writer, projectInspect, projectCloneBoundary) (int, error)
 	models            func(context.Context, string, string) (consoleModelList, error)
 	modelMu           sync.Mutex
 	measureMu         sync.Mutex
@@ -60,14 +61,14 @@ type consoleControl struct {
 }
 
 func newConsoleControl(ctx context.Context, home, wake string, signals *consoleSignals) *consoleControl {
-	return &consoleControl{projectAdd: projectAdd, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: consoleEngine, wakeEngine: connectProjectWake, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, home, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
+	return &consoleControl{projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: consoleEngine, wakeEngine: connectProjectWake, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, home, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
 		return authenticate(ctx, "login", provider, "", project, out)
 	}}
 }
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/path", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -169,7 +170,7 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, t
 		return c.runAction(ctx, path, data, target)
 	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind":
 		return c.telegram.action(ctx, path, data, target.Store)
-	case "/project/add", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/settings/cache", "/settings/retro":
+	case "/project/add", "/project/remove", "/project/rename", "/project/path", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/settings/cache", "/settings/retro":
 		return c.configuration(ctx, path, data, target)
 	case "/design/decide", "/design/undo", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer":
 		return c.designAction(ctx, path, data, target)
@@ -190,20 +191,17 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, t
 	return c.lifecycle(ctx, path, target)
 }
 
-func (c *consoleControl) addProject(ctx context.Context, data []byte) (consoleRow, int, error) {
-	var input struct {
-		Name string `json:"name"`
-		Path string `json:"path"`
+// A browser request has no cwd, so an empty or relative path is refused before any project function runs.
+func consoleProjectPathError(path string) error {
+	if strings.TrimSpace(path) == "" || !filepath.IsAbs(path) {
+		return errors.New("path must be an absolute project path")
 	}
-	if err := decodeConsole(data, &input); err != nil {
-		return nil, 400, err
-	}
-	if strings.TrimSpace(input.Path) == "" || !filepath.IsAbs(input.Path) {
-		return nil, 400, errors.New("path must be an absolute project path")
-	}
-	var output bytes.Buffer
-	a := arguments{project: filepath.Clean(input.Path), name: strings.TrimSpace(input.Name)}
-	code, err := c.projectAdd(ctx, a, c.home, &output)
+	return nil
+}
+
+// Exit 2 and a duplicate name are the caller's input; other failures are 500.
+// The command's lines stay in the error so a validation failure is not reduced to its summary.
+func projectWriteResult(code int, err error, output *bytes.Buffer) (consoleRow, int, error) {
 	if err != nil {
 		status := 500
 		if code == 2 || errors.Is(err, errProjectExists) {
@@ -214,7 +212,67 @@ func (c *consoleControl) addProject(ctx context.Context, data []byte) (consoleRo
 	return consoleRow{"output": output.String()}, 200, nil
 }
 
-// The engine-start endpoint is the empty-body form of run/control's start action.
+func (c *consoleControl) addProject(ctx context.Context, data []byte) (consoleRow, int, error) {
+	var input struct {
+		Name  string `json:"name"`
+		Path  string `json:"path"`
+		Clone string `json:"clone"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	if err := consoleProjectPathError(input.Path); err != nil {
+		return nil, 400, err
+	}
+	var output bytes.Buffer
+	a := arguments{project: filepath.Clean(input.Path), name: strings.TrimSpace(input.Name), clone: strings.TrimSpace(input.Clone)}
+	code, err := c.projectAdd(ctx, a, c.home, &output)
+	return projectWriteResult(code, err, &output)
+}
+
+func (c *consoleControl) removeProject(ctx context.Context, data []byte) (consoleRow, int, error) {
+	var input struct {
+		Name string `json:"name"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	var output bytes.Buffer
+	code, err := c.projectRemove(ctx, input.Name, &output)
+	return projectWriteResult(code, err, &output)
+}
+
+func (c *consoleControl) renameProject(data []byte) (consoleRow, int, error) {
+	var input struct {
+		Name    string `json:"name"`
+		NewName string `json:"new_name"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	var output bytes.Buffer
+	code, err := c.projectRename(input.Name, input.NewName, &output)
+	return projectWriteResult(code, err, &output)
+}
+
+func (c *consoleControl) moveProject(ctx context.Context, data []byte) (consoleRow, int, error) {
+	var input struct {
+		Name  string `json:"name"`
+		Path  string `json:"path"`
+		Clone string `json:"clone"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	if err := consoleProjectPathError(input.Path); err != nil {
+		return nil, 400, err
+	}
+	var output bytes.Buffer
+	code, err := c.projectPath(ctx, input.Name, input.Path, strings.TrimSpace(input.Clone), c.home, &output, consoleProjectInspect, projectCloneRepo)
+	return projectWriteResult(code, err, &output)
+}
+
+// /engine/start is the empty-body form of run/control's start action.
 func (c *consoleControl) runAction(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
 	if path == "/engine/start" {
 		if err := decodeConsole(data, &struct{}{}); err != nil {
@@ -236,6 +294,12 @@ func (c *consoleControl) configuration(ctx context.Context, path string, data []
 	switch path {
 	case "/project/add":
 		return c.addProject(ctx, data)
+	case "/project/remove":
+		return c.removeProject(ctx, data)
+	case "/project/rename":
+		return c.renameProject(data)
+	case "/project/path":
+		return c.moveProject(ctx, data)
 	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule":
 		return c.assistantSettings(ctx, path, data, target)
 	case "/mcp/add", "/mcp/delete":
@@ -270,7 +334,7 @@ func (c *consoleControl) roles(ctx context.Context, data []byte, target consoleT
 	if err := c.roleWindows(ctx, input.Role, input.Entries); err != nil {
 		return nil, 400, err
 	}
-	_, err := config.SaveRole(filepath.Join(c.home, ".theora", "config", "theora.json"), input.Role, input.Before, input.Entries)
+	_, err := config.SaveRole(settingsPath(c.home), input.Role, input.Before, input.Entries)
 	code := 200
 	if err != nil {
 		code = 400
@@ -303,15 +367,14 @@ func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, 
 	if input.MaxParallel < 1 || input.MaxParallel > 16 {
 		return nil, 400, errors.New("max_parallel_tasks must be an integer from 1 to 16")
 	}
-	if err := config.SaveLimits(filepath.Join(c.home, ".theora", "config", "theora.json"), input.MaxParallel); err != nil {
+	if err := config.SaveLimits(settingsPath(c.home), input.MaxParallel); err != nil {
 		return nil, 500, err
 	}
 	c.wakeEngine(c.home, target.Wake)
 	return consoleRow{"max_parallel_tasks": input.MaxParallel}, 200, nil
 }
 
-// cacheTTL saves only the Claude cache time; the engine reads it before its
-// next Claude request.
+// Only the Claude cache time is saved; the engine reads it on the next Claude request (§11.6).
 func (c *consoleControl) cacheTTL(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		ClaudeTTL string `json:"claude_ttl"`
@@ -322,7 +385,7 @@ func (c *consoleControl) cacheTTL(data []byte, target consoleTarget) (consoleRow
 	if input.ClaudeTTL != "5m" && input.ClaudeTTL != "1h" {
 		return nil, 400, errors.New("claude_ttl must be 5m or 1h")
 	}
-	if err := config.SaveCache(filepath.Join(c.home, ".theora", "config", "theora.json"), input.ClaudeTTL); err != nil {
+	if err := config.SaveCache(settingsPath(c.home), input.ClaudeTTL); err != nil {
 		return nil, 500, err
 	}
 	c.wakeEngine(c.home, target.Wake)

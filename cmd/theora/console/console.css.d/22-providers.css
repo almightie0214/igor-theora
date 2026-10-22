@@ -1,0 +1,29 @@
+.provider-codex{background:var(--accent)}
+.provider-claude{background:var(--warn)}
+.provider-coral{background:var(--accent)}
+.provider-hive{background:var(--done)}
+.provider-xai{background:var(--text)}
+.dot.on{background:var(--done)}
+.provider-table{table-layout:fixed}
+.provider-table[data-table="accounts"]{min-width:880px}
+.provider-table th{height:32px}
+.provider-table td{padding:10px}
+/* Account-cell vertical padding would make the 32px group row taller. */
+.provider-table .provider-group>td{padding:0 12px}
+.provider-group>td>.dot{margin-right:6px;vertical-align:middle}
+.provider-table small:not(.save-status),.goal-table small{display:block}
+.provider-table p{margin:4px 0;font-size:12px;color:var(--muted)}
+.provider-table p.warning{color:var(--text-sub)}
+.provider-table .account-actions{position:relative;padding-top:24px;white-space:normal;text-align:right}
+.account-tools{margin-bottom:16px}
+.account-actions .credit-toggle{margin:0 0 8px;justify-content:flex-end}
+.provider-table .quota-line{margin:var(--sp-2) 0 0}
+.provider-table .quota-label{justify-self:start;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.provider-table .quota-mark{justify-self:start;min-width:0;overflow:hidden}
+.provider-table .quota-reset{justify-self:start;overflow:visible}
+#account-choices{display:grid;gap:8px;margin-bottom:12px}
+#claude-key-form{margin-bottom:12px}
+.error-text,.provider-table p.error-text{color:var(--danger-text)}
+.badge.open{background:var(--ready-bg)}
+.badge.open::before{background:var(--ready)}
+.badge.stopped{background:var(--pending-bg)}

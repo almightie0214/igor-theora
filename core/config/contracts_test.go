@@ -22,6 +22,11 @@ func TestConfigParsing(t *testing.T) {
 		{"ParseGate", checkParseGate},
 		{"UnknownKeys", checkConfigUnknownKeys},
 		{"CacheDefault", checkConfigCacheDefault},
+		{"SharedSettings", checkConfigSharedSettings},
+		{"SharedSettingsKeyCase", checkConfigSharedSettingsKeyCase},
+		{"SharedSettingsDuplicates", checkConfigSharedSettingsDuplicates},
+		{"SharedSettingsAbsent", checkConfigSharedSettingsAbsent},
+		{"SharedSettingsErrors", checkConfigSharedSettingsErrors},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -97,6 +102,7 @@ func TestConfigWrites(t *testing.T) {
 		{"SaveRoleConcurrent", checkSaveRoleConcurrent},
 		{"SaveRoleConflict", checkSaveRoleConflict},
 		{"SaveRoleInvalidLeavesFile", checkSaveRoleInvalidLeavesFile},
+		{"SaveRoleValidatesPublishedVersion", checkSaveRoleValidatesPublishedVersion},
 		{"SaveLimitsKeepsOtherKeys", checkSaveLimitsKeepsOtherKeys},
 		{"SaveLimitsDropsUnknownKeys", checkSaveLimitsDropsUnknownKeys},
 		{"SaveCacheKeepsOtherKeys", checkSaveCacheKeepsOtherKeys},
@@ -333,7 +339,6 @@ func checkConfigHarnessContractValues(t *testing.T) {
 	}
 }
 
-// The compiled source path names a checkout only while that directory exists.
 func checkConfigDefaultPathsRequireCheckout(t *testing.T) {
 	root := t.TempDir()
 	source := filepath.Join(root, "core", "config", "config.go")
@@ -571,7 +576,6 @@ func checkSaveCacheKeepsOtherKeys(t *testing.T) {
 	if err != nil || string(prior) != string(original) {
 		t.Fatalf("non-atomic replacement: %s %v", prior, err)
 	}
-	// A second save replaces only the chosen value and rebuilds no other key.
 	if err := SaveCache(path, "1h"); err != nil {
 		t.Fatal(err)
 	}

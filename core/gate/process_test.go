@@ -49,14 +49,8 @@ func processChild(args []string) error {
 		fmt.Print("selector failed\n")
 		fmt.Fprint(os.Stderr, "selector stderr\n")
 		os.Exit(7)
-	case "tree", "open-tree":
-		argv := childArgs("connected", args[1])
-		cmd := exec.Command(argv[0], argv[1:]...)
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		if args[0] == "tree" {
-			return cmd.Run()
-		}
-		return cmd.Start()
+	case "tree", "open-tree", "hold-tree":
+		return treeChild(args[0], args[1])
 	case "connected":
 		conn, err := net.Dial("tcp", args[1])
 		if err != nil {
@@ -78,6 +72,22 @@ func processChild(args []string) error {
 		fmt.Fprint(os.Stderr, strings.Repeat("e", 2<<20))
 	default:
 		return fmt.Errorf("unknown child %q", args[0])
+	}
+	return nil
+}
+
+func treeChild(mode, address string) error {
+	argv := childArgs("connected", address)
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if mode == "tree" {
+		return cmd.Run()
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	if mode == "hold-tree" {
+		<-make(chan struct{})
 	}
 	return nil
 }
@@ -206,6 +216,7 @@ func TestGateProcess(t *testing.T) {
 	for _, mode := range []string{"cancel", "deadline", "open-output"} {
 		t.Run(mode, func(t *testing.T) { checkProcessTree(t, mode) })
 	}
+	t.Run("desktop", checkDesktopStop)
 	t.Run("whole list deadline", func(t *testing.T) {
 		dir := t.TempDir()
 		report, err := Run(context.Background(), dir, [][]string{childArgs("delay", "500ms"), childArgs("delay", "2s"), childArgs("mark", "never", "bad", "0")}, Options{Timeout: 2500 * time.Millisecond})
@@ -217,6 +228,51 @@ func TestGateProcess(t *testing.T) {
 		}
 	})
 }
+
+func checkDesktopStop(t *testing.T) {
+	checkDesktopGrandchild(t, "open-tree", nil)
+	// A still-running launcher proves collection only if Wait reports its killed exit.
+	checkDesktopGrandchild(t, "hold-tree", errLauncherKilled)
+}
+
+// Any exit error; nil would mean Wait never saw the launcher.
+var errLauncherKilled = errors.New("launcher not collected")
+
+func checkDesktopGrandchild(t *testing.T, mode string, wantExit error) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	argv := childArgs(mode, listener.Addr().String())
+	stop, err := StartDesktop(ctx, argv[0], argv[1:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if deadline, ok := t.Deadline(); ok {
+		if err := conn.SetReadDeadline(deadline); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The grandchild outlives its parent, so only group termination can end it.
+	if err := stop(); (err != nil) != (wantExit != nil) {
+		t.Fatalf("%s: stop = %v; want exit error %v", mode, err, wantExit != nil)
+	}
+	checkDisconnected(t, conn)
+	// The handle is released, so Cancel must not reach it.
+	cancel()
+	if err := stop(); err != nil {
+		t.Fatalf("%s: second stop = %v; want nothing", mode, err)
+	}
+}
+
 func checkProcessTree(t *testing.T, mode string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -275,9 +331,7 @@ func checkProcessTree(t *testing.T, mode string) {
 }
 
 func checkDisconnected(t *testing.T, conn net.Conn) {
-	// EOF or a non-timeout network failure means the descendant's socket was
-	// disconnected, not merely that its parent exited. A live descendant stays
-	// in io.Copy and holds the socket until this test's deadline.
+	// A socket EOF is the descendant disconnecting, not its parent exiting.
 	data, err := io.ReadAll(conn)
 	if err != nil {
 		var network net.Error

@@ -11,16 +11,12 @@ import (
 	"strings"
 )
 
-// Source is one discovered Go source file. Path is slash-normalized and
-// relative to the discovery root; Bytes are the exact contents read.
 type Source struct {
 	Path  string
 	Test  bool
 	Bytes []byte
 }
 
-// DiscoveryError identifies a filesystem or path-safety failure that prevents
-// source discovery from completing.
 type DiscoveryError struct {
 	Path string
 	Op   string
@@ -38,10 +34,6 @@ func (e *DiscoveryError) Unwrap() error {
 	return e.Err
 }
 
-// Discover reads every Go source below root except files below .git directories,
-// non-root directories containing a .git entry, and the root-relative .relay and
-// .theora local data directories. Directory symlinks are not followed, and file
-// symlinks must resolve to regular files within root.
 func Discover(root string) ([]Source, error) {
 	canonicalRoot, err := canonicalDirectory(root)
 	if err != nil {

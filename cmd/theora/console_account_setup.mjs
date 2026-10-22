@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import {document,run,flush,dispatch,move} from './console_dom_fixture.mjs';
+const $=id=>document.getElementById(id);
+const providerRows=[{id:'codex',name:'Codex',login:true,key:false,connected:true},{id:'claude',name:'Claude',login:true,key:true,connected:true},{id:'xai',name:'xAI',login:true,key:false,connected:true},{id:'coral',name:'Coral',login:false,key:true,connected:true}];
+await flush();
+run('state.snapshot.providers='+JSON.stringify(providerRows));
+const T=await import('./console/table.js');
+// table.js runs in this process; point it at the fixture's own storage so both sides read one value.
+globalThis.localStorage={getItem:key=>run(`localStorage.getItem(${JSON.stringify(key)})`),setItem:(key,value)=>run(`localStorage.setItem(${JSON.stringify(key)},${JSON.stringify(value)})`)};
+const proto=Object.getPrototypeOf(document.createElement('div'));
+Object.defineProperties(proto,{
+ parentElement:{get(){return this.parent;}},tagName:{get(){return this.tag.toUpperCase();}},
+ nextElementSibling:{get(){return this.parent?.children[this.parent.children.indexOf(this)+1]||null;}},
+ previousElementSibling:{get(){return this.parent?.children[this.parent.children.indexOf(this)-1]||null;}}
+});
+// Supply browser primitives needed by settings; keep this local to this fixture.
+const htmlProperty=Object.getOwnPropertyDescriptor(proto,'innerHTML'), baseMatch=proto.matches;
+const unquote=text=>String(text).replace(/&(?:amp|lt|gt|quot|#39);/g,s=>({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'"}[s]));
+const decodeTree=node=>{node._text=unquote(node._text);for(const [k,v] of Object.entries(node.attrs)){node.attrs[k]=unquote(v);if(k.startsWith('data-'))node.dataset[k.slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]=unquote(v);}for(const c of node.children)decodeTree(c);};
+Object.defineProperties(proto,{
+ innerHTML:{get:htmlProperty.get,set(text){htmlProperty.set.call(this,text);decodeTree(this);}},
+ outerHTML:{set(text){const box=document.createElement('div');box.innerHTML=text;for(const n of [...box.children])this.before(n);this.remove();}},
+ disabled:{get(){return this.hasAttribute('disabled');},set(on){on?this.setAttribute('disabled',''):this.removeAttribute('disabled');}},
+ checked:{get(){return this.hasAttribute('checked');},set(on){on?this.setAttribute('checked',''):this.removeAttribute('checked');}},
+ validity:{get(){const n=Number(this.value),min=Number(this.getAttribute('min')??-Infinity),max=Number(this.getAttribute('max')??Infinity);return {badInput:this.badInput===true,valid:this.badInput!==true&&(!this.required||this.value!=='')&&Number.isFinite(n)&&n>=min&&n<=max&&Number.isInteger(n)};}},
+ // A browser keeps a caret inside a text field; the shown list must not lose it across a repaint.
+ selectionStart:{get(){return this.caretStart??0;},set(v){this.caretStart=v;this.caretEnd=v;}},
+ selectionEnd:{get(){return this.caretEnd??0;},set(v){this.caretEnd=v;}},
+ selectionDirection:{get(){return this.caretDirection??'none';}},
+ setSelectionRange:{value(start,end=start,direction='none'){this.caretStart=start;this.caretEnd=end;this.caretDirection=direction;}}
+});
+proto.matches=function(selector){return selector.split(',').some(part=>{
+ const s=part.trim(),chain=s.split(/\s+/);if(chain.length>1){const last=chain.pop();return this.matches(last)&&!!this.parent?.closest(chain.join(' '));}
+ const last=s.endsWith(':last-child');if(last&&this.parent?.children.at(-1)!==this)return false;
+ if(s.includes(':not(:disabled)')&&this.disabled)return false;
+ if(s.includes(':not([hidden])')&&this.hidden)return false;
+ if(s.includes(':checked')&&!this.checked)return false;
+ return baseMatch.call(this,s.replace(/:last-child|:not\(:disabled\)|:not\(\[hidden\]\)|:checked/g,'').replace(/\[([\w-]+)=([^"\]]+)\]/g,'[$1="$2"]'));
+});};
+proto.insertBefore=function(node,next){node.remove();node.parent=this;this.children.splice(next?this.children.indexOf(next):this.children.length,0,node);};
+proto.showModal=function(){this.open=true;};proto.close=function(value=''){this.open=false;this.returnValue=value;this.onclose?.();for(const fn of this.handlers.close||[])fn();};
+proto.setPointerCapture=function(id){this.capture=id;};proto.hasPointerCapture=function(id){return this.capture===id;};proto.releasePointerCapture=function(){this.capture=null;};
+const oldBounds=proto.getBoundingClientRect;
+proto.getBoundingClientRect=function(){
+ const body=this.matches('tbody[data-provider]')?this:this.closest('tbody[data-provider]');
+ if(!body){
+  const list=this.matches('tbody[data-role]')?this:this.closest('tbody[data-role]');
+  if(!list)return oldBounds.call(this);
+  // The group head row is not draggable, so the rows' own order sets their positions.
+  const rows=list.children.filter(n=>n.matches('tr[data-role-row]')), top=100, index=rows.indexOf(this);
+  if(this===list)return {left:0,right:900,top,bottom:top+rows.length*50,width:900,height:rows.length*50};
+  return {left:0,right:900,top:top+index*50,bottom:top+(index+1)*50,width:900,height:50};
+ }
+ const top={codex:100,claude:300,xai:700}[body.dataset.provider];
+ const y=top+(this===body?0:body.children.indexOf(this)*50);
+ return {left:0,right:900,top:y,bottom:y+(this===body?body.children.length*50:50),width:900,height:this===body?body.children.length*50:50};
+};
+run(`
+ globalThis.CSS={escape:value=>value};globalThis.requestAnimationFrame=fn=>fn();window.innerWidth=1440;window.innerHeight=900;
+ window.open=()=>({close(){}});
+ const accountPosts=[];let accountPostError=false;
+ const accountRows=[
+  {provider:'codex',key:'codex',rank:1,name:'Codex user',plan:'Pro',account_id:'codex-id'},
+  {provider:'claude',key:'claude',rank:1,name:'Claude first',plan:'Max',account_id:'claude-id'},
+  {provider:'claude',key:'claude-2',rank:2,name:'Claude second',plan:'Pro'},
+  {provider:'claude',key:'claude-3',rank:3,name:'API key',plan:'API 크레딧',kind:'api_key'},
+  {provider:'coral',key:'coral',rank:1,name:'API 키 …1234',kind:'api_key'}
+ ].map(a=>({...a,connected:true,expires_at:'2030-01-01T00:00:00Z',subscription_until:'2020-01-01T00:00:00Z'}));
+ const accountLimits=accountRows.map(a=>({...a,credits:a.key==='codex'?'12.34':'',credit_state:['codex','claude'].includes(a.key)?'usable':a.key==='claude-2'?'':'none',windows:[{label:'5h',used_percent:100,resets_at:'2030-02-01T00:00:00Z'},{label:'1주',used_percent:10,resets_at:'2030-02-02T00:00:00Z'}]}));
+ const accountSettings={accounts:accountRows,credits:{codex:true},roles:{},models:{},telegram:{},login_error:{provider:'claude',message:'login failed',at:'2026-01-01T00:00:00Z'},assistant:{mode:'sandbox',detect_threshold:0.65,rules:[{kind:'run',target:['last'],outside:false,action:'deny'},{kind:'run',target:['first'],outside:true,action:'ask'},{kind:'run',target:['middle'],outside:false,action:'allow'}]}};
+ const accountFetch=fetch;
+ fetch=async(path,options={})=>{
+  const url=new URL(path,location),reply=data=>({ok:true,status:200,json:async()=>data,text:async()=>JSON.stringify(data)});
+  if(options.method==='POST'){accountPosts.push({path:url.pathname,body:JSON.parse(options.body)});return accountPostError?{ok:false,status:400,text:async()=>JSON.stringify({error:'test failure'})}:reply({});}
+  if(url.pathname==='/api/quotas')return reply(accountLimits);
+  if(url.pathname==='/api/settings')return reply(accountSettings);
+  return accountFetch(path,options);
+ };
+`);
+const table=()=>document.querySelector('table.provider-table');
+const row=key=>table().querySelectorAll('tr[data-account]').find(r=>r.dataset.account===key);
+const band=()=>table().querySelector('tbody[data-provider="claude"]');
+const keys=()=>band().querySelectorAll('tr[data-account]').map(r=>r.dataset.account);
+const posts=()=>JSON.parse(run('JSON.stringify(accountPosts)'));
+const clear=()=>run('accountPosts.length=0');
+function point(type,target,x,y){dispatch(type,{target,button:0,pointerId:1,clientX:x,clientY:y});}
+async function dragTo(target,cancel=false){
+ clear();const source=row('claude'),r=source.getBoundingClientRect(),to=target.getBoundingClientRect();
+ point('pointerdown',source,20,r.top+10);point('pointermove',source,20,to.top+35);
+ if(cancel)dispatch('keydown',{target:source,key:'Escape'});else point('pointerup',source,20,to.top+35);
+ await flush();assert.equal(run('state.dragging'),null);assert.equal(run('dragPointer'),null);
+}
+const hostile=`<img src=x onerror="bad()"> ' javascript:bad()`, box=document.createElement('div');
+function safe(root,text){
+ assert.ok(root.textContent.includes(text),root.textContent);
+ assert.equal(root.querySelectorAll('img,script,[onerror],[onclick]').length,0);
+ assert.equal(root.querySelectorAll('a').filter(a=>/^(javascript|data):/.test(a.getAttribute('href')||'')).length,0);
+}
+async function openAccounts(){await move('/settings/accounts');await run('refresh(true)');await flush();}
+async function installSettings(){run(`
+ const settingsFetch=fetch, settingsPosts=[], settingsReplies=[], settingsReads=[], settingsTimers=new Map();let settingsTimerID=0,settingsTick=0;
+ setTimeout=(fn,ms)=>{const id=++settingsTimerID;settingsTimers.set(id,{fn,at:settingsTick+ms});return id;};clearTimeout=id=>settingsTimers.delete(id);
+ let settingsHold=false,settingsRelease,settingsStatus=200,settingsRoleError='roles.implementer[0]: invalid model',settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease,cacheReads=[],cacheHold=false,cachePending=[],cacheFail=false,cacheFailFor=new Set(),cacheTag=0;
+ let measureHold=false,measureRelease,measureReply={};
+ const measure={reply:value=>measureReply=value,hold:on=>{measureHold=on;}};
+ // Each read carries the tag from when it started, so a test can tell which reply painted.
+ const cacheServer=tag=>({days:7,since:'2026-10-20T00:00:00Z',rows:[{provider:'claude',ttl:'1h',counts:{follows:4+tag,prefix:1,target:0,gap_5_60:0,gap_60:0,unknown:0,hit_5_60:3}},{provider:'claude',ttl:'5m',counts:{follows:2,prefix:0,target:0,gap_5_60:1,gap_60:0,unknown:0,hit_5_60:0}}]});
+ // The month answers with a distinct row so a reply can be traced to its period.
+ // A period listed in cacheEmptyFor has records but none inside it.
+ let cacheEmptyFor=new Set();
+ const cacheFor=(search,tag)=>cacheEmptyFor.has(search)?{days:1,since:'2026-09-01T00:00:00Z',rows:[]}:search==='?days=30'?{days:30,since:'2026-10-01T00:00:00Z',rows:[{provider:'claude',ttl:'1h',counts:{follows:9+tag,prefix:0}}]}:cacheServer(tag);
+ const target=(provider,model)=>({provider,model,effort:'high',service_tier:'default'});
+ const settingsObjects={};
+ const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2},cache:{claude_ttl:'1h'},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],maestro:[target('codex','sol')],briefer:[target('codex','sol')],curator:[],retro:[]},roles_inherited:{maestro:'implementer',briefer:'maestro'}};
+ const modelCatalog={codex:[{id:'sol',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'unknown',provider_tokens:0,context_tokens:0,listed:true},{id:'tabled',provider_tokens:0,context_tokens:1000000,listed:true},{id:'retired',provider_tokens:0,context_tokens:0,listed:false}],claude:[{id:'a',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]}],xai:[{id:'x',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','high']}],status:{codex:{ok:true},claude:{ok:false,error:'lookup failed'},xai:{ok:true}}};
+ // /api/settings carries the saved selection and its stored capabilities, not the live lookup.
+ settingsServer.models={codex:[{id:'sol',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'tabled',context_tokens:0,listed:true}],claude:[{id:'a',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]},{id:'retained',context_tokens:234567,listed:true,reasoning_efforts:['high','max'],service_tiers:[]}],xai:[{id:'x',context_tokens:100,listed:true,reasoning_efforts:['low','high']}]};
+ settingsServer.models_shown.push('claude:retained');
+ modelCatalog.claude.push({id:'retained',provider_tokens:0,context_tokens:0,listed:true,capability_lookup_failed:true});
+ fetch=async(path,options={})=>{
+  const url=new URL(path,location),reply=data=>({ok:true,status:200,json:async()=>JSON.parse(JSON.stringify(data)),text:async()=>JSON.stringify(data)});
+  if(options.method==='POST'){
+   settingsPosts.push({path:url.pathname,body:JSON.parse(options.body),keepalive:options.keepalive});
+   if(url.pathname==='/settings/models/measure'){
+    if(measureHold)await new Promise(resolve=>measureRelease=resolve);
+    return {ok:true,status:200,text:async()=>JSON.stringify(measureReply)};
+   }
+   if(settingsHold)await new Promise(resolve=>settingsRelease=resolve);
+   const body=JSON.parse(options.body);let status=settingsStatus;
+   if(status===200&&url.pathname==='/settings/cache'){settingsServer.cache={claude_ttl:body.claude_ttl};}
+   if(status===200&&url.pathname==='/settings/roles'){
+    if(JSON.stringify(body.before)!==JSON.stringify(settingsServer.roles[body.role]))status=409;
+    else {
+     const parent=settingsServer.roles_inherited[body.role];
+     if(parent&&JSON.stringify(body.entries)!==JSON.stringify(settingsServer.roles[parent]))delete settingsServer.roles_inherited[body.role];
+     delete settingsObjects[body.role];settingsServer.roles[body.role]=body.entries;
+     for(const name of ['maestro','briefer','curator','retro']){
+      if(settingsObjects[name])settingsServer.roles[name]=[{...settingsServer.roles[name==='maestro'?'implementer':'maestro'][0],...settingsObjects[name]}];
+      else if(settingsServer.roles_inherited[name])settingsServer.roles[name]=settingsServer.roles[settingsServer.roles_inherited[name]];
+     }
+    }
+   }
+   settingsReplies.push(status);settingsServer.revision='r'+(++settingsRevision);
+   return {ok:status===200,status,text:async()=>JSON.stringify(status===200?{revision:settingsServer.revision,roles:settingsServer.roles,roles_inherited:settingsServer.roles_inherited}:{error:url.pathname==='/settings/roles'?settingsRoleError:'test refusal'})};
+  }
+  if(url.pathname==='/api/settings'){settingsReads.push(url.pathname+url.search);if(settingsReadHold)await new Promise(resolve=>settingsReadRelease=resolve);return reply(settingsServer);}
+  if(url.pathname==='/api/settings/models'){modelsReads++;if(modelsHold)await new Promise(resolve=>modelsRelease=resolve);return reply(modelCatalog);}
+  if(url.pathname==='/api/settings/budget')return reply({error:'fixture budget unavailable'});
+  if(url.pathname==='/api/settings/cache'){
+   const request={search:url.search,tag:cacheTag};cacheReads.push(url.search);
+   if(cacheHold){cachePending.push(request);await new Promise(resolve=>request.release=resolve);}
+   if(cacheFail||cacheFailFor.has(url.search))throw new Error('cache rows unavailable');
+   return reply(cacheFor(url.search,request.tag));
+  }
+  return settingsFetch(path,options);
+ };
+ state.settings=null;state.models=null;state.modelsRequested=false;
+`);}
+const sent=()=>JSON.parse(run('JSON.stringify(settingsPosts)'));
+const clearSent=()=>run('settingsPosts.length=0;settingsReplies.length=0');
+const save=async()=>{await run('leaveSettings()');await flush();};
+const advance=async(ms=500)=>{run(`settingsTick+=${ms}`);for(const [id,timer] of [...run('settingsTimers')])if(timer.at<=run('settingsTick')){run('settingsTimers').delete(id);timer.fn();}await flush();};
+const role=name=>document.querySelector(`tbody[data-role="${name}"]`), entries=name=>role(name).querySelectorAll('tr[data-role-row]');
+const first=()=>entries('implementer')[0], picks=entry=>entry.querySelectorAll('[data-pick]');
+const pick=(entry,key)=>{const option=picks(entry).find(n=>n.dataset.pick===key);assert.ok(option,'missing '+key);option.click();};
+export {$,T,providerRows,table,row,band,keys,posts,clear,point,dragTo,hostile,box,safe,sent,clearSent,save,advance,role,entries,first,picks,pick,openAccounts,installSettings};

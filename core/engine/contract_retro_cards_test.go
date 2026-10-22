@@ -193,7 +193,7 @@ func cardCycle(t *testing.T, f *fixture) {
 }
 
 func registerCardChat(t *testing.T, f *fixture, goal string, at time.Time) int64 {
-	// Drive the current PASS path, not the unused per-chat registration columns.
+	// Drive the PASS path; registration is not read from per-chat columns.
 	first := queueDesign(t, f, 0, "retro 카드 R100.1를 상담하자")
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, first.ID, 0, "discussed", store.DesignTurnMeta{}, at))
 	card := draftGoal(goal)

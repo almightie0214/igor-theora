@@ -117,8 +117,6 @@ func consoleEditCounts(args consoleToolArgs) (string, int, int) {
 	return strings.Join(paths, ", "), removed, added
 }
 
-// consoleReadPaths names a read_file call's targets: one path, or the batch
-// paths once each in order.
 func consoleReadPaths(args consoleToolArgs) string {
 	if args.Paths == nil {
 		return args.Path
@@ -287,9 +285,7 @@ func consoleResultSummary(payload string) (string, string, string) {
 	return "결과", fmt.Sprintf("%d줄 · %d자", consoleLines(output), utf8.RuneCountInString(output)), "ok"
 }
 
-// consoleFailureSummary finds the first tool_error or tool_denied line. A
-// recorded batch that ended some items in an error names the count, so a partial
-// failure does not read as the whole call failing.
+// A partial batch failure names its count so it does not read as the whole call failing.
 func consoleFailureSummary(lines []string, payload string) (string, string, bool) {
 	for _, line := range lines {
 		if !strings.HasPrefix(line, "tool_error:") && !strings.HasPrefix(line, "tool_denied:") {
@@ -303,8 +299,7 @@ func consoleFailureSummary(lines []string, payload string) (string, string, bool
 	return "", "", false
 }
 
-// consoleBatchCounts reads the items and failed counts a batch tool_result
-// records. A result without both counts has no batch structure to show.
+// A result without both counts has no batch structure to show.
 func consoleBatchCounts(payload string) (int, int, bool) {
 	var value struct {
 		Items  *int `json:"items"`
@@ -320,6 +315,7 @@ type consoleRequest struct {
 	Model, Effort, CacheKey string
 	Keep                    int
 	Items, Append           []json.RawMessage
+	Refresh                 bool
 }
 
 func consoleNumber(n int) string {
@@ -337,8 +333,7 @@ func consoleModelName(response codex.Response) string {
 func consoleModelFields(row consoleRow, payload string) string {
 	var response codex.Response
 	_ = json.Unmarshal([]byte(payload), &response)
-	// Cache is absent for a response the loop did not judge, and then so is the
-	// reuse share: this input's cache share is not a substitute for it (§18.6).
+	// A response the loop did not judge has no cache record, so the reuse share is omitted rather than replaced by this input's cache share (§18.6).
 	var judged struct {
 		Cache *struct {
 			PrevInput int `json:"PrevInput"`
@@ -353,9 +348,7 @@ func consoleModelFields(row consoleRow, payload string) string {
 	if response.Usage.Input >= 10000 {
 		input = strconv.Itoa(int(math.Round(float64(response.Usage.Input)/1000))) + "k"
 	}
-	// Reuse measures the previous response's input that this response read from
-	// cache, not this input's cache share: a small tool result after the previous
-	// call otherwise reads as a broken cache (§0).
+	// Reuse is the previous input read from cache, not this input's cache share: a small following tool result would otherwise look like a broken cache.
 	usage, title := fmt.Sprintf("%s · 출력 %s", input, consoleNumber(response.Usage.Output)),
 		fmt.Sprintf("입력 %s · 캐시 읽기 %s · 출력 %s", consoleNumber(response.Usage.Input), consoleNumber(response.Usage.CachedInput), consoleNumber(response.Usage.Output))
 	if prevInput > 0 {
@@ -366,6 +359,10 @@ func consoleModelFields(row consoleRow, payload string) string {
 	}
 	row["model"] = consoleModelName(response)
 	row["usage"], row["usage_title"] = usage, title
+	if response.Refresh {
+		row["refresh"] = true
+		return ""
+	}
 	calls, message := 0, ""
 	for _, item := range response.Items {
 		if item.Kind == "function_call" {
@@ -398,18 +395,13 @@ func consoleCallFields(row consoleRow, payload string) {
 
 const consoleGoalUpdateLabel = "Goal 갱신"
 
-// consoleUpdateOrder lists the fields a Goal update note can change, in the
-// order a summary and the diff name them. An entry is "<note key>/<field>".
+// "<note key>/<field>", in the order a summary and the diff name them.
 const consoleUpdateOrder = "goal/title goal/spec goal/summary goal/design task/title task/spec task/brief task/allowed task/touches"
 
-// consoleFieldName is the display name of one update field, such as
-// "Goal design".
 func consoleFieldName(key, field string) string {
 	return strings.ToUpper(key[:1]) + key[1:] + " " + field
 }
 
-// consoleFieldText is the text a field value compares as: a string as it is and
-// a path list one path per line.
 func consoleFieldText(raw json.RawMessage) string {
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
@@ -424,13 +416,11 @@ func consoleFieldText(raw json.RawMessage) string {
 
 type consoleGoalUpdate struct {
 	By, Action string
-	// Fields arrive as {"goal": {...}, "task": {...}}; a key is present only
-	// when the update touched that field. Before is absent on older notes.
+	// A key is present only when that field changed; before is absent on notes recorded without it.
 	Changed map[string]map[string]json.RawMessage `json:"changed"`
 	Before  map[string]map[string]json.RawMessage `json:"before"`
 }
 
-// consoleGoalUpdateEvent reads the operator_action note that a Goal update records.
 func consoleGoalUpdateEvent(event store.Event) (consoleGoalUpdate, bool) {
 	var note struct {
 		Action consoleGoalUpdate `json:"operator_action"`
@@ -441,8 +431,7 @@ func consoleGoalUpdateEvent(event store.Event) (consoleGoalUpdate, bool) {
 	return note.Action, true
 }
 
-// consoleGoalUpdateText names the fields a Goal update changed, in Goal, Task,
-// prerequisite order. Older notes without previous values use the new values.
+// Notes recorded without previous values name the new values instead.
 func consoleGoalUpdateText(update consoleGoalUpdate) string {
 	fields := update.Before
 	if fields == nil {
@@ -520,12 +509,18 @@ func consoleLogEvent(event store.Event) consoleRow {
 		if json.Unmarshal([]byte(event.Payload), &request) == nil {
 			label, text = "모델", fmt.Sprintf("대화 %d개", len(request.Items)+request.Keep+len(request.Append))
 			row["model"] = request.Model
+			if request.Refresh {
+				row["refresh"], label, text = true, "캐시 갱신", "캐시 갱신"
+			}
 			if request.Effort != "" {
 				row["effort"] = request.Effort
 			}
 		}
 	case "model_response":
 		text, label = consoleModelFields(row, event.Payload), "모델"
+		if row["refresh"] == true {
+			label = "캐시 갱신"
+		}
 	}
 	if event.Kind == "tool_call" || event.Kind == "tool_result" {
 		var call consoleCall
@@ -539,9 +534,7 @@ func consoleLogEvent(event store.Event) consoleRow {
 	return row
 }
 
-// consoleEventOpens reports whether a row has a detail body beyond its summary:
-// tool and model rows always do, and so does a Goal update row even when its
-// short field list fits the summary.
+// A Goal update row opens even when its short field list already fits the summary.
 func consoleEventOpens(kind, label, text string) bool {
 	switch kind {
 	case "tool_call", "tool_result", "model_request", "model_response":

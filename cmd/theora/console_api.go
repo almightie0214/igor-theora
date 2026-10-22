@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/url"
+	"path"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -17,7 +20,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-//go:embed console/*
+//go:embed console
 var consoleFiles embed.FS
 
 func taskAddress(path string) bool {
@@ -53,8 +56,11 @@ func uiKnownPath(path string) bool {
 	if consolePage(path) || consoleWritePath(path) {
 		return true
 	}
+	if strings.HasPrefix(path, "/static/") {
+		return consoleStaticKnown(consoleFiles, path)
+	}
 	switch path {
-	case "/api/assistant/avatar", "/api/mcp", "/visual", "/api/projects", "/api/project-board", "/api/project-done", "/api/compare", "/api/compare/candidates", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/theme.js", "/static/views.js", "/static/graph.js", "/static/elk.bundled.js", "/static/elk-license.txt", "/static/table.js", "/static/execution.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/api/settings/cache", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
+	case "/api/assistant/avatar", "/api/mcp", "/visual", "/api/projects", "/api/project-board", "/api/project-done", "/api/project/inspect", "/api/compare", "/api/compare/candidates", "/api/design", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/api/settings/cache", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
 		return true
 	}
 	return consoleResourcePath(path)
@@ -94,25 +100,15 @@ func consolePage(path string) bool {
 
 func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project string) bool {
 	path := r.URL.Path
-	if path == "/visual" || consolePage(path) || consoleUsagePage(r) || strings.HasPrefix(path, "/static/") {
+	if strings.HasPrefix(path, "/static/") {
+		consoleServeStatic(w, r, consoleFiles)
+		return true
+	}
+	if path == "/visual" || consolePage(path) || consoleUsagePage(r) {
 		name, media := "index.html", "text/html; charset=utf-8"
 		if path == "/visual" {
 			name = "visual.html"
 			w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:")
-		}
-		if strings.HasPrefix(path, "/static/") {
-			name = strings.TrimPrefix(path, "/static/")
-			switch name {
-			case "console.css":
-				media = "text/css; charset=utf-8"
-			case "elk-license.txt":
-				media = "text/plain; charset=utf-8"
-			case "theme.js", "console.js", "views.js", "design.js", "graph.js", "elk.bundled.js", "table.js", "execution.js":
-				media = "text/javascript; charset=utf-8"
-			default:
-				http.NotFound(w, r)
-				return true
-			}
 		}
 		consoleAsset(w, r, project, name, media)
 		return true
@@ -142,7 +138,7 @@ func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project
 }
 
 func consoleAsset(w http.ResponseWriter, r *http.Request, project, name, media string) {
-	data, err := consoleFiles.ReadFile("console/" + name)
+	data, err := consoleAssetBytes(consoleFiles, name)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -151,9 +147,91 @@ func consoleAsset(w http.ResponseWriter, r *http.Request, project, name, media s
 	_, _ = w.Write(data)
 }
 
+func consoleAssetBytes(fsys fs.FS, name string) ([]byte, error) {
+	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\") {
+		return nil, fs.ErrNotExist
+	}
+	dir := "console/" + name + ".d"
+	entries, err := fs.ReadDir(fsys, dir)
+	if err == nil {
+		return consoleJoinFiles(fsys, dir, entries)
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	return fs.ReadFile(fsys, "console/"+name)
+}
+
+func consoleJoinFiles(fsys fs.FS, dir string, entries []fs.DirEntry) ([]byte, error) {
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+	var out []byte
+	for _, name := range names {
+		data, err := fs.ReadFile(fsys, dir+"/"+name)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, data...)
+	}
+	return out, nil
+}
+
+func consoleAssetType(name string) string {
+	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\") {
+		return ""
+	}
+	switch path.Ext(name) {
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".txt":
+		return "text/plain; charset=utf-8"
+	case ".js":
+		return "text/javascript; charset=utf-8"
+	default:
+		return ""
+	}
+}
+
+func consoleStaticKnown(fsys fs.FS, requestPath string) bool {
+	name, ok := strings.CutPrefix(requestPath, "/static/")
+	if !ok || consoleAssetType(name) == "" {
+		return false
+	}
+	return consoleAssetPresent(fsys, name)
+}
+
+func consoleAssetPresent(fsys fs.FS, name string) bool {
+	if _, err := fs.Stat(fsys, "console/"+name+".d"); err == nil {
+		return true
+	}
+	_, err := fs.Stat(fsys, "console/"+name)
+	return err == nil
+}
+
+func consoleServeStatic(w http.ResponseWriter, r *http.Request, fsys fs.FS) bool {
+	name, ok := strings.CutPrefix(r.URL.Path, "/static/")
+	if !ok {
+		return false
+	}
+	data, err := consoleAssetBytes(fsys, name)
+	media := consoleAssetType(name)
+	if media == "" || err != nil {
+		http.NotFound(w, r)
+		return true
+	}
+	w.Header().Set("Content-Type", media)
+	_, _ = w.Write(data)
+	return true
+}
+
 func consoleReadSite(r *http.Request) bool {
 	path, site := r.URL.Path, r.Header.Get("Sec-Fetch-Site")
-	protected := path == "/api/design" || strings.HasPrefix(path, "/api/design/") || path == "/api/assistant/avatar" || path == "/api/mcp" || path == "/api/settings" || path == "/api/settings/models" || path == "/api/settings/budget" || path == "/api/settings/cache"
+	protected := path == "/api/design" || strings.HasPrefix(path, "/api/design/") || path == "/api/assistant/avatar" || path == "/api/mcp" || path == "/api/settings" || path == "/api/settings/models" || path == "/api/settings/budget" || path == "/api/settings/cache" || path == "/api/project/inspect"
 	return !protected || site == "" || site == "same-origin" || site == "none"
 }
 
@@ -187,11 +265,17 @@ func consoleCurrentAPI(r *http.Request, s *store.Store, project string) (any, er
 	if r.URL.Path == "/api/design" || strings.HasPrefix(r.URL.Path, "/api/design/") {
 		return consoleDesignAPI(r, s, project)
 	}
+	return consoleListedAPI(r, s, project)
+}
+
+func consoleListedAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
 	var value any
 	var err error
 	switch r.URL.Path {
 	case "/api/projects", "/api/project-board", "/api/project-done":
 		return consoleProjectAPI(r, project)
+	case "/api/project/inspect":
+		return projectInspectAPI(r)
 	case "/api/snapshot":
 		value, err = consoleSnapshot(r.Context(), s, project)
 	case "/api/quotas":
@@ -288,8 +372,7 @@ func consoleGoal(ctx context.Context, s *store.Store, id string) (consoleRow, er
 	return consoleRow{"id": goal.ID, "title": goal.Title, "summary": goal.Summary, "spec": goal.Spec, "design": goal.Design, "issue": goal.Issue, "seq": goal.Seq, "status": graph.GoalStatus(tasks), "execution": view["execution"], "tasks": rows}, nil
 }
 
-// Walk only unfinished prerequisites, just as a Task start does. The detail
-// remains complete even when board search hides an ancestor or its Goal.
+// Match a Task start's unfinished walk so a search-hidden ancestor still completes the detail.
 func consoleExecutionBefore(task consoleRow, tasks []consoleRow) []consoleRow {
 	byKey := map[string]consoleRow{}
 	for _, row := range tasks {
@@ -403,7 +486,6 @@ func consoleUsage(ctx context.Context, s *store.Store, project, by string) (cons
 	if err != nil || view == nil || by != "" && by != "goal" {
 		return result, err
 	}
-	// Goal rows carry their Jev estimate; other tabs show only the Jev table.
 	jev, err := s.JudgeUsageBy(ctx, "")
 	if err != nil {
 		return nil, err
@@ -469,4 +551,50 @@ func consoleUsageRows(ctx context.Context, s *store.Store, by string) (consoleRo
 
 func consoleUsageRow(row store.UsageRow) consoleRow {
 	return consoleRow{"id": row.ID, "runs": row.Runs, "failed": row.Failed, "uncached": row.Input - row.Cached, "input": row.Input, "cached": row.Cached, "output": row.Output}
+}
+
+// A test replaces this so the inspect read can be shown not to fetch or write.
+var consoleProjectInspect = inspectProjectGit
+
+// Validation only: a path add would refuse comes back as failures, not a created directory.
+func projectInspectAPI(r *http.Request) (any, error, int) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, consoleInvalid("invalid project query encoding"), 400
+	}
+	if len(query) != 1 || len(query["path"]) != 1 {
+		return nil, consoleInvalid("path query is required"), 400
+	}
+	path := query.Get("path")
+	if err := consoleProjectPathError(path); err != nil {
+		return projectInspectInvalid(err), nil, 200
+	}
+	_, branch, plan, failures := projectSetup(r.Context(), filepath.Clean(path), consoleProjectInspect)
+	return projectInspectRow(filepath.Clean(path), branch, plan, failures), nil, 200
+}
+
+func projectInspectInvalid(err error) consoleRow {
+	return consoleRow{"state": "invalid", "actions": consoleRow{"init": false, "files": []string{}, "gate": "", "guide": false}, "failures": []string{err.Error()}}
+}
+
+func projectInspectRow(path, branch string, plan projectPlan, failures []error) consoleRow {
+	lines := make([]string, 0, len(failures))
+	for _, err := range failures {
+		if err != nil {
+			lines = append(lines, err.Error())
+		}
+	}
+	if plan.Files == nil {
+		plan.Files = []string{}
+	}
+	row := consoleRow{
+		"state":   projectInspectState(path, failures),
+		"branch":  branch,
+		"actions": plan,
+		"theora":  projectHasSettings(path),
+	}
+	if len(lines) > 0 {
+		row["failures"] = lines
+	}
+	return row
 }

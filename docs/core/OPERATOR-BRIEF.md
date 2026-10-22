@@ -20,7 +20,7 @@
 - Theora의 `project.branch`는 `main`이다. upstream이 있으면 Task base는 remote-tracking main head이며 없으면 엔진 소유 통합 ref다.
 - 사람은 main 직접 push로 절차를 우회하지 않는다. 엔진의 Task 병합·설계 commit non-force push만 예외다 ([DESIGN §4.3](design/04-execution.md#43-attempt-절차)).
 - Theora의 merge gate는 루트 `theora.gate.json`이며 `theora gate`(또는 `go run ./cmd/theora gate`) exit 0과 [REVIEW-PROTOCOL](REVIEW-PROTOCOL.md)의 독립 리뷰 PASS가 병합 조건이다 (DESIGN §6). 검증 원문은 증거 파일에 남긴다.
-- 기존 코어는 `legacy-core` 태그에 있다. 참고로만 읽고 새 코어에서 import하지 않는다. 복사 함수의 출처는 DESIGN §2.2에 따라 기록한다 (구현 브리프 §2).
+- 기존 코어는 `legacy-core` 태그에 있다. 참고로만 읽고 새 코어에서 import하지 않는다.
 
 ## 1. 시작 점검
 

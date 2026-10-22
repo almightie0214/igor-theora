@@ -15,7 +15,7 @@ var (
 	ErrDesignTurnChatMismatch = errors.New("design turn belongs to another chat")
 )
 
-// StopDesignTurn records intent, not completion of the provider cancellation.
+// Records intent, not completion of the provider cancellation.
 func (s *Store) StopDesignTurn(ctx context.Context, chat, turn int64, at time.Time) (err error) {
 	if chat <= 0 || turn <= 0 {
 		return errors.New("stop design turn requires positive chat and turn")
@@ -41,8 +41,7 @@ func (s *Store) StopDesignTurn(ctx context.Context, chat, turn int64, at time.Ti
 	return tx.Commit()
 }
 
-// PauseDesignQueue keeps accepted inputs after a failed run. The current input's
-// provider retry/reset contract is unchanged; only waiting inputs are paused.
+// Keeps accepted inputs after a failed run; only waiting inputs are paused, not the current input's retry contract.
 func (s *Store) PauseDesignQueue(ctx context.Context, chat int64) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -87,8 +86,7 @@ func (s *Store) SaveDesignTurnDraft(ctx context.Context, chat, turn int64, card 
 	return s.saveDesignDraft(ctx, chat, turn, card, at)
 }
 
-// FinishStoppedDesignTurn keeps the stop display and the run linked at start.
-// Empty or invalid measurements must not erase an earlier observation.
+// Keeps the stop display and the run linked at start; empty or invalid measurements must not erase an earlier observation.
 func (s *Store) FinishStoppedDesignTurn(ctx context.Context, turn, runID int64, meta DesignTurnMeta) error {
 	provider, model, ok := strings.Cut(meta.AnsweredModel, "/")
 	valid := ok && provider != "" && model != "" && meta.ContextUsed >= 0 && meta.ContextWindow >= 0

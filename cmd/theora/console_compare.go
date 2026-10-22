@@ -141,8 +141,7 @@ func (c *consoleControl) compareAdd(ctx context.Context, data []byte, target con
 		}
 		return catalogs, nil
 	}
-	// The compare Goal lands in the requested project's database, so the
-	// registration helper wakes that project rather than the console's own.
+	// The compare Goal is stored in the requested project, so registration wakes that project, not the console's.
 	registered := cfg
 	registered.Project.Path = target.Path
 	code, err := addComparePlan(ctx, target.Store, plan, data, registered, io.Discard, target.Wake, catalog, slog.Default())

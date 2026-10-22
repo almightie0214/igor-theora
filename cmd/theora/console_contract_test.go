@@ -4,15 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/store"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func caseConsoleLogSummaries(t *testing.T) {
@@ -51,15 +55,12 @@ func caseConsoleLogSummaries(t *testing.T) {
 		{"note", `{"operator_answer":{"Question":"질문?","Answer":"답","by":"human"}}`, "operator_answer", "답", false},
 		{"note", `{"operator_answer":{"question":"질문?","answer":"답","by":"human"}}`, "operator_answer", "답", false},
 		{"note", `{"operator_action":{"reason":"중단"}}`, "operator_action", "중단", false},
-		// A Goal update row names the fields its previous values show, and opens
-		// the detail even when that short list fits the summary. An older note
-		// without previous values lists the fields its new values carry.
+		// A short field list still opens the detail; a note recorded without previous values names the new values.
 		{"note", `{"operator_action":{"action":"update_goal","by":"human","changed":{"goal":{"design":"new design"},"task":{"spec":"new spec"}},"before":{"goal":{"design":"old design"},"task":{"spec":"old spec"}}}}`, "Goal 갱신", "human: Goal design · Task spec", true},
 		{"note", `{"operator_action":{"action":"update_goal","by":"maestro","changed":{"goal":{"title":"t","spec":"s"},"task":{"spec":"x","deps":["g/p"]}}}}`, "Goal 갱신", "maestro: Goal title · Goal spec · Task spec · 선행 +g/p", true},
 	}
 	checkSummaries(t, s, ctx, id, cases)
-	// A response row shows how much of the previous input it reused, not this
-	// input's cache share, and has no share when the record has no previous input.
+	// Reuse is the previous input read from cache, not this input's cache share, and is omitted when that input is absent.
 	for _, tc := range []struct{ payload, usage, title string }{
 		{`{"Usage":{"Input":26000,"CachedInput":8676,"Output":30},"Cache":{"PrevInput":8700}}`, "26k (재사용 100%) · 출력 30", "입력 26,000 · 캐시 읽기 8,676 · 직전 입력 8,700 · 출력 30"},
 		{`{"Usage":{"Input":26000,"CachedInput":1000,"Output":30},"Cache":{"PrevInput":8700}}`, "26k (재사용 11%) · 출력 30", "입력 26,000 · 캐시 읽기 1,000 · 직전 입력 8,700 · 출력 30"},
@@ -97,7 +98,6 @@ func caseConsoleLogSummaries(t *testing.T) {
 	checkConsoleStreamNotes(t, s, dir, id)
 }
 
-// checkSummaries appends every case event and checks the row it produces.
 func checkSummaries(t *testing.T, s *store.Store, ctx context.Context, id int64, cases []struct {
 	kind, payload, label, text string
 	more                       bool
@@ -222,6 +222,72 @@ func caseConsoleRoutesAndHeaders(t *testing.T) {
 			t.Fatal(out)
 		}
 	}
+	caseConsoleBundleRoutes(t, handler)
+}
+
+func caseConsoleBundleRoutes(t *testing.T, handler http.Handler) {
+	for _, name := range []string{"console.js", "console.css"} {
+		req := httptest.NewRequest("GET", "http://localhost:1234/static/"+name, nil)
+		out := httptest.NewRecorder()
+		handler.ServeHTTP(out, req)
+		want := joinedBundle(t, consoleFiles, "console/"+name+".d")
+		if out.Code != 200 || out.Header().Get("Content-Type") != consoleAssetType(name) || out.Body.String() != string(want) {
+			t.Fatalf("%s: %d %q body %d want %d", name, out.Code, out.Header().Get("Content-Type"), out.Body.Len(), len(want))
+		}
+	}
+	for _, path := range []string{"/static/nope.js", "/static/console.js.d/00-console.js", "/static/x.exe"} {
+		req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
+		out := httptest.NewRecorder()
+		handler.ServeHTTP(out, req)
+		if out.Code != 404 {
+			t.Fatalf("%s: %d", path, out.Code)
+		}
+	}
+	caseConsoleBundleFragment(t)
+}
+
+func caseConsoleBundleFragment(t *testing.T) {
+	const added = "ADDED"
+	fake := fstest.MapFS{
+		"console/console.js.d/00-early.js": {Data: []byte("EARLY")},
+		"console/console.js.d/20-late.js":  {Data: []byte("LATE")},
+		"console/console.js.d/10-added.js": {Data: []byte(added)},
+	}
+	req := httptest.NewRequest("GET", "http://localhost:1234/static/console.js", nil)
+	out := httptest.NewRecorder()
+	http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !consoleStaticKnown(fake, r.URL.Path) {
+			http.NotFound(w, r)
+			return
+		}
+		consoleServeStatic(w, r, fake)
+	}).ServeHTTP(out, req)
+	if out.Code != 200 || out.Header().Get("Content-Type") != "text/javascript; charset=utf-8" || out.Body.String() != "EARLY"+added+"LATE" {
+		t.Fatalf("%d %q %s", out.Code, out.Body.String(), out.Header().Get("Content-Type"))
+	}
+}
+
+func joinedBundle(t *testing.T, fsys fs.FS, dir string) []byte {
+	entries, err := fs.ReadDir(fsys, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+	var buf []byte
+	for _, name := range names {
+		data, err := fs.ReadFile(fsys, dir+"/"+name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		buf = append(buf, data...)
+	}
+	return buf
 }
 
 func caseConsoleSnapshotHidesClosedAndDone(t *testing.T) {

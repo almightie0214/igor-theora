@@ -7,8 +7,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// CountMaestroRetries counts successful store actions, even if the process died
-// after Retry committed but before the Maestro run's result was written.
+// Counts committed store actions even if the process died before the Maestro run's result was written.
 func (s *Store) CountMaestroRetries(ctx context.Context, ref graph.TaskRef) (int, error) {
 	var count int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM events e JOIN runs r ON r.id=e.run_id

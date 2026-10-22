@@ -15,7 +15,7 @@ import (
 )
 
 func caseConsoleEngineMenuJS(t *testing.T) {
-	dir := consoleModuleDir(t, "console_engine_menu_test.mjs", "console_project_route_test.mjs")
+	dir := consoleModuleDir(t, "console_engine_menu_test.mjs", "console_dom_fixture.mjs")
 	path := filepath.Join(dir, "console_engine_menu_test.mjs")
 	script, err := os.ReadFile(path)
 	if err != nil {

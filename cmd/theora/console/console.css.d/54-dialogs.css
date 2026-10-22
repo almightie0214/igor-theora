@@ -1,0 +1,40 @@
+dialog{border:0;padding:0;background:var(--bg);color:var(--text);max-width:calc(100vw - 32px)}
+dialog[open]{display:flex;flex-direction:column;box-sizing:border-box;width:min(440px,calc(100vw - 32px - var(--safe-left) - var(--safe-right)));max-height:calc(var(--view-height,100dvh) - 32px);margin:auto;padding:16px;overflow:hidden;border-radius:var(--r-lg);box-shadow:var(--shadow-pop)}
+dialog::backdrop{background:rgb(0 0 0 / .32)}
+dialog h2{margin:0;font-size:15px;font-weight:600}
+.dialog-note{margin:8px 0 0;font-size:13px;color:var(--text-sub)}
+.dialog-form{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;margin:0}
+.dialog-body{min-height:0;flex:1 1 auto;overflow:auto;margin-top:12px}
+.dialog-actions{display:flex;justify-content:flex-end;gap:8px;flex:none;margin-top:16px}
+#project-dialog label{display:grid;gap:4px;margin-bottom:12px}
+#project-start{display:grid;gap:4px;margin:0 0 12px}
+#project-start[hidden],#project-clone-row[hidden]{display:none}
+#project-status,#project-actions{margin:0 0 12px;font-size:13px;color:var(--text-sub)}
+.project-table .detail-actions{display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;max-width:100%}
+.project-row-menu{display:inline-flex;flex:none}
+#project-error{white-space:pre-wrap;overflow-wrap:anywhere}
+.menu-sep{height:1px;margin:4px;background:var(--line)}
+.menu-danger{color:var(--danger-text)}
+.source-box{position:relative;max-height:240px;overflow:auto;margin:8px 0;padding:8px 32px 8px 8px;background:var(--bg-sub);border-radius:var(--r-md)}
+.source-box .source-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:"JetBrains Mono",Consolas,monospace;font-size:12px}
+.source-box.source-code{overflow-x:auto}
+.source-box.source-code .source-text{white-space:pre;overflow-wrap:normal}
+.source-copy.icon-btn.icon-btn{position:sticky;top:0;float:right;width:24px;min-width:24px;height:24px;min-height:24px;margin:-4px -28px 0 0}
+.callout{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:13px;color:var(--text)}
+.callout svg{width:16px;height:16px;flex:none;color:var(--warn-icon)}
+.callout.error-text{color:var(--danger-text)}
+.callout.error-text svg{color:var(--danger-icon)}
+#area-error{margin:0;padding:8px 16px}
+#toolbar-menu,#engine-menu,.row-menu,.model-menu{max-width:calc(100vw - 16px)}
+#counts .count{font-size:12px;color:var(--text-sub)}
+.row-menu{position:fixed;inset:auto;margin:0;padding:4px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;border:0;border-radius:var(--r-lg);background:var(--bg);color:var(--text);box-shadow:var(--shadow-pop)}
+.row-menu:popover-open{display:flex;flex-direction:column}
+.row-menu .icon-btn{width:auto!important;min-height:28px;height:auto;padding:0 8px!important;justify-content:flex-start;border-radius:var(--r-md)}
+.row-menu .icon-btn::after{content:attr(aria-label);font-size:13px}
+@media (hover: none),(pointer: coarse){.toast-close.icon-btn.icon-btn,.source-copy.icon-btn.icon-btn,.inbox-dismiss.icon-btn.icon-btn{width:44px;min-width:44px;height:44px;min-height:44px}}
+
+button:hover,tr.group button:hover,.goal-checklist button:hover,#detail nav [data-detail-tab]:not(.active):hover,.panel-tabs button:not(.active):hover,.tabs button:not(.active):hover{background:var(--bg-hover);color:var(--text)}
+.btn-danger:not(.icon-btn):hover,.menu-danger:not(.icon-btn):hover,#filters .small-label.btn-danger:hover{color:var(--danger-text)}
+
+.dialog-actions .btn-danger,.dialog-actions .btn-danger:hover{background:var(--danger-fill);color:var(--on-accent);border-color:var(--danger-fill)}
+

@@ -62,7 +62,7 @@ func caseConsoleAssistantDOM(t *testing.T) {
 	assistantDisplayAsks(t, s, activeRun)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { r.Host = "localhost:1234"; h.ServeHTTP(w, r) }))
 	defer server.Close()
-	runConsoleBrowser(t, consoleModuleDir(t, "console_assistant_test.mjs", "console_project_route_test.mjs"), "console_assistant_test.mjs", server.URL)
+	runConsoleBrowser(t, consoleModuleDir(t, "console_assistant_test.mjs", "console_dom_fixture.mjs"), "console_assistant_test.mjs", server.URL)
 }
 
 func caseConsoleAssistantDecide(t *testing.T) {

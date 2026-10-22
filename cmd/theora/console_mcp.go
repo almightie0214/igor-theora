@@ -11,8 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 )
 
-// Read credentials separately from validation so invalid servers' secrets are
-// also excluded from public names, commands and last-connection errors.
+// Invalid servers' secrets are masked even when validation rejects the file, so they never reach public names, commands or errors.
 func consoleMCPMask(project string, known map[string]config.MCPServer) func(string) string {
 	secrets := []string{}
 	add := func(value string) {
@@ -29,7 +28,7 @@ func consoleMCPMask(project string, known map[string]config.MCPServer) func(stri
 	var file struct {
 		Servers map[string]json.RawMessage `json:"servers"`
 	}
-	raw, err := os.ReadFile(filepath.Join(project, ".theora", "config", "mcp.json"))
+	raw, err := os.ReadFile(settingsFileIn(project, "mcp.json"))
 	if err != nil || json.Unmarshal(raw, &file) != nil {
 		file.Servers = nil
 	}
@@ -61,7 +60,7 @@ func consoleMCPMask(project string, known map[string]config.MCPServer) func(stri
 }
 
 func consoleMCP(project string) (consoleRow, error) {
-	servers, invalid, err := config.LoadMCP(filepath.Join(project, ".theora", "config", "mcp.json"))
+	servers, invalid, err := config.LoadMCP(settingsFileIn(project, "mcp.json"))
 	if err != nil {
 		return nil, errors.New("mcp.json을 읽지 못했습니다. 파일을 확인하세요.")
 	}
@@ -143,7 +142,7 @@ func consoleMCPInput(data []byte) (string, config.MCPServer, error) {
 func (c *consoleControl) mcpSet(path string, data []byte) (consoleRow, int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	dir := filepath.Join(c.home, ".theora", "config")
+	dir := settingsDir(c.home)
 	servers, invalid, err := config.LoadMCP(filepath.Join(dir, "mcp.json"))
 	if err != nil {
 		return nil, 409, errors.New("mcp.json을 고쳐야 합니다")

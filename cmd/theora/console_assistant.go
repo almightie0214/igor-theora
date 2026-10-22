@@ -126,7 +126,7 @@ func (c *consoleControl) assistantDecide(ctx context.Context, data []byte, targe
 	result := consoleRow{"decision": in.Decision}
 	if in.Decision == "always" {
 		rule := ask.Rule
-		err := config.AddAssistantRule(filepath.Join(c.home, ".theora", "config", "theora.json"), config.AssistantRule{Kind: rule.Kind, Target: rule.Target, Outside: rule.Outside, Action: rule.Action})
+		err := config.AddAssistantRule(settingsPath(c.home), config.AssistantRule{Kind: rule.Kind, Target: rule.Target, Outside: rule.Outside, Action: rule.Action})
 		if err != nil {
 			result["warning"] = fmt.Sprintf("허용했지만 규칙 저장 실패: %s", err)
 		}

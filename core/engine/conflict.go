@@ -30,9 +30,8 @@ func conflictContinue(run store.Run) *mergedNext {
 	return value.Continue
 }
 
-// Count opened rounds, not retries of stages or continued implement rows.
-// A requestless future row can precede a reset to its trigger; count only
-// ordinary rounds through the currently active round.
+// Count opened rounds, not stage retries or continued rows.
+// A requestless future row can precede its trigger's reset, so count only ordinary rounds through the active round.
 func roundCounts(runs []store.Run, through int) (ordinary, conflicts int) {
 	ordinary = 1
 	seen := map[int]bool{1: true}

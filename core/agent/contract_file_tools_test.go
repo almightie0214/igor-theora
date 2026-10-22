@@ -38,8 +38,6 @@ func TestFileTools(t *testing.T) {
 	}
 }
 
-// checkMissingPaths covers the not-found result: the requested path, the nearest
-// existing parent directory and that directory's names, on one line.
 func checkMissingPaths(t *testing.T) {
 	s := Spec{Role: "implementer", Worktree: t.TempDir(), TempDir: t.TempDir()}
 	putSkillText(t, filepath.Join(s.Worktree, "docs", "b.md"), "b")
@@ -80,8 +78,6 @@ func checkMissingPaths(t *testing.T) {
 		}
 	})
 	t.Run("sorted names", func(t *testing.T) {
-		// The names were created as b.md, a/c.md and "x, y.md"; list_dir reports
-		// them in byte order regardless of creation order.
 		out, denied := invokeTool(t, s, "list_dir", map[string]any{"path": "docs"})
 		if denied || out != "a/\nb.md\nx, y.md" {
 			t.Fatalf("list_dir order: %q", out)
@@ -442,7 +438,6 @@ func checkEditContext(t *testing.T) {
 			rows := strings.Split(strings.TrimSuffix(want, "\n"), "\n")
 			total, first := len(rows), tc.first
 			if tc.longLine != "" {
-				// A 400,000-byte line needs seven chunks under the 64 KiB cap.
 				total += 6
 				first += 6
 			}
@@ -483,7 +478,6 @@ func checkEditBatch(t *testing.T) {
 		if denied || out != "b: 1 lines, showing 1-1\n1: single" {
 			t.Fatalf("one item: %q denied=%v", out, denied)
 		}
-		// A top-level path fills a path-less item and matches one that repeats it.
 		topLevel := map[string]any{"path": prefix + "a", "edits": []any{
 			map[string]any{"old": "after\nextra\n", "new": "top"},
 			map[string]any{"path": prefix + "a", "old": "top", "new": "both"},

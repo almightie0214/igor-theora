@@ -60,7 +60,7 @@ func (g *goalIssues) hosting(ctx context.Context) (issueHosting, error) {
 	return g.host, nil
 }
 
-// The CLI cannot import release; keep this registration card in its CLI owner.
+// engine's issueCard is unexported, so cmd/theora keeps its own registration card.
 func issueCard(goal graph.Goal, tasks []graph.Task) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "This is a backup copy; the local Theora Goal card is authoritative.\n\n# %s: %s\n\n## Summary\n\n%s\n\n## Specification\n\n%s\n\n## Tasks\n", goal.ID, goal.Title, goal.Summary, goal.Spec)
@@ -142,7 +142,7 @@ type goalExistsError struct{ id string }
 
 func (e *goalExistsError) Error() string { return "Goal already exists: " + e.id }
 
-// register is shared by CLI and console, including all five creation attempts.
+// Shared by the CLI and the console, so every creation attempt uses this path.
 func (g *goalIssues) register(ctx context.Context, s *store.Store, goal graph.Goal, tasks []graph.Task, edges []graph.Edge, out io.Writer) error {
 	_, err := s.Goal(ctx, goal.ID)
 	if err == nil {

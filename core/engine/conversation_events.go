@@ -9,15 +9,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// restartMessage is passed as RoundMessage only when continuing an interrupted
-// implement round, not when opening a new fix round.
+// Passed as RoundMessage only when continuing an interrupted implement round, not when opening a fix round.
 const restartMessage = "# Restart\n프로세스가 재시작됐다. 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. worktree는 그대로다. `git status`·`git diff`로 확인하고 계속하라."
 const reviewRestartMessage = "# Restart\n프로세스가 재시작됐다. 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. 같은 diff의 리뷰를 이어서 하고 `submit_review`로 끝내라."
 
-// conversationFromEvents reads one run's events in store.Events (seq) order.
 // The last request is the authoritative snapshot, including elided outputs.
-// The restart message is deliberately not part of Prior: agent.Run appends it
-// through RoundMessage when the caller continues an interrupted round.
+// The restart message is not part of Prior; the caller appends it as RoundMessage only when continuing an interrupted round.
 func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, error) {
 	requests, err := RunRequests(events)
 	if err != nil {
@@ -33,7 +30,7 @@ func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, er
 			return nil, false, fmt.Errorf("parse %s event %d: invalid JSON", event.Kind, event.Seq)
 		}
 		if event.Kind == agent.ModelRequest {
-			delta = agent.CheckpointRequest(requests[requestIndex])
+			delta = agent.CheckpointRequest(requests[requestIndex]) || requests[requestIndex].Refresh
 			if !delta {
 				items = requests[requestIndex].Items
 				request = requests[requestIndex]
@@ -49,6 +46,9 @@ func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, er
 			var response codex.Response
 			if err := json.Unmarshal([]byte(event.Payload), &response); err != nil {
 				return nil, false, fmt.Errorf("parse %s event %d: %w", event.Kind, event.Seq, err)
+			}
+			if response.Refresh {
+				continue
 			}
 			conversation.MeasureInput(request, response.Usage.Input)
 			request = codex.Request{}
@@ -68,12 +68,11 @@ func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, er
 	return &conversation, true, nil
 }
 
-// RunRequests assembles one run's requests from events in sequence order.
 func RunRequests(events []store.Event) ([]codex.Request, error) {
 	return agent.AssembleRequests(requestRecords(events))
 }
 
-// CompactRequests verifies replacement payloads without changing stored events.
+// Verifies replacement payloads without changing stored events.
 func CompactRequests(events []store.Event) ([]json.RawMessage, error) {
 	return agent.CompactRequests(requestRecords(events))
 }
@@ -86,8 +85,7 @@ func requestRecords(events []store.Event) []agent.EventRecord {
 	return records
 }
 
-// RunRequestEvents expands referenced requests for text display. Full snapshots
-// retain their original JSON formatting; the input events are never changed.
+// Full snapshots keep their original JSON; the input events are never changed.
 func RunRequestEvents(events []store.Event) ([]store.Event, error) {
 	records, err := agent.RequestEvents(requestRecords(events))
 	if err != nil {

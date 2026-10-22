@@ -7,16 +7,18 @@ import (
 	"os/exec"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
-// Start suspended, assign to a job, then run the initial thread. Assignment
-// before execution prevents a fast child from spawning outside the job.
-func startProcess(ctx context.Context, cmd *exec.Cmd, low bool) (func() error, error) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000004, HideWindow: true} // CREATE_SUSPENDED
+// Assign before execution so a fast child cannot spawn outside the job.
+// A desktop child keeps its window and its job ends with the last handle: a browser may outlive its launcher.
+func startProcess(ctx context.Context, cmd *exec.Cmd, low, desktop bool) (processGroup, error) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000004, HideWindow: !desktop} // CREATE_SUSPENDED
 	if low {
 		token, err := lowToken()
 		if err != nil {
-			return nil, err
+			return processGroup{}, err
 		}
 		defer token.Close()
 		cmd.SysProcAttr.Token = syscall.Token(token)
@@ -24,21 +26,26 @@ func startProcess(ctx context.Context, cmd *exec.Cmd, low bool) (func() error, e
 	dll := syscall.NewLazyDLL("kernel32.dll")
 	job, _, callErr := dll.NewProc("CreateJobObjectW").Call(0, 0)
 	if job == 0 {
-		return nil, fmt.Errorf("create process job: %w", callErr)
+		return processGroup{}, fmt.Errorf("create process job: %w", callErr)
 	}
-	stop := func() error {
-		ok, _, err := dll.NewProc("TerminateJobObject").Call(job, 1)
-		if ok == 0 {
-			return fmt.Errorf("terminate process job: %w", err)
+	if desktop {
+		if err := endWithOwner(job); err != nil {
+			return processGroup{}, errors.Join(err, syscall.CloseHandle(syscall.Handle(job)))
 		}
-		return nil
 	}
-	closeGroup := func() error {
-		return errors.Join(stop(), syscall.CloseHandle(syscall.Handle(job)))
+	group := processGroup{
+		terminate: func() error {
+			ok, _, err := dll.NewProc("TerminateJobObject").Call(job, 1)
+			if ok == 0 {
+				return fmt.Errorf("terminate process job: %w", err)
+			}
+			return nil
+		},
+		release: func() error { return syscall.CloseHandle(syscall.Handle(job)) },
 	}
-	cmd.Cancel = stop
+	cmd.Cancel = group.terminate
 	if err := cmd.Start(); err != nil {
-		return nil, errors.Join(err, closeGroup())
+		return processGroup{}, errors.Join(err, group.close())
 	}
 	err := assignJob(dll, job, cmd.Process.Pid)
 	if err == nil {
@@ -48,12 +55,23 @@ func startProcess(ctx context.Context, cmd *exec.Cmd, low bool) (func() error, e
 		err = wakeProcessThread(dll, uint32(cmd.Process.Pid))
 	}
 	if err != nil {
-		// This also covers assignment failure, when the job cannot kill the child.
+		// If assignment failed, the job cannot kill the child, so kill it directly.
 		killErr := cmd.Process.Kill()
 		waitErr := cmd.Wait()
-		return nil, errors.Join(err, killErr, waitErr, closeGroup())
+		return processGroup{}, errors.Join(err, killErr, waitErr, group.release())
 	}
-	return closeGroup, nil
+	return group, nil
+}
+
+// A UI that dies without calling stop must not leave a browser behind: a leftover headless instance would receive the next login's window invisibly.
+func endWithOwner(job uintptr) error {
+	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	_, err := windows.SetInformationJobObject(windows.Handle(job), windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits)))
+	if err != nil {
+		return fmt.Errorf("set process job owner limit: %w", err)
+	}
+	return nil
 }
 
 func assignJob(dll *syscall.LazyDLL, job uintptr, pid int) error {

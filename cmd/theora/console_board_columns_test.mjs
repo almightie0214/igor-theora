@@ -1,6 +1,6 @@
-// Shipped controller and views in the isolated DOM/API fixture; not a layout check.
+// Not a layout check.
 import assert from 'node:assert/strict';
-import {document,run,flush,move,rows,goals,V,executionControls,dispatch,push} from './console_project_route_test.mjs';
+import {document,run,flush,move,rows,goals,V,executionControls,dispatch,push} from './console_dom_fixture.mjs';
 const $=s=>document.querySelector(s), all=s=>document.querySelectorAll(s);
 const base={...rows[0],project:'A',project_name:'Alpha',goal:'g',goal_seq:7,goal_title:'Column Goal',execution_control:{contract:1,generation:1000,available:true}};
 rows.splice(0,rows.length,...['running','ready','pending','blocked','done','paused'].map((status,i)=>({...base,id:status,seq:530+i,title:'Task '+status,status:status==='running'?'ready':status,stage:status==='running'?'goal_review':'',round:2,deps:status==='pending'?['ready']:[],blocked_reason:status==='blocked'?'needs_input: choose branch\nsecond line':'',execution:{selected:status==='running',active:status==='running',stopping:false}})));
@@ -57,7 +57,6 @@ function bulkIcons(root) {
  }
 }
 bulkIcons($('#project-operations'));
-// Sort within fixed groups; independent screen state, numeric Goal order and seq ties.
 {
  const originalRows=structuredClone(rows), originalGoals=structuredClone(goals);
  rows.push({...base,id:'peer',goal:'peer',goal_seq:12,goal_title:'Zeta <Goal>',seq:99,title:'A title',status:'pending',execution:{active:false}});
@@ -88,7 +87,7 @@ bulkIcons($('#project-operations'));
  const input=$('.column-menu input');assert.equal(document.activeElement,input);assert.equal(input.getAttribute('role'),'combobox');assert.equal(input.getAttribute('aria-autocomplete'),'list');
  assert.equal($('.column-menu [role="listbox"]').getAttribute('aria-multiselectable'),'true');
  assert.deepEqual(all('.column-menu [role="option"]').map(n=>[n.dataset.columnValue,n.querySelector('small').textContent]),[['A/peer','1'],['A/g','5']]);
- // Every option titles its whole value, so a clipped row can be read in full (원칙 14).
+ // A clipped option is readable in full from its title (UI/UX 원칙 14).
  assert.deepEqual(all('.column-menu [role="option"]').map(n=>n.getAttribute('title')),['G-12 | Zeta <Goal>','G-7 | Column Goal']);
  assert.equal($('.column-menu img'),null);
  input.value='not a value';dispatch('input',{target:input});assert.equal(all('.column-menu [role="option"]').length,0);
@@ -105,7 +104,6 @@ bulkIcons($('#project-operations'));
  assert.deepEqual(all('.column-menu [role="option"] small').map(n=>n.textContent),['1','5'],'counts must ignore this column filter');
  $('.column-menu [data-column-value="A/g"]').click();
  assert.equal(all('#board tr[data-task]').length,6);assert.match($('#board [data-column-filter]').getAttribute('aria-label'),/2개 선택/);
- // Removing a selected value in a streamed update retains its label and zero count.
  rows.splice(rows.findIndex(t=>t.id==='peer'),1);await push();
  assert.equal(document.activeElement,input,'streamed filter counts replaced the search input');
  assert.equal($('.column-menu [data-column-value="A/peer"] small').textContent,'0');
@@ -139,7 +137,6 @@ bulkIcons($('#project-operations'));
  document.getElementById('search').value='no match';document.getElementById('search').oninput();await flush();
  assert.match($('#goal-empty').textContent,/일치하는 Task가 없습니다/);$('#goal-empty [data-clear-filter]').click();await flush();
  assert.equal(all('#goal-board tr[data-task]').length,6);assert.equal(document.getElementById('search').value,'');assert.equal(run('state.tableOrders.board.filters.goal.size'),0);
- // A selected value can itself produce an empty result; the clear action still works.
  $('#goal-board [data-column-filter]').click();$('.column-menu [data-column-value="paused"]').click();
  rows.find(t=>t.id==='paused').status='ready';await move('/tasks?project=A&view=goals');assert.match($('#goal-empty').textContent,/일치하는 Task가 없습니다/);
  $('#goal-empty [data-clear-filter]').click();await flush();assert.equal(all('#goal-board tr[data-task]').length,6);
@@ -149,7 +146,6 @@ bulkIcons($('#project-operations'));
  await move('/tasks?project=A&view=status');
 }
 console.log('PASS board header sorting within groups, numeric Goal and seq ties, display-state order; filter counts/search/multiple selection/keyboard/escape/outside/zero counts/clear; memory across updates/views/details, project reset');
-// Hint sentences stay unchanged, independently of screen-state sorting and filtering.
 {
  const task={...base,status:'ready',attempt:2,round:3,stage:'',deps:['dep'],waits:[],execution:null};
  for(const [patch,text,control={},engine='running'] of [
@@ -213,7 +209,6 @@ console.log('PASS board header sorting within groups, numeric Goal and seq ties,
  assert.equal(all('#board tr[data-task]').filter(n=>!n.hidden).length,4);
  $('#group-running [data-group]').click();assert.equal($('#group-running').dataset.collapsed,'false');
  $('#group-running [data-running-chip="paused"]').click();
- // Goal option counts do not inherit the chip; chip counts do inherit the Goal filter.
  $('#board [data-column-filter="goal"]').click();
  assert.deepEqual(all('.column-menu [role="option"]').map(n=>[n.dataset.columnValue,n.querySelector('small').textContent]),[['A/peer','3'],['A/g','5']]);
  $('.column-menu [data-column-value="A/g"]').click();
@@ -227,7 +222,6 @@ console.log('PASS board header sorting within groups, numeric Goal and seq ties,
  assert.equal($('#group-running').hidden,false);assert.equal($('#group-running .count').textContent,'1');
  assert.equal(all('#board tr[data-task]').length,0);assert.match($('#board-empty').textContent,/일치하는 Task가 없습니다/);
  $('#board-empty [data-clear-filter]').click();await flush();assert.equal(run('state.runningChip'),'');assert.equal(document.getElementById('search').value,'');
- // Selection survives updates, alternate views and a detail round trip; it never filters other views.
  $('#group-running [data-running-chip="paused"]').focus();$('#group-running [data-running-chip="paused"]').click();
  await move('/tasks?project=A&view=goals');assert.equal(all('#goal-board tr[data-task]').length,9);assert.equal($('#goal-board [data-running-chip]'),null);
  await move('/tasks?project=A&view=graph');assert.equal(run('state.runningChip'),'paused');
@@ -244,13 +238,11 @@ console.log('PASS board header sorting within groups, numeric Goal and seq ties,
  $('#group-running [data-running-chip="paused"]').click();
  assert.equal($('#group-running [data-running-chip]'),null);assert.equal(document.activeElement,$('#group-running [data-group]'));
  assert.equal(all('#board tr[data-task]').length,8);
- // A streamed removal of unselected chips also moves focus to the collapse button.
  for(const t of rows.filter(t=>t.id==='paused'))t.status='paused';await push();
  $('#group-running [data-running-chip="running"]').focus();
  for(const t of rows.filter(t=>t.id==='paused'))t.status='ready';await push();
  assert.equal($('#group-running [data-running-chip]'),null);assert.equal(document.activeElement,$('#group-running [data-group]'));
  for(const t of rows.filter(t=>t.id==='paused'))t.status='paused';await push();
- // Empty groups are hidden; focus skips to the next visible group, then to the table region.
  $('#group-running [data-running-chip="paused"]').focus();$('#group-running [data-running-chip="paused"]').click();
  const chipRows=structuredClone(rows);
  rows.splice(0,rows.length,...rows.filter(t=>!['running','paused'].includes(V.taskStatus(t))));await push();
@@ -268,7 +260,6 @@ console.log('PASS board header sorting within groups, numeric Goal and seq ties,
  rows.splice(0,rows.length,...originalRows);goals.splice(0,goals.length,...originalGoals);await move('/tasks?project=A&view=status');
 }
 console.log('PASS unchanged hints; plain progress header; running-group chip toggles/counts, collapsed and zero matches, unaffected groups/summary/Goal view, Goal/search counts, clear, updates/views/details memory, project reset and chip/collapse/next-group/table focus');
-// Exercise the real delegated handlers and execution request ownership, including busy UI.
 const posts=[];let release;
 globalThis.fetch=async(path,options)=>{posts.push({path,body:JSON.parse(options.body)});await new Promise(r=>release=r);return {ok:true,status:200,json:async()=>({project:'A',generation:1000,accepted:true,control:{contract:1,generation:1000}})};};
 for(const id of ['ready','running']) {
@@ -281,7 +272,6 @@ for(const id of ['ready','running']) {
  assert.ok(run('state.selected')==='','command opened row');
 }
 assert.equal(posts.length,2);
-// Row retry uses its own local reference, not an unrelated selected foreign detail.
 run(`state.taskRef='g/running';state.source='B';
  const rowRetryFetch=fetch;let rowRetryRequest=null;
  fetch=async(path,options)=>{if(String(path).startsWith('/task/retry'))rowRetryRequest={path,task:new URLSearchParams(options.body).get('task')};return rowRetryFetch(path,options);};`);
@@ -289,7 +279,6 @@ const retry=$('#board tr[data-task="A/g/blocked"] [data-action="retry"]');
 assert.equal(retry.textContent,'재시도');assert.ok(retry.classList.contains('small-label'));
 retry.click();await flush();const sent=run('rowRetryRequest');assert.equal(new URL(sent.path,'http://fixture.invalid').pathname,'/task/retry');assert.equal(sent.task,'g/blocked');assert.equal(new URL(sent.path,'http://fixture.invalid').searchParams.get('project'),'A');
 assert.equal(run('state.taskRef'),'g/running');
-// A row retry carries its own source; the detail retry carries the open detail's source.
 assert.match(V.goalTaskRow(rows[3],rows),/data-action="retry"[^>]*data-source="A"/);
 assert.match(V.detailActions(rows[3]),/class="small-label" data-action="retry" data-source="A"/);
 const selectedBlocked={...rows[3],execution:{selected:true,active:false}};
@@ -315,7 +304,6 @@ const detail=document.createElement('div');detail.innerHTML=V.detailActions(rows
 assert.equal(detail.querySelector('[data-action="task-execution"]').getAttribute('data-app-label'),'일시정지');
 const goalDetail=document.createElement('div');goalDetail.innerHTML=V.goalOverview({...goals[0],execution_ui:run("bulkTarget('goal','A','g')")},'');
 assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent.includes('전체'));
-// Status heads send the frozen filter list as task commands through the existing request owner (§18.5).
 {
  const originalRows=structuredClone(rows),originalGoals=structuredClone(goals),originalControls={A:executionControls.A,B:executionControls.B};
  const task=(project,goal,id,seq,status,extra={})=>({...base,project,project_name:project==='A'?'Alpha':'Beta',goal,goal_seq:goal==='g'?7:8,goal_title:'Goal '+goal,id,seq,title:[project,goal,id].join(' '),status,stage:'',round:0,deps:[],waits:[],blocked_reason:'',execution:{selected:false,active:false,stopping:false},...extra});
@@ -345,11 +333,9 @@ assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent
  assert.equal($('#group-blocked [data-group-action]'),null);
  assert.equal($('#group-pending [data-group-action]').textContent,'시작');
  assert.equal($('#group-running [data-group-action]').textContent,'정지');
- // A filter result with no targets leaves the head with no action.
  document.getElementById('search').value='no such task';document.getElementById('search').oninput();await flush();
  assert.equal(all('#board [data-group-action]').length,0);
  document.getElementById('search').value='';document.getElementById('search').oninput();await flush();
- // Cancel and Escape send nothing and return to the same head button.
  const startHead=$('#group-pending [data-group-action]');
  startHead.focus();startHead.click();await flush();
  assert.ok($('#confirm-dialog'),'the head click did not open its confirmation');assert.match($('#confirm-dialog').textContent,/시작할 Task 4개/); assert.match($('#confirm-dialog').textContent,/Alpha/);assert.match($('#confirm-dialog').textContent,/Beta/);
@@ -361,12 +347,10 @@ assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent
  dispatch('keydown',{target:$('#confirm-dialog'),key:'Escape'});
  await new Promise(resolve=>setTimeout(resolve,10));await flush();
  assert.equal($('#confirm-dialog'),null);assert.deepEqual(posts(),[]);
- // A second click opens the same frozen list again; the button's own keys open it in the browser.
  const again=$('#group-pending [data-group-action]');again.click();await flush();
  assert.ok($('#confirm-dialog'),'a second head click did not open its confirmation');
  assert.equal($('#group-pending').dataset.collapsed,'false');assert.equal(run('state.runningChip'),'');
  assert.equal(run('state.selected'),'');assert.deepEqual(posts(),[]);
- // The head is a real button, a sibling of the fold and chips; its own keys activate it natively.
  assert.equal(again.tag,'button');assert.equal(again.getAttribute('type'),'button');
  assert.equal(again.closest('[data-group]'),null,'the head nested itself inside the fold');
  assert.equal(again.parentElement,$('#group-pending [data-group]').parentElement);
@@ -376,7 +360,6 @@ assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent
  assert.equal($('#group-pending').dataset.collapsed,'false','a head key folded its group');
  assert.equal(run('state.selected'),'');assert.equal(run('state.runningChip'),'');
  $('#confirm-dialog').querySelector('[data-action="confirm-cancel"]').click();await flush();
- // A folded group still sends every target of its filter result.
  $('#group-pending [data-group]').click();assert.equal($('#group-pending').dataset.collapsed,'true');
  $('#group-pending [data-group-action]').click();await flush();
  $('#confirm-dialog').querySelector('[data-action="confirm-ok"]').click();await flush();
@@ -384,29 +367,24 @@ assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent
   [['A','A','task','start','g/p1'],['A','A','task','start','g/p2'],['A','A','task','start','h/p3'],['B','B','task','start','g/p1']],'the pending head sent another scope or target list');
  assert.equal($('#group-pending').dataset.collapsed,'true','sending changed the fold');
  assert.equal($('#board-result').hidden,false);assert.match($('#board-result').textContent,/시작 4개 중 접수 4/);
- // The running head stops only its own selected/active rows, in each project.
  clearPosts();$('#group-running [data-group-action]').click();await flush();
  assert.match($('#confirm-dialog').textContent,/일시정지할 Task 2개/);assert.match($('#confirm-dialog').textContent,/엔진/);
  $('#confirm-dialog').querySelector('[data-action="confirm-ok"]').click();await flush();
  assert.deepEqual(posts().map(p=>[p.source,p.body.scope,p.body.action,p.body.target]),[['A','task','stop','g/r1'],['B','task','stop','g/r1']]);
- // A chip that leaves no selected target sends nothing to the hidden rows.
  setRows([task('A','g','run',1,'running',{execution:{selected:true,active:true,stopping:false}}),task('A','g','held',2,'paused')]);
  setGoals([goalRow('A','g',7,2)]);
  await move('/tasks?project=A&view=status');clearPosts();
  $('#group-running [data-running-chip="paused"]').click();
  assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/g/held']);
- // An unselected paused row has nothing to stop, so the head stays in place disabled (§2.1).
  const idle=$('#group-running [data-group-action]');assert.ok(idle);assert.ok(idle.hasAttribute('disabled'),'an unselected paused row produced a stop target');
  assert.equal(idle.textContent,'정지','a disabled head lost its label');assert.deepEqual(posts(),[]);
  $('#group-running [data-running-chip="paused"]').click();
  assert.equal($('#group-running [data-group-action]').textContent,'정지');
- // A repaint from a streamed update keeps the head button and its focus.
  const kept=$('#group-running [data-group-action]');kept.focus();
  await push();
  const keptAgain=$('#group-running [data-group-action]');
  assert.equal(document.activeElement,keptAgain,'a streamed update lost the head focus');
  assert.equal($('#group-running').dataset.collapsed,'false');
- // A running row of a source without contract 1 is named instead of dropped from the stop list.
  setRows([task('A','g','run',1,'running',{execution:{selected:true,active:true,stopping:false}}),task('B','g','run',1,'running')]);
  setGoals([goalRow('A','g',7,1),goalRow('B','g',7,1)]);
  executionControls.B={contract:0};
@@ -419,7 +397,6 @@ assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent
  assert.deepEqual(posts(),[],'an unreadable source row was sent');
  mixed.querySelector('[data-action="confirm-cancel"]').click();await flush();
  executionControls.B={contract:1,generation:5,available:true,auto_start:false};
- // A source without execution contract 1 is named with its source and nothing is sent.
  setRows([task('A','g','u1',1,'ready'),task('A','g','u2',2,'ready'),{...task('B','g','u3',1,'ready'),execution_control:{contract:0}}]);
  setGoals([goalRow('A','g',7,2),goalRow('B','g',7,1)]);
  executionControls.B={contract:0};
@@ -430,7 +407,6 @@ assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent
  assert.deepEqual(posts(),[]);
  blockedDialog.querySelector('[data-action="confirm-cancel"]').click();await flush();
  executionControls.B={contract:1,generation:5,available:true,auto_start:false};
- // A reserved (theora-*) Goal row keeps its row button hidden and stays out of the head's list.
  setRows([task('A','g','k1',1,'ready'),task('A','theora-compare-t','arm',2,'ready'),task('A','theora-designer','chat',3,'ready')]);
  setGoals([goalRow('A','g',7,1),goalRow('A','theora-compare-t',8,1),goalRow('A','theora-designer',9,1)]);
  await move('/tasks?view=status');clearPosts();
@@ -441,14 +417,12 @@ assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent
  $('#confirm-dialog').querySelector('[data-action="confirm-ok"]').click();await flush();
  assert.deepEqual(posts().map(p=>p.body.target),['g/k1'],'a reserved Goal target was sent');
  clearPosts();
- // A board with no execution contract 1 source offers no group head at all.
  setRows([{...task('A','g','c1',1,'ready'),execution_control:{contract:0}}]);
  setGoals([goalRow('A','g',7,1)]);
  executionControls.A={contract:0};
  await move('/tasks?view=status');
  assert.equal(all('#board [data-group-action]').length,0,'a contract 0 board offered a group action');
  executionControls.A={contract:1,generation:5,available:true,auto_start:false};
- // A frozen list neither grows nor sends a target that changed before confirmation.
  setRows([task('A','g','s1',1,'ready'),task('A','g','s2',2,'ready')]);
  setGoals([goalRow('A','g',7,2)]);
  await move('/tasks?project=A&view=status');clearPosts();
@@ -458,7 +432,6 @@ assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent
  $('#confirm-dialog').querySelector('[data-action="confirm-ok"]').click();await flush();
  assert.deepEqual(posts(),[],'a changed frozen target was sent');
  assert.match($('#board-result').textContent,/보내지 않았습니다/);assert.match($('#board-result').textContent,/T-2/);
- // A delayed first send locks the later targets and its partial result survives a view round trip.
  setRows([task('A','g','l1',1,'ready'),task('A','g','l2',2,'ready'),task('A','g','l3',3,'ready')]);
  setGoals([goalRow('A','g',7,3)]);
  await move('/tasks?project=A&view=status');clearPosts();
@@ -468,7 +441,6 @@ assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent
  assert.equal(posts().length,1,'more than one target was sent before the first reply');
  const locked=$('#group-pending [data-group-action]');assert.ok(locked.hasAttribute('disabled'));assert.equal(locked.getAttribute('aria-busy'),'true');
  assert.equal(locked.textContent,'시작','a locked head lost its label');
- // A repaint during the request keeps the same lock on the freshly drawn head.
  await push();
  const relocked=$('#group-pending [data-group-action]');
  assert.ok(relocked.hasAttribute('disabled') && relocked.getAttribute('aria-busy')==='true','a repaint released the group lock');
@@ -487,7 +459,6 @@ assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent
  const released=$('#board tr[data-task="A/g/l3"] [data-action="task-execution"]');
  assert.ok(!released.hasAttribute('disabled'),'the unsent target kept its reservation');
  released.click();await flush();assert.deepEqual(posts().map(p=>p.body.target),['g/l3']);
- // A Goal column filter narrows the head to that column value, never to another Goal.
  setRows([task('A','g','f1',1,'ready'),task('A','h','f2',2,'ready')]);
  setGoals([goalRow('A','g',7,1),goalRow('A','h',8,1)]);
  await move('/tasks?project=A&view=status');clearPosts();
@@ -508,22 +479,17 @@ await move('/done?project=A&view=tasks');await flush();headers('.done-table',['G
 assert.equal($('.done-table td[data-col="id"]').textContent,'T-530');assert.equal($('.done-table .project-origin'),null);
 const old=document.createElement('div');old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,{mode:'stopped'},'stopped');
 assert.equal(old.querySelector('[data-action="run-until"]').closest('td').dataset.col,'actions');
-// A ready row whose project's run-scope control is unknown draws no until button, while
-// the very same row with a stopped control does; a regression that hands it a control
-// therefore shows the button here.
+// A regression that hands an unknown run-scope control a button would show it here.
 old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,null,'running');
 assert.equal(old.querySelector('[data-action="run-until"]'),null,'an unknown run-scope control produced an until button');
 old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,{mode:'stopped'},'running');
 assert.ok(old.querySelector('[data-action="run-until"]'),'a ready row with its own run scope lost the until button');
-// A blocked row keeps its retry with no until button until its attempt is selected.
 old.innerHTML=V.goalTaskRow({...rows[3],execution:null},rows,null,'running');
 assert.equal(old.querySelector('[data-action="run-until"]'),null);
 assert.ok(old.querySelector('[data-action="retry"]'));
-// A whole-project board names the row's project; a one-project board does not.
 old.innerHTML=V.taskRow({...rows[0],execution:null},rows,null,'running','Beta');assert.equal(old.querySelector('[data-col="id"] .row-project').textContent,'Beta');
 old.innerHTML=V.taskRow({...rows[0],execution:null},rows,{mode:'stopped'},'stopped','');assert.equal(old.querySelector('[data-col="id"] .row-project'),null);
 assert.equal(V.taskMatches({...base,title:'needle'},'alpha'),true,'project search removed');
-// Contract 0 remains live: held progress, until labels/state and scope classes.
 {
  const root=document.createElement('div'),base={...rows[0],project:'A',execution:null,execution_control:null,status:'running',stage:''};
  for(const [mode,engine,scope,stage,held,label] of [
@@ -553,7 +519,6 @@ assert.equal(V.taskMatches({...base,title:'needle'},'alpha'),true,'project searc
 console.log('PASS contract 0 held/active stage hints, stopped/off/running/draining/until labels/title/pressed, ended tasks omit until, actual board in-scope rows');
 console.log('PASS board columns: real console.js status/Goal/done headers; separate ID/title; no project row; stage without badge; action-only play/stop; /execution start/stop and busy; bulk icons in tables/toolbar/graph, text in detail; contract 0 until action cell; project search');
 
-// Direct cross-Goal references and file blockers use display numbers, missing refs stay literal.
 {
  const peer={...base,goal:'peer',goal_seq:42,id:'dep',seq:71,title:'Peer'};
  const root=document.createElement('div');

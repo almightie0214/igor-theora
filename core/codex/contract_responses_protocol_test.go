@@ -81,8 +81,8 @@ func checkDecodeStreamFixtures(t *testing.T) {
 		usage        Usage
 		count        int
 	}{
-		{"text", "completed", Usage{21, 2, 8}, 1},
-		{"function", "completed", Usage{31, 7, 16}, 2},
+		{"text", "completed", Usage{Input: 21, Output: 2, CachedInput: 8}, 1},
+		{"function", "completed", Usage{Input: 31, Output: 7, CachedInput: 16}, 2},
 		{"failed", "failed", Usage{}, 0},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
@@ -292,7 +292,7 @@ func checkXAIOptionsMatchDesign(t *testing.T) {
 			{Kind: "function_call_output", CallID: "c", Output: "contents"}},
 		Tools: []ToolSpec{{Name: "read", Description: "read file", Parameters: json.RawMessage(`{"type":"object"}`)}},
 	})
-	if err != nil || resp.Status != "completed" || resp.Usage != (Usage{31, 7, 16}) || len(resp.Items) != 2 {
+	if err != nil || resp.Status != "completed" || resp.Usage != (Usage{Input: 31, Output: 7, CachedInput: 16}) || len(resp.Items) != 2 {
 		t.Fatalf("%+v %v", resp, err)
 	}
 	assertFunctionItems(t, resp.Items)

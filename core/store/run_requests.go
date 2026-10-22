@@ -17,7 +17,7 @@ var (
 	ErrRunRequestExpired = errors.New("run request expired")
 )
 
-// RunRequest is identified by its note seq, not the reusable attempt number.
+// Identified by its note seq, not the reusable attempt number.
 type RunRequest struct {
 	Seq, RunID, MaestroRun int64
 	Task                   graph.TaskRef
@@ -35,8 +35,7 @@ type RunResult struct {
 	DurationMS int64  `json:"duration_ms"`
 }
 
-// This matches engine.MaestroBlockingRun, including the outer merge of a
-// failed integration gate. The enclosing query supplies the request run r.
+// Matches engine.MaestroBlockingRun, including the outer merge of a failed integration gate. The enclosing query supplies the request run r.
 const requestBlockingSQL = `(SELECT CASE WHEN b.stage='gate' AND b.failure='merged_gate_failed' THEN
  COALESCE((SELECT m.id FROM runs m WHERE m.goal_id=b.goal_id AND m.task_id=b.task_id
  AND m.stage='merge' AND m.attempt=b.attempt AND m.round=b.round AND m.id<b.id ORDER BY m.id DESC LIMIT 1),b.id)
@@ -62,7 +61,7 @@ func runRequestValid(row *sql.Row) error {
 	return nil
 }
 
-// RunRequestValid is also used immediately before executing an approved argv.
+// Also called immediately before executing an approved argv.
 func (s *Store) RunRequestValid(ctx context.Context, seq int64) error {
 	return runRequestValid(s.db.QueryRowContext(ctx, requestValidSQL, seq))
 }
@@ -72,8 +71,7 @@ func (s *Store) beginRunRequest(ctx context.Context) (*sql.Tx, error) {
 	if err != nil {
 		return nil, fmt.Errorf("begin run request: %w", err)
 	}
-	// Acquire writer authority before inspecting decisions, including across
-	// independently opened stores. A deferred read cannot safely upgrade later.
+	// Take writer authority before inspecting decisions, including across independently opened stores; a deferred read cannot safely upgrade later.
 	if _, err := tx.ExecContext(ctx, "UPDATE run_control SET id=id WHERE id=1"); err != nil {
 		return nil, errors.Join(fmt.Errorf("lock run request: %w", err), tx.Rollback())
 	}
@@ -165,13 +163,11 @@ func scanRunRequest(row interface{ Scan(...any) error }) (RunRequest, error) {
 	return request, nil
 }
 
-// RunRequests includes undecided, approved, denied and completed requests.
 func (s *Store) RunRequests(ctx context.Context, ref graph.TaskRef) ([]RunRequest, error) {
 	return s.runRequests(ctx, ` AND r.goal_id=? AND r.task_id=?`, ref.GoalID, ref.ID)
 }
 
-// PendingRunRequests deliberately includes expired approvals: the executor
-// must record an expired result on the original run rather than lose the job.
+// Includes expired approvals so the executor can record an expired result on the original run instead of losing the job.
 func (s *Store) PendingRunRequests(ctx context.Context) ([]RunRequest, error) {
 	return s.runRequests(ctx, ` AND EXISTS(SELECT 1 FROM events e WHERE e.run_id=r.id AND e.kind='note' AND json_valid(e.payload)
  AND json_extract(e.payload,'$.run_approval.request')=q.seq AND json_extract(e.payload,'$.run_approval.approve')=1)
@@ -241,8 +237,7 @@ func appendRunMessage(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, by, te
 	return appendNote(ctx, tx, latest, map[string]any{"operator_message": map[string]string{"by": by, "text": text}}, now)
 }
 
-// RecordRunResult keeps completion and the next Maestro trigger indivisible.
-// It accepts expired approvals so execution can report why it did not run.
+// Completion and the next Maestro trigger commit together. Accepts expired approvals so execution can report why it did not run.
 func (s *Store) RecordRunResult(ctx context.Context, ref graph.TaskRef, seq int64, result RunResult) (err error) {
 	tx, err := s.beginRunRequest(ctx)
 	if err != nil {

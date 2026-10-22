@@ -9,7 +9,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// StartGoalReviewRun pins the published card atomically. Zero means not yet.
 func (s *Store) StartGoalReviewRun(ctx context.Context, goal, task, designHash string, now time.Time) (id int64, design string, err error) {
 	if task != "goal-review" || now.IsZero() {
 		return 0, "", fmt.Errorf("invalid Goal review identity or start time")
@@ -44,6 +43,42 @@ func (s *Store) StartGoalReviewRun(ctx context.Context, goal, task, designHash s
 	}
 	err = tx.Commit()
 	return id, design, err
+}
+
+// SetGoalReviewTouches filters under writer authority because goal update can
+// narrow allowed while a review is running.
+func (s *Store) SetGoalReviewTouches(ctx context.Context, goal, task string, files []string) (err error) {
+	if task != "goal-review" {
+		return fmt.Errorf("invalid Goal review identity")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx, &err)
+	// Take writer authority before reading the allowed snapshot that filters files.
+	if _, err = tx.ExecContext(ctx, "UPDATE tasks SET updated_at=updated_at WHERE goal_id=? AND id=?", goal, task); err != nil {
+		return err
+	}
+	current, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", goal, task))
+	if err != nil {
+		return err
+	}
+	if current.Status == graph.Done {
+		return nil
+	}
+	touches := graph.ReviewTouches(files, current.Allowed)
+	if len(touches) == 0 {
+		return nil
+	}
+	data, err := encodeTaskPaths(touches)
+	if err != nil {
+		return fmt.Errorf("encode review touches: %w", err)
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE tasks SET touches=? WHERE goal_id=? AND id=?", string(data), goal, task); err != nil {
+		return fmt.Errorf("write review touches: %w", err)
+	}
+	return tx.Commit()
 }
 
 func goalReviewCandidate(ctx context.Context, tx *sql.Tx, goal, task string, supported bool) (graph.Task, bool, error) {
@@ -104,7 +139,6 @@ func checkReviewDesign(ctx context.Context, tx *sql.Tx, old, goal graph.Goal) er
 	return nil
 }
 
-// CompleteReviewedTask uses the same graph transition writer as merge completion.
 func (s *Store) CompleteReviewedTask(ctx context.Context, goal, task, commit string, now time.Time) error {
 	current, err := s.Task(ctx, graph.TaskRef{GoalID: goal, ID: task})
 	if err != nil {
@@ -117,9 +151,8 @@ func (s *Store) CompleteReviewedTask(ctx context.Context, goal, task, commit str
 	return s.ApplyTransition(ctx, graph.TaskRef{GoalID: goal, ID: task}, tr, now)
 }
 
-// InterruptGoalReviewRun records completed snapshot cleanup and usage without
-// releasing durable ownership. Collection or Reset decides paused versus ready
-// from the stored execution selection before closing this interrupted run.
+// Records cleanup and usage without releasing durable ownership.
+// Collection or Reset decides paused versus ready from the stored selection before closing this run.
 func (s *Store) InterruptGoalReviewRun(ctx context.Context, id int64, usage Usage) error {
 	if err := checkRunFinish("interrupted", graph.Interrupted, usage); err != nil {
 		return err
@@ -128,9 +161,8 @@ func (s *Store) InterruptGoalReviewRun(ctx context.Context, id int64, usage Usag
 	return affected(res, err, "mark interrupted Goal review")
 }
 
-// StopGoalReviewRun is called only after the owned review worker and cleanup
-// finish. Keep the open run as ownership evidence until pause and close commit
-// together; neither lifecycle write changes the latest execution selection.
+// Only after the owned review worker and cleanup finish. Keep the open run as ownership evidence until pause and close commit together.
+// Neither lifecycle write changes the latest execution selection.
 func (s *Store) StopGoalReviewRun(ctx context.Context, id int64, usage Usage, now time.Time) (err error) {
 	if err = checkRunFinish("interrupted", graph.Interrupted, usage); err != nil {
 		return err

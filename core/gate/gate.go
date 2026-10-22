@@ -1,4 +1,3 @@
-// Package gate executes argv commands with bounded output and process lifetimes.
 package gate
 
 import (
@@ -15,10 +14,8 @@ import (
 
 const maxOutput = 1 << 20
 
-// Options applies to the whole command list. Zero values select a 30 minute
-// timeout and 1 MiB per output stream. Env overrides only allowed variables.
-// Affected selects packages from ChangedFiles when a command uses {affected};
-// All replaces selection with ./... . Stdin is input for RunCommand.
+// Zero values select a 30 minute timeout and 1 MiB per output stream. Env overrides only allowed variables.
+// Affected selects packages from ChangedFiles when a command uses {affected}; All replaces selection with ./... .
 type Options struct {
 	Timeout      time.Duration
 	OutputLimit  int
@@ -32,8 +29,7 @@ type Options struct {
 	Observe      func(Progress)
 }
 
-// Progress describes the command Run is executing. Result is set exactly once
-// per entry Run appends to Report.Commands, right after appending it.
+// Result is set exactly once, right after the command is appended.
 type Progress struct {
 	Step, Steps  int
 	Argv         []string
@@ -117,9 +113,7 @@ func (p *commandProgress) countLine() {
 	if p.Packages > 0 && p.Done < p.Packages {
 		p.Next = p.packages[p.Done]
 	}
-	// Queue only the display snapshot, never raw output. The caller invokes
-	// Observe without holding mu, so neither a callback nor its locks can
-	// hold up stdout draining. Each distinct package keeps its notification.
+	// Queue only the display snapshot, never raw output. Observe runs without mu, so neither a callback nor its locks can hold up stdout draining.
 	p.mu.Lock()
 	p.pending = append(p.pending, p.Progress)
 	p.mu.Unlock()
@@ -143,8 +137,7 @@ func (p *commandProgress) wait(cmd *exec.Cmd, closeGroup func() error) error {
 	if p == nil || p.observe == nil {
 		return errors.Join(cmd.Wait(), closeGroup())
 	}
-	// Wait owns the process/output-drain lifetime independently of Observe.
-	// Always join it and deliver remaining snapshots before the command Result.
+	// Wait owns the process lifetime independently of Observe; deliver remaining snapshots before the command Result.
 	done := make(chan error, 1)
 	go func() { done <- errors.Join(cmd.Wait(), closeGroup()) }()
 	for {
@@ -173,8 +166,6 @@ type CommandResult struct {
 	Skipped                          string `json:"skipped,omitempty"`
 }
 
-// Run executes commands in order, stopping at the first error or nonzero exit.
-// Partial results are returned with the error; Passed is true only on success.
 func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Report, error) {
 	var report Report
 	opts, err := checkedOptions(opts)
@@ -281,8 +272,6 @@ func expandAffected(argv, packages []string) ([]string, bool) {
 	return expanded, uses
 }
 
-// RunCommand shares the gate's process execution path with the agent run tool.
-// A start failure has ExitCode -1; nonzero exits return an *exec.ExitError.
 // Cancellation and timeout errors support errors.Is with the context error.
 func RunCommand(ctx context.Context, dir string, argv []string, opts Options) (CommandResult, error) {
 	return runCommand(ctx, dir, argv, opts, nil)
@@ -310,9 +299,9 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	// Bound pipe draining if a descendant keeps inherited output handles open.
 	cmd.WaitDelay = time.Second
-	closeGroup, err := startProcess(ctx, cmd, opts.LowIntegrity)
+	group, err := startProcess(ctx, cmd, opts.LowIntegrity, false)
 	if err == nil {
-		err = p.wait(cmd, closeGroup)
+		err = p.wait(cmd, group.close)
 		result.ExitCode = cmd.ProcessState.ExitCode()
 	}
 	result.Stdout, result.Stderr = stdout.data, stderr.data
@@ -322,6 +311,41 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 		return result, fmt.Errorf("execute %q: %w", argv[0], errors.Join(ctx.Err(), err))
 	}
 	return result, nil
+}
+
+// release runs after the launcher is collected: Cancel can fire for as long as Wait runs.
+type processGroup struct {
+	terminate func() error
+	release   func() error
+}
+
+func (g processGroup) close() error { return errors.Join(g.terminate(), g.release()) }
+
+// A browser hands its window to another process and its launcher exits at once, so the caller cannot learn the lifetime from the process; a Windows job also ends with its owner.
+// Every return path must call stop; a later call does nothing.
+func StartDesktop(ctx context.Context, path string, args []string) (func() error, error) {
+	if path == "" {
+		return nil, fmt.Errorf("command argv must contain an executable")
+	}
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.WaitDelay = time.Second
+	group, err := startProcess(ctx, cmd, false, true)
+	if err != nil {
+		return nil, fmt.Errorf("execute %q: %w", path, err)
+	}
+	var mu sync.Mutex
+	stopped := false
+	stop := func() error {
+		mu.Lock()
+		defer mu.Unlock()
+		if stopped {
+			return nil
+		}
+		stopped = true
+		// Terminate, then Wait, then release: Cancel must not reach a freed handle.
+		return errors.Join(group.terminate(), cmd.Wait(), group.release())
+	}
+	return stop, nil
 }
 
 func checkedOptions(opts Options) (Options, error) {

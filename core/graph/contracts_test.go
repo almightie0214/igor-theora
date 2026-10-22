@@ -86,6 +86,7 @@ func TestGoalReviewTask(t *testing.T) {
 	}{
 		{"WithGoalReview", checkWithGoalReview},
 		{"WithGoalReviewSkipsReservedGoals", checkWithGoalReviewSkipsReservedGoals},
+		{"ReviewTouches", checkReviewTouches},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -408,6 +409,39 @@ func checkWithGoalReview(t *testing.T) {
 	single, singleEdges := WithGoalReview(tasks[:1], nil)
 	if !reflect.DeepEqual(single, tasks[:1]) || len(singleEdges) != 0 {
 		t.Fatal("single Task must not get a review")
+	}
+}
+
+func checkReviewTouches(t *testing.T) {
+	var exact []string
+	for i := range 60 {
+		exact = append(exact, fmt.Sprintf("exact/f%02d.go", i))
+	}
+	for _, tc := range []struct {
+		name    string
+		files   []string
+		allowed []string
+		want    []string
+	}{
+		{"outside allowed", []string{"a/x.go", "b/x.go"}, []string{"a/"}, []string{"a/x.go"}},
+		{"sorted and unique", []string{"a/y.go", "a/x.go", "a/x.go"}, []string{"a/"}, []string{"a/x.go", "a/y.go"}},
+		{"no files", nil, []string{"a/"}, nil},
+		{"all outside", []string{"b/x.go"}, []string{"a/"}, nil},
+		{"prose allowed", []string{"a/x.go"}, nil, []string{"a/x.go"}},
+		{"exactly the limit", exact[:50], exact, exact[:50]},
+		{"exact files over the limit", exact, exact, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ReviewTouches(tc.files, tc.allowed)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %+v; want %+v", got, tc.want)
+			}
+			for _, value := range got {
+				if len(tc.allowed) > 0 && !CoversPath(tc.allowed, value) {
+					t.Fatalf("%q is outside the stored allowed paths", value)
+				}
+			}
+		})
 	}
 }
 

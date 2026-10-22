@@ -3,12 +3,11 @@ package gitops
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"strings"
 )
 
-// Upstream returns the configured remote for a branch with a resolvable upstream.
-// Remote names are read from Git rather than split from the tracking ref: a
-// remote name can itself contain slashes, and a local upstream uses remote ".".
+// Remote names can contain slashes, so splitting a tracking ref is ambiguous.
 func (r *Repo) Upstream(ctx context.Context, branch string) (string, bool, error) {
 	if strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "+") {
 		return "", false, errors.New("branch starts with an option or force marker")
@@ -36,11 +35,45 @@ func (r *Repo) Upstream(ctx context.Context, branch string) (string, bool, error
 	return remote, true, nil
 }
 
-// Git for Windows installs its credential manager in the system gitconfig,
-// which the protected environment hides. Only publication reads it back.
-func pushEnvironment() []string { return []string{"GIT_CONFIG_NOSYSTEM=0"} }
+// An unborn branch has no ref to query; its remote exists only in configuration.
+func (r *Repo) Remote(ctx context.Context, branch string) (string, bool, error) {
+	if strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "+") {
+		return "", false, errors.New("branch starts with an option or force marker")
+	}
+	if err := r.checkRef(ctx, branch); err != nil {
+		return "", false, err
+	}
+	out, err := r.run(ctx, r.path, nil, nil, "config", "--get", "branch."+branch+".remote")
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	remote := strings.TrimSpace(string(out))
+	return remote, remote != "", nil
+}
 
-// PushCommit publishes an exact commit to a remote branch without a local ref.
+func (r *Repo) TrackingHead(ctx context.Context, remote, branch string) (string, error) {
+	if remote == "" || strings.HasPrefix(remote, "-") || strings.ContainsAny(remote, " \t") {
+		return "", errors.New("remote name")
+	}
+	if err := r.checkRef(ctx, branch); err != nil {
+		return "", err
+	}
+	out, err := r.run(ctx, r.path, nil, nil, "rev-parse", "--verify", "--quiet", "refs/remotes/"+remote+"/"+branch)
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			return "", nil
+		}
+		return "", err
+	}
+	id := strings.TrimSpace(string(out))
+	return id, commitID(id)
+}
+
 func (r *Repo) PushCommit(ctx context.Context, remote, commit, branch string) error {
 	if remote == "" {
 		return errors.New("remote is empty")
@@ -58,6 +91,6 @@ func (r *Repo) PushCommit(ctx context.Context, remote, commit, branch string) er
 		return err
 	}
 	refspec := commit + ":refs/heads/" + branch
-	_, err := r.run(ctx, r.path, nil, pushEnvironment(), "push", "--", remote, refspec)
+	_, err := r.run(ctx, r.path, nil, nil, "push", "--", remote, refspec)
 	return err
 }

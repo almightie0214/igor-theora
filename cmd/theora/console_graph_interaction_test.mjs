@@ -1,6 +1,7 @@
 // Reuse the existing isolated project DOM/API, but execute shipped controller handlers.
 import assert from 'node:assert/strict';
-import {document,run,flush,dispatch,move,rows,goals,projects,requests,V,push} from './console_project_route_test.mjs';
+import {document,run,flush,dispatch,move,rows,goals,projects,requests,V,push,back} from './console_dom_fixture.mjs';
+import * as F from './console_dom_fixture.mjs';
 const base={...rows[0]},goalBase={...goals[0]};
 rows.splice(0);goals.splice(0);
 for(const project of ['A','B']){
@@ -44,9 +45,52 @@ node('A/g','A/g/a').click();group('A/g').querySelector('.graph-scroll').click();
 node('A/g','A/g/d').click();await flush();assertPick('A/g','A/g/d');assert.equal(sources('A/g').length,2,'leaf highlights its incoming body and tip');
 node('A/h','A/g/a').click();await flush();assertPick('A/h','A/g/a');assert.equal(sources('A/g').length,0,'same reference Task isolated by display Goal');
 node('B/g','B/g/a').click();await flush();assertPick('B/g','B/g/a');assert.equal(sources('A/h').length,0);assert.equal(run('state.selected'),'B/g/a');
+document.getElementById('close-detail').onclick();await flush();
+assert.equal(document.getElementById('detail').hidden,true);assert.equal(run('state.selected'),'');
+assertPick('B/g','B/g/a');assert.equal(document.activeElement.dataset.task,'B/g/a','the returned graph lost its node focus');
+assert.equal(run('state.graphPick').task,'B/g/a');
+const closedA=group('A/g').querySelector('.graph-scroll'), closedB=group('B/g').querySelector('.graph-scroll');
+closedA.scrollLeft=41;closedB.scrollLeft=87;node('B/g','B/g/a').focus();
+node('B/g','B/g/b').click();await flush();assert.equal(run('state.selected'),'B/g/b');
+document.getElementById('close-detail').onclick();await flush();
+assert.equal(group('A/g').querySelector('.graph-scroll'),closedA,'the returned graph rebuilt its boxes');
+assert.equal(closedA.scrollLeft,41,'the returned graph lost one box position');assert.equal(closedB.scrollLeft,87);
+group('A/g').querySelector('.graph-scroll').scrollLeft=41;group('B/g').querySelector('.graph-scroll').scrollLeft=87;
+node('B/g','B/g/a').click();await flush();assert.equal(run('state.selected'),'B/g/a');
+await back(-1);await flush();
+assert.ok(group('B/g'),'browser back left the graph');
+assert.equal(group('A/g').querySelector('.graph-scroll').scrollLeft,41,'browser back lost a graph box position');
+assert.equal(group('B/g').querySelector('.graph-scroll').scrollLeft,87,'browser back lost another graph box position');
+assert.equal(document.activeElement.dataset.task,'B/g/a','browser back lost the node focus');
 assert.deepEqual(originals('A/g').map(e=>({...e.attrs})),originalsBefore,'original paths and markers untouched');
+{
+ group('A/g').querySelector('.graph-scroll').scrollLeft=41;group('B/g').querySelector('.graph-scroll').scrollLeft=87;
+ node('B/g','B/g/a').click();await flush();assert.equal(run('state.selected'),'B/g/a');
+ for(const t of rows)if(t.goal==='g')t.status='done';
+ goals.find(g=>g.project==='A'&&g.id==='g').status='closed';
+ await F.push();
+ await back(-1);await flush();
+ assert.equal(group('A/g'),null,'the closed Goal kept its graph');assert.ok(group('B/g'));
+ assert.equal(group('B/g').querySelector('.graph-scroll').scrollLeft,87,'a surviving graph box took a gone Goal reading position');
+ for(const t of rows)if(t.goal==='g')t.status='pending';
+ goals.find(g=>g.project==='A'&&g.id==='g').status='open';
+ await F.push();await move('/tasks?view=graph');await flush();
+ assert.ok(group('A/g')&&group('B/g'));
+}
+{
+ group('A/g').querySelector('.graph-scroll').scrollLeft=11;group('A/h').querySelector('.graph-scroll').scrollLeft=22;
+ const reference=node('A/h','A/g/a');assert.ok(reference,'the reference node is missing');
+ reference.click();await flush();assert.equal(run('state.selected'),'A/g/a');
+ await back(-1);await flush();
+ assert.equal(document.activeElement.dataset.task,'A/g/a');
+ assert.equal(document.activeElement.closest('[data-graph-goal]').dataset.graphGoal,'A/h','the return went to the same Task in another display Goal');
+ assert.equal(run('state.graphPick').goal,'A/h');
+ assert.equal(group('A/g').querySelector('.graph-scroll').scrollLeft,11);assert.equal(group('A/h').querySelector('.graph-scroll').scrollLeft,22);
+ console.log('PASS graph return identity: a Goal that finished mid-reading gives no reading position to a survivor, and a reference node returns to its own display Goal');
+}
 const scrollA=group('A/g').querySelector('.graph-scroll'),scrollB=group('B/g').querySelector('.graph-scroll');
 scrollA.scrollLeft=41;scrollB.scrollLeft=87;node('B/g','B/g/a').focus();
+dispatch('keydown',{target:node('B/g','B/g/a'),key:' '});assertPick('B/g','B/g/a');
 const oldRoot=group('B/g');await push();await run('view(++state.serial)');assert.equal(group('B/g'),oldRoot,'identical HTML retains DOM identity');assertPick('B/g','B/g/a');
 for(const t of rows)if(t.project==='B') {t.status='done';t.title='Fresh '+t.title;}
 await push();await run('view(++state.serial)');assert.notEqual(group('B/g'),oldRoot);assertPick('B/g','B/g/a');

@@ -307,7 +307,6 @@ func theoraRuleSpec(t *testing.T, role, mode string) (Spec, *queuedProvider, str
 		s.ProjectContracts = t.TempDir()
 		contract = strings.Repeat("Project role. ", 400)
 		putSkillText(t, filepath.Join(s.ProjectContracts, "roles", role, "agent.md"), contract)
-		// Neither the Theora file nor a project's own rules may be appended.
 		putSkillText(t, filepath.Join(s.ProjectContracts, "roles", role, "theora.md"), "Project rules must not enter")
 	}
 	return s, p, contract

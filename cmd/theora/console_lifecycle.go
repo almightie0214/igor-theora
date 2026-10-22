@@ -55,8 +55,7 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string, target cons
 	return nil, 404, errors.New("not found")
 }
 
-// Contract 1 starts a cold parent without selecting work. Do not take the
-// contract-0 file lock: the new parent needs it while initializing.
+// Contract 1 starts a cold parent without selecting work, and must not take the contract-0 lock the parent needs while initializing.
 func (c *consoleControl) startExecutionEngine(ctx context.Context, target consoleTarget) (consoleRow, int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -201,7 +200,7 @@ func (c *consoleControl) startEngine(input consoleRunInput, project string) (con
 	return consoleRow{}, 200, nil
 }
 
-// Ordinary os/exec keeps the console process group; UI exit does not cancel run.
+// Ordinary os/exec keeps the console process group; UI exit does not cancel the run.
 func startConsoleProcess(binary, command, project, logName string) (int, func() error, error) {
 	return startConsoleCommand(binary, []string{command}, project, logName)
 }

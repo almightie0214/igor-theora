@@ -50,10 +50,7 @@ func caseRunJudgeFailsOpen(t *testing.T) {
 	checkJudgeFallback(t, cfg)
 }
 
-// checkJudgeFallback: a failing preview model is retried once as jev-latest
-// with both requests counted; 401 and a failing jev-latest are not retried.
-// An image request keeps that retry rule and carries the assets map with the
-// danger-zone header, which a text request does not (§12.9).
+// 401 and a failing jev-latest are not retried; only an image request sends assets and the danger-zone header (§12.9).
 func checkJudgeFallback(t *testing.T, cfg config.Config) {
 	var models []string
 	var assets bool

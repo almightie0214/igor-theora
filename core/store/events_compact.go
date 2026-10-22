@@ -7,14 +7,11 @@ import (
 	"os"
 )
 
-// CompactStats counts whole runs and main database file bytes after checkpointing.
 type CompactStats struct {
 	Changed, Skipped, Failed int
 	BeforeBytes, AfterBytes  int64
 }
 
-// CompactEvents visits runs without holding a database cursor during conversion.
-// Failed runs are left unchanged, reported, and do not stop later conversions.
 func (s *Store) CompactEvents(ctx context.Context, convert func([]Event) ([]json.RawMessage, error), report func(int64, error)) (CompactStats, error) {
 	var stats CompactStats
 	path, err := s.databaseFile(ctx)

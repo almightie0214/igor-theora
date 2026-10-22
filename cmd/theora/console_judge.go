@@ -12,8 +12,7 @@ import (
 
 const judgeModelsURL = "https://api.typesafe.ai/v1/models"
 
-// judgeKey checks a TypeSafe API key with GET /v1/models and stores it in
-// typesafe-auth.json (§13.2). The key never reaches a response or an error.
+// Checked with GET /v1/models and stored in typesafe-auth.json; the key never reaches a response or an error (§13.2).
 func (c *consoleControl) judgeKey(ctx context.Context, data []byte) (consoleRow, int, error) {
 	var input struct {
 		Key string `json:"key"`
@@ -45,14 +44,13 @@ func (c *consoleControl) judgeKey(ctx context.Context, data []byte) (consoleRow,
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if writeConfigJSON(filepath.Join(c.home, ".theora", "config"), "typesafe-auth.json", map[string]string{"api_key": input.Key}) != nil {
+	if writeConfigJSON(settingsDir(c.home), "typesafe-auth.json", map[string]string{"api_key": input.Key}) != nil {
 		return nil, 500, errors.New("TypeSafe 키 저장 실패")
 	}
 	return consoleRow{}, 200, nil
 }
 
-// judgeSet deletes the key or writes the judge.json toggle (§12.9); the
-// running engine reads both on its next judge call.
+// Deletes the key or writes the judge.json toggle; the running engine reads both on its next judge call (§12.9).
 func (c *consoleControl) judgeSet(path string, data []byte) (consoleRow, int, error) {
 	var input struct {
 		Enabled *bool `json:"enabled"`
@@ -63,7 +61,7 @@ func (c *consoleControl) judgeSet(path string, data []byte) (consoleRow, int, er
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	dir := filepath.Join(c.home, ".theora", "config")
+	dir := settingsDir(c.home)
 	if path == "/judge/delete" {
 		if err := os.Remove(filepath.Join(dir, "typesafe-auth.json")); err != nil && !os.IsNotExist(err) {
 			return nil, 500, errors.New("TypeSafe 키 삭제 실패")

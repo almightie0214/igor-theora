@@ -17,8 +17,7 @@ func TestDesignQuotaContinue(t *testing.T) {
 	t.Run("reset text", checkDesignQuotaResetText)
 }
 
-// A quota-failed input keeps its words in the next packet as an unanswered
-// message, never its error line, and the next turn starts a fresh packet.
+// A quota-failed input keeps its words in the next packet as an unanswered message, never its error line, and the next turn starts a fresh packet.
 func checkDesignQuotaFreshStart(t *testing.T) {
 	t.Parallel()
 	f := newDesignFixture(t, nil)

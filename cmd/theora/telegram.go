@@ -72,7 +72,7 @@ func newTelegram(ctx context.Context, project, wake, base string, signals *conso
 }
 
 func (b *telegramBot) path() string {
-	return filepath.Join(b.project, ".theora", "config", "telegram.json")
+	return settingsFileIn(b.project, "telegram.json")
 }
 
 func (b *telegramBot) public() consoleRow {
@@ -97,7 +97,6 @@ func (b *telegramBot) cleanToken(token, text string) string {
 	return text
 }
 
-// sendSession copies the settings and session one notification pass uses.
 func (b *telegramBot) sendSession() (telegramConfig, context.Context, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -185,8 +184,7 @@ func (b *telegramBot) sendReply(ctx context.Context, text string, force bool, re
 	return b.sendText(ctx, b.cfg.Token, b.cfg.ChatID, text, force, reply)
 }
 
-// sendText sends with an explicitly sampled token and chat, so a send never
-// reads settings that changed after the caller checked them.
+// Uses the sampled token and chat, so a send never reads settings that changed after the check.
 func (b *telegramBot) sendText(ctx context.Context, token string, chat int64, text string, force bool, reply int64) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -214,9 +212,8 @@ type telegramSend struct {
 	record func(ctx context.Context, id int64) error
 }
 
-// sendOrdered holds sendMu across the send and its record, so a reply to the
-// sent message is handled only after that record exists. It reports whether
-// this pass may continue: a changed session ends it without the rest.
+// Holds sendMu across the send and its record, so a reply is handled only after that record exists.
+// A changed session ends the pass without counting as this pass's failure.
 func (b *telegramBot) sendOrdered(ctx context.Context, session context.Context, cfg telegramConfig, send telegramSend) (bool, error) {
 	b.sendMu.Lock()
 	defer b.sendMu.Unlock()

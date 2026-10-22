@@ -68,7 +68,6 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 	spec.Worktree = e.deps.ProjectPath
 	spec.Packet, spec.PriorFindings, spec.OutputDir = packet, len(prior), ""
 	spec.ChatBoundary = e.designBoundary(turn.ID)
-	spec.PriorFix = true
 	result, err := agent.Run(ctx, spec)
 	a.result = &designReviewResult{Revision: chat.Revision, Goal: chat.DraftID, Review: result.Review, card: chat.Draft, action: proposal.Action}
 	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
@@ -259,9 +258,7 @@ func (e *Engine) designReviewPacket(ctx context.Context, a *attemptState, chat s
 	return out.String(), nil
 }
 
-// designReviewMessage is the user's own words for the review packet and the
-// assistant action judge. An answer's text already carries each question title
-// at the start of its line, so no source question prefix is added.
+// An answer already starts each line with its question title, so no source-question prefix is added.
 func designReviewMessage(turn store.DesignTurn, _ []store.DesignTurn, _ []store.DesignDelivery) string {
 	return turn.Text
 }
@@ -409,8 +406,7 @@ func (e *Engine) registerDesignReview(ctx context.Context, turn store.DesignTurn
 	if err != nil {
 		return err
 	}
-	// Admission repeats stop, source, revision, choice and queued input checks
-	// under the same writer authority used by send. The external call owns no tx.
+	// Admission repeats the send checks under the same writer authority; the external call owns no transaction.
 	if err := e.deps.Store.BeginDesignReviewRegistration(ctx, turn.ChatID, turn.ID, runID, value.Revision, value.Goal, meta, e.deps.Clock.Now()); err != nil {
 		if errors.Is(err, store.ErrDesignDraftChanged) || errors.Is(err, store.ErrDesignProposalAbsent) {
 			meta.Notice = "등록할 초안 또는 요청 출처가 바뀌어 등록하지 않았습니다. 다시 등록을 요청하세요."
@@ -478,7 +474,7 @@ func designReviewTable(rounds []designReviewResult) string {
 	for i, round := range rounds {
 		for n, finding := range round.Review.Findings {
 			if out.Len() == 0 {
-				out.WriteString("| 지적 | 심각도 | 내용 | 대응 | 원인 |\n| --- | --- | --- | --- | --- |\n")
+				out.WriteString("| 지적 | 심각도 | 내용 | 대응 | 결과 |\n| --- | --- | --- | --- | --- |\n")
 			}
 			reason, fix := "다음 리뷰가 판정하지 않음", ""
 			if round.Review.Verdict == "pass" {
@@ -508,11 +504,7 @@ func designFindingResponse(next designReviewResult, index int) (string, string) 
 			}
 			return prior.Reason, "미해결"
 		}
-		fix := map[string]string{"cause": "원인 해결", "symptom": "좁게 해소"}[prior.Fix]
-		if fix == "" {
-			fix = "해결 (원인 판정 없음)"
-		}
-		return prior.Reason, fix
+		return prior.Reason, "해결"
 	}
 	return "다음 리뷰가 판정하지 않음", ""
 }
@@ -555,8 +547,7 @@ func (e *Engine) resetDesignRegistrations(ctx context.Context, runs []store.Run)
 		if err != nil {
 			return err
 		}
-		// Only the latest unfinished PASS can be the interrupted registration.
-		// An older stopped review must not consume a newer review's outcome.
+		// Only the latest unfinished PASS can be the interrupted registration; an older stopped review must not consume a newer outcome.
 		for i := len(deliveries) - 1; i >= 0; i-- {
 			turn := deliveries[i].DesignTurn
 			value, ok := values[turn.RunID]

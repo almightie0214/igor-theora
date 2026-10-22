@@ -107,6 +107,25 @@ func caseConsoleSettingsListsAccounts(t *testing.T) {
 	}
 }
 
+func caseHivePortalSessionTracked(t *testing.T) {
+	dir, _, _, h := writeConsole(t)
+	consoleAccountFile(t, dir, "hive", "hive", "", "first")
+	consoleAccountFile(t, dir, "hive", "hive-2", "", "second")
+	if err := writeConfigJSON(filepath.Join(dir, ".theora", "config"), "hive-auth.portal.json", consoleRow{"org_id": "77"}); err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]bool{}
+	for _, row := range consoleRows(t, h, "/api/settings") {
+		keys[row["key"].(string)] = row["tracked"] == true
+	}
+	if !reflect.DeepEqual(keys, map[string]bool{"hive": true, "hive-2": false}) {
+		t.Fatal("the session file decided the tracked rows wrong", keys)
+	}
+	if r := consolePost(h, "/provider/disconnect", `{"provider":"hive","account":"hive-auth.portal"}`); r.Code != 400 {
+		t.Fatal("the session file name was accepted as an account", r.Code, r.Body)
+	}
+}
+
 func consoleAccountFile(t *testing.T, dir, provider, key, email, id string) string {
 	_, n, ok := accountNumberFromKey(provider, key)
 	if !ok {

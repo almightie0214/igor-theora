@@ -51,9 +51,7 @@ func memoryTopicFile(file string) bool {
 	return filepath.Base(file) == file && !strings.ContainsAny(file, `/\\`) && filepath.Ext(file) == ".md" && file != "MEMORY.md"
 }
 
-// Memory uses only the current request (including a choice's question) and the
-// most recent earlier answer still in context, never marked turns, tool results
-// or display-only errors.
+// Only the current request, including a choice's question, and the latest earlier answer still in context; never marked turns, tool results or display-only errors.
 func (e *Engine) memoryState(ctx context.Context, turn store.DesignTurn, turns []store.DesignTurn) (string, error) {
 	request, err := e.assistantRequest(ctx, turn)
 	if err != nil {

@@ -10,20 +10,23 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
-// observedProvider updates admission immediately, even while another task is
-// still executing. Successful responses reset consecutive outage backoff.
+// Updates admission immediately, even while another task is still executing; a successful response resets outage backoff.
 type observedProvider struct {
 	engine *Engine
 	task   string
 	run    int64
 	stage  string
-	model  *Role // explicit attempt role or comparison arm model list
+	model  *Role
 }
 
 func (p observedProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
 	resp, err := p.engine.deps.Provider.Complete(ctx, req)
+	if req.Refresh {
+		return resp, err
+	}
 	p.engine.providerMu.Lock()
 	defer p.engine.providerMu.Unlock()
 	e := p.engine
@@ -63,14 +66,12 @@ func (e *Engine) observeAuth(task string, run int64, stage, provider string, cau
 }
 
 func (e *Engine) pauseAuth(task string, run int64, stage string, cause error, models ...*Role) {
-	// The request already paused admission. Cleanup may arrive after the file
-	// changed and canStart lifted that pause; do not pause again for this run.
+	// The request already paused admission; cleanup may arrive after the file changed and canStart lifted that pause, so do not pause again for this run.
 	if e.authNotified[run] {
 		delete(e.authNotified, run)
 		return
 	}
-	// Agent-level rejections (e.g. repeated incomplete) were not observed as
-	// request failures. Each stage uses its configured provider for every call.
+	// Agent-level rejections are not request failures; each stage uses its configured provider for every call.
 	roles := e.settings().Roles
 	provider := roles.Implementer.Provider
 	if stage == "review" || stage == "release" || stage == "land" || stage == "goal_review" || stage == "design_review" {
@@ -149,7 +150,7 @@ func (e *Engine) providerAuthTime(provider string) time.Time {
 	if provider == "" {
 		provider = "codex"
 	}
-	dir := filepath.Join(e.deps.ProjectPath, ".theora", "config")
+	dir := config.SettingsDir(filepath.Join(e.deps.ProjectPath, ".theora", "config", "theora.json"))
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return time.Time{}

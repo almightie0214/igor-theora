@@ -60,7 +60,7 @@ func consoleExecutionDecode(data []byte) (consoleExecutionInput, error) {
 	return input, err
 }
 
-// Strict decoding also rejects duplicate fields, including duplicate generations.
+// encoding/json keeps the last duplicate; reject repeated fields, including generation.
 func consoleExecutionKeys(data []byte) error {
 	d := json.NewDecoder(bytes.NewReader(data))
 	token, err := d.Token()
@@ -123,8 +123,7 @@ func (c *consoleControl) executionWrite(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		value["error"] = strings.NewReplacer("\r", " ", "\n", " ").Replace(err.Error())
 	}
-	// Retain intent and acceptance on errors; consoleJSON's generic error form
-	// deliberately replaces its value, which would lose these execution details.
+	// Keep intent and acceptance on errors; consoleJSON's error form replaces the value and would drop them.
 	consoleJSON(w, value, nil, code)
 }
 

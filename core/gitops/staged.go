@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// stagedObject reads an owned tree's index entry. Gitlinks have no file blob.
+// Gitlinks name commits, not file blobs.
 func (r *Repo) stagedObject(ctx context.Context, worktree, file string) (string, string, error) {
 	path, err := r.taskTree(ctx, worktree)
 	if err != nil {
@@ -38,8 +38,7 @@ func (r *Repo) stagedObject(ctx context.Context, worktree, file string) (string,
 	return path, fields[1], nil
 }
 
-// StagedData reads the indexed blob, not a symlink target. Capture's content
-// bound is the actual blob size rather than the diagnostic output bound.
+// Capture needs the blob itself, not symlink targets or truncated diagnostics.
 func (r *Repo) StagedData(ctx context.Context, worktree, file string) ([]byte, error) {
 	path, object, err := r.stagedObject(ctx, worktree, file)
 	if err != nil {
@@ -70,7 +69,6 @@ func (r *Repo) StagedData(ctx context.Context, worktree, file string) ([]byte, e
 	return out, nil
 }
 
-// DropStagedFile discards only a selected changed path, including new files.
 func (r *Repo) DropStagedFile(ctx context.Context, worktree, file string) error {
 	path, err := r.taskTree(ctx, worktree)
 	if err != nil {

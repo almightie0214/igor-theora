@@ -1,8 +1,7 @@
-// Execute the entire shipped controller using the existing isolated DOM/API.
-// Timers and fetch responses below are synthetic; browser layout is not measured.
+// Timers and fetch responses are synthetic; browser layout is not measured.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {document,run,flush,move,requests} from './console_project_route_test.mjs';
+import {document,run,flush,move,requests} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id), stack=()=>[...$('toasts').children];
 const keyed=key=>stack().find(n=>n.dataset.toastKey===key);
 const messages=()=>stack().map(n=>n.dataset.message);
@@ -47,13 +46,11 @@ const act=async(action,attrs)=>{const b=button(action,attrs);b.click();await flu
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
 await move('/tasks?view=status');clear();
 assert.equal(run('state.writeBusy'),false);assert.equal(run('state.dragged'),false);
-// Real delegated button handler and real account order POST/refresh.
 await act('retro-run');assert.equal(stack().length,0);assert.ok(calls.some(([p])=>p==='/retro/run'));
 await run(`accountDropped({entry:{dataset:{provider:'codex'}},list:{querySelectorAll:()=>[{dataset:{account:'codex-2'}},{dataset:{account:'codex'}}]}},true)`);
 assert.ok(calls.some(([p])=>p==='/provider/order'));assert.equal(stack().length,0);
 console.log('PASS silent success: delegated ordinary action and account priority save');
 
-// Independent key namespaces, dedup/reordering, replacement and close controls.
 run(`fail(new Error('same'));fail(new Error('other'));fail(new Error('same'));`);
 assert.deepEqual(messages(),['other','same']);assert.ok(stack().every(n=>n.getAttribute('role')==='alert'));
 run(`fail(new Error('same'),'refresh')`);assert.equal(stack().length,3);
@@ -86,12 +83,10 @@ faults.delete('/api/quotas');await run('refreshOnce()');assert.equal(keyed('refr
 const stale=deferred();faults.set('/api/quotas',()=>stale.promise);
 const reading=run('refreshOnce()');run('state.serial++');stale.resolve(bad('old failure'));await reading;
 assert.equal(stack().length,0);faults.delete('/api/quotas');
-// Quota and view errors belong to refresh too, and only the current complete round clears it.
 faults.set('/api/quotas',()=>bad('quota unavailable'));await run('refreshOnce()');assert.match(keyed('refresh').textContent,/quota unavailable/);
 faults.delete('/api/quotas');await run('refreshOnce()');assert.equal(stack().length,0);
 console.log('PASS refresh snapshot/quota failure → success closes only refresh; stale failed round is silent');
 
-// Applied project results alone own the non-dismissible partial error.
 const boardPath='/api/projects';
 const board=JSON.parse(run('JSON.stringify(state.browse)'));
 board.partial=true;board.registry_error='registry offline';
@@ -116,13 +111,10 @@ assert.equal(login.querySelector('a').rel,'noopener noreferrer');
 const loginPosts=()=>calls.filter(([p,method])=>p==='/provider/connect'&&method==='POST').length;
 const count=loginPosts();await connect();await advance(4000);
 assert.equal(keyed('login'),login);assert.equal(stack().length,1);assert.equal(loginPosts(),count);
-// Exercise loginDone through the real settings refresh, including a new account.
 data.settings.accounts.push({provider:'codex',key:'codex-new',rank:1,name:'new',connected:true});
 await run('refreshOnce()');assert.equal(run('state.loginPending'),null);assert.equal(keyed('login'),undefined);
-// A new provider error is also a completion, not an unrelated reorder.
 await connect();assert.ok(keyed('login'));data.settings.login_error={provider:'codex',message:'denied',at:'new'};
 await run('refreshOnce()');assert.equal(keyed('login'),undefined);assert.equal(run('state.loginPending'),null);
-// While POST is pending a link from this request must be removed on failure.
 const connectWait=deferred();faults.set('/provider/connect',()=>connectWait.promise);
 const cb=button('provider-connect',{provider:'codex'});cb.click();await flush();
 run(`toast('login','error','login')`);assert.ok(keyed('login'));
@@ -141,7 +133,6 @@ const hb=button('run-halt');await run(`writeAction(document.querySelector('butto
 await advance(60000);assert.match(keyed('engine').textContent,/긴급종료가 아직 끝나지 않았습니다 \(자식 pid 0\)/);hb.remove();clear();
 console.log('PASS 30s/60s engine timeout, next control closes engine only; halt click remains blocked');
 
-// Quota failure must not end a refresh round while another panel is pending.
 await move('/tasks');clear();
 {
  const reads=[];let active=0,max=0;
@@ -154,7 +145,6 @@ await move('/tasks');clear();
  assert.equal(max,1);assert.equal(reads.length,2);assert.ok(!calls.slice(before).some(([p])=>p==='/api/snapshot'));
  faults.delete('/api/projects');faults.delete('/api/quotas');await run('refresh()');clear();
 }
-// Contract 0 run-toggle is last in every mode; hold uses the real bound handlers.
 {
  const prior=run('state.snapshot');
  for(const mode of ['stopped','running','until','draining']){
@@ -186,19 +176,14 @@ for(const [kind,title,want] of [
 }
 console.log('PASS coalesced refresh with early quota failure and pending project read, no snapshot reads; contract 0 toggle order, 599ms release/600ms single halt and held node identity; inbox generated/user emoji titles and retro kind');
 
-// Restart is now observed from SSE and revision, never a header action.
 data.snapshot.engine.next_ready=true;await run('refreshOnce()');
 assert.equal($('engine-actions').querySelector('[data-action="ui-restart"]'),null);
 run(`events.handlers.ui();`);
 assert.equal(keyed('ui').dataset.message,'UI 재시작 중');
-// Event execution and revision transition are covered by console_restart_test.mjs.
 console.log('PASS UI restart action removed; restart observation covered by TestConsoleRestartJS');
 
-// An unrelated order change is not a login completion.
 await move('/settings/accounts');clear();run(`state.loginPending=loginMark(state.settings,'codex')`);
 const pendingLogin=run('state.loginPending');data.settings.accounts.reverse();await run('refreshOnce()');assert.equal(run('state.loginPending'),pendingLogin);run('state.loginPending=null');
-// Slow settings are independent of ordinary screen rounds, but a newer explicit
-// invalidation must keep the obligation until its own response has been applied.
 const settingsOld=deferred();faults.set('/api/settings?profiles=1',()=>settingsOld.promise);
 const settingsRead=run('refresh(true)');await flush();assert.equal(run('state.settingsBusy'),true);
 run('state.serial++');const screenRead=run('refreshOnce()');await flush();settingsOld.resolve(response({...data.settings,revision:'accepted-late'}));await settingsRead;await screenRead;await flush();
@@ -209,7 +194,6 @@ const replacing=run('refresh(true)');await flush();run('refresh(true)');
 settingsFirst.resolve(response({...data.settings,revision:'discard-me'}));await flush();
 assert.notEqual(run('state.settings.revision'),'discard-me');assert.equal(run('state.settingsDirty'),true);assert.equal(settingsHits,2);
 settingsLast.resolve(response({...data.settings,revision:'latest'}));await replacing;await flush();assert.equal(run('state.settings.revision'),'latest');assert.equal(run('state.settingsDirty'),false);faults.delete('/api/settings?profiles=1');
-// Contract 0 uses the real header pending button, with accessible busy state.
 await move('/tasks?view=status');data.snapshot.execution={contract:0};clear();
 for(const [action,label] of [['run-start','시작 중…'],['run-stop','종료 중…'],['run-halt','긴급종료 중…']]){
  run('clearEngineWait()');const postWait=deferred();faults.set('/run/control',()=>postWait.promise);
@@ -217,7 +201,6 @@ for(const [action,label] of [['run-start','시작 중…'],['run-stop','종료 �
  const busy=$('engine-actions').querySelector(`[data-action="${action}"]`);assert.ok(busy);assert.equal(busy.textContent,label);assert.equal(busy.getAttribute('aria-busy'),'true');assert.equal(busy.hasAttribute('disabled'),true);
  postWait.resolve(response({}));await sending;b.remove();run('clearEngineWait()');faults.delete('/run/control');
 }
-// Matching mode alone is insufficient: run-until completes only at its target.
 data.snapshot.engine.state='running';data.snapshot.engine.restarting=false;data.snapshot.control.mode='until';data.snapshot.control.target='wrong';
 run('screenRows({project:currentProject(),engine:toastData.snapshot.engine,control:{...toastData.snapshot.control},execution:{contract:0}})');await flush();
 await act('run-until',{target:'g/t'});assert.ok(run('state.enginePending'));data.snapshot.control.target='g/t';run('screenRows({project:currentProject(),control:{...toastData.snapshot.control}})');await flush();assert.equal(run('state.enginePending'),null);assert.equal(keyed('engine'),undefined);
@@ -233,7 +216,6 @@ assert.doesNotMatch(js,/\$\('toasts'\)\.style\.top/);
 console.log('PASS toast is pinned to the corner by CSS, not header geometry; no browser layout claim');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js/index.html; fake clock/API, no operational resources; browser layout NOT tested`);
 
-// Real retro cards dispatch design-chat with their corresponding source payload.
 await move('/tasks');
 {
  const card={kind:'retro',key:'retro',id:'retro-card',seq:21,text:'core/engine 12070줄 — 중복과 리뷰 지적이 겹침',source:'IyBjYXJk'};
@@ -248,7 +230,6 @@ await move('/tasks');
 data.snapshot.inbox=[];run('state.snapshot.inbox=[]');await act('design-chat',{card:'gone'});assert.match($('toasts').textContent,/카드가 더 이상 열려 있지 않습니다/);faults.delete('/design/send');clear();
 console.log('PASS retro card payload, inbox closes and design route; vanished card error');
 
-// A ready design's open and register controls are siblings with distinct effects.
 {
  const card={kind:'design_ready',id:'17/ready-goal',chat:17,goal:'ready-goal',revision:4,title:'검토한 설계',text:'대화 검토한 설계에서 등록 준비가 된 설계가 있습니다.',key:'design-ready:17/ready-goal:r4'};
  data.snapshot.inbox=[card];run('state.snapshot.inbox=toastData.snapshot.inbox;paintInbox(state.snapshot)');

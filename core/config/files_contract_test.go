@@ -110,7 +110,6 @@ func checkShownModelsSave(t *testing.T) {
 	}
 }
 
-// The configuration file's directory is the only project path source (§11.1).
 func checkProjectPathLocation(t *testing.T) {
 	root := t.TempDir()
 	elsewhere := filepath.Join(t.TempDir(), "elsewhere")
@@ -134,7 +133,6 @@ func checkProjectPathLocation(t *testing.T) {
 		t.Fatalf("writer saved project.path: %s", saved)
 	}
 	loadProjectConfig(t, path, folder)
-	// A copy keeps the old file value, and the new location still wins.
 	moved := filepath.Join(root, "moved")
 	loadProjectConfig(t, writeProjectConfig(t, moved, data), moved)
 }
@@ -316,6 +314,45 @@ func checkSaveRoleInvalidLeavesFile(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatal("temporary file left behind")
 	}
+}
+
+func checkSaveRoleValidatesPublishedVersion(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "theora.json")
+	original := `{"project":{"branch":"main","settings":` + quoteJSON(t, dir) + `},"roles":{"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil || cfg.Project.Settings != dir {
+		t.Fatal(cfg, err)
+	}
+	before := cfg.Roles.Reviewer.Entries()
+	invalid := []Role{{Provider: "claude", Model: "claude-opus-5-5", Effort: "high", ServiceTier: "priority"}}
+	if _, err := SaveRole(path, "reviewer", before, invalid); err == nil {
+		t.Fatal("invalid role was published")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != original {
+		t.Fatalf("failed save changed the file: %s %v", data, err)
+	}
+	if _, err := Load(path); err != nil {
+		t.Fatalf("the file no longer loads: %v", err)
+	}
+	valid := []Role{{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}}
+	if _, err := SaveRole(path, "reviewer", before, valid); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := Load(path); err != nil || cfg.Roles.Reviewer.Model != "claude-opus-5-5" {
+		t.Fatal(cfg, err)
+	}
+}
+
+func quoteJSON(t *testing.T, value string) string {
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 func checkSaveRoleConcurrent(t *testing.T) {

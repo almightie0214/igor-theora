@@ -1,0 +1,61 @@
+function boardData() {
+ if(!state.browse)return state.snapshot;
+ return {...state.snapshot,...state.browse,graph_tasks:state.browse.graph_sources?.flatMap(s=>s.graph_tasks)||[]};
+}
+function browseHeader(data=state.browse) {
+ paintCreate();
+ const projects=state.projects;
+ $('title').textContent=screenByName(screen)?.title??'';
+ $('project-list').innerHTML=projects.map(p=>`<a href="/tasks?project=${V.esc(p.id)}" class="${state.project===p.id?'active':''}" title="${V.esc(p.path)}"><span data-user class="avatar">${V.esc(p.name[0])}</span><span data-user>${V.esc(p.name)}</span></a>`).join('');
+ const options='<option value="">전체 프로젝트</option>'+projects.map(p=>`<option data-user value="${V.esc(p.id)}">${V.esc(p.name)}</option>`).join('');
+ if($('project-filter').innerHTML!==options)$('project-filter').innerHTML=options;
+ $('project-filter').value=state.project;
+ for(const link of document.querySelectorAll('#sidebar nav a,#bottom-tabs a,#bottom-menu a'))link.classList.toggle('active',link.getAttribute('href')==='/'+screen && !state.project);
+ if(screenByName(screen)?.counts) {
+  for(const key of ['running','blocked','pending'])document.querySelector(`#counts [data-count="${key}"] strong`).textContent=data?(key==='pending'?data.counts.pending+data.counts.ready:data.counts[key]):'—';
+  $('done-count').textContent=data?.counts.done??'—';document.querySelector('#counts a').href=listPath('/done');
+ }
+ if(data?.partial)toast('일부 프로젝트 조회 불가: '+[data.registry_error,...data.projects.filter(p=>p.error).map(p=>p.name+': '+p.error)].filter(Boolean).join(' · '),'error','partial');
+ else if(data)closeToast('partial');
+}
+const sourceViews=new Map(), sourceControls=new Map();
+function projectData(data) {
+ state.projects=data.projects;state.registryError=data.partial?data.registry_error||'':'';
+ for(const [id,control] of Object.entries(data.execution||{}))sourceControls.set(id,control);
+}
+function rowKey(row) {return (row.goal?row.goal+'/':'')+row.id;}
+function mergeRows(before=[],changed=[],removed=[]) {
+ const rows=new Map(before.map(row=>[rowKey(row),row]));
+ for(const row of removed)rows.delete(rowKey(row));
+ for(const row of changed)rows.set(rowKey(row),row);
+ return [...rows.values()].sort((a,b)=>(a.seq||0)-(b.seq||0));
+}
+function rebuildBoard() {
+ const data={projects:state.projects,partial:!!state.registryError||state.projects.some(p=>p.error),registry_error:state.registryError,execution:Object.fromEntries(sourceControls),counts:{blocked:0,running:0,ready:0,pending:0,done:0},tasks:[],goals:[],goal_tasks:[],graph_sources:[]};
+ for(const p of state.projects) {
+  const view=sourceViews.get(p.id);if(!view)continue;
+  const control=view.execution;
+  data.execution[p.id]=control;p.counts=view.counts;
+  if(state.project && state.project!==p.id && screen!=='projects')continue;
+  const row=t=>({...t,project:p.id,project_name:t.project_name||p.name,execution_control:control});
+  const rich=mergeRows(view.tasks,view.graph_tasks);
+  const all=(view.goal_tasks||rich).map(t=>row({...t,...rich.find(x=>rowKey(x)===rowKey(t))})), q=state.query.toLowerCase();
+  const matched=screen==='projects'?all:all.filter(t=>V.taskMatches(t,q));
+  const goals=(view.goals||[]).map(g=>({...g,project:p.id,project_name:p.name,execution:control}));
+  const closed=new Set(goals.filter(g=>g.closed).map(g=>g.id));
+  const tasks=matched.filter(t=>t.status!=='done' && !closed.has(t.goal));
+  data.goal_tasks.push(...matched);data.tasks.push(...tasks);
+  data.goals.push(...goals.filter(g=>!q || screen==='projects' || matched.some(t=>t.goal===g.id)));
+  const open=new Set(goals.filter(g=>!['done','closed'].includes(g.status)).map(g=>g.id));
+  const refs=new Set(tasks.flatMap(t=>(t.before||[]).map(id=>id.includes('/')?id:t.goal+'/'+id)));
+  const graph_tasks=all.filter(t=>!tasks.some(x=>rowKey(x)===rowKey(t)) && (open.has(t.goal)&&t.status==='done' || refs.has(rowKey(t))));
+  data.graph_sources.push({project:p.id,tasks,graph_tasks});
+  if(!q && view.counts)for(const [key,n] of Object.entries(view.counts))data.counts[key]=(data.counts[key]||0)+n;
+  else for(const t of matched){if(t.status!=='done'&&closed.has(t.goal))continue;const key=t.execution?.active?'running':t.execution&&t.status==='running'?'waiting':t.status;data.counts[key]=(data.counts[key]||0)+1;}
+ }
+ state.browse=data;browseHeader(data);projectOperations();syncPolling();
+}
+async function readBoard(serial) {
+ if(serial!==state.serial)return false;
+ rebuildBoard();return true;
+}

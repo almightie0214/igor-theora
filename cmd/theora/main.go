@@ -22,7 +22,7 @@ import (
 
 type arguments struct {
 	command, project, branch, provider, account string
-	name                                        string
+	name, clone                                 string
 	out, browser                                string
 	values                                      []string
 	attempt                                     int
@@ -85,6 +85,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&a.project, "project", cwd, "project directory")
 	fs.StringVar(&a.name, "name", "", "project name")
+	fs.StringVar(&a.clone, "clone", "", "repository address to clone into the project")
 	fs.StringVar(&a.branch, "branch", "main", "integration branch")
 	fs.StringVar(&a.provider, "provider", "codex", "authentication provider: codex|claude|xai")
 	fs.StringVar(&a.account, "account", "", "account key for logout")
@@ -202,11 +203,11 @@ func validateRunFlags(a arguments, fs *flag.FlagSet) error {
 	return nil
 }
 
-// flagAllowed is the closed flag set of each command. The shared data
-// directory flag alone is open to every other command.
+// Each command has a closed flag set; only the shared data-directory flag is open to every other command.
 func flagAllowed(command, name string) bool {
 	flags := map[string][]string{
-		"project add":    {"project", "name"},
+		"project add":    {"project", "name", "clone"},
+		"project path":   {"project", "clone"},
 		"task approve":   {"project", "seq", "deny"},
 		"run":            {"project", "child", "start", "until"},
 		"stop":           {"project", "now"},
@@ -268,8 +269,7 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 	return databaseWithCompare(ctx, a, cfg, cwd, out, logger)
 }
 
-// dispatchSettingsFree runs the commands that work without project settings,
-// so a gate worktree without .theora/config still runs uicheck (§10.1).
+// These commands work without project settings, so a gate worktree without .theora/config still runs uicheck (§10.1).
 func dispatchSettingsFree(ctx context.Context, a arguments, cwd string, out, stderr io.Writer) (int, bool, error) {
 	switch a.command {
 	case "version":

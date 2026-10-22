@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,6 +34,9 @@ func TestAccountSelection(t *testing.T) {
 	t.Run("FileProviderFallsToNextModel", caseFileProviderFallsToNextModel)
 	t.Run("FileProviderDropsReasoningAfterSwitch", caseFileProviderDropsReasoningAfterSwitch)
 	t.Run("FileProviderCacheTTL", caseFileProviderCacheTTL)
+	t.Run("RefreshPinnedAccount", caseRefreshPinnedAccount)
+	t.Run("RefreshSkipped", caseRefreshSkipped)
+	t.Run("RefreshOutcomes", caseRefreshOutcomes)
 	t.Run("ScopedWindowSkipsOnlyThatModel", caseScopedWindowSkipsOnlyThatModel)
 	t.Run("WindowTooSmallStopsTheChain", func(t *testing.T) {
 		for _, tc := range []struct {
@@ -69,6 +73,154 @@ func TestAccountSelection(t *testing.T) {
 			})
 		}
 	})
+}
+
+func cacheRefreshProvider(t *testing.T, handler http.HandlerFunc) (*fileProvider, codex.Request, *[]codex.Request) {
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	p := newAccountProvider(t, "claude", srv.URL)
+	var sent []codex.Request
+	for _, file := range p.files {
+		if file.auth == nil {
+			continue
+		}
+		opts := providerOptions("claude", file.auth)
+		opts.URL, opts.QuotaURL, opts.TokenURL, opts.Now = srv.URL+"/model", srv.URL+"/quota", srv.URL+"/token", p.now
+		encode := opts.Encode
+		opts.Encode = func(req codex.Request) ([]byte, error) {
+			sent = append(sent, req)
+			return encode(req)
+		}
+		file.current = codex.NewClient(file.auth, opts)
+	}
+	req := cacheTTLRequest("claude")
+	req.Effort, req.ServiceTier, req.Refresh, req.CacheTTL = "low", "default", true, "5m"
+	req.Fallback = []codex.Target{{Provider: "claude", Model: "other-model", Effort: "high"}}
+	return p, req, &sent
+}
+
+func cacheRefreshReply(w http.ResponseWriter, stop string) {
+	fmt.Fprint(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"refresh\",\"usage\":{\"input_tokens\":2}}}\n\n")
+	fmt.Fprintf(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":%q},\"usage\":{\"output_tokens\":1}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n", stop)
+}
+
+func caseRefreshPinnedAccount(t *testing.T) {
+	var calls []string
+	p, req, sent := cacheRefreshProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Header.Get("Authorization"))
+		cacheRefreshReply(w, "max_tokens")
+	})
+	writeProviderOrder(t, p, `{"claude":["claude-2","claude"]}`, p.now())
+	req.Refresh = false
+	p.setCacheTTL("5m")
+	resp, err := p.Complete(contractContext(t), req)
+	if err != nil || !reflect.DeepEqual([]string{resp.Account, resp.Effort, resp.ServiceTier, resp.CacheTTL}, []string{"claude-2", "low", "default", "5m"}) {
+		t.Fatal(resp, err)
+	}
+	before := readFileString(t, p.statePath)
+	writeProviderOrder(t, p, `{"claude":["claude","claude-2"]}`, p.now().Add(time.Second))
+	p.setCacheTTL("1h")
+	req.Refresh = true
+	req.Items = append(req.Items, codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"reasoning","id":"rs_codex","encrypted_content":"private"}`)})
+	resp, err = p.Complete(contractContext(t), req)
+	if err != nil || !reflect.DeepEqual([]any{resp.Account, resp.Model, resp.Effort, resp.ServiceTier, resp.CacheTTL, resp.Refresh, len(resp.Tried)}, []any{"claude-2", req.Model, req.Effort, req.ServiceTier, req.CacheTTL, true, 0}) {
+		t.Fatal(resp, err)
+	}
+	if len(calls) != 2 || calls[0] != calls[1] || len(*sent) != 2 {
+		t.Fatal("refresh did not use the last account", calls, *sent)
+	}
+	got := (*sent)[1]
+	if !reflect.DeepEqual([]any{got.Model, got.Effort, got.ServiceTier, got.CacheTTL, len(got.Items)}, []any{req.Model, req.Effort, req.ServiceTier, "5m", len(req.Items) - 1}) {
+		t.Fatal("refresh changed request values or skipped reasoning filtering", got)
+	}
+	if readFileString(t, p.statePath) != before {
+		t.Fatal("refresh changed the saved account record")
+	}
+}
+
+func caseRefreshSkipped(t *testing.T) {
+	for _, name := range []string{"missing", "rejected", "exhausted", "provider", "model", "quota", "non-Claude"} {
+		t.Run(name, func(t *testing.T) {
+			p, req, sent := cacheRefreshProvider(t, func(w http.ResponseWriter, r *http.Request) { t.Error("skipped refresh reached HTTP") })
+			p.state.CacheKeys[req.CacheKey] = accountCache{Account: "claude-2", Model: req.Model, At: p.now()}
+			switch name {
+			case "missing":
+				delete(p.state.CacheKeys, req.CacheKey)
+			case "rejected", "exhausted":
+				p.state.Accounts["claude-2"] = accountState{State: name}
+			case "provider":
+				p.state.CacheKeys[req.CacheKey] = accountCache{Account: "codex", Model: req.Model}
+			case "model":
+				req.Model = "different"
+			case "quota":
+				p.quotas["claude-2"] = codex.Quota{Windows: []codex.QuotaWindow{{Label: "5h", UsedPercent: 100, ResetsAt: p.now().Add(time.Hour)}}}
+			case "non-Claude":
+				req.Provider = "codex"
+				p.state.CacheKeys[req.CacheKey] = accountCache{Account: "codex", Model: req.Model}
+			}
+			p.saveAccountState()
+			before := readFileString(t, p.statePath)
+			resp, err := p.Complete(contractContext(t), req)
+			if !errors.Is(err, codex.ErrRefreshSkipped) || len(*sent) != 0 || len(resp.Tried) != 0 || readFileString(t, p.statePath) != before {
+				t.Fatal(resp, err, *sent)
+			}
+		})
+	}
+}
+
+func caseRefreshOutcomes(t *testing.T) {
+	for _, name := range []string{"success", "failed", "unsupported", "quota"} {
+		wantError := name != "success" && name != "failed"
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			p, req, _ := cacheRefreshProvider(t, func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if r.URL.Path != "/model" {
+					t.Error("refresh queried quota or tokens", r.URL.Path)
+				}
+				w.Header().Set("anthropic-ratelimit-unified-5h-utilization", "0.42")
+				w.Header().Set("anthropic-ratelimit-unified-5h-reset", "1893459600")
+				switch name {
+				case "unsupported":
+					w.WriteHeader(400)
+					fmt.Fprint(w, `{"error":{"message":"model is not supported"}}`)
+				case "quota":
+					w.Header().Set("anthropic-ratelimit-unified-5h-utilization", "1")
+					w.WriteHeader(429)
+					fmt.Fprint(w, `{"error":{"type":"rate_limit_error","message":"usage limit"}}`)
+				case "failed":
+					cacheRefreshReply(w, "refusal")
+				default:
+					cacheRefreshReply(w, "max_tokens")
+				}
+			})
+			_, s := projectStore(t)
+			p.useStore(contractContext(t), s)
+			p.state.CacheKeys[req.CacheKey] = accountCache{Account: "claude-2", Model: req.Model, Accounts: map[string]string{}, At: p.now()}
+			req.Items = append(req.Items, codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"thinking","thinking":"thought","signature":"signed"}`)})
+			p.state.Accounts["claude"] = accountState{State: "active"}
+			p.saveAccountState()
+			before := readFileString(t, p.statePath)
+			resp, err := p.Complete(contractContext(t), req)
+			if (err != nil) != wantError || name == "failed" && resp.Status != "failed" {
+				t.Fatal(resp, err)
+			}
+			if calls != 1 || len(resp.Tried) != 0 || readFileString(t, p.statePath) != before || p.state.Accounts["claude-2"].State != "" {
+				t.Fatal("refresh changed account selection or state", calls, resp, p.state)
+			}
+			if name == "unsupported" {
+				return
+			}
+			rows, readErr := s.Quotas(contractContext(t))
+			want := 42.0
+			if name == "quota" {
+				want = 100
+			}
+			if readErr != nil || len(rows) != 1 || rows[0].Provider != "claude-2" || len(rows[0].Windows) != 1 || rows[0].Windows[0].UsedPercent != want {
+				t.Fatal("refresh quota headers were not saved", rows, readErr)
+			}
+		})
+	}
 }
 
 func TestCLICommands(t *testing.T) {
@@ -119,6 +271,7 @@ func TestConsoleAccounts(t *testing.T) {
 	t.Run("ProviderKeys", caseProviderKeys)
 	t.Run("ProviderKeyRejections", caseProviderKeyRejections)
 	t.Run("ConsoleSettingsListsAccounts", caseConsoleSettingsListsAccounts)
+	t.Run("HivePortalSessionTracked", caseHivePortalSessionTracked)
 	t.Run("ConsoleProviderDisconnectAccount", caseConsoleProviderDisconnectAccount)
 }
 
@@ -187,6 +340,51 @@ func TestConsoleLog(t *testing.T) {
 	t.Run("ConsoleLogSummaries", caseConsoleLogSummaries)
 	t.Run("ConsoleLogEventDetail", caseConsoleLogEventDetail)
 	t.Run("ConsoleLogFoldsMergedGate", caseConsoleLogFoldsMergedGate)
+	t.Run("RefreshProjection", caseConsoleRefreshProjection)
+}
+
+func caseConsoleRefreshProjection(t *testing.T) {
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	id := seedRun(t, s, "implement", 1)
+	ctx := contractContext(t)
+	for _, tc := range []struct{ kind, payload string }{
+		{"model_request", `{"Refresh":true,"Model":"m","Keep":3,"Append":[]}`},
+		{"model_response", `{"Refresh":true,"Provider":"claude","Model":"m","Account":"claude","Usage":{"Input":100,"CachedInput":99,"Output":1},"Items":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"discarded"}]}]}`},
+	} {
+		if err := s.AppendEvent(ctx, id, tc.kind, tc.payload, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	projected, err := s.ScreenEvents(ctx, 0)
+	if err != nil || len(projected) != 2 {
+		t.Fatal(projected, err)
+	}
+	for _, event := range projected {
+		row := consoleLogEvent(event)
+		wantText := ""
+		if event.Kind == "model_request" {
+			wantText = "캐시 갱신"
+		}
+		if !reflect.DeepEqual([]any{row["refresh"], row["label"], row["text"]}, []any{true, "캐시 갱신", wantText}) {
+			t.Fatal("screen projection lost Refresh", row)
+		}
+	}
+	var runs []struct{ Events []consoleRow }
+	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/g/t")), &runs); err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 1 || len(runs[0].Events) != 2 {
+		t.Fatal(runs)
+	}
+	for _, event := range runs[0].Events {
+		if event["refresh"] != true || event["label"] != "캐시 갱신" {
+			t.Fatal("log API lost Refresh", event)
+		}
+	}
+	if got := runs[0].Events[1]; !reflect.DeepEqual([]any{got["text"], got["usage"], got["usage_title"]}, []any{"", "100 · 출력 1", "입력 100 · 캐시 읽기 99 · 출력 1"}) {
+		t.Fatal("refresh response should show only usage", got)
+	}
 }
 
 func TestConsoleMCP(t *testing.T) {
@@ -217,6 +415,32 @@ func TestConsoleScreen(t *testing.T) {
 	t.Run("ScreenRowsOnlyChanged", caseScreenRowsOnlyChanged)
 	t.Run("ScreenBaseFirst", caseScreenBaseFirst)
 	t.Run("ScreenRemovedKeys", caseScreenRemovedKeys)
+	t.Run("ScreenSharedProviderAccounts", caseScreenSharedProviderAccounts)
+}
+
+func caseScreenSharedProviderAccounts(t *testing.T) {
+	dir, s := projectStore(t)
+	shared := t.TempDir()
+	writeTestFile(t, filepath.Join(shared, "theora.json"), `{}`)
+	writeTestFile(t, filepath.Join(shared, "codex-auth.json"), `{"access_token":"shared-token","refresh_token":"shared-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
+	writeTestFile(t, projectConfigPath(dir), sharedOwnSettings(t, shared))
+	if _, err := os.Lstat(filepath.Join(dir, ".theora", "config", "codex-auth.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the fixture wrote the project's own account", err)
+	}
+	data, err := consoleSnapshot(context.Background(), s, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connected := map[string]bool{}
+	for _, row := range data.Providers {
+		connected[row["id"].(string)] = row["connected"].(bool)
+	}
+	if !connected["codex"] {
+		t.Fatal("the shared account did not mark the provider connected", data.Providers)
+	}
+	if connected["claude"] || connected["xai"] {
+		t.Fatal("a provider with no account was marked connected", data.Providers)
+	}
 }
 
 func TestConsoleSettings(t *testing.T) {
@@ -224,6 +448,115 @@ func TestConsoleSettings(t *testing.T) {
 	t.Run("ConsoleRolesSaveAndConflict", caseConsoleRolesSaveAndConflict)
 	t.Run("SaveLimitsKeepsOtherKeys", caseSaveLimitsKeepsOtherKeys)
 	t.Run("ConsoleCacheSettings", caseConsoleCacheSettings)
+	t.Run("ConsoleSharedSettingsWrite", caseConsoleSharedSettingsWrite)
+}
+
+func caseConsoleSharedSettingsWrite(t *testing.T) {
+	t.Parallel()
+	dir, _, c, h := writeConsole(t)
+	shared := t.TempDir()
+	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"limits":{"max_attempts":7},"cache":{"claude_ttl":"5m"}}`)
+	writeTestFile(t, projectConfigPath(dir), sharedOwnSettings(t, shared))
+	ownBefore := readFileString(t, projectConfigPath(dir))
+	c.wakeEngine = func(project, address string) {
+		if project != c.home {
+			t.Error("wake went to another project", project)
+		}
+	}
+	settings, err := consoleSettings(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sharedBytes, err := os.ReadFile(filepath.Join(shared, "theora.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings["revision"] != fmt.Sprintf("%x", sha256.Sum256(sharedBytes)) || settings["limits"].(consoleRow)["max_parallel_tasks"] != 2 {
+		t.Fatal(settings)
+	}
+	for _, save := range []struct{ path, body string }{
+		{"/settings/limits", `{"max_parallel_tasks":4}`},
+		{"/settings/cache", `{"claude_ttl":"1h"}`},
+	} {
+		if r := consolePost(h, save.path, save.body); r.Code != 200 {
+			t.Fatal(save.path, r.Code, r.Body)
+		}
+	}
+	cfg, err := config.Load(projectConfigPath(dir))
+	if err != nil || cfg.Limits.MaxParallelTasks != 4 || cfg.Cache.ClaudeTTL != "1h" || cfg.Limits.MaxAttempts != 7 {
+		t.Fatal("shared file did not take the saves", cfg, err)
+	}
+	if readFileString(t, projectConfigPath(dir)) != ownBefore {
+		t.Fatal("the console project's own file changed")
+	}
+}
+
+func sharedOwnSettings(t *testing.T, shared string) string {
+	data, err := json.Marshal(map[string]any{"project": map[string]string{
+		"branch":           "main",
+		"role_contracts":   config.DefaultRoles(shared),
+		"harness_contract": config.DefaultHarness(),
+		"settings":         shared,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func caseProjectAddSharedSettings(t *testing.T) {
+	projectHome(t)
+	shared := t.TempDir()
+	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"limits":{"max_attempts":7}}`)
+	owner := t.TempDir()
+	writeTestFile(t, projectConfigPath(owner), sharedOwnSettings(t, shared))
+
+	sharedDir, out := addFrom(t, owner)
+	checkSharedAddSettings(t, sharedDir, shared, out)
+
+	// A cwd that holds no settings is not a Theora project.
+	plain, out := addFrom(t, t.TempDir())
+	whole, err := config.Load(projectConfigPath(plain))
+	if err != nil || whole.Project.Settings != "" || whole.Limits.MaxParallelTasks == 0 || whole.Roles.Implementer.Provider == "" {
+		t.Fatal("basic add lost the default settings", whole, err)
+	}
+	if strings.Contains(readFileString(t, projectConfigPath(plain)), `"settings"`) {
+		t.Fatal("basic add wrote the shared-settings key", out)
+	}
+	checkProjectDatabase(t, sharedDir)
+	checkProjectDatabase(t, plain)
+	if registry, err := projectRegistryRead(); err != nil || len(registry.Projects) != 2 {
+		t.Fatal(registry, err)
+	}
+}
+
+func checkSharedAddSettings(t *testing.T, dir, shared, out string) {
+	own := readFileString(t, projectConfigPath(dir))
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(own), &fields); err != nil {
+		t.Fatal(err, own, out)
+	}
+	if len(fields) != 1 || fields["project"] == nil {
+		t.Fatal("shared add did not write project alone", own)
+	}
+	cfg, err := config.Load(projectConfigPath(dir))
+	if err != nil || cfg.Project.Settings != shared || cfg.Project.Branch != "main" {
+		t.Fatal(cfg, err)
+	}
+	if len(cfg.Unknown) != 0 || cfg.Limits.MaxAttempts != 7 {
+		t.Fatal("shared settings were not read", cfg)
+	}
+}
+
+func addFrom(t *testing.T, cwd string) (string, string) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
+	var out bytes.Buffer
+	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, cwd, &out, projectStubInspect(t, dir, &projectStub{}), stalledClone())
+	if code != 0 || err != nil {
+		t.Fatal(code, err, out.String())
+	}
+	return dir, out.String()
 }
 
 func TestEngineParent(t *testing.T) {
@@ -235,8 +568,6 @@ func TestEngineParent(t *testing.T) {
 	t.Run("RunHarnessFile", caseRunHarnessFile)
 }
 
-// A selected Theora harness that is not a readable regular file stops the run;
-// the log reports which file the selected source uses.
 func caseRunHarnessFile(t *testing.T) {
 	project := t.TempDir()
 	contracts := filepath.Join(t.TempDir(), "roles")
@@ -258,8 +589,7 @@ func caseRunHarnessFile(t *testing.T) {
 		wantFile      string
 	}{
 		{"missing file", missing, "", errRunHarnessUnreadable, missing, "", "", ""},
-		// The mode comes from os.Stat: opening a non-regular path first would
-		// either wait for a writer (a FIFO) or report the open error instead.
+		// The mode comes from os.Stat: opening a non-regular path first would wait on a FIFO or report the open error.
 		{"directory", directory, "", errRunHarnessUnreadable, directory, "not a regular file", "", ""},
 		{"readable file", readable, "", nil, "", "", "theora", readable},
 		{"project file wins", missing, "# project harness\n", nil, "", "", "project", projectHarness},
@@ -334,6 +664,7 @@ func TestHTTPBoundary(t *testing.T) {
 	t.Run("ConsoleRoutesAndHeaders", caseConsoleRoutesAndHeaders)
 	t.Run("ConsoleWritesRejectForeignOrigin", caseConsoleWritesRejectForeignOrigin)
 	t.Run("ConsoleWriteSourceBoundary", caseConsoleWriteSourceBoundary)
+	t.Run("ConsoleInspectSite", caseConsoleInspectSite)
 }
 
 func TestJudgeSettings(t *testing.T) {
@@ -365,6 +696,7 @@ func TestQuotaRefresh(t *testing.T) {
 	t.Run("CoralKeyQuota", caseCoralKeyQuota)
 	t.Run("QuotaPerAccount", caseQuotaPerAccount)
 	t.Run("QuotaSkipsAccountDeletedDuringRefresh", caseQuotaSkipsAccountDeletedDuringRefresh)
+	t.Run("HivePortalPoll", caseHivePortalPoll)
 }
 
 func TestRetroControls(t *testing.T) {
@@ -374,9 +706,6 @@ func TestRetroControls(t *testing.T) {
 	t.Run("RetroMetricsDuplicates", caseRetroMetricsDuplicates)
 }
 
-// caseRetroMetricsDuplicates reads both tree metrics from the current project
-// tree; they appear in the table and the JSON, do not follow --since, and are
-// zero (but present) on a tree without Go files.
 func caseRetroMetricsDuplicates(t *testing.T) {
 	dir, _ := projectStore(t)
 	want := map[string]string{"dup_groups": "0.00", "dup_lines": "0.00"}
@@ -425,9 +754,9 @@ func TestSettingsReload(t *testing.T) {
 	t.Run("SettingsReloadInvalidJSON", caseSettingsReloadInvalidJSON)
 	t.Run("SettingsReloadSingleRead", caseSettingsReloadSingleRead)
 	t.Run("SettingsReloadCacheTTL", caseSettingsReloadCacheTTL)
+	t.Run("SettingsReloadSharedFile", caseSettingsReloadSharedFile)
 }
 
-// A reload publishes the file's Claude cache time and a rejected file publishes none.
 func caseSettingsReloadCacheTTL(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
 	writeTestFile(t, path, `{"cache":{"claude_ttl":"5m"}}`)
@@ -489,6 +818,7 @@ func TestTelegramConversation(t *testing.T) {
 	t.Run("TelegramReplyAnswersTask", caseTelegramReplyAnswersTask)
 	t.Run("TelegramFreeTextCreatesBriefing", caseTelegramFreeTextCreatesBriefing)
 	t.Run("TelegramAssistantCards", caseTelegramAssistantCards)
+	t.Run("TelegramAssistantSharedSettings", caseTelegramAssistantSharedSettings)
 }
 
 func TestTelegramNotices(t *testing.T) {
@@ -548,5 +878,45 @@ func caseStreamProjection(t *testing.T) {
 	}
 	if !reflect.DeepEqual(texts, []string{"first", "second"}) || items[0].Op != "end" || cursor != items[1].Seq {
 		t.Fatal(items, cursor)
+	}
+}
+
+// An "always" reply must land where every turn's config.Load reads it, not in the project's own file.
+func caseTelegramAssistantSharedSettings(t *testing.T) {
+	b, s, api := newTelegramTest(t)
+	shared := t.TempDir()
+	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"assistant":{"mode":"sandbox","rules":[],"detect_threshold":0.8}}`)
+	writeTestFile(t, projectConfigPath(b.project), sharedOwnSettings(t, shared))
+	ownBefore := readFileString(t, projectConfigPath(b.project))
+	telegramBind(t, b, s)
+	ctx, at := context.Background(), time.Now()
+	chat, _, run := assistantConsoleAsk(t, s, at)
+	if room, _, err := s.DesignChat(ctx, chat); err != nil || room.Kind != "" {
+		t.Fatal(room, err)
+	}
+	designOK(t, b.notify(ctx, s))
+	if len(api.sends) == 0 {
+		t.Fatal(api.sends)
+	}
+	card := api.sends[0]["text"].(string)
+	if !strings.Contains(card, "항상") {
+		t.Fatal(card)
+	}
+	b.accept(ctx, s, b.session, telegramUpdate{Message: &telegramMessage{ID: 10, Chat: telegramChat{ID: 42}, Text: "항상", Reply: &telegramMessage{ID: 1, Text: card}}})
+	if decision, err := s.AssistantDecision(ctx, run, 1); err != nil || decision != "always" {
+		t.Fatal(decision, err, api.sends)
+	}
+	cfg, err := config.Load(projectConfigPath(b.project))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Assistant == nil || len(cfg.Assistant.Rules) != 1 || cfg.Assistant.Rules[0].Target[0] != "echo" {
+		t.Fatal("the rule did not reach the shared settings", cfg.Assistant)
+	}
+	if len(cfg.Unknown) != 0 {
+		t.Fatal("the rule landed on the own file and was dropped", cfg.Unknown)
+	}
+	if readFileString(t, projectConfigPath(b.project)) != ownBefore {
+		t.Fatal("the telegram reply rewrote the project's own settings")
 	}
 }

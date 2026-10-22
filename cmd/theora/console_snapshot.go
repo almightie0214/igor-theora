@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os/exec"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -19,26 +18,36 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-var consolePageHash, consoleStyleHash, consoleHashError = func() (string, string, error) {
-	var page []byte
-	var style string
-	err := fs.WalkDir(consoleFiles, "console", func(path string, entry fs.DirEntry, err error) error {
+var consolePageHash, consoleStyleHash, consoleHashError = consoleAssetHashes(consoleFiles)
+
+// Style fragments are in the console.css bundle, so they change only ui_style; other files are hashed by path and content into ui_page.
+func consoleAssetHashes(fsys fs.FS) (string, string, error) {
+	styleBytes, err := consoleAssetBytes(fsys, "console.css")
+	if err != nil {
+		return "", "", err
+	}
+	var page, style []byte
+	err = fs.WalkDir(fsys, "console", func(filePath string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
-		data, err := consoleFiles.ReadFile(path)
+		if strings.HasPrefix(filePath, "console/console.css.d/") {
+			style = append(style, filePath...)
+			return nil
+		}
+		data, err := fs.ReadFile(fsys, filePath)
 		if err != nil {
 			return err
 		}
-		if path == "console/console.css" {
-			style = fmt.Sprintf("%x", sha256.Sum256(data))
-		} else {
-			page = append(append(page, path...), data...)
-		}
+		page = append(append(page, filePath...), data...)
 		return nil
 	})
-	return fmt.Sprintf("%x", sha256.Sum256(page)), style, err
-}()
+	if err != nil {
+		return "", "", err
+	}
+	style = append(style, styleBytes...)
+	return fmt.Sprintf("%x", sha256.Sum256(page)), fmt.Sprintf("%x", sha256.Sum256(style)), nil
+}
 
 type consoleRow map[string]any
 
@@ -53,21 +62,20 @@ type consoleData struct {
 	Tasks      []consoleRow   `json:"tasks"`
 	GraphTasks []consoleRow   `json:"graph_tasks"`
 	Inbox      []consoleRow   `json:"inbox"`
-	// Judge is the sidebar Jev line; null when judge is neither configured nor used.
-	Judge consoleRow `json:"judge"`
-	// dismissed holds hidden inbox keys; not part of the JSON.
+	// Sidebar Jev line; null when judge is neither configured nor used.
+	Judge     consoleRow `json:"judge"`
 	dismissed []string
 	allTasks  []consoleRow // Full rows for SSE, before board filtering.
 }
 
 func consoleSnapshot(ctx context.Context, s *store.Store, project string) (consoleData, error) {
 	d := consoleData{Counts: map[string]int{"blocked": 0, "running": 0, "ready": 0, "pending": 0, "done": 0}, Goals: []consoleRow{}, Tasks: []consoleRow{}, GraphTasks: []consoleRow{}, Inbox: []consoleRow{}}
-	// connected hides a provider with no saved account from group lists; the add dialog still offers it.
-	dir := filepath.Join(project, ".theora", "config")
+	// connected hides a provider with no saved account from group lists; the add dialog still offers it. Shared settings mean shared accounts.
+	dir := settingsDir(project)
 	for _, p := range codex.Providers {
 		d.Providers = append(d.Providers, consoleRow{"id": p.ID, "name": p.Name, "login": p.Login, "key": p.Key, "connected": len(accountFiles(dir, p.ID)) > 0})
 	}
-	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
+	cfg, err := config.Load(projectConfigPath(project))
 	if err != nil {
 		return d, err
 	}
@@ -187,8 +195,7 @@ func consoleRunControl(ctx context.Context, s *store.Store, rows []consoleRow, t
 	return row, nil
 }
 
-// consoleGraphSources selects direct sources, including same-Goal search context.
-// Filtering the full list retains the same Goal and Task order as tasks.
+// Filtering the full list keeps Goal and Task order; wanted rows include same-Goal sources not already present.
 func consoleGraphSources(tasks, graphTasks, all []consoleRow) []consoleRow {
 	present, wanted := map[string]bool{}, map[string]bool{}
 	for _, row := range tasks {
@@ -217,8 +224,7 @@ func consoleGraphSources(tasks, graphTasks, all []consoleRow) []consoleRow {
 	return rows
 }
 
-// consoleDepths memoizes depths after fixing every cycle member at zero.
-// Rows outside a damaged cycle still use its depth as a source.
+// Cycle members are fixed at zero so rows outside a damaged cycle still use that depth as a source.
 func consoleDepths(tasks, graphTasks []consoleRow) {
 	rows := map[string]consoleRow{}
 	for _, row := range append(append([]consoleRow{}, tasks...), graphTasks...) {
@@ -257,8 +263,7 @@ func consoleDepths(tasks, graphTasks []consoleRow) {
 	}
 }
 
-// consoleCycleRows uses strongly connected components so overlapping cycles
-// are classified together, independently of map or dependency traversal order.
+// Overlapping cycles are one component, independent of map or traversal order.
 func consoleCycleRows(before map[string][]string) map[string]bool {
 	indices, low := map[string]int{}, map[string]int{}
 	stacked, cyclic := map[string]bool{}, map[string]bool{}
@@ -320,18 +325,12 @@ func consoleMaestroInbox(ctx context.Context, s *store.Store, d *consoleData, no
 }
 
 func consoleMaestroNotice(ctx context.Context, s *store.Store, d *consoleData, n store.MaestroNotice, closed map[string]bool) error {
-	if closed[n.Task.GoalID] || n.Action != "escalate" && n.Action != "answer" && !n.Limit {
+	if closed[n.Task.GoalID] || n.Action != "escalate" && !n.Limit {
 		return nil
 	}
 	task, err := s.Task(ctx, n.Task)
 	if err != nil {
 		return err
-	}
-	if n.Action == "answer" && task.Status != graph.Done {
-		d.Inbox = append(d.Inbox, consoleDecisionRow(n, task))
-	}
-	if n.Action == "answer" && !n.Limit {
-		return nil
 	}
 	handed, err := engine.TaskHandedOver(ctx, s, task)
 	if err != nil || !handed {
@@ -339,10 +338,6 @@ func consoleMaestroNotice(ctx context.Context, s *store.Store, d *consoleData, n
 	}
 	d.Inbox = append(d.Inbox, consoleMaestroRow(n, task))
 	return nil
-}
-
-func consoleDecisionRow(n store.MaestroNotice, task graph.Task) consoleRow {
-	return consoleRow{"kind": "decision", "goal": n.Task.GoalID, "task": n.Task.ID, "seq": task.Seq, "task_title": task.Title, "title": "🧭 Maestro 결정", "text": strings.SplitN(n.Text, "\n", 2)[0], "at": n.At, "url": "", "run": n.RunID}
 }
 
 func consoleMaestroRow(n store.MaestroNotice, task graph.Task) consoleRow {

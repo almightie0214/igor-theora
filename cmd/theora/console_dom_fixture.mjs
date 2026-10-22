@@ -1,0 +1,228 @@
+// Interactions only; this fixture does not check browser layout.
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+import {createRequire} from 'node:module';
+globalThis.ELK=createRequire(import.meta.url)('./console/elk.bundled.js');
+const read=name=>readFile(new URL(name,import.meta.url),'utf8');
+const dataURL=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
+const graph=dataURL(await read('console/graph.js'));
+const table=dataURL(await read('console/table.js')),T=await import(table);
+const views=dataURL((await read('console/views.js')).replace("'./graph.js'",JSON.stringify(graph)).replace("'./table.js'",JSON.stringify(table)));
+const E=await import(dataURL(await read('console/execution.js')));
+const shipped=await import(views), graphWork=new Set();
+const V={...shipped,boardGraph:(...args)=>{
+ const promise=shipped.boardGraph(...args);graphWork.add(promise);
+ promise.then(()=>graphWork.delete(promise),()=>graphWork.delete(promise));return promise;
+}};
+const {goalLink}=await import(dataURL((await read('console/design.js')).replace("'/static/views.js'",JSON.stringify(views))+'\nexport {goalLink};'));
+const code=(await read('console/console.js')).replace(/^import .*;\r?\n/gm,'');
+const themeCode=(await read('console/theme.js')).replace(/^import .*;\r?\n/gm,'').replace(/export /g,'');
+const html=await read('console/index.html');
+const attrName=name=>name.replace(/-([a-z])/g,(_,c)=>c.toUpperCase());
+// A browser drops focus from a node it removes; hold that document before the const below exists.
+let focusedDocument=null;
+class Element {
+ constructor(tag='div'){this.tag=tag;this.style={setProperty(k,v){this[k]=v;},getPropertyValue(k){return this[k]||'';},removeProperty(k){delete this[k];}};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.value='';this.selectionStart=0;this.selectionEnd=0;this.scrollTop=0;this.scrollHeight=0;this.clientHeight=100;this.clientWidth=1168;this._text='';this._html='';this.handlers={};}
+ get id(){return this.attrs.id||'';} set id(x){this.attrs.id=x;}
+ get tagName(){return this.tag.toUpperCase();}
+ get className(){return this.attrs.class||'';} set className(x){this.attrs.class=x;}
+ get classList(){return {contains:c=>this.className.split(' ').includes(c),add:c=>this.classList.toggle(c,true),remove:c=>this.classList.toggle(c,false),toggle:(c,on)=>{const set=new Set(this.className.split(' ').filter(Boolean));on??=!set.has(c);on?set.add(c):set.delete(c);this.className=[...set].join(' ');return on;}};}
+ setAttribute(k,v){this.attrs[k]=String(v);if(k.startsWith('data-'))this.dataset[attrName(k.slice(5))]=String(v);if(k==='hidden')this.hidden=true;if(k==='value')this.value=v;}
+ getAttribute(k){return k.startsWith('data-')?this.dataset[attrName(k.slice(5))]??null:this.attrs[k]??null;} hasAttribute(k){return this.getAttribute(k)!==null;}
+ removeAttribute(k){delete this.attrs[k];if(k.startsWith('data-'))delete this.dataset[attrName(k.slice(5))];}
+ cloneNode(deep=false){const n=new Element(this.tag);for(const [k,v] of Object.entries(this.attrs))n.setAttribute(k,v);n._text=this._text;if(deep)n.append(...this.children.map(c=>c.cloneNode(true)));return n;}
+ append(...nodes){for(const n of nodes){n.remove();n.parent=this;this.children.push(n);}}
+ insertBefore(n,next){if(!next){this.append(n);return n;}n.remove();this.children.splice(this.children.indexOf(next),0,n);n.parent=this;return n;}
+ before(n){n.remove();const p=this.parent;p.children.splice(p.children.indexOf(this),0,n);n.parent=p;}
+ remove(){if(focusedDocument?.activeElement&&this.contains(focusedDocument.activeElement)){focusedDocument.activeElement=focusedDocument.body;focusedDocument.drops=(focusedDocument.drops||0)+1;}if(this.parent)this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;}
+ replaceChildren(...nodes){for(const n of this.children)n.parent=null;this.children=[];this._html='';this._text='';this.append(...nodes);}
+ set innerHTML(text){this.replaceChildren();this._html=text;parse(text,this);}
+ get innerHTML(){return this._html||this._text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')+this.children.map(n=>'<'+n.tag+Object.entries(n.attrs).map(([k,v])=>' '+k+'="'+v.replaceAll('&','&amp;').replaceAll('"','&quot;')+'"').join('')+'>'+n.innerHTML+'</'+n.tag+'>').join('');}
+ set textContent(text){this.replaceChildren();this._text=String(text);}
+ get textContent(){return this._text+this.children.map(n=>n.textContent).join('');}
+ get href(){return new URL(this.attrs.href||'',location.href).href;} set href(x){this.attrs.href=x;}
+ getBoundingClientRect(){return this.bounds||{bottom:60};}
+ get firstChild(){return this.children[0];}
+  get parentElement(){return this.parent;}
+  get ownerDocument(){return document;}
+  get isConnected(){return this===body||!!this.parent?.isConnected;}
+  get nextElementSibling(){return this.parent?.children[this.parent.children.indexOf(this)+1];}
+ contains(el){return el===this||this.children.some(n=>n.contains(el));}
+ dispatchEvent(event){for(const fn of this.handlers[event.type]||[])fn(event);return !event.defaultPrevented;}
+ showModal(){this.open=true;this.setAttribute('open','');for(const fn of this.handlers.toggle||[])fn({newState:'open'});}
+ close(value=''){this.open=false;this.returnValue=value;this.removeAttribute('open');for(const fn of this.handlers.close||[])fn();}
+ matches(selector){if(selector===':popover-open')return !!this.popoverOpen;return selector.split(',').some(s=>match(this,s.trim()));}
+ showPopover(){this.popoverOpen=true;for(const fn of this.handlers.toggle||[])fn({newState:'open'});}
+ hidePopover(){this.popoverOpen=false;for(const fn of this.handlers.toggle||[])fn({newState:'closed'});}
+ togglePopover(){if(this.popoverOpen)this.hidePopover();else this.showPopover();}
+ closest(selector){return this.matches(selector)?this:this.parent?.closest(selector)||null;}
+ querySelectorAll(selector){if(selector.startsWith(':scope>'))return this.children.filter(n=>n.matches(selector.slice(7)));const all=[];const walk=n=>{for(const c of n.children){if(c.matches(selector))all.push(c);walk(c);}};walk(this);return all;}
+ querySelector(selector){return this.querySelectorAll(selector)[0]||null;}
+ addEventListener(type,fn){(this.handlers[type]??=[]).push(fn);}
+ focus(options){document.activeElement=this;this.focusOptions=options;} scrollIntoView(options){this.scrollOptions=options;}
+ click(){const event={target:this,button:0,preventDefault(){}};this.onclick?.(event);for(let n=this;n;n=n.parent)for(const fn of n.handlers.click||[])fn(event);dispatch('click',event);}
+ get innerText(){return this.textContent;}
+}
+function match(node,s){
+ const parts=s.match(/(?:\[[^\]]*\]|[^\s\[])+/g)||[];if(parts.length>1){const last=parts.pop();return match(node,last)&&!!node.parent?.closest(parts.join(' '));}
+ const tag=s.match(/^[a-z][a-z0-9-]*/);if(tag&&node.tag!==tag[0])return false;
+ for(const [,id] of s.matchAll(/#([\w-]+)/g))if(node.id!==id)return false;
+ for(const [,cls] of s.matchAll(/\.([\w-]+)/g))if(!node.classList.contains(cls))return false;
+ for(const [,key,value] of s.matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g))if(!node.hasAttribute(key)||(value!==undefined&&node.getAttribute(key)!==value))return false;
+ return true;
+}
+const decode=text=>text.replace(/&(amp|lt|gt|quot|#39);/g,(_,key)=>({amp:'&',lt:'<',gt:'>',quot:'"','#39':"'"}[key]));
+function parse(text,root){
+ const stack=[root];for(const token of text.matchAll(/<\/?([\w-]+)([^>]*)>|([^<]+)/g)){
+  if(token[3]){stack.at(-1)._text+=decode(token[3]);continue;}
+  if(token[0].startsWith('</')){if(stack.length>1)stack.pop();continue;}
+  const n=new Element(token[1]);for(const a of token[2].matchAll(/([\w-]+)(?:="([^"]*)")?/g))n.setAttribute(a[1],decode(a[2]??''));
+  stack.at(-1).append(n);if(!['input','img','meta','link','br','hr','col'].includes(n.tag)&&!token[0].endsWith('/>'))stack.push(n);
+ }
+}
+const head=new Element('head'),body=new Element('body');body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
+const handlers={},windowHandlers={};
+// Media queries and the visible viewport are inputs a test can change between boots.
+const mediaDefaults=new Map(),queries=new Map(),viewport={width:390,height:844,offsetTop:0,scale:1},viewportHandlers={};
+// A media query object keeps its identity so a test can flip it after boot and fire change.
+function mediaQuery(pattern) {
+ if(queries.has(pattern))return queries.get(pattern);
+ const query={matches:mediaDefaults.get(pattern)??false,listeners:[],addEventListener(type,fn){if(type==='change')this.listeners.push(fn);}};
+ queries.set(pattern,query);return query;
+}
+function mediaChange(pattern,matches) {
+ const query=mediaQuery(pattern);query.matches=matches;for(const fn of query.listeners)fn();
+}
+const visualViewport={addEventListener:(type,fn)=>viewportHandlers[type]=fn,get width(){return viewport.width;},get height(){return viewport.height;},get offsetTop(){return viewport.offsetTop;},get scale(){return viewport.scale;}};
+function viewportEvent(type) {viewportHandlers[type]?.();}
+const document={body,documentElement:new Element('html'),activeElement:null,getElementById:id=>body.querySelector('#'+id),querySelector:s=>head.querySelector(s)||body.querySelector(s),querySelectorAll:s=>[...head.querySelectorAll(s),...body.querySelectorAll(s)],createElement:tag=>new Element(tag),createTextNode:text=>{const n=new Element('text');n.textContent=text;return n;},addEventListener:(type,fn)=>(handlers[type]??=[]).push(fn)};
+document.defaultView={ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();}unobserve(node){delete node.resize;}}};
+focusedDocument=document;
+const $=document.getElementById;
+let location=new URL('http://fixture.invalid/tasks');
+const entries=[location.href];let position=0;
+const history={pushState(_a,_b,path){entries.splice(++position);entries.push(new URL(path,location).href);location=new URL(entries[position]);context.location=location;},replaceState(_a,_b,path){entries[position]=new URL(path,location).href;location=new URL(entries[position]);context.location=location;}};
+const counts=(ready=0,blocked=0,pending=0,running=0)=>({ready,blocked,pending,running,done:1});
+const projects=[{id:'A',name:'Alpha',path:'/isolated/A',current:true,counts:counts(1)},{id:'B',name:'Beta',path:'/isolated/B',current:false,counts:counts(0,1)}];
+const row=p=>({depth:0,project:p.id,project_name:p.name,goal:'g',id:'t',seq:1,goal_seq:1,goal_title:p.name+' Goal',title:p.name+' Task',status:p.current?'ready':'blocked',blocked_reason:p.current?'':'budget_exhausted: fixture',questions:['fixture question'],attempt:0,spec:'spec',before:[],after:[],touches:[],deps:[],links:[],runs:[],related:[],merged_commit:'',updated_at:'2026-10-15T12:00:00Z'});
+const rows=projects.map(row);
+const goals=projects.map(p=>({project:p.id,project_name:p.name,id:'g',seq:1,title:p.name+' Goal',status:'open',stopped:false,done:0,total:1,summary:'summary',tasks:[{...row(p),project:undefined}]}));
+const snapshot={project:{name:'Alpha',branch:'main',path:'/isolated/A'},engine:{state:'stopped',revision:'x',ui_revision:'x',ui_page:'page-a',ui_style:'style-a',restarts:0,last_exit:0},control:{mode:'stopped',scope:[],target:''},counts:counts(1),tasks:[{...rows[0],project:undefined}],graph_tasks:[],goals:[{...goals[0],project:undefined}],inbox:[]};
+const apiOverrides=new Map();
+let requests=[],writes=[],slow=null,partial=false,doneRows=null,executionControls={};
+const designDraws=[];
+function donePage(url) {
+ const q=url.searchParams.get('q')?.toLowerCase()||'',project=url.searchParams.get('project'),view=url.searchParams.get('view')||'goals',sort=url.searchParams.get('sort')||'completed',dir=url.searchParams.get('dir')||(['goal','task'].includes(sort)?'asc':'desc');
+ const stable=(a,b)=>a.project.localeCompare(b.project)||a.goal_seq-b.goal_seq||(a.seq||0)-(b.seq||0);
+ const compare=(a,b,grouped=false)=>{
+  let n=0;
+  if(sort==='goal')n=grouped?a.goal_seq-b.goal_seq:view==='tasks'?a.goal_seq-b.goal_seq||a.project.localeCompare(b.project)||a.seq-b.seq:a.seq-b.seq;
+  if(sort==='task')n=(grouped?a.goal_title:a.title).toLowerCase().localeCompare((grouped?b.goal_title:b.title).toLowerCase());
+  if(sort==='attempt')n=(grouped?a.attempts:a.attempt)-(grouped?b.attempts:b.attempt);
+  if(sort==='completed')n=Date.parse(grouped?a.completed_at:a.updated_at)-Date.parse(grouped?b.completed_at:b.updated_at);
+  return (dir==='asc'?n:-n)||stable(a,b);
+ };
+ const searched=doneRows.filter(t=>(!project||t.project===project)&&[t.project_name,t.goal,t.goal_title,t.id,t.title,t.spec].join(' ').toLowerCase().includes(q));
+ const goal_options=[];
+ for(const t of searched){const value=V.goalKey(t);let option=goal_options.find(o=>o.value===value);if(!option){option={value,label:t.project_name+' · '+V.goalLabel({seq:t.goal_seq,id:t.goal,title:t.goal_title},true),count:0};goal_options.push(option);}option.count++;}
+ const selected=url.searchParams.getAll('goal'),matched=searched.filter(t=>!selected.length||selected.includes(V.goalKey(t))).sort(compare);
+ const groups=[];
+ if(view==='goals')for(const t of matched){let g=groups.find(g=>g.project===t.project&&g.goal===t.goal);if(!g){g={project:t.project,project_name:t.project_name,goal:t.goal,goal_seq:t.goal_seq,goal_title:t.goal_title,closed:t.closed,count:0,attempts:0,completed_at:t.updated_at,rows:[]};groups.push(g);}g.rows.push(t);g.count++;g.attempts+=t.attempt;if(Date.parse(t.updated_at)>Date.parse(g.completed_at))g.completed_at=t.updated_at;}
+ groups.sort((a,b)=>compare(a,b,true));
+ const page=Number(url.searchParams.get('page')||1),items=view==='goals'?groups:matched;
+ return {projects,counts:counts(),view,rows:view==='tasks'?items.slice((page-1)*50,page*50):[],groups:view==='goals'?items.slice((page-1)*50,page*50):[],total:items.length,page,goal_options};
+}
+const response=data=>({ok:true,status:200,json:async()=>structuredClone(data),text:async()=>typeof data==='string'?data:JSON.stringify(data)});
+async function fetch(path,options={}){
+ const url=new URL(path,location);requests.push(url.pathname+url.search);
+ if(apiOverrides.has(url.pathname))return response(await apiOverrides.get(url.pathname));
+ if(options.method==='POST'){writes.push({url,options});return response({});}
+ if(url.pathname==='/api/snapshot')return response(snapshot);
+ if(url.pathname==='/api/quotas')return response([{key:'codex',provider:'codex',connected:false,rank:1,name:'fixture',windows:[]}]);
+ if(url.pathname==='/api/projects')return response({projects,execution:executionControls,partial,registry_error:partial?'fixture registry offline':''});
+ if(url.pathname==='/api/project-board'){
+  const project=url.searchParams.get('project'),q=url.searchParams.get('q')?.toLowerCase()||'';
+  const matched=rows.filter(t=>(!project||t.project===project)&&`${t.project_name} ${t.goal} ${t.goal_title} ${t.id} ${t.title} ${t.spec}`.toLowerCase().includes(q));
+  const tasks=matched.filter(t=>t.status!=='done');
+  const data={projects,execution:executionControls,counts:counts(tasks.filter(t=>t.status==='ready'&&!t.execution?.active).length,tasks.filter(t=>t.status==='blocked').length,tasks.filter(t=>t.status==='pending'&&!t.execution?.active).length,tasks.filter(t=>t.execution?.active||t.status==='running').length),tasks,goals:goals.filter(g=>(!project||g.project===project)&&(!q||matched.some(t=>V.goalKey(t)===V.goalKey(g)))),graph_sources:projects.filter(p=>!project||p.id===project).map(p=>({project:p.id,tasks:tasks.filter(t=>t.project===p.id),graph_tasks:matched.filter(t=>t.project===p.id&&t.status==='done')})),goal_tasks:matched,partial,registry_error:partial?'fixture registry offline':''};
+  const captured=structuredClone(data);
+  if(slow&&project===slow.project){const slot=slow;slow=null;await new Promise(resolve=>slot.release=resolve);}
+  return response(captured);
+ }
+ if(url.pathname==='/api/project-done'&&doneRows){const data=donePage(url);if(slow?.sort===url.searchParams.get('sort')){const slot=slow;slow=null;await new Promise(resolve=>slot.release=resolve);}return response(data);}
+ if(url.pathname==='/api/project-done')return response({projects,partial,registry_error:partial?'fixture registry offline':'',counts:counts(1,1),view:'tasks',groups:[],rows:rows.map(t=>({...t,status:'done'})),total:120,page:Number(url.searchParams.get('page')||1)});
+ if(url.pathname.startsWith('/api/task/'))return response((doneRows||rows).find(t=>t.project===url.searchParams.get('project')&&url.pathname.endsWith('/'+t.goal+'/'+t.id)));
+ if(url.pathname.startsWith('/api/goal/'))return response(goals.find(g=>g.project===url.searchParams.get('project')));
+ if(url.pathname.startsWith('/api/log/'))return response([]);
+ if(url.pathname.startsWith('/log/'))return response('raw '+url.searchParams.get('project'));
+ throw new Error('unexpected request '+url);
+}
+const storage=new Map();
+let context, eventStream;
+const timers=new Map();let timerID=0;
+function baseFor(id){const p=projects.find(p=>p.id===id);return {project:id,snapshot:{...(p.current?snapshot:{}),...(p.current?{project:{...snapshot.project,id}}:{}),tasks:rows.filter(t=>t.project===id),goal_tasks:rows.filter(t=>t.project===id),graph_tasks:[],goals:goals.filter(g=>g.project===id),execution:executionControls[id],counts:{...counts(rows.filter(t=>t.project===id&&t.status==='ready'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&t.status==='blocked').length,rows.filter(t=>t.project===id&&t.status==='pending'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&(t.execution?.active||t.status==='running')).length),done:id==='A'?1:0}}};}
+async function push(){
+ for(const p of projects)if(run('sourceViews.has('+JSON.stringify(p.id)+')')){
+  const next=baseFor(p.id).snapshot,old=JSON.parse(run('JSON.stringify(sourceViews.get('+JSON.stringify(p.id)+'))')),delta={project:p.id},removed={};
+  const key=t=>(t.goal||'')+'/'+t.id;
+  for(const [name,value] of Object.entries(next)){
+   if(name==='project')continue;
+   if(['tasks','goal_tasks','goals','graph_tasks'].includes(name)){
+    const changes=value.filter(t=>JSON.stringify(t)!==JSON.stringify((old[name]||[]).find(n=>key(n)===key(t))));
+    const gone=(old[name]||[]).filter(t=>!value.some(n=>key(n)===key(t)));
+    if(changes.length)delta[name]=changes;if(gone.length)removed[name]=gone;
+   }else if(JSON.stringify(value)!==JSON.stringify(old[name]))delta[name]=value;
+  }
+  if(Object.keys(removed).length)delta.removed=removed;
+  if(Object.keys(delta).length>1)await run('screenRows('+JSON.stringify(delta)+')');
+  if(run('screen')==='done')await run('readPanels({project:'+JSON.stringify(p.id)+',tables:["tasks"]})');
+ }await flush();
+}
+
+const interval=(fn,ms)=>{const id=++timerID;timers.set(id,{fn,ms});return id;};
+async function tick(){await push();if(run('screen')==='done')await run('readPanels({project:currentProject(),tables:["tasks"]})');await flush();}
+function boot(path,initialHTML=html,hidden=false) {
+ timers.clear();document.hidden=hidden;
+ head.innerHTML=initialHTML.slice(initialHTML.indexOf('<head>')+6,initialHTML.indexOf('</head>'));
+ body.innerHTML=initialHTML.slice(initialHTML.indexOf('<body>')+6,initialHTML.indexOf('</body>'));
+ for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];
+ // Each boot reads the media defaults afresh, so a test can set the phone width before it runs.
+ queries.clear();
+ location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
+ context=vm.createContext({AbortController,queueMicrotask,Event:class{constructor(type,init={}){this.type=type;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable)this.defaultPrevented=true;}},MutationObserver:class{observe(){}},ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}unobserve(node){delete node.resize;}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),V,T,E,D:{create:()=>({draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
+ document.documentElement=new Element('html');
+ context.Th=vm.runInContext('(function(){'+themeCode+';return {apply,customThemes,themeRules,settingsTheme,bind};})()',context);
+ vm.runInContext(code,context);
+}
+boot(location.href);
+const run=text=>vm.runInContext(text,context);
+const flush=async(waitGraph=true)=>{for(let i=0;i<8;i++){await new Promise(resolve=>setImmediate(resolve));if(waitGraph)await Promise.allSettled([...graphWork]);}};
+function dispatch(type,event){event.preventDefault??=()=>{};for(const fn of handlers[type]||[])fn(event);}
+async function move(path){await push();await run('navigate('+JSON.stringify(path)+')');await flush();}
+async function back(delta){position+=delta;location=new URL(entries[position]);context.location=location;await windowHandlers.popstate();}
+const boardRows=()=>document.querySelectorAll('#board tr[data-task]').map(row=>row.dataset.task);
+function filterBar(){
+ assert.equal($('goal-filter'),null);
+ const filters=$('filters'),wrap=$('content-wrap');
+ assert.equal(filters.hidden,false);assert.equal(filters,document.querySelector('header'));assert.equal(filters.parent,$('workspace'));
+ assert.equal(wrap.children[0],$('content'));assert.equal(document.querySelector('header').contains(filters),true);
+ assert.deepEqual(filters.children.map(n=>n.id),['toolbar-left','toolbar-right']);
+ assert.deepEqual($('toolbar-left').children.map(n=>n.id),['title','page-create','project-filter','page-tools','search','search-toggle']);
+}
+function check(project,ready,blocked){
+ assert.equal($('project-filter').value,project);assert.equal($('done-count').textContent,project==='B'?'0':'1');
+ assert.equal(document.querySelector('[data-count="pending"] strong').textContent,String(ready));assert.equal(document.querySelector('[data-count="blocked"] strong').textContent,String(blocked));
+ assert.deepEqual(document.querySelectorAll('#project-list a.active').map(a=>new URL(a.href).searchParams.get('project')),project?[project]:[]);
+ assert.equal($('title').textContent,'Task 보드');
+ const taskRows=document.querySelectorAll('#board tr[data-task]');assert.equal(taskRows.length,ready+blocked);
+}
+// No scenario runs on import: only the first boot, so an importer starts from a drawn board.
+await flush();
+const visibleKeys=()=>document.querySelectorAll('#content [data-task]').map(n=>n.dataset.task);
+function setDoneRows(value){doneRows=value;}
+function getDoneRows(){return doneRows;}
+function setSlow(value){slow=value;}
+function setPartial(value){partial=value;}
+function setExecutionControls(value){for(const key of Object.keys(executionControls))delete executionControls[key];Object.assign(executionControls,value);}
+export {boot,run,flush,move,dispatch,$,document,body,html,Element,response,counts,requests,rows,goals,projects,row,executionControls,setExecutionControls,baseFor,push,timers,V,apiOverrides,writes,storage,context,eventStream,snapshot,E,tick,designDraws,location,windowHandlers,mediaDefaults,mediaChange,viewport,viewportEvent,back,boardRows,filterBar,check,visibleKeys,setDoneRows,getDoneRows,setSlow,setPartial};

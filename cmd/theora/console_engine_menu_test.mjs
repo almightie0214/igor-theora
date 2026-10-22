@@ -1,6 +1,6 @@
-// Shipped console controller and views; API and native popover boundary isolated.
+// The API and native popover boundary are isolated.
 import assert from 'node:assert/strict';
-import {document,run,flush,move,V} from './console_project_route_test.mjs';
+import {document,run,flush,move,V} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id);
 await move('/tasks?view=status');
 assert.equal(document.querySelector('header a[href="/status"]'),null);
@@ -68,7 +68,6 @@ for(const tab of ['accounts','roles','execution','notify']){
  assert.deepEqual(root.querySelectorAll('.settings-nav a').map(n=>[n.getAttribute('href'),n.textContent]),[['/settings/accounts','Provider 계정'],['/settings/roles','Role·모델'],['/settings/execution','실행 설정'],['/settings/mcp','MCP'],['/settings/chat','대화'],['/settings/notify','알림'],['/settings/theme','테마']]);
  assert.equal(root.querySelector('.settings-nav .active').getAttribute('href'),'/settings/'+tab);
 }
-// Render all six roles, inherited labels and the optional-off choices.
 settings.roles_inherited={maestro:'implementer',briefer:'maestro'};
 root.innerHTML=V.settings(settings,'roles');
 assert.equal(root.querySelectorAll('[data-role]').length,6);assert.equal(root.querySelector('[data-role="babysitter"]'),null);
@@ -76,7 +75,6 @@ for(const [name,parent] of Object.entries(settings.roles_inherited))assert.equal
 assert.deepEqual(root.querySelectorAll('[data-table="roles"] tbody[data-role]').map(n=>n.dataset.role).slice(0,4),['implementer','reviewer','maestro','briefer']);
 for(const name of ['curator','retro']){const card=root.querySelector(`[data-role="${name}"]`);assert.equal(card.dataset.off,'true');assert.ok(card.querySelectorAll('[data-pick]').some(n=>n.dataset.pick===''&&n.textContent==='끄기'));}
 assert.equal(root.querySelector('[data-role="designer"]'),null);
-// A bigger role adds rows, not a column move: the six role groups keep their order.
 settings.roles.implementer=Array.from({length:8},()=>({provider:'codex',model:'sol',effort:'high'}));root.innerHTML=V.settings(settings,'roles');
 assert.deepEqual(root.querySelectorAll('[data-table="roles"] tbody[data-role]').map(n=>n.dataset.role),V.roleTableOrder);assert.equal(root.querySelector('[data-role="implementer"]').querySelectorAll('tr[data-role-row]').length,8);
 const attack=`<img onerror="bad()"> ' javascript:bad()`, decode=s=>s.replace(/&(?:lt|gt|quot|#39|amp);/g,x=>({'&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'",'&amp;':'&'}[x]));
@@ -103,7 +101,6 @@ run('menuFinish=false');original.click();await flush();
 assert.ok(run('state.enginePending'));assert.equal(original.disabled,true,'original button released before engine arrival');
 data.engine.state='running';await refresh();
 assert.equal(run('state.enginePending'),null);assert.equal(original.disabled,false,'original button not released on engine arrival');run('menuFinish=true');
-// Same files after a UI restart: a reconnect base closes the notice in place.
 run('events.handlers.ui()');
 await run('screenBase({sources:[{project:currentProject(),snapshot:JSON.parse(JSON.stringify(menuData))}]})');await refresh();
 assert.equal(run('menuReloads'),0);assert.equal($('toasts').querySelector('[data-toast-key="ui"]'),null);

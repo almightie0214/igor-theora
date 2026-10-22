@@ -1,9 +1,7 @@
-// Execute shipped controller and views in the shared isolated DOM/API fixture.
 import assert from 'node:assert/strict';
-import {document,run,flush,move,dispatch,boot,V,projects,writes,mediaDefaults,mediaChange,viewport,viewportEvent} from './console_project_route_test.mjs';
+import {document,run,flush,move,dispatch,boot,V,projects,writes,mediaDefaults,mediaChange,viewport,viewportEvent} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id);
 assert.ok(document.querySelector('#sidebar a[href="/design"]'),'sidebar design link');
-// The Goal row id is another escaped output path formerly pinned by Go text.
 const hostile='" onclick="bad()><img src=x>',panel=document.createElement('div');
 run('globalThis.chatTestGoal='+JSON.stringify(hostile));
 panel.innerHTML=run('V.projectPanel({project:{id:"A",name:"A"},engine:{state:"running"},goals:[{id:chatTestGoal,title:chatTestGoal,total:0,done:0}]})');
@@ -70,6 +68,7 @@ assert.equal($('page-summary').parent,$('toolbar-right'));
 assert.match($('page-summary').textContent,/프로젝트 2 · Goal \d+ · 실행 \d+ · 대기 \d+/);
 assert.equal($('page-create').parent,$('toolbar-left'));assert.equal($('page-create').querySelector('button').getAttribute('aria-label'),'프로젝트 추가');
 await checkProjectCreate();
+await checkProjectManage();
 await move('/usage');toolbar();
 assert.equal($('page-tools').parent,$('toolbar-left'));
 assert.deepEqual($('page-tools').querySelectorAll('[data-usage]').map(n=>n.textContent),['Goal별','역할별','모델별']);
@@ -87,8 +86,6 @@ assert.equal($('page-create').contains(compareOpener),true);
 for(const path of ['/compare/report/sample','/design','/settings/accounts']){await move(path);await flush();toolbar(false);}
 await move('/tasks?project=A');toolbar();assert.equal($('project-operations').hidden,false);
 run("state.usage='goal'");
-// Keep a delayed Goal response paired with its original classification when
-// a role-tab click queues a refresh during the in-flight read.
 {
  await move('/usage');
  run(`
@@ -124,12 +121,12 @@ run("state.usage='goal'");
 }
 await checkShellRoutes();
 async function checkProjectCreate() {
- // Supply only native dialog operations missing from the shared DOM fixture.
+ // The shared DOM fixture lacks only these dialog operations.
  const proto=Object.getPrototypeOf(document.createElement('dialog'));
  proto.showModal=function(){this.open=true;};
  proto.close=function(){this.open=false;this.onclose?.();for(const fn of this.handlers.close||[])fn();};
- // Browsers serialize self-closing SVG paths with an explicit closing tag.
  const box=$('page-create'),markup=Object.getOwnPropertyDescriptor(proto,'innerHTML');
+ // Browsers serialize a self-closing SVG path with an explicit closing tag.
  Object.defineProperty(box,'innerHTML',{configurable:true,get(){return markup.get.call(this).replace(/<path ([^>]+)\/>/g,'<path $1></path>');},set(text){markup.set.call(this,text);}});
  const opener=box.querySelector('button');opener.focus();await run('refresh()');await flush();
  assert.equal(box.querySelector('button'),opener,'project refresh discarded the dialog opener');
@@ -157,12 +154,10 @@ async function checkProjectCreate() {
  assert.equal($('project-dialog').open,true);assert.equal($('project-path').value,'/isolated/new');assert.equal($('project-name').value,'새 프로젝트');
  assert.equal($('project-error').textContent,'invalid primary repository\nbranch mismatch\n프로젝트 검증 실패');
  assert.equal(run('projectTarget'),null);assert.deepEqual(JSON.parse(run('JSON.stringify(projectBody)')),{name:'새 프로젝트',path:'/isolated/new'});
- // An empty name is omitted from the request and no branch is sent.
  $('project-name').value='';
  $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
  assert.deepEqual(JSON.parse(run('JSON.stringify(projectBody)')),{path:'/isolated/new'});
  assert.equal(Object.hasOwn(JSON.parse(run('JSON.stringify(projectBody)')),'branch'),false);
- // Registry WARN is a successful add but has no new row and must remain visible.
  run("projectMode='warn'");
  $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
  assert.equal($('project-dialog'),null);assert.equal(document.activeElement,opener);
@@ -177,7 +172,6 @@ async function checkProjectCreate() {
  const notice=$('toasts').querySelector('[data-toast-key="project-add"]');assert.equal(notice.getAttribute('role'),'status');
  assert.ok(notice.textContent.includes(run('projectOutput')));assert.equal(notice.dataset.toastStay,undefined);
  projects.pop();run("closeToast('project-add')");
- // Every board scope offers Goal create; the dialog starts from that scope and posts to the chosen project.
  for(const scope of ['','A','B']) {
   await move('/tasks?project='+scope);
   assert.equal($('page-create').hidden,false);
@@ -192,7 +186,6 @@ async function checkProjectCreate() {
   goal.click();await flush();$('goal-dialog').querySelector('[data-action="goal-cancel"]').click();await flush();assert.equal(document.activeElement,goal);
  }
  run('fetch=projectFetch');
- // The whole-projects board requires a chosen project before any request.
  await move('/tasks?project=');
  $('page-create').querySelector('button').click();await flush();
  assert.equal($('goal-project').value,'');run('goalPosts.length=0');
@@ -202,6 +195,115 @@ async function checkProjectCreate() {
  $('goal-dialog').querySelector('[data-action="goal-cancel"]').click();await flush();
  delete box.innerHTML;
  console.log('PASS project/Goal create: dialog, input/error retention, shared write target, success list refresh/summary, persistent registry WARN, whole/one-project Goal create with a required project choice');
+}
+async function checkProjectManage() {
+ await move('/projects');
+ const opener=$('page-create').querySelector('button');
+ run(`
+  const manageFetch=fetch;let inspects=[],posts=[],inspectMode='no_git',holdAdd=false,addAborted=false;
+  fetch=async(path,options={})=>{
+   const url=new URL(path,location);
+   const reply=(data,ok=true)=> ({ok,status:ok?200:400,json:async()=>data,text:async()=>JSON.stringify(data)});
+   if(url.pathname==='/api/project/inspect'){
+    inspects.push(url.searchParams.get('path'));
+    if(inspectMode==='git')return reply({state:'git',branch:'main',actions:{init:false,files:[],gate:'\ucd08\uc548',guide:false}});
+     if(inspectMode==='listed')return reply({state:'git',branch:'main',theora:true,actions:{init:false,files:[],gate:'\ucd08\uc548',guide:false}});
+    return reply({state:'no_git',theora:true,branch:'main',actions:{init:true,files:['.gitignore'],gate:'\uc5c6\uc74c',guide:true}});
+   }
+   if(url.pathname==='/project/add' && holdAdd){
+    return new Promise((_,reject)=>{options.signal.addEventListener('abort',()=>{addAborted=true;reject(new Error('aborted'));});});
+   }
+   if(options.method==='POST' && url.pathname.startsWith('/project/')){
+    const body=JSON.parse(options.body);posts.push({path:url.pathname,body});
+    if(inspectMode==='fail')return reply({error:'invalid primary repository'},false);
+    return reply({output:'\ubaa9\ub85d: \uae30\ub85d\ub428'});
+   }
+   return manageFetch(path,options);
+  };
+ `);
+ const waitInspect=async()=>{await new Promise(r=>setTimeout(r,400));await flush();};
+ opener.click();await flush();
+ const path=$('project-path'), name=$('project-name');
+ path.value='/isolated/new';path.dispatchEvent({type:'input'});await flush();
+ assert.equal(name.value,'new','path did not fill the untouched name');
+ assert.equal(run('inspects.length'),0,'inspect ran before the path settled');
+ name.value='\uc0ac\ub78c\uc774 \uace0\uce5c \uc774\ub984';name.dispatchEvent({type:'input'});
+ path.value='/isolated/other';path.dispatchEvent({type:'input'});await waitInspect();
+ assert.equal(name.value,'\uc0ac\ub78c\uc774 \uace0\uce5c \uc774\ub984','an edited name was overwritten');
+ assert.equal(run('inspects.length'),1,'a burst of path edits inspected more than once');
+ assert.equal($('project-status').dataset.state,'no_git');
+ assert.equal($('project-status').textContent,'git 없음');
+ assert.equal($('project-actions').textContent,'git init · .gitignore·설정 유지 · gate 없음 · main에 commit 1개');
+ assert.equal($('project-start').hidden,false,'a directory without git hid the start choice');
+ run("inspects.length=0;inspectMode='git'");
+ path.value='/isolated/git';path.dispatchEvent({type:'input'});await waitInspect();
+ assert.equal($('project-status').dataset.state,'git');
+ assert.equal($('project-status').textContent,'git 있음 · main');
+ assert.equal($('project-actions').textContent,'설정 생성');
+ assert.equal($('project-start').hidden,true,'a repository still offered init or clone');
+ run("inspectMode='listed'");
+ path.value='/isolated/listed';path.dispatchEvent({type:'input'});await waitInspect();
+ assert.equal($('project-status').textContent,'Theora 프로젝트 · 목록에만 추가');
+ assert.equal($('project-actions').textContent,'설정 유지');
+ run("inspectMode='git'");
+ run("inspectMode='no_git'");
+ path.value='/isolated/nogit';path.dispatchEvent({type:'input'});await waitInspect();
+ assert.equal($('project-status').dataset.state,'no_git');
+ assert.equal($('project-start').hidden,false);
+ const clone=$('project-start').querySelector('input[value="clone"]');
+ clone.checked=true;clone.click();await flush();
+ assert.equal($('project-clone-row').hidden,false);
+ assert.equal($('project-actions').textContent,'clone 뒤 결정');
+ run('posts.length=0');
+ $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
+ assert.equal(run('posts.length'),0,'clone without an address was sent');
+ assert.equal($('project-error').textContent,'저장소 주소를 입력하세요.');
+ assert.equal($('project-dialog').open,true);
+ $('project-clone').value='https://example.invalid/repo.git';
+ run("inspectMode='fail'");
+ $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
+ assert.equal($('project-dialog').open,true);
+ assert.equal(path.value,'/isolated/nogit');assert.equal(name.value,'사람이 고친 이름');assert.equal($('project-clone').value,'https://example.invalid/repo.git');
+ assert.equal(clone.checked,true);
+ assert.match($('project-error').textContent,/invalid primary repository/);
+ assert.equal(JSON.parse(run('JSON.stringify(posts.at(-1).body)')).clone,'https://example.invalid/repo.git');
+ run("holdAdd=true;addAborted=false");
+ $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
+ assert.notEqual($('project-dialog').querySelector('[data-action="project-cancel"]').disabled,true,'cancel was disabled while the add was in progress');
+ $('project-dialog').querySelector('[data-action="project-cancel"]').click();await flush();
+ assert.equal($('project-dialog'),null,'cancel left the dialog open');
+ assert.equal(run('addAborted'),true,'cancel did not abort the request');
+ assert.equal(document.activeElement,opener);
+ projects[1].busy='실행 중';run('state.projects.find(p=>p.name==="Beta").busy="실행 중"');await move('/projects');await flush();
+ const beta=action=>document.querySelector('[data-action="'+action+'"][data-name="Beta"]');
+ const trigger=beta('project-rename').closest('.project-row-menu').querySelector('[data-action="project-menu"]');
+ trigger.click();await flush();
+ const menu=document.querySelector('[data-name="Beta"]').closest('.row-menu');
+ assert.equal(menu.matches(':popover-open'),true);
+ assert.equal(trigger.getAttribute('aria-expanded'),'true');
+ assert.equal(document.activeElement,beta('project-rename'));
+ menu.dispatchEvent({type:'keydown',key:'Escape',target:document.activeElement,preventDefault(){}});
+ assert.equal(menu.matches(':popover-open'),false,'Escape left the project menu open');
+ assert.equal(document.activeElement,trigger,'Escape did not return focus to the menu button');
+ trigger.click();await flush();
+ assert.deepEqual([...menu.querySelectorAll('[role="menuitem"]')].map(n=>n.dataset.action),['project-rename','project-move','project-remove']);
+ assert.equal(beta('project-rename').hasAttribute('disabled'),false);
+ assert.equal(beta('project-remove').hasAttribute('disabled'),true);
+ assert.equal(beta('project-move').getAttribute('title'),'실행 중');
+ run('posts.length=0');beta('project-remove').click();await flush();
+ assert.equal($('project-confirm'),null);assert.equal(run('posts.length'),0,'a busy remove was sent');
+ delete projects[1].busy;run('delete state.projects.find(p=>p.name==="Beta").busy');await move('/projects');await flush();
+ beta('project-remove').click();await flush();
+ assert.match($('project-confirm').textContent,/목록에서만 뺍니다\. 폴더와 기록은 남습니다/);
+ $('project-confirm').querySelector('[data-action="project-remove-cancel"]').click();await flush();
+ assert.equal($('project-confirm'),null);assert.equal(run('posts.length'),0,'cancel removed the project');
+ beta('project-remove').click();await flush();
+ run("inspectMode='no_git'");
+ $('project-confirm').querySelector('[data-action="project-remove-ok"]').click();await flush();
+ const removed=JSON.parse(run('JSON.stringify(posts.at(-1))'));
+ assert.equal(removed.path,'/project/remove');assert.equal(removed.body.name,'Beta');assert.notEqual(removed.body.name,'B');
+ run('fetch=manageFetch');delete projects[1].busy;
+ console.log('PASS project manage: name fill, inspect choice, clone address, kept failure input, row menu, remove confirm, in-progress cancel');
 }
 async function checkShellRoutes() {
  for(const [path,screen] of [['/','tasks'],['/usage-view','usage']]){await move(path);assert.equal(document.body.dataset.screen,screen);assert.ok($('content').children.length);}
@@ -298,7 +400,6 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  assert.deepEqual(cards.map(card=>card.dataset.theme),V.themes.map(theme=>theme.id));
  assert.deepEqual(cards.map(card=>card.dataset.scheme),V.themes.map(theme=>theme.scheme));
  assert.deepEqual(cards.filter(card=>card.getAttribute('aria-pressed')==='true').map(card=>card.dataset.theme),['light']);
- // Use a mockup descendant too: delegation must reach the owning card.
  for(const [type,id] of [['pointerover','emerald'],['focusin','paper-clay']]) {
   const card=cards.find(card=>card.dataset.theme===id),theme=V.themes.find(theme=>theme.id===id);
   card.focus();
@@ -319,7 +420,6 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  assert.equal(document.documentElement.dataset.theme,'light');
  assert.equal(document.documentElement.dataset.scheme,'light');
  assert.equal(document.activeElement,$('theme'));
- // Click without a preceding hover/focus event must save and apply as well.
  cards.find(card=>card.dataset.theme==='emerald').querySelector('.theme-read').click();
  assert.equal(run("localStorage.getItem('theme')"),'emerald');
  assert.equal(document.documentElement.dataset.theme,'emerald');
@@ -335,7 +435,6 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  assert.equal(document.documentElement.dataset.scheme,'dark');
  assert.deepEqual($('theme-menu').querySelectorAll('[aria-pressed="true"]').map(card=>card.dataset.theme),['emerald']);
  console.log('PASS theme picker: 28 cards, delegated pointer/focus preview without saving, leave retains focus, close restores theme and opener focus, click persists selection across startup');
- // Model folded controls and native dismissal states, not browser popover behavior.
  const theme=$('theme'),toolbar=$('toolbar-menu'),picker=$('theme-menu'),focus=theme.focus;
  theme.bounds={width:28};run('foldTool($("theme"))');
  assert.equal(theme.parent,toolbar);
@@ -347,7 +446,6 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  assert.equal(prevented,false,'leave child dismissal to native Esc');
  picker.hidePopover();
  assert.equal(document.activeElement,theme);
- // Light-dismiss can close both; focusing a control in a closed parent is a no-op.
  picker.showPopover();$('content').focus();toolbar.hidePopover();picker.hidePopover();
  assert.equal(toolbar.matches(':popover-open'),true,'reopen parent before returning focus');
  assert.equal(document.activeElement,theme,'return focus to a visible theme button');
@@ -355,14 +453,12 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  theme.focus=focus;run('resetToolbar()');
  console.log('PASS folded theme focus: Esc leaves parent open for native child dismissal; closing both reopens parent before focusing theme');
 }
-// Goal create no longer waits for the console's own project: a filtered board offers it at once.
 boot('http://fixture.invalid/tasks?project=B');await flush();
 assert.equal($('page-create').hidden,false);assert.equal($('page-create').querySelector('button').getAttribute('aria-label'),'Goal 추가');
 console.log('PASS direct filtered board entry: Goal create appears for another project without waiting on the project list');
 
 await checkViewportFrame();
 async function checkViewportFrame() {
- // Viewport events and width changes must not disturb the reader; the phone fold follows the edit (§2·§18.4).
  mediaDefaults.set('(hover: none), (pointer: coarse)',true);
  mediaDefaults.set('(width < 689px)',true);
  boot('http://fixture.invalid/tasks?project=A&q=Alpha');await flush();
@@ -380,7 +476,6 @@ async function checkViewportFrame() {
   assert.equal(run('state.query'),'Alpha',label+' must keep the search state');
   assert.equal(writes.length,writesBefore,label+' must not write');
  };
- // A measurement, a scroll of the visible page, and each unusable measurement keep the reading context.
  viewport.height=520;viewport.offsetTop=40;viewportEvent('resize');stillThere('a visible-viewport resize');
  viewportEvent('scroll');stillThere('a visible-viewport scroll');
  for(const bad of [()=>{viewport.height=-1;},()=>{viewport.height=0;},()=>{viewport.height=NaN;},()=>{viewport.scale=2;},()=>{viewport.offsetTop=-3;},()=>{viewport.width=0;}]) {
@@ -388,12 +483,10 @@ async function checkViewportFrame() {
   viewportEvent('resize');stillThere('an invalid measurement '+JSON.stringify({...viewport}));
  }
  Object.assign(viewport,{width:390,height:660,offsetTop:0,scale:1});viewportEvent('resize');stillThere('a further valid measurement');
- // A missing visible-viewport API is another unusable measurement, not a reload.
  run('delete window.visualViewport');viewportEvent('resize');stillThere('a missing visible-viewport API');
  stillThere('the whole viewport sequence');
 
  boot('http://fixture.invalid/tasks?project=A&q=Alpha');await flush();
- // An editable focus folds the same nav into the header menu; its link keeps the screen.
  const input=$('search'),menu=$('toolbar-menu');
  input.value='Alpha';input.selectionStart=1;input.selectionEnd=3;
  input.focus();dispatch('focusin',{target:input});
@@ -403,12 +496,11 @@ async function checkViewportFrame() {
  assert.equal(document.activeElement===input,true,'folding must not move focus off the editing input');
  assert.equal(input.selectionStart,1,'folding must not touch the editing selection');assert.equal(input.selectionEnd,3);
  const writesAtFold=writes.length;
- // A press elsewhere while folded still ends the fold when the edit focus goes.
  dispatch('pointerdown',{target:$('content')});
  dispatch('focusout',{target:input});
  assert.equal($('bottom-tabs').parent===$('workspace'),true,'an unrelated press does not keep the fold');
  input.focus();dispatch('focusin',{target:input});
- // Safari does not focus a pressed button, so the press and a focus end without a target must both keep the fold.
+ // Safari does not focus a pressed button, so a press and a focus end without a target must both keep the fold.
  dispatch('pointerdown',{target:$('toolbar-more')});
  dispatch('focusout',{target:input});
  assert.equal($('bottom-tabs').parent===menu,true,'pressing the header trigger keeps the folded links before the menu opens');
@@ -429,7 +521,6 @@ async function checkViewportFrame() {
  assert.equal($('toolbar-more').hidden,true,'ending the fold releases the header menu button');
  assert.equal(writes.length,writesAtFold,'the folded nav link must not write');
 
- // A width change re-decides the fold from the focus still held, without a new focusin.
  const area=document.createElement('textarea');$('content').append(area);
  area.value='draft';area.selectionStart=1;area.selectionEnd=4;
  area.focus();dispatch('focusin',{target:area});
@@ -444,7 +535,6 @@ async function checkViewportFrame() {
  dispatch('focusout',{target:area});
  assert.equal($('bottom-tabs').parent===$('workspace'),true,'ending the edit restores the original nav');
  area.remove();
- // A range, checkbox, readonly input is not the editable condition.
  const controls=[['range',(()=>{const n=document.createElement('input');n.setAttribute('type','range');return n;})()],['checkbox',(()=>{const n=document.createElement('input');n.setAttribute('type','checkbox');return n;})()],['readonly',(()=>{const n=document.createElement('input');n.setAttribute('readonly','');return n;})()]];
  for(const [name,node] of controls) {
   $('content').append(node);node.focus();dispatch('focusin',{target:node});

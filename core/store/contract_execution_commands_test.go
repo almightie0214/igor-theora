@@ -475,8 +475,7 @@ func testExecutionClosure(t *testing.T) {
 	checkExecutionSelected(t, s, "g", "a", true, 1)
 	checkExecutionSelected(t, s, "g", "b", true, 1)
 	checkExecutionSelected(t, s, "g", "c", false, generation)
-	// A shared prerequisite is not reselected merely because a selected
-	// dependent waits for it. Its status stays ready rather than paused.
+	// A shared prerequisite is not reselected merely because a selected dependent waits for it; its status stays ready.
 	generation = executionCommand(t, s, generation, "task", "start", "g/c")
 	generation = executionCommand(t, s, generation, "task", "stop", "g/a")
 	checkExecutionSelected(t, s, "g", "c", true, generation-1)

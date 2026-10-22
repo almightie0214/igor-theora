@@ -12,14 +12,12 @@ var (
 	ErrDesignAlreadyRegistered = errors.New("design draft revision already registered")
 )
 
-// DesignReadyDraft identifies a completed PASS for the current draft revision.
 type DesignReadyDraft struct {
 	ChatID               int64
 	ChatTitle, ID, Title string
 	Revision, PassRun    int64
 }
 
-// DesignReady reads one snapshot of drafts and their latest review results.
 func (s *Store) DesignReady(ctx context.Context) (ready []DesignReadyDraft, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -67,8 +65,6 @@ func designReady(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]
 	return ready, nil
 }
 
-// RegisterReadyDesign checks readiness again under writer authority and commits
-// the Goal and draft link together, without invoking a model.
 func (s *Store) RegisterReadyDesign(ctx context.Context, chat int64, goal string, revision int64, at time.Time) (card []byte, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -101,6 +97,9 @@ func (s *Store) RegisterReadyDesign(ctx context.Context, chat int64, goal string
 		return nil, ErrDesignNotReady
 	}
 	if err = registerDesignDraft(ctx, tx, chat, ready[0].PassRun, revision, goal, at); err != nil {
+		return nil, err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE design_turns SET notice=? WHERE chat_id=? AND kind='review' AND run_id=?`, "Goal "+goal+"를 등록했습니다. [Goal 확인](/projects).", chat, ready[0].PassRun); err != nil {
 		return nil, err
 	}
 	return []byte(body), tx.Commit()

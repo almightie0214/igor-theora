@@ -1,5 +1,4 @@
-// Execute the shipped view functions and the panel's real event handlers.
-// This small DOM fixture does not measure layout; browser rendering is separate.
+// This fixture does not measure layout.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
@@ -32,7 +31,6 @@ const fresh=V.quotaWindows({windows:[{label:'5h',used_percent:12.8,resets_at:fut
 assert.ok(fresh.includes('data-tip="2026-10-16 00:12 KST"'));assert.ok(fresh.includes('tabindex="0"'));assert.ok(fresh.includes('datetime="'+future+'"'));
 assert.match(fresh,/3시간 12분 후/);assert.match(fresh,/>13%/);assert.ok(fresh.includes(`data-tip="${V.stamp(future)}"`));
 assert.match(V.quotaWindows({windows:[{label:'1주',used_percent:0,resets_at:new Date(now+1).toISOString()}]},now),/1분 이내 후/);
-// The settings table nests the shared reset representation under each window.
 assert.match(V.quotaCells({connected:true,windows:[{label:'5h',used_percent:1,resets_at:'2020-01-01T00:00:00Z'}]}),/리셋 지남/);
 console.log('PASS display: short emails, alias, credits, integer %, future/boundary/past/missing reset, settings unchanged');
 
@@ -85,10 +83,12 @@ V.setProviderSource(()=>state.snapshot?.providers||[]);
 let posts=[], reads=[], nextPost=()=>Promise.resolve({}), notices=[], tick=Date.now();
 class PanelDate extends Date {static now(){return tick;}}
 const context=vm.createContext({V,state,document,$:id=>nodes.get(id),Date:PanelDate,console,
+ onAction(){},
  setTimeout(fn){timers.set(++timerID,fn);return timerID;},clearTimeout(id){timers.delete(id);},
  post(path,body){posts.push({path,body});return nextPost();},
  get:async path=>{reads.push(path);assert.ok(['/api/snapshot','/api/quotas'].includes(path));return structuredClone(path==='/api/quotas'?apiRows:apiSnapshot);},
  paintPush(){},readPanels:async()=>{state.quotas=await context.get('/api/quotas');vm.runInContext('quotas();quotaProgress();accountQuotas();roleBadges()',context);},header(){},view:async()=>{},accountQuotas(){},roleBadges(){},markSelected(){},closeToast(){},fail:e=>notices.push(e.message),remember(){},closeMenus(){},menuKey(){}});
+// The slice keeps the panel's own registration; only its wiring is needed here.
 vm.runInContext(section('function quotas()','function resetTables()')+section('function quotaProgress()','function readRoles()')+section('async function refresh(reloadSettings','function revealDetail()')+section("document.addEventListener('click',event=>{\n const column=","$('search').oninput"),context);
 const draw=()=>vm.runInContext('quotas()',context), receive=()=>{state.snapshot=structuredClone(apiSnapshot);return vm.runInContext('refresh()',context);};
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -105,27 +105,22 @@ assert.doesNotMatch(html,/<p[ >]/);assert.equal(nodes.get('quota-card').getAttri
 const summary=menu().querySelector('summary');assert.match(summary.innerHTML,/al\*\*\*@example.invalid/);assert.ok(!summary.innerHTML.includes('alpha@example.invalid'));
 const originalMenu=menu();await toggle(true);assert.equal(posts.length,1);assert.equal(posts[0].path,'/quota/refresh');assert.match(list().innerHTML,/조회 중…/);
 draw();draw();assert.equal(menu(),originalMenu);assert.ok(menu().open);assert.equal(posts.length,1);
-// The actual delegated key handler calls click; selection re-renders without refreshing.
 list().scrollTop=47;const second=list().children.find(n=>n.dataset.quota==='codex-2');document.activeElement=second;
 key(second,'Enter');assert.equal(state.quota,'codex-2');assert.equal(document.activeElement.dataset.quota,'codex-2');assert.equal(list().scrollTop,47);
 key(document.activeElement,' ');assert.equal(posts.length,1);assert.ok(menu().open);
 await toggle(false);await toggle(true);assert.equal(posts.length,1);
 apiRows[0].observed_at=new Date(++tick).toISOString();await receive();assert.equal(state.quotaPending,0);assert.equal(timers.size,1);assert.ok(timers.has(state.quotaResetTimer));
-// The earliest future reset schedules one refresh even while the panel is closed; new data reschedules once.
 await toggle(false);timers.get(state.quotaResetTimer)();assert.equal(posts.length,2);assert.ok(state.quotaPending);
 apiRows[0].observed_at=new Date(++tick).toISOString();await receive();assert.equal(state.quotaPending,0);assert.equal(timers.size,1);
 await toggle(false);await toggle(true);assert.equal(posts.length,3);
-// New data replaces a stale reset; no label-based estimate is invented.
 apiRows[0].windows[0].resets_at='2000-01-01T00:00:00Z';apiRows[0].observed_at=new Date(++tick).toISOString();await receive();assert.match(list().innerHTML,/갱신 대기/);
 apiRows[0].windows[0].resets_at=new Date(tick+3600000).toISOString();apiRows[0].observed_at=new Date(++tick).toISOString();await receive();assert.doesNotMatch(list().innerHTML,/갱신 대기/);
 assert.equal(reads.filter(path=>path==='/api/snapshot').length,0);assert.ok(reads.filter(path=>path==='/api/quotas').length>0);
 console.log('PASS events: grouping/rank, masked summary, Enter/Space, stable details, scroll/focus, one POST/open, pending dedup, completion/reopen, new reset');
-// Failure and timeout both release the wait and allow the next opening.
 nextPost=()=>Promise.reject(new Error('test failure'));await toggle(false);await toggle(true);assert.equal(posts.length,4);assert.equal(state.quotaPending,0);assert.match(list().innerHTML,/조회 실패/);assert.deepEqual(notices,['test failure']);
 nextPost=()=>Promise.resolve({});await toggle(false);await toggle(true);assert.equal(posts.length,5);
 const expire=timers.get(state.quotaTimer);expire();assert.equal(state.quotaPending,0);assert.match(list().innerHTML,/조회 시간 초과/);
 await toggle(false);await toggle(true);assert.equal(posts.length,6);
-// A late failure from an expired POST must not clear a newer opening's wait.
 apiRows[0].observed_at=new Date(++tick).toISOString();await receive();
 let rejectOld;nextPost=()=>new Promise((_,reject)=>{rejectOld=reject;});await toggle(false);await toggle(true);assert.equal(posts.length,7);
 tick+=30000;timers.get(state.quotaTimer)();
@@ -145,8 +140,6 @@ selected.observed_at=never;selected.error='';
 const link=list().children.find(n=>n.dataset.quota==='codex-2').querySelector('a');document.activeElement=link;state.quotas[0].plan='Other';draw();assert.equal(document.activeElement.tag,'a');assert.equal(list().scrollTop,47);
 assert.equal(JSON.stringify(rows),originalRows);
 console.log('PASS errors: failure/timeout retry, stopped POST=0, disconnected settings link/focus, rejected/exhausted/error, server fixture unmodified');
-// consoleAccount uses key as name when credentials/identity metadata are absent.
-// Consume that API shape through the real refresh and delegated selection paths.
 for(const connected of [false,true])for(const name of [apiRows[0].key,'',null]) {
  apiRows[0].connected=connected;apiRows[0].name=name;await receive();
  key(list().children.find(n=>n.dataset.quota==='codex-2'),'Enter');
@@ -157,7 +150,6 @@ for(const connected of [false,true])for(const name of [apiRows[0].key,'',null]) 
  assert.equal(state.quotas[0].key,'codex-2');assert.equal(state.quotas[0].name,name);
  if(!connected)assert.match(row,/연결 안 됨/);
 }
-// A real alias, even one resembling a different internal key, is not discarded.
 for(const name of ['팀 별칭','codex-3']) {
  apiRows[0].name=name;await receive();
  assert.ok(list().innerHTML.includes(`<strong class="quota-name">2. ${name}</strong>`));
@@ -180,7 +172,6 @@ state.quotas.pop();vm.runInContext('quotaProgress()',context);assert.equal(state
 console.log('PASS settings quota behavior: no windows, exact/active/first choice, all-rejected/earliest-exhausted/mixed badges, API key does not end an unobserved account wait');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js; browser layout NOT tested`);
 
-// Actual Markdown renderer with hostile HTML, quotes, schemes and every ASCII control.
 {
  const raw='<script>alert(1)</script> <img src=x onerror="bad">';
  const html=V.md(raw+' [bad](javascript:alert) [mail](mailto:a@b) [data](data:text/html,bad)');
@@ -201,7 +192,6 @@ state.snapshot.judge={status:'정상',month:{cost:'$1'},url:'https://typesafe.in
 assert.ok(list().innerHTML.indexOf('id="judge-line"')>list().innerHTML.lastIndexOf('quota-account'));
 console.log('PASS Markdown syntax and hostile HTML/URLs/controls; sidebar Jev follows accounts');
 
-// API key balances and failed observations use the same stored row in both views.
 apiSnapshot.engine.state='running';state.quotaPending=0;state.quotaError='';
 apiRows.splice(0,apiRows.length,{provider:'coral',key:'coral',name:'API 키 …1234',rank:1,connected:true,kind:'api_key',state:'active'});
 state.quota='coral';await receive();await toggle(false);
@@ -234,7 +224,6 @@ state.quotaReadError='panel read failed';draw();
 for(const html of [list().innerHTML,menu().querySelector('summary').innerHTML])assert.ok(html.includes('panel read failed'));
 state.quotaReadError='';draw();
 console.log('PASS key quotas: Coral-only wait/reopen dedup, balances unchanged in both views, last good balance plus query error/time, tracked:false Claude/Hive key-only immediate completion without observation/error in panel and summary, panel read failure still shown');
-// Clicking outside the open panel closes it; clicks inside keep it open.
 nodes.set('inbox',Object.assign(new Node('inbox'),{hidden:true}));
 vm.runInContext(section("document.addEventListener('click',event=>{\n if(!$('inbox')",'const phoneWidth').replace("('click'","('outside'"),context);
 await toggle(true);document.dispatch('outside',{target:list().children[0]});assert.ok(menu().open);

@@ -15,10 +15,8 @@ import (
 
 var ErrConfigChanged = errors.New("configuration changed; reload before saving")
 
-// Serialize configuration writes in this process.
 var rolesMu sync.Mutex
 
-// MarshalJSON leaves the optional role out of Default and init output.
 func (roles Roles) MarshalJSON() ([]byte, error) {
 	values := map[string]Role{"implementer": roles.Implementer, "reviewer": roles.Reviewer, "maestro": roles.Maestro, "briefer": roles.Briefer}
 	if !rolesEqual(roles.Curator, Role{}) {
@@ -35,7 +33,6 @@ func rolesRevision(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// SaveRole replaces one role after comparing its interpreted list.
 func SaveRole(path, name string, before, entries []Role) (string, error) {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()
@@ -105,9 +102,13 @@ func encodeRoleChange(data []byte, name string, next, parent Role) ([]byte, erro
 	return rawConfig(fields), nil
 }
 
+// Loading a temporary path could validate the old shared file instead of the candidate bytes.
 func writeConfig(path string, data []byte) (string, error) {
 	data, _, err := knownJSON(data, reflect.TypeOf(Config{}), "")
 	if err != nil {
+		return "", err
+	}
+	if err := checkPublish(path, data); err != nil {
 		return "", err
 	}
 	file, err := os.CreateTemp(filepath.Dir(path), "config-*.json")
@@ -119,13 +120,23 @@ func writeConfig(path string, data []byte) (string, error) {
 	if err := errors.Join(writeErr, file.Close()); err != nil {
 		return "", err
 	}
-	if _, err := Load(file.Name()); err != nil {
-		return "", err
-	}
 	if err := os.Rename(file.Name(), path); err != nil {
 		return "", err
 	}
 	return rolesRevision(data), nil
+}
+
+func checkPublish(path string, data []byte) error {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	shared, err := sharedBytes(abs, data)
+	if err != nil {
+		return err
+	}
+	_, err = ParseWith(path, data, shared)
+	return err
 }
 
 func savedRole(role, parent Role) any {

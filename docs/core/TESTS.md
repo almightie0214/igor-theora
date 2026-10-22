@@ -20,7 +20,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - Packet — 작업 packet은 Goal·Task·의존 결과·저장소·이전 시도·현재 round를 구분해 전달하며 이전 시도 지적을 현재 disposition 의무로 만들지 않는다. 범위 밖 파일은 `_test.go`·`_test.mjs`·`_test.js`를 test로, allowed 생산 파일과 같은 디렉터리를 same-dir로, 나머지를 other로 분류해 §3.5 근거와 대조한다. — DESIGN §7.7·§7.8·§3.5
 - AgentLoop — 응답의 호출을 순서대로 실행하고 종료 tool 뒤 호출은 실행하거나 다음 대화에 넣지 않으며, 같은 run의 직전 완결 응답(compaction delta 제외)이 캐시 판정 조건을 만족할 때만 모델·계정·앞부분·간격으로 끊김과 이유 또는 간격 구간 적중을 직전 Input과 함께 model_response에 남긴다. — DESIGN §7.2
 - RunLimits — step cap 없이 캐시 입력을 뺀 토큰·실행 시간·무진전·거부 한도를 적용하고 provider 실패·context 초과·취소를 해당 실패로 돌려준다. — DESIGN §7.2·§7.6
-- SubmitContract — implement와 review의 종료 결과는 summary·검증 근거·현재 지적별 disposition 및 prior 판정의 유효성을 검사한 뒤에만 받아들이며, 설계 리뷰의 해결된 이전 지적은 해결 기준과 별개로 원인 해결 여부를 갖는다. — DESIGN §7.3·§12
+- SubmitContract — implement와 review의 종료 결과는 summary·검증 근거·현재 지적별 disposition 및 prior 판정의 유효성을 검사한 뒤에만 받아들인다. — DESIGN §7.3·§12
 - PathBoundary — 저장소 파일 tool은 링크를 푼 실제 경로까지 작업 경계를 지켜 `.git`·`.theora`·외부 경로에 닿지 않는다. — DESIGN §7.3
 - FileTools — 읽기·쓰기·치환(한 호출의 여러 치환은 순서대로 적용하고 첫 실패에서 멈춘다)·목록·검색·diff는 허용 경로의 텍스트만 처리하고 잘못된 인자·바이너리·읽기 실패를 숨기지 않는다. — DESIGN §7.3
 - RunTool — run은 허용 argv만 제한된 환경·시간·출력으로 실행하며 실행 실패와 exit 결과를 구별해 모델에 돌려준다. — DESIGN §7.3
@@ -50,8 +50,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/claude
 
-- MessagesProtocol — Messages 요청과 SSE 응답은 tool·메시지·이미지·캐시 시간·사용량을 보존하며 Options.Reject의 가린 context 초과 오류와 잘못된 입력·provider 실패를 구별한다. — DESIGN §8.2
-- ClaudeAuthentication — OAuth와 API 키는 각자의 헤더·갱신·거부 규칙을 지키고 실행 중 바뀐 계정 자격을 다음 요청부터 쓴다. — DESIGN §8.1
+- MessagesProtocol — Messages 요청과 SSE 응답은 tool·메시지·이미지·캐시 시간·쓰기 시간별 사용량을 보존하고 Refresh는 출력 상한만 바꾸며 다른 프로토콜 본문에는 영향을 주지 않고 Options.Reject의 가린 context 초과 오류와 잘못된 입력·provider 실패를 구별한다. — DESIGN §8.2
+- ClaudeAuthentication — OAuth와 API 키는 각자의 헤더·갱신·거부 규칙을 지키고 Claude Code 첫 system 문장은 OAuth에만 보내며 키 요청은 캐시 설정을 유지한 instructions만 보내거나 system을 생략하고 실행 중 바뀐 같은 종류의 계정 자격을 다음 요청부터 쓴다. — DESIGN §8.1·§8.2
 - ClaudeQuota — Claude Options의 헤더·Limit·Reject와 Quota 파서가 성공·거부 응답과 조회의 한도·크레딧을 읽고 모델 전용 창을 계정 전체 한도로 오인하지 않는다. — DESIGN §8.5
 - ClaudeModels — 모델 목록에서 각 id의 알려진 창을 반환하고 모르는 창을 지어내지 않는다. — DESIGN §8.3
 - ClaudeStream — 끊긴 Messages 스트림은 부분 결과를 버려 같은 요청으로 재시도하며 preview에는 서명·redacted 블록을 내보내지 않고 생각 요약만 summary로 보내며 observer 실패·취소를 전파한다. — DESIGN §8.2
@@ -60,11 +60,11 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 - ResponsesProtocol — Codex·xAI의 Responses 본문과 SSE는 전체 대화·tool·이미지·요약 스키마·사용량을 보존하며 종료 없는 스트림을 성공으로 만들지 않는다. — DESIGN §8.2
 - CompletionsProtocol — Chat Completions 본문과 SSE는 전체 대화·tool 호출과 결과의 대응·이미지·요약 스키마·사용량을 보존하고 생각을 기록에 남기지 않으며 종료 없는 스트림을 성공으로 만들지 않는다. — DESIGN §8.2
-- Authentication — 등록 표로 LoadAuth·Reload의 키 자격·표시·헤더를 정하고 CheckAccess의 단일 GET 결과를 구별하며 토큰을 원자 갱신하되 동시 로그인·logout·갱신 실패가 새 자격이나 마지막 유효 파일을 덮지 않고 같은 파일을 쓰는 여러 프로세스의 갱신은 잠금으로 교환을 한 번으로 줄이며 기다리는 쪽은 자기 ctx로 끝난다. — DESIGN §8.1·§8.4
+- Authentication — 등록 표로 LoadAuth·Reload의 키 자격·표시·헤더를 정하고 Reload·갱신 중 파일 채택은 헤더·본문·조회가 일치하도록 OAuth/키 종류 변경을 거부해 살아 있는 자격을 유지하고 CheckAccess의 단일 GET 결과를 구별하며 토큰을 원자 갱신하되 동시 로그인·logout·갱신 실패가 새 자격이나 마지막 유효 파일을 덮지 않고 같은 파일을 쓰는 여러 프로세스의 갱신은 잠금으로 교환을 한 번으로 줄이며 기다리는 쪽은 자기 ctx로 끝난다. — DESIGN §8.1·§8.4
 - InteractiveLogin — PKCE와 device 로그인은 해당 provider의 state·loopback·만료·취소 규칙을 지키며 성공한 계정만 저장한다. — DESIGN §8.1
 - ProviderRetry — 연결·일시 HTTP·과부하·broken stream만 정해진 backoff로 같은 본문을 재시도하고 Options.Reject에 원문과 가린 본문을 분리해 넘겨 훅 결과·공용 거부·취소·모델 미지원을 구별한다. — DESIGN §8.2
 - SecretRedaction — 요청·토큰 갱신·stream·로그 오류 어디에도 현재 또는 요청에 사용한 비밀을 노출하지 않는다. — DESIGN §8.1·§8.2·§13.2
-- ProviderQuota — 응답과 Options.Quota 조회 파서에서 얻은 창·크레딧을 누적하며 파서 없는 조회·사용량 한도·API 크레딧 소진·일시 429를 서로 다른 결과로 돌려준다. — DESIGN §8.5
+- ProviderQuota — 응답과 Options.Quota 조회 파서에서 얻은 창·크레딧을 누적하며 파서 없는 조회·사용량 한도·API 크레딧 소진·일시 429를 서로 다른 결과로 돌려주고, Hive 포털 쿠키 잔액·조직과 Set-Cookie 갱신을 읽는다. — DESIGN §8.5
 - ModelCatalog — provider 목록의 창·공개 capability와 조회 실패를 구별하고 확인되지 않은 reasoning·Fast 지원을 만들어내지 않는다. 지정 모델의 창·강도는 preset의 Encode·readResponse를 쓰는 Probe로 재서, 수용(200이고 completed·incomplete로 종결)·창 초과(400이고 message가 창 초과를 이름)·거부(그 밖의 400)·실패(그 밖의 상태·네트워크·취소·디코드·failed)를 구별하고, 창은 입력 토큰 + 수용되는 가장 큰 출력 상한(25회 이하)이며 상한을 무시하는 서버·탐색 중 거부·탐색 중 500·failed 종결은 숫자 없이 실패하고, 강도는 거부되지 않은 값(5회 이하, 하나라도 실패하거나 모두 거부되면 목록 없음)이며 모든 경로에서 비밀을 가린다. — DESIGN §8.3
 - StreamObserver — HTTP 시도마다 begin과 유효 fragment를 보내고 재시도·실패 전에 preview를 무효화하며 observer 오류를 provider 장애로 재시도하지 않는다. — DESIGN §8.2
 - JudgeRequests — 판정 질문을 정해진 크기·동시성으로 전송해 id별 답과 완료된 사용량을 합치고 누락·HTTP 실패·취소를 감추지 않는다. 이미지 asset은 `assets` 맵과 danger-zone 헤더로만 보낸다. — DESIGN §8.2·§12.9
@@ -72,10 +72,10 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 ## core/config
 
 - ShownModelCapabilities — 보일 모델의 이름과 능력을 원자 저장하고 미확인·빈 능력을 구별하며 목록 밖 능력·잘못된 형식·revision 충돌을 처리한다. — DESIGN §11.3·§11.6
-- ConfigParsing — 파일과 같은 바이트의 파싱은 동일한 기본값(캐시 시간 포함)을 적용하고 허용되지 않은 값을 일관되게 거부하며 모르는 키는 경로를 모아 버리고 프로젝트 경로는 언제나 설정 파일의 위치에서 구한다. — DESIGN §11
+- ConfigParsing — 파일과 같은 바이트의 파싱은 동일한 기본값(캐시 시간 포함)을 적용하고 허용되지 않은 값을 일관되게 거부하며 모르는 키는 경로를 모아 버리고 프로젝트 경로는 언제나 설정 파일의 위치에서 구한다. `project.settings`가 있으면 그 디렉터리의 `theora.json`이 `project` 밖 키를 주고 자기 파일은 `project`만 주며 자기 파일의 다른 키는 버린 키로 보고하고, 키가 없으면 지금처럼 자기 파일 하나의 결과가 그대로다. 자기 `project`와 공용 `project`는 로더의 다른 키와 같이 대소문자를 구분하지 않고 알아보므로 `PROJECT`도 유효하며, 공용 파일의 `project`는 어떤 표기로도 결과에 들어가지 않는다. 자기 디렉터리를 가리키는 것도 유효하며 그때 결과는 키 없는 경우와 같다. 같은 최상위 키가 여러 번 나오는 입력은 한 파일일 때와 같이 필드별로 합쳐 읽으므로, `limits`를 두 번 쓴 공용 파일의 두 한도가 모두 남고 자기 파일의 두 번째 `project` 객체가 첫 객체의 `branch`·`settings`를 지우지 않는다. — DESIGN §11.1·§4·§5.1
 - RoleConfiguration — 역할 목록은 명시값·상속·선택 역할 끄기를 구분하고 유효한 provider·모델·effort·tier만 실행 설정으로 만든다. — DESIGN §11.2·§12.1
 - ContextWindow — 모델 창은 저장 능력·provider 카탈로그·알려진 표 순으로 결정하고 모르는 모델은 역할 항목에 창이 있어도 실행하지 않으며 역할 항목은 창을 저장하지 않는다. — DESIGN §11.2
-- ConfigWrites — 역할·보일 모델·limits·retro·비서·캐시 시간 설정 저장은 revision 충돌·동시 writer·검증 실패 때 기존 파일을 유지하고 해당 설정 밖의 아는 키를 보존하고 모르는 키는 남기지 않는다. — DESIGN §11.6
+- ConfigWrites — 역할·보일 모델·limits·retro·비서·캐시 시간 설정 저장은 revision 충돌·동시 writer·검증 실패 때 기존 파일을 유지하고 해당 설정 밖의 아는 키를 보존하고 모르는 키는 남기지 않는다. 저장은 게시할 판본 그대로(새 자기 바이트와 그것이 가리키는 공용 파일의 병합)를 검증하므로 `project.settings`가 자기 디렉터리인 파일에서도 게시 뒤 읽기에서 거부될 판본을 쓰지 않는다. — DESIGN §11.6
 - HarnessConfiguration — 계약 출처·공유 경로·MCP·비서 설정은 지정된 경로·형식·기본값을 따르며 기본 경로는 존재하는 소스 checkout만 가리키며 자격을 일반 설정에 넣지 않는다. — DESIGN §3.2·§11·§12
 
 ## core/engine
@@ -96,19 +96,19 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ConflictRound — 충돌과 남은 표식은 두 변경의 의도를 지킬 같은 대화의 별도 충돌 round에서 풀며 재기동 뒤에도 해소 중인 작업을 잇는다. — DESIGN §4.8
 - HeadSynchronization — 재진입·capture에서 움직인 head를 안전하게 맞추고 편집·pending merge를 잃지 않으며 동기화한 새 tree를 검사 없이 통과시키지 않는다. — DESIGN §4.3-3·§4.7·§4.8
 - AttemptInheritance — 실패한 작업·출력을 먼저 남기고 다음 attempt가 소유·HEAD·남은 변경을 확인해 이어받거나 안전하게 새 작업을 시작한다. — DESIGN §4.7
-- Restart — 중단된 단계는 기록·worktree·호출 쌍을 검증해 재진입하고 이미 게시한 후보나 끝난 tool을 다시 적용하지 않는다. — DESIGN §4.6·§4.7
+- Restart — 중단된 단계는 기록·worktree·호출 쌍을 검증해 재진입하고 이미 게시한 후보나 끝난 tool을 다시 적용하지 않으며 Refresh 쌍은 대화·이월 토큰·시간·target에 영향을 주지 않는다. — DESIGN §4.6·§4.7
 - ProviderContinuation — provider 장애는 attempt를 소모하지 않고 backoff·인증 해제 뒤 같은 round의 작업·대화·남은 예산을 잇는다. — DESIGN §4.4·§4.7
 - AnswerContinuation — 질문의 답은 작업·현재 지적·남은 예산과 함께 같은 attempt·round로 전달하고 복원할 수 없을 때만 prepare로 돌아간다. — DESIGN §4.7
 - TaskStop — 계약 1의 종료는 지정된 job의 실제 종료·정리 뒤 자료와 attempt를 유지해 paused로 만들고 최신 시작 의도나 이미 게시된 done을 되돌리지 않는다. — DESIGN §4.2·§4.10
 - ExecutionControl — 계약 0의 정지·여기까지·drain과 계약 1의 선택 admission은 활성 계약대로 동작하며 재기동이 요청 범위를 넓히지 않는다. — DESIGN §4.2·§10
-- ProviderAdmission — 일시 장애는 backoff만 걸고 인증 거부만 해당 provider 자격 변경까지 새 요청을 멈춘다. — DESIGN §4.4·§8.6
+- ProviderAdmission — 일시 장애는 backoff만 걸고 인증 거부만 해당 provider 자격 변경까지 새 요청을 멈추며 Refresh는 admission 상태를 바꾸지 않는다. — DESIGN §4.4·§8.6
 - GateDefinition — attempt base와 병합 head의 gate 정의를 각각 사용하고 없음은 gate 없이 review로 보내되 읽기·파싱 오류를 없음으로 숨기지 않는다. — DESIGN §4.3·§6
 - GateFeedback — gate의 명령별 진행·요약·실패 발췌와 원문 참조를 기록하고 affected·통과 패키지 생략은 검증된 범위만 건너뛴다. — DESIGN §4.3·§6
 - SubmitScope — 후보의 실제 변경을 allowed·adjacent와 대조해 범위 밖 변경을 reviewer에게 알리고 재기동에도 같은 검사 근거를 전달한다. — DESIGN §3.5·§4.3
 - CodeBudget — 후보·병합 tree의 실제 코드 예산을 게시 전에 검사하고 권한 있는 증액·구조 오류 수정만 허용하며 원본 예산 파일의 임의 변경을 거부한다. — DESIGN §3.1·§3.4
 - BudgetGrant — 예산 때문에 멈춘 작업은 유효한 증액으로 같은 작업을 잇고 재시도에서 지난 임시 증액을 새 권한으로 되살리지 않는다. — DESIGN §7.6·§3.6·§12.4
 - GoalDesignPublication — 등록 설계는 통합 head에 판본별로 게시하고 실패는 해당 Goal만 보류하며 Task가 바꾼 설계를 과거 판본으로 덮지 않는다. — DESIGN §4.3
-- GoalReview — 복수 Task Goal의 마지막 리뷰는 현재 결과 전체를 독립 판정해 pass면 바로 done으로, 지적이면 그 Task의 fix round로 처리하며 다른 Task를 막지 않는다. — DESIGN §4.2·§4.3·§4.9
+- GoalReview — 복수 Task Goal의 마지막 리뷰는 touches를 점유하지 않고 현재 결과 전체를 독립 판정해 pass면 바로 done으로, 지적이면 현재 allowed로 원자적으로 거른 실제 병합 변경 파일을 touches로 저장해 재기동 뒤에도 fix round의 잠금에 쓰며 비거나 상한을 넘으면 등록 합집합을 유지한다. — DESIGN §4.2·§4.3·§4.9
 - GoalIssueCopy — issue는 로컬 Goal의 사본일 뿐이며 생성·댓글·checklist·닫기 실패나 응답 유실이 검증된 Task 병합을 취소하지 않는다. — DESIGN §4.3·§10
 - LocalMain — upstream 없는 프로젝트는 엔진 ref를 통합 head로 쓰고 사용자 main의 dirty·분기·다른 checkout을 덮지 않으며 가능한 경우에만 ff-only로 따라간다. — DESIGN §4.3·§9
 - Maestro — blocked·tell 사건은 제한된 슬롯 밖 Maestro가 이력과 실패 근거로 스스로 판정하고 human만 목적지로 허용하며 상담을 시작하지 않고 같은 Goal의 patch를 포함한 유효한 action만 원자 적용해 성공 뒤 wake하며 다른 Goal patch 거부 뒤에도 run을 계속한다. — DESIGN §12.4·§10.4
@@ -118,7 +118,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - DesignConversation — 채팅별 설계 대화는 표시 전용 안내를 모델 문맥에서 빼고 모델·첨부·초안·대기 입력을 분리해 이어 가며 중단·재기동·늦은 답이 다른 채팅이나 최신 판본을 덮지 않는다. — DESIGN §12·§20
 - DraftRegister — PASS 뒤 초안 판본 검사·Goal 추가/갱신·초안 연결은 한 transaction이고 같은 판본은 어느 등록 경로로든 한 번만 Goal을 쓰며, 실패 안내와 재시작 확인은 registered_run의 판본을 따른다. — DESIGN §20.6
 - DraftReviewHistory — 같은 revision 번호인 다른 초안의 리뷰와 지적 이력을 섞지 않고 각 초안의 재리뷰·등록을 독립적으로 이어 간다. — DESIGN §20.6
-- DesignRegistration — PASS 답은 직전 PASS 뒤 모든 지적의 대응표를 보이며 원인 판정이 없는 기록을 추정하지 않고, 리뷰만 요청한 PASS는 등록하지 않고 명시적인 등록 요청은 등록 준비 판본을 reviewer 호출·토큰 없이 재사용하고 아니면 리뷰 PASS 뒤 그 판본을 등록하며, 재사용 조회 실패도 Goal을 쓰지 않고 오류 턴과 실패 run으로 끝나며, 결정 카드 답은 리뷰만 시작할 수 있고 끊긴 리뷰 전용 PASS도 등록 시도·등록 실패 안내 없이 끝나며 지적·steer·중단·중복 요청은 미확정 등록을 실행하지 않는다. — DESIGN §12·§20.6
+- DesignRegistration — PASS 답은 직전 PASS 뒤 모든 지적의 대응표를 보이며, 리뷰만 요청한 PASS는 등록하지 않고 명시적인 등록 요청은 등록 준비 판본을 reviewer 호출·토큰 없이 재사용하고 아니면 리뷰 PASS 뒤 그 판본을 등록하며, 재사용 조회 실패도 Goal을 쓰지 않고 오류 턴과 실패 run으로 끝나며, 결정 카드 답은 리뷰만 시작할 수 있고 끊긴 리뷰 전용 PASS도 등록 시도·등록 실패 안내 없이 끝나며 지적·steer·중단·중복 요청은 미확정 등록을 실행하지 않는다. — DESIGN §12·§20.6
 - DesignPreview — 설계 stream은 해당 채팅·run·HTTP 시도의 유효 preview와 진행만 게시하고 취소·오류 뒤 조각을 확정 답으로 남기지 않는다. — DESIGN §20.8·§8.2
 - AssistantTurn — 일반 대화의 PC 도구·초안·답·승인·되돌림은 같은 turn에 귀속되고 끊긴 run 연결 일반 입력은 기록된 대화에서 이어 가 결과가 기록된 도구를 다시 실행하지 않으며 끊긴 run의 오염을 물려받고 외부 노출·규칙 없는 행동은 사용자 글과 행동만 보는 판정으로 실행·차단한다. — DESIGN §12·§20
 - ChatTurn — review 턴은 재시작 뒤 새 review run으로 실행하고 읽기 도구는 프로세스 cwd와 다른 프로젝트 checkout을 기준으로 읽으며 답을 저장하고, save_draft는 다른 대화의 같은 id 초안을 경고하되 현재 대화의 revision 갱신은 충돌로 경고하지 않는다. — DESIGN §20
@@ -143,7 +143,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 - GateCommands — 명령은 지정 디렉터리·리터럴 argv로 순서대로 실행되고 첫 실패에서 멈춘다. — DESIGN §6
 - GateAffected — affected는 현재 정의의 placeholder만 결정된 패키지로 확장하며 빈 결과는 해당 명령을 생략하고 실패·잘림은 gate 실패다. — DESIGN §6
-- GateProcess — 전체 명령 목록의 deadline이나 취소는 자식 process tree를 끝내고 출력 핸들이 남아도 반환을 무기한 막지 않는다. — DESIGN §6
+- GateProcess — 전체 명령 목록의 deadline이나 취소는 자식 process tree를 끝내고 출력 핸들이 남아도 반환을 무기한 막지 않으며, desktop 실행은 창을 보이고 launcher가 먼저 끝나도 stop이 그 그룹(손자 포함)을 끝내고 launcher를 회수하며 두 번째 stop은 아무것도 하지 않는다. — DESIGN §6
 - GateOutput — 출력은 정해진 상한·생략량과 UTF-8 경계를 지키며 진행·명령 종료·실패 요약과 원문 읽기를 제공한다. — DESIGN §6·§4.3·§7.4
 - GateEnvironment — gate 자식은 허용 환경만 상속하고 run별 임시 디렉터리를 쓰며 종료·재기동 때 남은 임시 자료를 정리한다. — DESIGN §6
 
@@ -152,14 +152,14 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 실제 Git 스모크는 다음 여덟 계약을 `smoke_test.go`에 모은다(10개 이하); 안전 인자·경로·직렬화 표 검사는 프로세스 없이 한다. `GitPathSkipsWrapper`는 이미 병합된 git-path Task의 프로세스 없는 경로 선택 계약이다.
 
 - Repository — primary non-bare 저장소를 검증하고 WithBranch는 원본을 바꾸지 않은 채 해당 branch의 실제 head를 가리킨다. — DESIGN §9.1
-- ProjectInitialization — 프로젝트 초기화는 대상 파일만 임시 index로 commit·CAS하고 사용자 staged·worktree 변경을 보존한다. — DESIGN §10
+- ProjectInitialization — 프로젝트 초기화는 대상 파일만 임시 index로 commit·CAS하고 사용자 staged·worktree 변경을 보존하며, 실제 Git에서 clone한 저장소는 기본 브랜치·upstream을 갖고 빈 bare 원격의 첫 게시가 원격 브랜치·upstream을 만들고 없는 저장소 주소는 `repository_not_found`다. — DESIGN §10·§9.1
 - OwnedWorktree — 생성·이동·삭제·중단 뒤 재진입은 소유가 확인된 worktree와 branch만 다루고 재사용된 타인 경로를 지우지 않는다. — DESIGN §9.3
 - CandidateCapture — capture와 submit tree는 gitignore를 지키며 남은 변경·pending merge를 올바른 candidate로 만들고 읽기·salvage는 사용자 index를 바꾸지 않는다. — DESIGN §9.3
 - MergeHead — 깨끗한 병합·충돌 표식·dirty 거부를 구별하고 abort는 병합 전 작업 상태로 돌려준다. — DESIGN §9.3
 - RefPublication — 엔진 ref CAS는 기대 head와 symbolic ref 경계를 지키고 원격 게시·조회는 non-force push의 거절과 fetch한 head를 정확히 돌려준다. — DESIGN §4.3·§9
 - TreeReads — commit·staged blob·diff·조상 관계·upstream 조회는 요청한 판본과 literal 경로만 읽고 없거나 유효하지 않은 대상을 오류와 구별한다. — DESIGN §9
 - LocalBranchAdvance — checkout된 사용자 branch만 기대 head에서 ff-only로 전진시키며 dirty·다른 checkout·분기 상태를 덮지 않는다. — DESIGN §4.3·§9
-- GitSafety — 엔진 Git 명령은 금지 인자·상속 GIT 환경을 차단하고 hook·fsmonitor 및 읽기 명령의 외부 diff·textconv를 억제하며 오류에 private 경로·자격을 내보내지 않는다. — DESIGN §9.1·§9.2·§13
+- GitSafety — 엔진 Git 명령은 금지 인자·상속 GIT 환경을 차단하고 hook·fsmonitor 및 읽기 명령의 외부 diff·textconv를 억제하며, 네트워크 분류 명령(fetch·push·ls-remote·clone)만 system 설정을 읽게 하고 로컬 명령은 그대로 숨기며, 오류에 private 경로·자격을 내보내지 않고 실패 원인을 원문 없이 고정 이름으로 분류한다. — DESIGN §9.1·§9.2·§13
 - GitConcurrency — 같은 Repo와 branch 사본의 로컬 reader는 병행하되 writer는 배타 처리하고 대기 취소·실행 실패 뒤 잠금을 풀며 네트워크 명령은 잠금 밖에 둔다. — DESIGN §9.2
 - HostingCommands — GitHub 호출은 유효한 issue·PR 입력과 기대 head로 실행되고 실패·취소·비밀을 안전한 오류로 돌려준다. — DESIGN §9·§10
 - GitPathSkipsWrapper — PATH의 Git이 `cmd/git.exe`이고 같은 설치의 `mingw64/bin/git.exe`가 있으면 직접 실행하고, 없거나 다른 설치 형태면 PATH 결과를 그대로 쓴다. — DESIGN §9.1
@@ -171,7 +171,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - TaskReadiness — ready 후보는 직접 선행 완료 뒤 결정적 순서로 반환하고 touches·shared_paths·슬롯 밖 역할 경계를 지켜 동시 시작을 고른다. — DESIGN §4.2·§4.5·§4.9
 - GoalStatus — Goal 상태는 Task들의 done·closed·blocked 상태에서 계산하며 따로 저장된 상태를 요구하지 않는다. — DESIGN §4.2
 - ExecutionSelection — 실행 scope는 필요한 미완료 선행만 포함하고 선택된 pending·ready·paused 중 의존을 만족하는 후보만 반환한다. — DESIGN §4.2
-- GoalReviewTask — 여러 Task의 Goal에는 마지막 리뷰 Task 하나와 전 Task에 대한 의존·변경 범위를 덧붙이고 예약·비교 Goal에는 붙이지 않는다. — DESIGN §10·§4.9
+- GoalReviewTask — 여러 Task의 Goal에는 마지막 리뷰 Task 하나와 전 Task의 의존·변경 범위 합집합을 덧붙이고 예약·비교 Goal에는 붙이지 않으며, fix round touches는 allowed 안의 실제 변경 파일을 정렬·중복 제거해 만들되 비거나 상한을 넘으면 축약 없이 빈 목록을 돌려준다. — DESIGN §10·§4.9
 - SuggestedTouches — 명시된 작업 경로에서 유효한 제한 개수의 touches만 제안하며 제안은 allowed 권한을 넓히지 않는다. — DESIGN §10
 
 ## core/policy
@@ -205,7 +205,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - MaestroNotices — Maestro 결정·한도는 원인 run과 목적지를 기준으로 읽어 해결된 사건을 현재 사람 넘김으로 오인하지 않으며 상담 트리거를 거부하고 저장된 상담은 이력에만 남긴다. — DESIGN §12.4·§19.1
 - Briefings — 브리핑 입력·run·답·오류·중복 지시는 예약 Task 아래에 영속화되고 일반 Goal 질의에 섞이지 않는다. — DESIGN §5.5·§12.5
 - DesignTurns — 채팅별 turn·초안 revision·첨부·메타·run·모델 답·표시 전용 안내는 원자 기록되며 중복·잘못된 상태·취소에 다른 turn을 바꾸지 않는다. — DESIGN §12·§20.1·§20.2
-- DesignDrafts — 한 대화의 초안 여럿은 `(chat_id,id)`로 각자의 revision과 Goal 연결을 유지하고, 등록 준비는 그 초안의 최신 리뷰가 끝난 현재 판본 PASS이고 그 판본으로 등록되지 않은 동안만이며 등록 중에는 직접 등록을 거부하고, 같은 판본의 중복 등록은 writer와 무관하게 Goal 쓰기와 함께 되돌리며 등록 판본을 읽을 수 없으면 오류로 돌려준다. Goal이 등록된 대화도 turn 수용·초안 저장·dispatch를 계속 받는다. — DESIGN §5.5·§20.1·§20.6
+- DesignDrafts — 한 대화의 초안 여럿은 `(chat_id,id)`로 각자의 revision과 Goal 연결을 유지하고, 등록 준비는 그 초안의 최신 리뷰가 끝난 현재 판본 PASS이고 그 판본으로 등록되지 않은 동안만이며 등록 중에는 직접 등록을 거부하고, 준비 판본의 직접 등록은 Goal·초안 연결과 같은 transaction에서 그 PASS 턴의 안내를 `Goal <id>를 등록했습니다. [Goal 확인](/projects).`로 바꾸되 턴의 자리·답·미읽음은 바꾸지 않고, 같은 판본의 중복 등록은 writer와 무관하게 Goal 쓰기와 함께 되돌리며 등록 판본을 읽을 수 없으면 오류로 돌려준다. Goal이 등록된 대화도 turn 수용·초안 저장·dispatch를 계속 받는다. — DESIGN §5.5·§20.1·§20.6
 - ChatDelete — 실행 중 run이 연결된 미완료 턴이 있는 대화 삭제는 거부되고, 아니면 턴·첨부·초안·대화 행만 지우고 Goal·run·events는 남긴다. — DESIGN §5.5·§20.1
 - TelegramChatLookup — Telegram 대화 조회는 commit하지 않고 없을 때만 쓰기 잠금 안에서 하나를 만들며, ask 조회는 대화 종류와 관계없이 실행 중인 design run의 요청만 돌려주고 차단 note 조회는 design_turns의 run 집합에서 한 번씩 seq 순서로 낸다. — DESIGN §5.1·§20.1·§20.10
 - DesignChatScope — 대화의 mode·folders는 저장 전에 검증하고 실패는 저장값을 바꾸지 않으며 새 대화는 설정 기본값을 복사한다. — DESIGN §5.1·§20.1
@@ -244,7 +244,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ConsoleDesignRoomModels — 방 모델은 reviewer 첫 항목으로 시작하고 즉시 저장·다른 조회·입력·질문 답에 반영되며 모델의 저장 능력 창만 쓰고 잘못된 선택과 출처를 거부한다. — DESIGN §20.2·§20.10
 
 - CLICommands — 명령은 지정된 인자·프로젝트·종료 코드로 store와 엔진 경계를 호출하고 잘못된 입력으로 상태나 잠금을 만들지 않는다. — DESIGN §10
-- ProjectAdd — CLI와 콘솔 `/project/add`의 프로젝트 추가는 같은 절차(“있으면 두고 없으면 만든다”)로 이름·경로 중복·저장소·기존 설정을 검증하고 대상 초기 파일만 게시해 사용자 변경을 지키며 등록 끝에 DB를 만든다. 브랜치는 설정·HEAD에서 자동 결정하고, 있는 설정을 읽지 못하거나 `project.branch`가 비면 쓰기 전에 거부한다. `.gitignore`·gate 파일·`.theora/*` 상태 경로와 DB 파일의 링크는 쓰기 전에 거부하므로 `.theora/data`가 밖을 가리키는 프로젝트는 등록되지 않고 바깥도 바뀌지 않는다. 없는 경로는 디렉터리를 만든 뒤 실제 경로로 다시 정규화해 저장한다. unborn 저장소는 쓸 파일이 없어도 첫 commit을 만든다. remove·rename·path는 사용 중 파일 신호를 공유하며 목록을 한 잠금 아래 바꾸고, 사용 중 조건은 절차 전과 잠금 안에서 두 번 보며, `rename`의 새 이름이 비면 목록을 쓰기 전에 거부한다(이름 없는 항목은 읽기 형식 오류다). 검증 실패는 없는 경로를 만들지 않는다. `TestProjectAdd`의 하위 사례가 이름 기본값·중복(다른 경로의 같은 이름)·자동 브랜치·목록 변경·사용 중 거부·사용 중 재검사·빈 이름 거부·DB·DB 링크 거부·생성 뒤 실제 경로·unborn 첫 commit·깨진 설정 거부·계획 무쓰기·출처 브랜치·`/project/add` 입력·목록 신호를 덮는다. — DESIGN §10.2·§18.11
+- ProjectAdd — CLI와 콘솔 `/project/add`의 프로젝트 추가는 같은 절차(“있으면 두고 없으면 만든다”)로 이름·경로 중복·저장소·기존 설정을 검증하고 대상 초기 파일만 게시해 사용자 변경을 지키며 등록 끝에 DB를 만든다. 브랜치는 설정·HEAD에서 자동 결정하고, 있는 설정을 읽지 못하거나 `project.branch`가 비면 쓰기 전에 거부한다. `.gitignore`·gate 파일·`.theora/*` 상태 경로와 DB 파일의 링크는 쓰기 전에 거부하므로 `.theora/data`가 밖을 가리키는 프로젝트는 등록되지 않고 바깥도 바뀌지 않는다. 없는 경로는 디렉터리를 만든 뒤 실제 경로로 다시 정규화해 저장한다. unborn 저장소는 쓸 파일이 없어도 첫 commit을 만든다. remove·rename·path는 사용 중 파일 신호를 공유하며 목록을 한 잠금 아래 바꾸고, 사용 중 조건은 절차 전과 잠금 안에서 두 번 보며, `rename`의 새 이름이 비면 목록을 쓰기 전에 거부한다(이름 없는 항목은 읽기 형식 오류다). 검증 실패는 없는 경로를 만들지 않는다. 콘솔의 `/project/remove`·`/project/rename`·`/project/path`는 같은 함수를 부르고, `/api/project/inspect`는 같은 검증의 실패 줄과 `projectPlan`을 쓰기를 하지 않고 돌려준다. `TestProjectAdd`의 하위 사례가 이름 기본값·중복(다른 경로의 같은 이름)·자동 브랜치·목록 변경·사용 중 거부·사용 중 재검사·빈 이름 거부·DB·DB 링크 거부·생성 뒤 실제 경로·unborn 첫 commit·깨진 설정 거부·계획 무쓰기·출처 브랜치·`--clone`·`/project/add` 입력·목록 신호·공용 설정(명령을 실행한 곳이 Theora 프로젝트이면 `project`만 담은 파일에 `project.settings`를 쓰고 다른 곳에서는 키 없는 기본 설정 전체를 쓴다)·빈 디렉터리 clone·clone 실패·clone 거부·목록 쓰기 실패 뒤 경로 안내·원격 동기화·게시 순서·빈 원격 게시·무게시 등록을 덮는다. `--clone`은 없는 경로·빈 디렉터리에만 받고 받아 온 기본 브랜치를 설정의 `project.branch`로 쓰며, 기본 브랜치가 `main`·`master`가 아니거나 비어 있지 않은 디렉터리·이미 `.git`·`-`로 시작하는 주소면 Clone 전에 또는 받은 뒤 exit 2로 끝나고 디렉터리·목록은 그대로다. clone 뒤 어느 단계가 실패해도(목록 쓰기와 `project path`의 마지막 사용 중 재검사 포함) 받아 온 디렉터리는 남고 그 경로를 출력에 적으며, exit 코드는 실패 종류(검증·head 비교 exit 2, 게시 거부 등 실행 실패 exit 1)를 따른다. 실패 출력에는 주소·stderr 원문이 없고 원인 이름만 있다. `project path --clone`도 같은 절차이며, 원격이 있는 저장소의 add는 commit 전에 로컬 head와 원격 추적 head를 비교해 다르면 쓰지 않고 exit 2, 같으면 commit→`PushCommit`→로컬 CAS→설정 순으로 진행하며, 방금 clone은 fetch하지 않고 빈 원격은 같음으로 보며, push 거부는 exit 1로 설정·목록을 남기지 않고, 원격이 없으면 push를 부르지 않는다. — DESIGN §10.2·§18.11
 - GoalCommands — Goal 등록·갱신·닫기·issue 명령은 CLI와 HTTP에서 같은 검증·원자성을 사용하고 issue 실패에도 로컬 Goal을 정본으로 둔다. — DESIGN §10.3·§10.4
 - TaskCommands — retry·answer·tell·grant·approve는 현재 대상·질문·표시 seq를 검사하고 같은 store transaction으로 처리해 성공 뒤에만 wake한다. — DESIGN §10.4
 - NumberArguments — Goal·Task 표시 번호는 재사용하지 않으며 명령 인자는 기존 slug를 우선하고 유효한 번호는 같은 대상을 가리킨다. — DESIGN §10.1
@@ -254,41 +254,42 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GateCommand — gate 명령은 엔진과 같은 현재 tree 정의·affected·없음 규칙으로 실행하고 결과·revision·exit를 보고한다. — DESIGN §6·§10
 - UICheck — uicheck는 fixture 콘솔 화면을 정해진 수만큼 캡처해 모두 캡처한 뒤 각각 asset 하나와 질문 표로 판정을 요청하고, enabled 질문의 임계값 초과만 실패로 하며 판정 꺼짐·캡처 실패는 요청 없이, Jev 요청 오류는 요청 뒤에 SKIPPED로 통과시키되 SKIPPED도 요약과 `--out` 보고서를 남기고, calibrate는 캡처를 먼저 모두 끝낸 뒤 질문별 AUROC와 두 집합을 분리하는 임계값을 내되 양성·음성 표본은 그 질문 행의 적용 화면과 그 행의 변형에서만 만든다. — DESIGN §14.2·§10
 - LoginAccounts — 등록 표·설정의 provider ID와 생성자 대응이 같고 추가한 키 provider도 auth 파일로 로드·요청하며, CLI는 Login인 항목만 받고 로그인·logout은 다음 계정 연결·지정 계정 해제와 엔진 알림을 한다. — DESIGN §8.1·§8.4
-- AccountSelection — 요청은 역할 모델·계정 순서를 따르며 거부·모델 미지원·사용량·크레딧에 따라 같은 요청을 다음 유효 대상으로 보내고 창이 부족한 대상에는 보내지 않고, reasoning은 provider 출처·계정 전환 규칙대로 전달하며 Claude 요청·응답에만 설정된 캐시 시간을 붙인다. — DESIGN §8.4·§8.5
+- AccountSelection — 요청은 역할 모델·계정 순서를 따르며 거부·모델 미지원·사용량·크레딧에 따라 같은 요청을 다음 유효 대상으로 보내고 창이 부족한 대상에는 보내지 않고, reasoning은 provider 출처·계정 전환 규칙대로 전달하며 Claude 본 요청·응답에만 설정된 캐시 시간을 붙이고 실제 송신 강도·tier를 응답에 남기며 Refresh는 마지막 계정·송신 값을 유지하고 quota 헤더 외 상태를 바꾸지 않는다. — DESIGN §8.4·§8.5
 - AccountProfiles — 프로필 조회는 허용 시점·provider만 읽어 이메일·플랜·추정 갱신일을 표시하고 실패 때 이전 유효 정보를 지킨다. — DESIGN §8.5
-- QuotaRefresh — 사용량은 계정별 저장 관측으로 읽고 명시 새로고침과 제한된 한도 거부 조회만 수행해 로그아웃된 계정을 되살리지 않는다. — DESIGN §8.5
+- QuotaRefresh — 사용량은 계정별 저장 관측으로 읽고 명시 새로고침, 제한된 한도 거부 조회, Hive 포털 세션 계정의 30초 조회를 수행해 로그아웃된 계정을 되살리지 않으며, 조회 중 도착한 30초 표시와 수동 신호는 전체 한 차례로 합쳐지고, 실패 응답이 바꾸든 쿠키도 잠근 비교 규칙 안에서 저장하되 저장 실패는 관측이 아닌 오류로 남기며, 거부된 세션의 중단 표시는 그 요청이 실제로 보낸 세션 내용이다. — DESIGN §8.5
 - JudgeSettings — Jev 키 검증·토글·삭제는 비밀을 응답에 싣지 않으며 다음 판정부터 반영되고 키가 없어도 엔진은 fail-open으로 시작하며, 설정 모델의 401 외 실패는 jev-latest로 한 번 재시도한다. — DESIGN §13.2·§12.9
-- SettingsReload — 저장된 유효 설정만 다음 run·admission에 전달하고 캐시 시간은 다음 Claude 요청부터 적용하며 한 파일 판본을 한 번 읽어 검증하며 잘못된 새 파일은 마지막 유효 설정을 대체하지 않는다. — DESIGN §15.5·§11.6
+- SettingsReload — 저장된 유효 설정만 다음 run·admission에 전달하고 캐시 시간은 다음 Claude 요청부터 적용하며 한 판본(자기 파일과 공용 파일)을 한 번 읽어 검증하며 잘못된 새 파일은 마지막 유효 설정을 대체하지 않는다. 공용 파일이 빈·null·깨졌거나 공용 파일만 바뀌어도 변경 판정과 거부가 그 두 파일을 따른다. — DESIGN §15.5·§11.6·§4
 - EngineParent — 부모는 단일 소유·지원 냉기동·백업·자식 종료·교체·실패 한도를 지키고 자동 교체가 실행 선택을 초기화하거나 다른 부모 관측을 덮지 않으며 선택된 Theora 하네스 파일을 읽을 수 없으면 설정 오류로 시작하지 않는다. — DESIGN §10·§15.1·§15.2
 - ExecutionRequests — CLI·HTTP·Telegram 실행은 출처·계약·generation 경계를 공유해 요청 snapshot만 선택하고 제거된 명령이나 다른 프로젝트를 바꾸지 않는다. 콘솔 쓰기는 `?project=<출처>`가 가리키는 프로젝트의 DB·엔진만 바꾸고 시작 프로젝트는 그대로 두며, 출처를 받지 않는 경로에 다른 출처를 지정하거나 모르는·반복 출처를 보내면 store를 열기 전에 400이다. — DESIGN §10.1·§15.7·§18.11·§19.5
 - EngineWake — 프로젝트별 wake·hub는 성공한 변경과 관측을 해당 소비자에게 전달하고 실패·분리·재연결에서 다른 프로젝트나 닫힌 연결에 쓰지 않는다. — DESIGN §15.3·§18.3
 - UILifecycle — UI 시작·정지·재시작은 listener·pid 소유와 HTTP 응답을 검사해 처리하고 엔진과 독립된 수명을 유지한다. — DESIGN §15.6
-- HTTPBoundary — 콘솔은 loopback·Host·Origin·method·JSON·크기 경계를 검사하고 읽기·쓰기 경로에 올바른 상태 코드·보안 헤더를 준다. — DESIGN §18.2
+- HTTPBoundary — 콘솔은 loopback·Host·Origin·method·JSON·크기 경계를 검사하고 읽기·쓰기 경로에 올바른 상태 코드·보안 헤더를 준다. `/project/remove`·`/project/rename`·`/project/path`도 외부 Origin을 거부하고, `/api/project/inspect`의 cross-site Sec-Fetch-Site는 403이다. `/static/<이름>`은 이름에 `/`가 없고 확장자가 `.js`·`.css`·`.txt`일 때만, 묶음 디렉터리가 있으면 그 파일을 이름순으로 구분자 없이 이어 붙인 바이트를, 없으면 그 파일을, 확장자의 MIME으로 보내고, 없는 이름·조각 경로·다른 확장자는 404다. 묶음에 조각을 더해도 이름 목록을 고치지 않고 그 조각이 이름 순서 자리에 실려 200이다. — DESIGN §18.2
 - ConsoleData — 보드·상세·완료·프로젝트·사용량 API는 번호·관련 선행·범위·실행 관측을 일관되게 보여 주고 예약·닫힌·끝난 항목을 조회 계약대로 구분한다. — DESIGN §18.5·§18.6·§18.8
-- ConsoleScreen — 최초 base 뒤 변경 행·로그·tables를 출처별 cursor로 보내고 재연결·busy·삭제에서도 같은 판본의 화면을 구성한다. — DESIGN §18.3
-- ConsoleInbox — 받은편지함은 현재 사람 넘김·결정·승인·엔진 정지·회고·등록 준비 설계를 보여 주고 해결된 사건은 제거하며 dismiss는 다른 사건을 숨기지 않는다. — DESIGN §19.1·§19.2·§19.3
-- ConsoleLog — 호출·결과·토큰(직전 입력 재사용률)·모델 전환·병합 gate를 해당 run에 결합해 증분 표시하고 펼친 원문·스크롤을 유지하며 다른 Task 원문은 읽지 못한다. — DESIGN §18.6
-- ConsoleNavigation — 화면·상세 주소·검색·보기·정렬·페이지·포커스는 전환과 갱신 뒤 같은 출처·선택 문맥을 유지하고, 셸 높이는 가시 화면 측정(무효 값·API 부재·확대에서는 CSS `100dvh`)을 따르며 그 변화가 경로·검색·입력 노드·쓰기를 바꾸지 않고, 편집 포커스 동안 아래 내비가 헤더 메뉴로 접혀 그 링크로 같은 화면에 가면 원래 내비로 돌아오며, 프로젝트의 프로젝트 추가를 제공하고 보드의 모든 범위에서 Goal 추가의 프로젝트 선택(기본값은 보드 범위, 전체면 필수)을 제공하며, 어느 프로젝트의 행·상세·알림 동작도 그 출처로 가고 전체 보드의 행은 자기 프로젝트 이름을 보이며 계약 0 실행 범위 버튼은 그 범위를 가진 프로젝트의 행에만 나오고 출처를 받지 않는 설정 쓰기는 query를 붙이지 않으며 외부 자산 없이 작동한다. — DESIGN §18.4·§18.5·§18.6·§18.7·§18.11
-- ConsoleTheme — 테마 탭은 토큰마다 자동·섞기·직접 값을 즉시 적용하고 저장한 테마를 팝오버와 재방문에 유지하며 지운 테마가 선택 중이면 그 바탕 테마로 돌아간다. — DESIGN §18.9
+- ConsoleScreen — 최초 base 뒤 변경 행·로그·tables를 출처별 cursor로 보내고 재연결·busy·삭제에서도 같은 판본의 화면을 구성하며, provider 연결 표시는 그 프로젝트의 설정 디렉터리 계정 파일을 센다(공용 설정만 가진 프로젝트도 공용 계정을 연결로 보인다). — DESIGN §18.3·§4
+- ConsoleInbox — 받은편지함은 현재 사람 넘김·승인·엔진 정지·회고·등록 준비 설계를 보여 주고 Maestro가 스스로 푼 사건은 넣지 않으며 해결된 사건은 제거하고 dismiss는 다른 사건을 숨기지 않는다. — DESIGN §19.1·§19.2·§19.3
+- ConsoleLog — Refresh 쌍은 본 대화에 영향을 주지 않는 `캐시 갱신` 한 행으로 보이고, 호출·결과·토큰(직전 입력 재사용률)·모델 전환·병합 gate를 해당 run에 결합해 증분 표시하고 펼친 원문·스크롤을 유지하며 다른 Task 원문은 읽지 못한다. 펼친 행의 머리줄은 한 줄로 자르지 않고 줄바꿈하며 run 제목줄의 실제 높이 바로 아래에 붙고, 그 높이를 관찰하는 소유자는 상세·원본 전환이나 로그 재그리기로 문서에서 빠진 제목줄을 더 이상 관찰하지 않으며 현재 로그의 제목줄은 계속 측정한다. 맨 아래를 보던 때만 새 로그를 따라가 그 밖에는 scrollTop과 `새 로그 n개` 안내를 지킨다. — DESIGN §18.6
+- ConsoleNavigation — 화면·상세 주소·검색·보기·정렬·페이지·포커스는 전환과 갱신 뒤 같은 출처·선택 문맥을 유지하고, 목록에서 연 Task 상세와 프로젝트 상세는 새 history 항목이며 뒤로 가기·브라우저 뒤로 가기·닫기가 그 상세를 덮던 목록으로 돌아와 출처·검색·필터·정렬·페이지·보기를 그대로 두고 선택을 풀며 포커스를 연 행(사라졌으면 같은 Task의 보이는 행, 그것도 없으면 표 스크롤 영역)이나 프로젝트의 `Goal · 개요` 버튼에 돌려주고 그 목록의 페이지 스크롤과 표·그래프 영역 위치를 각 영역 키로 되찾으며, 좁은 내용 영역이나 확대한 상세가 목록을 덮는 동안 목록은 inert이고 상세가 열린 채 목록을 다시 그려도 그대로이며, 비교 보고서에서 목록으로 돌아오면 연 행에 포커스가 가며, 셸 높이는 가시 화면 측정(무효 값·API 부재·확대에서는 CSS `100dvh`)을 따르며 그 변화가 경로·검색·입력 노드·쓰기를 바꾸지 않고, 편집 포커스 동안 아래 내비가 헤더 메뉴로 접혀 그 링크로 같은 화면에 가면 원래 내비로 돌아오며, 한 동작 이름에 처리기 하나, 한 화면 이름에 `onScreen` 등록 하나만 있고 다시 등록하면 예외이며, 등록한 화면의 제목·머리 도구 표시·그리기와 가로채는 링크가 등록값대로 동작하고 저장된 `quota` 선택이 부팅 기본값에 덮이지 않으며, 프로젝트 추가 대화상자는 고치지 않은 이름을 경로에서 채우고 git이 없을 때만 init/clone을 보이며 clone 주소가 없으면 보내지 않고 실패해도 입력을 지키며 진행 중 취소는 요청을 중단하고 닫고, 행 메뉴의 제거·디렉터리 바꾸기는 목록 busy 이유로 비활성이며 제거는 확인 뒤에만 목록 이름으로 보내고, 프로젝트의 프로젝트 추가를 제공하고 보드의 모든 범위에서 Goal 추가의 프로젝트 선택(기본값은 보드 범위, 전체면 필수)을 제공하며, 어느 프로젝트의 행·상세·알림 동작도 그 출처로 가고 전체 보드의 행은 자기 프로젝트 이름을 보이며 계약 0 실행 범위 버튼은 그 범위를 가진 프로젝트의 행에만 나오고 출처를 받지 않는 설정 쓰기는 query를 붙이지 않으며, 설정 메뉴는 현재 탭 이름을 보이는 접힘 하나로 일곱 링크를 담고 그것을 열고 닫거나 Esc로 닫는 것이 본문을 다시 그리거나 저장하지 않으며 포커스를 트리거로 돌려주고, 메뉴에서 고른 탭과 브라우저 뒤로 가기가 탭을 옮기며 늦은 설정 응답은 그 탭과 아직 저장하지 않은 값을 지키며, 외부 자산 없이 작동하고, 스타일 조각만 바뀌면 스타일 해시만, JS 조각만 바뀌면 페이지 해시만 바뀐다. 이 계약의 브라우저 검사는 준비만 담아 import하는 것만으로는 아무 단언도 돌리지 않는 `console_dom_fixture.mjs`와, 각자 자기 상태를 부팅하는 기능별 `console_route_<기능>_test.mjs` 시나리오가 준비 디렉터리에 놓인 이름순으로 모두 돌며(시나리오 파일을 더해도 Go 목록을 고치지 않는다), 한 시나리오의 `PASS` 줄은 다른 검사를 돌릴 때 함께 찍히지 않는다. — DESIGN §18.3·§18.4·§18.5·§18.6·§18.7·§18.8·§18.9·§18.11
+- ConsoleTheme — 테마 탭은 토큰마다 자동·섞기·직접 값을 즉시 적용하고 저장한 테마를 팝오버와 재방문에 유지하며 지운 테마가 선택 중이면 그 바탕 테마로 돌아간다. 편집 중에 설정 메뉴를 열고 닫거나 가시 화면·폭이 바뀌어도 편집 맵·이름 입력의 값과 선택 범위·포커스는 남고 메뉴를 닫아도 저장한 테마로 되돌리지 않는다. — DESIGN §18.9
 - ThemeContrast — 테마 블록 28개는 파생 규칙을 같은 수식으로 풀어 모든 scheme에서 §3.9 조합을 만족한다. — UI 표준 §3.1·§3.9
 - ConsoleTables — 공통 표 틀은 이웃한 두 열만 폭을 주고받아 경계를 손 방향으로 움직이고 표 합계를 지키며, 좁아져도 데이터 열이나 저장 폭을 잃지 않는다. 모든 표 머리는 기본 → 첫 방향 → 반대 → 기본의 세 상태를 돌며, 그 상태는 다시 그리는 갱신·칸만 바꾸는 갱신 뒤에도 남고 페이지 메모리에만 둔다. 칸만 바꾸는 갱신은 행이 이미 그 순서면 행을 옮기지 않고, 행을 옮겨야 할 때도 그 안의 조작에서 잃은 포커스를 같은 요소로 돌려준다. 열 폭은 고정 열 표에서는 localStorage에, 열 구성이 바뀌는 표에서는 페이지 메모리에 둔다. 같은 이름의 서로 다른 열 구성은 정의·정렬·폭이 서로 섞이지 않으며 Markdown은 머리 글자도 구분한다. 반복 재그리기로 제거한 표는 수거 가능하고 스크롤 영역 관찰도 해제된다. Goal 접기·열 필터·포인터와 키보드의 같은 결과는 그대로다. 폭을 저장하지 않은 고정 열은 잰 내용 폭(최소~320)으로 시작하고 영역 변화로는 다시 재지 않으며, 사용량 표는 캐시 적중을 보인다. — DESIGN §18.4·§18.5·§18.8·§18.9
-- ConsoleGraph — 그래프는 직접 의존·파일 대기와 프로젝트 경계를 표시하고 비동기 결과가 최신 화면만 갱신하며 노드 조작은 원 Task 상세로 이어진다. — DESIGN §18.5
+- ConsoleGraph — 그래프는 직접 의존·파일 대기와 프로젝트 경계를 표시하고 비동기 결과가 최신 화면만 갱신하며 노드 조작은 원 Task 상세로 이어지고, 상세를 뒤로·닫기로 닫거나 브라우저 뒤로로 돌아오면 그래프는 상세를 연 그 표시 Goal의 노드 선택 강조와 포커스, 그리고 영역별로 키가 유지된 스크롤 위치를 지킨다. — DESIGN §18.5
 - ConsoleExecution — Task·Goal·프로젝트 실행 조작은 실제 요청 대상의 pending·실패·종료 중 상태를 유지하고, 응답의 접수는 HTTP 성공이 아니라 출처가 맞는 응답의 `accepted`로 판정해 접수·거부·미확인·미전송을 구분하며(출처가 없는 오류 본문은 그 오류 문구를 원인으로 남긴다) `accepted:true`와 오류가 함께 온 경우도 접수로 세고 그 행의 대기를 유지하고, 성공 응답의 pending은 그 행의 generation이 응답에 닿을 때까지 남으며, 확정된 일괄 목록은 첫 전송 전에 전체 고정 키를 예약해 아직 보내지 않은 대상의 개별 클릭과 다른 일괄 요청을 막고 자기 전송은 막지 않으며, 각 대상을 보내기 직전에 그 행 제어의 generation을 출처 최근 값으로 반영하고, 첫 실패에서 뒤의 전송을 멈추고 미전송 예약을 풀며, 출처별 최근 generation으로 직렬 전송하고 행 열기·다른 출처 조작과 섞이지 않는다. 상태별 보드의 실행 중·대기 묶음 머리 `정지`·`시작`은 그 보드의 필터 결과(프로젝트·검색·Goal 열 필터·실행 중 칩·화면 상태)에서 고른 대상만 확인창에 고정해 `scope:task`로 보내며, 접힘·칩·상세 선택을 바꾸지 않고 취소·Esc·빈 대상·계약 1 없는 출처·확인 중 바뀐 대상은 전송 0건이며, 예약 Goal(`theora-*`)·닫힌 Goal 행은 행 버튼과 같이 목록에서 빠지고 계약 1이 아닌 출처의 실행 중 행은 이유를 붙여 보이므로 조용히 일부만 처리하지 않으며, 첫 전송 전 잠금과 부분 결과는 보기 이동·재그리기를 넘어 남는다. — DESIGN §18.5·§18.7
-- ConsoleSettings — 역할·사용 모델·계정 순서·limits·캐시 시간 편집은 유효한 값만 직렬 자동 저장하고 revision 충돌 때 최신 파일로 돌아가며 편집·드래그 도중 임시 순서를 저장하지 않는다. 캐시 시간은 다른 키 원문을 보존하고 잘못된 값을 거부하며, 기간별 캐시 연속성 읽기는 1·7·30일만 받고 고른 기간만큼만 집계하며(3일 전 응답은 7일부터, 24일 전 응답은 30일부터) 집계 시작은 기간 밖 기록까지 포함한 가장 이른 시작을 주고 실패를 0으로 숨기지 않는다. 명시한 빈 `days`·중복·다른 값·`days` 밖 인자·파싱할 수 없는 query는 거부하고, 기간을 바꾸거나 탭을 다시 열 때 앞선 기간·앞선 방문의 늦은 성공·실패는 현재 표를 덮지 않으며, 행이 없는 기간에도 집계 시작과 해석 안내를 보인다. 충돌 뒤 다시 읽은 저장 능력은 조회 항목과 섞이지 않아 provider가 준 창이 있는 모델에는 창 편집 버튼이 없고 provider 값이 계속 저장 본문 창이 된다. 사용 모델 표는 provider 묶음별 `tbody`·머리와 `고른 수 / 전체 수`를 보이며, `쓰는 모델만`(기본 켜짐)과 대소문자 무시 찾기가 행을 좁히고 일치 없는 묶음은 머리까지 숨기며 모두 걸리면 `일치하는 모델 없음`을 보이고 빈 찾기에서는 어떤 묶음도 숨기지 않는다. 재표시는 찾기 값·글자 커서·선택 범위·두 메모리 상태를 유지한다. provider가 주지 않은 창·강도만 칸 버튼으로 popover를 열어 값을 적고, popover의 `창 측정`·`강도 측정`은 누른 항목 하나만 `/settings/models/measure`로 물어 돌아온 값을 편집 값처럼 자동 저장하며, 도는 동안 입력·버튼을 비활성하고 닫으면 요청을 취소하며 실패는 `측정 실패 (<오류>)`로 남긴다. 역할 표는 역할 묶음별 `tbody`·그룹 머리(접기·이름·설명·상속 안내·모델 수·저장 표시·모델 추가)와 저장 배열 순서의 `tr[data-role-row]`를 그리고, 모든 편집은 그 역할의 초안 배열을 바꿔 그 `tbody`만 다시 그린 뒤 역할별 자동 저장을 하며 화면 DOM 순서는 저장에 쓰지 않는다. 순서 바꾸기는 기본 순서에서 같은 역할 안에서만 받고 정렬 중에는 드래그·Alt+↑/↓·메뉴 위로/아래로을 모두 막아 안내 글자를 바꾼다. 강도 목록이 없는 모델은 단계 대신 현재 값과 `지원 미확인`·`강도 미지원`만 보이고, 목록이 하나뿐이어도 그 값으로 저장 값을 바꿀 수 있으며, 사용 모델 저장이 성공해 어떤 역할이 쓰는 모델의 저장 창·강도가 달라지면 그 역할의 행만 다시 그려 새 값을 보이고 다른 역할의 행은 그대로 둔다. 보낸 배열과 현재 배열이 같은 동안에만 `roles.<역할>[<n>]` 오류를 그 행에 남기고, 그 사이 배열이 바뀌었으면 역할 저장 표시에만 남긴다. — DESIGN §18.9
+- ConsoleSettings — 역할·사용 모델·계정 순서·limits·캐시 시간 편집은 유효한 값만 직렬 자동 저장하고 revision 충돌 때 최신 파일로 돌아가며 편집·드래그 도중 임시 순서를 저장하지 않는다. 캐시 시간은 다른 키 원문을 보존하고 잘못된 값을 거부하며, 기간별 캐시 연속성 읽기는 1·7·30일만 받고 고른 기간만큼만 집계하며(3일 전 응답은 7일부터, 24일 전 응답은 30일부터) 집계 시작은 기간 밖 기록까지 포함한 가장 이른 시작을 주고 실패를 0으로 숨기지 않는다. 명시한 빈 `days`·중복·다른 값·`days` 밖 인자·파싱할 수 없는 query는 거부하고, 기간을 바꾸거나 탭을 다시 열 때 앞선 기간·앞선 방문의 늦은 성공·실패는 현재 표를 덮지 않으며, 행이 없는 기간에도 집계 시작과 해석 안내를 보인다. 충돌 뒤 다시 읽은 저장 능력은 조회 항목과 섞이지 않아 provider가 준 창이 있는 모델에는 창 편집 버튼이 없고 provider 값이 계속 저장 본문 창이 된다. 사용 모델 표는 provider 묶음별 `tbody`·머리와 `고른 수 / 전체 수`를 보이며, `쓰는 모델만`(기본 켜짐)과 대소문자 무시 찾기가 행을 좁히고 일치 없는 묶음은 머리까지 숨기며 모두 걸리면 `일치하는 모델 없음`을 보이고 빈 찾기에서는 어떤 묶음도 숨기지 않는다. 재표시는 찾기 값·글자 커서·선택 범위·두 메모리 상태를 유지한다. provider가 주지 않은 창·강도만 칸 버튼으로 popover를 열어 값을 적고, popover의 `창 측정`·`강도 측정`은 누른 항목 하나만 `/settings/models/measure`로 물어 돌아온 값을 편집 값처럼 자동 저장하며, 도는 동안 입력·버튼을 비활성하고 닫으면 요청을 취소하며 실패는 `측정 실패 (<오류>)`로 남긴다. 역할 표는 역할 묶음별 `tbody`·그룹 머리(접기·이름·설명·상속 안내·모델 수·저장 표시·모델 추가)와 저장 배열 순서의 `tr[data-role-row]`를 그리고, 모든 편집은 그 역할의 초안 배열을 바꿔 그 `tbody`만 다시 그린 뒤 역할별 자동 저장을 하며 화면 DOM 순서는 저장에 쓰지 않는다. 순서 바꾸기는 기본 순서에서 같은 역할 안에서만 받고 정렬 중에는 드래그·Alt+↑/↓·메뉴 위로/아래로을 모두 막아 안내 글자를 바꾼다. 강도 목록이 없는 모델은 단계 대신 현재 값과 `지원 미확인`·`강도 미지원`만 보이고, 목록이 하나뿐이어도 그 값으로 저장 값을 바꿀 수 있으며, 사용 모델 저장이 성공해 어떤 역할이 쓰는 모델의 저장 창·강도가 달라지면 그 역할의 행만 다시 그려 새 값을 보이고 다른 역할의 행은 그대로 둔다. 보낸 배열과 현재 배열이 같은 동안에만 `roles.<역할>[<n>]` 오류를 그 행에 남기고, 그 사이 배열이 바뀌었으면 역할 저장 표시에만 남긴다. 설정 writer는 시작 프로젝트의 설정 디렉터리(있으면 `project.settings`가 가리키는 곳)의 파일을 바꾸고 revision은 그 파일의 hash이며, 자기 프로젝트 파일은 그대로 둔다. 좁은 설정 메뉴는 현재 탭 이름을 보이는 접힘 하나와 일곱 링크로 그려지고, 열고 닫거나 Esc로 닫는 조작이 폼을 다시 그리거나 POST를 보내지 않으며 닫힐 때 포커스가 트리거로 돌아가고, 실제 변경만 기존 자동 저장 큐로 저장되며, 명시적 저장 폼에 아직 저장하지 않은 입력이 있으면(입력 이벤트가 아니라 지금 본문 값과 마지막으로 그린 값의 비교로 판단하며, 버튼으로 지운 작업 폴더 줄과 별도 즉시 저장 뒤 남은 이름 변경을 포함하고, 입력을 취소해 그린 값으로 되돌리면 다음 응답을 다시 그린다) 늦은 설정 응답이 그 탭의 입력 값과 포커스를 지키고, 응답은 설정 상태에는 반영되어 다음 저장·그리기가 그것을 읽으며, 그 폼을 다시 그리는 동작(그 폼의 저장·탭 이동·주소 변경)이 기준값을 새로 잡아 그때 받아들인 값(예: 키를 저장한 뒤 `키 있음`과 활성 삭제 버튼)을 보인다. 이 계약의 브라우저 검사는 계정·설정 응답과 DOM 준비를 담은 `console_account_setup.mjs`와, 각자 준비를 다시 한 뒤 자기 단언만 하는 기능별 `console_account_<기능>_test.mjs` 시나리오가 준비 디렉터리에 놓인 이름순으로 모두 돈다(시나리오 파일을 더해도 Go 목록을 고치지 않는다). — DESIGN §18.9·§11.6·§4
 - SavedModelChoices — 대화·비교 후보와 입력 검증은 저장된 보일 모델·능력만 쓰며 provider 조회와 역할 모델 합집합에 의존하지 않는다. — DESIGN §8.3·§18.9·§20.2
 - ConsoleModels — 모델 후보·창·capability의 확인됨·미확인·실패를 구별해 제공하고 저장한 설정을 추측한 지원값으로 지우거나 낮추지 않는다. `/settings/models/measure`는 `{provider,model,window,efforts}`로 요청한 항목만 첫 계정으로 재어 `{context_tokens,reasoning_efforts,window_error,efforts_error}`를 돌려주며(한 항목이 실패해도 다른 항목은 돌려줌) 설정 파일을 쓰지 않고 NoRefresh로 보내며(만료된 토큰은 갱신 없이 측정 오류) 한 번에 하나만 돌리되(동시 측정은 provider에 겹치지 않음) 기다리는 요청이 취소되면 그 요청만 끝난다. — DESIGN §8.3·§18.9
-- ConsoleAccounts — API·events snapshot은 같은 등록 순서의 providers를 주고 Login·Key 허용과 공용 Client의 키 확인·헤더·저장을 따르며, 계정은 자기 한도·크레딧·플랜·토큰 갱신 상태를 표시하고 연결·해제·순서 변경은 지정 계정에만 적용된다. — DESIGN §8.4·§8.5·§18.9
+- ConsoleAccounts — API·events snapshot은 같은 등록 순서의 providers를 주고 Login·Key 허용과 공용 Client의 키 확인·헤더·저장을 따르며, 계정은 자기 한도·크레딧·플랜·토큰 갱신 상태를 표시하고 Hive 포털 세션 파일이 있는 키 계정을 조회 대상으로 세되 세션 파일 이름은 계정으로 세지 않으며, 연결·해제·순서 변경은 지정 계정에만 적용된다. — DESIGN §8.4·§8.5·§18.9
+- HivePortalBrowser — Hive 포털 로그인은 기본 브라우저가 Chrome이면 Chrome, 아니면 Edge를 자동화 플래그 없이 전용 프로필로 열고, 창이 닫힌 뒤 같은 프로필의 쿠키를 CDP로 읽으며 1MiB까지의 단일 응답 frame을 받고, 어느 경로로 끝나도 띄운 브라우저를 남기지 않으며 오류에 프로필 경로·응답 본문을 담지 않는다. — DESIGN §8.1·§13
 - GoalIssueSync — goal issue는 기존 issue도 현재 등록된 Goal 본문과 checklist로 갱신하며 실패를 보고한다. — DESIGN §20.6
 - ConsoleDesign — 대화는 첨부·선택·대기 입력·중단·steer·preview·초안별 판본과 등록 결과를 구별하고 등록 뒤에도 입력을 받고 등록 준비인 판본을 모델 없이 등록하며 준비가 아니면 409로 거부하고, 오래된 응답으로 편집이나 최신 결정을 덮지 않는다. — DESIGN §12·§20
 - ConsoleDesignUnread — 대화 목록은 열지 않은 대화의 미읽은 답·오류 수를 라벨 있는 상태 배지로 보이고, 보이는 탭에서 본문이 보인 대화의 미읽음 턴만 `/design/read`로 읽음이 되며 숨긴 탭·떠난 대화·좁은 화면에서 목록이나 초안에 가린 본문의 그리기는 읽음으로 저장하지 않고 본문 복귀 뒤 본 그 턴만 보낸다. — DESIGN §20.9·§20.10
-- ConsoleChat — 한 대화 화면·API는 모든 종류의 turn에 승인·차단·되돌림과 여러 초안을 표시하며 표시 본문과 JSON 복사에 같은 열린 초안을 쓰고 등록 준비 초안의 등록 버튼으로 표시 중인 판본을 등록하며 콘솔 대화 복사·Telegram 생성/재생성과 범위·기본값 변경을 직렬화하고 대화별 범위·합집합 라벨·삭제 충돌·압축 요청·문맥 초기화 및 끄기 없는 공유 설정을 적용한다. 새 대화의 저장 범위는 실제 쓰기 도구에 전달되며 대화 메뉴는 공통 키 탐색·포커스 복귀·취소·확정 동작을 따른다. 좁은 화면은 본문·목록·초안 중 하나만 조작 가능하고 나머지는 숨김·inert이며, 목록·초안을 열고 돌아와도 작성 text·Blob·선택 범위·목록 위치가 남고 포커스는 연 트리거나 대화 입력으로 돌아간다. 지금 열린 대화·새 대화를 다시 골라도 본문으로 돌아오지만 스스로 고르지 않은 재그리기는 열린 패널을 바꾸지 않고, 전환 실패로 본문과 입력부가 비면 목록을 남겨 그 안에서 같은 대화를 다시 고를 수 있다. — DESIGN §11.5·§18.9·§18.11·§20.9
+- ConsoleChat — 한 대화 화면·API는 모든 종류의 turn에 승인·차단·되돌림과 여러 초안을 표시하며 표시 본문과 JSON 복사에 같은 열린 초안을 쓰고 등록 준비 초안의 등록 버튼으로 표시 중인 판본을 등록하며 콘솔 대화 복사·Telegram 생성/재생성과 범위·기본값 변경을 직렬화하고 대화별 범위·합집합 라벨·삭제 충돌·압축 요청·문맥 초기화 및 끄기 없는 공유 설정을 적용한다. 새 대화의 저장 범위는 실제 쓰기 도구에 전달되며 대화 메뉴는 공통 키 탐색·포커스 복귀·취소·확정 동작을 따른다. 좁은 화면은 본문·목록·초안 중 하나만 조작 가능하고 나머지는 숨김·inert이며, 목록·초안을 열고 돌아와도 작성 text·Blob·선택 범위·목록 위치가 남고 포커스는 연 트리거나 대화 입력으로 돌아간다. 지금 열린 대화·새 대화를 다시 골라도 본문으로 돌아오지만 스스로 고르지 않은 재그리기는 열린 패널을 바꾸지 않고, 전환 실패로 본문과 입력부가 비면 목록을 남겨 그 안에서 같은 대화를 다시 고를 수 있다. 모델·추론 도구·대화 누적 사용량·턴별 모델·토큰 상세는 좁은 화면에서 각자의 펼침에 접혀 보조 공간을 줄이고, 펼치고 접는 것만으로는 모델 저장을 보내지 않는다. 펼침 상태는 DOM을 다시 만드는 모든 그리기 경로에서 다시 적용되고 포커스는 교체 전 트리거에서 읽어 새 트리거로 옮긴다. 폭 변화·같은 대화의 재그리기·전송 수용 뒤 상세 GET 실패에도 열어 둔 펼침·작성 text·Blob·선택 범위·읽기 anchor가 남고 사라진 턴의 펼침은 지운다. IME 조합 중에는 키·send가 전송하지 않고 조합 종료가 스스로 전송하지 않는다. 전송이 거절되면 같은 IndexedDB를 읽는 새 controller에서도 그 text와 Blob이 남고 빈 입력은 여전히 거절된다. — DESIGN §11.5·§18.9·§18.11·§20.9
 - AssistantAvatar — 비서 사진은 PNG·JPEG·WebP 1 MiB 이하만 저장하고 sniff한 형식·nosniff로 읽으며 명시적 삭제 뒤에는 없고 공유 설정 저장·거부는 사진을 지우지 않는다 — DESIGN §18.11
 - ConsoleMCP — MCP 연결·preset·자격 편집은 비밀을 snapshot에 싣지 않고 손상 파일·오류 때 기존 유효 설정을 지킨다. — DESIGN §7.3·§13.5·§18.9
 - ConsoleEngine — 엔진 메뉴·교체·UI 재시작·오류 토스트는 접수와 실제 완료를 구별해 관측이 바뀔 때까지 진행 상태를 유지하며 등록 준비 알림의 형제 버튼은 대화 이동과 판본 등록을 구별하고 등록 성공·충돌·warning을 알리고 초안 변경 알림은 열린 대화를 다시 읽는다. — DESIGN §18.4·§15.6·§19.2·§20.9
 - ConsoleQuota — 사용현황은 계정별 실제 관측과 리셋을 표시하고 갱신 중에도 선택·스크롤·펼침을 유지하며 API 키를 구독 한도로 조회하지 않는다. 콘솔 Markdown 표 칸의 escape된 `|`는 칸 구분이 아니라 글자로 보인다. — DESIGN §18.10·§8.5·§18.6
 - TelegramBinding — Telegram은 설정된 private chat만 연결해 토큰을 감추고 재연결·polling 중단·backoff를 안전하게 처리한다. — DESIGN §19.4
 - TelegramNotices — Telegram은 사건 키별 전송 기록으로 중복을 억제하되 전송 성공 뒤 기록 전 중단의 중복은 허용하고 연결 직후 지난 이력 대신 답이 필요한 현재 질문·승인은 보내며 Maestro가 넘긴 질문의 답은 해당 Task에 전달한다. 알림 검사·전송은 설정 잠금 밖에서 그 순간의 토큰·chat과 세션으로 하고, 사건 키 전송과 기록·답장 처리는 한 전송 잠금으로 순서를 지키며 세션이 바뀌면 진행 중 전송을 취소하고 남은 후보를 보내지 않고 늦은 실패는 토큰 거부 표시를 덮지 않는다. — DESIGN §19.4·§19.5
-- TelegramConversation — Telegram 답장은 Task 질문·브리핑의 원래 요청에 적용하고 대화 답·안내와 승인 카드의 내용을 표시한다. — DESIGN §12·§19.5
+- TelegramConversation — Telegram 답장은 Task 질문·브리핑의 원래 요청에 적용하고 대화 답·안내와 승인 카드의 내용을 표시하며, `항상` 답장의 허용 규칙은 그 프로젝트의 설정 디렉터리에 저장해 다음 턴의 설정 읽기에 보인다(자기 프로젝트 파일을 바꾸지 않는다). — DESIGN §12·§19.5·§4
 - TelegramChat — 일반 글은 설정 유무와 관계없이 Telegram 대화의 queue 입력으로 수용해 답을 한 번 송신하고 모든 대화의 승인 답장을 원래 요청에 결정하며 압축·초기화·삭제 뒤 재생성을 지원하고, 새 대화는 설정 기본 범위를 복사하되 기존 개별 범위는 유지한다. — DESIGN §19.5·§20.11
 - ComparisonViews — 비교 등록·실행·보고는 같은 원 Task의 arm과 단일 attempt 장부를 사용하고 일반 Goal 실행·병합·issue와 섞이지 않는다. — DESIGN §10
 - RoleWindows — 실행 역할 창은 남은 첫 항목의 창이고 항목마다 자기 창을 싣고 보일 모델의 저장 능력·provider 카탈로그·알려진 표 순으로 정하며 역할 항목의 남은 창 키는 모르는 키로 버리고, 창을 모르는 항목은 모델 사슬에서 빼고 남는 항목이 없을 때만 시작을 거부하고 비교 arm은 항목을 빼지 않고 거부한다. — DESIGN §11.2

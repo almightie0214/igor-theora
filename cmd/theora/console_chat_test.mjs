@@ -56,7 +56,6 @@ test('unified chat list, profile, draft selection and four menu actions',async()
  const shown=JSON.parse(root.querySelector('.design-draft-body').textContent);
  assert.deepEqual(shown,detail.drafts[0].body);
  await document.getElementById('design-copy').onclick();assert.deepEqual(JSON.parse(copied),shown);
- // Registration belongs to the displayed PASS revision, not the first draft.
  assert.equal(document.getElementById('design-register'),null);
  detail.drafts[1].ready=true;await draw();await flush();
  root.querySelector('[data-draft-id="two"]').onclick();await flush();
@@ -94,7 +93,6 @@ test('narrow screen shows the list and the draft one at a time',async()=>{
  const list=()=>root.querySelector('.design-list'),body=()=>root.querySelector('.design-conversation'),draft=()=>root.querySelector('.design-draft');
  const btn=id=>document.getElementById(id);
  await draw();await flush();
- // The body is the only open pane; the other two keep their DOM but take no press.
  assert.equal(list().hidden,true);assert.equal(list().inert,true);
  assert.equal(body().hidden,false);assert.equal(body().inert,false);
  assert.equal(draft().hidden,true);assert.equal(draft().inert,true);
@@ -106,23 +104,19 @@ test('narrow screen shows the list and the draft one at a time',async()=>{
  assert.equal(btn('design-list-back').hidden,false);assert.equal(btn('design-list-toggle').hidden,true); assert.equal(document.activeElement,list().querySelector('a.active'));
  assert.deepEqual(list().querySelectorAll('a').map(a=>a.getAttribute('href')),['/design/7'],'the list keeps the real chat route as its selection target');
  list().scrollTop=57;
- // Returning to the body lands on the live composer it still holds.
  btn('design-list-back').onclick();await flush();
  assert.equal(body().hidden,false);assert.equal(list().hidden,true);
  assert.equal(document.activeElement,btn('design-list-toggle'));
  assert.equal(document.getElementById('design-text'),input);assert.equal(input.value,'쓰던 글');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,3);
- // The list keeps the place it showed before the body covered it.
  btn('design-list-toggle').onclick();
  assert.equal(list().scrollTop,57);
  btn('design-list-back').onclick();await flush();
- // The draft covers the body and returns to the same composer and selection.
  btn('design-draft-toggle').onclick();await flush();
  assert.equal(draft().hidden,false);assert.equal(draft().inert,false);assert.equal(body().hidden,true);assert.equal(list().hidden,true);
  assert.match(draft().textContent,/첫 본문/);
  btn('design-draft-toggle').onclick();await flush();
  assert.equal(draft().hidden,true);assert.equal(body().hidden,false);assert.equal(document.activeElement,btn('design-draft-toggle'));
  assert.equal(document.getElementById('design-text'),input);assert.equal(input.value,'쓰던 글');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,3);
- // A wider screen returns to three columns: the list and the stored draft reopen.
  globalThis.window.innerWidth=1024;
  await draw();await flush();
  assert.equal(list().hidden,false);assert.equal(body().hidden,false);assert.equal(draft().hidden,false);
@@ -137,7 +131,7 @@ test('a covered body keeps its reading anchor when the open chat is chosen again
  detail.turns=turns;detail.chat.title='긴 대화';
  await draw();await flush();
  const thread=document.getElementById('design-thread');
- // Read an older message, so the position is an anchor rather than the bottom.
+ // Read a message above the bottom so the kept position is an anchor, not the end.
  thread.scrollTop=60;thread.fire('scroll');
  assert.ok(thread.scrollTop>0,'the long chat did not scroll away from the bottom');
  assert.match(thread.textContent,/Long answer 0/);
@@ -145,7 +139,6 @@ test('a covered body keeps its reading anchor when the open chat is chosen again
  document.getElementById('design-list-toggle').onclick();await flush();
  assert.equal(body.hidden,true,'the list did not cover the body');
  assert.equal(thread.scrollTop,0,'a hidden body kept an offset the browser would drop');
- // Choosing the chat that is already open returns to the body without remeasuring it.
  list.querySelectorAll('a').find(a=>a.getAttribute('href')==='/design/7').onclick({button:0});
  await draw(7);await flush();
  assert.equal(body.hidden,false,'choosing the open chat did not return to the body');
@@ -154,6 +147,92 @@ test('a covered body keeps its reading anchor when the open chat is chosen again
  assert.match(thread.textContent,/Long answer 0/,'the restored position no longer shows the message being read');
  globalThis.window.innerWidth=1024;
  detail.turns=[{id:1,text:'hello',answer:'안녕',delivery:'done'}];detail.chat.title='한 대화';
+});
+
+// A browser element reaches its parent only through parentElement/parentNode, so replace the fixture's `.parent` shorthand.
+const onlyStandardParents=node=>{const parent=node.parent;Object.defineProperty(node,'parent',{value:undefined,configurable:true});Object.defineProperty(node,'parentElement',{value:parent,configurable:true});Object.defineProperty(node,'parentNode',{value:parent,configurable:true});};
+test('narrow folds hide and keep the model, usage and turn detail without posting',async()=>{
+ globalThis.window.innerWidth=390;
+ const usage={uncached:10,cached:2,output:3};
+ detail.chat.title='접기 대화';Object.assign(detail.chat,usage);
+ detail.turns=[{id:1,text:'hello',answer:'안녕',delivery:'done',answered_model:'gpt-6.1-sol',usage:{uncached:4,cached:0,output:2},created_at:'2026-10-17T00:00:00Z',answered_at:'2026-10-17T00:00:10Z'}];
+ const before=calls.length;
+ await draw();await flush();
+ const folds=()=>[...root.querySelectorAll('[data-fold]')];
+ const trigger=key=>folds().find(n=>n.dataset.fold===key)?.designFold;
+ const folded=node=>node.getAttribute('data-folded')!==undefined;
+ assert.deepEqual(folds().map(n=>n.dataset.fold).sort(),['model','turn:1','usage:7'],'the secondary blocks are the model tools, the chat usage and each turn detail');
+ for(const node of folds())assert.ok(folded(node),node.dataset.fold+' was not folded');
+ for(const node of folds())assert.equal(trigger(node.dataset.fold).getAttribute('aria-expanded'),'false');
+ assert.match(trigger('model').textContent,/모델 · gpt-6\.1-sol/,'the closed model fold did not name the current model');
+ assert.match(trigger('model').querySelector('.chevron').className,/folded/,'a closed fold did not show its chevron turned down');
+ const answer=root.querySelector('[data-message="1:answer"]');
+ const keep=answer.querySelector('[data-fold-keep]');
+ assert.ok(keep&&keep.textContent.trim(),'the answer time disappeared with the turn detail');
+ assert.equal(keep.parentElement.getAttribute('data-folded'),'','the answer time shares the folded block');
+ assert.equal(answer.querySelector('[data-fold]').getAttribute('data-folded'),'','the turn detail was not folded');
+ for(const id of ['design-text','design-send','design-stop','design-queue-mode','design-steer-mode','design-attach'])
+  assert.equal(document.getElementById(id).closest?.('[data-fold]')??null,null,id+' was folded away');
+ assert.equal(calls.length,before,'folding a block posted something');
+ trigger('model').onclick();
+ assert.equal(folded(root.querySelector('#design-model-tools')),false);
+ assert.equal(trigger('model').getAttribute('aria-expanded'),'true');
+ assert.ok(document.getElementById('design-model'));
+ assert.equal(localStorage.getItem('theora.design.model.tools'),null,'a fold was written to storage');
+ assert.equal(calls.length,before,'opening the model fold posted a model change');
+ const input=document.getElementById('design-text');input.value='쓰던 글';input.selectionStart=1;input.selectionEnd=3;
+ await draw();await flush();
+ assert.equal(folded(root.querySelector('#design-model-tools')),false,'a redraw closed the model fold the person opened');
+ assert.equal(document.getElementById('design-text'),input);assert.equal(input.value,'쓰던 글');
+ assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,3);
+ const usageFold=()=>root.querySelector('.design-heading [data-fold]');
+ assert.ok(usageFold(),'the heading offers no usage fold');
+ root.querySelector('.design-heading [data-fold]').designFold.focus();
+ const firstUsageButton=root.querySelector('.design-heading [data-fold]').designFold;
+ trigger('usage:7').onclick();
+ assert.equal(folded(usageFold()),false,'opening the usage fold did not show it');
+ root.querySelector('.design-heading [data-fold]').designFold.focus();
+ // A real element has no `.parent` field; hide the fixture's so the walk must use parentElement/parentNode.
+ onlyStandardParents(document.activeElement);
+ Object.assign(detail.chat,{uncached:99,cached:0,output:1});
+ await draw();await flush();
+ assert.notEqual(root.querySelector('.design-heading [data-fold]').designFold,firstUsageButton,'the heading was not rebuilt, so this does not exercise focus restoration');
+ assert.equal(folded(root.querySelector('.design-heading [data-fold]')),false,'a redraw closed the usage fold the person opened');
+ assert.equal(document.activeElement,root.querySelector('.design-heading [data-fold]').designFold,'a redraw lost focus to a replaced usage trigger');
+ Object.assign(detail.chat,usage);
+ trigger('turn:1').onclick();
+ const firstTurnButton=trigger('turn:1');
+ firstTurnButton.focus();
+ onlyStandardParents(firstTurnButton);
+ detail.turns[0].answer='안녕, 다시';
+ await draw();await flush();
+ assert.notEqual(trigger('turn:1'),firstTurnButton,'the turn was not rebuilt, so this does not exercise focus restoration');
+ assert.equal(folded(root.querySelector('[data-fold="turn:1"]')),false,'a redraw closed the turn fold the person opened');
+ assert.equal(document.activeElement,trigger('turn:1'),'a redraw lost focus to a replaced turn trigger');
+ detail.turns=[{id:1,text:'hello',answer:'',delivery:'running',run_id:'r1',created_at:'2026-10-17T00:00:00Z'}];
+ await draw();await flush();
+ const stop=document.getElementById('design-stop');
+ assert.ok(stop&&!stop.hidden,'a running turn offered no stop');
+ assert.equal(stop.closest?.('[data-fold]')??null,null,'stop was folded away');
+ const marks=calls.length;stop.onclick();await flush();
+ assert.deepEqual(calls.slice(marks).map(c=>[c.path,c.body]),[['/design/stop',{chat:7,turn:1}]],'the fold changed the stop target');
+ const kept=trigger('model');
+ detail.turns=[];await draw();await flush();
+ assert.equal(trigger('turn:1'),undefined);
+ assert.equal(root.querySelector('[data-fold="turn:1"]'),null);
+ assert.equal(folded(root.querySelector('#design-model-tools')),false);
+ detail.turns=[{id:1,text:'hello',answer:'안녕',delivery:'done',answered_model:'gpt-6.1-sol',created_at:'2026-10-17T00:00:00Z',answered_at:'2026-10-17T00:00:10Z'}];
+ globalThis.window.innerWidth=1024;
+ await draw();await flush();
+ for(const node of folds())assert.equal(folded(node),false,'a wide screen folded '+node.dataset.fold);
+ assert.deepEqual(folds().map(n=>n.designFold).filter(Boolean),[],'a wide screen kept a fold trigger');
+ assert.equal(kept.isConnected,false,'a stale trigger stayed in the document');
+ const wideAnswer=root.querySelector('[data-message="1:answer"]');
+ const wideLine=wideAnswer.children.filter(n=>n.tagName==='small');
+ assert.equal(wideLine.length,1,'a wide screen split the answer time from its detail');
+ assert.match(wideLine[0].textContent,/\d\d:\d\d · gpt-6\.1-sol · 소요/,'the wide line lost its time or detail order');
+ detail.chat.usage=undefined;detail.chat.uncached=undefined;detail.chat.cached=undefined;detail.chat.output=undefined;detail.chat.title='한 대화';
+ detail.turns=[{id:1,text:'hello',answer:'안녕',delivery:'done'}];
 });
 
 test('settings tab exposes shared conversation profile and new-chat scope',()=>{

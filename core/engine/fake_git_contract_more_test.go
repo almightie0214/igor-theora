@@ -55,8 +55,7 @@ func contractSalvage(c *gitContract) []any {
 	return []any{firstOK, n > 0, int64(n) == info.Size(), dirtyOK, unchanged, zero == 0 && len(empty) == 0}
 }
 
-// Git operations use their normal clock. Rewrite only the fixture commit's dates
-// afterwards so log ordering has distinct, deterministic seconds on real Git.
+// Rewrite only the fixture commit's dates afterwards so log ordering has distinct, deterministic seconds on real Git.
 func (c *gitContract) stampHead(path string, order int) string {
 	if _, ok := c.git.(*fakeGit); !ok {
 		date := fmt.Sprintf("%d +0000", 1000000000+order)
@@ -103,8 +102,7 @@ func contractLog(c *gitContract) []any {
 	return []any{all, fromLeft, valid && validLeft, none == nil}
 }
 
-// This scenario tests log truncation, not Capture. Build the long history
-// directly to avoid hundreds of unrelated worktree/index Git operations.
+// Builds the long history directly so the scenario is log truncation, not hundreds of worktree operations.
 func contractLogLimit(c *gitContract) []any {
 	head := c.base
 	tree := ""

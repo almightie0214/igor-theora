@@ -116,8 +116,7 @@ func assertFailure(t *testing.T, err error, want string) {
 }
 
 func (p *queuedProvider) Complete(_ context.Context, req codex.Request) (codex.Response, error) {
-	// Every attempt is recorded, including one the target refuses for its window,
-	// because the loop emitted a model_request for it (§7.5).
+	// Refused attempts also have model_request events to match.
 	req.Items = append([]codex.Item(nil), req.Items...)
 	p.requests = append(p.requests, req)
 	if p.window > 0 && !CheckpointRequest(req) && req.NeedsWindow > p.window {
@@ -142,8 +141,7 @@ type queuedProvider struct {
 	requests  []codex.Request
 	before    func()
 	err       error
-	// window is the model window that takes the conversation; 0 accepts any
-	// request. A summary request is taken by the wider model in the same chain.
+	// Summary requests stand in for a wider target in the same chain.
 	window int
 }
 

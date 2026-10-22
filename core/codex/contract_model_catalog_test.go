@@ -146,13 +146,11 @@ func checkCoralModelCapabilities(t *testing.T) {
 
 const windowChunk = "data: {\"object\":\"chat.completion.chunk\",\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"object\":\"chat.completion.chunk\",\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":PROMPT,\"completion_tokens\":1}}\n\ndata: [DONE]\n\n"
 
-// withPrompt fills the accepted chunk stream's reported input tokens.
 func withPrompt(prompt int) string {
 	return strings.ReplaceAll(windowChunk, "PROMPT", strconv.Itoa(prompt))
 }
 
-// measureServer answers like Hive: a chunk stream while input plus output fits
-// the window, and the numberless overflow 400 above it.
+// Like Hive: a chunk stream while input plus output fits, and a numberless overflow 400 above it.
 func measureServer(t *testing.T, limit int, requests *int) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		*requests++
@@ -185,8 +183,6 @@ func hiveMeasureClient(url string) *Client {
 	return NewClient(auth, opts)
 }
 
-// MeasureWindow reports the measured input tokens plus the largest accepted
-// output limit within 25 requests, and only the overflow refusal ends the search.
 func checkWindowMeasurement(t *testing.T) {
 	for _, limit := range []int{1048545, 65536, 3} {
 		requests := 0
@@ -203,8 +199,7 @@ func checkWindowMeasurement(t *testing.T) {
 	}
 }
 
-// A Responses preset is measured through its own encoder and decoder, so the
-// output limit travels as max_output_tokens.
+// A Responses preset uses its own encoder, so the output limit travels as max_output_tokens.
 func checkResponseProtocolMeasurement(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -229,8 +224,7 @@ func checkResponseProtocolMeasurement(t *testing.T) {
 	}
 }
 
-// An incomplete terminal (finish_reason length) is an accepted probe, and a
-// Responses response.failed is a failure, not an acceptance.
+// An incomplete terminal is an accepted probe; a Responses response.failed is not.
 func checkTerminalStateMeasurement(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -273,8 +267,7 @@ func checkTerminalStateMeasurement(t *testing.T) {
 	}
 }
 
-// MeasureEfforts keeps the accepted strengths and drops refused ones. One
-// failure, or every strength refused, ends the measurement without a list.
+// One failure, or every strength refused, ends the measurement without a list.
 func checkEffortMeasurement(t *testing.T) {
 	var seen []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -328,8 +321,6 @@ func checkEffortMeasurement(t *testing.T) {
 	}
 }
 
-// A refused first probe, a rejected stream line, and every other status,
-// connection, cancellation, or failed stream stop without a number.
 func checkWindowMeasurementFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -369,12 +360,9 @@ func checkWindowMeasurementFailures(t *testing.T) {
 			}
 			return http.StatusInternalServerError, `{"error":{"message":"Internal Server Error"}}`
 		}},
-		// A server that ignores the output limit never proves an overflow, so
-		// the search cannot end and must report no number.
+		// A server that ignores the output limit never proves an overflow, so the search must report no number.
 		{"always accepting", func(int) (int, string) { return http.StatusOK, withPrompt(2) }},
-		// An incomplete terminal (finish_reason length) counts as accepted, but a
-		// failed one does not: a server finishing with a content filter must
-		// never yield a window.
+		// A content-filter finish is not an accepted probe, so it must not yield a window.
 		{"failed terminal instead of incomplete", func(tokens int) (int, string) {
 			if tokens > 1000 {
 				return http.StatusBadRequest, `{"error":{"message":"Please reduce the length of the messages or completion"}}`
@@ -388,9 +376,7 @@ func checkWindowMeasurementFailures(t *testing.T) {
 		{"failed stream", func(int) (int, string) {
 			return http.StatusOK, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"error\":{\"code\":\"server_error\",\"message\":\"upstream\"}}\n\ndata: [DONE]\n\n"
 		}},
-		// A failed stream at the one-token probe must not become an accepted
-		// probe: without the terminal-state check the search would return a
-		// number even though the model never finished.
+		// Without the terminal-state check this first probe would yield a number the model never finished.
 		{"failed stream at the first probe", func(tokens int) (int, string) {
 			if tokens == 1 {
 				return http.StatusOK, "data: {\"choices\":[{\"delta\":{}}],\"error\":{\"code\":\"content_filter\",\"message\":\"blocked\"}}\n\ndata: [DONE]\n\n"
@@ -440,8 +426,6 @@ func checkWindowMeasurementFailures(t *testing.T) {
 	}
 }
 
-// A message spelling the confirmed wording with JSON escapes is the same
-// overflow message and still ends the search at the window.
 func checkWindowMeasurementEscapedWording(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -463,8 +447,7 @@ func checkWindowMeasurementEscapedWording(t *testing.T) {
 	}
 }
 
-// A broken chunked trailer can echo a credential into the reader error. The
-// measurement keeps the same redaction boundary as a completed stream.
+// A broken chunked trailer can echo a credential into the reader error.
 func checkWindowMeasurementReaderScrubbed(t *testing.T) {
 	token := "hive-test-key-0123456789"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

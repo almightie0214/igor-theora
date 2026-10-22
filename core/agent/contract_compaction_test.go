@@ -31,8 +31,6 @@ func TestCompaction(t *testing.T) {
 	}
 }
 
-// refuseWindow is the refusal fileProvider gives when the chosen target's own
-// window is smaller than the request, and a zero response otherwise.
 func refuseWindow(req codex.Request, window int) (codex.Response, error) {
 	if window > 0 && req.NeedsWindow > window {
 		return codex.Response{}, &codex.ErrWindowTooSmall{Provider: req.Provider, Model: req.Model, ContextTokens: window}
@@ -40,8 +38,7 @@ func refuseWindow(req codex.Request, window int) (codex.Response, error) {
 	return codex.Response{}, nil
 }
 
-// narrowWindow refuses the request for a window no matter what it needs, which
-// is what a fixture uses when the conversation must be small on purpose.
+// An unconditional refusal lets a deliberately small fixture exercise compaction.
 func narrowWindow(window int) (codex.Response, error) {
 	return codex.Response{}, &codex.ErrWindowTooSmall{Provider: "codex", Model: "test-model", ContextTokens: window}
 }
@@ -58,8 +55,6 @@ func compactionNote(data json.RawMessage) map[string]any {
 
 func checkCompactionUsesMeasuredInput(t *testing.T) {
 	t.Parallel()
-	// An unmeasured conversation carries no window requirement, so even a small
-	// target receives it; the refusal judgment waits for the measure (§7.5).
 	s, _ := compactionSpec(t, 500000, 700000)
 	s.Prior.CharsPerToken = 0
 	s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
@@ -73,8 +68,6 @@ func checkCompactionUsesMeasuredInput(t *testing.T) {
 	if r, err := Run(context.Background(), s); err != nil || r.Kind != "submit" {
 		t.Fatalf("kind=%s err=%v", r.Kind, err)
 	}
-	// The requirement is the items at the start line plus the fixed prompt's
-	// share, so growing instructions grows it by that share (§7.5).
 	t.Run("request window", func(t *testing.T) {
 		items := compactionPacket()
 		items[0].Text += strings.Repeat("x", 1000000-inputChars(items))
@@ -144,9 +137,6 @@ func checkCompactionMeasuresWholeRequest(t *testing.T) {
 			if output < 20000 {
 				t.Fatalf("tool result has %d chars", output)
 			}
-			// The ratio comes from the previous response's whole-request measure, so
-			// the requirement counts the fixed prompt as well (§7.5). An items-only
-			// measure would yield a smaller requirement.
 			prev := requests[len(requests)-2]
 			ratio := float64(requestChars(prev)) / float64(requestChars(prev)/4)
 			fixed := float64(requestChars(req) - inputChars(req.Items))
@@ -176,15 +166,13 @@ func checkCompactionKeepsCallPairs(t *testing.T) {
 			items = append(items, compactionExchange("old-a", 1000)...)
 			oldEnd := len(items)
 			if parallel {
-				// A second call in the same response, followed by guidance between
-				// results (the loop's progress warning can produce this order).
+				// Progress warnings can separate parallel results.
 				items = append(items[:4], codex.Item{Kind: "function_call", CallID: "old-b", Name: "search", Arguments: `{}`}, items[4])
 				items = append(items, codex.Item{Kind: "message", Role: "user", Text: "같은 호출을 반복하고 있다"},
 					codex.Item{Kind: "function_call_output", CallID: "old-b", Output: "result"})
 				oldEnd = len(items)
 			}
 			items = append(items, compactionExchange("new-a", 10)...)
-			// Two parallel calls in the latest complete response must both stay.
 			if parallel {
 				lastOutput := items[len(items)-1]
 				items = append(items[:len(items)-1], codex.Item{Kind: "function_call", CallID: "new-b", Name: "search", Arguments: `{}`}, lastOutput,
@@ -231,9 +219,6 @@ func checkCompactionFailsWhenProtectedOrUnchanged(t *testing.T) {
 	}
 }
 
-// A target whose window cannot hold the request refuses it; the loop compacts
-// for that window and sends again, and only a smaller window shrinks it again
-// (§7.5).
 func checkCompactionFitsTargetWindow(t *testing.T) {
 	t.Parallel()
 	t.Run("refusal compacts for that window", checkRefusalCompacts)
@@ -281,17 +266,13 @@ func checkRefusalCompacts(t *testing.T) {
 	if note["context_tokens"] != float64(300000) || note["chunks"] != float64(1) {
 		t.Fatalf("note = %+v", note)
 	}
-	// The start line is the window left after the fixed prompt, at 50%.
 	base := itemWindow(sent[0], 300000, 2.4)
 	if note["start_tokens"] != float64(int(float64(base)*compactionHighWater)) {
 		t.Fatalf("start_tokens = %v, base %d", note["start_tokens"], base)
 	}
-	// The note quotes the checkpoint the conversation actually carries (§7.5).
 	assertNoteCheckpoint(t, note, r.Conversation.Items)
 }
 
-// assertNoteCheckpoint checks that the note's checkpoint is the one the
-// compacted conversation carries, so trimming is visible in the note.
 func assertNoteCheckpoint(t *testing.T, note map[string]any, items []codex.Item) {
 	if len(items) < 2 || !strings.HasPrefix(items[1].Text, "# Checkpoint\n") {
 		t.Fatal("compacted conversation has no checkpoint message")
@@ -312,8 +293,6 @@ func assertNoteCheckpoint(t *testing.T, note map[string]any, items []codex.Item)
 	}
 }
 
-// A prior checkpoint large enough to need many folds: the note must quote the
-// trimmed checkpoint the conversation carries, not the untrimmed merge (§7.5).
 func checkNoteCheckpointFolded(t *testing.T) {
 	s, _ := compactionSpec(t, 20000, 1000)
 	s.Prior.CharsPerToken = 2.4
@@ -353,7 +332,6 @@ func checkNoteCheckpointFolded(t *testing.T) {
 	if err != nil || r.Kind != "submit" || note == nil || deltas != 1 {
 		t.Fatalf("kind=%s deltas=%d note=%v err=%v", r.Kind, deltas, note != nil, err)
 	}
-	// The fixture must actually fold: 60 entries cannot fit the checkpoint cap.
 	commands := note["checkpoint"].(map[string]any)["commands"].([]any)
 	if len(commands) >= len(prior.Commands) {
 		t.Fatalf("fixture did not trim: %d commands kept", len(commands))
@@ -364,9 +342,6 @@ func checkNoteCheckpointFolded(t *testing.T) {
 	assertNoteCheckpoint(t, note, r.Conversation.Items)
 }
 
-// A small target refusing the request makes the loop compact once; when the
-// conversation grows past that small window and only the large target takes it,
-// no second compaction happens (§0 assertion 2).
 func checkRefusalThenLargeTarget(t *testing.T) {
 	s, _ := compactionSpec(t, 500000, 700000)
 	normal, deltas := 0, 0
@@ -378,12 +353,9 @@ func checkRefusalThenLargeTarget(t *testing.T) {
 		}
 		normal++
 		if normal == 1 {
-			// The small target cannot take the conversation as it is.
 			return refuseWindow(req, 300000)
 		}
-		// The large target answers like fileProvider: it refuses only what does
-		// not fit its own window, so the loop cannot pass by comparing start
-		// lines instead of the answering target's window.
+		// Checking the target's window distinguishes it from the compaction start line.
 		if _, err := refuseWindow(req, 500000); err != nil {
 			t.Fatalf("large target refused request %d: %d needed", normal, req.NeedsWindow)
 		}
@@ -391,13 +363,9 @@ func checkRefusalThenLargeTarget(t *testing.T) {
 			if req.NeedsWindow > 300000 {
 				t.Fatalf("compacted request still needs %d", req.NeedsWindow)
 			}
-			// A large assistant message grows the conversation past the small
-			// target's window before the next request.
+			// Growth past the refused window exposes compaction using a stale target.
 			return response(codex.Item{Kind: "message", Role: "assistant", Text: strings.Repeat("a", 400000)}, call("read_file", `{"path":"file.go"}`)), nil
 		}
-		// Only the small target's window is exceeded, so a loop that kept
-		// the refused window instead of the answering target's would compact
-		// again here.
 		if req.NeedsWindow <= 300000 {
 			t.Fatalf("grown request needs %d, so the small target would take it", req.NeedsWindow)
 		}
@@ -415,8 +383,6 @@ func checkRefusalThenLargeTarget(t *testing.T) {
 	if err != nil || r.Kind != "submit" || normal != 3 {
 		t.Fatalf("kind=%s normal=%d err=%v", r.Kind, normal, err)
 	}
-	// Exactly one compaction for the one refusal; a larger later window neither
-	// compacts again nor takes a smaller target's place.
 	if len(notes) != 1 || deltas != 1 {
 		t.Fatalf("notes=%d deltas=%d", len(notes), deltas)
 	}
@@ -443,8 +409,6 @@ func checkSameWindowFails(t *testing.T) {
 	}
 }
 
-// A delta request refused for its own window is split at group boundaries, and
-// each chunk carries the merged summary of the chunks before it (§7.5).
 func checkCompactionSplitsDeltas(t *testing.T) {
 	t.Parallel()
 	t.Run("chunks in group order", checkSplitChunks)
@@ -453,8 +417,7 @@ func checkCompactionSplitsDeltas(t *testing.T) {
 	t.Run("provider failure keeps the pairs", checkSplitChunkFailure)
 }
 
-// splitSpec is a conversation whose compaction removes two of three causal
-// groups, so a summary target can be asked to split them at that boundary.
+// Two removable groups let the summary target force a causal-boundary split.
 func splitSpec(t *testing.T) Spec {
 	s, _ := compactionSpec(t, 200000, 1000)
 	s.Prior.CharsPerToken = 3.5
@@ -481,8 +444,6 @@ func checkSplitChunks(t *testing.T) {
 			return response(call("submit", `{"summary":"done","tests_run":[]}`)), nil
 		}
 		deltaRequests = append(deltaRequests, req)
-		// The whole removal does not fit the summary target's window; one group
-		// at a time does.
 		if req.NeedsWindow > 65000 {
 			return refuseWindow(req, 65000)
 		}
@@ -504,23 +465,17 @@ func checkSplitChunks(t *testing.T) {
 	if note["chunks"] != float64(chunks) || note["context_tokens"] != float64(200000) {
 		t.Fatalf("note = %+v", note)
 	}
-	// Each answered chunk after the first carries the chunks before it.
 	assertChunkHistory(t, deltaRequests[1:])
-	// The chunks together remove each item of every removed group exactly once,
-	// in the conversation's order (§7.5).
 	want := removedRecords(t, items, deltaRequests[0], 200000)
 	if got := chunkRecords(t, deltaRequests[1:]); !reflect.DeepEqual(got, want) {
 		t.Fatalf("removed records = %v, want %v", got, want)
 	}
-	// The merged decisions keep the chunk order and nothing else.
 	merged := note["checkpoint"].(map[string]any)["decisions"].([]any)
 	if !reflect.DeepEqual(merged, []any{"chunk 1", "chunk 2"}) {
 		t.Fatalf("merged decisions = %v", merged)
 	}
 }
 
-// removedRecords lists the item identities of the whole removal the first
-// summary request asked for, so the split chunks can be checked against it.
 func removedRecords(t *testing.T, items []codex.Item, whole codex.Request, window int) []string {
 	base := itemWindow(whole, window, 3.5)
 	plan, err := planCompaction(items, base, 3.5)
@@ -541,8 +496,6 @@ func itemIdentity(item codex.Item) string {
 	return strings.Join([]string{item.Kind, item.CallID, item.Text, item.Output}, "|")
 }
 
-// chunkRecords lists the answered chunks' removed records in the order the
-// summary requests carried them.
 func chunkRecords(t *testing.T, requests []codex.Request) []string {
 	var records []string
 	for _, req := range requests {
@@ -557,8 +510,6 @@ func chunkRecords(t *testing.T, requests []codex.Request) []string {
 	return records
 }
 
-// assertChunkHistory checks that each answered chunk receives the merged summary
-// of the chunks before it. The first entry is the refused whole-removal request.
 func assertChunkHistory(t *testing.T, requests []codex.Request) {
 	for i, req := range requests {
 		prior, _ := checkpointSections(t, req.Items[0].Text)
@@ -656,8 +607,6 @@ func checkSplitChunkFailure(t *testing.T) {
 	assertCompactionOrder(t, events, true)
 }
 
-// assertCompactionOrder checks that a failed compaction emitted no success note
-// and kept its delta pairs in request/response order.
 func assertCompactionOrder(t *testing.T, events []EventRecord, secondRequest bool) {
 	var kinds []string
 	for _, event := range events {
@@ -668,8 +617,7 @@ func assertCompactionOrder(t *testing.T, events []EventRecord, secondRequest boo
 			kinds = append(kinds, event.Kind)
 		}
 	}
-	// The refused main request, the refused whole-removal summary request, the
-	// first chunk's pair, and then either nothing or the second chunk's request.
+	// Refusals emit requests without responses.
 	want := []string{ModelRequest, ModelRequest, ModelRequest, ModelResponse}
 	if secondRequest {
 		want = append(want, ModelRequest)
@@ -679,14 +627,12 @@ func assertCompactionOrder(t *testing.T, events []EventRecord, secondRequest boo
 	}
 }
 
-// measuredProvider answers with a scripted response, measuring whole-request chars.
 type measuredProvider func(codex.Request) codex.Response
 
 func (p measuredProvider) Complete(_ context.Context, req codex.Request) (codex.Response, error) {
 	return p(req), nil
 }
 
-// windowProvider answers or refuses like fileProvider does for its own target.
 type windowProvider func(codex.Request) (codex.Response, error)
 
 func (p windowProvider) Complete(_ context.Context, req codex.Request) (codex.Response, error) {

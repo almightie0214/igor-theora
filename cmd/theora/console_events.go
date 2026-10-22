@@ -183,8 +183,7 @@ func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, p
 		defer s.screenRemove(src, feed)
 		base, err := src.base(feed)
 		if err != nil {
-			// A closed SSE response lets EventSource retry a transient read failure.
-			// An HTTP error here permanently stops its automatic reconnect.
+			// A closed SSE response lets EventSource retry; an HTTP error here would stop automatic reconnect.
 			w.Header().Set("Content-Type", "text/event-stream")
 			consoleStreamWrite(w, ": base read failed\n\n")
 			return

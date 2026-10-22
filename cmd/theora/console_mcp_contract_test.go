@@ -59,7 +59,7 @@ func caseConsoleMCPDOM(t *testing.T) {
 	seedConsoleMCP(t, dir)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { r.Host = "localhost:1234"; h.ServeHTTP(w, r) }))
 	defer server.Close()
-	runConsoleBrowser(t, consoleModuleDir(t, "console_mcp_test.mjs", "console_project_route_test.mjs"), "console_mcp_test.mjs", server.URL)
+	runConsoleBrowser(t, consoleModuleDir(t, "console_mcp_test.mjs", "console_dom_fixture.mjs"), "console_mcp_test.mjs", server.URL)
 }
 
 func caseConsoleMCPDamaged(t *testing.T) {

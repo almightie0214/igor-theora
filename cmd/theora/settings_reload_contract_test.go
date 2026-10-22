@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"log/slog"
@@ -82,6 +83,82 @@ func putSettings(t *testing.T, r *settingsReader, data string) {
 	if err := os.WriteFile(r.path, []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// A shared-file-only change counts, and the merged limits are what the next run receives (§11.6).
+func caseSettingsReloadSharedFile(t *testing.T) {
+	t.Parallel()
+	project, shared := sharedSettingsProject(t, `{"limits":{"max_attempts":7}}`)
+	r := sharedSettingsReader(t, project)
+	ctx := context.Background()
+	own := readFileString(t, projectConfigPath(project))
+	for _, tc := range []struct {
+		name, sharedFile string
+		// 0 rejects the version; -1 means the pair did not change.
+		want int
+	}{
+		{"own and shared", `{"limits":{"max_attempts":7}}`, 7},
+		// Only the shared file changes.
+		{"shared only", `{"limits":{"max_attempts":9}}`, 9},
+		{"unchanged", `{"limits":{"max_attempts":9}}`, -1},
+		{"broken shared file", `{broken`, 0},
+		{"rejected again", `{broken`, -1},
+		// A named empty or null shared file is a refused version, not an absent one.
+		{"empty shared file", "", 0},
+		{"null shared file", "null", 0},
+		{"shared change after a rejection", `{"limits":{"max_attempts":3}}`, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeTestFile(t, filepath.Join(shared, "theora.json"), tc.sharedFile)
+			done, err := r.reload(ctx)
+			if tc.want < 0 {
+				if done != nil || err != nil {
+					t.Fatal("unchanged version was a change", done, err)
+				}
+				return
+			}
+			if tc.want == 0 {
+				if done != nil || err == nil {
+					t.Fatal("broken shared file passed", done, err)
+				}
+				return
+			}
+			if err != nil || done == nil || done.Limits.MaxAttempts != tc.want {
+				t.Fatal(done, err)
+			}
+		})
+	}
+	if readFileString(t, projectConfigPath(project)) != own {
+		t.Fatal("the reload rewrote the own file")
+	}
+}
+
+// The own file names the shared directory, so a change here is the shared file's.
+func sharedSettingsReader(t *testing.T, project string) *settingsReader {
+	cfg, err := config.Load(projectConfigPath(project))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newSettingsReader(cfg, quietLogger(), func(context.Context, string) (*codex.Client, error) {
+		return nil, codex.ErrNotLoggedIn
+	})
+}
+
+// Keys outside project live only in the shared file.
+func sharedSettingsProject(t *testing.T, sharedData string) (project, shared string) {
+	project, shared = t.TempDir(), t.TempDir()
+	writeTestFile(t, filepath.Join(shared, "theora.json"), sharedData)
+	own, err := json.Marshal(map[string]any{"project": map[string]string{
+		"branch":           "main",
+		"role_contracts":   config.DefaultRoles(project),
+		"harness_contract": config.DefaultHarness(),
+		"settings":         shared,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, projectConfigPath(project), string(own))
+	return project, shared
 }
 
 func settingsFile(t *testing.T) (*settingsReader, *bytes.Buffer) {

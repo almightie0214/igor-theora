@@ -1,0 +1,34 @@
+/* Text-only zoom must not consume the controls' padding. */
+button,.btn,input:not([type=checkbox]):not([type=range]),select{height:auto;padding-top:3px;padding-bottom:3px}
+.icon-btn.icon-btn{height:auto;padding:4px 0}
+tr .icon-btn.icon-btn,.design-file .icon-btn.icon-btn{height:auto;padding:2px 0}
+.small-label.small-label,#filters .small-label{height:auto;line-height:1.667;padding-top:1px;padding-bottom:1px}
+.segments.segments{height:auto}
+header{height:auto;min-height:40px;padding-top:calc(5px + var(--safe-top));padding-bottom:5px}
+#filters input,#filters select,#filters button{height:auto}
+#filters .segments{height:auto}
+.badge{height:auto;min-height:20px}
+@media (hover: none),(pointer: coarse){.icon-btn.icon-btn, tr .icon-btn.icon-btn,tr.group .icon-btn.icon-btn,tr.group .bulk-execution .icon-btn.icon-btn,.design-file .icon-btn.icon-btn,#toolbar-menu .icon-btn,#bell{width:44px;min-width:44px;min-height:44px;height:auto;padding:0}button,.btn,input:not([type=checkbox]):not([type=range]),select,.small-label.small-label,#filters button,#filters input,#filters select,#filters .small-label,#filters .segments button,#detail nav button,.panel-tabs button,#engine-menu .btn,.row-menu .btn{min-height:44px;height:auto}header{min-height:52px}#detail nav,.panel-tabs,.tabs,#sidebar nav a,body.collapsed #sidebar nav a{min-height:44px;height:auto}:is(.task-execution,.bulk-execution,.detail-toolbar,.detail-actions,#engine-actions,#top-right,.row,.tabs,.segments.segments,#toolbar-left,#toolbar-right,.design-compose-entry,.design-model-tools,.design-queue,#account-choices,.menu-actions){gap:0}#engine-menu:popover-open,#toolbar-menu:popover-open,#bottom-menu:popover-open,#sidebar nav,#detail nav,.panel-tabs,.design-draft .panel-tabs,#toolbar-menu .bulk-execution,#toolbar-menu #engine-actions{gap:0}#detail nav button,.panel-tabs button,.tabs button{min-width:44px;padding-left:8px;padding-right:8px}.segments.segments,#filters .segments{min-height:44px;height:auto;padding:0}tr td,tr.group td,.done-table .done-goal td{height:44px}tr .task-execution,tr .bulk-execution,tr button{opacity:1;visibility:visible}#engine-menu [role=menuitem],#toolbar-menu a,#bottom-menu>a,.settings-nav a{min-height:44px}#sidebar{padding-left:1px;padding-right:1px}body.collapsed #sidebar{padding-left:1px;padding-right:1px}body.collapsed #sidebar nav a,#sidebar #quota-card summary{min-width:44px;min-height:44px;height:auto}#bottom-tabs{gap:0}#filters.search-open #search{top:56px}}
+@media (hover: none),(pointer: coarse){#detail nav [data-detail-tab]{min-width:44px;min-height:44px;height:44px}#detail nav .icon-btn{width:44px;min-width:44px;height:44px;min-height:44px;padding:0}}
+.segments button,#filters .segments button{padding-top:2px;padding-bottom:2px}
+.row-more{display:inline-flex}
+.project-table td>small,.goal-table td>small{display:inline;margin-left:6px}
+.project-table td:first-child>a{display:inline-block;max-width:70%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+.project-table td:nth-child(3) small{display:inline;margin-left:4px}
+.goal-group-actions:has(.bulk-execution){flex-wrap:nowrap}
+.task-table .group .goal-group-actions{min-height:31px}
+.goal-table td>strong{display:block;overflow:hidden;text-overflow:ellipsis}
+.goal-line{display:flex;align-items:center;gap:6px;min-width:0}
+.goal-line>*{min-width:0;flex:0 1 auto}
+.goal-line>small{flex:1 1 0;color:var(--muted)}
+.run-table td>br{display:none}
+.run-table td>small{margin-left:6px}
+.run-table table{table-layout:fixed}
+.detail-table[data-table=runs]{min-width:800px}
+.detail-table[data-table=compare-list]{min-width:480px}
+.detail-table[data-table=compare-summary]{min-width:672px}
+.detail-table[data-table=compare-summary] :is(th,td):not(:first-child),.detail-table[data-table=runs] :is(th,td):is([data-col=id],[data-col=attempt],[data-col=round],[data-col=uncached],[data-col=output]),.detail-table[data-table=compare-list] :is(th,td)[data-col=pairs],.detail-table[data-table=compare-pairs] :is(th,td)[data-col=pair]{text-align:right;font-variant-numeric:tabular-nums}
+.run-table td>button{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.usage-table progress{display:inline-block;width:40px;height:4px;margin:0 0 0 6px}
+.project-table .bulk-execution{margin:0}
+.project-table .row-actions{flex-wrap:nowrap}

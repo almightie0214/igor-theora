@@ -8,7 +8,6 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -16,12 +15,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/engine"
 )
 
-// judgeFallback is retried once when the configured model fails for any
-// reason but the key (401), so a withdrawn preview degrades to the stable
-// release instead of failing open (§12.9).
+// Retried once on any non-401 failure, so a withdrawn preview degrades instead of failing open (§12.9).
 const judgeFallback = "jev-latest"
 
-// judgeSettings is the theora.json judge, or Jev preview by default when the key is absent (§12.9).
 func judgeSettings(j *config.Judge) *config.Judge {
 	if j == nil {
 		return &config.Judge{Provider: "typesafe", Model: "jev-preview"}
@@ -29,20 +25,18 @@ func judgeSettings(j *config.Judge) *config.Judge {
 	return j
 }
 
-// runJudge never blocks startup: a judge that is off or has no key fails open per call.
+// Off or keyless fails open per call, so startup is not blocked (§12.9).
 func runJudge(cfg config.Config) engine.Judge {
 	return liveJudge{project: cfg.Project.Path, settings: judgeSettings(cfg.Judge)}
 }
 
-// liveJudge reads the console toggle and key on every call, so a change in the
-// settings screen applies to the running engine (§12.9).
+// Reads the toggle and key on every call, so a settings change applies without a restart (§12.9).
 type liveJudge struct {
 	project  string
 	settings *config.Judge
 }
 
-// client reads the key once; ok is false when Jev is off or keyless, so the
-// check and the request use the same key snapshot.
+// One key read, so the activity check and the request share a snapshot (§12.9).
 func (j liveJudge) client() (codex.Judge, bool) {
 	key := readJudgeKey(j.project)
 	ok := judgeEnabled(j.project) && (key != "" || j.settings.URL != "")
@@ -59,8 +53,7 @@ func keyRevision(key string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// keyedJudgeError carries the revision of the key a failed request was sent
-// with, so a 401 stops that key and not one saved meanwhile (§12.9).
+// A 401 stops the key this request used, not one saved meanwhile (§12.9).
 type keyedJudgeError struct {
 	err      error
 	revision string
@@ -77,14 +70,12 @@ func keyedErr(c codex.Judge, err error) error {
 	return keyedJudgeError{err: err, revision: keyRevision(c.Key)}
 }
 
-// Nouls checks the toggle and key again at the call, so a switch
-// between the engine's check and the request still sends nothing.
+// Rechecks at the call, so a switch after the engine's check still sends nothing.
 func (j liveJudge) Nouls(ctx context.Context, state string, qs []codex.JudgeQuestion) (map[string]float64, codex.JudgeUsage, error) {
 	return j.NoulsImages(ctx, state, nil, qs)
 }
 
-// NoulsImages sends a judging request with images under the same toggle, key
-// snapshot and single jev-latest retry as Nouls (§12.9).
+// Images share the toggle, key snapshot, and single jev-latest retry (§12.9).
 func (j liveJudge) NoulsImages(ctx context.Context, state any, images map[string]codex.JudgeImage, qs []codex.JudgeQuestion) (map[string]float64, codex.JudgeUsage, error) {
 	c, ok := j.client()
 	if !ok {
@@ -102,14 +93,14 @@ func (j liveJudge) NoulsImages(ctx context.Context, state any, images map[string
 	return answers, usage, keyedErr(c, err)
 }
 
-// judgeActive is the toggle on and a key, or a judge.url server that may need none.
+// A judge.url server may be active with no key.
 func judgeActive(project string, j *config.Judge) bool {
 	return judgeEnabled(project) && (readJudgeKey(project) != "" || j.URL != "")
 }
 
-// judgeEnabled reads judge.json {"enabled": bool}; a missing or unreadable file is on.
+// A missing or unreadable judge.json is on.
 func judgeEnabled(project string) bool {
-	data, err := os.ReadFile(filepath.Join(project, ".theora", "config", "judge.json"))
+	data, err := os.ReadFile(settingsFileIn(project, "judge.json"))
 	var toggle struct {
 		Enabled *bool `json:"enabled"`
 	}
@@ -119,10 +110,8 @@ func judgeEnabled(project string) bool {
 	return *toggle.Enabled
 }
 
-// readJudgeKey returns the api_key of typesafe-auth.json, or "" when the file
-// is missing, malformed, or blank.
 func readJudgeKey(project string) string {
-	data, err := os.ReadFile(filepath.Join(project, ".theora", "config", "typesafe-auth.json"))
+	data, err := os.ReadFile(settingsFileIn(project, "typesafe-auth.json"))
 	var auth struct {
 		Key string `json:"api_key"`
 	}

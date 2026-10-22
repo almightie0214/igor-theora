@@ -1,4 +1,3 @@
-// Package config loads the single Theora configuration file.
 package config
 
 import (
@@ -10,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 )
@@ -27,18 +27,16 @@ type Config struct {
 	Unknown   []string   `json:"-"`
 }
 
-// Cache is the provider cache choice from the configuration (§11.3).
 type Cache struct {
 	ClaudeTTL string `json:"claude_ttl"`
 }
 
-// Project is the project block. Path is never read from or written to the
-// file: the location of the configuration file is the single source (§11.1).
 type Project struct {
 	Path            string `json:"-"`
 	Branch          string `json:"branch"`
 	RoleContracts   string `json:"role_contracts"`
 	HarnessContract string `json:"harness_contract"`
+	Settings        string `json:"settings,omitempty"`
 }
 
 type Gate struct {
@@ -47,7 +45,6 @@ type Gate struct {
 	Timeout  Duration   `json:"timeout"`
 }
 
-// UsesAffected reports whether the command list requests package selection.
 func (g Gate) UsesAffected() bool {
 	for _, argv := range g.Commands {
 		for _, arg := range argv {
@@ -59,8 +56,6 @@ func (g Gate) UsesAffected() bool {
 	return false
 }
 
-// Role holds the first target and the remaining ordered targets.
-// Entries exposes the complete list without changing single-target callers.
 type Role struct {
 	Fallback    []Role `json:"-"`
 	Provider    string `json:"provider"`
@@ -95,7 +90,6 @@ type Tools struct {
 	RunTimeout Duration   `json:"run_timeout"`
 }
 
-// Duration uses Go duration strings in JSON and nanoseconds in memory.
 type Duration time.Duration
 
 func (d Duration) MarshalJSON() ([]byte, error) {
@@ -115,7 +109,6 @@ func (d *Duration) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Default returns a fresh configuration; paths are supplied by the caller.
 func Default(projectPath, roleContracts string) Config {
 	return Config{
 		Project: Project{Path: projectPath, Branch: "main", RoleContracts: roleContracts, HarnessContract: DefaultHarness()},
@@ -138,29 +131,164 @@ func Default(projectPath, roleContracts string) Config {
 	}
 }
 
-// Load infers the project from the config location and roles from this checkout.
 func Load(path string) (Config, error) {
-	abs, err := filepath.Abs(path)
+	own, shared, err := Sources(path)
 	if err != nil {
-		return Config{}, fmt.Errorf("resolve config path: %w", err)
+		return Config{}, err
 	}
-	data, err := os.ReadFile(abs)
-	if err != nil {
-		return Config{}, fmt.Errorf("read config: %w", err)
-	}
-	return Parse(path, data)
+	return ParseWith(path, own, shared)
 }
 
-// Parse interprets exactly these bytes; the project path always comes from
-// the location of path, and a file value for it is dropped like any unknown key.
-func Parse(path string, data []byte) (Config, error) {
+// Reload callers hash and parse these same bytes to avoid verifying a different version.
+func Sources(path string) (own, shared []byte, err error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
-		return Config{}, fmt.Errorf("resolve config path: %w", err)
+		return nil, nil, fmt.Errorf("resolve config path: %w", err)
 	}
+	own, err = os.ReadFile(abs)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read config: %w", err)
+	}
+	shared, err = sharedBytes(abs, own)
+	if err != nil {
+		return nil, nil, err
+	}
+	return own, shared, nil
+}
+
+// Keep empty shared bytes so the merge rejects them instead of reading absence.
+func sharedBytes(ownPath string, own []byte) ([]byte, error) {
+	dir, err := settingsTarget(own)
+	if err != nil || !filepath.IsAbs(dir) {
+		return nil, nil
+	}
+	path := filepath.Join(dir, "theora.json")
+	if filepath.Clean(path) == ownPath {
+		return nil, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read shared settings: %w", err)
+	}
+	return data, nil
+}
+
+// Keep the own directory on read errors so a writer reports that error instead of guessing another place.
+func SettingsDir(projectFile string) string {
+	own := filepath.Dir(projectFile)
+	data, err := os.ReadFile(projectFile)
+	if err != nil {
+		return own
+	}
+	dir, err := settingsTarget(data)
+	if err != nil || !filepath.IsAbs(dir) {
+		return own
+	}
+	return dir
+}
+
+func settingsTarget(data []byte) (string, error) {
+	var fields struct {
+		Project struct {
+			Settings string `json:"settings"`
+		} `json:"project"`
+	}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(fields.Project.Settings), nil
+}
+
+// Only nil denotes absence; an empty shared source must fail rather than use defaults.
+func ParseWith(path string, own, shared []byte) (Config, error) {
+	if shared == nil {
+		return Parse(path, own)
+	}
+	ownData, dropped, err := knownJSON(own, reflect.TypeOf(struct{ Project Project }{}), "")
+	if err != nil {
+		return Config{}, fmt.Errorf("decode config JSON: %w", err)
+	}
+	sharedData, unknown, err := knownJSON(shared, reflect.TypeOf(Config{}), "")
+	if err != nil {
+		return Config{}, fmt.Errorf("decode shared settings: %w", err)
+	}
+	merged, err := mergeSettings(ownData, sharedData)
+	if err != nil {
+		return Config{}, fmt.Errorf("decode shared settings: %w", err)
+	}
+	return parseKnown(path, merged, append(dropped, unknown...))
+}
+
+// A map would discard duplicate members that the loader folds field by field.
+// Preserve their order so merging does not lose accepted values.
+func mergeSettings(own, shared []byte) ([]byte, error) {
+	members, err := settingsMembers(shared, func(key string) bool {
+		return !strings.EqualFold(key, "project")
+	})
+	if err != nil {
+		return nil, err
+	}
+	ownMembers, err := settingsMembers(own, func(key string) bool {
+		return strings.EqualFold(key, "project")
+	})
+	if err != nil {
+		return nil, err
+	}
+	members = append(members, ownMembers...)
+	return append(append([]byte{'{'}, bytes.Join(members, []byte(","))...), '}'), nil
+}
+
+func settingsMembers(data []byte, keep func(string) bool) ([][]byte, error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	if token, err := decoder.Token(); err != nil {
+		return nil, err
+	} else if token != json.Delim('{') {
+		return nil, fmt.Errorf("settings must be a JSON object")
+	}
+	members := [][]byte{}
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return nil, err
+		}
+		key, ok := token.(string)
+		if !ok {
+			return nil, fmt.Errorf("settings must be a JSON object")
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return nil, err
+		}
+		if !keep(key) {
+			continue
+		}
+		label, err := json.Marshal(key)
+		if err != nil {
+			return nil, err
+		}
+		members = append(members, append(append(label, ':'), value...))
+	}
+	if _, err := decoder.Token(); err != nil {
+		return nil, err
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return nil, fmt.Errorf("settings must contain exactly one JSON object")
+	}
+	return members, nil
+}
+
+func Parse(path string, data []byte) (Config, error) {
 	data, unknown, err := knownJSON(data, reflect.TypeOf(Config{}), "")
 	if err != nil {
 		return Config{}, fmt.Errorf("decode config JSON: %w", err)
+	}
+	return parseKnown(path, data, unknown)
+}
+
+func parseKnown(path string, data []byte, unknown []string) (Config, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return Config{}, fmt.Errorf("resolve config path: %w", err)
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
@@ -186,11 +314,11 @@ func Parse(path string, data []byte) (Config, error) {
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
+	sort.Strings(unknown)
 	cfg.Unknown = unknown
 	return cfg, nil
 }
 
-// DefaultRoles locates roles in the source checkout, or projectPath when no checkout is present.
 func DefaultRoles(projectPath string) string {
 	return rolesFromSource(projectPath, sourceCheckout())
 }
@@ -202,7 +330,7 @@ func rolesFromSource(projectPath, root string) string {
 	return filepath.Join(root, "roles")
 }
 
-// DefaultHarness never substitutes the target project for the Theora checkout.
+// The target project's AGENTS.md is not Theora's harness contract.
 func DefaultHarness() string {
 	return harnessFromSource(sourceCheckout())
 }
@@ -222,8 +350,7 @@ func sourceCheckout() string {
 	return checkoutOf(source)
 }
 
-// checkoutOf drops a source path whose checkout no longer exists: an automatic
-// rebuild compiles in a worktree that is removed right afterwards.
+// Automatic rebuilds compile in worktrees that are removed after the build.
 func checkoutOf(source string) string {
 	if !filepath.IsAbs(source) {
 		return ""
@@ -253,7 +380,6 @@ func rejectNull(data []byte) error {
 	}
 }
 
-// Save atomically replaces path with a validated configuration, using mode 0600.
 func Save(path string, cfg Config) error {
 	if err := cfg.validate(); err != nil {
 		return err
@@ -262,6 +388,24 @@ func Save(path string, cfg Config) error {
 	if err != nil {
 		return fmt.Errorf("encode config: %w", err)
 	}
+	return saveBytes(path, data)
+}
+
+// Defaults outside project would be dropped as unknown when reading shared settings.
+func SaveProject(path string, project Project) error {
+	if err := (Config{Project: project}).validateProject(); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(struct {
+		Project Project `json:"project"`
+	}{project}, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode config: %w", err)
+	}
+	return saveBytes(path, data)
+}
+
+func saveBytes(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return fmt.Errorf("create config directory: %w", err)
 	}
@@ -295,6 +439,9 @@ func (c Config) validateProject() error {
 	}
 	if c.Project.HarnessContract != "" && !filepath.IsAbs(c.Project.HarnessContract) {
 		return fmt.Errorf("project.harness_contract must be an absolute path")
+	}
+	if c.Project.Settings != "" && !filepath.IsAbs(c.Project.Settings) {
+		return fmt.Errorf("project.settings must be an absolute path")
 	}
 	if strings.TrimSpace(c.Project.Branch) == "" {
 		return fmt.Errorf("project.branch must not be empty")
@@ -419,8 +566,6 @@ func inheritRoles(roles *Roles, raw json.RawMessage) error {
 	return nil
 }
 
-// optionalRole leaves an absent key off. An object inherits the parent's first
-// entry key by key; an array stands alone (DESIGN 17.35-4).
 func optionalRole(role *Role, name string, fields map[string]json.RawMessage, parent Role) error {
 	*role = Role{}
 	data, ok := fields[name]
@@ -431,6 +576,6 @@ func optionalRole(role *Role, name string, fields map[string]json.RawMessage, pa
 	if err := json.Unmarshal(data, role); err != nil {
 		return err
 	}
-	// An explicit key must be valid, even when all its fields are zero.
+	// A zero-valued explicit role must not be mistaken for an absent optional role.
 	return validateRoleList(name, *role)
 }

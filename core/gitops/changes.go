@@ -12,7 +12,6 @@ import (
 
 var ErrNothingToCommit = errors.New("empty_candidate")
 
-// Message supplies the task identity and submission summary for a candidate commit.
 type Message struct {
 	Summary, Task  string
 	Attempt, Round int
@@ -57,7 +56,6 @@ func (r *Repo) Capture(ctx context.Context, worktree string, message Message) (s
 	return strings.TrimSpace(string(out)), err
 }
 
-// Salvage records all non-ignored changes without using the worktree's index.
 func (r *Repo) Salvage(ctx context.Context, worktree, base, patchPath string) (n int, err error) {
 	if err := commitID(base); err != nil {
 		return 0, err
@@ -123,7 +121,6 @@ func (r *Repo) ChangedFiles(ctx context.Context, base, head string) ([]string, e
 	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), nil
 }
 
-// Diff returns at most limit bytes (1..512 KiB), explicitly reporting truncation.
 func (r *Repo) Diff(ctx context.Context, base, head string, limit int) ([]byte, bool, error) {
 	if limit < 1 || limit > outputLimit/2 {
 		return nil, false, errors.New("diff limit must be 1..524288 bytes")
