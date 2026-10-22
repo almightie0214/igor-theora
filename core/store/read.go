@@ -62,6 +62,8 @@ var readSchema = []string{
 	"SELECT goal_id,from_goal,from_task,to_task FROM task_edges LIMIT 0",
 	"SELECT " + runColumns + " FROM runs LIMIT 0",
 	"SELECT seq,run_id,at,kind,payload FROM events LIMIT 0",
+	"SELECT kind FROM design_chats LIMIT 0",
+	"SELECT chat_id,unread FROM design_turns LIMIT 0",
 }
 
 func checkReadSchema(db *sql.DB, schema []string) error {

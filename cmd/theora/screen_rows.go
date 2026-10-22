@@ -265,7 +265,7 @@ func (src *screenSource) boardSnapshot(ctx context.Context, s *store.Store) (con
 				row["project"], row["project_name"] = src.source.ID, src.source.Name
 			}
 		}
-		return consoleRow{"providers": data.Providers, "goal_tasks": tasks, "project": data.Project, "engine": data.Engine, "execution": data.Execution, "counts": data.Counts, "goals": data.Goals, "tasks": data.Tasks, "graph_tasks": data.GraphTasks, "inbox": data.Inbox, "judge": data.Judge}, nil
+		return consoleRow{"providers": data.Providers, "goal_tasks": tasks, "project": data.Project, "engine": data.Engine, "execution": data.Execution, "counts": data.Counts, "goals": data.Goals, "tasks": data.Tasks, "graph_tasks": data.GraphTasks, "inbox": data.Inbox, "judge": data.Judge, "design_unread": data.DesignUnread}, nil
 	}
 	return nil, store.ErrExecutionGeneration
 }

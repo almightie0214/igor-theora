@@ -50,7 +50,7 @@ const readTurns=()=>[turn(70,false,{answer:'첫 답'}),turn(71,false,{error:'설
 const settings={roles:{reviewer:[{provider:'codex',model:'fixture'}]},models:{}};
 
 async function page(hidden) {
- apiOverrides.set('/api/design',{chats:[chat(7,{unread_answers:1,unread_errors:1}),chat(8,{unread_answers:3,unread_errors:1}),chat(9),chat(10,{kind:'telegram'}),chat(11,{pending:true,unread_answers:2,unread_errors:1})]});
+ apiOverrides.set('/api/design',{chats:[chat(7,{unread_answers:1,unread_errors:1}),chat(8,{error:true,unread_answers:3,unread_errors:1}),chat(9),chat(10,{kind:'telegram'}),chat(11,{pending:true,error:true,unread_answers:2,unread_errors:1})]});
  apiOverrides.set('/api/design/7',detail(7,unread()));
  apiOverrides.set('/api/design/9',detail(9,[]));
  apiOverrides.set('/api/settings',settings);
@@ -66,17 +66,33 @@ async function storedChange() {
  for(let i=0;i<12;i++)await flush();
 }
 const item=id=>document.querySelectorAll('.design-chat').find(node=>node.getAttribute('href')==='/design/'+id);
-const counts=node=>node.querySelectorAll('.badge').filter(badge=>['badge open','badge blocked'].includes(badge.className)).map(badge=>badge.className+' '+badge.textContent);
+const counts=node=>node.querySelectorAll('.unread-count').map(badge=>[badge.textContent,badge.getAttribute('role'),badge.getAttribute('aria-label')]);
 
 await page(true);
 assert.ok(drawn(),'a hidden tab must still draw its first chat base');
 assert.match(document.getElementById('design-thread').textContent,/첫 답/);
-assert.deepEqual(counts(item(8)),['badge open 새 답 3','badge blocked 새 오류 1']);
+assert.deepEqual(counts(item(8)),[['4','img','읽지 않은 답 4개']]);
 assert.deepEqual(counts(item(9)),[]);
 assert.deepEqual(counts(item(7)),[]);
+assert.deepEqual(counts(item(10)),[]);
+assert.equal(item(9).querySelector('.design-chat-status'),null);
+assert.equal(item(10).querySelector('.design-chat-status'),null);
 assert.deepEqual(item(10).querySelectorAll('.badge').map(badge=>badge.textContent),['Telegram'],'a Telegram chat shows no count');
-assert.deepEqual(item(11).querySelectorAll('.badge').map(badge=>badge.textContent),['답하는 중','새 답 2','새 오류 1']);
-assert.equal(item(11).querySelector('.design-chat-badges')?.querySelectorAll('.badge').length,2,'the two count badges are not one wrapping group beside the title');
+assert.deepEqual(counts(item(11)),[['3','img','읽지 않은 답 3개']]);
+for(const [id,icon,label] of [[11,'spinner','답하는 중'],[8,'triangle','오류']]) {
+ assert.equal(item(id).querySelectorAll('.design-chat-status').length,1);
+ const status=item(id).querySelector('[role="img"]');
+ assert.equal(status.getAttribute('aria-label'),label);
+ assert.equal(status.getAttribute('title'),label);
+ assert.equal(status.querySelector('svg').dataset.icon,icon);
+ assert.equal(status.textContent,'');
+}
+for(const row of document.querySelectorAll('.design-chat')) {
+ assert.deepEqual(row.querySelectorAll('.badge').map(b=>b.textContent),row===item(10)?['Telegram']:[]);
+ assert.equal(row.querySelector('time'),null);
+ assert.equal(row.querySelector('small'),null,'list update time remains');
+ assert.doesNotMatch(row.textContent,/답하는 중|오류|새 답|새 오류/);
+}
 assert.equal(item(11).querySelector('strong').textContent,'대화 11');
 assert.equal(posts(),0,'a hidden tab stored the drawn chat as read');
 
@@ -144,5 +160,49 @@ for(const i of [0,1,2,3])await flush();
 assert.equal(run('JSON.stringify(readPosts)'),JSON.stringify([{path:'/design/read',body:{chat:7,turns:[70,71,73]}}]),'returning to the body did not read the turn it showed');
 assert.equal(document.activeElement?.id,'design-draft-toggle','returning to the body did not return the focus to its trigger');
 mediaDefaults.clear();
+
+const chats=[chat(7,{project:'A',project_name:'Alpha',unread_answers:1,unread_errors:1}),chat(7,{project:'B',project_name:'Beta',unread_answers:4,unread_errors:1}),chat(8,{project:'A',project_name:'Alpha',unread_answers:4}),chat(12,{project:'B',project_name:'Beta',unread_errors:3})];
+apiOverrides.set('/api/design',{chats});
+for(const project of ['A','B'])apiOverrides.set('/api/design/7?project='+project,{chat:chat(7,{project}),turns:[]});
+boot('http://fixture.invalid/design/7?source=B');
+assert.equal(run(install),'installed');await flush();
+const emit=(project,event,value)=>run(`${project==='A'?'events':'projectStreams.get("B")'}.handlers.${event}({data:${JSON.stringify(JSON.stringify(value))}})`);
+for(const [project,design_unread] of [['A',{'7':2,'8':4}],['B',{'7':5,'12':3}]]) {
+ const base=F.baseFor(project);base.snapshot.design_unread=design_unread;
+ await emit(project,'base',{sources:[base]});
+}
+await flush();
+const sourceItem=project=>document.querySelector(`.design-chat[href="/design/7?source=${project}"]`);
+assert.deepEqual(counts(sourceItem('A')),[['2','img','읽지 않은 답 2개']],'a different project with the same chat id lost its badge');
+assert.deepEqual(counts(sourceItem('B')),[]);
+assert.equal(sourceItem('A').querySelector('small').textContent,'Alpha','the project label was removed with the time');
+assert.equal(sourceItem('B').querySelector('time'),null);
+function navigationCount(total) {
+ const badges=document.querySelectorAll('[data-design-unread]');assert.equal(badges.length,2);
+ for(const badge of badges) {
+  assert.equal(badge.textContent,String(total));assert.equal(badge.hidden,total===0);
+  assert.equal(badge.getAttribute('aria-hidden'),'true');
+  assert.equal(badge.closest('a').getAttribute('aria-label'),total?`대화 · 읽지 않은 답 ${total}개`:null);
+ }
+}
+navigationCount(9);
+// Exercise the registered links; navigation must add back the open B chat without another base.
+await move('/tasks');navigationCount(14);
+await move('/design/7?source=B');navigationCount(9);
+await move('/settings');navigationCount(14);
+assert.equal(run('projectStreams.get("B")?.path'),'/events?project=B','settings disconnected the external source');
+await emit('B','rows',{project:'B',design_unread:{'7':6,'12':4}});await flush();navigationCount(16);
+assert.equal(run('screen'),'settings','an unread push navigated away from settings');
+await move('/design/7?source=B');navigationCount(10);
+await move('/tasks?project=A');navigationCount(16);
+apiOverrides.set('/api/projects',{projects:F.projects.map(p=>p.id==='B'?{...p,error:'database unreadable'}:p)});
+await emit('A','tables',{project:'A',tables:['projects']});await flush();navigationCount(6);
+apiOverrides.delete('/api/projects');
+await emit('A','tables',{project:'A',tables:['projects']});await flush();
+const fresh=F.baseFor('B');fresh.snapshot.design_unread={'7':6,'12':4};
+await emit('B','base',{sources:[fresh]});await flush();navigationCount(16);
+for(const project of ['A','B'])await emit(project,'rows',{project,design_unread:{}});
+await flush();navigationCount(0);
+console.log('PASS unread icons and totals: accessible spinner/triangle, one combined numeric row badge, no list time, Telegram unchanged, source-qualified open exclusion, all-source navigation counts and settings rows updates, empty totals hide and clear link labels');
 console.log('PASS console page entry: hidden first base draws without reading, visibilitychange reads once, unread-free draws do not, held and abandoned detail reads store nothing, a narrow screen\'s list or draft covering the body stores nothing and its return reads the turns it shows, a failed read leaves no toast and retries');
 console.log(`Environment ${process.version} ${process.platform}/${process.arch}; shipped console.js and design.js on the isolated fixture DOM, no browser layout or style checks`);

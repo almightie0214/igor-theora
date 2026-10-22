@@ -64,7 +64,7 @@ function applyRoute(firstSend=null) {
  if(!continued && !(previous==='design' && screen==='design'))$('content').replaceChildren();$('page-detail').hidden=true;
  $('search').hidden=!picked?.search;$('project-filter').hidden=!picked?.search;
  for(const link of document.querySelectorAll('#sidebar nav a,#bottom-tabs a,#bottom-menu a'))link.classList.toggle('active',link.getAttribute('href')==='/'+screen);
- syncPolling();
+ syncPolling();paintDesignUnread();
 }
 async function leaveSettings() {
  if(state.dragging)return false;

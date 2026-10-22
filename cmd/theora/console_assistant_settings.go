@@ -50,12 +50,12 @@ func (c *consoleControl) assistantSettings(ctx context.Context, route string, da
 		if err := consoleChatFolders(input.Folders); err != nil {
 			return nil, 400, err
 		}
-		chats, readErr := s.DesignChats(ctx)
+		chats, peers, readErr := consoleLabelChats(ctx, s, c.home, target.Path)
 		if readErr != nil {
 			return nil, 500, readErr
 		}
 		err = config.SaveAssistantSettings(path, input.Name, input.Mode, input.Folders, input.Threshold, func(old, next *config.Assistant) error {
-			warnings = c.assistantLabels(chatLabelFolders(chats, old), chatLabelFolders(chats, next))
+			warnings = c.assistantLabels(consoleLabelFolders(chats, peers, old), consoleLabelFolders(chats, peers, next))
 			return nil
 		})
 	}

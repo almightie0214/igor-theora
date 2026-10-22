@@ -12,6 +12,10 @@ import (
 	"time"
 )
 
+func caseConsoleRetroStart(t *testing.T) {
+	runConsoleBrowser(t, consoleModuleDir(t, "console_retro_start_test.mjs", "console_dom_fixture.mjs"), "console_retro_start_test.mjs")
+}
+
 func caseConsoleInboxDropsResolvedMaestro(t *testing.T) {
 	t.Parallel()
 	t.Run("escalate", consoleInboxEscalateResolves)

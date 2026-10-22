@@ -282,6 +282,7 @@ func TestConsoleChat(t *testing.T) {
 	t.Run("choice scope serialization", checkConsoleChatChoiceScope)
 	t.Run("Telegram scope serialization", checkConsoleChatTelegramScope)
 	t.Run("label warning", checkConsoleChatLabelError)
+	t.Run("shared default labels", checkConsoleChatSharedDefaults)
 	t.Run("ChatDOM", func(t *testing.T) {
 		runConsoleBrowser(t, consoleModuleDir(t, "console_chat_test.mjs", "rows_dom.mjs", "console_dom_fixture.mjs"), "console_chat_test.mjs")
 	})
@@ -335,6 +336,7 @@ func TestConsoleGraph(t *testing.T) {
 }
 
 func TestConsoleInbox(t *testing.T) {
+	t.Run("ConsoleRetroStart", caseConsoleRetroStart)
 	t.Run("ConsoleInboxDismiss", caseConsoleInboxDismiss)
 	t.Run("InboxShowsRunRequest", caseInboxShowsRunRequest)
 	t.Run("InboxShowsDesignReady", caseInboxShowsDesignReady)

@@ -28,6 +28,19 @@ func chatCounts(t *testing.T, s *Store, id int64) DesignChat {
 	return DesignChat{}
 }
 
+func checkUnreadByChat(t *testing.T, s *Store, want map[int64]int64) {
+	counts, err := s.DesignUnreadByChat(context.Background())
+	designError(t, err, nil)
+	if counts == nil || len(counts) != len(want) {
+		t.Fatalf("unread by chat = %v, want nonnil %v", counts, want)
+	}
+	for chat, count := range want {
+		if got, ok := counts[chat]; !ok || got != count {
+			t.Fatalf("unread by chat = %v, want %v", counts, want)
+		}
+	}
+}
+
 func checkUnreadCounts(t *testing.T) {
 	s := newStore(t)
 	ctx, at := context.Background(), designAt()
@@ -57,6 +70,10 @@ func checkUnreadCounts(t *testing.T) {
 	if c := chatCounts(t, s, steeredChat); c.UnreadAnswers != 0 || c.UnreadErrors != 0 {
 		t.Fatalf("steered counts = %d/%d", c.UnreadAnswers, c.UnreadErrors)
 	}
+	newDesignChat(t, s, "pending only", at)
+	_, err = s.AddDesignChat(ctx, "sandbox", nil, at)
+	designError(t, err, nil)
+	checkUnreadByChat(t, s, map[int64]int64{chat: 3})
 }
 
 func checkUnreadReadMarks(t *testing.T) {
@@ -79,6 +96,7 @@ func checkUnreadReadMarks(t *testing.T) {
 	if read != 2 {
 		t.Fatalf("read = %d, want 2", read)
 	}
+	checkUnreadByChat(t, s, map[int64]int64{chat: 1})
 	if c := chatCounts(t, s, chat); c.UnreadAnswers != 0 || c.UnreadErrors != 1 {
 		t.Fatalf("counts = %d/%d, want 0/1", c.UnreadAnswers, c.UnreadErrors)
 	} else if !c.UpdatedAt.Equal(before.UpdatedAt) {
@@ -94,6 +112,7 @@ func checkUnreadReadMarks(t *testing.T) {
 	if c := chatCounts(t, s, chat); c.UnreadAnswers != 0 || c.UnreadErrors != 0 {
 		t.Fatalf("counts = %d/%d, want 0/0", c.UnreadAnswers, c.UnreadErrors)
 	}
+	checkUnreadByChat(t, s, map[int64]int64{})
 	_, fourth, err := s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "fourth"}, at)
 	designError(t, err, nil)
 	designError(t, s.AnswerDesignTurn(ctx, fourth, 0, "답", DesignTurnMeta{}, at), nil)
@@ -156,6 +175,7 @@ func checkUnreadTelegram(t *testing.T) {
 	if _, turns := readDesignChat(t, s, chat); !turns[0].Unread {
 		t.Fatalf("telegram turn mark = %+v", turns)
 	}
+	checkUnreadByChat(t, s, map[int64]int64{})
 }
 
 func checkUnreadColumnAddition(t *testing.T) {
@@ -172,6 +192,10 @@ func checkUnreadColumnAddition(t *testing.T) {
 		}
 	}
 	designError(t, s.Close(), nil)
+	readOnly, err := OpenReadOnly(path)
+	if readOnly != nil || !errors.Is(err, ErrReadSchemaUnsupported) {
+		t.Fatalf("read open without unread column = %v, %v", readOnly, err)
+	}
 	s, err = Open(path)
 	designError(t, err, nil)
 	if c := chatCounts(t, s, chat); c.UnreadAnswers != 0 || c.UnreadErrors != 0 {

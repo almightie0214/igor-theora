@@ -100,6 +100,38 @@ func assertConsoleChatLabelUse(t *testing.T, ctx context.Context, s *store.Store
 	}
 }
 
+func checkConsoleChatSharedDefaults(t *testing.T) {
+	home := projectHome(t)
+	_, _, c, h := assistantConsole(t)
+	b, sb := executionTestProject(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
+	c.wakeEngine = func(string, string) {}
+	labels := map[string]bool{}
+	c.labelLow = func(path string) error { labels[path] = true; return nil }
+	c.unlabelLow = func(path string) error { delete(labels, path); return nil }
+	folder := t.TempDir()
+	chatPost(t, h, "/settings/assistant", consoleRow{"mode": "sandbox", "folders": []string{folder}, "detect_threshold": 0.8}, 200)
+	id := consoleProjectSources(c.home).Sources[1].ID
+	chatPost(t, h, "/design/send?project="+id, consoleRow{"chat": 0, "text": "new chat"}, 200)
+	ctx := contractContext(t)
+	chats, err := sb.DesignChats(ctx)
+	designOK(t, err)
+	if len(chats) != 1 || len(chats[0].Folders) != 1 || chats[0].Folders[0] != folder || !labels[folder] {
+		t.Fatal("external chat did not copy labeled defaults", chats, labels)
+	}
+	chatPost(t, h, "/settings/assistant", consoleRow{"mode": "sandbox", "folders": []string{}, "detect_threshold": 0.8}, 200)
+	chat, turns, err := sb.DesignChat(ctx, chats[0].ID)
+	designOK(t, err)
+	if len(chat.Folders) != 1 || chat.Folders[0] != folder || !labels[folder] {
+		t.Fatal("default removal released another project's folder", chat, labels)
+	}
+	designOK(t, sb.AnswerDesignTurn(ctx, turns[0].ID, 0, "done", store.DesignTurnMeta{}, c.now()))
+	chatPost(t, h, "/design/delete?project="+id, consoleRow{"chat": chat.ID}, 200)
+	if labels[folder] {
+		t.Fatal("last user removed but folder still labeled", labels)
+	}
+}
+
 func checkConsoleChatLabelError(t *testing.T) {
 	_, s, c, h := assistantConsole(t)
 	c.wakeEngine = func(string, string) {}
