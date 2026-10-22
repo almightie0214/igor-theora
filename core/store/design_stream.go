@@ -10,7 +10,7 @@ import (
 var ErrDesignStreamRun = errors.New("design stream run does not match turn")
 var ErrDesignStreamCursor = errors.New("design stream cursor does not belong to run")
 
-// DesignStreamEvent contains presentation fields only, never provider payloads.
+// Presentation fields only, never provider payloads.
 type DesignStreamEvent struct {
 	Seq       int64  `json:"seq"`
 	Request   int    `json:"request,omitempty"`
@@ -30,8 +30,6 @@ type DesignStreamBatch struct {
 	Events         []DesignStreamEvent
 }
 
-// ReadDesignStream validates the exact turn link in the same read transaction as
-// the bounded event query. Cursor advances over private/irrelevant rows as well.
 func (s *Store) ReadDesignStream(ctx context.Context, chat, turn, run, after int64) (batch DesignStreamBatch, err error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {

@@ -128,7 +128,7 @@ func checkScreenRequest(t *testing.T, payload string) {
 	if err := json.Unmarshal([]byte(payload), &fields); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"Keep": float64(5), "Model": "m", "Effort": "high"}
+	want := map[string]any{"Keep": float64(5), "Model": "m", "Effort": "high", "Refresh": false}
 	if !reflect.DeepEqual(fields, want) {
 		t.Fatalf("request summary: %s", payload)
 	}

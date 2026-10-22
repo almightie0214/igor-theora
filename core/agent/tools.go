@@ -24,7 +24,6 @@ import (
 
 const toolOutputLimit = 64 << 10
 
-// batchStats counts one batch call's items and those that ended in an error.
 type batchStats struct{ items, failed int }
 
 type binaryTextError struct{}
@@ -79,8 +78,7 @@ func executeToolObserved(ctx context.Context, spec Spec, call codex.Item, rules 
 	}
 	switch call.Name {
 	case "run":
-		// runCommandTool already holds the 64 KiB budget and reserves the exit
-		// line, so clipping again could cut that trailer.
+		// runCommandTool already budgets the exit line; clipping again could cut it.
 		return output, denied, batchStats{}
 	case "diff":
 		return clipOutput(output, 512<<10), denied, batchStats{}
@@ -113,10 +111,7 @@ func fileTool(spec Spec, args toolArguments, name string, rules *ruleState, budg
 	return output, err
 }
 
-// missingPath names the requested path and its nearest existing parent
-// directory, so the next call can correct the name instead of guessing. The
-// names are the list_dir names of that directory; a directory that cannot be
-// read only leaves the path.
+// Parent names let the next call correct a missing path instead of guessing.
 func missingPath(spec Spec, requested, rel string) error {
 	text := "not found: " + jsonString(strings.ToValidUTF8(requested, "\uFFFD"))
 	base, prefix := spec.Worktree, ""
@@ -148,8 +143,6 @@ func missingPath(spec Spec, requested, rel string) error {
 	return errors.New(text)
 }
 
-// dirText writes a directory as the worktree-relative prefix it is reported
-// under, ending with a slash. The root is ./ and the run temp root is {tmp}/.
 func dirText(prefix, dir string) string {
 	if slash := filepath.ToSlash(dir); slash != "." {
 		return prefix + slash + "/"
@@ -157,7 +150,6 @@ func dirText(prefix, dir string) string {
 	return cmp.Or(prefix, "./")
 }
 
-// jsonNames writes at most 100 names as a JSON array and counts the rest.
 func jsonNames(names []string) string {
 	extra := max(0, len(names)-100)
 	quoted := make([]string, len(names)-extra)
@@ -184,7 +176,7 @@ func fileToolPath(spec Spec, args toolArguments, name string, rules *ruleState, 
 		if args.Path == "" {
 			args.Path = "."
 		}
-		// Temp writes do not observe or consume worktree direction checks.
+		// Temporary files are outside the Task's worktree scope checks.
 		rules = nil
 	}
 	root, path, err := checkedPath(base, args.Path)
@@ -242,7 +234,7 @@ func writeTool(root *os.Root, path string, args toolArguments, name string, budg
 }
 
 func fileBatch(spec Spec, name string, items []toolArguments, rules *ruleState) (string, bool, batchStats) {
-	// Reserve a status line for every later item before spending on this item.
+	// Every later item needs a status even if this item exhausts the output budget.
 	stats := batchStats{items: len(items)}
 	markers := make([]string, len(items))
 	reserved := 2 * (len(items) - 1)
@@ -328,8 +320,7 @@ func readOutputTool(spec Spec, args toolArguments) (string, error) {
 	return numberedOutput(args.CallID, output, args.Offset, args.Limit, toolOutputLimit)
 }
 
-// Output pages never cut a numbered line at the final tool output cap. A long
-// source line becomes multiple numbered chunks so every byte remains reachable.
+// Number long-line chunks separately so every byte remains reachable across output pages.
 func numberedOutput(source, text string, offset, limit, budget int) (string, error) {
 	text = strings.ToValidUTF8(text, "\uFFFD")
 	if offset < 0 || limit < 0 || limit > 2000 {
@@ -344,7 +335,7 @@ func numberedOutput(source, text string, offset, limit, budget int) (string, err
 	}
 	start := min(max(offset, 1)-1, len(lines))
 	end := start
-	// Reserve a header using the largest possible line numbers for this output.
+	// Reserve the widest header so line numbers cannot push the output over budget.
 	header := fmt.Sprintf("%s: %d lines, showing %d-%d\n", source, len(lines), len(lines), len(lines))
 	var body strings.Builder
 	for end < len(lines) && end-start < limit {
@@ -356,7 +347,7 @@ func numberedOutput(source, text string, offset, limit, budget int) (string, err
 		end++
 	}
 	if len(header) > budget || start < len(lines) && start == end {
-		return "", nil // A batch substitutes its reserved not-read status line.
+		return "", nil // The batch still has room for its reserved not-read status.
 	}
 	first, last := start+1, end
 	if start == end {
@@ -402,8 +393,6 @@ func readText(root *os.Root, path string) ([]byte, error) {
 	return data, err
 }
 
-// dirNames lists one directory level as list_dir shows it: byte order, names
-// with a path syntax problem left out, and directories marked with a slash.
 func dirNames(root *os.Root, path string) ([]string, error) {
 	dir, err := root.Open(path)
 	if err != nil {
@@ -429,8 +418,7 @@ func dirNames(root *os.Root, path string) ([]string, error) {
 	return names, nil
 }
 
-// listTool writes one name per line. A name with a control character is a JSON
-// string, so no name can split the list into extra lines.
+// Control characters in names must not create extra list entries.
 func listTool(root *os.Root, path string) (string, error) {
 	names, err := dirNames(root, path)
 	if err != nil {
@@ -442,7 +430,6 @@ func listTool(root *os.Root, path string) (string, error) {
 	return strings.Join(names, "\n"), nil
 }
 
-// listName is one list_dir line.
 func listName(name string) string {
 	if strings.ContainsFunc(name, unicode.IsControl) {
 		return jsonString(name)
@@ -473,7 +460,7 @@ func editTool(root *os.Root, path, old, replacement string, budget int) (string,
 }
 
 func editOutput(source, text string, first, last, budget int) (string, error) {
-	// Choose physical context first, then translate its bounds to numbered chunks.
+	// Numbered chunks differ from physical lines when earlier lines exceed the byte cap.
 	lines := strings.Split(strings.TrimSuffix(strings.ToValidUTF8(text, "\uFFFD"), "\n"), "\n")
 	start, end := max(0, first-6), min(len(lines), last+5)
 	prefix := ""
@@ -512,8 +499,7 @@ func runTool(ctx context.Context, spec Spec, argv []string, callID string) (stri
 
 func runCommandTool(ctx context.Context, spec Spec, argv []string, callID string, opts gate.Options) (string, bool) {
 	result, err := spec.commands().RunCommand(ctx, spec.Worktree, argv, opts)
-	// The exit line (and error line) is reserved first; only the output
-	// before it is cut, so a long run never loses its exit status.
+	// Long output must not displace the command's exit status or error.
 	tail := fmt.Sprintf("\n[exit %d]", result.ExitCode)
 	if err != nil {
 		tail += "\n" + err.Error()
@@ -536,8 +522,7 @@ func runCommandTool(ctx context.Context, spec Spec, argv []string, callID string
 	return clipHeadTailNotice(output, limit, result.StdoutTruncated || result.StderrTruncated, notice) + tail, false
 }
 
-// Output files use provider call IDs, never tool-supplied paths. Root operations
-// also prevent an existing link from reaching outside the attempt directory.
+// Tool-supplied paths must not choose stored output filenames.
 func outputFilename(callID string) (string, error) {
 	if callID == "" || callID == "." || callID == ".." || len(callID) > 200 ||
 		strings.ContainsAny(callID, "/\\:*?\"<>|\x00\r\n") {
@@ -565,8 +550,7 @@ func writeFullOutput(dir, callID, output string) error {
 func readFullOutput(dir, name string) (string, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		// A non-directory OutputDir or ancestor cannot contain an output file.
-		// Other errors may conceal an existing file and must remain errors.
+		// Only a non-directory proves no output file exists; other errors must not trigger fallback.
 		if info, statErr := os.Stat(dir); errors.Is(err, syscall.ENOTDIR) || statErr == nil && !info.IsDir() {
 			return "", os.ErrNotExist
 		}
@@ -616,8 +600,6 @@ func truncatedOutput(text string, limit int) string {
 	}
 }
 
-// clipHeadTailOutput reserves the marker before dividing the retained bytes
-// between the head (one quarter) and tail (three quarters).
 func clipHeadTailOutput(text string, limit int) string {
 	return clipHeadTailNotice(text, limit, false, "")
 }

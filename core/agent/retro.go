@@ -28,8 +28,7 @@ type Cards struct {
 
 const retroToolInstructions = "Use read_file, list_dir and search in the detached read-only worktree. Never access .git or .theora. End with submit_cards({cards:[...]}); 0 to 5 cards, each with title, problem, improvement, effect, evidence [{metric,value}] and proposal. Evidence must match the input Metrics. tool_error means fix the cards and submit again. No write, command, registration or ask_user tools are available."
 
-// Presence matters when the measured value is zero; an omitted or null
-// value must not become a valid zero-valued claim during JSON decoding.
+// Missing values must not become valid claims of a measured zero.
 func checkCardInput(text string) error {
 	var input struct {
 		Cards *[]struct {
@@ -60,7 +59,6 @@ func retroSchema() codex.ToolSpec {
 	return toolSchema("submit_cards", "Submit 0–5 evidence-backed improvement cards.", "cards", map[string]any{"cards": array(card)})
 }
 
-// ValidateCards binds every numeric claim to this run's input, not current metrics.
 func ValidateCards(cards []Card, values map[string]float64) error {
 	if len(cards) > 5 {
 		return fmt.Errorf("at most 5 cards")

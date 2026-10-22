@@ -18,8 +18,6 @@ func TestDesignChatScope(t *testing.T) {
 	checkDesignChatScopeRejected(t, s, chat, folder)
 }
 
-// A new chat starts from the range the caller copied out of the settings, so the
-// first turn runs under those defaults instead of an empty range.
 func checkDesignChatDefaults(t *testing.T, s *Store, chat int64, folders []string) {
 	ctx, at := context.Background(), designAt()
 	c, _ := readDesignChat(t, s, chat)
@@ -31,7 +29,6 @@ func checkDesignChatDefaults(t *testing.T, s *Store, chat int64, folders []strin
 	if c.Mode != "unrestricted" || len(c.Folders) != 0 {
 		t.Fatalf("changed chat = %+v", c)
 	}
-	// A chat created by its first turn keeps the schema range.
 	other, _ := newDesignChat(t, s, "ordinary", at)
 	plain, _ := readDesignChat(t, s, other)
 	if plain.Mode != "sandbox" || len(plain.Folders) != 0 {

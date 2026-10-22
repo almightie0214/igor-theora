@@ -315,6 +315,7 @@ type consoleRequest struct {
 	Model, Effort, CacheKey string
 	Keep                    int
 	Items, Append           []json.RawMessage
+	Refresh                 bool
 }
 
 func consoleNumber(n int) string {
@@ -358,6 +359,10 @@ func consoleModelFields(row consoleRow, payload string) string {
 	}
 	row["model"] = consoleModelName(response)
 	row["usage"], row["usage_title"] = usage, title
+	if response.Refresh {
+		row["refresh"] = true
+		return ""
+	}
 	calls, message := 0, ""
 	for _, item := range response.Items {
 		if item.Kind == "function_call" {
@@ -504,12 +509,18 @@ func consoleLogEvent(event store.Event) consoleRow {
 		if json.Unmarshal([]byte(event.Payload), &request) == nil {
 			label, text = "모델", fmt.Sprintf("대화 %d개", len(request.Items)+request.Keep+len(request.Append))
 			row["model"] = request.Model
+			if request.Refresh {
+				row["refresh"], label, text = true, "캐시 갱신", "캐시 갱신"
+			}
 			if request.Effort != "" {
 				row["effort"] = request.Effort
 			}
 		}
 	case "model_response":
 		text, label = consoleModelFields(row, event.Payload), "모델"
+		if row["refresh"] == true {
+			label = "캐시 갱신"
+		}
 	}
 	if event.Kind == "tool_call" || event.Kind == "tool_result" {
 		var call consoleCall

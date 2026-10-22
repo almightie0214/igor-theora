@@ -7,7 +7,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// BriefActions exposes only store reads and idempotent instruction delivery.
 type BriefActions interface {
 	Task(ref string) (string, error)
 	Log(ref string, limit int) (string, error)

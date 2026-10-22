@@ -13,7 +13,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// ToolOutput finds a call's stored result across all runs of a Task.
 // If a provider reused a call ID, the most recent result takes precedence.
 func (s *Store) ToolOutput(ctx context.Context, ref graph.TaskRef, callID string) (string, error) {
 	if callID == "" {
@@ -37,7 +36,7 @@ func (s *Store) ToolOutput(ctx context.Context, ref graph.TaskRef, callID string
 	return output, nil
 }
 
-// gateOutput reads the nth tool_result, not the nth gate-shaped payload.
+// The nth tool_result, not the nth gate-shaped payload.
 func (s *Store) gateOutput(ctx context.Context, ref graph.TaskRef, id, run, ordinal string) (string, error) {
 	runID, runErr := strconv.ParseInt(run, 10, 64)
 	n, numberErr := strconv.ParseInt(ordinal, 10, 64)
@@ -78,7 +77,6 @@ type Event struct {
 	Kind, Payload string
 }
 
-// TaskEvent reads one event only if its run belongs to the selected Task.
 func (s *Store) TaskEvent(ctx context.Context, ref graph.TaskRef, seq int64) (Event, error) {
 	var event Event
 	var at string
@@ -130,16 +128,15 @@ func (s *Store) Events(ctx context.Context, runID int64) ([]Event, error) {
 	return events, rows.Err()
 }
 
-// ScreenEvents reads a global cursor in sequence order. Request conversation
-// bodies are replaced by their count; the console summary needs no item text.
+// Request bodies are replaced by their count; the console summary needs no item text.
 func (s *Store) ScreenEvents(ctx context.Context, after int64) ([]Event, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT seq,run_id,at,kind,
  CASE WHEN kind='model_request' AND json_valid(payload) THEN json_object(
- 'Model',json_extract(payload,'$.Model'),'Effort',json_extract(payload,'$.Effort'),
+ 'Model',json_extract(payload,'$.Model'),'Effort',json_extract(payload,'$.Effort'),'Refresh',json(CASE WHEN json_extract(payload,'$.Refresh') THEN 'true' ELSE 'false' END),
  'Keep',COALESCE(json_extract(payload,'$.Keep'),0)+COALESCE(json_array_length(payload,'$.Items'),0)+COALESCE(json_array_length(payload,'$.Append'),0))
  WHEN kind='model_response' AND json_valid(payload) THEN json_object(
  'Provider',json_extract(payload,'$.Provider'),'Model',json_extract(payload,'$.Model'),'Account',json_extract(payload,'$.Account'),
- 'Usage',json_extract(payload,'$.Usage'),'Items',json((SELECT json_group_array(json_object(
+ 'Refresh',json(CASE WHEN json_extract(payload,'$.Refresh') THEN 'true' ELSE 'false' END),'Usage',json_extract(payload,'$.Usage'),'Items',json((SELECT json_group_array(json_object(
  'type',json_extract(i.value,'$.type'),'content',json_array(json_object('text',substr((SELECT group_concat(json_extract(c.value,'$.text'),'') FROM json_each(i.value,'$.content') c),1,161)))))
  FROM json_each(payload,'$.Items') i WHERE json_extract(i.value,'$.type') IN ('message','function_call'))))
  ELSE payload END FROM events WHERE seq>? ORDER BY seq`, after)
@@ -168,9 +165,7 @@ func (s *Store) ScreenLastSeq(ctx context.Context) (int64, error) {
 	return seq, err
 }
 
-// ReplaceRequestPayloads is the sole exception to append-only events: it replaces
-// all model_request payloads in sequence order in one run-level transaction.
-// Sequence numbers, timestamps, kinds, and all other events remain untouched.
+// The sole exception to append-only events.
 func (s *Store) ReplaceRequestPayloads(ctx context.Context, runID int64, payloads []json.RawMessage) (err error) {
 	for i, payload := range payloads {
 		if !json.Valid(payload) {

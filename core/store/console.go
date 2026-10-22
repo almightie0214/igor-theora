@@ -9,7 +9,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// TaskTimes returns work Task timestamps, excluding reserved Goals.
 func (s *Store) TaskTimes(ctx context.Context) (map[string]string, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT goal_id,id,updated_at FROM tasks WHERE goal_id NOT IN "+reservedGoals+" ORDER BY goal_id,id")
 	if err != nil {
@@ -28,21 +27,18 @@ func (s *Store) TaskTimes(ctx context.Context) (map[string]string, error) {
 	return times, rows.Err()
 }
 
-// LatestTaskRuns returns the latest open task-stage run per Task. Maestro and
-// release are independent work and must not replace a Task's current stage.
+// Maestro and release are separate work and must not replace a Task's current stage.
 func (s *Store) LatestTaskRuns(ctx context.Context) ([]Run, error) {
 	return s.runs(ctx, `id IN (SELECT MAX(id) FROM runs WHERE status='running'
  AND goal_id NOT IN `+reservedGoals+` AND stage NOT IN ('maestro','release','brief','watch','design','retro') GROUP BY goal_id,task_id)`)
 }
 
-// ConsoleTask pairs the stored lifecycle row with execution intent.
 type ConsoleTask struct {
 	graph.Task
 	Execution TaskExecution
 }
 
-// ConsoleTasks reads all work Tasks in the same order as Tasks. execution must
-// reflect the caller's ExecutionControl snapshot; false also supports old DBs.
+// execution must match the caller's control snapshot; false also reads databases without those columns.
 func (s *Store) ConsoleTasks(ctx context.Context, execution bool) ([]ConsoleTask, error) {
 	columns := ",0,0,0,0"
 	if execution {
@@ -68,7 +64,6 @@ func (s *Store) ConsoleTasks(ctx context.Context, execution bool) ([]ConsoleTask
 	return tasks, rows.Err()
 }
 
-// Reuse the Task decoder while scanning the extra execution columns.
 type consoleTaskScan struct {
 	rows  *sql.Rows
 	state *TaskExecution
@@ -78,7 +73,6 @@ func (r consoleTaskScan) Scan(dest ...any) error {
 	return r.rows.Scan(append(dest, &r.state.Selected, &r.state.Generation, &r.state.FirstRequestOrder, &r.state.GoalReviewRunID)...)
 }
 
-// ConsoleEdges returns work Goal relations, including cross-Goal sources.
 func (s *Store) ConsoleEdges(ctx context.Context) ([]graph.Edge, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT goal_id,from_goal,from_task,to_task FROM task_edges WHERE goal_id NOT IN "+reservedGoals+" ORDER BY goal_id,from_goal,from_task,to_task")
 	if err != nil {
@@ -96,8 +90,7 @@ func (s *Store) ConsoleEdges(ctx context.Context) ([]graph.Edge, error) {
 	return edges, rows.Err()
 }
 
-// IssueCloseNotes returns each Task's last valid failure number. Run id then
-// event seq matches Runs/Events traversal even for late events on older runs.
+// Order by run id then event seq so a late event on an older run matches Runs/Events traversal.
 func (s *Store) IssueCloseNotes(ctx context.Context) (map[string]int, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT r.goal_id,r.task_id,e.payload FROM runs r JOIN events e ON e.run_id=r.id
  WHERE r.goal_id NOT IN `+reservedGoals+` AND r.stage IN ('merge','goal_review')

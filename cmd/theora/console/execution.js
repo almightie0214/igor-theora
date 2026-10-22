@@ -1,10 +1,8 @@
-// Request ownership survives row replacement, folding and source navigation.
 export function create({paint}) {
  const pending=new Map(), errors=new Map(), generations=new Map(), commands=new Map(), reserved=new Map();
  let owners=0;
  const scope=t=>t.execution_scope||'task';
  const key=t=>scope(t)==='task'?[t.project,t.goal,t.id].join('/'):[t.project,t.goal||'', '@'+scope(t)].join('/');
- // The row that draws a request keeps waiting until its generation reaches the reply.
  const waiting=t=>{
   const entry=pending.get(key(t));
   if(!entry)return '';
@@ -23,11 +21,9 @@ export function create({paint}) {
   const k=key(t), held=reserved.get(k), action=waiting(t)||held?.action||'';
   return {...t,execution_pending:action,execution_busy:!!action,execution_error:errors.get(k)||'',execution_key:k};
  }
- // Only a reply that names this source and its acceptance decides the outcome.
  function reply(source,response,result) {
   if(!result || typeof result!=='object')return {error:new Error('명령 접수를 확인할 수 없습니다.')};
   const cause=result.error||result.state_error||(!response.ok?String(response.status):'');
-  // A body naming another source is not an answer to this request; a source-less body is a plain error.
   if(result.project!==undefined && result.project!==source)return {error:new Error('명령 출처가 일치하지 않습니다.')};
   if(result.project!==source)return {error:new Error(cause||'명령 접수를 확인할 수 없습니다.')};
   if(Number.isSafeInteger(result.generation))generations.set(source,Math.max(generations.get(source)||0,result.generation));
@@ -49,7 +45,6 @@ export function create({paint}) {
   } catch(error) {outcome={error};}
   // A lost, foreign or unreadable reply leaves the intent unknown: never a refusal, never a success.
   const result={sent:true,accepted:outcome.accepted??null,generation:outcome.generation??null,error:outcome.error??null};
-  // Only an accepted reply with its generation keeps the wait; the row releases it by reaching that number.
   if(result.accepted===true && Number.isSafeInteger(result.generation))entry.reply=result.generation;
   else pending.delete(k);
   if(result.error)errors.set(k,result.error.message);
@@ -65,15 +60,13 @@ export function create({paint}) {
  }
  async function command(t,action) {
   const control=t.execution_control, k=key(t);
-  // A reserved key already belongs to a group request that will send it.
   if(waiting(t) || reserved.has(k) || !control?.available)return {sent:false,accepted:null,generation:null,error:null};
   const entry={action,reply:null};
   accept(t.project,control);
   pending.set(k,entry);errors.delete(k);paint();
   return await dispatch(t,action,entry);
  }
- // A confirmed list reserves all fixed keys before the first send, so neither an
- // individual click nor another group sends a target this request has not reached.
+ // A confirmed list reserves all fixed keys before the first send, so another click cannot send a target this request has not reached.
  async function commandGroup(targets,action,latest) {
   const fixed=targets.map(t=>({project:t.project,goal:t.goal||'',id:t.id,seq:t.seq||0}))
    .sort((a,b)=>a.project.localeCompare(b.project)||a.seq-b.seq||a.goal.localeCompare(b.goal)||a.id.localeCompare(b.id));
@@ -81,7 +74,6 @@ export function create({paint}) {
   const keys=fixed.map(key);
   const fail=(ref,reason,accepted)=>(outcome.failed={project:ref.project,target:ref.goal?ref.goal+'/'+ref.id:ref.id,reason,accepted},outcome);
   if(!fixed.length)return outcome;
-  // Another group's unsent target owns its key already; nothing here may send it.
   const clash=keys.findIndex(k=>reserved.has(k));
   if(clash>=0)return fail(fixed[clash],'이미 진행 중인 일괄 요청이 있습니다.',null);
   const owner=++owners;
@@ -91,7 +83,6 @@ export function create({paint}) {
     const k=key(ref), t=latest(ref);
     const blocked=!t?'대상을 찾을 수 없습니다.':!t.execution_control?.available?'실행 제어를 사용할 수 없습니다.':t.execution?.stopping?'일시정지 확인을 기다리는 중입니다.':waiting(t)?'이미 진행 중인 요청이 있습니다.':'';
     if(blocked)return fail(ref,blocked,null);
-    // Like command, the row control can carry the newest generation this request may expect.
     accept(t.project,t.execution_control);
     const entry={action,reply:null};
     pending.set(k,entry);errors.delete(k);paint();
@@ -102,7 +93,6 @@ export function create({paint}) {
    }
    return outcome;
   } finally {
-   // Sent targets follow their own row rules; every remaining key becomes clickable again.
    let released=false;
    for(const k of keys)if(reserved.get(k)?.owner===owner){reserved.delete(k);released=true;}
    if(released)paint();

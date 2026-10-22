@@ -1,4 +1,3 @@
-// Package codex implements the Phase 1 OAuth and Responses protocol.
 package codex
 
 import (
@@ -10,14 +9,12 @@ import (
 	"time"
 )
 
-// Target is one entry of a role's model chain. ContextTokens is that model's
-// own window; 0 means the window is unknown, not a small one.
+// ContextTokens 0 means the window is unknown, not a small one.
 type Target struct {
 	Provider, Model, Effort, ServiceTier string
 	ContextTokens                        int
 }
 
-// TargetAccount identifies a response for cache-cost comparisons.
 type TargetAccount struct{ Provider, Model, Account string }
 
 func (t TargetAccount) Changed(next TargetAccount) bool {
@@ -34,12 +31,10 @@ type Tried struct {
 	Usage                               Usage
 }
 
-// StreamObserver runs synchronously for one request, never on a shared Client.
+// Runs synchronously for one request, never on a shared Client.
 type StreamObserver func(StreamEvent) error
 
-// StreamEvent identifies an output within the current transport attempt.
-// Consumers increment their request-local attempt number on each begin, including
-// account/model switches. Item and Part are provider output/content indexes.
+// Consumers increment their request-local attempt number on each begin, including account or model switches.
 // Kind is text, summary (thinking summary), or arguments.
 type StreamEvent struct {
 	Op, Kind, Text, ItemID, CallID, Name string
@@ -47,8 +42,7 @@ type StreamEvent struct {
 	Target                               TargetAccount
 }
 
-// ErrStreamObserver is a local delivery failure, not a provider failure.
-// Cause is intentionally not unwrapped into provider/auth retry classification.
+// A local delivery failure, not a provider failure; Cause is not unwrapped into provider or auth retry classification.
 type ErrStreamObserver struct{ Cause error }
 
 func (e *ErrStreamObserver) Error() string { return "stream observer: " + e.Cause.Error() }
@@ -57,9 +51,7 @@ type Request struct {
 	Observer StreamObserver `json:"-"`
 	Fallback []Target       `json:"-"`
 	Provider string         `json:"-"`
-	// ContextTokens is the first target's window. NeedsWindow is the smallest
-	// window that sends Items without a compaction of their own; 0 means the
-	// conversation has no measure yet.
+	// ContextTokens is the first target's window. NeedsWindow is the smallest window that sends Items without their own compaction; 0 means no measure yet.
 	ContextTokens                      int `json:"-"`
 	NeedsWindow                        int `json:"-"`
 	Model, Effort, Instructions, RunID string
@@ -68,8 +60,9 @@ type Request struct {
 	OutputSchema                       json.RawMessage `json:",omitempty"`
 	Items                              []Item
 	Tools                              []ToolSpec
-	CacheTTL                           string `json:"CacheTTL,omitempty"` // provider prompt cache time (§8.2)
-	// MaxOutputTokens caps the output of a measured request; 0 omits it.
+	CacheTTL                           string `json:"CacheTTL,omitempty"`
+	Refresh                            bool   `json:"Refresh,omitempty"`
+	// 0 omits the output cap.
 	MaxOutputTokens int `json:"MaxOutputTokens,omitempty"`
 }
 
@@ -90,7 +83,7 @@ type ToolSpec struct {
 	Parameters        json.RawMessage
 }
 
-type Usage struct{ Input, Output, CachedInput int }
+type Usage struct{ Input, Output, CachedInput, CacheWrite5m, CacheWrite1h int }
 
 type Response struct {
 	Provider, Model, Account string
@@ -99,14 +92,18 @@ type Response struct {
 	Items                    []Item
 	Usage                    Usage
 	Status, Error, ErrorCode string
-	CacheTTL                 string `json:"CacheTTL,omitempty"` // cache time the request applied (§8.2)
+	CacheTTL                 string `json:"CacheTTL,omitempty"`
+	Refresh                  bool   `json:"Refresh,omitempty"`
+	Effort, ServiceTier      string
 }
 
 var ErrProviderUnavailable = errors.New("provider_unavailable")
 
 var ErrContextOverflow = errors.New("provider context window exceeded")
 
-// cacheID defaults to the run id for callers without an attempt cache key.
+var ErrRefreshSkipped = errors.New("cache refresh skipped")
+
+// An empty CacheKey uses RunID.
 func (r Request) cacheID() string {
 	if r.CacheKey != "" {
 		return r.CacheKey
@@ -126,9 +123,7 @@ func (e *ErrProviderRejected) Error() string {
 	return fmt.Sprintf("provider_rejected (HTTP %d): %s", e.Status, e.Body)
 }
 
-// ErrModelUnsupported is an HTTP 400 whose body says the model is not
-// supported. Unwrap is ErrProviderUnavailable so admission backs off
-// instead of pausing for authentication.
+// Unwrap is ErrProviderUnavailable so admission backs off instead of pausing for authentication.
 type ErrModelUnsupported struct {
 	Status int
 	Body   string
@@ -136,8 +131,7 @@ type ErrModelUnsupported struct {
 
 func (e *ErrModelUnsupported) Unwrap() error { return ErrProviderUnavailable }
 
-// ErrWindowTooSmall is the chosen target's window refusing this request as it
-// is. The chain order stays the priority, so no target switch happens.
+// The chain order stays the priority, so no target switch happens.
 type ErrWindowTooSmall struct {
 	Provider, Model string
 	ContextTokens   int
@@ -151,7 +145,6 @@ func (e *ErrModelUnsupported) Error() string {
 	return fmt.Sprintf("model_unsupported (HTTP %d): %s", e.Status, e.Body)
 }
 
-// ErrCreditExhausted indicates an exhausted credit balance or spend limit.
 type ErrCreditExhausted struct {
 	Status int
 	Body   string
@@ -163,10 +156,8 @@ func (e *ErrCreditExhausted) Error() string {
 	return fmt.Sprintf("credit_exhausted (HTTP %d): %s", e.Status, e.Body)
 }
 
-// ErrAccountExhausted is a 429 that will not succeed until Until.
 // A zero Until means the reset time was absent or invalid.
-// Unwrap is ErrProviderUnavailable so a caller with no other account
-// classifies the run the same way as a retry limit.
+// Unwrap is ErrProviderUnavailable so a caller with no other account classifies the run like a retry limit.
 type ErrAccountExhausted struct {
 	Until time.Time
 	Body  string
@@ -178,8 +169,7 @@ func (e *ErrAccountExhausted) Error() string {
 	return fmt.Sprintf("account_exhausted until %s: %s", e.Until.UTC().Format(time.RFC3339), e.Body)
 }
 
-// ErrQuotaReached is a 429 caused by usage: a header window at 100% or a
-// Codex usage_limit_reached body. Quota holds the windows that 429 reported.
+// A 429 from a header window at 100% or a Codex usage_limit_reached body; Quota holds the windows that 429 reported.
 type ErrQuotaReached struct {
 	Quota Quota
 	Body  string

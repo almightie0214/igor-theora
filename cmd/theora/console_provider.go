@@ -26,6 +26,9 @@ func authPath(project, provider string) string {
 }
 
 func (c *consoleControl) provider(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
+	if path == "/provider/portal" {
+		return c.portalLogin(ctx, data, target)
+	}
 	if path == "/provider/key" {
 		return c.providerKey(ctx, data, target)
 	}
@@ -71,7 +74,7 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte,
 		c.signals.change(c.home, []string{"login"})
 		done <- err
 	}()
-	// Release the mutex while awaiting the initial URL or startup failure.
+	// Do not hold the mutex across the login wait.
 	c.mu.Unlock()
 	defer c.mu.Lock()
 	select {
@@ -90,7 +93,7 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte,
 	}
 }
 
-// providerKey validates access before saving; upstream bodies never reach the UI.
+// Access is checked before save, and upstream bodies never reach the UI.
 func (c *consoleControl) providerKey(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		Provider, Key string
@@ -138,7 +141,7 @@ func (c *consoleControl) providerKey(ctx context.Context, data []byte, target co
 	if err != nil {
 		return nil, 500, errors.New("API 키 저장 실패")
 	}
-	c.signals.change(c.home, []string{"login"}) // Snapshot providers carry connected.
+	c.signals.change(c.home, []string{"login"}) // login is the snapshot signal: providers carry connected.
 	c.wakeEngine(c.home, target.Wake)
 	return consoleRow{}, 200, nil
 }

@@ -10,7 +10,6 @@ import (
 	"strings"
 )
 
-// knownJSON retains raw values and only rewrites containers with removed keys.
 func knownJSON(data []byte, typ reflect.Type, path string) ([]byte, []string, error) {
 	for typ.Kind() == reflect.Pointer {
 		typ = typ.Elem()

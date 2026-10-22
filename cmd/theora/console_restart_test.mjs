@@ -1,4 +1,3 @@
-// Shipped controllers with isolated HTTP/DOM, clock and IndexedDB boundaries.
 import assert from 'node:assert/strict';
 import {File} from 'node:buffer';
 import {webcrypto} from 'node:crypto';
@@ -45,8 +44,6 @@ for(const fault of ['/api/projects','/api/quotas']){
 run(`restartFault='';const restartView=readPanels;readPanels=async()=>{throw Error('render failed');}`);await refresh();assert.match(keyed('refresh').textContent,/render failed/);
 run(`readPanels=restartView`);await refresh();assert.equal(keyed('refresh'),undefined);assert.ok(keyed('ui'));
 data.engine.next_ready=true;await refresh();assert.equal($('engine-actions').querySelector('[data-action="ui-restart"]'),null);
-// No failed HTTP request is needed to observe a new UI. Focus, dialog and an
-// in-flight send/write cannot postpone the page replacement.
 $('search').focus();const dialog=shell.createElement('dialog');dialog.open=true;shell.body.append(dialog);run('state.writeBusy=true');
 data.engine.ui_revision='new-ui';await run(`screenBase({sources:[{project:currentProject(),snapshot:structuredCloneRestart()}]})`);await flush();
 assert.equal(run('restartReloads'),0);assert.equal(keyed('ui'),undefined,'new base closes restart notice without a page reload');
@@ -96,7 +93,6 @@ const input=value=>{text().value=value;text().fire('input');text().oninput();};
 const attach=async(name='picture.png')=>{node('design-file-input').onchange({target:{files:[new File(['image'],name,{type:'image/png'})],value:''}});await settle();};
 const send=()=>{node('design-send').onclick();};
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
-// Switching within the design shell keeps its list, but not the old composer.
 {
 for(const id of [7,8])details.set(id,{chat:{...detail(id).chat,title:'Room '+id},turns:[{id:id*10,text:'Question '+id,answer:'Answer '+id,delivery:'done'}],drafts:[{id:'room-'+id,title:'Draft '+id,revision:id,goal_id:'',body:{design:'Draft '+id,tasks:[]}}]});
 api=init();await draw(7);
@@ -124,8 +120,6 @@ for(const id of [8,0]) {
  assert.equal(root.querySelector('.design-draft-body').textContent,id?'Draft '+id:'설계자가 초안을 저장하면 여기에 보입니다.');
  assert.equal(root.querySelector('.design-draft-body').scrollTop,0);
 }
-// Both list and detail failures clear only the two target panes, then retry
-// the identical id. The new-chat button must deliver failures to fail too.
 for(const path of ['/api/design/7','/api/design']) {
  await draw(8);input('before failure');readFault=path;
  await assert.rejects(draw(7),/chat read unavailable/);keptList(8);
@@ -140,8 +134,6 @@ localStorage.setItem('theora.design.draft',draftPreference||'');
 console.log('PASS design 7 → 8 → new: same list/toggle, both scroll axes, active/title/messages/draft, clean composer, draft top and one settings GET; delayed reads retain old panes; list/detail failures reject, clear panes, retry same id; new-chat failure reaches fail');
 }
 
-// A narrow screen opens the vertical list, selects a chat with the real
-// navigate, and keeps its trigger, list position and composer while it does.
 {
  const savedDraftPreference=localStorage.getItem('theora.design.draft');
  const narrow={matches:true,listeners:[],addEventListener(t,fn){if(t==='change')this.listeners.push(fn);}};
@@ -149,7 +141,6 @@ globalThis.window={innerWidth:390,innerHeight:844,matchMedia:q=>q==='(width < 10
 for(const id of [7,8])details.set(id,{chat:{...detail(id).chat,title:'Room '+id},turns:[{id:id*10,text:'Question '+id,answer:'Answer '+id,delivery:'done'}],drafts:[{id:'room-'+id,title:'Draft '+id,revision:id,goal_id:'',body:{design:'Draft '+id,tasks:[]}}]});
 root.replaceChildren();api=init();await draw(7);
 const list=()=>root.querySelector('.design-list'),body=()=>root.querySelector('.design-conversation'),draft=()=>root.querySelector('.design-draft');
-// Direct entry lands on the body even with a stored open draft.
 records.clear();
 localStorage.setItem('theora.design.draft','open');root.replaceChildren();api=init();await draw(7);
 assert.equal(list().hidden,true);assert.equal(body().hidden,false);assert.equal(draft().hidden,true,'a stored draft covered the body a narrow screen entered');
@@ -157,36 +148,27 @@ assert.equal(body().inert,false);assert.equal(list().inert,true);assert.equal(dr
 const field=text(),listToggle=node('design-list-toggle');input('쓰던 글 seven');field.selectionStart=2;field.selectionEnd=6;await attach('kept.png');
 assert.equal(chips().length,1);assert.equal(chips()[0].querySelector('[data-remove-file]')!==null,true);
 const blobBytes=async()=>Buffer.from(await records.get(7).files[0].blob.arrayBuffer()).toString();
-// The list is the only operable pane; it keeps its own place and trigger.
 listToggle.onclick();await settle();
 assert.equal(list().hidden,false);assert.equal(list().inert,false);assert.equal(body().hidden,true);assert.equal(body().inert,true);
 assert.equal(node('design-list-back').hidden,false);assert.equal(listToggle.hidden,true);
 assert.equal(doc.activeElement,list().querySelector('a.active'),'opening the list did not focus the selected chat');
 list().scrollTop=64;
-// Selecting the chat that is already open is still a person's pick: the pick
-// handler records it and the draw returns to the body with the composer intact.
 list().querySelectorAll('a').find(a=>a.getAttribute('href')==='/design/7').onclick({button:0});
 await draw(7);
 assert.equal(body().hidden,false,'selecting the open chat did not return to its body');assert.equal(list().hidden,true);
 assert.equal(doc.activeElement.id,'design-list-toggle','selecting the open chat did not focus the list trigger');
 assert.equal(text(),field);assert.equal(field.value,'쓰던 글 seven');assert.equal(field.selectionStart,2);assert.equal(field.selectionEnd,6);
 assert.equal(chips().length,1,'the attachment was lost when the body returned');assert.equal(await blobBytes(),'image');
-// A live redraw of the same chat is not a pick and leaves the list open.
 listToggle.onclick();await settle();list().scrollTop=64;await draw(7);
 assert.equal(list().hidden,false,'a redraw of the same chat closed the list');assert.equal(list().scrollTop,64);
-// Selecting the other chat runs the route's own draw and lands on its body.
 location.pathname='/design/8';await draw(8);
 assert.equal(body().hidden,false);assert.equal(list().hidden,true,'the selected chat left the list covering the body');
 assert.equal(doc.activeElement.id,'design-list-toggle','selecting a chat did not return focus to the list trigger');
 assert.match(body().textContent,/Question 8/);
-// The list returns at its place with the new active chat (focus must not scroll
-// it away), and back lands on the composer.
 listToggle.onclick();await settle();
 assert.equal(list().scrollTop,64,'reopening the list lost the place it showed, or focus scrolled it away');
 assert.equal(list().querySelector('a.active').getAttribute('href'),'/design/8');
 node('design-list-back').onclick();await settle();assert.equal(body().hidden,false);assert.equal(doc.activeElement.id,'design-list-toggle');assert.ok(text());
-// A failed switch keeps the open list and its active chat, so the same chat can
-// be chosen again without a manual back step; back has nothing empty to open.
 listToggle.onclick();await settle();readFault='/api/design/7';const errorCount=errors.length;
 await assert.rejects(draw(7),/chat read unavailable/);
 assert.equal(errors.length,errorCount);assert.equal(list().hidden,false,'a failed chat read hid the list');
@@ -195,24 +177,17 @@ assert.equal(node('design-list-back').hidden,true,'back was offered on an empty 
 assert.equal(doc.activeElement.id==='design-new'||list().contains(doc.activeElement),true,'a failed switch left focus nowhere operable');
 readFault='';list().querySelectorAll('a').find(a=>a.getAttribute('href')==='/design/7').onclick({button:0});await draw(7);
 assert.equal(body().hidden,false,'retrying the failed chat did not open its body');assert.match(body().textContent,/Question 7/);
-// An open list survives a redraw of the chat it already shows, keeping its place.
 listToggle.onclick();await settle();list().scrollTop=38;await draw(7);
 assert.equal(list().hidden,false,'a redraw of the same chat closed the list');assert.equal(list().scrollTop,38);
-// A late read of the chat whose body the person left open paints that body.
 readBlock={path:'/api/design/7',started:deferred(),release:deferred()};
 const late=draw(7);await readBlock.started.promise;
 node('design-list-back').onclick();await settle();
 assert.equal(body().hidden,false,'returning to the body did not show it');
 readBlock.release.resolve();await late;readBlock=null;await settle();
 assert.equal(body().hidden,false,'the late read covered the body it belongs to');assert.match(body().textContent,/Question 7/);
-// The composer's text and attachment Blob survive the panel round trip, and a
-// fresh controller over the same IndexedDB still restores both.
 root.replaceChildren();records.clear();api=init();await draw(7);
 input('보관할 글');await attach('kept.png');
 assert.equal(chips().length,1);assert.equal(Buffer.from(await records.get(7).files[0].blob.arrayBuffer()).toString(),'image');
-// A person using both panes and coming back, then typing again, must keep the
-// attachment: the next compose save carries what the body still holds. Every
-// trigger is re-read from the current controller, never from a replaced one.
 const currentList=()=>node('design-list-toggle');
 currentList().onclick();await settle();
 assert.equal(body().hidden,true,'the current list did not open');
@@ -220,7 +195,6 @@ node('design-list-back').onclick();await settle();
 node('design-draft-toggle').onclick();await settle();node('design-draft-toggle').onclick();await settle();
 assert.equal(text().value,'보관할 글');assert.equal(chips().length,1,'the attachment left the composer after the panel round trip');
 input('보관할 글 계속');await settle();
-// The same round trip on a fresh controller must keep both as well.
 root.replaceChildren();api=init();await draw(7);
 assert.equal(text().value,'보관할 글 계속','the text the person typed after the panels did not persist');
 assert.equal(chips().length,1,'a fresh controller lost the attachment the panels kept');
@@ -229,7 +203,6 @@ assert.equal(chips().length,1,'the current controller lost the attachment on its
 assert.equal(Buffer.from(await records.get(7).files[0].blob.arrayBuffer()).toString(),'image','the round trip on the fresh controller changed the stored blob');
 assert.match(chips()[0].textContent,/kept\.png/);
 assert.ok(chips()[0].querySelector('canvas'),'the restored attachment kept no preview');
-// Sending after the round trip posts the same attachment bytes and name.
 send();await settle();
 assert.equal(posts.at(-1).path,'/design/send');
 assert.equal(posts.at(-1).payload.text,'보관할 글 계속');
@@ -237,8 +210,6 @@ assert.equal(posts.at(-1).payload.attachments.length,1);
 assert.equal(posts.at(-1).payload.attachments[0].name,'kept.png');
 assert.equal(Buffer.from(posts.at(-1).payload.attachments[0].data,'base64').toString(),'image');
 console.log('PASS narrow panes keep the composer text and its attachment Blob through list/draft open and return, a later compose save, a fresh controller over the same IndexedDB, and the next send');
-// Composing never sends, and a refused send keeps the same draft for the next
-// controller over this IndexedDB (§3.2, DESIGN §20.9).
 {
  root.replaceChildren();records.clear();errors=[];api=init();await draw(7);
  const field=text();input('한글 조합');await attach('hangul.png');
@@ -250,7 +221,6 @@ console.log('PASS narrow panes keep the composer text and its attachment Blob th
  assert.equal(posts.length,before,'a send ran while the input was composing');
  field.fire('compositionend');await settle();
  assert.equal(posts.length,before,'finishing the composition sent on its own');
- // A refused send leaves both the text and the Blob stored for the next load.
  nextResult=Promise.resolve({status:503,error:'저장소 사용 불가'});send();await settle();nextResult=null;
  assert.equal(posts.at(-1).payload.text,'한글 조합');
  assert.equal(text().value,'한글 조합','a refused send dropped the typed text');
@@ -260,7 +230,6 @@ console.log('PASS narrow panes keep the composer text and its attachment Blob th
  assert.equal(chips().length,1,'a fresh controller did not restore the refused attachment');
  assert.equal(Buffer.from(await records.get(7).files[0].blob.arrayBuffer()).toString(),'image','the refused attachment changed bytes');
  assert.match(chips()[0].textContent,/hangul\.png/);
- // An empty composer is still refused after the failure and posts nothing.
  chips()[0].querySelector('[data-remove-file]').onclick();await settle();input('   ');
  const empty=posts.length;send();await settle();
  assert.equal(posts.length,empty,'an empty composer posted');
@@ -268,8 +237,6 @@ console.log('PASS narrow panes keep the composer text and its attachment Blob th
  input('');await settle();
  console.log('PASS IME composition blocks key and button sends and compositionend does not send by itself; a refused send keeps text and Blob for a fresh controller over the same IndexedDB, and an empty composer is refused');
 }
-// The secondary blocks fold away on a narrow screen, keep what the person opened
-// across a viewport change and an SSE redraw, and never change the composer.
 {
  root.replaceChildren();records.clear();api=init();await draw(7);
  const block=key=>root.querySelector(`[data-fold="${key}"]`);
@@ -283,17 +250,14 @@ console.log('PASS narrow panes keep the composer text and its attachment Blob th
  trigger('model').onclick();
  assert.equal(folded('model'),false,'opening the model tools did not show them');
  assert.equal(posts.length,posted,'folding a block posted a request');
- // A wide screen keeps every block open and holds the same composer.
  narrow.matches=false;for(const fn of [...narrow.listeners])fn();await settle();
  assert.equal(folded('model'),false,'a wide screen folded the model tools');
  assert.equal(trigger('model')??undefined,undefined,'a wide screen kept a fold trigger');
  assert.equal(text(),field,'a viewport change replaced the composer');assert.equal(field.value,'접힌 채 쓰는 글');
  assert.equal(chips().length,1,'a viewport change lost the attachment');
- // Back to narrow: the block this page opened stays open and keeps the input.
  narrow.matches=true;for(const fn of [...narrow.listeners])fn();await settle();
  assert.equal(folded('model'),false,'returning to a narrow screen closed a block the person opened');
  assert.equal(text(),field);assert.equal(field.value,'접힌 채 쓰는 글');assert.equal(chips().length,1);
- // An SSE redraw of the same chat keeps the fold, the input and the anchor.
  const thread=node('design-thread');thread.scrollTop=60;thread.fire('scroll');
  trigger('model').focus();
  await draw(7);
@@ -301,8 +265,6 @@ console.log('PASS narrow panes keep the composer text and its attachment Blob th
  assert.equal(root.querySelector('[data-fold="model"]').designFold,document.activeElement,'a redraw moved focus off the open fold');
  assert.equal(text(),field);assert.equal(field.value,'접힌 채 쓰는 글');assert.equal(chips().length,1);
  assert.ok(node('design-thread').scrollTop>0,'a redraw lost the reading position');
- // A send that returns the accepted turn redraws through the queue path; a failed
- // detail read after it must keep the folds and the open state (§3.2).
  details.get(7).turns=[{id:71,text:'앞 턴',answer:'답',answered_model:'actual',delivery:'done',usage:{uncached:1,cached:0,output:1},created_at:'2026-10-17T00:00:00Z',answered_at:'2026-10-17T00:00:05Z'}];
  await draw(7);
  assert.equal(folded('turn:71'),true,'the turn detail did not start folded');
@@ -327,19 +289,16 @@ console.log('PASS narrow panes: direct entry opens the body despite a stored dra
 records.clear();details.clear();errors=[];root.replaceChildren();api=init();await draw(7);input('chat seven');await attach();
 assert.equal(records.get(7).text,'chat seven');assert.equal(records.get(7).files.length,1,node('design-error').textContent);assert.equal(records.get(7).files[0].blob.type,'image/png');
 await draw(8);input('chat eight');await draw(7);assert.equal(text().value,'chat seven');assert.equal(chips().length,1);assert.ok(chips()[0].querySelector('canvas'),'restored preview');
-// New module/controller lifetime, same IndexedDB, just like reopening the page.
 root.replaceChildren();api=init();await draw(7);assert.equal(text().value,'chat seven');assert.ok(chips()[0].querySelector('canvas'));
 chips()[0].querySelector('[data-remove-file]').onclick();await settle();assert.equal(records.get(7).files.length,0);send();await settle();assert.equal(posts.at(-1).payload.text,'chat seven');assert.equal(records.has(7),false);assert.equal(text().value,'');
 console.log('PASS per-chat immediate text/image save, navigation and fresh-controller restore including preview, remove restored file and send');
 
-// A pending load must not mutate another chat or newer input/files.
 input('saved old');await settle();holdRead=true;await draw(8);await draw(7);input('newer');
 holdRead=false;for(const finish of reads.splice(0))finish();await settle();assert.equal(text().value,'newer');
 holdRead=true;await draw(8);await draw(7);location.pathname='/design/8';await api.draw(root,8,'running',()=>true);
 holdRead=false;for(const finish of reads.splice(0))finish();await settle();assert.equal(text().value,'chat eight');
 console.log('PASS delayed IndexedDB reads cannot replace another chat or newer input');
 
-// First-send acceptance consumes only the captured message and attachments.
 await draw(0);input('first');await attach('first.png');let pending=deferred();nextResult=pending.promise;send();await settle();input('after first');pending.resolve({status:200,chat:9,turn:99});await settle();nextResult=null;
 assert.equal(records.has(0),false);assert.equal(records.get(9).text,'after first');assert.equal(records.get(9).files.length,0);assert.equal(text().value,'after first');
 await draw(7);input('existing');await attach();pending=deferred();nextResult=pending.promise;send();await settle();input('after existing');pending.resolve({status:200,chat:7,turn:100});await settle();nextResult=null;assert.equal(records.get(7).text,'after existing');assert.equal(records.get(7).files.length,0);
@@ -348,7 +307,6 @@ console.log('PASS first send deletes key 0 and moves remaining text to actual id
 for(const chat of [7,0]){
  await draw(chat);input('sent while away');await attach();pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);pending.resolve({status:200,chat:chat||10,turn:101});await settle();nextResult=null;
  assert.equal(text().value,'chat eight');assert.equal(records.has(chat),false);await draw(chat||10);assert.equal(text().value,'');assert.equal(chips().length,0);
- // Change the origin draft after departing, using another editing session.
  await draw(chat);input('send this');await attach();pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);await draw(chat);input('different stored text');await attach('extra.png');await draw(8);
  pending.resolve({status:200,chat:chat||11,turn:102});await settle();nextResult=null;
  if(!chat)assert.equal(records.has(0),false);
@@ -356,15 +314,13 @@ for(const chat of [7,0]){
 }
 console.log('PASS existing/new sends accepted off-screen consume original text/files, never navigate away; differing later stored text/files remain');
 
-// An identical attachment added after sending is still unsent. Stored blobs
-// have no identity across page loads, so acceptance consumes a multiset.
+// Stored blobs have no identity across page loads, so acceptance consumes a multiset.
 await draw(8);input('duplicate image');await attach('same.png');pending=deferred();nextResult=pending.promise;send();await settle();await draw(7);await draw(8);await attach('same.png');await draw(7);
 pending.resolve({status:200,chat:8,turn:103});await settle();nextResult=null;await draw(8);assert.equal(chips().length,1);assert.match(chips()[0].textContent,/same.png/);
 console.log('PASS off-screen acceptance consumes only the sent count of identical image blobs');
 input('');for(const chip of [...chips()])chip.querySelector('[data-remove-file]').onclick();await settle();
 
-// Acceptance after returning consumes the visible draft, without giving the old
-// editor navigation rights. Restored files have new identities, including twins.
+// Restored files have new identities, including twins.
 for(const chat of [7,0]) {
  await draw(chat);input('');for(const chip of [...chips()])chip.querySelector('[data-remove-file]').onclick();await settle();input('return before acceptance');await attach('return.png');pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);await draw(chat);
  assert.equal(text().value,'return before acceptance');assert.equal(chips().length,1);
@@ -373,8 +329,6 @@ for(const chat of [7,0]) {
  input('next draft');await settle();assert.equal(records.get(chat||12).files.length,0,'sent files must not be saved again');
  input('');await settle();
 }
-// A newer draft on the returned editor must retain its text and only the
-// unsent count of equal images, even if its initial IndexedDB load is delayed.
 await draw(7);input('sent text');await attach('twins.png');pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);holdRead=true;await draw(7);
 pending.resolve({status:200,chat:7,turn:105});await settle();holdRead=false;for(const finish of reads.splice(0))finish();await settle();nextResult=null;
 assert.equal(text().value,'');assert.equal(chips().length,0);assert.equal(records.has(7),false);
@@ -384,15 +338,12 @@ assert.equal(text().value,'new unsent text');assert.equal(chips().length,1);asse
 input('');chips()[0].querySelector('[data-remove-file]').onclick();await settle();
 console.log('PASS return before acceptance consumes visible restored text/files, waits for a pending load, retains newer text/image count, leaves navigation alone, and cannot save sent files again');
 
-// Selection belongs to its origin even before the work queue starts or while
-// bitmap decoding is pending. Completing it must not paint another chat.
 await draw(8);input('chat eight');await settle();
 for(const chat of [7,0])for(const returnEarly of [false,true]) {
  await draw(chat);input('pending attachment');await settle();const bitmap=deferred(),decode=globalThis.createImageBitmap;let started=false;
  globalThis.createImageBitmap=async blob=>{if(!started){started=true;await bitmap.promise;}return decode(blob);};
  const select=name=>node('design-file-input').onchange({target:{files:[new File(['image'],name,{type:'image/png'})],value:''}});
  select('delayed.png');select('queued.png');
- // The second queueFiles cannot start until the first decode has completed.
  await draw(8);assert.equal(chips().length,0);assert.equal(text().value,'chat eight');
  if(returnEarly){await draw(chat);input('newer attachment draft');}
  bitmap.resolve();await settle();globalThis.createImageBitmap=decode;
@@ -400,8 +351,6 @@ for(const chat of [7,0])for(const returnEarly of [false,true]) {
  assert.equal(text().value,returnEarly?'newer attachment draft':'pending attachment');assert.equal(chips().length,2,JSON.stringify({chat,returnEarly,files:records.get(chat)?.files.map(f=>f.name)}));for(const chip of chips())assert.ok(chip.querySelector('canvas'));assert.equal(records.get(chat).files.length,2);
  while(chips().length)chips()[0].querySelector('[data-remove-file]').onclick();input('');await settle();
 }
-// Acceptance may also arrive while a later selection is still decoding in
-// the departed draft; first-send migration must move that selection's key.
 for(const chat of [7,0]) {
  await draw(chat);input('accepted before decode');await attach('sent.png');pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);await draw(chat);
  const bitmap=deferred(),decode=globalThis.createImageBitmap;let started=false;
@@ -413,15 +362,12 @@ for(const chat of [7,0]) {
 }
 console.log('PASS immediate navigation during queued/blocked image decoding saves origin attachment and preview without changing another chat; pending selections follow accepted first-send migration');
 
-// Queue-message editing is not an unsent draft; closing it is.
 await draw(7);input('');for(const chip of [...chips()])chip.querySelector('[data-remove-file]').onclick();await settle();details.set(7,{chat:{id:7,queue_paused:true},turns:[{id:70,text:'queued original',delivery:'queued',edit_version:1,attachments:[]}]});
 await draw(7);root.querySelector('[data-queue-action="edit"]').onclick();await settle();assert.equal(text().value,'queued original');input('editing queued');await settle();assert.equal(records.has(7),false);
 node('design-edit-cancel').onclick();await settle();assert.equal(records.get(7).text,'editing queued');
 input('');await settle();assert.equal(records.has(7),false);
 console.log('PASS queue edit never persists; edit close persists remaining input; empty draft deletes key');
 
-// A successful queued edit ends editing: text typed during its POST becomes
-// ordinary unsent input and must survive navigation and a new page lifetime.
 for(const [status,remaining] of [[200,'typed while edit was sending'],[200,null],[409,'still editing after rejection']]) {
  await draw(8);details.set(7,{chat:{id:7,queue_paused:true},turns:[{id:70,text:'queued original',delivery:'queued',edit_version:1,attachments:[]}]});await draw(7);
  assert.equal(text().value,'');root.querySelector('[data-queue-action="edit"]').onclick();await settle();input('sent queue edit');await attach('edited.png');
@@ -443,8 +389,6 @@ for(const [status,remaining] of [[200,'typed while edit was sending'],[200,null]
 }
 console.log('PASS delayed queue edit success saves only remaining ordinary input across navigation/fresh controller, consumes sent files, leaves unchanged input empty; rejection stays unsaved editing until closed');
 
-// Registration belongs to a draft, not the chat. Direct entry and navigation
-// still restore the composer and show the next editable draft with the Goal link.
 const registered={chat:{id:19,title:'Registered conversation'},turns:[{id:190,text:'Registered request',answer:'Registered answer',delivery:'done'}],drafts:[{id:'published',title:'Published draft',revision:3,goal_id:'registered-goal',body:{design:'Published design content',tasks:[]}},{id:'next',title:'Next draft',revision:3,goal_id:'',body:{design:'Registered design content',tasks:[{id:'registered-task',title:'Registered task title'}]}}]};
 details.set(19,registered);records.set(19,{text:'Restored follow-up draft',files:[]});
 const checkRegistered=()=>{
@@ -467,8 +411,7 @@ await draw(8);assert.equal(text().value,'Keep editable chat draft');
 await draw(19);send();await settle();assert.equal(posts.at(-1).path,'/design/send');assert.equal(posts.at(-1).payload.chat,19);assert.equal(posts.at(-1).payload.text,'Restored follow-up draft');assert.equal(records.has(19),false);
 console.log('PASS published draft direct entry, chat navigation and repeated draw retain transcript/Goal link/next draft tabs, restore composition and send follow-up without changing another chat draft');
 
-// Storage is optional: absent/open/write/quota errors are silent and cannot
-// disable normal input, files or sending. No error callback/toast is produced.
+// Storage errors stay silent and must not disable input, files or sending.
 for(const fault of ['absent','open','write']){
  root.replaceChildren();if(fault==='absent')delete globalThis.indexedDB;
  else {globalThis.indexedDB={open(){const req={result:database};setImmediate(()=>openFault?req.onerror?.():req.onsuccess?.());return req;}};}
@@ -495,7 +438,6 @@ while(chips().length)chips()[0].querySelector('[data-remove-file]').onclick();
 for(let i=0;i<3;i++)await upload(new File([new Uint8Array(4*1048576)],'large'+i+'.png',{type:'image/png'}));
 assert.equal(chips().length,2);assert.match(node('design-error').textContent,/10 MiB/);
 while(chips().length)chips()[0].querySelector('[data-remove-file]').onclick();
-// Draft panel preference survives a new controller, not merely another draw.
 await draw(19);const draftToggle=()=>node('design-draft-toggle');
 assert.equal(draftToggle().getAttribute('aria-expanded'),'true');draftToggle().onclick();root.replaceChildren();api=init();await draw(19);assert.equal(draftToggle().getAttribute('aria-expanded'),'false');
 draftToggle().onclick();root.replaceChildren();api=init();await draw(19);assert.equal(draftToggle().getAttribute('aria-expanded'),'true');

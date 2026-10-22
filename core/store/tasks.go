@@ -12,8 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// AddGoal inserts a complete graph atomically. Input is the validated graph
-// returned by graph.ParseSpec; database constraints remain the final write gate.
+// Callers supply a validated graph; database constraints remain the final write gate.
 func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -29,8 +28,7 @@ func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task
 	return nil
 }
 
-// AddGoalTx registers the graph in a caller-owned transaction so one writer can
-// join registration with its own effects.
+// Caller-owned transaction, so one writer can join registration with its own effects.
 func AddGoalTx(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) error {
 	tasks, edges = graph.WithGoalReview(tasks, edges)
 	now := timestamp(time.Now())
@@ -135,7 +133,7 @@ func encodeTaskPaths(paths []string) ([]byte, error) {
 	return json.Marshal(paths)
 }
 
-const goalColumns = "id,title,spec,summary,seq,design,issue,design_published,stopped"
+const goalColumns = "id,title,spec,summary,seq,design,issue,design_published,stopped,priority"
 const taskColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,brief,allowed,compare"
 
 func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
@@ -188,8 +186,6 @@ func (s *Store) tasks(ctx context.Context, where string, arg any) ([]graph.Task,
 	return tasks, rows.Err()
 }
 
-// ApplyTransition is the sole writer of an existing task's lifecycle fields.
-// It checks the current row and graph.Next in the same transaction.
 func (s *Store) ApplyTransition(ctx context.Context, ref graph.TaskRef, tr graph.Transition, now time.Time) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -209,13 +205,15 @@ func (s *Store) ApplyTransition(ctx context.Context, ref graph.TaskRef, tr graph
 	return nil
 }
 
-// applyTransition is shared by single-task changes and atomic Goal closure.
 func applyTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition, now time.Time) error {
 	if err := checkTransition(ctx, tx, task, tr); err != nil {
 		return err
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE tasks SET status=?,attempt=?,blocked_reason=NULLIF(?,''),merged_commit=NULLIF(?,''),updated_at=? WHERE goal_id=? AND id=?`, tr.To, tr.Attempt, tr.Reason, tr.MergedCommit, timestamp(now), task.GoalID, task.ID)
-	return affected(result, err, "apply transition")
+	if err := affected(result, err, "apply transition"); err != nil {
+		return err
+	}
+	return clearEndedPriority(ctx, tx, task.GoalID)
 }
 
 type rowReader interface {
@@ -232,7 +230,6 @@ func dependenciesMissing(ctx context.Context, db rowReader, goal, id string) (bo
 	return missing, nil
 }
 
-// DependenciesDone reports whether every dependency of the task is done.
 func (s *Store) DependenciesDone(ctx context.Context, ref graph.TaskRef) (bool, error) {
 	missing, err := dependenciesMissing(ctx, s.db, ref.GoalID, ref.ID)
 	return !missing, err
@@ -246,8 +243,7 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 			return err
 		}
 	}
-	// Transition does not carry its source event. Ask graph.Next whether any
-	// applicable event produces exactly this result, keeping policy in graph.
+	// A transition does not carry its source event, so ask graph.Next whether any applicable event produces this result and keep policy in graph.
 	events := []graph.Event{
 		{Kind: graph.DependenciesDone, AllDependenciesDone: !missing},
 		{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: tr.MergedCommit},

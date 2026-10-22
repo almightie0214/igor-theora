@@ -43,7 +43,7 @@ func TestChatTurn(t *testing.T) {
 		}
 		return gate.CommandResult{Stdout: []byte("inspected")}, nil
 	}}
-	draft := &draftRecorder{} // A successful save may return an empty result.
+	draft := &draftRecorder{}
 	s.Design = draft
 	result, err := Run(context.Background(), s)
 	if err != nil || result.Maestro == nil || result.Maestro.Text != "done" || asked != 1 || executed != 1 || len(p.requests) != 1 {

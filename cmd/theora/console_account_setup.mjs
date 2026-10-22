@@ -39,7 +39,18 @@ proto.matches=function(selector){return selector.split(',').some(part=>{
 });};
 proto.insertBefore=function(node,next){node.remove();node.parent=this;this.children.splice(next?this.children.indexOf(next):this.children.length,0,node);};
 proto.showModal=function(){this.open=true;};proto.close=function(value=''){this.open=false;this.returnValue=value;this.onclose?.();for(const fn of this.handlers.close||[])fn();};
-proto.setPointerCapture=function(id){this.capture=id;};proto.hasPointerCapture=function(id){return this.capture===id;};proto.releasePointerCapture=function(){this.capture=null;};
+const pointerCapture=new Map(), pendingCapture=new Map();
+proto.setPointerCapture=function(id){pendingCapture.set(id,this);};
+proto.hasPointerCapture=function(id){return pendingCapture.get(id)===this;};
+proto.releasePointerCapture=function(id){if(this.hasPointerCapture(id))pendingCapture.delete(id);};
+// Browsers apply capture changes before the next pointer event; hasPointerCapture already sees the pending owner.
+function applyCapture(id){
+ const before=pointerCapture.get(id),after=pendingCapture.get(id);
+ if(before===after)return;
+ pointerCapture.delete(id);
+ if(before)dispatch('lostpointercapture',{target:before,pointerId:id});
+ if(after){pointerCapture.set(id,after);dispatch('gotpointercapture',{target:after,pointerId:id});}
+}
 const oldBounds=proto.getBoundingClientRect;
 proto.getBoundingClientRect=function(){
  const body=this.matches('tbody[data-provider]')?this:this.closest('tbody[data-provider]');
@@ -83,7 +94,15 @@ const band=()=>table().querySelector('tbody[data-provider="claude"]');
 const keys=()=>band().querySelectorAll('tr[data-account]').map(r=>r.dataset.account);
 const posts=()=>JSON.parse(run('JSON.stringify(accountPosts)'));
 const clear=()=>run('accountPosts.length=0');
-function point(type,target,x,y){dispatch(type,{target,button:0,pointerId:1,clientX:x,clientY:y});}
+function point(type,target,x,y,pointerType='mouse'){
+ const id=1;
+ applyCapture(id);
+ if(type==='pointerdown'&&pointerType==='touch')pendingCapture.set(id,target);
+ const captured=pointerCapture.get(id);
+ if(captured&&['pointermove','pointerup','pointercancel'].includes(type))target=captured;
+ dispatch(type,{target,button:0,pointerId:id,clientX:x,clientY:y,pointerType});
+ if(type==='pointerup'||type==='pointercancel'){pendingCapture.delete(id);applyCapture(id);}
+}
 async function dragTo(target,cancel=false){
  clear();const source=row('claude'),r=source.getBoundingClientRect(),to=target.getBoundingClientRect();
  point('pointerdown',source,20,r.top+10);point('pointermove',source,20,to.top+35);

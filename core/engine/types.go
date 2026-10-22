@@ -194,6 +194,7 @@ type outcome struct {
 	err   error
 }
 type job struct {
+	started   time.Time
 	task      graph.Task
 	cancel    context.CancelFunc
 	done      chan outcome
@@ -276,6 +277,8 @@ type Engine struct {
 	afterGroupArm func(graph.TaskRef)
 	// Test hook before the worker opens its first stage.
 	beforeAttempt func()
+	// Test hook after priority planning and before durable revalidation.
+	beforePriorityPause func()
 }
 
 func New(deps Deps) *Engine {

@@ -160,8 +160,7 @@ func validateAdjacent(entries []Adjacent) error {
 	return nil
 }
 
-// Round messages are produced by BuildRoundMessage; only its findings section
-// carries finding indices, so numbered gate output cannot create obligations.
+// Numbered gate output must not create finding obligations.
 func roundFindings(round string) []int {
 	var indices []int
 	inside := false
@@ -201,7 +200,7 @@ func (p *PriorFinding) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// The count comes from the packet producer, never from numbered packet text.
+// Packet text is untrusted; only the producer supplies the authoritative count.
 func validatePrior(r Review, count int) error {
 	if r.Prior == nil || len(r.Prior) != count {
 		return errors.New("prior must cover every previous finding exactly once")

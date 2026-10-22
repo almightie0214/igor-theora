@@ -41,7 +41,7 @@ wake 포트 점유는 같은 바이너리 재시도나 Maestro가 풀 수 없으
 
 ### 15.3 사건과 wake
 
-엔진은 시작 때 한 번 tick한 뒤 버퍼 1의 `wake chan struct{}` 또는 context 취소만 기다린다. 중복 wake는 한 비트로 합친다. stage·Maestro·빌드 등 작업은 결과를 done 채널에 넣은 직후, 엔진 store Actions는 성공한 커밋 뒤 깨운다. 주기 tick·안전망 polling은 두지 않는다. 직접 고친 git·설정은 수동 다시 확인으로 읽는다 (`core/engine/wake.go`, `scheduler.go`).
+엔진은 시작 때 한 번 tick한 뒤 버퍼 1의 `wake chan struct{}` 또는 context 취소만 기다린다. 중복 wake는 한 비트로 합친다. stage·Maestro·빌드 등 작업은 결과를 done 채널에 넣은 직후, 엔진 store Actions는 성공한 커밋 뒤 깨운다. 점유 attempt가 implement run을 열 때도 추적 상태를 공개한 뒤 깨워 우선 후보의 자리 양보를 다시 판단한다. 이 사건은 첫 진입과 fix·충돌 등 모든 구현 재진입에 적용하여, 멈출 수 없는 단계 때문에 기다리던 후보가 attempt 전체 종료까지 밀리지 않게 한다. 주기 tick·안전망 polling은 두지 않는다. 직접 고친 git·설정은 수동 다시 확인으로 읽는다 (`core/engine/wake.go`, `scheduler.go`).
 
 시각이 정해진 일은 스스로 wake를 예약한다. provider backoff 만료, 카드별 실패 5분, Goal 설계 발행 실패 1분, 로컬 main 전진·재빌드 판정 git 오류의 종류별 1분, 최초 교체 대기 뒤 3분 상한, retroPlan의 다음 일정이다. 기한 전 다른 wake가 와도 그 재시도는 하지 않는다. retro 설정이 바뀌면 재계산하고 off면 예약하지 않는다. 예약은 worker가 아닌 Run context에 속해 엔진 종료 때 취소된다. 빌드 명령 실패는 시간 재시도가 아니라 다음 head에서만 다시 시도한다. 모든 merge 잠금 해제는 잠금을 놓은 뒤 wake하여 미룬 설계 발행·curator 시작도 다시 판정하게 한다.
 
@@ -82,7 +82,7 @@ Tick 첫머리는 수동 Reload 요청을 한 번 소비하여 upstream fetch(�
 
 적용 단위는 `Settings{Roles, Retro, Limits, RunAllow}`이며 Limits에는 `tools.run_timeout`도 들어간다. 빈 Briefer는 Maestro로 채우고 설정 검증 뒤 mutex 아래 slice를 통째 바꾼다. 오류면 WARN `settings reload rejected`로 현재 값을 유지하며 종료 중 취소 오류는 로그를 남기지 않는다. 바뀐 묶음만 INFO `settings reloaded`의 roles·limits·run_allow·retro 목록에 남긴다. project·judge가 시작 값과 다르면 WARN `settings change needs restart`(key)이며 그 값은 바꾸지 않고 다른 묶음을 적용한다. 키별 적용 시점은 §11이다 (`core/engine/settings.go`).
 
-열린 run은 시작 snapshot의 모델·fallback·예산·run_allow로 끝난다. 이후 여는 run은 같은 attempt를 잇는 run이라도 새 값을 쓴다. max_parallel_tasks·shared_paths는 다음 admission부터이며 낮춰도 도는 Task를 멈추지 않는다. 실패·fix 한도는 그 판정 때, backoff는 다음 계산 때, retro 일정은 새 설정으로 계산한다. packet은 다음 생성 때 새 run_allow를 쓰지만 복원한 대화에는 옛 목록이 남을 수 있다. 실제 호출 허용은 새 run의 목록으로 검사하므로 좁힌 권한 밖 호출은 tool_denied로 모델에 보인다. 설정 변경만으로 자식 재시작·교체나 auth pause 해제는 하지 않는다. 인증 대기 해제 조건은 §8이다.
+열린 run은 시작 snapshot의 모델·fallback·예산·run_allow로 끝난다. 이후 여는 run은 같은 attempt를 잇는 run이라도 새 값을 쓴다. max_parallel_tasks·shared_paths는 다음 admission부터 적용한다. 병렬 수를 늘리면 늘어난 자리에 후보 순서대로 시작하며 양보로 paused된 선택 Task도 다시 시작할 수 있다. 낮추는 것만으로는 도는 Task를 멈추지 않고 넘친 점유는 종료하면서 줄어든다. 다만 순위 있는 후보가 기다리면 §4.5의 자리 양보 규칙으로 새 병렬 수 안에 그 후보가 들어갈 만큼만 낮은 순위의 구현 Task를 멈출 수 있다. 새 시작은 줄어든 수를 넘기지 않는다. 실패·fix 한도는 그 판정 때, backoff는 다음 계산 때, retro 일정은 새 설정으로 계산한다. packet은 다음 생성 때 새 run_allow를 쓰지만 복원한 대화에는 옛 목록이 남을 수 있다. 실제 호출 허용은 새 run의 목록으로 검사하므로 좁힌 권한 밖 호출은 tool_denied로 모델에 보인다. 설정 변경만으로 자식 재시작·교체나 auth pause 해제는 하지 않는다. 인증 대기 해제 조건은 §8이다.
 
 설정 저장·CLI 로그인 등은 성공 뒤 대상 wake를 보내므로 다음 tick에서 반영한다. 직접 파일·git을 고쳤으면 `POST /engine/reload`의 **다시 확인**을 쓴다. 엔진이 꺼져 있으면 409이며, 켜져 있으면 `runtime/reload` 파일을 쓰고 대상 wake 후 200이다. 자식은 파일을 지우고 Reload를 요청한다. 다음 tick은 fetch 뒤 평소의 설정·main·재빌드·인증을 확인한다. 사용량 조회는 별도 quota 신호이므로 다시 확인에 섞지 않는다 (`cmd/theora/console_lifecycle.go`, `child_signals.go`).
 

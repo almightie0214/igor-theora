@@ -43,7 +43,6 @@ function dismissInbox(keys,button) {
   paintInbox(state.snapshot);fail(error);
  });
 }
-// Each inbox card's actions read the card's own data.
 onAction('design-open', async button=>{showInbox(false);await navigate('/design/'+button.dataset.chat);});
 onAction('inbox-dismiss', button=>dismissInbox([button.dataset.key],button));
 onAction('inbox-dismiss-all', button=>dismissInbox([...$('inbox').querySelectorAll('[data-action="inbox-dismiss"]')].map(b=>b.dataset.key),button));

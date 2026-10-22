@@ -2,8 +2,6 @@ function selectedModel(entry) {
  const value=entry.dataset.model||'', colon=value.indexOf(':');
  return value?{provider:value.slice(0,colon),model:value.slice(colon+1)}:{provider:'',model:''};
 }
-// A role's array is the local edit, else the inherited parent's, else the file's (§18.9).
-// The array is the authority: the table's order is presentation only (§18.4).
 function roleArray(name,seen=new Set()) {
  const own=state.roleArrays.get(name);
  if(own)return own;
@@ -11,7 +9,6 @@ function roleArray(name,seen=new Set()) {
  if(parent && !seen.has(parent))return roleArray(parent,new Set([...seen,name])).map(r=>({...r}));
  return (state.settings?.roles?.[name]||[]).map(r=>({...r}));
 }
-// A role edit writes the array and saves it; the rows are drawn from the array, never read back.
 function roleEdit(name,change) {
  if(state.dragging)return;
  const entries=roleArray(name);
@@ -30,12 +27,12 @@ function roleOrderHint() {
  const ordered=roleOrderable();
  for(const row of roleTable()?.querySelectorAll('tr[data-role-row]')||[]){
   row.setAttribute('aria-roledescription',ordered?'드래그로 순서 변경 · Alt+위/아래':'기본 순서에서만 순서를 바꿀 수 있습니다');
-  // A sorted table shows another order, so its menu offers no move at all (§18.9).
+  const handle=row.querySelector('.order-handle');
+  if(handle)handle.disabled=!ordered;
   const list=[...(row.parentElement?.children||[])].filter(node=>node.matches?.('tr[data-role-row]')), at=list.indexOf(row);
   for(const move of row.querySelectorAll('[data-move="up"],[data-move="down"]'))move.disabled=!ordered||(move.dataset.move==='up'?at===0:at===list.length-1);
  }
 }
-// One role's rows are drawn from its array; the table keeps its remembered order (§18.4).
 function paintRole(name) {
  if(state.dragging)return;
  const body=document.querySelector(`[data-table="roles"] tbody[data-role="${name}"]`);
@@ -51,16 +48,12 @@ function paintRole(name) {
   if(control && !control.disabled)control.focus({preventScroll:true});
  }
  T.applyOrder(roleTable());roleOrderHint();
- // A freshly drawn body has no failure line, so the role's current mark is drawn again (§18.9).
  paintSaveMarks();
 }
-// Stored capabilities are what a role row shows, so a save that changed one redraws the roles using it (§18.9).
 function roleCapabilityChanged(name,before,now) {
  const find=(saved,provider,model)=>(saved?.[provider]||[]).find(m=>m.id===model);
  return roleArray(name).some(({provider,model})=>JSON.stringify(find(before,provider,model))!==JSON.stringify(find(now,provider,model)));
 }
-// A models save redraws the role rows whose stored window or strengths it changed; a drag in flight
-// keeps its rows and draws them after its drop (§18.9).
 function paintRoleCapabilities(before,now) {
  if(state.dragging){state.rolesPaint=true;return;}
  for(const name of V.roleTableOrder)if(roleCapabilityChanged(name,before,now))paintRole(name);
@@ -70,7 +63,6 @@ function pickModel(option) {
  const row=option.closest('tr[data-role-row]'), name=row?.closest('tbody[data-role]')?.dataset.role, value=option.dataset.pick;
  closeMenus();row?.querySelector('.model-name')?.focus();
  if(!row || state.dragging)return;
- // 끄기 empties an optional role's array; a saved empty list is how an optional role is off (§18.9).
  if(!value && V.offRoles.includes(name)){roleEdit(name,entries=>{entries.length=0;});return;}
  if(!value)return;
  const index=Number(row.dataset.roleRow), colon=value.indexOf(':');
@@ -93,14 +85,14 @@ function closeMenus(except=null) {
   if(menu.matches?.(':popover-open'))menu.hidePopover();
  }
 }
-// A role's model list opens in the top layer, so the table's scroll box cannot clip it (§5.10, §18.9).
+// A role's model list opens in the top layer, so the table's scroll box cannot clip it (UI 표준 §5.10, §18.9).
 function openMenu(button,focus=true) {
  const menu=button.nextElementSibling;
  closeMenus(menu);
  menu.hidden=false;button.setAttribute('aria-expanded','true');
  if(menu.showPopover && !menu.matches(':popover-open'))menu.showPopover();
  const rect=button.getBoundingClientRect(), width=window.innerWidth||1024, height=window.innerHeight||768;
- // A top-layer menu is placed by the viewport; an in-flow menu keeps its own anchor (§5.10).
+ // A top-layer menu is placed by the viewport; an in-flow menu keeps its own anchor.
  if(menu.matches('.role-menu') && Number.isFinite(rect.left)){menu.style.left=Math.max(8,Math.min(rect.left,width-280))+'px';menu.style.top=Math.min(rect.bottom+4,Math.max(8,height-360))+'px';}
  if(focus)(menu.querySelector('[aria-selected=true]')||menuItems(menu)[0])?.focus();
 }
@@ -132,7 +124,6 @@ function returnFocus(opener) {
 function roleBadges() {
  for(const row of document.querySelectorAll('tr[data-role-row]'))row.querySelector('.entry-state').innerHTML=V.roleEntryBadge(state.quotas,selectedModel(row).provider);
 }
-// 모델 추가·지우기·위로/아래로 and 끄기 all change the role's array and draw from it (§18.9).
 function editRole(action,button) {
  if(state.dragging)return;
  closeMenus();
@@ -143,7 +134,6 @@ function editRole(action,button) {
  if(action==='role-delete'){if(count>1)roleEdit(name,entries=>entries.splice(index,1));return;}
  const next=index+(action==='role-up'?-1:1);
  if(action==='role-up'||action==='role-down'){
-  // A sorted table shows another order, so its menu accepts no move either (§18.9).
   if(!roleOrderable()||next<0||next>=count)return;
   roleEdit(name,entries=>{[entries[index],entries[next]]=[entries[next],entries[index]]});
   roleRowsOf(name)[next]?.querySelector('.model-name')?.focus({preventScroll:true});
@@ -157,17 +147,14 @@ function entryFast(entry,c,changed=false) {
  const button=entry.querySelector('.fast-toggle'),fast=V.fastTier(c),arm=!!entry.closest('.compare-arm');
  if(changed&&!fast)entry.dataset.tier='default';
  button.dataset.tier=fast?.id||'';button.disabled=!fast;
- // A role row keeps the cell in place for a model without Fast; the compare arm hides it (UI 표준 §5.2).
  if(arm)button.hidden=!fast;else {button.hidden=false;if(fast){button.removeAttribute('aria-hidden');button.removeAttribute('tabindex');}else{button.setAttribute('aria-hidden','true');button.setAttribute('tabindex','-1');}}
  button.setAttribute('aria-pressed',String(!!fast&&entry.dataset.tier===fast.id));
  button.title=fast?'Fast: 추가 사용량이 생길 수 있습니다.':'';
 }
-// The steps are drawn by the view; this binds their live track and saves the picked level (§5.9).
 function roleEffort(row) {
  const range=row.querySelector('[name=effort]');
  if(!range)return;
  const c=entryCapability(row), levels=V.modelLevels(c);
- // A capability change without a redraw must still leave the right counts on the drawn control.
  range.max=Math.max(0,levels.length-1);
  range.value=Math.max(0,levels.indexOf(range.dataset.current));
  range.disabled=!levels.length;
@@ -186,7 +173,6 @@ function roleChanged(name) {
  if(!state.dragging){paintRole(name);fillModelChoices();}
  autosave(kind);
 }
-// A save's answer refreshes the roles the file now answers for; a role with local edits keeps them (§18.9).
 function syncRoleCards(before=null,saved='') {
  for(const name of V.roleTableOrder) {
   const body=document.querySelector(`[data-table="roles"] tbody[data-role="${name}"]`);
@@ -195,13 +181,11 @@ function syncRoleCards(before=null,saved='') {
   if(before&&!dirty&&JSON.stringify(before[name])===JSON.stringify((state.settings.roles||{})[name]))state.roleEdited.delete(name);
   const changed=before?JSON.stringify(before[name])!==JSON.stringify((state.settings.roles||{})[name]):!!state.settings.roles_inherited?.[name];
   if(changed && name!==saved && !dirty && !state.roleArrays.has(name))paintRole(name);
-  // The inheritance note is a head fact, so every role's head follows the file even when its rows stay (§18.9).
   const parent=state.roleArrays.has(name)?'':state.settings.roles_inherited?.[name]||'';
   const note=body.querySelector('.role-inherited');
   if(note)note.textContent=parent?V.roleName(parent)+' 설정을 따름':'';
  }
  roleBadges();
 }
-// Every role control changes that role's array; its own name is the registered action.
 for(const name of ['role-add','role-delete','role-up','role-down'])onAction(name, button=>editRole(name,button));
 

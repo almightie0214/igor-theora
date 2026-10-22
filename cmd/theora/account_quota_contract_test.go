@@ -302,9 +302,7 @@ func caseCoralKeyQuota(t *testing.T) {
 	}
 }
 
-// portalPoll runs the child's one quota worker against a fake portal, a fake
-// clock, and the real session file. A round is joined through the worker's own
-// end-of-round notice rather than a wall clock window.
+// A round is joined through the worker's own end-of-round notice, not a wall-clock window.
 type portalPoll struct {
 	t       *testing.T
 	project string
@@ -326,8 +324,7 @@ type portalPoll struct {
 	active int
 	peak   int
 	closed int
-	// preQuery runs inside the query, after the round's own pre-check read and
-	// before the request. It is how a test replaces the session file in that window.
+	// Runs after the round's pre-check read and before the request, so a test can replace the session file in that window.
 	preQuery func()
 }
 
@@ -397,15 +394,12 @@ func (f *portalPoll) now() time.Time {
 	return f.clock
 }
 
-// set edits the portal's state under its mutex.
 func (f *portalPoll) set(fn func(*portalPoll)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	fn(f)
 }
 
-// fire is one 30 second tick; manual is the runtime quota signal
-// /quota/refresh writes.
 func (f *portalPoll) fire() { f.ticks <- f.now() }
 
 func (f *portalPoll) manual() {
@@ -446,14 +440,12 @@ func (f *portalPoll) awaitRound() pollRequests {
 	}
 }
 
-// wantSent returns the queried accounts and the cookies sent so far.
 func (f *portalPoll) wantSent() (calls, sent []string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.calls...), append([]string(nil), f.sent...)
 }
 
-// want checks the accounts queried so far and the cookies sent so far.
 func (f *portalPoll) want(calls, sent []string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -470,7 +462,7 @@ func (f *portalPoll) addAccount(provider string) {
 
 func (f *portalPoll) addSession(key, cookie string) string {
 	session, _ := portalSessionPath(settingsDir(f.project), "hive", key)
-	body, err := json.Marshal(codex.HivePortal{Org: "77", Cookies: []codex.PortalCookie{{Name: "hive-portal-production", Value: cookie, Path: "/"}}})
+	body, err := json.Marshal(codex.Portal{Org: "77", Cookies: []codex.PortalCookie{{Name: "hive-portal-production", Value: cookie, Path: "/"}}})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -478,9 +470,6 @@ func (f *portalPoll) addSession(key, cookie string) string {
 	return session
 }
 
-// caseHivePortalPoll checks the one worker's rounds, its locked session writes,
-// the portal stop after a rejection, and that a round raised during another
-// round is not lost (§8.1, §8.5).
 func caseHivePortalPoll(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -664,10 +653,7 @@ func checkPortalNewSession(t *testing.T) {
 	f.want(nil, []string{"old", "new"})
 }
 
-// checkPortalRejectedMarker replaces the session file between the round's own
-// pre-check read and the request, and the portal rejects the file the request
-// actually sent. The stop marker must name that sent file, so the next tick does
-// not re-poll the session the portal just refused (§8.5).
+// Replaces the session between the pre-check read and the request; the stop marker must name the file the request sent (§8.5).
 func checkPortalRejectedMarker(t *testing.T) {
 	f := newPortalPoll(t)
 	f.addAccount("hive")
@@ -701,7 +687,6 @@ func checkPortalRejectedMarker(t *testing.T) {
 	}
 }
 
-// portalSessionPath0 is the session path of the fixture's only Hive account.
 func portalSessionPath0(t *testing.T, f *portalPoll) string {
 	session, ok := portalSessionPath(settingsDir(f.project), "hive", "hive")
 	if !ok {
@@ -710,10 +695,7 @@ func portalSessionPath0(t *testing.T, f *portalPoll) string {
 	return session
 }
 
-// checkPortalBothMarks puts a real timer tick and a manual signal into one
-// running round. The round that follows must consume both as one full round
-// over coral and hive, so the boundary has to fold the tick waiting in the timer
-// channel into the set the manual signal raised.
+// A tick waiting in the timer channel must be folded into the set the manual signal raised, or the next round drops it (§8.5).
 func checkPortalBothMarks(t *testing.T) {
 	f := newPortalPoll(t)
 	f.addAccount("coral")
@@ -741,9 +723,7 @@ func checkPortalBothMarks(t *testing.T) {
 	}
 }
 
-// checkPortalFailedReply checks a reply that rotates the session and then fails.
-// The rotation still reaches the file (§2.1), and a session write the engine
-// cannot complete is stored as an error rather than a fresh observation.
+// A failed reply's rotated cookie still reaches the file, and an incomplete session write is stored as an error, not an observation (§8.5).
 func checkPortalFailedReply(t *testing.T) {
 	f := newPortalPoll(t)
 	f.addAccount("hive")
@@ -759,9 +739,7 @@ func checkPortalFailedReply(t *testing.T) {
 		t.Fatal("a failed reply was stored as an observation", row)
 	}
 
-	// A session file that cannot be re-read after the request is not the allowed
-	// skip: the lock is free and the path still exists, so the write must be
-	// reported instead of stored as a fresh observation.
+	// The lock is free and the path still exists, so a failed re-read is not the allowed skip (§8.1).
 	f.set(func(g *portalPoll) { g.rotate = "c"; g.status["b"] = 0; g.bal = "4"; g.hold = make(chan struct{}) })
 	f.fire()
 	f.awaitEnter()
@@ -822,7 +800,7 @@ func sessionCookie(t *testing.T, path string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var portal codex.HivePortal
+	var portal codex.Portal
 	if err := json.Unmarshal(data, &portal); err != nil {
 		t.Fatal(err)
 	}

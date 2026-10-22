@@ -13,13 +13,11 @@ import (
 
 const ExceptionManifestName = "structure-exceptions.json"
 
-// ExceptionManifest is the repository-root manual exception file.
 type ExceptionManifest struct {
 	PolicyDigest string           `json:"policy_digest"`
 	Entries      []ExceptionEntry `json:"entries"`
 }
 
-// ExceptionEntry narrows one reviewed reason to exact file/function metrics.
 type ExceptionEntry struct {
 	Path         string        `json:"path"`
 	Symbol       string        `json:"symbol,omitempty"`
@@ -31,9 +29,6 @@ type ExceptionEntry struct {
 	ReviewWhen   string        `json:"review_when"`
 }
 
-// ManifestError is an operational or decode/schema error that prevents a
-// complete policy decision. Semantic entry errors are returned by
-// ApplyExceptions as blocking source-policy failures instead.
 type ManifestError struct {
 	Op  string
 	Err error
@@ -47,8 +42,6 @@ func (e *ManifestError) Unwrap() error {
 	return e.Err
 }
 
-// ReadExceptionManifest reads the optional root manifest without permitting a
-// symlink to escape root. A missing manifest means no manual exceptions.
 func ReadExceptionManifest(root string) (ExceptionManifest, error) {
 	canonicalRoot, err := canonicalDirectory(root)
 	if err != nil {

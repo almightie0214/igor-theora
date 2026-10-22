@@ -16,17 +16,14 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// Assistant is the engine's starting snapshot for one PC conversation turn.
 type Assistant struct {
 	Policy                         AssistantPolicy
 	MemoryDir, UndoDir             string
 	ProjectDir, TmpDir, Executable string
 	Ask                            func(context.Context, AssistantAsk) string
-	// Review judges one prepared action by the current request and its inputs.
-	Review func(context.Context, AssistantAsk) (map[string]float64, error)
-	Active func(context.Context) bool
-	// Tainted starts the turn as exposed to external text.
-	Tainted bool
+	Review                         func(context.Context, AssistantAsk) (map[string]float64, error)
+	Active                         func(context.Context) bool
+	Tainted                        bool
 }
 
 type assistantFile struct {
@@ -60,8 +57,6 @@ func prepareAssistant(a *Assistant) error {
 	return nil
 }
 
-// pcSchemas is the PC tool set every chat uses. Design actions from
-// designerSchemas are appended for the designer role.
 func pcSchemas() []codex.ToolSpec {
 	return []codex.ToolSpec{
 		toolSchema("read_file", "Read numbered text lines at an absolute path; offset is one based, limit defaults to 2000 (maximum 2000).", "path", map[string]any{"path": field("string"), "offset": field("integer"), "limit": field("integer")}),
@@ -331,7 +326,6 @@ func assistantIndex(dir string) ([]assistantFile, error) {
 	return files, err
 }
 
-// Save the original once before mutation, then update its hash after each write.
 func saveAssistantFile(dir string, file assistantFile, before []byte) error {
 	if dir == "" {
 		return errors.New("assistant undo directory unavailable")
@@ -373,7 +367,7 @@ func saveAssistantFile(dir string, file assistantFile, before []byte) error {
 	return os.Rename(tmp, filepath.Join(dir, "index.json"))
 }
 
-// RestoreAssistantTurn skips paths edited later or redirected through links.
+// Do not undo later edits or follow links to a different target.
 func RestoreAssistantTurn(undoDir string) ([]string, error) {
 	if _, err := os.Stat(filepath.Join(undoDir, "index.json")); err != nil {
 		return nil, err
@@ -437,7 +431,7 @@ func restoreAssistantContent(root *os.Root, path, dir string, file assistantFile
 		}
 		return root.Remove(path)
 	}
-	// Backup filenames are local names, never paths supplied by the model.
+	// A backup name must not escape the undo directory.
 	if filepath.Base(file.File) != file.File || file.File == "." || file.File == ".." {
 		return errors.New("invalid assistant backup name")
 	}

@@ -8,8 +8,7 @@ import (
 	"time"
 )
 
-// Quota is a provider observation, independent of the network client package.
-// CreditState is "usable", "none", or "" before any source stated it.
+// A provider observation, independent of the network client package. CreditState is "usable", "none", or "" before any source stated it.
 type Quota struct {
 	Provider    string        `json:"provider"`
 	Plan        string        `json:"plan"`
@@ -35,8 +34,7 @@ func quotaJSON(q Quota) ([]byte, error) {
 	return json.Marshal(q.Windows)
 }
 
-// SaveQuota replaces plan, credits, and windows. An empty credit state keeps
-// the stored one: a source without the field says nothing about credits.
+// An empty credit state keeps the stored one: a source without the field says nothing about credits.
 func (s *Store) SaveQuota(ctx context.Context, provider string, q Quota, at time.Time) error {
 	windows, err := quotaJSON(q)
 	if err != nil {

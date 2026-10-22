@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGoalSpec(t *testing.T) {
@@ -49,6 +50,10 @@ func TestTaskReadiness(t *testing.T) {
 		{"StartableIgnoresSharedPaths", checkStartableIgnoresSharedPaths},
 		{"IsolatedTasksSkipTouchBlocking", checkIsolatedTasksSkipTouchBlocking},
 		{"ReadyWaitsForOtherGoal", checkReadyWaitsForOtherGoal},
+		{"UnfinishedChainLengths", checkUnfinishedChainLengths},
+		{"PriorityAdmission", checkPriorityAdmission},
+		{"PriorityStopOrder", checkPriorityStopOrder},
+		{"PriorityEmptyMatchesStartable", checkPriorityEmptyMatchesStartable},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -74,6 +79,7 @@ func TestExecutionSelection(t *testing.T) {
 		{"ExecutionScope", checkExecutionScope},
 		{"ExecutionScopeInvalid", checkExecutionScopeInvalid},
 		{"ExecutionCandidates", checkExecutionCandidates},
+		{"GoalPriorityGroups", checkGoalPriorityGroups},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -86,6 +92,7 @@ func TestGoalReviewTask(t *testing.T) {
 	}{
 		{"WithGoalReview", checkWithGoalReview},
 		{"WithGoalReviewSkipsReservedGoals", checkWithGoalReviewSkipsReservedGoals},
+		{"ReviewTouches", checkReviewTouches},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -256,6 +263,173 @@ func checkExecutionScope(t *testing.T) {
 	}
 }
 
+func checkUnfinishedChainLengths(t *testing.T) {
+	tasks := []Task{
+		{GoalID: "a", ID: "root", Status: ReadyStatus},
+		{GoalID: "a", ID: "short", Status: Paused},
+		{GoalID: "b", ID: "middle", Status: Pending},
+		{GoalID: "b", ID: "blocked", Status: Blocked, BlockedReason: "needs_input: answer"},
+		{GoalID: "c", ID: "last", Status: Pending},
+		{GoalID: "a", ID: "done", Status: Done},
+		{GoalID: "a", ID: "closed", Status: Blocked, BlockedReason: "closed: withdrawn"},
+		{GoalID: "a", ID: "tail", Status: Pending},
+	}
+	edges := []Edge{
+		{GoalID: "a", From: "root", To: "short"},
+		{GoalID: "b", FromGoal: "a", From: "root", To: "middle"},
+		{GoalID: "b", From: "middle", To: "blocked"},
+		{GoalID: "c", FromGoal: "b", From: "blocked", To: "last"},
+		{GoalID: "a", From: "root", To: "done"},
+		{GoalID: "a", From: "root", To: "closed"},
+		{GoalID: "a", From: "done", To: "tail"},
+		{GoalID: "a", From: "closed", To: "tail"},
+	}
+	want := map[string]int{"a/root": 3, "a/short": 0, "b/middle": 2, "b/blocked": 1, "c/last": 0, "a/tail": 0}
+	if got := ChainLengths(tasks, edges); !reflect.DeepEqual(got, want) {
+		t.Fatalf("lengths: %v, want %v", got, want)
+	}
+	tasks[3].Status, tasks[3].BlockedReason = Blocked, "closed: withdrawn"
+	want = map[string]int{"a/root": 1, "a/short": 0, "b/middle": 0, "c/last": 0, "a/tail": 0}
+	if got := ChainLengths(tasks, edges); !reflect.DeepEqual(got, want) {
+		t.Fatalf("closed boundary: %v, want %v", got, want)
+	}
+}
+
+func checkPriorityAdmission(t *testing.T) {
+	ref := func(id string, paths ...string) TaskRef { return TaskRef{GoalID: "g", ID: id, Touches: paths} }
+	high, next, low := ref("high", "a/", "b/"), ref("next", "c/"), ref("low", "a/")
+	a, b, c := ref("a", "a/"), ref("b", "b/"), ref("c", "c/")
+	d := ref("d", "d/")
+	ranks := map[string]int{"g/high": 1, "g/next": 2, "g/same": 1, "g/better": 1}
+	slot := func(task TaskRef, canStop, stopping bool) PriorityOccupant {
+		return PriorityOccupant{Task: task, CanStop: canStop, Stopping: stopping}
+	}
+	for _, tc := range []struct {
+		name              string
+		candidates        []TaskRef
+		occupied          []PriorityOccupant
+		limit             int
+		start, hold, stop string
+		slots             int
+	}{
+		{"all overlaps", []TaskRef{high}, []PriorityOccupant{slot(a, true, false), slot(b, true, false)}, 3, "", "high", "a,b", 1},
+		{"one unyielding overlap", []TaskRef{high}, []PriorityOccupant{slot(a, true, false), slot(b, false, false)}, 3, "", "", "", 1},
+		{"same rank overlap", []TaskRef{high}, []PriorityOccupant{slot(ref("same", "a/"), true, false)}, 2, "", "", "", 1},
+		{"better rank overlap", []TaskRef{next}, []PriorityOccupant{slot(ref("better", "c/"), true, false)}, 2, "", "", "", 1},
+		{"insufficient yield", []TaskRef{high}, []PriorityOccupant{slot(a, true, false), slot(c, false, false)}, 1, "", "", "", -1},
+		{"slot yield", []TaskRef{high}, []PriorityOccupant{slot(c, true, false)}, 1, "", "high", "c", 0},
+		{"stopping overlap", []TaskRef{high, low}, []PriorityOccupant{slot(a, false, true)}, 2, "", "high", "", 1},
+		{"stopping slot", []TaskRef{high}, []PriorityOccupant{slot(c, false, true)}, 1, "", "high", "", 0},
+		{"partial stop blocks freed worker", []TaskRef{high, b}, []PriorityOccupant{slot(a, false, true)}, 2, "", "high", "", 1},
+		{"hold reserves slot", []TaskRef{high, next, d}, []PriorityOccupant{slot(a, false, true)}, 2, "next,d", "high", "", 1},
+		{"two holds reserve both slots", []TaskRef{high, next, d}, []PriorityOccupant{slot(ref("wide", "a/", "c/"), false, true)}, 2, "d", "high,next", "", 0},
+		{"earlier start keeps free slot", []TaskRef{ref("high", "c/"), ref("next", "a/")}, []PriorityOccupant{slot(a, true, false)}, 2, "high", "next", "a", 1},
+		{"lower limit", []TaskRef{high}, []PriorityOccupant{slot(a, true, false), slot(b, true, false), slot(c, true, false), slot(d, true, false)}, 2, "", "high", "a,b,c", -2},
+		{"no priority no stops", []TaskRef{low, b, c, d}, []PriorityOccupant{slot(a, true, false)}, 1, "b,c,d", "", "", 0},
+		{"start not slot truncated", []TaskRef{high, next, d}, nil, 1, "high,next,d", "", "", 1},
+		{"no candidate no stops", nil, []PriorityOccupant{slot(a, true, false), slot(b, true, false)}, 1, "", "", "", -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := PriorityAdmission(tc.candidates, tc.occupied, ranks, nil, tc.limit, nil)
+			if admissionIDs(got.Start) != tc.start || admissionIDs(got.Hold) != tc.hold || admissionIDs(got.Stop) != tc.stop || got.Slots != tc.slots {
+				t.Fatalf("plan: %+v; want start=%s hold=%s stop=%s slots=%d", got, tc.start, tc.hold, tc.stop, tc.slots)
+			}
+		})
+	}
+}
+
+func admissionIDs(tasks []TaskRef) string {
+	var ids []string
+	for _, task := range tasks {
+		ids = append(ids, task.ID)
+	}
+	return strings.Join(ids, ",")
+}
+
+func checkPriorityEmptyMatchesStartable(t *testing.T) {
+	candidates := []TaskRef{
+		{GoalID: "g", ID: "shared", Touches: []string{"docs/"}},
+		{GoalID: "g", ID: "blocked", Touches: []string{"code/"}},
+		{GoalID: "compare", ID: "arm", Touches: []string{"code/"}, Isolated: true},
+		{GoalID: "g", ID: "free", Touches: []string{"free/"}},
+	}
+	running := []Task{{GoalID: "g", ID: "running", Touches: []string{"code/", "docs/"}}}
+	occupied := []PriorityOccupant{{Task: taskRef(running[0]), CanStop: true}}
+	shared := []string{"docs/"}
+	want := Startable(candidates, running, shared)
+	got := PriorityAdmission(candidates, occupied, nil, nil, 1, shared)
+	if !reflect.DeepEqual(got.Start, want) || len(got.Hold) != 0 || len(got.Stop) != 0 || got.Slots != 0 {
+		t.Fatalf("plan=%+v; want start=%+v", got, want)
+	}
+}
+
+func checkPriorityStopOrder(t *testing.T) {
+	tasks := []Task{
+		{GoalID: "base", ID: "shared", Status: Pending, Touches: []string{"soon/"}},
+		{GoalID: "first", ID: "task", Status: Pending, Touches: []string{"first/"}},
+		{GoalID: "second", ID: "task", Status: ReadyStatus, Touches: []string{"now/"}},
+	}
+	edges := []Edge{{GoalID: "first", FromGoal: "base", From: "shared", To: "task"}, {GoalID: "second", FromGoal: "base", From: "shared", To: "task"}}
+	ranks, grouped := PriorityGroups(tasks, edges, map[string]int{"first": 1, "second": 2})
+	ranks["low/ranked"] = 4
+	occupant := func(id, path string, seconds int64) PriorityOccupant {
+		return PriorityOccupant{Task: TaskRef{GoalID: "low", ID: id, Touches: []string{path}}, CanStop: true, Started: time.Unix(seconds, 0)}
+	}
+	for _, tc := range []struct {
+		name     string
+		occupied []PriorityOccupant
+		want     string
+	}{
+		{"full goal group over lower rank", []PriorityOccupant{occupant("ranked", "soon/", 1), occupant("none", "other/", 2)}, "ranked"},
+		{"lower rank over later start", []PriorityOccupant{occupant("none", "other/", 1), occupant("ranked", "other/", 2)}, "none"},
+		{"numeric lower rank", []PriorityOccupant{occupant("ranked", "other/", 1), occupant("higher", "other/", 2)}, "ranked"},
+		{"latest start", []PriorityOccupant{occupant("early", "other/", 1), occupant("late", "other/", 2)}, "late"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ranks["low/higher"] = 3
+			got := PriorityAdmission([]TaskRef{taskRef(tasks[2])}, tc.occupied, ranks, map[int][]TaskRef{2: grouped["second"]}, 2, nil)
+			if admissionIDs(got.Stop) != tc.want || admissionIDs(got.Hold) != "task" {
+				t.Fatalf("plan=%+v; want stop=%s", got, tc.want)
+			}
+		})
+	}
+}
+
+func checkGoalPriorityGroups(t *testing.T) {
+	tasks := []Task{
+		{GoalID: "base", ID: "root", Status: Paused, Touches: []string{"base/"}},
+		{GoalID: "base", ID: "middle", Status: Blocked, BlockedReason: "needs_input: answer"},
+		{GoalID: "high", ID: "last", Status: Pending},
+		{GoalID: "low", ID: "last", Status: Pending},
+		{GoalID: "low", ID: "done", Status: Done},
+		{GoalID: "low", ID: "closed", Status: Blocked, BlockedReason: "closed: withdrawn"},
+		{GoalID: "base", ID: "old", Status: Pending},
+		{GoalID: "off", ID: "alone", Status: ReadyStatus},
+	}
+	edges := []Edge{
+		{GoalID: "base", From: "root", To: "middle"},
+		{GoalID: "high", FromGoal: "base", From: "middle", To: "last"},
+		{GoalID: "low", FromGoal: "base", From: "middle", To: "last"},
+		{GoalID: "low", From: "done", To: "last"},
+		{GoalID: "low", From: "closed", To: "last"},
+		{GoalID: "low", FromGoal: "base", From: "old", To: "done"},
+		{GoalID: "low", FromGoal: "base", From: "old", To: "closed"},
+	}
+	ranks, groups := PriorityGroups(tasks, edges, map[string]int{"high": 1, "low": 2, "off": 0})
+	wantRanks := map[string]int{"base/root": 1, "base/middle": 1, "high/last": 1, "low/last": 2}
+	wantGroups := map[string][]TaskRef{
+		"high": {{GoalID: "base", ID: "root", Touches: []string{"base/"}}, {GoalID: "base", ID: "middle"}, {GoalID: "high", ID: "last"}},
+		"low":  {{GoalID: "base", ID: "root", Touches: []string{"base/"}}, {GoalID: "base", ID: "middle"}, {GoalID: "low", ID: "last"}},
+	}
+	if !reflect.DeepEqual(ranks, wantRanks) || !reflect.DeepEqual(groups, wantGroups) {
+		t.Fatalf("ranks=%v groups=%+v", ranks, groups)
+	}
+	groups["high"][0].Touches[0] = "changed"
+	if tasks[0].Touches[0] != "base/" || groups["low"][0].Touches[0] != "base/" {
+		t.Fatal("groups alias touches")
+	}
+}
+
 func checkExecutionScopeInvalid(t *testing.T) {
 	for _, test := range []struct{ scope, target string }{
 		{"", ""}, {"project", "g"}, {"goal", "g/a"}, {"goal", ""}, {"task", "g"}, {"task", "g/a/b"}, {"task", "g/"},
@@ -408,6 +582,39 @@ func checkWithGoalReview(t *testing.T) {
 	single, singleEdges := WithGoalReview(tasks[:1], nil)
 	if !reflect.DeepEqual(single, tasks[:1]) || len(singleEdges) != 0 {
 		t.Fatal("single Task must not get a review")
+	}
+}
+
+func checkReviewTouches(t *testing.T) {
+	var exact []string
+	for i := range 60 {
+		exact = append(exact, fmt.Sprintf("exact/f%02d.go", i))
+	}
+	for _, tc := range []struct {
+		name    string
+		files   []string
+		allowed []string
+		want    []string
+	}{
+		{"outside allowed", []string{"a/x.go", "b/x.go"}, []string{"a/"}, []string{"a/x.go"}},
+		{"sorted and unique", []string{"a/y.go", "a/x.go", "a/x.go"}, []string{"a/"}, []string{"a/x.go", "a/y.go"}},
+		{"no files", nil, []string{"a/"}, nil},
+		{"all outside", []string{"b/x.go"}, []string{"a/"}, nil},
+		{"prose allowed", []string{"a/x.go"}, nil, []string{"a/x.go"}},
+		{"exactly the limit", exact[:50], exact, exact[:50]},
+		{"exact files over the limit", exact, exact, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ReviewTouches(tc.files, tc.allowed)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %+v; want %+v", got, tc.want)
+			}
+			for _, value := range got {
+				if len(tc.allowed) > 0 && !CoversPath(tc.allowed, value) {
+					t.Fatalf("%q is outside the stored allowed paths", value)
+				}
+			}
+		})
 	}
 }
 

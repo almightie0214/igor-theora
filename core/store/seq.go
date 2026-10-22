@@ -14,6 +14,7 @@ import (
 func ensureDisplayColumns(db *sql.DB) error {
 	for _, column := range []struct{ table, name, definition string }{
 		{"goals", "summary", "TEXT NOT NULL DEFAULT ''"},
+		{"goals", "priority", "INTEGER NOT NULL DEFAULT 0 CHECK (priority >= 0)"},
 		{"goals", "design", "TEXT NOT NULL DEFAULT ''"},
 		{"goals", "issue", "INTEGER NOT NULL DEFAULT 0"},
 		{"goals", "pr", "INTEGER NOT NULL DEFAULT 0"},
@@ -98,7 +99,6 @@ func columnExists(db *sql.DB, table, column string) (bool, error) {
 	return found, errors.Join(rows.Err(), rows.Close())
 }
 
-// fillNullSeq takes the write lock before reading either maximum or row order.
 func fillNullSeq(db *sql.DB) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -171,7 +171,7 @@ func (s *Store) TaskBySeq(ctx context.Context, seq int) (graph.Task, error) {
 
 func scanGoal(row interface{ Scan(...any) error }) (graph.Goal, error) {
 	var goal graph.Goal
-	err := row.Scan(&goal.ID, &goal.Title, &goal.Spec, &goal.Summary, &goal.Seq, &goal.Design, &goal.Issue, &goal.DesignPublished, &goal.Stopped)
+	err := row.Scan(&goal.ID, &goal.Title, &goal.Spec, &goal.Summary, &goal.Seq, &goal.Design, &goal.Issue, &goal.DesignPublished, &goal.Stopped, &goal.Priority)
 	if errors.Is(err, sql.ErrNoRows) {
 		return graph.Goal{}, fmt.Errorf("read goal: %w", ErrGoalNotFound)
 	}

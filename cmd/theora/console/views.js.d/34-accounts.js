@@ -1,12 +1,14 @@
 export function telegramState(t) {
  return `<p>연결된 chat: ${esc(t.chat_title||'없음')}</p><p>연결 대기: ${esc(t.pending?.chat_title||'없음')}</p>${actionButton('이 chat 연결','telegram-bind',t.pending?'':'disabled')}${actionButton('테스트 메시지','telegram-test',t.chat_title?'':'disabled')}${actionButton('연결 해제','telegram-unbind',t.configured?'':'disabled')}<p class="warning">${esc(t.error)}</p>`;
 }
-export function accountRow(a,credits={}) {
+export function accountRow(a,credits={},portalLogins={}) {
  const attrs=`data-provider="${esc(a.provider)}" data-account="${esc(a.key)}"`;
  const tokenAt=String(a.expires_at??'');
  const tokenPast=tokenAt && !tokenAt.startsWith('0001') && Date.parse(tokenAt)<Date.now();
  const tokenText=a.kind==='api_key'?'':tokenPast?`토큰 만료됨 · 다음 사용 때 갱신 (${stamp(a.expires_at)})`:`토큰 만료 ${stamp(a.expires_at)}`;
- return `<tr ${attrs} tabindex="0" aria-roledescription="드래그로 순서 변경 · Alt+위/아래"><td data-col="account" data-sort-value="${esc(a.rank+'. '+(a.name||'계정 '+a.rank))}" title="${esc([a.account_id,tokenText].filter(Boolean).join(' · '))}"><strong data-user>${a.rank}. ${esc(a.name||'계정 '+a.rank)}</strong>${accountBadge(a)}${a.kind==='api_key'?'<span class="chip">API 키</span>':''}${!a.connected?'<small>연결 안 됨</small>':''}<p class="error-text">${esc(a.error)}</p></td><td data-col="usage" class="quota-use"></td><td data-col="detail" class="account-detail">${accountDetail(a)}</td><td data-col="accountActions" class="account-actions">${a.kind==='api_key'?'':`<button type="button" class="small-label credit-toggle" data-credits="${esc(a.key)}" aria-pressed="${!!credits[a.key]}">한도 뒤 크레딧</button><small class="save-status" data-save="credits:${esc(a.key)}" role="status"></small><p class="model-error"></p>`}${actionButton(a.kind==='api_key'?'키 삭제':'연결 해제','provider-disconnect',attrs+' data-name="'+esc(a.name||'계정 '+a.rank)+'" data-kind="'+esc(a.kind)+'" class="btn-danger"')}</td></tr>`;
+ const portal=a.provider==='hive' && a.kind==='api_key', login=portalLogins[a.key];
+ const portalButton=portal?actionButton(login?.pending?'브라우저에서 로그인 중…':a.portal?'다시 로그인':'포털 로그인','provider-portal',attrs+(login?.pending?' disabled':'')):'';
+ return `<tr ${attrs} tabindex="0" aria-roledescription="드래그로 순서 변경 · Alt+위/아래"><td data-col="account" data-sort-value="${esc(a.rank+'. '+(a.name||'계정 '+a.rank))}" title="${esc([a.account_id,tokenText].filter(Boolean).join(' · '))}">${orderHandle()}<strong data-user>${a.rank}. ${esc(a.name||'계정 '+a.rank)}</strong>${accountBadge(a)}${a.kind==='api_key'?'<span class="chip">API 키</span>':''}${!a.connected?'<small>연결 안 됨</small>':''}<p class="error-text">${esc(a.error)}</p>${portal && login?.error?`<p class="error-text" role="alert">${esc(login.error)}</p>`:''}</td><td data-col="usage" class="quota-use"></td><td data-col="detail" class="account-detail">${accountDetail(a)}</td><td data-col="accountActions" class="account-actions">${portalButton}${a.kind==='api_key'?'':`<button type="button" class="small-label credit-toggle" data-credits="${esc(a.key)}" aria-pressed="${!!credits[a.key]}">한도 뒤 크레딧</button><small class="save-status" data-save="credits:${esc(a.key)}" role="status"></small><p class="model-error"></p>`}${actionButton(a.kind==='api_key'?'키 삭제':'연결 해제','provider-disconnect',attrs+' data-name="'+esc(a.name||'계정 '+a.rank)+'" data-kind="'+esc(a.kind)+'" class="btn-danger"')}</td></tr>`;
 }
 export function accountDetail(a) {
  const expired=Date.parse(a.subscription_until)<=Date.now();
@@ -22,13 +24,11 @@ export function accountGroups(data) {
   const accounts=data.accounts.filter(a=>a.provider===provider);
   const error=data.login_error?.provider===provider?data.login_error:null;
   if(!accounts.length && !error)return '';
-  // The provider band wears the board's group row shape: dot, name, count in the cell (UI 표준 §5.2).
-  return `<tbody data-provider="${provider}"><tr class="provider-group group"><td colspan="4"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span></td></tr>${error?`<tr class="provider-error"><td colspan="4" class="error-text" role="alert">${esc(error.message)} · ${timeTag(error.at)}</td></tr>`:''}${accounts.map(a=>accountRow(a,data.credits)).join('')}</tbody>`;
+  return `<tbody data-provider="${provider}"><tr class="provider-group group"><td colspan="4"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span></td></tr>${error?`<tr class="provider-error"><td colspan="4" class="error-text" role="alert">${esc(error.message)} · ${timeTag(error.at)}</td></tr>`:''}${accounts.map(a=>accountRow(a,data.credits,data.portal_logins)).join('')}</tbody>`;
  }).join('');
  return '<div class="row account-tools">'+actionButton('계정 정보 새로고침','accounts-refresh')+actionButton('계정 추가','account-add','class="btn-accent"')+'</div>'+tableFrame('accounts','','',{arrow:icons.down}).replace('<tbody></tbody>',groups);
 }
-// judgeKeyCard stores the Jev key like the Telegram bot token (§13.2) and holds
-// the on/off toggle and key delete (§12.9); only key presence is shown.
+// The API never returns the key itself (§18.9).
 export function judgeKeyCard(j) {
  return `<div class="settings-section" id="judge-key"><div class="row"><h2>Jev (TypeSafe)</h2><button type="button" class="icon-btn" aria-label="Jev 사용" data-tip="Jev 사용" data-judge-enabled aria-pressed="${!!j?.enabled}">${icons.power}</button><small class="save-status" data-save="judge" role="status"></small></div><p class="model-error"></p><p>판정 모델 API 키를 확인한 뒤 저장합니다. 켜기·끄기와 키 저장·삭제는 실행 중인 엔진에 바로 적용되며, 꺼져 있거나 키가 없으면 Jev 없이 진행합니다.</p><label>API 키<input id="judge-key-input" type="password" autocomplete="off" placeholder="API key"></label><div class="key-actions"><button type="button" data-action="key-cancel" data-input="judge-key-input">취소</button><button type="button" data-action="judge-key">저장</button></div>${actionButton('키 삭제','judge-delete',j?.key?'':'disabled')}<p>키 ${j?.key?'있음':'없음'} · <a href="${esc(j?.url||'')}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔</a></p></div>`;
 }

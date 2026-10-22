@@ -6,8 +6,6 @@ import (
 	"sync"
 )
 
-// repoLock gives queued writers priority over new readers. All waits are
-// interruptible; no process is started until admission succeeds.
 type repoLock struct {
 	mu                      sync.Mutex
 	readers, waitingWriters int
@@ -133,8 +131,7 @@ func classifyGit(args []string) gitClass {
 	if strings.Contains(readCommands, "|"+name+"|") {
 		return gitRead
 	}
-	// The explicit write table documents the contract; unknown commands have
-	// exactly the same safe default (including aliases).
+	// Unknown commands, including aliases, must not bypass exclusive admission.
 	if strings.Contains(writeCommands, "|"+name+"|") {
 		return gitWrite
 	}
@@ -217,7 +214,6 @@ func filesClass(args []string) gitClass {
 	return gitRead
 }
 
-// gitArguments applies mandatory settings and disables readers' converters.
 func gitArguments(dir, hooks string, args []string, class gitClass) []string {
 	argv := []string{"-C", dir, "-c", "core.hooksPath=" + hooks, "-c", "commit.gpgsign=false", "-c", "advice.detachedHead=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.fsmonitor=false"}
 	if class == gitNetwork {
@@ -230,8 +226,7 @@ func gitArguments(dir, hooks string, args []string, class gitClass) []string {
 	}
 	argv = append(argv, args[i+1:]...)
 	if class == gitRead && args[i] == "diff" && !hasGitSeparator(args[i+1:]) {
-		// Force unmarked operands to be revisions, not worktree paths. Git
-		// validates them; a pair of filenames must not run filters as a reader.
+		// A pair of filenames must not run worktree filters under reader admission.
 		argv = append(argv, "--")
 	}
 	return argv
@@ -246,19 +241,13 @@ func hasGitSeparator(args []string) bool {
 	return false
 }
 
-// authDiagnostic matches the fixed messages Git prints when it has no usable
-// credential, so the user learns the reason without the raw stderr.
 func authDiagnostic(diag string) bool {
 	return strings.Contains(diag, "Authentication failed") || strings.Contains(diag, "could not read Username") ||
 		strings.Contains(diag, "could not read Password") || strings.Contains(diag, "Permission denied (publickey)") ||
 		strings.Contains(diag, "terminal prompts disabled")
 }
 
-// absentRepositoryDiagnostic matches an address that names no repository. Git
-// puts the address between the fixed words, as in "repository '<address>' does
-// not exist" or "repository '<address>' not found", so the match is the word
-// repository together with one of those endings rather than a whole sentence.
-// The classification keeps only the reason name, never the address.
+// Git inserts the address between "repository" and the failure phrase.
 func absentRepositoryDiagnostic(diag string) bool {
 	lower := strings.ToLower(diag)
 	if strings.Contains(lower, "does not appear to be a git repository") {
@@ -270,7 +259,6 @@ func absentRepositoryDiagnostic(diag string) bool {
 	return strings.Contains(lower, "not found") || strings.Contains(lower, "does not exist")
 }
 
-// unreachableDiagnostic matches a host that cannot be named or connected to.
 func unreachableDiagnostic(diag string) bool {
 	return strings.Contains(diag, "Could not resolve host") || strings.Contains(diag, "Failed to connect") ||
 		strings.Contains(diag, "Connection refused") || strings.Contains(diag, "Connection timed out")

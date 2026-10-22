@@ -29,7 +29,7 @@ func (c *Client) prepareAuth(ctx context.Context) (bool, error) {
 	return c.auth.refreshIfCurrent(ctx, c, sent)
 }
 
-// query uses the same expiry and single 401 refresh rules as Complete.
+// Same expiry check and single 401 refresh as Complete.
 func (c *Client) query(ctx context.Context, endpoint string, limit int64) ([]byte, error) {
 	refreshed, err := c.prepareAuth(ctx)
 	if err != nil {
@@ -131,22 +131,41 @@ func (c *Client) ModelWindows(ctx context.Context) (map[string]int, error) {
 	return windows, nil
 }
 
-// CheckAccess checks key access to the model list without a 401 refresh or retry.
+// A 401 is not refreshed or retried.
 func (c *Client) CheckAccess(ctx context.Context) error {
+	_, err := c.checkAccess(ctx)
+	return err
+}
+
+func (c *Client) Organization(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, portalTimeout)
+	defer cancel()
+	headers, err := c.checkAccess(ctx)
+	if err != nil {
+		return "", err
+	}
+	org := headers.Get("anthropic-organization-id")
+	if org == "" {
+		return "", errors.New("조직 id가 없음")
+	}
+	return org, nil
+}
+
+func (c *Client) checkAccess(ctx context.Context) (http.Header, error) {
 	if _, err := c.prepareAuth(ctx); err != nil {
-		return err
+		return nil, err
 	}
 	resp, sent, err := c.get(ctx, c.opts.ModelsURL)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if resp.StatusCode == http.StatusOK {
 		resp.Body.Close()
-		return nil
+		return resp.Header, nil
 	}
 	data, err := c.readQuery(ctx, resp, sent.secrets, 64<<10)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return &ErrProviderRejected{Status: resp.StatusCode, Body: safeBody(data, limitSecrets(sent.secrets, c.auth)...)}
+	return nil, &ErrProviderRejected{Status: resp.StatusCode, Body: safeBody(data, limitSecrets(sent.secrets, c.auth)...)}
 }

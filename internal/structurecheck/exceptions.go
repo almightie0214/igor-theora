@@ -9,8 +9,6 @@ import (
 	"strings"
 )
 
-// ExceptionResult preserves all measured records and findings while annotating
-// valid exceptions and retaining blocking semantic validation failures.
 type ExceptionResult struct {
 	Files      []FileMetric
 	Findings   []MetricFinding
@@ -18,9 +16,6 @@ type ExceptionResult struct {
 	Failures   []SourceFailure
 }
 
-// ApplyExceptions validates manual entries against parsed source and actual
-// findings, then annotates only exact valid targets. Invalid or stale entries
-// remain blocking failures and never suppress a finding.
 func ApplyExceptions(parsed []ParsedSource, metrics MetricResult, manifest ExceptionManifest) ExceptionResult {
 	result := ExceptionResult{
 		Files:    metrics.Files,

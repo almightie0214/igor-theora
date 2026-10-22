@@ -22,6 +22,8 @@ func TestUsageQueries(t *testing.T) {
 		{"UsageHidesIdleBriefGoal", checkUsageHidesIdleBriefGoal},
 		{"UsageAttributesLaneTokens", checkUsageAttributesLaneTokens},
 		{"StoreCacheStats", checkStoreCacheStats},
+		{"UsageAfterFinish", checkUsageAfterFinish},
+		{"UsageAdditionRejectsInvalid", checkUsageAdditionRejectsInvalid},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -33,8 +35,7 @@ func checkUsageAggregatesByGoalAndTask(t *testing.T) {
 	if got, err := s.Usage(ctx, ""); err != nil || len(got) != 0 {
 		t.Fatalf("empty usage: %+v, %v", got, err)
 	}
-	// Insert in reverse order to ensure query ordering is observable. Each goal
-	// uses the same task IDs, so cross-goal joins would inflate these totals.
+	// Insert in reverse order so query ordering is observable. Each goal reuses task IDs, so a cross-goal join would inflate these totals.
 	for _, goal := range []string{"z", "a"} {
 		if err := s.AddGoal(ctx, graph.Goal{ID: goal, Title: goal, Spec: "spec"}, []graph.Task{
 			{GoalID: goal, ID: "z", Title: "z", Spec: "spec", Status: graph.ReadyStatus},
@@ -129,6 +130,86 @@ func checkStoreModelUsage(t *testing.T) {
 	}
 }
 
+func checkUsageAfterFinish(t *testing.T) {
+	s := newStore(t)
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	at := time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC)
+	for i, status := range []string{"succeeded", "failed", "interrupted"} {
+		id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: i + 1, Stage: "implement", StartedAt: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		failure := map[string]graph.Failure{"failed": graph.GateFailed, "interrupted": graph.Interrupted}[status]
+		if err := s.FinishRun(ctx, id, status, failure, "{}", Usage{Input: 10, CachedInput: 4, Output: 2}, at); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := s.AppendEvent(ctx, id, "model_response", `{"Provider":"claude","Model":"m","Refresh":true,"Usage":{"Input":3,"CachedInput":2,"Output":1}}`, at); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.AddRunUsage(ctx, id, Usage{Input: 3, CachedInput: 2, Output: 1}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.FinishRun(ctx, id, "succeeded", "", "{}", Usage{}, at); !errors.Is(err, ErrRunAlreadyFinished) {
+			t.Fatalf("second finish: %v", err)
+		}
+		run, err := s.LastRun(ctx, ref, "implement")
+		if err != nil || run.Usage != (Usage{Input: 16, CachedInput: 8, Output: 4}) || run.Status != status {
+			t.Fatalf("finished usage: %+v %v", run, err)
+		}
+	}
+	checkFinishedUsageTotals(t, s, at)
+}
+
+func checkFinishedUsageTotals(t *testing.T, s *Store, at time.Time) {
+	ctx := context.Background()
+	wantUsageRows(t, s, "", []UsageRow{{ID: "g", Runs: 3, Failed: 1, Input: 48, Cached: 24, Output: 12}})
+	wantUsageRows(t, s, "g", []UsageRow{{ID: "a", Runs: 3, Failed: 1, Input: 48, Cached: 24, Output: 12}, {ID: "b"}, {ID: "goal-review"}})
+	rows, err := s.AttemptLedger(ctx, at, at.Add(time.Hour))
+	if err != nil || len(rows) != 1 || rows[0].Implement != (Usage{Input: 48, CachedInput: 24, Output: 12}) {
+		t.Fatalf("attempt usage: %+v %v", rows, err)
+	}
+	models, err := s.ModelUsage(ctx)
+	if err != nil || !reflect.DeepEqual(models, []ModelUsageRow{{ID: "claude/m", Responses: 6, Input: 18, Cached: 12, Output: 6}}) {
+		t.Fatalf("model usage counted by events only: %+v %v", models, err)
+	}
+}
+
+func checkUsageAdditionRejectsInvalid(t *testing.T) {
+	s := newStore(t)
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	at := time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC)
+	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []int64{id, id + 1} {
+		if err := s.AddRunUsage(ctx, target, Usage{Input: 1}); err == nil {
+			t.Fatalf("accepted missing or open run %d", target)
+		}
+	}
+	if err := s.FinishRun(ctx, id, "succeeded", "", "{}", Usage{Input: 5, CachedInput: 2, Output: 1}, at); err != nil {
+		t.Fatal(err)
+	}
+	for _, usage := range []Usage{{Input: -1}, {CachedInput: -1}, {Output: -1}} {
+		if err := s.AddRunUsage(ctx, id, usage); err == nil {
+			t.Fatalf("accepted negative usage: %+v", usage)
+		}
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := s.AddRunUsage(canceled, id, Usage{Input: 1}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled addition: %v", err)
+	}
+	run, err := s.LastRun(ctx, ref, "implement")
+	if err != nil || run.Usage != (Usage{Input: 5, CachedInput: 2, Output: 1}) {
+		t.Fatalf("invalid additions changed usage: %+v %v", run, err)
+	}
+}
+
 func checkUsageHidesIdleBriefGoal(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
@@ -198,15 +279,12 @@ func checkStoreCacheStats(t *testing.T) {
 		{ID: "claude/5m", Counts: map[string]int64{"follows": 1, "unknown": 1}},
 	}
 	checkCacheReport(t, s, ctx, day(0), day(0), want)
-	// Only the period's runs are summed, but the aggregation start stays the
-	// earliest recorded run start.
 	checkCacheReport(t, s, ctx, day(3), day(0), want[1:])
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
 	if _, err := s.CacheStats(canceled, day(0)); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	// Reopening keeps the accumulated rows and leaves the trigger in place.
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -219,8 +297,6 @@ func checkStoreCacheStats(t *testing.T) {
 	t.Run("rebuilt runs keep cache", func(t *testing.T) { checkCacheAcrossRunsRebuild(t, ctx) })
 }
 
-// checkCacheAcrossRunsRebuild proves a rebuilt runs table keeps the cache
-// column and the trigger accumulates on the rebuilt rows afterwards.
 func checkCacheAcrossRunsRebuild(t *testing.T, ctx context.Context) {
 	path := filepath.Join(t.TempDir(), "cache.sqlite3")
 	s := runsStoreWithDefinition(t, path, "native", strings.Replace(schema, ",'release'", "", 1))
@@ -228,8 +304,7 @@ func checkCacheAcrossRunsRebuild(t *testing.T, ctx context.Context) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// This open rebuilds the runs table for the missing stage, so the column and
-	// the trigger must both come back with it.
+	// This open rebuilds runs for the missing stage, so the column and the trigger must both return.
 	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -257,8 +332,6 @@ func checkCacheReport(t *testing.T, s *Store, ctx context.Context, since, start 
 	}
 }
 
-// seedCacheRuns records one response per run, plus four in a single run. The
-// trigger accumulates into the run row that just received the event.
 func seedCacheRuns(t *testing.T, s *Store, ctx context.Context, day func(int) time.Time) {
 	ref := addTasks(t, s)
 	for index, sample := range []struct {

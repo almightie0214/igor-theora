@@ -10,8 +10,6 @@ import (
 
 const limitBodyCap = 64 << 10
 
-// quotaLimit reads at most 64KiB of a 429 and decides whether it ends the
-// call: an Options.Limit error, or a header window at 100% or more.
 // A nil result, or a non-429, keeps the caller on the backoff path.
 func (c *Client) quotaLimit(ctx context.Context, resp *http.Response, sendErr error, known []string, q *Quota) error {
 	if sendErr != nil || resp == nil || resp.Body == nil || resp.StatusCode != http.StatusTooManyRequests {
@@ -73,7 +71,6 @@ func retryLimitResult() error {
 	return fmt.Errorf("model request retry limit: %w", ErrProviderUnavailable)
 }
 
-// headerQuota reads quota headers of a 2xx or 429 response for model.
 func (c *Client) headerQuota(resp *http.Response, sendErr error, model string) *Quota {
 	if sendErr != nil || resp == nil || c.opts.QuotaFromHeaders == nil {
 		return nil
@@ -95,8 +92,7 @@ func limitSecrets(known []string, auth *Auth) []string {
 	return secrets
 }
 
-// codexAccountLimit reads the Codex 429 body. usage_limit_reached is a usage
-// stop whose windows come from the headers; usage_not_included is a rejection.
+// usage_limit_reached is a usage stop whose windows come from the headers; usage_not_included is a rejection.
 func codexAccountLimit(_ http.Header, body []byte) error {
 	var payload struct {
 		Error struct {

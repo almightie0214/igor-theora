@@ -181,8 +181,7 @@ func telegramTaskNotices(ctx context.Context, s *store.Store, task graph.Task, r
 	return []telegramNotice{telegramTaskNotice(task, runs, escalated)}, nil
 }
 
-// A question key must not be sent with text from an earlier Maestro observation.
-// In particular, an unfinished run can finish with escalate under the same key.
+// A question key must not go out with an earlier Maestro observation: an unfinished run can escalate under the same key.
 func telegramQuestionCurrent(ctx context.Context, s *store.Store, task graph.Task, runs []store.Run, maestro store.MaestroNotice) (bool, error) {
 	var latest store.Run
 	for _, r := range runs {
@@ -253,8 +252,7 @@ func (b *telegramBot) seed(ctx context.Context, s *store.Store, chat int64) erro
 	return nil
 }
 
-// One pass reads every candidate without the settings lock, and each send then
-// re-checks the sampled session under sendMu before it orders send and record.
+// Candidates are read without the settings lock; each send re-checks the sampled session under sendMu.
 func (b *telegramBot) notify(ctx context.Context, s *store.Store) error {
 	cfg, session, ok := b.sendSession()
 	if !ok {
