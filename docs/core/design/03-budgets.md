@@ -37,6 +37,7 @@ Go 직접 의존은 §2.2의 허용 목록(세 모듈)의 부분집합이다. �
 - **interface는 소비자가 정의한다.** engine의 `Git`·`Gate`는 engine이 정의하고 공급 패키지는 구조체로 만족한다. 패키지 간 interface 수출은 금지다. 예외로 provider 모델 루프의 소비자인 agent가 `Provider`를 정의하고 engine도 `agent.Provider`를 받는다. 이 경계는 `agent → codex` 방향을 유지한다.
 - **설정은 한 파일이다.** 운영 설정은 `.theora/config/theora.json`이다. 자격 파일(`<provider>-auth.json`·`<provider>-auth-<n>.json`·`telegram.json`·`typesafe-auth.json`·`mcp.json`)은 설정과 구분한다. 실행 중 바로 적용하는 계정 목록 `accounts.json`, 구독 크레딧 사용 `credits.json`, Jev 켜기·끄기 `judge.json`은 따로 둔다 (§8·§11·§13). `~/.theora/projects.json`은 등록 프로젝트 목록이고 `.theora/data/*.json`의 execution·inbox-dismissed·account-profiles와 `.theora/data/assistant-avatar` 사진은 상태이지 설정이 아니다. 환경변수로 동작을 바꾸지 않고 자식에게 넘길 환경만 고른다. 예외는 라이브 테스트의 `THEORA_LIVE`와 candidate gate 정책 검사의 `THEORA_BUDGET_FILE`이다.
 - **로그는 `log/slog` JSON stderr 하나다.** 해당 값이 있는 레코드에 `task`·`run`(`runs.id` 정수)·`stage`를 붙여 실행 기록을 연결한다.
+- **주석은 코드로 알 수 없는 이유만 쓴다.** 왜 이렇게 하는지, 무엇을 일부러 하지 않는지, 바깥 제약(보안·동시성·외부 프로그램 동작)을 쓴다. 코드가 하는 일을 문장으로 다시 쓰지 않고, 테스트 주석은 테스트 이름이 말하는 것을 반복하지 않는다. 이전 동작·변경 경위·Goal·Task 이름·날짜는 git이 가지므로 쓰지 않는다. 한 줄이 기본이며 이유가 여럿일 때만 늘린다. 절 참조는 그 절이 이 이유를 실제로 적을 때만 달고, DESIGN 밖 문서는 `UI 표준 §5.10`처럼 문서 이름을 붙인다. Goal 설계 파일의 절과 번호는 인용하지 않는다(Goal이 끝나면 고치지 않는 기록이다). 코드와 맞지 않는 주석은 결함이다. 가져온 외부 코드(`elk.bundled.js`)와 도구 지시문(`//go:build`·`//go:embed` 등)은 대상이 아니다. 주석이 길어지면 이름이나 구조가 이유를 드러내지 못한다는 신호다.
 
 ### 3.3 테스트 규칙
 
