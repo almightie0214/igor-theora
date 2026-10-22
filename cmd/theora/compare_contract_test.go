@@ -141,7 +141,8 @@ func checkCompareGoal(t *testing.T, s *store.Store, id, a, b string, data []byte
 		}
 		role := engine.Role{Provider: "codex", Model: "other", Effort: "low", ContextTokens: 300000}
 		if arm == a {
-			role = engine.Role{Provider: "codex", Model: "first", Effort: "high", ServiceTier: "default", ContextTokens: 200000, Fallback: []codex.Target{{Provider: "claude", Model: "second", Effort: "medium"}}}
+			// The role takes its first entry's window; each fallback target keeps its own.
+			role = engine.Role{Provider: "codex", Model: "first", Effort: "high", ServiceTier: "default", ContextTokens: 400000, Fallback: []codex.Target{{Provider: "claude", Model: "second", Effort: "medium", ContextTokens: 200000}}}
 		}
 		want := compareTaskMeta{Source: "source/" + sourceID, Pair: i/2 + 1, Base: strings.Repeat(fmt.Sprint(i/2+1), 40), Arm: arm, Role: role}
 		if !reflect.DeepEqual(meta, want) {

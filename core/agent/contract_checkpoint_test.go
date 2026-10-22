@@ -188,8 +188,9 @@ func checkCheckpointGitSnapshot(t *testing.T) {
 			checkSnapshotCalls(t, s, e, tc.fail)
 			if tc.fail != "" {
 				assertFailure(t, err, "compaction_failed")
-				if !errors.Is(err, cause) || len(p.requests) != 0 {
-					t.Fatalf("snapshot error lost or provider invoked: %v requests=%d", err, len(p.requests))
+				// The refused request was the only one sent; the summary never was.
+				if !errors.Is(err, cause) || len(p.requests) != 1 {
+					t.Fatalf("snapshot error lost or summary invoked: %v requests=%d", err, len(p.requests))
 				}
 				return
 			}
@@ -263,16 +264,20 @@ func checkCheckpointMergeIsPure(t *testing.T) {
 }
 
 func checkCheckpointEventSchema(t *testing.T, payloads []string, schema json.RawMessage) {
-	if len(payloads) == 0 {
-		t.Fatal("missing model_request")
+	for _, payload := range payloads {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(payload), &fields); err != nil {
+			t.Fatal(err)
+		}
+		if fields["OutputSchema"] == nil {
+			continue
+		}
+		if !bytes.Equal(fields["OutputSchema"], schema) {
+			t.Fatalf("model_request OutputSchema = %s", fields["OutputSchema"])
+		}
+		return
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(payloads[0]), &fields); err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(fields["OutputSchema"], schema) {
-		t.Fatalf("model_request OutputSchema = %s", fields["OutputSchema"])
-	}
+	t.Fatal("no summary model_request")
 }
 
 func checkCheckpointInput(t *testing.T, text string) {
