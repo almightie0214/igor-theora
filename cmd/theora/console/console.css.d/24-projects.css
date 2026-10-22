@@ -1,0 +1,29 @@
+.project-table{table-layout:fixed;min-width:544px}
+.project-table td:first-child .clip{display:inline-block;max-width:calc(100% - 16px);vertical-align:middle}
+.project-table td,.usage-table td{overflow:hidden}
+.project-table small{white-space:nowrap}
+.project-table td:first-child>small{display:inline;color:var(--muted);margin-left:6px}
+.goal-title{height:auto;max-width:100%;padding:0;border:0;background:transparent;color:var(--accent-text);font-weight:600;text-align:left;text-decoration:none}
+.project-table th,.goal-table th,.usage-table th{height:32px}
+.goal-table{table-layout:fixed;min-width:288px}
+.quota-line{display:grid;grid-template-columns:7em minmax(40px,1fr) 3em 8.5em 5em;align-items:center;gap:8px;margin:8px 0;white-space:nowrap}
+.quota-line progress{min-width:40px;width:100%}
+.quota-line strong{text-align:right;font-variant-numeric:tabular-nums}
+tr[data-project]{cursor:pointer}
+tr[data-project]:hover{background:var(--bg-hover)}
+#page-detail{flex:0 0 var(--panel-width,50%);width:var(--panel-width,50%);min-width:420px;min-height:0;max-height:100%;border-left:1px solid var(--line);overflow:auto;background:var(--bg);padding:12px 16px 24px}
+#page-detail>.detail-toolbar{float:right}
+#page-detail.expanded{flex:1 1 100%;width:100%;min-width:0}
+#stage:has(#page-detail.expanded:not([hidden])) #content-wrap{display:none}
+.panel-tabs{display:flex;gap:16px;border-bottom:1px solid var(--line);margin:8px 0 12px}
+.panel-tabs button{border:0;border-radius:0;background:transparent;color:var(--muted);height:auto;padding:8px 0}
+.panel-tabs .active{color:var(--text);font-weight:600;background:var(--bg-active)}
+.quota-analysis{margin:20px 0}
+.quota-analysis .row{justify-content:space-between}
+.quota-analysis strong{font-size:28px}
+.usage-table progress{display:block;margin-top:4px}
+.usage-table{table-layout:fixed}
+.usage-table[data-table=usage]{min-width:480px}
+.usage-table[data-table=jev-usage]{min-width:416px}
+.usage-table[data-table=usage]:has(col[data-col=failed]){min-width:544px}
+.usage-table[data-table=usage]:has(col[data-col=jev]){min-width:608px}

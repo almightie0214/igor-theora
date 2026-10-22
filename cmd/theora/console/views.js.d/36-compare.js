@@ -1,0 +1,40 @@
+const compareNumber = (value,digits=1) => value==null?'–':Number(value).toFixed(digits);
+const compareArms = arms => arms.map(a=>`<span data-user class="chip compare-arm-chip">${esc(a.name)} ${esc(a.provider)}/${esc(a.model)}</span>`).join(' ');
+const compareProgress = tasks => `${progress(tasks.total,tasks.done)} ${tasks.running?badge('running')+' '+esc(tasks.running):''}`;
+export function compareList(data) {
+ const rows=data.compares||[];
+ return rows.length?`<div class="run-table">${tableFrame('compare-list','',rows.map(c=>`<tr data-compare="${esc(c.id)}" tabindex="0"><td data-col="compare"><strong data-user>${esc(c.id)}</strong><br><small>${timeTag(c.created_at)}</small></td><td data-col="arms">${compareArms(c.arms)}</td>${numericCell('pairs',c.pairs)}${numericCell('progress',c.tasks.total?c.tasks.done/c.tasks.total:0,compareProgress(c.tasks))}<td data-col="result">${c.summary.map(s=>`<span data-user>${esc(s.arm)}</span> ${s.passed}/${s.n}`).join(' · ')}</td></tr>`).join(''),{arrow:icons.down})}</div>`:empty('비교가 없습니다.','compare-new');
+}
+export function compareReport(data,goalPending=null) {
+ const pending=goalPending?.goal===data.goal?goalPending.action:'', start=pending?pending==='goal-start':data.stopped;
+ const control=actionButton(pending?(start?'시작 중…':'일시정지 중…'):(start?'시작':'일시정지'),'goal-'+(start?'start':'stop'),`data-goal="${esc(data.goal)}" ${pending?'disabled aria-busy="true"':''}`);
+ const head=`<div class="detail-context">비교 · ${esc(goalLabel({seq:data.goal_seq,id:data.goal}))}</div><h2 data-user>${esc(data.id)}</h2><div class="row detail-state">${compareArms(data.arms)}<span class="chip">쌍 ${data.pairs_total}</span>${compareProgress(data.tasks)}<small>${timeTag(data.created_at)}</small><a class="btn" href="/api/compare/report/${esc(data.id)}" target="_blank" rel="noopener noreferrer">JSON</a>${control}</div>`;
+ const summary=data.summary.map(s=>`<tr><td data-col="arm" data-user>${esc(s.arm)}</td>${numericCell('n',s.n)}${numericCell('passed',s.passed)}${numericCell('r1',s.r1_pass_rate,esc(s.n?`${s.r1_passed}/${s.n} (${compareNumber(s.r1_pass_rate*100)}%)`:'–'))}${numericCell('rounds',s.rounds_mean,compareNumber(s.rounds_mean))}${numericCell('uncached',s.implement_uncached)}${numericCell('output',s.implement_output)}${numericCell('wall',s.wall_mean_min,s.wall_mean_min==null?'–':compareNumber(s.wall_mean_min)+'m')}${numericCell('findings',s.findings)}</tr>`).join('');
+ const columns=[['pair','쌍'],['task','Task'],...data.arms.map(a=>['arm-'+a.name,esc(a.name)])];
+ const def={name:'compare-pairs',label:'비교 쌍 결과',class:'detail-table',dom:true,memory:'page',cols:columns.map(([key])=>key),room:'task',saved:columns.filter(([key])=>key!=='task').map(([key])=>key),sorts:Object.fromEntries(columns.map(([key])=>[key,'asc'])),
+  columns:Object.fromEntries(columns.map(([key,label])=>[key,{label,min:key==='task'?160:key==='pair'?64:96,width:key==='task'?160:key==='pair'?64:96}]))};
+ const pairs=data.pairs.map(p=>{
+  const label=p.source_seq?`${goalLabel({seq:p.source_seq.goal})}/${taskLabel({seq:p.source_seq.task,title:p.source_title})}`:p.source;
+  return `<tr data-compare="${esc(data.id)}">${numericCell('pair',p.pair)}<td data-col="task"><button data-task="${esc(p.source)}" title="${esc(label)}"><span data-user data-tip="${esc(label)}">${esc(label)}</span></button></td>${data.arms.map(a=>`<td data-col="arm-${esc(a.name)}">${compareCell(data.goal,p.arms[a.name])}</td>`).join('')}</tr>`;
+ }).join('');
+ const rule=data.rule?data.arms.slice(1).map(a=>`${esc(a.name)}/${esc(data.arms[0].name)}: PASS율 차 ${compareNumber(data.rule.pass_gap_points[a.name])}p · implement 토큰 비율 ${compareNumber(data.rule.implement_token_ratio[a.name],3)}`).join(' · '):'아직 끝난 attempt가 없는 arm이 있습니다';
+ return `<section>${head}<h3>arm 요약</h3><div class="run-table">${tableFrame('compare-summary','',summary,{arrow:icons.down})}</div><h3>쌍 결과</h3><div class="run-table">${tableFrame(def,'',pairs,{arrow:icons.down})}</div><p class="muted">사전 등록 룰(DESIGN §18.8): 20쌍 이상 · r1 PASS율 차 15%p 이내 · 비용 절반 이하. 현재 쌍 ${data.pairs_total} · ${rule}</p></section>`;
+}
+function compareCell(goal,c) {
+ if(!c)return '–';
+ const result=c.finished?`${badge(c.outcome)} · ${processText(c.attempt,c.rounds)} · ${compareNumber(c.implement_uncached/1000)}k/${compareNumber(c.implement_output/1000)}k · ${compareNumber(c.wall_min)}m`:badge(c.status);
+ const execution=(c.finished?'':` · ${processText(c.attempt,c.rounds)}`)+(c.attempt>1||c.execution>1||!c.finished?` · 실행 ${c.execution}`:'');
+ return `<button data-task="${esc(goal+'/'+c.task)}">${result}${execution}${c.questions>0?' · 질문 '+c.questions:''}</button>`;
+}
+export function compareDialog(id) {
+ return `<form id="compare-form" class="dialog-form"><h2>비교 만들기</h2><p class="dialog-note">arm과 완료 Task를 고른 뒤 등록합니다.</p><div class="dialog-body"><fieldset><label>id <input name="id" value="${esc(id)}" pattern="[a-z0-9-]{1,24}" maxlength="24" required></label><h3>arm</h3><div id="compare-arms"></div><button type="button" class="small-label" data-action="compare-arm-add">arm 추가</button><h3>Task 선택 · <output id="compare-count">선택 0개</output></h3><input id="compare-search" aria-label="완료 Task 검색" placeholder="id · 제목 · spec 검색"><div id="compare-candidates"></div><button type="button" class="small-label" id="compare-more" data-action="compare-more" hidden>더 보기</button><p id="compare-error" class="error-text" role="alert"></p></fieldset></div><div class="dialog-actions"><button type="button" data-action="compare-cancel">취소</button><button type="submit" class="btn-accent">등록</button></div></form>`;
+}
+export function compareArm(name,models={}) {
+ return `<section class="card compare-arm" data-model=""><div class="row"><label>이름 <input name="arm" value="${esc(name)}" pattern="[a-z0-9]{1,12}" maxlength="12" required></label><div class="model-pick"><button type="button" class="model-name" aria-haspopup="listbox" aria-expanded="false">모델 선택</button><div class="model-menu" role="listbox" aria-label="모델" hidden>${modelMenu('compare','',models)}</div></div><label>effort <select name="effort"><option value="high" selected>high · 지원 미확인</option></select></label><button type="button" class="fast-toggle" aria-pressed="false" aria-label="빠른 모드" hidden disabled>${icons.zap}</button><button type="button" data-action="compare-arm-delete">삭제</button></div></section>`;
+}
+export function compareCandidates(rows,selected) {
+ return rows.map(t=>`<label class="row"><input type="checkbox" data-compare-source="${esc(taskKey(t))}" ${selected.has(taskKey(t))?'checked':''}><span>${esc(goalLabel({seq:t.goal_seq,id:t.goal}))}/${esc(taskLabel(t))} · touches ${t.touches}</span></label>`).join('')||empty('비교 가능한 완료 Task가 없습니다');
+}
+export function limitsCard(limits) {
+ return `<div class="settings-section" id="limits-section"><h2>병렬 수</h2><p>저장하면 다음 admission부터 적용됩니다. 낮춰도 진행 중인 Task는 멈추지 않습니다.</p><div class="row"><label for="max-parallel-tasks">max_parallel_tasks</label><input id="max-parallel-tasks" type="number" min="1" max="16" step="1" required value="${esc(limits?.max_parallel_tasks)}"><small class="save-status" data-save="limits" role="status"></small></div><p class="model-error" role="alert"></p></div>`;
+}

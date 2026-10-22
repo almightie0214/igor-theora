@@ -1,0 +1,64 @@
+function closeToast(key) {
+ for(const node of [...$('toasts').children])if(node.dataset.toastKey===key)removeToast(node);
+ if(key==='engine')clearAreaError();
+}
+function removeToast(node) { clearTimeout(node.toastTimer);node.remove(); }
+function armToast(node,ms=5000) {
+ clearTimeout(node.toastTimer);node.toastLeft=ms;node.toastUntil=Date.now()+ms;
+ node.toastTimer=setTimeout(()=>removeToast(node),ms);
+}
+function pauseToast(node) {
+ if(!node.toastTimer)return;
+ node.toastLeft=Math.max(0,node.toastUntil-Date.now());clearTimeout(node.toastTimer);node.toastTimer=0;
+}
+function resumeToast(node) { if(node.isConnected && node.toastLeft!=null && !node.dataset.toastStay)armToast(node,node.toastLeft); }
+function toast(message,kind='error',key='',content=null,stay=false) {
+ const old=[...$('toasts').children].find(node=>key?node.dataset.toastKey===key:kind==='error' && node.getAttribute('role')==='alert' && !node.dataset.toastKey && node.dataset.message===message);
+ if(old)removeToast(old);
+ const node=document.createElement('div');
+ node.className='toast toast-'+kind;
+ node.setAttribute('role',kind==='error'?'alert':'status');
+ node.dataset.toastKey=key;node.dataset.message=message;
+ if(stay||kind==='error')node.dataset.toastStay='true';
+ const icon=document.createElement('span');icon.className='toast-icon';icon.setAttribute('aria-hidden','true');
+ icon.innerHTML=V.icons[{error:'x',success:'check',done:'check',warn:'alert',warning:'alert',info:'alert'}[kind]||'alert'];
+ const copy=document.createElement('div');copy.className='toast-copy';
+ const title=document.createElement('strong');title.className='toast-title';title.textContent=message;copy.append(title);
+ if(content){const desc=document.createElement('div');desc.className='toast-desc';desc.append(content);copy.append(desc);}
+ node.append(icon,copy);
+ if(key!=='partial') {
+  const button=document.createElement('button');button.type='button';button.className='icon-btn toast-close';button.setAttribute('aria-label','알림 닫기');button.innerHTML=V.icons.x;
+  button.onclick=()=>removeToast(node);node.append(button);
+ }
+ $('toasts').append(node);
+ if(!stay && kind!=='error')armToast(node,5000);
+ node.addEventListener('pointerenter',()=>pauseToast(node));
+ node.addEventListener('pointerleave',()=>resumeToast(node));
+ node.addEventListener('focusin',()=>pauseToast(node));
+ node.addEventListener('focusout',event=>{if(!node.contains(event.relatedTarget))resumeToast(node);});
+}
+function fail(error,key='') { if(error.cancelled)return;toast(error.message,'error',key);leaveError(error.message,key,error.address??addressKey); }
+function leaveError(message,key='',origin=addressKey) {
+ if(origin!==addressKey)return;
+ if(['refresh','partial','quota','login'].includes(key))return;
+ if([...document.querySelectorAll('.error-text,.stale')].some(el=>el.textContent.includes(message)))return;
+ let node=$('area-error');
+ if(!node){node=document.createElement('p');node.id='area-error';node.className='callout error-text';node.setAttribute('role','status');$('content').before(node);}
+ node.innerHTML=`${V.icons.alert}<span>${V.esc(message)}</span>`;
+}
+function clearAreaError() { $('area-error')?.remove(); }
+function restartToasts(engine) {
+ const r=engine.rebuild, messages={building:'새 바이너리 빌드 중',ready:'빌드 완료. 3분 안에 재시작됩니다.'};
+ const message=messages[r?.stage] || (r?.stage==='failed'?`빌드 실패 · ${r.head.slice(0,8)} · ${r.error}`:'');
+ const old=$('toasts').querySelector('[data-toast-key="rebuild"]');
+ const mark=JSON.stringify(r??null), restarting=!!engine.restarting && engine.state!=='stopped';
+ if(state.rebuildMark!==mark) {
+  if(message)toast(message,r.stage==='failed'?'error':'info','rebuild',null,true);
+  if(!r && old?.getAttribute('role')!=='alert')closeToast('rebuild');
+  state.rebuildMark=mark;
+ }
+ if(state.engineRestarting!==restarting) {
+  if(restarting)toast('엔진 재시작 중','info','engine-restart',null,true);else closeToast('engine-restart');
+  state.engineRestarting=restarting;
+ }
+}
