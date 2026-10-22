@@ -21,6 +21,7 @@ func serveConsole(ctx context.Context, s *store.Store, project, address, wake st
 }
 
 func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *store.Store, project, address, wake string, control *consoleControl) error {
+	defer func() { cancel(); control.joinPortalLogins() }()
 	listener, err := listenConsole(ctx, address)
 	if err != nil {
 		return err
@@ -59,6 +60,7 @@ func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *stor
 	}
 	// Cancel SSE, login, and watch before Shutdown waits for active handlers.
 	cancel()
+	control.joinPortalLogins()
 	shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stop()
 	err = server.Shutdown(shutdown)

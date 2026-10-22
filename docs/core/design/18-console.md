@@ -236,6 +236,10 @@ Provider 계정은 provider별 한 표에서 순위·사용량·상세·동작�
 
 계정 추가는 snapshot.providers의 login·key가 참인 항목에 각각 로그인·API 키 버튼을 그리는 명시적 폼이다. KeyOnly provider는 키로만 연결한다. 로그인 URL 창은 사용자 조작 때 열고 popup 차단 시 토스트에 링크·인증 코드를 남긴다. 진행 중 재클릭이 첫 로그인의 결과 관측을 없애지 않는다. API 키는 password 입력으로 받고 서버 확인 성공 뒤에만 저장한다. Claude는 선택 workspace ID도 받으며 다른 provider를 고르면 workspace 입력·안내를 숨기고 서버도 workspace를 거부한다. 키는 20–512 rune·공백 없음이며 Claude workspace는 `wrkspc_` 형식이다. 키 확인은 생성자 표의 Options.ModelsURL로 공용 Client.CheckAccess를 호출해 모델 목록 조회와 같은 인증·Options 헤더를 보내며 10초 안 확인하고 리다이렉트하지 않는다. 200만 본문과 무관하게 성공이다. 401·403은 400, 다른 upstream 실패는 502이며 키·upstream 본문은 응답에 노출하지 않는다. 키 계정에는 구독 창·토큰 만료·OAuth 갱신을 표시하지 않는다.
 
+Hive 키 계정 행은 세션 파일 유무를 `portal:true|false`로 싣고, 동작 칸에 세션이 없으면 `포털 로그인`, 있으면 `다시 로그인` 버튼을 둔다. 설정 응답의 `portal_logins:{<key>:{pending:bool,error:string}}`는 `consoleControl.mu` 아래 key별 진행·마지막 오류를 복사한 표시 상태다. pending이면 버튼은 비활성 `브라우저에서 로그인 중…`이고 오류는 계정 칸의 오류 줄에 보인다. 이 map은 삭제나 중복 로그인 허용을 판정하지 않는다. 세션 만료에는 별도 상태를 만들지 않고 기존 조회 오류 줄의 `포털 로그인 필요`를 쓴다.
+
+`POST /provider/portal`은 포털 잠금을 먼저 얻고 그 안에서 Hive 키 계정을 확인한 뒤, 잠금을 UI ctx의 goroutine에 넘긴다. 로그인 창부터 쿠키 읽기·조직 확인·세션 저장 또는 실패까지 잠금을 쥐므로 여러 UI에서도 계정당 한 로그인만 진행한다. 프로필은 설정 디렉터리의 `<자격 파일 stem>.browser/`, 로그인 주소는 `https://portal.thehive.ai/`다. 읽은 쿠키 중 API host에 domain-match하는 것만 옮겨 `FindOrg`로 조직을 확인하고, ctx가 살아 있을 때만 0600 세션 파일을 쓴다. 인증되지 않은 쿠키는 `Hive에 로그인되지 않았습니다`, 연결 실패·시간 초과는 `Hive 포털에 연결하지 못함`, 브라우저 없음은 `Chrome 또는 Edge를 설치하세요`로 알린다. 오류·응답에는 쿠키·포털 응답 본문을 넣지 않는다(§13). 시작과 종료에 `login` 변경 신호를 보내 설정 다시 읽기가 버튼·오류를 갱신하며, 별도 완료 대기는 없다. 종료에는 pending을 해제하고 오류를 반영한 뒤 엔진을 깨운다. 저장 성공 시 엔진이 돌고 있으면 `/quota/refresh`와 같은 runtime `quota` 신호를 써 새 세션을 즉시 조회한다. UI 종료는 ctx 취소 뒤 HTTP Shutdown 전에 로그인 WaitGroup을 join한다(§3.2). Hive 키 삭제의 잠금·세션·프로필 정리는 §8.4를 따른다.
+
 UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·모델 탭에서 목록을 고를 때만 `/api/settings/models`의 Catalog·ListedModels(NoRefresh)를 읽고 만료 시 엔진의 갱신을 요청할 수 있다. 대화·비교는 `/api/settings`의 저장된 보일 모델만 쓰고 실시간 목록을 조회하지 않는다. 키 확인 외에도 설정 읽기에서 Claude·xAI 구독 프로필을 조건부 조회하고 `.theora/data/account-profiles.json`에 캐시한다. API 키 계정은 프로필 조회에서 제외한다. 화면 요청이 모두 오프라인 읽기라는 전제를 두지 않는다.
 
 #### 역할·병렬 수·예산·부가 설정
@@ -295,7 +299,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/api/goal/<goal>[?project=…]` | Goal id·title·seq·summary·spec/design·issue·status·tasks·execution. |
 | `/api/log/<goal>/<task>[?project=…]` | 요약 run 배열. attempt·run·after 범위 또는 event 상세는 18.6. |
 | `/api/quotas` | 계정별 provider·key·name·kind·rank·state·until·connected·account·plan·credits·credit_state·windows·observed_at·error/error_at. |
-| `/api/settings` | revision·roles·roles_inherited·accounts·login_error·models·models_shown·limits·cache(`claude_ttl`)·credits·judge(키 존재·enabled·url)·retro·assistant·telegram 공개 필드. assistant는 키가 없으면 기본값으로 채워 선택 name과 avatar(사진 mtime 나노초 문자열, 없으면 빈 문자열)를 포함한다. 사진 교체를 반영하도록 `/api/assistant/avatar?v=<avatar>`로 읽는다. budget은 싣지 않는다. |
+| `/api/settings` | revision·roles·roles_inherited·accounts·login_error·portal_logins(§18.9의 key별 pending·error)·models·models_shown·limits·cache(`claude_ttl`)·credits·judge(키 존재·enabled·url)·retro·assistant·telegram 공개 필드. assistant는 키가 없으면 기본값으로 채워 선택 name과 avatar(사진 mtime 나노초 문자열, 없으면 빈 문자열)를 포함한다. 사진 교체를 반영하도록 `/api/assistant/avatar?v=<avatar>`로 읽는다. budget은 싣지 않는다. |
 | `/api/assistant/avatar` | 저장 사진 원문. sniff한 Content-Type·nosniff·Cache-Control: no-cache, 없으면 404. 대화 상세와 같은 Sec-Fetch-Site 보호를 받는다. |
 | `/api/settings/models`, `/api/settings/budget`, `/api/settings/cache?days=1\|7\|30`, `/api/mcp` | 후보와 provider별 상태, 예산 측정, 기간별 캐시 연속성 행(provider·ttl·저장된 이유별 수와 `hit_5_60`·집계 시작 시각), 비밀을 가린 MCP 서버 목록. `days`가 없으면 7일이고 명시한 빈 값·다른 값·중복·`days` 밖의 인자·파싱할 수 없는 query는 store 조회 전에 400이며, 집계 시작 시각은 고른 기간에 행이 없어도 기록된 가장 이른 run의 시작을 준다(기록이 하나도 없을 때만 null). |
 | `/api/usage?by=goal\|stage\|model` | 해당 사용량 rows·total과 Jev 자료. |
@@ -326,6 +330,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/settings/models/measure` | `{provider,model,window,efforts}` → `{context_tokens,reasoning_efforts,window_error,efforts_error}`. 요청한 항목만 그 provider의 첫 계정으로 재고("§8.3"), 창·강도를 따로 재어 하나가 실패해도 다른 하나는 돌려주며 실패한 항목은 0·nil 대신 오류 문구다. 설정 파일을 쓰지 않고, 모르는 provider·계정 없음·잴 항목 없음은 요청 없이 400이며 모르는 키도 400이다. 서버 mutex로 한 번에 하나만 재고 측정 하나는 2분 상한이며 요청이 취소되면 측정도 멈춘다. |
 | `/settings/cache` | `{claude_ttl:"5m"\|"1h"}`. `cache.claude_ttl`만 바꾸고 다른 키 원문을 보존하며 다른 값은 400이다. limits와 같은 자동 저장·상태 표시·409 처리를 쓴다. 저장 뒤 엔진을 깨워 다음 Claude 요청부터 적용한다. |
 | `/provider/connect`, `/provider/disconnect`, `/provider/order` | 표에서 Login인 provider 로그인·계정별 해제·순서 저장. 등록되지 않은 provider와 Login이 아닌 provider의 연결은 400. 로그인 응답은 url과 필요 시 code. |
+| `/provider/portal` | `{provider:"hive",key}`. 포털 잠금을 1초 안에 얻고 그 안에서 Hive 키 계정을 확인한 뒤 비동기 로그인 시작 202. 잠금을 얻지 못하면 409 `이미 로그인 창이 열려 있습니다`, Hive 키 계정이 아니거나 이미 삭제됐으면 프로필 생성 없이 400. 진행·종료 결과는 `/api/settings`의 `portal_logins`와 `login` 신호로 알린다(§18.9). |
 | `/provider/key`, `/provider/credits` | `{provider,key,workspace_id?}`(provider는 표에서 Key인 항목, workspace는 Claude만), `{account,allow}`. 키 확인·계정별 크레딧 설정. |
 | `/quota/refresh` | `{}`. 엔진이 한도를 수집하도록 요청하며 관측 결과는 quota 패널 읽기로 확인한다. |
 | `/judge/key`, `/judge/delete`, `/judge/enabled` | `{key}`, `{}`, `{enabled}`. 존재 여부와 공개 상태만 응답하며 키는 보내지 않는다. |
