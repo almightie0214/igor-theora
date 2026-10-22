@@ -295,8 +295,8 @@ func logoutAccount(project, provider, key string) (err error) {
 	}
 	dir := settingsDir(project)
 	path := filepath.Join(dir, accountFileName(provider, n, ".json"))
-	session, hive := portalSessionPath(dir, provider, key)
-	if hive {
+	session, portal := portalSessionPath(dir, provider, key)
+	if portal {
 		release, lockErr := lockPortalSession(context.Background(), session)
 		if lockErr != nil {
 			return lockErr
@@ -319,7 +319,7 @@ func logoutAccount(project, provider, key string) (err error) {
 	if err := codex.Logout(path); err != nil {
 		return err
 	}
-	if hive {
+	if portal {
 		if err := removeLoginTemp(session); err != nil {
 			return errPortalSessionWrite
 		}

@@ -16,13 +16,15 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-func TestHivePortalLogin(t *testing.T) {
+func TestPortalLogin(t *testing.T) {
 	t.Run("session and signals", casePortalLoginSaved)
 	t.Run("invalid accounts", casePortalLoginInvalid)
 	t.Run("foreign lock", casePortalLoginLocked)
 	t.Run("fixed errors", casePortalLoginErrors)
 	t.Run("cancellation joins", casePortalLoginCancel)
 	t.Run("independent keys", casePortalLoginKeys)
+	t.Run("Claude key", caseClaudePortalLogin)
+	t.Run("Claude key organization unavailable", caseClaudePortalOrgCancel)
 	t.Run("account actions", func(t *testing.T) {
 		runConsoleBrowser(t, consoleModuleDir(t, "hive_login_test.mjs", "console_account_setup.mjs", "console_dom_fixture.mjs"), "hive_login_test.mjs")
 	})
@@ -210,10 +212,12 @@ func casePortalLoginInvalid(t *testing.T) {
 	_, c, h, session, _ := newPortalConsole(t)
 	c.openLogin = func(context.Context, string, string) error { t.Error("invalid account opened browser"); return nil }
 	consoleAccountFile(t, c.home, "hive", "hive-2", "", "not-an-api-key")
+	consoleAccountFile(t, c.home, "claude", "claude-2", "", "subscription-account")
 	for _, body := range []string{
 		`{"provider":"codex","key":"codex"}`, `{"provider":"hive","key":"codex"}`,
 		`{"provider":"hive","key":"../hive"}`, `{"provider":"hive","key":"hive-9"}`,
 		`{"provider":"hive","key":"hive-2"}`, `{"provider":"hive","key":"hive","unknown":true}`,
+		`{"provider":"claude","key":"claude-2"}`,
 	} {
 		portalPost(t, h, "/provider/portal", body, 400)
 	}
@@ -250,7 +254,7 @@ func casePortalLoginErrors(t *testing.T) {
 		{"browser missing", "Chrome 또는 Edge를 설치하세요"},
 		{"browser private error", "브라우저를 띄우지 못함"},
 		{"cookie private error", "브라우저를 띄우지 못함"},
-		{"save failed", "Hive 포털 세션을 저장할 수 없음"},
+		{"save failed", "포털 세션을 저장할 수 없음"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, c, h, session, cancel := newPortalConsole(t)
@@ -381,5 +385,155 @@ func casePortalLoginCancel(t *testing.T) {
 	}
 	if err := release(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func newClaudePortalConsole(t *testing.T) (string, *consoleControl, http.Handler, string, context.CancelFunc) {
+	dir, c, h, _, cancel := newPortalConsole(t)
+	writeTestFile(t, filepath.Join(settingsDir(dir), "claude-auth.json"), `{"provider":"claude","api_key":"claude-test-key"}`)
+	session, ok := portalSessionPath(settingsDir(dir), "claude", "claude")
+	if !ok {
+		t.Fatal("Claude key has no portal session path")
+	}
+	c.openLogin = func(_ context.Context, profile, address string) error {
+		if profile != portalProfilePath(session) || address != "https://platform.claude.com/login" {
+			t.Error("wrong Claude browser destination", profile, address)
+		}
+		return nil
+	}
+	c.readCookies = func(context.Context, string) ([]cdpCookie, error) {
+		return []cdpCookie{
+			{Name: "sessionKey", Value: "portal-secret", Domain: ".platform.claude.com", Path: "/", Expires: -1},
+			{Name: "parent", Value: "parent-value", Domain: ".claude.com", Path: "/", Expires: -1},
+			{Name: "foreign", Value: "foreign-value", Domain: ".thehive.ai", Path: "/", Expires: -1},
+			{Name: "partial", Value: "partial-value", Domain: ".laude.com", Path: "/", Expires: -1},
+			{Name: "host-parent", Value: "host-parent-value", Domain: "claude.com", Path: "/", Expires: -1},
+		}, nil
+	}
+	return dir, c, h, session, cancel
+}
+
+func caseClaudePortalLogin(t *testing.T) {
+	for _, status := range []int{200, 403, 404} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			dir, c, h, session, _ := newClaudePortalConsole(t)
+			calls := make(chan string, 2)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls <- r.URL.Path
+				switch r.URL.Path {
+				case "/models":
+					if r.Header.Get("x-api-key") != "claude-test-key" || r.Header.Get("Cookie") != "" {
+						t.Error("organization did not use key credentials", r.Header)
+					}
+					w.Header().Set("anthropic-organization-id", "key-organization")
+					fmt.Fprint(w, `{}`)
+				case "/api/organizations/key-organization/prepaid/credits":
+					if r.Header.Get("Cookie") != "sessionKey=portal-secret; parent=parent-value" || r.Header.Get("x-api-key") != "" || r.Header.Get("Authorization") != "" {
+						t.Error("wrong Console cookies or credentials", r.Header)
+					}
+					w.WriteHeader(status)
+					fmt.Fprint(w, `{"amount":9974,"currency":"USD"}`)
+				default:
+					t.Error("wrong organization or endpoint", r.URL)
+					w.WriteHeader(404)
+				}
+			}))
+			defer srv.Close()
+			if status == 200 {
+				// Keep the constructor's endpoint: the transport intercepts before any external I/O.
+				c.portalClient = &http.Client{Transport: portalLoginTransport(func(r *http.Request) (*http.Response, error) {
+					if r.URL.Scheme != "https" || r.URL.Host != "platform.claude.com" {
+						t.Error("wrong default Claude Console host", r.URL)
+					}
+					out := httptest.NewRecorder()
+					srv.Config.Handler.ServeHTTP(out, r)
+					return out.Result(), nil
+				})}
+			} else {
+				c.portalBase = srv.URL
+			}
+			c.providerPreset = func(name string, auth *codex.Auth) codex.Options {
+				opts := providerOptions(name, auth)
+				opts.ModelsURL = srv.URL + "/models"
+				return opts
+			}
+			portalPost(t, h, "/provider/portal", `{"provider":"claude","key":"claude"}`, 202)
+			c.portalWG.Wait()
+			for _, want := range []string{"/models", "/api/organizations/key-organization/prepaid/credits"} {
+				select {
+				case got := <-calls:
+					if got != want {
+						t.Fatal("wrong login verification request", got, want)
+					}
+				default:
+					t.Fatal("missing login verification request", want)
+				}
+			}
+			state := portalLoginView(t, h, "claude")
+			if state.Pending {
+				t.Fatal("Claude login remained pending")
+			}
+			if status != 200 {
+				if state.Error != "Claude 키 조직에 로그인되지 않았습니다" {
+					t.Fatal(state)
+				}
+				assertFileAbsent(t, session)
+				return
+			}
+			checkClaudePortalSaved(t, dir, h, session, state)
+		})
+	}
+}
+
+func checkClaudePortalSaved(t *testing.T, dir string, h http.Handler, session string, state portalLoginState) {
+	if state.Error != "" {
+		t.Fatal(state)
+	}
+	var portal codex.Portal
+	if err := json.Unmarshal([]byte(readFileString(t, session)), &portal); err != nil {
+		t.Fatal(err)
+	}
+	if portal.Org != "key-organization" || len(portal.Cookies) != 2 || portal.Cookies[0].Name != "sessionKey" || portal.Cookies[1].Name != "parent" {
+		t.Fatal("wrong saved Claude organization or cookies")
+	}
+	assertPrivateFile(t, session)
+	writeTestFile(t, filepath.Join(portalProfilePath(session), "owned"), "profile")
+	portalPost(t, h, "/provider/disconnect", `{"provider":"claude","account":"claude"}`, 200)
+	for _, path := range []string{filepath.Join(settingsDir(dir), "claude-auth.json"), session, portalProfilePath(session)} {
+		assertFileAbsent(t, path)
+	}
+}
+
+func caseClaudePortalOrgCancel(t *testing.T) {
+	_, c, h, session, cancel := newClaudePortalConsole(t)
+	entered := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(entered)
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	c.providerPreset = func(name string, auth *codex.Auth) codex.Options {
+		opts := providerOptions(name, auth)
+		opts.ModelsURL = srv.URL + "/models"
+		return opts
+	}
+	portalPost(t, h, "/provider/portal", `{"provider":"claude","key":"claude"}`, 202)
+	awaitSignal(t, entered)
+	if state := portalLoginView(t, h, "claude"); !state.Pending {
+		t.Fatal("unanswered organization request did not remain pending", state)
+	}
+	cancel()
+	c.portalWG.Wait()
+	state := portalLoginView(t, h, "claude")
+	if state.Pending || state.Error == "" {
+		t.Fatal("canceled organization request did not end login", state)
+	}
+	assertFileAbsent(t, session)
+	c.ctx = contractContext(t)
+	c.openLogin = func(context.Context, string, string) error { return errBrowserMissing }
+	portalPost(t, h, "/provider/portal", `{"provider":"claude","key":"claude"}`, 202)
+	c.portalWG.Wait()
+	if state := portalLoginView(t, h, "claude"); state.Pending || state.Error != errBrowserMissing.Error() {
+		t.Fatal("canceled login retained its pending state or portal lock", state)
 	}
 }

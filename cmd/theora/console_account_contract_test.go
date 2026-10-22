@@ -109,8 +109,10 @@ func caseConsoleSettingsListsAccounts(t *testing.T) {
 
 func caseHivePortalSessionTracked(t *testing.T) {
 	dir, _, _, h := writeConsole(t)
-	consoleAccountFile(t, dir, "hive", "hive", "", "first")
-	consoleAccountFile(t, dir, "hive", "hive-2", "", "second")
+	for _, key := range []string{"hive", "hive-2"} {
+		_, n, _ := accountNumberFromKey("hive", key)
+		writeTestFile(t, filepath.Join(settingsDir(dir), accountFileName("hive", n, ".json")), `{"provider":"hive","api_key":"test-key-123456789012345"}`)
+	}
 	if err := writeConfigJSON(filepath.Join(dir, ".theora", "config"), "hive-auth.portal.json", consoleRow{"org_id": "77"}); err != nil {
 		t.Fatal(err)
 	}
@@ -123,6 +125,41 @@ func caseHivePortalSessionTracked(t *testing.T) {
 	}
 	if r := consolePost(h, "/provider/disconnect", `{"provider":"hive","account":"hive-auth.portal"}`); r.Code != 400 {
 		t.Fatal("the session file name was accepted as an account", r.Code, r.Body)
+	}
+}
+
+func caseClaudePortalSessionTracked(t *testing.T) {
+	project, _, _, h := writeConsole(t)
+	dir := settingsDir(project)
+	for _, n := range []int{1, 2} {
+		writeTestFile(t, filepath.Join(dir, accountFileName("claude", n, ".json")), `{"provider":"claude","api_key":"test-key-123456789012345"}`)
+	}
+	consoleAccountFile(t, project, "claude", "claude-3", "", "subscription")
+	for _, n := range []int{1, 3} {
+		stem := strings.TrimSuffix(accountFileName("claude", n, ".json"), ".json")
+		if err := writeConfigJSON(dir, stem+".portal.json", consoleRow{"org_id": "77"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{"/api/settings", "/api/quotas"} {
+		rows := map[string]consoleRow{}
+		for _, row := range consoleRows(t, h, path) {
+			rows[row["key"].(string)] = row
+		}
+		for _, tc := range []struct {
+			key     string
+			tracked bool
+			portal  any
+		}{
+			{"claude", true, true},
+			{"claude-2", false, false},
+			{"claude-3", true, nil},
+		} {
+			row := rows[tc.key]
+			if row["tracked"] != tc.tracked || path == "/api/settings" && row["portal"] != tc.portal {
+				t.Fatal(path, tc.key, "the session or auth kind was interpreted incorrectly", row)
+			}
+		}
 	}
 }
 
