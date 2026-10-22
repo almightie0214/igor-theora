@@ -14,6 +14,8 @@ function clearEngineWait() {
  const pending=state.enginePending;
  clearTimeout(state.engineTimer);state.engineTimer=null;state.enginePending=null;
  if(pending?.button)pending.button.disabled=false;
+ engineMenu();
+ if(screen==='projects'){rebuildBoard();paintProjects();}
 }
 function engineProgress() {
  const pending=state.enginePending;
@@ -26,7 +28,7 @@ function engineProgress() {
 }
 function waitEngine(action, source, button) {
  state.enginePending={action,source:source||currentProject(),button,sent:false,until:Date.now()+30000};
- state.engineTimer=setTimeout(()=>{if(state.enginePending){engineProgress();paintPush();}},30000);
+ state.engineTimer=setTimeout(engineProgress,30000);
  header(state.snapshot);
 }
 function header(d) {

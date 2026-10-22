@@ -19,8 +19,9 @@ run(`
  clearInterval=clearTimeout;
  window.open=()=>null;
  fetch=async(path,options={})=>{
+  const source=new URL(path,location).searchParams.get('project');
   if(options.method==='POST')path=path.split('?')[0];
-  toastCalls.push([path,options.method||'GET',options.body]);
+  toastCalls.push([path,options.method||'GET',options.body,source]);
   if(toastFaults.has(path))return toastFaults.get(path)(path,options);
   const data=options.method==='POST'?toastPost:path==='/api/snapshot'?toastData.snapshot:path.split('?')[0]==='/api/settings'?toastData.settings:null;
   if(data!==null)return {ok:true,status:200,json:async()=>JSON.parse(JSON.stringify(data)),text:async()=>JSON.stringify(data)};
@@ -134,6 +135,35 @@ const engineRow=()=>$('content').querySelector('[data-col="engine"] [data-action
 assert.ok(engineRow());engineRow().click();await flush();assert.ok(engineRow().hasAttribute('disabled'));
 await advance(30000);assert.equal(run('state.enginePending'),null);assert.equal(engineRow().hasAttribute('disabled'),false);
 clear();console.log('PASS engine timeout releases a repainted project-row control');
+for(const [action,state,code] of [['engine-start','stopped',409],['engine-stop','running',500],['engine-start','stopped',0]]){
+ const path='/engine/'+action.slice(7), waiting=deferred();
+ const emit=source=>run('('+JSON.stringify(source)+'==="A"?events:projectStreams.get("B")).handlers.rows({data:JSON.stringify({project:'+JSON.stringify(source)+',engine:{...sourceViews.get('+JSON.stringify(source)+').engine,state:'+JSON.stringify(state)+'}})})');
+ await emit('B');await flush();
+ const current=source=>$('content').querySelector('[data-col="engine"] [data-action][data-source="'+source+'"]');
+ const original=current('B');assert.equal(original.dataset.action,action);
+ faults.set(path,async()=>{await waiting.promise;if(!code)throw new Error('engine connection lost');return {ok:false,status:code,text:async()=>JSON.stringify({error:'engine request denied'})};});
+ original.click();await flush();
+ await emit('A');await flush();
+ assert.notEqual(current('B'),original);assert.equal(original.isConnected,false);
+ for(const source of ['A','B'])assert.equal(current(source).hasAttribute('disabled'),true);
+ assert.equal(current('B').getAttribute('aria-busy'),'true');
+ waiting.resolve();await flush();
+ assert.equal(run('state.enginePending'),null);assert.equal(run('state.engineTimer'),null);assert.equal(run('state.writeBusy'),false);
+ for(const source of ['A','B']){
+  assert.equal(current(source).hasAttribute('disabled'),false);assert.equal(!!current(source).disabled,false);
+  assert.equal(current(source).getAttribute('aria-busy'),null);
+ }
+ assert.equal(current('B').textContent,action==='engine-start'?'엔진 켜기':'엔진 끄기');
+ assert.ok(messages().some(text=>text.includes(code?'engine request denied':'engine connection lost')));
+ $('engine').onclick();
+ for(const source of ['A','B'])assert.equal($('engine-menu').querySelector('[data-action="'+action+'"][data-source="'+source+'"]').hasAttribute('disabled'),false);
+ $('engine-menu').hidePopover();
+ faults.delete(path);const before=calls.filter(([p,method])=>p===path&&method==='POST').length;
+ current('B').click();await flush();
+ const posts=calls.filter(([p,method])=>p===path&&method==='POST');assert.equal(posts.length,before+1);assert.equal(posts.at(-1)[3],'B');
+ await advance(30000);clear();
+}
+console.log('PASS replaced project engine controls release after delayed 409/500/connection failure and retry the same source');
 
 
 await move('/tasks');clear();

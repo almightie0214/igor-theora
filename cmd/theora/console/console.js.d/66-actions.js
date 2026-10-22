@@ -34,7 +34,7 @@ async function commitWrite(button, def) {
   if(engine && state.enginePending){state.enginePending.sent=true;}
   if(def.refresh!==false)await refresh(def.refresh==='settings');
  }catch(error){
-  if(engine){clearEngineWait();header(state.snapshot);}
+  if(engine)clearEngineWait();
   if(def.login){state.loginPending=null;closeToast('login');}
   if(popup)popup.close();
   if(def.goalDialog && $('goal-error'))$('goal-error').textContent=error.message;
