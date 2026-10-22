@@ -3432,7 +3432,7 @@ document.addEventListener('click',event=>{
  const chip=event.target.closest('[data-running-chip]');if(chip){state.runningChip=state.runningChip===chip.dataset.runningChip?'':chip.dataset.runningChip;board();return;}
  const group=event.target.closest('[data-group]');if(group){const row=group.closest('tr');row.dataset.collapsed=String(row.dataset.collapsed!=='true');board();return;}
  const clear=event.target.closest('[data-clear-filter]');if(clear){event.preventDefault();$('search').value='';state.query='';state.runningChip='';for(const order of Object.values(state.tableOrders))for(const values of Object.values(order.filters))values.clear();state.page=1;navigate(listPath());return;}
- if(!event.target.closest('.project-row-menu'))closeProjectMenus();
+ if(typeof closeProjectMenus==='function'&&!event.target.closest('.project-row-menu'))closeProjectMenus();
  const action=event.target.closest('[data-action]');if(action){if(action.dataset.action==='run-halt'){event.preventDefault();return;}if(!action.disabled&&!action.hasAttribute('disabled'))writeAction(action);return;}
  const task=event.target.closest('[data-task]');if(task){if(task.matches('tr[data-task],.graph-node'))toggleTaskDetail(task);else openTask(task.dataset.task);return;}
  if(event.target.closest('[data-graph-goal]')){state.graphPick=null;paintGraphSelection();}
