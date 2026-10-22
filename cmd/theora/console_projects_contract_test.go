@@ -12,6 +12,11 @@ func writeConsoleSourceRegistry(t *testing.T, home string, entries []projectEntr
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
+	for i := range entries {
+		if entries[i].Name == "" {
+			entries[i].Name = filepath.Base(entries[i].Path)
+		}
+	}
 	data, err := json.Marshal(projectRegistry{Projects: entries})
 	if err != nil {
 		t.Fatal(err)

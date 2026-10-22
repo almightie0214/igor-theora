@@ -96,17 +96,19 @@ func Open(ctx context.Context, projectPath, branch string) (*Repo, error) {
 }
 
 // InspectProject checks a project root without requiring a repository or commit.
-// It returns every independent validation failure, without writing any files.
-func InspectProject(ctx context.Context, projectPath, branch string) (*Repo, []error) {
+// It returns every independent validation failure, without writing any files,
+// and the branch HEAD names so the caller can choose the merge branch. An
+// absent branch, an unborn repository or a detached HEAD yields an empty name.
+func InspectProject(ctx context.Context, projectPath string) (*Repo, string, []error) {
 	path, err := physicalPath(projectPath)
 	if err != nil {
-		return nil, []error{fmt.Errorf("project path must be a directory: %w", err)}
+		return nil, "", []error{fmt.Errorf("project path must be a directory: %w", err)}
 	}
 	executable, err := gitExecutable()
 	if err != nil {
-		return nil, []error{err}
+		return nil, "", []error{err}
 	}
-	r := &Repo{path: path, branch: branch, executable: executable, refs: &refNames{valid: map[string]bool{}}}
+	r := &Repo{path: path, executable: executable, refs: &refNames{valid: map[string]bool{}}}
 	failures := r.rootChecks(ctx, true)
 	version, err := r.run(ctx, path, nil, nil, "--version")
 	if err == nil {
@@ -115,10 +117,20 @@ func InspectProject(ctx context.Context, projectPath, branch string) (*Repo, []e
 	if err != nil {
 		failures = append(failures, err)
 	}
-	if err := r.checkRef(ctx, branch); err != nil {
-		failures = append(failures, err)
-	}
-	return r, failures
+	head, _ := r.run(ctx, path, nil, nil, "symbolic-ref", "-q", "--short", "HEAD")
+	return r, strings.TrimSpace(string(head)), failures
+}
+
+// PhysicalPath resolves directory links in an existing project path. The
+// registry stores this value so one path spelling identifies one project.
+func PhysicalPath(path string) (string, error) {
+	return physicalPath(path)
+}
+
+// CheckProjectWorktreePath applies the portable integration worktree limit
+// before a missing project directory is created.
+func CheckProjectWorktreePath(projectPath string) error {
+	return checkPathLength(filepath.Join(projectPath, ".theora", "worktrees", "integration"))
 }
 
 func (r *Repo) rootChecks(ctx context.Context, allowNew bool) []error {

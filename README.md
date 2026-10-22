@@ -31,10 +31,11 @@ Windows에서 네이티브로 돈다. Linux/macOS에서는 아래 바이너리 �
    go build -o .theora/bin/theora.exe ./cmd/theora
    ```
    끝나면 보이는 것: `.theora/bin/theora.exe` 바이너리.
-2. **프로젝트 추가.** 기존 디렉터리를 검증하고, git이 없으면 `main`으로 초기화한다. `.gitignore`에 `.theora/`를 넣고 설정을 만든다. 기존 설정이 있으면 거부하며 gate 파일은 덮어쓰지 않는다. `project.role_contracts`는 Theora checkout의 `roles/`, `project.harness_contract`는 루트 `AGENTS.md`를 가리키므로 checkout을 옮기면 고친다.
+2. **프로젝트 추가.** 기존 디렉터리를 검증하고, git이 없으면 `main`으로 초기화한다. `.gitignore`에 `.theora/`를 넣고 설정을 만든다. 이미 쓰던 프로젝트도 같은 절차로 오른다: 있는 파일과 설정은 그대로 두고 없는 것만 만든다. `project.role_contracts`는 Theora checkout의 `roles/`, `project.harness_contract`는 루트 `AGENTS.md`를 가리키므로 checkout을 옮기면 고친다.
    ```powershell
-   .theora/bin/theora.exe project add "<프로젝트 절대 경로>" --branch main
+   .theora/bin/theora.exe project add "<프로젝트 절대 경로>" --name "<이름>"
    ```
+   이름을 생략하면 디렉터리 마지막 이름을 쓴다. 브랜치는 넘기지 않는다: 설정이 있으면 그 `project.branch`, 없으면 HEAD의 `main`·`master`, 새 저장소면 `main`이다 (다른 브랜치의 HEAD는 exit 2).
    빈 디렉터리의 출력 예 (`commit` 값은 실행마다 다르다):
    ```text
    + .gitignore
@@ -46,7 +47,7 @@ Windows에서 네이티브로 돈다. Linux/macOS에서는 아래 바이너리 �
    목록: 기록됨
    계약을 이 프로젝트에 맞게 바꾸려면 .theora/AGENTS.md 또는 .theora/roles/<role>/agent.md를 둔다 (없으면 Theora 것을 쓴다)
    ```
-   끝나면 보이는 것: 대상의 `.theora/config/theora.json`과 `.gitignore`만 담은 첫 commit. 표지가 있으면 `go.mod` → `Cargo.toml` → `package.json`(test script 필요) → `pyproject.toml` 순서로 첫 해당 표지의 `theora.gate.json` 초안도 생성·commit한다. 초안을 확인하고 필요하면 수정해 **통합 브랜치에 다시 커밋한다** (엔진은 커밋된 gate를 읽는다). 표지가 없으면 gate는 없음이며, 검사가 필요할 때 직접 추가·commit한다. 형식 예는 [이 저장소의 theora.gate.json](theora.gate.json)이다. 사용자 index의 다른 staged 파일과 작업 변경은 commit하지 않고 그대로 둔다. 대상 두 파일에 이미 stage·수정이 있으면 commit하거나 되돌린 뒤 다시 실행한다. 목록은 홈의 `.theora/projects.json`에 기록되며 `theora project list`로 path·branch·설정 존재 여부를 본다. 홈 기록이 실패해도 WARN과 함께 추가는 성공한다.
+   끝나면 보이는 것: 대상의 `.theora/config/theora.json`과 `.gitignore`만 담은 첫 commit. 표지가 있으면 `go.mod` → `Cargo.toml` → `package.json`(test script 필요) → `pyproject.toml` 순서로 첫 해당 표지의 `theora.gate.json` 초안도 생성·commit한다. 초안을 확인하고 필요하면 수정해 **통합 브랜치에 다시 커밋한다** (엔진은 커밋된 gate를 읽는다). 표지가 없으면 gate는 없음이며, 검사가 필요할 때 직접 추가·commit한다. 형식 예는 [이 저장소의 theora.gate.json](theora.gate.json)이다. 사용자 index의 다른 staged 파일과 작업 변경은 commit하지 않고 그대로 둔다. 대상 두 파일에 이미 stage·수정이 있으면 commit하거나 되돌린 뒤 다시 실행한다. 목록은 홈의 `.theora/projects.json`에 이름·경로로 기록되며 `theora project list`로 이름·경로·설정의 브랜치·설정 존재 여부를 본다. 등록 끝에 프로젝트 DB를 열어 만들며, DB를 만들지 못하면 목록은 바뀌지 않는다. 홈 기록이 실패해도 WARN과 함께 추가는 성공한다. `project remove <이름>`은 목록에서만 빼고 디렉터리는 그대로 둔다. `project rename <이름> <새 이름>`은 목록 이름만 바꾼다. `project path <이름> <경로>`는 새 디렉터리에 같은 추가 절차를 먼저 밟은 뒤 경로만 바꾼다. 엔진·콘솔이 실행 중인 프로젝트는 remove·path가 exit 2로 거절되고 rename은 된다.
    **프로젝트별 계약(선택).** 계약은 복사하지 않는다. 대상의 `.theora/AGENTS.md`를 두면 설정의 Theora 하네스 파일 대신 쓰고, `.theora/roles/<role>/agent.md`와 `skills/*.md`를 두면 그 역할 디렉터리 전체를 대신 쓴다 (없는 역할은 Theora 것). 대상 저장소 루트의 AGENTS.md는 지시로 읽지 않는다. 계약은 매 agent run 시작에 다시 읽으며 시작 INFO `contracts`에 하네스·역할별 `theora|project` 출처가 남는다. 있는 프로젝트 계약이 읽기 불가·디렉터리·링크이거나 역할 디렉터리에 agent.md가 없으면 오류다. 역할 계약은 4,000자 이상·64 KiB 이하, 하네스는 16,000자 초과 시 WARN 뒤 생략하며 Theora 파일로 물러나지 않는다. `.theora/`는 로컬 운영 설정이라 commit하지 않는다.
 3. **로그인.** `codex` 대신 `claude` 또는 `xai`를 선택할 수 있다. codex·claude는 출력된 URL을 브라우저로 열어 승인한다 (codex callback은 `127.0.0.1:1455`, claude는 임의 포트). xai는 출력된 URL을 열고 출력된 코드를 입력한다. `project add`의 기본 역할은 모두 codex다. **Claude/xAI만 쓴다면 다음 실행 전에** 대상의 `.theora/config/theora.json`을 열어 `roles`의 `implementer`·`reviewer`·`maestro`·`briefer`·`designer` 다섯 역할 각각의 `provider`를 로그인한 provider로, `model`을 그 provider의 모델로 바꾸고 저장한다 (Claude 예: `claude` / `claude-opus-4-6`, xAI 예: `xai` / `grok-4.7`). 다른 설정은 그대로 둔다.
    ```powershell
@@ -85,7 +86,8 @@ Windows에서 네이티브로 돈다. Linux/macOS에서는 아래 바이너리 �
 |---|---|
 | `프로젝트 검증 실패` | 함께 출력된 모든 원인을 고친다: 디렉터리·primary 저장소·통합 브랜치 checkout·경로 길이·대상 파일의 미커밋 변경 |
 | `commit 게시 거부` | 실행 중 head가 움직였는지 확인하고 다시 실행 |
-| `이미 추가된 프로젝트: config already exists` | `project add`는 한 번. `.theora/config/theora.json`을 직접 고치거나 콘솔 설정에서 |
+| `이미 추가된 프로젝트: 이름 `x`` | 이름이나 경로가 이미 목록에 있다. `project rename`·`project path`로 바꾸거나 `project list`에서 확인 |
+| `프로젝트가 사용 중이다` | 엔진이나 콘솔이 그 프로젝트에서 살아 있다 (`remove`·`path`). 종료하거나 rename을 쓴다 |
 | `1455 포트를 쓰는 프로세스를 종료하라` | codex 로그인 포트 충돌: 해당 프로세스를 종료하고 다시 로그인 |
 | 콘솔 계정 탭에 provider가 `연결 안 됨` | 그 provider로 `login`. 해당 계정이 없다면 3번처럼 역할의 provider/model을 보유 계정으로 바꾼다 (역할이 쓰는 provider마다 자격 필요) |
 

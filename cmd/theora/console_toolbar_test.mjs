@@ -135,7 +135,7 @@ async function checkProjectCreate() {
  assert.equal(box.querySelector('button'),opener,'project refresh discarded the dialog opener');
  opener.click();await flush();
  assert.equal($('project-dialog').open,true);assert.equal($('project-dialog').getAttribute('aria-label'),'프로젝트 추가');
- assert.equal($('project-path').value,'');assert.equal($('project-branch').value,'main');assert.equal(document.activeElement,$('project-path'));
+ assert.equal($('project-path').value,'');assert.equal($('project-name').value,'');assert.equal(document.activeElement,$('project-path'));
  $('project-dialog').querySelector('[data-action="project-cancel"]').click();await flush();assert.equal(document.activeElement,opener);
  run(`
   const projectFetch=fetch;let projectMode='failure',projectBody,projectTarget,projectReads=0;
@@ -151,11 +151,16 @@ async function checkProjectCreate() {
    return projectFetch(path,options);
   };
  `);
- opener.click();await flush();$('project-path').value='/isolated/new';$('project-branch').value='topic';
+ opener.click();await flush();$('project-path').value='/isolated/new';$('project-name').value='새 프로젝트';
  $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
- assert.equal($('project-dialog').open,true);assert.equal($('project-path').value,'/isolated/new');assert.equal($('project-branch').value,'topic');
+ assert.equal($('project-dialog').open,true);assert.equal($('project-path').value,'/isolated/new');assert.equal($('project-name').value,'새 프로젝트');
  assert.equal($('project-error').textContent,'invalid primary repository\nbranch mismatch\n프로젝트 검증 실패');
- assert.equal(run('projectTarget'),'A');assert.deepEqual(JSON.parse(run('JSON.stringify(projectBody)')),{path:'/isolated/new',branch:'topic'});
+ assert.equal(run('projectTarget'),'A');assert.deepEqual(JSON.parse(run('JSON.stringify(projectBody)')),{name:'새 프로젝트',path:'/isolated/new'});
+ // An empty name is omitted from the request and no branch is sent.
+ $('project-name').value='';
+ $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
+ assert.deepEqual(JSON.parse(run('JSON.stringify(projectBody)')),{path:'/isolated/new'});
+ assert.equal(Object.hasOwn(JSON.parse(run('JSON.stringify(projectBody)')),'branch'),false);
  // Registry WARN is a successful add but has no new row and must remain visible.
  run("projectMode='warn'");
  $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
@@ -164,7 +169,7 @@ async function checkProjectCreate() {
  assert.match(warning.textContent,/목록: WARN locked/);assert.equal(warning.dataset.toastStay,'true');
  assert.equal(document.querySelector('.project-table a[href="/tasks?project=C"]'),null);assert.ok(run('projectReads')>0);
  projects.push({id:'C',name:'New project',path:'/isolated/new',branch:'main',current:false});
- run("projectMode='success';projectReads=0");opener.click();await flush();$('project-path').value='/isolated/new';
+ run("projectMode='success';projectReads=0");opener.click();await flush();$('project-path').value='/isolated/new';$('project-name').value='새 프로젝트';
  $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
  assert.equal($('project-dialog'),null);assert.equal(document.activeElement,opener);assert.ok(run('projectReads')>0);
  assert.ok(document.querySelector('.project-table a[href="/tasks?project=C"]'),'successful add did not refresh the project rows');

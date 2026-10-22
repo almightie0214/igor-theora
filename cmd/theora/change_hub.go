@@ -46,7 +46,15 @@ func (h *changeHub) receive(project string, tables []string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if slices.Contains(tables, "projects") {
+		// The list belongs to no single project, and a signal may name the path a
+		// project just left. Every screen repaints instead of resolving the path.
 		h.sources = consoleProjectSources(h.project)
+		h.signals.notice(project, tables)
+		for _, source := range h.sources.Sources {
+			h.signals.screenChange(source.ID, tables)
+		}
+		h.signals.publishSource("")
+		return
 	}
 	path, err := consoleProjectPath(project)
 	if err != nil {

@@ -2611,7 +2611,7 @@ function projectDialog(opener) {
  if($('project-dialog'))return;
  const dialog=document.createElement('dialog');dialog.id='project-dialog';
  dialog.setAttribute('aria-label','프로젝트 추가');
- dialog.innerHTML=V.dialogShell({title:'프로젝트 추가',body:'<label>경로<input id="project-path" aria-label="경로" required autofocus></label><label>브랜치<input id="project-branch" aria-label="브랜치" value="main" required></label><p id="project-error" class="error-text" role="alert"></p>',confirm:'추가',cancelAction:'project-cancel',confirmAction:'project-submit'});
+ dialog.innerHTML=V.dialogShell({title:'프로젝트 추가',body:'<label>이름<input id="project-name" aria-label="이름"></label><label>경로<input id="project-path" aria-label="경로" required autofocus></label><p id="project-error" class="error-text" role="alert"></p>',confirm:'추가',cancelAction:'project-cancel',confirmAction:'project-submit'});
  dialog.returnFocus=opener||document.activeElement;
  dialog.onclose=()=>{const back=dialog.returnFocus;dialog.remove();queueMicrotask(()=>returnFocus(back));};
  dialog.oncancel=event=>{if(dialog.busy)event.preventDefault();};
@@ -2625,7 +2625,8 @@ async function projectAction(action,button) {
  const controls=[...dialog.querySelectorAll('button,input')];
  dialog.busy=true;state.writeBusy=true;controls.forEach(node=>node.disabled=true);$('project-error').textContent='';
  try {
-  const result=await post('/project/add',{path:$('project-path').value,branch:$('project-branch').value});
+  const name=$('project-name').value.trim();
+  const result=await post('/project/add',name?{name,path:$('project-path').value}:{path:$('project-path').value});
   dialog.close();
   const output=document.createElement('span');output.textContent=result.output;
   toast('프로젝트 추가','info','project-add',output,/^목록: WARN/m.test(result.output));

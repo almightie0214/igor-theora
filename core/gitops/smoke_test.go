@@ -692,7 +692,7 @@ func checkInspectProjectWithoutCommit(t *testing.T) {
 		}
 	})
 	ctx := context.Background()
-	r, failures := InspectProject(ctx, dir, "main")
+	r, head, failures := InspectProject(ctx, dir)
 	selected, err := gitExecutable()
 	if err != nil {
 		t.Fatal(err)
@@ -700,11 +700,14 @@ func checkInspectProjectWithoutCommit(t *testing.T) {
 	if r == nil || r.executable != selected || len(failures) != 0 {
 		t.Fatal(r, failures)
 	}
+	if head != "" {
+		t.Fatalf("absent repository reported branch %q", head)
+	}
 	if _, err := r.LocalIndex(ctx, "", "init", "-b", "main"); err != nil {
 		t.Fatal(err)
 	}
-	if _, failures := InspectProject(ctx, dir, "main"); len(failures) != 0 {
-		t.Fatal(failures)
+	if _, head, failures = InspectProject(ctx, dir); len(failures) != 0 || head != "main" {
+		t.Fatal(head, failures)
 	}
 	if _, err := Open(ctx, dir, "main"); err == nil {
 		t.Fatal("Open accepted a branch without a commit")
@@ -716,7 +719,7 @@ func checkInspectProjectWithoutCommit(t *testing.T) {
 	if err := os.Mkdir(child, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, failures := InspectProject(ctx, child, "main"); len(failures) == 0 {
+	if _, _, failures := InspectProject(ctx, child); len(failures) == 0 {
 		t.Fatal("accepted a parent repository's subdirectory")
 	}
 }

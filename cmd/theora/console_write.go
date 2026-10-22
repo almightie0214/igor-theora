@@ -192,8 +192,8 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, t
 
 func (c *consoleControl) addProject(ctx context.Context, data []byte) (consoleRow, int, error) {
 	var input struct {
-		Path   string          `json:"path"`
-		Branch json.RawMessage `json:"branch"`
+		Name string `json:"name"`
+		Path string `json:"path"`
 	}
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
@@ -201,21 +201,12 @@ func (c *consoleControl) addProject(ctx context.Context, data []byte) (consoleRo
 	if strings.TrimSpace(input.Path) == "" || !filepath.IsAbs(input.Path) {
 		return nil, 400, errors.New("path must be an absolute project path")
 	}
-	branch := "main"
-	if len(input.Branch) > 0 {
-		branch = ""
-		if err := json.Unmarshal(input.Branch, &branch); err != nil {
-			return nil, 400, err
-		}
-	}
-	if strings.TrimSpace(branch) == "" {
-		return nil, 400, errors.New("branch must not be blank")
-	}
 	var output bytes.Buffer
-	code, err := c.projectAdd(ctx, arguments{project: filepath.Clean(input.Path), branch: branch}, c.home, &output)
+	a := arguments{project: filepath.Clean(input.Path), name: strings.TrimSpace(input.Name)}
+	code, err := c.projectAdd(ctx, a, c.home, &output)
 	if err != nil {
 		status := 500
-		if code == 2 || errors.Is(err, errProjectAdded) {
+		if code == 2 || errors.Is(err, errProjectExists) {
 			status = 400
 		}
 		return nil, status, fmt.Errorf("%s%w", output.String(), err)
