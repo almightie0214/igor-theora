@@ -70,6 +70,9 @@ func (f *projectStub) TrackingHead(_ context.Context, remote, branch string) (st
 
 func (f *projectStub) Fetch(_ context.Context, remote, branch string) (gitops.CommandResult, error) {
 	f.calls = append(f.calls, projectCall{args: []string{"fetch", remote, branch}})
+	if f.empty && branch != "" {
+		return gitops.CommandResult{ExitCode: 128}, errors.New("git fetch: exit status 128 (cause: unknown)")
+	}
 	return gitops.CommandResult{}, nil
 }
 
@@ -475,19 +478,43 @@ func caseProjectRemotePublish(t *testing.T) {
 
 // No tracking ref, so the empty remote equals the unborn local branch and the push creates it without an upstream.
 func caseProjectRemoteEmpty(t *testing.T) {
-	projectHome(t)
-	dir := filepath.Join(t.TempDir(), "fresh")
-	stub := &projectStub{remote: "origin", empty: true, unborn: true}
-	code, err, out := addWith(t, arguments{project: dir, clone: "https://host/r.git"}, dir, stub)
-	passedAdd(t, code, err, out)
-	remote, commit, branch := stub.pushed()
-	if remote != "origin" || branch != "main" || commit == "" {
-		t.Fatal("an empty remote was not published", remote, commit, branch)
-	}
-	if slices.ContainsFunc(stub.calls, func(c projectCall) bool {
-		return c.args[0] == "branch" || (c.args[0] == "config" && len(c.args) > 1 && c.args[1] == "--set")
-	}) {
-		t.Fatal("publication configured an upstream", stub.calls)
+	for _, mode := range []string{"clone", "existing"} {
+		t.Run(mode, func(t *testing.T) {
+			projectHome(t)
+			dir := filepath.Join(t.TempDir(), "fresh")
+			stub := &projectStub{remote: "origin", empty: true, unborn: true}
+			a := arguments{project: dir}
+			if mode == "clone" {
+				a.clone = "https://host/r.git"
+			} else {
+				writeTestFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
+			}
+			code, err, out := addWith(t, a, dir, stub)
+			passedAdd(t, code, err, out)
+			remote, commit, branch := stub.pushed()
+			if remote != "origin" || branch != "main" || commit == "" {
+				t.Fatal("an empty remote was not published", remote, commit, branch)
+			}
+			if mode != "clone" {
+				fetch := slices.IndexFunc(stub.calls, func(c projectCall) bool { return c.args[0] == "fetch" })
+				if fetch < 0 || !slices.Equal(stub.calls[fetch].args, []string{"fetch", "origin", ""}) {
+					t.Fatal("existing empty remote did not use its configured fetch refspec", stub.calls)
+				}
+				tracking := slices.IndexFunc(stub.calls, func(c projectCall) bool { return c.args[0] == "tracking" })
+				if tracking <= fetch || tracking >= stub.pushIndex {
+					t.Fatal("empty remote was not fetched and compared before publication", stub.calls)
+				}
+			}
+			registry, readErr := projectRegistryRead()
+			if readErr != nil || len(registry.Projects) != 1 {
+				t.Fatal("empty remote registration", registry, readErr)
+			}
+			if slices.ContainsFunc(stub.calls, func(c projectCall) bool {
+				return c.args[0] == "branch" || (c.args[0] == "config" && len(c.args) > 1 && c.args[1] == "--set")
+			}) {
+				t.Fatal("publication configured an upstream", stub.calls)
+			}
+		})
 	}
 }
 

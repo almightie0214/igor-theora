@@ -178,7 +178,8 @@ func projectRemote(ctx context.Context, target projectTarget, head string) (stri
 	}
 	// A just-cloned repository already holds what its remote has.
 	if !target.cloned {
-		if _, err := target.repo.Fetch(ctx, remote, target.branch); err != nil {
+		// The configured refspec also succeeds when the remote has no branches yet.
+		if _, err := target.repo.Fetch(ctx, remote, ""); err != nil {
 			return "", 1, err
 		}
 	}

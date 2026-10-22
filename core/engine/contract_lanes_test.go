@@ -82,6 +82,7 @@ func checkLaneValidation(t *testing.T) {
 		{"absolute", []agent.Lane{{Paths: []string{"/x"}, Brief: "brief"}}},
 		{"outside", []agent.Lane{{Paths: []string{"else.txt"}, Brief: "brief"}}},
 		{"overlap", []agent.Lane{{Paths: []string{"left.txt"}, Brief: "brief"}, {Paths: []string{"left.txt/child"}, Brief: "brief"}}},
+		{"name prefix overlap", []agent.Lane{{Paths: []string{"left.txt"}, Brief: "brief"}, {Paths: []string{"left.txt.d/child"}, Brief: "brief"}}},
 	}
 	tests[1].lanes = append(tests[1].lanes, agent.Lane{Paths: []string{"fifth"}, Brief: "brief"})
 	for _, test := range tests {

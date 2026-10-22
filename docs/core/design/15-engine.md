@@ -4,13 +4,13 @@
 
 ### 15.1 부모·자식과 냉기동
 
-`theora run`은 foreground 감독 부모다. 같은 바이너리를 `run --child <같은 인자>`로 띄워 기다리며 engine·Reset·attempt 재진입과 `run.lock`은 자식이 소유한다. 내부 `--child`는 사용자가 직접 실행하는 명령이 아니다. 자식은 보통의 `os/exec`로 같은 콘솔·프로세스 그룹에서 실행하고 stdin·stdout은 상속한다. stderr는 그대로 부모 stderr에 쓰면서 마지막 64 KiB를 메모리에 둔다. 부모는 실행기의 별도 그룹/Job을 만들거나 자식에게 신호를 전달하지 않는다. 터미널 Ctrl+C가 부모·자식에 함께 닿고 부모는 자식이 끝나길 기다리며 다시 띄우지 않는다 (`cmd/theora/parent.go`의 `launchChild`, `childStderr`).
+`theora run`은 foreground 감독 부모다. 같은 바이너리를 `run --child <같은 인자>`로 띄워 기다리며 engine·Reset·attempt 재진입과 `run.lock`은 자식이 소유한다. 내부 `--child`는 사용자가 직접 실행하는 명령이 아니다. 자식은 보통의 `os/exec`로 같은 콘솔·프로세스 그룹에서 실행하고 stdin·stdout은 상속한다. stderr는 launch마다 비우고 그대로 부모 stderr에 쓰면서 마지막 64 KiB를 메모리에 둔다. 부모는 실행기의 별도 그룹/Job을 만들거나 자식에게 신호를 전달하지 않는다. 터미널 Ctrl+C가 부모·자식에 함께 닿고 부모는 자식이 끝나길 기다리며 다시 띄우지 않는다 (`cmd/theora/parent.go`의 `launchChild`, `childStderr`).
 
 **냉기동 권한.** 새 지원 부모만 실행 계약을 초기화한다. 순서는 살아 있는 부모·자식 중복 확인 → `execution-control.lock`과 자식과 같은 `run.lock` 배타 획득 → 부모 재확인 → 공유 UI 지원 확인 → 자식 바이너리 지원 확인 → 필요한 백업·전환 및 실행 선택 초기화 → 부모 신원 발행이다. 잠금은 첫 자식 실행 전에 해제한다. 기존 부모나 살아 있는 자식이 있거나 pid를 확인할 수 없으면 거부한다.
 
 공유 UI 포트에 bind할 수 있으면 UI가 없는 것으로 본다. bind가 안 되면 `/run`의 200과 `Theora-Execution-Control: 1`을 확인해야 한다. 응답 없음·알 수 없는 서비스·미지원 UI는 백업·활성화·자식 실행 전에 거부하고 지원 바이너리로 UI를 다시 띄우도록 안내한다. 단순히 포트를 사용 중이라는 이유로 지원하는 UI라고 보지 않는다 (`cmd/theora/parent_ui.go`의 `checkParentUIExecution`).
 
-부모는 첫 자식·교체 자식·실패 후 자식을 시작하기 전에 실행 파일 내부 `__execution-contract` JSON의 parent·child·activate 지원을 조회한다. 조회 실패나 DB 계약 미지원이면 자식을 실행하지 않는다. `run.state.parent.execution_contract`는 부모의 지원 단계이지 DB 활성 단계가 아니다. 계약 1 자식도 살아 있는 지원 부모를 확인한다 (`cmd/theora/execution_contract.go`).
+부모는 첫 자식·교체 자식·실패 후 자식을 시작하기 전에 실행 파일 내부 `__execution-contract` JSON의 parent·child·activate 지원을 조회한다. 이 명령·응답은 그대로 유지하며 skip 지원은 별도 `__rebuild-skip`으로 조회한다. 두 내부 명령은 인자 해석·설정 읽기 전에 응답한다. 냉기동 자식은 부모 자신의 바이너리라 skip을 지원한다. 실행 계약 조회 실패나 DB 계약 미지원이면 자식을 실행하지 않는다. `run.state.parent.execution_contract`는 부모의 지원 단계이지 DB 활성 단계가 아니다. 계약 1 자식도 살아 있는 지원 부모를 확인한다 (`cmd/theora/execution_contract.go`).
 
 계약 0 DB는 새 부모의 첫 수동 냉기동에서 `.theora/backups/execution-0-*.sqlite3`의 일관된 독립 백업 뒤 원자적으로 계약 1로 바뀐다. 백업·DB 전환 규칙은 [§5](05-storage.md)다. 계약 1 냉기동은 선택·자동시작을 비우고 generation을 올리되 요청 순서·paused·attempt·run 자료를 유지한다. `--start`는 초기화 뒤 별도 프로젝트 전체 시작 명령이다. `--until`은 전환·선택 변경 전에 안내와 exit 2로 거부한다. 남은 `runtime/halt`는 지운다. store·백업·전환 실패는 exit 1이며 자식을 띄우지 않고 자료를 남긴다. 자동 자식 교체·실패 재시도는 냉기동 초기화를 하지 않아 선택·자동시작·세대를 유지한다 (`coldParentControl`, `writeParentControl`, `selectExecutionColdStart`).
 
@@ -31,7 +31,11 @@ hosting은 프로젝트 브랜치에 upstream이 있고 `gh auth status`가 0일
 | 3 (교체 요청) | `.theora/runtime/next`가 가리키는 바이너리로 자식을 다시 시작 |
 | 그 밖 (panic·오류) | 10초 뒤 같은 바이너리로 재시도. 10분 안의 실패가 3회 모이면 부모 Maestro 질의 |
 
-next는 절대 경로이며 symlink를 해석한 실제 대상도 `.theora/runtime` 안의 파일이어야 한다. 계약 0에서 교체 바이너리가 10초 안에 0·3 이외의 코드로 실패하면 직전 바이너리로 되돌리고 WARN을 남긴다. 그 실패 경로를 다시 next로 요청하면 exit 1로 무한 교체를 막는다. 계약 1에서는 이 빠른 실패에 이전 바이너리로 돌아가지 않고 자료를 보존한 실패로 끝낸다. fallback 자식도 DB 계약 지원 검사를 통과해야 한다 (`cmd/theora/parent.go`의 `parentExit`, `replacementFailed`, `checkReplacementFailure`, `nextChildBinary`).
+next는 절대 경로이며 symlink를 해석한 실제 대상도 `.theora/runtime` 안의 파일이어야 한다. 교체 수용에는 `<binary>.revision` 첫 줄의 전체 commit id와 `__rebuild-skip` 조회의 성공(exit 0·출력 `1`)이 필요하다. revision의 stat 줄은 비교하지 않는다. 실패 head를 식별하는 것이지 바이너리 신뢰를 검증하는 경계가 아니기 때문이다. 조회는 실행 계약 조회와 같은 시간 상한을 쓴다. 조건을 못 채우면 요청된 바이너리를 launch하지 않고 WARN 후 요청한 자식의 바이너리로 돌아간다. head를 알면 skip을 붙이며 시작 실패가 아니므로 수정 Goal은 만들지 않는다.
+
+수용한 교체 바이너리가 빠른 실패 구간에 0·3 이외의 코드로 끝나면 DB 계약과 무관하게 직전 바이너리로 되돌리고 WARN을 남긴다. 복귀 자식의 DB 계약 지원은 다른 launch와 똑같이 검사하며 미지원일 때만 자료를 남긴 실패로 끝난다. 저장 변경이 이전 판독기의 의미를 깨지 않는 전제는 §5.2가 정한다. 경로별 실패 이력으로 부모를 종료하지 않는다. 실패 head와 복귀 경로를 메모리에 두고 그 경로의 launch·재시도에만 `THEORA_REBUILD_SKIP`을 붙이며 다음 교체 자식에는 넘기지 않는다. 복귀 자식이 그 head를 마지막 빌드 시도로 삼아 같은 head의 재교체를 막는다. 부모 재시작은 이 메모리를 비우지만 수정 Goal은 id로 중복을 막는다 (`cmd/theora/parent.go`의 `parentExit`, `replacementFailed`, `parentReplacement`, `nextChildBinary`).
+
+복귀 launch 전에 부모는 실패 head·바이너리 경로·종료 코드·그 launch stderr의 마지막 부분을 담은 정해진 수정 Goal을 만든다. id는 `replace-<head 앞부분>`, Task는 `startup-fix`이며 design은 없다. Goal·Task spec은 시작 실패 원인 수정과 재현 테스트 추가를 요구하고, 리뷰 전 필수 검사는 추가한 재현 테스트의 `go test` 명령만 둔다. build·vet·전체 검사는 gate가 맡아 작업 루트에 실행 파일을 만들지 않는다. touches·allowed는 `core`·`cmd/theora`·`docs/core`·`roles`로 원인 위치를 조사할 수 있게 한다. JSON은 `graph.ParseGoalSpec`으로 검증한 뒤 `Store.AddGoal`로 등록하고 `ExecutionControl`의 generation으로 Goal 시작을 선택한다. 같은 id가 있으면 등록·시작 모두 건너뛴다. 검증·DB 열기·조회·등록·선택·닫기의 실패는 단계와 오류를 WARN으로 남기고 복귀한다. 계약 비활성 DB도 선택 실패를 이 경로로 처리한다. 복귀를 모델·네트워크 가용성에 묶지 않으므로 issue 사본 생성이나 모델 호출을 하지 않는다 (`addStartupGoal`).
 
 wake 포트 점유는 같은 바이너리 재시도나 Maestro가 풀 수 없으므로 부모는 exit 1로 끝낸다. 그 밖의 반복 실패에서 부모는 `engine.MaestroOnce`를 직접 부른다. 대상 Task는 열려 있던 run 중 가장 최근 것, 없으면 전체의 가장 최근 run의 Task다. packet은 보통 Maestro packet의 Last failure 대신 `# Engine failure`에 종료 코드들·stderr 마지막 64 KiB·열린 run 목록을 넣고 같은 내용을 engine_failure note로 남긴다. 보통 도구에 종료 도구 restart가 더해진다. restart 결정은 실패 묶음을 비우고 자식을 다시 띄우며 다른 종료 결정·질의 실패는 부모 exit 1이다. 한 시간에 질의는 두 번까지이고 세 번째는 묻지 않고 exit 1이다. 질의 중 Ctrl+C는 exit 0이다. 역할의 판단·도구 제한은 [§12](12-roles.md)다 (`parentFailures`, `parentTask`, `core/engine/maestro_once.go`).
 
@@ -53,9 +57,9 @@ wake 포트 점유는 같은 바이너리 재시도나 Maestro가 풀 수 없으
 
 ### 15.4 재빌드와 교체 시점
 
-자동 재빌드는 실행 바이너리 revision이 프로젝트 저장소에 있을 때만 켠다. revision은 실행 파일 옆 `<binary>.revision`의 첫 줄(40자 head)을 둘째 줄 `<크기> <mtime UnixNano>`가 지금 바이너리 stat과 일치할 때만 사용하고 아니면 내장 VCS 표시를 사용한다. 둘 다 없거나 프로젝트에 없는 revision이면 INFO 후 꺼진다. 바이너리 전체를 해시하지 않는 것은 상태 조회마다 큰 실행 파일을 읽지 않기 위해서다 (`core/engine/rebuild.go`의 `BinaryRevision`, `BinaryRevisionOf`, `initRebuild`).
+자동 재빌드는 초기 기준 revision이 프로젝트 저장소에 있을 때만 켠다. 기본 기준인 실행 바이너리 revision은 실행 파일 옆 `<binary>.revision`의 첫 줄(전체 head)을 둘째 줄 `<크기> <mtime UnixNano>`가 지금 바이너리 stat과 일치할 때만 사용하고 아니면 내장 VCS 표시를 사용한다. 유효한 복귀 skip도 없고 자기 revision이 없거나 프로젝트에 없으면 INFO 후 꺼진다. 바이너리 전체를 해시하지 않는 것은 상태 조회마다 큰 실행 파일을 읽지 않기 위해서다 (`core/engine/rebuild.go`의 `BinaryRevision`, `BinaryRevisionOf`, `initRebuild`).
 
-판정 head는 Task base·병합과 같은 goalHead다. upstream이면 remote-tracking `<remote>/<project.branch>`, 없으면 `refs/theora/<branch>`다 (§9). 재빌드 판정 자체는 fetch하지 않는다. upstream 모드의 로컬 main에만 있는 commit은 빌드 대상이 아니다. head 조회 실패·빈 head면 그 tick은 판정하지 않는다. head가 바뀌면 마지막 빌드 시도 revision(초기에는 자식 revision)과 비교한다.
+판정 head는 Task base·병합과 같은 goalHead다. upstream이면 remote-tracking `<remote>/<project.branch>`, 없으면 `refs/theora/<branch>`다 (§9). 재빌드 판정 자체는 fetch하지 않는다. upstream 모드의 로컬 main에만 있는 commit은 빌드 대상이 아니다. head 조회 실패·빈 head면 그 tick은 판정하지 않는다. head가 바뀌면 마지막 빌드 시도 revision과 비교한다. 초기 기준은 자식 revision이지만, 부모가 복귀 launch에 준 `THEORA_REBUILD_SKIP`이 전체 commit id이고 `CommitExists`가 참이면 첫 판정 전에 그 실패 head를 기준으로 둔다. 표시용 바이너리 revision은 바꾸지 않는다. 값이 없거나 형식·존재 확인에 실패하면 WARN 후 자기 revision을 쓴다. 첫 판정 head가 이미 움직였어도 실패 head와의 diff로 판단해야 같은 실패의 반복을 막으면서 후속 제품 변경은 빌드할 수 있다.
 - head가 그 revision의 엄격한 조상이면 건너뛰며 `rebuild skipped: head is not a descendant` WARN을 같은 head에 한 번 남긴다.
 - 자손이거나 서로 갈라졌으면 `core`·`cmd/theora`·`go.mod`·`go.sum` diff로 빌드 대상 변경을 본다. docs만 바뀌었으면 빌드하지 않는다. 갈라진 head로 빌드를 시작할 때 INFO `rebuild from diverged revision`을 남긴다.
 - 빌드 시작 때 마지막 시도 revision을 head로 바꾸고 건너뜀 기록을 비운다. 명령 실패 head를 같은 자식이 반복 빌드하지 않는다. git 조회·diff 오류는 §15.3의 예약 재시도다.

@@ -8,7 +8,7 @@
   "retro": {"every": "1d", "at": "09:00"},
   "cache": {"claude_ttl": "1h"},
   "limits": {"shared_paths": ["docs/"],
-             "max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
+             "max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2, "compaction_percent": 50,
              "max_total_tokens": 1000000, "max_run_duration": "2h",
              "no_progress_window": 4,
              "provider_backoff_initial": "1m", "provider_backoff_max": "30m"},
@@ -46,7 +46,7 @@ gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-ga
 
 ### 11.3 limits·tools·캐시·표시·회고
 
-limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no_progress_window는 양수, max_run_duration·provider_backoff_initial/max와 tools.run_timeout도 양수 duration이다. backoff_max는 initial 이상이어야 한다. `limits.max_parallel_tasks` 로드는 양수면 통과하지만 콘솔 `SaveLimits`는 1–16 정수만 받아 그 키만 바꾼다. 같은 설정 쓰기 잠금 안에서 임시 파일 검증 후 rename하며 다른 아는 필드를 보존한다.
+limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no_progress_window는 양수, max_run_duration·provider_backoff_initial/max와 tools.run_timeout도 양수 duration이다. backoff_max는 initial 이상이어야 한다. `limits.compaction_percent`는 압축 시작 비율이며 50–95 정수만 받고 기본은 50이다. 다음 run부터 적용하고 열린 run은 시작 값을 유지한다. `limits.max_parallel_tasks` 로드는 양수면 통과하지만 콘솔 `SaveLimits(path, maxParallel, compactionPercent)`는 병렬 수 1–16과 압축 비율 50–95 정수를 받아 두 키를 함께 바꾼다. 같은 설정 쓰기 잠금 안에서 임시 파일 검증 후 rename하며 다른 아는 필드를 보존한다.
 
 최상위 선택 `cache.claude_ttl`은 Claude 프롬프트 캐시 유지 시간이며 `5m`·`1h`만 받고 키·객체가 없으면 `1h`, 그 밖의 값·null은 로드 오류다. 다른 provider는 provider가 정하므로 이 키를 쓰지 않는다. `SaveCache(path, ttl)`는 `SaveLimits`와 같은 쓰기 잠금·임시 파일 검증·rename으로 `cache.claude_ttl`만 바꾸고 다른 키 원문을 보존하며 잘못된 값은 파일을 바꾸지 않고 거부한다. 요청 적용은 §8.2·§11.6을 따른다.
 

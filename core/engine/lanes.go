@@ -56,7 +56,7 @@ func checkLanes(a *attemptState, lanes []agent.Lane) error {
 		if err := checkLaneInput(a.task.Allowed, lane); err != nil {
 			return err
 		}
-		if len(paths) > 0 && graph.TouchesOverlap(paths, lane.Paths) {
+		if len(paths) > 0 && graph.PrefixesOverlap(paths, lane.Paths) {
 			return errors.New("lane paths overlap")
 		}
 		paths = append(paths, lane.Paths...)
@@ -134,7 +134,7 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 	spec.Images, spec.RoundImages, spec.Continued = nil, nil, false
 	spec.CheckSubmit, spec.CheckAdjacent, spec.Delegate, spec.Join, spec.Close = nil, nil, nil, nil, nil
 	spec.Lane = true
-	spec.Limits = agent.Limits{MaxTotalTokens: s.Limits.MaxTotalTokens, MaxRunDuration: s.Limits.MaxRunDuration, NoProgressWindow: s.Limits.NoProgressWindow, RunTimeout: s.Limits.RunTimeout}
+	spec.Limits = agent.Limits{MaxTotalTokens: s.Limits.MaxTotalTokens, CompactionPercent: s.Limits.CompactionPercent, MaxRunDuration: s.Limits.MaxRunDuration, NoProgressWindow: s.Limits.NoProgressWindow, RunTimeout: s.Limits.RunTimeout}
 	provider := e.attemptProvider(a, "implementer")
 	provider.run = lane.runID
 	spec.Provider = provider
