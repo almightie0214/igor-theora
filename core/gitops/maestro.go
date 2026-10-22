@@ -7,8 +7,7 @@ import (
 	"strings"
 )
 
-// Maestro uses the same ownership and registration checks as integration, but
-// takes an explicit head so the run and its read-only checkout describe one commit.
+// The run and its read-only checkout must describe the same commit.
 func (r *Repo) addMaestroTree(ctx context.Context, path, base string) error {
 	if err := commitID(base); err != nil {
 		return err

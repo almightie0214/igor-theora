@@ -7,8 +7,6 @@ import (
 	"strings"
 )
 
-// GoalPatch contains only explicitly supplied fields. Stored definitions supply
-// the omitted fields before the complete graph is validated.
 type GoalPatch struct {
 	ID          string
 	Goal        map[string]json.RawMessage
@@ -104,8 +102,7 @@ func parsePatchTasks(goal string, fields map[string]json.RawMessage, key string,
 }
 
 func parsePatchTask(goal string, fields map[string]json.RawMessage, path string) (Task, error) {
-	// Validate supplied values using the registration rules, but defer the
-	// touches/allowed relationship until both have their stored values.
+	// The touches/allowed relationship needs stored values for omitted fields.
 	full := maps.Clone(fields)
 	delete(full, "add_deps")
 	delete(full, "allowed")

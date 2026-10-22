@@ -15,7 +15,6 @@ import (
 	"strings"
 )
 
-// Budget holds the repository limits recorded in theora.budget.json.
 type Budget struct {
 	CoreLines        int `json:"core_lines"`
 	CorePackageLines int `json:"core_package_lines"`
@@ -24,13 +23,11 @@ type Budget struct {
 	SQLiteTables     int `json:"sqlite_tables"`
 }
 
-// Measured holds current counts; CorePackageLines is the largest core package.
 type Measured struct {
 	Budget
 	PackageLines map[string]int `json:"-"`
 }
 
-// ReadBudget reads all five positive integer limits, rejecting unknown keys.
 func ReadBudget(root string) (Budget, error) {
 	data, err := os.ReadFile(filepath.Join(root, "theora.budget.json"))
 	if err != nil {
@@ -39,7 +36,6 @@ func ReadBudget(root string) (Budget, error) {
 	return ParseBudget(data)
 }
 
-// ParseBudget reads the strict five-key limits from bytes.
 func ParseBudget(data []byte) (Budget, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	opening, err := decoder.Token()
@@ -84,7 +80,6 @@ func ParseBudget(data []byte) (Budget, error) {
 	return budget, nil
 }
 
-// MeasureBudget uses token lines, counts test-only packages, and excludes test lines.
 func MeasureBudget(root string) (Measured, error) {
 	counts, err := lineTotals(root)
 	if err != nil {

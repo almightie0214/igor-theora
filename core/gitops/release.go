@@ -14,7 +14,6 @@ func (r *Repo) releaseCommand(ctx context.Context, args ...string) (CommandResul
 	return result, err
 }
 
-// Fetch updates remote-tracking refs without checking out the main branch.
 func (r *Repo) Fetch(ctx context.Context, remote, branch string) (CommandResult, error) {
 	if remote == "" || strings.HasPrefix(remote, "-") {
 		return CommandResult{ExitCode: -1}, errors.New("fetch remote is empty or starts with an option")
@@ -28,7 +27,6 @@ func (r *Repo) Fetch(ctx context.Context, remote, branch string) (CommandResult,
 	return r.releaseCommand(ctx, "fetch", "--", remote, branch)
 }
 
-// Release comparisons take a ref name or full object id, never revision syntax.
 func revisionArgument(value string) error {
 	if value == "" || strings.HasPrefix(value, "-") || strings.HasPrefix(value, "+") ||
 		strings.Contains(value, "..") || strings.Contains(value, "@{") ||

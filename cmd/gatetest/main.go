@@ -1,4 +1,3 @@
-// Command gatetest runs this repository's selected Go tests in two groups.
 package main
 
 import (
@@ -89,7 +88,6 @@ func arguments(args []string, stderr io.Writer) (time.Duration, []string, error)
 	flags := flag.NewFlagSet("gatetest", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	timeout := flags.Duration("timeout", 0, "positive per-package test timeout (required)")
-	// --all normally arrives from core/gate as ./...; also accept it directly.
 	args = append([]string(nil), args...)
 	for i, arg := range args {
 		if arg == "--all" {

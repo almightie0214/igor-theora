@@ -10,8 +10,7 @@ import (
 	"strings"
 )
 
-// SubmitTree snapshots capture's add -A result without changing the real index
-// or creating a commit. The engine owns the worktree's sole writer until capture.
+// The engine retains sole-writer ownership until capture, so this snapshot stays valid.
 func (r *Repo) SubmitTree(ctx context.Context, worktree, base string) (tree string, files []string, err error) {
 	if err := commitID(base); err != nil {
 		return "", nil, err

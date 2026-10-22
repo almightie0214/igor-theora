@@ -5,8 +5,6 @@ import (
 	"go/format"
 )
 
-// OperationalKind identifies a failure that prevents a complete policy
-// decision, as opposed to a source-policy finding.
 type OperationalKind string
 
 const (
@@ -16,8 +14,7 @@ const (
 	OperationalInternal   OperationalKind = "internal"
 )
 
-// OperationalFailure is safe for the canonical report: it identifies the
-// failed boundary without embedding host-specific absolute paths.
+// Canonical reports must not depend on host-specific absolute paths.
 type OperationalFailure struct {
 	Kind      OperationalKind
 	Operation string
@@ -25,9 +22,6 @@ type OperationalFailure struct {
 	Message   string
 }
 
-// Result is the complete typed decision before presentation and OS exit
-// mapping. OperationalFailures make the decision incomplete but do not discard
-// records collected before the failure.
 type Result struct {
 	Files               []FileMetric
 	MetricFindings      []MetricFinding
@@ -36,7 +30,6 @@ type Result struct {
 	OperationalFailures []OperationalFailure
 }
 
-// Check runs the read-only structure policy pipeline for root.
 func Check(root string) Result {
 	sources, discoveryErr := Discover(root)
 	parsed := ParseSources(sources)
@@ -65,8 +58,7 @@ func resultWithExceptions(parsed []ParsedSource, metrics MetricResult, manifest 
 	}
 }
 
-// Formatting is independent of metric exceptions and retains metrics for
-// unformatted files. Invalid syntax keeps its existing parse-failure handling.
+// Metric exceptions must not excuse formatting violations.
 func formatFailures(sources []ParsedSource) []SourceFailure {
 	var failures []SourceFailure
 	for _, source := range sources {
@@ -113,7 +105,6 @@ func manifestFailure(err error) OperationalFailure {
 	return failure
 }
 
-// ExitCode maps a typed decision to the stable direct-binary exit contract.
 func ExitCode(result Result) int {
 	if len(result.OperationalFailures) != 0 {
 		return 2
