@@ -11,8 +11,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// answeredImplement continues the same attempt when the latest implement run
-// closed as needs_input and an operator answer is already recorded.
 func (e *Engine) answeredImplement(ctx context.Context, task graph.Task) (*attemptState, error) {
 	runs, err := e.runsAfterRetry(ctx, task)
 	if err != nil {
@@ -50,8 +48,7 @@ func (e *Engine) unansweredImplement(ctx context.Context, runs []store.Run) (*st
 	return e.answeredNeedsInput(ctx, runs, last)
 }
 
-// hasMainRequest reports a conversation request. A compaction delta uses the
-// same event kind but is not a main implementation request (§4.7).
+// A compaction delta uses the same event kind but is not a main request (§4.7).
 func hasMainRequest(events []store.Event) (bool, error) {
 	requests, err := RunRequests(events)
 	if err != nil {
@@ -102,9 +99,7 @@ func (e *Engine) answeredNeedsInput(ctx context.Context, runs []store.Run, start
 	}
 }
 
-// A process can stop after StartRun but before the continuation note. Only
-// adjacent, same-round interrupted implements without a main request may use
-// the prior implement as their missing link; gate/review boundaries stop it.
+// A process can die after StartRun and before the continuation note; only an adjacent same-round interrupted implement with no main request may supply that link.
 func (e *Engine) answerLink(ctx context.Context, runs []store.Run, current store.Run) (int64, error) {
 	if id := continuedID(current); id != 0 {
 		return id, nil

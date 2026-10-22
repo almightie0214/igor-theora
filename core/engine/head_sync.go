@@ -22,8 +22,7 @@ type headSyncCheck struct {
 	note headSyncNote
 }
 
-// inspectHead leaves edits and active merges alone. Conflict on a clean tree
-// is aborted here; capture is the place that opens a conflict round.
+// Leaves edits and active merges alone; a clean-tree conflict is aborted here, and capture opens the conflict round.
 func (e *Engine) inspectHead(ctx context.Context, repo Git, head, worktree, base string) (*headSyncNote, error) {
 	note := &headSyncNote{From: base, To: head, Outcome: "same"}
 	if head == base {
@@ -111,8 +110,7 @@ func readHeadSync(events []store.Event) *headSyncNote {
 	return latest
 }
 
-// Notes precede metadata validation: the new implement row already names the
-// synced base and candidate, whereas the preceding row still names the old ones.
+// Notes precede metadata validation: the new implement row already names the synced base and candidate, and the preceding row still names the old ones.
 func applyHeadSync(a *attemptState, run store.Run, events []store.Event) error {
 	note := readHeadSync(events)
 	if note == nil || note.Outcome != "merged" || run.Stage == "prepare" {
@@ -121,8 +119,7 @@ func applyHeadSync(a *attemptState, run store.Run, events []store.Event) error {
 	if note.From != a.base || len(note.To) != 40 {
 		return fmt.Errorf("run %d head sync base mismatch", run.ID)
 	}
-	// Restore durable metadata first. A validated merge must be judged against
-	// remote main before old notes demand a task worktree that may be gone.
+	// Restore durable metadata first; judge a validated merge against remote main before old notes demand a worktree that may be gone.
 	a.headChecks = append(a.headChecks, headSyncCheck{run: run.ID, note: *note})
 	a.base, a.candidate = note.To, note.Candidate
 	a.acceptedBases = append(a.acceptedBases, note.To)

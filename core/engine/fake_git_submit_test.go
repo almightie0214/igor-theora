@@ -7,8 +7,7 @@ import (
 	"fmt"
 )
 
-// SubmitTree observes content without creating commits or moving any branch.
-// JSON map ordering gives stable content identity; Git's exact hash is not needed.
+// Observes content without creating commits or moving a branch; JSON map order is enough, Git's hash is not.
 func (g *fakeGitBound) SubmitTree(ctx context.Context, path, base string) (string, []string, error) {
 	err := g.begin(ctx, "SubmitTree", path, base)
 	defer g.state.mu.Unlock()

@@ -16,7 +16,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// LineBudget is the engine consumer's code-size measurement and limits.
 type LineBudget struct {
 	CoreLines        int            `json:"core_lines"`
 	CorePackageLines int            `json:"core_package_lines"`
@@ -147,8 +146,7 @@ func (e *Engine) checkLineBudget(ctx context.Context, a *attemptState, path, com
 	return os.WriteFile(a.budgetFile, data, 0600)
 }
 
-// Record line growth before checking structural limits or committing the budget.
-// The measured counts return to the caller that checks them.
+// Record line growth before structural limits or the budget commit; the caller checks the returned counts.
 func (e *Engine) measureAndGrantLines(ctx context.Context, a *attemptState, path, head string) (limits, count LineBudget, err error) {
 	limits, _, err = e.lineLimits(ctx, a.task, head)
 	if err != nil {

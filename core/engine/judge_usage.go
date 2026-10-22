@@ -14,13 +14,11 @@ import (
 var (
 	errJudgeCap          = errors.New("judge_cap")
 	errJudgeUnauthorized = errors.New("judge_unauthorized")
-	// ErrJudgeOff is a judge that is switched off or has no key (§12.9): the
-	// call is skipped silently, with no row and no WARN.
+	// Switched off or no key (§12.9): the call is skipped silently, with no row and no WARN.
 	ErrJudgeOff = errors.New("judge_off")
 )
 
-// judgeCall sends one judge invocation unless judging is off, a 401 stopped it
-// or the monthly cap is reached, then records one judge_usage row, including failures.
+// No usage row when admit skips the call or the call returns ErrJudgeOff; every other result, including failure, records one.
 func (e *Engine) judgeCall(ctx context.Context, purpose, goal, task string, runID int64, call func(context.Context) (codex.JudgeUsage, error)) error {
 	key, err := e.judgeAdmit(ctx, goal+"/"+task, runID)
 	if err != nil {
@@ -33,8 +31,7 @@ func (e *Engine) judgeCall(ctx context.Context, purpose, goal, task string, runI
 	return err
 }
 
-// judgeRecord writes one judge_usage row, including failures, and stops
-// judging with the key revision the request was admitted with after a 401.
+// Records the row even on failure; a 401 stops judging for the key the request reports, else the admitted key.
 func (e *Engine) judgeRecord(ctx context.Context, purpose, goal, task string, runID int64, key string, usage codex.JudgeUsage, err error) {
 	row := store.JudgeUsage{At: e.deps.Clock.Now(), Purpose: purpose, GoalID: goal, TaskID: task, RunID: runID,
 		Requests: int64(usage.Requests), InputTokens: int64(usage.InputTokens)}
@@ -59,8 +56,7 @@ func (e *Engine) judgeRecord(ctx context.Context, purpose, goal, task string, ru
 	}
 }
 
-// judgeReady reports whether a judge is set and, when it reads its toggle and
-// key live (§12.9), whether it is on with a key; otherwise calls fail open.
+// When the judge reads its toggle and key live, it must be on with a key or calls fail open (§12.9).
 func (e *Engine) judgeReady() bool {
 	if e.deps.Judge == nil {
 		return false
@@ -69,8 +65,7 @@ func (e *Engine) judgeReady() bool {
 	return !ok || live.Ready()
 }
 
-// judgeRevision identifies the current key without exposing it; "" when the
-// judge does not read its key live.
+// Identifies the current key without exposing it; empty when the judge does not read its key live.
 func (e *Engine) judgeRevision() string {
 	if live, ok := e.deps.Judge.(interface{ Revision() string }); ok {
 		return live.Revision()
@@ -78,8 +73,7 @@ func (e *Engine) judgeRevision() string {
 	return ""
 }
 
-// judgeAdmit returns the key revision a request is sent with. judgeMu is held
-// across the run.state write so a stop and a key change cannot reorder.
+// judgeMu is held across the run.state write so a stop and a key change cannot reorder.
 func (e *Engine) judgeAdmit(ctx context.Context, task string, runID int64) (string, error) {
 	if !e.judgeReady() {
 		return "", ErrJudgeOff
@@ -123,9 +117,8 @@ func (e *Engine) judgeAdmit(ctx context.Context, task string, runID int64) (stri
 	return key, errJudgeCap
 }
 
-// judgeStop stops judging after a 401 for the key the request was sent with;
-// a 401 that arrives after the key changed is ignored, and a 401 for the
-// current key replaces a stop left by an earlier key.
+// A 401 stops judging only for the key the request was sent with (§12.9).
+// A late 401 after the key changed is ignored; a 401 for the current key replaces a stop left by an earlier key.
 func (e *Engine) judgeStop(task string, runID int64, key string) {
 	e.judgeMu.Lock()
 	defer e.judgeMu.Unlock()

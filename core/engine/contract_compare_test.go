@@ -62,8 +62,7 @@ func caseCompareMetadataRejected(t *testing.T) {
 	}
 }
 
-// A comparison stop pauses running arms like any Task stop; a later start
-// continues the same attempt and the paused Goal can be closed meanwhile.
+// A comparison stop pauses running arms like any Task stop; a later start continues the same attempt, and the paused Goal can be closed meanwhile.
 func caseCompareStopPausesRunningArms(t *testing.T) {
 	t.Parallel()
 	f := newCompareFixture(t, "t1")

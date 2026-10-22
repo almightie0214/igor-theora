@@ -246,9 +246,7 @@ func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store
 	return meta, err
 }
 
-// designChatContext gives every chat the same policy, memory and packet. The
-// chat's own mode and folders set the working range; settings supply the rules,
-// threshold and name, with defaults when the key is absent.
+// Every chat gets the same policy, memory and packet; mode and folders set the range, and a missing settings key uses defaults.
 func (e *Engine) designChatContext(ctx context.Context, a *attemptState, turn store.DesignTurn, spec *agent.Spec) error {
 	chat, _, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
 	if err != nil {
@@ -358,8 +356,7 @@ func (e *Engine) designContext(spec agent.Spec, result agent.Result) store.Desig
 		meta.ContextWindow = int64(spec.ContextTokens)
 		return meta
 	}
-	// The other target's window comes from its own saved capability in
-	// models.shown; a hidden or absent entry leaves the built-in table below.
+	// The other target's window is its own saved capability; a hidden or absent entry leaves the built-in table.
 	cfg, err := config.Load(filepath.Join(e.deps.ProjectPath, ".theora", "config", "theora.json"))
 	if err != nil {
 		e.deps.Logger.Warn("design context model windows unavailable", "error", err)

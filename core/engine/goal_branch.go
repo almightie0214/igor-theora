@@ -11,7 +11,7 @@ import (
 
 func (e *Engine) goalRef(goal string) (string, error) { return e.deps.Branch, nil }
 
-// goalHead reads the integration head; publication paths refresh it.
+// Does not fetch; publication paths refresh the integration head.
 func (e *Engine) goalHead(ctx context.Context, goal string) (string, error) {
 	remote, err := e.mainRemote(ctx)
 	if err != nil {

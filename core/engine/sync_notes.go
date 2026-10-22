@@ -29,9 +29,8 @@ func (e *Engine) captureSyncEntry(ctx context.Context, a *attemptState, last sto
 	if err != nil {
 		return false, err
 	}
-	// A replacement can die between StartRun and its first note. Only the
-	// uninterrupted chain of unfinished captures in this round shares intent;
-	// never cross a completed capture or an intervening stage.
+	// A replacement can die between StartRun and its first note.
+	// Only the uninterrupted chain of unfinished captures in this round shares intent; never cross a completed capture or another stage.
 	for i := len(runs) - 1; i >= 0; i-- {
 		run := runs[i]
 		if run.ID > last.ID {
@@ -52,8 +51,7 @@ func (e *Engine) captureSyncEntry(ctx context.Context, a *attemptState, last sto
 	return false, nil
 }
 
-// A requestless implement above a newly synced candidate must not fall back to
-// review of an ungated tree. Reopen its round; capture will demand M's gate.
+// A requestless implement above a newly synced candidate must not fall back to review of an ungated tree; reopen its round so capture demands that gate.
 func (e *Engine) syncedImplementEntry(ctx context.Context, a *attemptState, last store.Run, found bool) (bool, error) {
 	if last.Stage != "implement" || found || a.headSyncedRound != last.Round || a.candidate == "" {
 		return false, nil

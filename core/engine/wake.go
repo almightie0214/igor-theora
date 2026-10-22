@@ -11,7 +11,7 @@ func (e *Engine) tickDone() {
 	}
 }
 
-// Wake asks Run to read its inputs again. Concurrent signals coalesce.
+// Concurrent signals coalesce.
 func (e *Engine) Wake() {
 	select {
 	case e.wake <- struct{}{}:

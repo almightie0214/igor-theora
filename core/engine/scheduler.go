@@ -10,8 +10,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Tick is the sole engine entry point that changes task lifecycle state.
-// Stage execution runs concurrently; completed outcomes are applied next tick.
+// The only entry that changes task lifecycle state; stage work runs concurrently and outcomes apply on the next tick.
 func (e *Engine) Tick(ctx context.Context) (err error) {
 	defer e.tickDone()
 	e.reloadMain(ctx)
@@ -71,8 +70,7 @@ func (e *Engine) Tick(ctx context.Context) (err error) {
 	return e.startApprovedRun(ctx)
 }
 
-// Reload requests one upstream fetch before the next tick's normal checks.
-// The caller sends Wake after recording the request.
+// Requests one upstream fetch before the next tick's checks; the caller sends Wake after recording the request.
 func (e *Engine) Reload() {
 	e.mu.Lock()
 	e.reload = true
@@ -137,7 +135,7 @@ func (e *Engine) admit(ctx context.Context) error {
 	return e.startCandidates(ctx, ready, graph.Startable(candidates, occupied, limits.SharedPaths), slots)
 }
 
-// startAncillary admits the non-Task roles before the Task occupancy snapshot.
+// Admits the non-Task roles before the Task occupancy snapshot.
 func (e *Engine) startAncillary(ctx context.Context) error {
 	if err := e.startBrief(ctx); err != nil {
 		return err
@@ -378,9 +376,8 @@ func (e *Engine) applyCompleted(ctx context.Context, task graph.Task, result out
 	return result.err
 }
 
-// Run selects startup entries once, then ticks only on wake until cancelled. It waits at most
-// 30 seconds for model requests and child processes to stop. Startup can continue
-// interrupted implement work using its existing runs, events and worktree.
+// Selects startup entries once, then ticks only on wake; waits at most 30 seconds for model requests and child processes to stop.
+// Startup can continue interrupted implement work from its existing runs, events and worktree.
 func (e *Engine) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -432,8 +429,7 @@ func (e *Engine) stop(parent context.Context) error {
 		j.cancel()
 		jobs = append(jobs, j)
 	}
-	// Actions also take mu; release it before waiting so cancelled actions can
-	// observe their context and finish without a shutdown lock cycle.
+	// Actions also take mu; release it before waiting so a cancelled action can finish without a shutdown lock cycle.
 	e.mu.Unlock()
 	if building != nil {
 		select {

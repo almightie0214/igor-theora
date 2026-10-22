@@ -65,8 +65,7 @@ func (e *Engine) attemptHead(ctx context.Context, a *attemptState) (string, erro
 	return e.goalHead(ctx, a.task.GoalID)
 }
 
-// Groups retain candidate order. A scope-filtered ready arm holds its entire
-// pair; running, done and blocked members are absent from ready and not counted.
+// A scope-filtered ready arm holds its whole pair; members absent from ready are not counted.
 func compareGroups(ready, candidates []graph.TaskRef) [][]graph.TaskRef {
 	included := make(map[taskKey]bool)
 	for _, r := range candidates {
@@ -119,8 +118,7 @@ func (e *Engine) startCandidates(ctx context.Context, ready, candidates []graph.
 			if !selected {
 				continue
 			}
-			// Admission belongs to the entire pair. A later comparison stop pauses
-			// these arms and holds later groups, rather than splitting this group.
+			// Admission is for the whole pair: a later stop pauses these arms and holds later groups instead of splitting this one.
 			start = e.startAdmitted
 		}
 		for _, r := range group {

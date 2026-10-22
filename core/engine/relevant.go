@@ -12,7 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// Judge is the engine's classifier boundary; a nil dependency disables judging.
+// A nil dependency disables judging.
 type Judge interface {
 	Nouls(context.Context, string, []codex.JudgeQuestion) (map[string]float64, codex.JudgeUsage, error)
 }
@@ -217,8 +217,6 @@ func relevantPaths(pick relevantPlan, scores, probabilities map[string]float64) 
 	return pool[:min(pick.limit, len(pool))]
 }
 
-// relevantThreshold records the measured file threshold; named ranking does not
-// filter by it, and unnamed discovery no longer sends questions.
 const relevantThreshold = .5
 
 func relevantCandidates(files []string) []string {
@@ -231,7 +229,6 @@ func relevantCandidates(files []string) []string {
 	return candidates
 }
 
-// relevantPick separates deterministic named selection from pools needing ranking.
 func relevantPick(candidates []string, text string) relevantPlan {
 	pick := relevantPlan{limit: 20}
 	scores := map[string]float64{}
