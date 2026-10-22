@@ -62,7 +62,7 @@ function paintSettings(data,force=false) {
  if(tab==='theme'&&$('theme-editor'))return;
  // A full redraw replaces the table the panel sits over, so the panel goes with it: nothing to return to.
  closeModelPanel(false);
- const layout=V.settings({...data,roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
+ const layout=V.settings({...data,roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,modelsOpen:state.modelsOpen,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
  if(!force && settingsFormDirty(tab)){accountQuotas();paintSettingsNav();return;}
  $('content').innerHTML=layout;
  rememberSettingsForm(tab);
