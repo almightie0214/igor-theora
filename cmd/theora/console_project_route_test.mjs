@@ -632,6 +632,35 @@ assert.notEqual(V.taskKey(rows[0]),V.taskKey(rows[1]));assert.notEqual(V.goalKey
 }
 const visibleKeys=()=>document.querySelectorAll('#content [data-task]').map(n=>n.dataset.task);
 await checkViews();await checkGraphState();await checkPolling();await checkHiddenRounds();await checkDetail();await checkInbox();await checkLog();await checkSettingsMenu();
+
+// One action name has one handler; a second registration is a programming error, not a silent override.
+assert.throws(()=>run("onAction('fixture-action',()=>{});onAction('fixture-action',()=>{})"),/already registered/);
+await move('/tasks');
+assert.equal(run("actions.has('fixture-action')"),true);
+{
+ // A screen is one registration: its title, header tools, draw and intercepted addresses.
+ run(`onScreen('fixture',{title:'시험 화면',pageTools:true,summary:false,counts:false,search:false,
+  match:path=>path==='/fixture',paths:['/fixture'],draw(){$('content').textContent='등록 화면 그리기';}})`);
+ assert.throws(()=>run("onScreen('fixture',{title:'다른 화면'})"),/already registered/);
+ const link=document.createElement('a');link.setAttribute('href','/fixture');link.textContent='등록 화면';$('content').append(link);
+ link.click();await flush();
+ assert.equal(location.pathname,'/fixture');
+ assert.equal($('title').textContent,'시험 화면');
+ assert.equal($('page-tools').hidden,false);
+ assert.equal($('page-summary').hidden,true);
+ assert.equal($('search').hidden,true);
+ assert.match($('content').textContent,/등록 화면 그리기/);
+ assert.equal(run('screen'),'fixture');
+ run("screens.splice(screens.findIndex(item=>item.name==='fixture'),1)");
+ await move('/tasks');
+ assert.equal($('title').textContent,'Task 보드');
+}
+// A stored quota choice survives boot: the module default cannot overwrite the restored value.
+storage.set('quota','claude');boot('http://fixture.invalid/tasks');await flush();
+assert.equal(run('state.quota'),'claude');
+storage.delete('quota');storage.set('quota','codex');boot('http://fixture.invalid/tasks');await flush();
+assert.equal(run('state.quota'),'codex');
+console.log('PASS registry: one action name per handler, one registration per screen (title/tools/draw/intercepted link), stored quota survives boot defaults');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js/graph.js/index.html; isolated API fixture, no operational DB/config/accounts or port; layout NOT tested`);
 
 async function checkSettingsMenu() {

@@ -4,9 +4,25 @@ import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
-const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsNav:false,settingsTab:'',settingsLinkPick:false,settingsDrawnNode:null,settingsDrawn:[],settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),rolesPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,groupBusy:new Set(),groupResult:null,navFolded:false,editFocus:false,navHold:false};
+const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),detailTab:'log',task:null,goal:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsNav:false,settingsDirty:false,settingsSerial:0,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),rolesPaint:false,cacheLoaded:null,cacheReport:null,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveDrafts:new Map(),saveMarks:new Map(),refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaError:'',quotaPending:0,writeBusy:false,goalPending:null,enginePending:null,uiRevision:undefined};
 V.setProviderSource(() => state.snapshot?.providers || []);
-Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null,pageFocus:null});
+// A feature registers the action names, screens and state defaults it owns, so adding one
+// changes that feature's own section instead of the shared dispatch (§18.3).
+const actions=new Map(), screens=[];
+function onAction(name, def) {
+ if(actions.has(name))throw new Error('action is already registered: '+name);
+ actions.set(name, typeof def==='function'?{local:def}:def);
+}
+function posted(name, def={}) {
+ onAction(name,{...def, send:def.send||(button=>post('/'+name.replace('-','/'),{}))});
+}
+function onScreen(name, def) {
+ if(screens.some(item=>item.name===name))throw new Error('screen is already registered: '+name);
+ screens.push({name, ...def});
+}
+function screenByName(name) {return screens.find(item=>item.name===name);}
+function matchedScreen(path, query) {return screens.find(item=>item.match?.(path, query));}
+Object.assign(state,{navigation:0,project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),graphCache:new Map(),graphPick:null,pageFocus:null});
 let route, routeTask, home, screen;
 // A detail remembers the list item that opened it, so leaving it returns there.
 let detailOpener=null, detailReturn=null, detailHome='', detailGoal='';
@@ -20,7 +36,6 @@ const runHeadWatch=typeof ResizeObserver==='function'?new ResizeObserver(entries
  for(const entry of entries||[])measureRunHead(entry?.target);
  pruneRunHeads();
 }):null;
-const listScreens=['tasks','done','projects','compare'];
 const projectRow=id=>[...document.querySelectorAll('#content [data-project]')].find(button=>button.dataset.project===id)||null;
 // Each scroll box keeps its own identity, so a Goal that vanished while the detail was open
 // cannot hand its reading position to a surviving box.
@@ -32,7 +47,7 @@ function scrollBoxKey(node,index) {
 function scrollBoxes() {return [...document.querySelectorAll('#content .table-scroll,#content [data-graph-scroll]')];}
 function captureListPlace(href=location.href) {
  const path=new URL(href).pathname;
- if(!listScreens.includes(screen) || path.startsWith('/task/') || path.startsWith('/compare/report/'))return;
+ if(!screenByName(screen)?.list || path.startsWith('/task/') || path.startsWith('/compare/report/'))return;
  const wrap=$('content-wrap');
  listPlace={address:href,wrap:wrap?.scrollTop||0,
   boxes:scrollBoxes().map((node,index)=>[scrollBoxKey(node,index),node.scrollLeft||0,node.scrollTop||0])};
@@ -83,6 +98,7 @@ function taskAddress(key) {
  q.set('source',source);q.set('from',home.startsWith('/done')?'done':'tasks');
  return '/task/'+goal+'/'+id+'?'+q;
 }
+Object.assign(state,{projectsHTML:'',groupBusy:new Set(),groupResult:null});
 let execution;
 function executionUI() {
  return execution??=E.create({paint:paintExecution});
@@ -279,6 +295,13 @@ async function taskCommand(button) {
  const control=task.execution_control || state.browse?.execution?.[task.project];
  await commandExecution({...task,execution_control:control},button.dataset.executionAction);
 }
+// The board's own commands; a group or bulk approval opens its confirmation first.
+onAction('task-execution', button=>taskCommand(button));
+onAction('group-execution', button=>askGroup(button));
+onAction('bulk-execution', button=>button.dataset.executionAction==='auto'?bulkCommand(button):askBulk(button));
+onAction('confirm-cancel', ()=>{$('confirm-dialog')?.close();});
+onAction('confirm-ok', ()=>confirmBulk());
+
 function boardData() {
  if(!state.browse)return state.snapshot;
  return {...state.snapshot,...state.browse,graph_tasks:state.browse.graph_sources?.flatMap(s=>s.graph_tasks)||[]};
@@ -286,13 +309,13 @@ function boardData() {
 function browseHeader(data=state.browse) {
  paintCreate();
  const projects=state.projects;
- $('title').textContent=titles[screen];
+ $('title').textContent=screenByName(screen)?.title??'';
  $('project-list').innerHTML=projects.map(p=>`<a href="/tasks?project=${V.esc(p.id)}" class="${state.project===p.id?'active':''}" title="${V.esc(p.path)}"><span data-user class="avatar">${V.esc(p.name[0])}</span><span data-user>${V.esc(p.name)}</span></a>`).join('');
  const options='<option value="">전체 프로젝트</option>'+projects.map(p=>`<option data-user value="${V.esc(p.id)}">${V.esc(p.name)}</option>`).join('');
  if($('project-filter').innerHTML!==options)$('project-filter').innerHTML=options;
  $('project-filter').value=state.project;
  for(const link of document.querySelectorAll('#sidebar nav a,#bottom-tabs a,#bottom-menu a'))link.classList.toggle('active',link.getAttribute('href')==='/'+screen && !state.project);
- if(['tasks','done'].includes(screen)) {
+ if(screenByName(screen)?.counts) {
   for(const key of ['running','blocked','pending'])document.querySelector(`#counts [data-count="${key}"] strong`).textContent=data?(key==='pending'?data.counts.pending+data.counts.ready:data.counts[key]):'—';
   $('done-count').textContent=data?.counts.done??'—';document.querySelector('#counts a').href=listPath('/done');
  }
@@ -340,8 +363,30 @@ async function readBoard(serial) {
  if(serial!==state.serial)return false;
  rebuildBoard();return true;
 }
-const titles={tasks:'Task 보드',done:'작업 이력',projects:'프로젝트',usage:'사용량',settings:'설정',design:'대화',compare:'비교'};
 const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun,toast);
+onScreen('compare',{title:'비교',list:true,match:path=>path==='/compare'||/^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path),
+ paths:['/compare',/^\/compare\/report\/[a-z0-9-]{1,24}$/],draw:serial=>drawCompare(serial)});
+onScreen('design',{title:'대화',match:path=>path==='/design'||/^\/design\/\d+$/.test(path),paths:['/design',/^\/design\/[1-9]\d*$/],
+ draw:serial=>{const path=route,id=Number(route.split('/')[2]||0);return design.draw($('content'),id,state.snapshot.engine.state,()=>screen==='design'&&route===path&&serial===state.serial);}});
+onScreen('settings',{title:'설정',match:path=>path.startsWith('/settings'),
+ paths:['/settings','/settings/accounts','/settings/roles','/settings/execution','/settings/mcp','/settings/chat','/settings/notify','/settings/theme'],
+ enter:(previous,query)=>{if(previous!=='settings')state.settingsDirty=true;
+  const tab=route.split('/')[2]||'accounts';if(tab!==state.settingsTab){state.settingsTab=tab;state.settingsNav=false;}},
+ draw:(serial,redraw)=>settingsScreen(serial,redraw)});
+onScreen('tasks',{title:'Task 보드',list:true,match:(path,query)=>path.startsWith('/task/')?query.get('from')!=='done':path==='/'||path==='/tasks',
+ counts:true,pageTools:true,search:true,paths:['/','/tasks',/^\/task\/[^/]+\/[^/]+$/],
+ enter:()=>{home=listPath(home);},draw:async serial=>{if(!await readBoard(serial))return;await board();await routeDetail();}});
+onScreen('done',{title:'작업 이력',list:true,match:(path,query)=>path==='/done'||(path.startsWith('/task/')&&query.get('from')==='done'),
+ counts:true,pageTools:true,search:true,paths:['/done',/^\/task\/[^/]+\/[^/]+$/],
+ enter:(previous,query)=>{const view=query.get('view');
+  state.doneView=doneView(view);state.doneReveal=!!routeTask&&state.doneView==='goals';home=listPath(home);},
+ draw:async serial=>{if(!await readBoard(serial))return;await doneScreen(serial);}});
+onScreen('projects',{title:'프로젝트',list:true,match:path=>path==='/projects',summary:true,paths:['/projects'],
+ draw:async serial=>{if(!await readBoard(serial))return;const d=boardData();
+  $('page-summary').textContent=`프로젝트 ${state.projects.length} · Goal ${d.goals.length} · 실행 ${d.counts.running} · 대기 ${d.counts.pending+d.counts.ready}`;
+  paintProjects();paintPagePanel();}});
+onScreen('usage',{title:'사용량',match:path=>path==='/usage'||path==='/usage-view',pageTools:true,summary:true,
+ paths:['/usage','/usage-view'],draw:serial=>usageScreen(serial)});
 function applyRoute(firstSend=null) {
  clearAreaError();
  const continued=firstSend && route==='/design' && location.pathname==='/design/'+firstSend.chat && firstSend.current();
@@ -357,19 +402,13 @@ function applyRoute(firstSend=null) {
  if(state.project!==(query.get('project')||''))resetTables();
  state.project=query.get('project')||'';state.source=query.get('source')||'';state.query=query.get('q')||'';state.browse=null;
  state.page=Math.max(1,Number(query.get('page'))||1);
- if(route==='/done' || routeTask && query.get('from')==='done') {
-  state.doneView=doneView(query.get('view'));
-  state.doneReveal=!!routeTask && state.doneView==='goals';
- }
  if(route!=='/done' && query.get('from')!=='done' && ['status','goals','graph'].includes(query.get('view')))state.boardView=query.get('view');
  $('search').value=state.query;
  home=routeTask?(query.get('from')==='done'?'/done':'/tasks'):route;
- screen=route==='/compare'||/^\/compare\/report\/[a-z0-9-]{1,24}$/.test(route)?'compare':route==='/design'||/^\/design\/\d+$/.test(route)?'design':route.startsWith('/settings')?'settings':routeTask?(home==='/done'?'done':'tasks'):({'/done':'done','/projects':'projects','/usage':'usage','/usage-view':'usage'}[route]||'tasks');
+ screen=matchedScreen(route, query)?.name||'tasks';
+ const picked=screenByName(screen);
  if(screen!=='tasks' || state.boardView!=='graph'){state.graphPick=null;state.graphCache.clear();}
- if(['tasks','done'].includes(screen))home=listPath(home);
- if(screen==='settings' && previous!=='settings')state.settingsDirty=true;
- // The narrow settings menu is a disclosure: another tab closes it, a repaint of the same tab keeps it (§18.9).
- if(screen==='settings'){const tab=route.split('/')[2]||'accounts';if(tab!==state.settingsTab){state.settingsTab=tab;state.settingsNav=false;}}
+ picked?.enter?.(previous, query);
  // The continuity table reads the store when its tab opens, not on every repaint (§18.9).
  if(route!=='/settings/execution'){state.cacheLoaded=null;state.cacheReport=null;}
  // A panel belongs to the project list; another screen releases its entry and opener.
@@ -380,10 +419,10 @@ function applyRoute(firstSend=null) {
   // Only the list this detail covered gets its opener back, not an unrelated one.
   if(closing && !routeTask && ['tasks','done'].includes(screen) && closing.home===location.href)detailReturn=closing;
  }
- $('title').textContent=titles[screen];document.body.dataset.screen=screen;
- $('counts').hidden=screen==='design' || ['projects','usage','settings','compare'].includes(screen);
- $('page-tools').hidden=!['tasks','done','usage'].includes(screen);
- $('page-summary').hidden=!['projects','usage'].includes(screen);
+ $('title').textContent=picked?.title??'';document.body.dataset.screen=screen;
+ $('counts').hidden=!picked?.counts;
+ $('page-tools').hidden=!picked?.pageTools;
+ $('page-summary').hidden=!picked?.summary;
  resetToolbar();
  paintCreate();
  $('project-operations').hidden=true;
@@ -391,7 +430,7 @@ function applyRoute(firstSend=null) {
  state.tablePending=false;tableSizing.cancel();
  if(screen!=='compare')state.pageFocus=null;
  if(!continued && !(previous==='design' && screen==='design'))$('content').replaceChildren();$('page-detail').hidden=true;
- $('search').hidden=!['tasks','done'].includes(screen);$('project-filter').hidden=!['tasks','done'].includes(screen);
+ $('search').hidden=!picked?.search;$('project-filter').hidden=!picked?.search;
  for(const link of document.querySelectorAll('#sidebar nav a,#bottom-tabs a,#bottom-menu a'))link.classList.toggle('active',link.getAttribute('href')==='/'+screen);
  syncPolling();
 }
@@ -435,7 +474,7 @@ window.addEventListener('popstate',async()=>{
  applyRoute();try{await view(serial,true);restoreListPlace();if(leavingProject)returnProjectFocus();}catch(error){if(serial===state.serial)fail(error);}
 });
 function consolePath(path) {
- return ['/compare', '/design', '/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/execution', '/settings/mcp', '/settings/chat', '/settings/notify', '/settings/theme'].includes(path) || /^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path) || /^\/design\/[1-9]\d*$/.test(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
+ return screens.some(item=>(item.paths||[]).some(p=>p instanceof RegExp?p.test(path):p===path));
 }
 function taskRunLink(url) {
  return /^\/task\/[^/]+\/[^/]+$/.test(url.pathname) && [...url.searchParams.keys()].every(key=>key==='run') && /^[1-9]\d*$/.test(url.searchParams.get('run')||'');
@@ -502,6 +541,7 @@ themeMenu.addEventListener('click',event=>{
  themeMenu.hidePopover();
  if(route==='/settings/theme'){$('content').replaceChildren();paintSettings(state.settings||{});}
 });
+Object.assign(state,{editFocus:false,navFolded:false,navHold:false});
 const sidebarWidth=window.matchMedia('(width < 1024px)');
 let sidebarSaved;
 try{sidebarSaved=localStorage.getItem('sidebarFold');}catch{}
@@ -901,6 +941,7 @@ function touchRows() {
 }
 touchLayout.addEventListener('change',touchRows);
 new MutationObserver(touchRows).observe($('content'),{subtree:true,childList:true});
+Object.assign(state,{engineHTML:'',engineTimer:null,holding:null,preview:0});
 function boardColumns(){return V.columnCount('board');}
 function markSelected(){
  tableSizing.layout();paintScope();
@@ -1034,6 +1075,14 @@ function bindHalt() {
  button.addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();if(!event.repeat)beginHalt(button);}});
  for(const name of ['pointerup','pointerleave','pointercancel','keyup','blur'])button.addEventListener(name,cancelHalt);
 }
+// The engine menu's writes; a UI restart or stop ends the console it is in.
+for(const name of ['engine-start','engine-stop'])posted(name,{engine:true, send:()=>post('/engine/'+name.slice(7),{})});
+for(const name of ['run-start','run-stop','run-halt','run-until'])
+ posted(name,{engine:true, send:button=>post('/run/control',{action:name.slice(4),target:button.dataset.target||''})});
+posted('engine-reload',{send:()=>post('/engine/reload',{}), note:()=>toast('엔진이 설정·main·인증을 다시 확인합니다','info')});
+for(const name of ['ui-stop','ui-restart'])posted(name,{refresh:false});
+
+Object.assign(state,{inboxHidden:new Set()});
 const inboxTitle=n=>{
  const text=String(n.title||''),prefix={run_request:'🔧 ',decision:'🧭 ',engine_stopped:'🛑 '}[n.kind];
  const title=prefix&&text.startsWith(prefix)?text.slice(prefix.length):text;
@@ -1078,6 +1127,27 @@ function dismissInbox(keys,button) {
   paintInbox(state.snapshot);fail(error);
  });
 }
+// Each inbox card's actions read the card's own data.
+onAction('design-open', async button=>{showInbox(false);await navigate('/design/'+button.dataset.chat);});
+onAction('inbox-dismiss', button=>dismissInbox([button.dataset.key],button));
+onAction('inbox-dismiss-all', button=>dismissInbox([...$('inbox').querySelectorAll('[data-action="inbox-dismiss"]')].map(b=>b.dataset.key),button));
+posted('approve-command',{send:button=>post('/task/approve_run',{goal:button.dataset.goal,task:button.dataset.taskId,seq:Number(button.dataset.seq),approve:button.dataset.approve==='true'},button.dataset.source||'')});
+posted('design-register',{send:async button=>{
+ const result=await post('/design/register',{chat:Number(button.dataset.chat),goal:button.dataset.goal,revision:Number(button.dataset.revision)});
+ if(result.status!==200)throw new Error(result.error);
+ toast(`Goal ${result.goal}를 등록했습니다.`+(result.warning?' '+result.warning:''),'info');
+ return result;
+}});
+posted('design-chat',{send:async button=>{
+ const card=state.snapshot.inbox.find(n=>n.kind==='retro'&&n.id===button.dataset.card);
+ if(!card)throw new Error('카드가 더 이상 열려 있지 않습니다.');
+ const result=await post('/design/send',{chat:0,text:`retro 카드 ${card.id}를 상담하자`,attachments:[{name:card.id+'.md',mime:'text/plain',data:card.source}]});
+ if(result.status!==200)throw new Error(result.error||'설계 상담을 열지 못했습니다.');
+ showInbox(false);navigate('/design/'+result.chat);return result;
+}});
+posted('retro-run',{send:()=>post('/retro/run',{})});
+
+Object.assign(state,{quotaHTML:null,quotaOpen:false,quotaTimer:null});
 function quotas() {
  quotaProgress();
  const q=V.quotaChoice(state.quotas,state.quota);
@@ -1113,6 +1183,8 @@ function quotas() {
  if(focusKey){const card=[...$('quota-list').querySelectorAll('[data-quota]')].find(card=>card.dataset.quota===focusKey);(focusLink?card?.querySelector('a'):card)?.focus({preventScroll:true});}
  $('quota-list').scrollTop=scrollTop;
 }
+
+onAction('quota', ()=>refreshQuota());
 // Every table starts in its default order: the empty order is distinct from choosing that column.
 function resetTables() {
  state.runningChip='';
@@ -1317,6 +1389,7 @@ function focusBoard(root,focus,selectors) {
 }
 // Only the console's own project has its run-scope control in the screen data; another
 // project's rows carry no old-scope control, so their actions cannot target the wrong one.
+Object.assign(state,{goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',graphSerial:0});
 const ownScope=project=>project===currentProject()?state.snapshot.control:null;
 function boardRowsControl(t) {return ownScope(t.project);}
 function boardEngine() {return state.snapshot.engine.state;}
@@ -1420,6 +1493,11 @@ function selectGraphNode(node) {
  state.graphPick=state.graphPick?.goal===pick.goal && state.graphPick.task===pick.task?null:pick;
  paintGraphSelection();
 }
+// A Goal command's pending mark is what both the goal board and the compare screen draw.
+for(const name of ['goal-stop','goal-start'])
+ posted(name,{goalPending:true, send:button=>post('/run/goal',{goal:button.dataset.goal,action:name.slice(5)},button.dataset.source||'')});
+
+Object.assign(state,{settingsBusy:false});
 async function routeDetail() {
  if(!routeTask || location.pathname!=='/task/'+routeTask)return;
  const key=(state.source||currentProject())+'/'+routeTask;
@@ -1437,39 +1515,29 @@ async function view(serial,redraw=false) {
  await Promise.allSettled(retiredReads);if(serial!==state.serial)return;
  if(!state.projects.length){const data=await get('/api/projects');if(serial!==state.serial)return;state.projects=data.projects;}
  browseHeader();
- if(screen==='design') {
-  const path=route,id=Number(route.split('/')[2]||0);
-  await design.draw($('content'),id,state.snapshot.engine.state,()=>screen==='design' && route===path && serial===state.serial);
-  return;
- }
- if(['tasks','projects'].includes(screen) && !await readBoard(serial))return;
- if (screen==='tasks') {await board();await routeDetail();return;}
- if(screen==='compare'){await drawCompare(serial);return;}
- if (screen==='projects') {
-  const d=boardData();
-  $('page-summary').textContent=`프로젝트 ${state.projects.length} · Goal ${d.goals.length} · 실행 ${d.counts.running} · 대기 ${d.counts.pending+d.counts.ready}`;
-  paintProjects();paintPagePanel();return;
- }
- if (screen==='done') {
-  const order=doneQuery(), query=new URLSearchParams({project:state.project,q:state.query,view:state.doneView,sort:order.sort,dir:order.dir,page:String(state.page)});
-  for(const value of state.tableOrders.done.filters.goal.keys())query.append('goal',value);
-  const data=await get('/api/project-done?'+query);
-  if (serial!==state.serial) return;
-  state.projects=data.projects;state.browse=data;browseHeader(data);syncPolling();doneTools();
-  if(tableSizing.active){state.tablePending=true;return;}
-  if(state.doneReveal){state.doneOpen.add((state.source||currentProject())+'/'+routeTask.split('/')[0]);state.doneReveal=false;}
-  paintDone();await routeDetail();return;
- }
- if (screen==='usage') {
-  const by=state.usage;
-  const data=await get('/api/usage?by='+by);
-  if (serial!==state.serial) return;
-  if (by!==state.usage) return;
-  $('page-tools').innerHTML=`<nav class="segments" aria-label="사용량 분류">${[['goal','Goal별','layers'],['stage','역할별','users'],['model','모델별','cpu']].map(([k,v,icon])=>`<button data-usage="${k}" class="${by===k?'active':''}">${V.icons[icon]}${v}</button>`).join('')}</nav>`;
-   $('page-summary').textContent=V.usageSummary(data.total);
-   $('content').innerHTML=V.usage(data,state.snapshot.goals,by)+V.judgeUsage(data.judge);paintPagePanel();return;
- }
- if(route==='/settings/theme'){if(redraw||!document.querySelector('#theme-editor'))paintSettings(state.settings||{});return;}
+ await screenByName(screen)?.draw?.(serial,redraw);
+}
+async function doneScreen(serial) {
+ const order=doneQuery(), query=new URLSearchParams({project:state.project,q:state.query,view:state.doneView,sort:order.sort,dir:order.dir,page:String(state.page)});
+ for(const value of state.tableOrders.done.filters.goal.keys())query.append('goal',value);
+ const data=await get('/api/project-done?'+query);
+ if (serial!==state.serial) return;
+ state.projects=data.projects;state.browse=data;browseHeader(data);syncPolling();doneTools();
+ if(tableSizing.active){state.tablePending=true;return;}
+ if(state.doneReveal){state.doneOpen.add((state.source||currentProject())+'/'+routeTask.split('/')[0]);state.doneReveal=false;}
+ paintDone();await routeDetail();
+}
+async function usageScreen(serial) {
+ const by=state.usage;
+ const data=await get('/api/usage?by='+by);
+ if (serial!==state.serial) return;
+ if (by!==state.usage) return;
+ $('page-tools').innerHTML=`<nav class="segments" aria-label="사용량 분류">${[['goal','Goal별','layers'],['stage','역할별','users'],['model','모델별','cpu']].map(([k,v,icon])=>`<button data-usage="${k}" class="${by===k?'active':''}">${V.icons[icon]}${v}</button>`).join('')}</nav>`;
+  $('page-summary').textContent=V.usageSummary(data.total);
+  $('content').innerHTML=V.usage(data,state.snapshot.goals,by)+V.judgeUsage(data.judge);paintPagePanel();
+}
+async function settingsScreen(serial,redraw) {
+  if(route==='/settings/theme'){if(redraw||!document.querySelector('#theme-editor'))paintSettings(state.settings||{});return;}
  if (state.settings && !state.settingsDirty && !state.loginPending && route==='/settings/notify' && !redraw) {
   const data=await get('/api/settings');
   if(serial!==state.serial)return;
@@ -1510,6 +1578,8 @@ async function view(serial,redraw=false) {
   if(tableSizing.active)state.tablePending=true;else paintSettings(state.settings);
  }
 }
+
+Object.assign(state,{settingsTab:'',settingsLinkPick:false,settingsDrawnNode:null,settingsDrawn:[],cacheDays:'7',cacheSerial:0});
 function applySettingsDrafts(data) {
  for(const [kind,mark] of state.saveMarks)if(!state.saveDrafts.has(kind)&&['invalid','error'].includes(mark.phase))state.saveMarks.delete(kind);
  for(const [kind,payload] of state.saveDrafts){
@@ -1646,6 +1716,11 @@ async function loadCache() {
 function cacheDaysChanged(value) {
  state.cacheDays=value;state.cacheLoaded=null;state.cacheReport=null;state.cacheSerial++;
 }
+onAction('settings-retry', async button=>{autosave(button.dataset.kind);clearTimeout(state.saveTimer);state.saveTimer=null;await flushSettings();});
+for(const [name, accepted] of [['settings-confirm-ok',true],['settings-confirm-cancel',false]])
+ onAction(name, ()=>$('settings-confirm')?.close(accepted?'ok':''));
+
+Object.assign(state,{modelsRequested:false,modelsFocus:''});
 async function loadSettingsModels(force=false) {
  if(route!=='/settings/roles'||state.modelsBusy||state.dragging||(!force&&state.modelsRequested))return;
  const saved=state.models, requested=state.modelsRequested;
@@ -1808,6 +1883,10 @@ function clearModelParts() {
  paintModelPanel();
  autosave('models');
 }
+onAction('models-measure', button=>measureModel(button.dataset.part));
+onAction('models-clear', ()=>clearModelParts());
+onAction('models-refresh', ()=>loadSettingsModels(true));
+
 function paintPagePanel() {
  const project=screen==='projects' && state.projectOpen;
  $('page-detail').hidden=!!state.selected || !project;
@@ -1859,6 +1938,34 @@ function accountOrderHint(table) {
  const ordered=accountOrderable(table);
  for(const row of table?.querySelectorAll('tr[data-account]')||[])row.setAttribute('aria-roledescription',ordered?'드래그로 순서 변경 · Alt+위/아래':'기본 순서에서만 순서를 바꿀 수 있습니다');
 }
+// Account and channel writes read their own fields; a token field is cleared only when unchanged.
+onAction('key-cancel', button=>{$(button.dataset.input).value='';});
+onAction('accounts-refresh', async ()=>{refreshQuota();await refresh(true);});
+posted('provider-disconnect',{confirm:true, refresh:'settings', send:button=>post('/provider/disconnect',{provider:button.dataset.provider,account:button.dataset.account})});
+posted('provider-key',{accountDialog:true, refresh:'settings', send:async button=>{
+ const input=$('claude-key-input'),key=input.value,workspace_id=$('claude-workspace-input').value.trim();
+ const provider=$('claude-key-form').dataset.provider;
+ const result=await post('/provider/key',{provider,key,...(provider==='claude'?{workspace_id}:{})});
+ if(input.value===key)input.value='';
+ return result;
+}});
+posted('provider-connect',{login:true, accountDialog:true, refresh:'settings', send:button=>post('/provider/connect',{provider:button.dataset.provider})});
+posted('judge-delete',{confirm:true, refresh:'settings'});
+posted('judge-key',{refresh:'settings', send:async button=>{
+ const input=$('judge-key-input'),key=input.value;
+ const result=await post('/judge/key',{key});
+ if(input.value===key)input.value='';
+ return result;
+}});
+posted('telegram-token',{refresh:'settings', send:async button=>{
+ const input=$('telegram-token'),token=input.value;
+ const result=await post('/telegram/token',{token});
+ if(input.value===token)input.value='';
+ return result;
+}});
+posted('telegram-bind',{refresh:'settings', send:()=>post('/telegram/bind',{chat_id:state.settings.telegram.pending?.chat_id})});
+for(const name of ['telegram-test','telegram-unbind'])posted(name,{refresh:'settings'});
+
 function selectedModel(entry) {
  const value=entry.dataset.model||'', colon=value.indexOf(':');
  return value?{provider:value.slice(0,colon),model:value.slice(colon+1)}:{provider:'',model:''};
@@ -2063,6 +2170,9 @@ function syncRoleCards(before=null,saved='') {
  }
  roleBadges();
 }
+// Every role control changes that role's array; its own name is the registered action.
+for(const name of ['role-add','role-delete','role-up','role-down'])onAction(name, button=>editRole(name,button));
+
 // One pointer drag for every reorderable list: the ghost follows the pointer and the list reflows under it.
 // handle starts it (skip excepted), item is what moves, list holds the items, drop gets (d,changed,discard).
 const dragKinds=[
@@ -2187,6 +2297,7 @@ function loginDone(data) {
  return data.accounts.some(a=>a.provider===pending.provider && !pending.keys.includes(a.key)) ||
   (data.login_error?.provider===pending.provider && JSON.stringify(data.login_error)!==pending.error);
 }
+Object.assign(state,{signalAgain:false});
 async function refresh(reloadSettings=false) {
  // Carry a write's refresh obligation across newer SSE/snapshot requests.
  // Only an applied settings response clears it, never a discarded response.
@@ -2215,6 +2326,7 @@ async function refreshOnce() {
  catch(error){if(serial===state.serial)fail(error,'refresh');}
  finally{if(serial===state.serial)snapshotStatus();}
 }
+Object.assign(state,{goalRequest:null});
 function revealDetail() {
  const panel=$('detail');
  $('page-detail').hidden=true;
@@ -2374,6 +2486,19 @@ async function refreshTask(snapshotSerial) {
  const data=$('overview-data'), html=V.taskOverviewData(task,taskGoal());
  if(data.innerHTML!==html){const open=data.querySelector('details')?.open;data.innerHTML=html;data.querySelector('details').open=open;}
 }
+
+// The compose row answers, instructs, retries and approves a task's budget.
+for(const name of ['answer','tell','retry'])
+ posted(name,{send:button=>{
+  const source=button.dataset.source||(button.dataset.retryRef?'':state.source);
+  return post('/task/'+name,{task:button.dataset.retryRef||state.taskRef,...(name==='retry'?{}:{text:$('task-message').value})},source,true);
+ }});
+posted('grant',{send:button=>{
+ const reason=button.dataset.grantRef?prompt('예산 승인 이유'):$('task-message').value, source=button.dataset.source||(button.dataset.grantRef?'':state.source);
+ if(!reason||!reason.trim())throw new Error('예산 승인 이유를 입력하세요.');
+ return post('/task/grant',{task:button.dataset.grantRef||state.taskRef,reason},source,true);
+}});
+posted('goal-close',{send:()=>post('/goal/close',{goal:state.taskRef.split('/')[0],reason:$('close-reason').value},state.source,true)});
 async function loadLog() {
  if(!state.selected)return;
  bindLogFollow();
@@ -2666,6 +2791,7 @@ async function refreshQuota() {
  catch(error){if(state.quotaPending!==pending)return;finishQuota();state.quotaError='조회 실패';quotas();fail(error);}
 }
 // The six role arrays as the screen would save them: local edits, inherited parents, else the file (§18.9).
+Object.assign(state,{saveRequest:null});
 function readRoles() {
  return Object.fromEntries(V.roleTableOrder.map(name=>[name,roleArray(name)]));
 }
@@ -2892,6 +3018,7 @@ async function post(path,data,source='',form=false,signal=null) {
  return {...result,status:response.status};
  }catch(error){if(signal?.aborted)throw Object.assign(new Error('요청 취소'),{cancelled:true});throw Object.assign(error,{address:origin});}
 }
+Object.assign(state,{compareData:null,compareForm:null});
 async function drawCompare(serial) {
  const path=route, report=path.startsWith('/compare/report/');
  const data=await get(report?'/api'+path:'/api/compare');
@@ -2995,6 +3122,10 @@ async function submitCompare(form) {
  }catch(error){if(form.dialog.open)$('compare-error').textContent=error.message;else fail(error);}
  finally{if(form.busy)state.writeBusy=false;form.busy=false;fields.disabled=false;button.disabled=false;}
 }
+// The compare dialog's controls; its submit is the form's own handler.
+for(const name of ['compare-new','compare-cancel','compare-more','compare-arm-add','compare-arm-delete'])
+ onAction(name, button=>compareAction(name,button));
+
 function accountDialog(opener) {
  if($('account-dialog'))return;
  const dialog=document.createElement('dialog');dialog.id='account-dialog';dialog.innerHTML=V.accountDialog();
@@ -3162,6 +3293,26 @@ function goalDialog(opener) {
  select.value=state.projects.some(p=>p.id===chosen)?chosen:'';
  dialog.returnFocus=opener||document.activeElement;dialog.showModal();
 }
+// The project, Goal and account dialogs own their buttons.
+for(const name of ['project-add','project-cancel','project-submit','project-menu','project-rename','project-move','project-remove','project-remove-cancel','project-remove-ok'])
+ onAction(name, button=>projectAction(name,button));
+onAction('goal-add', button=>goalDialog(button));
+onAction('goal-cancel', ()=>{$('goal-dialog').close();});
+posted('goal-submit',{goalDialog:true, send:()=>{
+ const source=$('goal-project').value;
+ if(!source)throw new Error('Goal을 등록할 프로젝트를 고르세요.');
+ return post('/goal/add',JSON.parse($('goal-json').value),source);
+}});
+onAction('account-add', button=>accountDialog(button));
+onAction('account-cancel', ()=>{$('account-dialog').close();});
+onAction('provider-key-open', button=>{
+ $('claude-key-form').dataset.provider=button.dataset.provider;
+ $('key-workspace').hidden=button.dataset.provider!=='claude';
+ $('account-choices').hidden=true;$('claude-key-form').hidden=false;
+ $('account-dialog').querySelector('[data-action="provider-key"]').hidden=false;
+ $('claude-key-input').focus();
+});
+
 async function loadMCP() {
  const section=$('mcp-section');if(!section)return;
  try {
@@ -3277,54 +3428,26 @@ function askSetting(button) {
   document.body.append(dialog);dialog.showModal();
  });
 }
-async function writeAction(button) {
- const action=button.dataset.action;
- if(action==='design-open'){showInbox(false);await navigate('/design/'+button.dataset.chat);return;}
- if(action==='inbox-dismiss'||action==='inbox-dismiss-all'){
-  const keys=action==='inbox-dismiss'?[button.dataset.key]:[...$('inbox').querySelectorAll('[data-action="inbox-dismiss"]')].map(b=>b.dataset.key);
-  dismissInbox(keys,button);return;
- }
- if(action==='settings-confirm-cancel'||action==='settings-confirm-ok'){$('settings-confirm')?.close(action==='settings-confirm-ok'?'ok':'');return;}
- if(action.startsWith('assistant-')){await assistantSettingsAction(action,button);return;}
- if(action.startsWith('mcp-')){await mcpAction(action,button);return;}
- if(action==='settings-retry'){autosave(button.dataset.kind);clearTimeout(state.saveTimer);state.saveTimer=null;await flushSettings();return;}
- if(action==='models-measure'){await measureModel(button.dataset.part);return;}
- if(action==='models-clear'){clearModelParts();return;}
- if(action==='key-cancel'){$(button.dataset.input).value='';return;}
- if(['provider-disconnect','judge-delete'].includes(action)&&!await askSetting(button))return;
- if(button.closest('#engine-menu')){$('engine-menu').hidePopover();$('engine').setAttribute('aria-expanded','false');}
- if(action==='task-execution'){await taskCommand(button);return;}
- if(action==='group-execution'){askGroup(button);return;}
- if(action==='bulk-execution'){if(button.dataset.executionAction==='auto'){await bulkCommand(button);return;}askBulk(button);return;}
-  if(action==='confirm-cancel'){$('confirm-dialog')?.close();return;}
-  if(action==='confirm-ok'){await confirmBulk();return;}
- if(action.startsWith('compare-')){await compareAction(action,button);return;}
- if(['project-add','project-cancel','project-submit','project-menu','project-rename','project-move','project-remove','project-remove-cancel','project-remove-ok'].includes(action)){await projectAction(action,button);return;}
- const engineAction=action.startsWith('run-')||action==='engine-stop'||action==='engine-start';
- if(engineAction && state.enginePending)return;
- if(action==='goal-add'){goalDialog(button);return;}
- if(action==='goal-cancel'){$('goal-dialog').close();return;}
- if(action==='quota'){await refreshQuota();return;}
-  if(action.startsWith('role-')){editRole(action,button);return;}
- if(action==='account-add'){accountDialog(button);return;}
- if(action==='account-cancel'){$('account-dialog').close();return;}
- if(action==='provider-key-open'){$('claude-key-form').dataset.provider=button.dataset.provider;$('key-workspace').hidden=button.dataset.provider!=='claude';$('account-choices').hidden=true;$('claude-key-form').hidden=false;$('account-dialog').querySelector('[data-action="provider-key"]').hidden=false;$('claude-key-input').focus();return;}
- if(action==='models-refresh'){await loadSettingsModels(true);return;}
- if(action==='accounts-refresh'){refreshQuota();await refresh(true);return;}
- // A second request must not erase observation of the first login's result.
- if(action==='provider-connect' && state.loginPending){if(!$('toasts').querySelector('[data-toast-key="login"]'))toast('로그인이 진행 중이다','info');return;}
+// The assistant form and the MCP servers it lists own their buttons.
+for(const name of ['assistant-save','assistant-avatar-pick','assistant-avatar-delete','assistant-folder-add','assistant-folder-delete','assistant-rule-add','assistant-rule-delete'])
+ onAction(name, button=>assistantSettingsAction(name,button));
+for(const name of ['mcp-add','mcp-delete'])onAction(name, button=>mcpAction(name,button));
+
+// One write's shared steps: the busy mark, the wait an engine command opens, the popup a
+// provider login needs, and the refresh its answer asks for. A feature registers only its send.
+async function commitWrite(button, def) {
  if(state.writeBusy)return;
  state.writeBusy=true;button.disabled=true;
- const goalAction=['goal-stop','goal-start'].includes(action);
- if(goalAction){state.goalPending={goal:button.dataset.goal,action};if(screen==='compare')paintCompare();if(screen==='tasks' && state.boardView==='goals')goalBoard();}
+ const engine=!!def.engine, goalAction=!!def.goalPending;
+ if(goalAction){state.goalPending={goal:button.dataset.goal,action:button.dataset.action};if(screen==='compare')paintCompare();if(screen==='tasks' && state.boardView==='goals')goalBoard();}
  // Open synchronously so OAuth isn't blocked as an unsolicited popup.
- const popup=action==='provider-connect'?window.open('about:blank','_blank'):null;
+ const popup=def.login?window.open('about:blank','_blank'):null;
  if(popup)popup.opener=null;
  try {
-  if(action==='provider-connect')state.loginPending=loginMark(state.settings,button.dataset.provider);
-  if(engineAction){closeToast('engine');waitEngine(action,button.dataset.target||'',button);}
-  const result=await sendAction(action,button);
-  if(action==='engine-reload')toast('엔진이 설정·main·인증을 다시 확인합니다','info');
+  if(def.login)state.loginPending=loginMark(state.settings,button.dataset.provider);
+  if(engine){closeToast('engine');waitEngine(button.dataset.action,button.dataset.target||'',button);}
+  const result=await def.send(button);
+  def.note?.();
   if(result?.url && popup)popup.location=result.url;
   if((result?.url && !popup) || result?.code) {
    const content=document.createElement('span');
@@ -3332,56 +3455,35 @@ async function writeAction(button) {
    if(result.code)content.append(document.createTextNode(` 인증 코드: ${result.code}`));
    toast('로그인','error','login',content);
   }
-  if(action==='provider-key' || action==='provider-connect')$('account-dialog')?.close();
-  if(action==='goal-submit'){$('goal-dialog').close();$('goal-json').value='';}
-  if(engineAction){if(state.enginePending){state.enginePending.sent=true;state.enginePending.child=result.child||0;}}
-  if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-'));
- }catch(error){if(engineAction){clearEngineWait();header(state.snapshot);}if(action==='provider-connect'){state.loginPending=null;closeToast('login');}if(popup)popup.close();if(action==='goal-submit'&&$('goal-error'))$('goal-error').textContent=error.message;fail(error);}
- finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;
+  if(def.accountDialog)$('account-dialog')?.close();
+  if(def.goalDialog){$('goal-dialog').close();$('goal-json').value='';}
+  if(engine && state.enginePending){state.enginePending.sent=true;state.enginePending.child=result.child||0;}
+  if(def.refresh!==false)await refresh(def.refresh==='settings');
+ }catch(error){
+  if(engine){clearEngineWait();header(state.snapshot);}
+  if(def.login){state.loginPending=null;closeToast('login');}
+  if(popup)popup.close();
+  if(def.goalDialog && $('goal-error'))$('goal-error').textContent=error.message;
+  fail(error);
+ } finally {
+  state.writeBusy=false;button.disabled=engine && !!state.enginePending;
   if(goalAction){state.goalPending=null;if(screen==='compare')paintCompare();if(screen==='tasks' && state.boardView==='goals')goalBoard();}
  }
 }
-async function sendAction(action,button) {
- if(action==='engine-reload')return post('/engine/reload',{});
- if(action==='approve-command')return post('/task/approve_run',{goal:button.dataset.goal,task:button.dataset.taskId,seq:Number(button.dataset.seq),approve:button.dataset.approve==='true'},button.dataset.source||'');
- if(action==='retro-run')return post('/retro/run',{});
- if(action==='design-register'){
-  const result=await post('/design/register',{chat:Number(button.dataset.chat),goal:button.dataset.goal,revision:Number(button.dataset.revision)});
-  if(result.status!==200)throw new Error(result.error);
-  toast(`Goal ${result.goal}를 등록했습니다.`+(result.warning?' '+result.warning:''),'info');
-  return result;
- }
- if(action==='design-chat'){
-  const card=state.snapshot.inbox.find(n=>n.kind==='retro'&&n.id===button.dataset.card);
-  if(!card)throw new Error('카드가 더 이상 열려 있지 않습니다.');
-  const result=await post('/design/send',{chat:0,text:`retro 카드 ${card.id}를 상담하자`,attachments:[{name:card.id+'.md',mime:'text/plain',data:card.source}]});
-  if(result.status!==200)throw new Error(result.error||'설계 상담을 열지 못했습니다.');
-  showInbox(false);navigate('/design/'+result.chat);return result;
- }
- if(action.startsWith('run-'))return post('/run/control',{action:action.slice(4),target:button.dataset.target||''});
- if(action==='grant'){
-  const reason=button.dataset.grantRef?prompt('예산 승인 이유'):$('task-message').value, source=button.dataset.source||(button.dataset.grantRef?'':state.source);
-  if(!reason||!reason.trim())throw new Error('예산 승인 이유를 입력하세요.');
-  return post('/task/grant',{task:button.dataset.grantRef||state.taskRef,reason},source,true);
- }
- if(['answer','retry','tell'].includes(action)){
-  const source=button.dataset.source||(button.dataset.retryRef?'':state.source);
-  return post('/task/'+action,{task:button.dataset.retryRef||state.taskRef,...(action==='retry'?{}:{text:$('task-message').value})},source,true);
- }
- if(['goal-stop','goal-start'].includes(action))return post('/run/goal',{goal:button.dataset.goal,action:action.slice(5)},button.dataset.source||'');
- if(action==='goal-close')return post('/goal/close',{goal:state.taskRef.split('/')[0],reason:$('close-reason').value},state.source,true);
- if(action==='goal-submit'){
-  const source=$('goal-project').value;
-  if(!source)throw new Error('Goal을 등록할 프로젝트를 고르세요.');
-  return post('/goal/add',JSON.parse($('goal-json').value),source);
- }
- if(action==='telegram-token'){const input=$('telegram-token'),token=input.value;const result=await post('/telegram/token',{token});if(input.value===token)input.value='';return result;}
- if(action==='judge-key'){const input=$('judge-key-input'),key=input.value;const result=await post('/judge/key',{key});if(input.value===key)input.value='';return result;}
- if(action==='telegram-bind')return post('/telegram/bind',{chat_id:state.settings.telegram.pending?.chat_id});
- if(action==='provider-disconnect')return post('/provider/disconnect',{provider:button.dataset.provider,account:button.dataset.account});
- if(action==='provider-key'){const input=$('claude-key-input'),key=input.value,workspace_id=$('claude-workspace-input').value.trim();const result=await post('/provider/key',{provider:$('claude-key-form').dataset.provider,key,...($('claude-key-form').dataset.provider==='claude'?{workspace_id}:{})});if(input.value===key)input.value='';return result;}
- if(action==='provider-connect')return post('/provider/connect',{provider:button.dataset.provider});
- return post('/'+action.replace('-','/'),{});
+// A feature's send is reachable by name for the same reason the table is: one lookup.
+function sendAction(name, button) {return actions.get(name)?.send?.(button);}
+// A click reads the registered table: names a feature registered run its handler, and a
+// button whose name is not registered does nothing rather than reaching the server.
+async function writeAction(button) {
+ const def=actions.get(button.dataset.action);
+ if(!def)return;
+ if(def.local)return def.local(button);
+ if(def.confirm && !await askSetting(button))return;
+ if(button.closest('#engine-menu')){$('engine-menu').hidePopover();$('engine').setAttribute('aria-expanded','false');}
+ if(def.engine && state.enginePending)return;
+ // A second request must not erase observation of the first login's result.
+ if(def.login && state.loginPending){if(!$('toasts').querySelector('[data-toast-key="login"]'))toast('로그인이 진행 중이다','info');return;}
+ return commitWrite(button, def);
 }
 const tableSizing=T.bindSizing(document,()=>{
  // A settings read or redraw deferred by a column gesture is redone once the gesture ends.
@@ -3519,6 +3621,7 @@ document.addEventListener('keydown',event=>{
 });
 $('search').oninput=()=>{state.query=$('search').value;state.page=1;const serial=++state.serial;home=listPath();address(state.selected?taskAddress(state.selected):home,'replace');view(serial).catch(fail);};
 $('project-filter').onchange=()=>{closeColumnFilter();resetTables();state.project=$('project-filter').value;state.page=1;navigate(listPath());};
+Object.assign(state,{reloading:false});
 const panelTables={task:['tasks','runs','events'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','design_drafts','runs'],done:['tasks','goals','runs'],usage:['runs','model_usage','judge_usage'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
 const panelReads=new Map();
 function readPanels(message,base=false) {

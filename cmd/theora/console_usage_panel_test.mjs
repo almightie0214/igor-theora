@@ -85,6 +85,8 @@ V.setProviderSource(()=>state.snapshot?.providers||[]);
 let posts=[], reads=[], nextPost=()=>Promise.resolve({}), notices=[], tick=Date.now();
 class PanelDate extends Date {static now(){return tick;}}
 const context=vm.createContext({V,state,document,$:id=>nodes.get(id),Date:PanelDate,console,
+ // The sliced text carries the quota panel's own action registration; only its wiring is needed.
+ onAction(){},
  setTimeout(fn){timers.set(++timerID,fn);return timerID;},clearTimeout(id){timers.delete(id);},
  post(path,body){posts.push({path,body});return nextPost();},
  get:async path=>{reads.push(path);assert.ok(['/api/snapshot','/api/quotas'].includes(path));return structuredClone(path==='/api/quotas'?apiRows:apiSnapshot);},
