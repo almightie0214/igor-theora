@@ -365,14 +365,10 @@ func checkNoteCheckpointFolded(t *testing.T) {
 }
 
 // A small target refusing the request makes the loop compact once; when the
-// conversation grows afterwards and a large target takes it, no second
-// compaction happens (§0 assertion 2).
+// conversation grows past that small window and only the large target takes it,
+// no second compaction happens (§0 assertion 2).
 func checkRefusalThenLargeTarget(t *testing.T) {
 	s, _ := compactionSpec(t, 500000, 700000)
-	if err := os.WriteFile(filepath.Join(s.Worktree, "next"), []byte(strings.Repeat("y", 40000)), 0600); err != nil {
-		t.Fatal(err)
-	}
-	s.Packet = strings.Repeat("p", 300)
 	normal, deltas := 0, 0
 	var notes []map[string]any
 	s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
@@ -381,22 +377,31 @@ func checkRefusalThenLargeTarget(t *testing.T) {
 			return deltaResponse(`{"notes":["fitted"]}`), nil
 		}
 		normal++
-		switch normal {
-		case 1:
+		if normal == 1 {
 			// The small target cannot take the conversation as it is.
-			return narrowWindow(300000)
-		case 2:
+			return refuseWindow(req, 300000)
+		}
+		// The large target answers like fileProvider: it refuses only what does
+		// not fit its own window, so the loop cannot pass by comparing start
+		// lines instead of the answering target's window.
+		if _, err := refuseWindow(req, 500000); err != nil {
+			t.Fatalf("large target refused request %d: %d needed", normal, req.NeedsWindow)
+		}
+		if normal == 2 {
 			if req.NeedsWindow > 300000 {
 				t.Fatalf("compacted request still needs %d", req.NeedsWindow)
 			}
-			return response(call("read_file", `{"path":"next"}`)), nil
-		default:
-			// The large target takes the grown conversation without compaction.
-			if req.NeedsWindow > 500000 {
-				t.Fatalf("grown request needs %d", req.NeedsWindow)
-			}
-			return response(call("submit", `{"summary":"done","tests_run":[]}`)), nil
+			// A large assistant message grows the conversation past the small
+			// target's window before the next request.
+			return response(codex.Item{Kind: "message", Role: "assistant", Text: strings.Repeat("a", 400000)}, call("read_file", `{"path":"file.go"}`)), nil
 		}
+		// Only the small target's window is exceeded, so a loop that kept
+		// the refused window instead of the answering target's would compact
+		// again here.
+		if req.NeedsWindow <= 300000 {
+			t.Fatalf("grown request needs %d, so the small target would take it", req.NeedsWindow)
+		}
+		return response(call("submit", `{"summary":"done","tests_run":[]}`)), nil
 	})
 	s.Sink = func(kind string, data json.RawMessage) error {
 		if kind == Note {
