@@ -10,7 +10,12 @@ import (
 	"time"
 )
 
-type Target struct{ Provider, Model, Effort, ServiceTier string }
+// Target is one entry of a role's model chain. ContextTokens is that model's
+// own window; 0 means the window is unknown, not a small one.
+type Target struct {
+	Provider, Model, Effort, ServiceTier string
+	ContextTokens                        int
+}
 
 // TargetAccount identifies a response for cache-cost comparisons.
 type TargetAccount struct{ Provider, Model, Account string }
@@ -49,9 +54,14 @@ type ErrStreamObserver struct{ Cause error }
 func (e *ErrStreamObserver) Error() string { return "stream observer: " + e.Cause.Error() }
 
 type Request struct {
-	Observer                           StreamObserver `json:"-"`
-	Fallback                           []Target       `json:"-"`
-	Provider                           string         `json:"-"`
+	Observer StreamObserver `json:"-"`
+	Fallback []Target       `json:"-"`
+	Provider string         `json:"-"`
+	// ContextTokens is the first target's window. NeedsWindow is the smallest
+	// window that sends Items without a compaction of their own; 0 means the
+	// conversation has no measure yet.
+	ContextTokens                      int `json:"-"`
+	NeedsWindow                        int `json:"-"`
 	Model, Effort, Instructions, RunID string
 	CacheKey                           string
 	ServiceTier                        string
@@ -125,6 +135,17 @@ type ErrModelUnsupported struct {
 }
 
 func (e *ErrModelUnsupported) Unwrap() error { return ErrProviderUnavailable }
+
+// ErrWindowTooSmall is the chosen target's window refusing this request as it
+// is. The chain order stays the priority, so no target switch happens.
+type ErrWindowTooSmall struct {
+	Provider, Model string
+	ContextTokens   int
+}
+
+func (e *ErrWindowTooSmall) Error() string {
+	return fmt.Sprintf("context window too small: %s/%s %d", e.Provider, e.Model, e.ContextTokens)
+}
 
 func (e *ErrModelUnsupported) Error() string {
 	return fmt.Sprintf("model_unsupported (HTTP %d): %s", e.Status, e.Body)

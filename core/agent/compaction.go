@@ -79,32 +79,6 @@ func planCompaction(items []codex.Item, window int, ratio float64) (compactionPl
 	return assembleCompactionPlan(items, removed, previous), nil
 }
 
-// ContinuationFits checks both future protected input and any immediate compaction.
-// It does not mutate the conversation or request a checkpoint.
-func ContinuationFits(items []codex.Item, window int, ratio float64) bool {
-	if window <= 0 || ratio <= 0 || len(items) == 0 {
-		return false
-	}
-	groups, _, err := compactionGroups(items)
-	if err != nil {
-		return false
-	}
-	protectCompactionGroups(groups, items)
-	protected := inputChars(items[:1])
-	for _, group := range groups {
-		if group.protected {
-			protected += group.chars
-		}
-	}
-	if !compactionFits(protected, window, ratio) {
-		return false
-	}
-	if float64(inputChars(items))/ratio >= float64(window)*compactionHighWater {
-		_, err = planCompaction(items, window, ratio)
-	}
-	return err == nil
-}
-
 func compactionFits(chars, window int, ratio float64) bool {
 	return float64(chars)/ratio+float64(window)*checkpointWater <= float64(window)*compactionLowWater
 }

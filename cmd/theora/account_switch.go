@@ -33,6 +33,10 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		if file == nil {
 			return noTarget(req, len(attempted) > 0, blocked, tried, result, err)
 		}
+		if sent.ContextTokens > 0 && req.NeedsWindow > sent.ContextTokens {
+			// The chain order stays the priority; a smaller later target is no substitute (§8.4).
+			return triedError(tried, result, &codex.ErrWindowTooSmall{Provider: sent.Provider, Model: sent.Model, ContextTokens: sent.ContextTokens})
+		}
 		tried = appendFailed(tried, result)
 		result, err = p.sendAccount(ctx, sent, file, key, from, state)
 		if ctx.Err() != nil {
@@ -94,7 +98,7 @@ func triedError(tried []codex.Tried, result codex.Response, err error) (codex.Re
 }
 
 func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool, blocked *blockedTargets) (codex.Request, *providerFile, string) {
-	targets := append([]codex.Target{{Provider: req.Provider, Model: req.Model, Effort: req.Effort, ServiceTier: req.ServiceTier}}, req.Fallback...)
+	targets := append([]codex.Target{{Provider: req.Provider, Model: req.Model, Effort: req.Effort, ServiceTier: req.ServiceTier, ContextTokens: req.ContextTokens}}, req.Fallback...)
 	defer func() {
 		// A changed skip decision was logged under the mutex; wake outside it.
 		if blocked.changed {
@@ -109,7 +113,7 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool, b
 		}
 		blocked.changed = blocked.changed || seen.changed
 		if file != nil {
-			req.Provider, req.Model, req.Effort, req.ServiceTier = target.Provider, target.Model, target.Effort, target.ServiceTier
+			req.Provider, req.Model, req.Effort, req.ServiceTier, req.ContextTokens = target.Provider, target.Model, target.Effort, target.ServiceTier, target.ContextTokens
 			req.CacheTTL, req.Fallback = "", nil
 			if target.Provider == "claude" {
 				p.mu.Lock()
