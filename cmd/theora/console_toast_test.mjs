@@ -222,12 +222,16 @@ await move('/tasks');
  data.snapshot.inbox=[card];run('screenRows({project:currentProject(),inbox:toastData.snapshot.inbox})');
  const b=$('inbox').querySelector('[data-action="design-chat"]');assert.ok(b);assert.equal(b.querySelector('a'),null);assert.equal(b.querySelector('button'),null);
  let payload;faults.set('/design/send',(_path,options)=>{payload=JSON.parse(options.body);return response({chat:17});});
+ data.settings.roles.reviewer=[{provider:'codex',model:'fixture',effort:'high'}];
  $('bell').click();assert.equal($('bell').getAttribute('aria-expanded'),'true');b.click();await flush();
+ document.querySelector('[data-action="retro-start-submit"]').click();await flush();
  assert.equal(payload.chat,0);assert.equal(payload.text,'retro 카드 retro-card를 상담하자');
  assert.deepEqual(payload.attachments,[{name:'retro-card.md',mime:'text/plain',data:card.source}]);
  assert.equal($('inbox').hidden,true);assert.equal($('bell').getAttribute('aria-expanded'),'false');assert.equal(run('route'),'/design/17');await move('/tasks');
 }
-data.snapshot.inbox=[];run('state.snapshot.inbox=[]');await act('design-chat',{card:'gone'});assert.match($('toasts').textContent,/카드가 더 이상 열려 있지 않습니다/);faults.delete('/design/send');clear();
+data.snapshot.inbox=[];run('state.snapshot.inbox=[]');await act('design-chat',{card:'gone'});
+document.querySelector('[data-action="retro-start-submit"]').click();await flush();assert.match($('retro-start-error').textContent,/카드가 더 이상 열려 있지 않습니다/);
+document.querySelector('[data-action="retro-start-cancel"]').click();await flush();faults.delete('/design/send');clear();
 console.log('PASS retro card payload, inbox closes and design route; vanished card error');
 
 {

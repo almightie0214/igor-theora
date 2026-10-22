@@ -90,7 +90,9 @@ async function checkProjectInbox() {
  $('bell').click();bAction('design-register').click();await flush();
  assert.equal(writes.at(-1).url.pathname,'/design/register');assert.equal(writes.at(-1).url.searchParams.get('project'),'B');
  assert.deepEqual(JSON.parse(writes.at(-1).options.body),{chat:1,goal:'new-goal',revision:3});
+ apiOverrides.set('/api/settings',{roles:{reviewer:[{provider:'codex',model:'fixture',effort:'high'}]},models:{},models_shown:[]});
  apiOverrides.set('/design/send',{chat:9});bAction('design-chat').click();await flush();
+ document.querySelector('[data-action="retro-start-submit"]').click();await flush();apiOverrides.delete('/api/settings');
  const chatWrite=writes.at(-1);assert.equal(chatWrite.url.pathname,'/design/send');assert.equal(chatWrite.url.searchParams.get('project'),'B');
  assert.deepEqual(JSON.parse(chatWrite.options.body).attachments,[{name:'same-card.md',mime:'text/plain',data:'Beta card'}]);
  assert.equal(location.pathname,'/design/9');assert.equal(location.searchParams.get('source'),'B');apiOverrides.delete('/design/send');

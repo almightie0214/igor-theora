@@ -1,3 +1,15 @@
+export function retroStartDialog(id) {
+ const body='<label for="retro-start-model">모델</label><select id="retro-start-model"><option value="">모델 선택</option></select><p>추론</p><div id="retro-start-effort"></div><p id="retro-start-note" role="status"></p><p id="retro-start-error" class="error-text" role="alert"></p>';
+ return '<form id="retro-start-form" class="dialog-form">'+dialogShell({title:'설계 상담 시작',note:`retro 카드 ${id}를 상담할 모델과 추론을 고릅니다.`,body,confirm:'설계 시작',cancelAction:'retro-start-cancel',confirmAction:'retro-start-submit'})+'</form>';
+}
+export function retroStartModels(settings,current) {
+ const selected=current.provider?current.provider+':'+current.model:'';
+ const choices=new Set([...(settings.models_shown||[]),...(selected?[selected]:[])]);
+ return '<option value="">모델 선택</option>'+providerIDs().map(provider=>{
+  const keys=[...choices].filter(key=>key.startsWith(provider+':'));
+  return keys.length?`<optgroup label="${esc(providerName(provider))}">${keys.map(key=>`<option value="${esc(key)}" ${key===selected?'selected':''}>${esc(key.slice(provider.length+1))}</option>`).join('')}</optgroup>`:'';
+ }).join('');
+}
 export function telegramState(t) {
  return `<p>연결된 chat: ${esc(t.chat_title||'없음')}</p><p>연결 대기: ${esc(t.pending?.chat_title||'없음')}</p>${actionButton('이 chat 연결','telegram-bind',t.pending?'':'disabled')}${actionButton('테스트 메시지','telegram-test',t.chat_title?'':'disabled')}${actionButton('연결 해제','telegram-unbind',t.configured?'':'disabled')}<p class="warning">${esc(t.error)}</p>`;
 }
