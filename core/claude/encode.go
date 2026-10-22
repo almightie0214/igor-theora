@@ -20,7 +20,7 @@ func cacheControl(ttl string) map[string]string {
 	return map[string]string{"type": "ephemeral", "ttl": ttl}
 }
 
-func encodeRequest(req codex.Request) ([]byte, error) {
+func encodeMessages(req codex.Request) ([]message, error) {
 	messages := make([]message, 0, len(req.Items))
 	for index, item := range req.Items {
 		role, blocks, err := itemBlock(item)
@@ -47,22 +47,33 @@ func encodeRequest(req codex.Request) ([]byte, error) {
 		blocks := messages[len(messages)-1].Content
 		blocks[len(blocks)-1]["cache_control"] = cacheControl(req.CacheTTL)
 	}
+	return messages, nil
+}
+
+func encodeRequest(req codex.Request, identity bool) ([]byte, error) {
+	messages, err := encodeMessages(req)
+	if err != nil {
+		return nil, err
+	}
 	tools := make([]any, 0, len(req.Tools))
 	for _, tool := range req.Tools {
 		tools = append(tools, map[string]any{"name": tool.Name,
 			"description": tool.Description, "input_schema": tool.Parameters})
 	}
-	system := []any{
-		map[string]string{"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."},
+	var system []any
+	if identity {
+		system = append(system, map[string]string{"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."})
 	}
 	if req.Instructions != "" {
 		system = append(system, map[string]any{"type": "text", "text": req.Instructions, "cache_control": cacheControl(req.CacheTTL)})
 	}
 	body := map[string]any{
 		"model": req.Model, "max_tokens": 64000, "stream": true,
-		"system":   system,
 		"messages": messages, "tools": tools,
 		"thinking": map[string]string{"type": "adaptive", "display": "summarized"},
+	}
+	if len(system) > 0 {
+		body["system"] = system
 	}
 	outputConfig := map[string]any{}
 	if req.Effort != "" {

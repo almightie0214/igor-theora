@@ -227,7 +227,7 @@ func checkClaudePacketCacheBreakpoint(t *testing.T) {
 		// A chosen time replaces the default at every boundary.
 		{append([]codex.Item{packet}, suffix...), "5m"},
 	} {
-		raw, err := encodeRequest(codex.Request{CacheTTL: tc.ttl, Instructions: "rules", Items: tc.items})
+		raw, err := encodeRequest(codex.Request{CacheTTL: tc.ttl, Instructions: "rules", Items: tc.items}, true)
 		if err != nil {
 			t.Fatal(err)
 		}

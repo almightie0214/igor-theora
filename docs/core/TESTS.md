@@ -51,7 +51,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 ## core/claude
 
 - MessagesProtocol — Messages 요청과 SSE 응답은 tool·메시지·이미지·캐시 시간·사용량을 보존하며 Options.Reject의 가린 context 초과 오류와 잘못된 입력·provider 실패를 구별한다. — DESIGN §8.2
-- ClaudeAuthentication — OAuth와 API 키는 각자의 헤더·갱신·거부 규칙을 지키고 실행 중 바뀐 계정 자격을 다음 요청부터 쓴다. — DESIGN §8.1
+- ClaudeAuthentication — OAuth와 API 키는 각자의 헤더·갱신·거부 규칙을 지키고 Claude Code 첫 system 문장은 OAuth에만 보내며 키 요청은 캐시 설정을 유지한 instructions만 보내거나 system을 생략하고 실행 중 바뀐 같은 종류의 계정 자격을 다음 요청부터 쓴다. — DESIGN §8.1·§8.2
 - ClaudeQuota — Claude Options의 헤더·Limit·Reject와 Quota 파서가 성공·거부 응답과 조회의 한도·크레딧을 읽고 모델 전용 창을 계정 전체 한도로 오인하지 않는다. — DESIGN §8.5
 - ClaudeModels — 모델 목록에서 각 id의 알려진 창을 반환하고 모르는 창을 지어내지 않는다. — DESIGN §8.3
 - ClaudeStream — 끊긴 Messages 스트림은 부분 결과를 버려 같은 요청으로 재시도하며 preview에는 서명·redacted 블록을 내보내지 않고 생각 요약만 summary로 보내며 observer 실패·취소를 전파한다. — DESIGN §8.2
@@ -60,7 +60,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 - ResponsesProtocol — Codex·xAI의 Responses 본문과 SSE는 전체 대화·tool·이미지·요약 스키마·사용량을 보존하며 종료 없는 스트림을 성공으로 만들지 않는다. — DESIGN §8.2
 - CompletionsProtocol — Chat Completions 본문과 SSE는 전체 대화·tool 호출과 결과의 대응·이미지·요약 스키마·사용량을 보존하고 생각을 기록에 남기지 않으며 종료 없는 스트림을 성공으로 만들지 않는다. — DESIGN §8.2
-- Authentication — 등록 표로 LoadAuth·Reload의 키 자격·표시·헤더를 정하고 CheckAccess의 단일 GET 결과를 구별하며 토큰을 원자 갱신하되 동시 로그인·logout·갱신 실패가 새 자격이나 마지막 유효 파일을 덮지 않고 같은 파일을 쓰는 여러 프로세스의 갱신은 잠금으로 교환을 한 번으로 줄이며 기다리는 쪽은 자기 ctx로 끝난다. — DESIGN §8.1·§8.4
+- Authentication — 등록 표로 LoadAuth·Reload의 키 자격·표시·헤더를 정하고 Reload·갱신 중 파일 채택은 헤더·본문·조회가 일치하도록 OAuth/키 종류 변경을 거부해 살아 있는 자격을 유지하고 CheckAccess의 단일 GET 결과를 구별하며 토큰을 원자 갱신하되 동시 로그인·logout·갱신 실패가 새 자격이나 마지막 유효 파일을 덮지 않고 같은 파일을 쓰는 여러 프로세스의 갱신은 잠금으로 교환을 한 번으로 줄이며 기다리는 쪽은 자기 ctx로 끝난다. — DESIGN §8.1·§8.4
 - InteractiveLogin — PKCE와 device 로그인은 해당 provider의 state·loopback·만료·취소 규칙을 지키며 성공한 계정만 저장한다. — DESIGN §8.1
 - ProviderRetry — 연결·일시 HTTP·과부하·broken stream만 정해진 backoff로 같은 본문을 재시도하고 Options.Reject에 원문과 가린 본문을 분리해 넘겨 훅 결과·공용 거부·취소·모델 미지원을 구별한다. — DESIGN §8.2
 - SecretRedaction — 요청·토큰 갱신·stream·로그 오류 어디에도 현재 또는 요청에 사용한 비밀을 노출하지 않는다. — DESIGN §8.1·§8.2·§13.2
