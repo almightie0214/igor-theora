@@ -44,7 +44,6 @@ func coralAuth() *Auth {
 	return &Auth{Provider: "coral", APIKey: "cb-test-secret-key-1234"}
 }
 
-// portalCall records what a fake portal saw on one request.
 type portalCall struct {
 	Path, Cookie, Authorization, Accept string
 }
@@ -96,4 +95,10 @@ func checkBrokenLogs(t *testing.T, text string, count int) {
 			t.Fatalf("cause %q", entry.Cause)
 		}
 	}
+}
+
+type quotaTransport func(*http.Request) (*http.Response, error)
+
+func (f quotaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
 }

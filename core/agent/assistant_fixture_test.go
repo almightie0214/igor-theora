@@ -31,7 +31,6 @@ func openMCPTest(t *testing.T, entry MCPServer, server *mcp.Server) (*MCPSession
 	return session, statuses
 }
 
-// assistantSendServer exposes one read tool and one write tool.
 func assistantSendServer(t *testing.T) (*MCPSession, chan string) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 	calls := make(chan string, 8)
@@ -46,7 +45,6 @@ func assistantSendServer(t *testing.T) (*MCPSession, chan string) {
 	return session, calls
 }
 
-// assistantEvents records the notes and judge outcomes one loop emits.
 type assistantEvents struct {
 	reviews []map[string]any
 	blocked []map[string]any

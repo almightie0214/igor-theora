@@ -52,14 +52,12 @@ func projectAdd(ctx context.Context, a arguments, cwd string, out io.Writer) (in
 	return projectAddWithGit(ctx, a, cwd, out, inspectProjectGit, projectCloneRepo)
 }
 
-// projectCloneRepo is the boundary a clone runs through: Git creates the target,
-// so the command runs in its parent directory.
+// Git creates the target, so the clone runs in its parent directory.
 func projectCloneRepo(project string) (projectRepository, error) {
 	return gitops.CloneBoundary(project)
 }
 
-// projectRemove takes the project off the list only: the directory, its
-// .theora/ and its database stay, so adding it again restores its history.
+// List only: the directory and database stay, so adding again restores history.
 func projectRemove(ctx context.Context, name string, out io.Writer) (int, error) {
 	err := projectRegistryUpdate(func(registry *projectRegistry) error {
 		i, err := projectFind(*registry, name)
@@ -79,9 +77,7 @@ func projectRemove(ctx context.Context, name string, out io.Writer) (int, error)
 	return code, err
 }
 
-// projectRename changes only the list name, so it is allowed while the
-// project runs. An empty name is refused before the list is touched: every
-// later read treats a nameless entry as a format error.
+// List name only, so a running project may be renamed; an empty name is a format error for every later read.
 func projectRename(name, next string, out io.Writer) (int, error) {
 	next = strings.TrimSpace(next)
 	if next == "" {
@@ -109,9 +105,7 @@ func projectRename(name, next string, out io.Writer) (int, error) {
 	return code, err
 }
 
-// projectPathMove points a registered name at another directory. It runs the
-// add steps on the new directory first and rewrites only the path, so a
-// failed procedure leaves the list unchanged.
+// Add steps run first and only the path is rewritten, so a failed procedure leaves the list unchanged.
 func projectPathMove(ctx context.Context, name, path, clone, cwd string, out io.Writer, inspect projectInspect, boundary projectCloneBoundary) (int, error) {
 	registry, err := projectRegistryRead()
 	if err != nil {
@@ -154,8 +148,7 @@ func projectPathMove(ctx context.Context, name, path, clone, cwd string, out io.
 		if registry.Projects[j].Path != old.Path {
 			return errors.New("목록이 그 사이 바뀌었다: 다시 실행")
 		}
-		// The install may have started an engine or console, so the in-use
-		// condition is rechecked under the list lock, right before the change.
+		// The install may have started an engine, so in-use is rechecked under the list lock.
 		if reason := projectBusy(old.Path); reason != "" {
 			return fmt.Errorf("%w: %s", errProjectBusy, reason)
 		}
@@ -181,14 +174,12 @@ func projectConfigPath(project string) string {
 	return filepath.Join(project, ".theora", "config", "theora.json")
 }
 
-// settingsDir is the directory a project's settings files live in: the directory
-// its project block names, else the project's own (§4).
+// The directory the project block names, else the project's own.
 func settingsDir(project string) string {
 	return config.SettingsDir(projectConfigPath(project))
 }
 
-// settingsPath and settingsFileIn name files of that directory; a writer changes
-// them, so every project naming the directory sees the same settings.
+// A writer changes this directory, so every project naming it sees the same settings.
 func settingsPath(project string) string {
 	return settingsFileIn(project, "theora.json")
 }
@@ -207,10 +198,7 @@ func projectHasGit(project string) bool {
 	return err == nil
 }
 
-// projectSettingsBranch is the merge branch committed in the project's own
-// settings; the registration list stores no copy that could disagree. A
-// present but unreadable or invalid settings file is an error, not an absence:
-// registering it would report success for a project that cannot run.
+// The list stores no branch copy. An unreadable or invalid file is an error, not absence: registering it would succeed for a project that cannot run.
 func projectSettingsBranch(project string) (string, bool, error) {
 	path := projectConfigPath(project)
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
@@ -228,20 +216,14 @@ func projectSettingsBranch(project string) (string, bool, error) {
 	return cfg.Project.Branch, true, nil
 }
 
-// projectPlan is the write-free judgement of what an add must create.
 type projectPlan struct {
-	// Init reports that the directory has no repository yet.
-	Init bool `json:"init"`
-	// Files are the missing target files the procedure will create.
+	Init  bool     `json:"init"`
 	Files []string `json:"files"`
-	// Gate is the gate state shown in the summary: 초안 or 없음.
-	Gate string `json:"gate"`
-	// Guide reports that no marker chose a gate draft.
-	Guide bool `json:"guide"`
+	Gate  string   `json:"gate"`
+	Guide bool     `json:"guide"`
 }
 
-// projectPlanFor judges the target files without writing any of them, so the
-// same plan can be built twice and change nothing.
+// Writes nothing, so building the plan twice changes no file.
 func projectPlanFor(project string) (projectPlan, error) {
 	plan := projectPlan{Gate: "초안"}
 	kept, err := projectIgnoreKept(project)
@@ -268,7 +250,6 @@ func projectPlanFor(project string) (projectPlan, error) {
 	return plan, nil
 }
 
-// projectIgnoreKept reports whether .gitignore already ignores .theora/.
 func projectIgnoreKept(project string) (bool, error) {
 	data, err := os.ReadFile(filepath.Join(project, ".gitignore"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -276,17 +257,14 @@ func projectIgnoreKept(project string) (bool, error) {
 	}
 	kept := false
 	for _, line := range strings.Split(string(data), "\n") {
-		// Leading whitespace is part of a Git pattern. Trimming an escaped
-		// trailing space leaves its backslash, so it cannot match these rules.
+		// Leading whitespace is part of a Git pattern, and trimming an escaped trailing space leaves a backslash that cannot match.
 		line = strings.TrimRight(strings.TrimSuffix(line, "\r"), " ")
 		kept = kept || line == ".theora/" || line == "/.theora/"
 	}
 	return kept, nil
 }
 
-// projectAddWithGit registers one project by name. A new project and an
-// already-used project take the same steps: keep what exists, create only what
-// is missing, and write the list last.
+// Keep what exists and write the list last, so a failed step does not register a broken project.
 func projectAddWithGit(ctx context.Context, a arguments, cwd string, out io.Writer, inspect projectInspect, clone projectCloneBoundary) (code int, err error) {
 	path, err := projectPathValue(a.project)
 	if err != nil {
@@ -303,8 +281,7 @@ func projectAddWithGit(ctx context.Context, a arguments, cwd string, out io.Writ
 	if code, err := projectInstall(ctx, &a, cwd, out, inspect, clone); err != nil {
 		return code, err
 	}
-	// A directory created under a linked parent is stored by its physical path,
-	// the same spelling every later read resolves.
+	// A directory created under a linked parent is stored by the physical path later reads resolve.
 	err = projectRegistryUpdate(func(registry *projectRegistry) error {
 		if err := projectAvailable(*registry, a.name, a.project); err != nil {
 			return err
@@ -320,18 +297,13 @@ func projectAddWithGit(ctx context.Context, a arguments, cwd string, out io.Writ
 	return 0, nil
 }
 
-// projectInstall runs the add steps before the list write: validation, the
-// missing pieces, the publication of the commit, settings and the database. It
-// rewrites a.project to the directory's physical path once it exists. The list
-// is the caller's.
+// Rewrites a.project to the physical path; the list write stays with the caller.
 func projectInstall(ctx context.Context, a *arguments, cwd string, out io.Writer, inspect projectInspect, clone projectCloneBoundary) (code int, err error) {
 	target, code, err := projectTargetFor(ctx, a, out, inspect, clone)
 	if err != nil {
 		return code, err
 	}
-	// A directory this procedure fetched stays, even when a later step fails: the
-	// user must be told where it is. A caller that keeps failing afterwards (the
-	// list write of project path) names the same directory again.
+	// A fetched directory stays and is named on later failure; project path's list write names it again.
 	defer func() {
 		if err != nil && target.cloned {
 			fmt.Fprintf(out, "받아 온 디렉터리를 그대로 둔다: %s\n", a.project)
@@ -372,10 +344,7 @@ func projectInstall(ctx context.Context, a *arguments, cwd string, out io.Writer
 	return 0, nil
 }
 
-// projectInspectState names the directory state projectSetup already judged.
-// A validation failure wins. Otherwise a missing path, an empty directory, a
-// directory without .git and a repository are distinct: settings do not make a
-// repository.
+// A validation failure wins; settings alone do not make a repository.
 func projectInspectState(path string, failures []error) string {
 	if len(failures) > 0 {
 		return "invalid"
@@ -397,8 +366,7 @@ func projectInspectState(path string, failures []error) string {
 	return "no_git"
 }
 
-// projectSetup validates the target without writing anything and returns the
-// plan and the merge branch the procedure will use.
+// Validates without writing, so a refused add leaves the target untouched.
 func projectSetup(ctx context.Context, path string, inspect projectInspect) (projectRepository, string, projectPlan, []error) {
 	if _, err := os.Stat(path); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
@@ -429,7 +397,7 @@ func projectSetup(ctx context.Context, path string, inspect projectInspect) (pro
 	return repo, branch, plan, failures
 }
 
-// projectMissing checks only what can be judged before the directory exists.
+// Only what can be judged before the directory exists.
 func projectMissing(path string) []error {
 	var failures []error
 	parent := filepath.Dir(path)
@@ -442,8 +410,6 @@ func projectMissing(path string) []error {
 	return failures
 }
 
-// projectBranch decides the merge branch: the project's own settings first,
-// then HEAD, then a new repository's main.
 func projectBranch(head, settings string, hasSettings, hasRepo bool) (string, []error) {
 	if hasSettings {
 		if hasRepo && head != settings {
@@ -476,8 +442,7 @@ func projectFailures(out io.Writer, failures []error) (int, error) {
 
 func projectFileChecks(project string) []error {
 	var failures []error
-	// Refuse redirected files and state directories before any project writes.
-	// A linked .theora/data would let the database land outside the project.
+	// A link is refused before any write: a linked .theora/data would put the database outside the project.
 	for _, target := range []struct {
 		name      string
 		directory bool
@@ -501,8 +466,7 @@ func projectFileChecks(project string) []error {
 	return failures
 }
 
-// projectPresentTargets is the target files that exist on disk, the content of
-// an unborn repository's first commit.
+// Existing target files are an unborn repository's first commit.
 func projectPresentTargets(project string) []string {
 	var files []string
 	for _, name := range []string{".gitignore", "theora.gate.json"} {
@@ -575,9 +539,7 @@ func initialize(a arguments, cwd string) (err error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	// An add run from inside a Theora project shares that project's settings:
-	// the new file carries only the project block, because its other keys are
-	// read from the shared file and would only be dropped as unknown (§0.1-6).
+	// An add inside a Theora project shares that project's settings: other keys are read from the shared file and would be dropped as unknown.
 	if projectHasSettings(cwd) {
 		cfg.Project.Settings = settingsDir(cwd)
 		return config.SaveProject(path, cfg.Project)
@@ -585,10 +547,7 @@ func initialize(a arguments, cwd string) (err error) {
 	return config.Save(path, cfg)
 }
 
-// projectDatabase creates or migrates the project database, so a registered
-// project is usable without running the engine once first. It rechecks the
-// confinement of the database path, because the checks in projectSetup ran
-// before the settings write created .theora/.
+// Rechecks confinement because projectSetup ran before the settings write created .theora/, and a registered project must open without a prior engine run.
 func projectDatabase(project string) error {
 	if failures := projectFileChecks(project); len(failures) > 0 {
 		return errors.Join(failures...)

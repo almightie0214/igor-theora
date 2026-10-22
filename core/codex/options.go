@@ -7,8 +7,7 @@ import (
 	"slices"
 )
 
-// CodexOptions selects the ChatGPT Responses protocol. Account credentials are
-// read on every request so the preset also observes refreshed credentials.
+// Account credentials are read on every request so a refresh is visible to the next call.
 func CodexOptions(auth *Auth) Options {
 	return Options{
 		URL:              "https://chatgpt.com/backend-api/codex/responses",
@@ -31,7 +30,6 @@ func CodexOptions(auth *Auth) Options {
 	}
 }
 
-// CoralOptions uses Bearer API keys and omits reasoning from saved responses.
 func CoralOptions() Options {
 	return Options{
 		URL:       "https://inference.coralbricks.ai/v1/responses",
@@ -63,7 +61,6 @@ func CoralOptions() Options {
 	}
 }
 
-// HiveOptions uses Bearer API keys and the Chat Completions protocol.
 func HiveOptions() Options {
 	return Options{
 		URL:       "https://api-cdn.thehive.ai/api/v3/chat/completions",
@@ -92,7 +89,6 @@ func responseErrorCode(body []byte) string {
 	return payload.Error.Code
 }
 
-// XAIOptions uses the Responses protocol without Codex headers or include.
 func XAIOptions() Options {
 	return Options{
 		URL:              "https://api.x.ai/v1/responses",

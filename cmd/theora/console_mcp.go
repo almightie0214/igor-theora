@@ -11,8 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 )
 
-// Read credentials separately from validation so invalid servers' secrets are
-// also excluded from public names, commands and last-connection errors.
+// Invalid servers' secrets are masked even when validation rejects the file, so they never reach public names, commands or errors.
 func consoleMCPMask(project string, known map[string]config.MCPServer) func(string) string {
 	secrets := []string{}
 	add := func(value string) {

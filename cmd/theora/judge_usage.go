@@ -14,15 +14,15 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// The TypeSafe balance has no API (§12.9); only its console is linked.
+// TypeSafe exposes no balance API, so only its console is linked.
 const judgeConsoleURL = "https://console.typesafe.ai/usage"
 
-// judgeConsoleHome is the settings card link; offline assets carry no URLs.
+// Offline assets carry no URLs, so the settings card gets this link from the server.
 const judgeConsoleHome = "https://console.typesafe.ai"
 
 func judgeCostText(usd float64) string { return fmt.Sprintf("$%.4f", usd) }
 
-// projectJudge reads judge pricing for displays; an unreadable config prices by default.
+// An unreadable config prices by default, so a display still has a rate.
 func projectJudge(project string) *config.Judge {
 	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
 	if err != nil {
@@ -31,7 +31,6 @@ func projectJudge(project string) *config.Judge {
 	return cfg.Judge
 }
 
-// judgeView is the Jev (TypeSafe) row: nil when Jev is neither active nor used.
 func judgeView(ctx context.Context, s *store.Store, judge *config.Judge, project string, now time.Time) (consoleRow, error) {
 	judge = judgeSettings(judge)
 	totals, err := s.JudgeTotals(ctx, now)
@@ -62,7 +61,6 @@ func judgeView(ctx context.Context, s *store.Store, judge *config.Judge, project
 	return row, nil
 }
 
-// judgeUsageOutput writes the per-period Jev table after the provider table.
 func judgeUsageOutput(out io.Writer, view consoleRow) error {
 	table := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(table, "\nJev (TypeSafe)\tREQUESTS\tINPUT\tOUTPUT\tCOST(EST)")

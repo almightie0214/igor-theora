@@ -4,8 +4,7 @@ class Element {
  constructor(tag='div'){this.tagName=tag;this.children=[];this.attrs={};this.style={setProperty(k,v){this[k]=v;}};this.listeners={};this.dataset={};this.value='';this.scrollTop=0;this._hidden=false;this.disabled=false;this._html='';}
  // A hidden box keeps no reliable scroll offset, as in a real browser.
  get hidden(){return this._hidden;}set hidden(v){this._hidden=!!v;if(this._hidden)this.clearScroll();}
- // An element with display:none has no scroll box at all, so neither it nor its
- // descendants keep an offset while an ancestor is hidden.
+ // display:none has no scroll box, so descendants keep no offset while an ancestor is hidden.
  clearScroll(){this.scrollTop=0;this.scrollLeft=0;for(const child of this.children)child.clearScroll?.();}
  get inHidden(){for(let node=this;node;node=node.parent)if(node.hidden)return true;return false;}
  insertBefore(n,next){if(!next){this.append(n);return n;}n.remove();this.children.splice(this.children.indexOf(next),0,n);n.parent=this;return n;}get firstChild(){return this.children[0];}get id(){return this.attrs.id;}get parentElement(){return this.parent;}
@@ -41,9 +40,7 @@ class Element {
  addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}removeEventListener(k,fn){this.listeners[k]=(this.listeners[k]||[]).filter(f=>f!==fn);}
  fire(k,e={}){for(const f of this.listeners[k]||[])f(e);}
  focus(options){if(this.disabled)return;document.activeElement=this;
-  // A browser scrolls a scrollable ancestor to reveal the focused element unless
-  // preventScroll is given; the fixture scrolls the design list so a screen that
-  // keeps that list's shown place has to prevent or restore it.
+  // A browser scrolls a scrollable ancestor unless preventScroll is given, so a screen that keeps the design list's place must prevent or restore it.
   if(options?.preventScroll)return;
   const list=this.parent;if(!list?.className?.split(' ').includes('design-list'))return;
   const box=this.getBoundingClientRect();
@@ -61,8 +58,7 @@ const storage=new Map();globalThis.location={pathname:'/design/7'};globalThis.lo
 globalThis.ResizeObserver=class{static all=[];constructor(fn){this.fn=fn;this.nodes=[];this.active=true;ResizeObserver.all.push(this);}observe(node){this.nodes.push(node);}disconnect(){this.active=false;}check(node){if(this.active&&this.nodes.includes(node))this.fn();}};
 globalThis.MutationObserver=class{static all=[];constructor(fn){this.fn=fn;this.active=true;MutationObserver.all.push(this);}observe(){}disconnect(){this.active=false;}check(){if(this.active)this.fn();}};
 const timers=new Map();let timerID=0;globalThis.setInterval=(fn,ms)=>{timers.set(++timerID,{fn,ms});return timerID;};globalThis.clearInterval=id=>timers.delete(id);
-// Composer drafts persist in IndexedDB; this fixture keeps them in memory so a
-// test can observe which saves happened.
+// Composer drafts persist in IndexedDB; memory keeps them so a test can see which saves happened.
 const composeRecords=new Map(),composeWrites=[];
 const database={createObjectStore(){},transaction(_store,mode){
  const tx={objectStore(){return {get:key=>operation('get',key),put:(value,key)=>operation('put',key,value),delete:key=>operation('delete',key)};}};

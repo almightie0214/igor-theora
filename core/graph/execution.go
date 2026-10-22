@@ -8,9 +8,7 @@ import (
 
 var ErrExecutionTargetUnknown = errors.New("execution target is not an eligible project task or goal")
 
-// ExecutionScope computes a request-time snapshot over ordinary project tasks.
-// The store excludes comparisons and reserved roles before calling it. Start
-// adds unfinished prerequisites; stop never expands beyond the named scope.
+// The store excludes comparisons and reserved roles before calling this.
 func ExecutionScope(tasks []Task, edges []Edge, scope, target string, start bool) ([]TaskRef, error) {
 	if err := checkExecutionTarget(scope, target); err != nil {
 		return nil, err
@@ -74,9 +72,7 @@ func checkExecutionTarget(scope, target string) error {
 	return fmt.Errorf("invalid execution scope %q and target %q", scope, target)
 }
 
-// ExecutionCandidates includes explicitly selected paused tasks without changing
-// their saved state. Dependencies still apply; blocked causes are never cleared.
-// Goal request ordering, slots and touches are applied by admission, not here.
+// Admission owns Goal request ordering, slots and touches.
 func ExecutionCandidates(tasks []Task, edges []Edge, selected []TaskRef) []TaskRef {
 	chosen := make(map[taskKey]bool, len(selected))
 	for _, ref := range selected {

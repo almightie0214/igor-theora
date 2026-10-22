@@ -18,7 +18,22 @@ func (e *Engine) readExecution(ctx context.Context) (bool, error) {
 	if err != nil {
 		return true, err
 	}
-	p := control{execution: true, scope: make(map[taskKey]bool), order: make(map[taskKey]int64), seq: make(map[taskKey]int)}
+	p := control{execution: true, generation: c.Generation, scope: make(map[taskKey]bool), order: make(map[taskKey]int64), seq: make(map[taskKey]int)}
+	goals, err := e.deps.Store.Goals(ctx)
+	if err != nil {
+		return true, err
+	}
+	positions := make(map[string]int)
+	for _, goal := range goals {
+		positions[goal.ID] = goal.Priority
+	}
+	var groups map[string][]graph.TaskRef
+	p.priority, groups = graph.PriorityGroups(tasks, edges, positions)
+	p.groups = make(map[int][]graph.TaskRef)
+	for goal, group := range groups {
+		p.groups[positions[goal]] = group
+	}
+	p.chains = graph.ChainLengths(tasks, edges)
 	var selected []graph.TaskRef
 	for i, task := range tasks {
 		r := ref(task)
@@ -43,7 +58,7 @@ func (e *Engine) readExecution(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// Only ordinary tasks use project request order; comparison candidates never borrow a project's Goal order.
+// Comparisons remain behind ordinary tasks and never borrow a project's Goal rank.
 func (c control) orderExecution(candidates []graph.TaskRef) []graph.TaskRef {
 	var project, comparisons []graph.TaskRef
 	for _, r := range candidates {
@@ -54,6 +69,13 @@ func (c control) orderExecution(candidates []graph.TaskRef) []graph.TaskRef {
 		}
 	}
 	sort.SliceStable(project, func(i, j int) bool {
+		x, y := project[i].GoalID+"/"+project[i].ID, project[j].GoalID+"/"+project[j].ID
+		if c.priority[x] != c.priority[y] {
+			return c.priority[x] > 0 && (c.priority[y] == 0 || c.priority[x] < c.priority[y])
+		}
+		if c.chains[x] != c.chains[y] {
+			return c.chains[x] > c.chains[y]
+		}
 		a, b := taskKey{project[i].GoalID, project[i].ID}, taskKey{project[j].GoalID, project[j].ID}
 		if c.order[a] != c.order[b] {
 			return c.order[a] < c.order[b]
@@ -100,6 +122,54 @@ func (e *Engine) executionGroup(ctx context.Context, group []graph.TaskRef) (boo
 	}
 	after, err := e.deps.Store.ExecutionControl(ctx)
 	return err == nil && before.Generation == after.Generation, err
+}
+
+// Keep the stage snapshot through marking: an implement cannot advance into gate between these decisions.
+func (e *Engine) priorityAdmission(ctx context.Context, candidates []graph.TaskRef, occupied []graph.Task, limit int, shared []string) (graph.AdmissionPlan, error) {
+	e.stageMu.Lock()
+	defer e.stageMu.Unlock()
+	owners := make([]graph.PriorityOccupant, 0, len(occupied))
+	for _, task := range occupied {
+		owner := graph.PriorityOccupant{Task: ref(task)}
+		if j := e.active[taskKey{task.GoalID, task.ID}]; j != nil {
+			j.mu.Lock()
+			owner.Started, owner.Stopping = j.started, j.userStop
+			owner.CanStop = !j.userStop && !j.switching && j.last.open && j.last.stage == "implement"
+			j.mu.Unlock()
+		}
+		owners = append(owners, owner)
+	}
+	plan := graph.PriorityAdmission(candidates, owners, e.ctl.priority, e.ctl.groups, limit, shared)
+	if len(plan.Stop) == 0 {
+		return plan, nil
+	}
+	if e.beforePriorityPause != nil {
+		e.beforePriorityPause()
+	}
+	valid, err := e.priorityHoldsCurrent(ctx, plan.Hold)
+	if err != nil || !valid {
+		return graph.AdmissionPlan{}, err
+	}
+	for _, r := range plan.Stop {
+		j := e.active[taskKey{r.GoalID, r.ID}]
+		j.mu.Lock()
+		j.userStop = true
+		j.mu.Unlock()
+		j.cancel()
+		e.deps.Logger.Info("priority pause", "task", r.GoalID+"/"+r.ID, "waiting", plan.Hold)
+	}
+	return plan, nil
+}
+
+func (e *Engine) priorityHoldsCurrent(ctx context.Context, holds []graph.TaskRef) (bool, error) {
+	for _, r := range holds {
+		_, allowed, err := e.startEligible(ctx, r, true)
+		if err != nil || !allowed {
+			return false, err
+		}
+	}
+	current, err := e.deps.Store.ExecutionControl(ctx)
+	return err == nil && current.Generation == e.ctl.generation, err
 }
 
 func (e *Engine) startPaused(ctx context.Context, task graph.Task) error {

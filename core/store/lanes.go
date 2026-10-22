@@ -29,7 +29,7 @@ func addLanesTask(db *sql.DB) (err error) {
 	return tx.Commit()
 }
 
-// RunToolOutput confines reused call IDs to the lane that produced them.
+// A reused call ID stays with the lane that produced it.
 func (s *Store) RunToolOutput(ctx context.Context, runID int64, callID string) (string, error) {
 	if callID == "" || regexp.MustCompile(`^gate-[0-9]+-[0-9]+$`).MatchString(callID) {
 		return "", fmt.Errorf("unknown lane call_id %q", callID)

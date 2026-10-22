@@ -12,7 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// EventSummary is shared by the console and the briefer's log tool.
+// Keep console and briefer log wording identical.
 func EventSummary(event store.Event) (string, string) {
 	label, text := event.Kind, briefCut(event.Payload, 160)
 	switch event.Kind {

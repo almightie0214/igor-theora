@@ -31,12 +31,11 @@ func lowToken() (windows.Token, error) {
 	return token, nil
 }
 
-// LabelLow allows Low integrity processes to write in dir and its descendants.
 func LabelLow(dir string) error {
 	return setLabel(dir, "S:(ML;OICI;NW;;;LW)")
 }
 
-// IsLowLabeled reports the label without changing the directory.
+// Does not change the directory.
 func IsLowLabeled(dir string) (bool, error) {
 	current, err := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.LABEL_SECURITY_INFORMATION)
 	if err != nil {
@@ -60,7 +59,6 @@ func IsLowLabeled(dir string) (bool, error) {
 	return sameLabel(present, wanted)
 }
 
-// UnlabelLow removes the mandatory label from dir and its descendants.
 func UnlabelLow(dir string) error {
 	return setLabel(dir, "S:")
 }

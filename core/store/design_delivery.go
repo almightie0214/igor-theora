@@ -37,8 +37,7 @@ func designInputWaiting(ctx context.Context, tx *sql.Tx, turn int64) (bool, erro
 	return pending, err
 }
 
-// DesignSteerPending is advisory; terminal and draft writes repeat it while
-// holding writer authority. It never exposes the new instruction to the agent.
+// Advisory; terminal and draft writes repeat it under writer authority, and it never exposes the new instruction.
 func (s *Store) DesignSteerPending(ctx context.Context, turn int64) (bool, error) {
 	var pending bool
 	err := s.db.QueryRowContext(ctx, designSteerQuery, turn).Scan(&pending)
@@ -51,8 +50,7 @@ func designSteerPending(ctx context.Context, tx *sql.Tx, turn int64) (bool, erro
 	return pending, err
 }
 
-// The caller owns the writer lock. The notice and result marker are one
-// durable boundary, so restart cannot treat a superseded proposal as a reply.
+// Caller holds the writer lock; the notice and result marker are one boundary so restart cannot treat a superseded proposal as a reply.
 func finishDesignSteered(ctx context.Context, tx *sql.Tx, turn, run int64, meta DesignTurnMeta, at time.Time) error {
 	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='steered',answer='',notice=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=?,decision=NULL WHERE id=? AND answer IS NULL AND error='' AND (run_id IS NULL OR run_id=?)`, DesignSteeredText, timestamp(at), run, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, turn, run)
 	if err = affected(res, err, "finish steered design turn"); err != nil {
@@ -62,7 +60,6 @@ func finishDesignSteered(ctx context.Context, tx *sql.Tx, turn, run int64, meta 
 	return err
 }
 
-// DesignDelivery keeps the admission snapshot separate from execution metadata.
 type DesignDelivery struct {
 	DesignTurn
 	Delivery, RequestID          string
@@ -176,17 +173,13 @@ func designDelivery(ctx context.Context, tx *sql.Tx, id int64) (DesignDelivery, 
 	return d, err
 }
 
-// DesignDeliveries reads admission and execution snapshots without changing the
-// chat-history DTO used by existing clients and old-format initialization.
+// Does not change the chat-history DTO used by existing clients and old-format initialization.
 func (s *Store) DesignDeliveries(ctx context.Context, chat int64) (deliveries []DesignDelivery, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer rollback(tx, &err)
-	if err = fillDesignSources(ctx, tx); err != nil {
-		return nil, err
-	}
 	turns, err := designTurns(ctx, tx, `t.chat_id=? ORDER BY t.id`, chat)
 	if err != nil {
 		return nil, err
@@ -297,7 +290,6 @@ func designRunStage(kind string) string {
 	return "design"
 }
 
-// ClaimDesignQueue rechecks admission locks, priority and ownership atomically.
 func (s *Store) ClaimDesignQueue(ctx context.Context, chat, turn, version, run int64, at time.Time) (DesignDelivery, error) {
 	if run <= 0 {
 		return DesignDelivery{}, errors.New("design claim requires a run")

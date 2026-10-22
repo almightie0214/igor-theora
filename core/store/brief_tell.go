@@ -11,8 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// TellOnce makes retries of a Telegram request idempotent across all Task runs.
-// The three-Task cap belongs to the request, not the short-lived agent run.
+// Idempotency and the three-Task cap follow the briefing key across runs, not one short agent run.
 func (s *Store) TellOnce(ctx context.Context, ref graph.TaskRef, text, by, key string) (added bool, err error) {
 	if strings.TrimSpace(text) == "" {
 		return false, ErrTellEmpty

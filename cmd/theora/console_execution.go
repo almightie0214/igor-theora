@@ -189,12 +189,7 @@ func consoleExecutionStore(ctx context.Context, source consoleProjectSource) (*s
 	if err != nil {
 		return nil, err
 	}
-	s, err := store.OpenReadOnly(path)
-	if err != nil {
-		return nil, err
-	}
-	control, err := s.ExecutionControl(ctx)
-	err = errors.Join(err, s.Close())
+	control, err := store.ReadExecutionControl(ctx, path)
 	if err != nil {
 		return nil, err
 	}

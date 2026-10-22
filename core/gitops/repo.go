@@ -1,4 +1,3 @@
-// Package gitops operates local repositories through the Git CLI.
 package gitops
 
 import (
@@ -18,24 +17,19 @@ import (
 
 const outputLimit = 1 << 20
 
-// Repo refers to a primary, non-bare repository and its integration branch.
-// The engine serializes integration operations.
 type Repo struct {
 	path, branch string
 	executable   string
 	refs         *refNames
 }
 
-// refNames remembers branch names that passed check-ref-format. Copies of a
-// Repo share it; a failed name is never stored and is checked again.
-// Its lock admits all local Git commands, shared by every WithBranch copy.
+// WithBranch copies share admission so changing the selected branch cannot bypass it.
 type refNames struct {
 	mu    sync.Mutex
 	valid map[string]bool
 	lock  repoLock
 }
 
-// checkRef validates refs/heads/<branch>, asking Git only for a new name.
 func (r *Repo) checkRef(ctx context.Context, branch string) error {
 	r.refs.mu.Lock()
 	known := r.refs.valid[branch]
@@ -52,8 +46,6 @@ func (r *Repo) checkRef(ctx context.Context, branch string) error {
 	return nil
 }
 
-// WithBranch returns a Repo for the same validated repository on another
-// branch. Only the branch name and its commit are checked; r is unchanged.
 func (r *Repo) WithBranch(ctx context.Context, branch string) (*Repo, error) {
 	next := &Repo{path: r.path, branch: branch, executable: r.executable, refs: r.refs}
 	if err := next.checkRef(ctx, branch); err != nil {
@@ -65,7 +57,6 @@ func (r *Repo) WithBranch(ctx context.Context, branch string) (*Repo, error) {
 	return next, nil
 }
 
-// Open validates the repository without changing its refs or working files.
 func Open(ctx context.Context, projectPath, branch string) (*Repo, error) {
 	path, err := physicalPath(projectPath)
 	if err != nil {
@@ -95,10 +86,6 @@ func Open(ctx context.Context, projectPath, branch string) (*Repo, error) {
 	return r, nil
 }
 
-// InspectProject checks a project root without requiring a repository or commit.
-// It returns every independent validation failure, without writing any files,
-// and the branch HEAD names so the caller can choose the merge branch. An
-// absent branch, an unborn repository or a detached HEAD yields an empty name.
 func InspectProject(ctx context.Context, projectPath string) (*Repo, string, []error) {
 	path, err := physicalPath(projectPath)
 	if err != nil {
@@ -121,14 +108,11 @@ func InspectProject(ctx context.Context, projectPath string) (*Repo, string, []e
 	return r, strings.TrimSpace(string(head)), failures
 }
 
-// PhysicalPath resolves directory links in an existing project path. The
-// registry stores this value so one path spelling identifies one project.
+// The registry needs a single path spelling to identify each project.
 func PhysicalPath(path string) (string, error) {
 	return physicalPath(path)
 }
 
-// CheckProjectWorktreePath applies the portable integration worktree limit
-// before a missing project directory is created.
 func CheckProjectWorktreePath(projectPath string) error {
 	return checkPathLength(filepath.Join(projectPath, ".theora", "worktrees", "integration"))
 }
@@ -182,7 +166,6 @@ func gitExecutable() (string, error) {
 	return directGitPath(path), nil
 }
 
-// directGitPath bypasses the Git for Windows cmd wrapper when its binary exists.
 func directGitPath(path string) string {
 	if !strings.EqualFold(filepath.Base(path), "git.exe") || !strings.EqualFold(filepath.Base(filepath.Dir(path)), "cmd") {
 		return path
@@ -194,7 +177,6 @@ func directGitPath(path string) string {
 	return path
 }
 
-// LocalIndex runs a local command with a separate index for project creation.
 func (r *Repo) LocalIndex(ctx context.Context, index string, args ...string) (string, error) {
 	if classifyGit(args) == gitNetwork {
 		return "", errors.New("git LocalIndex refuses network subcommands")
@@ -230,8 +212,6 @@ func samePath(a, b string) bool {
 	return e1 == nil && e2 == nil && os.SameFile(left, right)
 }
 
-// physicalPath also resolves directory links exposed as irregular files rather
-// than symlinks, such as junctions. Both project entry points use this result.
 func physicalPath(path string) (string, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
@@ -259,7 +239,6 @@ func physicalPath(path string) (string, error) {
 	return "", errors.New("too many directory links in project path")
 }
 
-// replaceLinkPart swaps the first irregular directory part for its target.
 func replaceLinkPart(path string) (string, bool, error) {
 	for part := path; ; part = filepath.Dir(part) {
 		info, err := os.Lstat(part)
@@ -287,7 +266,6 @@ func replaceLinkPart(path string) (string, bool, error) {
 }
 
 func checkPathLength(path string) error {
-	// Apply the portable limit on every host; no platform-specific API contract.
 	if len([]rune(path)) > 200 {
 		return errors.New("worktree path exceeds 200 characters")
 	}
@@ -299,7 +277,6 @@ func (r *Repo) Head(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// commandOutput drains Git while retaining at most its byte limit.
 type commandOutput struct {
 	data      bytes.Buffer
 	limit     int
@@ -336,10 +313,7 @@ func (r *Repo) execute(ctx context.Context, dir string, input io.Reader, env []s
 	return []byte(result.Stdout), truncated, err
 }
 
-// executeCommand is the only Git process entry point, including version checks.
-// A network command (fetch, push, ls-remote, clone) may need a credential that
-// Git for Windows keeps in the system gitconfig, so only that class reads the
-// system settings back; every other command hides them.
+// Network commands may need credentials in Git for Windows' system gitconfig.
 func (r *Repo) executeCommand(ctx context.Context, dir string, input io.Reader, env []string, limit int, args ...string) (CommandResult, bool, error) {
 	i := gitSubcommand(args)
 	if i == len(args) || (strings.HasPrefix(args[i], "-") && args[i] != "--version") {
@@ -383,10 +357,6 @@ func (r *Repo) run(ctx context.Context, dir string, input io.Reader, env []strin
 	return out, nil
 }
 
-// Local executes a local subcommand through this repository's shared lock.
-// Network subcommands are refused. Only author identity configuration and
-// literal path handling may precede the command; other global options are
-// refused. Output uses the same capture limit as other repository operations.
 func (r *Repo) Local(ctx context.Context, dir string, args ...string) (string, error) {
 	if classifyGit(args) == gitNetwork {
 		return "", errors.New("git Local refuses network subcommands")

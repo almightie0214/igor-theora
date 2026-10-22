@@ -29,8 +29,6 @@ type AssistantAction struct {
 	Large   bool
 }
 
-// Decide classifies one action before any human decision. Review means the
-// action judge decides from the request and the action; Ask means a card.
 func Decide(p AssistantPolicy, a AssistantAction) string {
 	switch a.Kind {
 	case "write":
@@ -74,7 +72,6 @@ func assistantRuleDecision(rules []AssistantRule, a AssistantAction) string {
 	return decision
 }
 
-// InFolder compares resolved paths, not path prefixes.
 func InFolder(p AssistantPolicy, realPath string) bool {
 	realPath = assistantFoldPath(realPath)
 	for _, folder := range p.Folders {
@@ -87,8 +84,7 @@ func InFolder(p AssistantPolicy, realPath string) bool {
 	return false
 }
 
-// Normalize Windows path syntax on any host without treating a backslash in
-// an absolute Unix filename as a directory separator.
+// A backslash in an absolute Unix filename is not a directory separator.
 func assistantFoldPath(name string) string {
 	if len(name) > 1 && name[1] == ':' || strings.HasPrefix(name, `\\`) {
 		name = strings.ReplaceAll(name, `\`, "/")

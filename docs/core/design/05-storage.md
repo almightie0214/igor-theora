@@ -2,6 +2,8 @@
 
 파일은 `<project>/.theora/data/core.sqlite3`다. `core/store`가 schema·질의·쓰기 transaction을 소유한다. 연결마다 `journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`을 적용하고 연결 수는 하나(`SetMaxOpenConns(1)`)로 둔다. WAL은 다른 프로세스의 조회와 쓰기를 함께 허용하고, 단일 연결은 연결별 pragma와 transaction 경계를 일정하게 한다. 시각은 RFC3339 UTC 문자열이다. 쓰기 Store의 조회도 그 연결을 쥐므로 그동안 다른 쓰기가 기다린다. 그래서 쓰기 Store의 조회는 events를 행마다 다시 훑는 상관 조회를 두지 않고 후보를 먼저 거른다.
 
+Goal 우선순위 목록은 `goals.priority`에 저장하며 없는 순위는 영이다. 목록 쓰기는 실행 선택과 같은 계약·writer transaction·generation 검사를 거친다. 알려진 일반 미완료 Goal만 중복 없이 받아 전체 순위를 비운 뒤 목록 순서로 쓰고 실행 generation을 한 번 올린다. 실패는 전부 rollback한다. 마지막 미완료 Task의 종료 전이는 같은 transaction에서 양수 priority를 지우고 generation을 한 번 올린다. 우선순위가 없으면 generation은 그대로이며, 닫은 Task를 다시 열어도 순위는 돌아오지 않는다. 순위를 바꾸는 모든 쓰기가 generation을 올려야 엔진이 판단 도중 바뀐 순위를 알아챈다.
+
 `Open`은 디렉터리·DB를 만들고 `core/store/schema.sql`을 멱등 적용한다. 기본 표 정의는 다음과 같다. `tasks.brief` 등 open이 더하는 열·인덱스·트리거는 뒤의 예외 표에 함께 적는다.
 
 ```sql
@@ -9,6 +11,7 @@ CREATE TABLE IF NOT EXISTS goals (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, spec TEXT NOT NULL,
   summary TEXT NOT NULL DEFAULT '',
   stopped INTEGER NOT NULL DEFAULT 0,
+  priority INTEGER NOT NULL DEFAULT 0 CHECK (priority >= 0),
   first_request_order INTEGER NOT NULL DEFAULT 0 CHECK (first_request_order >= 0),
   design TEXT NOT NULL DEFAULT '',
   design_published TEXT NOT NULL DEFAULT '',
@@ -164,6 +167,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 | `tasks.allowed` | 없으면 `TEXT NOT NULL DEFAULT '[]'` 추가 | 중복 열 허용 |
 | `tasks.compare` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가. 별도 백필 없음 | 중복 열 허용 |
 | `goals.stopped` | 없으면 `INTEGER NOT NULL DEFAULT 0` 추가 | 중복 열 허용 |
+| `goals.priority` | 없으면 위 기본값과 비음수 CHECK로 추가. 별도 백필 없음 | 중복 열 허용 |
 | 실행 열·`tasks.status` CHECK | `goals.first_request_order`, `tasks.execution_selected`·`command_generation`, `run_control.execution_contract`·`auto_start`·`command_generation`을 없으면 `INTEGER NOT NULL DEFAULT 0`과 위 CHECK로 추가. status에 `paused`가 없으면 저장된 status IN 목록만 확장해 `tasks_next`로 재구성 | 한 연결에서 FK OFF → `BEGIN IMMEDIATE` → 잠금 뒤 검사. 열·rowid·행·seq·인덱스·트리거·FK·run/event를 유지하고 FK 검사 후 함께 commit/rollback, 끝에 FK ON. 계약 활성화는 하지 않음 |
 | `runs.progress` | 없으면 `TEXT` 추가 | 중복 열 허용 |
 | `tasks.brief` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
@@ -195,7 +199,9 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 
 `OpenReadOnly(path)`는 존재하는 일반 DB 파일만 `mode=ro`로 열며 연결마다 `query_only=ON; foreign_keys=ON; busy_timeout=5000`을 적용한다. 연결은 하나이고 DB 생성·schema 적용·보충·데이터 변경·커밋 훅은 없다. WAL 조회용 `-wal`·`-shm` 보조 파일은 허용한다. 다른 연결의 새 commit을 읽어야 하므로 `immutable=1`은 쓰지 않는다. Goal·Task·의존·run·event 조회에 필요한 열이 없으면 `ErrReadSchemaUnsupported`와 함께 닫고, 추가 열은 허용한다. 등록 프로젝트 출처·조회 불가의 화면 처리와 운영용 Store 경계는 §18 참고.
 
-실행 전용 조회는 보드 열 목록과 분리한다. `ExecutionControl`은 여섯 실행 열이 없으면 Supported=false, control 행이 없으면 계약 0이다. `TaskExecution`은 지원하지 않는 schema에 `ErrExecutionSchemaUnsupported`를 반환하고, 지원 시 선택·세대·최초 요청 순서와 실행 중인 attempt 0 Goal review run id를 읽는다. run id 0은 슬롯 밖 리뷰가 없다는 뜻이다. 읽기 전용 연결은 실행 schema가 없어도 기존 보드·상세·run·event 조회를 계속할 수 있다. 실행 계약과 수동 냉기동의 활성화·백업·reset은 §4 참고.
+설계 전달 상태 조회 `DesignDeliveries`도 저장된 전달 상태·출처를 순서대로 읽기만 하며, 쓰기 연결에서 호출해도 출처를 보충하거나 행을 바꾸지 않는다. 출처 보충은 쓰기 `Open`의 초기화와 pending·후속 턴 writer의 검증 transaction이 맡으므로 상세 조회가 쓰기 권한을 요구하지 않는다. 빈 대화와 없는 대화는 빈 결과이며, 취소된 context와 읽기 SQL 오류는 호출자에게 반환한다.
+
+실행 전용 조회는 보드 열 목록과 분리한다. `ExecutionControl`은 여섯 실행 열이 모두 없으면 Supported=false, control 행이 없으면 계약 0이다. 여섯 열은 한 transaction으로 함께 생기므로 일부만 있으면 계약 0이 아니라 `ErrExecutionSchemaUnsupported`다. 계약 번호만 읽는 `ReadExecutionControl(ctx, path)`은 같은 read-only 연결로 goals·tasks·run_control 표 존재만 확인하고 보드 열은 검사하지 않는다. 교체된 새 바이너리는 자기 쓰기 open이 새 보드 열을 더하기 전에 계약을 읽기 때문이다. `TaskExecution`은 지원하지 않는 schema에 `ErrExecutionSchemaUnsupported`를 반환하고, 지원 시 선택·세대·최초 요청 순서와 실행 중인 attempt 0 Goal review run id를 읽는다. run id 0은 슬롯 밖 리뷰가 없다는 뜻이다. 읽기 전용 연결은 실행 schema가 없어도 기존 보드·상세·run·event 조회를 계속할 수 있다. 실행 계약과 수동 냉기동의 활성화·백업·reset은 §4 참고.
 
 프로세스 시작 때 `store.SetCommitNotifier(func(dbPath string, tables []string))`를 한 번 설정하면 이후 쓰기 `Open`마다 전용 connector와 알림 goroutine 하나를 둔다. 새 물리 연결마다 preupdate·commit·rollback 훅을 건다. preupdate는 transaction의 표 이름을 모으고 commit은 집합을 대기 칸으로 옮겨 신호만 준다. rollback은 아직 대기 칸에 옮기지 않은 집합만 버린다. 자동 커밋도 같다.
 
@@ -230,6 +236,8 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 `runs`에는 `(goal_id,task_id,attempt,round,stage)` 유일 제약을 두지 않는다. 재진입마다 새 run id를 쌓기 때문이다. 최근 run은 시각이 아니라 가장 큰 id다(같은 시각인 run도 순서가 있어야 한다). attempt 번호 조회는 그 번호의 현재 실행만 돌려주며 prepare 앞 구간에 interrupted가 아닌 run이 있어야 새 실행 경계가 된다. retry·reset으로 번호가 반복돼도 앞 실행과 섞지 않는다.
 
 `runs.model`은 `FinishRun`이 같은 run events 중 Model이 비어 있지 않은 마지막 model_response의 `<Provider>/<Model>`을 쓴다. 계정은 제외한다. compaction·fallback·interrupted 종료도 같으며 모델 미기록 응답만 있거나 응답이 없으면 빈 값이다. 실제 응답과 다를 수 있으므로 요청 모델로 채우지 않는다. 모델별 사용량은 events의 model_response·Tried·provider_tried를 `model_usage_add`가 같은 transaction에서 누적한다.
+
+`AddRunUsage(ctx, runID, usage)`는 종료된 run의 `input_tokens`·`cached_input_tokens`·`output_tokens`에 음수가 아닌 사용량을 원자적으로 더한다. 존재하지 않거나 아직 running인 run은 오류다. 호출자는 round 사이 refresh worker뿐이며, 종료된 implement run의 이후 refresh 비용도 Goal·Task 사용량과 attempt 장부에 포함하기 위한 경로다. run의 상태·결과·종료 시각은 바꾸지 않고 `FinishRun`은 종료된 run을 다시 쓰지 않는다. `model_usage`는 refresh 응답 event INSERT의 트리거로만 집계하므로 `AddRunUsage`가 중복 가산하지 않는다.
 
 `runs.cache`는 그 run의 캐시 연속성 판정을 행 키별로 누적한 JSON이다. `model_response`의 `Cache`는 `{Result,GapSeconds,TTL}`이며 판정하지 않은 응답에는 키가 없다. 행 키는 `<provider>/<TTL>`(예 `claude/1h`)이고 TTL이 없으면 `<provider>`다. `runs_cache_add` 트리거가 `Cache`가 있는 model_response INSERT와 같은 transaction에서 `{"<행 키>":{"follows":n,"<Result>":n}}`을 더하며 빈 Result는 follows만 센다. 옛 events를 다시 읽지 않는다. `CacheStats(ctx,since)`는 `started_at>=since`이고 cache가 있는 run을 행 키별로 합산하고 cache가 있는 가장 이른 `started_at`을 함께 돌려준다. events를 읽지 않는다.
 

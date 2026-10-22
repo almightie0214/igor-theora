@@ -85,9 +85,7 @@ func putSettings(t *testing.T, r *settingsReader, data string) {
 	}
 }
 
-// caseSettingsReloadSharedFile checks a project naming a settings directory
-// reports a change when only the shared file changes, and that the merged
-// result is what the next run receives (§4).
+// A shared-file-only change counts, and the merged limits are what the next run receives (§11.6).
 func caseSettingsReloadSharedFile(t *testing.T) {
 	t.Parallel()
 	project, shared := sharedSettingsProject(t, `{"limits":{"max_attempts":7}}`)
@@ -96,18 +94,16 @@ func caseSettingsReloadSharedFile(t *testing.T) {
 	own := readFileString(t, projectConfigPath(project))
 	for _, tc := range []struct {
 		name, sharedFile string
-		// want is the reloaded max_attempts; 0 rejects the version and -1
-		// means the pair did not change at all.
+		// 0 rejects the version; -1 means the pair did not change.
 		want int
 	}{
 		{"own and shared", `{"limits":{"max_attempts":7}}`, 7},
-		// The own file does not change here: only the shared file does.
+		// Only the shared file changes.
 		{"shared only", `{"limits":{"max_attempts":9}}`, 9},
 		{"unchanged", `{"limits":{"max_attempts":9}}`, -1},
 		{"broken shared file", `{broken`, 0},
 		{"rejected again", `{broken`, -1},
-		// A named but empty or null shared file is a refused version, not an
-		// absent one: the last good limits must stay.
+		// A named empty or null shared file is a refused version, not an absent one.
 		{"empty shared file", "", 0},
 		{"null shared file", "null", 0},
 		{"shared change after a rejection", `{"limits":{"max_attempts":3}}`, 3},
@@ -137,8 +133,7 @@ func caseSettingsReloadSharedFile(t *testing.T) {
 	}
 }
 
-// sharedSettingsReader is a reader over the project whose own file names the
-// shared settings directory, so its changes are the shared file's.
+// The own file names the shared directory, so a change here is the shared file's.
 func sharedSettingsReader(t *testing.T, project string) *settingsReader {
 	cfg, err := config.Load(projectConfigPath(project))
 	if err != nil {
@@ -149,8 +144,7 @@ func sharedSettingsReader(t *testing.T, project string) *settingsReader {
 	})
 }
 
-// sharedSettingsProject writes an own file naming a settings directory and the
-// shared file it names, where every key outside project lives.
+// Keys outside project live only in the shared file.
 func sharedSettingsProject(t *testing.T, sharedData string) (project, shared string) {
 	project, shared = t.TempDir(), t.TempDir()
 	writeTestFile(t, filepath.Join(shared, "theora.json"), sharedData)

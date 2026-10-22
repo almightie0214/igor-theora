@@ -66,8 +66,6 @@ func TestSavedModelChoices(t *testing.T) {
 	checkSavedCompareModels(t)
 }
 
-// checkDesignCompareScope checks that a comparison registered for another
-// project wakes that project's engine only, never the console's own.
 func checkDesignCompareScope(t *testing.T) {
 	a, sa := executionTestProject(t)
 	b, sb, _ := compareFixture(t)
@@ -119,7 +117,6 @@ func checkSavedCompareModels(t *testing.T) {
 	if _, code, err := c.compareAdd(context.Background(), plan, target); code != 200 || err != nil {
 		t.Fatal(code, err)
 	}
-	// Same model id under different providers must keep the smaller real window.
 	writeTestFile(t, path, `{"models":{"shown":["codex:first","claude:first","codex:other"],"capabilities":{"codex:first":{"context_tokens":100000},"claude:first":{"context_tokens":400000},"codex:other":{"context_tokens":300000}}}}`)
 	shared := strings.ReplaceAll(string(comparePlanJSON("shared", "a", "b")), `"second"`, `"first"`)
 	if _, code, err := c.compareAdd(context.Background(), []byte(shared), target); code != 200 || err != nil {
@@ -138,7 +135,6 @@ func checkSavedCompareModels(t *testing.T) {
 			t.Fatal(meta)
 		}
 	}
-	// A fallback arm outside the saved list is rejected, even with an explicit window.
 	bad := strings.ReplaceAll(string(comparePlanJSON("outside", "a", "b")), `"second"`, `"outside"`)
 	if _, code, err := c.compareAdd(context.Background(), []byte(bad), target); code != 400 || err == nil {
 		t.Fatal(code, err)

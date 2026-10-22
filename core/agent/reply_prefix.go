@@ -8,11 +8,7 @@ import (
 
 const replyPrefixLimit = 256 * 1024
 
-// replyPrefix reads accumulated reply arguments, not arbitrary tool arguments.
-// ok means a top-level text string has a safe preview, not that the reply is
-// complete or valid under parseDesignReply. Callers must discard earlier preview
-// when ok becomes false, and must still validate the final reply normally.
-// Malformed input, duplicate keys and oversized text return no preview.
+// Later JSON can invalidate a preview already shown; final reply validation is still required.
 func replyPrefix(raw string) (text string, ok bool) {
 	p := readReplyPrefix(raw)
 	if p.bad || !p.found || p.capped {
@@ -21,7 +17,6 @@ func replyPrefix(raw string) (text string, ok bool) {
 	return p.text, true
 }
 
-// readReplyPrefix retains a bounded public string while still checking later JSON.
 func readReplyPrefix(raw string) replyPrefixReader {
 	p := replyPrefixReader{raw: raw}
 	if c := p.next(); c != '{' {
@@ -45,8 +40,7 @@ type replyPrefixReader struct {
 	text   string
 }
 
-// next skips only JSON whitespace. Zero means end of input; a literal NUL is
-// invalid JSON and is marked bad rather than mistaken for a stream boundary.
+// A literal NUL must not masquerade as an end-of-stream boundary.
 func (p *replyPrefixReader) next() byte {
 	for p.pos < len(p.raw) {
 		c := p.raw[p.pos]
@@ -77,7 +71,7 @@ func (p *replyPrefixReader) container(depth int, object bool) bool {
 		p.bad = true
 		return false
 	}
-	p.pos++ // opening brace or bracket
+	p.pos++
 	end := byte(']')
 	if object {
 		end = '}'

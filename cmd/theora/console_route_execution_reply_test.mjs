@@ -49,7 +49,6 @@ import {boot,run,flush,move,dispatch,$,document,counts,requests,rows,goals,row,e
  $('close-detail').onclick();assert.equal(detail.closed,true,'closed detail retained its engine connection');
  for(const key of Object.keys(foreign))delete foreign[key];Object.assign(foreign,prior);setExecutionControls({});
  console.log('PASS foreign execution SSE: completion from engine event; only visible sources/detail subscribed; hidden, source navigation and detail close release connections');
- // A clicked Task button keeps its place and label until the row that draws it reaches the reply.
  rows[0].execution={selected:false,active:false,stopping:false,state:'unselected',generation:2};
  executionControls.A={contract:1,available:true,generation:2,auto_start:false};
  await move('/tasks?project=A&view=status');await flush();
@@ -80,14 +79,12 @@ import {boot,run,flush,move,dispatch,$,document,counts,requests,rows,goals,row,e
   const selected=$('#board tr[data-task="A/g/t"] [data-action="task-execution"]');
   assert.equal(selected.dataset.executionAction,'stop');assert.equal(selected.hasAttribute('disabled'),false);assert.equal(selected.getAttribute('aria-busy'),null);
  } finally {globalThis.fetch=originalFetch;}
- // The labelled form keeps the clicked label; the accessible name says the request is in flight.
  const labelRoot=document.createElement('div');
  labelRoot.innerHTML=V.taskExecution({...rows[0],execution_control:{...executionControls.A},execution_busy:true,execution_pending:'stop'});
  const labelled=labelRoot.querySelector('[data-action="task-execution"]');
  assert.equal(labelled.textContent,'일시정지');assert.equal(labelled.getAttribute('data-app-label'),'일시정지');
  assert.equal(labelled.getAttribute('aria-label').split(' · ').at(-1),'일시정지 요청 중…');
  assert.equal(labelRoot.querySelector('small'),null);
- // Goal/project pairs keep their original text too, and only the clicked action is busy.
  const bulk={execution_control:{contract:1,available:true,generation:3,auto_start:false},execution_scope:'goal',execution_key:'A/g/@goal',execution_name:'Alpha · G-1',execution_busy:true,execution_pending:'stop'};
  for(const [auto,compact] of [[false,false],[false,true]]) {
   labelRoot.innerHTML=V.bulkExecution(bulk,auto,compact);

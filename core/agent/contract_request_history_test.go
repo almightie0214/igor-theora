@@ -126,7 +126,6 @@ func checkCompactRequestsBuildsReferences(t *testing.T) {
 	if again, err := CompactRequests(events); err != nil || again != nil {
 		t.Fatalf("already compact: %s, %v", again, err)
 	}
-	// Mixed-format runs convert as a unit without breaking inherited headers.
 	events[0] = before[0]
 	if mixed, err := CompactRequests(events); err != nil || len(mixed) != 3 {
 		t.Fatalf("mixed run: %s, %v", mixed, err)
@@ -186,8 +185,7 @@ func assertCompactedHeaders(t *testing.T, payloads []json.RawMessage) {
 
 func testRequestRefsCheckpoint(t *testing.T) {
 	first := response(call("list_dir", `{"path":"."}`))
-	// The first request is unmeasured, so it is sent; its reported input makes the
-	// next request exceed half of this window, and the small model refuses it (§7.5).
+	// A positive first measure makes the next request exceed the target's start line.
 	first.Usage.Input, first.Usage.CachedInput = 20000, 20000
 	s, p := compactionSpec(t, 20000, 20000, first, deltaResponse(`{"notes":["remember"]}`), response(call("submit", `{"summary":"done","tests_run":[]}`)))
 	s.Prior.CharsPerToken = 0
@@ -196,8 +194,6 @@ func testRequestRefsCheckpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	payloads := assertRequestRecords(t, *events, p.requests)
-	// The refused request stays without a response, then the summary pair, then the
-	// resent request (§7.5).
 	if len(payloads) != 4 || p.requests[2].Instructions != CheckpointInstructions {
 		t.Fatalf("requests=%d; missing summary request", len(payloads))
 	}

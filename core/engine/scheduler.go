@@ -131,8 +131,11 @@ func (e *Engine) admit(ctx context.Context) error {
 	}
 	candidates, occupied = e.controlCandidates(ready, running)
 	limits = e.settings().Limits
-	slots := limits.MaxParallelTasks - len(occupied)
-	return e.startCandidates(ctx, ready, graph.Startable(candidates, occupied, limits.SharedPaths), slots)
+	plan, err := e.priorityAdmission(ctx, candidates, occupied, limits.MaxParallelTasks, limits.SharedPaths)
+	if err != nil {
+		return err
+	}
+	return e.startCandidates(ctx, ready, plan.Start, plan.Slots)
 }
 
 // Admits the non-Task roles before the Task occupancy snapshot.
@@ -235,33 +238,49 @@ func (e *Engine) transition(ctx context.Context, task graph.Task, event graph.Ev
 }
 
 func (e *Engine) start(ctx context.Context, r graph.TaskRef) error {
-	selected, err := e.executionSelected(ctx, r)
-	if err != nil || !selected {
+	task, allowed, err := e.startEligible(ctx, r, true)
+	if err != nil || !allowed {
 		return err
 	}
-	return e.startAdmitted(ctx, r)
+	return e.startTask(ctx, task)
 }
 
 func (e *Engine) startAdmitted(ctx context.Context, r graph.TaskRef) error {
-	task, err := e.deps.Store.Task(ctx, r)
-	if err != nil {
+	task, allowed, err := e.startEligible(ctx, r, false)
+	if err != nil || !allowed {
 		return err
 	}
-	if e.active[taskKey{r.GoalID, r.ID}] != nil {
-		return nil
+	return e.startTask(ctx, task)
+}
+
+// A comparison group has already accepted selection as a unit; ordinary starts and priority holds must recheck it.
+func (e *Engine) startEligible(ctx context.Context, r graph.TaskRef, selection bool) (graph.Task, bool, error) {
+	if selection {
+		selected, err := e.executionSelected(ctx, r)
+		if err != nil || !selected {
+			return graph.Task{}, false, err
+		}
 	}
-	if e.ctl.execution && task.Status == graph.Paused {
-		return e.startPaused(ctx, task)
+	task, err := e.deps.Store.Task(ctx, r)
+	if err != nil {
+		return task, false, err
 	}
 	key := taskKey{r.GoalID, r.ID}
-	if a := e.continued[key]; a != nil && task.Status == graph.Running {
+	allowed := task.Status == graph.ReadyStatus || (e.ctl.execution && task.Status == graph.Paused) ||
+		(task.Status == graph.Running && e.continued[key] != nil)
+	return task, allowed && e.active[key] == nil, nil
+}
+
+func (e *Engine) startTask(ctx context.Context, task graph.Task) error {
+	if task.Status == graph.Paused {
+		return e.startPaused(ctx, task)
+	}
+	key := taskKey{task.GoalID, task.ID}
+	if task.Status == graph.Running {
+		a := e.continued[key]
 		delete(e.continued, key)
 		a.task = task
 		e.launch(ctx, task, a)
-		return nil
-	}
-	// A Maestro action (or human command) may have changed a ready snapshot.
-	if task.Status != graph.ReadyStatus {
 		return nil
 	}
 	return e.startReady(ctx, task)
@@ -307,7 +326,7 @@ func (e *Engine) startReady(ctx context.Context, task graph.Task) error {
 
 func (e *Engine) launch(ctx context.Context, task graph.Task, prior *attemptState) {
 	workCtx, cancel := context.WithCancel(ctx)
-	j := &job{task: task, cancel: cancel, done: make(chan outcome, 1)}
+	j := &job{task: task, started: e.deps.Clock.Now(), cancel: cancel, done: make(chan outcome, 1)}
 	e.active[taskKey{task.GoalID, task.ID}] = j
 	a := e.newAttempt(task, prior)
 	a.job = j

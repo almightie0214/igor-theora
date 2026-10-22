@@ -9,7 +9,6 @@ import (
 	"syscall"
 )
 
-// tryLockFile reports whether this process holds the file's exclusive lock.
 func tryLockFile(lock *os.File) (bool, error) {
 	err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	runtime.KeepAlive(lock)

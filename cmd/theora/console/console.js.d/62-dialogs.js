@@ -165,7 +165,6 @@ function goalDialog(opener) {
  select.value=state.projects.some(p=>p.id===chosen)?chosen:'';
  dialog.returnFocus=opener||document.activeElement;dialog.showModal();
 }
-// The project, Goal and account dialogs own their buttons.
 for(const name of ['project-add','project-cancel','project-submit','project-menu','project-rename','project-move','project-remove','project-remove-cancel','project-remove-ok'])
  onAction(name, button=>projectAction(name,button));
 onAction('goal-add', button=>goalDialog(button));

@@ -8,7 +8,6 @@ import (
 	"unicode/utf8"
 )
 
-// PacketInput contains the run's task context. All fields are supplied by the caller.
 type PacketInput struct {
 	Role, GoalTitle, GoalSpec, TaskID, TaskTitle, TaskSpec string
 	GoalDesign                                             string
@@ -43,14 +42,11 @@ type PacketDependency struct{ Title, MergedCommit string }
 type PreviousAttempt struct {
 	Failure, Summary, SalvagePatch, GateOutput string
 	Findings                                   []Finding
-	// InheritedWorktree is "yes (HEAD <12>, base <12>)" when the new
-	// conversation keeps the previous worktree. The salvage body is omitted.
-	InheritedWorktree string
+	InheritedWorktree                          string
 }
 
 type OperatorAnswer struct{ Question, Answer string }
 
-// BuildPacket builds the first user message in the order prescribed by DESIGN §7.7.
 func BuildPacket(in PacketInput) string {
 	var b strings.Builder
 	writeGoalContext(&b, in)
@@ -245,7 +241,6 @@ func writeReviewContext(b *strings.Builder, in PacketInput) {
 	b.WriteString("\n각 이전 finding의 해결 여부를 `prior`에 적는다. fixed는 disposition의 cause와 원래 finding의 rule이 코드에서 닫혔을 때만 resolved다. 지적된 입력만 지적된 자리에서 막고 원인이 남았으면 resolved:false로 두고 reason을 `증상만 막음`으로 시작한 뒤 reraises로 다시 올린다. rejected는 거절 근거가 타당하면 resolved다. 새 finding은 blocking만 올린다.\n")
 }
 
-// BuildRoundMessage appends feedback to an implementer conversation, not a new packet.
 func BuildRoundMessage(round int, gateOutput string, findings []Finding) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Round %d\n", round)

@@ -12,9 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/engine"
 )
 
-// Tick calls reload serially. The hash records even rejected file versions and
-// covers both files that supply one version, so a change in the shared file
-// alone is a change (§4).
+// Tick calls reload serially. The hash records rejected versions and both files of one version, so a shared-file-only change counts (§11.6, §15.5).
 type settingsReader struct {
 	path      string
 	last      string
@@ -30,8 +28,7 @@ func newSettingsReader(cfg config.Config, logger *slog.Logger, client func(conte
 	return &settingsReader{path: projectConfigPath(cfg.Project.Path), project: cfg.Project, judge: cfg.Judge, logger: logger, client: client}
 }
 
-// withCacheTTL publishes a new Claude cache time to the provider, so the next
-// Claude request after the reload uses it (§11.6).
+// Publishes a new Claude cache time so the next Claude request of an open run uses it (§11.6).
 func (r *settingsReader) withCacheTTL(apply func(string)) *settingsReader {
 	r.applyTTL = apply
 	return r

@@ -20,9 +20,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/gate"
 )
 
-// A login is Windows only: only Chrome and Edge are handled and the executable
-// comes from the Windows registry (§3.2, §8.1). The registry reads and the
-// process start are package values, so a test runs every other step on any OS.
+// A login is Windows-only: the executable comes from the registry, and only Chrome and Edge are handled (§3.2, §8.1).
+// The registry reads and the process start are package values, so a test runs every other step on any OS.
 var (
 	browserProgID  = readBrowserProgID
 	browserAppPath = readBrowserAppPath
@@ -32,16 +31,10 @@ var (
 )
 
 const (
-	// profileLock is the file a browser keeps while it holds a profile;
-	// devToolsPort is where the headless one writes its port and path.
-	profileLock, devToolsPort = "lockfile", "DevToolsActivePort"
-	// windowPoll is how often the login window's profile lock is read,
-	// windowStart how long a window may take to appear at all.
-	windowPoll, windowStart = time.Second, 10 * time.Second
-	// loginLimit bounds the whole login window, devToolsLimit one CDP request.
-	loginLimit, devToolsLimit = 15 * time.Minute, 10 * time.Second
-	// devToolsPoll is how often the headless browser's port file is read and
-	// devToolsFrameLimit the largest answer frame accepted.
+	// A browser holds the profile while lockfile exists; the headless one writes its port and path to DevToolsActivePort.
+	profileLock, devToolsPort        = "lockfile", "DevToolsActivePort"
+	windowPoll, windowStart          = time.Second, 10 * time.Second
+	loginLimit, devToolsLimit        = 15 * time.Minute, 10 * time.Second
 	devToolsPoll, devToolsFrameLimit = 100 * time.Millisecond, 1 << 20
 )
 
@@ -50,15 +43,12 @@ var (
 	errBrowserNotStarted = errors.New("브라우저를 띄우지 못함")
 	errLoginTimeout      = errors.New("로그인 시간 초과")
 	errBrowserPlatform   = errors.New("Windows에서만 지원")
-	// The two below stand for every failure reached through the profile folder or
-	// the debug connection. Their text is fixed: a profile path and a DevTools
-	// answer are secrets, so neither reaches an error string (§13).
+	// Profile paths and DevTools answers are secrets, so these errors stay fixed text (§13).
 	errBrowserProfile = errors.New("브라우저 프로필을 읽을 수 없음")
 	errBrowserDebug   = errors.New("브라우저 디버그 연결 실패")
 )
 
-// sleepContext waits one step or ends with the context error, so a waiting loop
-// answers cancellation without a wall clock.
+// A waiting loop answers cancellation through the context, not a wall clock.
 func sleepContext(ctx context.Context, step time.Duration) error {
 	timer := time.NewTimer(step)
 	defer timer.Stop()
@@ -70,9 +60,7 @@ func sleepContext(ctx context.Context, step time.Duration) error {
 	}
 }
 
-// findBrowserExecutable picks the login browser: Chrome when it is the default
-// https handler and has an executable, otherwise Edge. Neither being installed is
-// the installation notice, not a silent fallback (§8.1).
+// Neither installed is the installation notice, not a silent fallback (§8.1).
 func findBrowserExecutable() (string, error) {
 	id, err := browserProgID()
 	if errors.Is(err, errBrowserPlatform) {
@@ -98,9 +86,7 @@ func regularFile(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// openLogin shows the login window with its own profile and returns once the
-// browser released that profile, which is what a closed window leaves behind. It
-// carries no automation flag: Google refuses to sign in an automated browser.
+// No automation flag: Google refuses to sign in an automated browser (§8.1).
 func openLogin(ctx context.Context, profile, address string) error {
 	path, err := findBrowserExecutable()
 	if err != nil {
@@ -114,9 +100,7 @@ func openLogin(ctx context.Context, profile, address string) error {
 	return awaitWindow(ctx, profile)
 }
 
-// awaitWindow waits for the profile lock to appear and then disappear. A window
-// that never takes the profile did not start; one that keeps it too long ends
-// with the login timeout rather than holding the caller forever.
+// A window that never takes the profile did not start; one that keeps it past the limit is a timeout, not a hung caller.
 func awaitWindow(ctx context.Context, profile string) error {
 	lock := filepath.Join(profile, profileLock)
 	started := browserNow()
@@ -144,8 +128,7 @@ func awaitWindow(ctx context.Context, profile string) error {
 	}
 }
 
-// cdpCookie is one browser cookie as CDP reports it. Expires is seconds since the
-// epoch, -1 for a session cookie.
+// Expires is seconds since the epoch, -1 for a session cookie.
 type cdpCookie struct {
 	Name    string  `json:"name"`
 	Value   string  `json:"value"`
@@ -154,9 +137,7 @@ type cdpCookie struct {
 	Expires float64 `json:"expires"`
 }
 
-// readCookies starts the same profile without a window and reads its cookies over
-// CDP. The window must be gone first: the browser that showed it holds the
-// profile, so a second instance would be handed over to it instead of starting.
+// The window must be gone first: a second instance is handed over to the browser that still holds the profile (§8.1).
 func readCookies(ctx context.Context, profile string) ([]cdpCookie, error) {
 	path, err := findBrowserExecutable()
 	if err != nil {
@@ -179,8 +160,6 @@ func readCookies(ctx context.Context, profile string) ([]cdpCookie, error) {
 	return devToolsCookies(ctx, port, target)
 }
 
-// awaitDevTools reads the port on the file's first line and the WebSocket path on
-// its second, or fails after devToolsLimit.
 func awaitDevTools(ctx context.Context, active string) (string, string, error) {
 	deadline := browserNow().Add(devToolsLimit)
 	for {
@@ -204,12 +183,8 @@ func awaitDevTools(ctx context.Context, active string) (string, string, error) {
 	}
 }
 
-// devToolsCookies asks one CDP connection for Storage.getCookies and returns the
-// answer. The connection and its read share one bound so an unresponsive browser
-// cannot hold the caller. The WebSocket is one net/http upgrade request: no
-// dependency is added for a single request on a loopback port (§2.2). Every
-// failure here is errBrowserDebug: a DevTools answer carries cookies of every
-// site in the profile, so its text never reaches an error string (§13).
+// One net/http upgrade: no WebSocket dependency for a single loopback request (§8.1).
+// Every failure is errBrowserDebug: a DevTools answer holds every site's cookies (§13).
 func devToolsCookies(ctx context.Context, port, target string) ([]cdpCookie, error) {
 	cookies, err := askDevTools(ctx, port, target)
 	if err != nil {
@@ -251,7 +226,7 @@ func askDevTools(ctx context.Context, port, target string) ([]cdpCookie, error) 
 	return readCookiesReply(reader)
 }
 
-// writeMaskedText sends one masked text frame. A client frame must be masked.
+// A client frame must be masked.
 func writeMaskedText(writer io.Writer, text string) error {
 	payload := []byte(text)
 	var mask [4]byte
@@ -268,8 +243,7 @@ func writeMaskedText(writer io.Writer, text string) error {
 	return nil
 }
 
-// readCookiesReply reads frames until the answer to request 1. Only one complete
-// text frame is a CDP answer, so a control or fragmented frame ends the read.
+// Only one complete text frame is a CDP answer, so a control or fragmented frame ends the read.
 func readCookiesReply(reader *bufio.Reader) ([]cdpCookie, error) {
 	for {
 		payload, err := readTextFrame(reader)
@@ -298,10 +272,7 @@ func readCookiesReply(reader *bufio.Reader) ([]cdpCookie, error) {
 	}
 }
 
-// readTextFrame reads one complete text frame. A masked reply, a fragmented frame,
-// and a size outside devToolsFrameLimit are errors. The size covers all three
-// WebSocket length forms, because a cookie answer of 64KiB or more uses the
-// 64-bit one.
+// A cookie answer of 64KiB or more uses the 64-bit length, so all three WebSocket forms are accepted.
 func readTextFrame(reader *bufio.Reader) ([]byte, error) {
 	head := make([]byte, 2)
 	if _, err := io.ReadFull(reader, head); err != nil {
@@ -321,8 +292,7 @@ func readTextFrame(reader *bufio.Reader) ([]byte, error) {
 	return payload, nil
 }
 
-// frameLength turns a WebSocket length field into a byte count. The 64-bit form is
-// read in full and refused above devToolsFrameLimit before anything is allocated.
+// The 64-bit form is refused above the limit before the payload is allocated.
 func frameLength(reader io.Reader, field byte) (int, error) {
 	switch field {
 	case 126:
@@ -336,8 +306,7 @@ func frameLength(reader io.Reader, field byte) (int, error) {
 		if _, err := io.ReadFull(reader, extended); err != nil {
 			return 0, err
 		}
-		// devToolsFrameLimit bounds a size this far below MaxInt32, so the check
-		// above it is enough to keep the allocation safe.
+		// The limit is far below MaxInt32, so passing it keeps the int conversion safe.
 		size := binary.BigEndian.Uint64(extended)
 		if size > devToolsFrameLimit {
 			return 0, errBrowserDebug

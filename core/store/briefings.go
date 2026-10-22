@@ -36,7 +36,7 @@ func addBriefTask(db *sql.DB) (err error) {
 	return tx.Commit()
 }
 
-// AddBriefing checks deduplication before the per-chat admission cap atomically.
+// Deduplicate before the cap so a retry of an admitted message is not refused as full.
 func (s *Store) AddBriefing(ctx context.Context, chat, message int64, text string, at time.Time) (added bool, err error) {
 	if strings.TrimSpace(text) == "" || at.IsZero() {
 		return false, errors.New("briefing requires text and creation time")
@@ -100,7 +100,6 @@ func (s *Store) UnsentBriefings(ctx context.Context, chat int64, at time.Time) (
 	return s.briefings(ctx, `chat_id=? AND sent_at IS NULL AND (answer IS NOT NULL OR error!='' OR created_at<=?) ORDER BY id`, chat, timestamp(at.Add(-10*time.Minute)))
 }
 
-// MarkBriefingSent records a successful send, including its timeout decision.
 func (s *Store) MarkBriefingSent(ctx context.Context, id int64, at time.Time, timeout bool) error {
 	text := ""
 	if timeout {

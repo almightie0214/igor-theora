@@ -74,7 +74,6 @@ func checkDesignChoiceAnswerOnce(t *testing.T) {
 			if a.d.Kind != "answer" || a.d.SourceTurnID == nil || *a.d.SourceTurnID != d.ID || !a.d.AcceptsChoices || a.d.Text != want {
 				t.Fatal(a.d)
 			}
-			// The retry returns current state, not a second input, even after completion.
 			designError(t, s.AnswerDesignTurn(context.Background(), a.d.ID, 0, "done", DesignTurnMeta{}, designAt()), nil)
 			input := a.input
 			input.Model = "changed effective default"
@@ -138,8 +137,6 @@ func checkDesignChoiceInvalidAnswer(t *testing.T) {
 	designError(t, err, ErrDesignChoiceStale)
 }
 
-// checkDesignChoiceTextLimit counts only the free text the person typed, so the
-// console and the store agree on the 32 KiB cap.
 func checkDesignChoiceTextLimit(t *testing.T) {
 	s := newStore(t)
 	ctx, at := context.Background(), designAt()

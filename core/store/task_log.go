@@ -10,8 +10,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// TaskLogRun contains run header fields and events from one read snapshot.
-// Runs without events after the cursor still have a header.
 type TaskLogRun struct {
 	Run    Run
 	Events []Event
@@ -27,10 +25,7 @@ const taskLogQuery = `SELECT r.id,r.goal_id,r.task_id,r.attempt,r.round,r.stage,
  WHERE r.goal_id=? AND r.task_id=? AND (?=0 OR r.attempt=?) AND (?=0 OR r.id=?)
  ORDER BY r.id,e.seq`
 
-// TaskLog reads selected runs and events in a single SQLite statement. A global
-// after cursor is safe only when no earlier event can be omitted by a later
-// run's newer observation. Include run discovery in the same snapshot too.
-// Zero attempt or runID selects all attempts or runs, respectively.
+// A global after cursor is safe only when no earlier event can be omitted by a later run's newer observation.
 func (s *Store) TaskLog(ctx context.Context, ref graph.TaskRef, attempt int, runID, after int64) ([]TaskLogRun, error) {
 	rows, err := s.db.QueryContext(ctx, taskLogQuery, after, ref.GoalID, ref.ID, attempt, attempt, runID, runID)
 	if err != nil {
@@ -40,8 +35,7 @@ func (s *Store) TaskLog(ctx context.Context, ref graph.TaskRef, attempt int, run
 	return readTaskLog(rows)
 }
 
-// ScreenRuns reads log header fields only. Nil IDs selects all headers so the
-// UI can discover runs created or finished without an accompanying event.
+// Nil IDs selects every header so the UI can discover runs created or finished without an event.
 func (s *Store) ScreenRuns(ctx context.Context, ids []int64) ([]Run, error) {
 	data, err := json.Marshal(ids)
 	if err != nil {
@@ -66,10 +60,7 @@ func (s *Store) ScreenRuns(ctx context.Context, ids []int64) ([]Run, error) {
 	return runs, rows.Err()
 }
 
-// LatestTaskLog selects the latest execution by run ID, not the largest attempt
-// number: Retry resets the counter and leaves earlier runs intact. Only headers
-// and retry notes are inspected to locate the boundary; old model payloads are
-// not loaded. Selection and events come from the same SQLite read snapshot.
+// Latest execution is by run ID, not attempt number: Retry resets the counter and leaves earlier runs. Only headers and retry notes locate the boundary, so old model payloads stay unloaded.
 func (s *Store) LatestTaskLog(ctx context.Context, ref graph.TaskRef) ([]TaskLogRun, error) {
 	rows, err := s.db.QueryContext(ctx, latestTaskLogQuery, ref.GoalID, ref.ID)
 	if err != nil {
