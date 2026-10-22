@@ -7,13 +7,13 @@
 Task의 질문·막힘을 사람에게 보일지는 `engine.TaskHandedOver` 한 곳에서 판정한다. 대상은 `blocked`이면서 `closed: ` 사유가 아닌 Task이며, 현재 막힘의 run에 대한 `MaestroHandedOver` 결과를 사용한다. 소진되지 않은 사람 대상 escalate와 Maestro 한도 도달이 사람의 일이 된다. 저장된 상담 기록은 이력일 뿐 현재 알림이나 사람 넘김으로 세지 않는다. 콘솔 받은편지함·Telegram·브리핑은 이 판정을 공유한다. Maestro가 처리하는 중인 막힘을 사람의 일처럼 중복해서 내놓지 않기 위해서다.
 
 - ❓는 답이 필요한 질문이다. `needs_input: ` 사유에서 질문을 가져오며, Telegram은 그 질문 키에 해당하는 마지막 run의 Maestro 결과가 `escalate`일 때만 그 사유를 대신 보낸다. 아직 끝나지 않은 Maestro 관측이나 이전 질문의 사유를 새 질문 키로 보내지 않는다.
-- 🧭는 Maestro의 결정 통지다. `answer`는 진행을 위한 결정으로 보이고, 이의는 UI의 지시(`tell`)로 받는다. 질문 답장과 결정 통지를 섞지 않는다.
-- 콘솔의 Maestro `answer` 행은 Task가 `done`·`closed`가 아닐 때 표시한다. `escalate`·한도 도달은 현재 넘김 판정이 참일 때만 표시한다. 닫힌 Goal의 Task 알림은 제외한다.
+- Maestro가 `answer`·`retry`로 스스로 푼 막힘은 사람의 일이 아니므로 받은편지함·Telegram에 넣지 않는다. 결정 내용은 Task 상세의 Maestro run에서 보고 이의는 UI의 지시(`tell`)로 한다.
+- 🧭 넘김 통지는 `escalate`·한도 도달이다. 콘솔은 현재 넘김 판정이 참일 때만 표시하며, 닫힌 Goal의 Task 알림은 제외한다.
 - 등록 준비 설계는 Task 넘김과 별개로 사람이 등록을 선택할 일이다. `DesignReady`가 판정한 현재 PASS 판본만 콘솔에 보이며 Telegram에는 보내지 않는다.
 
 ### 19.2 받은편지함 행과 이동
 
-snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 결정(`decision`), 명령 승인(`run_request`), 자가개선(`retro`), 등록 준비 설계(`design_ready`), 엔진 정지(`engine_stopped`), 인증 중단(`auth_paused`), 전송 실패(`push_failed`) 행이 들어간다. 행은 종류에 따라 `kind`, `id`, `goal`, `task`, `seq`, `task_title`, `title`, `text`, `at`, `url`, `run`, `limit_seq`, `key`를 가진다. 명령 승인 행의 `seq`는 승인 요청 사건 번호이며 `argv`도 담는다.
+snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), 명령 승인(`run_request`), 자가개선(`retro`), 등록 준비 설계(`design_ready`), 엔진 정지(`engine_stopped`), 인증 중단(`auth_paused`), 전송 실패(`push_failed`) 행이 들어간다. 행은 종류에 따라 `kind`, `id`, `goal`, `task`, `seq`, `task_title`, `title`, `text`, `at`, `url`, `run`, `limit_seq`, `key`를 가진다. 명령 승인 행의 `seq`는 승인 요청 사건 번호이며 `argv`도 담는다.
 
 종은 받은편지함을 열고 닫으며 개수는 보이는 행 수다. 받은편지함과 종 밖을 누르면 닫히고 그 클릭의 원래 동작은 그대로 일어난다. Esc로 닫으면 포커스는 종으로 돌아간다. 열린 열 필터·메뉴·대화상자가 Esc를 먼저 소비하며, 받은편지함이 닫혀 있을 때 Esc는 포커스를 옮기지 않는다. 안쪽을 눌러도 닫히지 않지만 자가개선 카드의 설계 상담 이동과 등록 준비 설계의 대화 이동은 아래 규칙대로 닫는다. 종의 `aria-expanded`는 모든 여닫기 경로에서 열림 상태를 따른다. 여닫기는 한 함수에서 `hidden`과 `aria-expanded`를 함께 바꾸어 화면과 보조기기의 상태가 어긋나지 않게 한다.
 
@@ -21,7 +21,7 @@ snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 결�
 
 | 행 | 동작 |
 | --- | --- |
-| Task 질문·막힘·결정 | Task 상세로 이동한다. 예산 부족 막힘에는 예산 승인 동작도 붙는다. |
+| Task 질문·막힘·Maestro 넘김 | Task 상세로 이동한다. 예산 부족 막힘에는 예산 승인 동작도 붙는다. |
 | 명령 승인 | argv·사유와 승인·거부를 보인다. 승인 상태나 결과가 이미 있는 요청은 넣지 않는다. 승인은 실행 권한이므로 단순 감추기와 별개다. |
 | 인증 중단 | 계정 설정으로 이동한다. |
 | 자가개선 | 카드 전체가 설계 상담을 여는 버튼이다. |
@@ -72,13 +72,12 @@ Telegram은 콘솔의 로컬 설정 경로에서 봇 토큰을 등록하고, 봇
 | --- | --- |
 | ❓ 질문 | `input:<goal>/<task>:<마지막 run id>`. Task 라벨, 질문, 답장 안내. force_reply를 붙인다. |
 | ⛔ 막힘 | `blocked:<goal>/<task>:<attempt>:<사유 sha256 앞 12 hex>`. Task 라벨과 사유. |
-| 🧭 Maestro 넘김·결정·한도 | `maestro:<goal>/<task>:<run>`, `decision:<goal>/<task>:<run>`, `limit:<goal>/<task>:<limit seq>`. 같은 질문 키로 이미 보낸 escalate는 중복하지 않는다. 결정은 tell 안내를 붙인다. |
+| 🧭 Maestro 넘김·한도 | `maestro:<goal>/<task>:<run>`, `limit:<goal>/<task>:<limit seq>`. 같은 질문 키로 이미 보낸 escalate는 중복하지 않는다. |
 | 🔧 Task 명령 승인 | `request:<goal>/<task>:<seq>`. argv·사유·`승인`/`거부` 답장 안내와 force_reply. 4,000자를 넘으면 `argv가 길어 콘솔에서 승인하세요`로 대신한다. |
 | ✅ Goal 완료 | `goal:<goal id>`. Goal 라벨과 완료 Task 수. |
-| 🔁 자가개선 | 성공 run의 카드마다 `retro:<card id>`로 문제·개선·효과. 카드가 없는 성공 run은 `retro:<run>`으로 제안 없음과 기간을 보낸다. |
 | 🛑 엔진 정지 | `engine-stopped:<stopped_at>`. 아래 정지 카드와 같은 원인·시각. |
 
-Task 라벨은 `T-<n> | <제목>`, Goal 완료는 `✅ G-<n> | <제목> 완료 (<수> Tasks)` 형식이다. 일반 알림은 4,000 rune 안으로 자르고 말줄임표를 붙인다. 결정 본문 등은 그 안에서 더 짧게 제한한다. 명령 요청은 argv 일부가 승인 대상으로 오인되지 않도록 자르지 않고 위 대체 안내를 쓴다.
+Task 라벨은 `T-<n> | <제목>`, Goal 완료는 `✅ G-<n> | <제목> 완료 (<수> Tasks)` 형식이다. 일반 알림은 4,000 rune 안으로 자르고 말줄임표를 붙인다. 명령 요청은 argv 일부가 승인 대상으로 오인되지 않도록 자르지 않고 위 대체 안내를 쓴다.
 
 ### 19.5 Telegram 입력·상태·브리핑
 

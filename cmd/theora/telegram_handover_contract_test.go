@@ -90,11 +90,11 @@ func telegramWaitsAnswer(t *testing.T) {
 	if err := b.notify(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	if telegramSent(api, "❓") || telegramSent(api, "⛔") || len(api.sends) != 1 || !strings.Contains(api.sends[0]["text"].(string), "🧭 Maestro 결정") {
+	if len(api.sends) != 0 {
 		t.Fatal(api.sends)
 	}
 	yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("decision:g/t:%d", id))
-	if err != nil || !yes {
+	if err != nil || yes {
 		t.Fatal(yes, err)
 	}
 }
