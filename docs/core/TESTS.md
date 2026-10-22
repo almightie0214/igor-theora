@@ -89,7 +89,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - AssistantQuotaTelegram — Telegram 비서 입력의 사용량 부족은 재실행 없이 표시하고 다음 요청은 오류 없이 앞 글을 읽는다. — DESIGN §12.6·§20.3
 - DesignUnansweredContext — 답 없는 오류 입력은 문구와 무관하게 사용자 글·첨부만 모델 문맥에 들어간다. — DESIGN §20.4·§12.6
 
-- TaskAdmission — 완료된 직접 선행·실행 선택·슬롯·touches 조건을 만족한 Task만 우선순위·뒤쪽 사슬 길이·최초 요청·등록 순으로 시작하고 비교·내부 역할을 일반 실행 범위와 섞지 않는다. — DESIGN §4.2·§4.5·§4.9·§4.10
+- TaskAdmission — 완료된 직접 선행·실행 선택·슬롯·touches 조건을 만족한 Task를 우선순위·뒤쪽 사슬 길이·최초 요청·등록 순으로 시작하며 구현 진입 사건에 우선 후보의 자리 양보를 다시 판단하고 보류·비교 쌍의 슬롯 규칙을 함께 지키며 비교·내부 역할을 일반 실행 범위와 섞지 않는다. — DESIGN §4.2·§4.5·§4.9·§4.10
 - TaskAttempt — 구현·capture·선택적 gate·독립 review를 거친 후보만 병합으로 보내며 실패는 정해진 round·attempt 한도와 피드백으로 처리하고, Claude implement 뒤 대기는 고정 snapshot의 Refresh·사용량을 기록하되 다음 implement·merge 전에 취소·합류한다. — DESIGN §4.3·§4.4
 - TaskMerge — 검증한 후보를 통합 head에 non-force push 또는 엔진 ref CAS로 게시하고 게시 확인과 성공 결과 저장 뒤에만 done으로 기록한다. — DESIGN §4.3
 - MergeGate — head 이동 뒤 병합한 최종 tree를 그 head의 gate로 검사하고 무관한 Go 실패만 한 번 재검사하며 계속 실패하면 같은 attempt의 fix round로 돌린다. — DESIGN §4.3·§4.8
@@ -99,7 +99,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - Restart — 중단된 단계는 기록·worktree·호출 쌍을 검증해 재진입하고 이미 게시한 후보나 끝난 tool을 다시 적용하지 않으며 Refresh 쌍은 대화·이월 토큰·시간·target에 영향을 주지 않는다. — DESIGN §4.6·§4.7
 - ProviderContinuation — provider 장애는 attempt를 소모하지 않고 backoff·인증 해제 뒤 같은 round의 작업·대화·남은 예산을 잇는다. — DESIGN §4.4·§4.7
 - AnswerContinuation — 질문의 답은 작업·현재 지적·남은 예산과 함께 같은 attempt·round로 전달하고 복원할 수 없을 때만 prepare로 돌아간다. — DESIGN §4.7
-- TaskStop — 계약 1의 종료는 지정된 job의 실제 종료·정리 뒤 자료와 attempt를 유지해 paused로 만들고 최신 시작 의도나 이미 게시된 done을 되돌리지 않는다. — DESIGN §4.2·§4.10
+- TaskStop — 계약 1의 종료와 우선 후보를 위한 양보는 실제 종료·정리 뒤 자료와 attempt를 유지해 paused로 만들고 최신 시작 의도나 이미 게시된 done을 되돌리지 않으며, 양보는 실행 선택을 유지하고 오래된 판단·부분 종료로 우선 후보의 자리를 빼앗지 않는다. — DESIGN §4.2·§4.5·§4.10
 - ExecutionControl — 계약 0의 정지·여기까지·drain과 계약 1의 선택 admission은 활성 계약대로 동작하며 재기동이 요청 범위를 넓히지 않는다. — DESIGN §4.2·§10
 - ProviderAdmission — 일시 장애는 backoff만 걸고 인증 거부만 해당 provider 자격 변경까지 새 요청을 멈추며 Refresh는 admission 상태를 바꾸지 않는다. — DESIGN §4.4·§8.6
 - GateDefinition — attempt base와 병합 head의 gate 정의를 각각 사용하고 없음은 gate 없이 review로 보내되 읽기·파싱 오류를 없음으로 숨기지 않는다. — DESIGN §4.3·§6
@@ -168,7 +168,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 - GoalSpec — Goal·Task·brief·allowed·touches·deps는 지정 형식과 크기·포함 조건으로 파싱되고 잘못된 그래프·참조·사이클을 거부한다. — DESIGN §10.3·§4.9
 - TaskTransitions — 허용된 이벤트와 조건만 Task 상태·attempt·실패·commit을 바꾸고 retry·answer·paused·비교 완료의 의미를 구별한다. — DESIGN §4.2·§4.4
-- TaskReadiness — ready 후보는 직접 선행 완료 뒤 결정적 순서로 반환하고 미완료 후행 사슬 길이를 계산하며 touches·shared_paths·슬롯 밖 역할 경계를 지켜 동시 시작을 고른다. — DESIGN §4.2·§4.5·§4.9·§4.10
+- TaskReadiness — ready 후보는 직접 선행 완료 뒤 결정적 순서로 반환하고 미완료 후행 사슬 길이를 계산하며 touches·순위·점유·병렬 수로 시작·보류·멈춤을 함께 고르고 shared_paths·슬롯 밖 역할 경계를 지킨다. — DESIGN §4.2·§4.5·§4.9·§4.10
 - GoalStatus — Goal 상태는 Task들의 done·closed·blocked 상태에서 계산하며 따로 저장된 상태를 요구하지 않는다. — DESIGN §4.2
 - ExecutionSelection — 실행 scope는 필요한 미완료 선행만 포함하고 선택된 pending·ready·paused 중 의존을 만족하는 후보만 반환하며 우선 Goal 묶음은 공유 전이 선행을 포함해 가장 높은 순위를 전파한다. — DESIGN §4.2·§4.10
 - GoalReviewTask — 여러 Task의 Goal에는 마지막 리뷰 Task 하나와 전 Task의 의존·변경 범위 합집합을 덧붙이고 예약·비교 Goal에는 붙이지 않으며, fix round touches는 allowed 안의 실제 변경 파일을 정렬·중복 제거해 만들되 비거나 상한을 넘으면 축약 없이 빈 목록을 돌려준다. — DESIGN §10·§4.9
