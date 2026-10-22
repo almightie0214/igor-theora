@@ -85,7 +85,7 @@ func addRunCacheColumn(db *sql.DB) error {
 	return nil
 }
 
-// Old events are not reread, so the trigger's presence marks a completed open.
+// Only new events are accumulated; opening a store does not backfill old events.
 func ensureCacheTrigger(db *sql.DB) error {
 	if _, err := db.Exec(runsCacheAdd); err != nil {
 		return fmt.Errorf("create cache trigger: %w", err)

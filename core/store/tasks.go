@@ -12,7 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// Input is the graph graph.ParseSpec already validated; database constraints remain the final write gate.
+// Callers supply a validated graph; database constraints remain the final write gate.
 func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
