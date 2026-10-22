@@ -51,15 +51,18 @@ function paintPriority() {
  const box=$('goal-priority');if(!box)return;
  if(state.dragging?.list.closest('#goal-priority')===box)return;
  const project=state.project, control=sourceViews.get(project)?.execution, entry=state.priorities.get(project);
+ const row=document.activeElement?.closest('[data-priority-goal]');
+ const focus=row && box.contains(row)?{project:box.dataset.project,id:row.dataset.priorityItem}:null;
  box.dataset.project=project;
- const html=project && control?.contract===1?V.goalPriority(entry?.busy?entry.items:priorityItems(project),!!entry?.busy,entry?.error||'',control.available):'';
+ const held=entry?.busy || entry?.reply>control?.generation;
+ const html=project && control?.contract===1?V.goalPriority(held?entry.items:priorityItems(project),!!entry?.busy,entry?.error||'',control.available):'';
  if(box.priorityHTML===html)return;
- const focus=document.activeElement?.closest('[data-priority-goal]')?.dataset.priorityItem;
  box.innerHTML=html;box.priorityHTML=html;
  if(focus)priorityFocus(box,focus);
 }
-function priorityFocus(box,id) {
- [...box.querySelectorAll('[data-priority-goal]')].find(row=>row.dataset.priorityItem===id)?.focus({preventScroll:true});
+function priorityFocus(box,focus) {
+ if(box.dataset.project!==focus.project)return;
+ [...box.querySelectorAll('[data-priority-goal]')].find(row=>row.dataset.priorityItem===focus.id)?.focus({preventScroll:true});
 }
 function priorityOrderable(list) {
  const project=list.closest('#goal-priority')?.dataset.project;
@@ -73,6 +76,7 @@ async function priorityDropped(d,changed,discard=false) {
  const entry={busy:true,error:'',items};state.priorities.set(project,entry);paintPriority();
  try {
   const result=await executionUI().priority(project,ids.slice(0,split),control);
+  if(result.accepted===true)entry.reply=result.generation;
   if(result.error || result.accepted!==true) {
    entry.error=result.error?.message||'우선순위 접수를 확인할 수 없습니다.';
    // A conflict can precede its SSE rows; read the source without the board's search filter.
@@ -95,7 +99,9 @@ document.addEventListener('keydown',event=>{
  const list=row.closest('.priority-list');if(!priorityOrderable(list))return;
  const items=[...list.querySelectorAll('[data-priority-item]')], at=items.indexOf(row), up=event.key==='ArrowUp', other=items[at+(up?-1:1)];
  if(!other)return;
+ const box=list.closest('#goal-priority'), focus={project:box.dataset.project,id:row.dataset.priorityItem};
  list.insertBefore(up?row:other,up?other:row);
+ priorityFocus(box,focus);
  priorityDropped({entry:row,list},true);
 });
 function toggleGoalGroup(id) {

@@ -271,12 +271,17 @@ console.log('PASS unchanged hints; plain progress header; running-group chip tog
  const posts=[],replies=[],failures=[];
  globalThis.fetch=async(path,options)=>{posts.push({path,body:JSON.parse(options.body)});return new Promise((resolve,reject)=>{replies.push(resolve);failures.push(reject);});};
  const order=()=>all('#goal-priority [data-priority-item]').map(row=>row.dataset.priorityItem);
- const key=async(id,direction)=>{dispatch('keydown',{target:$(`[data-priority-item="${id}"] span`),altKey:true,key:direction});await flush();};
- const accept=async()=>{
+ const keyAtFocus=async(direction)=>{
+  const id=document.activeElement.closest('[data-priority-goal]').dataset.priorityItem;
+  dispatch('keydown',{target:document.activeElement,altKey:true,key:direction});await flush();
+  assert.equal(document.activeElement.closest('[data-priority-goal]')?.dataset.priorityItem,id,'Alt move lost the focused Goal');
+ };
+ const key=async(id,direction)=>{$(`[data-priority-item="${id}"]`).focus();await keyAtFocus(direction);};
+ const accept=async(pushFirst=true)=>{
   const body=posts.at(-1).body;
   for(const g of goals)g.priority=Math.max(0,body.goals.indexOf(g.id)+1);
-  const generation=++executionControls.A.generation;await push();
-  replies.at(-1)({ok:true,status:200,json:async()=>({project:'A',accepted:true,generation,control:executionControls.A})});await flush();
+  const generation=++executionControls.A.generation;if(pushFirst)await push();
+  replies.at(-1)({ok:true,status:200,json:async()=>({project:'A',accepted:true,generation,control:{...executionControls.A}})});await flush();
  };
  await move('/tasks?project=A&view=goals');
  assert.deepEqual(order(),['h','g','','z']);
@@ -290,12 +295,20 @@ console.log('PASS unchanged hints; plain progress header; running-group chip tog
  dispatch('pointerup',{...pointer,target:dragged,clientY:104});await flush();
  assert.deepEqual(posts[0],{path:'/execution/priority?project=A',body:{project:'A',goals:['g','h'],expected_generation:2000}});
  assert.equal($('#goal-priority fieldset').getAttribute('aria-busy'),'true');
- assert.ok($('#goal-priority fieldset').hasAttribute('disabled'));
+ assert.ok($('#goal-priority fieldset').hasAttribute('disabled'));assert.match($('#goal-priority').textContent,/우선순위 저장 중/);
  await key('g','ArrowDown');assert.equal(posts.length,1,'a busy priority list sent twice');
  await push();assert.equal($('#goal-priority fieldset').getAttribute('aria-busy'),'true');assert.deepEqual(order(),['g','h','','z']);
  await move('/tasks?project=B&view=goals');assert.equal($('#goal-priority fieldset'),null);
  await move('/tasks?project=A&view=goals');assert.equal($('#goal-priority fieldset').getAttribute('aria-busy'),'true');
- await accept();assert.deepEqual(order(),['g','h','','z']);assert.equal($('#goal-priority fieldset').getAttribute('aria-busy'),'false');
+ await accept(false);assert.deepEqual(order(),['g','h','','z'],'an acknowledgement before SSE reverted the saved order');assert.equal($('#goal-priority fieldset').getAttribute('aria-busy'),'false');
+ run('goalBoard();');assert.deepEqual(order(),['g','h','','z'],'a redraw lost the acknowledged order before SSE');
+ $('[data-priority-item="z"] .order-handle').focus();await keyAtFocus('ArrowUp');
+ assert.deepEqual(posts.at(-1).body.goals,['g','h','z'],'the next edit overwrote the acknowledged reorder');assert.equal(posts.at(-1).body.expected_generation,2001);
+ await accept(false);assert.equal(document.activeElement.closest('[data-priority-goal]')?.dataset.priorityItem,'z');
+ await keyAtFocus('ArrowUp');assert.deepEqual(posts.at(-1).body.goals,['g','z','h']);await accept(false);
+ await keyAtFocus('ArrowDown');assert.deepEqual(posts.at(-1).body.goals,['g','h','z']);await accept(false);
+ await keyAtFocus('ArrowDown');assert.deepEqual(posts.at(-1).body.goals,['g','h']);await accept();
+ assert.deepEqual(order(),['g','h','','z']);assert.equal(document.activeElement.closest('[data-priority-goal]')?.dataset.priorityItem,'z');
  await key('h','ArrowDown');assert.deepEqual(posts.at(-1).body.goals,['g']);await accept();
  await key('g','ArrowDown');assert.deepEqual(posts.at(-1).body.goals,[]);await accept();
  assert.match($('#goal-priority').textContent,/비어 있으면 전체 최단 순서/);assert.deepEqual(order(),['','z','g','h']);

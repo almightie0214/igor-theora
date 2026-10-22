@@ -102,7 +102,8 @@ export function goalPriority(items,busy=false,error='',available=true) {
  const disabled=busy||!available;
  const rows=items.map(g=>g?`<div role="listitem" data-priority-item="${esc(g.id)}" data-priority-goal tabindex="${disabled?-1:0}" aria-label="${esc(goalLabel(g,true))} · Alt+↑/↓로 순서 이동">${orderHandle()}<span data-user>${esc(goalLabel(g,true))}</span></div>`:'<div role="listitem" data-priority-item="" data-priority-divider>이 위의 Goal을 먼저 처리합니다</div>').join('');
  const empty=items[0]===null?'<p class="muted">Goal을 여기로 끌어 놓으면 먼저 처리합니다 · 비어 있으면 전체 최단 순서</p>':'';
- return `<fieldset class="goal-priority" ${disabled?'disabled':''} aria-busy="${busy}"><legend>우선순위</legend>${empty}<div class="priority-list" role="list">${rows}</div>${error?`<p class="error-text" role="alert">${esc(error)}</p>`:''}</fieldset>`;
+ const note=busy?'우선순위 저장 중…':!available?'실행 제어 불가':'';
+ return `<fieldset class="goal-priority" ${disabled?'disabled':''} aria-busy="${busy}"><legend>우선순위</legend>${empty}<div class="priority-list" role="list">${rows}</div>${note?`<p class="muted" role="status">${note}</p>`:''}${error?`<p class="error-text" role="alert">${esc(error)}</p>`:''}</fieldset>`;
 }
 function goalWaitChips(waits,goals,dep='선행 G-',touches='파일 대기 G-') {
  return (waits||[]).map(w=>{const g=goals.find(g=>g.id===w.goal);return `<span class="chip goal-wait" title="${esc(g?goalLabel(g,true):`G-${w.seq}`)}">${esc(w.kind==='dep'?dep:touches)}${esc(w.seq)}</span>`;}).join('');
