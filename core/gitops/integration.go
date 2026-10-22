@@ -29,8 +29,7 @@ func (r *Repo) ancestor(ctx context.Context, old, next string) (bool, error) {
 	return err == nil, err
 }
 
-// Merge leaves the integration branch unchanged. The engine gates the returned
-// merge tree before publishing it.
+// The engine must gate the merge tree before publishing it to the integration branch.
 func (r *Repo) Merge(ctx context.Context, integrationPath, head, candidate string) (string, error) {
 	path, err := r.treePath(integrationPath)
 	if err != nil {
@@ -75,8 +74,6 @@ func (r *Repo) abortMerge(ctx context.Context, path string, cause error) error {
 	return &ErrMergeConflict{Files: strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00")}
 }
 
-// BranchHead returns the commit of refs/heads/branch. The bool is false when
-// that ref does not exist.
 func (r *Repo) BranchHead(ctx context.Context, branch string) (string, bool, error) {
 	if err := r.checkRef(ctx, branch); err != nil {
 		return "", false, err
@@ -96,8 +93,6 @@ func (r *Repo) BranchHead(ctx context.Context, branch string) (string, bool, err
 	return id, true, nil
 }
 
-// AdvanceBranch only advances a checked-out branch, using ff-only after
-// comparing HEAD with expectedOld. Unchecked-out user refs are never written.
 var ErrBranchNotCheckedOut = errors.New("branch not checked out")
 
 func (r *Repo) AdvanceBranch(ctx context.Context, branch, commit, expectedOld string) (CommandResult, error) {
@@ -166,7 +161,6 @@ func (r *Repo) mergeForward(ctx context.Context, path, commit, expectedOld strin
 	return r.commandIn(ctx, path, "merge", "--ff-only", commit)
 }
 
-// CasRef publishes only to the engine's namespace; never dereference a symref.
 func (r *Repo) CasRef(ctx context.Context, ref, commit, expectedOld string) (CommandResult, error) {
 	if err := r.checkTheoraRef(ctx, ref); err != nil {
 		return refusedCommand(err)
@@ -193,7 +187,6 @@ func (r *Repo) checkTheoraRef(ctx context.Context, ref string) error {
 
 var ErrSymbolicTheoraRef = errors.New("symbolic theora ref")
 
-// RefHead returns an empty head for an absent ref, and rejects symbolic refs.
 func (r *Repo) RefHead(ctx context.Context, ref string) (string, error) {
 	if err := r.checkTheoraRef(ctx, ref); err != nil {
 		return "", err

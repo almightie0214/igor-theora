@@ -704,14 +704,11 @@ func duplicateCases() []struct {
 			"a_test.go": named, "vendor/c.go": named, "testdata/d.go": named, "node_modules/e.go": named, ".hidden/f.go": named,
 		}, nil, ""},
 		{"line directive", map[string]string{"a.go": named,
-			// The directive replaces the blank line, so the function stays at
-			// physical line 3 while its adjusted positions jump to line 100.
+			// Replacing the blank line keeps the physical declaration at line 3.
 			"b.go": strings.Replace(other, "package p\n\n", "package p\n//line generated.go:100\n", 1)},
 			[]Duplicate{{Lines: 6, Functions: []string{"a.go:3 one", "b.go:3 two"}}}, ""},
 		{"line directive length", map[string]string{"a.go": named,
-			// The directive resets the adjusted line numbering to 1 inside the
-			// body, so an adjusted closing brace would be far below the opening
-			// one and hide this physically seven-line body.
+			// Adjusted brace positions would hide this physically seven-line body.
 			"b.go": strings.Replace(other, "\ttotal := target.Len\n", "//line generated.go:1\n\ttotal := target.Len\n", 1)},
 			[]Duplicate{{Lines: 6, Functions: []string{"a.go:3 one", "b.go:3 two"}}}, ""},
 		{"order", map[string]string{
@@ -726,9 +723,6 @@ func duplicateCases() []struct {
 	}
 }
 
-// duplicateBody writes a function whose normalized body depends only on the
-// statements it holds; names, selector names, literal values and comment lines
-// do not change it.
 func duplicateBody(name, selector, value string, notes int) string {
 	return "package p\n\nfunc " + name + "(target Target) int {\n" +
 		"\ttotal := target.Len\n" +
@@ -739,8 +733,6 @@ func duplicateBody(name, selector, value string, notes int) string {
 		"}\n"
 }
 
-// renamedBody is duplicateBody with every identifier name inside the body
-// changed, so only name normalization can keep the two shapes equal.
 func renamedBody(name, value string) string {
 	local, call := name+"Target", name+"Total"
 	return "package p\n\nfunc " + name + "(" + local + " Target) int {\n" +

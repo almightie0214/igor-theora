@@ -1,4 +1,3 @@
-// Package graph defines pure goal validation and task lifecycle decisions.
 package graph
 
 import "strings"
@@ -21,20 +20,18 @@ type Task struct {
 	Attempt                     int
 	BlockedReason, MergedCommit string
 	Touches                     []string
-	Brief                       string // Validated JSON; empty means no brief.
+	Brief                       string
 	BriefSet                    bool
 	Allowed                     []string
 	AllowedSet                  bool
 	Seq                         int
-	Compare                     string // JSON source text; empty for ordinary Tasks.
+	Compare                     string
 }
 
-// Edge points from a prerequisite to its dependent task.
 type Edge struct {
 	GoalID, FromGoal, From, To string
 }
 
-// SourceGoal interprets an omitted source as a dependency within the same Goal.
 func (e Edge) SourceGoal() string {
 	if e.FromGoal == "" {
 		return e.GoalID

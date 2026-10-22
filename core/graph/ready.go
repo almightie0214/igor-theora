@@ -9,8 +9,6 @@ import (
 	"strings"
 )
 
-// Ready expects a validated graph. Each dependency waits only for its source
-// Task to be done, including across Goals. Returned slices do not alias input.
 func Ready(tasks []Task, edges []Edge) []TaskRef {
 	states := make(map[taskKey]Status, len(tasks))
 	seqs := make(map[taskKey]int, len(tasks))
@@ -63,8 +61,7 @@ func taskRef(task Task) TaskRef {
 	return r
 }
 
-// Startable greedily selects a mutually non-overlapping subset in input order.
-// Slot limits belong to the caller; running contains only active tasks.
+// Slot limits belong to the caller.
 func Startable(ready []TaskRef, running []Task, shared []string) []TaskRef {
 	active := make([]TaskRef, 0, len(running)+len(ready))
 	for _, task := range running {
@@ -82,7 +79,6 @@ func Startable(ready []TaskRef, running []Task, shared []string) []TaskRef {
 	return result
 }
 
-// TouchWaits reports actual touch blockers in active order, without selecting tasks.
 func TouchWaits(waiting, active []TaskRef, shared []string) map[string][]string {
 	waits := map[string][]string{}
 	for _, task := range waiting {
@@ -111,9 +107,8 @@ func blockedBy(task TaskRef, active []TaskRef, shared []string) bool {
 	return false
 }
 
-// TouchesBlock is the scheduler's path exclusion rule, including shared paths.
 func TouchesBlock(a, b []string, shared []string) bool {
-	// Only stored empty declarations are exclusive with every task.
+	// Filtering shared paths must not turn a nonempty declaration into a global lock.
 	if len(a) == 0 || len(b) == 0 {
 		return true
 	}

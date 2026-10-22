@@ -14,7 +14,6 @@ import (
 	"unicode/utf8"
 )
 
-// SpecError identifies a broken rule and its JSON path (or graph location).
 type SpecError struct {
 	Rule, Path string
 	Detail     string
@@ -24,8 +23,7 @@ func (e *SpecError) Error() string {
 	return fmt.Sprintf("%s at %s: %s", e.Rule, e.Path, e.Detail)
 }
 
-// SuggestTouches annotates a refusal without changing the submitted graph.
-// files must come from the repository head, not the working directory.
+// Use repository-head files so suggestions do not depend on local working changes.
 func SuggestTouches(err error, data []byte, files []string) error {
 	var invalid *SpecError
 	if !errors.As(err, &invalid) || invalid.Rule != "touches_required" {
@@ -364,7 +362,6 @@ func validateAllowed(allowed, touches []string, path string) error {
 	return nil
 }
 
-// CoversPath checks containment, using the same normalization as TouchesOverlap.
 func CoversPath(prefixes []string, value string) bool {
 	for _, prefix := range prefixes {
 		if strings.HasPrefix(normalizedPrefix(value), normalizedPrefix(prefix)) {

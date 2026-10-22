@@ -22,7 +22,6 @@ const (
 	nestingDepthHardLimit         = 4
 )
 
-// MetricKey identifies one structural measurement.
 type MetricKey string
 
 const (
@@ -32,7 +31,6 @@ const (
 	MetricFunctionNestingDepth         MetricKey = "function.nesting_depth"
 )
 
-// Severity determines whether a metric finding blocks integration.
 type Severity string
 
 const (
@@ -40,8 +38,6 @@ const (
 	SeverityHard Severity = "hard"
 )
 
-// FunctionMetric contains structural measurements for one named function,
-// method, or function literal.
 type FunctionMetric struct {
 	Identity             string
 	Position             Position
@@ -51,7 +47,6 @@ type FunctionMetric struct {
 	Literal              bool
 }
 
-// FileMetric contains file and function measurements for one parsed source.
 type FileMetric struct {
 	Path         string
 	Position     Position
@@ -60,7 +55,6 @@ type FileMetric struct {
 	Functions    []FunctionMetric
 }
 
-// MetricFinding records a threshold crossing without hiding the measurement.
 type MetricFinding struct {
 	Path               string
 	Position           Position
@@ -75,15 +69,11 @@ type MetricFinding struct {
 	ExceptionReference string
 }
 
-// MetricResult is the typed output of structural metric analysis. Parse
-// failures remain on ParsedSource and do not prevent analysis of other files.
 type MetricResult struct {
 	Files    []FileMetric
 	Findings []MetricFinding
 }
 
-// AnalyzeMetrics measures structural metrics for every successfully parsed
-// source in input order.
 func AnalyzeMetrics(sources []ParsedSource) MetricResult {
 	var result MetricResult
 	for _, source := range sources {

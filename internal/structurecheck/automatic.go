@@ -8,8 +8,6 @@ import (
 	"unicode/utf8"
 )
 
-// ExceptionKind identifies why source is outside the ordinary metric policy or
-// why a specific measured finding has an approved manual exception.
 type ExceptionKind string
 
 const (
@@ -20,8 +18,6 @@ const (
 	ExceptionProduction ExceptionKind = "production"
 )
 
-// ExceptionRecord is an auditable automatic classification or one applied
-// manual metric exception. Manual records retain the original observed value.
 type ExceptionStatus string
 
 const (
