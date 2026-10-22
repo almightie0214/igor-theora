@@ -120,7 +120,7 @@ func casePortalLoginSaved(t *testing.T) {
 			c.now = func() time.Time { return time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC) }
 			c.readCookies = portalCookieFixture
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/api/organization" || r.Header.Get("Cookie") != "hive-portal-production=portal-secret; parent=parent-value" || r.Header.Get("Authorization") != "" {
+				if r.URL.Path != "/api/organization" || r.Header.Get("Cookie") != "hive-portal-production=portal-secret; host-only=host-value; parent=parent-value" || r.Header.Get("Authorization") != "" {
 					t.Error("wrong organization request", r.URL, r.Header)
 				}
 				w.Header().Add("Set-Cookie", "hive-portal-production=rotated-value; Path=/; Max-Age=604800")
@@ -157,11 +157,14 @@ func casePortalLoginSaved(t *testing.T) {
 
 func portalCookieFixture(context.Context, string) ([]cdpCookie, error) {
 	return []cdpCookie{
-		{Name: "hive-portal-production", Value: "portal-secret", Domain: "portal-customer-api.thehive.ai", Path: "/", Expires: -1},
+		{Name: "hive-portal-production", Value: "portal-secret", Domain: ".portal-customer-api.thehive.ai", Path: "/", Expires: -1},
+		{Name: "host-only", Value: "host-value", Domain: "portal-customer-api.thehive.ai", Path: "/", Expires: -1},
 		{Name: "parent", Value: "parent-value", Domain: ".thehive.ai", Path: "/", Expires: -1},
 		{Name: "expired", Value: "expired-value", Domain: ".thehive.ai", Path: "/", Expires: 1},
 		{Name: "other-path", Value: "path-value", Domain: ".thehive.ai", Path: "/outside", Expires: -1},
 		{Name: "foreign", Value: "foreign-value", Domain: "not-thehive.ai", Path: "/", Expires: -1},
+		{Name: "host-parent", Value: "not-for-subdomains", Domain: "thehive.ai", Path: "/", Expires: -1},
+		{Name: "partial-label", Value: "not-a-parent", Domain: ".hive.ai", Path: "/", Expires: -1},
 	}, nil
 }
 
@@ -188,7 +191,7 @@ func checkPortalSaved(t *testing.T, h http.Handler, session string, now time.Tim
 	if err := json.Unmarshal([]byte(readFileString(t, session)), &portal); err != nil {
 		t.Fatal(err)
 	}
-	if portal.Org != "77" || len(portal.Cookies) != 4 || portal.Cookies[0].Value != "rotated-value" || !portal.Cookies[0].Expires.Equal(now.Add(7*24*time.Hour)) {
+	if portal.Org != "77" || len(portal.Cookies) != 5 || portal.Cookies[0].Value != "rotated-value" || portal.Cookies[1].Name != "host-only" || portal.Cookies[1].Value != "host-value" || !portal.Cookies[0].Expires.Equal(now.Add(7*24*time.Hour)) {
 		t.Fatal("wrong saved session")
 	}
 	assertPrivateFile(t, session)

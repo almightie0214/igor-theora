@@ -143,7 +143,9 @@ func portalCookies(cookies []cdpCookie) []codex.PortalCookie {
 	const host = "portal-customer-api.thehive.ai"
 	for _, cookie := range cookies {
 		domain := strings.ToLower(cookie.Domain)
-		matches := domain == host || strings.HasPrefix(domain, ".") && strings.HasSuffix(host, domain)
+		domainCookie := strings.HasPrefix(domain, ".")
+		domain = strings.TrimPrefix(domain, ".")
+		matches := domain == host || domainCookie && strings.HasSuffix(host, "."+domain)
 		if !matches {
 			continue
 		}
