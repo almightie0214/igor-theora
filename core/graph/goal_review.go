@@ -8,7 +8,6 @@ import (
 
 const reviewTouchLimit = 50
 
-// WithGoalReview appends the final whole-Goal review without changing inputs.
 func WithGoalReview(tasks []Task, edges []Edge) ([]Task, []Edge) {
 	if len(tasks) < 2 || strings.HasPrefix(tasks[0].GoalID, "theora-") {
 		return tasks, edges
@@ -29,7 +28,6 @@ func WithGoalReview(tasks []Task, edges []Edge) ([]Task, []Edge) {
 	return out, links
 }
 
-// GoalReviewPaths computes the whole-Goal scope from its non-review Tasks.
 func GoalReviewPaths(tasks []Task) (touches, allowed []string) {
 	prose := false
 	for _, task := range tasks {
@@ -47,9 +45,7 @@ func GoalReviewPaths(tasks []Task) (touches, allowed []string) {
 	return touches, allowed
 }
 
-// ReviewTouches narrows the whole-Goal review to the files the review saw.
-// Prefix-shortening a file list can leave the declared allowed paths, so an
-// oversized or empty result keeps the registered union by returning nothing.
+// Prefix-shortening can escape allowed paths; nil lets the caller keep the registered union.
 func ReviewTouches(files, allowed []string) []string {
 	set := map[string]bool{}
 	for _, file := range files {

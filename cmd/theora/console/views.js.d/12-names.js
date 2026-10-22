@@ -9,7 +9,6 @@ export const stageName=value=>stageNames[value]||value;
 export const executionName=value=>executionNames[value]||value;
 export const progress=(total,done)=>`전체 ${total} / 완료 ${done}`;
 export const processText=(attempt,round)=>`시도 ${attempt??'—'} · 검토 ${round??0}회차`;
-// Translate only the generated prefix; gate commands/paths after it stay verbatim.
 export function runHeading(header) {
  return String(header||'').replace(/^(run \d+ )(.+)\/a(\d+)\/(\w+)(?:-r(\d+))? \[(\w+)\]/,(_,prefix,path,attempt,stage,round,status)=>prefix+path+' · '+stageName(stage)+' · '+processText(attempt,round)+' ['+statusName(status)+']').replace(/^(병합 tree gate · run \d+ )\[(\w+)\]/,(_,prefix,status)=>prefix+'['+statusName(status)+']');
 }

@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// checkInitializationCloneWithCommit clones a bare repository that has a
-// commit: the default branch arrives with its upstream configured.
 func checkInitializationCloneWithCommit(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -37,8 +35,6 @@ func checkInitializationCloneWithCommit(t *testing.T) {
 	}
 }
 
-// checkInitializationCloneEmptyRemote clones a bare repository with no commit
-// and publishes a first commit: the remote branch and its upstream then exist.
 func checkInitializationCloneEmptyRemote(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -55,8 +51,6 @@ func checkInitializationCloneEmptyRemote(t *testing.T) {
 	if len(failures) != 0 {
 		t.Fatal(failures)
 	}
-	// An empty remote reports an empty tracking ref and a configured remote,
-	// which the add procedure treats as the same state as an unborn branch.
 	if got, err := opened.TrackingHead(ctx, "origin", "main"); err != nil || got != "" {
 		t.Fatalf("empty remote tracking head %q %v", got, err)
 	}
@@ -75,8 +69,6 @@ func checkInitializationCloneEmptyRemote(t *testing.T) {
 	}
 }
 
-// publishFirstCommit makes and publishes the first commit of a cloned empty
-// remote, the way the add procedure does for an unborn branch.
 func publishFirstCommit(t *testing.T, ctx context.Context, opened *Repo, target string) string {
 	put(t, target, ".gitignore", ".theora/\n")
 	index := filepath.Join(t.TempDir(), "index")
@@ -99,8 +91,6 @@ func publishFirstCommit(t *testing.T, ctx context.Context, opened *Repo, target 
 	return commit
 }
 
-// checkInitializationCloneAbsentRepository reports an address that names no
-// repository by its cause name, without repeating the address.
 func checkInitializationCloneAbsentRepository(t *testing.T) {
 	t.Parallel()
 	address := filepath.Join(t.TempDir(), "absent.git")
@@ -123,8 +113,6 @@ func checkInitializationCloneAbsentRepository(t *testing.T) {
 	}
 }
 
-// cloneRemote builds a bare repository serving as the address of a clone, with
-// one commit on main when committed is true.
 func cloneRemote(t *testing.T, committed bool) (string, string) {
 	source := t.TempDir()
 	gitTest(t, source, "init", "-b", "main")

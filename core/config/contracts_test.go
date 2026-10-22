@@ -339,7 +339,6 @@ func checkConfigHarnessContractValues(t *testing.T) {
 	}
 }
 
-// The compiled source path names a checkout only while that directory exists.
 func checkConfigDefaultPathsRequireCheckout(t *testing.T) {
 	root := t.TempDir()
 	source := filepath.Join(root, "core", "config", "config.go")
@@ -577,7 +576,6 @@ func checkSaveCacheKeepsOtherKeys(t *testing.T) {
 	if err != nil || string(prior) != string(original) {
 		t.Fatalf("non-atomic replacement: %s %v", prior, err)
 	}
-	// A second save replaces only the chosen value and rebuilds no other key.
 	if err := SaveCache(path, "1h"); err != nil {
 		t.Fatal(err)
 	}

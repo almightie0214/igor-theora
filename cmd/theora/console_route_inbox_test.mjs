@@ -23,7 +23,6 @@ async function checkInbox() {
  const dismiss=buttons()[0];assert.equal(dismiss.getAttribute('aria-label'),'알림 지우기');dismiss.focus();dismiss.click();
  assert.deepEqual(keys(),['decision-key','retro-key']);assert.equal($('inbox-count').textContent,'2');assert.equal(focused(),'decision-key');
  assert.equal($('inbox').hidden,false);assert.equal(requests.length,before+1);
- // Force a same-snapshot SSE paint while the request is still waiting.
  await eventStream.handlers.rows({data:JSON.stringify({project:'A',inbox:snapshot.inbox})});await flush();
  assert.deepEqual(keys(),['decision-key','retro-key']);assert.equal(focused(),'decision-key');
  apiOverrides.set('/inbox/dismiss',new Promise((_resolve,no)=>reject=no));
@@ -47,7 +46,6 @@ async function checkInbox() {
  buttons()[1].focus();buttons()[1].click();assert.equal(focused(),'run-key');
  buttons()[0].click();assert.equal(document.activeElement,$('bell'));await flush();
  console.log('PASS inbox dismiss: immediate rows/counts before replies, independent writes, same-snapshot SSE focus, failure rollback/toast, visible-only all, next/previous/bell focus and hidden-key cleanup without refresh');
- // Link filtering and escaping on exactly the inbox URL output path.
  for(const url of ['https://example.invalid/?q=" onclick="bad','http://example.invalid/','javascript:alert(1)','data:text/html,bad']) {
   snapshot.inbox=[{key:'url',kind:'push_failed',title:hostile,text:hostile,url}];await push();
   const link=document.querySelector('#inbox a');assert.equal(!!link,/^https?:/.test(url));

@@ -10,7 +10,6 @@ import (
 	"strings"
 )
 
-// RemoteHead reads refs/remotes/<remote>/<branch> after a fetch.
 func (r *Repo) RemoteHead(ctx context.Context, remote, branch string) (string, error) {
 	if remote == "" || strings.HasPrefix(remote, "-") || strings.ContainsAny(remote, " \t") {
 		return "", errors.New("remote name")
@@ -36,7 +35,6 @@ func designGoalID(goal string) error {
 	return nil
 }
 
-// PrepareGoalDesign builds an unpublished initial head from the selected commit.
 func (r *Repo) PrepareGoalDesign(ctx context.Context, start string) (string, error) {
 	if err := commitID(start); err != nil {
 		return "", err
@@ -56,7 +54,6 @@ func (r *Repo) PrepareGoalDesign(ctx context.Context, start string) (string, err
 	return path, err
 }
 
-// CommitGoalDesign writes docs/design/<goal>.md in the integration worktree and commits it.
 func (r *Repo) CommitGoalDesign(ctx context.Context, worktree, goal, body string) (string, error) {
 	if err := designGoalID(goal); err != nil {
 		return "", err
@@ -98,8 +95,7 @@ func (r *Repo) commitDesignFile(ctx context.Context, path, goal, rel, hash strin
 	return strings.TrimSpace(string(out)), err
 }
 
-// LatestDesignHash reads only the most recent exact Design subject. A Task's
-// subsequent file edit does not erase publication identity.
+// File edits must not erase the design's publication identity.
 func (r *Repo) LatestDesignHash(ctx context.Context, goal, head string) (string, error) {
 	if err := designGoalID(goal); err != nil {
 		return "", err
@@ -126,8 +122,7 @@ func (r *Repo) LatestDesignHash(ctx context.Context, goal, head string) (string,
 	return "", nil
 }
 
-// Root confines operations even if a path changes after inspection. Replacing
-// the file also avoids truncating an existing hard link or a swapped symlink.
+// Root prevents path-swap escapes; replacement avoids truncating hard-linked files.
 func writeGoalDesign(path, rel, body string) error {
 	root, err := os.OpenRoot(path)
 	if err != nil {

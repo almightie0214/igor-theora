@@ -23,7 +23,6 @@ document.addEventListener('click',event=>{
  if(quota?.open && !event.target.closest('#quota-card,#bottom-quota'))quota.open=false;
 });
 const phoneWidth=window.matchMedia('(width < 689px)');
-// The phone shell keeps its bottom nav in the column; an editable focus folds it into the header menu (§18.4).
 function editableField(node) {
  const field=node?.closest?.('input,textarea,[contenteditable]');
  if(!field)return false;
@@ -39,19 +38,16 @@ function navFold(open) {
  if(open){$('toolbar-menu').append(nav);$('toolbar-more').hidden=false;return;}
  const borrowed=$('toolbar-menu').contains(document.activeElement)||document.activeElement===$('toolbar-more');
  $('workspace').append(nav);$('toolbar-more').hidden=!toolbarMoved.size;
- // The restored nav link takes the focus its borrowed header menu held.
  if(borrowed)nav.querySelector('a[href="/'+(screen||'tasks')+'"]')?.focus();
 }
 function phoneNav() {
  const card=$('quota-card');
  if(phoneWidth.matches)$('phone-quota').append(card);else document.querySelector('.side-bottom').append(card);
- // A width change re-decides the fold from the focus that is still held.
  state.editFocus=phoneWidth.matches && editableField(document.activeElement);
  navFold(state.editFocus || $('toolbar-menu').matches(':popover-open'));
  scheduleToolbar();
 }
 phoneWidth.addEventListener('change',phoneNav);
-// An editable focus folds the bottom nav; the fold outlasts it only while the header menu stays open.
 document.addEventListener('focusin',event=>{
  if(!phoneWidth.matches)return;
  state.editFocus=editableField(event.target);
@@ -60,10 +56,8 @@ document.addEventListener('focusin',event=>{
 document.addEventListener('focusout',event=>{
  if(!phoneWidth.matches)return;
  const next=event.relatedTarget;
- // A press on the header trigger is consumed by the very next focus ending.
  const hold=state.navHold;state.navHold=false;
  state.editFocus=editableField(next);
- // Pressing the header trigger or using the open menu belongs to the fold, so it keeps it.
  if(hold || state.editFocus || next===$('toolbar-more') || $('toolbar-menu').matches(':popover-open'))return;
  navFold(false);
 });
@@ -74,7 +68,6 @@ $('bottom-quota').onclick=()=>{const details=$('quota-card').querySelector('deta
 document.querySelectorAll('#bottom-tabs,#bottom-menu').forEach(menu=>menu.addEventListener('click',event=>{
  if(!event.target.closest('a'))return;
  if($('bottom-menu').matches(':popover-open'))$('bottom-menu').hidePopover();
- // A folded nav link ends the fold and closes the header menu it borrowed (§18.4).
  if(!state.navFolded)return;
  state.editFocus=false;$('toolbar-menu').hidePopover();navFold(false);
 }));
@@ -121,7 +114,6 @@ function fitToolbar() {
   bar.classList.add('search-folded');$('search-toggle').hidden=false;
   if($('search').matches(':focus')){bar.classList.add('search-open');$('search-toggle').setAttribute('aria-expanded','true');}
  }
- // Very small windows keep all selectors reachable in the same menu.
  for(const node of [tools,$('project-filter'),$('theme')])if(overflowing())foldTool(node);
 }
 function scheduleToolbar() {

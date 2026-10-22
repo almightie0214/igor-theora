@@ -82,7 +82,6 @@ async function screenBase(message) {
  if(!state.snapshot)return;
  closeToast('ui');
  if(changed)paintPush();else syncPolling();
- // Only entering the route may open details. Later bases fill gaps after its cursor.
  if(!state.baseDrawn){state.baseDrawn=true;
   try {
    const results=await Promise.allSettled([get('/api/projects'),get('/api/quotas')]),failed=results.find(result=>result.status==='rejected');

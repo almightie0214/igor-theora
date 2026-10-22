@@ -44,14 +44,11 @@ function applyRoute(firstSend=null) {
  const picked=screenByName(screen);
  if(screen!=='tasks' || state.boardView!=='graph'){state.graphPick=null;state.graphCache.clear();}
  picked?.enter?.(previous, query);
- // The continuity table reads the store when its tab opens, not on every repaint (§18.9).
  if(route!=='/settings/execution'){state.cacheLoaded=null;state.cacheReport=null;}
- // A panel belongs to the project list; another screen releases its entry and opener.
  if(screen!=='projects'){projectEntry=false;projectOpener=null;}
  const closing=state.selected?{element:detailOpener,task:state.selected,home:detailHome,goal:detailGoal}:null;
  if(!routeTask || state.selected!==[state.source||currentProject(),routeTask].filter(Boolean).join('/')){
   clearTaskDetail(false);
-  // Only the list this detail covered gets its opener back, not an unrelated one.
   if(closing && !routeTask && ['tasks','done'].includes(screen) && closing.home===location.href)detailReturn=closing;
  }
  $('title').textContent=picked?.title??'';document.body.dataset.screen=screen;
@@ -98,7 +95,6 @@ window.addEventListener('message',event=>{
  if(frame)frame.style.height=Math.min(height,800)+'px';
 });
 window.addEventListener('popstate',async()=>{
- // The panel entry is its own step, so going back from it returns to the list it covered.
  const leavingProject=projectEntry;
  if(leavingProject){projectEntry=false;state.projectOpen=false;}
  address();

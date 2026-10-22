@@ -11,17 +11,14 @@ type Judge struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
 	URL      string `json:"url,omitempty"`
-	// USDPerMillionInput is nil when omitted; an explicit 0 prices a free server.
+	// A pointer distinguishes the default price from an explicitly free server.
 	USDPerMillionInput *float64 `json:"usd_per_million_input,omitempty"`
-	// MonthlyUSDCap 0 or omitted means no cap.
-	MonthlyUSDCap float64 `json:"monthly_usd_cap,omitempty"`
+	MonthlyUSDCap      float64  `json:"monthly_usd_cap,omitempty"`
 }
 
-// DefaultJudgeUSDPerMillionInput is the 2026-10 published Jev input price.
 const DefaultJudgeUSDPerMillionInput = 0.042
 
-// Cost estimates judge spend from input tokens only; output is free. A nil
-// judge uses the default price so recorded usage stays priced after opt-out.
+// Output is free; keep recorded usage priced even after the judge is disabled.
 func (j *Judge) Cost(inputTokens int64) float64 {
 	price := DefaultJudgeUSDPerMillionInput
 	if j != nil && j.USDPerMillionInput != nil {
@@ -30,7 +27,6 @@ func (j *Judge) Cost(inputTokens int64) float64 {
 	return float64(inputTokens) * price / 1000000
 }
 
-// Capped reports whether a configured monthly cap is reached by this month's input.
 func (j *Judge) Capped(monthInputTokens int64) bool {
 	return j != nil && j.MonthlyUSDCap > 0 && j.Cost(monthInputTokens) >= j.MonthlyUSDCap
 }

@@ -110,7 +110,6 @@ func checkShownModelsSave(t *testing.T) {
 	}
 }
 
-// The configuration file's directory is the only project path source (§11.1).
 func checkProjectPathLocation(t *testing.T) {
 	root := t.TempDir()
 	elsewhere := filepath.Join(t.TempDir(), "elsewhere")
@@ -134,7 +133,6 @@ func checkProjectPathLocation(t *testing.T) {
 		t.Fatalf("writer saved project.path: %s", saved)
 	}
 	loadProjectConfig(t, path, folder)
-	// A copy keeps the old file value, and the new location still wins.
 	moved := filepath.Join(root, "moved")
 	loadProjectConfig(t, writeProjectConfig(t, moved, data), moved)
 }
@@ -318,11 +316,6 @@ func checkSaveRoleInvalidLeavesFile(t *testing.T) {
 	}
 }
 
-// checkSaveRoleValidatesPublishedVersion checks a save validates the version it
-// publishes, not the file it is about to replace. A file naming its own
-// directory as the shared settings keeps its own bytes as the only source, so a
-// role the later Load refuses must be refused here too and leave the file alone
-// (§11.6, §4·§5.1).
 func checkSaveRoleValidatesPublishedVersion(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "theora.json")
@@ -345,7 +338,6 @@ func checkSaveRoleValidatesPublishedVersion(t *testing.T) {
 	if _, err := Load(path); err != nil {
 		t.Fatalf("the file no longer loads: %v", err)
 	}
-	// A valid change over the same file still publishes.
 	valid := []Role{{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}}
 	if _, err := SaveRole(path, "reviewer", before, valid); err != nil {
 		t.Fatal(err)
@@ -355,7 +347,6 @@ func checkSaveRoleValidatesPublishedVersion(t *testing.T) {
 	}
 }
 
-// quoteJSON is a JSON string literal for a path in a hand-written fixture.
 func quoteJSON(t *testing.T, value string) string {
 	data, err := json.Marshal(value)
 	if err != nil {

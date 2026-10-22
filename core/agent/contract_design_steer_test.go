@@ -52,7 +52,7 @@ func TestDesignSteer(t *testing.T) {
 }
 
 func (d *steerDraft) SaveDraft(design string, goal json.RawMessage) (string, error) {
-	d.accept() // The current call finishes; later calls must not start.
+	d.accept() // Accept mid-call to exercise the boundary before the next call.
 	return d.draftRecorder.SaveDraft(design, goal)
 }
 

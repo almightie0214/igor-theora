@@ -82,8 +82,6 @@ type reportError struct {
 	Message   string          `json:"message"`
 }
 
-// RenderJSON renders one deterministic, LF-terminated canonical JSON document.
-// includeFiles controls only the file inventory, not the summary or verdict.
 func RenderJSON(result Result, includeFiles bool) ([]byte, error) {
 	report := newReport(result)
 	if !includeFiles {

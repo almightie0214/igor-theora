@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import {run,flush,move,$,document,body,projects,location,setPartial} from './console_dom_fixture.mjs';
 
-// A project detail opened on the projects screen is what the design link reads.
 await move('/projects');document.querySelectorAll('[data-project]')[1].click();await flush();
-// The chat shell emits the real design.js Goal link; A and B deliberately share g.
 await move('/design');assert.equal(run('state.projectDetail'),'B');
 document.querySelector('[data-design-goal="g"]').click();await flush();
 assert.equal(location.pathname,'/projects');assert.equal(run('state.projectDetail'),'A');

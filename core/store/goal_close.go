@@ -16,8 +16,7 @@ var (
 	ErrGoalHasRunningTask = errors.New("cannot close goal with a running task")
 )
 
-// CloseGoal blocks all remaining tasks in one transaction. Reads and writes
-// share a SQLite snapshot, so a concurrent task start cannot be overwritten.
+// Reads and writes share a SQLite snapshot, so a concurrent task start cannot be overwritten.
 func (s *Store) CloseGoal(ctx context.Context, goal, reason, by string) (count int, err error) {
 	if err := checkBy(by); err != nil {
 		return 0, err

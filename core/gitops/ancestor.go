@@ -6,7 +6,6 @@ import (
 	"os/exec"
 )
 
-// IsAncestor tests commit reachability. Exit 1 means false, not a Git failure.
 func (r *Repo) IsAncestor(ctx context.Context, candidate, head string) (bool, error) {
 	if err := commitID(candidate); err != nil {
 		return false, err

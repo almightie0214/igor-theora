@@ -7,8 +7,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// designStream is owned by one main request; provider callbacks are synchronous.
-// Only presentation notes leave it. It never adds model items or usage.
+// Provider callbacks are synchronous, so one request needs no stream locking.
 type designStream struct {
 	loop             *loop
 	request, attempt int
@@ -108,7 +107,7 @@ func (s *designStream) append(event codex.StreamEvent) error {
 	item := s.items[event.Item]
 	if item == nil {
 		if kind == "reply" && s.reply != nil {
-			return nil // only the first terminal candidate in this attempt
+			return nil
 		}
 		item = &designStreamItem{index: event.Item, part: event.Part, kind: kind}
 		s.items[event.Item] = item
@@ -163,7 +162,7 @@ func (item *designStreamItem) preview(event codex.StreamEvent) (string, bool, bo
 		return p.text, !p.bad, p.capped
 	}
 	text := item.raw
-	// Do not publish a split UTF-8 rune; retain its bytes until the next fragment.
+	// Provider fragments may split a UTF-8 rune.
 	for len(text) > 0 && !utf8.ValidString(text) && len(item.raw)-len(text) < utf8.UTFMax {
 		text = text[:len(text)-1]
 	}
@@ -211,8 +210,7 @@ func (s *designStream) reset(item *designStreamItem) error {
 	return s.err
 }
 
-// finish ends provisional items, not the reply. Validation and engine storage
-// remain authoritative; a provider terminal event cannot confirm a preview.
+// A provider terminal event cannot confirm a preview; validation and storage remain authoritative.
 func (s *designStream) finish(invalid bool) error {
 	if s == nil {
 		return nil
@@ -235,7 +233,6 @@ func (s *designStream) finish(invalid bool) error {
 	return s.err
 }
 
-// close retains ended commentary at request/run boundaries, unless invalid.
 func (s *designStream) close(invalid bool) error {
 	if s == nil {
 		return nil

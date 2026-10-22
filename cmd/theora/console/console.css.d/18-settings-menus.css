@@ -1,6 +1,6 @@
 .settings-layout{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:calc(var(--view-height,100dvh) - 46px)}
 .settings-nav{border-right:1px solid var(--line);padding:16px 10px;display:flex;flex-direction:column;gap:4px;min-width:0}
-/* Above 900px the menu is always the open column; the disclosure it shares with the narrow layout stays hidden. */
+
 .settings-nav-toggle{display:none}
 .settings-links{display:flex;flex-direction:column;gap:4px;min-width:0}
 .settings-nav a{padding:8px 10px;border-radius:6px}
@@ -12,34 +12,31 @@
 .model-name{height:auto;width:100%;align-items:flex-start;flex-direction:column;border:0;padding:0;white-space:normal;text-align:left;background:transparent}
 .model-name strong{font-size:16px;overflow-wrap:anywhere}
 .model-provider{flex:0 1 auto;min-width:0;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* The Fast cell keeps one 20x20 slot (14 icon) in every row, taken or not, so names start in one column (§5.2). */
+
 .role-table .icon-btn.fast-toggle{width:var(--fast-cell);min-width:var(--fast-cell);height:var(--fast-cell);min-height:var(--fast-cell);padding:0;border:0;background:transparent}
 .role-table .icon-btn.fast-toggle svg{width:14px;height:14px}
 .role-table .icon-btn.fast-toggle[aria-hidden=true]{visibility:hidden}
 .fast-toggle{height:auto;padding:2px 4px;border:0;background:transparent}
 .fast-toggle[aria-pressed=true]{opacity:1;color:var(--accent)}
 .fast-toggle:disabled{opacity:.4}
-/* UI 표준 §5.10 선택 목록 한 벌: 표면 값은 여기 한 번만 정하고 목록과 기본 select의 펼친 목록이 함께 쓴다. */
+
 :root{--menu-surface-bg:var(--bg);--menu-surface-border:0;--menu-surface-corner:var(--r-lg);--menu-surface-lift:var(--shadow-pop);--menu-surface-inset:var(--sp-1);--menu-surface-limit:min(360px,calc(100vh - 16px));--menu-item-height:28px;--menu-field-height:28px;--menu-head-height:24px}
 .model-menu,.column-menu,#design-model-menu{max-height:var(--menu-surface-limit);overflow:auto;padding:var(--menu-surface-inset);background:var(--menu-surface-bg);border:var(--menu-surface-border);border-radius:var(--menu-surface-corner);box-shadow:var(--menu-surface-lift)}
-/* The list scrolls as one region, so its sticky top band — the search field, then the group head — is not
-   visible area. The scroll box reserves that band, and the keyboard's scroll-into-view keeps the active row
-   below it instead of behind it (§5.10). The head sticks right under the field when both are present. */
+/* Sticky search and group heads obscure scroll targets. */
 .model-menu,.column-menu,#design-model-menu{--menu-top-field:0px;--menu-top-head:0px;scroll-padding-top:calc(var(--menu-top-field) + var(--menu-top-head))}
 .model-menu:has(.menu-search),.column-menu:has(.menu-search),#design-model-menu:has(.menu-search){--menu-top-field:calc(var(--menu-field-height) + 4px)}
 .model-menu:has(.menu-head),.column-menu:has(.menu-head),#design-model-menu:has(.menu-head){--menu-top-head:var(--menu-head-height)}
 .model-menu{position:absolute;top:100%;left:0;z-index:20;min-width:260px;max-width:calc(100vw - 16px);margin-top:4px}
-/* A role's model list opens in the top layer as a popover, so the table's scroll box cannot clip it (§5.10). */
+/* The table's scroll box would clip the list outside the top layer (UI 표준 §5.10). */
 .model-menu.role-menu{position:fixed;inset:auto;margin:0}
-/* The sticky field carries the list's own top and bottom gap on its own face, so a row scrolled under
-   it never shows through the 4px above or below the text (§5.10). */
+/* Rows scrolling under the sticky field must not show through its gaps. */
 .menu-search{position:sticky;top:calc(0px - var(--menu-surface-inset));z-index:2;width:100%;min-height:var(--menu-field-height);margin:calc(0px - var(--menu-surface-inset)) 0 4px;padding:var(--menu-surface-inset) 0;background:var(--bg)}
 .menu-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;height:var(--menu-head-height);padding:0 8px;border-radius:var(--r-sm);background:var(--bg-sub);font-size:12px;font-weight:600;color:var(--text-sub)}
 .menu-head>small{margin-left:auto;font-weight:400;color:var(--muted)}
 .menu-search~[role=group] .menu-head,.menu-search~[role=listbox] .menu-head{top:calc(var(--menu-field-height) + var(--menu-surface-inset) + 4px)}
 .model-menu>[role=group]:not(:first-child),#design-model-list>[role=group]:not(:first-child){margin-top:4px}
 .menu-item{display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;min-height:var(--menu-item-height);height:auto;padding:0 8px;border:0;border-radius:var(--r-md);background:transparent;font-size:13px;font-weight:400;color:inherit;text-align:left;white-space:nowrap}
-/* The models table's picked cell is the shared multi-select face (§5.10). */
+
 .model-check{display:flex;align-items:center;position:relative}
 .model-check input{position:absolute;left:0;top:50%;translate:0 -50%;width:16px;height:16px;margin:0;opacity:0}
 .model-check .menu-check{border:1px solid var(--line-strong);background:var(--bg)}
@@ -48,13 +45,13 @@
 .model-check input:focus-visible+.menu-check{outline:2px solid var(--accent-ring);outline-offset:2px}
 .model-check input:disabled+.menu-check{opacity:.4}
 .menu-empty{margin:8px;font-size:12px;color:var(--muted)}
-/* The arrows focus the row's own control, so the active row lights up through :focus-within (§5.10). */
+/* Arrow navigation can focus a control inside the row rather than the row itself. */
 .menu-item:hover,.menu-item:focus,.menu-item:focus-within,.menu-item.active{background:var(--bg-hover)}
 .menu-item[aria-selected=true]{color:var(--accent-text);font-weight:600}
 .menu-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .menu-item>small{color:var(--text-sub);font-variant-numeric:tabular-nums}
 .menu-check{display:inline-flex;flex:none;align-items:center;justify-content:center;width:16px;height:16px;border-radius:var(--r-sm)}
-/* The roles' and compare menus' multi-select rows draw --line-strong, --accent-fill and --on-accent (§5.10). */
+
 [aria-multiselectable=true] .menu-check{border:1px solid var(--line-strong)}
 [aria-multiselectable=true] [aria-selected=true]>.menu-check{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--on-accent)}
 [aria-multiselectable=true] [aria-disabled=true]>.menu-check{opacity:.4}
@@ -62,8 +59,7 @@
 .menu-actions{display:flex;align-items:center;gap:4px;margin-top:4px;border-top:1px solid var(--line);padding-top:4px}
 .menu-actions .menu-item{width:auto;flex:none}
 .menu-actions .menu-danger{margin-left:auto}
-/* 기본 select의 펼친 목록도 같은 표면과 항목을 입는다. base-select를 모르는 브라우저는 기본 모양 그대로다.
-   ::picker(select)는 DOM 조상이 아니므로 항목은 select:open을 거쳐 고른다. 닫힌 버튼은 건드리지 않는다. */
+/* ::picker(select) is not a DOM ancestor; select:open reaches its options without changing the closed button. */
 @supports (appearance: base-select){
 select{appearance:base-select}
 select::picker(select){appearance:base-select;max-height:var(--menu-surface-limit);overflow:auto;padding:var(--menu-surface-inset);background:var(--menu-surface-bg);border:var(--menu-surface-border);border-radius:var(--menu-surface-corner);box-shadow:var(--menu-surface-lift)}
@@ -72,7 +68,7 @@ select:open option:hover,select:open option:focus{background:var(--bg-hover)}
 select:open option:checked{color:var(--accent-text);font-weight:600}
 select:open option::checkmark{position:absolute;left:8px;top:0;bottom:0;margin:auto 0;width:16px;height:16px;font-size:12px;line-height:16px;color:var(--accent-text)}
 }
-/* Press targets stay 44 high on touch: the menu rows, the base-select list and a role's fast cell read one height, and the sticky group head follows the taller search field above it. */
+
 @media (hover: none),(pointer: coarse){:root{--menu-item-height:44px;--menu-field-height:44px;--fast-cell:44px}}
 .effort-control{display:flex;align-items:center;gap:8px;max-width:180px}
 .effort-control output{color:var(--text-sub);font-size:11px;font-weight:500;min-width:44px}

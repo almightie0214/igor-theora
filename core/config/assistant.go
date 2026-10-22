@@ -90,8 +90,7 @@ func validateAssistantRule(rule AssistantRule) error {
 	return nil
 }
 
-// SaveAssistantSettings preserves the latest rules. after runs after publication,
-// under the config write lock; an after error does not roll back the saved settings.
+// Keep the callback under the write lock so publication and its effects cannot interleave.
 func SaveAssistantSettings(path string, name, mode string, folders []string, threshold float64, after func(old, next *Assistant) error) error {
 	return changeAssistant(path, func(old *Assistant) (*Assistant, error) {
 		if old == nil {
@@ -178,7 +177,6 @@ func changeAssistant(path string, change func(*Assistant) (*Assistant, error), a
 	return nil
 }
 
-// ValidateAssistantScope checks the defaults and console chat scope before saving.
 func ValidateAssistantScope(mode string, folders []string) error {
 	if mode != "sandbox" && mode != "unrestricted" {
 		return fmt.Errorf("assistant.mode must be sandbox or unrestricted")

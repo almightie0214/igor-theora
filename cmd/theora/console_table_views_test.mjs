@@ -1,9 +1,8 @@
-// Table behavior through the shipped views and their shared table module (DESIGN §18.4, §18.6, §18.8).
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import * as V from './console/views.js';
 import * as dom from './restart_dom.mjs';
-// consoleModuleDir puts this exact module URL in views.js: both consumers must share its page memory.
+// This is the module views.js loads, so both consumers share its page memory.
 const source=await readFile(new URL('./console/table.js',import.meta.url),'utf8');
 const T=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
 const proto=Object.getPrototypeOf(dom.document.createElement('div'));
@@ -15,7 +14,6 @@ const stored=new Map(),writes=[];
 globalThis.localStorage={getItem:key=>stored.get(key)??null,setItem:(key,value)=>{stored.set(key,value);writes.push(key);}};
 T.bindSizing(dom.root,()=>{});
 const watch=globalThis.MutationObserver.all[0];
-// A freshly drawn tree joins the shared layout the way the controller observes it.
 function adopt() {
  for(const box of dom.root.querySelectorAll('.table-scroll'))box.clientWidth=1600;
  watch.check();
@@ -49,14 +47,8 @@ function frame(table,cols,boundary) {
  assert.deepEqual(heads(table).map(head=>head.dataset.col),cols,name+' heads');
  assert.deepEqual(table.querySelectorAll('[data-sort]').map(button=>button.dataset.sort),cols,name+' sortable heads');
  assert.equal(table.querySelectorAll('.column-size').length,cols.length-1,name+' boundary count');
- // The console dispatcher owns a head click only when the frame does not: it decides with
- // `if(T.tableDef(sort.closest('[data-table]')?.dataset.table)?.dom)return;`. It looks the
- // table up by its DOM name, but a table whose columns change has no static definition, so
- // the name must still answer. Without that, a Markdown head click falls through to the
- // Task/done sort and rewrites the address. Only `dom` matters here: sibling configurations
- // of one name legitimately differ in columns.
+ // A dynamic table has no static definition, so its name must still answer or a head click falls through to the address sort.
  assert.equal(T.tableDef(name)?.dom,true,name+' tells the console it owns the sort');
- // The room column can give its neighbour 10px before trading it back to the right.
  press(table,boundary,'ArrowLeft');
  const before=widths(table),index=cols.indexOf(boundary);
  press(table,boundary,'ArrowRight');
@@ -93,9 +85,7 @@ click(table,'status');assert.deepEqual(rows(table).map(row=>row.id),['project-go
 click(table,'status');assert.deepEqual(rows(table).map(row=>row.id),['project-goal-g1','project-goal-g2','project-goal-g3']);
 assert.ok(table.querySelectorAll('th').every(head=>head.getAttribute('aria-sort')==='none'));
 console.log('PASS projects and project-goals: shared columns/boundaries, numeric progress/running order, links/actions, status sort survives an added Goal and third press restores response order');
-// Each configuration changes a visible column: goal Jev, goal without Jev, role, model responses.
 const configs=[['goal',true,false],['goal',false,false],['stage',false,false],['model',false,true]];
-// The two input columns differ per row, so the cache-hit share distinguishes them too.
 const usageData=([by,jev,model])=>({total:{uncached:2100,input:5800,output:2100,[model?'responses':'runs']:2100,...(jev?{jev:2100}:{})},rows:[
  {id:by==='stage'?'implementer':'high',uncached:1200,input:4000,output:1200,runs:1200,responses:1200,failed:1200,jev:'$1200.0000'},
  {id:by==='stage'?'reviewer':'low',uncached:900,input:1800,output:900,runs:900,responses:900,failed:900,jev:'$900.0000'}
@@ -116,7 +106,6 @@ for(const [n,config] of configs.entries()) {
   click(table,key);assert.deepEqual(values(table,by),original,by+' '+key+' descending');
   click(table,key);assert.deepEqual(values(table,by),original,by+' '+key+' default');assert.equal(mark(table,key),'none');
  }
- // Different saved widths make an accidental shared key observable on return to each configuration.
  for(let move=0;move<=n;move++)press(table,by,'ArrowLeft');
  remembered.push(widths(table));
 }
@@ -126,7 +115,6 @@ for(const [n,config] of configs.entries()) {
 }
 assert.equal(writes.length,pageWrites,'usage widths or sorting wrote to localStorage');
 console.log('PASS usage: goal with/without Jev, stage runs and model responses have shared heads/boundaries; formatted numbers, progress and cache shares sort by raw numbers; each column configuration keeps isolated page widths without localStorage writes');
-// The cache-hit column and head total: the share of the whole input that was not uncached.
 const cacheData={total:{uncached:70,input:1000,output:500,responses:3},rows:[
  {id:'high',uncached:70,input:1000,output:500,responses:2},
  {id:'none',uncached:0,input:0,output:0,responses:1}
@@ -153,7 +141,6 @@ click(table,'requests');assert.deepEqual(values(table,'period'),periods);assert.
 click(table,'cost');assert.deepEqual(values(table,'period'),[periods[1],periods[0],periods[2]],'currency prefixes must not cause text order');
 assert.equal(dom.root.querySelector('a').getAttribute('href'),judge.url);
 console.log('PASS Jev usage: shared columns/boundaries, numeric requests/currency and three-state order return to today/month/all; TypeSafe link remains');
-// Detail tables use the same event path as lists, including row headers in the overview.
 const now=Date.now;
 Date.now=()=>Date.parse('2025-06-10T02:00:00Z');
 const task={goal:'detail',id:'one',title:'Task title',status:'done',attempt:1,round:1,before:[],after:[],touches:['file.go'],spec:'original spec',brief:{why:'Why',what:'What',how:'How'},runs:[
@@ -232,8 +219,6 @@ for(const [index,data] of reports.entries()) {
 assert.equal(writes.length,pairWrites,'dynamic pair widths and sorting must not write localStorage');
 console.log('PASS compare-pairs: shared frame/boundary, dynamic arm count and sorted Task targets, renamed/sized arm configurations keep independent page widths without localStorage');
 
-// Markdown tables take their column configuration from the written head, keep the
-// existing inline head markup, and remember widths and order on the page only.
 const mdWrites=writes.length;
 const mdHead='| 이름 | **강조** | [링크](/doc/x) |\n| --- | --- | --- |\n| b | 2 | z |\n| c | 3 | x |\n| a | 1 | y |';
 const headMarkup=key=>table.querySelector(`th[data-col="${key}"] .column-sort`).innerHTML;
@@ -259,8 +244,6 @@ assert.equal(widths(table)[1],64,'a different head starts at its own default wid
 assert.ok(heads(table).every(head=>head.getAttribute('aria-sort')==='none'),'a different head starts unsorted');
 assert.equal(writes.length,mdWrites,'Markdown widths and sorting stay on the page');
 assert.ok(!writes.includes('theora.table.markdown'));
-// A head that looks like markup stays escaped text in the label that names the
-// column and its boundary, and never becomes an element or a new attribute.
 const hostile='| a "b" | x & y | <script> |\n| --- | --- | --- |\n| 1 | 2 | 3 |';
 table=draw(V.md(hostile),'markdown');
 assert.equal(table.querySelector('th[data-col="0"] .column-size').getAttribute('aria-label'),'a "b" 열 너비');
@@ -268,7 +251,6 @@ assert.deepEqual(Object.keys(table.querySelector('th[data-col="0"]').attrs).sort
 assert.equal(table.querySelectorAll('thead script,thead img,thead iframe').length,0,'head text is never parsed into elements');
 assert.ok(table.querySelector('th[data-col="1"]').textContent.includes('x & y'));
 assert.ok(table.querySelector('th[data-col="2"]').textContent.includes('<script>'));
-// Every table in the shared frame carries the sort chevron, so a chosen direction is visible.
 const chevron=key=>table.querySelector(`th[data-col="${key}"] .column-sort`).querySelector('.chevron');
 const aimed=key=>!!chevron(key)?.querySelector('svg');
 table=draw(V.md('| 방향 | 값 |\n| --- | --- |\n| b | 2 |\n| a | 1 |'),'markdown');
@@ -276,7 +258,6 @@ assert.equal(chevron('0'),null,'the Markdown default state shows no chevron');
 click(table,'0');assert.ok(aimed('0'),'the sorted Markdown head shows its direction arrow');
 click(table,'0');assert.ok(aimed('0'),'the descending Markdown head shows its direction arrow');
 click(table,'0');assert.equal(chevron('0'),null,'the restored Markdown head clears its chevron');
-// A head link keeps its own action: the sort handler must not swallow the click.
 table=draw(V.md(mdHead),'markdown');
 click(table,'2');
 assert.equal(mark(table,'2'),'ascending');
@@ -286,7 +267,6 @@ let swallowed=false;
 dom.root.fire('click',{target:link,preventDefault(){swallowed=true;},stopPropagation(){swallowed=true;},stopImmediatePropagation(){swallowed=true;}});
 assert.equal(swallowed,false,'a Markdown head link keeps its click');
 assert.equal(mark(table,'2'),'ascending','a head link does not sort');
-// A one-column Markdown table is an ordinary sortable table, not a fixed group row.
 table=draw(V.md('| 이름 |\n| --- |\n| m |\n| z |\n| a |'),'markdown');
 assert.equal(table.querySelectorAll('.column-size').length,0,'a one-column table has no boundary');
 click(table,'0');assert.deepEqual(values(table,'0'),['a','m','z'],'a one-column Markdown table sorts ascending');
@@ -294,8 +274,6 @@ click(table,'0');assert.deepEqual(values(table,'0'),['z','m','a'],'then descendi
 click(table,'0');assert.deepEqual(values(table,'0'),['m','z','a'],'then back to the written order');
 console.log('PASS markdown: written-order three-column frame with 2 boundaries and 3 sort buttons, inline head markup across all three states and a redraw, page-only widths/sort keyed by the head, a quoted/&/tag head naming its column and boundary as escaped text without adding elements or attributes, a visible direction chevron, a head link that keeps its click, and a one-column table that sorts');
 
-// The draft Task tab and the theme sample draw through the same frame; both modules
-// trade their static views import for the shipped views module the test already uses.
 const graphURL='data:text/javascript;base64,'+Buffer.from(await readFile(new URL('./console/graph.js',import.meta.url),'utf8')).toString('base64');
 const viewsURL='data:text/javascript;base64,'+Buffer.from((await readFile(new URL('./console/views.js',import.meta.url),'utf8')).replace("'./graph.js'",JSON.stringify(graphURL)).replace("'./table.js'",JSON.stringify('data:text/javascript;base64,'+Buffer.from(source).toString('base64')))).toString('base64');
 const loadView=async(name,extra)=>import('data:text/javascript;base64,'+Buffer.from((await readFile(new URL('./console/'+name,import.meta.url),'utf8')).replace("'/static/views.js'",JSON.stringify(viewsURL))+extra).toString('base64'));

@@ -14,7 +14,7 @@ func consoleRefKey(goal, id string) string {
 	return goal + "/" + id
 }
 
-// consoleLinks reduces display edges only. A reachable cycle keeps all edges.
+// Display edges only: a reachable cycle keeps every edge.
 func consoleLinks(tasks []consoleRow) {
 	before := map[string][]string{}
 	done := map[string]bool{}

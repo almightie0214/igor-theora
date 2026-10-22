@@ -11,7 +11,6 @@ import (
 	"strings"
 )
 
-// treePath restricts destructive operations to direct children of the reserved directory.
 func (r *Repo) treePath(path string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -23,7 +22,6 @@ func (r *Repo) treePath(path string) (string, error) {
 	if filepath.Base(parent) != "worktrees" || filepath.Base(reserved) != ".theora" || !samePath(filepath.Dir(reserved), r.path) {
 		return "", errors.New("worktree must be a direct child of .theora/worktrees")
 	}
-	// Accept aliases of the project directory, but resolve owned paths through its physical root.
 	abs = filepath.Join(root, filepath.Base(abs))
 	if err := checkPathLength(abs); err != nil {
 		return "", err
@@ -72,14 +70,13 @@ func (r *Repo) AddWorktree(ctx context.Context, path, branch, base string) error
 	return r.createTree(ctx, path, branch, "worktree", "add", "-b", branch, path, base)
 }
 
-// taskBranchExists reports whether refs/heads/<branch> exists.
 func (r *Repo) taskBranchExists(ctx context.Context, branch string) (bool, error) {
 	ref := "refs/heads/" + branch
 	out, err := r.run(ctx, r.path, nil, nil, "for-each-ref", "--format=%(refname)", ref)
 	return slices.Contains(strings.Fields(string(out)), ref), err
 }
 
-// An exclusive ownership record survives reopening Repo for startup cleanup.
+// Startup cleanup needs ownership to survive reopening Repo.
 func (r *Repo) createTree(ctx context.Context, path, branch string, args ...string) error {
 	if _, err := os.Lstat(path); !os.IsNotExist(err) {
 		return errors.New("worktree path already exists or cannot be inspected")
@@ -160,8 +157,7 @@ func (r *Repo) treeRegistration(ctx context.Context, path, branch string) (bool,
 	return registered, nil
 }
 
-// Registration reads an in-progress move. The ownership file may still name the
-// branch from before a rename while git has the path checked out on the new branch.
+// During a move, Git's registration and the owner file can name different branches.
 func (r *Repo) Registration(ctx context.Context, path string) (registered, owner string, err error) {
 	path, err = r.treePath(path)
 	if err != nil {
@@ -232,7 +228,6 @@ func (r *Repo) removeTaskBranch(ctx context.Context, branch string) error {
 	return err
 }
 
-// PrepareIntegration recreates the owned detached worktree at the current branch head.
 func (r *Repo) PrepareIntegration(ctx context.Context) (string, error) {
 	path, err := r.treePath(filepath.Join(r.path, ".theora", "worktrees", "integration"))
 	if err != nil {
