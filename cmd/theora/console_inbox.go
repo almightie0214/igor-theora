@@ -160,7 +160,7 @@ func (c *consoleControl) inboxDismiss(data []byte, target consoleTarget) (consol
 	}
 	consoleInboxDismissing.Lock()
 	defer consoleInboxDismissing.Unlock()
-	keys, err := consoleInboxRead(c.home)
+	keys, err := consoleInboxRead(target.Path)
 	if err != nil {
 		return nil, 500, err
 	}
@@ -176,10 +176,10 @@ func (c *consoleControl) inboxDismiss(data []byte, target consoleTarget) (consol
 		}
 	}
 	if len(keys) > before {
-		if err := consoleInboxWrite(c.home, keys); err != nil {
+		if err := consoleInboxWrite(target.Path, keys); err != nil {
 			return nil, 500, err
 		}
-		c.signals.change(c.home, []string{"inbox.hidden"})
+		c.signals.change(target.Path, []string{"inbox.hidden"})
 	}
 	return consoleRow{"dismissed": len(keys)}, 200, nil
 }

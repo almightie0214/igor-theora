@@ -62,7 +62,7 @@ type designStreamSource struct {
 
 func consoleDesignStream(w http.ResponseWriter, r *http.Request, s *store.Store) {
 	source, ok := r.Context().Value(designStreamSource{}).(designStreamSource)
-	if !ok {
+	if !ok || source.signals == nil {
 		consoleJSON(w, nil, errors.New("design change source unavailable"), 503)
 		return
 	}

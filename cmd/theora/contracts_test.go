@@ -301,6 +301,7 @@ func TestConsoleData(t *testing.T) {
 func TestConsoleDesign(t *testing.T) {
 	t.Run("ConsoleDesignSend", caseConsoleDesignSend)
 	t.Run("ConsoleDesignSourceScope", caseConsoleDesignSourceScope)
+	t.Run("ConsoleDesignAllProjects", caseConsoleDesignAllProjects)
 	t.Run("ConsoleDesignStartPathScope", checkDesignStartPathScope)
 	t.Run("ConsoleDesignCompareScope", checkDesignCompareScope)
 	t.Run("ConsoleDesignAttachment", caseConsoleDesignAttachment)

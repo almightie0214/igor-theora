@@ -3,7 +3,7 @@
   stream.source?.close();stream.node.remove();stream.jump.remove();stream=null;
  }
  function streamActive(s) {
-  const active=stream===s&&s.thread.isConnected&&chatID===s.chat&&currentChat();
+  const active=stream===s&&s.thread.isConnected&&chatID===s.chat&&chatSource===s.project&&currentChat();
   if(!active&&stream===s)closeStream();
   return active;
  }
@@ -14,7 +14,7 @@
   if(!stream) {
    const node=document.createElement('div');node.className='design-stream';
    node.innerHTML='<small class="design-stream-status" role="status"></small><div class="design-stream-items"></div><button class="small-label design-stream-jump" hidden>새 응답으로 이동</button>';
-   stream={chat:chatID,turn:turn.id,run:turn.run_id,node,jump:node.querySelector('button'),root,thread:$('design-thread'),seq:0,items:new Map(),done:false};
+   stream={project:chatSource,chat:chatID,turn:turn.id,run:turn.run_id,node,jump:node.querySelector('button'),root,thread:$('design-thread'),seq:0,items:new Map(),done:false};
    const s=stream;
    s.jump.onclick=()=>{if(streamActive(s)){reading.bottom=true;applyReading();paintStreamJump();}};
    connectStream(s);
@@ -33,7 +33,7 @@
  function connectStream(s) {
   streamStatus(s,'실시간 응답 연결 중');
   try {
-   const source=new EventSource(`/api/design/stream/${s.chat}?turn=${s.turn}&run=${s.run}`);s.source=source;
+   const source=new EventSource(projectPath(`/api/design/stream/${s.chat}?turn=${s.turn}&run=${s.run}`,s.project));s.source=source;
    source.onopen=()=>{if(streamActive(s)&&!s.done)streamStatus(s,'실시간 응답 · 미확정');};
    source.onerror=()=>{
     if(!streamActive(s)||s.done)return;

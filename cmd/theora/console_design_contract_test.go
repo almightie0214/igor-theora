@@ -370,6 +370,43 @@ func caseConsoleDesignSourceScope(t *testing.T) {
 	checkDesignScopeLabels(t, c, sa, chats[0].ID, id, b)
 }
 
+func caseConsoleDesignAllProjects(t *testing.T) {
+	a, sa := executionTestProject(t)
+	b, sb := executionTestProject(t)
+	home := filepath.Join(a, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Name: "Beta"}})
+	ctx, at := contractContext(t), time.Now()
+	for _, s := range []*store.Store{sa, sb} {
+		_, err := s.AcceptDesignTurn(ctx, 0, store.DesignTurnInput{Text: "same id"}, at)
+		designOK(t, err)
+	}
+	h := designFresh(a, sa)
+	out := consoleGetRequest(h, "/api/design")
+	designStatus(t, out, 200, "")
+	var list struct {
+		Chats []consoleRow `json:"chats"`
+		Partial bool `json:"partial"`
+	}
+	designOK(t, json.Unmarshal(out.Body.Bytes(), &list))
+	sources := consoleProjectSources(a).Sources
+	if len(list.Chats) != 2 || list.Partial {
+		t.Fatalf("all chats: %s", out.Body)
+	}
+	for i, row := range list.Chats {
+		if row["project"] != sources[i].ID || row["project_name"] != sources[i].Name || row["id"] != float64(1) {
+			t.Fatal("chat source", row)
+		}
+	}
+	id := sources[1].ID
+	out = consoleGetRequest(h, "/api/design/1?project="+id)
+	designStatus(t, out, 200, `"project_name":"Beta"`)
+	for _, query := range []string{"project=unknown", "project="+id+"&project="+id, "project="+id+"&extra=1"} {
+		designStatus(t, consoleGetRequest(h, "/api/design/1?"+query), 400, "")
+	}
+}
+
 func checkDesignStartPathScope(t *testing.T) {
 	a, sa := executionTestProject(t)
 	start := a + string(filepath.Separator) + "."

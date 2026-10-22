@@ -109,7 +109,7 @@ const row=p=>({depth:0,project:p.id,project_name:p.name,goal:'g',id:'t',seq:1,go
 const rows=projects.map(row);
 const goals=projects.map(p=>({project:p.id,project_name:p.name,id:'g',seq:1,title:p.name+' Goal',status:'open',stopped:false,done:0,total:1,summary:'summary',tasks:[{...row(p),project:undefined}]}));
 const snapshot={project:{name:'Alpha',branch:'main',path:'/isolated/A'},engine:{state:'stopped',revision:'x',ui_revision:'x',ui_page:'page-a',ui_style:'style-a',restarts:0,last_exit:0},control:{mode:'stopped',scope:[],target:''},counts:counts(1),tasks:[{...rows[0],project:undefined}],graph_tasks:[],goals:[{...goals[0],project:undefined}],inbox:[]};
-const apiOverrides=new Map();
+const apiOverrides=new Map(),sourceInboxes=new Map();
 let requests=[],writes=[],slow=null,partial=false,doneRows=null,executionControls={};
 const designDraws=[];
 function donePage(url) {
@@ -136,8 +136,10 @@ function donePage(url) {
 const response=data=>({ok:true,status:200,json:async()=>structuredClone(data),text:async()=>typeof data==='string'?data:JSON.stringify(data)});
 async function fetch(path,options={}){
  const url=new URL(path,location);requests.push(url.pathname+url.search);
- if(apiOverrides.has(url.pathname))return response(await apiOverrides.get(url.pathname));
- if(options.method==='POST'){writes.push({url,options});return response({});}
+ if(options.method==='POST')writes.push({url,options});
+ const override=apiOverrides.has(url.pathname+url.search)?url.pathname+url.search:url.pathname;
+ if(apiOverrides.has(override))return response(await apiOverrides.get(override));
+ if(options.method==='POST')return response({});
  if(url.pathname==='/api/snapshot')return response(snapshot);
  if(url.pathname==='/api/quotas')return response([{key:'codex',provider:'codex',connected:false,rank:1,name:'fixture',windows:[]}]);
  if(url.pathname==='/api/projects')return response({projects,execution:executionControls,partial,registry_error:partial?'fixture registry offline':''});
@@ -161,7 +163,7 @@ async function fetch(path,options={}){
 const storage=new Map();
 let context, eventStream;
 const timers=new Map();let timerID=0;
-function baseFor(id){const p=projects.find(p=>p.id===id);return {project:id,snapshot:{...(p.current?snapshot:{}),...(p.current?{project:{...snapshot.project,id}}:{}),tasks:rows.filter(t=>t.project===id),goal_tasks:rows.filter(t=>t.project===id),graph_tasks:[],goals:goals.filter(g=>g.project===id),execution:executionControls[id],counts:{...counts(rows.filter(t=>t.project===id&&t.status==='ready'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&t.status==='blocked').length,rows.filter(t=>t.project===id&&t.status==='pending'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&(t.execution?.active||t.status==='running')).length),done:id==='A'?1:0}}};}
+function baseFor(id){const p=projects.find(p=>p.id===id);return {project:id,snapshot:{...(p.current?snapshot:{}),...(p.current?{project:{...snapshot.project,id}}:{engine:{...snapshot.engine,state:'running'}}),inbox:p.current?snapshot.inbox:sourceInboxes.get(id)||[],tasks:rows.filter(t=>t.project===id),goal_tasks:rows.filter(t=>t.project===id),graph_tasks:[],goals:goals.filter(g=>g.project===id),execution:executionControls[id],counts:{...counts(rows.filter(t=>t.project===id&&t.status==='ready'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&t.status==='blocked').length,rows.filter(t=>t.project===id&&t.status==='pending'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&(t.execution?.active||t.status==='running')).length),done:id==='A'?1:0}}};}
 async function push(){
  for(const p of projects)if(run('sourceViews.has('+JSON.stringify(p.id)+')')){
   const next=baseFor(p.id).snapshot,old=JSON.parse(run('JSON.stringify(sourceViews.get('+JSON.stringify(p.id)+'))')),delta={project:p.id},removed={};
@@ -225,4 +227,4 @@ function getDoneRows(){return doneRows;}
 function setSlow(value){slow=value;}
 function setPartial(value){partial=value;}
 function setExecutionControls(value){for(const key of Object.keys(executionControls))delete executionControls[key];Object.assign(executionControls,value);}
-export {boot,run,flush,move,dispatch,$,document,body,html,Element,response,counts,requests,rows,goals,projects,row,executionControls,setExecutionControls,baseFor,push,timers,V,apiOverrides,writes,storage,context,eventStream,snapshot,E,tick,designDraws,location,windowHandlers,mediaDefaults,mediaChange,viewport,viewportEvent,back,boardRows,filterBar,check,visibleKeys,setDoneRows,getDoneRows,setSlow,setPartial};
+export {boot,run,flush,move,dispatch,$,document,body,html,Element,response,counts,requests,rows,goals,projects,row,executionControls,setExecutionControls,baseFor,push,timers,V,apiOverrides,writes,storage,context,eventStream,snapshot,sourceInboxes,E,tick,designDraws,location,windowHandlers,mediaDefaults,mediaChange,viewport,viewportEvent,back,boardRows,filterBar,check,visibleKeys,setDoneRows,getDoneRows,setSlow,setPartial};

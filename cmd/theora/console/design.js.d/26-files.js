@@ -8,12 +8,12 @@
  function queueFiles(incoming) {
   if(data?.chat.pending_choice)return;
   if(sending)return;
-  const e=editor,key=e.composeKey??(chatID||0),editing=e.editing;e.change++;
+  const e=editor,key=e.composeKey??composeKey(),editing=e.editing;e.change++;
   // Navigation may replace the editor, but not the in-flight draft this selection belongs to.
   let draft=pendingFiles.get(key);
   if(!draft){draft={key,text:e.input.value,files,jobs:0};if(!editing)pendingFiles.set(key,draft);}
   draft.jobs++;
-  const visible=()=>currentEditor(editor)&&(editor.composeKey??(chatID||0))===draft.key&&editor.editing===editing&&!data?.chat.pending_choice;
+  const visible=()=>currentEditor(editor)&&(editor.composeKey??composeKey())===draft.key&&editor.editing===editing&&!data?.chat.pending_choice;
   adding=adding.then(async()=>{
    if(visible())fileError='';
    for(const file of incoming) {
@@ -84,7 +84,7 @@
  }
  function renderQueue() {
   const root=document.querySelector('.design-layout');if(!root)return;
-  changeReading(()=>{const focusFold=focusFoldKey();put(root.querySelector('.design-messages'),thread(data,engineState,settings?.assistant).messages);applyFolds(root,focusFold);mountProgress(root,engineState,progressValid);paintQueue(root);mountChoice(root);mountStream(root);});
+  changeReading(()=>{const focusFold=focusFoldKey();put(root.querySelector('.design-messages'),thread(data,engineState,settings?.assistant,chatSource).messages);applyFolds(root,focusFold);mountProgress(root,engineState,progressValid);paintQueue(root);mountChoice(root);mountStream(root);});
  }
  async function editQueue(t) {
   const e=editor,change=e.change,oldFiles=files;
@@ -94,7 +94,7 @@
    await adding;
    const loaded=[];
    for(const a of t.attachments||[]) {
-    const bytes=new Uint8Array(await get('/api/design/attachment/'+a.id,'arrayBuffer'));let binary='';for(const b of bytes)binary+=String.fromCharCode(b);
+    const bytes=new Uint8Array(await get('/api/design/attachment/'+a.id,'arrayBuffer',e.source));let binary='';for(const b of bytes)binary+=String.fromCharCode(b);
     const preview=a.mime.startsWith('image/')?await imagePreview(bytes,a.mime,a.name):null;
     loaded.push({name:a.name,mime:a.mime,bytes,data:btoa(binary),preview});
    }

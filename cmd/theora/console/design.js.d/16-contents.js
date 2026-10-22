@@ -4,8 +4,8 @@
   const logTops=[...progress.values()].flatMap(p=>[...p.node.querySelectorAll('.design-progress-log')].map(node=>({node,top:node.scrollTop})));
   const listNode=root.querySelector('.design-list'),draftNode=root.querySelector('.design-draft');
   const listTop=listNode?.scrollTop||0,listLeft=listNode?.scrollLeft||0,draftTop=draftNode?.querySelector('.design-draft-body')?.scrollTop||0;
-  const content=thread(data,engine,settings?.assistant);
-  put(listNode,chatList(list.chats,id));
+  const content=thread(data,engine,settings?.assistant,chatSource);
+  put(listNode,chatList(list.chats,id,chatSource));
   put(root.querySelector('.design-heading'),content.heading);
   put(root.querySelector('.design-messages'),content.messages);
   const drafts=(data?.drafts||[]).filter(d=>!d.goal_id||d.ready),current=drafts.find(d=>d.id===selectedDraft)||drafts[0];
@@ -13,7 +13,7 @@
   put(draftNode,draftPanel(drafts,tab,current));draftNode.querySelector('.design-draft-body').scrollTop=draftTop;
   applyFolds(root,focusFold);
   if(listNode){listNode.scrollTop=listTop;listNode.scrollLeft=listLeft;}
-  if($('design-new'))$('design-new').onclick=()=>{markPick();navigate('/design').catch(fail);};
+  if($('design-new'))$('design-new').onclick=()=>{markPick();navigate(chatPath(0)).catch(fail);};
   for(const link of listNode?.querySelectorAll('a.design-chat')||[])link.onclick=event=>markPick(event);
   if($('design-list-toggle'))$('design-list-toggle').onclick=showList;
   if($('design-list-back'))$('design-list-back').onclick=()=>returnToBody('design-list-toggle');
@@ -50,7 +50,7 @@
   if(!chat||chat.id!==id||chatID!==id||document.hidden||!valid()||!bodyShown())return;
   const turns=(data.turns||[]).filter(t=>t.unread===true).map(t=>t.id);
   if(!turns.length)return;
-  const key=id+':'+turns.join(',');
+  const key=composeKey(id)+':'+turns.join(',');
   if(readMarks.has(key))return;
   readMarks.add(key);
   // Unread badges already signal failure.
@@ -97,9 +97,10 @@
   };
  }
  async function changeChat(chat,action,fields) {
-  const result=await post('/design/'+action,{chat:chat.id,...fields});
+  const source=chatSource;
+   const result=await post('/design/'+action,{chat:chat.id,...fields},source);
   if(result.status!==200)throw new Error(result.error);
   if(result.warnings?.length)fail(new Error(result.warnings.map(w=>w.folder+' ('+w.operation+'): '+w.error).join('\n')));
-  if(chatID!==chat.id||!currentChat())return;
+  if(chatID!==chat.id||chatSource!==source||!currentChat())return;
   if(action==='delete')await navigate('/design');else await reload();
  }

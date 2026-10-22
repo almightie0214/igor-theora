@@ -31,12 +31,12 @@ async function readPanelsOnce(message,base) {
  const visibleSource=own || !state.project || state.project===source;
  if(screen==='done' && (visibleSource && hit('done') || tables.includes('projects')))work.push(view(state.serial));
  if(own && ['usage','compare'].includes(screen) && hit(screen))work.push(view(state.serial));
- if(own && screen==='design' && hit('design'))work.push(view(state.serial).then(()=>base?design.refreshLogs():undefined));
+ if(screen==='design' && hit('design'))work.push(view(state.serial).then(()=>base?design.refreshLogs():undefined));
  if(own && tables.includes('login')){state.settingsDirty=true;state.settingsSerial++;}
  if(own && screen==='settings' && (base || tables.includes('login'))){state.settingsDirty=true;work.push(view(state.serial));}
  else if(own && state.loginPending && tables.includes('login'))work.push(get('/api/settings').then(data=>{if(loginDone(data)){state.loginPending=null;closeToast('login');}}));
  // Inbox contents arrive in rows; the table name never requests a board.
- if(own && hit('inbox'))paintInbox(state.snapshot);
+ if(hit('inbox'))paintInbox();
  const results=await Promise.allSettled(work),failed=results.find(result=>result.status==='rejected');
  if(failed)throw failed.reason;
 }
@@ -74,7 +74,7 @@ async function screenBase(message) {
   const view=item.snapshot;
   changed ||= JSON.stringify(sourceViews.get(item.project))!==JSON.stringify(view);
   sourceViews.set(item.project,view);sourceControls.set(item.project,view.execution);
-  if(view.engine) {
+  if(view.engine && (!state.snapshot || item.project===currentProject())) {
    state.snapshot=view;state.snapshotAt=new Date().toISOString();
    if(!state.projects.some(p=>p.current))state.projects.unshift({id:item.project,current:true,...view.project});
   }
@@ -104,7 +104,7 @@ function screenRows(message) {
 }
 function screenLog(message) {
  if(document.hidden)return;
- if(screen==='design' && message.project===currentProject())return design.log(message);
+ if(screen==='design')return design.log(message);
  if(!state.selected || $('raw').getAttribute('aria-pressed')==='true')return;
  if([message.project,message.goal,message.task].join('/')!==state.selected)return;
  const box=$('detail-log'),top=box.scrollTop,bottom=box.scrollHeight-top-box.clientHeight<40,before=box.querySelectorAll('.event').length;
@@ -123,7 +123,7 @@ const projectStreams=new Map();
 function syncPolling() {
  const sources=new Set();
  if(!document.hidden) {
-  if(['tasks','projects','done'].includes(screen))for(const p of state.projects)if(!p.current && (!state.project || screen==='projects' || state.project===p.id) && !p.error)sources.add(p.id);
+  for(const p of state.projects)if(!p.current && !p.error)sources.add(p.id);
   if(state.selected && state.source!==currentProject())sources.add(state.source);
  }
  const ids=[...sources].sort();

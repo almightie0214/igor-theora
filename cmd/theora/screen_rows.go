@@ -240,20 +240,11 @@ func (src *screenSource) snapshot(ctx context.Context, last screenView, tables [
 	if err != nil {
 		return view, err
 	}
-	if src.source.Current {
-		view.data, err = src.currentSnapshot(ctx, s)
-	} else {
-		var goals, tasks []consoleRow
-		var execution consoleRow
-		goals, tasks, execution, err = consoleProjectRows(ctx, src.registry, src.source)
-		data := consoleProjectData{Counts: consoleProjectCounts(), Goals: []consoleRow{}, Tasks: []consoleRow{}, GoalTasks: []consoleRow{}, GraphSources: []consoleRow{}}
-		consoleProjectBoard(&data, src.source, goals, tasks, "")
-		view.data = consoleRow{"goals": goals, "tasks": tasks, "counts": data.Counts, "execution": execution}
-	}
+	view.data, err = src.sourceSnapshot(ctx, s)
 	return view, err
 }
 
-func (src *screenSource) currentSnapshot(ctx context.Context, s *store.Store) (consoleRow, error) {
+func (src *screenSource) sourceSnapshot(ctx context.Context, s *store.Store) (consoleRow, error) {
 	for attempt := 0; attempt < 3; attempt++ {
 		data, err := consoleSnapshot(ctx, s, src.source.Path)
 		if errors.Is(err, store.ErrExecutionGeneration) {
@@ -268,7 +259,16 @@ func (src *screenSource) currentSnapshot(ctx context.Context, s *store.Store) (c
 			row["project"] = src.source.ID
 			tasks = append(tasks, row)
 		}
-		return consoleRow{"providers": data.Providers, "goal_tasks": tasks, "project": data.Project, "engine": data.Engine, "control": data.Control, "execution": data.Execution, "counts": data.Counts, "goals": data.Goals, "tasks": data.Tasks, "graph_tasks": data.GraphTasks, "inbox": data.Inbox, "judge": data.Judge}, nil
+		for _, rows := range [][]consoleRow{data.Goals, data.Tasks, data.GraphTasks, data.Inbox} {
+			for _, row := range rows {
+				row["project"], row["project_name"] = src.source.ID, src.source.Name
+			}
+		}
+		view := consoleRow{"goal_tasks": tasks, "execution": data.Execution, "counts": data.Counts, "goals": data.Goals, "tasks": data.Tasks, "graph_tasks": data.GraphTasks, "inbox": data.Inbox}
+		if src.source.Current {
+			view["providers"], view["project"], view["engine"], view["control"], view["judge"] = data.Providers, data.Project, data.Engine, data.Control, data.Judge
+		}
+		return view, nil
 	}
 	return nil, store.ErrExecutionGeneration
 }

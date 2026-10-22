@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -99,16 +101,97 @@ func designReadMark(ctx context.Context, data []byte, s *store.Store) (consoleRo
 	return consoleRow{"chat": input.Chat, "read": read}, 200, nil
 }
 
-func consoleDesignAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
-	ctx := r.Context()
+func consoleDesignRead(w http.ResponseWriter, r *http.Request, s *store.Store, project string) {
 	if r.URL.Path == "/api/design" {
-		chats, err := s.DesignChats(ctx)
-		rows := []consoleRow{}
-		for _, c := range chats {
-			rows = append(rows, designChatRow(c))
+		if r.URL.RawQuery != "" {
+			consoleJSON(w, nil, consoleInvalid("unexpected design list query"), 400)
+			return
 		}
-		return consoleRow{"chats": rows}, err, consoleErrorCode(err)
+		consoleJSON(w, consoleDesignList(r.Context(), s, project), nil, 200)
+		return
 	}
+	request, id, _, err := consoleDetailRequest(r)
+	if err != nil {
+		consoleJSON(w, nil, err, 400)
+		return
+	}
+	sources := consoleProjectSources(project)
+	source, err := sources.resolve(id)
+	if err != nil {
+		consoleJSON(w, nil, err, 400)
+		return
+	}
+	if !source.Current {
+		s, err = sources.open(source.ID)
+		if err != nil {
+			consoleJSON(w, nil, err, consoleErrorCode(err))
+			return
+		}
+		defer func() {
+			if err := s.Close(); err != nil {
+				slog.Error("close design source", "project", source.ID, "error", err)
+			}
+		}()
+	}
+	if strings.HasPrefix(request.URL.Path, "/api/design/stream/") {
+		feed, _ := request.Context().Value(designStreamSource{}).(designStreamSource)
+		feed.project = source.Path
+		request = request.WithContext(context.WithValue(request.Context(), designStreamSource{}, feed))
+		consoleDesignStream(w, request, s)
+		return
+	}
+	if request.URL.RawQuery != "" {
+		consoleJSON(w, nil, consoleInvalid("unexpected design detail query"), 400)
+		return
+	}
+	if strings.HasPrefix(request.URL.Path, "/api/design/attachment/") {
+		consoleDesignAttachment(w, request, s)
+		return
+	}
+	value, err, code := consoleDesignAPI(request, s, source.Path)
+	if err == nil {
+		chat := value.(consoleRow)["chat"].(consoleRow)
+		chat["project"], chat["project_name"] = source.ID, source.Name
+	}
+	consoleJSON(w, value, err, code)
+}
+
+func consoleDesignList(ctx context.Context, s *store.Store, project string) consoleRow {
+	sources := consoleProjectSources(project)
+	rows := []consoleRow{}
+	partial := sources.Error != ""
+	for i := range sources.Sources {
+		source := &sources.Sources[i]
+		chats, err := consoleSourceChats(ctx, s, sources, *source)
+		if err != nil {
+			source.Error, partial = err.Error(), true
+			continue
+		}
+		source.Error = ""
+		for _, chat := range chats {
+			row := designChatRow(chat)
+			row["project"], row["project_name"] = source.ID, source.Name
+			rows = append(rows, row)
+		}
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		return rows[i]["updated_at"].(time.Time).After(rows[j]["updated_at"].(time.Time))
+	})
+	return consoleRow{"chats": rows, "projects": sources.Sources, "partial": partial, "registry_error": sources.Error}
+}
+
+func consoleSourceChats(ctx context.Context, s *store.Store, sources consoleProjects, source consoleProjectSource) (chats []store.DesignChat, err error) {
+	if !source.Current {
+		s, err = sources.open(source.ID)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { err = errors.Join(err, s.Close()) }()
+	}
+	return s.DesignChats(ctx)
+}
+
+func consoleDesignAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
 	value, err, code := consoleDesignDetail(r, s)
 	if err == nil {
 		detail := value.(consoleRow)

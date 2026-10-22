@@ -1,12 +1,13 @@
- async function draw(root,id,engine,valid) {
+ async function draw(root,id,engine,valid,options={}) {
+  const source=options.source||'';
   const entering=!root.querySelector('.design-layout');
   const picked=pickedChat;pickedChat=false;
   let list,detail,config;
   try {
-   [list,detail,config]=await Promise.all([get('/api/design'),id?get('/api/design/'+id):null,entering?get('/api/settings'):null]);
+   [list,detail,config]=await Promise.all([get('/api/design'),id?get('/api/design/'+id,undefined,source):null,entering?get('/api/settings'):null]);
   }catch(error) {
    if(!valid())return;
-   if(!entering&&chatID!==id) {
+   if(!entering&&(chatID!==id||chatSource!==source)) {
     readingClose();editor=null;chatID=null;
     root.querySelector('.design-conversation').replaceChildren();
     root.querySelector('.design-draft').replaceChildren();
@@ -17,14 +18,14 @@
   }
   if(!valid())return;
   if(config)settings=config;
-  const sameChat=chatID===id&&!entering;
+  const sameChat=chatID===id&&chatSource===source&&!entering;
   data=detail;
-  for(const t of data?.turns||[])t.undo_result=undoResults.get(t.id);
+  for(const t of data?.turns||[])t.undo_result=undoResults.get(composeKey(t.id,source));
   if(accepted?.chat===id&&detail?.turns.some(t=>t.id===accepted.turn))accepted=null;
   if(!sameChat) {
-   chatDialog?.close();selectedDraft='';
+   chatDialog?.close();selectedDraft='';choiceState=null;stopTarget=null;folds.clear();
    accepted=null;sending=false;
-   chatID=id;files=[];fileError='';progress.clear();
+   chatID=id;chatSource=source;files=[];fileError='';progress.clear();
    setRoomModel(data?.chat.model||settings?.roles.reviewer?.[0]);
   }
   if(sameChat&&!modelSaving&&!editor?.editing)setRoomModel(data?.chat.model);
@@ -42,7 +43,7 @@
     const next=document.createElement('div');next.innerHTML=panes;
     for(const selector of ['.design-conversation','.design-draft'])root.querySelector(selector)?.replaceWith(next.querySelector(selector));
    }
-   bindEditor();if(editor)editor.composeLoad=loadCompose(editor,id||0);
+   bindProject(root,id,options);bindEditor();if(editor)editor.composeLoad=loadCompose(editor,composeKey(id));
    updateContents(root,list,id,engine,valid,position,sameChat);
    if(fromList&&narrowScreen())$('design-list-toggle')?.focus();
    return;
@@ -56,9 +57,17 @@
   }
   updateContents(root,list,id,engine,valid,position,sameChat);
  }
- function bindEditor() {
+ function bindProject(root,id,options) {
+   if(id||!options.projects?.length)return;
+   const input=root.querySelector('.design-input'),label=document.createElement('label');
+   label.innerHTML='프로젝트<select id="design-project" aria-label="프로젝트"><option value="">프로젝트 선택</option>'+options.projects.map(p=>`<option value="${V.esc(p.id)}">${V.esc(p.name)}</option>`).join('')+'</select>';
+   input.prepend(label);
+   const select=$('design-project');select.value=chatSource;
+   select.onchange=()=>navigate(chatPath(0,select.value)).catch(fail);
+  }
+  function bindEditor() {
   const input=$('design-text');if(!input)return;
-  const e={input,composing:false,retry:null,editing:null,mode:'queue'};editor=e;e.change=0;
+  const e={input,source:chatSource,composing:false,retry:null,editing:null,mode:'queue'};editor=e;e.change=0;
   for(const type of ['input','compositionstart','compositionend'])input.addEventListener(type,()=>{e.change++;});
   input.addEventListener('compositionstart',()=>{e.composing=true;});
   input.addEventListener('compositionend',()=>{e.composing=false;resizeText();});

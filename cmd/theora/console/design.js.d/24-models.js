@@ -22,11 +22,11 @@
  }
  function saveModel() {
   modelDirty=true;
-  const chat=chatID,model={...currentModel()},change=++modelChange;
+  const chat=chatID,source=chatSource,model={...currentModel()},change=++modelChange;
   if(!chat)return;
   modelSaving++;
-  modelWrites=modelWrites.then(()=>post('/design/model',{chat,model})).then(result=>{
-   if(chatID===chat&&modelChange===change){setRoomModel(result.model);paintModels();}
+  modelWrites=modelWrites.then(()=>post('/design/model',{chat,model},source)).then(result=>{
+   if(chatID===chat&&chatSource===source&&modelChange===change){setRoomModel(result.model);paintModels();}
   }).catch(fail).finally(()=>{modelSaving--;});
  }
  function chooseModel(value) {
