@@ -35,7 +35,6 @@ type Tried struct {
 type StreamObserver func(StreamEvent) error
 
 // Consumers increment their request-local attempt number on each begin, including account or model switches.
-// Kind is text, summary (thinking summary), or arguments.
 type StreamEvent struct {
 	Op, Kind, Text, ItemID, CallID, Name string
 	Item, Part                           int
@@ -62,15 +61,13 @@ type Request struct {
 	Tools                              []ToolSpec
 	CacheTTL                           string `json:"CacheTTL,omitempty"`
 	Refresh                            bool   `json:"Refresh,omitempty"`
-	// 0 omits the output cap.
-	MaxOutputTokens int `json:"MaxOutputTokens,omitempty"`
+	MaxOutputTokens                    int    `json:"MaxOutputTokens,omitempty"`
 }
 
 type Item struct {
 	Kind, Role, Text, CallID, Name, Arguments, Output string
 	Raw                                               json.RawMessage
-	// Images are input parts of user messages only.
-	Images []Image
+	Images                                            []Image
 }
 
 type Image struct {
@@ -103,7 +100,6 @@ var ErrContextOverflow = errors.New("provider context window exceeded")
 
 var ErrRefreshSkipped = errors.New("cache refresh skipped")
 
-// An empty CacheKey uses RunID.
 func (r Request) cacheID() string {
 	if r.CacheKey != "" {
 		return r.CacheKey
@@ -123,7 +119,7 @@ func (e *ErrProviderRejected) Error() string {
 	return fmt.Sprintf("provider_rejected (HTTP %d): %s", e.Status, e.Body)
 }
 
-// Unwrap is ErrProviderUnavailable so admission backs off instead of pausing for authentication.
+// Unsupported models should back off admission instead of pausing for authentication.
 type ErrModelUnsupported struct {
 	Status int
 	Body   string
@@ -157,7 +153,7 @@ func (e *ErrCreditExhausted) Error() string {
 }
 
 // A zero Until means the reset time was absent or invalid.
-// Unwrap is ErrProviderUnavailable so a caller with no other account classifies the run like a retry limit.
+// With no other account, exhaustion should be classified like a retry limit.
 type ErrAccountExhausted struct {
 	Until time.Time
 	Body  string
@@ -290,7 +286,6 @@ func responsesBody(req Request, include bool) ([]byte, error) {
 			body["service_tier"] = req.ServiceTier
 		}
 	}
-	// Empty schema keeps the current body: no text key for Codex or xAI.
 	if len(req.OutputSchema) > 0 {
 		body["text"] = map[string]any{"format": map[string]any{
 			"type": "json_schema", "name": "output", "schema": req.OutputSchema, "strict": true,
