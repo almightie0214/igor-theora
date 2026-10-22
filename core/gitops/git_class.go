@@ -82,7 +82,7 @@ const (
 	gitNetwork
 	readCommands    = "|rev-parse|show|log|cat-file|ls-tree|for-each-ref|merge-base|rev-list|check-ref-format|--version|"
 	writeCommands   = "|worktree|branch|update-ref|commit|merge|reset|checkout|read-tree|add|tag|notes|stash|clean|apply|am|cherry-pick|revert|rm|mv|restore|switch|prune|gc|pack-refs|repack|maintenance|status|"
-	networkCommands = "|fetch|push|ls-remote|"
+	networkCommands = "|fetch|push|ls-remote|clone|"
 )
 
 func gitSubcommand(args []string) int {
@@ -246,10 +246,46 @@ func hasGitSeparator(args []string) bool {
 	return false
 }
 
+// authDiagnostic matches the fixed messages Git prints when it has no usable
+// credential, so the user learns the reason without the raw stderr.
+func authDiagnostic(diag string) bool {
+	return strings.Contains(diag, "Authentication failed") || strings.Contains(diag, "could not read Username") ||
+		strings.Contains(diag, "could not read Password") || strings.Contains(diag, "Permission denied (publickey)") ||
+		strings.Contains(diag, "terminal prompts disabled")
+}
+
+// absentRepositoryDiagnostic matches an address that names no repository. Git
+// puts the address between the fixed words, as in "repository '<address>' does
+// not exist" or "repository '<address>' not found", so the match is the word
+// repository together with one of those endings rather than a whole sentence.
+// The classification keeps only the reason name, never the address.
+func absentRepositoryDiagnostic(diag string) bool {
+	lower := strings.ToLower(diag)
+	if strings.Contains(lower, "does not appear to be a git repository") {
+		return true
+	}
+	if !strings.Contains(lower, "repository") {
+		return false
+	}
+	return strings.Contains(lower, "not found") || strings.Contains(lower, "does not exist")
+}
+
+// unreachableDiagnostic matches a host that cannot be named or connected to.
+func unreachableDiagnostic(diag string) bool {
+	return strings.Contains(diag, "Could not resolve host") || strings.Contains(diag, "Failed to connect") ||
+		strings.Contains(diag, "Connection refused") || strings.Contains(diag, "Connection timed out")
+}
+
 func gitCause(diag string) string {
 	switch {
 	case strings.Contains(diag, "unable to access") && strings.Contains(diag, "config"), strings.Contains(diag, "unknown error occurred while reading the configuration files"):
 		return "config_unreadable"
+	case authDiagnostic(diag):
+		return "auth_failed"
+	case absentRepositoryDiagnostic(diag):
+		return "repository_not_found"
+	case unreachableDiagnostic(diag):
+		return "network_unreachable"
 	case strings.Contains(diag, "Permission denied"):
 		return "permission_denied"
 	case strings.Contains(diag, "commondir"), strings.Contains(diag, "gitdir"):

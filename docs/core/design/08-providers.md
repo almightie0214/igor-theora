@@ -106,7 +106,7 @@ Chat Completions SSE는 event 이름 없는 `data:` frame을 읽으며 `[DONE]`�
 
 **순서.** 설정 디렉터리의 `accounts.json`(0600, temp+rename)은 provider별 계정 key 배열이다. 파일/해당 provider 키가 없으면 파일 번호순, 목록에 없는 auth 파일은 번호순으로 뒤에 붙이고 파일이 없는 key는 건너뛴다. 잘못된 형식은 WARN 후 파일 없음처럼 읽는다. fileProvider는 순서 파일의 mtime이 바뀔 때 다시 파싱하고 auth 추가·삭제는 다음 요청에 반영한다. 쓰기는 프로세스 간 잠금이 없어 뒤 쓰기가 이긴다. 순서만 되돌아갈 수 있고 목록 밖 auth 파일을 뒤에 붙이므로 계정 자체를 잃지는 않는다. UI 순서 변경은 현재 key 집합의 순열만 받는다.
 
-**선택.** fileProvider는 자식 수명 동안 계정 key당 `{path,mtime,Auth,Client}`를 유지하고 mtime 변경은 같은 Auth.Reload로 받는다. 순서·상태는 provider mutex, 객체 생성·Reload는 계정 mutex로 직렬화하며 모델·조회·UA I/O는 provider mutex 밖에서 한다. 요청마다 역할 목록 첫 항목부터, 각 항목 안에서는 해당 provider 계정 순으로 쓸 수 있는 대상을 찾는다. 항목마다 자기 model·effort·service_tier를 보내고 같은 요청을 넘긴다. 앞 항목을 막던 조건이 풀리면 다음 요청은 다시 앞에서 시작한다.
+**선택.** fileProvider는 자식 수명 동안 계정 key당 `{path,mtime,Auth,Client}`를 유지하고 mtime 변경은 같은 Auth.Reload로 받는다. 순서·상태는 provider mutex, 객체 생성·Reload는 계정 mutex로 직렬화하며 모델·조회·UA I/O는 provider mutex 밖에서 한다. 요청마다 역할 목록 첫 항목부터, 각 항목 안에서는 해당 provider 계정 순으로 쓸 수 있는 대상을 찾는다. 항목마다 자기 model·effort·service_tier와 자기창을 보내고 같은 요청을 넘긴다. 고른 대상의 창이 양수이고 요청의 `NeedsWindow`보다 작으면 보내지 않고 `codex.ErrWindowTooSmall`을 돌려주며 다음 대상으로 넘어가지 않는다(사슬 순서가 우선순위다). 앞 항목을 막던 조건이 풀리면 다음 요청은 다시 앞에서 시작한다.
 
 | 결과 | 처리·다음 대상 |
 | --- | --- |
@@ -115,6 +115,7 @@ Chat Completions SSE는 event 이름 없는 `data:` frame을 읽으며 `[DONE]`�
 | 모델 미지원 | 계정 전체 exhausted, 지금+1시간, reason `model_unsupported: <본문>`; 다음 계정·항목 |
 | API 크레딧 소진 | 계정 전체 exhausted, 지금+1시간, reason `credit: <본문>`; 다음 계정·항목 |
 | 거부·일반 failed | 계정 rejected, 다음 계정·항목. 자식 수명 동안 유지 |
+| 창 부족(대상 창 < NeedsWindow) | 보내지 않고 `ErrWindowTooSmall` 반환, 전환 없음 |
 | context 초과·모델 요청 일시 장애·ctx 취소·observer 실패·기타 오류 | 그대로 반환, 전환 없음 |
 
 failed 중 `context_length_exceeded`는 전환하지 않고, 사용량 code 세 개는 §8.5대로 처리한다. Responses 과부하 code는 Client가 먼저 재시도한다. 거부·모델 미지원·크레딧 소진은 계정 단위라 뒤의 다른 모델에도 같은 계정을 쓰지 않는다. 구독 사용량은 모델 전용 창이 있어 다른 모델에는 같은 계정을 쓸 수 있다. 겹친 늦은 성공은 rejected나 아직 유효한 credit exhausted를 active로 되돌리지 않는다.

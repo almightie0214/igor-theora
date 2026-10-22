@@ -13,6 +13,7 @@ func compactionSpec(t *testing.T, window, size int, replies ...codex.Response) (
 	s.executor = snapshotExecutor()
 	s.BaseCommit = "base"
 	s.ContextTokens = window
+	p.window = window
 	s.ProviderName, s.Model, s.Effort = "codex", "test-model", "high"
 	s.Prior = &Conversation{CharsPerToken: 2.4, Items: []codex.Item{
 		{Kind: "message", Role: "user", Text: "packet"},

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -57,7 +56,6 @@ func runRoleCatalog(ctx context.Context, roles config.Roles, models config.Model
 // dropUnknown shortens the chain for unknown windows; compare keeps it intact.
 func resolveRoleList(name string, role config.Role, catalogs map[string]map[string]int, dropUnknown bool, logger *slog.Logger) (engine.Role, error) {
 	var targets []codex.Target
-	var windows []int
 	var sources []string
 	var lastErr error
 	for i, entry := range role.Entries() {
@@ -70,19 +68,18 @@ func resolveRoleList(name string, role config.Role, catalogs map[string]map[stri
 			lastErr = err
 			continue
 		}
-		targets = append(targets, codex.Target{Provider: entry.Provider, Model: entry.Model, Effort: entry.Effort, ServiceTier: entry.ServiceTier})
-		windows, sources = append(windows, window), append(sources, source)
+		targets = append(targets, codex.Target{Provider: entry.Provider, Model: entry.Model, Effort: entry.Effort, ServiceTier: entry.ServiceTier, ContextTokens: window})
+		sources = append(sources, source)
 	}
 	if len(targets) == 0 {
 		return engine.Role{}, fmt.Errorf("%w: %v", errRunContextInvalid, lastErr)
 	}
-	first := targets[0]
-	result := engine.Role{Provider: first.Provider, Model: first.Model, Effort: first.Effort, ServiceTier: first.ServiceTier, ContextTokens: slices.Min(windows)}
+	result := engine.Role{Provider: targets[0].Provider, Model: targets[0].Model, Effort: targets[0].Effort, ServiceTier: targets[0].ServiceTier, ContextTokens: targets[0].ContextTokens}
 	if len(targets) > 1 {
 		result.Fallback = targets[1:]
 	}
 	for i, target := range targets {
-		logger.Info("role context window", "role", name, "provider", target.Provider, "model", target.Model, "context_tokens", windows[i], "source", sources[i], "service_tier", target.ServiceTier, "minimum", result.ContextTokens)
+		logger.Info("role context window", "role", name, "provider", target.Provider, "model", target.Model, "context_tokens", target.ContextTokens, "source", sources[i], "service_tier", target.ServiceTier)
 	}
 	return result, nil
 }

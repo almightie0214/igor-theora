@@ -19,67 +19,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-type projectCall struct {
-	index string
-	args  []string
-}
-
-type projectStub struct {
-	calls       []projectCall
-	fail, dirty string
-	unborn      bool
-}
-
-// projectExitError is a Git command that failed with one exit status, so the
-// stub can model an unborn branch without running git.
-type projectExitError struct{ code int }
-
-func (e projectExitError) Error() string { return "git exited" }
-func (e projectExitError) ExitCode() int { return e.code }
-
-func (f *projectStub) LocalIndex(_ context.Context, index string, args ...string) (string, error) {
-	f.calls = append(f.calls, projectCall{index, append([]string(nil), args...)})
-	if args[0] == f.fail {
-		return "", errors.New("injected Git failure")
-	}
-	switch args[0] {
-	case "status":
-		return f.dirty, nil
-	case "symbolic-ref":
-		return "main", nil
-	case "rev-parse":
-		if f.unborn {
-			return "", projectExitError{1}
-		}
-		return strings.Repeat("a", 40), nil
-	case "write-tree":
-		return strings.Repeat("b", 40), nil
-	case "-c":
-		return strings.Repeat("c", 40), nil
-	}
-	return "", nil
-}
-
-// addFor runs one add against the stub Git and returns its exit code, error
-// and printed output.
-func addFor(t *testing.T, dir string, stub *projectStub) (int, error, string) {
-	var out bytes.Buffer
-	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, dir, &out, projectStubInspect(t, dir, stub))
-	return code, err, out.String()
-}
-
-// projectStubInspect serves validation of one directory from a git stub. A
-// second call after `git init` gets the repository the stub just claimed, and a
-// directory created under a link may be named by either spelling.
-func projectStubInspect(t *testing.T, dir string, stub *projectStub) projectInspect {
-	return func(_ context.Context, path string) (projectRepository, string, []error) {
-		if !sameProjectSpelling(dir, path) {
-			t.Fatal(path, dir)
-		}
-		return stub, "main", nil
-	}
-}
-
 func projectFailuresOf(t *testing.T, dir string, failures ...error) projectInspect {
 	return func(_ context.Context, path string) (projectRepository, string, []error) {
 		if !sameProjectSpelling(dir, path) {
@@ -123,6 +62,18 @@ func TestProjectAdd(t *testing.T) {
 	t.Run("db-link", caseProjectDatabaseLink)
 	t.Run("created-physical-path", caseProjectCreatedPhysicalPath)
 	t.Run("shared-settings", caseProjectAddSharedSettings)
+	t.Run("clone", caseProjectClone)
+	t.Run("clone-default-branch", caseProjectCloneDefaultBranch)
+	t.Run("clone-refusals", caseProjectCloneRefusals)
+	t.Run("clone-refused", caseProjectCloneRefused)
+	t.Run("clone-empty-directory", caseProjectCloneEmptyDirectory)
+	t.Run("clone-failure", caseProjectCloneFailure)
+	t.Run("path-clone", caseProjectPathClone)
+	t.Run("path-clone-list-failure", caseProjectPathCloneListFailure)
+	t.Run("remote-sync", caseProjectRemoteSync)
+	t.Run("remote-publish", caseProjectRemotePublish)
+	t.Run("remote-empty", caseProjectRemoteEmpty)
+	t.Run("remote-no-files", caseProjectRemoteNoFiles)
 	for _, mode := range []string{"create", "registry-busy", "inspect-error", "dirty", "duplicate-name", "duplicate-path", "cas-error"} {
 		t.Run(mode, func(t *testing.T) { caseProjectAddCLI(t, mode) })
 	}
@@ -157,7 +108,7 @@ func caseProjectAddCLI(t *testing.T, mode string) {
 		stub.fail = "update-ref"
 	}
 	var out bytes.Buffer
-	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, dir, &out, inspect)
+	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, dir, &out, inspect, stubBoundary(stub))
 	want := map[string]int{"create": 0, "registry-busy": 0, "inspect-error": 2, "dirty": 2, "duplicate-name": 1, "duplicate-path": 1, "cas-error": 1}[mode]
 	if code != want || (err != nil) != (want != 0) {
 		t.Fatal(mode, code, err, out.String())
@@ -225,7 +176,7 @@ func caseProjectAddBranch(t *testing.T) {
 		return &projectStub{}, "topic", nil
 	}
 	var out bytes.Buffer
-	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, dir, &out, blocked)
+	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, dir, &out, blocked, stubBoundary(&projectStub{}))
 	if code != 2 || err == nil || !strings.Contains(out.String(), "main 또는 master") {
 		t.Fatal(code, err, out.String())
 	}
@@ -248,10 +199,8 @@ func caseProjectAddMissingPath(t *testing.T) {
 		return stub, "main", nil
 	}
 	var out bytes.Buffer
-	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, dir, &out, inspect)
-	if code != 0 || err != nil {
-		t.Fatal(code, err, out.String())
-	}
+	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, dir, &out, inspect, stubBoundary(stub))
+	passedAdd(t, code, err, out.String())
 	if inspected != 2 {
 		t.Fatal("validation did not rerun on the new repository", inspected)
 	}
@@ -279,16 +228,11 @@ func caseProjectAddMissingPath(t *testing.T) {
 func caseProjectAddExisting(t *testing.T) {
 	projectHome(t)
 	dir := t.TempDir()
-	configProject(t, dir)
-	writeTestFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
-	writeTestFile(t, filepath.Join(dir, ".gitignore"), ".theora/\n")
-	writeTestFile(t, filepath.Join(dir, "theora.gate.json"), "{\"commands\":[]}\n")
+	existingRepo(t, dir)
 	stub := &projectStub{}
 	var out bytes.Buffer
-	code, err := projectAddWithGit(contractContext(t), arguments{project: dir, name: "mine"}, dir, &out, projectStubInspect(t, dir, stub))
-	if code != 0 || err != nil {
-		t.Fatal(code, err, out.String())
-	}
+	code, err := projectAddWithGit(contractContext(t), arguments{project: dir, name: "mine"}, dir, &out, projectStubInspect(t, dir, stub), stubBoundary(stub))
+	passedAdd(t, code, err, out.String())
 	for _, text := range []string{"· .gitignore (kept)", "· theora.gate.json (kept)", "commit: none", "· .theora/config/theora.json (kept)"} {
 		if !strings.Contains(out.String(), text) {
 			t.Fatal("summary lost", text, out.String())
@@ -318,10 +262,8 @@ func caseProjectAddSettingsNoGit(t *testing.T) {
 	before := readFileString(t, projectConfigPath(dir))
 	stub := &projectStub{}
 	var out bytes.Buffer
-	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, dir, &out, projectStubInspect(t, dir, stub))
-	if code != 0 || err != nil {
-		t.Fatal(code, err, out.String())
-	}
+	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, dir, &out, projectStubInspect(t, dir, stub), stubBoundary(stub))
+	passedAdd(t, code, err, out.String())
 	if !slices.ContainsFunc(stub.calls, func(c projectCall) bool { return c.args[0] == "init" }) || !strings.Contains(out.String(), "git: initialized") {
 		t.Fatal("settings without git were not initialized", out.String(), stub.calls)
 	}
@@ -364,10 +306,8 @@ func caseProjectAddFailureWritesNothing(t *testing.T) {
 	projectHome(t)
 	dir := filepath.Join(t.TempDir(), "missing-parent", "child")
 	var out bytes.Buffer
-	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, dir, &out, projectStubInspect(t, dir, &projectStub{}))
-	if code != 2 || err == nil {
-		t.Fatal(code, err, out.String())
-	}
+	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, dir, &out, projectStubInspect(t, dir, &projectStub{}), stubBoundary(&projectStub{}))
+	refusedAdd(t, 2, code, err, out.String())
 	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("failed add created the path", err)
 	}
@@ -433,7 +373,7 @@ func caseConsoleProjectAddMode(t *testing.T, mode string) {
 				return nil, "", []error{errors.New("invalid repository"), errors.New("path too long")}
 			}
 			return stub, "main", nil
-		})
+		}, stubBoundary(stub))
 		output = captured.String()
 		return code, err
 	}
@@ -451,7 +391,7 @@ func caseConsoleProjectAddMode(t *testing.T, mode string) {
 		t.Fatal(r.Code, r.Body)
 	}
 	if want != 200 {
-		text := map[string]string{"inspect-error": "invalid repository path too long 프로젝트 검증 실패", "cas-error": "injected Git failure", "duplicate": "이미 추가된 프로젝트", "branch-key": "unknown field"}[mode]
+		text := map[string]string{"inspect-error": "invalid repository path too long 프로젝트 검증 실패", "cas-error": "cause: permission_denied", "duplicate": "이미 추가된 프로젝트", "branch-key": "unknown field"}[mode]
 		if !strings.Contains(result["error"], text) || !strings.Contains(result["error"], strings.ReplaceAll(output, "\n", " ")) {
 			t.Fatal("lost add failure output", r.Body)
 		}
@@ -632,7 +572,7 @@ func checkProjectPathReplacement(t *testing.T, name, first string, out *bytes.Bu
 	newDir := t.TempDir()
 	writeTestFile(t, filepath.Join(newDir, "go.mod"), "module fixture\n")
 	out.Reset()
-	code, err := projectPathMove(contractContext(t), name, newDir, newDir, out, projectStubInspect(t, newDir, &projectStub{}))
+	code, err := projectPathMove(contractContext(t), name, newDir, "", newDir, out, projectStubInspect(t, newDir, &projectStub{}), stalledClone())
 	if code != 0 || err != nil {
 		t.Fatal(code, err, out.String())
 	}
@@ -655,13 +595,13 @@ func checkProjectPathReplacement(t *testing.T, name, first string, out *bytes.Bu
 func checkProjectPathRefusals(t *testing.T, newDir string, out *bytes.Buffer) {
 	blocked := t.TempDir()
 	out.Reset()
-	if code, err := projectPathMove(contractContext(t), "이름", blocked, blocked, out, projectFailuresOf(t, blocked, errors.New("invalid primary repository"))); code != 2 || err == nil {
+	if code, err := projectPathMove(contractContext(t), "이름", blocked, "", blocked, out, projectFailuresOf(t, blocked, errors.New("invalid primary repository")), stalledClone()); code != 2 || err == nil {
 		t.Fatal(code, err, out.String())
 	}
 	if registry, _ := projectRegistryRead(); registry.Projects[0].Path != newDir {
 		t.Fatal("failed replacement moved the list", registry.Projects[0].Path)
 	}
-	if code, err := projectPathMove(contractContext(t), "second", newDir, newDir, out, projectStubInspect(t, newDir, &projectStub{})); code != 2 {
+	if code, err := projectPathMove(contractContext(t), "second", newDir, "", newDir, out, projectStubInspect(t, newDir, &projectStub{}), stalledClone()); code != 2 {
 		t.Fatal("registered path was reused", code, err)
 	}
 }
@@ -700,7 +640,7 @@ func caseProjectRegistryBusy(t *testing.T) {
 				t.Fatal("remove accepted a busy project", code, err)
 			}
 			newDir := t.TempDir()
-			if code, err := projectPathMove(contractContext(t), "busy", newDir, newDir, &out, projectStubInspect(t, newDir, &projectStub{})); code != 2 {
+			if code, err := projectPathMove(contractContext(t), "busy", newDir, "", newDir, &out, projectStubInspect(t, newDir, &projectStub{}), stalledClone()); code != 2 {
 				t.Fatal("path accepted a busy project", code, err)
 			}
 			if registry, _ := projectRegistryRead(); len(registry.Projects) != 1 || registry.Projects[0].Path != dir {
@@ -881,7 +821,7 @@ func caseProjectPathBusyDuringInstall(t *testing.T) {
 		return inner(ctx, path)
 	}
 	var out bytes.Buffer
-	code, err := projectPathMove(contractContext(t), "live", newDir, newDir, &out, inspect)
+	code, err := projectPathMove(contractContext(t), "live", newDir, "", newDir, &out, inspect, stalledClone())
 	if code != 2 || err == nil || !strings.Contains(err.Error(), "사용 중") {
 		t.Fatal("path accepted a project that became busy", code, err)
 	}
@@ -895,15 +835,10 @@ func caseProjectPathBusyDuringInstall(t *testing.T) {
 func caseProjectUnbornFirstCommit(t *testing.T) {
 	projectHome(t)
 	dir := t.TempDir()
-	configProject(t, dir)
-	writeTestFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
-	writeTestFile(t, filepath.Join(dir, ".gitignore"), ".theora/\n")
-	writeTestFile(t, filepath.Join(dir, "theora.gate.json"), "{\"commands\":[]}\n")
+	existingRepo(t, dir)
 	stub := &projectStub{unborn: true}
 	code, err, out := addFor(t, dir, stub)
-	if code != 0 || err != nil {
-		t.Fatal(code, err, out)
-	}
+	passedAdd(t, code, err, out)
 	if !slices.ContainsFunc(stub.calls, func(c projectCall) bool {
 		return c.args[0] == "update-ref" && c.args[2] == "refs/heads/main" && c.args[4] == strings.Repeat("0", 40)
 	}) {
@@ -923,9 +858,7 @@ func caseProjectBrokenSettings(t *testing.T) {
 			writeTestFile(t, projectConfigPath(dir), body)
 			stub := &projectStub{}
 			code, err, out := addFor(t, dir, stub)
-			if code != 2 || err == nil {
-				t.Fatal("broken settings was accepted", code, err, out)
-			}
+			refusedAdd(t, 2, code, err, out)
 			if readFileString(t, projectConfigPath(dir)) != body {
 				t.Fatal("validation rewrote the settings")
 			}

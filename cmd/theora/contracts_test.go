@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -33,6 +35,41 @@ func TestAccountSelection(t *testing.T) {
 	t.Run("FileProviderDropsReasoningAfterSwitch", caseFileProviderDropsReasoningAfterSwitch)
 	t.Run("FileProviderCacheTTL", caseFileProviderCacheTTL)
 	t.Run("ScopedWindowSkipsOnlyThatModel", caseScopedWindowSkipsOnlyThatModel)
+	t.Run("WindowTooSmallStopsTheChain", func(t *testing.T) {
+		for _, tc := range []struct {
+			name          string
+			window, needs int
+			want          string
+		}{
+			{"second target too small", 100000, 500000, "context window too small: xai/second 100000"},
+			{"second target fits", 100000, 50000, ""},
+			{"unmeasured request is sent", 100000, 0, ""},
+			{"unknown target window is sent", 0, 500000, ""},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if strings.HasPrefix(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "codex") {
+						w.WriteHeader(429)
+						fmt.Fprint(w, `{"error":{"type":"usage_limit_reached"}}`)
+						return
+					}
+					if tc.want != "" {
+						t.Error("the refused target received the request")
+					}
+					sendCompleted(w)
+				}))
+				defer srv.Close()
+				p := newChainProvider(t, srv.URL)
+				req := chainRequest()
+				req.Fallback[0].ContextTokens, req.NeedsWindow = tc.window, tc.needs
+				resp, err := p.Complete(context.Background(), req)
+				if tc.want != "" && (err == nil || err.Error() != tc.want || resp.Tried != nil) ||
+					tc.want == "" && (err != nil || resp.Status != "completed" || resp.Model != "second") {
+					t.Fatalf("resp=%+v err=%v", resp, err)
+				}
+			})
+		}
+	})
 }
 
 func TestCLICommands(t *testing.T) {
@@ -308,7 +345,7 @@ func addFrom(t *testing.T, cwd string) (string, string) {
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
 	var out bytes.Buffer
-	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, cwd, &out, projectStubInspect(t, dir, &projectStub{}))
+	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, cwd, &out, projectStubInspect(t, dir, &projectStub{}), stalledClone())
 	if code != 0 || err != nil {
 		t.Fatal(code, err, out.String())
 	}

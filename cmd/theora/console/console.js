@@ -22,7 +22,6 @@ function address(path,mode='push') {
  clearAreaError();
 }
 const currentProject=()=>state.projects.find(p=>p.current)?.id||'';
-const localSource=source=>!source || source===currentProject();
 const taskParts=key=>{const parts=key.split('/');return parts.length===3?parts:[currentProject(),...parts];};
 const sourcePath=(path,source)=>path+(path.includes('?')?'&':'?')+'project='+encodeURIComponent(source);
 function taskReadPath(path,key) {const [source,goal,id]=taskParts(key);return sourcePath(path+goal+'/'+id,source);}
@@ -279,11 +278,11 @@ function rebuildBoard() {
   const control=view.execution;
   data.execution[p.id]=control;p.counts=view.counts;
   if(state.project && state.project!==p.id && screen!=='projects')continue;
-  const row=t=>({...t,project:p.id,project_name:t.project_name||p.name,execution_control:control,readonly:!p.current});
+  const row=t=>({...t,project:p.id,project_name:t.project_name||p.name,execution_control:control});
   const rich=mergeRows(view.tasks,view.graph_tasks);
   const all=(view.goal_tasks||rich).map(t=>row({...t,...rich.find(x=>rowKey(x)===rowKey(t))})), q=state.query.toLowerCase();
   const matched=screen==='projects'?all:all.filter(t=>V.taskMatches(t,q));
-  const goals=(view.goals||[]).map(g=>({...g,project:p.id,project_name:p.name,execution:control,readonly:!p.current}));
+  const goals=(view.goals||[]).map(g=>({...g,project:p.id,project_name:p.name,execution:control}));
   const closed=new Set(goals.filter(g=>g.closed).map(g=>g.id));
   const tasks=matched.filter(t=>t.status!=='done' && !closed.has(t.goal));
   data.goal_tasks.push(...matched);data.tasks.push(...tasks);
@@ -533,7 +532,7 @@ function toolbarAction(label,action) {
  return `<button class="icon-btn" data-action="${action}" aria-label="${label}">${V.icons.plus}</button>`;
 }
 function paintCreate() {
- const create=screen==='projects'?['프로젝트 추가','project-add']:screen==='tasks' && localSource(state.project)?['Goal 추가','goal-add']:screen==='compare' && route==='/compare'?['비교 만들기','compare-new']:null;
+ const create=screen==='projects'?['프로젝트 추가','project-add']:screen==='tasks'?['Goal 추가','goal-add']:screen==='compare' && route==='/compare'?['비교 만들기','compare-new']:null;
  const box=$('page-create');
  box.hidden=!create;if(box.querySelector('button')?.dataset.action!==create?.[1])box.innerHTML=create?toolbarAction(...create):'';
 }
@@ -838,11 +837,13 @@ function markSelected(){
 }
 function paintScope() {
  const d=boardData();if(!d)return;
- const scope=new Set(d.control.scope);
+ const scope=new Set(d.control.scope), own=currentProject();
  for(const row of document.querySelectorAll('#board tr[data-task],#goal-board tr[data-task]')) {
   const task=d.tasks.concat(d.graph_tasks||[]).find(t=>V.taskKey(t)===row.dataset.task);
-  row.classList.toggle('in-scope',!!task && !task.execution && !task.readonly && d.control.mode==='until' && scope.has(task.goal+'/'+task.id));
-  row.classList.toggle('scope-preview',!!task && !task.execution && !task.readonly && !V.taskEnded(task) && state.preview>0 && task.seq<=state.preview);
+  // The run-scope control is read for the console's own project only, so its scope marks only those rows.
+  const mine=!!task && task.project===own;
+  row.classList.toggle('in-scope',mine && !task.execution && d.control.mode==='until' && scope.has(task.goal+'/'+task.id));
+  row.classList.toggle('scope-preview',mine && !task.execution && !V.taskEnded(task) && state.preview>0 && task.seq<=state.preview);
  }
 }
 for(const name of ['pointerover','focusin'])document.addEventListener(name,event=>{
@@ -881,7 +882,7 @@ function waitEngine(action, target, button) {
 function header(d) {
  restartToasts(d.engine);
  $('engine-actions').setAttribute('aria-label','실행 제어 · '+d.project.name);$('quota-card').title='사용현황 · '+d.project.name;
- $('engine').title='운영 대상 · '+d.project.name;
+ $('engine').title='엔진 · '+d.project.name;
  for (const key of ['running','blocked','pending']) {
   const node=document.querySelector(`#counts [data-count="${key}"] strong`);
   if (node) {node.textContent=key==='pending'?d.counts.pending+d.counts.ready:d.counts[key];document.querySelector(`#counts [data-count="${key}"] .name`).textContent=V.statusName(key);}
@@ -978,12 +979,12 @@ function paintInbox(d) {
   const body=V.esc(String(n.text||'').split('\n').slice(0,2).join('\n'));
   const line=`<div class="inbox-line"><span class="inbox-kind">${n.kind==='decision'?V.esc(inboxTitle(n)):kinds[n.kind]||V.esc(n.kind)}</span><strong data-user class="inbox-title">${title}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>`;
   const text=line+(body?`<span data-user class="inbox-body">${body}</span>`:'');
-  if (n.kind==='run_request') return `<div class="inbox-item"><div class="inbox-line"><span class="inbox-kind">명령 승인</span><strong data-user class="inbox-title">${V.esc(inboxTitle(n))}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>${V.sourceBox(n.argv,true,'argv')}${n.text?V.sourceBox(n.text,true,'text'):''}<div class="dialog-actions">${[false,true].map(approve=>V.actionButton(approve?'승인':'거부','approve-command',`class="${approve?'btn-accent':''}" data-goal="${V.esc(n.goal)}" data-task-id="${V.esc(n.task)}" data-seq="${n.seq}" data-approve="${approve}"`)).join('')}</div></div>`;
+  if (n.kind==='run_request') return `<div class="inbox-item"><div class="inbox-line"><span class="inbox-kind">명령 승인</span><strong data-user class="inbox-title">${V.esc(inboxTitle(n))}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>${V.sourceBox(n.argv,true,'argv')}${n.text?V.sourceBox(n.text,true,'text'):''}<div class="dialog-actions">${[false,true].map(approve=>V.actionButton(approve?'승인':'거부','approve-command',`class="${approve?'btn-accent':''}" data-goal="${V.esc(n.goal)}" data-task-id="${V.esc(n.task)}" data-seq="${n.seq}" data-approve="${approve}" data-source="${V.esc(n.project||'')}"`)).join('')}</div></div>`;
   if (n.kind==='design_ready') return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}">${text}</button>`+V.actionButton('등록','design-register',`data-chat="${n.chat}" data-goal="${V.esc(n.goal)}" data-revision="${n.revision}"`);
   if (n.kind==='retro') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}">${text}</button>`;
   if (n.task) {
    const task=d.tasks.find(t=>t.goal===n.goal&&t.id===n.task), grant=task?.status==='blocked'&&['budget_exhausted: ','line_budget: '].some(prefix=>(task.blocked_reason||'').startsWith(prefix));
-   return `<button class="inbox-item" data-task="${V.esc(n.goal+'/'+n.task)}">${text}</button>`+(grant?V.actionButton('예산 승인','grant',`data-grant-ref="${V.esc(n.goal+'/'+n.task)}"`):'');
+   return `<button class="inbox-item" data-task="${V.esc(n.goal+'/'+n.task)}">${text}</button>`+(grant?V.actionButton('예산 승인','grant',`data-grant-ref="${V.esc(n.goal+'/'+n.task)}" data-source="${V.esc(n.project||'')}"`):'');
   }
   if (n.kind==='auth_paused') return `<a class="inbox-item" href="/settings/accounts">${text}</a>`;
   if (n.url && /^https?:\/\//i.test(n.url)) return `<a class="inbox-item" href="${V.esc(n.url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
@@ -1149,8 +1150,8 @@ function board() {
   const shown=tasks.filter(t=>status!=='running' || !state.runningChip || V.taskStatus(t)===state.runningChip);visible+=shown.length;
   for (const raw of shown) {
    const t=executionTask(raw);
-   const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t,boardData().tasks,state.snapshot.control,state.snapshot.engine.state);
-   row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-label',V.taskLabel(t)+' · '+V.statusName(V.taskStatus(t)));row.hidden=collapsed;
+   const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t,boardData().tasks,boardRowsControl(t),boardEngine(),rowProject(t));
+   row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-label',rowLabel(t));row.hidden=collapsed;
    if (row.innerHTML!==html) row.innerHTML=html;
    body.append(row);existing.delete(key);
   }
@@ -1213,7 +1214,7 @@ async function readGoalTasks(id) {
   const [project,goal]=id.split('/');
   const data=await get(sourcePath('/api/goal/'+encodeURIComponent(goal),project));
   if(serial!==state.serial)return;
-  if(!state.goalFolds.get(id) || data.status==='done')state.goalTasks.set(id,{done:data.status==='done',snapshot,rows:data.tasks.map(t=>({...t,goal,project,readonly:!localSource(project)}))});
+  if(!state.goalFolds.get(id) || data.status==='done')state.goalTasks.set(id,{done:data.status==='done',snapshot,rows:data.tasks.map(t=>({...t,goal,project}))});
  }catch(error){
   if(error.cancelled || serial!==state.serial)return;
   fail(error);
@@ -1240,6 +1241,15 @@ function focusBoard(root,focus,selectors) {
  const target=[...root.querySelectorAll(selectors)].find(el=>(focus.task?el.dataset.task===focus.task:el.dataset.goalGroup===focus.group) && el.closest('[data-graph-goal]')?.dataset.graphGoal===focus.goal);
  target?.focus({preventScroll:true});
 }
+// Only the console's own project has its run-scope control in the screen data; another
+// project's rows carry no old-scope control, so their actions cannot target the wrong one.
+const ownScope=project=>project===currentProject()?state.snapshot.control:null;
+function boardRowsControl(t) {return ownScope(t.project);}
+function boardEngine() {return state.snapshot.engine.state;}
+// A board spanning every project names each row's project, so two identical Goal/Task
+// numbers stay distinguishable before their actions are used.
+function rowProject(t) {return state.project?'':t.project_name||t.project||'';}
+function rowLabel(t) {return [rowProject(t),V.taskLabel(t),V.statusName(V.taskStatus(t))].filter(Boolean).join(' · ');}
 function goalBoard() {
  if(!$('goal-board')){$('content').innerHTML=V.goalBoardTable();state.goalBoardHTML='';}
  const d=boardData(), all=[...d.tasks,...(d.graph_tasks||[])];
@@ -1263,7 +1273,7 @@ function goalBoard() {
   html+=V.goalGroup(g,folded,d.goals,state.goalPending);
   if(folded)continue;
   if(ended && (!item || item.error))html+=`<tr><td colspan="${V.columnCount('goals')}" class="muted">${item?.error?'불러오지 못함 — 다시 펼치세요':'불러오는 중…'}</td></tr>`;
-  else html+=rows.map(t=>V.goalTaskRow(t,all,state.snapshot.control,state.snapshot.engine.state)).join('');
+  else html+=rows.map(t=>V.goalTaskRow(t,all,boardRowsControl(t),boardEngine())).join('');
  }
  const body=$('goal-board').querySelector('tbody');
  const filtered=q || hasColumnFilter();
@@ -1635,7 +1645,7 @@ async function measureModel(part) {
  const controller=new AbortController();
  edit.request=controller;
  try {
-  const result=await post('/settings/models/measure',{provider:parts.provider,model:parts.model,window:measureWindow,efforts:measureEfforts},false,controller.signal);
+  const result=await post('/settings/models/measure',{provider:parts.provider,model:parts.model,window:measureWindow,efforts:measureEfforts},'',false,controller.signal);
   if(state.editPanel!==edit)return;
   if(result.status!==200)throw new Error(result.error||result.message||String(result.status));
   let filled=false;
@@ -1666,7 +1676,7 @@ function paintPagePanel() {
  const project=screen==='projects' && state.projectOpen;
  $('page-detail').hidden=!!state.selected || !project;
  const d=boardData(), p=state.projects.find(p=>p.id===(state.projectDetail||currentProject()));
- const data=p?{...d,project:p.current?{...state.snapshot.project,...p}:p,goals:(d.goals||[]).filter(g=>g.project===p.id),engine:p.current?state.snapshot.engine:{state:'읽기 전용'}}:state.snapshot;
+ const data=p?{...d,project:p.current?{...state.snapshot.project,...p}:p,goals:(d.goals||[]).filter(g=>g.project===p.id),engine:p.current?state.snapshot.engine:{}}:state.snapshot;
  $('page-detail-body').innerHTML=project?V.projectPanel(data,state.projectTab):'';
  for(const button of document.querySelectorAll('[data-project]'))button.closest('tr')?.classList.toggle('selected',button.dataset.project===(state.projectDetail||currentProject()));
  sizePanels();paintIcons();
@@ -2063,7 +2073,7 @@ function paintGoal() {
  const box=$('goal-data');if(!box)return;
  const snapshotGoal=boardData()?.goals?.find(g=>g.id===state.goal.id && g.project===state.source);
  const control=state.task?.execution_control||snapshotGoal?.execution||state.goal.execution;
- const html=V.goalOverview({...state.goal,execution:control,execution_ui:bulkTarget('goal',state.source,state.goal.id,control)},state.selected,snapshotGoal?.issue_url);
+ const html=V.goalOverview({...state.goal,execution:control,run_control:(state.source||currentProject())===currentProject(),execution_ui:bulkTarget('goal',state.source,state.goal.id,control)},state.selected,snapshotGoal?.issue_url);
  if(box.innerHTML!==html){const focus=document.activeElement?.dataset.executionKey;box.innerHTML=html;if(focus)focusExecution(box,focus);}
 }
 async function loadGoal(force=false) {
@@ -2074,9 +2084,9 @@ async function loadGoal(force=false) {
  if(!$('goal-data'))$('detail-goal').innerHTML=V.empty('Goal 불러오는 중…');
  try {
   const data=await request;if(serial!==state.detailSerial)return;
-  state.goal={...data,project:state.source,readonly:!localSource(state.source)};
+  state.goal={...data,project:state.source};
   executionUI().observe({project:state.source,execution:data.execution,tasks:data.tasks,goals:[data]});
-  if(!$('goal-data'))$('detail-goal').innerHTML='<div id="goal-data"></div><div class="goal-close"><label>Goal 닫기 사유<textarea id="close-reason" placeholder="사유"></textarea></label>'+V.actionButton('Goal 닫기','goal-close','class="btn-danger"');if(state.goal.readonly)$('detail-goal').querySelector('.goal-close')?.remove();paintGoal();
+  if(!$('goal-data'))$('detail-goal').innerHTML='<div id="goal-data"></div><div class="goal-close"><label>Goal 닫기 사유<textarea id="close-reason" placeholder="사유"></textarea></label>'+V.actionButton('Goal 닫기','goal-close','class="btn-danger"');paintGoal();
  }catch(error){if(!error.cancelled && serial===state.detailSerial){if(!state.goal)$('detail-goal').innerHTML=V.empty('Goal을 불러오지 못했습니다. 탭을 다시 선택하세요.');fail(error);}}
  finally{if(serial===state.detailSerial)state.goalRequest=null;}
 }
@@ -2171,9 +2181,8 @@ async function openTask(key,changeURL=true) {
   let composeOpen=false;try{composeOpen=localStorage.getItem('compose')==='true';}catch{}
   compose.open=task.status==='blocked'&&(task.blocked_reason||'').startsWith('needs_input:')||composeOpen;
   compose.addEventListener('toggle',()=>remember('compose',String(compose.open)));
-  task.project=state.source;task.project_name=state.projects.find(p=>p.id===state.source)?.name;task.readonly=!localSource(state.source);task.related?.forEach(t=>t.project=state.source);
-  if(!task.readonly){restoreDraft($('task-message'));bindCompose($('task-message'));}
-  if(task.readonly)$('task-compose').remove();
+  task.project=state.source;task.project_name=state.projects.find(p=>p.id===state.source)?.name;task.related?.forEach(t=>t.project=state.source);
+  restoreDraft($('task-message'));bindCompose($('task-message'));
   state.task=task;executionUI().observe({project:state.source,execution:task.execution_control,tasks:[task]});syncPolling();$('detail-overview').innerHTML=V.taskOverview(task,taskGoal());taskFacts(task);detailTab(state.detailTab);await loadLog();
  } catch(error) {if(serial===state.detailSerial)fail(error);}
 }
@@ -2183,7 +2192,6 @@ function taskFacts(task) {
  if(facts.innerHTML!==html)facts.innerHTML=html;
  const actions=$('detail-actions'), actionHTML=V.detailActions(task);
  if(actions&&actions.innerHTML!==actionHTML){const focused=actions.contains(document.activeElement)?document.activeElement?.dataset.executionKey:null;actions.innerHTML=actionHTML;if(focused)focusExecution(actions,focused);}
- if(task.readonly)return;
  // Only visibility changes on a wake: keep compose, input, draft and open state.
  const compose=$('task-compose'), answer=task.status==='blocked'&&(task.blocked_reason||'').startsWith('needs_input:'), tell=task.status==='running' && task.stage!=='goal_review';
  compose.querySelector('[data-action="answer"]').hidden=!answer;
@@ -2196,7 +2204,7 @@ async function refreshTask(snapshotSerial) {
  const key=state.selected, serial=state.detailSerial;
  const task=await get(taskReadPath('/api/task/',key));
  if(serial!==state.detailSerial||snapshotSerial!==state.serial||!$('detail-facts')||!acceptExecution(state.source,task.execution_control))return;
- task.project=state.source;task.project_name=state.projects.find(p=>p.id===state.source)?.name;task.readonly=!localSource(state.source);task.related?.forEach(t=>t.project=state.source);
+ task.project=state.source;task.project_name=state.projects.find(p=>p.id===state.source)?.name;task.related?.forEach(t=>t.project=state.source);
  state.task=task;executionUI().observe({project:state.source,execution:task.execution_control,tasks:[task]});taskFacts(task);paintGoal();
  const data=$('overview-data'), html=V.taskOverviewData(task,taskGoal());
  if(data.innerHTML!==html){const open=data.querySelector('details')?.open;data.innerHTML=html;data.querySelector('details').open=open;}
@@ -2688,10 +2696,10 @@ document.addEventListener('click',event=>{
  input.setAttribute('aria-pressed',String(input.getAttribute('aria-pressed')!=='true'));
  autosave(input.matches('[data-credits]')?'credits:'+input.dataset.credits:'judge');
 });
-async function post(path,data,form=false,signal=null) {
+async function post(path,data,source='',form=false,signal=null) {
  const origin=addressKey;
  try {
- const response=await fetch(sourcePath(path,currentProject()),{method:'POST',keepalive:path.startsWith('/settings/'),...(signal?{signal}:{}),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
+ const response=await fetch(source?sourcePath(path,source):path,{method:'POST',keepalive:path.startsWith('/settings/'),...(signal?{signal}:{}),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
  const text=await response.text();
  let result;try{result=JSON.parse(text);}catch{result={message:text};}
  if(!response.ok && !path.startsWith('/settings/') && !path.startsWith('/design/'))throw new Error(result.error||result.message||String(response.status));
@@ -2832,7 +2840,10 @@ async function projectAction(action,button) {
 }
 function goalDialog(opener) {
  let dialog=$('goal-dialog');
- if(!dialog){dialog=document.createElement('dialog');dialog.id='goal-dialog';dialog.innerHTML='<form class="dialog-form"><h2>Goal 추가</h2><p class="dialog-note">Goal JSON을 붙여 넣습니다. design은 Markdown이고 최대 256 KiB입니다.</p><div class="dialog-body"><label>Goal JSON<textarea id="goal-json" rows="16" cols="70" aria-label="Goal JSON"></textarea></label><p id="goal-error" class="error-text" role="alert"></p></div><div class="dialog-actions"><button type="button" data-action="goal-cancel">취소</button><button type="button" class="btn-accent" data-action="goal-submit">추가</button></div></form>';document.body.append(dialog);dialog.addEventListener('close',()=>{const opener=dialog.returnFocus;queueMicrotask(()=>returnFocus(opener));});}
+ if(!dialog){dialog=document.createElement('dialog');dialog.id='goal-dialog';dialog.innerHTML='<form class="dialog-form"><h2>Goal 추가</h2><p class="dialog-note">Goal JSON을 붙여 넣습니다. design은 Markdown이고 최대 256 KiB입니다.</p><div class="dialog-body"><label>프로젝트<select id="goal-project" aria-label="프로젝트"></select></label><label>Goal JSON<textarea id="goal-json" rows="16" cols="70" aria-label="Goal JSON"></textarea></label><p id="goal-error" class="error-text" role="alert"></p></div><div class="dialog-actions"><button type="button" data-action="goal-cancel">취소</button><button type="button" class="btn-accent" data-action="goal-submit">추가</button></div></form>';document.body.append(dialog);dialog.addEventListener('close',()=>{const opener=dialog.returnFocus;queueMicrotask(()=>returnFocus(opener));});}
+ const select=$('goal-project'), chosen=state.project;
+ select.innerHTML=(chosen?'':'<option value="">프로젝트 선택</option>')+state.projects.map(p=>`<option value="${V.esc(p.id)}">${V.esc(p.name)}</option>`).join('');
+ select.value=state.projects.some(p=>p.id===chosen)?chosen:'';
  dialog.returnFocus=opener||document.activeElement;dialog.showModal();
 }
 async function loadMCP() {
@@ -2868,7 +2879,7 @@ async function assistantAvatar(file) {
   try{const side=Math.min(image.width,image.height);canvas.getContext('2d').drawImage(image,(image.width-side)/2,(image.height-side)/2,side,side,0,0,256,256);}finally{image.close();}
   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
   if(!blob)throw new Error('사진을 줄이지 못했습니다. 다른 사진으로 다시 시도하세요.');
-  const response=await fetch(sourcePath('/settings/assistant/avatar',currentProject()),{method:'POST',headers:{'Content-Type':'image/png'},body:blob});
+  const response=await fetch('/settings/assistant/avatar',{method:'POST',headers:{'Content-Type':'image/png'},body:blob});
   const result=await response.json();if(!response.ok)throw new Error(result.error||'사진을 저장하지 못했습니다.');
   const data=await get('/api/settings');state.settings.assistant=data.assistant;
   if(section===$('assistant-settings')){$('assistant-profile-photo').innerHTML=V.assistantPhoto(data.assistant);section.querySelector('[data-action="assistant-avatar-delete"]').disabled=false;}
@@ -3013,7 +3024,7 @@ async function writeAction(button) {
 }
 async function sendAction(action,button) {
  if(action==='engine-reload')return post('/engine/reload',{});
- if(action==='approve-command')return post('/task/approve_run',{goal:button.dataset.goal,task:button.dataset.taskId,seq:Number(button.dataset.seq),approve:button.dataset.approve==='true'});
+ if(action==='approve-command')return post('/task/approve_run',{goal:button.dataset.goal,task:button.dataset.taskId,seq:Number(button.dataset.seq),approve:button.dataset.approve==='true'},button.dataset.source||'');
  if(action==='retro-run')return post('/retro/run',{});
  if(action==='design-register'){
   const result=await post('/design/register',{chat:Number(button.dataset.chat),goal:button.dataset.goal,revision:Number(button.dataset.revision)});
@@ -3029,16 +3040,22 @@ async function sendAction(action,button) {
   showInbox(false);navigate('/design/'+result.chat);return result;
  }
  if(action.startsWith('run-'))return post('/run/control',{action:action.slice(4),target:button.dataset.target||''});
- if(['grant','answer','retry','tell','goal-close'].includes(action) && !button.dataset.grantRef && !button.dataset.retryRef && !localSource(state.source))throw new Error('외부 프로젝트는 읽기 전용입니다.');
  if(action==='grant'){
-  const reason=button.dataset.grantRef?prompt('예산 승인 이유'):$('task-message').value;
+  const reason=button.dataset.grantRef?prompt('예산 승인 이유'):$('task-message').value, source=button.dataset.source||(button.dataset.grantRef?'':state.source);
   if(!reason||!reason.trim())throw new Error('예산 승인 이유를 입력하세요.');
-  return post('/task/grant',{task:button.dataset.grantRef||state.taskRef,reason},true);
+  return post('/task/grant',{task:button.dataset.grantRef||state.taskRef,reason},source,true);
  }
- if(['answer','retry','tell'].includes(action))return post('/task/'+action,{task:button.dataset.retryRef||state.taskRef,...(action==='retry'?{}:{text:$('task-message').value})},true);
- if(['goal-stop','goal-start'].includes(action))return post('/run/goal',{goal:button.dataset.goal,action:action.slice(5)});
- if(action==='goal-close')return post('/goal/close',{goal:state.taskRef.split('/')[0],reason:$('close-reason').value},true);
- if(action==='goal-submit')return post('/goal/add',JSON.parse($('goal-json').value));
+ if(['answer','retry','tell'].includes(action)){
+  const source=button.dataset.source||(button.dataset.retryRef?'':state.source);
+  return post('/task/'+action,{task:button.dataset.retryRef||state.taskRef,...(action==='retry'?{}:{text:$('task-message').value})},source,true);
+ }
+ if(['goal-stop','goal-start'].includes(action))return post('/run/goal',{goal:button.dataset.goal,action:action.slice(5)},button.dataset.source||'');
+ if(action==='goal-close')return post('/goal/close',{goal:state.taskRef.split('/')[0],reason:$('close-reason').value},state.source,true);
+ if(action==='goal-submit'){
+  const source=$('goal-project').value;
+  if(!source)throw new Error('Goal을 등록할 프로젝트를 고르세요.');
+  return post('/goal/add',JSON.parse($('goal-json').value),source);
+ }
  if(action==='telegram-token'){const input=$('telegram-token'),token=input.value;const result=await post('/telegram/token',{token});if(input.value===token)input.value='';return result;}
  if(action==='judge-key'){const input=$('judge-key-input'),key=input.value;const result=await post('/judge/key',{key});if(input.value===key)input.value='';return result;}
  if(action==='telegram-bind')return post('/telegram/bind',{chat_id:state.settings.telegram.pending?.chat_id});

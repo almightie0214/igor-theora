@@ -759,7 +759,10 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-messages,.design-input{width:100%;max-width:824px;margin:0 auto}
 .design-messages{padding:24px 32px;font-size:var(--fs-read);line-height:23px}
 .design-answer,.design-user-row{max-width:760px;font-size:var(--fs-read);line-height:23px}
-.design-input{flex:none;padding:0 32px 17px}
+.design-input{display:flex;flex-direction:column;flex:none;max-height:max(115px,60cqh);overflow-y:auto;overscroll-behavior:contain;padding:0 32px 17px}
+/* While the model menu is open the composer stops being a scroll box so the menu
+   keeps its upward place; the capped secondary rows still bound the height. */
+.design-input:has(#design-model-menu:not([hidden])){overflow:visible}
 #design-thread{overflow-anchor:none;scroll-behavior:auto}
 .design-date{text-align:center;color:var(--muted);font-size:11px;margin:12px 0;border-bottom:1px solid var(--line)}
 #design-thread time{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
@@ -774,7 +777,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-answer{margin-bottom:28px}
 .design-answer h2{font-size:18px;line-height:1.5;letter-spacing:-.5px;font-weight:500;margin:2px 0 13px}
 .design-answer>small{display:block;margin-top:15px;font-size:11px;line-height:1.8;color:var(--muted)}
-.design-chat-stats{font-size:11px;line-height:1.7;color:var(--muted)}
+.design-chat-stats{min-width:0;font-size:11px;line-height:1.7;color:var(--muted)}
 .design-files{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .design-user .design-files{justify-content:flex-end}
 .design-choice{border:1px solid var(--line);border-radius:8px;padding:14px;margin-top:16px;background:var(--bg-sub)}
@@ -814,12 +817,39 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-file button{flex:none}
 .design-user .design-file{flex-direction:column}
 .design-compose{display:flex;align-items:flex-end;min-width:0;border:1px solid var(--line-strong);border-radius:var(--r-md);background:var(--bg);padding:var(--sp-1);gap:var(--sp-1)}
-.design-input>.design-files{margin:var(--sp-2) 0}
+.design-input>.design-files{margin:var(--sp-2) 0;flex:0 1 auto;min-height:28px;max-height:max(72px,18cqh);overflow-y:auto;overscroll-behavior:contain}
 .design-input>.design-files:empty{display:none}
+/* The composer takes at most 60cqh of the conversation and never pushes the
+   thread out of the shell. The stop row, the box with its send button (the
+   textarea keeps its standard 40% growth cap, so a long draft is never shrunk),
+   the tools row and the model note or error never shrink, so no row can be
+   squashed under a taller sibling and overlap it. Attachments and the model
+   controls keep a readable 28px minimum and their own max-height, so nothing
+   collapses to an unusable zero-height box and each reads its whole content
+   through its own scroll. When those rows together exceed the bound the composer
+   itself scrolls as the outer boundary, so every row stays reachable and separated
+   with the keyboard open (§3.2). #design-tools is not a scroll box: it holds the
+   absolutely placed model menu that opens upward. */
+.design-input>.design-delivery-tools,.design-input>.design-compose{flex:none}
+.design-input>#design-model-note,.design-input>#design-error{flex:none;max-height:max(32px,8cqh);overflow-y:auto;overscroll-behavior:contain}
+.design-input>#design-tools{flex:none}
+.design-model-tools{flex:0 1 auto;min-height:28px;max-height:max(72px,16cqh);overflow-y:auto;overscroll-behavior:contain}
 #design-text{display:block;flex:1;width:100%;min-width:0;border:0;border-radius:var(--r-md);min-height:28px;line-height:20px;padding:4px;margin:0;resize:none;max-height:max(28px,40cqh);overflow-y:auto;background:var(--bg);font-size:var(--fs-md)}
 #design-text:focus{outline:none;border:0;box-shadow:none}
 .design-layout button:focus-visible,.design-layout select:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
 .design-compose-tools{display:flex;align-items:center;flex-wrap:wrap;gap:var(--sp-1);min-width:0;position:relative;margin:var(--sp-2) 0}
+/* A secondary block reads from its own fold: a wide screen keeps the block in
+   place with no trigger, a narrow one prepends the trigger and folds the block
+   away until it is opened (§3.2). What must stay readable while folded keeps
+   [data-fold-keep]. */
+.design-fold{display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:none;color:var(--text-sub);font-weight:500;min-width:0;max-width:100%}
+.design-fold .chevron{flex:none;width:16px;height:16px;transition:transform var(--dur-fast)}
+.design-fold .chevron.folded{transform:rotate(-90deg)}
+.design-fold>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-fold-open]{min-width:0;max-width:100%}
+[data-fold-open]>.design-fold{margin-bottom:2px}
+[data-folded]>:not(.design-fold):not([data-fold-keep]){display:none!important}
+[data-fold-content]{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .design-model-tools{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:var(--sp-1);min-width:0;max-width:100%;margin-left:auto}
 .design-model-tools>*{flex:none;max-width:100%;scroll-margin:4px}
 #design-model{display:inline-flex;min-width:80px;max-width:180px;padding:0 4px;font-size:12px;text-align:left;gap:4px}
@@ -833,7 +863,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 #design-reasoning{margin:0}
 #design-effort-note{white-space:nowrap;font-size:11px;font-weight:500;color:var(--muted)}
 #design-reasoning:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
-#design-model-note{font-size:var(--fs-xs);color:var(--muted)}
+#design-model-note{display:block;font-size:var(--fs-xs);color:var(--muted)}
 #design-model-note:empty{display:none}
 #design-send,#design-attach{flex:none}
 #design-send[hidden]{display:none}

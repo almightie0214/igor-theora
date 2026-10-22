@@ -11,11 +11,15 @@ engine은 소비자 정의 `Git` interface의 `Deps.Git`만 쓴다. 실제 어�
 모든 gitops Git 실행은 한 진입점에서 다음 보호 설정을 붙인다.
 
 - `git -C <dir> -c core.hooksPath=<빈 임시 디렉터리> -c commit.gpgsign=false -c advice.detachedHead=false -c gc.auto=0 -c maintenance.auto=false -c core.fsmonitor=false ...`.
-- 부모의 `GIT_*` 환경변수는 대소문자와 관계없이 제거하고 `GIT_TERMINAL_PROMPT=0`·`GIT_CONFIG_NOSYSTEM=1`과 호출에 필요한 `GIT_INDEX_FILE` 등을 설정한다. 상속된 저장소·index·config 지정이 작업 대상과 보호 설정을 바꾸지 못하게 한다. push만 사용자 인증 설정을 읽도록 `GIT_CONFIG_NOSYSTEM=0`으로 덮는다.
+- 부모의 `GIT_*` 환경변수는 대소문자와 관계없이 제거하고 `GIT_TERMINAL_PROMPT=0`·`GIT_CONFIG_NOSYSTEM=1`과 호출에 필요한 `GIT_INDEX_FILE` 등을 설정한다. 상속된 저장소·index·config 지정이 작업 대상과 보호 설정을 바꾸지 못하게 한다. 네트워크 명령(fetch·push·ls-remote·clone)만 사용자 인증 설정을 읽도록 `GIT_CONFIG_NOSYSTEM=0`으로 덮는다. Git for Windows는 자격 관리자를 system gitconfig에 두므로, 인증이 필요한 원격은 이 클래스에서만 자격을 얻는다.
 - hooks·서명·fsmonitor·자동 정리가 실행 중 별도 프로그램이나 메타데이터 writer를 만들지 않게 한다. 자동 정리가 꺼져 있으므로 운영자는 엔진을 멈춘 동안 `git gc`로 객체를 정리한다.
-- Git stderr는 원인 분류 직후 버리고 오류·로그에 원문을 넣지 않는다. filter 명령 등에 비밀이 포함될 수 있기 때문이다. 원인 이름은 `config_unreadable`·`permission_denied`·`worktree_incomplete`·`lock_held`·`object_missing`·`not_repository`·`unknown`이며 deadline·WaitDelay 초과는 `timeout`이다.
+- Git stderr는 원인 분류 직후 버리고 오류·로그에 원문을 넣지 않는다. filter 명령 등에 비밀이 포함될 수 있기 때문이다. 원인 이름은 `config_unreadable`·`permission_denied`·`worktree_incomplete`·`lock_held`·`object_missing`·`not_repository`·`unknown`이며 deadline·WaitDelay 초과는 `timeout`이다. 네트워크 명령은 여기에 `auth_failed`(인증 실패)·`repository_not_found`(저장소 없음)·`network_unreachable`(호스트 해석·접속 실패)를 더하며, 원인은 Git의 고정 진단 문구로만 고른다. 그래서 주소 오타와 인증 실패를 원문 없이 구별한다.
 
-구현: [Repo](../../../core/gitops/repo.go), [명령 실행](../../../core/gitops/command.go), [Git 어댑터](../../../core/engine/repo.go), [push](../../../core/gitops/push.go).
+`Clone(ctx, address, target)`은 `git clone -- <address> <target>`을 대상의 부모 디렉터리에서 실행한다. Git이 대상을 직접 만들므로 없거나 빈 디렉터리에만 받으며, 원격 이름은 Git 기본값(`origin`)이다. 주소가 옵션·force 표식으로 시작하면 Git을 실행하기 전에 거부하고, 오류에는 주소와 stderr 원문을 싣지 않고 위의 원인 이름만 붙인다. `CloneBoundary(target)`는 같은 규칙의 실행 경계(대상의 부모 디렉터리)를 돌려주므로, 아직 저장소가 없는 대상을 검증하지 않고 clone을 실행할 수 있다.
+
+`Remote(branch)`는 추적 ref가 아직 없어도 `branch.<b>.remote` 설정으로 원격 유무를 알려주고, `TrackingHead(remote, branch)`는 `refs/remotes/<remote>/<branch>`를 읽어 없으면 빈 값을 돌려준다. 둘 다 `Upstream`의 `@{upstream}` 해석에 기대지 않으므로, clone한 빈 원격을 "원격 있음·추적 ref 없음"으로 판별한다.
+
+구현: [Repo](../../../core/gitops/repo.go), [clone](../../../core/gitops/clone.go), [명령 실행](../../../core/gitops/command.go), [Git 어댑터](../../../core/engine/repo.go), [원격·추적 ref·push](../../../core/gitops/push.go).
 
 ### 9.2 저장소 공유 잠금
 
@@ -26,15 +30,15 @@ engine은 소비자 정의 `Git` interface의 `Deps.Git`만 쓴다. 실제 어�
 | 읽기 | `rev-parse`, `show`, `log`, `cat-file`, `ls-tree`, `for-each-ref`, `merge-base`, `rev-list`, `check-ref-format`, `--version` |
 | 인자로 구분 | `diff --cached/--staged` 또는 두 revision 비교는 읽기, worktree 비교·`--no-index`·분류하지 못하는 옵션은 쓰기. `ls-files`는 index 조회 허용 옵션만 읽기이며 `-m`·`-o`·`-d` 등 worktree 비교는 쓰기. `config --get/--get-all/--list/--get-regexp`와 허용 조회 옵션은 읽기, 나머지는 쓰기 |
 | 쓰기 | `worktree`, `branch`, `update-ref`, `commit`, `merge`, `reset`, `checkout`, `read-tree`, `add`, `tag`, `notes`, `stash`, `clean`, `apply`, `am`, `cherry-pick`, `revert`, `rm`, `mv`, `restore`, `switch`, `prune`, `gc`, `pack-refs`, `repack`, `maintenance`, `status`와 표 밖 명령 |
-| 네트워크 | `fetch`, `push`, `ls-remote`는 로컬 잠금 밖 |
+| 네트워크 | `fetch`, `push`, `ls-remote`, `clone`은 로컬 잠금 밖 |
 
 worktree를 읽는 명령은 clean·process filter를 실행할 수 있으므로 filter 유무를 추측하지 않고 쓰기로 분류한다. `--textconv`·`--ext-diff`·`--filters` 요청도 쓰기다. 읽기로 분류된 diff·show·log에는 `--no-textconv --no-ext-diff`, 구분자가 없는 읽기 diff에는 `--`를 붙여 파일 이름을 revision으로 오인해 worktree filter를 돌리지 않게 한다. 읽기 환경은 `GIT_OPTIONAL_LOCKS=0`이다.
 
 로컬 실행은 잠금 대기를 포함해 호출 context보다 길지 않은 2분 timeout, 프로세스는 `WaitDelay=5s`다. timeout은 오류로 돌려주며 gitops가 재시도로 덮지 않는다. 한 호출은 잠금 안에서 Git 프로세스 하나만 실행하며 잠금 승격·중첩 호출은 없다. 여러 명령의 원자적 흐름은 engine의 merge mutex 같은 상위 잠금이 맡는다. `Local`도 같은 분류·출력 상한을 쓰고 네트워크 하위 명령은 거부한다.
 
-네트워크 대기로 로컬 조회 전체를 막지 않도록 fetch·push·ls-remote는 잠금을 잡지 않는다. 대신 `-c fetch.writeCommitGraph=false -c fetch.bundleURI= -c fetch.recurseSubmodules=false`를 더해 공유 메타데이터 쓰기를 줄인다. fetch는 prune 없이, push는 upstream 설정 쓰기 없이 실행한다. remote-tracking ref·FETCH_HEAD 쓰기는 잠금 밖에 남는다. 네트워크 호출에는 로컬 2분 상한 대신 호출자의 context가 적용된다.
+네트워크 대기로 로컬 조회 전체를 막지 않도록 fetch·push·ls-remote·clone은 잠금을 잡지 않는다. 대신 `-c fetch.writeCommitGraph=false -c fetch.bundleURI= -c fetch.recurseSubmodules=false`를 더해 공유 메타데이터 쓰기를 줄인다. fetch는 prune 없이, push는 upstream 설정 쓰기 없이 실행한다. remote-tracking ref·FETCH_HEAD 쓰기는 잠금 밖에 남는다. 네트워크 호출에는 로컬 2분 상한 대신 호출자의 context가 적용되므로 CLI는 Ctrl+C로, 콘솔은 대화상자의 [취소]로 clone·fetch를 끊는다.
 
-구현: [명령 분류·잠금·보호 인자](../../../core/gitops/git_class.go), [실행 진입점](../../../core/gitops/repo.go).
+구현: [clone·실행 환경](../../../core/gitops/clone.go), [명령 분류·잠금·보호 인자](../../../core/gitops/git_class.go), [실행 진입점](../../../core/gitops/repo.go), [원격·추적 ref·게시](../../../core/gitops/push.go).
 
 ### 9.3 소유 worktree와 후보
 

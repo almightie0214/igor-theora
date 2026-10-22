@@ -316,7 +316,7 @@ func (b *commandOutput) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func gitEnvironment(extra []string) []string {
+func gitEnvironment(extra []string, network bool) []string {
 	var env []string
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
@@ -324,7 +324,11 @@ func gitEnvironment(extra []string) []string {
 			env = append(env, entry)
 		}
 	}
-	return append(append(env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1"), extra...)
+	system := "GIT_CONFIG_NOSYSTEM=1"
+	if network {
+		system = "GIT_CONFIG_NOSYSTEM=0"
+	}
+	return append(append(env, "GIT_TERMINAL_PROMPT=0", system), extra...)
 }
 
 func (r *Repo) execute(ctx context.Context, dir string, input io.Reader, env []string, limit int, args ...string) ([]byte, bool, error) {
@@ -333,6 +337,9 @@ func (r *Repo) execute(ctx context.Context, dir string, input io.Reader, env []s
 }
 
 // executeCommand is the only Git process entry point, including version checks.
+// A network command (fetch, push, ls-remote, clone) may need a credential that
+// Git for Windows keeps in the system gitconfig, so only that class reads the
+// system settings back; every other command hides them.
 func (r *Repo) executeCommand(ctx context.Context, dir string, input io.Reader, env []string, limit int, args ...string) (CommandResult, bool, error) {
 	i := gitSubcommand(args)
 	if i == len(args) || (strings.HasPrefix(args[i], "-") && args[i] != "--version") {
@@ -360,7 +367,7 @@ func (r *Repo) executeCommand(ctx context.Context, dir string, input io.Reader, 
 	defer os.Remove(hooks)
 	cmd := exec.CommandContext(ctx, r.executable, gitArguments(dir, hooks, args, class)...)
 	cmd.WaitDelay = 5 * time.Second
-	cmd.Env = gitEnvironment(env)
+	cmd.Env = gitEnvironment(env, class == gitNetwork)
 	cmd.Stdin = input
 	return runCommand(ctx, cmd, limit, operation)
 }
