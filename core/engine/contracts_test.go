@@ -536,7 +536,8 @@ func caseGoalReviewFixNarrowsTouches(t *testing.T) {
 		reviewEntered <- struct{}{}
 		select {
 		case <-reviewRelease:
-			return rejectReview(), nil
+			requireText(t, requestText(req), "# Files now\n\na/x.go\na/y.go\n")
+			return goalFileFindings("a/x.go"), nil
 		case <-ctx.Done():
 			return codex.Response{}, ctx.Err()
 		}
@@ -580,22 +581,22 @@ func reviewTouchesFixture(t *testing.T) *fixture {
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"a/"}, Allowed: []string{"a/"}}, {ID: "t2", Touches: []string{"a/"}, Allowed: []string{"a/"}}}, []graph.Edge{{From: "t1", To: "t2"}})
 	f.deps.Limits.MaxParallelTasks = 4
 	f.e = New(f.deps)
-	for _, id := range []string{"t1", "t2"} {
+	for i, id := range []string{"t1", "t2"} {
 		f.provider.set(id+"/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
-			return writeSubmit("a/x.go", id+"\n"), nil
+			return writeSubmit([]string{"a/x.go", "a/y.go"}[i], id+"\n"), nil
 		})
 	}
 	return f
 }
 
-func holdReviewFile(f *fixture, id, file string) (chan struct{}, chan struct{}) {
+func holdReviewFile(f *fixture, id, file string, extra ...int) (chan struct{}, chan struct{}) {
 	entered, release := make(chan struct{}, 4), make(chan struct{})
 	f.provider.set(id+"/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		entered <- struct{}{}
 		select {
 		case <-release:
 			if id == "goal-review" {
-				result := goalFixedSubmit("fixed\n", currentRoundHasFindings(req))
+				result := goalFixedSubmit("fixed\n", currentRoundHasFindings(req), extra...)
 				result.Items[0] = toolCall("write_file", map[string]any{"path": file, "content": "fixed\n"})
 				return result, nil
 			}
@@ -643,12 +644,12 @@ func caseGoalReviewFixTouchesUseCurrentAllowed(t *testing.T) {
 		reviewEntered <- struct{}{}
 		select {
 		case <-reviewRelease:
-			return rejectReview(), nil
+			return goalFileFindings("a/x.go", "b/x.go"), nil
 		case <-ctx.Done():
 			return codex.Response{}, ctx.Err()
 		}
 	})
-	fixEntered, fixRelease := holdReviewFile(f, "goal-review", "a/x.go")
+	fixEntered, fixRelease := holdReviewFile(f, "goal-review", "a/x.go", 2)
 	f.until(func() bool { return f.e.goalReview != nil })
 	awaitSignal(t, f.waitCtx, reviewEntered)
 	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","update":[{"id":"goal-review","allowed":["a/"]}]}`), "human"); err != nil {
@@ -676,7 +677,7 @@ func caseGoalReviewTouchesWriteFailure(t *testing.T) {
 		entered <- struct{}{}
 		select {
 		case <-release:
-			return rejectReview(), nil
+			return goalFileFindings("a/x.go"), nil
 		case <-ctx.Done():
 			return codex.Response{}, ctx.Err()
 		}
@@ -707,7 +708,7 @@ func caseGoalReviewTouchesWriteFailure(t *testing.T) {
 	f.until(func() bool { return f.e.active[taskKey{"g1", "goal-review"}] != nil })
 	awaitSignal(t, f.waitCtx, fixEntered)
 	if !reflect.DeepEqual(f.task("goal-review").Touches, []string{"a/x.go"}) {
-		t.Fatal("retry lost changed-file scope", f.task("goal-review"))
+		t.Fatal("retry lost finding-file scope", f.task("goal-review"))
 	}
 	close(fixRelease)
 	f.done()
