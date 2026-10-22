@@ -26,6 +26,10 @@ func TestProviderQuota(t *testing.T) {
 		{"CoralBalance", checkCoralBalance},
 		{"CoralCreditLimit", checkCoralCreditLimit},
 		{"HiveCreditLimit", checkHiveCreditLimit},
+		{"HivePortalBalance", checkHivePortalBalance},
+		{"HivePortalCookieUpdates", checkHivePortalCookieUpdates},
+		{"HivePortalRejection", checkHivePortalRejection},
+		{"HivePortalOrg", checkHivePortalOrg},
 		{"CodexUsageLimitIsQuotaReached", checkCodexUsageLimitIsQuotaReached},
 		{"Plain429KeepsBackoff", checkPlain429KeepsBackoff},
 		{"CompleteAttachesQuotaOnSuccessOnly", checkCompleteAttachesQuotaOnSuccessOnly},
@@ -184,6 +188,195 @@ func checkHiveCreditLimit(t *testing.T) {
 			if !errors.As(err, &exhausted) || exhausted.Status != 405 || !errors.Is(err, ErrProviderUnavailable) ||
 				strings.Contains(exhausted.Body, auth.APIKey) || !strings.Contains(exhausted.Body, "[redacted]") {
 				t.Fatalf("credit exhaustion not safely classified: %v", err)
+			}
+		})
+	}
+}
+
+func checkHivePortalBalance(t *testing.T) {
+	now := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		body, credits, state string
+		invalid              bool
+	}{
+		{`{"data":{"billing_info":{"balance":"12.345","recurring":false}}}`, "$12.35", "usable", false},
+		{`{"data":{"billing_info":{"balance":"0"}}}`, "$0.00", "none", false},
+		{`{"data":{}}`, "", "", true},
+		{`{"data":{"billing_info":{}}}`, "", "", true},
+		{`{"data":{"billing_info":{"balance":"12.3.4"}}}`, "", "", true},
+		{`{"data":{"billing_info":{"balance":"NaN"}}}`, "", "", true},
+		{`{"data":{"billing_info":{"balance":"Infinity"}}}`, "", "", true},
+	} {
+		t.Run(tc.body, func(t *testing.T) {
+			server, calls := portalServer(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/api/organization/77/balance" {
+					t.Errorf("wrong portal request %s %s", r.Method, r.URL.Path)
+				}
+				w.Write([]byte(tc.body))
+			})
+			portal := &HivePortal{Org: "77", Cookies: []PortalCookie{
+				{Name: "hive-portal-production", Value: "test-cookie", Path: "/"},
+				{Name: "expired", Value: "old", Path: "/", Expires: now.Add(-time.Minute)},
+				{Name: "elsewhere", Value: "other", Path: "/api/v3"},
+			}}
+			q, err := portal.Balance(context.Background(), server.Client(), server.URL, now)
+			if tc.invalid {
+				if !errors.Is(err, ErrQuotaFormat) {
+					t.Fatalf("%+v %v", q, err)
+				}
+			} else if err != nil || q.Credits != tc.credits || q.CreditState != tc.state || len(q.Windows) != 0 {
+				t.Fatalf("%+v %v", q, err)
+			}
+			call := (*calls)[0]
+			if call.Cookie != "hive-portal-production=test-cookie" || call.Authorization != "" || call.Accept != "application/json" {
+				t.Fatalf("%+v", call)
+			}
+		})
+	}
+}
+
+func checkHivePortalCookieUpdates(t *testing.T) {
+	now := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
+	server, _ := portalServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("Set-Cookie", "hive-portal-production=fresh; HttpOnly; SameSite=None; Secure; Path=/; Max-Age=604800")
+		w.Header().Add("Set-Cookie", "gone=; Path=/; Max-Age=0")
+		w.Header().Add("Set-Cookie", "plain-session=simple")
+		w.Write([]byte(`{"data":{"billing_info":{"balance":"1"}}}`))
+	})
+	portal := &HivePortal{Org: "77", Cookies: []PortalCookie{
+		{Name: "hive-portal-production", Value: "test-cookie", Path: "/", Expires: now.Add(time.Hour)},
+		{Name: "gone", Value: "removed"},
+	}}
+	if _, err := portal.Balance(context.Background(), server.Client(), server.URL, now); err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]PortalCookie{}
+	for _, c := range portal.Cookies {
+		byName[c.Name] = c
+	}
+	if len(portal.Cookies) != 2 {
+		t.Fatalf("%+v", portal.Cookies)
+	}
+	live := byName["hive-portal-production"]
+	if live.Value != "fresh" || live.Path != "/" || !live.Expires.Equal(now.Add(7*24*time.Hour)) {
+		t.Fatalf("%+v", live)
+	}
+	if _, ok := byName["gone"]; ok {
+		t.Fatalf("Max-Age=0 cookie kept: %+v", portal.Cookies)
+	}
+	plain := byName["plain-session"]
+	if plain.Value != "simple" || plain.Path != "/" || !plain.Expires.IsZero() {
+		t.Fatalf("cookie without attributes must be a session cookie: %+v", plain)
+	}
+}
+
+func checkHivePortalRejection(t *testing.T) {
+	now := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			server, _ := portalServer(t, func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+				w.Write([]byte(`{"message":"Cookie and authorization header is missing."}`))
+			})
+			portal := &HivePortal{Org: "77", Cookies: []PortalCookie{{Name: "hive-portal-production", Value: "test-cookie", Path: "/"}}}
+			if _, err := portal.Balance(context.Background(), server.Client(), server.URL, now); !errors.Is(err, ErrPortalLogin) {
+				t.Fatalf("%v", err)
+			}
+		})
+	}
+	t.Run("500 hides cookie", func(t *testing.T) {
+		server, _ := portalServer(t, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte(`{"message":"portal broke for test-cookie"}`))
+		})
+		portal := &HivePortal{Org: "77", Cookies: []PortalCookie{{Name: "hive-portal-production", Value: "test-cookie", Path: "/"}}}
+		_, err := portal.Balance(context.Background(), server.Client(), server.URL, now)
+		var rejected *ErrProviderRejected
+		if !errors.As(err, &rejected) || rejected.Status != http.StatusInternalServerError {
+			t.Fatalf("%v", err)
+		}
+		if strings.Contains(exposedText(err), "test-cookie") || !strings.Contains(rejected.Body, "[redacted]") {
+			t.Fatalf("cookie value exposed: %s", rejected.Body)
+		}
+	})
+	t.Run("500 hides replaced cookie", func(t *testing.T) {
+		for _, tc := range []struct{ replacement, body string }{
+			{"hive-portal-production=new-secret; Path=/; Max-Age=604800", `{"message":"old test-cookie and new new-secret"}`},
+			{"hive-portal-production=; Path=/; Max-Age=0", `{"message":"old test-cookie"}`},
+		} {
+			t.Run(tc.replacement, func(t *testing.T) {
+				server, _ := portalServer(t, func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Add("Set-Cookie", tc.replacement)
+					w.WriteHeader(http.StatusInternalServerError)
+					w.Write([]byte(tc.body))
+				})
+				portal := &HivePortal{Org: "77", Cookies: []PortalCookie{{Name: "hive-portal-production", Value: "test-cookie", Path: "/"}}}
+				_, err := portal.Balance(context.Background(), server.Client(), server.URL, now)
+				var rejected *ErrProviderRejected
+				if !errors.As(err, &rejected) || rejected.Status != http.StatusInternalServerError {
+					t.Fatalf("%v", err)
+				}
+				if text := exposedText(err); strings.Contains(text, "test-cookie") || strings.Contains(text, "new-secret") || !strings.Contains(rejected.Body, "[redacted]") {
+					t.Fatalf("cookie value exposed after replacement: %s", rejected.Body)
+				}
+			})
+		}
+	})
+	t.Run("redirect is not followed", func(t *testing.T) {
+		targets := 0
+		server, _ := portalServer(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/elsewhere" {
+				targets++
+				w.Write([]byte(`{"data":{"billing_info":{"balance":"9"}}}`))
+				return
+			}
+			w.Header().Add("Set-Cookie", "hive-portal-production=redirected; Path=/; Max-Age=604800")
+			w.Header().Set("Location", "/elsewhere")
+			w.WriteHeader(http.StatusFound)
+		})
+		portal := &HivePortal{Org: "77", Cookies: []PortalCookie{{Name: "hive-portal-production", Value: "test-cookie", Path: "/"}}}
+		_, err := portal.Balance(context.Background(), server.Client(), server.URL, now)
+		var rejected *ErrProviderRejected
+		if !errors.As(err, &rejected) || rejected.Status != http.StatusFound || targets != 0 {
+			t.Fatalf("status=%+v targets=%d err=%v", rejected, targets, err)
+		}
+		if len(portal.Cookies) != 1 || portal.Cookies[0].Value != "redirected" || !portal.Cookies[0].Expires.Equal(now.Add(7*24*time.Hour)) {
+			t.Fatalf("%+v", portal.Cookies)
+		}
+	})
+}
+
+func checkHivePortalOrg(t *testing.T) {
+	now := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, body, org, failure string
+	}{
+		{"default", `{"data":{"results":[{"id":3,"default":false},{"id":7,"default":true}]}}`, "7", ""},
+		{"only", `{"data":{"results":[{"id":42,"name":"one"}]}}`, "42", ""},
+		{"several without default", `{"data":{"results":[{"id":3},{"id":7,"default":false}]}}`, "", "Hive 조직을 고를 수 없음"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, calls := portalServer(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/api/organization" {
+					t.Errorf("wrong portal path %s", r.URL.Path)
+				}
+				w.Header().Add("Set-Cookie", "hive-portal-production=enlarged; Path=/; Max-Age=604800")
+				w.Write([]byte(tc.body))
+			})
+			portal := &HivePortal{Cookies: []PortalCookie{{Name: "hive-portal-production", Value: "test-cookie", Path: "/"}}}
+			err := portal.FindOrg(context.Background(), server.Client(), server.URL, now)
+			if tc.failure == "" {
+				if err != nil || portal.Org != tc.org {
+					t.Fatalf("org=%q err=%v", portal.Org, err)
+				}
+			} else if err == nil || err.Error() != tc.failure {
+				t.Fatalf("org=%q err=%v", portal.Org, err)
+			}
+			if (*calls)[0].Cookie != "hive-portal-production=test-cookie" || (*calls)[0].Authorization != "" {
+				t.Fatalf("%+v", (*calls)[0])
+			}
+			if len(portal.Cookies) != 1 || portal.Cookies[0].Value != "enlarged" || !portal.Cookies[0].Expires.Equal(now.Add(7*24*time.Hour)) {
+				t.Fatalf("%+v", portal.Cookies)
 			}
 		})
 	}
