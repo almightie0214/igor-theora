@@ -90,7 +90,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - DesignUnansweredContext — 답 없는 오류 입력은 문구와 무관하게 사용자 글·첨부만 모델 문맥에 들어간다. — DESIGN §20.4·§12.6
 
 - TaskAdmission — 완료된 직접 선행·실행 선택·슬롯·touches 조건을 만족한 Task만 우선순위·뒤쪽 사슬 길이·최초 요청·등록 순으로 시작하고 비교·내부 역할을 일반 실행 범위와 섞지 않는다. — DESIGN §4.2·§4.5·§4.9·§4.10
-- TaskAttempt — 구현·capture·선택적 gate·독립 review를 거친 후보만 병합으로 보내며 실패는 정해진 round·attempt 한도와 피드백으로 처리한다. — DESIGN §4.3·§4.4
+- TaskAttempt — 구현·capture·선택적 gate·독립 review를 거친 후보만 병합으로 보내며 실패는 정해진 round·attempt 한도와 피드백으로 처리하고, Claude implement 뒤 대기는 고정 snapshot의 Refresh·사용량을 기록하되 다음 implement·merge 전에 취소·합류한다. — DESIGN §4.3·§4.4
 - TaskMerge — 검증한 후보를 통합 head에 non-force push 또는 엔진 ref CAS로 게시하고 게시 확인과 성공 결과 저장 뒤에만 done으로 기록한다. — DESIGN §4.3
 - MergeGate — head 이동 뒤 병합한 최종 tree를 그 head의 gate로 검사하고 무관한 Go 실패만 한 번 재검사하며 계속 실패하면 같은 attempt의 fix round로 돌린다. — DESIGN §4.3·§4.8
 - ConflictRound — 충돌과 남은 표식은 두 변경의 의도를 지킬 같은 대화의 별도 충돌 round에서 풀며 재기동 뒤에도 해소 중인 작업을 잇는다. — DESIGN §4.8
@@ -199,7 +199,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RunEvents — run의 식별·결과·실패·사용량과 append-only events는 자기 Task에 귀속되며 실패한 쓰기는 부분 결과를 남기지 않는다. — DESIGN §5
 - RequestReferences — 대화 요청 압축·치환은 검증된 run만 원자 변경하고 실패 run과 다른 run의 events를 바꾸지 않는다. — DESIGN §5.4·§10.6
 - TaskLogs — 필터·증분·원문 조회는 해당 Task의 run·event만 일관된 snapshot으로 읽고 event 없는 run 머리와 중첩 gate 관계를 잃지 않는다. — DESIGN §5.4·§18.6
-- UsageQueries — Goal·Task·stage·모델·attempt 집계는 캐시·tried를 구별해 실제 사용량을 합산하고 사용 기록 없는 예약 Goal을 숨기며, 응답별 캐시 연속성 판정은 run에 누적되어 기간 안 run만 행 키별로 합산된다. — DESIGN §5.4·§8.5·§10.7
+- UsageQueries — Goal·Task·stage·모델·attempt 집계는 캐시·tried와 종료 run의 Refresh 사용량 가산을 구별해 실제 사용량을 합산하고 사용 기록 없는 예약 Goal을 숨기며, 응답별 캐시 연속성 판정은 run에 누적되어 기간 안 run만 행 키별로 합산된다. — DESIGN §5.4·§8.5·§10.7
 - QuotaStorage — 관측 갱신은 조회 snapshot과 헤더 병합 규칙을 지키며 조회 실패가 마지막 성공 관측을 지우지 않는다. — DESIGN §5.5·§8.5
 - JudgeUsage — 판정의 요청·토큰·오류를 purpose별로 기록하고 UTC 오늘·월·전체·Goal별 집계를 제공하며, 옛 CHECK의 DB는 open에서 `memory` purpose를 받도록 재구성된다. — DESIGN §5.1·§5.5·§12.9
 - MaestroNotices — Maestro 결정·한도는 원인 run과 목적지를 기준으로 읽어 해결된 사건을 현재 사람 넘김으로 오인하지 않으며 상담 트리거를 거부하고 저장된 상담은 이력에만 남긴다. — DESIGN §12.4·§19.1
