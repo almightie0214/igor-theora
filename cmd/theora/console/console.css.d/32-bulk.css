@@ -1,0 +1,33 @@
+/* Bulk controls wrap without changing stored Task column widths. */
+#project-operations{display:flex;gap:4px;align-items:center;flex-wrap:nowrap;min-width:0}
+#project-filter,#search,#filters .segments,#filters .btn,#filters button{min-height:28px;border-radius:6px}
+#filters .segments button{min-height:24px}
+.bulk-execution{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;max-width:100%}
+.bulk-execution button,tr.group .bulk-execution button{width:auto;max-width:100%;flex:none;min-height:28px;height:auto;padding:3px 8px;border:1px solid var(--line);background:var(--bg);font-weight:400;white-space:normal;overflow-wrap:anywhere;touch-action:manipulation}
+.bulk-execution button:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
+.bulk-execution small{white-space:normal;overflow-wrap:anywhere}
+.bulk-execution .error-text{flex-basis:100%}
+.goal-group-actions:has(.bulk-execution),.graph-label:has(.bulk-execution){flex-wrap:wrap}
+.bulk-project-table td:last-child{padding:0 12px}
+.bulk-project-table .bulk-execution{margin-top:4px}
+.credit-toggle{margin-left:auto;display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted)}
+.chip.quota-skip{color:var(--text-sub)}
+.chip.quota-credit{color:var(--accent)}
+#quota-list #judge-line{display:grid;gap:4px;cursor:default}
+#judge-line a{color:var(--accent)}
+.judge-usage{margin-top:16px}
+.judge-usage a{color:var(--accent)}
+.goal-group-actions{display:flex;align-items:center;gap:8px}
+.goal-group-actions [data-goal-group]{min-width:0;flex:1}
+tr.group .goal-stop{width:auto;flex:none;padding:0 10px;border:1px solid var(--line);background:var(--bg);justify-content:center}
+tr.group .goal-stop.btn-accent{background:var(--accent-fill);color:var(--on-accent)}
+.goal-board .group button{overflow:hidden}
+.goal-board .group .clip{min-width:0}
+.goal-board .group .badge,.goal-board .group .count{flex:none}
+#compare-dialog[open]{width:min(560px,calc(100vw - 32px))}
+#compare-dialog fieldset{border:0;padding:0;min-width:0}
+#compare-candidates{max-height:40vh;overflow:auto;margin:10px 0}
+#compare-candidates label{padding:8px;border-bottom:1px solid var(--line)}
+.compare-arm-chip{display:inline-block;margin:2px 0}
+tr[data-compare][tabindex]{cursor:pointer}
+tr[data-compare][tabindex]:hover{background:var(--bg-hover)}

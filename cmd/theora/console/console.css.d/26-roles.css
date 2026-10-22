@@ -1,0 +1,29 @@
+.role-table{table-layout:fixed;min-width:768px}
+.role-table tr[data-role-row]{transition:transform .12s}
+.role-table .role-group>td{padding:0 12px}
+.role-table .role-group .group-head{display:flex;align-items:center;gap:8px}
+.role-table .role-group .role-note{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
+.role-table .role-group .role-inherited{font-size:12px;color:var(--muted)}
+.role-table .role-group .count{color:var(--text-sub);font-weight:400;flex:none;margin-left:auto}
+.role-table td[data-col=order]{text-align:right;font-variant-numeric:tabular-nums}
+.role-table td[data-col=model]{overflow:hidden}
+.role-table .model-pick{flex:0 1 auto;min-width:0}
+.role-table .model-name{width:auto;max-width:100%;min-width:0;flex-direction:row;align-items:baseline;gap:8px;padding:0;white-space:nowrap}
+/* The trigger hugs the name but never outgrows its cell, so a long name ellipsizes instead of pushing the row (§5.2). */
+.role-table .model-name strong{flex:0 1 auto;font-weight:500;font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.role-table .effort-control{max-width:none;flex-wrap:nowrap}
+.role-table .effort-control output{min-width:0}
+.role-table .effort-text{font-size:12px;color:var(--text-sub)}
+.role-table td[data-col=window],.role-table td[data-col=efforts]{white-space:normal;overflow-wrap:anywhere}
+.role-table tr[data-role-row]{cursor:grab;touch-action:none;user-select:none}
+.drag-ghost{z-index:1000;opacity:.9;background:var(--bg-sub);padding:12px;border-radius:8px}
+.drag-placeholder{box-sizing:border-box;border:1px dashed var(--muted)}
+.drag-placeholder>*{visibility:hidden}
+.provider-table tr[data-account]{cursor:grab;touch-action:none;user-select:none}
+.model-error{color:var(--danger-text)}
+.model-error:empty{display:none}
+.save-status{position:absolute;top:4px;right:0;display:inline-flex;align-items:center;gap:4px;font-size:11px;line-height:16px;color:var(--muted);white-space:nowrap}
+/* A role has one mark in its group head, in the flow left of the add button (UI 표준 §5.7).
+   A failure with no row to name carries its message here, so the slot grows to the text. */
+.role-table .save-status{position:static;display:inline-flex;flex:none;min-width:20px;justify-content:center;color:var(--muted);font-size:11px}
+.role-table .save-status:not(:empty){min-width:0;color:var(--danger-text);white-space:normal}

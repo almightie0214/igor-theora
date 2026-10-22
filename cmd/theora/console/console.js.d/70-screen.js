@@ -1,0 +1,151 @@
+Object.assign(state,{reloading:false});
+const panelTables={task:['tasks','runs','events'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','design_drafts','runs'],done:['tasks','goals','runs'],usage:['runs','model_usage','judge_usage'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
+const panelReads=new Map();
+function readPanels(message,base=false) {
+ const project=message?.project||currentProject(),owner=addressKey,key=owner+'|'+project;
+ let read=panelReads.get(key);
+ if(read){read.base ||= base;for(const name of message?.tables||[])read.tables.add(name);read.again=true;return read.request;}
+ read={project,owner,base,tables:new Set(message?.tables||[]),again:false};panelReads.set(key,read);
+ read.request=panelRounds(read).finally(()=>panelReads.delete(key));return read.request;
+}
+async function panelRounds(read) {
+ let error;
+ do {
+  const base=read.base,tables=[...read.tables];read.base=false;read.tables.clear();read.again=false;
+  try{await readPanelsOnce({project:read.project,tables},base);error=null;}catch(value){error=value;}
+ }while(read.again && read.owner===addressKey);
+ if(error)throw error;
+}
+async function readPanelsOnce(message,base) {
+ if(!state.snapshot || document.hidden)return;
+ const source=message?.project||currentProject(), tables=message?.tables||[];
+ const own=source===currentProject(), hit=panel=>base || panelTables[panel].some(t=>tables.includes(t));
+ const work=[],serial=state.serial;
+ if(own && base || tables.includes('projects'))work.push(get('/api/projects').then(data=>{if(serial!==state.serial)return;projectData(data);paintPush();syncPolling();}));
+ if(own && hit('quotas'))work.push(get('/api/quotas').then(data=>{state.quotaReadError='';state.quotas=data;quotas();accountQuotas();quotaProgress();roleBadges();},error=>{if(!error.cancelled){state.quotaReadError=error.message;quotas();accountQuotas();}throw error;}));
+ if(state.selected && source===state.source) {
+  if(hit('task')){if(state.detailTab==='task')work.push(refreshTask(state.serial));else state.taskDirty=true;}
+  if(hit('goal') && state.detailTab==='goal')work.push(loadGoal(true));
+  if(base || $('raw').getAttribute('aria-pressed')==='true' && tables.some(t=>['events','runs'].includes(t)))work.push(loadLog());
+ }
+ const visibleSource=own || !state.project || state.project===source;
+ if(screen==='done' && (visibleSource && hit('done') || tables.includes('projects')))work.push(view(state.serial));
+ if(own && ['usage','compare'].includes(screen) && hit(screen))work.push(view(state.serial));
+ if(own && screen==='design' && hit('design'))work.push(view(state.serial).then(()=>base?design.refreshLogs():undefined));
+ if(own && tables.includes('login')){state.settingsDirty=true;state.settingsSerial++;}
+ if(own && screen==='settings' && (base || tables.includes('login'))){state.settingsDirty=true;work.push(view(state.serial));}
+ else if(own && state.loginPending && tables.includes('login'))work.push(get('/api/settings').then(data=>{if(loginDone(data)){state.loginPending=null;closeToast('login');}}));
+ // Inbox contents arrive in rows; the table name never requests a board.
+ if(own && hit('inbox'))paintInbox(state.snapshot);
+ const results=await Promise.allSettled(work),failed=results.find(result=>result.status==='rejected');
+ if(failed)throw failed.reason;
+}
+function paintPush() {
+ if(!state.snapshot)return;
+ const {ui_page:page,ui_style:style}=state.snapshot.engine;
+ if(state.uiPage!==undefined && state.uiPage!==page){if(!state.reloading){state.reloading=true;location.reload();}return;}
+ if(state.uiStyle!==undefined && state.uiStyle!==style) {
+  const links=[...document.querySelectorAll('link[rel="stylesheet"]')],old=links.at(-1),link=old.cloneNode();
+  link.href='/static/console.css?v='+style;link.onload=()=>links.forEach(n=>n.remove());
+  old.parentElement.insertBefore(link,old.nextElementSibling);
+ }
+ state.uiPage=page;state.uiStyle=style;
+ if(document.hidden && state.baseDrawn)return;
+ header(state.snapshot);quotas();
+ if(['tasks','projects'].includes(screen)) {
+  rebuildBoard();
+  if(screen==='tasks')board();else {paintProjects();paintPagePanel();}
+ }
+ if(state.task) {
+  const view=sourceViews.get(state.source), rows=view?.goal_tasks||mergeRows(view?.tasks,view?.graph_tasks);
+  const row=rows.find(t=>t.goal===state.task.goal && t.id===state.task.id);
+  if(row)state.task={...state.task,...row,execution_control:view.execution};
+  if($('detail-facts'))taskFacts(state.task);
+ }
+ if(state.goal) {
+  const view=sourceViews.get(state.source), goal=view?.goals.find(g=>g.id===state.goal.id);
+  if(goal)state.goal={...state.goal,...goal,tasks:state.goal.tasks?.map(t=>({...t,...(view.goal_tasks||view.tasks).find(x=>x.goal===state.goal.id && x.id===t.id)}))};
+  paintGoal();
+ }
+}
+async function screenBase(message) {
+ let changed=false;
+ for(const item of message.sources) {
+  const view=item.snapshot;
+  changed ||= JSON.stringify(sourceViews.get(item.project))!==JSON.stringify(view);
+  sourceViews.set(item.project,view);sourceControls.set(item.project,view.execution);
+  if(view.engine) {
+   state.snapshot=view;state.snapshotAt=new Date().toISOString();
+   if(!state.projects.some(p=>p.current))state.projects.unshift({id:item.project,current:true,...view.project});
+  }
+ }
+ if(!state.snapshot)return;
+ closeToast('ui');
+ if(changed)paintPush();else syncPolling();
+ // Only entering the route may open details. Later bases fill gaps after its cursor.
+ if(!state.baseDrawn){state.baseDrawn=true;
+  try {
+   const results=await Promise.allSettled([get('/api/projects'),get('/api/quotas')]),failed=results.find(result=>result.status==='rejected');
+   if(failed)throw failed.reason;
+   const [list,limits]=results.map(result=>result.value);
+   projectData(list);state.quotas=limits;quotas();
+   await view(state.serial,true);
+  }catch(error){state.baseDrawn=false;if(error.cancelled && !document.hidden)await screenBase({sources:[]});else throw error;}
+ }
+ else for(const item of message.sources)await readPanels({project:item.project},true);
+}
+function screenRows(message) {
+ const old=sourceViews.get(message.project);if(!old)return;
+ const next={...old,...message,project:old.project};delete next.removed;
+ for(const key of ['tasks','goals','graph_tasks','goal_tasks'])if(message[key] || message.removed?.[key])next[key]=mergeRows(old[key],message[key],message.removed?.[key]);
+ sourceViews.set(message.project,next);sourceControls.set(message.project,next.execution);
+ executionUI().observe({project:message.project,execution:next.execution});
+ if(message.project===currentProject())state.snapshot=next;
+ paintPush();
+}
+function screenLog(message) {
+ if(document.hidden)return;
+ if(screen==='design' && message.project===currentProject())return design.log(message);
+ if(!state.selected || $('raw').getAttribute('aria-pressed')==='true')return;
+ if([message.project,message.goal,message.task].join('/')!==state.selected)return;
+ const box=$('detail-log'),top=box.scrollTop,bottom=box.scrollHeight-top-box.clientHeight<40,before=box.querySelectorAll('.event').length;
+ if(box.querySelector('.empty'))box.replaceChildren();
+ for(const run of message.runs) {
+  let section=$('log-run-'+run.run);
+  if(!section){section=document.createElement('section');section.id='log-run-'+run.run;section.innerHTML='<div class="run-heading"></div>';box.append(section);}
+  state.after=Math.max(state.after,drawLogRun(section,run,state.selected));
+ }
+ box.scrollTop=bottom?box.scrollHeight:top;noteLog(bottom,box.querySelectorAll('.event').length-before);focusTaskRun(box);
+}
+function bindScreen(stream) {
+ for(const [name,apply] of Object.entries({base:screenBase,rows:screenRows,log:screenLog,tables:readPanels}))stream.addEventListener(name,event=>{try{return Promise.resolve(apply(JSON.parse(event.data))).catch(fail);}catch(error){fail(error);}});
+}
+const projectStreams=new Map();
+function syncPolling() {
+ const sources=new Set();
+ if(!document.hidden) {
+  if(['tasks','projects','done'].includes(screen))for(const p of state.projects)if(!p.current && (!state.project || screen==='projects' || state.project===p.id) && !p.error)sources.add(p.id);
+  if(state.selected && state.source!==currentProject())sources.add(state.source);
+ }
+ const ids=[...sources].sort();
+ if(ids.join(',')!==[...projectStreams.keys()].join(',')) {
+  projectStreams.values().next().value?.close();projectStreams.clear();
+  if(ids.length){const stream=new EventSource('/events?project='+encodeURIComponent(ids.join(',')));bindScreen(stream);for(const id of ids)projectStreams.set(id,stream);}
+ }
+}
+let events;
+function connectScreen() {
+ if(!events){events=new EventSource('/events');bindScreen(events);events.addEventListener('ui',()=>toast('UI 재시작 중','info','ui',null,true));}
+ syncPolling();
+}
+connectScreen();
+document.addEventListener('visibilitychange',()=>{
+ connectScreen();
+ if(!document.hidden){paintPush();readPanels({project:currentProject()},true).catch(fail);}
+});
+address(boardAddress(location.href),'replace');
+paintIcons();
+applyRoute();
+$('content').innerHTML=V.skeleton();
+
+V.bindTips(document);
