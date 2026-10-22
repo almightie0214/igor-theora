@@ -12,8 +12,14 @@ let route, routeTask, home, screen;
 let detailOpener=null, detailReturn=null, detailHome='', detailGoal='';
 // The project panel opened from the list is its own history entry, so back returns to the list.
 let projectEntry=false, projectOpener=null;
-// A covered list keeps its reading position while a detail or report is open (§18.4).
+// A list keeps its reading position while a detail or report is open (§18.4).
 let listPlace=null;
+// Observed run headings: the set is the owner of the observation, so it can release each one.
+const runHeads=new Set();
+const runHeadWatch=typeof ResizeObserver==='function'?new ResizeObserver(entries=>{
+ for(const entry of entries||[])measureRunHead(entry?.target);
+ pruneRunHeads();
+}):null;
 const listScreens=['tasks','done','projects','compare'];
 const projectRow=id=>[...document.querySelectorAll('#content [data-project]')].find(button=>button.dataset.project===id)||null;
 // Each scroll box keeps its own identity, so a Goal that vanished while the detail was open
@@ -707,6 +713,8 @@ function sizePanels() {
  }
  const panel=[$('detail'),$('page-detail')].find(panel=>!panel.hidden);
  $('content-wrap').inert=!!panel&&(width<900||panel.classList.contains('expanded'));
+ // A closed detail discards its log, and its headings leave the observation with it.
+ pruneRunHeads();
 }
 // A covered list cannot be touched; a returned one gets its own item back.
 function focusListTarget(back) {
@@ -744,7 +752,7 @@ for(const panel of [$('detail'),$('page-detail')]) {
 new ResizeObserver(sizePanels).observe($('stage'));
 new MutationObserver(sizePanels).observe($('stage'),{subtree:true,attributes:true,attributeFilter:['hidden','class']});
 $('detail-back').onclick=()=>closeTaskDetail();
-$('raw').onclick=()=>{const raw=$('raw');raw.setAttribute('aria-pressed',String(raw.getAttribute('aria-pressed')!=='true'));state.logSerial++;state.logBusy=false;state.after=0;$('detail-log').replaceChildren();loadLog();};
+$('raw').onclick=()=>{const raw=$('raw');raw.setAttribute('aria-pressed',String(raw.getAttribute('aria-pressed')!=='true'));state.logSerial++;state.logBusy=false;state.after=0;$('detail-log').replaceChildren();pruneRunHeads();loadLog();};
 function detailTab(tab) {
  state.detailTab=['log','goal','task'].includes(tab)?tab:'log';
  for (const button of document.querySelectorAll('[data-detail-tab]')) {
@@ -2263,7 +2271,7 @@ async function openTask(key,changeURL=true,opener=null) {
  if(changeURL){state.runFocus='';address(taskAddress(key),state.selected?'replace':'push');}
  detailAddress=addressKey;
  const parts=taskParts(key);key=parts.join('/');state.source=parts[0];state.taskRef=parts.slice(1).join('/');
- const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logNew=0;state.logBusy=false;revealDetail();markSelected();$('detail-log').replaceChildren();paintLogNotice(0);$('detail-heading').replaceChildren();clearDetailActions();$('detail-overview').replaceChildren();$('detail-goal').replaceChildren();state.task=null;state.goal=null;state.goalRequest=null;
+ const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logNew=0;state.logBusy=false;revealDetail();markSelected();$('detail-log').replaceChildren();pruneRunHeads();paintLogNotice(0);$('detail-heading').replaceChildren();clearDetailActions();$('detail-overview').replaceChildren();$('detail-goal').replaceChildren();state.task=null;state.goal=null;state.goalRequest=null;
  try {
   if(state.runFocus){detailTab('log');$('raw').setAttribute('aria-pressed','false');$('raw').classList.remove('btn-accent');}
   const task=await get(taskReadPath('/api/task/',key));
@@ -2375,18 +2383,22 @@ function paintRunHeading(section) {
 // The sticky band carries the run heading's measured height, so an expanded head line sits right
 // under a heading that wrapped and never under its text (§18.6). One observer owns the height of
 // every heading, including a design work log that was measured while its box was still hidden and
-// a heading whose wrapping changes with the detail width.
+// a heading whose wrapping changes with the detail width; the observer releases a heading once it
+// leaves the document, so repeated detail, raw and design-log redraws keep nothing behind.
 function measureRunHead(head) {
- if(!head?.getBoundingClientRect)return;
+ if(!head?.isConnected)return;
  const height=head.getBoundingClientRect().height, section=head.parentElement;
  if(section&&Number.isFinite(height)&&height>0)section.style.setProperty('--run-head',Math.round(height)+'px');
 }
-const runHeadWatch=typeof ResizeObserver==='function'?new ResizeObserver(entries=>{for(const entry of entries||[])measureRunHead(entry?.target);}):null;
+function pruneRunHeads() {
+ for(const head of runHeads)if(!head.isConnected){runHeadWatch?.unobserve?.(head);runHeads.delete(head);}
+}
 function sizeRunHead(section) {
  const head=section?.firstChild;
  if(!head?.classList?.contains('run-heading'))return;
+ pruneRunHeads();
  measureRunHead(head);
- runHeadWatch?.observe(head);
+ if(runHeadWatch && !runHeads.has(head)){runHeadWatch.observe(head);runHeads.add(head);}
 }
 function modelRow(section,pending,key,text) {
  const line=drawLogRow(section,{kind:'model_response',label:'모델',at:pending.at,text,more:true,seq:pending.seq},false,key);

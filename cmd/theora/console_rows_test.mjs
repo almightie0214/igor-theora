@@ -72,6 +72,23 @@ console.log('PASS log: append without GET; source isolation; base reads once aft
  assert.equal(line.getAttribute('aria-expanded'),'true','the push closed the open row');
  console.log('PASS long heading: the whole model name and its open row body survive a push, and the reading position holds');
 }
+// A replaced log leaves no discarded heading under observation.
+{
+ const drawn=$('detail-log').querySelector('.run-heading');
+ assert.ok(drawn);assert.equal(typeof drawn.resize,'function','the drawn heading is not measured');
+ await run('openTask("B/g/t")');await flush();
+ await frame('log',{project:'B',goal:'g',task:'t',runs:[{run:40,header:'run 40 g/t/a1/implement-r1 [running]',open:true,events:[{seq:400,at:'2026-10-17T00:00:00Z',kind:'note',label:'note',text:'second task line'}]}]});await flush();
+ assert.equal(drawn.isConnected,false);
+ assert.equal(drawn.resize,undefined,'a replaced log kept its old heading under observation');
+ const current=$('detail-log').querySelector('.run-heading');
+ assert.ok(current);assert.equal(typeof current.resize,'function','the current log heading is not measured');
+ $('raw').onclick();await flush();
+ assert.equal(current.isConnected,false);
+ assert.equal(current.resize,undefined,'the raw switch kept the previous log headings under observation');
+ $('raw').onclick();await flush();
+ await run('closeTaskDetail()');await flush();
+ console.log('PASS heading observation: a replaced or closed log releases its headings while the current log keeps measuring them');
+}
 
 await move('/tasks');n=requests.length;await tables(['design_turns']);await tables(['model_usage']);await flush();assert.equal(requests.length,n);
 await move('/design/1');n=requests.length;await tables(['design_turns']);await flush();assert.deepEqual(requests.slice(n),['/api/design']);
