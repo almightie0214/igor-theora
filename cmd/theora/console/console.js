@@ -837,11 +837,13 @@ function markSelected(){
 }
 function paintScope() {
  const d=boardData();if(!d)return;
- const scope=new Set(d.control.scope);
+ const scope=new Set(d.control.scope), own=currentProject();
  for(const row of document.querySelectorAll('#board tr[data-task],#goal-board tr[data-task]')) {
   const task=d.tasks.concat(d.graph_tasks||[]).find(t=>V.taskKey(t)===row.dataset.task);
-  row.classList.toggle('in-scope',!!task && !task.execution && d.control.mode==='until' && scope.has(task.goal+'/'+task.id));
-  row.classList.toggle('scope-preview',!!task && !task.execution && !V.taskEnded(task) && state.preview>0 && task.seq<=state.preview);
+  // The run-scope control is read for the console's own project only, so its scope marks only those rows.
+  const mine=!!task && task.project===own;
+  row.classList.toggle('in-scope',mine && !task.execution && d.control.mode==='until' && scope.has(task.goal+'/'+task.id));
+  row.classList.toggle('scope-preview',mine && !task.execution && !V.taskEnded(task) && state.preview>0 && task.seq<=state.preview);
  }
 }
 for(const name of ['pointerover','focusin'])document.addEventListener(name,event=>{
@@ -1148,8 +1150,8 @@ function board() {
   const shown=tasks.filter(t=>status!=='running' || !state.runningChip || V.taskStatus(t)===state.runningChip);visible+=shown.length;
   for (const raw of shown) {
    const t=executionTask(raw);
-   const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t,boardData().tasks,state.snapshot.control,state.snapshot.engine.state);
-   row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-label',V.taskLabel(t)+' · '+V.statusName(V.taskStatus(t)));row.hidden=collapsed;
+   const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t,boardData().tasks,boardRowsControl(t),boardEngine(),rowProject(t));
+   row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-label',rowLabel(t));row.hidden=collapsed;
    if (row.innerHTML!==html) row.innerHTML=html;
    body.append(row);existing.delete(key);
   }
@@ -1239,6 +1241,15 @@ function focusBoard(root,focus,selectors) {
  const target=[...root.querySelectorAll(selectors)].find(el=>(focus.task?el.dataset.task===focus.task:el.dataset.goalGroup===focus.group) && el.closest('[data-graph-goal]')?.dataset.graphGoal===focus.goal);
  target?.focus({preventScroll:true});
 }
+// Only the console's own project has its run-scope control in the screen data; another
+// project's rows carry no old-scope control, so their actions cannot target the wrong one.
+const ownScope=project=>project===currentProject()?state.snapshot.control:null;
+function boardRowsControl(t) {return ownScope(t.project);}
+function boardEngine() {return state.snapshot.engine.state;}
+// A board spanning every project names each row's project, so two identical Goal/Task
+// numbers stay distinguishable before their actions are used.
+function rowProject(t) {return state.project?'':t.project_name||t.project||'';}
+function rowLabel(t) {return [rowProject(t),V.taskLabel(t),V.statusName(V.taskStatus(t))].filter(Boolean).join(' · ');}
 function goalBoard() {
  if(!$('goal-board')){$('content').innerHTML=V.goalBoardTable();state.goalBoardHTML='';}
  const d=boardData(), all=[...d.tasks,...(d.graph_tasks||[])];
@@ -1262,7 +1273,7 @@ function goalBoard() {
   html+=V.goalGroup(g,folded,d.goals,state.goalPending);
   if(folded)continue;
   if(ended && (!item || item.error))html+=`<tr><td colspan="${V.columnCount('goals')}" class="muted">${item?.error?'불러오지 못함 — 다시 펼치세요':'불러오는 중…'}</td></tr>`;
-  else html+=rows.map(t=>V.goalTaskRow(t,all,state.snapshot.control,state.snapshot.engine.state)).join('');
+  else html+=rows.map(t=>V.goalTaskRow(t,all,boardRowsControl(t),boardEngine())).join('');
  }
  const body=$('goal-board').querySelector('tbody');
  const filtered=q || hasColumnFilter();
@@ -2062,7 +2073,7 @@ function paintGoal() {
  const box=$('goal-data');if(!box)return;
  const snapshotGoal=boardData()?.goals?.find(g=>g.id===state.goal.id && g.project===state.source);
  const control=state.task?.execution_control||snapshotGoal?.execution||state.goal.execution;
- const html=V.goalOverview({...state.goal,execution:control,execution_ui:bulkTarget('goal',state.source,state.goal.id,control)},state.selected,snapshotGoal?.issue_url);
+ const html=V.goalOverview({...state.goal,execution:control,run_control:(state.source||currentProject())===currentProject(),execution_ui:bulkTarget('goal',state.source,state.goal.id,control)},state.selected,snapshotGoal?.issue_url);
  if(box.innerHTML!==html){const focus=document.activeElement?.dataset.executionKey;box.innerHTML=html;if(focus)focusExecution(box,focus);}
 }
 async function loadGoal(force=false) {

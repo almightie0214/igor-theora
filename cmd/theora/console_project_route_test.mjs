@@ -472,7 +472,7 @@ const foreign=document.querySelectorAll('tr[data-task]').find(n=>n.dataset.task=
 assert.equal(run('state.selected'),'B/g/t');assert.equal(new URL(location).searchParams.get('project'),'A');assert.equal(new URL(location).searchParams.get('source'),'B');
 assert.equal($('task-compose')!==null,true);assert.ok(document.querySelector('#detail [data-action="retry"]'));
 assert.match($('detail-heading').textContent,/Beta Task/);assert.match($('detail-heading').textContent,/Beta ·/);assert.doesNotMatch($('detail-heading').textContent,/읽기 전용/);assert.ok(requests.includes('/api/task/g/t?project=B'));assert.ok(requests.some(p=>p.startsWith('/api/log/g/t?project=B&after=')));
-await run("detailTab('goal')");await flush();assert.ok(document.querySelector('#detail [data-action="goal-close"]'));
+await run("detailTab('goal')");await flush();assert.ok(document.querySelector('#detail [data-action="goal-close"]'));assert.equal(document.querySelector('#detail [data-action="run-until"]'),null,'another project Goal offered the startup project run scope');
 const goalTask=document.querySelector('#detail-goal button[data-task]');assert.equal(goalTask.dataset.task,'B/g/t');
 goalTask.click();await flush();assert.equal(run('state.selected'),'B/g/t');assert.equal($('detail').hidden,false);
 foreign.click();await flush();assert.equal(run('state.selected'),'');assert.equal($('detail').hidden,true);assert.equal(foreign.classList.contains('selected'),false);
@@ -502,15 +502,47 @@ for(const [source,expected] of [['A','A'],['B','B']]) {
 }
 // A Goal action without a source changes the console's own project.
 await run("sendAction('goal-start',{dataset:{goal:'g'}})");assert.equal(writes.at(-1).url.searchParams.has('project'),false);
-// A foreign detail's own task actions carry that row's source.
+// A foreign board row's own retry button sends to that row's project, and its
+// missing run-scope control is not replaced by the startup project's.
+await move('/tasks?project=&view=status');await flush();
+const foreignRow=document.querySelector('#board tr[data-task="B/g/t"]');
+assert.ok(foreignRow,'the foreign board row is missing');
+assert.equal(foreignRow.querySelector('[data-action="run-until"]'),null,'the startup project run scope was offered on another project row');
+assert.equal(foreignRow.getAttribute('aria-label').includes('Beta'),true,'a whole-project row did not name its project');
+const rowRetry=foreignRow.querySelector('[data-action="retry"]');assert.ok(rowRetry,'the foreign row lost its retry');
+rowRetry.click();await flush();
+{const write=writes.at(-1);assert.equal(write.url.pathname,'/task/retry');assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('task'),'g/t');}
+// A single-project board does not repeat its project on each row.
+await move('/tasks?project=A');await flush();
+assert.equal(document.querySelector('#board tr[data-task="A/g/t"] .row-project'),null,'a one-project row repeated its project');
+// A foreign detail's own visible actions carry that row's source.
 await move('/task/g/t?source=B');const before=writes.length;
-for(const action of ['retry','answer','tell']) {
- await run(`sendAction('${action}',{dataset:{}})`);const write=writes.at(-1);
- assert.equal(write.url.pathname,'/task/'+action);assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('task'),'g/t');
-}
-$('task-message').value='need budget';await run("sendAction('grant',{dataset:{source:'B'}})");assert.equal(writes.at(-1).url.pathname,'/task/grant');assert.equal(writes.at(-1).url.searchParams.get('project'),'B');assert.equal(writes.length,before+4);
+assert.equal(document.querySelector('#detail [data-action="run-until"]'),null,'the startup project run scope was offered for another project');
+assert.ok(document.querySelector('#detail [data-action="retry"]'));
+// The budget-exhausted detail shows the budget approval action, and it goes to that row's project.
+$('task-message').value='';rows[1].status='running';rows[1].stage='implement';rows[1].blocked_reason='';await push();
+const tell=$('task-compose').querySelector('[data-action="tell"]');assert.equal(tell.hidden,false,'the running foreign detail hid its instruction action');
+$('task-message').value='please instruct';tell.click();await flush();
+{const write=writes.at(-1);assert.equal(write.url.pathname,'/task/tell');assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('task'),'g/t');assert.equal(new URLSearchParams(write.options.body).get('text'),'please instruct');}
+// A needs-input block offers the answer action for the same source.
+rows[1].status='blocked';rows[1].stage='';rows[1].blocked_reason='needs_input: fixture';await push();
+const answer=$('task-compose').querySelector('[data-action="answer"]');assert.equal(answer.hidden,false,'the needs-input foreign detail hid its answer action');
+$('task-message').value='the answer';answer.click();await flush();
+{const write=writes.at(-1);assert.equal(write.url.pathname,'/task/answer');assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('text'),'the answer');}
+// A budget block offers the approval action with the typed reason.
+rows[1].blocked_reason='budget_exhausted: fixture';await push();
+const grant=$('task-compose').querySelector('[data-action="grant"]');assert.equal(grant.hidden,false,'the budget-blocked foreign detail hid its approval action');
+$('task-message').value='need budget';grant.click();await flush();
+{const write=writes.at(-1);assert.equal(write.url.pathname,'/task/grant');assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('reason'),'need budget');}
+// The retry button in the same detail also names its own source.
+$('task-message').value='';
+document.querySelector('#detail [data-action="retry"]').click();await flush();
+{const write=writes.at(-1);assert.equal(write.url.pathname,'/task/retry');assert.equal(write.url.searchParams.get('project'),'B');}
+await run("detailTab('goal')");await flush();
 $('close-reason').value='done here';
-await run("sendAction('goal-close',{dataset:{}})");assert.equal(writes.at(-1).url.pathname,'/goal/close');assert.equal(writes.at(-1).url.searchParams.get('project'),'B');
+document.querySelector('#detail [data-action="goal-close"]').click();await flush();
+{const write=writes.at(-1);assert.equal(write.url.pathname,'/goal/close');assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('reason'),'done here');}
+assert.equal(writes.length,before+5);
 // Global engine controls belong to Alpha, not the open detail, when they name no source.
 await run("sendAction('run-start',{dataset:{}})");assert.equal(writes.at(-1).url.searchParams.has('project'),false);
 $('raw').onclick();await flush();assert.equal($('detail-log').textContent,'raw B');
@@ -565,7 +597,12 @@ async function checkViews() {
    assert.equal($('project-filter').value,scope);assert.equal($('search').value,q);
    assert.equal(run('state.snapshot.engine.state'),'stopped');assert.equal(run('state.snapshot.project.name'),'Alpha');assert.equal(run('state.snapshot.counts.ready'),1);assert.match($('run-mode').textContent,/Alpha/);assert.match($('quota-card').title,/Alpha/);
    for(const status of ['pending','blocked'])assert.equal(document.querySelector(`[data-count="${status}"] strong`).textContent,String(expected.filter(k=>V.taskStatus(rows.find(t=>V.taskKey(t)===k))===status).length));
-   for(const key of expected)assert.equal($('content').textContent.includes(projects.find(p=>p.id===key.split('/')[0]).name),view!=='status','project names appear in group headings, not Task table cells');
+   // A board spanning every project names each row's project; one project's board does not repeat it.
+   for(const key of expected){
+    const name=projects.find(p=>p.id===key.split('/')[0]).name, row=document.querySelector('#content tr[data-task="'+key+'"], #board-graph [data-task="'+key+'"]');
+    if(view==='status')assert.equal(row.textContent.includes(name),!scope,`${view} scope=${scope} row ${key} project name`);
+    else assert.equal($('content').textContent.includes(name),true,`${view} names the project in its heading`);
+   }
   }
  }
  for(const [i,t] of rows.entries())[t.title,t.goal_title,goals[i].title]=labels[i];
