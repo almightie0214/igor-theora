@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/codex"
+	"math"
 	"os"
 	"path/filepath"
-
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/core/codex"
 )
 
 func TestCompaction(t *testing.T) {
@@ -142,6 +144,19 @@ func checkCompactionMeasuresWholeRequest(t *testing.T) {
 			if output < 20000 {
 				t.Fatalf("tool result has %d chars", output)
 			}
+			// The ratio comes from the previous response's whole-request measure, so
+			// the requirement counts the fixed prompt as well (§7.5). An items-only
+			// measure would yield a smaller requirement.
+			prev := requests[len(requests)-2]
+			ratio := float64(requestChars(prev)) / float64(requestChars(prev)/4)
+			fixed := float64(requestChars(req) - inputChars(req.Items))
+			want := int(math.Floor(float64(inputChars(req.Items))/(ratio*compactionHighWater)+fixed/ratio)) + 1
+			if req.NeedsWindow != want {
+				t.Fatalf("needs window %d, want %d", req.NeedsWindow, want)
+			}
+			if itemsOnly := int(math.Floor(float64(inputChars(req.Items))/(ratio*compactionHighWater))) + 1; req.NeedsWindow <= itemsOnly {
+				t.Fatalf("needs window %d counts no fixed prompt (items only %d)", req.NeedsWindow, itemsOnly)
+			}
 			r = response(call("submit", `{"summary":"done","tests_run":[]}`))
 		}
 		r.Usage.Input = requestChars(req) / 4
@@ -209,7 +224,7 @@ func checkCompactionFailsWhenProtectedOrUnchanged(t *testing.T) {
 		}
 	}
 	items := []codex.Item{{Kind: "message", Role: "user", Text: "packet"}, {Kind: "message", Role: "assistant", Text: "old"}, {Kind: "message", Role: "assistant", Text: "latest"}}
-	_, err := compactedItems(items, compactionPlan{Removed: []int{1}, Suffix: items[2:]}, checkpoint{}, 500000, 2.4)
+	_, _, err := compactedItems(items, compactionPlan{Removed: []int{1}, Suffix: items[2:]}, checkpoint{}, 500000, 2.4)
 	var runErr *RunError
 	if !errors.As(err, &runErr) || runErr.Failure != "compaction_failed" || !strings.Contains(err.Error(), "did not reduce") {
 		t.Fatalf("error=%v", err)
@@ -222,6 +237,8 @@ func checkCompactionFailsWhenProtectedOrUnchanged(t *testing.T) {
 func checkCompactionFitsTargetWindow(t *testing.T) {
 	t.Parallel()
 	t.Run("refusal compacts for that window", checkRefusalCompacts)
+	t.Run("folded checkpoint matches the note", checkNoteCheckpointFolded)
+	t.Run("small refusal then a large target stops compacting", checkRefusalThenLargeTarget)
 	t.Run("same window again fails", checkSameWindowFails)
 }
 
@@ -269,6 +286,138 @@ func checkRefusalCompacts(t *testing.T) {
 	if note["start_tokens"] != float64(int(float64(base)*compactionHighWater)) {
 		t.Fatalf("start_tokens = %v, base %d", note["start_tokens"], base)
 	}
+	// The note quotes the checkpoint the conversation actually carries (§7.5).
+	assertNoteCheckpoint(t, note, r.Conversation.Items)
+}
+
+// assertNoteCheckpoint checks that the note's checkpoint is the one the
+// compacted conversation carries, so trimming is visible in the note.
+func assertNoteCheckpoint(t *testing.T, note map[string]any, items []codex.Item) {
+	if len(items) < 2 || !strings.HasPrefix(items[1].Text, "# Checkpoint\n") {
+		t.Fatal("compacted conversation has no checkpoint message")
+	}
+	carried, err := json.Marshal(note["checkpoint"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fromNote, fromItems checkpoint
+	if err := json.Unmarshal(carried, &fromNote); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(items[1].Text[len("# Checkpoint\n"):]), &fromItems); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(fromNote, fromItems) {
+		t.Fatalf("note checkpoint = %s; conversation checkpoint = %s", carried, items[1].Text)
+	}
+}
+
+// A prior checkpoint large enough to need many folds: the note must quote the
+// trimmed checkpoint the conversation carries, not the untrimmed merge (§7.5).
+func checkNoteCheckpointFolded(t *testing.T) {
+	s, _ := compactionSpec(t, 20000, 1000)
+	s.Prior.CharsPerToken = 2.4
+	prior := checkpoint{Generation: 3}
+	for i := 0; i < 60; i++ {
+		prior.Commands = append(prior.Commands, checkpointCommand{CallID: fmt.Sprintf("c-%02d", i), Argv: []string{"go", "test", "./core/agent"}, Exit: 0})
+	}
+	body, err := json.Marshal(prior)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := []codex.Item{s.Prior.Items[0], {Kind: "message", Role: "user", Text: "# Checkpoint\n" + string(body)}}
+	items = append(items, compactionExchange("old-a", 90000)...)
+	s.Prior.Items = append(items, codex.Item{Kind: "message", Role: "assistant", Text: "latest"})
+	normal, deltas := 0, 0
+	var note map[string]any
+	s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
+		if CheckpointRequest(req) {
+			deltas++
+			return deltaResponse(`{"notes":["folded"]}`), nil
+		}
+		normal++
+		if normal == 1 {
+			return narrowWindow(20000)
+		}
+		return response(call("submit", `{"summary":"done","tests_run":[]}`)), nil
+	})
+	s.Sink = func(kind string, data json.RawMessage) error {
+		if kind == Note {
+			if value := compactionNote(data); value != nil {
+				note = value
+			}
+		}
+		return nil
+	}
+	r, err := Run(context.Background(), s)
+	if err != nil || r.Kind != "submit" || note == nil || deltas != 1 {
+		t.Fatalf("kind=%s deltas=%d note=%v err=%v", r.Kind, deltas, note != nil, err)
+	}
+	// The fixture must actually fold: 60 entries cannot fit the checkpoint cap.
+	commands := note["checkpoint"].(map[string]any)["commands"].([]any)
+	if len(commands) >= len(prior.Commands) {
+		t.Fatalf("fixture did not trim: %d commands kept", len(commands))
+	}
+	if len(commands) < 2 || commands[0].(map[string]any)["count"] == nil {
+		t.Fatalf("folded commands = %v", commands)
+	}
+	assertNoteCheckpoint(t, note, r.Conversation.Items)
+}
+
+// A small target refusing the request makes the loop compact once; when the
+// conversation grows afterwards and a large target takes it, no second
+// compaction happens (§0 assertion 2).
+func checkRefusalThenLargeTarget(t *testing.T) {
+	s, _ := compactionSpec(t, 500000, 700000)
+	if err := os.WriteFile(filepath.Join(s.Worktree, "next"), []byte(strings.Repeat("y", 40000)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.Packet = strings.Repeat("p", 300)
+	normal, deltas := 0, 0
+	var notes []map[string]any
+	s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
+		if CheckpointRequest(req) {
+			deltas++
+			return deltaResponse(`{"notes":["fitted"]}`), nil
+		}
+		normal++
+		switch normal {
+		case 1:
+			// The small target cannot take the conversation as it is.
+			return narrowWindow(300000)
+		case 2:
+			if req.NeedsWindow > 300000 {
+				t.Fatalf("compacted request still needs %d", req.NeedsWindow)
+			}
+			return response(call("read_file", `{"path":"next"}`)), nil
+		default:
+			// The large target takes the grown conversation without compaction.
+			if req.NeedsWindow > 500000 {
+				t.Fatalf("grown request needs %d", req.NeedsWindow)
+			}
+			return response(call("submit", `{"summary":"done","tests_run":[]}`)), nil
+		}
+	})
+	s.Sink = func(kind string, data json.RawMessage) error {
+		if kind == Note {
+			if note := compactionNote(data); note != nil {
+				notes = append(notes, note)
+			}
+		}
+		return nil
+	}
+	r, err := Run(context.Background(), s)
+	if err != nil || r.Kind != "submit" || normal != 3 {
+		t.Fatalf("kind=%s normal=%d err=%v", r.Kind, normal, err)
+	}
+	// Exactly one compaction for the one refusal; a larger later window neither
+	// compacts again nor takes a smaller target's place.
+	if len(notes) != 1 || deltas != 1 {
+		t.Fatalf("notes=%d deltas=%d", len(notes), deltas)
+	}
+	if notes[0]["context_tokens"] != float64(300000) {
+		t.Fatalf("note = %+v", notes[0])
+	}
 }
 
 func checkSameWindowFails(t *testing.T) {
@@ -314,6 +463,7 @@ func splitSpec(t *testing.T) Spec {
 
 func checkSplitChunks(t *testing.T) {
 	s := splitSpec(t)
+	items := append([]codex.Item(nil), s.Prior.Items...)
 	normal, chunks := 0, 0
 	var deltaRequests []codex.Request
 	var note map[string]any
@@ -351,10 +501,55 @@ func checkSplitChunks(t *testing.T) {
 	}
 	// Each answered chunk after the first carries the chunks before it.
 	assertChunkHistory(t, deltaRequests[1:])
+	// The chunks together remove each item of every removed group exactly once,
+	// in the conversation's order (§7.5).
+	want := removedRecords(t, items, deltaRequests[0], 200000)
+	if got := chunkRecords(t, deltaRequests[1:]); !reflect.DeepEqual(got, want) {
+		t.Fatalf("removed records = %v, want %v", got, want)
+	}
+	// The merged decisions keep the chunk order and nothing else.
 	merged := note["checkpoint"].(map[string]any)["decisions"].([]any)
-	if len(merged) != chunks {
+	if !reflect.DeepEqual(merged, []any{"chunk 1", "chunk 2"}) {
 		t.Fatalf("merged decisions = %v", merged)
 	}
+}
+
+// removedRecords lists the item identities of the whole removal the first
+// summary request asked for, so the split chunks can be checked against it.
+func removedRecords(t *testing.T, items []codex.Item, whole codex.Request, window int) []string {
+	base := itemWindow(whole, window, 3.5)
+	plan, err := planCompaction(items, base, 3.5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var records []string
+	for _, index := range plan.Removed {
+		records = append(records, itemIdentity(items[index]))
+	}
+	if len(records) == 0 {
+		t.Fatal("fixture removes nothing")
+	}
+	return records
+}
+
+func itemIdentity(item codex.Item) string {
+	return strings.Join([]string{item.Kind, item.CallID, item.Text, item.Output}, "|")
+}
+
+// chunkRecords lists the answered chunks' removed records in the order the
+// summary requests carried them.
+func chunkRecords(t *testing.T, requests []codex.Request) []string {
+	var records []string
+	for _, req := range requests {
+		_, list := checkpointSections(t, req.Items[0].Text)
+		if len(list) == 0 {
+			t.Fatal("empty chunk")
+		}
+		for _, record := range list {
+			records = append(records, strings.Join([]string{record["kind"], record["call_id"], record["text"], record["output"]}, "|"))
+		}
+	}
+	return records
 }
 
 // assertChunkHistory checks that each answered chunk receives the merged summary

@@ -78,16 +78,17 @@ func (l *loop) compactToWindow(ctx, parent context.Context, req codex.Request, w
 	last := checkpoint{checkpointDelta: merged.checkpointDelta, ChangedFiles: mechanical.ChangedFiles,
 		Commands: mechanical.Commands, Rounds: mechanical.Rounds, RetiredOutputs: mechanical.RetiredOutputs}
 	merged = mergeCheckpoint(checkpointOf(plan.Previous), last)
-	next, err := compactedItems(items, plan, merged, base, ratio)
+	next, trimmed, err := compactedItems(items, plan, merged, base, ratio)
 	if err != nil {
 		return errors.Join(err, l.emitStaged(staged))
 	}
 	// Stage the events so the completed checkpoint note precedes its delta pairs.
+	// The note quotes the trimmed bytes that the conversation itself carries.
 	if err := l.emit(Note, map[string]any{"compaction": map[string]any{
 		"generation": merged.Generation, "removed_items": len(plan.Removed),
 		"chars_per_token": json.RawMessage(fmt.Sprintf("%.2f", ratio)),
 		"input_before":    l.lastInput, "chars_after": inputChars(next), "context_tokens": window,
-		"start_tokens": int(float64(base) * compactionHighWater), "chunks": chunks, "checkpoint": merged,
+		"start_tokens": int(float64(base) * compactionHighWater), "chunks": chunks, "checkpoint": json.RawMessage(trimmed),
 	}}); err != nil {
 		return err
 	}
@@ -326,15 +327,16 @@ func MergeChatCheckpoint(prior []byte, resp codex.Response) ([]byte, error) {
 }
 
 // compactedItems puts the merged checkpoint after the packet and appends the
-// kept groups, failing when the input did not shrink.
-func compactedItems(items []codex.Item, plan compactionPlan, merged checkpoint, window int, ratio float64) ([]codex.Item, error) {
+// kept groups, failing when the input did not shrink. The returned bytes are the
+// trimmed checkpoint the conversation carries, so callers report the real one.
+func compactedItems(items []codex.Item, plan compactionPlan, merged checkpoint, window int, ratio float64) ([]codex.Item, []byte, error) {
 	data, err := trimCheckpoint(&merged, window, ratio)
 	if err != nil {
-		return nil, compactionError(err)
+		return nil, nil, compactionError(err)
 	}
 	next := append([]codex.Item{items[0], {Kind: "message", Role: "user", Text: "# Checkpoint\n" + string(data)}}, plan.Suffix...)
 	if inputChars(next) >= inputChars(items) {
-		return nil, compactionError(errors.New("compaction did not reduce input"))
+		return nil, nil, compactionError(errors.New("compaction did not reduce input"))
 	}
-	return next, nil
+	return next, data, nil
 }

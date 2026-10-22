@@ -27,7 +27,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RunTemporaryPaths — run별 임시 경로는 tool 경로와 argv에서 같은 격리 디렉터리를 가리키고 다른 작업 자료와 섞이지 않는다. — DESIGN §7.3
 - OutputReferences — 잘린 tool·gate 원문은 소유 run·Task 경계 안에서 줄 offset으로 다시 읽을 수 있고 UTF-8 경계와 생략량을 보존한다. — DESIGN §7.3·§7.4·§6.5
 - RequestHistory — 요청 참조 압축은 대화 원문과 tool 호출·결과 대응을 바꾸지 않고 유효하지 않은 참조를 거부한다. — DESIGN §7.4
-- Compaction — 요청 전체 문자와 실측 입력 토큰의 비율로 수위를 추정해 응답할 모델의 창에서 고정 프롬프트를 뺀 기준으로 보고 작은 창에는 그 창에 맞춰 줄이거나 나눠 요약하며, packet·현재 지시·유효 호출 쌍을 보호하고 안전하게 줄일 수 없으면 재시도 없이 실패한다. — DESIGN §7.5
+- Compaction — 요청 전체 문자와 실측 입력 토큰의 비율로 응답할 모델의 창에서 고정 프롬프트를 뺀 기준 창을 구해 시작선을 그 절반에 두고, 작은 창에는 그 창에 맞춰 줄이거나 group 경계에서 나눠 순서대로 요약하며, 성공 note의 checkpoint는 대화가 실제로 실은 trim 결과와 같고, packet·현재 지시·유효 호출 쌍을 보호하며 안전하게 줄일 수 없으면 재시도 없이 실패한다. — DESIGN §7.5
 - ChatCheckpointRequest — 대화 요약 요청은 run checkpoint와 같은 instructions·schema·자료 머리말 및 판별 경계를 쓰며 대화 model snapshot을 유지한다. — DESIGN §7.5
 - Checkpoint — 요약은 이전 checkpoint의 활성 항목과 제거 기록을 함께 받아 지정 스키마의 전체 목록·증분만 돌려주고 변경 파일·명령·예산 등 기계 필드는 실행 기록에서 만들어 모델이 덮어쓰지 못하며 delta는 OutputSchema 유무로 식별한다. — DESIGN §7.5
 - ContinuedBudget — 이어 간 대화의 첫 응답과 모델 전환은 이전 입력을 다시 과금하지 않으며 새 창의 입력 적합성은 직전 실측으로 판정한다. — DESIGN §7.5·§7.6
