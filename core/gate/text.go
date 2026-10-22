@@ -9,7 +9,6 @@ import (
 
 const excerptLimit = 16 << 10
 
-// Summary describes each executed command and includes only failed output.
 // The numbered references address tool_result events in this gate run.
 func Summary(report Report, runID int64, skipped string, runErr error) string {
 	var out strings.Builder
