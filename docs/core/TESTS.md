@@ -18,7 +18,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RoleFiles — 저장소 역할 계약과 skill은 지정 길이·형식 및 역할별 권한·작업·검증 보고 규칙을 지킨다. — DESIGN §12
 - SkillLoading — 역할의 유효한 skill만 정해진 순서·개수로 제공하고 skill 호출은 안내를 읽을 뿐 권한을 늘리지 않는다. — DESIGN §7.7·§12
 - Packet — 작업 packet은 Goal·Task·의존 결과·저장소·이전 시도·현재 round를 구분해 전달하며 이전 시도 지적을 현재 disposition 의무로 만들지 않는다. 범위 밖 파일은 `_test.go`·`_test.mjs`·`_test.js`를 test로, allowed 생산 파일과 같은 디렉터리를 same-dir로, 나머지를 other로 분류해 §3.5 근거와 대조한다. — DESIGN §7.7·§7.8·§3.5
-- AgentLoop — 응답의 호출을 순서대로 실행하고 종료 tool 뒤 호출은 실행하거나 다음 대화에 넣지 않으며, 같은 run의 직전 완결 응답(compaction delta 제외)이 캐시 판정 조건을 만족할 때만 모델·계정·앞부분·간격으로 끊김과 이유 또는 간격 구간 적중을 직전 Input과 함께 model_response에 남긴다. implementer의 Claude tool·delegate·Join 대기 중에는 마지막 본 요청·실제 송신 값으로 주기적 Refresh를 기록하고 사용량만 더하며, 성공 뒤 첫 본 응답은 캐시 판정에서 제외하고 다음 기준으로 삼는다. 오류는 note 뒤 worker를 끝내고 모든 호출 종료 경로에서 cancel·join한다. — DESIGN §7.2·§7.6
+- AgentLoop — 응답의 호출을 순서대로 실행하고 종료 tool 뒤 호출은 실행하거나 다음 대화에 넣지 않으며, 같은 run의 직전 완결 응답(compaction delta 제외)이 캐시 판정 조건을 만족할 때만 모델·계정·앞부분·간격으로 끊김과 이유 또는 간격 구간 적중을 직전 Input과 함께 model_response에 남긴다. implementer의 Claude tool·delegate·Join 대기 중에는 마지막 본 요청·실제 송신 값으로 주기적 Refresh를 기록하고 사용량만 더하며, 성공 뒤 첫 본 응답은 캐시 판정에서 제외하고 다음 기준으로 삼는다. provider 오류는 note 뒤 worker를 끝내고 모든 호출 종료 경로에서 cancel·join하며, Refresh 요청·응답·오류 note의 저장 실패는 internal_error로 run을 끝낸다. — DESIGN §7.2·§7.6
 - RunLimits — step cap 없이 캐시 입력을 뺀 토큰·실행 시간·무진전·거부 한도를 적용하고 provider 실패·context 초과·취소를 해당 실패로 돌려준다. — DESIGN §7.2·§7.6
 - SubmitContract — implement와 review의 종료 결과는 summary·검증 근거·현재 지적별 disposition 및 prior 판정의 유효성을 검사한 뒤에만 받아들인다. — DESIGN §7.3·§12
 - PathBoundary — 저장소 파일 tool은 링크를 푼 실제 경로까지 작업 경계를 지켜 `.git`·`.theora`·외부 경로에 닿지 않는다. — DESIGN §7.3

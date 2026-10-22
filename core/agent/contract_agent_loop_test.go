@@ -270,10 +270,8 @@ func checkCacheRecord(t *testing.T) {
 				t.Fatalf("first response judged: %s %v", payloads[0], err)
 			}
 			var second struct {
-				Cache  *cacheRecord
-				Usage  codex.Usage
-				Items  []codex.Item
-				Status string
+				codex.Response
+				Cache *cacheRecord
 			}
 			if err := json.Unmarshal(payloads[1], &second); err != nil {
 				t.Fatal(err)
@@ -633,10 +631,11 @@ type toolRefreshTrial struct {
 	signal        chan string
 	stopped       chan struct{}
 	cancel        context.CancelFunc
+	sinkErr       error
 }
 
 func checkToolRefresh(t *testing.T) {
-	for _, mode := range []string{"run twice", "delegate", "submit join", "ask_user join", "error", "failed", "skipped", "tool error", "inflight", "parent cancel", "codex", "designer"} {
+	for _, mode := range []string{"run twice", "delegate", "submit join", "ask_user join", "error", "failed", "skipped", "tool error", "inflight", "parent cancel", "codex", "designer", "model_request sink", "model_response sink", "note sink"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			if deadline, ok := t.Deadline(); ok {
@@ -646,25 +645,24 @@ func checkToolRefresh(t *testing.T) {
 			}
 			ctx, stop := context.WithCancel(ctx)
 			defer stop()
-			x := &toolRefreshTrial{mode: mode, clock: &toolClock{armed: make(chan toolAlarm, 16)}, signal: make(chan string, 16), stopped: make(chan struct{}), cancel: stop}
+			x := &toolRefreshTrial{mode: mode, clock: &toolClock{armed: make(chan toolAlarm, 16)}, signal: make(chan string, 16), stopped: make(chan struct{}), cancel: stop, sinkErr: errors.New("refresh sink failed")}
 			s, _ := testSpec(t)
 			s.Clock, s.Provider, s.Sink = x.clock, designStreamProvider(x.complete), x.sink
 			s.ProviderName, s.Model, s.Effort, s.ServiceTier = "codex", "configured", "high", "priority"
 			s.RunID, s.CacheKey, s.Fallback = "run", "cache", []codex.Target{{Provider: "codex", Model: "fallback"}}
 			s.Limits.MaxTotalTokens = 6
-			block := func(ctx context.Context) (string, error) { return x.block(ctx) }
-			s.Delegate = func(ctx context.Context, _ []Lane) (string, error) { return block(ctx) }
+			s.Delegate = func(ctx context.Context, _ []Lane) (string, error) { return x.block(ctx) }
 			joined := false
 			s.Join = func(ctx context.Context) (string, error) {
 				if joined || !strings.HasSuffix(mode, "join") {
 					return "", nil
 				}
 				joined = true
-				return block(ctx)
+				return x.block(ctx)
 			}
 			s.RunAllow = [][]string{{"go"}}
 			s.executor = &scriptedExecutor{run: func(ctx context.Context, _ string, _ []string, _ gate.Options) (gate.CommandResult, error) {
-				out, err := block(ctx)
+				out, err := x.block(ctx)
 				return gate.CommandResult{Stdout: []byte(out)}, err
 			}}
 			if mode == "codex" {
@@ -673,11 +671,19 @@ func checkToolRefresh(t *testing.T) {
 			if mode == "designer" {
 				s.Role = "designer"
 				s.Assistant = &Assistant{ProjectDir: s.Worktree, Ask: func(ctx context.Context, _ AssistantAsk) string {
-					_, _ = block(ctx)
+					_, _ = x.block(ctx)
 					return "allow"
 				}}
 			}
 			r, err := Run(ctx, s)
+			if strings.HasSuffix(mode, " sink") {
+				assertFailure(t, err, "internal_error")
+				if !errors.Is(err, x.sinkErr) || x.main != 1 || r.Kind != "" {
+					t.Fatalf("kind=%s main=%d err=%v", r.Kind, x.main, err)
+				}
+				x.checkRequests(t)
+				return
+			}
 			if failure := map[string]string{"tool error": "internal_error", "parent cancel": "interrupted"}[mode]; failure != "" {
 				assertFailure(t, err, failure)
 			} else if err != nil || r.Kind != map[bool]string{true: "reply", false: "submit"}[mode == "designer"] {
@@ -700,7 +706,7 @@ func (x *toolRefreshTrial) complete(ctx context.Context, req codex.Request) (cod
 			return codex.Response{}, ctx.Err()
 		}
 		switch x.mode {
-		case "error":
+		case "error", "note sink":
 			return codex.Response{}, errors.New("refresh unavailable")
 		case "skipped":
 			return codex.Response{}, codex.ErrRefreshSkipped
@@ -741,6 +747,10 @@ func (x *toolRefreshTrial) complete(ctx context.Context, req codex.Request) (cod
 }
 
 func (x *toolRefreshTrial) sink(kind string, data json.RawMessage) error {
+	if x.mode == kind+" sink" && (kind == Note || strings.Contains(string(data), `"Refresh":true`)) {
+		x.signal <- "sink"
+		return x.sinkErr
+	}
 	x.events = append(x.events, EventRecord{Kind: kind, Payload: string(data)})
 	if kind == ModelResponse && strings.Contains(string(data), `"Refresh":true`) {
 		x.signal <- "response"
@@ -778,7 +788,7 @@ func (x *toolRefreshTrial) block(ctx context.Context) (string, error) {
 			}
 			return "tool done", nil
 		}
-		if x.failed() {
+		if x.failed() || strings.HasSuffix(x.mode, " sink") {
 			x.clock.advance(10 * time.Minute)
 			return "tool done", nil
 		}
@@ -824,12 +834,9 @@ func (x *toolRefreshTrial) tick(ctx context.Context) error {
 }
 
 func (x *toolRefreshTrial) check(t *testing.T, r Result) {
-	want := 1
-	if x.mode == "run twice" {
-		want = 2
-	}
-	if x.mode == "codex" || x.mode == "designer" {
-		want = 0
+	want, named := map[string]int{"run twice": 2, "codex": 0, "designer": 0}[x.mode]
+	if !named {
+		want = 1
 	}
 	if x.refresh != want {
 		t.Fatalf("refresh=%d want=%d", x.refresh, want)

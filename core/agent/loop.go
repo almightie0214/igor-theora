@@ -485,7 +485,9 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 			l.denials++
 		}
 	}
-	stop()
+	if refreshErr := stop(); refreshErr != nil {
+		return false, errors.Join(refreshErr, err)
+	}
 	if sinkErr := l.finishCall(call, out, stats); sinkErr != nil {
 		return false, sinkErr
 	}
