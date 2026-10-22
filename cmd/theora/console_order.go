@@ -80,6 +80,9 @@ func (c *consoleControl) disconnect(data []byte, target consoleTarget) (consoleR
 		return nil, 409, errors.New("로그인이 진행 중이다")
 	}
 	err := logoutAccount(c.home, input.Provider, input.Account)
+	if errors.Is(err, errPortalBusy) {
+		return nil, 409, err
+	}
 	if errors.Is(err, errInvalidAccount) {
 		return nil, 400, err
 	}
