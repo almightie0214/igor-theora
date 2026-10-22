@@ -14,8 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
-// projectEntry is one registered project. The branch is not stored: the
-// project's own settings own it, so the two can never disagree.
+// The branch is not stored: the project's own settings own it, so the two cannot disagree.
 type projectEntry struct {
 	Name    string `json:"name"`
 	Path    string `json:"path"`
@@ -54,8 +53,7 @@ func projectRegistryFile() (string, error) {
 	return filepath.Join(home, ".theora", "projects.json"), nil
 }
 
-// projectRegistryRead reads the list. An entry without a name is a format
-// error: the name is the only way to select a project for later commands.
+// An entry without a name is a format error: the name is the only way to select a project.
 func projectRegistryRead() (projectRegistry, error) {
 	var registry projectRegistry
 	path, err := projectRegistryFile()
@@ -80,10 +78,8 @@ func projectRegistryRead() (projectRegistry, error) {
 	return registry, nil
 }
 
-// projectRegistryUpdate owns the list lock for one read-change-write. Callers
-// do git and file work outside it because the lock fails immediately. The
-// signal that follows names the home directory: the list is no single
-// project's, so the console hub forwards it whatever path it names.
+// One read-change-write under a lock that fails immediately, so git stays outside it.
+// The signal names the home directory: the list is no single project's, so the hub forwards whatever path it names.
 func projectRegistryUpdate(change func(*projectRegistry) error) (err error) {
 	path, err := projectRegistryFile()
 	if err != nil {
@@ -132,7 +128,6 @@ func projectRegistryUpdate(change func(*projectRegistry) error) (err error) {
 	return nil
 }
 
-// projectName is the default name: the directory's last element.
 func projectName(name, path string) string {
 	if name = strings.TrimSpace(name); name != "" {
 		return name
@@ -140,8 +135,7 @@ func projectName(name, path string) string {
 	return filepath.Base(path)
 }
 
-// projectPathValue is the one spelling the list stores: the physical path of an
-// existing directory, or the cleaned absolute path the procedure will create.
+// The list stores one spelling: the physical path of an existing directory, or the cleaned absolute path to create.
 func projectPathValue(path string) (string, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
@@ -172,7 +166,6 @@ func sameProjectPath(a, b string) bool {
 	return strings.EqualFold(filepath.Clean(left), filepath.Clean(right))
 }
 
-// projectFind locates one entry by name, ignoring case.
 func projectFind(registry projectRegistry, name string) (int, error) {
 	name = strings.TrimSpace(name)
 	for i, entry := range registry.Projects {
@@ -183,7 +176,6 @@ func projectFind(registry projectRegistry, name string) (int, error) {
 	return 0, fmt.Errorf("%w: %q", errProjectUnknown, name)
 }
 
-// projectAvailable refuses a name or path the list already holds.
 func projectAvailable(registry projectRegistry, name, path string) error {
 	for _, entry := range registry.Projects {
 		if strings.EqualFold(entry.Name, name) {
@@ -196,8 +188,7 @@ func projectAvailable(registry projectRegistry, name, path string) error {
 	return nil
 }
 
-// projectBusy reports why a project must stay registered. The CLI and the
-// console read the same files so both reach the same judgement.
+// The CLI and the console read the same files, so both reach the same judgement.
 func projectBusy(project string) string {
 	if pid := readRunPID(project); pid > 0 {
 		return fmt.Sprintf("엔진이 실행 중이다 (pid %d)", pid)
@@ -217,7 +208,6 @@ func projectBusy(project string) string {
 	return ""
 }
 
-// readRunPID reports the live engine child that holds run.lock.
 func readRunPID(project string) int {
 	data, err := os.ReadFile(filepath.Join(project, ".theora", "data", "run.lock"))
 	if err != nil {
@@ -230,9 +220,7 @@ func readRunPID(project string) int {
 	return pid
 }
 
-// projectBranchLabel is the read-only display form of a project's merge branch:
-// an unreadable settings file still counts as present but shows no branch.
-// Registration uses the strict projectSettingsBranch, which refuses it.
+// An unreadable settings file still counts as present but shows no branch; registration refuses it.
 func projectBranchLabel(project string) (string, bool) {
 	branch, hasSettings, err := projectSettingsBranch(project)
 	if err != nil {
@@ -241,8 +229,6 @@ func projectBranchLabel(project string) (string, bool) {
 	return branch, hasSettings
 }
 
-// projectList prints the list with the merge branch each project's own
-// settings hold and whether those settings exist.
 func projectList(out io.Writer) error {
 	registry, err := projectRegistryRead()
 	if err != nil {
@@ -268,5 +254,4 @@ func projectList(out io.Writer) error {
 	return nil
 }
 
-// projectStamp is the list's recorded time for a new entry.
 func projectStamp() string { return time.Now().Format(time.RFC3339) }

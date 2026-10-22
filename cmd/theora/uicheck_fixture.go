@@ -15,10 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// The fixture holds one goal whose rows run, wait and fail, and one goal that
-// only waits, so the board shows every status the questions ask about. The
-// reserved prefix keeps the store from appending a whole-Goal review task, so
-// the fixture stays the six tasks §14.2 describes.
+// One mixed-status goal and one waiting goal, so the board shows every status the questions ask about. The reserved id prefix keeps the store from appending a whole-Goal review task.
 const uicheckBoardSpec = `{"id":"theora-uicheck-board","title":"실행 중과 대기와 실패가 섞인 보드 화면 판정 fixture","spec":"uicheck fixture board","tasks":[
 {"id":"board-states","title":"보드에 실행 중 행과 상태 점 라벨을 함께 보여 주는 첫 번째 Task 제목","spec":"board rows","touches":["cmd/theora/"]},
 {"id":"merged-row","title":"병합을 마친 행이 완료 상태로 보이는지 확인하는 두 번째 Task 제목","spec":"merged row","touches":["cmd/theora/"]},
@@ -29,16 +26,13 @@ const uicheckWaitSpec = `{"id":"theora-uicheck-wait","title":"선행을 기다�
 {"id":"wait-first","title":"대기 Goal에서 시작을 기다리는 첫 번째 Task 제목","spec":"waiting task","touches":["cmd/theora/"]},
 {"id":"wait-next","title":"첫 번째 Task가 끝나기를 기다리는 두 번째 Task 제목","spec":"waiting task","touches":["cmd/theora/"],"deps":["wait-first"]}]}`
 
-// uicheckGoal names the fixture board goal.
 const uicheckGoal = "theora-uicheck-board"
 
-// uicheckFixture names the two screens whose address depends on fixture ids.
 type uicheckFixture struct {
 	taskPath, designPath string
 }
 
-// uicheckProject writes project settings and a store with the fixed fixture in
-// the directory, so every machine captures the same screens.
+// A fixed fixture, so every machine captures the same screens.
 func uicheckProject(dir string) (*store.Store, uicheckFixture, error) {
 	data, err := json.Marshal(config.Default(dir, config.DefaultRoles(dir)))
 	if err != nil {
@@ -114,8 +108,7 @@ func uicheckTransition(ctx context.Context, s *store.Store, ref graph.TaskRef, e
 	return s.ApplyTransition(ctx, ref, tr, at)
 }
 
-// uicheckRuns writes one implement and one review run with log events, keeping
-// the implement run so the detail screen can select it.
+// Keeps the implement run so the detail screen can select it.
 func uicheckRuns(ctx context.Context, s *store.Store, ref graph.TaskRef, now time.Time) (int64, error) {
 	long := strings.Repeat("cmd/theora/console.css:264 .task-table td { overflow: hidden; white-space: nowrap } ", 12)
 	implement, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: now.Add(-55 * time.Minute)})
