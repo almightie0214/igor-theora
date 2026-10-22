@@ -1,6 +1,6 @@
 // Execute shipped controller and views in the shared isolated DOM/API fixture.
 import assert from 'node:assert/strict';
-import {document,run,flush,move,boot,V,projects} from './console_project_route_test.mjs';
+import {document,run,flush,move,dispatch,boot,V,projects,writes,mediaDefaults,mediaChange,viewport,viewportEvent} from './console_project_route_test.mjs';
 const $=id=>document.getElementById(id);
 assert.ok(document.querySelector('#sidebar a[href="/design"]'),'sidebar design link');
 // The Goal row id is another escaped output path formerly pinned by Go text.
@@ -191,7 +191,7 @@ async function checkShellRoutes() {
  for(const [path,screen] of [['/','tasks'],['/usage-view','usage']]){await move(path);assert.equal(document.body.dataset.screen,screen);assert.ok($('content').children.length);}
  for(const [by,last] of [['goal','run 수'],['stage','run 수'],['model','응답 수']]) {
   await move('/usage');$('page-tools').querySelector('[data-usage="'+by+'"]').click();await flush();
-  assert.deepEqual($('content').querySelectorAll('.usage-table th').slice(1,5).map(n=>n.textContent),['uncached 입력','전체 입력 (캐시 포함)','출력',last]);
+  assert.deepEqual($('content').querySelectorAll('.usage-table th').slice(1,6).map(n=>n.textContent),['uncached 입력','전체 입력 (캐시 포함)','캐시 적중','출력',last]);
  }
  await move('/tasks?view=graph');assert.equal($('search').hidden,false);
  const summary=$('quota-menu').querySelector('summary'),collapse=$('collapse'),summaryParent=summary.parent,collapseParent=collapse.parent;
@@ -343,3 +343,100 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
 boot('http://fixture.invalid/tasks?project=A');assert.equal($('page-create').hidden,true);await flush();
 assert.equal($('page-create').hidden,false);assert.equal($('page-create').querySelector('button').getAttribute('aria-label'),'Goal 추가');
 console.log('PASS direct operating-project board entry: Goal create appears after project list arrives');
+
+await checkViewportFrame();
+async function checkViewportFrame() {
+ // Viewport events and width changes must not disturb the reader; the phone fold follows the edit (§2·§18.4).
+ mediaDefaults.set('(hover: none), (pointer: coarse)',true);
+ mediaDefaults.set('(width < 689px)',true);
+ boot('http://fixture.invalid/tasks?project=A&q=Alpha');await flush();
+ const path=()=>run('location.pathname+location.search');
+ const search=$('search');
+ assert.equal($('bottom-tabs').parent===$('workspace'),true,'the bottom nav belongs to the phone column');
+ search.value='Alpha';search.selectionStart=2;search.selectionEnd=4;search.focus();
+ const before=path(),writesBefore=writes.length;
+ const stillThere=(label)=>{
+  assert.equal(path(),before,label+' must not route');
+  assert.equal($('search')===search,true,label+' must keep the input node');
+  assert.equal(search.value,'Alpha',label+' must keep the typed text');
+  assert.equal(search.selectionStart,2,label+' must keep the input selection');assert.equal(search.selectionEnd,4);
+  assert.equal(document.activeElement===search,true,label+' must keep the input focus');
+  assert.equal(run('state.query'),'Alpha',label+' must keep the search state');
+  assert.equal(writes.length,writesBefore,label+' must not write');
+ };
+ // A measurement, a scroll of the visible page, and each unusable measurement keep the reading context.
+ viewport.height=520;viewport.offsetTop=40;viewportEvent('resize');stillThere('a visible-viewport resize');
+ viewportEvent('scroll');stillThere('a visible-viewport scroll');
+ for(const bad of [()=>{viewport.height=-1;},()=>{viewport.height=0;},()=>{viewport.height=NaN;},()=>{viewport.scale=2;},()=>{viewport.offsetTop=-3;},()=>{viewport.width=0;}]) {
+  Object.assign(viewport,{width:390,height:704,offsetTop:0,scale:1});bad();
+  viewportEvent('resize');stillThere('an invalid measurement '+JSON.stringify({...viewport}));
+ }
+ Object.assign(viewport,{width:390,height:660,offsetTop:0,scale:1});viewportEvent('resize');stillThere('a further valid measurement');
+ // A missing visible-viewport API is another unusable measurement, not a reload.
+ run('delete window.visualViewport');viewportEvent('resize');stillThere('a missing visible-viewport API');
+ stillThere('the whole viewport sequence');
+
+ boot('http://fixture.invalid/tasks?project=A&q=Alpha');await flush();
+ // An editable focus folds the same nav into the header menu; its link keeps the screen.
+ const input=$('search'),menu=$('toolbar-menu');
+ input.value='Alpha';input.selectionStart=1;input.selectionEnd=3;
+ input.focus();dispatch('focusin',{target:input});
+ assert.equal($('bottom-tabs').parent===menu,true,'the folded nav belongs to the header menu');
+ assert.equal($('bottom-tabs').querySelectorAll('a').length,4);
+ assert.equal($('toolbar-more').hidden,false);
+ assert.equal(document.activeElement===input,true,'folding must not move focus off the editing input');
+ assert.equal(input.selectionStart,1,'folding must not touch the editing selection');assert.equal(input.selectionEnd,3);
+ const writesAtFold=writes.length;
+ // A press elsewhere while folded still ends the fold when the edit focus goes.
+ dispatch('pointerdown',{target:$('content')});
+ dispatch('focusout',{target:input});
+ assert.equal($('bottom-tabs').parent===$('workspace'),true,'an unrelated press does not keep the fold');
+ input.focus();dispatch('focusin',{target:input});
+ // Safari does not focus a pressed button, so the press and a focus end without a target must both keep the fold.
+ dispatch('pointerdown',{target:$('toolbar-more')});
+ dispatch('focusout',{target:input});
+ assert.equal($('bottom-tabs').parent===menu,true,'pressing the header trigger keeps the folded links before the menu opens');
+ assert.equal($('toolbar-more').hidden,false,'the trigger stays reachable through the press');
+ $('toolbar-more').click();await flush();
+ assert.equal(menu.matches(':popover-open'),true);
+ assert.equal($('bottom-tabs').parent===menu,true,'the menu the press opened still holds the folded links');
+ const link=$('bottom-tabs').querySelector('a[href="/done"]');
+ dispatch('focusout',{target:input,relatedTarget:link});
+ assert.equal($('bottom-tabs').parent===menu,true,'focus moving into the header menu keeps the fold');
+ link.click();await flush();
+ assert.equal(run('location.pathname'),'/done','the folded nav link must reach its own screen');
+ assert.equal(document.body.dataset.screen,'done');
+ assert.equal($('title').textContent,'작업 이력');
+ assert.equal($('bottom-tabs').parent===$('workspace'),true,'following the folded link returns the original nav');
+ assert.equal($('bottom-tabs').querySelector('a[href="/done"]').classList.contains('active'),true);
+ assert.equal(menu.matches(':popover-open'),false);
+ assert.equal($('toolbar-more').hidden,true,'ending the fold releases the header menu button');
+ assert.equal(writes.length,writesAtFold,'the folded nav link must not write');
+
+ // A width change re-decides the fold from the focus still held, without a new focusin.
+ const area=document.createElement('textarea');$('content').append(area);
+ area.value='draft';area.selectionStart=1;area.selectionEnd=4;
+ area.focus();dispatch('focusin',{target:area});
+ assert.equal($('bottom-tabs').parent===menu,true,'a textarea is an editable field');
+ mediaChange('(width < 689px)',false);await flush();
+ assert.equal($('bottom-tabs').parent===$('workspace'),true,'widening past the phone width restores the nav');
+ mediaChange('(width < 689px)',true);await flush();
+ assert.equal($('bottom-tabs').parent===menu,true,'narrowing back with the same edit focus folds the nav again');
+ assert.equal(document.activeElement===area,true,'the width change must keep the editing focus');
+ assert.equal(area.value,'draft');assert.equal(area.selectionStart,1);assert.equal(area.selectionEnd,4);
+ assert.equal(writes.length,writesAtFold,'the width change must not write');
+ dispatch('focusout',{target:area});
+ assert.equal($('bottom-tabs').parent===$('workspace'),true,'ending the edit restores the original nav');
+ area.remove();
+ // A range, checkbox, readonly input is not the editable condition.
+ const controls=[['range',(()=>{const n=document.createElement('input');n.setAttribute('type','range');return n;})()],['checkbox',(()=>{const n=document.createElement('input');n.setAttribute('type','checkbox');return n;})()],['readonly',(()=>{const n=document.createElement('input');n.setAttribute('readonly','');return n;})()]];
+ for(const [name,node] of controls) {
+  $('content').append(node);node.focus();dispatch('focusin',{target:node});
+  assert.equal($('bottom-tabs').parent===$('workspace'),true,name+' focus must not fold the nav');
+  mediaChange('(width < 689px)',false);mediaChange('(width < 689px)',true);
+  assert.equal($('bottom-tabs').parent===$('workspace'),true,name+' focus must not fold the nav after a width change');
+  dispatch('focusout',{target:node});node.remove();
+ }
+ mediaDefaults.clear();
+ console.log('PASS viewport frame: measurement, scroll, invalid values and a missing visible-viewport API keep the route, search, input node/selection/focus and write nothing; an editable focus folds the same nav into the header menu, a width change re-decides the fold from that focus, its link reaches the same screen and the original nav returns');
+}

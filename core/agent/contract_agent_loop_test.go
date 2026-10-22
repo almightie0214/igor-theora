@@ -223,19 +223,19 @@ func checkCacheRecord(t *testing.T) {
 		gap                         time.Duration
 		want                        *cacheRecord
 	}{
-		{"break unknown", "1h", "1h", "m", "m", "a", "a", 5000, 10, time.Minute, &cacheRecord{Result: "unknown", GapSeconds: 60, TTL: "1h"}},
-		{"break inside five minutes", "1h", "1h", "m", "m", "a", "a", 5000, 0, 0, &cacheRecord{Result: "unknown", TTL: "1h"}},
-		{"break five to sixty minutes", "1h", "1h", "m", "m", "a", "a", 5000, 0, 10 * time.Minute, &cacheRecord{Result: "gap_5_60", GapSeconds: 600, TTL: "1h"}},
-		{"break after sixty minutes", "1h", "1h", "m", "m", "a", "a", 5000, 0, 61 * time.Minute, &cacheRecord{Result: "gap_60", GapSeconds: 3660, TTL: "1h"}},
-		{"break on model change", "1h", "1h", "m", "n", "a", "a", 5000, 0, time.Minute, &cacheRecord{Result: "target", GapSeconds: 60, TTL: "1h"}},
-		{"break on account change", "1h", "1h", "m", "m", "a", "b", 5000, 0, time.Minute, &cacheRecord{Result: "target", GapSeconds: 60, TTL: "1h"}},
-		{"hit five to sixty minutes", "1h", "1h", "m", "m", "a", "a", 5000, 4999, 10 * time.Minute, &cacheRecord{Result: "hit_5_60", GapSeconds: 600, TTL: "1h"}},
-		{"hit after sixty minutes", "1h", "1h", "m", "m", "a", "a", 5000, 4999, 61 * time.Minute, &cacheRecord{Result: "hit_60", GapSeconds: 3660, TTL: "1h"}},
-		{"hit inside five minutes", "1h", "1h", "m", "m", "a", "a", 5000, 4999, time.Minute, &cacheRecord{GapSeconds: 60, TTL: "1h"}},
+		{"break unknown", "1h", "1h", "m", "m", "a", "a", 5000, 10, time.Minute, &cacheRecord{Result: "unknown", GapSeconds: 60, TTL: "1h", PrevInput: 5000}},
+		{"break inside five minutes", "1h", "1h", "m", "m", "a", "a", 5000, 0, 0, &cacheRecord{Result: "unknown", TTL: "1h", PrevInput: 5000}},
+		{"break five to sixty minutes", "1h", "1h", "m", "m", "a", "a", 5000, 0, 10 * time.Minute, &cacheRecord{Result: "gap_5_60", GapSeconds: 600, TTL: "1h", PrevInput: 5000}},
+		{"break after sixty minutes", "1h", "1h", "m", "m", "a", "a", 5000, 0, 61 * time.Minute, &cacheRecord{Result: "gap_60", GapSeconds: 3660, TTL: "1h", PrevInput: 5000}},
+		{"break on model change", "1h", "1h", "m", "n", "a", "a", 5000, 0, time.Minute, &cacheRecord{Result: "target", GapSeconds: 60, TTL: "1h", PrevInput: 5000}},
+		{"break on account change", "1h", "1h", "m", "m", "a", "b", 5000, 0, time.Minute, &cacheRecord{Result: "target", GapSeconds: 60, TTL: "1h", PrevInput: 5000}},
+		{"hit five to sixty minutes", "1h", "1h", "m", "m", "a", "a", 5000, 4999, 10 * time.Minute, &cacheRecord{Result: "hit_5_60", GapSeconds: 600, TTL: "1h", PrevInput: 5000}},
+		{"hit after sixty minutes", "1h", "1h", "m", "m", "a", "a", 5000, 4999, 61 * time.Minute, &cacheRecord{Result: "hit_60", GapSeconds: 3660, TTL: "1h", PrevInput: 5000}},
+		{"hit inside five minutes", "1h", "1h", "m", "m", "a", "a", 5000, 4999, time.Minute, &cacheRecord{GapSeconds: 60, TTL: "1h", PrevInput: 5000}},
 		{"small previous input", "1h", "1h", "m", "m", "a", "a", 4095, 0, 10 * time.Minute, nil},
 		{"changed cache time to five minutes", "1h", "5m", "m", "m", "a", "a", 5000, 0, time.Minute, nil},
 		{"changed cache time to one hour", "5m", "1h", "m", "m", "a", "a", 5000, 0, time.Minute, nil},
-		{"absent cache time", "", "", "m", "m", "a", "a", 5000, 0, time.Minute, &cacheRecord{Result: "unknown", GapSeconds: 60}},
+		{"absent cache time", "", "", "m", "m", "a", "a", 5000, 0, time.Minute, &cacheRecord{Result: "unknown", GapSeconds: 60, PrevInput: 5000}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, p := testSpec(t, response(call("list_dir", `{"path":"."}`)), response(roleEnd("implementer")))
@@ -354,6 +354,9 @@ func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 	clock := s.Clock.(*fixedClock)
 	var payloads []json.RawMessage
 	tail := -1
+	// prevInput is the input of the last complete response before the judged one,
+	// which is the basis of its PrevInput and not the checkpoint's own input.
+	prevInput := 0
 	s.Provider = measuredProvider(func(req codex.Request) codex.Response {
 		var r codex.Response
 		switch {
@@ -366,6 +369,7 @@ func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 			r = response(codex.Item{Kind: "message", Role: "assistant", Text: strings.Repeat("a", 289000)}, call("read_file", `{"path":"large"}`))
 			r.CacheTTL, r.Usage = "1h", codex.Usage{Input: requestChars(req) / 4}
 			r.Usage.CachedInput = r.Usage.Input
+			prevInput = r.Usage.Input
 			clock.advance(2 * time.Minute)
 		default:
 			r = response(call("submit", `{"summary":"done","tests_run":[]}`))
@@ -395,7 +399,7 @@ func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 		}
 		judged = append(judged, value.Cache)
 	}
-	want := []*cacheRecord{nil, nil, {Result: "prefix", GapSeconds: 720, TTL: "1h"}}
+	want := []*cacheRecord{nil, nil, {Result: "prefix", GapSeconds: 720, TTL: "1h", PrevInput: prevInput}}
 	if !reflect.DeepEqual(judged, want) {
 		t.Fatalf("cache=%+v; want %+v", judged, want)
 	}

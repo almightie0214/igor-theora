@@ -44,7 +44,9 @@ export const tables = {
  'theme-sample':{name:'theme-sample',key:'theme-sample',label:'테마 샘플',class:'text-table',dom:true,cols:['task','status'],room:'task',saved:['status'],sorts:{task:'asc',status:'asc'},
   columns:{task:{label:'작업',min:160,width:160},status:{label:'상태',min:96,width:96}}}
 };
-const arrows=new Map(),defs=new Map(),pageValues=new Map(),orders=new Map(),drawn=new WeakMap();
+const arrows=new Map(),defs=new Map(),pageValues=new Map(),orders=new Map(),drawn=new WeakMap(),measureds=new WeakMap();
+// A fixed column starts at its content width, never wider than this cap.
+const fitMax=320;
 // A table whose columns change keeps its widths on this page only.
 const pageStorage={getItem:key=>pageValues.get(key)??null,setItem:(key,value)=>pageValues.set(key,String(value))};
 // A table whose columns change registers under its configuration key. A bare name also has to
@@ -82,12 +84,17 @@ function resizeRange(def,values,key) {
  const high=Math.min(def.saved.includes(key) ? maxWidth : Infinity, span-columnOf(def,pair).min);
  return {low, high:Math.max(low,high)};
 }
+// A column without a stored width starts at its measured content, kept between its minimum and
+// the cap; an unmeasurable row falls back to the definition's width.
+function startWidth(column,measured) {
+ return Number.isFinite(measured) && measured>0 ? Math.min(fitMax,Math.max(column.min,measured)) : column.width??column.min;
+}
 // Stored preferences never change when a narrower area scales the fixed columns.
-export function fitWidths(table,area,saved={}) {
+export function fitWidths(table,area,saved={},content={}) {
  const def=tableDef(table), room=def.room, roomMin=columnOf(def,room).min;
  const ids=def.cols.filter(key=>key!==room);
  const space=Math.max(ids.reduce((n,key)=>n+columnOf(def,key).min,0),area-roomMin);
- const desired=Object.fromEntries(ids.map(key=>[key,saved[key]??columnOf(def,key).width]));
+ const desired=Object.fromEntries(ids.map(key=>[key,saved[key]??startWidth(columnOf(def,key),content[key])]));
  const sum=scale=>ids.reduce((n,key)=>n+Math.max(columnOf(def,key).min,desired[key]*scale),0);
  let low=0,high=1;
  if(sum(1)>space)for(let n=0;n<40;n++){const mid=(low+high)/2;if(sum(mid)>space)high=mid;else low=mid;}
@@ -110,8 +117,11 @@ function sizeHandle(key,def,value) {
 function columnHead(key,def,saved,order) {
  const sortable=!!def.sorts?.[key], mark=sortMark(def,order,key), count=order?.filters?.[key]?.size||0;
  const column=columnOf(def,key);
- // The chevron follows the mark, so the default column keeps its direction indicator.
- const label=sortable?`<button class="column-sort" data-sort="${key}">${headOf(column)}${mark==='none'?'':`<span class="chevron ${mark==='ascending'?'up':''}">${order.arrow||''}</span>`}</button>`:headOf(column);
+ // Only the label span clips inside the column; the chevron keeps its own place and the button's
+ // title carries the whole head text. The chevron follows the mark, so the default column keeps
+ // its direction indicator.
+ const text=`<span class="column-label">${headOf(column)}</span>`;
+ const label=sortable?`<button class="column-sort" data-sort="${key}" title="${column.label}">${text}${mark==='none'?'':`<span class="chevron ${mark==='ascending'?'up':''}">${order.arrow||''}</span>`}</button>`:text;
  const filter=def.filters?.includes(key)?`<button class="icon-btn column-filter" data-column-filter="${key}" aria-label="${column.label} 필터${count?` · ${count}개 선택`:''}" aria-haspopup="listbox" aria-expanded="false" aria-pressed="${!!count}">${order?.filterIcon||''}</button>`:'';
  return `<th scope="col" data-col="${key}"${sortable?` aria-sort="${mark}"`:''}>${label}${filter}${sizeHandle(key,def,saved[key]??column.width??column.min)}</th>`;
 }
@@ -246,11 +256,27 @@ function drawHead(table,def,order,focus=null) {
   const button=head.querySelector('[data-sort]');
   if(!button)continue;
   const chevron=mark==='none'?'':`<span class="chevron ${mark==='ascending'?'up':''}">${arrows.get(tableKey(def))||''}</span>`;
-  button.innerHTML=headOf(columnOf(def,column))+chevron;
+  button.innerHTML=`<span class="column-label">${headOf(columnOf(def,column))}</span>`+chevron;
  }
  if(focus)table.querySelector(`[data-sort="${focus}"]`)?.focus({preventScroll:true});
 }
 const areaOf=table=>{const box=table.closest?.('.table-scroll');return Number(box?.clientWidth)||0;};
+// The first fit reads each head's content width with the table in automatic layout, then puts the
+// frame back as it was. The numbers stay on that table DOM: an area change reuses them and only a
+// new DOM measures again.
+function measureContent(table) {
+ const cols=[...(table.querySelectorAll?.('col')??[])], heads=[...(table.querySelector?.('thead')?.querySelectorAll('th[data-col]')??[])];
+ if(!heads.length)return {};
+ const style=table.style??{}, kept=cols.map(col=>col.getAttribute('width'));
+ const start={tableLayout:style.tableLayout,width:style.width,minWidth:style.minWidth};
+ style.tableLayout='auto';style.width='max-content';style.minWidth='0';
+ for(const col of cols)col.removeAttribute('width');
+ const content={};
+ for(const head of heads){const width=Number(head.getBoundingClientRect?.()?.width);if(width>0)content[head.dataset.col]=Math.round(width);}
+ style.tableLayout=start.tableLayout??'';style.width=start.width??'';style.minWidth=start.minWidth??'';
+ for(const [at,col] of cols.entries())if(kept[at]!=null)col.setAttribute('width',kept[at]);
+ return content;
+}
 // One controller per document; it owns the live gesture, not the rendered handle.
 export function bindSizing(root,onEnd) {
  let active=null,suppress=false;
@@ -258,7 +284,9 @@ export function bindSizing(root,onEnd) {
  function fit(table) {
   const def=definitionOf(table), width=areaOf(table);
   if(!def || !(width>0))return;
-  const values=fitWidths(def,width,readWidths(def));
+  let content=measureds.get(table);
+  if(!content){content=measureContent(table);measureds.set(table,content);}
+  const values=fitWidths(def,width,readWidths(def),content);
   drawn.set(table,{area:width,values});applyWidths(table,values);
  }
  function layout() {
@@ -291,7 +319,7 @@ export function bindSizing(root,onEnd) {
  const savedOf=(def,key)=>[key,pairOf(def,key)].filter(pair=>pair&&def.saved.includes(pair));
  function begin(el,pointer=null,x=0) {
   const table=el.closest('[data-table]'), def=definitionOf(table), key=el.dataset.size;
-  const saved=readWidths(def), values=drawn.get(table)?.values??fitWidths(def,areaOf(table),saved);
+  const saved=readWidths(def), values=drawn.get(table)?.values??fitWidths(def,areaOf(table),saved,measureds.get(table));
   const start=el.closest('th').getBoundingClientRect().width, pair=pairOf(def,key);
   const current={...values,[key]:start};
   const range=resizeRange(def,current,key), span=current[key]+current[pair];

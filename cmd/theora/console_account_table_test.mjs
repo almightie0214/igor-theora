@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {document,run,flush,dispatch,move,V,boot,baseFor,apiOverrides} from './console_project_route_test.mjs';
 const $=id=>document.getElementById(id);
-const providerRows=[{id:'codex',name:'Codex',login:true,key:false},{id:'claude',name:'Claude',login:true,key:true},{id:'xai',name:'xAI',login:true,key:false},{id:'coral',name:'Coral',login:false,key:true}];
+const providerRows=[{id:'codex',name:'Codex',login:true,key:false,connected:true},{id:'claude',name:'Claude',login:true,key:true,connected:true},{id:'xai',name:'xAI',login:true,key:false,connected:true},{id:'coral',name:'Coral',login:false,key:true,connected:true}];
 run('state.snapshot.providers='+JSON.stringify(providerRows));
 const T=await import('./console/table.js');
 // table.js runs in this process; point it at the fixture's own storage so both sides read one value.
@@ -105,7 +105,7 @@ assert.equal(table().querySelectorAll('thead').length,1);
 assert.deepEqual(table().querySelectorAll('th').map(n=>n.textContent),['계정','사용량','상세','동작']);
 assert.deepEqual(table().querySelectorAll('.column-size').map(n=>n.dataset.size),['account','usage','detail']);
 assert.deepEqual(table().querySelectorAll('colgroup col').map(n=>n.dataset.col),['account','usage','detail','accountActions']);
-assert.deepEqual(table().querySelectorAll('tbody[data-provider]').map(n=>n.dataset.provider),['codex','claude','xai','coral']);
+assert.deepEqual(table().querySelectorAll('tbody[data-provider]').map(n=>n.dataset.provider),['codex','claude','coral']);
 for(const group of table().querySelectorAll('.provider-group'))assert.equal(group.querySelectorAll('button,input').length,0);
 for(const key of ['codex','claude','claude-2']){
  const r=row(key),use=r.querySelector('.quota-use'),detail=r.querySelector('.account-detail');
@@ -911,45 +911,50 @@ closePanel();
  run(`measure.hold(true);measure.reply({context_tokens:4096,reasoning_efforts:['low','high']});state.modelsSearch='';state.modelsUsedOnly=false;fillModelChoices()`);
  await openPanel('codex:unknown');
  clearSent();
- const measureButton=panel().querySelector('[data-action="models-measure"]');
- assert.equal(measureButton.textContent,'측정');
- measureButton.click();
+ const measureButton=part=>panel().querySelector(`[data-action="models-measure"][data-part="${part}"]`);
+ assert.equal(measureButton('window').textContent,'창 측정');
+ assert.equal(measureButton('efforts').textContent,'강도 측정');
+ measureButton('window').click();
  await flush();
  const request=sent().find(entry=>entry.path==='/settings/models/measure');
- assert.ok(request,'측정 did not call the measure endpoint');
- assert.deepEqual(request.body,{provider:'codex',model:'unknown',window:true,efforts:true},'측정 asks only for the parts the panel shows');
- assert.equal(panel().querySelector('[data-action="models-measure"]').textContent,'측정 중…');
+ assert.ok(request,'창 측정 did not call the measure endpoint');
+ assert.deepEqual(request.body,{provider:'codex',model:'unknown',window:true,efforts:false},'창 측정 asked for more than the window');
+ assert.equal(measureButton('window').textContent,'측정 중…');
+ assert.equal(measureButton('efforts').textContent,'강도 측정');
  assert.equal(windowField('codex:unknown').hasAttribute('disabled'),true,'the panel stayed editable while measuring');
  assert.equal(panel().querySelector('[data-effort][data-level="low"]').hasAttribute('disabled'),true);
  run('measureHold=false;measureRelease()');await flush();
  assert.equal(windowField('codex:unknown').value,'4096','the measured window did not fill the field');
  assert.equal(windowField('codex:unknown').hasAttribute('disabled'),false,'the panel stayed disabled after measuring');
+ assert.equal(panel().querySelector('[data-effort][data-level="low"]').checked,false,'창 측정 filled the strengths');
+ assert.equal(measureButton('window').textContent,'창 측정');
+ measureButton('efforts').focus();run('paintModelPanel()');
+ assert.equal(document.activeElement?.dataset?.part,'efforts','a repaint moved focus to the other 측정');
+ clearSent();run('measure.hold(false)');
+ measureButton('efforts').click();await flush();
+ assert.deepEqual(sent().find(entry=>entry.path==='/settings/models/measure').body,{provider:'codex',model:'unknown',window:false,efforts:true},'강도 측정 measured the window again');
  assert.equal(panel().querySelector('[data-effort][data-level="low"]').checked,true);
  assert.equal(panel().querySelector('[data-effort][data-level="medium"]').checked,false,'a level outside the measured list was checked');
- assert.equal(panel().querySelector('[data-action="models-measure"]').textContent,'측정');
  await advance();
  const saved=sent().filter(entry=>entry.path==='/settings/models').at(-1);
  assert.equal(saved.body.capabilities['codex:unknown'].context_tokens,4096,'the measured window was not saved like a typed one');
  assert.deepEqual(saved.body.capabilities['codex:unknown'].reasoning_efforts,['low','high'],'the measured strengths were not saved like a typed one');
  assert.equal(run('state.windowEdits.size+state.effortEdits.size'),0,'a saved measurement stayed pending');
  // A failed part is shown in the panel and the input becomes editable again. The server answers a failed
- // part with a zero window beside its own error, so only the part with no error may become an edit.
- run(`measure.reply({context_tokens:0,window_error:'창 실패',reasoning_efforts:['low','high'],efforts_error:''});measure.hold(false)`);
- panel().querySelector('[data-action="models-measure"]').click();await flush();
- const errors=[...panel().querySelectorAll('.model-error')].map(node=>node.textContent);
- assert.deepEqual(errors,['측정 실패 (창 실패)'],'measured errors did not show in the panel');
+ // part with a zero window beside its own error, so the stored window stays.
+ run(`measure.reply({context_tokens:0,window_error:'창 실패'})`);
+ measureButton('window').click();await flush();
+ assert.deepEqual([...panel().querySelectorAll('.model-error')].map(node=>node.textContent),['측정 실패 (창 실패)'],'measured errors did not show in the panel');
  assert.equal(windowField('codex:unknown').hasAttribute('disabled'),false,'a failed measurement left the panel disabled');
- // The failed window keeps the stored one and only the measured strengths are saved.
  assert.equal(run('state.windowEdits.has("codex:unknown")'),false,'a failed window measurement became an edit');
  assert.equal(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:unknown"].context_tokens)')),4096,'a failed window measurement erased the stored window');
- assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:unknown"].reasoning_efforts)')),['low','high'],'a measured strength list beside a failed window was not saved');
- await save();
- run(`measure.reply({window_error:'창 실패',efforts_error:'강도 실패'});measure.hold(false)`);
- panel().querySelector('[data-action="models-measure"]').click();await flush();
- assert.deepEqual([...panel().querySelectorAll('.model-error')].map(node=>node.textContent),['측정 실패 (창 실패)','측정 실패 (강도 실패)'],'measured errors did not show in the panel');
+ run(`measure.reply({efforts_error:'강도 실패'})`);
+ measureButton('efforts').click();await flush();
+ assert.deepEqual([...panel().querySelectorAll('.model-error')].map(node=>node.textContent),['측정 실패 (강도 실패)'],'measured errors did not show in the panel');
+ assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:unknown"].reasoning_efforts)')),['low','high'],'a failed strength measurement erased the stored strengths');
  // Closing the panel cancels a measurement that is still running.
  run('measure.hold(true)');
- panel().querySelector('[data-action="models-measure"]').click();await flush();
+ measureButton('window').click();await flush();
  const running=run('state.editPanel.request');
  closePanel();await flush();
  assert.equal(panel(),null,'the panel stayed open');
@@ -957,6 +962,43 @@ closePanel();
  assert.equal(running.signal.aborted,true,'closing the panel did not cancel the measurement');
  run('measureHold=false;measureRelease()');await flush();
  run(`Object.assign(state.settings,${kept});fillModelChoices()`);
+}
+// §0 roles: a role row shows the same stored window and strengths the models table writes, so a
+// measurement or typed value reaches the role row without leaving the tab (§18.9).
+{
+ const kept=run('JSON.stringify({shown:state.settings.models_shown,saved:state.settings.savedModels})');
+ run(`settingsServer.roles.implementer=[target('codex','tabled')];state.roleArrays.clear();state.roleEdited.clear();
+  state.settings.models_shown=['codex:tabled'];state.windowEdits.clear();state.effortEdits.clear();`);
+ await run('refresh(true)');clearSent();
+ assert.equal(first().querySelector('[name="effort"]'),null,'a model with no stored strengths kept a slider');
+ assert.match(first().querySelector('.effort-text').textContent,/high · 지원 미확인/,'the role row did not say the strengths are unknown');
+ assert.equal(first().querySelector('[data-col=window]').textContent,V.roleWindowText({window:0}),'the role row drew a window nobody stored');
+ run(`measure.hold(true);measure.reply({context_tokens:2048,reasoning_efforts:['low','high']})`);
+ await openPanel('codex:tabled');
+ panel().querySelector('[data-action="models-measure"][data-part="window"]').click();await flush();
+ run('measureHold=false;measureRelease()');await flush();
+ panel().querySelector('[data-action="models-measure"][data-part="efforts"]').click();await flush();
+ run('measureHold=false;measureRelease()');await flush();
+ await advance();
+ const measured=sent().filter(entry=>entry.path==='/settings/models').at(-1);
+ assert.equal(measured.body.capabilities['codex:tabled'].context_tokens,2048,'the measured window was not saved');
+ assert.deepEqual(measured.body.capabilities['codex:tabled'].reasoning_efforts,['low','high'],'the measured strengths were not saved');
+ closePanel();
+ const measuredRange=first().querySelector('[name="effort"]');
+ assert.ok(measuredRange,'the role row kept its text after the measured strengths were stored');
+ assert.equal(measuredRange.max,1,'the role row did not follow the measured strength list');
+ assert.equal(first().querySelector('[data-col=window]').textContent,V.roleWindowText({window:2048}),'the role row did not follow the measured window');
+ assert.equal(sent().filter(entry=>entry.path==='/settings/roles').length,0,'drawing the accepted abilities saved a role');
+ // 지우기 empties the stored strengths and window, so the row goes back to text and a dash.
+ await openPanel('codex:tabled');
+ panel().querySelector('[data-action="models-clear"]').click();await advance();
+ closePanel();
+ assert.equal(first().querySelector('[name="effort"]'),null,'a cleared strength list kept its slider');
+ assert.match(first().querySelector('.effort-text').textContent,/강도 미지원/,'the role row kept strengths 지우기 removed');
+ assert.equal(first().querySelector('[data-col=window]').textContent,V.roleWindowText({window:0}),'the role row kept a window 지우기 removed');
+ // Put the file and this page's stored abilities back for the checks that follow.
+ run(`settingsServer.roles.implementer=[target('codex','sol')];Object.assign(state.settings,${kept});fillModelChoices()`);
+ await run('refresh(true)');clearSent();
 }
 // Slider input is display-only, change queues a keepalive request; 400 stays at the matching entry.
 clearSent();const range=()=>first().querySelector('[name="effort"]');range().value=0;range().oninput();await advance();assert.deepEqual(sent(),[]);assert.equal(range().getAttribute('aria-valuetext'),'low');
@@ -1244,7 +1286,7 @@ assert.equal(coralBalance().contains(coralErrors[0]),false);
 console.log('PASS Coral account table keeps last balance and observation/error after refresh failure');
 
 // A new registered key-only provider needs no account or model view changes.
-const extraProvider={id:'orca',name:'Orca',login:false,key:true};
+const extraProvider={id:'orca',name:'Orca',login:false,key:true,connected:true};
 V.setProviderSource(()=>[...providerRows,extraProvider]);
 box.innerHTML=V.accountDialog();
 assert.equal(box.querySelector('[data-action="provider-connect"][data-provider="orca"]'),null);
@@ -1252,6 +1294,10 @@ assert.equal(box.querySelector('[data-action="provider-key-open"][data-provider=
 box.innerHTML=V.accountGroups({accounts:[{provider:'orca',key:'orca',rank:1,name:'API key',kind:'api_key',connected:true}],credits:{}});
 assert.equal(box.querySelector('tbody[data-provider="orca"] strong').textContent,'Orca');
 assert.ok(box.querySelector('tr[data-account="orca"]'));
+V.setProviderSource(()=>[...providerRows,{...extraProvider,connected:false}]);
+assert.equal(V.providerIDs().includes('orca'),false);
+box.innerHTML=V.accountGroups({accounts:[],credits:{}});
+assert.equal(box.querySelector('tbody[data-provider="orca"]'),null);
 for(const asset of ['views.js','console.js','design.js'])assert.doesNotMatch(await readFile(new URL('./console/'+asset,import.meta.url),'utf8'),/(['"])coral\1/,'provider IDs must come from the snapshot');
 console.log('PASS registered provider: key-only Orca dialog and account group; no Coral ID literals in UI');
 

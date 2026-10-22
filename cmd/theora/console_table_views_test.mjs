@@ -95,20 +95,23 @@ assert.ok(table.querySelectorAll('th').every(head=>head.getAttribute('aria-sort'
 console.log('PASS projects and project-goals: shared columns/boundaries, numeric progress/running order, links/actions, status sort survives an added Goal and third press restores response order');
 // Each configuration changes a visible column: goal Jev, goal without Jev, role, model responses.
 const configs=[['goal',true,false],['goal',false,false],['stage',false,false],['model',false,true]];
-const usageData=([by,jev,model])=>({total:{uncached:2100,input:2100,output:2100,[model?'responses':'runs']:2100,...(jev?{jev:2100}:{})},rows:[
- {id:by==='stage'?'implementer':'high',uncached:1200,input:1200,output:1200,runs:1200,responses:1200,failed:1200,jev:'$1200.0000'},
- {id:by==='stage'?'reviewer':'low',uncached:900,input:900,output:900,runs:900,responses:900,failed:900,jev:'$900.0000'}
+// The two input columns differ per row, so the cache-hit share distinguishes them too.
+const usageData=([by,jev,model])=>({total:{uncached:2100,input:5800,output:2100,[model?'responses':'runs']:2100,...(jev?{jev:2100}:{})},rows:[
+ {id:by==='stage'?'implementer':'high',uncached:1200,input:4000,output:1200,runs:1200,responses:1200,failed:1200,jev:'$1200.0000'},
+ {id:by==='stage'?'reviewer':'low',uncached:900,input:1800,output:900,runs:900,responses:900,failed:900,jev:'$900.0000'}
 ]});
+const cacheRaw=['0.7','0.5'];
+const rawOf=key=>key==='jev'?['1200.0000','900.0000']:key==='cache'?cacheRaw:key==='input'?['4000','1800']:['1200','900'];
 const usageView=config=>V.usage(usageData(config),[],config[0]);
 const pageWrites=writes.length,remembered=[];
 for(const [n,config] of configs.entries()) {
- const [by,jev,model]=config,cols=[by,'uncached','input','output',model?'responses':'runs',...(model?[]:['failed']),...(jev?['jev']:[])];
+ const [by,jev,model]=config,cols=[by,'uncached','input','cache','output',model?'responses':'runs',...(model?[]:['failed']),...(jev?['jev']:[])];
  table=draw(usageView(config),'usage');
  frame(table,cols,by);
- assert.deepEqual(table.querySelectorAll('th').map(head=>head.textContent),[by==='goal'?'Goal':by==='stage'?'역할':'모델','uncached 입력','전체 입력 (캐시 포함)','출력',model?'응답 수':'run 수',...(model?[]:['실패']),...(jev?['Jev (추정)']:[])]);
+ assert.deepEqual(table.querySelectorAll('th').map(head=>head.textContent),[by==='goal'?'Goal':by==='stage'?'역할':'모델','uncached 입력','전체 입력 (캐시 포함)','캐시 적중','출력',model?'응답 수':'run 수',...(model?[]:['실패']),...(jev?['Jev (추정)']:[])]);
  const original=values(table,by);
  for(const key of cols.slice(1)) {
-  assert.deepEqual(rows(table).map(row=>row.querySelector(`[data-col="${key}"]`).getAttribute('data-sort-value')),key==='jev'?['1200.0000','900.0000']:['1200','900'],by+' '+key+' raw numeric values');
+  assert.deepEqual(rows(table).map(row=>row.querySelector(`[data-col="${key}"]`).getAttribute('data-sort-value')),rawOf(key),by+' '+key+' raw numeric values');
   click(table,key);assert.deepEqual(values(table,by),[original[1],original[0]],by+' '+key+' ascending');assert.equal(mark(table,key),'ascending');
   click(table,key);assert.deepEqual(values(table,by),original,by+' '+key+' descending');
   click(table,key);assert.deepEqual(values(table,by),original,by+' '+key+' default');assert.equal(mark(table,key),'none');
@@ -122,7 +125,22 @@ for(const [n,config] of configs.entries()) {
  assert.deepEqual(widths(table),remembered[n],'usage configuration lost its own page widths: '+config.join('/'));
 }
 assert.equal(writes.length,pageWrites,'usage widths or sorting wrote to localStorage');
-console.log('PASS usage: goal with/without Jev, stage runs and model responses have shared heads/boundaries; formatted numbers and progress sort by raw numbers; each column configuration keeps isolated page widths without localStorage writes');
+console.log('PASS usage: goal with/without Jev, stage runs and model responses have shared heads/boundaries; formatted numbers, progress and cache shares sort by raw numbers; each column configuration keeps isolated page widths without localStorage writes');
+// The cache-hit column and head total: the share of the whole input that was not uncached.
+const cacheData={total:{uncached:70,input:1000,output:500,responses:3},rows:[
+ {id:'high',uncached:70,input:1000,output:500,responses:2},
+ {id:'none',uncached:0,input:0,output:0,responses:1}
+]};
+table=draw(V.usage(cacheData,[],'goal'),'usage');
+frame(table,['goal','uncached','input','cache','output','responses'],'goal');
+assert.deepEqual(table.querySelectorAll('th').map(head=>head.textContent),['Goal','uncached 입력','전체 입력 (캐시 포함)','캐시 적중','출력','응답 수'],'cache 적중 sits right after 전체 입력');
+assert.deepEqual(values(table,'cache'),['93.0%','—'],'a rate for a positive input and a dash for none');
+assert.deepEqual(rows(table).map(row=>row.querySelector('[data-col="cache"]').getAttribute('data-sort-value')),['0.93',''],'cache sorts by its ratio and dashes sort as empty');
+const cacheOrder=values(table,'goal');
+click(table,'cache');assert.deepEqual(values(table,'goal'),[cacheOrder[1],cacheOrder[0]],'the dashes come first ascending');assert.equal(mark(table,'cache'),'ascending');
+click(table,'cache');click(table,'cache');
+assert.match(V.usageSummary(cacheData.total),/전체 입력 \(캐시 포함\) 1,000 · 캐시 적중 93.0% · 출력 500/,'the usage summary shows its cache hits after the whole input');
+assert.equal(V.usageSummary({uncached:0,input:0,output:0,responses:0}).includes('캐시 적중 —'),true,'an input of zero reads as a dash');
 const judge={name:'Jev',status:'정상',url:'https://typesafe.example/',today:{requests:1200,input:1200,output:1200,cost:'$12.0000'},month:{requests:900,input:900,output:900,cost:'$9.0000'},all:{requests:2000,input:2000,output:2000,cost:'$20.0000'}};
 table=draw(V.judgeUsage(judge),'jev-usage');
 frame(table,['period','requests','input','output','cost'],'period');

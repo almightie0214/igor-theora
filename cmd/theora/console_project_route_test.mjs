@@ -179,8 +179,9 @@ const attrName=name=>name.replace(/-([a-z])/g,(_,c)=>c.toUpperCase());
 // before the const below exists.
 let focusedDocument=null;
 class Element {
- constructor(tag='div'){this.tag=tag;this.style={setProperty(k,v){this[k]=v;},getPropertyValue(k){return this[k]||'';},removeProperty(k){delete this[k];}};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.value='';this.scrollTop=0;this.scrollHeight=0;this.clientHeight=100;this.clientWidth=1168;this._text='';this._html='';this.handlers={};}
+ constructor(tag='div'){this.tag=tag;this.style={setProperty(k,v){this[k]=v;},getPropertyValue(k){return this[k]||'';},removeProperty(k){delete this[k];}};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.value='';this.selectionStart=0;this.selectionEnd=0;this.scrollTop=0;this.scrollHeight=0;this.clientHeight=100;this.clientWidth=1168;this._text='';this._html='';this.handlers={};}
  get id(){return this.attrs.id||'';} set id(x){this.attrs.id=x;}
+ get tagName(){return this.tag.toUpperCase();}
  get className(){return this.attrs.class||'';} set className(x){this.attrs.class=x;}
  get classList(){return {contains:c=>this.className.split(' ').includes(c),add:c=>this.classList.toggle(c,true),remove:c=>this.classList.toggle(c,false),toggle:(c,on)=>{const set=new Set(this.className.split(' ').filter(Boolean));on??=!set.has(c);on?set.add(c):set.delete(c);this.className=[...set].join(' ');return on;}};}
  setAttribute(k,v){this.attrs[k]=String(v);if(k.startsWith('data-'))this.dataset[attrName(k.slice(5))]=String(v);if(k==='hidden')this.hidden=true;if(k==='value')this.value=v;}
@@ -204,6 +205,9 @@ class Element {
   get isConnected(){return this===body||!!this.parent?.isConnected;}
   get nextElementSibling(){return this.parent?.children[this.parent.children.indexOf(this)+1];}
  contains(el){return el===this||this.children.some(n=>n.contains(el));}
+ dispatchEvent(event){for(const fn of this.handlers[event.type]||[])fn(event);return !event.defaultPrevented;}
+ showModal(){this.open=true;this.setAttribute('open','');for(const fn of this.handlers.toggle||[])fn({newState:'open'});}
+ close(value=''){this.open=false;this.returnValue=value;this.removeAttribute('open');for(const fn of this.handlers.close||[])fn();}
  matches(selector){if(selector===':popover-open')return !!this.popoverOpen;return selector.split(',').some(s=>match(this,s.trim()));}
  showPopover(){this.popoverOpen=true;for(const fn of this.handlers.toggle||[])fn({newState:'open'});}
  hidePopover(){this.popoverOpen=false;for(const fn of this.handlers.toggle||[])fn({newState:'closed'});}
@@ -234,6 +238,19 @@ function parse(text,root){
 }
 const head=new Element('head'),body=new Element('body');body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
 const handlers={},windowHandlers={};
+// Media queries and the visible viewport are inputs a test can change between boots.
+const mediaDefaults=new Map(),queries=new Map(),viewport={width:390,height:844,offsetTop:0,scale:1},viewportHandlers={};
+// A media query object keeps its identity so a test can flip it after boot and fire change.
+function mediaQuery(pattern) {
+ if(queries.has(pattern))return queries.get(pattern);
+ const query={matches:mediaDefaults.get(pattern)??false,listeners:[],addEventListener(type,fn){if(type==='change')this.listeners.push(fn);}};
+ queries.set(pattern,query);return query;
+}
+function mediaChange(pattern,matches) {
+ const query=mediaQuery(pattern);query.matches=matches;for(const fn of query.listeners)fn();
+}
+const visualViewport={addEventListener:(type,fn)=>viewportHandlers[type]=fn,get width(){return viewport.width;},get height(){return viewport.height;},get offsetTop(){return viewport.offsetTop;},get scale(){return viewport.scale;}};
+function viewportEvent(type) {viewportHandlers[type]?.();}
 const document={body,documentElement:new Element('html'),activeElement:null,getElementById:id=>body.querySelector('#'+id),querySelector:s=>head.querySelector(s)||body.querySelector(s),querySelectorAll:s=>[...head.querySelectorAll(s),...body.querySelectorAll(s)],createElement:tag=>new Element(tag),createTextNode:text=>{const n=new Element('text');n.textContent=text;return n;},addEventListener:(type,fn)=>(handlers[type]??=[]).push(fn)};
 document.defaultView={ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();}unobserve(node){delete node.resize;}}};
 focusedDocument=document;
@@ -325,8 +342,10 @@ function boot(path,initialHTML=html,hidden=false) {
  head.innerHTML=initialHTML.slice(initialHTML.indexOf('<head>')+6,initialHTML.indexOf('</head>'));
  body.innerHTML=initialHTML.slice(initialHTML.indexOf('<body>')+6,initialHTML.indexOf('</body>'));
  for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];
+ // Each boot reads the media defaults afresh, so a test can set the phone width before it runs.
+ queries.clear();
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
- context=vm.createContext({AbortController,queueMicrotask,MutationObserver:class{observe(){}},ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),V,T,E,D:{create:()=>({draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:()=>({matches:false,addEventListener(){}})},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
+ context=vm.createContext({AbortController,queueMicrotask,Event:class{constructor(type,init={}){this.type=type;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable)this.defaultPrevented=true;}},MutationObserver:class{observe(){}},ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),V,T,E,D:{create:()=>({draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
  document.documentElement=new Element('html');
  context.Th=vm.runInContext('(function(){'+themeCode+';return {apply,customThemes,themeRules,settingsTheme,bind};})()',context);
  vm.runInContext(code,context);
@@ -962,7 +981,7 @@ async function checkNavigationAndDetail() {
  apiOverrides.delete('/api/log/g/t');boot('http://fixture.invalid/tasks');await flush();
  console.log('PASS navigation guards, pre-base popstate, no snapshot/quota reads; done-row role/escaping; compose storage/answer/SSE identity; expanded log identity and clock/title');
 }
-export {boot,run,flush,move,dispatch,$,document,requests,rows,goals,projects,executionControls,baseFor,push,timers,V,apiOverrides};
+export {boot,run,flush,move,dispatch,$,document,requests,rows,goals,projects,executionControls,baseFor,push,timers,V,apiOverrides,writes,mediaDefaults,mediaChange,viewport,viewportEvent};
 
 // Board/detail/log checks use the complete controller, not extracted functions.
 async function checkDetail() {

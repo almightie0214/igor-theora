@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 process.argv[2]='rows';
 const F=await import('./console_project_route_test.mjs');
 const {run,flush,move,$,document,requests,rows,projects,baseFor:fixtureBase,timers,apiOverrides}=F;
-let providerRows=[{id:'codex',name:'Codex',login:true,key:false},{id:'claude',name:'Claude',login:true,key:true},{id:'xai',name:'xAI',login:true,key:false},{id:'coral',name:'Coral',login:false,key:true}];
+let providerRows=[{id:'codex',name:'Codex',login:true,key:false,connected:true},{id:'claude',name:'Claude',login:true,key:true,connected:true},{id:'xai',name:'xAI',login:true,key:false,connected:true},{id:'coral',name:'Coral',login:false,key:true,connected:true}];
 const baseFor=id=>{const base=fixtureBase(id);if(id==='A')base.snapshot.providers=providerRows;return base;};
 const frame=(type,data)=>run(`events.handlers.${type}({data:${JSON.stringify(JSON.stringify(data))}})`);
 const tables=(names,project='A')=>frame('tables',{project,tables:names});
@@ -97,7 +97,7 @@ assert.equal(run('rowReloads'),1,'a changed page in rows reloads exactly once');
 console.log('PASS UI hashes: revision ignored, CSS loads before old link removal without reload, page rows reload once');
 console.log(`Environment ${process.version} ${process.platform}/${process.arch}; shipped console assets, isolated VM DOM/API frames; layout not tested`);
 
-providerRows=[{id:'orca',name:'Orca',login:false,key:true},...providerRows];
+providerRows=[{id:'orca',name:'Orca',login:false,key:true,connected:true},...providerRows];
 await frame('rows',{project:'A',providers:providerRows});await flush();
 // Exercise the shipped design controller, through the shipped /events dispatcher.
 // It owns a separate deterministic DOM so the board fixture remains unchanged.

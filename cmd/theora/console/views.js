@@ -386,12 +386,22 @@ function taskCell(t) {
  return clipped(t.title,'full-title');
 }
 export function boardTable(order={}) {
- return tableFrame('board','board','',{...order,arrow:icons.down,filterIcon:icons.filter})+'<div id="board-empty" hidden></div>';
+ return tableFrame('board','board','',{...order,arrow:icons.down,filterIcon:icons.filter})+'<p id="board-result" role="status" hidden></p><div id="board-empty" hidden></div>';
 }
-export function groupRow(status,count,collapsed,columns,paused=0,selected='') {
+export function groupRow(status,count,collapsed,columns,paused=0,selected='',action=null) {
  const chips=status==='running' && (paused || selected)?['running','paused'].map(value=>`<button class="small-label" data-running-chip="${value}" aria-pressed="${selected===value}">${statusName(value)} ${value==='paused'?paused:count-paused}</button>`).join(''):'';
  const button=`<button data-group="${status}" aria-expanded="${!collapsed}">${chevron(collapsed)}<i class="dot ${status}"></i><strong>${statusName(status)}</strong><span class="count">${count}</span></button>`;
- return `<td colspan="${columns}">${chips?`<div class="status-group-head">${button}${chips}</div>`:button}</td>`;
+ // The group's bulk action is a sibling of the fold and the chips, never one of their children.
+ const run=action?`<button type="button" class="small-label group-run" data-action="group-execution" data-group-action="${esc(action.status)}" aria-label="${esc(action.name+(action.busy?' 요청 중…':''))}" title="${esc(action.title)}" ${action.disabled?'disabled':''} ${action.busy?'aria-busy="true"':''}>${esc(action.label)}</button>`:'';
+ return `<td colspan="${columns}">${chips||run?`<div class="status-group-head">${button}${chips}${run}</div>`:button}</td>`;
+}
+// The dialog shows the list frozen when its header button was pressed, once per project (§18.5).
+export function groupConfirm(action,groups,blocked=[]) {
+ const count=groups.reduce((total,group)=>total+group.tasks.length,0), stop=action==='stop';
+ const note=`${stop?'일시정지':'시작'}할 Task ${count}개를 확인하세요. `+(stop?'Task만 일시정지하며 엔진과 자동시작은 끄지 않습니다.':'필터 밖의 필요한 미완료 선행 Task도 함께 시작합니다.');
+ const body=groups.map(group=>`<p><strong data-user>${esc(group.name)}</strong> ${group.tasks.length}개 <span class="muted mono">${esc(group.tasks.join(', '))}</span></p>`).join('');
+ const reason=blocked.length?`<p class="error-text" role="alert">${blocked.map(item=>esc(item.name+' '+item.task+' · '+item.reason)).join('<br>')}</p>`:'';
+ return {note,body:body+reason};
 }
 export const taskEnded = t => t.status==='done' || (t.status==='blocked' && (t.blocked_reason||'').startsWith('closed: '));
 function heldRun(t,control,engine) {
@@ -600,7 +610,7 @@ export function quotaDetails(q,selected) {
 let source = () => [];
 export const setProviderSource = fn => { source = fn; };
 export const providers = () => source();
-export const providerIDs = () => providers().map(p => p.id);
+export const providerIDs = () => providers().filter(p => p.connected).map(p => p.id);
 const quotaTracked = q => q.tracked !== false;
 export const quotaQueryable = q => q.connected && quotaTracked(q);
 export const keyCredits = q => q.credits!=null && String(q.credits).trim()!=='' ? '잔액 '+q.credits : 'API 크레딧';
@@ -651,18 +661,25 @@ export function doneTable(data,open=new Set(),order={sort:'completed',dir:'desc'
  return `${tableFrame('done','',rows,{...order,arrow:icons.down,filterIcon:icons.filter})}${count?'':empty(filtered?'일치하는 Task가 없습니다.':'완료한 Task가 없습니다.',filtered?'filter':'')}<div class="pager"><button class="small-label" id="prev" ${data.page===1?'disabled':''}>이전</button><span>${start}–${end} / ${data.total} ${grouped?'Goal':'Task'}</span><button class="small-label" id="next" ${data.page*50>=data.total?'disabled':''}>다음</button></div>`;
 }
 export function usageSummary(totals) {
- const cols=[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],['responses' in totals?'responses':'runs','responses' in totals?'응답 수':'run 수']];
- return cols.map(([key,label])=>`${key==='runs'?'run':key==='responses'?'응답':label} ${totals[key].toLocaleString()}`).join(' · ');
+ const cols=[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['cache','캐시 적중'],['output','출력'],['responses' in totals?'responses':'runs','responses' in totals?'응답 수':'run 수']];
+ return cols.map(([key,label])=>key==='cache'?`캐시 적중 ${cacheHit(totals)[1]}`:`${key==='runs'?'run':key==='responses'?'응답':label} ${totals[key].toLocaleString()}`).join(' · ');
 }
+// Cache hits come from the two input columns the server already sends: the share of the whole
+// input that was not uncached. No input means no rate.
+const cacheHit = totals => {
+ const input=Number(totals.input)||0, uncached=Number(totals.uncached)||0;
+ return input>0?[(input-uncached)/input,((input-uncached)/input*100).toFixed(1)+'%']:['','—'];
+};
 export function usage(data,goals=[],by='goal') {
  const model='responses' in data.total;
  const jev=by==='goal' && 'jev' in data.total;
- const cols=[[by,by==='goal'?'Goal':by==='stage'?'역할':'모델'],['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],[model?'responses':'runs',model?'응답 수':'run 수'],...(model?[]:[['failed','실패']]),...(jev?[['jev','Jev (추정)']]:[])];
+ const cols=[[by,by==='goal'?'Goal':by==='stage'?'역할':'모델'],['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['cache','캐시 적중'],['output','출력'],[model?'responses':'runs',model?'응답 수':'run 수'],...(model?[]:[['failed','실패']]),...(jev?[['jev','Jev (추정)']]:[])];
  const def={name:'usage',label:'사용량',class:'usage-table',dom:true,memory:'page',cols:cols.map(([key])=>key),room:by,saved:cols.slice(1).map(([key])=>key),sorts:Object.fromEntries(cols.map(([key])=>[key,'asc'])),
   columns:Object.fromEntries(cols.map(([key,label])=>[key,{label,min:key===by?160:64,width:key===by?160:64}]))};
  const max=Math.max(1,...data.rows.map(r=>r.uncached));
  const label=r=>by==='goal'?goalLabel(goals.find(g=>g.id===r.id)||{id:r.id,title:r.id},true):by==='stage'?stageName(r.id):r.id;
  const rows=data.rows.map(r=>`<tr><td data-col="${by}">${clipped(label(r),'',by!=='stage')}</td>${cols.slice(1).map(([key])=>{
+  if(key==='cache'){const [value,text]=cacheHit(r);return numericCell(key,value,text);}
   const value=r[key], text=['uncached','input','output'].includes(key)?value.toLocaleString():esc(value);
   return numericCell(key,key==='jev'?String(value).replace(/^\$/,''):value,text+(key==='uncached'?`<progress value="${value}" max="${max}"></progress>`:''));
  }).join('')}</tr>`).join('');
@@ -788,7 +805,9 @@ export function modelEditPanel(edit) {
  const disabled=edit.busy?' disabled':'', window=edit.windowPart?`<label class="model-edit-field">창<input type="number" min="0" step="1" data-window="${esc(edit.key)}" aria-label="${esc(edit.model)} 컨텍스트 창 (토큰)" value="${edit.windowValue>0?edit.windowValue:''}" placeholder="${edit.placeholder>0?edit.placeholder:''}"${disabled}></label>`:'';
  const efforts=edit.effortPart?`<fieldset class="model-efforts"><legend>지원 강도</legend>${effortOrder.map(level=>`<label><input type="checkbox" data-effort="${esc(edit.key)}" data-level="${level}" ${edit.effortList.includes(level)?'checked':''}${disabled}><span>${level}</span></label>`).join('')}</fieldset>`:'';
  const errors=edit.errors.map(text=>`<p class="model-error">${esc('측정 실패 ('+text+')')}</p>`).join('');
- return `<p class="model-edit-title"><strong>${esc(edit.model)}</strong> <small>${esc(edit.provider)}</small></p>${window}${efforts}${errors}<div class="row"><button type="button" class="small-label" data-action="models-measure"${disabled}${edit.busy?' aria-busy="true"':''}>${edit.busy?'측정 중…':'측정'}</button><button type="button" class="small-label" data-action="models-clear"${disabled}>지우기</button></div>`;
+ // Each part has its own 측정, so a known window is not measured again with the strengths.
+ const measure=(part,label)=>`<button type="button" class="small-label" data-action="models-measure" data-part="${part}"${disabled}${edit.busy===part?' aria-busy="true"':''}>${edit.busy===part?'측정 중…':label}</button>`;
+ return `<p class="model-edit-title"><strong>${esc(edit.model)}</strong> <small>${esc(edit.provider)}</small></p>${window}${efforts}${errors}<div class="row">${edit.windowPart?measure('window','창 측정'):''}${edit.effortPart?measure('efforts','강도 측정'):''}<button type="button" class="small-label" data-action="models-clear"${disabled}>지우기</button></div>`;
 }
 export const effortOrder=['none','low','medium','high','xhigh','max'];
 export const modelLevels=c=>effortOrder.filter(e=>c.reasoning_efforts?.includes(e));
@@ -865,11 +884,12 @@ export function accountDialog() {
  return `<h2>계정 추가</h2><p class="dialog-note">공급자에 로그인하거나 API 키를 저장합니다.</p><div class="dialog-body"><div id="account-choices">${choices}</div><div id="claude-key-form" hidden><label>API 키<input id="claude-key-input" type="password" autocomplete="off"></label><div id="key-workspace"><label>워크스페이스 ID (선택)<input id="claude-workspace-input" type="text" autocomplete="off" placeholder="wrkspc_…"></label><p>조직 범위 키는 Claude Console의 Workspaces에서 ID를 복사하세요. 특정 워크스페이스에 속한 키는 비워 둡니다.</p></div></div></div><div class="dialog-actions"><button type="button" data-action="account-cancel">취소</button><button type="button" class="btn-accent" data-action="provider-key" hidden>저장</button></div>`;
 }
 export function accountGroups(data) {
- const groups=providerIDs().map(provider=>{
+ const groups=providers().map(p=>p.id).map(provider=>{
   const accounts=data.accounts.filter(a=>a.provider===provider);
   const error=data.login_error?.provider===provider?data.login_error:null;
+  if(!accounts.length && !error)return '';
   // The provider band wears the board's group row shape: dot, name, count in the cell (UI 표준 §5.2).
-  return `<tbody data-provider="${provider}"><tr class="provider-group group"><td colspan="4"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span></td></tr>${error?`<tr class="provider-error"><td colspan="4" class="error-text" role="alert">${esc(error.message)} · ${timeTag(error.at)}</td></tr>`:''}${accounts.map(a=>accountRow(a,data.credits)).join('')||'<tr><td colspan="4" class="muted">연결 안 됨</td></tr>'}</tbody>`;
+  return `<tbody data-provider="${provider}"><tr class="provider-group group"><td colspan="4"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span></td></tr>${error?`<tr class="provider-error"><td colspan="4" class="error-text" role="alert">${esc(error.message)} · ${timeTag(error.at)}</td></tr>`:''}${accounts.map(a=>accountRow(a,data.credits)).join('')}</tbody>`;
  }).join('');
  return '<div class="row account-tools">'+actionButton('계정 정보 새로고침','accounts-refresh')+actionButton('계정 추가','account-add','class="btn-accent"')+'</div>'+tableFrame('accounts','','',{arrow:icons.down}).replace('<tbody></tbody>',groups);
 }

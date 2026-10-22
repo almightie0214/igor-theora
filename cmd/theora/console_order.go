@@ -88,6 +88,7 @@ func (c *consoleControl) disconnect(data []byte, target consoleTarget) (consoleR
 	if err != nil {
 		return nil, 500, err
 	}
+	c.signals.change(c.home, []string{"login"}) // Snapshot providers carry connected.
 	c.wakeEngine(c.home, target.Wake)
 	return consoleRow{}, 200, nil
 }

@@ -56,6 +56,20 @@ func caseConsoleLogSummaries(t *testing.T) {
 		{"note", `{"operator_action":{"action":"update_goal","by":"maestro","changed":{"goal":{"title":"t","spec":"s"},"task":{"spec":"x","deps":["g/p"]}}}}`, "Goal 갱신", "maestro: Goal title · Goal spec · Task spec · 선행 +g/p", true},
 	}
 	checkSummaries(t, s, ctx, id, cases)
+	// A response row shows how much of the previous input it reused, not this
+	// input's cache share, and has no share when the record has no previous input.
+	for _, tc := range []struct{ payload, usage, title string }{
+		{`{"Usage":{"Input":26000,"CachedInput":8676,"Output":30},"Cache":{"PrevInput":8700}}`, "26k (재사용 100%) · 출력 30", "입력 26,000 · 캐시 읽기 8,676 · 직전 입력 8,700 · 출력 30"},
+		{`{"Usage":{"Input":26000,"CachedInput":1000,"Output":30},"Cache":{"PrevInput":8700}}`, "26k (재사용 11%) · 출력 30", "입력 26,000 · 캐시 읽기 1,000 · 직전 입력 8,700 · 출력 30"},
+		{`{"Usage":{"Input":26000,"CachedInput":9000,"Output":30},"Cache":{"PrevInput":8700}}`, "26k (재사용 100%) · 출력 30", "입력 26,000 · 캐시 읽기 9,000 · 직전 입력 8,700 · 출력 30"},
+		{`{"Usage":{"Input":26000,"CachedInput":8676,"Output":30},"Cache":{}}`, "26k · 출력 30", "입력 26,000 · 캐시 읽기 8,676 · 출력 30"},
+		{`{"Usage":{"Input":26000,"CachedInput":8676,"Output":30}}`, "26k · 출력 30", "입력 26,000 · 캐시 읽기 8,676 · 출력 30"},
+	} {
+		row := consoleLogEvent(store.Event{Kind: "model_response", Payload: tc.payload})
+		if row["usage"] != tc.usage || row["usage_title"] != tc.title {
+			t.Fatalf("%s: %+v", tc.payload, row)
+		}
+	}
 	var rows []struct {
 		Run    int64 `json:"run"`
 		Open   bool  `json:"open"`
