@@ -12,7 +12,6 @@ function paintScope() {
  const scope=new Set(d.control.scope), own=currentProject();
  for(const row of document.querySelectorAll('#board tr[data-task],#goal-board tr[data-task]')) {
   const task=d.tasks.concat(d.graph_tasks||[]).find(t=>V.taskKey(t)===row.dataset.task);
-  // The run-scope control is read for the console's own project only, so its scope marks only those rows.
   const mine=!!task && task.project===own;
   row.classList.toggle('in-scope',mine && !task.execution && d.control.mode==='until' && scope.has(task.goal+'/'+task.id));
   row.classList.toggle('scope-preview',mine && !task.execution && !V.taskEnded(task) && state.preview>0 && task.seq<=state.preview);
@@ -132,7 +131,6 @@ function bindHalt() {
  button.addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();if(!event.repeat)beginHalt(button);}});
  for(const name of ['pointerup','pointerleave','pointercancel','keyup','blur'])button.addEventListener(name,cancelHalt);
 }
-// The engine menu's writes; a UI restart or stop ends the console it is in.
 for(const name of ['engine-start','engine-stop'])posted(name,{engine:true, send:()=>post('/engine/'+name.slice(7),{})});
 for(const name of ['run-start','run-stop','run-halt','run-until'])
  posted(name,{engine:true, send:button=>post('/run/control',{action:name.slice(4),target:button.dataset.target||''})});

@@ -4,11 +4,9 @@ export function boardTable(order={}) {
 export function groupRow(status,count,collapsed,columns,paused=0,selected='',action=null) {
  const chips=status==='running' && (paused || selected)?['running','paused'].map(value=>`<button class="small-label" data-running-chip="${value}" aria-pressed="${selected===value}">${statusName(value)} ${value==='paused'?paused:count-paused}</button>`).join(''):'';
  const button=`<button data-group="${status}" aria-expanded="${!collapsed}">${chevron(collapsed)}<i class="dot ${status}"></i><strong>${statusName(status)}</strong><span class="count">${count}</span></button>`;
- // The group's bulk action is a sibling of the fold and the chips, never one of their children.
  const run=action?`<button type="button" class="small-label group-run" data-action="group-execution" data-group-action="${esc(action.status)}" aria-label="${esc(action.name+(action.busy?' 요청 중…':''))}" title="${esc(action.title)}" ${action.disabled?'disabled':''} ${action.busy?'aria-busy="true"':''}>${esc(action.label)}</button>`:'';
  return `<td colspan="${columns}">${chips||run?`<div class="status-group-head">${button}${chips}${run}</div>`:button}</td>`;
 }
-// The dialog shows the list frozen when its header button was pressed, once per project (§18.5).
 export function groupConfirm(action,groups,blocked=[]) {
  const count=groups.reduce((total,group)=>total+group.tasks.length,0), stop=action==='stop';
  const note=`${stop?'일시정지':'시작'}할 Task ${count}개를 확인하세요. `+(stop?'Task만 일시정지하며 엔진과 자동시작은 끄지 않습니다.':'필터 밖의 필요한 미완료 선행 Task도 함께 시작합니다.');
@@ -27,9 +25,6 @@ function rowActions(t,control,engine) {
  if(t.status==='blocked')return (t.execution?.selected?untilButton(t,control,engine):'')+actionButton('재시도','retry',`data-retry-ref="${esc(t.goal+'/'+t.id)}" data-source="${esc(t.project||'')}"`);
  return untilButton(t,control,engine);
 }
-// The old run-scope control belongs to one project and the console receives that
-// project's mode, target and engine only for its own project. Another project's rows
-// leave this control to the per-project engine task instead of guessing one.
 function untilButton(t,control,engine) {
  if(t.execution)return taskExecution(t,true);
  if(!control || taskEnded(t))return '';

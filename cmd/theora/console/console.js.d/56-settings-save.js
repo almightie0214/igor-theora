@@ -1,4 +1,3 @@
-// The six role arrays as the screen would save them: local edits, inherited parents, else the file (§18.9).
 Object.assign(state,{saveRequest:null});
 function readRoles() {
  return Object.fromEntries(V.roleTableOrder.map(name=>[name,roleArray(name)]));
@@ -18,15 +17,12 @@ function settingsPayload(kind) {
   const given=!!live && !live.capability_lookup_failed && state.settings.models.status?.[provider]?.ok!==false;
   const windowEdit=state.windowEdits.get(key), effortEdit=state.effortEdits.get(key);
   if(!given && !stored && windowEdit===undefined && effortEdit===undefined)return;
-  // A provided value wins, then the typed one, then the saved one; the table value is display only (§18.9).
   const providerTokens=given?Number(live?.provider_tokens||0):0, meta=given?live:stored;
   const window=providerTokens>0?providerTokens:windowEdit!==undefined?windowEdit:Number(stored?.context_tokens||0);
-  // The provider's list wins, then the typed one, then the saved one; the table value is display only (§18.9).
   const efforts=given && Array.isArray(live?.reasoning_efforts) ? live.reasoning_efforts : effortEdit!==undefined ? effortEdit : Array.isArray(stored?.reasoning_efforts) ? stored.reasoning_efforts : null;
   capabilities[key]={context_tokens:window,reasoning_efforts:efforts,service_tiers:meta?.service_tiers??null};
  };
  for(const key of shown)addModel(key);
- // A window or strength typed for a role model outside the selection joins `shown`.
  for(const key of new Set([...state.windowEdits.keys(),...state.effortEdits.keys()]))if(!shown.includes(key)&&used.has(key)){shown.push(key);addModel(key);}
  return {shown,capabilities};
 }
@@ -56,7 +52,6 @@ function autosave(kind) {
  if(state.dragging)return;
  state.saveTimer=setTimeout(()=>{state.saveTimer=null;flushSettings();},500);
 }
-// A role may be saved with every entry chosen; an optional role is valid only while switched off.
 function validRoles(name) {
  const entries=roleArray(name);
  return entries.length?entries.every(r=>!!r.model):V.offRoles.includes(name);
@@ -79,7 +74,6 @@ async function sendSettings() {
  if(kind.startsWith('role:')&&!validRoles(kind.slice(5))){keepInvalidSettings(kind);saveMark(kind,'invalid');return;}
  const payload=state.saveDrafts.get(kind);
  if(['retro','models'].includes(kind)&&!payload.revision)payload.revision=state.settings.revision;
- // The array this request carries is recorded as sent, so a late error names a row of it (§18.9).
  if(kind.startsWith('role:'))state.saveMarks.set(kind,{...state.saveMarks.get(kind),sent:payload.entries.map(r=>({...r}))});
  saveMark(kind,'saving');
  try {
@@ -91,12 +85,9 @@ async function sendSettings() {
    if(kind==='models'){
     const beforeSaved=state.settings.savedModels;
     state.settings.savedModels=Object.fromEntries(V.providers().map(p=>p.id).map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));
-    // Only this save's own values stop being pending; a newer selection or edit stays.
     for(const [key,value] of state.windowEdits)if(payload.shown.includes(key)&&payload.capabilities[key]?.context_tokens===value)state.windowEdits.delete(key);
     for(const [key,value] of state.effortEdits)if(payload.shown.includes(key)&&JSON.stringify(payload.capabilities[key]?.reasoning_efforts)===JSON.stringify(value))state.effortEdits.delete(key);
     state.settings.models_shown=(state.saveDrafts.get('models')||payload).shown;
-    // A role row shows these stored abilities, so the roles whose values changed are drawn again from
-    // the accepted ones; an untouched role keeps its rows, focus and open menu (§18.9).
     paintRoleCapabilities(beforeSaved,state.settings.savedModels);
     paintShownModels();
    }
@@ -107,7 +98,6 @@ async function sendSettings() {
     if(newer&&newer!==payload&&JSON.stringify(newer.before)===JSON.stringify(payload.before))newer.before=payload.entries;
     for(const [key,draft] of state.saveDrafts)if(key.startsWith('role:')&&key!==kind)draft.before=result.roles[draft.role];
     state.settings.roles=result.roles;state.settings.roles_inherited=result.roles_inherited;
-    // The accepted array replaces this role's local edit only if no newer edit arrived meanwhile.
     if(!newer||JSON.stringify(newer.entries)===JSON.stringify(payload.entries))state.roleArrays.delete(payload.role);
    }
    if(state.saveDrafts.get(kind)===payload){state.saveDrafts.delete(kind);saveMark(kind,'saved');}
@@ -115,7 +105,6 @@ async function sendSettings() {
    if(kind.startsWith('credits:'))accountQuotas();
    if(kind==='retro')updateRetroStatus((await get('/api/settings')).retro);
   } else if(result.status===409) {
-   // A conflict discards local role edits so the file's arrays are drawn again.
    state.saveDrafts.clear();state.saveMarks.clear();state.roleArrays.clear();state.roleEdited.clear();
    clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();
    finishDrag(true,true);
@@ -125,9 +114,7 @@ async function sendSettings() {
    clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();
    data.savedModels=data.models;
    state.settings=data;
-   // Stored capabilities stay in savedModels; rows stay the provider lookup, whose windows keep winning (§18.9).
    if(state.models)data.models=state.models;
-   // A column gesture in flight keeps its table; the end callback reads the file again.
    if(screen==='settings' && tableSizing.active){state.settingsDirty=true;state.tablePending=true;}
    else if(screen==='settings')paintSettings(data,true);
    toast('설정 파일이 다른 곳에서 바뀌어 다시 불러왔다','info');
@@ -142,13 +129,10 @@ function paintSaveMarks() {
  for(const node of document.querySelectorAll('[data-save]')) {
   const kind=node.dataset.save, mark=state.saveMarks.get(kind);if(!mark)continue;
   const {phase,error}=mark, saving=phase==='pending'||phase==='saving';
-  // Only saving shows a mark; a saved setting clears it and no '저장됨' is written (UI 표준 §5.7).
   node.innerHTML=saving?V.icons.spinner:'';
   const label=saving?'저장 중':'';
   node.setAttribute('aria-label',label);node.title=label;
   const retry=()=>V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`);
-  // A role has one mark in its head; a failure sits in the row the server named, and only while
-  // the role's array is still the one that save carried. Otherwise the head's mark carries it (§18.9).
   if(kind.startsWith('role:')){
    const named=phase==='error'?mark.row:null, head=phase==='error'&&!Number.isInteger(named);
    if(head)node.innerHTML=V.esc(error)+retry();
@@ -168,14 +152,12 @@ function paintSaveMarks() {
 }
 function settingsError(kind,message) {
  const match=String(message).match(/roles\.(\w+)\[(\d+)\]/);
- // The server's index names an entry of the array that was sent; it names a row of this screen only
- // while the role's array is still that one, else only the role's save mark carries it (§18.9).
+ // The server's index names a row only while the role's array is still the one that was sent; otherwise only the save mark carries it (§18.9).
  const sent=match&&state.saveMarks.get(kind)?.sent;
  const same=match&&Array.isArray(sent)&&JSON.stringify(sent)===JSON.stringify(roleArray(match[1]));
  saveMark(kind,'error',message||'저장하지 못했습니다. 다시 시도하세요.',same?Number(match[2]):null);
  if(kind==='retro'){const node=document.querySelector('#retro-card .model-error');if(node)node.innerHTML=V.esc(message)+V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`);}
 }
-// A window edit is confirmed as it is typed, so a repaint and a plain focus move both keep it.
 function windowEdit(input) {
  // An unfinished number ("-", "1e") has an empty value and validity.badInput: it is not a blank.
  if(input.validity?.badInput)return;
@@ -184,7 +166,6 @@ function windowEdit(input) {
  state.windowEdits.set(input.dataset.window,value);
  autosave('models');
 }
-// A strength list is edited together: the panel's boxes say which levels this model accepts.
 function effortEdit(input) {
  const levels=V.effortOrder.filter(level=>document.querySelector(`[data-effort="${CSS.escape(input.dataset.effort)}"][data-level="${level}"]`)?.checked);
  state.effortEdits.set(input.dataset.effort,levels);
@@ -196,7 +177,6 @@ document.addEventListener('change',event=>{
  if(event.target.matches('[data-cache-days]')){cacheDaysChanged(event.target.value);paintSettings(state.settings);return;}
  if(event.target.matches('[data-effort]')){effortEdit(event.target);return;}
  if(!event.target.matches('[data-shown]'))return;
- // The row order and the search state stay as they are; only the pick set changes.
  const picked=event.target.dataset.shown, box=event.target.closest('tr[data-key]');
  const next=new Set(state.settings.models_shown||[]);
  if(event.target.checked)next.add(picked);else next.delete(picked);
@@ -206,7 +186,6 @@ document.addEventListener('change',event=>{
 });
 document.addEventListener('input',event=>{
  if(state.columnMenu && event.target===state.columnMenu.input){state.columnMenu.index=-1;paintColumnFilter();return;}
- // Typing is also an edit: it survives a repaint and needs no later change event.
  if(event.target.matches('[data-window]')){windowEdit(event.target);return;}
  if(event.target.matches('[data-models-search]')){state.modelsSearch=event.target.value;filterModels();return;}
  if(event.target.id==='max-parallel-tasks')autosave('limits');

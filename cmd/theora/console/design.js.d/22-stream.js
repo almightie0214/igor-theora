@@ -50,8 +50,7 @@
   if(kind==='terminal') {
    if(value.chat?.id!==s.chat||!value.turns?.some(t=>t.id===s.turn))return;
    s.done=true;s.source.close();
-   // The read-only terminal omits delivery and chat input/usage state. Keep
-   // the last full detail until GET succeeds; it alone can replace that state.
+   // The read-only terminal omits delivery and input state, so keep the last full detail until GET succeeds.
    changeReading(()=>{s.node.querySelector('.design-stream-items').replaceChildren();s.jump.remove();});
    streamStatus(s,'응답 종료 · 저장 상태 확인 중');
    Promise.resolve(reload()).catch(error=>{
@@ -91,7 +90,6 @@
    if(e.op==='append'&&!snapshot)item.text+=e.text||'';
    if(e.op==='begin')item.text=e.text||'';
    item.truncated=item.truncated||e.truncated||e.op==='truncated';
-   // Partial Markdown is text, never HTML; only the stored answer goes through V.md.
    if(item.node) {
     item.node.querySelector('.design-stream-text').textContent=item.text.trimEnd();
     item.node.querySelector('small').textContent='답변 작성 중 · 미확정'+(item.truncated?' · 미리보기 한도 도달':'');

@@ -2,8 +2,6 @@ export function usageSummary(totals) {
  const cols=[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['cache','캐시 적중'],['output','출력'],['responses' in totals?'responses':'runs','responses' in totals?'응답 수':'run 수']];
  return cols.map(([key,label])=>key==='cache'?`캐시 적중 ${cacheHit(totals)[1]}`:`${key==='runs'?'run':key==='responses'?'응답':label} ${totals[key].toLocaleString()}`).join(' · ');
 }
-// Cache hits come from the two input columns the server already sends: the share of the whole
-// input that was not uncached. No input means no rate.
 const cacheHit = totals => {
  const input=Number(totals.input)||0, uncached=Number(totals.uncached)||0;
  return input>0?[(input-uncached)/input,((input-uncached)/input*100).toFixed(1)+'%']:['','—'];
@@ -23,13 +21,12 @@ export function usage(data,goals=[],by='goal') {
  }).join('')}</tr>`).join('');
  return data.rows.length?tableFrame(def,'',rows,{arrow:icons.down}):empty('사용량이 없습니다.');
 }
-// judgeUsage is the Jev (TypeSafe) table, apart from provider rows. No balance API exists.
+// No balance API exists, so this is an estimate table, not a balance.
 export function judgeUsage(j) {
  if(!j)return '';
  const rows=[['today','오늘 (UTC)'],['month','이번 달 (UTC)'],['all','전체']].map(([k,label])=>`<tr><td data-col="period">${label}</td>${['requests','input','output'].map(key=>numericCell(key,j[k][key],j[k][key].toLocaleString())).join('')}${numericCell('cost',String(j[k].cost).replace(/^\$/,''),esc(j[k].cost))}</tr>`).join('');
  return `<section class="judge-usage" id="judge-usage"><h3>${esc(j.name)}</h3>${tableFrame('jev-usage','',rows,{arrow:icons.down})}<small>${j.cap?`월 상한 ${esc(j.cap)} · ${j.percent}% · `:''}${esc(j.status)} · 잔액은 <a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔</a>에서 확인</small></section>`;
 }
-// judgeLine is the sidebar Jev line: this month's estimate, cap, status and console link.
 export function judgeLine(j) {
  if(!j)return '';
  const cap=j.cap?` / ${esc(j.cap)} · ${j.percent}%`:'';
