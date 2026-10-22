@@ -11,10 +11,11 @@ import (
 
 // Window headers identify usage stops; the limit hook identifies spend stops.
 func Options(auth *codex.Auth) codex.Options {
+	key := auth.IsAPIKey()
 	opts := codex.Options{
 		URL:              "https://api.anthropic.com/v1/messages",
 		ModelsURL:        "https://api.anthropic.com/v1/models?limit=100",
-		Encode:           encodeRequest,
+		Encode:           func(req codex.Request) ([]byte, error) { return encodeRequest(req, !key) },
 		Decode:           decodeProgress,
 		Limit:            spendLimit,
 		Quota:            claudeQuota,
@@ -22,7 +23,7 @@ func Options(auth *codex.Auth) codex.Options {
 		QuotaURL:         "https://api.anthropic.com/api/oauth/usage",
 		QuotaFromHeaders: quotaFromHeaders,
 		Headers: func(string) map[string]string {
-			if auth.IsAPIKey() {
+			if key {
 				return map[string]string{"anthropic-version": "2023-06-01", "User-Agent": ""}
 			}
 			userAgent := ""
@@ -37,7 +38,7 @@ func Options(auth *codex.Auth) codex.Options {
 			}
 		},
 	}
-	if auth.IsAPIKey() {
+	if key {
 		opts.QuotaURL = ""
 	}
 	return opts

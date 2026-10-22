@@ -353,7 +353,7 @@ func (a *Auth) Reload() error {
 }
 
 func (a *Auth) adopt(next *Auth) error {
-	if next.Provider != a.Provider && !(a.Provider == "" && next.Provider == "codex") {
+	if (next.Provider != a.Provider && !(a.Provider == "" && next.Provider == "codex")) || (next.APIKey != "") != (a.APIKey != "") {
 		return ErrAuthFileInvalid
 	}
 	a.AccessToken, a.RefreshToken, a.IDToken = next.AccessToken, next.RefreshToken, next.IDToken
