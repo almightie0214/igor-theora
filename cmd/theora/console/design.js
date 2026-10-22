@@ -39,7 +39,8 @@ function chatBadge(c,open) {
  return (c.kind==='telegram'?'<span class="badge">Telegram</span>':'')+(label?`<span class="badge ${tone}">${V.esc(label)}</span>`:'')+counts;
 }
 function chatList(chats,id) {
- return `<button id="design-new" class="small-label">새 대화</button>`+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id?'active':''}" href="/design/${c.id}"><strong data-user>${V.esc(chatTitle(c))}</strong><small>${V.timeTag(c.updated_at)}</small>${chatBadge(c,id)}</a>`).join(''):V.empty('아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
+ // The list pane carries its own way back so the body can stay hidden and inert.
+ return `<button id="design-list-back" class="small-label" hidden>뒤로</button><button id="design-new" class="small-label">새 대화</button>`+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id?'active':''}" href="/design/${c.id}"><strong data-user>${V.esc(chatTitle(c))}</strong><small>${V.timeTag(c.updated_at)}</small>${chatBadge(c,id)}</a>`).join(''):V.empty('아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
 }
 function turnRequest(t,clock) {
  if(t.kind==='review'||t.kind==='revise') {
@@ -81,7 +82,7 @@ function completedDuration(t) {
 }
 function thread(data,engine,profile) {
  const c=data?.chat,usage=`누적 사용량 · ${tokens(c)}`;
- const heading=`<h2 class="assistant-answer-heading">${V.assistantIdentity(profile)}</h2><p data-user>${V.esc(chatTitle(c))}</p>${c?'<button id="design-menu-button" class="icon-btn" popovertarget="design-chat-menu" aria-label="대화 메뉴" data-tip="대화 메뉴" aria-haspopup="menu" aria-expanded="false">'+V.icons.more+'</button><div id="design-chat-menu" class="row-menu" popover role="menu" aria-label="대화 메뉴">'+['설정','압축','초기화','삭제'].map((label,i)=>`${i===3?'<div class="menu-sep" role="separator"></div>':''}<button class="btn${i===3?' btn-danger':''}" role="menuitem" data-chat-action="${['scope','compact','reset','delete'][i]}">${label}</button>`).join('')+'</div>':''}<small class="design-chat-stats">${usage}<span id="design-context"></span></small>${(data?.drafts||[]).filter(d=>d.goal_id).map(d=>goalLink(d.goal_id)).join(' · ')}`;
+ const heading=`<button id="design-list-toggle" class="icon-btn" aria-label="대화 목록" data-tip="대화 목록" hidden>${V.icons.list}</button><h2 class="assistant-answer-heading">${V.assistantIdentity(profile)}</h2><p data-user>${V.esc(chatTitle(c))}</p>${c?'<button id="design-menu-button" class="icon-btn" popovertarget="design-chat-menu" aria-label="대화 메뉴" data-tip="대화 메뉴" aria-haspopup="menu" aria-expanded="false">'+V.icons.more+'</button><div id="design-chat-menu" class="row-menu" popover role="menu" aria-label="대화 메뉴">'+['설정','압축','초기화','삭제'].map((label,i)=>`${i===3?'<div class="menu-sep" role="separator"></div>':''}<button class="btn${i===3?' btn-danger':''}" role="menuitem" data-chat-action="${['scope','compact','reset','delete'][i]}">${label}</button>`).join('')+'</div>':''}<small class="design-chat-stats">${usage}<span id="design-context"></span></small>${(data?.drafts||[]).filter(d=>d.goal_id).map(d=>goalLink(d.goal_id)).join(' · ')}`;
  let day='';
  const time=at=>{
   const local=localTime(at);if(!local)return {divider:'',clock:''};
@@ -214,7 +215,24 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
  const progress=new Map();
  let stream=null,choiceState=null;
  let progressTimer=null,progressValid=()=>false,engineState='stopped';
- const draftOpen=()=>draftState?draftState==='open':!!data?.drafts?.some(d=>!d.goal_id||d.ready);
+ // A narrow screen shows one of the body, the list and the draft; the other panes
+ // stay in the document, hidden and inert (§3.1). A wide screen keeps three columns.
+ let panel='chat',readValid=()=>false,listPlace=null;
+ const narrowScreen=()=>{
+  if(typeof window==='undefined')return false;
+  const query=window.matchMedia?.('(width < 1000px)');
+  return query?query.matches:window.innerWidth<1000;
+ };
+ const draftWanted=()=>draftState?draftState==='open':!!data?.drafts?.some(d=>!d.goal_id||d.ready);
+ // The saved draft choice is a wide-screen choice: on a narrow screen the open
+ // pane decides, so a stored open draft never covers the body the person entered.
+ const draftOpen=()=>narrowScreen()?panel==='draft':draftWanted();
+ const bodyShown=()=>!narrowScreen()||panel==='chat';
+ // A width change repaints the panes; it never reads the list or the chat again.
+ if(typeof window!=='undefined'){
+  const query=window.matchMedia?.('(width < 1000px)');
+  if(query?.addEventListener)query.addEventListener('change',()=>paintPanels());
+ }
  let reading=null,readingThread=null,readingClose=()=>{},readingApplied=0,readingHeight=0,readingView=0,editor=null;
  const currentEditor=e=>!!e&&editor===e&&e.input.isConnected&&$('design-text')===e.input;
  function put(node,html) {
@@ -241,7 +259,9 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
   for(const child of [...node.children])if(!keys.has(child.dataset.threadTurn))child.remove();
  }
  function applyReading() {
-  if(!readingThread?.isConnected)return;
+  // A covered body keeps the last position it showed; measuring a hidden pane
+  // would overwrite it with zero sizes (§3.1).
+  if(!readingThread?.isConnected||!bodyShown())return;
   restoreReading(readingThread,reading);
   const next=captureReading(readingThread);next.bottom=reading.bottom;reading=next;
   readingApplied=readingThread.scrollTop;readingHeight=readingThread.scrollHeight;readingView=readingThread.clientHeight;
@@ -253,6 +273,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
   const thread=readingThread;
   const adjust=()=>applyReading();
   const scroll=()=>{
+   if(!bodyShown())return;
    if(readingHeight!==thread.scrollHeight||readingView!==thread.clientHeight){adjust();return;}
    if(Math.abs(thread.scrollTop-readingApplied)<1)return;
    reading=captureReading(thread);readingApplied=thread.scrollTop;paintStreamJump();
@@ -274,19 +295,46 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
   const text=' · '+(c?.context_model&&choice!==c.context_model?'선택 모델 컨텍스트: 다음 요청에서 확인 · '+label:label);
   if(node.textContent!==text){node.textContent=text;node.title=text;}
  }
- function toggleDraft(open) {changeReading(()=>{
-  draftState=open?'open':'closed';
-  try {localStorage.setItem('theora.design.draft',draftState);}catch{}
-  paintDraft(open);
- });}
- function paintDraft(open) {
-  const layout=document.querySelector('.design-layout');
-  layout?.classList.toggle('draft-closed',!open);
-  layout?.querySelector('.design-draft')?.toggleAttribute('hidden',!open);
-  const button=$('design-draft-toggle');
-  button?.setAttribute('aria-expanded',String(open));
-  if(button){button.title=open?'초안 닫기':'초안 열기';button.setAttribute('aria-label',button.title);}
+ // The stored draft choice belongs to the wide three-column layout. On a narrow
+ // screen one pane is open, so returning to the body is not a saved preference.
+ function toggleDraft(open) {
+  changeReading(()=>{
+   if(narrowScreen())panel=open?'draft':'chat';
+   else {draftState=open?'open':'closed';try {localStorage.setItem('theora.design.draft',draftState);}catch{}}
+   paintPanels();
+  });
+  if(open)$('design-draft-toggle')?.focus();
+  else returnToBody('design-draft-toggle');
  }
+ function paintPanels() {
+  const layout=document.querySelector('.design-layout');if(!layout)return;
+  const narrow=narrowScreen(),list=panel==='list',showChat=bodyShown(),showDraft=draftOpen();
+  const listNode=layout.querySelector('.design-list');
+  // A pane taken out of display loses its scroll offset, so the list keeps the
+  // place it showed when the body or the draft covered it (§3.1, 원칙 11).
+  if(listNode&&!listNode.hidden)listPlace={top:listNode.scrollTop,left:listNode.scrollLeft};
+  layout.classList.toggle('draft-closed',!showDraft);
+  for(const [node,shown] of [[listNode,!narrow||list],[layout.querySelector('.design-conversation'),showChat],[layout.querySelector('.design-draft'),showDraft]]) {
+   if(!node)continue;
+   // A hidden pane keeps its DOM and takes no focus or press until it returns.
+   node.hidden=!shown;node.inert=!shown;
+  }
+  if(listNode&&!listNode.hidden&&listPlace){listNode.scrollTop=listPlace.top;listNode.scrollLeft=listPlace.left;}
+  const listToggle=$('design-list-toggle'),draftToggle=$('design-draft-toggle'),back=$('design-list-back');
+  if(listToggle)listToggle.hidden=!(narrow&&panel==='chat');
+  if(draftToggle)draftToggle.hidden=narrow&&list;
+  if(back)back.hidden=!(narrow&&list);
+  if(draftToggle){draftToggle.setAttribute('aria-expanded',String(showDraft));draftToggle.title=showDraft?'초안 닫기':'초안 열기';draftToggle.setAttribute('aria-label',draftToggle.title);}
+ }
+ function showList() {changeReading(()=>{panel='list';paintPanels();});
+  const active=document.querySelector('.design-list a.active');
+  (active||$('design-new'))?.focus();}
+ // Returning from a pane lands on its trigger or the live composer and stores
+ // the turns the body now shows (§3.1). A width change does neither, and on a
+ // wide screen nothing covered the body, so its draw already stored them.
+ function returnToBody(trigger) {changeReading(()=>{panel='chat';paintPanels();});
+  const node=trigger&&$(trigger);if(node&&!node.hidden)node.focus();else $('design-text')?.focus();
+  if(narrowScreen()&&data?.chat)markRead(chatID,readValid);}
  async function draw(root,id,engine,valid) {
   const entering=!root.querySelector('.design-layout');
   let list,detail,config;
@@ -314,10 +362,13 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
    setRoomModel(data?.chat.model||settings?.roles.reviewer?.[0]);
   }
   if(sameChat&&!modelSaving&&!editor?.editing)setRoomModel(data?.chat.model);
-  // Capture after the reads, without touching the connected composer.
-  const position=sameChat?captureReading($('design-thread')):{bottom:true,top:0};
+  // Capture after the reads, without touching the connected composer. A hidden
+  // body keeps the last position it showed instead of measuring a zero pane.
+  const position=sameChat&&bodyShown()?captureReading($('design-thread')):sameChat&&reading?reading:{bottom:true,top:0};
   if(sameChat&&reading)position.bottom=reading.bottom;
   if(!sameChat) {
+   // Opening a chat always lands on its body, whatever pane the list left open.
+   const fromList=panel==='list';panel='chat';
    readingClose();editor=null;
    const panes=`<section class="design-conversation"><div class="design-heading"></div><div id="design-thread"><div class="design-messages"></div></div><div class="design-input">${inputPanel()}</div></section><section class="design-draft"></section>`;
    if(entering) {
@@ -328,6 +379,9 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
     for(const selector of ['.design-conversation','.design-draft'])root.querySelector(selector)?.replaceWith(next.querySelector(selector));
    }
    bindEditor();if(editor)editor.composeLoad=loadCompose(editor,id||0);
+   updateContents(root,list,id,engine,valid,position,sameChat);
+   if(fromList&&narrowScreen())$('design-list-toggle')?.focus();
+   return;
   }
   updateContents(root,list,id,engine,valid,position,sameChat);
  }
@@ -354,6 +408,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
   paintFiles();resizeText();
  }
  function updateContents(root,list,id,engine,valid,position,sameChat) {
+  readValid=valid;
   const logTops=[...progress.values()].flatMap(p=>[...p.node.querySelectorAll('.design-progress-log')].map(node=>({node,top:node.scrollTop})));
   const listNode=root.querySelector('.design-list'),draftNode=root.querySelector('.design-draft');
   const listTop=listNode?.scrollTop||0,listLeft=listNode?.scrollLeft||0,draftTop=draftNode?.querySelector('.design-draft-body')?.scrollTop||0;
@@ -366,6 +421,8 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
   put(draftNode,draftPanel(drafts,tab,current));draftNode.querySelector('.design-draft-body').scrollTop=draftTop;
   if(listNode){listNode.scrollTop=listTop;listNode.scrollLeft=listLeft;}
   if($('design-new'))$('design-new').onclick=()=>navigate('/design').catch(fail);
+  if($('design-list-toggle'))$('design-list-toggle').onclick=showList;
+  if($('design-list-back'))$('design-list-back').onclick=()=>returnToBody('design-list-toggle');
   if(stopTarget&&stopTarget.chat===data?.chat.id&&!data.turns.some(t=>t.id===stopTarget.turn&&!t.answer&&!t.error))stopTarget=null;
   paintSend();
   if(editor)paintModels();
@@ -374,7 +431,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
   paintContext();
   if(sameChat){reading=position;applyReading();}else watchReading(root,position);
   mountStream(root);
-  paintDraft(draftOpen());
+  paintPanels();
   for(const button of root.querySelectorAll('[data-draft-tab]'))button.onclick=()=>{tab=button.dataset.draftTab;reload();};
   for(const button of root.querySelectorAll('[data-draft-id]'))button.onclick=()=>{selectedDraft=button.dataset.draftId;reload().catch(fail);};
   if($('design-copy'))$('design-copy').onclick=()=>navigator.clipboard.writeText(JSON.stringify(current.body,null,2)).catch(fail);
@@ -398,7 +455,8 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
  const readMarks=new Set();
  function markRead(id,valid) {
   const chat=data?.chat;
-  if(!chat||chat.id!==id||chatID!==id||document.hidden||!valid())return;
+  // The body must be the pane in view: a list or draft covering it showed nothing (§3.1).
+  if(!chat||chat.id!==id||chatID!==id||document.hidden||!valid()||!bodyShown())return;
   const turns=(data.turns||[]).filter(t=>t.unread===true).map(t=>t.id);
   if(!turns.length)return;
   const key=id+':'+turns.join(',');

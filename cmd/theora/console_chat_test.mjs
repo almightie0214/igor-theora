@@ -89,6 +89,48 @@ test('unified chat list, profile, draft selection and four menu actions',async()
  action('delete');await confirm().onclick();assert.equal(calls.at(-1).path,'/design/delete');assert.deepEqual(navigation,['/design']);
 });
 
+test('narrow screen shows the list and the draft one at a time',async()=>{
+ globalThis.window.innerWidth=390;
+ const list=()=>root.querySelector('.design-list'),body=()=>root.querySelector('.design-conversation'),draft=()=>root.querySelector('.design-draft');
+ const btn=id=>document.getElementById(id);
+ await draw();await flush();
+ // The body is the only open pane; the other two keep their DOM but take no press.
+ assert.equal(list().hidden,true);assert.equal(list().inert,true);
+ assert.equal(body().hidden,false);assert.equal(body().inert,false);
+ assert.equal(draft().hidden,true);assert.equal(draft().inert,true);
+ assert.equal(btn('design-list-toggle').hidden,false);assert.equal(btn('design-list-back').hidden,true);
+ const input=document.getElementById('design-text');input.value='쓰던 글';input.selectionStart=1;input.selectionEnd=3;
+ btn('design-list-toggle').onclick();
+ assert.equal(list().hidden,false);assert.equal(list().inert,false);
+ assert.equal(body().hidden,true);assert.equal(body().inert,true);assert.equal(draft().hidden,true);
+ assert.equal(btn('design-list-back').hidden,false);assert.equal(btn('design-list-toggle').hidden,true); assert.equal(document.activeElement,list().querySelector('a.active'));
+ assert.deepEqual(list().querySelectorAll('a').map(a=>a.getAttribute('href')),['/design/7'],'the list keeps the real chat route as its selection target');
+ list().scrollTop=57;
+ // Returning to the body lands on the live composer it still holds.
+ btn('design-list-back').onclick();await flush();
+ assert.equal(body().hidden,false);assert.equal(list().hidden,true);
+ assert.equal(document.activeElement,btn('design-list-toggle'));
+ assert.equal(document.getElementById('design-text'),input);assert.equal(input.value,'쓰던 글');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,3);
+ // The list keeps the place it showed before the body covered it.
+ btn('design-list-toggle').onclick();
+ assert.equal(list().scrollTop,57);
+ btn('design-list-back').onclick();await flush();
+ // The draft covers the body and returns to the same composer and selection.
+ btn('design-draft-toggle').onclick();await flush();
+ assert.equal(draft().hidden,false);assert.equal(draft().inert,false);assert.equal(body().hidden,true);assert.equal(list().hidden,true);
+ assert.match(draft().textContent,/첫 본문/);
+ btn('design-draft-toggle').onclick();await flush();
+ assert.equal(draft().hidden,true);assert.equal(body().hidden,false);assert.equal(document.activeElement,btn('design-draft-toggle'));
+ assert.equal(document.getElementById('design-text'),input);assert.equal(input.value,'쓰던 글');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,3);
+ // A wider screen returns to three columns: the list and the stored draft reopen.
+ globalThis.window.innerWidth=1024;
+ await draw();await flush();
+ assert.equal(list().hidden,false);assert.equal(body().hidden,false);assert.equal(draft().hidden,false);
+ assert.equal(list().inert,false);assert.equal(draft().inert,false);
+ assert.equal(btn('design-list-toggle').hidden,true);assert.equal(btn('design-list-back').hidden,true);
+ assert.equal(document.getElementById('design-text'),input);assert.equal(input.value,'쓰던 글');
+});
+
 test('settings tab exposes shared conversation profile and new-chat scope',()=>{
  const section=document.createElement('div');section.innerHTML=V.settings({...config,accounts:[],telegram:{},retro:{}},'chat');
  assert.equal(section.querySelector('a[href="/settings/chat"]').textContent,'대화');

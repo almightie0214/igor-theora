@@ -139,6 +139,55 @@ readFault='';await draw(0);keptList(0);assert.ok(text());
 localStorage.setItem('theora.design.draft',draftPreference||'');
 console.log('PASS design 7 → 8 → new: same list/toggle, both scroll axes, active/title/messages/draft, clean composer, draft top and one settings GET; delayed reads retain old panes; list/detail failures reject, clear panes, retry same id; new-chat failure reaches fail');
 }
+
+// A narrow screen opens the vertical list, selects a chat with the real
+// navigate, and keeps its trigger, list position and composer while it does.
+{
+ const savedDraftPreference=localStorage.getItem('theora.design.draft');
+ const narrow={matches:true,listeners:[],addEventListener(t,fn){if(t==='change')this.listeners.push(fn);}};
+globalThis.window={innerWidth:390,innerHeight:844,matchMedia:q=>q==='(width < 1000px)'?narrow:{matches:false,addEventListener(){}}};
+for(const id of [7,8])details.set(id,{chat:{...detail(id).chat,title:'Room '+id},turns:[{id:id*10,text:'Question '+id,answer:'Answer '+id,delivery:'done'}],drafts:[{id:'room-'+id,title:'Draft '+id,revision:id,goal_id:'',body:{design:'Draft '+id,tasks:[]}}]});
+root.replaceChildren();api=init();await draw(7);
+const list=()=>root.querySelector('.design-list'),body=()=>root.querySelector('.design-conversation'),draft=()=>root.querySelector('.design-draft');
+// Direct entry lands on the body even with a stored open draft.
+localStorage.setItem('theora.design.draft','open');root.replaceChildren();api=init();await draw(7);
+assert.equal(list().hidden,true);assert.equal(body().hidden,false);assert.equal(draft().hidden,true,'a stored draft covered the body a narrow screen entered');
+assert.equal(body().inert,false);assert.equal(list().inert,true);assert.equal(draft().inert,true);
+const input=text(),listToggle=node('design-list-toggle');input.value='쓰던 글 seven';input.selectionStart=2;input.selectionEnd=6;
+// The list is the only operable pane; it keeps its own place and trigger.
+listToggle.onclick();await settle();
+assert.equal(list().hidden,false);assert.equal(list().inert,false);assert.equal(body().hidden,true);assert.equal(body().inert,true);
+assert.equal(node('design-list-back').hidden,false);assert.equal(listToggle.hidden,true);
+assert.equal(doc.activeElement,list().querySelector('a.active'),'opening the list did not focus the selected chat');
+list().scrollTop=64;
+// Selecting the other chat runs the route's own draw and lands on its body.
+location.pathname='/design/8';await draw(8);
+assert.equal(body().hidden,false);assert.equal(list().hidden,true,'the selected chat left the list covering the body');
+assert.equal(doc.activeElement.id,'design-list-toggle','selecting a chat did not return focus to the list trigger');
+assert.match(body().textContent,/Question 8/);
+// The list returns at its place with the new active chat, and back lands on the composer.
+listToggle.onclick();await settle();assert.equal(list().scrollTop,64);assert.equal(list().querySelector('a.active').getAttribute('href'),'/design/8');
+node('design-list-back').onclick();await settle();assert.equal(body().hidden,false);assert.equal(doc.activeElement.id,'design-list-toggle');assert.ok(text());
+// A failed switch keeps the open list, and the person can still go back to the body.
+listToggle.onclick();await settle();readFault='/api/design/7';const errorCount=errors.length;
+await assert.rejects(draw(7),/chat read unavailable/);
+assert.equal(errors.length,errorCount);assert.equal(list().hidden,false,'a failed chat read hid the list');
+node('design-list-back').onclick();await settle();assert.equal(body().hidden,false);
+readFault='';await draw(7);assert.match(body().textContent,/Question 7/);
+// An open list survives a redraw of the chat it already shows, keeping its place.
+listToggle.onclick();await settle();list().scrollTop=38;await draw(7);
+assert.equal(list().hidden,false,'a redraw of the same chat closed the list');assert.equal(list().scrollTop,38);
+// A late read of the chat whose body the person left open paints that body.
+readBlock={path:'/api/design/7',started:deferred(),release:deferred()};
+const late=draw(7);await readBlock.started.promise;
+node('design-list-back').onclick();await settle();
+assert.equal(body().hidden,false,'returning to the body did not show it');
+readBlock.release.resolve();await late;readBlock=null;await settle();
+assert.equal(body().hidden,false,'the late read covered the body it belongs to');assert.match(body().textContent,/Question 7/);
+localStorage.setItem('theora.design.draft',savedDraftPreference||'');
+globalThis.window=undefined;
+console.log('PASS narrow panes: direct entry opens the body despite a stored draft; the list holds the composer text and selection, selects with the real route, returns focus to its trigger, keeps its place and active chat, keeps itself on a failed read and retries the same id');
+}
 records.clear();details.clear();errors=[];root.replaceChildren();api=init();await draw(7);input('chat seven');await attach();
 assert.equal(records.get(7).text,'chat seven');assert.equal(records.get(7).files.length,1,node('design-error').textContent);assert.equal(records.get(7).files[0].blob.type,'image/png');
 await draw(8);input('chat eight');await draw(7);assert.equal(text().value,'chat seven');assert.equal(chips().length,1);assert.ok(chips()[0].querySelector('canvas'),'restored preview');
