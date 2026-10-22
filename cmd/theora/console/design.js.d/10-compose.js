@@ -1,8 +1,9 @@
 export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
- let chatSource='';
+ let chatSource='',composeHome='',drawSequence=0;
  const get=(path,type,source=chatSource)=>read(path==='/api/design'||path.startsWith('/api/settings')?path:projectPath(path,source),type);
  const post=(path,body,source=chatSource)=>write(path,body,source);
- const composeKey=(id=chatID,source=chatSource)=>source?source+':'+(id||0):id||0;
+ // Numeric draft keys belong only to the startup project, including its unsent new chat.
+ const composeKey=(id=chatID,source=chatSource)=>source===composeHome?id||0:source+':'+(id||0);
  let selectedDraft='',chatDialog=null;
  const folds=new Set();
  const undoResults=new Map();

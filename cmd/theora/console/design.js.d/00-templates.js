@@ -43,9 +43,11 @@ function chatBadge(c,open) {
  const counts=c.id===open?'':(c.unread_answers>0||c.unread_errors>0?`<span class="design-chat-badges">${c.unread_answers>0?`<span class="badge open">${V.esc('새 답 '+c.unread_answers)}</span>`:''}${c.unread_errors>0?`<span class="badge blocked">${V.esc('새 오류 '+c.unread_errors)}</span>`:''}</span>`:'');
  return (c.kind==='telegram'?'<span class="badge">Telegram</span>':'')+(label?`<span class="badge ${tone}">${V.esc(label)}</span>`:'')+counts;
 }
-function chatList(chats,id,source) {
+function chatList(list,id,source) {
+ const chats=list.chats,errors=[list.registry_error,...(list.projects||[]).filter(p=>p.error).map(p=>p.name+': '+p.error)].filter(Boolean);
+ const failure=list.partial?`<p class="error-text" role="alert">일부 프로젝트 조회 불가 <span data-user>${V.esc(errors.join(' · '))}</span></p>`:'';
  // The list pane carries its own way back so the body can stay hidden and inert.
- return `<button id="design-list-back" class="small-label" hidden>뒤로</button><button id="design-new" class="small-label">새 대화</button>`+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id&&(!c.project||c.project===source)?'active':''}" href="${chatPath(c.id,c.project)}"><strong data-user>${V.esc(chatTitle(c))}</strong>${c.project_name?`<small data-user>${V.esc(c.project_name)}</small>`:''}<small>${V.timeTag(c.updated_at)}</small>${chatBadge(c,!c.project||c.project===source?id:null)}</a>`).join(''):V.empty('아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
+ return `<button id="design-list-back" class="small-label" hidden>뒤로</button><button id="design-new" class="small-label">새 대화</button>`+failure+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id&&(!c.project||c.project===source)?'active':''}" href="${chatPath(c.id,c.project)}"><strong data-user>${V.esc(chatTitle(c))}</strong>${c.project_name?`<small data-user>${V.esc(c.project_name)}</small>`:''}<small>${V.timeTag(c.updated_at)}</small>${chatBadge(c,!c.project||c.project===source?id:null)}</a>`).join(''):V.empty(list.partial?'불러온 대화가 없습니다.':'아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
 }
 function turnRequest(t,clock,source) {
  if(t.kind==='review'||t.kind==='revise') {

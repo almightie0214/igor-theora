@@ -40,7 +40,8 @@ assert.equal(F.location.searchParams.get('source'),'A');assert.equal($('design-t
 $('design-text').value='Alpha existing';$('design-text').dispatchEvent({type:'input'});await flush();
 document.querySelector('.design-list a[href="/design/1?source=B"]').click();await flush();
 assert.equal($('design-text').value,'Beta existing');
-assert.equal(composeRecords.get('A:1').text,'Alpha existing');
+await move('/design/1?source=A');assert.equal($('design-text').value,'Alpha existing');
+await move('/design/1?source=B');
 apiOverrides.set('/api/design/1?project=B',{chat:{id:1,project:'B',model,current_run:700},turns:[{id:70,text:'B turn',delivery:'running',run_id:700}],drafts:[]});
 await run('readPanels({project:"B",tables:["design_turns"]})');await flush();
 const stream=EventSource.all.at(-1);
@@ -62,4 +63,65 @@ $('design-text').value='choose first';const before=writes.length;
 $('design-send').click();await flush();assert.equal(writes.length,before);
 assert.match($('design-error').textContent,/프로젝트/);
 console.log('PASS design project routing: board-filter default, all requires selection, all-source labels, actual selector/send/detail navigation, per-project new and same-id composer persistence');
+
+const designTables=(project,tables)=>run((project==='A'?'events':'projectStreams.get("B")')+'.handlers.tables({data:'+JSON.stringify(JSON.stringify({project,tables}))+'})');
+const detailPath='/api/design/1?project=B';
+const olderDetail={chat:{id:1,project:'B',model,stopping:true},turns:[{id:70,text:'B input',answer:'older answer'}],drafts:[]};
+const latestDetail={chat:{id:1,project:'B',model,stopping:false},turns:[{id:70,text:'B input',answer:'latest answer'}],drafts:[{id:'g',revision:1,ready:true,body:{design:'# Ready',tasks:[]}}]};
+apiOverrides.set(detailPath,olderDetail);await move('/design/1?source=B');
+for(const fails of [false,true]) {
+ let finish,deny;
+ apiOverrides.set(detailPath,new Promise((resolve,reject)=>{finish=resolve;deny=reject;}));
+ const before=requests.filter(p=>p===detailPath).length;
+ const older=designTables('A',['design_turns']);await flush();
+ apiOverrides.set(detailPath,latestDetail);
+ await designTables('B',['design_turns']);await flush();
+ assert.equal(requests.filter(p=>p===detailPath).length,before+2,'different source notifications did not overlap the same detail read');
+ assert.match(document.querySelector('.design-messages').textContent,/latest answer/);assert.ok($('design-register'));
+ if(fails)deny(new Error('older read failed'));else finish(olderDetail);
+ await older;await flush();
+ assert.match(document.querySelector('.design-messages').textContent,/latest answer/);
+ assert.doesNotMatch(document.querySelector('.design-messages').textContent,/older answer/);
+ assert.ok($('design-register'));assert.equal($('design-send').disabled,false);
+ assert.doesNotMatch($('toasts').textContent,/older read failed/);
+}
+console.log('PASS cross-source design reads: reversed completion and stale error keep the latest answer, ready draft and enabled composer');
+
+const chats=['A','B'].map(project=>({id:1,title:(project==='A'?'Alpha':'Beta')+' conversation',project,project_name:project==='A'?'Alpha':'Beta'}));
+apiOverrides.set('/api/design',{chats:[chats[0]],partial:true,registry_error:'registry offline',projects:[{id:'A',name:'Alpha'},{id:'B',name:'Beta',error:'database unavailable'}]});
+boot('http://fixture.invalid/design',undefined,false,D);await flush();
+const list=()=>document.querySelector('.design-list');
+assert.match(list().textContent,/Alpha conversation/);assert.match(list().textContent,/일부 프로젝트 조회 불가/);
+assert.match(list().querySelector('[role="alert"]').textContent,/Beta: database unavailable/);
+assert.match(list().querySelector('[role="alert"]').textContent,/registry offline/);
+apiOverrides.set('/api/design',{chats,partial:false,projects:[]});
+await designTables('B',['design_chats']);await flush();
+assert.match(list().textContent,/Beta conversation/);assert.equal(list().querySelector('[role="alert"]'),null);
+apiOverrides.set('/api/design',{chats:[],partial:true,projects:[{id:'B',name:'Beta',error:'database unavailable'}]});
+await designTables('B',['design_chats']);await flush();
+assert.match(list().textContent,/불러온 대화가 없습니다/);assert.match(list().textContent,/Beta: database unavailable/);
+assert.doesNotMatch(list().textContent,/아직 대화가 없습니다/);
+console.log('PASS design partial list: direct entry retains readable conversations, identifies registry and failed source, clears on success and distinguishes empty partial results');
+
+composeRecords.clear();apiOverrides.set('/api/design',{chats});
+for(const project of ['A','B'])apiOverrides.set('/api/design/1?project='+project,{chat:{id:1,project,model},turns:[],drafts:[]});
+for(const id of [0,1])composeRecords.set(id,{text:'stored Alpha '+id,files:[{name:'stored-'+id+'.txt',mime:'text/plain',blob:new Blob(['stored bytes '+id],{type:'text/plain'})}]});
+boot('http://fixture.invalid/design/1?source=B',undefined,false,D);await flush();
+assert.equal($('design-text').value,'');assert.doesNotMatch($('design-files').textContent,/stored-/);
+await move('/design?source=B');assert.equal($('design-text').value,'');assert.doesNotMatch($('design-files').textContent,/stored-/);
+await move('/design/1?source=A');assert.equal($('design-text').value,'stored Alpha 1');assert.match($('design-files').textContent,/stored-1\.txt/);
+await move('/design');assert.equal($('design-text').value,'','unselected project showed the startup draft');
+for(const id of [1,0]) {
+ boot('http://fixture.invalid/design'+(id?'/1':'')+'?source=A',undefined,false,D);await flush();
+ assert.equal($('design-text').value,'stored Alpha '+id);assert.match($('design-files').textContent,new RegExp('stored-'+id+'\\.txt'));
+ apiOverrides.set('/design/send',{chat:id||2,turn:1});
+ $('design-send').click();await flush();
+ const write=writes.at(-1);assert.equal(write.url.searchParams.get('project'),'A');
+ const body=JSON.parse(write.options.body);
+ assert.equal(body.chat,id);assert.equal(body.text,'stored Alpha '+id);
+ assert.deepEqual(body.attachments,[{name:'stored-'+id+'.txt',mime:'text/plain',data:btoa('stored bytes '+id)}]);
+ boot('http://fixture.invalid/design'+(id?'/1':'')+'?source=A',undefined,false,D);await flush();
+ assert.equal($('design-text').value,'');assert.doesNotMatch($('design-files').textContent,/stored-/);
+}
+console.log('PASS stored numeric drafts: startup chat and new-chat text/Blob survive fresh controllers, stay out of foreign/unselected projects, send original bytes and never reappear after acceptance');
 console.log('Environment: '+process.version+' '+process.platform+'/'+process.arch+'; shipped console.js/design.js with isolated DOM/API/IndexedDB');

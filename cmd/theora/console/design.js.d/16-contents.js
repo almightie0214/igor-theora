@@ -5,7 +5,7 @@
   const listNode=root.querySelector('.design-list'),draftNode=root.querySelector('.design-draft');
   const listTop=listNode?.scrollTop||0,listLeft=listNode?.scrollLeft||0,draftTop=draftNode?.querySelector('.design-draft-body')?.scrollTop||0;
   const content=thread(data,engine,settings?.assistant,chatSource);
-  put(listNode,chatList(list.chats,id,chatSource));
+  put(listNode,chatList(list,id,chatSource));
   put(root.querySelector('.design-heading'),content.heading);
   put(root.querySelector('.design-messages'),content.messages);
   const drafts=(data?.drafts||[]).filter(d=>!d.goal_id||d.ready),current=drafts.find(d=>d.id===selectedDraft)||drafts[0];

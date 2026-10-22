@@ -1,5 +1,8 @@
  async function draw(root,id,engine,valid,options={}) {
+  const sequence=++drawSequence,current=valid;
+  valid=()=>sequence===drawSequence&&current();
   const source=options.source||'';
+  composeHome=options.projects?.find(p=>p.current)?.id||composeHome;
   const entering=!root.querySelector('.design-layout');
   const picked=pickedChat;pickedChat=false;
   let list,detail,config;

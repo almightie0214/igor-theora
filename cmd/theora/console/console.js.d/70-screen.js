@@ -87,7 +87,7 @@ async function screenBase(message) {
    const results=await Promise.allSettled([get('/api/projects'),get('/api/quotas')]),failed=results.find(result=>result.status==='rejected');
    if(failed)throw failed.reason;
    const [list,limits]=results.map(result=>result.value);
-   projectData(list);state.quotas=limits;quotas();
+   projectData(list);state.quotas=limits;quotas();syncPolling();
    await view(state.serial,true);
   }catch(error){state.baseDrawn=false;if(error.cancelled && !document.hidden)await screenBase({sources:[]});else throw error;}
  }
