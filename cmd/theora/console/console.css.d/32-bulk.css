@@ -1,4 +1,3 @@
-/* Bulk controls wrap without changing stored Task column widths. */
 #project-operations{display:flex;gap:4px;align-items:center;flex-wrap:nowrap;min-width:0}
 #project-filter,#search,#filters .segments,#filters .btn,#filters button{min-height:28px;border-radius:6px}
 #filters .segments button{min-height:24px}

@@ -26,8 +26,7 @@
   if(sameChat){reading=position;applyReading();}else watchReading(root,position);
   mountStream(root);
   paintPanels();
-  // Now that the body is displayed, restore the position it kept instead of
-  // measuring the hidden pane (§3.1, 원칙 11).
+  // The body is displayed, so restore the position it kept instead of measuring the hidden pane (§20.9, UI/UX 원칙 11).
   applyReading();
   for(const button of root.querySelectorAll('[data-draft-tab]'))button.onclick=()=>{tab=button.dataset.draftTab;reload();};
   for(const button of root.querySelectorAll('[data-draft-id]'))button.onclick=()=>{selectedDraft=button.dataset.draftId;reload().catch(fail);};
@@ -46,13 +45,11 @@
   };
   markRead(id,valid);
  }
- // Reading is stored only for turns this draw showed in a visible tab of the
- // current chat. A draw also happens in a hidden tab and for a chat the person
- // already left, so both are checked here and not by skipping the draw.
+ // Reading is stored only for turns this draw showed in a visible tab of the current chat, including a draw that started hidden or after the person left.
  const readMarks=new Set();
  function markRead(id,valid) {
   const chat=data?.chat;
-  // The body must be the pane in view: a list or draft covering it showed nothing (§3.1).
+  // The body must be the pane in view: a list or draft covering it showed nothing (§20.9).
   if(!chat||chat.id!==id||chatID!==id||document.hidden||!valid()||!bodyShown())return;
   const turns=(data.turns||[]).filter(t=>t.unread===true).map(t=>t.id);
   if(!turns.length)return;

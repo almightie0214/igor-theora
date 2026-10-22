@@ -132,7 +132,6 @@ function bindHalt() {
  button.addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();if(!event.repeat)beginHalt(button);}});
  for(const name of ['pointerup','pointerleave','pointercancel','keyup','blur'])button.addEventListener(name,cancelHalt);
 }
-// The engine menu's writes; a UI restart or stop ends the console it is in.
 for(const name of ['engine-start','engine-stop'])posted(name,{engine:true, send:()=>post('/engine/'+name.slice(7),{})});
 for(const name of ['run-start','run-stop','run-halt','run-until'])
  posted(name,{engine:true, send:button=>post('/run/control',{action:name.slice(4),target:button.dataset.target||''})});

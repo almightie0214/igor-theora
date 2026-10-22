@@ -38,25 +38,20 @@ document.addEventListener('keydown',event=>{
  event.preventDefault();state.settingsNav=false;paintSettingsNav();
  document.querySelector('[data-settings-nav]')?.focus({preventScroll:true});
 });
-// An explicit-save form's unsaved edit is what the person changed since it was drawn: a folder row they
-// removed, a name they typed. A settings reply replacing that body would resurrect the old value, so the
-// reply is compared with the live form and withheld while they differ (§18.9). Auto-saved kinds keep
-// their own drafts and are not compared here; a control the reply would draw identically is not an edit.
+// A reply that replaced an explicit-save form would resurrect a removed folder or a typed name, so it is withheld while the live form differs (§18.9).
+// Auto-saved kinds keep their own drafts and are not compared here.
 const settingsFormField='#assistant-name,#assistant-threshold,#assistant-folders [data-assistant-folder],#assistant-folder-new,#assistant-rule-kind,#assistant-rule-outside,#assistant-rule-action,#assistant-rule-target,#assistant-rule-tool,#mcp-name,#mcp-command,#mcp-url,#mcp-token,#telegram-token,#judge-key-input';
 // The rule server's options arrive after the form is drawn, so only the person's own fields are read.
 function settingsFormValues(root) {
  const out=[];
  for(const node of root.querySelectorAll(settingsFormField)){
-  // A range records the chosen step in its data, not in the input's position default (§5.9).
+  // A range records the chosen step in its data, not in the input's position default.
   out.push(node.tagName==='INPUT' && (node.getAttribute('type')||'').toLowerCase()==='range'?String(node.dataset.current??''):String(node.value??''));
  }
- // The mode radios carry their choice in `checked`.
  for(const node of root.querySelectorAll('#assistant-mode input'))out.push(node.checked?'1':'');
  return out;
 }
-// The baseline is what the currently shown body was drawn with, so a reply whose own value differs is not
-// treated as an edit while a person's change is (§18.9). Another redraw of the tab makes that body its own
-// baseline, because a freshly drawn form holds no edit yet.
+// The baseline is the body last drawn, so a reply is withheld only for a person's change, and redrawing the tab starts a new baseline (§18.9).
 function settingsFormDirty(tab) {
  const live=document.querySelector('#content .settings-body');
  if(!live || live.dataset.settingsTab!==tab)return false;
@@ -94,7 +89,6 @@ function paintSettings(data,force=false) {
  loadCache();
  loadMCP();
 }
-// A freshly drawn roles table binds each step slider in place.
 function bindRoleRows() {
  for(const row of document.querySelectorAll('tr[data-role-row]'))roleEffort(row);
  roleOrderHint();
@@ -109,8 +103,7 @@ async function loadBudget() {
  }catch(error){if(card===document.querySelector('.budget-card'))fail(error);}
 }
 // The cache table reads the store only when the tab opens or the period changes.
-// Each read owns a generation: a late reply, success or failure, applies only
-// while it is still the newest read for the current period.
+// A late reply applies only while it is still the newest read for the current period.
 async function loadCache() {
  if(route!=='/settings/execution')return;
  if(!document.querySelector('[data-cache-report]'))return;

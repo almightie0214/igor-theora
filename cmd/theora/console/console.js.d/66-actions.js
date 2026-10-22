@@ -1,5 +1,4 @@
-// A click reads the registered table: names a feature registered run its handler, and a
-// button whose name is not registered does nothing rather than reaching the server.
+// A button whose name is not registered does nothing rather than reaching the server.
 async function writeAction(button) {
  const def=actions.get(button.dataset.action);
  if(!def)return;
@@ -11,8 +10,7 @@ async function writeAction(button) {
  if(def.login && state.loginPending){if(!$('toasts').querySelector('[data-toast-key="login"]'))toast('로그인이 진행 중이다','info');return;}
  return commitWrite(button, def);
 }
-// One write's shared steps: the busy mark, the wait an engine command opens, the popup a
-// provider login needs, and the refresh its answer asks for. A feature registers only its send.
+// A feature registers only its send; the busy mark, engine wait, login popup and refresh are shared.
 async function commitWrite(button, def) {
  if(state.writeBusy)return;
  state.writeBusy=true;button.disabled=true;
@@ -48,5 +46,4 @@ async function commitWrite(button, def) {
   if(goalAction){state.goalPending=null;if(screen==='compare')paintCompare();if(screen==='tasks' && state.boardView==='goals')goalBoard();}
  }
 }
-// A feature's send is reachable by name for the same reason the table is: one lookup.
 function sendAction(name, button) {return actions.get(name)?.send?.(button);}

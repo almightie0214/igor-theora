@@ -39,9 +39,7 @@ function mdVisual(code) {
  return `<iframe class="md-visual" sandbox="allow-scripts" src="/visual#${encodeURIComponent(head+raw)}" title="그림"></iframe>`;
 }
 const mdCells = line => line.trim().replace(/^\||(?<!\\)\|$/g,'').split(/(?<!\\)\|/).map(cell=>cell.trim().replace(/\\\|/g,'|'));
-// A Markdown table owns no fixed columns, so each ordinal is a column of this text's own
-// configuration. The escaped cell text keys the column and names it for assistive tech, while
-// the existing inline conversion supplies what the head shows.
+// A Markdown table has no fixed columns, so the escaped head text keys the column and names it; inline conversion is only what the head shows.
 function mdTable(head,rows) {
  const cols=head.map((_,n)=>String(n));
  const columns=Object.fromEntries(head.map((cell,n)=>[String(n),{label:cell,head:mdInline(cell),min:64,width:64}]));

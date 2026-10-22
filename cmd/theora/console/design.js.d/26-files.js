@@ -9,8 +9,7 @@
   if(data?.chat.pending_choice)return;
   if(sending)return;
   const e=editor,key=e.composeKey??(chatID||0),editing=e.editing;e.change++;
-  // Keep only in-flight attachment drafts here. Navigation may replace the
-  // editor, but not the draft to which this selection belongs.
+  // Navigation may replace the editor, but not the in-flight draft this selection belongs to.
   let draft=pendingFiles.get(key);
   if(!draft){draft={key,text:e.input.value,files,jobs:0};if(!editing)pendingFiles.set(key,draft);}
   draft.jobs++;

@@ -59,8 +59,7 @@ function roleCapabilityChanged(name,before,now) {
  const find=(saved,provider,model)=>(saved?.[provider]||[]).find(m=>m.id===model);
  return roleArray(name).some(({provider,model})=>JSON.stringify(find(before,provider,model))!==JSON.stringify(find(now,provider,model)));
 }
-// A models save redraws the role rows whose stored window or strengths it changed; a drag in flight
-// keeps its rows and draws them after its drop (§18.9).
+// A models save redraws only the role rows whose stored window or strengths changed; a drag in flight draws after its drop (§18.9).
 function paintRoleCapabilities(before,now) {
  if(state.dragging){state.rolesPaint=true;return;}
  for(const name of V.roleTableOrder)if(roleCapabilityChanged(name,before,now))paintRole(name);
@@ -93,14 +92,14 @@ function closeMenus(except=null) {
   if(menu.matches?.(':popover-open'))menu.hidePopover();
  }
 }
-// A role's model list opens in the top layer, so the table's scroll box cannot clip it (§5.10, §18.9).
+// A role's model list opens in the top layer, so the table's scroll box cannot clip it (UI 표준 §5.10, §18.9).
 function openMenu(button,focus=true) {
  const menu=button.nextElementSibling;
  closeMenus(menu);
  menu.hidden=false;button.setAttribute('aria-expanded','true');
  if(menu.showPopover && !menu.matches(':popover-open'))menu.showPopover();
  const rect=button.getBoundingClientRect(), width=window.innerWidth||1024, height=window.innerHeight||768;
- // A top-layer menu is placed by the viewport; an in-flow menu keeps its own anchor (§5.10).
+ // A top-layer menu is placed by the viewport; an in-flow menu keeps its own anchor.
  if(menu.matches('.role-menu') && Number.isFinite(rect.left)){menu.style.left=Math.max(8,Math.min(rect.left,width-280))+'px';menu.style.top=Math.min(rect.bottom+4,Math.max(8,height-360))+'px';}
  if(focus)(menu.querySelector('[aria-selected=true]')||menuItems(menu)[0])?.focus();
 }
@@ -132,7 +131,6 @@ function returnFocus(opener) {
 function roleBadges() {
  for(const row of document.querySelectorAll('tr[data-role-row]'))row.querySelector('.entry-state').innerHTML=V.roleEntryBadge(state.quotas,selectedModel(row).provider);
 }
-// 모델 추가·지우기·위로/아래로 and 끄기 all change the role's array and draw from it (§18.9).
 function editRole(action,button) {
  if(state.dragging)return;
  closeMenus();
@@ -162,7 +160,6 @@ function entryFast(entry,c,changed=false) {
  button.setAttribute('aria-pressed',String(!!fast&&entry.dataset.tier===fast.id));
  button.title=fast?'Fast: 추가 사용량이 생길 수 있습니다.':'';
 }
-// The steps are drawn by the view; this binds their live track and saves the picked level (§5.9).
 function roleEffort(row) {
  const range=row.querySelector('[name=effort]');
  if(!range)return;
@@ -202,6 +199,5 @@ function syncRoleCards(before=null,saved='') {
  }
  roleBadges();
 }
-// Every role control changes that role's array; its own name is the registered action.
 for(const name of ['role-add','role-delete','role-up','role-down'])onAction(name, button=>editRole(name,button));
 

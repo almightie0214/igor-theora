@@ -1,8 +1,6 @@
-// cacheReasons are the break reasons in the API's row-count order (§18.9).
+// Break reasons stay in the API's row-count order (§18.9).
 export const cacheReasons=[['prefix','앞부분 변경'],['target','모델·계정 변경'],['gap_5_60','간격 5–60분'],['gap_60','간격 60분 이상'],['unknown','원인 불명']];
-// cacheReport lists each recorded row key with its break reasons (§18.9).
-// The collection start is reported even without rows in the chosen period, so an
-// empty period is distinguishable from no records at all.
+// The collection start is reported even with no rows in the period, so an empty period is distinct from no records at all (§18.9).
 export function cacheReport(report) {
  if(report===null)return '<p role="status">불러오는 중…</p>';
  if(report?.error)return `<p class="error-text" role="alert">${esc(report.error)}</p>`;
@@ -17,7 +15,6 @@ export function cacheReport(report) {
  return `${table}<small>집계 시작 ${report.since?timeTag(report.since):'—'} · Claude 1시간 행의 ‘5–60분 간격 적중’은 5분이었다면 만료됐을 응답이고, Claude 5분 행의 ‘간격 5–60분’ 끊김은 1시간이었다면 만료 전이었을 응답입니다.</small>`;
 }
 const cacheTTLName=ttl=>ttl==='5m'?'5분':ttl==='1h'?'1시간':ttl;
-// cacheCard chooses the Claude cache time and shows the periods' continuity table.
 export function cacheCard(cache,days='7',report=null) {
  const ttl=cache?.claude_ttl||'1h';
  const radio=(value,label)=>`<label><input type="radio" name="cache-ttl" value="${value}" data-cache ${ttl===value?'checked':''}>${label}</label>`;

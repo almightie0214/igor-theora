@@ -102,7 +102,6 @@ async function submitCompare(form) {
  }catch(error){if(form.dialog.open)$('compare-error').textContent=error.message;else fail(error);}
  finally{if(form.busy)state.writeBusy=false;form.busy=false;fields.disabled=false;button.disabled=false;}
 }
-// The compare dialog's controls; its submit is the form's own handler.
 for(const name of ['compare-new','compare-cancel','compare-more','compare-arm-add','compare-arm-delete'])
  onAction(name, button=>compareAction(name,button));
 

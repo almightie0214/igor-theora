@@ -50,8 +50,7 @@
   if(kind==='terminal') {
    if(value.chat?.id!==s.chat||!value.turns?.some(t=>t.id===s.turn))return;
    s.done=true;s.source.close();
-   // The read-only terminal omits delivery and chat input/usage state. Keep
-   // the last full detail until GET succeeds; it alone can replace that state.
+   // The read-only terminal omits delivery and input state, so keep the last full detail until GET succeeds.
    changeReading(()=>{s.node.querySelector('.design-stream-items').replaceChildren();s.jump.remove();});
    streamStatus(s,'응답 종료 · 저장 상태 확인 중');
    Promise.resolve(reload()).catch(error=>{

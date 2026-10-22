@@ -8,10 +8,7 @@
 .provider-table[data-table="accounts"]{min-width:880px}
 .provider-table th{height:32px}
 .provider-table td{padding:10px}
-/* The band is the board's group cell: tr.group gives its 32 height, --bg-group face, 600 name and count
-   (§5.2). The account table's own 10 cell padding has to stay off it — a border-box height of 32 cannot
-   hold it — so the cell keeps the global 12 padding the board's group cells use. The dot takes the
-   board's flex gap as its own margin, because this cell is a plain text line. */
+/* A 32 border-box group cell cannot hold the account table's 10 padding, so this cell keeps the board's 12 and the dot's gap is its own margin (UI 표준 §5.2). */
 .provider-table .provider-group>td{padding:0 12px}
 .provider-group>td>.dot{margin-right:6px;vertical-align:middle}
 .provider-table small:not(.save-status),.goal-table small{display:block}

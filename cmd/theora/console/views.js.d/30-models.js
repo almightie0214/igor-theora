@@ -8,7 +8,7 @@ export function roleEntryBadge(accounts,provider,now=Date.now()) {
  }
  return '';
 }
-// Optional roles: an empty list turns them off (DESIGN 17.35-4).
+// An empty list turns an optional role off (§18.9).
 export const offRoles=['curator','retro'];
 export function configuredModels(roles) {
  return new Set(Object.values(roles).flat().map(r=>r.provider+':'+r.model));
@@ -25,14 +25,12 @@ export function modelMenu(name,value,models,shown=[],configured=new Set(),index=
  const move=(label,step,off)=>`<button type="button" role="option" class="menu-item" data-move="${step}" ${off?'disabled':''}>${label}</button>`;
  return (offRoles.includes(name)?option('','끄기'):'')+groups+`<div class="menu-actions" role="group" aria-label="순서">${move('위로','up',index===0)}${move('아래로','down',index===count-1)}${count>1?'<button type="button" role="option" class="menu-item menu-danger" data-move="delete">삭제</button>':''}</div>`;
 }
-// The roles whose saved array names this model, in role order: the row's `쓰는 역할` cell, and the
-// reason a picked model cannot be unpicked (§18.9).
+// A picked model cannot be unpicked while a role's saved array still names it (§18.9).
 const roleOrder=['implementer','reviewer','maestro','briefer','curator','retro'];
 export function modelUsers(roles,key) {
  return roleOrder.map(name=>[name,(roles[name]||[]).filter(r=>r.provider && r.provider+':'+r.model===key).length]).filter(([,count])=>count).map(([name,count])=>roleName(name)+' '+count).join(' · ');
 }
-// A model's abilities come from this lookup first, then a typed value, then the saved one (§18.9).
-// given says whether this lookup answered, so a failed or window-less provider leaves the parts to a person.
+// Abilities come from this lookup, then a typed value, then the saved one; a lookup that did not answer leaves the parts to a person (§18.9).
 function modelAbilities(provider,m,status,saved,windowEdits,effortEdits) {
  const key=provider+':'+m.id, stored=(saved[provider]||[]).find(s=>s.id===m.id)||{};
  const given=!m.capability_lookup_failed && status?.ok!==false;
@@ -61,8 +59,6 @@ function modelRow(a,m,state) {
  const users=modelUsers(state.roles,a.key), fast=fastTier({service_tiers:a.tier});
  return `<tr data-model="${esc(m.id)}" data-key="${esc(a.key)}" data-used="${state.checked}"><td data-col="shown"><label class="model-check" title="${state.used?'역할에 설정됨':''}"><input type="checkbox" data-shown="${esc(a.key)}" ${state.checked?'checked':''} ${state.used?'disabled':''}><span class="menu-check" aria-hidden="true"></span></label></td><td data-col="model"><strong title="${esc(m.id)}">${esc(m.id)}</strong>${state.isNew?'<span class="badge">새 모델</span>':''}${state.used?'<small>사용 중</small>':''}</td>${modelWindowCell(a,state.checked&&a.providerWindow===0)}${modelEffortsCell(a,state.checked&&!a.providerEfforts)}<td data-col="fast">${fast?icons.zap:''}</td><td data-col="roles" data-sort-value="${esc(users)}">${esc(users)||'—'}</td></tr>`;
 }
-// 사용 모델 표: provider마다 tbody 하나와 그 첫 행의 그룹 머리, 모델마다 한 행 (§18.9).
-// A group head carries the provider name, the pick count and the list note left of it.
 export function shownModelsCard(models,shown,roles,windowEdits={},effortEdits={},saved={},newModels=new Set(),busy=false,view={}) {
  const usedOnly=view.usedOnly!==false, filtered=String(view.search||'');
  const groups=providerIDs().map(provider=>{

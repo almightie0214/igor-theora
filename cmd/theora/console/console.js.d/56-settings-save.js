@@ -95,8 +95,7 @@ async function sendSettings() {
     for(const [key,value] of state.windowEdits)if(payload.shown.includes(key)&&payload.capabilities[key]?.context_tokens===value)state.windowEdits.delete(key);
     for(const [key,value] of state.effortEdits)if(payload.shown.includes(key)&&JSON.stringify(payload.capabilities[key]?.reasoning_efforts)===JSON.stringify(value))state.effortEdits.delete(key);
     state.settings.models_shown=(state.saveDrafts.get('models')||payload).shown;
-    // A role row shows these stored abilities, so the roles whose values changed are drawn again from
-    // the accepted ones; an untouched role keeps its rows, focus and open menu (§18.9).
+    // A role row shows these stored abilities, so only a role whose values changed is drawn again; an untouched role keeps its rows, focus and open menu (§18.9).
     paintRoleCapabilities(beforeSaved,state.settings.savedModels);
     paintShownModels();
    }
@@ -147,8 +146,7 @@ function paintSaveMarks() {
   const label=saving?'저장 중':'';
   node.setAttribute('aria-label',label);node.title=label;
   const retry=()=>V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`);
-  // A role has one mark in its head; a failure sits in the row the server named, and only while
-  // the role's array is still the one that save carried. Otherwise the head's mark carries it (§18.9).
+  // A failure sits in the named row only while the role's array is still the one that save carried; otherwise the head's mark carries it (§18.9).
   if(kind.startsWith('role:')){
    const named=phase==='error'?mark.row:null, head=phase==='error'&&!Number.isInteger(named);
    if(head)node.innerHTML=V.esc(error)+retry();
@@ -168,8 +166,7 @@ function paintSaveMarks() {
 }
 function settingsError(kind,message) {
  const match=String(message).match(/roles\.(\w+)\[(\d+)\]/);
- // The server's index names an entry of the array that was sent; it names a row of this screen only
- // while the role's array is still that one, else only the role's save mark carries it (§18.9).
+ // The server's index names a row only while the role's array is still the one that was sent; otherwise only the save mark carries it (§18.9).
  const sent=match&&state.saveMarks.get(kind)?.sent;
  const same=match&&Array.isArray(sent)&&JSON.stringify(sent)===JSON.stringify(roleArray(match[1]));
  saveMark(kind,'error',message||'저장하지 못했습니다. 다시 시도하세요.',same?Number(match[2]):null);

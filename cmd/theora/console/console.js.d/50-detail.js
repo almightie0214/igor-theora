@@ -110,8 +110,7 @@ async function openTask(key,changeURL=true,opener=null) {
  saveDraft();
  // The first detail of a list starts a history entry; its target swaps reuse that entry.
  if(!state.selected)detailHome=addressKey;
- // A graph shows one Task in several display Goals; the return keeps the one that opened the detail,
- // so a swapped target takes over as the opener while the entry's home stays.
+ // A graph shows one Task in several display Goals, so the return keeps the node that opened the detail (§18.4).
  if(opener || !state.selected){
   const node=opener||document.activeElement?.closest?.('[data-task]');
   detailOpener=node||null;detailGoal=node?.closest?.('[data-graph-goal]')?.dataset.graphGoal||'';
@@ -159,7 +158,6 @@ async function refreshTask(snapshotSerial) {
  if(data.innerHTML!==html){const open=data.querySelector('details')?.open;data.innerHTML=html;data.querySelector('details').open=open;}
 }
 
-// The compose row answers, instructs, retries and approves a task's budget.
 for(const name of ['answer','tell','retry'])
  posted(name,{send:button=>{
   const source=button.dataset.source||(button.dataset.retryRef?'':state.source);

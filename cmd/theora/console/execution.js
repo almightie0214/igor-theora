@@ -72,8 +72,7 @@ export function create({paint}) {
   pending.set(k,entry);errors.delete(k);paint();
   return await dispatch(t,action,entry);
  }
- // A confirmed list reserves all fixed keys before the first send, so neither an
- // individual click nor another group sends a target this request has not reached.
+ // A confirmed list reserves all fixed keys before the first send, so another click cannot send a target this request has not reached.
  async function commandGroup(targets,action,latest) {
   const fixed=targets.map(t=>({project:t.project,goal:t.goal||'',id:t.id,seq:t.seq||0}))
    .sort((a,b)=>a.project.localeCompare(b.project)||a.seq-b.seq||a.goal.localeCompare(b.goal)||a.id.localeCompare(b.id));

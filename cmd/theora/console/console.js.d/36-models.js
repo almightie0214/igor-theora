@@ -32,7 +32,7 @@ function paintShownModels() {
  const next=$('models-card'), target=selector?next.querySelector(selector):null;
  state.modelsFocus=target&&target.disabled?selector:'';
  if(target&&!target.disabled)target.focus({preventScroll:true});
- // A repaint keeps the whole caret, not only the text: someone editing mid-word resumes there (§5.7).
+ // A repaint keeps the whole caret, not only the text: someone editing mid-word resumes there (§18.9).
  const nextSearch=next.querySelector('[data-models-search]');
  if(caret&&nextSearch)nextSearch.setSelectionRange(caret[0],caret[1],caret[2]);
 }
@@ -66,8 +66,7 @@ function fillModelChoices() {
  // A redrawn menu loses the disabled moves a sorted table draws (§18.9).
  roleOrderHint();
 }
-// The edit panel is a top-layer popover over the models table: only the parts the provider did not give,
-// with 측정 filling them like a person's own typing (§18.9).
+// The edit panel is a top-layer popover for the parts the provider did not give, and 측정 fills them like a person's own typing (§18.9).
 function modelParts(key) {
  const colon=key.indexOf(':'),provider=key.slice(0,colon),id=key.slice(colon+1);
  const live=state.settings.models[provider]?.find(m=>m.id===id),status=state.settings.models.status?.[provider];
@@ -87,7 +86,7 @@ function modelValues(key) {
 function paintModelPanel() {
  const edit=state.editPanel;
  if(!edit)return;
- // The panel keeps what a person is on: a repaint must not take the caret out of a half-typed number (§5.7).
+ // A repaint must not take the caret out of a half-typed number (§18.9).
  const focus=edit.root.contains?.(document.activeElement)?document.activeElement:null;
  const mark=!focus?'':focus.dataset.window?'[data-window]':focus.dataset.level?`[data-level="${CSS.escape(focus.dataset.level)}"]`:focus.dataset.action?`[data-action="${CSS.escape(focus.dataset.action)}"]${focus.dataset.part?`[data-part="${CSS.escape(focus.dataset.part)}"]`:''}`:'';
  const number=focus?.tagName?.toLowerCase()==='input' && focus.type==='number';
@@ -138,8 +137,7 @@ async function measureModel(part) {
   if(state.editPanel!==edit)return;
   if(result.status!==200)throw new Error(result.error||result.message||String(result.status));
   let filled=false;
-  // The server reports a failed part as a zero window or an empty list beside its own error, so only a
-  // part without an error becomes an edit; a failed one stays a person's to type.
+  // A failed measure comes back as a zero window or an empty list beside its error, so only a part without an error becomes an edit.
   if(measureWindow && !result.window_error && typeof result.context_tokens==='number' && result.context_tokens>0){state.windowEdits.set(edit.key,result.context_tokens);filled=true;}
   if(measureEfforts && !result.efforts_error && Array.isArray(result.reasoning_efforts)){state.effortEdits.set(edit.key,[...result.reasoning_efforts]);filled=true;}
   edit.errors=[result.window_error,result.efforts_error].filter(Boolean);

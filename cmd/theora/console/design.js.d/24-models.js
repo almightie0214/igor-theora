@@ -81,8 +81,7 @@
  function paintModelList() {
   const query=$('design-model-search').value.toLowerCase(),list=$('design-model-list');
   const options=modelOptions.filter(o=>o.label.toLowerCase().includes(query));
-  // Providers are the group heads, so an option shows only its model id (UI 표준 §5.10). The index stays
-  // the filtered option order, which is the same order the providers appear in.
+  // Providers are the group heads, so an option shows only its model id (UI 표준 §5.10).
   const groups=V.providerIDs().map(provider=>{
    const rows=options.map((option,index)=>[option,index]).filter(([option])=>option.value.startsWith(provider+':'));
    if(!rows.length)return '';

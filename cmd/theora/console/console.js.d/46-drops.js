@@ -9,7 +9,7 @@ function roleDropped(d,changed,discard) {
  if(state.rolesPaint){state.rolesPaint=false;for(const name of V.roleTableOrder)paintRole(name);}
  if(state.saveQueue.size){clearTimeout(state.saveTimer);state.saveTimer=setTimeout(()=>{state.saveTimer=null;flushSettings();},500);}
 }
-// The new row order is the account priority; the server rejects anything but a permutation of the provider's keys.
+// The server rejects anything but a permutation of the provider's keys.
 // Saves run one at a time and only the latest order per provider is sent, so a quick second move cannot be overtaken.
 const accountOrders=new Map();
 let accountOrderBusy=false;

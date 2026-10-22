@@ -26,6 +26,7 @@ const panelWidths=new Map();
 function panelKey(panel) {
  return ['panelWidth',panel.id,screen,state.project||state.source||currentProject(),panel.id==='detail'?state.taskRef:(state.projectDetail||currentProject())].join(':');
 }
+// Pane fit uses the stage width, not the viewport, because the sidebar sits outside the stage.
 function panelRange() {
  const width=$('stage').getBoundingClientRect().width;
  return {width,min:Math.max(35,420/width*100),max:Math.min(75,(width-480)/width*100)};

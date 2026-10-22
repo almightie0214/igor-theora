@@ -45,8 +45,7 @@
   }
   const error=node.querySelector?.('[data-choice-error]');
   if(error)error.textContent=state.error;
-  // Folding the last answer closes every question, so the card itself names
-  // the send: picking an option never posts on its own.
+  // Folding the last answer closes every question, so the card names the send: picking an option never posts on its own.
   const send=node.querySelector?.('[data-choice-send]');
   if(send){send.disabled=!choiceDone(state)||state.typing||state.busy;send.textContent=state.busy?'답 확인 중…':state.retry?'같은 답 재확인':'선택 보내기';send.onclick=()=>answerChoice(state);}
   paintSend();

@@ -27,9 +27,7 @@ function rowActions(t,control,engine) {
  if(t.status==='blocked')return (t.execution?.selected?untilButton(t,control,engine):'')+actionButton('재시도','retry',`data-retry-ref="${esc(t.goal+'/'+t.id)}" data-source="${esc(t.project||'')}"`);
  return untilButton(t,control,engine);
 }
-// The old run-scope control belongs to one project and the console receives that
-// project's mode, target and engine only for its own project. Another project's rows
-// leave this control to the per-project engine task instead of guessing one.
+// The run-scope control belongs to one project, so another project's rows leave it to that project's engine instead of guessing.
 function untilButton(t,control,engine) {
  if(t.execution)return taskExecution(t,true);
  if(!control || taskEnded(t))return '';

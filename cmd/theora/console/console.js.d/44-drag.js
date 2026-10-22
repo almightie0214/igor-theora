@@ -1,5 +1,4 @@
-// One pointer drag for every reorderable list: the ghost follows the pointer and the list reflows under it.
-// handle starts it (skip excepted), item is what moves, list holds the items, drop gets (d,changed,discard).
+// One pointer drag serves every reorderable list: the ghost follows the pointer and the list reflows under it.
 const dragKinds=[
  {handle:'tr[data-role-row]',skip:'button,a,input,label,.model-menu,.effort-control',item:'tr[data-role-row]',list:'tbody[data-role]',drop:roleDropped},
  {handle:'.provider-table tr[data-account]',skip:'button,a,input,label',item:'tr[data-account]',list:'tbody',drop:accountDropped},

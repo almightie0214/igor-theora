@@ -13,8 +13,7 @@ const runHeadWatch=typeof ResizeObserver==='function'?new ResizeObserver(entries
  pruneRunHeads();
 }):null;
 const projectRow=id=>[...document.querySelectorAll('#content [data-project]')].find(button=>button.dataset.project===id)||null;
-// Each scroll box keeps its own identity, so a Goal that vanished while the detail was open
-// cannot hand its reading position to a surviving box.
+// Each scroll box keeps its own identity, so a vanished Goal cannot hand its reading position to a surviving box (§18.4).
 function scrollBoxKey(node,index) {
  return node.dataset?.graphScroll ? 'graph:'+node.dataset.graphScroll
   : node.querySelector?.('[data-table]')?.dataset.tableKey ? 'table:'+node.querySelector('[data-table]').dataset.tableKey
@@ -28,7 +27,6 @@ function captureListPlace(href=location.href) {
  listPlace={address:href,wrap:wrap?.scrollTop||0,
   boxes:scrollBoxes().map((node,index)=>[scrollBoxKey(node,index),node.scrollLeft||0,node.scrollTop||0])};
 }
-// The list repainted by a return gets each of its own boxes and the page offset back.
 function restoreListPlace() {
  const place=listPlace;
  if(!place || place.address!==location.href)return;

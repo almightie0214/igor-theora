@@ -90,7 +90,7 @@ function groupMember(t,status) {
  if(status==='pending')return shown==='pending';
  if(status!=='running')return false;
  if(state.runningChip && shown!==state.runningChip)return false;
- // An unreadable source stays in the list so its reason is named instead of dropped (§2.1).
+ // An unreadable source stays in the list so its reason is named instead of dropped (§18.5).
  if(t.execution_control?.contract!==1)return true;
  return !!t.execution?.active || !!t.execution?.selected;
 }
@@ -147,7 +147,6 @@ function nextGroupFold(status) {
  }
  return null;
 }
-// Focus returns to the same head button, then its fold, the next visible fold, then the table.
 function groupFocus(status) {
  const row=$('group-'+status), visible=row && !row.hidden, run=visible && row.querySelector('[data-group-action]');
  if(run && !run.hasAttribute('disabled'))return run;
@@ -177,7 +176,7 @@ async function runGroup(plan) {
  state.groupBusy.add(status);state.groupResult=null;paintGroupBoard();
  let outcome=null,text='',bad=false;
  try {
-  // Every frozen target is checked again before the first send; a changed one stops the list (design §2.2).
+  // Every frozen target is checked again before the first send; a changed one stops the list (§18.5).
   const stale=plan.targets.map(t=>[t,groupLatest(t)]).find(([,row])=>groupReason(row));
   if(stale) {bad=true;text=verb+' 요청을 보내지 않았습니다 · '+projectName(stale[0].project)+' '+V.taskLabel(stale[0],false)+': '+groupReason(stale[1]);}
   else outcome=await executionUI().commandGroup(plan.targets.map(t=>({project:t.project,goal:t.goal||'',id:t.id,seq:t.seq||0})),action,groupLatest);

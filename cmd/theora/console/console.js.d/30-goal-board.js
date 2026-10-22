@@ -1,11 +1,9 @@
-// Only the console's own project has its run-scope control in the screen data; another
-// project's rows carry no old-scope control, so their actions cannot target the wrong one.
+// Only the console's own project carries the run-scope control, so another project's rows cannot target it.
 Object.assign(state,{goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',graphSerial:0});
 const ownScope=project=>project===currentProject()?state.snapshot.control:null;
 function boardRowsControl(t) {return ownScope(t.project);}
 function boardEngine() {return state.snapshot.engine.state;}
-// A board spanning every project names each row's project, so two identical Goal/Task
-// numbers stay distinguishable before their actions are used.
+// A board spanning every project names each row's project, so identical Goal/Task numbers stay distinguishable.
 function rowProject(t) {return state.project?'':t.project_name||t.project||'';}
 function rowLabel(t) {return [rowProject(t),V.taskLabel(t),V.statusName(V.taskStatus(t))].filter(Boolean).join(' · ');}
 function goalBoard() {

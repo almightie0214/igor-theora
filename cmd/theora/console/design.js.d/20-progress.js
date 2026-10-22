@@ -57,8 +57,7 @@
  async function confirmInput(p,events) {
   if(p.applied)return;
   for(const e of events.filter(e=>e.kind==='model_request')) {
-   // Checkpoint requests share the event kind, including failed checkpoints
-   // without a preceding compaction note. Inspect the existing request detail.
+   // Checkpoint requests share the event kind, including a failed checkpoint with no preceding compaction note.
    const body=await get('/api/log/theora-designer/designer?event='+e.seq);
    if(body.kind==='model_request'&&typeof body.text==='string'&&!body.text.split('\n\n',2)[1]?.startsWith('user:\n# 요약할 기록\n')){p.applied=true;return;}
   }

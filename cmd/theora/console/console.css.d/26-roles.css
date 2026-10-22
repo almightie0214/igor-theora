@@ -9,7 +9,7 @@
 .role-table td[data-col=model]{overflow:hidden}
 .role-table .model-pick{flex:0 1 auto;min-width:0}
 .role-table .model-name{width:auto;max-width:100%;min-width:0;flex-direction:row;align-items:baseline;gap:8px;padding:0;white-space:nowrap}
-/* The trigger hugs the name but never outgrows its cell, so a long name ellipsizes instead of pushing the row (§5.2). */
+/* The trigger hugs the name but never outgrows its cell, so a long name ellipsizes instead of pushing the row (UI 표준 §5.2). */
 .role-table .model-name strong{flex:0 1 auto;font-weight:500;font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .role-table .effort-control{max-width:none;flex-wrap:nowrap}
 .role-table .effort-control output{min-width:0}
