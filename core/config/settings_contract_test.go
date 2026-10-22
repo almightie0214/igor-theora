@@ -75,9 +75,11 @@ func checkConfigSharedSettingsAbsent(t *testing.T) {
 	}
 }
 
-// checkConfigSharedSettingsErrors checks both files are validated: a missing or
-// broken shared file and a non-absolute key are configuration errors, and no
-// unresolved spelling becomes a directory a writer would join.
+// checkConfigSharedSettingsErrors checks both files are validated: a missing,
+// empty, null or broken shared file and a non-absolute key are configuration
+// errors, and no unresolved spelling becomes a directory a writer would join.
+// A named shared source is never read as absence, so an empty file cannot fall
+// back to the own file's values or the defaults (§11.1).
 func checkConfigSharedSettingsErrors(t *testing.T) {
 	own := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
 	for _, tc := range []struct {
@@ -103,11 +105,30 @@ func checkConfigSharedSettingsErrors(t *testing.T) {
 			}
 		})
 	}
-	broken := t.TempDir()
-	writeSettingsFile(t, filepath.Join(broken, "theora.json"), `{broken`)
-	writeSettingsJSON(t, own, map[string]any{"project": map[string]string{"branch": "main", "settings": broken}})
-	if _, err := Load(own); err == nil {
-		t.Fatal("accepted a broken shared file")
+	for _, tc := range []struct{ name, content string }{
+		{"broken shared file", `{broken`},
+		// A named but empty or null source is refused, not read as absent:
+		// the own file's values must not silently become the defaults.
+		{"empty shared file", ""},
+		{"whitespace shared file", "\n\t\n"},
+		{"null shared file", "null"},
+		{"array shared file", "[]"},
+		{"scalar shared file", "7"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			shared := t.TempDir()
+			writeSettingsFile(t, filepath.Join(shared, "theora.json"), tc.content)
+			writeSettingsJSON(t, own, map[string]any{
+				"project": map[string]string{"branch": "main", "settings": shared},
+				// The own file's other keys are dropped, so a fallback to them or
+				// to the defaults would report a configuration nobody wrote.
+				"limits": map[string]int{"max_attempts": 99},
+			})
+			cfg, err := Load(own)
+			if err == nil {
+				t.Fatalf("accepted a %s: %+v", tc.name, cfg)
+			}
+		})
 	}
 }
 

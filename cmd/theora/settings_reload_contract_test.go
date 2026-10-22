@@ -106,6 +106,10 @@ func caseSettingsReloadSharedFile(t *testing.T) {
 		{"unchanged", `{"limits":{"max_attempts":9}}`, -1},
 		{"broken shared file", `{broken`, 0},
 		{"rejected again", `{broken`, -1},
+		// A named but empty or null shared file is a refused version, not an
+		// absent one: the last good limits must stay.
+		{"empty shared file", "", 0},
+		{"null shared file", "null", 0},
 		{"shared change after a rejection", `{"limits":{"max_attempts":3}}`, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

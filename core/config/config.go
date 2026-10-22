@@ -154,9 +154,10 @@ func Load(path string) (Config, error) {
 }
 
 // Sources reads one settings version: the own file's bytes and the shared
-// file's bytes when the own file names a settings directory. A caller that
-// judges a change hashes these bytes and hands them to ParseWith, so one
-// version is read and verified once (§4).
+// file's bytes when the own file names a settings directory. The shared bytes
+// are nil only when no shared source is named, so a named but empty source is
+// not mistaken for absence. A caller that judges a change hashes these bytes
+// and hands them to ParseWith, so one version is read and verified once (§4).
 func Sources(path string) (own, shared []byte, err error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -174,7 +175,9 @@ func Sources(path string) (own, shared []byte, err error) {
 }
 
 // sharedBytes reads the shared settings file the own bytes name, or nil when
-// they name none, a relative one, or the own directory.
+// they name none, a relative one, or the own directory. The file's bytes are
+// returned as they are — even when empty — so the merge can refuse them as a
+// settings error instead of reading absence (§11.1).
 func sharedBytes(ownPath string, own []byte) ([]byte, error) {
 	dir, err := settingsTarget(own)
 	if err != nil || !filepath.IsAbs(dir) {
@@ -224,10 +227,16 @@ func settingsTarget(data []byte) (string, error) {
 // ParseWith interprets one settings version from the two files that supply it:
 // own supplies the project block, and shared every other key. Own keys outside
 // project are dropped as unknown, because a project that shares settings reads
-// them from the shared file only. Without shared bytes it is Parse.
+// them from the shared file only. A nil shared source means the own file names
+// none, which is Parse; a named source is validated as its own configuration
+// before the merge, so an empty or null shared file is a settings error rather
+// than a fallback to the defaults (§11.1).
 func ParseWith(path string, own, shared []byte) (Config, error) {
-	if len(shared) == 0 {
+	if shared == nil {
 		return Parse(path, own)
+	}
+	if err := settingsObject(shared); err != nil {
+		return Config{}, fmt.Errorf("decode shared settings: %w", err)
 	}
 	ownData, dropped, err := knownJSON(own, reflect.TypeOf(struct{ Project Project }{}), "")
 	if err != nil {
@@ -235,13 +244,22 @@ func ParseWith(path string, own, shared []byte) (Config, error) {
 	}
 	sharedData, unknown, err := knownJSON(shared, reflect.TypeOf(Config{}), "")
 	if err != nil {
-		return Config{}, fmt.Errorf("decode config JSON: %w", err)
+		return Config{}, fmt.Errorf("decode shared settings: %w", err)
 	}
 	merged, err := mergeSettings(ownData, sharedData)
 	if err != nil {
-		return Config{}, fmt.Errorf("decode config JSON: %w", err)
+		return Config{}, fmt.Errorf("decode shared settings: %w", err)
 	}
 	return parseKnown(path, merged, append(dropped, unknown...))
+}
+
+// settingsObject refuses a named shared source that is not exactly one JSON
+// object: an empty file and null are settings errors, not a missing source.
+func settingsObject(data []byte) error {
+	if raw := bytes.TrimSpace(data); len(raw) == 0 || raw[0] != '{' {
+		return fmt.Errorf("shared settings must contain exactly one JSON object")
+	}
+	return nil
 }
 
 // mergeSettings joins the shared keys with the own project block; a shared

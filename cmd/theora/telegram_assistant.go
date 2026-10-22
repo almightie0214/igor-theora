@@ -98,7 +98,7 @@ func (b *telegramBot) assistantReply(ctx context.Context, s *store.Store, m *tel
 	b.signals.publish(1)
 	if decision == "always" {
 		r := ask.Rule
-		err = config.AddAssistantRule(projectConfigPath(b.project), config.AssistantRule{Kind: r.Kind, Target: r.Target, Outside: r.Outside, Action: r.Action})
+		err = config.AddAssistantRule(settingsPath(b.project), config.AssistantRule{Kind: r.Kind, Target: r.Target, Outside: r.Outside, Action: r.Action})
 		if err != nil {
 			return "허용했지만 규칙 저장 실패", true
 		}

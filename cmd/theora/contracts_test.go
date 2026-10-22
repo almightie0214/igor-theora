@@ -218,6 +218,36 @@ func TestConsoleScreen(t *testing.T) {
 	t.Run("ScreenRowsOnlyChanged", caseScreenRowsOnlyChanged)
 	t.Run("ScreenBaseFirst", caseScreenBaseFirst)
 	t.Run("ScreenRemovedKeys", caseScreenRemovedKeys)
+	t.Run("ScreenSharedProviderAccounts", caseScreenSharedProviderAccounts)
+}
+
+// caseScreenSharedProviderAccounts checks the snapshot's provider rows read the
+// project's settings directory: a project that shares settings and holds no
+// account of its own must still show the shared provider as connected, which is
+// what the board's provider filter reads (§0.1-6, §4).
+func caseScreenSharedProviderAccounts(t *testing.T) {
+	dir, s := projectStore(t)
+	shared := t.TempDir()
+	writeTestFile(t, filepath.Join(shared, "theora.json"), `{}`)
+	writeTestFile(t, filepath.Join(shared, "codex-auth.json"), `{"access_token":"shared-token","refresh_token":"shared-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
+	writeTestFile(t, projectConfigPath(dir), sharedOwnSettings(t, shared))
+	if _, err := os.Lstat(filepath.Join(dir, ".theora", "config", "codex-auth.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the fixture wrote the project's own account", err)
+	}
+	data, err := consoleSnapshot(context.Background(), s, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connected := map[string]bool{}
+	for _, row := range data.Providers {
+		connected[row["id"].(string)] = row["connected"].(bool)
+	}
+	if !connected["codex"] {
+		t.Fatal("the shared account did not mark the provider connected", data.Providers)
+	}
+	if connected["claude"] || connected["xai"] {
+		t.Fatal("a provider with no account was marked connected", data.Providers)
+	}
 }
 
 func TestConsoleSettings(t *testing.T) {
@@ -616,6 +646,7 @@ func TestTelegramConversation(t *testing.T) {
 	t.Run("TelegramReplyAnswersTask", caseTelegramReplyAnswersTask)
 	t.Run("TelegramFreeTextCreatesBriefing", caseTelegramFreeTextCreatesBriefing)
 	t.Run("TelegramAssistantCards", caseTelegramAssistantCards)
+	t.Run("TelegramAssistantSharedSettings", caseTelegramAssistantSharedSettings)
 }
 
 func TestTelegramNotices(t *testing.T) {
@@ -675,5 +706,48 @@ func caseStreamProjection(t *testing.T) {
 	}
 	if !reflect.DeepEqual(texts, []string{"first", "second"}) || items[0].Op != "end" || cursor != items[1].Seq {
 		t.Fatal(items, cursor)
+	}
+}
+
+// caseTelegramAssistantSharedSettings checks the Telegram assistant reads and
+// writes the project's settings directory, not the project's own file: an
+// "always" reply must land where every turn's config.Load will read it (§4).
+func caseTelegramAssistantSharedSettings(t *testing.T) {
+	b, s, api := newTelegramTest(t)
+	shared := t.TempDir()
+	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"assistant":{"mode":"sandbox","rules":[],"detect_threshold":0.8}}`)
+	writeTestFile(t, projectConfigPath(b.project), sharedOwnSettings(t, shared))
+	ownBefore := readFileString(t, projectConfigPath(b.project))
+	telegramBind(t, b, s)
+	ctx, at := context.Background(), time.Now()
+	chat, _, run := assistantConsoleAsk(t, s, at)
+	if room, _, err := s.DesignChat(ctx, chat); err != nil || room.Kind != "" {
+		t.Fatal(room, err)
+	}
+	designOK(t, b.notify(ctx, s))
+	if len(api.sends) == 0 {
+		t.Fatal(api.sends)
+	}
+	card := api.sends[0]["text"].(string)
+	if !strings.Contains(card, "항상") {
+		t.Fatal(card)
+	}
+	b.accept(ctx, s, b.session, telegramUpdate{Message: &telegramMessage{ID: 10, Chat: telegramChat{ID: 42}, Text: "항상", Reply: &telegramMessage{ID: 1, Text: card}}})
+	if decision, err := s.AssistantDecision(ctx, run, 1); err != nil || decision != "always" {
+		t.Fatal(decision, err, api.sends)
+	}
+	cfg, err := config.Load(projectConfigPath(b.project))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The rule is readable through the settings directory, so the next turn uses it.
+	if cfg.Assistant == nil || len(cfg.Assistant.Rules) != 1 || cfg.Assistant.Rules[0].Target[0] != "echo" {
+		t.Fatal("the rule did not reach the shared settings", cfg.Assistant)
+	}
+	if len(cfg.Unknown) != 0 {
+		t.Fatal("the rule landed on the own file and was dropped", cfg.Unknown)
+	}
+	if readFileString(t, projectConfigPath(b.project)) != ownBefore {
+		t.Fatal("the telegram reply rewrote the project's own settings")
 	}
 }
