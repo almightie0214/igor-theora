@@ -114,6 +114,16 @@ func finishRun(ctx context.Context, tx *sql.Tx, id int64, status string, failure
 	return affected(res, err, "finish open run")
 }
 
+// AddRunUsage accounts for round refresh requests after the implement run closes.
+func (s *Store) AddRunUsage(ctx context.Context, id int64, usage Usage) error {
+	if usage.Input < 0 || usage.Output < 0 || usage.CachedInput < 0 {
+		return fmt.Errorf("run usage must not be negative")
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE runs SET input_tokens=input_tokens+?,output_tokens=output_tokens+?,cached_input_tokens=cached_input_tokens+?
+		WHERE id=? AND status IN ('succeeded','failed','interrupted')`, usage.Input, usage.Output, usage.CachedInput, id)
+	return affected(res, err, "add finished run usage")
+}
+
 func checkRunFinish(status string, failure graph.Failure, usage Usage) error {
 	if usage.Input < 0 || usage.Output < 0 || usage.CachedInput < 0 {
 		return fmt.Errorf("run usage must not be negative")

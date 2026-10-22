@@ -11,6 +11,8 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -32,6 +34,7 @@ func TestTaskAttempt(t *testing.T) {
 		{"ReviewRejectionThenPass", caseReviewRejectionThenPass},
 		{"RoundsExhaustedConsumeAttempt", caseRoundsExhaustedConsumeAttempt},
 		{"NoSubmitFailsAttempt", caseNoSubmitFailsAttempt},
+		{"RoundCache", caseRoundCache},
 	})
 }
 
@@ -816,6 +819,153 @@ func caseRefreshBudgetBoundaries(t *testing.T) {
 				t.Fatalf("refresh consumed first/compaction exclusion: tokens=%d want=%d err=%v", tokens, want, err)
 			}
 		})
+	}
+}
+
+type cacheClock struct {
+	*testClock
+	waits chan context.Context
+}
+
+func (c cacheClock) Wait(ctx context.Context, d time.Duration) error {
+	wait, cancel := c.WithTimeout(ctx, d)
+	defer cancel()
+	c.waits <- ctx
+	<-wait.Done()
+	return ctx.Err()
+}
+
+type cacheGit struct {
+	Git
+	hold func(context.Context)
+}
+
+func (g cacheGit) Capture(ctx context.Context, path string, msg gitops.Message) (string, error) {
+	g.hold(ctx)
+	return g.Git.Capture(ctx, path, msg)
+}
+
+type cacheGate struct{ hold func(context.Context) }
+
+func (g cacheGate) Run(ctx context.Context, path string, commands [][]string, opts gate.Options) (gate.Report, error) {
+	g.hold(ctx)
+	return (scriptGate{}).Run(ctx, path, commands, opts)
+}
+
+func caseRoundCache(t *testing.T) {
+	for _, mode := range []string{"capture", "gate", "review", "reject", "deadline", "skip", "failed", "codex", "cancel"} {
+		t.Run(mode, func(t *testing.T) { checkRoundCache(t, mode) })
+	}
+}
+
+func checkRoundCache(t *testing.T, mode string) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	waits, sent := make(chan context.Context, 8), make(chan codex.Request, 8)
+	f.deps.Clock = cacheClock{f.clock, waits}
+	entered, release := make(chan struct{}, 1), make(chan struct{})
+	hold := func(ctx context.Context) {
+		entered <- struct{}{}
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+	}
+	if mode == "capture" {
+		f.deps.Git = cacheGit{f.git, hold}
+	}
+	if mode == "gate" {
+		f.deps.Gate = cacheGate{hold}
+	}
+	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		if mode != "capture" && mode != "gate" && n == 0 {
+			hold(ctx)
+		}
+		if mode == "reject" && n == 0 {
+			return rejectReview(), nil
+		}
+		return passPacketReview(req), nil
+	})
+	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+		sent <- req
+		if req.Refresh {
+			if mode == "deadline" || mode == "cancel" {
+				<-ctx.Done()
+				return codex.Response{}, ctx.Err()
+			}
+			if mode == "skip" {
+				return codex.Response{}, codex.ErrRefreshSkipped
+			}
+			r := codex.Response{Status: "incomplete", Usage: codex.Usage{Input: 11, CachedInput: 7, Output: 1}, Items: []codex.Item{{Kind: "message", Text: "discard"}}}
+			if mode == "failed" {
+				r.Status = "failed"
+			}
+			return r, nil
+		}
+		r := goalFixedSubmit("fixed\n", strings.Contains(requestText(req), "# Round 2"))
+		r.Provider, r.Model, r.Effort, r.ServiceTier, r.CacheTTL = "claude", "implementer", "high", "sent-tier", "5m"
+		if mode == "codex" {
+			r.Provider = "codex"
+		}
+		return r, nil
+	})
+	f.e = New(f.deps)
+	f.tick()
+	want := awaitSignal(t, f.waitCtx, sent)
+	awaitSignal(t, f.waitCtx, entered)
+	if mode == "codex" {
+		f.clock.advance(time.Hour)
+		close(release)
+		f.done()
+		if f.provider.count("t1/implementer") != 1 {
+			t.Fatal("refreshed codex")
+		}
+		return
+	}
+	worker := awaitSignal(t, f.waitCtx, waits)
+	f.clock.advance(4*time.Minute + 30*time.Second)
+	got := awaitSignal(t, f.waitCtx, sent)
+	want.Provider, want.Model, want.Effort, want.ServiceTier, want.CacheTTL, want.Refresh, want.Fallback = "claude", "implementer", "high", "sent-tier", "5m", true, nil
+	want.Observer, want.ContextTokens, want.NeedsWindow = nil, 0, 0
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("refresh differs from sent snapshot")
+	}
+	finishCacheWait(t, f, mode, worker, waits)
+	close(release)
+	if mode == "cancel" {
+		f.waitJobs()
+	} else {
+		f.done()
+	}
+	awaitSignal(t, f.waitCtx, worker.Done())
+	f.clock.advance(time.Hour)
+	if mode != "deadline" && mode != "cancel" && mode != "skip" {
+		run := runsAt(f.runs("t1"), "implement")[0]
+		if run.Usage != (store.Usage{Input: 16, CachedInput: 9, Output: 4}) {
+			t.Fatalf("refresh usage: %+v", run)
+		}
+		events, err := f.db.Events(f.waitCtx, run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requests, err := RunRequests(events)
+		if err != nil || len(requests) != 2 || !requests[1].Refresh {
+			t.Fatalf("fixed-run requests: %+v %v", requests, err)
+		}
+	}
+}
+
+func finishCacheWait(t *testing.T, f *fixture, mode string, worker context.Context, waits <-chan context.Context) {
+	switch mode {
+	case "deadline":
+		f.clock.advance(time.Hour - cacheRefreshInterval)
+		awaitSignal(t, f.waitCtx, worker.Done())
+	case "cancel":
+		f.cancel()
+	case "skip", "failed":
+		awaitSignal(t, f.waitCtx, worker.Done())
+	default:
+		awaitSignal(t, f.waitCtx, waits)
 	}
 }
 

@@ -231,6 +231,8 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 
 `runs.model`은 `FinishRun`이 같은 run events 중 Model이 비어 있지 않은 마지막 model_response의 `<Provider>/<Model>`을 쓴다. 계정은 제외한다. compaction·fallback·interrupted 종료도 같으며 모델 미기록 응답만 있거나 응답이 없으면 빈 값이다. 실제 응답과 다를 수 있으므로 요청 모델로 채우지 않는다. 모델별 사용량은 events의 model_response·Tried·provider_tried를 `model_usage_add`가 같은 transaction에서 누적한다.
 
+`AddRunUsage(ctx, runID, usage)`는 종료된 run의 `input_tokens`·`cached_input_tokens`·`output_tokens`에 음수가 아닌 사용량을 원자적으로 더한다. 존재하지 않거나 아직 running인 run은 오류다. 호출자는 round 사이 refresh worker뿐이며, 종료된 implement run의 이후 refresh 비용도 Goal·Task 사용량과 attempt 장부에 포함하기 위한 경로다. run의 상태·결과·종료 시각은 바꾸지 않고 `FinishRun`은 종료된 run을 다시 쓰지 않는다. `model_usage`는 refresh 응답 event INSERT의 트리거로만 집계하므로 `AddRunUsage`가 중복 가산하지 않는다.
+
 `runs.cache`는 그 run의 캐시 연속성 판정을 행 키별로 누적한 JSON이다. `model_response`의 `Cache`는 `{Result,GapSeconds,TTL}`이며 판정하지 않은 응답에는 키가 없다. 행 키는 `<provider>/<TTL>`(예 `claude/1h`)이고 TTL이 없으면 `<provider>`다. `runs_cache_add` 트리거가 `Cache`가 있는 model_response INSERT와 같은 transaction에서 `{"<행 키>":{"follows":n,"<Result>":n}}`을 더하며 빈 Result는 follows만 센다. 옛 events를 다시 읽지 않는다. `CacheStats(ctx,since)`는 `started_at>=since`이고 cache가 있는 run을 행 키별로 합산하고 cache가 있는 가장 이른 `started_at`을 함께 돌려준다. events를 읽지 않는다.
 
 `runs.result`는 stage별 JSON이다.
