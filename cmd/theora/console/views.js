@@ -386,12 +386,22 @@ function taskCell(t) {
  return clipped(t.title,'full-title');
 }
 export function boardTable(order={}) {
- return tableFrame('board','board','',{...order,arrow:icons.down,filterIcon:icons.filter})+'<div id="board-empty" hidden></div>';
+ return tableFrame('board','board','',{...order,arrow:icons.down,filterIcon:icons.filter})+'<p id="board-result" role="status" hidden></p><div id="board-empty" hidden></div>';
 }
-export function groupRow(status,count,collapsed,columns,paused=0,selected='') {
+export function groupRow(status,count,collapsed,columns,paused=0,selected='',action=null) {
  const chips=status==='running' && (paused || selected)?['running','paused'].map(value=>`<button class="small-label" data-running-chip="${value}" aria-pressed="${selected===value}">${statusName(value)} ${value==='paused'?paused:count-paused}</button>`).join(''):'';
  const button=`<button data-group="${status}" aria-expanded="${!collapsed}">${chevron(collapsed)}<i class="dot ${status}"></i><strong>${statusName(status)}</strong><span class="count">${count}</span></button>`;
- return `<td colspan="${columns}">${chips?`<div class="status-group-head">${button}${chips}</div>`:button}</td>`;
+ // The group's bulk action is a sibling of the fold and the chips, never one of their children.
+ const run=action?`<button type="button" class="small-label group-run" data-action="group-execution" data-group-action="${esc(action.status)}" aria-label="${esc(action.name+(action.busy?' 요청 중…':''))}" title="${esc(action.title)}" ${action.disabled?'disabled':''} ${action.busy?'aria-busy="true"':''}>${esc(action.label)}</button>`:'';
+ return `<td colspan="${columns}">${chips||run?`<div class="status-group-head">${button}${chips}${run}</div>`:button}</td>`;
+}
+// The dialog shows the list frozen when its header button was pressed, once per project (§18.5).
+export function groupConfirm(action,groups,blocked=[]) {
+ const count=groups.reduce((total,group)=>total+group.tasks.length,0), stop=action==='stop';
+ const note=`${stop?'일시정지':'시작'}할 Task ${count}개를 확인하세요. `+(stop?'Task만 일시정지하며 엔진과 자동시작은 끄지 않습니다.':'필터 밖의 필요한 미완료 선행 Task도 함께 시작합니다.');
+ const body=groups.map(group=>`<p><strong data-user>${esc(group.name)}</strong> ${group.tasks.length}개 <span class="muted mono">${esc(group.tasks.join(', '))}</span></p>`).join('');
+ const reason=blocked.length?`<p class="error-text" role="alert">${blocked.map(item=>esc(item.name+' '+item.task+' · '+item.reason)).join('<br>')}</p>`:'';
+ return {note,body:body+reason};
 }
 export const taskEnded = t => t.status==='done' || (t.status==='blocked' && (t.blocked_reason||'').startsWith('closed: '));
 function heldRun(t,control,engine) {

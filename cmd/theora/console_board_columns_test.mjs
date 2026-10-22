@@ -314,6 +314,170 @@ const detail=document.createElement('div');detail.innerHTML=V.detailActions(rows
 assert.equal(detail.querySelector('[data-action="task-execution"]').getAttribute('data-app-label'),'일시정지');
 const goalDetail=document.createElement('div');goalDetail.innerHTML=V.goalOverview({...goals[0],execution_ui:run("bulkTarget('goal','A','g')")},'');
 assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent.includes('전체'));
+// Status heads send the frozen filter list as task commands through the existing request owner (§18.5).
+{
+ const originalRows=structuredClone(rows),originalGoals=structuredClone(goals),originalControls={A:executionControls.A,B:executionControls.B};
+ const task=(project,goal,id,seq,status,extra={})=>({...base,project,project_name:project==='A'?'Alpha':'Beta',goal,goal_seq:goal==='g'?7:8,goal_title:'Goal '+goal,id,seq,title:[project,goal,id].join(' '),status,stage:'',round:0,deps:[],waits:[],blocked_reason:'',execution:{selected:false,active:false,stopping:false},...extra});
+ const setRows=list=>rows.splice(0,rows.length,...list), setGoals=list=>goals.splice(0,goals.length,...list);
+ const goalRow=(project,id,seq,total)=>({project,id,seq,title:'Goal '+id,status:'open',done:0,total,tasks:[]});
+ executionControls.A={contract:1,generation:5,available:true,auto_start:false};
+ executionControls.B={contract:1,generation:5,available:true,auto_start:false};
+ // The execution owner sends with the process fetch, so this boundary replaces that one.
+ const groupFetch=globalThis.fetch, groupPosts=[];
+ let groupReply=null, releaseGroup=null;
+ globalThis.fetch=async(path,options={})=>{
+  const url=new URL(path,'http://fixture.invalid');
+  if(url.pathname!=='/execution')return groupFetch(path,options);
+  const body=JSON.parse(options.body);groupPosts.push({source:url.searchParams.get('project'),body});
+  if(groupReply){const step=await groupReply(groupPosts.length,body);if(step)return step;}
+  const generation=(body.expected_generation||0)+1;
+  return {ok:true,status:200,json:async()=>({project:body.project,generation,accepted:true,control:{contract:1,generation}})};
+ };
+ const posts=()=>structuredClone(groupPosts);
+ const clearPosts=()=>groupPosts.splice(0);
+ const setReply=f=>{groupReply=f;};
+ setRows([task('A','g','p1',1,'ready'),task('A','g','p2',2,'pending'),task('A','h','p3',3,'ready'),task('B','g','p1',1,'ready'),
+  task('A','g','r1',4,'running',{execution:{selected:true,active:true,stopping:false}}),task('B','g','r1',2,'running',{execution:{selected:true,active:true,stopping:false}})]);
+ setGoals([goalRow('A','g',7,3),goalRow('A','h',8,1),goalRow('B','g',7,2)]);
+ await move('/tasks?view=status');
+ assert.deepEqual(all('#board [data-group-action]').map(n=>n.dataset.groupAction),['running','pending']);
+ assert.equal($('#group-blocked [data-group-action]'),null);
+ assert.equal($('#group-pending [data-group-action]').textContent,'시작');
+ assert.equal($('#group-running [data-group-action]').textContent,'정지');
+ // A filter result with no targets leaves the head with no action.
+ document.getElementById('search').value='no such task';document.getElementById('search').oninput();await flush();
+ assert.equal(all('#board [data-group-action]').length,0);
+ document.getElementById('search').value='';document.getElementById('search').oninput();await flush();
+ // Cancel and Escape send nothing and return to the same head button.
+ const startHead=$('#group-pending [data-group-action]');
+ startHead.focus();startHead.click();await flush();
+ assert.ok($('#confirm-dialog'),'the head click did not open its confirmation');assert.match($('#confirm-dialog').textContent,/시작할 Task 4개/); assert.match($('#confirm-dialog').textContent,/Alpha/);assert.match($('#confirm-dialog').textContent,/Beta/);
+ assert.match($('#confirm-dialog').textContent,/필터 밖의 필요한 미완료 선행/);
+ assert.equal(run('state.selected'),'','the head click opened a detail');
+ $('#confirm-dialog').querySelector('[data-action="confirm-cancel"]').click();await flush();
+ assert.equal($('#confirm-dialog'),null);assert.equal(document.activeElement,startHead);assert.deepEqual(posts(),[]);
+ startHead.click();await flush();
+ dispatch('keydown',{target:$('#confirm-dialog'),key:'Escape'});
+ await new Promise(resolve=>setTimeout(resolve,10));await flush();
+ assert.equal($('#confirm-dialog'),null);assert.deepEqual(posts(),[]);
+ // A second click opens the same frozen list again; the button's own keys open it in the browser.
+ const again=$('#group-pending [data-group-action]');again.click();await flush();
+ assert.ok($('#confirm-dialog'),'a second head click did not open its confirmation');
+ assert.equal($('#group-pending').dataset.collapsed,'false');assert.equal(run('state.runningChip'),'');
+ assert.equal(run('state.selected'),'');assert.deepEqual(posts(),[]);
+ // The head is a real button, a sibling of the fold and chips; its own keys activate it natively.
+ assert.equal(again.tag,'button');assert.equal(again.getAttribute('type'),'button');
+ assert.equal(again.closest('[data-group]'),null,'the head nested itself inside the fold');
+ assert.equal(again.parentElement,$('#group-pending [data-group]').parentElement);
+ assert.equal(document.querySelectorAll('#group-pending .status-group-head button button').length,0,'the head nested inside another button');
+ // Enter/Space on the focused head belong to the button; the console's own key handlers must not fold.
+ for(const key of ['Enter',' '])dispatch('keydown',{target:again,key});
+ assert.equal($('#group-pending').dataset.collapsed,'false','a head key folded its group');
+ assert.equal(run('state.selected'),'');assert.equal(run('state.runningChip'),'');
+ $('#confirm-dialog').querySelector('[data-action="confirm-cancel"]').click();await flush();
+ // A folded group still sends every target of its filter result.
+ $('#group-pending [data-group]').click();assert.equal($('#group-pending').dataset.collapsed,'true');
+ $('#group-pending [data-group-action]').click();await flush();
+ $('#confirm-dialog').querySelector('[data-action="confirm-ok"]').click();await flush();
+ assert.deepEqual(posts().map(p=>[p.source,p.body.project,p.body.scope,p.body.action,p.body.target]),
+  [['A','A','task','start','g/p1'],['A','A','task','start','g/p2'],['A','A','task','start','h/p3'],['B','B','task','start','g/p1']],'the pending head sent another scope or target list');
+ assert.equal($('#group-pending').dataset.collapsed,'true','sending changed the fold');
+ assert.equal($('#board-result').hidden,false);assert.match($('#board-result').textContent,/시작 4개 중 접수 4/);
+ // The running head stops only its own selected/active rows, in each project.
+ clearPosts();$('#group-running [data-group-action]').click();await flush();
+ assert.match($('#confirm-dialog').textContent,/일시정지할 Task 2개/);assert.match($('#confirm-dialog').textContent,/엔진/);
+ $('#confirm-dialog').querySelector('[data-action="confirm-ok"]').click();await flush();
+ assert.deepEqual(posts().map(p=>[p.source,p.body.scope,p.body.action,p.body.target]),[['A','task','stop','g/r1'],['B','task','stop','g/r1']]);
+ // A chip that leaves no selected target sends nothing to the hidden rows.
+ setRows([task('A','g','run',1,'running',{execution:{selected:true,active:true,stopping:false}}),task('A','g','held',2,'paused')]);
+ setGoals([goalRow('A','g',7,2)]);
+ await move('/tasks?project=A&view=status');clearPosts();
+ $('#group-running [data-running-chip="paused"]').click();
+ assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/g/held']);
+ // An unselected paused row has nothing to stop, so the head stays in place disabled (§2.1).
+ const idle=$('#group-running [data-group-action]');assert.ok(idle);assert.ok(idle.hasAttribute('disabled'),'an unselected paused row produced a stop target');
+ assert.equal(idle.textContent,'정지','a disabled head lost its label');assert.deepEqual(posts(),[]);
+ $('#group-running [data-running-chip="paused"]').click();
+ assert.equal($('#group-running [data-group-action]').textContent,'정지');
+ // A repaint from a streamed update keeps the head button and its focus.
+ const kept=$('#group-running [data-group-action]');kept.focus();
+ await push();
+ const keptAgain=$('#group-running [data-group-action]');
+ assert.equal(document.activeElement,keptAgain,'a streamed update lost the head focus');
+ assert.equal($('#group-running').dataset.collapsed,'false');
+ // A source without execution contract 1 is named with its source and nothing is sent.
+ setRows([task('A','g','u1',1,'ready'),task('A','g','u2',2,'ready'),{...task('B','g','u3',1,'ready'),execution_control:{contract:0}}]);
+ setGoals([goalRow('A','g',7,2),goalRow('B','g',7,1)]);
+ executionControls.B={contract:0};
+ await move('/tasks?view=status');clearPosts();
+ $('#group-pending [data-group-action]').click();await flush();
+ const blockedDialog=$('#confirm-dialog');assert.match(blockedDialog.textContent,/실행 제어를 사용할 수 없습니다/);assert.match(blockedDialog.textContent,/Beta/);
+ assert.equal(blockedDialog.querySelector('[data-action="confirm-ok"]').disabled,true);
+ assert.deepEqual(posts(),[]);
+ blockedDialog.querySelector('[data-action="confirm-cancel"]').click();await flush();
+ executionControls.B={contract:1,generation:5,available:true,auto_start:false};
+ // A board with no execution contract 1 source offers no group head at all.
+ setRows([{...task('A','g','c1',1,'ready'),execution_control:{contract:0}}]);
+ setGoals([goalRow('A','g',7,1)]);
+ executionControls.A={contract:0};
+ await move('/tasks?view=status');
+ assert.equal(all('#board [data-group-action]').length,0,'a contract 0 board offered a group action');
+ executionControls.A={contract:1,generation:5,available:true,auto_start:false};
+ // A frozen list neither grows nor sends a target that changed before confirmation.
+ setRows([task('A','g','s1',1,'ready'),task('A','g','s2',2,'ready')]);
+ setGoals([goalRow('A','g',7,2)]);
+ await move('/tasks?project=A&view=status');clearPosts();
+ $('#group-pending [data-group-action]').click();await flush();
+ rows.push(task('A','g','s3',3,'ready'));rows.splice(rows.findIndex(t=>t.id==='s2'),1);await push();
+ assert.match($('#confirm-dialog').textContent,/시작할 Task 2개/);
+ $('#confirm-dialog').querySelector('[data-action="confirm-ok"]').click();await flush();
+ assert.deepEqual(posts(),[],'a changed frozen target was sent');
+ assert.match($('#board-result').textContent,/보내지 않았습니다/);assert.match($('#board-result').textContent,/T-2/);
+ // A delayed first send locks the later targets and its partial result survives a view round trip.
+ setRows([task('A','g','l1',1,'ready'),task('A','g','l2',2,'ready'),task('A','g','l3',3,'ready')]);
+ setGoals([goalRow('A','g',7,3)]);
+ await move('/tasks?project=A&view=status');clearPosts();
+ setReply(n=>n===1?new Promise(resolve=>{releaseGroup=resolve}):{ok:false,status:409,json:async()=>({project:'A',accepted:false,error:'generation changed'})});
+ $('#group-pending [data-group-action]').click();await flush();
+ $('#confirm-dialog').querySelector('[data-action="confirm-ok"]').click();await flush();
+ assert.equal(posts().length,1,'more than one target was sent before the first reply');
+ const locked=$('#group-pending [data-group-action]');assert.ok(locked.hasAttribute('disabled'));assert.equal(locked.getAttribute('aria-busy'),'true');
+ assert.equal(locked.textContent,'시작','a locked head lost its label');
+ // A repaint during the request keeps the same lock on the freshly drawn head.
+ await push();
+ const relocked=$('#group-pending [data-group-action]');
+ assert.ok(relocked.hasAttribute('disabled') && relocked.getAttribute('aria-busy')==='true','a repaint released the group lock');
+ assert.match(relocked.getAttribute('aria-label'),/요청 중/);
+ assert.ok($('#board tr[data-task="A/g/l2"] [data-action="task-execution"]').hasAttribute('disabled'),'an unreached target accepted an individual click');
+ $('#board tr[data-task="A/g/l2"] [data-action="task-execution"]').click();$('#group-pending [data-group-action]').click();
+ await flush();assert.equal(posts().length,1,'a reserved target was sent twice');assert.equal($('#confirm-dialog'),null);
+ releaseGroup({ok:true,status:200,json:async()=>({project:'A',generation:6,accepted:true,control:{contract:1,generation:6}})});
+ await flush();
+ assert.deepEqual(posts().map(p=>p.body.target),['g/l1','g/l2'],'the group did not stop at its first failure');
+ assert.match($('#board-result').textContent,/시작 3개 중 접수 1 · 거부 1 · 미전송 1/);
+ assert.match($('#board-result').textContent,/generation changed/);
+ await move('/tasks?project=A&view=goals');await move('/tasks?project=A&view=status');
+ assert.match($('#board-result').textContent,/거부 1/,'the group result did not survive a view round trip');
+ setReply(null);clearPosts();
+ const released=$('#board tr[data-task="A/g/l3"] [data-action="task-execution"]');
+ assert.ok(!released.hasAttribute('disabled'),'the unsent target kept its reservation');
+ released.click();await flush();assert.deepEqual(posts().map(p=>p.body.target),['g/l3']);
+ // A Goal column filter narrows the head to that column value, never to another Goal.
+ setRows([task('A','g','f1',1,'ready'),task('A','h','f2',2,'ready')]);
+ setGoals([goalRow('A','g',7,1),goalRow('A','h',8,1)]);
+ await move('/tasks?project=A&view=status');clearPosts();
+ $('#board [data-column-filter="goal"]').click();$('.column-menu [data-column-value="A/h"]').click();await flush();
+ assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/h/f2']);
+ $('#group-pending [data-group-action]').click();await flush();
+ assert.match($('#confirm-dialog').textContent,/시작할 Task 1개/);
+ $('#confirm-dialog').querySelector('[data-action="confirm-ok"]').click();await flush();
+ assert.deepEqual(posts().map(p=>[p.source,p.body.target]),[['A','h/f2']],'the Goal filter sent another column value');
+ clearPosts();
+ globalThis.fetch=groupFetch;
+ rows.splice(0,rows.length,...originalRows);goals.splice(0,goals.length,...originalGoals);executionControls.A=originalControls.A;executionControls.B=originalControls.B;
+ await move('/tasks?view=status');
+ console.log('PASS status heads: filtered/folded target list, real click/keyboard confirm, cancel/Escape and frozen list, per-project task-scope start/stop, chip exclusion, unsupported and vanished targets, pre-send lock, partial result across views');
+}
 await move('/projects');await flush();bulkIcons($('.project-table'));
 await move('/done?project=A&view=tasks');await flush();headers('.done-table',['Goal','ID','제목','시도','Commit','완료']);
 assert.equal($('.done-table td[data-col="id"]').textContent,'T-530');assert.equal($('.done-table .project-origin'),null);
