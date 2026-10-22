@@ -1,7 +1,7 @@
 // No CSS engine and no operational data.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {document,run,flush,move,boot,dispatch,V,apiOverrides,viewport,viewportEvent,mediaChange,mediaDefaults} from './console_dom_fixture.mjs';
+import {document,run,flush,move,boot,dispatch,V,apiOverrides,viewport,viewportEvent,mediaChange,mediaDefaults,writes} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id),q=s=>document.querySelector(s);
 const row=key=>q(`[data-token="--${key}"]`),mode=(key,kind)=>row(key).querySelector(`[data-mode="${kind}"]`).click();
 const inline=key=>document.documentElement.style.getPropertyValue('--'+key);
@@ -55,10 +55,27 @@ assert.equal(sampleRows[3].classList.contains('theme-selected'),true);
 assert.equal(q('#theme-editor').querySelectorAll('[data-ratio]').length,6);
 assert.equal(q('[data-theme-delete]'),null);
 mode('accent','direct');
-// Native Esc closes the popover via toggle; model that boundary, not browser key handling.
+// A palette keeps partial input while its shared viewport anchor moves.
 const directOpener=row('accent').querySelector('.theme-color-controls [data-palette]');directOpener.focus();directOpener.click();
-change($('theme-color-input'),'#123456','input');$('theme-palette').hidePopover();
+const floatingPalette=$('theme-palette'),floatingInput=$('theme-color-input');
+change(floatingInput,'#123','input');floatingInput.selectionStart=1;floatingInput.selectionEnd=3;
+const themeWrites=writes.length;
+for(const type of ['resize','scroll']) {
+ viewport.height=480;viewport.offsetTop=24;viewportEvent(type);
+ assert.equal($('theme-palette'),floatingPalette);assert.equal(floatingPalette.matches(':popover-open'),true);
+ assert.equal($('theme-color-input'),floatingInput);assert.equal(floatingInput.value,'#123');
+ assert.equal(floatingInput.selectionStart,1);assert.equal(floatingInput.selectionEnd,3);
+ assert.equal(document.activeElement,floatingInput);assert.equal(writes.length,themeWrites);
+}
+change(floatingInput,'#123456','input');
+const paletteEscape={type:'keydown',target:floatingInput,key:'Escape',defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};
+floatingPalette.dispatchEvent(paletteEscape);
+assert.equal(paletteEscape.defaultPrevented,true);assert.equal(paletteEscape.stopped,true,'palette Escape escaped to the surrounding screen');
+assert.equal(floatingPalette.matches(':popover-open'),false);
 assert.equal(document.activeElement===row('accent').querySelector('.theme-color-controls [data-palette]'),true,'color input lost the direct-mode opener');assert.equal(document.activeElement.isConnected,true);
+const paletteReturn=document.activeElement;floatingInput.focus();
+assert.equal(document.activeElement,paletteReturn,'closed palette input accepted focus');
+viewport.height=844;viewport.offsetTop=0;viewportEvent('resize');
 assert.equal(inline('accent'),'#123456');
 emit(q('.theme-sample a'),'click',{button:0,preventDefault(){this.defaultPrevented=true;}});await flush();assert.equal(inline('accent'),'#123456','sample link discarded the edit');
 mode('ready-bg','mix');assert.equal(inline('ready-bg'),'color-mix(in srgb, var(--ready) 12%, transparent)');

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +51,8 @@ func caseInboxShowsRunRequest(t *testing.T) {
 }
 
 func caseInboxShowsDesignReady(t *testing.T) {
+	t.Run("all-projects", consoleInboxAllProjects)
+	t.Run("project-dismiss", consoleDismissProject)
 	for _, action := range []string{"register", "revision", "dismiss"} {
 		t.Run(action, func(t *testing.T) {
 			dir, s, _, h := writeConsole(t)
@@ -92,6 +95,64 @@ func caseInboxShowsDesignReady(t *testing.T) {
 				t.Fatal("design card remains after "+action, inbox)
 			}
 		})
+	}
+}
+
+func consoleInboxAllProjects(t *testing.T) {
+	a, sa := executionTestProject(t)
+	b, sb := executionTestProject(t)
+	home := filepath.Join(a, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Name: "Beta"}})
+	chatA, chatB := consoleReadyDesign(t, sa), consoleReadyDesign(t, sb)
+	if chatA != chatB {
+		t.Fatal("expected colliding chat IDs", chatA, chatB)
+	}
+	signals := screenSignals(a)
+	sources := consoleProjectSources(a).Sources
+	events := openScreen(t, signals, a, "?project="+sources[0].ID+","+sources[1].ID)
+	base := nextScreen(t, events)
+	if base.event != "base" {
+		t.Fatal(base)
+	}
+	rows := base.data["sources"].([]any)
+	if len(rows) != 2 {
+		t.Fatal(base)
+	}
+	for i, value := range rows {
+		row := value.(map[string]any)
+		inbox := row["snapshot"].(map[string]any)["inbox"].([]any)
+		if len(inbox) != 1 {
+			t.Fatal(row)
+		}
+		item := inbox[0].(map[string]any)
+		if item["kind"] != "design_ready" || item["project"] != sources[i].ID || item["project_name"] != sources[i].Name {
+			t.Fatal("inbox source", item)
+		}
+	}
+	h := designFresh(a, sa)
+	body := fmt.Sprintf(`{"chat":%d,"goal":"g","revision":1}`, chatB)
+	out := projectRequest(h, "POST", "/design/register?project="+sources[1].ID, "application/json", body)
+	designStatus(t, out, 200, `"goal":"g"`)
+	goalsA, err := sa.Goals(t.Context())
+	designOK(t, err)
+	goalsB, err := sb.Goals(t.Context())
+	designOK(t, err)
+	if len(goalsA) != 0 || len(goalsB) != 1 {
+		t.Fatal("register crossed sources", goalsA, goalsB)
+	}
+	readyA, err := sa.DesignReady(t.Context())
+	designOK(t, err)
+	readyB, err := sb.DesignReady(t.Context())
+	designOK(t, err)
+	if len(readyA) != 1 || len(readyB) != 0 {
+		t.Fatal("registration changed another inbox", readyA, readyB)
+	}
+	signals.change(b, []string{"design_drafts"})
+	changed := screenFind(t, screenBatch(t, events), "rows").data
+	if changed["project"] != sources[1].ID || len(changed["inbox"].([]any)) != 0 {
+		t.Fatal("registered card remains in source stream", changed)
 	}
 }
 

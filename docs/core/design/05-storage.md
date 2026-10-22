@@ -197,7 +197,11 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 
 ### 5.2 읽기 전용 연결과 커밋 알림
 
+`store.Open`의 저장 변경은 이전 판독기가 무시할 수 있는 표·열·인덱스 추가만 한다. 새 status 값·열 의미 변경·삭제처럼 이전 바이너리가 자료의 의미를 잘못 다룰 변경은 실행 계약 번호를 함께 올린다. 새 자식이 DB를 연 뒤 시작에 실패하더라도 계약 지원 검사를 통과한 직전 바이너리와 감독 부모의 쓰기가 같은 DB에서 계속 동작해야 하기 때문이다 (§15.2).
+
 `OpenReadOnly(path)`는 존재하는 일반 DB 파일만 `mode=ro`로 열며 연결마다 `query_only=ON; foreign_keys=ON; busy_timeout=5000`을 적용한다. 연결은 하나이고 DB 생성·schema 적용·보충·데이터 변경·커밋 훅은 없다. WAL 조회용 `-wal`·`-shm` 보조 파일은 허용한다. 다른 연결의 새 commit을 읽어야 하므로 `immutable=1`은 쓰지 않는다. Goal·Task·의존·run·event 조회에 필요한 열이 없으면 `ErrReadSchemaUnsupported`와 함께 닫고, 추가 열은 허용한다. 등록 프로젝트 출처·조회 불가의 화면 처리와 운영용 Store 경계는 §18 참고.
+
+설계 전달 상태 조회 `DesignDeliveries`도 저장된 전달 상태·출처를 순서대로 읽기만 하며, 쓰기 연결에서 호출해도 출처를 보충하거나 행을 바꾸지 않는다. 출처 보충은 쓰기 `Open`의 초기화와 pending·후속 턴 writer의 검증 transaction이 맡으므로 상세 조회가 쓰기 권한을 요구하지 않는다. 빈 대화와 없는 대화는 빈 결과이며, 취소된 context와 읽기 SQL 오류는 호출자에게 반환한다.
 
 실행 전용 조회는 보드 열 목록과 분리한다. `ExecutionControl`은 여섯 실행 열이 모두 없으면 Supported=false, control 행이 없으면 계약 0이다. 여섯 열은 한 transaction으로 함께 생기므로 일부만 있으면 계약 0이 아니라 `ErrExecutionSchemaUnsupported`다. 계약 번호만 읽는 `ReadExecutionControl(ctx, path)`은 같은 read-only 연결로 goals·tasks·run_control 표 존재만 확인하고 보드 열은 검사하지 않는다. 교체된 새 바이너리는 자기 쓰기 open이 새 보드 열을 더하기 전에 계약을 읽기 때문이다. `TaskExecution`은 지원하지 않는 schema에 `ErrExecutionSchemaUnsupported`를 반환하고, 지원 시 선택·세대·최초 요청 순서와 실행 중인 attempt 0 Goal review run id를 읽는다. run id 0은 슬롯 밖 리뷰가 없다는 뜻이다. 읽기 전용 연결은 실행 schema가 없어도 기존 보드·상세·run·event 조회를 계속할 수 있다. 실행 계약과 수동 냉기동의 활성화·백업·reset은 §4 참고.
 

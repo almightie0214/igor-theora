@@ -51,6 +51,55 @@ func caseConsoleInboxDismiss(t *testing.T) {
 	t.Run("write-error", consoleDismissWriteError)
 }
 
+func consoleDismissProject(t *testing.T) {
+	a, sa := executionTestProject(t)
+	b, sb := executionTestProject(t)
+	home := filepath.Join(a, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Name: "Beta"}})
+	consoleReadyDesign(t, sa)
+	consoleReadyDesign(t, sb)
+	rowsA, rowsB := consoleInboxOf(t, sa, a), consoleInboxOf(t, sb, b)
+	if len(rowsA) != 1 || len(rowsB) != 1 || rowsA[0]["key"] != rowsB[0]["key"] {
+		t.Fatal("expected colliding inbox keys", rowsA, rowsB)
+	}
+	key := rowsB[0]["key"].(string)
+	sources := consoleProjectSources(a).Sources
+	h := designFresh(a, sa)
+	out := projectRequest(h, "POST", "/inbox/dismiss?project="+sources[1].ID, "application/json", fmt.Sprintf(`{"keys":[%q]}`, key))
+	designStatus(t, out, 200, `"dismissed":1`)
+	checkConsoleDismissFile(t, b, []string{key})
+	if _, err := os.Stat(consoleInboxPath(a)); !os.IsNotExist(err) {
+		t.Fatal("dismiss wrote the console project's key file", err)
+	}
+	if got := consoleInboxOf(t, sa, a); len(got) != 1 || got[0]["key"] != key {
+		t.Fatal("dismiss hid another project's identical key", got)
+	}
+	if got := consoleInboxOf(t, sb, b); len(got) != 0 {
+		t.Fatal("dismiss did not hide target key", got)
+	}
+	for _, s := range []*store.Store{sa, sb} {
+		ready, err := s.DesignReady(t.Context())
+		if err != nil || len(ready) != 1 {
+			t.Fatal("dismiss changed readiness", ready, err)
+		}
+	}
+	events := openScreen(t, screenSignals(a), a, "?project="+sources[0].ID+","+sources[1].ID)
+	base := nextScreen(t, events)
+	rows := base.data["sources"].([]any)
+	if len(rows) != 2 {
+		t.Fatal(base)
+	}
+	for i, value := range rows {
+		row := value.(map[string]any)
+		inbox := row["snapshot"].(map[string]any)["inbox"].([]any)
+		if row["project"] != sources[i].ID || len(inbox) != 1-i {
+			t.Fatal("dismiss not isolated in screen base", row)
+		}
+	}
+}
+
 func checkConsoleDismissFile(t *testing.T, dir string, want []string) {
 	data, err := os.ReadFile(consoleInboxPath(dir))
 	if err != nil {

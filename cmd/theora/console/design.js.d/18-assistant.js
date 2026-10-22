@@ -17,11 +17,11 @@
    }catch(error){card.querySelector('.error-text').textContent=error.message;for(const b of card.querySelectorAll('button'))b.disabled=false;fail(error);}
   };
   for(const button of root.querySelectorAll('[data-assistant-undo]'))button.onclick=()=>{
-   const turn=data.turns.find(t=>t.id===Number(button.dataset.assistantUndo));
+   const turn=data.turns.find(t=>t.id===Number(button.dataset.assistantUndo)),source=chatSource;
    V.confirmAssistantUndo(turn,button,async()=>{
-    const result=await post('/design/undo',{turn:turn.id});
+    const result=await post('/design/undo',{turn:turn.id},source);
     if(result.status!==200)throw new Error(result.error);
-    undoResults.set(turn.id,`되돌림: ${result.restored.join(', ')||'없음'}\n뒤에 바뀌어 건너뜀: ${result.skipped.join(', ')||'없음'}`);
+    undoResults.set(composeKey(turn.id,source),`되돌림: ${result.restored.join(', ')||'없음'}\n뒤에 바뀌어 건너뜀: ${result.skipped.join(', ')||'없음'}`);
    },()=>reload().catch(fail));
   };
  }

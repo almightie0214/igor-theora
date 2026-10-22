@@ -1,8 +1,13 @@
-export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
+export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
+ let chatSource='',composeHome='',drawSequence=0;
+ const get=(path,type,source=chatSource)=>read(path==='/api/design'||path.startsWith('/api/settings')?path:projectPath(path,source),type);
+ const post=(path,body,source=chatSource)=>write(path,body,source);
+ // Numeric draft keys belong only to the startup project, including its unsent new chat.
+ const composeKey=(id=chatID,source=chatSource)=>source===composeHome?id||0:source+':'+(id||0);
  let selectedDraft='',chatDialog=null;
  const folds=new Set();
  const undoResults=new Map();
- const currentChat=()=>location.pathname==='/design/'+chatID;
+ const currentChat=()=>location.pathname==='/design/'+chatID&&(!chatSource||(new URLSearchParams(location.search).get('source')||chatSource)===chatSource);
  let data=null,tab='design',sending=false,stopping=false,stopTarget=null,accepted=null;
  let modelWrites=Promise.resolve(),modelChange=0,modelSaving=0,modelDirty=false;
  let settings=null,chatID=null,selected='',effort='high',tier='',contextTokens=0,modelOptions=[],modelIndex=0,files=[],adding=Promise.resolve(),fileError='',draftState=null;
@@ -32,7 +37,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
  function saveCompose() {
   if(choiceState?.typing&&choiceState.chat===chatID)return;
   if(!currentEditor(editor)||editor.editing)return;
-  const key=editor.composeKey??(chatID||0),value=composeValue(editor.input.value,files);
+  const key=editor.composeKey??composeKey(),value=composeValue(editor.input.value,files);
   const pending=pendingFiles.get(key);if(pending){pending.text=editor.input.value;pending.files=files;}
   composeTask(db=>composeIO(db,'readwrite',key,value)).catch(()=>{});
  }
@@ -44,7 +49,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
    const value=await composeTask(db=>composeIO(db,'readonly',key));
    if(!value)return;
    const loaded=await Promise.all(value.files.map(f=>readFile(new File([f.blob],f.name,{type:f.mime}))));
-   if(!currentEditor(e)||(chatID||0)!==key||e.change!==change||files!==oldFiles||e.editing)return;
+   if(!currentEditor(e)||composeKey()!==key||e.change!==change||files!==oldFiles||e.editing)return;
    e.input.value=value.text;files=loaded;paintFiles();resizeText();
   }catch{}
  }
@@ -54,29 +59,30 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
   return items.filter(f=>{const index=remaining.findIndex(item=>sameFile(item,f));if(index<0)return true;remaining.splice(index,1);return false;});
  }
  async function acceptedCompose(chat,result,request,active) {
+  const key=composeKey(chat,request.source),nextKey=composeKey(result.chat,request.source);
   if(request.edit)return;
-  if((chatID||0)===chat&&!editor?.editing)await editor?.composeLoad;
-  if(active()||((chatID||0)===chat&&currentEditor(editor)&&!editor.editing)) {
+  if(composeKey()===key&&!editor?.editing)await editor?.composeLoad;
+  if(active()||(composeKey()===key&&currentEditor(editor)&&!editor.editing)) {
    editor.change++;
    if(editor.input.value===request.payload.text&&!editor.composing){editor.input.value='';resizeText();}
    files=unsentFiles(files,request.files);paintFiles();
    const value=composeValue(editor.input.value,files);
-   editor.composeKey=result.chat;
-   const pending=pendingFiles.get(chat);
-   if(pending){pending.text=editor.input.value;pending.files=files;if(!chat){pending.key=result.chat;pendingFiles.delete(0);pendingFiles.set(result.chat,pending);}}
-   composeTask(async db=>{await composeIO(db,'readwrite',result.chat,value);if(!chat)await composeIO(db,'readwrite',0,null);}).catch(()=>{});
+   editor.composeKey=nextKey;
+   const pending=pendingFiles.get(key);
+   if(pending){pending.text=editor.input.value;pending.files=files;if(!chat){pending.key=nextKey;pendingFiles.delete(key);pendingFiles.set(nextKey,pending);}}
+   composeTask(async db=>{await composeIO(db,'readwrite',nextKey,value);if(!chat)await composeIO(db,'readwrite',key,null);}).catch(()=>{});
   }else {
-   const pending=pendingFiles.get(chat);
+   const pending=pendingFiles.get(key);
    if(pending) {
     if(pending.text===request.payload.text)pending.text='';
     pending.files=unsentFiles(pending.files,request.files);
-    if(!chat){pending.key=result.chat;pendingFiles.delete(0);pendingFiles.set(result.chat,pending);}
+    if(!chat){pending.key=nextKey;pendingFiles.delete(key);pendingFiles.set(nextKey,pending);}
     const value=composeValue(pending.text,pending.files);
-    composeTask(async db=>{await composeIO(db,'readwrite',result.chat,value);if(!chat)await composeIO(db,'readwrite',0,null);}).catch(()=>{});
+    composeTask(async db=>{await composeIO(db,'readwrite',nextKey,value);if(!chat)await composeIO(db,'readwrite',key,null);}).catch(()=>{});
     return;
    }
    await composeTask(async db=>{
-    const value=await composeIO(db,'readonly',chat)||{text:'',files:[]};
+    const value=await composeIO(db,'readonly',key)||{text:'',files:[]};
     if(value.text===request.payload.text)value.text='';
     const remaining=[],sentFiles=request.files.slice();
     for(const f of value.files) {
@@ -84,8 +90,8 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
      const index=sentFiles.findIndex(sent=>sent.name===f.name&&sent.mime===f.mime&&sent.bytes.length===bytes.length&&sent.bytes.every((b,i)=>b===bytes[i]));
      if(index<0)remaining.push(f);else sentFiles.splice(index,1);
     }
-    value.files=remaining;await composeIO(db,'readwrite',result.chat,value);
-    if(!chat)await composeIO(db,'readwrite',0,null);
+    value.files=remaining;await composeIO(db,'readwrite',nextKey,value);
+    if(!chat)await composeIO(db,'readwrite',key,null);
    }).catch(()=>{});
   }
  }

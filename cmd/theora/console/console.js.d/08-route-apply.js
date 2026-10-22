@@ -2,7 +2,7 @@ const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun
 onScreen('compare',{title:'비교',list:true,match:path=>path==='/compare'||/^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path),
  paths:['/compare',/^\/compare\/report\/[a-z0-9-]{1,24}$/],draw:serial=>drawCompare(serial)});
 onScreen('design',{title:'대화',match:path=>path==='/design'||/^\/design\/\d+$/.test(path),paths:['/design',/^\/design\/[1-9]\d*$/],
- draw:serial=>{const path=route,id=Number(route.split('/')[2]||0);return design.draw($('content'),id,state.snapshot.engine.state,()=>screen==='design'&&route===path&&serial===state.serial);}});
+ draw:serial=>{const path=route,id=Number(route.split('/')[2]||0),source=state.source||(id?currentProject():state.project);const engine=sourceViews.get(source)?.engine||state.snapshot.engine;return design.draw($('content'),id,engine.state,()=>screen==='design'&&route===path&&serial===state.serial,{source,projects:state.projects});}});
 onScreen('settings',{title:'설정',match:path=>path.startsWith('/settings'),
  paths:['/settings','/settings/accounts','/settings/roles','/settings/execution','/settings/mcp','/settings/chat','/settings/notify','/settings/theme'],
  enter:(previous,query)=>{if(previous!=='settings')state.settingsDirty=true;
@@ -79,11 +79,12 @@ async function leaveSettings() {
 async function navigate(path,firstSend=null) {
  const move=++state.navigation;
  if(!await leaveSettings() || move!==state.navigation)return;
- if(firstSend && (route!=='/design' || !Number.isSafeInteger(firstSend.chat) || firstSend.chat<=0 || path!=='/design/'+firstSend.chat || !firstSend.current()))return;
+ if(firstSend && (route!=='/design' || !Number.isSafeInteger(firstSend.chat) || firstSend.chat<=0 || new URL(path,location.href).pathname!=='/design/'+firstSend.chat || !firstSend.current()))return;
  const serial=++state.serial;
  // Leaving an open project panel replaces its entry, so the list stays one step back.
  const replaceEntry=projectEntry;
  if(replaceEntry){projectEntry=false;projectOpener=null;}
+ if(new URL(path,location.href).pathname.startsWith('/design')){const url=new URL(path,location.href);if(!url.searchParams.has('project'))url.searchParams.set('project',state.project);path=url.pathname+url.search;}
  path=boardAddress(path);
  try {address(path,replaceEntry?'replace':'push');applyRoute(firstSend);await view(serial,true);restoreListPlace();}
  catch(error){if(!error.cancelled)throw error;}

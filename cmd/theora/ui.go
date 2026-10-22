@@ -84,7 +84,7 @@ func uiHandlerControl(s *store.Store, project, address, wakeAt string, signals *
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/design/stream/") {
-			r = r.WithContext(context.WithValue(r.Context(), designStreamSource{}, designStreamSource{signals, project}))
+			r = r.WithContext(context.WithValue(r.Context(), designStreamSource{}, designStreamSource{signals: signals}))
 		}
 		uiRead(w, r, s, project)
 	})

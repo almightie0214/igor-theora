@@ -180,9 +180,6 @@ func (s *Store) DesignDeliveries(ctx context.Context, chat int64) (deliveries []
 		return nil, err
 	}
 	defer rollback(tx, &err)
-	if err = fillDesignSources(ctx, tx); err != nil {
-		return nil, err
-	}
 	turns, err := designTurns(ctx, tx, `t.chat_id=? ORDER BY t.id`, chat)
 	if err != nil {
 		return nil, err

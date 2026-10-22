@@ -3,11 +3,104 @@ package engine
 import (
 	"context"
 	"errors"
-	"github.com/almightie0214/igor-theora/core/gate"
-	"github.com/almightie0214/igor-theora/core/graph"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/graph"
 )
+
+func caseRebuildSkip(t *testing.T) {
+	for _, input := range []struct {
+		name, format, movement, skip string
+		build                        bool
+	}{
+		{"same", "sha1", "same", "head", false},
+		{"docs", "sha1", "docs", "head", false},
+		{"build", "sha1", "build", "head", true},
+		{"diverged-build", "sha1", "diverged-build", "head", true},
+		{"diverged-docs", "sha1", "diverged-docs", "head", false},
+		{"older", "sha1", "older", "head", false},
+		{"sha256", "sha256", "same", "head", false},
+		{"empty", "sha1", "same", "", true},
+		{"short", "sha1", "same", "short", true},
+		{"nonhex", "sha1", "same", strings.Repeat("g", 40), true},
+		{"unknown", "sha1", "same", strings.Repeat("f", 40), true},
+	} {
+		t.Run(input.name, func(t *testing.T) {
+			c, failed := rebuildSkipHistory(t, input.format, input.movement)
+			skip, baseline := input.skip, c.base
+			if skip == "head" {
+				skip, baseline = failed, failed
+			} else if skip == "short" {
+				skip = failed[:12]
+			}
+			t.Setenv("THEORA_REBUILD_SKIP", skip)
+			log := &testLog{}
+			e := New(Deps{Git: c.git, Branch: "main", ProjectPath: c.dir, Clock: newClock(),
+				Revision: func() string { return c.base }, Logger: slog.New(slog.NewJSONHandler(log, nil)),
+				BuildCommand: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
+					return gate.CommandResult{}, errors.New("fixture build finished")
+				}})
+			c.must(e.initRebuild(c.ctx))
+			if !e.buildOn || e.buildTried != baseline || e.state.BinaryRevision != c.base {
+				t.Fatalf("initial revision: enabled=%t tried=%s binary=%s", e.buildOn, e.buildTried, e.state.BinaryRevision)
+			}
+			if baseline == c.base && !strings.Contains(log.String(), `"level":"WARN"`) {
+				t.Fatal("invalid skip did not warn", log.String())
+			}
+			c.must(e.checkRebuild(c.ctx))
+			if (e.building != nil) != input.build {
+				t.Fatalf("build started=%t want=%t; logs=%s", e.building != nil, input.build, log.String())
+			}
+			if e.building != nil {
+				out := awaitSignal(t, c.ctx, e.building.done)
+				e.building.done <- out
+				c.must(e.collectBuild(c.ctx))
+				if out.err == nil || !strings.Contains(out.err.Error(), "fixture build finished") {
+					t.Fatalf("build did not reach command: %v", out.err)
+				}
+			}
+		})
+	}
+}
+
+func rebuildSkipHistory(t *testing.T, format, movement string) (*gitContract, string) {
+	c := &gitContract{t: t, ctx: testContext(t), dir: t.TempDir()}
+	c.command("init", "-b", "main", "--object-format="+format)
+	c.command("config", "user.name", "Fixture")
+	c.command("config", "user.email", "fixture@local")
+	c.write(c.dir, "core/change.go", "base\n")
+	c.command("add", ".")
+	c.command("commit", "-qm", "Initial fixture")
+	c.base = c.command("rev-parse", "HEAD")
+	c.write(c.dir, "core/change.go", "failed\n")
+	c.command("add", ".")
+	c.command("commit", "-qm", "Failed binary source")
+	failed := c.command("rev-parse", "HEAD")
+	if strings.HasPrefix(movement, "diverged") || movement == "older" {
+		c.command("checkout", "--detach", c.base)
+	}
+	if movement != "same" && movement != "older" {
+		body := "failed\n"
+		if strings.HasSuffix(movement, "build") {
+			body = "next\n"
+		}
+		c.write(c.dir, "core/change.go", body)
+		c.write(c.dir, "docs/change.md", "documentation\n")
+		c.command("add", ".")
+		c.command("commit", "-qm", "Judgment head")
+	}
+	repo, err := gitops.Open(c.ctx, c.dir, "main")
+	c.must(err)
+	c.git = RepoGit{Repo: repo}
+	_, err = c.git.CasRef(c.ctx, "refs/theora/main", c.command("rev-parse", "HEAD"), "")
+	c.must(err)
+	return c, failed
+}
 
 func commitBuildFile(f *fixture, path, body string) {
 	f.moveMain(f.commit(map[string]string{path: body}))

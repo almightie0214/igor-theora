@@ -62,8 +62,8 @@ function frame(table,cols,boundary) {
 const projects=[{id:'p1',name:'First',path:'/first',current:true,counts:{running:1200,pending:1,ready:2}},{id:'p2',name:'Second',path:'/second',counts:{running:900,pending:3,ready:4}}];
 const goals=[{id:'g1',project:'p1',seq:1,title:'Done',status:'done',total:10,done:1},{id:'g2',project:'p2',seq:2,title:'Pending',status:'pending',total:2,done:2}];
 let table=draw(V.projects({projects,goals}),'projects');
-frame(table,['project','path','progress','running','pending','detail'],'path');
-assert.deepEqual(table.querySelectorAll('th').map(head=>head.textContent),['프로젝트','경로','진행','실행','대기','상세']);
+frame(table,['project','path','progress','engine','running','pending','detail'],'path');
+assert.deepEqual(table.querySelectorAll('th').map(head=>head.textContent),['프로젝트','경로','진행','엔진','실행','대기','상세']);
 assert.deepEqual(table.querySelectorAll('a').map(a=>a.getAttribute('href')),['/tasks?project=p1','/tasks?project=p2']);
 assert.deepEqual(table.querySelectorAll('[data-project]').map(button=>button.dataset.project),['p1','p2']);
 click(table,'running');assert.deepEqual(values(table,'running'),['900','1200']);
@@ -331,11 +331,12 @@ assert.equal(table.querySelectorAll('th .column-sort')[0].querySelector('.chevro
 click(table,'title');assert.ok(table.querySelector('th[data-col="title"] .column-sort').querySelector('.chevron').querySelector('svg'),'a sorted draft head shows its direction arrow');
 console.log('PASS design tasks: the draft Task tab renders the shared design-tasks frame with its head, boundary, three-state order and direction chevron');
 const designMD=design.draftPanel([],'design',{...current,body:{design:mdA}});
-const threadMD=design.thread({chat:{id:7},drafts:[],turns:[{id:71,text:'one',answer:mdA},{id:72,text:'two',answer:mdA}]}).messages;
-draw(designMD+threadMD,'markdown');
+const threadMD=design.thread({chat:{id:7},drafts:[],turns:[{id:71,text:'one',answer:mdA},{id:72,text:'two',answer:mdA}]},null,null,'A').messages;
+const otherThreadMD=design.thread({chat:{id:7},drafts:[],turns:[{id:71,text:'one',answer:mdA}]},null,null,'B').messages;
+draw(designMD+threadMD+otherThreadMD,'markdown');
 const designIDs=dom.root.querySelectorAll('[data-table="markdown"]').map(node=>node.id);
 assert.ok(designIDs.every(Boolean),'draft and conversation answers supply Markdown scopes');
-assert.equal(new Set(designIDs).size,3,'each design text owner has an independent scope');
+assert.equal(new Set(designIDs).size,4,'each design text owner, including the same turn ID in another project, has an independent scope');
 const theme=await loadView('theme.js','\nexport {sample};');
 table=draw(theme.sample(),'theme-sample');
 frame(table,['task','status'],'task');

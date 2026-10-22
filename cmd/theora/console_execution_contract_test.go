@@ -136,7 +136,7 @@ func checkConsoleExecutionRejections(t *testing.T, h http.Handler, a, b, id stri
 	}
 	// Only paths that change one project's database or engine accept a source.
 	for path, code := range map[string]int{
-		"/run/control": 409, "/engine/start": 409,
+		"/run/control": 405, "/engine/start": 409,
 		"/settings/limits": 400, "/goal/add": 400, "/task/retry": 400,
 	} {
 		assertExecutionRejected(t, h, a, b, path+"?project="+id, `{}`, code, log)

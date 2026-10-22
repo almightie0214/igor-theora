@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import {run,flush,move,$,document,body,rows,goals,projects,row,push,writes} from './console_dom_fixture.mjs';
+import {run,flush,move,$,document,body,rows,goals,projects,row,push,writes,engines,snapshot} from './console_dom_fixture.mjs';
 
 await move('/task/g/t?project=B');assert.equal(run('state.selected'),'A/g/t');assert.ok($('task-compose'));assert.match($('detail-heading').textContent,/Alpha Task/);
-await run("detailTab('goal')");await flush();assert.ok(document.querySelector('#detail [data-action="run-until"]'));
+await run("detailTab('goal')");await flush();assert.equal(document.querySelector('#detail [data-action="run-until"]'),null);
 $('task-message').value='current message';
 for(const action of ['retry','answer','tell','grant']) {
  await run(`sendAction('${action}',{dataset:{}})`);const write=writes.at(-1);
@@ -20,7 +20,7 @@ await move('/tasks?project=&view=status');await flush();
 rows[1].status='ready';rows[1].blocked_reason='';await push();
 const foreignRow=document.querySelector('#board tr[data-task="B/g/t"]');
 assert.ok(foreignRow,'the foreign board row is missing');
-assert.ok(document.querySelector('#board tr[data-task="A/g/t"] [data-action="run-until"]'),'the startup project row lost its own run scope');
+assert.equal(document.querySelector('#board tr[data-task="A/g/t"] [data-action="run-until"]'),null);
 assert.equal(foreignRow.querySelector('[data-action="run-until"]'),null,'the startup project run scope was offered on another project row');
 assert.equal(foreignRow.getAttribute('aria-label').includes('Beta'),true,'a whole-project row did not name its project');
 rows[1].status='blocked';rows[1].blocked_reason='budget_exhausted: fixture';await push();
@@ -52,7 +52,6 @@ $('close-reason').value='done here';
 document.querySelector('#detail [data-action="goal-close"]').click();await flush();
 {const write=writes.at(-1);assert.equal(write.url.pathname,'/goal/close');assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('reason'),'done here');}
 assert.equal(writes.length,before+5);
-await run("sendAction('run-start',{dataset:{}})");assert.equal(writes.at(-1).url.searchParams.has('project'),false);
 $('raw').onclick();await flush();assert.equal($('detail-log').textContent,'raw B');
 await move('/projects');assert.equal(document.querySelectorAll('.project-table a').length,2);assert.equal(document.querySelectorAll('[data-project]').length,2);
 assert.doesNotMatch($('content').textContent,/운영 대상|읽기 전용/);
@@ -62,5 +61,32 @@ document.querySelectorAll('[data-project]')[0].click();document.querySelector('[
 document.querySelectorAll('[data-project]')[1].click();assert.match($('page-detail-body').textContent,/Beta/);
 const designLink=document.querySelector('[data-goal-open]');assert.equal(designLink.dataset.goalOpen,'B/g/t');designLink.click();await flush();
 assert.equal(run('state.selected'),'B/g/t');assert.equal(run('state.detailTab'),'goal');assert.ok(document.querySelector('#detail [data-action="goal-close"]'));
-assert.match($('engine-actions').getAttribute('aria-label'),/Alpha/);assert.match($('run-mode').textContent,/Alpha/);assert.match($('quota-card').title,/Alpha/);
+assert.match($('quota-card').title,/Alpha/);
 console.log('PASS old detail links → startup project, current Goal controls and explicit-source writes retain engine IDs; foreign detail writes carry its source; raw logs; project board/secondary links; project names without operation labels');
+
+// The engine target follows the filter and the clicked project, never the detail's source.
+await move('/tasks?project=B&view=goals');
+assert.equal(document.querySelector('#goal-board [data-action="goal-start"]'),null);
+assert.equal(document.querySelector('#goal-board [data-action="goal-stop"]'),null);
+assert.equal(document.querySelector('#goal-board [data-action="run-until"]'),null);
+const engineAction=async(action,source,table=false)=>{
+ if(!table)$('engine').onclick();
+ const root=table?$('content'):$('engine-menu');
+ const button=root.querySelector('[data-action="'+action+'"][data-source="'+source+'"]');assert.ok(button,action+' '+source);
+ button.click();await flush();
+ const write=writes.at(-1);assert.equal(write.url.pathname,'/engine/'+action.slice(7));assert.equal(write.url.searchParams.get('project'),source);
+ if(action!=='engine-reload'){
+  const engine=source==='A'?snapshot.engine:engines[source];engine.state=action==='engine-start'?'running':'stopped';engine.restarting=false;
+  await push();assert.equal(run('state.enginePending'),null);
+ }
+};
+await engineAction('engine-start','B');await engineAction('engine-reload','B');await engineAction('engine-stop','B');
+assert.equal(run('state.snapshot.project.name'),'Alpha');assert.equal(run('state.snapshot.engine.state'),'stopped');
+await move('/tasks?project=&view=status');$('engine').onclick();
+for(const source of ['A','B'])assert.ok($('engine-menu').querySelector('[data-action="engine-start"][data-source="'+source+'"]'));
+assert.ok($('engine-menu').textContent.includes('Alpha'));assert.ok($('engine-menu').textContent.includes('Beta'));$('engine-menu').hidePopover();
+await move('/projects');
+assert.ok(document.querySelector('.project-table th[data-col="engine"]'));
+await engineAction('engine-start','B',true);await engineAction('engine-stop','B',true);
+assert.equal(document.querySelectorAll('.project-table td[data-col="running"]').length,2);
+console.log('PASS engine source: filtered Beta menu start/reload/stop, all-project engine list, project engine column start/stop, startup snapshot unchanged');

@@ -60,6 +60,7 @@ function paintColumnFilter() {
  menu.options=fixed?fixed.map(key=>options.get(key)||[key,V.statusName(key),0]):[...options.values()].filter(([,label])=>label.toLowerCase().includes(menu.input.value.toLowerCase()));
  menu.list.innerHTML=T.columnFilter(menu.options,selected,V.esc,V.icons.check);
  menu.index=Math.min(menu.index,menu.options.length-1);
+ V.placeSurface(menu.root,document.querySelector('[data-column-filter="'+menu.column+'"]'));
  const active=menu.list.querySelectorAll('[role="option"]')[menu.index];
  if(active){active.classList.add('active');menu.focus.setAttribute('aria-activedescendant',active.id);active.scrollIntoView({block:'nearest'});}
  else menu.focus.removeAttribute('aria-activedescendant');
@@ -70,7 +71,6 @@ function openColumnFilter(button) {
  const root=document.createElement('div');root.className='column-menu';root.setAttribute('popover','manual');
  root.innerHTML=T.columnMenu(T.columns[column].label,column==='goal');
  document.body.append(root);
- const rect=button.getBoundingClientRect();root.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-288))+'px';root.style.top=rect.bottom+'px';
  const input=root.querySelector('input'), list=root.querySelector('[role="listbox"]');
  state.columnMenu={root,column,input,list,focus:input||list,options:[],index:input?-1:0};
  root.showPopover();paintColumnFilter();state.columnMenu.focus.focus();button.setAttribute('aria-expanded','true');
@@ -106,7 +106,7 @@ function board() {
   const shown=tasks.filter(t=>status!=='running' || !state.runningChip || V.taskStatus(t)===state.runningChip);visible+=shown.length;
   for (const raw of shown) {
    const t=executionTask(raw);
-   const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t,boardData().tasks,boardRowsControl(t),boardEngine(),rowProject(t));
+   const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t,boardData().tasks,rowProject(t));
    row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-label',rowLabel(t));row.hidden=collapsed;
    if (row.innerHTML!==html) row.innerHTML=html;
    body.append(row);existing.delete(key);

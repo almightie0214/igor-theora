@@ -4,7 +4,7 @@ function applySettingsDrafts(data) {
  for(const [kind,payload] of state.saveDrafts){
   if(kind==='models')data.models_shown=payload.shown;
   if(kind==='retro')Object.assign(data.retro,payload.retro);
-  if(kind==='limits')data.limits={max_parallel_tasks:payload.max_parallel_tasks};
+  if(kind==='limits')data.limits={max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent};
   if(kind==='cache')data.cache={claude_ttl:payload.claude_ttl};
   if(kind==='judge')data.judge={...data.judge,enabled:payload.enabled};
   if(kind.startsWith('credits:')){
@@ -35,8 +35,8 @@ document.addEventListener('keydown',event=>{
  document.querySelector('[data-settings-nav]')?.focus({preventScroll:true});
 });
 // A reply that replaced an explicit-save form would resurrect a removed folder or a typed name, so it is withheld while the live form differs (§18.9).
-// Auto-saved kinds keep their own drafts and are not compared here.
-const settingsFormField='#assistant-name,#assistant-threshold,#assistant-folders [data-assistant-folder],#assistant-folder-new,#assistant-rule-kind,#assistant-rule-outside,#assistant-rule-action,#assistant-rule-target,#assistant-rule-tool,#mcp-name,#mcp-command,#mcp-url,#mcp-token,#telegram-token,#judge-key-input';
+// The compaction range also keeps its live node until change hands the edit to the auto-save draft.
+const settingsFormField='#compaction-percent,#assistant-name,#assistant-threshold,#assistant-folders [data-assistant-folder],#assistant-folder-new,#assistant-rule-kind,#assistant-rule-outside,#assistant-rule-action,#assistant-rule-target,#assistant-rule-tool,#mcp-name,#mcp-command,#mcp-url,#mcp-token,#telegram-token,#judge-key-input';
 // The rule server's options arrive after the form is drawn, so only the person's own fields are read.
 function settingsFormValues(root) {
  const out=[];
@@ -62,7 +62,7 @@ function paintSettings(data,force=false) {
  if(tab==='theme'&&$('theme-editor'))return;
  // A full redraw replaces the table the panel sits over, so the panel goes with it: nothing to return to.
  closeModelPanel(false);
- const layout=V.settings({...data,roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
+ const layout=V.settings({...data,roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,modelsOpen:state.modelsOpen,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
  if(!force && settingsFormDirty(tab)){accountQuotas();paintSettingsNav();return;}
  $('content').innerHTML=layout;
  rememberSettingsForm(tab);

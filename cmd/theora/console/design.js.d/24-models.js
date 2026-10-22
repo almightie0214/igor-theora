@@ -22,11 +22,11 @@
  }
  function saveModel() {
   modelDirty=true;
-  const chat=chatID,model={...currentModel()},change=++modelChange;
+  const chat=chatID,source=chatSource,model={...currentModel()},change=++modelChange;
   if(!chat)return;
   modelSaving++;
-  modelWrites=modelWrites.then(()=>post('/design/model',{chat,model})).then(result=>{
-   if(chatID===chat&&modelChange===change){setRoomModel(result.model);paintModels();}
+  modelWrites=modelWrites.then(()=>post('/design/model',{chat,model},source)).then(result=>{
+   if(chatID===chat&&chatSource===source&&modelChange===change){setRoomModel(result.model);paintModels();}
   }).catch(fail).finally(()=>{modelSaving--;});
  }
  function chooseModel(value) {
@@ -46,18 +46,30 @@
   paintModels();modelMenu(false);saveModel();
  }
  function modelMenu(open) {
-  $('design-model-menu').hidden=!open;$('design-model').setAttribute('aria-expanded',String(open));
-  if(open){$('design-model-search').value='';paintModelList();$('design-model-search').focus();}
+  const menu=$('design-model-menu'),button=$('design-model');
+  if(open){
+   if(menu.matches(':popover-open'))return;
+   menu.hidden=false;menu.showPopover();button.setAttribute('aria-expanded','true');
+   $('design-model-search').value='';paintModelList();$('design-model-search').focus();
+  }else {
+   if(menu.matches(':popover-open'))menu.hidePopover();
+   menu.hidden=true;button.setAttribute('aria-expanded','false');
+  }
  }
  function bindModels() {
-  const button=$('design-model'),search=$('design-model-search'),picker=$('design-tools');
-  button.onclick=()=>modelMenu($('design-model-menu').hidden);
+  const button=$('design-model'),search=$('design-model-search'),picker=$('design-tools'),menu=$('design-model-menu');
+  menu.ontoggle=event=>{
+   if(!menu.matches(':popover-open')){
+    menu.hidden=true;button.setAttribute('aria-expanded','false');focusChatTrigger('design-model');
+   }
+  };
+  button.onclick=()=>modelMenu(!menu.matches(':popover-open'));
   button.onkeydown=event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();modelMenu(true);}};
   picker.addEventListener('focusout',event=>{if(!picker.contains(event.relatedTarget))modelMenu(false);});
   search.oninput=()=>{modelIndex=0;paintModelList();};
   search.onkeydown=event=>{
-   if(event.isComposing)return;
-   if(event.key==='Escape'){event.preventDefault();modelMenu(false);button.focus();return;}
+   if(event.isComposing||!menu.matches(':popover-open'))return;
+   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();modelMenu(false);button.focus();return;}
    const options=$('design-model-list').querySelectorAll('[role=option]');
    if(!options.length)return;
    if(['ArrowDown','ArrowUp','Home','End','Enter'].includes(event.key))event.preventDefault();
@@ -91,8 +103,14 @@
    }).join('')}</div>`;
   }).join('');
   put(list,groups||'<p>일치하는 모델 없음</p>');
-  for(const option of list.querySelectorAll('[role=option]'))option.onclick=()=>{chooseModel(option.dataset.value);$('design-model').focus();};
-  modelIndex=Math.max(0,Math.min(modelIndex,options.length-1));markModelOption();
+  list.onclick=event=>{
+   const option=event.target.closest?.('[role=option]');
+   if(!option||!list.contains(option)||!$('design-model-menu').matches(':popover-open'))return;
+   chooseModel(option.dataset.value);$('design-model').focus();
+  };
+  modelIndex=Math.max(0,Math.min(modelIndex,options.length-1));
+  const menu=$('design-model-menu');if(menu.matches(':popover-open'))V.placeSurface(menu,$('design-model'));
+  markModelOption();
  }
  function markModelOption() {
   const options=$('design-model-list').querySelectorAll('[role=option]'),active=options[modelIndex];

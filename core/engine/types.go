@@ -144,6 +144,7 @@ type Limits struct {
 	SharedPaths                                 []string
 	MaxParallelTasks, MaxAttempts, MaxFixRounds int
 	MaxTotalTokens, NoProgressWindow            int
+	CompactionPercent                           int
 	MaxRunDuration, RunTimeout                  time.Duration
 	ProviderBackoffInitial, ProviderBackoffMax  time.Duration
 }
@@ -194,6 +195,7 @@ type outcome struct {
 	err   error
 }
 type job struct {
+	started   time.Time
 	task      graph.Task
 	cancel    context.CancelFunc
 	done      chan outcome
@@ -276,6 +278,8 @@ type Engine struct {
 	afterGroupArm func(graph.TaskRef)
 	// Test hook before the worker opens its first stage.
 	beforeAttempt func()
+	// Test hook after priority planning and before durable revalidation.
+	beforePriorityPause func()
 }
 
 func New(deps Deps) *Engine {
@@ -307,6 +311,9 @@ func validateDeps(deps Deps) error {
 }
 
 func validateLimits(l Limits) error {
+	if l.CompactionPercent < 50 || l.CompactionPercent > 95 {
+		return fmt.Errorf("engine CompactionPercent must be from 50 to 95")
+	}
 	settings := []struct {
 		name  string
 		value int64

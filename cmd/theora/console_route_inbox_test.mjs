@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {run,flush,move,dispatch,$,document,body,html,counts,requests,rows,push,apiOverrides,writes,eventStream,snapshot,location} from './console_dom_fixture.mjs';
+import {run,flush,move,dispatch,$,document,body,html,counts,requests,rows,push,apiOverrides,writes,eventStream,snapshot,sourceInboxes,location} from './console_dom_fixture.mjs';
 
 async function checkInbox() {
  const hostile='<img src=x onerror="bad"> "';
@@ -66,3 +66,51 @@ async function checkInbox() {
  console.log('PASS inbox: labels, literal argv/reason, decision/retro, approve/deny payloads, single/all dismiss, empty state, auth route and hostile URL/body filtering; inside stays open, outside/bell/Escape close with ARIA, Escape focus/default only while open');
 }
 await checkInbox();
+
+async function checkProjectInbox() {
+ const task={kind:'blocked',key:'same-task',goal:'g',task:'t',text:'needs attention'};
+ const retro={kind:'retro',key:'same-retro',id:'same-card',title:'retro'};
+ const ready={kind:'design_ready',key:'same-ready',chat:1,goal:'new-goal',revision:3,title:'ready'};
+ snapshot.inbox=[task,{...retro,source:'Alpha card'},ready];
+ sourceInboxes.set('B',[{...task},{...retro,source:'Beta card'},{...ready}]);
+ await move('/design?project=A');await push();$('bell').click();
+ assert.equal(run('projectStreams.get("B")?.path'),'/events?project=B','inbox source disconnected outside the board');
+ assert.match($('inbox').textContent,/Alpha/);assert.match($('inbox').textContent,/Beta/);
+ assert.equal($('inbox-count').textContent,'6');
+ assert.equal(run('state.snapshot.project.name'),'Alpha','foreign base replaced startup state');
+ const buttons=()=>document.querySelectorAll('#inbox [data-action="inbox-dismiss"]');
+ const visible=()=>buttons().map(b=>b.dataset.source+'/'+b.dataset.key);
+ const bAction=action=>document.querySelector(`#inbox [data-action="${action}"][data-source="B"]`);
+ assert.equal(document.querySelector('#inbox [data-action="grant"][data-source="A"]'),null);
+ assert.ok(bAction('grant'),'foreign task lookup must use its own blocked state');
+ document.querySelector('#inbox [data-task="g/t"][data-source="B"]').click();await flush();
+ assert.equal(run('state.source'),'B');assert.match($('detail-heading').textContent,/Beta Task/);
+ bAction('design-open').click();await flush();
+ assert.equal(location.pathname,'/design/1');assert.equal(location.searchParams.get('source'),'B');assert.equal($('inbox').hidden,true);
+ $('bell').click();bAction('design-register').click();await flush();
+ assert.equal(writes.at(-1).url.pathname,'/design/register');assert.equal(writes.at(-1).url.searchParams.get('project'),'B');
+ assert.deepEqual(JSON.parse(writes.at(-1).options.body),{chat:1,goal:'new-goal',revision:3});
+ apiOverrides.set('/design/send',{chat:9});bAction('design-chat').click();await flush();
+ const chatWrite=writes.at(-1);assert.equal(chatWrite.url.pathname,'/design/send');assert.equal(chatWrite.url.searchParams.get('project'),'B');
+ assert.deepEqual(JSON.parse(chatWrite.options.body).attachments,[{name:'same-card.md',mime:'text/plain',data:'Beta card'}]);
+ assert.equal(location.pathname,'/design/9');assert.equal(location.searchParams.get('source'),'B');apiOverrides.delete('/design/send');
+ $('bell').click();
+ const bDismiss=buttons().find(b=>b.dataset.source==='B'&&b.dataset.key==='same-task');bDismiss.focus();bDismiss.click();
+ assert.ok(visible().includes('A/same-task'));assert.ok(!visible().includes('B/same-task'));
+ assert.equal(document.activeElement.dataset.source,'B');assert.equal(document.activeElement.dataset.key,'same-retro');
+ await push();assert.ok(!visible().includes('B/same-task'));assert.equal(document.activeElement.dataset.source,'B');
+ await flush();assert.equal(writes.at(-1).url.searchParams.get('project'),'B');assert.deepEqual(JSON.parse(writes.at(-1).options.body),{keys:['same-task']});
+ let release,reject;
+ apiOverrides.set('/inbox/dismiss?project=A',new Promise(resolve=>release=resolve));
+ apiOverrides.set('/inbox/dismiss?project=B',new Promise((_resolve,no)=>reject=no));
+ const before=writes.length;document.querySelector('[data-action="inbox-dismiss-all"]').click();
+ assert.deepEqual(visible(),[]);assert.equal(document.activeElement,$('bell'));
+ assert.deepEqual(writes.slice(before).map(w=>[w.url.searchParams.get('project'),JSON.parse(w.options.body).keys]),[['A',['same-task','same-retro','same-ready']],['B',['same-retro','same-ready']]]);
+ release({});reject(new Error('Beta dismiss failed'));await flush();
+ assert.deepEqual(visible(),['B/same-retro','B/same-ready']);assert.match($('toasts').textContent,/Beta dismiss failed/);
+ apiOverrides.delete('/inbox/dismiss?project=A');apiOverrides.delete('/inbox/dismiss?project=B');
+ snapshot.inbox=[];sourceInboxes.set('B',[]);await push();
+ sourceInboxes.set('B',[task]);await push();assert.deepEqual(visible(),['B/same-task']);
+ console.log('PASS project inbox: all-source live rows on design, source labels and task state, foreign task/design/register/retro writes, colliding-key isolation and focus, per-source dismiss-all rollback and hidden-key cleanup');
+}
+await checkProjectInbox();

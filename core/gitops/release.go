@@ -18,6 +18,9 @@ func (r *Repo) Fetch(ctx context.Context, remote, branch string) (CommandResult,
 	if remote == "" || strings.HasPrefix(remote, "-") {
 		return CommandResult{ExitCode: -1}, errors.New("fetch remote is empty or starts with an option")
 	}
+	if branch == "" {
+		return r.releaseCommand(ctx, "fetch", "--", remote)
+	}
 	if err := revisionArgument(branch); err != nil {
 		return CommandResult{ExitCode: -1}, err
 	}

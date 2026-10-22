@@ -60,6 +60,10 @@ func executeWithIssues(ctx context.Context, args []string, cwd string, out, stde
 	if len(args) == 1 && args[0] == executionContractCommand {
 		return executionSupportCommand(out)
 	}
+	if len(args) == 1 && args[0] == "__rebuild-skip" {
+		_, err := fmt.Fprintln(out, "1")
+		return resultCode(err)
+	}
 	logger := slog.New(slog.NewJSONHandler(stderr, nil))
 	arg, err := parseArguments(args, cwd)
 	if err != nil {
@@ -80,13 +84,12 @@ func executeWithIssues(ctx context.Context, args []string, cwd string, out, stde
 }
 
 func parseArguments(args []string, cwd string) (arguments, error) {
-	a := arguments{project: cwd, branch: "main", childArgs: append([]string{"--child"}, args...)}
+	a := arguments{project: cwd, childArgs: append([]string{"--child"}, args...)}
 	fs := flag.NewFlagSet("theora", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&a.project, "project", cwd, "project directory")
 	fs.StringVar(&a.name, "name", "", "project name")
 	fs.StringVar(&a.clone, "clone", "", "repository address to clone into the project")
-	fs.StringVar(&a.branch, "branch", "main", "integration branch")
 	fs.StringVar(&a.provider, "provider", "codex", "authentication provider: codex|claude|xai")
 	fs.StringVar(&a.account, "account", "", "account key for logout")
 	fs.IntVar(&a.attempt, "attempt", 0, "attempt number")
@@ -153,9 +156,6 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 func validateArguments(a arguments, fs *flag.FlagSet) error {
 	if strings.TrimSpace(a.project) == "" {
 		return errors.New("--project must not be blank")
-	}
-	if strings.TrimSpace(a.branch) == "" {
-		return errors.New("--branch must not be blank")
 	}
 	counts := map[string][2]int{"project add": {1, 1}, "project list": {0, 0}, "project remove": {1, 1}, "project rename": {2, 2}, "project path": {2, 2}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 1}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "compare add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal issue": {1, 1}, "goal stop": {1, 1}, "goal start": {1, 1}, "task approve": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "task grant": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "retro metrics": {0, 0}, "retro attempts": {0, 0}, "uicheck": {0, 0}, "version": {0, 0}}
 	count, ok := counts[a.command]

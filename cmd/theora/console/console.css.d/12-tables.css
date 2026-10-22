@@ -33,6 +33,16 @@ tr.group .status-group-head>[data-group]{margin-right:8px}
 tr.group .status-group-head .group-run{margin-left:auto;white-space:nowrap}
 tr.group .status-group-head .small-label[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-text)}
 #board-result{margin:8px 0;font-size:13px;color:var(--text-sub)}
+.goal-priority{min-width:0;margin:0 0 16px;padding:0;border:0}
+.goal-priority legend{font-weight:600;padding:0}
+.goal-priority p{margin:8px 0}
+.priority-list [data-priority-item]{display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 8px;overflow-wrap:anywhere}
+.priority-list [data-priority-goal]{cursor:grab;touch-action:pan-x pan-y pinch-zoom}
+.priority-list [data-priority-goal]:focus-visible{outline:2px solid var(--accent-ring);outline-offset:-2px}
+.priority-list .order-handle{display:inline-flex;flex:none}
+.priority-list [data-priority-divider]{border-top:1px solid var(--line-strong);color:var(--muted);font-size:12px}
+.goal-priority:disabled [data-priority-goal]{cursor:default}
+.goal-priority:disabled .order-handle{touch-action:pan-x pan-y pinch-zoom}
 tr.group .dot.blocked{background:var(--blocked)}
 tr.group .dot.running{background:var(--running)}
 tr.group .dot.pending{background:var(--pending)}

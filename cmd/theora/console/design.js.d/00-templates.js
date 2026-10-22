@@ -1,6 +1,6 @@
 import * as V from '/static/views.js';
 const $=id=>document.getElementById(id);
-const goalLink=id=>`<a href="/projects" data-design-goal="${V.esc(id)}">Goal ${V.esc(id)} 확인</a>`;
+const goalLink=(id,source='')=>`<a href="/projects" data-source="${V.esc(source)}" data-design-goal="${V.esc(id)}">Goal ${V.esc(id)} 확인</a>`;
 const count=n=>n>=1000?(n/1000).toFixed(1)+'k':String(n||0);
 const tokens=t=>`입력 ${count((t?.uncached||0)+(t?.cached||0))} (캐시 ${count(t?.cached)}) · 출력 ${count(t?.output)}`;
 const chatTitle=c=>c?.title||'새 대화';
@@ -22,8 +22,10 @@ const foldAttrs=(key,label)=>`data-fold="${V.esc(key)}" data-fold-label="${V.esc
 function modelTools() {
  return `<div id="design-model-tools" class="design-model-tools" ${foldAttrs('model','모델·추론')}><button id="design-fast" class="icon-btn" aria-label="빠른 모드" aria-pressed="false" aria-describedby="design-fast-note">${V.icons.zap}<small id="design-fast-note" hidden></small></button><button id="design-model" aria-label="모델" aria-haspopup="listbox" aria-expanded="false"></button><input id="design-effort" type="hidden"><div class="design-reasoning effort-control"><small>추론</small><input id="design-reasoning" type="range" min="0" step="1" aria-label="추론 강도" aria-describedby="design-effort-note" list="design-effort-ticks"><datalist id="design-effort-ticks"></datalist><small id="design-effort-note"></small></div></div>`;
 }
-function attachments(items) {
- return (items||[]).map(a=>`<a class="design-file" href="/api/design/attachment/${a.id}" target="_blank" rel="noopener">${a.mime.startsWith('image/')?`<img src="/api/design/attachment/${a.id}" alt="${V.esc(a.name)}" height="96">`:''}<span data-user>${V.esc(a.name)} · ${size(a.size)}</span></a>`).join('');
+const projectPath=(path,source)=>source?path+(path.includes('?')?'&':'?')+'project='+encodeURIComponent(source):path;
+const chatPath=(id,source)=>'/design'+(id?'/'+id:'')+(source?'?source='+encodeURIComponent(source):'');
+function attachments(items,source) {
+ return (items||[]).map(a=>`<a class="design-file" href="${projectPath('/api/design/attachment/'+a.id,source)}" target="_blank" rel="noopener">${a.mime.startsWith('image/')?`<img src="${projectPath('/api/design/attachment/'+a.id,source)}" alt="${V.esc(a.name)}" height="96">`:''}<span data-user>${V.esc(a.name)} · ${size(a.size)}</span></a>`).join('');
 }
 function composer() {
  return `<div class="design-delivery-tools" hidden><small id="design-delivery-note" role="status"></small><button id="design-edit-cancel" class="small-label" hidden>수정 닫기</button><button id="design-stop" class="small-label" hidden>중지</button></div>
@@ -31,7 +33,7 @@ function composer() {
 <div id="design-tools" class="design-compose-tools"><input id="design-file-input" type="file" multiple accept="${accept}" hidden>
 <div id="design-timing" role="group" aria-label="메시지 전달 시점" hidden><button id="design-queue-mode" class="small-label" aria-pressed="true">끝나면 보내기</button><button id="design-steer-mode" class="small-label" aria-pressed="false">지금 끼어들기</button></div>
 ${modelTools()}
-<div id="design-model-menu" hidden><input id="design-model-search" class="menu-search" type="search" role="combobox" aria-label="모델 검색" aria-autocomplete="list" aria-expanded="true" aria-controls="design-model-list"><div id="design-model-list" role="listbox" aria-label="모델"></div></div></div><small id="design-model-note" role="status"></small>`;
+<div id="design-model-menu" popover="auto" hidden><input id="design-model-search" class="menu-search" type="search" role="combobox" aria-label="모델 검색" aria-autocomplete="list" aria-expanded="true" aria-controls="design-model-list"><div id="design-model-list" role="listbox" aria-label="모델"></div></div></div><small id="design-model-note" role="status"></small>`;
 }
 
 function chatBadge(c,open) {
@@ -41,18 +43,20 @@ function chatBadge(c,open) {
  const counts=c.id===open?'':(c.unread_answers>0||c.unread_errors>0?`<span class="design-chat-badges">${c.unread_answers>0?`<span class="badge open">${V.esc('새 답 '+c.unread_answers)}</span>`:''}${c.unread_errors>0?`<span class="badge blocked">${V.esc('새 오류 '+c.unread_errors)}</span>`:''}</span>`:'');
  return (c.kind==='telegram'?'<span class="badge">Telegram</span>':'')+(label?`<span class="badge ${tone}">${V.esc(label)}</span>`:'')+counts;
 }
-function chatList(chats,id) {
+function chatList(list,id,source) {
+ const chats=list.chats,errors=[list.registry_error,...(list.projects||[]).filter(p=>p.error).map(p=>p.name+': '+p.error)].filter(Boolean);
+ const failure=list.partial?`<p class="error-text" role="alert">일부 프로젝트 조회 불가 <span data-user>${V.esc(errors.join(' · '))}</span></p>`:'';
  // The list pane carries its own way back so the body can stay hidden and inert.
- return `<button id="design-list-back" class="small-label" hidden>뒤로</button><button id="design-new" class="small-label">새 대화</button>`+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id?'active':''}" href="/design/${c.id}"><strong data-user>${V.esc(chatTitle(c))}</strong><small>${V.timeTag(c.updated_at)}</small>${chatBadge(c,id)}</a>`).join(''):V.empty('아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
+ return `<button id="design-list-back" class="small-label" hidden>뒤로</button><button id="design-new" class="small-label">새 대화</button>`+failure+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id&&(!c.project||c.project===source)?'active':''}" href="${chatPath(c.id,c.project)}"><strong data-user>${V.esc(chatTitle(c))}</strong>${c.project_name?`<small data-user>${V.esc(c.project_name)}</small>`:''}<small>${V.timeTag(c.updated_at)}</small>${chatBadge(c,!c.project||c.project===source?id:null)}</a>`).join(''):V.empty(list.partial?'불러온 대화가 없습니다.':'아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
 }
-function turnRequest(t,clock) {
+function turnRequest(t,clock,source) {
  if(t.kind==='review'||t.kind==='revise') {
   const revision=t.text.match(/^설계 리뷰 (r\d+) \(run \d+\)/m)?.[1]||'';
   const label=t.kind==='review'?t.text:`리뷰 지적 반영 · ${revision}`;
   const details=t.kind==='revise'?`<details class="design-findings"><summary>리뷰 지적 보기</summary>${V.sourceBox(t.text,true,'text')}</details>`:'';
   return `<div class="design-system" data-message="${t.id}:system"><p>${V.esc(label)} ${clock}</p>${details}</div>`;
  }
- return `<div class="design-user" data-message="${t.id}:user">${t.kind==='answer'?'<small class="design-choice-reply">결정 카드에 답함</small>':''}<div class="design-user-row"><p data-user class="design-message">${V.esc(t.text)}</p></div><div class="design-files">${attachments(t.attachments)}</div><div class="design-queue" data-queue="${t.id}">${clock}<small class="small-label" data-delivery="${t.id}" role="status"></small>${t.delivery==='queued'?['now','edit','cancel'].map((action,i)=>`<button class="small-label" data-queue-action="${action}" data-turn="${t.id}">${['지금 보내기','수정','취소'][i]}</button>`).join(''):''}</div></div>`;
+ return `<div class="design-user" data-message="${t.id}:user">${t.kind==='answer'?'<small class="design-choice-reply">결정 카드에 답함</small>':''}<div class="design-user-row"><p data-user class="design-message">${V.esc(t.text)}</p></div><div class="design-files">${attachments(t.attachments,source)}</div><div class="design-queue" data-queue="${t.id}">${clock}<small class="small-label" data-delivery="${t.id}" role="status"></small>${t.delivery==='queued'?['now','edit','cancel'].map((action,i)=>`<button class="small-label" data-queue-action="${action}" data-turn="${t.id}">${['지금 보내기','수정','취소'][i]}</button>`).join(''):''}</div></div>`;
 }
 const choiceAnswerLines=(text,titles)=>{
  const parts=[];let current=[];
@@ -81,9 +85,9 @@ function completedDuration(t) {
  const seconds=(Date.parse(t.answered_at)-Date.parse(t.created_at))/1000;
  return seconds>=0?` · 소요 ${Math.floor(seconds/60)}분 ${Math.floor(seconds%60)}초`:'';
 }
-function thread(data,engine,profile) {
+function thread(data,engine,profile,source) {
  const c=data?.chat,usage=`누적 사용량 · ${tokens(c)}`;
- const heading=`<button id="design-list-toggle" class="icon-btn" aria-label="대화 목록" data-tip="대화 목록" hidden>${V.icons.list}</button><h2 class="assistant-answer-heading">${V.assistantIdentity(profile)}</h2><p data-user>${V.esc(chatTitle(c))}</p>${c?'<button id="design-menu-button" class="icon-btn" popovertarget="design-chat-menu" aria-label="대화 메뉴" data-tip="대화 메뉴" aria-haspopup="menu" aria-expanded="false">'+V.icons.more+'</button><div id="design-chat-menu" class="row-menu" popover role="menu" aria-label="대화 메뉴">'+['설정','압축','초기화','삭제'].map((label,i)=>`${i===3?'<div class="menu-sep" role="separator"></div>':''}<button class="btn${i===3?' btn-danger':''}" role="menuitem" data-chat-action="${['scope','compact','reset','delete'][i]}">${label}</button>`).join('')+'</div>':''}${c?`<small class="design-chat-stats" ${foldAttrs('usage:'+c.id,'사용량 · '+tokens(c))}><span data-fold-content>${usage}<span id="design-context"></span></span></small>`:''}${(data?.drafts||[]).filter(d=>d.goal_id).map(d=>goalLink(d.goal_id)).join(' · ')}`;
+ const heading=`<button id="design-list-toggle" class="icon-btn" aria-label="대화 목록" data-tip="대화 목록" hidden>${V.icons.list}</button><h2 class="assistant-answer-heading">${V.assistantIdentity(profile)}</h2><p data-user>${V.esc(chatTitle(c))}</p>${c?'<button id="design-menu-button" class="icon-btn" popovertarget="design-chat-menu" aria-label="대화 메뉴" data-tip="대화 메뉴" aria-haspopup="menu" aria-expanded="false">'+V.icons.more+'</button><div id="design-chat-menu" class="row-menu" popover role="menu" aria-label="대화 메뉴">'+['설정','압축','초기화','삭제'].map((label,i)=>`${i===3?'<div class="menu-sep" role="separator"></div>':''}<button class="btn${i===3?' btn-danger':''}" role="menuitem" data-chat-action="${['scope','compact','reset','delete'][i]}">${label}</button>`).join('')+'</div>':''}${c?`<small class="design-chat-stats" ${foldAttrs('usage:'+c.id,'사용량 · '+tokens(c))}><span data-fold-content>${usage}<span id="design-context"></span></span></small>`:''}${(data?.drafts||[]).filter(d=>d.goal_id).map(d=>goalLink(d.goal_id,source)).join(' · ')}`;
  let day='';
  const time=at=>{
   const local=localTime(at);if(!local)return {divider:'',clock:''};
@@ -94,7 +98,7 @@ function thread(data,engine,profile) {
   const user=time(t.created_at),answer=time(t.answered_at);
   const detail=t.answer||t.answered_model?`${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}`:'';
   const meta=detail?`<small ${foldAttrs('turn:'+t.id,'모델·토큰')}>${answer.clock?`<span data-fold-keep>${answer.clock} · </span>`:''}<span data-fold-content>${detail}</span></small>`:answer.clock?`<small>${answer.clock}</small>`:'';
-  return `<article data-thread-turn="${t.id}">${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.answer?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}</div>`:''}${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p data-user class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p data-user class="muted">${V.esc(t.answer)}</p>`:t.answer?`<div data-user>${V.md(t.answer,'design-turn-'+t.id)}</div>`:''}${meta}${V.assistantTurn(t)}${decisionCard(t,data.turns,c?.pending_choice===t.id)}</div></article>`;
+  return `<article data-thread-turn="${t.id}">${user.divider}${turnRequest(t,user.clock,source)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.answer?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}</div>`:''}${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p data-user class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p data-user class="muted">${V.esc(t.answer)}</p>`:t.answer?`<div data-user>${V.md(t.answer,'design-turn-'+source+'/'+t.id)}</div>`:''}${meta}${V.assistantTurn(t)}${decisionCard(t,data.turns,c?.pending_choice===t.id)}</div></article>`;
  }).join('');
  return {heading,usage,messages:turns};
 }

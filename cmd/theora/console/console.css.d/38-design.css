@@ -36,8 +36,6 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-messages{padding:24px 32px;font-size:var(--fs-read);line-height:23px}
 .design-answer,.design-user-row{max-width:760px;font-size:var(--fs-read);line-height:23px}
 .design-input{display:flex;flex-direction:column;flex:none;max-height:max(115px,60cqh);overflow-y:auto;overscroll-behavior:contain;padding:0 32px 17px}
-/* The upward-opening model menu must stay outside the composer's scrolling area (UI 표준 §5.7). */
-.design-input:has(#design-model-menu:not([hidden])){overflow:visible}
 #design-thread{overflow-anchor:none;scroll-behavior:auto}
 .design-date{text-align:center;color:var(--muted);font-size:11px;margin:12px 0;border-bottom:1px solid var(--line)}
 #design-thread time{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
@@ -117,7 +115,9 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 #design-model{display:inline-flex;min-width:80px;max-width:180px;padding:0 4px;font-size:12px;text-align:left;gap:4px}
 #design-model span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #design-model svg{flex:none}
-#design-model-menu{position:absolute;right:0;bottom:100%;z-index:6;width:300px;max-width:calc(100vw - 40px)}
+#design-model-menu{position:fixed;inset:auto;margin:0;width:300px;max-width:var(--surface-width);color:var(--text)}
+#design-model-menu:popover-open{display:flex;flex-direction:column}
+#design-model-list{flex:none}
 #design-model-menu[hidden]{display:none}
 #design-fast:disabled{opacity:.4}
 .design-reasoning{width:auto;max-width:100%;min-width:0;flex-wrap:wrap;gap:var(--sp-1)}
@@ -182,7 +182,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 @media (width >= 900px){.settings-nav{position:sticky;top:0;align-self:start}}
 .column-filter.icon-btn{width:24px;height:24px;min-height:24px;vertical-align:middle;margin-left:4px}
 .column-filter[aria-pressed=true]{color:var(--accent)}
-.column-menu{position:fixed;inset:auto;margin:0;width:280px;max-width:calc(100vw - 16px);color:var(--text)}
+.column-menu{position:fixed;inset:auto;margin:0;width:280px;max-width:var(--surface-width);color:var(--text)}
 
 .column-menu [role=option]{cursor:pointer}
 .column-menu [role=option].zero,.column-menu [role=option].zero small{color:var(--muted)}

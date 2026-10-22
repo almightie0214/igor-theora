@@ -4,8 +4,8 @@
   const logTops=[...progress.values()].flatMap(p=>[...p.node.querySelectorAll('.design-progress-log')].map(node=>({node,top:node.scrollTop})));
   const listNode=root.querySelector('.design-list'),draftNode=root.querySelector('.design-draft');
   const listTop=listNode?.scrollTop||0,listLeft=listNode?.scrollLeft||0,draftTop=draftNode?.querySelector('.design-draft-body')?.scrollTop||0;
-  const content=thread(data,engine,settings?.assistant);
-  put(listNode,chatList(list.chats,id));
+  const content=thread(data,engine,settings?.assistant,chatSource);
+  put(listNode,chatList(list,id,chatSource));
   put(root.querySelector('.design-heading'),content.heading);
   put(root.querySelector('.design-messages'),content.messages);
   const drafts=(data?.drafts||[]).filter(d=>!d.goal_id||d.ready),current=drafts.find(d=>d.id===selectedDraft)||drafts[0];
@@ -13,7 +13,7 @@
   put(draftNode,draftPanel(drafts,tab,current));draftNode.querySelector('.design-draft-body').scrollTop=draftTop;
   applyFolds(root,focusFold);
   if(listNode){listNode.scrollTop=listTop;listNode.scrollLeft=listLeft;}
-  if($('design-new'))$('design-new').onclick=()=>{markPick();navigate('/design').catch(fail);};
+  if($('design-new'))$('design-new').onclick=()=>{markPick();navigate(chatPath(0)).catch(fail);};
   for(const link of listNode?.querySelectorAll('a.design-chat')||[])link.onclick=event=>markPick(event);
   if($('design-list-toggle'))$('design-list-toggle').onclick=showList;
   if($('design-list-back'))$('design-list-back').onclick=()=>returnToBody('design-list-toggle');
@@ -50,26 +50,29 @@
   if(!chat||chat.id!==id||chatID!==id||document.hidden||!valid()||!bodyShown())return;
   const turns=(data.turns||[]).filter(t=>t.unread===true).map(t=>t.id);
   if(!turns.length)return;
-  const key=id+':'+turns.join(',');
+  const key=composeKey(id)+':'+turns.join(',');
   if(readMarks.has(key))return;
   readMarks.add(key);
   // Unread badges already signal failure.
   post('/design/read',{chat:id,turns}).catch(()=>{}).finally(()=>readMarks.delete(key));
  }
+ function focusChatTrigger(id='design-menu-button') {
+  const target=[id,'design-list-back','design-list-toggle','design-new'].map($).find(node=>node?.isConnected&&node.checkVisibility());
+  target?.focus({preventScroll:true});
+ }
  function bindChatMenu(root) {
   const menu=$('design-chat-menu'),opener=$('design-menu-button');if(!menu)return;
   let last=false;
   menu.ontoggle=event=>{
-   const open=event.newState==='open';opener.setAttribute('aria-expanded',String(open));
-   if(!open){if(opener.isConnected&&!chatDialog?.open)opener.focus();return;}
-   const r=opener.getBoundingClientRect();
-   menu.style.top=Math.max(8,Math.min(r.bottom,window.innerHeight-8-menu.getBoundingClientRect().height))+'px';
-   menu.style.right=Math.max(8,Math.min(window.innerWidth-r.right,window.innerWidth-menu.getBoundingClientRect().width-8))+'px';
+   const open=menu.matches(':popover-open');opener.setAttribute('aria-expanded',String(open));
+   if(!open){if(!chatDialog?.open)focusChatTrigger();return;}
+   V.placeSurface(menu,opener);
    const items=menu.querySelectorAll('button');items[last?items.length-1:0]?.focus();last=false;
   };
-  menu.onkeydown=event=>V.menuKeys(event,menu,opener,()=>menu.hidePopover());
+  menu.onkeydown=event=>{if(menu.matches(':popover-open'))V.menuKeys(event,menu,opener,()=>menu.hidePopover());};
   opener.onkeydown=event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();last=event.key==='ArrowUp';menu.showPopover();}};
   for(const button of root.querySelectorAll('[data-chat-action]'))button.onclick=()=>{
+   if(!menu.matches(':popover-open'))return;
    const chat=data.chat,action=button.dataset.chatAction;
    $('design-chat-menu').hidePopover();
    if(action==='compact'){changeChat(chat,action,{}).catch(fail);return;}
@@ -85,21 +88,22 @@
    const confirm=dialog.querySelector('[data-chat-dialog="dialog-confirm"]');
    if(action==='delete'){confirm.classList.remove('btn-accent');confirm.classList.add('btn-danger');}
    confirm.onclick=async()=>{
-    if(busy)return;busy=true;confirm.disabled=true;
+    if(busy||!dialog.open)return;busy=true;confirm.disabled=true;
     try {
      const fields=scope?{mode:dialog.querySelector('#chat-mode').value,folders:dialog.querySelector('#chat-folders').value.split('\n').filter(s=>s!=='')}:{};
      await changeChat(chat,action,fields);dialog.close();
     }catch(error){dialog.querySelector('.error-text').textContent=error.message;}
     finally{busy=false;confirm.disabled=false;}
    };
-   dialog.addEventListener('close',()=>{dialog.remove();if(chatDialog===dialog)chatDialog=null;if(button.isConnected)$('design-menu-button')?.focus();});
+   dialog.addEventListener('close',()=>{dialog.remove();if(chatDialog===dialog)chatDialog=null;focusChatTrigger();});
    document.body.append(dialog);dialog.showModal();
   };
  }
  async function changeChat(chat,action,fields) {
-  const result=await post('/design/'+action,{chat:chat.id,...fields});
+  const source=chatSource;
+   const result=await post('/design/'+action,{chat:chat.id,...fields},source);
   if(result.status!==200)throw new Error(result.error);
   if(result.warnings?.length)fail(new Error(result.warnings.map(w=>w.folder+' ('+w.operation+'): '+w.error).join('\n')));
-  if(chatID!==chat.id||!currentChat())return;
+  if(chatID!==chat.id||chatSource!==source||!currentChat())return;
   if(action==='delete')await navigate('/design');else await reload();
  }

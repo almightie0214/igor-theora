@@ -57,7 +57,7 @@ const auto=$('project-operations').querySelector('[data-execution-action="auto"]
 assert.match(auto.getAttribute('title'),/기본 OFF.*ON 이후 새 등록만.*기존 작업 소급 시작 안 함/);
 assert.equal(auto.getAttribute('aria-pressed'),'false');
 // Text nodes only: target names in accessibility/title attributes remain intact.
-const visibleText=node=>node.hidden?'':node.tag==='option'?'':node._text+node.children.map(visibleText).join('');
+const visibleText=node=>node.hidden||node.id==='engine'?'':node.tag==='option'?'':node._text+node.children.map(visibleText).join('');
 assert.doesNotMatch(visibleText(document.querySelector('header'))+visibleText($('filters')),/Alpha/);
 assert.ok($('project-filter').querySelectorAll('option').some(n=>n.textContent==='Alpha'));
 assert.match(auto.getAttribute('aria-label'),/Alpha/);
@@ -150,6 +150,10 @@ async function checkProjectCreate() {
   };
  `);
  opener.click();await flush();$('project-path').value='/isolated/new';$('project-name').value='새 프로젝트';
+ const nameInput=$('project-name');nameInput.focus();nameInput.selectionStart=1;nameInput.selectionEnd=4;
+ const count=writes.length;viewport.height=500;viewport.offsetTop=32;viewportEvent('resize');viewportEvent('scroll');
+ assert.equal($('project-name')===nameInput,true);assert.equal(document.activeElement===nameInput,true);
+ assert.equal(nameInput.value,'새 프로젝트');assert.equal(nameInput.selectionStart,1);assert.equal(nameInput.selectionEnd,4);assert.equal(writes.length,count);
  $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
  assert.equal($('project-dialog').open,true);assert.equal($('project-path').value,'/isolated/new');assert.equal($('project-name').value,'새 프로젝트');
  assert.equal($('project-error').textContent,'invalid primary repository\nbranch mismatch\n프로젝트 검증 실패');
@@ -396,6 +400,7 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  assert.equal($('theme').getAttribute('aria-label'),'테마');
  assert.equal(menu.hasAttribute('popover'),true);
  assert.equal(menu.parent,document.body);
+ menu.showPopover();
  assert.equal(cards.length,28);
  assert.deepEqual(cards.map(card=>card.dataset.theme),V.themes.map(theme=>theme.id));
  assert.deepEqual(cards.map(card=>card.dataset.scheme),V.themes.map(theme=>theme.scheme));
@@ -416,10 +421,11 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  const dark=cards.find(card=>card.dataset.theme==='dark');
  for(const fn of menu.handlers.pointerover||[])fn({target:dark});
  dark.focus();
- for(const fn of menu.handlers.toggle||[])fn({newState:'closed'});
+ menu.hidePopover();
  assert.equal(document.documentElement.dataset.theme,'light');
  assert.equal(document.documentElement.dataset.scheme,'light');
  assert.equal(document.activeElement,$('theme'));
+ menu.showPopover();
  cards.find(card=>card.dataset.theme==='emerald').querySelector('.theme-read').click();
  assert.equal(run("localStorage.getItem('theme')"),'emerald');
  assert.equal(document.documentElement.dataset.theme,'emerald');
@@ -458,6 +464,99 @@ assert.equal($('page-create').hidden,false);assert.equal($('page-create').queryS
 console.log('PASS direct filtered board entry: Goal create appears for another project without waiting on the project list');
 
 await checkViewportFrame();
+await checkFloatingPanels();
+await checkSurfaceReading();
+async function checkSurfaceReading() {
+ mediaDefaults.set('(hover: none), (pointer: coarse)',true);
+ Object.assign(viewport,{width:390,height:240,offsetTop:0,offsetLeft:0,scale:1});
+ boot('http://fixture.invalid/tasks');await flush();
+ run(`state.quotas=Array.from({length:30},(_,i)=>({provider:'codex',key:'read-'+i,rank:i+1,name:'계정 '+i,connected:true,windows:[]}));state.quota='read-29';quotas();`);
+ const menu=$('quota-menu'),list=$('quota-list'),summary=menu.querySelector('summary');
+ const rows=list.querySelectorAll('[data-quota]'),last=rows.at(-1),before=writes.length;
+ summary.bounds={left:0,right:28,top:200,bottom:228,width:28,height:28};
+ // Model the browser's scroll clamp when a layout read enlarges this long list's visible box.
+ const total=rows.length*40;let position=0;
+ const height=()=>Math.min(total,360,parseFloat(list.style.getPropertyValue('--surface-room'))||viewport.height);
+ const clamp=()=>{position=Math.max(0,Math.min(position,total-height()));};
+ Object.defineProperty(list,'scrollTop',{configurable:true,get(){clamp();return position;},set(value){position=value;clamp();}});
+ list.getBoundingClientRect=()=>{clamp();return {left:0,right:320,top:0,bottom:height(),width:320,height:height()};};
+ menu.open=true;viewportEvent('resize');
+ list.scrollTop=total-200;list.scrollLeft=12;last.focus({preventScroll:true});
+ const top=list.scrollTop,left=list.scrollLeft;assert.ok(top>0);
+ for(const type of ['resize','scroll']) {
+  viewportEvent(type);
+  assert.equal(list.scrollTop,top,'surface measurement lost the reading position on '+type);assert.equal(list.scrollLeft,left);
+  assert.equal(list.querySelectorAll('[data-quota]').at(-1)===last,true);assert.equal(document.activeElement===last,true);
+  assert.equal(run('state.quota'),'read-29');assert.equal(writes.length,before);
+ }
+ const contents=()=>({keys:list.querySelectorAll('[data-quota]').map(row=>row.dataset.quota),text:list.textContent,tips:list.querySelectorAll('[data-tip]').map(node=>node.dataset.tip)});
+ const bounds=list.getBoundingClientRect;let measured=null;
+ list.getBoundingClientRect=()=>{measured=contents();return bounds();};
+ run(`
+  const quotaReadFetch=fetch, quotaReadPaths=[];
+  let quotaReadFails=false;
+  fetch=async(path,options)=>{
+   quotaReadPaths.push(path);
+   if(new URL(path,location).pathname!=='/api/quotas')return quotaReadFetch(path,options);
+   if(quotaReadFails)return {ok:false,status:503,text:async()=>JSON.stringify({error:'quota read unavailable'})};
+   return {ok:true,status:200,json:async()=>[
+    ...state.quotas.map(row=>({...row,windows:[{label:'new window',used_percent:40}],error:'account query failed'})),
+    {provider:'codex',key:'added',rank:31,name:'새 계정',connected:false,windows:[]}
+   ]};
+  };
+ `);
+ for(const fails of [false,true]) {
+  measured=null;run('quotaReadPaths.length=0;quotaReadFails='+fails);
+  const reading=run('readPanels({project:currentProject(),tables:["quotas"]})');
+  if(fails)await assert.rejects(reading,/quota read unavailable/);else await reading;
+  await flush();
+  assert.deepEqual(measured,contents(),'quota response must measure its final contents without a viewport event');
+  assert.ok(list.querySelector('[data-quota="added"]'),'quota response did not add the account');
+  assert.ok(measured.tips.some(tip=>tip.includes(fails?'quota read unavailable':'account query failed')));assert.match(measured.text,/new window/);
+  assert.equal(menu.open,true);assert.equal($('quota-menu').querySelector('summary'),summary);
+  assert.equal(list.scrollTop,top);assert.equal(list.scrollLeft,left);
+  assert.equal(document.activeElement.dataset.quota,'read-29');assert.equal(document.activeElement.isConnected,true);
+  assert.equal(document.activeElement.getAttribute('aria-pressed'),'true');assert.equal(run('state.quota'),'read-29');
+  assert.deepEqual(JSON.parse(run('JSON.stringify(quotaReadPaths)')),['/api/quotas']);assert.equal(writes.length,before);
+ }
+ run('fetch=quotaReadFetch');
+ menu.open=false;mediaDefaults.clear();
+ console.log('PASS surface reading: viewport events and quota success/error responses measure final contents while retaining scroll, focused account and selection without extra requests or writes');
+}
+async function checkFloatingPanels() {
+ mediaDefaults.set('(hover: none), (pointer: coarse)',true);
+ Object.assign(viewport,{width:390,height:844,offsetTop:0,offsetLeft:0,scale:1});
+ boot('http://fixture.invalid/tasks');await flush();
+ const trigger=$('engine');trigger.click();await flush();
+ const menu=$('engine-menu'),item=document.activeElement,route=run('location.href'),before=writes.length;
+ assert.equal(menu.matches(':popover-open'),true);
+ viewport.height=420;viewport.offsetTop=48;viewportEvent('resize');viewportEvent('scroll');
+ assert.equal(menu.matches(':popover-open'),true);assert.equal(document.activeElement===item,true);
+ assert.equal(run('location.href'),route);assert.equal(writes.length,before);
+ const escape={type:'keydown',key:'Escape',target:item,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopPropagation(){}};
+ menu.dispatchEvent(escape);dispatch('keydown',escape);
+ assert.equal(escape.defaultPrevented,true);assert.equal(menu.matches(':popover-open'),false);assert.equal(document.activeElement===trigger,true);
+ item.focus();assert.equal(document.activeElement===trigger,true,'a closed popover cannot take focus');
+ trigger.click();await flush();$('content').click();
+ assert.equal(menu.matches(':popover-open'),false);assert.equal(document.activeElement===trigger,true,'native outside dismissal returns to the trigger');
+ const filter=$('content').querySelector('[data-column-filter]');filter.click();await flush();
+ const input=run('state.columnMenu.input');input.value='Alpha';input.selectionStart=1;input.selectionEnd=3;
+ const surface=run('state.columnMenu.root'),bounds=surface.getBoundingClientRect;
+ let measured=surface.querySelectorAll('[data-column-value]').map(n=>n.dataset.columnValue);
+ surface.getBoundingClientRect=()=>{measured=surface.querySelectorAll('[data-column-value]').map(n=>n.dataset.columnValue);return bounds.call(surface);};
+ dispatch('input',{target:input});input.focus();
+ assert.deepEqual(measured,surface.querySelectorAll('[data-column-value]').map(n=>n.dataset.columnValue),'filter placement measured the previous result list');
+ viewport.width=844;viewport.height=390;viewport.offsetTop=0;viewportEvent('resize');
+ assert.equal(run('state.columnMenu.input')===input,true);assert.equal(input.value,'Alpha');
+ assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,3);assert.equal(document.activeElement===input,true);assert.equal(writes.length,before);
+ dispatch('keydown',{key:'ArrowDown',target:input,preventDefault(){}});dispatch('keydown',{key:'Enter',target:input,preventDefault(){}});
+ assert.equal(run('state.tableOrders.board.filters.goal.size'),1,'the still-open filter selects its original Goal after rotation');
+ dispatch('keydown',{key:'Escape',target:input,preventDefault(){}});
+ assert.equal(run('state.columnMenu'),null);assert.equal(document.activeElement===filter,true);
+ input.focus();assert.equal(document.activeElement===filter,true,'removed filter input cannot take focus');
+ mediaDefaults.clear();
+ console.log('PASS floating panels: open engine/filter viewport changes retain focus, input selection and target without writes; Escape/native outside dismissal restore opener and closed inputs cannot focus');
+}
 async function checkViewportFrame() {
  mediaDefaults.set('(hover: none), (pointer: coarse)',true);
  mediaDefaults.set('(width < 689px)',true);

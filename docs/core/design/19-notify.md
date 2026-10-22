@@ -13,6 +13,8 @@ Task의 질문·막힘을 사람에게 보일지는 `engine.TaskHandedOver` 한 
 
 ### 19.2 받은편지함 행과 이동
 
+콘솔은 모든 등록 프로젝트의 `inbox`를 합쳐 보드 필터와 무관하게 보인다. 출처별 SSE base와 rows에는 시작 프로젝트뿐 아니라 외부 프로젝트의 inbox도 실으며, 행의 `project`·`project_name`으로 출처와 이름을 보인다. 같은 Goal·Task·대화 id나 사건 key가 프로젝트마다 반복될 수 있으므로 브라우저의 항목·포커스·임시 숨김 키는 `(project,key)`다. 처리·등록·대화 이동은 행의 출처로 가고, Task 상태 조회도 그 출처의 행만 사용한다. Telegram은 연결된 프로젝트만 다룬다.
+
 snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), 명령 승인(`run_request`), 자가개선(`retro`), 등록 준비 설계(`design_ready`), 엔진 정지(`engine_stopped`), 인증 중단(`auth_paused`), 전송 실패(`push_failed`) 행이 들어간다. 행은 종류에 따라 `kind`, `id`, `goal`, `task`, `seq`, `task_title`, `title`, `text`, `at`, `url`, `run`, `limit_seq`, `key`를 가진다. 명령 승인 행의 `seq`는 승인 요청 사건 번호이며 `argv`도 담는다.
 
 종은 받은편지함을 열고 닫으며 개수는 보이는 행 수다. 받은편지함과 종 밖을 누르면 닫히고 그 클릭의 원래 동작은 그대로 일어난다. Esc로 닫으면 포커스는 종으로 돌아간다. 열린 열 필터·메뉴·대화상자가 Esc를 먼저 소비하며, 받은편지함이 닫혀 있을 때 Esc는 포커스를 옮기지 않는다. 안쪽을 눌러도 닫히지 않지만 자가개선 카드의 설계 상담 이동과 등록 준비 설계의 대화 이동은 아래 규칙대로 닫는다. 종의 `aria-expanded`는 모든 여닫기 경로에서 열림 상태를 따른다. 여닫기는 한 함수에서 `hidden`과 `aria-expanded`를 함께 바꾸어 화면과 보조기기의 상태가 어긋나지 않게 한다.
@@ -38,7 +40,7 @@ snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), 명령 승�
 
 발생값은 `blocked`·`needs_input`이면 Maestro가 아닌 stage의 마지막 run id(없으면 0), 나머지는 `at`이다. Task 수정 시각은 제목·spec 편집에도 움직이고 같은 초의 재발생도 구분하지 못하므로 질문·막힘의 사건 기준으로 쓰지 않는다. Maestro run은 막힘을 다루는 관측이므로 성공·실패 모두 제외한다. 새 시도가 run을 하나도 열지 못하고 같은 사유로 다시 막히면 같은 사건으로 취급하지만 Task는 보드에 남는다.
 
-감춘 키 배열은 서버의 `.theora/data/inbox-dismissed.json`에 둔다. 다른 브라우저 창과 UI 재시작에도 같은 목록을 사용한다. 읽기·파일 교체와 dismiss 요청 직렬화에는 프로세스 내 mutex를 사용한다. 0700 디렉터리의 0600 임시 파일에 쓴 뒤 rename으로 교체한다. 파일이 없으면 빈 목록, JSON이 깨졌으면 WARN 뒤 빈 목록으로 읽고, 다른 I/O 오류는 호출 실패로 돌려준다.
+감춘 키 배열은 해당 프로젝트의 `.theora/data/inbox-dismissed.json`에 둔다. `/inbox/dismiss?project=<id>`는 요청 출처의 파일만 바꾸고 그 출처의 `inbox.hidden`을 알린다. `모두 읽음`은 보이는 항목을 출처별로 묶어 각각 보내며 실패한 출처의 임시 숨김만 되돌린다. 서버에 저장하는 사건 key에는 출처를 붙이지 않으므로 같은 사건 key를 감춰도 다른 프로젝트에는 영향이 없다. 다른 브라우저 창과 UI 재시작에도 같은 목록을 사용한다. 읽기·파일 교체와 dismiss 요청 직렬화에는 프로세스 내 mutex를 사용한다. 0700 디렉터리의 0600 임시 파일에 쓴 뒤 rename으로 교체한다. 파일이 없으면 빈 목록, JSON이 깨졌으면 WARN 뒤 빈 목록으로 읽고, 다른 I/O 오류는 호출 실패로 돌려준다.
 
 `POST /inbox/dismiss {keys}`는 다음과 같이 처리한다.
 

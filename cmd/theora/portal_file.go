@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// This poll is also what keeps the portal session alive (§8.5).
+// Balance updates share one periodic worker (§8.5).
 const portalPollInterval = 30 * time.Second
 
 // A login holds the lock for its whole run and writes the new session itself (§8.1).
@@ -23,17 +24,41 @@ const portalLockWait = time.Second
 const portalLoginError = "포털 로그인 필요"
 
 // Carries no cookie and no path (§13).
-var errPortalSessionWrite = errors.New("Hive 포털 세션을 저장할 수 없음")
+var errPortalSessionWrite = errors.New("포털 세션을 저장할 수 없음")
+
+type portalSpec struct {
+	base    string
+	login   string
+	host    string
+	balance func(*codex.Portal, context.Context, *http.Client, string, time.Time) (codex.Quota, error)
+	org     func(*consoleControl, string, *codex.Portal, string) error
+}
+
+var portalProviders = map[string]portalSpec{
+	"hive": {
+		base: codex.HivePortalBase, login: "https://portal.thehive.ai/", host: "portal-customer-api.thehive.ai",
+		balance: (*codex.Portal).HiveBalance, org: (*consoleControl).hivePortalOrg,
+	},
+	"claude": {
+		base: codex.ClaudeConsoleBase, login: "https://platform.claude.com/login", host: "platform.claude.com",
+		balance: (*codex.Portal).ClaudeBalance, org: (*consoleControl).claudePortalOrg,
+	},
+}
 
 func portalSessionPath(dir, provider, key string) (string, bool) {
-	if provider != "hive" {
+	if _, ok := portalProviders[provider]; !ok {
 		return "", false
 	}
 	_, number, ok := accountNumberFromKey(provider, key)
 	if !ok {
 		return "", false
 	}
-	stem := strings.TrimSuffix(accountFileName(provider, number, ".json"), ".json")
+	file := accountFileName(provider, number, ".json")
+	auth, err := codex.LoadAuth(filepath.Join(dir, file))
+	if err != nil || auth.Provider != provider || !auth.IsAPIKey() {
+		return "", false
+	}
+	stem := strings.TrimSuffix(file, ".json")
 	return filepath.Join(dir, stem+".portal.json"), true
 }
 
@@ -57,9 +82,10 @@ func readPortalSession(dir, provider, key string) ([]byte, error) {
 
 // base is the caller's endpoint, so a test does not use a process-wide variable (§3.2).
 // used is the session the request sent, so the stop marker is not an earlier read a login may have replaced (§8.5).
-// Cookies are stored even when balance parsing fails: the portal rotates the session on every reply (§8.5). ErrPortalLogin is the exception, so this engine's own write cannot clear the stop.
+// Response cookies are stored even when balance parsing fails. ErrPortalLogin is the exception, so this engine's own write cannot clear the stop (§8.5).
 func portalRound(ctx context.Context, dir, key, base string, now time.Time) (codex.Quota, []byte, error) {
-	session, ok := portalSessionPath(dir, "hive", key)
+	provider, _, _ := strings.Cut(key, "-")
+	session, ok := portalSessionPath(dir, provider, key)
 	if !ok {
 		return codex.Quota{}, nil, nil
 	}
@@ -67,14 +93,15 @@ func portalRound(ctx context.Context, dir, key, base string, now time.Time) (cod
 	if err != nil {
 		return codex.Quota{}, nil, nil
 	}
-	var portal codex.HivePortal
+	var portal codex.Portal
 	if json.Unmarshal(seen, &portal) != nil {
 		return codex.Quota{}, nil, nil
 	}
+	spec := portalProviders[provider]
 	if base == "" {
-		base = codex.HivePortalBase
+		base = spec.base
 	}
-	q, err := portal.Balance(ctx, nil, base, now)
+	q, err := spec.balance(&portal, ctx, nil, base, now)
 	if errors.Is(err, codex.ErrPortalLogin) {
 		return q, seen, &portalRejected{session: seen}
 	}
@@ -95,7 +122,7 @@ func (e *portalRejected) Unwrap() error { return codex.ErrPortalLogin }
 
 // A lock wait or another owner's file is skipped, because the file wins (§8.1).
 // Every other failure is errPortalSessionWrite: a silent skip would report a session the file lacks.
-func savePortalCookies(ctx context.Context, session string, portal *codex.HivePortal, seen []byte) error {
+func savePortalCookies(ctx context.Context, session string, portal *codex.Portal, seen []byte) error {
 	wait, cancel := context.WithTimeout(ctx, portalLockWait)
 	defer cancel()
 	release, err := codex.LockFile(wait, portalLockPath(session))

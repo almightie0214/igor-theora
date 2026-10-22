@@ -39,7 +39,18 @@ proto.matches=function(selector){return selector.split(',').some(part=>{
 });};
 proto.insertBefore=function(node,next){node.remove();node.parent=this;this.children.splice(next?this.children.indexOf(next):this.children.length,0,node);};
 proto.showModal=function(){this.open=true;};proto.close=function(value=''){this.open=false;this.returnValue=value;this.onclose?.();for(const fn of this.handlers.close||[])fn();};
-proto.setPointerCapture=function(id){this.capture=id;};proto.hasPointerCapture=function(id){return this.capture===id;};proto.releasePointerCapture=function(){this.capture=null;};
+const pointerCapture=new Map(), pendingCapture=new Map();
+proto.setPointerCapture=function(id){pendingCapture.set(id,this);};
+proto.hasPointerCapture=function(id){return pendingCapture.get(id)===this;};
+proto.releasePointerCapture=function(id){if(this.hasPointerCapture(id))pendingCapture.delete(id);};
+// Browsers apply capture changes before the next pointer event; hasPointerCapture already sees the pending owner.
+function applyCapture(id){
+ const before=pointerCapture.get(id),after=pendingCapture.get(id);
+ if(before===after)return;
+ pointerCapture.delete(id);
+ if(before)dispatch('lostpointercapture',{target:before,pointerId:id});
+ if(after){pointerCapture.set(id,after);dispatch('gotpointercapture',{target:after,pointerId:id});}
+}
 const oldBounds=proto.getBoundingClientRect;
 proto.getBoundingClientRect=function(){
  const body=this.matches('tbody[data-provider]')?this:this.closest('tbody[data-provider]');
@@ -83,7 +94,15 @@ const band=()=>table().querySelector('tbody[data-provider="claude"]');
 const keys=()=>band().querySelectorAll('tr[data-account]').map(r=>r.dataset.account);
 const posts=()=>JSON.parse(run('JSON.stringify(accountPosts)'));
 const clear=()=>run('accountPosts.length=0');
-function point(type,target,x,y){dispatch(type,{target,button:0,pointerId:1,clientX:x,clientY:y});}
+function point(type,target,x,y,pointerType='mouse'){
+ const id=1;
+ applyCapture(id);
+ if(type==='pointerdown'&&pointerType==='touch')pendingCapture.set(id,target);
+ const captured=pointerCapture.get(id);
+ if(captured&&['pointermove','pointerup','pointercancel'].includes(type))target=captured;
+ dispatch(type,{target,button:0,pointerId:id,clientX:x,clientY:y,pointerType});
+ if(type==='pointerup'||type==='pointercancel'){pendingCapture.delete(id);applyCapture(id);}
+}
 async function dragTo(target,cancel=false){
  clear();const source=row('claude'),r=source.getBoundingClientRect(),to=target.getBoundingClientRect();
  point('pointerdown',source,20,r.top+10);point('pointermove',source,20,to.top+35);
@@ -111,7 +130,7 @@ async function installSettings(){run(`
  const cacheFor=(search,tag)=>cacheEmptyFor.has(search)?{days:1,since:'2026-09-01T00:00:00Z',rows:[]}:search==='?days=30'?{days:30,since:'2026-10-01T00:00:00Z',rows:[{provider:'claude',ttl:'1h',counts:{follows:9+tag,prefix:0}}]}:cacheServer(tag);
  const target=(provider,model)=>({provider,model,effort:'high',service_tier:'default'});
  const settingsObjects={};
- const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2},cache:{claude_ttl:'1h'},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],maestro:[target('codex','sol')],briefer:[target('codex','sol')],curator:[],retro:[]},roles_inherited:{maestro:'implementer',briefer:'maestro'}};
+ const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2,compaction_percent:50},cache:{claude_ttl:'1h'},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],maestro:[target('codex','sol')],briefer:[target('codex','sol')],curator:[],retro:[]},roles_inherited:{maestro:'implementer',briefer:'maestro'}};
  const modelCatalog={codex:[{id:'sol',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'unknown',provider_tokens:0,context_tokens:0,listed:true},{id:'tabled',provider_tokens:0,context_tokens:1000000,listed:true},{id:'retired',provider_tokens:0,context_tokens:0,listed:false}],claude:[{id:'a',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]}],xai:[{id:'x',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','high']}],status:{codex:{ok:true},claude:{ok:false,error:'lookup failed'},xai:{ok:true}}};
  // /api/settings carries the saved selection and its stored capabilities, not the live lookup.
  settingsServer.models={codex:[{id:'sol',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'tabled',context_tokens:0,listed:true}],claude:[{id:'a',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]},{id:'retained',context_tokens:234567,listed:true,reasoning_efforts:['high','max'],service_tiers:[]}],xai:[{id:'x',context_tokens:100,listed:true,reasoning_efforts:['low','high']}]};

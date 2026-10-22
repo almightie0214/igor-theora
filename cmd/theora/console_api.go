@@ -124,12 +124,8 @@ func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project
 		consoleAssistantAvatar(w, r, project)
 		return true
 	}
-	if strings.HasPrefix(path, "/api/design/stream/") {
-		consoleDesignStream(w, r, s)
-		return true
-	}
-	if strings.HasPrefix(path, "/api/design/attachment/") {
-		consoleDesignAttachment(w, r, s)
+	if path == "/api/design" || strings.HasPrefix(path, "/api/design/") {
+		consoleDesignRead(w, r, s, project)
 		return true
 	}
 	value, err, code := consoleAPI(r, s, project)
@@ -261,9 +257,6 @@ func consoleAPI(r *http.Request, s *store.Store, project string) (value any, err
 func consoleCurrentAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
 	if r.URL.Path == "/api/compare" || r.URL.Path == "/api/compare/candidates" || compareReportPath(r.URL.Path, "/api/compare/report/") {
 		return consoleCompareAPI(r, s, time.Now())
-	}
-	if r.URL.Path == "/api/design" || strings.HasPrefix(r.URL.Path, "/api/design/") {
-		return consoleDesignAPI(r, s, project)
 	}
 	return consoleListedAPI(r, s, project)
 }

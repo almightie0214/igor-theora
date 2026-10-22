@@ -120,7 +120,7 @@ func exclusiveTouches(touches, shared []string) []string {
 	var result []string
 	for _, touch := range touches {
 		if !slices.ContainsFunc(shared, func(prefix string) bool {
-			return strings.HasPrefix(normalizedPrefix(touch), normalizedPrefix(prefix))
+			return containsPath(prefix, touch)
 		}) {
 			result = append(result, touch)
 		}
@@ -128,7 +128,27 @@ func exclusiveTouches(touches, shared []string) []string {
 	return result
 }
 
+func containsPath(parent, child string) bool {
+	parent = strings.TrimSuffix(normalizedPrefix(parent), "/")
+	child = strings.TrimSuffix(normalizedPrefix(child), "/")
+	return parent == "" || child == parent || strings.HasPrefix(child, parent+"/")
+}
+
 func TouchesOverlap(a, b []string) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return true
+	}
+	for _, left := range a {
+		for _, right := range b {
+			if containsPath(left, right) || containsPath(right, left) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func PrefixesOverlap(a, b []string) bool {
 	if len(a) == 0 || len(b) == 0 {
 		return true
 	}

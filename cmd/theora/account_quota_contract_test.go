@@ -304,13 +304,14 @@ func caseCoralKeyQuota(t *testing.T) {
 
 // A round is joined through the worker's own end-of-round notice, not a wall-clock window.
 type portalPoll struct {
-	t       *testing.T
-	project string
-	store   *store.Store
-	signals *childSignals
-	ticks   chan time.Time
-	rounds  chan pollRequests
-	cancel  context.CancelFunc
+	t        *testing.T
+	project  string
+	store    *store.Store
+	provider *fileProvider
+	signals  *childSignals
+	ticks    chan time.Time
+	rounds   chan pollRequests
+	cancel   context.CancelFunc
 
 	mu     sync.Mutex
 	clock  time.Time
@@ -338,6 +339,7 @@ func newPortalPoll(t *testing.T) *portalPoll {
 	provider.store = f.store
 	provider.now = f.now
 	provider.portalBase = server.URL
+	f.provider = provider
 	query := func(ctx context.Context, key string) (codex.Quota, error) {
 		f.mu.Lock()
 		f.calls = append(f.calls, key)
@@ -383,6 +385,13 @@ func (f *portalPoll) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if status != 0 && status != http.StatusOK {
 		http.Error(w, "{}", status)
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/prepaid/credits") {
+		if r.URL.Path != "/api/organizations/77/prepaid/credits" || r.Header.Get("Authorization") != "" || r.Header.Get("x-api-key") != "" {
+			f.t.Error("the Console request did not use the session's organization and cookies", r.URL.Path)
+		}
+		fmt.Fprintf(w, `{"amount":%s,"currency":"USD"}`, balance)
 		return
 	}
 	fmt.Fprintf(w, `{"data":{"billing_info":{"balance":%q,"recurring":false}}}`, balance)
@@ -456,13 +465,19 @@ func (f *portalPoll) want(calls, sent []string) {
 
 func (f *portalPoll) row(key string) store.Quota { return quotaRowsByKey(f.t, f.store)[key] }
 
-func (f *portalPoll) addAccount(provider string) {
-	writeTestFile(f.t, authPath(f.project, provider), fmt.Sprintf(`{"provider":%q,"api_key":"test-key-123456789012345"}`, provider))
+func (f *portalPoll) addAccount(key string) {
+	provider, _, _ := strings.Cut(key, "-")
+	_, n, _ := accountNumberFromKey(provider, key)
+	writeTestFile(f.t, filepath.Join(settingsDir(f.project), accountFileName(provider, n, ".json")), fmt.Sprintf(`{"provider":%q,"api_key":"test-key-123456789012345"}`, provider))
 }
 
 func (f *portalPoll) addSession(key, cookie string) string {
-	session, _ := portalSessionPath(settingsDir(f.project), "hive", key)
-	body, err := json.Marshal(codex.HivePortal{Org: "77", Cookies: []codex.PortalCookie{{Name: "hive-portal-production", Value: cookie, Path: "/"}}})
+	provider, _, _ := strings.Cut(key, "-")
+	session, ok := portalSessionPath(settingsDir(f.project), provider, key)
+	if !ok {
+		f.t.Fatal("no portal session path", key)
+	}
+	body, err := json.Marshal(codex.Portal{Org: "77", Cookies: []codex.PortalCookie{{Name: "hive-portal-production", Value: cookie, Path: "/"}}})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -486,6 +501,72 @@ func caseHivePortalPoll(t *testing.T) {
 		{"OneWorkerJoinsOnCancel", checkPortalWorkerJoin},
 	} {
 		t.Run(tc.name, tc.run)
+	}
+}
+
+func caseClaudePortalPoll(t *testing.T) {
+	f := newPortalPoll(t)
+	f.addAccount("claude")
+	f.addAccount("claude-2")
+	authFile := consoleAccountFile(t, f.project, "claude", "claude-3", "", "subscription")
+	file := &providerFile{path: authFile, checked: f.now()}
+	if _, err := f.provider.loadClient("claude", file); err != nil {
+		t.Fatal(err)
+	}
+	opts := providerOptions("claude", file.auth)
+	opts.QuotaURL, opts.TokenURL, opts.NoRefresh = f.provider.portalBase+"/oauth", f.provider.portalBase+"/token", true
+	file.current = codex.NewClient(file.auth, opts)
+	f.provider.files["claude-3"] = file
+	writeTestFile(t, filepath.Join(settingsDir(f.project), "claude-auth-3.portal.json"), `{"org_id":"77","cookies":[{"name":"hive-portal-production","value":"oauth","path":"/"}]}`)
+	f.addSession("claude", "a")
+	f.set(func(g *portalPoll) { g.bal = "9974" })
+	f.signals.start()
+	f.fire()
+	f.awaitRound()
+	if row := f.row("claude"); row.Credits != "$99.74" || row.CreditState != "usable" || !row.ObservedAt.Equal(f.now()) {
+		t.Fatal("the Console session balance was not saved", row)
+	}
+	first := f.row("claude")
+	f.set(func(g *portalPoll) { g.bal = "0"; g.clock = g.clock.Add(portalPollInterval) })
+	f.fire()
+	f.awaitRound()
+	last := f.row("claude")
+	if last.Credits != "$0.00" || last.CreditState != "none" || !last.ObservedAt.Equal(f.now()) || !last.ObservedAt.After(first.ObservedAt) {
+		t.Fatal("the next 30 second Console poll did not save again", last)
+	}
+	checkClaudePortalStop(f, last)
+}
+
+func checkClaudePortalStop(f *portalPoll, last store.Quota) {
+	t := f.t
+	f.set(func(g *portalPoll) {
+		g.status["a"] = http.StatusUnauthorized
+		g.clock = g.clock.Add(portalPollInterval)
+	})
+	f.fire()
+	f.awaitRound()
+	failed := f.row("claude")
+	assertQuotaLastGood(t, last, failed)
+	if failed.Error != portalLoginError || !failed.ErrorAt.Equal(f.now()) {
+		t.Fatal("the Console rejection did not request a portal login", failed)
+	}
+	f.set(func(g *portalPoll) { g.clock = g.clock.Add(portalPollInterval) })
+	f.fire()
+	f.awaitRound()
+	f.want([]string{"claude", "claude", "claude"}, []string{"a", "a", "a"})
+	if !reflect.DeepEqual(f.row("claude"), failed) {
+		t.Fatal("the rejected session was polled again")
+	}
+	f.addSession("claude", "b")
+	f.set(func(g *portalPoll) { g.bal = "700"; g.clock = g.clock.Add(portalPollInterval) })
+	f.fire()
+	f.awaitRound()
+	if row := f.row("claude"); row.Error != "" || row.Credits != "$7.00" || !row.ObservedAt.Equal(f.now()) {
+		t.Fatal("the replaced Console session did not restart polling", row)
+	}
+	f.want([]string{"claude", "claude", "claude", "claude"}, []string{"a", "a", "a", "b"})
+	if rows := quotaRowsByKey(t, f.store); len(rows) != 1 {
+		t.Fatal("a sessionless key or OAuth account entered the 30 second poll", rows)
 	}
 }
 
@@ -800,7 +881,7 @@ func sessionCookie(t *testing.T, path string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var portal codex.HivePortal
+	var portal codex.Portal
 	if err := json.Unmarshal(data, &portal); err != nil {
 		t.Fatal(err)
 	}

@@ -8,7 +8,7 @@
    if(!p||p.runID!==t.run_id) {
     const node=document.createElement('div');node.className='design-progress';
     node.innerHTML=t.run_id?`<button class="design-progress-head" aria-expanded="false"><span class="design-progress-arrow chevron folded">${V.icons.down}</span> <span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span> <span class="design-progress-activity"></span></button><div class="design-progress-log" hidden><p class="error-text" hidden></p><section data-run="${t.run_id}"><div class="run-heading"></div></section></div>`:'<p class="muted"><span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></p>';
-    p={node,runID:t.run_id,after:0,open:false,opened:false,follow:false,logTop:0,busy:0,loaded:false,queue:Promise.resolve(),calls:new Map(),activity:'시작하는 중'};
+    p={source:chatSource,node,runID:t.run_id,after:0,open:false,opened:false,follow:false,logTop:0,busy:0,loaded:false,queue:Promise.resolve(),calls:new Map(),activity:'시작하는 중'};
     progress.set(t.id,p);
     if(t.run_id)node.querySelector('button').onclick=()=>changeReading(()=>{
      const log=node.querySelector('.design-progress-log');
@@ -58,7 +58,7 @@
   if(p.applied)return;
   for(const e of events.filter(e=>e.kind==='model_request')) {
    // Checkpoint requests share the event kind, including a failed checkpoint with no preceding compaction note.
-   const body=await get('/api/log/theora-designer/designer?event='+e.seq);
+   const body=await get('/api/log/theora-designer/designer?event='+e.seq,undefined,p.source);
    if(body.kind==='model_request'&&typeof body.text==='string'&&!body.text.split('\n\n',2)[1]?.startsWith('user:\n# 요약할 기록\n')){p.applied=true;return;}
   }
  }
@@ -68,10 +68,10 @@
   return (labels[e.label]||e.label+' 실행 중')+path;
  }
  function loadProgress(id,p,fresh=false) {
-  if(!p.runID||!progressValid())return;
+  if(!p.runID)return;
   if(p.busy&&!fresh)return p.queue;
   p.busy++;
-  return progressTask(id,p,()=>get('/api/log/theora-designer/designer?run='+p.runID+'&after='+(p.loaded?p.after:0)),true).finally(()=>{p.busy--;});
+  return progressTask(id,p,()=>get('/api/log/theora-designer/designer?run='+p.runID+'&after='+(p.loaded?p.after:0),undefined,p.source),true).finally(()=>{p.busy--;});
  }
  function progressTask(id,p,read,initial=false) {
   // A same-chat detail read may advance its draw serial while this run is live.
@@ -92,7 +92,7 @@
     const from=Number(previous.events.find(e=>e.kind==='note'&&e.label==='continued_from')?.text);
     if(!Number.isSafeInteger(from)||from<=0||seen.has(from))break;
     seen.add(from);
-    previous=(await get('/api/log/theora-designer/designer?run='+from)).find(run=>run.run===from);
+    previous=(await get('/api/log/theora-designer/designer?run='+from,undefined,p.source)).find(run=>run.run===from);
     if(previous)prior.unshift(previous);
    }
    if(!valid())return;
@@ -108,12 +108,12 @@
     for(const run of prior) {
      const earlier=document.createElement('section');earlier.innerHTML='<div class="run-heading"></div>';
      log.insertBefore(earlier,section);
-     drawLogRun(earlier,run,'theora-designer/designer');
+     drawLogRun(earlier,run,[p.source,'theora-designer/designer'].filter(Boolean).join('/'));
     }
     for(const run of runs) {
      const events=run.events.filter(e=>e.seq>p.after);
      progressActivity(p,events);
-     p.after=Math.max(p.after,drawLogRun(section,{...run,events},'theora-designer/designer'));
+     p.after=Math.max(p.after,drawLogRun(section,{...run,events},[p.source,'theora-designer/designer'].filter(Boolean).join('/')));
     }
     if(open)log.scrollTop=rows?(bottom?log.scrollHeight:top):0;
     log.querySelector('.error-text').hidden=true;p.loaded ||= initial;p.waiting=null;
@@ -125,7 +125,8 @@
   return p.queue;
  }
  async function log(message) {
-  if(message.goal!=='theora-designer'||message.task!=='designer')return;
+  if(message.project&&message.project!==chatSource)return;
+   if(message.goal!=='theora-designer'||message.task!=='designer')return;
   let changed=false;
   await Promise.all([...progress].map(([id,p])=>{
    const runs=message.runs.filter(run=>run.run===p.runID);

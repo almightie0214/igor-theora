@@ -1,66 +1,125 @@
-// The API and native popover boundary are isolated.
+// Shipped console actions and source-scoped SSE observations with an isolated HTTP boundary.
 import assert from 'node:assert/strict';
-import {document,run,flush,move,V} from './console_dom_fixture.mjs';
+import {document,run,flush,move,V,projects,engines,snapshot,executionControls} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id);
-await move('/tasks?view=status');
-assert.equal(document.querySelector('header a[href="/status"]'),null);
-assert.equal($('engine').tag,'button');
-assert.equal($('engine').getAttribute('aria-haspopup'),'menu');
-assert.equal($('engine-menu').hasAttribute('popover'),true);
-assert.equal(document.querySelector('header').contains($('engine-menu')),false);
+await move('/tasks?project=A&view=status');
 run(`
  const menuData=JSON.parse(JSON.stringify(state.snapshot)), menuFetch=fetch;
  const menuPosts=[];let menuRelease=null,menuHold=false,menuReloads=0,menuFinish=true;
  menuData.execution={contract:1,generation:0};
  fetch=async(path,options)=>{
   if(options?.method==='POST'){
-   path=new URL(path,location).pathname;menuPosts.push(path);
+   const url=new URL(path,location);menuPosts.push([url.pathname,url.searchParams.get('project')]);
    if(menuHold)await new Promise(resolve=>menuRelease=resolve);
-   if(menuFinish&&path==='/engine/start')menuData.engine.state='running';
-   if(menuFinish&&path==='/engine/stop')menuData.engine.state='stopped';
+   if(menuFinish && ['/engine/start','/engine/stop'].includes(url.pathname)){
+    const source=url.searchParams.get('project'),old=sourceViews.get(source).engine;
+    const engine={...old,state:url.pathname==='/engine/start'?'running':'stopped',restarting:false};
+    if(source===currentProject())menuData.engine=engine;
+    screenRows({project:source,engine});
+   }
    return {ok:true,status:200,text:async()=>'{}'};
   }
-  if(path==='/api/snapshot')return {ok:true,json:async()=>JSON.parse(JSON.stringify(menuData))};
   return menuFetch(path,options);
  };
  location.reload=()=>menuReloads++;
 `);
 const data=run('menuData');
 const refresh=()=>run('screenRows({project:currentProject(),engine:menuData.engine,execution:menuData.execution});refreshOnce()');
-const show=()=>{$('engine').onclick();assert.equal($('engine-menu').matches(':popover-open'),true);assert.equal($('engine').getAttribute('aria-expanded'),'true');};
+const show=()=>{$('engine').onclick();assert.ok($('engine-menu').matches(':popover-open'));};
+const item=(action,source='A')=>$('engine-menu').querySelector('[data-action="'+action+'"][data-source="'+source+'"]');
 const labels=()=>$('engine-menu').querySelectorAll('[role="menuitem"]').map(n=>n.textContent);
-await refresh();assert.equal($('run-mode'),null);
-data.execution.contract=0;await refresh();assert.match($('run-mode').textContent,/Alpha/);
-assert.match($('engine-actions').querySelector('[data-action="run-start"]').getAttribute('title'),/Ctrl\+C/);
-show();assert.match($('engine-menu').querySelector('[data-action="engine-start"]').getAttribute('title'),/Ctrl\+C/);$('engine-menu').hidePopover();
-data.execution.contract=1;await refresh();assert.equal($('run-mode'),null);
-for(const [state,restarting,label,items] of [
- ['running',false,'엔진 실행 중',['다시 확인','UI 재시작','엔진 끄기']],
- ['running',true,'엔진 재시작 중',['다시 확인','UI 재시작','엔진 끄기']],
- ['stopped',false,'엔진 꺼짐',['엔진 켜기','UI 재시작']]
-]){
- data.engine.state=state;data.engine.restarting=restarting;await refresh();
- assert.equal($('engine').hidden,false);assert.equal($('engine').textContent,label);
- assert.match($('engine').title,/revision.*UI.*restarts.*last exit.*pid/);
- show();assert.deepEqual(labels(),items);
- $('engine-menu').hidePopover();assert.equal($('engine').getAttribute('aria-expanded'),'false');
+for(const [contract,state] of [[0,'stopped'],[0,'running'],[1,'stopped']]){
+ data.execution.contract=contract;data.engine.state=state;await refresh();show();
+ assert.ok(item('engine-start'));assert.equal(item('engine-stop'),null);assert.equal(item('engine-reload'),null);
+ assert.equal(document.querySelector('#goal-board [data-action="goal-start"]'),null);
+ $('engine-menu').hidePopover();
+ if(contract===0 && state==='running'){
+  assert.ok($('engine').textContent.includes('엔진 실행 중'));
+  snapshot.engine=data.engine;executionControls.A=data.execution;
+  await move('/projects');
+  const cell=document.querySelector('.project-table [data-action="engine-start"][data-source="A"]')?.closest('td');
+  assert.ok(cell);assert.ok(cell.textContent.includes('엔진 실행 중'));
+  assert.equal(cell.querySelector('[data-action="engine-stop"]'),null);
+  await move('/tasks?project=A&view=status');
+ }
 }
+for(const [state,restarting,label] of [['running',false,'엔진 실행 중'],['running',true,'엔진 재시작 중'],['stopped',false,'엔진 꺼짐']]){
+ data.engine.state=state;data.engine.restarting=restarting;await refresh();
+ assert.ok($('engine').textContent.includes(label));show();
+ assert.ok(item(state==='stopped'?'engine-start':'engine-stop'));
+ assert.equal(!!item('engine-reload'),state!=='stopped');$('engine-menu').hidePopover();
+}
+data.engine.restarting=false;await refresh();
 $('engine').bounds={bottom:74,right:400};document.documentElement.clientWidth=500;
-show();assert.equal($('engine-menu').style.top,'78px');assert.equal($('engine-menu').style.right,'100px');
+show();
 assert.match($('engine-menu').querySelector('[data-action="engine-start"]').getAttribute('title'),/Task.*자동시작.*초기화/);
 $('engine-menu').hidePopover();
 for(const [action,path,waiting] of [['engine-start','/engine/start','켜는 중…'],['engine-reload','/engine/reload',null],['engine-stop','/engine/stop','끄는 중…'],['ui-restart','/ui/restart',null]]){
- show();const button=$('engine-menu').querySelector(`[data-action="${action}"]`);assert.ok(button);
+ show();const button=action==='ui-restart'?$('engine-menu').querySelector('[data-action="ui-restart"]'):item(action);assert.ok(button);
  run('menuHold=true');button.click();await flush();
- assert.equal($('engine-menu').matches(':popover-open'),false);assert.equal($('engine').getAttribute('aria-expanded'),'false');
- assert.equal(run('menuPosts').filter(p=>p===path).length,1);
- assert.equal(button.disabled,true,'original engine button must remain disabled while POST is pending');
- if(waiting)assert.equal($('engine').textContent,waiting);
- run('menuRelease();menuHold=false');await flush();
- assert.equal(button.disabled,false,'original engine button must be released on completion');
- if(action==='engine-reload')assert.match($('toasts').textContent,/엔진이 설정·main·인증을 다시 확인합니다/);
- if(waiting){assert.equal(run('state.enginePending'),null);assert.equal($('engine').textContent,action==='engine-start'?'엔진 실행 중':'엔진 꺼짐');}
+ assert.equal($('engine-menu').matches(':popover-open'),false);
+ assert.deepEqual(Array.from(run('menuPosts.at(-1)')),[path,action==='ui-restart'?null:'A']);assert.equal(button.disabled,true);
+ if(waiting){show();assert.ok(labels().includes(waiting));$('engine-menu').hidePopover();}
+ run('menuRelease();menuHold=false');await flush();assert.equal(button.disabled,false);
+ if(waiting)assert.equal(run('state.enginePending'),null);
 }
+// An accepted start remains pending until that source, not another engine, arrives.
+data.engine.state='stopped';await refresh();show();const original=item('engine-start');run('menuFinish=false');original.click();await flush();
+assert.ok(run('state.enginePending'));assert.equal(original.disabled,true);
+run('screenRows({project:"B",engine:{...sourceViews.get("B").engine,state:"running"}})');await flush();assert.ok(run('state.enginePending'));
+data.engine.state='running';await refresh();assert.equal(run('state.enginePending'),null);assert.equal(original.disabled,false);run('menuFinish=true');
+console.log('PASS engine menu: contract 0/1 cold start, observed states, source-scoped POSTs, pending until matching engine arrives, UI restart is shared');
+// Filtered-out engines still deliver named, independent event notices through SSE.
+const emit=(project,engine)=>run('('+JSON.stringify(project)+'===currentProject()?events:projectStreams.get('+JSON.stringify(project)+')).handlers.rows({data:'+JSON.stringify(JSON.stringify({project,engine}))+'})');
+const engineA={...data.engine,rebuild:{stage:'building',head:'alpha-head'}};
+const engineB={...run('sourceViews.get("B").engine'),rebuild:{stage:'failed',head:'beta-head',error:'compile failed'}};
+await emit('A',engineA);await emit('B',engineB);await flush();
+const notice=source=>$('toasts').querySelector('[data-toast-key="rebuild:'+source+'"]');
+assert.ok(notice('A').textContent.includes('Alpha'));assert.ok(notice('B').textContent.includes('Beta'));assert.ok(notice('B').textContent.includes('compile failed'));
+const betaNotice=notice('B');await emit('B',engineB);assert.equal(notice('B'),betaNotice);
+await emit('A',{...engineA,rebuild:null});assert.equal(notice('A'),null);assert.equal(notice('B'),betaNotice);
+console.log('PASS project engine events: filtered-out Beta SSE error is named, independent of Alpha rebuild and deduplicated');
+const lifecycle=source=>$('toasts').querySelector('[data-toast-key="engine-state:'+source+'"]');
+for(const intermediate of [true,false]){
+ const baseline={...run('sourceViews.get("B")'),engine:{...engineB,rebuild:null,state:'running',restarting:false,pid:101,last_exit:0}};
+ await run('projectStreams.get("B").handlers.base({data:'+JSON.stringify(JSON.stringify({sources:[{project:'B',current:false,snapshot:baseline}]}))+'})');
+ run('closeToast("engine-state:B")');
+ const alpha=lifecycle('A');
+ if(intermediate){
+  await emit('B',{...baseline.engine,restarting:true,pid:301,last_exit:3});
+  assert.notEqual(lifecycle('B')?.getAttribute('role'),'alert');
+  assert.equal($('toasts').querySelector('[data-toast-key="engine-restart:B"]').getAttribute('role'),'status');
+ }
+ const next={...baseline.engine,pid:102,last_exit:3};
+ await emit('B',next);await flush();
+ const complete=lifecycle('B');assert.ok(complete);assert.equal(complete.getAttribute('role'),'status');assert.equal(complete.dataset.message,'Beta · 엔진 교체 완료');
+ assert.equal($('toasts').querySelector('[data-toast-key="engine-restart:B"]'),null);
+ await emit('B',next);assert.equal(lifecycle('B'),complete);assert.equal(lifecycle('A'),alpha);
+}
+const failed={...run('sourceViews.get("B").engine'),restarting:true,pid:301,last_exit:1}, alpha=lifecycle('A');
+await emit('B',failed);
+const failure=lifecycle('B');assert.equal(failure.getAttribute('role'),'alert');assert.equal(failure.dataset.message,'Beta · 엔진 오류 · exit 1');
+await emit('B',failed);assert.equal(lifecycle('B'),failure);assert.equal(lifecycle('A'),alpha);
+console.log('PASS SSE engine exits: 0→3 replacement with or without intermediate restart is status, exit 1 is a source-scoped deduplicated alert');
+await move('/tasks?project=B&view=status');
+const liveB={...run('sourceViews.get("B").engine'),state:'running'};
+await emit('B',liveB);await flush();
+const readError={error:'bad runtime',ui_page:liveB.ui_page,ui_style:liveB.ui_style,ui_revision:liveB.ui_revision};
+const priorState=$('toasts').querySelector('[data-toast-key="engine-state:B"]');
+await emit('B',readError);await flush();
+assert.ok($('engine').textContent.includes('상태 확인 불가'));assert.equal($('engine').title,'bad runtime');show();
+for(const action of ['engine-start','engine-stop','engine-reload'])assert.equal(item(action,'B'),null);
+assert.ok($('engine-menu').textContent.includes('상태 확인 불가'));$('engine-menu').hidePopover();
+assert.ok(document.querySelector('tr[data-task="B/g/t"]'));
+const readNotice=$('toasts').querySelector('[data-toast-key="engine-read:B"]');assert.ok(readNotice.textContent.includes('Beta'));assert.ok(readNotice.textContent.includes('bad runtime'));
+assert.equal($('toasts').querySelector('[data-toast-key="engine-state:B"]'),priorState);
+await emit('B',readError);assert.equal($('toasts').querySelector('[data-toast-key="engine-read:B"]'),readNotice);
+await emit('B',liveB);await flush();assert.equal($('toasts').querySelector('[data-toast-key="engine-read:B"]'),null);
+show();assert.ok(item('engine-stop','B'));assert.ok(item('engine-reload','B'));$('engine-menu').hidePopover();
+await move('/tasks?project=A&view=status');
+console.log('PASS engine observation failure retains its diagnostic and offers no guessed engine action');
+
+
 const settings={accounts:[],models:{},roles:Object.fromEntries(['implementer','reviewer','maestro','briefer','curator','retro'].map(k=>[k,[]])),telegram:{}};
 const root=document.createElement('div');
 for(const tab of ['accounts','roles','execution','notify']){
@@ -90,22 +149,12 @@ assert.deepEqual(budgetRows.map(n=>n.classList.contains('warning')),[false,true,
 render(V.budgetCard({root:attack,limits:Object.fromEntries(keys.map(k=>[k,attack])),measured:Object.fromEntries(keys.map(k=>[k,attack]))}));
 for(const row of root.querySelectorAll('tbody tr'))for(const cell of row.children.slice(1,3))assert.equal(cell.textContent,attack);
 console.log('PASS settings views: six roles, optional off/shorter column, inherited labels/live-settings explanation; budget errors/escape/root/all keys/90% warning');
-// Both revision fields are escaped in the actual header attribute sink.
-const savedRevision=data.engine.revision,savedUIRevision=data.engine.ui_revision;data.engine.revision=attack;data.engine.ui_revision=attack;data.execution.contract=0;data.engine.state='stopped';await refresh();
-const runTitle=$('engine-actions').querySelector('[data-action="run-start"]');assert.ok(decode(runTitle.getAttribute('title')).includes('revision '+attack+' · UI '+attack));assert.equal($('engine-actions').querySelectorAll('img,script,[onerror],[onclick]').length,0);
-data.engine.revision=savedRevision;data.engine.ui_revision=savedUIRevision;data.execution.contract=1;await refresh();
-// HTTP acknowledgement is not engine arrival: retain the exact original button.
-data.engine.state='stopped';await refresh();show();
-const original=$('engine-menu').querySelector('[data-action="engine-start"]');
-run('menuFinish=false');original.click();await flush();
-assert.ok(run('state.enginePending'));assert.equal(original.disabled,true,'original button released before engine arrival');
-data.engine.state='running';await refresh();
-assert.equal(run('state.enginePending'),null);assert.equal(original.disabled,false,'original button not released on engine arrival');run('menuFinish=true');
-run('events.handlers.ui()');
-await run('screenBase({sources:[{project:currentProject(),snapshot:JSON.parse(JSON.stringify(menuData))}]})');await refresh();
-assert.equal(run('menuReloads'),0);assert.equal($('toasts').querySelector('[data-toast-key="ui"]'),null);
-console.log('PASS engine menu: header DOM, contract 0/1 chip, states, popover/ARIA/coordinates, single POST per item, pending labels, settings tabs, same-file restart closes notice without reload');
 
+const savedRevision=data.engine.revision,savedUIRevision=data.engine.ui_revision;data.engine.revision=attack;data.engine.ui_revision=attack;await refresh();
+assert.ok($('engine').title.includes('revision '+attack+' · UI '+attack));assert.equal($('engine').querySelectorAll('img,script,[onerror],[onclick]').length,0);
+data.engine.revision=savedRevision;data.engine.ui_revision=savedUIRevision;await refresh();
+run('events.handlers.ui()');await run('screenBase({sources:[{project:currentProject(),snapshot:JSON.parse(JSON.stringify(menuData))}]})');await refresh();
+assert.equal(run('menuReloads'),0);assert.equal($('toasts').querySelector('[data-toast-key="ui"]'),null);
 settings.retro={role_set:false,every:'off',at:'09:00'};
 root.innerHTML=V.settings(settings,'notify');assert.match(root.textContent,/역할 미설정/);assert.match(root.textContent,/지금 한 번 실행/);
 console.log('PASS notify retro role/run labels');

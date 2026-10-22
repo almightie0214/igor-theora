@@ -31,8 +31,14 @@ type consoleControl struct {
 	telegram          *telegramBot
 	login             bool
 	loginError        *consoleLoginError
+	portalLogins      map[string]portalLoginState
+	portalWG          sync.WaitGroup
+	portalClosing     bool
+	openLogin         func(context.Context, string, string) error
+	readCookies       func(context.Context, string) ([]cdpCookie, error)
+	portalBase        string
+	portalClient      *http.Client
 	now               func() time.Time
-	enginePID         int
 	uiUpdate          consoleUIUpdate
 	engineState       func(context.Context, string) (consoleRow, error)
 	exit              chan string
@@ -61,14 +67,14 @@ type consoleControl struct {
 }
 
 func newConsoleControl(ctx context.Context, home, wake string, signals *consoleSignals) *consoleControl {
-	return &consoleControl{projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: consoleEngine, wakeEngine: connectProjectWake, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, home, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
+	return &consoleControl{openLogin: openLogin, readCookies: readCookies, projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: consoleEngine, wakeEngine: connectProjectWake, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, home, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
 		return authenticate(ctx, "login", provider, "", project, out)
 	}}
 }
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/path", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/execution/priority", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/path", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -122,6 +128,10 @@ func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, target co
 		c.executionWrite(w, r)
 		return
 	}
+	if r.URL.Path == "/execution/priority" {
+		c.priorityWrite(w, r)
+		return
+	}
 	if consoleWriteFetch(r.URL.Path) {
 		site := r.Header.Get("Sec-Fetch-Site")
 		if site != "" && site != "same-origin" && site != "none" {
@@ -166,8 +176,6 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, t
 		return c.retroRun(ctx, data, target)
 	case "/run/goal":
 		return c.goalStop(ctx, data, target)
-	case "/run/control", "/engine/start":
-		return c.runAction(ctx, path, data, target)
 	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind":
 		return c.telegram.action(ctx, path, data, target.Store)
 	case "/project/add", "/project/remove", "/project/rename", "/project/path", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/settings/cache", "/settings/retro":
@@ -176,7 +184,7 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, t
 		return c.designAction(ctx, path, data, target)
 	case "/goal/add", "/compare/add":
 		return c.addConsoleGoal(ctx, path, data, target)
-	case "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key":
+	case "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key":
 		return c.provider(ctx, path, data, target)
 	case "/provider/credits":
 		return c.credits(data, target)
@@ -272,24 +280,6 @@ func (c *consoleControl) moveProject(ctx context.Context, data []byte) (consoleR
 	return projectWriteResult(code, err, &output)
 }
 
-// /engine/start is the empty-body form of run/control's start action.
-func (c *consoleControl) runAction(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
-	if path == "/engine/start" {
-		if err := decodeConsole(data, &struct{}{}); err != nil {
-			return nil, 400, err
-		}
-		control, err := target.Store.ExecutionControl(ctx)
-		if err != nil {
-			return nil, 500, err
-		}
-		if control.Contract == 1 {
-			return c.startExecutionEngine(ctx, target)
-		}
-		data = []byte(`{"action":"start"}`)
-	}
-	return c.runControl(ctx, data, target)
-}
-
 func (c *consoleControl) configuration(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
 	switch path {
 	case "/project/add":
@@ -359,7 +349,8 @@ func (c *consoleControl) roles(ctx context.Context, data []byte, target consoleT
 
 func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
-		MaxParallel int `json:"max_parallel_tasks"`
+		MaxParallel       int `json:"max_parallel_tasks"`
+		CompactionPercent int `json:"compaction_percent"`
 	}
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
@@ -367,11 +358,14 @@ func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, 
 	if input.MaxParallel < 1 || input.MaxParallel > 16 {
 		return nil, 400, errors.New("max_parallel_tasks must be an integer from 1 to 16")
 	}
-	if err := config.SaveLimits(settingsPath(c.home), input.MaxParallel); err != nil {
+	if input.CompactionPercent < 50 || input.CompactionPercent > 95 {
+		return nil, 400, errors.New("compaction_percent must be an integer from 50 to 95")
+	}
+	if err := config.SaveLimits(settingsPath(c.home), input.MaxParallel, input.CompactionPercent); err != nil {
 		return nil, 500, err
 	}
 	c.wakeEngine(c.home, target.Wake)
-	return consoleRow{"max_parallel_tasks": input.MaxParallel}, 200, nil
+	return consoleRow{"max_parallel_tasks": input.MaxParallel, "compaction_percent": input.CompactionPercent}, 200, nil
 }
 
 // Only the Claude cache time is saved; the engine reads it on the next Claude request (§11.6).

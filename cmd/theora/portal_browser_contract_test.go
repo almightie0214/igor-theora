@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-func TestHivePortalBrowser(t *testing.T) {
+func TestPortalBrowser(t *testing.T) {
 	t.Run("ChromeIsDefault", caseBrowserChrome)
 	t.Run("EdgeOtherwise", caseBrowserEdge)
 	t.Run("InstallNotice", caseBrowserMissing)

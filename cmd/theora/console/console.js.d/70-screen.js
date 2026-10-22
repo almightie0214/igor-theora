@@ -8,6 +8,11 @@ function readPanels(message,base=false) {
  read={project,owner,base,tables:new Set(message?.tables||[]),again:false};panelReads.set(key,read);
  read.request=panelRounds(read).finally(()=>panelReads.delete(key));return read.request;
 }
+function readVisiblePanels() {
+ const sources=new Set([currentProject()]);
+ if(state.selected||screen==='design')sources.add(state.source||currentProject());
+ return Promise.all([...sources].map(project=>readPanels({project},true)));
+}
 async function panelRounds(read) {
  let error;
  do {
@@ -31,12 +36,12 @@ async function readPanelsOnce(message,base) {
  const visibleSource=own || !state.project || state.project===source;
  if(screen==='done' && (visibleSource && hit('done') || tables.includes('projects')))work.push(view(state.serial));
  if(own && ['usage','compare'].includes(screen) && hit(screen))work.push(view(state.serial));
- if(own && screen==='design' && hit('design'))work.push(view(state.serial).then(()=>base?design.refreshLogs():undefined));
+ if(screen==='design' && hit('design'))work.push(view(state.serial).then(()=>base && source===(state.source||currentProject())?design.refreshLogs():undefined));
  if(own && tables.includes('login')){state.settingsDirty=true;state.settingsSerial++;}
  if(own && screen==='settings' && (base || tables.includes('login'))){state.settingsDirty=true;work.push(view(state.serial));}
  else if(own && state.loginPending && tables.includes('login'))work.push(get('/api/settings').then(data=>{if(loginDone(data)){state.loginPending=null;closeToast('login');}}));
  // Inbox contents arrive in rows; the table name never requests a board.
- if(own && hit('inbox'))paintInbox(state.snapshot);
+ if(hit('inbox'))paintInbox();
  const results=await Promise.allSettled(work),failed=results.find(result=>result.status==='rejected');
  if(failed)throw failed.reason;
 }
@@ -74,7 +79,8 @@ async function screenBase(message) {
   const view=item.snapshot;
   changed ||= JSON.stringify(sourceViews.get(item.project))!==JSON.stringify(view);
   sourceViews.set(item.project,view);sourceControls.set(item.project,view.execution);
-  if(view.engine) {
+  if(view.engine)restartToasts(view.engine,item.project,view.project?.name);
+  if(item.current || item.project===currentProject()) {
    state.snapshot=view;state.snapshotAt=new Date().toISOString();
    if(!state.projects.some(p=>p.current))state.projects.unshift({id:item.project,current:true,...view.project});
   }
@@ -87,7 +93,7 @@ async function screenBase(message) {
    const results=await Promise.allSettled([get('/api/projects'),get('/api/quotas')]),failed=results.find(result=>result.status==='rejected');
    if(failed)throw failed.reason;
    const [list,limits]=results.map(result=>result.value);
-   projectData(list);state.quotas=limits;quotas();
+   projectData(list);state.quotas=limits;quotas();syncPolling();
    await view(state.serial,true);
   }catch(error){state.baseDrawn=false;if(error.cancelled && !document.hidden)await screenBase({sources:[]});else throw error;}
  }
@@ -98,13 +104,14 @@ function screenRows(message) {
  const next={...old,...message,project:old.project};delete next.removed;
  for(const key of ['tasks','goals','graph_tasks','goal_tasks'])if(message[key] || message.removed?.[key])next[key]=mergeRows(old[key],message[key],message.removed?.[key]);
  sourceViews.set(message.project,next);sourceControls.set(message.project,next.execution);
+ if(next.engine)restartToasts(next.engine,message.project,next.project?.name);
  executionUI().observe({project:message.project,execution:next.execution});
  if(message.project===currentProject())state.snapshot=next;
  paintPush();
 }
 function screenLog(message) {
  if(document.hidden)return;
- if(screen==='design' && message.project===currentProject())return design.log(message);
+ if(screen==='design')return design.log(message);
  if(!state.selected || $('raw').getAttribute('aria-pressed')==='true')return;
  if([message.project,message.goal,message.task].join('/')!==state.selected)return;
  const box=$('detail-log'),top=box.scrollTop,bottom=box.scrollHeight-top-box.clientHeight<40,before=box.querySelectorAll('.event').length;
@@ -122,10 +129,8 @@ function bindScreen(stream) {
 const projectStreams=new Map();
 function syncPolling() {
  const sources=new Set();
- if(!document.hidden) {
-  if(['tasks','projects','done'].includes(screen))for(const p of state.projects)if(!p.current && (!state.project || screen==='projects' || state.project===p.id) && !p.error)sources.add(p.id);
-  if(state.selected && state.source!==currentProject())sources.add(state.source);
- }
+ for(const p of state.projects)if(!p.current && !p.error)sources.add(p.id);
+ if(!document.hidden && state.selected && state.source!==currentProject())sources.add(state.source);
  const ids=[...sources].sort();
  if(ids.join(',')!==[...projectStreams.keys()].join(',')) {
   projectStreams.values().next().value?.close();projectStreams.clear();
@@ -140,7 +145,9 @@ function connectScreen() {
 connectScreen();
 document.addEventListener('visibilitychange',()=>{
  connectScreen();
- if(!document.hidden){paintPush();readPanels({project:currentProject()},true).catch(fail);}
+ if(!document.hidden){
+  paintPush();readVisiblePanels().catch(fail);
+ }
 });
 address(boardAddress(location.href),'replace');
 paintIcons();

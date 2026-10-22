@@ -29,9 +29,7 @@ themeMenu.addEventListener('toggle',event=>{
   if(toolbar.contains($('theme')) && !toolbar.matches(':popover-open'))toolbar.showPopover();
   $('theme').focus();return;
  }
- const r=$('theme').getBoundingClientRect(),box=themeMenu.getBoundingClientRect();
- themeMenu.style.top=Math.max(8,Math.min(r.bottom+4,window.innerHeight-box.height-8))+'px';
- themeMenu.style.right=Math.max(8,Math.min(document.documentElement.clientWidth-r.right,document.documentElement.clientWidth-box.width-8))+'px';
+ V.placeSurface(themeMenu,$('theme'));
 });
 themeMenu.addEventListener('click',event=>{
  const card=event.target.closest('.theme-card');if(!card)return;

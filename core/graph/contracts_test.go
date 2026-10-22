@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGoalSpec(t *testing.T) {
@@ -50,6 +51,9 @@ func TestTaskReadiness(t *testing.T) {
 		{"IsolatedTasksSkipTouchBlocking", checkIsolatedTasksSkipTouchBlocking},
 		{"ReadyWaitsForOtherGoal", checkReadyWaitsForOtherGoal},
 		{"UnfinishedChainLengths", checkUnfinishedChainLengths},
+		{"PriorityAdmission", checkPriorityAdmission},
+		{"PriorityStopOrder", checkPriorityStopOrder},
+		{"PriorityEmptyMatchesStartable", checkPriorityEmptyMatchesStartable},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -291,6 +295,106 @@ func checkUnfinishedChainLengths(t *testing.T) {
 	}
 }
 
+func checkPriorityAdmission(t *testing.T) {
+	ref := func(id string, paths ...string) TaskRef { return TaskRef{GoalID: "g", ID: id, Touches: paths} }
+	high, next, low := ref("high", "a/", "b/"), ref("next", "c/"), ref("low", "a/")
+	a, b, c := ref("a", "a/"), ref("b", "b/"), ref("c", "c/")
+	d := ref("d", "d/")
+	ranks := map[string]int{"g/high": 1, "g/next": 2, "g/same": 1, "g/better": 1}
+	slot := func(task TaskRef, canStop, stopping bool) PriorityOccupant {
+		return PriorityOccupant{Task: task, CanStop: canStop, Stopping: stopping}
+	}
+	for _, tc := range []struct {
+		name              string
+		candidates        []TaskRef
+		occupied          []PriorityOccupant
+		limit             int
+		start, hold, stop string
+		slots             int
+	}{
+		{"all overlaps", []TaskRef{high}, []PriorityOccupant{slot(a, true, false), slot(b, true, false)}, 3, "", "high", "a,b", 1},
+		{"one unyielding overlap", []TaskRef{high}, []PriorityOccupant{slot(a, true, false), slot(b, false, false)}, 3, "", "", "", 1},
+		{"same rank overlap", []TaskRef{high}, []PriorityOccupant{slot(ref("same", "a/"), true, false)}, 2, "", "", "", 1},
+		{"better rank overlap", []TaskRef{next}, []PriorityOccupant{slot(ref("better", "c/"), true, false)}, 2, "", "", "", 1},
+		{"insufficient yield", []TaskRef{high}, []PriorityOccupant{slot(a, true, false), slot(c, false, false)}, 1, "", "", "", -1},
+		{"slot yield", []TaskRef{high}, []PriorityOccupant{slot(c, true, false)}, 1, "", "high", "c", 0},
+		{"stopping overlap", []TaskRef{high, low}, []PriorityOccupant{slot(a, false, true)}, 2, "", "high", "", 1},
+		{"stopping slot", []TaskRef{high}, []PriorityOccupant{slot(c, false, true)}, 1, "", "high", "", 0},
+		{"partial stop blocks freed worker", []TaskRef{high, b}, []PriorityOccupant{slot(a, false, true)}, 2, "", "high", "", 1},
+		{"hold reserves slot", []TaskRef{high, next, d}, []PriorityOccupant{slot(a, false, true)}, 2, "next,d", "high", "", 1},
+		{"two holds reserve both slots", []TaskRef{high, next, d}, []PriorityOccupant{slot(ref("wide", "a/", "c/"), false, true)}, 2, "d", "high,next", "", 0},
+		{"earlier start keeps free slot", []TaskRef{ref("high", "c/"), ref("next", "a/")}, []PriorityOccupant{slot(a, true, false)}, 2, "high", "next", "a", 1},
+		{"lower limit", []TaskRef{high}, []PriorityOccupant{slot(a, true, false), slot(b, true, false), slot(c, true, false), slot(d, true, false)}, 2, "", "high", "a,b,c", -2},
+		{"no priority no stops", []TaskRef{low, b, c, d}, []PriorityOccupant{slot(a, true, false)}, 1, "b,c,d", "", "", 0},
+		{"start not slot truncated", []TaskRef{high, next, d}, nil, 1, "high,next,d", "", "", 1},
+		{"no candidate no stops", nil, []PriorityOccupant{slot(a, true, false), slot(b, true, false)}, 1, "", "", "", -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := PriorityAdmission(tc.candidates, tc.occupied, ranks, nil, tc.limit, nil)
+			if admissionIDs(got.Start) != tc.start || admissionIDs(got.Hold) != tc.hold || admissionIDs(got.Stop) != tc.stop || got.Slots != tc.slots {
+				t.Fatalf("plan: %+v; want start=%s hold=%s stop=%s slots=%d", got, tc.start, tc.hold, tc.stop, tc.slots)
+			}
+		})
+	}
+}
+
+func admissionIDs(tasks []TaskRef) string {
+	var ids []string
+	for _, task := range tasks {
+		ids = append(ids, task.ID)
+	}
+	return strings.Join(ids, ",")
+}
+
+func checkPriorityEmptyMatchesStartable(t *testing.T) {
+	candidates := []TaskRef{
+		{GoalID: "g", ID: "shared", Touches: []string{"docs/"}},
+		{GoalID: "g", ID: "blocked", Touches: []string{"code/"}},
+		{GoalID: "compare", ID: "arm", Touches: []string{"code/"}, Isolated: true},
+		{GoalID: "g", ID: "free", Touches: []string{"free/"}},
+	}
+	running := []Task{{GoalID: "g", ID: "running", Touches: []string{"code/", "docs/"}}}
+	occupied := []PriorityOccupant{{Task: taskRef(running[0]), CanStop: true}}
+	shared := []string{"docs/"}
+	want := Startable(candidates, running, shared)
+	got := PriorityAdmission(candidates, occupied, nil, nil, 1, shared)
+	if !reflect.DeepEqual(got.Start, want) || len(got.Hold) != 0 || len(got.Stop) != 0 || got.Slots != 0 {
+		t.Fatalf("plan=%+v; want start=%+v", got, want)
+	}
+}
+
+func checkPriorityStopOrder(t *testing.T) {
+	tasks := []Task{
+		{GoalID: "base", ID: "shared", Status: Pending, Touches: []string{"soon/"}},
+		{GoalID: "first", ID: "task", Status: Pending, Touches: []string{"first/"}},
+		{GoalID: "second", ID: "task", Status: ReadyStatus, Touches: []string{"now/"}},
+	}
+	edges := []Edge{{GoalID: "first", FromGoal: "base", From: "shared", To: "task"}, {GoalID: "second", FromGoal: "base", From: "shared", To: "task"}}
+	ranks, grouped := PriorityGroups(tasks, edges, map[string]int{"first": 1, "second": 2})
+	ranks["low/ranked"] = 4
+	occupant := func(id, path string, seconds int64) PriorityOccupant {
+		return PriorityOccupant{Task: TaskRef{GoalID: "low", ID: id, Touches: []string{path}}, CanStop: true, Started: time.Unix(seconds, 0)}
+	}
+	for _, tc := range []struct {
+		name     string
+		occupied []PriorityOccupant
+		want     string
+	}{
+		{"full goal group over lower rank", []PriorityOccupant{occupant("ranked", "soon/", 1), occupant("none", "other/", 2)}, "ranked"},
+		{"lower rank over later start", []PriorityOccupant{occupant("none", "other/", 1), occupant("ranked", "other/", 2)}, "none"},
+		{"numeric lower rank", []PriorityOccupant{occupant("ranked", "other/", 1), occupant("higher", "other/", 2)}, "ranked"},
+		{"latest start", []PriorityOccupant{occupant("early", "other/", 1), occupant("late", "other/", 2)}, "late"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ranks["low/higher"] = 3
+			got := PriorityAdmission([]TaskRef{taskRef(tasks[2])}, tc.occupied, ranks, map[int][]TaskRef{2: grouped["second"]}, 2, nil)
+			if admissionIDs(got.Stop) != tc.want || admissionIDs(got.Hold) != "task" {
+				t.Fatalf("plan=%+v; want stop=%s", got, tc.want)
+			}
+		})
+	}
+}
+
 func checkGoalPriorityGroups(t *testing.T) {
 	tasks := []Task{
 		{GoalID: "base", ID: "root", Status: Paused, Touches: []string{"base/"}},
@@ -420,21 +524,35 @@ func checkReadyOrderIsDeterministic(t *testing.T) {
 
 func checkStartableExcludesOverlappingTouches(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		a, b []string
-		want bool
+		name                  string
+		a, b                  []string
+		want, prefix, covered bool
 	}{
-		{"prefix", []string{"core/"}, []string{"core/graph/a.go"}, true},
-		{"normalized", []string{`CORE\Graph\`}, []string{"core/graph/a.go"}, true},
-		{"dot", []string{"core/./graph/"}, []string{"core/graph/a.go"}, true},
-		{"literal prefix", []string{"core/graph"}, []string{"core/graphics"}, true},
-		{"separate", []string{"core/graph/"}, []string{"core/store/"}, false},
-		{"all", nil, []string{"core/"}, true},
-		{"root", []string{"."}, []string{"core/"}, true},
+		{"prefix", []string{"core/"}, []string{"core/graph/a.go"}, true, true, true},
+		{"normalized", []string{`CORE\Graph\`}, []string{"core/graph/a.go"}, true, true, true},
+		{"dot", []string{"core/./graph/"}, []string{"core/graph/a.go"}, true, true, true},
+		{"literal prefix", []string{"core/graph"}, []string{"core/graphics"}, false, true, true},
+		{"separate", []string{"core/graph/"}, []string{"core/store/"}, false, false, false},
+		{"all", nil, []string{"core/"}, true, true, false},
+		{"root", []string{"."}, []string{"core/"}, true, true, true},
+		{"file directory suffix", []string{"a/b.js"}, []string{"a/b.js.d/x.js"}, false, true, true},
+		{"file extension suffix", []string{"a/b.js"}, []string{"a/b.jsx"}, false, true, true},
+		{"same file", []string{"a/b.js"}, []string{"a/b.js"}, true, true, true},
+		{"file descendant", []string{"a/b.js"}, []string{"a/b.js/x"}, true, true, true},
+		{"directory without slash", []string{"a"}, []string{"a/x"}, true, true, true},
+		{"same directory", []string{"core/"}, []string{"core"}, true, true, false},
+		{"slash bounds authority", []string{"core/"}, []string{"corex/file.go"}, false, false, false},
+		{"name group authority", []string{"a/foo_"}, []string{"a/foo_bar.go"}, false, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if TouchesOverlap(tc.a, tc.b) != tc.want || TouchesOverlap(tc.b, tc.a) != tc.want {
 				t.Fatal("wrong overlap")
+			}
+			if PrefixesOverlap(tc.a, tc.b) != tc.prefix || PrefixesOverlap(tc.b, tc.a) != tc.prefix {
+				t.Fatal("wrong name-prefix overlap")
+			}
+			if got := CoversPath(tc.a, tc.b[0]); got != tc.covered {
+				t.Fatalf("CoversPath = %v, want %v", got, tc.covered)
 			}
 		})
 	}
@@ -495,6 +613,7 @@ func checkReviewTouches(t *testing.T) {
 		{"outside allowed", []string{"a/x.go", "b/x.go"}, []string{"a/"}, []string{"a/x.go"}},
 		{"sorted and unique", []string{"a/y.go", "a/x.go", "a/x.go"}, []string{"a/"}, []string{"a/x.go", "a/y.go"}},
 		{"no files", nil, []string{"a/"}, nil},
+		{"blank file", []string{"", "a/x.go"}, nil, []string{"a/x.go"}},
 		{"all outside", []string{"b/x.go"}, []string{"a/"}, nil},
 		{"prose allowed", []string{"a/x.go"}, nil, []string{"a/x.go"}},
 		{"exactly the limit", exact[:50], exact, exact[:50]},
@@ -552,6 +671,23 @@ func checkStartableIgnoresSharedPaths(t *testing.T) {
 	ready[1].Touches = []string{"."}
 	if got := Startable(ready, nil, shared); len(got) != 1 {
 		t.Fatal("broad declaration", got)
+	}
+	for _, tc := range []struct {
+		name, shared, touch, other string
+		want                       bool
+	}{
+		{"shared child", "core/shared/", "core/shared/x.go", "core/shared/x.go", false},
+		{"private parent", "core/shared/", "core/", "core/private/x.go", true},
+		{"shared name boundary", "core/shared", "core/sharedx/a.go", "core/sharedx/a.go", true},
+		{"shared directory itself", "core/shared/", "core/shared", "core/shared/x.go", false},
+		{"shared root", ".", "core/x.go", "core/x.go", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, b, shared := []string{tc.touch}, []string{tc.other}, []string{tc.shared}
+			if TouchesBlock(a, b, shared) != tc.want || TouchesBlock(b, a, shared) != tc.want {
+				t.Fatal("wrong shared-path blocking")
+			}
+		})
 	}
 }
 

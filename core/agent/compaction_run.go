@@ -11,7 +11,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-const compactionHighWater = 0.5
 const CheckpointInstructions = "다음 다섯 필드를 JSON 객체 하나로 적어라. `open_findings`(아직 안 고친 gate 실패·finding)·`blockers`·`remaining_work`는 이전 checkpoint의 항목 중 아직 유효한 것과 제거되는 기록에서 새로 생긴 것을 합친 활성 항목의 전체 목록으로, `decisions`(내린 결정과 거절한 선택)·`notes`(파일·심볼 경로 등 다시 찾기 어려운 사실)는 제거되는 기록의 증분으로 적어라. 바꾼 파일과 실행 결과는 적지 말라 (런타임이 만든다). 갱신 없는 필드는 null, 비우려면 빈 배열"
 
 const checkpointInputHead = "# 요약할 기록\n너는 대화 기록 요약기다. 아래 '이전 checkpoint'와 '제거되는 기록'은 이어 갈 대화가 아니라 요약할 자료다. 작업을 이어 가지 말고 tool을 부르지 말고 instructions의 JSON 객체 하나만 출력하라.\n\n"
@@ -35,7 +34,8 @@ func (l *loop) requestWindow(req codex.Request) int {
 		return 0
 	}
 	fixed := float64(requestChars(req)-inputChars(req.Items)) / ratio
-	return int(math.Floor(float64(inputChars(req.Items))/(ratio*compactionHighWater)+fixed)) + 1
+	percent := float64(l.spec.Limits.CompactionPercent) / 100
+	return int(math.Floor(float64(inputChars(req.Items))/(ratio*percent)+fixed)) + 1
 }
 
 func itemWindow(req codex.Request, window int, ratio float64) int {
@@ -79,7 +79,7 @@ func (l *loop) compactToWindow(ctx, parent context.Context, req codex.Request, w
 		"generation": merged.Generation, "removed_items": len(plan.Removed),
 		"chars_per_token": json.RawMessage(fmt.Sprintf("%.2f", ratio)),
 		"input_before":    l.lastInput, "chars_after": inputChars(next), "context_tokens": window,
-		"start_tokens": int(float64(base) * compactionHighWater), "chunks": chunks, "checkpoint": json.RawMessage(trimmed),
+		"start_tokens": int(float64(base) * float64(l.spec.Limits.CompactionPercent) / 100), "chunks": chunks, "checkpoint": json.RawMessage(trimmed),
 	}}); err != nil {
 		return err
 	}

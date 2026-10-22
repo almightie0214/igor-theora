@@ -44,7 +44,7 @@ UI의 쓰기는 [§18](18-console.md)의 등록된 POST 경로만 받는다. Hos
 | 용도 | 대상과 조건 |
 | --- | --- |
 | Codex | chatgpt.com의 Responses·모델 카탈로그·wham/usage, auth.openai.com OAuth |
-| Claude | api.anthropic.com의 Messages·모델 목록·API 키 확인(`/v1/models?limit=1`)·구독 usage·프로필(`/api/oauth/profile`), platform.claude.com token·브라우저 성공 페이지, claude.com 브라우저 승인 |
+| Claude | api.anthropic.com의 Messages·모델 목록·API 키 확인·키 조직 조회(`/v1/models?limit=100`)·구독 usage·프로필(`/api/oauth/profile`), platform.claude.com token·브라우저 성공 페이지·포털 로그인(`/login`)·키 조직 잔액(`/api/organizations/{org}/prepaid/credits`, 포털 세션 쿠키), claude.com 브라우저 승인 |
 | xAI | api.x.ai Responses·모델 목록, auth.x.ai device/token, cli-chat-proxy.grok.com billing·프로필(`/v1/user?include=subscription`), accounts.x.ai 브라우저 승인 |
 | Coral | inference.coralbricks.ai Responses(`/v1/responses`)·모델 목록(`/v1/models`)·잔액(`/v1/quota`), Bearer API 키 |
 | Hive | api-cdn.thehive.ai Chat Completions(`/api/v3/chat/completions`)·모델 목록과 API 키 확인(`/api/v3/models`), Bearer API 키. 포털 세션 파일이 있으면 포털 세션 쿠키로 portal-customer-api.thehive.ai의 조직·잔액 |
@@ -55,11 +55,11 @@ UI의 쓰기는 [§18](18-console.md)의 등록된 POST 경로만 받는다. Hos
 | Jev | 활성일 때 api.typesafe.ai/v1/systemone 또는 judge.url, 키 확인은 api.typesafe.ai/v1/models |
 | MCP | 사용자가 등록한 https URL 또는 command가 연결하는 서비스 |
 
-한도·잔액 조회는 provider 모두 UI가 아니라 엔진이 한다. 수동 새로고침(사용현황 패널 열기 포함), 사용량 거절 뒤 필요할 때의 즉시 조회(계정당 1분당 한 번), Hive 포털 세션 계정의 30초 잔액 조회만 있다. 모델 후보와 API 키 확인, Claude·xAI 프로필은 콘솔의 provider 요청이다. UI는 토큰 refresh를 하지 않는다. 각각의 endpoint·시간 제한·저장 규칙은 §8이 소유한다.
+한도·잔액 조회는 provider 모두 UI가 아니라 엔진이 한다. 수동 새로고침(사용현황 패널 열기 포함), 사용량 거절 뒤 필요할 때의 즉시 조회(계정당 1분당 한 번), 포털 세션 키 계정(Hive·Claude)의 30초 잔액 조회가 있다. 예외로 포털 로그인의 확인 요청(Hive 조직 찾기, Claude 키 조직 조회와 첫 잔액 한 번)은 UI의 로그인 goroutine이 한다. 모델 후보와 API 키 확인, Claude·xAI 프로필도 콘솔의 provider 요청이다. UI는 토큰 refresh를 하지 않는다. 각각의 endpoint·시간 제한·저장 규칙은 §8이 소유한다.
 
-**Hive 포털 세션 파일.** 포털 세션 쿠키는 비밀이다. 세션 파일은 `writeConfigJSON`으로 0600 임시 파일에 쓴 뒤 rename하고, 값은 파일과 메모리에만 두며 로그·events·오류·UI 응답에 넣지 않는다. 포털 오류 본문은 `HivePortal`이 쿠키 값을 가린다. 오류 문구는 고정 한국어 문장(`포털 로그인 필요`)이며 쿠키·응답 본문을 담지 않는다. 세션 파일의 쓰기는 §8.1의 파일 잠금 하나가 프로세스 사이에서 지킨다.
+**포털 세션 파일.** 포털 세션 쿠키는 비밀이다. 세션 파일은 `writeConfigJSON`으로 0600 임시 파일에 쓴 뒤 rename하고, 값은 파일과 메모리에만 두며 로그·events·오류·UI 응답에 넣지 않는다. 포털 오류 본문은 `Portal`이 쿠키 값을 가린다. 오류 문구는 고정 한국어 문장(`포털 로그인 필요`)이며 쿠키·응답 본문을 담지 않는다. 세션 파일의 쓰기는 §8.1의 파일 잠금 하나가 프로세스 사이에서 지킨다.
 
-**Hive 브라우저 프로필.** 로그인 창의 전용 프로필 폴더(`<자격 파일 stem>.browser/`)도 같은 비밀로 다룬다. 브라우저가 그 안에 사이트 세션·쿠키를 두므로 파일을 복사·공유하지 않고, 경로·디렉터리 목록·오류에도 그 내용을 내보내지 않는다. 오류 문구는 고정 한국어 문장이며 프로필 경로나 응답 본문을 담지 않고, 띄운 브라우저는 어느 반환 경로에서도 남기지 않는다(§8.1). 프로필을 지우는 것은 계정 삭제 경로다(§8.4).
+**포털 계정 브라우저 프로필.** 로그인 창의 전용 프로필 폴더(`<자격 파일 stem>.browser/`)도 같은 비밀로 다룬다. 브라우저가 그 안에 사이트 세션·쿠키를 두므로 파일을 복사·공유하지 않고, 경로·디렉터리 목록·오류에도 그 내용을 내보내지 않는다. 오류 문구는 고정 한국어 문장이며 프로필 경로나 응답 본문을 담지 않고, 띄운 브라우저는 어느 반환 경로에서도 남기지 않는다(§8.1). 프로필을 지우는 것은 계정 삭제 경로다(§8.4).
 
 **판정 자료.** Jev가 활성일 때 관련 파일·교훈 선택은 현재 Task id/title, Goal title, Task spec, touches/allowed, 최신 유효 finding의 번호·file·summary·reason과 출처 run/attempt를 총 6,000 rune state(머리·잘림 표시 포함)로 보낸다. 관련 파일 질문에는 base tree의 경로·선언 머리만, 교훈 선택 질문에는 유형별 When 조건을 보낸다. Goal 전체 spec·다른 Task 상세·본문·초기값·literal·diff·log·worktree 내용은 보내지 않는다. 자유 서술 필드가 새롭게 비밀 없음으로 보증되는 것은 아니다. 관련 파일 이름 신호가 0–20개면 파일 판정을 보내지 않고 20개 초과일 때 이름 붙은 후보만 최대 600문항 보낸다(교훈 선택 전송과는 별개). 키와 토글을 켜 두는 것은 이 전송에 대한 동의이며 사용자 지정 url도 같은 자료를 받는다. 활성·월 상한은 [§11](11-config.md), 선택·fail-open은 [§12](12-roles.md)을 따른다.
 

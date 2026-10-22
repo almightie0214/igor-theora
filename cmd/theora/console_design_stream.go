@@ -62,7 +62,7 @@ type designStreamSource struct {
 
 func consoleDesignStream(w http.ResponseWriter, r *http.Request, s *store.Store) {
 	source, ok := r.Context().Value(designStreamSource{}).(designStreamSource)
-	if !ok {
+	if !ok || source.signals == nil {
 		consoleJSON(w, nil, errors.New("design change source unavailable"), 503)
 		return
 	}
@@ -121,7 +121,6 @@ func consoleDesignStream(w http.ResponseWriter, r *http.Request, s *store.Store)
 }
 
 func designStreamTerminal(w http.ResponseWriter, r *http.Request, s *store.Store, a designStreamAddress, cursor int64) {
-	// DesignDeliveries initializes old sources; a stream must not take that writer path, even for a terminal snapshot.
 	chat, turns, err := s.DesignChat(r.Context(), a.chat)
 	if err != nil {
 		return

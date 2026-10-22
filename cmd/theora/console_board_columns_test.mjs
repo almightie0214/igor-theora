@@ -148,10 +148,8 @@ bulkIcons($('#project-operations'));
 console.log('PASS board header sorting within groups, numeric Goal and seq ties, display-state order; filter counts/search/multiple selection/keyboard/escape/outside/zero counts/clear; memory across updates/views/details, project reset');
 {
  const task={...base,status:'ready',attempt:2,round:3,stage:'',deps:['dep'],waits:[],execution:null};
- for(const [patch,text,control={},engine='running'] of [
+ for(const [patch,text] of [
   [{status:'done'},''],
-  [{goal_stopped:true},'Goal 종료됨 · Goal을 시작하면 진행'],
-  [{status:'running'},'멈춤 · 시작하면 이어 감',{mode:'stopped'}],
   [{status:'blocked',blocked_reason:'needs_input: choose\nsecond'},'choose'],
   [{status:'running',stage:'review'},'검토 · 시도 2 · 검토 3회차'],
   [{status:'running'},'단계 대기 · 시도 2 · 검토 3회차'],
@@ -171,8 +169,8 @@ console.log('PASS board header sorting within groups, numeric Goal and seq ties,
   [{execution:{selected:true}},'실행 대기'],
   [{execution:{}},'시작 대기']
  ]) {
-  const t={...task,...patch}, hint=V.taskHint(t,[],control,engine), root=document.createElement('div');
-  assert.equal(hint,text);root.innerHTML=V.taskRow(t,[],control,engine);assert.equal(root.querySelector('[data-col="stage"]').textContent,text);
+  const t={...task,...patch}, hint=V.taskHint(t,[]), root=document.createElement('div');
+  assert.equal(hint,text);root.innerHTML=V.taskRow(t,[]);assert.equal(root.querySelector('[data-col="stage"]').textContent,text);
  }
  const originalRows=structuredClone(rows),originalGoals=structuredClone(goals);
  rows.find(t=>t.id==='paused').waits=['g/ready'];
@@ -260,6 +258,86 @@ console.log('PASS board header sorting within groups, numeric Goal and seq ties,
  rows.splice(0,rows.length,...originalRows);goals.splice(0,goals.length,...originalGoals);await move('/tasks?project=A&view=status');
 }
 console.log('PASS unchanged hints; plain progress header; running-group chip toggles/counts, collapsed and zero matches, unaffected groups/summary/Goal view, Goal/search counts, clear, updates/views/details memory, project reset and chip/collapse/next-group/table focus');
+{
+ const savedGoals=structuredClone(goals),savedControl=executionControls.A,originalFetch=globalThis.fetch;
+ run('const priorityFetch=fetch,priorityExecution=execution;execution=undefined;fetch=columnFetch;window.innerWidth=1000;window.innerHeight=1000;var requestAnimationFrame=fn=>fn();');
+ executionControls.A={contract:1,generation:2000,available:true};
+ goals.splice(0,goals.length,...[
+  {id:'h',seq:9,priority:1},{id:'g',seq:7,priority:2},{id:'z',seq:4,priority:0},
+  {id:'closed',seq:2,priority:0,status:'closed'},{id:'theora-compare-test',seq:3,priority:0}
+ ].map(g=>({project:'A',title:'Goal '+g.id,status:'open',total:1,done:0,...g})));
+ const posts=[],replies=[],failures=[];
+ globalThis.fetch=async(path,options)=>{posts.push({path,body:JSON.parse(options.body)});return new Promise((resolve,reject)=>{replies.push(resolve);failures.push(reject);});};
+ const order=()=>all('#goal-priority [data-priority-item]').map(row=>row.dataset.priorityItem);
+ const keyAtFocus=async(direction)=>{
+  const id=document.activeElement.closest('[data-priority-goal]').dataset.priorityItem;
+  dispatch('keydown',{target:document.activeElement,altKey:true,key:direction});await flush();
+  assert.equal(document.activeElement.closest('[data-priority-goal]')?.dataset.priorityItem,id,'Alt move lost the focused Goal');
+ };
+ const key=async(id,direction)=>{$(`[data-priority-item="${id}"]`).focus();await keyAtFocus(direction);};
+ const accept=async(pushFirst=true)=>{
+  const body=posts.at(-1).body;
+  for(const g of goals)g.priority=Math.max(0,body.goals.indexOf(g.id)+1);
+  const generation=++executionControls.A.generation;if(pushFirst)await push();
+  replies.at(-1)({ok:true,status:200,json:async()=>({project:'A',accepted:true,generation,control:{...executionControls.A}})});await flush();
+ };
+ await move('/tasks?project=A&view=goals');
+ assert.deepEqual(order(),['h','g','','z']);
+ assert.match($('#goal-board [data-goal-group="A/g"]').textContent,/우선 2/);
+ // Geometry supplies pointer input coordinates only, not layout assertions.
+ const list=$('.priority-list');list.getBoundingClientRect=()=>({left:0,right:500,top:100,bottom:400});
+ for(const row of list.children)row.getBoundingClientRect=()=>({left:0,right:500,top:100+list.children.indexOf(row)*48,bottom:148+list.children.indexOf(row)*48,height:48,width:500});
+ const dragged=$('[data-priority-item="g"]'),pointer={pointerId:40,pointerType:'mouse',button:0,clientX:40};
+ dispatch('pointerdown',{...pointer,target:dragged.querySelector('span'),clientY:160});
+ dispatch('pointermove',{...pointer,target:dragged,clientY:104});
+ dispatch('pointerup',{...pointer,target:dragged,clientY:104});await flush();
+ assert.deepEqual(posts[0],{path:'/execution/priority?project=A',body:{project:'A',goals:['g','h'],expected_generation:2000}});
+ assert.equal($('#goal-priority fieldset').getAttribute('aria-busy'),'true');
+ assert.ok($('#goal-priority fieldset').hasAttribute('disabled'));assert.match($('#goal-priority').textContent,/우선순위 저장 중/);
+ await key('g','ArrowDown');assert.equal(posts.length,1,'a busy priority list sent twice');
+ await push();assert.equal($('#goal-priority fieldset').getAttribute('aria-busy'),'true');assert.deepEqual(order(),['g','h','','z']);
+ await move('/tasks?project=B&view=goals');assert.equal($('#goal-priority fieldset'),null);
+ await move('/tasks?project=A&view=goals');assert.equal($('#goal-priority fieldset').getAttribute('aria-busy'),'true');
+ await accept(false);assert.deepEqual(order(),['g','h','','z'],'an acknowledgement before SSE reverted the saved order');assert.equal($('#goal-priority fieldset').getAttribute('aria-busy'),'false');
+ run('goalBoard();');assert.deepEqual(order(),['g','h','','z'],'a redraw lost the acknowledged order before SSE');
+ $('[data-priority-item="z"] .order-handle').focus();await keyAtFocus('ArrowUp');
+ assert.deepEqual(posts.at(-1).body.goals,['g','h','z'],'the next edit overwrote the acknowledged reorder');assert.equal(posts.at(-1).body.expected_generation,2001);
+ await accept(false);assert.equal(document.activeElement.closest('[data-priority-goal]')?.dataset.priorityItem,'z');
+ await keyAtFocus('ArrowUp');assert.deepEqual(posts.at(-1).body.goals,['g','z','h']);await accept(false);
+ await keyAtFocus('ArrowDown');assert.deepEqual(posts.at(-1).body.goals,['g','h','z']);await accept(false);
+ await keyAtFocus('ArrowDown');assert.deepEqual(posts.at(-1).body.goals,['g','h']);await accept();
+ assert.deepEqual(order(),['g','h','','z']);assert.equal(document.activeElement.closest('[data-priority-goal]')?.dataset.priorityItem,'z');
+ await key('h','ArrowDown');assert.deepEqual(posts.at(-1).body.goals,['g']);await accept();
+ await key('g','ArrowDown');assert.deepEqual(posts.at(-1).body.goals,[]);await accept();
+ assert.match($('#goal-priority').textContent,/비어 있으면 전체 최단 순서/);assert.deepEqual(order(),['','z','g','h']);
+ await key('z','ArrowUp');assert.deepEqual(posts.at(-1).body.goals,['z']);
+ goals.find(g=>g.id==='h').priority=1;executionControls.A.generation=2050;
+ replies.at(-1)({ok:false,status:409,json:async()=>({project:'A',accepted:false,generation:2050,error:'generation changed'})});await flush();
+ assert.deepEqual(order(),['h','','z','g'],'a conflict did not read the latest server order');
+ assert.match($('#goal-priority [role="alert"]').textContent,/generation changed/);
+ await key('h','ArrowDown');replies.at(-1)({ok:false,status:400,json:async()=>({project:'A',accepted:false,generation:2050,error:'refused priority'})});await flush();
+ assert.deepEqual(order(),['h','','z','g']);assert.match($('#goal-priority [role="alert"]').textContent,/refused priority/);
+ await key('h','ArrowDown');failures.at(-1)(new Error('network disconnected'));await flush();
+ assert.deepEqual(order(),['h','','z','g']);assert.match($('#goal-priority [role="alert"]').textContent,/network disconnected/);
+ const count=posts.length;
+ const cancelList=$('.priority-list');cancelList.getBoundingClientRect=()=>({left:0,right:500,top:100,bottom:400});
+ for(const row of cancelList.children)row.getBoundingClientRect=()=>({left:0,right:500,top:100+cancelList.children.indexOf(row)*48,bottom:148+cancelList.children.indexOf(row)*48,height:48,width:500});
+ const cancelRow=$('[data-priority-item="g"]');
+ dispatch('pointerdown',{...pointer,target:cancelRow,clientY:260});dispatch('pointermove',{...pointer,target:cancelRow,clientY:104});
+ dispatch('pointercancel',{...pointer,target:cancelRow});await flush();assert.equal(posts.length,count);assert.deepEqual(order(),['h','','z','g']);
+ run(`const priorityReadFetch=fetch;let releasePriorityRead;
+  fetch=async(path,options)=>{const response=await priorityReadFetch(path,options);if(String(path).startsWith('/api/project-board'))await new Promise(resolve=>releasePriorityRead=resolve);return response;};`);
+ await key('h','ArrowDown');failures.at(-1)(new Error('lost reply'));await flush();
+ goals.find(g=>g.id==='z').status='closed';await push();
+ run('releasePriorityRead();');await flush();
+ assert.deepEqual(order(),['h','','g'],'an older failed-write refresh reopened a Goal closed by SSE at the same execution generation');
+ goals.find(g=>g.id==='z').status='open';run('fetch=priorityReadFetch;');await push();
+ await move('/tasks?view=goals');assert.equal($('#goal-priority fieldset'),null);assert.match($('#goal-board [data-goal-group="A/h"]').textContent,/우선 1/);
+ executionControls.A={contract:0};await move('/tasks?project=A&view=goals');assert.equal($('#goal-priority fieldset'),null);
+ globalThis.fetch=originalFetch;executionControls.A=savedControl;goals.splice(0,goals.length,...savedGoals);run('fetch=priorityFetch;execution=priorityExecution;');
+ await move('/tasks?project=A&view=status');
+ console.log('PASS priority board: mouse drop payload, Alt+arrows across divider, empty list, source scope, chips, busy lock through SSE, conflict latest read, refusal rollback, canceled drag without write');
+}
 const posts=[];let release;
 globalThis.fetch=async(path,options)=>{posts.push({path,body:JSON.parse(options.body)});await new Promise(r=>release=r);return {ok:true,status:200,json:async()=>({project:'A',generation:1000,accepted:true,control:{contract:1,generation:1000}})};};
 for(const id of ['ready','running']) {
@@ -477,47 +555,11 @@ assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent
 await move('/projects');await flush();bulkIcons($('.project-table'));
 await move('/done?project=A&view=tasks');await flush();headers('.done-table',['Goal','ID','제목','시도','Commit','완료']);
 assert.equal($('.done-table td[data-col="id"]').textContent,'T-530');assert.equal($('.done-table .project-origin'),null);
-const old=document.createElement('div');old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,{mode:'stopped'},'stopped');
-assert.equal(old.querySelector('[data-action="run-until"]').closest('td').dataset.col,'actions');
-// A regression that hands an unknown run-scope control a button would show it here.
-old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,null,'running');
-assert.equal(old.querySelector('[data-action="run-until"]'),null,'an unknown run-scope control produced an until button');
-old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,{mode:'stopped'},'running');
-assert.ok(old.querySelector('[data-action="run-until"]'),'a ready row with its own run scope lost the until button');
-old.innerHTML=V.goalTaskRow({...rows[3],execution:null},rows,null,'running');
-assert.equal(old.querySelector('[data-action="run-until"]'),null);
+const old=document.createElement('div');old.innerHTML=V.goalTaskRow({...rows[3],execution:null},rows,null,'running');
 assert.ok(old.querySelector('[data-action="retry"]'));
-old.innerHTML=V.taskRow({...rows[0],execution:null},rows,null,'running','Beta');assert.equal(old.querySelector('[data-col="id"] .row-project').textContent,'Beta');
-old.innerHTML=V.taskRow({...rows[0],execution:null},rows,{mode:'stopped'},'stopped','');assert.equal(old.querySelector('[data-col="id"] .row-project'),null);
+old.innerHTML=V.taskRow({...rows[0],execution:null},rows,'Beta');assert.equal(old.querySelector('[data-col="id"] .row-project').textContent,'Beta');
+old.innerHTML=V.taskRow({...rows[0],execution:null},rows);assert.equal(old.querySelector('[data-col="id"] .row-project'),null);
 assert.equal(V.taskMatches({...base,title:'needle'},'alpha'),true,'project search removed');
-{
- const root=document.createElement('div'),base={...rows[0],project:'A',execution:null,execution_control:null,status:'running',stage:''};
- for(const [mode,engine,scope,stage,held,label] of [
-  ['stopped','running',[],'',true,'여기까지 실행'],['running','stopped',[],'implement',true,'여기까지 실행'],
-  ['running','running',[],'implement',false,'여기까지만 실행'],['draining','running',[],'implement',false,'여기까지 실행'],
-  ['until','running',['g/running'],'',false,'여기까지만 실행'],['until','running',[],'',true,'여기까지로 변경'],
-  ['until','running',[],'gate',false,'여기까지로 변경'],['until','running',[],'merge',false,'여기까지로 변경']]) {
-  const t={...base,stage},control={mode,scope,target:scope.length?'g/running':''};root.innerHTML='<table><tbody><tr>'+V.taskRow(t,[t],control,engine)+'</tr></tbody></table>';
-  assert.equal(root.querySelector('[data-col="stage"]').textContent.includes('멈춤 · 시작하면 이어 감'),held);
-  const button=root.querySelector('[data-action="run-until"]');assert.equal(button.getAttribute('aria-label'),label);assert.equal(button.textContent,label);
-  assert.equal(button.getAttribute('aria-pressed'),String(scope.length>0));
-  assert.match(button.getAttribute('title'),scope.length?/여기까지 실행 중/:label==='여기까지로 변경'?/실행 범위를.*변경/:/실행/);
- }
- for(const t of [{...base,status:'done'},{...base,status:'blocked',blocked_reason:'closed: finished'}])for(const html of [V.taskRow(t,[t]),V.goalTaskRow(t,[t])]){root.innerHTML=html;assert.equal(root.querySelector('[data-action="run-until"]'),null);}
- for(const t of rows){delete t.execution;delete t.execution_control;}
- executionControls.A=null;
- await move('/tasks?project=A&view=status');
- run('state.snapshot.execution=null;state.snapshot.control={mode:"until",scope:["g/running","g/ready"],target:"g/ready"};paintScope();');
- const scoped=all('#board tr.in-scope').map(r=>r.dataset.task);
- assert.deepEqual(new Set(scoped),new Set(['A/g/running','A/g/ready']));
- assert.equal($('#group-paused'),null);
- assert.equal($('#board tr[data-task="A/g/ready"] [data-col="stage"]').textContent,'');
- const until=$('#board tr[data-task="A/g/ready"] [data-action="run-until"]');
- dispatch('pointerover',{target:until});assert.deepEqual(new Set(all('#board tr.scope-preview').map(r=>r.dataset.task)),new Set(['A/g/running','A/g/ready']));
- dispatch('pointerout',{target:until});assert.equal(all('#board tr.scope-preview').length,0);
-}
-console.log('PASS contract 0 held/active stage hints, stopped/off/running/draining/until labels/title/pressed, ended tasks omit until, actual board in-scope rows');
-console.log('PASS board columns: real console.js status/Goal/done headers; separate ID/title; no project row; stage without badge; action-only play/stop; /execution start/stop and busy; bulk icons in tables/toolbar/graph, text in detail; contract 0 until action cell; project search');
 
 {
  const peer={...base,goal:'peer',goal_seq:42,id:'dep',seq:71,title:'Peer'};

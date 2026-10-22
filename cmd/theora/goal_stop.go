@@ -55,7 +55,10 @@ func (c *consoleControl) goalStop(ctx context.Context, data []byte, target conso
 	if input.Goal == "" || (input.Action != "stop" && input.Action != "start") {
 		return nil, 400, errors.New("expected goal and action stop|start")
 	}
-	// Serialize the contract check and old adapter effects with cold activation.
+	if !strings.HasPrefix(input.Goal, "theora-compare-") {
+		return nil, 409, errors.New("Goal control is comparison-only; use /execution for ordinary Goals")
+	}
+	// Serialize comparison effects with cold activation.
 	release, err := lockExecutionControl(ctx, target.Path)
 	if err != nil {
 		return nil, 500, err
@@ -65,13 +68,6 @@ func (c *consoleControl) goalStop(ctx context.Context, data []byte, target conso
 			code, err = 500, errors.Join(err, failure)
 		}
 	}()
-	control, err := s.ExecutionControl(ctx)
-	if err != nil {
-		return nil, 500, err
-	}
-	if control.Contract == 1 && !strings.HasPrefix(input.Goal, "theora-compare-") {
-		return nil, 409, errors.New("execution contract 1 requires /execution; old Goal control is comparison-only")
-	}
 	stopped := input.Action == "stop"
 	if _, err := s.SetGoalStopped(ctx, input.Goal, stopped); err != nil {
 		switch {
