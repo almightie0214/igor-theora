@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,8 +25,9 @@ const portalLockWait = time.Second
 // fixed and carry no cookie or response body (§13).
 const portalLoginError = "포털 로그인 필요"
 
-// portalEndpoint is the portal API host. Tests point it at a fake server.
-var portalEndpoint = codex.HivePortalBase
+// errPortalSessionWrite is the stored line for a session file this engine could
+// not refresh. It carries no cookie and no path (§13).
+var errPortalSessionWrite = errors.New("Hive 포털 세션을 저장할 수 없음")
 
 // portalSessionPath is the session file of one Hive key account: the auth
 // file's stem with ".portal.json" appended, in the same settings directory.
@@ -63,10 +65,18 @@ func readPortalSession(dir, provider, key string) ([]byte, error) {
 	return os.ReadFile(session)
 }
 
-// portalQuota reads one Hive key account's balance with its saved session and
-// stores the cookies the response refreshed. The third result says the account
-// has a session file, so the answer replaces the API key query.
-func portalQuota(ctx context.Context, dir, key string, now time.Time) (codex.Quota, error, bool) {
+// portalRound reads one Hive key account's balance with its saved session. base
+// is the caller's own portal endpoint, so a test points its provider at its own
+// server instead of a process-wide variable. The third result reports a saved
+// session, which is what makes the answer this account's query at all.
+//
+// The response's cookies are stored whatever the balance parsing did: the portal
+// rotates and extends the session on every reply, and dropping that on a 500 or
+// a malformed body would keep sending a cookie the portal already replaced
+// (§2.1). A rejected session is the exception, because that round is stopped
+// until a login writes a new file, and a stop marker must not be cleared by this
+// engine's own write.
+func portalRound(ctx context.Context, dir, key, base string, now time.Time) (codex.Quota, error, bool) {
 	session, ok := portalSessionPath(dir, "hive", key)
 	if !ok {
 		return codex.Quota{}, nil, false
@@ -79,28 +89,47 @@ func portalQuota(ctx context.Context, dir, key string, now time.Time) (codex.Quo
 	if json.Unmarshal(seen, &portal) != nil {
 		return codex.Quota{}, nil, false
 	}
-	q, err := portal.Balance(ctx, nil, portalEndpoint, now)
-	if err == nil {
-		savePortalCookies(ctx, session, &portal, seen)
+	if base == "" {
+		base = codex.HivePortalBase
+	}
+	q, err := portal.Balance(ctx, nil, base, now)
+	if errors.Is(err, codex.ErrPortalLogin) {
+		return q, err, true
+	}
+	if writeErr := savePortalCookies(ctx, session, &portal, seen); writeErr != nil {
+		return q, writeErr, true
 	}
 	return q, err, true
 }
 
-// savePortalCookies writes refreshed cookies when the file this round read is
-// still the one on disk and no login holds the portal lock. A login in progress
-// writes the session itself, and a file another owner changed or deleted stays
-// that owner's, so both skip this write.
-func savePortalCookies(ctx context.Context, session string, portal *codex.HivePortal, seen []byte) {
-	ctx, cancel := context.WithTimeout(ctx, portalLockWait)
+// savePortalCookies stores the cookies a response refreshed, or reports why it
+// could not. Skipping is the case the design allows: a login holds the portal
+// lock, or another owner changed or deleted the session file, so the file wins
+// (adoptFileRefresh, §8.1). Every other failure is errPortalSessionWrite, since
+// a silently unrecorded rotation would report a session the file lacks.
+func savePortalCookies(ctx context.Context, session string, portal *codex.HivePortal, seen []byte) error {
+	wait, cancel := context.WithTimeout(ctx, portalLockWait)
 	defer cancel()
-	release, err := codex.LockFile(ctx, portalLockPath(session))
+	release, err := codex.LockFile(wait, portalLockPath(session))
 	if err != nil {
-		return
+		if wait.Err() != nil && ctx.Err() == nil {
+			return nil
+		}
+		return errPortalSessionWrite
 	}
 	defer func() { _ = release() }()
 	current, err := os.ReadFile(session)
-	if err != nil || !bytes.Equal(current, seen) {
-		return
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
-	_ = writeConfigJSON(filepath.Dir(session), filepath.Base(session), portal)
+	if err != nil {
+		return errPortalSessionWrite
+	}
+	if !bytes.Equal(current, seen) {
+		return nil
+	}
+	if err := writeConfigJSON(filepath.Dir(session), filepath.Base(session), portal); err != nil {
+		return errPortalSessionWrite
+	}
+	return nil
 }

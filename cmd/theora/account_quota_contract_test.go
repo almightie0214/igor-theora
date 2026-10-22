@@ -310,7 +310,7 @@ type portalPoll struct {
 	store   *store.Store
 	signals *childSignals
 	ticks   chan time.Time
-	rounds  chan struct{}
+	rounds  chan pollRequests
 	cancel  context.CancelFunc
 
 	mu     sync.Mutex
@@ -328,17 +328,15 @@ type portalPoll struct {
 }
 
 func newPortalPoll(t *testing.T) *portalPoll {
-	f := &portalPoll{t: t, ticks: make(chan time.Time, 8), rounds: make(chan struct{}, 32),
+	f := &portalPoll{t: t, ticks: make(chan time.Time, 8), rounds: make(chan pollRequests, 32),
 		clock: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), status: map[string]int{}, enter: make(chan string, 8), bal: "1"}
 	server := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(server.Close)
-	before := portalEndpoint
-	portalEndpoint = server.URL
-	t.Cleanup(func() { portalEndpoint = before })
 	f.project, f.store = projectStore(t)
 	provider := newFileProvider(f.project, quietLogger())
 	provider.store = f.store
 	provider.now = f.now
+	provider.portalBase = server.URL
 	query := func(ctx context.Context, key string) (codex.Quota, error) {
 		f.mu.Lock()
 		f.calls = append(f.calls, key)
@@ -427,14 +425,16 @@ func (f *portalPoll) awaitEnter() string {
 	}
 }
 
-func (f *portalPoll) awaitRound() {
+func (f *portalPoll) awaitRound() pollRequests {
 	select {
-	case <-f.rounds:
+	case taken := <-f.rounds:
 		f.mu.Lock()
 		f.closed++
 		f.mu.Unlock()
+		return taken
 	case <-contractContext(f.t).Done():
 		f.t.Fatal("the quota round did not finish")
+		return pollRequests{}
 	}
 }
 
@@ -476,7 +476,8 @@ func caseHivePortalPoll(t *testing.T) {
 		{"PortalStopAndManualRound", checkPortalStop},
 		{"SignalDuringRound", checkPortalSignalDuringRound},
 		{"NewSessionAfterRejectedRound", checkPortalNewSession},
-		{"BothMarksOneRound", checkPortalBothMarks},
+		{"TickAndManualDuringRound", checkPortalBothMarks},
+		{"CookiesAfterFailedReply", checkPortalFailedReply},
 		{"OneWorkerJoinsOnCancel", checkPortalWorkerJoin},
 	} {
 		t.Run(tc.name, tc.run)
@@ -647,6 +648,10 @@ func checkPortalNewSession(t *testing.T) {
 	f.want(nil, []string{"old", "new"})
 }
 
+// checkPortalBothMarks puts a real timer tick and a manual signal into one
+// running round. The round that follows must consume both as one full round
+// over coral and hive, so the boundary has to fold the tick waiting in the timer
+// channel into the set the manual signal raised.
 func checkPortalBothMarks(t *testing.T) {
 	f := newPortalPoll(t)
 	f.addAccount("coral")
@@ -656,11 +661,12 @@ func checkPortalBothMarks(t *testing.T) {
 	f.set(func(g *portalPoll) { g.hold = make(chan struct{}) })
 	f.manual()
 	f.awaitEnter()
-	f.signals.mark(true)
-	f.signals.mark(false)
+	f.fire()
+	f.manual()
 	f.release()
-	f.awaitRound()
-	f.awaitRound()
+	if first, second := f.awaitRound(), f.awaitRound(); !first.all || !second.all || !second.hive {
+		t.Fatalf("the standing tick was not folded into the manual round: %+v %+v", first, second)
+	}
 	f.want([]string{"coral", "hive", "coral", "hive"}, nil)
 	if all, hive := f.signals.take(); all || hive {
 		t.Fatal("a round was left standing after the combined round", all, hive)
@@ -669,7 +675,48 @@ func checkPortalBothMarks(t *testing.T) {
 	closed := f.closed
 	f.mu.Unlock()
 	if closed != 2 {
-		t.Fatal("a standing mark ran an extra round", closed)
+		t.Fatal("the standing tick ran a round of its own", closed)
+	}
+}
+
+// checkPortalFailedReply checks a reply that rotates the session and then fails.
+// The rotation still reaches the file (§2.1), and a session write the engine
+// cannot complete is stored as an error rather than a fresh observation.
+func checkPortalFailedReply(t *testing.T) {
+	f := newPortalPoll(t)
+	f.addAccount("hive")
+	session := f.addSession("hive", "a")
+	f.set(func(g *portalPoll) { g.rotate = "b"; g.status["a"] = http.StatusInternalServerError })
+	f.signals.start()
+	f.fire()
+	f.awaitRound()
+	if value := sessionCookie(t, session); value != "b" {
+		t.Fatal("a failed reply's rotated cookie was dropped", value)
+	}
+	if row := f.row("hive"); row.Error == "" || row.ObservedAt.Equal(f.now()) {
+		t.Fatal("a failed reply was stored as an observation", row)
+	}
+
+	// A session file that cannot be re-read after the request is not the allowed
+	// skip: the lock is free and the path still exists, so the write must be
+	// reported instead of stored as a fresh observation.
+	f.set(func(g *portalPoll) { g.rotate = "c"; g.status["b"] = 0; g.bal = "4"; g.hold = make(chan struct{}) })
+	f.fire()
+	f.awaitEnter()
+	if err := os.Remove(session); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(session, 0700); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(session) }()
+	f.release()
+	f.awaitRound()
+	if row := f.row("hive"); row.Error != errPortalSessionWrite.Error() || !row.ObservedAt.IsZero() {
+		t.Fatal("an incomplete session write was stored as success", row)
+	}
+	if row := f.row("hive"); row.Credits != "" {
+		t.Fatal("an unrecorded session rotation stored the new balance", row)
 	}
 }
 
