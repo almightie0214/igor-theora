@@ -12,6 +12,7 @@ type Goal struct {
 	DesignPublished string
 	Issue           int
 	Seq             int
+	Priority        int
 	Stopped         bool
 }
 

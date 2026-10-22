@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"math"
 	"reflect"
 	"testing"
 	"time"
@@ -18,6 +19,9 @@ func TestExecutionCommands(t *testing.T) {
 		{"ExecutionSelection", checkExecutionSelection},
 		{"ExecutionSelectionErrors", checkExecutionSelectionErrors},
 		{"ExecutionAutoStart", checkExecutionAutoStart},
+		{"GoalPriority", checkGoalPriority},
+		{"GoalPriorityErrors", checkGoalPriorityErrors},
+		{"GoalPriorityEnd", checkGoalPriorityEnd},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -501,4 +505,205 @@ func testExecutionClosure(t *testing.T) {
 	checkExecutionSelected(t, s, "other", "independent", true, generation)
 	generation = executionCommand(t, s, generation, "goal", "stop", "g")
 	checkExecutionSelected(t, s, "other", "independent", true, generation-1)
+}
+
+func checkGoalPriority(t *testing.T) {
+	s, path := newExecutionStore(t)
+	ctx := context.Background()
+	addExecutionGoal(t, s, "a", "a")
+	addExecutionGoal(t, s, "b", "a")
+	// Open must supplement databases whose Goal rows predate the priority column.
+	if _, err := s.db.Exec("ALTER TABLE goals DROP COLUMN priority"); err != nil {
+		t.Fatal(err)
+	}
+	other, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkGoalPositions(t, other, 0, map[string]int{"a": 0, "b": 0})
+	if _, err := other.db.Exec("UPDATE goals SET priority=-1 WHERE id='a'"); err == nil {
+		t.Fatal("supplemented priority permits negative values")
+	}
+	if err := other.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.SetGoalPriority(ctx, []string{"b", "a"}, 0); err != nil || got != 1 {
+		t.Fatal(got, err)
+	}
+	checkGoalPositions(t, s, 1, map[string]int{"a": 2, "b": 1})
+	checkExecutionSelected(t, s, "a", "a", false, 0)
+	checkExecutionSelected(t, s, "b", "a", false, 0)
+	other, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	checkGoalPositions(t, other, 1, map[string]int{"a": 2, "b": 1})
+	if got, err := other.SetGoalPriority(ctx, []string{"a"}, 1); err != nil || got != 2 {
+		t.Fatal(got, err)
+	}
+	checkGoalPositions(t, s, 2, map[string]int{"a": 1, "b": 0})
+	if got, err := s.SetGoalPriority(ctx, nil, 2); err != nil || got != 3 {
+		t.Fatal(got, err)
+	}
+	checkGoalPositions(t, other, 3, map[string]int{"a": 0, "b": 0})
+}
+
+func checkGoalPositions(t *testing.T, s *Store, generation int64, positions map[string]int) {
+	ctx := context.Background()
+	control, err := s.ExecutionControl(ctx)
+	if err != nil || control.Generation != generation {
+		t.Fatalf("control=%+v, err=%v; want generation %d", control, err, generation)
+	}
+	for id, want := range positions {
+		goal, err := s.Goal(ctx, id)
+		if err != nil || goal.Priority != want {
+			t.Fatalf("goal %s=%+v, err=%v; want priority %d", id, goal, err, want)
+		}
+	}
+}
+
+func checkGoalPriorityErrors(t *testing.T) {
+	s, _ := newExecutionStore(t)
+	ctx := context.Background()
+	for _, goal := range []string{"a", "b", "done", "closed", "comparison", "theora-other"} {
+		addExecutionGoal(t, s, goal, "a")
+	}
+	for _, query := range []string{
+		"UPDATE tasks SET status='done' WHERE goal_id='done'",
+		"UPDATE tasks SET status='blocked',blocked_reason='closed: withdrawn' WHERE goal_id='closed'",
+		"UPDATE tasks SET compare='{}' WHERE goal_id='comparison'",
+	} {
+		if _, err := s.db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.SetGoalPriority(ctx, []string{"a", "b"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		name     string
+		goals    []string
+		expected int64
+	}{
+		{"negative", []string{"b"}, -1},
+		{"stale", []string{"b"}, 0},
+		{"unknown", []string{"b", "absent"}, 1},
+		{"reserved", []string{"b", "theora-other"}, 1},
+		{"comparison", []string{"b", "comparison"}, 1},
+		{"done", []string{"b", "done"}, 1},
+		{"closed", []string{"b", "closed"}, 1},
+		{"duplicate", []string{"b", "b"}, 1},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			if _, err := s.SetGoalPriority(ctx, row.goals, row.expected); err == nil {
+				t.Fatal("accepted invalid priority list")
+			}
+			checkGoalPositions(t, s, 1, map[string]int{"a": 1, "b": 2})
+		})
+	}
+	if _, err := s.db.Exec(`CREATE TRIGGER reject_priority BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'priority rejected'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetGoalPriority(ctx, []string{"b"}, 1); err == nil {
+		t.Fatal("expected priority generation write failure")
+	}
+	checkGoalPositions(t, s, 1, map[string]int{"a": 1, "b": 2})
+	if _, err := s.db.Exec("DROP TRIGGER reject_priority; UPDATE run_control SET execution_contract=0"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetGoalPriority(ctx, nil, 1); !errors.Is(err, ErrExecutionContractInactive) {
+		t.Fatal(err)
+	}
+	checkGoalPositions(t, s, 1, map[string]int{"a": 1, "b": 2})
+	if _, err := s.db.Exec("UPDATE run_control SET execution_contract=1,command_generation=?", int64(math.MaxInt64)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetGoalPriority(ctx, nil, math.MaxInt64); !errors.Is(err, ErrExecutionSequenceFull) {
+		t.Fatal(err)
+	}
+	checkGoalPositions(t, s, math.MaxInt64, map[string]int{"a": 1, "b": 2})
+}
+
+func checkGoalPriorityEnd(t *testing.T) {
+	for _, ending := range []string{"done", "closed", "unranked", "overflow"} {
+		t.Run(ending, func(t *testing.T) { checkPriorityEnding(t, ending) })
+	}
+}
+
+func checkPriorityEnding(t *testing.T, ending string) {
+	s, _ := newExecutionStore(t)
+	ctx := context.Background()
+	addExecutionGoal(t, s, "g", "a", "b")
+	generation := int64(0)
+	if ending != "unranked" {
+		var err error
+		generation, err = s.SetGoalPriority(ctx, []string{"g"}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ending == "overflow" {
+		if _, err := s.db.Exec("UPDATE run_control SET command_generation=?", int64(math.MaxInt64)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.CloseGoal(ctx, "g", "withdrawn", "human"); !errors.Is(err, ErrExecutionSequenceFull) {
+			t.Fatal(err)
+		}
+		checkGoalPositions(t, s, math.MaxInt64, map[string]int{"g": 1})
+		tasks, err := s.Tasks(ctx, "g")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, task := range tasks {
+			if task.Status == graph.Blocked {
+				t.Fatal("overflow committed a partial Goal closure")
+			}
+		}
+		return
+	}
+	if ending == "done" {
+		checkPriorityDone(t, s, generation)
+		return
+	}
+	if _, err := s.CloseGoal(ctx, "g", "withdrawn", "human"); err != nil {
+		t.Fatal(err)
+	}
+	if ending != "unranked" {
+		generation++
+	}
+	checkGoalPositions(t, s, generation, map[string]int{"g": 0})
+	if err := s.Retry(ctx, graph.TaskRef{GoalID: "g", ID: "a"}, "human"); err != nil {
+		t.Fatal(err)
+	}
+	checkGoalPositions(t, s, generation, map[string]int{"g": 0})
+}
+
+func checkPriorityDone(t *testing.T, s *Store, generation int64) {
+	ctx := context.Background()
+	for _, id := range []string{"a", "b", "goal-review"} {
+		ref := graph.TaskRef{GoalID: "g", ID: id}
+		for _, kind := range []graph.EventKind{graph.DependenciesDone, graph.AttemptStarted, graph.AttemptMerged} {
+			task, err := s.Task(ctx, ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kind == graph.DependenciesDone && task.Status == graph.ReadyStatus {
+				continue
+			}
+			tr, err := graph.Next(task, graph.Event{Kind: kind, AllDependenciesDone: true, Commit: "landed"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.ApplyTransition(ctx, ref, tr, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := 1
+		if id == "goal-review" {
+			want = 0
+			generation++
+		}
+		checkGoalPositions(t, s, generation, map[string]int{"g": want})
+	}
 }

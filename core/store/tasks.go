@@ -135,7 +135,7 @@ func encodeTaskPaths(paths []string) ([]byte, error) {
 	return json.Marshal(paths)
 }
 
-const goalColumns = "id,title,spec,summary,seq,design,issue,design_published,stopped"
+const goalColumns = "id,title,spec,summary,seq,design,issue,design_published,stopped,priority"
 const taskColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,brief,allowed,compare"
 
 func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
@@ -215,7 +215,10 @@ func applyTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 		return err
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE tasks SET status=?,attempt=?,blocked_reason=NULLIF(?,''),merged_commit=NULLIF(?,''),updated_at=? WHERE goal_id=? AND id=?`, tr.To, tr.Attempt, tr.Reason, tr.MergedCommit, timestamp(now), task.GoalID, task.ID)
-	return affected(result, err, "apply transition")
+	if err := affected(result, err, "apply transition"); err != nil {
+		return err
+	}
+	return clearEndedPriority(ctx, tx, task.GoalID)
 }
 
 type rowReader interface {
