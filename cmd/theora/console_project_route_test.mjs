@@ -211,6 +211,7 @@ class Element {
  matches(selector){if(selector===':popover-open')return !!this.popoverOpen;return selector.split(',').some(s=>match(this,s.trim()));}
  showPopover(){this.popoverOpen=true;for(const fn of this.handlers.toggle||[])fn({newState:'open'});}
  hidePopover(){this.popoverOpen=false;for(const fn of this.handlers.toggle||[])fn({newState:'closed'});}
+ togglePopover(){if(this.popoverOpen)this.hidePopover();else this.showPopover();}
  closest(selector){return this.matches(selector)?this:this.parent?.closest(selector)||null;}
  querySelectorAll(selector){if(selector.startsWith(':scope>'))return this.children.filter(n=>n.matches(selector.slice(7)));const all=[];const walk=n=>{for(const c of n.children){if(c.matches(selector))all.push(c);walk(c);}};walk(this);return all;}
  querySelector(selector){return this.querySelectorAll(selector)[0]||null;}

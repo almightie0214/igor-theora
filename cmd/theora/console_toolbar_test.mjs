@@ -215,6 +215,7 @@ async function checkProjectManage() {
    if(url.pathname==='/api/project/inspect'){
     inspects.push(url.searchParams.get('path'));
     if(inspectMode==='git')return reply({state:'git',branch:'main',actions:{init:false,files:[],gate:'\ucd08\uc548',guide:false}});
+     if(inspectMode==='listed')return reply({state:'git',branch:'main',theora:true,actions:{init:false,files:[],gate:'\ucd08\uc548',guide:false}});
     return reply({state:'no_git',theora:true,branch:'main',actions:{init:true,files:['.gitignore'],gate:'\uc5c6\uc74c',guide:true}});
    }
    if(url.pathname==='/project/add' && holdAdd){
@@ -239,12 +240,20 @@ async function checkProjectManage() {
  assert.equal(name.value,'\uc0ac\ub78c\uc774 \uace0\uce5c \uc774\ub984','an edited name was overwritten');
  assert.equal(run('inspects.length'),1,'a burst of path edits inspected more than once');
  assert.equal($('project-status').dataset.state,'no_git');
- assert.match($('project-status').textContent,/설정 있음/);
+ assert.equal($('project-status').textContent,'git 없음');
+ assert.equal($('project-actions').textContent,'git init · .gitignore·설정 유지 · gate 없음 · main에 commit 1개');
  assert.equal($('project-start').hidden,false,'a directory without git hid the start choice');
  run("inspects.length=0;inspectMode='git'");
  path.value='/isolated/git';path.dispatchEvent({type:'input'});await waitInspect();
  assert.equal($('project-status').dataset.state,'git');
+ assert.equal($('project-status').textContent,'git 있음 · main');
+ assert.equal($('project-actions').textContent,'설정 생성');
  assert.equal($('project-start').hidden,true,'a repository still offered init or clone');
+ run("inspectMode='listed'");
+ path.value='/isolated/listed';path.dispatchEvent({type:'input'});await waitInspect();
+ assert.equal($('project-status').textContent,'Theora 프로젝트 · 목록에만 추가');
+ assert.equal($('project-actions').textContent,'설정 유지');
+ run("inspectMode='git'");
  run("inspectMode='no_git'");
  path.value='/isolated/nogit';path.dispatchEvent({type:'input'});await waitInspect();
  assert.equal($('project-status').dataset.state,'no_git');
@@ -275,9 +284,16 @@ async function checkProjectManage() {
  assert.equal(document.activeElement,opener);
  projects[1].busy='실행 중';run('state.projects.find(p=>p.name==="Beta").busy="실행 중"');await move('/projects');await flush();
  const beta=action=>document.querySelector('[data-action="'+action+'"][data-name="Beta"]');
- beta('project-rename').closest('.project-row-menu').querySelector('[data-action="project-menu"]').click();await flush();
+ const trigger=beta('project-rename').closest('.project-row-menu').querySelector('[data-action="project-menu"]');
+ trigger.click();await flush();
  const menu=document.querySelector('[data-name="Beta"]').closest('.row-menu');
  assert.equal(menu.matches(':popover-open'),true);
+ assert.equal(trigger.getAttribute('aria-expanded'),'true');
+ assert.equal(document.activeElement,beta('project-rename'));
+ menu.dispatchEvent({type:'keydown',key:'Escape',target:document.activeElement,preventDefault(){}});
+ assert.equal(menu.matches(':popover-open'),false,'Escape left the project menu open');
+ assert.equal(document.activeElement,trigger,'Escape did not return focus to the menu button');
+ trigger.click();await flush();
  assert.deepEqual([...menu.querySelectorAll('[role="menuitem"]')].map(n=>n.dataset.action),['project-rename','project-move','project-remove']);
  assert.equal(beta('project-rename').hasAttribute('disabled'),false);
  assert.equal(beta('project-remove').hasAttribute('disabled'),true);

@@ -1095,7 +1095,7 @@ dialog h2{margin:0;font-size:15px;font-weight:600}
 #project-start{display:grid;gap:4px;margin:0 0 12px}
 #project-start[hidden],#project-clone-row[hidden]{display:none}
 #project-status,#project-actions{margin:0 0 12px;font-size:13px;color:var(--text-sub)}
-.project-table td[data-col=detail]{display:flex;align-items:center;justify-content:flex-end;gap:4px}
+.project-table .detail-actions{display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;max-width:100%}
 .project-row-menu{display:inline-flex;flex:none}
 #project-error{white-space:pre-wrap;overflow-wrap:anywhere}
 .menu-sep{height:1px;margin:4px;background:var(--line)}

@@ -3013,15 +3013,32 @@ function projectStartChoice() {
 }
 function projectActionsText(data) {
  if(projectStartChoice()==='clone')return 'clone 뒤 결정';
- const plan=data?.actions||{}, files=(plan.files||[]).join(', ');
- return [plan.init?'새 저장소':'',files,plan.gate?`gate: ${plan.gate}`:''].filter(Boolean).join(' · ');
+ if(data?.state==='invalid' || (data?.failures||[]).length)return '';
+ const plan=data?.actions||{}, files=plan.files||[];
+ const parts=[];
+ if(plan.init)parts.push('git init');
+ const work=[...files,data?.theora?'설정 유지':'설정 생성'].filter(Boolean).join('·');
+ if(work)parts.push(work);
+ if(plan.guide)parts.push('gate 없음');
+ if(plan.init || files.length)parts.push((data?.branch||'main')+'에 commit 1개');
+ return parts.join(' · ');
+}
+function projectStatusText(data) {
+ const plan=data?.actions||{}, files=plan.files||[];
+ if(data?.theora && data.state==='git' && !plan.init && !files.length)return 'Theora 프로젝트 · 목록에만 추가';
+ if(data?.state==='missing')return '폴더 없음';
+ if(data?.state==='empty')return '빈 폴더';
+ if(data?.state==='no_git')return 'git 없음';
+ if(data?.state==='git')return 'git 있음'+(data.branch?' · '+data.branch:'');
+ return '';
 }
 function applyProjectInspect(data) {
  const status=$('project-status');if(!status)return;
  status.dataset.state=data.state||'';
- status.textContent=[data.state,data.theora?'설정 있음':''].filter(Boolean).join(' · ');
+ status.textContent=projectStatusText(data);
  const choice=['missing','empty','no_git'].includes(data.state);
  const start=$('project-start');if(start)start.hidden=!choice;
+ if(!choice){const init=start?.querySelector('input[value="init"]');if(init)init.checked=true;const row=$('project-clone-row');if(row)row.hidden=true;}
  if($('project-actions'))$('project-actions').textContent=projectActionsText(data);
  if($('project-error'))$('project-error').textContent=(data.failures||[]).join('\n');
 }
@@ -3105,14 +3122,22 @@ function projectSubmitBody(dialog) {
  }
  return body;
 }
+function bindProjectMenu(button,menu) {
+ if(menu.dataset.bound)return;
+ menu.dataset.bound='1';
+ menu.addEventListener('toggle',event=>{
+  button.setAttribute('aria-expanded',String(event.newState==='open'));
+  if(event.newState==='open')[...menu.querySelectorAll('button')].find(item=>!item.hasAttribute('disabled'))?.focus();
+  else if(menu.contains(document.activeElement))button.focus();
+ });
+ menu.addEventListener('keydown',event=>V.menuKeys(event,menu,button,()=>menu.hidePopover()));
+}
 async function projectAction(action,button) {
  if(action==='project-menu'){
   const menu=button.parentElement.querySelector('.row-menu');
-  if(menu.matches(':popover-open')){closeProjectMenus();return;}
-  closeProjectMenus();
+  bindProjectMenu(button,menu);
   const r=button.getBoundingClientRect();menu.style.top=r.bottom+'px';menu.style.right=Math.max(8,window.innerWidth-r.right)+'px';
-  menu.showPopover();button.setAttribute('aria-expanded','true');
-  menu.querySelector('button:not([disabled])')?.focus();return;
+  menu.togglePopover();return;
  }
  if(button.hasAttribute('disabled'))return;
  if(action==='project-add'){projectDialog(button,{kind:'add'});return;}
@@ -3432,7 +3457,6 @@ document.addEventListener('click',event=>{
  const chip=event.target.closest('[data-running-chip]');if(chip){state.runningChip=state.runningChip===chip.dataset.runningChip?'':chip.dataset.runningChip;board();return;}
  const group=event.target.closest('[data-group]');if(group){const row=group.closest('tr');row.dataset.collapsed=String(row.dataset.collapsed!=='true');board();return;}
  const clear=event.target.closest('[data-clear-filter]');if(clear){event.preventDefault();$('search').value='';state.query='';state.runningChip='';for(const order of Object.values(state.tableOrders))for(const values of Object.values(order.filters))values.clear();state.page=1;navigate(listPath());return;}
- if(typeof closeProjectMenus==='function'&&!event.target.closest('.project-row-menu'))closeProjectMenus();
  const action=event.target.closest('[data-action]');if(action){if(action.dataset.action==='run-halt'){event.preventDefault();return;}if(!action.disabled&&!action.hasAttribute('disabled'))writeAction(action);return;}
  const task=event.target.closest('[data-task]');if(task){if(task.matches('tr[data-task],.graph-node'))toggleTaskDetail(task);else openTask(task.dataset.task);return;}
  if(event.target.closest('[data-graph-goal]')){state.graphPick=null;paintGraphSelection();}
