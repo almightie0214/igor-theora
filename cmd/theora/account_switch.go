@@ -16,6 +16,9 @@ import (
 // key after a rejection or model denial, an (account, model) pair after a
 // usage stop (§8.5), even if a reset time passes meanwhile.
 func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
+	if req.Refresh {
+		return p.refreshAccount(ctx, req)
+	}
 	if req.Provider == "" {
 		req.Provider = "codex"
 	}
@@ -86,6 +89,35 @@ func (p *fileProvider) previousTarget(req codex.Request) (codex.TargetAccount, a
 	return codex.TargetAccount{Provider: strings.Split(cache.Account, "-")[0], Model: cache.Model, Account: cache.Account}, state
 }
 
+// Reading another account's prefix would create a different cache instead of extending this one.
+func (p *fileProvider) refreshAccount(ctx context.Context, req codex.Request) (codex.Response, error) {
+	from, state := p.previousTarget(req)
+	if req.Provider != "claude" || from.Provider != req.Provider || from.Model != req.Model || state.State == "rejected" || state.State == "exhausted" {
+		return codex.Response{}, codex.ErrRefreshSkipped
+	}
+	p.mu.Lock()
+	_, skip := p.quotaSkip(req.Provider, from.Account, req.Model, p.now())
+	file := p.files[from.Account]
+	if !skip && file == nil {
+		_, number, _ := accountNumberFromKey(req.Provider, from.Account)
+		file = &providerFile{path: filepath.Join(p.dir, accountFileName(req.Provider, number, ".json"))}
+		p.files[from.Account] = file
+	}
+	p.mu.Unlock()
+	if skip {
+		return codex.Response{}, codex.ErrRefreshSkipped
+	}
+	result, err := p.sendAccount(ctx, req, file, from.Account, from, state)
+	if result.Quota != nil {
+		p.saveQuota(ctx, from.Account, *result.Quota)
+	}
+	var reached *codex.ErrQuotaReached
+	if errors.As(err, &reached) && (len(reached.Quota.Windows) > 0 || reached.Quota.CreditState != "") {
+		p.saveQuota(ctx, from.Account, reached.Quota)
+	}
+	return result, err
+}
+
 func appendFailed(tried []codex.Tried, result codex.Response) []codex.Tried {
 	if result.Status == "failed" {
 		tried = append(tried, codex.Tried{Provider: result.Provider, Model: result.Model, Account: result.Account, ErrorCode: result.ErrorCode, Usage: result.Usage})
@@ -153,7 +185,8 @@ func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file 
 	result, err := client.Complete(ctx, req)
 	if err == nil {
 		result.Provider, result.Model, result.Account = req.Provider, req.Model, key
-		result.CacheTTL = req.CacheTTL
+		result.CacheTTL, result.Effort, result.ServiceTier = req.CacheTTL, req.Effort, req.ServiceTier
+		result.Refresh = req.Refresh
 	}
 	return result, err
 }

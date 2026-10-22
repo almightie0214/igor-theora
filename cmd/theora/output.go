@@ -176,8 +176,7 @@ func statusNotices(ctx context.Context, s *store.Store, notices []store.MaestroN
 		if !all && (task.Status == graph.Done || closed) {
 			continue
 		}
-		// Keep archived --all entries and active-message replies; current blocked
-		// escalations use the same human handover boundary as the inbox.
+		// Archived --all entries stay; a current blocked escalation uses the inbox handover boundary.
 		if notice.Action == "escalate" && task.Status == graph.Blocked && !closed {
 			handed, err := engine.TaskHandedOver(ctx, s, task)
 			if err != nil {
@@ -426,8 +425,7 @@ func compactRequest(payload string, runID int64, requests map[int64][]json.RawMe
 	if !seen {
 		return payload
 	}
-	// Only items after the shared prefix are new; a rewritten earlier item
-	// (elided tool output) is shown again from that point.
+	// A rewritten earlier item, such as elided tool output, is shown again from that point.
 	shared := 0
 	for shared < len(previous) && shared < len(items) && bytes.Equal(previous[shared], items[shared]) {
 		shared++

@@ -46,7 +46,6 @@ type loginResult struct {
 	err  error
 }
 
-// Login runs the PKCE callback listener only for the duration of this login.
 func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
 	opts = loginDefaults(opts)
 	if err := authAbsent(opts.Path); err != nil {

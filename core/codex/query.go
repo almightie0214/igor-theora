@@ -29,7 +29,7 @@ func (c *Client) prepareAuth(ctx context.Context) (bool, error) {
 	return c.auth.refreshIfCurrent(ctx, c, sent)
 }
 
-// query uses the same expiry and single 401 refresh rules as Complete.
+// Same expiry check and single 401 refresh as Complete.
 func (c *Client) query(ctx context.Context, endpoint string, limit int64) ([]byte, error) {
 	refreshed, err := c.prepareAuth(ctx)
 	if err != nil {
@@ -131,7 +131,7 @@ func (c *Client) ModelWindows(ctx context.Context) (map[string]int, error) {
 	return windows, nil
 }
 
-// CheckAccess checks key access to the model list without a 401 refresh or retry.
+// A 401 is not refreshed or retried.
 func (c *Client) CheckAccess(ctx context.Context) error {
 	if _, err := c.prepareAuth(ctx); err != nil {
 		return err

@@ -132,11 +132,11 @@ func (s *Store) Events(ctx context.Context, runID int64) ([]Event, error) {
 func (s *Store) ScreenEvents(ctx context.Context, after int64) ([]Event, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT seq,run_id,at,kind,
  CASE WHEN kind='model_request' AND json_valid(payload) THEN json_object(
- 'Model',json_extract(payload,'$.Model'),'Effort',json_extract(payload,'$.Effort'),
+ 'Model',json_extract(payload,'$.Model'),'Effort',json_extract(payload,'$.Effort'),'Refresh',json(CASE WHEN json_extract(payload,'$.Refresh') THEN 'true' ELSE 'false' END),
  'Keep',COALESCE(json_extract(payload,'$.Keep'),0)+COALESCE(json_array_length(payload,'$.Items'),0)+COALESCE(json_array_length(payload,'$.Append'),0))
  WHEN kind='model_response' AND json_valid(payload) THEN json_object(
  'Provider',json_extract(payload,'$.Provider'),'Model',json_extract(payload,'$.Model'),'Account',json_extract(payload,'$.Account'),
- 'Usage',json_extract(payload,'$.Usage'),'Items',json((SELECT json_group_array(json_object(
+ 'Refresh',json(CASE WHEN json_extract(payload,'$.Refresh') THEN 'true' ELSE 'false' END),'Usage',json_extract(payload,'$.Usage'),'Items',json((SELECT json_group_array(json_object(
  'type',json_extract(i.value,'$.type'),'content',json_array(json_object('text',substr((SELECT group_concat(json_extract(c.value,'$.text'),'') FROM json_each(i.value,'$.content') c),1,161)))))
  FROM json_each(payload,'$.Items') i WHERE json_extract(i.value,'$.type') IN ('message','function_call'))))
  ELSE payload END FROM events WHERE seq>? ORDER BY seq`, after)

@@ -14,8 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// §8.5: Claude and xAI do not put the email or plan in their tokens, so the console asks each
-// provider's profile endpoint once per credential change and keeps the answer in .theora/data.
+// Claude and xAI tokens omit email and plan, so those come from the profile endpoint (§8.5).
 type profileURLs struct{ claude, xai string }
 
 var accountProfileURLs = profileURLs{
@@ -50,10 +49,8 @@ func readProfiles(project string) map[string]accountProfile {
 	return profiles
 }
 
-// refreshProfiles asks again only when the credential file is newer than the last answer
-// (login, or the engine's token refresh) or a good answer is a day old. A failed ask keeps the old
-// fields and waits for the next credential change, so a settings read never retries a dead endpoint.
-// ctx is the settings request's, so a UI restart cancels an ask in flight.
+// Credential mtime moves on login and on the engine's token refresh. A failed ask is kept until that change, so a settings read does not retry a dead endpoint.
+// The settings request ctx cancels an ask if the UI restarts.
 func refreshProfiles(ctx context.Context, project string, urls profileURLs) {
 	profileMu.Lock()
 	defer profileMu.Unlock()
@@ -82,7 +79,7 @@ func refreshProfiles(ctx context.Context, project string, urls profileURLs) {
 	if !changed {
 		return
 	}
-	// The cache is only a cache: a failed write leaves the old file whole and the next read asks again.
+	// A failed cache write leaves the old file whole; the next read asks again.
 	data, _ := json.Marshal(profiles)
 	temp := profilesPath(project) + ".tmp"
 	if os.MkdirAll(filepath.Dir(temp), 0o700) != nil || os.WriteFile(temp, data, 0o600) != nil || os.Rename(temp, profilesPath(project)) != nil {
@@ -114,7 +111,7 @@ func askProfile(ctx context.Context, provider, path string, urls profileURLs, ol
 		return old
 	}
 	defer resp.Body.Close()
-	// One shape for both answers: Claude nests account/organization, xAI is flat.
+	// Claude nests account/organization; xAI is flat, so one struct covers both.
 	var body struct {
 		Email   string `json:"email"`
 		Tier    string `json:"subscriptionTier"`
@@ -141,7 +138,6 @@ func askProfile(ctx context.Context, provider, path string, urls profileURLs, ol
 	return accountProfile{Email: body.Account.Email, Plan: planWords(plan), Status: body.Org.Status, At: old.At}
 }
 
-// planWords turns provider plan slugs into words: "max_5x" → "Max 5x", "pro" → "Pro".
 func planWords(slug string) string {
 	words := strings.Fields(strings.ReplaceAll(slug, "_", " "))
 	for i, w := range words {

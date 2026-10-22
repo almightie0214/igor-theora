@@ -340,7 +340,7 @@ func lastResponseTarget(events []store.Event, initial codex.TargetAccount) codex
 	for _, event := range events {
 		if event.Kind == agent.ModelResponse {
 			var response codex.Response
-			if json.Unmarshal([]byte(event.Payload), &response) == nil {
+			if json.Unmarshal([]byte(event.Payload), &response) == nil && !response.Refresh {
 				initial = response.Target()
 			}
 		}
@@ -389,6 +389,10 @@ func outputOnlyEvent(events []store.Event) bool {
 }
 
 func stageSpent(run store.Run, events []store.Event, continued bool, prior ...*codex.TargetAccount) (int, time.Duration, error) {
+	events, err := executionEvents(run.ID, events)
+	if err != nil {
+		return 0, 0, err
+	}
 	var target codex.TargetAccount
 	if len(prior) > 0 {
 		target = *prior[0]
@@ -397,9 +401,6 @@ func stageSpent(run store.Run, events []store.Event, continued bool, prior ...*c
 	first := true
 	delta, afterCompaction := false, false
 	for _, event := range events {
-		if !json.Valid([]byte(event.Payload)) {
-			return 0, 0, fmt.Errorf("invalid event JSON in run %d", run.ID)
-		}
 		if event.Kind == agent.ModelRequest {
 			var request codex.Request
 			if err := json.Unmarshal([]byte(event.Payload), &request); err != nil {
@@ -436,7 +437,31 @@ func stageSpent(run store.Run, events []store.Event, continued bool, prior ...*c
 	return tokens, duration, err
 }
 
+func executionEvents(runID int64, events []store.Event) ([]store.Event, error) {
+	kept := make([]store.Event, 0, len(events))
+	for _, event := range events {
+		if !json.Valid([]byte(event.Payload)) {
+			return nil, fmt.Errorf("invalid event JSON in run %d", runID)
+		}
+		if event.Kind == agent.ModelRequest || event.Kind == agent.ModelResponse {
+			var value struct{ Refresh bool }
+			if err := json.Unmarshal([]byte(event.Payload), &value); err != nil {
+				return nil, fmt.Errorf("parse run %d execution event: %w", runID, err)
+			}
+			if value.Refresh {
+				continue
+			}
+		}
+		kept = append(kept, event)
+	}
+	return kept, nil
+}
+
 func implementDuration(run store.Run, events []store.Event) (time.Duration, error) {
+	events, err := executionEvents(run.ID, events)
+	if err != nil {
+		return 0, err
+	}
 	for i := len(events) - 1; i >= 0; i-- {
 		switch events[i].Kind {
 		case agent.ModelRequest, agent.ModelResponse, agent.ToolCall, agent.ToolResult:

@@ -62,8 +62,7 @@ func chainRequest() codex.Request {
 	return req
 }
 
-// The configuration's Claude cache time reaches the request boundaries and the
-// response, and a reload changes the next request of the same open run (§8.2).
+// A reload changes the next request of the same open run; other providers keep no cache time (§8.2).
 func caseFileProviderCacheTTL(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, provider, initial, reload string }{
@@ -120,7 +119,6 @@ func cacheTTLRequest(provider string) codex.Request {
 	return req
 }
 
-// cacheTTLs lists every cache time the encoded body asks the provider to use.
 func cacheTTLs(body map[string]any) []string {
 	var values []string
 	blocks, _ := body["system"].([]any)

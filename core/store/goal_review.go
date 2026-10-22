@@ -46,6 +46,42 @@ func (s *Store) StartGoalReviewRun(ctx context.Context, goal, task, designHash s
 	return id, design, err
 }
 
+// SetGoalReviewTouches filters under writer authority because goal update can
+// narrow allowed while a review is running.
+func (s *Store) SetGoalReviewTouches(ctx context.Context, goal, task string, files []string) (err error) {
+	if task != "goal-review" {
+		return fmt.Errorf("invalid Goal review identity")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx, &err)
+	// Take writer authority before reading the allowed snapshot that filters files.
+	if _, err = tx.ExecContext(ctx, "UPDATE tasks SET updated_at=updated_at WHERE goal_id=? AND id=?", goal, task); err != nil {
+		return err
+	}
+	current, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", goal, task))
+	if err != nil {
+		return err
+	}
+	if current.Status == graph.Done {
+		return nil
+	}
+	touches := graph.ReviewTouches(files, current.Allowed)
+	if len(touches) == 0 {
+		return nil
+	}
+	data, err := encodeTaskPaths(touches)
+	if err != nil {
+		return fmt.Errorf("encode review touches: %w", err)
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE tasks SET touches=? WHERE goal_id=? AND id=?", string(data), goal, task); err != nil {
+		return fmt.Errorf("write review touches: %w", err)
+	}
+	return tx.Commit()
+}
+
 func goalReviewCandidate(ctx context.Context, tx *sql.Tx, goal, task string, supported bool) (graph.Task, bool, error) {
 	current, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", goal, task))
 	if err != nil {

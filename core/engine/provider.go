@@ -24,6 +24,9 @@ type observedProvider struct {
 
 func (p observedProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
 	resp, err := p.engine.deps.Provider.Complete(ctx, req)
+	if req.Refresh {
+		return resp, err
+	}
 	p.engine.providerMu.Lock()
 	defer p.engine.providerMu.Unlock()
 	e := p.engine

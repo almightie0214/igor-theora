@@ -11,7 +11,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/engine"
 )
 
-// liveRoleWindows reads one provider's own live window list for role windows.
 func liveRoleWindows(ctx context.Context, client func(string) (*codex.Client, error)) func(string) (map[string]int, error) {
 	return func(provider string) (map[string]int, error) {
 		c, err := client(provider)
@@ -25,8 +24,6 @@ func liveRoleWindows(ctx context.Context, client func(string) (*codex.Client, er
 	}
 }
 
-// runRoleCatalog keeps a per-provider catalog: saved `models.shown`
-// capabilities first, then that provider's live windows for the rest.
 func runRoleCatalog(ctx context.Context, roles config.Roles, models config.Models, live func(string) (map[string]int, error), logger *slog.Logger) (map[string]map[string]int, error) {
 	catalogs := map[string]map[string]int{}
 	for _, entry := range consoleRoleEntries(consoleRoleLists(roles)) {
@@ -52,8 +49,7 @@ func runRoleCatalog(ctx context.Context, roles config.Roles, models config.Model
 	return catalogs, nil
 }
 
-// resolveRoleList adopts each entry's window from its own provider catalog.
-// dropUnknown shortens the chain for unknown windows; compare keeps it intact.
+// dropUnknown skips an unknown window; otherwise the whole list is refused.
 func resolveRoleList(name string, role config.Role, catalogs map[string]map[string]int, dropUnknown bool, logger *slog.Logger) (engine.Role, error) {
 	var targets []codex.Target
 	var sources []string
@@ -114,7 +110,7 @@ func checkRoleClients(ctx context.Context, roles config.Roles, p *fileProvider) 
 func listHasClient(role config.Role, checked map[string]error) bool {
 	for _, entry := range role.Entries() {
 		var exhausted *codex.ErrAccountExhausted
-		// Restored cooldown remains a request-time backoff, as in §8.4.
+		// A restored exhaustion still passes start; it remains a request-time backoff (§8.4).
 		if err := checked[entry.Provider]; err == nil || errors.As(err, &exhausted) {
 			return true
 		}

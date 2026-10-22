@@ -24,6 +24,7 @@ func TestAuthentication(t *testing.T) {
 		{"LoadAuthRequiresAccountIDOnlyForCodex", checkLoadAuthRequiresAccountIDOnlyForCodex},
 		{"RegistryKeyHeaders", checkRegistryKeyHeaders},
 		{"RegistryInvalidFiles", checkRegistryInvalidFiles},
+		{"AuthKindCannotChange", checkAuthKindCannotChange},
 		{"CheckAccess", checkAccess},
 		{"KeyFiles", checkKeyFiles},
 		{"HiveRequest", checkHiveRequest},
@@ -308,9 +309,7 @@ func checkProviderRefreshRejectsInvalidResponse(t *testing.T) {
 	}
 }
 
-// An exchange happens once for a shared file even when two owners refresh at
-// the same time, and the owner that waited uses the file's tokens. A provider
-// that returns no new refresh token is covered by the same promise.
+// The owner that waited uses the file's tokens, including when the provider returns no new refresh token.
 func checkRefreshExchangesOnceAcrossOwners(t *testing.T) {
 	for _, rotated := range []bool{true, false} {
 		t.Run(fmt.Sprint("rotated=", rotated), func(t *testing.T) {
@@ -375,8 +374,6 @@ func checkRefreshExchangesOnceAcrossOwners(t *testing.T) {
 	}
 }
 
-// A rejected exchange under the lock leaves the file alone and still releases
-// the lock, so the next refresh can exchange.
 func checkRefreshFailureReleasesLock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "auth.json")
 	if err := saveAuth(&Auth{Provider: "codex", AccessToken: "old-access", RefreshToken: "old-refresh", AccountID: "account-1", ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), path: path}); err != nil {
@@ -422,8 +419,7 @@ func checkRefreshFailureReleasesLock(t *testing.T) {
 	}
 }
 
-// An owner that ends without unlocking holds nothing: closing the file handle
-// releases the OS lock, and the file itself stays as the shared lock target.
+// Closing the handle releases the OS lock; the file stays as the shared lock target.
 func checkClosedOwnerReleasesLock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "auth.json")
 	if err := saveAuth(&Auth{Provider: "codex", AccessToken: "old-access", RefreshToken: "old-refresh", AccountID: "account-1", ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), path: path}); err != nil {
@@ -458,8 +454,7 @@ func checkClosedOwnerReleasesLock(t *testing.T) {
 	}
 }
 
-// A refresh that waits for another owner ends with the caller's context and
-// never exchanges without the lock.
+// Never exchanges without the lock.
 func checkWaitingRefreshHonorsContext(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "auth.json")
 	if err := saveAuth(&Auth{Provider: "codex", AccessToken: "old-access", RefreshToken: "old-refresh", AccountID: "account-1", ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), path: path}); err != nil {
@@ -517,7 +512,7 @@ func assertAuthFiles(t *testing.T, path string) {
 	}
 }
 
-// authEntries lists dir without the refresh lock file, which stays on disk.
+// The refresh lock file stays on disk, so it is not a leftover.
 func authEntries(t *testing.T, dir, base string) []os.DirEntry {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -616,6 +611,59 @@ func checkRegistryInvalidFiles(t *testing.T) {
 			}
 			if auth.AccessToken != "test-access" {
 				t.Fatal("invalid file changed live credentials")
+			}
+		})
+	}
+}
+
+func checkAuthKindCannotChange(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		key, refresh bool
+	}{
+		{"OAuthToKeyReload", false, false},
+		{"KeyToOAuthReload", true, false},
+		{"OAuthToKeyRefresh", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "auth.json")
+			oauth := &Auth{Provider: "claude", UserAgent: "claude-cli/2.1.3 (external, cli)", AccessToken: "test-access", RefreshToken: "test-refresh", ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), path: path}
+			key := &Auth{Provider: "claude", APIKey: "fixture-api-key-1234", path: path}
+			first, next := oauth, key
+			if tc.key {
+				first, next = key, oauth
+			}
+			if err := saveAuth(first); err != nil {
+				t.Fatal(err)
+			}
+			auth, err := LoadAuth(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if err := saveAuth(next); err != nil {
+					t.Error(err)
+				}
+				fmt.Fprint(w, `{"access_token":"exchanged-access","refresh_token":"exchanged-refresh","expires_in":3600}`)
+			}))
+			defer server.Close()
+			if tc.refresh {
+				err = auth.Refresh(context.Background(), NewClient(auth, Options{TokenURL: server.URL}))
+			} else {
+				if err := saveAuth(next); err != nil {
+					t.Fatal(err)
+				}
+				err = auth.Reload()
+			}
+			if !errors.Is(err, ErrAuthFileInvalid) {
+				t.Fatalf("changed credential kind: %v", err)
+			}
+			if auth.AccessToken != first.AccessToken || auth.APIKey != first.APIKey || auth.RefreshToken != first.RefreshToken || auth.UserAgent != first.UserAgent || !auth.ExpiresAt.Equal(first.ExpiresAt) {
+				t.Fatal("rejected kind change altered live credentials")
+			}
+			saved, err := LoadAuth(path)
+			if err != nil || saved.AccessToken != next.AccessToken || saved.APIKey != next.APIKey {
+				t.Fatalf("replacement file changed or invalid: %v", err)
 			}
 		})
 	}

@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// PKCEConfig contains the provider's registered OAuth settings.
 type PKCEConfig struct {
 	Provider, AuthorizeURL, TokenURL, ClientID, Scope string
 	Listen, CallbackPath, SuccessURL                  string

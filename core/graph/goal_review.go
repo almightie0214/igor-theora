@@ -6,6 +6,8 @@ import (
 	"strings"
 )
 
+const reviewTouchLimit = 50
+
 // WithGoalReview appends the final whole-Goal review without changing inputs.
 func WithGoalReview(tasks []Task, edges []Edge) ([]Task, []Edge) {
 	if len(tasks) < 2 || strings.HasPrefix(tasks[0].GoalID, "theora-") {
@@ -39,10 +41,32 @@ func GoalReviewPaths(tasks []Task) (touches, allowed []string) {
 	if prose {
 		allowed = nil
 	}
-	for depth := reviewDepth(touches, allowed) - 1; len(touches) > 50 || len(allowed) > 100; depth-- {
+	for depth := reviewDepth(touches, allowed) - 1; len(touches) > reviewTouchLimit || len(allowed) > 100; depth-- {
 		touches, allowed = reviewPaths(touches, depth), reviewPaths(allowed, depth)
 	}
 	return touches, allowed
+}
+
+// ReviewTouches narrows the whole-Goal review to the files the review saw.
+// Prefix-shortening a file list can leave the declared allowed paths, so an
+// oversized or empty result keeps the registered union by returning nothing.
+func ReviewTouches(files, allowed []string) []string {
+	set := map[string]bool{}
+	for _, file := range files {
+		if file == "" || (len(allowed) > 0 && !CoversPath(allowed, file)) {
+			continue
+		}
+		set[file] = true
+	}
+	out := make([]string, 0, len(set))
+	for file := range set {
+		out = append(out, file)
+	}
+	sort.Strings(out)
+	if len(out) == 0 || len(out) > reviewTouchLimit {
+		return nil
+	}
+	return out
 }
 
 func reviewDepth(groups ...[]string) int {
