@@ -24,9 +24,6 @@ header{height:auto;min-height:40px;padding-top:calc(5px + var(--safe-top));paddi
 .run-table td>br{display:none}
 .run-table td>small{margin-left:6px}
 .run-table table{table-layout:fixed}
-.detail-table[data-table=runs]{min-width:800px}
-.detail-table[data-table=compare-list]{min-width:480px}
-.detail-table[data-table=compare-summary]{min-width:672px}
 .detail-table[data-table=compare-summary] :is(th,td):not(:first-child),.detail-table[data-table=runs] :is(th,td):is([data-col=id],[data-col=attempt],[data-col=round],[data-col=uncached],[data-col=output]),.detail-table[data-table=compare-list] :is(th,td)[data-col=pairs],.detail-table[data-table=compare-pairs] :is(th,td)[data-col=pair]{text-align:right;font-variant-numeric:tabular-nums}
 .run-table td>button{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .usage-table progress{display:inline-block;width:40px;height:4px;margin:0 0 0 6px}

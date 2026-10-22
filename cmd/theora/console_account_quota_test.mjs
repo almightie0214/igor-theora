@@ -57,33 +57,34 @@ assert.deepEqual(fixedCells.children.map(n=>n.tag),['span','progress','strong','
 assert.deepEqual(fixedCells.children.map(n=>n.className.split(' ')[0]),['chip','','','quota-reset','quota-mark']);
 assert.equal(row('claude').querySelector('.quota-line .quota-mark').querySelector('.quota-skip').className,'chip quota-skip');
 assert.equal(row('claude').querySelector('.quota-line .quota-mark').textContent,'건너뜀');
-// A stored width larger than the area is fitted by the paint, never by the colgroup markup.
+// User widths do not shrink to fit; the controller, not HTML, owns the colgroup.
 const colWidth=key=>Number(table().querySelector(`col[data-col="${key}"]`).getAttribute('width'));
 const fitted=T.fitWidths('accounts',1168,{account:1000});
 run(`localStorage.setItem('theora.table.accounts',JSON.stringify({account:1000}))`);
 await run('refresh(true)');await flush();
-// The fixture's ResizeObserver never calls the layout on observe, so only paintSettings can fit.
-assert.equal(colWidth('account'),fitted.account);assert.ok(fitted.account<1000);
+// The paint and mutation callback use the same current user widths.
+assert.equal(colWidth('account'),fitted.account);assert.equal(fitted.account,1000);
 assert.ok(colWidth('usage')>=430);
 assert.equal(run(`localStorage.getItem('theora.table.accounts')`),JSON.stringify({account:1000}));
 const markup=document.createElement('div');markup.innerHTML=V.settings(run('state.settings'),'accounts');
-assert.equal(markup.querySelector('col[data-col="account"]').getAttribute('width'),'1000');
+assert.equal(markup.querySelector('col[data-col="account"]').getAttribute('width'),null);
 run(`localStorage.setItem('theora.table.accounts',JSON.stringify({account:200}))`);
 await run('refresh(true)');await flush();
 assert.equal(colWidth('account'),200);
 const gestureTable=table(),gestureHandle=gestureTable.querySelector('[data-size="account"]');
 gestureTable.querySelector('th[data-col="account"]').getBoundingClientRect=()=>({width:colWidth('account')});
-dispatch('keydown',{target:gestureHandle,key:'ArrowRight'});
+dispatch('pointerdown',{target:gestureHandle,button:0,pointerId:77,clientX:0});
+dispatch('pointermove',{target:document.documentElement,pointerId:77,clientX:10});
 assert.equal(run('tableSizing.active'),true);
 await run('refresh(true)');await flush();
-assert.equal(table(),gestureTable,'a settings read replaced the table mid-gesture');
-assert.equal(table().querySelector('[data-size="account"]'),gestureHandle);
+assert.notEqual(table(),gestureTable,'a settings read must redraw during a column gesture');
+assert.notEqual(table().querySelector('[data-size="account"]'),gestureHandle);
 assert.equal(colWidth('account'),210,'the gesture width was not drawn');
-dispatch('keyup',{target:gestureHandle,key:'ArrowRight'});await flush();
+dispatch('pointerup',{target:document.documentElement,pointerId:77,clientX:10});await flush();
 assert.notEqual(table(),gestureTable);assert.notEqual(table().querySelector('[data-size="account"]'),gestureHandle);
 assert.equal(T.readWidths('accounts').account,210,'the gesture was not saved');
-assert.equal(run('state.tablePending'),false);assert.equal(run('state.settingsDirty'),false);
-assert.equal(run(`localStorage.getItem('theora.table.accounts')`),JSON.stringify({account:210}),'a fitted width overwrote the stored width');
+assert.equal(run('state.settingsDirty'),false);
+assert.deepEqual(JSON.parse(run(`localStorage.getItem('theora.table.accounts')`)),{account:210,detail:colWidth('detail'),accountActions:colWidth('accountActions')},'commit remembers every saved column');
 const add=document.querySelector('[data-action="account-add"]');assert.equal(table().contains(add),false);
 add.click();assert.equal($('account-dialog').open,true);
 assert.deepEqual($('account-choices').querySelectorAll('button').map(n=>n.textContent),['Codex 로그인','Claude 로그인','Claude API 키','xAI 로그인','Coral API 키']);

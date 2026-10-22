@@ -240,7 +240,7 @@ function paintEventBody(part,body) {
   const parsed=V.sourceParts(body.text||'');
   paintDiffLines(slot,parsed.text);markCut(part,parsed.cut);return;
  }
- if(!body.diff){const parsed=V.sourceParts(body.text||'');if(body.format==='markdown')slot.innerHTML=V.md(parsed.text);else slot.textContent=parsed.text;markCut(part,parsed.cut);return;}
+ if(!body.diff){const parsed=V.sourceParts(body.text||'');if(body.format==='markdown')slot.innerHTML=V.md(parsed.text,'log-'+part.closest('.event').logData.key+'/'+part.dataset.seq);else slot.textContent=parsed.text;markCut(part,parsed.cut);return;}
  const oldCut=V.sourceParts(body.diff.old||''), newCut=V.sourceParts(body.diff.new||'');
   slot.append(document.createTextNode(body.diff.path+'\n\n'));
  for(const [prefix,style,parsed] of [['- ','diff-del-line',oldCut],['+ ','diff-add-line',newCut]]){

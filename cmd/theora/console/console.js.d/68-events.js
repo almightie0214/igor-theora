@@ -1,9 +1,4 @@
-const tableSizing=T.bindSizing(document,()=>{
- if(screen==='settings'){if(state.tablePending){state.tablePending=false;refresh(true).catch(fail);}return;}
- if(screen!=='done')return;
- if(state.tablePending){state.tablePending=false;view(state.serial).catch(fail);}
- else if(state.browse)state.doneHTML=V.doneTable(state.browse,state.doneOpen,state.tableOrders.done,!!state.query||!!state.tableOrders.done.filters.goal.size);
-});
+const tableSizing=T.bindSizing(document);
 // The frame's capture listener has already set the mark when this listener updates the row hint.
 document.addEventListener('click',event=>{
  const sort=event.target.closest?.('[data-sort]'), table=sort?.closest?.('[data-table]');

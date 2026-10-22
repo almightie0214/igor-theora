@@ -1,11 +1,11 @@
-.project-table{table-layout:fixed;min-width:544px}
+.project-table{table-layout:fixed}
 .project-table td:first-child .clip{display:inline-block;max-width:calc(100% - 16px);vertical-align:middle}
 .project-table td,.usage-table td{overflow:hidden}
 .project-table small{white-space:nowrap}
 .project-table td:first-child>small{display:inline;color:var(--muted);margin-left:6px}
 .goal-title{height:auto;max-width:100%;padding:0;border:0;background:transparent;color:var(--accent-text);font-weight:600;text-align:left;text-decoration:none}
 .project-table th,.goal-table th,.usage-table th{height:32px}
-.goal-table{table-layout:fixed;min-width:288px}
+.goal-table{table-layout:fixed}
 .quota-line{display:grid;grid-template-columns:7em minmax(40px,1fr) 3em 8.5em 5em;align-items:center;gap:8px;margin:8px 0;white-space:nowrap}
 .quota-line progress{min-width:40px;width:100%}
 .quota-line strong{text-align:right;font-variant-numeric:tabular-nums}
@@ -23,7 +23,3 @@ tr[data-project]:hover{background:var(--bg-hover)}
 .quota-analysis strong{font-size:28px}
 .usage-table progress{display:block;margin-top:4px}
 .usage-table{table-layout:fixed}
-.usage-table[data-table=usage]{min-width:480px}
-.usage-table[data-table=jev-usage]{min-width:416px}
-.usage-table[data-table=usage]:has(col[data-col=failed]){min-width:544px}
-.usage-table[data-table=usage]:has(col[data-col=jev]){min-width:608px}

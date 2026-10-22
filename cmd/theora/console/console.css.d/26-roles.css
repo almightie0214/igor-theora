@@ -1,4 +1,4 @@
-.role-table{table-layout:fixed;min-width:768px}
+.role-table{table-layout:fixed}
 .role-table tr[data-role-row]{transition:transform .12s}
 .role-table .role-group>td{padding:0 12px}
 .role-table .role-group .group-head{display:flex;align-items:center;gap:8px}

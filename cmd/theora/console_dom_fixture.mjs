@@ -22,21 +22,36 @@ const html=await read('console/index.html');
 const attrName=name=>name.replace(/-([a-z])/g,(_,c)=>c.toUpperCase());
 // A browser drops focus from a node it removes; hold that document before the const below exists.
 let focusedDocument=null;
+const mutationWatches=new Set();
+class MutationObserver {
+ constructor(callback){this.callback=callback;this.records=[];this.targets=[];}
+ observe(target,options){this.targets.push({target,options});mutationWatches.add(this);}
+ disconnect(){mutationWatches.delete(this);this.targets=[];this.records=[];}
+ takeRecords(){const records=this.records;this.records=[];return records;}
+}
+function childMutation(target,addedNodes=[],removedNodes=[]) {
+ for(const watch of mutationWatches) {
+  if(!watch.targets.some(item=>item.options.childList&&(item.target===target||(item.options.subtree&&item.target.contains(target)))))continue;
+  if(!watch.records.length)queueMicrotask(()=>{const records=watch.takeRecords();if(records.length)watch.callback(records,watch);});
+  watch.records.push({type:'childList',target,addedNodes,removedNodes});
+ }
+}
 class Element {
- constructor(tag='div'){this.tag=tag;this.style={setProperty(k,v){this[k]=v;},getPropertyValue(k){return this[k]||'';},removeProperty(k){delete this[k];}};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.value='';this.selectionStart=0;this.selectionEnd=0;this.scrollTop=0;this.scrollHeight=0;this.clientHeight=100;this.clientWidth=1168;this._text='';this._html='';this.handlers={};}
+ constructor(tag='div'){this.tag=tag;this.style={setProperty(k,v){this[k]=v;},getPropertyValue(k){return this[k]||'';},removeProperty(k){delete this[k];}};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.value='';this.selectionStart=0;this.selectionEnd=0;this.scrollTop=0;this.scrollLeft=0;this.scrollHeight=0;this.clientHeight=100;this.clientWidth=1168;this._text='';this._html='';this.handlers={};}
  get id(){return this.attrs.id||'';} set id(x){this.attrs.id=x;}
  get tagName(){return this.tag.toUpperCase();}
+ get nodeType(){return this.tag==='text'?3:1;}
  get className(){return this.attrs.class||'';} set className(x){this.attrs.class=x;}
  get classList(){return {contains:c=>this.className.split(' ').includes(c),add:c=>this.classList.toggle(c,true),remove:c=>this.classList.toggle(c,false),toggle:(c,on)=>{const set=new Set(this.className.split(' ').filter(Boolean));on??=!set.has(c);on?set.add(c):set.delete(c);this.className=[...set].join(' ');return on;}};}
  setAttribute(k,v){this.attrs[k]=String(v);if(k.startsWith('data-'))this.dataset[attrName(k.slice(5))]=String(v);if(k==='hidden')this.hidden=true;if(k==='value')this.value=v;}
  getAttribute(k){return k.startsWith('data-')?this.dataset[attrName(k.slice(5))]??null:this.attrs[k]??null;} hasAttribute(k){return this.getAttribute(k)!==null;}
  removeAttribute(k){delete this.attrs[k];if(k.startsWith('data-'))delete this.dataset[attrName(k.slice(5))];}
  cloneNode(deep=false){const n=new Element(this.tag);for(const [k,v] of Object.entries(this.attrs))n.setAttribute(k,v);n._text=this._text;if(deep)n.append(...this.children.map(c=>c.cloneNode(true)));return n;}
- append(...nodes){for(const n of nodes){n.remove();n.parent=this;this.children.push(n);}}
- insertBefore(n,next){if(!next){this.append(n);return n;}n.remove();this.children.splice(this.children.indexOf(next),0,n);n.parent=this;return n;}
- before(n){n.remove();const p=this.parent;p.children.splice(p.children.indexOf(this),0,n);n.parent=p;}
- remove(){if(focusedDocument?.activeElement&&this.contains(focusedDocument.activeElement)){focusedDocument.activeElement=focusedDocument.body;focusedDocument.drops=(focusedDocument.drops||0)+1;}if(this.parent)this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;}
- replaceChildren(...nodes){for(const n of this.children)n.parent=null;this.children=[];this._html='';this._text='';this.append(...nodes);}
+ append(...nodes){for(const n of nodes){n.remove();n.parent=this;this.children.push(n);childMutation(this,[n]);}}
+ insertBefore(n,next){if(!next){this.append(n);return n;}n.remove();this.children.splice(this.children.indexOf(next),0,n);n.parent=this;childMutation(this,[n]);return n;}
+ before(n){n.remove();const p=this.parent;p.children.splice(p.children.indexOf(this),0,n);n.parent=p;childMutation(p,[n]);}
+ remove(){if(focusedDocument?.activeElement&&this.contains(focusedDocument.activeElement)){focusedDocument.activeElement=focusedDocument.body;focusedDocument.drops=(focusedDocument.drops||0)+1;}if(this.parent){const parent=this.parent;parent.children=parent.children.filter(n=>n!==this);this.parent=null;childMutation(parent,[],[this]);}}
+ replaceChildren(...nodes){const removed=[...this.children];for(const n of removed)n.remove();this._html='';this._text='';this.append(...nodes);}
  set innerHTML(text){this.replaceChildren();this._html=text;parse(text,this);}
  get innerHTML(){return this._html||this._text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')+this.children.map(n=>'<'+n.tag+Object.entries(n.attrs).map(([k,v])=>' '+k+'="'+v.replaceAll('&','&amp;').replaceAll('"','&quot;')+'"').join('')+'>'+n.innerHTML+'</'+n.tag+'>').join('');}
  set textContent(text){this.replaceChildren();this._text=String(text);}
@@ -60,6 +75,9 @@ class Element {
  querySelectorAll(selector){if(selector.startsWith(':scope>'))return this.children.filter(n=>n.matches(selector.slice(7)));const all=[];const walk=n=>{for(const c of n.children){if(c.matches(selector))all.push(c);walk(c);}};walk(this);return all;}
  querySelector(selector){return this.querySelectorAll(selector)[0]||null;}
  addEventListener(type,fn){(this.handlers[type]??=[]).push(fn);}
+ setPointerCapture(id){(this.captures??=new Set()).add(id);}
+ hasPointerCapture(id){return this.captures?.has(id)??false;}
+ releasePointerCapture(id){this.captures?.delete(id);}
  focus(options){document.activeElement=this;this.focusOptions=options;} scrollIntoView(options){this.scrollOptions=options;}
  click(){const event={target:this,button:0,preventDefault(){}};this.onclick?.(event);for(let n=this;n;n=n.parent)for(const fn of n.handlers.click||[])fn(event);dispatch('click',event);}
  get innerText(){return this.textContent;}
@@ -97,7 +115,7 @@ function mediaChange(pattern,matches) {
 const visualViewport={addEventListener:(type,fn)=>viewportHandlers[type]=fn,get width(){return viewport.width;},get height(){return viewport.height;},get offsetTop(){return viewport.offsetTop;},get scale(){return viewport.scale;}};
 function viewportEvent(type) {viewportHandlers[type]?.();}
 const document={body,documentElement:new Element('html'),activeElement:null,getElementById:id=>body.querySelector('#'+id),querySelector:s=>head.querySelector(s)||body.querySelector(s),querySelectorAll:s=>[...head.querySelectorAll(s),...body.querySelectorAll(s)],createElement:tag=>new Element(tag),createTextNode:text=>{const n=new Element('text');n.textContent=text;return n;},addEventListener:(type,fn)=>(handlers[type]??=[]).push(fn)};
-document.defaultView={ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();}unobserve(node){delete node.resize;}}};
+document.defaultView={MutationObserver,ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();}unobserve(node){delete node.resize;}},addEventListener(type,fn){const before=windowHandlers[type];windowHandlers[type]=event=>{before?.(event);fn(event);};},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),innerWidth:1440,innerHeight:900};
 focusedDocument=document;
 const $=document.getElementById;
 let location=new URL('http://fixture.invalid/tasks');
@@ -183,14 +201,14 @@ async function push(){
 const interval=(fn,ms)=>{const id=++timerID;timers.set(id,{fn,ms});return id;};
 async function tick(){await push();if(run('screen')==='done')await run('readPanels({project:currentProject(),tables:["tasks"]})');await flush();}
 function boot(path,initialHTML=html,hidden=false) {
- timers.clear();document.hidden=hidden;
+ timers.clear();for(const watch of mutationWatches)watch.disconnect();document.hidden=hidden;
  head.innerHTML=initialHTML.slice(initialHTML.indexOf('<head>')+6,initialHTML.indexOf('</head>'));
  body.innerHTML=initialHTML.slice(initialHTML.indexOf('<body>')+6,initialHTML.indexOf('</body>'));
  for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];
  // Each boot reads the media defaults afresh, so a test can set the phone width before it runs.
  queries.clear();
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
- context=vm.createContext({AbortController,queueMicrotask,Event:class{constructor(type,init={}){this.type=type;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable)this.defaultPrevented=true;}},MutationObserver:class{observe(){}},ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}unobserve(node){delete node.resize;}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),V,T,E,D:{create:()=>({draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
+ context=vm.createContext({AbortController,queueMicrotask,Event:class{constructor(type,init={}){this.type=type;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable)this.defaultPrevented=true;}},MutationObserver,ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}unobserve(node){delete node.resize;}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),V,T,E,D:{create:()=>({draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
  document.documentElement=new Element('html');
  context.Th=vm.runInContext('(function(){'+themeCode+';return {apply,customThemes,themeRules,settingsTheme,bind};})()',context);
  vm.runInContext(code,context);

@@ -63,9 +63,21 @@ async function checkDoneViews() {
  $('project-filter').value='B';$('project-filter').onchange();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(run('state.tableOrders.done.sort'),'');assert.equal(run('state.tableOrders.done.dir'),'','a scope change returns the table to its default order');
  getDoneRows().find(t=>t.project==='B'&&t.id==='t00').title='Changed during refresh';goal('B/g').querySelector('.full-title').focus();await tick();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(document.activeElement,goal('B/g'));
  const old={sort:'task'};setSlow(old);sort('task').click();await flush();assert.equal(typeof old.release,'function');sort('attempt').click();await flush();old.release();await flush();assert.equal(location.searchParams.get('sort'),null);assert.equal(run('state.tableOrders.done.sort'),'attempt');assert.equal(sort('attempt').closest('th').getAttribute('aria-sort'),'descending');
- const el=document.querySelector('[data-size="goal"]');el.getBoundingClientRect=()=>({width:240});el.setPointerCapture=()=>{};el.hasPointerCapture=()=>false;
- dispatch('pointerdown',{target:el,button:0,pointerId:1,clientX:0});await push();assert.equal(run('state.tablePending'),true);
- dispatch('pointerup',{target:el,pointerId:1,clientX:0});await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(sort('attempt').closest('th').getAttribute('aria-sort'),'descending');
+ const el=document.querySelector('[data-size="goal"]'),oldTable=el.closest('table');
+ const widths=table=>table.querySelectorAll('col').map(col=>Number(col.getAttribute('width')));
+ const initial=widths(oldTable);
+ dispatch('pointerdown',{target:el,button:0,pointerId:1,clientX:0});
+ dispatch('pointermove',{target:document.documentElement,pointerId:1,clientX:10});
+ const working=widths(oldTable);assert.equal(working[0],initial[0]+10);
+ getDoneRows().find(t=>t.project==='B'&&t.id==='t00').title='Changed while sizing history';
+ await push();const nextTable=document.querySelector('.done-table');
+ assert.notEqual(nextTable,oldTable,'history must redraw changed data during column sizing');
+ assert.ok(nextTable.textContent.includes('Changed while sizing history'));
+ assert.deepEqual(widths(nextTable),working,'history redraw must keep the in-progress widths');
+ assert.equal(nextTable.dataset.sizing,'true');assert.equal(document.documentElement.hasPointerCapture(1),true);
+ dispatch('pointerup',{target:document.documentElement,pointerId:1,clientX:10});await flush();
+ assert.equal(nextTable.hasAttribute('data-sizing'),false);assert.equal(document.documentElement.hasPointerCapture(1),false);
+ assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(sort('attempt').closest('th').getAttribute('aria-sort'),'descending');
  await move('/done?q=keep&view=tasks&page=2');
  assert.equal(document.querySelectorAll('[data-column-filter]').length,1);
  dispatch('pointerdown',{target:document.querySelector('[data-column-filter="goal"]'),button:0});
@@ -132,6 +144,6 @@ async function checkDoneViews() {
  await move('/tasks?view=graph');await move('/done');assert.equal(run('state.doneView'),'goals');assert.equal(keys().length,0);
  await move('/done?view=unknown');assert.equal(run('state.doneView'),'goals');
  setDoneRows(null);
- console.log('PASS done-views: collapsed Goal pages, multiple independent folds and child adjacency, row/title Enter/Space, title click then consecutive keys and changed-refresh Goal focus; all header directions/aria/numeric order; Task view; page/search/scope/poll persistence; stale sort and sizing deferral; direct/off-page detail, source and full list URL through reload/close/history; old view alias; board preference independence');
+ console.log('PASS done-views: collapsed Goal pages, multiple independent folds and child adjacency, row/title Enter/Space, title click then consecutive keys and changed-refresh Goal focus; all header directions/aria/numeric order; Task view; page/search/scope/poll persistence; stale sort and changed history redraw while sizing; direct/off-page detail, source and full list URL through reload/close/history; old view alias; board preference independence');
 }
 await checkDoneViews();

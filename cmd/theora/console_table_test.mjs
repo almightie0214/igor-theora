@@ -22,9 +22,9 @@ globalThis.ResizeObserver.prototype.unobserve=function(node){this.nodes=this.nod
 const values=new Map(),listeners=new Map(),tables=new Map();
 globalThis.localStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
 function screenTables(name,area) {
- const def=T.tables[name],cols=new Map(),handles=new Map();
- for(const key of def.cols)cols.set(key,{width:T.columns[key].width??0,setAttribute(_,value){this.width=Number(value);}});
- const table={dataset:{table:name},closest:selector=>selector==='[data-table]'?table:area,setAttribute(){},removeAttribute(){},querySelector(selector){
+ const def=T.tables[name],cols=new Map(),handles=new Map(),attrs={};
+ for(const key of def.cols)cols.set(key,{width:(def.columns?.[key]??T.columns[key]).width??0,setAttribute(_,value){this.width=Number(value);}});
+ const table={dataset:{table:name},querySelectorAll:()=>[],getAttribute:key=>attrs[key],closest:selector=>selector==='[data-table]'?table:area,setAttribute(key,value){attrs[key]=value;},removeAttribute(key){delete attrs[key];},querySelector(selector){
   const key=/="([^"]+)"/.exec(selector)?.[1];return selector.startsWith('col')?cols.get(key):handles.get(key)??null;
  }};
  for(const key of def.cols.slice(0,-1))handles.set(key,{dataset:{size:key},attrs:{},closest(selector){
@@ -36,11 +36,12 @@ function screenTables(name,area) {
 }
 const boardArea={clientWidth:1400},accountsArea={clientWidth:1400};
 const board=screenTables('board',boardArea),accounts=screenTables('accounts',accountsArea);
-const root={defaultView:{ResizeObserver:class{observe(){}},MutationObserver:null},querySelector:()=>null,querySelectorAll:()=>[board.table,accounts.table],
+const capture={setPointerCapture(id){this.pointer=id;},hasPointerCapture(id){return this.pointer===id;},releasePointerCapture(){this.pointer=null;}};
+const root={documentElement:capture,defaultView:{ResizeObserver:class{observe(){} unobserve(){}},MutationObserver:null},querySelector:()=>null,querySelectorAll:()=>[...tables.values()].map(entry=>entry.table),
  addEventListener(type,fn){if(!listeners.has(type))listeners.set(type,[]);listeners.get(type).push(fn);}};
 let finished=0;
 const sizing=T.bindSizing(root,()=>finished++);sizing.layout();
-const pairOf=(screen,key)=>{const cols=T.tables[screen].cols;return cols[cols.indexOf(key)+1];};
+const pairOf=(screen,key)=>{const {cols,room}=tables.get(screen).def;return cols.indexOf(room)>cols.indexOf(key)?room:cols[cols.indexOf(key)+1];};
 const width=(screen,key)=>tables.get(screen).cols.get(key).width;
 const widths=(screen)=>Object.fromEntries(T.tables[screen].cols.map(key=>[key,width(screen,key)]));
 const total=screen=>Object.values(widths(screen)).reduce((n,value)=>n+value,0);
@@ -58,7 +59,7 @@ press('board','stage','ArrowLeft');press('accounts','detail','ArrowLeft');
 for(const [screen,boundaries] of [['board',['id','task','goal','stage']],['accounts',['account','usage','detail']]]) {
  const {def}=tables.get(screen);
  for(const key of boundaries) {
-  const pair=pairOf(screen,key),before=widths(screen),storedBefore=T.readWidths(screen),sum=total(screen),ends=finished;
+  const pair=pairOf(screen,key),before=widths(screen),sum=total(screen),ends=finished;
   for(const move of ['key','pointer']) {
    if(move==='key')press(screen,key,'ArrowRight');else drag(screen,key,10);
    assert.equal(width(screen,key),before[key]+10,`${screen} ${key} did not grow towards the pointer`);
@@ -66,7 +67,7 @@ for(const [screen,boundaries] of [['board',['id','task','goal','stage']],['accou
    for(const name of def.cols)if(![key,pair].includes(name))assert.equal(width(screen,name),before[name],`${screen} ${name} moved`);
    assert.equal(total(screen),sum,`${screen} table total changed`);
    const stored=T.readWidths(screen);
-   for(const name of def.saved)assert.equal(stored[name]??storedBefore[name],name===key?before[key]+10:name===pair?before[pair]-10:storedBefore[name],`${screen} ${name} was not stored`);
+   for(const name of def.saved)if(def.cols.includes(name))assert.equal(stored[name],name===key?before[key]+10:name===pair?before[pair]-10:before[name],`${screen} ${name} was not stored`);
    if(move==='key')press(screen,key,'ArrowLeft');else drag(screen,key,-10);
    assert.equal(width(screen,key),before[key],`${screen} ${key} did not move back`);
    assert.equal(width(screen,pair),before[pair]);
@@ -84,11 +85,13 @@ for(let n=0;n<200;n++)press('accounts','detail','ArrowRight');
 assert.equal(width('accounts',accountPair),T.columns[accountPair].min);
 const floorDetail=width('accounts','detail');
 press('accounts','detail','ArrowRight');
-assert.equal(width('accounts','detail'),floorDetail,'the boundary moved past the pair minimum');
+assert.equal(width('accounts','detail'),floorDetail+10,'the boundary must overflow past the pair minimum');
 assert.equal(width('accounts',accountPair),T.columns[accountPair].min);
 press('accounts','detail','ArrowLeft');
-assert.equal(width('accounts','detail'),floorDetail-10,'the boundary did not come back');
-assert.equal(width('accounts',accountPair),T.columns[accountPair].min+10);
+assert.equal(width('accounts','detail'),floorDetail,'the boundary did not come back');
+assert.equal(width('accounts',accountPair),T.columns[accountPair].min);
+press('accounts','detail','ArrowLeft');
+assert.equal(width('accounts',accountPair),T.columns[accountPair].min,'overflow is consumed before growing X');
 const storedBeforeNarrow=T.readWidths('accounts');
 accountsArea.clientWidth=300;sizing.layout();
 for(const key of T.tables.accounts.cols)assert.ok(width('accounts',key)>=T.columns[key].min,key);
@@ -100,7 +103,7 @@ for(const narrow of [false,true]) {
  const before=widths('board'),saved=values.get(T.storageKey('board'));
  fire('pointerdown','board','goal');fire('pointermove','board','goal',{clientX:50});
  assert.notEqual(width('board','goal'),before.goal);
- assert.equal(total('board'),Object.values(before).reduce((n,v)=>n+v,0));
+ assert.ok(total('board')>=Object.values(before).reduce((n,v)=>n+v,0));
  fire('pointercancel','board','goal');
  assert.deepEqual(widths('board'),before);assert.equal(values.get(T.storageKey('board')),saved);
  fire('keydown','board','goal',{key:'ArrowLeft',shiftKey:true});
@@ -118,8 +121,8 @@ assert.equal(width('accounts','usage'),wideBefore.usage+10);assert.equal(width('
 assert.equal(total('accounts'),2600);fire('keyup','accounts','usage',{key:'ArrowRight'});
 const homeSpan=width('accounts','usage')+width('accounts','detail');
 fire('keydown','accounts','usage',{key:'Home'});
-assert.equal(width('accounts','detail'),1600);assert.equal(width('accounts','usage'),homeSpan-1600);
-fire('keyup','accounts','usage',{key:'Home'});assert.equal(T.readWidths('accounts').detail,1600);
+assert.equal(width('accounts','usage'),T.columns.usage.min);assert.equal(width('accounts','detail'),homeSpan-T.columns.usage.min);
+fire('keyup','accounts','usage',{key:'Home'});assert.equal(T.readWidths('accounts').detail,homeSpan-T.columns.usage.min);
 fire('keydown','accounts','usage',{key:'End'});
 assert.equal(width('accounts','detail'),T.columns.detail.min);assert.equal(width('accounts','usage'),homeSpan-T.columns.detail.min);
 assert.ok(width('accounts','usage')>1600,'the remaining-area column must not be capped at the stored maximum');
@@ -136,8 +139,8 @@ const sum=values=>Object.values(values).reduce((n,v)=>n+v,0);
 const wide=T.fitWidths('accounts',1168,{}),roomy=T.fitWidths('accounts',1168,{account:1000}),narrow=T.fitWidths('accounts',600,{account:1000});
 values.set(T.storageKey('accounts'),JSON.stringify({account:1000,detail:300}));
 assert.equal(sum(wide),1168);assert.equal(wide.usage,1168-wide.account-wide.detail-wide.accountActions);assert.ok(wide.usage>T.columns.usage.min);
-assert.equal(sum(roomy),1168);assert.equal(roomy.usage,1168-roomy.account-roomy.detail-roomy.accountActions);
-assert.ok(roomy.usage>=T.columns.usage.min);assert.ok(roomy.account<1000);assert.ok(roomy.detail>=T.columns.detail.min);
+assert.ok(sum(roomy)>1168);assert.equal(roomy.usage,T.columns.usage.min);
+assert.ok(roomy.usage>=T.columns.usage.min);assert.equal(roomy.account,1000);assert.ok(roomy.detail>=T.columns.detail.min);
 for(const key of T.tables.accounts.cols)assert.ok(narrow[key]>=T.columns[key].min,key);
 assert.deepEqual(T.readWidths('accounts'),{account:1000,detail:300});assert.deepEqual(T.fitWidths('accounts',1168,{account:1000}),roomy);
 values.set(T.storageKey('board'),'{bad');assert.deepEqual(T.readWidths('board'),{});
@@ -188,7 +191,7 @@ assert.doesNotMatch(T.tableCols('board'),/"}/,'rendered col width has a stray at
 headRoot.innerHTML=T.tableCols('board')+T.tableHead('board',empty);
 assert.deepEqual(headRoot.querySelectorAll('.column-size').map(n=>n.dataset.size),['id','task','goal','stage']);
 assert.deepEqual(headRoot.querySelectorAll('col').map(n=>[n.dataset.col,n.getAttribute('width')??null]),
- [['id','80'],['task',null],['goal','240'],['stage','240'],['actions','128']]);
+ [['id',null],['task',null],['goal',null],['stage',null],['actions',null]]);
 const pageDef={name:'sample',key:'sample',label:'샘플',class:'task-table sample-table',memory:'page',dom:true,
  cols:['task','attempt','completed'],room:'task',saved:['attempt','completed'],sorts:{task:'asc',attempt:'asc',completed:'asc'},filters:[],defaultSort:'task'};
 const row=(id,task,attempt,completed)=>`<tr data-row="${id}"><td data-col="task" data-sort-value="${task}">${id}</td><td data-col="attempt" data-sort-value="${attempt}">${attempt}</td><td data-col="completed" data-sort-value="${completed[0]}">${completed[1]}</td></tr>`;
@@ -201,6 +204,7 @@ const rowsOf=table=>table.querySelectorAll('tbody tr').map(n=>n.dataset.row);
 const order=()=>rowsOf(sample());
 const mark=column=>sample().querySelector(`th[data-col="${column}"]`).getAttribute('aria-sort');
 const click=(table,column)=>dom.root.fire('click',{target:table.querySelector(`[data-sort="${column}"]`),preventDefault(){},stopPropagation(){},stopImmediatePropagation(){}});
+dom.document.documentElement=capture;
 const pageSizing=T.bindSizing(dom.root,()=>{});
 const watcher=()=>globalThis.MutationObserver.all.at(-1).check();
 // The fixture has no layout, so the scroll width is set before the controller adopts a table.
@@ -336,12 +340,12 @@ const fitDef={name:'fit',key:'fit',label:'fit',class:'task-table',dom:true,cols:
  columns:{a:{label:'a',min:64,width:120},b:{label:'b',min:64,width:120},room:{label:'방',min:100,width:100}}};
 const fitRow='<tr><td data-col="a">1</td><td data-col="b">2</td><td data-col="room">3</td></tr>';
 let measures=0;
-function drawFit(area,content={a:20,b:1000,room:50}) {
- dom.root.innerHTML=T.tableFrame(fitDef,'',fitRow);
+function drawFit(area,content={a:20,b:1000,room:50},heads={},def=fitDef) {
+ dom.root.innerHTML=T.tableFrame(def,'',fitRow);
  dom.root.querySelector('.table-scroll').clientWidth=area;
- for(const head of dom.root.querySelector('thead').querySelectorAll('th[data-col]'))head.getBoundingClientRect=()=>{measures++;return {width:content[head.dataset.col]};};
+ for(const head of dom.root.querySelector('thead').querySelectorAll('th[data-col]'))head.getBoundingClientRect=()=>{measures++;return {width:dom.root.querySelector('tbody').style.display==='none'?(heads[head.dataset.col]??50):content[head.dataset.col]};};
  watcher();
- return dom.root.querySelector('[data-table="fit"]');
+ return dom.root.querySelector('[data-table]');
 }
 const fitWidth=(table,key)=>Number(table.querySelector(`col[data-col="${key}"]`).getAttribute('width'));
 const fitTotal=table=>fitDef.cols.reduce((n,key)=>n+fitWidth(table,key),0);
@@ -350,23 +354,134 @@ assert.equal(fitWidth(fit,'a'),64,'a content width below the minimum rises to th
 assert.equal(fitWidth(fit,'b'),320,'a content width above the cap is cut to the cap');
 assert.equal(fitWidth(fit,'room'),1400-64-320,'the remaining-area column takes the rest');
 assert.equal(fitTotal(fit),1400,'the content-fit total is the area');
-assert.equal(measures,3,'the first fit measures each head once');
+assert.equal(measures,6,'the first fit measures content and heads');
 dom.root.querySelector('.table-scroll').clientWidth=1000;pageSizing.layout();
-assert.equal(measures,3,'an area change must not measure the content again');
+assert.equal(measures,6,'an area change must not measure the content again');
 assert.equal(fitWidth(fit,'a'),64);assert.equal(fitWidth(fit,'b'),320);
 assert.equal(fitWidth(fit,'room'),1000-64-320,'a roomier area goes to the remaining-area column');
 dom.root.querySelector('.table-scroll').clientWidth=300;pageSizing.layout();
-assert.equal(measures,3,'a narrow area must not measure the content again');
+assert.equal(measures,6,'a narrow area must not measure the content again');
 assert.equal(fitTotal(fit),300,'a narrow area keeps the content-fit columns and scales them to the area');
 for(const key of ['a','b'])assert.ok(fitWidth(fit,key)>=fitDef.columns[key].min,key);
 values.set(T.storageKey(fitDef),JSON.stringify({b:200}));
 fit=drawFit(1400);
 assert.equal(fitWidth(fit,'b'),200,'a stored width wins over the measured content');
-assert.equal(measures,6,'a redrawn table measures its new DOM again');
+assert.equal(measures,6,'a redrawn configuration reuses its measurements');
 values.delete(T.storageKey(fitDef));
 fit=drawFit(1400,{});
-assert.equal(fitWidth(fit,'a'),120,'an unmeasurable column falls back to its definition width');
-assert.equal(fitWidth(fit,'b'),120);
+assert.equal(fitWidth(fit,'a'),64,'a redrawn configuration retains its first measurement');
+assert.equal(fitWidth(fit,'b'),320);
+// Each row supplies a different sizing boundary, rather than another rendering snapshot.
+const floors={...fitDef,columns:{a:{label:'a',min:60,width:300},b:{label:'b',min:60,width:70},room:{label:'r',min:60}},name:'floors'};
+const shrunk=T.fitWidths(floors,210,{}, {a:300,b:70},{a:60,b:60,room:60});
+assert.ok(shrunk.a<300&&shrunk.b>=60&&shrunk.b<70);assert.equal(sum(shrunk),210);
+assert.deepEqual(T.fitWidths(floors,100,{}, {a:300,b:70},{a:60,b:60,room:60}),{a:60,b:60,room:60});
+for(const head of [400,2000])assert.equal(T.fitWidths(floors,100,{}, {a:500},{a:head}).a,head);
+assert.equal(T.fitWidths(floors,1400,{}, {a:500}).a,320);
+assert.equal(T.fitWidths(floors,1400,{}, {a:80.2}).a,81);
+assert.equal(T.fitWidths(floors,100,{a:70,b:75,room:90},{},{a:400}).a,70);
+for(const [area,want] of [[100,90],[1400,1255]])assert.equal(T.fitWidths(floors,area,{a:70,b:75,room:90}).room,want);
+assert.ok(T.fitWidths('accounts',100).usage>=430);
+values.set(T.storageKey('board'),JSON.stringify({id:2000,goal:NaN,stage:'300',actions:1}));
+assert.deepEqual(T.readWidths('board'),{id:2000});
+const staticHTML=T.tableFrame('board','');
+values.set(T.storageKey('board'),JSON.stringify({id:2200}));
+assert.equal(T.tableFrame('board',''),staticHTML);
+assert.doesNotMatch(staticHTML,/\s(?:width|aria-valuenow|aria-valuemax)=/);
+function drawSizing(def,area,id='') {
+ dom.root.innerHTML=T.tableFrame(def,id);
+ dom.root.querySelector('.table-scroll').clientWidth=area;watcher();return dom.root.querySelector('table');
+}
+const actual=table=>Object.fromEntries([...table.querySelectorAll('col')].map(col=>[col.dataset.col,Number(col.getAttribute('width'))]));
+const pointer=(type,table,key,clientX=0)=>dom.root.fire(type,{target:table.querySelector(`[data-size="${key}"]`),button:0,pointerId:7,clientX,preventDefault(){}});
+const overflowDef={...T.tables.board,name:'overflow-board',key:'overflow-board'};
+values.set(T.storageKey(overflowDef),JSON.stringify({id:100,goal:300,stage:272,actions:128}));
+let changing=drawSizing(overflowDef,1000);
+assert.deepEqual(actual(changing),{id:100,task:200,goal:300,stage:272,actions:128});
+changing.closest('.table-scroll').scrollLeft=120;
+pointer('pointerdown',changing,'stage');assert.equal(capture.pointer,7);
+pointer('pointermove',changing,'stage',10);
+const working=actual(changing);
+changing=drawSizing(overflowDef,1000);
+assert.deepEqual(actual(changing),working,'observer alone adopts the working widths');
+assert.equal(changing.getAttribute('data-sizing'),'true');assert.equal(changing.closest('.table-scroll').scrollLeft,120);
+assert.equal(pageSizing.active,true,'removing the old handle does not end capture');
+pointer('pointermove',changing,'stage',20);assert.equal(actual(changing).stage,292);
+pointer('pointerup',changing,'stage',20);assert.equal(capture.pointer,null);
+assert.equal(changing.getAttribute('data-sizing'),undefined);
+changing=drawSizing(overflowDef,1000);assert.deepEqual(actual(changing),{...working,stage:292});
+assert.deepEqual(T.readWidths(overflowDef),{id:100,goal:300,stage:292,actions:128});
+changing=drawSizing(overflowDef,1400);assert.deepEqual(actual(changing),{id:100,task:580,goal:300,stage:292,actions:128});
+changing=drawSizing(overflowDef,700);assert.deepEqual(actual(changing),{id:100,task:200,goal:300,stage:292,actions:128});
+// A second area never borrows a gesture's layout; both areas re-evaluate new user widths at commit.
+const twoAreaDef={...T.tables.accounts,name:'two-areas',key:'two-areas'};
+const drawAreas=()=>{
+ dom.root.innerHTML=T.tableFrame(twoAreaDef,'small')+T.tableFrame(twoAreaDef,'large');
+ for(const [i,box] of dom.root.querySelectorAll('.table-scroll').entries())box.clientWidth=i?1400:700;
+ watcher();return [dom.root.querySelector('#small'),dom.root.querySelector('#large')];
+};
+let [small,large]=drawAreas();const smallFit=actual(small);
+pointer('pointerdown',large,'account');pointer('pointermove',large,'account',100);
+const largeWork=actual(large);[small,large]=drawAreas();assert.deepEqual(actual(small),smallFit);assert.deepEqual(actual(large),largeWork);
+assert.equal(small.getAttribute('data-sizing'),undefined);pointer('pointerup',large,'account',100);
+assert.equal(actual(small).account,largeWork.account);assert.ok(sum(actual(small))>700);
+const overflowing=actual(small);
+pointer('pointerdown',small,'account');pointer('pointermove',small,'account',10);
+const afterGrowth=actual(small);assert.equal(afterGrowth.usage,overflowing.usage-10);
+pointer('pointermove',small,'account',0);
+assert.equal(actual(small).usage,afterGrowth.usage,'reversing an overflowing gesture consumes overflow before growing X');
+assert.equal(sum(actual(small)),sum(overflowing)-10);
+pointer('pointercancel',small,'account');assert.deepEqual(actual(small),overflowing);
+[small,large]=drawAreas();assert.deepEqual(actual(large),largeWork);
+const sequenceDef={...T.tables.accounts,name:'sequence',key:'sequence'};
+let sequence=drawSizing(sequenceDef,1400);pointer('pointerdown',sequence,'usage');pointer('pointermove',sequence,'usage',100);pointer('pointerup',sequence,'usage',100);
+sequence=drawSizing(sequenceDef,1400);pointer('pointerdown',sequence,'account');pointer('pointermove',sequence,'account',100);pointer('pointerup',sequence,'account',100);
+assert.deepEqual(actual(sequence),{account:340,usage:746,detail:164,accountActions:150});
+sequence=drawSizing(sequenceDef,1400);assert.deepEqual(actual(sequence),{account:340,usage:746,detail:164,accountActions:150});
+const roleDef={...T.tables.roles,name:'role-widths',key:'role-widths'};
+let role=drawSizing(roleDef,1800),provider=actual(role).provider;
+pointer('pointerdown',role,'provider');pointer('pointermove',role,'provider',50);pointer('pointerup',role,'provider',50);
+role=drawSizing(roleDef,1800);assert.equal(actual(role).provider,provider+50);assert.equal('provider' in JSON.parse(values.get(T.storageKey(roleDef))),false);
+const doneDef={...T.tables.done,name:'done-boundary',key:'done-boundary'};
+let historyTable=drawSizing(doneDef,1600),historyBefore=actual(historyTable);
+resizeRight(historyTable,'goal');assert.equal(actual(historyTable).id,historyBefore.id);assert.equal(actual(historyTable).task,historyBefore.task-10);
+const hugeDef={...T.tables.board,name:'huge',key:'huge'};
+let huge=drawSizing(hugeDef,1400);
+pointer('pointerdown',huge,'id');pointer('pointermove',huge,'id',2200);pointer('pointerup',huge,'id',2200);
+assert.ok(T.readWidths(hugeDef).id>2000);huge=drawSizing(hugeDef,1400);assert.equal(actual(huge).id,T.readWidths(hugeDef).id);
+const hugeStart=actual(huge),hugeSaved=values.get(T.storageKey(hugeDef));
+pointer('pointerdown',huge,'id');pointer('pointermove',huge,'id',-10);assert.equal(actual(huge).task,hugeStart.task);assert.equal(sum(actual(huge)),sum(hugeStart)-10);
+pointer('pointercancel',huge,'id');assert.deepEqual(actual(huge),hugeStart);assert.equal(values.get(T.storageKey(hugeDef)),hugeSaved);
+const endDef={...T.tables.accounts,name:'end-range',key:'end-range'};
+let endTable=drawSizing(endDef,1400);const endHandle=endTable.querySelector('[data-size="account"]');
+const endKey=key=>{dom.root.fire('keydown',{target:endHandle,key,preventDefault(){}});dom.root.fire('keyup',{target:endHandle,key,preventDefault(){}});};
+assert.equal(Number(endHandle.getAttribute('aria-valuemax')),556);
+endKey('End');assert.deepEqual(actual(endTable),{account:556,usage:430,detail:264,accountActions:150});
+endKey('ArrowRight');assert.equal(sum(actual(endTable)),1410);assert.equal(actual(endTable).usage,430);assert.equal(endHandle.getAttribute('aria-valuemax'),'566');
+endKey('ArrowLeft');assert.equal(sum(actual(endTable)),1400);assert.equal(actual(endTable).usage,430);
+endKey('ArrowLeft');assert.equal(sum(actual(endTable)),1400);assert.equal(actual(endTable).usage,440);
+huge=drawSizing(hugeDef,1400);
+const idHandle=huge.querySelector('[data-size="id"]');dom.root.fire('keydown',{target:idHandle,key:'Home',preventDefault(){}});assert.equal(actual(huge).id,64);
+dom.root.fire('keydown',{target:idHandle,key:'ArrowLeft',preventDefault(){}});assert.equal(actual(huge).id,64);
+dom.root.fire('keydown',{target:idHandle,key:'Escape',preventDefault(){}});assert.deepEqual(actual(huge),hugeStart);
+// Identity, not document position or headings, determines the next scroll owner.
+function drawScroll(ids) {
+ dom.root.innerHTML=ids.map(id=>T.tableFrame(mdFirst,id)).join('');for(const box of dom.root.querySelectorAll('.table-scroll'))box.clientWidth=100;
+ watcher();return dom.root.querySelectorAll('.table-scroll');
+}
+let scrollBoxes=drawScroll(['a-table','b-table']);scrollBoxes[0].scrollLeft=120;scrollBoxes[1].scrollLeft=0;
+scrollBoxes=drawScroll(['c-table-0','a-table','b-table']);assert.deepEqual(scrollBoxes.map(box=>box.scrollLeft),[0,120,0]);
+scrollBoxes=drawScroll(['','']);scrollBoxes[0].scrollLeft=120;
+scrollBoxes=drawScroll(['','']);assert.deepEqual(scrollBoxes.map(box=>box.scrollLeft),[0,0]);
+// The board views share the authoritative storage read, not a cached fitted layout.
+values.set(T.storageKey('board'),JSON.stringify({id:100,goal:240,stage:240,actions:128}));
+let shared=drawSizing('board',1400);resizeRight(shared,'id');
+shared=drawSizing('goals',1400);resizeRight(shared,'id');const sharedID=actual(shared).id;
+shared=drawSizing('board',1400);assert.equal(actual(shared).id,sharedID);
+console.log('PASS sizing inputs: head floors, proportional spare, user widths, redraw during capture, all-column commits, area isolation, shared storage and identity scroll transfer');
+const measuredHead=drawFit(100,{a:500,b:70},{a:2000,b:60,room:60},{...fitDef,name:'measured-head'});
+assert.equal(fitWidth(measuredHead,'a'),2000,'DOM header measurement has no ceiling');
+assert.ok(fitWidth(measuredHead,'b')>=64);assert.equal(fitWidth(measuredHead,'room'),100);
 function drawAccounts() {
  draw(T.tableFrame('accounts','', '<tr><td data-col="account">Account</td><td data-col="usage">0%</td><td data-col="detail">Ready</td><td data-col="accountActions">Edit</td></tr>'));
  return new WeakRef(dom.root.querySelector('table'));
@@ -384,7 +499,7 @@ dom.root.innerHTML='';watcher();
 assert.deepEqual(resizeObserver.nodes,[],'the last removed scroll area is still observed');
 console.log('PASS dynamic configurations: simultaneous a/b and a/c keep their definitions, pairs, sort and page widths; Markdown headings distinguish repeated indices');
 console.log('PASS table lifetime: replaced account subtrees are collectible and only connected scroll areas remain observed');
-console.log('PASS table frame boundaries: each board and account boundary trades width with the column on its right by key and pointer in both directions, other columns and the total stay, the remaining-area column is not stored, a pair at its minimum stops the boundary, and a narrow area keeps minimums without overwriting stored widths; pointer/Esc cancellation restores scaled widths, Home/End obey pair minima and saved caps');
+console.log('PASS table frame boundaries: rightward room absorption, overflow past X floor, minimum A, uncapped stored widths, pointer/Esc cancellation, Home/End and ARIA');
 console.log('PASS nextOrder: default → first direction → opposite → default for every column, done attempt/completed start descending, another column restarts at its first direction, and the default state marks the default column');
 console.log('PASS DOM order: numeric and text data-sort-value, drawn order for equal values, a colspan row keeps its place, the remembered order returns on a redraw, a cell-only change waits for applyOrder, resetOrders shows the drawn order, redraw restores aria-sort/chevron, and invalid or detached inputs do nothing');
 console.log('PASS page memory and handle click: page widths survive a redraw without localStorage, and a click after a handle pointerup does not sort');

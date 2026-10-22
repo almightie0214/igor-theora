@@ -24,7 +24,6 @@ async function doneScreen(serial) {
  const data=await get('/api/project-done?'+query);
  if (serial!==state.serial) return;
  state.projects=data.projects;state.browse=data;browseHeader(data);syncPolling();doneTools();
- if(tableSizing.active){state.tablePending=true;return;}
  if(state.doneReveal){state.doneOpen.add((state.source||currentProject())+'/'+routeTask.split('/')[0]);state.doneReveal=false;}
  paintDone();await routeDetail();
 }
@@ -48,9 +47,8 @@ async function settingsScreen(serial,redraw) {
   return;
  }
  if (!state.settings || state.settingsDirty || state.loginPending) {
-  // Never replace the rows under a drag or a column gesture; their end re-reads the file.
+  // A row drag keeps its rows until its end re-reads the file.
   if(state.settingsBusy || state.dragging)return;
-  if(tableSizing.active){state.settingsDirty=true;state.tablePending=true;return;}
   if(state.saveBusy || state.saveQueue.size)return;
   state.settingsBusy=true;
   const settingsSerial=state.settingsSerial;
@@ -58,7 +56,6 @@ async function settingsScreen(serial,redraw) {
    const data=await get('/api/settings?profiles=1');
    if(settingsSerial!==state.settingsSerial)return;
    if(state.dragging){state.settingsDirty=true;return;}
-   if(tableSizing.active){state.settingsDirty=true;state.tablePending=true;return;}
    if(state.loginPending && loginDone(data)){state.loginPending=null;closeToast('login');}
    data.savedModels=data.models;
    applySettingsDrafts(data);
@@ -71,7 +68,7 @@ async function settingsScreen(serial,redraw) {
    if(settingsSerial!==state.settingsSerial || (state.loginPending && serial!==state.serial))refresh();
   }
  } else if(redraw) {
-  if(tableSizing.active)state.tablePending=true;else paintSettings(state.settings);
+  paintSettings(state.settings);
  }
 }
 

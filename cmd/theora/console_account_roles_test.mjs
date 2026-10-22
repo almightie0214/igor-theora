@@ -541,6 +541,7 @@ assert.match(first().querySelector('output').textContent,/high · 지원 목록�
 const oneLevel=first().querySelector('[name="effort"]');assert.equal(oneLevel.max,0);assert.equal(oneLevel.disabled,false);
 oneLevel.value='0';oneLevel.oninput();oneLevel.onchange();await save();
 assert.equal(sent().at(-1).body.entries[0].effort,'low','a one-item list could not replace the stored value');
+run('T.resetOrders(document)');
 run(`settingsServer.roles_inherited={};settingsServer.roles.implementer=[target('codex','sol'),target('codex','extra')];settingsServer.roles.maestro=[target('codex','sol')];
  state.roleArrays.clear();state.roleEdited.clear();`);
 await run('refresh(true)');clearSent();

@@ -4,7 +4,6 @@ export const columns = {
  commit:{label:'Commit',width:140,min:96}, completed:{label:'완료',width:115,min:90}, actions:{label:'동작',width:128,min:128},
  account:{label:'계정',width:240,min:160}, usage:{label:'사용량',min:430}, detail:{label:'상세',width:264,min:140}, accountActions:{label:'동작',width:150,min:150}
 };
-export const maxWidth=1600;
 export const tables = {
  board:{name:'board',key:'board',label:'Task',class:'task-table',cols:['id','task','goal','stage','actions'],room:'task',saved:['id','goal','stage','status','actions'],sorts:{id:'asc',task:'asc',goal:'asc'},filters:['goal'],defaultSort:'id'},
  goals:{name:'goals',key:'board',label:'Task',class:'task-table goal-board',cols:['id','task','status','actions'],room:'task',saved:['id','goal','stage','status','actions'],sorts:{id:'asc',task:'asc',status:'asc'},filters:['status'],defaultSort:'id'},
@@ -39,7 +38,7 @@ export const tables = {
  'theme-sample':{name:'theme-sample',key:'theme-sample',label:'테마 샘플',class:'text-table',dom:true,cols:['task','status'],room:'task',saved:['status'],sorts:{task:'asc',status:'asc'},
   columns:{task:{label:'작업',min:160,width:160},status:{label:'상태',min:96,width:96}}}
 };
-const arrows=new Map(),defs=new Map(),pageValues=new Map(),orders=new Map(),drawn=new WeakMap(),measureds=new WeakMap();
+const arrows=new Map(),defs=new Map(),pageValues=new Map(),orders=new Map(),userWidths=new Map(),measureds=new Map();
 const fitMax=320;
 const pageStorage={getItem:key=>pageValues.get(key)??null,setItem:(key,value)=>pageValues.set(key,String(value))};
 // A bare name must still find a configuration-keyed table, or a Markdown head click falls through to the server sorts and rewrites the address.
@@ -59,31 +58,30 @@ export function readWidths(table,storage) {
   if(!data || typeof data!=='object' || Array.isArray(data))return result;
   for(const key of def.saved) {
    const value=data[key], column=columnOf(def,key);
-   if(column && typeof value==='number' && Number.isFinite(value) && value>=column.min && value<=maxWidth)result[key]=value;
+   if(column && typeof value==='number' && Number.isFinite(value) && value>=column.min)result[key]=value;
   }
   return result;
  }catch{return {};}
 }
-function resizeRange(def,values,key) {
- const pair=def.cols[def.cols.indexOf(key)+1], span=values[key]+values[pair];
- const low=Math.max(columnOf(def,key).min, def.saved.includes(pair) ? span-maxWidth : -Infinity);
- const high=Math.min(def.saved.includes(key) ? maxWidth : Infinity, span-columnOf(def,pair).min);
- return {low, high:Math.max(low,high)};
+const sumWidths=values=>Object.values(values).reduce((n,value)=>n+value,0);
+const pairOf=(def,key)=>def.cols.indexOf(def.room)>def.cols.indexOf(key)?def.room:def.cols[def.cols.indexOf(key)+1];
+const floorOf=(def,key,heads={})=>Math.max(columnOf(def,key).min,heads[key]||0);
+function resizeRange(def,values,key,area=sumWidths(values)) {
+ const pair=pairOf(def,key), heads=measureds.get(tableKey(def))?.heads;
+ const floor=Math.min(values[pair],floorOf(def,pair,heads)), low=columnOf(def,key).min;
+ const end=Math.max(low,values[key]+values[pair]-floor-Math.max(0,sumWidths(values)-area));
+ return {low,end,high:Math.max(values[key],end),floor};
 }
-function startWidth(column,measured) {
- return Number.isFinite(measured) && measured>0 ? Math.min(fitMax,Math.max(column.min,measured)) : column.width??column.min;
-}
-export function fitWidths(table,area,saved={},content={}) {
- const def=tableDef(table), room=def.room, roomMin=columnOf(def,room).min;
- const ids=def.cols.filter(key=>key!==room);
- const space=Math.max(ids.reduce((n,key)=>n+columnOf(def,key).min,0),area-roomMin);
- const desired=Object.fromEntries(ids.map(key=>[key,saved[key]??startWidth(columnOf(def,key),content[key])]));
- const sum=scale=>ids.reduce((n,key)=>n+Math.max(columnOf(def,key).min,desired[key]*scale),0);
- let low=0,high=1;
- if(sum(1)>space)for(let n=0;n<40;n++){const mid=(low+high)/2;if(sum(mid)>space)high=mid;else low=mid;}
- else low=1;
- const values=Object.fromEntries(ids.map(key=>[key,Math.max(columnOf(def,key).min,desired[key]*low)]));
- values[room]=Math.max(roomMin,area-Object.values(values).reduce((n,v)=>n+v,0));
+const savedOf=def=>({...userWidths.get(storageKey(def)),...readWidths(def)});
+export function fitWidths(table,area,saved={},content={},heads={}) {
+ const def=tableDef(table), room=def.room, ids=def.cols.filter(key=>key!==room);
+ const floor=key=>floorOf(def,key,heads);
+ const values=Object.fromEntries(ids.map(key=>[key,saved[key]??Math.max(floor(key),Number.isFinite(content[key])&&content[key]>0?Math.min(fitMax,Math.ceil(content[key])):columnOf(def,key).width??floor(key))]));
+ const roomMin=Math.max(floor(room),saved[room]||0);
+ const spare=ids.filter(key=>saved[key]===undefined).reduce((n,key)=>n+values[key]-floor(key),0);
+ const deficit=Math.max(0,sumWidths(values)+roomMin-area), fraction=spare?Math.min(1,deficit/spare):0;
+ for(const key of ids)if(saved[key]===undefined)values[key]-=(values[key]-floor(key))*fraction;
+ values[room]=Math.max(roomMin,area-sumWidths(values));
  return values;
 }
 function sortMark(def,order,key) {
@@ -91,26 +89,25 @@ function sortMark(def,order,key) {
  if(order?.sort)return 'none';
  return def.defaultSort===key?(firstDir(def,key)==='desc'?'descending':'ascending'):'none';
 }
-function sizeHandle(key,def,value) {
+function sizeHandle(key,def) {
  if(def.cols.indexOf(key)===def.cols.length-1)return '';
  const column=columnOf(def,key);
- return `<span class="column-size" data-size="${key}" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${column.label} 열 너비" aria-valuemin="${column.min}" aria-valuemax="${maxWidth}" aria-valuenow="${value}" title="드래그 또는 왼쪽/오른쪽 키 (Shift: 50px), Home/End. Esc: 취소"></span>`;
+ return `<span class="column-size" data-size="${key}" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${column.label} 열 너비" aria-valuemin="${column.min}" title="드래그 또는 왼쪽/오른쪽 키 (Shift: 50px), Home/End. Esc: 취소"></span>`;
 }
-function columnHead(key,def,saved,order) {
+function columnHead(key,def,order) {
  const sortable=!!def.sorts?.[key], mark=sortMark(def,order,key), count=order?.filters?.[key]?.size||0;
  const column=columnOf(def,key);
  const text=`<span class="column-label">${headOf(column)}</span>`;
  const label=sortable?`<button class="column-sort" data-sort="${key}" title="${column.label}">${text}${mark==='none'?'':`<span class="chevron ${mark==='ascending'?'up':''}">${order.arrow||''}</span>`}</button>`:text;
  const filter=def.filters?.includes(key)?`<button class="icon-btn column-filter" data-column-filter="${key}" aria-label="${column.label} 필터${count?` · ${count}개 선택`:''}" aria-haspopup="listbox" aria-expanded="false" aria-pressed="${!!count}">${order?.filterIcon||''}</button>`:'';
- return `<th scope="col" data-col="${key}"${sortable?` aria-sort="${mark}"`:''}>${label}${filter}${sizeHandle(key,def,saved[key]??column.width??column.min)}</th>`;
+ return `<th scope="col" data-col="${key}"${sortable?` aria-sort="${mark}"`:''}>${label}${filter}${sizeHandle(key,def)}</th>`;
 }
 export function tableCols(table) {
- const def=tableDef(table), saved=readWidths(def);
- return `<colgroup>${def.cols.map(key=>`<col data-col="${key}"${key===def.room?'':` width="${saved[key]??columnOf(def,key).width??columnOf(def,key).min}"`}>`).join('')}</colgroup>`;
+ return '<colgroup>'+tableDef(table).cols.map(key=>`<col data-col="${key}">`).join('')+'</colgroup>';
 }
 export function tableHead(table,order={}) {
- const def=tableDef(table), saved=readWidths(def);
- return '<tr>'+def.cols.map(key=>columnHead(key,def,saved,order)).join('')+'</tr>';
+ const def=tableDef(table);
+ return '<tr>'+def.cols.map(key=>columnHead(key,def,order)).join('')+'</tr>';
 }
 export function columnMenu(label,searchable) {
  return (searchable?`<input class="menu-search" role="combobox" aria-label="${label} 필터 값 찾기" aria-autocomplete="list" aria-expanded="true" aria-controls="column-options">`:'')+`<div id="column-options" role="listbox" aria-label="${label} 필터 값" aria-multiselectable="true"${searchable?'':' tabindex="0"'}></div><div class="menu-actions"><button type="button" class="menu-item" data-column-clear>지우기</button></div>`;
@@ -201,14 +198,14 @@ export function applyOrder(table) {
  sortRows(table,def,orderOf(def));
  drawHead(table,def,orderOf(def));
 }
-function applyWidths(table,values) {
+function applyWidths(table,values,area) {
  const def=definitionOf(table);
  if(!def)return;
  for(const key of def.cols) {
   table.querySelector(`col[data-col="${key}"]`)?.setAttribute('width',values[key]);
   const handle=table.querySelector(`[data-size="${key}"]`);
   if(handle){
-   const range=resizeRange(def,values,key);
+   const range=resizeRange(def,values,key,area);
    handle.setAttribute('aria-valuenow',Math.round(values[key]));
    handle.setAttribute('aria-valuemin',Math.round(range.low));
    handle.setAttribute('aria-valuemax',Math.round(range.high));
@@ -230,92 +227,100 @@ function drawHead(table,def,order,focus=null) {
 const areaOf=table=>{const box=table.closest?.('.table-scroll');return Number(box?.clientWidth)||0;};
 function measureContent(table) {
  const cols=[...(table.querySelectorAll?.('col')??[])], heads=[...(table.querySelector?.('thead')?.querySelectorAll('th[data-col]')??[])];
- if(!heads.length)return {};
- const style=table.style??{}, kept=cols.map(col=>col.getAttribute('width'));
- const start={tableLayout:style.tableLayout,width:style.width,minWidth:style.minWidth};
- style.tableLayout='auto';style.width='max-content';style.minWidth='0';
+ const kept=[],marks=[],content={},headWidths={};
+ const style=(node,key,value)=>{if(!node.style)return;kept.push([node,key,node.style[key]??'']);node.style[key]=value;};
+ style(table,'tableLayout','auto');style(table,'width','max-content');style(table,'minWidth','0');
+ const widths=cols.map(col=>col.getAttribute('width'));
  for(const col of cols)col.removeAttribute('width');
- const content={};
- for(const head of heads){const width=Number(head.getBoundingClientRect?.()?.width);if(width>0)content[head.dataset.col]=Math.round(width);}
- style.tableLayout=start.tableLayout??'';style.width=start.width??'';style.minWidth=start.minWidth??'';
- for(const [at,col] of cols.entries())if(kept[at]!=null)col.setAttribute('width',kept[at]);
- return content;
+ for(const head of heads) {
+  style(head,'whiteSpace','nowrap');
+  for(const label of head.querySelectorAll('.column-label'))style(label,'width','max-content');
+  const button=head.querySelector('.column-sort');
+  if(button){
+   style(button,'maxWidth','none');
+   let mark=button.querySelector('.chevron');
+   if(!mark){mark=documentOf(table).createElement('span');mark.className='chevron';button.append(mark);marks.push(mark);}
+   style(mark,'width','16px');
+  }
+ }
+ for(const head of heads){const width=Number(head.getBoundingClientRect?.()?.width);if(width>0)content[head.dataset.col]=Math.ceil(width);}
+ for(const body of table.querySelectorAll?.('tbody, tfoot')??[])style(body,'display','none');
+ for(const head of heads){const width=Number(head.getBoundingClientRect?.()?.width);if(width>0)headWidths[head.dataset.col]=Math.ceil(width);}
+ for(const mark of marks)mark.remove();
+ for(const [node,key,value] of kept.reverse())node.style[key]=value;
+ for(const [at,col] of cols.entries())if(widths[at]!=null)col.setAttribute('width',widths[at]);
+ return {content,heads:headWidths};
 }
+const identityOf=table=>table.id||table.getAttribute?.('id')||(table.dataset.table==='markdown'?'':tableKey(definitionOf(table)));
 export function bindSizing(root,onEnd) {
  let active=null,suppress=false;
  const seen=new WeakSet(),watched=new Set(),view=root.defaultView??globalThis;
+ const capture=root.documentElement??documentOf(root)?.documentElement??root;
+ const matches=(table)=>active&&tableKey(definitionOf(table))===active.config&&areaOf(table)===active.area;
+ function widthsOf(table) {
+  const def=definitionOf(table), config=tableKey(def);
+  let measured=measureds.get(config);
+  if(!measured){measured=measureContent(table);measureds.set(config,measured);}
+  return matches(table)?active.values:fitWidths(def,areaOf(table),savedOf(def),measured.content,measured.heads);
+ }
  function fit(table) {
-  const def=definitionOf(table), width=areaOf(table);
-  if(!def || !(width>0))return;
-  let content=measureds.get(table);
-  if(!content){content=measureContent(table);measureds.set(table,content);}
-  const values=fitWidths(def,width,readWidths(def),content);
-  drawn.set(table,{area:width,values});applyWidths(table,values);
+  if(!definitionOf(table) || !(areaOf(table)>0))return;
+  applyWidths(table,widthsOf(table),areaOf(table));
+  if(matches(table))table.setAttribute('data-sizing','true');else table.removeAttribute('data-sizing');
  }
- function layout() {
-  if(active)return;
-  for(const table of root.querySelectorAll('[data-table]'))if(drawn.get(table)?.area!==areaOf(table))fit(table);
- }
+ function layout() {for(const table of root.querySelectorAll('[data-table]'))fit(table);}
  const Resize=view.ResizeObserver??globalThis.ResizeObserver;
  const resize=Resize?new Resize(()=>layout()):null;
  const content=root.querySelector?.('#content-wrap');
  if(content&&resize)resize.observe(content);
  function adopt() {
-  const boxes=new Set();
-  for(const table of root.querySelectorAll('[data-table]')) {
-   if(!definitionOf(table))continue;
-   const box=table.closest?.('.table-scroll');
-   if(box)boxes.add(box);
-   if(active || seen.has(table))continue;
-   seen.add(table);
-   applyOrder(table);fit(table);
+  const tables=[...root.querySelectorAll('[data-table]')].filter(table=>definitionOf(table)),boxes=new Set(tables.map(table=>table.closest?.('.table-scroll')).filter(Boolean));
+  const scrolls=new Map();
+  for(const box of watched)if(!boxes.has(box)){
+   const table=box.querySelector?.('[data-table]'),id=table&&identityOf(table);
+   if(id)scrolls.set(id,box.scrollLeft);
+   resize?.unobserve(box);watched.delete(box);
   }
-  if(!resize)return;
-  for(const box of watched)if(!boxes.has(box)){resize.unobserve(box);watched.delete(box);}
-  for(const box of boxes)if(!watched.has(box)){watched.add(box);resize.observe(box);}
+  for(const table of tables){
+   if(seen.has(table))continue;
+   seen.add(table);applyOrder(table);fit(table);
+   const box=table.closest?.('.table-scroll'),id=identityOf(table);
+   if(box&&id&&scrolls.has(id))box.scrollLeft=scrolls.get(id);
+  }
+  for(const box of boxes)if(!watched.has(box)){watched.add(box);resize?.observe(box);}
  }
  const Watch=view.MutationObserver??globalThis.MutationObserver;
  if(Watch&&root.querySelectorAll)new Watch(adopt).observe(root.body??root,{subtree:true,childList:true});
  const handle=event=>event.target.closest?.('.column-size');
- const pairOf=(def,key)=>def.cols[def.cols.indexOf(key)+1];
- const savedOf=(def,key)=>[key,pairOf(def,key)].filter(pair=>pair&&def.saved.includes(pair));
  function begin(el,pointer=null,x=0) {
-  const table=el.closest('[data-table]'), def=definitionOf(table), key=el.dataset.size;
-  const saved=readWidths(def), values=drawn.get(table)?.values??fitWidths(def,areaOf(table),saved,measureds.get(table));
-  const start=el.closest('th').getBoundingClientRect().width, pair=pairOf(def,key);
-  const current={...values,[key]:start};
-  const range=resizeRange(def,current,key), span=current[key]+current[pair];
-  active={el,table,def,key,saved,values,start,pair,span,range,x,pointer,area:areaOf(table),value:start,changed:false};
-  table.setAttribute('data-sizing','true');el.focus({preventScroll:true});
+  const table=el.closest('[data-table]'),def=definitionOf(table),key=el.dataset.size,values={...widthsOf(table)},area=areaOf(table);
+  active={def,config:tableKey(def),area,values,start:values[key],key,pair:pairOf(def,key),x,pointer,changed:false};
+  el.focus({preventScroll:true});layout();
  }
- const sized=(a,value)=>({...a.values,[a.key]:value,[a.pair]:a.span-value});
  function change(value) {
-  active.value=Math.max(active.range.low,Math.min(active.range.high,Math.round(value)));
-  active.changed=true;
-  applyWidths(active.table,sized(active,active.value));
+  const a=active,range=resizeRange(a.def,a.values,a.key,a.area),next=Math.max(range.low,Math.round(value)),delta=next-a.values[a.key];
+  if(!delta)return;
+  const overflow=Math.max(0,sumWidths(a.values)-a.area);
+  const taken=delta>0?Math.min(delta,a.values[a.pair]-range.floor):-Math.max(0,-delta-overflow);
+  a.values={...a.values,[a.key]:next,[a.pair]:a.values[a.pair]-taken};a.changed=true;layout();
  }
  function finish(save) {
   if(!active)return;
   const a=active;active=null;if(a.pointer!==null)suppress=true;
-  if(save && a.changed) {
-   try {
-    const stored={};
-    for(const key of savedOf(a.def,a.key))stored[key]=key===a.key?a.value:a.span-a.value;
-    (a.def.memory==='page'?pageStorage:globalThis.localStorage).setItem(storageKey(a.def),JSON.stringify({...a.saved,...stored}));
-    drawn.set(a.table,{area:a.area,values:sized(a,a.value)});
-   }catch{drawn.delete(a.table);/* Storage may be disabled; re-read defaults below. */}
+  if(save&&a.changed){
+   const stored=readWidths(a.def),extra={...userWidths.get(storageKey(a.def))};
+   for(const key of a.def.cols)(a.def.saved.includes(key)?stored:extra)[key]=a.values[key];
+   try{(a.def.memory==='page'?pageStorage:globalThis.localStorage).setItem(storageKey(a.def),JSON.stringify(stored));}catch{/* Storage can be disabled; the next calculation reads defaults. */}
+   userWidths.set(storageKey(a.def),extra);
   }
-  if(!save || !a.changed)drawn.set(a.table,{area:a.area,values:a.values});
-  if(drawn.get(a.table)?.area===areaOf(a.table))applyWidths(a.table,drawn.get(a.table).values);
   adopt();layout();
-  a.table.removeAttribute('data-sizing');
-  if(a.pointer!==null && a.el.hasPointerCapture(a.pointer))a.el.releasePointerCapture(a.pointer);
+  if(a.pointer!==null&&capture.hasPointerCapture?.(a.pointer))capture.releasePointerCapture(a.pointer);
   if(onEnd)onEnd();
  }
  root.addEventListener('pointerdown',event=>{
   const el=handle(event);if(!el || event.button!==0 || active)return;
   event.preventDefault();suppress=false;begin(el,event.pointerId,event.clientX);
-  try{el.setPointerCapture(event.pointerId);}catch(error){console.warn('Column pointer capture unavailable:',error.name,error.message);}
+  try{capture.setPointerCapture?.(event.pointerId);}catch(error){console.warn('Column pointer capture unavailable:',error.name,error.message);}
  });
  root.addEventListener('pointermove',event=>{
   if(!active || active.pointer!==event.pointerId)return;
@@ -326,7 +331,7 @@ export function bindSizing(root,onEnd) {
   event.preventDefault();suppress=true;finish(true);
  });
  for(const type of ['pointercancel','lostpointercapture'])root.addEventListener(type,event=>{
-  if(active?.pointer===event.pointerId){suppress=true;finish(false);}
+  if(active?.pointer===event.pointerId&& (type!=='lostpointercapture'||event.target===capture)){suppress=true;finish(false);}
  });
  root.addEventListener('pointerdown',event=>{if(!handle(event))suppress=false;},true);
  root.addEventListener('click',event=>{
@@ -350,11 +355,12 @@ export function bindSizing(root,onEnd) {
   if(key==='Enter'){finish(true);return;}
   if(!active)begin(el);
   const step=event.shiftKey?50:10;
-  change(key==='Home'?active.range.low:key==='End'?active.range.high:active.value+(key==='ArrowLeft'?-step:step));
+  const range=resizeRange(active.def,active.values,active.key,active.area);
+   change(key==='Home'?range.low:key==='End'?range.end:active.values[active.key]+(key==='ArrowLeft'?-step:step));
  });
  root.addEventListener('keyup',event=>{
   if(active?.pointer===null && ['ArrowLeft','ArrowRight','Home','End'].includes(event.key))finish(true);
  });
- root.addEventListener('focusout',event=>{if(active?.pointer===null && event.target===active.el)finish(true);});
+ root.addEventListener('focusout',event=>{if(active?.pointer===null && event.target.dataset?.size===active.key)finish(true);});
  return {layout,get active(){return active!==null;},cancel(){finish(false);}};
 }

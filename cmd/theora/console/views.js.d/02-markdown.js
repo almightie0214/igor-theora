@@ -1,6 +1,13 @@
-export function md(text) {
- const escaped = esc(text);
- return mdBlocks(escaped.replace(/\r\n?/g,'\n').split('\n'));
+export function md(text,scope='') {
+ const raw=String(text??'').replace(/\r\n?/g,'\n').split('\n');
+ const parts=mdBlocks(raw.map(esc),raw), counts=new Map();
+ for(const part of parts)if(typeof part!=='string')counts.set(part.raw,(counts.get(part.raw)||0)+1);
+ return parts.map(part=>typeof part==='string'?part:mdTable(part.head,part.rows,scope && counts.get(part.raw)===1?scope+'-'+mdHash(part.raw):'')).join('');
+}
+function mdHash(text) {
+ let hash=2166136261;
+ for(let i=0;i<text.length;i++)hash=Math.imul(hash^text.charCodeAt(i),16777619);
+ return (hash>>>0).toString(16);
 }
 function mdInline(text) {
  return text.replace(/`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)]+)\)/g, (match,code,bold,label,url)=>{
@@ -38,14 +45,14 @@ function mdVisual(code) {
  return `<iframe class="md-visual" sandbox="allow-scripts" src="/visual#${encodeURIComponent(head+raw)}" title="그림"></iframe>`;
 }
 const mdCells = line => line.trim().replace(/^\||(?<!\\)\|$/g,'').split(/(?<!\\)\|/).map(cell=>cell.trim().replace(/\\\|/g,'|'));
-function mdTable(head,rows) {
+function mdTable(head,rows,id) {
  const cols=head.map((_,n)=>String(n));
  const columns=Object.fromEntries(head.map((cell,n)=>[String(n),{label:cell,head:mdInline(cell),min:64,width:64}]));
  const def={name:'markdown',label:'Markdown',class:'markdown-table',dom:true,memory:'page',cols,room:cols.at(-1),saved:cols.slice(0,-1),columns,sorts:Object.fromEntries(cols.map(key=>[key,'asc']))};
- return tableFrame(def,'',rows,{arrow:icons.down});
+ return tableFrame(def,id,rows,{arrow:icons.down});
 }
-function mdBlocks(lines) {
- let html='', i=0;
+function mdBlocks(lines,raw) {
+ const parts=[];let i=0;
  while(i<lines.length) {
   const line=lines[i];
   if(!line.trim()){i++;continue;}
@@ -53,26 +60,26 @@ function mdBlocks(lines) {
    const code=[];i++;
    while(i<lines.length && !/^```\s*$/.test(lines[i]))code.push(lines[i++]);
    const body=code.join('\n');
-   html+=/^```(?:svg|html)$/.test(line)?mdVisual(body):`<pre><code>${body}</code></pre>`;if(i<lines.length)i++;continue;
+   parts.push(/^```(?:svg|html)$/.test(line)?mdVisual(body):`<pre><code>${body}</code></pre>`);if(i<lines.length)i++;continue;
   }
   const heading=/^(#{1,4}) +(.*)$/.exec(line);
-  if(heading){html+=`<h${heading[1].length}>${mdInline(heading[2])}</h${heading[1].length}>`;i++;continue;}
+  if(heading){parts.push(`<h${heading[1].length}>${mdInline(heading[2])}</h${heading[1].length}>`);i++;continue;}
   if(/^&gt; ?/.test(line)) {
-   const quote=[];while(i<lines.length && /^&gt; ?/.test(lines[i]))quote.push(lines[i++].replace(/^&gt; ?/,''));
-   html+=`<blockquote>${mdBlocks(quote)}</blockquote>`;continue;
+   const quote=[],source=[];while(i<lines.length && /^&gt; ?/.test(lines[i])){source.push(raw[i].replace(/^> ?/,''));quote.push(lines[i++].replace(/^&gt; ?/,''));}
+   parts.push('<blockquote>',...mdBlocks(quote,source),'</blockquote>');continue;
   }
   if(line.includes('|') && i+1<lines.length && mdCells(lines[i+1]).every(cell=>/^:?-{3,}:?$/.test(cell))) {
-   const head=mdCells(line),rows=[];i+=2;
+   const start=i,head=mdCells(line),rows=[];i+=2;
    while(i<lines.length && lines[i].includes('|'))rows.push('<tr>'+mdCells(lines[i++]).map((cell,n)=>`<td data-col="${n}">${mdInline(cell)}</td>`).join('')+'</tr>');
-   html+=mdTable(head,rows.join(''));continue;
+   parts.push({head,rows:rows.join(''),raw:raw.slice(start,i).join('\n')});continue;
   }
-  if(mdItem(line)){const list=mdList(lines,i);html+=list.html;i=list.end;continue;}
+  if(mdItem(line)){const list=mdList(lines,i);parts.push(list.html);i=list.end;continue;}
   const paragraph=[line];i++;
   while(i<lines.length && lines[i].trim() && !/^(?:#{1,4} |```|&gt;)/.test(lines[i]) && !mdItem(lines[i])) {
    if(lines[i].includes('|') && lines[i+1] && mdCells(lines[i+1]).every(cell=>/^:?-{3,}:?$/.test(cell)))break;
    paragraph.push(lines[i++]);
   }
-  html+=`<p>${mdInline(paragraph.join('\n'))}</p>`;
+  parts.push(`<p>${mdInline(paragraph.join('\n'))}</p>`);
  }
- return html;
+ return parts;
 }

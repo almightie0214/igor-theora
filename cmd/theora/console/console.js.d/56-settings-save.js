@@ -115,8 +115,7 @@ async function sendSettings() {
    data.savedModels=data.models;
    state.settings=data;
    if(state.models)data.models=state.models;
-   if(screen==='settings' && tableSizing.active){state.settingsDirty=true;state.tablePending=true;}
-   else if(screen==='settings')paintSettings(data,true);
+   if(screen==='settings')paintSettings(data,true);
    toast('설정 파일이 다른 곳에서 바뀌어 다시 불러왔다','info');
   } else if(result.status===400)settingsError(kind,result.error||result.message);
   else throw new Error(result.error||result.message||String(result.status));

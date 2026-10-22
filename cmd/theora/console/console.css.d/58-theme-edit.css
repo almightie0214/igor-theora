@@ -25,8 +25,6 @@
 .theme-sample{position:sticky;top:0;align-self:start;min-width:0;background:var(--bg);color:var(--text)}
 .theme-sample .row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .text-table{table-layout:fixed}
-.text-table[data-table=design-tasks]{min-width:416px}
-.text-table[data-table=theme-sample]{min-width:256px}
 .theme-sample .table-scroll{margin:12px 0}
 .theme-sample .theme-selected{background:var(--accent-soft);outline:1px solid var(--accent-ring);outline-offset:-1px}
 .theme-sample-log{display:flex;align-items:center;gap:8px;min-height:32px;border-bottom:1px solid var(--line)}

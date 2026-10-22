@@ -1,4 +1,4 @@
-.model-table{table-layout:fixed;min-width:720px}
+.model-table{table-layout:fixed}
 .models-tools{flex-wrap:wrap;margin:8px 0}
 .models-search{flex:1;min-width:160px;max-width:280px}
 .model-table [data-col=shown]{text-align:center}

@@ -1,14 +1,11 @@
 .table-scroll{width:100%;max-width:100%;min-width:0;overflow-x:auto;touch-action:pan-x pan-y}
 .table-scroll:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
 .task-table{width:100%;table-layout:fixed}
-.task-table[data-table="board"]{min-width:652px}
-.task-table[data-table="goals"]{min-width:532px}
-.task-table[data-table="done"]{min-width:634px}
 .task-table th{height:32px}
 [data-table] th[data-col]{position:relative}
 [data-table] th:has(.column-size){padding-right:16px}
-.column-size{position:absolute;right:0;top:0;width:12px;height:100%;cursor:col-resize;touch-action:none;user-select:none}
-.column-size::after{content:"";position:absolute;right:3px;top:6px;bottom:6px;border-right:1px solid var(--line-strong)}
+.column-size{position:absolute;right:-6px;top:0;width:12px;height:100%;z-index:1;cursor:col-resize;touch-action:none;user-select:none}
+.column-size::after{content:"";position:absolute;left:50%;transform:translateX(-50%);top:6px;bottom:6px;border-right:1px solid var(--line-strong)}
 .column-size:is(:hover,:focus)::after{border-right-color:var(--accent)}
 .column-size:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
 .task-table td{overflow:hidden;white-space:nowrap}

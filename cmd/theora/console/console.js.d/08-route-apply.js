@@ -59,7 +59,7 @@ function applyRoute(firstSend=null) {
  paintCreate();
  $('project-operations').hidden=true;
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
- state.tablePending=false;tableSizing.cancel();
+ tableSizing.cancel();
  if(screen!=='compare')state.pageFocus=null;
  if(!continued && !(previous==='design' && screen==='design'))$('content').replaceChildren();$('page-detail').hidden=true;
  $('search').hidden=!picked?.search;$('project-filter').hidden=!picked?.search;

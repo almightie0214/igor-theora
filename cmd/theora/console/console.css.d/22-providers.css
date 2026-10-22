@@ -5,7 +5,6 @@
 .provider-xai{background:var(--text)}
 .dot.on{background:var(--done)}
 .provider-table{table-layout:fixed}
-.provider-table[data-table="accounts"]{min-width:880px}
 .provider-table th{height:32px}
 .provider-table td{padding:10px}
 /* Account-cell vertical padding would make the 32px group row taller. */

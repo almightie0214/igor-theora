@@ -274,11 +274,52 @@ click(table,'0');assert.deepEqual(values(table,'0'),['z','m','a'],'then descendi
 click(table,'0');assert.deepEqual(values(table,'0'),['m','z','a'],'then back to the written order');
 console.log('PASS markdown: written-order three-column frame with 2 boundaries and 3 sort buttons, inline head markup across all three states and a redraw, page-only widths/sort keyed by the head, a quoted/&/tag head naming its column and boundary as escaped text without adding elements or attributes, a visible direction chevron, a head link that keeps its click, and a one-column table that sorts');
 
+const mdA='| Name | Value |\n| --- | --- |\n| A | 1 |',mdB=mdA.replace('| A | 1 |','| B | 2 |'),mdC=mdA.replace('| A | 1 |','| C | 3 |');
+const mdAB=mdA+'\n\n'+mdB;
+draw(V.md(mdAB,'s'),'markdown');
+let mdTables=dom.root.querySelectorAll('[data-table="markdown"]');
+const mdIDs=mdTables.map(node=>node.id);
+assert.ok(mdIDs.every(Boolean),'unique Markdown tables have identities');
+assert.notEqual(mdIDs[0],mdIDs[1],'row source distinguishes tables with the same head');
+mdTables[0].closest('.table-scroll').scrollLeft=120;
+draw(V.md(mdAB,'s'),'markdown');
+mdTables=dom.root.querySelectorAll('[data-table="markdown"]');
+assert.deepEqual(mdTables.map(node=>node.id),mdIDs,'redrawing the same source keeps table identities');
+assert.deepEqual(mdTables.map(node=>node.closest('.table-scroll').scrollLeft),[120,0]);
+draw(V.md(mdC+'\n\n'+mdAB,'s'),'markdown');
+mdTables=dom.root.querySelectorAll('[data-table="markdown"]');
+assert.deepEqual(mdTables.slice(1).map(node=>node.id),mdIDs,'inserting a different table does not shift existing identities');
+assert.deepEqual(mdTables.map(node=>node.closest('.table-scroll').scrollLeft),[0,120,0],'new C starts at zero while A and B keep their own scroll');
+draw(V.md(mdA.replace('| A | 1 |','| A changed | 1 |')+'\n\n'+mdB,'s'),'markdown');
+mdTables=dom.root.querySelectorAll('[data-table="markdown"]');
+assert.notEqual(mdTables[0].id,mdIDs[0],'changing a row gives the table a new identity');
+assert.deepEqual(mdTables.map(node=>node.closest('.table-scroll').scrollLeft),[0,0],'a changed table does not inherit old scroll');
+draw(V.md(mdA,'s'),'markdown').closest('.table-scroll').scrollLeft=120;
+for(let repeat=0;repeat<2;repeat++) {
+ draw(V.md(mdA+'\n\n'+mdA,'s'),'markdown');
+ mdTables=dom.root.querySelectorAll('[data-table="markdown"]');
+ assert.ok(mdTables.every(node=>!node.id),'identical table sources have no identity, including a formerly unique table');
+ assert.deepEqual(mdTables.map(node=>node.closest('.table-scroll').scrollLeft),[0,0],'ambiguous tables start at zero after replacement');
+ mdTables[0].closest('.table-scroll').scrollLeft=120;
+}
+draw(V.md(mdA,'a')+V.md(mdA,'b'),'markdown');
+mdTables=dom.root.querySelectorAll('[data-table="markdown"]');
+assert.notEqual(mdTables[0].id,mdTables[1].id,'different text owners have separate scopes');
+mdTables[0].closest('.table-scroll').scrollLeft=120;
+draw(V.md(mdA,'c')+V.md(mdA,'a')+V.md(mdA,'b'),'markdown');
+assert.deepEqual(dom.root.querySelectorAll('[data-table="markdown"]').map(node=>node.closest('.table-scroll').scrollLeft),[0,120,0],'same source in separate scopes keeps independent scroll');
+const overviewMD=V.goalOverview({id:'g',project:'p',status:'done',tasks:[],summary:mdA,design:mdA},'');
+draw(overviewMD+V.taskOverviewData({...task,project:'p',spec:mdA}),'markdown');
+const overviewIDs=dom.root.querySelectorAll('[data-table="markdown"]').map(node=>node.id);
+assert.ok(overviewIDs.every(Boolean),'Goal summary, Goal spec and Task spec supply Markdown scopes');
+assert.equal(new Set(overviewIDs).size,3,'summary and spec callers do not share identities');
+console.log('PASS Markdown identity: scoped raw-table hashes keep A/B scroll across inserted C, changed source resets scroll, duplicate sources have no identity and reset, and Goal/Task callers scope their text');
+
 const graphURL='data:text/javascript;base64,'+Buffer.from(await readFile(new URL('./console/graph.js',import.meta.url),'utf8')).toString('base64');
 const viewsURL='data:text/javascript;base64,'+Buffer.from((await readFile(new URL('./console/views.js',import.meta.url),'utf8')).replace("'./graph.js'",JSON.stringify(graphURL)).replace("'./table.js'",JSON.stringify('data:text/javascript;base64,'+Buffer.from(source).toString('base64')))).toString('base64');
 const loadView=async(name,extra)=>import('data:text/javascript;base64,'+Buffer.from((await readFile(new URL('./console/'+name,import.meta.url),'utf8')).replace("'/static/views.js'",JSON.stringify(viewsURL))+extra).toString('base64'));
-const design=await loadView('design.js','\nexport {draftPanel};');
-const current={revision:1,ready:false,body:{design:'설계 본문',tasks:[{id:'t2',title:'둘째',deps:['t1'],touches:['b.go']},{id:'t1',title:'첫째',deps:[],touches:['a.go']}]}};
+const design=await loadView('design.js','\nexport {draftPanel,thread};');
+const current={id:'d1',revision:1,ready:false,body:{design:'설계 본문',tasks:[{id:'t2',title:'둘째',deps:['t1'],touches:['b.go']},{id:'t1',title:'첫째',deps:[],touches:['a.go']}]}};
 table=draw(design.draftPanel([{id:'d1',title:'초안'}],'tasks',current),'design-tasks');
 frame(table,['id','title','deps','touches'],'id');
 assert.deepEqual(table.querySelectorAll('th').map(head=>head.textContent),['id','제목','deps','touches']);
@@ -289,6 +330,12 @@ click(table,'title');assert.deepEqual(values(table,'title'),['둘째','첫째'],
 assert.equal(table.querySelectorAll('th .column-sort')[0].querySelector('.chevron'),null,'the default draft order shows no chevron');
 click(table,'title');assert.ok(table.querySelector('th[data-col="title"] .column-sort').querySelector('.chevron').querySelector('svg'),'a sorted draft head shows its direction arrow');
 console.log('PASS design tasks: the draft Task tab renders the shared design-tasks frame with its head, boundary, three-state order and direction chevron');
+const designMD=design.draftPanel([],'design',{...current,body:{design:mdA}});
+const threadMD=design.thread({chat:{id:7},drafts:[],turns:[{id:71,text:'one',answer:mdA},{id:72,text:'two',answer:mdA}]}).messages;
+draw(designMD+threadMD,'markdown');
+const designIDs=dom.root.querySelectorAll('[data-table="markdown"]').map(node=>node.id);
+assert.ok(designIDs.every(Boolean),'draft and conversation answers supply Markdown scopes');
+assert.equal(new Set(designIDs).size,3,'each design text owner has an independent scope');
 const theme=await loadView('theme.js','\nexport {sample};');
 table=draw(theme.sample(),'theme-sample');
 frame(table,['task','status'],'task');

@@ -25,8 +25,6 @@ function settingsFrame(name,cols,boundary) {
  assert.deepEqual(table.querySelectorAll('th').map(n=>n.dataset.col),cols);
  assert.deepEqual(table.querySelectorAll('[data-sort]').map(n=>n.dataset.sort),cols);
  assert.equal(table.querySelectorAll('[data-size]').length,cols.length-1);
- // The fixture has no mutation delivery; perform the resize-observer layout explicitly.
- run('tableSizing.layout()');
  const widths=()=>table.querySelectorAll('col').map(n=>Number(n.getAttribute('width')));
  const target=table.querySelector(`[data-size="${boundary}"]`),index=cols.indexOf(boundary);
  target.closest('th').getBoundingClientRect=()=>({width:widths()[index]});
@@ -35,7 +33,7 @@ function settingsFrame(name,cols,boundary) {
  assert.deepEqual(widths(),before.map((n,i)=>n+(i===index?10:i===index+1?-10:0)),name+' neighbouring widths');
  assert.equal(widths().reduce((n,v)=>n+v,0),before.reduce((n,v)=>n+v,0),name+' total width');
  const saved=JSON.parse(run(`localStorage.getItem('theora.table.${name}')`));
- assert.equal(saved[cols[index+1]],widths()[index+1],name+' fixed widths must be stored locally');
+ for(const [i,key] of cols.entries())if(i!==index)assert.equal(saved[key],widths()[i],name+' all fixed widths must be stored locally');
  assert.equal(saved[boundary],undefined,name+' room width must not be stored');
  assert.ok(table.querySelectorAll('th').every(n=>n.getAttribute('aria-sort')==='none'));
  return table;
