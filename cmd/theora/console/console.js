@@ -10,12 +10,36 @@ Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',project
 let route, routeTask, home, screen;
 // A detail remembers the list item that opened it, so leaving it returns there.
 let detailOpener=null, detailReturn=null, detailHome='';
+// The project panel opened from the list is its own history entry, so back returns to the list.
+let projectEntry=false, projectOpener=null;
+// A covered list keeps its reading position while a detail or report is open (§18.4).
+let listPlace=null;
+const listScreens=['tasks','done','projects','compare'];
+const projectRow=id=>[...document.querySelectorAll('#content [data-project]')].find(button=>button.dataset.project===id)||null;
+function captureListPlace(href=location.href) {
+ const path=new URL(href).pathname;
+ if(!listScreens.includes(screen) || path.startsWith('/task/') || path.startsWith('/compare/report/'))return;
+ const wrap=$('content-wrap');
+ listPlace={address:href,wrap:wrap?.scrollTop||0,
+  boxes:[...document.querySelectorAll('#content .table-scroll,#content [data-graph-scroll]')].map(node=>[node.scrollLeft||0,node.scrollTop||0])};
+}
+// The list repainted by a return gets its scroll boxes and page offset back.
+function restoreListPlace() {
+ const place=listPlace;
+ if(!place || place.address!==location.href)return;
+ listPlace=null;
+ const wrap=$('content-wrap');if(wrap)wrap.scrollTop=place.wrap;
+ const nodes=[...document.querySelectorAll('#content .table-scroll,#content [data-graph-scroll]')];
+ for(const [index,[left,top]] of place.boxes.entries()){const node=nodes[index];if(node){node.scrollLeft=left;node.scrollTop=top;}}
+}
 let addressKey=location.href, detailAddress='', readID=0, retiredReads=[];
 const liveReads=new Map();
 // History and popstate share the same boundary, including row-opened details.
 function address(path,mode='push') {
  if(path!==undefined)history[mode==='push'?'pushState':'replaceState'](null,'',path);
  if(addressKey===location.href)return;
+ // The list being left keeps its reading position for the return (§18.4).
+ captureListPlace(addressKey);
  const previous=addressKey;addressKey=location.href;
  const cancelled=[...liveReads.values()].filter(read=>read.address===previous);
  retiredReads=cancelled.map(read=>{read.controller.abort();return read.promise;});
@@ -332,6 +356,8 @@ function applyRoute(firstSend=null) {
  if(screen==='settings' && previous!=='settings')state.settingsDirty=true;
  // The continuity table reads the store when its tab opens, not on every repaint (§18.9).
  if(route!=='/settings/execution'){state.cacheLoaded=null;state.cacheReport=null;}
+ // A panel belongs to the project list; another screen releases its entry and opener.
+ if(screen!=='projects'){projectEntry=false;projectOpener=null;}
  const closing=state.selected?{element:detailOpener,task:state.selected,home:detailHome}:null;
  if(!routeTask || state.selected!==[state.source||currentProject(),routeTask].filter(Boolean).join('/')){
   clearTaskDetail(false);
@@ -368,8 +394,11 @@ async function navigate(path,firstSend=null) {
  if(!await leaveSettings() || move!==state.navigation)return;
  if(firstSend && (route!=='/design' || !Number.isSafeInteger(firstSend.chat) || firstSend.chat<=0 || path!=='/design/'+firstSend.chat || !firstSend.current()))return;
  const serial=++state.serial;
+ // Leaving an open project panel replaces its entry, so the list stays one step back.
+ const replaceEntry=projectEntry;
+ if(replaceEntry){projectEntry=false;projectOpener=null;}
  path=boardAddress(path);
- try {address(path);applyRoute(firstSend);await view(serial,true);}
+ try {address(path,replaceEntry?'replace':'push');applyRoute(firstSend);await view(serial,true);restoreListPlace();}
  catch(error){if(!error.cancelled)throw error;}
 }
 window.addEventListener('message',event=>{
@@ -379,12 +408,15 @@ window.addEventListener('message',event=>{
  if(frame)frame.style.height=Math.min(height,800)+'px';
 });
 window.addEventListener('popstate',async()=>{
+ // The panel entry is its own step, so going back from it returns to the list it covered.
+ const leavingProject=projectEntry;
+ if(leavingProject){projectEntry=false;state.projectOpen=false;}
  address();
  if(!state.snapshot){applyRoute();return;}
  const move=++state.navigation;
  if(!await leaveSettings() || move!==state.navigation)return;
  const serial=++state.serial;
- applyRoute();try{await view(serial,true);}catch(error){if(serial===state.serial)fail(error);}
+ applyRoute();try{await view(serial,true);restoreListPlace();if(leavingProject)returnProjectFocus();}catch(error){if(serial===state.serial)fail(error);}
 });
 function consolePath(path) {
  return ['/compare', '/design', '/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/execution', '/settings/mcp', '/settings/chat', '/settings/notify', '/settings/theme'].includes(path) || /^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path) || /^\/design\/[1-9]\d*$/.test(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
@@ -667,7 +699,6 @@ function sizePanels() {
  }
  const panel=[$('detail'),$('page-detail')].find(panel=>!panel.hidden);
  $('content-wrap').inert=!!panel&&(width<900||panel.classList.contains('expanded'));
- sizeRunHeads();
 }
 // A covered list cannot be touched; a returned one gets its opener back.
 function focusListTarget(back) {
@@ -709,8 +740,6 @@ function detailTab(tab) {
  }
  $('detail-log').hidden=state.detailTab!=='log';$('log-pane').hidden=state.detailTab!=='log';$('raw').hidden=state.detailTab!=='log';
  $('detail-goal').hidden=state.detailTab!=='goal';$('detail-overview').hidden=state.detailTab!=='task';
- // A heading is measured only while its log is visible, so the tab draws its band again.
- if(state.detailTab==='log')sizeRunHeads();
  if(state.detailTab==='goal')loadGoal();
  if(state.detailTab==='task' && state.task && state.taskDirty){state.taskDirty=false;refreshTask(state.serial).catch(fail);}
 }
@@ -1703,6 +1732,27 @@ function paintPagePanel() {
  for(const button of document.querySelectorAll('[data-project]'))button.closest('tr')?.classList.toggle('selected',button.dataset.project===(state.projectDetail||currentProject()));
  sizePanels();paintIcons();
 }
+// The panel is its own history entry: opening pushes it, so back and close return to the list.
+function openProjectPanel(button) {
+ clearTaskDetail(false);
+ state.projectDetail=button.dataset.project;state.projectOpen=true;
+ // The list keeps its reading position for the return; only the first open pushes an entry.
+ if(projectEntry)projectOpener=button;
+ else {captureListPlace();projectOpener=button;projectEntry=true;address(location.pathname+location.search,'push');}
+ paintPagePanel();
+}
+function returnProjectFocus() {
+ const opener=projectOpener;projectOpener=null;
+ const node=opener?.isConnected?opener:projectRow(state.projectDetail);
+ node?.focus({preventScroll:true});
+}
+function closeProjectPanel() {
+ const pushed=projectEntry;projectEntry=false;
+ state.projectOpen=false;$('page-detail').classList.remove('expanded');
+ // The panel's own entry becomes the list again, so back is not trapped on a closed panel.
+ if(pushed)address(location.pathname+location.search,'replace');
+ paintPagePanel();returnProjectFocus();
+}
 // Quota cells follow every /api/quotas read; the account rows only re-render on settings reads.
 function accountQuotas() {
  for(const row of document.querySelectorAll('.provider-table tr[data-account]')) {
@@ -2306,16 +2356,20 @@ function paintRunHeading(section) {
  sizeRunHead(section);
 }
 // The sticky band carries the run heading's measured height, so an expanded head line sits right
-// under a heading that wrapped and never under its text (§18.6).
+// under a heading that wrapped and never under its text (§18.6). One observer owns the height of
+// every heading, including a design work log that was measured while its box was still hidden and
+// a heading whose wrapping changes with the detail width.
+function measureRunHead(head) {
+ if(!head?.getBoundingClientRect)return;
+ const height=head.getBoundingClientRect().height, section=head.parentElement;
+ if(section&&Number.isFinite(height)&&height>0)section.style.setProperty('--run-head',Math.round(height)+'px');
+}
+const runHeadWatch=typeof ResizeObserver==='function'?new ResizeObserver(entries=>{for(const entry of entries||[])measureRunHead(entry?.target);}):null;
 function sizeRunHead(section) {
  const head=section?.firstChild;
  if(!head?.classList?.contains('run-heading'))return;
- const height=head.getBoundingClientRect?.().height;
- if(Number.isFinite(height)&&height>0)section.style.setProperty('--run-head',Math.round(height)+'px');
-}
-function sizeRunHeads() {
- if($('detail').hidden || $('log-pane').hidden)return;
- for(const section of $('detail-log').querySelectorAll('section'))sizeRunHead(section);
+ measureRunHead(head);
+ runHeadWatch?.observe(head);
 }
 function modelRow(section,pending,key,text) {
  const line=drawLogRow(section,{kind:'model_response',label:'모델',at:pending.at,text,more:true,seq:pending.seq},false,key);
@@ -3158,11 +3212,11 @@ document.addEventListener('click',event=>{
  const editCell=event.target.closest('[data-model-edit]');if(editCell){openModelPanel(editCell);return;}
  if(event.target.closest('[data-models-used]')){state.modelsUsedOnly=!state.modelsUsedOnly;const button=event.target.closest('[data-models-used]');button.setAttribute('aria-pressed',String(state.modelsUsedOnly));filterModels();return;}
  const fast=event.target.closest('.fast-toggle');if(fast){toggleFast(fast);return;}
- if(event.target.closest('[data-page-back]')){state.projectOpen=false;$('page-detail').classList.remove('expanded');paintPagePanel();document.querySelector('.project-table tr.selected button')?.focus({preventScroll:true});return;}
+ if(event.target.closest('[data-page-back]')){closeProjectPanel();return;}
  if(event.target.closest('[data-page-expand]')){$('page-detail').classList.toggle('expanded');sizePanels();return;}
- if(event.target.closest('[data-page-close]')){state.projectOpen=false;$('page-detail').classList.remove('expanded');paintPagePanel();return;}
+ if(event.target.closest('[data-page-close]')){closeProjectPanel();return;}
  const goalLink=event.target.closest('[data-goal-open]');if(goalLink){state.detailTab='goal';openTask(goalLink.dataset.goalOpen);return;}
- const project=event.target.closest('[data-project]');if(project){clearTaskDetail(false);state.projectDetail=project.dataset.project;state.projectOpen=true;paintPagePanel();return;}
+ const project=event.target.closest('[data-project]');if(project){openProjectPanel(project);return;}
  const projectTab=event.target.closest('[data-project-tab]');if(projectTab){state.projectTab=projectTab.dataset.projectTab;paintPagePanel();return;}
  
  const doneGoal=event.target.closest('[data-done-goal]');if(doneGoal){toggleDoneGoal(doneGoal.dataset.doneGoal);return;}

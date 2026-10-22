@@ -1,6 +1,6 @@
 // Reuse the existing isolated project DOM/API, but execute shipped controller handlers.
 import assert from 'node:assert/strict';
-import {document,run,flush,dispatch,move,rows,goals,projects,requests,V,push} from './console_project_route_test.mjs';
+import {document,run,flush,dispatch,move,rows,goals,projects,requests,V,push,back} from './console_project_route_test.mjs';
 const base={...rows[0]},goalBase={...goals[0]};
 rows.splice(0);goals.splice(0);
 for(const project of ['A','B']){
@@ -49,6 +49,21 @@ document.getElementById('close-detail').onclick();await flush();
 assert.equal(document.getElementById('detail').hidden,true);assert.equal(run('state.selected'),'');
 assertPick('B/g','B/g/a');assert.equal(document.activeElement.dataset.task,'B/g/a','the returned graph lost its node focus');
 assert.equal(run('state.graphPick').task,'B/g/a');
+// A closed detail keeps the graph boxes at the place they were scrolled to.
+const closedA=group('A/g').querySelector('.graph-scroll'), closedB=group('B/g').querySelector('.graph-scroll');
+closedA.scrollLeft=41;closedB.scrollLeft=87;node('B/g','B/g/a').focus();
+node('B/g','B/g/b').click();await flush();assert.equal(run('state.selected'),'B/g/b');
+document.getElementById('close-detail').onclick();await flush();
+assert.equal(group('A/g').querySelector('.graph-scroll'),closedA,'the returned graph rebuilt its boxes');
+assert.equal(closedA.scrollLeft,41,'the returned graph lost one box position');assert.equal(closedB.scrollLeft,87);
+// Browser back removes and rebuilds the list; each graph box gets its own place back.
+group('A/g').querySelector('.graph-scroll').scrollLeft=41;group('B/g').querySelector('.graph-scroll').scrollLeft=87;
+node('B/g','B/g/a').click();await flush();assert.equal(run('state.selected'),'B/g/a');
+await back(-1);await flush();
+assert.ok(group('B/g'),'browser back left the graph');
+assert.equal(group('A/g').querySelector('.graph-scroll').scrollLeft,41,'browser back lost a graph box position');
+assert.equal(group('B/g').querySelector('.graph-scroll').scrollLeft,87,'browser back lost another graph box position');
+assert.equal(document.activeElement.dataset.task,'B/g/a','browser back lost the node focus');
 assert.deepEqual(originals('A/g').map(e=>({...e.attrs})),originalsBefore,'original paths and markers untouched');
 const scrollA=group('A/g').querySelector('.graph-scroll'),scrollB=group('B/g').querySelector('.graph-scroll');
 scrollA.scrollLeft=41;scrollB.scrollLeft=87;node('B/g','B/g/a').focus();

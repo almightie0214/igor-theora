@@ -1077,7 +1077,7 @@ async function checkNavigationAndDetail() {
  apiOverrides.delete('/api/log/g/t');boot('http://fixture.invalid/tasks');await flush();
  console.log('PASS navigation guards, pre-base popstate, no snapshot/quota reads; done-row role/escaping; compose storage/answer/SSE identity; expanded log identity and clock/title');
 }
-export {boot,run,flush,move,dispatch,$,document,requests,rows,goals,projects,executionControls,baseFor,push,timers,V,apiOverrides,writes,mediaDefaults,mediaChange,viewport,viewportEvent};
+export {boot,run,flush,move,dispatch,$,document,requests,rows,goals,projects,executionControls,baseFor,push,timers,V,apiOverrides,writes,mediaDefaults,mediaChange,viewport,viewportEvent,back};
 
 // Board/detail/log checks use the complete controller, not extracted functions.
 async function checkDetail() {

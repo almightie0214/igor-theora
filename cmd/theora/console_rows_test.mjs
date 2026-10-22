@@ -54,20 +54,23 @@ console.log('PASS log: append without GET; source isolation; base reads once aft
  assert.equal([...box.querySelectorAll('.event')].at(-1).textContent.includes('line 20'),true);
  console.log('PASS log place: an earlier reading position is kept with its 새 로그 n개 notice while a bottom reader follows the newest line');
 }
-// A narrow detail wraps its run heading and puts an expanded head line right under its real height.
+// A long run heading keeps its whole model name and its rows still open their body.
 {
  const box=$('detail-log');
  const long={run:30,header:'run 30 g/t/a1/implement-r1 [running]',open:true,model:'provider/'+'m'.repeat(80),events:[{seq:300,at:'2026-10-17T00:00:00Z',kind:'note',label:'note',text:'wrapped heading',more:true}]};
  await frame('log',{project:'A',goal:'g',task:'t',runs:[long]});await flush();
  const section=$('log-run-30');assert.ok(section,'the long run did not arrive');
  assert.match(section.querySelector('.run-model').textContent,/m{80}/,'the heading dropped its long model');
- section.firstChild.bounds={height:64,bottom:64};await run('sizeRunHeads()');
- assert.equal(section.style.getPropertyValue('--run-head'),'64px','the expanded head line kept a fixed band under a wrapped heading');
- assert.match(section.querySelector('.event-text').textContent,/wrapped heading/);
+ const line=section.querySelector('.event');
+ assert.equal(line.getAttribute('aria-expanded'),'false');
+ line.click();await flush();
+ assert.equal(line.getAttribute('aria-expanded'),'true','the row under a long heading did not open');
+ assert.ok(line.querySelector('.event-detail'),'the opened row has no body');
  box.scrollTop=0;box.scrollHeight=2000;
  await frame('log',{project:'A',goal:'g',task:'t',runs:[{...long,events:[{seq:301,at:'2026-10-17T00:00:00Z',kind:'note',label:'note',text:'newer line'}]}]});await flush();
- assert.equal(box.scrollTop,0,'the wrapped heading push moved a reader away from the earlier lines');
- console.log('PASS wrapped heading: a long model stays whole, its measured height drives the expanded band, and the reading position holds');
+ assert.equal(box.scrollTop,0,'a push over a long heading moved a reader away from the earlier lines');
+ assert.equal(line.getAttribute('aria-expanded'),'true','the push closed the open row');
+ console.log('PASS long heading: the whole model name and its open row body survive a push, and the reading position holds');
 }
 
 await move('/tasks');n=requests.length;await tables(['design_turns']);await tables(['model_usage']);await flush();assert.equal(requests.length,n);
