@@ -66,6 +66,14 @@ assert.ok(notice('A').textContent.includes('Alpha'));assert.ok(notice('B').textC
 const betaNotice=notice('B');await emit('B',engineB);assert.equal(notice('B'),betaNotice);
 await emit('A',{...engineA,rebuild:null});assert.equal(notice('A'),null);assert.equal(notice('B'),betaNotice);
 console.log('PASS project engine events: filtered-out Beta SSE error is named, independent of Alpha rebuild and deduplicated');
+await move('/tasks?project=B&view=status');
+run('const errorView=sourceViews.get("B");sourceViews.delete("B");state.engines.B={error:"bad runtime"};engineMenu()');
+assert.ok($('engine').textContent.includes('상태 확인 불가'));assert.equal($('engine').title,'bad runtime');show();
+for(const action of ['engine-start','engine-stop','engine-reload'])assert.equal(item(action,'B'),null);
+assert.ok($('engine-menu').textContent.includes('상태 확인 불가'));$('engine-menu').hidePopover();
+run('sourceViews.set("B",errorView);engineMenu()');await move('/tasks?project=A&view=status');
+console.log('PASS engine observation failure retains its diagnostic and offers no guessed engine action');
+
 
 const settings={accounts:[],models:{},roles:Object.fromEntries(['implementer','reviewer','maestro','briefer','curator','retro'].map(k=>[k,[]])),telegram:{}};
 const root=document.createElement('div');

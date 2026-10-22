@@ -48,7 +48,7 @@ function engineMenu() {
  const status=waiting?(state.enginePending.action==='engine-start'?'켜는 중…':'끄는 중…'):V.engineLabel(engine);
  const label=selected?selected.name+' · '+status:'프로젝트별 엔진';
  $('engine').hidden=false;$('engine').setAttribute('aria-label','엔진 상태 · '+label);
- $('engine').title=engine?`revision ${engine.revision} · UI ${engine.ui_revision} · restarts ${engine.restarts} · last exit ${engine.last_exit} · pid ${engine.pid||'—'}`:label;
+ $('engine').title=engine?.error || (engine?`revision ${engine.revision} · UI ${engine.ui_revision} · restarts ${engine.restarts} · last exit ${engine.last_exit} · pid ${engine.pid||'—'}`:label);
  $('engine').innerHTML=`<span class="eng-dot ${engine?.restarting?'restarting':engine?.state||'stopped'}"></span><span class="eng-label">${selected?`<span data-user>${V.esc(selected.name)}</span> · ${V.esc(status)}`:'프로젝트별 엔진'}</span>`;
  const html=projects.map(p=>`<div class="menu-label"><span data-user>${V.esc(p.name)}</span> · ${V.esc(V.engineLabel(sourceEngine(p.id)))}</div>`+V.engineButtons(p,sourceEngine(p.id),state.enginePending,true)).join('<div class="menu-sep" role="separator"></div>')+'<div class="menu-sep" role="separator"></div>'+V.actionButton('UI 재시작','ui-restart','role="menuitem" class="btn"');
  if($('engine-menu').innerHTML!==html)$('engine-menu').innerHTML=html;

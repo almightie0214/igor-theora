@@ -184,3 +184,27 @@ func caseConsoleEngineSignals(t *testing.T) {
 		t.Fatal(out.Code, out.Body)
 	}
 }
+
+func caseConsoleEngineObservation(t *testing.T) {
+	a, sa, b, _, id, _, _ := consoleExecutionFixture(t)
+	var before, after consoleProjectData
+	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-board"), &before)
+	writeTestFile(t, filepath.Join(b, ".theora", "data", "run.state"), "invalid")
+	for _, path := range []string{"/api/project-board", "/api/projects"} {
+		decodeProjectJSON(t, consoleGet(t, sa, a, path), &after)
+		if after.Partial || after.Engines[id]["error"] == nil || after.Engines[id]["state"] != nil {
+			t.Fatal("engine observation must retain its error without hiding readable project data", after.Partial, after.Engines[id])
+		}
+		for _, project := range after.Projects {
+			if project.Error != "" {
+				t.Fatal(project)
+			}
+		}
+		compareEqual(t, after.Execution, before.Execution)
+		if path == "/api/project-board" {
+			compareEqual(t, after.Counts, before.Counts)
+			compareEqual(t, after.Tasks, before.Tasks)
+			compareEqual(t, after.Goals, before.Goals)
+		}
+	}
+}

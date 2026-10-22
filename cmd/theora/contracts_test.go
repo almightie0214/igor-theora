@@ -314,6 +314,7 @@ func TestConsoleDesign(t *testing.T) {
 func TestConsoleEngine(t *testing.T) {
 	t.Run("ConsoleEngineMenuStart", caseConsoleEngineMenuStart)
 	t.Run("ConsoleEngineSignals", caseConsoleEngineSignals)
+	t.Run("ConsoleEngineObservation", caseConsoleEngineObservation)
 	t.Run("ConsoleEngineMenuJS", caseConsoleEngineMenuJS)
 	t.Run("ConsoleToastJS", caseConsoleToastJS)
 }
