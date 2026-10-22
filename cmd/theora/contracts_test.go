@@ -335,6 +335,7 @@ func TestConsoleGraph(t *testing.T) {
 }
 
 func TestConsoleInbox(t *testing.T) {
+	t.Run("ConsoleRetroStart", caseConsoleRetroStart)
 	t.Run("ConsoleInboxDismiss", caseConsoleInboxDismiss)
 	t.Run("InboxShowsRunRequest", caseInboxShowsRunRequest)
 	t.Run("InboxShowsDesignReady", caseInboxShowsDesignReady)

@@ -61,11 +61,76 @@ posted('design-register',{send:async button=>{
  toast(`Goal ${result.goal}를 등록했습니다.`+(result.warning?' '+result.warning:''),'info');
  return result;
 }});
-posted('design-chat',{send:async button=>{
- const card=inboxItems().find(n=>n.project===button.dataset.source&&n.kind==='retro'&&n.id===button.dataset.card);
- if(!card)throw new Error('카드가 더 이상 열려 있지 않습니다.');
- const result=await post('/design/send',{chat:0,text:`retro 카드 ${card.id}를 상담하자`,attachments:[{name:card.id+'.md',mime:'text/plain',data:card.source}]},card.project);
- if(result.status!==200)throw new Error(result.error||'설계 상담을 열지 못했습니다.');
- showInbox(false);navigate('/design/'+result.chat+'?source='+encodeURIComponent(card.project));return result;
-}});
+onAction('design-chat', button=>retroStartDialog(button));
+async function retroStartDialog(button) {
+ if($('retro-start-dialog'))return;
+ showInbox(false);
+ const dialog=document.createElement('dialog');dialog.id='retro-start-dialog';dialog.innerHTML=V.retroStartDialog(button.dataset.card);
+ dialog.setAttribute('aria-label','설계 상담 시작');dialog.returnFocus=$('bell');
+ const form={dialog,source:button.dataset.source,card:button.dataset.card,settings:null,model:{},busy:false};
+ dialog.retroStart=form;
+ dialog.addEventListener('close',()=>{dialog.remove();queueMicrotask(()=>$('bell').focus({preventScroll:true}));});
+ dialog.oncancel=event=>{if(form.busy)event.preventDefault();};
+ document.body.append(dialog);
+ $('retro-start-form').onsubmit=event=>{event.preventDefault();submitRetroStart(form);};
+ $('retro-start-model').onchange=()=>{if(form.settings&&!form.busy)chooseRetroStartModel(form,$('retro-start-model').value);};
+ retroStartControls(form);dialog.showModal();$('retro-start-model').focus();
+ $('retro-start-note').textContent='모델 설정을 불러오는 중…';
+ try {
+  const settings=await get('/api/settings');
+  if(!dialog.isConnected)return;
+  form.settings=settings;
+  const first=settings.roles?.reviewer?.[0];
+  if(first){form.model={provider:first.provider,model:first.model,effort:first.effort||''};if(first.service_tier)form.model.service_tier=first.service_tier;}
+  $('retro-start-model').innerHTML=V.retroStartModels(settings,form.model);
+  $('retro-start-model').value=form.model.provider?form.model.provider+':'+form.model.model:'';
+  $('retro-start-note').textContent='';paintRetroStartEffort(form);retroStartControls(form);
+ }catch(error){if(dialog.isConnected){$('retro-start-note').textContent='';$('retro-start-error').textContent=error.message;}}
+}
+function retroStartCapability(form) {
+ const {provider,model}=form.model,items=form.settings?.models;
+ if(items?.status?.[provider]?.ok===false)return {};
+ const found=items?.[provider]?.find(item=>item.id===model);
+ return found?.capability_lookup_failed?{}:found||{};
+}
+function chooseRetroStartModel(form,value) {
+ const previous=form.model,colon=value.indexOf(':'),provider=value.slice(0,colon),model=value.slice(colon+1);
+ const saved=Object.values(form.settings.roles||{}).flat().find(r=>r.provider===provider&&r.model===model);
+ const stored=saved||(previous.provider===provider&&previous.model===model?previous:{});
+ form.model=value?{provider,model,effort:stored.effort||previous.effort||''}:{};
+ const levels=V.modelLevels(retroStartCapability(form));
+ const changed=levels.length&&!levels.includes(form.model.effort)&&!stored.effort;
+ if(changed)form.model.effort=levels.includes('high')?'high':levels[0];
+ $('retro-start-note').textContent=changed?'이 모델의 지원에 맞춰 추론을 바꿨습니다.':'';
+ paintRetroStartEffort(form);retroStartControls(form);
+}
+function paintRetroStartEffort(form) {
+ const box=$('retro-start-effort'),c=retroStartCapability(form),levels=V.modelLevels(c);
+ box.innerHTML=V.roleEffortInner(form.model.effort||'',c);
+ const range=box.querySelector('[name=effort]');if(!range)return;
+ const paint=()=>{
+  const text=[form.model.effort,V.effortNote(c,form.model.effort)].filter(Boolean).join(' · ');
+  range.dataset.current=form.model.effort;range.setAttribute('aria-valuetext',text);box.querySelector('output').textContent=text;V.effortTrack(range);
+ };
+ range.oninput=()=>{if(form.busy||!levels[Number(range.value)])return;form.model.effort=levels[Number(range.value)];paint();};
+ paint();
+}
+function retroStartControls(form) {
+ for(const control of form.dialog.querySelectorAll('button,input,select'))control.disabled=form.busy;
+ form.dialog.querySelector('[data-action="retro-start-submit"]').disabled=form.busy||!form.settings||!form.model.provider||!form.model.model;
+}
+async function submitRetroStart(form) {
+ if(form.busy||state.writeBusy||!form.settings||!form.model.provider||!form.model.model)return;
+ try {
+  const card=inboxItems().find(n=>n.project===form.source&&n.kind==='retro'&&n.id===form.card);
+  if(!card)throw new Error('카드가 더 이상 열려 있지 않습니다.');
+  form.busy=true;state.writeBusy=true;retroStartControls(form);$('retro-start-error').textContent='';
+  const result=await post('/design/send',{chat:0,text:`retro 카드 ${card.id}를 상담하자`,attachments:[{name:card.id+'.md',mime:'text/plain',data:card.source}],model:{...form.model}},card.project);
+  if(result.status!==200)throw new Error(result.error||'설계 상담을 열지 못했습니다.');
+  form.dialog.close();await navigate('/design/'+result.chat+'?source='+encodeURIComponent(card.project));
+ }catch(error){if(form.dialog.open)$('retro-start-error').textContent=error.message;else fail(error);}
+ finally{if(form.busy)state.writeBusy=false;form.busy=false;if(form.dialog.isConnected)retroStartControls(form);}
+}
+onAction('retro-start-submit', button=>submitRetroStart(button.closest('dialog').retroStart));
+onAction('retro-start-cancel', button=>{const dialog=button.closest('dialog');if(!dialog.retroStart.busy)dialog.close();});
 posted('retro-run',{send:()=>post('/retro/run',{})});
