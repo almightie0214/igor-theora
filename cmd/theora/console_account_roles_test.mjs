@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {$,table,clear,point,hostile,box,safe,sent,clearSent,save,advance,role,entries,first,picks,pick,openAccounts,installSettings} from './console_account_setup.mjs';
-import {document,run,flush,dispatch,move,V} from './console_dom_fixture.mjs';
+import {document,run,flush,dispatch,move,V,viewport,viewportEvent} from './console_dom_fixture.mjs';
 
 await openAccounts();
 await installSettings();
@@ -62,7 +62,19 @@ assert.equal(nameButton.textContent,'sol','the trigger carries only the model na
 nameButton.click();assert.equal(menu.hidden,false);assert.equal(nameButton.getAttribute('aria-expanded'),'true');
 entries('reviewer')[0].querySelector('.model-name').click();assert.equal(menu.hidden,true);assert.equal(nameButton.getAttribute('aria-expanded'),'false');
 document.body.click();assert.equal(entries('reviewer')[0].querySelector('.model-menu').hidden,true);
-nameButton.click();dispatch('keydown',{target:document.activeElement,key:'ArrowDown'});assert.notEqual(document.activeElement.dataset.pick,'codex:sol');dispatch('keydown',{target:document.activeElement,key:'ArrowUp'});assert.equal(document.activeElement.dataset.pick,'codex:sol');
+nameButton.click();
+const menuFocus=document.activeElement,menuWrites=sent().length;
+viewport.height=420;viewport.offsetTop=32;viewportEvent('resize');viewportEvent('scroll');
+assert.equal(first().querySelector('.model-menu')===menu,true);assert.equal(menu.hidden,false);
+assert.equal(document.activeElement===menuFocus,true);assert.equal(sent().length,menuWrites);
+const modelBounds=menu.getBoundingClientRect;let measuredModels;
+menu.getBoundingClientRect=()=>{measuredModels=menu.querySelectorAll('[data-pick]').map(n=>n.dataset.pick);return modelBounds.call(menu);};
+run(`state.settings.models.codex.push({id:'expanded'});state.settings.models_shown=[...(state.settings.models_shown||[]),'codex:expanded'];fillModelChoices();`);
+assert.ok(menu.querySelector('[data-pick="codex:expanded"]'));assert.deepEqual(measuredModels,menu.querySelectorAll('[data-pick]').map(n=>n.dataset.pick),'model placement missed the expanded choices');
+assert.equal(document.activeElement.dataset.pick,menuFocus.dataset.pick);assert.equal(sent().length,menuWrites);
+run(`state.settings.models.codex=state.settings.models.codex.filter(m=>m.id!=='expanded');state.settings.models_shown=state.settings.models_shown.filter(key=>key!=='codex:expanded');fillModelChoices();`);
+menu.getBoundingClientRect=modelBounds;
+dispatch('keydown',{target:document.activeElement,key:'ArrowDown'});assert.notEqual(document.activeElement.dataset.pick,'codex:sol');dispatch('keydown',{target:document.activeElement,key:'ArrowUp'});assert.equal(document.activeElement.dataset.pick,'codex:sol');
 dispatch('keydown',{target:document.activeElement,key:'Escape'});assert.equal(menu.hidden,true);assert.equal(document.activeElement,nameButton);
 dispatch('keydown',{target:picks(first()).find(n=>n.dataset.pick==='claude:a'),key:'Enter'});await save();assert.equal(first().querySelector('[data-col=provider]').textContent,'claude');assert.equal(first().querySelector('[name="effort"]').max,4);assert.equal(first().querySelector('.fast-toggle').disabled,true);assert.equal(sent().at(-1).body.entries[0].provider,'claude');assert.equal(picks(first()).find(n=>n.dataset.pick==='claude:a').getAttribute('aria-selected'),'true');assert.equal(picks(first()).find(n=>n.dataset.pick==='codex:sol').getAttribute('aria-selected'),'false');
 pick(first(),'xai:x');await save();assert.equal(first().querySelector('[name="effort"]').max,1);
@@ -122,7 +134,9 @@ assert.ok(modelsCard().parent.children.indexOf(modelsCard())<[...modelsCard().pa
 assert.equal(mBox('codex:sol').disabled,true);assert.match(modelsCard().textContent,/목록을 받지 못함 · 설정값만/);
 assert.deepEqual(modelsTable().querySelectorAll('th').map(n=>n.dataset.col),['shown','model','window','efforts','fast','roles']);
 assert.deepEqual(modelsTable().querySelectorAll('tbody').map(n=>n.dataset.provider),['codex','claude','xai','coral']);
+modelsCard().querySelector('[data-models-used]').click();
 let extra=mBox('codex:extra');extra.checked=true;extra.focus();dispatch('change',{target:extra});await save();assert.ok(sent().at(-1).body.shown.includes('codex:extra'));assert.deepEqual(sent().at(-1).body.capabilities['codex:extra'],{context_tokens:100,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]});assert.deepEqual(sent().at(-1).body.capabilities['xai:x'].reasoning_efforts,['low','high']);assert.equal(document.activeElement.dataset.shown,'codex:extra');assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:extra'));
+modelsCard().querySelector('[data-models-used]').click();
 const savedCaps={context_tokens:234567,reasoning_efforts:['high','max'],service_tiers:[]};
 assert.deepEqual(sent().at(-1).body.capabilities['claude:retained'],savedCaps,'a failed lookup erased saved capabilities during an unrelated model save');
 run("state.settings.models.claude.find(m=>m.id==='retained').capability_lookup_failed=false");
@@ -335,6 +349,10 @@ assert.equal(windowField('codex:typed').value,'888','the saved typed window was 
 const halfInput=windowField('codex:typed');halfInput.focus();halfInput.value='';halfInput.badInput=true;dispatch('input',{target:halfInput});
 assert.equal(run('state.windowEdits.size'),0,'an unfinished number became an edit');
 assert.equal(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:typed"].context_tokens)')),888,'an unfinished number cleared the stored window');
+const editSurface=panel(),editWrites=sent().length;
+viewport.width=844;viewport.height=390;viewport.offsetTop=0;viewportEvent('resize');viewportEvent('scroll');
+assert.equal(panel()===editSurface,true);assert.equal(windowField('codex:typed')===halfInput,true);
+assert.equal(halfInput.value,'');assert.equal(halfInput.badInput,true);assert.equal(document.activeElement===halfInput,true);assert.equal(sent().length,editWrites);
 // A negative keystroke is not an edit either.
 const badInput=windowField('codex:typed');badInput.focus();badInput.value='-5';badInput.badInput=true;dispatch('input',{target:badInput});
 assert.equal(run('state.windowEdits.size'),0,'a negative keystroke became an edit');

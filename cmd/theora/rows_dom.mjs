@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 const decode=s=>s.replace(/&(?:amp|lt|gt|quot|#39);/g,c=>({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'"}[c]));
 class Element {
- constructor(tag='div'){this.tagName=tag;this.children=[];this.attrs={};this.style={setProperty(k,v){this[k]=v;}};this.listeners={};this.dataset={};this.value='';this.scrollTop=0;this._hidden=false;this.disabled=false;this._html='';}
+ constructor(tag='div'){this.tagName=tag;this.children=[];this.attrs={};this.style={setProperty(k,v){this[k]=v;},getPropertyValue(k){return this[k]||'';}};this.listeners={};this.dataset={};this.value='';this.scrollTop=0;this._hidden=false;this.disabled=false;this._html='';}
  // A hidden box keeps no reliable scroll offset, as in a real browser.
  get hidden(){return this._hidden;}set hidden(v){this._hidden=!!v;if(this._hidden)this.clearScroll();}
  // display:none has no scroll box, so descendants keep no offset while an ancestor is hidden.
@@ -9,6 +9,11 @@ class Element {
  get inHidden(){for(let node=this;node;node=node.parent)if(node.hidden)return true;return false;}
  insertBefore(n,next){if(!next){this.append(n);return n;}n.remove();this.children.splice(this.children.indexOf(next),0,n);n.parent=this;return n;}get firstChild(){return this.children[0];}get id(){return this.attrs.id;}get parentElement(){return this.parent;}
  get isConnected(){return this===root||!!this.parent?.isConnected;}
+ get ownerDocument(){return document;}
+ showPopover(){this.open=true;this.ontoggle?.({newState:'open'});this.fire('toggle',{target:this,newState:'open'});}
+ hidePopover(){this.open=false;this.ontoggle?.({newState:'closed'});this.fire('toggle',{target:this,newState:'closed'});}
+ click(){const event={target:this,preventDefault(){},stopPropagation(){}};for(let node=this;node;node=node.parentElement){node.onclick?.(event);node.fire('click',event);}}
+ checkVisibility(){for(let node=this;node;node=node.parentElement)if(node.hidden||node.inert||node.attrs.popover!==undefined&&!node.open||node.tagName==='dialog'&&!node.open)return false;return this.isConnected;}
  get className(){return this.attrs.class||'';}set className(v){this.attrs.class=v;}
  get classList(){return {contains:name=>this.className.split(' ').includes(name),add:(...names)=>{for(const name of names)this.classList.toggle(name,true);},remove:(...names)=>{for(const name of names)this.classList.toggle(name,false);},toggle:(name,on)=>{const names=new Set(this.className.split(' '));if(on??!names.has(name))names.add(name);else names.delete(name);this.className=[...names].join(' ');}};}
  setAttribute(k,v){this.attrs[k]=String(v);if(k==='hidden')this.hidden=true;if(k.startsWith('data-'))this.dataset[k.slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]=v;}
@@ -31,15 +36,16 @@ class Element {
  get innerHTML(){return this._html;}
  set textContent(v){this.replaceChildren();this._text=String(v??'');}
  get textContent(){return (this._text||'')+this.children.map(n=>n.textContent).join('');}
- matches(s){const attr=s.match(/\[([\w-]+)(?:=["']?([^\]"']+)["']?)?\]/);if(attr&&(this.attrs[attr[1]]===undefined||(attr[2]!==undefined&&this.attrs[attr[1]]!==attr[2])))return false;
+ matches(s){if(s===':popover-open')return !!this.open;const attr=s.match(/\[([\w-]+)(?:=["']?([^\]"']+)["']?)?\]/);if(attr&&(this.attrs[attr[1]]===undefined||(attr[2]!==undefined&&this.attrs[attr[1]]!==attr[2])))return false;
   const id=s.match(/#([\w-]+)/);if(id&&this.id!==id[1])return false;const cls=s.match(/\.([\w-]+)/);if(cls&&!this.className.split(' ').includes(cls[1]))return false;
   const tag=s.match(/^[\w-]+/);return !tag||this.tagName===tag[0];
  }
  querySelectorAll(query){const parts=query.split(',');const result=[];const walk=n=>{for(const c of n.children){if(parts.some(s=>{const p=s.trim().split(/\s+/);return c.matches(p.at(-1))&&(p.length===1||c.parent?.matches(p[0]));}))result.push(c);walk(c);}};walk(this);return result;}
  querySelector(q){return this.querySelectorAll(q)[0]||null;}
+ closest(q){return this.matches(q)?this:this.parentElement?.closest(q)||null;}
  addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}removeEventListener(k,fn){this.listeners[k]=(this.listeners[k]||[]).filter(f=>f!==fn);}
  fire(k,e={}){for(const f of this.listeners[k]||[])f(e);}
- focus(options){if(this.disabled)return;document.activeElement=this;
+ focus(options){if(this.disabled||!this.checkVisibility())return;document.activeElement=this;
   // A browser scrolls a scrollable ancestor unless preventScroll is given, so a screen that keeps the design list's place must prevent or restore it.
   if(options?.preventScroll)return;
   const list=this.parent;if(!list?.className?.split(' ').includes('design-list'))return;
@@ -53,7 +59,8 @@ class Element {
  getBoundingClientRect(){if(this.inHidden)return {top:0,bottom:0};let top=0;if(this.id!=='design-thread'&&this.parent){top=this.parent.getBoundingClientRect().top-this.parent.scrollTop;for(const c of this.parent.children){if(c===this)break;top+=c.height;}}return {top,bottom:top+this.height};}
 }
 const root=new Element('main');
-globalThis.document={createElement:tag=>new Element(tag),getElementById:id=>root.querySelector('#'+id),querySelector:q=>root.querySelector(q),querySelectorAll:q=>root.querySelectorAll(q),activeElement:null};
+globalThis.window??={innerWidth:1024,innerHeight:768};
+globalThis.document={createElement:tag=>new Element(tag),getElementById:id=>root.querySelector('#'+id),querySelector:q=>root.querySelector(q),querySelectorAll:q=>root.querySelectorAll(q),activeElement:null,documentElement:new Element('html'),get defaultView(){return globalThis.window;}};
 const storage=new Map();globalThis.location={pathname:'/design/7'};globalThis.localStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)};
 globalThis.ResizeObserver=class{static all=[];constructor(fn){this.fn=fn;this.nodes=[];this.active=true;ResizeObserver.all.push(this);}observe(node){this.nodes.push(node);}disconnect(){this.active=false;}check(node){if(this.active&&this.nodes.includes(node))this.fn();}};
 globalThis.MutationObserver=class{static all=[];constructor(fn){this.fn=fn;this.active=true;MutationObserver.all.push(this);}observe(){}disconnect(){this.active=false;}check(){if(this.active)this.fn();}};

@@ -17,7 +17,7 @@ engine은 소비자 정의 `Git` interface의 `Deps.Git`만 쓴다. 실제 어�
 
 `Clone(ctx, address, target)`은 `git clone -- <address> <target>`을 대상의 부모 디렉터리에서 실행한다. Git이 대상을 직접 만들므로 없거나 빈 디렉터리에만 받으며, 원격 이름은 Git 기본값(`origin`)이다. 주소가 옵션·force 표식으로 시작하면 Git을 실행하기 전에 거부하고, 오류에는 주소와 stderr 원문을 싣지 않고 위의 원인 이름만 붙인다. `CloneBoundary(target)`는 같은 규칙의 실행 경계(대상의 부모 디렉터리)를 돌려주므로, 아직 저장소가 없는 대상을 검증하지 않고 clone을 실행할 수 있다.
 
-`Remote(branch)`는 추적 ref가 아직 없어도 `branch.<b>.remote` 설정으로 원격 유무를 알려주고, `TrackingHead(remote, branch)`는 `refs/remotes/<remote>/<branch>`를 읽어 없으면 빈 값을 돌려준다. 둘 다 `Upstream`의 `@{upstream}` 해석에 기대지 않으므로, clone한 빈 원격을 "원격 있음·추적 ref 없음"으로 판별한다.
+`Remote(branch)`는 추적 ref가 아직 없어도 `branch.<b>.remote` 설정으로 원격 유무를 알려주고, `TrackingHead(remote, branch)`는 `refs/remotes/<remote>/<branch>`를 읽어 없으면 빈 값을 돌려준다. 둘 다 `Upstream`의 `@{upstream}` 해석에 기대지 않으므로, clone한 빈 원격을 "원격 있음·추적 ref 없음"으로 판별한다. `Fetch(ctx, remote, branch)`는 branch가 있으면 검증한 그 브랜치를 받고, 비어 있으면 `git fetch -- <remote>`로 원격의 설정된 refspec을 쓴다. 프로젝트 추가·갈음은 기존 clone의 빈 원격도 받아 온 뒤 로컬 unborn·추적 ref 없음이 같음을 판단해야 하므로, 아직 없는 브랜치를 명시해 fetch 실패를 일으키지 않는다.
 
 구현: [Repo](../../../core/gitops/repo.go), [clone](../../../core/gitops/clone.go), [명령 실행](../../../core/gitops/command.go), [Git 어댑터](../../../core/engine/repo.go), [원격·추적 ref·push](../../../core/gitops/push.go).
 

@@ -91,6 +91,9 @@ func addReviewOpenTasks(t *testing.T, f *fixture) {
 		id := fmt.Sprintf("open-%d", i)
 		tasks := []graph.Task{{ID: "build", Title: "独立作業", Spec: "NONOVERLAP-SPEC", Touches: []string{"elsewhere/"}, Allowed: []string{"elsewhere/"}}}
 		var edges []graph.Edge
+		if i == 1 {
+			tasks[0].Allowed, tasks[0].Spec = []string{"core/eng"}, "NAME-PREFIX-SPEC"
+		}
 		if i == 0 {
 			tasks = []graph.Task{
 				{ID: "build", Title: "競合作業", Spec: "OVERLAP-SPEC", Touches: []string{"elsewhere/"}, Allowed: []string{`core\engine\`}},
@@ -127,7 +130,7 @@ func checkReviewPacket(t *testing.T, packet string) {
 		}
 		last = at
 	}
-	for _, text := range []string{reviewDraftText, "Goal draft, 초안 r1, main ", "REVIEW-PROTOCOL 0절", "open-0", "open-41", "touches [elsewhere/]", `allowed [core\engine\]`, "deps [open-0/build]", "OVERLAP-SPEC", "EMPTY-TOUCHES-SPEC", "goal-review", "最初の決定", "decision.txt", "登録してください", "依頼した設計者の回答"} {
+	for _, text := range []string{reviewDraftText, "Goal draft, 초안 r1, main ", "REVIEW-PROTOCOL 0절", "open-0", "open-41", "touches [elsewhere/]", `allowed [core\engine\]`, "deps [open-0/build]", "OVERLAP-SPEC", "NAME-PREFIX-SPEC", "EMPTY-TOUCHES-SPEC", "goal-review", "最初の決定", "decision.txt", "登録してください", "依頼した設計者の回答"} {
 		if !strings.Contains(packet, text) {
 			t.Errorf("packet missing %q", text)
 		}

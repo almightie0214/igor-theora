@@ -269,7 +269,7 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 }
 
 func fixtureLimits() Limits {
-	return Limits{MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
+	return Limits{MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2, CompactionPercent: 50,
 		MaxTotalTokens: 4000000, NoProgressWindow: 4,
 		MaxRunDuration: 2 * time.Hour, RunTimeout: 15 * time.Minute,
 		ProviderBackoffInitial: time.Minute, ProviderBackoffMax: 30 * time.Minute}

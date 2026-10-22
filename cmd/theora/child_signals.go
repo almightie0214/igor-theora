@@ -88,7 +88,7 @@ type childSignals struct {
 	done          chan struct{}
 	halted        bool
 	now           func() time.Time
-	// all already covers the hive session poll.
+	// all already covers the portal session poll.
 	requests pollRequests
 	wakeup   chan struct{}
 	ticks    <-chan time.Time
@@ -229,11 +229,15 @@ func (s *childSignals) refresh() {
 func (s *childSignals) pollSessions() {
 	defer connectProjectWake(s.project, s.wake)
 	dir := settingsDir(s.project)
-	for _, key := range accountFiles(dir, "hive") {
-		if s.ctx.Err() != nil {
-			return
+	for provider := range portalProviders {
+		for _, key := range accountFiles(dir, provider) {
+			if s.ctx.Err() != nil {
+				return
+			}
+			if _, err := readPortalSession(dir, provider, key); err == nil {
+				s.queryAccount(dir, provider, key, false)
+			}
 		}
-		s.queryAccount(dir, "hive", key, false)
 	}
 }
 

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {$,providerRows,table,row,box,role,pick,openAccounts,installSettings} from './console_account_setup.mjs';
-import {document,run,flush,V,apiOverrides,boot,baseFor} from './console_dom_fixture.mjs';
+import {document,run,flush,V,apiOverrides,boot,baseFor,dispatch,viewport,viewportEvent} from './console_dom_fixture.mjs';
 
 await openAccounts();
 await installSettings();
 
 // Comparison candidates are the saved settings list, not a live provider query.
-Object.getPrototypeOf(document.createElement('dialog')).showModal=function(){this.open=true;};
+Object.getPrototypeOf(document.createElement('dialog')).showModal=function(){this.open=true;this.setAttribute('open','');};
 run(`const compareFetch=fetch;fetch=async(path,options={})=>{
  const url=new URL(path,location);
  if(url.pathname==='/api/settings'){if(url.search)throw new Error('comparison requested profile refresh');return {ok:true,status:200,json:async()=>({models:{codex:[{id:'saved-only',listed:true,reasoning_efforts:['none','low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]}],claude:[{id:'opus',reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]},{id:'unknown'}],xai:[]}})};}
@@ -23,6 +23,28 @@ chooseArm('codex:saved-only');assert.equal(arm.querySelector('.fast-toggle').hid
 assert.deepEqual(arm.querySelector('[name="effort"]').children.map(n=>n.getAttribute('value')),['none','low','medium','high','xhigh','max']);
 arm.querySelector('[name="effort"]').value='none';chooseArm('claude:opus');assert.equal(arm.querySelector('[name="effort"]').value,'none');assert.match(arm.textContent,/none · 지원 목록에 없음/);
 chooseArm('claude:unknown');assert.equal(arm.querySelector('[name="effort"]').children.length,1);assert.equal(arm.querySelector('[name="effort"]').value,'none');assert.match(arm.textContent,/지원 미확인/);assert.equal(arm.querySelector('.fast-toggle').hidden,true);
+{
+ const dialog=$('compare-dialog'),trigger=arm.querySelector('.model-name');
+ trigger.click();await flush();
+ const inner=arm.querySelector('.model-menu'),choice=document.activeElement;
+ viewport.height=410;viewport.offsetTop=40;viewportEvent('resize');viewportEvent('scroll');
+ assert.equal(inner.matches(':popover-open'),true);assert.equal(document.activeElement===choice,true);
+ const escape={target:choice,key:'Escape',defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopPropagation(){}};
+ dispatch('keydown',escape);await flush();
+ assert.equal(inner.matches(':popover-open'),false);assert.equal(dialog.open,true,'inner Escape canceled the comparison form');assert.equal(document.activeElement===trigger,true);
+ choice.focus();assert.equal(document.activeElement===trigger,true,'closed inner menu accepted focus');
+ const id=dialog.querySelector('[name="id"]'),effort=arm.querySelector('[name="effort"]');id.value='draft-comparison';
+ trigger.click();await flush();
+ // Tab's native default moves to the next field; this fixture supplies that focus transfer.
+ dispatch('keydown',{target:document.activeElement,key:'Tab'});effort.focus();
+ assert.equal(inner.matches(':popover-open'),true);assert.equal(document.activeElement===effort,true);
+ const outsideEscape={target:effort,key:'Escape',defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopPropagation(){}};
+ dispatch('keydown',outsideEscape);await flush();
+ assert.equal(inner.matches(':popover-open'),false,'Tab out left the inner menu without Escape ownership');
+ assert.equal(outsideEscape.defaultPrevented,true);assert.equal(dialog.open,true);assert.equal($('compare-dialog')===dialog,true);
+ assert.equal(dialog.querySelector('[name="id"]')===id,true);assert.equal(id.value,'draft-comparison');assert.equal(effort.value,'none');assert.equal(document.activeElement===trigger,true);
+ const cancel=dialog.querySelector('[data-action="compare-cancel"]');cancel.click();await flush();assert.equal(dialog.isConnected,false);
+}
 console.log('PASS role and comparison capabilities: five Claude levels, confirmed Codex Fast only, unknown current value, unsupported value preserved and editable; comparison reads saved settings only');
 
 const coralModels={codex:[{id:'sol'}],claude:[{id:'opus'}],xai:[{id:'grok'}],coral:[{id:'deepseek',listed:true,context_tokens:1048576,reasoning_efforts:['low','high','max']}]};

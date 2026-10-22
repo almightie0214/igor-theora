@@ -19,6 +19,8 @@ export const badge = (status,label) => {
  return `<span class="badge ${esc(status)}">${esc(label??statusName(status))}</span>`;
 };
 export const pendingButton = (text, title='다음 단계에서 연결할 쓰기 동작') => `<button disabled title="${esc(title)}">${esc(text)}</button>`;
+// Touch reorder starts here; the row body stays a scroll so a swipe is not a priority write (§18.9).
+const orderHandle = () => `<button type="button" class="icon-btn order-handle" aria-label="순서 이동" data-tip="순서 이동">${icons.grip}</button>`;
 export const actionButton = (text, action, attrs='') => {
  const all=`data-action="${esc(action)}" ${attrs}`;
  const icon=action==='provider-disconnect'?(text==='키 삭제'?'trash':'x'):action==='judge-delete'?'trash':action==='role-add'?'plus':action==='accounts-refresh'||action==='models-refresh'?'refresh':'';

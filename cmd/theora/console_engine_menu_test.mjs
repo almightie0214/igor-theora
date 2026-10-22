@@ -41,6 +41,10 @@ for(const [state,restarting,label] of [['running',false,'엔진 실행 중'],['r
  assert.equal(!!item('engine-reload'),state!=='stopped');$('engine-menu').hidePopover();
 }
 data.engine.restarting=false;await refresh();
+$('engine').bounds={bottom:74,right:400};document.documentElement.clientWidth=500;
+show();
+assert.match($('engine-menu').querySelector('[data-action="engine-start"]').getAttribute('title'),/Task.*자동시작.*초기화/);
+$('engine-menu').hidePopover();
 for(const [action,path,waiting] of [['engine-start','/engine/start','켜는 중…'],['engine-reload','/engine/reload',null],['engine-stop','/engine/stop','끄는 중…'],['ui-restart','/ui/restart',null]]){
  show();const button=action==='ui-restart'?$('engine-menu').querySelector('[data-action="ui-restart"]'):item(action);assert.ok(button);
  run('menuHold=true');button.click();await flush();

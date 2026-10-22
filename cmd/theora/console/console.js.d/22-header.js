@@ -56,11 +56,13 @@ function engineMenu() {
 $('engine').onclick=()=>{
  const menu=$('engine-menu');
  if(menu.matches(':popover-open')){menu.hidePopover();return;}
- const rect=$('engine').getBoundingClientRect();
- menu.style.top=rect.bottom+4+'px';menu.style.right=Math.max(8,document.documentElement.clientWidth-rect.right)+'px';
  menu.showPopover();
 };
-$('engine-menu').addEventListener('toggle',event=>{$('engine').setAttribute('aria-expanded',String(event.newState==='open'));if(event.newState==='open'){const box=$('engine-menu').getBoundingClientRect();if(box.width>8&&box.bottom>window.innerHeight-8)$('engine-menu').style.top=Math.max(8,window.innerHeight-8-box.height)+'px';$('engine-menu').querySelector('button:not(:disabled)')?.focus();}});
+$('engine-menu').addEventListener('toggle',event=>{
+ $('engine').setAttribute('aria-expanded',String(event.newState==='open'));
+ if(event.newState==='open'){V.placeSurface($('engine-menu'),$('engine'));$('engine-menu').querySelector('button:not(:disabled)')?.focus();}
+ else $('engine').focus({preventScroll:true});
+});
 $('engine-menu').addEventListener('keydown',event=>V.menuKeys(event,$('engine-menu'),$('engine'),()=>$('engine-menu').hidePopover()));
 for(const name of ['engine-start','engine-stop'])posted(name,{engine:true, send:button=>post('/engine/'+name.slice(7),{},button.dataset.source)});
 posted('engine-reload',{send:button=>post('/engine/reload',{},button.dataset.source), note:()=>toast('엔진이 설정·main·인증을 다시 확인합니다','info')});

@@ -5,7 +5,7 @@ function readRoles() {
 function settingsPayload(kind) {
  if(kind.startsWith('role:')){const role=kind.slice(5);return {role,before:state.saveDrafts.get(kind)?.before||state.settings.roles[role]||[],entries:roleArray(role).map(r=>({...r}))};}
  if(kind==='retro')return {retro:{every:state.settings.retro.every,at:state.settings.retro.at}};
- if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value)};
+ if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value),compaction_percent:Number($('compaction-percent').dataset.current)};
  if(kind==='cache')return {claude_ttl:document.querySelector('[data-cache]:checked')?.value||state.settings.cache?.claude_ttl||'1h'};
  if(kind==='judge')return {enabled:document.querySelector('[data-judge-enabled]').getAttribute('aria-pressed')==='true'};
  if(kind.startsWith('credits:'))return {account:kind.slice(8),allow:document.querySelector(`[data-credits="${CSS.escape(kind.slice(8))}"]`).getAttribute('aria-pressed')==='true'};
@@ -44,7 +44,7 @@ function autosave(kind) {
  if(state.saveDrafts.get(kind)?.revision)payload.revision=state.saveDrafts.get(kind).revision;
  state.saveDrafts.set(kind,payload);
  if(kind==='retro')Object.assign(state.settings.retro,payload.retro);
- if(kind==='limits')state.settings.limits={max_parallel_tasks:payload.max_parallel_tasks};
+ if(kind==='limits')state.settings.limits={max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent};
  if(kind==='cache')state.settings.cache={claude_ttl:payload.claude_ttl};
  if(kind==='judge')state.settings.judge={...state.settings.judge,enabled:payload.enabled};
  if(kind.startsWith('credits:'))state.settings.credits={...state.settings.credits,[payload.account]:payload.allow};
@@ -172,6 +172,7 @@ function effortEdit(input) {
  autosave('models');
 }
 document.addEventListener('change',event=>{
+ if(event.target.id==='compaction-percent'){autosave('limits');rememberSettingsForm('execution');return;}
  if(event.target.matches('[data-window]')){windowEdit(event.target);return;}
  if(event.target.matches('[data-cache]')){autosave('cache');return;}
  if(event.target.matches('[data-cache-days]')){cacheDaysChanged(event.target.value);paintSettings(state.settings);return;}
@@ -188,6 +189,10 @@ document.addEventListener('input',event=>{
  if(state.columnMenu && event.target===state.columnMenu.input){state.columnMenu.index=-1;paintColumnFilter();return;}
  if(event.target.matches('[data-window]')){windowEdit(event.target);return;}
  if(event.target.matches('[data-models-search]')){state.modelsSearch=event.target.value;filterModels();return;}
+ if(event.target.id==='compaction-percent'){
+  event.target.dataset.current=event.target.value;
+  $('compaction-percent-value').textContent=event.target.value+'%';
+ }
  if(event.target.id==='max-parallel-tasks')autosave('limits');
 });
 document.addEventListener('click',event=>{

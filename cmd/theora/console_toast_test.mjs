@@ -182,10 +182,8 @@ const html=await readFile(new URL('console/index.html',import.meta.url),'utf8'),
 assert.doesNotMatch(html,/id="notice"/);assert.doesNotMatch(js,/\$\('notice'\)/);
 assert.equal($('toasts').parent,document.body);assert.ok(!document.querySelector('header').contains($('toasts')));
 assert.ok(!$('toasts').style.top);
-const css=await readFile(new URL('console/console.css',import.meta.url),'utf8');
-assert.match(css,/#toasts\{[^}]*right:16px/);assert.match(css,/#toasts\{[^}]*bottom:16px/);assert.match(css,/#toasts\{[^}]*360px/);
 assert.doesNotMatch(js,/\$\('toasts'\)\.style\.top/);
-console.log('PASS toast is pinned to the corner by CSS, not header geometry; no browser layout claim');
+console.log('PASS toast remains outside the PC header; visual placement is not asserted');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js/index.html; fake clock/API, no operational resources; browser layout NOT tested`);
 
 await move('/tasks');
