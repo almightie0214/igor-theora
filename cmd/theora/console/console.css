@@ -358,7 +358,10 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .log-new.log-new{position:absolute;left:50%;bottom:8px;z-index:2;transform:translateX(-50%);background:var(--bg);box-shadow:var(--shadow-pop);border:0}
 .event{border-bottom:1px solid var(--line);font-size:13px}
 .event-line{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;gap:8px;height:32px;min-height:32px;padding:0 8px}
-.event[aria-expanded=true]>.event-line{position:sticky;top:32px;z-index:1;background:var(--bg);border-bottom:1px solid var(--line)}
+/* An expanded head line wraps its content and sticks right under the run heading's measured
+   height, so a long model or path stays readable on a narrow detail (§18.6). */
+.event[aria-expanded=true]>.event-line{position:sticky;top:var(--run-head,32px);z-index:1;align-items:start;height:auto;min-height:32px;padding:6px 8px;background:var(--bg);border-bottom:1px solid var(--line)}
+.event[aria-expanded=true]>.event-line .event-text{white-space:normal;overflow-wrap:anywhere}
 .kind-chip{display:inline-flex;align-items:center;height:20px;max-width:100%;padding:0 6px;border-radius:var(--r-sm);font-size:11px;font-weight:500;white-space:nowrap;background:var(--pending-bg);color:var(--text-sub)}
 .kind-start{background:var(--ready-bg);color:var(--text-sub)}
 .kind-model{background:var(--accent-soft);color:var(--text-sub)}
@@ -377,9 +380,9 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .event-waiting{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;color:var(--muted)}
 .event-waiting .icon{animation:log-spin 1s linear infinite}
 @keyframes log-spin{to{transform:rotate(360deg)}}
-.run-model{color:inherit;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.run-model{color:inherit;min-width:0;overflow-wrap:anywhere}
 .run-round{margin-left:auto;color:var(--muted)}
-.run-extra{color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.run-extra{color:var(--muted);min-width:0;overflow-wrap:anywhere}
 .diff-del{color:var(--del-text)}
 .diff-add{color:var(--add-text)}
 .diff-del-line{display:block;color:var(--del-text);background:var(--bg-sub)}
@@ -392,10 +395,12 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .event-detail pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .event-detail th,.event-detail td{white-space:normal;overflow-wrap:anywhere}
 .event time{display:flex;align-items:center;gap:4px;color:var(--muted);white-space:nowrap;font-family:"JetBrains Mono",Consolas,monospace;font-size:12px;font-variant-numeric:tabular-nums}
-.run-heading{position:sticky;top:0;z-index:2;display:flex;align-items:center;height:32px;min-height:32px;padding:0 8px;background:var(--bg-sub);font-size:12px;font-weight:500;overflow:hidden;white-space:nowrap}
+/* The heading wraps instead of clipping, so the role, model, effort, round and command stay
+   readable inside a narrow detail; its measured height feeds the expanded head line (§18.6). */
+.run-heading{position:sticky;top:0;z-index:2;display:flex;align-items:center;flex-wrap:wrap;gap:0 4px;height:auto;min-height:32px;padding:4px 8px;background:var(--bg-sub);font-size:12px;font-weight:500;white-space:normal;overflow-wrap:anywhere}
 .run-open .run-heading{background:var(--bg-sub);font-weight:500}
 .run-nested{margin-left:12px;border-left:1px solid var(--line)}
-.run-nested-heading{display:flex;align-items:center;height:32px;padding:0 8px;background:var(--bg-sub);color:var(--text);font-size:12px;font-weight:500;overflow:hidden}
+.run-nested-heading{display:flex;align-items:center;flex-wrap:wrap;gap:0 4px;height:auto;min-height:32px;padding:4px 8px;background:var(--bg-sub);color:var(--text);font-size:12px;font-weight:500;white-space:normal;overflow-wrap:anywhere}
 .settings-layout{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:calc(100vh - 46px)}
 .settings-nav{border-right:1px solid var(--line);padding:16px 10px;display:flex;flex-direction:column;gap:4px}
 .settings-nav a{padding:8px 10px;border-radius:6px}

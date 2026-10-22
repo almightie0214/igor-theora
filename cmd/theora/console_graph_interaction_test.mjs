@@ -44,6 +44,11 @@ node('A/g','A/g/a').click();group('A/g').querySelector('.graph-scroll').click();
 node('A/g','A/g/d').click();await flush();assertPick('A/g','A/g/d');assert.equal(sources('A/g').length,2,'leaf highlights its incoming body and tip');
 node('A/h','A/g/a').click();await flush();assertPick('A/h','A/g/a');assert.equal(sources('A/g').length,0,'same reference Task isolated by display Goal');
 node('B/g','B/g/a').click();await flush();assertPick('B/g','B/g/a');assert.equal(sources('A/h').length,0);assert.equal(run('state.selected'),'B/g/a');
+// Returning from the detail keeps the chosen node and gives it back the focus.
+document.getElementById('close-detail').onclick();await flush();
+assert.equal(document.getElementById('detail').hidden,true);assert.equal(run('state.selected'),'');
+assertPick('B/g','B/g/a');assert.equal(document.activeElement.dataset.task,'B/g/a','the returned graph lost its node focus');
+assert.equal(run('state.graphPick').task,'B/g/a');
 assert.deepEqual(originals('A/g').map(e=>({...e.attrs})),originalsBefore,'original paths and markers untouched');
 const scrollA=group('A/g').querySelector('.graph-scroll'),scrollB=group('B/g').querySelector('.graph-scroll');
 scrollA.scrollLeft=41;scrollB.scrollLeft=87;node('B/g','B/g/a').focus();

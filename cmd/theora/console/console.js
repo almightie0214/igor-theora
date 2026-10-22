@@ -6,8 +6,10 @@ import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
 const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),rolesPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,groupBusy:new Set(),groupResult:null,navFolded:false,editFocus:false,navHold:false};
 V.setProviderSource(() => state.snapshot?.providers || []);
-Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
+Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null,pageFocus:null});
 let route, routeTask, home, screen;
+// A detail remembers the list item that opened it, so leaving it returns there.
+let detailOpener=null, detailReturn=null, detailHome='';
 let addressKey=location.href, detailAddress='', readID=0, retiredReads=[];
 const liveReads=new Map();
 // History and popstate share the same boundary, including row-opened details.
@@ -330,7 +332,12 @@ function applyRoute(firstSend=null) {
  if(screen==='settings' && previous!=='settings')state.settingsDirty=true;
  // The continuity table reads the store when its tab opens, not on every repaint (§18.9).
  if(route!=='/settings/execution'){state.cacheLoaded=null;state.cacheReport=null;}
- if(!routeTask || state.selected!==[state.source||currentProject(),routeTask].filter(Boolean).join('/'))clearTaskDetail(false);
+ const closing=state.selected?{element:detailOpener,task:state.selected,home:detailHome}:null;
+ if(!routeTask || state.selected!==[state.source||currentProject(),routeTask].filter(Boolean).join('/')){
+  clearTaskDetail(false);
+  // Only the list this detail covered gets its opener back, not an unrelated one.
+  if(closing && !routeTask && ['tasks','done'].includes(screen) && closing.home===location.href)detailReturn=closing;
+ }
  $('title').textContent=titles[screen];document.body.dataset.screen=screen;
  $('counts').hidden=screen==='design' || ['projects','usage','settings','compare'].includes(screen);
  $('page-tools').hidden=!['tasks','done','usage'].includes(screen);
@@ -340,6 +347,7 @@ function applyRoute(firstSend=null) {
  $('project-operations').hidden=true;
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
  state.tablePending=false;tableSizing.cancel();
+ if(screen!=='compare')state.pageFocus=null;
  if(!continued && !(previous==='design' && screen==='design'))$('content').replaceChildren();$('page-detail').hidden=true;
  $('search').hidden=!['tasks','done'].includes(screen);$('project-filter').hidden=!['tasks','done'].includes(screen);
  for(const link of document.querySelectorAll('#sidebar nav a,#bottom-tabs a,#bottom-menu a'))link.classList.toggle('active',link.getAttribute('href')==='/'+screen);
@@ -617,12 +625,17 @@ function clearDetailActions() {
 function clearTaskDetail(changeURL=true) {
  saveDraft();
  state.selected='';state.detailSerial++;state.logSerial++;clearDetailActions();
- $('detail').hidden=true;$('detail').classList.remove('expanded');markSelected();
+ detailOpener=null;detailHome='';$('detail').hidden=true;$('detail').classList.remove('expanded');markSelected();
  if(changeURL)address(home,'replace');
  if(changeURL)routeTask='';
- syncPolling();
+ syncPolling();sizePanels();
 }
-$('close-detail').onclick=()=>{clearTaskDetail();paintPagePanel();};
+// Closing a detail returns to the list it covered: selection cleared, focus on its opener.
+function closeTaskDetail(opener=null) {
+ const back={element:opener||detailOpener,task:state.selected};
+ clearTaskDetail();paintPagePanel();focusListTarget(back);
+}
+$('close-detail').onclick=()=>closeTaskDetail();
 function paintExpand() {
   const button=$('expand'),expanded=$('detail').classList.contains('expanded');
   button.setAttribute('aria-label',expanded?'축소':'확대');
@@ -654,6 +667,15 @@ function sizePanels() {
  }
  const panel=[$('detail'),$('page-detail')].find(panel=>!panel.hidden);
  $('content-wrap').inert=!!panel&&(width<900||panel.classList.contains('expanded'));
+ sizeRunHeads();
+}
+// A covered list cannot be touched; a returned one gets its opener back.
+function focusListTarget(back) {
+ const element=back?.element;
+ if(element?.isConnected && !element.closest?.('[hidden]')){element.focus({preventScroll:true});return;}
+ const matches=[...document.querySelectorAll('#content [data-task]')].filter(node=>node.dataset.task===back?.task && !node.closest('[hidden]'));
+ const target=matches.find(node=>node.matches('tr[data-task]'))||matches[0]||$('content')?.querySelector('.table-scroll');
+ target?.focus({preventScroll:true});
 }
 function setPanelWidth(panel,value) {
  const {min,max}=panelRange();
@@ -677,10 +699,7 @@ for(const panel of [$('detail'),$('page-detail')]) {
 }
 new ResizeObserver(sizePanels).observe($('stage'));
 new MutationObserver(sizePanels).observe($('stage'),{subtree:true,attributes:true,attributeFilter:['hidden','class']});
-$('detail-back').onclick=()=>{
- $('detail').hidden=true;$('detail').classList.remove('expanded');address(home,'replace');routeTask='';sizePanels();
- document.querySelector('tr.selected,.graph-node.selected')?.focus({preventScroll:true});
-};
+$('detail-back').onclick=()=>closeTaskDetail();
 $('raw').onclick=()=>{const raw=$('raw');raw.setAttribute('aria-pressed',String(raw.getAttribute('aria-pressed')!=='true'));state.logSerial++;state.logBusy=false;state.after=0;$('detail-log').replaceChildren();loadLog();};
 function detailTab(tab) {
  state.detailTab=['log','goal','task'].includes(tab)?tab:'log';
@@ -690,6 +709,8 @@ function detailTab(tab) {
  }
  $('detail-log').hidden=state.detailTab!=='log';$('log-pane').hidden=state.detailTab!=='log';$('raw').hidden=state.detailTab!=='log';
  $('detail-goal').hidden=state.detailTab!=='goal';$('detail-overview').hidden=state.detailTab!=='task';
+ // A heading is measured only while its log is visible, so the tab draws its band again.
+ if(state.detailTab==='log')sizeRunHeads();
  if(state.detailTab==='goal')loadGoal();
  if(state.detailTab==='task' && state.task && state.taskDirty){state.taskDirty=false;refreshTask(state.serial).catch(fail);}
 }
@@ -834,6 +855,7 @@ function markSelected(){
  for(const tr of document.querySelectorAll('tr[data-task]'))tr.classList.toggle('selected',tr.dataset.task===state.selected);
  paintGraphSelection();
  for(const cell of document.querySelectorAll('#board tr.group td'))cell.colSpan=boardColumns();
+ const back=detailReturn;detailReturn=null;if(back)focusListTarget(back);
 }
 function paintScope() {
  const d=boardData();if(!d)return;
@@ -2160,14 +2182,18 @@ function ensureWaiting(section) {
 }
 function toggleTaskDetail(target) {
  if(!$('detail').hidden && taskParts(target.dataset.task).join('/')===state.selected) {
-  state.graphPick=null;clearTaskDetail();paintPagePanel();return;
+  state.graphPick=null;closeTaskDetail(target);return;
  }
  if(target.matches('.graph-node'))selectGraphNode(target);
- openTask(target.dataset.task);
+ openTask(target.dataset.task,true,target);
 }
-async function openTask(key,changeURL=true) {
+async function openTask(key,changeURL=true,opener=null) {
  saveDraft();
- if(changeURL){state.runFocus='';address(taskAddress(key),'replace');}
+ // The first detail of a list starts a history entry; its target swaps reuse that entry.
+ if(!state.selected)detailHome=addressKey;
+ if(opener)detailOpener=opener;
+ else if(!state.selected)detailOpener=document.activeElement?.closest?.('[data-task]')||null;
+ if(changeURL){state.runFocus='';address(taskAddress(key),state.selected?'replace':'push');}
  detailAddress=addressKey;
  const parts=taskParts(key);key=parts.join('/');state.source=parts[0];state.taskRef=parts.slice(1).join('/');
  const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logNew=0;state.logBusy=false;revealDetail();markSelected();$('detail-log').replaceChildren();paintLogNotice(0);$('detail-heading').replaceChildren();clearDetailActions();$('detail-overview').replaceChildren();$('detail-goal').replaceChildren();state.task=null;state.goal=null;state.goalRequest=null;
@@ -2277,6 +2303,19 @@ function paintRunHeading(section) {
  if(run.model){const model=document.createElement('span');model.className='run-model';model.setAttribute('data-user','');model.textContent=' · '+run.model+(data.effort?' · '+data.effort:'');section.firstChild.append(model);}
  if(meta.extra){const extra=document.createElement('span');extra.className='run-extra muted';extra.textContent=meta.extra;section.firstChild.append(extra);}
  if(meta.round){const round=document.createElement('span');round.className='run-round muted';round.textContent=meta.round;section.firstChild.append(round);}
+ sizeRunHead(section);
+}
+// The sticky band carries the run heading's measured height, so an expanded head line sits right
+// under a heading that wrapped and never under its text (§18.6).
+function sizeRunHead(section) {
+ const head=section?.firstChild;
+ if(!head?.classList?.contains('run-heading'))return;
+ const height=head.getBoundingClientRect?.().height;
+ if(Number.isFinite(height)&&height>0)section.style.setProperty('--run-head',Math.round(height)+'px');
+}
+function sizeRunHeads() {
+ if($('detail').hidden || $('log-pane').hidden)return;
+ for(const section of $('detail-log').querySelectorAll('section'))sizeRunHead(section);
 }
 function modelRow(section,pending,key,text) {
  const line=drawLogRow(section,{kind:'model_response',label:'모델',at:pending.at,text,more:true,seq:pending.seq},false,key);
@@ -2720,6 +2759,10 @@ function paintCompare() {
  if(!report && !state.compareData.compares)return;
  $('content').innerHTML=report?V.compareReport(state.compareData,state.goalPending):V.compareList(state.compareData);
  wrap.scrollTop=top;
+ if(report)return;
+ // The list reached by leaving a report returns focus to the row that opened it.
+ const back=state.pageFocus;state.pageFocus=null;
+ if(back?.compare)[...$('content').querySelectorAll('tr[data-compare]')].find(row=>row.dataset.compare===back.compare)?.focus({preventScroll:true});
 }
 async function compareDialog(opener) {
  if($('compare-dialog'))return;
@@ -3141,7 +3184,7 @@ document.addEventListener('click',event=>{
  const action=event.target.closest('[data-action]');if(action){if(action.dataset.action==='run-halt'){event.preventDefault();return;}if(!action.disabled)writeAction(action);return;}
  const task=event.target.closest('[data-task]');if(task){if(task.matches('tr[data-task],.graph-node'))toggleTaskDetail(task);else openTask(task.dataset.task);return;}
  if(event.target.closest('[data-graph-goal]')){state.graphPick=null;paintGraphSelection();}
- const compare=event.target.closest('tr[data-compare]');if(compare){navigate('/compare/report/'+compare.dataset.compare).catch(fail);return;}
+ const compare=event.target.closest('tr[data-compare]');if(compare){state.pageFocus={compare:compare.dataset.compare};navigate('/compare/report/'+compare.dataset.compare).catch(fail);return;}
  const quota=event.target.closest('[data-quota]');if(quota&&!event.target.closest('a')){state.quota=quota.dataset.quota;remember('quota',state.quota);quotas();return;}
  const tab=event.target.closest('[data-usage]');if(tab){state.usage=tab.dataset.usage;$('page-detail').classList.remove('expanded');refresh();}
 });
