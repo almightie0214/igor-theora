@@ -54,6 +54,7 @@ function fillModelChoices() {
   const menu=row.querySelector('.model-menu'), focused=menu.contains(document.activeElement)?document.activeElement.dataset.pick:undefined;
   const name=row.closest('tbody[data-role]').dataset.role, count=roleArray(name).length;
   menu.innerHTML=V.modelMenu(name,row.dataset.model||'',state.settings.models,state.settings.models_shown||[],V.configuredModels(readRoles()),Number(row.dataset.roleRow),count);
+  if(!menu.hidden)V.placeSurface(menu,menu.previousElementSibling);
   if(focused!==undefined)[...menu.querySelectorAll('[data-pick]')].find(option=>option.dataset.pick===focused)?.focus();
  }
  paintShownModels();

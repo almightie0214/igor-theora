@@ -510,7 +510,11 @@ async function checkFloatingPanels() {
  assert.equal(menu.matches(':popover-open'),false);assert.equal(document.activeElement===trigger,true,'native outside dismissal returns to the trigger');
  const filter=$('content').querySelector('[data-column-filter]');filter.click();await flush();
  const input=run('state.columnMenu.input');input.value='Alpha';input.selectionStart=1;input.selectionEnd=3;
+ const surface=run('state.columnMenu.root'),bounds=surface.getBoundingClientRect;
+ let measured=surface.querySelectorAll('[data-column-value]').map(n=>n.dataset.columnValue);
+ surface.getBoundingClientRect=()=>{measured=surface.querySelectorAll('[data-column-value]').map(n=>n.dataset.columnValue);return bounds.call(surface);};
  dispatch('input',{target:input});input.focus();
+ assert.deepEqual(measured,surface.querySelectorAll('[data-column-value]').map(n=>n.dataset.columnValue),'filter placement measured the previous result list');
  viewport.width=844;viewport.height=390;viewport.offsetTop=0;viewportEvent('resize');
  assert.equal(run('state.columnMenu.input')===input,true);assert.equal(input.value,'Alpha');
  assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,3);assert.equal(document.activeElement===input,true);assert.equal(writes.length,before);

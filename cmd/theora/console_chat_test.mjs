@@ -252,8 +252,13 @@ test('model popover keeps its search and delegates pointer and keyboard selectio
  const button=document.getElementById('design-model'),menu=document.getElementById('design-model-menu'),search=document.getElementById('design-model-search');
  const click=target=>{const event={target};for(let node=target;node;node=node.parentElement)node.onclick?.(event);};
  const key=(value)=>{let prevented=false,stopped=false;search.onkeydown({key:value,isComposing:false,preventDefault(){prevented=true;},stopPropagation(){stopped=true;}});return {prevented,stopped};};
- const before=calls.length;
- button.onkeydown({key:'ArrowDown',preventDefault(){}});
+ const before=calls.length,measurements=[];
+ // Measurement consumes the rendered options, with a taller box as real choices are inserted.
+ const bounds=menu.getBoundingClientRect,anchor=button.getBoundingClientRect;
+ button.getBoundingClientRect=()=>({left:700,right:880,top:720,bottom:748,width:180,height:28});
+ menu.getBoundingClientRect=()=>{const choices=menu.querySelectorAll('[role=option]').map(n=>n.dataset.value);measurements.push(choices);const height=44+choices.length*44;return {left:0,right:300,top:0,bottom:height,width:300,height};};
+ const measuredChoices=()=>assert.deepEqual(measurements.at(-1),menu.querySelectorAll('[role=option]').map(n=>n.dataset.value),'placement did not consume the current rendered choices');
+ button.onkeydown({key:'ArrowDown',preventDefault(){}});measuredChoices();
  assert.equal(menu.matches(':popover-open'),true,'the model choices did not enter the native top layer');
  assert.equal(document.activeElement,search);
  search.value='sol';search.selectionStart=1;search.selectionEnd=3;search.oninput();
@@ -263,7 +268,9 @@ test('model popover keeps its search and delegates pointer and keyboard selectio
  assert.deepEqual(key('Escape'),{prevented:true,stopped:true},'the inner model menu did not consume Escape');
  assert.equal(menu.matches(':popover-open'),false);assert.equal(button.getAttribute('aria-expanded'),'false');assert.equal(document.activeElement,button);
  key('Enter');click(menu.querySelector('.menu-label'));await flush();assert.equal(calls.length,before,'closed choices accepted a key or pointer action');
- button.onclick();search.value='sol-mini';search.oninput();key('Enter');await flush();
+ button.onclick();measuredChoices();search.value='sol-mini';search.oninput();measuredChoices();
+ key('Escape');button.onclick();assert.equal(search.value,'');measuredChoices();
+ search.value='sol-mini';search.oninput();measuredChoices();key('Enter');await flush();
  assert.deepEqual(calls.at(-1),{path:'/design/model',body:{chat:7,model:{provider:'codex',model:'sol-mini',effort:'high',service_tier:'',context_tokens:0}}});
  assert.equal(document.activeElement,button);assert.equal(menu.matches(':popover-open'),false);
  button.onclick();search.value='gpt-6.1-sol';search.oninput();click(menu.querySelector('.menu-label'));await flush();
@@ -275,6 +282,7 @@ test('model popover keeps its search and delegates pointer and keyboard selectio
  button.onclick();menu.hidePopover();button.onclick();await flush();
  assert.equal(menu.matches(':popover-open'),true);assert.equal(menu.hidden,false);assert.equal(document.activeElement,search);
  menu.hidePopover();await flush();assert.equal(menu.hidden,true);assert.equal(document.activeElement,button);
+ menu.getBoundingClientRect=bounds;button.getBoundingClientRect=anchor;
  globalThis.window.innerWidth=1024;globalThis.window.innerHeight=768;
 });
 

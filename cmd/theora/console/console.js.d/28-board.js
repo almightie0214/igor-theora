@@ -60,6 +60,7 @@ function paintColumnFilter() {
  menu.options=fixed?fixed.map(key=>options.get(key)||[key,V.statusName(key),0]):[...options.values()].filter(([,label])=>label.toLowerCase().includes(menu.input.value.toLowerCase()));
  menu.list.innerHTML=T.columnFilter(menu.options,selected,V.esc,V.icons.check);
  menu.index=Math.min(menu.index,menu.options.length-1);
+ V.placeSurface(menu.root,document.querySelector('[data-column-filter="'+menu.column+'"]'));
  const active=menu.list.querySelectorAll('[role="option"]')[menu.index];
  if(active){active.classList.add('active');menu.focus.setAttribute('aria-activedescendant',active.id);active.scrollIntoView({block:'nearest'});}
  else menu.focus.removeAttribute('aria-activedescendant');
@@ -72,7 +73,7 @@ function openColumnFilter(button) {
  document.body.append(root);
  const input=root.querySelector('input'), list=root.querySelector('[role="listbox"]');
  state.columnMenu={root,column,input,list,focus:input||list,options:[],index:input?-1:0};
- root.showPopover();paintColumnFilter();V.placeSurface(root,button);state.columnMenu.focus.focus();button.setAttribute('aria-expanded','true');
+ root.showPopover();paintColumnFilter();state.columnMenu.focus.focus();button.setAttribute('aria-expanded','true');
 }
 function toggleColumnValue(key) {
  const menu=state.columnMenu, selected=columnOrder().filters[menu.column], option=menu.options.find(([value])=>value===key);
