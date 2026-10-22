@@ -14,8 +14,7 @@ import (
 
 func eventsCompact(ctx context.Context, project string, out, stderr io.Writer) (code int, err error) {
 	data := filepath.Join(project, ".theora", "data")
-	// Unlike run's stale-pid handling, compact refuses any existing lock,
-	// including unreadable files and dangling links, before opening the DB.
+	// Unlike run, compact refuses any existing lock, including an unreadable file or a dangling link, before opening the DB.
 	if _, err := os.Lstat(filepath.Join(data, "run.lock")); err == nil {
 		return 1, errors.New("theora run이 실행 중이다")
 	} else if !errors.Is(err, os.ErrNotExist) {

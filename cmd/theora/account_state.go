@@ -51,9 +51,8 @@ func accountCacheFromRecord(cache accountCache) accountCache {
 	return cache
 }
 
-// Only future model-denial cooldowns survive a child restart; usage is judged
-// from the quota table (§8.5). The cache records must outlive the child
-// because agent events still contain the original items.
+// Only a still-future model-denial cooldown is restored; usage is read from the quota table (§8.4).
+// Cache records outlive the child because agent events still hold the original items.
 func (p *fileProvider) resetAccountState() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -206,8 +205,7 @@ func (p *fileProvider) markAccountActive(provider, key string) {
 	if state.State == "active" || state.State == "rejected" {
 		return
 	}
-	// An earlier request may finish after another request exhausts API credit.
-	// Only expiry, not an overlapping success, makes the account usable again.
+	// A late success must not clear a still-valid credit exhaustion (§8.4).
 	until, _ := time.Parse(time.RFC3339, state.Until)
 	if state.State == "exhausted" && strings.HasPrefix(state.Reason, "credit: ") && until.After(p.now()) {
 		return
