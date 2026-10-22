@@ -102,10 +102,7 @@ func consoleReadProjects(ctx context.Context, project string, query url.Values) 
 			source.Error, d.Partial = err.Error(), true
 			continue
 		}
-		engine, err := consoleEngine(ctx, source.Path)
-		if err != nil {
-			engine = consoleRow{"error": err.Error()}
-		}
+		engine := consoleEngineView(ctx, source.Path)
 		delete(engine, "touch_waits")
 		d.Engines[source.ID] = engine
 		d.Execution[source.ID] = execution

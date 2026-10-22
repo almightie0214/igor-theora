@@ -208,3 +208,48 @@ func caseConsoleEngineObservation(t *testing.T) {
 		}
 	}
 }
+
+func caseConsoleComparison(t *testing.T) {
+	for _, contract := range []int{0, 1} {
+		t.Run([]string{"before-engine", "activated"}[contract], func(t *testing.T) {
+			a, _, b, sb, id, c, h := consoleExecutionFixture(t)
+			setEndpointContract(t, b, contract)
+			wakes := 0
+			c.wakeEngine = func(project, _ string) {
+				wakes++
+				if project != b {
+					t.Error("wrong wake", project)
+				}
+			}
+			beforeA, beforeB := projectDBImage(t, a), projectDBImage(t, b)
+			for _, action := range []string{"start", "stop"} {
+				out := consolePost(h, "/run/goal?project="+id, `{"goal":"g","action":"`+action+`"}`)
+				if out.Code != 409 || !strings.Contains(out.Body.String(), "/execution") || wakes != 0 || projectDBImage(t, b) != beforeB {
+					t.Fatal(action, out.Code, out.Body, wakes)
+				}
+			}
+			for _, action := range []string{"start", "stop"} {
+				out := consolePost(h, "/run/goal?project="+id, `{"goal":"theora-compare-test","action":"`+action+`"}`)
+				goal, err := sb.Goal(t.Context(), "theora-compare-test")
+				if out.Code != 200 || err != nil || goal.Stopped != (action == "stop") {
+					t.Fatal(action, out.Code, out.Body, goal, err)
+				}
+			}
+			if wakes != 2 || projectDBImage(t, a) != beforeA {
+				t.Fatal("comparison scope", wakes)
+			}
+		})
+	}
+	t.Run("CLI-contract-zero", func(t *testing.T) {
+		b, sb := executionTestProject(t)
+		seedTask(t, sb)
+		setEndpointContract(t, b, 0)
+		for _, action := range []string{"stop", "start"} {
+			code, _, stderr := invoke(t, b, "goal", action, "g")
+			goal, err := sb.Goal(t.Context(), "g")
+			if code != 0 || stderr != "" || err != nil || goal.Stopped != (action == "stop") {
+				t.Fatal(code, stderr, goal, err)
+			}
+		}
+	})
+}

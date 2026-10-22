@@ -61,7 +61,7 @@ run('screenRows({project:"B",engine:{...sourceViews.get("B").engine,state:"runni
 data.engine.state='running';await refresh();assert.equal(run('state.enginePending'),null);assert.equal(original.disabled,false);run('menuFinish=true');
 console.log('PASS engine menu: contract 0/1 cold start, observed states, source-scoped POSTs, pending until matching engine arrives, UI restart is shared');
 // Filtered-out engines still deliver named, independent event notices through SSE.
-const emit=(project,engine)=>run('events.handlers.rows({data:'+JSON.stringify(JSON.stringify({project,engine}))+'})');
+const emit=(project,engine)=>run('('+JSON.stringify(project)+'===currentProject()?events:projectStreams.get('+JSON.stringify(project)+')).handlers.rows({data:'+JSON.stringify(JSON.stringify({project,engine}))+'})');
 const engineA={...data.engine,rebuild:{stage:'building',head:'alpha-head'}};
 const engineB={...run('sourceViews.get("B").engine'),rebuild:{stage:'failed',head:'beta-head',error:'compile failed'}};
 await emit('A',engineA);await emit('B',engineB);await flush();
@@ -71,11 +71,21 @@ const betaNotice=notice('B');await emit('B',engineB);assert.equal(notice('B'),be
 await emit('A',{...engineA,rebuild:null});assert.equal(notice('A'),null);assert.equal(notice('B'),betaNotice);
 console.log('PASS project engine events: filtered-out Beta SSE error is named, independent of Alpha rebuild and deduplicated');
 await move('/tasks?project=B&view=status');
-run('const errorView=sourceViews.get("B");sourceViews.delete("B");state.engines.B={error:"bad runtime"};engineMenu()');
+const liveB={...run('sourceViews.get("B").engine'),state:'running'};
+await emit('B',liveB);await flush();
+const readError={error:'bad runtime',ui_page:liveB.ui_page,ui_style:liveB.ui_style,ui_revision:liveB.ui_revision};
+const priorState=$('toasts').querySelector('[data-toast-key="engine-state:B"]');
+await emit('B',readError);await flush();
 assert.ok($('engine').textContent.includes('상태 확인 불가'));assert.equal($('engine').title,'bad runtime');show();
 for(const action of ['engine-start','engine-stop','engine-reload'])assert.equal(item(action,'B'),null);
 assert.ok($('engine-menu').textContent.includes('상태 확인 불가'));$('engine-menu').hidePopover();
-run('sourceViews.set("B",errorView);engineMenu()');await move('/tasks?project=A&view=status');
+assert.ok(document.querySelector('tr[data-task="B/g/t"]'));
+const readNotice=$('toasts').querySelector('[data-toast-key="engine-read:B"]');assert.ok(readNotice.textContent.includes('Beta'));assert.ok(readNotice.textContent.includes('bad runtime'));
+assert.equal($('toasts').querySelector('[data-toast-key="engine-state:B"]'),priorState);
+await emit('B',readError);assert.equal($('toasts').querySelector('[data-toast-key="engine-read:B"]'),readNotice);
+await emit('B',liveB);await flush();assert.equal($('toasts').querySelector('[data-toast-key="engine-read:B"]'),null);
+show();assert.ok(item('engine-stop','B'));assert.ok(item('engine-reload','B'));$('engine-menu').hidePopover();
+await move('/tasks?project=A&view=status');
 console.log('PASS engine observation failure retains its diagnostic and offers no guessed engine action');
 
 

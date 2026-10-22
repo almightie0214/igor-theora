@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func caseProjectWakeIsolation(t *testing.T) {
@@ -47,6 +48,8 @@ func caseProjectWakeIsolation(t *testing.T) {
 	}
 	checkWakeEndpoint(t, a, b)
 	t.Run("RegisteredEngineWatches", checkProjectWatches)
+	t.Run("PendingEngineEndpoint", checkPendingProjectWatch)
+	t.Run("OwnedEngineEndpoint", checkOwnedProjectWatch)
 }
 
 func checkWakeEndpoint(t *testing.T, a, b string) {
@@ -130,6 +133,16 @@ func newProjectWatchPort(t *testing.T, project string) *projectWatchPort {
 	return p
 }
 
+func (p *projectWatchPort) clientDone(t *testing.T) <-chan struct{} {
+	p.port.mu.Lock()
+	defer p.port.mu.Unlock()
+	for _, done := range p.port.clients {
+		return done
+	}
+	t.Fatal("missing engine connection")
+	return nil
+}
+
 func checkProjectWatches(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -155,7 +168,7 @@ func checkProjectWatches(t *testing.T) {
 	take()
 	ctx, cancel := context.WithCancel(contractContext(t))
 	defer cancel()
-	stop, err := signals.watchProjects(ctx, a, "")
+	stop, err := signals.watchProjects(ctx, a)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,15 +177,7 @@ func checkProjectWatches(t *testing.T) {
 		awaitSignal(t, p.accepted)
 		awaitSignal(t, notices[i])
 	}
-	ports[1].port.mu.Lock()
-	var bClosed <-chan struct{}
-	for _, done := range ports[1].port.clients {
-		bClosed = done
-	}
-	ports[1].port.mu.Unlock()
-	if bClosed == nil {
-		t.Fatal("missing B engine connection before any browser")
-	}
+	bClosed := ports[1].clientDone(t)
 	registry := consoleProjectSources(a)
 	current, err := registry.resolve("")
 	if err != nil {
@@ -208,6 +213,74 @@ func checkProjectWatches(t *testing.T) {
 	}
 }
 
+func checkPendingProjectWatch(t *testing.T) {
+	project, _ := executionTestProject(t)
+	setEndpointContract(t, project, 0)
+	other, _ := executionTestProject(t)
+	foreign := newProjectWatchPort(t, other)
+	signals := newConsoleSignals()
+	own, remove, err := signals.subscribeChanges(project, []string{"run.state"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer remove()
+	otherNotice, removeOther, err := signals.subscribeChanges(other, []string{"run.state"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer removeOther()
+	ctx, cancel := context.WithCancel(contractContext(t))
+	retry := make(chan time.Time)
+	done := make(chan struct{})
+	go func() { defer close(done); signals.watchTicks(ctx, project, retry) }()
+	defer func() { cancel(); <-done }()
+	for _, state := range []string{"missing", "foreign"} {
+		if state == "foreign" {
+			data, err := os.ReadFile(runtimePath(other, "execution.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeTestFile(t, runtimePath(project, "execution.json"), string(data))
+		}
+		// The second send joins the preceding dial attempt, not a wall-clock silence window.
+		for range 2 {
+			select {
+			case retry <- time.Time{}:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		}
+		select {
+		case <-own:
+			t.Fatalf("%s endpoint produced an engine event before activation", state)
+		default:
+		}
+	}
+	setEndpointContract(t, project, 1)
+	port := newProjectWatchPort(t, project)
+	select {
+	case retry <- time.Time{}:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	awaitSignal(t, port.accepted)
+	awaitSignal(t, own)
+	closed := port.clientDone(t)
+	cancel()
+	awaitSignal(t, done)
+	awaitSignal(t, closed)
+	port.stop()
+	foreign.stop()
+	if port.count.Load() != 1 || foreign.count.Load() != 0 {
+		t.Fatalf("own=%d foreign=%d connections", port.count.Load(), foreign.count.Load())
+	}
+	select {
+	case <-otherNotice:
+		t.Fatal("pending project or its activation notified the other project")
+	default:
+	}
+}
+
 func checkWatchEventScope(t *testing.T, signals *consoleSignals, a, c string, port *projectWatchPort) {
 	own, remove, err := signals.subscribeChanges(c, []string{"run.state"})
 	if err != nil {
@@ -225,5 +298,27 @@ func checkWatchEventScope(t *testing.T, signals *consoleSignals, a, c string, po
 	case <-foreign:
 		t.Fatal("C engine disconnect notified A")
 	default:
+	}
+}
+
+func checkOwnedProjectWatch(t *testing.T) {
+	project, _ := executionTestProject(t)
+	setEndpointContract(t, project, 0)
+	port := newProjectWatchPort(t, project)
+	signals := newConsoleSignals()
+	ctx, cancel := context.WithCancel(contractContext(t))
+	done := make(chan struct{})
+	// A published, validated owner endpoint is authoritative even while the DB still
+	// reads contract 0. Reusing the CLI resolver would choose 7471 instead of this port.
+	go func() { defer close(done); signals.watchTicks(ctx, project, nil) }()
+	defer func() { cancel(); <-done }()
+	awaitSignal(t, port.accepted)
+	closed := port.clientDone(t)
+	cancel()
+	awaitSignal(t, done)
+	awaitSignal(t, closed)
+	port.stop()
+	if port.count.Load() != 1 {
+		t.Fatal("watch did not use the owned endpoint", port.count.Load())
 	}
 }

@@ -214,3 +214,73 @@ func caseScreenProjectEngine(t *testing.T) {
 		}
 	}
 }
+
+func caseScreenEngineFailure(t *testing.T) {
+	a, _ := projectStore(t)
+	b, sb := projectStore(t)
+	c, sc := projectStore(t)
+	seedTask(t, sb)
+	seedTask(t, sc)
+	home := filepath.Join(a, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}, {Path: c}})
+	signals := screenSignals(a)
+	sources := consoleProjectSources(a).Sources
+	bid, cid := sources[1].ID, sources[2].ID
+	events := openScreen(t, signals, a, "?project="+bid+","+cid)
+	base := nextScreen(t, events)
+	if len(base.data["sources"].([]any)) != 2 {
+		t.Fatal(base)
+	}
+	path := filepath.Join(b, ".theora", "data", "run.state")
+	writeTestFile(t, path, "invalid")
+	if _, err := sb.UpdateGoal(t.Context(), []byte(`{"id":"g","update":[{"id":"t","title":"B changed while engine unreadable"}]}`), "human"); err != nil {
+		t.Fatal(err)
+	}
+	signals.change(b, []string{"run.state", "tasks"})
+	changed := screenFind(t, screenBatch(t, events), "rows").data
+	engine := changed["engine"].(map[string]any)
+	if changed["project"] != bid || engine["error"] == nil || engine["state"] != nil || engine["ui_page"] != consolePageHash {
+		t.Fatal(changed)
+	}
+	tasks := changed["tasks"].([]any)
+	if tasks[0].(map[string]any)["title"] != "B changed while engine unreadable" {
+		t.Fatal(tasks)
+	}
+	again := nextScreen(t, openScreen(t, signals, a, "?project="+bid+","+cid))
+	checkScreenEngineBase(t, again, bid)
+	if _, err := sc.UpdateGoal(t.Context(), []byte(`{"id":"g","update":[{"id":"t","title":"C still updates"}]}`), "human"); err != nil {
+		t.Fatal(err)
+	}
+	signals.change(c, []string{"tasks"})
+	changed = screenFind(t, screenBatch(t, events), "rows").data
+	if changed["project"] != cid || changed["tasks"].([]any)[0].(map[string]any)["title"] != "C still updates" {
+		t.Fatal(changed)
+	}
+	writeTestFile(t, path, "{}")
+	signals.change(b, []string{"run.state"})
+	changed = screenFind(t, screenBatch(t, events), "rows").data
+	engine = changed["engine"].(map[string]any)
+	if changed["project"] != bid || engine["error"] != nil || engine["state"] != "stopped" {
+		t.Fatal(changed)
+	}
+}
+
+func checkScreenEngineBase(t *testing.T, base screenWire, bid string) {
+	sources := base.data["sources"].([]any)
+	if len(sources) != 2 {
+		t.Fatal(base)
+	}
+	for _, item := range sources {
+		source := item.(map[string]any)
+		view := source["snapshot"].(map[string]any)
+		if len(view["tasks"].([]any)) != 1 {
+			t.Fatal(source)
+		}
+		engine := view["engine"].(map[string]any)
+		if (engine["error"] != nil) != (source["project"] == bid) {
+			t.Fatal(source)
+		}
+	}
+}

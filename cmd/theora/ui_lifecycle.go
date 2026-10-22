@@ -41,7 +41,7 @@ func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *stor
 	}
 	defer removeUIPID(pidPath, os.Getpid())
 	signals := control.signals
-	stopWatches, err := signals.watchProjects(ctx, project, wake)
+	stopWatches, err := signals.watchProjects(ctx, project)
 	if err != nil {
 		return err
 	}

@@ -185,7 +185,7 @@ func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, p
 }
 
 // The UI owns engine connections; opening or closing a browser must not change their number.
-func (s *consoleSignals) watchProjects(ctx context.Context, project, address string) (func(), error) {
+func (s *consoleSignals) watchProjects(ctx context.Context, project string) (func(), error) {
 	changes, remove, err := s.subscribeChanges(project, []string{"projects"})
 	if err != nil {
 		return nil, err
@@ -206,13 +206,9 @@ func (s *consoleSignals) watchProjects(ctx context.Context, project, address str
 			for _, source := range consoleProjectSources(project).Sources {
 				wanted[source.Path] = true
 				if watches[source.Path] == nil {
-					wake := ""
-					if source.Current {
-						wake = address
-					}
 					watchCtx, stop := context.WithCancel(ctx)
 					closed := make(chan struct{})
-					go func() { defer close(closed); s.watch(watchCtx, source.Path, wake) }()
+					go func() { defer close(closed); s.watch(watchCtx, source.Path) }()
 					watches[source.Path] = func() { stop(); <-closed }
 				}
 			}
@@ -236,19 +232,23 @@ func (s *consoleSignals) watchProjects(ctx context.Context, project, address str
 	return func() { cancel(); <-done }, nil
 }
 
-func (s *consoleSignals) watch(ctx context.Context, project, address string) {
+func (s *consoleSignals) watch(ctx context.Context, project string) {
 	retry := time.NewTicker(10 * time.Second)
 	defer retry.Stop()
-	s.watchTicks(ctx, project, address, retry.C)
+	s.watchTicks(ctx, project, retry.C)
 }
 
-func (s *consoleSignals) watchTicks(ctx context.Context, project, address string, retry <-chan time.Time) {
+func (s *consoleSignals) watchTicks(ctx context.Context, project string, retry <-chan time.Time) {
 	input := make(chan struct{})
 	var conn net.Conn
 	var readDone chan struct{}
 	dial := func() {
-		var err error
-		conn, err = dialProjectWake(ctx, project, address)
+		// UI monitoring never uses the contract-0 CLI port or an injected wake address.
+		endpoint, err := readExecutionEndpoint(project)
+		if err != nil {
+			return
+		}
+		conn, err = (&net.Dialer{Timeout: wakeTimeout}).DialContext(ctx, "tcp", endpoint.Address)
 		if err != nil {
 			conn = nil
 			return

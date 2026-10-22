@@ -37,7 +37,7 @@
 
 #### 변경 전달
 
-화면 데이터는 `/events`의 SSE로 받는다. 처음에는 `base`, 이후에는 `rows`·`log`·`tables`를 보낸다. 서버의 변경 허브는 커밋된 변경을 출처와 표 이름으로 묶는다. `projects`, `run.state`, `inbox.hidden`, `login`은 파일·등록·프로세스 변경을 나타내는 특수 이름이다. UI는 등록된 프로젝트마다 지속 wake 감시 하나를 소유하며 SSE 연결 수와 무관하다. `projects` 신호로 목록을 다시 읽어 추가·제거된 감시를 열고 닫는다. 사건의 기본 출처는 Current를 resolve하여 정한다. wake 연결의 성립·끊김은 그 출처의 `run.state` 변경을 만들고, tick 바이트는 버린다. tick마다 화면을 다시 읽지 않는다.
+화면 데이터는 `/events`의 SSE로 받는다. 처음에는 `base`, 이후에는 `rows`·`log`·`tables`를 보낸다. 서버의 변경 허브는 커밋된 변경을 출처와 표 이름으로 묶는다. `projects`, `run.state`, `inbox.hidden`, `login`은 파일·등록·프로세스 변경을 나타내는 특수 이름이다. UI는 등록된 프로젝트마다 지속 wake 감시 하나를 소유하며 SSE 연결 수와 무관하다. UI 감시는 프로젝트·현재 pid·주소를 검증한 그 출처의 endpoint만 사용하고 계약 0의 공용 7471에는 접속하지 않는다. endpoint가 아직 없는 프로젝트는 대기하다 냉기동 뒤 발행된 주소로 접속한다. `projects` 신호로 목록을 다시 읽어 추가·제거된 감시를 열고 닫는다. 사건의 기본 출처는 Current를 resolve하여 정한다. wake 연결의 성립·끊김은 그 출처의 `run.state` 변경을 만들고, tick 바이트는 버린다. tick마다 화면을 다시 읽지 않는다.
 
 | SSE 이벤트 | 데이터와 소비 방식 |
 |---|---|
@@ -310,7 +310,7 @@ UI의 직접 한도 조회는 포털 로그인 확인의 첫 잔액 요청에 �
 | `/status[/<goal>]`, `/log/<goal>/<task>`, `/usage[/<by>]` | CLI와 같은 텍스트 출력. log는 project 출처를 지원한다. `/usage`는 HTML Accept일 때 사용량 화면이다. |
 | `/api/design`, `/api/design/*` | 모든 종류의 대화 목록·턴·stream·첨부. 상세는 chat의 mode·folders·checkpoint 유무, drafts(id·title·revision·goal_id·body), turns의 asks·blocked·undo를 포함한다. 목록은 대화별 `unread_answers`·`unread_errors`, 턴은 `unread`를 싣는다. `/api/assistant`는 404다. 나머지 필드·검증은 §20. |
 
-각 출처의 engine은 프로세스 상태·revision·binary_revision·ui_revision·ui_page·ui_style·재시작·stop_reason·stopped_at·rebuild를 포함한다. 프로젝트 집계의 엔진 관측이 실패하면 그 출처의 engine에 error를 담고 상태를 추정하지 않는다. 이미 읽을 수 있는 Goal·Task·실행 관측·개수는 그대로 제공하며 엔진 관측 오류만으로 프로젝트를 부분 실패로 만들지 않는다. 이때 엔진 메뉴·표는 상태 확인 불가와 진단을 보이고 엔진 조작은 제공하지 않는다. 내부 `touch_waits`는 Task의 `waits`로 변환하고 JSON에서 제거한다. Task에는 seq·goal_seq·상태·단계·시도·회차·직접 의존·links·waits·depth를 싣는다. 실행 제어는 `supported,contract,available,auto_start,generation`, 계약 1 Task execution은 `selected,active,paused,stopping,state,active_run_id,goal_review_run_id,generation,command_generation,first_request_order`를 구분한다. inbox의 seq·task_title·run·limit_seq·key 등 사건 필드는 §19가 정한다.
+각 출처의 engine은 프로세스 상태·revision·binary_revision·ui_revision·ui_page·ui_style·재시작·stop_reason·stopped_at·rebuild를 포함한다. 집계 GET과 SSE가 공유하는 관측 생성 경계는 엔진 읽기 실패를 그 출처의 engine.error로 담고 상태를 추정하지 않는다. SSE base·rows는 읽을 수 있는 행과 UI 자산 hash를 계속 보내며 한 출처의 엔진 관측 오류로 함께 구독한 출처의 stream을 닫지 않는다. 정상 관측 뒤 오류도 기존 engine을 교체하고 복구 뒤 정상 관측도 같은 경로로 교체한다. 이미 읽을 수 있는 Goal·Task·실행 관측·개수는 그대로 제공하며 엔진 관측 오류만으로 프로젝트를 부분 실패로 만들지 않는다. 이때 엔진 메뉴·표는 상태 확인 불가와 진단을 보이고 엔진 조작은 제공하지 않는다. 관측 오류 알림은 출처·오류별로 중복을 합치며 정상 관측이 돌아오면 닫고, 오류를 시작·정지·교체 사건으로 바꾸지 않는다. 내부 `touch_waits`는 Task의 `waits`로 변환하고 JSON에서 제거한다. Task에는 seq·goal_seq·상태·단계·시도·회차·직접 의존·links·waits·depth를 싣는다. 실행 제어는 `supported,contract,available,auto_start,generation`, 계약 1 Task execution은 `selected,active,paused,stopping,state,active_run_id,goal_review_run_id,generation,command_generation,first_request_order`를 구분한다. inbox의 seq·task_title·run·limit_seq·key 등 사건 필드는 §19가 정한다.
 
 #### 쓰기
 
@@ -320,7 +320,7 @@ UI의 직접 한도 조회는 포털 로그인 확인의 첫 잔액 요청에 �
 | `/task/approve_run` | `{goal,task,seq,approve}`. 명령 승인/거부, 원래 질문·허용 명령 경계는 §7·§13. |
 | `/execution` | `{project,scope,action,target,expected_generation,enabled?}`. scope는 task/goal/project, target은 각각 g/t·g·빈 문자열. auto는 project·빈 target·boolean enabled 필수, start/stop에는 enabled 금지. project query를 쓰면 본문과 같아야 한다. 응답은 출처·범위·동작·대상·accepted와 가능한 generation·control·error이며 snapshot은 없다. |
 | `/execution/priority` | `{project,goals,expected_generation}`. goals는 순서 있는 Goal ID 목록이며 빈 목록은 우선순위를 비운다. `/execution`과 함께 query 제거·Store 열기 전에 실행 경계로 보내 등록된 외부 출처에도 닿는다. 같은 출처·Origin·Sec-Fetch-Site·64 KiB 본문 크기·`?project`와 본문 일치 검사 및 `consoleControl` 직렬화를 쓴다. 계약 1·generation과 Goal 목록 검증을 통과해야 저장하며 실패는 목록을 바꾸지 않는다(§5). 응답은 실행 명령과 같은 `{project,accepted,generation,control,error}` 형식이며 snapshot은 없다. 엔진을 띄우지 않고 부모가 살아 있으면 요청 출처의 엔진을 깨운다. |
-| `/run/goal` | `{goal,action:"start\|stop"}` → `{goal,stopped}`. 비교 Goal 전용 어댑터. |
+| `/run/goal` | `{goal,action:"start\|stop"}` → `{goal,stopped}`. 비교 Goal 전용 어댑터. DB 계약 0·1 모두 일반 Goal은 효과 없이 409와 /execution 안내로 거부한다. 계약 0 CLI의 Goal 제어는 유지한다. |
 | `/engine/start`, `/engine/stop`, `/engine/reload`, `/ui/restart`, `/ui/stop` | 프로세스 제어 요청. §15. |
 | `/project/add` | `{name?,path,clone?}` → 200 `{output}`(§10.2의 add 요약 원문). 이름 생략은 디렉터리 마지막 이름이며 미지 키(`branch` 포함)·빈 path·상대 경로는 400이다. 브라우저에는 cwd가 없으므로 절대 경로만 받는다. CLI의 `projectAddWithGit` 절차로 검증·없는 것 생성·설정·DB·홈 목록을 기록한다. `clone`이 있으면 CLI와 같은 clone 거부를 탄다. 검증 실패(exit 2)·중복 이름·중복 경로는 400, 그 밖의 실패는 500이고 error에 출력과 오류를 모두 담는다. 목록 기록 실패는 CLI처럼 WARN을 포함한 성공이다. |
 | `/project/remove` | `{name}` → 200 `{output}`. CLI `projectRemove`. 없는 이름·사용 중은 400, 그 밖의 실패는 500이다. 폴더와 기록은 남긴다. |

@@ -80,10 +80,7 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	}
 	source := consoleProjectSources(project).Sources[0] // The startup source is always first.
 	d.Project = consoleRow{"id": source.ID, "name": source.Name, "path": project, "branch": cfg.Project.Branch}
-	d.Engine, err = consoleEngine(ctx, project)
-	if err != nil {
-		return d, err
-	}
+	d.Engine = consoleEngineView(ctx, project)
 	control, err := s.ExecutionControl(ctx)
 	if err != nil {
 		return d, err
@@ -460,6 +457,15 @@ func consoleStopNotice(row consoleRow) consoleRow {
 	title := "🛑 엔진이 멈췄다"
 	text := fmt.Sprintf("이유: %s\n마지막 exit code: %v\nrestarts: %v\n멈춘 시각: %s\n콘솔에서 다시 시작", reason, row["last_exit"], row["restarts"], at)
 	return consoleRow{"kind": "engine_stopped", "key": "engine-stopped:" + at, "goal": "", "task": "", "title": title, "text": text, "at": at, "url": ""}
+}
+
+// Read models keep engine failures separate from readable project data; commands still fail closed.
+func consoleEngineView(ctx context.Context, project string) consoleRow {
+	row, err := consoleEngine(ctx, project)
+	if err != nil {
+		return consoleRow{"error": err.Error(), "ui_revision": engine.BinaryRevision(), "ui_page": consolePageHash, "ui_style": consoleStyleHash}
+	}
+	return row
 }
 
 func consoleEngine(ctx context.Context, project string) (consoleRow, error) {

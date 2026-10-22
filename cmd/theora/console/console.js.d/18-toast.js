@@ -49,6 +49,12 @@ function leaveError(message,key='',origin=addressKey) {
 function clearAreaError() { $('area-error')?.remove(); }
 function restartToasts(engine,source=currentProject(),name=state.projects.find(p=>p.id===source)?.name||source) {
  const notices=state.engineNotices??=new Map(), previous=notices.get(source);
+ const readKey='engine-read:'+source;
+ if(engine.error) {
+  if(previous?.error!==engine.error)toast(name+' · 엔진 상태 확인 실패 · '+engine.error,'error',readKey);
+  notices.set(source,{...previous,error:engine.error});return;
+ }
+ if(previous?.error)closeToast(readKey);
  const r=engine.rebuild, messages={building:'새 바이너리 빌드 중',ready:'빌드 완료. 3분 안에 재시작됩니다.'};
  const message=messages[r?.stage] || (r?.stage==='failed'?`빌드 실패 · ${r.head.slice(0,8)} · ${r.error}`:'');
  const rebuild='rebuild:'+source, restart='engine-restart:'+source, lifecycle='engine-state:'+source;

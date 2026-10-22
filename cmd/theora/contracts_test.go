@@ -316,6 +316,7 @@ func TestConsoleEngine(t *testing.T) {
 	t.Run("ConsoleEngineMenuStart", caseConsoleEngineMenuStart)
 	t.Run("ConsoleEngineSignals", caseConsoleEngineSignals)
 	t.Run("ConsoleEngineObservation", caseConsoleEngineObservation)
+	t.Run("ConsoleComparison", caseConsoleComparison)
 	t.Run("ConsoleEngineMenuJS", caseConsoleEngineMenuJS)
 	t.Run("ConsoleToastJS", caseConsoleToastJS)
 }
@@ -418,6 +419,7 @@ func TestConsoleScreen(t *testing.T) {
 	t.Run("ScreenRowsOnlyChanged", caseScreenRowsOnlyChanged)
 	t.Run("ScreenBaseFirst", caseScreenBaseFirst)
 	t.Run("ScreenProjectEngine", caseScreenProjectEngine)
+	t.Run("ScreenEngineFailure", caseScreenEngineFailure)
 	t.Run("ScreenRemovedKeys", caseScreenRemovedKeys)
 	t.Run("ScreenSharedProviderAccounts", caseScreenSharedProviderAccounts)
 }
