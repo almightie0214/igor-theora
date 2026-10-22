@@ -64,7 +64,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - InteractiveLogin — PKCE와 device 로그인은 해당 provider의 state·loopback·만료·취소 규칙을 지키며 성공한 계정만 저장한다. — DESIGN §8.1
 - ProviderRetry — 연결·일시 HTTP·과부하·broken stream만 정해진 backoff로 같은 본문을 재시도하고 Options.Reject에 원문과 가린 본문을 분리해 넘겨 훅 결과·공용 거부·취소·모델 미지원을 구별한다. — DESIGN §8.2
 - SecretRedaction — 요청·토큰 갱신·stream·로그 오류 어디에도 현재 또는 요청에 사용한 비밀을 노출하지 않는다. — DESIGN §8.1·§8.2·§13.2
-- ProviderQuota — 응답과 Options.Quota 조회 파서에서 얻은 창·크레딧을 누적하며 파서 없는 조회·사용량 한도·API 크레딧 소진·일시 429를 서로 다른 결과로 돌려준다. — DESIGN §8.5
+- ProviderQuota — 응답과 Options.Quota 조회 파서에서 얻은 창·크레딧을 누적하며 파서 없는 조회·사용량 한도·API 크레딧 소진·일시 429를 서로 다른 결과로 돌려주고, Hive 포털 쿠키 잔액·조직과 Set-Cookie 갱신을 읽는다. — DESIGN §8.5
 - ModelCatalog — provider 목록의 창·공개 capability와 조회 실패를 구별하고 확인되지 않은 reasoning·Fast 지원을 만들어내지 않는다. 지정 모델의 창·강도는 preset의 Encode·readResponse를 쓰는 Probe로 재서, 수용(200이고 completed·incomplete로 종결)·창 초과(400이고 message가 창 초과를 이름)·거부(그 밖의 400)·실패(그 밖의 상태·네트워크·취소·디코드·failed)를 구별하고, 창은 입력 토큰 + 수용되는 가장 큰 출력 상한(25회 이하)이며 상한을 무시하는 서버·탐색 중 거부·탐색 중 500·failed 종결은 숫자 없이 실패하고, 강도는 거부되지 않은 값(5회 이하, 하나라도 실패하거나 모두 거부되면 목록 없음)이며 모든 경로에서 비밀을 가린다. — DESIGN §8.3
 - StreamObserver — HTTP 시도마다 begin과 유효 fragment를 보내고 재시도·실패 전에 preview를 무효화하며 observer 오류를 provider 장애로 재시도하지 않는다. — DESIGN §8.2
 - JudgeRequests — 판정 질문을 정해진 크기·동시성으로 전송해 id별 답과 완료된 사용량을 합치고 누락·HTTP 실패·취소를 감추지 않는다. 이미지 asset은 `assets` 맵과 danger-zone 헤더로만 보낸다. — DESIGN §8.2·§12.9
