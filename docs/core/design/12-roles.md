@@ -64,7 +64,7 @@ Goal review는 새로운 gate나 merge를 열지 않는다. summary에 이 사�
 
 blocking은 구체적 미충족 조건·허용 입력에서 재현 가능한 결함·예산/필수 규칙 위반·필요 동작을 구별하지 못하는 필수 테스트다. 기존 기능 중복·불필요 코드·설계에서 미룬 구조도 해당 근거를 짚을 수 있을 때 blocking이다. 취향·추측·미래 기능 요구는 아니다. minor는 pass를 막지 않으며 후속 리뷰에는 새 blocking만 추가한다.
 
-이전 finding부터 prior로 해결 여부와 reason을 판정하고 확인할 수 없으면 unresolved로 둔다. 해결 기준은 처리마다 다르다: fixed는 disposition의 cause와 finding의 rule이 코드에서 닫힌 것이며 증상만 막은 수정은 `증상만 막음`으로 unresolved다. rejected는 타당한 거절이면 닫고, 설계 review는 새 판본이 rule을 어디에서도 더 위반하지 않을 때만 닫는다. 같은 위반이 다른 곳에 남거나 우회되면 unresolved로 재지적한다. 설계 review의 resolved prior만 fix로 분류한다: 위반을 낳은 설계 방식·가정을 바꿨으면 cause, 그 방식은 유지하고 지적된 자리에 예외·덧댐을 더했으면 symptom이다. 분류는 해결 기준을 바꾸지 않으며 reason의 첫 문장은 설계자의 대응을 설명한다. Task·Goal 리뷰에는 이 분류를 요구하지 않는다. blocking finding은 비롯된 rule을 적는다. 남은 지적은 reraises로 직전 번호를 연결한다(§7.3). claims·dispositions·실행 보고를 독립 검증한다. 필수 확인이 충족됐고 blocking이 없을 때만 pass하며, 실행할 도구가 없는 reviewer가 검사를 직접 돌렸다고 쓰지 않는다.
+이전 finding부터 prior로 해결 여부와 reason을 판정하고 확인할 수 없으면 unresolved로 둔다. 해결 기준은 처리마다 다르다: fixed는 disposition의 cause와 finding의 rule이 코드에서 닫힌 것이며 증상만 막은 수정은 `증상만 막음`으로 unresolved다. rejected는 타당한 거절이면 닫는다. 설계 review도 같은 기준으로, 위반을 낳은 설계 방식·가정이 바뀌어 새 판본이 rule을 어디에서도 더 위반하지 않을 때만 닫는다. 같은 위반이 다른 곳에 남거나 우회되면 unresolved로 재지적하고, 방식은 두고 지적된 자리에 예외·덧댐을 더한 수정도 `증상만 막음`으로 unresolved다. 설계 review prior의 reason 첫 문장은 설계자의 대응을 설명한다. blocking finding은 비롯된 rule을 적는다. 남은 지적은 reraises로 직전 번호를 연결한다(§7.3). claims·dispositions·실행 보고를 독립 검증한다. 필수 확인이 충족됐고 blocking이 없을 때만 pass하며, 실행할 도구가 없는 reviewer가 검사를 직접 돌렸다고 쓰지 않는다.
 
 ### 12.4 Maestro
 
