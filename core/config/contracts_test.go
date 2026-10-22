@@ -24,6 +24,7 @@ func TestConfigParsing(t *testing.T) {
 		{"CacheDefault", checkConfigCacheDefault},
 		{"SharedSettings", checkConfigSharedSettings},
 		{"SharedSettingsKeyCase", checkConfigSharedSettingsKeyCase},
+		{"SharedSettingsDuplicates", checkConfigSharedSettingsDuplicates},
 		{"SharedSettingsAbsent", checkConfigSharedSettingsAbsent},
 		{"SharedSettingsErrors", checkConfigSharedSettingsErrors},
 	} {

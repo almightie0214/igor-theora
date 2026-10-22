@@ -41,6 +41,43 @@ func checkConfigSharedSettingsKeyCase(t *testing.T) {
 	}
 }
 
+// checkConfigSharedSettingsDuplicates checks the merge keeps the loader's own
+// duplicate-object reading on both sides: each repeated limits object folds into
+// the result instead of the last one replacing the others, and a repeated own
+// project object does not lose the branch and settings the first one names
+// (§11.1 duplicate objects).
+func checkConfigSharedSettingsDuplicates(t *testing.T) {
+	root := t.TempDir()
+	shared := t.TempDir()
+	own := filepath.Join(root, ".theora", "config", "theora.json")
+	// Each repeated limits object contributes its own fields, as the loader reads
+	// {"limits":{...},"limits":{...}} for one file.
+	writeSettingsFile(t, filepath.Join(shared, "theora.json"), `{
+ "limits":{"max_fix_rounds":5,"typo":1},
+ "limits":{"max_attempts":7}
+}`)
+	// The own project is repeated too: the first names the shared directory and
+	// the branch, the second only repeats another field.
+	writeSettingsFile(t, own, `{
+ "project":{"branch":"topic","settings":`+quoteJSON(t, shared)+`},
+ "project":{"harness_contract":""}
+}`)
+	cfg, err := Load(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Default(root, DefaultRoles(root))
+	want.Project.Branch = "topic"
+	want.Project.Settings = shared
+	want.Project.HarnessContract = ""
+	want.Limits.MaxFixRounds = 5
+	want.Limits.MaxAttempts = 7
+	want.Unknown = []string{"limits.typo"}
+	if !reflect.DeepEqual(cfg, want) {
+		t.Fatalf("Load = %+v; want %+v", cfg, want)
+	}
+}
+
 // checkConfigSharedSettings covers the project.settings merge: the shared file
 // supplies every key outside project, the own file supplies only project, and
 // its other keys are dropped like unknown keys because they are never read.

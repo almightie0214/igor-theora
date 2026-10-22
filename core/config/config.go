@@ -229,15 +229,12 @@ func settingsTarget(data []byte) (string, error) {
 // own supplies the project block, and shared every other key. Own keys outside
 // project are dropped as unknown, because a project that shares settings reads
 // them from the shared file only. A nil shared source means the own file names
-// none, which is Parse; a named source is validated as its own configuration
-// before the merge, so an empty or null shared file is a settings error rather
-// than a fallback to the defaults (§11.1).
+// none, which is Parse; a named source must be exactly one JSON object and is
+// merged member by member, so an empty or null shared file is a settings error
+// rather than a fallback to the defaults (§11.1).
 func ParseWith(path string, own, shared []byte) (Config, error) {
 	if shared == nil {
 		return Parse(path, own)
-	}
-	if err := settingsObject(shared); err != nil {
-		return Config{}, fmt.Errorf("decode shared settings: %w", err)
 	}
 	ownData, dropped, err := knownJSON(own, reflect.TypeOf(struct{ Project Project }{}), "")
 	if err != nil {
@@ -254,51 +251,71 @@ func ParseWith(path string, own, shared []byte) (Config, error) {
 	return parseKnown(path, merged, append(dropped, unknown...))
 }
 
-// settingsObject refuses a named shared source that is not exactly one JSON
-// object: an empty file and null are settings errors, not a missing source.
-func settingsObject(data []byte) error {
-	if raw := bytes.TrimSpace(data); len(raw) == 0 || raw[0] != '{' {
-		return fmt.Errorf("shared settings must contain exactly one JSON object")
-	}
-	return nil
-}
-
-// mergeSettings joins the shared keys with the own project block; a shared
-// project block is never read (§4). Both sides are matched with the loader's own
-// case-insensitive key rule, so a PROJECT block in the own file is kept and
-// every spelling of it in the shared file is dropped.
+// mergeSettings joins the shared members with the own project block; a shared
+// project block is never read (§4). The merge copies members in document order
+// and keeps every duplicate, because the loader decodes duplicates by folding
+// them field by field (§11.1 duplicate objects). Compacting them into a map
+// would drop values the loader accepts — a second limits object, or a second
+// project object that only repeats other fields. Keys are matched
+// case-insensitively like the rest of the loader, so a PROJECT block in the own
+// file is kept and every spelling of it in the shared file is left out.
 func mergeSettings(own, shared []byte) ([]byte, error) {
-	fields, err := settingsFields(shared)
+	members, err := settingsMembers(shared, func(key string) bool {
+		return !strings.EqualFold(key, "project")
+	})
 	if err != nil {
 		return nil, err
 	}
-	for key := range fields {
-		if strings.EqualFold(key, "project") {
-			delete(fields, key)
-		}
-	}
-	ownFields, err := settingsFields(own)
+	ownMembers, err := settingsMembers(own, func(key string) bool {
+		return strings.EqualFold(key, "project")
+	})
 	if err != nil {
 		return nil, err
 	}
-	for key, raw := range ownFields {
-		if strings.EqualFold(key, "project") {
-			fields[key] = raw
-		}
-	}
-	return json.Marshal(fields)
+	members = append(members, ownMembers...)
+	return append(append([]byte{'{'}, bytes.Join(members, []byte(","))...), '}'), nil
 }
 
-// settingsFields decodes one settings object's top-level members.
-func settingsFields(data []byte) (map[string]json.RawMessage, error) {
-	fields := map[string]json.RawMessage{}
-	if err := json.Unmarshal(data, &fields); err != nil {
+// settingsMembers copies one JSON object's top-level members in document order,
+// keeping every duplicate, and reports the members keep accepts. The source must
+// be one JSON object, so an empty or null shared file is refused here.
+func settingsMembers(data []byte, keep func(string) bool) ([][]byte, error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	if token, err := decoder.Token(); err != nil {
 		return nil, err
-	}
-	if fields == nil {
+	} else if token != json.Delim('{') {
 		return nil, fmt.Errorf("settings must be a JSON object")
 	}
-	return fields, nil
+	members := [][]byte{}
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return nil, err
+		}
+		key, ok := token.(string)
+		if !ok {
+			return nil, fmt.Errorf("settings must be a JSON object")
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return nil, err
+		}
+		if !keep(key) {
+			continue
+		}
+		label, err := json.Marshal(key)
+		if err != nil {
+			return nil, err
+		}
+		members = append(members, append(append(label, ':'), value...))
+	}
+	if _, err := decoder.Token(); err != nil {
+		return nil, err
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return nil, fmt.Errorf("settings must contain exactly one JSON object")
+	}
+	return members, nil
 }
 
 // Parse interprets exactly these bytes; the project path always comes from
