@@ -75,7 +75,7 @@ func newConsoleControl(ctx context.Context, home, wake string, signals *consoleS
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/path", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/execution/priority", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/path", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -127,6 +127,10 @@ func consoleWriteFetch(path string) bool {
 func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, target consoleTarget) {
 	if r.URL.Path == "/execution" {
 		c.executionWrite(w, r)
+		return
+	}
+	if r.URL.Path == "/execution/priority" {
+		c.priorityWrite(w, r)
 		return
 	}
 	if consoleWriteFetch(r.URL.Path) {

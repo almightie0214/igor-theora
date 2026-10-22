@@ -29,7 +29,7 @@ async function accountDropped(d,changed) {
 }
 document.addEventListener('pointerup',event=>{
  if(dragPointer?.id!==event.pointerId)return;
- if(state.dragging && dragPointer.entry.matches('tr[data-account]'))moveDragPlaceholder(dragPointer,event.clientX,event.clientY);
+ if(state.dragging && dragPointer.entry.matches('tr[data-account],[data-priority-goal]'))moveDragPlaceholder(dragPointer,event.clientX,event.clientY);
  finishDrag();
 });
 document.addEventListener('pointercancel',event=>{if(dragPointer?.id===event.pointerId)finishDrag(true);});

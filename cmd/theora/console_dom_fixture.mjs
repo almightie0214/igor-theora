@@ -22,6 +22,7 @@ const html=await read('console/index.html');
 const attrName=name=>name.replace(/-([a-z])/g,(_,c)=>c.toUpperCase());
 // A browser drops focus from a node it removes; hold that document before the const below exists.
 let focusedDocument=null;
+const pointerOwners=new Map();
 class Element {
  constructor(tag='div'){this.tag=tag;this.style={setProperty(k,v){this[k]=v;},getPropertyValue(k){return this[k]||'';},removeProperty(k){delete this[k];}};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.value='';this.selectionStart=0;this.selectionEnd=0;this.scrollTop=0;this.scrollHeight=0;this.clientHeight=100;this.clientWidth=1168;this._text='';this._html='';this.handlers={};}
  get id(){return this.attrs.id||'';} set id(x){this.attrs.id=x;}
@@ -43,6 +44,9 @@ class Element {
  get textContent(){return this._text+this.children.map(n=>n.textContent).join('');}
  get href(){return new URL(this.attrs.href||'',location.href).href;} set href(x){this.attrs.href=x;}
  getBoundingClientRect(){return this.bounds||{bottom:60};}
+  setPointerCapture(id){pointerOwners.set(id,this);}
+  hasPointerCapture(id){return pointerOwners.get(id)===this;}
+  releasePointerCapture(id){if(this.hasPointerCapture(id))pointerOwners.delete(id);}
  get firstChild(){return this.children[0];}
   get parentElement(){return this.parent;}
   get ownerDocument(){return document;}
