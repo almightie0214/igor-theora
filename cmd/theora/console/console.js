@@ -4,7 +4,7 @@ import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
-const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),rolesPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,groupBusy:new Set(),groupResult:null};
+const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),rolesPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,groupBusy:new Set(),groupResult:null,navFolded:false,editFocus:false,navHold:false};
 V.setProviderSource(() => state.snapshot?.providers || []);
 Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
@@ -471,15 +471,61 @@ document.addEventListener('click',event=>{
  if(quota?.open && !event.target.closest('#quota-card,#bottom-quota'))quota.open=false;
 });
 const phoneWidth=window.matchMedia('(width < 689px)');
+// The phone shell keeps its bottom nav in the column; an editable focus folds it into the header menu (§18.4).
+function editableField(node) {
+ const field=node?.closest?.('input,textarea,[contenteditable]');
+ if(!field)return false;
+ if(field.getAttribute('disabled')!==null || field.getAttribute('readonly')!==null)return false;
+ if(field.tagName==='INPUT')return !['range','checkbox','radio','submit','button','file'].includes((field.getAttribute('type')||'text').toLowerCase());
+ return field.getAttribute('contenteditable')!=='false';
+}
+function navFold(open) {
+ const nav=$('bottom-tabs');
+ if(!nav || open===state.navFolded)return;
+ state.navFolded=open;
+ state.navHold=false;
+ if(open){$('toolbar-menu').append(nav);$('toolbar-more').hidden=false;return;}
+ const borrowed=$('toolbar-menu').contains(document.activeElement)||document.activeElement===$('toolbar-more');
+ $('workspace').append(nav);$('toolbar-more').hidden=!toolbarMoved.size;
+ // The restored nav link takes the focus its borrowed header menu held.
+ if(borrowed)nav.querySelector('a[href="/'+(screen||'tasks')+'"]')?.focus();
+}
 function phoneNav() {
  const card=$('quota-card');
  if(phoneWidth.matches)$('phone-quota').append(card);else document.querySelector('.side-bottom').append(card);
+ // A width change re-decides the fold from the focus that is still held.
+ state.editFocus=phoneWidth.matches && editableField(document.activeElement);
+ navFold(state.editFocus || $('toolbar-menu').matches(':popover-open'));
  scheduleToolbar();
 }
 phoneWidth.addEventListener('change',phoneNav);
+// An editable focus folds the bottom nav; the fold outlasts it only while the header menu stays open.
+document.addEventListener('focusin',event=>{
+ if(!phoneWidth.matches)return;
+ state.editFocus=editableField(event.target);
+ if(state.editFocus)navFold(true);
+});
+document.addEventListener('focusout',event=>{
+ if(!phoneWidth.matches)return;
+ const next=event.relatedTarget;
+ // A press on the header trigger is consumed by the very next focus ending.
+ const hold=state.navHold;state.navHold=false;
+ state.editFocus=editableField(next);
+ // Pressing the header trigger or using the open menu belongs to the fold, so it keeps it.
+ if(hold || state.editFocus || next===$('toolbar-more') || $('toolbar-menu').matches(':popover-open'))return;
+ navFold(false);
+});
+// A pointer press does not focus a button in Safari, so the press itself keeps the fold until the menu answers.
+document.addEventListener('pointerdown',event=>{state.navHold=state.navFolded && !!event.target.closest?.('#toolbar-more');});
 $('bottom-menu').addEventListener('toggle',event=>$('bottom-more').setAttribute('aria-expanded',String(event.newState==='open')));
 $('bottom-quota').onclick=()=>{const details=$('quota-card').querySelector('details');if(details){details.open=!details.open;details.querySelector('summary')?.focus();}};
-document.querySelectorAll('#bottom-tabs,#bottom-menu').forEach(menu=>menu.addEventListener('click',event=>{if(event.target.closest('a') && $('bottom-menu').matches(':popover-open'))$('bottom-menu').hidePopover();}));
+document.querySelectorAll('#bottom-tabs,#bottom-menu').forEach(menu=>menu.addEventListener('click',event=>{
+ if(!event.target.closest('a'))return;
+ if($('bottom-menu').matches(':popover-open'))$('bottom-menu').hidePopover();
+ // A folded nav link ends the fold and closes the header menu it borrowed (§18.4).
+ if(!state.navFolded)return;
+ state.editFocus=false;$('toolbar-menu').hidePopover();navFold(false);
+}));
 queueMicrotask(phoneNav);
 const toolbarMoved=new Map();
 let toolbarTimer, toolbarWidth=0;
@@ -498,7 +544,7 @@ function resetToolbar() {
   if(!node.isConnected)continue;
   if(next?.parentElement===parent)next.before(node);else parent.append(node);
  }
- toolbarMoved.clear();$('toolbar-more').hidden=true;
+ toolbarMoved.clear();$('toolbar-more').hidden=!state.navFolded;
  $('filters').classList.remove('search-folded','search-open');
  $('search-toggle').hidden=true;$('search-toggle').setAttribute('aria-expanded','false');
 }
@@ -551,7 +597,7 @@ $('toolbar-more').onclick=()=>{
  menu.style.right=Math.max(8,Math.min(width-r.right,width-menu.getBoundingClientRect().width-8))+'px';
  menu.querySelector('button:not(:disabled),select,input,a')?.focus();
 };
-$('toolbar-menu').addEventListener('toggle',event=>{$('toolbar-more').setAttribute('aria-expanded',String(event.newState==='open'));scheduleToolbar();});
+$('toolbar-menu').addEventListener('toggle',event=>{state.navHold=false;$('toolbar-more').setAttribute('aria-expanded',String(event.newState==='open'));if(event.newState==='closed' && !state.editFocus)navFold(false);scheduleToolbar();});
 $('toolbar-menu').addEventListener('keydown',event=>{
  if(themeMenu.matches(':popover-open'))return;
  if(event.key==='Escape'){event.preventDefault();$('toolbar-menu').hidePopover();$('toolbar-more').focus();return;}
@@ -743,6 +789,20 @@ function restartToasts(engine) {
 }
 function paintIcons(){for(const el of document.querySelectorAll('[data-icon]:not(svg)'))el.innerHTML=V.icons[el.dataset.icon]||'';}
 const touchLayout=window.matchMedia('(hover: none), (pointer: coarse)');
+// One measurement of the visible viewport serves the shell and its floating surfaces (§2).
+function viewportFit() {
+ const view=window.visualViewport, style=document.documentElement.style;
+ // A valid measurement is the visible page at scale 1 with finite, non-negative bounds (§2).
+ const fit=!!view && view.scale===1 && Number.isFinite(view.width) && view.width>0 && Number.isFinite(view.height) && view.height>0 && Number.isFinite(view.offsetTop) && view.offsetTop>=0;
+ if(!touchLayout.matches || !fit){style.removeProperty('--view-height');style.removeProperty('--view-top');return;}
+ style.setProperty('--view-height',view.height+'px');
+ style.setProperty('--view-top',view.offsetTop+'px');
+}
+window.addEventListener('resize',viewportFit);
+window.visualViewport?.addEventListener('resize',viewportFit);
+window.visualViewport?.addEventListener('scroll',viewportFit);
+touchLayout.addEventListener('change',viewportFit);
+viewportFit();
 function touchRows() {
  const limit=touchLayout.matches?1:2;
  for(const cell of document.querySelectorAll('td[data-col=actions],.project-table td:last-child,.goal-group-actions>.bulk-execution')) {
