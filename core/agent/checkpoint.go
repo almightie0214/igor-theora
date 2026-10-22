@@ -84,7 +84,6 @@ func (entry checkpointOutput) MarshalJSON() ([]byte, error) {
 	return json.Marshal(output(entry))
 }
 
-// Nil means unchanged and an allocated empty slice means clear during merging.
 func parseCheckpointDelta(data []byte) (checkpoint, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	token, err := decoder.Token()
@@ -149,6 +148,7 @@ func parseCheckpointStrings(data []byte, target *[]string) error {
 	if err := json.Unmarshal(data, &elements); err != nil {
 		return err
 	}
+	// Preserve [] versus null so open findings, blockers and remaining work can be cleared.
 	values := make([]string, len(elements))
 	for index, element := range elements {
 		if len(element) == 0 || element[0] != '"' {
