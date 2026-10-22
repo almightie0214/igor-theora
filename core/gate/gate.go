@@ -310,7 +310,7 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	// Bound pipe draining if a descendant keeps inherited output handles open.
 	cmd.WaitDelay = time.Second
-	closeGroup, err := startProcess(ctx, cmd, opts.LowIntegrity)
+	closeGroup, err := startProcess(ctx, cmd, opts.LowIntegrity, false)
 	if err == nil {
 		err = p.wait(cmd, closeGroup)
 		result.ExitCode = cmd.ProcessState.ExitCode()
@@ -322,6 +322,30 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 		return result, fmt.Errorf("execute %q: %w", argv[0], errors.Join(ctx.Err(), err))
 	}
 	return result, nil
+}
+
+// StartDesktop starts a program that shows its own window and owns the whole
+// group: the returned stop ends the group, collects the launcher, and releases
+// the job once. A browser hands its window to another process and its launcher
+// exits at once, so the caller cannot wait for it; on Windows a desktop job also
+// ends when its owner dies. Every return path must call stop.
+func StartDesktop(ctx context.Context, path string, args []string) (func() error, error) {
+	if path == "" {
+		return nil, fmt.Errorf("command argv must contain an executable")
+	}
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.WaitDelay = time.Second
+	closeGroup, err := startProcess(ctx, cmd, false, true)
+	if err != nil {
+		return nil, fmt.Errorf("execute %q: %w", path, err)
+	}
+	var once sync.Once
+	var stopped error
+	stop := func() error {
+		once.Do(func() { stopped = errors.Join(closeGroup(), cmd.Wait()) })
+		return stopped
+	}
+	return stop, nil
 }
 
 func checkedOptions(opts Options) (Options, error) {

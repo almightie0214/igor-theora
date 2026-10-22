@@ -10,7 +10,9 @@ import (
 	"syscall"
 )
 
-func startProcess(_ context.Context, cmd *exec.Cmd, low bool) (func() error, error) {
+// startProcess starts cmd in its own process group. desktop is Windows only and
+// has no effect here: a login window is not offered on other platforms.
+func startProcess(_ context.Context, cmd *exec.Cmd, low, desktop bool) (func() error, error) {
 	if low {
 		return nil, fmt.Errorf("low integrity requires Windows")
 	}

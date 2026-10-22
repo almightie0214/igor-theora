@@ -7,12 +7,16 @@ import (
 	"os/exec"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 // Start suspended, assign to a job, then run the initial thread. Assignment
-// before execution prevents a fast child from spawning outside the job.
-func startProcess(ctx context.Context, cmd *exec.Cmd, low bool) (func() error, error) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000004, HideWindow: true} // CREATE_SUSPENDED
+// before execution prevents a fast child from spawning outside the job. A
+// desktop child keeps its window and its job ends with the last handle, because
+// a browser hands the window to another process and may outlive its launcher.
+func startProcess(ctx context.Context, cmd *exec.Cmd, low, desktop bool) (func() error, error) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000004, HideWindow: !desktop} // CREATE_SUSPENDED
 	if low {
 		token, err := lowToken()
 		if err != nil {
@@ -25,6 +29,11 @@ func startProcess(ctx context.Context, cmd *exec.Cmd, low bool) (func() error, e
 	job, _, callErr := dll.NewProc("CreateJobObjectW").Call(0, 0)
 	if job == 0 {
 		return nil, fmt.Errorf("create process job: %w", callErr)
+	}
+	if desktop {
+		if err := endWithOwner(job); err != nil {
+			return nil, errors.Join(err, syscall.CloseHandle(syscall.Handle(job)))
+		}
 	}
 	stop := func() error {
 		ok, _, err := dll.NewProc("TerminateJobObject").Call(job, 1)
@@ -54,6 +63,19 @@ func startProcess(ctx context.Context, cmd *exec.Cmd, low bool) (func() error, e
 		return nil, errors.Join(err, killErr, waitErr, closeGroup())
 	}
 	return closeGroup, nil
+}
+
+// endWithOwner makes the job end when its last handle closes, so a UI that dies
+// without calling stop leaves no browser behind: a leftover headless instance
+// holding the profile would receive the next login's window invisibly.
+func endWithOwner(job uintptr) error {
+	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	_, err := windows.SetInformationJobObject(windows.Handle(job), windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits)))
+	if err != nil {
+		return fmt.Errorf("set process job owner limit: %w", err)
+	}
+	return nil
 }
 
 func assignJob(dll *syscall.LazyDLL, job uintptr, pid int) error {

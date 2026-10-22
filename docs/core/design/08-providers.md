@@ -10,7 +10,7 @@
 
 **Hive 포털 세션 파일.** Hive 키 계정에는 같은 디렉터리의 `<자격 파일 stem>.portal.json`(`hive-auth.portal.json`, `hive-auth-2.portal.json`)이 있다. 내용은 `HivePortal` JSON(조직 id와 API host의 쿠키)이며 0600 임시 파일에 쓴 뒤 rename한다. 계정 목록은 이 파일을 계정으로 세지 않는다. 세션 파일은 OAuth 자격 파일과 같은 수명 규칙을 따른다. 로그인(UI)이 새로 쓰고, 엔진은 사용 중 응답이 바꾼 쿠키만 갱신하며, 잠근 채 다시 읽어 내용이 바뀌었거나 파일이 없어졌으면 쓰지 않는다(파일 쪽이 이김, `adoptFileRefresh`와 같은 규칙). 그 둘─잠금 경합과 다른 주인의 파일─만 쓰기 생략이며, 그 밖의 저장 실패(임시 파일 생성·rename 등)는 생략이 아니라 오류다. 이 규칙은 프로세스 사이에서 함께 보이는 `<stem>.portal.lock` 파일 잠금 하나로 지킨다. 로그인은 시작부터 끝까지 쥐고, 삭제는 그 잠금을 쥔 채 세션 파일과 자격 파일을 지우며, 엔진의 갱신은 1초 안에 얻을 때만 쓴다. 두 경우 모두 못 얻으면 그 작업은 아무것도 바꾸지 않는다.
 
-**PKCE.** `theora login --provider codex|claude`는 verifier와 state를 각각 32바이트 난수 base64url로 만들고 SHA-256/S256 challenge를 보낸다. URL을 출력하며 브라우저를 자동 실행하지 않는다. callback의 state 불일치·provider error·code 누락을 구분해 실패시키며 전체 제한은 5분이다. 다른 callback 경로는 404다.
+**PKCE.** `theora login --provider codex|claude`는 verifier와 state를 각각 32바이트 난수 base64url로 만들고 SHA-256/S256 challenge를 보낸다. URL을 출력하며 브라우저를 자동 실행하지 않는다. 이 문장은 OAuth 로그인에 한정한다: Hive 포털 로그인은 §8.1의 "Hive 포털 로그인" 문단대로 실제 브라우저 창을 연다. callback의 state 불일치·provider error·code 누락을 구분해 실패시키며 전체 제한은 5분이다. 다른 callback 경로는 404다.
 
 | 항목 | Codex | Claude |
 | --- | --- | --- |
@@ -23,6 +23,13 @@
 | 성공 callback | 완료 HTML | `https://platform.claude.com/oauth/code/success?app=claude-code`로 302 |
 
 둘 다 `response_type=code`, client id, redirect URI, scope, challenge, state를 보낸다. 교환에는 `grant_type=authorization_code`, code, redirect URI, client id, verifier를 보낸다. Codex의 고정 포트는 등록된 redirect에 맞추며 점유돼 있으면 포트를 비우라는 오류로 끝낸다. Codex account id는 id token(없으면 access token) payload의 `https://api.openai.com/auth` 객체 안 `chatgpt_account_id`에서 추출하고 없으면 실패한다. Claude는 교환 응답 `account.uuid`·`account.email_address`를 쓴다. JWT는 값 추출용으로만 읽고 서명을 검증하지 않는다.
+
+**Hive 포털 로그인.** Hive는 Google·Apple 계정으로도 로그인하므로 Theora 자체 로그인 폼을 쓰지 않고 이 PC의 브라우저 창을 연다. 고르기·대기·CDP는 `cmd/theora/hive_browser.go`가, 레지스트리 읽기만 `browser_windows.go`가 소유하며 `browser_other.go`는 `Windows에서만 지원` 오류다. 바깥 약속은 둘이다: `openLogin(ctx, profile, url)`은 로그인 창을 띄워 창이 닫히거나 ctx가 끝날 때까지 기다리고, `readCookies(ctx, profile)`는 같은 프로필을 화면 없이 띄워 CDP로 쿠키를 읽는다.
+- **고르기.** `HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice`의 `ProgId`가 `ChromeHTML`이면 `App Paths\chrome.exe`(HKCU 다음 HKLM)의 기본값 경로를 쓴다. 아니면 `App Paths\msedge.exe`를 쓴다. 경로가 없거나 파일이 없으면 `Chrome 또는 Edge를 설치하세요`다. Brave·Firefox 등은 다루지 않는다.
+- **실행과 정리.** 프로세스 그룹은 새로 만들지 않고 gate 실행기의 `gate.StartDesktop(ctx, path, args)`를 쓴다. 그것은 `exec.CommandContext`로 명령을 만들어 `startProcess`에 desktop 인자를 넘기고, 반환한 `stop`이 그룹 종료 → launcher `Wait` → job 핸들 닫기를 한 번만 한다(두 번째 호출은 아무것도 하지 않는다). desktop이면 Windows에서 창을 숨기지 않고 job에 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`를 건다. Edge·Chrome은 창을 다른 프로세스에 넘기고 launcher가 곧 끝나므로 launcher만 기다려서는 창이 닫히는 때를 알 수 없다. 그래서 창의 수명은 프로필 `lockfile`로 보고, UI가 비정상 종료해 `stop`을 못 불러도 job 핸들이 닫히며 그룹이 끝난다. 남은 headless 브라우저가 프로필을 잡으면 다음 로그인이 그 보이지 않는 인스턴스로 넘어가기 때문이다. unix 실행기는 desktop을 무시하고, 브라우저 실행의 모든 반환 경로가 `stop`을 부른다.
+- **로그인 창.** 인자는 `--user-data-dir=<프로필> --no-first-run --no-default-browser-check --new-window <url>`이며 `--remote-debugging-port`·`--enable-automation`은 넣지 않는다(Google이 자동화된 브라우저의 로그인을 막는다). 프로필의 `lockfile`이 나타났다가 사라지면 창이 닫힌 것이다. 1초마다 보며 10초 안에 나타나지 않으면 `브라우저를 띄우지 못함`, 상한 15분을 넘으면 `로그인 시간 초과`, ctx가 끝나면 그 ctx 오류다.
+- **쿠키 읽기.** 프로필의 `DevToolsActivePort`를 먼저 지운 뒤(이전 실행의 남은 파일은 죽은 포트를 가리킨다) `--headless=new --user-data-dir=<프로필> --remote-debugging-port=0 about:blank`로 띄운다. `DevToolsActivePort`의 첫 줄 포트·둘째 줄 browser WebSocket 경로를 100ms 간격 최대 10초 기다리고, 표준 `net/http` Upgrade(101 응답) 한 요청으로 `ws://127.0.0.1:<포트><경로>`에 연결해 연결·읽기 전체에 10초 deadline을 둔다. 마스킹한 text frame으로 `{"id":1,"method":"Storage.getCookies"}`를 보내고 `id`가 1인 응답 frame을 읽는다. 단일 text frame만 받고 분할·제어 frame은 오류며 상한은 1MiB다. 결과는 `name`·`value`·`domain`·`path`·`expires`(초, -1 = 세션)다. WebSocket 의존은 더하지 않는다.
+- **범위.** 브라우저가 Google로 로그인하는 것은 브라우저 자신의 네트워크이고 Theora는 CDP로 로컬 포트만 읽는다. 고정 목적지는 §13.4의 Hive 행과 포털 host다.
 
 **xAI device flow.** `theora login --provider xai`는 `https://auth.x.ai/oauth2/device/code`에 client id `b1a00492-073a-47ea-816f-4c329264a828`, scope `openid profile email offline_access grok-cli:access api:access`를 form POST한다. 받은 `verification_uri_complete`와 `user_code`를 표시하고 token URL에 device grant를 보낸다. polling 간격은 최소 5초, `authorization_pending`은 계속, `slow_down`은 5초씩 늘린다. `access_denied`·`expired_token`은 별도 오류이며 expires_in 누락 시 10분 제한이다. account id는 id token의 `sub`, 이메일은 `email`에서 추출한다. 콘솔 로그인도 같은 경로를 쓰고 URL·코드를 반환한다.
 

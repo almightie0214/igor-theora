@@ -206,6 +206,7 @@ func TestGateProcess(t *testing.T) {
 	for _, mode := range []string{"cancel", "deadline", "open-output"} {
 		t.Run(mode, func(t *testing.T) { checkProcessTree(t, mode) })
 	}
+	t.Run("desktop", checkDesktopStop)
 	t.Run("whole list deadline", func(t *testing.T) {
 		dir := t.TempDir()
 		report, err := Run(context.Background(), dir, [][]string{childArgs("delay", "500ms"), childArgs("delay", "2s"), childArgs("mark", "never", "bad", "0")}, Options{Timeout: 2500 * time.Millisecond})
@@ -217,6 +218,43 @@ func TestGateProcess(t *testing.T) {
 		}
 	})
 }
+
+func checkDesktopStop(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// The child starts a grandchild and returns at once, the way a browser
+	// launcher hands its window to another process and exits.
+	argv := childArgs("open-tree", listener.Addr().String())
+	stop, err := StartDesktop(ctx, argv[0], argv[1:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if deadline, ok := t.Deadline(); ok {
+		if err := conn.SetReadDeadline(deadline); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// stop owns both the launcher's collection and the whole group: the grandchild
+	// outlives its parent, so only the group termination can end it.
+	if err := stop(); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	checkDisconnected(t, conn)
+	if err := stop(); err != nil {
+		t.Fatalf("second stop: %v", err)
+	}
+}
+
 func checkProcessTree(t *testing.T, mode string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
