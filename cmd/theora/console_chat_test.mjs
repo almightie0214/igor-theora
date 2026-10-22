@@ -156,6 +156,73 @@ test('a covered body keeps its reading anchor when the open chat is chosen again
  detail.turns=[{id:1,text:'hello',answer:'안녕',delivery:'done'}];detail.chat.title='한 대화';
 });
 
+test('narrow folds hide and keep the model, usage and turn detail without posting',async()=>{
+ globalThis.window.innerWidth=390;
+ // A turn's own model/token detail and the chat's accumulated usage are read
+ // from their folds, while the model tools fold the secondary composer controls.
+ const usage={uncached:10,cached:2,output:3};
+ detail.chat.title='접기 대화';detail.chat.usage=usage;
+ detail.turns=[{id:1,text:'hello',answer:'안녕',delivery:'done',answered_model:'gpt-6.1-sol',usage:{uncached:4,cached:0,output:2},created_at:'2026-10-17T00:00:00Z',answered_at:'2026-10-17T00:00:10Z'}];
+ const before=calls.length;
+ await draw();await flush();
+ const folds=()=>[...root.querySelectorAll('[data-fold]')];
+ const trigger=key=>folds().find(n=>n.dataset.fold===key)?.designFold;
+ const folded=node=>node.getAttribute('data-folded')!==undefined;
+ assert.deepEqual(folds().map(n=>n.dataset.fold).sort(),['model','turn:1','usage:7'],'the secondary blocks are the model tools, the chat usage and each turn detail');
+ // Every narrow fold starts closed, so the body keeps the space it needs.
+ for(const node of folds())assert.ok(folded(node),node.dataset.fold+' was not folded');
+ for(const node of folds())assert.equal(trigger(node.dataset.fold).getAttribute('aria-expanded'),'false');
+ assert.match(trigger('model').textContent,/모델 · gpt-6\.1-sol/,'the closed model fold did not name the current model');
+ assert.match(trigger('model').querySelector('.chevron').className,/folded/,'a closed fold did not show its chevron turned down');
+ // The turn's own answer time is not secondary: it stays outside the fold.
+ const answer=root.querySelector('[data-message="1:answer"]');
+ const clock=[...answer.children].find(n=>n.tagName==='small'&&!n.dataset.fold);
+ assert.ok(clock&&clock.textContent.trim(),'the answer time disappeared with the turn detail');
+ assert.equal(typeof clock.textContent,'string');
+ assert.equal(clock.getAttribute('data-folded'),undefined,'the answer time was folded away');
+ assert.equal(answer.querySelector('[data-fold]').getAttribute('data-folded'),'','the turn detail was not folded');
+ // Sending, stopping and the delivery choice stay visible: never inside a fold.
+ for(const id of ['design-text','design-send','design-stop','design-queue-mode','design-steer-mode','design-attach'])
+  assert.equal(document.getElementById(id).closest?.('[data-fold]')??null,null,id+' was folded away');
+ assert.equal(calls.length,before,'folding a block posted something');
+ // Opening the model tools shows the existing controls again and stores no choice.
+ trigger('model').onclick();
+ assert.equal(folded(root.querySelector('#design-model-tools')),false);
+ assert.equal(trigger('model').getAttribute('aria-expanded'),'true');
+ assert.ok(document.getElementById('design-model'));
+ assert.equal(localStorage.getItem('theora.design.model.tools'),null,'a fold was written to storage');
+ assert.equal(calls.length,before,'opening the model fold posted a model change');
+ // The fold and the composer text survive an SSE redraw of the same chat.
+ const input=document.getElementById('design-text');input.value='쓰던 글';input.selectionStart=1;input.selectionEnd=3;
+ await draw();await flush();
+ assert.equal(folded(root.querySelector('#design-model-tools')),false,'a redraw closed the model fold the person opened');
+ assert.equal(document.getElementById('design-text'),input);assert.equal(input.value,'쓰던 글');
+ assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,3);
+ // A running turn keeps its stop target: the trigger stays outside every fold and
+ // the stop POST still names that turn, not a folded-away control.
+ detail.turns=[{id:1,text:'hello',answer:'',delivery:'running',run_id:'r1',created_at:'2026-10-17T00:00:00Z'}];
+ await draw();await flush();
+ const stop=document.getElementById('design-stop');
+ assert.ok(stop&&!stop.hidden,'a running turn offered no stop');
+ assert.equal(stop.closest?.('[data-fold]')??null,null,'stop was folded away');
+ const marks=calls.length;stop.onclick();await flush();
+ assert.deepEqual(calls.slice(marks).map(c=>[c.path,c.body]),[['/design/stop',{chat:7,turn:1}]],'the fold changed the stop target');
+ // A turn the redraw removed leaves nothing to reopen later.
+ const kept=trigger('model');
+ detail.turns=[];await draw();await flush();
+ assert.equal(trigger('turn:1'),undefined);
+ assert.equal(root.querySelector('[data-fold="turn:1"]'),null);
+ assert.equal(folded(root.querySelector('#design-model-tools')),false);
+ // A wide screen shows every block and offers no fold trigger at all.
+ globalThis.window.innerWidth=1024;
+ await draw();await flush();
+ for(const node of folds())assert.equal(folded(node),false,'a wide screen folded '+node.dataset.fold);
+ assert.deepEqual(folds().map(n=>n.designFold).filter(Boolean),[],'a wide screen kept a fold trigger');
+ assert.equal(kept.isConnected,false,'a stale trigger stayed in the document');
+ detail.chat.usage=undefined;detail.chat.title='한 대화';
+ detail.turns=[{id:1,text:'hello',answer:'안녕',delivery:'done'}];
+});
+
 test('settings tab exposes shared conversation profile and new-chat scope',()=>{
  const section=document.createElement('div');section.innerHTML=V.settings({...config,accounts:[],telegram:{},retro:{}},'chat');
  assert.equal(section.querySelector('a[href="/settings/chat"]').textContent,'대화');

@@ -237,6 +237,43 @@ assert.equal(posts.at(-1).payload.attachments.length,1);
 assert.equal(posts.at(-1).payload.attachments[0].name,'kept.png');
 assert.equal(Buffer.from(posts.at(-1).payload.attachments[0].data,'base64').toString(),'image');
 console.log('PASS narrow panes keep the composer text and its attachment Blob through list/draft open and return, a later compose save, a fresh controller over the same IndexedDB, and the next send');
+// The secondary blocks fold away on a narrow screen, keep what the person opened
+// across a viewport change and an SSE redraw, and never change the composer.
+{
+ root.replaceChildren();records.clear();api=init();await draw(7);
+ const block=key=>root.querySelector(`[data-fold="${key}"]`);
+ const trigger=key=>block(key)?.designFold;
+ const folded=key=>block(key)?.getAttribute('data-folded')!==undefined;
+ assert.equal(block('model')?.id,'design-model-tools','the model tools are not the folded block');
+ assert.equal(trigger('model')?.getAttribute('aria-expanded'),'false');assert.equal(folded('model'),true);
+ const field=text();
+ input('접힌 채 쓰는 글');await attach('folded.png');
+ const posted=posts.length;
+ trigger('model').onclick();
+ assert.equal(folded('model'),false,'opening the model tools did not show them');
+ assert.equal(posts.length,posted,'folding a block posted a request');
+ // A wide screen keeps every block open and holds the same composer.
+ narrow.matches=false;for(const fn of [...narrow.listeners])fn();await settle();
+ assert.equal(folded('model'),false,'a wide screen folded the model tools');
+ assert.equal(trigger('model')??undefined,undefined,'a wide screen kept a fold trigger');
+ assert.equal(text(),field,'a viewport change replaced the composer');assert.equal(field.value,'접힌 채 쓰는 글');
+ assert.equal(chips().length,1,'a viewport change lost the attachment');
+ // Back to narrow: the block this page opened stays open and keeps the input.
+ narrow.matches=true;for(const fn of [...narrow.listeners])fn();await settle();
+ assert.equal(folded('model'),false,'returning to a narrow screen closed a block the person opened');
+ assert.equal(text(),field);assert.equal(field.value,'접힌 채 쓰는 글');assert.equal(chips().length,1);
+ // An SSE redraw of the same chat keeps the fold, the input and the anchor.
+ const thread=node('design-thread');thread.scrollTop=60;thread.fire('scroll');
+ trigger('model').focus();
+ await draw(7);
+ assert.equal(folded('model'),false,'a redraw closed the model fold');
+ assert.equal(root.querySelector('[data-fold="model"]').designFold,document.activeElement,'a redraw moved focus off the open fold');
+ assert.equal(text(),field);assert.equal(field.value,'접힌 채 쓰는 글');assert.equal(chips().length,1);
+ assert.ok(node('design-thread').scrollTop>0,'a redraw lost the reading position');
+ while(chips().length)chips()[0].querySelector('[data-remove-file]').onclick();input('');await settle();
+ narrow.matches=false;for(const fn of [...narrow.listeners])fn();await settle();
+ console.log('PASS narrow folds: model tools, chat usage and turn detail fold closed, opening a fold posts nothing, and a viewport change plus same-chat redraw keep the opened fold and its focus, composer text, attachment Blob and reading anchor');
+}
 localStorage.setItem('theora.design.draft',savedDraftPreference||'');
 globalThis.window=undefined;
 console.log('PASS narrow panes: direct entry opens the body despite a stored draft; the list holds the composer text and selection, selects with the real route, returns focus to its trigger, keeps its place and active chat, keeps itself on a failed read and retries the same id');
