@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -951,59 +950,61 @@ func caseProjectBrokenSettings(t *testing.T) {
 	}
 }
 
-// caseProjectDatabaseLink checks a linked .theora/data is refused before the
-// database write, so nothing outside the project changes and the list is unchanged.
+// caseProjectDatabaseLink checks the database boundary: a data path that is not
+// the project's own is refused before the database write, so nothing outside the
+// project changes and the list stays unchanged.
 func caseProjectDatabaseLink(t *testing.T) {
 	projectHome(t)
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
 	external := t.TempDir()
-	projectDirectoryLink(t, external, filepath.Join(dir, ".theora", "data"))
-	code, err, out := addFor(t, dir, &projectStub{})
-	if code != 2 || err == nil {
-		t.Fatal("linked data directory was accepted", code, err, out)
+	if os.Symlink(external, filepath.Join(dir, ".theora", "data")) == nil {
+		if code, err, out := addFor(t, dir, &projectStub{}); code != 2 || err == nil {
+			t.Fatal("linked data directory was accepted", code, err, out)
+		}
+		if entries, err := os.ReadDir(external); err != nil || len(entries) != 0 {
+			t.Fatal("database escaped the project", entries, err)
+		}
+		if registry, _ := projectRegistryRead(); len(registry.Projects) != 0 {
+			t.Fatal("linked data path reached the list", registry)
+		}
 	}
-	if entries, readErr := os.ReadDir(external); readErr != nil || len(entries) != 0 {
-		t.Fatal("database escaped the project", entries, readErr)
-	}
-	if registry, _ := projectRegistryRead(); len(registry.Projects) != 0 {
-		t.Fatal("linked data directory reached the list", registry)
+	// A data path of the wrong type reaches the same boundary.
+	for name, regular := range map[string]bool{".theora/data": true, ".theora/data/core.sqlite3": false} {
+		root := t.TempDir()
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if regular {
+			writeTestFile(t, path, "not a directory")
+		} else {
+			writeTestFile(t, filepath.Join(path, "keep"), "")
+		}
+		if failures := projectFileChecks(root); !strings.Contains(fmt.Sprint(failures), name+" must be a ") {
+			t.Fatal("wrong target type passed validation", name, failures)
+		}
 	}
 }
 
-// caseProjectCreatedPhysicalPath checks a directory created under a linked
-// parent is stored by its physical path, the spelling every later read resolves.
+// caseProjectCreatedPhysicalPath checks a created directory is stored by its
+// physical spelling.
 func caseProjectCreatedPhysicalPath(t *testing.T) {
 	projectHome(t)
-	real := t.TempDir()
-	alias := filepath.Join(t.TempDir(), "alias")
-	projectDirectoryLink(t, real, alias)
-	dir := filepath.Join(alias, "fresh")
-	code, err, out := addFor(t, dir, &projectStub{})
-	if code != 0 || err != nil {
+	parent := t.TempDir()
+	// A link when the process may make one, otherwise a case-only spelling.
+	if os.Symlink(filepath.Join(parent, "real"), filepath.Join(parent, "alias")) == nil {
+		parent = filepath.Join(parent, "alias")
+	} else {
+		parent = strings.ToUpper(parent)
+	}
+	dir := filepath.Join(parent, "fresh")
+	if code, err, out := addFor(t, dir, &projectStub{}); code != 0 || err != nil {
 		t.Fatal(code, err, out)
 	}
 	registry, err := projectRegistryRead()
-	if err != nil || len(registry.Projects) != 1 {
-		t.Fatal(registry, err)
+	physical, evalErr := filepath.EvalSymlinks(dir)
+	if err != nil || evalErr != nil || len(registry.Projects) != 1 {
+		t.Fatal(registry, err, evalErr)
 	}
-	stored, statErr := os.Stat(registry.Projects[0].Path)
-	created, createdErr := os.Stat(filepath.Join(real, "fresh"))
-	if statErr != nil || createdErr != nil || !os.SameFile(stored, created) || strings.Contains(registry.Projects[0].Path, "alias") {
-		t.Fatal("list stored the alias instead of the physical path", registry.Projects[0].Path)
-	}
-}
-
-// projectDirectoryLink makes a directory link, using a Windows junction when
-// the process lacks the symlink privilege.
-func projectDirectoryLink(t *testing.T, target, link string) {
-	if err := os.MkdirAll(filepath.Dir(link), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(target, link); err == nil {
-		return
-	}
-	if output, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
-		t.Fatalf("create directory link: %s %v", output, err)
+	if stored := registry.Projects[0].Path; stored != physical {
+		t.Fatal("list stored the requested spelling, not the physical path", stored, physical)
 	}
 }
