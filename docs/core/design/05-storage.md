@@ -199,6 +199,8 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 
 `OpenReadOnly(path)`는 존재하는 일반 DB 파일만 `mode=ro`로 열며 연결마다 `query_only=ON; foreign_keys=ON; busy_timeout=5000`을 적용한다. 연결은 하나이고 DB 생성·schema 적용·보충·데이터 변경·커밋 훅은 없다. WAL 조회용 `-wal`·`-shm` 보조 파일은 허용한다. 다른 연결의 새 commit을 읽어야 하므로 `immutable=1`은 쓰지 않는다. Goal·Task·의존·run·event 조회에 필요한 열이 없으면 `ErrReadSchemaUnsupported`와 함께 닫고, 추가 열은 허용한다. 등록 프로젝트 출처·조회 불가의 화면 처리와 운영용 Store 경계는 §18 참고.
 
+설계 전달 상태 조회 `DesignDeliveries`도 저장된 전달 상태·출처를 순서대로 읽기만 하며, 쓰기 연결에서 호출해도 출처를 보충하거나 행을 바꾸지 않는다. 출처 보충은 쓰기 `Open`의 초기화와 pending·후속 턴 writer의 검증 transaction이 맡으므로 상세 조회가 쓰기 권한을 요구하지 않는다. 빈 대화와 없는 대화는 빈 결과이며, 취소된 context와 읽기 SQL 오류는 호출자에게 반환한다.
+
 실행 전용 조회는 보드 열 목록과 분리한다. `ExecutionControl`은 여섯 실행 열이 모두 없으면 Supported=false, control 행이 없으면 계약 0이다. 여섯 열은 한 transaction으로 함께 생기므로 일부만 있으면 계약 0이 아니라 `ErrExecutionSchemaUnsupported`다. 계약 번호만 읽는 `ReadExecutionControl(ctx, path)`은 같은 read-only 연결로 goals·tasks·run_control 표 존재만 확인하고 보드 열은 검사하지 않는다. 교체된 새 바이너리는 자기 쓰기 open이 새 보드 열을 더하기 전에 계약을 읽기 때문이다. `TaskExecution`은 지원하지 않는 schema에 `ErrExecutionSchemaUnsupported`를 반환하고, 지원 시 선택·세대·최초 요청 순서와 실행 중인 attempt 0 Goal review run id를 읽는다. run id 0은 슬롯 밖 리뷰가 없다는 뜻이다. 읽기 전용 연결은 실행 schema가 없어도 기존 보드·상세·run·event 조회를 계속할 수 있다. 실행 계약과 수동 냉기동의 활성화·백업·reset은 §4 참고.
 
 프로세스 시작 때 `store.SetCommitNotifier(func(dbPath string, tables []string))`를 한 번 설정하면 이후 쓰기 `Open`마다 전용 connector와 알림 goroutine 하나를 둔다. 새 물리 연결마다 preupdate·commit·rollback 훅을 건다. preupdate는 transaction의 표 이름을 모으고 commit은 집합을 대기 칸으로 옮겨 신호만 준다. rollback은 아직 대기 칸에 옮기지 않은 집합만 버린다. 자동 커밋도 같다.
@@ -234,6 +236,8 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 `runs`에는 `(goal_id,task_id,attempt,round,stage)` 유일 제약을 두지 않는다. 재진입마다 새 run id를 쌓기 때문이다. 최근 run은 시각이 아니라 가장 큰 id다(같은 시각인 run도 순서가 있어야 한다). attempt 번호 조회는 그 번호의 현재 실행만 돌려주며 prepare 앞 구간에 interrupted가 아닌 run이 있어야 새 실행 경계가 된다. retry·reset으로 번호가 반복돼도 앞 실행과 섞지 않는다.
 
 `runs.model`은 `FinishRun`이 같은 run events 중 Model이 비어 있지 않은 마지막 model_response의 `<Provider>/<Model>`을 쓴다. 계정은 제외한다. compaction·fallback·interrupted 종료도 같으며 모델 미기록 응답만 있거나 응답이 없으면 빈 값이다. 실제 응답과 다를 수 있으므로 요청 모델로 채우지 않는다. 모델별 사용량은 events의 model_response·Tried·provider_tried를 `model_usage_add`가 같은 transaction에서 누적한다.
+
+`AddRunUsage(ctx, runID, usage)`는 종료된 run의 `input_tokens`·`cached_input_tokens`·`output_tokens`에 음수가 아닌 사용량을 원자적으로 더한다. 존재하지 않거나 아직 running인 run은 오류다. 호출자는 round 사이 refresh worker뿐이며, 종료된 implement run의 이후 refresh 비용도 Goal·Task 사용량과 attempt 장부에 포함하기 위한 경로다. run의 상태·결과·종료 시각은 바꾸지 않고 `FinishRun`은 종료된 run을 다시 쓰지 않는다. `model_usage`는 refresh 응답 event INSERT의 트리거로만 집계하므로 `AddRunUsage`가 중복 가산하지 않는다.
 
 `runs.cache`는 그 run의 캐시 연속성 판정을 행 키별로 누적한 JSON이다. `model_response`의 `Cache`는 `{Result,GapSeconds,TTL}`이며 판정하지 않은 응답에는 키가 없다. 행 키는 `<provider>/<TTL>`(예 `claude/1h`)이고 TTL이 없으면 `<provider>`다. `runs_cache_add` 트리거가 `Cache`가 있는 model_response INSERT와 같은 transaction에서 `{"<행 키>":{"follows":n,"<Result>":n}}`을 더하며 빈 Result는 follows만 센다. 옛 events를 다시 읽지 않는다. `CacheStats(ctx,since)`는 `started_at>=since`이고 cache가 있는 run을 행 키별로 합산하고 cache가 있는 가장 이른 `started_at`을 함께 돌려준다. events를 읽지 않는다.
 
