@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -11,9 +12,24 @@ import (
 
 var ErrReadSchemaUnsupported = errors.New("database schema does not support project reads")
 
-// Does not apply schema. The caller owns the connection. Read-only mode and query_only also apply to replacement connections.
-// Immutable mode is not used: SQLite may create WAL/SHM sidecars, and commits from other connections must stay visible.
+// Does not apply schema. The caller owns the connection.
 func OpenReadOnly(path string) (*Store, error) {
+	return openReadOnly(path, readSchema)
+}
+
+// Checks only the control tables: a replacement binary reads the contract before its write open adds new board columns.
+func ReadExecutionControl(ctx context.Context, path string) (ExecutionControl, error) {
+	s, err := openReadOnly(path, []string{"SELECT 1 FROM goals, tasks, run_control LIMIT 0"})
+	if err != nil {
+		return ExecutionControl{}, err
+	}
+	control, err := s.ExecutionControl(ctx)
+	return control, errors.Join(err, s.Close())
+}
+
+// Read-only mode and query_only also apply to replacement connections.
+// Immutable mode is not used: SQLite may create WAL/SHM sidecars, and commits from other connections must stay visible.
+func openReadOnly(path string, schema []string) (*Store, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, fmt.Errorf("resolve read database path: %w", err)
@@ -33,21 +49,23 @@ func OpenReadOnly(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	if err := checkReadSchema(db); err != nil {
+	if err := checkReadSchema(db, schema); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	return &Store{db: db}, nil
 }
 
 // Extra columns and newer CHECK values are harmless; missing read columns are not.
-func checkReadSchema(db *sql.DB) error {
-	for _, query := range []string{
-		"SELECT " + goalColumns + ",created_at FROM goals LIMIT 0",
-		"SELECT " + taskColumns + ",created_at,updated_at FROM tasks LIMIT 0",
-		"SELECT goal_id,from_goal,from_task,to_task FROM task_edges LIMIT 0",
-		"SELECT " + runColumns + " FROM runs LIMIT 0",
-		"SELECT seq,run_id,at,kind,payload FROM events LIMIT 0",
-	} {
+var readSchema = []string{
+	"SELECT " + goalColumns + ",created_at FROM goals LIMIT 0",
+	"SELECT " + taskColumns + ",created_at,updated_at FROM tasks LIMIT 0",
+	"SELECT goal_id,from_goal,from_task,to_task FROM task_edges LIMIT 0",
+	"SELECT " + runColumns + " FROM runs LIMIT 0",
+	"SELECT seq,run_id,at,kind,payload FROM events LIMIT 0",
+}
+
+func checkReadSchema(db *sql.DB, schema []string) error {
+	for _, query := range schema {
 		rows, err := db.Query(query)
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrReadSchemaUnsupported, err)

@@ -199,7 +199,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 
 `OpenReadOnly(path)`는 존재하는 일반 DB 파일만 `mode=ro`로 열며 연결마다 `query_only=ON; foreign_keys=ON; busy_timeout=5000`을 적용한다. 연결은 하나이고 DB 생성·schema 적용·보충·데이터 변경·커밋 훅은 없다. WAL 조회용 `-wal`·`-shm` 보조 파일은 허용한다. 다른 연결의 새 commit을 읽어야 하므로 `immutable=1`은 쓰지 않는다. Goal·Task·의존·run·event 조회에 필요한 열이 없으면 `ErrReadSchemaUnsupported`와 함께 닫고, 추가 열은 허용한다. 등록 프로젝트 출처·조회 불가의 화면 처리와 운영용 Store 경계는 §18 참고.
 
-실행 전용 조회는 보드 열 목록과 분리한다. `ExecutionControl`은 여섯 실행 열이 없으면 Supported=false, control 행이 없으면 계약 0이다. `TaskExecution`은 지원하지 않는 schema에 `ErrExecutionSchemaUnsupported`를 반환하고, 지원 시 선택·세대·최초 요청 순서와 실행 중인 attempt 0 Goal review run id를 읽는다. run id 0은 슬롯 밖 리뷰가 없다는 뜻이다. 읽기 전용 연결은 실행 schema가 없어도 기존 보드·상세·run·event 조회를 계속할 수 있다. 실행 계약과 수동 냉기동의 활성화·백업·reset은 §4 참고.
+실행 전용 조회는 보드 열 목록과 분리한다. `ExecutionControl`은 여섯 실행 열이 모두 없으면 Supported=false, control 행이 없으면 계약 0이다. 여섯 열은 한 transaction으로 함께 생기므로 일부만 있으면 계약 0이 아니라 `ErrExecutionSchemaUnsupported`다. 계약 번호만 읽는 `ReadExecutionControl(ctx, path)`은 같은 read-only 연결로 goals·tasks·run_control 표 존재만 확인하고 보드 열은 검사하지 않는다. 교체된 새 바이너리는 자기 쓰기 open이 새 보드 열을 더하기 전에 계약을 읽기 때문이다. `TaskExecution`은 지원하지 않는 schema에 `ErrExecutionSchemaUnsupported`를 반환하고, 지원 시 선택·세대·최초 요청 순서와 실행 중인 attempt 0 Goal review run id를 읽는다. run id 0은 슬롯 밖 리뷰가 없다는 뜻이다. 읽기 전용 연결은 실행 schema가 없어도 기존 보드·상세·run·event 조회를 계속할 수 있다. 실행 계약과 수동 냉기동의 활성화·백업·reset은 §4 참고.
 
 프로세스 시작 때 `store.SetCommitNotifier(func(dbPath string, tables []string))`를 한 번 설정하면 이후 쓰기 `Open`마다 전용 connector와 알림 goroutine 하나를 둔다. 새 물리 연결마다 preupdate·commit·rollback 훅을 건다. preupdate는 transaction의 표 이름을 모으고 commit은 집합을 대기 칸으로 옮겨 신호만 준다. rollback은 아직 대기 칸에 옮기지 않은 집합만 버린다. 자동 커밋도 같다.
 
