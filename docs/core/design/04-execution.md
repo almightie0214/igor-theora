@@ -291,11 +291,13 @@ deps의 Task id는 같은 Goal, `<goal>/<task>`는 다른 Goal을 가리킨다. 
 
 #### Goal 전체 리뷰
 
-`WithGoalReview`는 Task가 2개 이상이고 `goal-review`가 없으며 `theora-` 예약 Goal이 아닐 때 마지막 Task를 덧붙인다. 제목은 `Goal 전체 리뷰`, spec은 “이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.”다. deps는 다른 Task 전부, touches·allowed는 합집합이다. touches 50·allowed 100개를 넘으면 두 목록을 같은 깊이의 상위 접두로 줄여 포함 관계를 유지한다. 다른 Task의 allowed가 하나라도 비었으면 review allowed도 빈 목록이다.
+`WithGoalReview`는 Task가 2개 이상이고 `goal-review`가 없으며 `theora-` 예약 Goal이 아닐 때 마지막 Task를 덧붙인다. 제목은 `Goal 전체 리뷰`, spec은 “이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.”다. deps는 다른 Task 전부, 등록 시 touches·allowed는 합집합이다. touches 50·allowed 100개를 넘으면 두 목록을 같은 깊이의 상위 접두로 줄여 포함 관계를 유지한다. 다른 Task의 allowed가 하나라도 비었으면 review allowed도 빈 목록이다.
 
-그 Task의 의존과 설계 발행이 완료되면 슬롯 밖에서 한 번에 하나, reviewer 사슬로 stage `goal_review`, attempt 0·round 0 run을 연다. 결과 없는 실패·중단 run은 다음 실행 기회에 다시 열고 그동안 보통 attempt admission은 하지 않는다. `StartGoalReviewRun`의 transaction은 design hash가 인자 및 design_published와 같은지 확인해 고정한 설계를 반환한다. Goal review run이 하나라도 있으면 design 변경은 `design_fixed`로 거부한다.
+그 Task의 의존과 설계 발행이 완료되면 슬롯 밖에서 한 번에 하나, reviewer 사슬로 stage `goal_review`, attempt 0·round 0 run을 연다. 결과 없는 실패·중단 run은 다음 실행 기회에 다시 열고 그동안 보통 attempt admission은 하지 않는다. `StartGoalReviewRun`의 transaction은 design hash가 인자 및 design_published와 같은지 확인해 고정한 설계를 반환한다. Goal review run이 하나라도 있으면 design 변경은 `design_fixed`로 거부한다. 이 리뷰 단계는 touches를 점유하지 않는다.
 
 리뷰는 Goal의 목적·설계와 Task 사이의 빠짐·어긋남을 본다. Task별 성공 merge result의 H..N 범위와 현재 main을 함께 보고, 중간에 섞인 다른 Goal 변경을 이 Goal의 연속 diff로 취급하지 않는다. 상세 packet·역할 기준은 §7·§12를 참고한다.
+
+changes_requested 결과를 run에 저장하기 전에 `goal-review` Task의 touches를 이 Goal Task들의 성공 merge 범위에서 실제로 바뀐 파일 목록으로 바꾼다. 현재 status·allowed 읽기와 파일 거르기·touches 저장은 같은 쓰기 transaction에서 수행하며, done Task는 바꾸지 않고 allowed도 유지한다. 거른 결과가 비거나 touches 상한을 넘으면 저장된 합집합을 유지하며 상위 접두로 축약하지 않는다. 축약은 allowed 밖 경로를 만들 수 있기 때문이다. 등록 시 넓게 적었거나 이후 경로가 바뀐 done Task의 선언은 고칠 수 없어, 그 합집합을 fix round에서도 쓰면 Goal과 무관한 파일까지 잠그기 때문이다. touches는 스케줄 선언이므로 allowed 안이면서 touches 밖인 파일의 수정도 허용되며 다른 Task와의 충돌은 병합 시 충돌 round로 푼다.
 
 pass는 구현 attempt·worktree·merge 없이 현재 main head를 merged_commit으로 바로 done 처리한다. changes_requested result는 `{needs:"fix",findings,added_task,verdict,summary}`이며 이제 `goal-review` Task가 보통 attempt로 admission된다. round 1 메시지에 `# Findings`를 넣고 dispositions를 필수로 받는다. attempt 2 이후도 같은 findings를 받고 재시작 시 Task review 판정이 대신하기 전까지 이전 findings로 유지한다. base와 같은 무변경 candidate도 모든 findings를 rejected로 덮었으면 `unchanged: true`로 gate·review에 간다. 수정한 후보는 보통 Task처럼 main에 게시된다.
 

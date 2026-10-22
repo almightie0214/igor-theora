@@ -108,7 +108,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - CodeBudget — 후보·병합 tree의 실제 코드 예산을 게시 전에 검사하고 권한 있는 증액·구조 오류 수정만 허용하며 원본 예산 파일의 임의 변경을 거부한다. — DESIGN §3.1·§3.4
 - BudgetGrant — 예산 때문에 멈춘 작업은 유효한 증액으로 같은 작업을 잇고 재시도에서 지난 임시 증액을 새 권한으로 되살리지 않는다. — DESIGN §7.6·§3.6·§12.4
 - GoalDesignPublication — 등록 설계는 통합 head에 판본별로 게시하고 실패는 해당 Goal만 보류하며 Task가 바꾼 설계를 과거 판본으로 덮지 않는다. — DESIGN §4.3
-- GoalReview — 복수 Task Goal의 마지막 리뷰는 현재 결과 전체를 독립 판정해 pass면 바로 done으로, 지적이면 그 Task의 fix round로 처리하며 다른 Task를 막지 않는다. — DESIGN §4.2·§4.3·§4.9
+- GoalReview — 복수 Task Goal의 마지막 리뷰는 touches를 점유하지 않고 현재 결과 전체를 독립 판정해 pass면 바로 done으로, 지적이면 현재 allowed로 원자적으로 거른 실제 병합 변경 파일을 touches로 저장해 재기동 뒤에도 fix round의 잠금에 쓰며 비거나 상한을 넘으면 등록 합집합을 유지한다. — DESIGN §4.2·§4.3·§4.9
 - GoalIssueCopy — issue는 로컬 Goal의 사본일 뿐이며 생성·댓글·checklist·닫기 실패나 응답 유실이 검증된 Task 병합을 취소하지 않는다. — DESIGN §4.3·§10
 - LocalMain — upstream 없는 프로젝트는 엔진 ref를 통합 head로 쓰고 사용자 main의 dirty·분기·다른 checkout을 덮지 않으며 가능한 경우에만 ff-only로 따라간다. — DESIGN §4.3·§9
 - Maestro — blocked·tell 사건은 제한된 슬롯 밖 Maestro가 이력과 실패 근거로 스스로 판정하고 human만 목적지로 허용하며 상담을 시작하지 않고 같은 Goal의 patch를 포함한 유효한 action만 원자 적용해 성공 뒤 wake하며 다른 Goal patch 거부 뒤에도 run을 계속한다. — DESIGN §12.4·§10.4
@@ -171,7 +171,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - TaskReadiness — ready 후보는 직접 선행 완료 뒤 결정적 순서로 반환하고 touches·shared_paths·슬롯 밖 역할 경계를 지켜 동시 시작을 고른다. — DESIGN §4.2·§4.5·§4.9
 - GoalStatus — Goal 상태는 Task들의 done·closed·blocked 상태에서 계산하며 따로 저장된 상태를 요구하지 않는다. — DESIGN §4.2
 - ExecutionSelection — 실행 scope는 필요한 미완료 선행만 포함하고 선택된 pending·ready·paused 중 의존을 만족하는 후보만 반환한다. — DESIGN §4.2
-- GoalReviewTask — 여러 Task의 Goal에는 마지막 리뷰 Task 하나와 전 Task에 대한 의존·변경 범위를 덧붙이고 예약·비교 Goal에는 붙이지 않는다. — DESIGN §10·§4.9
+- GoalReviewTask — 여러 Task의 Goal에는 마지막 리뷰 Task 하나와 전 Task의 의존·변경 범위 합집합을 덧붙이고 예약·비교 Goal에는 붙이지 않으며, fix round touches는 allowed 안의 실제 변경 파일을 정렬·중복 제거해 만들되 비거나 상한을 넘으면 축약 없이 빈 목록을 돌려준다. — DESIGN §10·§4.9
 - SuggestedTouches — 명시된 작업 경로에서 유효한 제한 개수의 touches만 제안하며 제안은 allowed 권한을 넓히지 않는다. — DESIGN §10
 
 ## core/policy
