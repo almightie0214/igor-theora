@@ -28,7 +28,7 @@ func consoleQuotas(ctx context.Context, s *store.Store, project string) ([]conso
 	}
 	rows := []consoleRow{}
 	states := consoleAccountStates(project)
-	dir := filepath.Join(project, ".theora", "config")
+	dir := settingsDir(project)
 	for _, provider := range accountProviders {
 		keys := readAccountOrder(dir, provider, nil)
 		// Retain the last observation for disconnected accounts, after live keys.
@@ -54,23 +54,30 @@ func consoleQuotas(ctx context.Context, s *store.Store, project string) ([]conso
 	return rows, nil
 }
 
+// consoleSettings reads the settings one version: the project's own file and,
+// when it names one, the shared file. The revision is the hash of the file the
+// settings writers change, so a save compares against the bytes it rewrites (§4).
 func consoleSettings(project string) (consoleRow, error) {
-	path := filepath.Join(project, ".theora", "config", "theora.json")
-	data, err := os.ReadFile(path)
+	path := projectConfigPath(project)
+	own, shared, err := config.Sources(path)
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := config.Parse(path, data)
+	cfg, err := config.ParseWith(path, own, shared)
 	if err != nil {
 		return nil, err
 	}
-	digest := sha256.Sum256(data)
+	written := own
+	if len(shared) > 0 {
+		written = shared
+	}
+	digest := sha256.Sum256(written)
 	accounts := consoleAccounts(project)
 	roleLists := consoleRoleLists(cfg.Roles)
 	choices := consoleSavedModels(cfg.Models)
 	telegram := consoleRow{"configured": false, "chat_title": "", "pending": nil, "error": ""}
 	// Only public fields are decoded: a bot token must never reach a response.
-	if raw, err := os.ReadFile(filepath.Join(project, ".theora", "config", "telegram.json")); err == nil {
+	if raw, err := os.ReadFile(settingsFileIn(project, "telegram.json")); err == nil {
 		var public struct {
 			ChatTitle string `json:"chat_title"`
 		}
@@ -95,7 +102,7 @@ func consoleSettings(project string) (consoleRow, error) {
 		*config.Assistant
 		Avatar string `json:"avatar"`
 	}{cfg.Assistant, avatar}
-	return consoleRow{"assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks}, "cache": consoleRow{"claude_ttl": cfg.Cache.ClaudeTTL}, "roles": roleLists, "roles_inherited": consoleRolesInherited(data), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "telegram": telegram, "credits": consoleCredits(filepath.Dir(path), accounts), "judge": consoleRow{"key": readJudgeKey(project) != "", "enabled": judgeEnabled(project), "url": judgeConsoleHome}}, nil
+	return consoleRow{"assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks}, "cache": consoleRow{"claude_ttl": cfg.Cache.ClaudeTTL}, "roles": roleLists, "roles_inherited": consoleRolesInherited(written), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "telegram": telegram, "credits": consoleCredits(settingsDir(project), accounts), "judge": consoleRow{"key": readJudgeKey(project) != "", "enabled": judgeEnabled(project), "url": judgeConsoleHome}}, nil
 }
 
 // consoleCacheAPI lists the period's cache rows. A missing days parameter means
@@ -162,7 +169,7 @@ type consoleModelStatus struct {
 }
 
 func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error) {
-	cfg, err := config.Load(filepath.Join(c.home, ".theora", "config", "theora.json"))
+	cfg, err := config.Load(projectConfigPath(c.home))
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +315,7 @@ func consoleModelChoices(roles map[string][]config.Role, models config.Models, l
 
 // All model queries and token checks use the first readable account in priority order.
 func consoleModelAuth(project, provider string) (*codex.Auth, string, error) {
-	dir := filepath.Join(project, ".theora", "config")
+	dir := settingsDir(project)
 	keys := readAccountOrder(dir, provider, nil)
 	if len(keys) == 0 {
 		keys = []string{provider}
@@ -369,7 +376,7 @@ func consoleModelNames(ctx context.Context, provider string, auth *codex.Auth, o
 }
 
 func (c *consoleControl) roleWindows(ctx context.Context, name string, entries []config.Role) error {
-	cfg, err := config.Load(filepath.Join(c.home, ".theora", "config", "theora.json"))
+	cfg, err := config.Load(projectConfigPath(c.home))
 	if err != nil {
 		return err
 	}

@@ -140,7 +140,7 @@ func (s *childSignals) close() {
 
 func (s *childSignals) refresh() {
 	defer connectProjectWake(s.project, s.wake)
-	dir := filepath.Join(s.project, ".theora", "config")
+	dir := settingsDir(s.project)
 	for _, name := range accountProviders {
 		for _, key := range accountFiles(dir, name) {
 			if s.ctx.Err() != nil {

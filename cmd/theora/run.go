@@ -450,7 +450,7 @@ func newFileProviderAt(project string, logger *slog.Logger, now func() time.Time
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	p := &fileProvider{files: make(map[string]*providerFile), dir: filepath.Join(project, ".theora", "config"), project: project, logger: logger, now: now, ttl: "1h",
+	p := &fileProvider{files: make(map[string]*providerFile), dir: settingsDir(project), project: project, logger: logger, now: now, ttl: "1h",
 		statePath: filepath.Join(project, ".theora", "data", "accounts.state"),
 		latest:    func(ctx context.Context, name string) (string, error) { return codex.LatestCLIVersion(ctx, name) },
 		quotas:    make(map[string]codex.Quota), skipping: make(map[string]codex.QuotaWindow), queried: make(map[string]time.Time)}

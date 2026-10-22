@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -217,6 +218,36 @@ func TestConsoleScreen(t *testing.T) {
 	t.Run("ScreenRowsOnlyChanged", caseScreenRowsOnlyChanged)
 	t.Run("ScreenBaseFirst", caseScreenBaseFirst)
 	t.Run("ScreenRemovedKeys", caseScreenRemovedKeys)
+	t.Run("ScreenSharedProviderAccounts", caseScreenSharedProviderAccounts)
+}
+
+// caseScreenSharedProviderAccounts checks the snapshot's provider rows read the
+// project's settings directory: a project that shares settings and holds no
+// account of its own must still show the shared provider as connected, which is
+// what the board's provider filter reads (§0.1-6, §4).
+func caseScreenSharedProviderAccounts(t *testing.T) {
+	dir, s := projectStore(t)
+	shared := t.TempDir()
+	writeTestFile(t, filepath.Join(shared, "theora.json"), `{}`)
+	writeTestFile(t, filepath.Join(shared, "codex-auth.json"), `{"access_token":"shared-token","refresh_token":"shared-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
+	writeTestFile(t, projectConfigPath(dir), sharedOwnSettings(t, shared))
+	if _, err := os.Lstat(filepath.Join(dir, ".theora", "config", "codex-auth.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the fixture wrote the project's own account", err)
+	}
+	data, err := consoleSnapshot(context.Background(), s, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connected := map[string]bool{}
+	for _, row := range data.Providers {
+		connected[row["id"].(string)] = row["connected"].(bool)
+	}
+	if !connected["codex"] {
+		t.Fatal("the shared account did not mark the provider connected", data.Providers)
+	}
+	if connected["claude"] || connected["xai"] {
+		t.Fatal("a provider with no account was marked connected", data.Providers)
+	}
 }
 
 func TestConsoleSettings(t *testing.T) {
@@ -224,6 +255,131 @@ func TestConsoleSettings(t *testing.T) {
 	t.Run("ConsoleRolesSaveAndConflict", caseConsoleRolesSaveAndConflict)
 	t.Run("SaveLimitsKeepsOtherKeys", caseSaveLimitsKeepsOtherKeys)
 	t.Run("ConsoleCacheSettings", caseConsoleCacheSettings)
+	t.Run("ConsoleSharedSettingsWrite", caseConsoleSharedSettingsWrite)
+}
+
+// caseConsoleSharedSettingsWrite checks the settings writers change the shared
+// settings directory, not the console project's own file, and that the revision
+// they compare is the hash of the file they rewrite (§4).
+func caseConsoleSharedSettingsWrite(t *testing.T) {
+	t.Parallel()
+	dir, _, c, h := writeConsole(t)
+	shared := t.TempDir()
+	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"limits":{"max_attempts":7},"cache":{"claude_ttl":"5m"}}`)
+	writeTestFile(t, projectConfigPath(dir), sharedOwnSettings(t, shared))
+	ownBefore := readFileString(t, projectConfigPath(dir))
+	c.wakeEngine = func(project, address string) {
+		if project != c.home {
+			t.Error("wake went to another project", project)
+		}
+	}
+	settings, err := consoleSettings(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The merged view comes from the shared file, and the revision is its hash,
+	// the bytes the writers below rewrite.
+	sharedBytes, err := os.ReadFile(filepath.Join(shared, "theora.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings["revision"] != fmt.Sprintf("%x", sha256.Sum256(sharedBytes)) || settings["limits"].(consoleRow)["max_parallel_tasks"] != 2 {
+		t.Fatal(settings)
+	}
+	for _, save := range []struct{ path, body string }{
+		{"/settings/limits", `{"max_parallel_tasks":4}`},
+		{"/settings/cache", `{"claude_ttl":"1h"}`},
+	} {
+		if r := consolePost(h, save.path, save.body); r.Code != 200 {
+			t.Fatal(save.path, r.Code, r.Body)
+		}
+	}
+	cfg, err := config.Load(projectConfigPath(dir))
+	if err != nil || cfg.Limits.MaxParallelTasks != 4 || cfg.Cache.ClaudeTTL != "1h" || cfg.Limits.MaxAttempts != 7 {
+		t.Fatal("shared file did not take the saves", cfg, err)
+	}
+	if readFileString(t, projectConfigPath(dir)) != ownBefore {
+		t.Fatal("the console project's own file changed")
+	}
+}
+
+// sharedOwnSettings is an own file that names the settings directory shared,
+// which is where every key outside project lives.
+func sharedOwnSettings(t *testing.T, shared string) string {
+	data, err := json.Marshal(map[string]any{"project": map[string]string{
+		"branch":           "main",
+		"role_contracts":   config.DefaultRoles(shared),
+		"harness_contract": config.DefaultHarness(),
+		"settings":         shared,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// caseProjectAddSharedSettings checks an add run inside a Theora project writes
+// only project to the new settings and names the shared directory, so the new
+// project runs with this project's roles and accounts. Anywhere else the file
+// is the complete default settings and the key is absent (§0.1-6).
+func caseProjectAddSharedSettings(t *testing.T) {
+	projectHome(t)
+	shared := t.TempDir()
+	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"limits":{"max_attempts":7}}`)
+	owner := t.TempDir()
+	writeTestFile(t, projectConfigPath(owner), sharedOwnSettings(t, shared))
+
+	sharedDir, out := addFrom(t, owner)
+	checkSharedAddSettings(t, sharedDir, shared, out)
+
+	// A cwd that holds no settings is not a Theora project: the add writes the
+	// complete default settings and leaves the key absent in it.
+	plain, out := addFrom(t, t.TempDir())
+	whole, err := config.Load(projectConfigPath(plain))
+	if err != nil || whole.Project.Settings != "" || whole.Limits.MaxParallelTasks == 0 || whole.Roles.Implementer.Provider == "" {
+		t.Fatal("basic add lost the default settings", whole, err)
+	}
+	if strings.Contains(readFileString(t, projectConfigPath(plain)), `"settings"`) {
+		t.Fatal("basic add wrote the shared-settings key", out)
+	}
+	checkProjectDatabase(t, sharedDir)
+	checkProjectDatabase(t, plain)
+	if registry, err := projectRegistryRead(); err != nil || len(registry.Projects) != 2 {
+		t.Fatal(registry, err)
+	}
+}
+
+// checkSharedAddSettings confirms the added project's file holds only project
+// and that its other keys come from the shared file.
+func checkSharedAddSettings(t *testing.T, dir, shared, out string) {
+	own := readFileString(t, projectConfigPath(dir))
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(own), &fields); err != nil {
+		t.Fatal(err, own, out)
+	}
+	if len(fields) != 1 || fields["project"] == nil {
+		t.Fatal("shared add did not write project alone", own)
+	}
+	cfg, err := config.Load(projectConfigPath(dir))
+	if err != nil || cfg.Project.Settings != shared || cfg.Project.Branch != "main" {
+		t.Fatal(cfg, err)
+	}
+	if len(cfg.Unknown) != 0 || cfg.Limits.MaxAttempts != 7 {
+		t.Fatal("shared settings were not read", cfg)
+	}
+}
+
+// addFrom runs one add whose cwd is the given directory and returns the added
+// path and the printed summary.
+func addFrom(t *testing.T, cwd string) (string, string) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
+	var out bytes.Buffer
+	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, cwd, &out, projectStubInspect(t, dir, &projectStub{}), stalledClone())
+	if code != 0 || err != nil {
+		t.Fatal(code, err, out.String())
+	}
+	return dir, out.String()
 }
 
 func TestEngineParent(t *testing.T) {
@@ -425,6 +581,7 @@ func TestSettingsReload(t *testing.T) {
 	t.Run("SettingsReloadInvalidJSON", caseSettingsReloadInvalidJSON)
 	t.Run("SettingsReloadSingleRead", caseSettingsReloadSingleRead)
 	t.Run("SettingsReloadCacheTTL", caseSettingsReloadCacheTTL)
+	t.Run("SettingsReloadSharedFile", caseSettingsReloadSharedFile)
 }
 
 // A reload publishes the file's Claude cache time and a rejected file publishes none.
@@ -489,6 +646,7 @@ func TestTelegramConversation(t *testing.T) {
 	t.Run("TelegramReplyAnswersTask", caseTelegramReplyAnswersTask)
 	t.Run("TelegramFreeTextCreatesBriefing", caseTelegramFreeTextCreatesBriefing)
 	t.Run("TelegramAssistantCards", caseTelegramAssistantCards)
+	t.Run("TelegramAssistantSharedSettings", caseTelegramAssistantSharedSettings)
 }
 
 func TestTelegramNotices(t *testing.T) {
@@ -548,5 +706,48 @@ func caseStreamProjection(t *testing.T) {
 	}
 	if !reflect.DeepEqual(texts, []string{"first", "second"}) || items[0].Op != "end" || cursor != items[1].Seq {
 		t.Fatal(items, cursor)
+	}
+}
+
+// caseTelegramAssistantSharedSettings checks the Telegram assistant reads and
+// writes the project's settings directory, not the project's own file: an
+// "always" reply must land where every turn's config.Load will read it (§4).
+func caseTelegramAssistantSharedSettings(t *testing.T) {
+	b, s, api := newTelegramTest(t)
+	shared := t.TempDir()
+	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"assistant":{"mode":"sandbox","rules":[],"detect_threshold":0.8}}`)
+	writeTestFile(t, projectConfigPath(b.project), sharedOwnSettings(t, shared))
+	ownBefore := readFileString(t, projectConfigPath(b.project))
+	telegramBind(t, b, s)
+	ctx, at := context.Background(), time.Now()
+	chat, _, run := assistantConsoleAsk(t, s, at)
+	if room, _, err := s.DesignChat(ctx, chat); err != nil || room.Kind != "" {
+		t.Fatal(room, err)
+	}
+	designOK(t, b.notify(ctx, s))
+	if len(api.sends) == 0 {
+		t.Fatal(api.sends)
+	}
+	card := api.sends[0]["text"].(string)
+	if !strings.Contains(card, "항상") {
+		t.Fatal(card)
+	}
+	b.accept(ctx, s, b.session, telegramUpdate{Message: &telegramMessage{ID: 10, Chat: telegramChat{ID: 42}, Text: "항상", Reply: &telegramMessage{ID: 1, Text: card}}})
+	if decision, err := s.AssistantDecision(ctx, run, 1); err != nil || decision != "always" {
+		t.Fatal(decision, err, api.sends)
+	}
+	cfg, err := config.Load(projectConfigPath(b.project))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The rule is readable through the settings directory, so the next turn uses it.
+	if cfg.Assistant == nil || len(cfg.Assistant.Rules) != 1 || cfg.Assistant.Rules[0].Target[0] != "echo" {
+		t.Fatal("the rule did not reach the shared settings", cfg.Assistant)
+	}
+	if len(cfg.Unknown) != 0 {
+		t.Fatal("the rule landed on the own file and was dropped", cfg.Unknown)
+	}
+	if readFileString(t, projectConfigPath(b.project)) != ownBefore {
+		t.Fatal("the telegram reply rewrote the project's own settings")
 	}
 }

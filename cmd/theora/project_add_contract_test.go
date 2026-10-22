@@ -61,6 +61,7 @@ func TestProjectAdd(t *testing.T) {
 	t.Run("broken-settings", caseProjectBrokenSettings)
 	t.Run("db-link", caseProjectDatabaseLink)
 	t.Run("created-physical-path", caseProjectCreatedPhysicalPath)
+	t.Run("shared-settings", caseProjectAddSharedSettings)
 	t.Run("clone", caseProjectClone)
 	t.Run("clone-default-branch", caseProjectCloneDefaultBranch)
 	t.Run("clone-refusals", caseProjectCloneRefusals)

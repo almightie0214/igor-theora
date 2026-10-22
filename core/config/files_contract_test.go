@@ -318,6 +318,52 @@ func checkSaveRoleInvalidLeavesFile(t *testing.T) {
 	}
 }
 
+// checkSaveRoleValidatesPublishedVersion checks a save validates the version it
+// publishes, not the file it is about to replace. A file naming its own
+// directory as the shared settings keeps its own bytes as the only source, so a
+// role the later Load refuses must be refused here too and leave the file alone
+// (§11.6, §4·§5.1).
+func checkSaveRoleValidatesPublishedVersion(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "theora.json")
+	original := `{"project":{"branch":"main","settings":` + quoteJSON(t, dir) + `},"roles":{"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil || cfg.Project.Settings != dir {
+		t.Fatal(cfg, err)
+	}
+	before := cfg.Roles.Reviewer.Entries()
+	invalid := []Role{{Provider: "claude", Model: "claude-opus-5-5", Effort: "high", ServiceTier: "priority"}}
+	if _, err := SaveRole(path, "reviewer", before, invalid); err == nil {
+		t.Fatal("invalid role was published")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != original {
+		t.Fatalf("failed save changed the file: %s %v", data, err)
+	}
+	if _, err := Load(path); err != nil {
+		t.Fatalf("the file no longer loads: %v", err)
+	}
+	// A valid change over the same file still publishes.
+	valid := []Role{{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}}
+	if _, err := SaveRole(path, "reviewer", before, valid); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := Load(path); err != nil || cfg.Roles.Reviewer.Model != "claude-opus-5-5" {
+		t.Fatal(cfg, err)
+	}
+}
+
+// quoteJSON is a JSON string literal for a path in a hand-written fixture.
+func quoteJSON(t *testing.T, value string) string {
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
 func checkSaveRoleConcurrent(t *testing.T) {
 	path, cfg, _ := rolesFile(t, `{}`)
 	start := make(chan struct{})

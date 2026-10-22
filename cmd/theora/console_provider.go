@@ -22,7 +22,7 @@ type consoleLoginError struct {
 }
 
 func authPath(project, provider string) string {
-	return filepath.Join(project, ".theora", "config", provider+"-auth.json")
+	return filepath.Join(settingsDir(project), provider+"-auth.json")
 }
 
 func (c *consoleControl) provider(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -109,7 +108,7 @@ func judgeActive(project string, j *config.Judge) bool {
 
 // judgeEnabled reads judge.json {"enabled": bool}; a missing or unreadable file is on.
 func judgeEnabled(project string) bool {
-	data, err := os.ReadFile(filepath.Join(project, ".theora", "config", "judge.json"))
+	data, err := os.ReadFile(settingsFileIn(project, "judge.json"))
 	var toggle struct {
 		Enabled *bool `json:"enabled"`
 	}
@@ -122,7 +121,7 @@ func judgeEnabled(project string) bool {
 // readJudgeKey returns the api_key of typesafe-auth.json, or "" when the file
 // is missing, malformed, or blank.
 func readJudgeKey(project string) string {
-	data, err := os.ReadFile(filepath.Join(project, ".theora", "config", "typesafe-auth.json"))
+	data, err := os.ReadFile(settingsFileIn(project, "typesafe-auth.json"))
 	var auth struct {
 		Key string `json:"api_key"`
 	}
