@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// ID matches the stored cache key: follows plus each break reason or hit interval.
 type CacheRow struct {
 	ID     string
 	Counts map[string]int64
