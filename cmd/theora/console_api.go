@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -54,7 +55,7 @@ func uiKnownPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/api/assistant/avatar", "/api/mcp", "/visual", "/api/projects", "/api/project-board", "/api/project-done", "/api/compare", "/api/compare/candidates", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/theme.js", "/static/views.js", "/static/graph.js", "/static/elk.bundled.js", "/static/elk-license.txt", "/static/table.js", "/static/execution.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/api/settings/cache", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
+	case "/api/assistant/avatar", "/api/mcp", "/visual", "/api/projects", "/api/project-board", "/api/project-done", "/api/project/inspect", "/api/compare", "/api/compare/candidates", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/theme.js", "/static/views.js", "/static/graph.js", "/static/elk.bundled.js", "/static/elk-license.txt", "/static/table.js", "/static/execution.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/api/settings/cache", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
 		return true
 	}
 	return consoleResourcePath(path)
@@ -153,7 +154,7 @@ func consoleAsset(w http.ResponseWriter, r *http.Request, project, name, media s
 
 func consoleReadSite(r *http.Request) bool {
 	path, site := r.URL.Path, r.Header.Get("Sec-Fetch-Site")
-	protected := path == "/api/design" || strings.HasPrefix(path, "/api/design/") || path == "/api/assistant/avatar" || path == "/api/mcp" || path == "/api/settings" || path == "/api/settings/models" || path == "/api/settings/budget" || path == "/api/settings/cache"
+	protected := path == "/api/design" || strings.HasPrefix(path, "/api/design/") || path == "/api/assistant/avatar" || path == "/api/mcp" || path == "/api/settings" || path == "/api/settings/models" || path == "/api/settings/budget" || path == "/api/settings/cache" || path == "/api/project/inspect"
 	return !protected || site == "" || site == "same-origin" || site == "none"
 }
 
@@ -187,11 +188,17 @@ func consoleCurrentAPI(r *http.Request, s *store.Store, project string) (any, er
 	if r.URL.Path == "/api/design" || strings.HasPrefix(r.URL.Path, "/api/design/") {
 		return consoleDesignAPI(r, s, project)
 	}
+	return consoleListedAPI(r, s, project)
+}
+
+func consoleListedAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
 	var value any
 	var err error
 	switch r.URL.Path {
 	case "/api/projects", "/api/project-board", "/api/project-done":
 		return consoleProjectAPI(r, project)
+	case "/api/project/inspect":
+		return projectInspectAPI(r)
 	case "/api/snapshot":
 		value, err = consoleSnapshot(r.Context(), s, project)
 	case "/api/quotas":
@@ -469,4 +476,53 @@ func consoleUsageRows(ctx context.Context, s *store.Store, by string) (consoleRo
 
 func consoleUsageRow(row store.UsageRow) consoleRow {
 	return consoleRow{"id": row.ID, "runs": row.Runs, "failed": row.Failed, "uncached": row.Input - row.Cached, "input": row.Input, "cached": row.Cached, "output": row.Output}
+}
+
+// consoleProjectInspect is the git inspection the project inspect read shares
+// with add. A test replaces it so the read can be shown not to fetch or write.
+var consoleProjectInspect = inspectProjectGit
+
+// projectInspectAPI runs add's validation and returns it. It does not install,
+// clone or write the list: a path add would refuse comes back as failures, not
+// as a created directory.
+func projectInspectAPI(r *http.Request) (any, error, int) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, consoleInvalid("invalid project query encoding"), 400
+	}
+	if len(query) != 1 || len(query["path"]) != 1 {
+		return nil, consoleInvalid("path query is required"), 400
+	}
+	path := query.Get("path")
+	if err := consoleProjectPathError(path); err != nil {
+		return projectInspectInvalid(err), nil, 200
+	}
+	_, branch, plan, failures := projectSetup(r.Context(), filepath.Clean(path), consoleProjectInspect)
+	return projectInspectRow(filepath.Clean(path), branch, plan, failures), nil, 200
+}
+
+func projectInspectInvalid(err error) consoleRow {
+	return consoleRow{"state": "invalid", "actions": consoleRow{"init": false, "files": []string{}, "gate": "", "guide": false}, "failures": []string{err.Error()}}
+}
+
+func projectInspectRow(path, branch string, plan projectPlan, failures []error) consoleRow {
+	lines := make([]string, 0, len(failures))
+	for _, err := range failures {
+		if err != nil {
+			lines = append(lines, err.Error())
+		}
+	}
+	if plan.Files == nil {
+		plan.Files = []string{}
+	}
+	row := consoleRow{
+		"state":   projectInspectState(path, failures),
+		"branch":  branch,
+		"actions": plan,
+		"theora":  projectHasSettings(path),
+	}
+	if len(lines) > 0 {
+		row["failures"] = lines
+	}
+	return row
 }

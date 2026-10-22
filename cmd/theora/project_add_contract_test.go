@@ -41,6 +41,7 @@ func sameProjectSpelling(left, right string) bool {
 
 func TestProjectAdd(t *testing.T) {
 	t.Run("console", caseConsoleProjectAdd)
+	t.Run("console-manage", caseConsoleProjectManage)
 	t.Run("console-input", caseConsoleProjectInput)
 	t.Run("branch", caseProjectAddBranch)
 	t.Run("missing-path", caseProjectAddMissingPath)

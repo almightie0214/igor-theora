@@ -70,6 +70,7 @@ assert.equal($('page-summary').parent,$('toolbar-right'));
 assert.match($('page-summary').textContent,/프로젝트 2 · Goal \d+ · 실행 \d+ · 대기 \d+/);
 assert.equal($('page-create').parent,$('toolbar-left'));assert.equal($('page-create').querySelector('button').getAttribute('aria-label'),'프로젝트 추가');
 await checkProjectCreate();
+await checkProjectManage();
 await move('/usage');toolbar();
 assert.equal($('page-tools').parent,$('toolbar-left'));
 assert.deepEqual($('page-tools').querySelectorAll('[data-usage]').map(n=>n.textContent),['Goal별','역할별','모델별']);
@@ -202,6 +203,99 @@ async function checkProjectCreate() {
  $('goal-dialog').querySelector('[data-action="goal-cancel"]').click();await flush();
  delete box.innerHTML;
  console.log('PASS project/Goal create: dialog, input/error retention, shared write target, success list refresh/summary, persistent registry WARN, whole/one-project Goal create with a required project choice');
+}
+async function checkProjectManage() {
+ await move('/projects');
+ const opener=$('page-create').querySelector('button');
+ run(`
+  const manageFetch=fetch;let inspects=[],posts=[],inspectMode='no_git',holdAdd=false,addAborted=false;
+  fetch=async(path,options={})=>{
+   const url=new URL(path,location);
+   const reply=(data,ok=true)=> ({ok,status:ok?200:400,json:async()=>data,text:async()=>JSON.stringify(data)});
+   if(url.pathname==='/api/project/inspect'){
+    inspects.push(url.searchParams.get('path'));
+    if(inspectMode==='git')return reply({state:'git',branch:'main',actions:{init:false,files:[],gate:'\ucd08\uc548',guide:false}});
+    return reply({state:'no_git',theora:true,branch:'main',actions:{init:true,files:['.gitignore'],gate:'\uc5c6\uc74c',guide:true}});
+   }
+   if(url.pathname==='/project/add' && holdAdd){
+    return new Promise((_,reject)=>{options.signal.addEventListener('abort',()=>{addAborted=true;reject(new Error('aborted'));});});
+   }
+   if(options.method==='POST' && url.pathname.startsWith('/project/')){
+    const body=JSON.parse(options.body);posts.push({path:url.pathname,body});
+    if(inspectMode==='fail')return reply({error:'invalid primary repository'},false);
+    return reply({output:'\ubaa9\ub85d: \uae30\ub85d\ub428'});
+   }
+   return manageFetch(path,options);
+  };
+ `);
+ const waitInspect=async()=>{await new Promise(r=>setTimeout(r,400));await flush();};
+ opener.click();await flush();
+ const path=$('project-path'), name=$('project-name');
+ path.value='/isolated/new';path.dispatchEvent({type:'input'});await flush();
+ assert.equal(name.value,'new','path did not fill the untouched name');
+ assert.equal(run('inspects.length'),0,'inspect ran before the path settled');
+ name.value='\uc0ac\ub78c\uc774 \uace0\uce5c \uc774\ub984';name.dispatchEvent({type:'input'});
+ path.value='/isolated/other';path.dispatchEvent({type:'input'});await waitInspect();
+ assert.equal(name.value,'\uc0ac\ub78c\uc774 \uace0\uce5c \uc774\ub984','an edited name was overwritten');
+ assert.equal(run('inspects.length'),1,'a burst of path edits inspected more than once');
+ assert.equal($('project-status').dataset.state,'no_git');
+ assert.match($('project-status').textContent,/설정 있음/);
+ assert.equal($('project-start').hidden,false,'a directory without git hid the start choice');
+ run("inspects.length=0;inspectMode='git'");
+ path.value='/isolated/git';path.dispatchEvent({type:'input'});await waitInspect();
+ assert.equal($('project-status').dataset.state,'git');
+ assert.equal($('project-start').hidden,true,'a repository still offered init or clone');
+ run("inspectMode='no_git'");
+ path.value='/isolated/nogit';path.dispatchEvent({type:'input'});await waitInspect();
+ assert.equal($('project-status').dataset.state,'no_git');
+ assert.equal($('project-start').hidden,false);
+ const clone=$('project-start').querySelector('input[value="clone"]');
+ clone.checked=true;clone.click();await flush();
+ assert.equal($('project-clone-row').hidden,false);
+ assert.equal($('project-actions').textContent,'clone 뒤 결정');
+ run('posts.length=0');
+ $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
+ assert.equal(run('posts.length'),0,'clone without an address was sent');
+ assert.equal($('project-error').textContent,'저장소 주소를 입력하세요.');
+ assert.equal($('project-dialog').open,true);
+ $('project-clone').value='https://example.invalid/repo.git';
+ run("inspectMode='fail'");
+ $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
+ assert.equal($('project-dialog').open,true);
+ assert.equal(path.value,'/isolated/nogit');assert.equal(name.value,'사람이 고친 이름');assert.equal($('project-clone').value,'https://example.invalid/repo.git');
+ assert.equal(clone.checked,true);
+ assert.match($('project-error').textContent,/invalid primary repository/);
+ assert.equal(JSON.parse(run('JSON.stringify(posts.at(-1).body)')).clone,'https://example.invalid/repo.git');
+ run("holdAdd=true;addAborted=false");
+ $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
+ assert.notEqual($('project-dialog').querySelector('[data-action="project-cancel"]').disabled,true,'cancel was disabled while the add was in progress');
+ $('project-dialog').querySelector('[data-action="project-cancel"]').click();await flush();
+ assert.equal($('project-dialog'),null,'cancel left the dialog open');
+ assert.equal(run('addAborted'),true,'cancel did not abort the request');
+ assert.equal(document.activeElement,opener);
+ projects[1].busy='실행 중';run('state.projects.find(p=>p.name==="Beta").busy="실행 중"');await move('/projects');await flush();
+ const beta=action=>document.querySelector('[data-action="'+action+'"][data-name="Beta"]');
+ beta('project-rename').closest('.project-row-menu').querySelector('[data-action="project-menu"]').click();await flush();
+ const menu=document.querySelector('[data-name="Beta"]').closest('.row-menu');
+ assert.equal(menu.matches(':popover-open'),true);
+ assert.deepEqual([...menu.querySelectorAll('[role="menuitem"]')].map(n=>n.dataset.action),['project-rename','project-move','project-remove']);
+ assert.equal(beta('project-rename').hasAttribute('disabled'),false);
+ assert.equal(beta('project-remove').hasAttribute('disabled'),true);
+ assert.equal(beta('project-move').getAttribute('title'),'실행 중');
+ run('posts.length=0');beta('project-remove').click();await flush();
+ assert.equal($('project-confirm'),null);assert.equal(run('posts.length'),0,'a busy remove was sent');
+ delete projects[1].busy;run('delete state.projects.find(p=>p.name==="Beta").busy');await move('/projects');await flush();
+ beta('project-remove').click();await flush();
+ assert.match($('project-confirm').textContent,/목록에서만 뺍니다\. 폴더와 기록은 남습니다/);
+ $('project-confirm').querySelector('[data-action="project-remove-cancel"]').click();await flush();
+ assert.equal($('project-confirm'),null);assert.equal(run('posts.length'),0,'cancel removed the project');
+ beta('project-remove').click();await flush();
+ run("inspectMode='no_git'");
+ $('project-confirm').querySelector('[data-action="project-remove-ok"]').click();await flush();
+ const removed=JSON.parse(run('JSON.stringify(posts.at(-1))'));
+ assert.equal(removed.path,'/project/remove');assert.equal(removed.body.name,'Beta');assert.notEqual(removed.body.name,'B');
+ run('fetch=manageFetch');delete projects[1].busy;
+ console.log('PASS project manage: name fill, inspect choice, clone address, kept failure input, row menu, remove confirm, in-progress cancel');
 }
 async function checkShellRoutes() {
  for(const [path,screen] of [['/','tasks'],['/usage-view','usage']]){await move(path);assert.equal(document.body.dataset.screen,screen);assert.ok($('content').children.length);}

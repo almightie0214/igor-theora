@@ -491,6 +491,7 @@ func TestHTTPBoundary(t *testing.T) {
 	t.Run("ConsoleRoutesAndHeaders", caseConsoleRoutesAndHeaders)
 	t.Run("ConsoleWritesRejectForeignOrigin", caseConsoleWritesRejectForeignOrigin)
 	t.Run("ConsoleWriteSourceBoundary", caseConsoleWriteSourceBoundary)
+	t.Run("ConsoleInspectSite", caseConsoleInspectSite)
 }
 
 func TestJudgeSettings(t *testing.T) {

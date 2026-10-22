@@ -214,6 +214,19 @@ export function assistantTurn(t) {
  return asks+blocked+(t.undo?.length?smallButton('되돌리기',`data-assistant-undo="${t.id}"`):'')+(t.undo_result?`<p data-user class="assistant-result">${esc(t.undo_result)}</p>`:'');
 }
 
+// projectMenu is the row's add/remove/rename menu. Busy comes from the list; the
+// screen does not decide it again. Rename stays available while the project runs.
+export function projectMenu(p) {
+ const busy=p.busy||'', block=busy?` disabled title="${esc(busy)}"`:'';
+ const item=(action,label,extra='')=>`<button type="button" role="menuitem" data-action="${action}" data-name="${esc(p.name)}" data-path="${esc(p.path||'')}"${extra}>${label}</button>`;
+ return `<span class="project-row-menu"><button type="button" class="icon-btn" data-action="project-menu" aria-label="프로젝트 메뉴" aria-haspopup="menu" aria-expanded="false">${icons.more}</button><div class="row-menu" popover="manual" role="menu">${item('project-rename','이름 수정')}${item('project-move','디렉터리 바꾸기',block)}${item('project-remove','제거',block)}</div></span>`;
+}
+export function projectForm(kind, values={}) {
+ const name=kind==='move'?'':`<label>이름<input id="project-name" aria-label="이름" value="${esc(values.name||'')}"></label>`;
+ const path=kind==='rename'?'':`<label>경로<input id="project-path" aria-label="경로" required autofocus value="${esc(values.path||'')}"></label>`;
+ const start=kind==='rename'?'':`<p id="project-status" role="status"></p><div id="project-start" hidden><label><input type="radio" name="project-start" value="init" checked> 새 저장소</label><label><input type="radio" name="project-start" value="clone"> 저장소 주소에서 가져오기</label><label id="project-clone-row" hidden>주소<input id="project-clone" aria-label="저장소 주소"></label></div><p id="project-actions"></p>`;
+ return name+path+start+'<p id="project-error" class="error-text" role="alert"></p>';
+}
 export function dialogShell({title,note='',body='',cancel='취소',confirm='',cancelAction='dialog-cancel',confirmAction='dialog-confirm'}) {
  const ok=confirm?`<button type="button" class="btn-accent" data-action="${esc(confirmAction)}">${esc(confirm)}</button>`:'';
  return `<h2>${esc(title)}</h2>${note?`<p class="dialog-note">${esc(note)}</p>`:''}<div class="dialog-body">${body}</div><div class="dialog-actions"><button type="button" data-action="${esc(cancelAction)}">${esc(cancel)}</button>${ok}</div>`;
@@ -634,7 +647,7 @@ const projectProgress = d => ({total:d.goals.reduce((n,g)=>n+g.total,0),done:d.g
 export function projects(d) {
  const rows=d.projects.map(p=>{
   const {done,total}=projectProgress({goals:d.goals.filter(g=>g.project===p.id)});
-  return `<tr><td data-col="project"><a data-user data-tip="${esc(p.name)}" href="/tasks?project=${esc(p.id)}">${esc(p.name)}</a></td><td data-col="path" class="mono">${clipped(p.path)}${p.error?`<small>${esc(p.error)}</small>`:''}</td>${numericCell('progress',p.error?'':total?done/total:0,p.error?'—':`${progress(total,done)} <small>${total?Math.round(done/total*100):0}%</small>`)}${numericCell('running',p.counts?.running,p.counts?.running??'—')}${numericCell('pending',p.counts?p.counts.pending+p.counts.ready:'',p.counts?p.counts.pending+p.counts.ready:'—')}<td data-col="detail"><span class="row-actions"><button class="small-label" data-project="${esc(p.id)}">Goal · 개요</button>${bulkExecution(p.execution_ui,false,true)}</span></td></tr>`;
+  return `<tr><td data-col="project"><a data-user data-tip="${esc(p.name)}" href="/tasks?project=${esc(p.id)}">${esc(p.name)}</a></td><td data-col="path" class="mono">${clipped(p.path)}${p.error?`<small>${esc(p.error)}</small>`:''}</td>${numericCell('progress',p.error?'':total?done/total:0,p.error?'—':`${progress(total,done)} <small>${total?Math.round(done/total*100):0}%</small>`)}${numericCell('running',p.counts?.running,p.counts?.running??'—')}${numericCell('pending',p.counts?p.counts.pending+p.counts.ready:'',p.counts?p.counts.pending+p.counts.ready:'—')}<td data-col="detail"><span class="row-actions"><button class="small-label" data-project="${esc(p.id)}">Goal · 개요</button>${bulkExecution(p.execution_ui,false,true)}</span>${projectMenu(p)}</td></tr>`;
  }).join('');
  const bulk=d.projects.some(p=>p.execution_ui?.execution_control?.contract===1);
  return tableFrame({...tableDef('projects'),class:'project-table'+(bulk?' bulk-project-table':'')},'',rows,{arrow:icons.down});

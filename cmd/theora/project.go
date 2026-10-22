@@ -231,13 +231,13 @@ func projectSettingsBranch(project string) (string, bool, error) {
 // projectPlan is the write-free judgement of what an add must create.
 type projectPlan struct {
 	// Init reports that the directory has no repository yet.
-	Init bool
+	Init bool `json:"init"`
 	// Files are the missing target files the procedure will create.
-	Files []string
+	Files []string `json:"files"`
 	// Gate is the gate state shown in the summary: 초안 or 없음.
-	Gate string
+	Gate string `json:"gate"`
 	// Guide reports that no marker chose a gate draft.
-	Guide bool
+	Guide bool `json:"guide"`
 }
 
 // projectPlanFor judges the target files without writing any of them, so the
@@ -370,6 +370,31 @@ func projectInstall(ctx context.Context, a *arguments, cwd string, out io.Writer
 	fmt.Fprintf(out, "gate: %s\ngit: %s\ncommit: %s\n", target.plan.Gate, target.git, commit)
 	fmt.Fprintln(out, "계약을 이 프로젝트에 맞게 바꾸려면 .theora/AGENTS.md 또는 .theora/roles/<role>/agent.md를 둔다 (없으면 Theora 것을 쓴다)")
 	return 0, nil
+}
+
+// projectInspectState names the directory state projectSetup already judged.
+// A validation failure wins. Otherwise a missing path, an empty directory, a
+// directory without .git and a repository are distinct: settings do not make a
+// repository.
+func projectInspectState(path string, failures []error) string {
+	if len(failures) > 0 {
+		return "invalid"
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "missing"
+	}
+	if projectHasGit(path) {
+		return "git"
+	}
+	if !info.IsDir() {
+		return "invalid"
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil || len(entries) == 0 {
+		return "empty"
+	}
+	return "no_git"
 }
 
 // projectSetup validates the target without writing anything and returns the
