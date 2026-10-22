@@ -36,5 +36,6 @@ export function roleGroup(name,view={}) {
  return `<tbody data-role="${esc(name)}" data-off="${offRoles.includes(name)&&!list.length}" data-edited="${!!view.edited?.has?.(name)}">${roleRows(name,view)}</tbody>`;
 }
 export function roleCards(view={}) {
- return tableFrame('roles','','',{arrow:icons.down}).replace('<tbody></tbody>',roleTableOrder.map(name=>roleGroup(name,view)).join(''));
+ const table=tableFrame('roles','','',{arrow:icons.down}).replace('<tbody></tbody>',roleTableOrder.map(name=>roleGroup(name,view)).join(''));
+ return `<section class="settings-section" id="roles-card"><h2>역할별 모델</h2><p>역할마다 쓸 모델과 대체 순서를 고릅니다. 변경은 다음 run부터 적용됩니다.</p>${table}</section>`;
 }

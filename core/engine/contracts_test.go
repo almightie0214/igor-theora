@@ -32,6 +32,7 @@ func TestTaskAttempt(t *testing.T) {
 		{"ReviewRejectionThenPass", caseReviewRejectionThenPass},
 		{"RoundsExhaustedConsumeAttempt", caseRoundsExhaustedConsumeAttempt},
 		{"NoSubmitFailsAttempt", caseNoSubmitFailsAttempt},
+		{"RoundCache", caseRoundCache},
 	})
 }
 

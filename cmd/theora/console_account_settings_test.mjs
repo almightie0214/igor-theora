@@ -58,6 +58,7 @@ console.log('PASS settings behavior: account states/escape, chip matrix, lazy mo
  assert.equal($('max-parallel-tasks').value,'5','the accepted change left the field');
  run('settingsServer.limits={max_parallel_tasks:5}');
  await move('/settings/roles');await flush();
+ $('models-card').querySelector('[data-action="models-fold"]').click();
  const search=()=>$('models-card').querySelector('[data-models-search]');
  search().value='late';dispatch('input',{target:search()});await flush();
  clearSent();run('settingsReadHold=true');

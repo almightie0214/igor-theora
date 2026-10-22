@@ -24,6 +24,7 @@ function accountOrderHint(table) {
 }
 onAction('key-cancel', button=>{$(button.dataset.input).value='';});
 onAction('accounts-refresh', async ()=>{refreshQuota();await refresh(true);});
+posted('provider-portal',{refresh:'settings', send:button=>post('/provider/portal',{provider:button.dataset.provider,key:button.dataset.account})});
 posted('provider-disconnect',{confirm:true, refresh:'settings', send:button=>post('/provider/disconnect',{provider:button.dataset.provider,account:button.dataset.account})});
 posted('provider-key',{accountDialog:true, refresh:'settings', send:async button=>{
  const input=$('claude-key-input'),key=input.value,workspace_id=$('claude-workspace-input').value.trim();

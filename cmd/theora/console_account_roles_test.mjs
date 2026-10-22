@@ -4,7 +4,28 @@ import {document,run,flush,dispatch,move,V} from './console_dom_fixture.mjs';
 
 await openAccounts();
 await installSettings();
+const hiddenAbove=node=>{for(let n=node;n;n=n.parentElement)if(n.hidden)return true;return false;};
 await move('/settings/roles');assert.equal(run('modelsReads'),1);await advance();assert.deepEqual(sent(),[]);
+{
+ const card=$('models-card'), fold=card.querySelector('[data-action="models-fold"]');
+ const roles=$('roles-card');
+ assert.equal(fold.getAttribute('aria-expanded'),'false','the models section starts collapsed');
+ assert.equal(fold.getAttribute('aria-label'),'사용 모델 펼치기');
+ assert.ok(hiddenAbove(card.querySelector('[data-table="models"]')),'the collapsed model table is visible');
+ assert.ok(hiddenAbove(card.querySelector('[data-models-search]')),'the collapsed search tools are visible');
+ assert.equal(roles.querySelector('h2').textContent,'역할별 모델');
+ assert.equal(roles.querySelector('p').textContent,'역할마다 쓸 모델과 대체 순서를 고릅니다. 변경은 다음 run부터 적용됩니다.');
+ assert.ok(roles.querySelector('[data-table="roles"]'));
+ assert.equal(roles.querySelector('[data-action="models-fold"]'),null,'the roles section must not fold');
+ assert.ok(roles.querySelectorAll('[data-role-fold]').every(n=>n.getAttribute('aria-expanded')==='true'),'role groups start expanded');
+ fold.click();
+ assert.equal($('models-card'),card,'opening the section rebuilt it');
+ assert.equal(fold.getAttribute('aria-expanded'),'true');
+ assert.equal(fold.getAttribute('aria-label'),'사용 모델 접기');
+ assert.equal(hiddenAbove(card.querySelector('[data-table="models"]')),false);
+ assert.equal(hiddenAbove(card.querySelector('[data-models-search]')),false);
+ await advance();assert.deepEqual(sent(),[],'opening the section sent a write');
+}
 assert.equal(entries('reviewer')[0].querySelector('.toggle-state'),null);
 const fastState=node=>[node.disabled,node.getAttribute('aria-hidden'),node.getAttribute('tabindex')];
 assert.deepEqual(fastState(entries('reviewer')[0].querySelector('.fast-toggle')),[true,'true','-1'],'a model without Fast keeps its cell and is not operable');
@@ -14,6 +35,13 @@ run('modelsHold=false;modelsRelease()');await flush();assert.equal(first().query
 await advance(499);assert.deepEqual(sent(),[]);await advance(1);assert.equal(sent().at(-1).body.entries[0].service_tier,'priority');
 first().querySelector('.fast-toggle').click();await save();assert.equal(sent().at(-1).body.entries[0].service_tier,'default');
 await run('refreshOnce()');assert.equal(run('modelsReads'),1);
+{
+ const writes=sent().length;
+ await move('/settings/accounts');await move('/settings/roles');
+ assert.equal($('models-card').querySelector('[data-action="models-fold"]').getAttribute('aria-expanded'),'true','reopening the tab lost the page state');
+ assert.equal(hiddenAbove($('models-card').querySelector('[data-table="models"]')),false);
+ assert.equal(sent().length,writes,'tab navigation sent a write');
+}
 assert.equal(role('designer'),null);assert.deepEqual(Object.keys(sent().at(-1).body).sort(),['before','entries','role']);assert.equal(sent().at(-1).body.role,'implementer');
 for(const name of ['maestro','briefer']){assert.equal(entries(name)[0].dataset.model,first().dataset.model);assert.equal(role(name).querySelector('[data-save]').textContent,'');}
 const nameButton=first().querySelector('.model-name'), menu=first().querySelector('.model-menu');
@@ -110,12 +138,13 @@ run(`modelCatalog.codex.push({id:'new-id',listed:true,context_tokens:100});model
 const refreshButton=modelsCard().querySelector('[data-action="models-refresh"]');refreshButton.focus();refreshButton.click();await flush();
 assert.equal(modelsCard().querySelector('[data-action="models-refresh"]').disabled,true);assert.match(modelsCard().querySelector('[data-action="models-refresh"]').getAttribute('aria-label'),/갱신 중/);
 run('modelsHold=false;modelsRelease()');await flush();assert.equal(run('modelsReads'),2);assert.equal(document.activeElement.dataset.action,'models-refresh');assert.match(modelsCard().textContent,/새 모델|이 provider의 모델 없음/);
+assert.equal(modelsCard().querySelector('[data-action="models-fold"]').getAttribute('aria-expanded'),'true','a catalog refresh folded the section');
+assert.equal(hiddenAbove(modelsTable()),false,'a catalog refresh hid the open table');
 assert.match(mRow('codex:new-id').textContent,/새 모델/);assert.ok(!picks(first()).some(n=>n.dataset.pick==='codex:new-id'));
 run('state.settings.models_shown=[];fillModelChoices()');assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:new-id'));assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:unknown'));
 box.innerHTML=V.shownModelsCard({},[],{});assert.match(box.textContent,/목록 받는 중/);
 {
  const card=()=>$('models-card'), search=()=>card().querySelector('[data-models-search]');
- const hiddenAbove=node=>{for(let n=node;n;n=n.parentElement)if(n.hidden)return true;return false;};
  const shownKeys=()=>[...card().querySelectorAll('tr[data-key]')].filter(node=>!hiddenAbove(node)).map(node=>node.dataset.key);
  const groupLabels=()=>[...card().querySelectorAll('tbody[data-provider]')].filter(body=>!body.hidden).map(body=>body.querySelector('strong').textContent);
  const groupNote=provider=>card().querySelector(`tbody[data-provider="${provider}"] .menu-note`).textContent;
@@ -150,6 +179,15 @@ box.innerHTML=V.shownModelsCard({},[],{});assert.match(box.textContent,/목록 �
  assert.deepEqual(shownKeys(),[]);
  assert.ok(emptyNote(),'a list with no match says so');
  assert.deepEqual(groupLabels(),[],'every provider group hides when no row matches');
+ card().querySelector('[data-action="models-fold"]').click();
+ assert.equal(emptyNote(),null,'folding left the no-match message visible');
+ await run('refresh(true)');await flush();
+ assert.equal(card().querySelector('[data-action="models-fold"]').getAttribute('aria-expanded'),'false','a settings repaint opened the section');
+ assert.ok(hiddenAbove(search()),'a collapsed repaint showed the search tools');
+ assert.equal(emptyNote(),null,'a collapsed repaint showed the no-match message');
+ card().querySelector('[data-action="models-fold"]').click();
+ assert.equal(search().value,'nope','folding lost the search');
+ assert.ok(emptyNote(),'opening the section did not restore the no-match message');
  await typeIn('');
  assert.equal(emptyNote(),null,'clearing the search restores the whole list');
  assert.deepEqual(groupLabels(),['Codex','Claude','xAI','Coral']);
@@ -157,7 +195,6 @@ box.innerHTML=V.shownModelsCard({},[],{});assert.match(box.textContent,/목록 �
 }
 {
  const card=()=>$('models-card'), search=()=>card().querySelector('[data-models-search]');
- const hiddenAbove=node=>{for(let n=node;n;n=n.parentElement)if(n.hidden)return true;return false;};
  const shownKeys=()=>[...card().querySelectorAll('tr[data-key]')].filter(node=>!hiddenAbove(node)).map(node=>node.dataset.key);
  card().querySelector('[data-models-used]').click();
  assert.equal(card().querySelector('[data-models-used]').getAttribute('aria-pressed'),'false');
@@ -188,7 +225,20 @@ clearSent();await checkShown('codex:unknown');
 await openPanel('codex:unknown');
 const unknownWindow=windowField('codex:unknown');assert.ok(unknownWindow);assert.equal(unknownWindow.value,'');assert.equal(unknownWindow.getAttribute('min'),'0');assert.equal(unknownWindow.getAttribute('aria-label'),'unknown 컨텍스트 창 (토큰)');
 assert.ok(panel().querySelector('.model-efforts'),'a model with no strength list gets the level boxes');
-await typeWindow('codex:unknown','300');
+run('settingsStatus=400');await typeWindow('codex:unknown','300');
+const beforeFold=modelsCard();modelsCard().querySelector('[data-action="models-fold"]').click();
+assert.equal(modelsCard(),beforeFold,'closing the section rebuilt the card');
+assert.equal(panel(),null,'closing the section kept the edit popover open');
+assert.equal(document.activeElement,modelsCard().querySelector('[data-action="models-fold"]'),'closing the popover left focus in hidden content');
+assert.equal(modelsCard().querySelector('[data-action="models-fold"]').getAttribute('aria-expanded'),'false');
+assert.equal(modelsCard().querySelector('[data-action="models-fold"]').getAttribute('aria-label'),'사용 모델 펼치기');
+assert.ok(hiddenAbove(modelsTable()));
+const modelError=modelsCard().querySelector('.model-error');
+assert.match(modelError.textContent,/test refusal/,'the failed save lost its error');
+assert.equal(hiddenAbove(modelError),false,'closing the section hid the save error');
+modelsCard().querySelector('[data-action="models-fold"]').click();await openPanel('codex:unknown');
+assert.equal(windowField('codex:unknown').value,'300','folding discarded the unsaved edit');
+run('settingsStatus=200');await typeWindow('codex:unknown','300');
 assert.equal(sent().at(-1).body.capabilities['codex:unknown'].context_tokens,300);
 closePanel();run('document.activeElement=document.body;fillModelChoices()');
 await openPanel('codex:unknown');
