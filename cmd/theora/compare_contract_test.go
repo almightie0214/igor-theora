@@ -87,7 +87,7 @@ func caseCompareAddRejections(t *testing.T) {
 	if code != 2 || !strings.Contains(stderr, "at least 2 arms") {
 		t.Fatalf("dispatch: %d %s", code, stderr)
 	}
-	for _, flag := range []string{"--all", "--json", "--start", "--branch=main", "--since=7d"} {
+	for _, flag := range []string{"--all", "--json", "--start", "--name=project", "--since=7d"} {
 		code, _, stderr := invoke(t, t.TempDir(), "compare", "add", "plan.json", flag)
 		if code != 2 || !strings.Contains(stderr, "not valid for compare add") {
 			t.Fatalf("flag %s: %d %s", flag, code, stderr)

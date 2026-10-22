@@ -37,19 +37,43 @@ func checkInitializationCloneWithCommit(t *testing.T) {
 
 func checkInitializationCloneEmptyRemote(t *testing.T) {
 	t.Parallel()
+	for _, existing := range []bool{false, true} {
+		name := "just-cloned"
+		if existing {
+			name = "existing-clone"
+		}
+		t.Run(name, func(t *testing.T) {
+			checkInitializationEmptyRemote(t, existing)
+		})
+	}
+}
+
+func checkInitializationEmptyRemote(t *testing.T, existing bool) {
 	ctx := context.Background()
 	_, bare := cloneRemote(t, false)
 	target := filepath.Join(t.TempDir(), "project")
-	r, err := CloneBoundary(target)
-	if err != nil {
-		t.Fatal(err)
+	if existing {
+		gitTest(t, filepath.Dir(target), "clone", "--", bare, target)
+	} else {
+		r, err := CloneBoundary(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Clone(ctx, bare, target); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := r.Clone(ctx, bare, target); err != nil {
-		t.Fatal(err)
+	opened, branch, failures := InspectProject(ctx, target)
+	if len(failures) != 0 || branch != "main" {
+		t.Fatal(branch, failures)
 	}
-	opened, _, failures := InspectProject(ctx, target)
-	if len(failures) != 0 {
-		t.Fatal(failures)
+	if existing {
+		if _, err := opened.Fetch(ctx, "origin", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := gitTest(t, target, "for-each-ref", "refs/heads/main"); got != "" {
+		t.Fatalf("empty clone already had a local head: %q", got)
 	}
 	if got, err := opened.TrackingHead(ctx, "origin", "main"); err != nil || got != "" {
 		t.Fatalf("empty remote tracking head %q %v", got, err)
@@ -58,8 +82,16 @@ func checkInitializationCloneEmptyRemote(t *testing.T) {
 		t.Fatalf("empty remote was not configured: %q %v %v", remote, ok, err)
 	}
 	commit := publishFirstCommit(t, ctx, opened, target)
+	checkFirstPublication(t, opened, bare, target, commit)
+}
+
+func checkFirstPublication(t *testing.T, opened *Repo, bare, target, commit string) {
+	ctx := context.Background()
 	if got := gitTest(t, bare, "rev-parse", "refs/heads/main"); got != commit {
 		t.Fatalf("first publication left remote head %q, want %q", got, commit)
+	}
+	if got := gitTest(t, target, "rev-parse", "HEAD"); got != commit {
+		t.Fatalf("first publication left local head %q, want %q", got, commit)
 	}
 	if got, err := opened.TrackingHead(ctx, "origin", "main"); err != nil || got != commit {
 		t.Fatalf("published tracking head %q %v", got, err)
@@ -86,6 +118,9 @@ func publishFirstCommit(t *testing.T, ctx context.Context, opened *Repo, target 
 		t.Fatal(err)
 	}
 	if err := opened.PushCommit(ctx, "origin", commit, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := opened.LocalIndex(ctx, index, "update-ref", "--no-deref", "refs/heads/main", commit, strings.Repeat("0", 40)); err != nil {
 		t.Fatal(err)
 	}
 	return commit
