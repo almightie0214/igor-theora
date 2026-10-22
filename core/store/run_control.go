@@ -10,7 +10,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// RunControl is the single persisted, human-selected execution state.
+// The single persisted, human-selected execution state.
 type RunControl struct{ Mode, Target string }
 
 const (
@@ -41,17 +41,14 @@ func readRunControl(ctx context.Context, db rowReader) (RunControl, error) {
 	return c, nil
 }
 
-// SetRunControl validates and writes in one transaction. A non-nil from must
-// match both fields; an absent row compares as running with an empty target.
+// A non-nil from must match both fields; an absent row compares as running with an empty target.
 func (s *Store) SetRunControl(ctx context.Context, c RunControl, from *RunControl) (changed bool, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, fmt.Errorf("begin run control: %w", err)
 	}
 	defer rollback(tx, &err)
-	// Acquire the SQLite writer lock before any read establishes a WAL snapshot.
-	// Even with no row, this write statement serializes us with other Stores;
-	// busy_timeout can wait here without a stale read-to-write upgrade.
+	// Take the writer lock before any read establishes a WAL snapshot. Even with no row, this serializes other Stores; busy_timeout waits here instead of a stale read-to-write upgrade.
 	if _, err = tx.ExecContext(ctx, "UPDATE run_control SET id=id WHERE id=1"); err != nil {
 		return false, fmt.Errorf("lock run control: %w", err)
 	}

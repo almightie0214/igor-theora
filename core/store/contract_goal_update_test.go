@@ -38,8 +38,7 @@ func checkGoalUpdateChangesSpecs(t *testing.T) {
 	ctx := context.Background()
 	ref := seedUpdateGoal(t, s)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	// prepare reads these values once. Updating the database must not mutate
-	// this attempt's snapshot, but a fresh read for the next packet must change.
+	// prepare reads these values once; a database update must not mutate this attempt's snapshot, but the next packet's read must change.
 	currentTask, err := s.Task(ctx, ref)
 	if err != nil {
 		t.Fatal(err)
@@ -146,8 +145,7 @@ func checkGoalUpdateAddsTask(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Omitted allowed on old Tasks must use their stored values. The
-			// review's file scope is stale and must be ignored on this addition.
+			// Omitted allowed on old Tasks keeps stored values; the review's stale file scope is ignored on this addition.
 			data := `{"id":"g","add":[` + updateAdded + `]}`
 			if includeEdge {
 				data = `{"id":"g","add":[` + updateAdded + `],"update":[{"id":"goal-review","touches":["core/store/"]}]}`
@@ -285,8 +283,7 @@ func checkGoalUpdateRollsBackWriteFailure(t *testing.T) {
 	}
 }
 
-// checkGoalUpdateRecordsChangedBefore keeps the previous values of the fields
-// that really changed next to the new values the note already carried.
+// The note already carries the new values; before holds only the fields that changed.
 func checkGoalUpdateRecordsChangedBefore(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()

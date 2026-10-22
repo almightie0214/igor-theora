@@ -10,7 +10,6 @@ import (
 
 var ErrDesignProposalAbsent = errors.New("latest design turn has no eligible proposal")
 
-// DraftAction requests review or registration of a saved draft.
 type DraftAction struct {
 	Action   string `json:"action"`
 	Revision int64  `json:"revision"`
@@ -34,7 +33,7 @@ func designDraftAction(result string) *DraftAction {
 	return a
 }
 
-// A decision's answer may request review, but never grants registration authority.
+// May request review, but never grants registration authority.
 func (t *DesignTurn) readDraftAction(result string) {
 	if len(t.Decision) != 0 {
 		return
@@ -46,8 +45,7 @@ func (t *DesignTurn) readDraftAction(result string) {
 	t.DraftAction = a
 }
 
-// Clean up markers and processing answers left by old UI registrations in one
-// transaction, so interruption cannot expose an executable turn.
+// One transaction, so interruption cannot expose an executable turn.
 func cancelDesignRegistration(ctx context.Context, tx *sql.Tx, chat int64) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE design_chats SET registering_revision=NULL WHERE id=?`, chat); err != nil {
 		return err

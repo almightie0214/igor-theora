@@ -55,7 +55,7 @@ func checkDesignDraftRevisions(t *testing.T, s *Store, chat int64) {
 	}
 }
 
-// A chat that owns a registered Goal still takes input, draft saves and dispatch.
+// A registered Goal does not stop input, draft saves or dispatch.
 func checkDesignDraftAfterRegistration(t *testing.T, s *Store, chat int64, at time.Time) {
 	ctx := context.Background()
 	if _, err := s.db.Exec(`UPDATE design_chats SET goal_id='goal-of-chat',draft='',registering_revision=2,registering_turn_id=1 WHERE id=?`, chat); err != nil {
@@ -70,8 +70,7 @@ func checkDesignDraftAfterRegistration(t *testing.T, s *Store, chat int64, at ti
 	if turn.ID == 0 || revision != 5 || pending == nil || pending.ID != turn.ID {
 		t.Fatalf("turn = %+v, revision = %d, pending = %+v", turn, revision, pending)
 	}
-	// The accepted input clears an older registration marker and its processing
-	// answer, so no stale marker blocks later writes.
+	// An accepted input clears an older registration marker and its processing answer, so no stale marker blocks later writes.
 	stored, _ := readDesignChat(t, s, chat)
 	if stored.RegisteringRevision != nil || stored.GoalID != "goal-of-chat" {
 		t.Fatalf("stale marker survived accepted input: %+v", stored)
@@ -162,9 +161,7 @@ func changeReadyDraft(t *testing.T, s *Store, chat int64, mode string) {
 
 func checkReadyRegistration(t *testing.T, s *Store, chat, passRun int64) {
 	ctx, at := context.Background(), designAt()
-	// The engine ends a review PASS with the ready notice, which registration
-	// replaces. It is set before any refused call, so a refusal that wrongly
-	// wrote the turn would leave the wrong notice behind.
+	// Set before any refused call, so a refusal that wrote the turn would leave the wrong notice.
 	readyNotice := "r1은 등록 준비가 됐습니다. 등록 요청 전에는 등록하지 않습니다."
 	_, err := s.db.Exec(`UPDATE design_turns SET notice=?,unread=0 WHERE chat_id=? AND kind='review' AND run_id=?`, readyNotice, chat, passRun)
 	designError(t, err, nil)
@@ -185,9 +182,7 @@ func checkReadyRegistration(t *testing.T, s *Store, chat, passRun int64) {
 	if title != "Ready design" {
 		t.Fatal(title)
 	}
-	// The PASS turn keeps its place and answer, and only its notice changes. The
-	// turn was read, so it must stay read: a notice going from non-empty to
-	// non-empty does not mark it unread again.
+	// A notice going from non-empty to non-empty must not mark a read turn unread again.
 	var answer, notice string
 	var unread int
 	designError(t, s.db.QueryRow(`SELECT answer,notice,unread FROM design_turns WHERE chat_id=? AND kind='review' AND run_id=?`, chat, passRun).Scan(&answer, &notice, &unread), nil)
@@ -196,7 +191,6 @@ func checkReadyRegistration(t *testing.T, s *Store, chat, passRun int64) {
 	}
 	_, err = s.RegisterReadyDesign(ctx, chat, "ready", 1, at)
 	designError(t, err, ErrDesignNotReady)
-	// A refused re-registration also leaves the settled notice alone.
 	if notice := turnNotice(t, s, chat, passRun); notice != "Goal ready를 등록했습니다. [Goal 확인](/projects)." {
 		t.Fatalf("notice after refused re-registration = %q", notice)
 	}
@@ -223,7 +217,7 @@ func checkDesignDraftRegisterOnce(t *testing.T) {
 	if count != 1 {
 		t.Fatal(count)
 	}
-	// This is the registration UPDATE used before this Goal, not a Go guard.
+	// A direct registration UPDATE, not a Go guard.
 	_, err = s.db.Exec(`UPDATE design_drafts SET registered_run=? WHERE chat_id=? AND id='ready'`, first, chat)
 	designError(t, err, nil)
 	for _, revision := range []int64{1, 2} {

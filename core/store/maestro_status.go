@@ -8,9 +8,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// MaestroNotice is the latest reply, decision or escalation and current limit.
-// Event order matters: a limit may be appended to a much older run.
-// Stored consultation runs remain history, not current notices.
+// A limit may be appended to a much older run, so event order matters.
+// Stored consultation runs are history, not current notices.
 type MaestroNotice struct {
 	Task                 graph.TaskRef
 	Action, Text, At, To string
@@ -65,7 +64,6 @@ func (s *Store) MaestroNotices(ctx context.Context, goalID string) ([]MaestroNot
 	return notices, rows.Err()
 }
 
-// MaestroHandedOver reports whether blocking was given to a person.
 // Unconsumed human escalations and limit notes count.
 func (s *Store) MaestroHandedOver(ctx context.Context, blocking Run) (bool, error) {
 	if blocking.ID == 0 {

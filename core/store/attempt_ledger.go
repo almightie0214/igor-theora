@@ -11,7 +11,6 @@ import (
 	"unicode/utf8"
 )
 
-// AttemptRow combines attempt labels, costs and the Task's current features.
 type AttemptRow struct {
 	Goal         string    `json:"goal"`
 	Task         string    `json:"task"`
@@ -59,7 +58,6 @@ type attemptRow struct {
 
 type attemptTaskKey struct{ goal, task string }
 
-// GoalCreatedAt supplies the durable registration time for comparison reports.
 func (s *Store) GoalCreatedAt(ctx context.Context, id string) (time.Time, error) {
 	var text string
 	if err := s.db.QueryRowContext(ctx, "SELECT created_at FROM goals WHERE id=?", id).Scan(&text); err != nil {
@@ -72,8 +70,7 @@ func (s *Store) GoalCreatedAt(ctx context.Context, id string) (time.Time, error)
 	return at, err
 }
 
-// AttemptLedger selects executions by their first start in the inclusive window.
-// All of an execution's runs contribute, even if they end outside the window.
+// Selected by first start; runs that end outside the window still count.
 func (s *Store) AttemptLedger(ctx context.Context, since, until time.Time) (ledger []AttemptRow, err error) {
 	if since.After(until) {
 		return nil, fmt.Errorf("attempt ledger: since must not follow until")

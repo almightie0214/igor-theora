@@ -7,7 +7,7 @@ import (
 	"fmt"
 )
 
-// ModelUsageRow counts responses, not runs, including failed model attempts.
+// Counts responses, not runs, including failed model attempts.
 type ModelUsageRow struct {
 	ID                               string
 	Responses, Input, Cached, Output int64
@@ -88,7 +88,7 @@ func ensureModelUsage(db *sql.DB) (err error) {
 	return nil
 }
 
-// ModelUsage reads totals accumulated by the events INSERT trigger.
+// Totals accumulated by the events INSERT trigger, not a scan of events.
 func (s *Store) ModelUsage(ctx context.Context) ([]ModelUsageRow, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT id,responses,input,cached,output FROM model_usage ORDER BY id")
 	if err != nil {

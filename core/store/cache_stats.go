@@ -10,22 +10,19 @@ import (
 	"time"
 )
 
-// CacheRow is one row key's summed counts, keyed exactly as the run rows store
-// them: follows plus each break reason or hit interval.
+// ID matches the stored cache key: follows plus each break reason or hit interval.
 type CacheRow struct {
 	ID     string
 	Counts map[string]int64
 }
 
-// CacheReport lists row keys in id order and the earliest run start that
-// carries a cache record. That start is not limited to the requested period.
+// Since is the earliest cache record, not the start of the requested period.
 type CacheReport struct {
 	Rows  []CacheRow
 	Since time.Time
 }
 
-// CacheStats sums runs.cache over runs started at or after since. It reads no
-// events; the events INSERT trigger accumulates each response in its run.
+// Sums runs.cache; the events INSERT trigger already accumulated each response.
 func (s *Store) CacheStats(ctx context.Context, since time.Time) (CacheReport, error) {
 	report := CacheReport{Rows: []CacheRow{}}
 	rows, err := s.db.QueryContext(ctx, "SELECT started_at, cache FROM runs WHERE cache IS NOT NULL ORDER BY id")
@@ -74,7 +71,6 @@ func (s *Store) CacheStats(ctx context.Context, since time.Time) (CacheReport, e
 	return report, nil
 }
 
-// addRunCacheColumn adds runs.cache to databases created before cache records.
 func addRunCacheColumn(db *sql.DB) error {
 	found, err := columnExists(db, "runs", "cache")
 	if err != nil || found {
@@ -89,8 +85,7 @@ func addRunCacheColumn(db *sql.DB) error {
 	return nil
 }
 
-// ensureCacheTrigger accumulates each judged response in its run. Old events
-// are not read again, so the trigger is also the marker of a completed open.
+// Old events are not reread, so the trigger's presence marks a completed open.
 func ensureCacheTrigger(db *sql.DB) error {
 	if _, err := db.Exec(runsCacheAdd); err != nil {
 		return fmt.Errorf("create cache trigger: %w", err)
@@ -98,7 +93,6 @@ func ensureCacheTrigger(db *sql.DB) error {
 	return nil
 }
 
-// The row key is the provider, plus the cache time when the response had one.
 const cacheKeyPath = `'$."'||COALESCE(json_extract(NEW.payload,'$.Provider'),'')` +
 	`||CASE WHEN COALESCE(json_extract(NEW.payload,'$.Cache.TTL'),'')='' THEN ''` +
 	` ELSE '/'||json_extract(NEW.payload,'$.Cache.TTL') END||'"'`
@@ -107,8 +101,7 @@ const cacheReasonPath = cacheKeyPath + `||'.'||json_extract(NEW.payload,'$.Cache
 
 const cacheFollowsPath = cacheKeyPath + `||'.follows'`
 
-// A response with no reason counts only as a followed response, so the two
-// statements keep that case from addressing an empty object member.
+// An empty reason must not address an empty object member, so that case is a separate statement.
 const runsCacheAdd = `CREATE TRIGGER IF NOT EXISTS runs_cache_add AFTER INSERT ON events
 WHEN NEW.kind='model_response' AND json_type(NEW.payload,'$.Cache')='object' BEGIN
  UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),

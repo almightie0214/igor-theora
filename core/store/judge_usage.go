@@ -7,8 +7,7 @@ import (
 	"time"
 )
 
-// JudgeUsage is one judge invocation (§12.9). A zero RunID stores NULL;
-// failed invocations are recorded with Error and whatever usage they spent.
+// A zero RunID stores NULL. A failed invocation still records the tokens it spent (§12.9).
 type JudgeUsage struct {
 	At                                  time.Time
 	Purpose, GoalID, TaskID, Model      string
@@ -19,7 +18,7 @@ type JudgeUsage struct {
 
 type JudgeTotal struct{ Requests, InputTokens, OutputTokens int64 }
 
-// JudgeTotals are UTC day, UTC month and all-time sums.
+// UTC day, UTC month and all-time sums.
 type JudgeTotals struct{ Today, Month, All JudgeTotal }
 
 func (s *Store) AddJudgeUsage(ctx context.Context, u JudgeUsage) error {
@@ -32,7 +31,6 @@ func (s *Store) AddJudgeUsage(ctx context.Context, u JudgeUsage) error {
 	return nil
 }
 
-// JudgeTotals sums every row, and the rows in the UTC day and month of now.
 func (s *Store) JudgeTotals(ctx context.Context, now time.Time) (JudgeTotals, error) {
 	day := now.UTC().Format("2006-01-02")
 	var t JudgeTotals
@@ -49,7 +47,6 @@ func (s *Store) JudgeTotals(ctx context.Context, now time.Time) (JudgeTotals, er
 	return t, nil
 }
 
-// JudgeUsageBy sums rows per Goal when goal is empty, otherwise per Task of that Goal.
 func (s *Store) JudgeUsageBy(ctx context.Context, goal string) (map[string]JudgeTotal, error) {
 	query := `SELECT goal_id,SUM(requests),SUM(input_tokens),SUM(output_tokens) FROM judge_usage GROUP BY goal_id`
 	var args []any

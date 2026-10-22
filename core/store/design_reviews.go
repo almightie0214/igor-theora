@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// DesignTurnNext is an engine-generated message, never a user input.
+// Engine-generated, never a user input.
 type DesignTurnNext struct {
 	Kind, Text, Model string
 }
@@ -27,7 +27,7 @@ func checkDesignReply(text string, meta DesignTurnMeta, next *DesignTurnNext) er
 	return nil
 }
 
-// AnswerDesignTurnThen keeps the reply, decision and next message indivisible.
+// The reply, decision and next message commit together.
 // Source initialization takes writer authority before testing admission state.
 func (s *Store) AnswerDesignTurnThen(ctx context.Context, turn, run int64, text string, meta DesignTurnMeta, at time.Time, next *DesignTurnNext) (err error) {
 	if err = checkDesignReply(text, meta, next); err != nil {
@@ -95,8 +95,7 @@ func checkDesignFollowup(ctx context.Context, tx *sql.Tx, turn int64) error {
 	return checkDesignChoice(ctx, tx, chat)
 }
 
-// BeginDesignReviewRegistration checks admission, writes the Goal and links the
-// reviewed draft under the same writer authority as input acceptance.
+// Same writer authority as input acceptance.
 func (s *Store) BeginDesignReviewRegistration(ctx context.Context, chat, turn, run, revision int64, goal string, meta DesignTurnMeta, at time.Time) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -157,8 +156,7 @@ func checkReviewRegistrationSource(ctx context.Context, tx *sql.Tx, chat, turn, 
 	return nil
 }
 
-// FinishDesignReviewRegistration records the outcome even if a stop arrived
-// after the Goal transaction. Other inputs remain executable.
+// Records the outcome even if a stop arrived after the Goal transaction; other inputs stay executable.
 func (s *Store) FinishDesignReviewRegistration(ctx context.Context, chat, turn, run int64, answer string, meta DesignTurnMeta, at time.Time) (err error) {
 	if strings.TrimSpace(answer) == "" {
 		return errors.New("design review registration requires a final answer")

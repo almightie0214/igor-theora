@@ -8,8 +8,7 @@ import (
 	"time"
 )
 
-// DesignDraft is one draft of a chat. The body is the design Markdown and Goal
-// card, and the Goal link is per draft so several drafts stay independent.
+// The Goal link is per draft so several drafts stay independent.
 type DesignDraft struct {
 	ID, Title, GoalID  string
 	Revision           int64
@@ -18,9 +17,7 @@ type DesignDraft struct {
 	Body               []byte
 }
 
-// PutDesignDraft upserts one draft of a chat and returns its new revision. A
-// known draft only gains a revision, so a saved Goal link and body replacement
-// never restarts the revision count.
+// A known draft only gains a revision, so a saved Goal link and a body replacement never restart the count.
 func (s *Store) PutDesignDraft(ctx context.Context, chat int64, id string, body []byte, at time.Time) (revision int64, err error) {
 	if strings.TrimSpace(id) == "" {
 		return 0, errors.New("design draft requires an id")
@@ -51,7 +48,6 @@ func putDesignDraft(ctx context.Context, tx *sql.Tx, chat int64, id string, body
 	return revision, nil
 }
 
-// DesignDrafts returns every draft of the chat in id order.
 func (s *Store) DesignDrafts(ctx context.Context, chat int64) (drafts []DesignDraft, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -84,10 +80,7 @@ func (s *Store) DesignDrafts(ctx context.Context, chat int64) (drafts []DesignDr
 	return drafts, tx.Commit()
 }
 
-// DeleteDesignChat removes a chat's attachments, turns, drafts and the chat row
-// in one transaction. Goals, runs and events stay as execution evidence, so an
-// unfinished turn that already owns a run refuses the delete instead of losing
-// its outcome.
+// Goals, runs and events stay as execution evidence; an unfinished turn that owns a run refuses the delete.
 func (s *Store) DeleteDesignChat(ctx context.Context, id int64) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

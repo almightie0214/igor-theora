@@ -13,13 +13,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// UpdateGoal merges a patch with the registered Goal, Tasks and prerequisites,
-// then atomically validates and writes the result. Omitted fields stay unchanged.
-// Empty design, null brief or empty allowed clears that field.
-// A completed goal is rejected. The count is changed records
-// (one Goal and/or its Tasks), not changed fields. Existing
-// attempt packets are value snapshots; subsequent attempts read the new values
-// through Goals and Task.
+// Omitted fields stay unchanged; empty design, null brief or empty allowed clears that field.
+// The count is changed records, not changed fields. Attempt packets are snapshots; later attempts read the new values.
 func (s *Store) UpdateGoal(ctx context.Context, data []byte, by string) (count int, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -36,8 +31,7 @@ func (s *Store) UpdateGoal(ctx context.Context, data []byte, by string) (count i
 	return count, nil
 }
 
-// UpdateGoalTx applies the same JSON as UpdateGoal inside a caller-owned
-// transaction so registration can write the Goal and its own result together.
+// Same JSON as UpdateGoal inside a caller-owned transaction, so registration can write the Goal and its own result together.
 func UpdateGoalTx(ctx context.Context, tx *sql.Tx, data []byte, by string) (count int, err error) {
 	if err := checkBy(by); err != nil {
 		return 0, err
@@ -85,7 +79,6 @@ func UpdateGoalTx(ctx context.Context, tx *sql.Tx, data []byte, by string) (coun
 	return writeGoalUpdate(ctx, tx, old, goal, update, edges, by, time.Now())
 }
 
-// mergeGoalPatch builds the same full definition used by registration validation.
 func mergeGoalPatch(ctx context.Context, tx *sql.Tx, old graph.Goal, patch graph.GoalPatch) (graph.Goal, []graph.Task, []graph.Edge, map[string]string, error) {
 	paths := map[string]string{}
 	card := map[string]any{"id": old.ID, "title": old.Title, "spec": old.Spec, "summary": old.Summary, "design": old.Design}
@@ -111,9 +104,7 @@ func mergeGoalPatch(ctx context.Context, tx *sql.Tx, old graph.Goal, patch graph
 		return graph.Goal{}, nil, nil, paths, err
 	}
 	goal, tasks, edges, err := graph.ParseGoalSpec(data)
-	// Registration stores the submitted bytes of a brief. Re-encoding the merged
-	// definition rewrites whitespace and escapes, so keep the stored text when the
-	// patch omits a brief and the patch's own bytes when it supplies one.
+	// Registration stores submitted brief bytes; re-encoding rewrites whitespace and escapes, so keep stored or patch bytes.
 	for i := range tasks {
 		if raw, ok := given[tasks[i].ID]; ok {
 			tasks[i].Brief = string(raw)
@@ -157,7 +148,6 @@ func patchTaskDefinitions(patch graph.GoalPatch, stored map[string]graph.Task, d
 	return defs, given, nil
 }
 
-// patchTaskDefinition merges one add or update entry into the full definition.
 func patchTaskDefinition(group string, j int, entry map[string]json.RawMessage, deps map[string][]string, indices map[string]int, defs []map[string]any, given map[string]json.RawMessage, paths map[string]string) ([]map[string]any, error) {
 	var id string
 	if err := json.Unmarshal(entry["id"], &id); err != nil {
@@ -222,7 +212,6 @@ func patchTaskDeps(entry map[string]json.RawMessage, def map[string]any, deps []
 	return nil
 }
 
-// patchDeclaredDeps maps a new Task's declared dependencies to its add entry.
 func patchDeclaredDeps(entry map[string]json.RawMessage, base, path string, paths map[string]string) error {
 	var deps []string
 	if raw, ok := entry["deps"]; ok {
@@ -355,7 +344,6 @@ func recordGoalUpdate(ctx context.Context, tx *sql.Tx, old graph.Goal, goal stri
 	return nil
 }
 
-// goalBeforeFields keeps the Goal values that the update replaced.
 func goalBeforeFields(old graph.Goal, card map[string]string) map[string]string {
 	before := map[string]string{}
 	for field, prev := range map[string]string{"title": old.Title, "spec": old.Spec, "summary": old.Summary, "design": old.Design} {
@@ -366,7 +354,6 @@ func goalBeforeFields(old graph.Goal, card map[string]string) map[string]string 
 	return before
 }
 
-// taskBeforeFields keeps the Task values that the update actually replaced.
 // Added dependencies have no previous value and stay out.
 func taskBeforeFields(old graph.Task, changes map[string]any) map[string]any {
 	before := make(map[string]any)
@@ -523,15 +510,14 @@ func samePrefixes(a, b []string) bool {
 }
 
 func checkGoalUpdateGraph(ctx context.Context, tx *sql.Tx, goal string, edges []graph.Edge, update goalTaskUpdate) ([]graph.Edge, error) {
-	// Validate the merged definition's edges so a dependency failure keeps the
-	// position it has in the final deps list that the patch paths map.
+	// Validate the merged edges so a dependency failure keeps the position in the final deps list the patch paths map.
 	if err := checkGoalDependencies(ctx, tx, update.tasks, edges); err != nil {
 		return nil, err
 	}
 	return goalUpdateEdges(ctx, tx, goal, edges, update)
 }
 
-// goalUpdateEdges returns only insertions, but validates the complete graph.
+// Returns only insertions, but validates the complete graph.
 func goalUpdateEdges(ctx context.Context, tx *sql.Tx, goal string, edges []graph.Edge, update goalTaskUpdate) ([]graph.Edge, error) {
 	wanted := make(map[graph.Edge]bool, len(edges))
 	for _, edge := range edges {

@@ -89,8 +89,7 @@ func TestTelegramChatLookup(t *testing.T) {
 	checkTelegramChatKind(t, s, want)
 }
 
-// The Telegram chat is its own kind and keeps receiving queue inputs, and the
-// ask queries answer for every chat, not only one chat kind.
+// The Telegram chat is its own kind and keeps queue inputs; ask queries answer for every chat kind.
 func checkTelegramChatKind(t *testing.T, s *Store, chat int64) {
 	ctx, at := context.Background(), designAt()
 	var kind, title string
@@ -166,7 +165,6 @@ func checkBlockedReadsByRun(t *testing.T, s *Store, at time.Time) {
 	}
 }
 
-// askRun links the turn to an open design run and appends one pending ask.
 func askRun(t *testing.T, s *Store, turn, seq int64, at time.Time) int64 {
 	ctx := context.Background()
 	run, err := s.StartRun(ctx, Run{GoalID: DesignGoal, TaskID: DesignTask, Stage: "design", StartedAt: at})

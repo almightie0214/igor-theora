@@ -33,8 +33,7 @@ func checkUsageAggregatesByGoalAndTask(t *testing.T) {
 	if got, err := s.Usage(ctx, ""); err != nil || len(got) != 0 {
 		t.Fatalf("empty usage: %+v, %v", got, err)
 	}
-	// Insert in reverse order to ensure query ordering is observable. Each goal
-	// uses the same task IDs, so cross-goal joins would inflate these totals.
+	// Insert in reverse order so query ordering is observable. Each goal reuses task IDs, so a cross-goal join would inflate these totals.
 	for _, goal := range []string{"z", "a"} {
 		if err := s.AddGoal(ctx, graph.Goal{ID: goal, Title: goal, Spec: "spec"}, []graph.Task{
 			{GoalID: goal, ID: "z", Title: "z", Spec: "spec", Status: graph.ReadyStatus},
@@ -198,8 +197,7 @@ func checkStoreCacheStats(t *testing.T) {
 		{ID: "claude/5m", Counts: map[string]int64{"follows": 1, "unknown": 1}},
 	}
 	checkCacheReport(t, s, ctx, day(0), day(0), want)
-	// Only the period's runs are summed, but the aggregation start stays the
-	// earliest recorded run start.
+	// Only the period's runs are summed; the aggregation start stays the earliest recorded run start.
 	checkCacheReport(t, s, ctx, day(3), day(0), want[1:])
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
@@ -219,8 +217,7 @@ func checkStoreCacheStats(t *testing.T) {
 	t.Run("rebuilt runs keep cache", func(t *testing.T) { checkCacheAcrossRunsRebuild(t, ctx) })
 }
 
-// checkCacheAcrossRunsRebuild proves a rebuilt runs table keeps the cache
-// column and the trigger accumulates on the rebuilt rows afterwards.
+// A rebuilt runs table must keep the cache column, and the trigger must accumulate on the new rows.
 func checkCacheAcrossRunsRebuild(t *testing.T, ctx context.Context) {
 	path := filepath.Join(t.TempDir(), "cache.sqlite3")
 	s := runsStoreWithDefinition(t, path, "native", strings.Replace(schema, ",'release'", "", 1))
@@ -228,8 +225,7 @@ func checkCacheAcrossRunsRebuild(t *testing.T, ctx context.Context) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// This open rebuilds the runs table for the missing stage, so the column and
-	// the trigger must both come back with it.
+	// This open rebuilds runs for the missing stage, so the column and the trigger must both return.
 	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -257,8 +253,7 @@ func checkCacheReport(t *testing.T, s *Store, ctx context.Context, since, start 
 	}
 }
 
-// seedCacheRuns records one response per run, plus four in a single run. The
-// trigger accumulates into the run row that just received the event.
+// One response per run, plus four in a single run; the trigger accumulates into the run that received the event.
 func seedCacheRuns(t *testing.T, s *Store, ctx context.Context, day func(int) time.Time) {
 	ref := addTasks(t, s)
 	for index, sample := range []struct {

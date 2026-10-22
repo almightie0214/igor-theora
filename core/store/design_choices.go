@@ -63,9 +63,7 @@ func designChoiceHash(chat, source int64, answers []DesignAnswer, input DesignTu
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// AnswerDesignChoice consumes one card of questions and creates its
-// highest-priority input under one writer lock. It never invokes the deletion
-// confirmation consumer.
+// Never invokes the deletion confirmation consumer.
 func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, answers []DesignAnswer, input DesignTurnInput, at time.Time) (d DesignDelivery, err error) {
 	hash, err := designChoiceHash(chat, source, answers, input)
 	if err != nil {
@@ -76,7 +74,7 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, answ
 		return d, err
 	}
 	defer rollback(tx, &err)
-	// Request retries precede lifecycle and question checks, even after completion.
+	// Retries precede lifecycle and question checks, even after completion.
 	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE id=?`, chat); err != nil {
 		return d, err
 	}
@@ -125,7 +123,7 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, answ
 	return d, tx.Commit()
 }
 
-// DesignAnswer answers one question with exactly one of an option id or text.
+// Exactly one of an option id or text.
 type DesignAnswer struct {
 	OptionID string `json:"option_id,omitempty"`
 	Text     string `json:"text,omitempty"`

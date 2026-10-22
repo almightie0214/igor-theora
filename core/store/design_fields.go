@@ -9,8 +9,7 @@ import (
 
 const designSourceUnknown = "후속 메시지의 출처를 확인하지 못해 대기합니다. 이전 대화를 확인하고 새 요청을 보내 주세요."
 
-// These indexes follow column addition, not schema application: old tables do
-// not yet have the indexed columns when Open first applies schema.sql.
+// Indexes follow column addition: old tables lack the indexed columns when Open first applies schema.sql.
 func fillDesignFields(ctx context.Context, db *sql.DB) (err error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -26,8 +25,7 @@ func fillDesignFields(ctx context.Context, db *sql.DB) (err error) {
 	// A referenced root's NULL predecessor is an intentional chain start.
 	for _, query := range []string{
 		`CREATE UNIQUE INDEX IF NOT EXISTS design_request_id ON design_turns(request_id) WHERE request_id<>''`,
-		// A completion writer is any update that leaves an unfinished turn complete,
-		// so the transition is recorded once here instead of at every writer.
+		// Any update that completes an unfinished turn records the transition once, instead of at every writer.
 		`CREATE TRIGGER IF NOT EXISTS design_turn_unread AFTER UPDATE OF answer,notice,error ON design_turns WHEN COALESCE(OLD.answer,'')='' AND OLD.notice='' AND OLD.error='' AND (COALESCE(NEW.answer,'')<>'' OR NEW.notice<>'' OR NEW.error<>'') AND NEW.delivery<>'steered' BEGIN UPDATE design_turns SET unread=1 WHERE id=NEW.id; END`,
 		`CREATE TRIGGER IF NOT EXISTS design_draft_register_once BEFORE UPDATE OF registered_run ON design_drafts WHEN OLD.registered_run IS NOT NULL AND NEW.registered_run IS NOT OLD.registered_run AND (SELECT json_extract(result,'$.revision') FROM runs WHERE id=NEW.registered_run) IS (SELECT json_extract(result,'$.revision') FROM runs WHERE id=OLD.registered_run) BEGIN SELECT RAISE(ABORT,'design draft revision already registered'); END`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS design_answer_source ON design_turns(source_turn_id) WHERE kind='answer'`,
@@ -42,8 +40,7 @@ func fillDesignFields(ctx context.Context, db *sql.DB) (err error) {
 	return tx.Commit()
 }
 
-// Hold writer authority through candidate selection so an old writer cannot
-// insert an unchecked follow-up between source validation and the pending read.
+// Hold writer authority through candidate selection so an old writer cannot insert an unchecked follow-up.
 func (s *Store) pendingDesignTurns(ctx context.Context, where string) (turns []DesignTurn, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -60,8 +57,7 @@ func (s *Store) pendingDesignTurns(ctx context.Context, where string) (turns []D
 	return turns, tx.Commit()
 }
 
-// Record the first run link in execution order, never completion or input-id
-// order. Existing run links and explicit predecessors already own their place.
+// First run link is execution order, not completion or input-id order; existing links and explicit predecessors already own their place.
 func recordDesignExecution(ctx context.Context, tx *sql.Tx, id, run int64) error {
 	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET previous_turn_id=(SELECT last_design_turn_id FROM design_chats WHERE id=design_turns.chat_id) WHERE id=? AND run_id IS NULL AND previous_turn_id IS NULL AND answer IS NULL AND error='' AND kind<>'review' AND EXISTS(SELECT 1 FROM runs WHERE id=? AND stage='design') AND NOT EXISTS(SELECT 1 FROM design_chats WHERE id=design_turns.chat_id AND last_design_turn_id=design_turns.id)`, id, run)
 	if err != nil {
@@ -75,8 +71,7 @@ func recordDesignExecution(ctx context.Context, tx *sql.Tx, id, run int64) error
 	return err
 }
 
-// A run or a published answer identifies execution, unlike a pending input or
-// the old UI's run-less confirmation messages.
+// Execution needs a run: a published answer or a design-stage run. A pending input or a run-less confirmation does not count.
 const designExecutedSQL = `p.run_id IS NOT NULL AND (p.answer IS NOT NULL OR EXISTS(SELECT 1 FROM runs r WHERE r.id=p.run_id AND r.stage='design'))`
 
 type designSourceRow struct {
@@ -84,8 +79,8 @@ type designSourceRow struct {
 	kind, parentKind, answer, failure, stage, result string
 }
 
-// The ordinal rule is exclusively for the pre-queue format. Once written, a
-// source is never inferred again. The first write also serializes concurrent Open.
+// The ordinal rule is only for the pre-queue format; once written, a source is never inferred again.
+// The first write also serializes concurrent Open.
 func fillDesignSources(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE design_turns SET id=id WHERE source_turn_id IS NULL AND kind IN ('review','revise')`); err != nil {
 		return err

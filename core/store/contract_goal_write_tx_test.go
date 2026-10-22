@@ -14,8 +14,7 @@ func TestGoalWriteTx(t *testing.T) {
 	checkUpdateGoalTxRollback(t, s, ctx)
 }
 
-// A registration transaction writes the Goal and rolls back with its caller, so
-// a refused registration leaves no Goal, Task or edge behind.
+// A refused registration rolls back with the caller and leaves no Goal, Task or edge.
 func checkAddGoalTxRollback(t *testing.T, s *Store, ctx context.Context) {
 	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"rolled","title":"rolled back","spec":"spec","tasks":[{"id":"t1","title":"T1","spec":"S","touches":["core/store/"]}]}`))
 	if err != nil {
