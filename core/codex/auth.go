@@ -260,19 +260,19 @@ func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
 	if a.APIKey != "" {
 		return nil
 	}
-	next := &Auth{Provider: a.Provider, UserAgent: a.UserAgent, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, IDToken: a.IDToken, AccountID: a.AccountID, Email: a.Email, path: a.path}
-	endpoint, contentType, body, headers, err := next.refreshRequest(client.opts.TokenURL)
-	if err != nil {
-		return err
-	}
 	// Every process sharing this file waits here, so a rotating refresh token is exchanged once.
 	release, err := LockFile(ctx, a.path+".lock")
 	if err != nil {
 		return fmt.Errorf("lock authentication refresh: %w", err)
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	sent := next.AccessToken
+	sent := a.AccessToken
 	if adopted, err := a.adoptFileRefresh(sent); err != nil || adopted {
+		return err
+	}
+	next := &Auth{Provider: a.Provider, UserAgent: a.UserAgent, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, IDToken: a.IDToken, AccountID: a.AccountID, Email: a.Email, path: a.path}
+	endpoint, contentType, body, headers, err := next.refreshRequest(client.opts.TokenURL)
+	if err != nil {
 		return err
 	}
 	token, err := exchangeTokens(ctx, client.http, endpoint, contentType, body, headers, 3600)
@@ -292,6 +292,7 @@ func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
 	if adopted, err := a.adoptFileRefresh(sent); err != nil || adopted {
 		return err
 	}
+	next.UserAgent = a.UserAgent
 	if err := saveAuth(next); err != nil {
 		return &ErrProviderRejected{Body: "cannot persist refreshed authentication; run theora login", Cause: err}
 	}
@@ -304,10 +305,7 @@ func (a *Auth) adoptFileRefresh(sent string) (bool, error) {
 	if err != nil {
 		return false, &ErrProviderRejected{Body: "cannot read authentication before saving refresh; run theora login", Cause: err}
 	}
-	if current.AccessToken == sent {
-		return false, nil
-	}
-	return true, a.adopt(current)
+	return current.AccessToken != sent, a.adopt(current)
 }
 
 func (a *Auth) refreshRequest(endpoint string) (string, string, io.Reader, http.Header, error) {

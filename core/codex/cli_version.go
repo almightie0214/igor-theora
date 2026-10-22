@@ -113,8 +113,8 @@ func LatestCLIVersion(ctx context.Context, provider string, baseURLs ...string) 
 	return version, nil
 }
 
-// Same mutex as refresh and Reload; a replaced login wins over this update.
-func (a *Auth) SetUserAgent(value string) error {
+// Automatic writers share the file lock; only the latest file's UA may change.
+func (a *Auth) SetUserAgent(ctx context.Context, value string) (err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.APIKey != "" {
@@ -123,15 +123,20 @@ func (a *Auth) SetUserAgent(value string) error {
 	if !validCLIVersion(userAgentVersion(a.Provider, value)) {
 		return errors.New("invalid CLI user agent")
 	}
+	release, err := LockFile(ctx, a.path+".lock")
+	if err != nil {
+		return fmt.Errorf("lock authentication user agent: %w", err)
+	}
+	defer func() { err = errors.Join(err, release()) }()
 	current, err := LoadAuth(a.path)
 	if err != nil {
 		return &ErrProviderRejected{Body: "cannot read authentication before saving user agent", Cause: err}
 	}
-	if current.RefreshToken != a.RefreshToken {
-		return a.adopt(current)
+	if err := a.adopt(current); err != nil {
+		return err
 	}
 	if !higherCLIVersion(userAgentVersion(a.Provider, value), userAgentVersion(current.Provider, current.UserAgent)) {
-		return a.adopt(current)
+		return nil
 	}
 	current.UserAgent = value
 	if err := saveAuth(current); err != nil {

@@ -525,7 +525,7 @@ func (p *fileProvider) updateUserAgent(ctx context.Context, name string, file *p
 	file.mu.Unlock()
 	version, err := p.latest(ctx, name)
 	if err == nil {
-		err = auth.SetUserAgent(codex.CLIUserAgent(name, version))
+		err = auth.SetUserAgent(ctx, codex.CLIUserAgent(name, version))
 	}
 	if err != nil {
 		p.logger.Info("CLI version check failed", "provider", name)

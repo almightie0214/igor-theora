@@ -36,6 +36,8 @@ func TestAuthentication(t *testing.T) {
 		{"RefreshFailureReleasesLock", checkRefreshFailureReleasesLock},
 		{"ClosedOwnerReleasesLock", checkClosedOwnerReleasesLock},
 		{"WaitingRefreshHonorsContext", checkWaitingRefreshHonorsContext},
+		{"UserAgentAndRefreshShareFileLock", checkUserAgentAndRefreshShareFileLock},
+		{"WaitingUserAgentHonorsContext", checkWaitingUserAgentHonorsContext},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -495,6 +497,161 @@ func checkWaitingRefreshHonorsContext(t *testing.T) {
 	data, readErr := os.ReadFile(path)
 	if readErr != nil || string(data) != string(original) || auth.AccessToken != "old-access" {
 		t.Fatal("waiting refresh changed the credentials")
+	}
+}
+
+// Done is first consulted by LockFile's wait after an unsuccessful lock attempt.
+type authLockContext struct {
+	context.Context
+	waiting chan struct{}
+}
+
+func (c authLockContext) Done() <-chan struct{} {
+	select {
+	case c.waiting <- struct{}{}:
+	default:
+	}
+	return c.Context.Done()
+}
+
+func authTestContext(t *testing.T) (context.Context, context.CancelFunc) {
+	if deadline, ok := t.Deadline(); ok {
+		return context.WithDeadline(context.Background(), deadline)
+	}
+	return context.WithCancel(context.Background())
+}
+
+func startAuthCall(t *testing.T, ctx context.Context, call func(context.Context) error) <-chan error {
+	ctx, cancel := context.WithCancel(ctx)
+	result := make(chan error, 1)
+	go func() {
+		result <- call(ctx)
+		close(result)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		for range result {
+		}
+	})
+	return result
+}
+
+func awaitAuthStep(t *testing.T, ctx context.Context, ready <-chan struct{}, result <-chan error) {
+	select {
+	case <-ready:
+	case err := <-result:
+		t.Fatalf("operation ended before reaching the expected boundary: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func checkUserAgentAndRefreshShareFileLock(t *testing.T) {
+	for _, rotated := range []bool{true, false} {
+		t.Run(fmt.Sprint("rotated=", rotated), func(t *testing.T) {
+			ctx, cancel := authTestContext(t)
+			defer cancel()
+			path := filepath.Join(t.TempDir(), "auth.json")
+			initial := &Auth{Provider: "claude", UserAgent: CLIUserAgent("claude", "2.1.1"), AccessToken: "old-access", RefreshToken: "old-refresh", ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), path: path}
+			if err := saveAuth(initial); err != nil {
+				t.Fatal(err)
+			}
+			writer, err := LoadAuth(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			newUA, latestUA := CLIUserAgent("claude", "2.1.2"), CLIUserAgent("claude", "2.1.3")
+			if err := writer.SetUserAgent(ctx, newUA); err != nil {
+				t.Fatal(err)
+			}
+			entered, gate := make(chan struct{}), make(chan struct{})
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.UserAgent() != newUA {
+					t.Errorf("refresh used stale UA %q, want %q", r.UserAgent(), newUA)
+				}
+				close(entered)
+				select {
+				case <-gate:
+				case <-ctx.Done():
+					return
+				}
+				reply := `{"access_token":"new-access","expires_in":3600}`
+				if rotated {
+					reply = `{"access_token":"new-access","refresh_token":"new-refresh","expires_in":3600}`
+				}
+				fmt.Fprint(w, reply)
+			}))
+			t.Cleanup(server.Close)
+			refreshed := startAuthCall(t, ctx, func(ctx context.Context) error {
+				return initial.Refresh(ctx, NewClient(initial, Options{TokenURL: server.URL}))
+			})
+			awaitAuthStep(t, ctx, entered, refreshed)
+			waiting := make(chan struct{}, 1)
+			updated := startAuthCall(t, ctx, func(ctx context.Context) error {
+				return writer.SetUserAgent(authLockContext{ctx, waiting}, latestUA)
+			})
+			awaitAuthStep(t, ctx, waiting, updated)
+			close(gate)
+			for _, result := range []<-chan error{refreshed, updated} {
+				select {
+				case err := <-result:
+					if err != nil {
+						t.Fatal(err)
+					}
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+			}
+			current, err := LoadAuth(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantRefresh := "old-refresh"
+			if rotated {
+				wantRefresh = "new-refresh"
+			}
+			if current.AccessToken != "new-access" || current.RefreshToken != wantRefresh || current.UserAgent != latestUA || writer.AccessToken != current.AccessToken || writer.UserAgent != latestUA {
+				t.Fatal("overlapping automatic writers lost tokens or the latest UA")
+			}
+		})
+	}
+}
+
+func checkWaitingUserAgentHonorsContext(t *testing.T) {
+	ctx, cancel := authTestContext(t)
+	defer cancel()
+	auth := &Auth{Provider: "claude", UserAgent: CLIUserAgent("claude", "2.1.1"), AccessToken: "old-access", RefreshToken: "old-refresh", ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), path: filepath.Join(t.TempDir(), "auth.json")}
+	if err := saveAuth(auth); err != nil {
+		t.Fatal(err)
+	}
+	release, err := LockFile(ctx, auth.path+".lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := release(); err != nil {
+			t.Error(err)
+		}
+	}()
+	waiting := make(chan struct{}, 1)
+	waitCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	result := startAuthCall(t, waitCtx, func(ctx context.Context) error {
+		return auth.SetUserAgent(authLockContext{ctx, waiting}, CLIUserAgent("claude", "2.1.2"))
+	})
+	awaitAuthStep(t, ctx, waiting, result)
+	stop()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("want caller cancellation, got %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	current, err := LoadAuth(auth.path)
+	if err != nil || current.UserAgent != auth.UserAgent || current.AccessToken != "old-access" || current.RefreshToken != "old-refresh" {
+		t.Fatal("cancelled UA writer changed authentication")
 	}
 }
 
