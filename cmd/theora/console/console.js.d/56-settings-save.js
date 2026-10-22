@@ -172,7 +172,7 @@ function effortEdit(input) {
  autosave('models');
 }
 document.addEventListener('change',event=>{
- if(event.target.id==='compaction-percent'){autosave('limits');return;}
+ if(event.target.id==='compaction-percent'){autosave('limits');rememberSettingsForm('execution');return;}
  if(event.target.matches('[data-window]')){windowEdit(event.target);return;}
  if(event.target.matches('[data-cache]')){autosave('cache');return;}
  if(event.target.matches('[data-cache-days]')){cacheDaysChanged(event.target.value);paintSettings(state.settings);return;}

@@ -13,7 +13,13 @@ run('state.saveDrafts.clear();state.saveQueue.clear();state.saveMarks.clear();se
 const percent=$('compaction-percent'),percentText=$('compaction-percent-value');
 assert.equal(percent.getAttribute('type'),'range');assert.equal(percent.getAttribute('min'),'50');assert.equal(percent.getAttribute('max'),'95');assert.equal(percent.getAttribute('step'),'5');
 assert.equal(percent.value,'50');assert.equal(percentText.textContent,'50%');
-percent.value='80';dispatch('input',{target:percent});assert.equal(percentText.textContent,'80%');await save();assert.deepEqual(sent(),[],'input must only update the percent label');
+run('settingsReadHold=true');const beforeInput=run('refresh(true)');await flush();
+percent.focus();percent.value='80';dispatch('input',{target:percent});assert.equal(percentText.textContent,'80%');
+run('settingsReadHold=false;settingsReadRelease()');await beforeInput;await flush();
+assert.ok($('compaction-percent')===percent,'a late settings reply replaced the active bar');assert.ok(document.activeElement===percent,'a late settings reply lost bar focus');
+assert.equal(percent.value,'80');assert.equal(percent.dataset.current,'80');assert.equal($('compaction-percent-value'),percentText);assert.equal(percentText.textContent,'80%');
+await run('refresh(true)');await flush();assert.ok($('compaction-percent')===percent,'a settings read started during the edit replaced the bar');assert.equal(document.activeElement,percent);
+await save();assert.deepEqual(sent(),[],'input must only update the percent label');
 dispatch('change',{target:percent});await save();assert.deepEqual(sent().map(r=>[r.path,r.body]),[['/settings/limits',{max_parallel_tasks:3,compaction_percent:80}]]);
 assert.equal(run('state.settings.limits.compaction_percent'),80);
 clearSent();limit.value='4';dispatch('input',{target:limit});await save();assert.deepEqual(sent().at(-1).body,{max_parallel_tasks:4,compaction_percent:80});
