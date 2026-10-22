@@ -44,6 +44,21 @@ func coralAuth() *Auth {
 	return &Auth{Provider: "coral", APIKey: "cb-test-secret-key-1234"}
 }
 
+// portalCall records what a fake portal saw on one request.
+type portalCall struct {
+	Path, Cookie, Authorization, Accept string
+}
+
+func portalServer(t *testing.T, respond func(http.ResponseWriter, *http.Request)) (*httptest.Server, *[]portalCall) {
+	calls := new([]portalCall)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		*calls = append(*calls, portalCall{Path: r.URL.Path, Cookie: r.Header.Get("Cookie"), Authorization: r.Header.Get("Authorization"), Accept: r.Header.Get("Accept")})
+		respond(w, r)
+	}))
+	t.Cleanup(server.Close)
+	return server, calls
+}
+
 func testAuth() *Auth {
 	return &Auth{AccessToken: "test-access", RefreshToken: "test-refresh", IDToken: "test-id", AccountID: "acct", ExpiresAt: time.Now().Add(time.Hour)}
 }
