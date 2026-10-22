@@ -405,6 +405,19 @@ assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent
  const keptAgain=$('#group-running [data-group-action]');
  assert.equal(document.activeElement,keptAgain,'a streamed update lost the head focus');
  assert.equal($('#group-running').dataset.collapsed,'false');
+ // A running row of a source without contract 1 is named instead of dropped from the stop list.
+ setRows([task('A','g','run',1,'running',{execution:{selected:true,active:true,stopping:false}}),task('B','g','run',1,'running')]);
+ setGoals([goalRow('A','g',7,1),goalRow('B','g',7,1)]);
+ executionControls.B={contract:0};
+ await move('/tasks?view=status');clearPosts();
+ assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/g/run','B/g/run'],'a running row of an unreadable source left the board');
+ const mixedHead=$('#group-running [data-group-action]');assert.ok(mixedHead);assert.ok(!mixedHead.hasAttribute('disabled'),'a named blocked target disabled the head');
+ mixedHead.click();await flush();
+ const mixed=$('#confirm-dialog');assert.match(mixed.textContent,/실행 제어를 사용할 수 없습니다/);assert.match(mixed.textContent,/Beta/);
+ assert.equal(mixed.querySelector('[data-action="confirm-ok"]').disabled,true,'the mixed stop list could still be sent');
+ assert.deepEqual(posts(),[],'an unreadable source row was sent');
+ mixed.querySelector('[data-action="confirm-cancel"]').click();await flush();
+ executionControls.B={contract:1,generation:5,available:true,auto_start:false};
  // A source without execution contract 1 is named with its source and nothing is sent.
  setRows([task('A','g','u1',1,'ready'),task('A','g','u2',2,'ready'),{...task('B','g','u3',1,'ready'),execution_control:{contract:0}}]);
  setGoals([goalRow('A','g',7,2),goalRow('B','g',7,1)]);
@@ -416,6 +429,17 @@ assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent
  assert.deepEqual(posts(),[]);
  blockedDialog.querySelector('[data-action="confirm-cancel"]').click();await flush();
  executionControls.B={contract:1,generation:5,available:true,auto_start:false};
+ // A reserved (theora-*) Goal row keeps its row button hidden and stays out of the head's list.
+ setRows([task('A','g','k1',1,'ready'),task('A','theora-compare-t','arm',2,'ready'),task('A','theora-designer','chat',3,'ready')]);
+ setGoals([goalRow('A','g',7,1),goalRow('A','theora-compare-t',8,1),goalRow('A','theora-designer',9,1)]);
+ await move('/tasks?view=status');clearPosts();
+ assert.equal($('#board tr[data-task="A/theora-compare-t/arm"] [data-action="task-execution"]'),null,'a reserved Goal row kept its row button');
+ $('#group-pending [data-group-action]').click();await flush();
+ assert.match($('#confirm-dialog').textContent,/시작할 Task 1개/);
+ assert.doesNotMatch($('#confirm-dialog').textContent,/theora-/);
+ $('#confirm-dialog').querySelector('[data-action="confirm-ok"]').click();await flush();
+ assert.deepEqual(posts().map(p=>p.body.target),['g/k1'],'a reserved Goal target was sent');
+ clearPosts();
  // A board with no execution contract 1 source offers no group head at all.
  setRows([{...task('A','g','c1',1,'ready'),execution_control:{contract:0}}]);
  setGoals([goalRow('A','g',7,1)]);
@@ -476,7 +500,7 @@ assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent
  globalThis.fetch=groupFetch;
  rows.splice(0,rows.length,...originalRows);goals.splice(0,goals.length,...originalGoals);executionControls.A=originalControls.A;executionControls.B=originalControls.B;
  await move('/tasks?view=status');
- console.log('PASS status heads: filtered/folded target list, real click/keyboard confirm, cancel/Escape and frozen list, per-project task-scope start/stop, chip exclusion, unsupported and vanished targets, pre-send lock, partial result across views');
+ console.log('PASS status heads: filtered/folded target list, real click/keyboard confirm, cancel/Escape and frozen list, per-project task-scope start/stop, chip exclusion, reserved/compare Goal exclusion, mixed-source unreadable rows named, unsupported and vanished targets, pre-send lock, partial result across views');
 }
 await move('/projects');await flush();bulkIcons($('.project-table'));
 await move('/done?project=A&view=tasks');await flush();headers('.done-table',['Goal','ID','제목','시도','Commit','완료']);

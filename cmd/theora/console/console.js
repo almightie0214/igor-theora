@@ -127,12 +127,16 @@ const groupOrder=['running','blocked','pending'];
 const groupActionOf=status=>status==='running'?'stop':'start';
 const groupVerb=action=>action==='stop'?'정지':'시작';
 function projectName(id) {return state.projects.find(p=>p.id===id)?.name||id;}
+// The row button hides its control for the same rows the head never acts on (§18.5).
+const groupExcluded=t=>!!t.closed || V.taskEnded(t) || (t.goal||'').startsWith('theora-');
 // A row belongs to a group by the same display state, chip and selection the head counts (§18.5).
 function groupMember(t,status) {
  const shown=V.taskStatus(t);
  if(status==='pending')return shown==='pending';
  if(status!=='running')return false;
  if(state.runningChip && shown!==state.runningChip)return false;
+ // An unreadable source stays in the list so its reason is named instead of dropped (§2.1).
+ if(t.execution_control?.contract!==1)return true;
  return !!t.execution?.active || !!t.execution?.selected;
 }
 function groupReason(row) {
@@ -146,7 +150,7 @@ function groupReason(row) {
 function groupPlan(status) {
  const data=boardData();
  if(!data || screen!=='tasks' || state.boardView!=='status')return null;
- const base=data.tasks.filter(t=>columnMatches(t) && (V.taskStatus(t)===status || status==='running' && V.taskStatus(t)==='paused'));
+ const base=data.tasks.filter(t=>!groupExcluded(t) && columnMatches(t) && (V.taskStatus(t)===status || status==='running' && V.taskStatus(t)==='paused'));
  const shown=base.filter(t=>groupMember(t,status)).sort(compareTasks);
  const plan={status,action:groupActionOf(status),contract:base.some(t=>t.execution_control?.contract===1),targets:[],blocked:[],groups:[]};
  const groups=new Map();
