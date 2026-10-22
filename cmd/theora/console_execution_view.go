@@ -14,8 +14,7 @@ func consoleExecutionControl(c store.ExecutionControl) consoleRow {
 	return consoleRow{"supported": c.Supported, "contract": c.Contract, "available": c.Supported && c.Contract == 1, "auto_start": c.AutoStart, "generation": c.Generation}
 }
 
-// Status remains the stored lifecycle state in contract 1. Activity is an open
-// Task-stage run, not selection, a paused restart, or a Maestro invocation.
+// Contract 1 keeps the stored lifecycle as status. Activity is an open running Task or a Goal-review run, not selection alone.
 func consoleExecutionTask(ctx context.Context, s *store.Store, c store.ExecutionControl, row consoleRow, task graph.Task, run store.Run, open bool) error {
 	if c.Contract != 1 {
 		return nil

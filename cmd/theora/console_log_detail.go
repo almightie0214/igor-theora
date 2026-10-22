@@ -66,9 +66,7 @@ func consoleLogDetail(r *http.Request, s *store.Store) (consoleRow, error) {
 	return row, nil
 }
 
-// consoleGoalUpdateDiff shows the fields a Goal update changed as line diffs.
-// Only the fields that really changed carry a previous value, so they decide
-// which blocks appear.
+// Only a field that really changed carries a previous value, so those fields decide which blocks appear.
 func consoleGoalUpdateDiff(update consoleGoalUpdate) string {
 	var blocks []string
 	for _, entry := range strings.Fields(consoleUpdateOrder) {
@@ -84,9 +82,6 @@ func consoleGoalUpdateDiff(update consoleGoalUpdate) string {
 	return strings.Join(blocks, "\n\n")
 }
 
-// consoleFieldDiff marks the changed lines of one field, keeping two lines of
-// context around each change and an ellipsis between distant groups. A pair too
-// large to align shows both complete values.
 func consoleFieldDiff(old, next string) string {
 	split := func(text string) []string {
 		if text == "" {
@@ -120,8 +115,7 @@ func consoleFieldDiff(old, next string) string {
 	return strings.Join(lines, "\n")
 }
 
-// consoleDiffOps aligns two line lists with one longest-common-subsequence
-// table; a deletion comes before the added line that replaces it.
+// A deletion comes before the added line that replaces it.
 func consoleDiffOps(a, b []string) []string {
 	width := len(b) + 1
 	table := make([]int32, (len(a)+1)*width)
@@ -219,8 +213,7 @@ func consoleCallDetail(payload string) string {
 	return strings.Join(args.Argv, " ")
 }
 
-// consoleArgsText shows an argument object as ordered "key: value" lines. Text
-// values keep their own lines unescaped; other values stay indented JSON.
+// Text values keep their own lines unescaped; other values stay indented JSON.
 func consoleArgsText(raw []byte) string {
 	if !json.Valid(raw) {
 		return consolePretty(raw)
@@ -341,8 +334,7 @@ func consoleResponseDetail(payload string) string {
 	return "호출: " + strings.Join(names, ", ")
 }
 
-// consoleEventDetail is deliberately limited to this event's payload. Request
-// references remain references rather than loading another event or run.
+// Limited to this event's payload: a request reference stays a reference instead of loading another event or run.
 func consoleEventDetail(event store.Event) string {
 	var text string
 	switch event.Kind {

@@ -107,9 +107,6 @@ func caseConsoleSettingsListsAccounts(t *testing.T) {
 	}
 }
 
-// caseHivePortalSessionTracked checks the console row of a Hive key account
-// states the session file as its query target and that the session file itself
-// is not read as an account (§8.5, §18.9).
 func caseHivePortalSessionTracked(t *testing.T) {
 	dir, _, _, h := writeConsole(t)
 	consoleAccountFile(t, dir, "hive", "hive", "", "first")

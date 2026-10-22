@@ -54,8 +54,7 @@ func checkConsoleChatChoiceChange(t *testing.T, route string) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	// Pause the real cloning path at the transaction clock. The same ownership
-	// boundary must exclude a scope writer's read/commit/label sequence.
+	// Pause the real cloning path at the transaction clock so a scope writer must share that lock.
 	if c.mu.TryLock() {
 		c.mu.Unlock()
 		release()
@@ -128,8 +127,7 @@ func checkConsoleChatLabelError(t *testing.T) {
 }
 
 // A settings writer pauses after its chat snapshot, inside the label callback.
-// Telegram admission must use the same ownership boundary, then copy the new
-// defaults instead of publishing the old folder after it was unlabelled.
+// Telegram admission must use that same lock, then copy the new defaults instead of the folder just unlabelled.
 func checkConsoleChatTelegramScope(t *testing.T) {
 	t.Run("admission first", checkTelegramScopeAdmission)
 	for _, text := range []string{"hello", "/compact", "/reset"} {
@@ -145,7 +143,7 @@ func checkConsoleChatTelegramScope(t *testing.T) {
 				return consolePost(h, "/settings/assistant", `{"mode":"sandbox","folders":`+folders+`,"detect_threshold":0.8}`)
 			}
 			designStatus(t, settings(fmt.Sprintf("[%q]", folder)), 200, "")
-			// Exercise recreation too: a deleted Telegram room must not retain defaults.
+			// A deleted Telegram room must not retain defaults when it is recreated.
 			id, err := s.TelegramChat(ctx, "sandbox", []string{folder}, time.Now())
 			designOK(t, err)
 			chatPost(t, h, "/design/delete", consoleRow{"chat": id}, 200)
@@ -217,8 +215,7 @@ func checkConsoleChatTelegramScope(t *testing.T) {
 	}
 }
 
-// Pause the store's first context observation after Telegram loaded defaults.
-// This exercises the cross-component gap without a production test hook.
+// Pauses the store's first context observation after Telegram loaded defaults, without a production test hook.
 type chatReadContext struct {
 	context.Context
 	once    sync.Once

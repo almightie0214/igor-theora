@@ -4,7 +4,7 @@ import {document,run,flush,dispatch,move,V} from './console_dom_fixture.mjs';
 
 await openAccounts();
 await installSettings();
-// Aliases use the usage panel's quotaDetails path; malicious text is not markup.
+// Malicious alias text is text, not markup.
 box.innerHTML=V.quotaDetails({key:hostile,provider:'codex',rank:1,name:'Alias '+hostile,plan:'Plan '+hostile,error:'Error '+hostile,reason:'Reason '+hostile,connected:true,windows:[]},hostile);safe(box,hostile);assert.equal(box.querySelector('[data-quota]').dataset.quota,hostile);safe(box.querySelector('.quota-name'),hostile);
 await move('/settings/accounts');
 const judge=()=>$('judge-key');let keyInput=$('judge-key-input');
@@ -16,12 +16,10 @@ keyInput.value='test-secret';clearSent();judge().querySelector('[data-action="ju
 run('settingsServer.judge.key=true');await run('refresh(true)');await flush();assert.match(judge().textContent,/키 있음/);assert.equal(judge().querySelector('[data-action="judge-delete"]').disabled,false);
 clearSent();let toggle=judge().querySelector('[data-judge-enabled]');assert.equal(toggle.getAttribute('aria-label'),'Jev 사용');toggle.click();await save();assert.equal(toggle.getAttribute('aria-pressed'),'false');assert.deepEqual(sent()[0].body,{enabled:false});assert.equal(sent()[0].path,'/judge/enabled');
 run('settingsStatus=400');toggle.click();await save();assert.equal(toggle.getAttribute('aria-pressed'),'true');assert.match(judge().querySelector('.model-error').textContent,/test refusal/);run('settingsStatus=200');
-// Account-order POSTs serialize and keep only the newest queued order.
 run('state.saveDrafts.clear();state.saveMarks.clear();state.saveQueue.clear();settingsHold=true');clearSent();
 dispatch('keydown',{target:row('claude'),altKey:true,key:'ArrowDown'});await flush();assert.equal(sent().length,1);
 dispatch('keydown',{target:row('claude'),altKey:true,key:'ArrowDown'});dispatch('keydown',{target:row('claude-2'),altKey:true,key:'ArrowDown'});await flush();assert.equal(sent().length,1);const finalOrder=keys();
 run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().length,2);assert.deepEqual(sent()[1].body.accounts,finalOrder);
-// A settings read arriving during a drag cannot replace the rows under the pointer.
 run('settingsReadHold=true');const readingSettings=run('refresh(true)');await flush();const beforeTable=table(),dragAccount=row('claude');
 const from=dragAccount.getBoundingClientRect(),to=row('claude-2').getBoundingClientRect();point('pointerdown',dragAccount,20,from.top+10);point('pointermove',dragAccount,20,to.top+35);assert.ok(run('state.dragging'));
 run('settingsReadHold=false;settingsReadRelease()');await readingSettings;await flush();assert.equal(table(),beforeTable);assert.equal(run('state.settingsDirty'),true);
@@ -29,8 +27,6 @@ dispatch('keydown',{target:dragAccount,key:'Escape'});await flush();assert.notEq
 console.log('PASS steady settings: heading save mark with spinner-only pending/saving and no saved label, cleared errors, centered add heading, no toggle-state/model chevrons; CSS positioning contract (layout not tested)');
 console.log('PASS settings behavior: account states/escape, chip matrix, lazy model reads, menus/ARIA, inheritance, fast/window/effort, shown refresh/focus, limits errors, keepalive and serialized autosave/conflict, role pointer drag/off, judge key/toggle/errors, serialized account order and deferred drag redraw');
 
-// The settings menu is a disclosure over the same form: opening, closing and picking a tab never
-// rebuild the body or send a request, and only a real edit saves (§18.9, §4.2).
 {
  await move('/settings/execution');await run('refresh(true)');await flush();
  const toggle=()=>document.querySelector('[data-settings-nav]'),links=()=>document.querySelector('.settings-links');
@@ -47,14 +43,12 @@ console.log('PASS settings behavior: account states/escape, chip matrix, lazy mo
  toggle().click();
  assert.equal(toggle().getAttribute('aria-expanded'),'false');assert.equal(document.querySelector('.settings-nav').classList.contains('nav-open'),false);
  assert.equal($('limits-section'),form,'opening the menu rebuilt the form');assert.equal($('max-parallel-tasks'),field,'opening the menu replaced the input');
- // Escape closes the open menu and gives the trigger back, without touching the form.
  toggle().click();
  dispatch('keydown',{target:links().querySelector('a'),key:'Escape'});
  assert.equal(toggle().getAttribute('aria-expanded'),'false','Escape left the menu open');
  assert.equal(document.activeElement,toggle(),'closing the menu did not return to its trigger');
  assert.equal($('limits-section'),form);
  await save();assert.deepEqual(sent(),[],'menu operations sent a request');
- // A real change still saves through the same queue, and the menu stays closed while it does.
  field.value='5';dispatch('input',{target:field});
  toggle().click();toggle().click();
  assert.deepEqual(sent(),[],'opening the menu sent an unsent edit');
@@ -63,7 +57,6 @@ console.log('PASS settings behavior: account states/escape, chip matrix, lazy mo
  assert.equal(toggle().getAttribute('aria-expanded'),'false');
  assert.equal($('max-parallel-tasks').value,'5','the accepted change left the field');
  run('settingsServer.limits={max_parallel_tasks:5}');
- // A late settings reply keeps the tab it lands on and the edit that tab is holding.
  await move('/settings/roles');await flush();
  const search=()=>$('models-card').querySelector('[data-models-search]');
  search().value='late';dispatch('input',{target:search()});await flush();
@@ -75,7 +68,6 @@ console.log('PASS settings behavior: account states/escape, chip matrix, lazy mo
  assert.equal(search().value,'late','a late settings reply erased the edit the tab holds');
  assert.deepEqual(sent(),[],'a settings read sent a write');
  run('state.modelsSearch="";fillModelChoices()');
- // Picking another tab from the open menu navigates, closes the menu and names the new tab.
  await move('/settings/execution');await flush();
  toggle().click();assert.equal(toggle().getAttribute('aria-expanded'),'true');
  document.querySelector('.settings-links a[href="/settings/chat"]').click();await flush();

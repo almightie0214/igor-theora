@@ -38,8 +38,7 @@ run(`
  ResizeObserver.prototype.disconnect=function(){};
  MutationObserver.prototype.disconnect=function(){};
 `);
-// Use the same VM and real views/controller as the shared fixture, replacing
-// only its design stub with the shipped module (imports are already supplied).
+// Replace only the design stub with the shipped module; imports are already supplied.
 run('state.snapshot.providers='+JSON.stringify([{id:'codex',name:'Codex',login:true,key:false,connected:true},{id:'claude',name:'Claude',login:true,key:true,connected:true},{id:'xai',name:'xAI',login:true,key:false,connected:true},{id:'coral',name:'Coral',login:false,key:true,connected:true}]));
 const designCode=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace(/^import .*;\r?\n/gm,'').replace('export function create','function create');
 run(`Object.assign(design,(()=>{${designCode}\nreturn create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);})());`);
@@ -123,7 +122,6 @@ assert.ok(blocked);assert.equal(blocked.hasAttribute('open'),false);
 blocked.querySelector('summary').click();
 assert.equal(blocked.querySelector('code').textContent,'<script>blocked()</script>\n  original');
 assert.equal(blocked.querySelector('img,script,[onerror]'),null);
-// A real approval POST consumes the request and the refreshed card becomes a result.
 const runID=Number(card.dataset.askRun),seq=Number(card.dataset.askSeq);
 const askCard=seq=>document.querySelector(`[data-ask-seq="${seq}"]`);
 const mcp=askCard(2);assert.match(mcp.textContent,/MCP/);assert.equal(mcp.querySelector('code').textContent,'mail.send\n{"body":"<img src=x>","token":"[redacted]"}');assert.equal(mcp.querySelector('img'),null);
@@ -133,7 +131,6 @@ assert.match(askCard(5).querySelector('code').textContent,/만들기.*\nC:/);ass
 assert.equal(askCard(6).querySelector('code').textContent,'지우기\nC:\\delete.txt\n20 바이트\n');
 assert.match(askCard(7).querySelector('code').textContent,/덮어쓰기/);assert.match(askCard(7).querySelector('code').textContent,/<b>replace<\/b>/);assert.equal(askCard(7).querySelector('b'),null);
 assert.equal(askCard(8).querySelector('code').textContent,'고치기\nC:\\delete-lines.txt\n0 바이트\nold:\n<b>delete</b>\n  line\n\nnew:\n');assert.equal(askCard(8).querySelector('b'),null);
-// Only new assistant notes in this conversation refresh its history.
 const frame=(type,data)=>run(`events.handlers.${type}({data:${JSON.stringify(JSON.stringify(data))}})`);
 const readCount=()=>calls.filter(c=>c.path==='/api/design/1').length;
 const beforeEvents=readCount();
@@ -157,7 +154,6 @@ for(const [seq,decision] of [[2,'deny'],[3,'allow'],[5,'allow'],[6,'deny'],[8,'a
 assert.equal(document.querySelector('.assistant-ask'),null);
 assert.deepEqual(calls.find(c=>c.path==='/design/decide'),{path:'/design/decide',method:'POST',body:{run:runID,seq,decision:'always'}});
 assert.match($('content').textContent,/항상 허용/);
-// Undo confirmation lists the actual paths; cancel has no effects.
 let undo=document.querySelector('[data-assistant-undo]');assert.ok(undo);
 await flush();
 const turn=Number(undo.dataset.assistantUndo),before=calls.filter(c=>c.method==='POST').length;
@@ -168,7 +164,6 @@ undo.click();dialog=document.querySelector('.assistant-confirm');dialog.querySel
 await waitFor(()=>!document.querySelector('[data-assistant-undo]'));
 assert.deepEqual(calls.find(c=>c.path==='/design/undo'),{path:'/design/undo',method:'POST',body:{turn}});
 assert.match($('content').textContent,/되돌림:.*restored.txt/);assert.match($('content').textContent,/뒤에 바뀌어 건너뜀:.*changed.txt/);
-// The ordinary composer sends to the existing chat, with no design choices.
 const file=new Blob(['attached text'],{type:'text/plain'});file.name='note.txt';
 $('design-file-input').onchange({target:{files:[file],value:''}});
 await waitFor(()=>$('design-files').textContent.includes('note.txt'));
@@ -187,7 +182,6 @@ console.log('PASS assistant DOM: actual design/controller/views, enabled nav, st
 assert.equal(run('assistantSettingsReads'),1,'assistant refresh re-read settings');
 console.log('PASS assistant uses one saved settings read and zero live model-list reads');
 
-// Re-enter from a different screen: saved room selection is authoritative, not last input.
 await move('/design');
 assert.equal($('design-model').value,'codex:first','new room did not start at reviewer first');
 $('design-model').click();$('design-model-list').querySelector('[data-value="codex:second"]').click();

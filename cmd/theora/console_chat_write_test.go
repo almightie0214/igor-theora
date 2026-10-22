@@ -19,7 +19,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Drive the console-created turn through the engine and actual write_file tool.
 // The provider, judge and repository are fake; no process execution is requested.
 func checkConsoleChatWrite(t *testing.T, s *store.Store, project string, chat int64, folder string) {
 	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))

@@ -12,8 +12,7 @@ import (
 
 const judgeModelsURL = "https://api.typesafe.ai/v1/models"
 
-// judgeKey checks a TypeSafe API key with GET /v1/models and stores it in
-// typesafe-auth.json (§13.2). The key never reaches a response or an error.
+// Checked with GET /v1/models and stored in typesafe-auth.json; the key never reaches a response or an error (§13.2).
 func (c *consoleControl) judgeKey(ctx context.Context, data []byte) (consoleRow, int, error) {
 	var input struct {
 		Key string `json:"key"`
@@ -51,8 +50,7 @@ func (c *consoleControl) judgeKey(ctx context.Context, data []byte) (consoleRow,
 	return consoleRow{}, 200, nil
 }
 
-// judgeSet deletes the key or writes the judge.json toggle (§12.9); the
-// running engine reads both on its next judge call.
+// Deletes the key or writes the judge.json toggle; the running engine reads both on its next judge call (§12.9).
 func (c *consoleControl) judgeSet(path string, data []byte) (consoleRow, int, error) {
 	var input struct {
 		Enabled *bool `json:"enabled"`

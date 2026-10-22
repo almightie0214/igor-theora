@@ -14,7 +14,7 @@ for(const selector of ['.settings-section','.provider-table .account-actions'])a
 assert.match(cssRule('.role-table .role-group .group-head'),/display:flex;align-items:center/);
 assert.doesNotMatch(cssRule('.role-table .role-group>td'),/display:/,'the role group cell stopped being a table cell');
 assert.match(cssRule('.save-status svg[data-icon=spinner]'),/animation:log-spin/);
-// A spanning group cell must stay a table cell; its parts are laid out in the wrapper inside it (§5.2).
+// A spanning group cell must stay a table cell; its parts are laid out in the wrapper inside it (UI 표준 §5.2).
 assert.doesNotMatch(cssRule('.model-table .provider-group>td'),/display:/,'the group cell stopped being a table cell');
 assert.match(cssRule('.model-table .provider-group .group-head'),/display:flex;align-items:center/);
 assert.match(cssRule('.model-table .provider-group .menu-note'),/margin-left:auto/,'the note did not sit next to the count');
@@ -28,7 +28,6 @@ assert.deepEqual(table().querySelectorAll('tbody[data-provider]').map(n=>n.datas
 for(const group of table().querySelectorAll('.provider-group'))assert.equal(group.querySelectorAll('button,input').length,0);
 for(const key of ['codex','claude','claude-2']){
  const r=row(key),use=r.querySelector('.quota-use'),detail=r.querySelector('.account-detail');
- // One line per window: period, bar, percent, chips, values and the reset text.
  const lines=use.querySelectorAll('.quota-line');
  assert.equal(lines.length,2);
  assert.deepEqual(use.children.map(n=>n.className.split(' ')[0]),['quota-line','quota-line']);
@@ -48,7 +47,6 @@ assert.equal(row('claude-3').querySelector('[data-credits]'),null);
 assert.match(row('coral').textContent,/API 키/);assert.match(row('coral').querySelector('.quota-use').textContent,/API 크레딧/);assert.equal(row('coral').querySelector('[data-action="provider-disconnect"]').getAttribute('aria-label'),'키 삭제');
 assert.match(row('codex').querySelector('.quota-use').textContent,/크레딧/);
 assert.match(row('claude').querySelector('.quota-use').textContent,/건너뜀/);
-// A long period name keeps its whole name in a focusable tooltip on the fixed period cell.
 run(`accountLimits[0].windows.push({label:'1주 · claude-opus-5-5',used_percent:40,resets_at:'2030-02-03T00:00:00Z'});accountQuotas();`);
 const longLabel=()=>row('codex').querySelectorAll('.quota-line')[2].querySelector('.quota-label');
 assert.equal(longLabel().getAttribute('tabindex'),'0');assert.equal(longLabel().dataset.tip,'1주 · claude-opus-5-5');
@@ -70,7 +68,6 @@ assert.ok(colWidth('usage')>=430);
 assert.equal(run(`localStorage.getItem('theora.table.accounts')`),JSON.stringify({account:1000}));
 const markup=document.createElement('div');markup.innerHTML=V.settings(run('state.settings'),'accounts');
 assert.equal(markup.querySelector('col[data-col="account"]').getAttribute('width'),'1000');
-// A settings read during the gesture keeps the table and handle; the end redraws it.
 run(`localStorage.setItem('theora.table.accounts',JSON.stringify({account:200}))`);
 await run('refresh(true)');await flush();
 assert.equal(colWidth('account'),200);
@@ -101,18 +98,15 @@ $('account-dialog').querySelector('[data-action="provider-key-open"][data-provid
 assert.equal($('key-workspace').hidden,true);assert.equal($('claude-key-form').hidden,false);
 $('claude-key-input').value='coral-test-key';$('claude-workspace-input').value='wrkspc_old';clear();$('account-dialog').querySelector('[data-action="provider-key"]').click();await flush();
 assert.deepEqual(posts(),[{path:'/provider/key',body:{provider:'coral',key:'coral-test-key'}}]);
-// Empty workspace remains explicit in the key request, and the accepted input is cleared.
 document.querySelector('[data-action="account-add"]').click();$('account-dialog').querySelector('[data-action="provider-key-open"]').click();
 const savedKey=$('claude-key-input');savedKey.value='key-without-workspace';clear();$('account-dialog').querySelector('[data-action="provider-key"]').click();await flush();
 assert.deepEqual(posts(),[{path:'/provider/key',body:{provider:'claude',key:'key-without-workspace',workspace_id:''}}]);assert.equal(savedKey.value,'');
-// Rejected registration keeps both fields in the still-open confirmation form.
 document.querySelector('[data-action="account-add"]').click();$('account-dialog').querySelector('[data-action="provider-key-open"]').click();
 $('claude-key-input').value='rejected-key';$('claude-workspace-input').value='wrkspc_keep';
 run('accountPostError=true');clear();$('account-dialog').querySelector('[data-action="provider-key"]').click();await flush();
 assert.deepEqual(posts(),[{path:'/provider/key',body:{provider:'claude',key:'rejected-key',workspace_id:'wrkspc_keep'}}]);
 assert.equal($('account-dialog').open,true);assert.equal($('claude-key-input').value,'rejected-key');assert.equal($('claude-workspace-input').value,'wrkspc_keep');
 run('accountPostError=false');$('account-dialog').querySelector('[data-action="account-cancel"]').click();await flush();
-// Keyboard boundaries cannot include the group/error rows or another provider.
 clear();dispatch('keydown',{target:row('claude'),altKey:true,key:'ArrowUp'});await flush();assert.deepEqual(posts(),[]);
 dispatch('keydown',{target:row('claude'),altKey:true,key:'ArrowDown'});await flush();
 assert.deepEqual(posts(),[{path:'/provider/order',body:{provider:'claude',accounts:['claude-2','claude','claude-3']}}]);
@@ -122,9 +116,8 @@ for(const target of [()=>band().querySelector('.provider-group'),()=>band().quer
 }
 await dragTo(row('claude-2'),true);assert.deepEqual(posts(),[]);
 await dragTo(row('claude-2'));assert.deepEqual(posts(),[{path:'/provider/order',body:{provider:'claude',accounts:['claude-2','claude','claude-3']}}]);
-// A previously valid move followed by an invalid final drop also cancels.
 clear();let source=row('claude');point('pointerdown',source,20,410);point('pointermove',source,20,485);point('pointerup',source,20,320);await flush();assert.deepEqual(posts(),[]);
-// Sorting is presentation, never account priority; quota notices re-order live cells (§18.9).
+// Sorting is presentation, never account priority (§18.9).
 run(`const orderLimits=JSON.stringify(accountLimits);
  accountRows.push({...accountRows[0],key:'codex-2',rank:2,name:'Codex second'});
  accountLimits.push({...accountLimits[0],key:'codex-2',rank:2});
@@ -153,8 +146,6 @@ assert.deepEqual(keys(),['claude-2','claude-3','claude']);
 usageHead().querySelector('button').click();assert.equal(usageHead().getAttribute('aria-sort'),'none');
 assert.deepEqual(keys(),['claude','claude-2','claude-3']);
 assert.match(row('claude').getAttribute('aria-roledescription'),/드래그.*Alt/);
-// A quota notice rewrites cells and re-applies the order; a reader's focus inside a row survives
-// both an unchanged order and a flipped one (§18.4, UI/UX 원칙 11).
 run(`for(const q of accountLimits)q.windows=[{used_percent:({claude:90,'claude-2':30,'claude-3':60})[q.key]??5,label:'week'}];`);
 await run('refresh(true)');await flush();
 usageHead().querySelector('button').click();
@@ -178,7 +169,6 @@ assert.deepEqual(posts(),[{path:'/provider/order',body:{provider:'claude',accoun
 run(`accountRows.pop();accountLimits.splice(0,accountLimits.length,...JSON.parse(orderLimits));`);
 await run('refresh(true)');await flush();
 console.log('PASS account sorting: per-provider maximum window usage, fixed group rows, live quota notice swaps rows without priority writes, redraw keeps sort, sorted keyboard/drag blocked, default restores priority editing');
-// Credit and disconnect buttons cannot initiate dragging; credit changes use the account key.
 for(const target of [row('claude').querySelector('[data-credits]'),row('claude').querySelector('[data-action="provider-disconnect"]')]){
  point('pointerdown',target,20,410);assert.equal(run('dragPointer'),null);
 }
@@ -188,7 +178,6 @@ await run('leaveSettings()');await flush();
 assert.deepEqual(posts(),[{path:'/provider/credits',body:{account:'claude-2',allow:true}}]);
 assert.match(row('claude-2').querySelector('.quota-use').textContent,/크레딧/);
 assert.match(row('claude').querySelector('.quota-use').textContent,/건너뜀/);
-// Failed writes keep the selected value and do not change another account's chip.
 run('accountPostError=true');dispatch('click',{target:input});await run('leaveSettings()');await flush();
 assert.equal(input.getAttribute('aria-pressed'),'false');assert.equal(run('state.settings.credits["claude-2"]'),false);
 assert.match(row('claude-2').querySelector('.model-error').textContent,/test failure/);
@@ -203,12 +192,10 @@ assert.equal(V.accountDetail({credits:'  ',credit_state:'usable'}),'<p>크레딧
 assert.equal(V.accountDetail({credits:'',credit_state:'none'}),'');
 assert.equal(V.accountDetail({credits:'',credit_state:''}),'');
 assert.equal(V.accountDetail({credits:null}),'');
-// Navigation flushes the queued write and waits for its reply before leaving.
 run(`const departureFetch=fetch;let departureRelease;fetch=async(path,options)=>{if(new URL(path,location).pathname==='/provider/credits')await new Promise(r=>departureRelease=r);return departureFetch(path,options);};`);
 dispatch('click',{target:row('claude-2').querySelector('[data-credits]')});
 const departure=run("navigate('/tasks')");await flush();assert.equal(run('route'),'/settings/accounts');assert.equal(run('typeof departureRelease'),'function');
 run('departureRelease()');await departure;await flush();assert.equal(run('route'),'/tasks');run('fetch=departureFetch');
-// Active subscription with an expired token is informational only.
 {
  const a={...run('accountRows[0]'),subscription_until:'2999-01-01T00:00:00Z',expires_at:'2000-01-01T00:00:00Z',account_id:'"<img src=x onerror=bad()> javascript:bad() &'};
  const root=document.createElement('div');root.innerHTML=V.accountRow(a);
@@ -256,7 +243,6 @@ assert.equal($('claude-key-input').getAttribute('type'),'password');$('account-d
 box.innerHTML=V.accountRow({provider:hostile,key:hostile,name:hostile,error:hostile,account_id:hostile,kind:'',rank:1,state:'idle',plan:hostile});safe(box,hostile);
 assert.equal(box.querySelector('tr').dataset.account,hostile);assert.equal(box.querySelector('tr').dataset.provider,hostile);assert.equal(box.querySelector('[data-action="provider-disconnect"]').dataset.name,hostile);assert.match(box.querySelector('.badge').textContent,/대기/);
 box.innerHTML=V.accountRow({provider:'codex',key:hostile,name:'Alias',rank:1,kind:'oauth',state:'idle'},{});assert.equal(box.querySelector('[data-credits]').dataset.credits,hostile);assert.equal(box.querySelector('[data-credits]').getAttribute('aria-pressed'),'false');assert.equal(box.querySelectorAll('img,script,[onerror],[onclick]').length,0);
-// Each chip belongs only to the exhausted, not-yet-reset window.
 for(const percent of [99,100])for(const reset of ['2020-01-01','2099-01-01'])for(const allow of [false,true])for(const credit of ['none','usable']){
  box.innerHTML=V.quotaCells({key:'codex',connected:true,credit_state:credit,windows:[{label:'5h',used_percent:percent,resets_at:reset},{label:'week',used_percent:10,resets_at:'2099-01-01'}]},{codex:allow});
  const lines=box.querySelectorAll('.quota-line'),expected=percent===100&&reset==='2099-01-01';

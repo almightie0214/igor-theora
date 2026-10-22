@@ -3,7 +3,6 @@ import {$,posts,clear,first,openAccounts} from './console_account_setup.mjs';
 import {document,run,flush,dispatch,move} from './console_dom_fixture.mjs';
 
 await openAccounts();
-// Settings tables use the real controller's sizing and delete paths (§18.9).
 run(`const settingsTableFetch=fetch;
  accountSettings.assistant={mode:'sandbox',detect_threshold:0.65,rules:[
   {kind:'run',target:['last'],outside:false,action:'deny'},
