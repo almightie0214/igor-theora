@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {document,run,flush,dispatch,move,V,boot,baseFor,apiOverrides} from './console_project_route_test.mjs';
 const $=id=>document.getElementById(id);
-const providerRows=[{id:'codex',name:'Codex',login:true,key:false},{id:'claude',name:'Claude',login:true,key:true},{id:'xai',name:'xAI',login:true,key:false},{id:'coral',name:'Coral',login:false,key:true}];
+const providerRows=[{id:'codex',name:'Codex',login:true,key:false,connected:true},{id:'claude',name:'Claude',login:true,key:true,connected:true},{id:'xai',name:'xAI',login:true,key:false,connected:true},{id:'coral',name:'Coral',login:false,key:true,connected:true}];
 run('state.snapshot.providers='+JSON.stringify(providerRows));
 const T=await import('./console/table.js');
 // table.js runs in this process; point it at the fixture's own storage so both sides read one value.
@@ -105,7 +105,7 @@ assert.equal(table().querySelectorAll('thead').length,1);
 assert.deepEqual(table().querySelectorAll('th').map(n=>n.textContent),['계정','사용량','상세','동작']);
 assert.deepEqual(table().querySelectorAll('.column-size').map(n=>n.dataset.size),['account','usage','detail']);
 assert.deepEqual(table().querySelectorAll('colgroup col').map(n=>n.dataset.col),['account','usage','detail','accountActions']);
-assert.deepEqual(table().querySelectorAll('tbody[data-provider]').map(n=>n.dataset.provider),['codex','claude','xai','coral']);
+assert.deepEqual(table().querySelectorAll('tbody[data-provider]').map(n=>n.dataset.provider),['codex','claude','coral']);
 for(const group of table().querySelectorAll('.provider-group'))assert.equal(group.querySelectorAll('button,input').length,0);
 for(const key of ['codex','claude','claude-2']){
  const r=row(key),use=r.querySelector('.quota-use'),detail=r.querySelector('.account-detail');
@@ -1279,7 +1279,7 @@ assert.equal(coralBalance().contains(coralErrors[0]),false);
 console.log('PASS Coral account table keeps last balance and observation/error after refresh failure');
 
 // A new registered key-only provider needs no account or model view changes.
-const extraProvider={id:'orca',name:'Orca',login:false,key:true};
+const extraProvider={id:'orca',name:'Orca',login:false,key:true,connected:true};
 V.setProviderSource(()=>[...providerRows,extraProvider]);
 box.innerHTML=V.accountDialog();
 assert.equal(box.querySelector('[data-action="provider-connect"][data-provider="orca"]'),null);
@@ -1287,6 +1287,10 @@ assert.equal(box.querySelector('[data-action="provider-key-open"][data-provider=
 box.innerHTML=V.accountGroups({accounts:[{provider:'orca',key:'orca',rank:1,name:'API key',kind:'api_key',connected:true}],credits:{}});
 assert.equal(box.querySelector('tbody[data-provider="orca"] strong').textContent,'Orca');
 assert.ok(box.querySelector('tr[data-account="orca"]'));
+V.setProviderSource(()=>[...providerRows,{...extraProvider,connected:false}]);
+assert.equal(V.providerIDs().includes('orca'),false);
+box.innerHTML=V.accountGroups({accounts:[],credits:{}});
+assert.equal(box.querySelector('tbody[data-provider="orca"]'),null);
 for(const asset of ['views.js','console.js','design.js'])assert.doesNotMatch(await readFile(new URL('./console/'+asset,import.meta.url),'utf8'),/(['"])coral\1/,'provider IDs must come from the snapshot');
 console.log('PASS registered provider: key-only Orca dialog and account group; no Coral ID literals in UI');
 

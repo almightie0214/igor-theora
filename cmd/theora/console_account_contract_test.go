@@ -156,7 +156,7 @@ func caseProviderSnapshots(t *testing.T) {
 	stream := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)
 	want := make([]any, 0, len(codex.Providers))
 	for _, p := range codex.Providers {
-		want = append(want, map[string]any{"id": p.ID, "name": p.Name, "login": p.Login, "key": p.Key})
+		want = append(want, map[string]any{"id": p.ID, "name": p.Name, "login": p.Login, "key": p.Key, "connected": false})
 	}
 	for name, got := range map[string]any{"api": api["providers"], "events": stream["providers"]} {
 		if !reflect.DeepEqual(got, want) {
