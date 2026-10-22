@@ -30,6 +30,7 @@ function quotas() {
  const scrollTop=$('quota-list').scrollTop||0;
  const focusKey=document.activeElement?.closest('[data-quota]')?.dataset.quota, focusLink=document.activeElement?.closest('a')?.getAttribute('href');
  $('quota-list').innerHTML=html;state.quotaHTML=html;
+ if($('quota-menu').open)V.placeSurface($('quota-list'),node);
  if(focusKey){const card=[...$('quota-list').querySelectorAll('[data-quota]')].find(card=>card.dataset.quota===focusKey);(focusLink?card?.querySelector('a'):card)?.focus({preventScroll:true});}
  $('quota-list').scrollTop=scrollTop;
 }
