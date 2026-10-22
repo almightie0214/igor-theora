@@ -254,7 +254,7 @@ function measureContent(table) {
 const identityOf=table=>table.id||table.getAttribute?.('id')||(table.dataset.table==='markdown'?'':tableKey(definitionOf(table)));
 export function bindSizing(root,onEnd) {
  let active=null,suppress=false;
- const seen=new WeakSet(),watched=new Set(),view=root.defaultView??globalThis;
+ const seen=new WeakSet(),watched=new Set(),positions=new WeakMap(),view=root.defaultView??globalThis;
  const capture=root.documentElement??documentOf(root)?.documentElement??root;
  const matches=(table)=>active&&tableKey(definitionOf(table))===active.config&&areaOf(table)===active.area;
  function widthsOf(table) {
@@ -278,7 +278,7 @@ export function bindSizing(root,onEnd) {
   const scrolls=new Map();
   for(const box of watched)if(!boxes.has(box)){
    const table=box.querySelector?.('[data-table]'),id=table&&identityOf(table);
-   if(id)scrolls.set(id,box.scrollLeft);
+   if(id)scrolls.set(id,positions.get(box));
    resize?.unobserve(box);watched.delete(box);
   }
   for(const table of tables){
@@ -287,8 +287,16 @@ export function bindSizing(root,onEnd) {
    const box=table.closest?.('.table-scroll'),id=identityOf(table);
    if(box&&id&&scrolls.has(id))box.scrollLeft=scrolls.get(id);
   }
-  for(const box of boxes)if(!watched.has(box)){watched.add(box);resize?.observe(box);}
+  for(const box of boxes){
+   if(!watched.has(box)){watched.add(box);resize?.observe(box);}
+   positions.set(box,box.scrollLeft);
+  }
  }
+ // A detached element has no CSS box: its scrollLeft getter is already zero.
+ root.addEventListener('scroll',event=>{
+  const box=event.target;
+  if(watched.has(box)&&box.isConnected!==false)positions.set(box,box.scrollLeft);
+ },true);
  const Watch=view.MutationObserver??globalThis.MutationObserver;
  if(Watch&&root.querySelectorAll)new Watch(adopt).observe(root.body??root,{subtree:true,childList:true});
  const handle=event=>event.target.closest?.('.column-size');

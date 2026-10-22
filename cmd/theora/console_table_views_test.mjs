@@ -9,6 +9,7 @@ const proto=Object.getPrototypeOf(dom.document.createElement('div'));
 const html=Object.getOwnPropertyDescriptor(proto,'innerHTML');
 Object.defineProperty(proto,'innerHTML',{get:html.get,set(value){html.set.call(this,value.replace(/<col\b[^>]*>/g,tag=>tag.replace(/\/?>$/,'/>')));}});
 Object.defineProperty(proto,'closest',{value:function closest(selector){for(let node=this;node;node=node.parent)if(node.matches?.(selector))return node;return null;}});
+Object.defineProperty(proto,'scrollLeft',{get(){return this.isConnected?(this._scrollLeft??0):0;},set(value){if(this.isConnected)this._scrollLeft=Number(value);}});
 globalThis.ResizeObserver.prototype.unobserve=function(node){this.nodes=this.nodes.filter(n=>n!==node);};
 const stored=new Map(),writes=[];
 globalThis.localStorage={getItem:key=>stored.get(key)??null,setItem:(key,value)=>{stored.set(key,value);writes.push(key);}};
@@ -19,7 +20,12 @@ function adopt() {
  watch.check();
 }
 function draw(markup,name) {
+ const removed=dom.root.querySelectorAll('.table-scroll');
  dom.root.innerHTML=markup;
+ for(const box of removed){
+  assert.equal(box.scrollLeft,0,'a removed region has no CSS scroll offset');
+  dom.root.fire('scroll',{target:box}); // A queued scroll event after removal must not erase the connected snapshot.
+ }
  adopt();
  const table=dom.root.querySelector(`[data-table="${name}"]`);
  assert.ok(table,`${name} is not rendered with the shared table frame`);
@@ -282,6 +288,7 @@ const mdIDs=mdTables.map(node=>node.id);
 assert.ok(mdIDs.every(Boolean),'unique Markdown tables have identities');
 assert.notEqual(mdIDs[0],mdIDs[1],'row source distinguishes tables with the same head');
 mdTables[0].closest('.table-scroll').scrollLeft=120;
+for(const node of mdTables)dom.root.fire('scroll',{target:node.closest('.table-scroll')});
 draw(V.md(mdAB,'s'),'markdown');
 mdTables=dom.root.querySelectorAll('[data-table="markdown"]');
 assert.deepEqual(mdTables.map(node=>node.id),mdIDs,'redrawing the same source keeps table identities');
@@ -294,18 +301,21 @@ draw(V.md(mdA.replace('| A | 1 |','| A changed | 1 |')+'\n\n'+mdB,'s'),'markdown
 mdTables=dom.root.querySelectorAll('[data-table="markdown"]');
 assert.notEqual(mdTables[0].id,mdIDs[0],'changing a row gives the table a new identity');
 assert.deepEqual(mdTables.map(node=>node.closest('.table-scroll').scrollLeft),[0,0],'a changed table does not inherit old scroll');
-draw(V.md(mdA,'s'),'markdown').closest('.table-scroll').scrollLeft=120;
+const uniqueScroll=draw(V.md(mdA,'s'),'markdown').closest('.table-scroll');uniqueScroll.scrollLeft=120;
+dom.root.fire('scroll',{target:uniqueScroll});
 for(let repeat=0;repeat<2;repeat++) {
  draw(V.md(mdA+'\n\n'+mdA,'s'),'markdown');
  mdTables=dom.root.querySelectorAll('[data-table="markdown"]');
  assert.ok(mdTables.every(node=>!node.id),'identical table sources have no identity, including a formerly unique table');
  assert.deepEqual(mdTables.map(node=>node.closest('.table-scroll').scrollLeft),[0,0],'ambiguous tables start at zero after replacement');
  mdTables[0].closest('.table-scroll').scrollLeft=120;
+ dom.root.fire('scroll',{target:mdTables[0].closest('.table-scroll')});
 }
 draw(V.md(mdA,'a')+V.md(mdA,'b'),'markdown');
 mdTables=dom.root.querySelectorAll('[data-table="markdown"]');
 assert.notEqual(mdTables[0].id,mdTables[1].id,'different text owners have separate scopes');
 mdTables[0].closest('.table-scroll').scrollLeft=120;
+for(const node of mdTables)dom.root.fire('scroll',{target:node.closest('.table-scroll')});
 draw(V.md(mdA,'c')+V.md(mdA,'a')+V.md(mdA,'b'),'markdown');
 assert.deepEqual(dom.root.querySelectorAll('[data-table="markdown"]').map(node=>node.closest('.table-scroll').scrollLeft),[0,120,0],'same source in separate scopes keeps independent scroll');
 const overviewMD=V.goalOverview({id:'g',project:'p',status:'done',tasks:[],summary:mdA,design:mdA},'');

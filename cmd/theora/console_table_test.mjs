@@ -17,6 +17,8 @@ Object.defineProperties(proto,{
  hasPointerCapture:{value(){return false;}},
  releasePointerCapture:{value(){}}
 });
+// Without a CSS box a detached element cannot expose or change its scroll offset.
+Object.defineProperty(proto,'scrollLeft',{get(){return this.isConnected?(this._scrollLeft??0):0;},set(value){if(this.isConnected)this._scrollLeft=Number(value);}});
 // Native ResizeObserver drops its reference to an element on unobserve.
 globalThis.ResizeObserver.prototype.unobserve=function(node){this.nodes=this.nodes.filter(n=>n!==node);};
 const values=new Map(),listeners=new Map(),tables=new Map();
@@ -398,11 +400,13 @@ const overflowDef={...T.tables.board,name:'overflow-board',key:'overflow-board'}
 values.set(T.storageKey(overflowDef),JSON.stringify({id:100,goal:300,stage:272,actions:128}));
 let changing=drawSizing(overflowDef,1000);
 assert.deepEqual(actual(changing),{id:100,task:200,goal:300,stage:272,actions:128});
-changing.closest('.table-scroll').scrollLeft=120;
+const oldScroll=changing.closest('.table-scroll');oldScroll.scrollLeft=120;
+dom.root.fire('scroll',{target:oldScroll});
 pointer('pointerdown',changing,'stage');assert.equal(capture.pointer,7);
 pointer('pointermove',changing,'stage',10);
 const working=actual(changing);
 changing=drawSizing(overflowDef,1000);
+assert.equal(oldScroll.scrollLeft,0,'the removed CSS box no longer exposes its offset');
 assert.deepEqual(actual(changing),working,'observer alone adopts the working widths');
 assert.equal(changing.getAttribute('data-sizing'),'true');assert.equal(changing.closest('.table-scroll').scrollLeft,120);
 assert.equal(pageSizing.active,true,'removing the old handle does not end capture');
@@ -470,8 +474,10 @@ function drawScroll(ids) {
  watcher();return dom.root.querySelectorAll('.table-scroll');
 }
 let scrollBoxes=drawScroll(['a-table','b-table']);scrollBoxes[0].scrollLeft=120;scrollBoxes[1].scrollLeft=0;
-scrollBoxes=drawScroll(['c-table-0','a-table','b-table']);assert.deepEqual(scrollBoxes.map(box=>box.scrollLeft),[0,120,0]);
-scrollBoxes=drawScroll(['','']);scrollBoxes[0].scrollLeft=120;
+for(const box of scrollBoxes)dom.root.fire('scroll',{target:box});
+const oldMarkdown=scrollBoxes;
+scrollBoxes=drawScroll(['c-table-0','a-table','b-table']);assert.deepEqual(oldMarkdown.map(box=>box.scrollLeft),[0,0]);assert.deepEqual(scrollBoxes.map(box=>box.scrollLeft),[0,120,0]);
+scrollBoxes=drawScroll(['','']);scrollBoxes[0].scrollLeft=120;dom.root.fire('scroll',{target:scrollBoxes[0]});
 scrollBoxes=drawScroll(['','']);assert.deepEqual(scrollBoxes.map(box=>box.scrollLeft),[0,0]);
 // The board views share the authoritative storage read, not a cached fitted layout.
 values.set(T.storageKey('board'),JSON.stringify({id:100,goal:240,stage:240,actions:128}));

@@ -44,7 +44,8 @@ async function checkViews() {
  const usageTable=()=>document.querySelector('[data-table="usage"]');
  const widths=table=>table.querySelectorAll('col').map(col=>Number(col.getAttribute('width')));
  const original=usageTable(),handle=original.querySelector('.column-size'),initial=widths(original);
- original.closest('.table-scroll').scrollLeft=120;
+ const oldScroll=original.closest('.table-scroll');oldScroll.scrollLeft=120;
+ dispatch('scroll',{target:oldScroll});
  dispatch('pointerdown',{target:handle,button:0,pointerId:27,clientX:100});
  assert.equal(document.documentElement.hasPointerCapture(27),true);assert.equal(handle.hasPointerCapture(27),false);
  dispatch('pointermove',{target:document.documentElement,pointerId:27,clientX:110});
@@ -53,6 +54,7 @@ async function checkViews() {
  await run('readPanels({project:currentProject(),tables:["model_usage"]})');await flush();
  const replacement=usageTable();
  assert.notEqual(replacement,original);assert.equal(handle.isConnected,false);
+ assert.equal(oldScroll.isConnected,false);assert.equal(oldScroll.scrollLeft,0,'a removed scroll box cannot supply the previous scroll offset');
  assert.deepEqual(widths(replacement),working,'the observer must adopt working widths before the next pointer move');
  assert.equal(replacement.dataset.sizing,'true');assert.equal(replacement.closest('.table-scroll').scrollLeft,120);
  assert.equal(replacement.querySelector('td[data-col="output"]').textContent,'40');
