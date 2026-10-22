@@ -28,8 +28,7 @@ func projectFailuresOf(t *testing.T, dir string, failures ...error) projectInspe
 	}
 }
 
-// sameProjectSpelling compares two names for one directory, resolving links so
-// an add that stores the physical path still matches the alias it was given.
+// Resolves links, so a stored physical path still matches the alias the add was given.
 func sameProjectSpelling(left, right string) bool {
 	if left == right {
 		return true
@@ -80,8 +79,6 @@ func TestProjectAdd(t *testing.T) {
 	}
 }
 
-// caseProjectAddCLI runs the add procedure from the CLI entry point with a git
-// stub for one outcome.
 func caseProjectAddCLI(t *testing.T, mode string) {
 	home := projectHome(t)
 	dir := t.TempDir()
@@ -96,8 +93,7 @@ func caseProjectAddCLI(t *testing.T, mode string) {
 	case "duplicate-path":
 		writeConsoleSourceRegistry(t, home, []projectEntry{{Path: dir}})
 	case "duplicate-name":
-		// A different directory already holds this dir's default name, so only
-		// the name rule can refuse the add.
+		// Another directory already holds this dir's default name, so only the name rule can refuse.
 		other := t.TempDir()
 		writeTestFile(t, filepath.Join(other, "go.mod"), "module fixture\n")
 		writeConsoleSourceRegistry(t, home, []projectEntry{{Name: strings.ToUpper(filepath.Base(dir)), Path: other}})
@@ -124,7 +120,6 @@ func caseProjectAddCLI(t *testing.T, mode string) {
 	checkCreatedProject(t, dir, mode, out.String(), stub.calls)
 }
 
-// checkRefusedAdd confirms a refused add wrote neither settings nor the list.
 func checkRefusedAdd(t *testing.T, mode, dir string, calls []projectCall) {
 	if strings.Contains(mode, "duplicate") {
 		registry, err := projectRegistryRead()
@@ -168,7 +163,6 @@ func caseProjectAddBranch(t *testing.T) {
 			}
 		})
 	}
-	// A repository on another branch stops the add with exit 2 and no list entry.
 	projectHome(t)
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
@@ -186,7 +180,6 @@ func caseProjectAddBranch(t *testing.T) {
 	}
 }
 
-// A missing path becomes a new repository under main; nothing else is needed.
 func caseProjectAddMissingPath(t *testing.T) {
 	projectHome(t)
 	dir := filepath.Join(t.TempDir(), "fresh")
@@ -224,8 +217,6 @@ func caseProjectAddMissingPath(t *testing.T) {
 	}
 }
 
-// A directory that already holds settings, git and the target files is added
-// without creating a file or a commit.
 func caseProjectAddExisting(t *testing.T) {
 	projectHome(t)
 	dir := t.TempDir()
@@ -254,8 +245,6 @@ func caseProjectAddExisting(t *testing.T) {
 	}
 }
 
-// Settings without a repository take the same procedure: no clone address means
-// a new repository, and the settings are kept as they are.
 func caseProjectAddSettingsNoGit(t *testing.T) {
 	projectHome(t)
 	dir := t.TempDir()
@@ -277,7 +266,6 @@ func caseProjectAddSettingsNoGit(t *testing.T) {
 	}
 }
 
-// projectPlan writes nothing, so building it twice leaves every file alone.
 func caseProjectPlanWriteFree(t *testing.T) {
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
@@ -302,7 +290,6 @@ func caseProjectPlanWriteFree(t *testing.T) {
 	}
 }
 
-// A validation failure must not create the directory it was asked to add.
 func caseProjectAddFailureWritesNothing(t *testing.T) {
 	projectHome(t)
 	dir := filepath.Join(t.TempDir(), "missing-parent", "child")
@@ -317,13 +304,11 @@ func caseProjectAddFailureWritesNothing(t *testing.T) {
 	}
 }
 
-// A list entry exists only when the project database could be opened.
 func caseProjectAddDatabase(t *testing.T) {
 	projectHome(t)
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
-	// A file that is not a database makes the schema application fail after
-	// validation passed, so the open failure itself is exercised.
+	// A non-database file fails schema application after validation, so the open failure itself is exercised.
 	writeTestFile(t, filepath.Join(dir, ".theora", "data", "core.sqlite3"), "not a database")
 	code, err, out := addFor(t, dir, &projectStub{})
 	if code != 1 || err == nil || !strings.Contains(err.Error(), "DB") {
@@ -416,7 +401,6 @@ func checkConsoleProjectOutput(t *testing.T, dir, mode, got, output string) {
 	checkConsoleRegistry(t, dir, mode, got)
 }
 
-// checkConsoleRegistry confirms the list holds the entry the add described.
 func checkConsoleRegistry(t *testing.T, dir, mode, got string) {
 	registry, err := projectRegistryRead()
 	if err != nil {
@@ -458,7 +442,6 @@ func caseConsoleProjectInput(t *testing.T) {
 	writeConsoleSourceRegistry(t, os.Getenv("HOME"), []projectEntry{{Name: "other", Path: external}})
 	for _, source := range consoleProjectSources(cwd).Sources {
 		if source.Current {
-			// The browser's own request carries the current source and succeeds.
 			c.projectAdd = func(_ context.Context, a arguments, _ string, out io.Writer) (int, error) {
 				_, err := fmt.Fprintf(out, "%s", a.project)
 				return 0, err
@@ -468,8 +451,7 @@ func caseConsoleProjectInput(t *testing.T) {
 			}
 			continue
 		}
-		// A list write always acts on the console's own project, so naming
-		// another source is refused before add runs.
+		// A list write always acts on the console's own project, so another source is refused before add runs.
 		if r := consolePost(h, "/project/add?project="+source.ID, `{"path":`+string(path)+`}`); r.Code != 400 {
 			t.Fatal("external project write", r.Code, r.Body)
 		}
@@ -538,8 +520,6 @@ func checkProjectCalls(t *testing.T, calls []projectCall) {
 	}
 }
 
-// caseProjectRegistryChange covers remove, rename and path: the list contents
-// after each, and how they find their target.
 func caseProjectRegistryChange(t *testing.T) {
 	home := projectHome(t)
 	first, second := t.TempDir(), t.TempDir()
@@ -567,8 +547,6 @@ func caseProjectRegistryChange(t *testing.T) {
 	checkProjectRemoval(t, second, &out)
 }
 
-// checkProjectPathReplacement moves one name to a new directory and confirms
-// the list names the new one and the old directory is untouched.
 func checkProjectPathReplacement(t *testing.T, name, first string, out *bytes.Buffer) string {
 	newDir := t.TempDir()
 	writeTestFile(t, filepath.Join(newDir, "go.mod"), "module fixture\n")
@@ -591,8 +569,6 @@ func checkProjectPathReplacement(t *testing.T, name, first string, out *bytes.Bu
 	return newDir
 }
 
-// checkProjectPathRefusals confirms a failed procedure and an occupied path
-// leave the list as it was.
 func checkProjectPathRefusals(t *testing.T, newDir string, out *bytes.Buffer) {
 	blocked := t.TempDir()
 	out.Reset()
@@ -607,7 +583,6 @@ func checkProjectPathRefusals(t *testing.T, newDir string, out *bytes.Buffer) {
 	}
 }
 
-// checkProjectRemoval removes one name and confirms only the list changed.
 func checkProjectRemoval(t *testing.T, second string, out *bytes.Buffer) {
 	out.Reset()
 	if code, err := projectRemove(contractContext(t), "SECOND", out); code != 0 || err != nil {
@@ -624,8 +599,6 @@ func checkProjectRemoval(t *testing.T, second string, out *bytes.Buffer) {
 	}
 }
 
-// caseProjectRegistryBusy checks that each in-use signal blocks remove and path
-// but not rename, and that the list stays as it was.
 func caseProjectRegistryBusy(t *testing.T) {
 	for _, signal := range []string{"run.lock", "run.state", "execution", "ui.pid"} {
 		t.Run(signal, func(t *testing.T) {
@@ -657,7 +630,6 @@ func caseProjectRegistryBusy(t *testing.T) {
 	}
 }
 
-// writeProjectBusySignal writes the file signal one running process leaves.
 func writeProjectBusySignal(t *testing.T, dir, signal string) {
 	pid := os.Getpid()
 	switch signal {
@@ -677,8 +649,7 @@ func writeProjectBusySignal(t *testing.T, dir, signal string) {
 	}
 }
 
-// caseConsoleProjectSourceBranch checks that a source's branch and name come
-// from that project's settings and the list, not from a list copy.
+// The list stores no branch copy, so the source reads the project's own settings.
 func caseConsoleProjectSourceBranch(t *testing.T) {
 	home := projectHome(t)
 	startup := t.TempDir()
@@ -698,7 +669,6 @@ func caseConsoleProjectSourceBranch(t *testing.T) {
 	}
 }
 
-// saveProjectBranch rewrites only the merge branch of a project's settings.
 func saveProjectBranch(project, branch string) error {
 	path := projectConfigPath(project)
 	cfg, err := config.Load(path)
@@ -709,8 +679,7 @@ func saveProjectBranch(project, branch string) error {
 	return config.Save(path, cfg)
 }
 
-// caseChangeHubListSignal checks that a list signal repaints every screen even
-// when it names a path no source holds any more.
+// A list signal repaints every screen even when it names a path no source holds.
 func caseChangeHubListSignal(t *testing.T) {
 	projectHome(t)
 	dir := t.TempDir()
@@ -732,8 +701,6 @@ func caseChangeHubListSignal(t *testing.T) {
 	}
 }
 
-// caseProjectArguments checks the new commands reject a wrong argument count
-// and an unknown flag before anything runs.
 func caseProjectArguments(t *testing.T) {
 	dir := t.TempDir()
 	for _, args := range [][]string{
@@ -755,8 +722,6 @@ func caseProjectArguments(t *testing.T) {
 	}
 }
 
-// caseConsoleProjectAPIBusy checks that /api/projects carries the same reason
-// projectBusy reports, so the console and the CLI agree about a running project.
 func caseConsoleProjectAPIBusy(t *testing.T) {
 	home := projectHome(t)
 	dir := t.TempDir()
@@ -781,8 +746,6 @@ func caseConsoleProjectAPIBusy(t *testing.T) {
 	}
 }
 
-// caseProjectEmptyRename checks a blank new name is refused before the list is
-// written, so every later read still works.
 func caseProjectEmptyRename(t *testing.T) {
 	home := projectHome(t)
 	dir := t.TempDir()
@@ -803,9 +766,6 @@ func caseProjectEmptyRename(t *testing.T) {
 	}
 }
 
-// caseProjectPathBusyDuringInstall checks the in-use condition is rechecked
-// under the list lock: an engine that starts while the new directory installs
-// still refuses the replacement and leaves the list unchanged.
 func caseProjectPathBusyDuringInstall(t *testing.T) {
 	home := projectHome(t)
 	old := t.TempDir()
@@ -831,8 +791,6 @@ func caseProjectPathBusyDuringInstall(t *testing.T) {
 	}
 }
 
-// caseProjectUnbornFirstCommit checks an unborn repository still gets a first
-// commit when its target files already need no change, so later reads see a head.
 func caseProjectUnbornFirstCommit(t *testing.T) {
 	projectHome(t)
 	dir := t.TempDir()
@@ -847,8 +805,6 @@ func caseProjectUnbornFirstCommit(t *testing.T) {
 	}
 }
 
-// caseProjectBrokenSettings checks an existing but invalid settings file is a
-// validation failure: no file, commit, DB or list entry is written.
 func caseProjectBrokenSettings(t *testing.T) {
 	for _, body := range []string{"not json", `{"project":{"branch":""}}`} {
 		t.Run(body, func(t *testing.T) {
@@ -876,9 +832,6 @@ func caseProjectBrokenSettings(t *testing.T) {
 	}
 }
 
-// caseProjectDatabaseLink checks the database boundary: a data path that is not
-// the project's own is refused before the database write, so nothing outside the
-// project changes and the list stays unchanged.
 func caseProjectDatabaseLink(t *testing.T) {
 	projectHome(t)
 	external, linked := t.TempDir(), t.TempDir()
@@ -886,8 +839,7 @@ func caseProjectDatabaseLink(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(linked, ".theora"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	// The link exists on platforms that allow one, so the registration itself
-	// must refuse it; either way the wrong-type entries below take that route.
+	// A platform that allows the link must still refuse it; the wrong-type entries below take that route either way.
 	if projectLink(t, external, filepath.Join(linked, ".theora", "data")) {
 		if code, err, out := addFor(t, linked, &projectStub{}); code != 2 || err == nil {
 			t.Fatal("linked data directory was accepted", code, err, out)
@@ -910,13 +862,10 @@ func caseProjectDatabaseLink(t *testing.T) {
 	}
 }
 
-// caseProjectCreatedPhysicalPath checks a created directory is stored by its
-// physical spelling, the one every later read resolves.
 func caseProjectCreatedPhysicalPath(t *testing.T) {
 	projectHome(t)
 	parent := t.TempDir()
-	// A link to the real directory when the process may make one, otherwise a
-	// case-only spelling: both differ from the spelling the add was given.
+	// A directory link when the process may make one, otherwise a case-only spelling: both differ from the given spelling.
 	if projectLink(t, parent, filepath.Join(parent, "alias")) {
 		parent = filepath.Join(parent, "alias")
 	} else {
@@ -933,7 +882,6 @@ func caseProjectCreatedPhysicalPath(t *testing.T) {
 	}
 }
 
-// projectLink reports whether this platform let the test make a directory link.
 // A missing link end is a broken fixture, not a platform limit.
 func projectLink(t *testing.T, target, link string) bool {
 	if os.Symlink(target, link) == nil {

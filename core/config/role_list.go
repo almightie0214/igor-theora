@@ -65,7 +65,7 @@ func strictRoleJSON(data []byte, value any) error {
 	return decoder.Decode(value)
 }
 
-// The two off spellings are equal only for saving; loading retains explicit keys.
+// Saving treats the two off spellings alike to avoid false edit conflicts.
 func rolesEqual(a, b Role) bool {
 	return reflect.DeepEqual(roleEntriesOff(a), roleEntriesOff(b))
 }

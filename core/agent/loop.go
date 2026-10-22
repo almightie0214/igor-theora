@@ -41,7 +41,6 @@ type loop struct {
 	trustedRead                bool
 }
 
-// Run retains the full conversation in Result, including on failure.
 func Run(ctx context.Context, spec Spec) (Result, error) {
 	tempDir := ""
 	defer func() {
@@ -176,8 +175,7 @@ func toolGuidance(role string) string {
 	}
 }
 
-// Continued runs receive remaining token and duration limits from the engine;
-// a zero remaining limit must not be replaced with a fresh budget.
+// The engine passes remaining budgets on continuation; zero must not grant a fresh budget.
 func limitsWithDefaults(l Limits, continued bool) Limits {
 	if l.MaxTotalTokens == 0 && !continued {
 		l.MaxTotalTokens = 1000000
@@ -204,9 +202,6 @@ func validateLimits(l Limits, continued bool) error {
 	return nil
 }
 
-// request sends the conversation and, when the target's window refuses it as
-// it is, compacts for that window and sends again. Only a smaller window may
-// shrink it a second time; anything else is a compaction failure (§7.5).
 func (l *loop) request(ctx, parent context.Context) (codex.Response, error) {
 	window := 0
 	for {
@@ -248,16 +243,15 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 	l.lastRequestAt = l.spec.Clock.Now()
 	resp, err = l.spec.Provider.Complete(ctx, req)
 	if streamErr := l.stream.finish(err != nil || resp.Status != "completed"); streamErr != nil {
-		// Preserve accounting and response records, but fail before any tools run.
+		// Keep accounting even if preview publication failed, but do not execute tools.
 		defer func() { err = errors.Join(streamErr, err) }()
 	}
 	if noteErr := l.countTried(resp, err); noteErr != nil {
 		return resp, noteErr
 	}
 	if err != nil {
-		// The rejection status and scrubbed body live only in err; keep them
-		// in the run's events. A sink failure must not mask the provider error.
-		// A window refusal is not a provider error: the loop decides next.
+		// Only err carries the rejection details; a sink failure must not mask it.
+		// Window refusals are handled by request, not reported as provider failures.
 		var tooSmall *codex.ErrWindowTooSmall
 		if ctx.Err() == nil && !errors.As(err, &tooSmall) {
 			_ = l.emit(Note, map[string]string{"provider_error": err.Error()})
@@ -384,12 +378,10 @@ func (l *loop) message(text string) {
 	l.result.Conversation.Items = append(l.result.Conversation.Items, codex.Item{Kind: "message", Role: "user", Text: text})
 }
 
-// notice marks text as the engine's own words, not a person's message or a request.
 func (l *loop) notice(body string) {
 	l.message("# Engine notice\n\n엔진이 보낸 알림이다. 사람이 쓴 말이 아니며 어떤 요청·승인도 담지 않는다.\n\n" + body)
 }
 
-// finishTools names the role's terminal tool as the DESIGN §7.3 table does.
 func (l *loop) finishTools() string {
 	switch l.spec.Role {
 	case "implementer":
@@ -428,7 +420,6 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 			continue
 		}
 		count++
-		// A tool call breaks the empty-response streak.
 		l.empty = 0
 		if err := l.budget(ctx, parent); err != nil {
 			return false, err
@@ -463,8 +454,7 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 	return false, nil
 }
 
-// Unexecuted calls remain in the raw response event, but cannot be sent back
-// to the provider as unanswered invocations in the next fix round.
+// Unanswered invocations cannot be sent back to the provider in the next fix round.
 func (l *loop) dropCalls(start, end int) {
 	items := l.result.Conversation.Items
 	kept := items[:start]
@@ -486,8 +476,7 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 	if err != nil {
 		err = requestFailure(parent, ctx, err)
 	}
-	// A chat tool already produced its result inside assistantCall; only other
-	// roles fall through to the worktree file and run tools.
+	// Chat tools already produced their results inside assistantCall.
 	stats := batchStats{}
 	if out == "" && !done && err == nil && l.spec.Role != "designer" && (l.spec.Role != "implementer" || call.Name != "delegate") {
 		var denied bool
@@ -503,7 +492,6 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 	return done, err
 }
 
-// finishCall records the tool result before its rule notes and advice.
 func (l *loop) finishCall(call codex.Item, out string, stats batchStats) error {
 	limit := 64 << 10
 	if call.Name == "diff" {
@@ -514,11 +502,9 @@ func (l *loop) finishCall(call codex.Item, out string, stats batchStats) error {
 	var payload any = item
 	switch {
 	case l.pauseCalls:
-		// Item omits output names on the provider wire; retain the notice name in events.
+		// Item omits output names on the provider wire; events need the notice name.
 		payload = map[string]string{"type": item.Kind, "call_id": item.CallID, "name": item.Name, "output": item.Output}
 	case stats.items > 0:
-		// Batch calls record how many items ran and how many ended in an error;
-		// the model still receives the item output alone.
 		payload = map[string]any{"type": item.Kind, "call_id": item.CallID, "output": item.Output, "items": stats.items, "failed": stats.failed}
 	}
 	if err := l.emit(ToolResult, payload); err != nil {
@@ -530,7 +516,6 @@ func (l *loop) finishCall(call codex.Item, out string, stats batchStats) error {
 	return nil
 }
 
-// acceptTerminal loads skills or dispatches the role's terminal action.
 func (l *loop) acceptTerminal(ctx context.Context, call codex.Item) (bool, string, error) {
 	if call.Name == "skill" && len(l.spec.Skills) > 0 {
 		return false, loadSkill(l.spec.Skills, call.Arguments), nil
@@ -609,7 +594,6 @@ func (l *loop) digestCall(call codex.Item) (bool, string, error) {
 	return true, "digest submitted", nil
 }
 
-// Only implementers edit a worktree and end with submit.
 func writerRole(role string) bool { return role == "implementer" }
 
 func (l *loop) progress(call codex.Item) error {

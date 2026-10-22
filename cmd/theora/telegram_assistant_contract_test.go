@@ -167,8 +167,7 @@ func telegramChatContext(t *testing.T) {
 		t.Fatal(turns, api.sends)
 	}
 	compact := turns[1].ID
-	// Complete the checkpoint job at the store boundary; engine's summarization
-	// and five-field merge are covered by ChatCheckpoint.
+	// Completes the checkpoint at the store boundary; summarization and the five-field merge belong to ChatCheckpoint.
 	designOK(t, s.CompactDesignChat(ctx, chat, `{"decisions":["기억"]}`, []int64{first}, true, at))
 	designOK(t, s.AnswerDesignTurn(ctx, compact, 0, "압축했습니다 (1턴)", store.DesignTurnMeta{}, at))
 	designOK(t, b.notify(ctx, s))

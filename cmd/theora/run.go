@@ -119,8 +119,7 @@ func authenticate(ctx context.Context, command, provider, account, project strin
 	return nil
 }
 
-// loginProvider is shared by the CLI and console; endpoints and polling time
-// are injectable without changing project configuration.
+// Endpoints and polling time are injectable without changing project configuration.
 func loginProvider(ctx context.Context, provider, path string, out io.Writer, pkce codex.LoginOptions, device codex.DeviceOptions) error {
 	if provider == "xai" {
 		device.Path = path
@@ -145,8 +144,7 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger, buil
 	if err != nil {
 		return err
 	}
-	// Start accepting only after the engine exists. Early setup failures close
-	// the listener directly because no serving goroutine has been started.
+	// Accept only after the engine exists; a setup failure closes the listener because no serve goroutine has started.
 	defer port.listener.Close()
 	path := filepath.Join(cfg.Project.Path, ".theora", "data", "run.lock")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -258,7 +256,6 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	return deps, nil
 }
 
-// logContractSources reports the contract sources and refuses an unreadable harness.
 func logContractSources(project config.Project, logger *slog.Logger) error {
 	sources, err := engine.ContractSources(project.Path, project.RoleContracts, project.HarnessContract)
 	if err != nil {
@@ -278,8 +275,7 @@ func logContractSources(project config.Project, logger *slog.Logger) error {
 	return nil
 }
 
-// openHarnessFile reports an unset, non-regular, or unreadable Theora harness file.
-// The mode check precedes opening because opening a FIFO would wait for a writer.
+// Stat before open: opening a FIFO would wait for a writer.
 func openHarnessFile(path string) error {
 	if path == "" {
 		return errRunHarnessMissing
@@ -329,11 +325,8 @@ func runRoles(ctx context.Context, roles config.Roles, models config.Models, liv
 	return result, nil
 }
 
-// acquireLock replaces a lock whose recorded pid no longer runs, once. A
-// live pid or an unreadable pid keeps the existing refusal.
-// Known ceiling: two instances finding the same stale lock race between
-// read, remove, and create, so both may acquire. Closing that needs
-// flock/LockFileEx, which is out of Phase 1 scope.
+// Replaces a lock whose recorded pid is not running, once. A live or unreadable pid keeps the refusal.
+// Two instances can both acquire the same stale lock; closing that needs an OS file lock.
 func acquireLock(path string) (*os.File, error) {
 	lock, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if !errors.Is(err, fs.ErrExist) {
@@ -410,30 +403,25 @@ func engineLimits(c config.Config) engine.Limits {
 	}
 }
 
-// Reload only the selected provider's credentials after an operator logs in.
 type fileProvider struct {
-	mu        sync.Mutex
-	files     map[string]*providerFile
-	dir       string
-	project   string
-	order     accountOrderCache
-	state     accountsState
-	statePath string
-	logger    *slog.Logger
-	store     *store.Store
-	wake      string
-	now       func() time.Time
-	latest    func(context.Context, string) (string, error)
-	ttl       string // Claude cache time from the configuration (§11.3)
-	// portalBase is this provider's Hive portal endpoint. Production leaves it
-	// empty and reads codex.HivePortalBase; a test owns its own value.
-	portalBase string
-	// Usage judgment (§8.5): the quota table's memory copy, credits.json,
-	// the current skip decisions per (account, model), and last query times.
-	quotas   map[string]codex.Quota
-	credits  creditsCache
-	skipping map[string]codex.QuotaWindow
-	queried  map[string]time.Time
+	mu         sync.Mutex
+	files      map[string]*providerFile
+	dir        string
+	project    string
+	order      accountOrderCache
+	state      accountsState
+	statePath  string
+	logger     *slog.Logger
+	store      *store.Store
+	wake       string
+	now        func() time.Time
+	latest     func(context.Context, string) (string, error)
+	ttl        string // Claude cache time from the configuration (§11.3)
+	portalBase string // empty reads codex.HivePortalBase; a test owns its own value
+	quotas     map[string]codex.Quota
+	credits    creditsCache
+	skipping   map[string]codex.QuotaWindow
+	queried    map[string]time.Time
 }
 
 type providerFile struct {
@@ -487,8 +475,7 @@ func (p *fileProvider) selectedClient(ctx context.Context, name string) (*codex.
 	return client, key, err
 }
 
-// The account mutex serializes initialization and Reload, which can wait for
-// an in-flight refresh. It never holds up another account's selection.
+// Serializes initialization and Reload, which can wait for a refresh, without holding up another account's selection.
 func (p *fileProvider) loadClient(name string, file *providerFile) (*codex.Client, error) {
 	file.mu.Lock()
 	defer file.mu.Unlock()
@@ -545,8 +532,6 @@ func (p *fileProvider) updateUserAgent(ctx context.Context, name string, file *p
 	}
 }
 
-// saveQuota merges response headers into the memory copy and, when changed,
-// into the store, then wakes the console.
 func (p *fileProvider) saveQuota(ctx context.Context, provider string, q codex.Quota) {
 	p.mu.Lock()
 	current := p.quotas[provider]

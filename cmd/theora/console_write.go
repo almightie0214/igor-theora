@@ -22,9 +22,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// consoleControl holds the state one console process owns. Writes carry their
-// own consoleTarget; home names the console's own project, which owns the
-// shared settings directory, Telegram and the UI and engine processes.
+// home is the console's own project: it owns the shared settings directory, Telegram, and the UI and engine processes.
 type consoleControl struct {
 	mu                sync.Mutex
 	ctx               context.Context
@@ -193,8 +191,7 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, t
 	return c.lifecycle(ctx, path, target)
 }
 
-// consoleProjectPathError is the browser path rule: there is no cwd to resolve
-// against, so an empty or relative path is refused before any project function runs.
+// A browser request has no cwd, so an empty or relative path is refused before any project function runs.
 func consoleProjectPathError(path string) error {
 	if strings.TrimSpace(path) == "" || !filepath.IsAbs(path) {
 		return errors.New("path must be an absolute project path")
@@ -202,10 +199,8 @@ func consoleProjectPathError(path string) error {
 	return nil
 }
 
-// projectWriteResult maps a project command's exit to the console status. Exit 2
-// and a duplicate name are the caller's input; anything else that failed is 500.
-// The command's own lines stay in the error so a validation failure is not reduced
-// to its summary.
+// Exit 2 and a duplicate name are the caller's input; other failures are 500.
+// The command's lines stay in the error so a validation failure is not reduced to its summary.
 func projectWriteResult(code int, err error, output *bytes.Buffer) (consoleRow, int, error) {
 	if err != nil {
 		status := 500
@@ -277,7 +272,7 @@ func (c *consoleControl) moveProject(ctx context.Context, data []byte) (consoleR
 	return projectWriteResult(code, err, &output)
 }
 
-// The engine-start endpoint is the empty-body form of run/control's start action.
+// /engine/start is the empty-body form of run/control's start action.
 func (c *consoleControl) runAction(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
 	if path == "/engine/start" {
 		if err := decodeConsole(data, &struct{}{}); err != nil {
@@ -379,8 +374,7 @@ func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, 
 	return consoleRow{"max_parallel_tasks": input.MaxParallel}, 200, nil
 }
 
-// cacheTTL saves only the Claude cache time; the engine reads it before its
-// next Claude request.
+// Only the Claude cache time is saved; the engine reads it on the next Claude request (§11.6).
 func (c *consoleControl) cacheTTL(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		ClaudeTTL string `json:"claude_ttl"`

@@ -1,4 +1,3 @@
-// Exercise shipped project panels and Goal navigation; CSS/layout is checked by Go.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {document,run,flush,move,goals,projects,requests} from './console_dom_fixture.mjs';
@@ -59,7 +58,6 @@ console.log('PASS panel heads: one project h2 on both tabs, no context row; Goal
  assert.match($('project-goal-g').textContent,/Summary shown/);
 }
 console.log('PASS Goal card summary/id fallback, issue wait and failed issue close');
-// A project panel opened from the list returns there through its own back, browser back and close.
 {
  const back=F.back;
  await move('/projects');
@@ -74,14 +72,12 @@ console.log('PASS Goal card summary/id fallback, issue wait and failed issue clo
  assert.equal($('page-detail').hidden,true);assert.equal(run('state.projectOpen'),false);
  assert.equal(run("location.pathname"),'/projects');
  assert.equal(document.activeElement,listRow('B'),'the returned list did not take the panel opener back');
- // Browser back from a panel opened again leaves the panel, not the list.
  listRow('B').click();await flush();assert.equal($('page-detail').hidden,false);
  assert.equal($('content-wrap').inert,true);
  await back(-1);await flush();
  assert.equal($('page-detail').hidden,true,'browser back did not leave the project panel');assert.equal(run('state.projectOpen'),false);
  assert.equal(run("location.pathname"),'/projects','browser back left the list');
  assert.equal(document.activeElement,listRow('B'),'browser back lost the panel opener');
- // The close button returns the same list item.
  listRow('A').click();await flush();assert.equal(run('state.projectDetail'),'A');
  document.querySelector('[data-page-close]').click();await flush();
  assert.equal($('page-detail').hidden,true);assert.equal(run("location.pathname"),'/projects');

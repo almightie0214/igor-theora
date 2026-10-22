@@ -8,7 +8,6 @@
   const node=root.querySelector(`[data-choice="${source}"]`);if(!node)return;
   paintChoice(choiceState,node);
  }
-// The open question is the first unanswered one until the person opens another.
  const nextOpen=(state,from)=>state.answers.findIndex((answer,i)=>i>=from&&!answer);
  function paintChoice(state,node) {
   const open=state.open;
@@ -32,27 +31,23 @@
      if(radio.dataset.choiceOption){
       endTyping();
       state.answers[i]={option_id:radio.dataset.choiceOption};
-      // Every answered question folds, the last one too; -1 shows none open.
       state.open=nextOpen(state,0);
       paintChoice(state,node);
       return;
      }
      startTyping(state,i);paintChoice(state,node);
-     // paintSend unlocks the composer, so focus only after that pass.
+     // The composer cannot take focus until paintSend unlocks it.
      $('design-text')?.focus();
     };
    }
   }
   const error=node.querySelector?.('[data-choice-error]');
   if(error)error.textContent=state.error;
-  // Folding the last answer closes every question, so the card itself names
-  // the send: picking an option never posts on its own.
   const send=node.querySelector?.('[data-choice-send]');
   if(send){send.disabled=!choiceDone(state)||state.typing||state.busy;send.textContent=state.busy?'답 확인 중…':state.retry?'같은 답 재확인':'선택 보내기';send.onclick=()=>answerChoice(state);}
   paintSend();
  }
  const choiceLabel=(state,i,id)=>state.questions[i].options.find(o=>o.id===id)?.label||'';
- // Direct input moves to the chat composer: its own draft is stashed, not saved.
  function startTyping(state,i) {
   if(!state.typing)state.stash=$('design-text')?.value||'';
   state.typing=true;state.open=i;
@@ -64,7 +59,6 @@
   if(!state?.typing)return;
   const stash=state.stash;
   state.typing=false;state.stash='';
-  // Another chat's composer must not receive this card's stashed draft.
   const input=chatID===state.chat&&currentEditor(editor)?$('design-text'):null;
   if(input){input.value=stash;resizeText();}
  }
@@ -93,7 +87,6 @@
   const turns=(data?.turns||[]).filter(t=>!t.answer&&!t.error),run=data?.chat.current_run;
   if(run)return turns.find(t=>t.run_id===run);
   const running=turns.find(t=>t.delivery==='running');if(running)return running;
-  // Without an executing run, retain Stop-before-start for a ready input.
   return turns.find(t=>t.delivery==='ready'||!t.delivery);
  };
  const hasDraft=()=>!!$('design-text')?.value.trim()||!!files.length;

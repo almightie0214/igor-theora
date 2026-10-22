@@ -30,8 +30,7 @@ type consoleProjects struct {
 
 var errConsoleProjectUnknown = errors.New("unknown project source")
 
-// consoleProjectSources uses only the server's startup path and existing
-// registry. Failed entries remain visible instead of aborting other reads.
+// A failed registry entry stays visible; it does not abort the other reads.
 func consoleProjectSources(project string) consoleProjects {
 	registry, err := projectRegistryRead()
 	result := consoleProjects{Sources: []consoleProjectSource{}}
@@ -47,8 +46,7 @@ func consoleProjectSources(project string) consoleProjects {
 			name = filepath.Base(entry.Path)
 		}
 		if index, found := seen[path]; found {
-			// The startup row keeps its place; a registered copy supplies its name
-			// and its busy reason.
+			// The startup row keeps its place; a registered copy supplies its name.
 			if name != "" {
 				result.Sources[index].Name = name
 			}
@@ -98,8 +96,7 @@ func consoleProjectPath(path string) (string, error) {
 	return canonical, nil
 }
 
-// resolve never interprets client input as a path. Empty IDs retain the startup
-// project for links created before project selection was available.
+// Client input is never a path. An empty id is the startup project so links that omit a project still open.
 func (p consoleProjects) resolve(id string) (consoleProjectSource, error) {
 	for _, source := range p.Sources {
 		if source.ID == id || id == "" && source.Current {
@@ -109,8 +106,7 @@ func (p consoleProjects) resolve(id string) (consoleProjectSource, error) {
 	return consoleProjectSource{}, fmt.Errorf("%w: %q", errConsoleProjectUnknown, id)
 }
 
-// open returns an owned read-only connection, including for the current source.
-// Execution and configuration continue to use the original console store.
+// Even the current source gets an owned read-only connection; execution and configuration keep the console store.
 func (p consoleProjects) open(id string) (*store.Store, error) {
 	source, err := p.resolve(id)
 	if err != nil {

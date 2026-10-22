@@ -9,7 +9,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// Completion is derived from Tasks; historical landed_commit is not consulted.
+// Completion comes from Tasks; landed_commit is not consulted.
 func rejectCompletedGoal(ctx context.Context, tx *sql.Tx, goal string) error {
 	var id string
 	err := tx.QueryRowContext(ctx, "SELECT id FROM goals WHERE id=?", goal).Scan(&id)

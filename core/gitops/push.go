@@ -7,9 +7,7 @@ import (
 	"strings"
 )
 
-// Upstream returns the configured remote for a branch with a resolvable upstream.
-// Remote names are read from Git rather than split from the tracking ref: a
-// remote name can itself contain slashes, and a local upstream uses remote ".".
+// Remote names can contain slashes, so splitting a tracking ref is ambiguous.
 func (r *Repo) Upstream(ctx context.Context, branch string) (string, bool, error) {
 	if strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "+") {
 		return "", false, errors.New("branch starts with an option or force marker")
@@ -37,9 +35,7 @@ func (r *Repo) Upstream(ctx context.Context, branch string) (string, bool, error
 	return remote, true, nil
 }
 
-// Remote reports the remote a branch is configured to track, whether or not its
-// tracking ref was fetched yet. An unborn branch has no ref to ask, so the
-// branch configuration is read directly.
+// An unborn branch has no ref to query; its remote exists only in configuration.
 func (r *Repo) Remote(ctx context.Context, branch string) (string, bool, error) {
 	if strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "+") {
 		return "", false, errors.New("branch starts with an option or force marker")
@@ -59,8 +55,6 @@ func (r *Repo) Remote(ctx context.Context, branch string) (string, bool, error) 
 	return remote, remote != "", nil
 }
 
-// TrackingHead reads refs/remotes/<remote>/<branch>. A remote that has no such
-// branch yet reports an empty head rather than a failure.
 func (r *Repo) TrackingHead(ctx context.Context, remote, branch string) (string, error) {
 	if remote == "" || strings.HasPrefix(remote, "-") || strings.ContainsAny(remote, " \t") {
 		return "", errors.New("remote name")
@@ -80,7 +74,6 @@ func (r *Repo) TrackingHead(ctx context.Context, remote, branch string) (string,
 	return id, commitID(id)
 }
 
-// PushCommit publishes an exact commit to a remote branch without a local ref.
 func (r *Repo) PushCommit(ctx context.Context, remote, commit, branch string) error {
 	if remote == "" {
 		return errors.New("remote is empty")

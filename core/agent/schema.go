@@ -25,7 +25,6 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 		return append([]codex.ToolSpec{tools[0], tools[2], tools[3]}, retroSchema())
 	}
 	if role == "designer" {
-		// One chat tool set: PC tools at absolute paths plus the design actions.
 		return append(pcSchemas(), designerSchemas(acceptsChoices...)...)
 	}
 	if role == "maestro" {
@@ -58,8 +57,6 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 	return tools
 }
 
-// toolArguments is one tool call's decoded arguments. The schema decides which
-// keys are present, so a shared struct holds every tool's fields.
 type toolArguments struct {
 	Edits   []toolEdit `json:"edits"`
 	Reason  string     `json:"reason"`
@@ -85,7 +82,6 @@ type toolArguments struct {
 	Outside bool       `json:"outside"`
 }
 
-// toolAvailable reports whether the role's schema offers this tool.
 func toolAvailable(role, name string) bool {
 	switch name {
 	case "read_file", "list_dir", "search":
@@ -122,7 +118,7 @@ func toolSchema(name, description, required string, properties map[string]any) c
 	data, err := json.Marshal(object(required, properties))
 	if err != nil {
 		panic(err)
-	} // Only static JSON-compatible schema values enter here.
+	} // Schemas are static JSON values; an encoding error is a programming error.
 	return codex.ToolSpec{Name: name, Description: description, Parameters: data}
 }
 
@@ -155,8 +151,6 @@ func editFileArguments(values map[string]json.RawMessage) error {
 	return nil
 }
 
-// editEntryArguments checks one edits item, which carries its own path or
-// leaves it to the top-level path shared by every item.
 func editEntryArguments(entry map[string]json.RawMessage, top string, topPath bool) error {
 	for key := range entry {
 		if key != "path" && key != "old" && key != "new" {
@@ -178,8 +172,6 @@ func editEntryArguments(entry map[string]json.RawMessage, top string, topPath bo
 	return nil
 }
 
-// editText reads one argument value as a string. A missing key and a null
-// value are both not strings.
 func editText(raw json.RawMessage) (string, bool) {
 	var value *string
 	if json.Unmarshal(raw, &value) != nil || value == nil {
@@ -212,8 +204,6 @@ func readFileArguments(values map[string]json.RawMessage, files []string) error 
 	return nil
 }
 
-// parseToolArguments decodes one call's arguments against its tool schema, so a
-// key the schema does not carry and a missing required key both fail here.
 func parseToolArguments(role string, call codex.Item) (toolArguments, error) {
 	var args toolArguments
 	var values map[string]json.RawMessage

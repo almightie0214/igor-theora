@@ -1,4 +1,3 @@
-// The dropped row order becomes the role's array order; the screen order is never the saved order (§18.9).
 function roleDropped(d,changed,discard) {
  if(changed) {
   const name=d.list.dataset.role, order=[...d.list.querySelectorAll('tr[data-role-row]')].map(row=>Number(row.dataset.roleRow)), base=roleArray(name);
@@ -9,7 +8,7 @@ function roleDropped(d,changed,discard) {
  if(state.rolesPaint){state.rolesPaint=false;for(const name of V.roleTableOrder)paintRole(name);}
  if(state.saveQueue.size){clearTimeout(state.saveTimer);state.saveTimer=setTimeout(()=>{state.saveTimer=null;flushSettings();},500);}
 }
-// The new row order is the account priority; the server rejects anything but a permutation of the provider's keys.
+// The server rejects anything but a permutation of the provider's keys.
 // Saves run one at a time and only the latest order per provider is sent, so a quick second move cannot be overtaken.
 const accountOrders=new Map();
 let accountOrderBusy=false;

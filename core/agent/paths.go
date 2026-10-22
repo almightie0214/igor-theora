@@ -11,8 +11,7 @@ type pathDenial string
 
 func (e pathDenial) Error() string { return string(e) }
 
-// checkedPath resolves aliases before access. Root operations additionally reject
-// escapes if a directory changes between this check and the actual operation.
+// Root operations also reject escapes if a directory changes after this check.
 func checkedPath(worktree, name string) (*os.Root, string, error) {
 	if err := pathSyntax(name); err != nil {
 		return nil, "", err
@@ -41,7 +40,6 @@ func checkedPath(worktree, name string) (*os.Root, string, error) {
 	return root, rel, err
 }
 
-// CheckLanePaths checks worktree path syntax without granting temporary paths.
 func CheckLanePaths(paths []string) error {
 	for _, path := range paths {
 		if isTempPath(path) {

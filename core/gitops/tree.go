@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// BaseTreeFiles lists paths from the committed tree, never the working tree.
 func (r *Repo) BaseTreeFiles(ctx context.Context, commit string) ([]string, error) {
 	if err := commitID(commit); err != nil {
 		return nil, err

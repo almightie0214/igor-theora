@@ -24,8 +24,7 @@ func TestChatDelete(t *testing.T) {
 	checkDesignChatDeleted(t, s, chat, other, otherTurn)
 }
 
-// chatRun links a run to the chat's turn, which is the unfinished turn a delete
-// must refuse because its outcome is still owed to the run.
+// An unfinished turn still owes its outcome to the run, so a delete must refuse it.
 func chatRun(t *testing.T, s *Store, turn int64, at time.Time) int64 {
 	run, err := s.StartRun(context.Background(), Run{GoalID: DesignGoal, TaskID: DesignTask, Stage: "design", StartedAt: at})
 	designError(t, err, nil)
@@ -63,7 +62,6 @@ func checkChatRows(t *testing.T, s *Store, chat int64, chats, turns, attachments
 
 func checkDesignChatDeleted(t *testing.T, s *Store, chat, other, otherTurn int64) {
 	ctx := context.Background()
-	// A turn whose run already published its answer no longer blocks the delete.
 	_, turns := readDesignChat(t, s, chat)
 	designError(t, s.FailDesignTurn(ctx, turns[0].ID, turns[0].RunID, "설계자가 답하지 못했습니다 (no_submit).", DesignTurnMeta{}), nil)
 	designError(t, s.DeleteDesignChat(ctx, chat), nil)

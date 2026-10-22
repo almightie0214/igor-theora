@@ -20,7 +20,6 @@ function quotas() {
  const summary=`<i class="dot ${q.connected?'on':''}"></i><span class="quota-text"><span class="quota-who">${V.esc(V.providerName(q.provider))} · ${V.esc(V.quotaName(q.name,q.key)||'계정 '+q.rank)}</span>${pct}${error?V.stale(q.observed_at,error):''}</span>`;
  const node=$('quota-menu').querySelector('summary');
  if(node.innerHTML!==summary)node.innerHTML=summary;
- // One refresh at the earliest known reset, panel open or not; no polling.
  const next=Math.min(...state.quotas.flatMap(row=>(row.windows||[]).map(w=>Date.parse(w.resets_at))).filter(t=>t>Date.now()));
  if(next!==state.quotaResetAt){clearTimeout(state.quotaResetTimer);state.quotaResetAt=next;state.quotaResetTimer=Number.isFinite(next)?setTimeout(refreshQuota,Math.min(next-Date.now()+1000,2**31-1)):null;}
  const pending=state.snapshot.engine.state!=='stopped'&&state.quotaPending, status=state.snapshot.engine.state==='stopped'?'엔진 정지':pending?'조회 중…':state.quotaError||state.quotaReadError;

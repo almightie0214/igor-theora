@@ -50,8 +50,7 @@ func checkOpenPragmas(t *testing.T) {
 	if s.db.Stats().MaxOpenConnections != 1 {
 		t.Fatal("connection limit is not one")
 	}
-	// Force replacement connections to verify the pragmas are not just applied
-	// to the first connection used for schema creation.
+	// Replacement connections must get the pragmas, not only the connection that applied the schema.
 	s.db.SetMaxIdleConns(0)
 	for name, want := range map[string]string{"journal_mode": "wal", "foreign_keys": "1", "busy_timeout": "5000"} {
 		var got any

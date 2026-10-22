@@ -7,7 +7,7 @@ async function checkLog() {
  let batch=[section(11,[event(1,'model_request',{model:'m',effort:'high',at:'2026-01-01T00:00:00Z'})],{gates:[section(12,[],{model:'server/only'})]})];
  let slowBody=null;
  const bodies=new Map([[3,{kind:'tool_call',text:'literal',diff:{path:'a<"',old:'old<script>\n',new:'new"\n'}}],[2,{kind:'model_response',text:'response body'}],[4,{kind:'tool_result',format:'text',text:'result body'}],[8,{kind:'tool_result',format:'text',text:'8: file contents'}],[23,{kind:'model_response',format:'markdown',text:'**x**'}]]);
- // Extend the API boundary by query, keeping all controller code unmodified.
+ // The wrapper only adds the query; controller code stays unmodified.
  const original=context.fetch;context.fetch=async(path,options)=>{
   const url=new URL(path,location);
   if(url.pathname==='/api/log/g/t'){
@@ -37,7 +37,6 @@ async function checkLog() {
  assert.equal(line.querySelector('[data-seq="4"]'),body);assert.equal(requests.slice(before).filter(p=>p.includes('&event=')).length,1);assert.equal(line.querySelector('.event-detail').children.length,1);assert.equal(line.querySelector('.event-detail').textContent,'result body');
  line.onkeydown({target:line,key:' ',preventDefault(){}});assert.equal(line.getAttribute('aria-expanded'),'false');line.onclick({target:line});await flush();assert.equal(line.getAttribute('aria-expanded'),'true');
  assert.equal(requests.slice(before).filter(p=>p.includes('&event=')).length,1,'reopened seq bodies must be reused');
- // Parent notes and waiting stay ahead of one nested section on duplicate reads.
  batch=[section(11,[event(5,'note'),event(6,'note',{design_stream:true}),event(7,'tool_call',{label:'read_file',more:true}),event(8,'tool_result',{result:'ok',tone:'ok'})],{gates:[section(12)]})];
  await run('loadLog()');await run('loadLog()');assert.equal($('log-run-11'),parent);assert.equal($('log-run-12'),nested);assert.equal(parent.querySelectorAll('.run-nested').length,1);
  assert.equal(run('state.after'),8);assert.equal(parent.querySelectorAll(':scope>.event').length,3);assert.equal(parent.querySelectorAll(':scope>.event')[2].querySelector('.event-result').textContent,'ok');
@@ -52,12 +51,10 @@ async function checkLog() {
  await run('loadLog()');assert.equal($('detail-log').children[0],parent);assert.equal(parent.classList.contains('run-open'),false);assert.equal(parent.querySelector('.event-waiting'),null);
  assert.match(parent.querySelector('.run-model').textContent,/new-model · high/);assert.match(parent.textContent,/전환m · new-model/);assert.equal(parent.querySelectorAll('.event-usage').length,2,'closed run must attach pending usage after events');
  await run('loadLog()');assert.match(parent.querySelector('.run-model').textContent,/new-model/);
- // A run-address entry overrides stored Task/raw tabs and expands the nested run.
  storage.set('detailTab','task');await move('/task/g/t?source=A&run=12');assert.equal(run('state.detailTab'),'log');assert.equal($('raw').getAttribute('aria-pressed'),'false');assert.equal($('log-run-12').scrollOptions.block,'center');assert.equal($('log-run-12').querySelector('.event').getAttribute('aria-expanded'),'true');await flush();assert.ok(requests.some(p=>p.endsWith('&event=13')));
  const focused=$('log-run-12');
  batch=[section(21,[event(20,'model_request',{at:'2026-01-01T00:00:00Z',model:'a'}),event(21,'model_response',{calls:2,model:'a',usage:'first'}),event(22,'model_request',{model:'b'}),event(23,'model_response',{calls:0,model:'b',usage:'second',message:'said'}),event(24,'model_request',{model:'b'}),event(25,'model_response',{calls:0,model:'b'})],{open:false})];
  await run('loadLog()');const pending=$('log-run-21');assert.match(pending.textContent,/\(호출 2개\)/);assert.match(pending.textContent,/said/);assert.match(pending.textContent,/\(빈 응답\)/);assert.equal(pending.querySelectorAll('.event-usage').length,3);assert.equal(pending.querySelector('.event-waiting'),null);
- // A flushed model row opens only its response, not either request.
  const first=pending.querySelector('.event');first.onclick({target:first});await flush();assert.ok(!requests.some(p=>p.endsWith('&event=20')));assert.ok(requests.some(p=>p.endsWith('&event=21')));assert.equal($('log-run-12'),focused);
  const modelLine=pending.querySelectorAll('.event').find(n=>n.querySelector('.event-text').textContent==='said');
  const delay={seq:23};slowBody=delay;const modelStart=requests.length;

@@ -1,4 +1,3 @@
-// ELK owns both placement and orthogonal routing. Cached values contain geometry only.
 const key = t => (t.project?t.project+'/':'')+t.goal+'/'+t.id;
 const address = (t,id) => (t.project?t.project+'/':'')+(id.includes('/')?id:t.goal+'/'+id);
 const order = (a,b) => a.seq-b.seq || key(a).localeCompare(key(b));
