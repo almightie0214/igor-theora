@@ -154,10 +154,16 @@ run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejec
 
 ### 4.5 동시성과 스케줄러
 
-- 동시에 진행하는 attempt 수는 `max_parallel_tasks`까지다 (§11). 같은 Task의 attempt를 동시에 둘 시작하지 않는다. implement·gate·review는 Task 간 병렬이고 merge만 전역 mutex로 직렬이다.
+- 새 attempt는 `max_parallel_tasks`를 넘겨 시작하지 않는다 (§11). 수를 낮춰 이미 넘친 점유는 종료하면서 줄어들며, 낮추는 것만으로 멈추지 않는다. 같은 Task의 attempt를 동시에 둘 시작하지 않는다. implement·gate·review는 Task 간 병렬이고 merge만 전역 mutex로 직렬이다.
 - touches는 경로 접두를 `/`로 정규화·소문자화해 양방향 접두 일치로 배제한다. `limits.shared_paths` 안의 선언은 배타 경로에서 뺀다. 선언이 전부 shared면 다른 Task를 막거나 막히지 않는다. 빈 touches가 저장된 Task는 혼자 실행한다. 새 Task의 touches는 필수다. 이 배제는 스케줄링이지 쓰기 금지가 아니며 선언 밖 변경은 리뷰 입력에 표시한다.
-- 점유는 running Task에서 `continued`에만 있고 `active`에는 없는 멈춘 attempt를 뺀 것이다. 새 후보와 허용된 이어 가기를 한 번의 `Startable`·슬롯 계산으로 고른다. 계약 1의 순서는 §4.10, 계약 0의 순서는 그 소절을 따른다. 선택된 paused나 process continued를 새 후보보다 무조건 앞세우지 않는다.
+- 점유는 running Task에서 `continued`에만 있고 `active`에는 없는 멈춘 attempt를 뺀 것이다. active 없는 continued는 후보이지 점유가 아니다. 새 후보와 허용된 이어 가기의 시작·보류·멈춤은 정렬된 후보를 한 번 탐색해 함께 정한다. 계약 1의 순서는 §4.10, 계약 0의 순서는 그 소절을 따른다. 선택된 paused나 process continued를 새 후보보다 무조건 앞세우지 않는다.
 - 비교 Task(`Compare != ""`, `Isolated`)는 touches 배제를 양방향으로 건너뛰되 같은 Task 중복은 금지한다. 같은 `Pair`의 ready arm은 남은 슬롯이 그 수 이상일 때 같은 Tick에 모두 dispatch한다. 부족하면 그 그룹을 건너뛰고 뒤 후보를 본다. ready arm 하나라도 실행 범위·선택에서 빠지면 그룹 전부 보류한다. running·done·blocked인 arm은 그 수에 세지 않아 다음 attempt가 홀로 시작할 수 있다. 비교 선택을 읽는 동안 generation이 바뀌면 그룹을 보류하며, 그룹 승인 뒤 arm 사이의 종료는 그 그룹을 일부만 시작시키지 않는다.
+
+순위 있는 후보가 자리나 touches 때문에 들어가지 못할 때만 자리 양보를 판단한다. 멈출 수 있는 점유는 그 후보보다 순위가 낮은(순위 없음 포함) 일반 Task의 열린 implement이며, 같은 순위·높은 순위, gate·review·merge, 비교 Task·슬롯 밖 Goal review는 대상이 아니다. 이미 멈추는 중인 점유를 뺀 뒤 후보와 touches가 겹치는 점유 전부를 골라야 하고 하나라도 멈출 수 없으면 그 후보의 양보를 건너뛴다. 그래도 병렬 수 안 자리가 부족하면 멈출 수 있는 나머지에서 ① 후보에게 순위를 준 우선 Goal 묶음의 touches와 겹침 → ② 낮은 순위 → ③ 늦은 launch 시각 순으로 더 고른다. 묶음은 그 Goal의 미완료 Task와 전이 선행 전체이며 다른 우선 Goal과 공유하여 더 높은 실행 순위를 받은 선행도 포함한다. launch 시각은 job을 띄울 때 주입된 Clock으로 기록한다. 필요한 점유를 모두 멈추면 후보가 들어갈 수 있을 때만 멈춤을 고른다.
+
+양보받는 후보는 점유가 풀릴 때까지 보류하며 이후 후보에 대해 자리 하나와 자기 touches를 잡는다. 이미 멈추는 중인 점유는 풀릴 자리로 세어 같은 후보 때문에 더 멈추지 않고, 보류는 저장하지 않고 판단마다 다시 계산한다. 이는 먼저 풀린 Task나 낮은 후보가 우선 후보의 자리를 다시 차지하지 않게 한다. 시작 목록은 `Startable`처럼 touches만으로 고르되 보류 후보를 점유로 더하며, 슬롯으로 자르지 않는다. 점유 수 O, 그중 멈추는 중(이번에 고른 것 포함) S, 보류 수 H일 때 시작 자리 수는 `min(max_parallel_tasks − O, max_parallel_tasks − (O − S) − H)`다. 앞의 값은 지금의 상한, 뒤의 값은 멈춤 뒤 보류 후보의 예약을 지킨다. 보류 후보가 쓸 자리는 멈추는 점유가 내줄 자리이므로 지금 빈 자리에서 두 번 빼지 않는다. 이 시작 목록과 자리 수를 `startCandidates`에 넘겨 비교 쌍의 그룹·슬롯 규칙은 한 곳에서 적용한다. 순위 있는 후보가 없으면 시작 목록은 `Startable`과 같고 보류는 없다.
+
+멈출 수 있는 열린 implement 판정부터 순수 판단 함수 호출·종료 표시·cancel까지는 `stageMu` 아래에서 한다. 종료 표시 직전에 실행 generation이 `readExecution` 때와 같은지, 보류 후보 모두가 시작 직전과 공유하는 선택·현재 상태 재검사를 통과하는지 확인한다. 현재 상태는 ready·paused 또는 process continued인 running이어야 한다. 하나라도 어긋나면 이번 판단에서는 아무것도 멈추지 않고 다음 판단에서 다시 계산한다. 이 재검사는 generation이 변하지 않는 Goal 닫기 같은 상태 변화도 잡으며, stage 잠금은 판정과 종료 표시 사이에 gate가 열리지 않게 한다. 통과하면 고른 job만 종료 표시·cancel하고 실행 선택은 유지한다. INFO `priority pause`에 멈춘 Task와 양보받은 Task를 남긴다.
 
 엔진은 시작 시 한 번, 이후에는 wake를 받아 Tick한다. 주기 tick 타이머는 없다. wake 전달·자기 시각 예약·프로세스 종료·재빌드와 교체의 소유권은 §15를 참고한다. Tick의 순서는 다음과 같다 (`core/engine/scheduler.go`).
 
@@ -320,11 +326,13 @@ pass는 구현 attempt·worktree·merge 없이 현재 main head를 merged_commit
 - 성공 요청은 generation을 한 번 올려 대상 Task에도 기록한다. stale·동일 generation 재전송·동시 패자는 `ErrExecutionGeneration`과 현재 generation을 받고 아무것도 바꾸지 않는다. 최신 generation으로 자동 재시도하지 않는다. generation·최초 순서가 int64 한계면 `ErrExecutionSequenceFull`로 변경 없이 거부한다.
 - 최초 start로 선택된 Goal에만 최초 요청 순서를 한 번 부여한다. 동시에 새로 선택한 여러 Goal은 Goal seq 순이다. 중복 시작·종료·재시작이나 같은 Goal의 나중 Task는 기존 순서를 유지한다.
 - 일반 후보는 Goal 우선순위가 있는 것부터 작은 순위 순으로, 같은 순위나 순위가 없으면 뒤쪽 사슬 길이가 큰 것 → Goal 최초 요청 순서 → Task seq 순으로 고른다. 사슬 길이는 끝나지 않은 후행으로 이어지는 가장 긴 경로의 Task 수이며 자기 자신은 세지 않고 다른 Goal의 후행도 포함한다. 끝나지 않은 Task는 done도 아니고 `closed: ` 사유의 blocked도 아닌 Task다. 목록이 비면 전체 작업을 빨리 끝내기 위해 긴 사슬을 먼저 푼다. 소요 시간은 추정하지 않는다. 비교 후보는 일반 후보 뒤에 둔다.
-- 프로젝트별 Goal 우선순위 목록은 그 Goal의 끝나지 않은 Task와 끝나지 않은 전이 선행 전체에 순위를 준다. 공유 선행은 각 Goal 묶음에 모두 들며 실행 순위는 가장 높은 것을 받는다. 사용자가 고른 Goal을 먼저 끝내려면 다른 Goal의 선행도 먼저 풀어야 하기 때문이다. 순위는 실행 선택과 별개라 미선택 Task를 시작하지 않는다. 순서나 큐를 따로 저장하지 않고 자리 판단마다 현재 그래프·선택·목록에서 다시 계산하여 등록·추가·목록 변경을 반영한다. 선행 대기 중인 앞 Goal 때문에 독립적인 뒤 Goal까지 막거나 active를 선점하지 않는다.
+- 프로젝트별 Goal 우선순위 목록은 그 Goal의 끝나지 않은 Task와 끝나지 않은 전이 선행 전체에 순위를 준다. 공유 선행은 각 Goal 묶음에 모두 들며 실행 순위는 가장 높은 것을 받는다. 사용자가 고른 Goal을 먼저 끝내려면 다른 Goal의 선행도 먼저 풀어야 하기 때문이다. 순위는 실행 선택과 별개라 미선택 Task를 시작하지 않는다. 순서나 큐를 따로 저장하지 않고 자리 판단마다 현재 그래프·선택·목록에서 다시 계산하여 등록·추가·목록 변경을 반영한다. 선행 대기 중인 앞 Goal 때문에 독립적인 뒤 Goal까지 막지 않으며, active의 자리 양보는 §4.5의 순위 있는 실행 후보 조건으로만 판단한다.
 - `SetGoalPriority`는 선택 쓰기와 같은 writer transaction에서 계약·expected generation을 확인한다. 알려진 일반 미완료 Goal만 중복 없이 받아 전체 순위를 비운 뒤 목록 순서를 저장하고 generation을 한 번 올린다. 실패는 전부 rollback한다. Goal이 done·closed가 되는 Task 전이는 같은 transaction에서 양의 순위를 지우고 generation을 한 번 올린다. 순위를 바꾸는 모든 쓰기가 generation을 올리므로 엔진이 판단 중 목록 변경을 알아챌 수 있고, 닫은 Goal을 다시 열어도 옛 순위는 돌아오지 않는다.
 - 선택 쓰기는 status·attempt·blocked reason·기록을 바꾸거나 job을 만들지 않는다. `ExecutionCandidates`는 선택된 pending·ready·paused에 의존 완료 조건을 적용하는 순수 함수이며 blocked를 우회하지 않는다. paused는 실제 dispatch 때만 `ExecutionStarted`로 기존 attempt를 잇는다.
 
 사용자 종료는 선택 해제를 먼저 저장한 뒤 해당 job만 취소한다. worker 종료·그 run 임시 자료 정리를 확인할 때까지 running의 슬롯·touches를 유지한다. worktree·브랜치·대화·attempt·출력·사용량은 남기고 paused를 기록한다. 종료 도중 start는 최신 선택·generation만 기록하며 기존 job이 끝나기 전에 새 job을 띄우지 않는다. 늦은 lifecycle·run 결과는 선택·generation을 쓰지 않는다. 확정 게시가 있으면 done이며 게시 여부가 불명확하면 새 게시 없는 확인 경로로 판정하기 전까지 running과 자료를 유지한다. 중단·정리·기록 실패를 paused 성공으로 숨기지 않는다. 같은 프로세스의 paused 재시작은 §4.7을 재사용하며 전체 reset·integration 재생성·전체 임시 자료 삭제를 하지 않는다.
+
+우선 후보를 위한 자리 양보도 사용자 종료와 같은 종료·정리·paused 경로를 쓰되 실행 선택은 유지한다. worktree·브랜치·대화·attempt를 남기므로 자리가 나면 선택된 paused Task는 같은 attempt로 다시 시작한다. 구현 단계는 이 자료로 이어 갈 수 있어 잃는 것이 provider 캐시뿐인 반면, gate·review·merge는 다시 실행하는 비용이 크거나 게시 중단이 안전하지 않으므로 양보 대상으로 삼지 않는다. 시작·보류·멈춤은 §4.5의 한 판단으로 정하며 새 Goal 등록이나 병렬 수 감소만으로는 멈추지 않는다.
 
 attempt 0 Goal review도 소유 Task의 선택을 수집 시 확인해 Task·Goal·프로젝트 종료에 포함한다. 취소된 리뷰는 snapshot 정리 뒤 소유한 열린 run을 확인하면서 paused 전이와 interrupted 종료를 한 transaction에 기록한다. 실패하면 슬롯과 열린 run을 유지한다. 저장된 PASS는 선택 해제·수집 경합·재기동에도 done으로 마치고, findings는 선택됐을 때 기존 수정 경로로 간다. paused attempt 0 재시작은 선택·의존·중복 run을 transaction에서 재검사해 ready와 새 Goal review run을 함께 만들며 일반 implement attempt·worktree를 만들지 않는다.
 
