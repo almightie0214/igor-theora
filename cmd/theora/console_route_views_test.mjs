@@ -13,7 +13,6 @@ async function checkViews() {
    assert.equal($('project-filter').value,scope);assert.equal($('search').value,q);
    assert.equal(run('state.snapshot.engine.state'),'stopped');assert.equal(run('state.snapshot.project.name'),'Alpha');assert.equal(run('state.snapshot.counts.ready'),1);assert.match($('run-mode').textContent,/Alpha/);assert.match($('quota-card').title,/Alpha/);
    for(const status of ['pending','blocked'])assert.equal(document.querySelector(`[data-count="${status}"] strong`).textContent,String(expected.filter(k=>V.taskStatus(rows.find(t=>V.taskKey(t)===k))===status).length));
-   // A board spanning every project names each row's project; one project's board does not repeat it.
    for(const key of expected){
     const name=projects.find(p=>p.id===key.split('/')[0]).name, row=document.querySelector('#content tr[data-task="'+key+'"], #board-graph [data-task="'+key+'"]');
     if(view==='status')assert.equal(row.textContent.includes(name),!scope,`${view} scope=${scope} row ${key} project name`);

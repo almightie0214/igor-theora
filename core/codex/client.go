@@ -84,8 +84,7 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 	return c.complete(ctx, req, body, refreshed)
 }
 
-// complete accumulates the quota headers of every 2xx and 429 in this call;
-// the final result, success or error, carries the accumulated value.
+// Accumulates quota headers of every 2xx and 429; the final result, success or error, carries that value.
 func (c *Client) complete(ctx context.Context, req Request, body []byte, refreshed bool) (Response, error) {
 	var known []string
 	var seen *Quota
@@ -142,9 +141,6 @@ func closeResponse(resp *http.Response) {
 	}
 }
 
-// finishSend ends a 429 caused by usage, then applies the existing backoff.
-// A 429 that reaches the retry limit is unavailable like 408, 5xx, and
-// connection failures.
 func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Response, sendErr error, known []string, retries int, q *Quota) (bool, Response, error) {
 	stop := c.quotaLimit(ctx, resp, sendErr, known, q)
 	if ctx.Err() != nil {
@@ -167,8 +163,7 @@ func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Respons
 		if errors.Is(err, ErrStreamBroken) {
 			return c.retryBroken(ctx, req, retries, err)
 		}
-		// An overloaded failed stream shares the 408/5xx loop. Status, items,
-		// and usage are discarded so a later observer cannot treat them as auth.
+		// Status, items, and usage are discarded so a later observer cannot treat them as auth.
 		if code, message, ok := overloadedFailed(result, err); ok {
 			return c.retryOverloaded(ctx, req, resp, known, retries, code, message)
 		}
@@ -192,8 +187,6 @@ func retryStatus(status int) bool {
 	return status == 408 || status == 429 || status >= 500
 }
 
-// overloadedFailed is an SSE response.failed that is a server outage.
-// The caller retries it like a 5xx and does not keep the failed response.
 func overloadedFailed(result Response, err error) (string, string, bool) {
 	if err != nil || result.Status != "failed" {
 		return "", "", false

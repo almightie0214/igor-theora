@@ -119,7 +119,9 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 				if err := json.Unmarshal(payload, &resp); err != nil {
 					return err
 				}
-				a.priorTarget = resp.Target()
+				if !resp.Refresh {
+					a.priorTarget = resp.Target()
+				}
 			}
 			writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			defer cancel()

@@ -83,9 +83,6 @@ func checkJudgeNoulBatches(t *testing.T) {
 	checkJudgeErrors(t, j, key, qs)
 }
 
-// checkJudgeImageRequest: images travel in the top-level assets map with an
-// image type, the given format and standard base64 data, plus the danger-zone
-// header, and an object state is marshalled as given (§12.9).
 func checkJudgeImageRequest(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("TypeSafe-Danger-Zone-Images"); got != "true" {
@@ -99,8 +96,7 @@ func checkJudgeImageRequest(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 		}
-		// The wire names are written out here: a renamed production tag must
-		// break this test rather than move both sides (§12.9).
+		// Wire names are written out so a renamed production tag breaks this test instead of moving both sides (§12.9).
 		want := map[string]map[string]string{
 			"shot": {"type": "image", "format": "png", "data_base64": base64.StdEncoding.EncodeToString([]byte("png data"))},
 			"logo": {"type": "image", "format": "jpeg", "data_base64": base64.StdEncoding.EncodeToString([]byte{0xff, 0xd8})},
@@ -140,8 +136,6 @@ func checkJudgeImageRequest(t *testing.T) {
 	}
 }
 
-// checkJudgeWithoutImages: a request without images carries neither the assets
-// map nor the danger-zone header (§12.9).
 func checkJudgeWithoutImages(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("TypeSafe-Danger-Zone-Images"); got != "" {
@@ -166,8 +160,6 @@ func checkJudgeWithoutImages(t *testing.T) {
 	}
 }
 
-// checkJudgeImageValidation: an image with a blank format or data is rejected
-// before any request is sent, naming the ref (§12.9).
 func checkJudgeImageValidation(t *testing.T) {
 	sent := make(chan struct{}, 4)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -207,7 +199,7 @@ func testNoulsCancel(t *testing.T) {
 		first[i] = takeBatch(t, ctx, arrivals)
 	}
 	first[0].release <- 200
-	fifth := takeBatch(t, ctx, arrivals) // The successful batch was accounted for.
+	fifth := takeBatch(t, ctx, arrivals) // Account the successful batch before the failure.
 	first[1].release <- 422
 	r := takeBatchResult(t, ctx, done)
 	var status *JudgeStatusError
@@ -335,7 +327,6 @@ func testNoulsBounded(t *testing.T) {
 	for i := range first {
 		first[i] = takeBatch(t, ctx, arrivals)
 	}
-	// Release in reverse arrival order, with the fifth preceding the first three.
 	writeBatch(t, ctx, first[3])
 	fifth := takeBatch(t, ctx, arrivals)
 	writeBatch(t, ctx, fifth)

@@ -35,8 +35,7 @@ func startParentUI(ctx context.Context, project string, opts parentOptions) {
 }
 
 func parentUIAlive(ctx context.Context, ui *parentUIOptions) bool {
-	// The console port is shared across projects. A responding console is
-	// enough even when this project's ui.pid belongs to no running process.
+	// The console port is shared: a responding console is enough even when this project's ui.pid is dead.
 	resp, err := parentUIResponse(ctx, ui)
 	if err != nil {
 		return false
@@ -56,8 +55,7 @@ func parentUIResponse(ctx context.Context, ui *parentUIOptions) (*http.Response,
 	return client.Do(req)
 }
 
-// A shared preparation console can outlive its parent. Do not activate beneath
-// it: that process cannot participate in the new control lock or reject halt.
+// A shared preparation console can outlive its parent; do not activate beneath a process that cannot take the new lock or reject halt.
 func checkParentUIExecution(ctx context.Context, project string, opts parentOptions) error {
 	ui := parentUISettings(project, opts)
 	address, err := url.Parse(ui.address)
@@ -70,9 +68,7 @@ func checkParentUIExecution(ctx context.Context, project string, opts parentOpti
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// A successful bind establishes absence without platform-specific socket
-	// error codes. Failure is not absence: even an unresponsive listener must
-	// pass the capability check before the database can change.
+	// A successful bind is absence without platform socket codes; failure is not absence, so an unresponsive listener must still pass the capability check.
 	if listener, err := net.Listen("tcp", address.Host); err == nil {
 		return listener.Close()
 	}

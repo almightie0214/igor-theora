@@ -41,7 +41,7 @@ func (c *Client) streamObserver(req Request) StreamObserver {
 	}
 }
 
-// sendAttempt starts even rejected HTTP attempts; token refresh is not a stream.
+// A rejected HTTP attempt still starts; token refresh is not a stream.
 func (c *Client) sendAttempt(ctx context.Context, req Request, body []byte) (*http.Response, authValues, error) {
 	if ctx.Err() != nil {
 		return nil, authValues{}, ctx.Err()

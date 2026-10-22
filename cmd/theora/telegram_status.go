@@ -76,9 +76,7 @@ func telegramQuotaStatus(ctx context.Context, s *store.Store, now time.Time) (te
 	return section, nil
 }
 
-// Reserve the summary lines before trimming lists, so a long Running list
-// cannot hide the engine, inbox count or final release result. Count items,
-// not section headings, in the omission suffix.
+// Reserve summary lines before trimming, so a long Running list cannot hide the engine, inbox, or release result. Count items, not headings.
 func telegramStatusSections(sections []telegramSection) string {
 	size := 0
 	for i := range sections {

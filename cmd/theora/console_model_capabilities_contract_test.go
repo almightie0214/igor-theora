@@ -112,9 +112,7 @@ func checkWindowMeasure(t *testing.T, c *consoleControl, h http.Handler) {
 	checkMeasureCancelled(t, h, fake)
 }
 
-// A measurement is a console read, so it never refreshes an OAuth token: the
-// engine owns refresh (§1.2·§8.1·§18.9). An expired account therefore fails
-// without contacting the token endpoint or rewriting the credential file.
+// A measurement is a console read, so it never refreshes a token (§1.2·§8.1·§18.9).
 func checkMeasureNoRefresh(t *testing.T, c *consoleControl, h http.Handler) {
 	exchanges := 0
 	tokens := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -149,8 +147,6 @@ func checkMeasureNoRefresh(t *testing.T, c *consoleControl, h http.Handler) {
 	}
 }
 
-// checkMeasureParts covers the requested items: both together, the window
-// alone, and a window that fails while the strengths succeed.
 func checkMeasureParts(t *testing.T, h http.Handler, fake *measureFake) {
 	r := consolePost(h, "/settings/models/measure", `{"provider":"hive","model":"deepseek-ai/deepseek-v4.1-flash-1017","window":true,"efforts":true}`)
 	if r.Code != 200 || !strings.Contains(r.Body.String(), `"context_tokens":4096`) ||
@@ -158,12 +154,10 @@ func checkMeasureParts(t *testing.T, h http.Handler, fake *measureFake) {
 		!strings.Contains(r.Body.String(), `"window_error":""`) {
 		t.Fatal(r.Code, r.Body)
 	}
-	// Measuring only the window leaves the strengths alone.
 	r = consolePost(h, "/settings/models/measure", `{"provider":"hive","model":"m","window":true}`)
 	if r.Code != 200 || strings.Contains(r.Body.String(), "reasoning_efforts") || !strings.Contains(r.Body.String(), `"context_tokens":4096`) {
 		t.Fatal("window only", r.Code, r.Body)
 	}
-	// A failed window still returns the strengths and its own error.
 	fake.setWindowStatus(500)
 	defer fake.setWindowStatus(0)
 	r = consolePost(h, "/settings/models/measure", `{"provider":"hive","model":"glm","window":true,"efforts":true}`)
@@ -174,11 +168,7 @@ func checkMeasureParts(t *testing.T, h http.Handler, fake *measureFake) {
 	}
 }
 
-// Two measurements at once do not overlap. Every step is a signal on the
-// measurement boundary: the fake holds the first request, the server reports
-// when the second request is actually waiting for the slot, and only then is
-// the first released. Removing the slot makes the second request reach the
-// provider instead of waiting, which fails here immediately.
+// The slot wait is a signal: if the second request reaches the provider, the slot is gone.
 func checkMeasureSerial(t *testing.T, c *consoleControl, h http.Handler, fake *measureFake) {
 	for len(fake.arrived) > 0 {
 		<-fake.arrived
@@ -197,7 +187,6 @@ func checkMeasureSerial(t *testing.T, c *consoleControl, h http.Handler, fake *m
 	second := runMeasure(h, contractContext(t), `{"provider":"hive","model":"m","window":true}`)
 	select {
 	case <-queued:
-		// The second request found the slot taken and is waiting for it.
 	case <-fake.arrived:
 		t.Fatal("the second measurement reached the provider while the first ran")
 	case <-contractContext(t).Done():
@@ -215,7 +204,6 @@ func checkMeasureSerial(t *testing.T, c *consoleControl, h http.Handler, fake *m
 	}
 }
 
-// runMeasure posts one measurement on its own goroutine and returns its code.
 func runMeasure(h http.Handler, ctx context.Context, body string) <-chan int {
 	done := make(chan int, 1)
 	go func() {
@@ -228,8 +216,6 @@ func runMeasure(h http.Handler, ctx context.Context, body string) <-chan int {
 	return done
 }
 
-// A provider without an account or a request naming no part to measure is
-// refused before any provider request.
 func checkMeasureRefusal(t *testing.T, c *consoleControl, h http.Handler, fake *measureFake) {
 	hits, _ := fake.counts()
 	if r := consolePost(h, "/settings/models/measure", `{"provider":"coral","model":"deepseek","window":true}`); r.Code != 400 {
@@ -247,9 +233,6 @@ func checkMeasureRefusal(t *testing.T, c *consoleControl, h http.Handler, fake *
 	}
 }
 
-// A cancelled request stops its measurement instead of waiting for an answer:
-// the handler returns before the held provider request is released, with no
-// window and the failure in window_error.
 func checkMeasureCancelled(t *testing.T, h http.Handler, fake *measureFake) {
 	for len(fake.arrived) > 0 {
 		<-fake.arrived
@@ -280,9 +263,6 @@ func checkMeasureCancelled(t *testing.T, h http.Handler, fake *measureFake) {
 	}
 }
 
-// measureFake answers like Hive and records the request count and the largest
-// overlap of its measurement requests. A non-nil hold keeps a request open
-// until the test closes it.
 type measureFake struct {
 	mu         sync.Mutex
 	status     int
@@ -293,8 +273,6 @@ type measureFake struct {
 	server     *httptest.Server
 }
 
-// newMeasureFake serves a window of 4096 accepted output tokens and the
-// strengths low, medium and high.
 func newMeasureFake(t *testing.T) *measureFake {
 	f := &measureFake{arrived: make(chan struct{}, 16)}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -347,7 +325,6 @@ func newMeasureFake(t *testing.T) *measureFake {
 	return f
 }
 
-// setWindowStatus makes every window probe above one token answer status.
 func (f *measureFake) setWindowStatus(status int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

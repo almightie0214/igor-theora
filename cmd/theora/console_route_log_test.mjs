@@ -7,7 +7,7 @@ async function checkLog() {
  let batch=[section(11,[event(1,'model_request',{model:'m',effort:'high',at:'2026-01-01T00:00:00Z'})],{gates:[section(12,[],{model:'server/only'})]})];
  let slowBody=null;
  const bodies=new Map([[3,{kind:'tool_call',text:'literal',diff:{path:'a<"',old:'old<script>\n',new:'new"\n'}}],[2,{kind:'model_response',text:'response body'}],[4,{kind:'tool_result',format:'text',text:'result body'}],[8,{kind:'tool_result',format:'text',text:'8: file contents'}],[23,{kind:'model_response',format:'markdown',text:'**x**'}]]);
- // Extend the API boundary by query, keeping all controller code unmodified.
+ // The wrapper only adds the query; controller code stays unmodified.
  const original=context.fetch;context.fetch=async(path,options)=>{
   const url=new URL(path,location);
   if(url.pathname==='/api/log/g/t'){
@@ -37,7 +37,6 @@ async function checkLog() {
  assert.equal(line.querySelector('[data-seq="4"]'),body);assert.equal(requests.slice(before).filter(p=>p.includes('&event=')).length,1);assert.equal(line.querySelector('.event-detail').children.length,1);assert.equal(line.querySelector('.event-detail').textContent,'result body');
  line.onkeydown({target:line,key:' ',preventDefault(){}});assert.equal(line.getAttribute('aria-expanded'),'false');line.onclick({target:line});await flush();assert.equal(line.getAttribute('aria-expanded'),'true');
  assert.equal(requests.slice(before).filter(p=>p.includes('&event=')).length,1,'reopened seq bodies must be reused');
- // Parent notes and waiting stay ahead of one nested section on duplicate reads.
  batch=[section(11,[event(5,'note'),event(6,'note',{design_stream:true}),event(7,'tool_call',{label:'read_file',more:true}),event(8,'tool_result',{result:'ok',tone:'ok'})],{gates:[section(12)]})];
  await run('loadLog()');await run('loadLog()');assert.equal($('log-run-11'),parent);assert.equal($('log-run-12'),nested);assert.equal(parent.querySelectorAll('.run-nested').length,1);
  assert.equal(run('state.after'),8);assert.equal(parent.querySelectorAll(':scope>.event').length,3);assert.equal(parent.querySelectorAll(':scope>.event')[2].querySelector('.event-result').textContent,'ok');
@@ -52,12 +51,10 @@ async function checkLog() {
  await run('loadLog()');assert.equal($('detail-log').children[0],parent);assert.equal(parent.classList.contains('run-open'),false);assert.equal(parent.querySelector('.event-waiting'),null);
  assert.match(parent.querySelector('.run-model').textContent,/new-model · high/);assert.match(parent.textContent,/전환m · new-model/);assert.equal(parent.querySelectorAll('.event-usage').length,2,'closed run must attach pending usage after events');
  await run('loadLog()');assert.match(parent.querySelector('.run-model').textContent,/new-model/);
- // A run-address entry overrides stored Task/raw tabs and expands the nested run.
  storage.set('detailTab','task');await move('/task/g/t?source=A&run=12');assert.equal(run('state.detailTab'),'log');assert.equal($('raw').getAttribute('aria-pressed'),'false');assert.equal($('log-run-12').scrollOptions.block,'center');assert.equal($('log-run-12').querySelector('.event').getAttribute('aria-expanded'),'true');await flush();assert.ok(requests.some(p=>p.endsWith('&event=13')));
  const focused=$('log-run-12');
  batch=[section(21,[event(20,'model_request',{at:'2026-01-01T00:00:00Z',model:'a'}),event(21,'model_response',{calls:2,model:'a',usage:'first'}),event(22,'model_request',{model:'b'}),event(23,'model_response',{calls:0,model:'b',usage:'second',message:'said'}),event(24,'model_request',{model:'b'}),event(25,'model_response',{calls:0,model:'b'})],{open:false})];
  await run('loadLog()');const pending=$('log-run-21');assert.match(pending.textContent,/\(호출 2개\)/);assert.match(pending.textContent,/said/);assert.match(pending.textContent,/\(빈 응답\)/);assert.equal(pending.querySelectorAll('.event-usage').length,3);assert.equal(pending.querySelector('.event-waiting'),null);
- // A flushed model row opens only its response, not either request.
  const first=pending.querySelector('.event');first.onclick({target:first});await flush();assert.ok(!requests.some(p=>p.endsWith('&event=20')));assert.ok(requests.some(p=>p.endsWith('&event=21')));assert.equal($('log-run-12'),focused);
  const modelLine=pending.querySelectorAll('.event').find(n=>n.querySelector('.event-text').textContent==='said');
  const delay={seq:23};slowBody=delay;const modelStart=requests.length;
@@ -81,6 +78,19 @@ async function checkLog() {
  assert.equal(outputLine.querySelector('.event-detail').children.length,1);assert.equal(outputLine.querySelector('pre').textContent,'arrived output');
  assert.equal(writeLine.querySelector('pre'),writeBody,'successful writes keep the call body');
  assert.deepEqual(requests.slice(arrival).filter(p=>p.includes('&event=')).map(p=>new URL(p,location).searchParams.get('event')),['42']);
+ // Refresh pairs neither consume pending model usage nor replace a main request's timing or waiting row.
+ batch=[section(51,[event(50,'model_request',{at:'2026-01-01T00:00:00Z',model:'a',effort:'high'}),event(51,'model_response',{calls:1,model:'a',usage:'main'})])];
+ await run('loadLog()');const refreshed=$('log-run-51'),waiting=refreshed.querySelector('.event-waiting');
+ batch=[section(51,[event(52,'model_request',{refresh:true,at:'2026-01-01T00:04:30Z',model:'other',effort:'low'})])];
+ await run('loadLog()');assert.equal(refreshed.querySelector('.event-waiting'),waiting);assert.equal(refreshed.querySelectorAll('.event').length,0);
+ batch=[section(51,[event(53,'model_response',{refresh:true,at:'2026-01-01T00:04:32Z',model:'other',calls:0,usage:'refresh tokens',message:'discarded'}),event(54,'tool_call',{label:'run',call:'refresh-tool'})])];
+ await run('loadLog()');const refreshRows=refreshed.querySelectorAll('.event');assert.equal(refreshRows.length,2);
+ assert.equal(refreshRows[0].querySelector('.kind-chip').textContent,'캐시 갱신');assert.equal(refreshRows[0].querySelector('.event-text').textContent,'');
+ assert.equal(refreshRows[0].querySelector('.event-usage').textContent,'refresh tokens · 2초');assert.equal(refreshRows[1].querySelector('.event-usage').textContent,'main · 2초');
+ batch=[section(51,[event(55,'model_request',{at:'2026-01-01T00:05:00Z',model:'a'}),event(56,'model_request',{refresh:true,at:'2026-01-01T00:05:01Z'}),event(57,'model_response',{refresh:true,at:'2026-01-01T00:05:02Z',model:'other',calls:0,usage:'second refresh'}),event(58,'model_response',{at:'2026-01-01T00:05:04Z',model:'a',calls:0,message:'continued',usage:'continued tokens'})],{open:false})];
+ await run('loadLog()');assert.equal(refreshed.querySelectorAll('.event').length,4);assert.equal(refreshed.querySelectorAll('.kind-chip').filter(n=>n.textContent==='캐시 갱신').length,2);
+ assert.ok(!refreshed.textContent.includes('(빈 응답)'));assert.ok(!refreshed.textContent.includes('전환'));assert.ok(!refreshed.textContent.includes('discarded'));
+ assert.equal(refreshed.querySelectorAll('.event-usage').at(-1).textContent,'continued tokens · 4초');
  context.fetch=original;
  for(const [kind,label,tone,shown] of [['stage_start','', 'start'],['model_response','','model'],['note','','note'],['needs_input','','error'],...['read_file','list_dir','search'].map(x=>['tool_call',x,'read']),...['edit_file','write_file','delete_file'].map(x=>['tool_call',x,'write']),['tool_call','run','run'],['tool_call','submit','submit'],['tool_call','ask_user','submit'],['tool_call','read_output','read','출력'],['tool_call','diff','read','비교'],['tool_call','skill','read','스킬'],['tool_call','submit_review','submit','판정']]) {
   const root=new Element();root.innerHTML=V.eventChip({kind,label});assert.ok(root.querySelector('.kind-'+tone),kind+label);if(shown)assert.equal(root.querySelector('.kind-chip').textContent,shown);
