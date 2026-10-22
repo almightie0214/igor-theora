@@ -11,7 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// Read public metadata without constructing a client or refreshing credentials.
+// Public metadata only: do not construct a client or refresh credentials.
 func consoleAccount(project, provider, key string, rank int, state accountState) consoleRow {
 	row := consoleRow{"provider": provider, "key": key, "rank": rank, "name": key, "connected": false, "account_id": "", "expires_at": nil, "plan": "", "subscription_status": "", "subscription_until": "", "state": state.State, "until": state.Until, "reason": state.Reason, "error": ""}
 	_, n, ok := accountNumberFromKey(provider, key)

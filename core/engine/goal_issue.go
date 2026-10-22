@@ -28,8 +28,7 @@ func (e *Engine) goalIssueLock(goal string) *sync.Mutex {
 	return e.issueLocks[goal]
 }
 
-// Called only after the durable done transition. Read and publish inside the
-// Goal lock, so a later edit cannot publish a card read before an earlier edit.
+// Only after the durable done transition, and inside the Goal lock so a later edit cannot publish a card read before an earlier one.
 func (e *Engine) mergedIssue(ctx context.Context, task graph.Task, event graph.Event) {
 	if (event.Kind != graph.AttemptMerged && event.Kind != graph.ReviewPassed) || e.deps.Hosting == nil {
 		return
@@ -60,8 +59,7 @@ func (e *Engine) mergedIssue(ctx context.Context, task graph.Task, event graph.E
 	e.closeCompletedIssue(ctx, goal, tasks, task, event)
 }
 
-// The Goal lock orders completion publication; the note prevents a second
-// simultaneous done callback (or a later tick) from closing the same issue.
+// The Goal lock orders completion publication; the note stops a second done callback from closing the same issue.
 func (e *Engine) closeCompletedIssue(ctx context.Context, goal graph.Goal, tasks []graph.Task, task graph.Task, event graph.Event) {
 	if len(tasks) == 0 || graph.GoalStatus(tasks) != "done" {
 		return

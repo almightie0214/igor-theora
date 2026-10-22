@@ -9,8 +9,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/gate"
 )
 
-// priorGate is deliberately not persisted: only this process can attest to the
-// environment used for both candidate checks.
+// Not persisted: only this process can attest to the environment of both candidate checks.
 type priorGate struct {
 	runID           int64
 	base, candidate string
@@ -23,7 +22,6 @@ type gateSkipRecord struct {
 	Diff     string   `json:"diff"`
 }
 
-// The former landing path is gone; an unchanged Goal fix still uses a full gate.
 func candidateGateCheck(a *attemptState, tree string, merged bool, compared []string) bool {
 	return !merged && len(compared) == 0 && filepath.Base(tree) != "integration" && a.candidate != a.base
 }
@@ -58,9 +56,7 @@ func gateSkipInput(prior priorGate, base string, files []string) (gate.CommandRe
 	return lastCompleteGoTest(prior.report)
 }
 
-// A report stops at the first failed command, so it cannot establish package
-// success across multiple declared checks. Only one affected command, itself
-// the sole go test command, can supply evidence for narrowing all selection.
+// A report stops at the first failed command, so only one affected command that is the sole go test can narrow selection.
 func gateSkipDefinition(commands [][]string) bool {
 	tests, affected := 0, 0
 	testUsesAffected := false

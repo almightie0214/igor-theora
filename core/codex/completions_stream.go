@@ -46,9 +46,7 @@ type completionCall struct {
 	id, name, arguments string
 }
 
-// decodeCompletions turns Chat Completions SSE deltas into Items, Usage and
-// Status. [DONE] is the only terminal frame, so a stream that stops earlier is
-// broken even when it carried text or a finish reason.
+// [DONE] is the only terminal frame, so a stream that stops earlier is broken even when it carried text or a finish reason.
 func decodeCompletions(r io.Reader, observer StreamObserver) (Response, error) {
 	var result Response
 	var body strings.Builder

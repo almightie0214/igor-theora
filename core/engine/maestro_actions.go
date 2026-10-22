@@ -17,8 +17,7 @@ type maestroActions struct {
 
 var _ agent.Actions = maestroActions{}
 
-// Serialize store actions with tick snapshots and admission. A close cannot
-// invalidate a ready snapshot between its task read and AttemptStarted write.
+// Serialize store actions with tick snapshots so a close cannot invalidate a ready snapshot between the task read and AttemptStarted.
 func (a maestroActions) apply(action func() error) error {
 	a.engine.mu.Lock()
 	defer a.engine.mu.Unlock()

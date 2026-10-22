@@ -34,7 +34,7 @@ type deviceCode struct {
 
 const xaiClientID = "b1a00492-073a-47ea-816f-4c329264a828"
 
-// LoginDevice runs the xAI device authorization grant without CLI credentials.
+// Does not use CLI credentials.
 func LoginDevice(ctx context.Context, opts DeviceOptions) (*Auth, error) {
 	if err := authAbsent(opts.Path); err != nil {
 		return nil, err

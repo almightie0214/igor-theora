@@ -50,8 +50,7 @@ func lessonPath(value string) string {
 	return clean
 }
 
-// Called under the merge mutex only after the Goal ref has advanced. Store
-// results restrict the material to this successful attempt, not prior attempts.
+// Under the merge mutex, only after the Goal ref has advanced, and only this successful attempt's store rows.
 func (e *Engine) recordLessons(ctx context.Context, a *attemptState) {
 	if err := e.appendTaskLessons(ctx, a); err != nil {
 		e.deps.Logger.Warn("lesson recording failed", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "merge", "reason", err.Error())

@@ -157,8 +157,6 @@ func checkConsoleBatchSummary(t *testing.T, handler http.Handler, id, seq int64,
 	t.Fatal("batch event missing", seq)
 }
 
-// goalUpdateNote builds the note a Goal update records: the new values under
-// changed and the replaced ones under before.
 func goalUpdateNote(t *testing.T, before, changed map[string]map[string]any) string {
 	action := map[string]any{"action": "update_goal", "by": "human", "changed": changed}
 	if before != nil {
@@ -232,9 +230,6 @@ func testConsoleDetailText(t *testing.T, s *store.Store, id int64, handler http.
 	checkConsoleGoalUpdateDiff(t, s, id, handler)
 }
 
-// checkConsoleGoalUpdateDiff covers a note with previous values, the detailed
-// response that marks it, an older note without previous values, and a pair too
-// large to align that shows both complete values.
 func checkConsoleGoalUpdateDiff(t *testing.T, s *store.Store, id int64, handler http.Handler) {
 	oldDesign := "# Design\n## 0. 결과\nalpha\nb\nc\nd\ne\nf\ng\nh\ni\nzeta"
 	newDesign := strings.Replace(strings.Replace(oldDesign, "alpha", "ALPHA", 1), "zeta", "ZETA", 1)

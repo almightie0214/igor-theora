@@ -45,8 +45,7 @@ func (e *Engine) lessonsDir() string {
 	return filepath.Join(e.deps.ProjectPath, ".theora", "lessons")
 }
 
-// The prepare note retains the exact instructions across rounds and resets,
-// even when another Task appends pairs or the local digest changes.
+// The prepare note keeps the exact instructions across rounds and resets, even if another Task appends pairs or the digest changes.
 func (e *Engine) readLessons(ctx context.Context, a *attemptState, _ string) string {
 	text, found, err := e.lessonSnapshot(ctx, a)
 	if err != nil {
@@ -258,8 +257,7 @@ type lessonPair struct {
 	order      int
 }
 
-// selectLessons is the sole selection rule: newest recorded pairs whose file
-// is within a touches prefix, with a separate 8,000-rune budget.
+// Newest recorded pairs whose file is within a touches prefix, under a separate 8,000-rune budget.
 func selectLessons(task graph.Task, pairs map[string]lessonPair) []string {
 	ids := orderedLessons(pairs)
 	chosen := []string{}

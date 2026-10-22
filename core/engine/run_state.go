@@ -45,12 +45,11 @@ type runState struct {
 	PushFailed        *pushState          `json:"push_failed"`
 	LastRestart       *restartState       `json:"last_restart"`
 	TouchWaits        map[string][]string `json:"touch_waits"`
-	// JudgeUnauthorized is set by a judge 401 and lives until this child ends.
+	// Set by a judge 401; this child clears it on start so the stop does not outlive the child that recorded it.
 	JudgeUnauthorized *time.Time `json:"judge_unauthorized,omitempty"`
 }
 
-// stateMu serializes snapshots from admission, merge workers and rebuilds.
-// This is write-only observation: no engine decision reads run.state.
+// Serializes snapshots from admission, merge workers and rebuilds; no engine decision reads run.state.
 func (e *Engine) writeStateLocked() {
 	e.state.WriterPID = os.Getpid()
 	if err := e.writeRunState(e.state); err != nil {
@@ -58,8 +57,7 @@ func (e *Engine) writeStateLocked() {
 	}
 }
 
-// stateJudgeReset drops a judge 401 that an earlier child left in run.state, so
-// the stop and its status last only for that child (§12.9). Other keys stay.
+// Drops a judge 401 an earlier child left in run.state so the stop does not outlive that child; other keys stay.
 func (e *Engine) stateJudgeReset() {
 	e.stateMu.Lock()
 	defer e.stateMu.Unlock()

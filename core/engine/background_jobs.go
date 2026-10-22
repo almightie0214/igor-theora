@@ -6,19 +6,17 @@ import (
 	"sync"
 )
 
-// backgroundJob is shared by the seven background slots. Tick owns slot
-// creation and collection under e.mu; workers only send their completion.
+// Tick owns slot creation and collection under e.mu; workers only send completion.
 type backgroundJob struct {
 	cancel         context.CancelFunc
 	done           chan error
 	mu             sync.Mutex
-	runID          int64        // observation for the rebuild waiting log
-	chatID, turnID int64        // populated only by the designer job
-	poll           func() error // Goal review Task cancellation and durable completion
-	userStop       bool         // protected by mu; distinct from parent cancellation
+	runID          int64
+	chatID, turnID int64 // populated only by the designer job
+	poll           func() error
+	userStop       bool // protected by mu; distinct from parent cancellation
 }
 
-// startBackground publishes the prepared metadata and slot before work can run.
 // The caller owns admission and persistence under e.mu; workers never clear slots.
 func (e *Engine) startBackground(ctx context.Context, slot **backgroundJob, j *backgroundJob, work func(context.Context) error) {
 	workCtx, cancel := context.WithCancel(ctx)
@@ -31,7 +29,6 @@ func (e *Engine) startBackground(ctx context.Context, slot **backgroundJob, j *b
 	}()
 }
 
-// collectBackground consumes a completed result once, including errors.
 func collectBackground(slot **backgroundJob) error {
 	if *slot == nil {
 		return nil

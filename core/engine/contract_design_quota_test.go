@@ -171,7 +171,7 @@ func TestDesignReviseModel(t *testing.T) {
 	}
 }
 
-// The model's saved capability, not a role entry's former window, decides.
+// The model's saved capability decides the window, not a context_tokens field on the role entry.
 func checkDesignReviseLeftoverWindow(t *testing.T, f *fixture, chat int64) {
 	f.write(".theora/config/theora.json", `{"roles":{"reviewer":{"provider":"codex","model":"catalog-only","effort":"high","context_tokens":100}},"models":{"shown":["codex:catalog-only"],"capabilities":{"codex:catalog-only":{"context_tokens":4321}}}}`)
 	model, err := f.e.designReviseModel(f.ctx, chat)

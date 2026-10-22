@@ -12,8 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Every chat turn builds one fresh packet: earlier turns' user words and answers
-// only, never an earlier run's tool calls or results.
+// Every chat turn builds a fresh packet: earlier user words and answers only, never an earlier run's tool calls or results.
 func caseDesignerContinuesTurn(t *testing.T) {
 	t.Parallel()
 	f := newDesignFixture(t, nil)
@@ -68,8 +67,7 @@ func designOK(t *testing.T, err error) {
 	}
 }
 
-// A fallback response's window is that model's own saved capability, never a
-// role entry's former window value.
+// A fallback response's window is that model's saved capability, not a context_tokens field on the role entry.
 func caseDesignerOtherModelWindow(t *testing.T) {
 	t.Parallel()
 	f := newDesignFixture(t, nil)
@@ -88,9 +86,7 @@ func caseDesignerOtherModelWindow(t *testing.T) {
 	}
 }
 
-// chatPacket builds the packet one queued turn would receive, using the same
-// chat context the run path assembles. A turn without a model snapshot (a
-// review) borrows the standard one so the packet can be inspected.
+// A turn without a model snapshot borrows the standard one so the packet can be inspected.
 func chatPacket(t *testing.T, f *fixture, turn store.DesignTurn) string {
 	if turn.Model == "" {
 		turn.Model = `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`

@@ -45,8 +45,7 @@ func declarationHead(name, line string) string {
 	}
 	keyword := strings.Join(strings.Fields(match[1]), " ")
 	if strings.HasPrefix(keyword, "export") {
-		// Exported declarations include their declaration keyword plus name;
-		// arbitrary export/default expressions (including calls) are discarded.
+		// Arbitrary export or default expressions, including calls, are discarded.
 		declaration := exportedDeclaration.FindStringSubmatch(line)
 		if declaration != nil {
 			prefix := strings.TrimSpace(line[:strings.Index(line, declaration[1])])

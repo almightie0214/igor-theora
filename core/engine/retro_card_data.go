@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-// RetroCard is the local card, including its exact source for chat attachments.
+// Includes the exact source bytes so a chat attachment can resend them.
 type RetroCard struct {
 	ID, Status, Synced, Notified, Goal, Reason, Title, Body string
 	Issue                                                   int
@@ -30,7 +30,7 @@ func cardRoot(project string) (*os.Root, error) {
 	return root.OpenRoot(".theora/retro/cards")
 }
 
-// ReadRetroCards reads bounded, root-confined files; malformed cards are reported.
+// Bounded and root-confined; a malformed card is reported, not dropped silently.
 func ReadRetroCards(project string, warn func(string, error)) ([]RetroCard, error) {
 	root, err := cardRoot(project)
 	if errors.Is(err, os.ErrNotExist) {
@@ -111,10 +111,8 @@ func readCard(root *os.Root, id string) (RetroCard, error) {
 	return c, nil
 }
 
-// Check both current bytes and the completed sync head before admitting a body
-// or making a remote change. Reserve the full int width for an unknown issue
-// and graph.validID's 40 bytes for a future adoption. A drop reason is supplied
-// by the user and checked with that decision, not silently clipped.
+// Check both the current bytes and the completed sync head before a body or a remote change.
+// Reserve a full int for an unknown issue and 40 bytes for a future adoption id; a user drop reason is checked with that decision, not clipped.
 func checkCardSize(c RetroCard) error {
 	size := len(c.bytes())
 	if c.Issue == 0 {

@@ -10,17 +10,14 @@ import (
 )
 
 const (
-	// measurePrompt is the one-word input every measured request sends.
-	measurePrompt = "hi"
-	// measureCeiling is the largest output limit the search tries (§8.3).
-	measureCeiling = 4194304
+	measurePrompt  = "hi"
+	measureCeiling = 4194304 // §8.3 search ceiling
 	measureBodyCap = 64 << 10
 )
 
-// measureEfforts are the strengths probed one at a time (§8.3).
+// §8.3; ultra is excluded even when a provider advertises it.
 var measureEfforts = []string{"low", "medium", "high", "xhigh", "max"}
 
-// probeOutcome classifies one measured request.
 type probeOutcome int
 
 const (
@@ -30,10 +27,8 @@ const (
 	probeRefused
 )
 
-// Probe sends one measured request through the preset's own encoder and
-// decoder, so any provider can be measured without a second protocol path.
-// It never retries: a cancelled request, a network failure, an unreadable
-// stream or a failed stream is a failure, not a window or a strength.
+// Uses the preset encoder and decoder, so there is no second protocol path.
+// Never retries: cancellation, a network failure, an unreadable stream, or a failed stream is a failure, not a window or a strength.
 func (c *Client) Probe(ctx context.Context, model, prompt string, maxOutput int, effort string) (Response, probeOutcome, error) {
 	if c.auth == nil {
 		return Response{}, probeFailed, ErrNotLoggedIn
@@ -80,15 +75,12 @@ func (c *Client) Probe(ctx context.Context, model, prompt string, maxOutput int,
 		}
 		return Response{}, probeRefused, nil
 	}
-	// Every other status is a failure, so a 401, 405, 429 or 500 never becomes
-	// a window or a strength; the rejection keeps its redacted body.
+	// A 401, 405, 429, or 500 never becomes a window or a strength; the rejection keeps its redacted body.
 	return Response{}, probeFailed, fmt.Errorf("measured request: %w: %w",
 		c.rejection(resp.StatusCode, raw, limitSecrets(sent.secrets, c.auth)), ErrProviderUnavailable)
 }
 
-// overflowMessage reports whether a refusal message names an over-long
-// context. The wording is provider-independent, so one function classifies
-// every preset; the message of a general 400 usually carries no such word.
+// The wording is provider-independent, so one function classifies every preset.
 func overflowMessage(message string) bool {
 	lower := strings.ToLower(message)
 	for _, wording := range []string{"context length", "context window", "maximum context", "reduce the length"} {
@@ -99,9 +91,7 @@ func overflowMessage(message string) bool {
 	return false
 }
 
-// providerMessage reads the message of an error body. Only the message fields
-// count, so the same wording in a diagnostic field never turns a general
-// refusal into an overflow; JSON escapes decode normally.
+// Only message fields count, so the same wording in a diagnostic field is not an overflow.
 func providerMessage(body []byte) string {
 	var payload struct {
 		Message json.RawMessage `json:"message"`
@@ -120,7 +110,6 @@ func providerMessage(body []byte) string {
 	return ""
 }
 
-// messageText decodes a JSON string, or the message field of a JSON object.
 func messageText(raw json.RawMessage) string {
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
@@ -133,8 +122,7 @@ func messageText(raw json.RawMessage) string {
 	return object.Message
 }
 
-// MeasureWindow returns the input tokens of a one-word request plus the
-// largest output limit the model accepts, within 25 requests (§8.3).
+// The binary search stays within 25 requests (§8.3).
 func (c *Client) MeasureWindow(ctx context.Context, model string) (int, error) {
 	short, outcome, err := c.Probe(ctx, model, measurePrompt, 1, "")
 	if outcome != probeAccepted {
@@ -159,8 +147,7 @@ func (c *Client) MeasureWindow(ctx context.Context, model string) (int, error) {
 	return short.Usage.Input + lo, nil
 }
 
-// MeasureEfforts returns the strengths the model does not refuse. One failure
-// ends the whole measurement, so a temporary outage cannot shorten the list.
+// One failure ends the measurement, so a temporary outage cannot shorten the list.
 func (c *Client) MeasureEfforts(ctx context.Context, model string) ([]string, error) {
 	measured := make([]string, 0, len(measureEfforts))
 	for _, effort := range measureEfforts {
@@ -179,7 +166,6 @@ func (c *Client) MeasureEfforts(ctx context.Context, model string) ([]string, er
 	return measured, nil
 }
 
-// measureError explains a search that could not finish without a number.
 func measureError(what, where string, outcome probeOutcome, err error) error {
 	if err != nil {
 		return err

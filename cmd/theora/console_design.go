@@ -72,8 +72,7 @@ func designChatRow(c store.DesignChat) consoleRow {
 	return consoleRow{"kind": c.Kind, "mode": c.Mode, "folders": c.Folders, "checkpoint": c.Checkpoint != "", "model": model, "id": c.ID, "title": c.Title, "pending": c.Pending, "pending_choice": c.PendingChoiceID, "error": c.Error, "unread_answers": c.UnreadAnswers, "unread_errors": c.UnreadErrors, "updated_at": c.UpdatedAt, "created_at": c.CreatedAt, "status": status}
 }
 
-// designRead stores the read mark of the turns the console showed in a visible
-// tab. It wakes no engine: the store commit already tells the console.
+// Stores the read mark only; the store commit already tells the console, so this wakes no engine.
 func designReadMark(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
 	var input struct {
 		Chat  int64   `json:"chat"`
@@ -187,8 +186,7 @@ func designContextTurn(deliveries []store.DesignDelivery) store.DesignTurn {
 	for _, d := range deliveries {
 		t := d.DesignTurn
 		provider, model, measured := strings.Cut(t.AnsweredModel, "/")
-		// Runs are allocated in dispatch order; input ids are not. Run-less
-		// historical measurements retain their existing input-order tie break.
+		// Run ids follow dispatch order, unlike input ids; a run-less measurement still breaks ties by input order.
 		if measured && provider != "" && model != "" && t.RunID >= last.RunID {
 			last = t
 		}

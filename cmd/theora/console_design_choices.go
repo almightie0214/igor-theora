@@ -95,8 +95,7 @@ func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s 
 	return c.designDeliveryResult(ctx, s, in.Chat, d, err, target)
 }
 
-// designAnswerCard is the stored question card read back for pre-admission
-// validation, before the store repeats the same rules under writer authority.
+// Pre-admission read of the stored card; the store repeats the same rules under writer authority.
 type designAnswerCard struct {
 	Questions []struct {
 		Options []struct {

@@ -125,19 +125,14 @@ func chatLabelFolders(chats []store.DesignChat, defaults *config.Assistant) []st
 	return folders
 }
 
-// consoleLabelChats reads the request project's chats and the chats of every
-// other registered project, because the Low label is one host-wide permission:
-// releasing a folder one project's chat no longer uses must keep it while any
-// project still uses it. A project that cannot be read is skipped rather than
-// failing the write.
+// The Low label is one host-wide permission, so a folder any registered project still uses stays labeled.
+// A project that cannot be read is skipped rather than failing the write.
 func consoleLabelChats(ctx context.Context, s *store.Store, home, path string) (chats, peers []store.DesignChat, err error) {
 	chats, err = s.DesignChats(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	// Registry sources carry canonical paths while the console's own start path
-	// need not (a drive letter, junction, symlink or redundant component may
-	// differ), so the request's own project is identified the same way.
+	// Registry paths are canonical; a non-canonical start path must still identify this project.
 	identity, err := consoleProjectPath(path)
 	if err != nil {
 		identity = filepath.Clean(path)
@@ -162,8 +157,6 @@ func consoleLabelChats(ctx context.Context, s *store.Store, home, path string) (
 	return chats, peers, nil
 }
 
-// consoleLabelFolders is the union of the folders one host-wide Low label must
-// keep: the request project's chats plus every other registered project's.
 func consoleLabelFolders(chats, peers []store.DesignChat, defaults *config.Assistant) []string {
 	return append(chatLabelFolders(chats, defaults), chatLabelFolders(peers, defaults)...)
 }

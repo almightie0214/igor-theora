@@ -86,7 +86,7 @@ function sizeRunHead(section) {
  if(runHeadWatch && !runHeads.has(head)){runHeadWatch.observe(head);runHeads.add(head);}
 }
 function modelRow(section,pending,key,text) {
- const line=drawLogRow(section,{kind:'model_response',label:'모델',at:pending.at,text,more:true,seq:pending.seq},false,key);
+ const line=drawLogRow(section,{kind:'model_response',label:pending.refresh?'캐시 갱신':'모델',at:pending.at,text,more:true,seq:pending.seq},false,key);
  addEventUsage(line,pending);
 }
 function flushModel(section,key) {
@@ -101,6 +101,13 @@ function addEventUsage(line,pending) {
 }
 function appendModelEvent(section,e,open,key) {
  const data=section.modelData;
+ if(e.refresh) {
+  if(e.kind==='model_request'){data.refreshRequest={at:e.at};return;}
+  const seconds=data.refreshRequest?Math.max(0,Math.round((Date.parse(e.at)-Date.parse(data.refreshRequest.at))/1000)):null;
+  modelRow(section,{...e,usage:e.usage+(seconds==null?'':' · '+seconds+'초')},key,'');
+  data.refreshRequest=null;
+  return;
+ }
  if(e.kind==='model_request') {
   data.request={at:e.at};data.effort=e.effort||'';
   paintRunHeading(section);

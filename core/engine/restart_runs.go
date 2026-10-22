@@ -88,8 +88,7 @@ func (e *Engine) readAttemptRun(ctx context.Context, a *attemptState, run store.
 			return false, fmt.Errorf("parse run %d result: %w", run.ID, err)
 		}
 	}
-	// Review events are read only when review is the selected restart entry.
-	// A damaged review conversation starts fresh rather than resetting the Task.
+	// Review events are read only when review is the selected restart entry; a damaged conversation starts fresh rather than resetting the Task.
 	if run.Stage == "review" {
 		return false, applyAttemptResult(a, run, value)
 	}
@@ -279,8 +278,7 @@ func (e *Engine) readReviewContinuation(ctx context.Context, a *attemptState, ru
 
 func (e *Engine) reviewContinuationFromRuns(ctx context.Context, a *attemptState, runs []store.Run) (*reviewContinuation, int64, error) {
 	start := len(runs)
-	// A durable completed verdict is a boundary, not an interrupted conversation.
-	// Re-reviewing it must use the findings it produced, not its old packet.
+	// A durable completed verdict is a boundary, not an interrupted conversation; re-review uses the findings it produced, not its old packet.
 	for start > 0 && runs[start-1].Stage == "review" && runs[start-1].Round == a.round && unfinishedReview(runs[start-1]) {
 		start--
 	}
@@ -319,8 +317,7 @@ func (e *Engine) reviewContinuationFromRuns(ctx context.Context, a *attemptState
 
 func unfinishedReview(run store.Run) bool {
 	var value attemptRunResult
-	// readAttemptRuns has already validated results; a verdict ends the segment
-	// even when cancellation made the terminal status interrupted.
+	// Results are already validated; a verdict ends the segment even when cancellation left the status interrupted.
 	return sameAsInterrupted(run) && json.Unmarshal(normalizeResult(run.Result), &value) == nil && value.Verdict == ""
 }
 
@@ -343,7 +340,7 @@ func lastResponseTarget(events []store.Event, initial codex.TargetAccount) codex
 	for _, event := range events {
 		if event.Kind == agent.ModelResponse {
 			var response codex.Response
-			if json.Unmarshal([]byte(event.Payload), &response) == nil {
+			if json.Unmarshal([]byte(event.Payload), &response) == nil && !response.Refresh {
 				initial = response.Target()
 			}
 		}
@@ -392,6 +389,10 @@ func outputOnlyEvent(events []store.Event) bool {
 }
 
 func stageSpent(run store.Run, events []store.Event, continued bool, prior ...*codex.TargetAccount) (int, time.Duration, error) {
+	events, err := executionEvents(run.ID, events)
+	if err != nil {
+		return 0, 0, err
+	}
 	var target codex.TargetAccount
 	if len(prior) > 0 {
 		target = *prior[0]
@@ -400,9 +401,6 @@ func stageSpent(run store.Run, events []store.Event, continued bool, prior ...*c
 	first := true
 	delta, afterCompaction := false, false
 	for _, event := range events {
-		if !json.Valid([]byte(event.Payload)) {
-			return 0, 0, fmt.Errorf("invalid event JSON in run %d", run.ID)
-		}
 		if event.Kind == agent.ModelRequest {
 			var request codex.Request
 			if err := json.Unmarshal([]byte(event.Payload), &request); err != nil {
@@ -439,7 +437,31 @@ func stageSpent(run store.Run, events []store.Event, continued bool, prior ...*c
 	return tokens, duration, err
 }
 
+func executionEvents(runID int64, events []store.Event) ([]store.Event, error) {
+	kept := make([]store.Event, 0, len(events))
+	for _, event := range events {
+		if !json.Valid([]byte(event.Payload)) {
+			return nil, fmt.Errorf("invalid event JSON in run %d", runID)
+		}
+		if event.Kind == agent.ModelRequest || event.Kind == agent.ModelResponse {
+			var value struct{ Refresh bool }
+			if err := json.Unmarshal([]byte(event.Payload), &value); err != nil {
+				return nil, fmt.Errorf("parse run %d execution event: %w", runID, err)
+			}
+			if value.Refresh {
+				continue
+			}
+		}
+		kept = append(kept, event)
+	}
+	return kept, nil
+}
+
 func implementDuration(run store.Run, events []store.Event) (time.Duration, error) {
+	events, err := executionEvents(run.ID, events)
+	if err != nil {
+		return 0, err
+	}
 	for i := len(events) - 1; i >= 0; i-- {
 		switch events[i].Kind {
 		case agent.ModelRequest, agent.ModelResponse, agent.ToolCall, agent.ToolResult:

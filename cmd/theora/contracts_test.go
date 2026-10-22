@@ -34,6 +34,9 @@ func TestAccountSelection(t *testing.T) {
 	t.Run("FileProviderFallsToNextModel", caseFileProviderFallsToNextModel)
 	t.Run("FileProviderDropsReasoningAfterSwitch", caseFileProviderDropsReasoningAfterSwitch)
 	t.Run("FileProviderCacheTTL", caseFileProviderCacheTTL)
+	t.Run("RefreshPinnedAccount", caseRefreshPinnedAccount)
+	t.Run("RefreshSkipped", caseRefreshSkipped)
+	t.Run("RefreshOutcomes", caseRefreshOutcomes)
 	t.Run("ScopedWindowSkipsOnlyThatModel", caseScopedWindowSkipsOnlyThatModel)
 	t.Run("WindowTooSmallStopsTheChain", func(t *testing.T) {
 		for _, tc := range []struct {
@@ -70,6 +73,154 @@ func TestAccountSelection(t *testing.T) {
 			})
 		}
 	})
+}
+
+func cacheRefreshProvider(t *testing.T, handler http.HandlerFunc) (*fileProvider, codex.Request, *[]codex.Request) {
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	p := newAccountProvider(t, "claude", srv.URL)
+	var sent []codex.Request
+	for _, file := range p.files {
+		if file.auth == nil {
+			continue
+		}
+		opts := providerOptions("claude", file.auth)
+		opts.URL, opts.QuotaURL, opts.TokenURL, opts.Now = srv.URL+"/model", srv.URL+"/quota", srv.URL+"/token", p.now
+		encode := opts.Encode
+		opts.Encode = func(req codex.Request) ([]byte, error) {
+			sent = append(sent, req)
+			return encode(req)
+		}
+		file.current = codex.NewClient(file.auth, opts)
+	}
+	req := cacheTTLRequest("claude")
+	req.Effort, req.ServiceTier, req.Refresh, req.CacheTTL = "low", "default", true, "5m"
+	req.Fallback = []codex.Target{{Provider: "claude", Model: "other-model", Effort: "high"}}
+	return p, req, &sent
+}
+
+func cacheRefreshReply(w http.ResponseWriter, stop string) {
+	fmt.Fprint(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"refresh\",\"usage\":{\"input_tokens\":2}}}\n\n")
+	fmt.Fprintf(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":%q},\"usage\":{\"output_tokens\":1}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n", stop)
+}
+
+func caseRefreshPinnedAccount(t *testing.T) {
+	var calls []string
+	p, req, sent := cacheRefreshProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Header.Get("Authorization"))
+		cacheRefreshReply(w, "max_tokens")
+	})
+	writeProviderOrder(t, p, `{"claude":["claude-2","claude"]}`, p.now())
+	req.Refresh = false
+	p.setCacheTTL("5m")
+	resp, err := p.Complete(contractContext(t), req)
+	if err != nil || !reflect.DeepEqual([]string{resp.Account, resp.Effort, resp.ServiceTier, resp.CacheTTL}, []string{"claude-2", "low", "default", "5m"}) {
+		t.Fatal(resp, err)
+	}
+	before := readFileString(t, p.statePath)
+	writeProviderOrder(t, p, `{"claude":["claude","claude-2"]}`, p.now().Add(time.Second))
+	p.setCacheTTL("1h")
+	req.Refresh = true
+	req.Items = append(req.Items, codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"reasoning","id":"rs_codex","encrypted_content":"private"}`)})
+	resp, err = p.Complete(contractContext(t), req)
+	if err != nil || !reflect.DeepEqual([]any{resp.Account, resp.Model, resp.Effort, resp.ServiceTier, resp.CacheTTL, resp.Refresh, len(resp.Tried)}, []any{"claude-2", req.Model, req.Effort, req.ServiceTier, req.CacheTTL, true, 0}) {
+		t.Fatal(resp, err)
+	}
+	if len(calls) != 2 || calls[0] != calls[1] || len(*sent) != 2 {
+		t.Fatal("refresh did not use the last account", calls, *sent)
+	}
+	got := (*sent)[1]
+	if !reflect.DeepEqual([]any{got.Model, got.Effort, got.ServiceTier, got.CacheTTL, len(got.Items)}, []any{req.Model, req.Effort, req.ServiceTier, "5m", len(req.Items) - 1}) {
+		t.Fatal("refresh changed request values or skipped reasoning filtering", got)
+	}
+	if readFileString(t, p.statePath) != before {
+		t.Fatal("refresh changed the saved account record")
+	}
+}
+
+func caseRefreshSkipped(t *testing.T) {
+	for _, name := range []string{"missing", "rejected", "exhausted", "provider", "model", "quota", "non-Claude"} {
+		t.Run(name, func(t *testing.T) {
+			p, req, sent := cacheRefreshProvider(t, func(w http.ResponseWriter, r *http.Request) { t.Error("skipped refresh reached HTTP") })
+			p.state.CacheKeys[req.CacheKey] = accountCache{Account: "claude-2", Model: req.Model, At: p.now()}
+			switch name {
+			case "missing":
+				delete(p.state.CacheKeys, req.CacheKey)
+			case "rejected", "exhausted":
+				p.state.Accounts["claude-2"] = accountState{State: name}
+			case "provider":
+				p.state.CacheKeys[req.CacheKey] = accountCache{Account: "codex", Model: req.Model}
+			case "model":
+				req.Model = "different"
+			case "quota":
+				p.quotas["claude-2"] = codex.Quota{Windows: []codex.QuotaWindow{{Label: "5h", UsedPercent: 100, ResetsAt: p.now().Add(time.Hour)}}}
+			case "non-Claude":
+				req.Provider = "codex"
+				p.state.CacheKeys[req.CacheKey] = accountCache{Account: "codex", Model: req.Model}
+			}
+			p.saveAccountState()
+			before := readFileString(t, p.statePath)
+			resp, err := p.Complete(contractContext(t), req)
+			if !errors.Is(err, codex.ErrRefreshSkipped) || len(*sent) != 0 || len(resp.Tried) != 0 || readFileString(t, p.statePath) != before {
+				t.Fatal(resp, err, *sent)
+			}
+		})
+	}
+}
+
+func caseRefreshOutcomes(t *testing.T) {
+	for _, name := range []string{"success", "failed", "unsupported", "quota"} {
+		wantError := name != "success" && name != "failed"
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			p, req, _ := cacheRefreshProvider(t, func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if r.URL.Path != "/model" {
+					t.Error("refresh queried quota or tokens", r.URL.Path)
+				}
+				w.Header().Set("anthropic-ratelimit-unified-5h-utilization", "0.42")
+				w.Header().Set("anthropic-ratelimit-unified-5h-reset", "1893459600")
+				switch name {
+				case "unsupported":
+					w.WriteHeader(400)
+					fmt.Fprint(w, `{"error":{"message":"model is not supported"}}`)
+				case "quota":
+					w.Header().Set("anthropic-ratelimit-unified-5h-utilization", "1")
+					w.WriteHeader(429)
+					fmt.Fprint(w, `{"error":{"type":"rate_limit_error","message":"usage limit"}}`)
+				case "failed":
+					cacheRefreshReply(w, "refusal")
+				default:
+					cacheRefreshReply(w, "max_tokens")
+				}
+			})
+			_, s := projectStore(t)
+			p.useStore(contractContext(t), s)
+			p.state.CacheKeys[req.CacheKey] = accountCache{Account: "claude-2", Model: req.Model, Accounts: map[string]string{}, At: p.now()}
+			req.Items = append(req.Items, codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"thinking","thinking":"thought","signature":"signed"}`)})
+			p.state.Accounts["claude"] = accountState{State: "active"}
+			p.saveAccountState()
+			before := readFileString(t, p.statePath)
+			resp, err := p.Complete(contractContext(t), req)
+			if (err != nil) != wantError || name == "failed" && resp.Status != "failed" {
+				t.Fatal(resp, err)
+			}
+			if calls != 1 || len(resp.Tried) != 0 || readFileString(t, p.statePath) != before || p.state.Accounts["claude-2"].State != "" {
+				t.Fatal("refresh changed account selection or state", calls, resp, p.state)
+			}
+			if name == "unsupported" {
+				return
+			}
+			rows, readErr := s.Quotas(contractContext(t))
+			want := 42.0
+			if name == "quota" {
+				want = 100
+			}
+			if readErr != nil || len(rows) != 1 || rows[0].Provider != "claude-2" || len(rows[0].Windows) != 1 || rows[0].Windows[0].UsedPercent != want {
+				t.Fatal("refresh quota headers were not saved", rows, readErr)
+			}
+		})
+	}
 }
 
 func TestCLICommands(t *testing.T) {
@@ -189,6 +340,51 @@ func TestConsoleLog(t *testing.T) {
 	t.Run("ConsoleLogSummaries", caseConsoleLogSummaries)
 	t.Run("ConsoleLogEventDetail", caseConsoleLogEventDetail)
 	t.Run("ConsoleLogFoldsMergedGate", caseConsoleLogFoldsMergedGate)
+	t.Run("RefreshProjection", caseConsoleRefreshProjection)
+}
+
+func caseConsoleRefreshProjection(t *testing.T) {
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	id := seedRun(t, s, "implement", 1)
+	ctx := contractContext(t)
+	for _, tc := range []struct{ kind, payload string }{
+		{"model_request", `{"Refresh":true,"Model":"m","Keep":3,"Append":[]}`},
+		{"model_response", `{"Refresh":true,"Provider":"claude","Model":"m","Account":"claude","Usage":{"Input":100,"CachedInput":99,"Output":1},"Items":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"discarded"}]}]}`},
+	} {
+		if err := s.AppendEvent(ctx, id, tc.kind, tc.payload, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	projected, err := s.ScreenEvents(ctx, 0)
+	if err != nil || len(projected) != 2 {
+		t.Fatal(projected, err)
+	}
+	for _, event := range projected {
+		row := consoleLogEvent(event)
+		wantText := ""
+		if event.Kind == "model_request" {
+			wantText = "캐시 갱신"
+		}
+		if !reflect.DeepEqual([]any{row["refresh"], row["label"], row["text"]}, []any{true, "캐시 갱신", wantText}) {
+			t.Fatal("screen projection lost Refresh", row)
+		}
+	}
+	var runs []struct{ Events []consoleRow }
+	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/g/t")), &runs); err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 1 || len(runs[0].Events) != 2 {
+		t.Fatal(runs)
+	}
+	for _, event := range runs[0].Events {
+		if event["refresh"] != true || event["label"] != "캐시 갱신" {
+			t.Fatal("log API lost Refresh", event)
+		}
+	}
+	if got := runs[0].Events[1]; !reflect.DeepEqual([]any{got["text"], got["usage"], got["usage_title"]}, []any{"", "100 · 출력 1", "입력 100 · 캐시 읽기 99 · 출력 1"}) {
+		t.Fatal("refresh response should show only usage", got)
+	}
 }
 
 func TestConsoleMCP(t *testing.T) {

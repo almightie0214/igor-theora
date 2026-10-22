@@ -1,11 +1,7 @@
-// Preparation shared by the console settings scenarios: the isolated DOM/API fixture, the
-// account and provider replies, the DOM primitives those panels need, and the scripted
-// settings server a scenario installs before it asserts its writes.
 import assert from 'node:assert/strict';
 import {document,run,flush,dispatch,move} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id);
 const providerRows=[{id:'codex',name:'Codex',login:true,key:false,connected:true},{id:'claude',name:'Claude',login:true,key:true,connected:true},{id:'xai',name:'xAI',login:true,key:false,connected:true},{id:'coral',name:'Coral',login:false,key:true,connected:true}];
-// The first base read fills the controller snapshot this fixture extends.
 await flush();
 run('state.snapshot.providers='+JSON.stringify(providerRows));
 const T=await import('./console/table.js');
@@ -100,17 +96,14 @@ function safe(root,text){
  assert.equal(root.querySelectorAll('img,script,[onerror],[onclick]').length,0);
  assert.equal(root.querySelectorAll('a').filter(a=>/^(javascript|data):/.test(a.getAttribute('href')||'')).length,0);
 }
-// Every scenario starts on the accounts tab with the same shipped base read.
 async function openAccounts(){await move('/settings/accounts');await run('refresh(true)');await flush();}
-// Installing the scripted settings server also draws the tab from its first reply.
 async function installSettings(){run(`
  const settingsFetch=fetch, settingsPosts=[], settingsReplies=[], settingsReads=[], settingsTimers=new Map();let settingsTimerID=0,settingsTick=0;
  setTimeout=(fn,ms)=>{const id=++settingsTimerID;settingsTimers.set(id,{fn,at:settingsTick+ms});return id;};clearTimeout=id=>settingsTimers.delete(id);
  let settingsHold=false,settingsRelease,settingsStatus=200,settingsRoleError='roles.implementer[0]: invalid model',settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease,cacheReads=[],cacheHold=false,cachePending=[],cacheFail=false,cacheFailFor=new Set(),cacheTag=0;
  let measureHold=false,measureRelease,measureReply={};
  const measure={reply:value=>measureReply=value,hold:on=>{measureHold=on;}};
- // Each read carries the tag current when it started, so a test can tell which
- // reply painted. Tag 0 is the default answer the earlier assertions expect.
+ // Each read carries the tag from when it started, so a test can tell which reply painted.
  const cacheServer=tag=>({days:7,since:'2026-10-20T00:00:00Z',rows:[{provider:'claude',ttl:'1h',counts:{follows:4+tag,prefix:1,target:0,gap_5_60:0,gap_60:0,unknown:0,hit_5_60:3}},{provider:'claude',ttl:'5m',counts:{follows:2,prefix:0,target:0,gap_5_60:1,gap_60:0,unknown:0,hit_5_60:0}}]});
  // The month answers with a distinct row so a reply can be traced to its period.
  // A period listed in cacheEmptyFor has records but none inside it.

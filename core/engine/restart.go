@@ -32,8 +32,7 @@ func (e *Engine) interruptOpenRuns(ctx context.Context, task graph.Task) error {
 	}
 	for _, run := range runs {
 		data := run.Result
-		// The provenance note is written before any request, so even a process death
-		// before FinishRun retains the output-only first-response budget rule.
+		// The provenance note is written before any request, so a process death before FinishRun still keeps the output-only first-response budget rule.
 		events, readErr := e.deps.Store.Events(ctx, run.ID)
 		if readErr == nil && (run.Stage == "implement" || run.Stage == "review") {
 			if id := continuedNote(events); id != 0 {
@@ -58,8 +57,7 @@ func (e *Engine) interruptOpenRuns(ctx context.Context, task graph.Task) error {
 	return nil
 }
 
-// normalizeResult turns a missing run result into JSON null so field updates
-// can be recorded after a process death before FinishRun.
+// A missing run result becomes JSON null so field updates can be recorded after a process death before FinishRun.
 func normalizeResult(data string) []byte {
 	if data == "" {
 		return []byte("null")
@@ -74,8 +72,7 @@ func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptS
 	}
 	runs = currentAttemptRuns(runs, task.Attempt)
 	if len(runs) == 0 {
-		// A selected Task can be stopped after admission but before its first run.
-		// It still owns this attempt; nil starts its not-yet-entered prepare.
+		// A selected Task can be stopped after admission and before its first run; it still owns this attempt, and nil starts prepare.
 		if task.Status == graph.Paused {
 			return nil, nil
 		}
@@ -155,8 +152,7 @@ func selectImplementEntry(a *attemptState, last store.Run, found bool) {
 	if found {
 		a.continuedFrom, a.feedback = last.ID, restartText(last.Failure, "implementer")
 		if a.fromReview && len(a.findings) > 0 {
-			// Submit validation reads finding obligations from RoundMessage. Retain
-			// those obligations without opening another round or adding a Round title.
+			// Submit validation reads finding obligations from RoundMessage, so retain them without opening another round or adding a Round title.
 			_, findings, _ := strings.Cut(agent.BuildRoundMessage(a.round, "", a.findings), "\n")
 			a.feedback += "\n" + findings
 		}

@@ -258,9 +258,7 @@ func (e *Engine) designReviewPacket(ctx context.Context, a *attemptState, chat s
 	return out.String(), nil
 }
 
-// designReviewMessage is the user's own words for the review packet and the
-// assistant action judge. An answer's text already carries each question title
-// at the start of its line, so no source question prefix is added.
+// An answer already starts each line with its question title, so no source-question prefix is added.
 func designReviewMessage(turn store.DesignTurn, _ []store.DesignTurn, _ []store.DesignDelivery) string {
 	return turn.Text
 }
@@ -408,8 +406,7 @@ func (e *Engine) registerDesignReview(ctx context.Context, turn store.DesignTurn
 	if err != nil {
 		return err
 	}
-	// Admission repeats stop, source, revision, choice and queued input checks
-	// under the same writer authority used by send. The external call owns no tx.
+	// Admission repeats the send checks under the same writer authority; the external call owns no transaction.
 	if err := e.deps.Store.BeginDesignReviewRegistration(ctx, turn.ChatID, turn.ID, runID, value.Revision, value.Goal, meta, e.deps.Clock.Now()); err != nil {
 		if errors.Is(err, store.ErrDesignDraftChanged) || errors.Is(err, store.ErrDesignProposalAbsent) {
 			meta.Notice = "등록할 초안 또는 요청 출처가 바뀌어 등록하지 않았습니다. 다시 등록을 요청하세요."
@@ -550,8 +547,7 @@ func (e *Engine) resetDesignRegistrations(ctx context.Context, runs []store.Run)
 		if err != nil {
 			return err
 		}
-		// Only the latest unfinished PASS can be the interrupted registration.
-		// An older stopped review must not consume a newer review's outcome.
+		// Only the latest unfinished PASS can be the interrupted registration; an older stopped review must not consume a newer outcome.
 		for i := len(deliveries) - 1; i >= 0; i-- {
 			turn := deliveries[i].DesignTurn
 			value, ok := values[turn.RunID]

@@ -60,7 +60,6 @@ func caseConsoleChatActions(t *testing.T) {
 
 func checkConsoleChatDefaults(t *testing.T, s *store.Store, c *consoleControl, h http.Handler, folder string, labels map[string]bool) {
 	ctx := context.Background()
-	// Settings defaults join the label set even before any chat uses them.
 	path := filepath.Join(c.home, ".theora", "config", "theora.json")
 	before := mcpBytes(t, path)
 	designStatus(t, consolePost(h, "/settings/assistant", `{"enabled":false}`), 400, "")
@@ -114,8 +113,7 @@ func checkConsoleChatCheckpoint(t *testing.T, s *store.Store, c *consoleControl,
 	if turns[len(turns)-1].Kind != "compact" {
 		t.Fatal(turns)
 	}
-	// The console schedules the same compact job consumed by the checkpoint engine;
-	// model summary publication is covered by ChatCheckpoint in core/engine.
+	// Model summary publication is covered by ChatCheckpoint in core/engine, not here.
 	designOK(t, s.CompactDesignChat(ctx, chat, `{"decisions":["keep"]}`, []int64{turn}, true, at))
 	c.now = func() time.Time { return at.Add(time.Second) }
 	chatPost(t, h, "/design/reset", consoleRow{"chat": chat}, 200)

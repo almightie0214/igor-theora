@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-// Links use only local Git metadata. No hosting request is made by the console.
+// Local Git metadata only; the console makes no hosting request.
 func consoleRepoURL(ctx context.Context, project, branch string) (string, error) {
 	return consoleRepoURLFromGit(ctx, project, branch, consoleGitMetadata)
 }

@@ -2,8 +2,7 @@ package engine
 
 import "context"
 
-// entry is startup-only routing. Once these stages finish, fix rounds use the
-// ordinary implement/capture/gate/review path and fresh run budgets.
+// Startup-only routing; after these stages, fix rounds use the ordinary path and fresh run budgets.
 func (e *Engine) roundStages(ctx context.Context, a *attemptState) error {
 	entry := a.entry
 	a.entry = ""
@@ -59,8 +58,7 @@ func (e *Engine) roundStages(ctx context.Context, a *attemptState) error {
 	return e.stage(ctx, a, "review", func() error { return e.review(ctx, a) })
 }
 
-// Mark the final capture base, including any main synchronization, before the
-// capture row closes so review can be continued after a process restart.
+// Mark the final capture base, including main synchronization, before the capture row closes so review can continue after a process restart.
 func (e *Engine) captureForRound(ctx context.Context, a *attemptState) error {
 	if err := e.capture(ctx, a); err != nil {
 		return err

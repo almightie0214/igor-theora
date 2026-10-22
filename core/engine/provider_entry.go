@@ -7,9 +7,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// providerEntry continues a ready task after provider_unavailable or
-// provider_rejected (§4.7). A restoration error is logged and the caller
-// prepares the same attempt.
+// Continues the same attempt after provider_unavailable or provider_rejected (§4.7); a restoration error is logged and the caller prepares that attempt.
 func (e *Engine) providerEntry(ctx context.Context, task graph.Task) (*attemptState, error) {
 	runs, err := e.deps.Store.Runs(ctx, ref(task), &task.Attempt)
 	if err != nil {

@@ -1,4 +1,3 @@
-// Package gate executes argv commands with bounded output and process lifetimes.
 package gate
 
 import (
@@ -15,10 +14,8 @@ import (
 
 const maxOutput = 1 << 20
 
-// Options applies to the whole command list. Zero values select a 30 minute
-// timeout and 1 MiB per output stream. Env overrides only allowed variables.
-// Affected selects packages from ChangedFiles when a command uses {affected};
-// All replaces selection with ./... . Stdin is input for RunCommand.
+// Zero values select a 30 minute timeout and 1 MiB per output stream. Env overrides only allowed variables.
+// Affected selects packages from ChangedFiles when a command uses {affected}; All replaces selection with ./... .
 type Options struct {
 	Timeout      time.Duration
 	OutputLimit  int
@@ -32,8 +29,7 @@ type Options struct {
 	Observe      func(Progress)
 }
 
-// Progress describes the command Run is executing. Result is set exactly once
-// per entry Run appends to Report.Commands, right after appending it.
+// Result is set exactly once, right after the command is appended.
 type Progress struct {
 	Step, Steps  int
 	Argv         []string
@@ -117,9 +113,7 @@ func (p *commandProgress) countLine() {
 	if p.Packages > 0 && p.Done < p.Packages {
 		p.Next = p.packages[p.Done]
 	}
-	// Queue only the display snapshot, never raw output. The caller invokes
-	// Observe without holding mu, so neither a callback nor its locks can
-	// hold up stdout draining. Each distinct package keeps its notification.
+	// Queue only the display snapshot, never raw output. Observe runs without mu, so neither a callback nor its locks can hold up stdout draining.
 	p.mu.Lock()
 	p.pending = append(p.pending, p.Progress)
 	p.mu.Unlock()
@@ -143,8 +137,7 @@ func (p *commandProgress) wait(cmd *exec.Cmd, closeGroup func() error) error {
 	if p == nil || p.observe == nil {
 		return errors.Join(cmd.Wait(), closeGroup())
 	}
-	// Wait owns the process/output-drain lifetime independently of Observe.
-	// Always join it and deliver remaining snapshots before the command Result.
+	// Wait owns the process lifetime independently of Observe; deliver remaining snapshots before the command Result.
 	done := make(chan error, 1)
 	go func() { done <- errors.Join(cmd.Wait(), closeGroup()) }()
 	for {
@@ -173,8 +166,6 @@ type CommandResult struct {
 	Skipped                          string `json:"skipped,omitempty"`
 }
 
-// Run executes commands in order, stopping at the first error or nonzero exit.
-// Partial results are returned with the error; Passed is true only on success.
 func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Report, error) {
 	var report Report
 	opts, err := checkedOptions(opts)
@@ -281,8 +272,6 @@ func expandAffected(argv, packages []string) ([]string, bool) {
 	return expanded, uses
 }
 
-// RunCommand shares the gate's process execution path with the agent run tool.
-// A start failure has ExitCode -1; nonzero exits return an *exec.ExitError.
 // Cancellation and timeout errors support errors.Is with the context error.
 func RunCommand(ctx context.Context, dir string, argv []string, opts Options) (CommandResult, error) {
 	return runCommand(ctx, dir, argv, opts, nil)
@@ -324,10 +313,7 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 	return result, nil
 }
 
-// processGroup is a started command's group. terminate ends every process in it
-// and is what the command's Cancel calls; release frees the platform handle and
-// must run after the launcher itself is collected, because Cancel can fire for as
-// long as Wait runs. close does both, in that order.
+// release runs after the launcher is collected: Cancel can fire for as long as Wait runs.
 type processGroup struct {
 	terminate func() error
 	release   func() error
@@ -335,12 +321,8 @@ type processGroup struct {
 
 func (g processGroup) close() error { return errors.Join(g.terminate(), g.release()) }
 
-// StartDesktop starts a program that shows its own window and owns the whole
-// group: the returned stop ends the group, collects the launcher, releases the
-// handle, and does nothing on a later call. A browser hands its window to
-// another process and its launcher exits at once, so the caller cannot learn the
-// window's lifetime from the process; on Windows a desktop job also ends when its
-// owner dies. Every return path must call stop.
+// A browser hands its window to another process and its launcher exits at once, so the caller cannot learn the lifetime from the process; a Windows job also ends with its owner.
+// Every return path must call stop; a later call does nothing.
 func StartDesktop(ctx context.Context, path string, args []string) (func() error, error) {
 	if path == "" {
 		return nil, fmt.Errorf("command argv must contain an executable")
@@ -360,9 +342,7 @@ func StartDesktop(ctx context.Context, path string, args []string) (func() error
 			return nil
 		}
 		stopped = true
-		// Terminate first, then collect the launcher, and release the handle
-		// only after that: the launch may still be finishing, and Cancel must
-		// not reach a freed handle.
+		// Terminate, then Wait, then release: Cancel must not reach a freed handle.
 		return errors.Join(group.terminate(), cmd.Wait(), group.release())
 	}
 	return stop, nil

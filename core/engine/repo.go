@@ -6,7 +6,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
-// RepoGit connects a real repository to the engine's Git contract.
 type RepoGit struct{ *gitops.Repo }
 
 func (r RepoGit) Bind(ctx context.Context, branch string) (Git, error) {

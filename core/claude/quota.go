@@ -14,8 +14,6 @@ import (
 
 const unifiedPrefix = "anthropic-ratelimit-unified-"
 
-// quotaFromHeaders reads every unified <k>-utilization header. An unknown k
-// is a window of the requested model only, labelled "<k> · <model>".
 func quotaFromHeaders(h http.Header, model string) (codex.Quota, bool) {
 	q := codex.Quota{}
 	for _, key := range unifiedKeys(h) {
@@ -43,8 +41,7 @@ func quotaFromHeaders(h http.Header, model string) (codex.Quota, bool) {
 	return q, len(q.Windows) > 0 || q.CreditState != ""
 }
 
-// windowLabel keeps 7d_oi as "1주 · Fable", the oauth/usage label of the same
-// window. Without a model an unknown key has no scope and is dropped.
+// 7d_oi keeps the oauth/usage label of the same window.
 func windowLabel(key, model string) string {
 	switch key {
 	case "5h":
@@ -60,7 +57,6 @@ func windowLabel(key, model string) string {
 	return key + " · " + model
 }
 
-// unifiedKeys lists 5h, 7d, 7d_oi first, then unknown keys in name order.
 func unifiedKeys(h http.Header) []string {
 	known := []string{"5h", "7d", "7d_oi"}
 	var keys, unknown []string

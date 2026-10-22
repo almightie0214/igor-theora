@@ -32,8 +32,6 @@ assert.equal(box.querySelector('[data-pick="coral:deepseek"]').getAttribute('ari
 box.innerHTML=V.shownModelsCard(coralModels,['coral:deepseek'],{});
 assert.deepEqual(box.querySelectorAll('tbody[data-provider]').map(n=>n.querySelector('strong').textContent),['Codex','Claude','xAI','Coral']);
 assert.equal(box.querySelector('[data-shown="coral:deepseek"]').checked,true);
-// Each part is decided alone: a provider window leaves the strength cell editable and the other way round,
-// and a provided strength list wins over a typed one (§18.9).
 {
  const part=(key,name)=>box.querySelector(`[data-model-edit="${key}"][data-edit-part="${name}"]`);
  box.innerHTML=V.shownModelsCard({codex:[{id:'half',provider_tokens:200,reasoning_efforts:null}]},['codex:half'],{});
@@ -55,7 +53,6 @@ assert.equal(coralUse().querySelectorAll('.quota-balance').length,1);
 assert.match(coralBalance().textContent,/잔액 \$34\.14/);assert.match(coralBalance().textContent,/관측/);
 assert.doesNotMatch(row('coral').querySelector('.account-detail').textContent,/\$34\.14/);
 run(`Object.assign(accountLimits.find(q=>q.key==='coral'),{error:'balance query failed',error_at:'2026-10-20T12:01:00Z'});accountQuotas();`);
-// The balance line keeps its last good balance and observation; the error is a separate element.
 assert.equal(coralUse().querySelectorAll('.quota-balance').length,1);
 assert.match(coralBalance().textContent,/잔액 \$34\.14/);assert.match(coralBalance().textContent,/관측/);
 const coralErrors=coralUse().querySelectorAll('.stale');
@@ -63,7 +60,6 @@ assert.equal(coralErrors.length,1);assert.equal(coralErrors[0].getAttribute('dat
 assert.equal(coralBalance().contains(coralErrors[0]),false);
 console.log('PASS Coral account table keeps last balance and observation/error after refresh failure');
 
-// A new registered key-only provider needs no account or model view changes.
 const extraProvider={id:'orca',name:'Orca',login:false,key:true,connected:true};
 V.setProviderSource(()=>[...providerRows,extraProvider]);
 box.innerHTML=V.accountDialog();

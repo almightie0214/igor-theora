@@ -46,9 +46,7 @@ func automaticMaestro(task graph.Task, runs []store.Run) *maestroCandidate {
 	return c
 }
 
-// MaestroBlockingRun is the run that blocked the Task. Integration gate
-// rows are nested inside merge, so a merged_gate_failed gate row yields the
-// outer merge of the same attempt and round rather than that later gate row.
+// Integration gate rows are nested inside merge, so a merged_gate_failed gate row yields the outer merge of that attempt and round.
 func MaestroBlockingRun(runs []store.Run) store.Run {
 	for i := len(runs) - 1; i >= 0; i-- {
 		run := runs[i]
@@ -68,9 +66,7 @@ func MaestroBlockingRun(runs []store.Run) store.Run {
 	return store.Run{}
 }
 
-// TaskHandedOver reports whether a blocked Task was given to a person.
-// Closed goals stay with the caller. Only GoalID, ID, Status, and
-// BlockedReason are read from task.
+// Closed goals stay with the caller; only GoalID, ID, Status and BlockedReason are read from the task.
 func TaskHandedOver(ctx context.Context, s *store.Store, task graph.Task) (bool, error) {
 	if task.Status != graph.Blocked || strings.HasPrefix(task.BlockedReason, "closed: ") {
 		return false, nil
@@ -127,9 +123,7 @@ func (e *Engine) startMaestro(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Register before reading the packet's message snapshot. Tell now either
-	// lands on a prior row and is included, or lands on this row and remains
-	// eligible for the next Maestro run even if it misses this snapshot.
+	// Register before the packet snapshot so a tell either lands on a prior row or stays eligible for the next Maestro run.
 	kind := "automatic"
 	if c.message.Seq != 0 {
 		kind = "message"
@@ -214,8 +208,7 @@ func (e *Engine) runMaestroMode(ctx context.Context, a *attemptState, packet str
 	return cleanupErr
 }
 
-// Startup discards interrupted Maestro reads; no attempt work or budget is
-// continued for this role. A blocked Task may have an open Maestro run too.
+// Startup discards interrupted Maestro reads and continues no attempt work or budget; a blocked Task may still have an open Maestro run.
 func (e *Engine) resetMaestro(ctx context.Context) error {
 	tasks, _, err := e.graph(ctx)
 	if err != nil {

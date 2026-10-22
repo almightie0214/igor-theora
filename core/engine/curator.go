@@ -15,7 +15,6 @@ import (
 
 const curatorMinPairs = 20
 
-// Tasks no longer select the curator role; it runs only in a curate row.
 func curatorTask(string) bool     { return false }
 func implementRole(string) string { return "implementer" }
 
@@ -26,8 +25,7 @@ type curatorBatch struct {
 	task    graph.Task
 }
 
-// Snapshot under the same mutex as pair recording. The worker never rereads
-// the log: pairs appended while the model runs belong to the next digest.
+// Snapshot under the same mutex as pair recording; the worker never rereads the log, so pairs appended during the run belong to the next digest.
 func (e *Engine) checkCurator(ctx context.Context) error {
 	select {
 	case <-e.curateDue:
@@ -41,8 +39,7 @@ func (e *Engine) checkCurator(ctx context.Context) error {
 	if (s.Roles.Curator.Provider == "" && len(s.Roles.Curator.Fallback) == 0) || e.curator != nil || !e.canStart() {
 		return nil
 	}
-	// A merged-tree gate may hold this mutex for minutes. Do not hold up
-	// completion collection or admission while waiting for a lessons snapshot.
+	// A merged-tree gate may hold this mutex for minutes; do not block completion or admission on the lessons snapshot.
 	if !e.mergeMu.TryLock() {
 		select {
 		case e.curateDue <- struct{}{}:
@@ -138,8 +135,7 @@ func digestThrough(text string) (int, error) {
 	return n, nil
 }
 
-// A curate row belongs to a Task but not to its attempt lifecycle. Close
-// rows left by a stopped process even when their Task is already done.
+// A curate row is outside the Task attempt lifecycle, so close a stopped process's rows even when the Task is already done.
 func (e *Engine) resetCurator(ctx context.Context) error {
 	tasks, _, err := e.graph(ctx)
 	if err != nil {

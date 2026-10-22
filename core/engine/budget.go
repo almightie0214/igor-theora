@@ -34,8 +34,7 @@ func budgetLimit(run store.Run) bool {
 	return run.Stage == "implement" && run.Failure == graph.BudgetExhausted && json.Unmarshal([]byte(run.Result), &value) == nil && value.Budget == "limit"
 }
 
-// Retry reuses attempt numbers. Only runs created after its note belong to the
-// new execution; the note may be attached to a Maestro row.
+// Retry reuses attempt numbers, so only runs after its note belong to the new execution; that note may sit on a Maestro row.
 func (e *Engine) runsAfterRetry(ctx context.Context, task graph.Task) ([]store.Run, error) {
 	runs, err := e.deps.Store.Runs(ctx, ref(task), nil)
 	if err != nil {
@@ -81,8 +80,7 @@ func (e *Engine) implementBudget(ctx context.Context, a *attemptState) error {
 			}
 		}
 	}
-	// The existing continuation table decides which completed requests carry
-	// usage. Empty first-input and reset fallback entries retain that contract.
+	// The continuation table, including empty first-input and reset entries, decides which completed requests carry usage.
 	if a.continuedFrom == 0 {
 		return nil
 	}
