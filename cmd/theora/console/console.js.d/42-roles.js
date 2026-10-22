@@ -103,7 +103,7 @@ function toggleMenu(button) {
 function menuKey(event) {
  if(event.defaultPrevented)return;
  if(event.key==='ArrowDown' && event.target.matches('.model-name')){event.preventDefault();openMenu(event.target);return;}
- const menu=event.target.closest('.model-menu');
+ const menu=event.key==='Escape'?[...document.querySelectorAll('.model-menu')].find(menu=>!menu.hidden):event.target.closest('.model-menu');
  if(!menu)return;
  V.menuKeys(event,menu,menu.previousElementSibling,()=>closeMenus());
  if(event.key==='Enter' && event.target.matches('[data-pick]')){event.preventDefault();pickModel(event.target);}

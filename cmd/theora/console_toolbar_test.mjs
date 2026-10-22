@@ -465,6 +465,33 @@ console.log('PASS direct filtered board entry: Goal create appears for another p
 
 await checkViewportFrame();
 await checkFloatingPanels();
+await checkSurfaceReading();
+async function checkSurfaceReading() {
+ mediaDefaults.set('(hover: none), (pointer: coarse)',true);
+ Object.assign(viewport,{width:390,height:240,offsetTop:0,offsetLeft:0,scale:1});
+ boot('http://fixture.invalid/tasks');await flush();
+ run(`state.quotas=Array.from({length:30},(_,i)=>({provider:'codex',key:'read-'+i,rank:i+1,name:'계정 '+i,connected:true,windows:[]}));state.quota='read-29';quotas();`);
+ const menu=$('quota-menu'),list=$('quota-list'),summary=menu.querySelector('summary');
+ const rows=list.querySelectorAll('[data-quota]'),last=rows.at(-1),before=writes.length;
+ summary.bounds={left:0,right:28,top:200,bottom:228,width:28,height:28};
+ // Model the browser's scroll clamp when a layout read enlarges this long list's visible box.
+ const total=rows.length*40;let position=0;
+ const height=()=>Math.min(total,360,parseFloat(list.style.getPropertyValue('--surface-room'))||viewport.height);
+ const clamp=()=>{position=Math.max(0,Math.min(position,total-height()));};
+ Object.defineProperty(list,'scrollTop',{configurable:true,get(){clamp();return position;},set(value){position=value;clamp();}});
+ list.getBoundingClientRect=()=>{clamp();return {left:0,right:320,top:0,bottom:height(),width:320,height:height()};};
+ menu.open=true;viewportEvent('resize');
+ list.scrollTop=total-200;list.scrollLeft=12;last.focus({preventScroll:true});
+ const top=list.scrollTop,left=list.scrollLeft;assert.ok(top>0);
+ for(const type of ['resize','scroll']) {
+  viewportEvent(type);
+  assert.equal(list.scrollTop,top,'surface measurement lost the reading position on '+type);assert.equal(list.scrollLeft,left);
+  assert.equal(list.querySelectorAll('[data-quota]').at(-1)===last,true);assert.equal(document.activeElement===last,true);
+  assert.equal(run('state.quota'),'read-29');assert.equal(writes.length,before);
+ }
+ menu.open=false;mediaDefaults.clear();
+ console.log('PASS surface reading: shell viewport resize/scroll retains long quota-list scroll, focused account and selection through synchronous layout clamping without writes');
+}
 async function checkFloatingPanels() {
  mediaDefaults.set('(hover: none), (pointer: coarse)',true);
  Object.assign(viewport,{width:390,height:844,offsetTop:0,offsetLeft:0,scale:1});

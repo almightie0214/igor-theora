@@ -81,10 +81,6 @@ test('unified chat list, profile, draft selection and four menu actions',async()
  assert.match(root.querySelector('dialog').querySelector('.error-text').textContent,/invalid folder/);
  const form=root.querySelector('dialog'),folders=document.getElementById('chat-folders'),oldOpener=document.getElementById('design-menu-button');
  folders.selectionStart=1;folders.selectionEnd=5;folders.focus();
- globalThis.window.innerWidth=390;globalThis.window.innerHeight=420;
- for(const observer of ResizeObserver.all)for(const node of observer.nodes)observer.check(node);
- assert.equal(root.querySelector('dialog'),form);assert.equal(document.getElementById('chat-folders'),folders);
- assert.equal(folders.value,'/first\n/second');assert.equal(folders.selectionStart,1);assert.equal(folders.selectionEnd,5);assert.equal(document.activeElement,folders);
  // A current heading replaces the original opener while the failed form still targets its captured chat.
  detail.chat.title='갱신된 대화';await draw();await flush();
  assert.equal(oldOpener.isConnected,false);assert.equal(root.querySelector('dialog'),form);
@@ -264,12 +260,6 @@ test('model popover keeps its search and delegates pointer and keyboard selectio
  assert.equal(menu.querySelectorAll('[role=option]').length,2);
  key('End');const active=search.getAttribute('aria-activedescendant');
  assert.equal(document.getElementById(active)?.dataset.value,'codex:sol-mini','End did not activate the last searchable choice');
- const input=document.getElementById('design-text');input.value='작성 중';input.selectionStart=1;input.selectionEnd=2;
- globalThis.window.innerWidth=390;globalThis.window.innerHeight=420;
- for(const observer of ResizeObserver.all)for(const node of observer.nodes)observer.check(node);
- assert.equal(menu.matches(':popover-open'),true);assert.equal(document.getElementById('design-model-search'),search);
- assert.equal(search.value,'sol');assert.equal(search.selectionStart,1);assert.equal(search.selectionEnd,3);assert.equal(search.getAttribute('aria-activedescendant'),active);assert.equal(document.activeElement,search);
- assert.equal(document.getElementById('design-text'),input);assert.equal(input.value,'작성 중');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,2);assert.equal(calls.length,before);
  assert.deepEqual(key('Escape'),{prevented:true,stopped:true},'the inner model menu did not consume Escape');
  assert.equal(menu.matches(':popover-open'),false);assert.equal(button.getAttribute('aria-expanded'),'false');assert.equal(document.activeElement,button);
  key('Enter');click(menu.querySelector('.menu-label'));await flush();assert.equal(calls.length,before,'closed choices accepted a key or pointer action');
@@ -286,6 +276,72 @@ test('model popover keeps its search and delegates pointer and keyboard selectio
  assert.equal(menu.matches(':popover-open'),true);assert.equal(menu.hidden,false);assert.equal(document.activeElement,search);
  menu.hidePopover();await flush();assert.equal(menu.hidden,true);assert.equal(document.activeElement,button);
  globalThis.window.innerWidth=1024;globalThis.window.innerHeight=768;
+});
+
+test('shell viewport listeners keep an open chat model search and failed scope form',async()=>{
+ const F=await import('./console_dom_fixture.mjs'),previousDocument=globalThis.document;
+ globalThis.document=F.document;
+ const p=F.Element.prototype;
+ p.toggleAttribute=function(name,on){on??=!this.hasAttribute(name);on?this.setAttribute(name,''):this.removeAttribute(name);};
+ p.removeEventListener=function(type,fn){this.handlers[type]=(this.handlers[type]||[]).filter(f=>f!==fn);};
+ Object.defineProperty(p,'disabled',{configurable:true,get(){return this.hasAttribute('disabled');},set(on){this.toggleAttribute('disabled',on);}});
+ const room=structuredClone(detail);
+ F.apiOverrides.set('/api/design',{chats:[room.chat]});F.apiOverrides.set('/api/design/7',room);F.apiOverrides.set('/api/settings',config);
+ F.mediaChange('(hover: none), (pointer: coarse)',true);F.mediaChange('(width < 689px)',true);F.mediaChange('(width < 1000px)',true);
+ F.run(`
+  ResizeObserver.prototype.disconnect=function(){};MutationObserver.prototype.disconnect=function(){};
+  state.snapshot.providers=[{id:'codex',name:'Codex',connected:true}];
+  const chatBaseFetch=fetch;let chatScopeFails=true;
+  fetch=async(path,options)=>{
+   const result=await chatBaseFetch(path,options);
+   if(path==='/design/scope'&&chatScopeFails)return {...result,ok:false,status:400,text:async()=>JSON.stringify({error:'invalid folder'})};
+   return result;
+  };
+ `);
+ const designCode=(await read('design.js')).replace(/^import .*;\r?\n/gm,'').replace('export function create','function create');
+ F.run(`Object.assign(design,(()=>{${designCode}\nreturn create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun,toast);})());`);
+ try {
+  await F.move('/design/7');
+  const $=F.$,formRoot=$('content');
+  $('design-model-tools').designFold.onclick();
+  const button=$('design-model'),menu=$('design-model-menu'),search=$('design-model-search'),input=$('design-text');
+  const key=value=>search.onkeydown({key:value,isComposing:false,preventDefault(){},stopPropagation(){}});
+  button.click();assert.equal(menu.matches(':popover-open'),true);
+  search.value='sol';search.selectionStart=1;search.selectionEnd=3;search.oninput();key('End');
+  const active=search.getAttribute('aria-activedescendant');
+  assert.equal($(active).dataset.value,'codex:sol-mini');assert.equal(F.document.activeElement,search);
+  input.value='작성 중';input.selectionStart=1;input.selectionEnd=2;
+  const before=F.writes.length,reads=F.requests.length;
+  const composerKept=()=>{assert.equal($('design-text'),input);assert.equal(input.value,'작성 중');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,2);};
+  for(const event of ['resize','scroll']){
+   Object.assign(F.viewport,event==='resize'?{height:420}:{offsetTop:60});F.viewportEvent(event);await F.flush();
+   assert.equal(F.run('location.pathname'),'/design/7');assert.equal($('design-model-menu'),menu);assert.equal(menu.matches(':popover-open'),true);
+   assert.equal($('design-model-search'),search);assert.equal(search.value,'sol');assert.equal(search.selectionStart,1);assert.equal(search.selectionEnd,3);
+   assert.equal(search.getAttribute('aria-activedescendant'),active);assert.equal(F.document.activeElement,search);composerKept();
+   assert.equal(F.writes.length,before);assert.equal(F.requests.length,reads);
+  }
+  key('Enter');await F.flush();
+  assert.deepEqual(JSON.parse(F.writes.at(-1).options.body),{chat:7,model:{provider:'codex',model:'sol-mini',effort:'high',service_tier:'',context_tokens:0}});
+  assert.equal(F.writes.at(-1).url.pathname,'/design/model');assert.equal(menu.matches(':popover-open'),false);assert.equal(F.document.activeElement,button);
+  $('design-menu-button').onkeydown({key:'ArrowDown',preventDefault(){}});
+  formRoot.querySelector('[data-chat-action="scope"]').click();
+  const dialog=F.document.querySelector('dialog'),mode=$('chat-mode'),folders=$('chat-folders'),confirm=dialog.querySelector('[data-chat-dialog="dialog-confirm"]');
+  mode.value='unrestricted';folders.value='/first\n/second';await confirm.onclick();
+  assert.match(dialog.querySelector('.error-text').textContent,/invalid folder/);
+  folders.selectionStart=1;folders.selectionEnd=5;folders.focus();
+  const failedWrites=F.writes.length,failedReads=F.requests.length;
+  for(const event of ['resize','scroll']){
+   Object.assign(F.viewport,event==='resize'?{height:360}:{offsetTop:90});F.viewportEvent(event);await F.flush();
+   assert.equal(F.document.querySelector('dialog'),dialog);assert.equal(dialog.open,true);assert.equal($('chat-mode'),mode);assert.equal(mode.value,'unrestricted');
+   assert.equal($('chat-folders'),folders);assert.equal(folders.value,'/first\n/second');assert.equal(folders.selectionStart,1);assert.equal(folders.selectionEnd,5);
+   assert.equal(F.document.activeElement,folders);assert.match(dialog.querySelector('.error-text').textContent,/invalid folder/);composerKept();
+   assert.equal(F.run('location.pathname'),'/design/7');assert.equal(F.writes.length,failedWrites);assert.equal(F.requests.length,failedReads);
+  }
+  F.run('chatScopeFails=false');await confirm.onclick();await F.flush();
+  assert.equal(F.writes.at(-1).url.pathname,'/design/scope');assert.deepEqual(JSON.parse(F.writes.at(-1).options.body),{chat:7,mode:'unrestricted',folders:['/first','/second']});
+  assert.equal(dialog.open,false);assert.equal(F.document.activeElement,$('design-menu-button'));composerKept();
+  const finished=F.writes.length;await confirm.onclick();assert.equal(F.writes.length,finished,'a closed scope form accepted confirmation');
+ } finally {globalThis.document=previousDocument;}
 });
 
 test('settings tab exposes shared conversation profile and new-chat scope',()=>{

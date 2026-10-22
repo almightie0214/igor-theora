@@ -49,7 +49,7 @@ class Element {
   get isConnected(){return this===body||!!this.parent?.isConnected;}
   get nextElementSibling(){return this.parent?.children[this.parent.children.indexOf(this)+1];}
  contains(el){return el===this||this.children.some(n=>n.contains(el));}
- dispatchEvent(event){event.target??=this;if(event.type==='toggle')dispatch('toggle',event);for(const fn of this.handlers[event.type]||[])fn(event);return !event.defaultPrevented;}
+ dispatchEvent(event){event.target??=this;if(event.type==='toggle')dispatch('toggle',event);this['on'+event.type]?.(event);for(const fn of this.handlers[event.type]||[])fn(event);return !event.defaultPrevented;}
  showModal(){this.open=true;this.setAttribute('open','');for(const fn of this.handlers.toggle||[])fn({newState:'open'});}
  close(value=''){this.open=false;this.returnValue=value;this.removeAttribute('open');for(const fn of this.handlers.close||[])fn();}
  matches(selector){if(selector===':popover-open')return !!this.popoverOpen;return selector.split(',').some(s=>match(this,s.trim()));}
@@ -70,7 +70,7 @@ function match(node,s){
  const tag=s.match(/^[a-z][a-z0-9-]*/);if(tag&&node.tag!==tag[0])return false;
  for(const [,id] of s.matchAll(/#([\w-]+)/g))if(node.id!==id)return false;
  for(const [,cls] of s.matchAll(/\.([\w-]+)/g))if(!node.classList.contains(cls))return false;
- for(const [,key,value] of s.matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g))if(!node.hasAttribute(key)||(value!==undefined&&node.getAttribute(key)!==value))return false;
+ for(const [,key,quoted,bare] of s.matchAll(/\[([\w-]+)(?:=(?:"([^"]*)"|([^\]\s]+)))?\]/g)){const value=quoted??bare;if(!node.hasAttribute(key)||(value!==undefined&&node.getAttribute(key)!==value))return false;}
  return true;
 }
 const decode=text=>text.replace(/&(amp|lt|gt|quot|#39);/g,(_,key)=>({amp:'&',lt:'<',gt:'>',quot:'"','#39':"'"}[key]));

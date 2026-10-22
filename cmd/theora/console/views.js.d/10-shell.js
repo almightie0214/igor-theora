@@ -5,6 +5,7 @@ export function dialogShell({title,note='',body='',cancel='취소',confirm='',ca
 export function placeSurface(surface,opener,before=null) {
  surface.surfaceAnchor=opener;
  if(!opener?.isConnected)return;
+ const scrollTop=surface.scrollTop,scrollLeft=surface.scrollLeft;
  const doc=surface.ownerDocument,win=doc.defaultView,root=doc.documentElement;
  const style=win?.getComputedStyle?.(root)||root.style;
  const number=name=>parseFloat(style.getPropertyValue(name))||0;
@@ -20,6 +21,8 @@ export function placeSurface(surface,opener,before=null) {
  surface.style.right='auto';surface.style.bottom='auto';
  surface.style.left=Math.max(left,Math.min(r.right-box.width,right-box.width))+'px';
  surface.style.top=Math.max(top,Math.min(down?r.bottom+4:r.top-4-Math.min(box.height,above),bottom-Math.min(box.height,down?below:above)))+'px';
+ // Measuring with more room may clamp the scroll offset; restore only after the final limits and position are in place.
+ surface.scrollTop=scrollTop;surface.scrollLeft=scrollLeft;
 }
 export function bindTips(doc) {
  const win=doc.defaultView;

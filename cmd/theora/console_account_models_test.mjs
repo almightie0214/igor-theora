@@ -33,6 +33,16 @@ chooseArm('claude:unknown');assert.equal(arm.querySelector('[name="effort"]').ch
  dispatch('keydown',escape);await flush();
  assert.equal(inner.matches(':popover-open'),false);assert.equal(dialog.open,true,'inner Escape canceled the comparison form');assert.equal(document.activeElement===trigger,true);
  choice.focus();assert.equal(document.activeElement===trigger,true,'closed inner menu accepted focus');
+ const id=dialog.querySelector('[name="id"]'),effort=arm.querySelector('[name="effort"]');id.value='draft-comparison';
+ trigger.click();await flush();
+ // Tab's native default moves to the next field; this fixture supplies that focus transfer.
+ dispatch('keydown',{target:document.activeElement,key:'Tab'});effort.focus();
+ assert.equal(inner.matches(':popover-open'),true);assert.equal(document.activeElement===effort,true);
+ const outsideEscape={target:effort,key:'Escape',defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopPropagation(){}};
+ dispatch('keydown',outsideEscape);await flush();
+ assert.equal(inner.matches(':popover-open'),false,'Tab out left the inner menu without Escape ownership');
+ assert.equal(outsideEscape.defaultPrevented,true);assert.equal(dialog.open,true);assert.equal($('compare-dialog')===dialog,true);
+ assert.equal(dialog.querySelector('[name="id"]')===id,true);assert.equal(id.value,'draft-comparison');assert.equal(effort.value,'none');assert.equal(document.activeElement===trigger,true);
  const cancel=dialog.querySelector('[data-action="compare-cancel"]');cancel.click();await flush();assert.equal(dialog.isConnected,false);
 }
 console.log('PASS role and comparison capabilities: five Claude levels, confirmed Codex Fast only, unknown current value, unsupported value preserved and editable; comparison reads saved settings only');
