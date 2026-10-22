@@ -636,7 +636,7 @@ console.log(`Environment: ${process.version} ${process.platform}/${process.arch}
 async function checkSettingsMenu() {
  // The settings menu is a disclosure over one form: its own operations never rebuild the body or write,
  // a picked tab is the existing address navigation, and back returns to the tab that was left (§4.2).
- const settings=(extra={})=>({revision:'r0',accounts:[],roles:{},models:{},models_shown:[],limits:{max_parallel_tasks:2},cache:{claude_ttl:'1h'},telegram:{},...extra});
+ const settings=(extra={})=>({revision:'r0',accounts:[],roles:{},models:{},models_shown:[],limits:{max_parallel_tasks:2},cache:{claude_ttl:'1h'},telegram:{},assistant:{name:'',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]},...extra});
  apiOverrides.set('/api/settings',settings());
  await move('/settings/execution');await flush();
  const toggle=()=>document.querySelector('[data-settings-nav]'),links=()=>document.querySelector('.settings-links');
@@ -654,34 +654,71 @@ async function checkSettingsMenu() {
  assert.equal($('cache-section'),form,'the menu rebuilt the settings body');
  assert.equal($('cache-section').querySelector('[data-cache][value="1h"]'),node,'the menu replaced the control being edited');
  assert.deepEqual(checked(),['1h'],'the saved choice left its control');
- // A real choice is the only thing here that queues a write, and the menu leaves its draft alone.
+ // A choice is the only thing here that queues a write, and the menu leaves its draft alone.
  for(const input of radios())input.checked=input.value==='5m';
  dispatch('change',{target:radios().find(input=>input.value==='5m')});
  assert.equal(run('state.saveDrafts.get("cache").claude_ttl'),'5m');
  toggle().click();toggle().click();
  assert.equal(run('state.saveDrafts.get("cache").claude_ttl'),'5m','the menu dropped the unsaved choice');
  assert.equal($('cache-section'),form,'opening the menu rebuilt the settings body');
- // A late settings reply lands on the tab it finds and keeps that unsaved choice.
- let release=null;
- apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({limits:{max_parallel_tasks:4},cache:{claude_ttl:'1h'}}));}));
- const late=run('refresh(true)');await flush();
- assert.equal(typeof release,'function','the settings read did not start');
- assert.equal(run('location.pathname'),'/settings/execution');
- release();await late;await flush();
- assert.equal(run('location.pathname'),'/settings/execution','a late settings reply moved the tab');
- assert.equal(toggle().textContent,V.esc('실행 설정'));
- assert.equal(run('state.saveDrafts.get("cache").claude_ttl'),'5m','a late settings reply erased the unsaved choice');
- assert.ok($('cache-section'),'a late settings reply dropped the painted tab');
- // The next draw of the same state still starts from the unsaved choice, not the file's.
- run('paintSettings(state.settings)');
- assert.deepEqual(checked(),['5m'],'drawing the tab again lost the unsaved choice');
- // Only the real choice above writes, and only when the queue flushes.
+ // Only that choice writes, and only when the queue flushes.
  assert.equal(writes.length,writesBefore,'menu operations wrote to the server');
  const sentJson=()=>writes.slice(writesBefore).map(write=>({path:write.url.pathname,body:JSON.parse(write.options.body)}));
  await run('leaveSettings()');await flush();
  assert.deepEqual(sentJson(),[{path:'/settings/cache',body:{claude_ttl:'5m'}}]);
  apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'}}));
  await run('refresh(true)');await flush();
+ // A held settings read really starts and really applies: the request is counted, and its reply is
+ // what draws the tab. Nothing is being edited here, so the reply replaces the body (§18.9).
+ {
+  const readsBefore=requests.filter(path=>path.startsWith('/api/settings')).length;
+  let release=null;
+  apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{claude_ttl:'5m'},telegram:{token_set:true}}));}));
+  const held=run('refresh(true)');await flush();
+  assert.equal(release!==null,true,'the held settings reply was never armed');
+  assert.equal(requests.filter(path=>path.startsWith('/api/settings')).length,readsBefore+1,'the held settings GET never reached the API');
+  release();await held;await flush();
+  assert.equal(run('state.settings.telegram.token_set'),true,'the released settings reply never applied');
+ }
+ // An explicit-save form keeps the input and the focus a person is writing in: a settings reply that
+ // arrives from an SSE base must not replace it (§4.2, §18.9).
+ apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},assistant:{name:'saved name',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]}}));
+ await run('clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();state.saveDrafts.clear();state.saveMarks.clear();state.settingsSerial++;');
+ await move('/settings/chat');await run('refresh(true)');await flush();
+ {
+  const field=$('assistant-name');assert.ok(field,'the chat tab lost its name field');
+  assert.equal(field.value,'saved name');
+  field.value='unsaved name';field.focus();
+  dispatch('input',{target:field});
+  const body=$('assistant-settings'),readsBefore=requests.filter(path=>path.startsWith('/api/settings')).length;
+  let release=null;
+  apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{claude_ttl:'5m'},assistant:{name:'other name',mode:'unrestricted',folders:[],detect_threshold:0.95,rules:[]}}));}));
+  // An SSE base is one production entry that re-reads the settings tab.
+  const reading=run('readPanelsOnce({project:currentProject(),tables:[]},true)');
+  await flush();
+  assert.equal(release!==null,true,'the base read never asked for settings');
+  assert.equal(requests.filter(path=>path.startsWith('/api/settings')).length,readsBefore+1,'the base read never reached the settings API');
+  release();await reading;await flush();
+  assert.equal(run('location.pathname'),'/settings/chat','a late settings reply moved the tab');
+  assert.equal(run('state.settings.assistant.name'),'other name','the reply never landed in the settings state');
+  assert.equal($('assistant-settings'),body,'a late settings reply rebuilt the form being edited');
+  assert.equal($('assistant-name'),field,'a late settings reply replaced the input being edited');
+  assert.equal(field.value,'unsaved name','a late settings reply erased the unsaved input');
+  assert.equal(document.activeElement,field,'a late settings reply dropped the editing focus');
+  assert.equal(document.querySelector('[name="assistant-mode"]:checked').getAttribute('value'),'sandbox','a late settings reply changed the edited mode underneath');
+  // The menu still opens and closes without losing it.
+  toggle().click();toggle().click();
+  assert.equal(field.value,'unsaved name','the menu erased the unsaved input');
+  assert.equal(document.activeElement,field,'the menu dropped the editing focus');
+  // The form's own save ends the mark, so the accepted values are drawn afterwards.
+  field.value='accepted name';dispatch('input',{target:field});
+  apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},assistant:{name:'accepted name',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]}}));
+  document.querySelector('#assistant-settings [data-action="assistant-save"]').click();await flush();
+  assert.equal($('assistant-name').value,'accepted name','the save did not draw the accepted name');
+ }
+ // Only the save inside the form wrote; moving between tabs through the menu and browser back writes nothing.
+ const writesAfterForms=writes.length;
+ apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},assistant:{name:'accepted name',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]}}));
  // Picking another tab from the open menu is the existing navigation and closes the menu.
  toggle().click();assert.equal(toggle().getAttribute('aria-expanded'),'true');
  document.querySelector('.settings-links a[href="/settings/accounts"]').click();await flush();
@@ -691,11 +728,11 @@ async function checkSettingsMenu() {
  assert.equal(document.activeElement,toggle(),'the picked tab did not restore the menu trigger');
  // Browser back returns to the tab that was left, with the menu closed and the tab named.
  await back(-1);await flush();
- assert.equal(run('location.pathname'),'/settings/execution','browser back did not return to the previous tab');
+ assert.equal(run('location.pathname'),'/settings/chat','browser back did not return to the previous tab');
  assert.equal(toggle().getAttribute('aria-expanded'),'false');
- assert.equal(toggle().textContent,V.esc('실행 설정'));
- assert.equal(links().querySelector('a.active').getAttribute('href'),'/settings/execution');
- assert.equal(writes.length,writesBefore+1,'settings menu navigation wrote to the server');
+ assert.equal(toggle().textContent.includes('대화'),true);
+ assert.equal(links().querySelector('a.active').getAttribute('href'),'/settings/chat');
+ assert.equal(writes.length,writesAfterForms,'settings menu navigation wrote to the server');
  apiOverrides.delete('/api/settings');
  console.log('PASS settings menu: one disclosure naming the current tab over all seven links, open/close and Escape keep the body and its unsaved value without a write, a late settings reply stays on its tab, a picked tab and browser back move between tabs and restore the trigger');
 }

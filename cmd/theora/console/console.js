@@ -4,7 +4,7 @@ import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
-const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsNav:false,settingsTab:'',settingsLinkPick:false,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),rolesPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,groupBusy:new Set(),groupResult:null,navFolded:false,editFocus:false,navHold:false};
+const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsNav:false,settingsTab:'',settingsLinkPick:false,settingsFormTab:'',settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),rolesPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,groupBusy:new Set(),groupResult:null,navFolded:false,editFocus:false,navHold:false};
 V.setProviderSource(() => state.snapshot?.providers || []);
 Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null,pageFocus:null});
 let route, routeTask, home, screen;
@@ -369,7 +369,7 @@ function applyRoute(firstSend=null) {
  if(['tasks','done'].includes(screen))home=listPath(home);
  if(screen==='settings' && previous!=='settings')state.settingsDirty=true;
  // The narrow settings menu is a disclosure: another tab closes it, a repaint of the same tab keeps it (§18.9).
- if(screen==='settings'){const tab=route.split('/')[2]||'accounts';if(tab!==state.settingsTab){state.settingsTab=tab;state.settingsNav=false;}}
+ if(screen==='settings'){const tab=route.split('/')[2]||'accounts';if(tab!==state.settingsTab){state.settingsTab=tab;state.settingsNav=false;state.settingsFormTab='';}}
  // The continuity table reads the store when its tab opens, not on every repaint (§18.9).
  if(route!=='/settings/execution'){state.cacheLoaded=null;state.cacheReport=null;}
  // A panel belongs to the project list; another screen releases its entry and opener.
@@ -1549,12 +1549,25 @@ document.addEventListener('keydown',event=>{
  event.preventDefault();state.settingsNav=false;paintSettingsNav();
  document.querySelector('[data-settings-nav]')?.focus({preventScroll:true});
 });
-function paintSettings(data) {
- const tab=route.split('/')[2]||'accounts';
+// An explicit-save form's unsaved edit belongs to the tab that holds it, so a settings reply arriving
+// from SSE, a login wake or a conflict re-read cannot replace the input or the focus under the person's
+// hands (§18.9). Auto-saved kinds keep their own drafts and are not this mark.
+const settingsFormField='#assistant-settings input,#assistant-settings select,#mcp-section input,#mcp-section select,#telegram-token,#judge-key-input';
+function settingsTabName() {return route?.split('/')[2]||'accounts';}
+// The mark lasts only while the tab that made it is still the tab on screen.
+function settingsFormUnsaved(tab) {return state.settingsFormTab===tab && !!document.querySelector('#content .settings-body');}
+document.addEventListener('input',event=>{if(screen==='settings' && event.target.closest?.(settingsFormField))state.settingsFormTab=settingsTabName();});
+document.addEventListener('change',event=>{if(screen==='settings' && event.target.closest?.(settingsFormField))state.settingsFormTab=settingsTabName();});
+function paintSettings(data,force=false) {
+ const tab=settingsTabName();
  if(tab==='theme'&&$('theme-editor'))return;
  // A full redraw replaces the table the panel sits over, so the panel goes with it: nothing to return to.
  closeModelPanel(false);
- $('content').innerHTML=V.settings({...data,roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
+ // The reply still lands in state.settings; only the body being written in stays until its own save.
+ if(!force && settingsFormUnsaved(tab)){accountQuotas();paintSettingsNav();return;}
+ state.settingsFormTab='';
+ const layout=V.settings({...data,roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
+ $('content').innerHTML=layout;
  paintSettingsNav();
  if(tab==='theme'){const theme=currentTheme(savedTheme),body=document.querySelector('.settings-body');body.innerHTML=Th.settingsTheme(theme);themePaint=Th.bind(body,theme,selectTheme,(message,kind='success')=>toast(message,kind));return;}
  accountQuotas();
@@ -2759,7 +2772,7 @@ async function sendSettings() {
    if(state.models)data.models=state.models;
    // A column gesture in flight keeps its table; the end callback reads the file again.
    if(screen==='settings' && tableSizing.active){state.settingsDirty=true;state.tablePending=true;}
-   else if(screen==='settings')paintSettings(data);
+   else if(screen==='settings')paintSettings(data,true);
    toast('설정 파일이 다른 곳에서 바뀌어 다시 불러왔다','info');
   } else if(result.status===400)settingsError(kind,result.error||result.message);
   else throw new Error(result.error||result.message||String(result.status));
@@ -3077,6 +3090,8 @@ async function assistantSettingsAction(action,button) {
    throw new Error(folder?'이 폴더를 찾을 수 없습니다: '+JSON.parse(folder[1]):result.error||'비서 설정을 저장하지 못했습니다.');
   }
   const data=await get('/api/settings');state.settings.assistant=data.assistant;state.settings.revision=data.revision;
+  // The accepted values replace the form this save came from, so the unsaved mark ends here (§18.9).
+  state.settingsFormTab='';
   if(section!==$('assistant-settings'))return;
   if(ruleAction){$('assistant-rules').innerHTML=V.assistantRules(data.assistant.rules);T.applyOrder($('assistant-rules').closest('table'));}
   else if(avatarAction){$('assistant-profile-photo').innerHTML=V.assistantPhoto(data.assistant);button.disabled=true;}
