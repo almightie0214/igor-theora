@@ -28,7 +28,7 @@ Go 직접 의존은 §2.2의 허용 목록(세 모듈)의 부분집합이다. �
 
 - **오류는 원인별로 구분한다.** 한 sentinel error를 서로 다른 원인 세 곳 이상에서 반환하지 않는다. 호출자가 분기할 원인은 각각 sentinel 또는 타입으로 구분하고, 나머지는 `fmt.Errorf("<무엇을 하다가>: %w", err)`로 맥락을 붙인다. `ErrConflict`·`ErrUnavailable`·`ErrInternal` 같은 범용 이름은 금지다. 원인을 잃으면 호출자가 적절한 실패 정책을 고를 수 없다.
 - **상태 전이는 한 곳에서 한다.** Task 상태 변경은 `core/graph`의 순수 전이 함수와 이를 적용하는 `core/store` 한 메서드가 소유한다. engine은 상태 문자열을 직접 쓰지 않는다. 결정·저장·외부 effect·표시를 구분하여 중복 writer를 막는다.
-- **동시성 원시는 `sync.Mutex`·`context`·채널이다.** 전역 가변 상태는 금지하고 goroutine 생성은 engine과 process 출력 drain에 둔다. 실행을 취소하고 끝까지 기다릴 주체를 분명히 하기 위해서다. UI 예외는 HTTP 서버·SSE·wake 접속 유지·변경 허브 수신 하나·Telegram polling·알림 판정·비동기 로그인·시작한 엔진의 `Wait`이며, 출처별 push 읽기는 같은 출처 안에서 직렬화한다 (§18). 자식에는 wake port 수신 하나와 한도 새로고침 조회 하나, 부모에는 자신이 띄운 UI의 `Wait` 하나를 허용한다 (§15).
+- **동시성 원시는 `sync.Mutex`·`context`·채널이다.** 전역 가변 상태는 금지하고 goroutine 생성은 engine과 process 출력 drain에 둔다. 실행을 취소하고 끝까지 기다릴 주체를 분명히 하기 위해서다. UI 예외는 HTTP 서버·SSE·wake 접속 유지·변경 허브 수신 하나·Telegram polling·알림 판정·비동기 로그인·시작한 엔진의 `Wait`이며, 출처별 push 읽기는 같은 출처 안에서 직렬화한다 (§18). 자식에는 wake port 수신 하나와 조회 작업자 하나(30초 Hive 타이머 포함), 부모에는 자신이 띄운 UI의 `Wait` 하나를 허용한다 (§15).
 - **Store 커밋 알림 예외.** 프로세스 시작 때 한 번 설정하는 `store.SetCommitNotifier`의 callback은 전역 상태 예외다. 알림이 설정된 쓰기 Store는 알림 goroutine 하나를 만들고 `Store.Close`가 남은 알림을 보내고 join한다. 읽기 전용 Store와 알림 없는 Store에는 훅·goroutine이 없다. SQLite 안에서 외부 알림을 보내지 않고 커밋 뒤에 전달하기 위한 경계다 (§5·§18).
 - **Nouls 배치 예외.** `core/codex.Judge.Nouls`는 40문항 배치를 goroutine·세마포어 채널·`sync.WaitGroup`으로 최대 네 요청까지 병렬 전송하고 호출 안에서 취소·join한다. 무제한 병렬 요청을 만들지 않는다.
 - **시간은 주입한다.** `core/engine`·`core/agent`·`core/briefer`는 `time.Now`·`time.Sleep`을 직접 호출하지 않는다. 실행 주체는 `Clock`을 받고 순수 packet은 시각 값만 받는다. 테스트는 가짜 시계를 써 실행 순서를 벽시계 속도에 묶지 않는다.

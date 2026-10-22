@@ -39,7 +39,7 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 		return row
 	}
 	auth := &codex.Auth{Provider: provider, APIKey: fields.APIKey, Email: fields.Email, AccountID: fields.Account}
-	row["tracked"] = providerOptions(provider, auth).QuotaURL != ""
+	row["tracked"] = providerOptions(provider, auth).QuotaURL != "" || portalSessionExists(settingsDir(project), provider, key)
 	if auth.IsAPIKey() {
 		row["kind"], row["name"], row["plan"] = "api_key", auth.DisplayName(key), "API 크레딧"
 		return row

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -30,7 +31,10 @@ func serveChild(ctx context.Context, project string, deps engine.Deps, port *wak
 	} else if contract.Contract == 0 {
 		wake = port.listener.Addr().String()
 	}
-	signals := &childSignals{project: project, wake: wake, ctx: ctx, cancel: cancel, store: deps.Store, query: query, now: time.Now}
+	ticker := time.NewTicker(portalPollInterval)
+	defer ticker.Stop()
+	signals := &childSignals{project: project, wake: wake, ctx: ctx, cancel: cancel, store: deps.Store, query: query, now: time.Now, wakeup: make(chan struct{}, 1), ticks: ticker.C}
+	signals.start()
 	defer signals.close()
 	after := deps.AfterTick
 	deps.AfterTick = func() {
@@ -72,8 +76,9 @@ func childHaltBinary(project string, executable func() (string, error), logger *
 	return &engine.ErrRestartInto{Binary: binary}
 }
 
-// Both wake and tick call check. One manual quota refresh job shares the
-// child's auth objects.
+// check raises the round marks the wake and tick paths ask for and leaves the
+// work to the one worker, so a signal that arrives during a round is not lost.
+// Wake and tick both call it.
 type childSignals struct {
 	mu            sync.Mutex
 	project, wake string
@@ -85,46 +90,117 @@ type childSignals struct {
 	done          chan struct{}
 	halted        bool
 	now           func() time.Time
+	// requests are the rounds waiting to run: all is every account and hive is
+	// the 30 second session poll. all already covers hive.
+	requests pollRequests
+	wakeup   chan struct{}
+	ticks    <-chan time.Time
+	// rounds receives one notice when a round ends. A test joins rounds this
+	// way; production leaves it nil.
+	rounds chan struct{}
+	// stopped is the session content whose poll the portal rejected, per Hive
+	// account key. The periodic poll waits until a login replaces that file.
+	stopped map[string][]byte
 }
 
+type pollRequests struct{ all, hive bool }
+
 func (s *childSignals) check() {
+	if s.control() {
+		return
+	}
+	if err := os.Remove(runtimePath(s.project, "quota")); err != nil {
+		return
+	}
+	s.mark(true)
+}
+
+// control handles the halt, stop, and reload signals and reports whether the
+// check ends there. Caller holds no mutex.
+func (s *childSignals) control() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := os.Remove(runtimePath(s.project, "halt")); err == nil {
 		s.halted = true
 		s.cancel()
-		return
+		return true
 	}
 	if _, err := os.Stat(runtimePath(s.project, "stop")); err == nil {
 		s.cancel()
-		return
+		return true
 	}
 	if s.ctx.Err() != nil {
-		return
+		return true
 	}
-	if err := os.Remove(runtimePath(s.project, "reload")); err == nil {
+	if err := os.Remove(runtimePath(s.project, "reload")); err == nil && s.reload != nil {
 		s.reload()
 	}
-	if err := os.Remove(runtimePath(s.project, "quota")); err != nil {
-		return
-	}
-	if s.busy() {
-		return
-	}
-	s.done = make(chan struct{})
-	go func(done chan struct{}) { defer close(done); s.refresh() }(s.done)
+	return false
 }
 
-// busy reports a running quota job. Caller holds the mutex.
-func (s *childSignals) busy() bool {
-	if s.done == nil {
-		return false
+// mark raises one round request and wakes the worker.
+func (s *childSignals) mark(all bool) {
+	s.mu.Lock()
+	if all {
+		s.requests.all = true
+	} else {
+		s.requests.hive = true
 	}
+	s.mu.Unlock()
 	select {
-	case <-s.done:
-		return false
+	case s.wakeup <- struct{}{}:
 	default:
-		return true
+	}
+}
+
+// take reads and clears the raised requests.
+func (s *childSignals) take() (all, hive bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all, hive = s.requests.all, s.requests.hive
+	s.requests = pollRequests{}
+	return all, hive
+}
+
+// start opens the child's one quota worker.
+func (s *childSignals) start() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.done != nil {
+		return
+	}
+	done := make(chan struct{})
+	s.done = done
+	go func() { defer close(done); s.poll() }()
+}
+
+// poll runs the requests left standing and otherwise waits for a mark or the 30
+// second session tick. The execution ctx ends it and close joins it.
+func (s *childSignals) poll() {
+	for s.ctx.Err() == nil {
+		all, hive := s.take()
+		switch {
+		case all:
+			s.refresh()
+		case hive:
+			s.pollSessions()
+		default:
+			select {
+			case <-s.ctx.Done():
+				return
+			case _, ok := <-s.ticks:
+				if !ok {
+					return
+				}
+				s.mark(false)
+			case <-s.wakeup:
+			}
+			continue
+		}
+		// The test joins a round through this notice; production has none.
+		if s.rounds != nil {
+			s.rounds <- struct{}{}
+		}
 	}
 }
 
@@ -138,6 +214,8 @@ func (s *childSignals) close() {
 	}
 }
 
+// refresh is one round over every account that can be queried, Hive sessions
+// included.
 func (s *childSignals) refresh() {
 	defer connectProjectWake(s.project, s.wake)
 	dir := settingsDir(s.project)
@@ -146,26 +224,80 @@ func (s *childSignals) refresh() {
 			if s.ctx.Err() != nil {
 				return
 			}
-			s.queryAccount(dir, name, key)
+			s.queryAccount(dir, name, key, true)
 		}
 	}
 }
 
-// queryAccount queries and saves one account whose auth file exists and
-// reports whether it queried.
-func (s *childSignals) queryAccount(dir, name, key string) bool {
+// pollSessions is one round over the Hive accounts that saved a portal session.
+func (s *childSignals) pollSessions() {
+	defer connectProjectWake(s.project, s.wake)
+	dir := settingsDir(s.project)
+	for _, key := range accountFiles(dir, "hive") {
+		if s.ctx.Err() != nil {
+			return
+		}
+		s.queryAccount(dir, "hive", key, false)
+	}
+}
+
+// queryAccount queries and saves one account whose auth file exists and whose
+// preset states a quota endpoint or whose Hive portal session reads a balance.
+// A manual round also polls an account whose session the portal rejected, so
+// the account's completion is observable.
+func (s *childSignals) queryAccount(dir, name, key string, manual bool) {
 	if !accountFileExists(dir, name, key) {
-		return false
+		return
 	}
 	_, number, _ := accountNumberFromKey(name, key)
 	if auth, err := codex.LoadAuth(filepath.Join(dir, accountFileName(name, number, ".json"))); err == nil && providerOptions(name, auth).QuotaURL == "" {
-		return false
+		session, err := readPortalSession(dir, name, key)
+		if err != nil || !manual && s.portalStopped(key, session) {
+			return
+		}
+		s.pollAccount(key, session)
+		return
 	}
+	s.pollAccount(key, nil)
+}
+
+// pollAccount queries one account and saves the result. session is the saved
+// portal session this round read, nil for an account without one.
+func (s *childSignals) pollAccount(key string, session []byte) {
 	ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
 	q, err := s.query(ctx, key)
 	cancel()
+	switch {
+	case session != nil && errors.Is(err, codex.ErrPortalLogin):
+		s.setPortalStop(key, session)
+		err = errors.New(portalLoginError)
+	case session != nil && err == nil:
+		s.setPortalStop(key, nil)
+	}
 	saveQueried(s.ctx, s.store, key, q, err, s.now())
-	return true
+}
+
+// setPortalStop records the session whose poll the portal rejected, so the
+// periodic poll waits for a new login to replace that file. A nil session ends
+// the stop.
+func (s *childSignals) setPortalStop(key string, session []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if session == nil {
+		delete(s.stopped, key)
+		return
+	}
+	if s.stopped == nil {
+		s.stopped = make(map[string][]byte)
+	}
+	s.stopped[key] = session
+}
+
+func (s *childSignals) portalStopped(key string, session []byte) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stopped, ok := s.stopped[key]
+	return ok && bytes.Equal(stopped, session)
 }
 
 // accountFileExists reports whether key names an account of provider name
@@ -206,6 +338,12 @@ func (p *fileProvider) quota(ctx context.Context, key string) (codex.Quota, erro
 		p.files[key] = file
 	}
 	p.mu.Unlock()
+	if q, err, session := portalQuota(ctx, p.dir, key, p.now()); session {
+		if err == nil {
+			p.keepQueried(key, q)
+		}
+		return q, err
+	}
 	client, err := p.loadClient(name, file)
 	if err != nil {
 		return codex.Quota{}, err

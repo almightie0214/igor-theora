@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -298,4 +299,428 @@ func caseCoralKeyQuota(t *testing.T) {
 	if calls != 2 || len(rows) != 1 {
 		t.Fatal(calls, rows)
 	}
+}
+
+// portalPoll runs the child's one quota worker against a fake portal, a fake
+// clock, and the real session file. A round is joined through the worker's own
+// end-of-round notice rather than a wall clock window.
+type portalPoll struct {
+	t       *testing.T
+	project string
+	store   *store.Store
+	signals *childSignals
+	ticks   chan time.Time
+	rounds  chan struct{}
+	cancel  context.CancelFunc
+
+	mu     sync.Mutex
+	clock  time.Time
+	status map[string]int
+	rotate string
+	bal    string
+	hold   chan struct{}
+	enter  chan string
+	calls  []string
+	sent   []string
+	active int
+	peak   int
+	closed int
+}
+
+func newPortalPoll(t *testing.T) *portalPoll {
+	f := &portalPoll{t: t, ticks: make(chan time.Time, 8), rounds: make(chan struct{}, 32),
+		clock: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), status: map[string]int{}, enter: make(chan string, 8), bal: "1"}
+	server := httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(server.Close)
+	before := portalEndpoint
+	portalEndpoint = server.URL
+	t.Cleanup(func() { portalEndpoint = before })
+	f.project, f.store = projectStore(t)
+	provider := newFileProvider(f.project, quietLogger())
+	provider.store = f.store
+	provider.now = f.now
+	query := func(ctx context.Context, key string) (codex.Quota, error) {
+		f.mu.Lock()
+		f.calls = append(f.calls, key)
+		f.mu.Unlock()
+		if key == "coral" {
+			return codex.Quota{Credits: "$1.00", CreditState: "usable"}, nil
+		}
+		return provider.quota(ctx, key)
+	}
+	ctx, cancel := context.WithCancel(contractContext(t))
+	f.cancel = cancel
+	f.signals = &childSignals{project: f.project, wake: "invalid-test-address", ctx: ctx, cancel: cancel,
+		store: f.store, now: f.now, query: query, wakeup: make(chan struct{}, 1), ticks: f.ticks, rounds: f.rounds}
+	t.Cleanup(func() { cancel(); f.signals.close() })
+	return f
+}
+
+func (f *portalPoll) serve(w http.ResponseWriter, r *http.Request) {
+	sent := strings.TrimPrefix(r.Header.Get("Cookie"), "hive-portal-production=")
+	f.mu.Lock()
+	f.sent = append(f.sent, sent)
+	f.active++
+	if f.active > f.peak {
+		f.peak = f.active
+	}
+	status, rotation, balance, hold := f.status[sent], f.rotate, f.bal, f.hold
+	f.mu.Unlock()
+	defer func() {
+		f.mu.Lock()
+		f.active--
+		f.mu.Unlock()
+	}()
+	if hold != nil {
+		f.enter <- sent
+		<-hold
+	}
+	if rotation != "" {
+		http.SetCookie(w, &http.Cookie{Name: "hive-portal-production", Value: rotation, Path: "/", HttpOnly: true})
+	}
+	if status != 0 && status != http.StatusOK {
+		http.Error(w, "{}", status)
+		return
+	}
+	fmt.Fprintf(w, `{"data":{"billing_info":{"balance":%q,"recurring":false}}}`, balance)
+}
+
+func (f *portalPoll) now() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.clock
+}
+
+// set edits the portal's state under its mutex.
+func (f *portalPoll) set(fn func(*portalPoll)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fn(f)
+}
+
+// fire is one 30 second tick; manual is the runtime quota signal
+// /quota/refresh writes.
+func (f *portalPoll) fire() { f.ticks <- f.now() }
+
+func (f *portalPoll) manual() {
+	writeTestFile(f.t, runtimePath(f.project, "quota"), "")
+	f.signals.check()
+}
+
+func (f *portalPoll) release() {
+	f.mu.Lock()
+	hold := f.hold
+	f.hold = nil
+	f.mu.Unlock()
+	if hold != nil {
+		close(hold)
+	}
+}
+
+func (f *portalPoll) awaitEnter() string {
+	select {
+	case cookie := <-f.enter:
+		return cookie
+	case <-contractContext(f.t).Done():
+		f.t.Fatal("the portal request did not start")
+		return ""
+	}
+}
+
+func (f *portalPoll) awaitRound() {
+	select {
+	case <-f.rounds:
+		f.mu.Lock()
+		f.closed++
+		f.mu.Unlock()
+	case <-contractContext(f.t).Done():
+		f.t.Fatal("the quota round did not finish")
+	}
+}
+
+// want checks the accounts queried so far and the cookies sent so far.
+func (f *portalPoll) want(calls, sent []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if calls != nil && !reflect.DeepEqual(f.calls, calls) || sent != nil && !reflect.DeepEqual(f.sent, sent) {
+		f.t.Fatalf("queried %v sent %v; want %v %v", f.calls, f.sent, calls, sent)
+	}
+}
+
+func (f *portalPoll) row(key string) store.Quota { return quotaRowsByKey(f.t, f.store)[key] }
+
+func (f *portalPoll) addAccount(provider string) {
+	writeTestFile(f.t, authPath(f.project, provider), fmt.Sprintf(`{"provider":%q,"api_key":"test-key-123456789012345"}`, provider))
+}
+
+func (f *portalPoll) addSession(key, cookie string) string {
+	session, _ := portalSessionPath(settingsDir(f.project), "hive", key)
+	body, err := json.Marshal(codex.HivePortal{Org: "77", Cookies: []codex.PortalCookie{{Name: "hive-portal-production", Value: cookie, Path: "/"}}})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	writeTestFile(f.t, session, string(body))
+	return session
+}
+
+// caseHivePortalPoll checks the one worker's rounds, its locked session writes,
+// the portal stop after a rejection, and that a round raised during another
+// round is not lost (§8.1, §8.5).
+func caseHivePortalPoll(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{"SessionAccountsPolled", checkPortalSessionPoll},
+		{"CookieRotationAndLockedWrite", checkPortalCookieWrite},
+		{"PortalStopAndManualRound", checkPortalStop},
+		{"SignalDuringRound", checkPortalSignalDuringRound},
+		{"NewSessionAfterRejectedRound", checkPortalNewSession},
+		{"BothMarksOneRound", checkPortalBothMarks},
+		{"OneWorkerJoinsOnCancel", checkPortalWorkerJoin},
+	} {
+		t.Run(tc.name, tc.run)
+	}
+}
+
+func checkPortalSessionPoll(t *testing.T) {
+	f := newPortalPoll(t)
+	f.addAccount("coral")
+	f.addAccount("hive")
+	f.addAccount("hive-2")
+	f.addSession("hive", "a")
+	f.set(func(g *portalPoll) { g.bal = "12.345" })
+	f.signals.start()
+	f.fire()
+	f.awaitRound()
+	f.want([]string{"hive"}, nil)
+	if row := f.row("hive"); row.Credits != "$12.35" || row.CreditState != "usable" || !row.ObservedAt.Equal(f.now()) {
+		t.Fatal("the first poll did not save the balance", row)
+	}
+	if _, ok := quotaRowsByKey(t, f.store)["hive-2"]; ok {
+		t.Fatal("a Hive account without a session was queried")
+	}
+	first := f.row("hive").ObservedAt
+	f.set(func(g *portalPoll) { g.bal = "0"; g.clock = g.clock.Add(portalPollInterval) })
+	f.fire()
+	f.awaitRound()
+	if row := f.row("hive"); row.Credits != "$0.00" || row.CreditState != "none" || !row.ObservedAt.After(first) {
+		t.Fatal("the next 30 second poll did not save again", row)
+	}
+}
+
+func checkPortalCookieWrite(t *testing.T) {
+	f := newPortalPoll(t)
+	f.addAccount("hive")
+	session := f.addSession("hive", "a")
+	f.set(func(g *portalPoll) { g.rotate = "b" })
+	f.signals.start()
+	f.fire()
+	f.awaitRound()
+	if value := sessionCookie(t, session); value != "b" {
+		t.Fatal("a response cookie did not reach the session file", value)
+	}
+
+	f.set(func(g *portalPoll) { g.rotate = "c"; g.hold = make(chan struct{}) })
+	f.fire()
+	f.awaitEnter()
+	writeTestFile(t, session, `{"org_id":"77","cookies":[{"name":"hive-portal-production","value":"mine","path":"/"}]}`)
+	f.release()
+	f.awaitRound()
+	if value := sessionCookie(t, session); value != "mine" {
+		t.Fatal("a session file replaced during the request was overwritten", value)
+	}
+
+	f.set(func(g *portalPoll) { g.hold = make(chan struct{}) })
+	f.fire()
+	f.awaitEnter()
+	if err := os.Remove(session); err != nil {
+		t.Fatal(err)
+	}
+	f.release()
+	f.awaitRound()
+	if _, err := os.Stat(session); !os.IsNotExist(err) {
+		t.Fatal("a session file deleted during the request came back", err)
+	}
+
+	session = f.addSession("hive", "d")
+	f.set(func(g *portalPoll) { g.rotate = "e" })
+	release, err := codex.LockFile(f.signals.ctx, portalLockPath(session))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.fire()
+	f.awaitRound()
+	if value := sessionCookie(t, session); value != "d" {
+		t.Fatal("the writer ignored a held portal lock", value)
+	}
+	if err := release(); err != nil {
+		t.Fatal(err)
+	}
+	f.fire()
+	f.awaitRound()
+	if value := sessionCookie(t, session); value != "e" {
+		t.Fatal("the released lock did not let the next round write", value)
+	}
+}
+
+func checkPortalStop(t *testing.T) {
+	f := newPortalPoll(t)
+	f.addAccount("hive")
+	f.addSession("hive", "a")
+	f.set(func(g *portalPoll) { g.status["a"] = http.StatusUnauthorized })
+	f.signals.start()
+	f.fire()
+	f.awaitRound()
+	row := f.row("hive")
+	if row.Error != portalLoginError || !row.ErrorAt.Equal(f.now()) {
+		t.Fatal("a rejected session did not store its line", row)
+	}
+	f.set(func(g *portalPoll) { g.clock = g.clock.Add(portalPollInterval) })
+	f.fire()
+	f.awaitRound()
+	f.want(nil, []string{"a"})
+	f.set(func(g *portalPoll) { g.clock = g.clock.Add(portalPollInterval) })
+	f.manual()
+	f.awaitRound()
+	if stopped := f.row("hive"); !stopped.ErrorAt.After(row.ErrorAt) || stopped.Error != portalLoginError {
+		t.Fatal("the manual poll did not move the error time", stopped)
+	}
+	f.addSession("hive", "b")
+	f.set(func(g *portalPoll) { g.bal = "7"; g.clock = g.clock.Add(portalPollInterval) })
+	f.fire()
+	f.awaitRound()
+	if after := f.row("hive"); after.Error != "" || after.Credits != "$7.00" {
+		t.Fatal("the poll after the new login kept the rejection", after)
+	}
+}
+
+func checkPortalSignalDuringRound(t *testing.T) {
+	f := newPortalPoll(t)
+	f.addAccount("coral")
+	f.addAccount("hive")
+	f.addSession("hive", "a")
+	f.signals.start()
+	f.set(func(g *portalPoll) { g.hold = make(chan struct{}) })
+	f.fire()
+	f.awaitEnter()
+	f.manual()
+	f.release()
+	f.awaitRound()
+	f.awaitRound()
+	f.want([]string{"hive", "coral", "hive"}, nil)
+
+	f.set(func(g *portalPoll) { g.calls, g.sent, g.closed = nil, nil, 0 })
+	f.set(func(g *portalPoll) { g.hold = make(chan struct{}) })
+	f.manual()
+	f.awaitEnter()
+	f.manual()
+	f.release()
+	f.awaitRound()
+	f.awaitRound()
+	f.want([]string{"coral", "hive", "coral", "hive"}, nil)
+}
+
+func checkPortalNewSession(t *testing.T) {
+	f := newPortalPoll(t)
+	f.addAccount("hive")
+	f.addSession("hive", "old")
+	f.set(func(g *portalPoll) {
+		g.status["old"] = http.StatusUnauthorized
+		g.bal = "9"
+		g.hold = make(chan struct{})
+	})
+	f.signals.start()
+	f.manual()
+	if sent := f.awaitEnter(); sent != "old" {
+		t.Fatal("the round did not send the old session", sent)
+	}
+	f.addSession("hive", "new")
+	f.manual()
+	f.release()
+	f.awaitRound()
+	f.awaitRound()
+	row := f.row("hive")
+	if row.Error != "" || row.Credits != "$9.00" || !row.ObservedAt.Equal(f.now()) {
+		t.Fatal("the new session was not polled without a clock advance", row)
+	}
+	f.want(nil, []string{"old", "new"})
+}
+
+func checkPortalBothMarks(t *testing.T) {
+	f := newPortalPoll(t)
+	f.addAccount("coral")
+	f.addAccount("hive")
+	f.addSession("hive", "a")
+	f.signals.start()
+	f.set(func(g *portalPoll) { g.hold = make(chan struct{}) })
+	f.manual()
+	f.awaitEnter()
+	f.signals.mark(true)
+	f.signals.mark(false)
+	f.release()
+	f.awaitRound()
+	f.awaitRound()
+	f.want([]string{"coral", "hive", "coral", "hive"}, nil)
+	if all, hive := f.signals.take(); all || hive {
+		t.Fatal("a round was left standing after the combined round", all, hive)
+	}
+	f.mu.Lock()
+	closed := f.closed
+	f.mu.Unlock()
+	if closed != 2 {
+		t.Fatal("a standing mark ran an extra round", closed)
+	}
+}
+
+func checkPortalWorkerJoin(t *testing.T) {
+	f := newPortalPoll(t)
+	f.addAccount("hive")
+	f.addAccount("hive-2")
+	f.addSession("hive", "a")
+	f.addSession("hive-2", "a")
+	f.signals.start()
+	done := f.signals.done
+	f.signals.start()
+	if f.signals.done != done {
+		t.Fatal("a second start opened another worker")
+	}
+	f.fire()
+	f.awaitRound()
+	f.mu.Lock()
+	peak := f.peak
+	f.mu.Unlock()
+	if peak != 1 {
+		t.Fatal("two portal requests overlapped inside the one worker", peak)
+	}
+	f.cancel()
+	joined := make(chan struct{})
+	go func() { defer close(joined); f.signals.close() }()
+	select {
+	case <-joined:
+	case <-contractContext(t).Done():
+		t.Fatal("close did not join the worker after cancellation")
+	}
+	select {
+	case <-done:
+	default:
+		t.Fatal("the worker outlived its join")
+	}
+}
+
+func sessionCookie(t *testing.T, path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var portal codex.HivePortal
+	if err := json.Unmarshal(data, &portal); err != nil {
+		t.Fatal(err)
+	}
+	for _, cookie := range portal.Cookies {
+		if cookie.Name == "hive-portal-production" {
+			return cookie.Value
+		}
+	}
+	return ""
 }
