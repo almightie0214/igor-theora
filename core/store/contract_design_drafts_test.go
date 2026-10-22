@@ -162,15 +162,16 @@ func changeReadyDraft(t *testing.T, s *Store, chat int64, mode string) {
 
 func checkReadyRegistration(t *testing.T, s *Store, chat, passRun int64) {
 	ctx, at := context.Background(), designAt()
-	_, err := s.RegisterReadyDesign(ctx, chat, "ready", 2, at)
+	// The engine ends a review PASS with the ready notice, which registration
+	// replaces. It is set before any refused call, so a refusal that wrongly
+	// wrote the turn would leave the wrong notice behind.
+	readyNotice := "r1은 등록 준비가 됐습니다. 등록 요청 전에는 등록하지 않습니다."
+	_, err := s.db.Exec(`UPDATE design_turns SET notice=?,unread=0 WHERE chat_id=? AND kind='review' AND run_id=?`, readyNotice, chat, passRun)
+	designError(t, err, nil)
+	_, err = s.RegisterReadyDesign(ctx, chat, "ready", 2, at)
 	designError(t, err, ErrDesignDraftChanged)
 	_, err = s.RegisterReadyDesign(ctx, chat+100, "ready", 1, at)
 	designError(t, err, sql.ErrNoRows)
-	// The engine ends a review PASS with the ready notice, which registration
-	// replaces; a refused registration leaves it alone.
-	readyNotice := "r1은 등록 준비가 됐습니다. 등록 요청 전에는 등록하지 않습니다."
-	_, err = s.db.Exec(`UPDATE design_turns SET notice=?,unread=0 WHERE chat_id=? AND kind='review' AND run_id=?`, readyNotice, chat, passRun)
-	designError(t, err, nil)
 	if notice := turnNotice(t, s, chat, passRun); notice != readyNotice {
 		t.Fatalf("notice after refused registration = %q", notice)
 	}
@@ -195,6 +196,10 @@ func checkReadyRegistration(t *testing.T, s *Store, chat, passRun int64) {
 	}
 	_, err = s.RegisterReadyDesign(ctx, chat, "ready", 1, at)
 	designError(t, err, ErrDesignNotReady)
+	// A refused re-registration also leaves the settled notice alone.
+	if notice := turnNotice(t, s, chat, passRun); notice != "Goal ready를 등록했습니다. [Goal 확인](/projects)." {
+		t.Fatalf("notice after refused re-registration = %q", notice)
+	}
 }
 
 func turnNotice(t *testing.T, s *Store, chat, run int64) string {
