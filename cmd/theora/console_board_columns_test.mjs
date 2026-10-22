@@ -508,9 +508,16 @@ await move('/done?project=A&view=tasks');await flush();headers('.done-table',['G
 assert.equal($('.done-table td[data-col="id"]').textContent,'T-530');assert.equal($('.done-table .project-origin'),null);
 const old=document.createElement('div');old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,{mode:'stopped'},'stopped');
 assert.equal(old.querySelector('[data-action="run-until"]').closest('td').dataset.col,'actions');
-// A row whose project's run-scope control is unknown offers no until button, but keeps retry.
-old.innerHTML=V.goalTaskRow({...rows[3],execution:null},rows,null,'running');
+// A ready row whose project's run-scope control is unknown draws no until button, while
+// the very same row with a stopped control does; a regression that hands it a control
+// therefore shows the button here.
+old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,null,'running');
 assert.equal(old.querySelector('[data-action="run-until"]'),null,'an unknown run-scope control produced an until button');
+old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,{mode:'stopped'},'running');
+assert.ok(old.querySelector('[data-action="run-until"]'),'a ready row with its own run scope lost the until button');
+// A blocked row keeps its retry with no until button until its attempt is selected.
+old.innerHTML=V.goalTaskRow({...rows[3],execution:null},rows,null,'running');
+assert.equal(old.querySelector('[data-action="run-until"]'),null);
 assert.ok(old.querySelector('[data-action="retry"]'));
 // A whole-project board names the row's project; a one-project board does not.
 old.innerHTML=V.taskRow({...rows[0],execution:null},rows,null,'running','Beta');assert.equal(old.querySelector('[data-col="id"] .row-project').textContent,'Beta');

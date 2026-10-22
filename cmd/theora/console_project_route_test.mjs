@@ -502,14 +502,19 @@ for(const [source,expected] of [['A','A'],['B','B']]) {
 }
 // A Goal action without a source changes the console's own project.
 await run("sendAction('goal-start',{dataset:{goal:'g'}})");assert.equal(writes.at(-1).url.searchParams.has('project'),false);
-// A foreign board row's own retry button sends to that row's project, and its
-// missing run-scope control is not replaced by the startup project's.
+// A foreign board row keeps its own source. Its row is in the state where the
+// startup project's stopped run scope draws a run-until button on its own rows, so a
+// foreign row that received that control would show one here; its retry still sends
+// to its own project.
 await move('/tasks?project=&view=status');await flush();
+rows[1].status='ready';rows[1].blocked_reason='';await push();
 const foreignRow=document.querySelector('#board tr[data-task="B/g/t"]');
 assert.ok(foreignRow,'the foreign board row is missing');
+assert.ok(document.querySelector('#board tr[data-task="A/g/t"] [data-action="run-until"]'),'the startup project row lost its own run scope');
 assert.equal(foreignRow.querySelector('[data-action="run-until"]'),null,'the startup project run scope was offered on another project row');
 assert.equal(foreignRow.getAttribute('aria-label').includes('Beta'),true,'a whole-project row did not name its project');
-const rowRetry=foreignRow.querySelector('[data-action="retry"]');assert.ok(rowRetry,'the foreign row lost its retry');
+rows[1].status='blocked';rows[1].blocked_reason='budget_exhausted: fixture';await push();
+const rowRetry=document.querySelector('#board tr[data-task="B/g/t"] [data-action="retry"]');assert.ok(rowRetry,'the foreign row lost its retry');
 rowRetry.click();await flush();
 {const write=writes.at(-1);assert.equal(write.url.pathname,'/task/retry');assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('task'),'g/t');}
 // A single-project board does not repeat its project on each row.
