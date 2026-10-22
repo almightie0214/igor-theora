@@ -53,10 +53,10 @@ console.log('PASS settings behavior: account states/escape, chip matrix, lazy mo
  toggle().click();toggle().click();
  assert.deepEqual(sent(),[],'opening the menu sent an unsent edit');
  await save();
- assert.deepEqual(sent().map(entry=>[entry.path,entry.body]),[['/settings/limits',{max_parallel_tasks:5}]]);
+ assert.deepEqual(sent().map(entry=>[entry.path,entry.body]),[['/settings/limits',{max_parallel_tasks:5,compaction_percent:50}]]);
  assert.equal(toggle().getAttribute('aria-expanded'),'false');
  assert.equal($('max-parallel-tasks').value,'5','the accepted change left the field');
- run('settingsServer.limits={max_parallel_tasks:5}');
+ run('settingsServer.limits={max_parallel_tasks:5,compaction_percent:50}');
  await move('/settings/roles');await flush();
  $('models-card').querySelector('[data-action="models-fold"]').click();
  const search=()=>$('models-card').querySelector('[data-models-search]');

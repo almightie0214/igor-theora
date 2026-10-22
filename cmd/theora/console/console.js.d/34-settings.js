@@ -4,7 +4,7 @@ function applySettingsDrafts(data) {
  for(const [kind,payload] of state.saveDrafts){
   if(kind==='models')data.models_shown=payload.shown;
   if(kind==='retro')Object.assign(data.retro,payload.retro);
-  if(kind==='limits')data.limits={max_parallel_tasks:payload.max_parallel_tasks};
+  if(kind==='limits')data.limits={max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent};
   if(kind==='cache')data.cache={claude_ttl:payload.claude_ttl};
   if(kind==='judge')data.judge={...data.judge,enabled:payload.enabled};
   if(kind.startsWith('credits:')){

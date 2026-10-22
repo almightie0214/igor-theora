@@ -44,7 +44,7 @@ func caseConsoleWriteSourceBoundary(t *testing.T) {
 	for _, path := range []string{"/settings/limits", "/project/add"} {
 		body := `{"path":` + string(target) + `}`
 		if path == "/settings/limits" {
-			body = `{"max_parallel_tasks":3}`
+			body = `{"max_parallel_tasks":3,"compaction_percent":50}`
 		}
 		if out := projectRequest(h, "POST", path+"?project="+foreign, "application/json", body); out.Code != 400 || strings.Contains(out.Body.String(), "max_parallel_tasks") || strings.Contains(out.Body.String(), "repository") {
 			t.Fatal(path, "foreign source was accepted past the boundary", out.Code, out.Body)
@@ -53,13 +53,13 @@ func caseConsoleWriteSourceBoundary(t *testing.T) {
 			t.Fatal(path, "repeated source", out.Code, out.Body)
 		}
 	}
-	if out := projectRequest(h, "POST", "/settings/limits?project="+strings.Repeat("0", 64), "application/json", `{"max_parallel_tasks":3}`); out.Code != 400 {
+	if out := projectRequest(h, "POST", "/settings/limits?project="+strings.Repeat("0", 64), "application/json", `{"max_parallel_tasks":3,"compaction_percent":50}`); out.Code != 400 {
 		t.Fatal("unknown source", out.Code, out.Body)
 	}
-	if out := projectRequest(h, "POST", "/settings/limits?project="+current+"&days=7", "application/json", `{"max_parallel_tasks":3}`); out.Code != 400 {
+	if out := projectRequest(h, "POST", "/settings/limits?project="+current+"&days=7", "application/json", `{"max_parallel_tasks":3,"compaction_percent":50}`); out.Code != 400 {
 		t.Fatal("extra query", out.Code, out.Body)
 	}
-	if out := projectRequest(h, "POST", "/settings/limits?project="+current, "application/json", `{"max_parallel_tasks":3}`); out.Code != 200 {
+	if out := projectRequest(h, "POST", "/settings/limits?project="+current, "application/json", `{"max_parallel_tasks":3,"compaction_percent":50}`); out.Code != 200 {
 		t.Fatal("current source", out.Code, out.Body)
 	}
 	// A remove by list name would succeed if the source boundary let the request through, so 400 is the boundary itself.
@@ -399,11 +399,11 @@ func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
 	c.wakeEngine = func(project, address string) {
 		wakes++
 		cfg, err := config.Load(path)
-		if project != c.home || address != "127.0.0.1:1234" || err != nil || cfg.Limits.MaxParallelTasks != 4 {
+		if project != c.home || address != "127.0.0.1:1234" || err != nil || cfg.Limits.MaxParallelTasks != 4 || cfg.Limits.CompactionPercent != 80 {
 			t.Error("wake before save", cfg, err)
 		}
 	}
-	if r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":4}`); r.Code != 200 {
+	if r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":4,"compaction_percent":80}`); r.Code != 200 {
 		t.Fatal(r.Code, r.Body)
 	}
 	var before, after map[string]json.RawMessage
@@ -421,26 +421,46 @@ func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
 		}
 	}
 	cfg, err := config.Load(path)
-	if err != nil || cfg.Limits.MaxAttempts != 7 || wakes != 1 {
+	if err != nil || cfg.Limits.MaxAttempts != 7 || cfg.Limits.CompactionPercent != 80 || wakes != 1 {
 		t.Fatal(cfg, wakes, err)
 	}
-	writeTestFile(t, path, `{"tools":{"run_timeout":"-1s"}}`)
-	if r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":2}`); r.Code != 500 {
-		t.Fatal(r.Code, r.Body)
+	settings, err := consoleSettings(dir)
+	if err != nil || settings["limits"].(consoleRow)["compaction_percent"] != 80 {
+		t.Fatal(settings, err)
 	}
-	data, err = os.ReadFile(path)
-	if err != nil || string(data) != `{"tools":{"run_timeout":"-1s"}}` {
-		t.Fatal("failed validation published file", string(data), err)
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":2}`); r.Code != 500 {
-		t.Fatal(r.Code, r.Body)
-	}
-	if wakes != 1 {
-		t.Fatal("failed save woke engine", wakes)
-	}
+	t.Run("invalid input leaves file", func(t *testing.T) {
+		for _, body := range []string{
+			`{"max_parallel_tasks":4,"compaction_percent":49}`, `{"max_parallel_tasks":4,"compaction_percent":96}`,
+			`{"max_parallel_tasks":4,"compaction_percent":80.5}`, `{"max_parallel_tasks":4,"compaction_percent":null}`,
+			`{"max_parallel_tasks":4}`, `{"max_parallel_tasks":0,"compaction_percent":80}`,
+		} {
+			if r := consolePost(h, "/settings/limits", body); r.Code != 400 {
+				t.Fatal(body, r.Code, r.Body)
+			}
+			if after := readFileString(t, path); after != string(data) || wakes != 1 {
+				t.Fatal("invalid input changed file or woke engine", body, after, wakes)
+			}
+		}
+	})
+	t.Run("write failure leaves file", func(t *testing.T) {
+		writeTestFile(t, path, `{"tools":{"run_timeout":"-1s"}}`)
+		if r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":2,"compaction_percent":50}`); r.Code != 500 {
+			t.Fatal(r.Code, r.Body)
+		}
+		data, err = os.ReadFile(path)
+		if err != nil || string(data) != `{"tools":{"run_timeout":"-1s"}}` {
+			t.Fatal("failed validation published file", string(data), err)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":2,"compaction_percent":50}`); r.Code != 500 {
+			t.Fatal(r.Code, r.Body)
+		}
+		if wakes != 1 {
+			t.Fatal("failed save woke engine", wakes)
+		}
+	})
 }
 
 func awaitSignal(t *testing.T, ch <-chan struct{}) {

@@ -10,6 +10,19 @@ const limit=$('max-parallel-tasks');assert.equal(limit.value,'2');assert.equal(l
 limit.value='20';dispatch('input',{target:limit});await save();assert.deepEqual(sent(),[]);assert.match($('limits-section').querySelector('.model-error').textContent,/1~16/);
 run('settingsStatus=400');limit.value='3';dispatch('input',{target:limit});await save();assert.equal(sent().at(-1).body.max_parallel_tasks,3);assert.match($('limits-section').querySelector('.model-error').textContent,/test refusal/);
 run('state.saveDrafts.clear();state.saveQueue.clear();state.saveMarks.clear();settingsStatus=200');clearSent();
+const percent=$('compaction-percent'),percentText=$('compaction-percent-value');
+assert.equal(percent.getAttribute('type'),'range');assert.equal(percent.getAttribute('min'),'50');assert.equal(percent.getAttribute('max'),'95');assert.equal(percent.getAttribute('step'),'5');
+assert.equal(percent.value,'50');assert.equal(percentText.textContent,'50%');
+percent.value='80';dispatch('input',{target:percent});assert.equal(percentText.textContent,'80%');await save();assert.deepEqual(sent(),[],'input must only update the percent label');
+dispatch('change',{target:percent});await save();assert.deepEqual(sent().map(r=>[r.path,r.body]),[['/settings/limits',{max_parallel_tasks:3,compaction_percent:80}]]);
+assert.equal(run('state.settings.limits.compaction_percent'),80);
+clearSent();limit.value='4';dispatch('input',{target:limit});await save();assert.deepEqual(sent().at(-1).body,{max_parallel_tasks:4,compaction_percent:80});
+clearSent();
+run('settingsServer.limits={max_parallel_tasks:4,compaction_percent:81}');await run('refresh(true)');await flush();
+assert.equal($('compaction-percent-value').textContent,'81%');
+// Browsers snap a range value to its step, but changing the other limit must retain the saved integer.
+$('compaction-percent').value='80';$('max-parallel-tasks').value='5';dispatch('input',{target:$('max-parallel-tasks')});await save();assert.deepEqual(sent().at(-1).body,{max_parallel_tasks:5,compaction_percent:81});
+clearSent();
 // A browser radio group unchecks its siblings; select one the same way here.
 const chooseTtl=value=>{for(const input of document.querySelectorAll('#cache-section [data-cache]'))input.checked=input.value===value;dispatch('change',{target:document.querySelector(`#cache-section [data-cache][value="${value}"]`)});};
 assert.equal(document.querySelector('#cache-section [data-cache]:checked').value,'1h');
