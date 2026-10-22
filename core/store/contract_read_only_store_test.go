@@ -20,6 +20,7 @@ func TestReadOnlyStore(t *testing.T) {
 	}{
 		{"StoreReadOnly", checkStoreReadOnly},
 		{"ReadOnlyBeforeExecutionSchema", checkReadOnlyBeforeExecutionSchema},
+		{"DesignDeliveriesReadOnly", checkDesignDeliveriesReadOnly},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -316,6 +317,95 @@ func checkReadOnlyExisting(t *testing.T) {
 	if after := readDatabaseBytes(t, path); !bytes.Equal(before, after) {
 		t.Fatal("database schema or data changed after reads and rejected writes")
 	}
+}
+
+func checkDesignDeliveriesReadOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "design.sqlite3")
+	chat, empty := seedReadOnlyDeliveries(t, path)
+	ctx := context.Background()
+	s, err := Open(path)
+	designError(t, err, nil)
+	defer s.Close()
+	// Inspect initialization before any delivery query can conceal a missing fill.
+	var source int64
+	var choices bool
+	designError(t, s.db.QueryRow(`SELECT source_turn_id,accepts_choices FROM design_turns WHERE chat_id=? AND kind='review'`, chat).Scan(&source, &choices), nil)
+	want, err := s.DesignDeliveries(ctx, chat)
+	designError(t, err, nil)
+	if len(want) != 3 || source != want[0].ID || !choices || want[1].SourceTurnID == nil || *want[1].SourceTurnID != source || !want[1].AcceptsChoices {
+		t.Fatalf("Open did not initialize review source: %+v, source=%d choices=%t", want, source, choices)
+	}
+	for i, state := range []string{"done", "ready", "queued"} {
+		if want[i].Delivery != state || (i > 0 && want[i-1].ID >= want[i].ID) {
+			t.Fatalf("delivery state/order: %+v", want)
+		}
+	}
+	designError(t, s.Close(), nil)
+	before := readDatabaseBytes(t, path)
+	r, err := OpenReadOnly(path)
+	designError(t, err, nil)
+	defer r.Close()
+	got, err := r.DesignDeliveries(ctx, chat)
+	designError(t, err, nil)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("read-only deliveries=%+v, writer=%+v", got, want)
+	}
+	for _, id := range []int64{empty, chat + empty + 100} {
+		got, err := r.DesignDeliveries(ctx, id)
+		designError(t, err, nil)
+		if got != nil {
+			t.Fatalf("empty/missing chat %d: %+v", id, got)
+		}
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = r.DesignDeliveries(canceled, chat)
+	designError(t, err, context.Canceled)
+	designError(t, r.Close(), nil)
+	if !bytes.Equal(before, readDatabaseBytes(t, path)) {
+		t.Fatal("delivery reads changed database schema or rows")
+	}
+	t.Run("SQL error", func(t *testing.T) {
+		s, err := Open(path)
+		designError(t, err, nil)
+		defer s.Close()
+		_, err = s.db.Exec(`ALTER TABLE design_turns RENAME COLUMN edit_version TO unavailable_version`)
+		designError(t, err, nil)
+		r, err := OpenReadOnly(path)
+		designError(t, err, nil)
+		defer r.Close()
+		if _, err := r.DesignDeliveries(ctx, chat); err == nil || !strings.Contains(err.Error(), "edit_version") {
+			t.Fatalf("delivery SQL error hidden: %v", err)
+		}
+	})
+}
+
+func seedReadOnlyDeliveries(t *testing.T, path string) (int64, int64) {
+	s, err := Open(path)
+	designError(t, err, nil)
+	defer s.Close()
+	ctx, at := context.Background(), designAt()
+	d, err := s.AcceptDesignTurn(ctx, 0, DesignTurnInput{Text: "proposal", AcceptsChoices: true}, at)
+	designError(t, err, nil)
+	run := fieldRun(t, s, "design", `{"draft_action":{"action":"review","revision":1,"goal":"draft"}}`, false)
+	designError(t, s.AnswerDesignTurnThen(ctx, d.ID, run, "proposal", DesignTurnMeta{}, at, &DesignTurnNext{Kind: "review", Text: "review"}), nil)
+	_, err = s.AcceptDesignTurn(ctx, d.ChatID, queueInput("read-only-queue"), at)
+	designError(t, err, nil)
+	empty, err := s.AddDesignChat(ctx, "sandbox", nil, at)
+	designError(t, err, nil)
+	// Model a pre-queue writer: Open, not a display query, must fill the source.
+	_, err = s.db.Exec(`UPDATE design_turns SET source_turn_id=NULL,accepts_choices=0 WHERE chat_id=? AND kind='review'`, d.ChatID)
+	designError(t, err, nil)
+	var before, after int64
+	designError(t, s.db.QueryRow(`SELECT total_changes()`).Scan(&before), nil)
+	stored, err := s.DesignDeliveries(ctx, d.ChatID)
+	designError(t, err, nil)
+	designError(t, s.db.QueryRow(`SELECT total_changes()`).Scan(&after), nil)
+	if len(stored) != 3 || stored[1].SourceTurnID != nil || stored[1].AcceptsChoices || before != after {
+		t.Fatalf("writer delivery query supplemented source: %+v, changes %d -> %d", stored, before, after)
+	}
+	designError(t, s.Close(), nil)
+	return d.ChatID, empty
 }
 
 func checkReadOnlyFiles(t *testing.T, path string, before []os.DirEntry) {
