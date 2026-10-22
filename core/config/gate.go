@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// ParseGate decodes the project's theora.gate.json, not the Theora config.
 func ParseGate(data []byte) (Gate, error) {
 	if err := rejectNull(data); err != nil {
 		return Gate{}, fmt.Errorf("decode gate: %w", err)

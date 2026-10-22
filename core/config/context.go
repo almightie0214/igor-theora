@@ -6,12 +6,9 @@ import (
 	"strings"
 )
 
-// Providers lists the provider names accepted in roles and shown models.
 var Providers = []string{"codex", "claude", "xai", "coral", "hive"}
 
-// RoleWindow is the model snapshot a design room or design review stores.
-// It is flat rather than embedding Role, so Role's JSON methods never decide
-// which keys this shape writes or reads (DESIGN 11.2).
+// Embedding Role would let its JSON methods override this snapshot's shape.
 type RoleWindow struct {
 	Provider      string `json:"provider"`
 	Model         string `json:"model"`
@@ -20,19 +17,14 @@ type RoleWindow struct {
 	ContextTokens int    `json:"context_tokens"`
 }
 
-// Target returns the role target for provider, model, effort and tier.
 func (w RoleWindow) Target() Role {
 	return Role{Provider: w.Provider, Model: w.Model, Effort: w.Effort, ServiceTier: w.ServiceTier}
 }
 
-// NewRoleWindow pairs a role target with its resolved window.
 func NewRoleWindow(role Role, tokens int) RoleWindow {
 	return RoleWindow{Provider: role.Provider, Model: role.Model, Effort: role.Effort, ServiceTier: role.ServiceTier, ContextTokens: tokens}
 }
 
-// ResolveContextTokens is run-time resolution, not configuration loading.
-// The window belongs to the model: the provider catalog, then the built-in
-// table. The source is catalog or table for the adopted window.
 func ResolveContextTokens(name string, role Role, catalog map[string]int) (int, string, error) {
 	if catalog[role.Model] > 0 {
 		return catalog[role.Model], "catalog", nil

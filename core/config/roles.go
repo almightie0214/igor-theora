@@ -15,10 +15,8 @@ import (
 
 var ErrConfigChanged = errors.New("configuration changed; reload before saving")
 
-// Serialize configuration writes in this process.
 var rolesMu sync.Mutex
 
-// MarshalJSON leaves the optional role out of Default and init output.
 func (roles Roles) MarshalJSON() ([]byte, error) {
 	values := map[string]Role{"implementer": roles.Implementer, "reviewer": roles.Reviewer, "maestro": roles.Maestro, "briefer": roles.Briefer}
 	if !rolesEqual(roles.Curator, Role{}) {
@@ -35,7 +33,6 @@ func rolesRevision(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// SaveRole replaces one role after comparing its interpreted list.
 func SaveRole(path, name string, before, entries []Role) (string, error) {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()
@@ -105,11 +102,7 @@ func encodeRoleChange(data []byte, name string, next, parent Role) ([]byte, erro
 	return rawConfig(fields), nil
 }
 
-// writeConfig publishes one validated settings version. It validates exactly the
-// version it publishes: the new own bytes merged with the shared file they name,
-// read from the target path. Load can not be used here — an unrelated path, a
-// temporary file, would read the shared file as a separate source and verify
-// that file's values instead of these (§11.6).
+// Loading a temporary path could validate the old shared file instead of the candidate bytes.
 func writeConfig(path string, data []byte) (string, error) {
 	data, _, err := knownJSON(data, reflect.TypeOf(Config{}), "")
 	if err != nil {
@@ -133,9 +126,6 @@ func writeConfig(path string, data []byte) (string, error) {
 	return rolesRevision(data), nil
 }
 
-// checkPublish validates the version that would be readable at path after these
-// own bytes replace the file there: the same two sources and the same merge a
-// later Load performs.
 func checkPublish(path string, data []byte) error {
 	abs, err := filepath.Abs(path)
 	if err != nil {

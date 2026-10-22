@@ -24,8 +24,7 @@ func checkGitEnvironment(t *testing.T) {
 			t.Fatal("missing", want)
 		}
 	}
-	// A network command may need the credential manager in the system settings;
-	// a local command keeps hiding them.
+	// Git for Windows may keep network credentials in the system settings.
 	network := gitEnvironment(nil, true)
 	if !slices.Contains(network, "GIT_CONFIG_NOSYSTEM=0") || slices.Contains(network, "GIT_CONFIG_NOSYSTEM=1") {
 		t.Fatal("network command hid the system settings", network)
@@ -39,12 +38,9 @@ func checkGitEnvironment(t *testing.T) {
 	if !errors.Is(err, cause) || strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "private") {
 		t.Fatal(err)
 	}
-	// A network failure names its fixed reason without the raw diagnostic.
 	checkGitCauses(t)
 }
 
-// checkGitCauses confirms each failure diagnostic becomes its fixed cause name
-// while the raw text stays out of the error.
 func checkGitCauses(t *testing.T) {
 	cause := errors.New("exit status 128")
 	for _, tc := range []struct{ diagnostic, reason string }{
@@ -128,8 +124,7 @@ func TestGitConcurrency(t *testing.T) {
 	}
 	writer()
 	r := &Repo{path: t.TempDir(), executable: filepath.Join(t.TempDir(), "absent"), refs: &refNames{valid: map[string]bool{"other": true}}}
-	// WithBranch reaches execution failure through a copy and must release the
-	// same admission lock; the following reader and writer must both be admitted.
+	// A failed WithBranch copy must not strand the original Repo's shared lock.
 	if _, err := r.WithBranch(ctx, "other"); err == nil {
 		t.Fatal("missing executable succeeded")
 	}
@@ -154,7 +149,7 @@ func checkAdmission(t *testing.T, ctx context.Context, lock *repoLock, write boo
 		}
 		done <- err
 	}()
-	// Done signals that admission really blocked, without a non-occurrence window.
+	// Observing Done avoids a wall-clock window to establish blocked admission.
 	select {
 	case <-waiting.entered:
 	case err := <-done:
