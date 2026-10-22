@@ -294,13 +294,21 @@ func (e *Engine) startBuild(ctx context.Context, head string, diverged bool) (bo
 }
 
 func (e *Engine) initRebuild(ctx context.Context) error {
-	revision := e.state.BinaryRevision
+	revision := os.Getenv("THEORA_REBUILD_SKIP")
 	exists := false
-	if revision != "" {
-		var err error
+	var err error
+	if fullObjectID(revision) {
 		exists, err = e.deps.Git.CommitExists(ctx, revision)
-		if err != nil {
-			return err
+	}
+	if !exists || err != nil {
+		e.deps.Logger.Warn("rebuild skip ignored; using binary revision", "revision", revision, "error", err)
+		revision = e.state.BinaryRevision
+		exists = false
+		if revision != "" {
+			exists, err = e.deps.Git.CommitExists(ctx, revision)
+			if err != nil {
+				return err
+			}
 		}
 	}
 	e.buildChecked, e.buildOn = true, exists
@@ -388,7 +396,7 @@ func removeRevisionFile(binary string) error {
 
 func writeRevisionFile(binary, head string) error {
 	if !fullObjectID(head) {
-		return errors.New("build head is not a 40-character object id")
+		return errors.New("build head is not a full commit object id")
 	}
 	info, err := os.Stat(binary)
 	if err != nil {
@@ -413,7 +421,7 @@ func writeRevisionFile(binary, head string) error {
 }
 
 func fullObjectID(value string) bool {
-	if len(value) != 40 {
+	if len(value) != 40 && len(value) != 64 {
 		return false
 	}
 	for _, c := range value {

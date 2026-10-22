@@ -367,8 +367,8 @@ func TestSettingsReload(t *testing.T) {
 }
 
 func TestRebuild(t *testing.T) {
-	t.Parallel()
 	checkInputs(t, []contractInput{
+		{"RebuildSkip", caseRebuildSkip},
 		{"RebuildWorkerAllowsActionsAndCompletedAttempts", caseRebuildWorkerAllowsActionsAndCompletedAttempts},
 		{"RebuildPendingCap", caseRebuildPendingCap},
 	})

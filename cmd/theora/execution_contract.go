@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -53,6 +54,41 @@ func readExecutionSupport(ctx context.Context, binary string) (executionSupport,
 		return support, fmt.Errorf("invalid binary execution contract")
 	}
 	return support, nil
+}
+
+func checkReplacement(ctx context.Context, binary string, opts parentOptions) (string, error) {
+	data, err := os.ReadFile(binary + ".revision")
+	if err != nil {
+		return "", fmt.Errorf("read replacement revision: %w", err)
+	}
+	head, _, _ := strings.Cut(string(data), "\n")
+	head = strings.TrimSuffix(head, "\r")
+	if len(head) != 40 && len(head) != 64 {
+		return "", fmt.Errorf("replacement revision is not a full commit id")
+	}
+	if _, err := hex.DecodeString(head); err != nil {
+		return "", fmt.Errorf("replacement revision: %w", err)
+	}
+	probe := opts.skipSupport
+	if probe == nil {
+		probe = readRebuildSkip
+	}
+	return strings.ToLower(head), probe(ctx, binary)
+}
+
+func readRebuildSkip(ctx context.Context, binary string) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binary, "__rebuild-skip")
+	output := childStderr{out: io.Discard}
+	cmd.Stdout, cmd.Stderr = &output, io.Discard
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("read binary rebuild skip support: %w", err)
+	}
+	if strings.TrimSpace(string(output.data)) != "1" {
+		return fmt.Errorf("invalid binary rebuild skip support")
+	}
+	return nil
 }
 
 func checkExecutionColdStart(project string) error {
