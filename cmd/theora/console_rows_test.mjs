@@ -1,4 +1,3 @@
-// The shipped controller receives the same JSON frames as EventSource.
 import assert from 'node:assert/strict';
 process.argv[2]='rows';
 const F=await import('./console_dom_fixture.mjs');
@@ -35,7 +34,6 @@ $('raw').onclick();await flush();n=requests.length;
 await frame('log',log);assert.equal(requests.length,n);assert.equal($('detail-log').textContent,'raw A');
 await tables(['events']);await flush();assert.deepEqual(requests.slice(n),['/log/g/t?project=A']);assert.equal($('detail-log').textContent,'raw A');
 console.log('PASS log: append without GET; source isolation; base reads once after the Task cursor; raw remains separate');
-// Reading earlier lines keeps its place while newer ones arrive; the bottom still follows.
 {
  $('raw').onclick();await flush();
  const box=$('detail-log'),notice=()=>$('log-pane').querySelector('.log-new');
@@ -54,7 +52,6 @@ console.log('PASS log: append without GET; source isolation; base reads once aft
  assert.equal([...box.querySelectorAll('.event')].at(-1).textContent.includes('line 20'),true);
  console.log('PASS log place: an earlier reading position is kept with its 새 로그 n개 notice while a bottom reader follows the newest line');
 }
-// A long run heading keeps its whole model name and its rows still open their body.
 {
  const box=$('detail-log');
  const long={run:30,header:'run 30 g/t/a1/implement-r1 [running]',open:true,model:'provider/'+'m'.repeat(80),events:[{seq:300,at:'2026-10-17T00:00:00Z',kind:'note',label:'note',text:'wrapped heading',more:true}]};
@@ -72,7 +69,6 @@ console.log('PASS log: append without GET; source isolation; base reads once aft
  assert.equal(line.getAttribute('aria-expanded'),'true','the push closed the open row');
  console.log('PASS long heading: the whole model name and its open row body survive a push, and the reading position holds');
 }
-// A replaced log leaves no discarded heading under observation.
 {
  const drawn=$('detail-log').querySelector('.run-heading');
  assert.ok(drawn);assert.equal(typeof drawn.resize,'function','the drawn heading is not measured');
@@ -153,9 +149,8 @@ console.log(`Environment ${process.version} ${process.platform}/${process.arch};
 
 providerRows=[{id:'orca',name:'Orca',login:false,key:true,connected:true},...providerRows];
 await frame('rows',{project:'A',providers:providerRows});await flush();
-// Exercise the shipped design controller, through the shipped /events dispatcher.
-// It owns a separate deterministic DOM so the board fixture remains unchanged.
 const {readFile}=await import('node:fs/promises');
+// A separate DOM keeps the board fixture unchanged.
 const {root:designRoot,timers:designTimers,composeRecords,composeWrites}=await import('./rows_dom.mjs');
 globalThis.rowsViews=F.V;
 const designCode=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace("import * as V from '/static/views.js';",'const V=globalThis.rowsViews;');
@@ -164,8 +159,7 @@ const detail={chat:{id:7,pending:true,model:{provider:'codex',model:'outside',ef
 const five=['low','medium','high','xhigh','max'];
 const config={roles:{reviewer:[{provider:'codex',model:'fixture',effort:'high'}],implementer:[{provider:'claude',model:'opus',effort:'ultra'}]},models_shown:['codex:saved','claude:unknown-cap','claude:opus','claude:disabled'],models:{orca:[{id:'ocean'}],codex:[{id:'saved',reasoning_efforts:['high'],service_tiers:[{id:'priority',name:'Fast'}]}],claude:[{id:'unknown-cap'},{id:'opus',reasoning_efforts:five,service_tiers:[]},{id:'disabled',reasoning_efforts:[],service_tiers:[]}],xai:[{id:'grok',reasoning_efforts:['low','medium','high','xhigh'],service_tiers:[]}]}};
 const designReads=[],modelPosts=[],choicePosts=[],composerPosts=[];let fetchedRuns=[],delayRead=null,designValid=true,choiceReply={status:200},choiceReload=()=>{},composerReply={status:503,error:'결과 확인 필요'};
-// drawLogRun builds rows in the console fixture realm, which has no fixture height,
-// so size each row as one fixture line here.
+// The console fixture realm has no height, so each row is sized as one fixture line.
 const consoleDraw=run('drawLogRun');
 const fitRow=node=>{if(!Number.isFinite(node.height))Object.defineProperty(node,'height',{value:20,configurable:true});};
 const drawRows=(section,entry,key)=>{const after=consoleDraw(section,entry,key);for(const node of section.children){fitRow(node);for(const child of node.children)fitRow(child);}return after;};
@@ -185,12 +179,11 @@ assert.equal(designReads.filter(p=>p==='/api/settings').length,1);
 const modelButton=globalThis.document.getElementById('design-model');modelButton.onclick();
 const designOptions=()=>designRoot.querySelector('#design-model-list').querySelectorAll('[role=option]');
 assert.deepEqual(designOptions().map(n=>n.dataset.value),['orca:ocean','codex:outside','codex:saved','claude:disabled','claude:opus','claude:unknown-cap','xai:grok']);
-// Each provider is a group head, so an option carries only its model id (UI 표준 §5.10).
 const first=designOptions()[0];
 assert.equal(first.textContent,'ocean');
 assert.equal(first.parentElement.getAttribute('aria-label'),'Orca');
 console.log('PASS design provider registry: Orca model appears in snapshot order');
-assert.equal(modelButton.textContent,'outside');assert.equal(modelButton.title,'codex / outside'); // Current out-of-list value remains visible.
+assert.equal(modelButton.textContent,'outside');assert.equal(modelButton.title,'codex / outside');
 assert.equal(modelButton.designModel.service_tier,'priority');assert.equal(globalThis.document.getElementById('design-fast').hidden,true);
 designRoot.querySelector('#design-model-list').querySelector('[data-value="claude:unknown-cap"]').onclick();
 assert.equal(modelButton.designModel.effort,'high','unconfirmed capabilities cleared the chosen effort');
@@ -229,7 +222,6 @@ for(const foreign of [{project:'B'},{goal:'g',task:'t'},{runs:[{...designLine(3,
 await flush();assert.doesNotMatch(designRoot.textContent,/wrong/);assert.equal(designReads.length,dn);
 assert.ok(![...designTimers.values()].some(timer=>timer.ms===2000),'2s progress polling still exists');
 for(const timer of designTimers.values())timer.fn();await flush();assert.equal(designReads.length,dn,'elapsed clock performed a read');
-// Same-chat table redraw does not read logs. A new base fills only its cursor gap.
 await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathname==='/design/7');await flush();
 assert.equal(designReads.filter(p=>p.includes('?run=')).length,1,'ordinary panel redraw re-read a loaded log');
 assert.equal(designReads.filter(p=>p==='/api/settings').length,1,'chat refresh re-read settings');
@@ -241,7 +233,6 @@ assert.equal(designRoot.innerHTML,hiddenDesign);assert.equal(designReads.length,
 document.hidden=false;F.dispatch('visibilitychange',{});await flush();
 assert.deepEqual(designReads.slice(dn),['/api/log/theora-designer/designer?run=700&after=2']);
 assert.match(designRoot.textContent,/gap after reconnect/);
-// Push arriving during a gap GET is serialized after that GET, never overwritten.
 let finishGap;delayRead=new Promise(resolve=>finishGap=resolve);
 const gap=api.refreshLogs();await flush();
 const pendingPush=frame('log',designFrame([designLine(5,'push during read')]));await flush();
@@ -250,7 +241,6 @@ assert.match(designRoot.textContent,/delayed gap/);assert.match(designRoot.textC
 await frame('log',designFrame([designLine(5,'',false)]));await flush();
 assert.equal(designRoot.querySelector('section').className.includes('run-open'),false,'run close header was lost');
 await api.refreshLogs();assert.ok(designReads.at(-1).endsWith('&after=5'));
-// A terminal-triggered detail GET invalidates the old draw serial, not the live run.
 designValid=false;dn=designReads.length;
 await frame('log',designFrame([designLine(6,'push during detail refresh')]));await flush();
 assert.match(designRoot.textContent,/push during detail refresh/);assert.equal(designReads.length,dn);
@@ -260,7 +250,6 @@ await move('/tasks');dn=designReads.length;await frame('log',designFrame([design
 assert.doesNotMatch(designRoot.textContent,/hidden design/);assert.equal(designReads.length,dn);
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
 assert.equal(designTimers.size,0);
-// A base must queue a fresh cursor read even while the initial GET is in flight.
 await move('/design/7');globalThis.location.pathname='/design/7';dn=designReads.length;
 let finishInitial;delayRead=new Promise(resolve=>finishInitial=resolve);
 await api.draw(designRoot,7,'running',()=>globalThis.location.pathname==='/design/7');await flush();
@@ -272,7 +261,6 @@ assert.deepEqual(designReads.slice(dn).filter(p=>p.includes('?run=')),[
  '/api/log/theora-designer/designer?run=700&after=10'
 ],'base must fill the gap after the earlier GET finishes');
 assert.match(designRoot.textContent,/old initial read/);assert.match(designRoot.textContent,/committed before base/);
-// Commentary uses the same run cursor, including fragments arriving in later pushes.
 const workEvent=(seq,fields)=>({seq,at:'2026-10-17T00:00:00Z',...fields});
 const commentary=(seq,op,text='',item=0)=>workEvent(seq,{kind:'note',design_stream:'commentary',request:1,attempt:1,item,op,text});
 const pushWork=async events=>{await frame('log',designFrame([{...designLine(0,''),events}]));await flush();};
@@ -295,7 +283,6 @@ assert.equal(paragraph.textContent,'읽는 중 <b>원문</b> 다음','duplicate 
 await pushWork([commentary(18,'begin','바꾼 문단 '),commentary(19,'end')]);assert.equal(paragraph.textContent,'바꾼 문단');
 await pushWork([commentary(20,'truncated')]);assert.equal(paragraph.textContent,'바꾼 문단\n미리보기 한도 도달');
 console.log('PASS commentary work log: tool/paragraph/tool seq order, incremental append and dedup, literal HTML, reset, begin replacement, end and truncation');
-// Work log follow: only the bottom of an open box follows new rows.
 const followTurn=(id,run)=>({id,text:'follow '+id,delivery:'running',run_id:run,created_at:'2026-10-17T00:00:00Z'});
 const followRuns=(run,seqs)=>[{run,header:`run ${run} theora-designer/designer/a1/design-r1 [running]`,open:true,events:seqs.map(([seq,text])=>workEvent(seq,{kind:'tool_call',call:'c'+seq,label:'read_file',text}))}];
 const followPush=async(run,seqs)=>{await frame('log',{project:'A',goal:'theora-designer',task:'designer',runs:followRuns(run,seqs),after:999});await flush();};
@@ -344,7 +331,6 @@ await pickDesign('claude:disabled');assert.equal(modelPosts.at(-1).model.effort,
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
 console.log('PASS Telegram chat capabilities: five Claude levels/Fast hidden, confirmed Codex Fast, unknown current only, outside saved effort preserved and slider enabled, empty-list /design/model retains effort');
 
-// Decision cards ask one to four questions and answer them together.
 globalThis.location.pathname='/design/7';
 const cardData={questions:[
  {title:'어떻게 진행할까요?',description:'방법 설명',recommended:'a',options:[{id:'a',label:'첫째',description:'차례대로'},{id:'b',label:'둘째'}]},
@@ -429,8 +415,6 @@ assert.deepEqual(choicePosts.at(-1),choicePosts.at(-2),'retry changed the origin
 const convergedCard=designRoot.querySelector('[data-choice="73"]');
 assert.equal(convergedCard.querySelectorAll('input,button').length,0);
 assert.equal(convergedCard.querySelector('[data-user]').textContent,'✓ 다른 곳의 답');
-// Answering the last unanswered question by radio folds it too: the answered
-// card and the direct-input path agree, so no fieldset stays open.
 detail.turns.push({id:78,text:'라디오 질문',answer:'또 질문입니다',delivery:'done',decision:cardData});
 detail.chat.pending_choice=78;choiceReload=()=>{};await drawChoices();
 const radioCard=designRoot.querySelector('[data-choice="78"]'),radioQuestion=i=>radioCard.querySelector(`[data-choice-question="${i}"]`);
@@ -449,9 +433,6 @@ assert.deepEqual(choicePosts.at(-1).answers,[{option_id:'b'},{option_id:'b'}]);
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
 console.log('PASS design choices: multi-question cards with one expanded question, folded answered lines, composer direct input with stashed draft, one answers post, busy/retry/409 convergence, old-format answer as one line');
 
-// Composer states use the real controller: sending never doubles as stopping.
-// The card block above left the person's pre-card draft in storage; the composer
-// checks below start from an empty draft of their own.
 composeRecords.clear();
 globalThis.location.pathname='/design/7';
 detail.chat.pending_choice=0;detail.chat.pending=true;
@@ -510,7 +491,6 @@ const stopCount=composerPosts.length;await control('design-send').onclick();asse
 detail.turns.at(-1).error='사용자 정지';detail.chat.pending=false;detail.chat.stopping=true;
 finishStop({status:200});await stopping;await flush();
 assert.equal(control('design-stop').disabled,true);assert.equal(control('design-stop').textContent,'생성 정리 중');assert.equal(control('design-timing').hidden,true);
-// Start a fresh idle editor to clear the deliberate uncertain-send fixture.
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
 globalThis.location.pathname='/design/7';detail.chat.stopping=false;await drawChoices();
 assert.equal(control('design-send').hidden,true);assert.equal(control('design-stop').hidden,true);assert.equal(control('design-timing').hidden,true);assert.equal(control('design-delivery-note').parentElement.hidden,true);

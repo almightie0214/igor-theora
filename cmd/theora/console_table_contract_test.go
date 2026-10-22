@@ -42,8 +42,7 @@ func consoleModuleDir(t *testing.T, fixtures ...string) string {
 	return dir
 }
 
-// consoleScenarioDir prepares every feature scenario whose file name starts with prefix, so a new
-// scenario file needs no list here.
+// A new scenario file is included by prefix, so it needs no list here.
 func consoleScenarioDir(t *testing.T, prefix string, fixtures ...string) string {
 	entries, err := os.ReadDir(".")
 	if err != nil {
