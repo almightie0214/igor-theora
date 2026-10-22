@@ -57,7 +57,7 @@ func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *stor
 		signals.publish(4)
 		_ = (clock{}).Wait(ctx, time.Second)
 	}
-	// Cancel SSE/login/watch contexts before Shutdown waits for active handlers.
+	// Cancel SSE, login, and watch before Shutdown waits for active handlers.
 	cancel()
 	shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stop()

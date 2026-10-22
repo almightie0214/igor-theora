@@ -7,8 +7,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/policy"
 )
 
-// Use §12's Theora marker from the configured branch, not an editable checkout
-// or the budget file itself: a missing budget in Theora must still fail.
+// Use §12's marker from the configured branch, not a checkout or the budget file: a missing Theora budget must still fail.
 func attachLineBudget(ctx context.Context, deps *engine.Deps) error {
 	head, err := deps.Git.Head(ctx)
 	if err != nil {

@@ -33,8 +33,7 @@ func telegramDelay(previous time.Duration) time.Duration {
 }
 
 func (b *telegramBot) apiFailure(session context.Context, err error) {
-	// A late failure from a superseded session, or one after a token rejection,
-	// must not replace the recorded problem. The caller holds mu.
+	// A late failure from a superseded session, or one after token rejection, must not replace the recorded problem. Caller holds mu.
 	if session != b.session || b.rejected {
 		return
 	}
@@ -100,8 +99,7 @@ func (b *telegramBot) poll(ctx context.Context, s *store.Store, wait func(contex
 }
 
 func (b *telegramBot) accept(ctx context.Context, s *store.Store, session context.Context, u telegramUpdate) {
-	// Held across the whole handling, so a reply never looks up a message whose
-	// send has not recorded it yet.
+	// Held across handling, so a reply never looks up a message whose send has not recorded it yet.
 	b.sendMu.Lock()
 	defer b.sendMu.Unlock()
 	b.mu.Lock()
@@ -134,7 +132,7 @@ func (b *telegramBot) messageText(ctx context.Context, s *store.Store, m *telegr
 	text, handled := b.runReply(ctx, s, m)
 	switch {
 	case handled:
-		// A command reply is never a briefing, question answer or control command.
+		// A command reply is not also a briefing, question answer, or control command.
 	case m.Text == "/status":
 		var err error
 		text, err = telegramStatus(ctx, s, b.project, time.Now())
@@ -173,9 +171,7 @@ func (b *telegramBot) runReply(ctx context.Context, s *store.Store, m *telegramM
 	if !found {
 		return "", false
 	}
-	// Telegram supplies the original bot message with the reply. Fail closed
-	// if it was the console-only notice (or its text is unavailable), including
-	// after a restart or a later edit to the Task title.
+	// Fail closed when the replied message is not the approval text: Telegram may omit it, or a restart or title edit may have changed it.
 	if !strings.HasPrefix(m.Reply.Text, "🔧 T-") || !strings.HasSuffix(m.Reply.Text, "\n"+telegramRunInstructions) {
 		return "argv가 길어 콘솔에서 승인하세요", true
 	}
