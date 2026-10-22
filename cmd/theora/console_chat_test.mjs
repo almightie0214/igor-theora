@@ -131,6 +131,31 @@ test('narrow screen shows the list and the draft one at a time',async()=>{
  assert.equal(document.getElementById('design-text'),input);assert.equal(input.value,'쓰던 글');
 });
 
+test('a covered body keeps its reading anchor when the open chat is chosen again',async()=>{
+ globalThis.window.innerWidth=390;
+ const turns=Array.from({length:8},(_,i)=>({id:100+i,text:'Long question '+i,answer:'Long answer '+i,delivery:'done'}));
+ detail.turns=turns;detail.chat.title='긴 대화';
+ await draw();await flush();
+ const thread=document.getElementById('design-thread');
+ // Read an older message, so the position is an anchor rather than the bottom.
+ thread.scrollTop=60;thread.fire('scroll');
+ assert.ok(thread.scrollTop>0,'the long chat did not scroll away from the bottom');
+ assert.match(thread.textContent,/Long answer 0/);
+ const list=root.querySelector('.design-list'),body=root.querySelector('.design-conversation');
+ document.getElementById('design-list-toggle').onclick();await flush();
+ assert.equal(body.hidden,true,'the list did not cover the body');
+ assert.equal(thread.scrollTop,0,'a hidden body kept an offset the browser would drop');
+ // Choosing the chat that is already open returns to the body without remeasuring it.
+ list.querySelectorAll('a').find(a=>a.getAttribute('href')==='/design/7').onclick({button:0});
+ await draw(7);await flush();
+ assert.equal(body.hidden,false,'choosing the open chat did not return to the body');
+ assert.equal(document.getElementById('design-thread'),thread,'the covered body was replaced instead of being kept');
+ assert.ok(thread.scrollTop>0,'choosing the open chat lost the reading position');
+ assert.match(thread.textContent,/Long answer 0/,'the restored position no longer shows the message being read');
+ globalThis.window.innerWidth=1024;
+ detail.turns=[{id:1,text:'hello',answer:'안녕',delivery:'done'}];detail.chat.title='한 대화';
+});
+
 test('settings tab exposes shared conversation profile and new-chat scope',()=>{
  const section=document.createElement('div');section.innerHTML=V.settings({...config,accounts:[],telegram:{},retro:{}},'chat');
  assert.equal(section.querySelector('a[href="/settings/chat"]').textContent,'대화');

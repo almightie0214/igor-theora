@@ -3,7 +3,11 @@ const decode=s=>s.replace(/&(?:amp|lt|gt|quot|#39);/g,c=>({'&amp;':'&','&lt;':'<
 class Element {
  constructor(tag='div'){this.tagName=tag;this.children=[];this.attrs={};this.style={setProperty(k,v){this[k]=v;}};this.listeners={};this.dataset={};this.value='';this.scrollTop=0;this._hidden=false;this.disabled=false;this._html='';}
  // A hidden box keeps no reliable scroll offset, as in a real browser.
- get hidden(){return this._hidden;}set hidden(v){this._hidden=!!v;if(this._hidden)this.scrollTop=0;}
+ get hidden(){return this._hidden;}set hidden(v){this._hidden=!!v;if(this._hidden)this.clearScroll();}
+ // An element with display:none has no scroll box at all, so neither it nor its
+ // descendants keep an offset while an ancestor is hidden.
+ clearScroll(){this.scrollTop=0;this.scrollLeft=0;for(const child of this.children)child.clearScroll?.();}
+ get inHidden(){for(let node=this;node;node=node.parent)if(node.hidden)return true;return false;}
  insertBefore(n,next){if(!next){this.append(n);return n;}n.remove();this.children.splice(this.children.indexOf(next),0,n);n.parent=this;return n;}get firstChild(){return this.children[0];}get id(){return this.attrs.id;}get parentElement(){return this.parent;}
  get isConnected(){return this===root||!!this.parent?.isConnected;}
  get className(){return this.attrs.class||'';}set className(v){this.attrs.class=v;}
@@ -49,7 +53,7 @@ class Element {
  contains(n){return n===this||this.children.some(c=>c.contains(n));}scrollIntoView(){}
  get height(){if(this.hidden)return 0;if(this.tagName==='#text')return 20*Math.max(1,Math.ceil((this._text||'').length/40));return Math.max(20,this.children.reduce((n,c)=>n+c.height,0));}
  get clientHeight(){return this.id==='design-thread'?160:28;}get scrollHeight(){return this.id==='design-thread'?this.children.reduce((n,c)=>n+c.height,0):this.height;}
- getBoundingClientRect(){let top=0;if(this.id!=='design-thread'&&this.parent){top=this.parent.getBoundingClientRect().top-this.parent.scrollTop;for(const c of this.parent.children){if(c===this)break;top+=c.height;}}return {top,bottom:top+this.height};}
+ getBoundingClientRect(){if(this.inHidden)return {top:0,bottom:0};let top=0;if(this.id!=='design-thread'&&this.parent){top=this.parent.getBoundingClientRect().top-this.parent.scrollTop;for(const c of this.parent.children){if(c===this)break;top+=c.height;}}return {top,bottom:top+this.height};}
 }
 const root=new Element('main');
 globalThis.document={createElement:tag=>new Element(tag),getElementById:id=>root.querySelector('#'+id),querySelector:q=>root.querySelector(q),querySelectorAll:q=>root.querySelectorAll(q),activeElement:null};

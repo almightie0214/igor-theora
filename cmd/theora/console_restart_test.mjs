@@ -211,17 +211,24 @@ root.replaceChildren();records.clear();api=init();await draw(7);
 input('보관할 글');await attach('kept.png');
 assert.equal(chips().length,1);assert.equal(Buffer.from(await records.get(7).files[0].blob.arrayBuffer()).toString(),'image');
 // A person using both panes and coming back, then typing again, must keep the
-// attachment: the next compose save carries what the body still holds.
-listToggle.onclick();await settle();node('design-list-back').onclick();await settle();
+// attachment: the next compose save carries what the body still holds. Every
+// trigger is re-read from the current controller, never from a replaced one.
+const currentList=()=>node('design-list-toggle');
+currentList().onclick();await settle();
+assert.equal(body().hidden,true,'the current list did not open');
+node('design-list-back').onclick();await settle();
 node('design-draft-toggle').onclick();await settle();node('design-draft-toggle').onclick();await settle();
 assert.equal(text().value,'보관할 글');assert.equal(chips().length,1,'the attachment left the composer after the panel round trip');
 input('보관할 글 계속');await settle();
+// The same round trip on a fresh controller must keep both as well.
 root.replaceChildren();api=init();await draw(7);
 assert.equal(text().value,'보관할 글 계속','the text the person typed after the panels did not persist');
 assert.equal(chips().length,1,'a fresh controller lost the attachment the panels kept');
+currentList().onclick();await settle();node('design-list-back').onclick();await settle();
+assert.equal(chips().length,1,'the current controller lost the attachment on its own list round trip');
+assert.equal(Buffer.from(await records.get(7).files[0].blob.arrayBuffer()).toString(),'image','the round trip on the fresh controller changed the stored blob');
 assert.match(chips()[0].textContent,/kept\.png/);
 assert.ok(chips()[0].querySelector('canvas'),'the restored attachment kept no preview');
-assert.equal(Buffer.from(await records.get(7).files[0].blob.arrayBuffer()).toString(),'image','the restored attachment blob changed');
 // Sending after the round trip posts the same attachment bytes and name.
 send();await settle();
 assert.equal(posts.at(-1).path,'/design/send');

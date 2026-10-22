@@ -230,7 +230,11 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
  // A failed switch clears the body and its composer, so a body without one cannot
  // be entered: the list stays the only pane and the same chat is chosen again.
  const bodyReady=()=>!!$('design-text');
- const bodyShown=()=>narrowScreen()?panel==='chat'&&bodyReady():true;
+ // The pane the draw intends to show, and whether that pane is really displayed
+ // now: measuring or restoring the reading only happens once it is (§3.1).
+ const bodyWanted=()=>!narrowScreen()||(panel==='chat'&&bodyReady());
+ const bodyPane=()=>document.querySelector('.design-layout .design-conversation');
+ const bodyShown=()=>bodyWanted()&&!!bodyPane()&&!bodyPane().hidden;
  // A pane taken out of display loses its scroll offset, so the list keeps the
  // place it showed whenever the body or the draft covers it (§3.1, 원칙 11).
  const listNode=()=>document.querySelector('.design-layout .design-list');
@@ -317,7 +321,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
  function paintPanels() {
   const layout=document.querySelector('.design-layout');if(!layout)return;
   const narrow=narrowScreen(),fallback=narrow&&!bodyReady();
-  const list=panel==='list'||fallback,showChat=bodyShown(),showDraft=!fallback&&draftOpen();
+  const list=panel==='list'||fallback,showChat=bodyWanted(),showDraft=!fallback&&draftOpen();
   saveListPlace();
   layout.classList.toggle('draft-closed',!showDraft);
   for(const [node,shown] of [[layout.querySelector('.design-list'),!narrow||list],[layout.querySelector('.design-conversation'),showChat],[layout.querySelector('.design-draft'),showDraft]]) {
@@ -465,6 +469,9 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
   if(sameChat){reading=position;applyReading();}else watchReading(root,position);
   mountStream(root);
   paintPanels();
+  // Now that the body is displayed, restore the position it kept instead of
+  // measuring the hidden pane (§3.1, 원칙 11).
+  applyReading();
   for(const button of root.querySelectorAll('[data-draft-tab]'))button.onclick=()=>{tab=button.dataset.draftTab;reload();};
   for(const button of root.querySelectorAll('[data-draft-id]'))button.onclick=()=>{selectedDraft=button.dataset.draftId;reload().catch(fail);};
   if($('design-copy'))$('design-copy').onclick=()=>navigator.clipboard.writeText(JSON.stringify(current.body,null,2)).catch(fail);
