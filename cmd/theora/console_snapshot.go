@@ -320,18 +320,12 @@ func consoleMaestroInbox(ctx context.Context, s *store.Store, d *consoleData, no
 }
 
 func consoleMaestroNotice(ctx context.Context, s *store.Store, d *consoleData, n store.MaestroNotice, closed map[string]bool) error {
-	if closed[n.Task.GoalID] || n.Action != "escalate" && n.Action != "answer" && !n.Limit {
+	if closed[n.Task.GoalID] || n.Action != "escalate" && !n.Limit {
 		return nil
 	}
 	task, err := s.Task(ctx, n.Task)
 	if err != nil {
 		return err
-	}
-	if n.Action == "answer" && task.Status != graph.Done {
-		d.Inbox = append(d.Inbox, consoleDecisionRow(n, task))
-	}
-	if n.Action == "answer" && !n.Limit {
-		return nil
 	}
 	handed, err := engine.TaskHandedOver(ctx, s, task)
 	if err != nil || !handed {
@@ -339,10 +333,6 @@ func consoleMaestroNotice(ctx context.Context, s *store.Store, d *consoleData, n
 	}
 	d.Inbox = append(d.Inbox, consoleMaestroRow(n, task))
 	return nil
-}
-
-func consoleDecisionRow(n store.MaestroNotice, task graph.Task) consoleRow {
-	return consoleRow{"kind": "decision", "goal": n.Task.GoalID, "task": n.Task.ID, "seq": task.Seq, "task_title": task.Title, "title": "🧭 Maestro 결정", "text": strings.SplitN(n.Text, "\n", 2)[0], "at": n.At, "url": "", "run": n.RunID}
 }
 
 func consoleMaestroRow(n store.MaestroNotice, task graph.Task) consoleRow {
