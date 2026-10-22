@@ -21,9 +21,6 @@ func addAssistantKind(db *sql.DB) error {
 	return nil
 }
 
-// TelegramChat reads the Telegram chat without writing and creates it under the
-// writer lock only when it is absent, so a deleted chat is recreated by the next
-// Telegram message. The supplied defaults are copied only on creation.
 func (s *Store) TelegramChat(ctx context.Context, mode string, folders []string, at time.Time) (id int64, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT id FROM design_chats WHERE kind='telegram' ORDER BY id LIMIT 1`).Scan(&id)
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -63,8 +60,7 @@ func telegramChat(ctx context.Context, tx *sql.Tx, mode string, folders []string
 	return id, err
 }
 
-// AcceptAssistantTelegram admits the input and its delivery key atomically.
-// Only a new message unpauses the queue; retries never change chat state.
+// A retried message does not unpause the queue or change chat state.
 func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64, text, model, mode string, folders []string, at time.Time) (turnID int64, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -108,13 +104,10 @@ func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64
 	return turnID, tx.Commit()
 }
 
-// AssistantTelegramTurns returns completed Telegram inputs, not console inputs.
 func (s *Store) AssistantTelegramTurns(ctx context.Context, chat int64) ([]DesignTurn, error) {
 	return designTurns(ctx, s.db, `t.chat_id IN (SELECT id FROM design_chats WHERE kind='telegram') AND (t.answer IS NOT NULL OR t.error<>'') AND EXISTS(SELECT 1 FROM telegram_messages m WHERE m.key='assistant-in:'||t.id AND m.chat_id=?) ORDER BY t.id`, chat)
 }
 
-// AssistantBlockedEvents reads blocked notes from the runs linked to a chat turn.
-// A run may appear in several turns, so the run set is deduplicated.
 func (s *Store) AssistantBlockedEvents(ctx context.Context) ([]Event, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT e.seq,e.run_id,e.payload
  FROM (SELECT DISTINCT run_id FROM design_turns WHERE run_id IS NOT NULL) r
@@ -135,8 +128,7 @@ func (s *Store) AssistantBlockedEvents(ctx context.Context) ([]Event, error) {
 	return events, rows.Err()
 }
 
-// AssistantTaintedRuns reports which of these runs carry an external-text
-// marker. Unexposed turns are absent, so a caller reads absence as trust.
+// Absent runs are unexposed, so a caller reads absence as trust.
 func (s *Store) AssistantTaintedRuns(ctx context.Context, runs []int64) (map[int64]bool, error) {
 	tainted := map[int64]bool{}
 	if len(runs) == 0 {

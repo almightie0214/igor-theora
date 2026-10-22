@@ -12,7 +12,6 @@ async function checkDetail() {
  await run('refreshTask(state.serial)');
  assert.equal($('task-message'),input);assert.equal(input.value,'draft untouched');assert.equal(input.selectionStart,2);assert.equal(input.selectionEnd,7);
  assert.equal(document.querySelector('#task-compose [data-action="tell"]').hidden,true);
- // The stage is represented in the run table (detailFacts deliberately shows status only).
  rows[0].runs=[{id:99,stage:'goal_review',status:'running',round:1}];await run('refreshTask(state.serial)');
  const taskTab=document.querySelector('[data-detail-tab="task"]');taskTab.click();await flush();
  assert.equal(storage.get('detailTab'),'task');assert.equal(taskTab.getAttribute('aria-selected'),'true');assert.equal($('raw').hidden,true);
@@ -27,7 +26,6 @@ async function checkDetail() {
   assert.equal(root.querySelectorAll('.task-brief td')[1].textContent,rows[0].title);
   assert.equal(root.querySelectorAll('.task-brief td')[2].textContent,'spec 원문 참고');
  }
- // Escaping on detail slugs, related links, Goal checklist/issue URL and done rows.
  const escaped=new Element(),odd={...rows[0],id:hostile,goal:hostile,title:hostile,goal_title:hostile,spec:hostile,touches:[hostile],merged_commit:hostile,before:[hostile],after:[],related:[]};
  for(const markup of [V.taskOverviewData(odd,{}),V.detailFacts(odd),V.taskRow(odd,[odd]),V.goalTaskRow(odd,[odd]),V.doneTable({view:'tasks',rows:[odd],groups:[],page:1,total:1})]) {
   escaped.innerHTML=markup;assert.equal(escaped.querySelector('script'),null);assert.equal(escaped.querySelector('[onmouseover]'),null);assert.ok(escaped.textContent.includes(hostile));
@@ -50,7 +48,6 @@ async function checkDetail() {
  document.querySelector('[data-detail-tab="log"]').click();assert.equal($('raw').hidden,false);assert.equal($('raw').getAttribute('aria-label'),'원본 보기');
  $('raw').click();await flush();assert.equal($('raw').getAttribute('aria-pressed'),'true');$('raw').click();await flush();assert.equal($('raw').getAttribute('aria-pressed'),'false');
  boot(location.href);await flush();assert.equal(run('state.detailTab'),'log');
- // Contract 0 stopped Goal controls, chips and pending labels remain observable.
  goals[0].stopped=true;rows[0].status='ready';rows[0].goal_stopped=true;
  await move('/tasks?project=A&view=goals');assert.match($('goal-board').textContent,/종료됨/);
  const fold=document.querySelector('[data-goal-group="A/g"]');assert.equal(fold.getAttribute('aria-expanded'),'true');fold.click();assert.equal(document.querySelector('[data-goal-group="A/g"]').getAttribute('aria-expanded'),'false');

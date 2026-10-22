@@ -1,20 +1,15 @@
 Object.assign(state,{navigation:0,project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),graphCache:new Map(),graphPick:null,pageFocus:null});
 let route, routeTask, home, screen;
-// A detail remembers the list item that opened it, so leaving it returns there.
 let detailOpener=null, detailReturn=null, detailHome='', detailGoal='';
-// The project panel opened from the list is its own history entry, so back returns to the list.
 let projectEntry=false, projectOpener=null;
-// A list keeps its reading position while a detail or report is open (§18.4).
 let listPlace=null;
-// Observed run headings: the set is the owner of the observation, so it can release each one.
 const runHeads=new Set();
 const runHeadWatch=typeof ResizeObserver==='function'?new ResizeObserver(entries=>{
  for(const entry of entries||[])measureRunHead(entry?.target);
  pruneRunHeads();
 }):null;
 const projectRow=id=>[...document.querySelectorAll('#content [data-project]')].find(button=>button.dataset.project===id)||null;
-// Each scroll box keeps its own identity, so a Goal that vanished while the detail was open
-// cannot hand its reading position to a surviving box.
+// Each scroll box keeps its own identity, so a vanished Goal cannot hand its reading position to a surviving box (§18.4).
 function scrollBoxKey(node,index) {
  return node.dataset?.graphScroll ? 'graph:'+node.dataset.graphScroll
   : node.querySelector?.('[data-table]')?.dataset.tableKey ? 'table:'+node.querySelector('[data-table]').dataset.tableKey
@@ -28,7 +23,6 @@ function captureListPlace(href=location.href) {
  listPlace={address:href,wrap:wrap?.scrollTop||0,
   boxes:scrollBoxes().map((node,index)=>[scrollBoxKey(node,index),node.scrollLeft||0,node.scrollTop||0])};
 }
-// The list repainted by a return gets each of its own boxes and the page offset back.
 function restoreListPlace() {
  const place=listPlace;
  if(!place || place.address!==location.href)return;
@@ -39,11 +33,9 @@ function restoreListPlace() {
 }
 let addressKey=location.href, detailAddress='', readID=0, retiredReads=[];
 const liveReads=new Map();
-// History and popstate share the same boundary, including row-opened details.
 function address(path,mode='push') {
  if(path!==undefined)history[mode==='push'?'pushState':'replaceState'](null,'',path);
  if(addressKey===location.href)return;
- // The list being left keeps its reading position for the return (§18.4).
  captureListPlace(addressKey);
  const previous=addressKey;addressKey=location.href;
  const cancelled=[...liveReads.values()].filter(read=>read.address===previous);

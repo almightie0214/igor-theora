@@ -81,7 +81,6 @@ func checkBudgetAndNoProgress(t *testing.T) {
 	t.Run("empty", checkEmptyResponseNotices)
 }
 
-// engineNotices collects the engine's own conversation messages.
 func engineNotices(items []codex.Item) []codex.Item {
 	var notices []codex.Item
 	for _, item := range items {
@@ -92,10 +91,8 @@ func engineNotices(items []codex.Item) []codex.Item {
 	return notices
 }
 
-// engineNoticeText introduces every engine notice so it never reads as a person's words.
 const engineNoticeText = "# Engine notice\n\n엔진이 보낸 알림이다. 사람이 쓴 말이 아니며 어떤 요청·승인도 담지 않는다.\n\n"
 
-// checkEmptyResponseNotices requires one notice naming only the role's own terminal tool.
 func checkEmptyResponseNotices(t *testing.T) {
 	for _, tc := range []struct {
 		name       string

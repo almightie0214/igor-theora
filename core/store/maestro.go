@@ -17,7 +17,6 @@ var (
 	ErrTellNotStarted = errors.New("아직 시작하지 않은 Task는 goal update로 spec을 고친다")
 )
 
-// Tell records a message on the latest run, without changing task or run state.
 func (s *Store) Tell(ctx context.Context, ref graph.TaskRef, text, by string) (err error) {
 	if strings.TrimSpace(text) == "" {
 		return ErrTellEmpty
@@ -51,8 +50,7 @@ func (s *Store) Tell(ctx context.Context, ref graph.TaskRef, text, by string) (e
 	return nil
 }
 
-// OperatorMessages returns notes across all runs, ordered by time then seq.
-// Seq and RunID identify the trigger even when a note is on an older run.
+// Seq and RunID identify the trigger even when the note is on an older run.
 func (s *Store) OperatorMessages(ctx context.Context, ref graph.TaskRef) ([]Event, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT e.seq,e.run_id,e.at,e.kind,e.payload
 		FROM events e JOIN runs r ON r.id=e.run_id
@@ -78,18 +76,14 @@ func (s *Store) OperatorMessages(ctx context.Context, ref graph.TaskRef) ([]Even
 	return events, rows.Err()
 }
 
-// MaestroRuns includes all outcomes, in run ID order, for result history.
 func (s *Store) MaestroRuns(ctx context.Context, ref graph.TaskRef) ([]Run, error) {
 	return s.runs(ctx, "goal_id=? AND task_id=? AND stage='maestro'", ref.GoalID, ref.ID)
 }
 
-// LastSucceededMaestroRun returns ErrRunNotFound when none has succeeded.
 func (s *Store) LastSucceededMaestroRun(ctx context.Context, ref graph.TaskRef) (Run, error) {
 	return scanRun(s.db.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE goal_id=? AND task_id=? AND stage='maestro' AND status='succeeded' ORDER BY id DESC LIMIT 1", ref.GoalID, ref.ID))
 }
 
-// CountAutomaticMaestroRuns excludes human messages, parent queries, and
-// failures that are not charged to the Task's automatic run limit.
 func (s *Store) CountAutomaticMaestroRuns(ctx context.Context, ref graph.TaskRef) (int, error) {
 	var count int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM runs r
@@ -103,7 +97,6 @@ func (s *Store) CountAutomaticMaestroRuns(ctx context.Context, ref graph.TaskRef
 	return count, nil
 }
 
-// RecordMaestroTrigger keeps the admission reason with the run's evidence.
 func (s *Store) RecordMaestroTrigger(ctx context.Context, runID int64, kind string, seq int64, at time.Time) error {
 	if kind != "automatic" && kind != "message" && kind != "parent" {
 		return fmt.Errorf("invalid Maestro trigger: %q", kind)
@@ -116,8 +109,7 @@ func (s *Store) RecordMaestroTrigger(ctx context.Context, runID int64, kind stri
 	return s.AppendEvent(ctx, runID, "note", string(data), at)
 }
 
-// MaestroLimitSeq returns the latest limit note's seq, or zero when absent.
-// Use events.seq, not run IDs, to compare this with a Maestro run's last event.
+// Compare with events.seq, not run IDs: a limit note may sit on an older run. Zero means absent.
 func (s *Store) MaestroLimitSeq(ctx context.Context, ref graph.TaskRef) (int64, error) {
 	var seq int64
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(e.seq),0)

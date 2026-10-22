@@ -19,8 +19,7 @@ type screenMessage struct {
 	data  any
 }
 
-// Each HTTP stream owns an unbounded ordered outbox. A slow writer cannot hold
-// the source reader or another browser hostage.
+// Each stream owns an unbounded outbox, so a slow writer cannot hold the source reader or another browser.
 type screenFeed struct {
 	mu       sync.Mutex
 	wake     chan struct{}
@@ -112,8 +111,7 @@ func (s *consoleSignals) screenChange(id string, tables []string) {
 		}
 		src.mu.Unlock()
 	}
-	// Registry changes name the added source, which existing streams cannot
-	// yet subscribe to. Those streams still need its table notice.
+	// A registry change names a source existing streams cannot yet subscribe to, so they still need its table notice.
 	if slices.Contains(tables, "projects") {
 		for _, src := range s.screens {
 			src.mu.Lock()
@@ -128,8 +126,7 @@ func (s *consoleSignals) screenChange(id string, tables []string) {
 	}
 }
 
-// A busy read retains only the union of incoming table names. It runs once
-// more after that read, rather than launching concurrent reads or losing a wake.
+// A busy read keeps the union of table names and runs once more, rather than concurrent reads or a lost wake.
 func (src *screenSource) notice(tables []string) {
 	src.mu.Lock()
 	defer src.mu.Unlock()
@@ -215,8 +212,7 @@ func (src *screenSource) snapshot(ctx context.Context, last screenView, tables [
 		return view, err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	// Observe the cursor before the board: a concurrent write may be repeated,
-	// but must never be skipped by advancing past an event we did not read.
+	// Observe the cursor before the board: a concurrent write may repeat, but must not be skipped.
 	view.seq = last.seq
 	if last.data == nil {
 		view.seq, err = s.ScreenLastSeq(ctx)

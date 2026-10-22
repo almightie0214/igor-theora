@@ -10,8 +10,7 @@ import (
 	"syscall"
 )
 
-// startProcess starts cmd in its own process group. desktop is Windows only and
-// has no effect here: a login window is not offered on other platforms.
+// desktop is Windows only and has no effect here: a login window is not offered on other platforms.
 func startProcess(_ context.Context, cmd *exec.Cmd, low, desktop bool) (processGroup, error) {
 	if low {
 		return processGroup{}, fmt.Errorf("low integrity requires Windows")

@@ -198,6 +198,8 @@ reset은 슬롯 밖 열린 run을 정리하고 running Task의 열린 run 전부
 3. `tool_result`를 call_id로 짝지어 붙이고 결과 없는 function_call은 제외한다.
 4. 중단된 implement를 이을 때만 RoundMessage 자리에 `# Restart`를 붙인다. 본문은 “프로세스가 재시작됐다. 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. worktree는 그대로다. `git status`·`git diff`로 확인하고 계속하라.”다. provider 실패 뒤에는 첫 문장을 “provider 요청이 실패해 run이 끝났다(<kind>).”로 바꾼다.
 
+Refresh 요청·응답 쌍은 기록에만 남고 대화 snapshot·응답 Items·입력 측정에는 쓰지 않는다. 요청 참조 인덱스는 유지해 뒤의 본 요청을 같은 방식으로 재조립한다. 예산 이월의 토큰·target·첫 응답/compaction 직후 상태, implement 실행 시간, 마지막 응답 target·Sink의 priorTarget, 답 뒤 본 요청 판별에서도 Refresh를 제외한다. 보조 캐시 읽기가 실제 대화를 되감거나 예산·실행 시간을 소모하게 하지 않기 위해서다. compaction 요청 판별(`CheckpointRequest`)은 그대로다.
+
 새 fix round를 열 때는 `# Round n`만 보내며 Restart를 함께 보내지 않는다. review-fix implement를 중단 지점부터 이을 때는 Restart에 현재 findings를 붙여 dispositions 의무를 유지한다. 답 뒤 재진입은 `# Operator answer`와 현재 findings를 쓴다. 첫 요청 전에 다시 끊겨도 같은 round의 `continued_from`과 요청 없는 implement를 거슬러 답·한도 승인 원본을 찾아 같은 메시지·대화로 잇는다. 본 요청이 이미 있었다면 Restart 경로다.
 
 | 마지막 stage·기록 | 재진입 |
@@ -291,11 +293,13 @@ deps의 Task id는 같은 Goal, `<goal>/<task>`는 다른 Goal을 가리킨다. 
 
 #### Goal 전체 리뷰
 
-`WithGoalReview`는 Task가 2개 이상이고 `goal-review`가 없으며 `theora-` 예약 Goal이 아닐 때 마지막 Task를 덧붙인다. 제목은 `Goal 전체 리뷰`, spec은 “이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.”다. deps는 다른 Task 전부, touches·allowed는 합집합이다. touches 50·allowed 100개를 넘으면 두 목록을 같은 깊이의 상위 접두로 줄여 포함 관계를 유지한다. 다른 Task의 allowed가 하나라도 비었으면 review allowed도 빈 목록이다.
+`WithGoalReview`는 Task가 2개 이상이고 `goal-review`가 없으며 `theora-` 예약 Goal이 아닐 때 마지막 Task를 덧붙인다. 제목은 `Goal 전체 리뷰`, spec은 “이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.”다. deps는 다른 Task 전부, 등록 시 touches·allowed는 합집합이다. touches 50·allowed 100개를 넘으면 두 목록을 같은 깊이의 상위 접두로 줄여 포함 관계를 유지한다. 다른 Task의 allowed가 하나라도 비었으면 review allowed도 빈 목록이다.
 
-그 Task의 의존과 설계 발행이 완료되면 슬롯 밖에서 한 번에 하나, reviewer 사슬로 stage `goal_review`, attempt 0·round 0 run을 연다. 결과 없는 실패·중단 run은 다음 실행 기회에 다시 열고 그동안 보통 attempt admission은 하지 않는다. `StartGoalReviewRun`의 transaction은 design hash가 인자 및 design_published와 같은지 확인해 고정한 설계를 반환한다. Goal review run이 하나라도 있으면 design 변경은 `design_fixed`로 거부한다.
+그 Task의 의존과 설계 발행이 완료되면 슬롯 밖에서 한 번에 하나, reviewer 사슬로 stage `goal_review`, attempt 0·round 0 run을 연다. 결과 없는 실패·중단 run은 다음 실행 기회에 다시 열고 그동안 보통 attempt admission은 하지 않는다. `StartGoalReviewRun`의 transaction은 design hash가 인자 및 design_published와 같은지 확인해 고정한 설계를 반환한다. Goal review run이 하나라도 있으면 design 변경은 `design_fixed`로 거부한다. 이 리뷰 단계는 touches를 점유하지 않는다.
 
 리뷰는 Goal의 목적·설계와 Task 사이의 빠짐·어긋남을 본다. Task별 성공 merge result의 H..N 범위와 현재 main을 함께 보고, 중간에 섞인 다른 Goal 변경을 이 Goal의 연속 diff로 취급하지 않는다. 상세 packet·역할 기준은 §7·§12를 참고한다.
+
+changes_requested 결과를 run에 저장하기 전에 `goal-review` Task의 touches를 이 Goal Task들의 성공 merge 범위에서 실제로 바뀐 파일 목록으로 바꾼다. 현재 status·allowed 읽기와 파일 거르기·touches 저장은 같은 쓰기 transaction에서 수행하며, done Task는 바꾸지 않고 allowed도 유지한다. 거른 결과가 비거나 touches 상한을 넘으면 저장된 합집합을 유지하며 상위 접두로 축약하지 않는다. 축약은 allowed 밖 경로를 만들 수 있기 때문이다. 등록 시 넓게 적었거나 이후 경로가 바뀐 done Task의 선언은 고칠 수 없어, 그 합집합을 fix round에서도 쓰면 Goal과 무관한 파일까지 잠그기 때문이다. touches는 스케줄 선언이므로 allowed 안이면서 touches 밖인 파일의 수정도 허용되며 다른 Task와의 충돌은 병합 시 충돌 round로 푼다.
 
 pass는 구현 attempt·worktree·merge 없이 현재 main head를 merged_commit으로 바로 done 처리한다. changes_requested result는 `{needs:"fix",findings,added_task,verdict,summary}`이며 이제 `goal-review` Task가 보통 attempt로 admission된다. round 1 메시지에 `# Findings`를 넣고 dispositions를 필수로 받는다. attempt 2 이후도 같은 findings를 받고 재시작 시 Task review 판정이 대신하기 전까지 이전 findings로 유지한다. base와 같은 무변경 candidate도 모든 findings를 rejected로 덮었으면 `unchanged: true`로 gate·review에 간다. 수정한 후보는 보통 Task처럼 main에 게시된다.
 
@@ -312,7 +316,10 @@ pass는 구현 attempt·worktree·merge 없이 현재 main head를 merged_commit
 - start는 요청 시점 범위의 일반 미완료 Task와 필요한 미완료 선행을 추가한다. stop은 지정 범위만 해제한다. 함께 켰던 선행이나 다른 후행을 자동으로 끄거나 다시 켜지 않는다. 비교·예약 내부 역할은 명시 target·선행 closure에서도 제외하며 done·closed를 되돌리지 않는다.
 - 전체 시작 뒤 개별 종료는 유지한다. 다시 전체 start를 명시하면 그 시점의 개별 종료 대상도 포함하는 새 snapshot이다. 이후 등록·goal-review 선행 추가는 이미 선택한 snapshot을 넓히지 않는다.
 - 성공 요청은 generation을 한 번 올려 대상 Task에도 기록한다. stale·동일 generation 재전송·동시 패자는 `ErrExecutionGeneration`과 현재 generation을 받고 아무것도 바꾸지 않는다. 최신 generation으로 자동 재시도하지 않는다. generation·최초 순서가 int64 한계면 `ErrExecutionSequenceFull`로 변경 없이 거부한다.
-- 최초 start로 선택된 Goal에만 최초 요청 순서를 한 번 부여한다. 동시에 새로 선택한 여러 Goal은 Goal seq 순이다. 중복 시작·종료·재시작이나 같은 Goal의 나중 Task는 기존 순서를 유지한다. 일반 실행 가능 후보는 Goal 최초 요청 순서, 같은 Goal의 Task 등록순으로 고르며 숫자 우선순위·별도 큐는 없다. 선행 대기 중인 앞 Goal 때문에 독립적인 뒤 Goal까지 막거나 active를 선점하지 않는다.
+- 최초 start로 선택된 Goal에만 최초 요청 순서를 한 번 부여한다. 동시에 새로 선택한 여러 Goal은 Goal seq 순이다. 중복 시작·종료·재시작이나 같은 Goal의 나중 Task는 기존 순서를 유지한다.
+- 일반 후보는 Goal 우선순위가 있는 것부터 작은 순위 순으로, 같은 순위나 순위가 없으면 뒤쪽 사슬 길이가 큰 것 → Goal 최초 요청 순서 → Task seq 순으로 고른다. 사슬 길이는 끝나지 않은 후행으로 이어지는 가장 긴 경로의 Task 수이며 자기 자신은 세지 않고 다른 Goal의 후행도 포함한다. 끝나지 않은 Task는 done도 아니고 `closed: ` 사유의 blocked도 아닌 Task다. 목록이 비면 전체 작업을 빨리 끝내기 위해 긴 사슬을 먼저 푼다. 소요 시간은 추정하지 않는다. 비교 후보는 일반 후보 뒤에 둔다.
+- 프로젝트별 Goal 우선순위 목록은 그 Goal의 끝나지 않은 Task와 끝나지 않은 전이 선행 전체에 순위를 준다. 공유 선행은 각 Goal 묶음에 모두 들며 실행 순위는 가장 높은 것을 받는다. 사용자가 고른 Goal을 먼저 끝내려면 다른 Goal의 선행도 먼저 풀어야 하기 때문이다. 순위는 실행 선택과 별개라 미선택 Task를 시작하지 않는다. 순서나 큐를 따로 저장하지 않고 자리 판단마다 현재 그래프·선택·목록에서 다시 계산하여 등록·추가·목록 변경을 반영한다. 선행 대기 중인 앞 Goal 때문에 독립적인 뒤 Goal까지 막거나 active를 선점하지 않는다.
+- `SetGoalPriority`는 선택 쓰기와 같은 writer transaction에서 계약·expected generation을 확인한다. 알려진 일반 미완료 Goal만 중복 없이 받아 전체 순위를 비운 뒤 목록 순서를 저장하고 generation을 한 번 올린다. 실패는 전부 rollback한다. Goal이 done·closed가 되는 Task 전이는 같은 transaction에서 양의 순위를 지우고 generation을 한 번 올린다. 순위를 바꾸는 모든 쓰기가 generation을 올리므로 엔진이 판단 중 목록 변경을 알아챌 수 있고, 닫은 Goal을 다시 열어도 옛 순위는 돌아오지 않는다.
 - 선택 쓰기는 status·attempt·blocked reason·기록을 바꾸거나 job을 만들지 않는다. `ExecutionCandidates`는 선택된 pending·ready·paused에 의존 완료 조건을 적용하는 순수 함수이며 blocked를 우회하지 않는다. paused는 실제 dispatch 때만 `ExecutionStarted`로 기존 attempt를 잇는다.
 
 사용자 종료는 선택 해제를 먼저 저장한 뒤 해당 job만 취소한다. worker 종료·그 run 임시 자료 정리를 확인할 때까지 running의 슬롯·touches를 유지한다. worktree·브랜치·대화·attempt·출력·사용량은 남기고 paused를 기록한다. 종료 도중 start는 최신 선택·generation만 기록하며 기존 job이 끝나기 전에 새 job을 띄우지 않는다. 늦은 lifecycle·run 결과는 선택·generation을 쓰지 않는다. 확정 게시가 있으면 done이며 게시 여부가 불명확하면 새 게시 없는 확인 경로로 판정하기 전까지 running과 자료를 유지한다. 중단·정리·기록 실패를 paused 성공으로 숨기지 않는다. 같은 프로세스의 paused 재시작은 §4.7을 재사용하며 전체 reset·integration 재생성·전체 임시 자료 삭제를 하지 않는다.
@@ -323,7 +330,7 @@ attempt 0 Goal review도 소유 Task의 선택을 수집 시 확인해 Task·Goa
 
 비교는 프로젝트 선택에서 제외하고 비교 전용 Goal 시작·종료 어댑터가 비교 Task의 별도 선택만 갱신한다. 새 비교는 미선택으로 등록하며 프로젝트 auto에 끌려가지 않는다. 비교 종료는 arm 선택을 해제하므로 실행 중·process continued arm도 일반 Task 종료와 같이 취소해 paused로 두며, 비교 시작이 같은 attempt를 잇는다. paused arm만 남으면 Goal 닫기가 가능하다. 비교 내부 순서·그룹 슬롯·격리 규칙은 §4.5와 같다. 비-Task 역할을 프로젝트 종료로 일괄 취소하지 않는다. Maestro·tell은 유지하며 answer·retry·grant는 lifecycle만 바꾸고 선택을 추가하지 않는다. 사용자 종료 뒤 ready가 되어도 미선택 일반 Task는 admission하지 않는다.
 
-구현 위치: `core/store/execution.go`·`execution_schema.go`·`goal_review.go`, `core/graph/execution.go`, `core/engine/execution.go`·`task_stop.go`·`goal_review.go`. 명령·HTTP 경계는 §10·§18, 프로세스 시작 경계는 §15를 참고한다.
+구현 위치: `core/store/execution.go`·`execution_schema.go`·`goal_priority.go`·`goal_review.go`, `core/graph/execution.go`·`priority.go`, `core/engine/execution.go`·`task_stop.go`·`goal_review.go`. 명령·HTTP 경계는 §10·§18, 프로세스 시작 경계는 §15를 참고한다.
 
 #### 계약 0 (구 부모)
 

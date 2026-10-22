@@ -25,7 +25,6 @@ func checkBy(by string) error {
 	return nil
 }
 
-// Answer appends the operator's answer and changes the task atomically.
 func (s *Store) Answer(ctx context.Context, ref graph.TaskRef, text, by string) (err error) {
 	if strings.TrimSpace(text) == "" {
 		return ErrAnswerEmpty
@@ -74,7 +73,6 @@ func (s *Store) Answer(ctx context.Context, ref graph.TaskRef, text, by string) 
 	return nil
 }
 
-// Retry reads dependencies, resets the task, and records who asked in one transaction.
 func (s *Store) Retry(ctx context.Context, ref graph.TaskRef, by string, reasons ...string) (err error) {
 	if err := checkBy(by); err != nil {
 		return err

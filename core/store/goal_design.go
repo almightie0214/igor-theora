@@ -7,7 +7,7 @@ import (
 	"fmt"
 )
 
-// DesignHash includes the exact card bytes, not Git's normalized file contents.
+// The exact card bytes, not Git's normalized file contents.
 func DesignHash(design string) string {
 	if design == "" {
 		return ""
@@ -15,7 +15,7 @@ func DesignHash(design string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(design)))
 }
 
-// Only acknowledge the snapshot published; an intervening update stays pending.
+// Only the published snapshot is acknowledged; an intervening update stays pending.
 func (s *Store) SetGoalDesignPublished(ctx context.Context, goal, design, hash string) error {
 	_, err := s.db.ExecContext(ctx, "UPDATE goals SET design_published=? WHERE id=? AND design=?", hash, goal, design)
 	return err
@@ -29,8 +29,7 @@ func ensureDesignColumn(db *sql.DB) error {
 	return retryLocked(func() error { return addDesignColumn(db) })
 }
 
-// The column and backfill commit together, so an interrupted open cannot lose
-// the distinction between old completed Goals and pending publications.
+// The column and backfill commit together, so an interrupted open cannot confuse old completed Goals with pending publications.
 func addDesignColumn(db *sql.DB) (err error) {
 	tx, err := db.Begin()
 	if err != nil {

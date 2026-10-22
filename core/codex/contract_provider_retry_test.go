@@ -211,7 +211,7 @@ func checkOtherFailedNoRetry(t *testing.T) {
 		fmt.Fprint(w, failedEvent("invalid_model", "bad model"))
 	})
 	got, err := client.Complete(context.Background(), Request{Model: "m"})
-	if err != nil || calls != 1 || len(*waits) != 0 || got.Status != "failed" || got.ErrorCode != "invalid_model" || got.Error != "bad model" || got.Usage != (Usage{9, 4, 2}) || len(got.Items) != 1 {
+	if err != nil || calls != 1 || len(*waits) != 0 || got.Status != "failed" || got.ErrorCode != "invalid_model" || got.Error != "bad model" || got.Usage != (Usage{Input: 9, Output: 4, CachedInput: 2}) || len(got.Items) != 1 {
 		t.Fatalf("calls %d waits %v response %+v err %v", calls, *waits, got, err)
 	}
 }
@@ -316,7 +316,7 @@ func checkBrokenThenCompleted(t *testing.T) {
 	var logs bytes.Buffer
 	client.opts.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	got, err := client.Complete(context.Background(), Request{RunID: "42", Model: "m", Items: []Item{{Kind: "message", Role: "user", Text: "same"}}})
-	if err != nil || got.Status != "completed" || len(got.Items) != 1 || got.Items[0].Text != "pong" || got.Usage != (Usage{21, 2, 8}) {
+	if err != nil || got.Status != "completed" || len(got.Items) != 1 || got.Items[0].Text != "pong" || got.Usage != (Usage{Input: 21, Output: 2, CachedInput: 8}) {
 		t.Fatalf("response %+v error %v", got, err)
 	}
 	if len(bodies) != 2 || !bytes.Equal(bodies[0], bodies[1]) || !reflect.DeepEqual(*waits, []time.Duration{2 * time.Second}) {

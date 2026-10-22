@@ -38,8 +38,7 @@ func checkGoalUpdateChangesSpecs(t *testing.T) {
 	ctx := context.Background()
 	ref := seedUpdateGoal(t, s)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	// prepare reads these values once. Updating the database must not mutate
-	// this attempt's snapshot, but a fresh read for the next packet must change.
+	// prepare reads these values once; a database update must not mutate this attempt's snapshot, but the next packet's read must change.
 	currentTask, err := s.Task(ctx, ref)
 	if err != nil {
 		t.Fatal(err)
@@ -146,8 +145,7 @@ func checkGoalUpdateAddsTask(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Omitted allowed on old Tasks must use their stored values. The
-			// review's file scope is stale and must be ignored on this addition.
+			// Omitted allowed on old Tasks keeps stored values; the review's stale file scope is ignored on this addition.
 			data := `{"id":"g","add":[` + updateAdded + `]}`
 			if includeEdge {
 				data = `{"id":"g","add":[` + updateAdded + `],"update":[{"id":"goal-review","touches":["core/store/"]}]}`
@@ -258,13 +256,11 @@ func checkGoalUpdateKeepsBriefWhenMissing(t *testing.T) {
 		}
 		assertTaskBrief(t, s, tc.want)
 	}
-	// Omitting brief during a title/spec change must not erase the saved value.
 	data := []byte(`{"id":"g","update":[{"id":"a","title":"changed","spec":"new spec"}]}`)
 	if count, err := s.UpdateGoal(context.Background(), data, "human"); err != nil || count != 1 {
 		t.Fatalf("title update: %d %v", count, err)
 	}
 	assertTaskBrief(t, s, first)
-	// Failed validation does not partially update the stored brief.
 	if _, err := s.UpdateGoal(context.Background(), briefPatchJSON(`{"why":"why","what":"what"}`), "human"); err == nil {
 		t.Fatal("invalid brief accepted")
 	}
@@ -285,8 +281,6 @@ func checkGoalUpdateRollsBackWriteFailure(t *testing.T) {
 	}
 }
 
-// checkGoalUpdateRecordsChangedBefore keeps the previous values of the fields
-// that really changed next to the new values the note already carried.
 func checkGoalUpdateRecordsChangedBefore(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
@@ -371,15 +365,12 @@ func checkGoalPatchKeepsStoredBrief(t *testing.T) {
 	ref := graph.TaskRef{GoalID: "g", ID: "a"}
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "done"})
-	// A done Task the patch never mentions must not block an unrelated Goal edit.
 	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","goal":{"summary":"second"}}`), "human"); err != nil || count != 1 {
 		t.Fatalf("goal edit with stored brief: %d %v", count, err)
 	}
-	// An open Task's omitted brief keeps its stored bytes, not a re-encoded copy.
 	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"b","spec":"changed"}]}`), "human"); err != nil || count != 1 {
 		t.Fatalf("task edit with stored brief: %d %v", count, err)
 	}
-	// Repeating a done Task's stored brief value is not a change.
 	snapshot := goalUpdateSnapshot(t, s)
 	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"a","brief":`+brief+`}]}`), "human"); err != nil || count != 0 || snapshot != goalUpdateSnapshot(t, s) {
 		t.Fatalf("identical done brief: %d %v", count, err)

@@ -5,9 +5,6 @@ import (
 	"strings"
 )
 
-// UpTo returns unfinished tasks through the registration boundary and their
-// unfinished prerequisites, regardless of prerequisite sequence or Goal.
-// Results follow input order and do not alias the input touches.
 func UpTo(tasks []Task, edges []Edge, boundary int) []TaskRef {
 	byKey := make(map[taskKey]Task, len(tasks))
 	var queue []taskKey
@@ -46,7 +43,6 @@ func UpTo(tasks []Task, edges []Edge, boundary int) []TaskRef {
 	return result
 }
 
-// LiveScope excludes stopped Goals' new work, retaining stored running Tasks.
 func LiveScope(scope []TaskRef, tasks []Task, stopped map[string]bool) []TaskRef {
 	running := make(map[taskKey]bool)
 	for _, task := range tasks {

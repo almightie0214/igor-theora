@@ -70,8 +70,7 @@ func checkNoticeShutdown(t *testing.T, s *Store, ctx context.Context, notices ch
 	if err := conn.Close(); err != nil && !errors.Is(err, sql.ErrConnDone) {
 		t.Fatal(err)
 	}
-	// Close joins the notifier, so the finite drain proves rollback emitted no
-	// goal notice without an arbitrary wall-clock silence window.
+	// Close joins the notifier, so a finite drain proves rollback emitted no goal notice.
 	if _, err := s.db.Exec("UPDATE tasks SET spec='last commit' WHERE id='a'"); err != nil {
 		t.Fatal(err)
 	}

@@ -31,11 +31,9 @@ type Event struct {
 	MaxAttempts         int
 	AllDependenciesDone bool
 	LimitReached        bool
-	GoalReviewRunning   bool // A live attempt 0 background review owns this Task.
+	GoalReviewRunning   bool
 }
 
-// Transition holds the complete replacement for mutable lifecycle fields.
-// Reason is the resulting blocked_reason, empty outside Blocked.
 type Transition struct {
 	From, To     Status
 	Reason       string
@@ -50,8 +48,7 @@ type EventError struct{ Rule string }
 
 func (e *EventError) Error() string { return "invalid task event: " + e.Rule }
 
-// Next is pure. Callers confirm scheduler slots and merge refs before sending
-// the corresponding events; graph owns all resulting lifecycle values.
+// Callers confirm scheduler slots and merge refs; this package has no external effects.
 func Next(task Task, ev Event) (Transition, error) {
 	switch ev.Kind {
 	case UserStopped, ExecutionStarted:
@@ -92,8 +89,7 @@ func Next(task Task, ev Event) (Transition, error) {
 	return tr, nil
 }
 
-// executionTransition is opt-in: existing events never create Paused. Selection
-// alone has no lifecycle effect; ExecutionStarted means actual job dispatch.
+// Selection alone is not dispatch, so it must not change lifecycle state.
 func executionTransition(task Task, ev Event) (Transition, error) {
 	tr := Transition{From: task.Status, Attempt: task.Attempt}
 	if task.Attempt < 0 {

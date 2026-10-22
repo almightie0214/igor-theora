@@ -65,8 +65,7 @@ func roleWindowLogs(t *testing.T, log *bytes.Buffer) ([]int, []roleWindowLog) {
 	return warns, infos
 }
 
-// savedWindows is the operator's console save: the coral model whose live
-// catalog fails with 403 still has a stored window.
+// A 403 live catalog still leaves the operator's stored window.
 func savedWindows() config.Models {
 	return config.Models{
 		Shown: []string{"coral:deepseek-v4.1-flash-fast", "coral:shared"},
@@ -79,7 +78,6 @@ func savedWindows() config.Models {
 
 func failedCatalog(string) (map[string]int, error) { return nil, errors.New("catalog 403") }
 
-// windowClient returns a fixed window list per provider; other providers fail.
 func windowClient(byProvider map[string]map[string]int) func(string) (map[string]int, error) {
 	return func(provider string) (map[string]int, error) {
 		windows, found := byProvider[provider]
@@ -162,8 +160,7 @@ func roleWindowChains(t *testing.T) {
 	roleWindowLeftoverKey(t)
 }
 
-// A role entry's former window key is unknown input now; the model's own saved
-// capability decides the adopted window.
+// A leftover context_tokens key is unknown input; the saved capability decides the window.
 func roleWindowLeftoverKey(t *testing.T) {
 	data := `{"roles":{"implementer":[{"provider":"coral","model":"deepseek-v4.1-flash-fast","effort":"high","context_tokens":500000}]},"models":{"shown":["coral:deepseek-v4.1-flash-fast"],"capabilities":{"coral:deepseek-v4.1-flash-fast":{"context_tokens":1048576}}}}`
 	cfg, err := config.Parse(filepath.Join(t.TempDir(), "theora.json"), []byte(data))
@@ -194,8 +191,6 @@ func roleWindowRefused(t *testing.T, err error, infos []roleWindowLog, want stri
 	}
 }
 
-// roleWindowReported checks that only the kept entries report a window and
-// that each INFO carries its own source.
 func roleWindowReported(t *testing.T, got engine.Role, infos []roleWindowLog, wantSources []string) {
 	var models, sources []string
 	for _, record := range infos {
@@ -222,7 +217,7 @@ func roleWindowStart(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(roles.Implementer, want) || !reflect.DeepEqual(roles.Maestro, want) {
 		t.Fatalf("engine start: %+v %v", roles, err)
 	}
-	// The settings reload path reads the same file bytes and keeps the same chain.
+	// Reload reads the same bytes and must keep the same chain.
 	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
@@ -282,7 +277,7 @@ func roleWindowCompare(t *testing.T) {
 			t.Fatalf("compare window: %+v", meta.Role)
 		}
 	}
-	// An arm entry with no known window refuses the comparison, exit 2.
+	// An arm entry with no known window refuses the comparison.
 	unknownArm := strings.ReplaceAll(string(comparePlanJSON("unknown", "a", "b")), `"second"`, `"unlisted"`)
 	if code, err := addCompare(ctx, s, []byte(unknownArm), cfg, io.Discard, "127.0.0.1:0", catalog, quietLogger()); code != 2 || !errors.Is(err, errRunContextInvalid) {
 		t.Fatalf("compare with an unknown entry: %d %v", code, err)

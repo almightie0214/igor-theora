@@ -67,8 +67,7 @@ func searchFiles(ctx context.Context, spec Spec, path string) ([]string, error) 
 	if err != nil {
 		return nil, fmt.Errorf("list searchable files: %w", err)
 	}
-	// --exclude-standard affects untracked entries only in the command above;
-	// explicitly remove tracked files that now match ignore rules as well.
+	// --exclude-standard above filters only untracked files, not ignored tracked files.
 	err = spec.commands().ReadGit(ctx, spec.Worktree, &ignored, "--literal-pathspecs", "ls-files", "-z", "--cached", "--ignored", "--exclude-standard", "--", filepath.ToSlash(path))
 	if err != nil {
 		return nil, fmt.Errorf("list ignored tracked files: %w", err)
@@ -158,7 +157,7 @@ func diffTool(ctx context.Context, spec Spec, args toolArguments) (string, error
 			return "", err
 		}
 		root.Close()
-		// Diff reads committed paths, not the resolved worktree link target.
+		// Resolving a worktree link would select a different path than the committed diff.
 		argv = append(argv, strings.ReplaceAll(args.Path, "\\", "/"))
 	}
 	out := countedOutput{limit: 512 << 10}

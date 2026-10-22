@@ -13,17 +13,15 @@ import (
 
 var commitNotifier func(string, []string)
 
-// SetCommitNotifier sets the process-wide callback for subsequently opened write
-// stores. Call once at process startup, before opening stores concurrently.
-// A nil callback disables hooks. Callbacks run outside SQLite and must not Close
-// the notifying Store; Close waits for its callbacks to finish.
+// Process-wide, for stores opened afterwards; call once before concurrent Open. A nil callback disables hooks.
+// Callbacks run outside SQLite and must not Close the notifying Store; Close waits for them.
 func SetCommitNotifier(fn func(dbPath string, tables []string)) { commitNotifier = fn }
 
 type changes struct {
-	mu      sync.Mutex // Serializes Close, including repeated calls.
+	mu      sync.Mutex
 	closed  bool
 	err     error
-	pending map[string]bool // Accessed only while holding the Store's sole connection.
+	pending map[string]bool // Touched only on the Store's sole connection.
 	wake    chan struct{}
 	stop    chan struct{}
 	done    chan error
@@ -36,7 +34,7 @@ type changeConnector struct {
 	changes *changes
 }
 
-// Keep database/sql's context, cancellation and connection validation paths.
+// Embed these so the wrapper keeps database/sql context, cancellation and validation paths.
 type changeDriverConn interface {
 	driver.Conn
 	driver.ConnBeginTx
@@ -130,8 +128,7 @@ func (c *changes) send(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	// Do not release the connection before taking pending: a later commit hook
-	// could otherwise add tables whose commit is not yet visible to readers.
+	// Take pending before releasing the connection, or a later commit can name tables readers cannot yet see.
 	tables := make([]string, 0, len(c.pending))
 	for table := range c.pending {
 		tables = append(tables, table)

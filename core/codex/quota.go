@@ -15,7 +15,7 @@ type Quota struct {
 	Windows     []QuotaWindow `json:"windows"`
 }
 
-// creditState is "usable" or "none" when a source states it, else "".
+// Nil pointers mean the source did not state it.
 func creditState(unlimited, has *bool) string {
 	switch {
 	case (unlimited != nil && *unlimited) || (has != nil && *has):
@@ -27,8 +27,7 @@ func creditState(unlimited, has *bool) string {
 	}
 }
 
-// MergeQuota keeps other labels, lets later windows win by label, and
-// replaces plan, credits, and credit state only when q states them.
+// Replaces plan, credits, and credit state only when q states them.
 func MergeQuota(into *Quota, q Quota) *Quota {
 	if into == nil {
 		into = &Quota{}
@@ -179,7 +178,7 @@ func xaiQuota(data []byte) (Quota, error) {
 	return q, nil
 }
 
-// billingValue is xAI's {"val": n}; n may also arrive as a decimal string.
+// xAI may send val as a decimal string.
 type billingValue struct {
 	Val json.RawMessage `json:"val"`
 }

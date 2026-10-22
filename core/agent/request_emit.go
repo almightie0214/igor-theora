@@ -8,9 +8,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// BuildRequestRefs encodes a request using only earlier items from the same run.
-// A nil previous marks the first request; prior-run items must not be supplied
-// in responses or outputs. Equality is on serialized items, not Go-only fields.
+// Responses and outputs must belong to this run; references cannot cross run boundaries.
 func BuildRequestRefs(previous *codex.Request, responses [][]codex.Item, outputs map[string]codex.Item, req codex.Request) (json.RawMessage, error) {
 	fields, items, err := requestFields(req)
 	if err != nil {
@@ -108,8 +106,7 @@ func marshalRequestRefs(fields map[string]json.RawMessage, keep int, added []any
 	return json.Marshal(fields)
 }
 
-// requestLog contains only this run's emitted model and result events. Its
-// previous request is the assembled snapshot, never the mutable conversation.
+// Keep an assembled snapshot so conversation mutations cannot change the comparison basis.
 type requestLog struct {
 	events    []EventRecord
 	previous  *codex.Request
@@ -152,8 +149,7 @@ func (log *requestLog) payload(req codex.Request, assemble func([]EventRecord) (
 	}
 	next, err := log.verify(data, actual, assemble)
 	if err != nil {
-		// Inline still uses the reference envelope. Include all headers so no
-		// inherited value or item reference can contribute to the mismatch.
+		// Include all headers to rule out inherited values as the source of a mismatch.
 		data, err = BuildRequestRefs(nil, nil, nil, req)
 		if err != nil {
 			return nil, err
@@ -187,8 +183,6 @@ func (log *requestLog) verify(data, actual []byte, assemble func([]EventRecord) 
 	return next, nil
 }
 
-// requestPayload validates before calling the provider, including checkpoint
-// requests whose events are staged until the compaction note is ready.
 func (l *loop) requestPayload(req codex.Request) (json.RawMessage, error) {
 	if l.spec.Sink == nil {
 		return nil, nil

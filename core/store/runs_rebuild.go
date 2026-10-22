@@ -25,7 +25,7 @@ const runsNextSQL = `CREATE TABLE runs_next (
   parent_run INTEGER,
   FOREIGN KEY (goal_id, task_id) REFERENCES tasks(goal_id, id))`
 
-// Keep the foreign-key pragmas and the transaction on the same connection.
+// Foreign-key pragmas and the transaction must share one connection.
 func rebuildRuns(db *sql.DB) (err error) {
 	ctx := context.Background()
 	conn, err := db.Conn(ctx)
@@ -73,7 +73,7 @@ func runsHaveStages(ctx context.Context, q rowReader) (bool, error) {
 	return true, nil
 }
 
-// Inspect only the stage IN list, not literals elsewhere in the table definition.
+// Only the stage IN list, not literals elsewhere in the table definition.
 func stageValues(definition string) []string {
 	match := regexp.MustCompile(`(?is)\bstage\s+IN\s*\(([^)]*)\)`).FindStringSubmatch(definition)
 	if match == nil {
@@ -98,7 +98,7 @@ func rebuildRunsTable(ctx context.Context, conn *sql.Conn) (err error) {
 	}
 	present, err := runsHaveStages(ctx, tx)
 	if err != nil || present {
-		return err // rollback also removes runs_next if another opener finished.
+		return err // Rollback also removes runs_next if another opener finished.
 	}
 	columns, err := runsSourceColumns(ctx, tx)
 	if err != nil {
@@ -128,7 +128,7 @@ func rebuildRunsTable(ctx context.Context, conn *sql.Conn) (err error) {
 	return tx.Commit()
 }
 
-// Column order differs when cached_input_tokens was appended.
+// Column order differs when cached_input_tokens was added after the original table.
 func runsSourceColumns(ctx context.Context, tx *sql.Tx) (string, error) {
 	rows, err := tx.QueryContext(ctx, "SELECT name FROM pragma_table_info('runs') ORDER BY cid")
 	if err != nil {

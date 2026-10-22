@@ -12,14 +12,11 @@ import (
 	"strings"
 )
 
-// Duplicate is one set of functions whose normalized bodies are identical.
-// Lines is the smallest member body, braces included.
 type Duplicate struct {
 	Lines     int
 	Functions []string
 }
 
-// duplicateBodyLines is the smallest body, braces included, worth comparing.
 const duplicateBodyLines = 6
 
 type duplicateFunction struct {
@@ -33,8 +30,6 @@ func (f duplicateFunction) label() string {
 	return f.path + ":" + strconv.Itoa(f.line) + " " + f.name
 }
 
-// Duplicates groups non-test functions whose bodies differ only in identifier
-// names and literal values. Parse failures are errors, never a zero measurement.
 func Duplicates(root string) ([]Duplicate, error) {
 	groups := map[string][]duplicateFunction{}
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
@@ -100,14 +95,12 @@ func addDuplicates(root, path string, groups map[string][]duplicateFunction) err
 	return nil
 }
 
-// physicalLine ignores //line directives so line numbers and body lengths
-// describe the file that was read.
+// Ignore //line directives so reports describe the file that was read.
 func physicalLine(set *token.FileSet, pos token.Pos) int {
 	return set.PositionFor(pos, false).Line
 }
 
-// duplicateGroup keeps the smallest member body and lists members in path then
-// source order, so the same tree always gives the same group.
+// Stable source order keeps reports reproducible for the same tree.
 func duplicateGroup(functions []duplicateFunction) Duplicate {
 	sort.Slice(functions, func(i, j int) bool {
 		if functions[i].path != functions[j].path {
@@ -125,7 +118,6 @@ func duplicateGroup(functions []duplicateFunction) Duplicate {
 	return group
 }
 
-// functionName names a method after its receiver type: T.name.
 func functionName(fn *ast.FuncDecl) string {
 	if fn.Recv == nil || len(fn.Recv.List) == 0 {
 		return fn.Name.Name
@@ -147,9 +139,7 @@ func receiverName(expr ast.Expr) string {
 	return ""
 }
 
-// bodyShape keeps node kinds in order plus selector names, and drops every
-// identifier name and literal value. An identifier still contributes its node
-// kind, so bodies that differ in argument or operand count stay apart.
+// Selector names distinguish operations; identifier node kinds distinguish operand counts.
 func bodyShape(body *ast.BlockStmt) string {
 	var shape strings.Builder
 	ast.Inspect(body, func(node ast.Node) bool {

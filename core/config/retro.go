@@ -28,7 +28,6 @@ func (r Retro) Validate() error {
 	return nil
 }
 
-// SaveRetro replaces only the schedule, sharing the config write lock and revision.
 func SaveRetro(path string, retro Retro, revision string) (string, error) {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()

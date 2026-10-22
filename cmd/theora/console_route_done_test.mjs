@@ -31,7 +31,6 @@ async function checkDoneViews() {
  goal('B/z').focus();assert.equal(keypress('Enter',goal('B/z')),true);assert.equal(document.activeElement,goal('B/z'));assert.equal(keys().length,60);
  keypress('Enter',goal('B/z'));assert.equal(document.activeElement,goal('B/z'));assert.equal(keys().length,55);
  assert.equal(keypress(' ',goal('B/z')),true);assert.equal(keys().length,60);
- // Three-state head order on every column, including the completed default column.
  {
   const query=()=>new URL(requests.at(-1),location).searchParams;
   const mark=column=>sort(column).closest('th').getAttribute('aria-sort');
@@ -59,18 +58,14 @@ async function checkDoneViews() {
  assert.equal(location.searchParams.get('view'),'tasks');assert.equal(location.searchParams.get('page'),'1');assert.equal(location.searchParams.get('sort'),null);assert.equal(run('state.tableOrders.done.sort'),'completed');
  sort('goal').click();await flush();assert.equal(keys()[0],'A/g/t00');
  document.querySelector('[data-done-view="goals"]').click();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
- // Page, search, scope and signal reads retain the in-memory set, even off-page.
  $('next').onclick();await flush();$('prev').onclick();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(run('state.tableOrders.done.sort'),'goal');assert.match(requests.at(-1),/sort=goal&dir=asc/);
  $('search').value='keep';$('search').oninput();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
  $('project-filter').value='B';$('project-filter').onchange();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(run('state.tableOrders.done.sort'),'');assert.equal(run('state.tableOrders.done.dir'),'','a scope change returns the table to its default order');
  getDoneRows().find(t=>t.project==='B'&&t.id==='t00').title='Changed during refresh';goal('B/g').querySelector('.full-title').focus();await tick();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(document.activeElement,goal('B/g'));
- // A slow earlier sort cannot repaint the newer header or rows.
  const old={sort:'task'};setSlow(old);sort('task').click();await flush();assert.equal(typeof old.release,'function');sort('attempt').click();await flush();old.release();await flush();assert.equal(location.searchParams.get('sort'),null);assert.equal(run('state.tableOrders.done.sort'),'attempt');assert.equal(sort('attempt').closest('th').getAttribute('aria-sort'),'descending');
- // Size deferral consumes the latest view, open keys and order after the drop.
  const el=document.querySelector('[data-size="goal"]');el.getBoundingClientRect=()=>({width:240});el.setPointerCapture=()=>{};el.hasPointerCapture=()=>false;
  dispatch('pointerdown',{target:el,button:0,pointerId:1,clientX:0});await push();assert.equal(run('state.tablePending'),true);
  dispatch('pointerup',{target:el,pointerId:1,clientX:0});await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(sort('attempt').closest('th').getAttribute('aria-sort'),'descending');
- // Goal options come from the entire searched set, independent of the page and this filter.
  await move('/done?q=keep&view=tasks&page=2');
  assert.equal(document.querySelectorAll('[data-column-filter]').length,1);
  dispatch('pointerdown',{target:document.querySelector('[data-column-filter="goal"]'),button:0});
@@ -120,7 +115,6 @@ async function checkDoneViews() {
  boot(location.href+'&goal=B%2Fg&sort=goal&dir=asc');await flush();assert.equal(run('state.tableOrders.done.filters.goal.size'),0);assert.equal(run('state.tableOrders.done.sort'),'');assert.equal(run('state.tableOrders.done.dir'),'');assert.equal(location.searchParams.has('goal'),false);
  assert.ok([...storage.keys()].every(key=>!/(sort|filter)/i.test(key)));
  console.log('PASS done Goal filter: whole-set counts, case-insensitive narrowing, multiple source/Goal keys, keyboard/mouse/clear/Esc/outside, empty results, page reset, memory across page/sort/view/detail/SSE, missing selected values and reset on scope/reload; API only, no URL/storage');
- // Direct detail URLs restore list fields but never read obsolete sort/dir; selected off-page Goals are not injected.
  for(const view of ['tasks','goals']) {
   const path='/done?project=A&q=keep&view='+view+'&page=2';
   await move(path);const address=run('taskAddress("B/g/t00")');boot('http://fixture.invalid'+address+'&sort=attempt&dir=asc');await flush();assert.equal(run('state.tableOrders.done.sort'),'');assert.equal(run('state.tableOrders.done.dir'),'');assert.equal(location.searchParams.get('sort'),null);assert.equal(location.searchParams.get('dir'),null);

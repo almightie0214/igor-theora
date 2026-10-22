@@ -153,7 +153,7 @@ func checkClaudeStreamPrivateBlocks(t *testing.T) {
 		t.Fatalf("private response %+v error %v", got, err)
 	}
 	assertMessageResponse(t, got, plain)
-	// Even public-looking deltas on private or missing blocks must not escape.
+	// Public-looking deltas on private or missing blocks must not escape.
 	for _, block := range []string{"thinking", "redacted_thinking", "unknown"} {
 		input := messageFrame("content_block_start", map[string]any{"index": 0, "content_block": map[string]string{"type": block, "text": "private", "thinking": "initial"}}) +
 			"event: content_block_delta\ndata: {\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"private\"}}\n\n" +
@@ -185,7 +185,7 @@ func checkClaudeStreamObserverFailure(t *testing.T) {
 		// A completed tool already exists before the later sink failure.
 		fmt.Fprint(w, "event: content_block_start\ndata: {\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"discard\",\"name\":\"run\"}}\n\nevent: content_block_stop\ndata: {\"index\":0}\n\n"+strings.Join(publicFrames(), "")+publicTerminal)
 	})
-	// Use a provider sentinel as the sink cause to detect incorrect retry.
+	// A provider sentinel as the sink cause detects incorrect retry.
 	got, err := client.Complete(context.Background(), codex.Request{Observer: func(event codex.StreamEvent) error {
 		if event.Op == "append" {
 			return codex.ErrStreamBroken
@@ -282,8 +282,7 @@ func checkClaudeRetryEnding(t *testing.T, ending string) {
 		return nil
 	}})
 	if ending == "overloaded" {
-		// Keep the existing Claude provider-error return policy, but invalidate
-		// its preview just like every other unsuccessful shared Client attempt.
+		// A provider error is returned, not retried, but its preview is still invalidated.
 		if !errors.Is(err, codex.ErrProviderUnavailable) || len(bodies) != 1 || len(waits) != 0 || !reflect.DeepEqual(ops, []string{"begin", "appendFirst ", "appendthink.", "appenddiscarded", "invalidate"}) {
 			t.Fatalf("error %v bodies %d waits %v ops %v", err, len(bodies), waits, ops)
 		}

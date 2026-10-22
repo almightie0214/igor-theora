@@ -75,8 +75,6 @@ func checkCheckpointRequestFormat(t *testing.T) {
 	checkCheckpointEventSchema(t, payloads, req.OutputSchema)
 }
 
-// The prior checkpoint's five meaning fields are the summarizer's input, so an
-// unresolved item stays visible even when its record is not being removed now.
 func checkCheckpointCarriesPrevious(t *testing.T) {
 	t.Parallel()
 	s, p := compactionSpec(t, 500000, 610000, deltaResponse(`{"open_findings":["A","B"]}`), response(call("submit", `{"summary":"done","tests_run":[]}`)))
@@ -120,8 +118,6 @@ func checkCheckpointCarriesPrevious(t *testing.T) {
 	}
 }
 
-// The instruction sentence is summary guidance, not a request identifier; only
-// checkpoint requests fill OutputSchema.
 func checkCheckpointIdentifiesByOutputSchema(t *testing.T) {
 	t.Parallel()
 	with := codex.Request{Instructions: CheckpointInstructions, OutputSchema: json.RawMessage(checkpointOutputSchema)}
@@ -133,8 +129,7 @@ func checkCheckpointIdentifiesByOutputSchema(t *testing.T) {
 	}
 }
 
-// priorCheckpoint is a stored generation-1 summary with mechanical fields that
-// the summarizer must not receive.
+// Mechanical fields are present to expose leaks to the summarizer.
 const priorCheckpoint = `# Checkpoint
 {"changed_files":[" M a.go\n"],"commands":[{"call_id":"old","argv":["go","test"],"exit":0}],"rounds":[],"retired_outputs":[],"generation":1,"decisions":[],"open_findings":["A"],"blockers":null,"remaining_work":["R"],"notes":[]}`
 
@@ -188,7 +183,6 @@ func checkCheckpointGitSnapshot(t *testing.T) {
 			checkSnapshotCalls(t, s, e, tc.fail)
 			if tc.fail != "" {
 				assertFailure(t, err, "compaction_failed")
-				// The refused request was the only one sent; the summary never was.
 				if !errors.Is(err, cause) || len(p.requests) != 1 {
 					t.Fatalf("snapshot error lost or summary invoked: %v requests=%d", err, len(p.requests))
 				}
@@ -288,8 +282,6 @@ func checkCheckpointInput(t *testing.T, text string) {
 	assertCheckpointRecords(t, records)
 }
 
-// checkpointSections splits a summary request into the prior checkpoint JSON
-// (null when the conversation has none) and the removed records array.
 func checkpointSections(t *testing.T, text string) (json.RawMessage, []map[string]string) {
 	body, ok := strings.CutPrefix(text, checkpointInputHead+"# 이전 checkpoint\n")
 	if !ok {

@@ -10,10 +10,14 @@ import (
 )
 
 type messageUsage struct {
-	Input    *int `json:"input_tokens"`
-	Read     *int `json:"cache_read_input_tokens"`
-	Creation *int `json:"cache_creation_input_tokens"`
-	Output   *int `json:"output_tokens"`
+	Input         *int `json:"input_tokens"`
+	Read          *int `json:"cache_read_input_tokens"`
+	Creation      *int `json:"cache_creation_input_tokens"`
+	Output        *int `json:"output_tokens"`
+	CacheCreation struct {
+		FiveMinutes *int `json:"ephemeral_5m_input_tokens"`
+		OneHour     *int `json:"ephemeral_1h_input_tokens"`
+	} `json:"cache_creation"`
 }
 
 func (u *messageUsage) merge(next messageUsage) {
@@ -28,6 +32,12 @@ func (u *messageUsage) merge(next messageUsage) {
 	}
 	if next.Output != nil {
 		u.Output = next.Output
+	}
+	if next.CacheCreation.FiveMinutes != nil {
+		u.CacheCreation.FiveMinutes = next.CacheCreation.FiveMinutes
+	}
+	if next.CacheCreation.OneHour != nil {
+		u.CacheCreation.OneHour = next.CacheCreation.OneHour
 	}
 }
 
@@ -108,6 +118,8 @@ func decodeProgress(r io.Reader, observer codex.StreamObserver) (codex.Response,
 	result.Usage = codex.Usage{
 		Input:       tokenCount(usage.Input) + tokenCount(usage.Read) + tokenCount(usage.Creation),
 		CachedInput: tokenCount(usage.Read), Output: tokenCount(usage.Output),
+		CacheWrite5m: tokenCount(usage.CacheCreation.FiveMinutes),
+		CacheWrite1h: tokenCount(usage.CacheCreation.OneHour),
 	}
 	return result, err
 }

@@ -17,7 +17,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// MCPServer is the engine's snapshot of one server's credentials and allowlist.
 type MCPServer struct {
 	Name       string
 	Command    []string
@@ -41,7 +40,6 @@ type mcpTool struct {
 	reasonAdded bool
 }
 
-// MCPSession owns connections and a fixed tool snapshot for a single chat turn.
 type MCPSession struct {
 	connections []*mcp.ClientSession
 	tools       map[string]mcpTool
@@ -111,8 +109,6 @@ func (s *MCPSession) connect(ctx context.Context, server MCPServer, transport mc
 			status.Error = errors.Join(err, cs.Close()).Error()
 			return status
 		}
-		// mcpToolEntry builds one exposed tool. An omitted tool still connects the
-		// session; it just carries a status error like the checks below.
 		entry, reason := s.mcpToolEntry(server, cs, tool)
 		if reason != "" {
 			status.Error = reason
@@ -128,8 +124,6 @@ func (s *MCPSession) connect(ctx context.Context, server MCPServer, transport mc
 	return status
 }
 
-// mcpToolEntry prepares one exposed tool. A nonempty reason means the tool is
-// omitted because its exposed name or metadata failed a check.
 func (s *MCPSession) mcpToolEntry(server MCPServer, cs *mcp.ClientSession, tool *mcp.Tool) (mcpTool, string) {
 	name := "mcp__" + server.Name + "__" + tool.Name
 	if len(name) > 64 || !regexp.MustCompile(`^[a-zA-Z0-9_-]+$`).MatchString(name) {
@@ -142,16 +136,13 @@ func (s *MCPSession) mcpToolEntry(server MCPServer, cs *mcp.ClientSession, tool 
 	schema, reasonAdded := mcpReason(schema)
 	var metadata any
 	description := s.redact(tool.Description)
-	// Conservatively omit schemas containing credentials rather than changing
-	// keys, constraints or references. Inspect decoded strings too so JSON
-	// escaping cannot hide a credential. Keep safe schemas unchanged.
+	// Redacting schema keys or constraints would change their meaning; decode too so escaping cannot hide secrets.
 	if json.Unmarshal(schema, &metadata) != nil || s.mcpMetadataSecret([]any{name, description, string(schema), metadata}) {
 		return mcpTool{}, "omitted MCP tool with sensitive metadata"
 	}
 	return mcpTool{spec: codex.ToolSpec{Name: name, Description: description, Parameters: schema}, name: tool.Name, session: cs, readOnly: mcpReadOnly(server, tool), reasonAdded: reasonAdded}, ""
 }
 
-// mcpMetadataSecret inspects only metadata received from tools/list.
 func (s *MCPSession) mcpMetadataSecret(value any) bool {
 	switch value := value.(type) {
 	case string:
@@ -176,11 +167,8 @@ func (s *MCPSession) mcpMetadataSecret(value any) bool {
 	return false
 }
 
-// The SDK's plain bool merges an omitted readOnlyHint with explicit false.
-// With any annotations present, keep that ambiguity on the approval side: a
-// title or destructiveHint:false (additive writes) is not itself a read claim.
-// Falling back to tools here could silently allow an explicit write declaration.
-// Only absent annotations use the user's tools list; a true read hint wins.
+// The SDK conflates absent readOnlyHint with false; falling back to the user's list
+// when annotations exist could silently allow an explicit write declaration.
 func mcpReadOnly(server MCPServer, tool *mcp.Tool) bool {
 	if tool.Annotations != nil {
 		return tool.Annotations.ReadOnlyHint
@@ -188,7 +176,6 @@ func mcpReadOnly(server MCPServer, tool *mcp.Tool) bool {
 	return slices.Contains(server.Tools, tool.Name)
 }
 
-// ReadOnly uses the server's read hint, or the user's read-tool declaration.
 func (s *MCPSession) ReadOnly(name string) bool { return s.tools[name].readOnly }
 
 func mcpReason(schema []byte) ([]byte, bool) {
