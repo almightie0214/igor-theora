@@ -759,7 +759,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-messages,.design-input{width:100%;max-width:824px;margin:0 auto}
 .design-messages{padding:24px 32px;font-size:var(--fs-read);line-height:23px}
 .design-answer,.design-user-row{max-width:760px;font-size:var(--fs-read);line-height:23px}
-.design-input{display:flex;flex-direction:column;flex:none;min-height:115px;max-height:max(115px,60cqh);overflow-y:auto;overscroll-behavior:contain;padding:0 32px 17px}
+.design-input{display:flex;flex-direction:column;flex:none;max-height:max(115px,60cqh);overflow-y:auto;overscroll-behavior:contain;padding:0 32px 17px}
 /* While the model menu is open the composer stops being a scroll box so the menu
    keeps its upward place; the capped secondary rows still bound the height. */
 .design-input:has(#design-model-menu:not([hidden])){overflow:visible}
@@ -817,19 +817,21 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-file button{flex:none}
 .design-user .design-file{flex-direction:column}
 .design-compose{display:flex;align-items:flex-end;min-width:0;border:1px solid var(--line-strong);border-radius:var(--r-md);background:var(--bg);padding:var(--sp-1);gap:var(--sp-1)}
-.design-input>.design-files{margin:var(--sp-2) 0;flex:0 1 auto;min-height:0;max-height:max(72px,18cqh);overflow-y:auto;overscroll-behavior:contain}
+.design-input>.design-files{margin:var(--sp-2) 0;flex:0 1 auto;min-height:28px;max-height:max(72px,18cqh);overflow-y:auto;overscroll-behavior:contain}
 .design-input>.design-files:empty{display:none}
 /* The composer takes at most 60cqh of the conversation and never pushes the
-   thread out of the shell. The stop row, the box with its send button and the
-   model note or error never shrink; attachments and the model controls give up
-   their height and read themselves through their own scroll boxes. If even that
-   does not fit, the composer itself scrolls, so the writing and sending rows are
-   always reachable with the keyboard open (§3.2). */
+   thread out of the shell. The stop row, the box with its send button (the
+   textarea keeps its standard 40% growth cap, so a long draft is never shrunk) and
+   the model note or error never shrink. Attachments and the model controls keep a
+   readable 28px so nothing collapses to an unusable zero-height scroller, and each
+   reads its whole content through its own scroll box. When the fixed rows plus
+   those minima exceed the bound the composer itself scrolls as the outer boundary,
+   so every row stays reachable with the keyboard open (§3.2). */
 .design-input>.design-delivery-tools,.design-input>.design-compose{flex:none}
 .design-input>#design-model-note,.design-input>#design-error{flex:none;max-height:max(32px,8cqh);overflow-y:auto;overscroll-behavior:contain}
-.design-input>#design-tools{flex:0 1 auto;min-height:0}
-.design-model-tools{flex:0 1 auto;min-height:0;max-height:max(72px,16cqh);overflow-y:auto;overscroll-behavior:contain}
-#design-text{display:block;flex:1;width:100%;min-width:0;border:0;border-radius:var(--r-md);min-height:28px;line-height:20px;padding:4px;margin:0;resize:none;max-height:max(28px,32cqh);overflow-y:auto;background:var(--bg);font-size:var(--fs-md)}
+.design-input>#design-tools{flex:0 1 auto;min-height:28px}
+.design-model-tools{flex:0 1 auto;min-height:28px;max-height:max(72px,16cqh);overflow-y:auto;overscroll-behavior:contain}
+#design-text{display:block;flex:1;width:100%;min-width:0;border:0;border-radius:var(--r-md);min-height:28px;line-height:20px;padding:4px;margin:0;resize:none;max-height:max(28px,40cqh);overflow-y:auto;background:var(--bg);font-size:var(--fs-md)}
 #design-text:focus{outline:none;border:0;box-shadow:none}
 .design-layout button:focus-visible,.design-layout select:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
 .design-compose-tools{display:flex;align-items:center;flex-wrap:wrap;gap:var(--sp-1);min-width:0;position:relative;margin:var(--sp-2) 0}
