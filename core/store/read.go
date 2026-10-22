@@ -24,13 +24,16 @@ func OpenReadOnly(path string) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
-// Skips the board read schema: a replacement binary reads the contract before its write open adds new columns.
+// Checks only the control tables: a replacement binary reads the contract before its write open adds new board columns.
 func ReadExecutionControl(ctx context.Context, path string) (ExecutionControl, error) {
 	db, err := openReadOnly(path)
 	if err != nil {
 		return ExecutionControl{}, err
 	}
 	s := &Store{db: db}
+	if _, err := db.ExecContext(ctx, "SELECT 1 FROM goals, tasks, run_control LIMIT 0"); err != nil {
+		return ExecutionControl{}, errors.Join(fmt.Errorf("%w: %w", ErrReadSchemaUnsupported, err), s.Close())
+	}
 	control, err := s.ExecutionControl(ctx)
 	return control, errors.Join(err, s.Close())
 }

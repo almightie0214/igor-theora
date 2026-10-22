@@ -41,6 +41,7 @@ func checkStoreReadOnly(t *testing.T) {
 	})
 	t.Run("existing", checkReadOnlyExisting)
 	t.Run("schema", checkReadOnlySchema)
+	t.Run("control", checkReadOnlyControl)
 	t.Run("wal", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "core.sqlite3")
 		s, err := Open(path)
@@ -223,9 +224,6 @@ func checkReadOnlySchema(t *testing.T) {
 			}
 			t.Fatalf("unsupported schema accepted: %v", err)
 		}
-		if control, err := ReadExecutionControl(context.Background(), path); err != nil || !control.Supported {
-			t.Fatalf("contract read needs board columns: %+v %v", control, err)
-		}
 		if !reflect.DeepEqual(before, readDatabaseBytes(t, path)) {
 			t.Fatal("unsupported schema was modified")
 		}
@@ -246,6 +244,35 @@ func checkReadOnlySchema(t *testing.T) {
 			s.Close()
 		}
 		t.Fatalf("unrelated database error=%v", err)
+	}
+}
+
+// A replacement binary reads the contract before its write open adds board columns.
+func checkReadOnlyControl(t *testing.T) {
+	ctx := context.Background()
+	s, path := newExecutionStore(t)
+	for _, step := range []struct {
+		mutation string
+		want     error
+	}{
+		{"UPDATE run_control SET command_generation=4", nil},
+		{"ALTER TABLE goals DROP COLUMN priority", nil},
+		{"ALTER TABLE goals DROP COLUMN first_request_order", ErrExecutionSchemaUnsupported},
+		{"DROP TABLE tasks", ErrReadSchemaUnsupported},
+	} {
+		if _, err := s.db.Exec(step.mutation); err != nil {
+			t.Fatal(err)
+		}
+		control, err := ReadExecutionControl(ctx, path)
+		if step.want != nil {
+			if !errors.Is(err, step.want) {
+				t.Fatalf("%s: %+v %v", step.mutation, control, err)
+			}
+			continue
+		}
+		if err != nil || !control.Supported || control.Contract != 1 || control.Generation != 4 {
+			t.Fatalf("%s: %+v %v", step.mutation, control, err)
+		}
 	}
 }
 
