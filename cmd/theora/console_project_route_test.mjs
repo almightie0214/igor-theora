@@ -660,7 +660,22 @@ storage.set('quota','claude');boot('http://fixture.invalid/tasks');await flush()
 assert.equal(run('state.quota'),'claude');
 storage.delete('quota');storage.set('quota','codex');boot('http://fixture.invalid/tasks');await flush();
 assert.equal(run('state.quota'),'codex');
-console.log('PASS registry: one action name per handler, one registration per screen (title/tools/draw/intercepted link), stored quota survives boot defaults');
+// A screen registration draws only its own data: the done screen's browse state stays the
+// done response (view/rows), never a board rebuild with tasks/graph_sources.
+await move('/done?view=tasks');await flush();
+const doneFetch=context.fetch;let releaseDone=null;
+context.fetch=async(path,options)=>new URL(path,location).pathname==='/api/project-done'
+ ?new Promise(resolve=>{releaseDone=()=>resolve(doneFetch(path,options));}):doneFetch(path,options);
+run('state.browse=null');
+const doneRepaint=run('view(state.serial)');
+await flush();
+assert.equal(typeof releaseDone,'function');
+assert.equal(run('state.browse'),null,'the done draw rebuilt the board before its own read');
+releaseDone();await doneRepaint;await flush();
+context.fetch=doneFetch;
+assert.equal(run('state.browse.view'),'tasks');
+assert.equal(run('state.browse.tasks'),undefined,'the done screen rebuilt the board into its browse state');
+console.log('PASS registry: one action name per handler, one registration per screen (title/tools/draw/intercepted link), done draw keeps its own data, stored quota survives boot defaults');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js/graph.js/index.html; isolated API fixture, no operational DB/config/accounts or port; layout NOT tested`);
 
 async function checkSettingsMenu() {

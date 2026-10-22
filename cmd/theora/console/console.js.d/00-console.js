@@ -7,7 +7,7 @@ const $ = id => document.getElementById(id);
 const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),detailTab:'log',task:null,goal:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsNav:false,settingsDirty:false,settingsSerial:0,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),rolesPaint:false,cacheLoaded:null,cacheReport:null,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveDrafts:new Map(),saveMarks:new Map(),refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaError:'',quotaPending:0,writeBusy:false,goalPending:null,enginePending:null,uiRevision:undefined};
 V.setProviderSource(() => state.snapshot?.providers || []);
 // A feature registers the action names, screens and state defaults it owns, so adding one
-// changes that feature's own section instead of the shared dispatch (§18.3).
+// changes that feature's own section instead of the shared dispatch (§18.4).
 const actions=new Map(), screens=[];
 function onAction(name, def) {
  if(actions.has(name))throw new Error('action is already registered: '+name);
@@ -380,7 +380,7 @@ onScreen('done',{title:'작업 이력',list:true,match:(path,query)=>path==='/do
  counts:true,pageTools:true,search:true,paths:['/done',/^\/task\/[^/]+\/[^/]+$/],
  enter:(previous,query)=>{const view=query.get('view');
   state.doneView=doneView(view);state.doneReveal=!!routeTask&&state.doneView==='goals';home=listPath(home);},
- draw:async serial=>{if(!await readBoard(serial))return;await doneScreen(serial);}});
+ draw:serial=>doneScreen(serial)});
 onScreen('projects',{title:'프로젝트',list:true,match:path=>path==='/projects',summary:true,paths:['/projects'],
  draw:async serial=>{if(!await readBoard(serial))return;const d=boardData();
   $('page-summary').textContent=`프로젝트 ${state.projects.length} · Goal ${d.goals.length} · 실행 ${d.counts.running} · 대기 ${d.counts.pending+d.counts.ready}`;
@@ -3433,6 +3433,19 @@ for(const name of ['assistant-save','assistant-avatar-pick','assistant-avatar-de
  onAction(name, button=>assistantSettingsAction(name,button));
 for(const name of ['mcp-add','mcp-delete'])onAction(name, button=>mcpAction(name,button));
 
+// A click reads the registered table: names a feature registered run its handler, and a
+// button whose name is not registered does nothing rather than reaching the server.
+async function writeAction(button) {
+ const def=actions.get(button.dataset.action);
+ if(!def)return;
+ if(def.local)return def.local(button);
+ if(def.confirm && !await askSetting(button))return;
+ if(button.closest('#engine-menu')){$('engine-menu').hidePopover();$('engine').setAttribute('aria-expanded','false');}
+ if(def.engine && state.enginePending)return;
+ // A second request must not erase observation of the first login's result.
+ if(def.login && state.loginPending){if(!$('toasts').querySelector('[data-toast-key="login"]'))toast('로그인이 진행 중이다','info');return;}
+ return commitWrite(button, def);
+}
 // One write's shared steps: the busy mark, the wait an engine command opens, the popup a
 // provider login needs, and the refresh its answer asks for. A feature registers only its send.
 async function commitWrite(button, def) {
@@ -3472,19 +3485,6 @@ async function commitWrite(button, def) {
 }
 // A feature's send is reachable by name for the same reason the table is: one lookup.
 function sendAction(name, button) {return actions.get(name)?.send?.(button);}
-// A click reads the registered table: names a feature registered run its handler, and a
-// button whose name is not registered does nothing rather than reaching the server.
-async function writeAction(button) {
- const def=actions.get(button.dataset.action);
- if(!def)return;
- if(def.local)return def.local(button);
- if(def.confirm && !await askSetting(button))return;
- if(button.closest('#engine-menu')){$('engine-menu').hidePopover();$('engine').setAttribute('aria-expanded','false');}
- if(def.engine && state.enginePending)return;
- // A second request must not erase observation of the first login's result.
- if(def.login && state.loginPending){if(!$('toasts').querySelector('[data-toast-key="login"]'))toast('로그인이 진행 중이다','info');return;}
- return commitWrite(button, def);
-}
 const tableSizing=T.bindSizing(document,()=>{
  // A settings read or redraw deferred by a column gesture is redone once the gesture ends.
  if(screen==='settings'){if(state.tablePending){state.tablePending=false;refresh(true).catch(fail);}return;}
