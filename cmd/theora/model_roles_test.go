@@ -114,11 +114,11 @@ func roleWindowChains(t *testing.T) {
 		{name: "saved window survives failed catalog", models: savedWindows(), live: failedCatalog,
 			chain: []config.Role{flash, sol},
 			want: engine.Role{Provider: "coral", Model: "deepseek-v4.1-flash-fast", Effort: "high", ContextTokens: 1048576,
-				Fallback: []codex.Target{{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}}},
+				Fallback: []codex.Target{{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high", ContextTokens: 1050000}}},
 			wantSources: []string{"catalog", "table"}},
 		{name: "unknown first entry leaves the rest", models: savedWindows(), live: failedCatalog,
 			chain:       []config.Role{cancel, sol, opus},
-			want:        engine.Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high", ContextTokens: 1000000, Fallback: []codex.Target{{Provider: "claude", Model: "claude-opus-5-5", Effort: "low"}}},
+			want:        engine.Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high", ContextTokens: 1050000, Fallback: []codex.Target{{Provider: "claude", Model: "claude-opus-5-5", Effort: "low", ContextTokens: 1000000}}},
 			wantSources: []string{"table", "table"}, wantWarn: []int{0}},
 		{name: "no entry keeps a window", models: savedWindows(), live: failedCatalog,
 			chain:    []config.Role{cancel, {Provider: "xai", Model: "unknown-two", Effort: "low"}},
@@ -130,7 +130,7 @@ func roleWindowChains(t *testing.T) {
 			wantSources: []string{"catalog"}, wantWarn: []int{1}},
 		{name: "same model name keeps each provider's own window", models: savedWindows(), live: xaiOnly,
 			chain:       []config.Role{sharedCoral, sharedXAI},
-			want:        engine.Role{Provider: "coral", Model: "shared", Effort: "high", ContextTokens: 200000, Fallback: []codex.Target{{Provider: "xai", Model: "shared", Effort: "low"}}},
+			want:        engine.Role{Provider: "coral", Model: "shared", Effort: "high", ContextTokens: 1048576, Fallback: []codex.Target{{Provider: "xai", Model: "shared", Effort: "low", ContextTokens: 200000}}},
 			wantSources: []string{"catalog", "catalog"}},
 		{name: "compare keeps the requested chain", models: savedWindows(), live: failedCatalog, compare: true,
 			chain:   []config.Role{cancel, sol},
@@ -217,8 +217,8 @@ func roleWindowStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	roles, err := runRoles(context.Background(), cfg.Roles, cfg.Models, failedCatalog, quietLogger())
-	want := engine.Role{Provider: "coral", Model: "deepseek-v4.1-flash-fast", Effort: "high", ContextTokens: 1000000,
-		Fallback: []codex.Target{{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}, {Provider: "claude", Model: "claude-opus-5-5", Effort: "low"}}}
+	want := engine.Role{Provider: "coral", Model: "deepseek-v4.1-flash-fast", Effort: "high", ContextTokens: 1048576,
+		Fallback: []codex.Target{{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high", ContextTokens: 1050000}, {Provider: "claude", Model: "claude-opus-5-5", Effort: "low", ContextTokens: 1000000}}}
 	if err != nil || !reflect.DeepEqual(roles.Implementer, want) || !reflect.DeepEqual(roles.Maestro, want) {
 		t.Fatalf("engine start: %+v %v", roles, err)
 	}
@@ -274,12 +274,11 @@ func roleWindowCompare(t *testing.T) {
 		if err := json.Unmarshal([]byte(task.Compare), &meta); err != nil {
 			t.Fatal(err)
 		}
-		// Each arm's own provider saves its window; the chain keeps both entries.
-		want := 300000
+		want := engine.Role{Provider: "codex", Model: "other", Effort: "low", ContextTokens: 300000}
 		if meta.Arm == "a" {
-			want = 200000
+			want = engine.Role{Provider: "codex", Model: "first", Effort: "high", ServiceTier: "default", ContextTokens: 400000, Fallback: []codex.Target{{Provider: "claude", Model: "second", Effort: "medium", ContextTokens: 200000}}}
 		}
-		if meta.Role.ContextTokens != want || len(meta.Role.Fallback) != boolCount(meta.Arm == "a") {
+		if !reflect.DeepEqual(meta.Role, want) {
 			t.Fatalf("compare window: %+v", meta.Role)
 		}
 	}

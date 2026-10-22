@@ -186,22 +186,25 @@ func assertCompactedHeaders(t *testing.T, payloads []json.RawMessage) {
 
 func testRequestRefsCheckpoint(t *testing.T) {
 	first := response(call("list_dir", `{"path":"."}`))
-	// The measure now divides whole-request chars, so this fixture needs more
-	// reported input tokens before the conversation crosses the half-window.
+	// The first request is unmeasured, so it is sent; its reported input makes the
+	// next request exceed half of this window, and the small model refuses it (§7.5).
 	first.Usage.Input, first.Usage.CachedInput = 20000, 20000
-	s, p := compactionSpec(t, 10000, 5000, first, deltaResponse(`{"notes":["remember"]}`), response(call("submit", `{"summary":"done","tests_run":[]}`)))
+	s, p := compactionSpec(t, 20000, 20000, first, deltaResponse(`{"notes":["remember"]}`), response(call("submit", `{"summary":"done","tests_run":[]}`)))
+	s.Prior.CharsPerToken = 0
 	events := captureRequestEvents(&s)
 	if _, err := Run(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 	payloads := assertRequestRecords(t, *events, p.requests)
-	if len(payloads) != 3 || p.requests[1].Instructions != CheckpointInstructions {
+	// The refused request stays without a response, then the summary pair, then the
+	// resent request (§7.5).
+	if len(payloads) != 4 || p.requests[2].Instructions != CheckpointInstructions {
 		t.Fatalf("requests=%d; missing summary request", len(payloads))
 	}
-	if string(payloads[2]["Keep"]) != "0" || len(p.requests[2].Items) >= len(p.requests[0].Items)+2 {
+	if string(payloads[3]["Keep"]) != "0" || len(p.requests[3].Items) >= len(p.requests[0].Items)+2 {
 		t.Fatal("compaction did not reduce prefix/conversation")
 	}
-	for _, ref := range requestAppend(t, payloads[2]) {
+	for _, ref := range requestAppend(t, payloads[3]) {
 		if strings.Contains(string(ref["item"]), "# Checkpoint") {
 			return
 		}

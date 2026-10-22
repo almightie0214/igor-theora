@@ -358,7 +358,7 @@ func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 	// prevInput is the input of the last complete response before the judged one,
 	// which is the basis of its PrevInput and not the checkpoint's own input.
 	prevInput := 0
-	s.Provider = measuredProvider(func(req codex.Request) codex.Response {
+	s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
 		var r codex.Response
 		switch {
 		case CheckpointRequest(req):
@@ -372,12 +372,16 @@ func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 			r.Usage.CachedInput = r.Usage.Input
 			prevInput = r.Usage.Input
 			clock.advance(2 * time.Minute)
+		case tail == 0:
+			// The small target refuses this window, so the loop compacts for it.
+			tail = 1
+			return codex.Response{}, &codex.ErrWindowTooSmall{Provider: "claude", Model: "small", ContextTokens: 600000}
 		default:
 			r = response(call("submit", `{"summary":"done","tests_run":[]}`))
 			r.CacheTTL, r.Usage = "1h", codex.Usage{Input: requestChars(req) / 4}
 		}
 		r.Provider, r.Model, r.Account = "claude", "m", "a"
-		return r
+		return r, nil
 	})
 	s.Sink = func(kind string, data json.RawMessage) error {
 		if kind == ModelResponse {
@@ -402,7 +406,7 @@ func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 	}
 	want := []*cacheRecord{nil, nil, {Result: "prefix", GapSeconds: 720, TTL: "1h", PrevInput: prevInput}}
 	if !reflect.DeepEqual(judged, want) {
-		t.Fatalf("cache=%+v; want %+v", judged, want)
+		t.Fatalf("payloads=%d cache=%+v; want %+v", len(payloads), judged, want)
 	}
 }
 
