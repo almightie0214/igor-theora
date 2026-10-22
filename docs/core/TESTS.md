@@ -143,7 +143,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 - GateCommands — 명령은 지정 디렉터리·리터럴 argv로 순서대로 실행되고 첫 실패에서 멈춘다. — DESIGN §6
 - GateAffected — affected는 현재 정의의 placeholder만 결정된 패키지로 확장하며 빈 결과는 해당 명령을 생략하고 실패·잘림은 gate 실패다. — DESIGN §6
-- GateProcess — 전체 명령 목록의 deadline이나 취소는 자식 process tree를 끝내고 출력 핸들이 남아도 반환을 무기한 막지 않는다. — DESIGN §6
+- GateProcess — 전체 명령 목록의 deadline이나 취소는 자식 process tree를 끝내고 출력 핸들이 남아도 반환을 무기한 막지 않으며, desktop 실행은 창을 보이고 launcher가 먼저 끝나도 stop이 그 그룹(손자 포함)을 끝내고 launcher를 회수하며 두 번째 stop은 아무것도 하지 않는다. — DESIGN §6
 - GateOutput — 출력은 정해진 상한·생략량과 UTF-8 경계를 지키며 진행·명령 종료·실패 요약과 원문 읽기를 제공한다. — DESIGN §6·§4.3·§7.4
 - GateEnvironment — gate 자식은 허용 환경만 상속하고 run별 임시 디렉터리를 쓰며 종료·재기동 때 남은 임시 자료를 정리한다. — DESIGN §6
 
@@ -278,6 +278,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - SavedModelChoices — 대화·비교 후보와 입력 검증은 저장된 보일 모델·능력만 쓰며 provider 조회와 역할 모델 합집합에 의존하지 않는다. — DESIGN §8.3·§18.9·§20.2
 - ConsoleModels — 모델 후보·창·capability의 확인됨·미확인·실패를 구별해 제공하고 저장한 설정을 추측한 지원값으로 지우거나 낮추지 않는다. `/settings/models/measure`는 `{provider,model,window,efforts}`로 요청한 항목만 첫 계정으로 재어 `{context_tokens,reasoning_efforts,window_error,efforts_error}`를 돌려주며(한 항목이 실패해도 다른 항목은 돌려줌) 설정 파일을 쓰지 않고 NoRefresh로 보내며(만료된 토큰은 갱신 없이 측정 오류) 한 번에 하나만 돌리되(동시 측정은 provider에 겹치지 않음) 기다리는 요청이 취소되면 그 요청만 끝난다. — DESIGN §8.3·§18.9
 - ConsoleAccounts — API·events snapshot은 같은 등록 순서의 providers를 주고 Login·Key 허용과 공용 Client의 키 확인·헤더·저장을 따르며, 계정은 자기 한도·크레딧·플랜·토큰 갱신 상태를 표시하고 Hive 포털 세션 파일이 있는 키 계정을 조회 대상으로 세되 세션 파일 이름은 계정으로 세지 않으며, 연결·해제·순서 변경은 지정 계정에만 적용된다. — DESIGN §8.4·§8.5·§18.9
+- HivePortalBrowser — Hive 포털 로그인은 기본 브라우저가 Chrome이면 Chrome, 아니면 Edge를 자동화 플래그 없이 전용 프로필로 열고, 창이 닫힌 뒤 같은 프로필의 쿠키를 CDP로 읽으며 1MiB까지의 단일 응답 frame을 받고, 어느 경로로 끝나도 띄운 브라우저를 남기지 않으며 오류에 프로필 경로·응답 본문을 담지 않는다. — DESIGN §8.1·§13
 - GoalIssueSync — goal issue는 기존 issue도 현재 등록된 Goal 본문과 checklist로 갱신하며 실패를 보고한다. — DESIGN §20.6
 - ConsoleDesign — 대화는 첨부·선택·대기 입력·중단·steer·preview·초안별 판본과 등록 결과를 구별하고 등록 뒤에도 입력을 받고 등록 준비인 판본을 모델 없이 등록하며 준비가 아니면 409로 거부하고, 오래된 응답으로 편집이나 최신 결정을 덮지 않는다. — DESIGN §12·§20
 - ConsoleDesignUnread — 대화 목록은 열지 않은 대화의 미읽은 답·오류 수를 라벨 있는 상태 배지로 보이고, 보이는 탭에서 본문이 보인 대화의 미읽음 턴만 `/design/read`로 읽음이 되며 숨긴 탭·떠난 대화·좁은 화면에서 목록이나 초안에 가린 본문의 그리기는 읽음으로 저장하지 않고 본문 복귀 뒤 본 그 턴만 보낸다. — DESIGN §20.9·§20.10
