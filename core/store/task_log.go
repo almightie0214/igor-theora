@@ -10,7 +10,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// Runs without events after the cursor still have a header.
 type TaskLogRun struct {
 	Run    Run
 	Events []Event
@@ -27,7 +26,6 @@ const taskLogQuery = `SELECT r.id,r.goal_id,r.task_id,r.attempt,r.round,r.stage,
  ORDER BY r.id,e.seq`
 
 // A global after cursor is safe only when no earlier event can be omitted by a later run's newer observation.
-// Zero attempt or runID selects all attempts or runs.
 func (s *Store) TaskLog(ctx context.Context, ref graph.TaskRef, attempt int, runID, after int64) ([]TaskLogRun, error) {
 	rows, err := s.db.QueryContext(ctx, taskLogQuery, after, ref.GoalID, ref.ID, attempt, attempt, runID, runID)
 	if err != nil {

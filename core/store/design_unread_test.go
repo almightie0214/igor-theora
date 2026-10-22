@@ -16,7 +16,6 @@ func TestDesignUnread(t *testing.T) {
 	t.Run("ColumnAdditionLeavesOldTurnsRead", checkUnreadColumnAddition)
 }
 
-// The console list row, not a separate counter.
 func chatCounts(t *testing.T, s *Store, id int64) DesignChat {
 	chats, err := s.DesignChats(context.Background())
 	designError(t, err, nil)
@@ -40,7 +39,6 @@ func checkUnreadCounts(t *testing.T) {
 	_, third, err := s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "third"}, at)
 	designError(t, err, nil)
 	designError(t, s.FailDesignTurn(ctx, third, 0, "실패", DesignTurnMeta{}), nil)
-	// An unfinished turn has no outcome and is not counted.
 	_, waiting, err := s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "waiting"}, at)
 	designError(t, err, nil)
 	if c := chatCounts(t, s, chat); c.UnreadAnswers != 2 || c.UnreadErrors != 1 {
@@ -49,7 +47,6 @@ func checkUnreadCounts(t *testing.T) {
 	if _, turns := readDesignChat(t, s, chat); len(turns) != 4 || !turns[0].Unread || !turns[1].Unread || !turns[2].Unread || turns[3].Unread || turns[3].ID != waiting {
 		t.Fatalf("turn marks = %+v", turns)
 	}
-	// A steer ends its turn with an engine notice, never as an unread answer.
 	steeredChat, queued := queuedTurn(t, s, "steer")
 	_, steeredTurns := readDesignChat(t, s, steeredChat)
 	run := fieldRun(t, s, "design", "", true)
@@ -106,7 +103,6 @@ func checkUnreadReadMarks(t *testing.T) {
 	checkUnreadReopen(t, s, path, chat, fourth)
 }
 
-// Separates the stored mark from the marks this run cleared.
 func checkUnreadReopen(t *testing.T, s *Store, path string, chat, fourth int64) {
 	designError(t, s.Close(), nil)
 	var err error

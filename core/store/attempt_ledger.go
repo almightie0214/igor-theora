@@ -70,7 +70,6 @@ func (s *Store) GoalCreatedAt(ctx context.Context, id string) (time.Time, error)
 	return at, err
 }
 
-// Selected by first start; runs that end outside the window still count.
 func (s *Store) AttemptLedger(ctx context.Context, since, until time.Time) (ledger []AttemptRow, err error) {
 	if since.After(until) {
 		return nil, fmt.Errorf("attempt ledger: since must not follow until")

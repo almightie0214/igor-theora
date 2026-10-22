@@ -23,7 +23,6 @@ func (s *Store) SetGoalIssue(ctx context.Context, goal string, number int) (err 
 	return tx.Commit()
 }
 
-// Records a copy only when no other command has.
 func (s *Store) SetGoalIssueIfMissing(ctx context.Context, goal string, number int) (written bool, err error) {
 	if number <= 0 {
 		return false, fmt.Errorf("issue number must be positive")

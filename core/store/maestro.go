@@ -17,7 +17,6 @@ var (
 	ErrTellNotStarted = errors.New("아직 시작하지 않은 Task는 goal update로 spec을 고친다")
 )
 
-// Records the message on the latest run without changing task or run state.
 func (s *Store) Tell(ctx context.Context, ref graph.TaskRef, text, by string) (err error) {
 	if strings.TrimSpace(text) == "" {
 		return ErrTellEmpty
@@ -85,7 +84,6 @@ func (s *Store) LastSucceededMaestroRun(ctx context.Context, ref graph.TaskRef) 
 	return scanRun(s.db.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE goal_id=? AND task_id=? AND stage='maestro' AND status='succeeded' ORDER BY id DESC LIMIT 1", ref.GoalID, ref.ID))
 }
 
-// Excludes human messages, parent queries, and failures not charged to the automatic run limit.
 func (s *Store) CountAutomaticMaestroRuns(ctx context.Context, ref graph.TaskRef) (int, error) {
 	var count int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM runs r
@@ -99,7 +97,6 @@ func (s *Store) CountAutomaticMaestroRuns(ctx context.Context, ref graph.TaskRef
 	return count, nil
 }
 
-// Keeps the admission reason with the run's evidence.
 func (s *Store) RecordMaestroTrigger(ctx context.Context, runID int64, kind string, seq int64, at time.Time) error {
 	if kind != "automatic" && kind != "message" && kind != "parent" {
 		return fmt.Errorf("invalid Maestro trigger: %q", kind)

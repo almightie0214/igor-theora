@@ -64,7 +64,6 @@ func (s *Store) MaestroNotices(ctx context.Context, goalID string) ([]MaestroNot
 	return notices, rows.Err()
 }
 
-// Unconsumed human escalations and limit notes count.
 func (s *Store) MaestroHandedOver(ctx context.Context, blocking Run) (bool, error) {
 	if blocking.ID == 0 {
 		return false, nil

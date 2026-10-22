@@ -12,7 +12,6 @@ type CompactStats struct {
 	BeforeBytes, AfterBytes  int64
 }
 
-// Does not hold a cursor during conversion; a failed run is left unchanged, reported, and does not stop later runs.
 func (s *Store) CompactEvents(ctx context.Context, convert func([]Event) ([]json.RawMessage, error), report func(int64, error)) (CompactStats, error) {
 	var stats CompactStats
 	path, err := s.databaseFile(ctx)

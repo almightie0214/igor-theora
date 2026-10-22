@@ -17,7 +17,6 @@ type DesignDraft struct {
 	Body               []byte
 }
 
-// A known draft only gains a revision, so a saved Goal link and a body replacement never restart the count.
 func (s *Store) PutDesignDraft(ctx context.Context, chat int64, id string, body []byte, at time.Time) (revision int64, err error) {
 	if strings.TrimSpace(id) == "" {
 		return 0, errors.New("design draft requires an id")

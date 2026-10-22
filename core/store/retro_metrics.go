@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// A read-time view; nothing here is persisted.
 type Metrics struct {
 	Since  time.Time         `json:"since"`
 	Until  time.Time         `json:"until"`
@@ -55,7 +54,6 @@ type retroHistory struct {
 	parents map[int64]bool
 }
 
-// Uses full histories, not just runs opened inside the window, and persists nothing.
 func (s *Store) RetroMetrics(ctx context.Context, since, until time.Time, shared []string) (metrics Metrics, err error) {
 	metrics = Metrics{Since: since, Until: until, Values: make(map[string]Metric)}
 	if !since.Before(until) {

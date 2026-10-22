@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// A zero RunID stores NULL. A failed invocation still records the tokens it spent (§12.9).
+// A failed invocation still records the tokens it spent (§12.9).
 type JudgeUsage struct {
 	At                                  time.Time
 	Purpose, GoalID, TaskID, Model      string
@@ -18,7 +18,6 @@ type JudgeUsage struct {
 
 type JudgeTotal struct{ Requests, InputTokens, OutputTokens int64 }
 
-// UTC day, UTC month and all-time sums.
 type JudgeTotals struct{ Today, Month, All JudgeTotal }
 
 func (s *Store) AddJudgeUsage(ctx context.Context, u JudgeUsage) error {

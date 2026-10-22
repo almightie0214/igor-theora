@@ -47,7 +47,6 @@ func (s *Store) AddDesignChat(ctx context.Context, mode string, folders []string
 	return res.LastInsertId()
 }
 
-// A rejected range leaves the stored one untouched; the caller recomputes folder labels afterwards.
 func (s *Store) SetDesignChatScope(ctx context.Context, id int64, mode string, folders []string, at time.Time) (err error) {
 	if err = checkDesignChatScope(mode, folders); err != nil {
 		return err

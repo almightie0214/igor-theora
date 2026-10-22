@@ -27,7 +27,6 @@ func checkDesignReply(text string, meta DesignTurnMeta, next *DesignTurnNext) er
 	return nil
 }
 
-// The reply, decision and next message commit together.
 // Source initialization takes writer authority before testing admission state.
 func (s *Store) AnswerDesignTurnThen(ctx context.Context, turn, run int64, text string, meta DesignTurnMeta, at time.Time, next *DesignTurnNext) (err error) {
 	if err = checkDesignReply(text, meta, next); err != nil {

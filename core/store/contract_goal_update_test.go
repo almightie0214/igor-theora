@@ -256,13 +256,11 @@ func checkGoalUpdateKeepsBriefWhenMissing(t *testing.T) {
 		}
 		assertTaskBrief(t, s, tc.want)
 	}
-	// Omitting brief during a title/spec change must not erase the saved value.
 	data := []byte(`{"id":"g","update":[{"id":"a","title":"changed","spec":"new spec"}]}`)
 	if count, err := s.UpdateGoal(context.Background(), data, "human"); err != nil || count != 1 {
 		t.Fatalf("title update: %d %v", count, err)
 	}
 	assertTaskBrief(t, s, first)
-	// Failed validation does not partially update the stored brief.
 	if _, err := s.UpdateGoal(context.Background(), briefPatchJSON(`{"why":"why","what":"what"}`), "human"); err == nil {
 		t.Fatal("invalid brief accepted")
 	}
@@ -283,7 +281,6 @@ func checkGoalUpdateRollsBackWriteFailure(t *testing.T) {
 	}
 }
 
-// The note already carries the new values; before holds only the fields that changed.
 func checkGoalUpdateRecordsChangedBefore(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
@@ -368,15 +365,12 @@ func checkGoalPatchKeepsStoredBrief(t *testing.T) {
 	ref := graph.TaskRef{GoalID: "g", ID: "a"}
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "done"})
-	// A done Task the patch never mentions must not block an unrelated Goal edit.
 	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","goal":{"summary":"second"}}`), "human"); err != nil || count != 1 {
 		t.Fatalf("goal edit with stored brief: %d %v", count, err)
 	}
-	// An open Task's omitted brief keeps its stored bytes, not a re-encoded copy.
 	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"b","spec":"changed"}]}`), "human"); err != nil || count != 1 {
 		t.Fatalf("task edit with stored brief: %d %v", count, err)
 	}
-	// Repeating a done Task's stored brief value is not a change.
 	snapshot := goalUpdateSnapshot(t, s)
 	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"a","brief":`+brief+`}]}`), "human"); err != nil || count != 0 || snapshot != goalUpdateSnapshot(t, s) {
 		t.Fatalf("identical done brief: %d %v", count, err)

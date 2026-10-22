@@ -10,7 +10,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// The single persisted, human-selected execution state.
 type RunControl struct{ Mode, Target string }
 
 const (
@@ -41,7 +40,6 @@ func readRunControl(ctx context.Context, db rowReader) (RunControl, error) {
 	return c, nil
 }
 
-// A non-nil from must match both fields; an absent row compares as running with an empty target.
 func (s *Store) SetRunControl(ctx context.Context, c RunControl, from *RunControl) (changed bool, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

@@ -16,7 +16,6 @@ func TestJudgeUsage(t *testing.T) {
 	t.Run("MemoryPurpose", judgeUsageMemoryPurpose)
 }
 
-// The rebuild follows the newest purpose list, so a CHECK that has assistant_review but not memory gains memory on open.
 func judgeUsageMemoryPurpose(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "core.sqlite3")
 	db, err := sql.Open("sqlite", path)
@@ -90,7 +89,6 @@ func judgeUsageAssistantReviewFresh(t *testing.T) {
 	checkJudgeSums(t, s, now)
 }
 
-// Seed a CHECK that lacks memory, including a deleted high id.
 func judgeUsageBeforeReview(t *testing.T) string {
 	path := filepath.Join(t.TempDir(), "core.sqlite3")
 	db, err := sql.Open("sqlite", path)
@@ -107,7 +105,7 @@ func judgeUsageBeforeReview(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	// Sequence 2 stays after the rebuild, so the next row is id 3.
+	// Delete the highest id so retaining rows alone cannot retain the next generated id.
 	if _, err := db.Exec(`DELETE FROM judge_usage WHERE id=2`); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +115,6 @@ func judgeUsageBeforeReview(t *testing.T) string {
 	return path
 }
 
-// An old CHECK is widened in place: rows, ids and the next generated id stay.
 func judgeUsageAssistantReviewExisting(t *testing.T) {
 	path := judgeUsageBeforeReview(t)
 	s, err := Open(path)

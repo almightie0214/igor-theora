@@ -30,7 +30,6 @@ type Run struct {
 	Result, Progress, Model                             string
 }
 
-// Always opens a new row, including a repeated stage of the same attempt. ID and terminal fields are output-only; commit fields are the known input.
 func (s *Store) StartRun(ctx context.Context, run Run) (int64, error) {
 	if run.ID != 0 || run.Failure != "" || !run.FinishedAt.IsZero() || run.Result != "" || run.Progress != "" || run.Model != "" || run.Usage != (Usage{}) {
 		return 0, fmt.Errorf("start run requires empty output fields")
@@ -66,7 +65,6 @@ func checkRunStage(run Run) error {
 	return nil
 }
 
-// Display-only; does not change the run's outcome.
 func (s *Store) SetRunProgress(ctx context.Context, id int64, progress string) error {
 	if _, err := s.db.ExecContext(ctx, "UPDATE runs SET progress=? WHERE id=? AND status='running'", progress, id); err != nil {
 		return fmt.Errorf("set run progress: %w", err)
@@ -74,7 +72,6 @@ func (s *Store) SetRunProgress(ctx context.Context, id int64, progress string) e
 	return nil
 }
 
-// Closes an open run once. Result is the stage's JSON, retained verbatim.
 func (s *Store) FinishRun(ctx context.Context, id int64, status string, failure graph.Failure, result string, usage Usage, finishedAt time.Time) (err error) {
 	if err := checkRunFinish(status, failure, usage); err != nil {
 		return err
@@ -171,7 +168,6 @@ func (s *Store) OpenRuns(ctx context.Context, ref graph.TaskRef) ([]Run, error) 
 	return s.runs(ctx, "goal_id=? AND task_id=? AND status='running'", ref.GoalID, ref.ID)
 }
 
-// Nil attempt returns every attempt. Consecutive interrupted prepares stay together, as in the attempt ledger.
 func (s *Store) Runs(ctx context.Context, ref graph.TaskRef, attempt *int) ([]Run, error) {
 	if attempt == nil {
 		return s.runs(ctx, "goal_id=? AND task_id=?", ref.GoalID, ref.ID)
@@ -209,7 +205,7 @@ func (s *Store) runs(ctx context.Context, where string, args ...any) ([]Run, err
 	return runs, rows.Err()
 }
 
-// Attribute lane tokens to the parent's keys before filtering reserved Goals. SQLite materializes the CTE, so callers name only the columns they read.
+// SQLite materializes the CTE, so callers name only the columns they read.
 func attributedRunsSQL(columns string) string {
 	return `WITH attributed_runs AS (
 	SELECT COALESCE(p.goal_id,r.goal_id) AS goal_id, COALESCE(p.task_id,r.task_id) AS task_id, ` + columns + `
@@ -220,7 +216,6 @@ func attributedRunsSQL(columns string) string {
 // Omits run text such as result, which Usage would otherwise rescan per Goal or Task.
 var usageRunsSQL = attributedRunsSQL("r.id,r.parent_run,r.status,r.input_tokens,r.cached_input_tokens,r.output_tokens")
 
-// Totals tokens including lanes, but counts only parent runs. An empty goal selects goals and omits idle reserved Goals; otherwise tasks in that goal, including zeros.
 func (s *Store) Usage(ctx context.Context, goal string) ([]UsageRow, error) {
 	query := usageRunsSQL + `SELECT g.id,COUNT(CASE WHEN r.parent_run IS NULL THEN r.id END),
 		COALESCE(SUM(r.id IS NOT NULL AND r.parent_run IS NULL AND r.status='failed'),0),

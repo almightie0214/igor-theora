@@ -30,7 +30,6 @@ type DesignStreamBatch struct {
 	Events         []DesignStreamEvent
 }
 
-// Validates the turn link in the same read transaction as the event query; the cursor advances over private rows too.
 func (s *Store) ReadDesignStream(ctx context.Context, chat, turn, run, after int64) (batch DesignStreamBatch, err error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {

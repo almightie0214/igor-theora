@@ -9,7 +9,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// Pins the published card; zero means not yet.
 func (s *Store) StartGoalReviewRun(ctx context.Context, goal, task, designHash string, now time.Time) (id int64, design string, err error) {
 	if task != "goal-review" || now.IsZero() {
 		return 0, "", fmt.Errorf("invalid Goal review identity or start time")
@@ -140,7 +139,6 @@ func checkReviewDesign(ctx context.Context, tx *sql.Tx, old, goal graph.Goal) er
 	return nil
 }
 
-// Uses the same transition writer as merge completion.
 func (s *Store) CompleteReviewedTask(ctx context.Context, goal, task, commit string, now time.Time) error {
 	current, err := s.Task(ctx, graph.TaskRef{GoalID: goal, ID: task})
 	if err != nil {

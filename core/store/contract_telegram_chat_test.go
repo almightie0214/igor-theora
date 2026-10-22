@@ -89,7 +89,6 @@ func TestTelegramChatLookup(t *testing.T) {
 	checkTelegramChatKind(t, s, want)
 }
 
-// The Telegram chat is its own kind and keeps queue inputs; ask queries answer for every chat kind.
 func checkTelegramChatKind(t *testing.T, s *Store, chat int64) {
 	ctx, at := context.Background(), designAt()
 	var kind, title string
@@ -124,7 +123,6 @@ func checkTelegramChatKind(t *testing.T, s *Store, chat int64) {
 	checkBlockedReadsByRun(t, s, at)
 }
 
-// An ask is a pending request only while its design run is running.
 func checkAskReadsByRun(t *testing.T, s *Store, at time.Time) {
 	ctx := context.Background()
 	turn, err := s.AcceptAssistantTelegram(ctx, 42, 2, "ask after finish", "", "sandbox", nil, at)
@@ -145,7 +143,6 @@ func checkAskReadsByRun(t *testing.T, s *Store, at time.Time) {
 	}
 }
 
-// A run linked to two turns still reports each blocked note once, in seq order.
 func checkBlockedReadsByRun(t *testing.T, s *Store, at time.Time) {
 	ctx := context.Background()
 	run, err := s.StartRun(ctx, Run{GoalID: DesignGoal, TaskID: DesignTask, Stage: "design", StartedAt: at})

@@ -63,7 +63,6 @@ func designChoiceHash(chat, source int64, answers []DesignAnswer, input DesignTu
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// Never invokes the deletion confirmation consumer.
 func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, answers []DesignAnswer, input DesignTurnInput, at time.Time) (d DesignDelivery, err error) {
 	hash, err := designChoiceHash(chat, source, answers, input)
 	if err != nil {
@@ -123,7 +122,6 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, answ
 	return d, tx.Commit()
 }
 
-// Exactly one of an option id or text.
 type DesignAnswer struct {
 	OptionID string `json:"option_id,omitempty"`
 	Text     string `json:"text,omitempty"`

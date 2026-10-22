@@ -14,7 +14,6 @@ func TestGoalWriteTx(t *testing.T) {
 	checkUpdateGoalTxRollback(t, s, ctx)
 }
 
-// A refused registration rolls back with the caller and leaves no Goal, Task or edge.
 func checkAddGoalTxRollback(t *testing.T, s *Store, ctx context.Context) {
 	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"rolled","title":"rolled back","spec":"spec","tasks":[{"id":"t1","title":"T1","spec":"S","touches":["core/store/"]}]}`))
 	if err != nil {
@@ -39,7 +38,6 @@ func checkAddGoalTxRollback(t *testing.T, s *Store, ctx context.Context) {
 	}
 }
 
-// A refused UpdateGoalTx must not leave the Goal it touched partly written.
 func checkUpdateGoalTxRollback(t *testing.T, s *Store, ctx context.Context) {
 	addGoalText(t, s, `{"id":"kept","title":"kept","spec":"spec","tasks":[{"id":"t1","title":"T1","spec":"S","touches":["core/store/"]}]}`)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -61,7 +59,6 @@ func checkUpdateGoalTxRollback(t *testing.T, s *Store, ctx context.Context) {
 	if err != nil || len(tasks) != 1 || tasks[0].Title != "T1" {
 		t.Fatalf("tasks = %+v, %v", tasks, err)
 	}
-	// The wrapper still commits on its own and keeps the same behaviour.
 	if _, err := s.UpdateGoal(ctx, data, "human"); err != nil {
 		t.Fatal(err)
 	}

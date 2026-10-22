@@ -21,7 +21,6 @@ func addAssistantKind(db *sql.DB) error {
 	return nil
 }
 
-// A missing Telegram chat is created on the next message; defaults apply only then.
 func (s *Store) TelegramChat(ctx context.Context, mode string, folders []string, at time.Time) (id int64, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT id FROM design_chats WHERE kind='telegram' ORDER BY id LIMIT 1`).Scan(&id)
 	if !errors.Is(err, sql.ErrNoRows) {

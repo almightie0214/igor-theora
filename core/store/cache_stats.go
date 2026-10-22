@@ -15,13 +15,11 @@ type CacheRow struct {
 	Counts map[string]int64
 }
 
-// Since is the earliest cache record, not the start of the requested period.
 type CacheReport struct {
 	Rows  []CacheRow
 	Since time.Time
 }
 
-// Sums runs.cache; the events INSERT trigger already accumulated each response.
 func (s *Store) CacheStats(ctx context.Context, since time.Time) (CacheReport, error) {
 	report := CacheReport{Rows: []CacheRow{}}
 	rows, err := s.db.QueryContext(ctx, "SELECT started_at, cache FROM runs WHERE cache IS NOT NULL ORDER BY id")

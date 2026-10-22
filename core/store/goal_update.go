@@ -13,8 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// Omitted fields stay unchanged; empty design, null brief or empty allowed clears that field.
-// The count is changed records, not changed fields. Attempt packets are snapshots; later attempts read the new values.
+// Attempt packets are snapshots; later attempts read the new values.
 func (s *Store) UpdateGoal(ctx context.Context, data []byte, by string) (count int, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -517,7 +516,6 @@ func checkGoalUpdateGraph(ctx context.Context, tx *sql.Tx, goal string, edges []
 	return goalUpdateEdges(ctx, tx, goal, edges, update)
 }
 
-// Returns only insertions, but validates the complete graph.
 func goalUpdateEdges(ctx context.Context, tx *sql.Tx, goal string, edges []graph.Edge, update goalTaskUpdate) ([]graph.Edge, error) {
 	wanted := make(map[graph.Edge]bool, len(edges))
 	for _, edge := range edges {

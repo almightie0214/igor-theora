@@ -197,14 +197,12 @@ func checkStoreCacheStats(t *testing.T) {
 		{ID: "claude/5m", Counts: map[string]int64{"follows": 1, "unknown": 1}},
 	}
 	checkCacheReport(t, s, ctx, day(0), day(0), want)
-	// Only the period's runs are summed; the aggregation start stays the earliest recorded run start.
 	checkCacheReport(t, s, ctx, day(3), day(0), want[1:])
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
 	if _, err := s.CacheStats(canceled, day(0)); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	// Reopening keeps the accumulated rows and leaves the trigger in place.
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +215,6 @@ func checkStoreCacheStats(t *testing.T) {
 	t.Run("rebuilt runs keep cache", func(t *testing.T) { checkCacheAcrossRunsRebuild(t, ctx) })
 }
 
-// A rebuilt runs table must keep the cache column, and the trigger must accumulate on the new rows.
 func checkCacheAcrossRunsRebuild(t *testing.T, ctx context.Context) {
 	path := filepath.Join(t.TempDir(), "cache.sqlite3")
 	s := runsStoreWithDefinition(t, path, "native", strings.Replace(schema, ",'release'", "", 1))
@@ -253,7 +250,6 @@ func checkCacheReport(t *testing.T, s *Store, ctx context.Context, since, start 
 	}
 }
 
-// One response per run, plus four in a single run; the trigger accumulates into the run that received the event.
 func seedCacheRuns(t *testing.T, s *Store, ctx context.Context, day func(int) time.Time) {
 	ref := addTasks(t, s)
 	for index, sample := range []struct {

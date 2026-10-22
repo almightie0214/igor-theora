@@ -33,7 +33,6 @@ func (s *Store) HasTelegramMessage(ctx context.Context, key string) (bool, error
 	return found == 1, err
 }
 
-// Only a sent request key in the same chat, never a seed.
 func (s *Store) TelegramRunRequest(ctx context.Context, chat, message int64) (graph.TaskRef, int64, bool, error) {
 	var ref graph.TaskRef
 	var key string
@@ -55,7 +54,6 @@ func (s *Store) TelegramRunRequest(ctx context.Context, chat, message int64) (gr
 	return ref, seq, true, nil
 }
 
-// Only a sent assistant request in the same chat.
 func (s *Store) TelegramAssistantAsk(ctx context.Context, chat, message int64) (run, seq int64, found bool, err error) {
 	var key string
 	err = s.db.QueryRowContext(ctx, `SELECT key FROM telegram_messages WHERE chat_id=? AND message_id=? AND message_id<>0 AND key LIKE 'assistant-ask:%'`, chat, message).Scan(&key)
@@ -77,7 +75,6 @@ func (s *Store) TelegramAssistantAsk(ctx context.Context, chat, message int64) (
 	return run, seq, err == nil && seq > 0, nil
 }
 
-// Only a sent question in the same chat, never a seed.
 func (s *Store) TelegramQuestion(ctx context.Context, chat, message int64) (graph.TaskRef, bool, error) {
 	var ref graph.TaskRef
 	err := s.db.QueryRowContext(ctx, `SELECT goal_id,task_id FROM telegram_messages WHERE chat_id=? AND message_id=? AND message_id<>0 AND key LIKE 'input:%'`, chat, message).Scan(&ref.GoalID, &ref.ID)

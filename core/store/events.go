@@ -165,7 +165,7 @@ func (s *Store) ScreenLastSeq(ctx context.Context) (int64, error) {
 	return seq, err
 }
 
-// The sole exception to append-only events; sequence, timestamps, kinds and other events stay untouched.
+// The sole exception to append-only events.
 func (s *Store) ReplaceRequestPayloads(ctx context.Context, runID int64, payloads []json.RawMessage) (err error) {
 	for i, payload := range payloads {
 		if !json.Valid(payload) {

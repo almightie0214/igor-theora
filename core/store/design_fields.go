@@ -71,7 +71,6 @@ func recordDesignExecution(ctx context.Context, tx *sql.Tx, id, run int64) error
 	return err
 }
 
-// Execution needs a run: a published answer or a design-stage run. A pending input or a run-less confirmation does not count.
 const designExecutedSQL = `p.run_id IS NOT NULL AND (p.answer IS NOT NULL OR EXISTS(SELECT 1 FROM runs r WHERE r.id=p.run_id AND r.stage='design'))`
 
 type designSourceRow struct {
