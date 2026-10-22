@@ -156,7 +156,6 @@ func selectRegisteredTask(ctx context.Context, tx *sql.Tx, task graph.Task) erro
 	return nil
 }
 
-// Only the comparison Goal adapter changes comparison intent; the stopped flag stays the admission switch and in-flight pairs still finish.
 func selectCompareGoal(ctx context.Context, tx *sql.Tx, goal string, stopped bool) error {
 	var contract int
 	var generation int64

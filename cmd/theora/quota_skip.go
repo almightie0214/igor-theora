@@ -13,13 +13,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Read again only when mtime changes.
 type creditsCache struct {
 	stamp time.Time
 	allow map[string]bool
 }
 
-// Zero when no reset is known.
 type blockedTargets struct {
 	until   time.Time
 	usage   bool
@@ -33,7 +31,7 @@ func (b *blockedTargets) add(until time.Time) {
 	}
 }
 
-// Missing or invalid is false, with one WARN, matching accounts.json. Caller holds the provider mutex.
+// Caller holds the provider mutex.
 func (p *fileProvider) readCreditsIfChanged() map[string]bool {
 	path := filepath.Join(p.dir, "credits.json")
 	info, err := os.Stat(path)
@@ -60,7 +58,6 @@ func (p *fileProvider) readCreditsIfChanged() map[string]bool {
 	return allow
 }
 
-// A "<period> · <name>" window belongs only to models whose id contains that name.
 func windowApplies(label, model string) bool {
 	_, name, scoped := strings.Cut(label, " · ")
 	return !scoped || strings.Contains(strings.ToLower(model), strings.ToLower(name))
@@ -113,7 +110,6 @@ func (p *fileProvider) noteSkip(provider, key, model string, w codex.QuotaWindow
 	return true
 }
 
-// A target that still looks usable is queried once (15s, at most once a minute); true means the stop was transient.
 func (p *fileProvider) quotaRecheck(ctx context.Context, provider, key, model string) bool {
 	p.mu.Lock()
 	_, skip := p.quotaSkip(provider, key, model, p.now())
@@ -137,7 +133,6 @@ func (p *fileProvider) quotaRecheck(ctx context.Context, provider, key, model st
 	return !skip
 }
 
-// Success replaces the stored value; failure keeps it and records one scrubbed line.
 func saveQueried(ctx context.Context, s *store.Store, key string, q codex.Quota, err error, at time.Time) {
 	if err != nil {
 		message, _ := codex.Redact(err.Error()).(string)
@@ -165,7 +160,6 @@ func (p *fileProvider) useStore(ctx context.Context, s *store.Store) {
 	}
 }
 
-// An empty credit state keeps the previous one.
 func (p *fileProvider) keepQueried(key string, q codex.Quota) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
