@@ -14,16 +14,15 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Trigger identifies the Task selected by the parent and the child's failures.
+// The Task the parent selected, plus the child's failures.
 type Trigger struct {
 	Task   graph.TaskRef
 	Stderr string
 	Exits  []int
 }
 
-// ErrMaestroResult is a successful terminal decision, not a run failure.
-// Callers use errors.As to distinguish it from execution errors. Every terminal
-// tool is returned, so the parent need not import agent or inspect the database.
+// A successful terminal decision, not a run failure; callers use errors.As.
+// Every terminal tool is returned so the parent need not import agent or read the database.
 type ErrMaestroResult struct{ Action, Text, Reason string }
 
 func (e *ErrMaestroResult) Error() string { return "maestro decision: " + e.Action }
@@ -34,8 +33,7 @@ type engineFailure struct {
 	OpenRuns []store.Run `json:"open_runs"`
 }
 
-// MaestroOnce does not reset Tasks or interrupt the child's evidence. It opens
-// exactly one Maestro run, with the same Actions and read-only tree as tick.
+// Does not reset Tasks or interrupt the child's evidence; one Maestro run, with the same Actions and read-only tree as tick.
 func MaestroOnce(ctx context.Context, deps Deps, trigger Trigger) error {
 	if err := validateDeps(deps); err != nil {
 		return err
@@ -50,8 +48,7 @@ func MaestroOnce(ctx context.Context, deps Deps, trigger Trigger) error {
 	err := e.maestroOnce(ctx, trigger)
 	var decision *ErrMaestroResult
 	if err != nil && !errors.As(err, &decision) {
-		// The parent exits instead of restarting after a failed query. Keep
-		// that terminal reason in the existing restart observation fields.
+		// The parent exits instead of restarting after a failed query; keep that reason in the restart observation fields.
 		e.stateRestart(fmt.Sprintf("MaestroOnce failed (%s): %v", failure(err), err))
 	}
 	return err

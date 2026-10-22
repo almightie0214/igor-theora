@@ -31,8 +31,7 @@ func relevantFromEvents(events []store.Event) *relevantNote {
 	return latest
 }
 
-// relevantRecord reads the latest prepare selection for this attempt, including
-// restart paths where there is no in-memory packet or classifier dependency.
+// The latest prepare selection for this attempt, including a restart with no in-memory packet or classifier.
 func (e *Engine) relevantRecord(ctx context.Context, a *attemptState) (*relevantNote, string, error) {
 	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
 	if err != nil {

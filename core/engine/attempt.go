@@ -136,8 +136,7 @@ func (e *Engine) runAttempt(ctx context.Context, a *attemptState, prepare bool) 
 		return outcome{event: graph.Event{Kind: graph.AttemptMerged, Commit: a.merged}}
 	}
 	if a.merged != "" {
-		// Remote publication outlived a failed FinishRun. Keep the attempt and
-		// its note for restart, and never publish done without the result.
+		// Publication can outlive a failed FinishRun; keep the note for restart and never publish done without the result.
 		a.merged = ""
 		if result, ok := a.result.(*mergeResult); ok {
 			result.PublicationUnknown = true
@@ -400,7 +399,6 @@ func budgetCause(cause error) string {
 	return ""
 }
 
-// failure is the single translation from component errors to graph failure enums.
 func failure(err error) graph.Failure {
 	var run *agent.RunError
 	var conflict *gitops.ErrMergeConflict
@@ -441,8 +439,7 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 			return outcome{err: abortErr}
 		}
 	}
-	// Interrupted and provider-failed work stays for continuation. Salvage is
-	// still written for provider failures (§4.7).
+	// Interrupted work continues without salvage; provider failures are still salvaged (§4.4).
 	if kind != graph.Interrupted {
 		patch, err = e.salvage(ctx, a)
 	}
@@ -460,8 +457,7 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 }
 
 func (e *Engine) finish(ctx context.Context, a *attemptState) error {
-	// advance confirmed the ref while holding the merge mutex. Another task
-	// may legitimately advance it again before this task's cleanup finishes.
+	// The ref was confirmed under the merge mutex; another task may advance it again before cleanup finishes.
 	cleanup, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	return errors.Join(os.RemoveAll(e.attemptOutputs(a.task, a.task.Attempt)), e.removeTaskTree(cleanup, a.worktree, a.branch))

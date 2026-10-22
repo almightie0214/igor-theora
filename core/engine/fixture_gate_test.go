@@ -29,8 +29,7 @@ func fixtureFiles() map[string][]byte {
 	}
 }
 
-// scriptGate interprets the few command outcomes engine contracts consume.
-// It never invokes the gate executor; unknown scripts fail, not silently pass.
+// Never invokes the gate executor; an unknown script fails rather than passing.
 type scriptGate struct{}
 
 func (scriptGate) Run(ctx context.Context, dir string, commands [][]string, opts gate.Options) (gate.Report, error) {

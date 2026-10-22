@@ -46,8 +46,7 @@ func (e *Engine) finishPublished(ctx context.Context, a *attemptState, head stri
 	return false, nil
 }
 
-// Catch-up races use the merge loop's existing limit. Final publication checks
-// only need the fresh head, so they can inspect it even if catch-up raced.
+// Catch-up races use the merge loop's limit; a final publication check only needs the fresh head, even if catch-up raced.
 func (e *Engine) refreshMergeMain(ctx context.Context, remote string) (bool, error) {
 	err := e.refreshMain(ctx, remote)
 	var moved *mainCatchUpRace

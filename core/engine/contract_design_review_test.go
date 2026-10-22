@@ -545,8 +545,7 @@ func seedDesignTable(t *testing.T, f *fixture) int64 {
 	return turn.ChatID
 }
 
-// designTableCells splits a stored table row on unescaped pipes, so a cell whose
-// pipe was written as `\|` stays one column when the renderer honors the escape.
+// Splits on unescaped pipes, so a cell written with `\|` stays one column when the renderer honors the escape.
 func designTableCells(row string) []string {
 	var cells []string
 	var cell strings.Builder

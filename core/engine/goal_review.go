@@ -245,8 +245,7 @@ func (e *Engine) interruptGoalReview(ctx context.Context, a *attemptState, usage
 		if err := e.removeTaskTree(ctx, a.worktree, ""); err != nil {
 			return err
 		}
-		// Keep durable ownership until collection or Reset reads the saved stop.
-		// Parent cancellation alone cannot decide the Task's final status.
+		// Keep durable ownership until collection or Reset reads the saved stop; parent cancellation alone cannot decide the final status.
 		return e.deps.Store.InterruptGoalReviewRun(ctx, a.runID, usage)
 	}
 	finishErr := e.deps.Store.FinishRun(ctx, a.runID, "interrupted", graph.Interrupted, "", usage, e.deps.Clock.Now())
@@ -290,8 +289,7 @@ func (e *Engine) resetGoalReview(ctx context.Context) error {
 	return nil
 }
 
-// A durable PASS can outlive its worker and a later deselection. Initialization
-// must finish it without requiring the Task to reenter the selected ready list.
+// A durable PASS can outlive its worker and a later deselection, so initialization finishes it without a selected ready reentry.
 func (e *Engine) resetGoalReviewResults(ctx context.Context) error {
 	tasks, _, err := e.graph(ctx)
 	if err != nil {
@@ -314,7 +312,7 @@ func (e *Engine) resetGoalReviewResults(ctx context.Context) error {
 	return nil
 }
 
-// Each range comes from the successful Task merge, never a continuous Goal diff.
+// Each range is that Task's successful merge, never a continuous Goal diff.
 func (e *Engine) goalReviewPacket(ctx context.Context, goal graph.Goal, head string) (string, []agent.DiffRange, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Goal review\n\n# Goal\n\nGoal %s: %s\n\n%s\n\nDesign: docs/design/%s.md\n\n%s\n\n# Task\n\nID: goal-review\nTitle: Goal 전체 리뷰\n\n# Repository\n\nMain branch: %s\nHead: %s\n\n# Task merges\n", goal.ID, goal.Title, goal.Spec, goal.ID, goal.Design, e.deps.Branch, head)
@@ -405,8 +403,7 @@ func (e *Engine) goalFixInput(ctx context.Context, a *attemptState) error {
 	if err != nil || value == nil {
 		return err
 	}
-	// Restart loads Goal findings before reading Task runs. A saved Task
-	// verdict supersedes them, including a verdict with no findings.
+	// Restart loads Goal findings before Task runs; a saved Task verdict supersedes them, including a verdict with no findings.
 	if a.round == 1 && !a.fromReview && value.Needs == "fix" && len(value.Findings) > 0 {
 		if !strings.Contains(a.feedback, "\n# Findings\n") {
 			a.feedback += "\n" + agent.BuildRoundMessage(1, "", value.Findings)
@@ -416,8 +413,7 @@ func (e *Engine) goalFixInput(ctx context.Context, a *attemptState) error {
 	return nil
 }
 
-// The agent validates disposition coverage; an unchanged first candidate must
-// reject every Goal review finding, rather than claim a fix without a change.
+// An unchanged first candidate must reject every Goal review finding, not claim a fix without a change.
 func (e *Engine) unchangedGoalFix(ctx context.Context, a *attemptState) (bool, error) {
 	value, err := e.taskGoalReview(ctx, a.task)
 	if err != nil || value == nil || value.Needs != "fix" {

@@ -36,9 +36,7 @@ type buildJob struct {
 
 func (e *ErrRestartInto) Error() string { return "restart into " + e.Binary }
 
-// BinaryRevision returns the running binary's revision. A sibling
-// <executable>.revision file wins when its recorded size and mtime match the
-// executable; otherwise the embedded VCS revision is used.
+// A sibling <executable>.revision file wins when its recorded size and mtime match the executable; otherwise the embedded VCS revision is used.
 func BinaryRevision() string {
 	if head, ok := revisionBesideExecutable(); ok {
 		return head
@@ -67,8 +65,7 @@ func revisionBesideExecutable() (string, bool) {
 	return BinaryRevisionOf(path)
 }
 
-// BinaryRevisionOf reads a sibling .revision only when its size and mtime
-// match the binary at path. It does not use the running binary's VCS revision.
+// Reads a sibling .revision only when its size and mtime match the binary; it does not use the running binary's VCS revision.
 func BinaryRevisionOf(path string) (string, bool) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -121,8 +118,7 @@ func (e *Engine) checkRebuild(ctx context.Context) error {
 	return e.switchAttempts(ctx, jobs)
 }
 
-// Hold one snapshot through cancellation. No checked implement can close or
-// open capture while another worker is checked, or in the gap before Run.stop.
+// Hold one snapshot through cancellation so no checked implement can close or open capture while another worker is checked, or before Run.stop.
 func (e *Engine) switchAttempts(ctx context.Context, jobs []*job) error {
 	e.stageMu.Lock()
 	defer e.stageMu.Unlock()

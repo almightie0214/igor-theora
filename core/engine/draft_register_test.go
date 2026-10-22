@@ -245,8 +245,7 @@ func caseDesignRegisterReadFailure(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	chat, passRun := passedDraft(t, f)
 	turn := queueDraftRegister(t, f, chat, 1)
-	// Corrupt the saved PASS after admission so the reuse readiness query fails,
-	// rather than the earlier proposal validation or draft read.
+	// Corrupt the saved PASS after admission so the reuse readiness query fails, not the earlier proposal validation or draft read.
 	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
 	var saved string

@@ -13,8 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Human approval is independent of model availability and Task execution slots.
-// Only Tick owns the slot; an unfinished request remains durable across restart.
+// Approval takes no model or Task slot; only Tick does, and an unfinished request stays durable across restart.
 func (e *Engine) startApprovedRun(ctx context.Context) error {
 	if e.approved != nil || e.switching != nil || e.stopping {
 		return nil
@@ -45,8 +44,7 @@ func (e *Engine) runApproved(ctx context.Context, r store.RunRequest, timeout ti
 	default:
 		result = e.executeApproved(ctx, r, timeout)
 	}
-	// Shutdown interrupts the job, not the request. No result means the next
-	// engine checks and executes it again, including after a forced switch.
+	// Shutdown interrupts the job, not the request, so a missing result is retried, including after a forced switch.
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -90,8 +88,7 @@ func (e *Engine) executeApproved(ctx context.Context, r store.RunRequest, timeou
 	return result
 }
 
-// Reserve the exit status before clipping output, including already-capped
-// stdout/stderr. Never split a UTF-8 character at the retained boundary.
+// Reserve the exit status inside the cap, including already-capped streams, and never split a UTF-8 character.
 func approvedOutput(command gate.CommandResult) string {
 	tail := fmt.Sprintf("\n[exit %d]", command.ExitCode)
 	text := strings.TrimSuffix(string(command.Stdout)+string(command.Stderr), "\n")

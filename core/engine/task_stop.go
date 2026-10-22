@@ -13,8 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Selection is already durable before this tick signals a worker. Do not use
-// switching: automatic process replacement leaves running Tasks for startup.
+// Selection is already durable before this tick signals a worker; do not use switching, because process replacement leaves running Tasks for startup.
 func (e *Engine) stopTasks(ctx context.Context) error {
 	control, err := e.deps.Store.ExecutionControl(ctx)
 	if err != nil || control.Contract != 1 {
@@ -40,8 +39,7 @@ func (e *Engine) stopTasks(ctx context.Context) error {
 	return e.stopContinued(ctx)
 }
 
-// A process replacement can leave a joined worker waiting for admission. A
-// user's durable deselection must not leave that Task running indefinitely.
+// A process replacement can leave a joined worker waiting for admission; a durable deselection must not leave that Task running indefinitely.
 func (e *Engine) stopContinued(ctx context.Context) error {
 	for key, a := range e.continued {
 		if e.active[key] != nil {
@@ -70,8 +68,7 @@ func (e *Engine) stopContinued(ctx context.Context) error {
 	return nil
 }
 
-// Called only after the worker has joined all of its stage work. Never change
-// selection or generation here: a start during shutdown belongs to the next job.
+// Only after the worker has joined its stage work; never change selection or generation here, because a start during shutdown belongs to the next job.
 func (e *Engine) stoppedResult(parent context.Context, j *job, out *outcome) error {
 	if !j.userStop || out.err != nil || out.event.Failure != graph.Interrupted {
 		return nil
@@ -113,9 +110,8 @@ func (e *Engine) stoppedResult(parent context.Context, j *job, out *outcome) err
 	return nil
 }
 
-// Durable success is final even before the Task transition. Without it, every
-// recorded intent must be checked: process death can leave an empty result, and
-// a later failed confirmation must not hide the original publication evidence.
+// Durable success is final even before the Task transition.
+// Otherwise check every recorded intent: process death can leave an empty result, and a later failed confirmation must not hide the original evidence.
 func (e *Engine) stoppedPublication(ctx context.Context, task graph.Task, runs []store.Run) (string, error) {
 	var validated []mergeValidated
 	var last store.Run
@@ -130,8 +126,7 @@ func (e *Engine) stoppedPublication(ctx context.Context, task graph.Task, runs [
 			return "", err
 		}
 		if run.Status == "running" {
-			// Only joined workers enter here. Retry a previously failed close before
-			// opening another confirmation run, without discarding its intent.
+			// Only joined workers enter here; retry a failed close before opening another confirmation, without discarding its intent.
 			if err := e.closeStoppedMerge(ctx, run); err != nil {
 				return "", err
 			}
@@ -207,9 +202,8 @@ func (e *Engine) recordStoppedPublication(ctx context.Context, a *attemptState, 
 	if err == nil {
 		return a.merged, nil
 	}
-	// stage leaves failed executions open. A failed confirmation must close too,
-	// even after cancellation or a transient FinishRun failure, and remain
-	// explicitly uncertain so its saved inputs can be checked on the next tick.
+	// A failed stage stays open, so a failed confirmation must close too, even after cancellation or a transient FinishRun failure.
+	// Leave it explicitly uncertain so the next tick can check the saved inputs.
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	a.result, a.merged, result.PublicationUnknown = result, "", true

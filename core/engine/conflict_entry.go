@@ -43,8 +43,7 @@ func applyCaptureResult(a *attemptState, run store.Run, value attemptRunResult) 
 	return nil
 }
 
-// The model can finish the merge itself; an unchanged submit still uses HEAD
-// but only after the staged marker check.
+// The model may finish the merge itself; an unchanged submit still uses HEAD, but only after the staged marker check.
 func (e *Engine) captureConflictHead(ctx context.Context, a *attemptState, cause error) (bool, error) {
 	if !errors.Is(cause, gitops.ErrNothingToCommit) || a.conflictTree == nil {
 		return false, nil
@@ -81,8 +80,7 @@ func (e *Engine) adoptConflictCommit(ctx context.Context, a *attemptState, repo 
 	if !hasBase || !hasCandidate || repo.PendingMerge(ctx, a.worktree) {
 		return fmt.Errorf("conflict worktree HEAD does not match candidate")
 	}
-	// A continued implement must still submit; edits above a finished merge need
-	// capture. Only an engine merge completed before any request can skip it.
+	// A continued implement must still submit; only an engine merge finished before any request can skip capture.
 	if a.continuedFrom != 0 || next.Kind == "conflict_unresolved" {
 		return nil
 	}

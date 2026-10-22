@@ -35,8 +35,7 @@ func (e *Engine) readSourceConflict(ctx context.Context, old *attemptState, sour
 	return nil
 }
 
-// Prepare is the boundary where preserved merges cease to be continuations.
-// Consult durable conflict state, not the current blocked reason or retry author.
+// At prepare a preserved merge stops being a continuation; use durable conflict state, not the blocked reason or retry author.
 func (e *Engine) cleanSourceConflict(ctx context.Context, a *attemptState, repo Git, source *treeSource, runs []store.Run) error {
 	old := &attemptState{task: a.task, worktree: source.path, branch: source.branch}
 	old.task.Attempt = source.attempt
@@ -52,8 +51,7 @@ func (e *Engine) cleanSourceConflict(ctx context.Context, a *attemptState, repo 
 		return nil
 	}
 	next := old.conflictTree.Next
-	// Persist the restored identity before abort: a restart between abort and
-	// carry must not select the newer conflict base from the stopped implement.
+	// Persist the restored identity before abort so a restart cannot adopt the stopped implement's newer conflict base.
 	if err := e.writeNote(ctx, a.runID, map[string]any{"source_abort": &mergedNext{Base: next.PreviousBase, Candidate: next.PreviousCandidate}}); err != nil {
 		return err
 	}

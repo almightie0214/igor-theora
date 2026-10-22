@@ -1,4 +1,3 @@
-// Package engine schedules task attempts and serializes local integration.
 package engine
 
 import (
@@ -20,7 +19,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// ContractSources reports startup sources using the same selection as agent runs.
+// Uses the same source selection as agent runs.
 func ContractSources(projectPath, roles, harness string) (map[string]string, error) {
 	s := agent.Spec{ProjectContracts: filepath.Join(projectPath, ".theora"), RoleContracts: roles, HarnessContract: harness}
 	sources := make(map[string]string)
@@ -99,7 +98,7 @@ type Git interface {
 	DiffStat(context.Context, string, string) ([]byte, error)
 }
 
-// Hosting is the issue consumer's contract. Records contain every invocation.
+// Records contain every invocation, not only the issue number.
 type Hosting interface {
 	CreateIssue(context.Context, string, string) (int, string, []gitops.CommandResult, error)
 	EditIssue(context.Context, int, string) ([]gitops.CommandResult, error)
@@ -113,21 +112,19 @@ type Gate interface {
 	Run(context.Context, string, [][]string, gate.Options) (gate.Report, error)
 }
 
-// CommandGate connects the gate package's function API to the engine consumer.
 type CommandGate struct{}
 
 func (CommandGate) Run(ctx context.Context, dir string, commands [][]string, opts gate.Options) (gate.Report, error) {
 	return gate.Run(ctx, dir, commands, opts)
 }
 
-// Duplicate is one set of same-body functions; Lines is the smallest member.
+// Lines is the smallest member of the set.
 type Duplicate struct {
 	Lines     int
 	Functions []string
 }
 
-// DuplicateValues returns dup_groups and dup_lines for the measured groups;
-// both keys are present even when nothing was measured.
+// Both dup_groups and dup_lines are present even when nothing was measured.
 func DuplicateValues(groups []Duplicate) map[string]float64 {
 	values := map[string]float64{"dup_groups": float64(len(groups)), "dup_lines": 0}
 	for _, group := range groups {
@@ -163,7 +160,7 @@ type Deps struct {
 	Gate              Gate
 	Hosting           Hosting
 	Judge             Judge
-	// JudgeSettings prices, caps and names judge rows; nil uses the default price without a cap.
+	// Nil uses the default price and no cap.
 	JudgeSettings                                          *config.Judge
 	Provider                                               agent.Provider
 	Clock                                                  Clock
@@ -178,18 +175,16 @@ type Deps struct {
 	ParentState json.RawMessage
 	// ObservedState is the child's snapshot, used only by parent MaestroOnce writes.
 	ObservedState json.RawMessage
-	// Revision and the command functions default to build info and the §6 executor.
+	// Nil means BinaryRevision and gate.RunCommand.
 	Revision        func() string
 	BuildCommand    func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
 	ApprovedCommand func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
 	// AfterTick observes completed ticks; it does not participate in scheduling.
-	AfterTick func()
-	// StateChanged observes successful run.state writes.
+	AfterTick    func()
 	StateChanged func()
 	// AfterWake observes Wake calls; it does not participate in scheduling.
 	AfterWake func()
-	// openMCP replaces the configured MCP connection in tests; production reads
-	// mcp.json. It is unexported so no production caller can open a fake session.
+	// Tests replace the MCP connection; production reads mcp.json. Unexported so production cannot open a fake session.
 	openMCP func(context.Context) (*agent.MCPSession, error)
 }
 
@@ -273,14 +268,13 @@ type Engine struct {
 	skippedHead             string
 	building                *buildJob
 	switching               *buildReady
-	// afterSelectedHead runs after an inherit merge selects the incorporated
-	// integration head and before that head is recorded as the prepare base.
+	// After an inherit merge selects the incorporated head, and before that head is recorded as the prepare base.
 	afterSelectedHead func(ctx context.Context, head string)
-	// afterControlRead is a test hook before the automatic compare-and-set.
+	// Test hook before the automatic compare-and-set.
 	afterControlRead func()
-	// afterGroupArm is a test hook between arms of an admitted group.
+	// Test hook between arms of an admitted group.
 	afterGroupArm func(graph.TaskRef)
-	// beforeAttempt is a test hook before the worker opens its first stage.
+	// Test hook before the worker opens its first stage.
 	beforeAttempt func()
 }
 

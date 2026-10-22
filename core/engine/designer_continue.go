@@ -17,8 +17,7 @@ type designContinuation struct {
 	exposed      bool
 }
 
-// The latest actual request owns the conversation; every linked run owns its
-// exposure evidence, including calls removed by in-run compaction.
+// The latest actual request owns the conversation; every linked run keeps its exposure evidence, including calls removed by compaction.
 func (e *Engine) designContinuation(ctx context.Context, id int64) (*designContinuation, error) {
 	prior := &designContinuation{}
 	var runs []int64
@@ -78,8 +77,7 @@ func designSteeredResult() *agent.MaestroResult {
 	return &agent.MaestroResult{Action: "steered"}
 }
 
-// publishDesignTurn checks again after agent completion. Designer replies also
-// repeat this check in their final writer transaction, including decision writes.
+// Checked again after the agent finishes, including in the final writer transaction for decision writes.
 func (e *Engine) publishDesignTurn(ctx context.Context, turn store.DesignTurn, run int64, result any, meta store.DesignTurnMeta) error {
 	steer, err := e.deps.Store.DesignSteerPending(ctx, turn.ID)
 	if err != nil {
@@ -101,8 +99,7 @@ func (e *Engine) publishDesignTurn(ctx context.Context, turn store.DesignTurn, r
 	return e.deps.Store.AnswerDesignTurnThen(ctx, turn.ID, run, value.Text, meta, e.deps.Clock.Now(), next)
 }
 
-// Walk durable execution links, not creation ids. Follow-up review results have
-// explicit sources; they may accompany a revise but never supply its conversation.
+// Walk durable execution links, not creation ids; a follow-up review may accompany a revise but never supplies its conversation.
 func designHistory(turns []store.DesignDelivery, id int64) []store.DesignTurn {
 	byID := make(map[int64]store.DesignDelivery, len(turns))
 	for _, row := range turns {

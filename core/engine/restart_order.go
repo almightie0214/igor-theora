@@ -24,8 +24,7 @@ func continuedNote(events []store.Event) int64 {
 	return id
 }
 
-// A repeated prepare can follow a non-consuming failure or a prior reset of
-// this attempt. Only the latest prepare describes the current worktree.
+// A repeated prepare can follow a non-consuming failure or a reset of this attempt; only the latest prepare describes the current worktree.
 func latestPrepareIndex(runs []store.Run) int {
 	start := 0
 	for i, run := range runs {
@@ -232,8 +231,7 @@ func validImplementStep(prev, run store.Run) bool {
 		case "prepare":
 			return prev.Status == "succeeded"
 		case "implement":
-			// Startup selects by stage and events, not failure. A process can
-			// die after FinishRun but before capture or the task transition.
+			// Startup selects by stage and events, not failure: a process can die after FinishRun and before capture or the task transition.
 			return prev.Status == "succeeded" || prev.Status == "interrupted" || prev.Status == "failed"
 		}
 	}

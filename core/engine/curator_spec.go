@@ -72,8 +72,7 @@ func (e *Engine) writeDigest(ctx context.Context, batch curatorBatch, text strin
 	return replaceDigest(e.lessonsDir(), batch.digest, text)
 }
 
-// Archive without removing the current edition, then replace it in one rename.
-// A stopped process leaves either edition current, never a missing digest.
+// Replace the current edition in one rename so a stopped process leaves either edition, never a missing digest.
 func replaceDigest(dir, before, text string) (err error) {
 	file, err := os.CreateTemp(dir, "digest-*.tmp")
 	if err != nil {
@@ -95,8 +94,7 @@ func replaceDigest(dir, before, text string) (err error) {
 	return os.Rename(file.Name(), current)
 }
 
-// A hard link publishes the complete old edition atomically and keeps it
-// readable as digest.md. Retrying after an interruption may find that archive.
+// A hard link publishes the old edition atomically and keeps it readable as digest.md; a retry may find that archive.
 func archiveDigest(dir, before string) error {
 	if before == "" {
 		return nil
