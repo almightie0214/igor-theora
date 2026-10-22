@@ -7,11 +7,9 @@ function paintPagePanel() {
  for(const button of document.querySelectorAll('[data-project]'))button.closest('tr')?.classList.toggle('selected',button.dataset.project===(state.projectDetail||currentProject()));
  sizePanels();paintIcons();
 }
-// The panel is its own history entry: opening pushes it, so back and close return to the list.
 function openProjectPanel(button) {
  clearTaskDetail(false);
  state.projectDetail=button.dataset.project;state.projectOpen=true;
- // The list keeps its reading position for the return; only the first open pushes an entry.
  if(projectEntry)projectOpener=button;
  else {captureListPlace();projectOpener=button;projectEntry=true;address(location.pathname+location.search,'push');}
  paintPagePanel();

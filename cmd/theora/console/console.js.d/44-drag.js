@@ -1,5 +1,3 @@
-// One pointer drag for every reorderable list: the ghost follows the pointer and the list reflows under it.
-// handle starts it (skip excepted), item is what moves, list holds the items, drop gets (d,changed,discard).
 const dragKinds=[
  {handle:'tr[data-role-row]',skip:'button,a,input,label,.model-menu,.effort-control',item:'tr[data-role-row]',list:'tbody[data-role]',drop:roleDropped},
  {handle:'.provider-table tr[data-account]',skip:'button,a,input,label',item:'tr[data-account]',list:'tbody',drop:accountDropped},
@@ -10,7 +8,6 @@ document.addEventListener('pointerdown',event=>{
  if(!kind || event.button!==0 || state.dragging || event.target.closest(kind.skip))return;
  const line=event.target.closest(kind.handle), entry=line.closest(kind.item), list=entry.closest(kind.list);
  if(entry.matches('tr[data-account]') && !accountOrderable(entry.closest('table')))return;
- // A role's rows move only within their own role and only in the default order (§18.9).
  if(entry.matches('tr[data-role-row]') && !roleOrderable())return;
  dragPointer={kind,id:event.pointerId,line,entry,list,x:event.clientX,y:event.clientY,order:[...list.querySelectorAll(kind.item)]};
 });
