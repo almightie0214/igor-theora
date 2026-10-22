@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import {run,flush,move,$,document,rows,goals,V,apiOverrides,location,back} from './console_dom_fixture.mjs';
 
 assert.notEqual(V.taskKey(rows[0]),V.taskKey(rows[1]));assert.notEqual(V.goalKey(goals[0]),V.goalKey(goals[1]));
-// A narrow content area covers the list; leaving the detail returns the list it covered.
 {
  await move('/tasks?view=status&project=B&q=Beta&page=2');
  const stage=$('stage');stage.bounds={width:600,height:800,bottom:0};
@@ -22,7 +21,6 @@ assert.notEqual(V.taskKey(rows[0]),V.taskKey(rows[1]));assert.notEqual(V.goalKey
  boardRow().click();await flush();await back(-1);await flush();
  assert.equal($('detail').hidden,true);assert.equal(location.searchParams.get('q'),'Beta');
  assert.equal(document.activeElement.dataset.task,'B/g/t','browser back lost the list opener');
- // The narrow contact holds while the covered list is not redrawn.
  boardRow().click();await flush();assert.equal($('content-wrap').inert,true);
  run('board()');await flush();assert.equal($('content-wrap').inert,true,'a list repaint under a covering detail made it operable');
  $('close-detail').onclick();await flush();assert.equal($('content-wrap').inert,false);assert.equal(run('state.selected'),'');
@@ -30,7 +28,6 @@ assert.notEqual(V.taskKey(rows[0]),V.taskKey(rows[1]));assert.notEqual(V.goalKey
  delete stage.bounds;run('sizePanels()');
  console.log('PASS narrow detail: the covered list is inert to the repaint, the back button and browser back return the same scope/search/view/page with selection cleared and focus on the opener');
 }
-// A comparison report returns to the list row that opened it, with its filters and page intact.
 {
  const compare=(id,arms)=>({id,created_at:'2026-10-15T12:00:00Z',arms:arms.map(name=>({name,provider:'codex',model:'fixture'})),pairs:2,tasks:{total:2,done:1,running:0},summary:arms.map(name=>({arm:name,passed:1,n:2}))});
  apiOverrides.set('/api/compare',{compares:[compare('one',['a','b']),compare('two',['a','b'])]});

@@ -20,9 +20,7 @@ import (
 
 var consolePageHash, consoleStyleHash, consoleHashError = consoleAssetHashes(consoleFiles)
 
-// consoleAssetHashes reads the style bundle through consoleAssetBytes and
-// hashes every other console file by path and content. A style fragment
-// therefore changes only ui_style, and any other fragment only ui_page.
+// Style fragments are in the console.css bundle, so they change only ui_style; other files are hashed by path and content into ui_page.
 func consoleAssetHashes(fsys fs.FS) (string, string, error) {
 	styleBytes, err := consoleAssetBytes(fsys, "console.css")
 	if err != nil {
@@ -64,16 +62,15 @@ type consoleData struct {
 	Tasks      []consoleRow   `json:"tasks"`
 	GraphTasks []consoleRow   `json:"graph_tasks"`
 	Inbox      []consoleRow   `json:"inbox"`
-	// Judge is the sidebar Jev line; null when judge is neither configured nor used.
-	Judge consoleRow `json:"judge"`
-	// dismissed holds hidden inbox keys; not part of the JSON.
+	// Sidebar Jev line; null when judge is neither configured nor used.
+	Judge     consoleRow `json:"judge"`
 	dismissed []string
 	allTasks  []consoleRow // Full rows for SSE, before board filtering.
 }
 
 func consoleSnapshot(ctx context.Context, s *store.Store, project string) (consoleData, error) {
 	d := consoleData{Counts: map[string]int{"blocked": 0, "running": 0, "ready": 0, "pending": 0, "done": 0}, Goals: []consoleRow{}, Tasks: []consoleRow{}, GraphTasks: []consoleRow{}, Inbox: []consoleRow{}}
-	// connected hides a provider with no saved account from group lists; the add dialog still offers it. Accounts live in the settings directory, so a project that shares settings sees the shared accounts.
+	// connected hides a provider with no saved account from group lists; the add dialog still offers it. Shared settings mean shared accounts.
 	dir := settingsDir(project)
 	for _, p := range codex.Providers {
 		d.Providers = append(d.Providers, consoleRow{"id": p.ID, "name": p.Name, "login": p.Login, "key": p.Key, "connected": len(accountFiles(dir, p.ID)) > 0})
@@ -198,8 +195,7 @@ func consoleRunControl(ctx context.Context, s *store.Store, rows []consoleRow, t
 	return row, nil
 }
 
-// consoleGraphSources selects direct sources, including same-Goal search context.
-// Filtering the full list retains the same Goal and Task order as tasks.
+// Filtering the full list keeps Goal and Task order; wanted rows include same-Goal sources not already present.
 func consoleGraphSources(tasks, graphTasks, all []consoleRow) []consoleRow {
 	present, wanted := map[string]bool{}, map[string]bool{}
 	for _, row := range tasks {
@@ -228,8 +224,7 @@ func consoleGraphSources(tasks, graphTasks, all []consoleRow) []consoleRow {
 	return rows
 }
 
-// consoleDepths memoizes depths after fixing every cycle member at zero.
-// Rows outside a damaged cycle still use its depth as a source.
+// Cycle members are fixed at zero so rows outside a damaged cycle still use that depth as a source.
 func consoleDepths(tasks, graphTasks []consoleRow) {
 	rows := map[string]consoleRow{}
 	for _, row := range append(append([]consoleRow{}, tasks...), graphTasks...) {
@@ -268,8 +263,7 @@ func consoleDepths(tasks, graphTasks []consoleRow) {
 	}
 }
 
-// consoleCycleRows uses strongly connected components so overlapping cycles
-// are classified together, independently of map or dependency traversal order.
+// Overlapping cycles are one component, independent of map or traversal order.
 func consoleCycleRows(before map[string][]string) map[string]bool {
 	indices, low := map[string]int{}, map[string]int{}
 	stacked, cyclic := map[string]bool{}, map[string]bool{}

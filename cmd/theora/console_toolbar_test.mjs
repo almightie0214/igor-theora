@@ -1,9 +1,7 @@
-// Execute shipped controller and views in the shared isolated DOM/API fixture.
 import assert from 'node:assert/strict';
 import {document,run,flush,move,dispatch,boot,V,projects,writes,mediaDefaults,mediaChange,viewport,viewportEvent} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id);
 assert.ok(document.querySelector('#sidebar a[href="/design"]'),'sidebar design link');
-// The Goal row id is another escaped output path formerly pinned by Go text.
 const hostile='" onclick="bad()><img src=x>',panel=document.createElement('div');
 run('globalThis.chatTestGoal='+JSON.stringify(hostile));
 panel.innerHTML=run('V.projectPanel({project:{id:"A",name:"A"},engine:{state:"running"},goals:[{id:chatTestGoal,title:chatTestGoal,total:0,done:0}]})');
@@ -88,8 +86,6 @@ assert.equal($('page-create').contains(compareOpener),true);
 for(const path of ['/compare/report/sample','/design','/settings/accounts']){await move(path);await flush();toolbar(false);}
 await move('/tasks?project=A');toolbar();assert.equal($('project-operations').hidden,false);
 run("state.usage='goal'");
-// Keep a delayed Goal response paired with its original classification when
-// a role-tab click queues a refresh during the in-flight read.
 {
  await move('/usage');
  run(`
@@ -125,12 +121,12 @@ run("state.usage='goal'");
 }
 await checkShellRoutes();
 async function checkProjectCreate() {
- // Supply only native dialog operations missing from the shared DOM fixture.
+ // The shared DOM fixture lacks only these dialog operations.
  const proto=Object.getPrototypeOf(document.createElement('dialog'));
  proto.showModal=function(){this.open=true;};
  proto.close=function(){this.open=false;this.onclose?.();for(const fn of this.handlers.close||[])fn();};
- // Browsers serialize self-closing SVG paths with an explicit closing tag.
  const box=$('page-create'),markup=Object.getOwnPropertyDescriptor(proto,'innerHTML');
+ // Browsers serialize a self-closing SVG path with an explicit closing tag.
  Object.defineProperty(box,'innerHTML',{configurable:true,get(){return markup.get.call(this).replace(/<path ([^>]+)\/>/g,'<path $1></path>');},set(text){markup.set.call(this,text);}});
  const opener=box.querySelector('button');opener.focus();await run('refresh()');await flush();
  assert.equal(box.querySelector('button'),opener,'project refresh discarded the dialog opener');
@@ -158,12 +154,10 @@ async function checkProjectCreate() {
  assert.equal($('project-dialog').open,true);assert.equal($('project-path').value,'/isolated/new');assert.equal($('project-name').value,'새 프로젝트');
  assert.equal($('project-error').textContent,'invalid primary repository\nbranch mismatch\n프로젝트 검증 실패');
  assert.equal(run('projectTarget'),null);assert.deepEqual(JSON.parse(run('JSON.stringify(projectBody)')),{name:'새 프로젝트',path:'/isolated/new'});
- // An empty name is omitted from the request and no branch is sent.
  $('project-name').value='';
  $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
  assert.deepEqual(JSON.parse(run('JSON.stringify(projectBody)')),{path:'/isolated/new'});
  assert.equal(Object.hasOwn(JSON.parse(run('JSON.stringify(projectBody)')),'branch'),false);
- // Registry WARN is a successful add but has no new row and must remain visible.
  run("projectMode='warn'");
  $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
  assert.equal($('project-dialog'),null);assert.equal(document.activeElement,opener);
@@ -178,7 +172,6 @@ async function checkProjectCreate() {
  const notice=$('toasts').querySelector('[data-toast-key="project-add"]');assert.equal(notice.getAttribute('role'),'status');
  assert.ok(notice.textContent.includes(run('projectOutput')));assert.equal(notice.dataset.toastStay,undefined);
  projects.pop();run("closeToast('project-add')");
- // Every board scope offers Goal create; the dialog starts from that scope and posts to the chosen project.
  for(const scope of ['','A','B']) {
   await move('/tasks?project='+scope);
   assert.equal($('page-create').hidden,false);
@@ -193,7 +186,6 @@ async function checkProjectCreate() {
   goal.click();await flush();$('goal-dialog').querySelector('[data-action="goal-cancel"]').click();await flush();assert.equal(document.activeElement,goal);
  }
  run('fetch=projectFetch');
- // The whole-projects board requires a chosen project before any request.
  await move('/tasks?project=');
  $('page-create').querySelector('button').click();await flush();
  assert.equal($('goal-project').value,'');run('goalPosts.length=0');
@@ -408,7 +400,6 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  assert.deepEqual(cards.map(card=>card.dataset.theme),V.themes.map(theme=>theme.id));
  assert.deepEqual(cards.map(card=>card.dataset.scheme),V.themes.map(theme=>theme.scheme));
  assert.deepEqual(cards.filter(card=>card.getAttribute('aria-pressed')==='true').map(card=>card.dataset.theme),['light']);
- // Use a mockup descendant too: delegation must reach the owning card.
  for(const [type,id] of [['pointerover','emerald'],['focusin','paper-clay']]) {
   const card=cards.find(card=>card.dataset.theme===id),theme=V.themes.find(theme=>theme.id===id);
   card.focus();
@@ -429,7 +420,6 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  assert.equal(document.documentElement.dataset.theme,'light');
  assert.equal(document.documentElement.dataset.scheme,'light');
  assert.equal(document.activeElement,$('theme'));
- // Click without a preceding hover/focus event must save and apply as well.
  cards.find(card=>card.dataset.theme==='emerald').querySelector('.theme-read').click();
  assert.equal(run("localStorage.getItem('theme')"),'emerald');
  assert.equal(document.documentElement.dataset.theme,'emerald');
@@ -445,7 +435,6 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  assert.equal(document.documentElement.dataset.scheme,'dark');
  assert.deepEqual($('theme-menu').querySelectorAll('[aria-pressed="true"]').map(card=>card.dataset.theme),['emerald']);
  console.log('PASS theme picker: 28 cards, delegated pointer/focus preview without saving, leave retains focus, close restores theme and opener focus, click persists selection across startup');
- // Model folded controls and native dismissal states, not browser popover behavior.
  const theme=$('theme'),toolbar=$('toolbar-menu'),picker=$('theme-menu'),focus=theme.focus;
  theme.bounds={width:28};run('foldTool($("theme"))');
  assert.equal(theme.parent,toolbar);
@@ -457,7 +446,6 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  assert.equal(prevented,false,'leave child dismissal to native Esc');
  picker.hidePopover();
  assert.equal(document.activeElement,theme);
- // Light-dismiss can close both; focusing a control in a closed parent is a no-op.
  picker.showPopover();$('content').focus();toolbar.hidePopover();picker.hidePopover();
  assert.equal(toolbar.matches(':popover-open'),true,'reopen parent before returning focus');
  assert.equal(document.activeElement,theme,'return focus to a visible theme button');
@@ -465,14 +453,12 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  theme.focus=focus;run('resetToolbar()');
  console.log('PASS folded theme focus: Esc leaves parent open for native child dismissal; closing both reopens parent before focusing theme');
 }
-// Goal create no longer waits for the console's own project: a filtered board offers it at once.
 boot('http://fixture.invalid/tasks?project=B');await flush();
 assert.equal($('page-create').hidden,false);assert.equal($('page-create').querySelector('button').getAttribute('aria-label'),'Goal 추가');
 console.log('PASS direct filtered board entry: Goal create appears for another project without waiting on the project list');
 
 await checkViewportFrame();
 async function checkViewportFrame() {
- // Viewport events and width changes must not disturb the reader; the phone fold follows the edit (§2·§18.4).
  mediaDefaults.set('(hover: none), (pointer: coarse)',true);
  mediaDefaults.set('(width < 689px)',true);
  boot('http://fixture.invalid/tasks?project=A&q=Alpha');await flush();
@@ -490,7 +476,6 @@ async function checkViewportFrame() {
   assert.equal(run('state.query'),'Alpha',label+' must keep the search state');
   assert.equal(writes.length,writesBefore,label+' must not write');
  };
- // A measurement, a scroll of the visible page, and each unusable measurement keep the reading context.
  viewport.height=520;viewport.offsetTop=40;viewportEvent('resize');stillThere('a visible-viewport resize');
  viewportEvent('scroll');stillThere('a visible-viewport scroll');
  for(const bad of [()=>{viewport.height=-1;},()=>{viewport.height=0;},()=>{viewport.height=NaN;},()=>{viewport.scale=2;},()=>{viewport.offsetTop=-3;},()=>{viewport.width=0;}]) {
@@ -498,12 +483,10 @@ async function checkViewportFrame() {
   viewportEvent('resize');stillThere('an invalid measurement '+JSON.stringify({...viewport}));
  }
  Object.assign(viewport,{width:390,height:660,offsetTop:0,scale:1});viewportEvent('resize');stillThere('a further valid measurement');
- // A missing visible-viewport API is another unusable measurement, not a reload.
  run('delete window.visualViewport');viewportEvent('resize');stillThere('a missing visible-viewport API');
  stillThere('the whole viewport sequence');
 
  boot('http://fixture.invalid/tasks?project=A&q=Alpha');await flush();
- // An editable focus folds the same nav into the header menu; its link keeps the screen.
  const input=$('search'),menu=$('toolbar-menu');
  input.value='Alpha';input.selectionStart=1;input.selectionEnd=3;
  input.focus();dispatch('focusin',{target:input});
@@ -513,12 +496,11 @@ async function checkViewportFrame() {
  assert.equal(document.activeElement===input,true,'folding must not move focus off the editing input');
  assert.equal(input.selectionStart,1,'folding must not touch the editing selection');assert.equal(input.selectionEnd,3);
  const writesAtFold=writes.length;
- // A press elsewhere while folded still ends the fold when the edit focus goes.
  dispatch('pointerdown',{target:$('content')});
  dispatch('focusout',{target:input});
  assert.equal($('bottom-tabs').parent===$('workspace'),true,'an unrelated press does not keep the fold');
  input.focus();dispatch('focusin',{target:input});
- // Safari does not focus a pressed button, so the press and a focus end without a target must both keep the fold.
+ // Safari does not focus a pressed button, so a press and a focus end without a target must both keep the fold.
  dispatch('pointerdown',{target:$('toolbar-more')});
  dispatch('focusout',{target:input});
  assert.equal($('bottom-tabs').parent===menu,true,'pressing the header trigger keeps the folded links before the menu opens');
@@ -539,7 +521,6 @@ async function checkViewportFrame() {
  assert.equal($('toolbar-more').hidden,true,'ending the fold releases the header menu button');
  assert.equal(writes.length,writesAtFold,'the folded nav link must not write');
 
- // A width change re-decides the fold from the focus still held, without a new focusin.
  const area=document.createElement('textarea');$('content').append(area);
  area.value='draft';area.selectionStart=1;area.selectionEnd=4;
  area.focus();dispatch('focusin',{target:area});
@@ -554,7 +535,6 @@ async function checkViewportFrame() {
  dispatch('focusout',{target:area});
  assert.equal($('bottom-tabs').parent===$('workspace'),true,'ending the edit restores the original nav');
  area.remove();
- // A range, checkbox, readonly input is not the editable condition.
  const controls=[['range',(()=>{const n=document.createElement('input');n.setAttribute('type','range');return n;})()],['checkbox',(()=>{const n=document.createElement('input');n.setAttribute('type','checkbox');return n;})()],['readonly',(()=>{const n=document.createElement('input');n.setAttribute('readonly','');return n;})()]];
  for(const [name,node] of controls) {
   $('content').append(node);node.focus();dispatch('focusin',{target:node});

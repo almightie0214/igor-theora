@@ -21,8 +21,6 @@ func TestConsoleDesignUnread(t *testing.T) {
 	})
 }
 
-// unreadChat stores one answered, one failed and one unfinished turn: the mix
-// the list counts as 새 답 and 새 오류.
 func unreadChat(t *testing.T, s *store.Store) (chat int64, turns []int64) {
 	ctx, at := context.Background(), time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)
 	chat, first, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "first"}, at)
@@ -46,7 +44,6 @@ func unreadTelegram(t *testing.T, s *store.Store) int64 {
 	return chat
 }
 
-// consoleUnreadList reads the counts of the list row the console draws.
 func consoleUnreadList(t *testing.T, h http.Handler, id int64) (answers, errors int64) {
 	for _, raw := range designRead(t, h, "/api/design")["chats"].([]any) {
 		row := raw.(map[string]any)
@@ -68,7 +65,6 @@ func caseConsoleDesignUnreadCounts(t *testing.T) {
 	if answers, errors := consoleUnreadList(t, h, telegram); answers != 0 || errors != 0 {
 		t.Fatalf("telegram counts = %d/%d, want 0/0", answers, errors)
 	}
-	// The detail read reports the stored mark and changes nothing.
 	rows := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))["turns"].([]any)
 	if len(rows) != len(turns) {
 		t.Fatal(rows)
@@ -88,8 +84,6 @@ func consoleUnreadPost(h http.Handler, body string) *httptest.ResponseRecorder {
 	return consolePost(h, "/design/read", body)
 }
 
-// consoleUnreadRead posts one read request and returns the count the console's
-// read handler reported.
 func consoleUnreadRead(t *testing.T, h http.Handler, chat int64, turns []int64) int64 {
 	data, err := json.Marshal(map[string]any{"chat": chat, "turns": turns})
 	designOK(t, err)
@@ -107,8 +101,7 @@ func caseConsoleDesignUnreadRead(t *testing.T) {
 	_, s, _, h := writeConsole(t)
 	chat, turns := unreadChat(t, s)
 	foreign, foreignTurns := unreadChat(t, s)
-	// Another chat's still-unread turn id names its own chat: the owner keeps
-	// its count whether or not the id already read that turn.
+	// Another chat's turn id names that chat, so this chat's count is unchanged.
 	if read := consoleUnreadRead(t, h, foreign, []int64{turns[0]}); read != 0 {
 		t.Fatalf("foreign turn read = %d, want 0", read)
 	}

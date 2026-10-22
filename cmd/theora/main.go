@@ -203,8 +203,7 @@ func validateRunFlags(a arguments, fs *flag.FlagSet) error {
 	return nil
 }
 
-// flagAllowed is the closed flag set of each command. The shared data
-// directory flag alone is open to every other command.
+// Each command has a closed flag set; only the shared data-directory flag is open to every other command.
 func flagAllowed(command, name string) bool {
 	flags := map[string][]string{
 		"project add":    {"project", "name", "clone"},
@@ -270,8 +269,7 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 	return databaseWithCompare(ctx, a, cfg, cwd, out, logger)
 }
 
-// dispatchSettingsFree runs the commands that work without project settings,
-// so a gate worktree without .theora/config still runs uicheck (§10.1).
+// These commands work without project settings, so a gate worktree without .theora/config still runs uicheck (§10.1).
 func dispatchSettingsFree(ctx context.Context, a arguments, cwd string, out, stderr io.Writer) (int, bool, error) {
 	switch a.command {
 	case "version":

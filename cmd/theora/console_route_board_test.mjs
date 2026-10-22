@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import {boot,run,flush,move,dispatch,$,document,counts,rows,goals,projects,row,storage,snapshot,location,back,boardRows,filterBar,check} from './console_dom_fixture.mjs';
 
 await flush();check('',1,1);
-// A view-less entry must keep its original view even after the saved preference changes.
 assert.equal(location.pathname,'/tasks');assert.ok($('board'));
 document.querySelector('[data-board-view="goals"]').click();await flush();assert.ok($('goal-board'));
 await back(-1);assert.ok($('board'));assert.equal($('goal-board'),null);check('',1,1);
@@ -17,12 +16,10 @@ assert.equal(boardRows().length,1);assert.equal(location.href,memoryURL);assert.
 boot(location.href);await flush();assert.ok($('board'));assert.equal($('goal-board'),null);check('',1,1);
 assert.equal(document.querySelector('#board th[data-col="id"]').getAttribute('aria-sort'),'ascending');assert.equal(document.querySelector('#board [data-column-filter]').getAttribute('aria-pressed'),'false');
 console.log('PASS initial view-less entry → Goal view → back/forward and fresh controller restore actual status/Goal boards');
-// Use the real filter change handler, then the delegated sidebar link handler.
 $('project-filter').value='A';$('project-filter').onchange();await flush();check('A',1,0);
 document.querySelectorAll('#project-list a')[1].click();await flush();check('B',0,1);
 await move('/tasks');check('',1,1);
 await back(-1);check('B',0,1);await back(1);check('',1,1);
-// Old Goal queries do not constrain any board view or enter generated URLs.
 storage.delete('boardView');boot('http://fixture.invalid/tasks?goal=B/g');await flush();check('',1,1);filterBar();
 assert.deepEqual(boardRows(),['B/g/t','A/g/t']);
 document.querySelector('#board tr[data-task]').click();await flush();assert.equal(location.searchParams.has('goal'),false);
@@ -54,7 +51,6 @@ document.querySelector('#content tr[data-task]').click();await flush();assert.eq
 await move('/projects');assert.equal($('filters').hidden,false);assert.equal($('page-create').parent,$('toolbar-left'));
 await move('/tasks?view=status');check('',1,1);filterBar();
 console.log('PASS tasks/done filter parent, sibling and child order; projects toolbar tools; old goal query ignored across all views and absent from generated list/detail URLs');
-// The board head cycles default → first direction → the opposite → default, and its default order is the ID order.
 {
  const saved=rows.map(t=>({seq:t.seq,title:t.title,status:t.status}));
  rows[0].seq=1;rows[0].title='Zeta Task';rows[0].status='ready';
@@ -81,7 +77,6 @@ console.log('PASS tasks/done filter parent, sibling and child order; projects to
  run("state.tableOrders.board={sort:'',dir:'',filters:{goal:new Map()}}");await move('/tasks?view=status');
 }
 console.log('PASS board head: three presses of the title column go ascending → descending → the default ID order with its mark, and five presses of the ID column alternate ascending/descending from the default state');
-// New read projection, not the earlier operational snapshot, owns durable row status.
 rows[0].status='blocked';goals[0].stopped=true;await move('/tasks?project=A');check('A',0,1);
 assert.equal($('group-blocked').hidden,false);assert.equal($('group-pending').hidden,true);
 await move('/tasks?project=A&view=goals');assert.ok(document.querySelector('#goal-board [data-action="goal-start"]'));

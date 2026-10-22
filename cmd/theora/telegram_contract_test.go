@@ -183,8 +183,7 @@ func caseTelegramReplyAnswersTask(t *testing.T) {
 	}
 }
 
-// A held send runs outside the settings lock. Settings still answer, a reply
-// waits for that send's record, and an unbind cancels the send and the rest.
+// A held send runs outside the settings lock, so settings still answer and a reply waits for that record.
 func caseTelegramSettingsDuringSend(t *testing.T) {
 	t.Parallel()
 	t.Run("settings answer during a held send", telegramSettingsDuringSend)
@@ -205,9 +204,7 @@ type telegramHeld struct {
 	question, goal string
 }
 
-// telegramHoldCandidate holds the first send of one notification pass. A Goal
-// finished after binding keeps its notice unseeded, so with more the pass then
-// has a second candidate that a cancelled pass must leave alone.
+// A Goal finished after binding keeps its notice unseeded, so a cancelled pass still has a second candidate to leave alone.
 func telegramHoldCandidate(t *testing.T, more bool) *telegramHeld {
 	b, s, api := newTelegramTest(t)
 	_, run := telegramAsked(t, s)
@@ -225,7 +222,7 @@ func telegramHoldCandidate(t *testing.T, more bool) *telegramHeld {
 	return hello
 }
 
-// telegramWait returns one signal or fails the case at the test deadline.
+// Fails the case at the test deadline rather than waiting past it.
 func telegramWait[T any](t *testing.T, ctx context.Context, ch <-chan T, what string) T {
 	select {
 	case value := <-ch:
@@ -237,7 +234,6 @@ func telegramWait[T any](t *testing.T, ctx context.Context, ch <-chan T, what st
 	}
 }
 
-// finish releases the held send and joins the pass.
 func (hello *telegramHeld) finish() error {
 	hello.api.releaseSends(hello.hold)
 	return telegramWait(hello.t, hello.ctx, hello.done, "the notification pass")
@@ -266,9 +262,7 @@ func telegramSettingsDuringSend(t *testing.T) {
 	}
 }
 
-// A reply handles its message only after that send and its record are done, so it
-// answers the original Task instead of becoming a briefing. A slow schedule can
-// let the reply start late, but not make it fail.
+// A slow schedule may start the reply late, but must not make a correctly ordered handler fail.
 func telegramReplyWaitsForRecord(t *testing.T) {
 	hello := telegramHoldCandidate(t, false)
 	accepted, started := make(chan struct{}), make(chan struct{})
@@ -279,8 +273,7 @@ func telegramReplyWaitsForRecord(t *testing.T) {
 		close(accepted)
 	}()
 	telegramWait(t, hello.ctx, started, "the reply handler")
-	// This Goal permits a short negative window: slow scheduling may miss an
-	// early handler, but can never fail a correctly ordered handler.
+	// Slow scheduling may miss an early handler, but must not fail a correctly ordered one.
 	timer := time.NewTimer(20 * time.Millisecond)
 	defer timer.Stop()
 	select {
@@ -304,8 +297,7 @@ func telegramReplyWaitsForRecord(t *testing.T) {
 	}
 }
 
-// An unbind while a send is in flight cancels that send, so neither it nor the
-// remaining candidate is recorded, and the cancellation is not an API failure.
+// An in-flight unbind cancels the send; the cancellation is not an API failure.
 func telegramUnbindCancelsSend(t *testing.T) {
 	hello := telegramHoldCandidate(t, true)
 	unbound := make(chan error, 1)
@@ -328,8 +320,7 @@ func telegramUnbindCancelsSend(t *testing.T) {
 	}
 }
 
-// Token rejection stops the next candidate even without a session change, and
-// a late polling or send error cannot replace the token-rejection problem.
+// A late polling or send error must not replace the token-rejection problem.
 func telegramRejectedDuringSend(t *testing.T) {
 	hello := telegramHoldCandidate(t, true)
 	hello.b.mu.Lock()
@@ -486,8 +477,7 @@ func (api *telegramFixture) releaseSends(hold *telegramHold) {
 	api.mu.Unlock()
 }
 
-// holdSend reports whether the send may proceed: the first one signals entry and
-// waits for the release or the end of its request, and one that ends is dropped.
+// The first send waits for release or the end of its request; one that ends is dropped.
 func (api *telegramFixture) holdSend(ctx context.Context) bool {
 	api.mu.Lock()
 	hold := api.hold

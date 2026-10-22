@@ -141,8 +141,7 @@ func runControlCommand(ctx context.Context, a arguments, project string, out io.
 	return resultCode(err), err
 }
 
-// Execution commands share the source, generation, launch and wake boundary
-// with POST /execution. The response acknowledges intent, not job completion.
+// Shares source, generation, launch, and wake with POST /execution; the response acknowledges intent, not completion (§10.1).
 func executionCommand(ctx context.Context, s *store.Store, project, scope, action, target string, out io.Writer) (int, error) {
 	control, err := s.ExecutionControl(ctx)
 	if err != nil {
