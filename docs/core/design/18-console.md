@@ -8,7 +8,7 @@
 - 실행 전이·선행 범위는 §4, 저장은 §5, 계정·provider는 §8, 설정 파일은 §11, 프로세스 시작·교체는 §15가 정한다. 알림 내용·숨김·Telegram은 §19, 설계 대화·첨부·등록은 §20을 따른다. 콘솔 검사 원칙은 §14에 있다.
 - 화면은 번들 HTML·CSS·vanilla JavaScript로 구성한다. 표 골격·경계·정렬·폭 기억은 `table.js`가 소유하고, 행·그룹은 화면 코드가 소유한다. 정렬은 데이터로 하는 표와 그려진 행으로 하는 표를 §18.4로 가른다. ELK도 로컬 자산으로 제공한다. 화면을 그리기 위해 CDN에 접속하지 않는다.
 
-구현의 경계는 [HTTP 라우터](../../../cmd/theora/console_api.go), [화면 제어](../../../cmd/theora/console/console.js), [표현 함수](../../../cmd/theora/console/views.js)에 있다.
+구현의 경계는 [HTTP 라우터](../../../cmd/theora/console_api.go), [화면 제어](../../../cmd/theora/console/console.js.d/), [표현 함수](../../../cmd/theora/console/views.js.d/), [설계 대화](../../../cmd/theora/console/design.js.d/), [스타일](../../../cmd/theora/console/console.css.d/)에 있다. 묶음 디렉터리의 조각은 이름순으로 이어 붙여 한 원문으로 보낸다(§18.2).
 
 ### 18.2 서버와 요청 경계
 
@@ -21,7 +21,7 @@
 - 나머지 쓰기는 JSON 객체다. 기본 64 KiB, `/design/send`와 `/design/queue/edit`·`/inbox/dismiss`는 16 MiB까지 받는다. 미지 필드·후행 JSON을 거부한다. 실행 명령은 중복 필드와 null도 거부한다.
 - `Sec-Fetch-Site`가 있으면 빈 값·`same-origin`·`none`만 허용하는 경로가 있다. GET은 `/api/assistant/avatar`, `/api/design/*`, `/api/mcp`, `/api/settings`, `/api/settings/models`, `/api/settings/budget`, `/api/settings/cache`, `/api/project/inspect`다. 대화 상세·stream·첨부도 모두 보호한다. POST는 `/execution`, `/mcp/add`, `/mcp/delete`, `/task/approve_run`, `/compare/add`, `/run/goal`, `/retro/run`, `/settings/*`, `/design/*`다. 모든 POST에 이 검사가 있다고 간주하지 않는다.
 
-`/static/`은 `console.css`, `console.js`, `views.js`, `design.js`, `graph.js`, `table.js`, `execution.js`, `elk.bundled.js`, `elk-license.txt`만 제공한다. CSS·JavaScript·라이선스는 각각의 MIME으로 보내며 그 밖의 이름은 404다. `/visual`은 별도 HTML과 CSP를 갖는다(18.6).
+`/static/<이름>`은 이름에 `/`가 없고 확장자가 `.js`·`.css`·`.txt`일 때만 보낸다. 이름 목록은 없다. `console/<이름>.d/`가 있으면 그 안의 파일을 이름순으로 구분자 없이 이어 붙여 보내고, 없으면 `console/<이름>` 파일을 보낸다. 둘 다 없거나 확장자·이름 조건을 어기면 404다. MIME은 확장자로 정한다(`.css`는 `text/css`, `.txt`는 `text/plain`, `.js`는 `text/javascript`, 모두 `charset=utf-8`). `console.js`·`views.js`·`design.js`·`console.css`는 묶음이고, 그 밖 `.js`·`.css`·`.txt` 파일은 그대로 보낸다. `/visual`은 별도 HTML과 CSP를 갖는다(18.6).
 
 요청 검증은 [ui.go](../../../cmd/theora/ui.go), [쓰기 디스패치](../../../cmd/theora/console_write.go), [출처별 상세·쓰기 경계](../../../cmd/theora/console_project_detail.go)에 모여 있다.
 
@@ -51,7 +51,7 @@
 
 브라우저는 현재 출처 `/events`와 보이는 외부 출처만 모은 `/events?project=<id,...>`를 구독한다. 보드·프로젝트·완료의 조회 범위와 열린 상세에 따라 외부 구독을 바꾼다. 숨긴 탭도 현재 출처 연결은 유지하고 rows를 snapshot에 합치되 그리기·패널 읽기·log 처리는 쉰다. 외부 출처 구독은 숨기면 닫고 복귀하면 다시 연다. 복귀할 때 현재 snapshot으로 한 번 다시 그리고 보이는 패널을 base 읽기로 한 번 읽어 건너뛴 tables 무효화와 로그 cursor 뒤의 변경을 채운다. 보드용 `/api/snapshot`·`/api/project-board` 주기 GET, SSE 단절 중 60초 fallback, 실행 종료 1초 polling, 설계 로그 2초 polling은 하지 않는다. 최초 상세 읽기·원본 조회·패널 무효화에 따른 GET은 별개다.
 
-갱신은 주소·요청 serial로 늦은 응답을 버린다. 패널 요청도 주소와 출처별로 합치며 읽는 중 온 표 변경을 잃지 않는다. UI 프로세스는 embed된 console 파일에서 SHA-256 hex hash 두 개를 한 번 계산한다. `ui_style`은 console.css 내용, `ui_page`는 console.css를 뺀 모든 파일의 이름과 내용을 경로 순서로 이은 값의 hash다. 브라우저는 처음 본 hash를 기억하고 `ui_revision`은 메뉴 툴팁에만 쓴다. page hash가 바뀌면 숨긴 탭에서도 즉시 한 번 다시 연다. page는 같고 style만 바뀌면 `/static/console.css?v=<ui_style>` link를 기존 link 뒤에 넣고 load 뒤 옛 link를 지워 스타일 없는 틈 없이 교체한다. 같은 파일의 바이너리 변경·UI 재시작은 페이지를 다시 열지 않는다. 숨긴 채 시작한 페이지도 첫 base는 그려 두어 복귀 순간 skeleton을 피한다. `ui` 안내는 새 base를 받으면 닫는다.
+갱신은 주소·요청 serial로 늦은 응답을 버린다. 패널 요청도 주소와 출처별로 합치며 읽는 중 온 표 변경을 잃지 않는다. UI 프로세스는 embed된 console 나무에서 SHA-256 hex hash 두 개를 한 번 계산한다. `ui_style`은 `console/console.css.d/` 아래 파일 경로와, 그 디렉터리를 이름순으로 이어 붙여 `/static/console.css`로 보내는 내용의 hash다. `ui_page`는 그 디렉터리 밖 `console/` 파일의 경로와 내용을 경로 순서로 이은 값의 hash다. 스타일 조각만 바뀌면 `ui_style`만, 그 밖 조각만 바뀌면 `ui_page`만 바뀐다. 브라우저는 처음 본 hash를 기억하고 `ui_revision`은 메뉴 툴팁에만 쓴다. page hash가 바뀌면 숨긴 탭에서도 즉시 한 번 다시 연다. page는 같고 style만 바뀌면 `/static/console.css?v=<ui_style>` link를 기존 link 뒤에 넣고 load 뒤 옛 link를 지워 스타일 없는 틈 없이 교체한다. 같은 파일의 바이너리 변경·UI 재시작은 페이지를 다시 열지 않는다. 숨긴 채 시작한 페이지도 첫 base는 그려 두어 복귀 순간 skeleton을 피한다. `ui` 안내는 새 base를 받으면 닫는다.
 
 구현: [출처 해석](../../../cmd/theora/console_projects.go), [서버 화면 feed](../../../cmd/theora/screen_rows.go), [SSE](../../../cmd/theora/console_events.go).
 
@@ -280,7 +280,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/compare`, `/compare/report/<id>` | 비교 목록·보고서 shell. |
 | `/settings`, `/settings/accounts`, `/settings/roles`, `/settings/execution`, `/settings/budget`, `/settings/mcp`, `/settings/chat`, `/settings/notify`, `/settings/theme` | 설정 shell. `/settings/execution`은 병렬 수·프롬프트 캐시·코드 예산 카드다. 옛 `/settings/budget`은 모르는 탭 키처럼 계정 화면을 연다. 대화 프로필과 새 대화 기본 범위는 `/settings/chat`에서 편집한다. |
 | `/design`, `/design/<chat>` | 한 대화 화면. `/assistant`는 404다. 대화와 승인 계약은 §20·§12. |
-| `/visual`, `/static/<name>` | 격리 그림 shell과 허용 자산(18.2·18.6). |
+| `/visual`, `/static/<name>` | 격리 그림 shell과 정적 자산(18.2·18.6). |
 | `/events[?project=<id,...>]` | 18.3의 출처별 SSE. 모르는·읽을 수 없는 출처와 다른 query는 400. |
 | `/api/snapshot` | 시작 프로젝트의 `project,engine,control,execution,counts,providers,goals,tasks,graph_tasks,inbox,judge`. 브라우저 보드 갱신용 재조회 경로로 쓰지 않는다. |
 | `/api/projects` | `projects,execution,partial,registry_error`. 출처마다 id·name·path·branch·current·error·counts·busy. `name`은 목록의 이름(시작 프로젝트는 그 경로의 마지막 이름), `branch`는 그 프로젝트 설정의 `project.branch`이며 목록은 브랜치를 저장하지 않는다(§10.2). 설정을 읽지 못하면 빈 값으로 보인다(등록은 그런 프로젝트를 거부한다). `busy`는 `projectBusy`와 같은 이유다(§10.2의 사용 중 파일 신호). |

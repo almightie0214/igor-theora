@@ -4,15 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/store"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func caseConsoleLogSummaries(t *testing.T) {
@@ -222,6 +226,72 @@ func caseConsoleRoutesAndHeaders(t *testing.T) {
 			t.Fatal(out)
 		}
 	}
+	caseConsoleBundleRoutes(t, handler)
+}
+
+func caseConsoleBundleRoutes(t *testing.T, handler http.Handler) {
+	for _, name := range []string{"console.js", "console.css"} {
+		req := httptest.NewRequest("GET", "http://localhost:1234/static/"+name, nil)
+		out := httptest.NewRecorder()
+		handler.ServeHTTP(out, req)
+		want := joinedBundle(t, consoleFiles, "console/"+name+".d")
+		if out.Code != 200 || out.Header().Get("Content-Type") != consoleAssetType(name) || out.Body.String() != string(want) {
+			t.Fatalf("%s: %d %q body %d want %d", name, out.Code, out.Header().Get("Content-Type"), out.Body.Len(), len(want))
+		}
+	}
+	for _, path := range []string{"/static/nope.js", "/static/console.js.d/00-console.js", "/static/x.exe"} {
+		req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
+		out := httptest.NewRecorder()
+		handler.ServeHTTP(out, req)
+		if out.Code != 404 {
+			t.Fatalf("%s: %d", path, out.Code)
+		}
+	}
+	caseConsoleBundleFragment(t)
+}
+
+func caseConsoleBundleFragment(t *testing.T) {
+	const added = "ADDED"
+	fake := fstest.MapFS{
+		"console/console.js.d/00-early.js": {Data: []byte("EARLY")},
+		"console/console.js.d/20-late.js":  {Data: []byte("LATE")},
+		"console/console.js.d/10-added.js": {Data: []byte(added)},
+	}
+	req := httptest.NewRequest("GET", "http://localhost:1234/static/console.js", nil)
+	out := httptest.NewRecorder()
+	http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !consoleStaticKnown(fake, r.URL.Path) {
+			http.NotFound(w, r)
+			return
+		}
+		consoleServeStatic(w, r, fake)
+	}).ServeHTTP(out, req)
+	if out.Code != 200 || out.Header().Get("Content-Type") != "text/javascript; charset=utf-8" || out.Body.String() != "EARLY"+added+"LATE" {
+		t.Fatalf("%d %q %s", out.Code, out.Body.String(), out.Header().Get("Content-Type"))
+	}
+}
+
+func joinedBundle(t *testing.T, fsys fs.FS, dir string) []byte {
+	entries, err := fs.ReadDir(fsys, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+	var buf []byte
+	for _, name := range names {
+		data, err := fs.ReadFile(fsys, dir+"/"+name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		buf = append(buf, data...)
+	}
+	return buf
 }
 
 func caseConsoleSnapshotHidesClosedAndDone(t *testing.T) {

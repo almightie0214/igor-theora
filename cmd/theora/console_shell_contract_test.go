@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 func caseConsoleAssetsOffline(t *testing.T) {
@@ -14,17 +15,30 @@ func caseConsoleAssetsOffline(t *testing.T) {
 	if len(entries) == 0 {
 		t.Fatal("no console assets")
 	}
+	checked := 0
 	for _, entry := range entries {
-
-		if entry.IsDir() || entry.Name() == "elk.bundled.js" || entry.Name() == "elk-license.txt" {
+		name := entry.Name()
+		if entry.IsDir() {
+			trimmed, ok := strings.CutSuffix(name, ".d")
+			if !ok {
+				continue
+			}
+			name = trimmed
+		}
+		if name == "elk.bundled.js" || name == "elk-license.txt" {
 			continue
 		}
-		text, err := readConsoleAsset(entry.Name())
+		text, err := readConsoleAsset(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		assertConsoleAssetOffline(t, entry.Name(), text)
+		assertConsoleAssetOffline(t, name, text)
+		checked++
 	}
+	if checked == 0 {
+		t.Fatal("no console assets")
+	}
+	caseConsoleBundleHashes(t)
 }
 
 func assertConsoleAssetOffline(t *testing.T, name, text string) {
@@ -67,9 +81,42 @@ func mustConsoleAsset(t *testing.T, name string) string {
 }
 
 func readConsoleAsset(name string) (string, error) {
-	data, err := consoleFiles.ReadFile("console/" + name)
+	data, err := consoleAssetBytes(consoleFiles, name)
 	if err != nil {
 		return "", err
 	}
 	return string(data), nil
+}
+
+func caseConsoleBundleHashes(t *testing.T) {
+	base := fstest.MapFS{
+		"console/console.js.d/00-console.js":   {Data: []byte("js")},
+		"console/console.css.d/00-console.css": {Data: []byte("css")},
+		"console/index.html":                   {Data: []byte("html")},
+	}
+	page, style, err := consoleAssetHashes(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	styled := cloneAssetFS(base)
+	styled["console/console.css.d/00-console.css"] = &fstest.MapFile{Data: []byte("CSS")}
+	pageStyled, styleStyled, err := consoleAssetHashes(styled)
+	if err != nil || pageStyled != page || styleStyled == style {
+		t.Fatalf("style fragment: page %s -> %s, style %s -> %s, err %v", page, pageStyled, style, styleStyled, err)
+	}
+	scripted := cloneAssetFS(base)
+	scripted["console/console.js.d/00-console.js"] = &fstest.MapFile{Data: []byte("JS")}
+	pageScript, styleScript, err := consoleAssetHashes(scripted)
+	if err != nil || pageScript == page || styleScript != style {
+		t.Fatalf("js fragment: page %s -> %s, style %s -> %s, err %v", page, pageScript, style, styleScript, err)
+	}
+}
+
+func cloneAssetFS(src fstest.MapFS) fstest.MapFS {
+	out := fstest.MapFS{}
+	for name, file := range src {
+		copied := *file
+		out[name] = &copied
+	}
+	return out
 }

@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/url"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -18,7 +20,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-//go:embed console/*
+//go:embed console
 var consoleFiles embed.FS
 
 func taskAddress(path string) bool {
@@ -54,8 +56,11 @@ func uiKnownPath(path string) bool {
 	if consolePage(path) || consoleWritePath(path) {
 		return true
 	}
+	if strings.HasPrefix(path, "/static/") {
+		return consoleStaticKnown(consoleFiles, path)
+	}
 	switch path {
-	case "/api/assistant/avatar", "/api/mcp", "/visual", "/api/projects", "/api/project-board", "/api/project-done", "/api/project/inspect", "/api/compare", "/api/compare/candidates", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/theme.js", "/static/views.js", "/static/graph.js", "/static/elk.bundled.js", "/static/elk-license.txt", "/static/table.js", "/static/execution.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/api/settings/cache", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
+	case "/api/assistant/avatar", "/api/mcp", "/visual", "/api/projects", "/api/project-board", "/api/project-done", "/api/project/inspect", "/api/compare", "/api/compare/candidates", "/api/design", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/api/settings/cache", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
 		return true
 	}
 	return consoleResourcePath(path)
@@ -95,25 +100,15 @@ func consolePage(path string) bool {
 
 func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project string) bool {
 	path := r.URL.Path
-	if path == "/visual" || consolePage(path) || consoleUsagePage(r) || strings.HasPrefix(path, "/static/") {
+	if strings.HasPrefix(path, "/static/") {
+		consoleServeStatic(w, r, consoleFiles)
+		return true
+	}
+	if path == "/visual" || consolePage(path) || consoleUsagePage(r) {
 		name, media := "index.html", "text/html; charset=utf-8"
 		if path == "/visual" {
 			name = "visual.html"
 			w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:")
-		}
-		if strings.HasPrefix(path, "/static/") {
-			name = strings.TrimPrefix(path, "/static/")
-			switch name {
-			case "console.css":
-				media = "text/css; charset=utf-8"
-			case "elk-license.txt":
-				media = "text/plain; charset=utf-8"
-			case "theme.js", "console.js", "views.js", "design.js", "graph.js", "elk.bundled.js", "table.js", "execution.js":
-				media = "text/javascript; charset=utf-8"
-			default:
-				http.NotFound(w, r)
-				return true
-			}
 		}
 		consoleAsset(w, r, project, name, media)
 		return true
@@ -143,13 +138,98 @@ func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project
 }
 
 func consoleAsset(w http.ResponseWriter, r *http.Request, project, name, media string) {
-	data, err := consoleFiles.ReadFile("console/" + name)
+	data, err := consoleAssetBytes(consoleFiles, name)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", media)
 	_, _ = w.Write(data)
+}
+
+// consoleAssetBytes is the one reader for a console asset. A bundle directory
+// console/<name>.d is joined in name order with no separator; otherwise the
+// asset is the file console/<name>.
+func consoleAssetBytes(fsys fs.FS, name string) ([]byte, error) {
+	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\") {
+		return nil, fs.ErrNotExist
+	}
+	dir := "console/" + name + ".d"
+	entries, err := fs.ReadDir(fsys, dir)
+	if err == nil {
+		return consoleJoinFiles(fsys, dir, entries)
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	return fs.ReadFile(fsys, "console/"+name)
+}
+
+func consoleJoinFiles(fsys fs.FS, dir string, entries []fs.DirEntry) ([]byte, error) {
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+	var out []byte
+	for _, name := range names {
+		data, err := fs.ReadFile(fsys, dir+"/"+name)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, data...)
+	}
+	return out, nil
+}
+
+func consoleAssetType(name string) string {
+	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\") {
+		return ""
+	}
+	switch path.Ext(name) {
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".txt":
+		return "text/plain; charset=utf-8"
+	case ".js":
+		return "text/javascript; charset=utf-8"
+	default:
+		return ""
+	}
+}
+
+func consoleStaticKnown(fsys fs.FS, requestPath string) bool {
+	name, ok := strings.CutPrefix(requestPath, "/static/")
+	if !ok || consoleAssetType(name) == "" {
+		return false
+	}
+	return consoleAssetPresent(fsys, name)
+}
+
+func consoleAssetPresent(fsys fs.FS, name string) bool {
+	if _, err := fs.Stat(fsys, "console/"+name+".d"); err == nil {
+		return true
+	}
+	_, err := fs.Stat(fsys, "console/"+name)
+	return err == nil
+}
+
+func consoleServeStatic(w http.ResponseWriter, r *http.Request, fsys fs.FS) bool {
+	name, ok := strings.CutPrefix(r.URL.Path, "/static/")
+	if !ok {
+		return false
+	}
+	data, err := consoleAssetBytes(fsys, name)
+	media := consoleAssetType(name)
+	if media == "" || err != nil {
+		http.NotFound(w, r)
+		return true
+	}
+	w.Header().Set("Content-Type", media)
+	_, _ = w.Write(data)
+	return true
 }
 
 func consoleReadSite(r *http.Request) bool {

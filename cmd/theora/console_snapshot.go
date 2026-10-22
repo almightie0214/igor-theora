@@ -18,26 +18,38 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-var consolePageHash, consoleStyleHash, consoleHashError = func() (string, string, error) {
-	var page []byte
-	var style string
-	err := fs.WalkDir(consoleFiles, "console", func(path string, entry fs.DirEntry, err error) error {
+var consolePageHash, consoleStyleHash, consoleHashError = consoleAssetHashes(consoleFiles)
+
+// consoleAssetHashes reads the style bundle through consoleAssetBytes and
+// hashes every other console file by path and content. A style fragment
+// therefore changes only ui_style, and any other fragment only ui_page.
+func consoleAssetHashes(fsys fs.FS) (string, string, error) {
+	styleBytes, err := consoleAssetBytes(fsys, "console.css")
+	if err != nil {
+		return "", "", err
+	}
+	var page, style []byte
+	err = fs.WalkDir(fsys, "console", func(filePath string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
-		data, err := consoleFiles.ReadFile(path)
+		if strings.HasPrefix(filePath, "console/console.css.d/") {
+			style = append(style, filePath...)
+			return nil
+		}
+		data, err := fs.ReadFile(fsys, filePath)
 		if err != nil {
 			return err
 		}
-		if path == "console/console.css" {
-			style = fmt.Sprintf("%x", sha256.Sum256(data))
-		} else {
-			page = append(append(page, path...), data...)
-		}
+		page = append(append(page, filePath...), data...)
 		return nil
 	})
-	return fmt.Sprintf("%x", sha256.Sum256(page)), style, err
-}()
+	if err != nil {
+		return "", "", err
+	}
+	style = append(style, styleBytes...)
+	return fmt.Sprintf("%x", sha256.Sum256(page)), fmt.Sprintf("%x", sha256.Sum256(style)), nil
+}
 
 type consoleRow map[string]any
 
