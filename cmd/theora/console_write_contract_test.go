@@ -552,7 +552,7 @@ func mustJSON(t *testing.T, value any) []byte {
 // inspect reports that function's validation and creates nothing.
 func caseConsoleProjectManage(t *testing.T) {
 	t.Run("calls", caseConsoleProjectManageCalls)
-	t.Run("refusals", caseConsoleProjectManageRefusals)
+	t.Run("refusals", caseConsoleProjectRejects)
 	t.Run("inspect", caseConsoleProjectInspect)
 }
 
@@ -599,7 +599,7 @@ func caseConsoleProjectManageCalls(t *testing.T) {
 	}
 }
 
-func caseConsoleProjectManageRefusals(t *testing.T) {
+func caseConsoleProjectRejects(t *testing.T) {
 	projectHome(t)
 	_, _, c, h := writeConsole(t)
 	c.projectAdd = func(context.Context, arguments, string, io.Writer) (int, error) {
