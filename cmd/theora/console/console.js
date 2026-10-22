@@ -1582,7 +1582,7 @@ function paintModelPanel() {
  if(!edit)return;
  // The panel keeps what a person is on: a repaint must not take the caret out of a half-typed number (§5.7).
  const focus=edit.root.contains?.(document.activeElement)?document.activeElement:null;
- const mark=!focus?'':focus.dataset.window?'[data-window]':focus.dataset.level?`[data-level="${CSS.escape(focus.dataset.level)}"]`:focus.dataset.action?`[data-action="${CSS.escape(focus.dataset.action)}"]`:'';
+ const mark=!focus?'':focus.dataset.window?'[data-window]':focus.dataset.level?`[data-level="${CSS.escape(focus.dataset.level)}"]`:focus.dataset.action?`[data-action="${CSS.escape(focus.dataset.action)}"]${focus.dataset.part?`[data-part="${CSS.escape(focus.dataset.part)}"]`:''}`:'';
  const number=focus?.tagName?.toLowerCase()==='input' && focus.type==='number';
  const caret=number?[focus.selectionStart,focus.selectionEnd]:null;
  edit.root.innerHTML=V.modelEditPanel({...edit,...modelParts(edit.key),...modelValues(edit.key)});
@@ -1617,22 +1617,24 @@ function openModelPanel(button) {
  root.showPopover();
  root.querySelector('[data-window],[data-effort]')?.focus({preventScroll:true});
 }
-// 측정 fills the panel's missing parts like a person's own typing, so the normal draft and autosave follow.
-async function measureModel() {
+// 창 측정·강도 측정 fill one missing part like a person's own typing, so the normal draft and autosave follow.
+async function measureModel(part) {
  const edit=state.editPanel;
  if(!edit || edit.busy)return;
- edit.busy=true;edit.errors=[];paintModelPanel();
- const parts=modelParts(edit.key), controller=new AbortController();
+ const parts=modelParts(edit.key), measureWindow=part==='window'&&parts.windowPart, measureEfforts=part==='efforts'&&parts.effortPart;
+ if(!measureWindow && !measureEfforts)return;
+ edit.busy=part;edit.errors=[];paintModelPanel();
+ const controller=new AbortController();
  edit.request=controller;
  try {
-  const result=await post('/settings/models/measure',{provider:parts.provider,model:parts.model,window:parts.windowPart,efforts:parts.effortPart},false,controller.signal);
+  const result=await post('/settings/models/measure',{provider:parts.provider,model:parts.model,window:measureWindow,efforts:measureEfforts},false,controller.signal);
   if(state.editPanel!==edit)return;
   if(result.status!==200)throw new Error(result.error||result.message||String(result.status));
   let filled=false;
   // The server reports a failed part as a zero window or an empty list beside its own error, so only a
   // part without an error becomes an edit; a failed one stays a person's to type.
-  if(parts.windowPart && !result.window_error && typeof result.context_tokens==='number' && result.context_tokens>0){state.windowEdits.set(edit.key,result.context_tokens);filled=true;}
-  if(parts.effortPart && !result.efforts_error && Array.isArray(result.reasoning_efforts)){state.effortEdits.set(edit.key,[...result.reasoning_efforts]);filled=true;}
+  if(measureWindow && !result.window_error && typeof result.context_tokens==='number' && result.context_tokens>0){state.windowEdits.set(edit.key,result.context_tokens);filled=true;}
+  if(measureEfforts && !result.efforts_error && Array.isArray(result.reasoning_efforts)){state.effortEdits.set(edit.key,[...result.reasoning_efforts]);filled=true;}
   edit.errors=[result.window_error,result.efforts_error].filter(Boolean);
   if(filled)autosave('models');
  } catch(error) {
@@ -2947,7 +2949,7 @@ async function writeAction(button) {
  if(action.startsWith('assistant-')){await assistantSettingsAction(action,button);return;}
  if(action.startsWith('mcp-')){await mcpAction(action,button);return;}
  if(action==='settings-retry'){autosave(button.dataset.kind);clearTimeout(state.saveTimer);state.saveTimer=null;await flushSettings();return;}
- if(action==='models-measure'){await measureModel();return;}
+ if(action==='models-measure'){await measureModel(button.dataset.part);return;}
  if(action==='models-clear'){clearModelParts();return;}
  if(action==='key-cancel'){$(button.dataset.input).value='';return;}
  if(['provider-disconnect','judge-delete'].includes(action)&&!await askSetting(button))return;

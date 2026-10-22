@@ -805,7 +805,9 @@ export function modelEditPanel(edit) {
  const disabled=edit.busy?' disabled':'', window=edit.windowPart?`<label class="model-edit-field">창<input type="number" min="0" step="1" data-window="${esc(edit.key)}" aria-label="${esc(edit.model)} 컨텍스트 창 (토큰)" value="${edit.windowValue>0?edit.windowValue:''}" placeholder="${edit.placeholder>0?edit.placeholder:''}"${disabled}></label>`:'';
  const efforts=edit.effortPart?`<fieldset class="model-efforts"><legend>지원 강도</legend>${effortOrder.map(level=>`<label><input type="checkbox" data-effort="${esc(edit.key)}" data-level="${level}" ${edit.effortList.includes(level)?'checked':''}${disabled}><span>${level}</span></label>`).join('')}</fieldset>`:'';
  const errors=edit.errors.map(text=>`<p class="model-error">${esc('측정 실패 ('+text+')')}</p>`).join('');
- return `<p class="model-edit-title"><strong>${esc(edit.model)}</strong> <small>${esc(edit.provider)}</small></p>${window}${efforts}${errors}<div class="row"><button type="button" class="small-label" data-action="models-measure"${disabled}${edit.busy?' aria-busy="true"':''}>${edit.busy?'측정 중…':'측정'}</button><button type="button" class="small-label" data-action="models-clear"${disabled}>지우기</button></div>`;
+ // Each part has its own 측정, so a known window is not measured again with the strengths.
+ const measure=(part,label)=>`<button type="button" class="small-label" data-action="models-measure" data-part="${part}"${disabled}${edit.busy===part?' aria-busy="true"':''}>${edit.busy===part?'측정 중…':label}</button>`;
+ return `<p class="model-edit-title"><strong>${esc(edit.model)}</strong> <small>${esc(edit.provider)}</small></p>${window}${efforts}${errors}<div class="row">${edit.windowPart?measure('window','창 측정'):''}${edit.effortPart?measure('efforts','강도 측정'):''}<button type="button" class="small-label" data-action="models-clear"${disabled}>지우기</button></div>`;
 }
 export const effortOrder=['none','low','medium','high','xhigh','max'];
 export const modelLevels=c=>effortOrder.filter(e=>c.reasoning_efforts?.includes(e));
