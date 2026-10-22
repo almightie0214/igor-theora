@@ -41,7 +41,7 @@ wake 포트 점유는 같은 바이너리 재시도나 Maestro가 풀 수 없으
 
 ### 15.3 사건과 wake
 
-엔진은 시작 때 한 번 tick한 뒤 버퍼 1의 `wake chan struct{}` 또는 context 취소만 기다린다. 중복 wake는 한 비트로 합친다. stage·Maestro·빌드 등 작업은 결과를 done 채널에 넣은 직후, 엔진 store Actions는 성공한 커밋 뒤 깨운다. 주기 tick·안전망 polling은 두지 않는다. 직접 고친 git·설정은 수동 다시 확인으로 읽는다 (`core/engine/wake.go`, `scheduler.go`).
+엔진은 시작 때 한 번 tick한 뒤 버퍼 1의 `wake chan struct{}` 또는 context 취소만 기다린다. 중복 wake는 한 비트로 합친다. stage·Maestro·빌드 등 작업은 결과를 done 채널에 넣은 직후, 엔진 store Actions는 성공한 커밋 뒤 깨운다. 점유 attempt가 implement run을 열 때도 추적 상태를 공개한 뒤 깨워 우선 후보의 자리 양보를 다시 판단한다. 이 사건은 첫 진입과 fix·충돌 등 모든 구현 재진입에 적용하여, 멈출 수 없는 단계 때문에 기다리던 후보가 attempt 전체 종료까지 밀리지 않게 한다. 주기 tick·안전망 polling은 두지 않는다. 직접 고친 git·설정은 수동 다시 확인으로 읽는다 (`core/engine/wake.go`, `scheduler.go`).
 
 시각이 정해진 일은 스스로 wake를 예약한다. provider backoff 만료, 카드별 실패 5분, Goal 설계 발행 실패 1분, 로컬 main 전진·재빌드 판정 git 오류의 종류별 1분, 최초 교체 대기 뒤 3분 상한, retroPlan의 다음 일정이다. 기한 전 다른 wake가 와도 그 재시도는 하지 않는다. retro 설정이 바뀌면 재계산하고 off면 예약하지 않는다. 예약은 worker가 아닌 Run context에 속해 엔진 종료 때 취소된다. 빌드 명령 실패는 시간 재시도가 아니라 다음 head에서만 다시 시도한다. 모든 merge 잠금 해제는 잠금을 놓은 뒤 wake하여 미룬 설계 발행·curator 시작도 다시 판정하게 한다.
 

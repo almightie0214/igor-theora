@@ -89,7 +89,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - AssistantQuotaTelegram — Telegram 비서 입력의 사용량 부족은 재실행 없이 표시하고 다음 요청은 오류 없이 앞 글을 읽는다. — DESIGN §12.6·§20.3
 - DesignUnansweredContext — 답 없는 오류 입력은 문구와 무관하게 사용자 글·첨부만 모델 문맥에 들어간다. — DESIGN §20.4·§12.6
 
-- TaskAdmission — 완료된 직접 선행·실행 선택·슬롯·touches 조건을 만족한 Task를 우선순위·뒤쪽 사슬 길이·최초 요청·등록 순으로 시작하며 우선 후보의 자리 양보·보류와 비교 쌍의 슬롯 규칙을 함께 지키고 비교·내부 역할을 일반 실행 범위와 섞지 않는다. — DESIGN §4.2·§4.5·§4.9·§4.10
+- TaskAdmission — 완료된 직접 선행·실행 선택·슬롯·touches 조건을 만족한 Task를 우선순위·뒤쪽 사슬 길이·최초 요청·등록 순으로 시작하며 구현 진입 사건에 우선 후보의 자리 양보를 다시 판단하고 보류·비교 쌍의 슬롯 규칙을 함께 지키며 비교·내부 역할을 일반 실행 범위와 섞지 않는다. — DESIGN §4.2·§4.5·§4.9·§4.10
 - TaskAttempt — 구현·capture·선택적 gate·독립 review를 거친 후보만 병합으로 보내며 실패는 정해진 round·attempt 한도와 피드백으로 처리하고, Claude implement 뒤 대기는 고정 snapshot의 Refresh·사용량을 기록하되 다음 implement·merge 전에 취소·합류한다. — DESIGN §4.3·§4.4
 - TaskMerge — 검증한 후보를 통합 head에 non-force push 또는 엔진 ref CAS로 게시하고 게시 확인과 성공 결과 저장 뒤에만 done으로 기록한다. — DESIGN §4.3
 - MergeGate — head 이동 뒤 병합한 최종 tree를 그 head의 gate로 검사하고 무관한 Go 실패만 한 번 재검사하며 계속 실패하면 같은 attempt의 fix round로 돌린다. — DESIGN §4.3·§4.8

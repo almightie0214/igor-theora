@@ -162,6 +162,7 @@ func casePriorityAdmission(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"overlapping gate forbids all stops", testPriorityGate},
+		{"fix implement wakes priority admission", testPriorityImplementWake},
 		{"overlapping implement yields before unrelated work", testPriorityOverlap},
 		{"reduced limit yields only for priority", testPriorityReducedLimit},
 		{"held priority leaves one slot for single comparison arm", testPriorityCompareSlot},
@@ -193,6 +194,62 @@ func testPriorityGate(t *testing.T) {
 	}
 	if len(f.e.active) != 2 || f.provider.count("high/implementer") != 0 {
 		t.Fatal("priority bypassed overlapping gate")
+	}
+}
+
+func testPriorityImplementWake(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	addExecutionGoal(t, f, "high", controlTasks("high"), nil)
+	f.setGate(gateArgs("fail"))
+	gateEntered, finishGate := make(chan struct{}), make(chan struct{})
+	f.deps.Gate = waitingGate{entered: gateEntered, finish: finishGate}
+	f.deps.Limits.MaxParallelTasks = 1
+	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return writeSubmit("t1.txt", "first round\n"), nil
+		}
+		<-ctx.Done()
+		return codex.Response{}, ctx.Err()
+	})
+	high, _ := holdControlTask(f, "high")
+	activateExecution(t, f)
+	selectExecution(t, f, "goal", "start", "g1")
+	ticks := make(chan int64, 64)
+	f.deps.AfterTick = func() {
+		generation := int64(-1)
+		if len(f.e.wake) == 0 {
+			generation = f.e.ctl.generation
+		}
+		ticks <- generation
+	}
+	watchWakeRun(t, f)
+	awaitSignal(t, f.waitCtx, gateEntered)
+	selectExecution(t, f, "goal", "start", "high")
+	setSchedulingPriority(t, f, []string{"high"})
+	control, err := f.db.ExecutionControl(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.e.Wake()
+	// Drain the selection wake while gate is held, so it cannot mask a missing stage-entry event.
+	for awaitSignal(t, f.waitCtx, ticks) != control.Generation {
+	}
+	if f.task("t1").Status != graph.Running || f.provider.count("high/implementer") != 0 {
+		t.Fatal("priority interrupted the gate instead of waiting for implement")
+	}
+	close(finishGate)
+	awaitSignal(t, f.waitCtx, high)
+	if task := f.task("t1"); task.Status != graph.Paused || task.Attempt != 1 {
+		t.Fatal("fix implement did not yield through paused", task)
+	}
+	gates, implements := runsAt(f.runs("t1"), "gate"), runsAt(f.runs("t1"), "implement")
+	if len(gates) != 1 || gates[0].Failure != graph.GateFailed || len(implements) != 2 || implements[1].Round != 2 || implements[1].Status != "interrupted" {
+		t.Fatal("priority did not stop the gate-failure fix round", gates, implements)
+	}
+	state, err := f.db.TaskExecution(f.ctx, ref(f.task("t1")))
+	if err != nil || !state.Selected {
+		t.Fatal("event-driven pause cleared selection", state, err)
 	}
 }
 
