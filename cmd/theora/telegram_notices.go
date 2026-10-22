@@ -69,11 +69,6 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 		}
 		result = append(result, ns...)
 	}
-	retro, err := telegramRetroNotices(ctx, s)
-	if err != nil {
-		return nil, err
-	}
-	result = append(result, retro...)
 	system, err := telegramSystemNotices(ctx, s, project)
 	return append(result, system...), err
 }
@@ -233,13 +228,8 @@ func telegramTaskNotice(t graph.Task, runs []store.Run, escalated string) telegr
 func telegramMaestroNotices(n store.MaestroNotice, task graph.Task) []telegramNotice {
 	result := []telegramNotice{}
 	name := n.Task.GoalID + "/" + n.Task.ID
-	switch n.Action {
-	case "escalate":
-		if !strings.HasPrefix(task.BlockedReason, "needs_input: ") {
-			result = append(result, telegramNotice{task: n.Task, key: fmt.Sprintf("maestro:%s:%d", name, n.RunID), text: "🧭 " + name + "\n" + n.Text})
-		}
-	case "answer":
-		result = append(result, telegramNotice{task: n.Task, key: fmt.Sprintf("decision:%s:%d", name, n.RunID), text: fmt.Sprintf("🧭 Maestro 결정 T-%d | %s", task.Seq, task.Title) + "\n" + telegramClip(n.Text, 1500) + "\n이의가 있으면 UI의 지시(tell)로 알려 주세요"})
+	if n.Action == "escalate" && !strings.HasPrefix(task.BlockedReason, "needs_input: ") {
+		result = append(result, telegramNotice{task: n.Task, key: fmt.Sprintf("maestro:%s:%d", name, n.RunID), text: "🧭 " + name + "\n" + n.Text})
 	}
 	if n.Limit {
 		result = append(result, telegramNotice{task: n.Task, key: fmt.Sprintf("limit:%s:%d", name, n.LimitSeq), text: "🧭 " + name + " Maestro 한도 도달"})

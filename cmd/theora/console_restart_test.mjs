@@ -237,6 +237,89 @@ assert.equal(posts.at(-1).payload.attachments.length,1);
 assert.equal(posts.at(-1).payload.attachments[0].name,'kept.png');
 assert.equal(Buffer.from(posts.at(-1).payload.attachments[0].data,'base64').toString(),'image');
 console.log('PASS narrow panes keep the composer text and its attachment Blob through list/draft open and return, a later compose save, a fresh controller over the same IndexedDB, and the next send');
+// Composing never sends, and a refused send keeps the same draft for the next
+// controller over this IndexedDB (§3.2, DESIGN §20.9).
+{
+ root.replaceChildren();records.clear();errors=[];api=init();await draw(7);
+ const field=text();input('한글 조합');await attach('hangul.png');
+ const before=posts.length,no=()=>{};
+ field.fire('compositionstart');
+ field.onkeydown({key:'Enter',ctrlKey:true,isComposing:false,preventDefault:no});
+ field.onkeydown({key:'Enter',ctrlKey:true,isComposing:true,preventDefault:no});
+ send();await settle();
+ assert.equal(posts.length,before,'a send ran while the input was composing');
+ field.fire('compositionend');await settle();
+ assert.equal(posts.length,before,'finishing the composition sent on its own');
+ // A refused send leaves both the text and the Blob stored for the next load.
+ nextResult=Promise.resolve({status:503,error:'저장소 사용 불가'});send();await settle();nextResult=null;
+ assert.equal(posts.at(-1).payload.text,'한글 조합');
+ assert.equal(text().value,'한글 조합','a refused send dropped the typed text');
+ assert.equal(chips().length,1,'a refused send dropped the attachment');
+ root.replaceChildren();api=init();await draw(7);
+ assert.equal(text().value,'한글 조합','a fresh controller did not restore the refused text');
+ assert.equal(chips().length,1,'a fresh controller did not restore the refused attachment');
+ assert.equal(Buffer.from(await records.get(7).files[0].blob.arrayBuffer()).toString(),'image','the refused attachment changed bytes');
+ assert.match(chips()[0].textContent,/hangul\.png/);
+ // An empty composer is still refused after the failure and posts nothing.
+ chips()[0].querySelector('[data-remove-file]').onclick();await settle();input('   ');
+ const empty=posts.length;send();await settle();
+ assert.equal(posts.length,empty,'an empty composer posted');
+ assert.match(node('design-error').textContent,/메시지나 첨부를 추가하세요/);
+ input('');await settle();
+ console.log('PASS IME composition blocks key and button sends and compositionend does not send by itself; a refused send keeps text and Blob for a fresh controller over the same IndexedDB, and an empty composer is refused');
+}
+// The secondary blocks fold away on a narrow screen, keep what the person opened
+// across a viewport change and an SSE redraw, and never change the composer.
+{
+ root.replaceChildren();records.clear();api=init();await draw(7);
+ const block=key=>root.querySelector(`[data-fold="${key}"]`);
+ const trigger=key=>block(key)?.designFold;
+ const folded=key=>block(key)?.getAttribute('data-folded')!==undefined;
+ assert.equal(block('model')?.id,'design-model-tools','the model tools are not the folded block');
+ assert.equal(trigger('model')?.getAttribute('aria-expanded'),'false');assert.equal(folded('model'),true);
+ const field=text();
+ input('접힌 채 쓰는 글');await attach('folded.png');
+ const posted=posts.length;
+ trigger('model').onclick();
+ assert.equal(folded('model'),false,'opening the model tools did not show them');
+ assert.equal(posts.length,posted,'folding a block posted a request');
+ // A wide screen keeps every block open and holds the same composer.
+ narrow.matches=false;for(const fn of [...narrow.listeners])fn();await settle();
+ assert.equal(folded('model'),false,'a wide screen folded the model tools');
+ assert.equal(trigger('model')??undefined,undefined,'a wide screen kept a fold trigger');
+ assert.equal(text(),field,'a viewport change replaced the composer');assert.equal(field.value,'접힌 채 쓰는 글');
+ assert.equal(chips().length,1,'a viewport change lost the attachment');
+ // Back to narrow: the block this page opened stays open and keeps the input.
+ narrow.matches=true;for(const fn of [...narrow.listeners])fn();await settle();
+ assert.equal(folded('model'),false,'returning to a narrow screen closed a block the person opened');
+ assert.equal(text(),field);assert.equal(field.value,'접힌 채 쓰는 글');assert.equal(chips().length,1);
+ // An SSE redraw of the same chat keeps the fold, the input and the anchor.
+ const thread=node('design-thread');thread.scrollTop=60;thread.fire('scroll');
+ trigger('model').focus();
+ await draw(7);
+ assert.equal(folded('model'),false,'a redraw closed the model fold');
+ assert.equal(root.querySelector('[data-fold="model"]').designFold,document.activeElement,'a redraw moved focus off the open fold');
+ assert.equal(text(),field);assert.equal(field.value,'접힌 채 쓰는 글');assert.equal(chips().length,1);
+ assert.ok(node('design-thread').scrollTop>0,'a redraw lost the reading position');
+ // A send that returns the accepted turn redraws through the queue path; a failed
+ // detail read after it must keep the folds and the open state (§3.2).
+ details.get(7).turns=[{id:71,text:'앞 턴',answer:'답',answered_model:'actual',delivery:'done',usage:{uncached:1,cached:0,output:1},created_at:'2026-10-17T00:00:00Z',answered_at:'2026-10-17T00:00:05Z'}];
+ await draw(7);
+ assert.equal(folded('turn:71'),true,'the turn detail did not start folded');
+ trigger('turn:71').onclick();
+ assert.equal(folded('turn:71'),false,'opening the turn detail did not show it');
+ const queuePosts=posts.length;
+ nextResult=Promise.resolve({status:200,chat:7,turn:99,input:{id:99,text:'보낸 글',delivery:'queued'}});
+ readFault='/api/design/7';input('보낸 글');send();await settle();
+ nextResult=null;readFault='';
+ assert.equal(posts.length,queuePosts+1,'the accepted send did not post once');
+ assert.equal(block('turn:71')?.designFold!==undefined,true,'the queue redraw dropped the turn fold trigger');
+ assert.equal(folded('turn:71'),false,'the queue redraw closed the turn fold the person opened');
+ assert.equal(block('model')?.designFold!==undefined,true,'the queue redraw dropped the model fold trigger');
+ while(chips().length)chips()[0].querySelector('[data-remove-file]').onclick();input('');await settle();
+ narrow.matches=false;for(const fn of [...narrow.listeners])fn();await settle();
+ console.log('PASS narrow folds: model tools, chat usage and turn detail fold closed, opening a fold posts nothing, and a viewport change plus same-chat redraw keep the opened fold and its focus, composer text, attachment Blob and reading anchor');
+}
 localStorage.setItem('theora.design.draft',savedDraftPreference||'');
 globalThis.window=undefined;
 console.log('PASS narrow panes: direct entry opens the body despite a stored draft; the list holds the composer text and selection, selects with the real route, returns focus to its trigger, keeps its place and active chat, keeps itself on a failed read and retries the same id');
