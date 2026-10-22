@@ -96,3 +96,9 @@ func checkBrokenLogs(t *testing.T, text string, count int) {
 		}
 	}
 }
+
+type quotaTransport func(*http.Request) (*http.Response, error)
+
+func (f quotaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}

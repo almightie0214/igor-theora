@@ -115,8 +115,8 @@ func (c *consoleControl) savePortalLogin(session string) error {
 	if err != nil {
 		return portalBrowserError(err)
 	}
-	portal := codex.HivePortal{Cookies: portalCookies(cookies)}
-	if err := portal.FindOrg(c.ctx, c.portalClient, c.portalBase, c.now()); err != nil {
+	portal := codex.Portal{Cookies: portalCookies(cookies)}
+	if err := portal.HiveOrg(c.ctx, c.portalClient, c.portalBase, c.now()); err != nil {
 		if errors.Is(err, codex.ErrPortalLogin) {
 			return errors.New("Hive에 로그인되지 않았습니다")
 		}

@@ -15,13 +15,14 @@ import (
 )
 
 const HivePortalBase = "https://portal-customer-api.thehive.ai"
+const ClaudeConsoleBase = "https://platform.claude.com"
 
 const (
 	portalTimeout = 15 * time.Second
 	portalLimit   = 64 << 10
 )
 
-var ErrPortalLogin = errors.New("hive portal login required")
+var ErrPortalLogin = errors.New("portal login required")
 
 // A zero Expires is a session cookie.
 type PortalCookie struct {
@@ -31,13 +32,13 @@ type PortalCookie struct {
 	Expires time.Time `json:"expires"`
 }
 
-// FindOrg and Balance update Cookies in place.
-type HivePortal struct {
+// Portal requests update Cookies in place so callers can persist rotated sessions.
+type Portal struct {
 	Org     string         `json:"org_id"`
 	Cookies []PortalCookie `json:"cookies"`
 }
 
-func (p *HivePortal) FindOrg(ctx context.Context, client *http.Client, base string, now time.Time) error {
+func (p *Portal) HiveOrg(ctx context.Context, client *http.Client, base string, now time.Time) error {
 	data, err := p.get(ctx, client, base, "/api/organization", now)
 	if err != nil {
 		return err
@@ -76,7 +77,7 @@ func (p *HivePortal) FindOrg(ctx context.Context, client *http.Client, base stri
 }
 
 // Credits uses the same label Coral shows.
-func (p *HivePortal) Balance(ctx context.Context, client *http.Client, base string, now time.Time) (Quota, error) {
+func (p *Portal) HiveBalance(ctx context.Context, client *http.Client, base string, now time.Time) (Quota, error) {
 	data, err := p.get(ctx, client, base, "/api/organization/"+url.PathEscape(p.Org)+"/balance", now)
 	if err != nil {
 		return Quota{}, err
@@ -102,12 +103,36 @@ func (p *HivePortal) Balance(ctx context.Context, client *http.Client, base stri
 	return q, nil
 }
 
-func (p *HivePortal) get(ctx context.Context, client *http.Client, base, path string, now time.Time) ([]byte, error) {
+func (p *Portal) ClaudeBalance(ctx context.Context, client *http.Client, base string, now time.Time) (Quota, error) {
+	data, err := p.get(ctx, client, base, "/api/organizations/"+url.PathEscape(p.Org)+"/prepaid/credits", now)
+	if err != nil {
+		var rejected *ErrProviderRejected
+		if errors.As(err, &rejected) && rejected.Status == http.StatusNotFound {
+			return Quota{}, ErrPortalLogin
+		}
+		return Quota{}, err
+	}
+	var body struct {
+		Amount   *int64 `json:"amount"`
+		Currency string `json:"currency"`
+	}
+	if json.Unmarshal(data, &body) != nil || body.Amount == nil || *body.Amount < 0 || body.Currency != "USD" {
+		return Quota{}, ErrQuotaFormat
+	}
+	amount := *body.Amount
+	q := Quota{Credits: fmt.Sprintf("$%d.%02d", amount/100, amount%100), CreditState: "none"}
+	if amount > 0 {
+		q.CreditState = "usable"
+	}
+	return q, nil
+}
+
+func (p *Portal) get(ctx context.Context, client *http.Client, base, path string, now time.Time) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, portalTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
 	if err != nil {
-		return nil, errors.New("invalid hive portal endpoint")
+		return nil, errors.New("invalid portal endpoint")
 	}
 	req.Header.Set("Accept", "application/json")
 	sent := p.cookieValues()
@@ -119,7 +144,7 @@ func (p *HivePortal) get(ctx context.Context, client *http.Client, base, path st
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, fmt.Errorf("hive portal request: %w", ErrProviderUnavailable)
+		return nil, fmt.Errorf("portal request: %w", ErrProviderUnavailable)
 	}
 	defer resp.Body.Close()
 	received := resp.Cookies()
@@ -129,7 +154,7 @@ func (p *HivePortal) get(ctx context.Context, client *http.Client, base, path st
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, fmt.Errorf("read hive portal response: %w", ErrProviderUnavailable)
+		return nil, fmt.Errorf("read portal response: %w", ErrProviderUnavailable)
 	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return nil, ErrPortalLogin
@@ -164,7 +189,7 @@ func portalSecrets(sent []string, received []*http.Cookie, current []string) []s
 	return values
 }
 
-func (p *HivePortal) cookieHeader(path string, now time.Time) string {
+func (p *Portal) cookieHeader(path string, now time.Time) string {
 	var parts []string
 	for _, c := range p.Cookies {
 		if c.Name == "" || (!c.Expires.IsZero() && !c.Expires.After(now)) || !strings.HasPrefix(path, portalPath(c.Path)) {
@@ -182,7 +207,7 @@ func portalPath(path string) string {
 	return path
 }
 
-func (p *HivePortal) cookieValues() []string {
+func (p *Portal) cookieValues() []string {
 	values := make([]string, 0, len(p.Cookies))
 	for _, c := range p.Cookies {
 		if c.Value != "" {
@@ -193,7 +218,7 @@ func (p *HivePortal) cookieValues() []string {
 }
 
 // Ignores the Domain attribute.
-func (p *HivePortal) adoptCookies(received []*http.Cookie, now time.Time) {
+func (p *Portal) adoptCookies(received []*http.Cookie, now time.Time) {
 	for _, c := range received {
 		if c.Name == "" {
 			continue
@@ -217,7 +242,7 @@ func (p *HivePortal) adoptCookies(received []*http.Cookie, now time.Time) {
 	}
 }
 
-func (p *HivePortal) setCookie(next PortalCookie) {
+func (p *Portal) setCookie(next PortalCookie) {
 	for i := range p.Cookies {
 		if p.Cookies[i].Name == next.Name {
 			p.Cookies[i] = next
@@ -227,7 +252,7 @@ func (p *HivePortal) setCookie(next PortalCookie) {
 	p.Cookies = append(p.Cookies, next)
 }
 
-func (p *HivePortal) removeCookie(name string) {
+func (p *Portal) removeCookie(name string) {
 	for i := range p.Cookies {
 		if p.Cookies[i].Name == name {
 			p.Cookies = append(p.Cookies[:i], p.Cookies[i+1:]...)
