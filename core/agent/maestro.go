@@ -9,7 +9,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// MaestroResult records the successful terminal tool and its arguments.
 type MaestroResult struct {
 	Action      string        `json:"action"`
 	Text        string        `json:"text,omitempty"`

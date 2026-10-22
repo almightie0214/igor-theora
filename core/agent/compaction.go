@@ -15,9 +15,7 @@ const (
 	checkpointWater    = 0.05
 )
 
-// Suffix is everything retained after the packet, in original order. It can
-// include protected older groups, so it need not be a contiguous input slice.
-// Previous is merge material, not part of Removed or Suffix.
+// Protected older groups can make Suffix noncontiguous in the original input.
 type compactionPlan struct {
 	Removed  []int
 	Suffix   []codex.Item
@@ -32,10 +30,7 @@ type causalGroup struct {
 	protected bool
 }
 
-// planCompaction never changes items, including reasoning Raw byte slices.
-// The loop's append order separates responses with tool outputs or user
-// messages. Outputs are assigned by call ID, not adjacency: loop guidance can
-// appear between the outputs of parallel calls.
+// Loop guidance can appear between parallel call outputs, so pair by call ID, not adjacency.
 func planCompaction(items []codex.Item, window int, ratio float64) (compactionPlan, error) {
 	if window <= 0 || ratio <= 0 || len(items) == 0 {
 		return compactionPlan{}, errors.New("compaction needs a packet and positive context window and measure")

@@ -9,8 +9,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// CompactRequests builds and verifies all request payloads in an old-format run.
-// A nil result means the run has no snapshots to convert. Events are not changed.
 func CompactRequests(events []EventRecord) ([]json.RawMessage, error) {
 	old, err := hasRequestSnapshots(events)
 	if err != nil || !old {
@@ -81,8 +79,7 @@ func verifyCompactRequests(events, converted []EventRecord, original []codex.Req
 		if !bytes.Equal(want, got) {
 			return fmt.Errorf("request %d: assembled request differs from original", index+1)
 		}
-		// Typed parsing must not silently discard snapshot content (for example,
-		// multiple message parts or fields unknown to the current request type).
+		// Typed equality can hide discarded fields or extra message parts in the snapshot.
 		if err := verifySnapshotJSON(event.Payload, got); err != nil {
 			return fmt.Errorf("request %d: %w", index+1, err)
 		}
@@ -122,7 +119,6 @@ func verifySnapshotJSON(payload string, assembled []byte) error {
 	return nil
 }
 
-// RequestEvents expands reference payloads for display, retaining snapshot JSON.
 func RequestEvents(events []EventRecord) ([]EventRecord, error) {
 	requests, err := AssembleRequests(events)
 	if err != nil {

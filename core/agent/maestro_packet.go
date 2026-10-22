@@ -6,8 +6,7 @@ import (
 	"unicode/utf8"
 )
 
-// MaestroPacketInput is an immutable snapshot of registered definitions and run
-// evidence. The engine owns queries; the agent only renders the ordered sections.
+// The engine owns queries; packet rendering must not read mutable run state.
 type MaestroPacketInput struct {
 	GoalTitle, GoalSpec, GoalJSON                                        string
 	TaskID, TaskTitle, TaskSpec, Status, BlockedReason                   string
@@ -38,7 +37,6 @@ func BuildMaestroPacket(in MaestroPacketInput) string {
 	return b.String()
 }
 
-// Include the truncation marker in the byte budget and never split a UTF-8 rune.
 func maestroBound(text string, limit int) string {
 	if len(text) <= limit {
 		return text
