@@ -286,21 +286,26 @@ func (s *childSignals) pollAccount(key string, session []byte) {
 	saveQueried(s.ctx, s.store, key, q, err, s.now())
 }
 
-// applyPortal records the session content that the portal rejected, so the
-// periodic round waits for a login to write another file, and lifts that stop
-// once that same content is polled successfully. A rejected round never writes
-// the session file, so this engine's own cookie refresh cannot lift its stop.
+// applyPortal records the session content the request actually sent when the
+// portal rejected it, so the periodic round waits for a login to write another
+// file, and lifts that stop once that same content is polled successfully. A
+// rejected round never writes the session file, so this engine's own cookie
+// refresh cannot lift its stop. The marker comes from the rejection itself: the
+// pre-check read stops being the request's snapshot as soon as a login replaces
+// the file, and a marker on those bytes would re-poll the file just refused.
 func (s *childSignals) applyPortal(key string, session []byte, err *error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if errors.Is(*err, codex.ErrPortalLogin) {
+	var rejected *portalRejected
+	if errors.As(*err, &rejected) {
+		s.mu.Lock()
 		if s.stopped == nil {
 			s.stopped = make(map[string][]byte)
 		}
-		s.stopped[key] = session
-		*err = errors.New(portalLoginError)
+		s.stopped[key] = rejected.session
+		s.mu.Unlock()
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if *err == nil && s.stopped != nil && bytes.Equal(s.stopped[key], session) {
 		delete(s.stopped, key)
 	}
@@ -351,7 +356,7 @@ func (p *fileProvider) quota(ctx context.Context, key string) (codex.Quota, erro
 		p.files[key] = file
 	}
 	p.mu.Unlock()
-	if q, err, session := portalRound(ctx, p.dir, key, p.portalBase, p.now()); session {
+	if q, used, err := portalRound(ctx, p.dir, key, p.portalBase, p.now()); used != nil {
 		if err == nil {
 			p.keepQueried(key, q)
 		}

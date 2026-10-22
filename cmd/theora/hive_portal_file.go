@@ -67,8 +67,10 @@ func readPortalSession(dir, provider, key string) ([]byte, error) {
 
 // portalRound reads one Hive key account's balance with its saved session. base
 // is the caller's own portal endpoint, so a test points its provider at its own
-// server instead of a process-wide variable. The third result reports a saved
-// session, which is what makes the answer this account's query at all.
+// server instead of a process-wide variable. used is the session content the
+// request actually sent, so a caller's stop marker is founded on the same bytes
+// the portal answered rather than on an earlier read that a login may already
+// have replaced. A nil used means no portal session exists.
 //
 // The response's cookies are stored whatever the balance parsing did: the portal
 // rotates and extends the session on every reply, and dropping that on a 500 or
@@ -76,31 +78,43 @@ func readPortalSession(dir, provider, key string) ([]byte, error) {
 // (§2.1). A rejected session is the exception, because that round is stopped
 // until a login writes a new file, and a stop marker must not be cleared by this
 // engine's own write.
-func portalRound(ctx context.Context, dir, key, base string, now time.Time) (codex.Quota, error, bool) {
+func portalRound(ctx context.Context, dir, key, base string, now time.Time) (codex.Quota, []byte, error) {
 	session, ok := portalSessionPath(dir, "hive", key)
 	if !ok {
-		return codex.Quota{}, nil, false
+		return codex.Quota{}, nil, nil
 	}
 	seen, err := os.ReadFile(session)
 	if err != nil {
-		return codex.Quota{}, nil, false
+		return codex.Quota{}, nil, nil
 	}
 	var portal codex.HivePortal
 	if json.Unmarshal(seen, &portal) != nil {
-		return codex.Quota{}, nil, false
+		return codex.Quota{}, nil, nil
 	}
 	if base == "" {
 		base = codex.HivePortalBase
 	}
 	q, err := portal.Balance(ctx, nil, base, now)
 	if errors.Is(err, codex.ErrPortalLogin) {
-		return q, err, true
+		return q, seen, &portalRejected{session: seen}
 	}
 	if writeErr := savePortalCookies(ctx, session, &portal, seen); writeErr != nil {
-		return q, writeErr, true
+		return q, seen, writeErr
 	}
-	return q, err, true
+	return q, seen, err
 }
+
+// portalRejected is a session the portal refused. It carries the session content
+// this request actually sent, so the caller's stop marker names the bytes the
+// portal answered rather than an earlier read a login may already have replaced.
+// It unwraps to codex.ErrPortalLogin for every other reader.
+type portalRejected struct {
+	session []byte
+}
+
+func (e *portalRejected) Error() string { return portalLoginError }
+
+func (e *portalRejected) Unwrap() error { return codex.ErrPortalLogin }
 
 // savePortalCookies stores the cookies a response refreshed, or reports why it
 // could not. Skipping is the case the design allows: a login holds the portal

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -325,6 +326,9 @@ type portalPoll struct {
 	active int
 	peak   int
 	closed int
+	// preQuery runs inside the query, after the round's own pre-check read and
+	// before the request. It is how a test replaces the session file in that window.
+	preQuery func()
 }
 
 func newPortalPoll(t *testing.T) *portalPoll {
@@ -340,7 +344,11 @@ func newPortalPoll(t *testing.T) *portalPoll {
 	query := func(ctx context.Context, key string) (codex.Quota, error) {
 		f.mu.Lock()
 		f.calls = append(f.calls, key)
+		pre := f.preQuery
 		f.mu.Unlock()
+		if pre != nil {
+			pre()
+		}
 		if key == "coral" {
 			return codex.Quota{Credits: "$1.00", CreditState: "usable"}, nil
 		}
@@ -438,6 +446,13 @@ func (f *portalPoll) awaitRound() pollRequests {
 	}
 }
 
+// wantSent returns the queried accounts and the cookies sent so far.
+func (f *portalPoll) wantSent() (calls, sent []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.calls...), append([]string(nil), f.sent...)
+}
+
 // want checks the accounts queried so far and the cookies sent so far.
 func (f *portalPoll) want(calls, sent []string) {
 	f.mu.Lock()
@@ -476,6 +491,7 @@ func caseHivePortalPoll(t *testing.T) {
 		{"PortalStopAndManualRound", checkPortalStop},
 		{"SignalDuringRound", checkPortalSignalDuringRound},
 		{"NewSessionAfterRejectedRound", checkPortalNewSession},
+		{"RejectedSessionMarker", checkPortalRejectedMarker},
 		{"TickAndManualDuringRound", checkPortalBothMarks},
 		{"CookiesAfterFailedReply", checkPortalFailedReply},
 		{"OneWorkerJoinsOnCancel", checkPortalWorkerJoin},
@@ -646,6 +662,52 @@ func checkPortalNewSession(t *testing.T) {
 		t.Fatal("the new session was not polled without a clock advance", row)
 	}
 	f.want(nil, []string{"old", "new"})
+}
+
+// checkPortalRejectedMarker replaces the session file between the round's own
+// pre-check read and the request, and the portal rejects the file the request
+// actually sent. The stop marker must name that sent file, so the next tick does
+// not re-poll the session the portal just refused (§8.5).
+func checkPortalRejectedMarker(t *testing.T) {
+	f := newPortalPoll(t)
+	f.addAccount("hive")
+	f.addSession("hive", "a")
+	f.set(func(g *portalPoll) {
+		g.status["b"] = http.StatusUnauthorized
+		g.preQuery = func() { f.addSession("hive", "b") }
+	})
+	f.signals.start()
+	f.fire()
+	f.awaitRound()
+	if row := f.row("hive"); row.Error != portalLoginError {
+		t.Fatal("the rejected session did not store its line", row)
+	}
+	f.want(nil, []string{"b"})
+	f.set(func(g *portalPoll) { g.clock = g.clock.Add(portalPollInterval); g.preQuery = nil })
+	f.fire()
+	f.awaitRound()
+	if _, sent := f.wantSent(); len(sent) != 1 {
+		t.Fatal("the rejected sent session was polled again", sent)
+	}
+	stored, err := os.ReadFile(portalSessionPath0(t, f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.signals.mu.Lock()
+	stopped := f.signals.stopped["hive"]
+	f.signals.mu.Unlock()
+	if !bytes.Equal(stopped, stored) {
+		t.Fatal("the stop marker does not name the session the request sent")
+	}
+}
+
+// portalSessionPath0 is the session path of the fixture's only Hive account.
+func portalSessionPath0(t *testing.T, f *portalPoll) string {
+	session, ok := portalSessionPath(settingsDir(f.project), "hive", "hive")
+	if !ok {
+		t.Fatal("no hive session path")
+	}
+	return session
 }
 
 // checkPortalBothMarks puts a real timer tick and a manual signal into one
