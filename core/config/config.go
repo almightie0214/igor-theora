@@ -211,7 +211,8 @@ func SettingsDir(projectFile string) string {
 	return dir
 }
 
-// settingsTarget reads only project.settings from these bytes.
+// settingsTarget reads only project.settings from these bytes. The key is
+// matched like the rest of the loader, case-insensitively (§11.1).
 func settingsTarget(data []byte) (string, error) {
 	var fields struct {
 		Project struct {
@@ -263,21 +264,41 @@ func settingsObject(data []byte) error {
 }
 
 // mergeSettings joins the shared keys with the own project block; a shared
-// project block is never read (§4).
+// project block is never read (§4). Both sides are matched with the loader's own
+// case-insensitive key rule, so a PROJECT block in the own file is kept and
+// every spelling of it in the shared file is dropped.
 func mergeSettings(own, shared []byte) ([]byte, error) {
-	fields := map[string]json.RawMessage{}
-	if err := json.Unmarshal(shared, &fields); err != nil {
+	fields, err := settingsFields(shared)
+	if err != nil {
 		return nil, err
 	}
-	delete(fields, "project")
-	var project map[string]json.RawMessage
-	if err := json.Unmarshal(own, &project); err != nil {
+	for key := range fields {
+		if strings.EqualFold(key, "project") {
+			delete(fields, key)
+		}
+	}
+	ownFields, err := settingsFields(own)
+	if err != nil {
 		return nil, err
 	}
-	if raw, ok := project["project"]; ok {
-		fields["project"] = raw
+	for key, raw := range ownFields {
+		if strings.EqualFold(key, "project") {
+			fields[key] = raw
+		}
 	}
 	return json.Marshal(fields)
+}
+
+// settingsFields decodes one settings object's top-level members.
+func settingsFields(data []byte) (map[string]json.RawMessage, error) {
+	fields := map[string]json.RawMessage{}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, err
+	}
+	if fields == nil {
+		return nil, fmt.Errorf("settings must be a JSON object")
+	}
+	return fields, nil
 }
 
 // Parse interprets exactly these bytes; the project path always comes from

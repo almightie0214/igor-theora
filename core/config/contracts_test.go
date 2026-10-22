@@ -23,6 +23,7 @@ func TestConfigParsing(t *testing.T) {
 		{"UnknownKeys", checkConfigUnknownKeys},
 		{"CacheDefault", checkConfigCacheDefault},
 		{"SharedSettings", checkConfigSharedSettings},
+		{"SharedSettingsKeyCase", checkConfigSharedSettingsKeyCase},
 		{"SharedSettingsAbsent", checkConfigSharedSettingsAbsent},
 		{"SharedSettingsErrors", checkConfigSharedSettingsErrors},
 	} {
@@ -100,6 +101,7 @@ func TestConfigWrites(t *testing.T) {
 		{"SaveRoleConcurrent", checkSaveRoleConcurrent},
 		{"SaveRoleConflict", checkSaveRoleConflict},
 		{"SaveRoleInvalidLeavesFile", checkSaveRoleInvalidLeavesFile},
+		{"SaveRoleValidatesPublishedVersion", checkSaveRoleValidatesPublishedVersion},
 		{"SaveLimitsKeepsOtherKeys", checkSaveLimitsKeepsOtherKeys},
 		{"SaveLimitsDropsUnknownKeys", checkSaveLimitsDropsUnknownKeys},
 		{"SaveCacheKeepsOtherKeys", checkSaveCacheKeepsOtherKeys},

@@ -8,6 +8,39 @@ import (
 	"testing"
 )
 
+// checkConfigSharedSettingsKeyCase checks the merge reads keys with the same
+// case-insensitive rule the rest of the loader uses: the own PROJECT block is
+// kept and every spelling of it in the shared file is ignored (§11.1).
+func checkConfigSharedSettingsKeyCase(t *testing.T) {
+	root := t.TempDir()
+	shared := t.TempDir()
+	own := filepath.Join(root, ".theora", "config", "theora.json")
+	// The shared file's PROJECT is not read; its own key spelling carries a
+	// branch nobody asked for and must not reach the result.
+	writeSettingsFile(t, filepath.Join(shared, "theora.json"), `{
+ "PROJECT":{"branch":"other","role_contracts":"/elsewhere/roles"},
+ "limits":{"max_attempts":7}
+}`)
+	writeSettingsJSON(t, own, map[string]any{
+		"PROJECT": map[string]string{"branch": "topic", "settings": shared},
+	})
+	cfg, err := Load(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Default(root, DefaultRoles(root))
+	want.Project.Branch = "topic"
+	want.Project.Settings = shared
+	want.Limits.MaxAttempts = 7
+	want.Unknown = nil
+	if !reflect.DeepEqual(cfg, want) {
+		t.Fatalf("Load = %+v; want %+v", cfg, want)
+	}
+	if dir := SettingsDir(own); dir != shared {
+		t.Fatalf("SettingsDir = %q; want %q", dir, shared)
+	}
+}
+
 // checkConfigSharedSettings covers the project.settings merge: the shared file
 // supplies every key outside project, the own file supplies only project, and
 // its other keys are dropped like unknown keys because they are never read.
