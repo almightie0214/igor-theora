@@ -57,7 +57,7 @@ func readPortalSession(dir, provider, key string) ([]byte, error) {
 
 // base is the caller's endpoint, so a test does not use a process-wide variable (§3.2).
 // used is the session the request sent, so the stop marker is not an earlier read a login may have replaced (§8.5).
-// Cookies are stored even when balance parsing fails: the portal rotates the session on every reply (§8.5). A 401 is the exception, so this engine's own write cannot clear the stop.
+// Cookies are stored even when balance parsing fails: the portal rotates the session on every reply (§8.5). ErrPortalLogin is the exception, so this engine's own write cannot clear the stop.
 func portalRound(ctx context.Context, dir, key, base string, now time.Time) (codex.Quota, []byte, error) {
 	session, ok := portalSessionPath(dir, "hive", key)
 	if !ok {
