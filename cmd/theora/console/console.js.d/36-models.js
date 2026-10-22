@@ -1,4 +1,4 @@
-Object.assign(state,{modelsRequested:false,modelsFocus:''});
+Object.assign(state,{modelsRequested:false,modelsFocus:'',modelsOpen:false});
 async function loadSettingsModels(force=false) {
  if(route!=='/settings/roles'||state.modelsBusy||state.dragging||(!force&&state.modelsRequested))return;
  const saved=state.models, requested=state.modelsRequested;
@@ -22,7 +22,7 @@ function paintShownModels() {
  const caret=focus===search?[search.selectionStart,search.selectionEnd,search.selectionDirection]:null;
  const mark=!inCard?'':focus.dataset.shown?`[data-shown="${CSS.escape(focus.dataset.shown)}"]`:focus.dataset.modelEdit?`[data-model-edit="${CSS.escape(focus.dataset.modelEdit)}"][data-edit-part="${focus.dataset.editPart}"]`:focus.matches('[data-models-search]')?'[data-models-search]':focus.matches('[data-models-used]')?'[data-models-used]':focus.dataset.action?`[data-action="${focus.dataset.action}"]`:'';
  const selector=mark||(focus===document.body||focus?.isConnected===false?state.modelsFocus||'':'');
- card.outerHTML=V.shownModelsCard(state.settings.models,state.settings.models_shown||[],readRoles(),Object.fromEntries(state.windowEdits),Object.fromEntries(state.effortEdits),state.settings.savedModels,state.newModels,state.modelsBusy,{search:state.modelsSearch,usedOnly:state.modelsUsedOnly});
+ card.outerHTML=V.shownModelsCard(state.settings.models,state.settings.models_shown||[],readRoles(),Object.fromEntries(state.windowEdits),Object.fromEntries(state.effortEdits),state.settings.savedModels,state.newModels,state.modelsBusy,{search:state.modelsSearch,usedOnly:state.modelsUsedOnly,open:state.modelsOpen});
  paintModelPanel();
  paintSaveMarks();
  filterModels();
@@ -46,7 +46,7 @@ function filterModels() {
   body.hidden=Boolean(text) && !visible;left+=visible;
  }
  const empty=card.querySelector('[data-models-empty]');
- if(empty)empty.hidden=!(text && !left);
+ if(empty)empty.hidden=!state.modelsOpen || !(text && !left);
 }
 function fillModelChoices() {
  if(state.dragging){state.modelsPaint=true;return;}
@@ -152,4 +152,14 @@ function clearModelParts() {
 onAction('models-measure', button=>measureModel(button.dataset.part));
 onAction('models-clear', ()=>clearModelParts());
 onAction('models-refresh', ()=>loadSettingsModels(true));
+onAction('models-fold', button=>{
+ state.modelsOpen=!state.modelsOpen;
+ if(!state.modelsOpen)closeModelPanel(false);
+ for(const node of $('models-card').querySelectorAll('[data-models-body]'))node.hidden=!state.modelsOpen;
+ button.setAttribute('aria-expanded',String(state.modelsOpen));
+ button.setAttribute('aria-label','사용 모델 '+(state.modelsOpen?'접기':'펼치기'));
+ button.querySelector('.chevron')?.classList.toggle('folded',!state.modelsOpen);
+ filterModels();
+ button.focus({preventScroll:true});
+});
 
