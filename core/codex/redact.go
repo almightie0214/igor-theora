@@ -6,8 +6,7 @@ import (
 	"strings"
 )
 
-// Redact returns a JSON-shaped copy, removing credentials without modifying
-// the caller's request or response. HTTP headers are never recorded.
+// HTTP headers are never recorded.
 func Redact(value any) any {
 	raw, err := json.Marshal(value)
 	if err != nil {

@@ -8,16 +8,13 @@ import (
 	"strings"
 )
 
-// ErrStreamBroken identifies a stream interrupted before its terminal event.
 var ErrStreamBroken = fmt.Errorf("stream broken: %w", ErrProviderUnavailable)
 
-// DecodeStream consumes complete SSE frames; terminal failure and incomplete
-// events are valid responses, while a truncated stream is unavailable.
+// A terminal failure or incomplete event is a valid response; a truncated stream is unavailable.
 func DecodeStream(r io.Reader) (Response, error) {
 	return decodeProgress(r, nil)
 }
 
-// Frames dispatches SSE event/data frames until fn reports a terminal event.
 // An EOF or read failure before a terminal event is ErrStreamBroken.
 func Frames(r io.Reader, fn func(event, data string) (terminal bool, err error)) error {
 	scan := bufio.NewScanner(r)
@@ -85,6 +82,6 @@ func applyEvent(result *Response, name, data string) (bool, error) {
 	result.Status = strings.TrimPrefix(name, "response.")
 	result.Error = event.Response.Error.Message
 	result.ErrorCode = event.Response.Error.Code
-	result.Usage = Usage{event.Response.Usage.Input, event.Response.Usage.Output, event.Response.Usage.Details.Cached}
+	result.Usage = Usage{Input: event.Response.Usage.Input, Output: event.Response.Usage.Output, CachedInput: event.Response.Usage.Details.Cached}
 	return true, nil
 }

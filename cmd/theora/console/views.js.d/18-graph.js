@@ -13,7 +13,6 @@ export function graphGroups(nodes,goals,q='') {
   if(!own.length || q && !own.some(t=>taskMatches(t,q)))return [];
   const refs=new Set(own.flatMap(t=>[...(t.links||[]),...(t.waits||[])].map(id=>graphRef(t,id))));
   const external=[...refs].map(id=>byID.get(id)).filter(t=>t && t.goal!==g.id);
-  // References are leaves, never a recursive expansion of another Goal.
   return [{g,rows:[...own,...external.map(t=>({...t,links:[],waits:[]}))]}];
  });
 }

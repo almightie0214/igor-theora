@@ -21,8 +21,7 @@ type changeNotice struct {
 	Tables  []string `json:"tables"`
 }
 
-// The startup callback stays fixed; the UI attaches its local destination before
-// serving requests. Other commands use the shared address file.
+// The startup callback stays fixed; the UI attaches its destination before serving, and other commands use the address file.
 type changeHub struct {
 	mu      sync.Mutex
 	project string
@@ -46,8 +45,7 @@ func (h *changeHub) receive(project string, tables []string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if slices.Contains(tables, "projects") {
-		// The list belongs to no single project, and a signal may name the path a
-		// project just left. Every screen repaints instead of resolving the path.
+		// The list belongs to no project, and a signal may name a path a project just left, so every screen repaints.
 		h.sources = consoleProjectSources(h.project)
 		h.signals.notice(project, tables)
 		for _, source := range h.sources.Sources {

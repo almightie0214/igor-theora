@@ -2,10 +2,7 @@ package store
 
 import "context"
 
-// MarkDesignTurnsRead clears the unread mark of the listed turns in one
-// transaction and reports how many marks it cleared. Inputs that name another
-// chat or an already read turn change nothing. The chat row keeps its
-// updated_at so the list order does not change when a chat is opened.
+// Leaves the chat's updated_at unchanged so opening a chat does not reorder the list.
 func (s *Store) MarkDesignTurnsRead(ctx context.Context, chat int64, turns []int64) (read int64, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

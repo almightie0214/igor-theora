@@ -8,7 +8,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Called with the bot mutex held, like the existing question answer path.
+// Caller holds the bot mutex, as the question answer path does.
 func (b *telegramBot) briefRequest(ctx context.Context, s *store.Store, m *telegramMessage, now time.Time) string {
 	if text, handled := b.assistantRequest(ctx, s, m, now); handled {
 		return text
@@ -54,8 +54,7 @@ func (b *telegramBot) briefRequest(ctx context.Context, s *store.Store, m *teleg
 	return ""
 }
 
-// sendBriefings reads the unsent rows without the settings lock, and uses the
-// notification pass's session for every send and record under sendMu.
+// Unsent rows are read without the settings lock; every send uses the pass's session under sendMu.
 func (b *telegramBot) sendBriefings(ctx context.Context, s *store.Store, now time.Time, cfg telegramConfig, session context.Context) (bool, error) {
 	rows, err := s.UnsentBriefings(ctx, cfg.ChatID, now)
 	if err != nil {

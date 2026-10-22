@@ -13,14 +13,13 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// creditsCache is credits.json, read again only when its mtime changes.
+// Read again only when mtime changes.
 type creditsCache struct {
 	stamp time.Time
 	allow map[string]bool
 }
 
-// blockedTargets summarizes targets one Complete could not use because of
-// usage or model support. until is the earliest known reset (zero if none).
+// Zero when no reset is known.
 type blockedTargets struct {
 	until   time.Time
 	usage   bool
@@ -34,9 +33,7 @@ func (b *blockedTargets) add(until time.Time) {
 	}
 }
 
-// readCreditsIfChanged follows the accounts.json rules: a missing account or
-// file is false, and an invalid file is one WARN and read as missing.
-// Caller holds the provider mutex.
+// Missing or invalid is false, with one WARN, matching accounts.json. Caller holds the provider mutex.
 func (p *fileProvider) readCreditsIfChanged() map[string]bool {
 	path := filepath.Join(p.dir, "credits.json")
 	info, err := os.Stat(path)
@@ -63,22 +60,17 @@ func (p *fileProvider) readCreditsIfChanged() map[string]bool {
 	return allow
 }
 
-// windowApplies: a "<period> · <name>" window belongs to models whose lower
-// case id contains the lower case name; any other window covers the account.
+// A "<period> · <name>" window belongs only to models whose id contains that name.
 func windowApplies(label, model string) bool {
 	_, name, scoped := strings.Cut(label, " · ")
 	return !scoped || strings.Contains(strings.ToLower(model), strings.ToLower(name))
 }
 
-// quotaSkip finds the judged window that keeps key from serving model: at
-// 100% or more, applying to model, with a known reset still ahead. Credits
-// keep the target when allowed and not known to be absent.
 // Caller holds the provider mutex.
 func (p *fileProvider) quotaSkip(provider, key, model string, now time.Time) (codex.QuotaWindow, bool) {
 	return p.skipWindow(provider, key, now, func(label string) bool { return windowApplies(label, model) })
 }
 
-// skipWindow is quotaSkip over the windows that applies accepts.
 // Caller holds the provider mutex.
 func (p *fileProvider) skipWindow(provider, key string, now time.Time, applies func(string) bool) (codex.QuotaWindow, bool) {
 	q := p.quotas[key]
@@ -98,7 +90,6 @@ func (p *fileProvider) skipWindow(provider, key string, now time.Time, applies f
 	return full, true
 }
 
-// noteSkip logs a changed skip decision for (key, model) once.
 // Caller holds the provider mutex and wakes after releasing it.
 func (p *fileProvider) noteSkip(provider, key, model string, w codex.QuotaWindow, skip bool) bool {
 	pair := key + "\x00" + model
@@ -122,9 +113,7 @@ func (p *fileProvider) noteSkip(provider, key, model string, w codex.QuotaWindow
 	return true
 }
 
-// quotaRecheck judges again after a usage stop. A target that still looks
-// usable is queried once (15 s, at most once a minute per account) and judged
-// again; true means the stop was transient.
+// A target that still looks usable is queried once (15s, at most once a minute); true means the stop was transient.
 func (p *fileProvider) quotaRecheck(ctx context.Context, provider, key, model string) bool {
 	p.mu.Lock()
 	_, skip := p.quotaSkip(provider, key, model, p.now())
@@ -148,8 +137,7 @@ func (p *fileProvider) quotaRecheck(ctx context.Context, provider, key, model st
 	return !skip
 }
 
-// saveQueried is the refresh result rule: success replaces the stored value,
-// failure keeps it and records one scrubbed line.
+// Success replaces the stored value; failure keeps it and records one scrubbed line.
 func saveQueried(ctx context.Context, s *store.Store, key string, q codex.Quota, err error, at time.Time) {
 	if err != nil {
 		message, _ := codex.Redact(err.Error()).(string)
@@ -159,7 +147,6 @@ func saveQueried(ctx context.Context, s *store.Store, key string, q codex.Quota,
 	_ = s.SaveQuota(ctx, key, storedQuota(q), at)
 }
 
-// useStore attaches the store and loads the quota table as the memory copy.
 func (p *fileProvider) useStore(ctx context.Context, s *store.Store) {
 	p.store = s
 	rows, err := s.Quotas(ctx)
@@ -178,8 +165,7 @@ func (p *fileProvider) useStore(ctx context.Context, s *store.Store) {
 	}
 }
 
-// keepQueried applies SaveQuota to the memory copy: the query replaces plan,
-// credits, and windows; an empty credit state keeps the previous one.
+// An empty credit state keeps the previous one.
 func (p *fileProvider) keepQueried(key string, q codex.Quota) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

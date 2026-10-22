@@ -68,11 +68,7 @@ function paintRunHeading(section) {
  if(meta.round){const round=document.createElement('span');round.className='run-round muted';round.textContent=meta.round;section.firstChild.append(round);}
  sizeRunHead(section);
 }
-// The sticky band carries the run heading's measured height, so an expanded head line sits right
-// under a heading that wrapped and never under its text (§18.6). One observer owns the height of
-// every heading, including a design work log that was measured while its box was still hidden and
-// a heading whose wrapping changes with the detail width; the observer releases a heading once it
-// leaves the document, so repeated detail, raw and design-log redraws keep nothing behind.
+// The sticky band uses the measured heading height so an expanded line sits under wrapped text, not over it (§18.6).
 function measureRunHead(head) {
  if(!head?.isConnected)return;
  const height=head.getBoundingClientRect().height, section=head.parentElement;
@@ -89,7 +85,7 @@ function sizeRunHead(section) {
  if(runHeadWatch && !runHeads.has(head)){runHeadWatch.observe(head);runHeads.add(head);}
 }
 function modelRow(section,pending,key,text) {
- const line=drawLogRow(section,{kind:'model_response',label:'모델',at:pending.at,text,more:true,seq:pending.seq},false,key);
+ const line=drawLogRow(section,{kind:'model_response',label:pending.refresh?'캐시 갱신':'모델',at:pending.at,text,more:true,seq:pending.seq},false,key);
  addEventUsage(line,pending);
 }
 function flushModel(section,key) {
@@ -104,6 +100,13 @@ function addEventUsage(line,pending) {
 }
 function appendModelEvent(section,e,open,key) {
  const data=section.modelData;
+ if(e.refresh) {
+  if(e.kind==='model_request'){data.refreshRequest={at:e.at};return;}
+  const seconds=data.refreshRequest?Math.max(0,Math.round((Date.parse(e.at)-Date.parse(data.refreshRequest.at))/1000)):null;
+  modelRow(section,{...e,usage:e.usage+(seconds==null?'':' · '+seconds+'초')},key,'');
+  data.refreshRequest=null;
+  return;
+ }
  if(e.kind==='model_request') {
   data.request={at:e.at};data.effort=e.effort||'';
   paintRunHeading(section);
@@ -246,8 +249,6 @@ function paintEventBody(part,body) {
  }
  markCut(part,oldCut.cut||newCut.cut);
 }
-// paintDiffLines marks "- " and "+ " lines of a Goal update diff and wraps the
-// changed middle of an adjacent delete/add pair, past its common head and tail.
 function paintDiffLines(slot,text) {
  const lines=text.replace(/\n$/,'').split('\n'), marks=diffWordRanges(lines);
  lines.forEach((line,index)=>{

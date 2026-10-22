@@ -48,7 +48,6 @@ async function settingsScreen(serial,redraw) {
   return;
  }
  if (!state.settings || state.settingsDirty || state.loginPending) {
-  // Snapshot wakes neither cancel this read nor start another model query.
   // Never replace the rows under a drag or a column gesture; their end re-reads the file.
   if(state.settingsBusy || state.dragging)return;
   if(tableSizing.active){state.settingsDirty=true;state.tablePending=true;return;}
@@ -58,9 +57,7 @@ async function settingsScreen(serial,redraw) {
   try {
    const data=await get('/api/settings?profiles=1');
    if(settingsSerial!==state.settingsSerial)return;
-   // A drag that began while this read was in flight keeps its rows; the read is redone after the drop.
    if(state.dragging){state.settingsDirty=true;return;}
-   // A column gesture in flight also keeps its table; the gesture's end re-reads it.
    if(tableSizing.active){state.settingsDirty=true;state.tablePending=true;return;}
    if(state.loginPending && loginDone(data)){state.loginPending=null;closeToast('login');}
    data.savedModels=data.models;
@@ -71,11 +68,9 @@ async function settingsScreen(serial,redraw) {
    state.settingsDirty=false;
   } finally {
    state.settingsBusy=false;
-   // Keep explicit writes and a login-completion wake that arrived mid-read.
    if(settingsSerial!==state.settingsSerial || (state.loginPending && serial!==state.serial))refresh();
   }
  } else if(redraw) {
-  // A redraw also waits for a column gesture; its end callback paints the same state again.
   if(tableSizing.active)state.tablePending=true;else paintSettings(state.settings);
  }
 }

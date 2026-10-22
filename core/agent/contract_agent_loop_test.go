@@ -271,7 +271,6 @@ func checkCacheRecord(t *testing.T) {
 			if err := json.Unmarshal(payloads[1], &second); err != nil {
 				t.Fatal(err)
 			}
-			// The judgment is added beside the response, never in place of it.
 			if !reflect.DeepEqual(second.Cache, tc.want) || second.Usage.CachedInput != tc.cached ||
 				second.Status != "completed" || len(second.Items) != 1 || second.Items[0].Name != "submit" {
 				t.Fatalf("cache=%+v response=%+v; want %+v", second.Cache, second, tc.want)
@@ -284,8 +283,7 @@ func checkCacheRecord(t *testing.T) {
 		base := codex.Request{Instructions: "contract", Tools: []codex.ToolSpec{{Name: "read_file"}}, Items: []codex.Item{packet, answer}}
 		at := time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC)
 		prev := cacheNext(base, at, codex.Response{Provider: "claude", Model: "m", Account: "a", CacheTTL: "1h", Usage: codex.Usage{Input: 5000}})
-		// Items stay identical in the first two cases, so only the named cause can
-		// shorten the kept prefix below the previous request's item count.
+		// Identical items isolate instruction and tool changes as prefix-break causes.
 		for _, changed := range []codex.Request{
 			{Instructions: "amended", Tools: base.Tools, Items: base.Items},
 			{Instructions: "contract", Tools: []codex.ToolSpec{{Name: "edit_file"}}, Items: base.Items},
@@ -296,8 +294,6 @@ func checkCacheRecord(t *testing.T) {
 				t.Fatalf("changed prefix: record=%+v judged=%v", record, judged)
 			}
 		}
-		// Keep is checked against the previous request's items, so a request that
-		// keeps every item and only appends must not read as a shortened prefix.
 		appended := codex.Request{Instructions: base.Instructions, Tools: base.Tools, Items: append(append([]codex.Item(nil), base.Items...), codex.Item{Kind: "function_call_output", CallID: "x", Output: "out"})}
 		if keep := prev.kept(appended); keep != len(base.Items) {
 			t.Fatalf("kept=%d want=%d", keep, len(base.Items))
@@ -310,8 +306,6 @@ func checkCacheRecord(t *testing.T) {
 	t.Run("checkpoint between responses", func(t *testing.T) { checkCacheAcrossCompaction(t, t.Context()) })
 }
 
-// cacheCase is one row of the judgment table: two complete responses and the
-// applied cache time, target and input each reports.
 type cacheCase struct {
 	primeTTL, secondTTL         string
 	primeModel, secondModel     string
@@ -320,8 +314,6 @@ type cacheCase struct {
 	gap                         time.Duration
 }
 
-// cacheProvider answers the priming request with a cacheable input and the next
-// one with the case's cache use, target and applied cache time.
 func cacheProvider(t *testing.T, p *queuedProvider, clock *fixedClock, tc cacheCase) Provider {
 	calls := 0
 	return measuredProvider(func(req codex.Request) codex.Response {
@@ -342,10 +334,7 @@ func cacheProvider(t *testing.T, p *queuedProvider, clock *fixedClock, tc cacheC
 	})
 }
 
-// checkCacheAcrossCompaction proves the judgment's previous request and response
-// are the last complete pair, not the checkpoint the compaction sent between
-// them. The checkpoint reports a large input with the same cache time, so a
-// checkpoint basis would judge against it and compute a shorter interval.
+// A large checkpoint input with the same cache time exposes an accidental checkpoint basis.
 func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 	s, _ := compactionSpec(t, 500000, 700000)
 	s.Prior.CharsPerToken = 0
@@ -355,8 +344,6 @@ func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 	clock := s.Clock.(*fixedClock)
 	var payloads []json.RawMessage
 	tail := -1
-	// prevInput is the input of the last complete response before the judged one,
-	// which is the basis of its PrevInput and not the checkpoint's own input.
 	prevInput := 0
 	s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
 		var r codex.Response
@@ -373,7 +360,6 @@ func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 			prevInput = r.Usage.Input
 			clock.advance(2 * time.Minute)
 		case tail == 0:
-			// The small target refuses this window, so the loop compacts for it.
 			tail = 1
 			return codex.Response{}, &codex.ErrWindowTooSmall{Provider: "claude", Model: "small", ContextTokens: 600000}
 		default:
@@ -392,10 +378,6 @@ func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 	if _, err := Run(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	// The checkpoint response is a payload here but carries no judgment. The last
-	// complete response repeats the previous complete request's beginning after
-	// compaction rewrote it, and its interval starts at that request (12 minutes),
-	// not at the checkpoint request (2 minutes).
 	var judged []*cacheRecord
 	for _, payload := range payloads {
 		var value struct{ Cache *cacheRecord }
@@ -410,9 +392,6 @@ func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 	}
 }
 
-// checkBatchResultCounts proves a batch tool_result records its item and failed
-// counts, a single call records neither, and the model still receives the item
-// output alone.
 func checkBatchResultCounts(t *testing.T) {
 	s, p := testSpec(t,
 		response(call("read_file", `{"paths":["a","missing"]}`), call("edit_file", `{"edits":[{"path":"gi","old":"none","new":"x"},{"path":"a","old":"one","new":"two"}]}`)),
@@ -454,8 +433,6 @@ func checkBatchResultCounts(t *testing.T) {
 			t.Fatalf("batch result lost %s: %s", key, results[0])
 		}
 	}
-	// The conversation and the next request carry the same item output, without
-	// the recorded counts.
 	for _, items := range [][]codex.Item{r.Conversation.Items, p.requests[2].Items} {
 		for _, item := range items {
 			if strings.Contains(item.Output, "\"items\"") || strings.Contains(item.Output, "\"failed\"") {

@@ -9,7 +9,7 @@
 .role-table td[data-col=model]{overflow:hidden}
 .role-table .model-pick{flex:0 1 auto;min-width:0}
 .role-table .model-name{width:auto;max-width:100%;min-width:0;flex-direction:row;align-items:baseline;gap:8px;padding:0;white-space:nowrap}
-/* The trigger hugs the name but never outgrows its cell, so a long name ellipsizes instead of pushing the row (§5.2). */
+
 .role-table .model-name strong{flex:0 1 auto;font-weight:500;font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .role-table .effort-control{max-width:none;flex-wrap:nowrap}
 .role-table .effort-control output{min-width:0}
@@ -30,7 +30,6 @@
 .model-error{color:var(--danger-text)}
 .model-error:empty{display:none}
 .save-status{position:absolute;top:4px;right:0;display:inline-flex;align-items:center;gap:4px;font-size:11px;line-height:16px;color:var(--muted);white-space:nowrap}
-/* A role has one mark in its group head, in the flow left of the add button (UI 표준 §5.7).
-   A failure with no row to name carries its message here, so the slot grows to the text. */
+/* A save failure may identify no row, so its message needs room in the group head (UI 표준 §5.7). */
 .role-table .save-status{position:static;display:inline-flex;flex:none;min-width:20px;justify-content:center;color:var(--muted);font-size:11px}
 .role-table .save-status:not(:empty){min-width:0;color:var(--danger-text);white-space:normal}

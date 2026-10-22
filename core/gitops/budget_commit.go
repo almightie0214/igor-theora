@@ -7,7 +7,6 @@ import (
 	"strings"
 )
 
-// CommitBudget writes only the global limits in the owned integration worktree.
 func (r *Repo) CommitBudget(ctx context.Context, worktree string, data []byte, message string) (string, error) {
 	path, err := r.integrationDesignTree(ctx, worktree)
 	if err != nil {

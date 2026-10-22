@@ -54,9 +54,7 @@ func consoleQuotas(ctx context.Context, s *store.Store, project string) ([]conso
 	return rows, nil
 }
 
-// consoleSettings reads the settings one version: the project's own file and,
-// when it names one, the shared file. The revision is the hash of the file the
-// settings writers change, so a save compares against the bytes it rewrites (§4).
+// Revision hashes the file writers rewrite, not the merged view, so a save compares those bytes (§11.1).
 func consoleSettings(project string) (consoleRow, error) {
 	path := projectConfigPath(project)
 	own, shared, err := config.Sources(path)
@@ -105,10 +103,7 @@ func consoleSettings(project string) (consoleRow, error) {
 	return consoleRow{"assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks}, "cache": consoleRow{"claude_ttl": cfg.Cache.ClaudeTTL}, "roles": roleLists, "roles_inherited": consoleRolesInherited(written), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "telegram": telegram, "credits": consoleCredits(settingsDir(project), accounts), "judge": consoleRow{"key": readJudgeKey(project) != "", "enabled": judgeEnabled(project), "url": judgeConsoleHome}}, nil
 }
 
-// consoleCacheAPI lists the period's cache rows. A missing days parameter means
-// the week; an empty, repeated, unknown or extra one is refused before the read.
-// Each row keeps the counts the trigger stored, and Since is the earliest
-// recorded run start, independent of the period.
+// Since is the earliest recorded run, not the period start, so an empty window still differs from no records.
 func consoleCacheAPI(ctx context.Context, s *store.Store, raw string) (consoleRow, error) {
 	period := 7
 	if raw != "" {
@@ -203,7 +198,6 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 	return value, nil
 }
 
-// savedToken is the provider's saved access token, or "" when unreadable.
 func (c *consoleControl) savedToken(provider string) string {
 	auth, _, err := consoleModelAuth(c.home, provider)
 	if err != nil || auth.IsAPIKey() {
@@ -212,11 +206,7 @@ func (c *consoleControl) savedToken(provider string) string {
 	return auth.AccessToken
 }
 
-// engineRefreshed reports whether a token other than before, valid for another
-// minute, is saved for a retry. Expiry alone is not enough: a 401 also ends a
-// NoRefresh query. If none is saved and the engine runs, it sends the
-// "계정 정보 새로고침" quota pass, which refreshes rejected and expired tokens,
-// and waits up to 10s. The UI itself still never refreshes (§8.1).
+// Expiry alone is not enough: a 401 also ends a NoRefresh query. The UI never refreshes; it asks the engine and waits up to 10s (§8.1).
 func (c *consoleControl) engineRefreshed(ctx context.Context, provider, before string) bool {
 	auth, path, err := consoleModelAuth(c.home, provider)
 	if err == nil && auth.IsAPIKey() {
@@ -253,7 +243,7 @@ func (c *consoleControl) engineRefreshed(ctx context.Context, provider, before s
 	}
 }
 
-// queryModels is called with modelMu held to serialize live list requests.
+// Caller holds modelMu so live list requests stay serialized.
 func (c *consoleControl) queryModels(ctx context.Context, provider string) (consoleModelList, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -272,8 +262,7 @@ func (c *consoleControl) queryModels(ctx context.Context, provider string) (cons
 	if c.catalogByProvider == nil {
 		c.catalogByProvider = map[string]map[string]int{}
 	}
-	// A successful empty catalog still counts as received. Failures keep the
-	// last good windows and leave a never-received provider eligible for lookup.
+	// A successful empty catalog still counts as received. A failure keeps the last good windows and leaves a never-received provider eligible for lookup.
 	if err == nil {
 		c.listed[provider] = list
 		c.catalogByProvider[provider] = list.Catalog
@@ -281,8 +270,6 @@ func (c *consoleControl) queryModels(ctx context.Context, provider string) (cons
 	return list, err
 }
 
-// consoleModelChoices keeps every provider's own windows: saved capabilities,
-// then that provider's last good lookup, then the built-in table.
 func consoleModelChoices(roles map[string][]config.Role, models config.Models, listed map[string]consoleModelList, catalog map[string]map[string]int) map[string][]consoleModelItem {
 	choices := map[string][]consoleModelItem{}
 	for _, provider := range accountProviders {
@@ -313,7 +300,6 @@ func consoleModelChoices(roles map[string][]config.Role, models config.Models, l
 	return choices
 }
 
-// All model queries and token checks use the first readable account in priority order.
 func consoleModelAuth(project, provider string) (*codex.Auth, string, error) {
 	dir := settingsDir(project)
 	keys := readAccountOrder(dir, provider, nil)

@@ -1,4 +1,4 @@
-// One pointer drag for every reorderable list. Touch starts only on the order handle so a row swipe stays a scroll (§18.9).
+// Touch swipes must scroll, so only the order handle starts a touch reorder (§18.9).
 const dragKinds=[
  {handle:'tr[data-role-row]',touch:'tr[data-role-row] .order-handle',skip:'button,a,input,label,.model-menu,.effort-control',item:'tr[data-role-row]',list:'tbody[data-role]',drop:roleDropped},
  {handle:'.provider-table tr[data-account]',touch:'.provider-table tr[data-account] .order-handle',skip:'button,a,input,label',item:'tr[data-account]',list:'tbody',drop:accountDropped},
@@ -10,7 +10,6 @@ document.addEventListener('pointerdown',event=>{
  if(!kind || event.button!==0 || state.dragging || (!touch && event.target.closest(kind.skip)))return;
  const line=event.target.closest(touch?kind.touch:kind.handle), entry=line.closest(kind.item), list=entry.closest(kind.list);
  if(entry.matches('tr[data-account]') && !accountOrderable(entry.closest('table')))return;
- // A role's rows move only within their own role and only in the default order (§18.9).
  if(entry.matches('tr[data-role-row]') && !roleOrderable())return;
  dragPointer={kind,id:event.pointerId,line,entry,list,x:event.clientX,y:event.clientY,order:[...list.querySelectorAll(kind.item)]};
 });

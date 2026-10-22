@@ -24,8 +24,6 @@ var accountProviders = func() (ids []string) {
 var errInvalidAccount = errors.New("invalid account")
 var errAccountNumberExhausted = errors.New("account number exhausted")
 
-// addAccount receives credentials outside the auth file namespace, then claims
-// a permanent number and places the new account last in the saved order.
 func addAccount(ctx context.Context, provider, project string, run func(context.Context, string) error) error {
 	return addAccountCreate(ctx, provider, project, run, createMarker)
 }
@@ -61,7 +59,7 @@ func loginTempPath(dir string) (string, error) {
 	if _, err := rand.Read(buf[:]); err != nil {
 		return "", fmt.Errorf("create login temporary name: %w", err)
 	}
-	// Login requires an absent path and writes it with 0600 temp+rename.
+	// Login writes this path itself, so the name must not already exist.
 	return filepath.Join(dir, "login-"+hex.EncodeToString(buf[:])+".tmp"), nil
 }
 
@@ -105,7 +103,7 @@ func acceptLoggedInAccount(dir, provider, temp string, create func(string, strin
 	}
 	doc[provider] = append(keys, accountKey(provider, n))
 	if err := writeOrderDoc(dir, doc); err != nil {
-		// The number stays used even when publishing the order fails.
+		// The claimed number stays used: a later account must not reuse it (§8.4).
 		return errors.Join(err, removeLoginTemp(dest))
 	}
 	return nil
@@ -230,7 +228,7 @@ func loadOrderDoc(dir string) (accountOrderDoc, error) {
 	}
 	doc, err := parseAccountOrder(data)
 	if err != nil {
-		// Invalid order is absent under the account read rule.
+		// A malformed order is read as absent, the same as a missing file (§8.4).
 		return accountOrderDoc{}, nil
 	}
 	return doc, nil
@@ -265,7 +263,6 @@ func writeOrderDoc(dir string, doc accountOrderDoc) error {
 	return writeConfigJSON(dir, "accounts.json", doc)
 }
 
-// writeConfigJSON replaces one owner-only JSON file in dir (temp+rename).
 func writeConfigJSON(dir, name string, value any) error {
 	file, err := os.CreateTemp(dir, ".acct-*")
 	if err != nil {

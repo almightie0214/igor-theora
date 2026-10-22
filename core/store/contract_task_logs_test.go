@@ -28,8 +28,7 @@ func TestTaskLogs(t *testing.T) {
 func checkTaskLogSnapshotAcrossRuns(t *testing.T) {
 	reader, writer, ref, a, b := newTaskLogPair(t)
 	ctx := context.Background()
-	// Step the same statement used by TaskLog so the read snapshot is open
-	// before another connection commits. No timing or scheduler race is needed.
+	// Open the TaskLog statement's snapshot before another connection commits; no scheduler race.
 	rows, err := reader.db.QueryContext(ctx, taskLogQuery, 0, ref.GoalID, ref.ID, 0, 0, 0, 0)
 	if err != nil {
 		t.Fatal(err)

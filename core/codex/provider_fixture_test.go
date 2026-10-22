@@ -44,7 +44,6 @@ func coralAuth() *Auth {
 	return &Auth{Provider: "coral", APIKey: "cb-test-secret-key-1234"}
 }
 
-// portalCall records what a fake portal saw on one request.
 type portalCall struct {
 	Path, Cookie, Authorization, Accept string
 }

@@ -16,8 +16,6 @@ func TestJudgeUsage(t *testing.T) {
 	t.Run("MemoryPurpose", judgeUsageMemoryPurpose)
 }
 
-// The rebuild trigger follows the newest purpose value, so a CHECK that already
-// has assistant_review but not memory gains memory on open.
 func judgeUsageMemoryPurpose(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "core.sqlite3")
 	db, err := sql.Open("sqlite", path)
@@ -60,7 +58,7 @@ func judgeUsageAssistantReviewFresh(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 10, 10, 23, 30, 0, 0, time.FixedZone("KST", 9*3600))
 	rows := []JudgeUsage{
-		// 2026-10-10T14:30Z: today and this month in UTC, despite the local zone.
+		// Today and this month in UTC, despite the local zone.
 		{At: now, Purpose: "relevant_files", GoalID: "g", TaskID: "a", RunID: 7, Model: "jev", Requests: 3, InputTokens: 1000, OutputTokens: 5},
 		{At: now.Add(-24 * time.Hour), Purpose: "curator", GoalID: "g", TaskID: "b", Model: "jev", Requests: 1, InputTokens: 200, Error: "judge HTTP 429: busy"},
 		{At: now, Purpose: "assistant_review", GoalID: "g", TaskID: "a", RunID: 7, Model: "jev", Requests: 1, InputTokens: 500, OutputTokens: 10},
@@ -91,7 +89,6 @@ func judgeUsageAssistantReviewFresh(t *testing.T) {
 	checkJudgeSums(t, s, now)
 }
 
-// Seed the formerly supported CHECK, including a deleted high id.
 func judgeUsageBeforeReview(t *testing.T) string {
 	path := filepath.Join(t.TempDir(), "core.sqlite3")
 	db, err := sql.Open("sqlite", path)
@@ -108,7 +105,7 @@ func judgeUsageBeforeReview(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	// Sequence 2 stays after the rebuild, so the next row is id 3.
+	// Delete the highest id so retaining rows alone cannot retain the next generated id.
 	if _, err := db.Exec(`DELETE FROM judge_usage WHERE id=2`); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +115,6 @@ func judgeUsageBeforeReview(t *testing.T) string {
 	return path
 }
 
-// An old CHECK is widened in place: rows, ids and the next generated id stay.
 func judgeUsageAssistantReviewExisting(t *testing.T) {
 	path := judgeUsageBeforeReview(t)
 	s, err := Open(path)

@@ -40,7 +40,6 @@ func checkRoleContractsLengthAndContent(t *testing.T) {
 		}
 		text := roleContractContent(t, role, string(data))
 		for _, word := range words {
-			// ! forbids text; = requires exactly one occurrence; plain text must be present.
 			n := strings.Count(text, strings.TrimLeft(word, "!="))
 			matched := n > 0
 			switch word[0] {
@@ -159,8 +158,7 @@ func roleFileTexts() map[string][]string {
 
 func checkRoleSkillFilesValid(t *testing.T) {
 	t.Parallel()
-	// Keep the role directory names literal so affected selects this package
-	// for any new skill file, not only the names that already exist.
+	// Literal role directories let affected select this package for new skill files.
 	for _, role := range []string{"briefer", "maestro", "curator", "reviewer", "implementer", "designer"} {
 		files, err := filepath.Glob(filepath.Join("..", "..", "roles", role, "skills", "*.md"))
 		if err != nil {

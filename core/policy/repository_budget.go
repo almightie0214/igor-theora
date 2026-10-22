@@ -2,7 +2,7 @@ package policy
 
 import "os"
 
-// repositoryBudget is used only for repository checks, never fixture or console reads.
+// Engine-approved budget overrides must not affect fixture or console reads.
 func repositoryBudget(root string) (Budget, error) {
 	if file := os.Getenv("THEORA_BUDGET_FILE"); file != "" {
 		data, err := os.ReadFile(file)

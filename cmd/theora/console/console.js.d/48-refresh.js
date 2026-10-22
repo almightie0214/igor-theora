@@ -1,7 +1,6 @@
 Object.assign(state,{signalAgain:false});
 async function refresh(reloadSettings=false) {
- // Carry a write's refresh obligation across newer SSE/snapshot requests.
- // Only an applied settings response clears it, never a discarded response.
+ // A newer SSE read can discard the settings reply, so the write's refresh obligation must survive it.
  if(reloadSettings){state.settingsDirty=true;state.settingsSerial++;}
  if(state.refreshRequest){state.refreshAgain=true;return state.refreshRequest;}
  state.refreshRequest=refreshRounds();

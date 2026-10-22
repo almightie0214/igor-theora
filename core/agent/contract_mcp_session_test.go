@@ -31,8 +31,6 @@ func TestMCPSession(t *testing.T) {
 
 func checkMCPSessionTools(t *testing.T) {
 	t.Parallel()
-	// Every connected tool is exposed with a valid exposed name, whatever its
-	// read hint or the server's tools list; only name checks omit a tool.
 	s, statuses, calls := newMCPTest(t, MCPServer{Name: "srv", Tools: []string{"lookup"}})
 	var names []string
 	for _, tool := range s.Tools() {
@@ -215,7 +213,6 @@ func checkMCPRemoteNoRedirect(t *testing.T) {
 	}
 }
 
-// The design chat uses the same detection and escaping as the assistant.
 func checkDesignChatDetection(t *testing.T) {
 	t.Parallel()
 	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
@@ -290,8 +287,6 @@ func newMCPTest(t *testing.T, entry MCPServer) (*MCPSession, []MCPServerStatus, 
 	return session, statuses, calls
 }
 
-// mcpTestSchema is the exposed schema of a server tool: the declared schema plus
-// the approval-card reason property that every chat's MCP tool carries.
 func mcpTestSchema(t *testing.T, schema json.RawMessage) json.RawMessage {
 	var value map[string]any
 	if err := json.Unmarshal(schema, &value); err != nil {
@@ -332,7 +327,6 @@ func checkMCPMetadataCall(t *testing.T, s *MCPSession, name, remoteName string, 
 }
 
 func checkMCPMetadata(t *testing.T, tools any, secrets []string) {
-	// Encode the actual exposed metadata; check escaped strings too.
 	data, err := json.Marshal(tools)
 	if err != nil {
 		t.Fatal("could not encode exposed metadata")

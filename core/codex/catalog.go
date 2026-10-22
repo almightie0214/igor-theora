@@ -8,15 +8,13 @@ import (
 
 const defaultCatalogURL = "https://chatgpt.com/backend-api/codex/models?client_version=0.159.0"
 
-// ServiceTier retains the provider's actual tier ID and public display metadata.
 type ServiceTier struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
 }
 
-// ModelCapabilities uses nil for unconfirmed metadata and an empty slice for a
-// confirmed empty list. It is display metadata, not request validation.
+// Nil is unconfirmed metadata and an empty slice is a confirmed empty list; display only, not request validation.
 type ModelCapabilities struct {
 	ReasoningEfforts []string      `json:"reasoning_efforts"`
 	ServiceTiers     []ServiceTier `json:"service_tiers"`
@@ -39,7 +37,6 @@ type catalogEntry struct {
 	Reasoning        json.RawMessage `json:"reasoning"`
 }
 
-// Catalog reads Codex model maximum context windows using current credentials.
 func (c *Client) Catalog(ctx context.Context) (map[string]int, error) {
 	models, err := c.CatalogModels(ctx)
 	if err != nil {
@@ -54,7 +51,6 @@ func (c *Client) Catalog(ctx context.Context) (map[string]int, error) {
 	return windows, nil
 }
 
-// CatalogModels reads windows and capabilities in one Codex catalog request.
 func (c *Client) CatalogModels(ctx context.Context) (map[string]CatalogModel, error) {
 	endpoint := c.opts.CatalogURL
 	if endpoint == "" {
@@ -81,8 +77,7 @@ func (c *Client) CatalogModels(ctx context.Context) (map[string]CatalogModel, er
 	return models, nil
 }
 
-// ListedModels reads the current connection's public model metadata.
-// Missing capability fields stay unknown; model names never imply support.
+// Model names never imply support.
 func (c *Client) ListedModels(ctx context.Context) (map[string]CatalogModel, error) {
 	if c.opts.ModelsURL == "" {
 		return nil, fmt.Errorf("model list unsupported")

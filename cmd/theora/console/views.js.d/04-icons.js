@@ -48,7 +48,6 @@ export const icons = {
 };
 export const chevron = folded => `<span class="chevron ${folded?'folded':''}">${icons.down}</span>`;
 export const smallButton = (text,attrs='') => `<button ${attrs.includes('class="')?attrs.replace('class="','class="small-label '):'class="small-label" '+attrs}>${esc(text)}</button>`;
-// sourceParts splits a server cut note from the text that actually arrived.
 export function sourceParts(text) {
  const raw=String(text??''), mark=raw.match(/… (\d+)자 더 \(원문 보기\)$/);
  if(!mark)return {text:raw,cut:0};

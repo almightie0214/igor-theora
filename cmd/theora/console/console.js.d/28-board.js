@@ -1,4 +1,3 @@
-// Every table starts in its default order: the empty order is distinct from choosing that column.
 function resetTables() {
  state.runningChip='';
  state.tableOrders={board:{sort:'',dir:'',filters:{goal:new Map()}},goals:{sort:'',dir:'',filters:{status:new Map()}},done:{sort:'',dir:'',filters:{goal:new Map()}}};
@@ -8,13 +7,11 @@ resetTables();
 const boardScreen=()=>state.boardView==='goals'?'goals':'board';
 const boardOrder=()=>state.tableOrders[boardScreen()];
 const columnOrder=()=>screen==='done'?state.tableOrders.done:boardOrder();
-// The server's own default order for 작업 이력 is what the empty order shows.
 const doneQuery=()=>{const order=state.tableOrders.done;return {sort:order.sort||'completed',dir:order.dir||'desc'};};
 const columnValue=(t,column)=>column==='goal'?V.goalKey(t):V.taskStatus(t);
 const columnLabel=(t,column,value)=>column==='goal'?V.goalLabel({id:t.goal,seq:t.goal_seq,title:t.goal_title},true):V.statusName(value);
 const hasColumnFilter=()=>Object.values(boardOrder().filters).some(values=>values.size);
 const columnMatches=(t,except='')=>Object.entries(boardOrder().filters).every(([column,values])=>column===except || !values.size || values.has(columnValue(t,column)));
-// The default board order is the ID order, and a chosen column reverses only when it asks to.
 function compareTasks(a,b) {
  const {sort,dir}=boardOrder();
  const n=sort==='task'?(a.title||'').localeCompare(b.title||'','ko'):sort==='goal'?(a.goal_seq||0)-(b.goal_seq||0):sort==='status'?V.taskStatuses.indexOf(V.taskStatus(a))-V.taskStatuses.indexOf(V.taskStatus(b)):a.seq-b.seq;

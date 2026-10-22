@@ -30,7 +30,7 @@ func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, er
 			return nil, false, fmt.Errorf("parse %s event %d: invalid JSON", event.Kind, event.Seq)
 		}
 		if event.Kind == agent.ModelRequest {
-			delta = agent.CheckpointRequest(requests[requestIndex])
+			delta = agent.CheckpointRequest(requests[requestIndex]) || requests[requestIndex].Refresh
 			if !delta {
 				items = requests[requestIndex].Items
 				request = requests[requestIndex]
@@ -46,6 +46,9 @@ func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, er
 			var response codex.Response
 			if err := json.Unmarshal([]byte(event.Payload), &response); err != nil {
 				return nil, false, fmt.Errorf("parse %s event %d: %w", event.Kind, event.Seq, err)
+			}
+			if response.Refresh {
+				continue
 			}
 			conversation.MeasureInput(request, response.Usage.Input)
 			request = codex.Request{}

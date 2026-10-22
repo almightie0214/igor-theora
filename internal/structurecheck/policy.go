@@ -7,17 +7,13 @@ import (
 	"encoding/hex"
 )
 
-// The exact implementation of discovery, AST metrics (including bounds), and
-// exception admission is the policy material. Embed only these production files;
-// report presentation and tests do not define measurement policy.
+// Only measurement and admission code defines policy identity, not reports or tests.
 //
 //go:embed automatic.go check.go complexity.go discovery.go exceptions.go manifest.go manifest_json.go metrics.go parse.go
 var policySources embed.FS
 
 var currentPolicyDigest = digestPolicyMaterial()
 
-// CurrentPolicyDigest identifies the policy material compiled into this checker.
-// It is evidence identity, not a format selector or a compatibility revision.
 func CurrentPolicyDigest() string { return currentPolicyDigest }
 
 func digestPolicyMaterial() string {
