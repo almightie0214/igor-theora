@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -94,7 +95,7 @@ func (p *HivePortal) Balance(ctx context.Context, client *http.Client, base stri
 		return Quota{}, ErrQuotaFormat
 	}
 	balance, err := strconv.ParseFloat(*body.Data.Billing.Balance, 64)
-	if err != nil {
+	if err != nil || math.IsNaN(balance) || math.IsInf(balance, 0) {
 		return Quota{}, ErrQuotaFormat
 	}
 	q := Quota{Credits: "$" + strconv.FormatFloat(balance, 'f', 2, 64), CreditState: "none"}
@@ -107,18 +108,16 @@ func (p *HivePortal) Balance(ctx context.Context, client *http.Client, base stri
 func (p *HivePortal) get(ctx context.Context, client *http.Client, base, path string, now time.Time) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, portalTimeout)
 	defer cancel()
-	if client == nil {
-		client = http.DefaultClient
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
 	if err != nil {
 		return nil, errors.New("invalid hive portal endpoint")
 	}
 	req.Header.Set("Accept", "application/json")
+	sent := p.cookieValues()
 	if cookie := p.cookieHeader(path, now); cookie != "" {
 		req.Header.Set("Cookie", cookie)
 	}
-	resp, err := client.Do(req)
+	resp, err := portalClient(client).Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -126,7 +125,8 @@ func (p *HivePortal) get(ctx context.Context, client *http.Client, base, path st
 		return nil, fmt.Errorf("hive portal request: %w", ErrProviderUnavailable)
 	}
 	defer resp.Body.Close()
-	p.adoptCookies(resp.Cookies(), now)
+	received := resp.Cookies()
+	p.adoptCookies(received, now)
 	data, err := io.ReadAll(io.LimitReader(resp.Body, portalLimit))
 	if err != nil {
 		if ctx.Err() != nil {
@@ -138,9 +138,35 @@ func (p *HivePortal) get(ctx context.Context, client *http.Client, base, path st
 		return nil, ErrPortalLogin
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, &ErrProviderRejected{Status: resp.StatusCode, Body: safeBody(data, p.cookieValues()...)}
+		return nil, &ErrProviderRejected{Status: resp.StatusCode, Body: safeBody(data, portalSecrets(sent, received, p.cookieValues())...)}
 	}
 	return data, nil
+}
+
+// portalClient forbids redirects without changing the caller's client, so a
+// 3xx stays this lookup's response instead of turning into the target's reply.
+func portalClient(client *http.Client) *http.Client {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	return &http.Client{
+		Transport:     client.Transport,
+		Timeout:       client.Timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+// portalSecrets keeps every cookie value the request and response carried, so a
+// replaced or dropped cookie stays hidden in an error body.
+func portalSecrets(sent []string, received []*http.Cookie, current []string) []string {
+	values := append([]string{}, sent...)
+	for _, c := range received {
+		values = append(values, c.Value)
+	}
+	for _, value := range current {
+		values = append(values, value)
+	}
+	return values
 }
 
 // cookieHeader sends the live cookies whose path is a prefix of the request path.
