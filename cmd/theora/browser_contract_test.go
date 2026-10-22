@@ -13,8 +13,7 @@ func TestConsoleTables(t *testing.T) {
 	runConsoleBrowser(t, consoleModuleDir(t, "console_table_views_test.mjs", "restart_dom.mjs"), "console_table_views_test.mjs")
 }
 
-// consoleScenarioFiles names every prepared scenario the pattern selects, so adding a scenario
-// needs no change here.
+// Names every prepared scenario the pattern selects, so adding one needs no change here.
 func consoleScenarioFiles(t *testing.T, dir, prefix string) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -34,7 +33,6 @@ func consoleScenarioFiles(t *testing.T, dir, prefix string) []string {
 	return names
 }
 
-// runConsoleScenarios runs each feature scenario as its own browser process.
 func runConsoleScenarios(t *testing.T, dir, prefix string) {
 	for _, name := range consoleScenarioFiles(t, dir, prefix) {
 		runConsoleBrowser(t, dir, name)
