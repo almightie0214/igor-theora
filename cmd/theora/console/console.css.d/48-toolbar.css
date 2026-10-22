@@ -1,0 +1,52 @@
+/* Shell: one fixed toolbar; overflow remains operable in the top layer. */
+.side-bottom{position:relative;margin-top:auto;display:flex;align-items:center;gap:4px;padding-top:12px}
+body.collapsed .side-bottom{flex-direction:column}
+body.collapsed #sidebar nav{margin-top:auto;margin-bottom:auto}
+body.collapsed #quota-card summary{width:28px;min-height:28px;padding:0;border:0;background:transparent}
+#sidebar nav a.active .icon{color:var(--accent)}
+#toolbar-right>#page-summary{font-size:12px}
+#toolbar-right .bulk-execution,#engine-actions{flex-wrap:nowrap}
+#toolbar-right .error-text{max-width:240px;white-space:normal}
+#toolbar-right:has(.error-text) #project-operations{max-height:28px;overflow:auto}
+#filters.search-folded #search{display:none}
+#filters.search-open{z-index:7}
+#filters.search-open #search{display:block;position:fixed;left:max(60px,calc(100vw - 420px));top:44px;width:min(360px,calc(100vw - 76px));z-index:9}
+#toolbar-menu{position:fixed;inset:auto;margin:0;padding:8px;max-width:calc(100vw - 16px);max-height:calc(var(--view-height,100dvh) - 56px);overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);box-shadow:var(--shadow-pop)}
+#toolbar-menu:popover-open{display:flex;flex-direction:column;gap:8px}
+#theme-menu{position:fixed;inset:auto;margin:0;padding:8px;box-sizing:border-box;width:min(680px, calc(100vw - 16px));max-height:calc(var(--view-height,100dvh) - 56px);overflow:auto;border:1px solid var(--line);border-radius:var(--r-md);background:var(--bg);color:var(--text);box-shadow:var(--shadow-pop)}
+#theme-menu:popover-open{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+#theme-menu .theme-card{display:flex;flex-direction:column;align-items:stretch;gap:8px;min-width:0;padding:8px;background:var(--bg);color:var(--text);border:1px solid var(--line-strong);border-radius:var(--r-md);white-space:normal;text-align:left}
+#theme-menu .theme-card[aria-pressed=true],#theme-menu .theme-card:focus-visible{outline:2px solid var(--accent-ring);outline-offset:-2px}
+.theme-mock{display:block;overflow:hidden;border:1px solid var(--line);border-radius:var(--r-sm);font-size:11px;line-height:16px;color:var(--text);text-align:left;pointer-events:none}
+.theme-run{display:flex;justify-content:space-between;padding:4px 8px;background:var(--bg-sub);border-bottom:1px solid var(--line);font-weight:600}
+.theme-run>span{color:var(--muted);font-weight:400}
+.theme-log{display:block;padding:4px 8px}
+.theme-read{padding:0 4px;border-radius:var(--r-sm);background:var(--log-read)}
+.theme-note{color:var(--text-sub)}
+.theme-actions{display:flex;align-items:center;gap:8px;padding:4px 8px;border-top:1px solid var(--line)}
+.theme-primary{padding:0 8px;border-radius:var(--r-sm);background:var(--accent-fill);color:var(--on-accent)}
+.theme-link{padding:0 4px;border-radius:var(--r-sm);background:var(--accent-soft);color:var(--accent-text)}
+#toolbar-menu .bulk-execution,#toolbar-menu #engine-actions,#toolbar-menu #counts{display:flex;flex-wrap:wrap;gap:4px}
+#toolbar-menu #page-summary{white-space:normal;max-width:320px}
+#toolbar-menu .icon-btn{width:auto;min-width:28px;padding:0 8px;justify-content:flex-start}
+#toolbar-menu .icon-btn::after{content:attr(aria-label);font-size:12px}
+#toolbar-menu .error-text{white-space:normal}
+/* The stage, not the viewport, decides whether both panes fit. */
+.panel-size{position:absolute;top:0;bottom:0;right:calc(var(--panel-width,50%) - 2px);width:4px;cursor:col-resize;touch-action:none;z-index:7;background:transparent}
+.panel-back{display:none!important}
+:is(#detail,#page-detail).expanded .panel-size{display:none}
+@container (width < 900px){#detail,#page-detail{position:absolute;inset:0;width:100%;min-width:0;z-index:6;border-left:0}.panel-size{display:none}.panel-back{display:inline-flex!important;margin-right:auto}#detail>.detail-toolbar,#page-detail>.detail-toolbar{float:none;display:flex;width:100%}#expand,[data-page-expand]{display:none}}
+#bottom-tabs{display:none}
+#bottom-menu{position:fixed;inset:auto calc(8px + var(--safe-right)) calc(64px + var(--safe-bottom)) auto;margin:0;padding:8px;max-width:calc(100vw - 16px);max-height:calc(var(--view-height,100dvh) - 80px);overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);box-shadow:var(--shadow-pop)}
+#bottom-menu:popover-open{display:grid;gap:4px}
+#bottom-menu>a{padding:8px;border-radius:4px}
+#bottom-tabs a.active,#bottom-menu a.active{background:var(--accent-soft);color:var(--accent-text);box-shadow:inset 0 0 0 1px var(--accent)}
+@media (width < 1024px){#collapse{display:none}}
+@media (width < 689px){#sidebar{display:none}body #workspace,body.collapsed #workspace{margin-left:0}#bottom-tabs{min-height:56px;padding-bottom:var(--safe-bottom);display:flex;align-items:stretch;justify-content:space-around;background:var(--bg);border-top:1px solid var(--line);flex:none}#bottom-tabs a,#bottom-tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;flex:1;min-width:0;font-size:11px;border-radius:4px}#bottom-tabs .icon-btn{width:auto;min-height:55px}/* The in-flow nav bar leaves no room for a fixed toast, so it sits above it. */#toasts{bottom:calc(72px + var(--safe-bottom));max-height:calc(var(--view-height,100dvh) - 88px)}#phone-quota #quota-card summary{width:auto;height:auto;padding:8px}#phone-quota .quota-text{display:flex}#phone-quota #quota-list{position:static;width:auto;max-height:40vh}#filters.search-open #search{left:12px;width:calc(100vw - 24px)}}
+/* The editable-focus fold moves the same bottom nav into the header menu (§18.4). */
+#toolbar-menu #bottom-tabs{display:flex;flex-direction:column;min-height:0;padding:0;border-top:0;gap:0;background:transparent}
+#toolbar-menu #bottom-tabs a,#toolbar-menu #bottom-more{flex-direction:row;justify-content:flex-start;gap:8px;min-height:32px;padding:0 8px;font-size:13px;border-radius:var(--r-md)}
+#toolbar-menu #bottom-more{width:auto;min-width:0}
+/* Editable text keeps the touch minimum so focusing it does not zoom the page (§2, §5.7). */
+@media (hover: none),(pointer: coarse){input:not([type=checkbox]):not([type=range]),textarea,#design-text,#task-message,[contenteditable="true"]{font-size:16px}
+/* The folded nav keeps the same 44 touch targets as the in-column bar. */#toolbar-menu #bottom-tabs a,#toolbar-menu #bottom-more{min-height:44px;padding:0 8px}}

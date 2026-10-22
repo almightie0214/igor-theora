@@ -1,0 +1,128 @@
+function clearDetailActions() {
+ const actions=$('detail-actions');if(actions)actions.replaceChildren();
+}
+function clearTaskDetail(changeURL=true) {
+ saveDraft();
+ state.selected='';state.detailSerial++;state.logSerial++;clearDetailActions();
+ detailOpener=null;detailHome='';detailGoal='';$('detail').hidden=true;$('detail').classList.remove('expanded');markSelected();
+ if(changeURL)address(home,'replace');
+ if(changeURL)routeTask='';
+ syncPolling();sizePanels();
+}
+// Closing a detail returns to the list it covered: selection cleared, focus on its opener.
+function closeTaskDetail(opener=null) {
+ const back={element:opener||detailOpener,task:state.selected,goal:detailGoal};
+ clearTaskDetail();paintPagePanel();focusListTarget(back);
+}
+$('close-detail').onclick=()=>closeTaskDetail();
+function paintExpand() {
+  const button=$('expand'),expanded=$('detail').classList.contains('expanded');
+  button.setAttribute('aria-label',expanded?'축소':'확대');
+  button.innerHTML=V.icons[expanded?'collapse':'expand'];
+}
+$('expand').onclick=()=>{$('detail').classList.toggle('expanded');sizePanels();paintExpand();};
+paintExpand();
+const panelWidths=new Map();
+function panelKey(panel) {
+ return ['panelWidth',panel.id,screen,state.project||state.source||currentProject(),panel.id==='detail'?state.taskRef:(state.projectDetail||currentProject())].join(':');
+}
+function panelRange() {
+ const width=$('stage').getBoundingClientRect().width;
+ return {width,min:Math.max(35,420/width*100),max:Math.min(75,(width-480)/width*100)};
+}
+function sizePanels() {
+ const {width,min,max}=panelRange();
+ for(const panel of [$('detail'),$('page-detail')]) {
+  const key=panelKey(panel);
+  if(!panelWidths.has(key)){
+   let share=50;try{const saved=Number(localStorage.getItem(key));if(Number.isFinite(saved)&&saved>=35&&saved<=75)share=saved;}catch{}
+   panelWidths.set(key,share);
+  }
+  const value=width<900?100:Math.min(max,Math.max(min,panelWidths.get(key)));
+  panel.style.setProperty('--panel-width',value+'%');
+  const handle=panel.querySelector('.panel-size');
+  handle.setAttribute('aria-valuemin',width<900?'100':min.toFixed(2));handle.setAttribute('aria-valuemax',width<900?'100':max.toFixed(2));
+  handle.setAttribute('aria-valuenow',value.toFixed(2));handle.setAttribute('aria-valuetext',Math.round(value)+'%');
+ }
+ const panel=[$('detail'),$('page-detail')].find(panel=>!panel.hidden);
+ $('content-wrap').inert=!!panel&&(width<900||panel.classList.contains('expanded'));
+ // A closed detail discards its log, and its headings leave the observation with it.
+ pruneRunHeads();
+}
+// A covered list cannot be touched; a returned one gets its own item back.
+function focusListTarget(back) {
+ const element=back?.element;
+ if(element?.isConnected && !element.closest?.('[hidden]')){element.focus({preventScroll:true});return;}
+ const matches=[...document.querySelectorAll('#content [data-task]')].filter(node=>node.dataset.task===back?.task);
+ const slot=node=>node.closest('[data-graph-goal]')?.dataset.graphGoal||'';
+ // The node that opened the detail is the one to take back, not the same Task in another Goal.
+ const target=matches.find(node=>back?.goal && slot(node)===back.goal && !node.closest('[hidden]'))
+  ||matches.find(node=>node.matches('tr[data-task]') && !node.closest('[hidden]'))
+  ||matches.find(node=>!node.closest('[hidden]'))
+  ||$('content')?.querySelector('.table-scroll');
+ target?.focus({preventScroll:true});
+}
+function setPanelWidth(panel,value) {
+ const {min,max}=panelRange();
+ const share=Math.min(max,Math.max(min,value));panelWidths.set(panelKey(panel),share);
+ remember(panelKey(panel),String(share));sizePanels();
+}
+for(const panel of [$('detail'),$('page-detail')]) {
+ const handle=panel.querySelector('.panel-size');let drag=null;
+ handle.addEventListener('keydown',event=>{
+  if(!['ArrowLeft','ArrowRight'].includes(event.key))return;
+  event.preventDefault();setPanelWidth(panel,parseFloat(panel.style.getPropertyValue('--panel-width'))+(event.key==='ArrowLeft'?1:-1));
+ });
+ handle.addEventListener('pointerdown',event=>{
+  if(event.button!==0)return;
+  event.preventDefault();drag={id:event.pointerId,start:parseFloat(panel.style.getPropertyValue('--panel-width')),x:event.clientX};handle.setPointerCapture(event.pointerId);
+ });
+ handle.addEventListener('pointermove',event=>{if(drag?.id===event.pointerId)setPanelWidth(panel,drag.start+(drag.x-event.clientX)/panelRange().width*100);});
+ handle.addEventListener('pointerup',()=>{drag=null;});
+ handle.addEventListener('pointercancel',()=>{if(drag)setPanelWidth(panel,drag.start);drag=null;});
+ handle.addEventListener('lostpointercapture',()=>{drag=null;});
+}
+new ResizeObserver(sizePanels).observe($('stage'));
+new MutationObserver(sizePanels).observe($('stage'),{subtree:true,attributes:true,attributeFilter:['hidden','class']});
+$('detail-back').onclick=()=>closeTaskDetail();
+$('raw').onclick=()=>{const raw=$('raw');raw.setAttribute('aria-pressed',String(raw.getAttribute('aria-pressed')!=='true'));state.logSerial++;state.logBusy=false;state.after=0;$('detail-log').replaceChildren();pruneRunHeads();loadLog();};
+function detailTab(tab) {
+ state.detailTab=['log','goal','task'].includes(tab)?tab:'log';
+ for (const button of document.querySelectorAll('[data-detail-tab]')) {
+  const active=button.dataset.detailTab===state.detailTab;
+  button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;
+ }
+ $('detail-log').hidden=state.detailTab!=='log';$('log-pane').hidden=state.detailTab!=='log';$('raw').hidden=state.detailTab!=='log';
+ $('detail-goal').hidden=state.detailTab!=='goal';$('detail-overview').hidden=state.detailTab!=='task';
+ if(state.detailTab==='goal')loadGoal();
+ if(state.detailTab==='task' && state.task && state.taskDirty){state.taskDirty=false;refreshTask(state.serial).catch(fail);}
+}
+for (const button of document.querySelectorAll('[data-detail-tab]')) button.onclick=()=>{remember('detailTab',button.dataset.detailTab);detailTab(button.dataset.detailTab);};
+$('detail').querySelector('nav').addEventListener('keydown',event=>{
+  const tabs=[...document.querySelectorAll('[data-detail-tab]')];
+  const index=tabs.indexOf(document.activeElement);
+  if(index<0||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+  event.preventDefault();
+  const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:(index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;
+  const button=tabs[next];
+  remember('detailTab',button.dataset.detailTab);detailTab(button.dataset.detailTab);button.focus();
+});
+$('log-copy').onclick=async()=>{
+  const panel=state.detailTab==='goal'?$('detail-goal'):state.detailTab==='task'?$('detail-overview'):$('detail-log');
+  try{await navigator.clipboard.writeText(panel?.innerText||'');}catch(error){fail(error);}
+};
+try {state.detailTab=localStorage.getItem('detailTab')||'log';}catch{}
+detailTab(state.detailTab);
+function get(path,format='json') {
+ const id=++readID, controller=new AbortController(), origin=addressKey;
+ const cancelled=()=>Object.assign(new Error('읽기 취소'),{cancelled:true,address:origin});
+ // Finish locally even if a transport delivers its body after abort.
+ const stopped=new Promise((_,reject)=>controller.signal.addEventListener('abort',()=>reject(cancelled()),{once:true}));
+ const result=(async()=>{
+  const response=await fetch(path,{cache:'no-store',signal:controller.signal});
+  if(!response.ok)throw new Error(`${response.status}: ${await response.text()}`);
+  return response[format]();
+ })();
+ const promise=Promise.race([result,stopped]).catch(error=>{throw controller.signal.aborted?cancelled():Object.assign(error,{address:origin});}).finally(()=>liveReads.delete(id));
+ liveReads.set(id,{address:origin,controller,promise});return promise;
+}

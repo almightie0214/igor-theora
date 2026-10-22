@@ -1,0 +1,108 @@
+Object.assign(state,{compareData:null,compareForm:null});
+async function drawCompare(serial) {
+ const path=route, report=path.startsWith('/compare/report/');
+ const data=await get(report?'/api'+path:'/api/compare');
+ if(serial!==state.serial || path!==route)return;
+ state.compareData=data;paintCompare();
+}
+function paintCompare() {
+ if(!state.compareData || screen!=='compare')return;
+ const wrap=$('content-wrap'), top=wrap.scrollTop;
+ const report=route.startsWith('/compare/report/');
+ if(report && state.compareData.id!==route.split('/')[3])return;
+ if(!report && !state.compareData.compares)return;
+ $('content').innerHTML=report?V.compareReport(state.compareData,state.goalPending):V.compareList(state.compareData);
+ wrap.scrollTop=top;
+ if(report)return;
+ // The list reached by leaving a report returns focus to the row that opened it.
+ const back=state.pageFocus;state.pageFocus=null;
+ if(back?.compare)[...$('content').querySelectorAll('tr[data-compare]')].find(row=>row.dataset.compare===back.compare)?.focus({preventScroll:true});
+}
+async function compareDialog(opener) {
+ if($('compare-dialog'))return;
+ const ids=new Set((state.compareData?.compares||[]).map(c=>c.id)), date=new Date();
+ const prefix='c'+String(date.getMonth()+1).padStart(2,'0')+String(date.getDate()).padStart(2,'0')+'-';
+ let n=1;while(ids.has(prefix+n))n++;
+ const dialog=document.createElement('dialog');dialog.id='compare-dialog';dialog.innerHTML=V.compareDialog(prefix+n);
+ const form={dialog,selected:new Set(),page:1,rows:[],serial:0,busy:false,models:{}};
+ state.compareForm=form;document.body.append(dialog);
+ dialog.returnFocus=opener||document.activeElement;dialog.onclose=()=>{const back=dialog.returnFocus;form.serial++;dialog.remove();if(state.compareForm===form)state.compareForm=null;queueMicrotask(()=>returnFocus(back));};
+ dialog.oncancel=event=>{if(form.busy)event.preventDefault();};
+ $('compare-arms').innerHTML=['a','b'].map(name=>V.compareArm(name)).join('');
+ $('compare-search').oninput=()=>{form.page=1;loadCompareCandidates(form);};
+ $('compare-candidates').onchange=event=>{
+  const key=event.target.dataset.compareSource;if(!key)return;
+  if(event.target.checked)form.selected.add(key);else form.selected.delete(key);
+  $('compare-count').textContent=`선택 ${form.selected.size}개`;
+ };
+ $('compare-form').onsubmit=event=>{event.preventDefault();submitCompare(form);};
+ dialog.showModal();loadCompareCandidates(form);
+ try {
+  form.models=(await get('/api/settings')).models;
+  if(state.compareForm!==form)return;
+  for(const arm of dialog.querySelectorAll('.compare-arm'))arm.querySelector('.model-menu').innerHTML=V.modelMenu('compare',arm.dataset.model,form.models);
+ }catch(error){if(!error.cancelled && state.compareForm===form)$('compare-error').textContent=error.message;}
+}
+async function loadCompareCandidates(form) {
+ const serial=++form.serial, page=form.page, query=$('compare-search').value;
+ $('compare-more').disabled=true;
+ if(page===1){form.rows=[];$('compare-candidates').innerHTML=V.empty('불러오는 중…');}
+ try {
+  const data=await get(`/api/compare/candidates?q=${encodeURIComponent(query)}&page=${page}`);
+  if(state.compareForm!==form || serial!==form.serial)return;
+  form.rows=page===1?data.rows:form.rows.concat(data.rows);
+  $('compare-candidates').innerHTML=V.compareCandidates(form.rows,form.selected);
+  $('compare-more').hidden=page*50>=data.total;
+ }catch(error){if(!error.cancelled && state.compareForm===form && serial===form.serial){form.page=Math.max(1,page-1);$('compare-error').textContent=error.message;}}
+ finally{if(state.compareForm===form && serial===form.serial)$('compare-more').disabled=false;}
+}
+function pickCompareModel(option) {
+ const arm=option.closest('.compare-arm'), value=option.dataset.pick;
+ closeMenus();arm.dataset.model=value;
+ const r=selectedModel(arm),button=arm.querySelector('.model-name'),c=entryCapability(arm,state.compareForm.models),select=arm.querySelector('[name=effort]');
+ button.textContent=r.provider+'/'+r.model;button.focus();
+ const current=select.value||'high',levels=V.modelLevels(c),note=V.effortNote(c,current);
+ select.innerHTML=[...new Set([...(levels.length?levels:[current]),...(note?[current]:[])])].map(e=>`<option value="${V.esc(e)}" ${e===current?'selected':''}>${V.esc(e)}${e===current&&note?' · '+note:''}</option>`).join('');
+ select.value=current;entryFast(arm,c,true);
+ arm.querySelector('.model-menu').innerHTML=V.modelMenu('compare',value,state.compareForm.models);
+}
+async function compareAction(action,button) {
+ if(action==='compare-new'){await compareDialog(button);return;}
+ const form=state.compareForm;if(!form || form.busy)return;
+ if(action==='compare-cancel'){form.dialog.close();return;}
+ if(action==='compare-more'){form.page++;await loadCompareCandidates(form);return;}
+ if(action==='compare-arm-add'){
+  const names=new Set([...form.dialog.querySelectorAll('[name=arm]')].map(input=>input.value));
+  let n=1;while(names.has('arm'+n))n++;
+  $('compare-arms').insertAdjacentHTML('beforeend',V.compareArm('arm'+n,form.models));return;
+ }
+ if(action==='compare-arm-delete'){
+  if(form.dialog.querySelectorAll('.compare-arm').length>2)button.closest('.compare-arm').remove();
+ }
+}
+function comparePlan(form) {
+ const arms={};
+ for(const arm of form.dialog.querySelectorAll('.compare-arm')) {
+  const name=arm.querySelector('[name=arm]').value, r=selectedModel(arm);
+  if(Object.hasOwn(arms,name))throw new Error('arm 이름이 중복됩니다.');
+  if(!r.model)throw new Error('각 arm의 모델을 선택하세요.');
+  arms[name]=[{...r,effort:arm.querySelector('[name=effort]').value,service_tier:arm.dataset.tier||''}];
+ }
+ return {id:form.dialog.querySelector('[name=id]').value,arms,tasks:[...form.selected]};
+}
+async function submitCompare(form) {
+ if(form.busy || state.writeBusy)return;
+ const button=form.dialog.querySelector('[type=submit]'), fields=form.dialog.querySelector('fieldset');
+ try {
+  const plan=comparePlan(form);
+  if(!plan.tasks.length)throw new Error('Task를 선택하세요.');
+  form.busy=true;state.writeBusy=true;fields.disabled=true;button.disabled=true;$('compare-error').textContent='';
+  await post('/compare/add',plan);
+  form.dialog.close();await navigate('/compare/report/'+plan.id);
+ }catch(error){if(form.dialog.open)$('compare-error').textContent=error.message;else fail(error);}
+ finally{if(form.busy)state.writeBusy=false;form.busy=false;fields.disabled=false;button.disabled=false;}
+}
+// The compare dialog's controls; its submit is the form's own handler.
+for(const name of ['compare-new','compare-cancel','compare-more','compare-arm-add','compare-arm-delete'])
+ onAction(name, button=>compareAction(name,button));
+

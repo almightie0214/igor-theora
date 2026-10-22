@@ -1,0 +1,57 @@
+.table-scroll{width:100%;max-width:100%;min-width:0;overflow-x:auto;touch-action:pan-x pan-y}
+.table-scroll:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
+.task-table{width:100%;table-layout:fixed}
+.task-table[data-table="board"]{min-width:652px}
+.task-table[data-table="goals"]{min-width:532px}
+.task-table[data-table="done"]{min-width:634px}
+.task-table th{height:32px}
+[data-table] th[data-col]{position:relative}
+[data-table] th:has(.column-size){padding-right:16px}
+.column-size{position:absolute;right:0;top:0;width:12px;height:100%;cursor:col-resize;touch-action:none;user-select:none}
+.column-size::after{content:"";position:absolute;right:3px;top:6px;bottom:6px;border-right:1px solid var(--line-strong)}
+.column-size:is(:hover,:focus)::after{border-right-color:var(--accent)}
+.column-size:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
+.task-table td{overflow:hidden;white-space:nowrap}
+.task-table small{display:block}
+.task-table .goal-number{display:flex;align-items:center;gap:6px;min-width:0}
+.goal-number>.mono{flex:none}
+.goal-number>.full-title{min-width:0}
+.goal-number .clip{min-width:0}
+.badge.closed{background:var(--pending-bg)}
+.task-table td button{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.task-title{font-weight:500}
+.task-title small{font-weight:400}
+.task-table td[data-col=actions]{padding:0 12px;text-align:right}
+.execution-icon,.task-execution .execution-icon,.bulk-execution .execution-icon,tr.group .execution-icon,tr.group .bulk-execution .execution-icon{width:28px;height:auto;min-height:28px;padding:0;flex:none;justify-content:center}
+.execution-icon svg[data-icon=spinner]{animation:log-spin 1s linear infinite}
+.task-table .task-execution .error-text{position:relative}
+.clip{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.full-title:is(:hover,:focus),.goal-group-actions button:is(:hover,:focus-visible) .clip{white-space:nowrap}
+.full-title:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
+.subtext{font-size:12px;color:var(--muted)}
+tr.group button{border:0;background:transparent;padding:0;justify-content:flex-start;width:100%;font-weight:600;height:auto;min-height:28px}
+.status-group-head{display:flex;align-items:center;gap:4px}
+tr.group .status-group-head button{width:auto;flex:none}
+tr.group .status-group-head>[data-group]{margin-right:8px}
+tr.group .status-group-head .group-run{margin-left:auto;white-space:nowrap}
+tr.group .status-group-head .small-label[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-text)}
+#board-result{margin:8px 0;font-size:13px;color:var(--text-sub)}
+tr.group .dot.blocked{background:var(--blocked)}
+tr.group .dot.running{background:var(--running)}
+tr.group .dot.pending{background:var(--pending)}
+.row-actions{display:inline-flex;max-width:100%;vertical-align:middle;align-items:center;justify-content:flex-end;gap:4px;opacity:0}
+.row-actions .task-execution{flex-wrap:nowrap;min-width:0}
+.row-actions .task-execution .error-text{flex-basis:auto}
+tr:is(:hover,:focus-within,.selected) .row-actions{opacity:1}
+.task-table .row-actions .execution-icon{width:24px;height:24px;min-height:24px}
+.row-actions small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--muted)}
+tr:is(:hover,.selected) .muted,tr:is(:hover,.selected) .subtext{color:var(--text-sub)}
+tr[tabindex]:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
+tr.selected:focus-visible,tr[data-task].selected:focus-visible{outline:2px solid var(--accent-ring);outline-offset:-2px}
+table .badge.badge,#counts .badge.badge{background:transparent;padding:0;color:var(--text-sub)}
+table .badge.pending::before{background:var(--pending)}
+table .badge.running::before{background:var(--running)}
+table .badge.blocked::before{background:var(--blocked)}
+table .badge:is(.done,.closed,.success)::before{background:var(--done)}
+.usage-table :is(th,td):not(:first-child),.project-table :is(th,td):is([data-col=progress],[data-col=running],[data-col=pending]),.goal-table :is(th,td)[data-col=progress],td[data-col=attempt]{text-align:right;font-variant-numeric:tabular-nums}
+@media (hover: none),(pointer: coarse){.row-actions{opacity:1}.task-table .row-actions .execution-icon{width:44px;height:44px;min-height:44px}}
