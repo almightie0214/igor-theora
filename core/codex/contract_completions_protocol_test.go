@@ -193,7 +193,7 @@ func checkCompletionsDecodeStream(t *testing.T) {
 	want := []Item{{Kind: "message", Role: "assistant", Text: "Hello"},
 		{Kind: "function_call", CallID: "call-a", Name: "read", Arguments: `{"path":"a"}`},
 		{Kind: "function_call", CallID: "call-b", Name: "write", Arguments: "{}"}}
-	if err != nil || got.Status != "completed" || !reflect.DeepEqual(got.Items, want) || got.Usage != (Usage{9, 4, 2}) {
+	if err != nil || got.Status != "completed" || !reflect.DeepEqual(got.Items, want) || got.Usage != (Usage{Input: 9, Output: 4, CachedInput: 2}) {
 		t.Fatalf("response %+v error %v", got, err)
 	}
 	if len(events) != 6 || events[0].Target != (TargetAccount{Provider: "hive", Model: "m", Account: ""}) {

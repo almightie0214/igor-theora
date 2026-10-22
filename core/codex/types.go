@@ -61,6 +61,7 @@ type Request struct {
 	Items                              []Item
 	Tools                              []ToolSpec
 	CacheTTL                           string `json:"CacheTTL,omitempty"`
+	Refresh                            bool   `json:"Refresh,omitempty"`
 	// 0 omits the output cap.
 	MaxOutputTokens int `json:"MaxOutputTokens,omitempty"`
 }
@@ -82,7 +83,7 @@ type ToolSpec struct {
 	Parameters        json.RawMessage
 }
 
-type Usage struct{ Input, Output, CachedInput int }
+type Usage struct{ Input, Output, CachedInput, CacheWrite5m, CacheWrite1h int }
 
 type Response struct {
 	Provider, Model, Account string
@@ -92,11 +93,15 @@ type Response struct {
 	Usage                    Usage
 	Status, Error, ErrorCode string
 	CacheTTL                 string `json:"CacheTTL,omitempty"`
+	Refresh                  bool   `json:"Refresh,omitempty"`
+	Effort, ServiceTier      string
 }
 
 var ErrProviderUnavailable = errors.New("provider_unavailable")
 
 var ErrContextOverflow = errors.New("provider context window exceeded")
+
+var ErrRefreshSkipped = errors.New("cache refresh skipped")
 
 // An empty CacheKey uses RunID.
 func (r Request) cacheID() string {

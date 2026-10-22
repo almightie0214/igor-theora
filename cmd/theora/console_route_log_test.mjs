@@ -81,6 +81,19 @@ async function checkLog() {
  assert.equal(outputLine.querySelector('.event-detail').children.length,1);assert.equal(outputLine.querySelector('pre').textContent,'arrived output');
  assert.equal(writeLine.querySelector('pre'),writeBody,'successful writes keep the call body');
  assert.deepEqual(requests.slice(arrival).filter(p=>p.includes('&event=')).map(p=>new URL(p,location).searchParams.get('event')),['42']);
+ // Refresh pairs neither consume pending model usage nor replace a main request's timing or waiting row.
+ batch=[section(51,[event(50,'model_request',{at:'2026-01-01T00:00:00Z',model:'a',effort:'high'}),event(51,'model_response',{calls:1,model:'a',usage:'main'})])];
+ await run('loadLog()');const refreshed=$('log-run-51'),waiting=refreshed.querySelector('.event-waiting');
+ batch=[section(51,[event(52,'model_request',{refresh:true,at:'2026-01-01T00:04:30Z',model:'other',effort:'low'})])];
+ await run('loadLog()');assert.equal(refreshed.querySelector('.event-waiting'),waiting);assert.equal(refreshed.querySelectorAll('.event').length,0);
+ batch=[section(51,[event(53,'model_response',{refresh:true,at:'2026-01-01T00:04:32Z',model:'other',calls:0,usage:'refresh tokens',message:'discarded'}),event(54,'tool_call',{label:'run',call:'refresh-tool'})])];
+ await run('loadLog()');const refreshRows=refreshed.querySelectorAll('.event');assert.equal(refreshRows.length,2);
+ assert.equal(refreshRows[0].querySelector('.kind-chip').textContent,'캐시 갱신');assert.equal(refreshRows[0].querySelector('.event-text').textContent,'');
+ assert.equal(refreshRows[0].querySelector('.event-usage').textContent,'refresh tokens · 2초');assert.equal(refreshRows[1].querySelector('.event-usage').textContent,'main · 2초');
+ batch=[section(51,[event(55,'model_request',{at:'2026-01-01T00:05:00Z',model:'a'}),event(56,'model_request',{refresh:true,at:'2026-01-01T00:05:01Z'}),event(57,'model_response',{refresh:true,at:'2026-01-01T00:05:02Z',model:'other',calls:0,usage:'second refresh'}),event(58,'model_response',{at:'2026-01-01T00:05:04Z',model:'a',calls:0,message:'continued',usage:'continued tokens'})],{open:false})];
+ await run('loadLog()');assert.equal(refreshed.querySelectorAll('.event').length,4);assert.equal(refreshed.querySelectorAll('.kind-chip').filter(n=>n.textContent==='캐시 갱신').length,2);
+ assert.ok(!refreshed.textContent.includes('(빈 응답)'));assert.ok(!refreshed.textContent.includes('전환'));assert.ok(!refreshed.textContent.includes('discarded'));
+ assert.equal(refreshed.querySelectorAll('.event-usage').at(-1).textContent,'continued tokens · 4초');
  context.fetch=original;
  for(const [kind,label,tone,shown] of [['stage_start','', 'start'],['model_response','','model'],['note','','note'],['needs_input','','error'],...['read_file','list_dir','search'].map(x=>['tool_call',x,'read']),...['edit_file','write_file','delete_file'].map(x=>['tool_call',x,'write']),['tool_call','run','run'],['tool_call','submit','submit'],['tool_call','ask_user','submit'],['tool_call','read_output','read','출력'],['tool_call','diff','read','비교'],['tool_call','skill','read','스킬'],['tool_call','submit_review','submit','판정']]) {
   const root=new Element();root.innerHTML=V.eventChip({kind,label});assert.ok(root.querySelector('.kind-'+tone),kind+label);if(shown)assert.equal(root.querySelector('.kind-chip').textContent,shown);

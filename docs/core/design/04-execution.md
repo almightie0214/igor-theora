@@ -198,6 +198,8 @@ reset은 슬롯 밖 열린 run을 정리하고 running Task의 열린 run 전부
 3. `tool_result`를 call_id로 짝지어 붙이고 결과 없는 function_call은 제외한다.
 4. 중단된 implement를 이을 때만 RoundMessage 자리에 `# Restart`를 붙인다. 본문은 “프로세스가 재시작됐다. 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. worktree는 그대로다. `git status`·`git diff`로 확인하고 계속하라.”다. provider 실패 뒤에는 첫 문장을 “provider 요청이 실패해 run이 끝났다(<kind>).”로 바꾼다.
 
+Refresh 요청·응답 쌍은 기록에만 남고 대화 snapshot·응답 Items·입력 측정에는 쓰지 않는다. 요청 참조 인덱스는 유지해 뒤의 본 요청을 같은 방식으로 재조립한다. 예산 이월의 토큰·target·첫 응답/compaction 직후 상태, implement 실행 시간, 마지막 응답 target·Sink의 priorTarget, 답 뒤 본 요청 판별에서도 Refresh를 제외한다. 보조 캐시 읽기가 실제 대화를 되감거나 예산·실행 시간을 소모하게 하지 않기 위해서다. compaction 요청 판별(`CheckpointRequest`)은 그대로다.
+
 새 fix round를 열 때는 `# Round n`만 보내며 Restart를 함께 보내지 않는다. review-fix implement를 중단 지점부터 이을 때는 Restart에 현재 findings를 붙여 dispositions 의무를 유지한다. 답 뒤 재진입은 `# Operator answer`와 현재 findings를 쓴다. 첫 요청 전에 다시 끊겨도 같은 round의 `continued_from`과 요청 없는 implement를 거슬러 답·한도 승인 원본을 찾아 같은 메시지·대화로 잇는다. 본 요청이 이미 있었다면 Restart 경로다.
 
 | 마지막 stage·기록 | 재진입 |

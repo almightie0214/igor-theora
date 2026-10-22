@@ -2,14 +2,17 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func TestTaskAdmission(t *testing.T) {
@@ -78,6 +81,8 @@ func TestRestart(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"RestartContinuesImplement", caseRestartContinuesImplement},
 		{"RestartInvalidMaterialResets", caseRestartInvalidMaterialResets},
+		{"RefreshTransparent", caseRestartRefreshTransparent},
+		{"RefreshBudgetBoundaries", caseRefreshBudgetBoundaries},
 	})
 }
 
@@ -696,6 +701,121 @@ func caseGoalReviewTouchesKeepScope(t *testing.T) {
 	ordinary := f.task("t1")
 	if err := f.db.SetGoalReviewTouches(f.ctx, "g1", "t1", []string{"a/z.go"}); err == nil || !reflect.DeepEqual(f.task("t1"), ordinary) {
 		t.Fatal("ordinary Task write was not rejected without effects", err)
+	}
+}
+
+func caseRestartRefreshTransparent(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	_, a := seedRestartAttempt(t, f)
+	main := response(codex.Item{Kind: "message", Role: "assistant", Text: "main response"})
+	main.Provider, main.Model, main.Account = "claude", "implementer", "claude"
+	appendRestartEvent(t, f, a.runID, agent.ModelResponse, main, f.clock.Now().Add(time.Minute))
+	events, err := f.db.Events(f.ctx, a.runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, found, err := conversationFromEvents(events)
+	if err != nil || !found {
+		t.Fatalf("baseline conversation: %v %v", found, err)
+	}
+	requests, err := RunRequests(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refresh := requests[0]
+	refresh.Refresh = true
+	appendRestartEvent(t, f, a.runID, agent.ModelRequest, refresh, f.clock.Now().Add(5*time.Minute))
+	poison := response(codex.Item{Kind: "message", Role: "assistant", Text: "refresh output"})
+	poison.Refresh, poison.Provider, poison.Model, poison.Account = true, "claude", "other", "claude-2"
+	poison.Usage.Input = 10000
+	a.priorTarget = main.Target()
+	payload, err := json.Marshal(poison)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.clock.advance(6 * time.Minute)
+	if err := f.e.agentSpec(f.ctx, a, "implementer").Sink(agent.ModelResponse, payload); err != nil {
+		t.Fatal(err)
+	}
+	if a.priorTarget != main.Target() {
+		t.Fatalf("refresh changed live target: %+v", a.priorTarget)
+	}
+	events, err = f.db.Events(f.ctx, a.runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mainRequest, err := hasMainRequest(events[2:]); err != nil || mainRequest {
+		t.Fatalf("refresh counts as answer delivery: %v %v", mainRequest, err)
+	}
+	payloads, err := CompactRequests(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.ReplaceRequestPayloads(f.ctx, a.runID, payloads); err != nil {
+		t.Fatal(err)
+	}
+	checkRefreshRestart(t, f, want, main.Target())
+}
+
+func checkRefreshRestart(t *testing.T, f *fixture, want *agent.Conversation, target codex.TargetAccount) {
+	f.e = New(f.deps)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	next := f.e.continued[taskKey{"g1", "t1"}]
+	if next == nil {
+		t.Fatalf("continuation absent: %s", f.log.String())
+	}
+	spec := f.e.agentSpec(f.ctx, next, "implementer")
+	if !reflect.DeepEqual(spec.Prior, want) || spec.PriorTarget != target || next.budgetTarget != target || next.spentTokens != 6 || next.spentDuration != time.Minute {
+		t.Fatalf("refresh changed continuation: prior=%+v target=%+v budget=%+v tokens=%d duration=%s", spec.Prior, spec.PriorTarget, next.budgetTarget, next.spentTokens, next.spentDuration)
+	}
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		items := append(append([]codex.Item(nil), want.Items...), codex.Item{Kind: "message", Role: "user", Text: restartMessage})
+		if !reflect.DeepEqual(req.Items, items) {
+			t.Errorf("refresh leaked into actual restart request: %+v", req.Items)
+		}
+		return writeSubmit("t1.txt", "complete\n"), nil
+	})
+	f.done()
+}
+
+func caseRefreshBudgetBoundaries(t *testing.T) {
+	t.Parallel()
+	for _, delta := range []bool{false, true} {
+		t.Run(map[bool]string{false: "first", true: "after compaction"}[delta], func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			_, a := seedTaskImplementRun(t, f, "t1")
+			main := codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: "main"}}}
+			if delta {
+				checkpoint := main
+				checkpoint.OutputSchema = json.RawMessage(`{}`)
+				appendRestartEvent(t, f, a.runID, agent.ModelRequest, checkpoint, f.clock.Now())
+				appendRestartEvent(t, f, a.runID, agent.ModelResponse, response(), f.clock.Now())
+			}
+			refresh := main
+			refresh.Refresh = true
+			appendRestartEvent(t, f, a.runID, agent.ModelRequest, refresh, f.clock.Now())
+			refreshed := response()
+			refreshed.Refresh = true
+			appendRestartEvent(t, f, a.runID, agent.ModelResponse, refreshed, f.clock.Now())
+			appendRestartEvent(t, f, a.runID, agent.ModelRequest, main, f.clock.Now())
+			appendRestartEvent(t, f, a.runID, agent.ModelResponse, response(), f.clock.Now())
+			events, err := f.db.Events(f.ctx, a.runID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tokens, _, err := stageSpent(store.Run{ID: a.runID, StartedAt: f.clock.Now()}, events, !delta)
+			want := 3
+			if delta {
+				want = 6
+			}
+			if err != nil || tokens != want {
+				t.Fatalf("refresh consumed first/compaction exclusion: tokens=%d want=%d err=%v", tokens, want, err)
+			}
+		})
 	}
 }
 

@@ -82,6 +82,6 @@ func applyEvent(result *Response, name, data string) (bool, error) {
 	result.Status = strings.TrimPrefix(name, "response.")
 	result.Error = event.Response.Error.Message
 	result.ErrorCode = event.Response.Error.Code
-	result.Usage = Usage{event.Response.Usage.Input, event.Response.Usage.Output, event.Response.Usage.Details.Cached}
+	result.Usage = Usage{Input: event.Response.Usage.Input, Output: event.Response.Usage.Output, CachedInput: event.Response.Usage.Details.Cached}
 	return true, nil
 }

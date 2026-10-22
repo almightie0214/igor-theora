@@ -72,6 +72,9 @@ func encodeRequest(req codex.Request, identity bool) ([]byte, error) {
 		"messages": messages, "tools": tools,
 		"thinking": map[string]string{"type": "adaptive", "display": "summarized"},
 	}
+	if req.Refresh {
+		body["max_tokens"] = 1
+	}
 	if len(system) > 0 {
 		body["system"] = system
 	}
