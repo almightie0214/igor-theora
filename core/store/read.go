@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -11,9 +12,32 @@ import (
 
 var ErrReadSchemaUnsupported = errors.New("database schema does not support project reads")
 
-// Does not apply schema. The caller owns the connection. Read-only mode and query_only also apply to replacement connections.
-// Immutable mode is not used: SQLite may create WAL/SHM sidecars, and commits from other connections must stay visible.
+// Does not apply schema. The caller owns the connection.
 func OpenReadOnly(path string) (*Store, error) {
+	db, err := openReadOnly(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkReadSchema(db); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	return &Store{db: db}, nil
+}
+
+// Skips the board read schema: a replacement binary reads the contract before its write open adds new columns.
+func ReadExecutionControl(ctx context.Context, path string) (ExecutionControl, error) {
+	db, err := openReadOnly(path)
+	if err != nil {
+		return ExecutionControl{}, err
+	}
+	s := &Store{db: db}
+	control, err := s.ExecutionControl(ctx)
+	return control, errors.Join(err, s.Close())
+}
+
+// Read-only mode and query_only also apply to replacement connections.
+// Immutable mode is not used: SQLite may create WAL/SHM sidecars, and commits from other connections must stay visible.
+func openReadOnly(path string) (*sql.DB, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, fmt.Errorf("resolve read database path: %w", err)
@@ -33,10 +57,7 @@ func OpenReadOnly(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	if err := checkReadSchema(db); err != nil {
-		return nil, errors.Join(err, db.Close())
-	}
-	return &Store{db: db}, nil
+	return db, nil
 }
 
 // Extra columns and newer CHECK values are harmless; missing read columns are not.

@@ -223,6 +223,9 @@ func checkReadOnlySchema(t *testing.T) {
 			}
 			t.Fatalf("unsupported schema accepted: %v", err)
 		}
+		if control, err := ReadExecutionControl(context.Background(), path); err != nil || !control.Supported {
+			t.Fatalf("contract read needs board columns: %+v %v", control, err)
+		}
 		if !reflect.DeepEqual(before, readDatabaseBytes(t, path)) {
 			t.Fatal("unsupported schema was modified")
 		}
