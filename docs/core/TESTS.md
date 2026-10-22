@@ -152,14 +152,14 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 실제 Git 스모크는 다음 여덟 계약을 `smoke_test.go`에 모은다(10개 이하); 안전 인자·경로·직렬화 표 검사는 프로세스 없이 한다. `GitPathSkipsWrapper`는 이미 병합된 git-path Task의 프로세스 없는 경로 선택 계약이다.
 
 - Repository — primary non-bare 저장소를 검증하고 WithBranch는 원본을 바꾸지 않은 채 해당 branch의 실제 head를 가리킨다. — DESIGN §9.1
-- ProjectInitialization — 프로젝트 초기화는 대상 파일만 임시 index로 commit·CAS하고 사용자 staged·worktree 변경을 보존한다. — DESIGN §10
+- ProjectInitialization — 프로젝트 초기화는 대상 파일만 임시 index로 commit·CAS하고 사용자 staged·worktree 변경을 보존하며, 실제 Git에서 clone한 저장소는 기본 브랜치·upstream을 갖고 빈 bare 원격의 첫 게시가 원격 브랜치·upstream을 만들고 없는 저장소 주소는 `repository_not_found`다. — DESIGN §10·§9.1
 - OwnedWorktree — 생성·이동·삭제·중단 뒤 재진입은 소유가 확인된 worktree와 branch만 다루고 재사용된 타인 경로를 지우지 않는다. — DESIGN §9.3
 - CandidateCapture — capture와 submit tree는 gitignore를 지키며 남은 변경·pending merge를 올바른 candidate로 만들고 읽기·salvage는 사용자 index를 바꾸지 않는다. — DESIGN §9.3
 - MergeHead — 깨끗한 병합·충돌 표식·dirty 거부를 구별하고 abort는 병합 전 작업 상태로 돌려준다. — DESIGN §9.3
 - RefPublication — 엔진 ref CAS는 기대 head와 symbolic ref 경계를 지키고 원격 게시·조회는 non-force push의 거절과 fetch한 head를 정확히 돌려준다. — DESIGN §4.3·§9
 - TreeReads — commit·staged blob·diff·조상 관계·upstream 조회는 요청한 판본과 literal 경로만 읽고 없거나 유효하지 않은 대상을 오류와 구별한다. — DESIGN §9
 - LocalBranchAdvance — checkout된 사용자 branch만 기대 head에서 ff-only로 전진시키며 dirty·다른 checkout·분기 상태를 덮지 않는다. — DESIGN §4.3·§9
-- GitSafety — 엔진 Git 명령은 금지 인자·상속 GIT 환경을 차단하고 hook·fsmonitor 및 읽기 명령의 외부 diff·textconv를 억제하며 오류에 private 경로·자격을 내보내지 않는다. — DESIGN §9.1·§9.2·§13
+- GitSafety — 엔진 Git 명령은 금지 인자·상속 GIT 환경을 차단하고 hook·fsmonitor 및 읽기 명령의 외부 diff·textconv를 억제하며, 네트워크 분류 명령(fetch·push·ls-remote·clone)만 system 설정을 읽게 하고 로컬 명령은 그대로 숨기며, 오류에 private 경로·자격을 내보내지 않고 실패 원인을 원문 없이 고정 이름으로 분류한다. — DESIGN §9.1·§9.2·§13
 - GitConcurrency — 같은 Repo와 branch 사본의 로컬 reader는 병행하되 writer는 배타 처리하고 대기 취소·실행 실패 뒤 잠금을 풀며 네트워크 명령은 잠금 밖에 둔다. — DESIGN §9.2
 - HostingCommands — GitHub 호출은 유효한 issue·PR 입력과 기대 head로 실행되고 실패·취소·비밀을 안전한 오류로 돌려준다. — DESIGN §9·§10
 - GitPathSkipsWrapper — PATH의 Git이 `cmd/git.exe`이고 같은 설치의 `mingw64/bin/git.exe`가 있으면 직접 실행하고, 없거나 다른 설치 형태면 PATH 결과를 그대로 쓴다. — DESIGN §9.1
@@ -244,7 +244,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ConsoleDesignRoomModels — 방 모델은 reviewer 첫 항목으로 시작하고 즉시 저장·다른 조회·입력·질문 답에 반영되며 모델의 저장 능력 창만 쓰고 잘못된 선택과 출처를 거부한다. — DESIGN §20.2·§20.10
 
 - CLICommands — 명령은 지정된 인자·프로젝트·종료 코드로 store와 엔진 경계를 호출하고 잘못된 입력으로 상태나 잠금을 만들지 않는다. — DESIGN §10
-- ProjectAdd — CLI와 콘솔 `/project/add`의 프로젝트 추가는 같은 절차(“있으면 두고 없으면 만든다”)로 이름·경로 중복·저장소·기존 설정을 검증하고 대상 초기 파일만 게시해 사용자 변경을 지키며 등록 끝에 DB를 만든다. 브랜치는 설정·HEAD에서 자동 결정하고, 있는 설정을 읽지 못하거나 `project.branch`가 비면 쓰기 전에 거부한다. `.gitignore`·gate 파일·`.theora/*` 상태 경로와 DB 파일의 링크는 쓰기 전에 거부하므로 `.theora/data`가 밖을 가리키는 프로젝트는 등록되지 않고 바깥도 바뀌지 않는다. 없는 경로는 디렉터리를 만든 뒤 실제 경로로 다시 정규화해 저장한다. unborn 저장소는 쓸 파일이 없어도 첫 commit을 만든다. remove·rename·path는 사용 중 파일 신호를 공유하며 목록을 한 잠금 아래 바꾸고, 사용 중 조건은 절차 전과 잠금 안에서 두 번 보며, `rename`의 새 이름이 비면 목록을 쓰기 전에 거부한다(이름 없는 항목은 읽기 형식 오류다). 검증 실패는 없는 경로를 만들지 않는다. `TestProjectAdd`의 하위 사례가 이름 기본값·중복(다른 경로의 같은 이름)·자동 브랜치·목록 변경·사용 중 거부·사용 중 재검사·빈 이름 거부·DB·DB 링크 거부·생성 뒤 실제 경로·unborn 첫 commit·깨진 설정 거부·계획 무쓰기·출처 브랜치·`/project/add` 입력·목록 신호를 덮는다. — DESIGN §10.2·§18.11
+- ProjectAdd — CLI와 콘솔 `/project/add`의 프로젝트 추가는 같은 절차(“있으면 두고 없으면 만든다”)로 이름·경로 중복·저장소·기존 설정을 검증하고 대상 초기 파일만 게시해 사용자 변경을 지키며 등록 끝에 DB를 만든다. 브랜치는 설정·HEAD에서 자동 결정하고, 있는 설정을 읽지 못하거나 `project.branch`가 비면 쓰기 전에 거부한다. `.gitignore`·gate 파일·`.theora/*` 상태 경로와 DB 파일의 링크는 쓰기 전에 거부하므로 `.theora/data`가 밖을 가리키는 프로젝트는 등록되지 않고 바깥도 바뀌지 않는다. 없는 경로는 디렉터리를 만든 뒤 실제 경로로 다시 정규화해 저장한다. unborn 저장소는 쓸 파일이 없어도 첫 commit을 만든다. remove·rename·path는 사용 중 파일 신호를 공유하며 목록을 한 잠금 아래 바꾸고, 사용 중 조건은 절차 전과 잠금 안에서 두 번 보며, `rename`의 새 이름이 비면 목록을 쓰기 전에 거부한다(이름 없는 항목은 읽기 형식 오류다). 검증 실패는 없는 경로를 만들지 않는다. `TestProjectAdd`의 하위 사례가 이름 기본값·중복(다른 경로의 같은 이름)·자동 브랜치·목록 변경·사용 중 거부·사용 중 재검사·빈 이름 거부·DB·DB 링크 거부·생성 뒤 실제 경로·unborn 첫 commit·깨진 설정 거부·계획 무쓰기·출처 브랜치·`--clone`·`/project/add` 입력·목록 신호를 덮는다. `--clone`은 없는 경로·빈 디렉터리에만 받고 받아 온 기본 브랜치를 설정의 `project.branch`로 쓰며, 기본 브랜치가 `main`·`master`가 아니거나 비어 있지 않은 디렉터리·이미 `.git`·`-`로 시작하는 주소면 Clone 전에 또는 받은 뒤 exit 2로 끝나고 디렉터리·목록은 그대로다. 실패 출력에는 주소·stderr 원문이 없고 원인 이름만 있다. `project path --clone`도 같은 절차이며, 원격이 있는 저장소의 add는 commit 전에 로컬 head와 원격 추적 head를 비교해 다르면 쓰지 않고 exit 2, 같으면 commit→`PushCommit`→로컬 CAS→설정 순으로 진행하며, 방금 clone은 fetch하지 않고 빈 원격은 같음으로 보며, push 거부는 exit 1로 설정·목록을 남기지 않고, 원격이 없으면 push를 부르지 않는다. — DESIGN §10.2·§18.11
 - GoalCommands — Goal 등록·갱신·닫기·issue 명령은 CLI와 HTTP에서 같은 검증·원자성을 사용하고 issue 실패에도 로컬 Goal을 정본으로 둔다. — DESIGN §10.3·§10.4
 - TaskCommands — retry·answer·tell·grant·approve는 현재 대상·질문·표시 seq를 검사하고 같은 store transaction으로 처리해 성공 뒤에만 wake한다. — DESIGN §10.4
 - NumberArguments — Goal·Task 표시 번호는 재사용하지 않으며 명령 인자는 기존 slug를 우선하고 유효한 번호는 같은 대상을 가리킨다. — DESIGN §10.1

@@ -8,11 +8,11 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 | 명령 | 동작 |
 | --- | --- |
-| `theora project add <path> [--name <이름>]` | 프로젝트 검증·없는 것 생성·설정·DB·목록 등록 (§10.2) |
+| `theora project add <path> [--name <이름>] [--clone <주소>]` | 프로젝트 검증·없는 것 생성(clone 포함)·설정·DB·목록 등록 (§10.2) |
 | `theora project list` | 홈 `.theora/projects.json`의 이름·경로·설정의 브랜치·설정 파일 존재 여부·사용 중 이유 출력 |
 | `theora project remove <이름>` | 목록에서만 제거. 사용 중이면 exit 2 (§10.2) |
 | `theora project rename <이름> <새 이름>` | 목록 이름 변경. 사용 중에도 된다 (§10.2) |
-| `theora project path <이름> <경로>` | 새 경로에 추가 절차를 밟은 뒤 경로만 변경. 사용 중이면 exit 2 (§10.2) |
+| `theora project path <이름> <경로> [--clone <주소>]` | 새 경로에 추가 절차(clone 포함)를 밟은 뒤 경로만 변경. 사용 중이면 exit 2 (§10.2) |
 | `theora login [--provider codex\|claude\|xai]` | 기본 codex. codex·claude는 PKCE, xai는 device flow. URL을 stdout에, xai는 코드도 출력. 연결된 provider에도 계정을 더하며 `--account`는 받지 않음 (§8) |
 | `theora logout [--provider codex\|claude\|xai] [--account <key>]` | 기본 key는 provider 이름. 그 인증 파일을 지우고 우선순위 목록에서 빼며 번호 사용 표시 파일은 유지 (§8) |
 | `theora goal add <goal.json>` | 검증 후 Goal·Task를 원자 등록 (§10.3) |
@@ -53,7 +53,9 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 `project add`는 “있으면 두고 없으면 만든다”는 한 절차다. 이름을 생략하면 디렉터리 마지막 이름을 쓴다. 경로는 절대 경로로 정규화하고, 목록에 같은 이름이나 같은 경로가 있으면 파일·설정을 만들기 전에 exit 1이다. 검증은 쓰기·네트워크 없이 판정(`projectPlan`)과 적용으로 나뉘므로 계획을 두 번 세워도 파일이 바뀌지 않는다. 검증 실패는 모아서 출력하고 exit 2이며 없는 경로를 만들지 않는다.
 
-브랜치는 입력이 아니라 자동이다. 설정이 있으면 그 `project.branch`이고 HEAD가 다르면 checkout을 안내하고 exit 2다. 설정이 없고 저장소가 있으면 HEAD가 `main`·`master`여야 한다 (detached·다른 브랜치는 exit 2). 저장소가 없으면 `git init -b main`, 설정이 있으면 그 브랜치다. 원격·upstream은 요구하지 않는다. 있는 설정을 읽지 못하거나 `project.branch`가 비었으면 설정 부재로 보지 않고 파일·commit·DB·목록을 쓰기 전에 exit 2다. 그런 프로젝트는 등록을 성공으로 보고해도 실행할 수 없기 때문이다.
+브랜치는 입력이 아니라 자동이다. 설정이 있으면 그 `project.branch`이고 HEAD가 다르면 checkout을 안내하고 exit 2다. 설정이 없고 저장소가 있으면 HEAD가 `main`·`master`여야 한다 (detached·다른 브랜치는 exit 2). 저장소가 없으면 `git init -b main`, 설정이 있으면 그 브랜치다. clone이면 받아 온 기본 브랜치다(main·master가 아니면 exit 2). 있는 설정을 읽지 못하거나 `project.branch`가 비었으면 설정 부재로 보지 않고 파일·commit·DB·목록을 쓰기 전에 exit 2다. 그런 프로젝트는 등록을 성공으로 보고해도 실행할 수 없기 때문이다.
+
+`--clone <주소>`는 git이 없는 경로를 저장소 주소에서 시작한다. 주소는 `https://`·`ssh://`·`git@host:path`·로컬 절대 경로만 받고, `-`·`+`로 시작하면 git 실행 전에 exit 2다. 이미 `.git`이 있거나 비어 있지 않은 디렉터리도 clone을 부르기 전에 exit 2다. 받아 온 디렉터리는 지우지 않으며, 이후 검증(브랜치·dirty)이 실패하거나 절차가 실패하면 그 경로를 출력에 적고 exit 2다. clone 실행·오류 분류는 §9.1의 경계를 쓴다.
 
 디렉터리·primary non-bare 저장소·toplevel 일치·통합 worktree 경로 200자 이하를 검증하며, 발견된 상위 저장소의 하위 디렉터리를 새 저장소로 취급하지 않는다. 저장소가 없어도 설정이 있으면 clone 주소가 없으므로 init 뒤 목록에 오르고 설정은 그대로 둔다.
 
@@ -61,11 +63,13 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 사용자 변경을 초기 commit에 섞지 않도록 `.gitignore`·`theora.gate.json`에 추적 변경 또는 새 staged 파일이 있으면 파일·설정 생성 전에 exit 2다. 추적되지 않은 기존 파일은 허용한다. `.theora/tmp`의 임시 index에 head tree(없으면 empty)를 읽고 대상 파일만 더하여 `commit-tree`로 만든다. 메시지는 `Theora project add`, identity는 `Theora <theora@local>`, 게시 명령은 `update-ref --no-deref refs/heads/<branch> <new> <old>` CAS다. 거부되면 exit 1이다. 게시 뒤 그 브랜치가 checkout돼 있으면 대상 파일의 index 항목만 `reset -q -- <files>`로 맞춘다. 다른 stage·작업 변경은 유지한다. unborn이면 `.gitignore`를 고치지 않아도 첫 commit을 만들며, 기존 head에 쓸 파일이 없으면 `commit: none`이다.
 
+**원격이 있는 프로젝트는 add가 끝나면 원격 브랜치가 add의 commit을 담는다.** add가 commit을 만들 때(`commit: none`이 아닐 때) 로컬 branch head가 원격 추적 head와 같아야 한다. 원격 유무는 설정이 아니라 그 branch의 remote 설정(`branch.<b>.remote`)으로 보고, 이미 있던 저장소는 비교 전에 그 branch를 `fetch`한다. 방금 clone한 저장소는 받아 오지 않으며, 로컬이 unborn이고 추적 ref가 없는 것도 같은 상태로 본다. 다르면 아무것도 쓰지 않고 exit 2다("원격과 맞춘 뒤 다시 실행"). 같으면 위 commit을 `PushCommit`으로 non-force 게시하고, 성공한 뒤에 로컬 CAS와 index 맞추기를 한다. 게시가 거부되면 exit 1이며 설정·목록은 쓰지 않는다. 빈 원격이면 이 게시가 원격 branch를 처음 만들고 따로 upstream을 설정하지 않는다. 쓸 파일이 없으면 게시도 없으므로 비교·fetch·push를 하지 않고, 로컬이 뒤처져 있어도 목록에 오른다. 원격이 없으면 로컬 CAS만 한다.
+
 설정은 없을 때만 기본값에 `branch`·`role_contracts = DefaultRoles`·`harness_contract = DefaultHarness`를 써서 만든다 ([§11](11-config.md)). 프로젝트 경로는 설정 파일에 쓰지 않으며 그 위치가 정본이다. 등록 끝에 프로젝트 DB(`.theora/data/core.sqlite3`)를 열어 만들고 migration을 마치며, DB를 만들지 못하면 목록은 바뀌지 않고 exit 1이다. 목록 잠금 경합·홈 조회·쓰기 실패는 WARN만 내고 add는 성공한다. 등록을 마친 프로젝트는 엔진을 한 번 띄우지 않고도 콘솔에서 읽힌다.
 
 사용 중 판정은 CLI와 콘솔이 같이 읽는 파일 신호만 쓴다: `.theora/data/run.lock`의 살아 있는 pid, `.theora/data/run.state`의 `parent.pid`, 살아 있는 `execution.json` endpoint, `.theora/runtime/ui.pid`. `project remove`는 목록에서만 빼고 디렉터리·`.theora/`·DB는 그대로 둔다. `project rename`은 목록 이름만 바꾸므로 사용 중에도 되며, 새 이름이 비면 목록을 쓰기 전에 exit 2다(이름 없는 항목은 읽기 형식 오류다). `project path`는 새 디렉터리에 추가 절차를 먼저 밟은 뒤 경로만 바꾸며, 새 경로가 다른 이름으로 이미 등록돼 있거나 그 프로젝트가 사용 중이면 exit 2이고 절차가 실패하면 목록은 그대로다. 사용 중 조건은 절차 전과 목록 잠금 안에서 두 번 보므로, 절차 중에 엔진·콘솔이 뜬 경우에도 목록이 바뀌지 않는다. 이름·경로 중복과 없는 이름은 exit 2다.
 
-add 요약은 쓴 파일 `+`, 둔 파일 `· … (kept)`, `gate: 초안|없음`, `git: initialized|already a repo`, `commit: <12자>|none`, `목록: 기록됨|WARN …` 순서다. 끝에 `.theora/AGENTS.md`·`.theora/roles/<role>/agent.md`의 프로젝트 계약 안내를 출력하되 계약 파일을 복사하지 않는다. 계약 탐색 규칙은 [§7](07-agent.md)이다. (`core/gitops/repo.go`의 `InspectProject`, `PhysicalPath`, `CheckProjectWorktreePath`, `cmd/theora/project.go`, `cmd/theora/project_registry.go`)
+add 요약은 쓴 파일 `+`, 둔 파일 `· … (kept)`, `gate: 초안|없음`, `git: initialized|cloned|already a repo`, `commit: <12자>|none`, `목록: 기록됨|WARN …` 순서다. 끝에 `.theora/AGENTS.md`·`.theora/roles/<role>/agent.md`의 프로젝트 계약 안내를 출력하되 계약 파일을 복사하지 않는다. 계약 탐색 규칙은 [§7](07-agent.md)이다. (`core/gitops/repo.go`의 `InspectProject`, `PhysicalPath`, `CheckProjectWorktreePath`, `core/gitops/clone.go`의 `CloneBoundary`·`Clone`, `core/gitops/push.go`의 `Remote`·`TrackingHead`·`PushCommit`, `cmd/theora/project.go`, `cmd/theora/project_registry.go`, `cmd/theora/command_git.go`)
 
 ### 10.3 Goal 입력과 등록
 

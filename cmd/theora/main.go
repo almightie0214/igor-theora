@@ -22,7 +22,7 @@ import (
 
 type arguments struct {
 	command, project, branch, provider, account string
-	name                                        string
+	name, clone                                 string
 	out, browser                                string
 	values                                      []string
 	attempt                                     int
@@ -85,6 +85,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&a.project, "project", cwd, "project directory")
 	fs.StringVar(&a.name, "name", "", "project name")
+	fs.StringVar(&a.clone, "clone", "", "repository address to clone into the project")
 	fs.StringVar(&a.branch, "branch", "main", "integration branch")
 	fs.StringVar(&a.provider, "provider", "codex", "authentication provider: codex|claude|xai")
 	fs.StringVar(&a.account, "account", "", "account key for logout")
@@ -206,7 +207,8 @@ func validateRunFlags(a arguments, fs *flag.FlagSet) error {
 // directory flag alone is open to every other command.
 func flagAllowed(command, name string) bool {
 	flags := map[string][]string{
-		"project add":    {"project", "name"},
+		"project add":    {"project", "name", "clone"},
+		"project path":   {"project", "clone"},
 		"task approve":   {"project", "seq", "deny"},
 		"run":            {"project", "child", "start", "until"},
 		"stop":           {"project", "now"},
