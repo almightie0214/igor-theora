@@ -492,7 +492,9 @@ function navFold(open) {
 function phoneNav() {
  const card=$('quota-card');
  if(phoneWidth.matches)$('phone-quota').append(card);else document.querySelector('.side-bottom').append(card);
- if(!phoneWidth.matches){state.editFocus=false;navFold(false);}
+ // A width change re-decides the fold from the focus that is still held.
+ state.editFocus=phoneWidth.matches && editableField(document.activeElement);
+ navFold(state.editFocus || $('toolbar-menu').matches(':popover-open'));
  scheduleToolbar();
 }
 phoneWidth.addEventListener('change',phoneNav);
@@ -787,8 +789,9 @@ function viewportFit() {
  const view=window.visualViewport, style=document.documentElement.style;
  // A valid measurement is the visible page at scale 1 with finite, non-negative bounds (§2).
  const fit=!!view && view.scale===1 && Number.isFinite(view.width) && view.width>0 && Number.isFinite(view.height) && view.height>0 && Number.isFinite(view.offsetTop) && view.offsetTop>=0;
- if(!touchLayout.matches || !fit){style.removeProperty('--view-height');return;}
+ if(!touchLayout.matches || !fit){style.removeProperty('--view-height');style.removeProperty('--view-top');return;}
  style.setProperty('--view-height',view.height+'px');
+ style.setProperty('--view-top',view.offsetTop+'px');
 }
 window.addEventListener('resize',viewportFit);
 window.visualViewport?.addEventListener('resize',viewportFit);

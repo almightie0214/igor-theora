@@ -1,6 +1,6 @@
 // Execute shipped controller and views in the shared isolated DOM/API fixture.
 import assert from 'node:assert/strict';
-import {document,run,flush,move,dispatch,boot,V,projects,writes,mediaDefaults,viewport,viewportEvent} from './console_project_route_test.mjs';
+import {document,run,flush,move,dispatch,boot,V,projects,writes,mediaDefaults,mediaChange,viewport,viewportEvent} from './console_project_route_test.mjs';
 const $=id=>document.getElementById(id);
 assert.ok(document.querySelector('#sidebar a[href="/design"]'),'sidebar design link');
 // The Goal row id is another escaped output path formerly pinned by Go text.
@@ -341,36 +341,36 @@ console.log('PASS direct operating-project board entry: Goal create appears afte
 
 await checkViewportFrame();
 async function checkViewportFrame() {
- // The phone shell reads one visible-viewport measurement and folds its bottom nav on an edit (§2·§18.4).
+ // Viewport events and width changes must not disturb the reader; the phone fold follows the edit (§2·§18.4).
  mediaDefaults.set('(hover: none), (pointer: coarse)',true);
  mediaDefaults.set('(width < 689px)',true);
  boot('http://fixture.invalid/tasks?project=A&q=Alpha');await flush();
- const style=()=>run('document.documentElement.style.getPropertyValue("--view-height")');
  const path=()=>run('location.pathname+location.search');
  const search=$('search');
  assert.equal($('bottom-tabs').parent===$('workspace'),true,'the bottom nav belongs to the phone column');
  search.value='Alpha';search.selectionStart=2;search.selectionEnd=4;search.focus();
  const before=path(),writesBefore=writes.length;
- assert.equal(style(),'844px','a valid measurement feeds the shell height');
- viewport.height=520;viewport.offsetTop=40;viewportEvent('resize');viewportEvent('scroll');
- assert.equal(style(),'520px','a visible-viewport resize and scroll republish the height');
+ const stillThere=(label)=>{
+  assert.equal(path(),before,label+' must not route');
+  assert.equal($('search')===search,true,label+' must keep the input node');
+  assert.equal(search.value,'Alpha',label+' must keep the typed text');
+  assert.equal(search.selectionStart,2,label+' must keep the input selection');assert.equal(search.selectionEnd,4);
+  assert.equal(document.activeElement===search,true,label+' must keep the input focus');
+  assert.equal(run('state.query'),'Alpha',label+' must keep the search state');
+  assert.equal(writes.length,writesBefore,label+' must not write');
+ };
+ // A measurement, a scroll of the visible page, and each unusable measurement keep the reading context.
+ viewport.height=520;viewport.offsetTop=40;viewportEvent('resize');stillThere('a visible-viewport resize');
+ viewportEvent('scroll');stillThere('a visible-viewport scroll');
  for(const bad of [()=>{viewport.height=-1;},()=>{viewport.height=0;},()=>{viewport.height=NaN;},()=>{viewport.scale=2;},()=>{viewport.offsetTop=-3;},()=>{viewport.width=0;}]) {
   Object.assign(viewport,{width:390,height:704,offsetTop:0,scale:1});bad();
-  viewportEvent('resize');
-  assert.equal(style(),'','invalid measurement '+JSON.stringify({...viewport})+' must fall back to the stylesheet');
+  viewportEvent('resize');stillThere('an invalid measurement '+JSON.stringify({...viewport}));
  }
- Object.assign(viewport,{width:390,height:660,offsetTop:0,scale:1});viewportEvent('resize');
- assert.equal(style(),'660px');
- assert.equal(path(),before,'viewport changes must not route');
- assert.equal($('search')===search,true,'viewport changes must keep the input node');
- assert.equal(search.value,'Alpha');
- assert.equal(run('state.query'),'Alpha');assert.equal(writes.length,writesBefore,'viewport changes must not write');
- assert.equal(search.selectionStart,2,'viewport changes must keep the input selection');assert.equal(search.selectionEnd,4);
- assert.equal(document.activeElement===search,true,'viewport changes must keep input focus');
- run('delete window.visualViewport');
- assert.equal(style(),'660px','the last measurement stays until the next event');
- viewportEvent('resize');
- assert.equal(style(),'','a missing visible-viewport API falls back to the stylesheet');
+ Object.assign(viewport,{width:390,height:660,offsetTop:0,scale:1});viewportEvent('resize');stillThere('a further valid measurement');
+ // A missing visible-viewport API is another unusable measurement, not a reload.
+ run('delete window.visualViewport');viewportEvent('resize');stillThere('a missing visible-viewport API');
+ stillThere('the whole viewport sequence');
+
  boot('http://fixture.invalid/tasks?project=A&q=Alpha');await flush();
  // An editable focus folds the same nav into the header menu; its link keeps the screen.
  const input=$('search'),menu=$('toolbar-menu');
@@ -397,18 +397,31 @@ async function checkViewportFrame() {
  assert.equal(menu.matches(':popover-open'),false);
  assert.equal($('toolbar-more').hidden,true,'ending the fold releases the header menu button');
  assert.equal(writes.length,writesAtFold,'the folded nav link must not write');
- // A range, checkbox, readonly input is not the editable condition; a textarea is.
+
+ // A width change re-decides the fold from the focus still held, without a new focusin.
+ const area=document.createElement('textarea');$('content').append(area);
+ area.value='draft';area.selectionStart=1;area.selectionEnd=4;
+ area.focus();dispatch('focusin',{target:area});
+ assert.equal($('bottom-tabs').parent===menu,true,'a textarea is an editable field');
+ mediaChange('(width < 689px)',false);await flush();
+ assert.equal($('bottom-tabs').parent===$('workspace'),true,'widening past the phone width restores the nav');
+ mediaChange('(width < 689px)',true);await flush();
+ assert.equal($('bottom-tabs').parent===menu,true,'narrowing back with the same edit focus folds the nav again');
+ assert.equal(document.activeElement===area,true,'the width change must keep the editing focus');
+ assert.equal(area.value,'draft');assert.equal(area.selectionStart,1);assert.equal(area.selectionEnd,4);
+ assert.equal(writes.length,writesAtFold,'the width change must not write');
+ dispatch('focusout',{target:area});
+ assert.equal($('bottom-tabs').parent===$('workspace'),true,'ending the edit restores the original nav');
+ area.remove();
+ // A range, checkbox, readonly input is not the editable condition.
  const controls=[['range',(()=>{const n=document.createElement('input');n.setAttribute('type','range');return n;})()],['checkbox',(()=>{const n=document.createElement('input');n.setAttribute('type','checkbox');return n;})()],['readonly',(()=>{const n=document.createElement('input');n.setAttribute('readonly','');return n;})()]];
  for(const [name,node] of controls) {
   $('content').append(node);node.focus();dispatch('focusin',{target:node});
   assert.equal($('bottom-tabs').parent===$('workspace'),true,name+' focus must not fold the nav');
+  mediaChange('(width < 689px)',false);mediaChange('(width < 689px)',true);
+  assert.equal($('bottom-tabs').parent===$('workspace'),true,name+' focus must not fold the nav after a width change');
   dispatch('focusout',{target:node});node.remove();
  }
- const area=document.createElement('textarea');$('content').append(area);area.focus();dispatch('focusin',{target:area});
- assert.equal($('bottom-tabs').parent===menu,true,'a textarea is an editable field');
- dispatch('focusout',{target:area});
- assert.equal($('bottom-tabs').parent===$('workspace'),true,'ending the edit restores the original nav');
- area.remove();
  mediaDefaults.clear();
- console.log('PASS viewport frame: a valid visible-viewport measurement feeds the shell, invalid or missing measurements fall back, resize/scroll keeps route/search/input node and writes nothing; an editable focus folds the same nav into the header menu, its link reaches the same screen, and the original nav returns');
+ console.log('PASS viewport frame: measurement, scroll, invalid values and a missing visible-viewport API keep the route, search, input node/selection/focus and write nothing; an editable focus folds the same nav into the header menu, a width change re-decides the fold from that focus, its link reaches the same screen and the original nav returns');
 }

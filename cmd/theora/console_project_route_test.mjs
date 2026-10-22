@@ -239,9 +239,15 @@ function parse(text,root){
 const head=new Element('head'),body=new Element('body');body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
 const handlers={},windowHandlers={};
 // Media queries and the visible viewport are inputs a test can change between boots.
-const mediaDefaults=new Map(),viewport={width:390,height:844,offsetTop:0,scale:1},viewportHandlers={};
+const mediaDefaults=new Map(),queries=new Map(),viewport={width:390,height:844,offsetTop:0,scale:1},viewportHandlers={};
+// A media query object keeps its identity so a test can flip it after boot and fire change.
 function mediaQuery(pattern) {
- return {matches:mediaDefaults.get(pattern)??false,addEventListener(){}};
+ if(queries.has(pattern))return queries.get(pattern);
+ const query={matches:mediaDefaults.get(pattern)??false,listeners:[],addEventListener(type,fn){if(type==='change')this.listeners.push(fn);}};
+ queries.set(pattern,query);return query;
+}
+function mediaChange(pattern,matches) {
+ const query=mediaQuery(pattern);query.matches=matches;for(const fn of query.listeners)fn();
 }
 const visualViewport={addEventListener:(type,fn)=>viewportHandlers[type]=fn,get width(){return viewport.width;},get height(){return viewport.height;},get offsetTop(){return viewport.offsetTop;},get scale(){return viewport.scale;}};
 function viewportEvent(type) {viewportHandlers[type]?.();}
@@ -336,6 +342,8 @@ function boot(path,initialHTML=html,hidden=false) {
  head.innerHTML=initialHTML.slice(initialHTML.indexOf('<head>')+6,initialHTML.indexOf('</head>'));
  body.innerHTML=initialHTML.slice(initialHTML.indexOf('<body>')+6,initialHTML.indexOf('</body>'));
  for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];
+ // Each boot reads the media defaults afresh, so a test can set the phone width before it runs.
+ queries.clear();
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
  context=vm.createContext({AbortController,queueMicrotask,Event:class{constructor(type,init={}){this.type=type;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable)this.defaultPrevented=true;}},MutationObserver:class{observe(){}},ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),V,T,E,D:{create:()=>({draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
  document.documentElement=new Element('html');
@@ -973,7 +981,7 @@ async function checkNavigationAndDetail() {
  apiOverrides.delete('/api/log/g/t');boot('http://fixture.invalid/tasks');await flush();
  console.log('PASS navigation guards, pre-base popstate, no snapshot/quota reads; done-row role/escaping; compose storage/answer/SSE identity; expanded log identity and clock/title');
 }
-export {boot,run,flush,move,dispatch,$,document,requests,rows,goals,projects,executionControls,baseFor,push,timers,V,apiOverrides,writes,mediaDefaults,mediaQuery,viewport,viewportEvent};
+export {boot,run,flush,move,dispatch,$,document,requests,rows,goals,projects,executionControls,baseFor,push,timers,V,apiOverrides,writes,mediaDefaults,mediaChange,viewport,viewportEvent};
 
 // Board/detail/log checks use the complete controller, not extracted functions.
 async function checkDetail() {
