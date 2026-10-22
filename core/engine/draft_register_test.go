@@ -317,7 +317,7 @@ func TestDraftReviewHistory(t *testing.T) {
 		if !strings.Contains(req.Items[0].Text, "# Prior findings") {
 			t.Error("A lost its findings", req.Items)
 		}
-		r := response(toolCall("submit_review", agent.Review{Verdict: "pass", Summary: "Verified changes", Findings: []agent.Finding{}, Prior: []agent.PriorFinding{{Finding: 1, Resolved: true, Reason: "fixed result", Fix: "cause"}, {Finding: 2, Resolved: true, Reason: "added explanation", Fix: "symptom"}}}))
+		r := response(toolCall("submit_review", agent.Review{Verdict: "pass", Summary: "Verified changes", Findings: []agent.Finding{}, Prior: []agent.PriorFinding{{Finding: 1, Resolved: true, Reason: "fixed result"}, {Finding: 2, Resolved: true, Reason: "added explanation"}}}))
 		r.Provider, r.Model = req.Provider, req.Model
 		return r, nil
 	})
