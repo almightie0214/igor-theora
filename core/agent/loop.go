@@ -26,7 +26,9 @@ type loop struct {
 	pauseCalls                 bool
 	lastInput                  int
 	skipInput                  bool
-	sent                       codex.Request
+	lastRequest                codex.Request
+	lastRequestAt              time.Time
+	lastSent                   codex.Response
 	lastTarget                 codex.TargetAccount
 	cache                      cacheState
 	requests                   requestLog
@@ -212,7 +214,7 @@ func (l *loop) request(ctx, parent context.Context) (codex.Response, error) {
 			return resp, compactionError(err)
 		}
 		window = tooSmall.ContextTokens
-		if err := l.compactToWindow(ctx, parent, l.sent, window); err != nil {
+		if err := l.compactToWindow(ctx, parent, l.lastRequest, window); err != nil {
 			return resp, err
 		}
 		if err := l.budget(ctx, parent); err != nil {
@@ -226,7 +228,8 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 		Instructions: l.spec.Instructions, RunID: l.spec.RunID, CacheKey: l.spec.CacheKey, Items: l.result.Conversation.Items, Tools: specTools(l.spec),
 		ContextTokens: l.spec.ContextTokens}
 	req.NeedsWindow = l.requestWindow(req)
-	l.sent = req
+	l.lastRequest = req
+	l.lastRequest.Items = append([]codex.Item(nil), req.Items...)
 	data, err := l.requestPayload(req)
 	if err != nil {
 		return codex.Response{}, err
@@ -237,7 +240,7 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 	if err := l.designObserver(&req); err != nil {
 		return codex.Response{}, err
 	}
-	sent := l.spec.Clock.Now()
+	l.lastRequestAt = l.spec.Clock.Now()
 	resp, err = l.spec.Provider.Complete(ctx, req)
 	if streamErr := l.stream.finish(err != nil || resp.Status != "completed"); streamErr != nil {
 		// Keep accounting even if preview publication failed, but do not execute tools.
@@ -263,12 +266,13 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 		l.budgetTokens += resp.Usage.Input - resp.Usage.CachedInput
 	}
 	l.lastTarget = resp.Target()
+	l.lastSent = resp
 	l.skipInput = false
 	l.lastInput = resp.Usage.Input
 	l.result.Last.Provider, l.result.Last.Model, l.result.Last.Input = resp.Provider, resp.Model, resp.Usage.Input
 	l.responses++
-	record, judged := l.cache.judge(req, sent, resp)
-	l.cache = cacheNext(req, sent, resp)
+	record, judged := l.cache.judge(req, l.lastRequestAt, resp)
+	l.cache = cacheNext(req, l.lastRequestAt, resp)
 	return resp, l.emit(ModelResponse, storedResponse(resp, record, judged))
 }
 
@@ -467,6 +471,7 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 	if err := l.emit(ToolCall, call); err != nil {
 		return false, err
 	}
+	stop := l.keepCache(ctx)
 	done, out, err := l.acceptTerminal(ctx, call)
 	if err != nil {
 		err = requestFailure(parent, ctx, err)
@@ -479,6 +484,9 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 		if denied {
 			l.denials++
 		}
+	}
+	if refreshErr := stop(); refreshErr != nil {
+		return false, errors.Join(refreshErr, err)
 	}
 	if sinkErr := l.finishCall(call, out, stats); sinkErr != nil {
 		return false, sinkErr
