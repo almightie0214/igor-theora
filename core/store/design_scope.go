@@ -15,10 +15,7 @@ var (
 	ErrDesignChatFolders = errors.New("design chat folders must contain distinct absolute paths")
 )
 
-// checkDesignChatScope rejects a working range the policy cannot run under.
-// core/config's validateAssistant keeps the same rule for settings defaults; the
-// two live in separate packages because store may not import config (DESIGN
-// §2.2), so chat-console unifies them when it owns core/config.
+// Same rule as config.ValidateAssistantScope; store may not import config (DESIGN §2.2).
 func checkDesignChatScope(mode string, folders []string) error {
 	if mode != "sandbox" && mode != "unrestricted" {
 		return ErrDesignChatMode
@@ -34,8 +31,7 @@ func checkDesignChatScope(mode string, folders []string) error {
 	return nil
 }
 
-// AddDesignChat starts an empty chat with the given range, which the caller
-// copies from the assistant settings defaults.
+// The caller copies the range from the assistant settings defaults.
 func (s *Store) AddDesignChat(ctx context.Context, mode string, folders []string, at time.Time) (int64, error) {
 	if err := checkDesignChatScope(mode, folders); err != nil {
 		return 0, err
@@ -51,8 +47,6 @@ func (s *Store) AddDesignChat(ctx context.Context, mode string, folders []string
 	return res.LastInsertId()
 }
 
-// SetDesignChatScope replaces one chat's range. A rejected range leaves the
-// stored one untouched, and the caller recomputes folder labels afterwards.
 func (s *Store) SetDesignChatScope(ctx context.Context, id int64, mode string, folders []string, at time.Time) (err error) {
 	if err = checkDesignChatScope(mode, folders); err != nil {
 		return err

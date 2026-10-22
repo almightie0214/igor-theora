@@ -1,4 +1,3 @@
-// Package store persists graph state and run evidence in SQLite.
 package store
 
 import (
@@ -28,8 +27,7 @@ var (
 	ErrRunAlreadyFinished = errors.New("run already finished")
 )
 
-// Open creates a file-backed store. Connection pragmas also apply if database/sql
-// replaces a connection after a driver error.
+// Connection pragmas also apply if database/sql replaces a connection after a driver error.
 func Open(path string) (*Store, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -93,8 +91,7 @@ func addCachedColumn(db *sql.DB) error {
 	return nil
 }
 
-// Adding the column and filling terminal rows commit together. The body is
-// supplied explicitly so tests can exercise a failed fill after ALTER TABLE.
+// The column and the fill of terminal rows commit together. The body is a parameter so tests can fail the fill after ALTER TABLE.
 func addRunModelColumn(db *sql.DB, body func(context.Context, *sql.Conn) error) (err error) {
 	ctx := context.Background()
 	conn, err := db.Conn(ctx)
@@ -127,8 +124,7 @@ func addRunModelColumn(db *sql.DB, body func(context.Context, *sql.Conn) error) 
 	if err != nil {
 		return err
 	}
-	// Old engine children can still finish rows without model after the column
-	// exists. Supplement only recent empty terminal rows on every open.
+	// An engine child can still finish a row without model after the column exists; fill only recent empty terminal rows on every open.
 	_, err = conn.ExecContext(ctx, `UPDATE runs SET model=`+runModelSQL+`
 	 WHERE model='' AND status<>'running'
 	 AND finished_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days')`)

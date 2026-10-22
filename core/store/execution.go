@@ -11,9 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// ExecutionRequest is a compare-and-write command, not a registration or an
-// attempt. A stale ExpectedGeneration must be refreshed by the caller, never
-// automatically retried against a newer snapshot (including retransmissions).
+// A compare-and-write command, not a registration or an attempt; a stale generation is refreshed by the caller, never retried against a newer snapshot.
 type ExecutionRequest struct {
 	Scope, Action, Target string
 	ExpectedGeneration    int64
@@ -26,16 +24,13 @@ var (
 	ErrExecutionTargetEnded      = errors.New("execution target has no unfinished project tasks")
 )
 
-// SelectExecution atomically fixes the scope, selection, per-task command
-// generation and first Goal request order. It does not dispatch or cancel jobs,
-// change lifecycle fields, or expose an operational command under contract 0.
+// Does not dispatch, cancel, or change lifecycle, and does not expose an operational command under contract 0.
 // The returned generation is current even on a generation mismatch.
 func (s *Store) SelectExecution(ctx context.Context, request ExecutionRequest) (int64, error) {
 	return s.executionSelection(ctx, request, true)
 }
 
-// CheckExecution validates the same request-time snapshot and generation without
-// saving selection. A console may then start a waiting parent before applying it.
+// Same snapshot and generation, without saving selection, so a console can start a waiting parent first.
 func (s *Store) CheckExecution(ctx context.Context, request ExecutionRequest) error {
 	_, err := s.executionSelection(ctx, request, false)
 	return err
@@ -107,8 +102,7 @@ func writeExecutionSelection(ctx context.Context, tx *sql.Tx, request ExecutionR
 	return nil
 }
 
-// SetExecutionAutoStart affects only future registrations. It shares the command
-// generation with explicit selection; turning it off never deselects work.
+// Affects only future registrations and shares the command generation; turning it off never deselects work.
 func (s *Store) SetExecutionAutoStart(ctx context.Context, enabled bool, expected int64) (generation int64, err error) {
 	if expected < 0 {
 		return 0, fmt.Errorf("negative expected execution generation")
@@ -138,8 +132,7 @@ func (s *Store) SetExecutionAutoStart(ctx context.Context, enabled bool, expecte
 	return generation + 1, nil
 }
 
-// insertTask already owns the writer lock. Never expand to prerequisites or
-// existing Tasks, including a previously selected Goal review's new inputs.
+// insertTask already holds the writer lock; never expand to prerequisites or existing Tasks, including a selected Goal review's new inputs.
 func selectRegisteredTask(ctx context.Context, tx *sql.Tx, task graph.Task) error {
 	if task.Compare != "" || strings.HasPrefix(task.GoalID, "theora-") {
 		return nil
@@ -163,8 +156,7 @@ func selectRegisteredTask(ctx context.Context, tx *sql.Tx, task graph.Task) erro
 	return nil
 }
 
-// The existing comparison Goal adapter alone changes comparison intent. Its
-// stopped flag remains the UI/admission switch; in-flight pairs still finish.
+// Only the comparison Goal adapter changes comparison intent; the stopped flag stays the admission switch and in-flight pairs still finish.
 func selectCompareGoal(ctx context.Context, tx *sql.Tx, goal string, stopped bool) error {
 	var contract int
 	var generation int64
@@ -188,7 +180,7 @@ func selectCompareGoal(ctx context.Context, tx *sql.Tx, goal string, stopped boo
 	return nil
 }
 
-// Writer authority precedes every snapshot read, also with independent Stores.
+// Writer authority precedes every snapshot read, including across independent Stores.
 func lockExecutionRequest(ctx context.Context, tx *sql.Tx, expected int64) (int64, error) {
 	if _, err := tx.ExecContext(ctx, "UPDATE run_control SET id=id WHERE id=1"); err != nil {
 		return 0, fmt.Errorf("lock execution selection: %w", err)

@@ -13,7 +13,6 @@ var (
 	ErrAssistantAskExpired = errors.New("assistant request expired")
 )
 
-// AssistantAsk contains only the display snapshot stored on the run.
 type AssistantAsk struct {
 	RunID   int64          `json:"-"`
 	Seq     int64          `json:"seq"`

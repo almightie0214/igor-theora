@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// RequestDesignCompact queues a checkpoint-only turn in the chat's execution slot.
 func (s *Store) RequestDesignCompact(ctx context.Context, chat int64, at time.Time) (id int64, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -25,8 +24,7 @@ func (s *Store) RequestDesignCompact(ctx context.Context, chat int64, at time.Ti
 	return id, tx.Commit()
 }
 
-// CompactDesignChat publishes a checkpoint and marks exactly the completed turns
-// it summarized. Never use a maximum turn id: queued inputs can finish out of order.
+// Mark exactly the summarized turns; a maximum turn id would include queued inputs that finish out of order.
 func (s *Store) CompactDesignChat(ctx context.Context, chat int64, checkpoint string, turns []int64, tainted bool, at time.Time) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -48,8 +46,7 @@ func (s *Store) CompactDesignChat(ctx context.Context, chat int64, checkpoint st
 	return tx.Commit()
 }
 
-// ResetDesignChat forgets context, not history or drafts. Marking the completed
-// turns also prevents a summary started before the reset from publishing them.
+// Forgets context, not history or drafts; marking completed turns stops a summary started before the reset from publishing them.
 func (s *Store) ResetDesignChat(ctx context.Context, chat int64, at time.Time) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

@@ -11,11 +11,8 @@ import (
 
 var ErrReadSchemaUnsupported = errors.New("database schema does not support project reads")
 
-// OpenReadOnly opens an existing database without applying schema or migrations.
-// The caller owns the connection and must close it. SQLite's read-only mode and
-// per-connection query_only pragma also apply to replacement connections.
-// SQLite may create WAL/SHM sidecars to read a WAL database; immutable mode is
-// deliberately not used so commits from other connections remain visible.
+// Does not apply schema. The caller owns the connection. Read-only mode and query_only also apply to replacement connections.
+// Immutable mode is not used: SQLite may create WAL/SHM sidecars, and commits from other connections must stay visible.
 func OpenReadOnly(path string) (*Store, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -42,8 +39,7 @@ func OpenReadOnly(path string) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
-// Check the columns used by project board, task detail and log reads. Extra
-// columns and newer CHECK values are harmless; missing read columns are not.
+// Extra columns and newer CHECK values are harmless; missing read columns are not.
 func checkReadSchema(db *sql.DB) error {
 	for _, query := range []string{
 		"SELECT " + goalColumns + ",created_at FROM goals LIMIT 0",
