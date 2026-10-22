@@ -140,6 +140,9 @@ func consoleRows(t *testing.T, h http.Handler, path string) []consoleRow {
 
 func caseProviderSnapshots(t *testing.T) {
 	project, _, _, h := writeConsole(t)
+	if err := os.WriteFile(filepath.Join(project, ".theora", "config", "codex-auth.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	out := httptest.NewRecorder()
 	h.ServeHTTP(out, httptest.NewRequest("GET", "http://localhost:1234/api/snapshot", nil))
 	if out.Code != 200 {
@@ -156,7 +159,7 @@ func caseProviderSnapshots(t *testing.T) {
 	stream := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)
 	want := make([]any, 0, len(codex.Providers))
 	for _, p := range codex.Providers {
-		want = append(want, map[string]any{"id": p.ID, "name": p.Name, "login": p.Login, "key": p.Key, "connected": false})
+		want = append(want, map[string]any{"id": p.ID, "name": p.Name, "login": p.Login, "key": p.Key, "connected": p.ID == "codex"})
 	}
 	for name, got := range map[string]any{"api": api["providers"], "events": stream["providers"]} {
 		if !reflect.DeepEqual(got, want) {

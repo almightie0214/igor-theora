@@ -2500,7 +2500,7 @@ async function sendSettings() {
    if(result.revision)state.settings.revision=result.revision;
    if(kind==='models'){
     const beforeSaved=state.settings.savedModels;
-    state.settings.savedModels=Object.fromEntries(V.providerIDs().map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));
+    state.settings.savedModels=Object.fromEntries(V.providers().map(p=>p.id).map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));
     // Only this save's own values stop being pending; a newer selection or edit stays.
     for(const [key,value] of state.windowEdits)if(payload.shown.includes(key)&&payload.capabilities[key]?.context_tokens===value)state.windowEdits.delete(key);
     for(const [key,value] of state.effortEdits)if(payload.shown.includes(key)&&JSON.stringify(payload.capabilities[key]?.reasoning_efforts)===JSON.stringify(value))state.effortEdits.delete(key);
