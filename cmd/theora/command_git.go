@@ -41,17 +41,11 @@ type gitMetadata func(context.Context, string, ...string) ([]byte, error)
 
 type projectGit func(index string, args ...string) (string, error)
 
-// projectInspect validates a project root without writing and returns the
-// branch HEAD names so the caller can decide the merge branch.
 type projectInspect func(context.Context, string) (projectRepository, string, []error)
 
-// projectCloneBoundary opens the Git boundary a clone runs through. Git creates
-// the target itself, so a directory that does not exist yet has no repository to
-// validate and the boundary names its parent instead.
+// Git creates the target itself, so a missing directory has no repository to validate and the boundary names its parent.
 type projectCloneBoundary func(string) (projectRepository, error)
 
-// inspectProjectGit validates a project root and reports the branch HEAD names.
-// The merge branch is chosen from that name by the add procedure.
 func inspectProjectGit(ctx context.Context, project string) (projectRepository, string, []error) {
 	repo, head, failures := gitops.InspectProject(ctx, project)
 	if repo == nil {
@@ -60,9 +54,6 @@ func inspectProjectGit(ctx context.Context, project string) (projectRepository, 
 	return repo, head, failures
 }
 
-// projectTarget is the judged state the add steps continue from: the Git
-// boundary to run through, the merge branch, the plan to apply, and whether a
-// clone just brought the repository.
 type projectTarget struct {
 	repo        projectRepository
 	branch, git string
@@ -70,8 +61,6 @@ type projectTarget struct {
 	cloned      bool
 }
 
-// projectTargetFor judges the target without writing, then creates the missing
-// repository the chosen start makes: a new one, or the one an address brings.
 func projectTargetFor(ctx context.Context, a *arguments, out io.Writer, inspect projectInspect, clone projectCloneBoundary) (projectTarget, int, error) {
 	repo, branch, plan, failures := projectSetup(ctx, a.project, inspect)
 	if len(failures) > 0 {
@@ -86,8 +75,7 @@ func projectTargetFor(ctx context.Context, a *arguments, out io.Writer, inspect 
 	if err := os.MkdirAll(a.project, 0700); err != nil {
 		return projectTarget{}, 1, err
 	}
-	// The directory exists now, so the stored path becomes its physical spelling
-	// and the real target can be checked before git writes anything.
+	// The directory exists now, so the stored path becomes its physical spelling before git writes.
 	physical, err := gitops.PhysicalPath(a.project)
 	if err != nil {
 		return projectTarget{}, 1, err
@@ -105,16 +93,12 @@ func projectTargetFor(ctx context.Context, a *arguments, out io.Writer, inspect 
 	return projectTarget{repo: repo, branch: branch, plan: plan, git: "initialized"}, 0, nil
 }
 
-// projectTargetFailures prints the validation failures and reports them as the
-// request-level failure the add ends with.
 func projectTargetFailures(out io.Writer, failures []error) (projectTarget, int, error) {
 	code, err := projectFailures(out, failures)
 	return projectTarget{}, code, err
 }
 
-// projectClone brings the address into the target and then continues the
-// ordinary add steps for the project Git created. A failure after the clone
-// keeps the directory and names it: Theora never removes a user's directory.
+// A failure after the clone keeps the directory: Theora never removes a user's directory.
 func projectClone(ctx context.Context, a *arguments, out io.Writer, inspect projectInspect, clone projectCloneBoundary, repo projectRepository) (projectTarget, int, error) {
 	if failures := projectCloneChecks(a.clone, a.project, repo != nil); len(failures) > 0 {
 		return projectTargetFailures(out, failures)
@@ -143,9 +127,6 @@ func projectClone(ctx context.Context, a *arguments, out io.Writer, inspect proj
 	return projectTarget{repo: repo, branch: branch, plan: plan, git: "cloned", cloned: true}, 0, nil
 }
 
-// projectCloneChecks refuses, before Git runs, every target a clone cannot use:
-// an address outside the accepted forms, and a directory that already holds a
-// repository or any other entry.
 func projectCloneChecks(address, project string, hasRepo bool) []error {
 	if err := projectAddressError(address); err != nil {
 		return []error{err}
@@ -166,9 +147,7 @@ func projectCloneChecks(address, project string, hasRepo bool) []error {
 	return nil
 }
 
-// projectAddressError accepts only the address forms project add clones from:
-// https, ssh, Git's scp-like user@host:path, and a local absolute path. A value
-// Git would read as an option is refused here, before any Git runs.
+// A value Git would read as an option is refused before any Git runs.
 func projectAddressError(address string) error {
 	if address == "" {
 		return nil
@@ -187,13 +166,9 @@ func projectAddressError(address string) error {
 	return fmt.Errorf("%w: 저장소 주소는 https://, ssh://, git@host:path 또는 로컬 절대 경로여야 한다", errProjectInvalid)
 }
 
-// projectRemote decides whether the planned commit may be made. A project with
-// a remote keeps the same head on both sides first, so add's commit cannot land
-// on a branch the user moved; the commit is published there afterwards.
+// A remote project must share the same head first, so add's commit cannot land on a branch the user moved.
 func projectRemote(ctx context.Context, target projectTarget, head string) (string, int, error) {
-	// A project with no file to commit publishes nothing, so neither the
-	// condition nor the fetch before it applies: a branch behind its remote is
-	// still registered.
+	// Nothing to commit publishes nothing, so a branch behind its remote is still registered.
 	if head != "" && len(target.plan.Files) == 0 {
 		return "", 0, nil
 	}
@@ -211,8 +186,7 @@ func projectRemote(ctx context.Context, target projectTarget, head string) (stri
 	if err != nil {
 		return "", 1, err
 	}
-	// An empty remote and an unborn local branch are the same state: the
-	// publication of the first commit creates the remote branch.
+	// An empty remote and an unborn local branch are the same state: the first commit creates the remote branch.
 	if tracking != head {
 		return "", 2, fmt.Errorf("로컬 head는 %s, 원격 head는 %s다: 원격과 맞춘 뒤 다시 실행", projectHeadName(head), projectHeadName(tracking))
 	}
@@ -248,8 +222,7 @@ func projectDirtyTargets(run projectGit, branch string) error {
 	return nil
 }
 
-// projectHead reads the local branch head. A missing ref exits 1 with no output,
-// so an empty answer means unborn.
+// A missing ref exits 1 with no output, so an empty answer means unborn.
 func projectHead(run projectGit, branch string) (string, error) {
 	if branch == "" {
 		return "", nil
@@ -261,15 +234,12 @@ func projectHead(run projectGit, branch string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-// gitExit reports a command that failed with one particular exit status.
 func gitExit(err error, code int) bool {
 	var status interface{ ExitCode() int }
 	return errors.As(err, &status) && status.ExitCode() == code
 }
 
-// projectCommitFiles makes the plan's commit: only the missing target files,
-// published to the remote before the local branch moves. An unborn repository
-// always gets its first commit, so later Git reads see a head.
+// An unborn repository always gets its first commit, so later Git reads see a head.
 func projectCommitFiles(a arguments, plan projectPlan, head, remote string, run projectGit, publish func(string) error) (string, error) {
 	files := plan.Files
 	if head == "" {
@@ -289,16 +259,13 @@ func projectCommit(a arguments, head string, files []string, remote string, run 
 	if indexErr != nil {
 		return "", indexErr
 	}
-	// The temporary index is always removed; a cleanup failure must reach the
-	// caller on both the success and the failure path, so it is joined into the
-	// named result instead of a local variable.
+	// Cleanup failure is joined into the named result so it reaches the caller on both paths.
 	defer func() { err = errors.Join(err, cleanup()) }()
 	commit, err = projectCommitTree(index, head, files, run)
 	if err != nil {
 		return "", err
 	}
-	// The commit is published before any local ref moves, so a remote that took
-	// another commit in the meantime still refuses it and nothing is published.
+	// Published before any local ref moves, so a remote that moved still refuses and nothing is published.
 	if remote != "" {
 		if err := publish(commit); err != nil {
 			return "", fmt.Errorf("원격 게시 거부: 원격이 그 사이 움직였을 수 있다. 원격과 맞춘 뒤 다시 실행: %w", err)
@@ -313,8 +280,7 @@ func projectCommit(a arguments, head string, files []string, remote string, run 
 	return commit, nil
 }
 
-// projectIndex creates the temporary index the commit is built in, so the
-// user's index is never touched.
+// The commit is built in a temporary index so the user's index is never touched.
 func projectIndex(project string) (string, func() error, error) {
 	tmp := filepath.Join(project, ".theora", "tmp")
 	if err := os.MkdirAll(tmp, 0700); err != nil {
@@ -336,7 +302,6 @@ func projectIndex(project string) (string, func() error, error) {
 	}, nil
 }
 
-// projectCommitTree builds the commit from the head tree plus the target files.
 func projectCommitTree(index, head string, files []string, run projectGit) (string, error) {
 	base := head
 	if base == "" {
@@ -359,7 +324,7 @@ func projectCommitTree(index, head string, files []string, run projectGit) (stri
 	return run(index, append(args, "-m", "Theora project add")...)
 }
 
-// projectMoveBranch publishes the local branch with the old head as expected.
+// The old head is the expected value, so a moved branch refuses the update.
 func projectMoveBranch(run projectGit, index, branch, commit, head string) error {
 	old := head
 	if old == "" {
@@ -371,7 +336,6 @@ func projectMoveBranch(run projectGit, index, branch, commit, head string) error
 	return nil
 }
 
-// projectResetIndex keeps the committed target files out of the user's index.
 func projectResetIndex(run projectGit, branch string, files []string) error {
 	head, err := run("", "symbolic-ref", "-q", "--short", "HEAD")
 	if err != nil && !gitExit(err, 1) {

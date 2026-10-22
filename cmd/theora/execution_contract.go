@@ -18,8 +18,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// All preparation paths are integrated. Only a newly invoked supported parent
-// may activate; a child under an old parent keeps contract 0.
+// Only a newly invoked supported parent may activate; a child under an old parent keeps contract 0.
 const executionParentContract = 1
 const executionChildContract = 1
 const executionActivationReady = true
@@ -122,10 +121,8 @@ func checkExecutionBinary(ctx context.Context, binary string, contract int, opts
 	return nil
 }
 
-// Serialize cold activation with old control writes, signals and process launch.
-// run.lock cannot serve this purpose: a running child owns it while receiving
-// control requests. The bounded wait also lets a console-launched parent wait
-// until its launching request has returned. The OS releases dead owners' locks.
+// run.lock cannot serialize this: a running child owns it while receiving control requests.
+// The bounded wait lets a console-launched parent wait until its request returns; the OS releases a dead owner's lock.
 func lockExecutionControl(ctx context.Context, project string) (func() error, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -150,8 +147,7 @@ func oldControlCode(err error) int {
 	return 1
 }
 
-// CLI and Telegram may have read contract 0 before a cold parent activated.
-// Keep their final check and all old control effects under the parent's lock.
+// CLI and Telegram may have read contract 0 before activation, so their check and old effects stay under this lock.
 func controlRun(ctx context.Context, s *store.Store, project, wake, action, target string) (result controlResult, err error) {
 	release, err := lockExecutionControl(ctx, project)
 	if err != nil {
@@ -168,8 +164,7 @@ func controlRun(ctx context.Context, s *store.Store, project, wake, action, targ
 	return applyRunControl(ctx, s, project, wake, action, target)
 }
 
-// Hold the same exclusive lock a child needs through backup and activation,
-// then publish the parent identity before allowing any child to take it.
+// The child needs this same lock through backup and activation; the parent identity is published before any child can take it.
 func coldParentControl(ctx context.Context, project string, args []string, opts parentOptions) (code int, err error) {
 	release, err := lockExecutionControl(ctx, project)
 	if err != nil {
@@ -224,7 +219,7 @@ func activateParentExecution(ctx context.Context, project string, s *store.Store
 	return s.ActivateExecution(ctx, file.Name())
 }
 
-// This path is owned by a newly invoked parent, never by runEngine or next.
+// Owned by a newly invoked parent, never by runEngine or next.
 func writeExecutionColdStart(ctx context.Context, s *store.Store, a arguments) error {
 	generation, err := s.ResetExecution(ctx)
 	if err != nil {

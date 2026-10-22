@@ -34,8 +34,7 @@ func TestHivePortalBrowser(t *testing.T) {
 	t.Run("DebugNoReply", caseBrowserNoReply)
 }
 
-// browserFixture replaces the registry reads, the process start, and the login
-// clock, so every step after the choice runs without a real browser on any OS.
+// Every step after the choice runs without a real browser on any OS.
 type browserFixture struct {
 	t      *testing.T
 	mu     sync.Mutex
@@ -49,7 +48,6 @@ type browserFixture struct {
 	paths  map[string]string
 }
 
-// browserRun is one recorded start: the executable and its arguments.
 type browserRun struct {
 	path string
 	args []string
@@ -90,8 +88,7 @@ func (f *browserFixture) now() time.Time {
 	return f.at
 }
 
-// sleep advances the fake clock one step and runs the step hook, which is how a
-// test makes the profile lock appear or disappear between polls.
+// The step hook is how a test makes the profile lock appear or disappear between polls.
 func (f *browserFixture) sleep(ctx context.Context, step time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -107,8 +104,6 @@ func (f *browserFixture) sleep(ctx context.Context, step time.Duration) error {
 	return nil
 }
 
-// stop is the fake launcher's own release: it counts the calls so a test can see
-// the browser was not left behind.
 func (f *browserFixture) stop() error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -116,8 +111,6 @@ func (f *browserFixture) stop() error {
 	return nil
 }
 
-// clearStart forgets the recorded starts and the launcher hook, so a later path
-// starts the plain fake browser.
 func (f *browserFixture) clearStart() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -130,7 +123,6 @@ func (f *browserFixture) runs() []browserRun {
 	return append([]browserRun(nil), f.starts...)
 }
 
-// wantStop checks that the browser was released exactly once on this path.
 func (f *browserFixture) wantStop() {
 	f.mu.Lock()
 	stops := f.stops
@@ -140,8 +132,7 @@ func (f *browserFixture) wantStop() {
 	}
 }
 
-// wantRun returns the arguments of the recorded start at index joined by newline
-// with a leading and trailing newline, so a flag check cannot match a prefix.
+// Leading and trailing newlines so a flag check cannot match a prefix.
 func (f *browserFixture) wantRun(index int) string {
 	runs := f.runs()
 	if len(runs) <= index {
@@ -150,8 +141,6 @@ func (f *browserFixture) wantRun(index int) string {
 	return "\n" + strings.Join(runs[index].args, "\n") + "\n"
 }
 
-// wantFlags checks that args holds every wanted flag or argument as one whole
-// entry and none of the forbidden ones anywhere.
 func (f *browserFixture) wantFlags(args string, want, forbidden []string) {
 	for _, flag := range forbidden {
 		if strings.Contains(args, flag) {
@@ -165,7 +154,6 @@ func (f *browserFixture) wantFlags(args string, want, forbidden []string) {
 	}
 }
 
-// installPath records an installed browser and returns its executable path.
 func (f *browserFixture) installPath(name string) string {
 	path := filepath.Join(f.t.TempDir(), name)
 	writeTestFile(f.t, path, "binary")
@@ -181,8 +169,7 @@ func caseBrowserChrome(t *testing.T) {
 	if got, err := findBrowserExecutable(); err != nil || got != chrome {
 		t.Fatalf("default Chrome was not chosen: %q %v", got, err)
 	}
-	// The default handler alone is not enough: without its executable the login
-	// falls to Edge rather than opening nothing (§8.1).
+	// Without the default handler's executable the login falls to Edge rather than opening nothing (§8.1).
 	f.paths = map[string]string{"msedge.exe": edge}
 	if got, err := findBrowserExecutable(); err != nil || got != edge {
 		t.Fatalf("missing Chrome executable did not fall to Edge: %q %v", got, err)
@@ -213,14 +200,10 @@ func caseBrowserMissing(t *testing.T) {
 	}
 }
 
-// caseBrowserLoginWindow checks the window is opened with its own profile and no
-// automation flag, and that the profile lock appearing and disappearing is what
-// ends the wait.
 func caseBrowserLoginWindow(t *testing.T) {
 	f := newBrowserFixture(t)
 	f.installPath("msedge.exe")
 	profile := filepath.Join(t.TempDir(), "profile")
-	// The window takes the profile after two polls and releases it two polls later.
 	lock := filepath.Join(profile, profileLock)
 	f.step = func(step int) {
 		switch step {
@@ -258,7 +241,7 @@ func caseBrowserLoginTimeout(t *testing.T) {
 	f := newBrowserFixture(t)
 	f.installPath("msedge.exe")
 	profile := filepath.Join(t.TempDir(), "profile")
-	// The lock stays: the operator never closed the window.
+	// The operator never closed the window.
 	writeTestFile(t, filepath.Join(profile, profileLock), "")
 	err := openLogin(contractContext(t), profile, "https://portal.thehive.ai/")
 	if err != errLoginTimeout || err.Error() != "로그인 시간 초과" {
@@ -284,14 +267,11 @@ func caseBrowserLoginCancelled(t *testing.T) {
 	f.wantStop()
 }
 
-// devToolsFake is one fake DevTools WebSocket: it records the request frame and
-// hands the connection to reply, which answers or stays silent.
 type devToolsFake struct {
 	requests chan string
 	reply    func(net.Conn)
 }
 
-// serve hijacks the connection, answers the upgrade, and reads one client frame.
 func (d *devToolsFake) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Upgrade") != "websocket" || r.URL.Path != "/devtools/browser/test" {
 		w.WriteHeader(http.StatusBadRequest)
@@ -317,7 +297,6 @@ func (d *devToolsFake) serve(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(io.Discard, buffered)
 }
 
-// readClientFrame reads one masked text frame and unmasks it.
 func readClientFrame(reader io.Reader) (string, error) {
 	head := make([]byte, 2)
 	if _, err := io.ReadFull(reader, head); err != nil {
@@ -340,8 +319,7 @@ func readClientFrame(reader io.Reader) (string, error) {
 	return string(payload), nil
 }
 
-// writeTextFrame sends one unmasked text frame with its length in the short, the
-// 16-bit, or the 64-bit form, so a test can reach every length bound.
+// The length uses the short, 16-bit, or 64-bit form so a test can reach every bound.
 func writeTextFrame(conn net.Conn, text string) {
 	payload := []byte(text)
 	frame := []byte{0x81}
@@ -360,8 +338,7 @@ func writeTextFrame(conn net.Conn, text string) {
 	_, _ = conn.Write(append(frame, payload...))
 }
 
-// startHeadless installs the launcher's behaviour for the cookie read: the stale
-// port file must be gone and the browser writes its own in its place.
+// The stale port file must be gone before the browser writes its own.
 func startHeadless(t *testing.T, f *browserFixture, profile, server string) {
 	active := filepath.Join(profile, devToolsPort)
 	f.start = func(context.Context, string, []string) (func() error, error) {
@@ -443,10 +420,7 @@ func caseBrowserSplitFrame(t *testing.T) {
 	f.wantStop()
 }
 
-// caseBrowserLargeFrame checks an answer between 64KiB and the 1MiB bound. Such a
-// frame uses the 64-bit WebSocket length form, which a single-short-frame reader
-// would reject; a cookie answer reaches that size once the profile has cookies of
-// several sites.
+// A frame between 64KiB and 1MiB uses the 64-bit length; a short-frame reader would reject a real cookie answer.
 func caseBrowserLargeFrame(t *testing.T) {
 	f := newBrowserFixture(t)
 	f.installPath("msedge.exe")
@@ -464,8 +438,7 @@ func caseBrowserLargeFrame(t *testing.T) {
 	f.wantStop()
 }
 
-// caseBrowserFrameTooLarge checks that an answer above the 1MiB bound is refused
-// rather than allocated.
+// An answer above 1MiB is refused before it is allocated.
 func caseBrowserFrameTooLarge(t *testing.T) {
 	f := newBrowserFixture(t)
 	f.installPath("msedge.exe")
@@ -481,18 +454,15 @@ func caseBrowserFrameTooLarge(t *testing.T) {
 	f.wantStop()
 }
 
-// secretPath is a profile folder whose name stands in for the secret inside it.
+// The folder name stands in for the secret inside it.
 const secretPath = "session-cookie-of-the-operator"
 
-// caseBrowserSecretFree checks that no browser error carries a profile path or a
-// DevTools answer. A profile folder holds the cookies of every site the operator
-// signed in to, so both are secrets (§13).
+// A profile folder holds every site's cookies, so neither a path nor a DevTools answer may appear in an error (§13).
 func caseBrowserSecretFree(t *testing.T) {
 	f := newBrowserFixture(t)
 	f.installPath("msedge.exe")
 	profile := filepath.Join(t.TempDir(), secretPath)
-	// A non-empty folder where the port file should be: it cannot be removed, so
-	// the failure carries a path.
+	// A non-empty folder cannot be removed, so the failure would carry a path.
 	writeTestFile(t, filepath.Join(profile, devToolsPort, "child"), "")
 	if _, err := readCookies(contractContext(t), profile); err != errBrowserProfile {
 		t.Fatalf("an unreadable profile returned %v", err)
@@ -501,7 +471,7 @@ func caseBrowserSecretFree(t *testing.T) {
 		t.Fatalf("the profile error is not fixed text: %q", errBrowserProfile)
 	}
 
-	// A DevTools error carries a cookie value in its text.
+	// The DevTools error text carries a cookie value.
 	server := &devToolsFake{requests: make(chan string, 4), reply: func(conn net.Conn) {
 		writeTextFrame(conn, `{"id":1,"error":{"message":"cannot read cookie `+secretPath+`"}}`)
 	}}
@@ -513,7 +483,7 @@ func caseBrowserSecretFree(t *testing.T) {
 	if err != errBrowserDebug || strings.Contains(err.Error(), secretPath) {
 		t.Fatalf("a DevTools answer reached the error: %v", err)
 	}
-	// A malformed answer is quoted by its decoder, so that text is handled too.
+	// The decoder quotes a malformed answer, so that text is handled too.
 	server.reply = func(conn net.Conn) {
 		writeTextFrame(conn, `{"id":1,"result":`+secretPath)
 	}
@@ -523,7 +493,6 @@ func caseBrowserSecretFree(t *testing.T) {
 	if err != errBrowserDebug || strings.Contains(err.Error(), secretPath) {
 		t.Fatalf("a malformed answer reached the error: %v", err)
 	}
-	// The same bounds hold for a login window that never takes its profile.
 	f.clearStart()
 	if err := openLogin(contractContext(t), filepath.Join(t.TempDir(), secretPath), "https://portal.thehive.ai/"); err != errBrowserNotStarted || strings.Contains(err.Error(), secretPath) {
 		t.Fatalf("the window error carries the profile: %v", err)

@@ -418,10 +418,6 @@ func TestConsoleScreen(t *testing.T) {
 	t.Run("ScreenSharedProviderAccounts", caseScreenSharedProviderAccounts)
 }
 
-// caseScreenSharedProviderAccounts checks the snapshot's provider rows read the
-// project's settings directory: a project that shares settings and holds no
-// account of its own must still show the shared provider as connected, which is
-// what the board's provider filter reads (§0.1-6, §4).
 func caseScreenSharedProviderAccounts(t *testing.T) {
 	dir, s := projectStore(t)
 	shared := t.TempDir()
@@ -455,9 +451,6 @@ func TestConsoleSettings(t *testing.T) {
 	t.Run("ConsoleSharedSettingsWrite", caseConsoleSharedSettingsWrite)
 }
 
-// caseConsoleSharedSettingsWrite checks the settings writers change the shared
-// settings directory, not the console project's own file, and that the revision
-// they compare is the hash of the file they rewrite (§4).
 func caseConsoleSharedSettingsWrite(t *testing.T) {
 	t.Parallel()
 	dir, _, c, h := writeConsole(t)
@@ -474,8 +467,6 @@ func caseConsoleSharedSettingsWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The merged view comes from the shared file, and the revision is its hash,
-	// the bytes the writers below rewrite.
 	sharedBytes, err := os.ReadFile(filepath.Join(shared, "theora.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -500,8 +491,6 @@ func caseConsoleSharedSettingsWrite(t *testing.T) {
 	}
 }
 
-// sharedOwnSettings is an own file that names the settings directory shared,
-// which is where every key outside project lives.
 func sharedOwnSettings(t *testing.T, shared string) string {
 	data, err := json.Marshal(map[string]any{"project": map[string]string{
 		"branch":           "main",
@@ -515,10 +504,6 @@ func sharedOwnSettings(t *testing.T, shared string) string {
 	return string(data)
 }
 
-// caseProjectAddSharedSettings checks an add run inside a Theora project writes
-// only project to the new settings and names the shared directory, so the new
-// project runs with this project's roles and accounts. Anywhere else the file
-// is the complete default settings and the key is absent (§0.1-6).
 func caseProjectAddSharedSettings(t *testing.T) {
 	projectHome(t)
 	shared := t.TempDir()
@@ -529,8 +514,7 @@ func caseProjectAddSharedSettings(t *testing.T) {
 	sharedDir, out := addFrom(t, owner)
 	checkSharedAddSettings(t, sharedDir, shared, out)
 
-	// A cwd that holds no settings is not a Theora project: the add writes the
-	// complete default settings and leaves the key absent in it.
+	// A cwd that holds no settings is not a Theora project.
 	plain, out := addFrom(t, t.TempDir())
 	whole, err := config.Load(projectConfigPath(plain))
 	if err != nil || whole.Project.Settings != "" || whole.Limits.MaxParallelTasks == 0 || whole.Roles.Implementer.Provider == "" {
@@ -546,8 +530,6 @@ func caseProjectAddSharedSettings(t *testing.T) {
 	}
 }
 
-// checkSharedAddSettings confirms the added project's file holds only project
-// and that its other keys come from the shared file.
 func checkSharedAddSettings(t *testing.T, dir, shared, out string) {
 	own := readFileString(t, projectConfigPath(dir))
 	var fields map[string]json.RawMessage
@@ -566,8 +548,6 @@ func checkSharedAddSettings(t *testing.T, dir, shared, out string) {
 	}
 }
 
-// addFrom runs one add whose cwd is the given directory and returns the added
-// path and the printed summary.
 func addFrom(t *testing.T, cwd string) (string, string) {
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
@@ -588,8 +568,6 @@ func TestEngineParent(t *testing.T) {
 	t.Run("RunHarnessFile", caseRunHarnessFile)
 }
 
-// A selected Theora harness that is not a readable regular file stops the run;
-// the log reports which file the selected source uses.
 func caseRunHarnessFile(t *testing.T) {
 	project := t.TempDir()
 	contracts := filepath.Join(t.TempDir(), "roles")
@@ -611,8 +589,7 @@ func caseRunHarnessFile(t *testing.T) {
 		wantFile      string
 	}{
 		{"missing file", missing, "", errRunHarnessUnreadable, missing, "", "", ""},
-		// The mode comes from os.Stat: opening a non-regular path first would
-		// either wait for a writer (a FIFO) or report the open error instead.
+		// The mode comes from os.Stat: opening a non-regular path first would wait on a FIFO or report the open error.
 		{"directory", directory, "", errRunHarnessUnreadable, directory, "not a regular file", "", ""},
 		{"readable file", readable, "", nil, "", "", "theora", readable},
 		{"project file wins", missing, "# project harness\n", nil, "", "", "project", projectHarness},
@@ -729,9 +706,6 @@ func TestRetroControls(t *testing.T) {
 	t.Run("RetroMetricsDuplicates", caseRetroMetricsDuplicates)
 }
 
-// caseRetroMetricsDuplicates reads both tree metrics from the current project
-// tree; they appear in the table and the JSON, do not follow --since, and are
-// zero (but present) on a tree without Go files.
 func caseRetroMetricsDuplicates(t *testing.T) {
 	dir, _ := projectStore(t)
 	want := map[string]string{"dup_groups": "0.00", "dup_lines": "0.00"}
@@ -783,7 +757,6 @@ func TestSettingsReload(t *testing.T) {
 	t.Run("SettingsReloadSharedFile", caseSettingsReloadSharedFile)
 }
 
-// A reload publishes the file's Claude cache time and a rejected file publishes none.
 func caseSettingsReloadCacheTTL(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
 	writeTestFile(t, path, `{"cache":{"claude_ttl":"5m"}}`)
@@ -908,9 +881,7 @@ func caseStreamProjection(t *testing.T) {
 	}
 }
 
-// caseTelegramAssistantSharedSettings checks the Telegram assistant reads and
-// writes the project's settings directory, not the project's own file: an
-// "always" reply must land where every turn's config.Load will read it (§4).
+// An "always" reply must land where every turn's config.Load reads it, not in the project's own file.
 func caseTelegramAssistantSharedSettings(t *testing.T) {
 	b, s, api := newTelegramTest(t)
 	shared := t.TempDir()
@@ -939,7 +910,6 @@ func caseTelegramAssistantSharedSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The rule is readable through the settings directory, so the next turn uses it.
 	if cfg.Assistant == nil || len(cfg.Assistant.Rules) != 1 || cfg.Assistant.Rules[0].Target[0] != "echo" {
 		t.Fatal("the rule did not reach the shared settings", cfg.Assistant)
 	}
