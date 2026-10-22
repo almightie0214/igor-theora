@@ -17,7 +17,7 @@
 - LLM 방향 감독은 두지 않는다. 별도 모델이 중간 diff를 리뷰하면 비용이 들면서 reviewer finding·절차 규칙과 책임이 겹친다. 절차 위반 둘만 엔진이 기계적으로 알리고 나머지는 reviewer가 판단한다 (§7).
 - 전역 resource reservation·quota group은 없다. 동시 Task 수는 한도 하나로 제어하고, 계정 전환은 provider별 `accounts.json` 순서와 역할별 모델 목록 순서를 따른다 (§8·§11). 별도 자원 스케줄러를 만들지 않는다.
 - 역할 context가 차면 compaction과 `read_output` 참조로 필요한 내용을 유지한다 (§7). 별도 검색·paging 서비스는 두지 않는다.
-- 자격은 파일로 보관하고 토큰 refresh는 엔진 자식이 소유한다 (§8·§13). 프로세스 간 refresh lock은 두지 않는다.
+- 자격은 파일로 보관하고 토큰 refresh는 엔진 자식이 소유한다 (§8·§13). 같은 자격 파일의 자동 갱신은 프로세스 간 OS 파일 잠금으로 직렬화한다 (§8.1).
 - 표 수 상한은 `theora.budget.json`의 `sqlite_tables`이고, 표 목록은 §5 schema다 (§3.1). 별도 Room·Lane·Plugin 수명 모델은 없다.
 
 ### 1.3 범위 밖

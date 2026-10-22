@@ -127,8 +127,30 @@ func projectWakeAddress(ctx context.Context, project, injected string) (string, 
 	if contract == 0 {
 		return wakeAddress, nil
 	}
+	return ownedWakeAddress(project, injected)
+}
+
+// Console writes never use the contract-0 CLI port: a new project may have no engine yet.
+func ownedWakeAddress(project, injected string) (string, error) {
+	if injected != "" && injected != wakeAddress {
+		return injected, nil
+	}
 	endpoint, err := readExecutionEndpoint(project)
-	return endpoint.Address, err
+	if err != nil {
+		return "", err
+	}
+	return endpoint.Address, nil
+}
+
+func connectConsoleWake(project, injected string) {
+	address, err := ownedWakeAddress(project, injected)
+	if err != nil {
+		return
+	}
+	conn, err := net.DialTimeout("tcp", address, wakeTimeout)
+	if err == nil {
+		_ = conn.Close()
+	}
 }
 
 func connectProjectWake(project, injected string) {

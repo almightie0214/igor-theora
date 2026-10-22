@@ -203,7 +203,7 @@ func caseConsoleExecutionWriteScope(t *testing.T) {
 		t.Fatal("requested project unchanged")
 	}
 	checkConsoleHomeWrites(t, h, a, wakeA, wakeB)
-	consoleContractZeroGoal(t, h, sb, b, id)
+	consoleContractZeroGoal(t, h, sb, a, b, id, wakeA, wakeB)
 	log("requested project only; console project unchanged; unknown source 400; contract 0 goal add: verified")
 }
 
@@ -228,7 +228,7 @@ func checkConsoleHomeWrites(t *testing.T, h http.Handler, a string, wakeA, wakeB
 	}
 }
 
-func consoleContractZeroGoal(t *testing.T, h http.Handler, sb *store.Store, b, id string) {
+func consoleContractZeroGoal(t *testing.T, h http.Handler, sb *store.Store, a, b, id string, wakeA, wakeB <-chan struct{}) {
 	setEndpointContract(t, b, 0)
 	before := projectDBImage(t, b)
 	body := `{"id":"contract0","title":"Zero","spec":"s","tasks":[{"id":"one","title":"One","spec":"s","touches":["x.txt"]}]}`
@@ -237,6 +237,41 @@ func consoleContractZeroGoal(t *testing.T, h http.Handler, sb *store.Store, b, i
 	}
 	if goals, err := sb.Goals(context.Background()); err != nil || !consoleHasGoal(goals, "contract0") {
 		t.Fatal(goals, err)
+	}
+	awaitSignal(t, wakeB)
+	checkConsolePendingWake(t, h, a, b, id, body)
+	select {
+	case <-wakeA:
+		t.Fatal("contract 0 goal add woke the console project")
+	default:
+	}
+}
+
+func checkConsolePendingWake(t *testing.T, h http.Handler, a, b, id, body string) {
+	if err := os.Remove(runtimePath(b, "execution.json")); err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []string{"missing", "foreign"} {
+		if state == "foreign" {
+			data, err := os.ReadFile(runtimePath(a, "execution.json"))
+			designOK(t, err)
+			writeTestFile(t, runtimePath(b, "execution.json"), string(data))
+		}
+		for _, injected := range []string{"", wakeAddress} {
+			if address, err := ownedWakeAddress(b, injected); err == nil || address != "" {
+				t.Fatalf("%s endpoint authorized wake to %q: %v", state, address, err)
+			}
+		}
+		// CLI contract-0 control keeps its explicit fixed-port behavior.
+		if address, err := projectWakeAddress(contractContext(t), b, ""); err != nil || address != wakeAddress {
+			t.Fatal(address, err)
+		}
+		beforeA, beforeB := projectDBImage(t, a), projectDBImage(t, b)
+		input := strings.Replace(body, `"id":"contract0"`, `"id":"`+state+`"`, 1)
+		out := projectRequest(h, "POST", "/goal/add?project="+id, "application/json", input)
+		if out.Code != 200 || projectDBImage(t, a) != beforeA || projectDBImage(t, b) == beforeB {
+			t.Fatal(state, "goal add without an owned engine", out.Code, out.Body)
+		}
 	}
 }
 
