@@ -1,7 +1,7 @@
 # PR 리뷰 절차
 
 > 이 문서는 **아무 문맥도 없는 새 리뷰 세션**이 그대로 따라 할 수 있도록 쓴다. 따르는 쪽은 둘이다: 운영 세션이 새 컨텍스트로 띄운 사람 쪽 리뷰어(예: read-only Codex 세션)와 Theora의 reviewer run(`roles/reviewer/agent.md`가 이 문서를 가리킨다). 둘이 다른 곳은 그 자리에 적었다.
-> 리뷰어는 이 문서, Goal 카드·Task spec·`allowed`(Goal 리뷰는 `# Goal`·`# Task merges`·`# Files now`, 설계 리뷰는 사람 쪽의 설계 초안·Goal 카드 또는 채팅 packet의 `# Design`·`# Goal card`), spec이 가리키는 [`DESIGN.md`](DESIGN.md)의 절과 §3, 실제 diff, 실행한 검사의 원문만을 근거로 판정한다.
+> 리뷰어는 이 문서, Goal 카드·Task spec·`allowed`(Goal 리뷰는 `# Goal`·`# Task merges`·`# Files now`, 설계 리뷰는 사람 쪽의 설계 초안·Goal 카드 또는 채팅 packet의 `# Design`·`# Goal card`), spec이 가리키는 [`docs/core/DESIGN.md`](DESIGN.md)의 절과 §3, 실제 diff, 실행한 검사의 원문만을 근거로 판정한다.
 > 구현자의 PR 설명·commit 메시지·댓글·`submit.summary`는 대조할 주장이지 근거가 아니다.
 
 ## 0. 리뷰 종류와 입력
@@ -30,7 +30,7 @@ reviewer run은 이 명령 대신 Task packet의 `# Repository`와 `diff` tool(b
 
 Goal 카드의 출처는 엔진 리뷰의 packet, 사람 쪽의 `.theora/goals/` Goal JSON 또는 store다. 로컬 등록 카드가 정본이고 issue·PR 본문은 사본이다. reviewer run은 `.theora/`를 직접 읽지 않고 packet을 쓴다.
 
-읽는 순서: Goal별 설계 파일과 Goal 카드·Task spec·`allowed`(Goal 리뷰는 `# Goal`·`# Task merges`·`# Files now`) → spec이 가리키는 DESIGN 절, §3(예산·규칙), §1.2·§1.3(단순화·미룬 것) → diff 전체(설계 리뷰는 설계안 전체). diff를 읽기 전에 설계를 읽는다. **DESIGN.md는 목차다. 필요한 절의 파일만 읽는다** (`docs/core/design/`, DESIGN §12). spec이 절을 가리키지 않으면 목차에서 변경 파일이 속한 절을 찾아 해당 파일을 읽는다.
+읽는 순서: Goal별 설계 파일과 Goal 카드·Task spec·`allowed`(Goal 리뷰는 `# Goal`·`# Task merges`·`# Files now`) → spec이 가리키는 DESIGN 절, §3(예산·규칙), §1.2·§1.3(단순화·미룬 것) → diff 전체(설계 리뷰는 설계안 전체). diff를 읽기 전에 설계를 읽는다. **`docs/core/DESIGN.md`는 목차다. 필요한 절의 파일만 읽는다** (`docs/core/design/`, DESIGN §12). 절 §N의 파일 이름은 `docs/core/DESIGN.md` 목차에 있다. 이름을 짐작하지 말고 목차나 `list_dir docs/core/design`으로 확인한다. spec이 절을 가리키지 않으면 목차에서 변경 파일이 속한 절을 찾아 해당 파일을 읽는다.
 
 diff가 이 문서나 `roles/reviewer/agent.md`를 바꾸면 base의 판본으로 판정한다. 리뷰받는 PR이 자기 리뷰 기준을 바꾸지 못한다. 그 변경 자체는 설계 변경으로 §4에서 읽는다.
 

@@ -16,7 +16,7 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 		return briefSchemas()
 	}
 	tools := []codex.ToolSpec{
-		toolSchema("read_file", "Read numbered text lines; offset is one based, limit defaults to 2000 (maximum 2000). Use path or paths (1-20 files); paths cannot use offset or limit.", "", map[string]any{"path": field("string"), "paths": map[string]any{"type": "array", "items": field("string"), "minItems": 1, "maxItems": 20}, "offset": field("integer"), "limit": field("integer")}),
+		toolSchema("read_file", "Read numbered text lines; offset is one based, limit defaults to 2000 (maximum 2000). Use path or paths (1-20 files); offset and limit apply to each file.", "", map[string]any{"path": field("string"), "paths": map[string]any{"type": "array", "items": field("string"), "minItems": 1, "maxItems": 20}, "offset": field("integer"), "limit": field("integer")}),
 		toolSchema("read_output", "Read stored tool output by call_id or gate-<run>-<n>; offset is one based, limit defaults to 2000 (maximum 2000). Long output lines are split into UTF-8 chunks.", "call_id", map[string]any{"call_id": field("string"), "offset": field("integer"), "limit": field("integer")}),
 		toolSchema("list_dir", "List one directory level.", "path", map[string]any{"path": field("string")}),
 		toolSchema("search", "Search Go regexp in files, respecting .gitignore; max defaults to 200.", "pattern", map[string]any{"pattern": field("string"), "path": field("string"), "glob": field("string"), "max": field("integer")}),
@@ -56,6 +56,48 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 		}
 	}
 	return tools
+}
+
+// toolArguments is one tool call's decoded arguments. The schema decides which
+// keys are present, so a shared struct holds every tool's fields.
+type toolArguments struct {
+	Edits   []toolEdit `json:"edits"`
+	Reason  string     `json:"reason"`
+	Ref     string     `json:"ref"`
+	From    string     `json:"from"`
+	To      string     `json:"to"`
+	Text    string     `json:"text"`
+	Goal    string     `json:"goal"`
+	CallID  string     `json:"call_id"`
+	Path    string     `json:"path"`
+	Paths   []string   `json:"paths"`
+	Lanes   []Lane     `json:"lanes"`
+	Offset  int        `json:"offset"`
+	Limit   int        `json:"limit"`
+	Pattern string     `json:"pattern"`
+	Glob    string     `json:"glob"`
+	Max     int        `json:"max"`
+	Content string     `json:"content"`
+	Old     string     `json:"old"`
+	New     string     `json:"new"`
+	Argv    []string   `json:"argv"`
+	Cwd     string     `json:"cwd"`
+	Outside bool       `json:"outside"`
+}
+
+// toolAvailable reports whether the role's schema offers this tool.
+func toolAvailable(role, name string) bool {
+	switch name {
+	case "read_file", "list_dir", "search":
+		return writerRole(role) || role == "reviewer" || role == "maestro" || role == "designer" || role == "retro"
+	case "read_output":
+		return writerRole(role) || role == "reviewer"
+	case "write_file", "edit_file", "delete_file", "run":
+		return writerRole(role)
+	case "diff":
+		return role == "reviewer"
+	}
+	return false
 }
 
 func submitSchema() codex.ToolSpec {
@@ -149,19 +191,18 @@ func editText(raw json.RawMessage) (string, bool) {
 func readFileArguments(values map[string]json.RawMessage, files []string) error {
 	_, path := values["path"]
 	_, paths := values["paths"]
-	_, offset := values["offset"]
-	_, limit := values["limit"]
 	if path == paths {
 		return fmt.Errorf("read_file requires exactly one of path or paths")
 	}
-	if paths && (len(files) < 1 || len(files) > 20 || offset || limit) {
-		return fmt.Errorf("paths requires 1 through 20 files and no offset or limit")
+	if !paths {
+		return nil
+	}
+	if len(files) < 1 || len(files) > 20 {
+		return fmt.Errorf("paths requires 1 through 20 files")
 	}
 	var entries []json.RawMessage
-	if paths {
-		if err := json.Unmarshal(values["paths"], &entries); err != nil {
-			return err
-		}
+	if err := json.Unmarshal(values["paths"], &entries); err != nil {
+		return err
 	}
 	for _, entry := range entries {
 		if string(entry) == "null" {
@@ -169,4 +210,49 @@ func readFileArguments(values map[string]json.RawMessage, files []string) error 
 		}
 	}
 	return nil
+}
+
+// parseToolArguments decodes one call's arguments against its tool schema, so a
+// key the schema does not carry and a missing required key both fail here.
+func parseToolArguments(role string, call codex.Item) (toolArguments, error) {
+	var args toolArguments
+	var values map[string]json.RawMessage
+	if err := decodeArguments(call.Arguments, &values); err != nil {
+		return args, err
+	}
+	var schema struct {
+		Properties map[string]json.RawMessage
+		Required   []string
+	}
+	for _, tool := range toolSpecs(role) {
+		if tool.Name == call.Name {
+			if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+				return args, err
+			}
+			break
+		}
+	}
+	for name, raw := range values {
+		if _, ok := schema.Properties[name]; !ok {
+			return args, fmt.Errorf("unknown argument %q", name)
+		}
+		if string(raw) == "null" {
+			return args, fmt.Errorf("argument %q must not be null", name)
+		}
+	}
+	for _, name := range schema.Required {
+		if _, ok := values[name]; !ok {
+			return args, fmt.Errorf("missing argument %q", name)
+		}
+	}
+	if err := decodeArguments(call.Arguments, &args); err != nil {
+		return args, err
+	}
+	if call.Name == "read_file" && role != "designer" {
+		return args, readFileArguments(values, args.Paths)
+	}
+	if call.Name == "edit_file" && role != "designer" {
+		return args, editFileArguments(values)
+	}
+	return args, nil
 }

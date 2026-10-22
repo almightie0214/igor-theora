@@ -99,6 +99,10 @@ func checkConsoleBatchLog(t *testing.T, s *store.Store, id int64, handler http.H
 	}{
 		{"tool_call", batch, "b.go\n\n--- old\na\nb\n+++ new\nc\n\na.go\n\n--- old\nd\n+++ new\ne\nf\n\nb.go\n\n--- old\nc\n+++ new\ng", "b.go, a.go · −4 +4줄", "", "b.go, a.go", 4, 4},
 		{"tool_call", topPath, "a.go\n\n--- old\nd\n+++ new\ne\nf\n\na.go\n\n--- old\ng\n+++ new\nh", "a.go · −2 +3줄", "", "a.go", 2, 3},
+		{"tool_result", `{"output":"a.md: 1 lines, showing 1-1\n1: x\n\ntool_error: not found: \"b.md\"; \"./\" has [\"a.md\"]","items":2,"failed":1}`, "", `실패 1/2 · tool_error: not found: "b.md"; "./" has ["a.md"]`, "error", "", 0, 0},
+		{"tool_result", `{"output":"b.go: 1 lines, showing 1-1\n1: c\n\n` + failure + `\n\nb.go: not applied\n\ntool_denied: later","items":4,"failed":2}`, "", "실패 2/4 · " + failure, "error", "", 0, 0},
+		{"tool_result", `{"output":"b.go: 1 lines, showing 1-1\n1: c\n\n` + denied + `\n\na.go: not applied","items":3,"failed":1}`, "", "실패 1/3 · " + denied, "error", "", 0, 0},
+		{"tool_result", `{"output":"b.go: 1 lines, showing 1-1\n1: c\n\n` + failure + `\n\nb.go: not applied\n\ntool_denied: later","items":2,"failed":2}`, "", failure, "error", "", 0, 0},
 		{"tool_result", `{"output":"b.go: 1 lines, showing 1-1\n1: c\n\n` + failure + `\n\nb.go: not applied\n\ntool_denied: later"}`, "", failure, "error", "", 0, 0},
 		{"tool_result", `{"output":"b.go: 1 lines, showing 1-1\n1: c\n\n` + denied + `\n\na.go: not applied"}`, "", denied, "error", "", 0, 0},
 	} {

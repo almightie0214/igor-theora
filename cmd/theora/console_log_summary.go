@@ -26,6 +26,7 @@ type consoleCall struct {
 type consoleToolArgs struct {
 	Path, Pattern, Old, New, Content, Summary, Question string
 	Offset, Limit                                       int
+	Paths                                               []string
 	Argv                                                []string
 	CallID                                              string `json:"call_id"`
 	From, To, Verdict, Name, Reason                     string
@@ -67,7 +68,7 @@ func consoleCallSummary(payload string) (string, string) {
 func consoleArgsSummary(name string, args consoleToolArgs, text string) string {
 	switch name {
 	case "read_file":
-		text = consoleReadRange(args.Path, args.Offset, args.Limit)
+		text = consoleReadRange(consoleReadPaths(args), args.Offset, args.Limit)
 	case "read_output":
 		text = consoleReadRange(args.CallID, args.Offset, args.Limit)
 	case "diff":
@@ -114,6 +115,22 @@ func consoleEditCounts(args consoleToolArgs) (string, int, int) {
 		added += consoleLines(edit.New)
 	}
 	return strings.Join(paths, ", "), removed, added
+}
+
+// consoleReadPaths names a read_file call's targets: one path, or the batch
+// paths once each in order.
+func consoleReadPaths(args consoleToolArgs) string {
+	if args.Paths == nil {
+		return args.Path
+	}
+	paths, seen := []string{}, map[string]bool{}
+	for _, path := range args.Paths {
+		if !seen[path] {
+			paths = append(paths, path)
+			seen[path] = true
+		}
+	}
+	return strings.Join(paths, ", ")
 }
 
 func consoleReadRange(text string, start, count int) string {
@@ -245,10 +262,8 @@ func consoleResultSummary(payload string) (string, string, string) {
 	}
 	output := consoleToolOutput(payload)
 	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
-	for _, line := range lines {
-		if strings.HasPrefix(line, "tool_error:") || strings.HasPrefix(line, "tool_denied:") {
-			return "결과", consoleCut(line, 120), "error"
-		}
+	if text, tone, found := consoleFailureSummary(lines, payload); found {
+		return "결과", text, tone
 	}
 	// The agent's exit trailer may be followed by a multi-line command error.
 	for i := len(lines) - 1; i >= 0; i-- {
@@ -270,6 +285,35 @@ func consoleResultSummary(payload string) (string, string, string) {
 		return "결과", strings.TrimSuffix(output, "\n"), "ok"
 	}
 	return "결과", fmt.Sprintf("%d줄 · %d자", consoleLines(output), utf8.RuneCountInString(output)), "ok"
+}
+
+// consoleFailureSummary finds the first tool_error or tool_denied line. A
+// recorded batch that ended some items in an error names the count, so a partial
+// failure does not read as the whole call failing.
+func consoleFailureSummary(lines []string, payload string) (string, string, bool) {
+	for _, line := range lines {
+		if !strings.HasPrefix(line, "tool_error:") && !strings.HasPrefix(line, "tool_denied:") {
+			continue
+		}
+		if items, failed, ok := consoleBatchCounts(payload); ok && failed > 0 && failed < items {
+			return fmt.Sprintf("실패 %d/%d · %s", failed, items, consoleCut(line, 120)), "error", true
+		}
+		return consoleCut(line, 120), "error", true
+	}
+	return "", "", false
+}
+
+// consoleBatchCounts reads the items and failed counts a batch tool_result
+// records. A result without both counts has no batch structure to show.
+func consoleBatchCounts(payload string) (int, int, bool) {
+	var value struct {
+		Items  *int `json:"items"`
+		Failed *int `json:"failed"`
+	}
+	if json.Unmarshal([]byte(payload), &value) != nil || value.Items == nil || value.Failed == nil {
+		return 0, 0, false
+	}
+	return *value.Items, *value.Failed, true
 }
 
 type consoleRequest struct {
