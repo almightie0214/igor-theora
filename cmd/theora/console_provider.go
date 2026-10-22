@@ -138,6 +138,7 @@ func (c *consoleControl) providerKey(ctx context.Context, data []byte, target co
 	if err != nil {
 		return nil, 500, errors.New("API 키 저장 실패")
 	}
+	c.signals.change(c.home, []string{"login"}) // Snapshot providers carry connected.
 	c.wakeEngine(c.home, target.Wake)
 	return consoleRow{}, 200, nil
 }
