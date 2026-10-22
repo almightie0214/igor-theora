@@ -345,7 +345,7 @@ function boot(path,initialHTML=html,hidden=false) {
  // Each boot reads the media defaults afresh, so a test can set the phone width before it runs.
  queries.clear();
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
- context=vm.createContext({AbortController,queueMicrotask,Event:class{constructor(type,init={}){this.type=type;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable)this.defaultPrevented=true;}},MutationObserver:class{observe(){}},ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),V,T,E,D:{create:()=>({draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
+ context=vm.createContext({AbortController,queueMicrotask,Event:class{constructor(type,init={}){this.type=type;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable)this.defaultPrevented=true;}},MutationObserver:class{observe(){}},ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}unobserve(node){delete node.resize;}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),V,T,E,D:{create:()=>({draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
  document.documentElement=new Element('html');
  context.Th=vm.runInContext('(function(){'+themeCode+';return {apply,customThemes,themeRules,settingsTheme,bind};})()',context);
  vm.runInContext(code,context);
@@ -586,6 +586,49 @@ partial=true;await move('/done');assert.match($('toasts').textContent,/fixture r
 partial=false;await move('/done');assert.equal($('toasts').textContent,'');
 console.log('PASS partial registry/read results are visible on both board and done list, and cleared after a successful read');
 assert.notEqual(V.taskKey(rows[0]),V.taskKey(rows[1]));assert.notEqual(V.goalKey(goals[0]),V.goalKey(goals[1]));
+// A narrow content area covers the list; leaving the detail returns the list it covered.
+{
+ await move('/tasks?view=status&project=B&q=Beta&page=2');
+ const stage=$('stage');stage.bounds={width:600,height:800,bottom:0};
+ run('sizePanels()');
+ const boardRow=()=>document.querySelector('#board tr[data-task="B/g/t"]');
+ const row=boardRow();assert.ok(row,'the narrow board lost its row');
+ row.click();await flush();
+ assert.equal($('detail').hidden,false);assert.equal($('content-wrap').inert,true,'a covering detail left the hidden list operable');
+ assert.equal(run('state.selected'),'B/g/t');
+ assert.equal(location.searchParams.get('project'),'B');assert.equal(location.searchParams.get('q'),'Beta');assert.equal(location.searchParams.get('page'),'2');
+ $('detail-back').onclick();await flush();
+ assert.equal($('detail').hidden,true);assert.equal($('content-wrap').inert,false);
+ assert.equal(run('state.selected'),'');
+ assert.equal(location.pathname,'/tasks');assert.equal(location.searchParams.get('project'),'B');assert.equal(location.searchParams.get('q'),'Beta');assert.equal(location.searchParams.get('view'),'status');assert.equal(location.searchParams.get('page'),'2');
+ assert.equal($('project-filter').value,'B');assert.equal($('search').value,'Beta');
+ assert.equal(document.activeElement,boardRow(),'the returned list did not take the opener back');
+ boardRow().click();await flush();await back(-1);await flush();
+ assert.equal($('detail').hidden,true);assert.equal(location.searchParams.get('q'),'Beta');
+ assert.equal(document.activeElement.dataset.task,'B/g/t','browser back lost the list opener');
+ // The narrow contact holds while the covered list is not redrawn.
+ boardRow().click();await flush();assert.equal($('content-wrap').inert,true);
+ run('board()');await flush();assert.equal($('content-wrap').inert,true,'a list repaint under a covering detail made it operable');
+ $('close-detail').onclick();await flush();assert.equal($('content-wrap').inert,false);assert.equal(run('state.selected'),'');
+ assert.equal(document.activeElement.dataset.task,'B/g/t');
+ delete stage.bounds;run('sizePanels()');
+ console.log('PASS narrow detail: the covered list is inert to the repaint, the back button and browser back return the same scope/search/view/page with selection cleared and focus on the opener');
+}
+// A comparison report returns to the list row that opened it, with its filters and page intact.
+{
+ const compare=(id,arms)=>({id,created_at:'2026-10-15T12:00:00Z',arms:arms.map(name=>({name,provider:'codex',model:'fixture'})),pairs:2,tasks:{total:2,done:1,running:0},summary:arms.map(name=>({arm:name,passed:1,n:2}))});
+ apiOverrides.set('/api/compare',{compares:[compare('one',['a','b']),compare('two',['a','b'])]});
+ apiOverrides.set('/api/compare/report/two',{id:'two',goal:'g',goal_seq:1,stopped:false,tasks:{total:2,done:1,running:0},arms:[{name:'a',provider:'codex',model:'fixture'},{name:'b',provider:'codex',model:'fixture'}],pairs_total:2,pairs:[],summary:[{arm:'a',n:0,passed:0,r1_pass_rate:null,rounds_mean:null,implement_uncached:null,implement_output:null,wall_mean_min:null,findings:null},{arm:'b',n:0,passed:0,r1_pass_rate:null,rounds_mean:null,implement_uncached:null,implement_output:null,wall_mean_min:null,findings:null}],created_at:'2026-10-15T12:00:00Z'});
+ await move('/compare');
+ const listed=document.querySelectorAll('tr[data-compare]');assert.equal(listed.length,2);
+ const opener=listed[1];opener.click();await flush();
+ assert.equal(location.pathname,'/compare/report/two');assert.match($('content').textContent,/arm 요약/);
+ await back(-1);await flush();
+ assert.equal(location.pathname,'/compare');assert.equal(document.querySelectorAll('tr[data-compare]').length,2);
+ assert.equal(document.activeElement.dataset.compare,'two','the returned comparison list lost its opener');
+ apiOverrides.delete('/api/compare');apiOverrides.delete('/api/compare/report/one');
+ console.log('PASS compare detail: the report returns to its list through browser back and focus lands on the row that opened it');
+}
 const visibleKeys=()=>document.querySelectorAll('#content [data-task]').map(n=>n.dataset.task);
 await checkViews();await checkGraphState();await checkPolling();await checkHiddenRounds();await checkDetail();await checkInbox();await checkLog();
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js/graph.js/index.html; isolated API fixture, no operational DB/config/accounts or port; layout NOT tested`);
@@ -1034,7 +1077,7 @@ async function checkNavigationAndDetail() {
  apiOverrides.delete('/api/log/g/t');boot('http://fixture.invalid/tasks');await flush();
  console.log('PASS navigation guards, pre-base popstate, no snapshot/quota reads; done-row role/escaping; compose storage/answer/SSE identity; expanded log identity and clock/title');
 }
-export {boot,run,flush,move,dispatch,$,document,requests,rows,goals,projects,executionControls,baseFor,push,timers,V,apiOverrides,writes,mediaDefaults,mediaChange,viewport,viewportEvent};
+export {boot,run,flush,move,dispatch,$,document,requests,rows,goals,projects,executionControls,baseFor,push,timers,V,apiOverrides,writes,mediaDefaults,mediaChange,viewport,viewportEvent,back};
 
 // Board/detail/log checks use the complete controller, not extracted functions.
 async function checkDetail() {

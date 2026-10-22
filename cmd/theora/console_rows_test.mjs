@@ -35,6 +35,60 @@ $('raw').onclick();await flush();n=requests.length;
 await frame('log',log);assert.equal(requests.length,n);assert.equal($('detail-log').textContent,'raw A');
 await tables(['events']);await flush();assert.deepEqual(requests.slice(n),['/log/g/t?project=A']);assert.equal($('detail-log').textContent,'raw A');
 console.log('PASS log: append without GET; source isolation; base reads once after the Task cursor; raw remains separate');
+// Reading earlier lines keeps its place while newer ones arrive; the bottom still follows.
+{
+ $('raw').onclick();await flush();
+ const box=$('detail-log'),notice=()=>$('log-pane').querySelector('.log-new');
+ const runs=seqs=>[{run:20,header:'run 20 g/t/a1/implement-r1 [running]',open:true,events:seqs.map(i=>({seq:i,at:'2026-10-17T00:00:00Z',kind:'note',label:'note',text:'line '+i}))}];
+ box.scrollTop=700;box.scrollHeight=800;box.clientHeight=100;
+ await frame('log',{project:'A',goal:'g',task:'t',runs:runs([0,1,2,3,4,5,6,7,8,9])});await flush();
+ assert.equal(box.scrollTop,800,'the bottom did not follow the first lines');
+ box.scrollTop=0;box.scrollHeight=1600;
+ await frame('log',{project:'A',goal:'g',task:'t',runs:runs([10,11,12,13,14,15,16,17,18,19])});await flush();
+ assert.equal(box.scrollTop,0,'a new matching line stole the reading position');
+ assert.equal(notice()?.getAttribute('aria-label'),'새 로그 10개','the reading position lost its new-log notice');
+ assert.equal(box.querySelectorAll('.event').length,20,'the new lines did not arrive');
+ box.scrollTop=box.scrollHeight-box.clientHeight;
+ await frame('log',{project:'A',goal:'g',task:'t',runs:runs([20])});await flush();
+ assert.equal(box.scrollTop,box.scrollHeight,'a reader at the bottom did not follow the newest line');
+ assert.equal([...box.querySelectorAll('.event')].at(-1).textContent.includes('line 20'),true);
+ console.log('PASS log place: an earlier reading position is kept with its 새 로그 n개 notice while a bottom reader follows the newest line');
+}
+// A long run heading keeps its whole model name and its rows still open their body.
+{
+ const box=$('detail-log');
+ const long={run:30,header:'run 30 g/t/a1/implement-r1 [running]',open:true,model:'provider/'+'m'.repeat(80),events:[{seq:300,at:'2026-10-17T00:00:00Z',kind:'note',label:'note',text:'wrapped heading',more:true}]};
+ await frame('log',{project:'A',goal:'g',task:'t',runs:[long]});await flush();
+ const section=$('log-run-30');assert.ok(section,'the long run did not arrive');
+ assert.match(section.querySelector('.run-model').textContent,/m{80}/,'the heading dropped its long model');
+ const line=section.querySelector('.event');
+ assert.equal(line.getAttribute('aria-expanded'),'false');
+ line.click();await flush();
+ assert.equal(line.getAttribute('aria-expanded'),'true','the row under a long heading did not open');
+ assert.ok(line.querySelector('.event-detail'),'the opened row has no body');
+ box.scrollTop=0;box.scrollHeight=2000;
+ await frame('log',{project:'A',goal:'g',task:'t',runs:[{...long,events:[{seq:301,at:'2026-10-17T00:00:00Z',kind:'note',label:'note',text:'newer line'}]}]});await flush();
+ assert.equal(box.scrollTop,0,'a push over a long heading moved a reader away from the earlier lines');
+ assert.equal(line.getAttribute('aria-expanded'),'true','the push closed the open row');
+ console.log('PASS long heading: the whole model name and its open row body survive a push, and the reading position holds');
+}
+// A replaced log leaves no discarded heading under observation.
+{
+ const drawn=$('detail-log').querySelector('.run-heading');
+ assert.ok(drawn);assert.equal(typeof drawn.resize,'function','the drawn heading is not measured');
+ await run('openTask("B/g/t")');await flush();
+ await frame('log',{project:'B',goal:'g',task:'t',runs:[{run:40,header:'run 40 g/t/a1/implement-r1 [running]',open:true,events:[{seq:400,at:'2026-10-17T00:00:00Z',kind:'note',label:'note',text:'second task line'}]}]});await flush();
+ assert.equal(drawn.isConnected,false);
+ assert.equal(drawn.resize,undefined,'a replaced log kept its old heading under observation');
+ const current=$('detail-log').querySelector('.run-heading');
+ assert.ok(current);assert.equal(typeof current.resize,'function','the current log heading is not measured');
+ $('raw').onclick();await flush();
+ assert.equal(current.isConnected,false);
+ assert.equal(current.resize,undefined,'the raw switch kept the previous log headings under observation');
+ $('raw').onclick();await flush();
+ await run('closeTaskDetail()');await flush();
+ console.log('PASS heading observation: a replaced or closed log releases its headings while the current log keeps measuring them');
+}
 
 await move('/tasks');n=requests.length;await tables(['design_turns']);await tables(['model_usage']);await flush();assert.equal(requests.length,n);
 await move('/design/1');n=requests.length;await tables(['design_turns']);await flush();assert.deepEqual(requests.slice(n),['/api/design']);
