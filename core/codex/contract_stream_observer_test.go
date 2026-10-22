@@ -26,8 +26,7 @@ func TestStreamObserver(t *testing.T) {
 }
 
 func checkStreamObserver(t *testing.T) {
-	// The server cannot send the next frame until the previous fragment reaches
-	// the observer. Buffering callbacks until terminal would deadlock this test.
+	// Buffering callbacks until terminal would deadlock: the server waits for each fragment to reach the observer.
 	observed := make(chan struct{}, 2)
 	client, _ := scriptedClient(t, func(w http.ResponseWriter, r *http.Request) {
 		for _, frame := range []string{textFragment, toolStart + toolFragment, summaryFragment} {
@@ -77,8 +76,7 @@ func checkStreamObserverFailure(t *testing.T) {
 				calls++
 				fmt.Fprint(w, toolStart+toolFragment+partialStream)
 			})
-			// Even a sink error that happens to be a provider sentinel must not
-			// enter retry or account/model classification.
+			// A provider sentinel from the sink must not enter retry or account/model classification.
 			cause := ErrStreamBroken
 			got, err := client.Complete(context.Background(), Request{Observer: func(event StreamEvent) error {
 				if event.Op == failOp {

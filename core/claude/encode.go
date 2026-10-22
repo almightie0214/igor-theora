@@ -13,7 +13,6 @@ type message struct {
 	Content []map[string]any `json:"content"`
 }
 
-// cacheControl uses the request's chosen time; empty keeps the 1h default.
 func cacheControl(ttl string) map[string]string {
 	if ttl == "" {
 		ttl = "1h"
@@ -28,8 +27,7 @@ func encodeRequest(req codex.Request) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("encode Messages item %d: %w", index, err)
 		}
-		// Attach to the packet block itself, before role merging. A checkpoint
-		// can share its user message without moving this cache boundary.
+		// A checkpoint can share its user message without moving this cache boundary.
 		if isPacket(index, item) {
 			blocks[len(blocks)-1]["cache_control"] = cacheControl(req.CacheTTL)
 		}
@@ -87,7 +85,6 @@ func isPacket(index int, item codex.Item) bool {
 	return index == 0 && item.Kind == "message" && item.Role == "user" && item.Text != ""
 }
 
-// Reorder after role merging, preserving the order within each block type.
 func toolResultsFirst(blocks []map[string]any) []map[string]any {
 	ordered := make([]map[string]any, 0, len(blocks))
 	for _, block := range blocks {

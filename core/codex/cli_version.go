@@ -18,8 +18,7 @@ func cliVersions() map[string]cliRelease {
 	return map[string]cliRelease{"claude": {"anthropics/claude-code", "v", "2.1.292", "claude-cli/%s (external, cli)"}}
 }
 
-// CLIUserAgent formats a listed provider's UA, using its floor for an empty
-// version. An empty result means the provider does not check CLI versions.
+// An empty result means the provider does not check CLI versions.
 func CLIUserAgent(provider, version string) string {
 	row, ok := cliVersions()[provider]
 	if !ok {
@@ -67,8 +66,7 @@ func userAgentVersion(provider, ua string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(ua, parts[0]), parts[1])
 }
 
-// LatestCLIVersion queries an unauthenticated GitHub release. The optional base
-// URL is for local HTTP tests; production uses api.github.com.
+// The optional base URL is for tests; production uses api.github.com.
 func LatestCLIVersion(ctx context.Context, provider string, baseURLs ...string) (string, error) {
 	row, ok := cliVersions()[provider]
 	if !ok {
@@ -115,8 +113,7 @@ func LatestCLIVersion(ctx context.Context, provider string, baseURLs ...string) 
 	return version, nil
 }
 
-// SetUserAgent serializes UA writes with refresh and Reload. A replaced login
-// wins over this update; a disconnected file is never recreated.
+// Same mutex as refresh and Reload; a replaced login wins over this update.
 func (a *Auth) SetUserAgent(value string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()

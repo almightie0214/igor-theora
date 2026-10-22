@@ -1,4 +1,3 @@
-// Package claude supplies the Claude Messages protocol preset for codex.Client.
 package claude
 
 import (
@@ -10,7 +9,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// Options selects the Messages endpoint, headers, and streaming protocol.
 // Window headers identify usage stops; the limit hook identifies spend stops.
 func Options(auth *codex.Auth) codex.Options {
 	opts := codex.Options{

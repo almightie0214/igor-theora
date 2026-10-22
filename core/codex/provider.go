@@ -1,6 +1,5 @@
 package codex
 
-// Provider is one registry row; cmd/theora pairs each ID with an Options constructor.
 type Provider struct {
 	ID, Name   string
 	Login, Key bool

@@ -10,7 +10,6 @@ import (
 	"unsafe"
 )
 
-// tryLockFile reports whether this process holds the file's exclusive lock.
 func tryLockFile(lock *os.File) (acquired bool, err error) {
 	dll := syscall.NewLazyDLL("kernel32.dll")
 	if err := dll.Load(); err != nil {

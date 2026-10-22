@@ -7,8 +7,7 @@ import (
 	"strings"
 )
 
-// completionChat merges an assistant message and the calls that follow it into
-// one assistant message, so each turn has a single tool_calls list.
+// Each turn has a single tool_calls list.
 type completionChat struct {
 	messages []map[string]any
 	text     strings.Builder
@@ -80,9 +79,7 @@ func completionUserMessage(item Item) map[string]any {
 	return map[string]any{"role": "user", "content": parts}
 }
 
-// completionToolsFirst moves tool results ahead of the user messages that
-// follow the same tool_calls. Chat Completions accepts a result only directly
-// after the call it answers, and the agent may insert guidance between them.
+// Chat Completions accepts a tool result only directly after the call it answers, and the agent may insert guidance between them.
 func completionToolsFirst(messages []map[string]any) []any {
 	ordered := make([]any, 0, len(messages))
 	for index := 0; index < len(messages); index++ {

@@ -11,10 +11,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Start suspended, assign to a job, then run the initial thread. Assignment
-// before execution prevents a fast child from spawning outside the job. A
-// desktop child keeps its window and its job ends with the last handle, because
-// a browser hands the window to another process and may outlive its launcher.
+// Assign before execution so a fast child cannot spawn outside the job.
+// A desktop child keeps its window and its job ends with the last handle: a browser may outlive its launcher.
 func startProcess(ctx context.Context, cmd *exec.Cmd, low, desktop bool) (processGroup, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000004, HideWindow: !desktop} // CREATE_SUSPENDED
 	if low {
@@ -57,7 +55,7 @@ func startProcess(ctx context.Context, cmd *exec.Cmd, low, desktop bool) (proces
 		err = wakeProcessThread(dll, uint32(cmd.Process.Pid))
 	}
 	if err != nil {
-		// This also covers assignment failure, when the job cannot kill the child.
+		// If assignment failed, the job cannot kill the child, so kill it directly.
 		killErr := cmd.Process.Kill()
 		waitErr := cmd.Wait()
 		return processGroup{}, errors.Join(err, killErr, waitErr, group.release())
@@ -65,9 +63,7 @@ func startProcess(ctx context.Context, cmd *exec.Cmd, low, desktop bool) (proces
 	return group, nil
 }
 
-// endWithOwner makes the job end when its last handle closes, so a UI that dies
-// without calling stop leaves no browser behind: a leftover headless instance
-// holding the profile would receive the next login's window invisibly.
+// A UI that dies without calling stop must not leave a browser behind: a leftover headless instance would receive the next login's window invisibly.
 func endWithOwner(job uintptr) error {
 	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
 	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
