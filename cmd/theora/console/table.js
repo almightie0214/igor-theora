@@ -5,7 +5,6 @@ export const columns = {
  account:{label:'계정',width:240,min:160}, usage:{label:'사용량',min:430}, detail:{label:'상세',width:264,min:140}, accountActions:{label:'동작',width:150,min:150}
 };
 export const maxWidth=1600;
-// memory:'page' keeps widths and order on this page only; dom means this module sorts the rows, which board·goals·done do not.
 export const tables = {
  board:{name:'board',key:'board',label:'Task',class:'task-table',cols:['id','task','goal','stage','actions'],room:'task',saved:['id','goal','stage','status','actions'],sorts:{id:'asc',task:'asc',goal:'asc'},filters:['goal'],defaultSort:'id'},
  goals:{name:'goals',key:'board',label:'Task',class:'task-table goal-board',cols:['id','task','status','actions'],room:'task',saved:['id','goal','stage','status','actions'],sorts:{id:'asc',task:'asc',status:'asc'},filters:['status'],defaultSort:'id'},
@@ -41,16 +40,13 @@ export const tables = {
   columns:{task:{label:'작업',min:160,width:160},status:{label:'상태',min:96,width:96}}}
 };
 const arrows=new Map(),defs=new Map(),pageValues=new Map(),orders=new Map(),drawn=new WeakMap(),measureds=new WeakMap();
-// A fixed column starts at its content width, never wider than this cap.
 const fitMax=320;
-// A table whose columns change keeps its widths on this page only.
 const pageStorage={getItem:key=>pageValues.get(key)??null,setItem:(key,value)=>pageValues.set(key,String(value))};
 // A bare name must still find a configuration-keyed table, or a Markdown head click falls through to the server sorts and rewrites the address.
 export const tableDef=table=>typeof table==='string'?tables[table]??defs.get(table)??[...defs.values()].find(def=>def.name===table):table;
 const definitionOf=table=>table.dataset.tableKey?defs.get(table.dataset.tableKey):tables[table.dataset.table];
 const columnOf=(def,key)=>def.columns?.[key]??columns[key];
 const firstDir=(def,key)=>def.sorts?.[key]==='desc'?'desc':'asc';
-// A head may show Markdown HTML, but the key and attributes stay the escaped text so markup cannot become an attribute.
 const headOf=column=>column.head??column.label;
 export const tableKey=def=>def.name+'|'+def.cols.map(encodeURIComponent).join(',')+(def.name==='markdown'?'|'+def.cols.map(key=>encodeURIComponent(columnOf(def,key).label)).join(','):'');
 export const columnCount=table=>tableDef(table).cols.length;
@@ -68,18 +64,15 @@ export function readWidths(table,storage) {
   return result;
  }catch{return {};}
 }
-// The range a handle may move in: both columns stay above their minimum, a stored column below its cap.
 function resizeRange(def,values,key) {
  const pair=def.cols[def.cols.indexOf(key)+1], span=values[key]+values[pair];
  const low=Math.max(columnOf(def,key).min, def.saved.includes(pair) ? span-maxWidth : -Infinity);
  const high=Math.min(def.saved.includes(key) ? maxWidth : Infinity, span-columnOf(def,pair).min);
  return {low, high:Math.max(low,high)};
 }
-// A column without a stored width starts at its measured content, between its minimum and the cap; an unmeasurable row uses the definition's width.
 function startWidth(column,measured) {
  return Number.isFinite(measured) && measured>0 ? Math.min(fitMax,Math.max(column.min,measured)) : column.width??column.min;
 }
-// Stored preferences never change when a narrower area scales the fixed columns.
 export function fitWidths(table,area,saved={},content={}) {
  const def=tableDef(table), room=def.room, roomMin=columnOf(def,room).min;
  const ids=def.cols.filter(key=>key!==room);
@@ -93,7 +86,6 @@ export function fitWidths(table,area,saved={},content={}) {
  values[room]=Math.max(roomMin,area-Object.values(values).reduce((n,v)=>n+v,0));
  return values;
 }
-// The default state shows the default column's direction; a chosen column owns the mark alone.
 function sortMark(def,order,key) {
  if(order?.sort===key)return order.dir==='desc'?'descending':'ascending';
  if(order?.sort)return 'none';
@@ -107,7 +99,6 @@ function sizeHandle(key,def,value) {
 function columnHead(key,def,saved,order) {
  const sortable=!!def.sorts?.[key], mark=sortMark(def,order,key), count=order?.filters?.[key]?.size||0;
  const column=columnOf(def,key);
- // Only the label span clips; the chevron keeps its place and the button title carries the whole head (§18.4).
  const text=`<span class="column-label">${headOf(column)}</span>`;
  const label=sortable?`<button class="column-sort" data-sort="${key}" title="${column.label}">${text}${mark==='none'?'':`<span class="chevron ${mark==='ascending'?'up':''}">${order.arrow||''}</span>`}</button>`:text;
  const filter=def.filters?.includes(key)?`<button class="icon-btn column-filter" data-column-filter="${key}" aria-label="${column.label} 필터${count?` · ${count}개 선택`:''}" aria-haspopup="listbox" aria-expanded="false" aria-pressed="${!!count}">${order?.filterIcon||''}</button>`:'';
@@ -121,7 +112,6 @@ export function tableHead(table,order={}) {
  const def=tableDef(table), saved=readWidths(def);
  return '<tr>'+def.cols.map(key=>columnHead(key,def,saved,order)).join('')+'</tr>';
 }
-// UI 표준 §5.10: the column filter wears the shared list's search field, rows and action line.
 export function columnMenu(label,searchable) {
  return (searchable?`<input class="menu-search" role="combobox" aria-label="${label} 필터 값 찾기" aria-autocomplete="list" aria-expanded="true" aria-controls="column-options">`:'')+`<div id="column-options" role="listbox" aria-label="${label} 필터 값" aria-multiselectable="true"${searchable?'':' tabindex="0"'}></div><div class="menu-actions"><button type="button" class="menu-item" data-column-clear>지우기</button></div>`;
 }
@@ -140,7 +130,6 @@ export function nextOrder(order={},key,table) {
  return order.dir===first?{...order,sort:key,dir:first==='asc'?'desc':'asc'}:{...order,sort:'',dir:''};
 }
 const orderOf=def=>orders.get(tableKey(def))??{sort:'',dir:''};
-// Nothing is stored, so a reset returns every table to the order it was drawn in and its default mark.
 export function resetOrders(root=globalThis.document) {
  orders.clear();
  for(const table of root?.querySelectorAll('[data-table]')??[])applyOrder(table);
@@ -151,7 +140,6 @@ const drawnOf=row=>{const raw=row.getAttribute('data-drawn');return raw==null?Na
 const spanOf=cell=>Number((cell.getAttribute&&cell.getAttribute('colspan'))||cell.colSpan||1);
 function bodySections(table){const bodies=[...table.querySelectorAll('tbody')];return bodies.length?bodies:[table];}
 function allRows(table){return bodySections(table).flatMap(body=>[...body.children].filter(isRow));}
-// The order a table arrived in is its default order, kept on the row itself.
 function markDrawn(table) {
  const rows=allRows(table);
  let next=rows.reduce((n,row)=>Number.isFinite(drawnOf(row))?Math.max(n,drawnOf(row)+1):n,0);
@@ -168,7 +156,6 @@ function compareValues(left,right) {
  if(a!=='' && b!=='' && Number.isFinite(x) && Number.isFinite(y))return x-y;
  return a.localeCompare(b,'ko',{numeric:true});
 }
-// Equal values keep the drawn order, which is also the whole order of the default state.
 function sortRun(run,order) {
  const rows=[...run];
  return rows.sort((a,b)=>{
@@ -178,7 +165,6 @@ function sortRun(run,order) {
 }
 const documentOf=table=>table.ownerDocument??globalThis.document;
 const bodyOf=doc=>doc?.body??null;
-// The control a reader is on inside this table, if any: moving its row drops that focus.
 function focusedIn(table) {
  const doc=documentOf(table), active=doc?.activeElement;
  if(!active || active===bodyOf(doc) || active===table)return null;
@@ -207,7 +193,6 @@ function sortRows(table,def,order) {
  // Moving a row drops the focus of what it held, so the control that survived the update takes it back.
  if(moved && focused && focused.isConnected!==false && documentOf(table)?.activeElement!==focused)focused.focus({preventScroll:true});
 }
-// A table whose cells change in place asks for this after writing them; a new table gets it once.
 export function applyOrder(table) {
  if(!table || tagOf(table)!=='table' || table.isConnected===false)return;
  const def=definitionOf(table);
@@ -243,7 +228,6 @@ function drawHead(table,def,order,focus=null) {
  if(focus)table.querySelector(`[data-sort="${focus}"]`)?.focus({preventScroll:true});
 }
 const areaOf=table=>{const box=table.closest?.('.table-scroll');return Number(box?.clientWidth)||0;};
-// Content widths are measured once in automatic layout and kept on that table DOM, so an area change does not measure again.
 function measureContent(table) {
  const cols=[...(table.querySelectorAll?.('col')??[])], heads=[...(table.querySelector?.('thead')?.querySelectorAll('th[data-col]')??[])];
  if(!heads.length)return {};
@@ -257,7 +241,6 @@ function measureContent(table) {
  for(const [at,col] of cols.entries())if(kept[at]!=null)col.setAttribute('width',kept[at]);
  return content;
 }
-// One controller per document; it owns the live gesture, not the rendered handle.
 export function bindSizing(root,onEnd) {
  let active=null,suppress=false;
  const seen=new WeakSet(),watched=new Set(),view=root.defaultView??globalThis;
@@ -277,7 +260,6 @@ export function bindSizing(root,onEnd) {
  const resize=Resize?new Resize(()=>layout()):null;
  const content=root.querySelector?.('#content-wrap');
  if(content&&resize)resize.observe(content);
- // A table drawn outside the shared layout is ordered, fitted and watched when it first appears.
  function adopt() {
   const boxes=new Set();
   for(const table of root.querySelectorAll('[data-table]')) {
@@ -306,7 +288,6 @@ export function bindSizing(root,onEnd) {
   active={el,table,def,key,saved,values,start,pair,span,range,x,pointer,area:areaOf(table),value:start,changed:false};
   table.setAttribute('data-sizing','true');el.focus({preventScroll:true});
  }
- // The pair column gives up exactly what the handle column takes, so the table keeps its total width.
  const sized=(a,value)=>({...a.values,[a.key]:value,[a.pair]:a.span-value});
  function change(value) {
   active.value=Math.max(active.range.low,Math.min(active.range.high,Math.round(value)));
@@ -321,12 +302,10 @@ export function bindSizing(root,onEnd) {
     const stored={};
     for(const key of savedOf(a.def,a.key))stored[key]=key===a.key?a.value:a.span-a.value;
     (a.def.memory==='page'?pageStorage:globalThis.localStorage).setItem(storageKey(a.def),JSON.stringify({...a.saved,...stored}));
-    // Preserve other drawn fixed widths until the area changes, even if preferences were scaled.
     drawn.set(a.table,{area:a.area,values:sized(a,a.value)});
    }catch{drawn.delete(a.table);/* Storage may be disabled; re-read defaults below. */}
   }
   if(!save || !a.changed)drawn.set(a.table,{area:a.area,values:a.values});
-  // At the same area, keep confirmed widths or restore the gesture's start; only an area change or a failed storage write fits again.
   if(drawn.get(a.table)?.area===areaOf(a.table))applyWidths(a.table,drawn.get(a.table).values);
   adopt();layout();
   a.table.removeAttribute('data-sizing');

@@ -36,7 +36,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-messages{padding:24px 32px;font-size:var(--fs-read);line-height:23px}
 .design-answer,.design-user-row{max-width:760px;font-size:var(--fs-read);line-height:23px}
 .design-input{display:flex;flex-direction:column;flex:none;max-height:max(115px,60cqh);overflow-y:auto;overscroll-behavior:contain;padding:0 32px 17px}
-/* While the model menu is open the composer stops being a scroll box, so the upward menu keeps its place (§20.9). */
+/* The upward-opening model menu must stay outside the composer's scrolling area (UI 표준 §5.7). */
 .design-input:has(#design-model-menu:not([hidden])){overflow:visible}
 #design-thread{overflow-anchor:none;scroll-behavior:auto}
 .design-date{text-align:center;color:var(--muted);font-size:11px;margin:12px 0;border-bottom:1px solid var(--line)}
@@ -94,7 +94,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-compose{display:flex;align-items:flex-end;min-width:0;border:1px solid var(--line-strong);border-radius:var(--r-md);background:var(--bg);padding:var(--sp-1);gap:var(--sp-1)}
 .design-input>.design-files{margin:var(--sp-2) 0;flex:0 1 auto;min-height:28px;max-height:max(72px,18cqh);overflow-y:auto;overscroll-behavior:contain}
 .design-input>.design-files:empty{display:none}
-/* Composer rows do not shrink, so none can be squashed under a sibling; #design-tools is not a scroll box because it holds the upward model menu (§20.9). */
+
 .design-input>.design-delivery-tools,.design-input>.design-compose{flex:none}
 .design-input>#design-model-note,.design-input>#design-error{flex:none;max-height:max(32px,8cqh);overflow-y:auto;overscroll-behavior:contain}
 .design-input>#design-tools{flex:none}
@@ -103,7 +103,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 #design-text:focus{outline:none;border:0;box-shadow:none}
 .design-layout button:focus-visible,.design-layout select:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
 .design-compose-tools{display:flex;align-items:center;flex-wrap:wrap;gap:var(--sp-1);min-width:0;position:relative;margin:var(--sp-2) 0}
-/* A wide screen keeps a secondary block in place; a narrow one folds it until opened, and [data-fold-keep] stays readable while folded (§20.9). */
+
 .design-fold{display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:none;color:var(--text-sub);font-weight:500;min-width:0;max-width:100%}
 .design-fold .chevron{flex:none;width:16px;height:16px;transition:transform var(--dur-fast)}
 .design-fold .chevron.folded{transform:rotate(-90deg)}
@@ -146,7 +146,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 @media (width >= 1500px){.design-layout{grid-template-columns:240px minmax(0,1fr) 330px}.design-layout.draft-closed{grid-template-columns:240px minmax(0,1fr)}.design-messages{padding-top:42px}.design-draft-heading{padding-top:26px}.design-draft-body{padding:0 26px 26px}}
 @media (width < 1100px){.design-messages{padding:28px}.design-input{padding:0 23px 15px}}
 @media (width < 800px){.design-messages{padding:27px 22px}.design-input{padding:0 18px 13px}.design-compose-tools{gap:4px;margin:8px 1px 0}.design-answer>small{font-size:11px}.design-chat-stats{font-size:11px}}
-@media (width < 1000px){/* One pane at a time: the body, the full-width list, or the draft (§20.9). */
+@media (width < 1000px){
  .design-layout,.design-layout.draft-closed{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
  .design-list{display:block;padding:0 0 12px;border-right:0}
  .design-chat{max-width:none;padding:0 12px}
@@ -183,12 +183,12 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .column-filter.icon-btn{width:24px;height:24px;min-height:24px;vertical-align:middle;margin-left:4px}
 .column-filter[aria-pressed=true]{color:var(--accent)}
 .column-menu{position:fixed;inset:auto;margin:0;width:280px;max-width:calc(100vw - 16px);color:var(--text)}
-/* A column-filter value with count 0 stays selectable and only looks muted (UI 표준 §5.10). */
+
 .column-menu [role=option]{cursor:pointer}
 .column-menu [role=option].zero,.column-menu [role=option].zero small{color:var(--muted)}
 .column-menu [role=listbox]:focus-visible{outline:2px solid var(--accent-ring);outline-offset:-2px}
 .column-sort{border:0;background:transparent;padding:0;height:28px;font-weight:inherit;max-width:100%;min-width:0}
-/* The head text clips inside its column; the chevron and filter keep their own place (§18.4). */
+
 .column-label{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .column-sort:focus-visible,.done-goal:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
 .done-goal{cursor:pointer}

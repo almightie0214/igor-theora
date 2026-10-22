@@ -1,4 +1,3 @@
-// Escape the complete input before any Markdown conversion; raw HTML stays text.
 export function md(text) {
  const escaped = esc(text);
  return mdBlocks(escaped.replace(/\r\n?/g,'\n').split('\n'));
@@ -39,7 +38,6 @@ function mdVisual(code) {
  return `<iframe class="md-visual" sandbox="allow-scripts" src="/visual#${encodeURIComponent(head+raw)}" title="그림"></iframe>`;
 }
 const mdCells = line => line.trim().replace(/^\||(?<!\\)\|$/g,'').split(/(?<!\\)\|/).map(cell=>cell.trim().replace(/\\\|/g,'|'));
-// A Markdown table has no fixed columns, so the escaped head text keys the column and names it; inline conversion is only what the head shows.
 function mdTable(head,rows) {
  const cols=head.map((_,n)=>String(n));
  const columns=Object.fromEntries(head.map((cell,n)=>[String(n),{label:cell,head:mdInline(cell),min:64,width:64}]));

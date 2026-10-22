@@ -1,4 +1,3 @@
-// The dropped row order becomes the role's array order; the screen order is never the saved order (§18.9).
 function roleDropped(d,changed,discard) {
  if(changed) {
   const name=d.list.dataset.role, order=[...d.list.querySelectorAll('tr[data-role-row]')].map(row=>Number(row.dataset.roleRow)), base=roleArray(name);

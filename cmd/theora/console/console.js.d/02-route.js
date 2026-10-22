@@ -1,12 +1,8 @@
 Object.assign(state,{navigation:0,project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),graphCache:new Map(),graphPick:null,pageFocus:null});
 let route, routeTask, home, screen;
-// A detail remembers the list item that opened it, so leaving it returns there.
 let detailOpener=null, detailReturn=null, detailHome='', detailGoal='';
-// The project panel opened from the list is its own history entry, so back returns to the list.
 let projectEntry=false, projectOpener=null;
-// A list keeps its reading position while a detail or report is open (§18.4).
 let listPlace=null;
-// Observed run headings: the set is the owner of the observation, so it can release each one.
 const runHeads=new Set();
 const runHeadWatch=typeof ResizeObserver==='function'?new ResizeObserver(entries=>{
  for(const entry of entries||[])measureRunHead(entry?.target);
@@ -37,11 +33,9 @@ function restoreListPlace() {
 }
 let addressKey=location.href, detailAddress='', readID=0, retiredReads=[];
 const liveReads=new Map();
-// History and popstate share the same boundary, including row-opened details.
 function address(path,mode='push') {
  if(path!==undefined)history[mode==='push'?'pushState':'replaceState'](null,'',path);
  if(addressKey===location.href)return;
- // The list being left keeps its reading position for the return (§18.4).
  captureListPlace(addressKey);
  const previous=addressKey;addressKey=location.href;
  const cancelled=[...liveReads.values()].filter(read=>read.address===previous);

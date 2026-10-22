@@ -18,25 +18,20 @@ function paintShownModels() {
  if(state.dragging){state.modelsPaint=true;return;}
  const card=$('models-card');
  if(!card)return;
- // The typed search with its caret and the focused control survive a repaint; typed values live in windowEdits·effortEdits.
  const focus=document.activeElement, inCard=card.contains(focus), search=card.querySelector('[data-models-search]');
  const caret=focus===search?[search.selectionStart,search.selectionEnd,search.selectionDirection]:null;
- // A control that is disabled or detached after this repaint hands its place to the next one.
  const mark=!inCard?'':focus.dataset.shown?`[data-shown="${CSS.escape(focus.dataset.shown)}"]`:focus.dataset.modelEdit?`[data-model-edit="${CSS.escape(focus.dataset.modelEdit)}"][data-edit-part="${focus.dataset.editPart}"]`:focus.matches('[data-models-search]')?'[data-models-search]':focus.matches('[data-models-used]')?'[data-models-used]':focus.dataset.action?`[data-action="${focus.dataset.action}"]`:'';
  const selector=mark||(focus===document.body||focus?.isConnected===false?state.modelsFocus||'':'');
  card.outerHTML=V.shownModelsCard(state.settings.models,state.settings.models_shown||[],readRoles(),Object.fromEntries(state.windowEdits),Object.fromEntries(state.effortEdits),state.settings.savedModels,state.newModels,state.modelsBusy,{search:state.modelsSearch,usedOnly:state.modelsUsedOnly});
- // The panel sits over the table; a repaint refreshes what it shows from the same drafts.
  paintModelPanel();
  paintSaveMarks();
  filterModels();
  const next=$('models-card'), target=selector?next.querySelector(selector):null;
  state.modelsFocus=target&&target.disabled?selector:'';
  if(target&&!target.disabled)target.focus({preventScroll:true});
- // A repaint keeps the whole caret, not only the text: someone editing mid-word resumes there (§18.9).
  const nextSearch=next.querySelector('[data-models-search]');
  if(caret&&nextSearch)nextSearch.setSelectionRange(caret[0],caret[1],caret[2]);
 }
-// The search narrows rows and hides a provider group it empties; 쓰는 모델만 keeps checked or role-used rows (§18.9).
 function filterModels() {
  const card=$('models-card');
  if(!card)return;
@@ -53,7 +48,6 @@ function filterModels() {
  const empty=card.querySelector('[data-models-empty]');
  if(empty)empty.hidden=!(text && !left);
 }
-// Every role menu is redrawn with the current selection set; the open menu keeps its focused option.
 function fillModelChoices() {
  if(state.dragging){state.modelsPaint=true;return;}
  for(const row of document.querySelectorAll('tr[data-role-row]')) {
@@ -66,7 +60,6 @@ function fillModelChoices() {
  // A redrawn menu loses the disabled moves a sorted table draws (§18.9).
  roleOrderHint();
 }
-// The edit panel is a top-layer popover for the parts the provider did not give, and 측정 fills them like a person's own typing (§18.9).
 function modelParts(key) {
  const colon=key.indexOf(':'),provider=key.slice(0,colon),id=key.slice(colon+1);
  const live=state.settings.models[provider]?.find(m=>m.id===id),status=state.settings.models.status?.[provider];
@@ -86,7 +79,6 @@ function modelValues(key) {
 function paintModelPanel() {
  const edit=state.editPanel;
  if(!edit)return;
- // A repaint must not take the caret out of a half-typed number (§18.9).
  const focus=edit.root.contains?.(document.activeElement)?document.activeElement:null;
  const mark=!focus?'':focus.dataset.window?'[data-window]':focus.dataset.level?`[data-level="${CSS.escape(focus.dataset.level)}"]`:focus.dataset.action?`[data-action="${CSS.escape(focus.dataset.action)}"]${focus.dataset.part?`[data-part="${CSS.escape(focus.dataset.part)}"]`:''}`:'';
  const number=focus?.tagName?.toLowerCase()==='input' && focus.type==='number';
@@ -123,7 +115,6 @@ function openModelPanel(button) {
  root.showPopover();
  root.querySelector('[data-window],[data-effort]')?.focus({preventScroll:true});
 }
-// 창 측정·강도 측정 fill one missing part like a person's own typing, so the normal draft and autosave follow.
 async function measureModel(part) {
  const edit=state.editPanel;
  if(!edit || edit.busy)return;
@@ -148,7 +139,6 @@ async function measureModel(part) {
   if(state.editPanel===edit){edit.busy=false;edit.request=null;paintModelPanel();}
  }
 }
-// 지우기 empties the stored parts this panel edits: a zero window and no accepted strengths.
 function clearModelParts() {
  const edit=state.editPanel;
  if(!edit || edit.busy)return;

@@ -38,7 +38,6 @@ function paintExecution() {
 }
 async function commandExecution(target,action) {
  const origin=addressKey, result=await executionUI().command(target,action);
- // A refused or unconfirmed request is a failure; an unsent one already says why on the row.
  if(result.error)fail(Object.assign(result.error,{address:origin}));
 }
 async function bulkCommand(button) {
@@ -68,7 +67,6 @@ function askBulk(button) {
 }
 async function confirmBulk() {
  const dialog=$('confirm-dialog');if(!dialog)return;
- // A status group sends the list it showed, not a fresh read of the filter (§18.5).
  if(dialog.dataset.groupAction) {
   const plan=dialog.groupPlan;
   dialog.close();
@@ -82,9 +80,7 @@ const groupOrder=['running','blocked','pending'];
 const groupActionOf=status=>status==='running'?'stop':'start';
 const groupVerb=action=>action==='stop'?'정지':'시작';
 function projectName(id) {return state.projects.find(p=>p.id===id)?.name||id;}
-// The row button hides its control for the same rows the head never acts on (§18.5).
 const groupExcluded=t=>!!t.closed || V.taskEnded(t) || (t.goal||'').startsWith('theora-');
-// A row belongs to a group by the same display state, chip and selection the head counts (§18.5).
 function groupMember(t,status) {
  const shown=V.taskStatus(t);
  if(status==='pending')return shown==='pending';
@@ -101,7 +97,6 @@ function groupReason(row) {
  if(row.execution_busy)return '이미 진행 중인 요청이 있습니다.';
  return '';
 }
-// The head decides from the board's own filter result, never from folded or hidden rows (§18.5).
 function groupPlan(status) {
  const data=boardData();
  if(!data || screen!=='tasks' || state.boardView!=='status')return null;
@@ -137,7 +132,6 @@ function askGroup(button) {
  dialog.dataset.groupAction=status;dialog.groupPlan=plan;
  dialog.addEventListener('close',()=>{dialog.remove();queueMicrotask(()=>groupFocus(status)?.focus({preventScroll:true}));});
  document.body.append(dialog);dialog.showModal();
- // A target that cannot run is reported with its source instead of sending the rest silently.
  if(plan.blocked.length){const ok=dialog.querySelector('[data-action="confirm-ok"]');ok.disabled=true;ok.title='실행할 수 없는 Task가 있어 보내지 않습니다.';}
 }
 function nextGroupFold(status) {
@@ -153,7 +147,6 @@ function groupFocus(status) {
  if(visible && row.querySelector('[data-group]'))return row.querySelector('[data-group]');
  return nextGroupFold(status) || $('board')?.closest('.table-scroll') || null;
 }
-// Send order and generation belong to the existing request owner; this only reads the newest row.
 function groupLatest(ref) {
  const view=sourceViews.get(ref.project), rows=view?.goal_tasks||view?.tasks||[];
  const row=rows.find(t=>(t.goal||'')===ref.goal && t.id===ref.id);
@@ -176,14 +169,12 @@ async function runGroup(plan) {
  state.groupBusy.add(status);state.groupResult=null;paintGroupBoard();
  let outcome=null,text='',bad=false;
  try {
-  // Every frozen target is checked again before the first send; a changed one stops the list (§18.5).
   const stale=plan.targets.map(t=>[t,groupLatest(t)]).find(([,row])=>groupReason(row));
   if(stale) {bad=true;text=verb+' 요청을 보내지 않았습니다 · '+projectName(stale[0].project)+' '+V.taskLabel(stale[0],false)+': '+groupReason(stale[1]);}
   else outcome=await executionUI().commandGroup(plan.targets.map(t=>({project:t.project,goal:t.goal||'',id:t.id,seq:t.seq||0})),action,groupLatest);
  } catch(error) {bad=true;text=verb+' 요청을 시작하지 못했습니다: '+error.message;}
  if(outcome) {const result=groupOutcomeText(action,outcome);text=result.text;bad=result.bad;}
  state.groupBusy.delete(status);
- // The result belongs to this board, not to the rows that may have moved or been replaced.
  state.groupResult={text,bad};paintGroupBoard();
 }
 async function taskCommand(button) {
@@ -194,7 +185,6 @@ async function taskCommand(button) {
  const control=task.execution_control || state.browse?.execution?.[task.project];
  await commandExecution({...task,execution_control:control},button.dataset.executionAction);
 }
-// The board's own commands; a group or bulk approval opens its confirmation first.
 onAction('task-execution', button=>taskCommand(button));
 onAction('group-execution', button=>askGroup(button));
 onAction('bulk-execution', button=>button.dataset.executionAction==='auto'?bulkCommand(button):askBulk(button));

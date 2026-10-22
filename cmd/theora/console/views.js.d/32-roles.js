@@ -16,7 +16,6 @@ export function roleEffortInner(current,capability) {
 export function roleRow(name,r,index,count,view={},hidden=false) {
  const models=view.models||{}, value=r.provider?r.provider+':'+r.model:'', fast=fastTier(models[r.provider]?.find(m=>m.id===r.model)||{});
  const ability=roleAbility(value,view), current=r.effort||'', badge=roleEntryBadge(view.accounts||[],r.provider);
- // A model without a Fast tier keeps its cell slot, so names start in one column (UI 표준 §5.2).
  const fastAttrs=fast?'':` disabled aria-hidden="true" tabindex="-1"`;
  const capability=(view.saved?.[r.provider]||[]).find(m=>m.id===r.model)||{};
  return `<tr data-role-row="${index}" data-model="${esc(value)}" data-tier="${esc(r.service_tier||'')}" data-effort="${esc(current)}" tabindex="0" aria-roledescription="드래그로 순서 변경 · Alt+위/아래"${hidden?' hidden':''}><td data-col="order" data-sort-value="${index+1}">${index+1}</td><td data-col="model"><div class="model-pick"><button type="button" class="model-name" aria-haspopup="listbox" aria-expanded="false"><strong>${esc(r.model)||'모델 선택'}</strong></button><div class="model-menu role-menu" role="listbox" aria-label="모델" popover="manual" hidden>${modelMenu(name,value,models,view.shown||[],configuredModels(view.roles||{}),index,count)}</div></div><p class="model-error"></p></td><td data-col="provider">${esc(r.provider)}</td><td data-col="window" data-sort-value="${ability.window>0?ability.window:''}">${roleWindowText(ability)}</td><td data-col="efforts" data-sort-value="${esc(current)}">${roleEffortInner(current,capability)}</td><td data-col="fast" data-sort-value="${fast?'1':''}"><button type="button" class="icon-btn fast-toggle" aria-pressed="${!!fast&&r.service_tier===fast.id}" aria-label="빠른 모드" data-tier="${esc(fast?.id||'')}"${fastAttrs}>${icons.zap}</button></td><td data-col="state" data-sort-value="${esc(tagText(badge))}"><span class="entry-state">${badge}</span></td></tr>`;
@@ -26,7 +25,7 @@ function roleHead(name,{list,off,collapsed,view}) {
  const parent=view.edited?.has?.(name)?'':(view.inherited||{})[name], count=list.length;
  return `<tr class="role-group group"><td colspan="7"><div class="group-head"><button type="button" class="icon-btn role-fold" data-role-fold="${esc(name)}" aria-expanded="${!collapsed}" aria-label="${esc(roleName(name))} ${collapsed?'펼치기':'접기'}">${chevron(collapsed)}</button><strong>${roleName(name)}</strong><small class="role-note" title="${esc(roleNotes[name])}">${esc(roleNotes[name])}</small><small class="role-inherited">${parent?esc(roleName(parent))+' 설정을 따름':''}</small>${off?'<span class="chip">꺼짐</span>':''}<span class="count">${count}</span><small class="save-status" data-save="role:${esc(name)}" role="status"></small>${actionButton('모델 추가','role-add',`data-role-add="${esc(name)}"`)}</div></td></tr>`;
 }
-// An empty optional role still shows one row so its model can be chosen again; the screen order is presentation only (§18.4, §18.9).
+// Keep an empty role editable so a disabled optional role can be enabled again (§18.9).
 export function roleRows(name,view={}) {
  const list=(view.roles||{})[name]||[], off=offRoles.includes(name)&&!list.length, collapsed=!!view.collapsed?.has?.(name);
  const shown=list.length?list:[{provider:'',model:'',effort:'high'}];

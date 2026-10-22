@@ -1,11 +1,9 @@
-// Break reasons stay in the API's row-count order (§18.9).
 export const cacheReasons=[['prefix','앞부분 변경'],['target','모델·계정 변경'],['gap_5_60','간격 5–60분'],['gap_60','간격 60분 이상'],['unknown','원인 불명']];
 // The collection start is reported even with no rows in the period, so an empty period is distinct from no records at all (§18.9).
 export function cacheReport(report) {
  if(report===null)return '<p role="status">불러오는 중…</p>';
  if(report?.error)return `<p class="error-text" role="alert">${esc(report.error)}</p>`;
  const rows=report?.rows||[];
- // The break total and its integer percentage both come from the same counts.
  const breaks=row=>cacheReasons.reduce((sum,[key])=>sum+(row.counts?.[key]||0),0);
  const count=(row,key)=>row.counts?.[key]||0;
  const percent=row=>count(row,'follows')>0?Math.round(breaks(row)*100/count(row,'follows'))+'%':'—';

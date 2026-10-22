@@ -14,7 +14,6 @@ function paintCompare() {
  $('content').innerHTML=report?V.compareReport(state.compareData,state.goalPending):V.compareList(state.compareData);
  wrap.scrollTop=top;
  if(report)return;
- // The list reached by leaving a report returns focus to the row that opened it.
  const back=state.pageFocus;state.pageFocus=null;
  if(back?.compare)[...$('content').querySelectorAll('tr[data-compare]')].find(row=>row.dataset.compare===back.compare)?.focus({preventScroll:true});
 }

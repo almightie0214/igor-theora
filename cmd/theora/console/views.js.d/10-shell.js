@@ -2,7 +2,6 @@ export function dialogShell({title,note='',body='',cancel='취소',confirm='',ca
  const ok=confirm?`<button type="button" class="btn-accent" data-action="${esc(confirmAction)}">${esc(confirm)}</button>`:'';
  return `<h2>${esc(title)}</h2>${note?`<p class="dialog-note">${esc(note)}</p>`:''}<div class="dialog-body">${body}</div><div class="dialog-actions"><button type="button" data-action="${esc(cancelAction)}">${esc(cancel)}</button>${ok}</div>`;
 }
-// One tooltip in the top layer serves dynamically rendered controls as well.
 export function bindTips(doc) {
  const win=doc.defaultView;
  if(!win?.MutationObserver)return;

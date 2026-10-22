@@ -69,7 +69,6 @@ function paintRunHeading(section) {
  sizeRunHead(section);
 }
 // The sticky band uses the measured heading height so an expanded line sits under wrapped text, not over it (§18.6).
-// One observer owns every heading and releases it when it leaves the document, including a log measured while hidden.
 function measureRunHead(head) {
  if(!head?.isConnected)return;
  const height=head.getBoundingClientRect().height, section=head.parentElement;
@@ -250,7 +249,6 @@ function paintEventBody(part,body) {
  }
  markCut(part,oldCut.cut||newCut.cut);
 }
-// The changed middle of an adjacent delete/add pair is marked past the pair's common head and tail.
 function paintDiffLines(slot,text) {
  const lines=text.replace(/\n$/,'').split('\n'), marks=diffWordRanges(lines);
  lines.forEach((line,index)=>{

@@ -7,7 +7,7 @@
 .log-new.log-new{position:absolute;left:50%;bottom:8px;z-index:2;transform:translateX(-50%);background:var(--bg);box-shadow:var(--shadow-pop);border:0}
 .event{border-bottom:1px solid var(--line);font-size:13px}
 .event-line{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;gap:8px;height:32px;min-height:32px;padding:0 8px}
-/* An expanded head wraps and sticks under the measured run heading so a long model or path stays readable (§18.6). */
+
 .event[aria-expanded=true]>.event-line{position:sticky;top:var(--run-head,32px);z-index:1;align-items:start;height:auto;min-height:32px;padding:4px 8px;background:var(--bg);border-bottom:1px solid var(--line)}
 .event[aria-expanded=true]>.event-line .event-text{white-space:normal;overflow-wrap:anywhere}
 .kind-chip{display:inline-flex;align-items:center;height:20px;max-width:100%;padding:0 6px;border-radius:var(--r-sm);font-size:11px;font-weight:500;white-space:nowrap;background:var(--pending-bg);color:var(--text-sub)}
@@ -43,7 +43,7 @@
 .event-detail pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .event-detail th,.event-detail td{white-space:normal;overflow-wrap:anywhere}
 .event time{display:flex;align-items:center;gap:4px;color:var(--muted);white-space:nowrap;font-family:"JetBrains Mono",Consolas,monospace;font-size:12px;font-variant-numeric:tabular-nums}
-/* The heading wraps instead of clipping so its fields stay readable, and its measured height feeds the expanded head line (§18.6). */
+
 .run-heading{position:sticky;top:0;z-index:2;display:flex;align-items:center;flex-wrap:wrap;gap:0 4px;height:auto;min-height:32px;padding:4px 8px;background:var(--bg-sub);font-size:12px;font-weight:500;white-space:normal;overflow-wrap:anywhere}
 .run-open .run-heading{background:var(--bg-sub);font-weight:500}
 .run-nested{margin-left:12px;border-left:1px solid var(--line)}

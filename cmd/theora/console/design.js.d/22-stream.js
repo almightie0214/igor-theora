@@ -90,7 +90,6 @@
    if(e.op==='append'&&!snapshot)item.text+=e.text||'';
    if(e.op==='begin')item.text=e.text||'';
    item.truncated=item.truncated||e.truncated||e.op==='truncated';
-   // Partial Markdown is text, never HTML; only the stored answer goes through V.md.
    if(item.node) {
     item.node.querySelector('.design-stream-text').textContent=item.text.trimEnd();
     item.node.querySelector('small').textContent='답변 작성 중 · 미확정'+(item.truncated?' · 미리보기 한도 도달':'');

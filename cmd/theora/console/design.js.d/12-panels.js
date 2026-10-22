@@ -1,7 +1,6 @@
  const progress=new Map();
  let stream=null,choiceState=null;
  let progressTimer=null,progressValid=()=>false,engineState='stopped';
- // A narrow screen shows one of the body, the list and the draft; the others stay in the document, hidden and inert (§20.9).
  let panel='chat',readValid=()=>false,listPlace=null,pickedChat=false;
  const narrowScreen=()=>{
   if(typeof window==='undefined')return false;
@@ -9,19 +8,15 @@
   return query?query.matches:window.innerWidth<1000;
  };
  const draftWanted=()=>draftState?draftState==='open':!!data?.drafts?.some(d=>!d.goal_id||d.ready);
- // The stored draft choice is a wide-screen choice, so on a narrow screen it never covers the body the person entered (§20.9).
  const draftOpen=()=>narrowScreen()?panel==='draft':draftWanted();
- // A failed switch clears the body and its composer, so that body cannot be entered and the same chat can be chosen again (§20.9).
  const bodyReady=()=>!!$('design-text');
- // Reading is measured or restored only once the intended pane is actually displayed (§20.9).
  const bodyWanted=()=>!narrowScreen()||(panel==='chat'&&bodyReady());
  const bodyPane=()=>document.querySelector('.design-layout .design-conversation');
  const bodyShown=()=>bodyWanted()&&!!bodyPane()&&!bodyPane().hidden;
- // A pane taken out of display loses its scroll offset, so the list keeps the place it showed (§20.9, UI/UX 원칙 11).
+ // Hidden panes lose their scroll offsets.
  const listNode=()=>document.querySelector('.design-layout .design-list');
  function saveListPlace() {const node=listNode();if(node&&!node.hidden)listPlace={top:node.scrollTop,left:node.scrollLeft};}
  function restoreListPlace() {const node=listNode();if(node&&!node.hidden&&listPlace){node.scrollTop=listPlace.top;node.scrollLeft=listPlace.left;}}
- // A width change repaints the panes; it never reads the list or the chat again.
  if(typeof window!=='undefined'){
   const query=window.matchMedia?.('(width < 1000px)');
   if(query?.addEventListener)query.addEventListener('change',()=>paintPanels());
@@ -51,7 +46,7 @@
   for(const child of [...node.children])if(!keys.has(child.dataset.threadTurn))child.remove();
  }
  function applyReading() {
-  // A covered body keeps the last position it showed; measuring a hidden pane would overwrite it with zero (§20.9).
+  // Measuring a hidden pane would overwrite the reading position with zero.
   if(!readingThread?.isConnected||!bodyShown())return;
   restoreReading(readingThread,reading);
   const next=captureReading(readingThread);next.bottom=reading.bottom;reading=next;
@@ -86,7 +81,6 @@
   const text=' · '+(c?.context_model&&choice!==c.context_model?'선택 모델 컨텍스트: 다음 요청에서 확인 · '+label:label);
   if(node.textContent!==text){node.textContent=text;node.title=text;}
  }
- // On a narrow screen, returning to the body is not a saved draft preference (§20.9).
  function toggleDraft(open) {
   changeReading(()=>{
    if(narrowScreen())panel=open?'draft':'chat';
@@ -104,7 +98,6 @@
   layout.classList.toggle('draft-closed',!showDraft);
   for(const [node,shown] of [[layout.querySelector('.design-list'),!narrow||list],[layout.querySelector('.design-conversation'),showChat],[layout.querySelector('.design-draft'),showDraft]]) {
    if(!node)continue;
-   // A hidden pane keeps its DOM and takes no focus or press until it returns.
    node.hidden=!shown;node.inert=!shown;
   }
   restoreListPlace();
@@ -122,13 +115,11 @@
  }
  function showList() {changeReading(()=>{panel='list';paintPanels();});
   focusList(document.querySelector('.design-list a.active')||$('design-new'));}
- // A plain click on a chat link or 새 대화 is a person's choice, so it returns to the body even when that chat is already open (§20.9).
  function markPick(event) {
   if(!narrowScreen())return;
   if(event&&(event.button>0||event.ctrlKey||event.shiftKey||event.metaKey||event.altKey))return;
   pickedChat=true;
  }
- // Returning from a pane lands on its trigger or the composer and stores the turns now shown; a width change does neither (§20.9).
  function returnToBody(trigger) {changeReading(()=>{panel='chat';paintPanels();});
   const node=trigger&&$(trigger);if(node&&!node.hidden)node.focus();else $('design-text')?.focus();
   if(narrowScreen()&&data?.chat)markRead(chatID,readValid);}

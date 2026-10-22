@@ -103,7 +103,6 @@
    if(!valid())return;
    changeReading(()=>{
     const log=p.node.querySelector('.design-progress-log'),open=!log.hidden;
-    // Measure the box before drawing, as the log screen does.
     const top=log.scrollTop,rows=log.querySelectorAll('.event,.log-commentary').length,bottom=log.scrollHeight-top-log.clientHeight<40;
     const section=log.querySelector('[data-run="'+p.runID+'"]');
     for(const run of prior) {
@@ -116,7 +115,6 @@
      progressActivity(p,events);
      p.after=Math.max(p.after,drawLogRun(section,{...run,events},'theora-designer/designer'));
     }
-    // A folded box keeps its remembered offset; the first rows start at the top.
     if(open)log.scrollTop=rows?(bottom?log.scrollHeight:top):0;
     log.querySelector('.error-text').hidden=true;p.loaded ||= initial;p.waiting=null;
     paintProgress(p);paintQueue(document);

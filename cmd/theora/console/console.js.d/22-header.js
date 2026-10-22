@@ -12,7 +12,6 @@ function paintScope() {
  const scope=new Set(d.control.scope), own=currentProject();
  for(const row of document.querySelectorAll('#board tr[data-task],#goal-board tr[data-task]')) {
   const task=d.tasks.concat(d.graph_tasks||[]).find(t=>V.taskKey(t)===row.dataset.task);
-  // The run-scope control is read for the console's own project only, so its scope marks only those rows.
   const mine=!!task && task.project===own;
   row.classList.toggle('in-scope',mine && !task.execution && d.control.mode==='until' && scope.has(task.goal+'/'+task.id));
   row.classList.toggle('scope-preview',mine && !task.execution && !V.taskEnded(task) && state.preview>0 && task.seq<=state.preview);

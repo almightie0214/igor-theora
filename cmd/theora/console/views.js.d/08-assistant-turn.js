@@ -26,7 +26,6 @@ export function assistantTurn(t) {
  return asks+blocked+(t.undo?.length?smallButton('되돌리기',`data-assistant-undo="${t.id}"`):'')+(t.undo_result?`<p data-user class="assistant-result">${esc(t.undo_result)}</p>`:'');
 }
 
-// Busy comes from the list, so this screen does not decide it again, and rename stays available while the project runs.
 export function projectMenu(p) {
  const busy=p.busy||'', block=busy?` disabled title="${esc(busy)}"`:'';
  const item=(action,label,extra='')=>`<button type="button" role="menuitem" data-action="${action}" data-name="${esc(p.name)}" data-path="${esc(p.path||'')}"${extra}>${label}</button>`;

@@ -1,5 +1,4 @@
 const tableSizing=T.bindSizing(document,()=>{
- // A settings read or redraw deferred by a column gesture is redone once the gesture ends.
  if(screen==='settings'){if(state.tablePending){state.tablePending=false;refresh(true).catch(fail);}return;}
  if(screen!=='done')return;
  if(state.tablePending){state.tablePending=false;view(state.serial).catch(fail);}
@@ -33,7 +32,6 @@ document.addEventListener('click',event=>{
  const pick=event.target.closest('[data-pick]');if(pick){pickModel(pick);return;}
  const move=event.target.closest('[data-move]');if(move){if(!move.disabled)editRole('role-'+move.dataset.move,move);return;}
  const menuButton=event.target.closest('.model-name');if(menuButton){toggleMenu(menuButton);return;}
- // A role's head folds its rows; the fold is page memory only and starts open (§18.9).
  const fold=event.target.closest('[data-role-fold]');
  if(fold){
   const name=fold.dataset.roleFold;
@@ -45,7 +43,6 @@ document.addEventListener('click',event=>{
   fold.focus({preventScroll:true});return;
  }
  if(event.target.closest('[data-role-add]')){editRole('role-add',event.target.closest('[data-role-add]'));return;}
- // A cell a person must fill opens the edit panel over the row; the same cell closes it again.
  const editCell=event.target.closest('[data-model-edit]');if(editCell){openModelPanel(editCell);return;}
  if(event.target.closest('[data-models-used]')){state.modelsUsedOnly=!state.modelsUsedOnly;const button=event.target.closest('[data-models-used]');button.setAttribute('aria-pressed',String(state.modelsUsedOnly));filterModels();return;}
  const fast=event.target.closest('.fast-toggle');if(fast){toggleFast(fast);return;}
@@ -82,7 +79,6 @@ document.addEventListener('click',event=>{
 document.addEventListener('keydown',event=>{
  const menu=state.columnMenu;
  if(menu && event.key==='Escape'){event.preventDefault();closeColumnFilter();return;}
- // The model edit panel closes on Escape from inside it and returns to the cell that opened it.
  if(state.editPanel && event.key==='Escape' && state.editPanel.root.contains(event.target)){event.preventDefault();closeModelPanel();return;}
  if(menu && event.target===menu.focus && ['ArrowDown','ArrowUp','Enter',' '].includes(event.key)) {
   if(menu.input && event.key===' ' && menu.index<0)return;
@@ -111,7 +107,6 @@ document.addEventListener('keydown',event=>{
  if(['Enter',' '].includes(event.key) && doneGoal){event.preventDefault();toggleDoneGoal(doneGoal.dataset.doneGoal);}
  if(event.key==='Enter'&&event.target.matches('tr[data-task]'))toggleTaskDetail(event.target);
  if(['Enter',' '].includes(event.key)&&event.target.matches('tr[data-project],[data-quota],tr[data-compare]')){event.preventDefault();event.target.click();}
- // Keyboard reorder for account rows: Alt+↑/↓ moves the focused row and saves like a drop.
  const row=event.target.closest?.('.provider-table tr[data-account]');
  if(row && event.altKey && ['ArrowUp','ArrowDown'].includes(event.key) && !state.dragging) {
   event.preventDefault();
@@ -120,7 +115,6 @@ document.addEventListener('keydown',event=>{
   if(other?.matches('tr[data-account]')){row.parentElement.insertBefore(up?row:other,up?other:row);accountDropped({entry:row,list:row.parentElement},true);}
   return;
  }
- // A role's rows take the same keys inside their own role and only in the default order (§18.9).
  const roleRow=event.target.closest?.('tr[data-role-row]');
  if(roleRow && event.altKey && ['ArrowUp','ArrowDown'].includes(event.key) && !state.dragging) {
   event.preventDefault();

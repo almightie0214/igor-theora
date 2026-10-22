@@ -22,12 +22,11 @@ export function accountGroups(data) {
   const accounts=data.accounts.filter(a=>a.provider===provider);
   const error=data.login_error?.provider===provider?data.login_error:null;
   if(!accounts.length && !error)return '';
-  // The provider band wears the board's group row shape: dot, name, count in the cell (UI 표준 §5.2).
   return `<tbody data-provider="${provider}"><tr class="provider-group group"><td colspan="4"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span></td></tr>${error?`<tr class="provider-error"><td colspan="4" class="error-text" role="alert">${esc(error.message)} · ${timeTag(error.at)}</td></tr>`:''}${accounts.map(a=>accountRow(a,data.credits)).join('')}</tbody>`;
  }).join('');
  return '<div class="row account-tools">'+actionButton('계정 정보 새로고침','accounts-refresh')+actionButton('계정 추가','account-add','class="btn-accent"')+'</div>'+tableFrame('accounts','','',{arrow:icons.down}).replace('<tbody></tbody>',groups);
 }
-// Only key presence is shown; the key itself is never returned (§13.2, §18.9).
+// The API never returns the key itself (§18.9).
 export function judgeKeyCard(j) {
  return `<div class="settings-section" id="judge-key"><div class="row"><h2>Jev (TypeSafe)</h2><button type="button" class="icon-btn" aria-label="Jev 사용" data-tip="Jev 사용" data-judge-enabled aria-pressed="${!!j?.enabled}">${icons.power}</button><small class="save-status" data-save="judge" role="status"></small></div><p class="model-error"></p><p>판정 모델 API 키를 확인한 뒤 저장합니다. 켜기·끄기와 키 저장·삭제는 실행 중인 엔진에 바로 적용되며, 꺼져 있거나 키가 없으면 Jev 없이 진행합니다.</p><label>API 키<input id="judge-key-input" type="password" autocomplete="off" placeholder="API key"></label><div class="key-actions"><button type="button" data-action="key-cancel" data-input="judge-key-input">취소</button><button type="button" data-action="judge-key">저장</button></div>${actionButton('키 삭제','judge-delete',j?.key?'':'disabled')}<p>키 ${j?.key?'있음':'없음'} · <a href="${esc(j?.url||'')}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔</a></p></div>`;
 }

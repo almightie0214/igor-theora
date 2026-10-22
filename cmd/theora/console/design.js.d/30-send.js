@@ -43,7 +43,6 @@
   if(editor?.composing)return;
   if(sending || stopWaiting())return;
   if(accepted)return;
-  // A pending card owns send: direct input folds into its question and a fully answered card posts once, neither queues a message.
   if(choiceState) {
    if(!data?.chat.pending_choice||choiceState.busy)return;
    if(choiceState.typing) {

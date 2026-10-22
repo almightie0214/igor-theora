@@ -4,9 +4,9 @@
 .model-table [data-col=shown]{text-align:center}
 .model-table td>small{display:block;font-size:11px;color:var(--muted)}
 .model-table td[data-col=window],.model-table td[data-col=efforts],.model-table td[data-col=roles]{white-space:normal;overflow-wrap:anywhere}
-/* A cell the provider left to a person is a button: its value stays the row's text, the pencil opens the panel. */
+
 .model-table .cell-edit{display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:transparent;color:var(--accent-text)}
-/* The group head stays a table-cell; the note clips before the count (UI 표준 §5.2). */
+
 .model-table .provider-group>td{padding:0 12px}
 .model-table .provider-group .group-head{display:flex;align-items:center;gap:8px}
 .model-table .provider-group .dot{margin-right:0}

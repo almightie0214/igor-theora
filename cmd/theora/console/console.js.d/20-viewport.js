@@ -1,6 +1,5 @@
 function paintIcons(){for(const el of document.querySelectorAll('[data-icon]:not(svg)'))el.innerHTML=V.icons[el.dataset.icon]||'';}
 const touchLayout=window.matchMedia('(hover: none), (pointer: coarse)');
-// One measurement of the visible viewport serves the shell and its floating surfaces (§18.4).
 function viewportFit() {
  const view=window.visualViewport, style=document.documentElement.style;
  const fit=!!view && view.scale===1 && Number.isFinite(view.width) && view.width>0 && Number.isFinite(view.height) && view.height>0 && Number.isFinite(view.offsetTop) && view.offsetTop>=0;

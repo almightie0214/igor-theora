@@ -81,7 +81,6 @@
  function paintModelList() {
   const query=$('design-model-search').value.toLowerCase(),list=$('design-model-list');
   const options=modelOptions.filter(o=>o.label.toLowerCase().includes(query));
-  // Providers are the group heads, so an option shows only its model id (UI 표준 §5.10).
   const groups=V.providerIDs().map(provider=>{
    const rows=options.map((option,index)=>[option,index]).filter(([option])=>option.value.startsWith(provider+':'));
    if(!rows.length)return '';
@@ -112,7 +111,6 @@
    for(const model of [...names].sort())modelOptions.push({value:provider+':'+model,label:provider+' / '+model});
   }
   select.value=selected;select.title=modelOptions.find(o=>o.value===selected)?.label||selected;put(select,`<span>${V.esc(currentModel().model||'')}</span>`);
-  // The folded model line names the current choice, so it reads while closed.
   const tools=$('design-model-tools'),button=tools?.designFold;
   if(button)foldFace(button,foldName(tools),button.getAttribute('aria-expanded')==='true');
   if(!$('design-model-menu').hidden)paintModelList();
@@ -122,7 +120,6 @@
   const select=$('design-effort');if(!select)return;
   const m=currentModel(),c=modelCapability(m),levels=modelLevels(c),range=$('design-reasoning');
   const index=levels.indexOf(m.effort),fast=fastTier(c);
-  // Keep stored selections visible even when capability metadata excludes them.
   select.value=m.effort||'';select.disabled=!selected;
   range.max=String(Math.max(0,levels.length-1));range.value=String(Math.max(0,index));
   range.disabled=!levels.length;

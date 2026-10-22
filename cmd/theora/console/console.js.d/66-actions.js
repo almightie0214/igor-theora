@@ -1,4 +1,3 @@
-// A button whose name is not registered does nothing rather than reaching the server.
 async function writeAction(button) {
  const def=actions.get(button.dataset.action);
  if(!def)return;
@@ -10,7 +9,6 @@ async function writeAction(button) {
  if(def.login && state.loginPending){if(!$('toasts').querySelector('[data-toast-key="login"]'))toast('로그인이 진행 중이다','info');return;}
  return commitWrite(button, def);
 }
-// A feature registers only its send; the busy mark, engine wait, login popup and refresh are shared.
 async function commitWrite(button, def) {
  if(state.writeBusy)return;
  state.writeBusy=true;button.disabled=true;

@@ -2,7 +2,6 @@ export function usageSummary(totals) {
  const cols=[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['cache','캐시 적중'],['output','출력'],['responses' in totals?'responses':'runs','responses' in totals?'응답 수':'run 수']];
  return cols.map(([key,label])=>key==='cache'?`캐시 적중 ${cacheHit(totals)[1]}`:`${key==='runs'?'run':key==='responses'?'응답':label} ${totals[key].toLocaleString()}`).join(' · ');
 }
-// Cache hit is the share of whole input that was not uncached; no input means no rate.
 const cacheHit = totals => {
  const input=Number(totals.input)||0, uncached=Number(totals.uncached)||0;
  return input>0?[(input-uncached)/input,((input-uncached)/input*100).toFixed(1)+'%']:['','—'];

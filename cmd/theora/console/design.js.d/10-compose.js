@@ -1,6 +1,5 @@
 export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
  let selectedDraft='',chatDialog=null;
- // A fold is page memory, not a stored choice: opening a block never posts, and a new conversation starts folded (§20.9).
  const folds=new Set();
  const undoResults=new Map();
  const currentChat=()=>location.pathname==='/design/'+chatID;
@@ -8,7 +7,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
  let modelWrites=Promise.resolve(),modelChange=0,modelSaving=0,modelDirty=false;
  let settings=null,chatID=null,selected='',effort='high',tier='',contextTokens=0,modelOptions=[],modelIndex=0,files=[],adding=Promise.resolve(),fileError='',draftState=null;
  try {const value=localStorage.getItem('theora.design.draft');if(value==='open'||value==='closed')draftState=value;}catch{}
- // Reads, writes and accepted-send edits are serialized so a late response cannot overwrite a newer draft, and a storage failure never clears the live composer.
+ // Serialization prevents late responses from overwriting newer drafts; storage failure must not clear the live composer.
  const pendingFiles=new Map();
  let composeDB,composeQueue=Promise.resolve();
  function composeTask(action) {
