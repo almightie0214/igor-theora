@@ -231,8 +231,7 @@ func nextChildBinary(project string, failed map[string]bool) (string, error) {
 }
 
 func launchChild(binary string, args []string, opts parentOptions, tail *childStderr) (int, error) {
-	// No CommandContext, process-group flags or signal forwarding: Ctrl+C reaches
-	// both processes in their existing group, and the parent waits for the child.
+	// No CommandContext, process group, or signal forwarding: Ctrl+C already reaches both, and the parent waits.
 	cmd := exec.Command(binary, args...)
 	cmd.Stdin, cmd.Stdout = opts.stdin, opts.stdout
 	pipe, err := cmd.StderrPipe()
@@ -300,7 +299,7 @@ func (f *parentFailures) ask(ctx context.Context, cfg config.Config, opts parent
 	if err != nil {
 		return errors.Join(err, closeDeps())
 	}
-	// readRunState parsed every RawMessage from valid JSON.
+	// readRunState already accepted this JSON, so marshaling it back cannot fail.
 	deps.ObservedState, _ = json.Marshal(state)
 	task, err := parentTask(ctx, deps.Store)
 	if err == nil {

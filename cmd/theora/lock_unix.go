@@ -7,8 +7,7 @@ import (
 	"syscall"
 )
 
-// processAlive reports whether pid still runs. EPERM means the process exists
-// but belongs to another user, which is still a live holder.
+// EPERM still means a live holder: the process exists but belongs to another user.
 func processAlive(pid int) bool {
 	err := syscall.Kill(pid, 0)
 	return err == nil || errors.Is(err, syscall.EPERM)

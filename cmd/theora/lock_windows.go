@@ -12,8 +12,7 @@ const (
 	stillActive                    = 259
 )
 
-// processAlive reports whether pid still runs. An access-denied open means
-// the process exists but cannot be inspected, which is still a live holder.
+// Access denied still means a live holder: the process exists but cannot be inspected.
 func processAlive(pid int) bool {
 	handle, err := syscall.OpenProcess(processQueryLimitedInformation, false, uint32(pid))
 	if err != nil {
