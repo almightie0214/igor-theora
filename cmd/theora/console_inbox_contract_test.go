@@ -15,7 +15,7 @@ func caseConsoleInboxDropsResolvedMaestro(t *testing.T) {
 	t.Parallel()
 	t.Run("escalate", consoleInboxEscalateResolves)
 	t.Run("limit", consoleInboxLimitReached)
-	t.Run("decision", consoleInboxDecisionUntilDone)
+	t.Run("answer", consoleInboxAnswerNoRow)
 	t.Run("done", consoleInboxDoneDropsBoth)
 }
 
@@ -106,7 +106,7 @@ func consoleFailRun(t *testing.T, s *store.Store, task, stage string, round int,
 	return id
 }
 
-func consoleInboxDecisionUntilDone(t *testing.T) {
+func consoleInboxAnswerNoRow(t *testing.T) {
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	consoleNeedsInput(t, s, ref, "Which?", 1)
@@ -114,14 +114,8 @@ func consoleInboxDecisionUntilDone(t *testing.T) {
 		t.Fatal(err)
 	}
 	finishConsoleMaestro(t, s, "t", `{"action":"answer","text":"설계대로 진행\n상세"}`)
-	open := consoleInboxOf(t, s, dir)
-	if len(open) != 1 || open[0]["kind"] != "decision" {
-		t.Fatalf("decision inbox: %+v", open)
-	}
-	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abc"})
-	if n := len(consoleInboxOf(t, s, dir)); n != 0 {
-		t.Fatalf("done decision inbox length %d", n)
+	if open := consoleInboxOf(t, s, dir); len(open) != 0 {
+		t.Fatalf("answer inbox: %+v", open)
 	}
 }
 
