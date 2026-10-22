@@ -4,7 +4,7 @@ import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
-const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),rolesPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,groupBusy:new Set(),groupResult:null,navFolded:false,editFocus:false,navHold:false};
+const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsNav:false,settingsTab:'',settingsLinkPick:false,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),rolesPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,groupBusy:new Set(),groupResult:null,navFolded:false,editFocus:false,navHold:false};
 V.setProviderSource(() => state.snapshot?.providers || []);
 Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null,pageFocus:null});
 let route, routeTask, home, screen;
@@ -368,6 +368,8 @@ function applyRoute(firstSend=null) {
  if(screen!=='tasks' || state.boardView!=='graph'){state.graphPick=null;state.graphCache.clear();}
  if(['tasks','done'].includes(screen))home=listPath(home);
  if(screen==='settings' && previous!=='settings')state.settingsDirty=true;
+ // The narrow settings menu is a disclosure: another tab closes it, a repaint of the same tab keeps it (§18.9).
+ if(screen==='settings'){const tab=route.split('/')[2]||'accounts';if(tab!==state.settingsTab){state.settingsTab=tab;state.settingsNav=false;}}
  // The continuity table reads the store when its tab opens, not on every repaint (§18.9).
  if(route!=='/settings/execution'){state.cacheLoaded=null;state.cacheReport=null;}
  // A panel belongs to the project list; another screen releases its entry and opener.
@@ -1522,12 +1524,38 @@ function applySettingsDrafts(data) {
   }
  }
 }
+// The narrow menu is a disclosure that names the current tab; paint keeps the stored open state (§18.9).
+function paintSettingsNav() {
+ const toggle=document.querySelector('[data-settings-nav]'),nav=toggle?.closest('.settings-nav');
+ if(!toggle||!nav)return;
+ const open=!!state.settingsNav;
+ toggle.setAttribute('aria-expanded',String(open));
+ nav.classList.toggle('nav-open',open);
+ toggle.querySelector('.chevron')?.classList.toggle('folded',!open);
+ // A picked menu closes and gives the reading position back to the control that held it.
+ if(state.settingsLinkPick){state.settingsLinkPick=false;toggle.focus({preventScroll:true});}
+}
+// Opening or closing the menu only changes the nav: it never rebuilds the form or saves (§18.9).
+document.addEventListener('click',event=>{
+ const toggle=event.target.closest('[data-settings-nav]');
+ if(toggle){state.settingsNav=!state.settingsNav;paintSettingsNav();return;}
+ // Only the open disclosure can be picked from, so only then does its trigger take the focus back.
+ if(event.target.closest('.settings-nav a')){if(state.settingsNav)state.settingsLinkPick=true;state.settingsNav=false;}
+});
+document.addEventListener('keydown',event=>{
+ if(event.key!=='Escape' || !state.settingsNav)return;
+ // Only the disclosure itself gives up Escape; a palette or dialog opened from it closes first.
+ if(!event.target.closest?.('.settings-nav'))return;
+ event.preventDefault();state.settingsNav=false;paintSettingsNav();
+ document.querySelector('[data-settings-nav]')?.focus({preventScroll:true});
+});
 function paintSettings(data) {
  const tab=route.split('/')[2]||'accounts';
  if(tab==='theme'&&$('theme-editor'))return;
  // A full redraw replaces the table the panel sits over, so the panel goes with it: nothing to return to.
  closeModelPanel(false);
  $('content').innerHTML=V.settings({...data,roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
+ paintSettingsNav();
  if(tab==='theme'){const theme=currentTheme(savedTheme),body=document.querySelector('.settings-body');body.innerHTML=Th.settingsTheme(theme);themePaint=Th.bind(body,theme,selectTheme,(message,kind='success')=>toast(message,kind));return;}
  accountQuotas();
  // A freshly drawn table still honours this page's search and 쓰는 모델만 state.

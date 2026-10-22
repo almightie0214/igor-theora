@@ -630,9 +630,75 @@ assert.notEqual(V.taskKey(rows[0]),V.taskKey(rows[1]));assert.notEqual(V.goalKey
  console.log('PASS compare detail: the report returns to its list through browser back and focus lands on the row that opened it');
 }
 const visibleKeys=()=>document.querySelectorAll('#content [data-task]').map(n=>n.dataset.task);
-await checkViews();await checkGraphState();await checkPolling();await checkHiddenRounds();await checkDetail();await checkInbox();await checkLog();
+await checkViews();await checkGraphState();await checkPolling();await checkHiddenRounds();await checkDetail();await checkInbox();await checkLog();await checkSettingsMenu();
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js/graph.js/index.html; isolated API fixture, no operational DB/config/accounts or port; layout NOT tested`);
 
+async function checkSettingsMenu() {
+ // The settings menu is a disclosure over one form: its own operations never rebuild the body or write,
+ // a picked tab is the existing address navigation, and back returns to the tab that was left (§4.2).
+ const settings=(extra={})=>({revision:'r0',accounts:[],roles:{},models:{},models_shown:[],limits:{max_parallel_tasks:2},cache:{claude_ttl:'1h'},telegram:{},...extra});
+ apiOverrides.set('/api/settings',settings());
+ await move('/settings/execution');await flush();
+ const toggle=()=>document.querySelector('[data-settings-nav]'),links=()=>document.querySelector('.settings-links');
+ const marks=()=>document.querySelectorAll('[data-settings-nav]');
+ assert.equal(marks().length,1,'the settings screen must offer one menu disclosure');
+ assert.equal(toggle().getAttribute('aria-expanded'),'false');
+ assert.deepEqual(links().querySelectorAll('a').map(a=>a.getAttribute('href')),['/settings/accounts','/settings/roles','/settings/execution','/settings/mcp','/settings/chat','/settings/notify','/settings/theme']);
+ assert.equal(toggle().textContent,V.esc('실행 설정'));
+ const writesBefore=writes.length;
+ const radios=()=>document.querySelectorAll('#cache-section [data-cache]');
+ const checked=()=>radios().filter(input=>input.hasAttribute('checked')).map(input=>input.value);
+ const form=$('cache-section'),node=$('cache-section').querySelector('[data-cache][value="1h"]');
+ toggle().click();assert.equal(toggle().getAttribute('aria-expanded'),'true');
+ toggle().click();assert.equal(toggle().getAttribute('aria-expanded'),'false');
+ assert.equal($('cache-section'),form,'the menu rebuilt the settings body');
+ assert.equal($('cache-section').querySelector('[data-cache][value="1h"]'),node,'the menu replaced the control being edited');
+ assert.deepEqual(checked(),['1h'],'the saved choice left its control');
+ // A real choice is the only thing here that queues a write, and the menu leaves its draft alone.
+ for(const input of radios())input.checked=input.value==='5m';
+ dispatch('change',{target:radios().find(input=>input.value==='5m')});
+ assert.equal(run('state.saveDrafts.get("cache").claude_ttl'),'5m');
+ toggle().click();toggle().click();
+ assert.equal(run('state.saveDrafts.get("cache").claude_ttl'),'5m','the menu dropped the unsaved choice');
+ assert.equal($('cache-section'),form,'opening the menu rebuilt the settings body');
+ // A late settings reply lands on the tab it finds and keeps that unsaved choice.
+ let release=null;
+ apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({limits:{max_parallel_tasks:4},cache:{claude_ttl:'1h'}}));}));
+ const late=run('refresh(true)');await flush();
+ assert.equal(typeof release,'function','the settings read did not start');
+ assert.equal(run('location.pathname'),'/settings/execution');
+ release();await late;await flush();
+ assert.equal(run('location.pathname'),'/settings/execution','a late settings reply moved the tab');
+ assert.equal(toggle().textContent,V.esc('실행 설정'));
+ assert.equal(run('state.saveDrafts.get("cache").claude_ttl'),'5m','a late settings reply erased the unsaved choice');
+ assert.ok($('cache-section'),'a late settings reply dropped the painted tab');
+ // The next draw of the same state still starts from the unsaved choice, not the file's.
+ run('paintSettings(state.settings)');
+ assert.deepEqual(checked(),['5m'],'drawing the tab again lost the unsaved choice');
+ // Only the real choice above writes, and only when the queue flushes.
+ assert.equal(writes.length,writesBefore,'menu operations wrote to the server');
+ const sentJson=()=>writes.slice(writesBefore).map(write=>({path:write.url.pathname,body:JSON.parse(write.options.body)}));
+ await run('leaveSettings()');await flush();
+ assert.deepEqual(sentJson(),[{path:'/settings/cache',body:{claude_ttl:'5m'}}]);
+ apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'}}));
+ await run('refresh(true)');await flush();
+ // Picking another tab from the open menu is the existing navigation and closes the menu.
+ toggle().click();assert.equal(toggle().getAttribute('aria-expanded'),'true');
+ document.querySelector('.settings-links a[href="/settings/accounts"]').click();await flush();
+ assert.equal(run('location.pathname'),'/settings/accounts');
+ assert.equal(toggle().getAttribute('aria-expanded'),'false','the picked tab left the menu open');
+ assert.equal(toggle().textContent.includes('Provider 계정'),true,'the closed menu did not name the picked tab');
+ assert.equal(document.activeElement,toggle(),'the picked tab did not restore the menu trigger');
+ // Browser back returns to the tab that was left, with the menu closed and the tab named.
+ await back(-1);await flush();
+ assert.equal(run('location.pathname'),'/settings/execution','browser back did not return to the previous tab');
+ assert.equal(toggle().getAttribute('aria-expanded'),'false');
+ assert.equal(toggle().textContent,V.esc('실행 설정'));
+ assert.equal(links().querySelector('a.active').getAttribute('href'),'/settings/execution');
+ assert.equal(writes.length,writesBefore+1,'settings menu navigation wrote to the server');
+ apiOverrides.delete('/api/settings');
+ console.log('PASS settings menu: one disclosure naming the current tab over all seven links, open/close and Escape keep the body and its unsaved value without a write, a late settings reply stays on its tab, a picked tab and browser back move between tabs and restore the trigger');
+}
 async function checkViews() {
  const labels=rows.map((t,i)=>[t.title,t.goal_title,goals[i].title]);
  for(const [i,t] of rows.entries()){t.title='Identical Task';t.goal_title='Identical Goal';goals[i].title='Identical Goal';}
