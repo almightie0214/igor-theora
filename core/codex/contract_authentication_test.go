@@ -308,9 +308,7 @@ func checkProviderRefreshRejectsInvalidResponse(t *testing.T) {
 	}
 }
 
-// An exchange happens once for a shared file even when two owners refresh at
-// the same time, and the owner that waited uses the file's tokens. A provider
-// that returns no new refresh token is covered by the same promise.
+// The owner that waited uses the file's tokens, including when the provider returns no new refresh token.
 func checkRefreshExchangesOnceAcrossOwners(t *testing.T) {
 	for _, rotated := range []bool{true, false} {
 		t.Run(fmt.Sprint("rotated=", rotated), func(t *testing.T) {
@@ -375,8 +373,6 @@ func checkRefreshExchangesOnceAcrossOwners(t *testing.T) {
 	}
 }
 
-// A rejected exchange under the lock leaves the file alone and still releases
-// the lock, so the next refresh can exchange.
 func checkRefreshFailureReleasesLock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "auth.json")
 	if err := saveAuth(&Auth{Provider: "codex", AccessToken: "old-access", RefreshToken: "old-refresh", AccountID: "account-1", ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), path: path}); err != nil {
@@ -422,8 +418,7 @@ func checkRefreshFailureReleasesLock(t *testing.T) {
 	}
 }
 
-// An owner that ends without unlocking holds nothing: closing the file handle
-// releases the OS lock, and the file itself stays as the shared lock target.
+// Closing the handle releases the OS lock; the file stays as the shared lock target.
 func checkClosedOwnerReleasesLock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "auth.json")
 	if err := saveAuth(&Auth{Provider: "codex", AccessToken: "old-access", RefreshToken: "old-refresh", AccountID: "account-1", ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), path: path}); err != nil {
@@ -458,8 +453,7 @@ func checkClosedOwnerReleasesLock(t *testing.T) {
 	}
 }
 
-// A refresh that waits for another owner ends with the caller's context and
-// never exchanges without the lock.
+// Never exchanges without the lock.
 func checkWaitingRefreshHonorsContext(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "auth.json")
 	if err := saveAuth(&Auth{Provider: "codex", AccessToken: "old-access", RefreshToken: "old-refresh", AccountID: "account-1", ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), path: path}); err != nil {
@@ -517,7 +511,7 @@ func assertAuthFiles(t *testing.T, path string) {
 	}
 }
 
-// authEntries lists dir without the refresh lock file, which stays on disk.
+// The refresh lock file stays on disk, so it is not a leftover.
 func authEntries(t *testing.T, dir, base string) []os.DirEntry {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

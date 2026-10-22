@@ -2,11 +2,10 @@
 
 package gate
 
-// IsLowLabeled reports false where Low execution is unavailable.
+// Low execution is unavailable, so this is never labeled.
 func IsLowLabeled(dir string) (bool, error) { return false, nil }
 
-// LabelLow is a no-op outside Windows, where Low execution is rejected.
+// Labeling is unnecessary: low execution is rejected outside Windows.
 func LabelLow(dir string) error { return nil }
 
-// UnlabelLow is a no-op outside Windows.
 func UnlabelLow(dir string) error { return nil }

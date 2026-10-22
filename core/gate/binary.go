@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 )
 
-// BinaryWithin validates and resolves an executable file inside dir.
 func BinaryWithin(dir, path string) (string, error) {
 	if !filepath.IsAbs(path) {
 		return "", errors.New("runtime binary path must be absolute")

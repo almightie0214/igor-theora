@@ -67,8 +67,6 @@ func completionDeltaFrame(t *testing.T, delta map[string]any, finish ...string) 
 	return completionJSONFrame(t, map[string]any{"choices": []any{choice}})
 }
 
-// completionWire sends one request through the shared Client and returns the
-// body the fake endpoint received.
 func completionWire(t *testing.T, req Request) map[string]any {
 	var body map[string]any
 	client := completionClient(t, func(w http.ResponseWriter, r *http.Request) {

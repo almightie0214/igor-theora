@@ -31,8 +31,7 @@ type JudgeUsage struct {
 	InputTokens int `json:"input_tokens"`
 }
 
-// JudgeStatusError is a non-2xx judge response. Callers stop judging on 401;
-// 429 and 529 fail only that request. The text holds no key.
+// Callers stop judging only on 401, and the text holds no key.
 type JudgeStatusError struct {
 	Status int
 	text   string
@@ -46,27 +45,23 @@ type noulQuestion struct {
 	Criteria     map[string]string `json:"criteria"`
 }
 
-// JudgeImage is an image sent with a judge request. State or question text
-// refers to it by the key of the images map (§12.9).
+// State or question text refers to it by the key of the images map (§12.9).
 type JudgeImage struct {
 	Format string
 	Data   []byte
 }
 
-// judgeAsset is the request form of one image: a png/jpeg with standard base64 data.
 type judgeAsset struct {
 	Type       string `json:"type"`
 	Format     string `json:"format"`
 	DataBase64 string `json:"data_base64"`
 }
 
-// Nouls sends bounded batches without images, retaining usage for completed requests on error.
 func (j Judge) Nouls(ctx context.Context, state string, qs []JudgeQuestion) (map[string]float64, JudgeUsage, error) {
 	return j.NoulsImages(ctx, state, nil, qs)
 }
 
-// NoulsImages sends bounded batches with images in the top-level assets map,
-// retaining usage for completed requests on error.
+// Retains usage for requests that completed before the error.
 func (j Judge) NoulsImages(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) (map[string]float64, JudgeUsage, error) {
 	answers := make(map[string]float64, len(qs))
 	usage := JudgeUsage{}

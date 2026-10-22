@@ -21,7 +21,6 @@ const oauthClientID = "app_EMoamEEZ73f0CkXaXp7hrann"
 const defaultTokenURL = "https://auth.openai.com/oauth/token"
 const defaultAuthorizeURL = "https://auth.openai.com/oauth/authorize"
 
-// lockPollInterval is how often a waiting owner retries the OS file lock.
 const lockPollInterval = 100 * time.Millisecond
 
 var (
@@ -30,8 +29,7 @@ var (
 	ErrAccountIDMissing = errors.New("account_id_missing")
 )
 
-// Auth holds credentials read from Theora's own authentication file.
-// Once shared with a Client, its exported fields must not be modified directly.
+// Once shared with a Client, exported fields must not be modified directly.
 type Auth struct {
 	Provider     string    `json:"provider"`
 	UserAgent    string    `json:"user_agent,omitempty"`
@@ -45,10 +43,9 @@ type Auth struct {
 	ExpiresAt    time.Time `json:"expires_at"`
 	path         string
 	mu           sync.Mutex
-	exchanges    uint64 // successful token exchanges; Reload leaves this unchanged
+	exchanges    uint64 // Reload leaves this unchanged
 }
 
-// DisplayName selects the first available email, account ID, or account key.
 func (a *Auth) DisplayName(key string) string {
 	if a == nil {
 		return key
@@ -67,7 +64,6 @@ func (a *Auth) DisplayName(key string) string {
 	return key
 }
 
-// IsAPIKey distinguishes API key credentials from OAuth tokens.
 func (a *Auth) IsAPIKey() bool {
 	if a == nil {
 		return false
@@ -123,7 +119,7 @@ func (a *Auth) validate() error {
 	return nil
 }
 
-// AccountIDFromJWT extracts an account claim; it does not verify JWT signatures.
+// Does not verify the JWT signature.
 func EmailFromJWT(token string) (string, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
@@ -142,6 +138,7 @@ func EmailFromJWT(token string) (string, error) {
 	return claims.Email, nil
 }
 
+// Does not verify the JWT signature.
 func AccountIDFromJWT(token string) (string, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
@@ -182,7 +179,6 @@ func (a *Auth) credentials() authValues {
 		secrets: []string{a.AccessToken, a.RefreshToken, a.IDToken, a.APIKey}, exchanges: a.exchanges}
 }
 
-// setHeaders applies the credentials captured for this request.
 func (v authValues) setHeaders(h http.Header) {
 	h.Del("anthropic-workspace-id")
 	h.Del("x-api-key")
@@ -208,10 +204,7 @@ func (a *Auth) secretValues() []string {
 	return []string{a.AccessToken, a.RefreshToken, a.IDToken, a.APIKey}
 }
 
-// LockFile holds path's exclusive OS lock until release runs. Callers share it
-// across processes so a refresh exchange happens once and a dead owner's lock
-// disappears with its process. The file stays on disk so owners never split
-// between two files.
+// A dead owner's OS lock dies with the process. The file stays on disk so owners never split between two files.
 func LockFile(ctx context.Context, path string) (release func() error, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -240,15 +233,14 @@ func LockFile(ctx context.Context, path string) (release func() error, err error
 	}
 }
 
-// Refresh rotates and persists credentials before exposing them to callers.
+// Persists rotated credentials before callers can see them.
 func (a *Auth) Refresh(ctx context.Context, client *Client) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.refresh(ctx, client)
 }
 
-// refreshIfCurrent reports whether this request used an exchange (its own or
-// another request's). Reload alone does not spend the request's refresh chance.
+// Reload alone does not spend the request's refresh chance.
 func (a *Auth) refreshIfCurrent(ctx context.Context, client *Client, sent authValues) (bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -273,8 +265,7 @@ func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
 	if err != nil {
 		return err
 	}
-	// Every process that shares this file waits here, so a rotating refresh
-	// token is exchanged once and a dead owner's lock dies with it.
+	// Every process sharing this file waits here, so a rotating refresh token is exchanged once.
 	release, err := LockFile(ctx, a.path+".lock")
 	if err != nil {
 		return fmt.Errorf("lock authentication refresh: %w", err)
@@ -307,10 +298,7 @@ func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
 	return a.adopt(next)
 }
 
-// adoptFileRefresh accepts the file's credentials when they differ from the
-// access token this request sent, which means an earlier refresh or login
-// already replaced them. Comparing access tokens also covers providers that
-// return no new refresh token, where the refresh token stays the same.
+// Compares access tokens, so a provider that returns no new refresh token still counts as already replaced.
 func (a *Auth) adoptFileRefresh(sent string) (bool, error) {
 	current, err := LoadAuth(a.path)
 	if err != nil {
@@ -353,7 +341,7 @@ func (a *Auth) refreshRequest(endpoint string) (string, string, io.Reader, http.
 	return endpoint, contentType, bytes.NewReader(body), headers, nil
 }
 
-// Reload accepts a changed login file without replacing the shared Auth.
+// Adopts a changed login file into this Auth so shared Clients keep the same pointer.
 func (a *Auth) Reload() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -374,7 +362,7 @@ func (a *Auth) adopt(next *Auth) error {
 	return nil
 }
 
-// CurrentUserAgent reads the value under the same mutex as refresh and Reload.
+// Same mutex as refresh and Reload.
 func (a *Auth) CurrentUserAgent() string {
 	a.mu.Lock()
 	defer a.mu.Unlock()

@@ -14,7 +14,6 @@ import (
 	"time"
 )
 
-// HivePortalBase is the portal API host whose session cookie carries the balance.
 const HivePortalBase = "https://portal-customer-api.thehive.ai"
 
 const (
@@ -24,7 +23,7 @@ const (
 
 var ErrPortalLogin = errors.New("hive portal login required")
 
-// PortalCookie is one portal API host cookie; a zero Expires is a session cookie.
+// A zero Expires is a session cookie.
 type PortalCookie struct {
 	Name    string    `json:"name"`
 	Value   string    `json:"value"`
@@ -32,14 +31,12 @@ type PortalCookie struct {
 	Expires time.Time `json:"expires"`
 }
 
-// HivePortal holds the cookies for the portal API host and the organization
-// whose balance is read. Both methods update Cookies in place.
+// FindOrg and Balance update Cookies in place.
 type HivePortal struct {
 	Org     string         `json:"org_id"`
 	Cookies []PortalCookie `json:"cookies"`
 }
 
-// FindOrg puts the default organization id, or the only organization id, in Org.
 func (p *HivePortal) FindOrg(ctx context.Context, client *http.Client, base string, now time.Time) error {
 	data, err := p.get(ctx, client, base, "/api/organization", now)
 	if err != nil {
@@ -78,7 +75,7 @@ func (p *HivePortal) FindOrg(ctx context.Context, client *http.Client, base stri
 	return nil
 }
 
-// Balance reads the organization balance as the same Credits label Coral shows.
+// Credits uses the same label Coral shows.
 func (p *HivePortal) Balance(ctx context.Context, client *http.Client, base string, now time.Time) (Quota, error) {
 	data, err := p.get(ctx, client, base, "/api/organization/"+url.PathEscape(p.Org)+"/balance", now)
 	if err != nil {
@@ -143,8 +140,7 @@ func (p *HivePortal) get(ctx context.Context, client *http.Client, base, path st
 	return data, nil
 }
 
-// portalClient forbids redirects without changing the caller's client, so a
-// 3xx stays this lookup's response instead of turning into the target's reply.
+// Forbids redirects without changing the caller's client, so a 3xx stays this lookup's response.
 func portalClient(client *http.Client) *http.Client {
 	if client == nil {
 		client = http.DefaultClient
@@ -156,8 +152,7 @@ func portalClient(client *http.Client) *http.Client {
 	}
 }
 
-// portalSecrets keeps every cookie value the request and response carried, so a
-// replaced or dropped cookie stays hidden in an error body.
+// Keeps every cookie the request and response carried, so a replaced or dropped cookie stays hidden in an error body.
 func portalSecrets(sent []string, received []*http.Cookie, current []string) []string {
 	values := append([]string{}, sent...)
 	for _, c := range received {
@@ -169,7 +164,6 @@ func portalSecrets(sent []string, received []*http.Cookie, current []string) []s
 	return values
 }
 
-// cookieHeader sends the live cookies whose path is a prefix of the request path.
 func (p *HivePortal) cookieHeader(path string, now time.Time) string {
 	var parts []string
 	for _, c := range p.Cookies {
@@ -198,8 +192,7 @@ func (p *HivePortal) cookieValues() []string {
 	return values
 }
 
-// adoptCookies replaces cookies by name, ignores the Domain attribute, and
-// extends or drops them from Max-Age and Expires exactly as the portal states.
+// Ignores the Domain attribute.
 func (p *HivePortal) adoptCookies(received []*http.Cookie, now time.Time) {
 	for _, c := range received {
 		if c.Name == "" {
