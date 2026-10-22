@@ -81,36 +81,36 @@ type Spec struct {
 	MaestroOnce                                       bool
 	Instructions, RoleContracts, Packet, RoundMessage string
 	HarnessContract                                   string
-	ProjectContracts                   string
-	TheoraRules                        bool
-	Lessons                            string
-	Skills                             []Skill
-	Images                             []codex.Image
-	RoundImages                        []codex.Image
-	Fallback                           []codex.Target
-	PriorTarget                        codex.TargetAccount
-	Prior                              *Conversation
-	PriorFindings                      int
-	ContextTokens                      int
-	Continued                          bool
-	ProviderName, Model, Effort, RunID string
-	CacheKey                           string
-	ServiceTier                        string
-	Limits                             Limits
-	RunAllow                           [][]string
-	Allowed                            []string
-	AllowedPath                        func(rel string) bool
-	Clock                              Clock
-	Provider                           Provider
-	Sink                               Sink
-	OutputDir                          string
-	TempDir                            string
-	Logger                             *slog.Logger
-	ReadOutput                         func(callID string) (string, error)
-	CheckSubmit                        func() error
-	CheckAdjacent                      func(Submit) (string, error)
-	Delegate                           func(context.Context, []Lane) (string, error)
-	Join                               func(context.Context) (string, error)
+	ProjectContracts                                  string
+	TheoraRules                                       bool
+	Lessons                                           string
+	Skills                                            []Skill
+	Images                                            []codex.Image
+	RoundImages                                       []codex.Image
+	Fallback                                          []codex.Target
+	PriorTarget                                       codex.TargetAccount
+	Prior                                             *Conversation
+	PriorFindings                                     int
+	ContextTokens                                     int
+	Continued                                         bool
+	ProviderName, Model, Effort, RunID                string
+	CacheKey                                          string
+	ServiceTier                                       string
+	Limits                                            Limits
+	RunAllow                                          [][]string
+	Allowed                                           []string
+	AllowedPath                                       func(rel string) bool
+	Clock                                             Clock
+	Provider                                          Provider
+	Sink                                              Sink
+	OutputDir                                         string
+	TempDir                                           string
+	Logger                                            *slog.Logger
+	ReadOutput                                        func(callID string) (string, error)
+	CheckSubmit                                       func() error
+	CheckAdjacent                                     func(Submit) (string, error)
+	Delegate                                          func(context.Context, []Lane) (string, error)
+	Join                                              func(context.Context) (string, error)
 	// Lanes must finish before their temporary files are removed.
 	Close       func()
 	Locked      func(rel string) bool

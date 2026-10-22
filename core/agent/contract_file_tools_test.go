@@ -438,7 +438,6 @@ func checkEditContext(t *testing.T) {
 			rows := strings.Split(strings.TrimSuffix(want, "\n"), "\n")
 			total, first := len(rows), tc.first
 			if tc.longLine != "" {
-				// A 400,000-byte line needs seven chunks under the 64 KiB cap.
 				total += 6
 				first += 6
 			}

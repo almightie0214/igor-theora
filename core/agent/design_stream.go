@@ -162,7 +162,7 @@ func (item *designStreamItem) preview(event codex.StreamEvent) (string, bool, bo
 		return p.text, !p.bad, p.capped
 	}
 	text := item.raw
-	// Do not publish a split UTF-8 rune; retain its bytes until the next fragment.
+	// Provider fragments may split a UTF-8 rune.
 	for len(text) > 0 && !utf8.ValidString(text) && len(item.raw)-len(text) < utf8.UTFMax {
 		text = text[:len(text)-1]
 	}

@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-// Question-card output is disabled until clients can display and answer it.
+// Clients must be able to display and answer question cards before receiving them.
 type DesignChoice struct {
 	Questions []DesignQuestion `json:"questions"`
 }
