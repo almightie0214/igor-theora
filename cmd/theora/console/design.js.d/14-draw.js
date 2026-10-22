@@ -24,7 +24,7 @@
   if(accepted?.chat===id&&detail?.turns.some(t=>t.id===accepted.turn))accepted=null;
   if(!sameChat) {
    chatDialog?.close();selectedDraft='';choiceState=null;stopTarget=null;folds.clear();
-   accepted=null;sending=false;
+   accepted=null;sending=false;stopping=false;
    chatID=id;chatSource=source;files=[];fileError='';progress.clear();
    setRoomModel(data?.chat.model||settings?.roles.reviewer?.[0]);
   }

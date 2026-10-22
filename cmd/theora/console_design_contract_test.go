@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -378,16 +379,17 @@ func caseConsoleDesignAllProjects(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Name: "Beta"}})
 	ctx, at := contractContext(t), time.Now()
-	for _, s := range []*store.Store{sa, sb} {
-		_, err := s.AcceptDesignTurn(ctx, 0, store.DesignTurnInput{Text: "same id"}, at)
+	for i, s := range []*store.Store{sa, sb} {
+		file := store.DesignAttachment{Name: "note.txt", Mime: "text/plain", Data: []byte(fmt.Sprintf("source %d", i))}
+		_, err := s.AcceptDesignTurn(ctx, 0, store.DesignTurnInput{Text: "same id", Attachments: []store.DesignAttachment{file}}, at)
 		designOK(t, err)
 	}
 	h := designFresh(a, sa)
 	out := consoleGetRequest(h, "/api/design")
 	designStatus(t, out, 200, "")
 	var list struct {
-		Chats []consoleRow `json:"chats"`
-		Partial bool `json:"partial"`
+		Chats   []consoleRow `json:"chats"`
+		Partial bool         `json:"partial"`
 	}
 	designOK(t, json.Unmarshal(out.Body.Bytes(), &list))
 	sources := consoleProjectSources(a).Sources
@@ -400,11 +402,87 @@ func caseConsoleDesignAllProjects(t *testing.T) {
 		}
 	}
 	id := sources[1].ID
+	writeTestFile(t, projectConfigPath(a), `{"roles":{"reviewer":[{"provider":"codex","model":"home-model","effort":"high"}]},"models":{"shown":["codex:home-model"],"capabilities":{"codex:home-model":{"context_tokens":123456}}}}`)
 	out = consoleGetRequest(h, "/api/design/1?project="+id)
 	designStatus(t, out, 200, `"project_name":"Beta"`)
-	for _, query := range []string{"project=unknown", "project="+id+"&project="+id, "project="+id+"&extra=1"} {
+	designStatus(t, out, 200, `"model":"home-model"`)
+	out = consoleGetRequest(h, "/api/design/attachment/1?project="+id)
+	if out.Code != 200 || out.Body.String() != "source 1" {
+		t.Fatal("foreign attachment", out.Code, out.Body)
+	}
+	for _, query := range []string{"project=unknown", "project=" + id + "&project=" + id, "project=" + id + "&extra=1"} {
 		designStatus(t, consoleGetRequest(h, "/api/design/1?"+query), 400, "")
 	}
+	t.Run("source stream", func(t *testing.T) { checkDesignSourceStream(t, a, b, sa, sb, id) })
+}
+
+func checkDesignSourceStream(t *testing.T, a, b string, sa, sb *store.Store, source string) {
+	ctx, at := contractContext(t), time.Now()
+	for _, s := range []*store.Store{sa, sb} {
+		run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
+		designOK(t, err)
+		_, err = s.ClaimDesignQueue(ctx, 1, 1, 0, run, at)
+		designOK(t, err)
+	}
+	signals := newConsoleSignals()
+	h := uiHandlerSignals(sa, a, "127.0.0.1:1234", "", signals)
+	server := httptest.NewServer(h)
+	defer server.Close()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", server.URL+"/api/design/stream/1?turn=1&run=1&project="+source, nil)
+	designOK(t, err)
+	req.Host = "localhost:1234"
+	response, err := server.Client().Do(req)
+	designOK(t, err)
+	defer response.Body.Close()
+	if response.StatusCode != 200 {
+		t.Fatal(response.Status)
+	}
+	scanner := bufio.NewScanner(response.Body)
+	if event := designNextEvent(t, scanner); event.event != "snapshot" {
+		t.Fatal(event)
+	}
+	for i, s := range []*store.Store{sa, sb} {
+		text := []string{"Alpha only", "Beta only"}[i]
+		data, err := json.Marshal(map[string]any{"design_stream": store.DesignStreamEvent{Request: 1, Attempt: 1, Kind: "reply", Op: "append", Text: text}})
+		designOK(t, err)
+		designOK(t, s.AppendEvent(ctx, 1, "note", string(data), at))
+	}
+	signals.change(b, []string{"events"})
+	event := designNextEvent(t, scanner)
+	if event.event != "update" || !strings.Contains(event.raw, "Beta only") || strings.Contains(event.raw, "Alpha only") {
+		t.Fatal(event)
+	}
+	designOK(t, sb.AnswerDesignTurn(ctx, 1, 1, "Beta answer", store.DesignTurnMeta{}, at))
+	designOK(t, sb.FinishRun(ctx, 1, "succeeded", "", `{}`, store.Usage{}, at))
+	signals.change(b, []string{"design_turns", "runs"})
+	event = designNextEvent(t, scanner)
+	if event.event != "terminal" || !strings.Contains(event.raw, "Beta answer") {
+		t.Fatal(event)
+	}
+	_, turns, err := sa.DesignChat(ctx, 1)
+	designOK(t, err)
+	if turns[0].Complete() {
+		t.Fatal("foreign stream changed the startup chat", turns)
+	}
+}
+
+func designNextEvent(t *testing.T, scanner *bufio.Scanner) screenWire {
+	event := screenWire{}
+	for scanner.Scan() {
+		line := scanner.Text()
+		switch {
+		case strings.HasPrefix(line, "event: "):
+			event.event = strings.TrimPrefix(line, "event: ")
+		case strings.HasPrefix(line, "data: "):
+			event.raw = strings.TrimPrefix(line, "data: ")
+		case line == "" && event.event != "":
+			return event
+		}
+	}
+	t.Fatalf("design stream ended: %v", scanner.Err())
+	return event
 }
 
 func checkDesignStartPathScope(t *testing.T) {

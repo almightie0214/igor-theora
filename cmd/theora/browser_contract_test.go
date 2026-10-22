@@ -40,7 +40,7 @@ func runConsoleScenarios(t *testing.T, dir, prefix string) {
 }
 
 func navigationBrowser(t *testing.T) {
-	runConsoleScenarios(t, consoleScenarioDir(t, "console_route_", "console_dom_fixture.mjs"), "console_route_")
+	runConsoleScenarios(t, consoleScenarioDir(t, "console_route_", "console_dom_fixture.mjs", "rows_dom.mjs"), "console_route_")
 	runConsoleBrowser(t, consoleModuleDir(t, "console_panel_head_test.mjs", "console_dom_fixture.mjs"), "console_panel_head_test.mjs")
 	runConsoleBrowser(t, consoleModuleDir(t, "console_toolbar_test.mjs", "console_dom_fixture.mjs"), "console_toolbar_test.mjs")
 }

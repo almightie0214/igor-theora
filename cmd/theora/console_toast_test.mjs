@@ -170,7 +170,7 @@ for(const [kind,title,want] of [
  ['decision','🧭 Maestro 결정','조율자 결정'],['maestro','Maestro','조율자'],['decision','사용자 제목','사용자 제목'],
  ['run_request','🔧 명령 승인 T-4 | ❓ 사용자 제목','명령 승인 T-4 | ❓ 사용자 제목'],['engine_stopped','🛑 엔진이 멈췄다','엔진이 멈췄다'],
  ['needs_input','❓ 사용자 제목','❓ 사용자 제목'],['blocked','🔧 사용자 제목','🔧 사용자 제목'],['retro','📐 사용자 제안','📐 사용자 제안']]){
- run('paintInbox({inbox:'+JSON.stringify([{kind,title,text:'내용',key:'k'}])+',tasks:[]})');
+ run('screenRows({project:currentProject(),inbox:'+JSON.stringify([{kind,title,text:'내용',key:'k'}])+'})');
  assert.equal($('inbox').querySelector('.inbox-title').textContent,want);
  if(kind==='retro')assert.equal($('inbox').querySelector('.inbox-kind').textContent,'자가개선');
 }
@@ -219,7 +219,7 @@ console.log(`Environment: ${process.version} ${process.platform}/${process.arch}
 await move('/tasks');
 {
  const card={kind:'retro',key:'retro',id:'retro-card',seq:21,text:'core/engine 12070줄 — 중복과 리뷰 지적이 겹침',source:'IyBjYXJk'};
- data.snapshot.inbox=[card];run('state.snapshot.inbox=toastData.snapshot.inbox;paintInbox(state.snapshot)');
+ data.snapshot.inbox=[card];run('screenRows({project:currentProject(),inbox:toastData.snapshot.inbox})');
  const b=$('inbox').querySelector('[data-action="design-chat"]');assert.ok(b);assert.equal(b.querySelector('a'),null);assert.equal(b.querySelector('button'),null);
  let payload;faults.set('/design/send',(_path,options)=>{payload=JSON.parse(options.body);return response({chat:17});});
  $('bell').click();assert.equal($('bell').getAttribute('aria-expanded'),'true');b.click();await flush();
@@ -232,7 +232,7 @@ console.log('PASS retro card payload, inbox closes and design route; vanished ca
 
 {
  const card={kind:'design_ready',id:'17/ready-goal',chat:17,goal:'ready-goal',revision:4,title:'검토한 설계',text:'대화 검토한 설계에서 등록 준비가 된 설계가 있습니다.',key:'design-ready:17/ready-goal:r4'};
- data.snapshot.inbox=[card];run('state.snapshot.inbox=toastData.snapshot.inbox;paintInbox(state.snapshot)');
+ data.snapshot.inbox=[card];run('screenRows({project:currentProject(),inbox:toastData.snapshot.inbox})');
  const open=$('inbox').querySelector('[data-action="design-open"]'),register=$('inbox').querySelector('[data-action="design-register"]');
  assert.ok(open);assert.ok(register);assert.equal(open.querySelector('button'),null);assert.equal(register.parent,open.parent);
  assert.equal(open.querySelector('.inbox-kind').textContent,'설계 등록');assert.match(open.textContent,/대화 검토한 설계에서 등록 준비/);
@@ -245,7 +245,7 @@ console.log('PASS retro card payload, inbox closes and design route; vanished ca
  assert.deepEqual(payload,{chat:17,goal:'ready-goal',revision:4});assert.deepEqual(messages(),['Goal ready-goal를 등록했습니다. issue 동기화 실패']);
  assert.equal(run('route'),'/tasks');assert.equal($('inbox').hidden,false);
  run('screenRows({project:currentProject(),inbox:[]})');await flush();assert.equal($('inbox').querySelector('[data-action="design-register"]'),null);
- run('state.snapshot.inbox=toastData.snapshot.inbox;paintInbox(state.snapshot)');
+ run('screenRows({project:currentProject(),inbox:toastData.snapshot.inbox})');
  const posts=calls.filter(([,method])=>method==='POST').length;
  $('inbox').querySelector('[data-action="design-open"]').click();await flush();
  assert.equal(run('route'),'/design/17');assert.equal($('inbox').hidden,true);assert.equal($('bell').getAttribute('aria-expanded'),'false');

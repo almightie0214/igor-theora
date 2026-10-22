@@ -43,12 +43,12 @@ import {boot,run,flush,move,dispatch,$,document,counts,requests,rows,goals,row,e
  document.hidden=true;dispatch('visibilitychange',{});assert.equal(stream.closed,true);
  document.hidden=false;dispatch('visibilitychange',{});await flush();
  const visible=run('projectStreams.get("B")');assert.notEqual(visible,stream);
- await move('/tasks?project=A&view=status');await flush();assert.equal(visible.closed,true);
+ await move('/tasks?project=A&view=status');await flush();assert.notEqual(visible.closed,true,'all-project inbox lost its foreign subscription');
  await move('/task/g/t?source=B&from=tasks&project=A&view=status');await flush();
  const detail=run('projectStreams.get("B")');assert.ok(detail,'foreign detail under an own-project filter lost its stream');
- $('close-detail').onclick();assert.equal(detail.closed,true,'closed detail retained its engine connection');
+ $('close-detail').onclick();assert.notEqual(detail.closed,true,'closing detail disconnected the project inbox');
  for(const key of Object.keys(foreign))delete foreign[key];Object.assign(foreign,prior);setExecutionControls({});
- console.log('PASS foreign execution SSE: completion from engine event; only visible sources/detail subscribed; hidden, source navigation and detail close release connections');
+ console.log('PASS foreign execution SSE: completion from engine event; all inbox sources stay subscribed across board filters and detail close; hidden document releases connections');
  rows[0].execution={selected:false,active:false,stopping:false,state:'unselected',generation:2};
  executionControls.A={contract:1,available:true,generation:2,auto_start:false};
  await move('/tasks?project=A&view=status');await flush();

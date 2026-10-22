@@ -148,7 +148,7 @@ func consoleDesignRead(w http.ResponseWriter, r *http.Request, s *store.Store, p
 		consoleDesignAttachment(w, request, s)
 		return
 	}
-	value, err, code := consoleDesignAPI(request, s, source.Path)
+	value, err, code := consoleDesignAPI(request, s, source.Path, project)
 	if err == nil {
 		chat := value.(consoleRow)["chat"].(consoleRow)
 		chat["project"], chat["project_name"] = source.ID, source.Name
@@ -191,7 +191,7 @@ func consoleSourceChats(ctx context.Context, s *store.Store, sources consoleProj
 	return s.DesignChats(ctx)
 }
 
-func consoleDesignAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
+func consoleDesignAPI(r *http.Request, s *store.Store, project, home string) (any, error, int) {
 	value, err, code := consoleDesignDetail(r, s)
 	if err == nil {
 		detail := value.(consoleRow)
@@ -200,7 +200,7 @@ func consoleDesignAPI(r *http.Request, s *store.Store, project string) (any, err
 				return nil, err, 500
 			}
 		}
-		designDetailModel(detail, project)
+		designDetailModel(detail, home)
 	}
 	return value, err, code
 }

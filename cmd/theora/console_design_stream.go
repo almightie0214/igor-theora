@@ -121,7 +121,6 @@ func consoleDesignStream(w http.ResponseWriter, r *http.Request, s *store.Store)
 }
 
 func designStreamTerminal(w http.ResponseWriter, r *http.Request, s *store.Store, a designStreamAddress, cursor int64) {
-	// DesignDeliveries initializes old sources; a stream must not take that writer path, even for a terminal snapshot.
 	chat, turns, err := s.DesignChat(r.Context(), a.chat)
 	if err != nil {
 		return

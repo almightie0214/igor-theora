@@ -182,7 +182,7 @@ console.log('PASS assistant DOM: actual design/controller/views, enabled nav, st
 assert.equal(run('assistantSettingsReads'),1,'assistant refresh re-read settings');
 console.log('PASS assistant uses one saved settings read and zero live model-list reads');
 
-await move('/design');
+await move('/design?project=A');
 assert.equal($('design-model').value,'codex:first','new room did not start at reviewer first');
 $('design-model').click();$('design-model-list').querySelector('[data-value="codex:second"]').click();
 const savesBeforeNew=calls.filter(c=>c.path==='/design/model').length;

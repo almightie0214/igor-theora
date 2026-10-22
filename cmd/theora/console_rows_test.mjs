@@ -210,7 +210,7 @@ assert.equal(control('design-reasoning').disabled,true);assert.equal(control('de
 console.log('PASS design slider variables: five/index 1, four/index 3, zero and one level; one level enabled, zero disabled');
 console.log('PASS design capabilities: five Claude levels, Codex-only confirmed Fast, unknown/empty current value, outside saved effort preserved then slider changes it; /design/model bodies retain nonempty effort');
 const designLine=(seq,text,open=true)=>({run:700,header:`run 700 theora-designer/designer/a1/design-r1 [${open?'running':'succeeded'}]`,open,events:text?[{seq,at:'2026-10-17T00:00:00Z',kind:'note',label:'note',text}]:[]});
-const designFrame=runs=>({project:'A',goal:'theora-designer',task:'designer',runs,after:999});
+const designFrame=runs=>({goal:'theora-designer',task:'designer',runs,after:999});
 let dn=designReads.length;n=requests.length;
 await frame('log',designFrame([designLine(1,'design push one')]));await flush();
 assert.match(designRoot.querySelector('.design-progress-log').textContent,/design push one/);
@@ -285,7 +285,7 @@ await pushWork([commentary(20,'truncated')]);assert.equal(paragraph.textContent,
 console.log('PASS commentary work log: tool/paragraph/tool seq order, incremental append and dedup, literal HTML, reset, begin replacement, end and truncation');
 const followTurn=(id,run)=>({id,text:'follow '+id,delivery:'running',run_id:run,created_at:'2026-10-17T00:00:00Z'});
 const followRuns=(run,seqs)=>[{run,header:`run ${run} theora-designer/designer/a1/design-r1 [running]`,open:true,events:seqs.map(([seq,text])=>workEvent(seq,{kind:'tool_call',call:'c'+seq,label:'read_file',text}))}];
-const followPush=async(run,seqs)=>{await frame('log',{project:'A',goal:'theora-designer',task:'designer',runs:followRuns(run,seqs),after:999});await flush();};
+const followPush=async(run,seqs)=>{await frame('log',{goal:'theora-designer',task:'designer',runs:followRuns(run,seqs),after:999});await flush();};
 const followBox=id=>designRoot.querySelector(`[data-message="${id}:answer"]`).querySelector('.design-progress-log');
 const followHead=id=>designRoot.querySelector(`[data-message="${id}:answer"]`).querySelector('.design-progress-head');
 detail.turns=[detail.turns[0],followTurn(76,716)];fetchedRuns=followRuns(716,[[101,'one'],[102,'two'],[103,'three']]);

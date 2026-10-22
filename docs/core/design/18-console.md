@@ -41,7 +41,7 @@
 
 | SSE 이벤트 | 데이터와 소비 방식 |
 |---|---|
-| `base` | `{sources:[{project,snapshot,after}]}`. 새 연결마다 출처별 현재 화면과 이벤트 cursor를 읽는다. 현재 출처에는 engine·control·inbox·judge와 등록 표 순서의 providers({id,name,login,key})도, 외부 출처에는 그 출처의 행·개수·execution이 온다. |
+| `base` | `{sources:[{project,snapshot,after}]}`. 새 연결마다 출처별 현재 화면과 이벤트 cursor를 읽는다. 모든 출처에 그 출처의 행·개수·execution·inbox가 오고 inbox 행은 project·project_name을 갖는다. 현재 출처에는 engine·control·judge와 등록 표 순서의 providers({id,name,login,key})도 온다. |
 | `rows` | `project`와 바뀐 머리 필드·행, `removed`의 삭제 행 키. tasks·goals·graph_tasks·goal_tasks는 키별 병합하고 나머지 필드는 교체한다. 내용이 같은 값은 보내지 않는다. |
 | `log` | `{project,goal,task,runs,after}`. 바뀐 run 머리와 cursor 뒤의 요약 이벤트를 보낸다. 선택한 Task나 해당 설계 대화의 로그에만 적용한다. |
 | `tables` | `{project,tables}`. 상세·완료·사용량·비교·설정 등 현재 보이는 패널의 관련 표만 다시 읽게 한다. 보드 snapshot을 재요청하는 신호가 아니다. |
@@ -49,7 +49,7 @@
 
 서버는 출처마다 읽기와 이전 행·cursor를 공유하고 연결마다 순서 있는 송신 큐를 둔다. 읽는 중 추가 변경은 표 이름의 합집합으로 모아 한 번 더 읽는다. 느린 브라우저 쓰기가 다른 출처 읽기나 브라우저를 막지 않는다. cursor를 행 조회보다 먼저 읽어 동시 쓰기의 이벤트를 건너뛰지 않는다. 읽기가 실패하면 연결을 닫아 EventSource가 새 base로 재접속하게 한다.
 
-브라우저는 현재 출처 `/events`와 보이는 외부 출처만 모은 `/events?project=<id,...>`를 구독한다. 보드·프로젝트·완료의 조회 범위와 열린 상세에 따라 외부 구독을 바꾼다. 숨긴 탭도 현재 출처 연결은 유지하고 rows를 snapshot에 합치되 그리기·패널 읽기·log 처리는 쉰다. 외부 출처 구독은 숨기면 닫고 복귀하면 다시 연다. 복귀할 때 현재 snapshot으로 한 번 다시 그리고 보이는 패널을 base 읽기로 한 번 읽어 건너뛴 tables 무효화와 로그 cursor 뒤의 변경을 채운다. 보드용 `/api/snapshot`·`/api/project-board` 주기 GET, SSE 단절 중 60초 fallback, 실행 종료 1초 polling, 설계 로그 2초 polling은 하지 않는다. 최초 상세 읽기·원본 조회·패널 무효화에 따른 GET은 별개다.
+브라우저는 현재 출처 `/events`와 읽을 수 있는 모든 외부 출처를 모은 `/events?project=<id,...>`를 구독한다. 받은편지함은 화면·보드 필터와 무관하게 모든 프로젝트의 현재 항목을 보여야 하므로 외부 구독도 보드 필터나 상세 닫기로 줄이지 않는다. 등록 목록이 바뀌면 구독 집합을 맞춘다. 숨긴 탭도 현재 출처 연결은 유지하고 rows를 snapshot에 합치되 그리기·패널 읽기·log 처리는 쉰다. 외부 출처 구독은 숨기면 닫고 복귀하면 다시 연다. 복귀할 때 현재 snapshot으로 한 번 다시 그리고 보이는 패널을 base 읽기로 한 번 읽어 건너뛴 tables 무효화와 로그 cursor 뒤의 변경을 채운다. 보드용 `/api/snapshot`·`/api/project-board` 주기 GET, SSE 단절 중 60초 fallback, 실행 종료 1초 polling, 설계 로그 2초 polling은 하지 않는다. 최초 상세 읽기·원본 조회·패널 무효화에 따른 GET은 별개다.
 
 갱신은 주소·요청 serial로 늦은 응답을 버린다. 패널 요청도 주소와 출처별로 합치며 읽는 중 온 표 변경을 잃지 않는다. UI 프로세스는 embed된 console 나무에서 SHA-256 hex hash 두 개를 한 번 계산한다. `ui_style`은 `console/console.css.d/` 아래 파일 경로와, 그 디렉터리를 이름순으로 이어 붙여 `/static/console.css`로 보내는 내용의 hash다. `ui_page`는 그 디렉터리 밖 `console/` 파일의 경로와 내용을 경로 순서로 이은 값의 hash다. 스타일 조각만 바뀌면 `ui_style`만, 그 밖 조각만 바뀌면 `ui_page`만 바뀐다. 브라우저는 처음 본 hash를 기억하고 `ui_revision`은 메뉴 툴팁에만 쓴다. page hash가 바뀌면 숨긴 탭에서도 즉시 한 번 다시 연다. page는 같고 style만 바뀌면 `/static/console.css?v=<ui_style>` link를 기존 link 뒤에 넣고 load 뒤 옛 link를 지워 스타일 없는 틈 없이 교체한다. 같은 파일의 바이너리 변경·UI 재시작은 페이지를 다시 열지 않는다. 숨긴 채 시작한 페이지도 첫 base는 그려 두어 복귀 순간 skeleton을 피한다. `ui` 안내는 새 base를 받으면 닫는다.
 
@@ -193,6 +193,8 @@ Goal·제목·시도·완료 머리는 정렬 가능하고 §18.4의 세 상태�
 사용량은 `layers` Goal별·`users` 역할별·`cpu` 모델별 세그먼트이며 계정별 정보는 설정의 Provider 계정 표에서 본다. Goal·역할은 run 집계, 모델별은 `store.ModelUsage`로 `model_usage`의 응답별 누적을 읽는다. `usage` 정의는 보기마다 첫 열(Goal·역할·모델), uncached 입력·전체 입력(캐시 포함)·캐시 적중(`(input − uncached) / input`, 소수 한 자리 %, 입력이 0이면 —)·출력, run 수 또는 응답 수, run 집계의 실패, Goal별의 선택적 Jev 추정 비용 열을 그린다. 머리 합계 줄도 전체 입력 뒤에 같은 규칙의 캐시 적중을 보인다. 역할별에는 brief를 포함한다. Jev는 별도 `jev-usage` 정의의 `기간 / 요청 / 입력 / 출력 / 비용 (추정)` 표로 오늘·이번 달·전체의 사용량과 월 상한·상태를 보인다. 잔액 조회 API가 있는 것처럼 보이지 않고 외부 콘솔 링크를 제공한다.
 
 네 표는 §18.4의 공통 틀로 colgroup·모든 머리의 세 상태 정렬·이웃 경계 손잡이를 제공한다. 기본은 응답 순서이고 Jev는 오늘→이번 달→전체다. 정렬한 패널에 Goal이 추가되어 다시 그려져도 정렬과 `aria-sort`가 남으며 세 번째 누름은 새 응답 순서로 돌아간다. 진행은 완료 비율, 사용량·개수·추정 비용은 서식 없는 `data-sort-value`로 비교하여 천 단위 구분과 진행 막대가 숫자 순서를 바꾸지 않는다. 프로젝트·패널 Goal·Jev의 고정 열 폭은 각각 `theora.table.projects`·`theora.table.project-goals`·`theora.table.jev-usage`에 저장한다. 사용량은 첫 열·실패·Jev 등 열 구성별로 폭을 페이지 메모리에만 두어 보기 전환으로 다른 구성의 폭을 덮지 않는다. 남는 폭은 프로젝트의 경로, 패널의 Goal, 사용량의 첫 열, Jev의 기간이 받는다. CSS의 열별 고정 폭 대신 colgroup이 폭을 소유하고, 열 최소 폭의 합보다 좁을 때에만 표 영역 안에서 가로 스크롤한다. 칸 내용·링크·버튼의 대상은 정렬과 관계없이 유지하며 열 필터는 두지 않는다.
+
+설계 대화 목록과 받은편지함도 모든 프로젝트를 모아 출처 이름과 함께 보여 준다. 새 대화의 프로젝트 선택 기본값은 보드 필터이고, `전체`에서는 사람이 선택해야 전송할 수 있다. 대화의 출처(`source`)와 보드 필터(`project`)를 URL에서 구별하여 대화를 옮겨도 다음 새 대화의 기본 범위를 잃지 않는다. 받은편지함 동작·감추기는 해당 항목의 출처로 간다(§19·§20).
 
 #### 비교
 
