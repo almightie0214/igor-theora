@@ -10,7 +10,6 @@ import (
 	"strings"
 )
 
-// MCPServer is a credential-file entry, separate from theora.json.
 type MCPServer struct {
 	Command []string          `json:"command,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
@@ -38,7 +37,7 @@ func ValidateMCPServer(name string, s MCPServer) error {
 	return nil
 }
 
-// LoadMCP isolates malformed entries without including credential values in errors.
+// Decode errors may contain credentials, so report fixed messages instead.
 func LoadMCP(path string) (map[string]MCPServer, map[string]string, error) {
 	servers, errs := map[string]MCPServer{}, map[string]string{}
 	data, err := os.ReadFile(path)

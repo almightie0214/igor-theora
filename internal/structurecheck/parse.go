@@ -9,8 +9,6 @@ import (
 	"strings"
 )
 
-// FailureKind describes a source-policy failure found while analysis can
-// continue for other files.
 type FailureKind string
 
 const (
@@ -19,14 +17,12 @@ const (
 	FailureException FailureKind = "exception"
 )
 
-// Position is a stable, root-relative source location.
 type Position struct {
 	Line   int
 	Column int
 }
 
-// SourceFailure is a typed source-policy failure. Message is diagnostic text;
-// consumers should make decisions from Kind, Path, and Position.
+// Diagnostic messages are not stable decision keys.
 type SourceFailure struct {
 	Kind     FailureKind
 	Path     string
@@ -34,8 +30,6 @@ type SourceFailure struct {
 	Message  string
 }
 
-// ParsedSource keeps either a parsed file or a typed failure for one source.
-// Results retain discovery order so later analysis stages remain deterministic.
 type ParsedSource struct {
 	Source             Source
 	FileSet            *token.FileSet
@@ -44,8 +38,6 @@ type ParsedSource struct {
 	AutomaticException *ExceptionRecord
 }
 
-// ParseSources parses every discovered source and preserves failures without
-// stopping analysis of subsequent files.
 func ParseSources(sources []Source) []ParsedSource {
 	results := make([]ParsedSource, 0, len(sources))
 	for _, source := range sources {

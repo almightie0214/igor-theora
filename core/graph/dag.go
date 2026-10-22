@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// Validate checks task identity uniqueness, edge endpoints and acyclicity.
 func Validate(tasks []Task, edges []Edge) error {
 	nodes := make(map[taskKey]bool, len(tasks))
 	for i, task := range tasks {

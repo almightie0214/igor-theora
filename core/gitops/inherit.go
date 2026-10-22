@@ -10,8 +10,6 @@ import (
 	"strings"
 )
 
-// Carry commits every non-ignored change with the fixed carry message.
-// An already clean worktree returns ErrNothingToCommit and the current HEAD.
 func (r *Repo) Carry(ctx context.Context, worktree, goal, task string, attempt int) (string, error) {
 	if strings.ContainsAny(goal, "\r\n") || strings.ContainsAny(task, "\r\n") || goal == "" || task == "" || attempt < 1 {
 		return "", errors.New("carry needs a goal, task and positive attempt")
@@ -37,7 +35,6 @@ func (r *Repo) Carry(ctx context.Context, worktree, goal, task string, attempt i
 	return r.WorktreeHead(ctx, path)
 }
 
-// WorktreeHead reads HEAD without requiring the ownership file to already match.
 func (r *Repo) WorktreeHead(ctx context.Context, worktree string) (string, error) {
 	path, err := r.treePath(worktree)
 	if err != nil {
@@ -54,7 +51,6 @@ func (r *Repo) WorktreeHead(ctx context.Context, worktree string) (string, error
 	return id, nil
 }
 
-// Dirty reports uncommitted non-ignored changes. Ownership may be mid-move.
 func (r *Repo) Dirty(ctx context.Context, worktree string) (bool, error) {
 	path, err := r.treePath(worktree)
 	if err != nil {
@@ -67,7 +63,6 @@ func (r *Repo) Dirty(ctx context.Context, worktree string) (bool, error) {
 	return len(out) > 0, nil
 }
 
-// BranchExists reports a local branch ref. A missing ref is false, not an error.
 func (r *Repo) BranchExists(ctx context.Context, branch string) (bool, error) {
 	if branch == "" || strings.ContainsAny(branch, " \t\r\n") {
 		return false, errors.New("branch name is empty")
@@ -83,7 +78,6 @@ func (r *Repo) BranchExists(ctx context.Context, branch string) (bool, error) {
 	return false, err
 }
 
-// RenameBranch renames a task branch without force.
 func (r *Repo) RenameBranch(ctx context.Context, from, to string) error {
 	if !strings.HasPrefix(from, "theora/") || !strings.HasPrefix(to, "theora/") || from == to {
 		return errors.New("refusing to rename a non-task branch")
@@ -92,7 +86,6 @@ func (r *Repo) RenameBranch(ctx context.Context, from, to string) error {
 	return err
 }
 
-// MoveWorktree moves a registered worktree. It does not pass force.
 func (r *Repo) MoveWorktree(ctx context.Context, from, to string) error {
 	from, err := r.treePath(from)
 	if err != nil {
@@ -106,7 +99,6 @@ func (r *Repo) MoveWorktree(ctx context.Context, from, to string) error {
 	return err
 }
 
-// RegisteredBranch returns the branch checked out at path, without the refs/heads prefix.
 func (r *Repo) RegisteredBranch(ctx context.Context, path string) (string, bool, error) {
 	path, err := r.treePath(path)
 	if err != nil {
@@ -124,7 +116,6 @@ func (r *Repo) RegisteredBranch(ctx context.Context, path string) (string, bool,
 	return "", false, nil
 }
 
-// Confirmed reports that the ownership file, branch, and registration all match.
 func (r *Repo) Confirmed(ctx context.Context, path, branch string) bool {
 	path, err := r.treePath(path)
 	if err != nil {
@@ -134,7 +125,6 @@ func (r *Repo) Confirmed(ctx context.Context, path, branch string) bool {
 	return err == nil && ok
 }
 
-// WriteOwner records the branch that owns a task worktree.
 func (r *Repo) WriteOwner(path, branch string) error {
 	path, err := r.treePath(path)
 	if err != nil {
@@ -146,7 +136,6 @@ func (r *Repo) WriteOwner(path, branch string) error {
 	return os.WriteFile(path+".owner", []byte(branch), 0600)
 }
 
-// RemoveOwner deletes an ownership file. A missing file is success.
 func (r *Repo) RemoveOwner(path string) error {
 	path, err := r.treePath(path)
 	if err != nil {
@@ -158,9 +147,7 @@ func (r *Repo) RemoveOwner(path string) error {
 	return nil
 }
 
-// RemoveRegistered removes a task worktree even when the ownership file still
-// names the branch from before a rename. It leaves the branch and ownership file
-// for the caller to remove after judging all checkouts in an interrupted move.
+// An interrupted move requires checking every checkout before deleting the branch or owner.
 func (r *Repo) RemoveRegistered(ctx context.Context, path string) error {
 	path, err := r.treePath(path)
 	if err != nil {
@@ -181,7 +168,6 @@ func (r *Repo) RemoveRegistered(ctx context.Context, path string) error {
 	return nil
 }
 
-// DeleteTaskBranch deletes a task branch that is not checked out.
 func (r *Repo) DeleteTaskBranch(ctx context.Context, branch string) error {
 	if !strings.HasPrefix(branch, "theora/") {
 		return errors.New("refusing to delete a non-task branch")
