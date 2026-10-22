@@ -285,7 +285,7 @@ func writeConfigJSON(dir, name string, value any) error {
 	return os.Rename(file.Name(), filepath.Join(dir, name))
 }
 
-func logoutAccount(project, provider, key string) error {
+func logoutAccount(project, provider, key string) (err error) {
 	if key == "" {
 		key = provider
 	}
@@ -295,6 +295,18 @@ func logoutAccount(project, provider, key string) error {
 	}
 	dir := settingsDir(project)
 	path := filepath.Join(dir, accountFileName(provider, n, ".json"))
+	session, hive := portalSessionPath(dir, provider, key)
+	if hive {
+		release, lockErr := lockPortalSession(context.Background(), session)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer func() {
+			if release() != nil {
+				err = errors.Join(err, errPortalSessionWrite)
+			}
+		}()
+	}
 	if _, err := os.Lstat(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return errInvalidAccount
@@ -306,6 +318,14 @@ func logoutAccount(project, provider, key string) error {
 	}
 	if err := codex.Logout(path); err != nil {
 		return err
+	}
+	if hive {
+		if err := removeLoginTemp(session); err != nil {
+			return errPortalSessionWrite
+		}
+		if err := os.RemoveAll(portalProfilePath(session)); err != nil {
+			return errBrowserProfile
+		}
 	}
 	return removeAccountOrder(dir, provider, key)
 }

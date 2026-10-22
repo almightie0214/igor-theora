@@ -279,6 +279,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ConsoleModels — 모델 후보·창·capability의 확인됨·미확인·실패를 구별해 제공하고 저장한 설정을 추측한 지원값으로 지우거나 낮추지 않는다. `/settings/models/measure`는 `{provider,model,window,efforts}`로 요청한 항목만 첫 계정으로 재어 `{context_tokens,reasoning_efforts,window_error,efforts_error}`를 돌려주며(한 항목이 실패해도 다른 항목은 돌려줌) 설정 파일을 쓰지 않고 NoRefresh로 보내며(만료된 토큰은 갱신 없이 측정 오류) 한 번에 하나만 돌리되(동시 측정은 provider에 겹치지 않음) 기다리는 요청이 취소되면 그 요청만 끝난다. — DESIGN §8.3·§18.9
 - ConsoleAccounts — API·events snapshot은 같은 등록 순서의 providers를 주고 Login·Key 허용과 공용 Client의 키 확인·헤더·저장을 따르며, 계정은 자기 한도·크레딧·플랜·토큰 갱신 상태를 표시하고 Hive 포털 세션 파일이 있는 키 계정을 조회 대상으로 세되 세션 파일 이름은 계정으로 세지 않으며, 연결·해제·순서 변경은 지정 계정에만 적용된다. — DESIGN §8.4·§8.5·§18.9
 - HivePortalBrowser — Hive 포털 로그인은 기본 브라우저가 Chrome이면 Chrome, 아니면 Edge를 자동화 플래그 없이 전용 프로필로 열고, 창이 닫힌 뒤 같은 프로필의 쿠키를 CDP로 읽으며 1MiB까지의 단일 응답 frame을 받고, 어느 경로로 끝나도 띄운 브라우저를 남기지 않으며 오류에 프로필 경로·응답 본문을 담지 않는다. — DESIGN §8.1·§13
+- HivePortalLogin — 설정의 포털 로그인은 Hive 키 계정마다 하나만 진행하며, 결과를 계정 행 상태와 login 신호로 알리고, 키 삭제는 포털 세션과 프로필을 함께 지운다. — DESIGN §18.9
 - GoalIssueSync — goal issue는 기존 issue도 현재 등록된 Goal 본문과 checklist로 갱신하며 실패를 보고한다. — DESIGN §20.6
 - ConsoleDesign — 대화는 첨부·선택·대기 입력·중단·steer·preview·초안별 판본과 등록 결과를 구별하고 등록 뒤에도 입력을 받고 등록 준비인 판본을 모델 없이 등록하며 준비가 아니면 409로 거부하고, 오래된 응답으로 편집이나 최신 결정을 덮지 않는다. — DESIGN §12·§20
 - ConsoleDesignUnread — 대화 목록은 열지 않은 대화의 미읽은 답·오류 수를 라벨 있는 상태 배지로 보이고, 보이는 탭에서 본문이 보인 대화의 미읽음 턴만 `/design/read`로 읽음이 되며 숨긴 탭·떠난 대화·좁은 화면에서 목록이나 초안에 가린 본문의 그리기는 읽음으로 저장하지 않고 본문 복귀 뒤 본 그 턴만 보낸다. — DESIGN §20.9·§20.10
