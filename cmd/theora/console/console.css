@@ -821,15 +821,18 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-input>.design-files:empty{display:none}
 /* The composer takes at most 60cqh of the conversation and never pushes the
    thread out of the shell. The stop row, the box with its send button (the
-   textarea keeps its standard 40% growth cap, so a long draft is never shrunk) and
-   the model note or error never shrink. Attachments and the model controls keep a
-   readable 28px so nothing collapses to an unusable zero-height scroller, and each
-   reads its whole content through its own scroll box. When the fixed rows plus
-   those minima exceed the bound the composer itself scrolls as the outer boundary,
-   so every row stays reachable with the keyboard open (§3.2). */
+   textarea keeps its standard 40% growth cap, so a long draft is never shrunk),
+   the tools row and the model note or error never shrink, so no row can be
+   squashed under a taller sibling and overlap it. Attachments and the model
+   controls keep a readable 28px minimum and their own max-height, so nothing
+   collapses to an unusable zero-height box and each reads its whole content
+   through its own scroll. When those rows together exceed the bound the composer
+   itself scrolls as the outer boundary, so every row stays reachable and separated
+   with the keyboard open (§3.2). #design-tools is not a scroll box: it holds the
+   absolutely placed model menu that opens upward. */
 .design-input>.design-delivery-tools,.design-input>.design-compose{flex:none}
 .design-input>#design-model-note,.design-input>#design-error{flex:none;max-height:max(32px,8cqh);overflow-y:auto;overscroll-behavior:contain}
-.design-input>#design-tools{flex:0 1 auto;min-height:28px}
+.design-input>#design-tools{flex:none}
 .design-model-tools{flex:0 1 auto;min-height:28px;max-height:max(72px,16cqh);overflow-y:auto;overscroll-behavior:contain}
 #design-text{display:block;flex:1;width:100%;min-width:0;border:0;border-radius:var(--r-md);min-height:28px;line-height:20px;padding:4px;margin:0;resize:none;max-height:max(28px,40cqh);overflow-y:auto;background:var(--bg);font-size:var(--fs-md)}
 #design-text:focus{outline:none;border:0;box-shadow:none}
