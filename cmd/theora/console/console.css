@@ -774,7 +774,6 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-answer{margin-bottom:28px}
 .design-answer h2{font-size:18px;line-height:1.5;letter-spacing:-.5px;font-weight:500;margin:2px 0 13px}
 .design-answer>small{display:block;margin-top:15px;font-size:11px;line-height:1.8;color:var(--muted)}
-.design-answer>small+small{margin-top:0}
 .design-chat-stats{min-width:0;font-size:11px;line-height:1.7;color:var(--muted)}
 .design-files{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .design-user .design-files{justify-content:flex-end}
@@ -815,22 +814,29 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-file button{flex:none}
 .design-user .design-file{flex-direction:column}
 .design-compose{display:flex;align-items:flex-end;min-width:0;border:1px solid var(--line-strong);border-radius:var(--r-md);background:var(--bg);padding:var(--sp-1);gap:var(--sp-1)}
-.design-input>.design-files{margin:var(--sp-2) 0}
+.design-input>.design-files{margin:var(--sp-2) 0;max-height:max(72px,18cqh);overflow-y:auto;overscroll-behavior:contain}
 .design-input>.design-files:empty{display:none}
+/* Inside the composer each secondary surface scrolls on its own: many
+   attachments, a long note or the opened model tools never push the textarea,
+   send or stop out of the region (§3.2). #design-tools is not a scroller: it
+   holds the absolutely placed model menu that opens upward. */
+.design-input>#design-model-note,.design-input>#design-error{max-height:max(32px,8cqh);overflow-y:auto;overscroll-behavior:contain}
+.design-model-tools{max-height:max(72px,16cqh);overflow-y:auto;overscroll-behavior:contain}
 #design-text{display:block;flex:1;width:100%;min-width:0;border:0;border-radius:var(--r-md);min-height:28px;line-height:20px;padding:4px;margin:0;resize:none;max-height:max(28px,40cqh);overflow-y:auto;background:var(--bg);font-size:var(--fs-md)}
 #design-text:focus{outline:none;border:0;box-shadow:none}
 .design-layout button:focus-visible,.design-layout select:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
 .design-compose-tools{display:flex;align-items:center;flex-wrap:wrap;gap:var(--sp-1);min-width:0;position:relative;margin:var(--sp-2) 0}
 /* A secondary block reads from its own fold: a wide screen keeps the block in
    place with no trigger, a narrow one prepends the trigger and folds the block
-   away until it is opened (§3.2). */
+   away until it is opened (§3.2). What must stay readable while folded keeps
+   [data-fold-keep]. */
 .design-fold{display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:none;color:var(--text-sub);font-weight:500;min-width:0;max-width:100%}
 .design-fold .chevron{flex:none;width:16px;height:16px;transition:transform var(--dur-fast)}
 .design-fold .chevron.folded{transform:rotate(-90deg)}
 .design-fold>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-[data-fold-open]{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px;min-width:0;max-width:100%}
-[data-fold-open]>.design-fold{order:-1}
-[data-folded]>:not(.design-fold){display:none!important}
+[data-fold-open]{min-width:0;max-width:100%}
+[data-fold-open]>.design-fold{margin-bottom:2px}
+[data-folded]>:not(.design-fold):not([data-fold-keep]){display:none!important}
 [data-fold-content]{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .design-model-tools{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:var(--sp-1);min-width:0;max-width:100%;margin-left:auto}
 .design-model-tools>*{flex:none;max-width:100%;scroll-margin:4px}

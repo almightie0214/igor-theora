@@ -18,10 +18,8 @@ function localTime(at) {
 const panelIcon=V.icons.panel;
 const accept='image/png,image/jpeg,text/*,.md,.go,.js,.ts,.json,.yaml,.yml,.toml,.sql,.css,.html,.txt,.log';
 const size=n=>n>=1048576?(n/1048576).toFixed(1)+' MiB':(n/1024).toFixed(1)+' KiB';
-// A secondary block is read from its own fold: a wide screen shows the block as
-// it always did and hides the trigger, while a narrow one starts folded and keeps
-// the blocks this page opened (§3.2). The trigger is created only on a narrow
-// screen, so the wide layout keeps exactly the elements it always had.
+// A fold block names its own label and the text it hides; a wide screen shows
+// everything, a narrow one keeps only the trigger and any [data-fold-keep].
 const foldAttrs=(key,label)=>`data-fold="${V.esc(key)}" data-fold-label="${V.esc(label)}"`;
 function modelTools() {
  return `<div id="design-model-tools" class="design-model-tools" ${foldAttrs('model','모델·추론')}><button id="design-fast" class="icon-btn" aria-label="빠른 모드" aria-pressed="false" aria-describedby="design-fast-note">${V.icons.zap}<small id="design-fast-note" hidden></small></button><button id="design-model" aria-label="모델" aria-haspopup="listbox" aria-expanded="false"></button><input id="design-effort" type="hidden"><div class="design-reasoning effort-control"><small>추론</small><input id="design-reasoning" type="range" min="0" step="1" aria-label="추론 강도" aria-describedby="design-effort-note" list="design-effort-ticks"><datalist id="design-effort-ticks"></datalist><small id="design-effort-note"></small></div></div>`;
@@ -102,9 +100,9 @@ function thread(data,engine,profile) {
  const turns=(data?.turns||[]).map(t=>{
   const user=time(t.created_at),answer=time(t.answered_at);
   // The turn's answer time stays visible; its model, elapsed time and tokens are
-  // read from the turn's own fold at the same place (§3.2).
+  // read from the turn's own fold in the same line (§3.2).
   const detail=t.answer||t.answered_model?`${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}`:'';
-  const meta=`${answer.clock?`<small>${answer.clock}</small>`:''}${detail?`<small ${foldAttrs('turn:'+t.id,'모델·토큰')}><span data-fold-content>${detail}</span></small>`:''}`;
+  const meta=detail?`<small ${foldAttrs('turn:'+t.id,'모델·토큰')}>${answer.clock?`<span data-fold-keep>${answer.clock} · </span>`:''}<span data-fold-content>${detail}</span></small>`:answer.clock?`<small>${answer.clock}</small>`:'';
   return `<article data-thread-turn="${t.id}">${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.answer?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}</div>`:''}${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p data-user class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p data-user class="muted">${V.esc(t.answer)}</p>`:t.answer?`<div data-user>${V.md(t.answer)}</div>`:''}${meta}${V.assistantTurn(t)}${decisionCard(t,data.turns,c?.pending_choice===t.id)}</div></article>`;
  }).join('');
  return {heading,usage,messages:turns};
@@ -352,7 +350,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
   if(draftToggle)draftToggle.hidden=(narrow&&list)||fallback;
   if(back)back.hidden=!(narrow&&list&&!fallback);
   if(draftToggle){draftToggle.setAttribute('aria-expanded',String(showDraft));draftToggle.title=showDraft?'초안 닫기':'초안 열기';draftToggle.setAttribute('aria-label',draftToggle.title);}
-  applyFolds(layout);
+  applyFolds(layout,focusFoldKey());
  }
  function focusList(node) {
   if(!node)return;
@@ -461,7 +459,11 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
   bindModels();
   paintFiles();resizeText();
  }
- function foldOf(node) {for(let n=node;n;n=n.parent)if(n.dataset?.fold)return n;return null;}
+ function foldOf(node) {
+  // Standard DOM parent navigation: a real element exposes parentElement/parentNode.
+  for(let n=node;n;n=n.parentElement||n.parentNode)if(n.dataset?.fold)return n;
+  return null;
+ }
  // The trigger names the block it opens; the model fold also names the current
  // model, so a closed fold still reads what it would change (§3.2).
  const foldName=block=>block.dataset.fold==='model'?'모델 · '+(currentModel().model||''):block.dataset.foldLabel;
@@ -500,12 +502,16 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
   for(const key of [...folds])if(key.startsWith('turn:')&&!root.querySelector(`[data-fold="${key}"]`))folds.delete(key);
   if(focusFold){const again=root.querySelector(`[data-fold="${focusFold}"]`)?.designFold;if(again)again.focus();}
  }
+ // Every path that replaces the thread or heading DOM re-applies the folds with
+ // the focus the person was using, so no redraw loses an open block (§3.2).
+ // The focused trigger dies with the replaced DOM, so read it before the put.
+ function focusFoldKey() {
+  const active=document.activeElement;
+  return active?.className?.split(' ')?.includes('design-fold')?foldOf(active)?.dataset.fold||null:null;
+ }
  function updateContents(root,list,id,engine,valid,position,sameChat) {
   readValid=valid;
-  // A redraw replaces the heading and message DOM, so the fold trigger the person
-  // is using keeps its open state and its focus (§3.2, 원칙 11).
-  const active=document.activeElement;
-  const focusFold=active?.className?.split(' ')?.includes('design-fold')?foldOf(active)?.dataset.fold:null;
+  const focusFold=focusFoldKey();
   const logTops=[...progress.values()].flatMap(p=>[...p.node.querySelectorAll('.design-progress-log')].map(node=>({node,top:node.scrollTop})));
   const listNode=root.querySelector('.design-list'),draftNode=root.querySelector('.design-draft');
   const listTop=listNode?.scrollTop||0,listLeft=listNode?.scrollLeft||0,draftTop=draftNode?.querySelector('.design-draft-body')?.scrollTop||0;
@@ -1122,7 +1128,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
  }
  function renderQueue() {
   const root=document.querySelector('.design-layout');if(!root)return;
-  changeReading(()=>{put(root.querySelector('.design-messages'),thread(data,engineState,settings?.assistant).messages);mountProgress(root,engineState,progressValid);paintQueue(root);mountChoice(root);mountStream(root);});
+  changeReading(()=>{const focusFold=focusFoldKey();put(root.querySelector('.design-messages'),thread(data,engineState,settings?.assistant).messages);applyFolds(root,focusFold);mountProgress(root,engineState,progressValid);paintQueue(root);mountChoice(root);mountStream(root);});
  }
  async function editQueue(t) {
   const e=editor,change=e.change,oldFiles=files;
