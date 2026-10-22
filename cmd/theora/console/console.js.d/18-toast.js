@@ -69,7 +69,7 @@ function restartToasts(engine,source=currentProject(),name=state.projects.find(p
   if(restarting)toast(say('엔진 재시작 중'),'info',restart,null,true);else closeToast(restart);
  }
  if(previous) {
-  if(engine.last_exit && engine.last_exit!==previous.lastExit)toast(say('엔진 오류 · exit '+engine.last_exit),'error',lifecycle);
+  if(engine.last_exit && engine.last_exit!==3 && engine.last_exit!==previous.lastExit)toast(say('엔진 오류 · exit '+engine.last_exit),'error',lifecycle);
   else if(engine.state!==previous.state)toast(say(engine.state==='stopped'?'엔진 꺼짐':'엔진 실행 중'),'info',lifecycle);
   else if(!restarting && engine.state==='running' && engine.pid!==previous.pid)toast(say('엔진 교체 완료'),'info',lifecycle);
  }

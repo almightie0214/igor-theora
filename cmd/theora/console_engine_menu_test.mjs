@@ -79,6 +79,28 @@ assert.ok(notice('A').textContent.includes('Alpha'));assert.ok(notice('B').textC
 const betaNotice=notice('B');await emit('B',engineB);assert.equal(notice('B'),betaNotice);
 await emit('A',{...engineA,rebuild:null});assert.equal(notice('A'),null);assert.equal(notice('B'),betaNotice);
 console.log('PASS project engine events: filtered-out Beta SSE error is named, independent of Alpha rebuild and deduplicated');
+const lifecycle=source=>$('toasts').querySelector('[data-toast-key="engine-state:'+source+'"]');
+for(const intermediate of [true,false]){
+ const baseline={...run('sourceViews.get("B")'),engine:{...engineB,rebuild:null,state:'running',restarting:false,pid:101,last_exit:0}};
+ await run('projectStreams.get("B").handlers.base({data:'+JSON.stringify(JSON.stringify({sources:[{project:'B',current:false,snapshot:baseline}]}))+'})');
+ run('closeToast("engine-state:B")');
+ const alpha=lifecycle('A');
+ if(intermediate){
+  await emit('B',{...baseline.engine,restarting:true,pid:301,last_exit:3});
+  assert.notEqual(lifecycle('B')?.getAttribute('role'),'alert');
+  assert.equal($('toasts').querySelector('[data-toast-key="engine-restart:B"]').getAttribute('role'),'status');
+ }
+ const next={...baseline.engine,pid:102,last_exit:3};
+ await emit('B',next);await flush();
+ const complete=lifecycle('B');assert.ok(complete);assert.equal(complete.getAttribute('role'),'status');assert.equal(complete.dataset.message,'Beta · 엔진 교체 완료');
+ assert.equal($('toasts').querySelector('[data-toast-key="engine-restart:B"]'),null);
+ await emit('B',next);assert.equal(lifecycle('B'),complete);assert.equal(lifecycle('A'),alpha);
+}
+const failed={...run('sourceViews.get("B").engine'),restarting:true,pid:301,last_exit:1}, alpha=lifecycle('A');
+await emit('B',failed);
+const failure=lifecycle('B');assert.equal(failure.getAttribute('role'),'alert');assert.equal(failure.dataset.message,'Beta · 엔진 오류 · exit 1');
+await emit('B',failed);assert.equal(lifecycle('B'),failure);assert.equal(lifecycle('A'),alpha);
+console.log('PASS SSE engine exits: 0→3 replacement with or without intermediate restart is status, exit 1 is a source-scoped deduplicated alert');
 await move('/tasks?project=B&view=status');
 const liveB={...run('sourceViews.get("B").engine'),state:'running'};
 await emit('B',liveB);await flush();
