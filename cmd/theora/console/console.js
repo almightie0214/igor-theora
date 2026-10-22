@@ -9,28 +9,36 @@ V.setProviderSource(() => state.snapshot?.providers || []);
 Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null,pageFocus:null});
 let route, routeTask, home, screen;
 // A detail remembers the list item that opened it, so leaving it returns there.
-let detailOpener=null, detailReturn=null, detailHome='';
+let detailOpener=null, detailReturn=null, detailHome='', detailGoal='';
 // The project panel opened from the list is its own history entry, so back returns to the list.
 let projectEntry=false, projectOpener=null;
 // A covered list keeps its reading position while a detail or report is open (§18.4).
 let listPlace=null;
 const listScreens=['tasks','done','projects','compare'];
 const projectRow=id=>[...document.querySelectorAll('#content [data-project]')].find(button=>button.dataset.project===id)||null;
+// Each scroll box keeps its own identity, so a Goal that vanished while the detail was open
+// cannot hand its reading position to a surviving box.
+function scrollBoxKey(node,index) {
+ return node.dataset?.graphScroll ? 'graph:'+node.dataset.graphScroll
+  : node.querySelector?.('[data-table]')?.dataset.tableKey ? 'table:'+node.querySelector('[data-table]').dataset.tableKey
+  : 'box:'+index;
+}
+function scrollBoxes() {return [...document.querySelectorAll('#content .table-scroll,#content [data-graph-scroll]')];}
 function captureListPlace(href=location.href) {
  const path=new URL(href).pathname;
  if(!listScreens.includes(screen) || path.startsWith('/task/') || path.startsWith('/compare/report/'))return;
  const wrap=$('content-wrap');
  listPlace={address:href,wrap:wrap?.scrollTop||0,
-  boxes:[...document.querySelectorAll('#content .table-scroll,#content [data-graph-scroll]')].map(node=>[node.scrollLeft||0,node.scrollTop||0])};
+  boxes:scrollBoxes().map((node,index)=>[scrollBoxKey(node,index),node.scrollLeft||0,node.scrollTop||0])};
 }
-// The list repainted by a return gets its scroll boxes and page offset back.
+// The list repainted by a return gets each of its own boxes and the page offset back.
 function restoreListPlace() {
  const place=listPlace;
  if(!place || place.address!==location.href)return;
  listPlace=null;
  const wrap=$('content-wrap');if(wrap)wrap.scrollTop=place.wrap;
- const nodes=[...document.querySelectorAll('#content .table-scroll,#content [data-graph-scroll]')];
- for(const [index,[left,top]] of place.boxes.entries()){const node=nodes[index];if(node){node.scrollLeft=left;node.scrollTop=top;}}
+ const nodes=scrollBoxes(), byKey=new Map(nodes.map((node,index)=>[scrollBoxKey(node,index),node]));
+ for(const [key,left,top] of place.boxes){const node=byKey.get(key);if(node){node.scrollLeft=left;node.scrollTop=top;}}
 }
 let addressKey=location.href, detailAddress='', readID=0, retiredReads=[];
 const liveReads=new Map();
@@ -358,7 +366,7 @@ function applyRoute(firstSend=null) {
  if(route!=='/settings/execution'){state.cacheLoaded=null;state.cacheReport=null;}
  // A panel belongs to the project list; another screen releases its entry and opener.
  if(screen!=='projects'){projectEntry=false;projectOpener=null;}
- const closing=state.selected?{element:detailOpener,task:state.selected,home:detailHome}:null;
+ const closing=state.selected?{element:detailOpener,task:state.selected,home:detailHome,goal:detailGoal}:null;
  if(!routeTask || state.selected!==[state.source||currentProject(),routeTask].filter(Boolean).join('/')){
   clearTaskDetail(false);
   // Only the list this detail covered gets its opener back, not an unrelated one.
@@ -657,14 +665,14 @@ function clearDetailActions() {
 function clearTaskDetail(changeURL=true) {
  saveDraft();
  state.selected='';state.detailSerial++;state.logSerial++;clearDetailActions();
- detailOpener=null;detailHome='';$('detail').hidden=true;$('detail').classList.remove('expanded');markSelected();
+ detailOpener=null;detailHome='';detailGoal='';$('detail').hidden=true;$('detail').classList.remove('expanded');markSelected();
  if(changeURL)address(home,'replace');
  if(changeURL)routeTask='';
  syncPolling();sizePanels();
 }
 // Closing a detail returns to the list it covered: selection cleared, focus on its opener.
 function closeTaskDetail(opener=null) {
- const back={element:opener||detailOpener,task:state.selected};
+ const back={element:opener||detailOpener,task:state.selected,goal:detailGoal};
  clearTaskDetail();paintPagePanel();focusListTarget(back);
 }
 $('close-detail').onclick=()=>closeTaskDetail();
@@ -700,12 +708,17 @@ function sizePanels() {
  const panel=[$('detail'),$('page-detail')].find(panel=>!panel.hidden);
  $('content-wrap').inert=!!panel&&(width<900||panel.classList.contains('expanded'));
 }
-// A covered list cannot be touched; a returned one gets its opener back.
+// A covered list cannot be touched; a returned one gets its own item back.
 function focusListTarget(back) {
  const element=back?.element;
  if(element?.isConnected && !element.closest?.('[hidden]')){element.focus({preventScroll:true});return;}
- const matches=[...document.querySelectorAll('#content [data-task]')].filter(node=>node.dataset.task===back?.task && !node.closest('[hidden]'));
- const target=matches.find(node=>node.matches('tr[data-task]'))||matches[0]||$('content')?.querySelector('.table-scroll');
+ const matches=[...document.querySelectorAll('#content [data-task]')].filter(node=>node.dataset.task===back?.task);
+ const slot=node=>node.closest('[data-graph-goal]')?.dataset.graphGoal||'';
+ // The node that opened the detail is the one to take back, not the same Task in another Goal.
+ const target=matches.find(node=>back?.goal && slot(node)===back.goal && !node.closest('[hidden]'))
+  ||matches.find(node=>node.matches('tr[data-task]') && !node.closest('[hidden]'))
+  ||matches.find(node=>!node.closest('[hidden]'))
+  ||$('content')?.querySelector('.table-scroll');
  target?.focus({preventScroll:true});
 }
 function setPanelWidth(panel,value) {
@@ -2241,8 +2254,12 @@ async function openTask(key,changeURL=true,opener=null) {
  saveDraft();
  // The first detail of a list starts a history entry; its target swaps reuse that entry.
  if(!state.selected)detailHome=addressKey;
- if(opener)detailOpener=opener;
- else if(!state.selected)detailOpener=document.activeElement?.closest?.('[data-task]')||null;
+ // A graph shows one Task in several display Goals; the return keeps the one that opened the detail,
+ // so a swapped target takes over as the opener while the entry's home stays.
+ if(opener || !state.selected){
+  const node=opener||document.activeElement?.closest?.('[data-task]');
+  detailOpener=node||null;detailGoal=node?.closest?.('[data-graph-goal]')?.dataset.graphGoal||'';
+ }
  if(changeURL){state.runFocus='';address(taskAddress(key),state.selected?'replace':'push');}
  detailAddress=addressKey;
  const parts=taskParts(key);key=parts.join('/');state.source=parts[0];state.taskRef=parts.slice(1).join('/');
