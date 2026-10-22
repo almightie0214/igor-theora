@@ -39,40 +39,20 @@ func ChainLengths(tasks []Task, edges []Edge) map[string]int {
 // when a shared member receives a higher rank from another Goal. Task ranks use
 // goal/task keys; group members follow input order and do not alias touches.
 func PriorityGroups(tasks []Task, edges []Edge, positions map[string]int) (map[string]int, map[string][]TaskRef) {
-	live := make(map[string]bool, len(tasks))
-	roots := make(map[string][]string)
-	for _, task := range tasks {
-		key := task.GoalID + "/" + task.ID
-		live[key] = !controlTaskEnded(task)
-		roots[task.GoalID] = append(roots[task.GoalID], key)
-	}
-	before := make(map[string][]string)
-	for _, edge := range edges {
-		to := edge.GoalID + "/" + edge.To
-		before[to] = append(before[to], edge.SourceGoal()+"/"+edge.From)
-	}
 	ranks, groups := make(map[string]int), make(map[string][]TaskRef)
 	for goal, rank := range positions {
 		if rank <= 0 {
 			continue
 		}
-		seen := make(map[string]bool)
-		queue := append([]string(nil), roots[goal]...)
-		for i := 0; i < len(queue); i++ {
-			key := queue[i]
-			if seen[key] || !live[key] {
-				continue
-			}
-			seen[key] = true
-			queue = append(queue, before[key]...)
+		group, err := ExecutionScope(tasks, edges, "goal", goal, true)
+		groups[goal] = group
+		if err != nil {
+			continue
+		}
+		for _, task := range group {
+			key := task.GoalID + "/" + task.ID
 			if ranks[key] == 0 || rank < ranks[key] {
 				ranks[key] = rank
-			}
-		}
-		groups[goal] = nil
-		for _, task := range tasks {
-			if seen[task.GoalID+"/"+task.ID] {
-				groups[goal] = append(groups[goal], taskRef(task))
 			}
 		}
 	}
