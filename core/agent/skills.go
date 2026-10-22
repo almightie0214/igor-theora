@@ -19,8 +19,7 @@ const repositoryInstructions = "# Harness instructions (Theora AGENTS.md)\n\nThe
 
 const skillInstructions = "# Skills\n\nEach skill below is guidance for one situation. When your current step matches a description, call skill with that name; the guidance returns as the tool result. Skills add no tools or permissions, and the role contract above takes precedence."
 
-// ContractPath selects a harness file or an entire role directory.
-// A present but invalid project entry never falls back to Theora.
+// An invalid project entry must not silently select a different Theora contract.
 func (s Spec) ContractPath(relative string) (string, string, error) {
 	role := strings.TrimPrefix(relative, "roles"+string(filepath.Separator))
 	if relative != "AGENTS.md" && (role == relative || role == "" || strings.ContainsAny(role, `/\\`) || strings.Contains(role, "..")) {
@@ -146,7 +145,6 @@ func addSharedTools(s *Spec) error {
 	return nil
 }
 
-// Skill is guidance read once at the start of a run.
 type Skill struct {
 	Name, Description, Body string
 }
@@ -166,7 +164,7 @@ func addGuidance(s Spec, roleSource string) (Spec, error) {
 	if text != "" {
 		s.Instructions = text + "\n\n" + s.Instructions
 	}
-	// Use the sources returned by the reads, not a fresh filesystem probe.
+	// A fresh filesystem probe could misattribute the contracts actually read.
 	logger := s.Logger
 	if logger == nil {
 		logger = slog.Default().With("run", s.RunID, "stage", s.Role)
@@ -236,7 +234,7 @@ func readSkills(s Spec) []Skill {
 			return nil
 		}
 	}
-	entries, err := os.ReadDir(dir) // ReadDir sorts by file name.
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			guidanceWarning(s, "role skill skipped", dir, err)

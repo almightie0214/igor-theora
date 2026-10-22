@@ -84,9 +84,7 @@ func (entry checkpointOutput) MarshalJSON() ([]byte, error) {
 	return json.Marshal(output(entry))
 }
 
-// The model can supply only these five fields. A nil slice means unchanged;
-// an allocated empty slice means clear. Duplicate keys, trailing data, non-
-// object responses and non-string array elements fail closed as well.
+// Nil means unchanged and an allocated empty slice means clear during merging.
 func parseCheckpointDelta(data []byte) (checkpoint, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	token, err := decoder.Token()
@@ -190,8 +188,7 @@ func checkpointJSONEnd(decoder *json.Decoder) error {
 	return nil
 }
 
-// delta's mechanical fields are assembled by the agent, never accepted from
-// parseCheckpointDelta. ChangedFiles is a fresh snapshot, not an append log.
+// Mechanical fields come from the agent so model summaries cannot invent execution evidence.
 func mergeCheckpoint(prev, delta checkpoint) checkpoint {
 	merged := checkpoint{
 		ChangedFiles: cloneCheckpointStrings(delta.ChangedFiles),
@@ -260,9 +257,7 @@ func appendCheckpointEntries[T interface{ omittedCount() int }](prev, delta []T,
 	return append([]T{summary(count)}, entries...)
 }
 
-// Keep each history's newest suffix. With no shared chronology between the
-// three lists, fold the largest oldest detail first and measure the actual
-// encoded message, including count-only entries and the checkpoint heading.
+// The histories share no chronology, so fold the largest oldest detail first.
 func trimCheckpoint(value *checkpoint, window int, ratio float64) ([]byte, error) {
 	data, err := json.Marshal(value)
 	if err != nil {
@@ -319,7 +314,6 @@ func foldCheckpointEntry[T interface{ omittedCount() int }](entries []T, summary
 	oldSize += utf8.RuneCount(data)
 	entry := summary(count + 1)
 	data, _ = json.Marshal(entry)
-	// Reuse the owned merged slice without retaining the omitted detail.
 	entries = entries[index:]
 	entries[0] = entry
 	return entries, oldSize - utf8.RuneCount(data)

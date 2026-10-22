@@ -46,7 +46,6 @@ func checkReadOutputGatePages(t *testing.T) {
 				t.Fatal(err)
 			}
 			readAllOutputPages(t, s, "gate-12-3", text)
-			// Real call IDs still use the output file, not the gate callback.
 			if err := os.WriteFile(filepath.Join(s.OutputDir, "call_gate-12-3.txt"), []byte(text), 0600); err != nil {
 				t.Fatal(err)
 			}

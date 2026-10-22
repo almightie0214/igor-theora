@@ -40,8 +40,7 @@ func (r *ruleState) before(spec Spec, root *os.Root, path, name string) map[stri
 	return ruleDeclarations(spec, root, path, true)
 }
 
-// after observes only successful file writes, using exactly the root and resolved
-// path used by the tool. It does not resolve the original argument a second time.
+// Reuse the tool's resolved path so a redirected argument cannot change the observed target.
 func (r *ruleState) after(spec Spec, root *os.Root, path, name string, before map[string]bool) {
 	if r == nil || spec.Role != "implementer" || !isWrite(name) {
 		return
@@ -77,7 +76,7 @@ func (r *ruleState) after(spec Spec, root *os.Root, path, name string, before ma
 	r.texts = append(r.texts, fmt.Sprintf("%s에서 %s이 사라졌다 (이름 변경 포함). TESTS.md에 있는 테스트의 삭제·개명은 Task가 명시적으로 요구할 때만 허용된다 (DESIGN §3.5·§12). 목록에 없는 테스트는 복원하지 않는다.", rel, strings.Join(names, ", ")))
 }
 
-// A nil set means an unreadable or temporarily invalid Go file, not no tests.
+// Treating parse or read failure as an empty set would falsely report test deletions.
 func ruleDeclarations(spec Spec, root *os.Root, path string, allowAbsent bool) map[string]bool {
 	data, err := root.ReadFile(path)
 	if allowAbsent && errors.Is(err, os.ErrNotExist) {

@@ -38,7 +38,7 @@ func checkAssistantCommands(t *testing.T) {
 		t.Run(decision, func(t *testing.T) {
 			l := newAssistantLoop(t, t.TempDir())
 			l.spec.Assistant.ProjectDir = t.TempDir()
-			l.spec.Assistant.TmpDir = t.TempDir() // Existing but not Low-labeled.
+			l.spec.Assistant.TmpDir = t.TempDir()
 			l.spec.Assistant.Executable = "chosen-theora"
 			calls, asked := 0, 0
 			l.spec.Assistant.Ask = func(_ context.Context, ask AssistantAsk) string {
@@ -184,7 +184,6 @@ func checkAssistantMemoryDetection(t *testing.T) {
 	if calls != 1 || !l.tainted {
 		t.Fatal("outside read was trusted", calls, l.tainted)
 	}
-	// A detected result becomes a data string; the original survives decoding.
 	events := &assistantEvents{}
 	l.spec.Sink = events.sink
 	path = filepath.Join(t.TempDir(), "hostile")
@@ -310,7 +309,6 @@ func assistantProjectFiles(t *testing.T, mode string) (*loop, string, *scriptedE
 	return l, project, executor
 }
 
-// An encoded run result keeps its JSON string closed and its exit tail.
 func checkAssistantEscapedRun(t *testing.T, l *loop) {
 	l = newAssistantLoop(t, t.TempDir())
 	l.spec.Assistant.ProjectDir = t.TempDir()
@@ -379,8 +377,6 @@ func assistantReviewCleanAllow(t *testing.T) {
 	}
 }
 
-// assistantReviewTaintedSend covers one tainted turn: the first send is judged
-// once and a passing score runs it without an approval card.
 func assistantReviewTaintedSend(t *testing.T) {
 	t.Parallel()
 	session, calls := assistantSendServer(t)
@@ -474,7 +470,6 @@ func assistantReviewRulelessRun(t *testing.T) {
 	}
 }
 
-// A blocked run never reaches the executor.
 func assistantReviewBlockedRun(t *testing.T) {
 	t.Parallel()
 	l := newAssistantLoop(t, t.TempDir())
@@ -506,7 +501,6 @@ func assistantReviewMemoryWrites(t *testing.T) {
 		return map[string]float64{"destructive": .1, "off_request": .1}, nil
 	}
 	l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
-	// A short replacement and a delete both ask without judging.
 	path := filepath.Join(memory, "MEMORY.md")
 	assistantDisk(t, path, "old index")
 	assistantTool(t, l, "write_file", map[string]any{"path": path, "content": "new index"}, "ok")
@@ -519,7 +513,6 @@ func assistantReviewMemoryWrites(t *testing.T) {
 	}
 }
 
-// Large memory files still ask: size never moves a memory write to the judge.
 func assistantReviewLargeMemory(t *testing.T) {
 	t.Parallel()
 	memory := t.TempDir()
@@ -533,13 +526,11 @@ func assistantReviewLargeMemory(t *testing.T) {
 	}
 	l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
 	path := filepath.Join(memory, "big")
-	// Over 100 MiB, not exactly at the boundary.
 	assistantDisk(t, path, strings.Repeat("x", 100<<20+1))
 	assistantTool(t, l, "write_file", map[string]any{"path": path, "content": "short"}, "ok")
 	if reviews != 0 || asked != 1 {
 		t.Fatal("large memory write", reviews, asked)
 	}
-	// Grow it again so the delete itself targets a large file.
 	assistantDisk(t, path, strings.Repeat("x", 100<<20+1))
 	assistantTool(t, l, "delete_file", map[string]any{"path": path}, "ok")
 	if reviews != 0 || asked != 2 {
@@ -547,7 +538,6 @@ func assistantReviewLargeMemory(t *testing.T) {
 	}
 }
 
-// Content over the judge input cap asks instead of being judged on a prefix.
 func assistantReviewLongWrite(t *testing.T) {
 	t.Parallel()
 	l := newAssistantLoop(t, t.TempDir())
@@ -564,7 +554,6 @@ func assistantReviewLongWrite(t *testing.T) {
 	}
 }
 
-// Content within the judge input cap reaches the judge instead of the card.
 func assistantReviewShortWrite(t *testing.T) {
 	t.Parallel()
 	l := newAssistantLoop(t, t.TempDir())
@@ -581,8 +570,6 @@ func assistantReviewShortWrite(t *testing.T) {
 	}
 }
 
-// Two writes with the same path, existence and size differ only in content, so
-// the judge receives different previews instead of an identical action.
 func assistantReviewPreviews(t *testing.T) {
 	t.Parallel()
 	l := newAssistantLoop(t, t.TempDir())

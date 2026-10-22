@@ -8,9 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-// DesignChoice is a terminal card of blocking questions, not permission to
-// perform a draft action. Its producer remains disabled until clients can
-// display and answer cards.
+// Question-card output is disabled until clients can display and answer it.
 type DesignChoice struct {
 	Questions []DesignQuestion `json:"questions"`
 }
@@ -28,7 +26,6 @@ type DesignChoiceOption struct {
 	Description string `json:"description,omitempty"`
 }
 
-// ParseDesignChoice validates the dormant result boundary, not reply arguments.
 func ParseDesignChoice(raw json.RawMessage) (*DesignChoice, error) {
 	if len(raw) > 16384 {
 		return nil, errors.New("decision exceeds 16 KiB")
@@ -75,9 +72,7 @@ func choiceText(text string, low, high int) bool {
 	return utf8.ValidString(text) && utf8.RuneCountInString(text) >= low && utf8.RuneCountInString(text) <= high
 }
 
-// choiceLine is a trimmed single-line text: answer lines carry the question
-// title at the line start, so a title or label with a line break or padding
-// would move that boundary.
+// Line breaks or padding would move the question-title boundary in answer lines.
 func choiceLine(text string, low, high int) bool {
 	return choiceText(text, low, high) && strings.TrimSpace(text) == text && !strings.ContainsAny(text, "\r\n")
 }

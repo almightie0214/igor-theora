@@ -7,8 +7,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// designStream is owned by one main request; provider callbacks are synchronous.
-// Only presentation notes leave it. It never adds model items or usage.
+// Provider callbacks are synchronous, so one request needs no stream locking.
 type designStream struct {
 	loop             *loop
 	request, attempt int
@@ -108,7 +107,7 @@ func (s *designStream) append(event codex.StreamEvent) error {
 	item := s.items[event.Item]
 	if item == nil {
 		if kind == "reply" && s.reply != nil {
-			return nil // only the first terminal candidate in this attempt
+			return nil
 		}
 		item = &designStreamItem{index: event.Item, part: event.Part, kind: kind}
 		s.items[event.Item] = item
@@ -211,8 +210,7 @@ func (s *designStream) reset(item *designStreamItem) error {
 	return s.err
 }
 
-// finish ends provisional items, not the reply. Validation and engine storage
-// remain authoritative; a provider terminal event cannot confirm a preview.
+// A provider terminal event cannot confirm a preview; validation and storage remain authoritative.
 func (s *designStream) finish(invalid bool) error {
 	if s == nil {
 		return nil
@@ -235,7 +233,6 @@ func (s *designStream) finish(invalid bool) error {
 	return s.err
 }
 
-// close retains ended commentary at request/run boundaries, unless invalid.
 func (s *designStream) close(invalid bool) error {
 	if s == nil {
 		return nil

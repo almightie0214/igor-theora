@@ -11,8 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// chatBoundary ends only the current run. The accepted input belongs to a new
-// engine run, not to this role's instructions or compaction delta.
+// Accepted input belongs to a new engine run, not this role's instructions or compaction delta.
 func (l *loop) chatBoundary(ctx context.Context) (bool, error) {
 	if l.spec.ChatBoundary == nil {
 		return false, nil
@@ -33,19 +32,16 @@ func (l *loop) executeChatCall(ctx, parent context.Context, call codex.Item) (bo
 	if err != nil {
 		return done, err
 	}
-	// A durable steer also ends the run after its terminal call.
 	steered, err := l.chatBoundary(ctx)
 	return done || steered, err
 }
 
-// DraftAction requests review or registration of a saved draft.
 type DraftAction struct {
 	Action   string `json:"action"`
 	Revision int64  `json:"revision"`
 	Goal     string `json:"goal"`
 }
 
-// DesignActions saves a draft through the engine's Goal validation path.
 type DesignActions interface {
 	SaveDraft(design string, goal json.RawMessage) (string, error)
 	UpdateCard(id, status, reason string, body *string) (string, error)

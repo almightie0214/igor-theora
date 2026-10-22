@@ -10,9 +10,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// checkpointChangedFiles is a fresh worktree snapshot, not a model-authored
-// file list. Both Git views empty yields []. Otherwise porcelain status and
-// diff stat are stored in that order, including a blank side.
 func checkpointChangedFiles(ctx context.Context, spec Spec) ([]string, error) {
 	if spec.Worktree == "" {
 		return []string{}, nil
@@ -47,7 +44,7 @@ func checkpointMechanical(ctx context.Context, spec Spec, items []codex.Item, re
 		item := items[index]
 		if item.Kind == "function_call" {
 			output := outputs[item.CallID]
-			// A hard-cap stub has no exit line. Read the stored original when needed.
+			// Hard-cap stubs lack the exit line needed to record command outcomes.
 			if strings.HasPrefix(output, "[elided: ") && spec.ReadOutput != nil {
 				var err error
 				output, err = spec.ReadOutput(item.CallID)
@@ -124,7 +121,6 @@ func checkpointRun(id, arguments, output string) (checkpointCommand, bool, error
 			return checkpointCommand{CallID: id, Argv: args.Argv, Exit: exit}, true, nil
 		}
 	}
-	// Only an output without an exit line can represent a rejected call.
 	// A process may print these prefixes itself, so check the exit line first.
 	if strings.HasPrefix(output, "tool_denied:") || strings.HasPrefix(output, "tool_error:") {
 		return checkpointCommand{}, false, nil
