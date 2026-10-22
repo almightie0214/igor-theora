@@ -238,41 +238,52 @@ func physicalPath(path string) (string, error) {
 		return "", err
 	}
 	for range 40 {
-		path, err = filepath.EvalSymlinks(path)
+		// A link part is replaced before EvalSymlinks runs: on Windows a junction
+		// below the resolved directory makes EvalSymlinks fail outright.
+		next, changed, err := replaceLinkPart(path)
 		if err != nil {
 			return "", err
 		}
-		changed := false
-		for part := path; ; part = filepath.Dir(part) {
-			info, err := os.Lstat(part)
+		if !changed {
+			next, err = filepath.EvalSymlinks(path)
 			if err != nil {
 				return "", err
 			}
-			if info.Mode()&os.ModeIrregular != 0 {
-				target, err := os.Readlink(part)
-				if err != nil {
-					return "", err
-				}
-				rest, err := filepath.Rel(part, path)
-				if err != nil {
-					return "", err
-				}
-				if !filepath.IsAbs(target) {
-					target = filepath.Join(filepath.Dir(part), target)
-				}
-				path = filepath.Join(target, rest)
-				changed = true
-				break
-			}
-			if filepath.Dir(part) == part {
-				break
-			}
+			changed = next != path
 		}
+		path = next
 		if !changed {
 			return path, nil
 		}
 	}
 	return "", errors.New("too many directory links in project path")
+}
+
+// replaceLinkPart swaps the first irregular directory part for its target.
+func replaceLinkPart(path string) (string, bool, error) {
+	for part := path; ; part = filepath.Dir(part) {
+		info, err := os.Lstat(part)
+		if err != nil {
+			return "", false, err
+		}
+		if info.Mode()&os.ModeIrregular != 0 {
+			target, err := os.Readlink(part)
+			if err != nil {
+				return "", false, err
+			}
+			rest, err := filepath.Rel(part, path)
+			if err != nil {
+				return "", false, err
+			}
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(part), target)
+			}
+			return filepath.Join(target, rest), true, nil
+		}
+		if filepath.Dir(part) == part {
+			return path, false, nil
+		}
+	}
 }
 
 func checkPathLength(path string) error {

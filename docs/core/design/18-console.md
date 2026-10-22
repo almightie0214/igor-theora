@@ -281,7 +281,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/visual`, `/static/<name>` | 격리 그림 shell과 허용 자산(18.2·18.6). |
 | `/events[?project=<id,...>]` | 18.3의 출처별 SSE. 모르는·읽을 수 없는 출처와 다른 query는 400. |
 | `/api/snapshot` | 시작 프로젝트의 `project,engine,control,execution,counts,providers,goals,tasks,graph_tasks,inbox,judge`. 브라우저 보드 갱신용 재조회 경로로 쓰지 않는다. |
-| `/api/projects` | `projects,execution,partial,registry_error`. 출처마다 id·name·path·branch·current·error·counts·busy. `name`은 목록의 이름(시작 프로젝트는 그 경로의 마지막 이름), `branch`는 그 프로젝트 설정의 `project.branch`이며 목록은 브랜치를 저장하지 않는다(§10.2). `busy`는 `projectBusy`와 같은 이유다(§10.2의 사용 중 파일 신호). |
+| `/api/projects` | `projects,execution,partial,registry_error`. 출처마다 id·name·path·branch·current·error·counts·busy. `name`은 목록의 이름(시작 프로젝트는 그 경로의 마지막 이름), `branch`는 그 프로젝트 설정의 `project.branch`이며 목록은 브랜치를 저장하지 않는다(§10.2). 설정을 읽지 못하면 빈 값으로 보인다(등록은 그런 프로젝트를 거부한다). `busy`는 `projectBusy`와 같은 이유다(§10.2의 사용 중 파일 신호). |
 | `/api/project-board` | 출처별 `goals,tasks,goal_tasks,graph_sources,counts,execution`과 부분 결과 정보. 브라우저는 SSE 행으로 보드를 구성한다. |
 | `/api/project-done` | 입력 `project,q,view,sort,dir,page`와 반복 가능한 `goal`(비어 있지 않은 출처/Goal 키, 사라진 값도 허용). 출력 `projects,execution,partial,registry_error,counts,view,rows,groups,total,page,goal_options`. `goal_options`는 Goal 필터·페이지 적용 전 검색된 전체 완료 집합의 `{value,label,count}` 목록이며 count는 완료 Task 수다. 18.8의 합산·정렬·페이지 계약. |
 | `/api/done` | 시작 프로젝트 완료 행·페이지 조회. |

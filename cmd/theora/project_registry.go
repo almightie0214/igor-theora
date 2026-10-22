@@ -230,6 +230,17 @@ func readRunPID(project string) int {
 	return pid
 }
 
+// projectBranchLabel is the read-only display form of a project's merge branch:
+// an unreadable settings file still counts as present but shows no branch.
+// Registration uses the strict projectSettingsBranch, which refuses it.
+func projectBranchLabel(project string) (string, bool) {
+	branch, hasSettings, err := projectSettingsBranch(project)
+	if err != nil {
+		return "", true
+	}
+	return branch, hasSettings
+}
+
 // projectList prints the list with the merge branch each project's own
 // settings hold and whether those settings exist.
 func projectList(out io.Writer) error {
@@ -242,10 +253,11 @@ func projectList(out io.Writer) error {
 	}
 	for _, entry := range registry.Projects {
 		settings, branch, reason := "없음", "—", projectBusy(entry.Path)
-		if projectHasSettings(entry.Path) {
+		value, hasSettings := projectBranchLabel(entry.Path)
+		if hasSettings {
 			settings = "있음"
 		}
-		if value := projectSettingsBranch(entry.Path); value != "" {
+		if value != "" {
 			branch = value
 		}
 		if reason != "" {

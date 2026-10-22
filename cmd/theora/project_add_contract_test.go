@@ -8,12 +8,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -25,7 +28,15 @@ type projectCall struct {
 type projectStub struct {
 	calls       []projectCall
 	fail, dirty string
+	unborn      bool
 }
+
+// projectExitError is a Git command that failed with one exit status, so the
+// stub can model an unborn branch without running git.
+type projectExitError struct{ code int }
+
+func (e projectExitError) Error() string { return "git exited" }
+func (e projectExitError) ExitCode() int { return e.code }
 
 func (f *projectStub) LocalIndex(_ context.Context, index string, args ...string) (string, error) {
 	f.calls = append(f.calls, projectCall{index, append([]string(nil), args...)})
@@ -38,6 +49,9 @@ func (f *projectStub) LocalIndex(_ context.Context, index string, args ...string
 	case "symbolic-ref":
 		return "main", nil
 	case "rev-parse":
+		if f.unborn {
+			return "", projectExitError{1}
+		}
 		return strings.Repeat("a", 40), nil
 	case "write-tree":
 		return strings.Repeat("b", 40), nil
@@ -47,11 +61,20 @@ func (f *projectStub) LocalIndex(_ context.Context, index string, args ...string
 	return "", nil
 }
 
+// addFor runs one add against the stub Git and returns its exit code, error
+// and printed output.
+func addFor(t *testing.T, dir string, stub *projectStub) (int, error, string) {
+	var out bytes.Buffer
+	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, dir, &out, projectStubInspect(t, dir, stub))
+	return code, err, out.String()
+}
+
 // projectStubInspect serves validation of one directory from a git stub. A
-// second call after `git init` gets the repository the stub just claimed.
+// second call after `git init` gets the repository the stub just claimed, and a
+// directory created under a link may be named by either spelling.
 func projectStubInspect(t *testing.T, dir string, stub *projectStub) projectInspect {
 	return func(_ context.Context, path string) (projectRepository, string, []error) {
-		if path != dir {
+		if !sameProjectSpelling(dir, path) {
 			t.Fatal(path, dir)
 		}
 		return stub, "main", nil
@@ -60,11 +83,22 @@ func projectStubInspect(t *testing.T, dir string, stub *projectStub) projectInsp
 
 func projectFailuresOf(t *testing.T, dir string, failures ...error) projectInspect {
 	return func(_ context.Context, path string) (projectRepository, string, []error) {
-		if path != dir {
+		if !sameProjectSpelling(dir, path) {
 			t.Fatal(path, dir)
 		}
 		return nil, "", failures
 	}
+}
+
+// sameProjectSpelling compares two names for one directory, resolving links so
+// an add that stores the physical path still matches the alias it was given.
+func sameProjectSpelling(left, right string) bool {
+	if left == right {
+		return true
+	}
+	leftPath, leftErr := gitops.PhysicalPath(left)
+	rightPath, rightErr := gitops.PhysicalPath(right)
+	return leftErr == nil && rightErr == nil && strings.EqualFold(leftPath, rightPath)
 }
 
 func TestProjectAdd(t *testing.T) {
@@ -83,6 +117,12 @@ func TestProjectAdd(t *testing.T) {
 	t.Run("list-signal", caseChangeHubListSignal)
 	t.Run("arguments", caseProjectArguments)
 	t.Run("api-busy", caseConsoleProjectAPIBusy)
+	t.Run("empty-rename", caseProjectEmptyRename)
+	t.Run("path-busy-during-install", caseProjectPathBusyDuringInstall)
+	t.Run("unborn-first-commit", caseProjectUnbornFirstCommit)
+	t.Run("broken-settings", caseProjectBrokenSettings)
+	t.Run("db-link", caseProjectDatabaseLink)
+	t.Run("created-physical-path", caseProjectCreatedPhysicalPath)
 	for _, mode := range []string{"create", "registry-busy", "inspect-error", "dirty", "duplicate-name", "duplicate-path", "cas-error"} {
 		t.Run(mode, func(t *testing.T) { caseProjectAddCLI(t, mode) })
 	}
@@ -104,13 +144,11 @@ func caseProjectAddCLI(t *testing.T, mode string) {
 	case "duplicate-path":
 		writeConsoleSourceRegistry(t, home, []projectEntry{{Path: dir}})
 	case "duplicate-name":
+		// A different directory already holds this dir's default name, so only
+		// the name rule can refuse the add.
 		other := t.TempDir()
 		writeTestFile(t, filepath.Join(other, "go.mod"), "module fixture\n")
-		writeTestFile(t, filepath.Join(other, "user.txt"), "user working contents")
-		writeTestFile(t, filepath.Join(other, ".git", "index"), "user staged contents")
-		writeConsoleSourceRegistry(t, home, []projectEntry{{Name: filepath.Base(dir), Path: other}})
-		dir = other
-		inspect = projectStubInspect(t, dir, stub)
+		writeConsoleSourceRegistry(t, home, []projectEntry{{Name: strings.ToUpper(filepath.Base(dir)), Path: other}})
 	case "inspect-error":
 		inspect = projectFailuresOf(t, dir, errors.New("invalid primary repository"))
 	case "dirty":
@@ -162,19 +200,20 @@ func checkRefusedAdd(t *testing.T, mode, dir string, calls []projectCall) {
 func caseProjectAddBranch(t *testing.T) {
 	for _, tc := range []struct {
 		name, settings, head string
-		hasRepo, ok          bool
+		hasSettings, hasRepo bool
+		ok                   bool
 		want                 string
 	}{
-		{"head-main", "", "main", true, true, "main"},
-		{"head-master", "", "master", true, true, "master"},
-		{"head-other", "", "topic", true, false, ""},
-		{"head-detached", "", "", true, false, ""},
-		{"settings-win", "develop", "develop", true, true, "develop"},
-		{"settings-head-mismatch", "develop", "main", true, false, ""},
-		{"init-main", "", "", false, true, "main"},
+		{"head-main", "", "main", false, true, true, "main"},
+		{"head-master", "", "master", false, true, true, "master"},
+		{"head-other", "", "topic", false, true, false, ""},
+		{"head-detached", "", "", false, true, false, ""},
+		{"settings-win", "develop", "develop", true, true, true, "develop"},
+		{"settings-head-mismatch", "develop", "main", true, true, false, ""},
+		{"init-main", "", "", false, false, true, "main"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			branch, failures := projectBranch(tc.head, tc.settings, tc.hasRepo)
+			branch, failures := projectBranch(tc.head, tc.settings, tc.hasSettings, tc.hasRepo)
 			if (len(failures) == 0) != tc.ok || branch != tc.want {
 				t.Fatal(branch, failures)
 			}
@@ -351,13 +390,12 @@ func caseProjectAddDatabase(t *testing.T) {
 	projectHome(t)
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
-	// A regular file where the database directory belongs cannot be created.
-	writeTestFile(t, filepath.Join(dir, ".theora", "data"), "blocked")
-	stub := &projectStub{}
-	var out bytes.Buffer
-	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, dir, &out, projectStubInspect(t, dir, stub))
-	if code != 1 || err == nil {
-		t.Fatal(code, err, out.String())
+	// A file that is not a database makes the schema application fail after
+	// validation passed, so the open failure itself is exercised.
+	writeTestFile(t, filepath.Join(dir, ".theora", "data", "core.sqlite3"), "not a database")
+	code, err, out := addFor(t, dir, &projectStub{})
+	if code != 1 || err == nil || !strings.Contains(err.Error(), "DB") {
+		t.Fatal(code, err, out)
 	}
 	if registry, readErr := projectRegistryRead(); readErr != nil || len(registry.Projects) != 0 {
 		t.Fatal("a project without a database reached the list", registry, readErr)
@@ -586,21 +624,15 @@ func caseProjectRegistryChange(t *testing.T) {
 		t.Fatal(registry, err)
 	}
 	newDir := checkProjectPathReplacement(t, "이름", first, &out)
-	checkProjectListOutput(t, newDir)
-	checkProjectPathRefusals(t, newDir, &out)
-	checkProjectRemoval(t, second, &out)
-}
-
-// checkProjectListOutput confirms the list prints the name, path and the branch
-// read from that project's own settings.
-func checkProjectListOutput(t *testing.T, dir string) {
 	var list bytes.Buffer
 	if err := projectList(&list); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(list.String(), "이름\t"+dir+"\tmain\ttheora.json: 있음") {
+	if !strings.Contains(list.String(), "이름\t"+newDir+"\tmain\ttheora.json: 있음") {
 		t.Fatal("list lost the settings branch", list.String())
 	}
+	checkProjectPathRefusals(t, newDir, &out)
+	checkProjectRemoval(t, second, &out)
 }
 
 // checkProjectPathReplacement moves one name to a new directory and confirms
@@ -814,5 +846,164 @@ func caseConsoleProjectAPIBusy(t *testing.T) {
 	busy, _ := list.Projects[0]["busy"].(string)
 	if busy == "" || busy != projectBusy(dir) || !strings.Contains(busy, "콘솔") {
 		t.Fatal("api row lost the busy reason", list.Projects[0])
+	}
+}
+
+// caseProjectEmptyRename checks a blank new name is refused before the list is
+// written, so every later read still works.
+func caseProjectEmptyRename(t *testing.T) {
+	home := projectHome(t)
+	dir := t.TempDir()
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "kept", Path: dir}})
+	list := filepath.Join(home, ".theora", "projects.json")
+	before := readFileString(t, list)
+	var out bytes.Buffer
+	for _, blank := range []string{"", "   "} {
+		if code, err := projectRename("kept", blank, &out); code != 2 || err == nil {
+			t.Fatal("blank rename was accepted", code, err)
+		}
+	}
+	if readFileString(t, list) != before {
+		t.Fatal("blank rename changed the list bytes")
+	}
+	if registry, err := projectRegistryRead(); err != nil || len(registry.Projects) != 1 || registry.Projects[0].Name != "kept" {
+		t.Fatal("list is unreadable after a blank rename", registry, err)
+	}
+}
+
+// caseProjectPathBusyDuringInstall checks the in-use condition is rechecked
+// under the list lock: an engine that starts while the new directory installs
+// still refuses the replacement and leaves the list unchanged.
+func caseProjectPathBusyDuringInstall(t *testing.T) {
+	home := projectHome(t)
+	old := t.TempDir()
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "live", Path: old}})
+	newDir := t.TempDir()
+	writeTestFile(t, filepath.Join(newDir, "go.mod"), "module fixture\n")
+	inner := projectStubInspect(t, newDir, &projectStub{})
+	installed := false
+	inspect := func(ctx context.Context, path string) (projectRepository, string, []error) {
+		if !installed {
+			installed = true
+			writeProjectBusySignal(t, old, "ui.pid")
+		}
+		return inner(ctx, path)
+	}
+	var out bytes.Buffer
+	code, err := projectPathMove(contractContext(t), "live", newDir, newDir, &out, inspect)
+	if code != 2 || err == nil || !strings.Contains(err.Error(), "사용 중") {
+		t.Fatal("path accepted a project that became busy", code, err)
+	}
+	if registry, _ := projectRegistryRead(); len(registry.Projects) != 1 || registry.Projects[0].Path != old {
+		t.Fatal("busy refusal changed the list", registry)
+	}
+}
+
+// caseProjectUnbornFirstCommit checks an unborn repository still gets a first
+// commit when its target files already need no change, so later reads see a head.
+func caseProjectUnbornFirstCommit(t *testing.T) {
+	projectHome(t)
+	dir := t.TempDir()
+	configProject(t, dir)
+	writeTestFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
+	writeTestFile(t, filepath.Join(dir, ".gitignore"), ".theora/\n")
+	writeTestFile(t, filepath.Join(dir, "theora.gate.json"), "{\"commands\":[]}\n")
+	stub := &projectStub{unborn: true}
+	code, err, out := addFor(t, dir, stub)
+	if code != 0 || err != nil {
+		t.Fatal(code, err, out)
+	}
+	if !slices.ContainsFunc(stub.calls, func(c projectCall) bool {
+		return c.args[0] == "update-ref" && c.args[2] == "refs/heads/main" && c.args[4] == strings.Repeat("0", 40)
+	}) {
+		t.Fatal("unborn repository had no first commit ref", stub.calls)
+	}
+}
+
+// caseProjectBrokenSettings checks an existing but invalid settings file is a
+// validation failure: no file, commit, DB or list entry is written.
+func caseProjectBrokenSettings(t *testing.T) {
+	for _, body := range []string{"not json", `{"project":{"branch":""}}`} {
+		t.Run(body, func(t *testing.T) {
+			projectHome(t)
+			dir := t.TempDir()
+			writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
+			writeTestFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
+			writeTestFile(t, projectConfigPath(dir), body)
+			stub := &projectStub{}
+			code, err, out := addFor(t, dir, stub)
+			if code != 2 || err == nil {
+				t.Fatal("broken settings was accepted", code, err, out)
+			}
+			if readFileString(t, projectConfigPath(dir)) != body {
+				t.Fatal("validation rewrote the settings")
+			}
+			if len(stub.calls) != 0 {
+				t.Fatal("validation ran git", stub.calls)
+			}
+			if _, err := os.Stat(filepath.Join(dir, ".theora", "data", "core.sqlite3")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("validation created the database", err)
+			}
+			if registry, _ := projectRegistryRead(); len(registry.Projects) != 0 {
+				t.Fatal("broken settings reached the list", registry)
+			}
+		})
+	}
+}
+
+// caseProjectDatabaseLink checks a linked .theora/data is refused before the
+// database write, so nothing outside the project changes and the list is unchanged.
+func caseProjectDatabaseLink(t *testing.T) {
+	projectHome(t)
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
+	external := t.TempDir()
+	projectDirectoryLink(t, external, filepath.Join(dir, ".theora", "data"))
+	code, err, out := addFor(t, dir, &projectStub{})
+	if code != 2 || err == nil {
+		t.Fatal("linked data directory was accepted", code, err, out)
+	}
+	if entries, readErr := os.ReadDir(external); readErr != nil || len(entries) != 0 {
+		t.Fatal("database escaped the project", entries, readErr)
+	}
+	if registry, _ := projectRegistryRead(); len(registry.Projects) != 0 {
+		t.Fatal("linked data directory reached the list", registry)
+	}
+}
+
+// caseProjectCreatedPhysicalPath checks a directory created under a linked
+// parent is stored by its physical path, the spelling every later read resolves.
+func caseProjectCreatedPhysicalPath(t *testing.T) {
+	projectHome(t)
+	real := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "alias")
+	projectDirectoryLink(t, real, alias)
+	dir := filepath.Join(alias, "fresh")
+	code, err, out := addFor(t, dir, &projectStub{})
+	if code != 0 || err != nil {
+		t.Fatal(code, err, out)
+	}
+	registry, err := projectRegistryRead()
+	if err != nil || len(registry.Projects) != 1 {
+		t.Fatal(registry, err)
+	}
+	stored, statErr := os.Stat(registry.Projects[0].Path)
+	created, createdErr := os.Stat(filepath.Join(real, "fresh"))
+	if statErr != nil || createdErr != nil || !os.SameFile(stored, created) || strings.Contains(registry.Projects[0].Path, "alias") {
+		t.Fatal("list stored the alias instead of the physical path", registry.Projects[0].Path)
+	}
+}
+
+// projectDirectoryLink makes a directory link, using a Windows junction when
+// the process lacks the symlink privilege.
+func projectDirectoryLink(t *testing.T, target, link string) {
+	if err := os.MkdirAll(filepath.Dir(link), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err == nil {
+		return
+	}
+	if output, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+		t.Fatalf("create directory link: %s %v", output, err)
 	}
 }

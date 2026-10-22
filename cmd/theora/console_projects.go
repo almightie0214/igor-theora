@@ -56,7 +56,7 @@ func consoleProjectSources(project string) consoleProjects {
 		}
 		source := consoleProjectSource{
 			ID: fmt.Sprintf("%x", sha256.Sum256([]byte(filepath.ToSlash(path)))), Name: name,
-			Path: path, Branch: projectSettingsBranch(path), Current: i == 0, Busy: projectBusy(path),
+			Path: path, Branch: projectDisplayBranch(path), Current: i == 0, Busy: projectBusy(path),
 		}
 		if failure == nil {
 			var s *store.Store
@@ -72,6 +72,11 @@ func consoleProjectSources(project string) consoleProjects {
 		result.Sources = append(result.Sources, source)
 	}
 	return result
+}
+
+func projectDisplayBranch(project string) string {
+	branch, _ := projectBranchLabel(project)
+	return branch
 }
 
 func consoleProjectPath(path string) (string, error) {
