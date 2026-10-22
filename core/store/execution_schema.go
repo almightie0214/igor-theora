@@ -39,8 +39,12 @@ func (s *Store) ExecutionControl(ctx context.Context) (ExecutionControl, error) 
 	if err != nil {
 		return c, fmt.Errorf("inspect execution columns: %w", err)
 	}
-	if columns != 6 {
+	if columns == 0 {
 		return c, nil
+	}
+	if columns != 6 {
+		// ensureExecutionSchema commits all six together, so a partial set is not contract 0.
+		return c, fmt.Errorf("%w: %d of 6 execution columns", ErrExecutionSchemaUnsupported, columns)
 	}
 	c.Supported = true
 	err = s.db.QueryRowContext(ctx, "SELECT execution_contract,auto_start,command_generation FROM run_control WHERE id=1").Scan(&c.Contract, &c.AutoStart, &c.Generation)

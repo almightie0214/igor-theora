@@ -19,6 +19,16 @@ func (e *Engine) readExecution(ctx context.Context) (bool, error) {
 		return true, err
 	}
 	p := control{execution: true, scope: make(map[taskKey]bool), order: make(map[taskKey]int64), seq: make(map[taskKey]int)}
+	goals, err := e.deps.Store.Goals(ctx)
+	if err != nil {
+		return true, err
+	}
+	positions := make(map[string]int)
+	for _, goal := range goals {
+		positions[goal.ID] = goal.Priority
+	}
+	p.priority, _ = graph.PriorityGroups(tasks, edges, positions)
+	p.chains = graph.ChainLengths(tasks, edges)
 	var selected []graph.TaskRef
 	for i, task := range tasks {
 		r := ref(task)
@@ -43,7 +53,7 @@ func (e *Engine) readExecution(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// Only ordinary tasks use project request order; comparison candidates never borrow a project's Goal order.
+// Comparisons remain behind ordinary tasks and never borrow a project's Goal rank.
 func (c control) orderExecution(candidates []graph.TaskRef) []graph.TaskRef {
 	var project, comparisons []graph.TaskRef
 	for _, r := range candidates {
@@ -54,6 +64,13 @@ func (c control) orderExecution(candidates []graph.TaskRef) []graph.TaskRef {
 		}
 	}
 	sort.SliceStable(project, func(i, j int) bool {
+		x, y := project[i].GoalID+"/"+project[i].ID, project[j].GoalID+"/"+project[j].ID
+		if c.priority[x] != c.priority[y] {
+			return c.priority[x] > 0 && (c.priority[y] == 0 || c.priority[x] < c.priority[y])
+		}
+		if c.chains[x] != c.chains[y] {
+			return c.chains[x] > c.chains[y]
+		}
 		a, b := taskKey{project[i].GoalID, project[i].ID}, taskKey{project[j].GoalID, project[j].ID}
 		if c.order[a] != c.order[b] {
 			return c.order[a] < c.order[b]
