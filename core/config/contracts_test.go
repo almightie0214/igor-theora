@@ -104,6 +104,17 @@ func TestConfigWrites(t *testing.T) {
 		{"SaveRoleInvalidLeavesFile", checkSaveRoleInvalidLeavesFile},
 		{"SaveRoleValidatesPublishedVersion", checkSaveRoleValidatesPublishedVersion},
 		{"SaveLimitsKeepsOtherKeys", checkSaveLimitsKeepsOtherKeys},
+		{"SaveLimitsInvalidLeavesFile", func(t *testing.T) {
+			path, unchanged := assistantFile(t)
+			for _, limits := range [][2]int{{0, 80}, {17, 80}, {3, 49}, {3, 96}} {
+				if err := SaveLimits(path, limits[0], limits[1]); err == nil {
+					t.Fatalf("accepted invalid limits %v", limits)
+				}
+				if got := assistantData(t, path); string(got) != string(unchanged) {
+					t.Fatalf("invalid limits %v changed file: %s", limits, got)
+				}
+			}
+		}},
 		{"SaveLimitsDropsUnknownKeys", checkSaveLimitsDropsUnknownKeys},
 		{"SaveCacheKeepsOtherKeys", checkSaveCacheKeepsOtherKeys},
 		{"SaveCacheRejectsInvalid", checkSaveCacheRejectsInvalid},
@@ -381,8 +392,15 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := Default(root, roles)
-		if err != nil || !reflect.DeepEqual(got, want) {
+		if err != nil || !reflect.DeepEqual(got, want) || got.Limits.CompactionPercent != 50 {
 			t.Fatalf("defaults for %s = %#v, %v", data, got, err)
+		}
+	}
+	for _, percent := range []int{50, 95, 81} {
+		data := []byte(fmt.Sprintf(`{"limits":{"compaction_percent":%d}}`, percent))
+		cfg, err := Parse(path, data)
+		if err != nil || cfg.Limits.CompactionPercent != percent || len(cfg.Unknown) != 0 {
+			t.Fatalf("explicit percent %d: limits=%+v unknown=%v err=%v", percent, cfg.Limits, cfg.Unknown, err)
 		}
 	}
 	invalid := []string{
@@ -391,6 +409,9 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 		`{"limits":{"max_parallel_tasks":0}}`, `{"limits":{"max_attempts":-1}}`,
 		`{"limits":{"max_fix_rounds":0}}`, `{"limits":{"max_total_tokens":0}}`,
 		`{"limits":{"no_progress_window":0}}`,
+		`{"limits":{"compaction_percent":49}}`, `{"limits":{"compaction_percent":96}}`,
+		`{"limits":{"compaction_percent":0}}`, `{"limits":{"compaction_percent":null}}`,
+		`{"limits":{"compaction_percent":80.5}}`, `{"limits":{"compaction_percent":"80"}}`,
 		`{"cache":{"claude_ttl":"2h"}}`, `{"cache":{"claude_ttl":""}}`, `{"cache":{"claude_ttl":5}}`, `{"cache":{"claude_ttl":null}}`,
 		`{"tools":{"run_timeout":"-1s"}}`, `{"limits":{"max_run_duration":"0s"}}`,
 		`{"limits":{"provider_backoff_initial":"0s"}}`, `{"limits":{"provider_backoff_max":"0s"}}`,
@@ -469,7 +490,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "theora.json")
 	original := []byte(`{
  "roles": { "implementer": {"model":"custom"} },
- "limits": { "max_parallel_tasks":2, "max_attempts": 7, "max_run_duration": "37s" },
+ "limits": { "max_parallel_tasks":2, "compaction_percent": 50, "max_attempts": 7, "max_run_duration": "37s" },
  "tools": { "run_allow": [["go", "test"]] },
  "models": { "shown": ["codex:custom"] }
 }`)
@@ -480,7 +501,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	if err := os.Link(path, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveLimits(path, 16); err != nil {
+	if err := SaveLimits(path, 16, 95); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)
@@ -494,14 +515,14 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 		t.Fatalf("non-atomic replacement: %s %v", prior, err)
 	}
 	cfg, err := Load(path)
-	if err != nil || cfg.Limits.MaxParallelTasks != 16 {
+	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{16, 95} {
 		t.Fatal(cfg, err)
 	}
-	if err := SaveLimits(path, 1); err != nil {
+	if err := SaveLimits(path, 1, 50); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err = Load(path)
-	if err != nil || cfg.Limits.MaxParallelTasks != 1 {
+	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{1, 50} {
 		t.Fatal(cfg, err)
 	}
 	entries, err := os.ReadDir(filepath.Dir(path))
@@ -530,7 +551,7 @@ func checkLimitsRaw(t *testing.T, original, data []byte) {
 	if err := json.Unmarshal(after["limits"], &b); err != nil {
 		t.Fatal(err)
 	}
-	if len(before) != len(after) || len(a) != len(b) || string(b["max_parallel_tasks"]) != "16" {
+	if len(before) != len(after) || len(a) != len(b) || string(b["max_parallel_tasks"]) != "16" || string(b["compaction_percent"]) != "95" {
 		t.Fatal(after)
 	}
 	for _, key := range []string{"max_attempts", "max_run_duration"} {
