@@ -489,8 +489,39 @@ async function checkSurfaceReading() {
   assert.equal(list.querySelectorAll('[data-quota]').at(-1)===last,true);assert.equal(document.activeElement===last,true);
   assert.equal(run('state.quota'),'read-29');assert.equal(writes.length,before);
  }
+ const contents=()=>({keys:list.querySelectorAll('[data-quota]').map(row=>row.dataset.quota),text:list.textContent,tips:list.querySelectorAll('[data-tip]').map(node=>node.dataset.tip)});
+ const bounds=list.getBoundingClientRect;let measured=null;
+ list.getBoundingClientRect=()=>{measured=contents();return bounds();};
+ run(`
+  const quotaReadFetch=fetch, quotaReadPaths=[];
+  let quotaReadFails=false;
+  fetch=async(path,options)=>{
+   quotaReadPaths.push(path);
+   if(new URL(path,location).pathname!=='/api/quotas')return quotaReadFetch(path,options);
+   if(quotaReadFails)return {ok:false,status:503,text:async()=>JSON.stringify({error:'quota read unavailable'})};
+   return {ok:true,status:200,json:async()=>[
+    ...state.quotas.map(row=>({...row,windows:[{label:'new window',used_percent:40}],error:'account query failed'})),
+    {provider:'codex',key:'added',rank:31,name:'새 계정',connected:false,windows:[]}
+   ]};
+  };
+ `);
+ for(const fails of [false,true]) {
+  measured=null;run('quotaReadPaths.length=0;quotaReadFails='+fails);
+  const reading=run('readPanels({project:currentProject(),tables:["quotas"]})');
+  if(fails)await assert.rejects(reading,/quota read unavailable/);else await reading;
+  await flush();
+  assert.deepEqual(measured,contents(),'quota response must measure its final contents without a viewport event');
+  assert.ok(list.querySelector('[data-quota="added"]'),'quota response did not add the account');
+  assert.ok(measured.tips.some(tip=>tip.includes(fails?'quota read unavailable':'account query failed')));assert.match(measured.text,/new window/);
+  assert.equal(menu.open,true);assert.equal($('quota-menu').querySelector('summary'),summary);
+  assert.equal(list.scrollTop,top);assert.equal(list.scrollLeft,left);
+  assert.equal(document.activeElement.dataset.quota,'read-29');assert.equal(document.activeElement.isConnected,true);
+  assert.equal(document.activeElement.getAttribute('aria-pressed'),'true');assert.equal(run('state.quota'),'read-29');
+  assert.deepEqual(JSON.parse(run('JSON.stringify(quotaReadPaths)')),['/api/quotas']);assert.equal(writes.length,before);
+ }
+ run('fetch=quotaReadFetch');
  menu.open=false;mediaDefaults.clear();
- console.log('PASS surface reading: shell viewport resize/scroll retains long quota-list scroll, focused account and selection through synchronous layout clamping without writes');
+ console.log('PASS surface reading: viewport events and quota success/error responses measure final contents while retaining scroll, focused account and selection without extra requests or writes');
 }
 async function checkFloatingPanels() {
  mediaDefaults.set('(hover: none), (pointer: coarse)',true);
