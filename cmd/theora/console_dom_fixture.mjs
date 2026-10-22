@@ -1,5 +1,4 @@
-// Run the shipped controller and views with isolated API data and a small DOM.
-// This fixture checks interactions, not browser layout.
+// Interactions only; this fixture does not check browser layout.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
@@ -21,8 +20,7 @@ const code=(await read('console/console.js')).replace(/^import .*;\r?\n/gm,'');
 const themeCode=(await read('console/theme.js')).replace(/^import .*;\r?\n/gm,'').replace(/export /g,'');
 const html=await read('console/index.html');
 const attrName=name=>name.replace(/-([a-z])/g,(_,c)=>c.toUpperCase());
-// A browser drops the focus of a node it takes out of the document; this holds that document
-// before the const below exists.
+// A browser drops focus from a node it removes; hold that document before the const below exists.
 let focusedDocument=null;
 class Element {
  constructor(tag='div'){this.tag=tag;this.style={setProperty(k,v){this[k]=v;},getPropertyValue(k){return this[k]||'';},removeProperty(k){delete this[k];}};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.value='';this.selectionStart=0;this.selectionEnd=0;this.scrollTop=0;this.scrollHeight=0;this.clientHeight=100;this.clientWidth=1168;this._text='';this._html='';this.handlers={};}
@@ -219,8 +217,7 @@ function check(project,ready,blocked){
  assert.equal($('title').textContent,'Task 보드');
  const taskRows=document.querySelectorAll('#board tr[data-task]');assert.equal(taskRows.length,ready+blocked);
 }
-// The fixture runs no scenario on import: only the first boot, so an importer starts from a drawn
-// board. A scenario file then boots whatever state it needs.
+// No scenario runs on import: only the first boot, so an importer starts from a drawn board.
 await flush();
 const visibleKeys=()=>document.querySelectorAll('#content [data-task]').map(n=>n.dataset.task);
 function setDoneRows(value){doneRows=value;}

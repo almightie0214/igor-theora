@@ -152,9 +152,6 @@ func checkConsoleExecutionRejections(t *testing.T, h http.Handler, a, b, id stri
 
 func consoleExecutionEvidence(t *testing.T) func(string, ...any) { return t.Logf }
 
-// caseConsoleExecutionWriteScope checks the shared write boundary: a request that
-// names a registered source changes that project's database and wakes only that
-// project's engine, while the console's own project stays untouched.
 func caseConsoleExecutionWriteScope(t *testing.T) {
 	log := consoleExecutionEvidence(t)
 	a, sa := executionTestProject(t)
@@ -210,8 +207,6 @@ func caseConsoleExecutionWriteScope(t *testing.T) {
 	log("requested project only; console project unchanged; unknown source 400; contract 0 goal add: verified")
 }
 
-// checkConsoleHomeWrites proves an unnamed or explicitly current source stays
-// on the console project for both an accepted and a refused request.
 func checkConsoleHomeWrites(t *testing.T, h http.Handler, a string, wakeA, wakeB <-chan struct{}) {
 	for i, query := range []string{"", "?project=" + consoleProjectSources(a).Sources[0].ID} {
 		before := projectDBImage(t, a)
@@ -233,7 +228,6 @@ func checkConsoleHomeWrites(t *testing.T, h http.Handler, a string, wakeA, wakeB
 	}
 }
 
-// consoleContractZeroGoal proves registration never implies an execution contract.
 func consoleContractZeroGoal(t *testing.T, h http.Handler, sb *store.Store, b, id string) {
 	setEndpointContract(t, b, 0)
 	before := projectDBImage(t, b)
@@ -250,8 +244,7 @@ func consoleProjectPost(h http.Handler, path, body string) *httptest.ResponseRec
 	return projectRequest(h, "POST", path, "application/json", body)
 }
 
-// consoleRunRequest seeds the blocked task and Maestro escalation that
-// /task/approve_run decides. The request is valid only for a blocked task.
+// /task/approve_run is valid only for a blocked task.
 func consoleRunRequest(t *testing.T, s *store.Store, ref graph.TaskRef, reason string) store.RunRequest {
 	ctx, at := context.Background(), time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	blocked, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})

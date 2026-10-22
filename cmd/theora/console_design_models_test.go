@@ -71,7 +71,6 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 		t.Fatal(initial)
 	}
 	designStatus(t, designPost(h, "/design/send", 0, 0, "first message"), 200, "")
-	// The list now shows every conversation, so pick the design one by kind.
 	chats, err := s.DesignChats(context.Background())
 	if err != nil || len(chats) != 2 {
 		t.Fatal(chats, err)
@@ -93,7 +92,7 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 		checkDesignRoomModelRejections(t, h, chat, model)
 	})
 	t.Run("card answer", func(t *testing.T) {
-		// A card answer snapshots the room, not the source question's earlier model.
+		// A card answer snapshots the room, not the source question's model.
 		question, err := s.AcceptDesignTurn(context.Background(), 0, store.DesignTurnInput{Text: "ask", Model: original, AcceptsChoices: true}, c.now())
 		designOK(t, err)
 		card := json.RawMessage(`{"questions":[{"title":"choose","description":"question","options":[{"id":"a","label":"yes"},{"id":"b","label":"no"}],"recommended":"a"}]}`)
@@ -115,14 +114,13 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 }
 
 func checkDesignRoomWindow(t *testing.T, dir string, s *store.Store, h http.Handler, chat int64, model string) {
-	// The stored capability window wins over the role entry's former 9999.
+	// The stored capability window wins over the role entry's 9999.
 	withWindow := model[:len(model)-1] + `,"context_tokens":2345}`
 	designStatus(t, consolePost(h, "/design/model", fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, withWindow)), 200, `"context_tokens":2345`)
 	room := designRead(t, designFresh(dir, s), fmt.Sprintf("/api/design/%d", chat))["chat"].(map[string]any)["model"].(map[string]any)
 	if room["model"] != "second" || room["effort"] != "low" || room["service_tier"] != "priority" || room["context_tokens"] != float64(2345) {
 		t.Fatal(room)
 	}
-	// Omitting the window stores the same capability window.
 	designStatus(t, consolePost(h, "/design/model", fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, model)), 200, `"context_tokens":2345`)
 	room = designRead(t, designFresh(dir, s), fmt.Sprintf("/api/design/%d", chat))["chat"].(map[string]any)["model"].(map[string]any)
 	if room["context_tokens"] != float64(2345) {

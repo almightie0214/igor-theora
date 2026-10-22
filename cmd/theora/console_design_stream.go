@@ -121,8 +121,7 @@ func consoleDesignStream(w http.ResponseWriter, r *http.Request, s *store.Store)
 }
 
 func designStreamTerminal(w http.ResponseWriter, r *http.Request, s *store.Store, a designStreamAddress, cursor int64) {
-	// DesignDeliveries performs old-source initialization; a stream must never
-	// invoke that writer path, even when it publishes a terminal snapshot.
+	// DesignDeliveries initializes old sources; a stream must not take that writer path, even for a terminal snapshot.
 	chat, turns, err := s.DesignChat(r.Context(), a.chat)
 	if err != nil {
 		return
@@ -196,8 +195,7 @@ func (feed designStreamFeed) wait(w http.ResponseWriter, ctx context.Context) bo
 	}
 }
 
-// Rebuild only to the requested cursor on reconnect; subsequent updates are
-// strictly newer. A fresh connection instead starts at the current high water.
+// A reconnect rebuilds only through the requested cursor; a fresh connection starts at the current high water.
 func designStreamProjection(ctx context.Context, s *store.Store, a designStreamAddress) ([]store.DesignStreamEvent, int64, error) {
 	var items []store.DesignStreamEvent
 	var cursor int64

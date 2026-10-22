@@ -45,19 +45,16 @@ node('A/g','A/g/a').click();group('A/g').querySelector('.graph-scroll').click();
 node('A/g','A/g/d').click();await flush();assertPick('A/g','A/g/d');assert.equal(sources('A/g').length,2,'leaf highlights its incoming body and tip');
 node('A/h','A/g/a').click();await flush();assertPick('A/h','A/g/a');assert.equal(sources('A/g').length,0,'same reference Task isolated by display Goal');
 node('B/g','B/g/a').click();await flush();assertPick('B/g','B/g/a');assert.equal(sources('A/h').length,0);assert.equal(run('state.selected'),'B/g/a');
-// Returning from the detail keeps the chosen node and gives it back the focus.
 document.getElementById('close-detail').onclick();await flush();
 assert.equal(document.getElementById('detail').hidden,true);assert.equal(run('state.selected'),'');
 assertPick('B/g','B/g/a');assert.equal(document.activeElement.dataset.task,'B/g/a','the returned graph lost its node focus');
 assert.equal(run('state.graphPick').task,'B/g/a');
-// A closed detail keeps the graph boxes at the place they were scrolled to.
 const closedA=group('A/g').querySelector('.graph-scroll'), closedB=group('B/g').querySelector('.graph-scroll');
 closedA.scrollLeft=41;closedB.scrollLeft=87;node('B/g','B/g/a').focus();
 node('B/g','B/g/b').click();await flush();assert.equal(run('state.selected'),'B/g/b');
 document.getElementById('close-detail').onclick();await flush();
 assert.equal(group('A/g').querySelector('.graph-scroll'),closedA,'the returned graph rebuilt its boxes');
 assert.equal(closedA.scrollLeft,41,'the returned graph lost one box position');assert.equal(closedB.scrollLeft,87);
-// Browser back removes and rebuilds the list; each graph box gets its own place back.
 group('A/g').querySelector('.graph-scroll').scrollLeft=41;group('B/g').querySelector('.graph-scroll').scrollLeft=87;
 node('B/g','B/g/a').click();await flush();assert.equal(run('state.selected'),'B/g/a');
 await back(-1);await flush();
@@ -66,7 +63,6 @@ assert.equal(group('A/g').querySelector('.graph-scroll').scrollLeft,41,'browser 
 assert.equal(group('B/g').querySelector('.graph-scroll').scrollLeft,87,'browser back lost another graph box position');
 assert.equal(document.activeElement.dataset.task,'B/g/a','browser back lost the node focus');
 assert.deepEqual(originals('A/g').map(e=>({...e.attrs})),originalsBefore,'original paths and markers untouched');
-// A Goal that finishes while its detail is open leaves the surviving boxes their own positions.
 {
  group('A/g').querySelector('.graph-scroll').scrollLeft=41;group('B/g').querySelector('.graph-scroll').scrollLeft=87;
  node('B/g','B/g/a').click();await flush();assert.equal(run('state.selected'),'B/g/a');
@@ -81,7 +77,6 @@ assert.deepEqual(originals('A/g').map(e=>({...e.attrs})),originalsBefore,'origin
  await F.push();await move('/tasks?view=graph');await flush();
  assert.ok(group('A/g')&&group('B/g'));
 }
-// A detail opened from a reference node returns to that display Goal, not the Task's own Goal.
 {
  group('A/g').querySelector('.graph-scroll').scrollLeft=11;group('A/h').querySelector('.graph-scroll').scrollLeft=22;
  const reference=node('A/h','A/g/a');assert.ok(reference,'the reference node is missing');
@@ -95,7 +90,6 @@ assert.deepEqual(originals('A/g').map(e=>({...e.attrs})),originalsBefore,'origin
 }
 const scrollA=group('A/g').querySelector('.graph-scroll'),scrollB=group('B/g').querySelector('.graph-scroll');
 scrollA.scrollLeft=41;scrollB.scrollLeft=87;node('B/g','B/g/a').focus();
-// Space selects without opening a detail; this block starts from its own chosen node.
 dispatch('keydown',{target:node('B/g','B/g/a'),key:' '});assertPick('B/g','B/g/a');
 const oldRoot=group('B/g');await push();await run('view(++state.serial)');assert.equal(group('B/g'),oldRoot,'identical HTML retains DOM identity');assertPick('B/g','B/g/a');
 for(const t of rows)if(t.project==='B') {t.status='done';t.title='Fresh '+t.title;}

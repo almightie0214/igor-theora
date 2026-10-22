@@ -147,9 +147,6 @@ func consoleAsset(w http.ResponseWriter, r *http.Request, project, name, media s
 	_, _ = w.Write(data)
 }
 
-// consoleAssetBytes is the one reader for a console asset. A bundle directory
-// console/<name>.d is joined in name order with no separator; otherwise the
-// asset is the file console/<name>.
 func consoleAssetBytes(fsys fs.FS, name string) ([]byte, error) {
 	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\") {
 		return nil, fs.ErrNotExist
@@ -375,8 +372,7 @@ func consoleGoal(ctx context.Context, s *store.Store, id string) (consoleRow, er
 	return consoleRow{"id": goal.ID, "title": goal.Title, "summary": goal.Summary, "spec": goal.Spec, "design": goal.Design, "issue": goal.Issue, "seq": goal.Seq, "status": graph.GoalStatus(tasks), "execution": view["execution"], "tasks": rows}, nil
 }
 
-// Walk only unfinished prerequisites, just as a Task start does. The detail
-// remains complete even when board search hides an ancestor or its Goal.
+// Match a Task start's unfinished walk so a search-hidden ancestor still completes the detail.
 func consoleExecutionBefore(task consoleRow, tasks []consoleRow) []consoleRow {
 	byKey := map[string]consoleRow{}
 	for _, row := range tasks {
@@ -490,7 +486,6 @@ func consoleUsage(ctx context.Context, s *store.Store, project, by string) (cons
 	if err != nil || view == nil || by != "" && by != "goal" {
 		return result, err
 	}
-	// Goal rows carry their Jev estimate; other tabs show only the Jev table.
 	jev, err := s.JudgeUsageBy(ctx, "")
 	if err != nil {
 		return nil, err
@@ -558,13 +553,10 @@ func consoleUsageRow(row store.UsageRow) consoleRow {
 	return consoleRow{"id": row.ID, "runs": row.Runs, "failed": row.Failed, "uncached": row.Input - row.Cached, "input": row.Input, "cached": row.Cached, "output": row.Output}
 }
 
-// consoleProjectInspect is the git inspection the project inspect read shares
-// with add. A test replaces it so the read can be shown not to fetch or write.
+// A test replaces this so the inspect read can be shown not to fetch or write.
 var consoleProjectInspect = inspectProjectGit
 
-// projectInspectAPI runs add's validation and returns it. It does not install,
-// clone or write the list: a path add would refuse comes back as failures, not
-// as a created directory.
+// Validation only: a path add would refuse comes back as failures, not a created directory.
 func projectInspectAPI(r *http.Request) (any, error, int) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {

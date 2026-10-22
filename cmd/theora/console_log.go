@@ -68,15 +68,11 @@ func consoleOrderedLogRows(runs []store.TaskLogRun, now time.Time) []consoleRow 
 	return append(closed, open...)
 }
 
-// mergedTreeGate reports the merged tree gate (§4.3-6-2) the engine opens
-// inside a merge run, using the same rule as core/engine integrationGate.
+// Same rule as integrationGate: a gate run on the integration worktree is the merged-tree gate (§4.3-6-2).
 func mergedTreeGate(run store.Run) bool {
 	return run.Stage == "gate" && filepath.Base(run.Worktree) == "integration"
 }
 
-// consoleLogRows returns top-level rows in run ID order. A merged tree gate
-// whose parent merge run (largest smaller ID with the same attempt and round)
-// is in the response is folded into the parent's gates instead.
 func consoleLogRows(runs []store.TaskLogRun, now time.Time) []consoleRow {
 	top := []consoleRow{}
 	latestMerge := map[[2]int]consoleRow{}
@@ -125,7 +121,7 @@ func consoleLogRow(entry store.TaskLogRun, now time.Time) consoleRow {
 	}
 }
 
-// gateProgressLabel formats display-only progress using one request's time.
+// Display-only; elapsed uses this request's time so mixed clocks do not appear.
 func gateProgressLabel(run store.Run, now time.Time) string {
 	if run.Stage != "gate" || run.Status != "running" {
 		return ""
