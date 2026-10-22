@@ -21,6 +21,7 @@ func TestTaskAdmission(t *testing.T) {
 		{"ExecutionAdmission", caseExecutionAdmission},
 		{"DependencyOrder", caseDependencyOrder},
 		{"TouchesPreventConcurrentStart", caseTouchesPreventConcurrentStart},
+		{"PriorityAdmission", casePriorityAdmission},
 	})
 }
 
@@ -110,6 +111,7 @@ func TestTaskStop(t *testing.T) {
 		{"TaskStopBeforePrepare", caseTaskStopBeforePrepare},
 		{"TaskStopLatestStart", caseTaskStopLatestStart},
 		{"TaskStopPublishedMerge", caseTaskStopPublishedMerge},
+		{"PriorityPause", casePriorityPause},
 	})
 }
 

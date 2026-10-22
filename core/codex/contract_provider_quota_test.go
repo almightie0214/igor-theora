@@ -30,6 +30,9 @@ func TestProviderQuota(t *testing.T) {
 		{"HivePortalCookieUpdates", checkHivePortalCookieUpdates},
 		{"HivePortalRejection", checkHivePortalRejection},
 		{"HivePortalOrg", checkHivePortalOrg},
+		{"ClaudeConsoleBalance", checkClaudeConsoleBalance},
+		{"ClaudeConsoleRejection", checkClaudeConsoleRejection},
+		{"ClaudeKeyOrganization", checkClaudeKeyOrganization},
 		{"CodexUsageLimitIsQuotaReached", checkCodexUsageLimitIsQuotaReached},
 		{"Plain429KeepsBackoff", checkPlain429KeepsBackoff},
 		{"CompleteAttachesQuotaOnSuccessOnly", checkCompleteAttachesQuotaOnSuccessOnly},
@@ -214,12 +217,12 @@ func checkHivePortalBalance(t *testing.T) {
 				}
 				w.Write([]byte(tc.body))
 			})
-			portal := &HivePortal{Org: "77", Cookies: []PortalCookie{
+			portal := &Portal{Org: "77", Cookies: []PortalCookie{
 				{Name: "hive-portal-production", Value: "test-cookie", Path: "/"},
 				{Name: "expired", Value: "old", Path: "/", Expires: now.Add(-time.Minute)},
 				{Name: "elsewhere", Value: "other", Path: "/api/v3"},
 			}}
-			q, err := portal.Balance(context.Background(), server.Client(), server.URL, now)
+			q, err := portal.HiveBalance(context.Background(), server.Client(), server.URL, now)
 			if tc.invalid {
 				if !errors.Is(err, ErrQuotaFormat) {
 					t.Fatalf("%+v %v", q, err)
@@ -243,11 +246,11 @@ func checkHivePortalCookieUpdates(t *testing.T) {
 		w.Header().Add("Set-Cookie", "plain-session=simple")
 		w.Write([]byte(`{"data":{"billing_info":{"balance":"1"}}}`))
 	})
-	portal := &HivePortal{Org: "77", Cookies: []PortalCookie{
+	portal := &Portal{Org: "77", Cookies: []PortalCookie{
 		{Name: "hive-portal-production", Value: "test-cookie", Path: "/", Expires: now.Add(time.Hour)},
 		{Name: "gone", Value: "removed"},
 	}}
-	if _, err := portal.Balance(context.Background(), server.Client(), server.URL, now); err != nil {
+	if _, err := portal.HiveBalance(context.Background(), server.Client(), server.URL, now); err != nil {
 		t.Fatal(err)
 	}
 	byName := map[string]PortalCookie{}
@@ -278,8 +281,8 @@ func checkHivePortalRejection(t *testing.T) {
 				w.WriteHeader(status)
 				w.Write([]byte(`{"message":"Cookie and authorization header is missing."}`))
 			})
-			portal := &HivePortal{Org: "77", Cookies: []PortalCookie{{Name: "hive-portal-production", Value: "test-cookie", Path: "/"}}}
-			if _, err := portal.Balance(context.Background(), server.Client(), server.URL, now); !errors.Is(err, ErrPortalLogin) {
+			portal := &Portal{Org: "77", Cookies: []PortalCookie{{Name: "hive-portal-production", Value: "test-cookie", Path: "/"}}}
+			if _, err := portal.HiveBalance(context.Background(), server.Client(), server.URL, now); !errors.Is(err, ErrPortalLogin) {
 				t.Fatalf("%v", err)
 			}
 		})
@@ -289,8 +292,8 @@ func checkHivePortalRejection(t *testing.T) {
 			w.WriteHeader(http.StatusInternalServerError)
 			w.Write([]byte(`{"message":"portal broke for test-cookie"}`))
 		})
-		portal := &HivePortal{Org: "77", Cookies: []PortalCookie{{Name: "hive-portal-production", Value: "test-cookie", Path: "/"}}}
-		_, err := portal.Balance(context.Background(), server.Client(), server.URL, now)
+		portal := &Portal{Org: "77", Cookies: []PortalCookie{{Name: "hive-portal-production", Value: "test-cookie", Path: "/"}}}
+		_, err := portal.HiveBalance(context.Background(), server.Client(), server.URL, now)
 		var rejected *ErrProviderRejected
 		if !errors.As(err, &rejected) || rejected.Status != http.StatusInternalServerError {
 			t.Fatalf("%v", err)
@@ -310,8 +313,8 @@ func checkHivePortalRejection(t *testing.T) {
 					w.WriteHeader(http.StatusInternalServerError)
 					w.Write([]byte(tc.body))
 				})
-				portal := &HivePortal{Org: "77", Cookies: []PortalCookie{{Name: "hive-portal-production", Value: "test-cookie", Path: "/"}}}
-				_, err := portal.Balance(context.Background(), server.Client(), server.URL, now)
+				portal := &Portal{Org: "77", Cookies: []PortalCookie{{Name: "hive-portal-production", Value: "test-cookie", Path: "/"}}}
+				_, err := portal.HiveBalance(context.Background(), server.Client(), server.URL, now)
 				var rejected *ErrProviderRejected
 				if !errors.As(err, &rejected) || rejected.Status != http.StatusInternalServerError {
 					t.Fatalf("%v", err)
@@ -334,8 +337,8 @@ func checkHivePortalRejection(t *testing.T) {
 			w.Header().Set("Location", "/elsewhere")
 			w.WriteHeader(http.StatusFound)
 		})
-		portal := &HivePortal{Org: "77", Cookies: []PortalCookie{{Name: "hive-portal-production", Value: "test-cookie", Path: "/"}}}
-		_, err := portal.Balance(context.Background(), server.Client(), server.URL, now)
+		portal := &Portal{Org: "77", Cookies: []PortalCookie{{Name: "hive-portal-production", Value: "test-cookie", Path: "/"}}}
+		_, err := portal.HiveBalance(context.Background(), server.Client(), server.URL, now)
 		var rejected *ErrProviderRejected
 		if !errors.As(err, &rejected) || rejected.Status != http.StatusFound || targets != 0 {
 			t.Fatalf("status=%+v targets=%d err=%v", rejected, targets, err)
@@ -363,8 +366,8 @@ func checkHivePortalOrg(t *testing.T) {
 				w.Header().Add("Set-Cookie", "hive-portal-production=enlarged; Path=/; Max-Age=604800")
 				w.Write([]byte(tc.body))
 			})
-			portal := &HivePortal{Cookies: []PortalCookie{{Name: "hive-portal-production", Value: "test-cookie", Path: "/"}}}
-			err := portal.FindOrg(context.Background(), server.Client(), server.URL, now)
+			portal := &Portal{Cookies: []PortalCookie{{Name: "hive-portal-production", Value: "test-cookie", Path: "/"}}}
+			err := portal.HiveOrg(context.Background(), server.Client(), server.URL, now)
 			if tc.failure == "" {
 				if err != nil || portal.Org != tc.org {
 					t.Fatalf("org=%q err=%v", portal.Org, err)
@@ -674,6 +677,124 @@ func checkOptionsQuota(t *testing.T) {
 			}
 			if (calls == 0) != (tc.err == ErrQuotaUnsupported) {
 				t.Fatalf("calls=%d", calls)
+			}
+		})
+	}
+}
+
+func checkClaudeConsoleBalance(t *testing.T) {
+	now := time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		body, credits, state string
+		invalid              bool
+	}{
+		{`{"amount":9974,"currency":"USD","promo_tranches":[]}`, "$99.74", "usable", false},
+		{`{"amount":0,"currency":"USD"}`, "$0.00", "none", false},
+		{`{"amount":-1,"currency":"USD"}`, "", "", true},
+		{`{"currency":"USD"}`, "", "", true},
+		{`{"amount":99.74,"currency":"USD"}`, "", "", true},
+		{`{"amount":9974,"currency":"EUR"}`, "", "", true},
+	} {
+		t.Run(tc.body, func(t *testing.T) {
+			server, calls := portalServer(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/api/organizations/key-org/prepaid/credits" || r.Header.Get("x-api-key") != "" {
+					t.Error("wrong Console request")
+				}
+				w.Header().Set("Set-Cookie", "sessionKey=rotated-cookie; Path=/; HttpOnly; Secure")
+				io.WriteString(w, tc.body)
+			})
+			portal := &Portal{Org: "key-org", Cookies: []PortalCookie{{Name: "sessionKey", Value: "console-cookie", Path: "/"}}}
+			q, err := portal.ClaudeBalance(context.Background(), server.Client(), server.URL, now)
+			if tc.invalid {
+				if !errors.Is(err, ErrQuotaFormat) {
+					t.Fatalf("%+v %v", q, err)
+				}
+			} else if err != nil || q.Credits != tc.credits || q.CreditState != tc.state || len(q.Windows) != 0 {
+				t.Fatalf("%+v %v", q, err)
+			}
+			call := (*calls)[0]
+			if call.Cookie != "sessionKey=console-cookie" || call.Authorization != "" || call.Accept != "application/json" {
+				t.Fatalf("%+v", call)
+			}
+			if len(portal.Cookies) != 1 || portal.Cookies[0].Value != "rotated-cookie" {
+				t.Fatalf("Console cookie not replaced: %+v", portal.Cookies)
+			}
+		})
+	}
+}
+
+func checkClaudeConsoleRejection(t *testing.T) {
+	for _, status := range []int{401, 403, 404, 500} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			server, _ := portalServer(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Set-Cookie", "sessionKey=rotated-cookie; Path=/")
+				w.WriteHeader(status)
+				io.WriteString(w, `{"message":"console-cookie rotated-cookie"}`)
+			})
+			portal := &Portal{Org: "key-org", Cookies: []PortalCookie{{Name: "sessionKey", Value: "console-cookie", Path: "/"}}}
+			_, err := portal.ClaudeBalance(context.Background(), server.Client(), server.URL, time.Time{})
+			if status != 500 {
+				if !errors.Is(err, ErrPortalLogin) {
+					t.Fatal(err)
+				}
+			} else {
+				var rejected *ErrProviderRejected
+				if !errors.As(err, &rejected) || rejected.Status != status || !strings.Contains(rejected.Body, "[redacted]") {
+					t.Fatalf("%v", err)
+				}
+			}
+			if text := exposedText(err); strings.Contains(text, "console-cookie") || strings.Contains(text, "rotated-cookie") {
+				t.Fatal("Console error exposed cookie")
+			}
+		})
+	}
+}
+
+func checkClaudeKeyOrganization(t *testing.T) {
+	for _, tc := range []struct {
+		name, org string
+		status    int
+	}{
+		{"organization header", "key-org", 200},
+		{"missing header", "", 200},
+		{"unauthorized", "", 401},
+		{"non-200 success", "key-org", 201},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			auth := &Auth{Provider: "claude", APIKey: "sk-ant-test-secret", WorkspaceID: "wrkspc_test"}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.RequestURI() != "/models?limit=100" || r.Header.Get("x-api-key") != auth.APIKey || r.Header.Get("anthropic-workspace-id") != auth.WorkspaceID || r.Header.Get("anthropic-version") != "2023-06-01" || r.Header.Get("Authorization") != "" {
+					t.Error("wrong key organization request")
+				}
+				w.Header().Set("anthropic-organization-id", tc.org)
+				w.WriteHeader(tc.status)
+				io.WriteString(w, `{"message":"sk-ant-test-secret"}`)
+			}))
+			defer server.Close()
+			client := NewClient(auth, Options{ModelsURL: server.URL + "/models?limit=100", Headers: func(string) map[string]string {
+				return map[string]string{"anthropic-version": "2023-06-01"}
+			}})
+			transport := client.http.Transport
+			client.http.Transport = quotaTransport(func(req *http.Request) (*http.Response, error) {
+				deadline, ok := req.Context().Deadline()
+				if !ok || deadline.After(time.Now().Add(portalTimeout)) {
+					t.Error("organization request has no bounded deadline")
+				}
+				return transport.RoundTrip(req)
+			})
+			org, err := client.Organization(context.Background())
+			client.http.Transport = transport
+			if tc.status != 200 {
+				accessErr := client.CheckAccess(context.Background())
+				if err == nil || !reflect.DeepEqual(err, accessErr) || strings.Contains(exposedText(err), auth.APIKey) || org != "" {
+					t.Fatalf("org=%q err=%v access=%v", org, err, accessErr)
+				}
+			} else if tc.org == "" {
+				if err == nil || err.Error() != "조직 id가 없음" || org != "" {
+					t.Fatalf("org=%q err=%v", org, err)
+				}
+			} else if err != nil || org != tc.org {
+				t.Fatalf("org=%q err=%v", org, err)
 			}
 		})
 	}

@@ -67,14 +67,14 @@ func portalRound(ctx context.Context, dir, key, base string, now time.Time) (cod
 	if err != nil {
 		return codex.Quota{}, nil, nil
 	}
-	var portal codex.HivePortal
+	var portal codex.Portal
 	if json.Unmarshal(seen, &portal) != nil {
 		return codex.Quota{}, nil, nil
 	}
 	if base == "" {
 		base = codex.HivePortalBase
 	}
-	q, err := portal.Balance(ctx, nil, base, now)
+	q, err := portal.HiveBalance(ctx, nil, base, now)
 	if errors.Is(err, codex.ErrPortalLogin) {
 		return q, seen, &portalRejected{session: seen}
 	}
@@ -95,7 +95,7 @@ func (e *portalRejected) Unwrap() error { return codex.ErrPortalLogin }
 
 // A lock wait or another owner's file is skipped, because the file wins (§8.1).
 // Every other failure is errPortalSessionWrite: a silent skip would report a session the file lacks.
-func savePortalCookies(ctx context.Context, session string, portal *codex.HivePortal, seen []byte) error {
+func savePortalCookies(ctx context.Context, session string, portal *codex.Portal, seen []byte) error {
 	wait, cancel := context.WithTimeout(ctx, portalLockWait)
 	defer cancel()
 	release, err := codex.LockFile(wait, portalLockPath(session))
