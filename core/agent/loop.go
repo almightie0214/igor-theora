@@ -26,6 +26,7 @@ type loop struct {
 	pauseCalls                 bool
 	lastInput                  int
 	skipInput                  bool
+	sent                       codex.Request
 	lastTarget                 codex.TargetAccount
 	cache                      cacheState
 	requests                   requestLog
@@ -93,16 +94,10 @@ func (l *loop) run(parent context.Context) (Result, error) {
 		if err := l.budget(ctx, parent); err != nil {
 			return l.result, err
 		}
-		if err := l.compactIfNeeded(ctx); err != nil {
-			return l.result, requestFailure(parent, ctx, err)
-		}
-		if err := l.budget(ctx, parent); err != nil {
-			return l.result, err
-		}
 		if done, err := l.chatBoundary(ctx); done || err != nil {
 			return l.result, err
 		}
-		resp, err := l.complete(ctx)
+		resp, err := l.request(ctx, parent)
 		if err != nil {
 			return l.result, requestFailure(parent, ctx, err)
 		}
@@ -207,9 +202,36 @@ func validateLimits(l Limits, continued bool) error {
 	return nil
 }
 
+// request sends the conversation and, when the target's window refuses it as
+// it is, compacts for that window and sends again. Only a smaller window may
+// shrink it a second time; anything else is a compaction failure (§7.5).
+func (l *loop) request(ctx, parent context.Context) (codex.Response, error) {
+	window := 0
+	for {
+		resp, err := l.complete(ctx)
+		var tooSmall *codex.ErrWindowTooSmall
+		if !errors.As(err, &tooSmall) {
+			return resp, err
+		}
+		if tooSmall.ContextTokens <= 0 || (window > 0 && tooSmall.ContextTokens >= window) {
+			return resp, compactionError(err)
+		}
+		window = tooSmall.ContextTokens
+		if err := l.compactToWindow(ctx, parent, l.sent, window); err != nil {
+			return resp, err
+		}
+		if err := l.budget(ctx, parent); err != nil {
+			return resp, err
+		}
+	}
+}
+
 func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 	req := codex.Request{Provider: l.spec.ProviderName, Model: l.spec.Model, Effort: l.spec.Effort, ServiceTier: l.spec.ServiceTier, Fallback: l.spec.Fallback,
-		Instructions: l.spec.Instructions, RunID: l.spec.RunID, CacheKey: l.spec.CacheKey, Items: l.result.Conversation.Items, Tools: specTools(l.spec)}
+		Instructions: l.spec.Instructions, RunID: l.spec.RunID, CacheKey: l.spec.CacheKey, Items: l.result.Conversation.Items, Tools: specTools(l.spec),
+		ContextTokens: l.spec.ContextTokens}
+	req.NeedsWindow = l.requestWindow(req)
+	l.sent = req
 	data, err := l.requestPayload(req)
 	if err != nil {
 		return codex.Response{}, err
@@ -232,7 +254,9 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 	if err != nil {
 		// The rejection status and scrubbed body live only in err; keep them
 		// in the run's events. A sink failure must not mask the provider error.
-		if ctx.Err() == nil {
+		// A window refusal is not a provider error: the loop decides next.
+		var tooSmall *codex.ErrWindowTooSmall
+		if ctx.Err() == nil && !errors.As(err, &tooSmall) {
 			_ = l.emit(Note, map[string]string{"provider_error": err.Error()})
 		}
 		return resp, err

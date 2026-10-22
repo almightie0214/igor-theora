@@ -27,7 +27,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RunTemporaryPaths — run별 임시 경로는 tool 경로와 argv에서 같은 격리 디렉터리를 가리키고 다른 작업 자료와 섞이지 않는다. — DESIGN §7.3
 - OutputReferences — 잘린 tool·gate 원문은 소유 run·Task 경계 안에서 줄 offset으로 다시 읽을 수 있고 UTF-8 경계와 생략량을 보존한다. — DESIGN §7.3·§7.4·§6.5
 - RequestHistory — 요청 참조 압축은 대화 원문과 tool 호출·결과 대응을 바꾸지 않고 유효하지 않은 참조를 거부한다. — DESIGN §7.4
-- Compaction — 요청 전체 문자와 실측 입력 토큰의 비율로 수위를 추정해 차면 packet·현재 지시·유효 호출 쌍을 보호하며 checkpoint로 줄이고 안전하게 줄일 수 없으면 재시도 없이 실패한다. — DESIGN §7.5
+- Compaction — 요청 전체 문자와 실측 입력 토큰의 비율로 수위를 추정해 응답할 모델의 창에서 고정 프롬프트를 뺀 기준으로 보고 작은 창에는 그 창에 맞춰 줄이거나 나눠 요약하며, packet·현재 지시·유효 호출 쌍을 보호하고 안전하게 줄일 수 없으면 재시도 없이 실패한다. — DESIGN §7.5
 - ChatCheckpointRequest — 대화 요약 요청은 run checkpoint와 같은 instructions·schema·자료 머리말 및 판별 경계를 쓰며 대화 model snapshot을 유지한다. — DESIGN §7.5
 - Checkpoint — 요약은 이전 checkpoint의 활성 항목과 제거 기록을 함께 받아 지정 스키마의 전체 목록·증분만 돌려주고 변경 파일·명령·예산 등 기계 필드는 실행 기록에서 만들어 모델이 덮어쓰지 못하며 delta는 OutputSchema 유무로 식별한다. — DESIGN §7.5
 - ContinuedBudget — 이어 간 대화의 첫 응답과 모델 전환은 이전 입력을 다시 과금하지 않으며 새 창의 입력 적합성은 직전 실측으로 판정한다. — DESIGN §7.5·§7.6
@@ -254,7 +254,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GateCommand — gate 명령은 엔진과 같은 현재 tree 정의·affected·없음 규칙으로 실행하고 결과·revision·exit를 보고한다. — DESIGN §6·§10
 - UICheck — uicheck는 fixture 콘솔 화면을 정해진 수만큼 캡처해 모두 캡처한 뒤 각각 asset 하나와 질문 표로 판정을 요청하고, enabled 질문의 임계값 초과만 실패로 하며 판정 꺼짐·캡처 실패는 요청 없이, Jev 요청 오류는 요청 뒤에 SKIPPED로 통과시키되 SKIPPED도 요약과 `--out` 보고서를 남기고, calibrate는 캡처를 먼저 모두 끝낸 뒤 질문별 AUROC와 두 집합을 분리하는 임계값을 내되 양성·음성 표본은 그 질문 행의 적용 화면과 그 행의 변형에서만 만든다. — DESIGN §14.2·§10
 - LoginAccounts — 등록 표·설정의 provider ID와 생성자 대응이 같고 추가한 키 provider도 auth 파일로 로드·요청하며, CLI는 Login인 항목만 받고 로그인·logout은 다음 계정 연결·지정 계정 해제와 엔진 알림을 한다. — DESIGN §8.1·§8.4
-- AccountSelection — 요청은 역할 모델·계정 순서를 따르며 거부·모델 미지원·사용량·크레딧에 따라 같은 요청을 다음 유효 대상으로 보내고 reasoning은 provider 출처·계정 전환 규칙대로 전달하며 Claude 요청·응답에만 설정된 캐시 시간을 붙인다. — DESIGN §8.4·§8.5
+- AccountSelection — 요청은 역할 모델·계정 순서를 따르며 거부·모델 미지원·사용량·크레딧에 따라 같은 요청을 다음 유효 대상으로 보내고 창이 부족한 대상에는 보내지 않고, reasoning은 provider 출처·계정 전환 규칙대로 전달하며 Claude 요청·응답에만 설정된 캐시 시간을 붙인다. — DESIGN §8.4·§8.5
 - AccountProfiles — 프로필 조회는 허용 시점·provider만 읽어 이메일·플랜·추정 갱신일을 표시하고 실패 때 이전 유효 정보를 지킨다. — DESIGN §8.5
 - QuotaRefresh — 사용량은 계정별 저장 관측으로 읽고 명시 새로고침과 제한된 한도 거부 조회만 수행해 로그아웃된 계정을 되살리지 않는다. — DESIGN §8.5
 - JudgeSettings — Jev 키 검증·토글·삭제는 비밀을 응답에 싣지 않으며 다음 판정부터 반영되고 키가 없어도 엔진은 fail-open으로 시작하며, 설정 모델의 401 외 실패는 jev-latest로 한 번 재시도한다. — DESIGN §13.2·§12.9
@@ -291,7 +291,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - TelegramConversation — Telegram 답장은 Task 질문·브리핑의 원래 요청에 적용하고 대화 답·안내와 승인 카드의 내용을 표시한다. — DESIGN §12·§19.5
 - TelegramChat — 일반 글은 설정 유무와 관계없이 Telegram 대화의 queue 입력으로 수용해 답을 한 번 송신하고 모든 대화의 승인 답장을 원래 요청에 결정하며 압축·초기화·삭제 뒤 재생성을 지원하고, 새 대화는 설정 기본 범위를 복사하되 기존 개별 범위는 유지한다. — DESIGN §19.5·§20.11
 - ComparisonViews — 비교 등록·실행·보고는 같은 원 Task의 arm과 단일 attempt 장부를 사용하고 일반 Goal 실행·병합·issue와 섞이지 않는다. — DESIGN §10
-- RoleWindows — 실행 역할 창은 보일 모델의 저장 능력·provider 카탈로그·알려진 표 순으로 정하고 역할 항목의 남은 창 키는 모르는 키로 버리며, 창을 모르는 항목은 모델 사슬에서 빼고 남는 항목이 없을 때만 시작을 거부하고 비교 arm은 항목을 빼지 않고 거부한다. — DESIGN §11.2
+- RoleWindows — 실행 역할 창은 남은 첫 항목의 창이고 항목마다 자기 창을 싣고 보일 모델의 저장 능력·provider 카탈로그·알려진 표 순으로 정하며 역할 항목의 남은 창 키는 모르는 키로 버리고, 창을 모르는 항목은 모델 사슬에서 빼고 남는 항목이 없을 때만 시작을 거부하고 비교 arm은 항목을 빼지 않고 거부한다. — DESIGN §11.2
 - RetroControls — 회고 설정·즉시 실행·지표·카드·알림은 같은 기간과 근거를 표시하고 현재 작업 트리의 코드 중복 지표를 기간과 무관하게 보이며 카드 채택 전 Task 등록을 실행하지 않는다. 현재 tree 줄 수 지표는 retro packet에만 실리고 CLI·콘솔 지표에는 보이지 않는다. — DESIGN §10·§12.8·§19.8
 
 ## 계약이 아닌 것
