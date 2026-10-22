@@ -1,6 +1,6 @@
 // Shipped console actions and source-scoped SSE observations with an isolated HTTP boundary.
 import assert from 'node:assert/strict';
-import {document,run,flush,move,V,projects,engines} from './console_dom_fixture.mjs';
+import {document,run,flush,move,V,projects,engines,snapshot,executionControls} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id);
 await move('/tasks?project=A&view=status');
 run(`
@@ -28,11 +28,20 @@ const refresh=()=>run('screenRows({project:currentProject(),engine:menuData.engi
 const show=()=>{$('engine').onclick();assert.ok($('engine-menu').matches(':popover-open'));};
 const item=(action,source='A')=>$('engine-menu').querySelector('[data-action="'+action+'"][data-source="'+source+'"]');
 const labels=()=>$('engine-menu').querySelectorAll('[role="menuitem"]').map(n=>n.textContent);
-for(const contract of [0,1]){
- data.execution.contract=contract;data.engine.state='stopped';await refresh();show();
+for(const [contract,state] of [[0,'stopped'],[0,'running'],[1,'stopped']]){
+ data.execution.contract=contract;data.engine.state=state;await refresh();show();
  assert.ok(item('engine-start'));assert.equal(item('engine-stop'),null);assert.equal(item('engine-reload'),null);
  assert.equal(document.querySelector('#goal-board [data-action="goal-start"]'),null);
  $('engine-menu').hidePopover();
+ if(contract===0 && state==='running'){
+  assert.ok($('engine').textContent.includes('엔진 실행 중'));
+  snapshot.engine=data.engine;executionControls.A=data.execution;
+  await move('/projects');
+  const cell=document.querySelector('.project-table [data-action="engine-start"][data-source="A"]')?.closest('td');
+  assert.ok(cell);assert.ok(cell.textContent.includes('엔진 실행 중'));
+  assert.equal(cell.querySelector('[data-action="engine-stop"]'),null);
+  await move('/tasks?project=A&view=status');
+ }
 }
 for(const [state,restarting,label] of [['running',false,'엔진 실행 중'],['running',true,'엔진 재시작 중'],['stopped',false,'엔진 꺼짐']]){
  data.engine.state=state;data.engine.restarting=restarting;await refresh();

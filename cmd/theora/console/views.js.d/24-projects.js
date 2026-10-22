@@ -5,7 +5,7 @@ export function engineLabel(engine) {
 }
 export function engineButtons(project,engine,pending=null,menu=false) {
  if(!engine || engine.error || project.error)return `<span class="muted" title="${esc(engine?.error||project.error||'')}">상태 확인 불가</span>`;
- const stopped=engine.state==='stopped', action=stopped?'engine-start':'engine-stop';
+ const stopped=project.execution?.contract===0 || engine.state==='stopped', action=stopped?'engine-start':'engine-stop';
  const waiting=pending?.source===project.id;
  const label=waiting?(pending.action==='engine-start'?'켜는 중…':'끄는 중…'):stopped?'엔진 켜기':'엔진 끄기';
  const attrs=`data-source="${esc(project.id)}" ${menu?'role="menuitem"':''} class="${menu?'btn':'small-label'}${stopped?'':' menu-danger'}" ${pending?'disabled':''}`;
