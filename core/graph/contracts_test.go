@@ -49,6 +49,7 @@ func TestTaskReadiness(t *testing.T) {
 		{"StartableIgnoresSharedPaths", checkStartableIgnoresSharedPaths},
 		{"IsolatedTasksSkipTouchBlocking", checkIsolatedTasksSkipTouchBlocking},
 		{"ReadyWaitsForOtherGoal", checkReadyWaitsForOtherGoal},
+		{"UnfinishedChainLengths", checkUnfinishedChainLengths},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -74,6 +75,7 @@ func TestExecutionSelection(t *testing.T) {
 		{"ExecutionScope", checkExecutionScope},
 		{"ExecutionScopeInvalid", checkExecutionScopeInvalid},
 		{"ExecutionCandidates", checkExecutionCandidates},
+		{"GoalPriorityGroups", checkGoalPriorityGroups},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -254,6 +256,73 @@ func checkExecutionScope(t *testing.T) {
 	got, err = ExecutionScope(tasks, edges, "task", "b/last", true)
 	if err != nil || len(got) != 1 || got[0].ID != "last" {
 		t.Fatalf("completed boundary: %+v, %v", got, err)
+	}
+}
+
+func checkUnfinishedChainLengths(t *testing.T) {
+	tasks := []Task{
+		{GoalID: "a", ID: "root", Status: ReadyStatus},
+		{GoalID: "a", ID: "short", Status: Paused},
+		{GoalID: "b", ID: "middle", Status: Pending},
+		{GoalID: "b", ID: "blocked", Status: Blocked, BlockedReason: "needs_input: answer"},
+		{GoalID: "c", ID: "last", Status: Pending},
+		{GoalID: "a", ID: "done", Status: Done},
+		{GoalID: "a", ID: "closed", Status: Blocked, BlockedReason: "closed: withdrawn"},
+		{GoalID: "a", ID: "tail", Status: Pending},
+	}
+	edges := []Edge{
+		{GoalID: "a", From: "root", To: "short"},
+		{GoalID: "b", FromGoal: "a", From: "root", To: "middle"},
+		{GoalID: "b", From: "middle", To: "blocked"},
+		{GoalID: "c", FromGoal: "b", From: "blocked", To: "last"},
+		{GoalID: "a", From: "root", To: "done"},
+		{GoalID: "a", From: "root", To: "closed"},
+		{GoalID: "a", From: "done", To: "tail"},
+		{GoalID: "a", From: "closed", To: "tail"},
+	}
+	want := map[string]int{"a/root": 3, "a/short": 0, "b/middle": 2, "b/blocked": 1, "c/last": 0, "a/tail": 0}
+	if got := ChainLengths(tasks, edges); !reflect.DeepEqual(got, want) {
+		t.Fatalf("lengths: %v, want %v", got, want)
+	}
+	tasks[3].Status, tasks[3].BlockedReason = Blocked, "closed: withdrawn"
+	want = map[string]int{"a/root": 1, "a/short": 0, "b/middle": 0, "c/last": 0, "a/tail": 0}
+	if got := ChainLengths(tasks, edges); !reflect.DeepEqual(got, want) {
+		t.Fatalf("closed boundary: %v, want %v", got, want)
+	}
+}
+
+func checkGoalPriorityGroups(t *testing.T) {
+	tasks := []Task{
+		{GoalID: "base", ID: "root", Status: Paused, Touches: []string{"base/"}},
+		{GoalID: "base", ID: "middle", Status: Blocked, BlockedReason: "needs_input: answer"},
+		{GoalID: "high", ID: "last", Status: Pending},
+		{GoalID: "low", ID: "last", Status: Pending},
+		{GoalID: "low", ID: "done", Status: Done},
+		{GoalID: "low", ID: "closed", Status: Blocked, BlockedReason: "closed: withdrawn"},
+		{GoalID: "base", ID: "old", Status: Pending},
+		{GoalID: "off", ID: "alone", Status: ReadyStatus},
+	}
+	edges := []Edge{
+		{GoalID: "base", From: "root", To: "middle"},
+		{GoalID: "high", FromGoal: "base", From: "middle", To: "last"},
+		{GoalID: "low", FromGoal: "base", From: "middle", To: "last"},
+		{GoalID: "low", From: "done", To: "last"},
+		{GoalID: "low", From: "closed", To: "last"},
+		{GoalID: "low", FromGoal: "base", From: "old", To: "done"},
+		{GoalID: "low", FromGoal: "base", From: "old", To: "closed"},
+	}
+	ranks, groups := PriorityGroups(tasks, edges, map[string]int{"high": 1, "low": 2, "off": 0})
+	wantRanks := map[string]int{"base/root": 1, "base/middle": 1, "high/last": 1, "low/last": 2}
+	wantGroups := map[string][]TaskRef{
+		"high": {{GoalID: "base", ID: "root", Touches: []string{"base/"}}, {GoalID: "base", ID: "middle"}, {GoalID: "high", ID: "last"}},
+		"low":  {{GoalID: "base", ID: "root", Touches: []string{"base/"}}, {GoalID: "base", ID: "middle"}, {GoalID: "low", ID: "last"}},
+	}
+	if !reflect.DeepEqual(ranks, wantRanks) || !reflect.DeepEqual(groups, wantGroups) {
+		t.Fatalf("ranks=%v groups=%+v", ranks, groups)
+	}
+	groups["high"][0].Touches[0] = "changed"
+	if tasks[0].Touches[0] != "base/" || groups["low"][0].Touches[0] != "base/" {
+		t.Fatal("groups alias touches")
 	}
 }
 
