@@ -35,7 +35,7 @@ type compareTaskMeta struct {
 	Role   engine.Role `json:"role"`
 }
 
-// Route registration through compare's issue-free path or the ordinary DB commands.
+// compare add is issue-free, so it does not go through the ordinary DB commands.
 func databaseWithCompare(ctx context.Context, a arguments, cfg config.Config, cwd string, out io.Writer, logger *slog.Logger) (int, error) {
 	if a.command == "compare add" {
 		return compareAddCommand(ctx, a, cfg, cwd, out, logger)
