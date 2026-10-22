@@ -96,14 +96,20 @@ export function detailActions(task) {
   return run+(task.status==='blocked'?actionButton('재시도','retry',`data-source="${esc(task.project||'')}"`):'');
 }
 export function goalBoardTable(order={}) {
- return tableFrame('goals','goal-board','',{...order,arrow:icons.down,filterIcon:icons.filter})+'<div id="goal-empty" hidden></div>';
+ return '<div id="goal-priority"></div>'+tableFrame('goals','goal-board','',{...order,arrow:icons.down,filterIcon:icons.filter})+'<div id="goal-empty" hidden></div>';
+}
+export function goalPriority(items,busy=false,error='',available=true) {
+ const disabled=busy||!available;
+ const rows=items.map(g=>g?`<div role="listitem" data-priority-item="${esc(g.id)}" data-priority-goal tabindex="${disabled?-1:0}" aria-label="${esc(goalLabel(g,true))} · Alt+↑/↓로 순서 이동">${orderHandle()}<span data-user>${esc(goalLabel(g,true))}</span></div>`:'<div role="listitem" data-priority-item="" data-priority-divider>이 위의 Goal을 먼저 처리합니다</div>').join('');
+ const empty=items[0]===null?'<p class="muted">Goal을 여기로 끌어 놓으면 먼저 처리합니다 · 비어 있으면 전체 최단 순서</p>':'';
+ return `<fieldset class="goal-priority" ${disabled?'disabled':''} aria-busy="${busy}"><legend>우선순위</legend>${empty}<div class="priority-list" role="list">${rows}</div>${error?`<p class="error-text" role="alert">${esc(error)}</p>`:''}</fieldset>`;
 }
 function goalWaitChips(waits,goals,dep='선행 G-',touches='파일 대기 G-') {
  return (waits||[]).map(w=>{const g=goals.find(g=>g.id===w.goal);return `<span class="chip goal-wait" title="${esc(g?goalLabel(g,true):`G-${w.seq}`)}">${esc(w.kind==='dep'?dep:touches)}${esc(w.seq)}</span>`;}).join('');
 }
 export function goalGroup(g,folded,goals=[],goalPending=null) {
  const caption=[g.project_name,goalLabel(g,true)].filter(Boolean).join(' · ');
- const chip=g.stopped?'<span class="chip">종료됨</span>':'';
+ const chip=(g.priority>0?`<span class="chip">우선 ${g.priority}</span>`:'')+(g.stopped?'<span class="chip">종료됨</span>':'');
  const pending=goalPending?.goal===g.id?goalPending.action:'', start=pending?pending==='goal-start':g.stopped;
  const label=pending?(start?'시작 중…':'종료 중…'):(start?'시작':'종료');
  const action=g.execution?.contract===1?(['done','closed'].includes(g.status)?'':bulkExecution(g.execution_ui,false,true)):['done','closed'].includes(g.status)?'':`<button data-user data-app-label="${esc(label)}" class="goal-stop icon-btn execution-icon ${start?'btn-accent':''}" aria-label="${esc([g.project_name,goalLabel(g,true),label].filter(Boolean).join(' · '))}" aria-description="${start?'이 Goal의 새 Task를 시작합니다.':'이 Goal의 새 Task를 시작하지 않습니다. 진행 중인 attempt는 끝까지 갑니다.'}" data-icon="${start?'play':'square'}" data-action="goal-${start?'start':'stop'}" data-goal="${esc(g.id)}" data-source="${esc(g.project||'')}" ${pending?'disabled aria-busy="true"':''} >${icons[start?'play':'square']}</button>`;

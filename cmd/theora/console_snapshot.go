@@ -411,7 +411,7 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 			consoleExecutionRow(control, row, t, states[g.ID+"/"+t.ID], run, ok)
 			ts = append(ts, row)
 		}
-		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "summary": g.Summary, "status": status, "closed": status == "closed", "stopped": g.Stopped, "done": done, "total": len(tasks), "issue": g.Issue, "issue_wait": goalIssueWait(g), "issue_close_failed": issueFailure})
+		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "priority": g.Priority, "summary": g.Summary, "status": status, "closed": status == "closed", "stopped": g.Stopped, "done": done, "total": len(tasks), "issue": g.Issue, "issue_wait": goalIssueWait(g), "issue_close_failed": issueFailure})
 	}
 	consoleLinks(ts)
 	sort.Slice(gs, func(i, j int) bool { return consoleGoalLess(gs[i], gs[j]) })

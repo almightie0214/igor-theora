@@ -636,6 +636,7 @@ func TestEngineWake(t *testing.T) {
 }
 
 func TestExecutionRequests(t *testing.T) {
+	t.Run("GoalPriority", caseExecutionPriorityRequests)
 	t.Run("ExecutionCommandScopes", caseExecutionCommandScopes)
 	t.Run("ExecutionRemovedCommands", caseExecutionRemovedCommands)
 	t.Run("ExecutionComparisonCommands", caseExecutionComparisonCommands)

@@ -1,5 +1,5 @@
 // Only the console's own project carries the run-scope control, so another project's rows cannot target it.
-Object.assign(state,{goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',graphSerial:0});
+Object.assign(state,{goalBusy:new Set(),priorities:new Map(),goalBoardHTML:'',graphHTML:'',graphSerial:0});
 const ownScope=project=>project===currentProject()?state.snapshot.control:null;
 function boardRowsControl(t) {return ownScope(t.project);}
 function boardEngine() {return state.snapshot.engine.state;}
@@ -8,6 +8,7 @@ function rowProject(t) {return state.project?'':t.project_name||t.project||'';}
 function rowLabel(t) {return [rowProject(t),V.taskLabel(t),V.statusName(V.taskStatus(t))].filter(Boolean).join(' · ');}
 function goalBoard() {
  if(!$('goal-board')){$('content').innerHTML=V.goalBoardTable();state.goalBoardHTML='';}
+ paintPriority();
  const d=boardData(), all=[...d.tasks,...(d.graph_tasks||[])];
  const q=state.query.toLowerCase();
  const matches=t=>V.taskMatches(t,q) && columnMatches(t);
@@ -42,6 +43,61 @@ function goalBoard() {
  }
  markSelected();
 }
+function priorityItems(project) {
+ const goals=(sourceViews.get(project)?.goals||[]).filter(g=>!['done','closed'].includes(g.status) && !g.id.startsWith('theora-'));
+ return [...goals.filter(g=>g.priority>0).sort((a,b)=>a.priority-b.priority),null,...goals.filter(g=>!g.priority).sort((a,b)=>a.seq-b.seq)];
+}
+function paintPriority() {
+ const box=$('goal-priority');if(!box)return;
+ if(state.dragging?.list.closest('#goal-priority')===box)return;
+ const project=state.project, control=sourceViews.get(project)?.execution, entry=state.priorities.get(project);
+ box.dataset.project=project;
+ const html=project && control?.contract===1?V.goalPriority(entry?.busy?entry.items:priorityItems(project),!!entry?.busy,entry?.error||'',control.available):'';
+ if(box.priorityHTML===html)return;
+ const focus=document.activeElement?.closest('[data-priority-goal]')?.dataset.priorityItem;
+ box.innerHTML=html;box.priorityHTML=html;
+ if(focus)priorityFocus(box,focus);
+}
+function priorityFocus(box,id) {
+ [...box.querySelectorAll('[data-priority-goal]')].find(row=>row.dataset.priorityItem===id)?.focus({preventScroll:true});
+}
+function priorityOrderable(list) {
+ const project=list.closest('#goal-priority')?.dataset.project;
+ return project===state.project && sourceViews.get(project)?.execution?.available && !state.priorities.get(project)?.busy;
+}
+async function priorityDropped(d,changed,discard=false) {
+ if(discard || !changed){paintPriority();return;}
+ const project=d.list.closest('#goal-priority').dataset.project, control=sourceViews.get(project)?.execution;
+ const ids=[...d.list.querySelectorAll('[data-priority-item]')].map(row=>row.dataset.priorityItem), split=ids.indexOf('');
+ const goals=sourceViews.get(project)?.goals||[], items=ids.map(id=>id?goals.find(g=>g.id===id):null);
+ const entry={busy:true,error:'',items};state.priorities.set(project,entry);paintPriority();
+ try {
+  const result=await executionUI().priority(project,ids.slice(0,split),control);
+  if(result.error || result.accepted!==true) {
+   entry.error=result.error?.message||'우선순위 접수를 확인할 수 없습니다.';
+   // A conflict can precede its SSE rows; read the source without the board's search filter.
+   const before=sourceViews.get(project), data=await get('/api/project-board?project='+encodeURIComponent(project));
+   const latest=data.execution?.[project], view=sourceViews.get(project);
+   if(view && latest && (view===before || latest.generation>view.execution?.generation) && acceptExecution(project,latest)) {
+    view.goals=data.goals;view.execution=latest;sourceControls.set(project,latest);rebuildBoard();
+   }
+  }
+ } catch(error){entry.error=[entry.error,error.message].filter(Boolean).join(' · ');}
+ finally {
+  entry.busy=false;
+  if(screen==='tasks' && state.boardView==='goals')goalBoard();
+ }
+}
+document.addEventListener('keydown',event=>{
+ const row=event.target.closest?.('[data-priority-goal]');
+ if(!row || !event.altKey || !['ArrowUp','ArrowDown'].includes(event.key) || state.dragging)return;
+ event.preventDefault();
+ const list=row.closest('.priority-list');if(!priorityOrderable(list))return;
+ const items=[...list.querySelectorAll('[data-priority-item]')], at=items.indexOf(row), up=event.key==='ArrowUp', other=items[at+(up?-1:1)];
+ if(!other)return;
+ list.insertBefore(up?row:other,up?other:row);
+ priorityDropped({entry:row,list},true);
+});
 function toggleGoalGroup(id) {
  const g=boardData().goals.find(g=>V.goalKey(g)===id);
  const folded=id==='@finished'?state.goalFolds.get(id)!==false:goalFold(g);
