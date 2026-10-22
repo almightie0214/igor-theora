@@ -189,10 +189,8 @@ func checkRefusedAdd(t *testing.T, mode, dir string, calls []projectCall) {
 	if _, err := os.Lstat(projectConfigPath(dir)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("refused add wrote settings", err)
 	}
-	for _, call := range calls {
-		if call.args[0] == "reset" {
-			t.Fatal("refused add reset the index", call.args)
-		}
+	if slices.ContainsFunc(calls, func(c projectCall) bool { return c.args[0] == "reset" }) {
+		t.Fatal("refused add reset the index")
 	}
 }
 
@@ -200,20 +198,19 @@ func caseProjectAddBranch(t *testing.T) {
 	for _, tc := range []struct {
 		name, settings, head string
 		hasSettings, hasRepo bool
-		ok                   bool
 		want                 string
 	}{
-		{"head-main", "", "main", false, true, true, "main"},
-		{"head-master", "", "master", false, true, true, "master"},
-		{"head-other", "", "topic", false, true, false, ""},
-		{"head-detached", "", "", false, true, false, ""},
-		{"settings-win", "develop", "develop", true, true, true, "develop"},
-		{"settings-head-mismatch", "develop", "main", true, true, false, ""},
-		{"init-main", "", "", false, false, true, "main"},
+		{"head-main", "", "main", false, true, "main"},
+		{"head-master", "", "master", false, true, "master"},
+		{"head-other", "", "topic", false, true, ""},
+		{"head-detached", "", "", false, true, ""},
+		{"settings-win", "develop", "develop", true, true, "develop"},
+		{"settings-head-mismatch", "develop", "main", true, true, ""},
+		{"init-main", "", "", false, false, "main"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			branch, failures := projectBranch(tc.head, tc.settings, tc.hasSettings, tc.hasRepo)
-			if (len(failures) == 0) != tc.ok || branch != tc.want {
+			if branch != tc.want || (len(failures) == 0) != (tc.want != "") {
 				t.Fatal(branch, failures)
 			}
 		})
@@ -260,11 +257,9 @@ func caseProjectAddMissingPath(t *testing.T) {
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		t.Fatal("missing path was not created", err)
 	}
-	initialized := false
-	for _, call := range stub.calls {
-		initialized = initialized || call.args[0] == "init" && reflect.DeepEqual(call.args, []string{"init", "-b", "main"})
-	}
-	if !initialized {
+	if !slices.ContainsFunc(stub.calls, func(c projectCall) bool {
+		return reflect.DeepEqual(c.args, []string{"init", "-b", "main"})
+	}) {
 		t.Fatal("new repository was not initialized on main", stub.calls)
 	}
 	cfg, err := config.Load(projectConfigPath(dir))
@@ -326,11 +321,7 @@ func caseProjectAddSettingsNoGit(t *testing.T) {
 	if code != 0 || err != nil {
 		t.Fatal(code, err, out.String())
 	}
-	initialized := false
-	for _, call := range stub.calls {
-		initialized = initialized || call.args[0] == "init"
-	}
-	if !initialized || !strings.Contains(out.String(), "git: initialized") {
+	if !slices.ContainsFunc(stub.calls, func(c projectCall) bool { return c.args[0] == "init" }) || !strings.Contains(out.String(), "git: initialized") {
 		t.Fatal("settings without git were not initialized", out.String(), stub.calls)
 	}
 	if readFileString(t, projectConfigPath(dir)) != before {
@@ -955,42 +946,43 @@ func caseProjectBrokenSettings(t *testing.T) {
 // project changes and the list stays unchanged.
 func caseProjectDatabaseLink(t *testing.T) {
 	projectHome(t)
-	dir := t.TempDir()
-	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
-	external := t.TempDir()
-	if os.Symlink(external, filepath.Join(dir, ".theora", "data")) == nil {
-		if code, err, out := addFor(t, dir, &projectStub{}); code != 2 || err == nil {
+	external, linked := t.TempDir(), t.TempDir()
+	writeTestFile(t, filepath.Join(linked, "go.mod"), "module fixture\n")
+	if err := os.MkdirAll(filepath.Join(linked, ".theora"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	// The link exists on platforms that allow one, so the registration itself
+	// must refuse it; either way the wrong-type entries below take that route.
+	if projectLink(t, external, filepath.Join(linked, ".theora", "data")) {
+		if code, err, out := addFor(t, linked, &projectStub{}); code != 2 || err == nil {
 			t.Fatal("linked data directory was accepted", code, err, out)
 		}
-		if entries, err := os.ReadDir(external); err != nil || len(entries) != 0 {
-			t.Fatal("database escaped the project", entries, err)
-		}
-		if registry, _ := projectRegistryRead(); len(registry.Projects) != 0 {
-			t.Fatal("linked data path reached the list", registry)
+	}
+	for _, bad := range []struct{ file, want string }{
+		{".theora/data", ".theora/data"}, {".theora/data/core.sqlite3/keep", ".theora/data/core.sqlite3"},
+	} {
+		dir := t.TempDir()
+		writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
+		writeTestFile(t, filepath.Join(dir, filepath.FromSlash(bad.file)), "not what is required")
+		if code, err, out := addFor(t, dir, &projectStub{}); code != 2 || err == nil || !strings.Contains(out, bad.want+" must be a ") {
+			t.Fatal("wrong data path was accepted", bad.file, code, err, out)
 		}
 	}
-	// A data path of the wrong type reaches the same boundary.
-	for name, regular := range map[string]bool{".theora/data": true, ".theora/data/core.sqlite3": false} {
-		root := t.TempDir()
-		path := filepath.Join(root, filepath.FromSlash(name))
-		if regular {
-			writeTestFile(t, path, "not a directory")
-		} else {
-			writeTestFile(t, filepath.Join(path, "keep"), "")
-		}
-		if failures := projectFileChecks(root); !strings.Contains(fmt.Sprint(failures), name+" must be a ") {
-			t.Fatal("wrong target type passed validation", name, failures)
-		}
+	registry, readErr := projectRegistryRead()
+	entries, listErr := os.ReadDir(external)
+	if len(registry.Projects) != 0 || readErr != nil || listErr != nil || len(entries) != 0 {
+		t.Fatal("refused data path reached the list or the linked target", registry, entries, readErr, listErr)
 	}
 }
 
 // caseProjectCreatedPhysicalPath checks a created directory is stored by its
-// physical spelling.
+// physical spelling, the one every later read resolves.
 func caseProjectCreatedPhysicalPath(t *testing.T) {
 	projectHome(t)
 	parent := t.TempDir()
-	// A link when the process may make one, otherwise a case-only spelling.
-	if os.Symlink(filepath.Join(parent, "real"), filepath.Join(parent, "alias")) == nil {
+	// A link to the real directory when the process may make one, otherwise a
+	// case-only spelling: both differ from the spelling the add was given.
+	if projectLink(t, parent, filepath.Join(parent, "alias")) {
 		parent = filepath.Join(parent, "alias")
 	} else {
 		parent = strings.ToUpper(parent)
@@ -999,12 +991,23 @@ func caseProjectCreatedPhysicalPath(t *testing.T) {
 	if code, err, out := addFor(t, dir, &projectStub{}); code != 0 || err != nil {
 		t.Fatal(code, err, out)
 	}
-	registry, err := projectRegistryRead()
-	physical, evalErr := filepath.EvalSymlinks(dir)
-	if err != nil || evalErr != nil || len(registry.Projects) != 1 {
-		t.Fatal(registry, err, evalErr)
+	physical, err := filepath.EvalSymlinks(dir)
+	registry, listErr := projectRegistryRead()
+	if err != nil || listErr != nil || len(registry.Projects) != 1 || registry.Projects[0].Path != physical {
+		t.Fatal("list did not store the physical path", registry, err, listErr)
 	}
-	if stored := registry.Projects[0].Path; stored != physical {
-		t.Fatal("list stored the requested spelling, not the physical path", stored, physical)
+}
+
+// projectLink reports whether this platform let the test make a directory link.
+// A missing link end is a broken fixture, not a platform limit.
+func projectLink(t *testing.T, target, link string) bool {
+	if os.Symlink(target, link) == nil {
+		return true
 	}
+	for _, end := range []string{target, filepath.Dir(link)} {
+		if _, err := os.Stat(end); err != nil {
+			t.Fatal("link end is missing", end, err)
+		}
+	}
+	return false
 }
