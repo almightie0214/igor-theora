@@ -12,6 +12,8 @@ type control struct {
 	execution bool
 	order     map[taskKey]int64
 	seq       map[taskKey]int
+	priority  map[string]int
+	chains    map[string]int
 	mode      string
 	scope     map[taskKey]bool
 	live      map[taskKey]bool
