@@ -36,7 +36,17 @@ class Element {
  querySelector(q){return this.querySelectorAll(q)[0]||null;}
  addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}removeEventListener(k,fn){this.listeners[k]=(this.listeners[k]||[]).filter(f=>f!==fn);}
  fire(k,e={}){for(const f of this.listeners[k]||[])f(e);}
- focus(){if(!this.disabled)document.activeElement=this;}contains(n){return n===this||this.children.some(c=>c.contains(n));}scrollIntoView(){}
+ focus(options){if(this.disabled)return;document.activeElement=this;
+  // A browser scrolls a scrollable ancestor to reveal the focused element unless
+  // preventScroll is given; the fixture scrolls the design list so a screen that
+  // keeps that list's shown place has to prevent or restore it.
+  if(options?.preventScroll)return;
+  const list=this.parent;if(!list?.className?.split(' ').includes('design-list'))return;
+  const box=this.getBoundingClientRect();
+  if(box.top<0)list.scrollTop=Math.max(0,list.scrollTop+Math.ceil(box.top));
+  else if(box.bottom>list.clientHeight)list.scrollTop+=Math.ceil(box.bottom-list.clientHeight);
+ }
+ contains(n){return n===this||this.children.some(c=>c.contains(n));}scrollIntoView(){}
  get height(){if(this.hidden)return 0;if(this.tagName==='#text')return 20*Math.max(1,Math.ceil((this._text||'').length/40));return Math.max(20,this.children.reduce((n,c)=>n+c.height,0));}
  get clientHeight(){return this.id==='design-thread'?160:28;}get scrollHeight(){return this.id==='design-thread'?this.children.reduce((n,c)=>n+c.height,0):this.height;}
  getBoundingClientRect(){let top=0;if(this.id!=='design-thread'&&this.parent){top=this.parent.getBoundingClientRect().top-this.parent.scrollTop;for(const c of this.parent.children){if(c===this)break;top+=c.height;}}return {top,bottom:top+this.height};}

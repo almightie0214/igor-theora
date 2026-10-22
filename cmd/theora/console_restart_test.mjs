@@ -150,30 +150,51 @@ for(const id of [7,8])details.set(id,{chat:{...detail(id).chat,title:'Room '+id}
 root.replaceChildren();api=init();await draw(7);
 const list=()=>root.querySelector('.design-list'),body=()=>root.querySelector('.design-conversation'),draft=()=>root.querySelector('.design-draft');
 // Direct entry lands on the body even with a stored open draft.
+records.clear();
 localStorage.setItem('theora.design.draft','open');root.replaceChildren();api=init();await draw(7);
 assert.equal(list().hidden,true);assert.equal(body().hidden,false);assert.equal(draft().hidden,true,'a stored draft covered the body a narrow screen entered');
 assert.equal(body().inert,false);assert.equal(list().inert,true);assert.equal(draft().inert,true);
-const input=text(),listToggle=node('design-list-toggle');input.value='쓰던 글 seven';input.selectionStart=2;input.selectionEnd=6;
+const field=text(),listToggle=node('design-list-toggle');input('쓰던 글 seven');field.selectionStart=2;field.selectionEnd=6;await attach('kept.png');
+assert.equal(chips().length,1);assert.equal(chips()[0].querySelector('[data-remove-file]')!==null,true);
+const blobBytes=async()=>Buffer.from(await records.get(7).files[0].blob.arrayBuffer()).toString();
 // The list is the only operable pane; it keeps its own place and trigger.
 listToggle.onclick();await settle();
 assert.equal(list().hidden,false);assert.equal(list().inert,false);assert.equal(body().hidden,true);assert.equal(body().inert,true);
 assert.equal(node('design-list-back').hidden,false);assert.equal(listToggle.hidden,true);
 assert.equal(doc.activeElement,list().querySelector('a.active'),'opening the list did not focus the selected chat');
 list().scrollTop=64;
+// Selecting the chat that is already open is still a person's pick: the pick
+// handler records it and the draw returns to the body with the composer intact.
+list().querySelectorAll('a').find(a=>a.getAttribute('href')==='/design/7').onclick({button:0});
+await draw(7);
+assert.equal(body().hidden,false,'selecting the open chat did not return to its body');assert.equal(list().hidden,true);
+assert.equal(doc.activeElement.id,'design-list-toggle','selecting the open chat did not focus the list trigger');
+assert.equal(text(),field);assert.equal(field.value,'쓰던 글 seven');assert.equal(field.selectionStart,2);assert.equal(field.selectionEnd,6);
+assert.equal(chips().length,1,'the attachment was lost when the body returned');assert.equal(await blobBytes(),'image');
+// A live redraw of the same chat is not a pick and leaves the list open.
+listToggle.onclick();await settle();list().scrollTop=64;await draw(7);
+assert.equal(list().hidden,false,'a redraw of the same chat closed the list');assert.equal(list().scrollTop,64);
 // Selecting the other chat runs the route's own draw and lands on its body.
 location.pathname='/design/8';await draw(8);
 assert.equal(body().hidden,false);assert.equal(list().hidden,true,'the selected chat left the list covering the body');
 assert.equal(doc.activeElement.id,'design-list-toggle','selecting a chat did not return focus to the list trigger');
 assert.match(body().textContent,/Question 8/);
-// The list returns at its place with the new active chat, and back lands on the composer.
-listToggle.onclick();await settle();assert.equal(list().scrollTop,64);assert.equal(list().querySelector('a.active').getAttribute('href'),'/design/8');
+// The list returns at its place with the new active chat (focus must not scroll
+// it away), and back lands on the composer.
+listToggle.onclick();await settle();
+assert.equal(list().scrollTop,64,'reopening the list lost the place it showed, or focus scrolled it away');
+assert.equal(list().querySelector('a.active').getAttribute('href'),'/design/8');
 node('design-list-back').onclick();await settle();assert.equal(body().hidden,false);assert.equal(doc.activeElement.id,'design-list-toggle');assert.ok(text());
-// A failed switch keeps the open list, and the person can still go back to the body.
+// A failed switch keeps the open list and its active chat, so the same chat can
+// be chosen again without a manual back step; back has nothing empty to open.
 listToggle.onclick();await settle();readFault='/api/design/7';const errorCount=errors.length;
 await assert.rejects(draw(7),/chat read unavailable/);
 assert.equal(errors.length,errorCount);assert.equal(list().hidden,false,'a failed chat read hid the list');
-node('design-list-back').onclick();await settle();assert.equal(body().hidden,false);
-readFault='';await draw(7);assert.match(body().textContent,/Question 7/);
+assert.equal(body().hidden,true,'an empty body was left open after a failed switch');
+assert.equal(node('design-list-back').hidden,true,'back was offered on an empty body');
+assert.equal(doc.activeElement.id==='design-new'||list().contains(doc.activeElement),true,'a failed switch left focus nowhere operable');
+readFault='';list().querySelectorAll('a').find(a=>a.getAttribute('href')==='/design/7').onclick({button:0});await draw(7);
+assert.equal(body().hidden,false,'retrying the failed chat did not open its body');assert.match(body().textContent,/Question 7/);
 // An open list survives a redraw of the chat it already shows, keeping its place.
 listToggle.onclick();await settle();list().scrollTop=38;await draw(7);
 assert.equal(list().hidden,false,'a redraw of the same chat closed the list');assert.equal(list().scrollTop,38);
@@ -184,6 +205,31 @@ node('design-list-back').onclick();await settle();
 assert.equal(body().hidden,false,'returning to the body did not show it');
 readBlock.release.resolve();await late;readBlock=null;await settle();
 assert.equal(body().hidden,false,'the late read covered the body it belongs to');assert.match(body().textContent,/Question 7/);
+// The composer's text and attachment Blob survive the panel round trip, and a
+// fresh controller over the same IndexedDB still restores both.
+root.replaceChildren();records.clear();api=init();await draw(7);
+input('보관할 글');await attach('kept.png');
+assert.equal(chips().length,1);assert.equal(Buffer.from(await records.get(7).files[0].blob.arrayBuffer()).toString(),'image');
+// A person using both panes and coming back, then typing again, must keep the
+// attachment: the next compose save carries what the body still holds.
+listToggle.onclick();await settle();node('design-list-back').onclick();await settle();
+node('design-draft-toggle').onclick();await settle();node('design-draft-toggle').onclick();await settle();
+assert.equal(text().value,'보관할 글');assert.equal(chips().length,1,'the attachment left the composer after the panel round trip');
+input('보관할 글 계속');await settle();
+root.replaceChildren();api=init();await draw(7);
+assert.equal(text().value,'보관할 글 계속','the text the person typed after the panels did not persist');
+assert.equal(chips().length,1,'a fresh controller lost the attachment the panels kept');
+assert.match(chips()[0].textContent,/kept\.png/);
+assert.ok(chips()[0].querySelector('canvas'),'the restored attachment kept no preview');
+assert.equal(Buffer.from(await records.get(7).files[0].blob.arrayBuffer()).toString(),'image','the restored attachment blob changed');
+// Sending after the round trip posts the same attachment bytes and name.
+send();await settle();
+assert.equal(posts.at(-1).path,'/design/send');
+assert.equal(posts.at(-1).payload.text,'보관할 글 계속');
+assert.equal(posts.at(-1).payload.attachments.length,1);
+assert.equal(posts.at(-1).payload.attachments[0].name,'kept.png');
+assert.equal(Buffer.from(posts.at(-1).payload.attachments[0].data,'base64').toString(),'image');
+console.log('PASS narrow panes keep the composer text and its attachment Blob through list/draft open and return, a later compose save, a fresh controller over the same IndexedDB, and the next send');
 localStorage.setItem('theora.design.draft',savedDraftPreference||'');
 globalThis.window=undefined;
 console.log('PASS narrow panes: direct entry opens the body despite a stored draft; the list holds the composer text and selection, selects with the real route, returns focus to its trigger, keeps its place and active chat, keeps itself on a failed read and retries the same id');
