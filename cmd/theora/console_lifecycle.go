@@ -18,7 +18,7 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string, target cons
 		return consoleRow{}, 200, nil
 	}
 	if path == "/ui/restart" {
-		next, err := nextChildBinary(c.home, nil)
+		next, err := nextChildBinary(c.home)
 		if err != nil || next == "" {
 			next, err = c.executable()
 		}
@@ -49,7 +49,7 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string, target cons
 		if !c.uiUpdate.ready(state, c.now()) {
 			return nil, 409, errors.New("새 UI 버전이 없다")
 		}
-		next, err := nextChildBinary(c.home, nil)
+		next, err := nextChildBinary(c.home)
 		return consoleRow{"next": next}, statusForError(err), err
 	}
 	return nil, 404, errors.New("not found")

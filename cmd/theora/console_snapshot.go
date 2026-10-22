@@ -565,7 +565,7 @@ func consoleNextReadyFrom(ctx context.Context, project, current, revision string
 	if current == "" || revision == "" || current == revision {
 		return false
 	}
-	next, err := nextChildBinary(project, nil)
+	next, err := nextChildBinary(project)
 	if err != nil {
 		return false
 	}
