@@ -31,7 +31,7 @@ function composer() {
 <div id="design-tools" class="design-compose-tools"><input id="design-file-input" type="file" multiple accept="${accept}" hidden>
 <div id="design-timing" role="group" aria-label="메시지 전달 시점" hidden><button id="design-queue-mode" class="small-label" aria-pressed="true">끝나면 보내기</button><button id="design-steer-mode" class="small-label" aria-pressed="false">지금 끼어들기</button></div>
 ${modelTools()}
-<div id="design-model-menu" hidden><input id="design-model-search" class="menu-search" type="search" role="combobox" aria-label="모델 검색" aria-autocomplete="list" aria-expanded="true" aria-controls="design-model-list"><div id="design-model-list" role="listbox" aria-label="모델"></div></div></div><small id="design-model-note" role="status"></small>`;
+<div id="design-model-menu" popover="auto" hidden><input id="design-model-search" class="menu-search" type="search" role="combobox" aria-label="모델 검색" aria-autocomplete="list" aria-expanded="true" aria-controls="design-model-list"><div id="design-model-list" role="listbox" aria-label="모델"></div></div></div><small id="design-model-note" role="status"></small>`;
 }
 
 function chatBadge(c,open) {

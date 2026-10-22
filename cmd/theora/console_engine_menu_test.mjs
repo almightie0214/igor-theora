@@ -46,7 +46,7 @@ for(const [state,restarting,label,items] of [
  $('engine-menu').hidePopover();assert.equal($('engine').getAttribute('aria-expanded'),'false');
 }
 $('engine').bounds={bottom:74,right:400};document.documentElement.clientWidth=500;
-show();assert.equal($('engine-menu').style.top,'78px');assert.equal($('engine-menu').style.right,'100px');
+show();
 assert.match($('engine-menu').querySelector('[data-action="engine-start"]').getAttribute('title'),/Task.*자동시작.*초기화/);
 $('engine-menu').hidePopover();
 for(const [action,path,waiting] of [['engine-start','/engine/start','켜는 중…'],['engine-reload','/engine/reload',null],['engine-stop','/engine/stop','끄는 중…'],['ui-restart','/ui/restart',null]]){
@@ -104,7 +104,7 @@ assert.equal(run('state.enginePending'),null);assert.equal(original.disabled,fal
 run('events.handlers.ui()');
 await run('screenBase({sources:[{project:currentProject(),snapshot:JSON.parse(JSON.stringify(menuData))}]})');await refresh();
 assert.equal(run('menuReloads'),0);assert.equal($('toasts').querySelector('[data-toast-key="ui"]'),null);
-console.log('PASS engine menu: header DOM, contract 0/1 chip, states, popover/ARIA/coordinates, single POST per item, pending labels, settings tabs, same-file restart closes notice without reload');
+console.log('PASS engine menu: header DOM, contract 0/1 chip, states, popover/ARIA, single POST per item, pending labels, settings tabs, same-file restart closes notice without reload');
 
 settings.retro={role_set:false,every:'off',at:'09:00'};
 root.innerHTML=V.settings(settings,'notify');assert.match(root.textContent,/역할 미설정/);assert.match(root.textContent,/지금 한 번 실행/);

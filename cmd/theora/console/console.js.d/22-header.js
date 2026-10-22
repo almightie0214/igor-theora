@@ -99,11 +99,13 @@ function engineMenu(e,tip,selective) {
 $('engine').onclick=()=>{
  const menu=$('engine-menu');
  if(menu.matches(':popover-open')){menu.hidePopover();return;}
- const rect=$('engine').getBoundingClientRect();
- menu.style.top=rect.bottom+4+'px';menu.style.right=Math.max(8,document.documentElement.clientWidth-rect.right)+'px';
  menu.showPopover();
 };
-$('engine-menu').addEventListener('toggle',event=>{$('engine').setAttribute('aria-expanded',String(event.newState==='open'));if(event.newState==='open'){const box=$('engine-menu').getBoundingClientRect();if(box.width>8&&box.bottom>window.innerHeight-8)$('engine-menu').style.top=Math.max(8,window.innerHeight-8-box.height)+'px';$('engine-menu').querySelector('button:not(:disabled)')?.focus();}});
+$('engine-menu').addEventListener('toggle',event=>{
+ $('engine').setAttribute('aria-expanded',String(event.newState==='open'));
+ if(event.newState==='open'){V.placeSurface($('engine-menu'),$('engine'));$('engine-menu').querySelector('button:not(:disabled)')?.focus();}
+ else $('engine').focus({preventScroll:true});
+});
 $('engine-menu').addEventListener('keydown',event=>V.menuKeys(event,$('engine-menu'),$('engine'),()=>$('engine-menu').hidePopover()));
 function runButtons(mode,ctrl,covered) {
  const start=mode!=='running' && !covered?V.actionButton('전체 시작','run-start',`class="btn btn-accent run-toggle" ${ctrl.slice(0,-1)} · ${mode==='until'?'줄을 지우고 전부 실행':mode==='draining'?'종료를 취소하고 계속 실행':'전체 시작'}"`):'';

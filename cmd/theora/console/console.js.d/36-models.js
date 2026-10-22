@@ -84,6 +84,8 @@ function paintModelPanel() {
  const number=focus?.tagName?.toLowerCase()==='input' && focus.type==='number';
  const caret=number?[focus.selectionStart,focus.selectionEnd]:null;
  edit.root.innerHTML=V.modelEditPanel({...edit,...modelParts(edit.key),...modelValues(edit.key)});
+ const anchor=edit.opener?.isConnected?edit.opener:document.querySelector(`[data-model-edit="${CSS.escape(edit.key)}"][data-edit-part="${edit.part}"]`);
+ if(anchor)V.placeSurface(edit.root,anchor);
  const next=mark?edit.root.querySelector(mark):null;
  if(next && !next.disabled){next.focus({preventScroll:true});if(caret&&next.setSelectionRange)next.setSelectionRange(caret[0],caret[1]);}
 }
@@ -108,11 +110,8 @@ function openModelPanel(button) {
  const root=document.createElement('div');root.className='model-panel';root.setAttribute('popover','manual');
  root.innerHTML=V.modelEditPanel({...parts,key,...modelValues(key),windowPart:parts.windowPart,effortPart:parts.effortPart,errors:[],busy:false});
  document.body.append(root);
- const rect=button.getBoundingClientRect(), width=window.innerWidth||1024, height=window.innerHeight||768;
- root.style.left=Math.max(8,Math.min(rect.left,width-328))+'px';
- root.style.top=Math.min(rect.bottom+4,Math.max(8,height-320))+'px';
  state.editPanel={root,key,part,opener:button,busy:false,errors:[]};
- root.showPopover();
+ root.showPopover();V.placeSurface(root,button);
  root.querySelector('[data-window],[data-effort]')?.focus({preventScroll:true});
 }
 async function measureModel(part) {

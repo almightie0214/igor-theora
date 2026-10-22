@@ -77,6 +77,7 @@ document.addEventListener('click',event=>{
  const tab=event.target.closest('[data-usage]');if(tab){state.usage=tab.dataset.usage;$('page-detail').classList.remove('expanded');refresh();}
 });
 document.addEventListener('keydown',event=>{
+ if(event.defaultPrevented)return;
  const menu=state.columnMenu;
  if(menu && event.key==='Escape'){event.preventDefault();closeColumnFilter();return;}
  if(state.editPanel && event.key==='Escape' && state.editPanel.root.contains(event.target)){event.preventDefault();closeModelPanel();return;}

@@ -73,18 +73,32 @@ test('unified chat list, profile, draft selection and four menu actions',async()
  assert.equal(document.getElementById('design-register'),null);
  assert.deepEqual(notices,[{text:'Goal two를 등록했습니다. issue 동기화 실패',kind:'info'}]);
  reply={status:200};
- const action=name=>root.querySelector(`[data-chat-action="${name}"]`).onclick();
+ const action=name=>{document.getElementById('design-chat-menu').showPopover();root.querySelector(`[data-chat-action="${name}"]`).onclick();};
  const confirm=()=>root.querySelector('[data-chat-dialog="dialog-confirm"]');
  const cancel=()=>root.querySelector('[data-chat-dialog="dialog-cancel"]');
  action('scope');document.getElementById('chat-mode').value='unrestricted';document.getElementById('chat-folders').value='/first\n/second';
  reply={status:400,error:'invalid folder'};await confirm().onclick();
  assert.match(root.querySelector('dialog').querySelector('.error-text').textContent,/invalid folder/);
- assert.equal(document.getElementById('chat-folders').value,'/first\n/second');
+ const form=root.querySelector('dialog'),folders=document.getElementById('chat-folders'),oldOpener=document.getElementById('design-menu-button');
+ folders.selectionStart=1;folders.selectionEnd=5;folders.focus();
+ globalThis.window.innerWidth=390;globalThis.window.innerHeight=420;
+ for(const observer of ResizeObserver.all)for(const node of observer.nodes)observer.check(node);
+ assert.equal(root.querySelector('dialog'),form);assert.equal(document.getElementById('chat-folders'),folders);
+ assert.equal(folders.value,'/first\n/second');assert.equal(folders.selectionStart,1);assert.equal(folders.selectionEnd,5);assert.equal(document.activeElement,folders);
+ // A current heading replaces the original opener while the failed form still targets its captured chat.
+ detail.chat.title='갱신된 대화';await draw();await flush();
+ assert.equal(oldOpener.isConnected,false);assert.equal(root.querySelector('dialog'),form);
+ assert.match(form.querySelector('.error-text').textContent,/invalid folder/);
  reply={status:200};await confirm().onclick();
+ assert.equal(document.activeElement,document.getElementById('design-menu-button'));
+ const completed=calls.length;await form.querySelector('[data-chat-dialog="dialog-confirm"]').onclick();assert.equal(calls.length,completed,'a closed dialog accepted confirmation');
+ detail.chat.title='한 대화';globalThis.window.innerWidth=1024;globalThis.window.innerHeight=768;
  assert.deepEqual(calls.at(-1),{path:'/design/scope',body:{chat:7,mode:'unrestricted',folders:['/first','/second']}});
  action('compact');await flush();assert.equal(calls.at(-1).path,'/design/compact');
  action('reset');await confirm().onclick();assert.equal(calls.at(-1).path,'/design/reset');
  const before=calls.length;action('delete');cancel().onclick();assert.equal(calls.length,before);
+ assert.equal(document.activeElement,document.getElementById('design-menu-button'));
+ root.querySelector('[data-chat-action="compact"]').onclick();await flush();assert.equal(calls.length,before,'a closed chat menu accepted an action');
  action('delete');await confirm().onclick();assert.equal(calls.at(-1).path,'/design/delete');assert.deepEqual(navigation,['/design']);
 });
 
@@ -233,6 +247,45 @@ test('narrow folds hide and keep the model, usage and turn detail without postin
  assert.match(wideLine[0].textContent,/\d\d:\d\d · gpt-6\.1-sol · 소요/,'the wide line lost its time or detail order');
  detail.chat.usage=undefined;detail.chat.uncached=undefined;detail.chat.cached=undefined;detail.chat.output=undefined;detail.chat.title='한 대화';
  detail.turns=[{id:1,text:'hello',answer:'안녕',delivery:'done'}];
+});
+
+test('model popover keeps its search and delegates pointer and keyboard selections',async()=>{
+ V.setProviderSource(()=>[{id:'codex',name:'Codex',connected:true}]);
+ config.models.codex=[{id:'gpt-6.1-sol'},{id:'sol-mini'}];
+ reply={status:200};await draw();await flush();
+ const button=document.getElementById('design-model'),menu=document.getElementById('design-model-menu'),search=document.getElementById('design-model-search');
+ const click=target=>{const event={target};for(let node=target;node;node=node.parentElement)node.onclick?.(event);};
+ const key=(value)=>{let prevented=false,stopped=false;search.onkeydown({key:value,isComposing:false,preventDefault(){prevented=true;},stopPropagation(){stopped=true;}});return {prevented,stopped};};
+ const before=calls.length;
+ button.onkeydown({key:'ArrowDown',preventDefault(){}});
+ assert.equal(menu.matches(':popover-open'),true,'the model choices did not enter the native top layer');
+ assert.equal(document.activeElement,search);
+ search.value='sol';search.selectionStart=1;search.selectionEnd=3;search.oninput();
+ assert.equal(menu.querySelectorAll('[role=option]').length,2);
+ key('End');const active=search.getAttribute('aria-activedescendant');
+ assert.equal(document.getElementById(active)?.dataset.value,'codex:sol-mini','End did not activate the last searchable choice');
+ const input=document.getElementById('design-text');input.value='작성 중';input.selectionStart=1;input.selectionEnd=2;
+ globalThis.window.innerWidth=390;globalThis.window.innerHeight=420;
+ for(const observer of ResizeObserver.all)for(const node of observer.nodes)observer.check(node);
+ assert.equal(menu.matches(':popover-open'),true);assert.equal(document.getElementById('design-model-search'),search);
+ assert.equal(search.value,'sol');assert.equal(search.selectionStart,1);assert.equal(search.selectionEnd,3);assert.equal(search.getAttribute('aria-activedescendant'),active);assert.equal(document.activeElement,search);
+ assert.equal(document.getElementById('design-text'),input);assert.equal(input.value,'작성 중');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,2);assert.equal(calls.length,before);
+ assert.deepEqual(key('Escape'),{prevented:true,stopped:true},'the inner model menu did not consume Escape');
+ assert.equal(menu.matches(':popover-open'),false);assert.equal(button.getAttribute('aria-expanded'),'false');assert.equal(document.activeElement,button);
+ key('Enter');click(menu.querySelector('.menu-label'));await flush();assert.equal(calls.length,before,'closed choices accepted a key or pointer action');
+ button.onclick();search.value='sol-mini';search.oninput();key('Enter');await flush();
+ assert.deepEqual(calls.at(-1),{path:'/design/model',body:{chat:7,model:{provider:'codex',model:'sol-mini',effort:'high',service_tier:'',context_tokens:0}}});
+ assert.equal(document.activeElement,button);assert.equal(menu.matches(':popover-open'),false);
+ button.onclick();search.value='gpt-6.1-sol';search.oninput();click(menu.querySelector('.menu-label'));await flush();
+ assert.equal(calls.at(-1).body.model.model,'gpt-6.1-sol','a click on the rendered option label missed delegated selection');
+ button.onclick();menu.hidePopover();assert.equal(document.activeElement,button,'outside dismissal lost the trigger');assert.equal(menu.hidden,true);
+ // Native toggle notifications arrive after the visibility change and can be coalesced over a quick reopen.
+ menu.showPopover=function(){this.open=true;queueMicrotask(()=>this.ontoggle?.({newState:this.open?'open':'closed'}));};
+ menu.hidePopover=function(){this.open=false;queueMicrotask(()=>this.ontoggle?.({newState:this.open?'open':'closed'}));};
+ button.onclick();menu.hidePopover();button.onclick();await flush();
+ assert.equal(menu.matches(':popover-open'),true);assert.equal(menu.hidden,false);assert.equal(document.activeElement,search);
+ menu.hidePopover();await flush();assert.equal(menu.hidden,true);assert.equal(document.activeElement,button);
+ globalThis.window.innerWidth=1024;globalThis.window.innerHeight=768;
 });
 
 test('settings tab exposes shared conversation profile and new-chat scope',()=>{

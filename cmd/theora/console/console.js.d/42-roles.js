@@ -61,14 +61,16 @@ function paintRoleCapabilities(before,now) {
 function pickModel(option) {
  if(option.closest('.compare-arm')){pickCompareModel(option);return;}
  const row=option.closest('tr[data-role-row]'), name=row?.closest('tbody[data-role]')?.dataset.role, value=option.dataset.pick;
- closeMenus();row?.querySelector('.model-name')?.focus();
+ const index=Number(row?.dataset.roleRow);
+ closeMenus();
  if(!row || state.dragging)return;
- if(!value && V.offRoles.includes(name)){roleEdit(name,entries=>{entries.length=0;});return;}
+ if(!value && V.offRoles.includes(name)){roleEdit(name,entries=>{entries.length=0;});roleRowsOf(name)[0]?.querySelector('.model-name')?.focus({preventScroll:true});return;}
  if(!value)return;
- const index=Number(row.dataset.roleRow), colon=value.indexOf(':');
+ const colon=value.indexOf(':');
  const provider=value.slice(0,colon), model=value.slice(colon+1);
  const fast=V.fastTier(state.settings.models?.[provider]?.find(m=>m.id===model)||{});
  roleEdit(name,entries=>{const at=entries[index]||{};entries[index]={...at,provider,model,service_tier:fast?(at.service_tier||''):''};});
+ roleRowsOf(name)[index]?.querySelector('.model-name')?.focus({preventScroll:true});
 }
 function toggleFast(button) {
  const arm=button.closest('.compare-arm');
@@ -83,43 +85,36 @@ function closeMenus(except=null) {
  for(const menu of document.querySelectorAll('.model-menu'))if(menu!==except && !menu.hidden){
   menu.hidden=true;menu.previousElementSibling.setAttribute('aria-expanded','false');
   if(menu.matches?.(':popover-open'))menu.hidePopover();
+  if(menu.previousElementSibling.checkVisibility())menu.previousElementSibling.focus({preventScroll:true});
  }
 }
 // A role's model list opens in the top layer, so the table's scroll box cannot clip it (UI 표준 §5.10, §18.9).
 function openMenu(button,focus=true) {
  const menu=button.nextElementSibling;
  closeMenus(menu);
- menu.hidden=false;button.setAttribute('aria-expanded','true');
- if(menu.showPopover && !menu.matches(':popover-open'))menu.showPopover();
- const rect=button.getBoundingClientRect(), width=window.innerWidth||1024, height=window.innerHeight||768;
- // A top-layer menu is placed by the viewport; an in-flow menu keeps its own anchor.
- if(menu.matches('.role-menu') && Number.isFinite(rect.left)){menu.style.left=Math.max(8,Math.min(rect.left,width-280))+'px';menu.style.top=Math.min(rect.bottom+4,Math.max(8,height-360))+'px';}
- if(focus)(menu.querySelector('[aria-selected=true]')||menuItems(menu)[0])?.focus();
+ menu.setAttribute('popover','manual');menu.hidden=false;button.setAttribute('aria-expanded','true');
+ if(!menu.matches(':popover-open'))menu.showPopover();
+ V.placeSurface(menu,button);
+ if(focus)(menu.querySelector('[aria-selected=true]')||menu.querySelector('button:not(:disabled)'))?.focus({preventScroll:true});
 }
 function toggleMenu(button) {
  if(button.nextElementSibling.hidden)openMenu(button);else closeMenus();
 }
-const revealed=node=>{for(let n=node;n;n=n.parentElement)if(n.hidden)return false;return true;};
-const menuItems=menu=>[...menu.querySelectorAll('button:not(:disabled),input:not(:disabled)')].filter(revealed);
-function moveMenuFocus(menu,step) {
- const items=menuItems(menu), at=items.indexOf(document.activeElement);
- items[at<0?(step>0?0:items.length-1):(at+step+items.length)%items.length]?.focus();
-}
 function menuKey(event) {
- const open=document.querySelector('.model-menu:not([hidden])');
- if(event.key==='Escape' && open){event.preventDefault();closeMenus();open.previousElementSibling.focus();return;}
+ if(event.defaultPrevented)return;
  if(event.key==='ArrowDown' && event.target.matches('.model-name')){event.preventDefault();openMenu(event.target);return;}
  const menu=event.target.closest('.model-menu');
  if(!menu)return;
- if(event.key==='Home' || event.key==='End'){event.preventDefault();const items=menuItems(menu);items[event.key==='Home'?0:items.length-1]?.focus();return;}
-  if(event.key==='ArrowDown' || event.key==='ArrowUp'){event.preventDefault();moveMenuFocus(menu,event.key==='ArrowDown'?1:-1);}
+ V.menuKeys(event,menu,menu.previousElementSibling,()=>closeMenus());
  if(event.key==='Enter' && event.target.matches('[data-pick]')){event.preventDefault();pickModel(event.target);}
 }
 function returnFocus(opener) {
-  if(!opener?.isConnected)return;
-  const pop=opener.closest('[popover]');
-  if(pop && !pop.matches(':popover-open'))pop.showPopover();
-  opener.focus();
+ let target=opener?.isConnected?opener:document.querySelector('#page-create button')||$('title');
+ const pop=target.closest('[popover]');
+ if(pop && !pop.matches(':popover-open'))pop.showPopover();
+ if(!target.checkVisibility())target=$('title');
+ if(target===$('title'))target.tabIndex=-1;
+ target.focus({preventScroll:true});
 }
 function roleBadges() {
  for(const row of document.querySelectorAll('tr[data-role-row]'))row.querySelector('.entry-state').innerHTML=V.roleEntryBadge(state.quotas,selectedModel(row).provider);

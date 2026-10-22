@@ -2,6 +2,25 @@ export function dialogShell({title,note='',body='',cancel='취소',confirm='',ca
  const ok=confirm?`<button type="button" class="btn-accent" data-action="${esc(confirmAction)}">${esc(confirm)}</button>`:'';
  return `<h2>${esc(title)}</h2>${note?`<p class="dialog-note">${esc(note)}</p>`:''}<div class="dialog-body">${body}</div><div class="dialog-actions"><button type="button" data-action="${esc(cancelAction)}">${esc(cancel)}</button>${ok}</div>`;
 }
+export function placeSurface(surface,opener,before=null) {
+ surface.surfaceAnchor=opener;
+ if(!opener?.isConnected)return;
+ const doc=surface.ownerDocument,win=doc.defaultView,root=doc.documentElement;
+ const style=win?.getComputedStyle?.(root)||root.style;
+ const number=name=>parseFloat(style.getPropertyValue(name))||0;
+ const left=number('--view-left')+number('--safe-left')+8,top=number('--view-top')+number('--safe-top')+8;
+ const right=number('--view-left')+(number('--view-width')||win.innerWidth||root.clientWidth)-number('--safe-right')-8;
+ const edge=number('--view-top')+(number('--view-height')||win.innerHeight||root.clientHeight)-number('--safe-bottom')-8;
+ const bottom=before?.checkVisibility()?Math.min(edge,before.getBoundingClientRect().top-8):edge;
+ surface.style.setProperty('--surface-room',Math.max(0,bottom-top)+'px');
+ const r=opener.getBoundingClientRect(),box=surface.getBoundingClientRect();
+ const below=Math.max(0,bottom-Math.max(top,r.bottom+4)),above=Math.max(0,Math.min(bottom,r.top-4)-top);
+ const down=box.height<=below||below>=above;
+ surface.style.setProperty('--surface-room',Math.max(0,down?below:above)+'px');
+ surface.style.right='auto';surface.style.bottom='auto';
+ surface.style.left=Math.max(left,Math.min(r.right-box.width,right-box.width))+'px';
+ surface.style.top=Math.max(top,Math.min(down?r.bottom+4:r.top-4-Math.min(box.height,above),bottom-Math.min(box.height,down?below:above)))+'px';
+}
 export function bindTips(doc) {
  const win=doc.defaultView;
  if(!win?.MutationObserver)return;

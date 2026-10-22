@@ -70,10 +70,9 @@ function openColumnFilter(button) {
  const root=document.createElement('div');root.className='column-menu';root.setAttribute('popover','manual');
  root.innerHTML=T.columnMenu(T.columns[column].label,column==='goal');
  document.body.append(root);
- const rect=button.getBoundingClientRect();root.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-288))+'px';root.style.top=rect.bottom+'px';
  const input=root.querySelector('input'), list=root.querySelector('[role="listbox"]');
  state.columnMenu={root,column,input,list,focus:input||list,options:[],index:input?-1:0};
- root.showPopover();paintColumnFilter();state.columnMenu.focus.focus();button.setAttribute('aria-expanded','true');
+ root.showPopover();paintColumnFilter();V.placeSurface(root,button);state.columnMenu.focus.focus();button.setAttribute('aria-expanded','true');
 }
 function toggleColumnValue(key) {
  const menu=state.columnMenu, selected=columnOrder().filters[menu.column], option=menu.options.find(([value])=>value===key);
