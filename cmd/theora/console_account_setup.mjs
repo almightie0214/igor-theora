@@ -39,7 +39,7 @@ proto.matches=function(selector){return selector.split(',').some(part=>{
 });};
 proto.insertBefore=function(node,next){node.remove();node.parent=this;this.children.splice(next?this.children.indexOf(next):this.children.length,0,node);};
 proto.showModal=function(){this.open=true;};proto.close=function(value=''){this.open=false;this.returnValue=value;this.onclose?.();for(const fn of this.handlers.close||[])fn();};
-proto.setPointerCapture=function(id){this.capture=id;};proto.hasPointerCapture=function(id){return this.capture===id;};proto.releasePointerCapture=function(){this.capture=null;};
+proto.setPointerCapture=function(id){this.capture=id;};proto.hasPointerCapture=function(id){return this.capture===id;};proto.releasePointerCapture=function(id){if(this.capture!==id)return;this.capture=null;dispatch('lostpointercapture',{target:this,pointerId:id});};
 const oldBounds=proto.getBoundingClientRect;
 proto.getBoundingClientRect=function(){
  const body=this.matches('tbody[data-provider]')?this:this.closest('tbody[data-provider]');

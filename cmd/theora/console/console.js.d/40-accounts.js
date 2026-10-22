@@ -17,7 +17,11 @@ function accountOrderable(table) {
 }
 function accountOrderHint(table) {
  const ordered=accountOrderable(table);
- for(const row of table?.querySelectorAll('tr[data-account]')||[])row.setAttribute('aria-roledescription',ordered?'드래그로 순서 변경 · Alt+위/아래':'기본 순서에서만 순서를 바꿀 수 있습니다');
+ for(const row of table?.querySelectorAll('tr[data-account]')||[]){
+  row.setAttribute('aria-roledescription',ordered?'드래그로 순서 변경 · Alt+위/아래':'기본 순서에서만 순서를 바꿀 수 있습니다');
+  const handle=row.querySelector('.order-handle');
+  if(handle)handle.disabled=!ordered;
+ }
 }
 // Account and channel writes read their own fields; a token field is cleared only when unchanged.
 onAction('key-cancel', button=>{$(button.dataset.input).value='';});

@@ -34,6 +34,7 @@ document.addEventListener('pointerup',event=>{
  finishDrag();
 });
 document.addEventListener('pointercancel',event=>{if(dragPointer?.id===event.pointerId)finishDrag(true);});
+document.addEventListener('lostpointercapture',event=>{if(dragPointer?.id===event.pointerId)finishDrag(true);});
 document.addEventListener('pointerout',event=>{if(!event.relatedTarget)finishDrag(true);});
 window.addEventListener('blur',()=>finishDrag(true));
 const loginMark=(data,provider)=>({provider,keys:data.accounts.filter(a=>a.provider===provider).map(a=>a.key),error:JSON.stringify(data.login_error)});
