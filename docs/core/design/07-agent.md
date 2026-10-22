@@ -13,6 +13,7 @@
 1. 계약과 tool·skill 사본을 준비하고(§12.1), 새 대화이면 packet과 Spec.Images를 첫 user message에만 둔다. 이어 가는 대화이면 기존 Items 뒤에 현재 round 메시지와 RoundImages를 붙인다. 마지막 본 응답의 provider·model·input은 Result.Last에 남긴다.
 2. 남은 토큰·시간을 검사하고 필요하면 compaction한다. 준비된 instructions와 전체 Items로 provider를 호출한다. provider의 서버 측 대화 저장에 의존하지 않는 stateless 요청이다.
 3. 요청·응답·사용량을 events에 기록하고 응답 Items를 대화에 붙인다. Sink 저장 오류는 `internal_error`로 run을 끝낸다. 기록되지 않은 성공을 전제로 다음 동작을 하지 않기 위해서다. 같은 run의 직전 완결 응답이 있고 그 Input이 4,096 이상이며 두 응답의 CacheTTL이 같을 때만 캐시 연속성을 판정해 이번 model_response에 `Cache: {"Result","GapSeconds","TTL","PrevInput"}`를 더한다. PrevInput은 직전 응답의 Input이다. run의 첫 응답, 이어 간 run의 첫 응답, 직전 Input이 4,096 미만인 응답, 직전과 CacheTTL이 다른 응답은 판정하지 않고 키도 없다. 간격은 직전 요청을 보낸 시각부터 이번 요청을 보낸 시각까지며 캐시 유지 시간은 요청 시작부터 잰다. 이번 CachedInput이 직전 Input의 절반 미만이면 끊김이고 이유는 이 순서로 처음 맞는 하나다: `prefix`(이번 요청의 Instructions·Tools가 직전 요청과 다르거나, 이번 요청 Items가 직전 요청 Items를 앞에서부터 덜 유지함), `target`(provider·model·account 중 하나라도 다름), `gap_60`(60분 이상), `gap_5_60`(5분 이상), `unknown`. 끊김이 아니면 5분 이상 60분 미만은 `hit_5_60`, 60분 이상은 `hit_60`, 그 밖은 빈 Result다.
+   Refresh 응답과 성공한 refresh 뒤 첫 본 응답은 판정하지 않고 `Cache` 키도 없다. refresh는 대화의 앞부분을 바꾸지 않고 캐시 수명만 바꾸므로 본 요청 사이 간격으로 연속성을 판정할 수 없다. 그 첫 본 응답은 다음 판정의 기준으로 저장한다.
    판정의 직전 요청·응답은 `complete`가 보낸 완결 응답이다. §7.5의 compaction delta 응답과 checkpoint 요청은 이 사슬에 들지 않는다. delta는 모델 설정을 그대로 쓰지만 대화의 접두를 대신하지 않으므로, delta를 직전 응답으로 삼으면 그 뒤 응답의 prefix·간격·target 비교가 실제 대화 연속성과 다른 대상을 가리킨다. compaction 직후 응답은 compaction 전 마지막 완결 응답과 비교하며 그 접두가 checkpoint로 바뀌었으므로 보통 `prefix`다. 대화 턴 사이의 checkpoint(§20.11)도 같은 이유로 사슬 밖이다.
 4. 응답의 function_call을 응답에 나온 순서대로 하나씩 실행하고 호출·결과를 기록한다. 독립 호출도 한 응답에 묶을 수 있지만 tool을 병렬 실행하지 않는다.
 5. 역할의 종료 tool이 검증을 통과하면 끝낸다. 일반 tool 오류·종료 인자 오류는 tool 결과로 돌려주고 계속한다. implementer의 submit 범위 보완 안내와 lane 합류 안내도 비종료이며, 이 경우 응답의 남은 호출은 실행하지 않고 다음 모델 응답을 받는다.
@@ -23,6 +24,8 @@
 원래 `model_response` event는 그대로 남긴다. 다음 요청의 대화에서는 성공한 종료 tool·submit 안내 뒤의 미실행 호출과 incomplete의 미실행 호출을 제외한다. 실행하지 않은 호출을 결과 없는 상태로 다시 보내지 않기 위해서다.
 
 implementer의 `delegate`는 엔진의 `Spec.Delegate(ctx, lanes)`를 호출하고 바로 결과를 돌려주는 비종료 tool이다. 검사 거절 문자열은 run을 끝내지 않지만 콜백 오류는 `internal_error`다. `submit`·`ask_user`는 종료 처리 전에 `Spec.Join(ctx)`를 호출하며, 빈 안내일 때만 원래 종료 검증으로 간다. 합류 오류는 부모 context 취소면 `interrupted`, run 시간 한도면 `budget_exhausted`·`Budget: limit`, 그 밖은 `internal_error`다. `Run`은 모든 반환 경로에서 `Spec.Close`를 한 번 호출하고 그 뒤 TempDir를 삭제한다. 루프 context는 먼저 취소되므로 엔진이 lane 종료를 기다린 뒤 파일을 지울 수 있다. Task agent와 lane의 event Sink는 취소와 무관한 30초 기록 문맥을 써서 합류 취소 결과를 저장할 때 원래 interrupted/한도 분류가 단순한 문맥 취소 기록 오류로 바뀌지 않게 한다. 실제 저장 실패는 internal_error다.
+
+implementer의 tool 호출 처리에는 캐시 유지 worker를 둔다. 마지막 본 응답의 provider가 `claude`이고 context가 살아 있을 때만 ToolCall 기록 뒤 시작해 tool 실행·`delegate`의 lane 대기·`submit`·`ask_user`의 Join 대기를 포함하며, 모든 정상·오류·취소 경로에서 finishCall 전에 cancel하고 join한다. 이 대기는 끝난 뒤 같은 대화를 잇기 때문에 tool 처리가 5분을 넘겨 다음 본 요청이 접두 전체를 다시 쓰지 않도록 마지막 요청 시작부터 `cacheRefreshInterval = 4분 30초`마다 접두를 읽는다. 성공하면 그 refresh 요청 시작부터 간격을 다시 잰다. 마지막 본 요청의 Instructions·Items·Tools·CacheKey·RunID를 그대로 쓰고 Provider·Model·Effort·ServiceTier·CacheTTL은 마지막 본 응답 값으로, Fallback은 nil, Refresh는 true로 보낸다(§8.2). 요청은 참조 압축으로 기록하고, 응답은 Items를 버리고 Refresh 표시와 사용량을 model_response에 남긴다. 오류·failed·ErrRefreshSkipped·진행 중 호출의 취소는 `cache_refresh_error` note 뒤 무시하고 그 호출 처리의 worker를 끝내며 즉시 다시 보내지 않는다. designer·assistant·maestro·reviewer·curator와 compaction delta에는 이 worker를 두지 않는다. 구현자 tool 처리 중에는 worker만 Sink·요청 기록을 쓰며, lane은 자기 Sink를 쓴다.
 
 설계 대화에는 `ChatBoundary` steer 검사와 본 요청의 공개 답변·생각 요약 stream observer가 연결된다. 끝난 tool 결과까지만 남기는 경계·preview·최종 저장은 §20에서 정한다. checkpoint 요청에는 이 observer를 붙이지 않는다.
 
@@ -126,7 +129,7 @@ compaction 전 Items는 append-only다. 응답마다 그 요청 전체(instructi
 스텝·tool 호출 개수의 상한은 없다. 끝내야 할 작업의 크기 대신 반복 횟수로 유용한 실행을 끊지 않고, 실제 비용·경과 시간·반복 정체를 제한한다.
 
 - 기본 `max_total_tokens`는 1,000,000, `max_run_duration`은 2시간이다. 예산 토큰은 `Input − CachedInput + Output`이다. 캐시된 접두를 매번 새 비용으로 세지 않기 위해서다. events·runs의 사용량에는 캐시와 실패한 provider 시도도 전액 남긴다.
-- 이어 간 run의 첫 응답, provider/model/account 전환 뒤 첫 응답, compaction delta와 compaction 뒤 첫 응답은 재독 비캐시 입력을 예산에서 제외한다. 출력은 모두 센다. 전환 전 실패한 Tried 사용량은 사용량에만 넣는다.
+- 이어 간 run의 첫 응답, provider/model/account 전환 뒤 첫 응답, compaction delta와 compaction 뒤 첫 응답은 재독 비캐시 입력을 예산에서 제외한다. 출력은 모두 센다. 전환 전 실패한 Tried 사용량은 사용량에만 넣는다. Refresh 사용량도 `addUsage`로 사용량에만 넣고 예산 토큰·lastTarget·lastInput·skipInput·responses·무진전 상태·Result.Last는 바꾸지 않는다. 캐시를 유지하는 읽기가 본 대화의 진행이나 예산 소비로 취급되지 않게 한다.
 - 재시작·provider 장애·질문 답 뒤 같은 attempt·round를 이을 때 앞선 implement 사용 토큰·시간을 빼고 시작한다. review 대화를 이어 갈 때도 같은 이월을 적용한다. 새 round의 review·gate·merge에는 이월하지 않는다. 남은 한도가 0 이하이면 모델 호출 없이 예산 실패다.
 - implement의 토큰·시간 한도(`Budget: limit`)는 attempt를 소모하지 않고 `blocked`, 사유 `budget_exhausted: tokens=<사용>/<한도> duration=<사용>/<한도>`로 둔다. 가장 최근 retry 뒤 같은 attempt·round의 grant 수로 `기본 한도 × (1 + grant 수) − 앞선 사용분`을 계산한다. GrantBudget은 최신 해당 실패 run에 by·reason note를 쓰고 같은 attempt를 ready로 바꾸는 transaction이다. worktree·대화·pending conflict를 유지하며 `Operator: budget granted — <reason>`을 전한다. context 초과와 다른 stage 실패는 §4의 실패 규칙을 따른다. 증액 판단과 코드 예산은 §3.6·§12.4를 참고한다.
 - lane은 설정의 기본 토큰·시간 한도를 쓰고 부모의 소비량·승인 배수를 적용하지 않는다. 부모 run의 취소·시간 한도도 공유하며 합류 대기 중 시간 한도 만료는 `budget_exhausted`·`Budget: limit`다.
