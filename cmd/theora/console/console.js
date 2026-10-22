@@ -4,7 +4,7 @@ import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
-const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),rolesPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,groupBusy:new Set(),groupResult:null,navFolded:false,editFocus:false};
+const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),rolesPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,groupBusy:new Set(),groupResult:null,navFolded:false,editFocus:false,navHold:false};
 V.setProviderSource(() => state.snapshot?.providers || []);
 Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
@@ -483,6 +483,7 @@ function navFold(open) {
  const nav=$('bottom-tabs');
  if(!nav || open===state.navFolded)return;
  state.navFolded=open;
+ state.navHold=false;
  if(open){$('toolbar-menu').append(nav);$('toolbar-more').hidden=false;return;}
  const borrowed=$('toolbar-menu').contains(document.activeElement)||document.activeElement===$('toolbar-more');
  $('workspace').append(nav);$('toolbar-more').hidden=!toolbarMoved.size;
@@ -507,11 +508,15 @@ document.addEventListener('focusin',event=>{
 document.addEventListener('focusout',event=>{
  if(!phoneWidth.matches)return;
  const next=event.relatedTarget;
+ // A press on the header trigger is consumed by the very next focus ending.
+ const hold=state.navHold;state.navHold=false;
  state.editFocus=editableField(next);
- // Tapping the header's own more button is how a folded link is reached, so it keeps the fold.
- if(state.editFocus || next===$('toolbar-more') || $('toolbar-menu').matches(':popover-open'))return;
+ // Pressing the header trigger or using the open menu belongs to the fold, so it keeps it.
+ if(hold || state.editFocus || next===$('toolbar-more') || $('toolbar-menu').matches(':popover-open'))return;
  navFold(false);
 });
+// A pointer press does not focus a button in Safari, so the press itself keeps the fold until the menu answers.
+document.addEventListener('pointerdown',event=>{state.navHold=state.navFolded && !!event.target.closest?.('#toolbar-more');});
 $('bottom-menu').addEventListener('toggle',event=>$('bottom-more').setAttribute('aria-expanded',String(event.newState==='open')));
 $('bottom-quota').onclick=()=>{const details=$('quota-card').querySelector('details');if(details){details.open=!details.open;details.querySelector('summary')?.focus();}};
 document.querySelectorAll('#bottom-tabs,#bottom-menu').forEach(menu=>menu.addEventListener('click',event=>{
@@ -592,7 +597,7 @@ $('toolbar-more').onclick=()=>{
  menu.style.right=Math.max(8,Math.min(width-r.right,width-menu.getBoundingClientRect().width-8))+'px';
  menu.querySelector('button:not(:disabled),select,input,a')?.focus();
 };
-$('toolbar-menu').addEventListener('toggle',event=>{$('toolbar-more').setAttribute('aria-expanded',String(event.newState==='open'));if(event.newState==='closed' && !state.editFocus)navFold(false);scheduleToolbar();});
+$('toolbar-menu').addEventListener('toggle',event=>{state.navHold=false;$('toolbar-more').setAttribute('aria-expanded',String(event.newState==='open'));if(event.newState==='closed' && !state.editFocus)navFold(false);scheduleToolbar();});
 $('toolbar-menu').addEventListener('keydown',event=>{
  if(themeMenu.matches(':popover-open'))return;
  if(event.key==='Escape'){event.preventDefault();$('toolbar-menu').hidePopover();$('toolbar-more').focus();return;}

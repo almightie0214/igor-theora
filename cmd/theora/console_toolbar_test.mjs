@@ -382,9 +382,19 @@ async function checkViewportFrame() {
  assert.equal(document.activeElement===input,true,'folding must not move focus off the editing input');
  assert.equal(input.selectionStart,1,'folding must not touch the editing selection');assert.equal(input.selectionEnd,3);
  const writesAtFold=writes.length;
- dispatch('focusout',{target:input,relatedTarget:$('toolbar-more')});
- assert.equal($('bottom-tabs').parent===menu,true,'reaching the header more button keeps the fold');
- menu.showPopover();
+ // A press elsewhere while folded still ends the fold when the edit focus goes.
+ dispatch('pointerdown',{target:$('content')});
+ dispatch('focusout',{target:input});
+ assert.equal($('bottom-tabs').parent===$('workspace'),true,'an unrelated press does not keep the fold');
+ input.focus();dispatch('focusin',{target:input});
+ // Safari does not focus a pressed button, so the press and a focus end without a target must both keep the fold.
+ dispatch('pointerdown',{target:$('toolbar-more')});
+ dispatch('focusout',{target:input});
+ assert.equal($('bottom-tabs').parent===menu,true,'pressing the header trigger keeps the folded links before the menu opens');
+ assert.equal($('toolbar-more').hidden,false,'the trigger stays reachable through the press');
+ $('toolbar-more').click();await flush();
+ assert.equal(menu.matches(':popover-open'),true);
+ assert.equal($('bottom-tabs').parent===menu,true,'the menu the press opened still holds the folded links');
  const link=$('bottom-tabs').querySelector('a[href="/done"]');
  dispatch('focusout',{target:input,relatedTarget:link});
  assert.equal($('bottom-tabs').parent===menu,true,'focus moving into the header menu keeps the fold');
