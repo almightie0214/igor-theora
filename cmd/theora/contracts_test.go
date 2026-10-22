@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -187,6 +188,131 @@ func TestConsoleSettings(t *testing.T) {
 	t.Run("ConsoleRolesSaveAndConflict", caseConsoleRolesSaveAndConflict)
 	t.Run("SaveLimitsKeepsOtherKeys", caseSaveLimitsKeepsOtherKeys)
 	t.Run("ConsoleCacheSettings", caseConsoleCacheSettings)
+	t.Run("ConsoleSharedSettingsWrite", caseConsoleSharedSettingsWrite)
+}
+
+// caseConsoleSharedSettingsWrite checks the settings writers change the shared
+// settings directory, not the console project's own file, and that the revision
+// they compare is the hash of the file they rewrite (§4).
+func caseConsoleSharedSettingsWrite(t *testing.T) {
+	t.Parallel()
+	dir, _, c, h := writeConsole(t)
+	shared := t.TempDir()
+	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"limits":{"max_attempts":7},"cache":{"claude_ttl":"5m"}}`)
+	writeTestFile(t, projectConfigPath(dir), sharedOwnSettings(t, shared))
+	ownBefore := readFileString(t, projectConfigPath(dir))
+	c.wakeEngine = func(project, address string) {
+		if project != c.home {
+			t.Error("wake went to another project", project)
+		}
+	}
+	settings, err := consoleSettings(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The merged view comes from the shared file, and the revision is its hash,
+	// the bytes the writers below rewrite.
+	sharedBytes, err := os.ReadFile(filepath.Join(shared, "theora.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings["revision"] != fmt.Sprintf("%x", sha256.Sum256(sharedBytes)) || settings["limits"].(consoleRow)["max_parallel_tasks"] != 2 {
+		t.Fatal(settings)
+	}
+	for _, save := range []struct{ path, body string }{
+		{"/settings/limits", `{"max_parallel_tasks":4}`},
+		{"/settings/cache", `{"claude_ttl":"1h"}`},
+	} {
+		if r := consolePost(h, save.path, save.body); r.Code != 200 {
+			t.Fatal(save.path, r.Code, r.Body)
+		}
+	}
+	cfg, err := config.Load(projectConfigPath(dir))
+	if err != nil || cfg.Limits.MaxParallelTasks != 4 || cfg.Cache.ClaudeTTL != "1h" || cfg.Limits.MaxAttempts != 7 {
+		t.Fatal("shared file did not take the saves", cfg, err)
+	}
+	if readFileString(t, projectConfigPath(dir)) != ownBefore {
+		t.Fatal("the console project's own file changed")
+	}
+}
+
+// sharedOwnSettings is an own file that names the settings directory shared,
+// which is where every key outside project lives.
+func sharedOwnSettings(t *testing.T, shared string) string {
+	data, err := json.Marshal(map[string]any{"project": map[string]string{
+		"branch":           "main",
+		"role_contracts":   config.DefaultRoles(shared),
+		"harness_contract": config.DefaultHarness(),
+		"settings":         shared,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// caseProjectAddSharedSettings checks an add run inside a Theora project writes
+// only project to the new settings and names the shared directory, so the new
+// project runs with this project's roles and accounts. Anywhere else the file
+// is the complete default settings and the key is absent (§0.1-6).
+func caseProjectAddSharedSettings(t *testing.T) {
+	projectHome(t)
+	shared := t.TempDir()
+	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"limits":{"max_attempts":7}}`)
+	owner := t.TempDir()
+	writeTestFile(t, projectConfigPath(owner), sharedOwnSettings(t, shared))
+
+	sharedDir, out := addFrom(t, owner)
+	checkSharedAddSettings(t, sharedDir, shared, out)
+
+	// A cwd that holds no settings is not a Theora project: the add writes the
+	// complete default settings and leaves the key absent in it.
+	plain, out := addFrom(t, t.TempDir())
+	whole, err := config.Load(projectConfigPath(plain))
+	if err != nil || whole.Project.Settings != "" || whole.Limits.MaxParallelTasks == 0 || whole.Roles.Implementer.Provider == "" {
+		t.Fatal("basic add lost the default settings", whole, err)
+	}
+	if strings.Contains(readFileString(t, projectConfigPath(plain)), `"settings"`) {
+		t.Fatal("basic add wrote the shared-settings key", out)
+	}
+	checkProjectDatabase(t, sharedDir)
+	checkProjectDatabase(t, plain)
+	if registry, err := projectRegistryRead(); err != nil || len(registry.Projects) != 2 {
+		t.Fatal(registry, err)
+	}
+}
+
+// checkSharedAddSettings confirms the added project's file holds only project
+// and that its other keys come from the shared file.
+func checkSharedAddSettings(t *testing.T, dir, shared, out string) {
+	own := readFileString(t, projectConfigPath(dir))
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(own), &fields); err != nil {
+		t.Fatal(err, own, out)
+	}
+	if len(fields) != 1 || fields["project"] == nil {
+		t.Fatal("shared add did not write project alone", own)
+	}
+	cfg, err := config.Load(projectConfigPath(dir))
+	if err != nil || cfg.Project.Settings != shared || cfg.Project.Branch != "main" {
+		t.Fatal(cfg, err)
+	}
+	if len(cfg.Unknown) != 0 || cfg.Limits.MaxAttempts != 7 {
+		t.Fatal("shared settings were not read", cfg)
+	}
+}
+
+// addFrom runs one add whose cwd is the given directory and returns the added
+// path and the printed summary.
+func addFrom(t *testing.T, cwd string) (string, string) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
+	var out bytes.Buffer
+	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, cwd, &out, projectStubInspect(t, dir, &projectStub{}))
+	if code != 0 || err != nil {
+		t.Fatal(code, err, out.String())
+	}
+	return dir, out.String()
 }
 
 func TestEngineParent(t *testing.T) {
@@ -388,6 +514,7 @@ func TestSettingsReload(t *testing.T) {
 	t.Run("SettingsReloadInvalidJSON", caseSettingsReloadInvalidJSON)
 	t.Run("SettingsReloadSingleRead", caseSettingsReloadSingleRead)
 	t.Run("SettingsReloadCacheTTL", caseSettingsReloadCacheTTL)
+	t.Run("SettingsReloadSharedFile", caseSettingsReloadSharedFile)
 }
 
 // A reload publishes the file's Claude cache time and a rejected file publishes none.

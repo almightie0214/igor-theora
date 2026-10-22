@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 // observedProvider updates admission immediately, even while another task is
@@ -149,7 +150,7 @@ func (e *Engine) providerAuthTime(provider string) time.Time {
 	if provider == "" {
 		provider = "codex"
 	}
-	dir := filepath.Join(e.deps.ProjectPath, ".theora", "config")
+	dir := config.SettingsDir(filepath.Join(e.deps.ProjectPath, ".theora", "config", "theora.json"))
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return time.Time{}

@@ -121,7 +121,7 @@ func (c *consoleControl) retroSettings(data []byte, target consoleTarget) (conso
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	revision, err := config.SaveRetro(filepath.Join(c.home, ".theora", "config", "theora.json"), input.Retro, input.Revision)
+	revision, err := config.SaveRetro(settingsPath(c.home), input.Retro, input.Revision)
 	code := 200
 	if err != nil {
 		code = 400
@@ -145,7 +145,7 @@ func (c *consoleControl) retroRun(ctx context.Context, data []byte, target conso
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	cfg, err := config.Load(filepath.Join(c.home, ".theora", "config", "theora.json"))
+	cfg, err := config.Load(projectConfigPath(c.home))
 	if err != nil {
 		return nil, 500, err
 	}

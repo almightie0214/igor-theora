@@ -171,6 +171,22 @@ func projectConfigPath(project string) string {
 	return filepath.Join(project, ".theora", "config", "theora.json")
 }
 
+// settingsDir is the directory a project's settings files live in: the directory
+// its project block names, else the project's own (§4).
+func settingsDir(project string) string {
+	return config.SettingsDir(projectConfigPath(project))
+}
+
+// settingsPath and settingsFileIn name files of that directory; a writer changes
+// them, so every project naming the directory sees the same settings.
+func settingsPath(project string) string {
+	return settingsFileIn(project, "theora.json")
+}
+
+func settingsFileIn(project, name string) string {
+	return filepath.Join(settingsDir(project), name)
+}
+
 func projectHasSettings(project string) bool {
 	_, err := os.Lstat(projectConfigPath(project))
 	return err == nil
@@ -655,6 +671,13 @@ func initialize(a arguments, cwd string) (err error) {
 		return errors.New("config already exists")
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
+	}
+	// An add run from inside a Theora project shares that project's settings:
+	// the new file carries only the project block, because its other keys are
+	// read from the shared file and would only be dropped as unknown (§0.1-6).
+	if projectHasSettings(cwd) {
+		cfg.Project.Settings = settingsDir(cwd)
+		return config.SaveProject(path, cfg.Project)
 	}
 	return config.Save(path, cfg)
 }

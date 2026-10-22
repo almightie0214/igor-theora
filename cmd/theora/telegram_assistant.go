@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -40,7 +39,7 @@ func (b *telegramBot) assistantRequest(ctx context.Context, s *store.Store, m *t
 
 // chat requires chatMu from defaults lookup through the caller's input admission.
 func (b *telegramBot) chat(ctx context.Context, s *store.Store, at time.Time) (int64, *config.Assistant, error) {
-	cfg, err := config.Load(filepath.Join(b.project, ".theora", "config", "theora.json"))
+	cfg, err := config.Load(projectConfigPath(b.project))
 	if err != nil {
 		return 0, nil, err
 	}
@@ -99,7 +98,7 @@ func (b *telegramBot) assistantReply(ctx context.Context, s *store.Store, m *tel
 	b.signals.publish(1)
 	if decision == "always" {
 		r := ask.Rule
-		err = config.AddAssistantRule(filepath.Join(b.project, ".theora", "config", "theora.json"), config.AssistantRule{Kind: r.Kind, Target: r.Target, Outside: r.Outside, Action: r.Action})
+		err = config.AddAssistantRule(projectConfigPath(b.project), config.AssistantRule{Kind: r.Kind, Target: r.Target, Outside: r.Outside, Action: r.Action})
 		if err != nil {
 			return "허용했지만 규칙 저장 실패", true
 		}

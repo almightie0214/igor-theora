@@ -18,11 +18,13 @@
 
 ### 11.1 로드·기본값과 경로
 
-일반 설정은 이 파일 하나에서 읽는다. 자격과 실행 중 별도로 적용하는 파일은 §11.6에 둔다. `config.Load`는 읽은 바이트를 `Parse`로 해석하고 기본값을 채운 뒤 검증한다. JSON object 하나만 받으며 아는 키의 null·잘못된 값은 설정 오류(exit 2)다. 모르는 키는 버리고 설정 다시 읽기(첫 tick 포함)가 경로마다 WARN `config unknown key`를 남긴다. 필드를 없애는 변경이 운영 파일 수동 정리를 요구하지 않게 하기 위해서다. engine의 주기 tick 설정은 없다.
+일반 설정은 이 파일 하나에서 읽는다. `project.settings`가 있으면 `project` 밖 키는 그 디렉터리의 `theora.json`에서 읽는다(아래). 자격과 실행 중 별도로 적용하는 파일은 §11.6에 둔다. `config.Load`는 읽은 바이트를 `Parse`로 해석하고 기본값을 채운 뒤 검증한다. JSON object 하나만 받으며 아는 키의 null·잘못된 값은 설정 오류(exit 2)다. 모르는 키는 버리고 설정 다시 읽기(첫 tick 포함)가 경로마다 WARN `config unknown key`를 남긴다. 필드를 없애는 변경이 운영 파일 수동 정리를 요구하지 않게 하기 위해서다. engine의 주기 tick 설정은 없다.
 
-`theora project add`는 기본 설정을 쓴다. curator·retro 역할, judge·assistant는 기본 파일에 쓰지 않는다. 나머지는 위 기본값을 쓴다. 실행·gate 파일 등록 절차는 [§10](10-cli.md)을 따른다.
+`theora project add`는 기본 설정을 쓴다. curator·retro 역할, judge·assistant는 기본 파일에 쓰지 않는다. 나머지는 위 기본값을 쓴다. 명령을 실행한 곳이 Theora 프로젝트이면 대신 `project`만 담은 파일에 `project.settings`를 쓴다. 실행·gate 파일 등록 절차는 [§10](10-cli.md)을 따른다.
 
 `project.path`는 설정 파일에 쓰지 않는다. 프로젝트 경로의 정본은 설정 파일의 위치이며 `<프로젝트>/.theora/config/theora.json`이 있는 곳이 그 프로젝트다. 그래서 파일에 `project.path`가 있으면 모르는 키처럼 경로별로 버리고(§11.1), 폴더를 옮기거나 통째로 복사해도 새 위치가 프로젝트 경로다. 설정 저장은 그 키를 쓰지 않으므로 다음 저장에서 사라진다. `project.role_contracts`는 절대 경로, branch는 비어 있지 않아야 한다. 그 기본은 빌드 소스 Theora checkout의 `roles/`다. 소스 절대 경로를 제거한 빌드와 빌드 당시 checkout이 지금 없는 빌드(엔진 자동 재빌드의 임시 worktree)는 `Parse` 기본이 프로젝트의 `roles/`, `project add`가 명령을 실행한 디렉터리의 `roles/`다. 소스 없이 바이너리를 옮기면 실제 역할 디렉터리를 지정한다.
+
+`project.settings`는 선택 절대 경로이며 여러 프로젝트가 한 설정을 함께 쓰는 방법이다(§4). 값은 그 설정의 디렉터리이고 그 안의 `theora.json`이 공용 파일이다. 있으면 자기 파일에서는 `project`만 읽고, `project` 밖 키(역할·모델·한도·회고·비서·캐시)는 공용 파일에서 읽는다. 자기 파일에 있는 `project` 밖 키는 모르는 키처럼 경로별로 버린다. 공용 파일의 `project`는 읽지 않는다. 키가 없으면 지금처럼 자기 파일 하나가 정본이다. 계정·인증·순서·크레딧·MCP·판정기·Telegram 파일도 같은 디렉터리에서 읽고 쓴다. 그래서 `project add`는 명령을 실행한 곳이 Theora 프로젝트이면(그 `cwd`에 `.theora/config/theora.json`이 있으면) 새 파일에 `project`만 담고 이 키를 그 프로젝트의 설정 디렉터리로 쓴다. 아니면 키 없이 기본 설정 전체를 쓴다. 설정 저장은 그 디렉터리의 파일을 바꾸며 revision은 그 파일의 hash다. 한 설정 화면이 모든 프로젝트에 적용되고 각 엔진은 다음 run부터 반영한다(§11.6). `.theora/data`(DB·사용량 관측·계정 상태)는 프로젝트별로 남는다.
 
 `project.harness_contract`는 비어 있거나 절대 경로다. 생략하면 `DefaultHarness()`가 Theora 소스 checkout의 AGENTS.md를 가리킨다. 소스 절대 경로를 제거한 빌드와 빌드 당시 checkout이 지금 없는 빌드에서는 같은 이유로 빈 값이며 대상 프로젝트로 대체하지 않는다. 명시한 빈 값도 유지한다. 프로젝트 `.theora/AGENTS.md`가 설정 경로보다, `.theora/roles/<role>/`가 해당 역할의 role_contracts보다 우선한다. run 시작에 harness 경로도 프로젝트 파일도 없거나, 프로젝트 파일이 없어 선택된 설정 harness 파일이 일반 파일이 아니거나 읽을 수 없으면 설정 오류로 실패한다(자식 exit 2). 매 agent run에 복사 없이 읽고 읽기 불가·디렉터리·링크인 프로젝트 계약은 오류이지 기본 계약으로 물러날 이유가 아니다. 탐색·길이·WARN의 정본은 [§7.7](07-agent.md)이다.
 
@@ -100,7 +102,9 @@ SaveRole·SaveShownModels·SaveRetro는 같은 프로세스 mutex와 같은 디�
 
 콘솔은 `{role,before,entries}`로 역할 하나를 SaveRole에 저장한다. 창 검사도 대상 역할만 본다. SaveRole은 길이 1을 object, 2 이상을 배열로 쓴다. 키가 없던 상속 역할이 부모와 같은 목록이면 생략하고 선택 역할은 비면 삭제, 비지 않으면 항상 쓴다. object의 선택값은 부모 첫 항목과 비교해 상속을 끊어야 할 때 tier `default`를 명시한다. 저장 비교에서 빈 tier와 default는 같은 끔이다. 배열은 상속 없이 받은 항목을 쓰고 빈 tier는 생략한다.
 
-일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. `cache.claude_ttl`은 run snapshot이 아니라 provider가 들고 있는 값이라 열린 run도 다음 Claude 요청부터 새 값을 쓴다(다른 provider 요청은 TTL이 없다). 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
+설정 화면의 모든 writer(역할·보일 모델·limits·캐시·회고·비서·계정·순서·크레딧·인증·MCP·판정기·Telegram)는 콘솔 시작 프로젝트의 설정 디렉터리에 쓴다. 그 디렉터리는 `project.settings`가 있으면 그 값이고, 없으면 프로젝트 자신의 `.theora/config`다. revision은 그 파일의 hash다.
+
+일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. `cache.claude_ttl`은 run snapshot이 아니라 provider가 들고 있는 값이라 열린 run도 다음 Claude 요청부터 새 값을 쓴다(다른 provider 요청은 TTL이 없다). 다시 읽기의 변경 판정은 한 판본을 이루는 두 파일(자기 파일과 `project.settings`가 가리키는 공용 파일) bytes를 함께 hash하고 그 bytes를 그대로 파싱에 넘긴다. 그래서 공용 파일만 바뀌어도 변경이고, 한 판본은 한 번 읽어 검증한다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
 
 일반 설정과 다른 수명·비밀을 가진 파일은 분리한다.
 

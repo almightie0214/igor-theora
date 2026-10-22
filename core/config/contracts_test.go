@@ -22,6 +22,9 @@ func TestConfigParsing(t *testing.T) {
 		{"ParseGate", checkParseGate},
 		{"UnknownKeys", checkConfigUnknownKeys},
 		{"CacheDefault", checkConfigCacheDefault},
+		{"SharedSettings", checkConfigSharedSettings},
+		{"SharedSettingsAbsent", checkConfigSharedSettingsAbsent},
+		{"SharedSettingsErrors", checkConfigSharedSettingsErrors},
 	} {
 		t.Run(tc.name, tc.run)
 	}

@@ -6,7 +6,7 @@
 
 **provider 등록.** `core/codex`의 순서 있는 `Providers` 표가 ID·표시 이름 Name·OAuth 로그인 가능 Login·API 키 가능 Key·키 전용 KeyOnly·키 헤더 KeyHeader를 소유하며 `ProviderByID`로 찾는다. KeyHeader가 비면 Bearer다. Auth의 파일 검증·인증 헤더는 이 표를 읽고 키 표시는 provider 이름과 무관하다. `cmd/theora`의 `providerPresets` 생성자 표는 각 ID를 Options 생성자와 짝짓고 `providerOptions`가 이를 조회한다. auth 파일 목록과 CLI·콘솔 로그인 허용, 콘솔 키 허용은 `codex.Providers`에서 파생한다. `core/config.Providers`는 import 경계를 위해 허용 이름만 따로 두며 표와 같은 목록을 유지한다. Responses/Messages/Chat Completions 키 provider 추가는 Options 함수 + 표 항목 + cmd 생성자 대응 한 줄 + 설정 이름으로 한다. Options는 URL·ModelsURL·QuotaURL과 Encode·Decode·Headers·Limit·QuotaFromHeaders·Quota(조회 파서)·Reject(HTTP 거부 해석)를 정한다. 새 Responses 키 preset은 Coral처럼 최종 reasoning을 버려 출처 판정 밖에 둔다. OAuth 로그인·갱신·프로필·이메일·필수 자격 필드, reasoning 출처, Claude workspace·키 quota 미조회, Codex credits 표시·카탈로그·service_tier는 각 preset 규칙으로 남는다.
 
-**자격 파일.** 프로젝트의 `.theora/config/<provider>-auth.json`과 `<provider>-auth-<n>.json`(n ≥ 2)을 0600 임시 파일에 쓴 뒤 rename한다. 계정 key는 각각 `<provider>`, `<provider>-<n>`이다. OAuth 필드는 `provider`, `access_token`, `refresh_token`, `expires_at`(RFC3339), 선택 `id_token`·`account_id`·`email`·`user_agent`다. provider가 빈 파일은 codex로 읽는다. OAuth는 access·refresh·만료가 필요하고 Codex는 account id, Claude는 User-Agent도 필요하다. 표에서 Key인 provider의 API 키 파일에는 OAuth 필드 없이 api_key를 쓸 수 있다. 표에 없는 provider는 LoadAuth와 Reload 모두 파일을 읽을 때 ErrAuthFileInvalid로 거부한다. 비밀 비노출은 [§13](13-security.md)을 따른다.
+**자격 파일.** 프로젝트의 설정 디렉터리(`project.settings`가 있으면 그 값, 없으면 `.theora/config`, [§11.1](11-config.md))의 `<provider>-auth.json`과 `<provider>-auth-<n>.json`(n ≥ 2)을 0600 임시 파일에 쓴 뒤 rename한다. 계정 key는 각각 `<provider>`, `<provider>-<n>`이다. OAuth 필드는 `provider`, `access_token`, `refresh_token`, `expires_at`(RFC3339), 선택 `id_token`·`account_id`·`email`·`user_agent`다. provider가 빈 파일은 codex로 읽는다. OAuth는 access·refresh·만료가 필요하고 Codex는 account id, Claude는 User-Agent도 필요하다. 표에서 Key인 provider의 API 키 파일에는 OAuth 필드 없이 api_key를 쓸 수 있다. 표에 없는 provider는 LoadAuth와 Reload 모두 파일을 읽을 때 ErrAuthFileInvalid로 거부한다. 비밀 비노출은 [§13](13-security.md)을 따른다.
 
 **PKCE.** `theora login --provider codex|claude`는 verifier와 state를 각각 32바이트 난수 base64url로 만들고 SHA-256/S256 challenge를 보낸다. URL을 출력하며 브라우저를 자동 실행하지 않는다. callback의 state 불일치·provider error·code 누락을 구분해 실패시키며 전체 제한은 5분이다. 다른 callback 경로는 404다.
 
@@ -104,7 +104,7 @@ Chat Completions SSE는 event 이름 없는 `data:` frame을 읽으며 `[DONE]`�
 
 `theora logout --provider <p> [--account <key>]`(기본 key는 p)는 먼저 그 번호의 `.used` 표시를 남기고 그 auth 파일만 지워 목록에서 뺀다. provider revoke는 하지 않는다. key를 다시 쓰지 않으므로 삭제한 계정의 늦은 요청 결과·사용량·메모리 상태가 새 계정에 붙지 않는다.
 
-**순서.** `.theora/config/accounts.json`(0600, temp+rename)은 provider별 계정 key 배열이다. 파일/해당 provider 키가 없으면 파일 번호순, 목록에 없는 auth 파일은 번호순으로 뒤에 붙이고 파일이 없는 key는 건너뛴다. 잘못된 형식은 WARN 후 파일 없음처럼 읽는다. fileProvider는 순서 파일의 mtime이 바뀔 때 다시 파싱하고 auth 추가·삭제는 다음 요청에 반영한다. 쓰기는 프로세스 간 잠금이 없어 뒤 쓰기가 이긴다. 순서만 되돌아갈 수 있고 목록 밖 auth 파일을 뒤에 붙이므로 계정 자체를 잃지는 않는다. UI 순서 변경은 현재 key 집합의 순열만 받는다.
+**순서.** 설정 디렉터리의 `accounts.json`(0600, temp+rename)은 provider별 계정 key 배열이다. 파일/해당 provider 키가 없으면 파일 번호순, 목록에 없는 auth 파일은 번호순으로 뒤에 붙이고 파일이 없는 key는 건너뛴다. 잘못된 형식은 WARN 후 파일 없음처럼 읽는다. fileProvider는 순서 파일의 mtime이 바뀔 때 다시 파싱하고 auth 추가·삭제는 다음 요청에 반영한다. 쓰기는 프로세스 간 잠금이 없어 뒤 쓰기가 이긴다. 순서만 되돌아갈 수 있고 목록 밖 auth 파일을 뒤에 붙이므로 계정 자체를 잃지는 않는다. UI 순서 변경은 현재 key 집합의 순열만 받는다.
 
 **선택.** fileProvider는 자식 수명 동안 계정 key당 `{path,mtime,Auth,Client}`를 유지하고 mtime 변경은 같은 Auth.Reload로 받는다. 순서·상태는 provider mutex, 객체 생성·Reload는 계정 mutex로 직렬화하며 모델·조회·UA I/O는 provider mutex 밖에서 한다. 요청마다 역할 목록 첫 항목부터, 각 항목 안에서는 해당 provider 계정 순으로 쓸 수 있는 대상을 찾는다. 항목마다 자기 model·effort·service_tier를 보내고 같은 요청을 넘긴다. 앞 항목을 막던 조건이 풀리면 다음 요청은 다시 앞에서 시작한다.
 
@@ -151,7 +151,7 @@ CacheKey(없으면 RunID)별로 provider→마지막 계정 `accounts`와 계정
 
 **창 적용과 크레딧.** `<기간> · <이름>` 창은 모델 id가 대소문자 무시로 이름을 포함할 때만 적용하고 나머지는 계정 전체에 적용한다. 리셋 zero·지난 창은 건너뛰기 판단에 쓰지 않는다. 적용되는 미래 창이 100% 이상이면 그 대상을 건너뛴다. 같은 대상에 여러 창이 막으면 가장 늦은 리셋 창을 택하고 대상들 사이에서는 가장 이른 막힘 시각을 Until로 쓴다. 충전·리셋권은 수동 조회로, 시간 경과는 다음 선택으로 반영한다.
 
-`.theora/config/credits.json`(0600, temp+rename)은 구독 계정 key→bool이며 파일/키 없음은 false다. mtime 변경 때 다시 읽고 형식 오류는 WARN 후 없음처럼 읽는다. true이고 CreditState가 usable 또는 모름이면 100% 창이어도 보내 provider가 판단하게 한다. API 키의 조직 크레딧에는 이 설정을 적용하지 않는다.
+설정 디렉터리의 `credits.json`(0600, temp+rename)은 구독 계정 key→bool이며 파일/키 없음은 false다. mtime 변경 때 다시 읽고 형식 오류는 WARN 후 없음처럼 읽는다. true이고 CreditState가 usable 또는 모름이면 100% 창이어도 보내 provider가 판단하게 한다. API 키의 조직 크레딧에는 이 설정을 적용하지 않는다.
 
 CreditState는 필드가 실제 있으면 갱신하고 없으면 남긴다. Claude overage-status의 allowed/allowed_warning→usable, rejected→none; 조회 extra_usage.is_enabled도 같은 의미다. Codex unlimited 또는 has-credits 참→usable, has-credits 거짓→none이며 조회 credits도 같다. xAI는 조회 prepaidBalance.val>0 또는 onDemandUsed.val<onDemandCap.val이면 usable, 아니면 none이고 헤더로는 바꾸지 않는다. Coral은 조회 balance>0이면 usable, 아니면 none이다.
 

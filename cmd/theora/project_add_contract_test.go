@@ -122,6 +122,7 @@ func TestProjectAdd(t *testing.T) {
 	t.Run("broken-settings", caseProjectBrokenSettings)
 	t.Run("db-link", caseProjectDatabaseLink)
 	t.Run("created-physical-path", caseProjectCreatedPhysicalPath)
+	t.Run("shared-settings", caseProjectAddSharedSettings)
 	for _, mode := range []string{"create", "registry-busy", "inspect-error", "dirty", "duplicate-name", "duplicate-path", "cas-error"} {
 		t.Run(mode, func(t *testing.T) { caseProjectAddCLI(t, mode) })
 	}

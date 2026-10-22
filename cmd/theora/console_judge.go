@@ -45,7 +45,7 @@ func (c *consoleControl) judgeKey(ctx context.Context, data []byte) (consoleRow,
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if writeConfigJSON(filepath.Join(c.home, ".theora", "config"), "typesafe-auth.json", map[string]string{"api_key": input.Key}) != nil {
+	if writeConfigJSON(settingsDir(c.home), "typesafe-auth.json", map[string]string{"api_key": input.Key}) != nil {
 		return nil, 500, errors.New("TypeSafe 키 저장 실패")
 	}
 	return consoleRow{}, 200, nil
@@ -63,7 +63,7 @@ func (c *consoleControl) judgeSet(path string, data []byte) (consoleRow, int, er
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	dir := filepath.Join(c.home, ".theora", "config")
+	dir := settingsDir(c.home)
 	if path == "/judge/delete" {
 		if err := os.Remove(filepath.Join(dir, "typesafe-auth.json")); err != nil && !os.IsNotExist(err) {
 			return nil, 500, errors.New("TypeSafe 키 삭제 실패")
