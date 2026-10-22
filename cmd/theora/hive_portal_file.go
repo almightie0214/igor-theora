@@ -13,25 +13,18 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// portalPollInterval is how often a session account's balance is read. The
-// request is also what keeps the portal session alive (§8.5).
+// This poll is also what keeps the portal session alive (§8.5).
 const portalPollInterval = 30 * time.Second
 
-// portalLockWait is how long a writer waits for the portal lock. A login holds
-// it for its whole run and writes the new session itself.
+// A login holds the lock for its whole run and writes the new session itself (§8.1).
 const portalLockWait = time.Second
 
-// portalLoginError is the stored line for a rejected session. The words are
-// fixed and carry no cookie or response body (§13).
+// Fixed text: no cookie or response body (§13).
 const portalLoginError = "포털 로그인 필요"
 
-// errPortalSessionWrite is the stored line for a session file this engine could
-// not refresh. It carries no cookie and no path (§13).
+// Carries no cookie and no path (§13).
 var errPortalSessionWrite = errors.New("Hive 포털 세션을 저장할 수 없음")
 
-// portalSessionPath is the session file of one Hive key account: the auth
-// file's stem with ".portal.json" appended, in the same settings directory.
-// Other providers and invalid keys have no session file.
 func portalSessionPath(dir, provider, key string) (string, bool) {
 	if provider != "hive" {
 		return "", false
@@ -44,19 +37,16 @@ func portalSessionPath(dir, provider, key string) (string, bool) {
 	return filepath.Join(dir, stem+".portal.json"), true
 }
 
-// portalLockPath is the one lock a login, a deletion, and this writer share.
 // The OS lock disappears with its owner, so a dead one never blocks (§8.1).
 func portalLockPath(session string) string {
 	return strings.TrimSuffix(session, ".json") + ".lock"
 }
 
-// portalSessionExists reports whether key has a saved portal session.
 func portalSessionExists(dir, provider, key string) bool {
 	_, err := readPortalSession(dir, provider, key)
 	return err == nil
 }
 
-// readPortalSession returns the saved session bytes of one Hive key account.
 func readPortalSession(dir, provider, key string) ([]byte, error) {
 	session, ok := portalSessionPath(dir, provider, key)
 	if !ok {
@@ -65,19 +55,9 @@ func readPortalSession(dir, provider, key string) ([]byte, error) {
 	return os.ReadFile(session)
 }
 
-// portalRound reads one Hive key account's balance with its saved session. base
-// is the caller's own portal endpoint, so a test points its provider at its own
-// server instead of a process-wide variable. used is the session content the
-// request actually sent, so a caller's stop marker is founded on the same bytes
-// the portal answered rather than on an earlier read that a login may already
-// have replaced. A nil used means no portal session exists.
-//
-// The response's cookies are stored whatever the balance parsing did: the portal
-// rotates and extends the session on every reply, and dropping that on a 500 or
-// a malformed body would keep sending a cookie the portal already replaced
-// (§2.1). A rejected session is the exception, because that round is stopped
-// until a login writes a new file, and a stop marker must not be cleared by this
-// engine's own write.
+// base is the caller's endpoint, so a test does not use a process-wide variable (§3.2).
+// used is the session the request sent, so the stop marker is not an earlier read a login may have replaced (§8.5).
+// Cookies are stored even when balance parsing fails: the portal rotates the session on every reply (§8.5). A 401 is the exception, so this engine's own write cannot clear the stop.
 func portalRound(ctx context.Context, dir, key, base string, now time.Time) (codex.Quota, []byte, error) {
 	session, ok := portalSessionPath(dir, "hive", key)
 	if !ok {
@@ -104,10 +84,7 @@ func portalRound(ctx context.Context, dir, key, base string, now time.Time) (cod
 	return q, seen, err
 }
 
-// portalRejected is a session the portal refused. It carries the session content
-// this request actually sent, so the caller's stop marker names the bytes the
-// portal answered rather than an earlier read a login may already have replaced.
-// It unwraps to codex.ErrPortalLogin for every other reader.
+// Carries the session this request sent, so the stop marker is not an earlier read a login may have replaced (§8.5).
 type portalRejected struct {
 	session []byte
 }
@@ -116,11 +93,8 @@ func (e *portalRejected) Error() string { return portalLoginError }
 
 func (e *portalRejected) Unwrap() error { return codex.ErrPortalLogin }
 
-// savePortalCookies stores the cookies a response refreshed, or reports why it
-// could not. Skipping is the case the design allows: a login holds the portal
-// lock, or another owner changed or deleted the session file, so the file wins
-// (adoptFileRefresh, §8.1). Every other failure is errPortalSessionWrite, since
-// a silently unrecorded rotation would report a session the file lacks.
+// A lock wait or another owner's file is skipped, because the file wins (§8.1).
+// Every other failure is errPortalSessionWrite: a silent skip would report a session the file lacks.
 func savePortalCookies(ctx context.Context, session string, portal *codex.HivePortal, seen []byte) error {
 	wait, cancel := context.WithTimeout(ctx, portalLockWait)
 	defer cancel()

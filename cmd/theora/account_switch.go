@@ -11,10 +11,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// Selection and state changes hold the provider mutex; model, query, and
-// refresh I/O never do. The attempted set belongs to this request: an account
-// key after a rejection or model denial, an (account, model) pair after a
-// usage stop (§8.5), even if a reset time passes meanwhile.
+// Selection and state changes hold the provider mutex; model, query, and refresh I/O do not (§8.4).
+// This request's attempted set is an account, or an account and model after a usage stop, even if a reset passes meanwhile (§8.4).
 func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
 	if req.Provider == "" {
 		req.Provider = "codex"
@@ -54,9 +52,7 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 	}
 }
 
-// noTarget ends a Complete with no usable target left. Usage or model support
-// blocks win with the earliest known reset; otherwise the last rejection or
-// failed response stands, or not logged in when nothing was tried.
+// Usage and model-support blocks win over the last rejection, with the earliest known reset (§8.4).
 func noTarget(req codex.Request, attempted bool, blocked blockedTargets, tried []codex.Tried, result codex.Response, err error) (codex.Response, error) {
 	if blocked.usage {
 		return triedError(tried, result, &codex.ErrAccountExhausted{Until: blocked.until})
@@ -126,8 +122,7 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool, b
 	return req, nil, ""
 }
 
-// setCacheTTL applies the configuration value to the next Claude request, even
-// in an already open run (§11.6).
+// The value is the provider's, so an open run uses it on the next Claude request (§11.6).
 func (p *fileProvider) setCacheTTL(ttl string) { p.mu.Lock(); p.ttl = ttl; p.mu.Unlock() }
 
 func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file *providerFile, key string, from codex.TargetAccount, state accountState) (codex.Response, error) {
@@ -168,11 +163,8 @@ func (p *fileProvider) targetSwitch(req codex.Request, from, to codex.TargetAcco
 	p.wakeAccountSwitch(to.Provider)
 }
 
-// Apply observations to the account that sent the request, never to a newly
-// selected priority account. This also keeps quota ownership on the same key.
-// The returned scope is "" when the result goes back to the caller, otherwise
-// the attempted key: the account, or "<account>\x00<model>" after a usage stop
-// that left only this target unusable. A usage stop never writes accounts.state.
+// Observations stay on the account that sent the request, not a newly selected priority account.
+// A usage stop never writes accounts.state (§8.4).
 func (p *fileProvider) accountResult(ctx context.Context, provider, key, model string, result codex.Response, err error) (accountState, string) {
 	if result.Quota != nil {
 		p.saveQuota(ctx, key, *result.Quota)
@@ -196,8 +188,7 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 		return state, key + "\x00" + model
 	}
 	p.mu.Lock()
-	// Rejection lasts for the child lifetime, including overlapping requests
-	// whose success or model denial arrives after the rejection was recorded.
+	// Rejection lasts for the child lifetime, so a later success or model denial does not clear it (§8.4).
 	if prior := p.state.Accounts[key]; prior.State == "rejected" {
 		state = prior
 	} else {
@@ -208,9 +199,7 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 	return state, key
 }
 
-// nextAccount picks the first usable account of provider for model. Model
-// denial cooldowns and usage skips are reported with their reset; with no
-// model (start checks) usage is not judged.
+// An empty model is a start check, so usage is not judged (§8.4).
 func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool) (*providerFile, string, blockedTargets) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -248,8 +237,7 @@ func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool
 	return nil, "", blocked
 }
 
-// accountOutcome keeps model denial and API credit exhaustion on a one-hour
-// cooldown; subscription usage stops never become account state.
+// A usage stop is not account exhaustion; only model denial and credit exhaustion take the one-hour cooldown (§8.4).
 func accountOutcome(result codex.Response, err error, now time.Time) accountState {
 	state := accountState{At: now.UTC()}
 	var unsupported *codex.ErrModelUnsupported

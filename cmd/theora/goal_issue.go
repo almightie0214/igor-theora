@@ -142,7 +142,7 @@ type goalExistsError struct{ id string }
 
 func (e *goalExistsError) Error() string { return "Goal already exists: " + e.id }
 
-// register is shared by CLI and console, including all five creation attempts.
+// Shared by the CLI and the console, so every creation attempt uses this path.
 func (g *goalIssues) register(ctx context.Context, s *store.Store, goal graph.Goal, tasks []graph.Task, edges []graph.Edge, out io.Writer) error {
 	_, err := s.Goal(ctx, goal.ID)
 	if err == nil {
