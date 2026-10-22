@@ -310,9 +310,9 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	// Bound pipe draining if a descendant keeps inherited output handles open.
 	cmd.WaitDelay = time.Second
-	closeGroup, err := startProcess(ctx, cmd, opts.LowIntegrity, false)
+	group, err := startProcess(ctx, cmd, opts.LowIntegrity, false)
 	if err == nil {
-		err = p.wait(cmd, closeGroup)
+		err = p.wait(cmd, group.close)
 		result.ExitCode = cmd.ProcessState.ExitCode()
 	}
 	result.Stdout, result.Stderr = stdout.data, stderr.data
@@ -324,26 +324,46 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 	return result, nil
 }
 
+// processGroup is a started command's group. terminate ends every process in it
+// and is what the command's Cancel calls; release frees the platform handle and
+// must run after the launcher itself is collected, because Cancel can fire for as
+// long as Wait runs. close does both, in that order.
+type processGroup struct {
+	terminate func() error
+	release   func() error
+}
+
+func (g processGroup) close() error { return errors.Join(g.terminate(), g.release()) }
+
 // StartDesktop starts a program that shows its own window and owns the whole
-// group: the returned stop ends the group, collects the launcher, and releases
-// the job once. A browser hands its window to another process and its launcher
-// exits at once, so the caller cannot wait for it; on Windows a desktop job also
-// ends when its owner dies. Every return path must call stop.
+// group: the returned stop ends the group, collects the launcher, releases the
+// handle, and does nothing on a later call. A browser hands its window to
+// another process and its launcher exits at once, so the caller cannot learn the
+// window's lifetime from the process; on Windows a desktop job also ends when its
+// owner dies. Every return path must call stop.
 func StartDesktop(ctx context.Context, path string, args []string) (func() error, error) {
 	if path == "" {
 		return nil, fmt.Errorf("command argv must contain an executable")
 	}
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.WaitDelay = time.Second
-	closeGroup, err := startProcess(ctx, cmd, false, true)
+	group, err := startProcess(ctx, cmd, false, true)
 	if err != nil {
 		return nil, fmt.Errorf("execute %q: %w", path, err)
 	}
-	var once sync.Once
-	var stopped error
+	var mu sync.Mutex
+	stopped := false
 	stop := func() error {
-		once.Do(func() { stopped = errors.Join(closeGroup(), cmd.Wait()) })
-		return stopped
+		mu.Lock()
+		defer mu.Unlock()
+		if stopped {
+			return nil
+		}
+		stopped = true
+		// Terminate first, then collect the launcher, and release the handle
+		// only after that: the launch may still be finishing, and Cancel must
+		// not reach a freed handle.
+		return errors.Join(group.terminate(), cmd.Wait(), group.release())
 	}
 	return stop, nil
 }

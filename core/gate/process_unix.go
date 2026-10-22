@@ -12,12 +12,12 @@ import (
 
 // startProcess starts cmd in its own process group. desktop is Windows only and
 // has no effect here: a login window is not offered on other platforms.
-func startProcess(_ context.Context, cmd *exec.Cmd, low, desktop bool) (func() error, error) {
+func startProcess(_ context.Context, cmd *exec.Cmd, low, desktop bool) (processGroup, error) {
 	if low {
-		return nil, fmt.Errorf("low integrity requires Windows")
+		return processGroup{}, fmt.Errorf("low integrity requires Windows")
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	stop := func() error {
+	terminate := func() error {
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		if errors.Is(err, syscall.ESRCH) {
 			return nil
@@ -27,9 +27,10 @@ func startProcess(_ context.Context, cmd *exec.Cmd, low, desktop bool) (func() e
 		}
 		return nil
 	}
-	cmd.Cancel = stop
+	group := processGroup{terminate: terminate, release: func() error { return nil }}
+	cmd.Cancel = terminate
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		return processGroup{}, err
 	}
-	return stop, nil
+	return group, nil
 }

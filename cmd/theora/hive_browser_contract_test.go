@@ -28,6 +28,9 @@ func TestHivePortalBrowser(t *testing.T) {
 	t.Run("CookiesRead", caseBrowserCookies)
 	t.Run("DebugUpgradeRefused", caseBrowserUpgradeRefused)
 	t.Run("DebugFrameSplit", caseBrowserSplitFrame)
+	t.Run("DebugFrameLarge", caseBrowserLargeFrame)
+	t.Run("DebugFrameTooLarge", caseBrowserFrameTooLarge)
+	t.Run("ErrorsHoldNoSecret", caseBrowserSecretFree)
 	t.Run("DebugNoReply", caseBrowserNoReply)
 }
 
@@ -111,6 +114,14 @@ func (f *browserFixture) stop() error {
 	defer f.mu.Unlock()
 	f.stops++
 	return nil
+}
+
+// clearStart forgets the recorded starts and the launcher hook, so a later path
+// starts the plain fake browser.
+func (f *browserFixture) clearStart() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.starts, f.start = nil, nil
 }
 
 func (f *browserFixture) runs() []browserRun {
@@ -329,17 +340,22 @@ func readClientFrame(reader io.Reader) (string, error) {
 	return string(payload), nil
 }
 
-// writeTextFrame sends one unmasked text frame with its length in the short or
-// the extended form.
+// writeTextFrame sends one unmasked text frame with its length in the short, the
+// 16-bit, or the 64-bit form, so a test can reach every length bound.
 func writeTextFrame(conn net.Conn, text string) {
 	payload := []byte(text)
 	frame := []byte{0x81}
-	if len(payload) < 126 {
+	switch {
+	case len(payload) < 126:
 		frame = append(frame, byte(len(payload)))
-	} else {
+	case len(payload) < 65536:
 		length := make([]byte, 2)
 		binary.BigEndian.PutUint16(length, uint16(len(payload)))
 		frame = append(append(frame, 126), length...)
+	default:
+		length := make([]byte, 8)
+		binary.BigEndian.PutUint64(length, uint64(len(payload)))
+		frame = append(append(frame, 127), length...)
 	}
 	_, _ = conn.Write(append(frame, payload...))
 }
@@ -425,6 +441,93 @@ func caseBrowserSplitFrame(t *testing.T) {
 		t.Fatal("a fragmented answer was accepted")
 	}
 	f.wantStop()
+}
+
+// caseBrowserLargeFrame checks an answer between 64KiB and the 1MiB bound. Such a
+// frame uses the 64-bit WebSocket length form, which a single-short-frame reader
+// would reject; a cookie answer reaches that size once the profile has cookies of
+// several sites.
+func caseBrowserLargeFrame(t *testing.T) {
+	f := newBrowserFixture(t)
+	f.installPath("msedge.exe")
+	padding := strings.Repeat("p", 200*1024)
+	reply := fmt.Sprintf(`{"id":1,"result":{"cookies":[{"name":"hive-portal-production","value":%q,"domain":".thehive.ai","path":"/","expires":-1}]}}`, padding)
+	server := &devToolsFake{requests: make(chan string, 4), reply: func(conn net.Conn) { writeTextFrame(conn, reply) }}
+	srv := httptest.NewServer(http.HandlerFunc(server.serve))
+	defer srv.Close()
+	profile := filepath.Join(t.TempDir(), "profile")
+	startHeadless(t, f, profile, srv.Listener.Addr().String())
+	cookies, err := readCookies(contractContext(t), profile)
+	if err != nil || len(cookies) != 1 || cookies[0].Value != padding {
+		t.Fatalf("a %d byte answer was not read: %v", len(reply), err)
+	}
+	f.wantStop()
+}
+
+// caseBrowserFrameTooLarge checks that an answer above the 1MiB bound is refused
+// rather than allocated.
+func caseBrowserFrameTooLarge(t *testing.T) {
+	f := newBrowserFixture(t)
+	f.installPath("msedge.exe")
+	oversize := strings.Repeat("x", devToolsFrameLimit+1)
+	server := &devToolsFake{requests: make(chan string, 4), reply: func(conn net.Conn) { writeTextFrame(conn, oversize) }}
+	srv := httptest.NewServer(http.HandlerFunc(server.serve))
+	defer srv.Close()
+	profile := filepath.Join(t.TempDir(), "profile")
+	startHeadless(t, f, profile, srv.Listener.Addr().String())
+	if _, err := readCookies(contractContext(t), profile); err != errBrowserDebug {
+		t.Fatalf("an over-limit answer returned %v", err)
+	}
+	f.wantStop()
+}
+
+// secretPath is a profile folder whose name stands in for the secret inside it.
+const secretPath = "session-cookie-of-the-operator"
+
+// caseBrowserSecretFree checks that no browser error carries a profile path or a
+// DevTools answer. A profile folder holds the cookies of every site the operator
+// signed in to, so both are secrets (§13).
+func caseBrowserSecretFree(t *testing.T) {
+	f := newBrowserFixture(t)
+	f.installPath("msedge.exe")
+	profile := filepath.Join(t.TempDir(), secretPath)
+	// A non-empty folder where the port file should be: it cannot be removed, so
+	// the failure carries a path.
+	writeTestFile(t, filepath.Join(profile, devToolsPort, "child"), "")
+	if _, err := readCookies(contractContext(t), profile); err != errBrowserProfile {
+		t.Fatalf("an unreadable profile returned %v", err)
+	}
+	if strings.Contains(errBrowserProfile.Error(), secretPath) || !strings.Contains(errBrowserProfile.Error(), "프로필") {
+		t.Fatalf("the profile error is not fixed text: %q", errBrowserProfile)
+	}
+
+	// A DevTools error carries a cookie value in its text.
+	server := &devToolsFake{requests: make(chan string, 4), reply: func(conn net.Conn) {
+		writeTextFrame(conn, `{"id":1,"error":{"message":"cannot read cookie `+secretPath+`"}}`)
+	}}
+	srv := httptest.NewServer(http.HandlerFunc(server.serve))
+	defer srv.Close()
+	second := filepath.Join(t.TempDir(), "profile")
+	startHeadless(t, f, second, srv.Listener.Addr().String())
+	_, err := readCookies(contractContext(t), second)
+	if err != errBrowserDebug || strings.Contains(err.Error(), secretPath) {
+		t.Fatalf("a DevTools answer reached the error: %v", err)
+	}
+	// A malformed answer is quoted by its decoder, so that text is handled too.
+	server.reply = func(conn net.Conn) {
+		writeTextFrame(conn, `{"id":1,"result":`+secretPath)
+	}
+	third := filepath.Join(t.TempDir(), "profile")
+	startHeadless(t, f, third, srv.Listener.Addr().String())
+	_, err = readCookies(contractContext(t), third)
+	if err != errBrowserDebug || strings.Contains(err.Error(), secretPath) {
+		t.Fatalf("a malformed answer reached the error: %v", err)
+	}
+	// The same bounds hold for a login window that never takes its profile.
+	f.clearStart()
+	if err := openLogin(contractContext(t), filepath.Join(t.TempDir(), secretPath), "https://portal.thehive.ai/"); err != errBrowserNotStarted || strings.Contains(err.Error(), secretPath) {
+		t.Fatalf("the window error carries the profile: %v", err)
+	}
 }
 
 func caseBrowserNoReply(t *testing.T) {

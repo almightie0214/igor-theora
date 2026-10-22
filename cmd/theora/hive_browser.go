@@ -50,6 +50,11 @@ var (
 	errBrowserNotStarted = errors.New("브라우저를 띄우지 못함")
 	errLoginTimeout      = errors.New("로그인 시간 초과")
 	errBrowserPlatform   = errors.New("Windows에서만 지원")
+	// The two below stand for every failure reached through the profile folder or
+	// the debug connection. Their text is fixed: a profile path and a DevTools
+	// answer are secrets, so neither reaches an error string (§13).
+	errBrowserProfile = errors.New("브라우저 프로필을 읽을 수 없음")
+	errBrowserDebug   = errors.New("브라우저 디버그 연결 실패")
 )
 
 // sleepContext waits one step or ends with the context error, so a waiting loop
@@ -122,7 +127,7 @@ func awaitWindow(ctx context.Context, profile string) error {
 		case err == nil:
 			opened = true
 		case !errors.Is(err, os.ErrNotExist):
-			return fmt.Errorf("read login profile lock: %w", err)
+			return errBrowserProfile
 		case opened:
 			return nil
 		}
@@ -160,7 +165,7 @@ func readCookies(ctx context.Context, profile string) ([]cdpCookie, error) {
 	active := filepath.Join(profile, devToolsPort)
 	// A port file from an earlier run names a dead port, so it goes first.
 	if err := os.Remove(active); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("clear browser port file: %w", err)
+		return nil, errBrowserProfile
 	}
 	stop, err := browserStart(ctx, path, []string{"--headless=new", "--user-data-dir=" + profile, "--remote-debugging-port=0", "about:blank"})
 	if err != nil {
@@ -188,10 +193,10 @@ func awaitDevTools(ctx context.Context, active string) (string, string, error) {
 				}
 			}
 		} else if !errors.Is(err, os.ErrNotExist) {
-			return "", "", fmt.Errorf("read browser port file: %w", err)
+			return "", "", errBrowserProfile
 		}
 		if browserNow().After(deadline) {
-			return "", "", fmt.Errorf("read browser port file: %w", os.ErrDeadlineExceeded)
+			return "", "", errBrowserDebug
 		}
 		if err := browserSleep(ctx, devToolsPoll); err != nil {
 			return "", "", err
@@ -202,33 +207,43 @@ func awaitDevTools(ctx context.Context, active string) (string, string, error) {
 // devToolsCookies asks one CDP connection for Storage.getCookies and returns the
 // answer. The connection and its read share one bound so an unresponsive browser
 // cannot hold the caller. The WebSocket is one net/http upgrade request: no
-// dependency is added for a single request on a loopback port (§2.2).
+// dependency is added for a single request on a loopback port (§2.2). Every
+// failure here is errBrowserDebug: a DevTools answer carries cookies of every
+// site in the profile, so its text never reaches an error string (§13).
 func devToolsCookies(ctx context.Context, port, target string) ([]cdpCookie, error) {
+	cookies, err := askDevTools(ctx, port, target)
+	if err != nil {
+		return nil, errBrowserDebug
+	}
+	return cookies, nil
+}
+
+func askDevTools(ctx context.Context, port, target string) ([]cdpCookie, error) {
 	ctx, cancel := context.WithTimeout(ctx, devToolsLimit)
 	defer cancel()
 	dialer := &net.Dialer{}
 	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", port))
 	if err != nil {
-		return nil, fmt.Errorf("connect browser debug port: %w", err)
+		return nil, err
 	}
 	defer conn.Close()
 	if deadline, ok := ctx.Deadline(); ok {
 		if err := conn.SetDeadline(deadline); err != nil {
-			return nil, fmt.Errorf("set browser debug deadline: %w", err)
+			return nil, err
 		}
 	}
 	host := net.JoinHostPort("127.0.0.1", port)
 	if _, err := fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n", target, host); err != nil {
-		return nil, fmt.Errorf("send browser debug request: %w", err)
+		return nil, err
 	}
 	reader := bufio.NewReader(conn)
 	response, err := http.ReadResponse(reader, nil)
 	if err != nil {
-		return nil, fmt.Errorf("read browser debug answer: %w", err)
+		return nil, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusSwitchingProtocols {
-		return nil, fmt.Errorf("browser debug connection refused: %s", response.Status)
+		return nil, errBrowserDebug
 	}
 	if err := writeMaskedText(conn, `{"id":1,"method":"Storage.getCookies"}`); err != nil {
 		return nil, err
@@ -257,27 +272,9 @@ func writeMaskedText(writer io.Writer, text string) error {
 // text frame is a CDP answer, so a control or fragmented frame ends the read.
 func readCookiesReply(reader *bufio.Reader) ([]cdpCookie, error) {
 	for {
-		head := make([]byte, 2)
-		if _, err := io.ReadFull(reader, head); err != nil {
-			return nil, fmt.Errorf("read browser debug frame: %w", err)
-		}
-		if head[0]&0x80 == 0 || head[0]&0x0f != 0x1 {
-			return nil, fmt.Errorf("browser debug frame is not one text frame")
-		}
-		size := int(head[1] & 0x7f)
-		if size == 126 {
-			extended := make([]byte, 2)
-			if _, err := io.ReadFull(reader, extended); err != nil {
-				return nil, fmt.Errorf("read browser debug frame length: %w", err)
-			}
-			size = int(binary.BigEndian.Uint16(extended))
-		}
-		if size > devToolsFrameLimit || head[1]&0x7f == 127 {
-			return nil, fmt.Errorf("browser debug frame is too long")
-		}
-		payload := make([]byte, size)
-		if _, err := io.ReadFull(reader, payload); err != nil {
-			return nil, fmt.Errorf("read browser debug frame body: %w", err)
+		payload, err := readTextFrame(reader)
+		if err != nil {
+			return nil, err
 		}
 		var reply struct {
 			ID     int `json:"id"`
@@ -289,13 +286,64 @@ func readCookiesReply(reader *bufio.Reader) ([]cdpCookie, error) {
 			} `json:"error"`
 		}
 		if err := json.Unmarshal(payload, &reply); err != nil {
-			return nil, fmt.Errorf("read browser debug answer: %w", err)
+			// The unmarshal error quotes the payload, which holds cookie values.
+			return nil, errBrowserDebug
 		}
 		if reply.Error != nil {
-			return nil, fmt.Errorf("browser debug answered: %s", reply.Error.Message)
+			return nil, errBrowserDebug
 		}
 		if reply.ID == 1 {
 			return reply.Result.Cookies, nil
 		}
+	}
+}
+
+// readTextFrame reads one complete text frame. A masked reply, a fragmented frame,
+// and a size outside devToolsFrameLimit are errors. The size covers all three
+// WebSocket length forms, because a cookie answer of 64KiB or more uses the
+// 64-bit one.
+func readTextFrame(reader *bufio.Reader) ([]byte, error) {
+	head := make([]byte, 2)
+	if _, err := io.ReadFull(reader, head); err != nil {
+		return nil, err
+	}
+	if head[0]&0x80 == 0 || head[0]&0x0f != 0x1 {
+		return nil, errBrowserDebug
+	}
+	size, err := frameLength(reader, head[1]&0x7f)
+	if err != nil {
+		return nil, err
+	}
+	payload := make([]byte, size)
+	if _, err := io.ReadFull(reader, payload); err != nil {
+		return nil, err
+	}
+	return payload, nil
+}
+
+// frameLength turns a WebSocket length field into a byte count. The 64-bit form is
+// read in full and refused above devToolsFrameLimit before anything is allocated.
+func frameLength(reader io.Reader, field byte) (int, error) {
+	switch field {
+	case 126:
+		extended := make([]byte, 2)
+		if _, err := io.ReadFull(reader, extended); err != nil {
+			return 0, err
+		}
+		return int(binary.BigEndian.Uint16(extended)), nil
+	case 127:
+		extended := make([]byte, 8)
+		if _, err := io.ReadFull(reader, extended); err != nil {
+			return 0, err
+		}
+		// devToolsFrameLimit bounds a size this far below MaxInt32, so the check
+		// above it is enough to keep the allocation safe.
+		size := binary.BigEndian.Uint64(extended)
+		if size > devToolsFrameLimit {
+			return 0, errBrowserDebug
+		}
+		return int(size), nil
+	default:
+		return int(field), nil
 	}
 }

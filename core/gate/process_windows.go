@@ -15,12 +15,12 @@ import (
 // before execution prevents a fast child from spawning outside the job. A
 // desktop child keeps its window and its job ends with the last handle, because
 // a browser hands the window to another process and may outlive its launcher.
-func startProcess(ctx context.Context, cmd *exec.Cmd, low, desktop bool) (func() error, error) {
+func startProcess(ctx context.Context, cmd *exec.Cmd, low, desktop bool) (processGroup, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000004, HideWindow: !desktop} // CREATE_SUSPENDED
 	if low {
 		token, err := lowToken()
 		if err != nil {
-			return nil, err
+			return processGroup{}, err
 		}
 		defer token.Close()
 		cmd.SysProcAttr.Token = syscall.Token(token)
@@ -28,26 +28,26 @@ func startProcess(ctx context.Context, cmd *exec.Cmd, low, desktop bool) (func()
 	dll := syscall.NewLazyDLL("kernel32.dll")
 	job, _, callErr := dll.NewProc("CreateJobObjectW").Call(0, 0)
 	if job == 0 {
-		return nil, fmt.Errorf("create process job: %w", callErr)
+		return processGroup{}, fmt.Errorf("create process job: %w", callErr)
 	}
 	if desktop {
 		if err := endWithOwner(job); err != nil {
-			return nil, errors.Join(err, syscall.CloseHandle(syscall.Handle(job)))
+			return processGroup{}, errors.Join(err, syscall.CloseHandle(syscall.Handle(job)))
 		}
 	}
-	stop := func() error {
-		ok, _, err := dll.NewProc("TerminateJobObject").Call(job, 1)
-		if ok == 0 {
-			return fmt.Errorf("terminate process job: %w", err)
-		}
-		return nil
+	group := processGroup{
+		terminate: func() error {
+			ok, _, err := dll.NewProc("TerminateJobObject").Call(job, 1)
+			if ok == 0 {
+				return fmt.Errorf("terminate process job: %w", err)
+			}
+			return nil
+		},
+		release: func() error { return syscall.CloseHandle(syscall.Handle(job)) },
 	}
-	closeGroup := func() error {
-		return errors.Join(stop(), syscall.CloseHandle(syscall.Handle(job)))
-	}
-	cmd.Cancel = stop
+	cmd.Cancel = group.terminate
 	if err := cmd.Start(); err != nil {
-		return nil, errors.Join(err, closeGroup())
+		return processGroup{}, errors.Join(err, group.close())
 	}
 	err := assignJob(dll, job, cmd.Process.Pid)
 	if err == nil {
@@ -60,9 +60,9 @@ func startProcess(ctx context.Context, cmd *exec.Cmd, low, desktop bool) (func()
 		// This also covers assignment failure, when the job cannot kill the child.
 		killErr := cmd.Process.Kill()
 		waitErr := cmd.Wait()
-		return nil, errors.Join(err, killErr, waitErr, closeGroup())
+		return processGroup{}, errors.Join(err, killErr, waitErr, group.release())
 	}
-	return closeGroup, nil
+	return group, nil
 }
 
 // endWithOwner makes the job end when its last handle closes, so a UI that dies
