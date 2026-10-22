@@ -286,10 +286,13 @@ const (
 )
 
 // cacheRecord is the stored cache continuity judgment of one response.
+// PrevInput is the previous response's Input, which lets a reader measure how
+// much of that input this response reused.
 type cacheRecord struct {
 	Result     string `json:"Result"`
 	GapSeconds int    `json:"GapSeconds"`
 	TTL        string `json:"TTL"`
+	PrevInput  int    `json:"PrevInput"`
 }
 
 // responseRecord is the model_response payload with its cache judgment. A
@@ -321,7 +324,7 @@ func (prev cacheState) judge(req codex.Request, sent time.Time, resp codex.Respo
 		return cacheRecord{}, false
 	}
 	gap := sent.Sub(prev.sent)
-	record := cacheRecord{GapSeconds: int(gap / time.Second), TTL: resp.CacheTTL}
+	record := cacheRecord{GapSeconds: int(gap / time.Second), TTL: resp.CacheTTL, PrevInput: prev.input}
 	if resp.Usage.CachedInput*2 < prev.input {
 		record.Result = prev.breakReason(req, gap, resp.Target())
 	} else {

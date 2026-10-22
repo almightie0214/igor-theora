@@ -293,17 +293,35 @@ func consoleModelName(response codex.Response) string {
 func consoleModelFields(row consoleRow, payload string) string {
 	var response codex.Response
 	_ = json.Unmarshal([]byte(payload), &response)
-	percent := 0
-	if response.Usage.Input > 0 {
-		percent = int(math.Round(float64(response.Usage.CachedInput) * 100 / float64(response.Usage.Input)))
+	// Cache is absent for a response the loop did not judge, and then so is the
+	// reuse share: this input's cache share is not a substitute for it (§18.6).
+	var judged struct {
+		Cache *struct {
+			PrevInput int `json:"PrevInput"`
+		} `json:"Cache"`
+	}
+	_ = json.Unmarshal([]byte(payload), &judged)
+	prevInput := 0
+	if judged.Cache != nil {
+		prevInput = judged.Cache.PrevInput
 	}
 	input := consoleNumber(response.Usage.Input)
 	if response.Usage.Input >= 10000 {
 		input = strconv.Itoa(int(math.Round(float64(response.Usage.Input)/1000))) + "k"
 	}
+	// Reuse measures the previous response's input that this response read from
+	// cache, not this input's cache share: a small tool result after the previous
+	// call otherwise reads as a broken cache (§0).
+	usage, title := fmt.Sprintf("%s · 출력 %s", input, consoleNumber(response.Usage.Output)),
+		fmt.Sprintf("입력 %s · 캐시 읽기 %s · 출력 %s", consoleNumber(response.Usage.Input), consoleNumber(response.Usage.CachedInput), consoleNumber(response.Usage.Output))
+	if prevInput > 0 {
+		reused := int(math.Round(float64(response.Usage.CachedInput) * 100 / float64(prevInput)))
+		usage = fmt.Sprintf("%s (재사용 %d%%) · 출력 %s", input, min(100, reused), consoleNumber(response.Usage.Output))
+		title = fmt.Sprintf("입력 %s · 캐시 읽기 %s · 직전 입력 %s · 출력 %s", consoleNumber(response.Usage.Input),
+			consoleNumber(response.Usage.CachedInput), consoleNumber(prevInput), consoleNumber(response.Usage.Output))
+	}
 	row["model"] = consoleModelName(response)
-	row["usage"] = fmt.Sprintf("%s (캐시 %d%%) · 출력 %s", input, percent, consoleNumber(response.Usage.Output))
-	row["usage_title"] = fmt.Sprintf("입력 %s · 캐시 %s · 출력 %s", consoleNumber(response.Usage.Input), consoleNumber(response.Usage.CachedInput), consoleNumber(response.Usage.Output))
+	row["usage"], row["usage_title"] = usage, title
 	calls, message := 0, ""
 	for _, item := range response.Items {
 		if item.Kind == "function_call" {
