@@ -6,7 +6,7 @@ import {readFile} from 'node:fs/promises';
 // The shared console fixture also carries its own contracts; skip those here.
 process.argv[2]='rows';
 const F=await import('./console_project_route_test.mjs');
-const {run,flush,move,dispatch,document,apiOverrides,boot}=F;
+const {run,flush,move,dispatch,document,apiOverrides,boot,mediaDefaults}=F;
 
 // The fixture predates the design panel: give its element class the two standard
 // operations design.js uses to swap panes and toggle the draft panel.
@@ -149,5 +149,29 @@ assert.equal(document.getElementById('toasts').textContent,'','a failed read req
 run('readFault=false');
 await storedChange();
 assert.equal(posts(),2,'a failed read request was not retried on the next draw');
-console.log('PASS console page entry: hidden first base draws without reading, visibilitychange reads once, unread-free draws do not, held and abandoned detail reads store nothing, a failed read leaves no toast and retries');
+
+// A narrow screen shows one pane: a turn that arrives while the list or the
+// draft covers the body is not read, and returning to the body reads that turn
+// alone (§3.1).
+mediaDefaults.set('(width < 1000px)',true);
+await page(false);
+assert.equal(posts(),1,'the visible body of the open chat did not store its read');
+run('document.getElementById("design-list-toggle").onclick()');
+assert.equal(document.querySelector('.design-list').hidden,false,'the list did not open');
+assert.equal(document.querySelector('.design-conversation').hidden,true,'the body stayed in view under the list');
+run('readPosts.length=0');
+apiOverrides.set('/api/design/7',detail(7,[...unread(),turn(73,true,{answer:'새 답'})]));
+await storedChange();
+assert.equal(posts(),0,'a turn that arrived under the list was stored as read');
+run('document.getElementById("design-draft-toggle").onclick()');
+assert.equal(document.querySelector('.design-draft').hidden,false,'the draft did not open');
+await storedChange();
+assert.equal(posts(),0,'a turn that arrived under the draft was stored as read');
+// The body returns and stores only the turns it now shows.
+run('document.getElementById("design-draft-toggle").onclick()');
+for(const i of [0,1,2,3])await flush();
+assert.equal(run('JSON.stringify(readPosts)'),JSON.stringify([{path:'/design/read',body:{chat:7,turns:[70,71,73]}}]),'returning to the body did not read the turn it showed');
+assert.equal(document.activeElement?.id,'design-draft-toggle','returning to the body did not return the focus to its trigger');
+mediaDefaults.clear();
+console.log('PASS console page entry: hidden first base draws without reading, visibilitychange reads once, unread-free draws do not, held and abandoned detail reads store nothing, a narrow screen\'s list or draft covering the body stores nothing and its return reads the turns it shows, a failed read leaves no toast and retries');
 console.log(`Environment ${process.version} ${process.platform}/${process.arch}; shipped console.js and design.js on the isolated fixture DOM, no browser layout or style checks`);
