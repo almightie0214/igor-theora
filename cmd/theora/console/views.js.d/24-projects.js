@@ -1,9 +1,22 @@
 const numericCell = (key,value,content=esc(value)) => `<td data-col="${key}" data-sort-value="${esc(value)}">${content}</td>`;
 const projectProgress = d => ({total:d.goals.reduce((n,g)=>n+g.total,0),done:d.goals.reduce((n,g)=>n+g.done,0)});
+export function engineLabel(engine) {
+ return !engine?'상태 확인 불가':engine.state==='stopped'?'엔진 꺼짐':engine.restarting?'엔진 재시작 중':'엔진 실행 중';
+}
+export function engineButtons(project,engine,pending=null,menu=false) {
+ if(!engine || project.error)return '<span class="muted">상태 확인 불가</span>';
+ const stopped=engine.state==='stopped', action=stopped?'engine-start':'engine-stop';
+ const waiting=pending?.source===project.id;
+ const label=waiting?(pending.action==='engine-start'?'켜는 중…':'끄는 중…'):stopped?'엔진 켜기':'엔진 끄기';
+ const attrs=`data-source="${esc(project.id)}" ${menu?'role="menuitem"':''} class="${menu?'btn':'small-label'}${stopped?'':' menu-danger'}" ${pending?'disabled':''}`;
+ const primary=actionButton(label,action,attrs+` data-user data-app-label="${esc(label)}" aria-label="${esc(project.name+' · '+label)}" title="${stopped?'엔진을 켜면 Task 선택과 자동시작이 초기화되어 아무 Task도 실행하지 않습니다.':'엔진 프로세스를 끕니다. 진행 중 run은 끊깁니다.'}" ${waiting?'aria-busy="true"':''}`);
+ const reload=menu&&!stopped?actionButton('다시 확인','engine-reload',`data-source="${esc(project.id)}" role="menuitem" class="btn" title="설정·main·인증을 다시 확인하고 upstream을 fetch합니다."`):'';
+ return reload+primary;
+}
 export function projects(d) {
  const rows=d.projects.map(p=>{
   const {done,total}=projectProgress({goals:d.goals.filter(g=>g.project===p.id)});
-  return `<tr><td data-col="project"><a data-user data-tip="${esc(p.name)}" href="/tasks?project=${esc(p.id)}">${esc(p.name)}</a></td><td data-col="path" class="mono">${clipped(p.path)}${p.error?`<small>${esc(p.error)}</small>`:''}</td>${numericCell('progress',p.error?'':total?done/total:0,p.error?'—':`${progress(total,done)} <small>${total?Math.round(done/total*100):0}%</small>`)}${numericCell('running',p.counts?.running,p.counts?.running??'—')}${numericCell('pending',p.counts?p.counts.pending+p.counts.ready:'',p.counts?p.counts.pending+p.counts.ready:'—')}<td data-col="detail"><span class="detail-actions"><span class="row-actions"><button class="small-label" data-project="${esc(p.id)}">Goal · 개요</button>${bulkExecution(p.execution_ui,false,true)}</span>${projectMenu(p)}</span></td></tr>`;
+  return `<tr><td data-col="project"><a data-user data-tip="${esc(p.name)}" href="/tasks?project=${esc(p.id)}">${esc(p.name)}</a></td><td data-col="path" class="mono">${clipped(p.path)}${p.error?`<small>${esc(p.error)}</small>`:''}</td>${numericCell('progress',p.error?'':total?done/total:0,p.error?'—':`${progress(total,done)} <small>${total?Math.round(done/total*100):0}%</small>`)}<td data-col="engine" data-sort-value="${esc(engineLabel(p.engine))}"><span class="detail-actions"><small>${esc(engineLabel(p.engine))}</small>${engineButtons(p,p.engine,d.engine_pending)}</span></td>${numericCell('running',p.counts?.running,p.counts?.running??'—')}${numericCell('pending',p.counts?p.counts.pending+p.counts.ready:'',p.counts?p.counts.pending+p.counts.ready:'—')}<td data-col="detail"><span class="detail-actions"><span class="row-actions"><button class="small-label" data-project="${esc(p.id)}">Goal · 개요</button>${bulkExecution(p.execution_ui,false,true)}</span>${projectMenu(p)}</span></td></tr>`;
  }).join('');
  const bulk=d.projects.some(p=>p.execution_ui?.execution_control?.contract===1);
  return tableFrame({...tableDef('projects'),class:'project-table'+(bulk?' bulk-project-table':'')},'',rows,{arrow:icons.down});

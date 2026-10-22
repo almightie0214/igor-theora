@@ -107,7 +107,7 @@ function fitToolbar() {
  const overflowing=()=>$('toolbar-left').getBoundingClientRect().width+$('toolbar-right').getBoundingClientRect().width+8>width-24;
  const tools=$('page-tools');
  if(window.innerWidth-49<640)for(const node of [tools,$('project-operations'),$('engine-actions'),$('theme')])foldTool(node);
- for(const id of ['project-operations','engine-actions','run-mode','page-summary','counts']) {
+ for(const id of ['project-operations','engine-actions','page-summary','counts']) {
   const node=$(id);if(overflowing() && node)foldTool(node);
  }
  if((overflowing() || phoneWidth.matches) && !$('search').hidden) {

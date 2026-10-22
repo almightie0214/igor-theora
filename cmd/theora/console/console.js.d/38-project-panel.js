@@ -2,7 +2,7 @@ function paintPagePanel() {
  const project=screen==='projects' && state.projectOpen;
  $('page-detail').hidden=!!state.selected || !project;
  const d=boardData(), p=state.projects.find(p=>p.id===(state.projectDetail||currentProject()));
- const data=p?{...d,project:p.current?{...state.snapshot.project,...p}:p,goals:(d.goals||[]).filter(g=>g.project===p.id),engine:p.current?state.snapshot.engine:{}}:state.snapshot;
+ const data=p?{...d,project:p.current?{...state.snapshot.project,...p}:p,goals:(d.goals||[]).filter(g=>g.project===p.id),engine:sourceEngine(p.id)}:state.snapshot;
  $('page-detail-body').innerHTML=project?V.projectPanel(data,state.projectTab):'';
  for(const button of document.querySelectorAll('[data-project]'))button.closest('tr')?.classList.toggle('selected',button.dataset.project===(state.projectDetail||currentProject()));
  sizePanels();paintIcons();

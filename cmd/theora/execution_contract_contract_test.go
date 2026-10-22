@@ -11,7 +11,6 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -98,24 +97,14 @@ func checkActivationEndpoints(t *testing.T, dir string, s *store.Store, log func
 		return 0, func() error { return nil }, nil
 	}
 	h := uiHandlerControl(s, dir, "127.0.0.1:1234", "127.0.0.1:1", nil, control)
-	for _, path := range []string{"/run/control"} {
-		body := `{}`
-		if path == "/run/control" {
-			body = `{"action":"start"}`
-		}
+	for _, contract := range []int{0, 1} {
+		setEndpointContract(t, dir, contract)
 		before := projectDBImage(t, dir)
-		out := projectRequest(h, "POST", path, "application/json", body)
-		if out.Code != 409 || !strings.Contains(out.Body.String(), "/execution") || launches != 0 || before != projectDBImage(t, dir) {
-			t.Fatal("old endpoint changed activated DB or launched", path, out.Code, out.Body, launches)
+		out := consolePost(h, "/run/control", "{\"action\":\"start\"}")
+		if out.Code != 405 || launches != 0 || before != projectDBImage(t, dir) {
+			t.Fatal(out.Code, out.Body, launches)
 		}
-		log("%s -> HTTP %d %s; no DB writes or launch", path, out.Code, out.Body.String())
-		setEndpointContract(t, dir, 0)
-		out = projectRequest(h, "POST", path, "application/json", body)
-		if out.Code != 200 || launches != 1 {
-			t.Fatal("contract 0 control changed", path, out.Code, out.Body, launches)
-		}
-		launches = 0
-		setEndpointContract(t, dir, 1)
+		log("unregistered control contract=%d -> HTTP %d; no writes or launch", contract, out.Code)
 	}
 
 	control.support = func(context.Context, string) (executionSupport, error) {

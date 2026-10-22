@@ -15,8 +15,6 @@ type consoleSignals struct {
 	mu        sync.Mutex
 	listeners map[chan struct{}]uint8
 	hub       *changeHub
-	parent    *consoleSignals
-	streams   map[*consoleSignals]map[string]bool
 	screens   map[string]*screenSource
 	notices   map[*consoleNotice]bool
 }
@@ -48,7 +46,9 @@ func (s *consoleSignals) notice(project string, tables []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for n := range s.notices {
-		if n.project != project || !slices.ContainsFunc(tables, func(table string) bool { return slices.Contains(n.tables, table) }) {
+		if !slices.ContainsFunc(tables, func(table string) bool {
+			return slices.Contains(n.tables, table) && (table == "projects" || n.project == project)
+		}) {
 			continue
 		}
 		select {
@@ -59,7 +59,7 @@ func (s *consoleSignals) notice(project string, tables []string) {
 }
 
 func newConsoleSignals() *consoleSignals {
-	return &consoleSignals{listeners: map[chan struct{}]uint8{}, streams: make(map[*consoleSignals]map[string]bool)}
+	return &consoleSignals{listeners: map[chan struct{}]uint8{}}
 }
 
 func (s *consoleSignals) publish(bits uint8) {
@@ -70,17 +70,6 @@ func (s *consoleSignals) publish(bits uint8) {
 		select {
 		case ch <- struct{}{}:
 		default:
-		}
-	}
-}
-
-func (s *consoleSignals) publishSource(id string) {
-	s.publish(1)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for stream, sources := range s.streams {
-		if sources[id] {
-			stream.publish(1)
 		}
 	}
 }
@@ -131,9 +120,6 @@ func (s *consoleSignals) stream(w http.ResponseWriter, r *http.Request, feed *sc
 			}
 		case <-ch:
 			bits := take()
-			if bits&2 != 0 {
-				text += "event: engine\ndata:\n\n"
-			}
 			if bits&4 != 0 {
 				text += "event: ui\ndata:\n\n"
 			}
@@ -161,7 +147,12 @@ func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, p
 	}
 	registry := consoleProjectSources(project)
 	if !explicit {
-		id = registry.Sources[0].ID
+		source, resolveErr := registry.resolve("")
+		if resolveErr != nil {
+			consoleJSON(w, nil, resolveErr, http.StatusBadRequest)
+			return
+		}
+		id = source.ID
 	}
 	var sources []consoleProjectSource
 	seen := make(map[string]bool)
@@ -190,29 +181,59 @@ func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, p
 		}
 		bases = append(bases, base)
 	}
-	if len(sources) == 1 && sources[0].Current {
-		s.stream(w, r, feed, bases)
-		return
-	}
-	s.projectWatchStream(w, r, feed, bases, sources, seen)
+	s.stream(w, r, feed, bases)
 }
 
-func (s *consoleSignals) projectWatchStream(w http.ResponseWriter, r *http.Request, feed *screenFeed, bases []consoleRow, sources []consoleProjectSource, seen map[string]bool) {
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	signals := newConsoleSignals()
-	signals.hub, signals.parent = s.hub, s
-	s.mu.Lock()
-	s.streams[signals] = seen
-	s.mu.Unlock()
-	defer func() { s.mu.Lock(); delete(s.streams, signals); s.mu.Unlock() }()
-	var watchers sync.WaitGroup
-	for _, source := range sources {
-		watchers.Go(func() { signals.watch(ctx, source.Path, "") })
+// The UI owns engine connections; opening or closing a browser must not change their number.
+func (s *consoleSignals) watchProjects(ctx context.Context, project, address string) (func(), error) {
+	changes, remove, err := s.subscribeChanges(project, []string{"projects"})
+	if err != nil {
+		return nil, err
 	}
-	signals.stream(w, r, feed, bases)
-	cancel()
-	watchers.Wait()
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer remove()
+		watches := map[string]func(){}
+		defer func() {
+			for _, stop := range watches {
+				stop()
+			}
+		}()
+		update := func() {
+			wanted := map[string]bool{}
+			for _, source := range consoleProjectSources(project).Sources {
+				wanted[source.Path] = true
+				if watches[source.Path] == nil {
+					wake := ""
+					if source.Current {
+						wake = address
+					}
+					watchCtx, stop := context.WithCancel(ctx)
+					closed := make(chan struct{})
+					go func() { defer close(closed); s.watch(watchCtx, source.Path, wake) }()
+					watches[source.Path] = func() { stop(); <-closed }
+				}
+			}
+			for path, stop := range watches {
+				if !wanted[path] {
+					stop()
+					delete(watches, path)
+				}
+			}
+		}
+		update()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-changes:
+				update()
+			}
+		}
+	}()
+	return func() { cancel(); <-done }, nil
 }
 
 func (s *consoleSignals) watch(ctx context.Context, project, address string) {
@@ -224,6 +245,7 @@ func (s *consoleSignals) watch(ctx context.Context, project, address string) {
 func (s *consoleSignals) watchTicks(ctx context.Context, project, address string, retry <-chan time.Time) {
 	input := make(chan struct{})
 	var conn net.Conn
+	var readDone chan struct{}
 	dial := func() {
 		var err error
 		conn, err = dialProjectWake(ctx, project, address)
@@ -232,13 +254,14 @@ func (s *consoleSignals) watchTicks(ctx context.Context, project, address string
 			return
 		}
 		s.change(project, []string{"run.state"})
-		s.publish(2)
-		go consoleWakeRead(ctx, conn, input)
+		readDone = make(chan struct{})
+		go func() { defer close(readDone); consoleWakeRead(ctx, conn, input) }()
 	}
 	dial()
 	defer func() {
 		if conn != nil {
 			_ = conn.Close()
+			<-readDone
 		}
 	}()
 	for {
@@ -247,9 +270,9 @@ func (s *consoleSignals) watchTicks(ctx context.Context, project, address string
 			return
 		case <-input:
 			_ = conn.Close()
+			<-readDone
 			conn = nil
 			s.change(project, []string{"run.state"})
-			s.publish(2)
 		case <-retry:
 			if conn == nil {
 				dial()

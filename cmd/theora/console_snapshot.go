@@ -54,7 +54,6 @@ type consoleRow map[string]any
 type consoleData struct {
 	Project    consoleRow     `json:"project"`
 	Engine     consoleRow     `json:"engine"`
-	Control    consoleRow     `json:"control"`
 	Execution  consoleRow     `json:"execution"`
 	Counts     map[string]int `json:"counts"`
 	Providers  []consoleRow   `json:"providers"`
@@ -111,10 +110,6 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 		open[id] = g["status"] != "done" && g["status"] != "closed"
 	}
 	consoleBoardRows(&d, tasks, open, closed)
-	d.Control, err = consoleRunControl(ctx, s, tasks, stored, goals)
-	if err != nil {
-		return d, err
-	}
 	d.GraphTasks = consoleGraphSources(d.Tasks, d.GraphTasks, tasks)
 	consoleDepths(d.Tasks, d.GraphTasks)
 	if err := consoleActionInbox(ctx, s, &d, stored, closed); err != nil {
@@ -152,47 +147,6 @@ func consoleBoardRows(d *consoleData, tasks []consoleRow, open, closed map[strin
 		}
 	}
 	sort.Slice(d.Tasks, func(i, j int) bool { return d.Tasks[i]["seq"].(int) < d.Tasks[j]["seq"].(int) })
-}
-
-func consoleRunControl(ctx context.Context, s *store.Store, rows []consoleRow, tasks []graph.Task, goals []consoleRow) (consoleRow, error) {
-	ctl, err := s.RunControl(ctx)
-	if err != nil {
-		return nil, err
-	}
-	row := consoleRow{"mode": ctl.Mode, "target": ctl.Target, "boundary": 0, "scope": []string{}}
-	if ctl.Mode != store.ControlUntil {
-		return row, nil
-	}
-	stopped := make(map[string]bool)
-	for _, g := range goals {
-		stopped[g["id"].(string)] = g["stopped"].(bool)
-	}
-	var edges []graph.Edge
-	for _, r := range rows {
-		task := graph.Task{GoalID: r["goal"].(string), ID: r["id"].(string)}
-		for _, before := range r["before"].([]string) {
-			fromGoal, from := task.GoalID, before
-			if parts := strings.SplitN(before, "/", 2); len(parts) == 2 {
-				fromGoal, from = parts[0], parts[1]
-			}
-			edges = append(edges, graph.Edge{GoalID: task.GoalID, FromGoal: fromGoal, From: from, To: task.ID})
-		}
-	}
-	boundary := 0
-	for _, task := range tasks {
-		if task.GoalID+"/"+task.ID == ctl.Target || task.GoalID == ctl.Target {
-			if task.Seq > boundary {
-				boundary = task.Seq
-			}
-		}
-	}
-	row["boundary"] = boundary
-	if boundary > 0 {
-		for _, ref := range graph.LiveScope(graph.UpTo(tasks, edges, boundary), tasks, stopped) {
-			row["scope"] = append(row["scope"].([]string), ref.GoalID+"/"+ref.ID)
-		}
-	}
-	return row, nil
 }
 
 // Filtering the full list keeps Goal and Task order; wanted rows include same-Goal sources not already present.

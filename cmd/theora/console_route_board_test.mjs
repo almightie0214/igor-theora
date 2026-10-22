@@ -79,6 +79,6 @@ console.log('PASS tasks/done filter parent, sibling and child order; projects to
 console.log('PASS board head: three presses of the title column go ascending → descending → the default ID order with its mark, and five presses of the ID column alternate ascending/descending from the default state');
 rows[0].status='blocked';goals[0].stopped=true;await move('/tasks?project=A');check('A',0,1);
 assert.equal($('group-blocked').hidden,false);assert.equal($('group-pending').hidden,true);
-await move('/tasks?project=A&view=goals');assert.ok(document.querySelector('#goal-board [data-action="goal-start"]'));
+await move('/tasks?project=A&view=goals');assert.equal(document.querySelector('#goal-board [data-action="goal-start"]'),null);
 rows[0].status='ready';goals[0].stopped=false;await move('/tasks?view=status');check('',1,1);
 console.log('PASS all → A → B → all: filter, sidebar, title, counts and actual state-board rows; back/forward');

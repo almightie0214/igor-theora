@@ -1,8 +1,4 @@
-// Only the console's own project carries the run-scope control, so another project's rows cannot target it.
 Object.assign(state,{goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',graphSerial:0});
-const ownScope=project=>project===currentProject()?state.snapshot.control:null;
-function boardRowsControl(t) {return ownScope(t.project);}
-function boardEngine() {return state.snapshot.engine.state;}
 // A board spanning every project names each row's project, so identical Goal/Task numbers stay distinguishable.
 function rowProject(t) {return state.project?'':t.project_name||t.project||'';}
 function rowLabel(t) {return [rowProject(t),V.taskLabel(t),V.statusName(V.taskStatus(t))].filter(Boolean).join(' · ');}
@@ -25,10 +21,10 @@ function goalBoard() {
   const item=ended?(current||state.goalTasks.get(id)):null;
   const rows=(state.browse?current.rows:ended?item?.rows||[]:all.filter(t=>t.goal===g.id && t.project===g.project)).filter(matches).sort(compareTasks).map(t=>executionTask(t));
   if((q || hasColumnFilter()) && !rows.length)continue;
-  html+=V.goalGroup(g,folded,d.goals,state.goalPending);
+  html+=V.goalGroup(g,folded,d.goals);
   if(folded)continue;
   if(ended && (!item || item.error))html+=`<tr><td colspan="${V.columnCount('goals')}" class="muted">${item?.error?'불러오지 못함 — 다시 펼치세요':'불러오는 중…'}</td></tr>`;
-  else html+=rows.map(t=>V.goalTaskRow(t,all,boardRowsControl(t),boardEngine())).join('');
+  else html+=rows.map(t=>V.goalTaskRow(t)).join('');
  }
  const body=$('goal-board').querySelector('tbody');
  const filtered=q || hasColumnFilter();
@@ -101,6 +97,4 @@ function selectGraphNode(node) {
  state.graphPick=state.graphPick?.goal===pick.goal && state.graphPick.task===pick.task?null:pick;
  paintGraphSelection();
 }
-for(const name of ['goal-stop','goal-start'])
- posted(name,{goalPending:true, send:button=>post('/run/goal',{goal:button.dataset.goal,action:name.slice(5)},button.dataset.source||'')});
 

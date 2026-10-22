@@ -125,13 +125,16 @@ await advance(5000);assert.equal(stack().length,0);run('state.loginPending=null'
 console.log('PASS login link/code persist through repeated connect and 4s; account/error completion and request failure close login; plain pending hint expires');
 
 await move('/tasks?view=status');run('toastPost={}');
-await act('run-start');await advance(30000);assert.match(keyed('engine').textContent,/엔진 상태가 아직 바뀌지 않았습니다/);
-run(`fail(new Error('keep this'))`);await act('run-start');assert.equal(keyed('engine'),undefined);assert.deepEqual(messages(),['keep this']);
-run('clearEngineWait()');await act('run-halt'); // halt click intentionally cannot send
-assert.equal(run('state.enginePending'),null);
-const hb=button('run-halt');await run(`writeAction(document.querySelector('button[data-action="run-halt"]'))`);
-await advance(60000);assert.match(keyed('engine').textContent,/긴급종료가 아직 끝나지 않았습니다 \(자식 pid 0\)/);hb.remove();clear();
-console.log('PASS 30s/60s engine timeout, next control closes engine only; halt click remains blocked');
+await act('engine-start',{source:'A'});await advance(30000);assert.match(keyed('engine').textContent,/엔진 상태가 아직 바뀌지 않았습니다/);
+run(`fail(new Error('keep this'))`);await act('engine-start',{source:'A'});assert.equal(keyed('engine'),undefined);assert.deepEqual(messages(),['keep this']);
+run('clearEngineWait()');clear();
+console.log('PASS 30s engine timeout and next engine action closes only its notice');
+await move('/projects');
+const engineRow=()=>$('content').querySelector('[data-col="engine"] [data-action="engine-start"][data-source="A"]');
+assert.ok(engineRow());engineRow().click();await flush();assert.ok(engineRow().hasAttribute('disabled'));
+await advance(30000);assert.equal(run('state.enginePending'),null);assert.equal(engineRow().hasAttribute('disabled'),false);
+clear();console.log('PASS engine timeout releases a repainted project-row control');
+
 
 await move('/tasks');clear();
 {
@@ -145,27 +148,6 @@ await move('/tasks');clear();
  assert.equal(max,1);assert.equal(reads.length,2);assert.ok(!calls.slice(before).some(([p])=>p==='/api/snapshot'));
  faults.delete('/api/projects');faults.delete('/api/quotas');await run('refresh()');clear();
 }
-{
- const prior=run('state.snapshot');
- for(const mode of ['stopped','running','until','draining']){
-  run('clearEngineWait();state.snapshot={...state.snapshot,execution:null,engine:{...state.snapshot.engine,state:"running"},control:{mode:'+JSON.stringify(mode)+',scope:[],target:"g/t"}};header(state.snapshot)');
-  assert.ok($('engine-actions').children.at(-1).classList.contains('run-toggle'),mode);
- }
- run('state.snapshot.control.mode="running";header(state.snapshot)');
- const halt=$('engine-actions').querySelector('[data-action="run-halt"]');
- assert.equal(halt.getAttribute('aria-label'),'긴급종료 (길게 누르기)');
- const fire=(type,event={})=>{for(const fn of halt.handlers[type]||[])fn({button:0,preventDefault(){},...event});};
- const halts=()=>calls.filter(([p,m])=>p==='/run/control'&&m==='POST').length,before=halts();
- fire('pointerdown');await advance(599);fire('pointerup');await advance(1);assert.equal(halts(),before);
- fire('pointerdown');await advance(599);
- run('state.snapshot.control.mode="until";header(state.snapshot)');
- assert.equal($('engine-actions').querySelector('[data-action="run-halt"]'),halt,'header replaced a held button');
- assert.ok(halt.classList.contains('holding'));await advance(1);assert.equal(halts(),before+1);
- assert.equal($('engine-actions').querySelector('button').getAttribute('aria-busy'),'true');
- assert.equal(JSON.parse(calls.findLast(([p,m])=>p==='/run/control'&&m==='POST')[2]).action,'halt');
- await advance(600);assert.equal(halts(),before+1,'hold sent twice');
- run('clearEngineWait()');run('state.snapshot='+JSON.stringify(prior)+';header(state.snapshot)');clear();
-}
 for(const [kind,title,want] of [
  ['decision','🧭 Maestro 결정','조율자 결정'],['maestro','Maestro','조율자'],['decision','사용자 제목','사용자 제목'],
  ['run_request','🔧 명령 승인 T-4 | ❓ 사용자 제목','명령 승인 T-4 | ❓ 사용자 제목'],['engine_stopped','🛑 엔진이 멈췄다','엔진이 멈췄다'],
@@ -174,7 +156,7 @@ for(const [kind,title,want] of [
  assert.equal($('inbox').querySelector('.inbox-title').textContent,want);
  if(kind==='retro')assert.equal($('inbox').querySelector('.inbox-kind').textContent,'자가개선');
 }
-console.log('PASS coalesced refresh with early quota failure and pending project read, no snapshot reads; contract 0 toggle order, 599ms release/600ms single halt and held node identity; inbox generated/user emoji titles and retro kind');
+console.log('PASS coalesced refresh with early quota failure and pending project read, no snapshot reads; inbox generated/user emoji titles and retro kind');
 
 data.snapshot.engine.next_ready=true;await run('refreshOnce()');
 assert.equal($('engine-actions').querySelector('[data-action="ui-restart"]'),null);
@@ -194,17 +176,7 @@ const replacing=run('refresh(true)');await flush();run('refresh(true)');
 settingsFirst.resolve(response({...data.settings,revision:'discard-me'}));await flush();
 assert.notEqual(run('state.settings.revision'),'discard-me');assert.equal(run('state.settingsDirty'),true);assert.equal(settingsHits,2);
 settingsLast.resolve(response({...data.settings,revision:'latest'}));await replacing;await flush();assert.equal(run('state.settings.revision'),'latest');assert.equal(run('state.settingsDirty'),false);faults.delete('/api/settings?profiles=1');
-await move('/tasks?view=status');data.snapshot.execution={contract:0};clear();
-for(const [action,label] of [['run-start','시작 중…'],['run-stop','종료 중…'],['run-halt','긴급종료 중…']]){
- run('clearEngineWait()');const postWait=deferred();faults.set('/run/control',()=>postWait.promise);
- const b=button(action);const sending=run(`writeAction(document.querySelector('button[data-action="${action}"]'))`);await flush();
- const busy=$('engine-actions').querySelector(`[data-action="${action}"]`);assert.ok(busy);assert.equal(busy.textContent,label);assert.equal(busy.getAttribute('aria-busy'),'true');assert.equal(busy.hasAttribute('disabled'),true);
- postWait.resolve(response({}));await sending;b.remove();run('clearEngineWait()');faults.delete('/run/control');
-}
-data.snapshot.engine.state='running';data.snapshot.engine.restarting=false;data.snapshot.control.mode='until';data.snapshot.control.target='wrong';
-run('screenRows({project:currentProject(),engine:toastData.snapshot.engine,control:{...toastData.snapshot.control},execution:{contract:0}})');await flush();
-await act('run-until',{target:'g/t'});assert.ok(run('state.enginePending'));data.snapshot.control.target='g/t';run('screenRows({project:currentProject(),control:{...toastData.snapshot.control}})');await flush();assert.equal(run('state.enginePending'),null);assert.equal(keyed('engine'),undefined);
-console.log('PASS settings lifetimes: reorder is not login completion, slow screen round applies, latest explicit read alone clears dirty; contract 0 pending ARIA/labels and until target completion');
+console.log('PASS settings lifetimes: reorder is not login completion, slow screen round applies, latest explicit read alone clears dirty');
 
 const html=await readFile(new URL('console/index.html',import.meta.url),'utf8'),js=await readFile(new URL('console/console.js',import.meta.url),'utf8');
 assert.doesNotMatch(html,/id="notice"/);assert.doesNotMatch(js,/\$\('notice'\)/);

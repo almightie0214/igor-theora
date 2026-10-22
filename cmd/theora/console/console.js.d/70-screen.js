@@ -74,7 +74,8 @@ async function screenBase(message) {
   const view=item.snapshot;
   changed ||= JSON.stringify(sourceViews.get(item.project))!==JSON.stringify(view);
   sourceViews.set(item.project,view);sourceControls.set(item.project,view.execution);
-  if(view.engine) {
+  if(view.engine)restartToasts(view.engine,item.project,view.project?.name);
+  if(item.current || item.project===currentProject()) {
    state.snapshot=view;state.snapshotAt=new Date().toISOString();
    if(!state.projects.some(p=>p.current))state.projects.unshift({id:item.project,current:true,...view.project});
   }
@@ -98,6 +99,7 @@ function screenRows(message) {
  const next={...old,...message,project:old.project};delete next.removed;
  for(const key of ['tasks','goals','graph_tasks','goal_tasks'])if(message[key] || message.removed?.[key])next[key]=mergeRows(old[key],message[key],message.removed?.[key]);
  sourceViews.set(message.project,next);sourceControls.set(message.project,next.execution);
+ if(next.engine)restartToasts(next.engine,message.project,next.project?.name);
  executionUI().observe({project:message.project,execution:next.execution});
  if(message.project===currentProject())state.snapshot=next;
  paintPush();
@@ -122,10 +124,8 @@ function bindScreen(stream) {
 const projectStreams=new Map();
 function syncPolling() {
  const sources=new Set();
- if(!document.hidden) {
-  if(['tasks','projects','done'].includes(screen))for(const p of state.projects)if(!p.current && (!state.project || screen==='projects' || state.project===p.id) && !p.error)sources.add(p.id);
-  if(state.selected && state.source!==currentProject())sources.add(state.source);
- }
+ for(const p of state.projects)if(!p.current && !p.error)sources.add(p.id);
+ if(!document.hidden && state.selected && state.source!==currentProject())sources.add(state.source);
  const ids=[...sources].sort();
  if(ids.join(',')!==[...projectStreams.keys()].join(',')) {
   projectStreams.values().next().value?.close();projectStreams.clear();
@@ -140,7 +140,10 @@ function connectScreen() {
 connectScreen();
 document.addEventListener('visibilitychange',()=>{
  connectScreen();
- if(!document.hidden){paintPush();readPanels({project:currentProject()},true).catch(fail);}
+ if(!document.hidden){
+  paintPush();readPanels({project:currentProject()},true).catch(fail);
+  if(state.selected && state.source!==currentProject())readPanels({project:state.source},true).catch(fail);
+ }
 });
 address(boardAddress(location.href),'replace');
 paintIcons();

@@ -148,10 +148,8 @@ bulkIcons($('#project-operations'));
 console.log('PASS board header sorting within groups, numeric Goal and seq ties, display-state order; filter counts/search/multiple selection/keyboard/escape/outside/zero counts/clear; memory across updates/views/details, project reset');
 {
  const task={...base,status:'ready',attempt:2,round:3,stage:'',deps:['dep'],waits:[],execution:null};
- for(const [patch,text,control={},engine='running'] of [
+ for(const [patch,text] of [
   [{status:'done'},''],
-  [{goal_stopped:true},'Goal 종료됨 · Goal을 시작하면 진행'],
-  [{status:'running'},'멈춤 · 시작하면 이어 감',{mode:'stopped'}],
   [{status:'blocked',blocked_reason:'needs_input: choose\nsecond'},'choose'],
   [{status:'running',stage:'review'},'검토 · 시도 2 · 검토 3회차'],
   [{status:'running'},'단계 대기 · 시도 2 · 검토 3회차'],
@@ -171,8 +169,8 @@ console.log('PASS board header sorting within groups, numeric Goal and seq ties,
   [{execution:{selected:true}},'실행 대기'],
   [{execution:{}},'시작 대기']
  ]) {
-  const t={...task,...patch}, hint=V.taskHint(t,[],control,engine), root=document.createElement('div');
-  assert.equal(hint,text);root.innerHTML=V.taskRow(t,[],control,engine);assert.equal(root.querySelector('[data-col="stage"]').textContent,text);
+  const t={...task,...patch}, hint=V.taskHint(t,[]), root=document.createElement('div');
+  assert.equal(hint,text);root.innerHTML=V.taskRow(t,[]);assert.equal(root.querySelector('[data-col="stage"]').textContent,text);
  }
  const originalRows=structuredClone(rows),originalGoals=structuredClone(goals);
  rows.find(t=>t.id==='paused').waits=['g/ready'];
@@ -477,47 +475,11 @@ assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent
 await move('/projects');await flush();bulkIcons($('.project-table'));
 await move('/done?project=A&view=tasks');await flush();headers('.done-table',['Goal','ID','제목','시도','Commit','완료']);
 assert.equal($('.done-table td[data-col="id"]').textContent,'T-530');assert.equal($('.done-table .project-origin'),null);
-const old=document.createElement('div');old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,{mode:'stopped'},'stopped');
-assert.equal(old.querySelector('[data-action="run-until"]').closest('td').dataset.col,'actions');
-// A regression that hands an unknown run-scope control a button would show it here.
-old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,null,'running');
-assert.equal(old.querySelector('[data-action="run-until"]'),null,'an unknown run-scope control produced an until button');
-old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,{mode:'stopped'},'running');
-assert.ok(old.querySelector('[data-action="run-until"]'),'a ready row with its own run scope lost the until button');
-old.innerHTML=V.goalTaskRow({...rows[3],execution:null},rows,null,'running');
-assert.equal(old.querySelector('[data-action="run-until"]'),null);
+const old=document.createElement('div');old.innerHTML=V.goalTaskRow({...rows[3],execution:null},rows,null,'running');
 assert.ok(old.querySelector('[data-action="retry"]'));
-old.innerHTML=V.taskRow({...rows[0],execution:null},rows,null,'running','Beta');assert.equal(old.querySelector('[data-col="id"] .row-project').textContent,'Beta');
-old.innerHTML=V.taskRow({...rows[0],execution:null},rows,{mode:'stopped'},'stopped','');assert.equal(old.querySelector('[data-col="id"] .row-project'),null);
+old.innerHTML=V.taskRow({...rows[0],execution:null},rows,'Beta');assert.equal(old.querySelector('[data-col="id"] .row-project').textContent,'Beta');
+old.innerHTML=V.taskRow({...rows[0],execution:null},rows);assert.equal(old.querySelector('[data-col="id"] .row-project'),null);
 assert.equal(V.taskMatches({...base,title:'needle'},'alpha'),true,'project search removed');
-{
- const root=document.createElement('div'),base={...rows[0],project:'A',execution:null,execution_control:null,status:'running',stage:''};
- for(const [mode,engine,scope,stage,held,label] of [
-  ['stopped','running',[],'',true,'여기까지 실행'],['running','stopped',[],'implement',true,'여기까지 실행'],
-  ['running','running',[],'implement',false,'여기까지만 실행'],['draining','running',[],'implement',false,'여기까지 실행'],
-  ['until','running',['g/running'],'',false,'여기까지만 실행'],['until','running',[],'',true,'여기까지로 변경'],
-  ['until','running',[],'gate',false,'여기까지로 변경'],['until','running',[],'merge',false,'여기까지로 변경']]) {
-  const t={...base,stage},control={mode,scope,target:scope.length?'g/running':''};root.innerHTML='<table><tbody><tr>'+V.taskRow(t,[t],control,engine)+'</tr></tbody></table>';
-  assert.equal(root.querySelector('[data-col="stage"]').textContent.includes('멈춤 · 시작하면 이어 감'),held);
-  const button=root.querySelector('[data-action="run-until"]');assert.equal(button.getAttribute('aria-label'),label);assert.equal(button.textContent,label);
-  assert.equal(button.getAttribute('aria-pressed'),String(scope.length>0));
-  assert.match(button.getAttribute('title'),scope.length?/여기까지 실행 중/:label==='여기까지로 변경'?/실행 범위를.*변경/:/실행/);
- }
- for(const t of [{...base,status:'done'},{...base,status:'blocked',blocked_reason:'closed: finished'}])for(const html of [V.taskRow(t,[t]),V.goalTaskRow(t,[t])]){root.innerHTML=html;assert.equal(root.querySelector('[data-action="run-until"]'),null);}
- for(const t of rows){delete t.execution;delete t.execution_control;}
- executionControls.A=null;
- await move('/tasks?project=A&view=status');
- run('state.snapshot.execution=null;state.snapshot.control={mode:"until",scope:["g/running","g/ready"],target:"g/ready"};paintScope();');
- const scoped=all('#board tr.in-scope').map(r=>r.dataset.task);
- assert.deepEqual(new Set(scoped),new Set(['A/g/running','A/g/ready']));
- assert.equal($('#group-paused'),null);
- assert.equal($('#board tr[data-task="A/g/ready"] [data-col="stage"]').textContent,'');
- const until=$('#board tr[data-task="A/g/ready"] [data-action="run-until"]');
- dispatch('pointerover',{target:until});assert.deepEqual(new Set(all('#board tr.scope-preview').map(r=>r.dataset.task)),new Set(['A/g/running','A/g/ready']));
- dispatch('pointerout',{target:until});assert.equal(all('#board tr.scope-preview').length,0);
-}
-console.log('PASS contract 0 held/active stage hints, stopped/off/running/draining/until labels/title/pressed, ended tasks omit until, actual board in-scope rows');
-console.log('PASS board columns: real console.js status/Goal/done headers; separate ID/title; no project row; stage without badge; action-only play/stop; /execution start/stop and busy; bulk icons in tables/toolbar/graph, text in detail; contract 0 until action cell; project search');
 
 {
  const peer={...base,goal:'peer',goal_seq:42,id:'dep',seq:71,title:'Peer'};

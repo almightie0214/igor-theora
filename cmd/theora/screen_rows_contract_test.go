@@ -181,3 +181,36 @@ type screenWire struct {
 	event, raw string
 	data       consoleRow
 }
+
+func caseScreenProjectEngine(t *testing.T) {
+	a, _ := executionTestProject(t)
+	b, _ := executionTestProject(t)
+	home := filepath.Join(a, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
+	signals := screenSignals(a)
+	id := consoleProjectSources(a).Sources[1].ID
+	events := openScreen(t, signals, a, "?project="+id)
+	base := nextScreen(t, events)
+	foreign := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)
+	if foreign["engine"].(map[string]any)["state"] != "stopped" {
+		t.Fatal(base)
+	}
+	readyConsoleExecution(t, b)
+	signals.change(b, []string{"run.state"})
+	changed := screenFind(t, screenBatch(t, events), "rows")
+	if changed.data["project"] != id || changed.data["engine"].(map[string]any)["state"] != "running" {
+		t.Fatal(changed)
+	}
+	current := nextScreen(t, openScreen(t, signals, a, ""))
+	own := current.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)
+	if own["engine"].(map[string]any)["state"] != "stopped" {
+		t.Fatal(current)
+	}
+	for key := range own {
+		if _, ok := foreign[key]; !ok {
+			t.Fatalf("foreign base missing %s", key)
+		}
+	}
+}

@@ -32,7 +32,6 @@ type consoleControl struct {
 	login             bool
 	loginError        *consoleLoginError
 	now               func() time.Time
-	enginePID         int
 	uiUpdate          consoleUIUpdate
 	engineState       func(context.Context, string) (consoleRow, error)
 	exit              chan string
@@ -68,7 +67,7 @@ func newConsoleControl(ctx context.Context, home, wake string, signals *consoleS
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/path", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/path", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -166,8 +165,6 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, t
 		return c.retroRun(ctx, data, target)
 	case "/run/goal":
 		return c.goalStop(ctx, data, target)
-	case "/run/control", "/engine/start":
-		return c.runAction(ctx, path, data, target)
 	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind":
 		return c.telegram.action(ctx, path, data, target.Store)
 	case "/project/add", "/project/remove", "/project/rename", "/project/path", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/settings/cache", "/settings/retro":
@@ -270,24 +267,6 @@ func (c *consoleControl) moveProject(ctx context.Context, data []byte) (consoleR
 	var output bytes.Buffer
 	code, err := c.projectPath(ctx, input.Name, input.Path, strings.TrimSpace(input.Clone), c.home, &output, consoleProjectInspect, projectCloneRepo)
 	return projectWriteResult(code, err, &output)
-}
-
-// /engine/start is the empty-body form of run/control's start action.
-func (c *consoleControl) runAction(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
-	if path == "/engine/start" {
-		if err := decodeConsole(data, &struct{}{}); err != nil {
-			return nil, 400, err
-		}
-		control, err := target.Store.ExecutionControl(ctx)
-		if err != nil {
-			return nil, 500, err
-		}
-		if control.Contract == 1 {
-			return c.startExecutionEngine(ctx, target)
-		}
-		data = []byte(`{"action":"start"}`)
-	}
-	return c.runControl(ctx, data, target)
 }
 
 func (c *consoleControl) configuration(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {

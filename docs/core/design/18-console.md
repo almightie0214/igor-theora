@@ -37,19 +37,19 @@
 
 #### 변경 전달
 
-화면 데이터는 `/events`의 SSE로 받는다. 처음에는 `base`, 이후에는 `rows`·`log`·`tables`를 보낸다. 서버의 변경 허브는 커밋된 변경을 출처와 표 이름으로 묶는다. `projects`, `run.state`, `inbox.hidden`, `login`은 파일·등록·프로세스 변경을 나타내는 특수 이름이다. wake 연결의 성립·끊김은 그 출처의 `run.state` 변경과 `engine` 신호를 만들고, tick 바이트는 버린다. tick마다 화면을 다시 읽지 않는다.
+화면 데이터는 `/events`의 SSE로 받는다. 처음에는 `base`, 이후에는 `rows`·`log`·`tables`를 보낸다. 서버의 변경 허브는 커밋된 변경을 출처와 표 이름으로 묶는다. `projects`, `run.state`, `inbox.hidden`, `login`은 파일·등록·프로세스 변경을 나타내는 특수 이름이다. UI는 등록된 프로젝트마다 지속 wake 감시 하나를 소유하며 SSE 연결 수와 무관하다. `projects` 신호로 목록을 다시 읽어 추가·제거된 감시를 열고 닫는다. 사건의 기본 출처는 Current를 resolve하여 정한다. wake 연결의 성립·끊김은 그 출처의 `run.state` 변경을 만들고, tick 바이트는 버린다. tick마다 화면을 다시 읽지 않는다.
 
 | SSE 이벤트 | 데이터와 소비 방식 |
 |---|---|
-| `base` | `{sources:[{project,snapshot,after}]}`. 새 연결마다 출처별 현재 화면과 이벤트 cursor를 읽는다. 현재 출처에는 engine·control·inbox·judge와 등록 표 순서의 providers({id,name,login,key})도, 외부 출처에는 그 출처의 행·개수·execution이 온다. |
+| `base` | `{sources:[{project,current,snapshot,after}]}`. 새 연결마다 출처별 현재 화면과 이벤트 cursor를 읽는다. 모든 출처에 같은 필드(project·engine·inbox·judge·providers·행·개수·execution)가 오며 값은 해당 출처의 관측이다. |
 | `rows` | `project`와 바뀐 머리 필드·행, `removed`의 삭제 행 키. tasks·goals·graph_tasks·goal_tasks는 키별 병합하고 나머지 필드는 교체한다. 내용이 같은 값은 보내지 않는다. |
 | `log` | `{project,goal,task,runs,after}`. 바뀐 run 머리와 cursor 뒤의 요약 이벤트를 보낸다. 선택한 Task나 해당 설계 대화의 로그에만 적용한다. |
 | `tables` | `{project,tables}`. 상세·완료·사용량·비교·설정 등 현재 보이는 패널의 관련 표만 다시 읽게 한다. 보드 snapshot을 재요청하는 신호가 아니다. |
-| `engine`, `ui` | 프로세스 연결·UI 교체 안내 신호. 행·머리 데이터는 위 이벤트로 전달하며 UI 교체 안내는 머무르는 토스트로 보인다. |
+| `ui` | UI 교체 안내 신호. 엔진 상태는 해당 출처 rows로 전달하며 UI 교체 안내는 머무르는 토스트로 보인다. |
 
 서버는 출처마다 읽기와 이전 행·cursor를 공유하고 연결마다 순서 있는 송신 큐를 둔다. 읽는 중 추가 변경은 표 이름의 합집합으로 모아 한 번 더 읽는다. 느린 브라우저 쓰기가 다른 출처 읽기나 브라우저를 막지 않는다. cursor를 행 조회보다 먼저 읽어 동시 쓰기의 이벤트를 건너뛰지 않는다. 읽기가 실패하면 연결을 닫아 EventSource가 새 base로 재접속하게 한다.
 
-브라우저는 현재 출처 `/events`와 보이는 외부 출처만 모은 `/events?project=<id,...>`를 구독한다. 보드·프로젝트·완료의 조회 범위와 열린 상세에 따라 외부 구독을 바꾼다. 숨긴 탭도 현재 출처 연결은 유지하고 rows를 snapshot에 합치되 그리기·패널 읽기·log 처리는 쉰다. 외부 출처 구독은 숨기면 닫고 복귀하면 다시 연다. 복귀할 때 현재 snapshot으로 한 번 다시 그리고 보이는 패널을 base 읽기로 한 번 읽어 건너뛴 tables 무효화와 로그 cursor 뒤의 변경을 채운다. 보드용 `/api/snapshot`·`/api/project-board` 주기 GET, SSE 단절 중 60초 fallback, 실행 종료 1초 polling, 설계 로그 2초 polling은 하지 않는다. 최초 상세 읽기·원본 조회·패널 무효화에 따른 GET은 별개다.
+브라우저는 현재 출처 `/events`와 등록된 외부 출처를 모은 `/events?project=<id,...>`를 구독한다. 엔진 사건은 보드 필터 밖 프로젝트에서도 받으므로 모든 읽을 수 있는 출처를 구독한다. 숨긴 탭도 현재 출처 연결은 유지하고 rows를 snapshot에 합치되 그리기·패널 읽기·log 처리는 쉰다. 엔진 사건을 놓치지 않도록 숨긴 동안에도 외부 출처 연결은 유지한다. 복귀할 때 현재 snapshot으로 한 번 다시 그리고 보이는 패널을 base 읽기로 한 번 읽어 건너뛴 tables 무효화와 로그 cursor 뒤의 변경을 채운다. 보드용 `/api/snapshot`·`/api/project-board` 주기 GET, SSE 단절 중 60초 fallback, 실행 종료 1초 polling, 설계 로그 2초 polling은 하지 않는다. 최초 상세 읽기·원본 조회·패널 무효화에 따른 GET은 별개다.
 
 갱신은 주소·요청 serial로 늦은 응답을 버린다. 패널 요청도 주소와 출처별로 합치며 읽는 중 온 표 변경을 잃지 않는다. UI 프로세스는 embed된 console 나무에서 SHA-256 hex hash 두 개를 한 번 계산한다. `ui_style`은 `console/console.css.d/` 아래 파일 경로와, 그 디렉터리를 이름순으로 이어 붙여 `/static/console.css`로 보내는 내용의 hash다. `ui_page`는 그 디렉터리 밖 `console/` 파일의 경로와 내용을 경로 순서로 이은 값의 hash다. 스타일 조각만 바뀌면 `ui_style`만, 그 밖 조각만 바뀌면 `ui_page`만 바뀐다. 브라우저는 처음 본 hash를 기억하고 `ui_revision`은 메뉴 툴팁에만 쓴다. page hash가 바뀌면 숨긴 탭에서도 즉시 한 번 다시 연다. page는 같고 style만 바뀌면 `/static/console.css?v=<ui_style>` link를 기존 link 뒤에 넣고 load 뒤 옛 link를 지워 스타일 없는 틈 없이 교체한다. 같은 파일의 바이너리 변경·UI 재시작은 페이지를 다시 열지 않는다. 숨긴 채 시작한 페이지도 첫 base는 그려 두어 복귀 순간 skeleton을 피한다. `ui` 안내는 새 base를 받으면 닫는다.
 
@@ -63,18 +63,18 @@
 
 헤더 왼쪽은 화면 제목·만들기·프로젝트 선택·보기 세그먼트·검색, 오른쪽은 상태 요약·화면 동작·테마·엔진 메뉴·알림이다. 만들기는 프로젝트 화면의 `프로젝트 추가`, Task 보드의 `Goal 추가`, 비교 목록의 `비교 만들기`를 제목 바로 옆 `plus` 버튼으로 두고 넘쳐도 접지 않는다. Goal 등록은 보드에서 고른 프로젝트로 가며, 대화상자가 `프로젝트` 선택을 보여 그 기본값을 고른 프로젝트로 둔다. 보드가 `전체`면 선택을 비우고 사람이 고르지 않으면 요청을 보내지 않는다. 테마·엔진·알림은 모든 화면의 맨 오른쪽 같은 자리에 두며, 휴대폰 배치와 극단 넘침에서는 테마만 접고 엔진·알림은 접지 않는다. 테마 버튼은 테마 패널(popover)을 연다. 패널은 내장 테마 28개 뒤에 사용자 테마의 자기 색 미리보기 카드와 마지막 `직접 만들기` 카드를 보인다. 사용자 카드에는 base·scheme과 inline vars를 적용한다. `직접 만들기`는 테마를 바꾸지 않고 `/settings/theme`로 간다. 테마 카드는 포인터·포커스가 닿은 카드의 테마를 화면 전체에 미리 적용하고, 패널을 벗어나거나 닫으면 저장된 테마(테마 편집 중이면 편집 맵과 켜진 쓰인 곳 표시)로 돌아가며, 카드를 누르면 localStorage `theme`에 저장한다. 선택된 카드는 `aria-pressed`다. 패널을 벗어날 때는 포커스를 유지하고, 선택·Esc·바깥 클릭으로 닫히면 테마 버튼으로 포커스를 돌려준다. 접힌 테마 버튼이 든 도구 메뉴까지 닫혔으면 메뉴를 다시 열어 버튼을 보이게 한 뒤 포커스를 돌려준다. 테마 패널이 열린 동안 도구 메뉴의 키 처리는 네이티브 popover에 맡겨 Esc가 테마 패널부터 닫도록 한다. 검색칸 폭은 240px이다. 넘치는 보조 동작과 검색은 `⋯`로 접으며 검색 아이콘·단축키로 검색을 다시 연다. 좁은 화면의 내비 전환·패널 분할·터치 대상 크기는 UI 표준을 따른다.
 
-- 주 내비는 Task 보드·작업 이력·대화·프로젝트·사용량·비교·설정을 연결한다. Task 보드·작업 이력에서 출처를 골라도 엔진·한도·설정의 운영 대상은 바뀌지 않는다. 전체 프로젝트 조회에는 출처 불명의 일괄 실행을 두지 않는다.
+- 주 내비는 Task 보드·작업 이력·대화·프로젝트·사용량·비교·설정을 연결한다. Task 보드·작업 이력에서 출처를 고르면 엔진 메뉴도 그 출처를 따르며 한도·설정의 대상은 바뀌지 않는다. 전체 프로젝트 조회에는 출처 불명의 일괄 실행을 두지 않는다.
 - 상세는 목록을 밀어 분할하며 공간이 부족하면 전체 폭으로 열고 뒤로 가기를 둔다. 경계를 끌어 폭을 바꾸고 확대·축소·닫기를 제공한다. Task 보드 표(상태별·Goal별)·그래프 노드·작업 이력 표에서 상세가 열린 Task를 다시 클릭하거나 Enter하면 닫기와 같이 상세를 닫고 행·노드의 선택 표시를 푼다. 주소는 검색·보기·페이지 query를 유지한 목록으로 돌아가며, 다른 Task를 누르면 열린 상세의 대상이 바뀐다. 알림·상세 안 Task 링크·Goal 체크리스트·비교 표의 Task 버튼은 열기만 한다. 목록에서 처음 연 상세는 새 history 항목이고 그 안에서 다른 Task로 바뀌는 것은 같은 항목을 갱신하므로, 뒤로 가기와 브라우저 뒤로 가기 모두 그 상세를 덮고 있던 목록으로 돌아온다. 닫기·뒤로는 연 행(노드)에 포커스를 돌려주고, 그 행이 갱신으로 사라졌으면 같은 Task의 보이는 행, 그것도 없으면 표 스크롤 영역으로 보낸다. 다른 주소의 목록으로 이동한 경우에는 그 목록의 행에 포커스를 주지 않는다. 그래프는 같은 Task를 여러 표시 Goal에 보여 주므로 돌아온 포커스와 선택 표시는 상세를 연 그 표시 Goal의 노드로 간다. 좁은 내용 영역이나 확대한 상세가 목록을 덮고 있는 동안 `#content-wrap`은 inert이며, 상세가 열려 있는 채로 목록을 다시 그려도 그대로다. 브라우저 뒤로 가기로 다시 그려진 목록은 떠날 때의 페이지 스크롤과 표·그래프 영역 각각의 가로·세로 위치를 되찾되, 각 영역을 자기 키(그래프는 `data-graph-scroll`의 출처·Goal, 표는 구성 키)로 찾으므로 상세를 읽는 동안 끝난 Goal이 사라져도 남은 영역이 그 읽기 위치를 대신 받지 않는다. 선택·탭·스크롤·검색·초안·포커스는 갱신으로 초기화하지 않는다.
 - 첫 base를 받은 뒤 같은 origin 화면 링크를 `pushState` 탐색으로 바꾼다. 수정키·가운데 버튼·target·download 링크는 브라우저에 맡긴다. 뒤/앞으로도 같은 라우팅을 쓰며 사이드바를 다시 만들지 않는다. 이동은 전체 snapshot GET을 요구하지 않는다.
 - Task 상세 주소는 `/task/<goal>/<task>?source=…&from=tasks|done&<목록 query>`다. 직접 진입하면 목록 뒤에 상세를 열고 닫으면 목록 주소로 돌아간다. `/`는 Task 보드다.
 
 화면과 동작은 그 기능이 등록하고, 공통 코드는 등록값만 읽는다. 화면 하나는 `onScreen(name, def)` 하나로 등록한다. `def`는 제목, 주소 판정 `match(route, query)`, 머리 도구 표시(`counts`·`pageTools`·`summary`·`search`), 목록 스크롤 위치 기억 여부(`list`), 화면에 들어올 때의 처리 `enter(previous, query)`, 그리기 `draw(serial, redraw)`, 콘솔이 가로채는 주소 `paths`를 갖는다. `applyRoute`는 등록 순서대로 `match`를 물어 첫 화면을 고르고, 맞는 것이 없으면 `tasks`다. 그래서 제목·머리 도구 표시·가로채는 주소·`view()`의 그리기는 모두 등록에서 계산되고, 화면을 더하는 일은 등록 하나를 더하는 일이다. 같은 이름을 다시 등록하면 예외다. 동작 하나는 `onAction(name, def)` 하나로 등록한다. `def`가 함수면 그 이름의 지역 처리기이고, `posted(name, def)`는 공통 쓰기 절차(진행 중 표시, 엔진 명령의 대기, 로그인 팝업, 성공 뒤 갱신, 실패 처리)를 거쳐 `def.send`가 정한 POST를 보낸다. `def.engine`·`def.goalPending`·`def.login`·`def.confirm`·`def.refresh`·`def.note`·`def.accountDialog`·`def.goalDialog`가 그 절차의 분기를 정한다. click 처리는 등록표에서 이름을 찾을 뿐이며, 등록되지 않은 이름은 아무 일도 하지 않는다. 같은 이름을 다시 등록하면 예외다. state 기본값도 기능마다 그 기능의 시작 표시 바로 위 `Object.assign(state,{…})` 한 줄로 두고, 여러 기능이 함께 쓰는 필드와 모듈 평가 중 먼저 읽거나 쓰는 필드(예: 저장값으로 복원하는 `state.quota`)만 `state` 선언에 남긴다.
 
-엔진 버튼은 꺼짐·실행 중·재시작 중과 요청 중을 구분한다. 켜져 있으면 메뉴에 `다시 확인`·`UI 재시작`·`엔진 끄기`, 꺼져 있으면 `엔진 켜기`·`UI 재시작`을 둔다. 메뉴는 top-layer popover라 헤더에 잘리지 않으며 Esc·바깥 클릭·선택으로 닫고 포커스를 돌려준다. 다시 확인은 설정·main·인증·upstream을 확인하는 요청이지 한도 조회가 아니다. 수동 UI 재시작은 새 바이너리의 유무와 관계없이 받는다. 실제 프로세스 제어는 §15를 따른다.
+엔진 메뉴는 보드 필터의 프로젝트를 대상으로 하며 전체 범위에서는 프로젝트별 이름·상태·동작 목록을 보인다. 각 동작은 그 출처를 보내며 요청 대기도 같은 출처의 관측으로만 완료한다. 엔진 버튼은 꺼짐·실행 중·재시작 중과 요청 중을 구분한다. 켜져 있으면 메뉴에 `다시 확인`·`UI 재시작`·`엔진 끄기`, 꺼져 있으면 `엔진 켜기`·`UI 재시작`을 둔다. 메뉴는 top-layer popover라 헤더에 잘리지 않으며 Esc·바깥 클릭·선택으로 닫고 포커스를 돌려준다. 다시 확인은 설정·main·인증·upstream을 확인하는 요청이지 한도 조회가 아니다. 수동 UI 재시작은 새 바이너리의 유무와 관계없이 받는다. 실제 프로세스 제어는 §15를 따른다.
 
 토스트는 두 종류다. 오류는 `role=alert`로 닫을 때까지, 안내는 `role=status`로 5초간 보이며 hover·focus 동안 타이머가 멈춘다. 머무름 지정은 자동으로 닫히지 않는다. 같은 key는 교체·닫기 단위이고 key 없는 동일 오류도 하나로 합친다. 일반 저장 성공은 토스트 대신 필드 상태로 알린다. 오류는 토스트에만 두지 않고 관련 영역에도 남긴다. `refresh`·`partial`·`quota`·`login`처럼 별도 표시를 가진 오류는 중복 영역 문구를 만들지 않는다.
 
-빌드 중·교체 대기·빌드 실패와 엔진 재시작은 각각 `rebuild`·`engine-restart` key로 알린다. 빌드 완료 안내는 3분 안 재시작 문구를 쓰고, 실패는 head와 오류를 남긴다. UI 교체의 `ui` 안내는 새 base를 받을 때까지 남는다. 받은편지함은 카드별 `알림 지우기`와 보이는 key 전부의 `모두 읽음`을 제공한다. 숨김은 원래 Task·사건을 바꾸지 않는다(§19).
+빌드 중·교체 대기·빌드 실패와 엔진 재시작은 각각 `rebuild:<출처>`·`engine-restart:<출처>` key로 프로젝트 이름과 함께 알린다. 시작·정지·교체·오류도 그 출처의 관측 변화로 알린다. 빌드 완료 안내는 3분 안 재시작 문구를 쓰고, 실패는 head와 오류를 남긴다. UI 교체의 `ui` 안내는 새 base를 받을 때까지 남는다. 받은편지함은 카드별 `알림 지우기`와 보이는 key 전부의 `모두 읽음`을 제공한다. 숨김은 원래 Task·사건을 바꾸지 않는다(§19).
 
 #### 표
 
@@ -166,13 +166,9 @@ Markdown은 전체를 escape한 뒤 지원 문법만 태그로 바꾸며 본문�
 
 계약 1 출처는 이 API로 실행 선택을 바꾼다. 다른 form·JSON 쓰기의 대상은 §18.11의 표를 따른다. 비교는 일반 프로젝트 실행 선택과 분리되어 비교 보고서의 Goal 시작/일시정지를 쓴다. 엔진 주소 검증·범위 transaction·세대 충돌·기동 지원 여부와 취소 전이는 §4·§15를 따른다.
 
-#### 계약 0의 화면
+#### 엔진을 켜기 전의 프로젝트
 
-계약 값이 0이면 전역 실행 mode와 범위 화면을 쓴다. 꺼짐·stopped에는 전체 시작, running에는 종료·긴급종료, until에는 범위에 따라 전체 시작과 종료·긴급종료, draining에는 전체 시작·긴급종료를 둔다. pending 버튼은 SSE 상태가 목표에 닿을 때까지 요청 중으로 보이며 시간 상한을 넘으면 오류를 알린다. 상단 동작 HTML은 바뀔 때만 교체하고 길게 누르는 동안 교체하지 않는다.
-
-긴급종료는 pointer 또는 Enter·Space로 600ms 길게 눌러 한 번만 보내며 짧은 click은 보내지 않는다. 떼기·포인터 이탈·취소·keyup·blur로 취소한다. 여기까지 버튼은 `여기까지 실행`·`여기까지만 실행`·`여기까지로 변경` 중 현재 범위에 맞는 라벨을 보이고 해당 행의 until을 보낸다. 이 범위는 콘솔의 프로젝트 하나에 있는 저장 상태이므로 그 값을 받은 프로젝트의 행과 그 프로젝트의 Goal 탭에만 그 버튼·미리보기·`in-scope` 표시를 둔다. 다른 프로젝트의 행·Goal 탭에는 이 버튼을 두지 않고 계약 1 실행 제어만 쓴다. hover·focus로 범위를 미리 보고 줄 대상은 `aria-pressed`로 표시한다.
-
-계약 0 Goal 머리는 시작/종료와 `종료됨` 칩을 보이고 새 Task를 시작하지 않는 의미를 설명한다. 화면의 `control.scope`는 표시 변환 전 저장 상태로 계산한 live 범위를 쓴다. 열린 stage 없이 전역 정지·범위 밖으로 멈춘 running 행에는 `멈춤 · 시작하면 이어 감`을 보인다. 이 화면과 계약 1의 Task 일시정지를 혼동하지 않는다.
+계약 0 DB는 아직 지원 엔진을 켜지 않은 프로젝트다. 메뉴의 엔진 동작은 `엔진 켜기`이며 일반 Goal 머리의 시작/종료와 여기까지 실행·전역 범위 화면은 제공하지 않는다. 시작 요청은 DB 계약과 관계없이 지원 부모의 플래그 없는 냉기동으로 모으고 부모가 백업·활성화·선택 초기화를 소유한다(§15.1). 활성화 전 `/execution`의 계약 검사는 그대로 거부한다. 콘솔에는 `/run/control` 쓰기 경로가 없고 비교 전용 `/run/goal`만 유지한다.
 
 구현: [브라우저 명령 소유권](../../../cmd/theora/console/execution.js), [명령 검증·접수](../../../cmd/theora/console_execution.go).
 
@@ -188,7 +184,7 @@ Goal·제목·시도·완료 머리는 정렬 가능하고 §18.4의 세 상태�
 
 프로젝트 화면의 `프로젝트 추가`는 `이름`(선택)과 필수 `경로`를 받는 대화상자를 연다. 경로를 고치면 사람이 이름을 고치기 전에는 마지막 경로 조각으로 이름을 채우고, 고친 뒤에는 덮지 않는다. 경로가 바뀐 뒤 300ms에 `/api/project/inspect`를 한 번 읽고 마지막 응답만 반영한다. 상태 한 줄은 응답의 `state`·`branch`·`theora`를 `폴더 없음`·`빈 폴더`·`git 없음`·`git 있음 · <브랜치>`·`Theora 프로젝트 · 목록에만 추가`로 보인다. `missing`·`empty`·`no_git`일 때만 `새 저장소`와 `저장소 주소에서 가져오기`를 보이며, 후자를 고르면 주소가 필수이고 [추가] 위 동작 줄은 `clone 뒤 결정`이다. 그 밖의 동작 줄은 `actions`의 init·files·guide와 `theora`를 `git init` · 만들 파일·`설정 생성` 또는 `설정 유지` · `<브랜치>에 commit 1개`로 적는다. guide면 `gate 없음`을 적고, 이미 있는 gate 상태는 할 일로 적지 않는다. 이름이 비면 보내지 않고, 브랜치는 받지도 보내지도 않는다(설정·HEAD로 자동 결정, §10.2). `/project/add`는 CLI와 같은 절차로 추가한다. 성공하면 닫고 프로젝트 목록을 다시 읽으며, 파일·gate·git·commit·목록 상태를 포함한 add 요약 원문을 info 알림으로 보인다. `목록: WARN`이 있으면 알림은 자동으로 닫히지 않는다. 목록 기록 성공 때는 새 행을 보이고 기록 실패 때는 새 행 없이 WARN이 이유를 알린다. 실패하면 입력과 대화상자를 유지하며 오류 영역에 검증 실패 줄을 모두 보인다. 진행 중 [취소]는 그 요청을 중단하고 대화상자를 닫는다. 대화상자를 닫으면 여는 버튼으로 포커스를 돌려준다. 각 행의 `⋯`는 이름 수정·디렉터리 바꾸기·제거다. 제거와 디렉터리 바꾸기는 목록의 `busy`가 있으면 그 이유로 비활성이다. 이름 수정은 항상 가능하다. 제거는 “목록에서만 뺍니다. 폴더와 기록은 남습니다.”를 한 번 확인한 뒤 `/project/remove`에 목록 이름을 보낸다. 이름 수정은 `/project/rename`, 디렉터리 바꾸기는 추가와 같은 경로·상태·init/clone으로 `/project/path`를 보낸다.
 
-프로젝트 표는 `projects` 정의로 `프로젝트 / 경로 / 진행 / 실행 / 대기 / 상세`를 그린다. 프로젝트명은 해당 보드로 연결하고 보조 상세는 `목표 / 개요` 탭이다. 목표는 `project-goals` 정의의 `Goal / 상태 / 진행` 표로 Goal 진행·issue·설계 상세 접근을, 개요는 경로·병합 브랜치·설정 파일을 보인다. 프로젝트 이름은 머리에 한 번 쓴다. 등록된 Goal이 없으면 설명만 보이고 `Goal 추가` 링크를 둔다. 실행 제어는 각 출처를 명시한다. 목록에서 연 보조 상세는 자기 history 항목을 가지므로 뒤로·브라우저 뒤로가 그 프로젝트 목록으로 돌아오고, 닫기는 같은 항목을 다시 목록으로 바꾼다. 어느 경로든 연 `Goal · 개요` 버튼에 포커스를 돌려주고 목록의 읽던 위치·표 스크롤을 지킨다. 패널이 목록을 덮는 동안 목록은 inert이며, 다른 화면으로 이동하면 패널 항목과 연 버튼 기억을 놓는다. 같은 목록으로 상세에서 돌아올 때는 떠날 때의 페이지 스크롤과 표·그래프 영역의 가로·세로 위치를 되찾는다.
+프로젝트 표는 `projects` 정의로 `프로젝트 / 경로 / 진행 / 엔진 / 실행 / 대기 / 상세`를 그린다. 프로젝트명은 해당 보드로 연결하고 보조 상세는 `목표 / 개요` 탭이다. 목표는 `project-goals` 정의의 `Goal / 상태 / 진행` 표로 Goal 진행·issue·설계 상세 접근을, 개요는 경로·병합 브랜치·설정 파일을 보인다. 프로젝트 이름은 머리에 한 번 쓴다. 등록된 Goal이 없으면 설명만 보이고 `Goal 추가` 링크를 둔다. 엔진 열은 출처별 engine 관측과 그 프로젝트 엔진의 켜기/끄기를 제공하고 실행 열은 실행 중 Task 수를 유지한다. 실행 제어는 각 출처를 명시한다. 목록에서 연 보조 상세는 자기 history 항목을 가지므로 뒤로·브라우저 뒤로가 그 프로젝트 목록으로 돌아오고, 닫기는 같은 항목을 다시 목록으로 바꾼다. 어느 경로든 연 `Goal · 개요` 버튼에 포커스를 돌려주고 목록의 읽던 위치·표 스크롤을 지킨다. 패널이 목록을 덮는 동안 목록은 inert이며, 다른 화면으로 이동하면 패널 항목과 연 버튼 기억을 놓는다. 같은 목록으로 상세에서 돌아올 때는 떠날 때의 페이지 스크롤과 표·그래프 영역의 가로·세로 위치를 되찾는다.
 
 사용량은 `layers` Goal별·`users` 역할별·`cpu` 모델별 세그먼트이며 계정별 정보는 설정의 Provider 계정 표에서 본다. Goal·역할은 run 집계, 모델별은 `store.ModelUsage`로 `model_usage`의 응답별 누적을 읽는다. `usage` 정의는 보기마다 첫 열(Goal·역할·모델), uncached 입력·전체 입력(캐시 포함)·캐시 적중(`(input − uncached) / input`, 소수 한 자리 %, 입력이 0이면 —)·출력, run 수 또는 응답 수, run 집계의 실패, Goal별의 선택적 Jev 추정 비용 열을 그린다. 머리 합계 줄도 전체 입력 뒤에 같은 규칙의 캐시 적중을 보인다. 역할별에는 brief를 포함한다. Jev는 별도 `jev-usage` 정의의 `기간 / 요청 / 입력 / 출력 / 비용 (추정)` 표로 오늘·이번 달·전체의 사용량과 월 상한·상태를 보인다. 잔액 조회 API가 있는 것처럼 보이지 않고 외부 콘솔 링크를 제공한다.
 
@@ -285,7 +281,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/design`, `/design/<chat>` | 한 대화 화면. `/assistant`는 404다. 대화와 승인 계약은 §20·§12. |
 | `/visual`, `/static/<name>` | 격리 그림 shell과 정적 자산(18.2·18.6). |
 | `/events[?project=<id,...>]` | 18.3의 출처별 SSE. 모르는·읽을 수 없는 출처와 다른 query는 400. |
-| `/api/snapshot` | 시작 프로젝트의 `project,engine,control,execution,counts,providers,goals,tasks,graph_tasks,inbox,judge`. 브라우저 보드 갱신용 재조회 경로로 쓰지 않는다. |
+| `/api/snapshot` | 시작 프로젝트의 `project,engine,execution,counts,providers,goals,tasks,graph_tasks,inbox,judge`. 브라우저 보드 갱신용 재조회 경로로 쓰지 않는다. |
 | `/api/projects` | `projects,execution,partial,registry_error`. 출처마다 id·name·path·branch·current·error·counts·busy. `name`은 목록의 이름(시작 프로젝트는 그 경로의 마지막 이름), `branch`는 그 프로젝트 설정의 `project.branch`이며 목록은 브랜치를 저장하지 않는다(§10.2). 설정을 읽지 못하면 빈 값으로 보인다(등록은 그런 프로젝트를 거부한다). `busy`는 `projectBusy`와 같은 이유다(§10.2의 사용 중 파일 신호). |
 | `/api/project/inspect?path=` | add 검증과 같은 `projectSetup` 결과. `{state,branch,actions,failures,theora}`. `state`는 `missing`·`empty`·`no_git`·`git`·`invalid`이고, 실패가 있으면 `invalid`와 그 줄이다. `actions`는 `projectPlan`이다. 설정이 있으면 `theora`다. 파일을 쓰지 않고 Fetch를 부르지 않는다. 상대 경로는 `failures`에 add와 같은 줄을 담는다. 모르는 query는 400이다. Sec-Fetch-Site 보호를 받는다. |
 | `/api/project-board` | 출처별 `goals,tasks,goal_tasks,graph_sources,counts,execution`과 부분 결과 정보. 브라우저는 SSE 행으로 보드를 구성한다. |
@@ -303,7 +299,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/status[/<goal>]`, `/log/<goal>/<task>`, `/usage[/<by>]` | CLI와 같은 텍스트 출력. log는 project 출처를 지원한다. `/usage`는 HTML Accept일 때 사용량 화면이다. |
 | `/api/design`, `/api/design/*` | 모든 종류의 대화 목록·턴·stream·첨부. 상세는 chat의 mode·folders·checkpoint 유무, drafts(id·title·revision·goal_id·body), turns의 asks·blocked·undo를 포함한다. 목록은 대화별 `unread_answers`·`unread_errors`, 턴은 `unread`를 싣는다. `/api/assistant`는 404다. 나머지 필드·검증은 §20. |
 
-현재 출처의 engine은 프로세스 상태·revision·binary_revision·ui_revision·ui_page·ui_style·재시작·stop_reason·stopped_at·rebuild를 포함한다. 내부 `touch_waits`는 Task의 `waits`로 변환하고 JSON에서 제거한다. Task에는 seq·goal_seq·상태·단계·시도·회차·직접 의존·links·waits·depth를 싣는다. 실행 제어는 `supported,contract,available,auto_start,generation`, 계약 1 Task execution은 `selected,active,paused,stopping,state,active_run_id,goal_review_run_id,generation,command_generation,first_request_order`를 구분한다. inbox의 seq·task_title·run·limit_seq·key 등 사건 필드는 §19가 정한다.
+각 출처의 engine은 프로세스 상태·revision·binary_revision·ui_revision·ui_page·ui_style·재시작·stop_reason·stopped_at·rebuild를 포함한다. 내부 `touch_waits`는 Task의 `waits`로 변환하고 JSON에서 제거한다. Task에는 seq·goal_seq·상태·단계·시도·회차·직접 의존·links·waits·depth를 싣는다. 실행 제어는 `supported,contract,available,auto_start,generation`, 계약 1 Task execution은 `selected,active,paused,stopping,state,active_run_id,goal_review_run_id,generation,command_generation,first_request_order`를 구분한다. inbox의 seq·task_title·run·limit_seq·key 등 사건 필드는 §19가 정한다.
 
 #### 쓰기
 
@@ -312,8 +308,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/task/answer`, `/task/retry`, `/task/tell`, `/task/grant`, `/goal/close` | 18.2의 form. 상태 검증·전이는 §4·§10이며 성공하면 엔진을 깨운다. |
 | `/task/approve_run` | `{goal,task,seq,approve}`. 명령 승인/거부, 원래 질문·허용 명령 경계는 §7·§13. |
 | `/execution` | `{project,scope,action,target,expected_generation,enabled?}`. scope는 task/goal/project, target은 각각 g/t·g·빈 문자열. auto는 project·빈 target·boolean enabled 필수, start/stop에는 enabled 금지. project query를 쓰면 본문과 같아야 한다. 응답은 출처·범위·동작·대상·accepted와 가능한 generation·control·error이며 snapshot은 없다. |
-| `/run/control` | `{action,target?}`. 계약 0의 start·stop·until·halt 제어. |
-| `/run/goal` | `{goal,action:"start\|stop"}` → `{goal,stopped}`. 일반 Goal의 계약 0 화면과 비교 전용 어댑터. |
+| `/run/goal` | `{goal,action:"start\|stop"}` → `{goal,stopped}`. 비교 Goal 전용 어댑터. |
 | `/engine/start`, `/engine/stop`, `/engine/reload`, `/ui/restart`, `/ui/stop` | 프로세스 제어 요청. §15. |
 | `/project/add` | `{name?,path,clone?}` → 200 `{output}`(§10.2의 add 요약 원문). 이름 생략은 디렉터리 마지막 이름이며 미지 키(`branch` 포함)·빈 path·상대 경로는 400이다. 브라우저에는 cwd가 없으므로 절대 경로만 받는다. CLI의 `projectAddWithGit` 절차로 검증·없는 것 생성·설정·DB·홈 목록을 기록한다. `clone`이 있으면 CLI와 같은 clone 거부를 탄다. 검증 실패(exit 2)·중복 이름·중복 경로는 400, 그 밖의 실패는 500이고 error에 출력과 오류를 모두 담는다. 목록 기록 실패는 CLI처럼 WARN을 포함한 성공이다. |
 | `/project/remove` | `{name}` → 200 `{output}`. CLI `projectRemove`. 없는 이름·사용 중은 400, 그 밖의 실패는 500이다. 폴더와 기록은 남긴다. |
@@ -337,4 +332,4 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/design/delete`, `/design/scope`, `/design/compact`, `/design/reset` | {chat} (scope는 mode·folders 추가). 실행 중 삭제 409, 없는 대화 404, 범위 검증 실패 400. 압축 job 요청·문맥 초기화는 §20의 checkpoint 규칙을 따른다. |
 | `/design/model`, `/design/send`, `/design/register`, `/design/stop`, `/design/read`, `/design/queue/edit`, `/design/queue/cancel`, `/design/queue/now`, `/design/choice/answer` | 방 모델 즉시 저장·설계 전송·등록·중단·읽음 표시·예약 편집/취소/즉시 전달·선택 답변. 입력·응답은 §20. |
 
-`/execution` 외 쓰기도 그 쓰기가 바꾸는 대상이 한 프로젝트의 DB·엔진이면 `?project=<출처 id>`를 받고 그 프로젝트의 DB와 엔진을 대상으로 한다. 대상 경로는 `/task/answer|tell|retry|grant`, `/goal/close`, `/goal/add`, `/task/approve_run`, `/inbox/dismiss`, `/compare/add`, `/retro/run`, `/run/control`, `/run/goal`, `/engine/start|stop|reload`, `/design/*`다. `/inbox/dismiss`가 쓰는 감춘 키 파일은 시작 프로젝트의 공용 파일이지만(§19), 그 항목의 출처를 지정받아 그 프로젝트 DB의 항목을 거부하지 않는다. 출처를 받지 않는 쓰기(설정·계정·provider·판정기·MCP·Telegram·`/project/add`·`/project/remove`·`/project/rename`·`/project/path`·`/quota/refresh`·`/ui/*`)에 다른 출처를 지정하면 400이고, 시작 프로젝트를 지정하거나 지정하지 않으면 시작 프로젝트를 쓴다. 모르는 출처 id와 반복 query는 store를 열기 전에 400이다. form과 JSON 두 경계에 같은 검사를 적용하여 상세 화면에서 요청을 직접 만들어도 대상을 임의로 바꾸지 못하게 한다. 외부 출처 쓰기는 그 프로젝트의 DB를 요청 동안 열고 닫으며, 엔진 wake는 그 프로젝트의 endpoint로 보낸다. 브라우저는 출처를 받는 동작의 호출자만 그 행·상세·알림·받은편지함 항목의 출처를 `post(path,data,source)`로 넘기고, 기본은 출처 없음이다. 설정 저장처럼 출처를 받지 않는 쓰기는 query를 붙이지 않는다.
+`/execution` 외 쓰기도 그 쓰기가 바꾸는 대상이 한 프로젝트의 DB·엔진이면 `?project=<출처 id>`를 받고 그 프로젝트의 DB와 엔진을 대상으로 한다. 대상 경로는 `/task/answer|tell|retry|grant`, `/goal/close`, `/goal/add`, `/task/approve_run`, `/inbox/dismiss`, `/compare/add`, `/retro/run`, `/run/goal`, `/engine/start|stop|reload`, `/design/*`다. `/inbox/dismiss`가 쓰는 감춘 키 파일은 시작 프로젝트의 공용 파일이지만(§19), 그 항목의 출처를 지정받아 그 프로젝트 DB의 항목을 거부하지 않는다. 출처를 받지 않는 쓰기(설정·계정·provider·판정기·MCP·Telegram·`/project/add`·`/project/remove`·`/project/rename`·`/project/path`·`/quota/refresh`·`/ui/*`)에 다른 출처를 지정하면 400이고, 시작 프로젝트를 지정하거나 지정하지 않으면 시작 프로젝트를 쓴다. 모르는 출처 id와 반복 query는 store를 열기 전에 400이다. form과 JSON 두 경계에 같은 검사를 적용하여 상세 화면에서 요청을 직접 만들어도 대상을 임의로 바꾸지 못하게 한다. 외부 출처 쓰기는 그 프로젝트의 DB를 요청 동안 열고 닫으며, 엔진 wake는 그 프로젝트의 endpoint로 보낸다. 브라우저는 출처를 받는 동작의 호출자만 그 행·상세·알림·받은편지함 항목의 출처를 `post(path,data,source)`로 넘기고, 기본은 출처 없음이다. 설정 저장처럼 출처를 받지 않는 쓰기는 query를 붙이지 않는다.

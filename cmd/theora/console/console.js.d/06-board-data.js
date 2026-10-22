@@ -4,6 +4,7 @@ function boardData() {
 }
 function browseHeader(data=state.browse) {
  paintCreate();
+ engineMenu();
  const projects=state.projects;
  $('title').textContent=screenByName(screen)?.title??'';
  $('project-list').innerHTML=projects.map(p=>`<a href="/tasks?project=${V.esc(p.id)}" class="${state.project===p.id?'active':''}" title="${V.esc(p.path)}"><span data-user class="avatar">${V.esc(p.name[0])}</span><span data-user>${V.esc(p.name)}</span></a>`).join('');
@@ -21,6 +22,7 @@ function browseHeader(data=state.browse) {
 const sourceViews=new Map(), sourceControls=new Map();
 function projectData(data) {
  state.projects=data.projects;state.registryError=data.partial?data.registry_error||'':'';
+ state.engines=data.engines||{};
  for(const [id,control] of Object.entries(data.execution||{}))sourceControls.set(id,control);
 }
 function rowKey(row) {return (row.goal?row.goal+'/':'')+row.id;}
@@ -31,8 +33,9 @@ function mergeRows(before=[],changed=[],removed=[]) {
  return [...rows.values()].sort((a,b)=>(a.seq||0)-(b.seq||0));
 }
 function rebuildBoard() {
- const data={projects:state.projects,partial:!!state.registryError||state.projects.some(p=>p.error),registry_error:state.registryError,execution:Object.fromEntries(sourceControls),counts:{blocked:0,running:0,ready:0,pending:0,done:0},tasks:[],goals:[],goal_tasks:[],graph_sources:[]};
+ const data={projects:state.projects,engine_pending:state.enginePending,partial:!!state.registryError||state.projects.some(p=>p.error),registry_error:state.registryError,execution:Object.fromEntries(sourceControls),counts:{blocked:0,running:0,ready:0,pending:0,done:0},tasks:[],goals:[],goal_tasks:[],graph_sources:[]};
  for(const p of state.projects) {
+  p.engine=sourceEngine(p.id);
   const view=sourceViews.get(p.id);if(!view)continue;
   const control=view.execution;
   data.execution[p.id]=control;p.counts=view.counts;

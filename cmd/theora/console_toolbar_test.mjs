@@ -57,7 +57,7 @@ const auto=$('project-operations').querySelector('[data-execution-action="auto"]
 assert.match(auto.getAttribute('title'),/기본 OFF.*ON 이후 새 등록만.*기존 작업 소급 시작 안 함/);
 assert.equal(auto.getAttribute('aria-pressed'),'false');
 // Text nodes only: target names in accessibility/title attributes remain intact.
-const visibleText=node=>node.hidden?'':node.tag==='option'?'':node._text+node.children.map(visibleText).join('');
+const visibleText=node=>node.hidden||node.id==='engine'?'':node.tag==='option'?'':node._text+node.children.map(visibleText).join('');
 assert.doesNotMatch(visibleText(document.querySelector('header'))+visibleText($('filters')),/Alpha/);
 assert.ok($('project-filter').querySelectorAll('option').some(n=>n.textContent==='Alpha'));
 assert.match(auto.getAttribute('aria-label'),/Alpha/);

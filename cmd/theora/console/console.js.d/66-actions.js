@@ -13,13 +13,13 @@ async function commitWrite(button, def) {
  if(state.writeBusy)return;
  state.writeBusy=true;button.disabled=true;
  const engine=!!def.engine, goalAction=!!def.goalPending;
- if(goalAction){state.goalPending={goal:button.dataset.goal,action:button.dataset.action};if(screen==='compare')paintCompare();if(screen==='tasks' && state.boardView==='goals')goalBoard();}
+ if(goalAction){state.goalPending={goal:button.dataset.goal,action:button.dataset.action};if(screen==='compare')paintCompare();}
  // Open synchronously so OAuth isn't blocked as an unsolicited popup.
  const popup=def.login?window.open('about:blank','_blank'):null;
  if(popup)popup.opener=null;
  try {
   if(def.login)state.loginPending=loginMark(state.settings,button.dataset.provider);
-  if(engine){closeToast('engine');waitEngine(button.dataset.action,button.dataset.target||'',button);}
+  if(engine){closeToast('engine');waitEngine(button.dataset.action,button.dataset.source,button);}
   const result=await def.send(button);
   def.note?.();
   if(result?.url && popup)popup.location=result.url;
@@ -31,7 +31,7 @@ async function commitWrite(button, def) {
   }
   if(def.accountDialog)$('account-dialog')?.close();
   if(def.goalDialog){$('goal-dialog').close();$('goal-json').value='';}
-  if(engine && state.enginePending){state.enginePending.sent=true;state.enginePending.child=result.child||0;}
+  if(engine && state.enginePending){state.enginePending.sent=true;}
   if(def.refresh!==false)await refresh(def.refresh==='settings');
  }catch(error){
   if(engine){clearEngineWait();header(state.snapshot);}
@@ -41,7 +41,7 @@ async function commitWrite(button, def) {
   fail(error);
  } finally {
   state.writeBusy=false;button.disabled=engine && !!state.enginePending;
-  if(goalAction){state.goalPending=null;if(screen==='compare')paintCompare();if(screen==='tasks' && state.boardView==='goals')goalBoard();}
+  if(goalAction){state.goalPending=null;if(screen==='compare')paintCompare();}
  }
 }
 function sendAction(name, button) {return actions.get(name)?.send?.(button);}

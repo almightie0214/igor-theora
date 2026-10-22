@@ -222,7 +222,7 @@ func (c *consoleControl) engineRefreshed(ctx context.Context, provider, before s
 	}
 	c.mu.Lock()
 	state, err := consoleEngine(ctx, c.home)
-	running := err == nil && (state["state"] == "running" || c.enginePID > 0 && processAlive(c.enginePID))
+	running := err == nil && state["state"] == "running"
 	c.mu.Unlock()
 	if !running || writeRuntimeSignal(c.home, "quota") != nil {
 		return false

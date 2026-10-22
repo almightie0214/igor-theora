@@ -170,7 +170,7 @@ func (src *screenSource) base(feed *screenFeed) (consoleRow, error) {
 	src.mu.Lock()
 	defer src.mu.Unlock()
 	src.feeds[feed] = true
-	return consoleRow{"project": src.source.ID, "snapshot": src.last.data, "after": src.last.seq}, nil
+	return consoleRow{"project": src.source.ID, "current": src.source.Current, "snapshot": src.last.data, "after": src.last.seq}, nil
 }
 
 func (src *screenSource) rebuild(tables []string) error {
@@ -240,20 +240,11 @@ func (src *screenSource) snapshot(ctx context.Context, last screenView, tables [
 	if err != nil {
 		return view, err
 	}
-	if src.source.Current {
-		view.data, err = src.currentSnapshot(ctx, s)
-	} else {
-		var goals, tasks []consoleRow
-		var execution consoleRow
-		goals, tasks, execution, err = consoleProjectRows(ctx, src.registry, src.source)
-		data := consoleProjectData{Counts: consoleProjectCounts(), Goals: []consoleRow{}, Tasks: []consoleRow{}, GoalTasks: []consoleRow{}, GraphSources: []consoleRow{}}
-		consoleProjectBoard(&data, src.source, goals, tasks, "")
-		view.data = consoleRow{"goals": goals, "tasks": tasks, "counts": data.Counts, "execution": execution}
-	}
+	view.data, err = src.boardSnapshot(ctx, s)
 	return view, err
 }
 
-func (src *screenSource) currentSnapshot(ctx context.Context, s *store.Store) (consoleRow, error) {
+func (src *screenSource) boardSnapshot(ctx context.Context, s *store.Store) (consoleRow, error) {
 	for attempt := 0; attempt < 3; attempt++ {
 		data, err := consoleSnapshot(ctx, s, src.source.Path)
 		if errors.Is(err, store.ErrExecutionGeneration) {
@@ -262,13 +253,14 @@ func (src *screenSource) currentSnapshot(ctx context.Context, s *store.Store) (c
 		if err != nil {
 			return nil, err
 		}
+		data.Project["id"], data.Project["name"] = src.source.ID, src.source.Name
 		tasks := make([]consoleRow, 0, len(data.allTasks))
 		for _, task := range data.allTasks {
 			row := maps.Clone(task)
 			row["project"] = src.source.ID
 			tasks = append(tasks, row)
 		}
-		return consoleRow{"providers": data.Providers, "goal_tasks": tasks, "project": data.Project, "engine": data.Engine, "control": data.Control, "execution": data.Execution, "counts": data.Counts, "goals": data.Goals, "tasks": data.Tasks, "graph_tasks": data.GraphTasks, "inbox": data.Inbox, "judge": data.Judge}, nil
+		return consoleRow{"providers": data.Providers, "goal_tasks": tasks, "project": data.Project, "engine": data.Engine, "execution": data.Execution, "counts": data.Counts, "goals": data.Goals, "tasks": data.Tasks, "graph_tasks": data.GraphTasks, "inbox": data.Inbox, "judge": data.Judge}, nil
 	}
 	return nil, store.ErrExecutionGeneration
 }
