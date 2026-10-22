@@ -425,6 +425,9 @@ type fileProvider struct {
 	now       func() time.Time
 	latest    func(context.Context, string) (string, error)
 	ttl       string // Claude cache time from the configuration (§11.3)
+	// portalBase is this provider's Hive portal endpoint. Production leaves it
+	// empty and reads codex.HivePortalBase; a test owns its own value.
+	portalBase string
 	// Usage judgment (§8.5): the quota table's memory copy, credits.json,
 	// the current skip decisions per (account, model), and last query times.
 	quotas   map[string]codex.Quota
