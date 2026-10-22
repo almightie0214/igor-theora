@@ -18,6 +18,7 @@ type consoleProjectSource struct {
 	Branch  string         `json:"branch"`
 	Current bool           `json:"current"`
 	Error   string         `json:"error,omitempty"`
+	Busy    string         `json:"busy,omitempty"`
 	Counts  map[string]int `json:"counts,omitempty"`
 }
 
@@ -32,7 +33,7 @@ var errConsoleProjectUnknown = errors.New("unknown project source")
 // consoleProjectSources uses only the server's startup path and existing
 // registry. Failed entries remain visible instead of aborting other reads.
 func consoleProjectSources(project string) consoleProjects {
-	_, registry, err := projectRegistryRead()
+	registry, err := projectRegistryRead()
 	result := consoleProjects{Sources: []consoleProjectSource{}}
 	if err != nil {
 		result.Error = fmt.Sprintf("read project registry: %v", err)
@@ -41,15 +42,21 @@ func consoleProjectSources(project string) consoleProjects {
 	seen := make(map[string]int)
 	for i, entry := range entries {
 		path, failure := consoleProjectPath(entry.Path)
+		name := entry.Name
+		if i == 0 && name == "" {
+			name = filepath.Base(entry.Path)
+		}
 		if index, found := seen[path]; found {
-			if result.Sources[index].Branch == "" {
-				result.Sources[index].Branch = entry.Branch
+			// The startup row keeps its place; a registered copy supplies its name
+			// and its busy reason.
+			if name != "" {
+				result.Sources[index].Name = name
 			}
 			continue
 		}
 		source := consoleProjectSource{
-			ID:   fmt.Sprintf("%x", sha256.Sum256([]byte(filepath.ToSlash(path)))),
-			Name: filepath.Base(path), Path: path, Branch: entry.Branch, Current: i == 0,
+			ID: fmt.Sprintf("%x", sha256.Sum256([]byte(filepath.ToSlash(path)))), Name: name,
+			Path: path, Branch: projectDisplayBranch(path), Current: i == 0, Busy: projectBusy(path),
 		}
 		if failure == nil {
 			var s *store.Store
@@ -65,6 +72,11 @@ func consoleProjectSources(project string) consoleProjects {
 		result.Sources = append(result.Sources, source)
 	}
 	return result
+}
+
+func projectDisplayBranch(project string) string {
+	branch, _ := projectBranchLabel(project)
+	return branch
 }
 
 func consoleProjectPath(path string) (string, error) {

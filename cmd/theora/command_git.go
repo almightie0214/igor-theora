@@ -28,10 +28,12 @@ type statusRepository interface {
 }
 type gitMetadata func(context.Context, string, ...string) ([]byte, error)
 
-func inspectProjectGit(ctx context.Context, project, branch string) (projectRepository, []error) {
-	repo, failures := gitops.InspectProject(ctx, project, branch)
+// inspectProjectGit validates a project root and reports the branch HEAD names.
+// The merge branch is chosen from that name by the add procedure.
+func inspectProjectGit(ctx context.Context, project string) (projectRepository, string, []error) {
+	repo, head, failures := gitops.InspectProject(ctx, project)
 	if repo == nil {
-		return nil, failures
+		return nil, head, failures
 	}
-	return repo, failures
+	return repo, head, failures
 }

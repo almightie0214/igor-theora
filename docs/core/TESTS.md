@@ -244,7 +244,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ConsoleDesignRoomModels — 방 모델은 reviewer 첫 항목으로 시작하고 즉시 저장·다른 조회·입력·질문 답에 반영되며 모델의 저장 능력 창만 쓰고 잘못된 선택과 출처를 거부한다. — DESIGN §20.2·§20.10
 
 - CLICommands — 명령은 지정된 인자·프로젝트·종료 코드로 store와 엔진 경계를 호출하고 잘못된 입력으로 상태나 잠금을 만들지 않는다. — DESIGN §10
-- ProjectAdd — CLI와 콘솔 `/project/add`의 프로젝트 추가는 같은 절차로 경로·저장소·기존 설정을 검증하고 대상 초기 파일만 게시해 사용자 변경을 지키며 홈 목록 경합은 경고로 보고한다. — DESIGN §10.2·§18.11
+- ProjectAdd — CLI와 콘솔 `/project/add`의 프로젝트 추가는 같은 절차(“있으면 두고 없으면 만든다”)로 이름·경로 중복·저장소·기존 설정을 검증하고 대상 초기 파일만 게시해 사용자 변경을 지키며 등록 끝에 DB를 만든다. 브랜치는 설정·HEAD에서 자동 결정하고, 있는 설정을 읽지 못하거나 `project.branch`가 비면 쓰기 전에 거부한다. `.gitignore`·gate 파일·`.theora/*` 상태 경로와 DB 파일의 링크는 쓰기 전에 거부하므로 `.theora/data`가 밖을 가리키는 프로젝트는 등록되지 않고 바깥도 바뀌지 않는다. 없는 경로는 디렉터리를 만든 뒤 실제 경로로 다시 정규화해 저장한다. unborn 저장소는 쓸 파일이 없어도 첫 commit을 만든다. remove·rename·path는 사용 중 파일 신호를 공유하며 목록을 한 잠금 아래 바꾸고, 사용 중 조건은 절차 전과 잠금 안에서 두 번 보며, `rename`의 새 이름이 비면 목록을 쓰기 전에 거부한다(이름 없는 항목은 읽기 형식 오류다). 검증 실패는 없는 경로를 만들지 않는다. `TestProjectAdd`의 하위 사례가 이름 기본값·중복(다른 경로의 같은 이름)·자동 브랜치·목록 변경·사용 중 거부·사용 중 재검사·빈 이름 거부·DB·DB 링크 거부·생성 뒤 실제 경로·unborn 첫 commit·깨진 설정 거부·계획 무쓰기·출처 브랜치·`/project/add` 입력·목록 신호를 덮는다. — DESIGN §10.2·§18.11
 - GoalCommands — Goal 등록·갱신·닫기·issue 명령은 CLI와 HTTP에서 같은 검증·원자성을 사용하고 issue 실패에도 로컬 Goal을 정본으로 둔다. — DESIGN §10.3·§10.4
 - TaskCommands — retry·answer·tell·grant·approve는 현재 대상·질문·표시 seq를 검사하고 같은 store transaction으로 처리해 성공 뒤에만 wake한다. — DESIGN §10.4
 - NumberArguments — Goal·Task 표시 번호는 재사용하지 않으며 명령 인자는 기존 slug를 우선하고 유효한 번호는 같은 대상을 가리킨다. — DESIGN §10.1

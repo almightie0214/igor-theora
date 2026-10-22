@@ -72,7 +72,7 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 		return d, err
 	}
 	source := consoleProjectSources(project).Sources[0] // The startup source is always first.
-	d.Project = consoleRow{"id": source.ID, "name": filepath.Base(project), "path": project, "branch": cfg.Project.Branch}
+	d.Project = consoleRow{"id": source.ID, "name": source.Name, "path": project, "branch": cfg.Project.Branch}
 	d.Engine, err = consoleEngine(ctx, project)
 	if err != nil {
 		return d, err

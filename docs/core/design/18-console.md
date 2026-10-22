@@ -183,7 +183,7 @@ Goal·제목·시도·완료 머리는 정렬 가능하고 §18.4의 세 상태�
 
 #### 프로젝트와 사용량
 
-프로젝트 화면의 `프로젝트 추가`는 필수 `경로`와 기본값 `main`인 `브랜치`를 받는 대화상자를 연다. `/project/add`는 CLI와 같은 절차로 추가한다. 성공하면 닫고 프로젝트 목록을 다시 읽으며, 파일·gate·git·commit·목록 상태를 포함한 add 요약 원문을 info 알림으로 보인다. `목록: WARN`이 있으면 알림은 자동으로 닫히지 않는다. 목록 기록 성공 때는 새 행을 보이고 기록 실패 때는 새 행 없이 WARN이 이유를 알린다. 실패하면 입력과 대화상자를 유지하며 오류 영역에 검증 실패 줄을 모두 보인다. 대화상자를 닫으면 여는 버튼으로 포커스를 돌려준다.
+프로젝트 화면의 `프로젝트 추가`는 `이름`(선택)과 필수 `경로`를 받는 대화상자를 연다. 이름이 비면 보내지 않고, 브랜치는 받지도 보내지도 않는다(설정·HEAD로 자동 결정, §10.2). `/project/add`는 CLI와 같은 절차로 추가한다. 성공하면 닫고 프로젝트 목록을 다시 읽으며, 파일·gate·git·commit·목록 상태를 포함한 add 요약 원문을 info 알림으로 보인다. `목록: WARN`이 있으면 알림은 자동으로 닫히지 않는다. 목록 기록 성공 때는 새 행을 보이고 기록 실패 때는 새 행 없이 WARN이 이유를 알린다. 실패하면 입력과 대화상자를 유지하며 오류 영역에 검증 실패 줄을 모두 보인다. 대화상자를 닫으면 여는 버튼으로 포커스를 돌려준다.
 
 프로젝트 표는 `projects` 정의로 `프로젝트 / 경로 / 진행 / 실행 / 대기 / 상세`를 그린다. 프로젝트명은 해당 보드로 연결하고 보조 상세는 `목표 / 개요` 탭이다. 목표는 `project-goals` 정의의 `Goal / 상태 / 진행` 표로 Goal 진행·issue·설계 상세 접근을, 개요는 경로·병합 브랜치·설정 파일을 보인다. 프로젝트 이름은 머리에 한 번 쓴다. 등록된 Goal이 없으면 설명만 보이되 운영 프로젝트에만 `Goal 추가` 링크를 둔다. 실행 제어는 각 출처를 명시한다.
 
@@ -281,7 +281,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/visual`, `/static/<name>` | 격리 그림 shell과 허용 자산(18.2·18.6). |
 | `/events[?project=<id,...>]` | 18.3의 출처별 SSE. 모르는·읽을 수 없는 출처와 다른 query는 400. |
 | `/api/snapshot` | 시작 프로젝트의 `project,engine,control,execution,counts,providers,goals,tasks,graph_tasks,inbox,judge`. 브라우저 보드 갱신용 재조회 경로로 쓰지 않는다. |
-| `/api/projects` | `projects,execution,partial,registry_error`. 출처마다 id·name·path·branch·current·error·counts. |
+| `/api/projects` | `projects,execution,partial,registry_error`. 출처마다 id·name·path·branch·current·error·counts·busy. `name`은 목록의 이름(시작 프로젝트는 그 경로의 마지막 이름), `branch`는 그 프로젝트 설정의 `project.branch`이며 목록은 브랜치를 저장하지 않는다(§10.2). 설정을 읽지 못하면 빈 값으로 보인다(등록은 그런 프로젝트를 거부한다). `busy`는 `projectBusy`와 같은 이유다(§10.2의 사용 중 파일 신호). |
 | `/api/project-board` | 출처별 `goals,tasks,goal_tasks,graph_sources,counts,execution`과 부분 결과 정보. 브라우저는 SSE 행으로 보드를 구성한다. |
 | `/api/project-done` | 입력 `project,q,view,sort,dir,page`와 반복 가능한 `goal`(비어 있지 않은 출처/Goal 키, 사라진 값도 허용). 출력 `projects,execution,partial,registry_error,counts,view,rows,groups,total,page,goal_options`. `goal_options`는 Goal 필터·페이지 적용 전 검색된 전체 완료 집합의 `{value,label,count}` 목록이며 count는 완료 Task 수다. 18.8의 합산·정렬·페이지 계약. |
 | `/api/done` | 시작 프로젝트 완료 행·페이지 조회. |
@@ -309,7 +309,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/run/control` | `{action,target?}`. 계약 0의 start·stop·until·halt 제어. |
 | `/run/goal` | `{goal,action:"start\|stop"}` → `{goal,stopped}`. 일반 Goal의 계약 0 화면과 비교 전용 어댑터. |
 | `/engine/start`, `/engine/stop`, `/engine/reload`, `/ui/restart`, `/ui/stop` | 프로세스 제어 요청. §15. |
-| `/project/add` | `{path,branch?}` → 200 `{output}`(§10.2의 add 요약 원문). branch 생략은 main이며 미지 키·빈 path·빈 branch·상대 경로는 400이다. 브라우저에는 cwd가 없으므로 절대 경로만 받는다. CLI의 `projectAddWithGit` 절차로 검증·파일·설정·홈 목록을 기록한다. 검증 실패(exit 2)·이미 추가됨은 400, 그 밖의 실패는 500이고 error에 출력과 오류를 모두 담는다. 목록 기록 실패는 CLI처럼 WARN을 포함한 성공이다. |
+| `/project/add` | `{name?,path}` → 200 `{output}`(§10.2의 add 요약 원문). 이름 생략은 디렉터리 마지막 이름이며 미지 키(`branch` 포함)·빈 path·상대 경로는 400이다. 브라우저에는 cwd가 없으므로 절대 경로만 받는다. CLI의 `projectAddWithGit` 절차로 검증·없는 것 생성·설정·DB·홈 목록을 기록한다. 검증 실패(exit 2)·중복 이름·중복 경로는 400, 그 밖의 실패는 500이고 error에 출력과 오류를 모두 담는다. 목록 기록 실패는 CLI처럼 WARN을 포함한 성공이다. |
 | `/goal/add` | Goal 카드 JSON, 등록·issue·중복 검증은 §4·§19·§20. |
 | `/compare/add` | CLI와 같은 `{id,arms,tasks}` plan → `{goal,pairs,tasks}`. arm 항목은 provider·model·effort·service_tier만 담고 창은 그 모델의 저장 능력으로 해석하므로 arm 창 키는 모르는 키다. 저장된 보일 모델로 검증하며 provider를 조회하지 않는다. 검증 400·중복 409. |
 | `/settings/roles`, `/settings/models`, `/settings/retro` | `{role,before,entries}`, `{revision,shown,capabilities?}`, `{revision,retro}` → 새 revision(역할 저장은 저장 뒤 해석한 전체 roles·roles_inherited도 반환). 충돌 409·검증 400. |
