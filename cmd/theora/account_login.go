@@ -34,7 +34,7 @@ func addAccountCreate(ctx context.Context, provider, project string, run func(co
 	if !loginProviderName(provider) {
 		return errors.New("invalid login provider")
 	}
-	dir := filepath.Join(project, ".theora", "config")
+	dir := settingsDir(project)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
@@ -296,7 +296,7 @@ func logoutAccount(project, provider, key string) error {
 	if !loginProviderName(provider) || !ok {
 		return errInvalidAccount
 	}
-	dir := filepath.Join(project, ".theora", "config")
+	dir := settingsDir(project)
 	path := filepath.Join(dir, accountFileName(provider, n, ".json"))
 	if _, err := os.Lstat(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {

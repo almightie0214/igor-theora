@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os/exec"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -62,12 +61,12 @@ type consoleData struct {
 
 func consoleSnapshot(ctx context.Context, s *store.Store, project string) (consoleData, error) {
 	d := consoleData{Counts: map[string]int{"blocked": 0, "running": 0, "ready": 0, "pending": 0, "done": 0}, Goals: []consoleRow{}, Tasks: []consoleRow{}, GraphTasks: []consoleRow{}, Inbox: []consoleRow{}}
-	// connected hides a provider with no saved account from group lists; the add dialog still offers it.
-	dir := filepath.Join(project, ".theora", "config")
+	// connected hides a provider with no saved account from group lists; the add dialog still offers it. Accounts live in the settings directory, so a project that shares settings sees the shared accounts.
+	dir := settingsDir(project)
 	for _, p := range codex.Providers {
 		d.Providers = append(d.Providers, consoleRow{"id": p.ID, "name": p.Name, "login": p.Login, "key": p.Key, "connected": len(accountFiles(dir, p.ID)) > 0})
 	}
-	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
+	cfg, err := config.Load(projectConfigPath(project))
 	if err != nil {
 		return d, err
 	}
@@ -320,18 +319,12 @@ func consoleMaestroInbox(ctx context.Context, s *store.Store, d *consoleData, no
 }
 
 func consoleMaestroNotice(ctx context.Context, s *store.Store, d *consoleData, n store.MaestroNotice, closed map[string]bool) error {
-	if closed[n.Task.GoalID] || n.Action != "escalate" && n.Action != "answer" && !n.Limit {
+	if closed[n.Task.GoalID] || n.Action != "escalate" && !n.Limit {
 		return nil
 	}
 	task, err := s.Task(ctx, n.Task)
 	if err != nil {
 		return err
-	}
-	if n.Action == "answer" && task.Status != graph.Done {
-		d.Inbox = append(d.Inbox, consoleDecisionRow(n, task))
-	}
-	if n.Action == "answer" && !n.Limit {
-		return nil
 	}
 	handed, err := engine.TaskHandedOver(ctx, s, task)
 	if err != nil || !handed {
@@ -339,10 +332,6 @@ func consoleMaestroNotice(ctx context.Context, s *store.Store, d *consoleData, n
 	}
 	d.Inbox = append(d.Inbox, consoleMaestroRow(n, task))
 	return nil
-}
-
-func consoleDecisionRow(n store.MaestroNotice, task graph.Task) consoleRow {
-	return consoleRow{"kind": "decision", "goal": n.Task.GoalID, "task": n.Task.ID, "seq": task.Seq, "task_title": task.Title, "title": "🧭 Maestro 결정", "text": strings.SplitN(n.Text, "\n", 2)[0], "at": n.At, "url": "", "run": n.RunID}
 }
 
 func consoleMaestroRow(n store.MaestroNotice, task graph.Task) consoleRow {

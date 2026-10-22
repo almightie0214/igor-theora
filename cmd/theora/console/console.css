@@ -358,7 +358,10 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .log-new.log-new{position:absolute;left:50%;bottom:8px;z-index:2;transform:translateX(-50%);background:var(--bg);box-shadow:var(--shadow-pop);border:0}
 .event{border-bottom:1px solid var(--line);font-size:13px}
 .event-line{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;gap:8px;height:32px;min-height:32px;padding:0 8px}
-.event[aria-expanded=true]>.event-line{position:sticky;top:32px;z-index:1;background:var(--bg);border-bottom:1px solid var(--line)}
+/* An expanded head line wraps its content and sticks right under the run heading's measured
+   height, so a long model or path stays readable on a narrow detail (§18.6). */
+.event[aria-expanded=true]>.event-line{position:sticky;top:var(--run-head,32px);z-index:1;align-items:start;height:auto;min-height:32px;padding:4px 8px;background:var(--bg);border-bottom:1px solid var(--line)}
+.event[aria-expanded=true]>.event-line .event-text{white-space:normal;overflow-wrap:anywhere}
 .kind-chip{display:inline-flex;align-items:center;height:20px;max-width:100%;padding:0 6px;border-radius:var(--r-sm);font-size:11px;font-weight:500;white-space:nowrap;background:var(--pending-bg);color:var(--text-sub)}
 .kind-start{background:var(--ready-bg);color:var(--text-sub)}
 .kind-model{background:var(--accent-soft);color:var(--text-sub)}
@@ -377,9 +380,9 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .event-waiting{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;color:var(--muted)}
 .event-waiting .icon{animation:log-spin 1s linear infinite}
 @keyframes log-spin{to{transform:rotate(360deg)}}
-.run-model{color:inherit;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.run-model{color:inherit;min-width:0;overflow-wrap:anywhere}
 .run-round{margin-left:auto;color:var(--muted)}
-.run-extra{color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.run-extra{color:var(--muted);min-width:0;overflow-wrap:anywhere}
 .diff-del{color:var(--del-text)}
 .diff-add{color:var(--add-text)}
 .diff-del-line{display:block;color:var(--del-text);background:var(--bg-sub)}
@@ -392,12 +395,17 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .event-detail pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .event-detail th,.event-detail td{white-space:normal;overflow-wrap:anywhere}
 .event time{display:flex;align-items:center;gap:4px;color:var(--muted);white-space:nowrap;font-family:"JetBrains Mono",Consolas,monospace;font-size:12px;font-variant-numeric:tabular-nums}
-.run-heading{position:sticky;top:0;z-index:2;display:flex;align-items:center;height:32px;min-height:32px;padding:0 8px;background:var(--bg-sub);font-size:12px;font-weight:500;overflow:hidden;white-space:nowrap}
+/* The heading wraps instead of clipping, so the role, model, effort, round and command stay
+   readable inside a narrow detail; its measured height feeds the expanded head line (§18.6). */
+.run-heading{position:sticky;top:0;z-index:2;display:flex;align-items:center;flex-wrap:wrap;gap:0 4px;height:auto;min-height:32px;padding:4px 8px;background:var(--bg-sub);font-size:12px;font-weight:500;white-space:normal;overflow-wrap:anywhere}
 .run-open .run-heading{background:var(--bg-sub);font-weight:500}
 .run-nested{margin-left:12px;border-left:1px solid var(--line)}
-.run-nested-heading{display:flex;align-items:center;height:32px;padding:0 8px;background:var(--bg-sub);color:var(--text);font-size:12px;font-weight:500;overflow:hidden}
-.settings-layout{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:calc(100vh - 46px)}
-.settings-nav{border-right:1px solid var(--line);padding:16px 10px;display:flex;flex-direction:column;gap:4px}
+.run-nested-heading{display:flex;align-items:center;flex-wrap:wrap;gap:0 4px;height:auto;min-height:32px;padding:4px 8px;background:var(--bg-sub);color:var(--text);font-size:12px;font-weight:500;white-space:normal;overflow-wrap:anywhere}
+.settings-layout{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:calc(var(--view-height,100dvh) - 46px)}
+.settings-nav{border-right:1px solid var(--line);padding:16px 10px;display:flex;flex-direction:column;gap:4px;min-width:0}
+/* Above 900px the menu is always the open column; the disclosure it shares with the narrow layout stays hidden. */
+.settings-nav-toggle{display:none}
+.settings-links{display:flex;flex-direction:column;gap:4px;min-width:0}
 .settings-nav a{padding:8px 10px;border-radius:6px}
 .settings-nav .active{color:var(--accent-text);background:var(--accent-soft);font-weight:600}
 .settings-body{padding:20px 24px;min-width:0;container-type:inline-size}
@@ -657,7 +665,7 @@ tr[data-project]:hover{background:var(--bg-hover)}
 .model-panel .model-efforts legend{padding:0;font-size:12px;color:var(--muted)}
 .model-panel .model-efforts label{display:inline-flex;align-items:center;gap:4px}
 .model-panel .model-error{margin:0;font-size:12px;color:var(--danger-text);white-space:normal}
-@media (width < 900px){.split,.settings-layout{grid-template-columns:1fr}.settings-layout{min-height:0}.settings-nav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}.settings-body{padding:16px 12px}.provider-table .account-actions{white-space:normal}.account-actions button{margin-bottom:4px}.effort-control{max-width:160px}#content{padding:12px}}
+@media (width < 900px){.split,.settings-layout{grid-template-columns:1fr}.settings-layout{min-height:0}.settings-nav{border-right:0;border-bottom:1px solid var(--line);padding:8px 12px;gap:0}.settings-nav-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;border:0;background:transparent;padding:0 4px;font-size:13px;font-weight:600;color:var(--text);text-align:left}.settings-links{display:none}.settings-nav.nav-open .settings-links{display:flex}.settings-nav.nav-open{padding-bottom:8px}.mcp-fields,.assistant-modes{grid-template-columns:minmax(0,1fr)}.settings-body{padding:16px 12px}.provider-table .account-actions{white-space:normal}.account-actions button{margin-bottom:4px}.effort-control{max-width:160px}#content{padding:12px}}
 @media (width < 640px){#quota-list{max-width:calc(100vw - 112px)}}
 /* Bulk controls wrap without changing stored Task column widths. */
 #project-operations{display:flex;gap:4px;align-items:center;flex-wrap:nowrap;min-width:0}
@@ -759,7 +767,10 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-messages,.design-input{width:100%;max-width:824px;margin:0 auto}
 .design-messages{padding:24px 32px;font-size:var(--fs-read);line-height:23px}
 .design-answer,.design-user-row{max-width:760px;font-size:var(--fs-read);line-height:23px}
-.design-input{flex:none;padding:0 32px 17px}
+.design-input{display:flex;flex-direction:column;flex:none;max-height:max(115px,60cqh);overflow-y:auto;overscroll-behavior:contain;padding:0 32px 17px}
+/* While the model menu is open the composer stops being a scroll box so the menu
+   keeps its upward place; the capped secondary rows still bound the height. */
+.design-input:has(#design-model-menu:not([hidden])){overflow:visible}
 #design-thread{overflow-anchor:none;scroll-behavior:auto}
 .design-date{text-align:center;color:var(--muted);font-size:11px;margin:12px 0;border-bottom:1px solid var(--line)}
 #design-thread time{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
@@ -774,7 +785,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-answer{margin-bottom:28px}
 .design-answer h2{font-size:18px;line-height:1.5;letter-spacing:-.5px;font-weight:500;margin:2px 0 13px}
 .design-answer>small{display:block;margin-top:15px;font-size:11px;line-height:1.8;color:var(--muted)}
-.design-chat-stats{font-size:11px;line-height:1.7;color:var(--muted)}
+.design-chat-stats{min-width:0;font-size:11px;line-height:1.7;color:var(--muted)}
 .design-files{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .design-user .design-files{justify-content:flex-end}
 .design-choice{border:1px solid var(--line);border-radius:8px;padding:14px;margin-top:16px;background:var(--bg-sub)}
@@ -814,12 +825,39 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-file button{flex:none}
 .design-user .design-file{flex-direction:column}
 .design-compose{display:flex;align-items:flex-end;min-width:0;border:1px solid var(--line-strong);border-radius:var(--r-md);background:var(--bg);padding:var(--sp-1);gap:var(--sp-1)}
-.design-input>.design-files{margin:var(--sp-2) 0}
+.design-input>.design-files{margin:var(--sp-2) 0;flex:0 1 auto;min-height:28px;max-height:max(72px,18cqh);overflow-y:auto;overscroll-behavior:contain}
 .design-input>.design-files:empty{display:none}
+/* The composer takes at most 60cqh of the conversation and never pushes the
+   thread out of the shell. The stop row, the box with its send button (the
+   textarea keeps its standard 40% growth cap, so a long draft is never shrunk),
+   the tools row and the model note or error never shrink, so no row can be
+   squashed under a taller sibling and overlap it. Attachments and the model
+   controls keep a readable 28px minimum and their own max-height, so nothing
+   collapses to an unusable zero-height box and each reads its whole content
+   through its own scroll. When those rows together exceed the bound the composer
+   itself scrolls as the outer boundary, so every row stays reachable and separated
+   with the keyboard open (§3.2). #design-tools is not a scroll box: it holds the
+   absolutely placed model menu that opens upward. */
+.design-input>.design-delivery-tools,.design-input>.design-compose{flex:none}
+.design-input>#design-model-note,.design-input>#design-error{flex:none;max-height:max(32px,8cqh);overflow-y:auto;overscroll-behavior:contain}
+.design-input>#design-tools{flex:none}
+.design-model-tools{flex:0 1 auto;min-height:28px;max-height:max(72px,16cqh);overflow-y:auto;overscroll-behavior:contain}
 #design-text{display:block;flex:1;width:100%;min-width:0;border:0;border-radius:var(--r-md);min-height:28px;line-height:20px;padding:4px;margin:0;resize:none;max-height:max(28px,40cqh);overflow-y:auto;background:var(--bg);font-size:var(--fs-md)}
 #design-text:focus{outline:none;border:0;box-shadow:none}
 .design-layout button:focus-visible,.design-layout select:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
 .design-compose-tools{display:flex;align-items:center;flex-wrap:wrap;gap:var(--sp-1);min-width:0;position:relative;margin:var(--sp-2) 0}
+/* A secondary block reads from its own fold: a wide screen keeps the block in
+   place with no trigger, a narrow one prepends the trigger and folds the block
+   away until it is opened (§3.2). What must stay readable while folded keeps
+   [data-fold-keep]. */
+.design-fold{display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:none;color:var(--text-sub);font-weight:500;min-width:0;max-width:100%}
+.design-fold .chevron{flex:none;width:16px;height:16px;transition:transform var(--dur-fast)}
+.design-fold .chevron.folded{transform:rotate(-90deg)}
+.design-fold>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-fold-open]{min-width:0;max-width:100%}
+[data-fold-open]>.design-fold{margin-bottom:2px}
+[data-folded]>:not(.design-fold):not([data-fold-keep]){display:none!important}
+[data-fold-content]{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .design-model-tools{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:var(--sp-1);min-width:0;max-width:100%;margin-left:auto}
 .design-model-tools>*{flex:none;max-width:100%;scroll-margin:4px}
 #design-model{display:inline-flex;min-width:80px;max-width:180px;padding:0 4px;font-size:12px;text-align:left;gap:4px}
@@ -833,7 +871,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 #design-reasoning{margin:0}
 #design-effort-note{white-space:nowrap;font-size:11px;font-weight:500;color:var(--muted)}
 #design-reasoning:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
-#design-model-note{font-size:var(--fs-xs);color:var(--muted)}
+#design-model-note{display:block;font-size:var(--fs-xs);color:var(--muted)}
 #design-model-note:empty{display:none}
 #design-send,#design-attach{flex:none}
 #design-send[hidden]{display:none}
@@ -1021,7 +1059,7 @@ header{height:auto;min-height:40px;padding-top:calc(5px + var(--safe-top));paddi
 #filters input,#filters select,#filters button{height:auto}
 #filters .segments{height:auto}
 .badge{height:auto;min-height:20px}
-@media (hover: none),(pointer: coarse){.icon-btn.icon-btn, tr .icon-btn.icon-btn,tr.group .icon-btn.icon-btn,tr.group .bulk-execution .icon-btn.icon-btn,.design-file .icon-btn.icon-btn,#toolbar-menu .icon-btn,#bell{width:44px;min-width:44px;min-height:44px;height:auto;padding:0}button,.btn,input:not([type=checkbox]):not([type=range]),select,.small-label.small-label,#filters button,#filters input,#filters select,#filters .small-label,#filters .segments button,#detail nav button,.panel-tabs button,#engine-menu .btn,.row-menu .btn{min-height:44px;height:auto}header{min-height:52px}#detail nav,.panel-tabs,.tabs,#sidebar nav a,body.collapsed #sidebar nav a{min-height:44px;height:auto}:is(.task-execution,.bulk-execution,.detail-toolbar,.detail-actions,#engine-actions,#top-right,.row,.tabs,.segments.segments,#toolbar-left,#toolbar-right,.design-compose-entry,.design-model-tools,.design-queue,#account-choices,.menu-actions){gap:0}#engine-menu:popover-open,#toolbar-menu:popover-open,#bottom-menu:popover-open,#sidebar nav,#detail nav,.panel-tabs,.design-draft .panel-tabs,#toolbar-menu .bulk-execution,#toolbar-menu #engine-actions{gap:0}#detail nav button,.panel-tabs button,.tabs button{min-width:44px;padding-left:8px;padding-right:8px}.segments.segments,#filters .segments{min-height:44px;height:auto;padding:0}tr td,tr.group td,.done-table .done-goal td{height:44px}tr .task-execution,tr .bulk-execution,tr button{opacity:1;visibility:visible}#engine-menu [role=menuitem],#toolbar-menu a,#bottom-menu>a{min-height:44px}#sidebar{padding-left:1px;padding-right:1px}body.collapsed #sidebar{padding-left:1px;padding-right:1px}body.collapsed #sidebar nav a,#sidebar #quota-card summary{min-width:44px;min-height:44px;height:auto}#bottom-tabs{gap:0}#filters.search-open #search{top:56px}}
+@media (hover: none),(pointer: coarse){.icon-btn.icon-btn, tr .icon-btn.icon-btn,tr.group .icon-btn.icon-btn,tr.group .bulk-execution .icon-btn.icon-btn,.design-file .icon-btn.icon-btn,#toolbar-menu .icon-btn,#bell{width:44px;min-width:44px;min-height:44px;height:auto;padding:0}button,.btn,input:not([type=checkbox]):not([type=range]),select,.small-label.small-label,#filters button,#filters input,#filters select,#filters .small-label,#filters .segments button,#detail nav button,.panel-tabs button,#engine-menu .btn,.row-menu .btn{min-height:44px;height:auto}header{min-height:52px}#detail nav,.panel-tabs,.tabs,#sidebar nav a,body.collapsed #sidebar nav a{min-height:44px;height:auto}:is(.task-execution,.bulk-execution,.detail-toolbar,.detail-actions,#engine-actions,#top-right,.row,.tabs,.segments.segments,#toolbar-left,#toolbar-right,.design-compose-entry,.design-model-tools,.design-queue,#account-choices,.menu-actions){gap:0}#engine-menu:popover-open,#toolbar-menu:popover-open,#bottom-menu:popover-open,#sidebar nav,#detail nav,.panel-tabs,.design-draft .panel-tabs,#toolbar-menu .bulk-execution,#toolbar-menu #engine-actions{gap:0}#detail nav button,.panel-tabs button,.tabs button{min-width:44px;padding-left:8px;padding-right:8px}.segments.segments,#filters .segments{min-height:44px;height:auto;padding:0}tr td,tr.group td,.done-table .done-goal td{height:44px}tr .task-execution,tr .bulk-execution,tr button{opacity:1;visibility:visible}#engine-menu [role=menuitem],#toolbar-menu a,#bottom-menu>a,.settings-nav a{min-height:44px}#sidebar{padding-left:1px;padding-right:1px}body.collapsed #sidebar{padding-left:1px;padding-right:1px}body.collapsed #sidebar nav a,#sidebar #quota-card summary{min-width:44px;min-height:44px;height:auto}#bottom-tabs{gap:0}#filters.search-open #search{top:56px}}
 @media (hover: none),(pointer: coarse){#detail nav [data-detail-tab]{min-width:44px;min-height:44px;height:44px}#detail nav .icon-btn{width:44px;min-width:44px;height:44px;min-height:44px;padding:0}}
 .segments button,#filters .segments button{padding-top:2px;padding-bottom:2px}
 .row-more{display:inline-flex}

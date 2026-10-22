@@ -109,8 +109,6 @@ type Spec struct {
 	Prior       *Conversation
 	// PriorFindings is the number of findings in the immediately prior review.
 	PriorFindings int
-	// PriorFix requires cause classification for resolved design-review findings.
-	PriorFix bool
 	// ContextTokens is the role's model window supplied by the engine.
 	ContextTokens int
 	// Continued excludes only the first response's input from the token budget.
@@ -226,7 +224,6 @@ type PriorFinding struct {
 	Finding  int    `json:"finding"`
 	Resolved bool   `json:"resolved"`
 	Reason   string `json:"reason"`
-	Fix      string `json:"fix,omitempty"`
 }
 
 type Finding struct {

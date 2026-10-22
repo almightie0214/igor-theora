@@ -18,6 +18,12 @@ function localTime(at) {
 const panelIcon=V.icons.panel;
 const accept='image/png,image/jpeg,text/*,.md,.go,.js,.ts,.json,.yaml,.yml,.toml,.sql,.css,.html,.txt,.log';
 const size=n=>n>=1048576?(n/1048576).toFixed(1)+' MiB':(n/1024).toFixed(1)+' KiB';
+// A fold block names its own label and the text it hides; a wide screen shows
+// everything, a narrow one keeps only the trigger and any [data-fold-keep].
+const foldAttrs=(key,label)=>`data-fold="${V.esc(key)}" data-fold-label="${V.esc(label)}"`;
+function modelTools() {
+ return `<div id="design-model-tools" class="design-model-tools" ${foldAttrs('model','모델·추론')}><button id="design-fast" class="icon-btn" aria-label="빠른 모드" aria-pressed="false" aria-describedby="design-fast-note">${V.icons.zap}<small id="design-fast-note" hidden></small></button><button id="design-model" aria-label="모델" aria-haspopup="listbox" aria-expanded="false"></button><input id="design-effort" type="hidden"><div class="design-reasoning effort-control"><small>추론</small><input id="design-reasoning" type="range" min="0" step="1" aria-label="추론 강도" aria-describedby="design-effort-note" list="design-effort-ticks"><datalist id="design-effort-ticks"></datalist><small id="design-effort-note"></small></div></div>`;
+}
 function attachments(items) {
  return (items||[]).map(a=>`<a class="design-file" href="/api/design/attachment/${a.id}" target="_blank" rel="noopener">${a.mime.startsWith('image/')?`<img src="/api/design/attachment/${a.id}" alt="${V.esc(a.name)}" height="96">`:''}<span data-user>${V.esc(a.name)} · ${size(a.size)}</span></a>`).join('');
 }
@@ -26,7 +32,7 @@ function composer() {
 <div id="design-files" class="design-files"></div><div class="design-compose"><button id="design-attach" class="icon-btn" aria-label="파일 첨부">${V.icons.plus}</button><textarea id="design-text" rows="1" aria-label="메시지 (32 KiB)"></textarea><button id="design-send" class="icon-btn btn-accent" aria-label="보내기 (Ctrl+Enter)" hidden>${V.icons.send}</button></div>
 <div id="design-tools" class="design-compose-tools"><input id="design-file-input" type="file" multiple accept="${accept}" hidden>
 <div id="design-timing" role="group" aria-label="메시지 전달 시점" hidden><button id="design-queue-mode" class="small-label" aria-pressed="true">끝나면 보내기</button><button id="design-steer-mode" class="small-label" aria-pressed="false">지금 끼어들기</button></div>
-<div class="design-model-tools"><button id="design-fast" class="icon-btn" aria-label="빠른 모드" aria-pressed="false" aria-describedby="design-fast-note">${V.icons.zap}<small id="design-fast-note" hidden></small></button><button id="design-model" aria-label="모델" aria-haspopup="listbox" aria-expanded="false"></button><input id="design-effort" type="hidden"><div class="design-reasoning effort-control"><small>추론</small><input id="design-reasoning" type="range" min="0" step="1" aria-label="추론 강도" aria-describedby="design-effort-note" list="design-effort-ticks"><datalist id="design-effort-ticks"></datalist><small id="design-effort-note"></small></div></div>
+${modelTools()}
 <div id="design-model-menu" hidden><input id="design-model-search" class="menu-search" type="search" role="combobox" aria-label="모델 검색" aria-autocomplete="list" aria-expanded="true" aria-controls="design-model-list"><div id="design-model-list" role="listbox" aria-label="모델"></div></div></div><small id="design-model-note" role="status"></small>`;
 }
 
@@ -82,7 +88,9 @@ function completedDuration(t) {
 }
 function thread(data,engine,profile) {
  const c=data?.chat,usage=`누적 사용량 · ${tokens(c)}`;
- const heading=`<button id="design-list-toggle" class="icon-btn" aria-label="대화 목록" data-tip="대화 목록" hidden>${V.icons.list}</button><h2 class="assistant-answer-heading">${V.assistantIdentity(profile)}</h2><p data-user>${V.esc(chatTitle(c))}</p>${c?'<button id="design-menu-button" class="icon-btn" popovertarget="design-chat-menu" aria-label="대화 메뉴" data-tip="대화 메뉴" aria-haspopup="menu" aria-expanded="false">'+V.icons.more+'</button><div id="design-chat-menu" class="row-menu" popover role="menu" aria-label="대화 메뉴">'+['설정','압축','초기화','삭제'].map((label,i)=>`${i===3?'<div class="menu-sep" role="separator"></div>':''}<button class="btn${i===3?' btn-danger':''}" role="menuitem" data-chat-action="${['scope','compact','reset','delete'][i]}">${label}</button>`).join('')+'</div>':''}<small class="design-chat-stats">${usage}<span id="design-context"></span></small>${(data?.drafts||[]).filter(d=>d.goal_id).map(d=>goalLink(d.goal_id)).join(' · ')}`;
+ // The accumulated usage and context are read from a fold at the same place, so
+ // the heading keeps only the title, status and menu (§3.2).
+ const heading=`<button id="design-list-toggle" class="icon-btn" aria-label="대화 목록" data-tip="대화 목록" hidden>${V.icons.list}</button><h2 class="assistant-answer-heading">${V.assistantIdentity(profile)}</h2><p data-user>${V.esc(chatTitle(c))}</p>${c?'<button id="design-menu-button" class="icon-btn" popovertarget="design-chat-menu" aria-label="대화 메뉴" data-tip="대화 메뉴" aria-haspopup="menu" aria-expanded="false">'+V.icons.more+'</button><div id="design-chat-menu" class="row-menu" popover role="menu" aria-label="대화 메뉴">'+['설정','압축','초기화','삭제'].map((label,i)=>`${i===3?'<div class="menu-sep" role="separator"></div>':''}<button class="btn${i===3?' btn-danger':''}" role="menuitem" data-chat-action="${['scope','compact','reset','delete'][i]}">${label}</button>`).join('')+'</div>':''}${c?`<small class="design-chat-stats" ${foldAttrs('usage:'+c.id,'사용량 · '+tokens(c))}><span data-fold-content>${usage}<span id="design-context"></span></span></small>`:''}${(data?.drafts||[]).filter(d=>d.goal_id).map(d=>goalLink(d.goal_id)).join(' · ')}`;
  let day='';
  const time=at=>{
   const local=localTime(at);if(!local)return {divider:'',clock:''};
@@ -91,7 +99,11 @@ function thread(data,engine,profile) {
  };
  const turns=(data?.turns||[]).map(t=>{
   const user=time(t.created_at),answer=time(t.answered_at);
-  return `<article data-thread-turn="${t.id}">${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.answer?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}</div>`:''}${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p data-user class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p data-user class="muted">${V.esc(t.answer)}</p>`:t.answer?`<div data-user>${V.md(t.answer)}</div>`:''}${t.answer||t.answered_model?`<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:answer.clock?`<small>${answer.clock}</small>`:''}${V.assistantTurn(t)}${decisionCard(t,data.turns,c?.pending_choice===t.id)}</div></article>`;
+  // The turn's answer time stays visible; its model, elapsed time and tokens are
+  // read from the turn's own fold in the same line (§3.2).
+  const detail=t.answer||t.answered_model?`${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}`:'';
+  const meta=detail?`<small ${foldAttrs('turn:'+t.id,'모델·토큰')}>${answer.clock?`<span data-fold-keep>${answer.clock} · </span>`:''}<span data-fold-content>${detail}</span></small>`:answer.clock?`<small>${answer.clock}</small>`:'';
+  return `<article data-thread-turn="${t.id}">${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.answer?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}</div>`:''}${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p data-user class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p data-user class="muted">${V.esc(t.answer)}</p>`:t.answer?`<div data-user>${V.md(t.answer)}</div>`:''}${meta}${V.assistantTurn(t)}${decisionCard(t,data.turns,c?.pending_choice===t.id)}</div></article>`;
  }).join('');
  return {heading,usage,messages:turns};
 }
@@ -123,6 +135,9 @@ function restoreReading(thread,position) {
 // One console owns the current draft and outstanding chat actions.
 export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
  let selectedDraft='',chatDialog=null;
+ // A fold is page memory, not a stored choice: opening a block never posts, and
+ // a new conversation starts with its secondary blocks folded (§3.2).
+ const folds=new Set();
  const undoResults=new Map();
  const currentChat=()=>location.pathname==='/design/'+chatID;
  let data=null,tab='design',sending=false,stopping=false,stopTarget=null,accepted=null;
@@ -335,6 +350,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
   if(draftToggle)draftToggle.hidden=(narrow&&list)||fallback;
   if(back)back.hidden=!(narrow&&list&&!fallback);
   if(draftToggle){draftToggle.setAttribute('aria-expanded',String(showDraft));draftToggle.title=showDraft?'초안 닫기':'초안 열기';draftToggle.setAttribute('aria-label',draftToggle.title);}
+  applyFolds(layout,focusFoldKey());
  }
  function focusList(node) {
   if(!node)return;
@@ -443,8 +459,59 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
   bindModels();
   paintFiles();resizeText();
  }
+ function foldOf(node) {
+  // Standard DOM parent navigation: a real element exposes parentElement/parentNode.
+  for(let n=node;n;n=n.parentElement||n.parentNode)if(n.dataset?.fold)return n;
+  return null;
+ }
+ // The trigger names the block it opens; the model fold also names the current
+ // model, so a closed fold still reads what it would change (§3.2).
+ const foldName=block=>block.dataset.fold==='model'?'모델 · '+(currentModel().model||''):block.dataset.foldLabel;
+ // A fold belongs to this conversation, so another chat starts folded (§3.2).
+ const foldKey=block=>block.dataset.fold==='model'?'model:'+(data?.chat?.id||0):block.dataset.fold;
+ function foldFace(button,name,open) {
+  const face=name+'\u0000'+open;
+  if(button.designFoldFace===face)return;
+  button.designFoldFace=face;button.innerHTML=V.chevron(!open)+`<span>${V.esc(name)}</span>`;
+ }
+ function applyFolds(root,focusFold) {
+  const narrow=narrowScreen();
+  // A wide screen shows every block; a narrow one folds it away until this page
+  // opens it, and the trigger exists only while the screen is narrow (§3.2).
+  for(const block of root.querySelectorAll('[data-fold]')) {
+   let button=block.designFold;
+   if(!narrow){button?.remove();block.designFold=null;block.removeAttribute('data-folded');block.removeAttribute('data-fold-open');continue;}
+   if(!button||!button.isConnected){
+    button=document.createElement('button');button.type='button';button.className='small-label design-fold';
+    button.innerHTML=V.chevron(false)+`<span>${V.esc(block.dataset.foldLabel)}</span>`;
+    block.append(button);block.designFold=button;
+   }
+   const open=folds.has(foldKey(block));
+   button.setAttribute('aria-expanded',String(open));
+   foldFace(button,foldName(block),open);
+   // The trigger leads the block it opens; one marker folds the rest away.
+   block.setAttribute('data-fold-open','');
+   block.toggleAttribute('data-folded',!open);
+   button.onclick=()=>{
+    // Reading a block is a page choice: it never posts and never saves (§3.2).
+    if(!folds.has(foldKey(block)))folds.add(foldKey(block));else folds.delete(foldKey(block));
+    applyFolds(root,block.dataset.fold);
+   };
+  }
+  // A turn the redraw removed leaves nothing to reopen later.
+  for(const key of [...folds])if(key.startsWith('turn:')&&!root.querySelector(`[data-fold="${key}"]`))folds.delete(key);
+  if(focusFold){const again=root.querySelector(`[data-fold="${focusFold}"]`)?.designFold;if(again)again.focus();}
+ }
+ // Every path that replaces the thread or heading DOM re-applies the folds with
+ // the focus the person was using, so no redraw loses an open block (§3.2).
+ // The focused trigger dies with the replaced DOM, so read it before the put.
+ function focusFoldKey() {
+  const active=document.activeElement;
+  return active?.className?.split(' ')?.includes('design-fold')?foldOf(active)?.dataset.fold||null:null;
+ }
  function updateContents(root,list,id,engine,valid,position,sameChat) {
   readValid=valid;
+  const focusFold=focusFoldKey();
   const logTops=[...progress.values()].flatMap(p=>[...p.node.querySelectorAll('.design-progress-log')].map(node=>({node,top:node.scrollTop})));
   const listNode=root.querySelector('.design-list'),draftNode=root.querySelector('.design-draft');
   const listTop=listNode?.scrollTop||0,listLeft=listNode?.scrollLeft||0,draftTop=draftNode?.querySelector('.design-draft-body')?.scrollTop||0;
@@ -455,6 +522,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
   const drafts=(data?.drafts||[]).filter(d=>!d.goal_id||d.ready),current=drafts.find(d=>d.id===selectedDraft)||drafts[0];
   selectedDraft=current?.id||'';
   put(draftNode,draftPanel(drafts,tab,current));draftNode.querySelector('.design-draft-body').scrollTop=draftTop;
+  applyFolds(root,focusFold);
   if(listNode){listNode.scrollTop=listTop;listNode.scrollLeft=listLeft;}
   if($('design-new'))$('design-new').onclick=()=>{markPick();navigate('/design').catch(fail);};
   for(const link of listNode?.querySelectorAll('a.design-chat')||[])link.onclick=event=>markPick(event);
@@ -947,6 +1015,9 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
    for(const model of [...names].sort())modelOptions.push({value:provider+':'+model,label:provider+' / '+model});
   }
   select.value=selected;select.title=modelOptions.find(o=>o.value===selected)?.label||selected;put(select,`<span>${V.esc(currentModel().model||'')}</span>`);
+  // The folded model line names the current choice, so it reads while closed.
+  const tools=$('design-model-tools'),button=tools?.designFold;
+  if(button)foldFace(button,foldName(tools),button.getAttribute('aria-expanded')==='true');
   if(!$('design-model-menu').hidden)paintModelList();
   paintEffort();paintContext();
  }
@@ -1057,7 +1128,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
  }
  function renderQueue() {
   const root=document.querySelector('.design-layout');if(!root)return;
-  changeReading(()=>{put(root.querySelector('.design-messages'),thread(data,engineState,settings?.assistant).messages);mountProgress(root,engineState,progressValid);paintQueue(root);mountChoice(root);mountStream(root);});
+  changeReading(()=>{const focusFold=focusFoldKey();put(root.querySelector('.design-messages'),thread(data,engineState,settings?.assistant).messages);applyFolds(root,focusFold);mountProgress(root,engineState,progressValid);paintQueue(root);mountChoice(root);mountStream(root);});
  }
  async function editQueue(t) {
   const e=editor,change=e.change,oldFiles=files;

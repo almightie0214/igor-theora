@@ -18,7 +18,7 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 	if !ok {
 		return row
 	}
-	data, err := os.ReadFile(filepath.Join(project, ".theora", "config", accountFileName(provider, n, ".json")))
+	data, err := os.ReadFile(filepath.Join(settingsDir(project), accountFileName(provider, n, ".json")))
 	if os.IsNotExist(err) {
 		return row
 	}
@@ -39,7 +39,7 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 		return row
 	}
 	auth := &codex.Auth{Provider: provider, APIKey: fields.APIKey, Email: fields.Email, AccountID: fields.Account}
-	row["tracked"] = providerOptions(provider, auth).QuotaURL != ""
+	row["tracked"] = providerOptions(provider, auth).QuotaURL != "" || portalSessionExists(settingsDir(project), provider, key)
 	if auth.IsAPIKey() {
 		row["kind"], row["name"], row["plan"] = "api_key", auth.DisplayName(key), "API 크레딧"
 		return row
@@ -100,7 +100,7 @@ func consoleAccountStates(project string) map[string]accountState {
 func consoleAccounts(project string) []consoleRow {
 	rows := []consoleRow{}
 	states := consoleAccountStates(project)
-	dir := filepath.Join(project, ".theora", "config")
+	dir := settingsDir(project)
 	for _, provider := range accountProviders {
 		for i, key := range readAccountOrder(dir, provider, nil) {
 			rows = append(rows, consoleAccount(project, provider, key, i+1, states[key]))

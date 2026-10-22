@@ -105,9 +105,17 @@ func encodeRoleChange(data []byte, name string, next, parent Role) ([]byte, erro
 	return rawConfig(fields), nil
 }
 
+// writeConfig publishes one validated settings version. It validates exactly the
+// version it publishes: the new own bytes merged with the shared file they name,
+// read from the target path. Load can not be used here — an unrelated path, a
+// temporary file, would read the shared file as a separate source and verify
+// that file's values instead of these (§11.6).
 func writeConfig(path string, data []byte) (string, error) {
 	data, _, err := knownJSON(data, reflect.TypeOf(Config{}), "")
 	if err != nil {
+		return "", err
+	}
+	if err := checkPublish(path, data); err != nil {
 		return "", err
 	}
 	file, err := os.CreateTemp(filepath.Dir(path), "config-*.json")
@@ -119,13 +127,26 @@ func writeConfig(path string, data []byte) (string, error) {
 	if err := errors.Join(writeErr, file.Close()); err != nil {
 		return "", err
 	}
-	if _, err := Load(file.Name()); err != nil {
-		return "", err
-	}
 	if err := os.Rename(file.Name(), path); err != nil {
 		return "", err
 	}
 	return rolesRevision(data), nil
+}
+
+// checkPublish validates the version that would be readable at path after these
+// own bytes replace the file there: the same two sources and the same merge a
+// later Load performs.
+func checkPublish(path string, data []byte) error {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	shared, err := sharedBytes(abs, data)
+	if err != nil {
+		return err
+	}
+	_, err = ParseWith(path, data, shared)
+	return err
 }
 
 func savedRole(role, parent Role) any {

@@ -1,7 +1,7 @@
 // Shipped editor, picker and boot controller; no CSS engine or operational data.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {document,run,flush,move,boot,dispatch,V,apiOverrides} from './console_project_route_test.mjs';
+import {document,run,flush,move,boot,dispatch,V,apiOverrides,viewport,viewportEvent,mediaChange,mediaDefaults} from './console_project_route_test.mjs';
 const $=id=>document.getElementById(id),q=s=>document.querySelector(s);
 const row=key=>q(`[data-token="--${key}"]`),mode=(key,kind)=>row(key).querySelector(`[data-mode="${kind}"]`).click();
 const inline=key=>document.documentElement.style.getPropertyValue('--'+key);
@@ -191,5 +191,40 @@ await move('/tasks');run(`state.settings=null;state.settingsDirty=true;const the
 const reading=run("navigate('/settings/accounts')");await flush();assert.equal(run('typeof releaseThemeSettings'),'function');
 await move('/settings/theme');choose('accent','#abcdef');const editingRow=row('accent');$('theme-name').value='Still editing';$('theme-name').focus();
 run('releaseThemeSettings()');await reading;await flush();assert.equal(row('accent'),editingRow);assert.equal(inline('accent'),'#abcdef');assert.equal($('theme-name').value,'Still editing');assert.equal(document.activeElement,$('theme-name'));run('fetch=themeFetch');
+// Editing the theme continues through menu and viewport changes: both leave the map and the focus (§4.2).
+{
+ await move('/settings/theme');await flush();
+ const toggle=()=>document.querySelector('[data-settings-nav]');
+ assert.equal(toggle().getAttribute('aria-expanded'),'false');
+ assert.equal(toggle().textContent.includes('테마'),true,'the collapsed theme menu did not name its tab');
+ choose('accent','#654321');
+ $('theme-name').value='Menu and viewport';$('theme-name').selectionStart=4;$('theme-name').selectionEnd=9;$('theme-name').focus();
+ const editor=$('theme-editor');
+ toggle().click();assert.equal(toggle().getAttribute('aria-expanded'),'true');
+ assert.equal(inline('accent'),'#654321','opening the menu reset the edited value');
+ assert.equal($('theme-editor'),editor,'opening the menu rebuilt the theme editor');
+ toggle().click();assert.equal(toggle().getAttribute('aria-expanded'),'false');
+ assert.equal(inline('accent'),'#654321','closing the menu reset the edited value');
+ assert.equal($('theme-name').value,'Menu and viewport','closing the menu reset the name being edited');
+ assert.equal(document.activeElement,$('theme-name'),'closing the menu dropped the editing focus');
+ assert.equal($('theme-name').selectionStart,4,'closing the menu moved the caret');
+ assert.equal($('theme-name').selectionEnd,9);
+ // A visible-viewport change and a width change neither reset nor rebuild the map.
+ const before=inline('accent');
+ viewport.height=520;viewportEvent('resize');viewportEvent('scroll');
+ assert.equal(inline('accent'),before,'a viewport change reset the edited value');
+ assert.equal($('theme-editor'),editor,'a viewport change rebuilt the theme editor');
+ assert.equal(inline('accent'),'#654321');
+ assert.equal(document.activeElement,$('theme-name'),'a viewport change dropped the editing focus');
+ mediaChange('(width < 689px)',true);mediaChange('(width < 689px)',false);
+ assert.equal(inline('accent'),'#654321','a width change reset the edited value');
+ assert.equal(document.activeElement,$('theme-name'),'a width change dropped the editing focus');
+ mediaDefaults.clear();
+ // A mode change inside the open menu still restores the edit map, not the saved theme.
+ toggle().click();mode('accent','direct');choose('accent','#abcdef');
+ assert.equal(inline('accent'),'#abcdef');
+ toggle().click();assert.equal(inline('accent'),'#abcdef','the menu restored the saved theme over the edit');
+ console.log('PASS ConsoleTheme menu and viewport continuity: the collapsed menu names the theme tab, opening and closing it and a visible-viewport or width change keep the edited value, the name, its selection and the focus, and the menu never restores the saved theme over the edit map');
+}
 console.log('PASS ConsoleTheme: usage-grouped token rows without details, automatic value sources from the live declarations and their refresh after mode, ratio and scheme changes; badge label rows black/white/auto without a palette; direct/mix/auto, ratios including zero, invalid percentages and map/stylesheet cycle rollback; locate toggle; scheme, CSS clipboard with base declarations; CSSOM palette, HSV area drag with pointer capture and its end, hue/saturation/value rows and the hex field; custom save/overwrite, CSP-safe picker, preview/select/boot, ephemeral edits and two-step deletion');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped theme.js/console.js/views.js; isolated DOM/API and in-memory localStorage; native layout/CSS color computation NOT tested`);

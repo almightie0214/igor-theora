@@ -425,6 +425,9 @@ type fileProvider struct {
 	now       func() time.Time
 	latest    func(context.Context, string) (string, error)
 	ttl       string // Claude cache time from the configuration (§11.3)
+	// portalBase is this provider's Hive portal endpoint. Production leaves it
+	// empty and reads codex.HivePortalBase; a test owns its own value.
+	portalBase string
 	// Usage judgment (§8.5): the quota table's memory copy, credits.json,
 	// the current skip decisions per (account, model), and last query times.
 	quotas   map[string]codex.Quota
@@ -450,7 +453,7 @@ func newFileProviderAt(project string, logger *slog.Logger, now func() time.Time
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	p := &fileProvider{files: make(map[string]*providerFile), dir: filepath.Join(project, ".theora", "config"), project: project, logger: logger, now: now, ttl: "1h",
+	p := &fileProvider{files: make(map[string]*providerFile), dir: settingsDir(project), project: project, logger: logger, now: now, ttl: "1h",
 		statePath: filepath.Join(project, ".theora", "data", "accounts.state"),
 		latest:    func(ctx context.Context, name string) (string, error) { return codex.LatestCLIVersion(ctx, name) },
 		quotas:    make(map[string]codex.Quota), skipping: make(map[string]codex.QuotaWindow), queried: make(map[string]time.Time)}

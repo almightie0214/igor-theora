@@ -72,7 +72,7 @@ func newTelegram(ctx context.Context, project, wake, base string, signals *conso
 }
 
 func (b *telegramBot) path() string {
-	return filepath.Join(b.project, ".theora", "config", "telegram.json")
+	return settingsFileIn(b.project, "telegram.json")
 }
 
 func (b *telegramBot) public() consoleRow {

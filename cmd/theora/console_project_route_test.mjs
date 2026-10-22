@@ -345,7 +345,7 @@ function boot(path,initialHTML=html,hidden=false) {
  // Each boot reads the media defaults afresh, so a test can set the phone width before it runs.
  queries.clear();
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
- context=vm.createContext({AbortController,queueMicrotask,Event:class{constructor(type,init={}){this.type=type;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable)this.defaultPrevented=true;}},MutationObserver:class{observe(){}},ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),V,T,E,D:{create:()=>({draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
+ context=vm.createContext({AbortController,queueMicrotask,Event:class{constructor(type,init={}){this.type=type;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable)this.defaultPrevented=true;}},MutationObserver:class{observe(){}},ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}unobserve(node){delete node.resize;}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),V,T,E,D:{create:()=>({draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
  document.documentElement=new Element('html');
  context.Th=vm.runInContext('(function(){'+themeCode+';return {apply,customThemes,themeRules,settingsTheme,bind};})()',context);
  vm.runInContext(code,context);
@@ -586,10 +586,224 @@ partial=true;await move('/done');assert.match($('toasts').textContent,/fixture r
 partial=false;await move('/done');assert.equal($('toasts').textContent,'');
 console.log('PASS partial registry/read results are visible on both board and done list, and cleared after a successful read');
 assert.notEqual(V.taskKey(rows[0]),V.taskKey(rows[1]));assert.notEqual(V.goalKey(goals[0]),V.goalKey(goals[1]));
+// A narrow content area covers the list; leaving the detail returns the list it covered.
+{
+ await move('/tasks?view=status&project=B&q=Beta&page=2');
+ const stage=$('stage');stage.bounds={width:600,height:800,bottom:0};
+ run('sizePanels()');
+ const boardRow=()=>document.querySelector('#board tr[data-task="B/g/t"]');
+ const row=boardRow();assert.ok(row,'the narrow board lost its row');
+ row.click();await flush();
+ assert.equal($('detail').hidden,false);assert.equal($('content-wrap').inert,true,'a covering detail left the hidden list operable');
+ assert.equal(run('state.selected'),'B/g/t');
+ assert.equal(location.searchParams.get('project'),'B');assert.equal(location.searchParams.get('q'),'Beta');assert.equal(location.searchParams.get('page'),'2');
+ $('detail-back').onclick();await flush();
+ assert.equal($('detail').hidden,true);assert.equal($('content-wrap').inert,false);
+ assert.equal(run('state.selected'),'');
+ assert.equal(location.pathname,'/tasks');assert.equal(location.searchParams.get('project'),'B');assert.equal(location.searchParams.get('q'),'Beta');assert.equal(location.searchParams.get('view'),'status');assert.equal(location.searchParams.get('page'),'2');
+ assert.equal($('project-filter').value,'B');assert.equal($('search').value,'Beta');
+ assert.equal(document.activeElement,boardRow(),'the returned list did not take the opener back');
+ boardRow().click();await flush();await back(-1);await flush();
+ assert.equal($('detail').hidden,true);assert.equal(location.searchParams.get('q'),'Beta');
+ assert.equal(document.activeElement.dataset.task,'B/g/t','browser back lost the list opener');
+ // The narrow contact holds while the covered list is not redrawn.
+ boardRow().click();await flush();assert.equal($('content-wrap').inert,true);
+ run('board()');await flush();assert.equal($('content-wrap').inert,true,'a list repaint under a covering detail made it operable');
+ $('close-detail').onclick();await flush();assert.equal($('content-wrap').inert,false);assert.equal(run('state.selected'),'');
+ assert.equal(document.activeElement.dataset.task,'B/g/t');
+ delete stage.bounds;run('sizePanels()');
+ console.log('PASS narrow detail: the covered list is inert to the repaint, the back button and browser back return the same scope/search/view/page with selection cleared and focus on the opener');
+}
+// A comparison report returns to the list row that opened it, with its filters and page intact.
+{
+ const compare=(id,arms)=>({id,created_at:'2026-10-15T12:00:00Z',arms:arms.map(name=>({name,provider:'codex',model:'fixture'})),pairs:2,tasks:{total:2,done:1,running:0},summary:arms.map(name=>({arm:name,passed:1,n:2}))});
+ apiOverrides.set('/api/compare',{compares:[compare('one',['a','b']),compare('two',['a','b'])]});
+ apiOverrides.set('/api/compare/report/two',{id:'two',goal:'g',goal_seq:1,stopped:false,tasks:{total:2,done:1,running:0},arms:[{name:'a',provider:'codex',model:'fixture'},{name:'b',provider:'codex',model:'fixture'}],pairs_total:2,pairs:[],summary:[{arm:'a',n:0,passed:0,r1_pass_rate:null,rounds_mean:null,implement_uncached:null,implement_output:null,wall_mean_min:null,findings:null},{arm:'b',n:0,passed:0,r1_pass_rate:null,rounds_mean:null,implement_uncached:null,implement_output:null,wall_mean_min:null,findings:null}],created_at:'2026-10-15T12:00:00Z'});
+ await move('/compare');
+ const listed=document.querySelectorAll('tr[data-compare]');assert.equal(listed.length,2);
+ const opener=listed[1];opener.click();await flush();
+ assert.equal(location.pathname,'/compare/report/two');assert.match($('content').textContent,/arm 요약/);
+ await back(-1);await flush();
+ assert.equal(location.pathname,'/compare');assert.equal(document.querySelectorAll('tr[data-compare]').length,2);
+ assert.equal(document.activeElement.dataset.compare,'two','the returned comparison list lost its opener');
+ apiOverrides.delete('/api/compare');apiOverrides.delete('/api/compare/report/one');
+ console.log('PASS compare detail: the report returns to its list through browser back and focus lands on the row that opened it');
+}
 const visibleKeys=()=>document.querySelectorAll('#content [data-task]').map(n=>n.dataset.task);
-await checkViews();await checkGraphState();await checkPolling();await checkHiddenRounds();await checkDetail();await checkInbox();await checkLog();
+await checkViews();await checkGraphState();await checkPolling();await checkHiddenRounds();await checkDetail();await checkInbox();await checkLog();await checkSettingsMenu();
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js/graph.js/index.html; isolated API fixture, no operational DB/config/accounts or port; layout NOT tested`);
 
+async function checkSettingsMenu() {
+ // The settings menu is a disclosure over one form: its own operations never rebuild the body or write,
+ // a picked tab is the existing address navigation, and back returns to the tab that was left (§4.2).
+ const settings=(extra={})=>({revision:'r0',accounts:[],roles:{},models:{},models_shown:[],limits:{max_parallel_tasks:2},cache:{claude_ttl:'1h'},telegram:{},assistant:{name:'',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]},...extra});
+ apiOverrides.set('/api/settings',settings());
+ await move('/settings/execution');await flush();
+ const toggle=()=>document.querySelector('[data-settings-nav]'),links=()=>document.querySelector('.settings-links');
+ const marks=()=>document.querySelectorAll('[data-settings-nav]');
+ assert.equal(marks().length,1,'the settings screen must offer one menu disclosure');
+ assert.equal(toggle().getAttribute('aria-expanded'),'false');
+ assert.deepEqual(links().querySelectorAll('a').map(a=>a.getAttribute('href')),['/settings/accounts','/settings/roles','/settings/execution','/settings/mcp','/settings/chat','/settings/notify','/settings/theme']);
+ assert.equal(toggle().textContent,V.esc('실행 설정'));
+ const writesBefore=writes.length;
+ const radios=()=>document.querySelectorAll('#cache-section [data-cache]');
+ const checked=()=>radios().filter(input=>input.hasAttribute('checked')).map(input=>input.value);
+ const form=$('cache-section'),node=$('cache-section').querySelector('[data-cache][value="1h"]');
+ toggle().click();assert.equal(toggle().getAttribute('aria-expanded'),'true');
+ toggle().click();assert.equal(toggle().getAttribute('aria-expanded'),'false');
+ assert.equal($('cache-section'),form,'the menu rebuilt the settings body');
+ assert.equal($('cache-section').querySelector('[data-cache][value="1h"]'),node,'the menu replaced the control being edited');
+ assert.deepEqual(checked(),['1h'],'the saved choice left its control');
+ // A choice is the only thing here that queues a write, and the menu leaves its draft alone.
+ for(const input of radios())input.checked=input.value==='5m';
+ dispatch('change',{target:radios().find(input=>input.value==='5m')});
+ assert.equal(run('state.saveDrafts.get("cache").claude_ttl'),'5m');
+ toggle().click();toggle().click();
+ assert.equal(run('state.saveDrafts.get("cache").claude_ttl'),'5m','the menu dropped the unsaved choice');
+ assert.equal($('cache-section'),form,'opening the menu rebuilt the settings body');
+ // Only that choice writes, and only when the queue flushes.
+ assert.equal(writes.length,writesBefore,'menu operations wrote to the server');
+ const sentJson=()=>writes.slice(writesBefore).map(write=>({path:write.url.pathname,body:JSON.parse(write.options.body)}));
+ await run('leaveSettings()');await flush();
+ assert.deepEqual(sentJson(),[{path:'/settings/cache',body:{claude_ttl:'5m'}}]);
+ apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'}}));
+ await run('refresh(true)');await flush();
+ // A held settings read really starts and really applies: the request is counted, and its reply is
+ // what draws the tab. Nothing is being edited here, so the reply replaces the body (§18.9).
+ {
+  const readsBefore=requests.filter(path=>path.startsWith('/api/settings')).length;
+  let release=null;
+  apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{claude_ttl:'5m'},telegram:{token_set:true}}));}));
+  const held=run('refresh(true)');await flush();
+  assert.equal(release!==null,true,'the held settings reply was never armed');
+  assert.equal(requests.filter(path=>path.startsWith('/api/settings')).length,readsBefore+1,'the held settings GET never reached the API');
+  release();await held;await flush();
+  assert.equal(run('state.settings.telegram.token_set'),true,'the released settings reply never applied');
+ }
+ // An explicit-save form keeps the input and the focus a person is writing in: a settings reply that
+ // arrives from an SSE base must not replace it (§4.2, §18.9).
+ apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},assistant:{name:'saved name',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]}}));
+ await run('clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();state.saveDrafts.clear();state.saveMarks.clear();state.settingsSerial++;');
+ await move('/settings/chat');await run('refresh(true)');await flush();
+ {
+  const field=$('assistant-name');assert.ok(field,'the chat tab lost its name field');
+  assert.equal(field.value,'saved name');
+  field.value='unsaved name';field.focus();
+  dispatch('input',{target:field});
+  const body=$('assistant-settings'),readsBefore=requests.filter(path=>path.startsWith('/api/settings')).length;
+  let release=null;
+  apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{claude_ttl:'5m'},assistant:{name:'other name',mode:'unrestricted',folders:[],detect_threshold:0.95,rules:[]}}));}));
+  // An SSE base is one production entry that re-reads the settings tab.
+  const reading=run('readPanelsOnce({project:currentProject(),tables:[]},true)');
+  await flush();
+  assert.equal(release!==null,true,'the base read never asked for settings');
+  assert.equal(requests.filter(path=>path.startsWith('/api/settings')).length,readsBefore+1,'the base read never reached the settings API');
+  release();await reading;await flush();
+  assert.equal(run('location.pathname'),'/settings/chat','a late settings reply moved the tab');
+  assert.equal(run('state.settings.assistant.name'),'other name','the reply never landed in the settings state');
+  assert.equal($('assistant-settings'),body,'a late settings reply rebuilt the form being edited');
+  assert.equal($('assistant-name'),field,'a late settings reply replaced the input being edited');
+  assert.equal(field.value,'unsaved name','a late settings reply erased the unsaved input');
+  assert.equal(document.activeElement,field,'a late settings reply dropped the editing focus');
+  assert.equal(document.querySelector('[name="assistant-mode"]:checked').getAttribute('value'),'sandbox','a late settings reply changed the edited mode underneath');
+  // The menu still opens and closes without losing it.
+  toggle().click();toggle().click();
+  assert.equal(field.value,'unsaved name','the menu erased the unsaved input');
+  assert.equal(document.activeElement,field,'the menu dropped the editing focus');
+  // A folder row removed by a button is a change too, and it too survives the reply.
+  // The name edit above ends first, so this block starts from a form whose only pending change is the row.
+  field.value='saved name';dispatch('input',{target:field});
+  apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep','/w/drop'],detect_threshold:0.65,rules:[]}}));
+  await run('refresh(true)');await flush();
+  const rowOf=path=>[...document.querySelectorAll('#assistant-folders [data-assistant-folder]')].find(n=>n.value===path)?.closest('.assistant-folder');
+  assert.equal(rowOf('/w/drop')!==undefined,true,'the folder row was not drawn');
+  rowOf('/w/drop').querySelector('[data-action="assistant-folder-delete"]').click();
+  assert.equal(rowOf('/w/drop'),undefined,'the remove button left its row');
+  {
+   let release=null;
+   apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{claude_ttl:'5m'},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep','/w/drop'],detect_threshold:0.65,rules:[]}}));}));
+   const reading=run('readPanelsOnce({project:currentProject(),tables:[]},true)');await flush();
+   assert.equal(release!==null,true,'the base read never asked for settings');
+   release();await reading;await flush();
+   assert.equal(rowOf('/w/drop'),undefined,'a late settings reply resurrected a removed folder row');
+   assert.equal(rowOf('/w/keep')!==undefined,true);
+  }
+  // The form's own save ends that protection, so the accepted folder list is drawn again.
+  apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[]}}));
+  document.querySelector('#assistant-settings [data-action="assistant-save"]').click();await flush();
+  assert.deepEqual([...document.querySelectorAll('#assistant-folders [data-assistant-folder]')].map(n=>n.value),['/w/keep'],'the folder save did not draw the accepted list');
+  // An immediately-saved rule keeps a name pending a separate save, and its own reply lands in the rows.
+  apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[]}}));
+  await run('refresh(true)');await flush();
+  {
+   const name=$('assistant-name');name.value='pending name';name.focus();dispatch('input',{target:name});
+   $('assistant-rule-target').value='rm';
+   apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[{kind:'run',target:['rm'],outside:false,action:'allow'}]}}));
+   document.querySelector('#assistant-settings [data-action="assistant-rule-add"]').click();await flush();
+   // The rule save redraws only the rule rows, so the form and its pending name stay as they were.
+   assert.equal($('assistant-name'),name,'the rule save replaced the form holding the pending name');
+   assert.equal(name.value,'pending name','an immediate rule save erased the pending name');
+   assert.equal(document.activeElement,name,'an immediate rule save dropped the editing focus');
+   assert.match($('assistant-rules').textContent,/rm/,'the rule save did not land in its rows');
+   let release=null;
+   apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{claude_ttl:'5m'},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[{kind:'run',target:['rm'],outside:false,action:'allow'}]}}));}));
+   const reading=run('readPanelsOnce({project:currentProject(),tables:[]},true)');await flush();
+   assert.equal(release!==null,true,'the reply was never armed');
+   release();await reading;await flush();
+   assert.equal($('assistant-name').value,'pending name','a later reply erased the name pending a separate save');
+   assert.equal(document.activeElement,$('assistant-name'),'a later reply dropped the editing focus');
+  }
+  // A real key typed into the Jev field and saved is drawn as present: the key input's own value is the
+  // baseline, so emptying it after the save is not a pending edit (§18.9).
+  // The name edit above ends with the form's own save so this block starts from a drawn form.
+  field.value='saved name';dispatch('input',{target:field});
+  apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[{kind:'run',target:['rm'],outside:false,action:'allow'}]}}));
+  document.querySelector('#assistant-settings [data-action="assistant-save"]').click();await flush();
+  await move('/settings/accounts');await flush();
+  {
+   apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'}}));
+   await run('refresh(true)');await flush();
+   assert.match($('judge-key').textContent,/키 없음/);
+   const input=$('judge-key-input');input.value='typed-key';input.focus();dispatch('input',{target:input});
+   apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},judge:{key:true,enabled:true,url:'https://typesafe.invalid/'}}));
+   document.querySelector('#judge-key [data-action="judge-key"]').click();await flush();
+   assert.equal(input.value,'','the accepted key stayed in its field');
+   assert.match($('judge-key').textContent,/키 있음/,'a saved key was not drawn as present');
+   assert.equal(document.querySelector('#judge-key [data-action="judge-delete"]').hasAttribute('disabled'),false,'a saved key left its delete action disabled');
+  }
+  // Cancelling the key field puts the drawn value back, so a reply is no longer withheld.
+  {
+   apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'}}));
+   await run('refresh(true)');await flush();
+   const input=$('judge-key-input');input.value='typed-key';dispatch('input',{target:input});
+   document.querySelector('#judge-key [data-action="key-cancel"]').click();
+   assert.equal(input.value,'','the cancel left the typed key');
+   apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},judge:{key:true,enabled:true,url:'https://typesafe.invalid/'}}));
+   await run('refresh(true)');await flush();
+   assert.match($('judge-key').textContent,/키 있음/,'cancelling the key field still withheld the reply');
+  }
+ }
+ // Only the save inside the form wrote; moving between tabs through the menu and browser back writes nothing.
+ const writesAfterForms=writes.length;
+ apiOverrides.set('/api/settings',settings({cache:{claude_ttl:'5m'},assistant:{name:'accepted name',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]}}));
+ await move('/settings/chat');await run('refresh(true)');await flush();
+ // Picking another tab from the open menu is the existing navigation and closes the menu.
+ toggle().click();assert.equal(toggle().getAttribute('aria-expanded'),'true');
+ document.querySelector('.settings-links a[href="/settings/roles"]').click();await flush();
+ assert.equal(run('location.pathname'),'/settings/roles');
+ assert.equal(toggle().getAttribute('aria-expanded'),'false','the picked tab left the menu open');
+ assert.equal(toggle().textContent.includes('Role·모델'),true,'the closed menu did not name the picked tab');
+ assert.equal(document.activeElement,toggle(),'the picked tab did not restore the menu trigger');
+ // Browser back returns to the tab that was left, with the menu closed and the tab named.
+ await back(-1);await flush();
+ assert.equal(run('location.pathname'),'/settings/chat','browser back did not return to the previous tab');
+ assert.equal(toggle().getAttribute('aria-expanded'),'false');
+ assert.equal(toggle().textContent.includes('대화'),true);
+ assert.equal(links().querySelector('a.active').getAttribute('href'),'/settings/chat');
+ assert.equal(writes.length,writesAfterForms,'settings menu navigation wrote to the server');
+ apiOverrides.delete('/api/settings');
+ console.log('PASS settings menu: one disclosure naming the current tab over all seven links, open/close and Escape keep the body and its unsaved value without a write, a late settings reply stays on its tab, a picked tab and browser back move between tabs and restore the trigger');
+}
 async function checkViews() {
  const labels=rows.map((t,i)=>[t.title,t.goal_title,goals[i].title]);
  for(const [i,t] of rows.entries()){t.title='Identical Task';t.goal_title='Identical Goal';goals[i].title='Identical Goal';}
@@ -1034,7 +1248,7 @@ async function checkNavigationAndDetail() {
  apiOverrides.delete('/api/log/g/t');boot('http://fixture.invalid/tasks');await flush();
  console.log('PASS navigation guards, pre-base popstate, no snapshot/quota reads; done-row role/escaping; compose storage/answer/SSE identity; expanded log identity and clock/title');
 }
-export {boot,run,flush,move,dispatch,$,document,requests,rows,goals,projects,executionControls,baseFor,push,timers,V,apiOverrides,writes,mediaDefaults,mediaChange,viewport,viewportEvent};
+export {boot,run,flush,move,dispatch,$,document,requests,rows,goals,projects,executionControls,baseFor,push,timers,V,apiOverrides,writes,mediaDefaults,mediaChange,viewport,viewportEvent,back};
 
 // Board/detail/log checks use the complete controller, not extracted functions.
 async function checkDetail() {

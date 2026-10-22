@@ -49,14 +49,8 @@ func processChild(args []string) error {
 		fmt.Print("selector failed\n")
 		fmt.Fprint(os.Stderr, "selector stderr\n")
 		os.Exit(7)
-	case "tree", "open-tree":
-		argv := childArgs("connected", args[1])
-		cmd := exec.Command(argv[0], argv[1:]...)
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		if args[0] == "tree" {
-			return cmd.Run()
-		}
-		return cmd.Start()
+	case "tree", "open-tree", "hold-tree":
+		return treeChild(args[0], args[1])
 	case "connected":
 		conn, err := net.Dial("tcp", args[1])
 		if err != nil {
@@ -78,6 +72,24 @@ func processChild(args []string) error {
 		fmt.Fprint(os.Stderr, strings.Repeat("e", 2<<20))
 	default:
 		return fmt.Errorf("unknown child %q", args[0])
+	}
+	return nil
+}
+
+// treeChild runs one launcher step: tree waits for the grandchild, open-tree
+// starts it and exits, and hold-tree keeps running until its group ends it.
+func treeChild(mode, address string) error {
+	argv := childArgs("connected", address)
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if mode == "tree" {
+		return cmd.Run()
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	if mode == "hold-tree" {
+		<-make(chan struct{})
 	}
 	return nil
 }
@@ -206,6 +218,7 @@ func TestGateProcess(t *testing.T) {
 	for _, mode := range []string{"cancel", "deadline", "open-output"} {
 		t.Run(mode, func(t *testing.T) { checkProcessTree(t, mode) })
 	}
+	t.Run("desktop", checkDesktopStop)
 	t.Run("whole list deadline", func(t *testing.T) {
 		dir := t.TempDir()
 		report, err := Run(context.Background(), dir, [][]string{childArgs("delay", "500ms"), childArgs("delay", "2s"), childArgs("mark", "never", "bad", "0")}, Options{Timeout: 2500 * time.Millisecond})
@@ -217,6 +230,57 @@ func TestGateProcess(t *testing.T) {
 		}
 	})
 }
+
+func checkDesktopStop(t *testing.T) {
+	checkDesktopGrandchild(t, "open-tree", nil)
+	// A launcher that is still running when stop is called proves the launcher is
+	// collected: only a Wait reports its killed exit status.
+	checkDesktopGrandchild(t, "hold-tree", errLauncherKilled)
+}
+
+// errLauncherKilled stands for any exit error; the launcher's own status is a
+// platform detail, but a nil return would mean Wait never saw it.
+var errLauncherKilled = errors.New("launcher not collected")
+
+func checkDesktopGrandchild(t *testing.T, mode string, wantExit error) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// The child starts a grandchild and returns at once, the way a browser
+	// launcher hands its window to another process and exits.
+	argv := childArgs(mode, listener.Addr().String())
+	stop, err := StartDesktop(ctx, argv[0], argv[1:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if deadline, ok := t.Deadline(); ok {
+		if err := conn.SetReadDeadline(deadline); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// stop owns the group and the launcher's collection: the grandchild outlives
+	// its parent, so only the group termination can end it.
+	if err := stop(); (err != nil) != (wantExit != nil) {
+		t.Fatalf("%s: stop = %v; want exit error %v", mode, err, wantExit != nil)
+	}
+	checkDisconnected(t, conn)
+	// The handle is released after the launcher is collected, so a context that
+	// ends now must not reach a freed group.
+	cancel()
+	if err := stop(); err != nil {
+		t.Fatalf("%s: second stop = %v; want nothing", mode, err)
+	}
+}
+
 func checkProcessTree(t *testing.T, mode string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

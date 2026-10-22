@@ -58,7 +58,7 @@ func refreshProfiles(ctx context.Context, project string, urls profileURLs) {
 	profileMu.Lock()
 	defer profileMu.Unlock()
 	profiles := readProfiles(project)
-	dir := filepath.Join(project, ".theora", "config")
+	dir := settingsDir(project)
 	changed := false
 	for _, provider := range []string{"claude", "xai"} {
 		for _, key := range readAccountOrder(dir, provider, nil) {

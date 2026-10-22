@@ -270,7 +270,7 @@ func (c *consoleControl) roles(ctx context.Context, data []byte, target consoleT
 	if err := c.roleWindows(ctx, input.Role, input.Entries); err != nil {
 		return nil, 400, err
 	}
-	_, err := config.SaveRole(filepath.Join(c.home, ".theora", "config", "theora.json"), input.Role, input.Before, input.Entries)
+	_, err := config.SaveRole(settingsPath(c.home), input.Role, input.Before, input.Entries)
 	code := 200
 	if err != nil {
 		code = 400
@@ -303,7 +303,7 @@ func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, 
 	if input.MaxParallel < 1 || input.MaxParallel > 16 {
 		return nil, 400, errors.New("max_parallel_tasks must be an integer from 1 to 16")
 	}
-	if err := config.SaveLimits(filepath.Join(c.home, ".theora", "config", "theora.json"), input.MaxParallel); err != nil {
+	if err := config.SaveLimits(settingsPath(c.home), input.MaxParallel); err != nil {
 		return nil, 500, err
 	}
 	c.wakeEngine(c.home, target.Wake)
@@ -322,7 +322,7 @@ func (c *consoleControl) cacheTTL(data []byte, target consoleTarget) (consoleRow
 	if input.ClaudeTTL != "5m" && input.ClaudeTTL != "1h" {
 		return nil, 400, errors.New("claude_ttl must be 5m or 1h")
 	}
-	if err := config.SaveCache(filepath.Join(c.home, ".theora", "config", "theora.json"), input.ClaudeTTL); err != nil {
+	if err := config.SaveCache(settingsPath(c.home), input.ClaudeTTL); err != nil {
 		return nil, 500, err
 	}
 	c.wakeEngine(c.home, target.Wake)

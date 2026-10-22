@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"reflect"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -14,7 +12,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/engine"
 )
 
-// Tick calls reload serially. The hash records even rejected file versions.
+// Tick calls reload serially. The hash records even rejected file versions and
+// covers both files that supply one version, so a change in the shared file
+// alone is a change (§4).
 type settingsReader struct {
 	path      string
 	last      string
@@ -27,7 +27,7 @@ type settingsReader struct {
 }
 
 func newSettingsReader(cfg config.Config, logger *slog.Logger, client func(context.Context, string) (*codex.Client, error)) *settingsReader {
-	return &settingsReader{path: filepath.Join(cfg.Project.Path, ".theora", "config", "theora.json"), project: cfg.Project, judge: cfg.Judge, logger: logger, client: client}
+	return &settingsReader{path: projectConfigPath(cfg.Project.Path), project: cfg.Project, judge: cfg.Judge, logger: logger, client: client}
 }
 
 // withCacheTTL publishes a new Claude cache time to the provider, so the next
@@ -38,19 +38,19 @@ func (r *settingsReader) withCacheTTL(apply func(string)) *settingsReader {
 }
 
 func (r *settingsReader) reload(ctx context.Context) (*engine.Settings, error) {
-	data, err := os.ReadFile(r.path)
+	own, shared, err := config.Sources(r.path)
 	if err != nil {
 		return nil, fmt.Errorf("read settings: %w", err)
 	}
 	if r.afterRead != nil {
 		r.afterRead()
 	}
-	hash := fmt.Sprintf("%x", sha256.Sum256(data))
+	hash := fmt.Sprintf("%x/%x", sha256.Sum256(own), sha256.Sum256(shared))
 	if hash == r.last {
 		return nil, nil
 	}
 	r.last = hash
-	cfg, err := config.Parse(r.path, data)
+	cfg, err := config.ParseWith(r.path, own, shared)
 	if err != nil {
 		return nil, err
 	}

@@ -19,7 +19,7 @@ func (c *consoleControl) assistantSettings(ctx context.Context, route string, da
 	if route == "/settings/assistant/avatar" || route == "/settings/assistant/avatar/delete" {
 		return c.assistantAvatarSet(route, data)
 	}
-	path := filepath.Join(c.home, ".theora", "config", "theora.json")
+	path := settingsPath(c.home)
 	warnings := []consoleRow{}
 	var err error
 	if route == "/settings/assistant/rule" {

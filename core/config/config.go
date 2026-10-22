@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 )
@@ -39,6 +40,9 @@ type Project struct {
 	Branch          string `json:"branch"`
 	RoleContracts   string `json:"role_contracts"`
 	HarnessContract string `json:"harness_contract"`
+	// Settings is the absolute directory whose theora.json supplies every key
+	// outside project; empty means the project's own settings directory (§4).
+	Settings string `json:"settings,omitempty"`
 }
 
 type Gate struct {
@@ -139,28 +143,196 @@ func Default(projectPath, roleContracts string) Config {
 }
 
 // Load infers the project from the config location and roles from this checkout.
+// It reads the own file and, when that file names project.settings, the shared
+// file once each and merges the two (§4).
 func Load(path string) (Config, error) {
+	own, shared, err := Sources(path)
+	if err != nil {
+		return Config{}, err
+	}
+	return ParseWith(path, own, shared)
+}
+
+// Sources reads one settings version: the own file's bytes and the shared
+// file's bytes when the own file names a settings directory. The shared bytes
+// are nil only when no shared source is named, so a named but empty source is
+// not mistaken for absence. A caller that judges a change hashes these bytes
+// and hands them to ParseWith, so one version is read and verified once (§4).
+func Sources(path string) (own, shared []byte, err error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
-		return Config{}, fmt.Errorf("resolve config path: %w", err)
+		return nil, nil, fmt.Errorf("resolve config path: %w", err)
 	}
-	data, err := os.ReadFile(abs)
+	own, err = os.ReadFile(abs)
 	if err != nil {
-		return Config{}, fmt.Errorf("read config: %w", err)
+		return nil, nil, fmt.Errorf("read config: %w", err)
 	}
-	return Parse(path, data)
+	shared, err = sharedBytes(abs, own)
+	if err != nil {
+		return nil, nil, err
+	}
+	return own, shared, nil
+}
+
+// sharedBytes reads the shared settings file the own bytes name, or nil when
+// they name none, a relative one, or the own directory. The file's bytes are
+// returned as they are — even when empty — so the merge can refuse them as a
+// settings error instead of reading absence (§11.1).
+func sharedBytes(ownPath string, own []byte) ([]byte, error) {
+	dir, err := settingsTarget(own)
+	if err != nil || !filepath.IsAbs(dir) {
+		return nil, nil
+	}
+	path := filepath.Join(dir, "theora.json")
+	if filepath.Clean(path) == ownPath {
+		return nil, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read shared settings: %w", err)
+	}
+	return data, nil
+}
+
+// SettingsDir is the directory a project's settings files live in: the
+// project.settings target when the file names one, else the file's own
+// directory (§4). A missing or unreadable file keeps the own directory, so a
+// writer reports its own read error instead of guessing another place.
+func SettingsDir(projectFile string) string {
+	own := filepath.Dir(projectFile)
+	data, err := os.ReadFile(projectFile)
+	if err != nil {
+		return own
+	}
+	dir, err := settingsTarget(data)
+	if err != nil || !filepath.IsAbs(dir) {
+		return own
+	}
+	return dir
+}
+
+// settingsTarget reads only project.settings from these bytes. The key is
+// matched like the rest of the loader, case-insensitively (§11.1).
+func settingsTarget(data []byte) (string, error) {
+	var fields struct {
+		Project struct {
+			Settings string `json:"settings"`
+		} `json:"project"`
+	}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(fields.Project.Settings), nil
+}
+
+// ParseWith interprets one settings version from the two files that supply it:
+// own supplies the project block, and shared every other key. Own keys outside
+// project are dropped as unknown, because a project that shares settings reads
+// them from the shared file only. A nil shared source means the own file names
+// none, which is Parse; a named source must be exactly one JSON object and is
+// merged member by member, so an empty or null shared file is a settings error
+// rather than a fallback to the defaults (§11.1).
+func ParseWith(path string, own, shared []byte) (Config, error) {
+	if shared == nil {
+		return Parse(path, own)
+	}
+	ownData, dropped, err := knownJSON(own, reflect.TypeOf(struct{ Project Project }{}), "")
+	if err != nil {
+		return Config{}, fmt.Errorf("decode config JSON: %w", err)
+	}
+	sharedData, unknown, err := knownJSON(shared, reflect.TypeOf(Config{}), "")
+	if err != nil {
+		return Config{}, fmt.Errorf("decode shared settings: %w", err)
+	}
+	merged, err := mergeSettings(ownData, sharedData)
+	if err != nil {
+		return Config{}, fmt.Errorf("decode shared settings: %w", err)
+	}
+	return parseKnown(path, merged, append(dropped, unknown...))
+}
+
+// mergeSettings joins the shared members with the own project block; a shared
+// project block is never read (§4). The merge copies members in document order
+// and keeps every duplicate, because the loader decodes duplicates by folding
+// them field by field (§11.1 duplicate objects). Compacting them into a map
+// would drop values the loader accepts — a second limits object, or a second
+// project object that only repeats other fields. Keys are matched
+// case-insensitively like the rest of the loader, so a PROJECT block in the own
+// file is kept and every spelling of it in the shared file is left out.
+func mergeSettings(own, shared []byte) ([]byte, error) {
+	members, err := settingsMembers(shared, func(key string) bool {
+		return !strings.EqualFold(key, "project")
+	})
+	if err != nil {
+		return nil, err
+	}
+	ownMembers, err := settingsMembers(own, func(key string) bool {
+		return strings.EqualFold(key, "project")
+	})
+	if err != nil {
+		return nil, err
+	}
+	members = append(members, ownMembers...)
+	return append(append([]byte{'{'}, bytes.Join(members, []byte(","))...), '}'), nil
+}
+
+// settingsMembers copies one JSON object's top-level members in document order,
+// keeping every duplicate, and reports the members keep accepts. The source must
+// be one JSON object, so an empty or null shared file is refused here.
+func settingsMembers(data []byte, keep func(string) bool) ([][]byte, error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	if token, err := decoder.Token(); err != nil {
+		return nil, err
+	} else if token != json.Delim('{') {
+		return nil, fmt.Errorf("settings must be a JSON object")
+	}
+	members := [][]byte{}
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return nil, err
+		}
+		key, ok := token.(string)
+		if !ok {
+			return nil, fmt.Errorf("settings must be a JSON object")
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return nil, err
+		}
+		if !keep(key) {
+			continue
+		}
+		label, err := json.Marshal(key)
+		if err != nil {
+			return nil, err
+		}
+		members = append(members, append(append(label, ':'), value...))
+	}
+	if _, err := decoder.Token(); err != nil {
+		return nil, err
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return nil, fmt.Errorf("settings must contain exactly one JSON object")
+	}
+	return members, nil
 }
 
 // Parse interprets exactly these bytes; the project path always comes from
 // the location of path, and a file value for it is dropped like any unknown key.
 func Parse(path string, data []byte) (Config, error) {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return Config{}, fmt.Errorf("resolve config path: %w", err)
-	}
 	data, unknown, err := knownJSON(data, reflect.TypeOf(Config{}), "")
 	if err != nil {
 		return Config{}, fmt.Errorf("decode config JSON: %w", err)
+	}
+	return parseKnown(path, data, unknown)
+}
+
+// parseKnown decodes bytes whose unknown keys are already removed.
+func parseKnown(path string, data []byte, unknown []string) (Config, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return Config{}, fmt.Errorf("resolve config path: %w", err)
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
@@ -186,6 +358,7 @@ func Parse(path string, data []byte) (Config, error) {
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
+	sort.Strings(unknown)
 	cfg.Unknown = unknown
 	return cfg, nil
 }
@@ -262,6 +435,27 @@ func Save(path string, cfg Config) error {
 	if err != nil {
 		return fmt.Errorf("encode config: %w", err)
 	}
+	return saveBytes(path, data)
+}
+
+// SaveProject writes only the project block: a project that shares another
+// project's settings reads its other keys there, so writing defaults here would
+// only be dropped as unknown on every read (§4).
+func SaveProject(path string, project Project) error {
+	if err := (Config{Project: project}).validateProject(); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(struct {
+		Project Project `json:"project"`
+	}{project}, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode config: %w", err)
+	}
+	return saveBytes(path, data)
+}
+
+// saveBytes atomically replaces path with validated configuration bytes.
+func saveBytes(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return fmt.Errorf("create config directory: %w", err)
 	}
@@ -295,6 +489,9 @@ func (c Config) validateProject() error {
 	}
 	if c.Project.HarnessContract != "" && !filepath.IsAbs(c.Project.HarnessContract) {
 		return fmt.Errorf("project.harness_contract must be an absolute path")
+	}
+	if c.Project.Settings != "" && !filepath.IsAbs(c.Project.Settings) {
+		return fmt.Errorf("project.settings must be an absolute path")
 	}
 	if strings.TrimSpace(c.Project.Branch) == "" {
 		return fmt.Errorf("project.branch must not be empty")

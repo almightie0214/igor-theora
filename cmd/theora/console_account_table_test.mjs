@@ -1228,6 +1228,66 @@ dispatch('keydown',{target:dragAccount,key:'Escape'});await flush();assert.notEq
 console.log('PASS steady settings: heading save mark with spinner-only pending/saving and no saved label, cleared errors, centered add heading, no toggle-state/model chevrons; CSS positioning contract (layout not tested)');
 console.log('PASS settings behavior: account states/escape, chip matrix, lazy model reads, menus/ARIA, inheritance, fast/window/effort, shown refresh/focus, limits errors, keepalive and serialized autosave/conflict, role pointer drag/off, judge key/toggle/errors, serialized account order and deferred drag redraw');
 
+// The settings menu is a disclosure over the same form: opening, closing and picking a tab never
+// rebuild the body or send a request, and only a real edit saves (§18.9, §4.2).
+{
+ await move('/settings/execution');await run('refresh(true)');await flush();
+ const toggle=()=>document.querySelector('[data-settings-nav]'),links=()=>document.querySelector('.settings-links');
+ assert.equal(toggle().getAttribute('aria-expanded'),'false','the menu opened by itself');
+ assert.equal(links().querySelectorAll('a').length,7,'the menu must keep all seven tabs');
+ assert.equal(toggle().textContent,V.esc('실행 설정'),'the collapsed menu must name the current tab');
+ assert.equal(links().querySelector('a.active').getAttribute('href'),'/settings/execution');
+ assert.equal(links().querySelector('a.active').getAttribute('aria-current'),'page');
+ const form=$('limits-section'),field=$('max-parallel-tasks');
+ clearSent();
+ toggle().click();
+ assert.equal(toggle().getAttribute('aria-expanded'),'true','opening the menu did not report it');
+ assert.equal(document.querySelector('.settings-nav').classList.contains('nav-open'),true);
+ toggle().click();
+ assert.equal(toggle().getAttribute('aria-expanded'),'false');assert.equal(document.querySelector('.settings-nav').classList.contains('nav-open'),false);
+ assert.equal($('limits-section'),form,'opening the menu rebuilt the form');assert.equal($('max-parallel-tasks'),field,'opening the menu replaced the input');
+ // Escape closes the open menu and gives the trigger back, without touching the form.
+ toggle().click();
+ dispatch('keydown',{target:links().querySelector('a'),key:'Escape'});
+ assert.equal(toggle().getAttribute('aria-expanded'),'false','Escape left the menu open');
+ assert.equal(document.activeElement,toggle(),'closing the menu did not return to its trigger');
+ assert.equal($('limits-section'),form);
+ await save();assert.deepEqual(sent(),[],'menu operations sent a request');
+ // A real change still saves through the same queue, and the menu stays closed while it does.
+ field.value='5';dispatch('input',{target:field});
+ toggle().click();toggle().click();
+ assert.deepEqual(sent(),[],'opening the menu sent an unsent edit');
+ await save();
+ assert.deepEqual(sent().map(entry=>[entry.path,entry.body]),[['/settings/limits',{max_parallel_tasks:5}]]);
+ assert.equal(toggle().getAttribute('aria-expanded'),'false');
+ assert.equal($('max-parallel-tasks').value,'5','the accepted change left the field');
+ run('settingsServer.limits={max_parallel_tasks:5}');
+ // A late settings reply keeps the tab it lands on and the edit that tab is holding.
+ await move('/settings/roles');await flush();
+ const search=()=>$('models-card').querySelector('[data-models-search]');
+ search().value='late';dispatch('input',{target:search()});await flush();
+ clearSent();run('settingsReadHold=true');
+ const late=run('refresh(true)');await flush();
+ run('settingsReadHold=false;settingsReadRelease()');await late;await flush();
+ assert.equal(run('location.pathname'),'/settings/roles','a late settings reply moved the tab');
+ assert.ok(document.querySelector('[data-table="roles"]'),'a late settings reply dropped the painted tab');
+ assert.equal(search().value,'late','a late settings reply erased the edit the tab holds');
+ assert.deepEqual(sent(),[],'a settings read sent a write');
+ run('state.modelsSearch="";fillModelChoices()');
+ // Picking another tab from the open menu navigates, closes the menu and names the new tab.
+ await move('/settings/execution');await flush();
+ toggle().click();assert.equal(toggle().getAttribute('aria-expanded'),'true');
+ document.querySelector('.settings-links a[href="/settings/chat"]').click();await flush();
+ assert.equal(run('location.pathname'),'/settings/chat','the menu link did not move to its tab');
+ assert.equal(toggle().getAttribute('aria-expanded'),'false','the picked menu stayed open');
+ assert.equal(toggle().textContent.includes('대화'),true,'the collapsed menu did not name the picked tab');
+ assert.equal(document.activeElement,toggle(),'the picked tab did not give the reading position back to the menu');
+ assert.deepEqual(sent(),[],'picking a tab sent a request');
+ // Leave the later checks on the accounts tab they expect.
+ await move('/settings/accounts');await run('refresh(true)');await flush();
+ console.log('PASS settings menu: collapse names the current tab with all seven links, opening and Escape touch only the nav and return to the trigger, menu hits send nothing while a real edit saves once, a late settings reply keeps the tab and its edit, and a picked tab navigates, closes and names itself');
+}
+
 // Comparison candidates are the saved settings list, not a live provider query.
 Object.getPrototypeOf(document.createElement('dialog')).showModal=function(){this.open=true;};
 run(`const compareFetch=fetch;fetch=async(path,options={})=>{

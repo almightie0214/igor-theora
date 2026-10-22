@@ -4,16 +4,56 @@ import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
-const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),rolesPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,groupBusy:new Set(),groupResult:null,navFolded:false,editFocus:false,navHold:false};
+const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsNav:false,settingsTab:'',settingsLinkPick:false,settingsDrawnNode:null,settingsDrawn:[],settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),rolesPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,groupBusy:new Set(),groupResult:null,navFolded:false,editFocus:false,navHold:false};
 V.setProviderSource(() => state.snapshot?.providers || []);
-Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
+Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null,pageFocus:null});
 let route, routeTask, home, screen;
+// A detail remembers the list item that opened it, so leaving it returns there.
+let detailOpener=null, detailReturn=null, detailHome='', detailGoal='';
+// The project panel opened from the list is its own history entry, so back returns to the list.
+let projectEntry=false, projectOpener=null;
+// A list keeps its reading position while a detail or report is open (§18.4).
+let listPlace=null;
+// Observed run headings: the set is the owner of the observation, so it can release each one.
+const runHeads=new Set();
+const runHeadWatch=typeof ResizeObserver==='function'?new ResizeObserver(entries=>{
+ for(const entry of entries||[])measureRunHead(entry?.target);
+ pruneRunHeads();
+}):null;
+const listScreens=['tasks','done','projects','compare'];
+const projectRow=id=>[...document.querySelectorAll('#content [data-project]')].find(button=>button.dataset.project===id)||null;
+// Each scroll box keeps its own identity, so a Goal that vanished while the detail was open
+// cannot hand its reading position to a surviving box.
+function scrollBoxKey(node,index) {
+ return node.dataset?.graphScroll ? 'graph:'+node.dataset.graphScroll
+  : node.querySelector?.('[data-table]')?.dataset.tableKey ? 'table:'+node.querySelector('[data-table]').dataset.tableKey
+  : 'box:'+index;
+}
+function scrollBoxes() {return [...document.querySelectorAll('#content .table-scroll,#content [data-graph-scroll]')];}
+function captureListPlace(href=location.href) {
+ const path=new URL(href).pathname;
+ if(!listScreens.includes(screen) || path.startsWith('/task/') || path.startsWith('/compare/report/'))return;
+ const wrap=$('content-wrap');
+ listPlace={address:href,wrap:wrap?.scrollTop||0,
+  boxes:scrollBoxes().map((node,index)=>[scrollBoxKey(node,index),node.scrollLeft||0,node.scrollTop||0])};
+}
+// The list repainted by a return gets each of its own boxes and the page offset back.
+function restoreListPlace() {
+ const place=listPlace;
+ if(!place || place.address!==location.href)return;
+ listPlace=null;
+ const wrap=$('content-wrap');if(wrap)wrap.scrollTop=place.wrap;
+ const nodes=scrollBoxes(), byKey=new Map(nodes.map((node,index)=>[scrollBoxKey(node,index),node]));
+ for(const [key,left,top] of place.boxes){const node=byKey.get(key);if(node){node.scrollLeft=left;node.scrollTop=top;}}
+}
 let addressKey=location.href, detailAddress='', readID=0, retiredReads=[];
 const liveReads=new Map();
 // History and popstate share the same boundary, including row-opened details.
 function address(path,mode='push') {
  if(path!==undefined)history[mode==='push'?'pushState':'replaceState'](null,'',path);
  if(addressKey===location.href)return;
+ // The list being left keeps its reading position for the return (§18.4).
+ captureListPlace(addressKey);
  const previous=addressKey;addressKey=location.href;
  const cancelled=[...liveReads.values()].filter(read=>read.address===previous);
  retiredReads=cancelled.map(read=>{read.controller.abort();return read.promise;});
@@ -328,9 +368,18 @@ function applyRoute(firstSend=null) {
  if(screen!=='tasks' || state.boardView!=='graph'){state.graphPick=null;state.graphCache.clear();}
  if(['tasks','done'].includes(screen))home=listPath(home);
  if(screen==='settings' && previous!=='settings')state.settingsDirty=true;
+ // The narrow settings menu is a disclosure: another tab closes it, a repaint of the same tab keeps it (§18.9).
+ if(screen==='settings'){const tab=route.split('/')[2]||'accounts';if(tab!==state.settingsTab){state.settingsTab=tab;state.settingsNav=false;}}
  // The continuity table reads the store when its tab opens, not on every repaint (§18.9).
  if(route!=='/settings/execution'){state.cacheLoaded=null;state.cacheReport=null;}
- if(!routeTask || state.selected!==[state.source||currentProject(),routeTask].filter(Boolean).join('/'))clearTaskDetail(false);
+ // A panel belongs to the project list; another screen releases its entry and opener.
+ if(screen!=='projects'){projectEntry=false;projectOpener=null;}
+ const closing=state.selected?{element:detailOpener,task:state.selected,home:detailHome,goal:detailGoal}:null;
+ if(!routeTask || state.selected!==[state.source||currentProject(),routeTask].filter(Boolean).join('/')){
+  clearTaskDetail(false);
+  // Only the list this detail covered gets its opener back, not an unrelated one.
+  if(closing && !routeTask && ['tasks','done'].includes(screen) && closing.home===location.href)detailReturn=closing;
+ }
  $('title').textContent=titles[screen];document.body.dataset.screen=screen;
  $('counts').hidden=screen==='design' || ['projects','usage','settings','compare'].includes(screen);
  $('page-tools').hidden=!['tasks','done','usage'].includes(screen);
@@ -340,6 +389,7 @@ function applyRoute(firstSend=null) {
  $('project-operations').hidden=true;
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
  state.tablePending=false;tableSizing.cancel();
+ if(screen!=='compare')state.pageFocus=null;
  if(!continued && !(previous==='design' && screen==='design'))$('content').replaceChildren();$('page-detail').hidden=true;
  $('search').hidden=!['tasks','done'].includes(screen);$('project-filter').hidden=!['tasks','done'].includes(screen);
  for(const link of document.querySelectorAll('#sidebar nav a,#bottom-tabs a,#bottom-menu a'))link.classList.toggle('active',link.getAttribute('href')==='/'+screen);
@@ -360,8 +410,11 @@ async function navigate(path,firstSend=null) {
  if(!await leaveSettings() || move!==state.navigation)return;
  if(firstSend && (route!=='/design' || !Number.isSafeInteger(firstSend.chat) || firstSend.chat<=0 || path!=='/design/'+firstSend.chat || !firstSend.current()))return;
  const serial=++state.serial;
+ // Leaving an open project panel replaces its entry, so the list stays one step back.
+ const replaceEntry=projectEntry;
+ if(replaceEntry){projectEntry=false;projectOpener=null;}
  path=boardAddress(path);
- try {address(path);applyRoute(firstSend);await view(serial,true);}
+ try {address(path,replaceEntry?'replace':'push');applyRoute(firstSend);await view(serial,true);restoreListPlace();}
  catch(error){if(!error.cancelled)throw error;}
 }
 window.addEventListener('message',event=>{
@@ -371,12 +424,15 @@ window.addEventListener('message',event=>{
  if(frame)frame.style.height=Math.min(height,800)+'px';
 });
 window.addEventListener('popstate',async()=>{
+ // The panel entry is its own step, so going back from it returns to the list it covered.
+ const leavingProject=projectEntry;
+ if(leavingProject){projectEntry=false;state.projectOpen=false;}
  address();
  if(!state.snapshot){applyRoute();return;}
  const move=++state.navigation;
  if(!await leaveSettings() || move!==state.navigation)return;
  const serial=++state.serial;
- applyRoute();try{await view(serial,true);}catch(error){if(serial===state.serial)fail(error);}
+ applyRoute();try{await view(serial,true);restoreListPlace();if(leavingProject)returnProjectFocus();}catch(error){if(serial===state.serial)fail(error);}
 });
 function consolePath(path) {
  return ['/compare', '/design', '/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/execution', '/settings/mcp', '/settings/chat', '/settings/notify', '/settings/theme'].includes(path) || /^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path) || /^\/design\/[1-9]\d*$/.test(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
@@ -617,12 +673,17 @@ function clearDetailActions() {
 function clearTaskDetail(changeURL=true) {
  saveDraft();
  state.selected='';state.detailSerial++;state.logSerial++;clearDetailActions();
- $('detail').hidden=true;$('detail').classList.remove('expanded');markSelected();
+ detailOpener=null;detailHome='';detailGoal='';$('detail').hidden=true;$('detail').classList.remove('expanded');markSelected();
  if(changeURL)address(home,'replace');
  if(changeURL)routeTask='';
- syncPolling();
+ syncPolling();sizePanels();
 }
-$('close-detail').onclick=()=>{clearTaskDetail();paintPagePanel();};
+// Closing a detail returns to the list it covered: selection cleared, focus on its opener.
+function closeTaskDetail(opener=null) {
+ const back={element:opener||detailOpener,task:state.selected,goal:detailGoal};
+ clearTaskDetail();paintPagePanel();focusListTarget(back);
+}
+$('close-detail').onclick=()=>closeTaskDetail();
 function paintExpand() {
   const button=$('expand'),expanded=$('detail').classList.contains('expanded');
   button.setAttribute('aria-label',expanded?'축소':'확대');
@@ -654,6 +715,21 @@ function sizePanels() {
  }
  const panel=[$('detail'),$('page-detail')].find(panel=>!panel.hidden);
  $('content-wrap').inert=!!panel&&(width<900||panel.classList.contains('expanded'));
+ // A closed detail discards its log, and its headings leave the observation with it.
+ pruneRunHeads();
+}
+// A covered list cannot be touched; a returned one gets its own item back.
+function focusListTarget(back) {
+ const element=back?.element;
+ if(element?.isConnected && !element.closest?.('[hidden]')){element.focus({preventScroll:true});return;}
+ const matches=[...document.querySelectorAll('#content [data-task]')].filter(node=>node.dataset.task===back?.task);
+ const slot=node=>node.closest('[data-graph-goal]')?.dataset.graphGoal||'';
+ // The node that opened the detail is the one to take back, not the same Task in another Goal.
+ const target=matches.find(node=>back?.goal && slot(node)===back.goal && !node.closest('[hidden]'))
+  ||matches.find(node=>node.matches('tr[data-task]') && !node.closest('[hidden]'))
+  ||matches.find(node=>!node.closest('[hidden]'))
+  ||$('content')?.querySelector('.table-scroll');
+ target?.focus({preventScroll:true});
 }
 function setPanelWidth(panel,value) {
  const {min,max}=panelRange();
@@ -677,11 +753,8 @@ for(const panel of [$('detail'),$('page-detail')]) {
 }
 new ResizeObserver(sizePanels).observe($('stage'));
 new MutationObserver(sizePanels).observe($('stage'),{subtree:true,attributes:true,attributeFilter:['hidden','class']});
-$('detail-back').onclick=()=>{
- $('detail').hidden=true;$('detail').classList.remove('expanded');address(home,'replace');routeTask='';sizePanels();
- document.querySelector('tr.selected,.graph-node.selected')?.focus({preventScroll:true});
-};
-$('raw').onclick=()=>{const raw=$('raw');raw.setAttribute('aria-pressed',String(raw.getAttribute('aria-pressed')!=='true'));state.logSerial++;state.logBusy=false;state.after=0;$('detail-log').replaceChildren();loadLog();};
+$('detail-back').onclick=()=>closeTaskDetail();
+$('raw').onclick=()=>{const raw=$('raw');raw.setAttribute('aria-pressed',String(raw.getAttribute('aria-pressed')!=='true'));state.logSerial++;state.logBusy=false;state.after=0;$('detail-log').replaceChildren();pruneRunHeads();loadLog();};
 function detailTab(tab) {
  state.detailTab=['log','goal','task'].includes(tab)?tab:'log';
  for (const button of document.querySelectorAll('[data-detail-tab]')) {
@@ -834,6 +907,7 @@ function markSelected(){
  for(const tr of document.querySelectorAll('tr[data-task]'))tr.classList.toggle('selected',tr.dataset.task===state.selected);
  paintGraphSelection();
  for(const cell of document.querySelectorAll('#board tr.group td'))cell.colSpan=boardColumns();
+ const back=detailReturn;detailReturn=null;if(back)focusListTarget(back);
 }
 function paintScope() {
  const d=boardData();if(!d)return;
@@ -1450,17 +1524,79 @@ function applySettingsDrafts(data) {
   }
  }
 }
-function paintSettings(data) {
- const tab=route.split('/')[2]||'accounts';
+// The narrow menu is a disclosure that names the current tab; paint keeps the stored open state (§18.9).
+function paintSettingsNav() {
+ const toggle=document.querySelector('[data-settings-nav]'),nav=toggle?.closest('.settings-nav');
+ if(!toggle||!nav)return;
+ const open=!!state.settingsNav;
+ toggle.setAttribute('aria-expanded',String(open));
+ nav.classList.toggle('nav-open',open);
+ toggle.querySelector('.chevron')?.classList.toggle('folded',!open);
+ // A picked menu closes and gives the reading position back to the control that held it.
+ if(state.settingsLinkPick){state.settingsLinkPick=false;toggle.focus({preventScroll:true});}
+}
+// Opening or closing the menu only changes the nav: it never rebuilds the form or saves (§18.9).
+document.addEventListener('click',event=>{
+ const toggle=event.target.closest('[data-settings-nav]');
+ if(toggle){state.settingsNav=!state.settingsNav;paintSettingsNav();return;}
+ // Only the open disclosure can be picked from, so only then does its trigger take the focus back.
+ if(event.target.closest('.settings-nav a')){if(state.settingsNav)state.settingsLinkPick=true;state.settingsNav=false;}
+});
+document.addEventListener('keydown',event=>{
+ if(event.key!=='Escape' || !state.settingsNav)return;
+ // Only the disclosure itself gives up Escape; a palette or dialog opened from it closes first.
+ if(!event.target.closest?.('.settings-nav'))return;
+ event.preventDefault();state.settingsNav=false;paintSettingsNav();
+ document.querySelector('[data-settings-nav]')?.focus({preventScroll:true});
+});
+// An explicit-save form's unsaved edit is what the person changed since it was drawn: a folder row they
+// removed, a name they typed. A settings reply replacing that body would resurrect the old value, so the
+// reply is compared with the live form and withheld while they differ (§18.9). Auto-saved kinds keep
+// their own drafts and are not compared here; a control the reply would draw identically is not an edit.
+const settingsFormField='#assistant-name,#assistant-threshold,#assistant-folders [data-assistant-folder],#assistant-folder-new,#assistant-rule-kind,#assistant-rule-outside,#assistant-rule-action,#assistant-rule-target,#assistant-rule-tool,#mcp-name,#mcp-command,#mcp-url,#mcp-token,#telegram-token,#judge-key-input';
+// The rule server's options arrive after the form is drawn, so only the person's own fields are read.
+function settingsFormValues(root) {
+ const out=[];
+ for(const node of root.querySelectorAll(settingsFormField)){
+  // A range records the chosen step in its data, not in the input's position default (§5.9).
+  out.push(node.tagName==='INPUT' && (node.getAttribute('type')||'').toLowerCase()==='range'?String(node.dataset.current??''):String(node.value??''));
+ }
+ // The mode radios carry their choice in `checked`.
+ for(const node of root.querySelectorAll('#assistant-mode input'))out.push(node.checked?'1':'');
+ return out;
+}
+// The baseline is what the currently shown body was drawn with, so a reply whose own value differs is not
+// treated as an edit while a person's change is (§18.9). Another redraw of the tab makes that body its own
+// baseline, because a freshly drawn form holds no edit yet.
+function settingsFormDirty(tab) {
+ const live=document.querySelector('#content .settings-body');
+ if(!live || live.dataset.settingsTab!==tab)return false;
+ if(state.settingsDrawnNode!==live){rememberSettingsForm(tab);return false;}
+ return JSON.stringify(settingsFormValues(live))!==JSON.stringify(state.settingsDrawn);
+}
+function rememberSettingsForm(tab) {
+ const live=document.querySelector('#content .settings-body');
+ state.settingsDrawnNode=live?.dataset.settingsTab===tab?live:null;
+ state.settingsDrawn=state.settingsDrawnNode?settingsFormValues(live):[];
+}
+function paintSettings(data,force=false) {
+ const tab=route?.split('/')[2]||'accounts';
  if(tab==='theme'&&$('theme-editor'))return;
  // A full redraw replaces the table the panel sits over, so the panel goes with it: nothing to return to.
  closeModelPanel(false);
- $('content').innerHTML=V.settings({...data,roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
+ const layout=V.settings({...data,roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
+ // The reply still lands in state.settings; the body keeps the edit until the form's own save or a tab move.
+ if(!force && settingsFormDirty(tab)){accountQuotas();paintSettingsNav();return;}
+ $('content').innerHTML=layout;
+ rememberSettingsForm(tab);
+ paintSettingsNav();
  if(tab==='theme'){const theme=currentTheme(savedTheme),body=document.querySelector('.settings-body');body.innerHTML=Th.settingsTheme(theme);themePaint=Th.bind(body,theme,selectTheme,(message,kind='success')=>toast(message,kind));return;}
  accountQuotas();
  // A freshly drawn table still honours this page's search and 쓰는 모델만 state.
  if(tab==='roles'){filterModels();bindRoleRows();}
  bindAssistantSettings();
+ // The binder's own writes (threshold step, rule server list) belong to the drawn form, not to an edit.
+ rememberSettingsForm(tab);
  syncRoleCards();paintSaveMarks();
  // A newly drawn table only carries stored widths; fit the columns to the current area.
  tableSizing.layout();
@@ -1680,6 +1816,27 @@ function paintPagePanel() {
  $('page-detail-body').innerHTML=project?V.projectPanel(data,state.projectTab):'';
  for(const button of document.querySelectorAll('[data-project]'))button.closest('tr')?.classList.toggle('selected',button.dataset.project===(state.projectDetail||currentProject()));
  sizePanels();paintIcons();
+}
+// The panel is its own history entry: opening pushes it, so back and close return to the list.
+function openProjectPanel(button) {
+ clearTaskDetail(false);
+ state.projectDetail=button.dataset.project;state.projectOpen=true;
+ // The list keeps its reading position for the return; only the first open pushes an entry.
+ if(projectEntry)projectOpener=button;
+ else {captureListPlace();projectOpener=button;projectEntry=true;address(location.pathname+location.search,'push');}
+ paintPagePanel();
+}
+function returnProjectFocus() {
+ const opener=projectOpener;projectOpener=null;
+ const node=opener?.isConnected?opener:projectRow(state.projectDetail);
+ node?.focus({preventScroll:true});
+}
+function closeProjectPanel() {
+ const pushed=projectEntry;projectEntry=false;
+ state.projectOpen=false;$('page-detail').classList.remove('expanded');
+ // The panel's own entry becomes the list again, so back is not trapped on a closed panel.
+ if(pushed)address(location.pathname+location.search,'replace');
+ paintPagePanel();returnProjectFocus();
 }
 // Quota cells follow every /api/quotas read; the account rows only re-render on settings reads.
 function accountQuotas() {
@@ -2160,17 +2317,25 @@ function ensureWaiting(section) {
 }
 function toggleTaskDetail(target) {
  if(!$('detail').hidden && taskParts(target.dataset.task).join('/')===state.selected) {
-  state.graphPick=null;clearTaskDetail();paintPagePanel();return;
+  state.graphPick=null;closeTaskDetail(target);return;
  }
  if(target.matches('.graph-node'))selectGraphNode(target);
- openTask(target.dataset.task);
+ openTask(target.dataset.task,true,target);
 }
-async function openTask(key,changeURL=true) {
+async function openTask(key,changeURL=true,opener=null) {
  saveDraft();
- if(changeURL){state.runFocus='';address(taskAddress(key),'replace');}
+ // The first detail of a list starts a history entry; its target swaps reuse that entry.
+ if(!state.selected)detailHome=addressKey;
+ // A graph shows one Task in several display Goals; the return keeps the one that opened the detail,
+ // so a swapped target takes over as the opener while the entry's home stays.
+ if(opener || !state.selected){
+  const node=opener||document.activeElement?.closest?.('[data-task]');
+  detailOpener=node||null;detailGoal=node?.closest?.('[data-graph-goal]')?.dataset.graphGoal||'';
+ }
+ if(changeURL){state.runFocus='';address(taskAddress(key),state.selected?'replace':'push');}
  detailAddress=addressKey;
  const parts=taskParts(key);key=parts.join('/');state.source=parts[0];state.taskRef=parts.slice(1).join('/');
- const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logNew=0;state.logBusy=false;revealDetail();markSelected();$('detail-log').replaceChildren();paintLogNotice(0);$('detail-heading').replaceChildren();clearDetailActions();$('detail-overview').replaceChildren();$('detail-goal').replaceChildren();state.task=null;state.goal=null;state.goalRequest=null;
+ const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logNew=0;state.logBusy=false;revealDetail();markSelected();$('detail-log').replaceChildren();pruneRunHeads();paintLogNotice(0);$('detail-heading').replaceChildren();clearDetailActions();$('detail-overview').replaceChildren();$('detail-goal').replaceChildren();state.task=null;state.goal=null;state.goalRequest=null;
  try {
   if(state.runFocus){detailTab('log');$('raw').setAttribute('aria-pressed','false');$('raw').classList.remove('btn-accent');}
   const task=await get(taskReadPath('/api/task/',key));
@@ -2277,6 +2442,27 @@ function paintRunHeading(section) {
  if(run.model){const model=document.createElement('span');model.className='run-model';model.setAttribute('data-user','');model.textContent=' · '+run.model+(data.effort?' · '+data.effort:'');section.firstChild.append(model);}
  if(meta.extra){const extra=document.createElement('span');extra.className='run-extra muted';extra.textContent=meta.extra;section.firstChild.append(extra);}
  if(meta.round){const round=document.createElement('span');round.className='run-round muted';round.textContent=meta.round;section.firstChild.append(round);}
+ sizeRunHead(section);
+}
+// The sticky band carries the run heading's measured height, so an expanded head line sits right
+// under a heading that wrapped and never under its text (§18.6). One observer owns the height of
+// every heading, including a design work log that was measured while its box was still hidden and
+// a heading whose wrapping changes with the detail width; the observer releases a heading once it
+// leaves the document, so repeated detail, raw and design-log redraws keep nothing behind.
+function measureRunHead(head) {
+ if(!head?.isConnected)return;
+ const height=head.getBoundingClientRect().height, section=head.parentElement;
+ if(section&&Number.isFinite(height)&&height>0)section.style.setProperty('--run-head',Math.round(height)+'px');
+}
+function pruneRunHeads() {
+ for(const head of runHeads)if(!head.isConnected){runHeadWatch?.unobserve?.(head);runHeads.delete(head);}
+}
+function sizeRunHead(section) {
+ const head=section?.firstChild;
+ if(!head?.classList?.contains('run-heading'))return;
+ pruneRunHeads();
+ measureRunHead(head);
+ if(runHeadWatch && !runHeads.has(head)){runHeadWatch.observe(head);runHeads.add(head);}
 }
 function modelRow(section,pending,key,text) {
  const line=drawLogRow(section,{kind:'model_response',label:'모델',at:pending.at,text,more:true,seq:pending.seq},false,key);
@@ -2609,7 +2795,7 @@ async function sendSettings() {
    if(state.models)data.models=state.models;
    // A column gesture in flight keeps its table; the end callback reads the file again.
    if(screen==='settings' && tableSizing.active){state.settingsDirty=true;state.tablePending=true;}
-   else if(screen==='settings')paintSettings(data);
+   else if(screen==='settings')paintSettings(data,true);
    toast('설정 파일이 다른 곳에서 바뀌어 다시 불러왔다','info');
   } else if(result.status===400)settingsError(kind,result.error||result.message);
   else throw new Error(result.error||result.message||String(result.status));
@@ -2720,6 +2906,10 @@ function paintCompare() {
  if(!report && !state.compareData.compares)return;
  $('content').innerHTML=report?V.compareReport(state.compareData,state.goalPending):V.compareList(state.compareData);
  wrap.scrollTop=top;
+ if(report)return;
+ // The list reached by leaving a report returns focus to the row that opened it.
+ const back=state.pageFocus;state.pageFocus=null;
+ if(back?.compare)[...$('content').querySelectorAll('tr[data-compare]')].find(row=>row.dataset.compare===back.compare)?.focus({preventScroll:true});
 }
 async function compareDialog(opener) {
  if($('compare-dialog'))return;
@@ -2926,7 +3116,10 @@ async function assistantSettingsAction(action,button) {
   if(section!==$('assistant-settings'))return;
   if(ruleAction){$('assistant-rules').innerHTML=V.assistantRules(data.assistant.rules);T.applyOrder($('assistant-rules').closest('table'));}
   else if(avatarAction){$('assistant-profile-photo').innerHTML=V.assistantPhoto(data.assistant);button.disabled=true;}
-  else {const node=document.createElement('div');node.innerHTML=V.assistantSettings(data.assistant);section.replaceWith(node.firstChild);bindAssistantSettings();}
+  else {const node=document.createElement('div');node.innerHTML=V.assistantSettings(data.assistant);section.replaceWith(node.firstChild);bindAssistantSettings();
+   // Only replacing the whole form makes the accepted values the new baseline; a rule or photo save
+   // leaves this form's other unsaved edits under their own baseline (§18.9).
+   rememberSettingsForm(route?.split('/')[2]||'accounts');}
   $('assistant-settings-notice').innerHTML='';$('assistant-settings-notice').setAttribute('aria-label','');$('assistant-settings-notice').title='';
   $('assistant-settings-error').textContent=(result.warnings||[]).map(w=>`${w.folder} (${w.operation}): ${w.error}`).join('\n');
  }catch(error){if($('assistant-settings-error')){$('assistant-settings-notice').innerHTML='';$('assistant-settings-notice').setAttribute('aria-label','');$('assistant-settings-notice').title='';$('assistant-settings-error').textContent=error.message;}}
@@ -3115,11 +3308,11 @@ document.addEventListener('click',event=>{
  const editCell=event.target.closest('[data-model-edit]');if(editCell){openModelPanel(editCell);return;}
  if(event.target.closest('[data-models-used]')){state.modelsUsedOnly=!state.modelsUsedOnly;const button=event.target.closest('[data-models-used]');button.setAttribute('aria-pressed',String(state.modelsUsedOnly));filterModels();return;}
  const fast=event.target.closest('.fast-toggle');if(fast){toggleFast(fast);return;}
- if(event.target.closest('[data-page-back]')){state.projectOpen=false;$('page-detail').classList.remove('expanded');paintPagePanel();document.querySelector('.project-table tr.selected button')?.focus({preventScroll:true});return;}
+ if(event.target.closest('[data-page-back]')){closeProjectPanel();return;}
  if(event.target.closest('[data-page-expand]')){$('page-detail').classList.toggle('expanded');sizePanels();return;}
- if(event.target.closest('[data-page-close]')){state.projectOpen=false;$('page-detail').classList.remove('expanded');paintPagePanel();return;}
+ if(event.target.closest('[data-page-close]')){closeProjectPanel();return;}
  const goalLink=event.target.closest('[data-goal-open]');if(goalLink){state.detailTab='goal';openTask(goalLink.dataset.goalOpen);return;}
- const project=event.target.closest('[data-project]');if(project){clearTaskDetail(false);state.projectDetail=project.dataset.project;state.projectOpen=true;paintPagePanel();return;}
+ const project=event.target.closest('[data-project]');if(project){openProjectPanel(project);return;}
  const projectTab=event.target.closest('[data-project-tab]');if(projectTab){state.projectTab=projectTab.dataset.projectTab;paintPagePanel();return;}
  
  const doneGoal=event.target.closest('[data-done-goal]');if(doneGoal){toggleDoneGoal(doneGoal.dataset.doneGoal);return;}
@@ -3141,7 +3334,7 @@ document.addEventListener('click',event=>{
  const action=event.target.closest('[data-action]');if(action){if(action.dataset.action==='run-halt'){event.preventDefault();return;}if(!action.disabled)writeAction(action);return;}
  const task=event.target.closest('[data-task]');if(task){if(task.matches('tr[data-task],.graph-node'))toggleTaskDetail(task);else openTask(task.dataset.task);return;}
  if(event.target.closest('[data-graph-goal]')){state.graphPick=null;paintGraphSelection();}
- const compare=event.target.closest('tr[data-compare]');if(compare){navigate('/compare/report/'+compare.dataset.compare).catch(fail);return;}
+ const compare=event.target.closest('tr[data-compare]');if(compare){state.pageFocus={compare:compare.dataset.compare};navigate('/compare/report/'+compare.dataset.compare).catch(fail);return;}
  const quota=event.target.closest('[data-quota]');if(quota&&!event.target.closest('a')){state.quota=quota.dataset.quota;remember('quota',state.quota);quotas();return;}
  const tab=event.target.closest('[data-usage]');if(tab){state.usage=tab.dataset.usage;$('page-detail').classList.remove('expanded');refresh();}
 });
