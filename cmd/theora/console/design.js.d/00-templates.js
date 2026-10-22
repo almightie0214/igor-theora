@@ -37,17 +37,18 @@ ${modelTools()}
 }
 
 function chatBadge(c,open) {
- const tone=c.pending?'running':c.error?'blocked':'pending';
+ const name=c.pending?'spinner':c.error?'triangle':'';
  const label=c.pending?'답하는 중':c.error?'오류':'';
- // A count group is its own flex child, so a narrow list wraps it below the title instead of squeezing the title away.
- const counts=c.id===open?'':(c.unread_answers>0||c.unread_errors>0?`<span class="design-chat-badges">${c.unread_answers>0?`<span class="badge open">${V.esc('새 답 '+c.unread_answers)}</span>`:''}${c.unread_errors>0?`<span class="badge blocked">${V.esc('새 오류 '+c.unread_errors)}</span>`:''}</span>`:'');
- return (c.kind==='telegram'?'<span class="badge">Telegram</span>':'')+(label?`<span class="badge ${tone}">${V.esc(label)}</span>`:'')+counts;
+ const total=(c.unread_answers||0)+(c.unread_errors||0);
+ const status=name?`<span class="design-chat-status ${name}" role="img" aria-label="${label}" title="${label}">${V.icons[name]}</span>`:'';
+ const unread=!open&&c.kind!=='telegram'&&total>0?`<span class="unread-count" role="img" aria-label="읽지 않은 답 ${total}개">${total}</span>`:'';
+ return (c.kind==='telegram'?'<span class="badge">Telegram</span>':'')+status+unread;
 }
 function chatList(list,id,source) {
  const chats=list.chats,errors=[list.registry_error,...(list.projects||[]).filter(p=>p.error).map(p=>p.name+': '+p.error)].filter(Boolean);
  const failure=list.partial?`<p class="error-text" role="alert">일부 프로젝트 조회 불가 <span data-user>${V.esc(errors.join(' · '))}</span></p>`:'';
  // The list pane carries its own way back so the body can stay hidden and inert.
- return `<button id="design-list-back" class="small-label" hidden>뒤로</button><button id="design-new" class="small-label">새 대화</button>`+failure+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id&&(!c.project||c.project===source)?'active':''}" href="${chatPath(c.id,c.project)}"><strong data-user>${V.esc(chatTitle(c))}</strong>${c.project_name?`<small data-user>${V.esc(c.project_name)}</small>`:''}<small>${V.timeTag(c.updated_at)}</small>${chatBadge(c,!c.project||c.project===source?id:null)}</a>`).join(''):V.empty(list.partial?'불러온 대화가 없습니다.':'아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
+ return `<button id="design-list-back" class="small-label" hidden>뒤로</button><button id="design-new" class="small-label">새 대화</button>`+failure+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id&&(!c.project||c.project===source)?'active':''}" href="${chatPath(c.id,c.project)}"><strong data-user>${V.esc(chatTitle(c))}</strong>${c.project_name?`<small data-user>${V.esc(c.project_name)}</small>`:''}${chatBadge(c,c.id===id&&(!c.project||c.project===source))}</a>`).join(''):V.empty(list.partial?'불러온 대화가 없습니다.':'아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
 }
 function turnRequest(t,clock,source) {
  if(t.kind==='review'||t.kind==='revise') {

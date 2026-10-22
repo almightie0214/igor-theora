@@ -41,17 +41,19 @@
 
 | SSE 이벤트 | 데이터와 소비 방식 |
 |---|---|
-| `base` | `{sources:[{project,current,snapshot,after}]}`. 새 연결마다 출처별 현재 화면과 이벤트 cursor를 읽는다. 모든 출처에 같은 필드(project·engine·inbox·judge·providers·행·개수·execution)가 오며 값은 해당 출처의 관측이다. inbox 행은 project·project_name을 갖고 providers는 등록 표 순서의 {id,name,login,key,connected} 목록이다. |
-| `rows` | `project`와 바뀐 머리 필드·행, `removed`의 삭제 행 키. tasks·goals·graph_tasks·goal_tasks는 키별 병합하고 나머지 필드는 교체한다. 내용이 같은 값은 보내지 않는다. |
+| `base` | `{sources:[{project,current,snapshot,after}]}`. 새 연결마다 출처별 현재 화면과 이벤트 cursor를 읽는다. 모든 출처에 같은 필드(project·engine·inbox·judge·providers·행·개수·execution·design_unread)가 오며 값은 해당 출처의 관측이다. design_unread는 그 프로젝트의 대화 id 문자열을 키로 한 안 읽은 정상 답+오류 수 맵이며, 없으면 null이 아닌 {}다. inbox 행은 project·project_name을 갖고 providers는 등록 표 순서의 {id,name,login,key,connected} 목록이다. |
+| `rows` | `project`와 바뀐 머리 필드·행, `removed`의 삭제 행 키. tasks·goals·graph_tasks·goal_tasks는 키별 병합하고 design_unread를 포함한 나머지 필드는 통째로 교체한다. 내용이 같은 값은 보내지 않는다. |
 | `log` | `{project,goal,task,runs,after}`. 바뀐 run 머리와 cursor 뒤의 요약 이벤트를 보낸다. 선택한 Task나 해당 설계 대화의 로그에만 적용한다. |
 | `tables` | `{project,tables}`. 상세·완료·사용량·비교·설정 등 현재 보이는 패널의 관련 표만 다시 읽게 한다. 보드 snapshot을 재요청하는 신호가 아니다. |
 | `ui` | UI 교체 안내 신호. 엔진 상태는 해당 출처 rows로 전달하며 UI 교체 안내는 머무르는 토스트로 보인다. |
 
 서버는 출처마다 읽기와 이전 행·cursor를 공유하고 연결마다 순서 있는 송신 큐를 둔다. 읽는 중 추가 변경은 표 이름의 합집합으로 모아 한 번 더 읽는다. 느린 브라우저 쓰기가 다른 출처 읽기나 브라우저를 막지 않는다. cursor를 행 조회보다 먼저 읽어 동시 쓰기의 이벤트를 건너뛰지 않는다. 읽기가 실패하면 연결을 닫아 EventSource가 새 base로 재접속하게 한다.
 
-브라우저는 현재 출처 `/events`와 등록된 외부 출처를 모은 `/events?project=<id,...>`를 구독한다. 엔진 사건과 받은편지함은 화면·보드 필터 밖 프로젝트에서도 받으므로 읽을 수 있는 모든 출처를 구독하고 보드 필터나 상세 닫기로 외부 구독을 줄이지 않는다. 등록 목록이 바뀌면 구독 집합을 맞춘다. 숨긴 탭도 현재 출처 연결은 유지하고 rows를 snapshot에 합치되 그리기·패널 읽기·log 처리는 쉰다. 엔진 사건을 놓치지 않도록 숨긴 동안에도 외부 출처 연결은 유지한다. 복귀할 때 현재 snapshot으로 한 번 다시 그리고 시작 출처와 실제 열린 Task·설계 대화 출처의 패널을 base 읽기로 읽어 건너뛴 tables 무효화와 로그 cursor 뒤의 변경을 채운다. 수동 새로고침도 같은 출처 집합을 무효화한다. 보드용 `/api/snapshot`·`/api/project-board` 주기 GET, SSE 단절 중 60초 fallback, 실행 종료 1초 polling, 설계 로그 2초 polling은 하지 않는다. 최초 상세 읽기·원본 조회·패널 무효화에 따른 GET은 별개다.
+브라우저는 현재 출처 `/events`와 등록된 외부 출처를 모은 `/events?project=<id,...>`를 구독한다. 엔진 사건·받은편지함·대화 안 읽은 수는 화면·보드 필터 밖 프로젝트에서도 받으므로 읽을 수 있는 모든 출처를 구독하고 보드 필터나 상세 닫기로 외부 구독을 줄이지 않는다. 등록 목록이 바뀌면 구독 집합을 맞춘다. 숨긴 탭도 현재 출처 연결은 유지하고 rows를 snapshot에 합치되 그리기·패널 읽기·log 처리는 쉰다. 엔진 사건을 놓치지 않도록 숨긴 동안에도 외부 출처 연결은 유지한다. 복귀할 때 현재 snapshot으로 한 번 다시 그리고 시작 출처와 실제 열린 Task·설계 대화 출처의 패널을 base 읽기로 읽어 건너뛴 tables 무효화와 로그 cursor 뒤의 변경을 채운다. 수동 새로고침도 같은 출처 집합을 무효화한다. 보드용 `/api/snapshot`·`/api/project-board` 주기 GET, SSE 단절 중 60초 fallback, 실행 종료 1초 polling, 설계 로그 2초 polling은 하지 않는다. 최초 상세 읽기·원본 조회·패널 무효화에 따른 GET은 별개다.
 
 갱신은 주소·요청 serial로 늦은 응답을 버린다. 패널 요청도 주소와 출처별로 합치며 읽는 중 온 표 변경을 잃지 않는다. UI 프로세스는 embed된 console 나무에서 SHA-256 hex hash 두 개를 한 번 계산한다. `ui_style`은 `console/console.css.d/` 아래 파일 경로와, 그 디렉터리를 이름순으로 이어 붙여 `/static/console.css`로 보내는 내용의 hash다. `ui_page`는 그 디렉터리 밖 `console/` 파일의 경로와 내용을 경로 순서로 이은 값의 hash다. 스타일 조각만 바뀌면 `ui_style`만, 그 밖 조각만 바뀌면 `ui_page`만 바뀐다. 브라우저는 처음 본 hash를 기억하고 `ui_revision`은 메뉴 툴팁에만 쓴다. page hash가 바뀌면 숨긴 탭에서도 즉시 한 번 다시 연다. page는 같고 style만 바뀌면 `/static/console.css?v=<ui_style>` link를 기존 link 뒤에 넣고 load 뒤 옛 link를 지워 스타일 없는 틈 없이 교체한다. 같은 파일의 바이너리 변경·UI 재시작은 페이지를 다시 열지 않는다. 숨긴 채 시작한 페이지도 첫 base는 그려 두어 복귀 순간 skeleton을 피한다. `ui` 안내는 새 base를 받으면 닫는다.
+
+브라우저는 `sourceViews`의 읽을 수 있는 모든 출처 `design_unread`를 더하고, 대화 화면에 열린 `(source,chat)`의 수만 빼서 주 내비의 `대화` 숫자를 그린다. 오류 출처는 합에서 제외한다. base·rows 수신과 주소 탐색에서 다시 계산하므로 설정 등 다른 화면에서도 외부 출처의 새 답·오류·읽음이 반영되고, 대화 화면을 떠나면 그 대화의 수도 다시 합에 든다. 턴 완료·읽음 커밋으로 해당 출처 읽기가 다시 돌며, 값이 바뀐 경우에만 기존 rows 교체로 전달한다. 숫자용 GET이나 polling은 두지 않는다.
 
 구현: [출처 해석](../../../cmd/theora/console_projects.go), [서버 화면 feed](../../../cmd/theora/screen_rows.go), [SSE](../../../cmd/theora/console_events.go).
 
@@ -294,7 +296,7 @@ UI의 직접 한도 조회는 포털 로그인 확인의 첫 잔액 요청에 �
 | `/design`, `/design/<chat>` | 한 대화 화면. `/assistant`는 404다. 대화와 승인 계약은 §20·§12. |
 | `/visual`, `/static/<name>` | 격리 그림 shell과 정적 자산(18.2·18.6). |
 | `/events[?project=<id,...>]` | 18.3의 출처별 SSE. 모르는·읽을 수 없는 출처와 다른 query는 400. |
-| `/api/snapshot` | 시작 프로젝트의 `project,engine,execution,counts,providers,goals,tasks,graph_tasks,inbox,judge`. 브라우저 보드 갱신용 재조회 경로로 쓰지 않는다. |
+| `/api/snapshot` | 시작 프로젝트의 `project,engine,execution,counts,providers,goals,tasks,graph_tasks,inbox,judge,design_unread`. design_unread는 해당 프로젝트의 대화별 안 읽은 정상 답+오류 수 맵이며 없으면 {}다. 브라우저 보드 갱신용 재조회 경로로 쓰지 않는다. |
 | `/api/projects` | `projects,execution,engines,partial,registry_error`. engines는 출처 ID별 엔진 관측 또는 error다. 출처마다 id·name·path·branch·current·error·counts·busy. `name`은 목록의 이름(시작 프로젝트는 그 경로의 마지막 이름), `branch`는 그 프로젝트 설정의 `project.branch`이며 목록은 브랜치를 저장하지 않는다(§10.2). 설정을 읽지 못하면 빈 값으로 보인다(등록은 그런 프로젝트를 거부한다). `busy`는 `projectBusy`와 같은 이유다(§10.2의 사용 중 파일 신호). |
 | `/api/project/inspect?path=` | add 검증과 같은 `projectSetup` 결과. `{state,branch,actions,failures,theora}`. `state`는 `missing`·`empty`·`no_git`·`git`·`invalid`이고, 실패가 있으면 `invalid`와 그 줄이다. `actions`는 `projectPlan`이다. 설정이 있으면 `theora`다. 파일을 쓰지 않고 Fetch를 부르지 않는다. 상대 경로는 `failures`에 add와 같은 줄을 담는다. 모르는 query는 400이다. Sec-Fetch-Site 보호를 받는다. |
 | `/api/project-board` | 출처별 `goals,tasks,goal_tasks,graph_sources,counts,execution,engines`와 부분 결과 정보. 브라우저는 SSE 행으로 보드를 구성한다. |

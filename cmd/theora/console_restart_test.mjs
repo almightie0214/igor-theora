@@ -443,6 +443,6 @@ assert.equal(draftToggle().getAttribute('aria-expanded'),'true');draftToggle().o
 draftToggle().onclick();root.replaceChildren();api=init();await draw(19);assert.equal(draftToggle().getAttribute('aria-expanded'),'true');
 assert.equal(root.querySelector('.design-draft').getAttribute('hidden'),undefined);
 details.set(7,{chat:{id:7,title:'pending badge',pending:true},turns:[]});details.set(8,{chat:{id:8,title:'error badge',error:'failure'},turns:[]});await draw(19);
-assert.match(root.querySelectorAll('.design-chat').find(n=>n.getAttribute('href')==='/design/7').querySelector('.badge').textContent,/답하는 중/);
-assert.match(root.querySelectorAll('.design-chat').find(n=>n.getAttribute('href')==='/design/8').querySelector('.badge').textContent,/오류/);
+assert.match(root.querySelectorAll('.design-chat').find(n=>n.getAttribute('href')==='/design/7').querySelector('.design-chat-status').getAttribute('aria-label'),/답하는 중/);
+assert.match(root.querySelectorAll('.design-chat').find(n=>n.getAttribute('href')==='/design/8').querySelector('.design-chat-status').getAttribute('aria-label'),/오류/);
 console.log('PASS paste/2000px/toBlob, transformed preview equals POST, bitmap close including failure, preview role/name/dimensions, UTF-8/5MiB/10MiB rejection, draft preference restore and list badges');

@@ -45,6 +45,23 @@ async function readPanelsOnce(message,base) {
  const results=await Promise.allSettled(work),failed=results.find(result=>result.status==='rejected');
  if(failed)throw failed.reason;
 }
+function paintDesignUnread() {
+ let total=0;
+ const open=screen==='design'?Number(route.split('/')[2]||0):0;
+ const source=state.source||currentProject();
+ for(const p of state.projects) {
+  if(p.error)continue;
+  for(const [id,n] of Object.entries(sourceViews.get(p.id)?.design_unread||{})) {
+   if(p.id!==source || Number(id)!==open)total+=n;
+  }
+ }
+ for(const badge of document.querySelectorAll('[data-design-unread]')) {
+  badge.textContent=String(total);badge.hidden=total===0;
+  const link=badge.closest('a');
+  if(total>0)link.setAttribute('aria-label',`대화 · 읽지 않은 답 ${total}개`);
+  else link.removeAttribute('aria-label');
+ }
+}
 function paintPush() {
  if(!state.snapshot)return;
  const {ui_page:page,ui_style:style}=state.snapshot.engine;
@@ -56,7 +73,7 @@ function paintPush() {
  }
  state.uiPage=page;state.uiStyle=style;
  if(document.hidden && state.baseDrawn)return;
- header(state.snapshot);quotas();
+ header(state.snapshot);quotas();paintDesignUnread();
  if(['tasks','projects'].includes(screen)) {
   rebuildBoard();
   if(screen==='tasks')board();else {paintProjects();paintPagePanel();}

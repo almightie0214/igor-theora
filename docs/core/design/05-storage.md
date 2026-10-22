@@ -199,7 +199,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 
 `store.Open`의 저장 변경은 이전 판독기가 무시할 수 있는 표·열·인덱스 추가만 한다. 새 status 값·열 의미 변경·삭제처럼 이전 바이너리가 자료의 의미를 잘못 다룰 변경은 실행 계약 번호를 함께 올린다. 새 자식이 DB를 연 뒤 시작에 실패하더라도 계약 지원 검사를 통과한 직전 바이너리와 감독 부모의 쓰기가 같은 DB에서 계속 동작해야 하기 때문이다 (§15.2).
 
-`OpenReadOnly(path)`는 존재하는 일반 DB 파일만 `mode=ro`로 열며 연결마다 `query_only=ON; foreign_keys=ON; busy_timeout=5000`을 적용한다. 연결은 하나이고 DB 생성·schema 적용·보충·데이터 변경·커밋 훅은 없다. WAL 조회용 `-wal`·`-shm` 보조 파일은 허용한다. 다른 연결의 새 commit을 읽어야 하므로 `immutable=1`은 쓰지 않는다. Goal·Task·의존·run·event 조회에 필요한 열이 없으면 `ErrReadSchemaUnsupported`와 함께 닫고, 추가 열은 허용한다. 등록 프로젝트 출처·조회 불가의 화면 처리와 운영용 Store 경계는 §18 참고.
+`OpenReadOnly(path)`는 존재하는 일반 DB 파일만 `mode=ro`로 열며 연결마다 `query_only=ON; foreign_keys=ON; busy_timeout=5000`을 적용한다. 연결은 하나이고 DB 생성·schema 적용·보충·데이터 변경·커밋 훅은 없다. WAL 조회용 `-wal`·`-shm` 보조 파일은 허용한다. 다른 연결의 새 commit을 읽어야 하므로 `immutable=1`은 쓰지 않는다. Goal·Task·의존·run·event 조회에 필요한 열과 대화별 안 읽은 수 집계의 `design_chats.kind`·`design_turns.chat_id`·`design_turns.unread`를 검사한다. 필요한 열이 없으면 `ErrReadSchemaUnsupported`와 함께 닫아 등록 프로젝트의 오류 출처로 제외하고, 추가 열은 허용한다. 읽기 연결에서는 열을 보충하지 않으며, 쓰기 `Open`으로 필요한 열을 보충한 DB는 다시 읽을 수 있다. 등록 프로젝트 출처·조회 불가의 화면 처리와 운영용 Store 경계는 §18 참고.
 
 설계 전달 상태 조회 `DesignDeliveries`도 저장된 전달 상태·출처를 순서대로 읽기만 하며, 쓰기 연결에서 호출해도 출처를 보충하거나 행을 바꾸지 않는다. 출처 보충은 쓰기 `Open`의 초기화와 pending·후속 턴 writer의 검증 transaction이 맡으므로 상세 조회가 쓰기 권한을 요구하지 않는다. 빈 대화와 없는 대화는 빈 결과이며, 취소된 context와 읽기 SQL 오류는 호출자에게 반환한다.
 

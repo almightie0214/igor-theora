@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ func TestConsoleDesignUnread(t *testing.T) {
 	t.Run("ListAndDetailCounts", caseConsoleDesignUnreadCounts)
 	t.Run("ReadRequest", caseConsoleDesignUnreadRead)
 	t.Run("ReadBoundaries", caseConsoleDesignUnreadBoundaries)
+	t.Run("SourceSnapshots", caseConsoleDesignUnreadSources)
 	t.Run("ReadDOM", func(t *testing.T) {
 		runConsoleBrowser(t, consoleModuleDir(t, "console_unread_test.mjs", "console_dom_fixture.mjs"), "console_unread_test.mjs")
 	})
@@ -77,6 +79,61 @@ func caseConsoleDesignUnreadCounts(t *testing.T) {
 	}
 	if answers, errors := consoleUnreadList(t, h, chat); answers != 1 || errors != 1 {
 		t.Fatalf("detail read changed the counts to %d/%d", answers, errors)
+	}
+}
+
+func caseConsoleDesignUnreadSources(t *testing.T) {
+	home := projectHome(t)
+	a, sa := executionTestProject(t)
+	b, sb := executionTestProject(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Name: "Beta"}})
+	chatA, _ := unreadChat(t, sa)
+	chatB, turnsB := unreadChat(t, sb)
+	unreadTelegram(t, sa)
+	unreadTelegram(t, sb)
+	wantA := map[string]any{fmt.Sprint(chatA): float64(2)}
+	wantB := map[string]any{fmt.Sprint(chatB): float64(2)}
+	sources := consoleProjectSources(a).Sources
+	if len(sources) != 2 || sources[0].Error != "" || sources[1].Error != "" {
+		t.Fatal(sources)
+	}
+	signals := screenSignals(a)
+	query := "?project=" + sources[0].ID + "," + sources[1].ID
+	events := openScreen(t, signals, a, query)
+	checkUnreadBase(t, nextScreen(t, events), sources, []map[string]any{wantA, wantB})
+	h := designFresh(a, sa)
+	if got := designRead(t, h, "/api/snapshot")["design_unread"]; !reflect.DeepEqual(got, wantA) {
+		t.Fatalf("startup snapshot unread = %#v, want %#v", got, wantA)
+	}
+	body := fmt.Sprintf(`{"chat":%d,"turns":[%d,%d]}`, chatB, turnsB[0], turnsB[1])
+	out := projectRequest(h, "POST", "/design/read?project="+sources[1].ID, "application/json", body)
+	designStatus(t, out, 200, `"read":2`)
+	signals.change(b, []string{"design_turns"})
+	rows := screenFind(t, screenBatch(t, events), "rows").data
+	if rows["project"] != sources[1].ID || !reflect.DeepEqual(rows["design_unread"], map[string]any{}) {
+		t.Fatalf("read push = %#v, want only B with empty unread object", rows)
+	}
+	again := openScreen(t, signals, a, query)
+	checkUnreadBase(t, nextScreen(t, again), sources, []map[string]any{wantA, {}})
+	if got := designRead(t, h, "/api/snapshot")["design_unread"]; !reflect.DeepEqual(got, wantA) {
+		t.Fatalf("B read changed startup snapshot unread to %#v", got)
+	}
+}
+
+func checkUnreadBase(t *testing.T, base screenWire, sources []consoleProjectSource, want []map[string]any) {
+	if base.event != "base" {
+		t.Fatal(base)
+	}
+	rows := base.data["sources"].([]any)
+	if len(rows) != len(sources) {
+		t.Fatal(base)
+	}
+	for i, raw := range rows {
+		row := raw.(map[string]any)
+		got := row["snapshot"].(map[string]any)["design_unread"]
+		if row["project"] != sources[i].ID || !reflect.DeepEqual(got, want[i]) {
+			t.Fatalf("source %s base unread = %#v, want %#v", row["project"], got, want[i])
+		}
 	}
 }
 

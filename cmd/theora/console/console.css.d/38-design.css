@@ -14,7 +14,10 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-chat{display:flex;flex-wrap:wrap;align-items:center;align-content:center;gap:0 8px;min-height:36px;padding:0 12px;white-space:nowrap}
 .design-chat strong{min-width:0;flex:1 1 40%;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:500}
 .design-chat .badge{flex:none}
-.design-chat-badges{display:flex;flex:none;align-items:center;gap:8px}
+.design-chat-status{display:inline-flex;flex:none;width:16px;height:16px}
+.design-chat-status.spinner{color:var(--running-icon)}
+.design-chat-status.spinner svg{animation:log-spin 1s linear infinite}
+.design-chat-status.triangle{color:var(--blocked-icon)}
 .design-chat small{flex:none;color:var(--muted);font-size:11px}
 .design-chat.active{color:var(--accent-text);background:var(--bg-sub)}
 .design-conversation,.design-draft{display:flex;flex-direction:column}

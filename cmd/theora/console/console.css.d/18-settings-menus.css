@@ -82,7 +82,7 @@ select:open option::checkmark{position:absolute;left:8px;top:0;bottom:0;margin:a
 .pager{display:flex;gap:12px;justify-content:center;margin:16px}
 body.collapsed #sidebar{width:48px;padding:12px 9px;overflow:visible}
 body.collapsed #workspace{margin-left:48px}
-body.collapsed .brand-text,body.collapsed .nav-label,body.collapsed #sidebar nav a>span:not(.icon):not(.assistant-photo),body.collapsed #project-list,body.collapsed .quota-text{display:none}
+body.collapsed .brand-text,body.collapsed .nav-label,body.collapsed #sidebar nav a>span:not(.icon):not(.assistant-photo):not(.nav-icon),body.collapsed #project-list,body.collapsed .quota-text{display:none}
 body.collapsed .side-head{flex-direction:column}
 body.collapsed #sidebar nav a{justify-content:center;padding:0;width:28px;min-height:28px}
 body.collapsed #collapse svg{transform:scaleX(-1)}
