@@ -68,7 +68,6 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 	spec.Worktree = e.deps.ProjectPath
 	spec.Packet, spec.PriorFindings, spec.OutputDir = packet, len(prior), ""
 	spec.ChatBoundary = e.designBoundary(turn.ID)
-	spec.PriorFix = true
 	result, err := agent.Run(ctx, spec)
 	a.result = &designReviewResult{Revision: chat.Revision, Goal: chat.DraftID, Review: result.Review, card: chat.Draft, action: proposal.Action}
 	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
@@ -478,7 +477,7 @@ func designReviewTable(rounds []designReviewResult) string {
 	for i, round := range rounds {
 		for n, finding := range round.Review.Findings {
 			if out.Len() == 0 {
-				out.WriteString("| 지적 | 심각도 | 내용 | 대응 | 원인 |\n| --- | --- | --- | --- | --- |\n")
+				out.WriteString("| 지적 | 심각도 | 내용 | 대응 | 결과 |\n| --- | --- | --- | --- | --- |\n")
 			}
 			reason, fix := "다음 리뷰가 판정하지 않음", ""
 			if round.Review.Verdict == "pass" {
@@ -508,11 +507,7 @@ func designFindingResponse(next designReviewResult, index int) (string, string) 
 			}
 			return prior.Reason, "미해결"
 		}
-		fix := map[string]string{"cause": "원인 해결", "symptom": "좁게 해소"}[prior.Fix]
-		if fix == "" {
-			fix = "해결 (원인 판정 없음)"
-		}
-		return prior.Reason, fix
+		return prior.Reason, "해결"
 	}
 	return "다음 리뷰가 판정하지 않음", ""
 }
