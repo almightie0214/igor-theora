@@ -36,9 +36,7 @@ type projectStub struct {
 	failPush  bool
 }
 
-// Clone writes the repository Git would have created, using the branch the
-// remote's default names. Neither the address nor Git's stderr is stored; the
-// address is recorded only so a test can prove Git was called with it.
+// Neither the address nor Git's stderr is stored; the address is recorded only so a test can prove the call.
 func (f *projectStub) Clone(_ context.Context, address, target string) error {
 	f.cloned = append(f.cloned, address)
 	if f.cloneErr != nil {
@@ -58,8 +56,7 @@ func (f *projectStub) Remote(_ context.Context, _ string) (string, bool, error) 
 	return f.remote, f.remote != "", nil
 }
 
-// TrackingHead reports the remote branch's head. An empty remote has no such
-// ref, so its head is empty; a fetched remote reports what the test set.
+// An empty remote has no tracking ref, so its head is empty.
 func (f *projectStub) TrackingHead(_ context.Context, remote, branch string) (string, error) {
 	f.calls = append(f.calls, projectCall{args: []string{"tracking", remote, branch}})
 	if f.empty {
@@ -86,8 +83,6 @@ func (f *projectStub) PushCommit(_ context.Context, remote, commit, branch strin
 	return nil
 }
 
-// pushed reports the remote, commit and branch of the publication, or empty
-// values when the add published nothing.
 func (f *projectStub) pushed() (string, string, string) {
 	if len(f.push.args) != 2 {
 		return "", "", ""
@@ -95,12 +90,10 @@ func (f *projectStub) pushed() (string, string, string) {
 	return "origin", f.push.args[0], f.push.args[1]
 }
 
-// stubGitFailure is the shape gitops reports a failed command in: the reason
-// name without the raw stderr. Tests assert on the reason, never on Git's text.
+// Tests assert the reason name, never Git's text.
 var stubGitFailure = fmt.Errorf("git status: %w (cause: permission_denied)", errors.New("exit status 1"))
 
-// projectExitError is a Git command that failed with one exit status, so the
-// stub can model an unborn branch without running git.
+// Models an unborn branch without running git.
 type projectExitError struct{ code int }
 
 func (e projectExitError) Error() string { return "git exited" }
@@ -129,51 +122,42 @@ func (f *projectStub) LocalIndex(_ context.Context, index string, args ...string
 	return "", nil
 }
 
-// addFor runs one add against the stub Git and returns its exit code, error
-// and printed output.
 func addFor(t *testing.T, dir string, stub *projectStub) (int, error, string) {
 	return addWith(t, arguments{project: dir}, dir, stub)
 }
 
-// addWith runs one add with the given arguments against the stub Git. The stub
-// is also the clone boundary, so an address never reaches a real remote.
+// The stub is the clone boundary, so a test address never reaches a real remote.
 func addWith(t *testing.T, a arguments, dir string, stub *projectStub) (int, error, string) {
 	var out bytes.Buffer
 	code, err := projectAddWithGit(contractContext(t), a, dir, &out, projectStubInspect(t, dir, stub), stubBoundary(stub))
 	return code, err, out.String()
 }
 
-// stubBoundary makes the stub Git the clone boundary too, so a test address
-// never reaches a real remote.
+// The stub is the clone boundary, so a test address never reaches a real remote.
 func stubBoundary(stub *projectStub) projectCloneBoundary {
 	return func(string) (projectRepository, error) { return stub, nil }
 }
 
-// stalledClone is the clone boundary of a procedure that names no address: a
-// call would mean the add cloned without being asked to.
+// A call would mean the add cloned without being asked.
 func stalledClone() projectCloneBoundary {
 	return func(string) (projectRepository, error) {
 		return nil, errors.New("clone ran without an address")
 	}
 }
 
-// passedAdd fails unless the add succeeded.
 func passedAdd(t *testing.T, code int, err error, out string) {
 	if code != 0 || err != nil {
 		t.Fatal(code, err, out)
 	}
 }
 
-// refusedAdd fails unless the add refused with the wanted exit code.
 func refusedAdd(t *testing.T, want, code int, err error, out string) {
 	if code != want || err == nil {
 		t.Fatal(code, err, out)
 	}
 }
 
-// projectStubInspect serves validation of one directory from a git stub. A
-// second call after `git init` gets the repository the stub just claimed, and a
-// directory created under a link may be named by either spelling.
+// A second call after git init sees the repository the stub just claimed, and a linked directory may use either spelling.
 func projectStubInspect(t *testing.T, dir string, stub *projectStub) projectInspect {
 	return func(_ context.Context, path string) (projectRepository, string, []error) {
 		if !sameProjectSpelling(dir, path) {
@@ -187,8 +171,6 @@ func projectStubInspect(t *testing.T, dir string, stub *projectStub) projectInsp
 	}
 }
 
-// existingRepo writes the settings, the git directory and both target files of
-// a project that already has everything an add would create.
 func existingRepo(t *testing.T, dir string) {
 	configProject(t, dir)
 	writeTestFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
@@ -196,16 +178,12 @@ func existingRepo(t *testing.T, dir string) {
 	writeTestFile(t, filepath.Join(dir, "theora.gate.json"), "{\"commands\":[]}\n")
 }
 
-// syncedRepo is a repository on main with a gate file but neither settings nor
-// .gitignore, so an add there has one file to write and must compare the local
-// head with its remote before writing anything.
+// One file to write, so the add must compare the local head with its remote before writing.
 func syncedRepo(t *testing.T, dir string) {
 	writeTestFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
 	writeTestFile(t, filepath.Join(dir, "theora.gate.json"), "{\"commands\":[]}\n")
 }
 
-// caseProjectClone clones into a target with no repository and continues the
-// ordinary add steps for the project Git created.
 func caseProjectClone(t *testing.T) {
 	projectHome(t)
 	dir := filepath.Join(t.TempDir(), "fresh")
@@ -219,7 +197,6 @@ func caseProjectClone(t *testing.T) {
 	if branch, err := readProjectBranch(dir); err != nil || branch != "main" {
 		t.Fatal("clone did not store the default branch", branch, err)
 	}
-	// Git was called once, with the address the user gave.
 	if !slices.Equal(stub.cloned, []string{"https://host/r.git"}) {
 		t.Fatal("clone did not receive the address", stub.cloned)
 	}
@@ -227,15 +204,12 @@ func caseProjectClone(t *testing.T) {
 	if readErr != nil || len(registry.Projects) != 1 || registry.Projects[0].Path != dir {
 		t.Fatal("clone did not reach the list", registry, readErr)
 	}
-	// A repository Git just cloned already holds what its remote has, so the add
-	// never fetches it again.
+	// A just-cloned repository already holds what its remote has, so the add must not fetch again.
 	if slices.ContainsFunc(stub.calls, func(c projectCall) bool { return c.args[0] == "fetch" }) {
 		t.Fatal("a fresh clone was fetched", stub.calls)
 	}
 }
 
-// caseProjectCloneDefaultBranch refuses a cloned default branch that is not main
-// or master, keeping the fetched directory and leaving the list unchanged.
 func caseProjectCloneDefaultBranch(t *testing.T) {
 	projectHome(t)
 	dir := filepath.Join(t.TempDir(), "fresh")
@@ -252,9 +226,6 @@ func caseProjectCloneDefaultBranch(t *testing.T) {
 	}
 }
 
-// caseProjectCloneRefusals refuses, before Git runs, an address outside the
-// accepted forms and a target a clone cannot fill, leaving both untouched and
-// never repeating the address or Git's own diagnostic.
 func caseProjectCloneRefusals(t *testing.T) {
 	projectHome(t)
 	for _, address := range []string{"-upload-pack=x", "+refs/x", "file:///srv/r.git"} {
@@ -287,8 +258,7 @@ func caseProjectCloneRefusals(t *testing.T) {
 	if len(stub.cloned) != 0 {
 		t.Fatal("occupied directory reached the clone boundary", stub.cloned)
 	}
-	// A directory that already holds a repository is refused the same way, and
-	// its repository is left exactly as it was.
+	// An existing repository is refused before Git runs and left as it was.
 	repoDir := t.TempDir()
 	existingRepo(t, repoDir)
 	repoStub := &projectStub{}
@@ -305,8 +275,6 @@ func caseProjectCloneRefusals(t *testing.T) {
 	}
 }
 
-// caseProjectCloneFailure keeps the fetched directory and names it when a step
-// after a successful clone fails, so the user never loses what Git downloaded.
 func caseProjectCloneFailure(t *testing.T) {
 	projectHome(t)
 	dir := filepath.Join(t.TempDir(), "fresh")
@@ -331,8 +299,7 @@ func caseProjectCloneFailure(t *testing.T) {
 	if registry, _ := projectRegistryRead(); len(registry.Projects) != 0 {
 		t.Fatal("failed clone reached the list", registry)
 	}
-	// The kept directory is named, and neither the address nor Git's own stderr
-	// is repeated.
+	// The kept directory is named; the address and Git's stderr are not repeated.
 	if !strings.Contains(out.String(), dir) {
 		t.Fatal("failed clone did not name the kept directory", out.String())
 	}
@@ -341,8 +308,6 @@ func caseProjectCloneFailure(t *testing.T) {
 	}
 }
 
-// caseProjectCloneEmptyDirectory clones into a directory that already exists and
-// is empty, which Git can fill.
 func caseProjectCloneEmptyDirectory(t *testing.T) {
 	projectHome(t)
 	dir := t.TempDir()
@@ -360,8 +325,6 @@ func caseProjectCloneEmptyDirectory(t *testing.T) {
 	}
 }
 
-// caseProjectCloneRefused keeps nothing behind when the clone itself fails: no
-// directory, no settings and no list entry.
 func caseProjectCloneRefused(t *testing.T) {
 	projectHome(t)
 	dir := filepath.Join(t.TempDir(), "fresh")
@@ -370,7 +333,6 @@ func caseProjectCloneRefused(t *testing.T) {
 	if code != 1 || err == nil {
 		t.Fatal("a failed clone was accepted", code, err, out)
 	}
-	// The cause name reaches the user; the address and Git's raw stderr do not.
 	if !strings.Contains(err.Error(), "repository_not_found") || strings.Contains(err.Error(), "fatal:") ||
 		strings.Contains(err.Error(), "https://host/r.git") {
 		t.Fatal("clone failure did not name its cause", err)
@@ -380,8 +342,6 @@ func caseProjectCloneRefused(t *testing.T) {
 	}
 }
 
-// caseProjectPathClone runs the same clone procedure from project path, so a
-// registered name can move onto a freshly fetched repository.
 func caseProjectPathClone(t *testing.T) {
 	home := projectHome(t)
 	old := t.TempDir()
@@ -407,14 +367,11 @@ func caseProjectPathClone(t *testing.T) {
 	}
 }
 
-// caseProjectPathCloneListFailure names the fetched directory when the list
-// write of project path fails after the clone, and leaves the list unchanged.
 func caseProjectPathCloneListFailure(t *testing.T) {
 	home := projectHome(t)
 	old := t.TempDir()
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "moved", Path: old}})
-	// A held list lock file makes the final update fail after the install
-	// succeeded, the window where the list write follows a finished clone.
+	// A held list lock fails the final update after install, the window where the list write follows a finished clone.
 	writeTestFile(t, filepath.Join(home, ".theora", "projects.json.lock"), "")
 	dir := filepath.Join(t.TempDir(), "fresh")
 	stub := &projectStub{}
@@ -443,8 +400,6 @@ func caseProjectPathCloneListFailure(t *testing.T) {
 	}
 }
 
-// caseProjectRemoteSync compares the local head with the fetched remote head, so
-// an add never commits onto a branch the user moved.
 func caseProjectRemoteSync(t *testing.T) {
 	projectHome(t)
 	dir := t.TempDir()
@@ -459,8 +414,7 @@ func caseProjectRemoteSync(t *testing.T) {
 	if !slices.ContainsFunc(stub.calls, func(c projectCall) bool { return c.args[0] == "fetch" }) {
 		t.Fatal("existing remote was not fetched before the comparison", stub.calls)
 	}
-	// The fetch happens before the tracking head is read, so the comparison sees
-	// what the remote has now rather than what the last clone left.
+	// Fetch before the tracking head, so the comparison sees the remote now rather than the last clone.
 	fetch := slices.IndexFunc(stub.calls, func(c projectCall) bool { return c.args[0] == "fetch" })
 	tracking := slices.IndexFunc(stub.calls, func(c projectCall) bool { return c.args[0] == "tracking" })
 	if tracking < 0 || tracking < fetch {
@@ -469,8 +423,7 @@ func caseProjectRemoteSync(t *testing.T) {
 	if slices.ContainsFunc(stub.calls, func(c projectCall) bool { return c.args[0] == "push" }) {
 		t.Fatal("diverged heads were published", stub.calls)
 	}
-	// Nothing is written when the heads differ: no target file, no commit, no
-	// settings and no list entry.
+	// Differing heads write no target file, commit, settings, or list entry.
 	if _, statErr := os.Stat(filepath.Join(dir, ".gitignore")); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatal("a refused comparison wrote a target file", statErr)
 	}
@@ -482,8 +435,6 @@ func caseProjectRemoteSync(t *testing.T) {
 	}
 }
 
-// caseProjectRemotePublish publishes the add's commit with a non-force push
-// before moving the local branch, so a refused push leaves nothing behind.
 func caseProjectRemotePublish(t *testing.T) {
 	projectHome(t)
 	dir := t.TempDir()
@@ -498,16 +449,13 @@ func caseProjectRemotePublish(t *testing.T) {
 	if remote, commit, branch := stub.pushed(); remote != "origin" || branch != "main" || commit == "" {
 		t.Fatal("the push did not name the branch and commit", remote, commit, branch)
 	}
-	// The published commit is built on the head the comparison accepted.
 	if !slices.ContainsFunc(stub.calls, func(c projectCall) bool {
 		return c.args[0] == "-c" && slices.Contains(c.args, "commit-tree") &&
 			slices.Contains(c.args, "-p") && slices.Contains(c.args, strings.Repeat("a", 40))
 	}) {
 		t.Fatal("the commit's parent was not the compared head", stub.calls)
 	}
-	// A refused push writes no settings, moves no local ref and leaves no list
-	// entry. This repository starts without settings, so a pre-push settings
-	// write would show up as a new file.
+	// This repository starts without settings, so a pre-push settings write would show up as a new file.
 	projectHome(t)
 	refused := t.TempDir()
 	syncedRepo(t, refused)
@@ -525,9 +473,7 @@ func caseProjectRemotePublish(t *testing.T) {
 	}
 }
 
-// caseProjectRemoteEmpty publishes the first commit of a cloned empty remote: no
-// tracking ref exists, so the empty state equals the unborn local branch and the
-// push creates the remote branch without configuring an upstream.
+// No tracking ref, so the empty remote equals the unborn local branch and the push creates it without an upstream.
 func caseProjectRemoteEmpty(t *testing.T) {
 	projectHome(t)
 	dir := filepath.Join(t.TempDir(), "fresh")
@@ -545,8 +491,6 @@ func caseProjectRemoteEmpty(t *testing.T) {
 	}
 }
 
-// caseProjectRemoteNoFiles registers a project with nothing to commit without
-// fetching, comparing or pushing, even when its branch is behind the remote.
 func caseProjectRemoteNoFiles(t *testing.T) {
 	projectHome(t)
 	dir := t.TempDir()
@@ -567,7 +511,6 @@ func caseProjectRemoteNoFiles(t *testing.T) {
 	}
 }
 
-// readProjectBranch returns the merge branch stored in a project's settings.
 func readProjectBranch(project string) (string, error) {
 	cfg, err := config.Load(projectConfigPath(project))
 	if err != nil {

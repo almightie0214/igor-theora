@@ -21,11 +21,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 )
 
-// TestUICheck covers the capture-judged console check: one request per screen
-// with one asset and that screen's own questions, FAIL only for an enabled
-// question over its threshold, SKIPPED without a request when judging is off or
-// a capture fails and after the request when Jev errors, the kept captures, and
-// the calibration counts and AUROC (§14.2).
 func TestUICheck(t *testing.T) {
 	t.Run("ScreensAndQuestions", caseUICheckScreens)
 	t.Run("Verdict", caseUICheckVerdict)
@@ -37,8 +32,7 @@ func TestUICheck(t *testing.T) {
 	t.Run("FailEvidence", caseUICheckEvidence)
 	t.Run("Calibrate", caseUICheckCalibrate)
 	t.Run("CalibratePlans", caseUICheckCalibratePlans)
-	// uicheck is dispatched before the project settings load, so a gate
-	// worktree without settings still runs it (§10.1).
+	// Dispatched before settings load, so a gate worktree without settings still runs it (§10.1).
 	t.Run("CommandLine", func(t *testing.T) {
 		dir := t.TempDir()
 		a, err := parseArguments([]string{"uicheck", "--out", "d", "--browser", "b", "--calibrate", "--project", "p"}, dir)
@@ -52,12 +46,7 @@ func TestUICheck(t *testing.T) {
 		}
 	})
 	t.Run("GateDefinition", caseUICheckGateDefinition)
-	// The production table stays the eight questions §0 rule 2 asks for with
-	// their instructions and screens. enabled/threshold are calibration output
-	// (§0 rule 3), so they are not asserted here: Task 3 changes them, and the
-	// verdict tests use the injected table below. Each row must carry its own
-	// defect stylesheet, because a question without one has no positive sample
-	// and can never be calibrated (§0 rule 3).
+	// enabled and threshold are calibration output, so they are not asserted here. Each row needs its own defect stylesheet, or it has no positive sample (§14.2).
 	t.Run("ProductionQuestions", func(t *testing.T) {
 		want := map[string][]string{
 			"clipped": nil, "overlap": nil, "emoji_icon": nil, "header_two_lines": nil,
@@ -77,16 +66,13 @@ func TestUICheck(t *testing.T) {
 	})
 }
 
-// uicheckRequest is one judging request the fake Jev received.
 type uicheckRequest struct {
 	model, header, screen, name string
 	assets                      int
 	questions                   []string
 }
 
-// uicheckHarness owns one fake Jev, the uicheck under test and its output. The
-// capture observations and the received requests belong to the harness, not the
-// package.
+// Capture observations and received requests stay on the harness, not the package.
 type uicheckHarness struct {
 	mu        sync.Mutex
 	requests  []uicheckRequest
@@ -155,9 +141,7 @@ func (h *uicheckHarness) serve(t *testing.T) string {
 	return srv.URL
 }
 
-// capture fetches the screen the way a browser would and writes its PNG. It also
-// reads the served stylesheet, so a calibration capture records whether a defect
-// variant reached the page.
+// Reads the served stylesheet so a calibration capture records whether the defect variant reached the page.
 func (h *uicheckHarness) capture(ctx context.Context, _, url, png string, _, _ int) error {
 	page, err := http.Get(url)
 	if err != nil {
@@ -205,9 +189,6 @@ func (h *uicheckHarness) captured() int {
 	return len(h.styled)
 }
 
-// uicheckTestQuestions is the test's own table: one question on every screen
-// and one only on the selected-row screen, both enabled at the 0.5 threshold and
-// each with its own defect stylesheet.
 func uicheckTestQuestions() []uicheckQuestion {
 	return []uicheckQuestion{
 		{ID: "clipped", Instructions: "Is text cut off?", True: "yes", False: "no", Enabled: true, Threshold: 0.5, Variant: "#title{max-width:8px!important}"},
@@ -215,8 +196,7 @@ func uicheckTestQuestions() []uicheckQuestion {
 	}
 }
 
-// caseUICheckGateDefinition confirms the repository's own gate runs this check
-// last, so a merge reads the console of the tree it is about to land (§6.3).
+// Last in the repository gate, so a merge reads the console of the tree it is about to land (§6.3).
 func caseUICheckGateDefinition(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "theora.gate.json"))
 	if err != nil {
@@ -293,8 +273,7 @@ func caseUICheckVerdict(t *testing.T) {
 			if strings.Contains(h.out.String(), "0.90*!") != (c.code == 1) {
 				t.Fatalf("%s marks: %q", c.name, h.out)
 			}
-			// A disabled question over its threshold is still reported, but it
-			// cannot fail the run, so it carries no mark (rule 2).
+			// A disabled question over its threshold is still reported, but it cannot fail the run (§14.2).
 			if c.disabled && !strings.Contains(h.out.String(), " 0.90\n") {
 				t.Fatalf("%s: disabled answer not reported without a mark: %q", c.name, h.out)
 			}
@@ -322,9 +301,7 @@ func caseUICheckCaptureFailure(t *testing.T) {
 	}
 }
 
-// caseUICheckLateCaptureFailure fails the fourth capture and, in calibration,
-// the tenth. No capture may be followed by a request, and no request may be
-// sent at all when a later capture fails (rule 4).
+// A later capture failure must send no request (§14.2).
 func caseUICheckLateCaptureFailure(t *testing.T) {
 	for _, c := range []struct {
 		name      string
@@ -351,8 +328,7 @@ func caseUICheckLateCaptureFailure(t *testing.T) {
 	}
 }
 
-// uicheckCheckSkipReport asserts a SKIPPED run still writes this run's summary
-// and reason to --out, replacing any earlier report there (rule 5).
+// A SKIPPED run replaces any earlier --out report, so a previous PASS cannot stand beside this run (§14.2).
 func uicheckCheckSkipReport(t *testing.T, h *uicheckHarness) {
 	lines := strings.Split(strings.TrimSuffix(h.out.String(), "\n"), "\n")
 	if len(lines) < 2 || !strings.HasPrefix(lines[0], "uicheck: ") || !strings.HasPrefix(lines[len(lines)-1], "uicheck: SKIPPED ") {
@@ -364,10 +340,7 @@ func uicheckCheckSkipReport(t *testing.T, h *uicheckHarness) {
 	}
 }
 
-// caseUICheckJudgeError spends the requests three ways: no valid answer, only
-// the second screen failing, and a response with usage but no answer. Each
-// keeps this run's summary, first line and tokens in the --out report instead of
-// leaving the previous PASS standing (rule 5).
+// A judge error must replace the previous PASS with this run's summary and spent tokens (§14.2).
 func caseUICheckJudgeError(t *testing.T) {
 	for _, c := range []struct {
 		name                       string
@@ -377,8 +350,7 @@ func caseUICheckJudgeError(t *testing.T) {
 	}{
 		{"all", 1, 2, 0, []string{"jev-preview", "jev-latest"}, false},
 		{"second screen", 2, 3, 5, []string{"jev-preview", "jev-preview", "jev-latest"}, false},
-		// An answer-less response still reports usage, and the single jev-latest
-		// retry answers the same way, so both spent requests count.
+		// An answer-less response still reports usage, and the jev-latest retry answers the same way, so both spent requests count.
 		{"usage without answer", 0, 2, 10, []string{"jev-preview", "jev-latest"}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -401,14 +373,12 @@ func caseUICheckJudgeError(t *testing.T) {
 			if !reflect.DeepEqual(models, c.models) {
 				t.Fatalf("models: %v; want %v", models, c.models)
 			}
-			// The four captures were written before the first request, so the
-			// operator sees them beside this run's own report.
+			// Captures are written before the first request, so the operator sees them beside this run's report.
 			if uicheckPNGCount(t, out) != 4 {
 				t.Fatalf("captures: %d", uicheckPNGCount(t, out))
 			}
 			uicheckCheckSkipReport(t, h)
-			// The summary reports what the run spent: a failed request without
-			// usage adds nothing, an answered or usage-bearing one counts.
+			// A failed request without usage adds nothing; an answered or usage-bearing one counts.
 			if want := fmt.Sprintf(", %d tokens", c.tokens); !strings.Contains(strings.SplitN(h.out.String(), "\n", 2)[0], want) {
 				t.Fatalf("summary lacks %q: %q", want, h.out)
 			}
@@ -490,12 +460,7 @@ func caseUICheckEvidence(t *testing.T) {
 	}
 }
 
-// caseUICheckCalibratePlans confirms the calibration sample set comes from each
-// question's own row: a question's defect capture exists only on the screens
-// that row lists and carries that row's own stylesheet, and the clean captures
-// of those same screens and widths are its negatives. A separate variant list
-// could inject a defect on a screen the question does not judge there, leaving
-// that screen's clean capture among the positives (§14.2 rule 3).
+// A separate variant list could mark a clean capture positive on a screen the question does not judge (§14.2).
 func caseUICheckCalibratePlans(t *testing.T) {
 	fixture := uicheckFixture{taskPath: "/task/g/t", designPath: "/design/1"}
 	h := newUICheckHarness(t, "")
@@ -517,8 +482,7 @@ func caseUICheckCalibratePlans(t *testing.T) {
 		}
 		positives[plan.question] = append(positives[plan.question], plan)
 	}
-	// One clean capture per width and screen is the negative pool of every
-	// question, all four screens wide.
+	// One clean capture per width and screen is every question's negative pool.
 	if want := 2 * len(uicheckScreens(fixture)); clean != want {
 		t.Fatalf("clean captures: %d; want %d", clean, want)
 	}
@@ -543,10 +507,7 @@ func caseUICheckCalibratePlans(t *testing.T) {
 	}
 }
 
-// caseUICheckCalibrate runs both widths over the four clean screens and one
-// defect capture per question and applicable screen: 2×(4+4+1)=18. The fake Jev
-// scores a capture by whether the variant stylesheet reached it, so a variant
-// that never arrives would leave every AUROC at 0.50.
+// The fake scores a capture by whether the variant stylesheet reached it, so a variant that never arrives leaves every AUROC at 0.50.
 func caseUICheckCalibrate(t *testing.T) {
 	for _, c := range []struct {
 		name, auroc, threshold string
@@ -598,9 +559,7 @@ func caseUICheckCalibrate(t *testing.T) {
 	}
 }
 
-// uicheckCheckSplitSeparates reads the printed threshold back the way Task 3
-// writes it into the question table and confirms it separates the same two
-// answer sets, so a rounded clean answer never crosses above it.
+// The printed threshold, read back as the question table would, must not let a rounded clean answer cross it.
 func uicheckCheckSplitSeparates(t *testing.T, threshold string, score func(styled bool) float64) {
 	if threshold == "-" {
 		return

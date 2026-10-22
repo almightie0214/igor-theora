@@ -21,19 +21,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// uicheckShot is the asset ref that state and questions point at (§14.2).
 const uicheckShot = "shot"
 
-// uicheckWidths returns the gate capture followed by the calibration width that
-// keeps the same list and detail layout as the gate capture (rule 3).
+// 1280 keeps the gate capture's list and detail layout; 1024 would cover the list with the detail panel (§14.2).
 func uicheckWidths() [][2]int { return [][2]int{{1440, 900}, {1280, 800}} }
 
-// uicheckQuestion is one Jev noul question about a rendered console screen.
-// Screens names the screen kinds whose defects it can see; empty means all.
-// Variant is the stylesheet that injects this defect in calibration, and it
-// lives in the same row as Screens because judging and calibration read one
-// list: a screen whose layout the variant cannot change must not be listed,
-// or its clean capture would become a positive sample (§14.2 rule 3).
+// Empty Screens means every screen. A listed screen must be one the variant can actually defect, or its clean capture becomes a positive (§14.2).
 type uicheckQuestion struct {
 	ID, Instructions, True, False string
 	Screens                       []string
@@ -42,70 +35,45 @@ type uicheckQuestion struct {
 	Variant                       string
 }
 
-// uicheckQuestions is the production question table. A question decides the
-// verdict only once calibration separates its defect, so each row records the
-// measured result of `--calibrate` (§14.2).
-//
-// Screens and Variant are one decision in two halves: the variant has to inject
-// the defect on every screen the row lists, because calibration takes that
-// screen's variant capture as a positive and its clean capture as a negative. A
-// variant acting only where a screen hides or never renders the element would
-// leave that screen's clean capture among the positives (rule 3).
 func uicheckQuestions() []uicheckQuestion {
 	return []uicheckQuestion{
-		// The header title is a one-line clipped text on every screen, so capping it
-		// far below one glyph cuts it mid-word with no ellipsis; the list cells
-		// truncate the same way on the two list screens.
+		// Cap below one glyph: a one-line clip then cuts mid-word, and list cells truncate the same way.
 		{ID: "clipped", Instructions: "Is any text cut off in the middle of a word or hidden without an ellipsis?", True: "Some text stops mid-word or is hidden with no ellipsis.", False: "Every text either fits or ends with an ellipsis.", Enabled: false, Threshold: 0.5, Variant: "#title{max-width:12px!important;text-overflow:clip!important}.task-table td,.task-table td button{text-overflow:clip!important}.task-table td{max-width:64px!important}"},
-		// The fixed sidebar is always rendered, so making it wider than the workspace
-		// offset makes it cover the header title and the content beneath on every
-		// screen, whatever the title length.
+		// The fixed sidebar is always rendered, so a width past the workspace offset covers every screen.
 		{ID: "overlap", Instructions: "Does any element overlap or sit on top of another element?", True: "Elements overlap each other.", False: "No element covers another element.", Enabled: false, Threshold: 0.5, Variant: "#sidebar{width:340px!important}"},
-		// Only the task rows shrink, so the status group rows keep their own height
-		// and the list shows rows of two heights on both list screens.
+		// Only task rows shrink, so status-group rows keep their height and the list shows two heights.
 		{ID: "rows_uneven", Instructions: "Do the rows of a list have uneven height or vertically misaligned content?", True: "Row heights or the alignment inside rows differ from row to row.", False: "Every row has the same height and content alignment.", Screens: []string{"tasks", "task"}, Enabled: false, Threshold: 0.5, Variant: ".task-table tr[data-task] td{height:14px!important;min-height:0!important;padding-top:0!important;padding-bottom:0!important}"},
-		// The board row badge and the detail panel's state tag are the two places a
-		// state appears, so on both screens the label text loses its size.
+		// The board badge and the detail state tag are both always rendered, so both screens lose the label.
 		{ID: "status_no_label", Instructions: "Is any state shown only as a colored dot, without a text label?", True: "A colored dot carries a state with no text label.", False: "Every state has a text label next to any dot.", Screens: []string{"tasks", "task"}, Enabled: false, Threshold: 0.5, Variant: ".status-tag,.task-table .badge{font-size:0!important}"},
 		{ID: "side_stripe", Instructions: "Does a row, toast or notice have a colored stripe along its left or top edge?", True: "A colored stripe runs along one edge of a row, toast or notice.", False: "No row, toast or notice carries an edge stripe.", Screens: []string{"tasks", "task"}, Enabled: false, Threshold: 0.5, Variant: "tr[data-task]{border-left:3px solid var(--blocked)!important}"},
-		// The sidebar's and the toolbar's icons render on all four screens, and the
-		// replacement glyph is drawn into the same 16px box the icon occupied.
+		// Sidebar and toolbar icons render on every screen; the glyph replaces the icon in the same box.
 		{ID: "emoji_icon", Instructions: "Is an emoji or symbol character used where an interface icon belongs?", True: "An emoji or symbol character stands in for an icon.", False: "All icons are drawn as plain interface icons.", Enabled: false, Threshold: 0.5, Variant: ".icon svg{display:none!important}.icon::before{content:'\U0001F642'!important}"},
-		// The header's two blocks are both always rendered, and stacking them as
-		// blocks puts the right block on a second line on every screen. The wrap
-		// only allows a second line, so it is not enough: with a short title and the
-		// folding fitToolbar() does, the blocks would still fit on one line.
+		// display:block, not a wrap: with a short title the blocks would still fit on one line.
 		{ID: "header_two_lines", Instructions: "Does the top header wrap onto two lines?", True: "The header wraps onto a second line.", False: "The header stays on one line.", Enabled: false, Threshold: 0.5, Variant: "#filters{display:block!important}"},
 		{ID: "selected_row_unclear", Instructions: "Does the selected row look the same as the other rows?", True: "The selected row cannot be told apart from the others.", False: "The selected row is clearly distinct.", Screens: []string{"task"}, Enabled: false, Threshold: 0.5, Variant: "tr.selected,tr[data-task].selected{background:transparent!important;outline:0!important}"},
 	}
 }
 
-// uicheckScreen is one console screen. Its name is the address without a query,
-// so the same screen is named alike across runs.
+// The name drops the query, so the same screen is named alike across runs.
 type uicheckScreen struct{ path, kind string }
 
 func (s uicheckScreen) name() string { return strings.SplitN(s.path, "?", 2)[0] }
 
-// uicheckScreens captures the board, a selected row with its log, the settings
-// screen and an opened design chat, in that order.
 func uicheckScreens(fixture uicheckFixture) []uicheckScreen {
 	return []uicheckScreen{{"/tasks", "tasks"}, {fixture.taskPath, "task"}, {"/settings", "settings"}, {fixture.designPath, "design"}}
 }
 
-// uicheck judges the current tree's console screens with the Jev image judge.
 type uicheck struct {
 	out, browser, evidence string
-	// head names the current tree in a kept FAIL capture directory.
-	head      string
-	calibrate bool
-	questions []uicheckQuestion
-	judge     liveJudge
-	capture   func(ctx context.Context, browser, url, png string, width, height int) error
-	stdout    io.Writer
+	head                   string // names the current tree in a kept FAIL capture directory
+	calibrate              bool
+	questions              []uicheckQuestion
+	judge                  liveJudge
+	capture                func(ctx context.Context, browser, url, png string, width, height int) error
+	stdout                 io.Writer
 }
 
-// uicheckCommand runs the gate check against a private project, so the
-// operator's home registry and settings never reach the capture (rule 1).
+// A private home, so the operator's registry and settings never reach the capture (§14.2).
 func uicheckCommand(ctx context.Context, a arguments, out io.Writer) (int, error) {
 	home, err := os.MkdirTemp("", "theora-uicheck-home-")
 	if err != nil {
@@ -163,8 +131,7 @@ func (u uicheck) run(ctx context.Context) (int, error) {
 	return u.judgeRun(ctx, s, tmp, fixture, captures, started)
 }
 
-// judgeRun captures every screen first and only then sends the requests, so a
-// capture failure costs none of them (rule 4).
+// Every capture finishes before any request, so a capture failure costs none (§14.2).
 func (u uicheck) judgeRun(ctx context.Context, s *store.Store, project string, fixture uicheckFixture, captures string, started time.Time) (int, error) {
 	pngs, values, tokens := []string{}, []uicheckValue{}, 0
 	lines := func() []string { return u.reportLines(values, len(pngs), tokens, time.Since(started)) }
@@ -190,8 +157,7 @@ func (u uicheck) judgeRun(ctx context.Context, s *store.Store, project string, f
 	}
 	for i, screen := range screens {
 		asked, usage, err := u.ask(ctx, pngs[i], screen)
-		// A failed request was still spent, so its reported usage belongs in
-		// the SKIPPED summary (rule 5).
+		// A failed request was still spent, so its reported usage belongs in the SKIPPED summary (§14.2).
 		tokens += usage.InputTokens
 		if err != nil {
 			return u.skip(lines(), err.Error())
@@ -209,8 +175,6 @@ func (u uicheck) judgeRun(ctx context.Context, s *store.Store, project string, f
 	return u.finish(lines(), verdict, pngs)
 }
 
-// ask sends one capture as the single asset of one judging request and records
-// the answers of the questions that apply to that screen.
 func (u uicheck) ask(ctx context.Context, png string, screen uicheckScreen) ([]uicheckValue, codex.JudgeUsage, error) {
 	applies := []uicheckQuestion{}
 	for _, q := range u.questions {
@@ -238,8 +202,7 @@ func (u uicheck) ask(ctx context.Context, png string, screen uicheckScreen) ([]u
 	return values, usage, err
 }
 
-// uicheckApplies keeps a one-screen question on that screen, since a defect the
-// screen cannot show is neither judged nor calibrated there.
+// A defect the screen cannot show is neither judged nor calibrated there.
 func uicheckApplies(q uicheckQuestion, kind string) bool {
 	return len(q.Screens) == 0 || slices.Contains(q.Screens, kind)
 }
@@ -272,7 +235,6 @@ func (u uicheck) reportLines(values []uicheckValue, screens, tokens int, elapsed
 	return lines
 }
 
-// write prints lines and keeps them under --out when one is given.
 func (u uicheck) write(lines []string, verdict string) error {
 	table := strings.Join(append(lines, verdict), "\n") + "\n"
 	for _, line := range lines {
@@ -289,9 +251,7 @@ func (u uicheck) write(lines []string, verdict string) error {
 	return os.WriteFile(filepath.Join(u.out, "uicheck.txt"), []byte(table), 0600)
 }
 
-// finish prints the summary and table, keeps them under --out and, for a FAIL
-// without --out, copies the captures to the main checkout; PASS keeps nothing
-// (§14.2 rule 5).
+// FAIL without --out keeps captures on the main checkout; PASS keeps nothing (§14.2).
 func (u uicheck) finish(lines []string, verdict string, pngs []string) (int, error) {
 	if err := u.write(lines, "uicheck: "+verdict); err != nil {
 		return 1, err
@@ -335,17 +295,11 @@ func (u uicheck) keep(pngs []string, table string) (string, error) {
 	return dir, os.WriteFile(filepath.Join(dir, "uicheck.txt"), []byte(table), 0600)
 }
 
-// skip reports a run that could not judge at all. The summary, reason and the
-// --out table are still written so an operator sees this run's captures and
-// cost; without --out a SKIPPED run keeps nothing (§14.2 rule 5). An upstream
-// error may quote a response body across lines, so the reason is folded onto the
-// one report line it belongs to.
+// SKIPPED still writes this run's summary, and folds a multi-line upstream body onto one reason line (§14.2).
 func (u uicheck) skip(lines []string, reason string) (int, error) {
 	return u.finish(lines, "SKIPPED "+strings.Join(strings.Fields(reason), " "), nil)
 }
 
-// serve starts the fixture console on a free loopback port and returns its
-// address and the function that shuts it down.
 func (u uicheck) serve(ctx context.Context, s *store.Store, project, css string) (string, func(), error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -366,8 +320,7 @@ func (u uicheck) serve(ctx context.Context, s *store.Store, project, css string)
 	}, nil
 }
 
-// uicheckStyle appends one calibration variant to the console stylesheet, the
-// only asset a defect injection changes (rule 3).
+// The stylesheet is the only asset a defect injection changes (§14.2).
 func uicheckStyle(base http.Handler, css string) http.Handler {
 	if css == "" {
 		return base
@@ -383,12 +336,9 @@ func uicheckStyle(base http.Handler, css string) http.Handler {
 	})
 }
 
-// uicheckSamples holds one question's calibration answers: its own defect
-// captures and the clean captures of the screens it applies to (rule 3).
 type uicheckSamples struct{ positives, negatives []float64 }
 
-// uicheckPlan is one calibration capture. The empty question is a clean screen;
-// otherwise the question names the question whose defect the stylesheet adds.
+// An empty question is a clean screen; otherwise it names the defect the stylesheet adds.
 type uicheckPlan struct {
 	question, css string
 	screen        uicheckScreen
@@ -396,10 +346,7 @@ type uicheckPlan struct {
 	png           string
 }
 
-// calibratePlans lists every calibration capture: each width's clean screens
-// and, for each question, its own defect on each screen it applies to. Both
-// come from the one question row, so a variant can only ever be a positive on a
-// screen the question is also judged on (rule 3).
+// Positives and negatives both come from the question row, so a variant is never a positive on a screen the question does not judge (§14.2).
 func (u uicheck) calibratePlans(fixture uicheckFixture, captures string) []uicheckPlan {
 	plans := []uicheckPlan{}
 	add := func(plan uicheckPlan) {
@@ -424,9 +371,7 @@ func (u uicheck) calibratePlans(fixture uicheckFixture, captures string) []uiche
 	return plans
 }
 
-// capturePlans finishes every calibration capture in plan order before any
-// request is sent, so a capture failure costs none of them (rule 4). It returns
-// the number of captures written.
+// Every calibration capture finishes before any request, so a capture failure costs none (§14.2).
 func (u uicheck) capturePlans(ctx context.Context, s *store.Store, project string, plans []uicheckPlan) (int, error) {
 	taken := 0
 	for _, plan := range plans {
@@ -444,8 +389,7 @@ func (u uicheck) capturePlans(ctx context.Context, s *store.Store, project strin
 	return taken, nil
 }
 
-// calibrateRun measures every question and prints its sample counts, AUROC and
-// split threshold. It judges nothing and exits 0.
+// Measures and prints; it does not judge, and exits 0.
 func (u uicheck) calibrateRun(ctx context.Context, s *store.Store, project string, fixture uicheckFixture, captures string) (int, error) {
 	plans := u.calibratePlans(fixture, captures)
 	samples := map[string]*uicheckSamples{}
@@ -487,8 +431,7 @@ func (u uicheck) calibrateLines(samples map[string]*uicheckSamples, taken int) [
 	return lines
 }
 
-// uicheckAuroc is the probability that a defect capture scores above a clean
-// one; a tie counts half.
+// A tie counts half.
 func uicheckAuroc(sample *uicheckSamples) float64 {
 	if len(sample.positives) == 0 || len(sample.negatives) == 0 {
 		return 0
@@ -507,11 +450,7 @@ func uicheckAuroc(sample *uicheckSamples) float64 {
 	return score / float64(len(sample.positives)*len(sample.negatives))
 }
 
-// uicheckSplit is the midpoint between the lowest defect answer and the highest
-// clean one, or "-" when the two ranges touch. The printed value keeps every
-// digit a float64 answer can carry, so writing it back into the question table
-// separates the same two sets instead of rounding a clean answer above the
-// threshold (§14.2 rule 3).
+// Full float64 digits, so writing the split back does not round a clean answer above the threshold (§14.2).
 func uicheckSplit(sample *uicheckSamples) string {
 	if len(sample.positives) == 0 || len(sample.negatives) == 0 {
 		return "-"
@@ -523,9 +462,7 @@ func uicheckSplit(sample *uicheckSamples) string {
 	return strconv.FormatFloat((low+high)/2, 'g', -1, 64)
 }
 
-// uicheckCapture runs one headless browser against a captured URL (rule 1).
-// The console keeps an EventSource open, so --virtual-time-budget never runs
-// out; --timeout bounds the wait instead.
+// The console keeps an EventSource open, so --virtual-time-budget never runs out; --timeout bounds the wait.
 func uicheckCapture(ctx context.Context, browser, url, png string, width, height int) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
@@ -546,7 +483,6 @@ func uicheckCapture(ctx context.Context, browser, url, png string, width, height
 	return nil
 }
 
-// uicheckBrowser finds the installed Edge, then any Edge or Chrome on PATH.
 func uicheckBrowser() string {
 	for _, path := range []string{
 		`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`,
@@ -564,8 +500,7 @@ func uicheckBrowser() string {
 	return ""
 }
 
-// uicheckCheckout is the main checkout that owns the judge settings and the
-// evidence directory the worktree shares (rule 4).
+// The main checkout owns the judge settings and the evidence directory a worktree shares (§14.2).
 func uicheckCheckout(ctx context.Context, project string) (string, error) {
 	gitDir, err := uicheckGit(ctx, project, "rev-parse", "--git-common-dir")
 	if err == nil && gitDir == "" {
@@ -580,7 +515,6 @@ func uicheckCheckout(ctx context.Context, project string) (string, error) {
 	return filepath.Dir(filepath.Clean(gitDir)), nil
 }
 
-// uicheckHead names the current tree in a kept capture directory.
 func uicheckHead(ctx context.Context, project string) string {
 	revision, err := uicheckGit(ctx, project, "rev-parse", "HEAD")
 	if err != nil || len(revision) != 40 {
