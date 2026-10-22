@@ -289,8 +289,9 @@ const retry=$('#board tr[data-task="A/g/blocked"] [data-action="retry"]');
 assert.equal(retry.textContent,'재시도');assert.ok(retry.classList.contains('small-label'));
 retry.click();await flush();const sent=run('rowRetryRequest');assert.equal(new URL(sent.path,'http://fixture.invalid').pathname,'/task/retry');assert.equal(sent.task,'g/blocked');assert.equal(new URL(sent.path,'http://fixture.invalid').searchParams.get('project'),'A');
 assert.equal(run('state.taskRef'),'g/running');
-assert.doesNotMatch(V.goalTaskRow({...rows[3],readonly:true},rows),/data-action="retry"/);
-assert.match(V.detailActions(rows[3]),/class="small-label" data-action="retry"/);
+// A row retry carries its own source; the detail retry carries the open detail's source.
+assert.match(V.goalTaskRow(rows[3],rows),/data-action="retry"[^>]*data-source="A"/);
+assert.match(V.detailActions(rows[3]),/class="small-label" data-action="retry" data-source="A"/);
 const selectedBlocked={...rows[3],execution:{selected:true,active:false}};
 for(const markup of [V.detailActions(selectedBlocked),V.goalTaskRow(selectedBlocked,rows)]){assert.match(markup,/data-action="retry"/);assert.match(markup,/data-execution-action="stop"/);}
 run("state.source=''");
@@ -510,7 +511,7 @@ assert.equal(old.querySelector('[data-action="run-until"]').closest('td').datase
 assert.equal(V.taskMatches({...base,title:'needle'},'alpha'),true,'project search removed');
 // Contract 0 remains live: held progress, until labels/state and scope classes.
 {
- const root=document.createElement('div'),base={...rows[0],project:'A',execution:null,execution_control:null,status:'running',stage:'',readonly:false};
+ const root=document.createElement('div'),base={...rows[0],project:'A',execution:null,execution_control:null,status:'running',stage:''};
  for(const [mode,engine,scope,stage,held,label] of [
   ['stopped','running',[],'',true,'여기까지 실행'],['running','stopped',[],'implement',true,'여기까지 실행'],
   ['running','running',[],'implement',false,'여기까지만 실행'],['draining','running',[],'implement',false,'여기까지 실행'],

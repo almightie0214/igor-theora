@@ -470,9 +470,9 @@ console.log('PASS URL refresh/direct entry restores query/view/page; slow A cann
 await move('/done?project=A&q=keep&view=tasks&page=2');
 const foreign=document.querySelectorAll('tr[data-task]').find(n=>n.dataset.task==='B/g/t');foreign.click();await flush();
 assert.equal(run('state.selected'),'B/g/t');assert.equal(new URL(location).searchParams.get('project'),'A');assert.equal(new URL(location).searchParams.get('source'),'B');
-assert.equal($('task-compose'),null);assert.equal(document.querySelector('#detail [data-action]'),null);
-assert.match($('detail-heading').textContent,/Beta Task/);assert.match($('detail-heading').textContent,/Beta · 읽기 전용/);assert.ok(requests.includes('/api/task/g/t?project=B'));assert.ok(requests.some(p=>p.startsWith('/api/log/g/t?project=B&after=')));
-await run("detailTab('goal')");await flush();assert.equal(document.querySelector('#detail [data-action]'),null);
+assert.equal($('task-compose')!==null,true);assert.ok(document.querySelector('#detail [data-action="retry"]'));
+assert.match($('detail-heading').textContent,/Beta Task/);assert.match($('detail-heading').textContent,/Beta ·/);assert.doesNotMatch($('detail-heading').textContent,/읽기 전용/);assert.ok(requests.includes('/api/task/g/t?project=B'));assert.ok(requests.some(p=>p.startsWith('/api/log/g/t?project=B&after=')));
+await run("detailTab('goal')");await flush();assert.ok(document.querySelector('#detail [data-action="goal-close"]'));
 const goalTask=document.querySelector('#detail-goal button[data-task]');assert.equal(goalTask.dataset.task,'B/g/t');
 goalTask.click();await flush();assert.equal(run('state.selected'),'B/g/t');assert.equal($('detail').hidden,false);
 foreign.click();await flush();assert.equal(run('state.selected'),'');assert.equal($('detail').hidden,true);assert.equal(foreign.classList.contains('selected'),false);
@@ -485,7 +485,7 @@ await back(-1);assert.equal($('detail').hidden,true);await back(1);assert.equal(
 boot(location.href);await flush();assert.equal(run('state.selected'),'B/g/t');assert.equal(run('state.doneView'),'tasks');assert.equal(run('state.project'),'A');assert.equal($('search').value,'keep');
 $('close-detail').onclick();assert.equal(location.pathname,'/done');assert.equal(location.searchParams.get('page'),'2');assert.equal(location.searchParams.get('q'),'keep');assert.equal(location.searchParams.get('project'),'A');
 await run('view(++state.serial)');assert.equal($('detail').hidden,true);
-console.log('PASS done list scope/query/view/page is independent of foreign detail source; direct detail reload/close; foreign Task/Goal writes absent');
+console.log('PASS done list scope/query/view/page is independent of foreign detail source; direct detail reload/close; foreign Task/Goal actions offered');
 // Default old links still read the startup source, not the external list scope.
 await move('/task/g/t?project=B');assert.equal(run('state.selected'),'A/g/t');assert.ok($('task-compose'));assert.match($('detail-heading').textContent,/Alpha Task/);
 await run("detailTab('goal')");await flush();assert.ok(document.querySelector('#detail [data-action="run-until"]'));
@@ -494,25 +494,36 @@ for(const action of ['retry','answer','tell','grant']) {
  await run(`sendAction('${action}',{dataset:{}})`);const write=writes.at(-1);
  assert.equal(write.url.pathname,'/task/'+action);assert.equal(write.url.searchParams.get('project'),'A');assert.equal(new URLSearchParams(write.options.body).get('task'),'g/t');
 }
-for(const action of ['goal-start','goal-stop']) {
- await run(`sendAction('${action}',{dataset:{goal:'g'}})`);const write=writes.at(-1);
- assert.equal(write.url.pathname,'/run/goal');assert.equal(write.url.searchParams.get('project'),'A');assert.equal(JSON.parse(write.options.body).goal,'g');
+for(const [source,expected] of [['A','A'],['B','B']]) {
+ for(const action of ['goal-start','goal-stop']) {
+  await run(`sendAction('${action}',{dataset:{goal:'g',source:'${source}'}})`);const write=writes.at(-1);
+  assert.equal(write.url.pathname,'/run/goal');assert.equal(write.url.searchParams.get('project'),expected);assert.equal(JSON.parse(write.options.body).goal,'g');
+ }
 }
-// Defense in depth: a stale/fabricated foreign task action never becomes a write.
+// A Goal action without a source changes the console's own project.
+await run("sendAction('goal-start',{dataset:{goal:'g'}})");assert.equal(writes.at(-1).url.searchParams.has('project'),false);
+// A foreign detail's own task actions carry that row's source.
 await move('/task/g/t?source=B');const before=writes.length;
-for(const action of ['retry','answer','tell','grant','goal-close'])await assert.rejects(run(`sendAction('${action}',{dataset:{}})`),/읽기 전용/);
-assert.equal(writes.length,before);
-// Global engine controls still belong to Alpha while Beta detail is open.
-await run("sendAction('run-start',{dataset:{}})");assert.equal(writes.at(-1).url.searchParams.get('project'),'A');
+for(const action of ['retry','answer','tell']) {
+ await run(`sendAction('${action}',{dataset:{}})`);const write=writes.at(-1);
+ assert.equal(write.url.pathname,'/task/'+action);assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('task'),'g/t');
+}
+$('task-message').value='need budget';await run("sendAction('grant',{dataset:{source:'B'}})");assert.equal(writes.at(-1).url.pathname,'/task/grant');assert.equal(writes.at(-1).url.searchParams.get('project'),'B');assert.equal(writes.length,before+4);
+$('close-reason').value='done here';
+await run("sendAction('goal-close',{dataset:{}})");assert.equal(writes.at(-1).url.pathname,'/goal/close');assert.equal(writes.at(-1).url.searchParams.get('project'),'B');
+// Global engine controls belong to Alpha, not the open detail, when they name no source.
+await run("sendAction('run-start',{dataset:{}})");assert.equal(writes.at(-1).url.searchParams.has('project'),false);
 $('raw').onclick();await flush();assert.equal($('detail-log').textContent,'raw B');
 await move('/projects');assert.equal(document.querySelectorAll('.project-table a').length,2);assert.equal(document.querySelectorAll('[data-project]').length,2);
+assert.doesNotMatch($('content').textContent,/운영 대상|읽기 전용/);
+await run("post('/settings/cache',{claude_ttl:'1h'})");assert.equal(writes.at(-1).url.pathname,'/settings/cache');assert.equal(writes.at(-1).url.searchParams.has('project'),false);
 assert.ok(document.querySelector('.project-table a').href.includes('/tasks?project=A'));
 document.querySelectorAll('[data-project]')[0].click();document.querySelector('[data-project-tab="overview"]').click();assert.match($('page-detail-body').textContent,/main/);document.querySelector('[data-project-tab="goals"]').click();
 document.querySelectorAll('[data-project]')[1].click();assert.match($('page-detail-body').textContent,/Beta/);
 const designLink=document.querySelector('[data-goal-open]');assert.equal(designLink.dataset.goalOpen,'B/g/t');designLink.click();await flush();
-assert.equal(run('state.selected'),'B/g/t');assert.equal(run('state.detailTab'),'goal');assert.equal(document.querySelector('#detail [data-action]'),null);
+assert.equal(run('state.selected'),'B/g/t');assert.equal(run('state.detailTab'),'goal');assert.ok(document.querySelector('#detail [data-action="goal-close"]'));
 assert.match($('engine-actions').getAttribute('aria-label'),/Alpha/);assert.match($('run-mode').textContent,/Alpha/);assert.match($('quota-card').title,/Alpha/);
-console.log('PASS old detail links → startup project, current Goal controls and explicit-source writes retain engine IDs; foreign request guard; raw logs; project board/secondary links; operational labels');
+console.log('PASS old detail links → startup project, current Goal controls and explicit-source writes retain engine IDs; foreign detail writes carry its source; raw logs; project board/secondary links; project names without operation labels');
 // Only design → design keeps #content children before the module draws.
 await move('/tasks');await move('/design/7');assert.deepEqual(designDraws.at(-1),[]);
 const designChild=$('content').firstChild;

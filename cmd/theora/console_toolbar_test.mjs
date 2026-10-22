@@ -138,7 +138,7 @@ async function checkProjectCreate() {
  assert.equal($('project-path').value,'');assert.equal($('project-name').value,'');assert.equal(document.activeElement,$('project-path'));
  $('project-dialog').querySelector('[data-action="project-cancel"]').click();await flush();assert.equal(document.activeElement,opener);
  run(`
-  const projectFetch=fetch;let projectMode='failure',projectBody,projectTarget,projectReads=0;
+  const projectFetch=fetch;let projectMode='failure',projectBody,projectTarget,projectReads=0;const goalPosts=[];
   const projectOutput='+ .theora/config/theora.json\\ngate: 없음\\ngit: initialized\\ncommit: abcdef123456\\n목록: 기록됨';
   fetch=async(path,options)=>{
    const url=new URL(path,location);
@@ -147,6 +147,7 @@ async function checkProjectCreate() {
     const ok=projectMode!=='failure',data=ok?{output:projectMode==='warn'?projectOutput.replace('목록: 기록됨','목록: WARN locked'):projectOutput}:{error:'invalid primary repository\\nbranch mismatch\\n프로젝트 검증 실패'};
     return {ok,status:ok?200:400,text:async()=>JSON.stringify(data)};
    }
+   if(url.pathname==='/goal/add'){goalPosts.push({source:url.searchParams.get('project')||'',body:JSON.parse(options.body)});return {ok:true,status:200,text:async()=>'{}'};}
    if(url.pathname==='/api/projects')projectReads++;
    return projectFetch(path,options);
   };
@@ -155,7 +156,7 @@ async function checkProjectCreate() {
  $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
  assert.equal($('project-dialog').open,true);assert.equal($('project-path').value,'/isolated/new');assert.equal($('project-name').value,'새 프로젝트');
  assert.equal($('project-error').textContent,'invalid primary repository\nbranch mismatch\n프로젝트 검증 실패');
- assert.equal(run('projectTarget'),'A');assert.deepEqual(JSON.parse(run('JSON.stringify(projectBody)')),{name:'새 프로젝트',path:'/isolated/new'});
+ assert.equal(run('projectTarget'),null);assert.deepEqual(JSON.parse(run('JSON.stringify(projectBody)')),{name:'새 프로젝트',path:'/isolated/new'});
  // An empty name is omitted from the request and no branch is sent.
  $('project-name').value='';
  $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
@@ -175,17 +176,32 @@ async function checkProjectCreate() {
  assert.ok(document.querySelector('.project-table a[href="/tasks?project=C"]'),'successful add did not refresh the project rows');
  const notice=$('toasts').querySelector('[data-toast-key="project-add"]');assert.equal(notice.getAttribute('role'),'status');
  assert.ok(notice.textContent.includes(run('projectOutput')));assert.equal(notice.dataset.toastStay,undefined);
- projects.pop();run("fetch=projectFetch;closeToast('project-add')");
+ projects.pop();run("closeToast('project-add')");
+ // Every board scope offers Goal create; the dialog starts from that scope and posts to the chosen project.
  for(const scope of ['','A','B']) {
   await move('/tasks?project='+scope);
-  assert.equal($('page-create').hidden,scope==='B');
-  if(scope==='B')continue;
+  assert.equal($('page-create').hidden,false);
   const goal=$('page-create').querySelector('button');assert.equal(goal.getAttribute('aria-label'),'Goal 추가');goal.click();await flush();
   assert.equal($('goal-dialog').open,true);assert.ok($('goal-json'));assert.match($('goal-dialog').textContent,/Goal 추가/);
-  $('goal-dialog').querySelector('[data-action="goal-cancel"]').click();await flush();assert.equal(document.activeElement,goal);
+  assert.equal($('goal-project').value,scope);
+  $('goal-project').value=scope||'B';
+  $('goal-json').value='{"goal":"every"}';run('goalPosts.length=0');
+  $('goal-dialog').querySelector('[data-action="goal-submit"]').click();await flush();
+  assert.deepEqual(JSON.parse(run('JSON.stringify(goalPosts)')),[{source:scope||'B',body:{goal:'every'}}]);
+  assert.equal($('goal-dialog').open,false);
+  goal.click();await flush();$('goal-dialog').querySelector('[data-action="goal-cancel"]').click();await flush();assert.equal(document.activeElement,goal);
  }
+ run('fetch=projectFetch');
+ // The whole-projects board requires a chosen project before any request.
+ await move('/tasks?project=');
+ $('page-create').querySelector('button').click();await flush();
+ assert.equal($('goal-project').value,'');run('goalPosts.length=0');
+ $('goal-json').value='{"goal":"none"}';
+ $('goal-dialog').querySelector('[data-action="goal-submit"]').click();await flush();
+ assert.equal(run('goalPosts.length'),0);assert.equal($('goal-error').textContent,'Goal을 등록할 프로젝트를 고르세요.');assert.equal($('goal-dialog').open,true);
+ $('goal-dialog').querySelector('[data-action="goal-cancel"]').click();await flush();
  delete box.innerHTML;
- console.log('PASS project/Goal create: dialog, input/error retention, operating write target, success list refresh/summary, persistent registry WARN and scope hiding');
+ console.log('PASS project/Goal create: dialog, input/error retention, shared write target, success list refresh/summary, persistent registry WARN, whole/one-project Goal create with a required project choice');
 }
 async function checkShellRoutes() {
  for(const [path,screen] of [['/','tasks'],['/usage-view','usage']]){await move(path);assert.equal(document.body.dataset.screen,screen);assert.ok($('content').children.length);}
@@ -339,10 +355,10 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  theme.focus=focus;run('resetToolbar()');
  console.log('PASS folded theme focus: Esc leaves parent open for native child dismissal; closing both reopens parent before focusing theme');
 }
-// A fresh controller initially knows no operating id. The list must repaint +.
-boot('http://fixture.invalid/tasks?project=A');assert.equal($('page-create').hidden,true);await flush();
+// Goal create no longer waits for the console's own project: a filtered board offers it at once.
+boot('http://fixture.invalid/tasks?project=B');await flush();
 assert.equal($('page-create').hidden,false);assert.equal($('page-create').querySelector('button').getAttribute('aria-label'),'Goal 추가');
-console.log('PASS direct operating-project board entry: Goal create appears after project list arrives');
+console.log('PASS direct filtered board entry: Goal create appears for another project without waiting on the project list');
 
 await checkViewportFrame();
 async function checkViewportFrame() {
