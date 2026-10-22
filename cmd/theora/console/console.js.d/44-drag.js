@@ -1,12 +1,14 @@
+// Touch swipes must scroll, so only the order handle starts a touch reorder (§18.9).
 const dragKinds=[
- {handle:'tr[data-role-row]',skip:'button,a,input,label,.model-menu,.effort-control',item:'tr[data-role-row]',list:'tbody[data-role]',drop:roleDropped},
- {handle:'.provider-table tr[data-account]',skip:'button,a,input,label',item:'tr[data-account]',list:'tbody',drop:accountDropped},
+ {handle:'tr[data-role-row]',touch:'tr[data-role-row] .order-handle',skip:'button,a,input,label,.model-menu,.effort-control',item:'tr[data-role-row]',list:'tbody[data-role]',drop:roleDropped},
+ {handle:'.provider-table tr[data-account]',touch:'.provider-table tr[data-account] .order-handle',skip:'button,a,input,label',item:'tr[data-account]',list:'tbody',drop:accountDropped},
 ];
 let dragPointer=null;
 document.addEventListener('pointerdown',event=>{
- const kind=dragKinds.find(kind=>event.target.closest(kind.handle));
- if(!kind || event.button!==0 || state.dragging || event.target.closest(kind.skip))return;
- const line=event.target.closest(kind.handle), entry=line.closest(kind.item), list=entry.closest(kind.list);
+ const touch=event.pointerType==='touch';
+ const kind=dragKinds.find(kind=>event.target.closest(touch?kind.touch:kind.handle));
+ if(!kind || event.button!==0 || state.dragging || (!touch && event.target.closest(kind.skip)))return;
+ const line=event.target.closest(touch?kind.touch:kind.handle), entry=line.closest(kind.item), list=entry.closest(kind.list);
  if(entry.matches('tr[data-account]') && !accountOrderable(entry.closest('table')))return;
  if(entry.matches('tr[data-role-row]') && !roleOrderable())return;
  dragPointer={kind,id:event.pointerId,line,entry,list,x:event.clientX,y:event.clientY,order:[...list.querySelectorAll(kind.item)]};

@@ -27,6 +27,8 @@ function roleOrderHint() {
  const ordered=roleOrderable();
  for(const row of roleTable()?.querySelectorAll('tr[data-role-row]')||[]){
   row.setAttribute('aria-roledescription',ordered?'드래그로 순서 변경 · Alt+위/아래':'기본 순서에서만 순서를 바꿀 수 있습니다');
+  const handle=row.querySelector('.order-handle');
+  if(handle)handle.disabled=!ordered;
   const list=[...(row.parentElement?.children||[])].filter(node=>node.matches?.('tr[data-role-row]')), at=list.indexOf(row);
   for(const move of row.querySelectorAll('[data-move="up"],[data-move="down"]'))move.disabled=!ordered||(move.dataset.move==='up'?at===0:at===list.length-1);
  }
