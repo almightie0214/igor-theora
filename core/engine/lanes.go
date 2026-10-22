@@ -56,7 +56,7 @@ func checkLanes(a *attemptState, lanes []agent.Lane) error {
 		if err := checkLaneInput(a.task.Allowed, lane); err != nil {
 			return err
 		}
-		if len(paths) > 0 && graph.TouchesOverlap(paths, lane.Paths) {
+		if len(paths) > 0 && graph.PrefixesOverlap(paths, lane.Paths) {
 			return errors.New("lane paths overlap")
 		}
 		paths = append(paths, lane.Paths...)

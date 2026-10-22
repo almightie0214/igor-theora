@@ -91,7 +91,7 @@ add 요약은 쓴 파일 `+`, 둔 파일 `· … (kept)`, `gate: 초안|없음`,
 
 `deps`는 같은 Goal의 Task id 또는 등록된 다른 Goal의 `<goal>/<task>`다. 같은 Goal을 긴 표기로 쓰는 것은 `deps_format`으로 거부한다. 교차 선행이 없거나 예약 Goal을 가리키면 `missing_dependency`로 exit 2이며 부분 등록은 없다. 닫힌 Task를 선행으로 등록할 수 있지만 그 Task가 done이 되기 전까지 기다린다. 의존의 실행 의미는 §4다.
 
-`touches`는 필수 1–50개 상대 경로 접두, `allowed`는 선택 최대 100개다. 절대 경로·`..` 경로 요소는 허용하지 않는다. 비어 있지 않은 allowed는 모든 touches를 포함해야 하며 위반은 `touches_outside_allowed`다. 빈 allowed는 spec 산문으로 허용 범위를 판정한다. `brief`는 선택 object 또는 null이고, object면 why·what·how 셋 모두 1–400 rune·줄바꿈 없음이며 다른 키는 거부한다. 인라인 Markdown은 허용한다.
+`touches`는 필수 1–50개 상대 경로(파일·디렉터리), `allowed`는 이름 접두인 권한 목록으로 선택 최대 100개다. touches는 경로 포함으로 잠그고 allowed는 파일 묶음을 이름 접두로 허용한다 (§4). 절대 경로·`..` 경로 요소는 허용하지 않는다. 비어 있지 않은 allowed는 모든 touches를 포함해야 하며 위반은 `touches_outside_allowed`다. 빈 allowed는 spec 산문으로 허용 범위를 판정한다. `brief`는 선택 object 또는 null이고, object면 why·what·how 셋 모두 1–400 rune·줄바꿈 없음이며 다른 키는 거부한다. 인라인 Markdown은 허용한다.
 
 Task 둘 이상이고 `goal-review`가 없으면 마지막 리뷰 Task와 다른 모든 Task에 대한 의존을 덧붙인다 (§4). 등록은 store 트랜잭션 하나라 id 중복·검증 실패 때 일부만 남지 않는다. 성공 후 대상 엔진을 깨운다 (`core/store/tasks.go`, `core/graph/goal_review.go`, `cmd/theora/tasks.go`).
 
