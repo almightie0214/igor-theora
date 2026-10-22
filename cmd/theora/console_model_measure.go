@@ -9,10 +9,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// measureModel asks the provider for the requested parts of one model, its
-// window and its accepted strengths, and writes nothing. Only one measurement
-// runs at a time, each has a 2 minute cap, and a cancelled request stops its
-// measurement.
 func (c *consoleControl) measureModel(ctx context.Context, data []byte) (consoleRow, int, error) {
 	var input struct {
 		Provider string `json:"provider"`
@@ -36,14 +32,13 @@ func (c *consoleControl) measureModel(ctx context.Context, data []byte) (console
 	if err != nil {
 		return nil, 400, errors.New("연결된 계정이 없다")
 	}
-	// A request queued behind the running measurement ends with its own request.
+	// A queued request ends with its caller, not with the measurement it waits on.
 	gate := c.measureSlot()
 	select {
 	case gate <- struct{}{}:
 		defer func() { <-gate }()
 	default:
-		// The slot is taken, so this request waits for it; the test seam reports
-		// that wait, which makes the serialization check a positive signal.
+		// The test seam reports this wait so serialization is a signal, not a timeout.
 		if c.measureQueued != nil {
 			c.measureQueued()
 		}
@@ -60,17 +55,14 @@ func (c *consoleControl) measureModel(ctx context.Context, data []byte) (console
 	return measureParts(ctx, client, input.Model, input.Window, input.Efforts), 200, nil
 }
 
-// measurePreset is the measurement preset. Like every other console read it
-// never refreshes a token: the engine owns refresh (§1.2·§8.1·§18.9), so an
-// expired token ends the measurement with an error.
+// Console reads never refresh a token; the engine owns refresh (§1.2·§8.1·§18.9).
 func (c *consoleControl) measurePreset(provider string, auth *codex.Auth) codex.Options {
 	opts := c.providerPreset(provider, auth)
 	opts.NoRefresh = true
 	return opts
 }
 
-// measureParts measures the requested parts separately, so a failed window
-// still returns the strengths and each error keeps its own field.
+// Parts are measured apart so a failed window still returns the strengths.
 func measureParts(ctx context.Context, client *codex.Client, model string, window, efforts bool) consoleRow {
 	row := consoleRow{}
 	if window {
@@ -86,7 +78,6 @@ func measureParts(ctx context.Context, client *codex.Client, model string, windo
 	return row
 }
 
-// measureErrorText is the stripped error message, or "" for success.
 func measureErrorText(err error) string {
 	if err == nil {
 		return ""
@@ -94,9 +85,6 @@ func measureErrorText(err error) string {
 	return strings.Join(strings.Fields(err.Error()), " ")
 }
 
-// measureSlot is the one measurement slot. A caller that waits for it observes
-// its own context, so a cancelled request returns instead of waiting for the
-// running measurement.
 func (c *consoleControl) measureSlot() chan struct{} {
 	c.measureMu.Lock()
 	defer c.measureMu.Unlock()

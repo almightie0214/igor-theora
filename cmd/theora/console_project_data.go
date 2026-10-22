@@ -17,8 +17,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Project reads observe execution support and intent without changing control,
-// migrating databases, or consulting engine settings, quotas or inbox state.
+// These reads must not change control, migrate databases, or consult engine settings, quotas or inbox state.
 type consoleProjectData struct {
 	Projects      []consoleProjectSource `json:"projects"`
 	Execution     map[string]consoleRow  `json:"execution"`
