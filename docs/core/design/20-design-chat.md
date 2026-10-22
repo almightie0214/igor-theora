@@ -129,7 +129,7 @@ FinishDesignReviewRegistration은 답·notice와 terminal delivery만 저장하�
 
 재시작 시 이미 PASS인 미완료 review를 다시 리뷰하거나 자동 등록하지 않는다. 출처 행동이 review면 PASS 답과 등록 준비 안내로 끝내며 등록 확인·등록 실패 안내는 하지 않는다. register 출처만 해당 초안의 등록 판본이 그 PASS의 revision과 같으면 `Goal <id> 등록을 재시작 뒤 확인했습니다.`로 성공을 확인하고, 다르면 등록하지 않은 것으로 보고 다시 요청하도록 notice에 기록한다. 콘솔이 먼저 같은 판본을 등록한 경우에도 성공이며 run id가 다르다는 이유로 실패 안내를 남기지 않는다. PASS 저장 뒤 Goal 쓰기 전에 끊긴 경우와 Goal transaction 뒤 끊긴 경우를 구별하며, 내용이 같은 다른 Goal을 성공으로 간주하지 않는다. PASS 답은 정상 review 종료·등록 경로·재시작 경로가 `designPassAnswer` 하나로 만든다.
 
-콘솔의 `RegisterReadyDesign`은 writer transaction에서 같은 준비 판정을 반복하고 대화의 `registering_turn_id`가 있으면 거부한다. 준비가 아니면 `ErrDesignNotReady`, 요청 revision이 다르면 `ErrDesignDraftChanged`다. 준비 판정·Goal 쓰기·초안 연결은 하나의 transaction이며 끝난 PASS run을 `registered_run`으로 기록한다. 모델은 호출하지 않는다. commit 뒤 issue 동기화 실패는 Goal을 되돌리지 않고 warning과 `theora goal issue <goal>` 안내를 반환하며 엔진을 깨운다. 설계 발행과 Task admission은 다음 엔진 tick이 §4.3-1에 따라 수행한다.
+콘솔의 `RegisterReadyDesign`은 writer transaction에서 같은 준비 판정을 반복하고 대화의 `registering_turn_id`가 있으면 거부한다. 준비가 아니면 `ErrDesignNotReady`, 요청 revision이 다르면 `ErrDesignDraftChanged`다. 준비 판정·Goal 쓰기·초안 연결은 하나의 transaction이며 끝난 PASS run을 `registered_run`으로 기록한다. 같은 transaction에서 그 PASS 리뷰 턴(`kind='review'`·같은 PASS run)의 `notice`를 대화 등록이 남기는 성공 안내 `Goal <id>를 등록했습니다. [Goal 확인](/projects).`로 바꾼다. 턴은 제자리에 남고 답·`unread`·`delivery`는 바뀌지 않으므로, 이미 등록 준비 안내가 있던 턴이 다시 미읽음이 되지 않는다. 등록이 거부·rollback되면 안내도 그대로다. 모델은 호출하지 않는다. commit 뒤 issue 동기화 실패는 Goal을 되돌리지 않고 warning과 `theora goal issue <goal>` 안내를 반환하며 엔진을 깨운다. 설계 발행과 Task admission은 다음 엔진 tick이 §4.3-1에 따라 수행한다.
 
 ### 20.7 끼어들기와 정지
 
