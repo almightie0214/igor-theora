@@ -54,7 +54,7 @@ func checkMissingPaths(t *testing.T) {
 		{"read_file", "q/y.md", `tool_error: not found: "q/y.md"; "./" has ["docs/"]`},
 		{"read_file", "{tmp}/q/r.md", `tool_error: not found: "{tmp}/q/r.md"; "{tmp}/" has ["p.md"]`},
 		{"list_dir", "docs/nope", `tool_error: not found: "docs/nope"; "docs/" has ["a/","b.md","x, y.md"]`},
-		{"delete_file", "docs/b.md/x", `tool_error: not found: "docs/b.md/x"; "docs/" has [`},
+		{"delete_file", "docs/missing.md", `tool_error: not found: "docs/missing.md"; "docs/" has ["a/","b.md","x, y.md"]`},
 	} {
 		t.Run(tc.tool+"/"+tc.path, func(t *testing.T) {
 			out, denied := invokeTool(t, s, tc.tool, map[string]any{"path": tc.path})
