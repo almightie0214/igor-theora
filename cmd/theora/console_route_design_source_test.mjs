@@ -268,4 +268,39 @@ assert.equal($('design-text').value,'pending draft');finishFile();await flush();
 assert.match($('design-files').textContent,/pending.txt/);assert.equal(await composeRecords.get(0).files[0].blob.text(),'pending bytes');
 assert.deepEqual(composeRecords.get('B:0'),oldDraft);assert.deepEqual(composeRecords.get(':0'),oldDraft);
 console.log('PASS pending attachment follows the shared draft across project changes without migrating or clearing old project-zero keys');
+for(const outcome of [400,503,'transport']) {
+ await modelScreen(false);
+ $('design-project').value='A';$('design-project').onchange();await flush();
+ const text='same draft after '+outcome,bytes='retry bytes';
+ $('design-text').value=text;$('design-text').dispatchEvent({type:'input'});
+ $('design-file-input').dispatchEvent({type:'change',target:{files:[new File([bytes],'retry.txt',{type:'text/plain'})],value:''}});await flush();
+ const fetchBase=F.context.fetch;let first=true;
+ apiOverrides.set('/design/send',{error:'first send not accepted'});
+ F.context.fetch=async(path,options)=>{
+  const response=await fetchBase(path,options);
+  if(new URL(path,F.location).pathname==='/design/send'&&first) {
+   first=false;
+   if(outcome==='transport')throw Error('send connection lost');
+   return {...response,status:outcome,ok:false};
+  }
+  return response;
+ };
+ const before=writes.length;$('design-send').click();await flush();
+ assert.equal(writes.length,before+1);const original=writes.at(-1),body=JSON.parse(original.options.body);
+ assert.equal(original.url.searchParams.get('project'),'A');
+ assert.match($('design-error').textContent,outcome==='transport'?/전송 결과 미확인/:/first send not accepted/);
+ $('design-project').value='B';$('design-project').onchange();await flush();
+ assert.equal($('design-project').value,'B');assert.equal($('design-text').value,text);
+ assert.match($('design-files').textContent,/retry.txt/);chip(picks.S);
+ apiOverrides.set('/design/send',{chat:1,turn:1});$('design-send').click();await flush();
+ assert.equal(writes.length,before+2);const next=writes.at(-1),nextBody=JSON.parse(next.options.body),target=outcome===400?'B':'A';
+ assert.equal(next.url.searchParams.get('project'),target,'retry destination must follow certainty and source identity');
+ if(outcome===400) {
+  assert.notEqual(nextBody.request_id,body.request_id,'a new destination is a new request');
+  assert.deepEqual({...nextBody,request_id:body.request_id},body,'project change must retain the full draft payload');
+ }else assert.deepEqual(nextBody,body,'uncertain results must keep the exact request_id and payload');
+ assert.equal(F.location.searchParams.get('source'),target);assert.equal(composeRecords.get(0),undefined);
+ F.context.fetch=fetchBase;
+}
+console.log('PASS new-chat retries: confirmed rejection retargets unchanged text/attachment/model with a new request; server and transport uncertainty keep the original source and exact request');
 console.log('Environment: '+process.version+' '+process.platform+'/'+process.arch+'; shipped console.js/design.js with isolated DOM/API/IndexedDB');
