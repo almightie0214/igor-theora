@@ -14,13 +14,10 @@ function settingsPayload(kind) {
  const addModel=key=>{
   const colon=key.indexOf(':'),provider=key.slice(0,colon),id=key.slice(colon+1);
   const live=state.settings.models[provider]?.find(m=>m.id===id),stored=state.settings.savedModels?.[provider]?.find(m=>m.id===id);
-  const given=!!live && !live.capability_lookup_failed && state.settings.models.status?.[provider]?.ok!==false;
   const windowEdit=state.windowEdits.get(key), effortEdit=state.effortEdits.get(key);
+  const {given,window,efforts,tiers}=V.modelAbility(live,state.settings.models.status?.[provider],stored,windowEdit,effortEdit);
   if(!given && !stored && windowEdit===undefined && effortEdit===undefined)return;
-  const providerTokens=given?Number(live?.provider_tokens||0):0, meta=given?live:stored;
-  const window=providerTokens>0?providerTokens:windowEdit!==undefined?windowEdit:Number(stored?.context_tokens||0);
-  const efforts=given && Array.isArray(live?.reasoning_efforts) ? live.reasoning_efforts : effortEdit!==undefined ? effortEdit : Array.isArray(stored?.reasoning_efforts) ? stored.reasoning_efforts : null;
-  capabilities[key]={context_tokens:window,reasoning_efforts:efforts,service_tiers:meta?.service_tiers??null};
+  capabilities[key]={context_tokens:window,reasoning_efforts:efforts,service_tiers:tiers};
  };
  for(const key of shown)addModel(key);
  for(const key of new Set([...state.windowEdits.keys(),...state.effortEdits.keys()]))if(!shown.includes(key)&&used.has(key)){shown.push(key);addModel(key);}

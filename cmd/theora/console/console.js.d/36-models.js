@@ -63,19 +63,15 @@ function fillModelChoices() {
 }
 function modelParts(key) {
  const colon=key.indexOf(':'),provider=key.slice(0,colon),id=key.slice(colon+1);
- const live=state.settings.models[provider]?.find(m=>m.id===id),status=state.settings.models.status?.[provider];
- const given=!!live && !live.capability_lookup_failed && status?.ok!==false;
- const windowPart=!given || Number(live?.provider_tokens||0)===0;
- const effortPart=!given || !Array.isArray(live?.reasoning_efforts);
+ const live=state.settings.models[provider]?.find(m=>m.id===id),stored=state.settings.savedModels?.[provider]?.find(m=>m.id===id);
+ const {windowPart,effortPart}=V.modelAbility(live,state.settings.models.status?.[provider],stored,state.windowEdits.get(key),state.effortEdits.get(key));
  return {provider,model:id,windowPart,effortPart};
 }
 function modelValues(key) {
  const colon=key.indexOf(':'),provider=key.slice(0,colon),id=key.slice(colon+1);
  const live=state.settings.models[provider]?.find(m=>m.id===id),stored=state.settings.savedModels?.[provider]?.find(m=>m.id===id);
- const given=!!live && !live.capability_lookup_failed && state.settings.models.status?.[provider]?.ok!==false;
- const providerWindow=given?Number(live?.provider_tokens||0):0;
- const efforts=given && Array.isArray(live?.reasoning_efforts)?live.reasoning_efforts:state.effortEdits.get(key)??(Array.isArray(stored?.reasoning_efforts)?stored.reasoning_efforts:null);
- return {windowValue:providerWindow>0?providerWindow:state.windowEdits.get(key)??Number(stored?.context_tokens||0),placeholder:Number(live?.context_tokens||0),effortList:efforts||[]};
+ const {window,efforts}=V.modelAbility(live,state.settings.models.status?.[provider],stored,state.windowEdits.get(key),state.effortEdits.get(key));
+ return {windowValue:window,placeholder:Number(live?.context_tokens||0),effortList:efforts||[]};
 }
 function paintModelPanel() {
  const edit=state.editPanel;
