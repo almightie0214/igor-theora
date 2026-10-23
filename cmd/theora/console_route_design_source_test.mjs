@@ -13,7 +13,17 @@ globalThis.MutationObserver=class {observe(){}disconnect(){}};
 const code=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace("import * as V from '/static/views.js';",'const V=globalThis.designViews;');
 const D=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const model={provider:'codex',model:'fixture',effort:'high',context_tokens:200000};
-apiOverrides.set('/api/settings',{roles:{reviewer:[model]},models:{},models_shown:[]});
+const picks=Object.fromEntries(['S','T','U','V','W'].map(name=>[name,{...model,model:name,effort:name==='S'?'low':'high',service_tier:'priority'}]));
+const config=design_model=>({design_model,roles:{reviewer:[model],implementer:[picks.T,picks.U,picks.V]},models:{codex:[model,...Object.values(picks)].map(m=>({id:m.model,reasoning_efforts:['low','high'],service_tiers:[{id:'priority',name:'Fast'}]}))},models_shown:[]});
+const settingsCount=()=>requests.filter(path=>path==='/api/settings').length;
+const modelSaves=()=>writes.filter(w=>w.url.pathname==='/design/model');
+async function choose(m) {
+ $('design-model').click();
+ const option=document.querySelector(`[data-value="codex:${m.model}"]`);assert.ok(option);option.click();await flush();
+}
+const chip=m=>{assert.equal($('design-model').textContent,m.model);assert.equal($('design-effort').value,m.effort);assert.equal($('design-fast').getAttribute('aria-pressed'),String(m.service_tier==='priority'));};
+F.snapshot.providers=[{id:'codex',name:'Codex',connected:true}];
+apiOverrides.set('/api/settings',config(picks.S));
 apiOverrides.set('/api/design',{chats:['A','B'].map(project=>({id:1,title:'same id',project,project_name:project==='A'?'Alpha':'Beta'}))});
 for(const project of ['A','B'])apiOverrides.set('/api/design/1?project='+project,{chat:{id:1,project,model},turns:[],drafts:[]});
 boot('http://fixture.invalid/tasks?project=B',undefined,false,D);
@@ -21,19 +31,34 @@ await flush();
 await move('/design');
 assert.equal($('design-project').value,'B','new conversation must default to the board filter');
 assert.match(document.querySelector('.design-list').textContent,/Alpha.*Beta/s);
-const input=$('design-text');input.value='Beta draft';input.dispatchEvent({type:'input'});await flush();
-assert.equal(composeRecords.get('B:0').text,'Beta draft');
-$('design-project').value='A';$('design-project').onchange();await flush();
-assert.equal($('design-project').value,'A');assert.equal($('design-text').value,'');
-$('design-project').value='B';$('design-project').onchange();await flush();
-assert.equal($('design-text').value,'Beta draft','project switching mixed or lost the draft');
-apiOverrides.set('/design/send',{chat:1,turn:1});
+chip(picks.S);
+const input=$('design-text');input.value='Beta draft';input.dispatchEvent({type:'input'});
+$('design-file-input').dispatchEvent({type:'change',target:{files:[new File(['Beta bytes'],'beta.txt',{type:'text/plain'})],value:''}});await flush();
+assert.equal(composeRecords.get(0).text,'Beta draft');
+assert.equal(await composeRecords.get(0).files[0].blob.text(),'Beta bytes');
+let finishNewPick;apiOverrides.set('/design/model',new Promise(resolve=>finishNewPick=resolve));const saves=modelSaves().length;
+await choose(picks.T);assert.equal(modelSaves().length,saves+1);
+assert.deepEqual(JSON.parse(modelSaves().at(-1).options.body),{chat:0,model:{...picks.T,context_tokens:0}});
+const settingsReads=settingsCount();
+for(const project of ['A','B']) {
+ $('design-project').value=project;$('design-project').onchange();await flush();
+ assert.equal($('design-project').value,project);assert.equal($('design-text').value,'Beta draft');
+ assert.match($('design-files').textContent,/beta.txt/);chip(picks.T);
+}
+assert.equal(settingsCount(),settingsReads);assert.equal(modelSaves().length,saves+1);
+finishNewPick({model:picks.T});await flush();chip(picks.T);
+let finishFirstSend;apiOverrides.set('/design/send',new Promise(resolve=>finishFirstSend=resolve));
 $('design-send').click();await flush();
 assert.equal(writes.at(-1).url.searchParams.get('project'),'B');
-assert.equal(JSON.parse(writes.at(-1).options.body).text,'Beta draft');
+const sent=JSON.parse(writes.at(-1).options.body);
+assert.equal(sent.text,'Beta draft');assert.deepEqual(sent.attachments,[{name:'beta.txt',mime:'text/plain',data:btoa('Beta bytes')}]);
+assert.deepEqual(sent.model,picks.T);
+$('design-project').value='A';$('design-project').onchange();await flush();
+assert.equal($('design-project').value,'A');assert.equal($('design-text').value,'Beta draft');
+finishFirstSend({chat:1,turn:1});await flush();apiOverrides.set('/design/send',{chat:1,turn:1});
 assert.equal(F.location.pathname,'/design/1');assert.equal(F.location.searchParams.get('source'),'B');
 assert.ok(requests.includes('/api/design/1?project=B'));
-assert.equal(composeRecords.get('B:0'),undefined);assert.equal(composeRecords.get('B:1'),undefined);
+assert.equal(composeRecords.get(0),undefined);assert.equal(composeRecords.get('B:1'),undefined);
 $('design-text').value='Beta existing';$('design-text').dispatchEvent({type:'input'});await flush();
 const alpha=document.querySelector('.design-list a[href="/design/1?source=A"]');alpha.click();await flush();
 assert.equal(F.location.searchParams.get('source'),'A');assert.equal($('design-text').value,'');
@@ -62,7 +87,7 @@ assert.equal($('design-project').value,'','all-project board must require an exp
 $('design-text').value='choose first';const before=writes.length;
 $('design-send').click();await flush();assert.equal(writes.length,before);
 assert.match($('design-error').textContent,/프로젝트/);
-console.log('PASS design project routing: board-filter default, all requires selection, all-source labels, actual selector/send/detail navigation, per-project new and same-id composer persistence');
+console.log('PASS design project routing: shared new-chat text/Blob and selected model/effort/Fast across projects, exact send and key 0 cleanup, isolated same-id existing drafts');
 
 const designTables=(project,tables)=>run((project==='A'?'events':'projectStreams.get("B")')+'.handlers.tables({data:'+JSON.stringify(JSON.stringify({project,tables}))+'})');
 const detailPath='/api/design/1?project=B';
@@ -158,9 +183,9 @@ for(const project of ['A','B'])apiOverrides.set('/api/design/1?project='+project
 for(const id of [0,1])composeRecords.set(id,{text:'stored Alpha '+id,files:[{name:'stored-'+id+'.txt',mime:'text/plain',blob:new Blob(['stored bytes '+id],{type:'text/plain'})}]});
 boot('http://fixture.invalid/design/1?source=B',undefined,false,D);await flush();
 assert.equal($('design-text').value,'');assert.doesNotMatch($('design-files').textContent,/stored-/);
-await move('/design?source=B');assert.equal($('design-text').value,'');assert.doesNotMatch($('design-files').textContent,/stored-/);
+await move('/design?source=B');assert.equal($('design-text').value,'stored Alpha 0');assert.match($('design-files').textContent,/stored-0\.txt/);
 await move('/design/1?source=A');assert.equal($('design-text').value,'stored Alpha 1');assert.match($('design-files').textContent,/stored-1\.txt/);
-await move('/design');assert.equal($('design-text').value,'','unselected project showed the startup draft');
+await move('/design');assert.equal($('design-text').value,'stored Alpha 0','new drafts have no project owner');
 for(const id of [1,0]) {
  boot('http://fixture.invalid/design'+(id?'/1':'')+'?source=A',undefined,false,D);await flush();
  assert.equal($('design-text').value,'stored Alpha '+id);assert.match($('design-files').textContent,new RegExp('stored-'+id+'\\.txt'));
@@ -173,5 +198,109 @@ for(const id of [1,0]) {
  boot('http://fixture.invalid/design'+(id?'/1':'')+'?source=A',undefined,false,D);await flush();
  assert.equal($('design-text').value,'');assert.doesNotMatch($('design-files').textContent,/stored-/);
 }
-console.log('PASS stored numeric drafts: startup chat and new-chat text/Blob survive fresh controllers, stay out of foreign/unselected projects, send original bytes and never reappear after acceptance');
+console.log('PASS stored numeric drafts: existing startup draft stays isolated, shared new draft survives sources/fresh controllers, original bytes send and never reappear after acceptance');
+async function modelScreen(existing=true) {
+ composeRecords.clear();apiOverrides.set('/api/settings',config(picks.S));
+ apiOverrides.set('/api/design/1?project=B',{chat:{id:1,project:'B',model},turns:[],drafts:[]});
+ boot('http://fixture.invalid/design'+(existing?'/1':'')+'?source=B',undefined,false,D);await flush();
+ chip(existing?model:picks.S);
+}
+// Each response order produces a different owner for the next new-chat model.
+for(const after of [picks.U,picks.W]) {
+ await modelScreen();let finish;
+ apiOverrides.set('/design/model',new Promise(resolve=>finish=resolve));
+ await choose(picks.U);const count=settingsCount(),details=requests.length;
+ const moving=run('navigate("/design?source=B")');await flush();
+ assert.ok(requests.slice(details).includes('/api/design'),'navigation must reach the draw while the write is held');
+ assert.equal(settingsCount(),count,'settings overtook an earlier pick write');
+ apiOverrides.set('/api/settings',config(after));finish({model:picks.U});await moving;await flush();
+ assert.equal(settingsCount(),count+1);chip(after);
+}
+console.log('PASS new-chat start waits for the remembered pick write, then reads its saved value or a later remote pick');
+
+apiOverrides.set('/api/settings',config(null));
+boot('http://fixture.invalid/design?source=B',undefined,false,D);await flush();chip(model);
+await modelScreen(false);const initialReads=settingsCount();
+apiOverrides.set('/api/settings',config(picks.W));await move('/design/1?source=B');chip(model);
+assert.equal(settingsCount(),initialReads,'opening an existing room must not refresh the start model');
+await move('/design?source=B');chip(picks.W);assert.equal(settingsCount(),initialReads+1);
+apiOverrides.set('/api/settings',config(picks.S));$('design-project').value='A';$('design-project').onchange();await flush();
+chip(picks.W);assert.equal(settingsCount(),initialReads+1);
+$('design-text').value='remote start retained';$('design-text').dispatchEvent({type:'input'});
+apiOverrides.set('/design/send',{chat:1,turn:1});$('design-send').click();await flush();
+assert.equal(writes.at(-1).url.pathname,'/design/send');assert.equal(JSON.parse(writes.at(-1).options.body).model.model,'W');
+console.log('PASS null uses reviewer, next new chat reads remote pick, project-only moves and sends keep the started choice');
+
+for(const pick of [null,picks.V]) {
+ await modelScreen();let finish;
+ apiOverrides.set('/api/settings',new Promise(resolve=>finish=resolve));const count=settingsCount();
+ const moving=run('navigate("/design?source=B")');await flush();assert.equal(settingsCount(),count+1);
+ if(pick){apiOverrides.set('/design/model',{model:pick});await choose(pick);}
+ finish(config(picks.W));await moving;await flush();chip(pick||picks.W);
+}
+console.log('PASS delayed start settings uses the response unless a newer local pick owns the choice');
+
+for(const pick of [null,picks.U]) {
+ await modelScreen();
+ if(pick){apiOverrides.set('/design/model',{model:pick});await choose(pick);}
+ let deny;apiOverrides.set('/api/settings',new Promise((resolve,reject)=>deny=reject));
+ const moving=run('navigate("/design?source=B")');await flush();deny(new Error('start settings unavailable'));await moving;await flush();
+ chip(pick||picks.S);assert.match($('toasts').textContent,/start settings unavailable/);
+ const text=$('design-text');assert.equal(text.disabled,false);text.value='still editable';text.dispatchEvent({type:'input'});await flush();
+ assert.equal(composeRecords.get(0).text,'still editable');
+}
+console.log('PASS settings failure still opens an editable new chat with the latest known server or local start');
+
+await modelScreen();let denyPick;
+apiOverrides.set('/design/model',new Promise((resolve,reject)=>denyPick=reject));
+await choose(picks.U);denyPick(new Error('pick not saved'));await flush();assert.match($('toasts').textContent,/pick not saved/);
+await move('/design?source=B');chip(picks.U);
+await move('/design/1?source=B');chip(model);await move('/design?source=B');chip(picks.S);
+console.log('PASS failed pick is visible as an error and supplies exactly one new-chat start before server authority returns');
+await modelScreen(false);
+const oldDraft={text:'untouched old key',files:[]};composeRecords.set('B:0',oldDraft);composeRecords.set(':0',oldDraft);
+let finishFile;const slowFile=new File(['pending bytes'],'pending.txt',{type:'text/plain'});
+slowFile.arrayBuffer=()=>new Promise(resolve=>finishFile=()=>resolve(new TextEncoder().encode('pending bytes').buffer));
+$('design-text').value='pending draft';$('design-text').dispatchEvent({type:'input'});
+$('design-file-input').dispatchEvent({type:'change',target:{files:[slowFile],value:''}});await flush();
+$('design-project').value='A';$('design-project').onchange();await flush();
+assert.equal($('design-text').value,'pending draft');finishFile();await flush();
+assert.match($('design-files').textContent,/pending.txt/);assert.equal(await composeRecords.get(0).files[0].blob.text(),'pending bytes');
+assert.deepEqual(composeRecords.get('B:0'),oldDraft);assert.deepEqual(composeRecords.get(':0'),oldDraft);
+console.log('PASS pending attachment follows the shared draft across project changes without migrating or clearing old project-zero keys');
+for(const outcome of [400,503,'transport']) {
+ await modelScreen(false);
+ $('design-project').value='A';$('design-project').onchange();await flush();
+ const text='same draft after '+outcome,bytes='retry bytes';
+ $('design-text').value=text;$('design-text').dispatchEvent({type:'input'});
+ $('design-file-input').dispatchEvent({type:'change',target:{files:[new File([bytes],'retry.txt',{type:'text/plain'})],value:''}});await flush();
+ const fetchBase=F.context.fetch;let first=true;
+ apiOverrides.set('/design/send',{error:'first send not accepted'});
+ F.context.fetch=async(path,options)=>{
+  const response=await fetchBase(path,options);
+  if(new URL(path,F.location).pathname==='/design/send'&&first) {
+   first=false;
+   if(outcome==='transport')throw Error('send connection lost');
+   return {...response,status:outcome,ok:false};
+  }
+  return response;
+ };
+ const before=writes.length;$('design-send').click();await flush();
+ assert.equal(writes.length,before+1);const original=writes.at(-1),body=JSON.parse(original.options.body);
+ assert.equal(original.url.searchParams.get('project'),'A');
+ assert.match($('design-error').textContent,outcome==='transport'?/전송 결과 미확인/:/first send not accepted/);
+ $('design-project').value='B';$('design-project').onchange();await flush();
+ assert.equal($('design-project').value,'B');assert.equal($('design-text').value,text);
+ assert.match($('design-files').textContent,/retry.txt/);chip(picks.S);
+ apiOverrides.set('/design/send',{chat:1,turn:1});$('design-send').click();await flush();
+ assert.equal(writes.length,before+2);const next=writes.at(-1),nextBody=JSON.parse(next.options.body),target=outcome===400?'B':'A';
+ assert.equal(next.url.searchParams.get('project'),target,'retry destination must follow certainty and source identity');
+ if(outcome===400) {
+  assert.notEqual(nextBody.request_id,body.request_id,'a new destination is a new request');
+  assert.deepEqual({...nextBody,request_id:body.request_id},body,'project change must retain the full draft payload');
+ }else assert.deepEqual(nextBody,body,'uncertain results must keep the exact request_id and payload');
+ assert.equal(F.location.searchParams.get('source'),target);assert.equal(composeRecords.get(0),undefined);
+ F.context.fetch=fetchBase;
+}
+console.log('PASS new-chat retries: confirmed rejection retargets unchanged text/attachment/model with a new request; server and transport uncertainty keep the original source and exact request');
 console.log('Environment: '+process.version+' '+process.platform+'/'+process.arch+'; shipped console.js/design.js with isolated DOM/API/IndexedDB');

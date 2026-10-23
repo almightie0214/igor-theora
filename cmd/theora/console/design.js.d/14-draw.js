@@ -3,11 +3,13 @@
   valid=()=>sequence===drawSequence&&current();
   const source=options.source||'';
   composeHome=options.projects?.find(p=>p.current)?.id||composeHome;
-  const entering=!root.querySelector('.design-layout');
+  const entering=!root.querySelector('.design-layout'),starting=!id&&(entering||chatID!==0);
+  const change=pickChange,writes=modelWrites,readSettings=entering||starting;
   const picked=pickedChat;pickedChat=false;
-  let list,detail,config;
+  let list,detail,config,configError;
+  const configRead=readSettings?writes.then(()=>get('/api/settings')).catch(error=>{if(entering)throw error;configError=error;return null;}):null;
   try {
-   [list,detail,config]=await Promise.all([get('/api/design'),id?get('/api/design/'+id,undefined,source):null,entering?get('/api/settings'):null]);
+   [list,detail,config]=await Promise.all([get('/api/design'),id?get('/api/design/'+id,undefined,source):null,configRead]);
   }catch(error) {
    if(!valid())return;
    if(!entering&&(chatID!==id||chatSource!==source)) {
@@ -21,7 +23,13 @@
   }
   if(!valid())return;
   if(config)settings=config;
-  const sameChat=chatID===id&&chatSource===source&&!entering;
+  if(readSettings) {
+   if(config&&pickChange===change&&!pickUnsaved)knownStart=config.design_model||settings?.roles.reviewer?.[0];
+   else if(starting&&(configError||pickChange===change))pickUnsaved=false;
+  }
+  if(configError)fail(configError);
+  const sameChat=chatID===id&&(chatSource===source||!id)&&!entering;
+  if(sameChat&&!id){chatSource=source;if(editor)editor.source=source;if($('design-project'))$('design-project').value=source;}
   data=detail;
   for(const t of data?.turns||[])t.undo_result=undoResults.get(composeKey(t.id,source));
   if(accepted?.chat===id&&detail?.turns.some(t=>t.id===accepted.turn))accepted=null;
@@ -29,7 +37,8 @@
    chatDialog?.close();selectedDraft='';choiceState=null;stopTarget=null;folds.clear();
    accepted=null;sending=false;stopping=false;
    chatID=id;chatSource=source;files=[];fileError='';progress.clear();
-   setRoomModel(data?.chat.model||settings?.roles.reviewer?.[0]);
+   setRoomModel(id?data?.chat.model||settings?.roles.reviewer?.[0]:knownStart||settings?.roles.reviewer?.[0]);
+   if(!id)modelDirty=true;
   }
   if(sameChat&&!modelSaving&&!editor?.editing)setRoomModel(data?.chat.model);
   // Hidden panes report zero offsets.

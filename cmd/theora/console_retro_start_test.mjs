@@ -18,7 +18,7 @@ const error=()=>$('retro-start-error').textContent;
 const jsonBody=()=>JSON.parse(sends().at(-1).options.body);
 const reply=(status,data)=>({...response(data),status,ok:status===200});
 
-async function start(source='A') {
+async function start(source='A',initial=reviewer) {
  requests.length=0;writes.length=0;sendStatus=200;settingsStatus=200;holdSettings=false;holdSend=false;
  snapshot.inbox=[{...card}];sourceInboxes.set('B',[{...card,source:'Beta original'}]);
  snapshot.providers=[{id:'codex',name:'Codex',connected:true},{id:'claude',name:'Claude',connected:true}];
@@ -45,7 +45,7 @@ async function start(source='A') {
  const dialog=$('retro-start-dialog');assert.ok(dialog?.open,'retro click opens the selection dialog');
  assert.equal(sends().length,0,'opening is not sending');
  assert.equal($('inbox').hidden,true);assert.equal($('bell').getAttribute('aria-expanded'),'false');
- assert.equal(model().value,'codex:A');assert.equal(shownEffort(),'xhigh');
+ assert.equal(model().value,initial.provider+':'+initial.model);assert.equal(shownEffort(),initial.effort);
  assert.equal(document.activeElement,model());
  assert.equal(requests.filter(path=>path.startsWith('/api/settings')).length,1);
  return dialog;
@@ -78,6 +78,12 @@ assert.equal(sends().length,1);
 assert.deepEqual(jsonBody().model,{provider:'codex',model:'A',effort:'xhigh',service_tier:'priority'});
 assert.equal(dialog.open,false);assert.equal(location.pathname,'/design/19');
 console.log('PASS unchanged model outside shown list retains initial tier but does not send context_tokens');
+
+settings.design_model={provider:'claude',model:'C',effort:'low',context_tokens:123456};
+dialog=await start('A',settings.design_model);await submit();
+assert.equal(sends().length,1);assert.deepEqual(jsonBody().model,{provider:'claude',model:'C',effort:'low'});
+assert.equal(dialog.open,false);delete settings.design_model;
+console.log('PASS server design_model initializes model and effort and is sent unchanged without context_tokens');
 
 for(const method of ['cancel','Escape']){
  dialog=await start();

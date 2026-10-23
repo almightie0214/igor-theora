@@ -69,7 +69,7 @@
    if(!active())return;
    if(!e.retry?.uncertain&&!text.trim()&&!files.length){fileError='메시지나 첨부를 추가하세요';paintFiles();return;}
    payload.attachments=files.map(({name,mime,data})=>({name,mime,data}));
-   const intent=JSON.stringify(payload),edit=e.editing;
+   const intent=JSON.stringify({source:chatSource,payload}),edit=e.editing;
    if(!e.retry||(!e.retry.uncertain&&e.retry.intent!==intent))e.retry={source:chatSource,intent,payload:{...payload,request_id:crypto.randomUUID()},change,files:[...files],edit};
    const request=e.retry;
    request.uncertain=true;
