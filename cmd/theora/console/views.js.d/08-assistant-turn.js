@@ -34,7 +34,13 @@ export function projectMenu(p) {
 export function projectForm(kind, values={}) {
  if(kind==='prefix')return `<label>Goal 접두<input id="project-prefix" aria-label="Goal 접두" aria-describedby="project-prefix-note" value="${esc(values.prefix||'G')}"></label><p id="project-prefix-note" class="dialog-note">대문자 1~3자 · T 제외 · 다른 프로젝트와 겹칠 수 없음</p><p id="project-error" class="error-text" role="alert"></p>`;
  const name=kind==='move'?'':`<label>이름<input id="project-name" aria-label="이름" value="${esc(values.name||'')}"></label>`;
- const path=kind==='rename'?'':`<label>경로<input id="project-path" aria-label="경로" required autofocus value="${esc(values.path||'')}"></label>`;
+ const path=kind==='rename'?'':`<label for="project-path">경로</label><div class="project-path-row"><input id="project-path" aria-label="경로" required autofocus value="${esc(values.path||'')}">${smallButton('찾아보기','type="button" data-action="folder-browse"')}</div>`;
  const start=kind==='rename'?'':`<p id="project-status" role="status"></p><div id="project-start" hidden><label><input type="radio" name="project-start" value="init" checked> 새 저장소</label><label><input type="radio" name="project-start" value="clone"> 저장소 주소에서 가져오기</label><label id="project-clone-row" hidden>주소<input id="project-clone" aria-label="저장소 주소"></label></div><p id="project-actions"></p>`;
  return name+path+start+'<p id="project-error" class="error-text" role="alert"></p>';
+}
+export function folderForm() {
+ return `<p id="folder-path" class="mono" data-user role="status">불러오는 중…</p><div class="folder-tools">${smallButton('위로','type="button" data-action="folder-up" disabled')}${smallButton('새 폴더','type="button" data-action="folder-new" disabled')}</div><div id="folder-new-row" hidden><input id="folder-name" aria-label="새 폴더 이름">${smallButton('만들기','type="button" data-action="folder-create"')}${smallButton('취소','type="button" data-action="folder-new-cancel"')}</div><div id="folder-list" aria-label="폴더 목록"></div><p id="folder-error" class="error-text" role="alert"></p>`;
+}
+export function folderRows(folders) {
+ return folders.length?folders.map(folder=>`<button type="button" class="folder-row" data-action="folder-open" data-path="${esc(folder.path)}" title="${esc(folder.name)}"><span aria-hidden="true">${icons.folder}</span><span data-user>${esc(folder.name)}</span></button>`).join(''):'<p class="dialog-note">하위 폴더 없음</p>';
 }

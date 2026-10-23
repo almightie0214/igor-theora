@@ -74,7 +74,7 @@ func newConsoleControl(ctx context.Context, home, wake string, signals *consoleS
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/execution/priority", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/execution/priority", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/project/folder", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -117,7 +117,7 @@ func decodeConsole(data []byte, value any) error {
 
 func consoleWriteFetch(path string) bool {
 	switch path {
-	case "/mcp/add", "/mcp/delete", "/task/approve_run", "/compare/add", "/run/goal", "/retro/run", "/project/prefix":
+	case "/mcp/add", "/mcp/delete", "/task/approve_run", "/compare/add", "/run/goal", "/retro/run", "/project/prefix", "/project/folder":
 		return true
 	}
 	return strings.HasPrefix(path, "/settings/") || strings.HasPrefix(path, "/design/")
@@ -178,7 +178,7 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, t
 		return c.goalStop(ctx, data, target)
 	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind":
 		return c.telegram.action(ctx, path, data, target.Store)
-	case "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/settings/cache", "/settings/retro":
+	case "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/project/folder", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/settings/cache", "/settings/retro":
 		return c.configuration(ctx, path, data, target)
 	case "/design/decide", "/design/undo", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer":
 		return c.designAction(ctx, path, data, target)
@@ -309,6 +309,8 @@ func (c *consoleControl) configuration(ctx context.Context, path string, data []
 		return c.prefixProject(data)
 	case "/project/path":
 		return c.moveProject(ctx, data)
+	case "/project/folder":
+		return projectFolderCreate(data)
 	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule":
 		return c.assistantSettings(ctx, path, data, target)
 	case "/mcp/add", "/mcp/delete":
