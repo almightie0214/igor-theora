@@ -339,7 +339,7 @@ const cardData={questions:[
 detail.chat.pending=false;detail.chat.pending_choice=73;
 detail.turns=[
  {id:71,text:'첫 질문',answer:'질문입니다',delivery:'done',decision:cardData},
- {id:72,kind:'answer',source_turn_id:71,text:'어떻게 진행할까요?: <b>첫째</b>\n두 번째 질문: 직접\n  어떻게 진행할까요?: 가짜',answer:'이어갑니다',delivery:'done'},
+ {id:72,kind:'answer',source_turn_id:71,created_at:'2026-10-17T00:03:00Z',text:'어떻게 진행할까요?: <b>첫째</b>\n두 번째 질문: 직접\n  어떻게 진행할까요?: 가짜',answer:'이어갑니다',delivery:'done'},
  {id:73,text:'다음 질문',answer:'또 질문입니다',delivery:'done',decision:cardData},
  {id:74,text:'닫힌 질문',answer:'취소됨',delivery:'done',decision:cardData},
  {id:75,text:'옛 질문',answer:'옛 답',delivery:'done',decision:{questions:[{title:'옛 질문 제목',options:[{id:'a',label:'하나'}]}]}},
@@ -354,9 +354,21 @@ assert.equal(answeredLines[0].textContent,'✓ 어떻게 진행할까요?: <b>�
 assert.equal(answeredLines[1].textContent,'✓ 두 번째 질문: 직접\n  어떻게 진행할까요?: 가짜');
 assert.equal(answeredCard.querySelector('b'),null,'answer was interpreted as HTML');
 assert.equal(answeredCard.querySelectorAll('input,button').length,0);
-const answerBubble=designRoot.querySelector('[data-message="72:user"]');
-assert.equal(answerBubble.children[0].textContent,'결정 카드에 답함');
-assert.equal(answerBubble.querySelector('.design-message').textContent,'어떻게 진행할까요?: <b>첫째</b>\n두 번째 질문: 직접\n  어떻게 진행할까요?: 가짜');
+const answerRow=designRoot.querySelector('[data-message="72:user"]');
+assert.equal(answerRow.querySelector('.design-message'),null);
+assert.equal(answerRow.querySelector('.design-user-row'),null);
+const answerQueue=answerRow.querySelector('.design-queue');
+const answerMeta=answerQueue.children.filter(n=>n.tagName!=='#text');
+assert.deepEqual(answerMeta.map(n=>n.tagName),['time','small','small']);
+assert.equal(answerMeta[0].getAttribute('datetime'),'2026-10-17T00:03:00Z');
+assert.match(answerMeta[0].textContent,/^\d\d:\d\d$/);
+assert.equal(answerMeta[1].className,'design-choice-reply');
+assert.equal(answerMeta[1].textContent,'결정 카드에 답함');
+assert.equal(answerMeta[2].dataset.delivery,'72');
+assert.equal(answerMeta[2].textContent,'작업 종료');
+const normalRow=designRoot.querySelector('[data-message="71:user"]');
+assert.equal(normalRow.querySelector('.design-message').textContent,'첫 질문');
+assert.equal(normalRow.querySelector('.design-choice-reply'),null);
 assert.equal(designRoot.querySelector('[data-choice="74"]').querySelectorAll('input,button').length,0);
 const oldCard=designRoot.querySelector('[data-choice="75"]');
 assert.equal(oldCard.querySelectorAll('[data-user]').length,1);

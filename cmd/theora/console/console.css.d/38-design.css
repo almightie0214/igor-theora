@@ -74,7 +74,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-choice [hidden]{display:none}
 .design-choice-done{background:var(--done-bg)}
 .design-choice-answer{margin-bottom:0}
-.design-choice-reply{display:block;text-align:right;color:var(--text-sub);font-size:var(--fs-sm);margin-bottom:4px}
+.design-choice-reply{color:var(--text-sub);font-size:var(--fs-xs)}
 .design-choice-questions{display:flex;flex-direction:column;gap:8px;margin-top:16px}
 .design-choice-question{margin-top:0;padding:14px}
 .design-choice-question p{margin:4px 0 0;color:var(--text-sub)}
