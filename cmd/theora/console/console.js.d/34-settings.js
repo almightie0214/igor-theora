@@ -99,7 +99,14 @@ async function loadCache() {
   state.cacheReport={error:error.message};
  }
  const box=document.querySelector('[data-cache-report]');
- if(box){box.innerHTML=V.cacheReport(state.cacheReport,state.settings.cache);tableSizing.layout();}
+ if(box){
+  const focused=box.contains(document.activeElement)?document.activeElement:null;
+  const key=['cache','sort','size'].find(key=>focused?.dataset[key]!==undefined);
+  const selector=key?`[data-${key}="${CSS.escape(focused.dataset[key])}"]`:focused?.matches('.table-scroll')?'.table-scroll':null;
+  box.innerHTML=V.cacheReport(state.cacheReport,state.settings.cache);
+  tableSizing.layout();
+  if(selector)box.querySelector(selector)?.focus({preventScroll:true});
+ }
 }
 onAction('settings-retry', async button=>{autosave(button.dataset.kind);clearTimeout(state.saveTimer);state.saveTimer=null;await flushSettings();});
 for(const [name, accepted] of [['settings-confirm-ok',true],['settings-confirm-cancel',false]])

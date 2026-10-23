@@ -71,10 +71,13 @@ assert.equal(groups().length,5);assert.equal(cacheToggle('hive').getAttribute('a
 await move('/settings/accounts');run('cacheTag=6');
 await move('/settings/execution');await flush();
 assert.equal(run('cachePending.length'),2,'re-entry did not read again');
+cacheToggle('hive').focus();
 run('cachePending.at(-1).release()');await flush();
+assert.ok(document.activeElement===cacheToggle('hive'),'a statistics success lost the provider toggle focus');
 assert.equal(cells('claude/m')[1],'18.3% 절약','the re-entered visit did not paint its own reply');
 run('cachePending.at(0).release()');await flush();
 assert.equal(cells('claude/m')[1],'18.3% 절약','a previous visit reply overwrote the re-entered table');
+assert.ok(document.activeElement===cacheToggle('hive'),'an abandoned statistics reply moved focus');
 await move('/settings/accounts');run('cachePending.length=0;cacheTag=7;cacheFail=true');
 await move('/settings/execution');await flush();
 assert.equal(run('cachePending.length'),1,'the abandoned failing read did not start');
@@ -86,11 +89,14 @@ assert.equal(cells('claude/m')[1],'20.3% 절약','the second re-entered visit di
 run('cachePending.at(0).release()');await flush();
 assert.equal(cells('claude/m')[1],'20.3% 절약','an abandoned visit failure replaced the re-entered table');
 assert.doesNotMatch(document.querySelector('#cache-section [data-cache-report]').textContent,/cache rows unavailable/);
-await move('/settings/accounts');run('cacheHold=false;cacheFail=true');
+await move('/settings/accounts');run('cachePending.length=0;cacheHold=true;cacheFail=true');
 await move('/settings/execution');await flush();
+cacheToggle('hive').focus();
+run('cachePending.at(-1).release()');await flush();
+assert.ok(document.activeElement===cacheToggle('hive'),'a statistics failure lost the provider toggle focus');
 assert.match(document.querySelector('#cache-section [data-cache-report]').textContent,/cache rows unavailable/);
 assert.equal(groups().length,5);assert.equal(cacheToggle('hive').getAttribute('aria-pressed'),'true');
-await move('/settings/accounts');run('cacheFail=false;cacheEmpty=true');
+await move('/settings/accounts');run('cacheHold=false;cacheFail=false;cacheEmpty=true');
 await move('/settings/execution');await flush();
 assert.equal(groups().length,5);
 for(const group of groups())assert.match(group.textContent,/최근 7일 기록 없음/);
@@ -99,6 +105,19 @@ assert.notEqual(document.querySelector('#cache-section time'),null,'an empty wee
 await move('/settings/accounts');run('cacheSince=null');
 await move('/settings/execution');await flush();assert.match(footer(),/집계 시작 —/);
 run('cacheEmpty=false;cacheTag=0');
+for(const selector of ['[data-sort="model"]','[data-size="model"]','.table-scroll']){
+ await move('/settings/accounts');run('cachePending.length=0;cacheHold=true');
+ await move('/settings/execution');await flush();
+ document.querySelector('#cache-section '+selector).focus();
+ run('cachePending.at(-1).release()');await flush();
+ assert.ok(document.activeElement===document.querySelector('#cache-section '+selector),'a statistics reply lost focus on '+selector);
+}
+await move('/settings/accounts');run('cachePending.length=0');
+await move('/settings/execution');await flush();
+const outside=$('max-parallel-tasks');outside.focus();
+run('cachePending.at(-1).release()');await flush();
+assert.ok(document.activeElement===outside,'a statistics reply moved focus from outside its report');
+run('cacheHold=false');
 console.log('PASS execution cache card: three sections, provider model effects and reasons, full-map autosave, empty and error states, tab-entry reads and stale-visit guards');
 // Clear this block's kept draft and mark so later queue assertions count only their own kind.
 run('state.saveDrafts.delete("cache");state.saveMarks.delete("cache");state.saveQueue.delete("cache")');
