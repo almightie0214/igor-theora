@@ -19,7 +19,7 @@ type DesignReadyDraft struct {
 }
 
 func (s *Store) DesignReady(ctx context.Context) (ready []DesignReadyDraft, err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}

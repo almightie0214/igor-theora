@@ -27,7 +27,6 @@ func checkDesignReply(text string, meta DesignTurnMeta, next *DesignTurnNext) er
 	return nil
 }
 
-// Source initialization takes writer authority before testing admission state.
 func (s *Store) AnswerDesignTurnThen(ctx context.Context, turn, run int64, text string, meta DesignTurnMeta, at time.Time, next *DesignTurnNext) (err error) {
 	if err = checkDesignReply(text, meta, next); err != nil {
 		return err
@@ -165,9 +164,6 @@ func (s *Store) FinishDesignReviewRegistration(ctx context.Context, chat, turn, 
 		return err
 	}
 	defer rollback(tx, &err)
-	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE id=?`, chat); err != nil {
-		return err
-	}
 	if err = fillDesignSources(ctx, tx); err != nil {
 		return err
 	}
