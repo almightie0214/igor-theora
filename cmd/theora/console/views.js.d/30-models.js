@@ -29,15 +29,14 @@ const roleOrder=['implementer','reviewer','maestro','briefer','curator','retro']
 export function modelUsers(roles,key) {
  return roleOrder.map(name=>[name,(roles[name]||[]).filter(r=>r.provider && r.provider+':'+r.model===key).length]).filter(([,count])=>count).map(([name,count])=>roleName(name)+' '+count).join(' · ');
 }
-function modelAbilities(provider,m,status,saved,windowEdits,effortEdits) {
- const key=provider+':'+m.id, stored=(saved[provider]||[]).find(s=>s.id===m.id)||{};
- const given=!m.capability_lookup_failed && status?.ok!==false;
- const providerWindow=given?Number(m.provider_tokens||0):0;
- const providerEfforts=given && Array.isArray(m.reasoning_efforts)?m.reasoning_efforts:null;
- const typed=windowEdits[key], typedEfforts=effortEdits[key];
- const window=providerWindow>0?providerWindow:typed!==undefined?typed:Number(stored.context_tokens||0);
- const efforts=providerEfforts??typedEfforts??(Array.isArray(stored.reasoning_efforts)?stored.reasoning_efforts:null);
- return {key,stored,given,providerWindow,providerEfforts,window,efforts,tier:given?m.service_tiers:(stored.service_tiers??m.service_tiers)};
+export function modelAbility(live,status,stored,windowEdit,effortEdit) {
+ const given=!!live && !live.capability_lookup_failed && status?.ok!==false;
+ const providerWindow=given?Number(live.provider_tokens||0):0;
+ const providerEfforts=given && Array.isArray(live.reasoning_efforts)?live.reasoning_efforts:null;
+ const window=providerWindow>0?providerWindow:windowEdit!==undefined?windowEdit:Number(stored?.context_tokens||0);
+ const efforts=providerEfforts!==null?providerEfforts:effortEdit!==undefined?effortEdit:Array.isArray(stored?.reasoning_efforts)?stored.reasoning_efforts:null;
+ const tiers=given?live.service_tiers??null:stored?.service_tiers??null;
+ return {given,providerWindow,providerEfforts,window,efforts,tiers,windowPart:providerWindow===0,effortPart:providerEfforts===null};
 }
 const thousands=value=>Number(value).toLocaleString();
 const editable=(cell,key,part,text,note)=>`<td ${cell}>${text}${note}<button type="button" class="cell-edit" data-model-edit="${esc(key)}" data-edit-part="${part}" aria-haspopup="dialog" aria-label="${part==='window'?'창 지정':'지원 강도 지정'}">${icons.pencil}</button></td>`;
@@ -53,8 +52,8 @@ function modelEffortsCell(a,canEdit) {
  return canEdit?editable(cell,a.key,'efforts',text,note):`<td ${cell}>${text}${note}</td>`;
 }
 function modelRow(a,m,state) {
- const users=modelUsers(state.roles,a.key), fast=fastTier({service_tiers:a.tier});
- return `<tr data-model="${esc(m.id)}" data-key="${esc(a.key)}" data-used="${state.checked}"><td data-col="shown"><label class="model-check" title="${state.used?'역할에 설정됨':''}"><input type="checkbox" data-shown="${esc(a.key)}" ${state.checked?'checked':''} ${state.used?'disabled':''}><span class="menu-check" aria-hidden="true"></span></label></td><td data-col="model"><strong title="${esc(m.id)}">${esc(m.id)}</strong>${state.isNew?'<span class="badge">새 모델</span>':''}${state.used?'<small>사용 중</small>':''}</td>${modelWindowCell(a,state.checked&&a.providerWindow===0)}${modelEffortsCell(a,state.checked&&!a.providerEfforts)}<td data-col="fast">${fast?icons.zap:''}</td><td data-col="roles" data-sort-value="${esc(users)}">${esc(users)||'—'}</td></tr>`;
+ const users=modelUsers(state.roles,a.key), fast=fastTier({service_tiers:a.tiers});
+ return `<tr data-model="${esc(m.id)}" data-key="${esc(a.key)}" data-used="${state.checked}"><td data-col="shown"><label class="model-check" title="${state.used?'역할에 설정됨':''}"><input type="checkbox" data-shown="${esc(a.key)}" ${state.checked?'checked':''} ${state.used?'disabled':''}><span class="menu-check" aria-hidden="true"></span></label></td><td data-col="model"><strong title="${esc(m.id)}">${esc(m.id)}</strong>${state.isNew?'<span class="badge">새 모델</span>':''}${state.used?'<small>사용 중</small>':''}</td>${modelWindowCell(a,state.checked&&a.windowPart)}${modelEffortsCell(a,state.checked&&a.effortPart)}<td data-col="fast">${fast?icons.zap:''}</td><td data-col="roles" data-sort-value="${esc(users)}">${esc(users)||'—'}</td></tr>`;
 }
 export function shownModelsCard(models,shown,roles,windowEdits={},effortEdits={},saved={},newModels=new Set(),busy=false,view={}) {
  const usedOnly=view.usedOnly!==false, filtered=String(view.search||''), open=!!view.open, hidden=open?'':' hidden';
@@ -63,7 +62,8 @@ export function shownModelsCard(models,shown,roles,windowEdits={},effortEdits={}
   const note=!status?'목록 받는 중…':!status.ok?'목록을 받지 못함 · 설정값만':!items.length?'이 provider의 모델 없음':'';
   let picked=0;
   const rows=items.map(m=>{
-   const ability=modelAbilities(provider,m,status,saved,windowEdits,effortEdits);
+   const key=provider+':'+m.id, stored=saved[provider]?.find(s=>s.id===m.id);
+   const ability={key,...modelAbility(m,status,stored,windowEdits[key],effortEdits[key])};
    const used=!!modelUsers(roles,ability.key), checked=shown.includes(ability.key)||used;
    if(checked)picked++;
    return modelRow(ability,m,{roles,used,checked,isNew:newModels.has(ability.key)});

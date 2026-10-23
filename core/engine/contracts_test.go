@@ -221,6 +221,7 @@ func TestDesignConversation(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"DesignerStopOnlyThatChat", caseDesignerStopOnlyThatChat},
+		{"DesignerDeletedChat", caseDesignerDeletedChat},
 		{"DesignerContinuesTurn", caseDesignerContinuesTurn},
 		{"DesignerOtherModelWindow", caseDesignerOtherModelWindow},
 		{"DesignerChoiceFiles", caseDesignerChoiceFiles},

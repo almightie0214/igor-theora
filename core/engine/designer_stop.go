@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -12,6 +13,9 @@ import (
 
 func (e *Engine) designStopped(ctx context.Context, chat, turn int64) (bool, error) {
 	_, turns, err := e.deps.Store.DesignChat(ctx, chat)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}
@@ -20,7 +24,7 @@ func (e *Engine) designStopped(ctx context.Context, chat, turn int64) (bool, err
 			return row.Error == store.DesignTurnStopped, nil
 		}
 	}
-	return false, errors.New("design turn missing from chat")
+	return false, nil
 }
 
 // Tick owns the job; only its provider context is cancelled by a turn stop.
@@ -55,7 +59,7 @@ func (e *Engine) linkDesigner(ctx context.Context, a *attemptState, turn store.D
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	closeErr := e.closeStage(writeCtx, a, &agent.RunError{Failure: string(graph.Interrupted), Cause: err}, "")
-	if errors.Is(err, store.ErrDesignQueueChanged) {
+	if errors.Is(err, store.ErrDesignQueueChanged) || errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
 	return false, errors.Join(err, closeErr)

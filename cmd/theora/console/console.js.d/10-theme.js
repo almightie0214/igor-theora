@@ -5,6 +5,12 @@ function restoreThemePreview() {if(route==='/settings/theme'&&themePaint)themePa
 try { savedTheme=localStorage.getItem('theme'); state.quota=localStorage.getItem('quota')||'codex'; } catch {}
 applyTheme(savedTheme);
 try {const saved=localStorage.getItem('boardView');if(['status','goals','graph'].includes(saved))state.boardView=saved;}catch{}
+Object.assign(state,{boardProjectGroups:false,boardProjectFolds:new Set(),boardStatusFolds:new Set()});
+try {state.boardProjectGroups=localStorage.getItem('boardProjectGroups')==='on';}catch{}
+try {
+ const folds=JSON.parse(localStorage.getItem('boardProjectFolds'));
+ if(Array.isArray(folds) && folds.every(id=>typeof id==='string'))state.boardProjectFolds=new Set(folds);
+}catch{}
 const remember=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
 savedTheme=currentTheme(savedTheme).id;
 const themeMenu=$('theme-menu');
