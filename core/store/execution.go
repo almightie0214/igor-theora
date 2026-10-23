@@ -50,7 +50,7 @@ func (s *Store) executionSelection(ctx context.Context, request ExecutionRequest
 	if !control.Supported {
 		return 0, ErrExecutionSchemaUnsupported
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: !apply})
 	if err != nil {
 		return 0, fmt.Errorf("begin execution selection: %w", err)
 	}
@@ -179,11 +179,7 @@ func selectCompareGoal(ctx context.Context, tx *sql.Tx, goal string, stopped boo
 	return nil
 }
 
-// Writer authority precedes every snapshot read, including across independent Stores.
 func lockExecutionRequest(ctx context.Context, tx *sql.Tx, expected int64) (int64, error) {
-	if _, err := tx.ExecContext(ctx, "UPDATE run_control SET id=id WHERE id=1"); err != nil {
-		return 0, fmt.Errorf("lock execution selection: %w", err)
-	}
 	var contract int
 	var generation int64
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT execution_contract FROM run_control WHERE id=1),0),

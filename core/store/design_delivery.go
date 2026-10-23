@@ -175,7 +175,7 @@ func designDelivery(ctx context.Context, tx *sql.Tx, id int64) (DesignDelivery, 
 
 // Does not change the chat-history DTO used by existing clients and old-format initialization.
 func (s *Store) DesignDeliveries(ctx context.Context, chat int64) (deliveries []DesignDelivery, err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}

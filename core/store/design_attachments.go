@@ -140,7 +140,7 @@ func (s *Store) FindDesignRequest(ctx context.Context, chat, source int64, answe
 	if input.RequestID == "" {
 		return d, sql.ErrNoRows
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return d, err
 	}
