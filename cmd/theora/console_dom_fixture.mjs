@@ -40,6 +40,7 @@ const pointerOwners=new Map();
 class Element {
  constructor(tag='div'){this.tag=tag;this.style={setProperty(k,v){this[k]=v;},getPropertyValue(k){return this[k]||'';},removeProperty(k){delete this[k];}};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.value='';this.selectionStart=0;this.selectionEnd=0;this.scrollTop=0;this._scrollLeft=0;this.scrollHeight=0;this.clientHeight=100;this.clientWidth=1168;this._text='';this._html='';this.handlers={};}
  get id(){return this.attrs.id||'';} set id(x){this.attrs.id=x;}
+ get disabled(){return this.hasAttribute('disabled');} set disabled(value){this.toggleAttribute('disabled',!!value);}
  // Detached browser elements have no scrolling box, even if they were scrolled before removal.
  get scrollLeft(){return this.isConnected?this._scrollLeft:0;}
  set scrollLeft(value){if(this.isConnected)this._scrollLeft=Number(value);}

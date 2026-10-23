@@ -357,7 +357,26 @@ console.log('PASS unchanged hints; plain progress header; running-group chip tog
  $('[data-priority-project="A"] [data-priority-toggle="h"]').click();await flush();assert.deepEqual(posts.at(-1).body.goals,['g']);await accept();assert.equal(document.activeElement.closest('[data-priority-item]')?.dataset.priorityItem,'g');
  $('[data-priority-project="A"] [data-priority-toggle="g"]').click();await flush();assert.deepEqual(posts.at(-1).body.goals,[]);await accept();assert.equal(document.activeElement,$('#priority-title'));
  assert.equal($('[data-priority-project="A"]'),null);await move('/tasks?project=A&view=goals');assert.match($('[data-priority-project="A"]').textContent,/넣은 Goal이 없습니다/);
- await move('/tasks?view=goals');$('[data-priority-panel]').click();await flush();
+ $('#goal-board [data-priority-toggle="g"][data-source="A"]').click();await flush();await accept();
+ $('[data-priority-project="A"] [data-priority-toggle="g"]').focus();$('[data-priority-project="A"] [data-priority-toggle="g"]').click();await flush();
+ assert.equal(document.activeElement===$('#priority-title'),true,'last removal did not focus the title');
+ await accept(false);assert.equal(document.activeElement===$('#priority-title'),true,'single-project acknowledgement lost title focus');
+ await push();assert.equal(document.activeElement===$('#priority-title'),true,'single-project SSE lost title focus');
+ for(const included of [true,false]) {
+  const button=$('#goal-board [data-priority-toggle="g"][data-source="A"]');button.focus();
+  dispatch('keydown',{target:button,key:'Enter'});button.click();await flush();
+  assert.deepEqual(posts.at(-1).body.goals,included?['g']:[]);
+  assert.equal(document.activeElement.dataset.goalGroup,'A/g','busy head edit lost its Goal focus');
+  await accept();assert.equal(document.activeElement.dataset.goalGroup,'A/g','reply lost the live Goal focus');
+  const current=$('#goal-board [data-priority-toggle="g"][data-source="A"]');current.focus();
+  goals.find(g=>g.project==='A'&&g.id==='h').title+=' updated';await push();
+  assert.equal(document.activeElement===$('#goal-board [data-priority-toggle="g"][data-source="A"]'),true,'SSE lost the enabled head control focus');
+ }
+ await move('/tasks?view=goals');
+ const peerRemove=$('[data-priority-project="B"] [data-priority-toggle="g"]');peerRemove.focus();
+ goals.find(g=>g.project==='B'&&g.id==='h').title+=' updated';await push();
+ assert.equal(document.activeElement===$('[data-priority-project="B"] [data-priority-toggle="g"]'),true,'SSE replaced the focused panel control with its row');
+ $('[data-priority-panel]').click();await flush();
  $('#goal-board [data-priority-toggle="z"][data-source="A"]').click();await flush();
  replies.at(-1)({ok:false,status:400,json:async()=>({project:'A',accepted:false,generation:executionControls.A.generation,error:'closed panel refusal'})});await flush();
  assert.equal($('#page-detail').hidden,true);assert.match($('#toasts').textContent,/closed panel refusal/);assert.doesNotMatch($('#goal-board [data-goal-group="A/z"]').textContent,/우선 \d/);

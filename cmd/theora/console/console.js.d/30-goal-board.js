@@ -62,8 +62,9 @@ function priorityCurrent(project) {
 function paintPriority() {
  const box=$('page-detail-body');
  if(state.dragging?.list.closest('#page-detail-body')===box)return;
- const row=document.activeElement?.closest('[data-priority-goal]');
- const focus=row && box.contains(row)?{project:row.closest('[data-priority-project]').dataset.priorityProject,id:row.dataset.priorityItem}:null;
+ const active=document.activeElement, row=active?.closest('[data-priority-goal]');
+ const part=['.order-handle','[data-priority-toggle]'].find(selector=>active?.closest(selector));
+ const focus=active===$('priority-title')?{}:row && box.contains(row)?{project:row.closest('[data-priority-project]').dataset.priorityProject,id:row.dataset.priorityItem,part}:null;
  const groups=state.projects.filter(p=>!state.project || p.id===state.project).map(project=>{
   const entry=state.priorities.get(project.id), control=sourceViews.get(project.id)?.execution;
   return {project,items:priorityCurrent(project.id).map(g=>({...g,project:project.id})),busy:!!entry?.busy,error:entry?.error||'',available:control?.contract===1 && control.available};
@@ -77,7 +78,8 @@ function priorityFocus(focus) {
  if($('page-detail').hidden)return;
  const group=[...$('page-detail-body').querySelectorAll('[data-priority-project]')].find(g=>g.dataset.priorityProject===focus.project);
  const row=[...(group?.querySelectorAll('[data-priority-goal]')||[])].find(row=>row.dataset.priorityItem===focus.id);
- (row||$('priority-title'))?.focus({preventScroll:true});
+ const button=focus.part && row?.querySelector(focus.part);
+ (button && !group.hasAttribute('disabled')?button:row||$('priority-title'))?.focus({preventScroll:true});
 }
 function togglePriorityPanel() {
  state.priorityPanel=!state.priorityPanel;remember('priorityPanel',state.priorityPanel?'on':'off');
