@@ -80,9 +80,8 @@ func (l *loop) refresh(ctx context.Context) (providerErr, recordErr error) {
 		providerErr = fmt.Errorf("cache refresh failed: %s", resp.Error)
 	} else {
 		l.lastRequestAt = sent
-		// A refresh changed cache lifetime without changing the main prefix.
-		// The next main response starts a new judgment basis instead.
-		l.cache.used = false
+		refresh := cacheNext(req, sent, resp)
+		l.cache.refresh = &refresh
 	}
-	return providerErr, l.emit(ModelResponse, resp)
+	return providerErr, l.emit(ModelResponse, RefreshResponse(resp))
 }

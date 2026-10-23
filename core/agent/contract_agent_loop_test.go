@@ -64,9 +64,7 @@ func checkDelegateCalls(t *testing.T) {
 				return tc.output, tc.cause
 			}
 			r, err := Run(t.Context(), s)
-			if invoked != tc.invoked {
-				t.Fatalf("callback invoked=%v", invoked)
-			}
+			loopEqual(t, invoked, tc.invoked)
 			if tc.cause != nil {
 				assertFailure(t, err, "internal_error")
 				if !errors.Is(err, failure) || len(p.requests) != 1 {
@@ -80,9 +78,7 @@ func checkDelegateCalls(t *testing.T) {
 			if err != nil || r.Kind != "submit" || len(p.requests) != 2 {
 				t.Fatalf("result=%s requests=%d err=%v", r.Kind, len(p.requests), err)
 			}
-			if out := skillOutput(t, p.requests[1].Items, "delegate"); out != tc.output {
-				t.Fatalf("delegate output=%q", out)
-			}
+			loopEqual(t, skillOutput(t, p.requests[1].Items, "delegate"), tc.output)
 			data, err := os.ReadFile(filepath.Join(s.Worktree, "parent"))
 			if err != nil || string(data) != "done" {
 				t.Fatalf("parent did not continue: %q %v", data, err)
@@ -91,9 +87,7 @@ func checkDelegateCalls(t *testing.T) {
 			for _, tool := range p.requests[0].Tools {
 				found = found || tool.Name == "delegate"
 			}
-			if !found {
-				t.Fatal("delegate not advertised")
-			}
+			loopEqual(t, found, true)
 		})
 	}
 }
@@ -127,9 +121,7 @@ func checkJoinNotices(t *testing.T) {
 			if r.Kind != terminal.Name || joins != 2 || len(p.requests) != 2 {
 				t.Fatalf("result=%s joins=%d requests=%d", r.Kind, joins, len(p.requests))
 			}
-			if out := skillOutput(t, p.requests[1].Items, terminal.Name); out != notice {
-				t.Fatalf("join output=%q", out)
-			}
+			loopEqual(t, skillOutput(t, p.requests[1].Items, terminal.Name), notice)
 			assertAnsweredCalls(t, p.requests[1].Items)
 			if _, err := os.Stat(filepath.Join(s.Worktree, "ignored")); !os.IsNotExist(err) {
 				t.Fatalf("trailing call executed: %v", err)
@@ -219,6 +211,16 @@ func checkCloseBeforeTempRemoval(t *testing.T) {
 	}
 }
 
+func cacheEvent(t *testing.T, payload json.RawMessage) (cacheRecord, bool) {
+	var value struct{ Cache json.RawMessage }
+	var record cacheRecord
+	var fields map[string]json.RawMessage
+	loopEqual(t, json.Unmarshal(payload, &value), nil)
+	loopEqual(t, json.Unmarshal(value.Cache, &record), nil)
+	loopEqual(t, json.Unmarshal(value.Cache, &fields), nil)
+	return record, fields["Result"] != nil
+}
+
 func checkCacheRecord(t *testing.T) {
 	for _, tc := range []struct {
 		name, primeTTL, secondTTL   string
@@ -262,23 +264,22 @@ func checkCacheRecord(t *testing.T) {
 			if _, err := Run(t.Context(), s); err != nil {
 				t.Fatal(err)
 			}
-			if len(payloads) != 2 {
-				t.Fatalf("responses=%d", len(payloads))
+			loopEqual(t, len(payloads), 2)
+			first, judged := cacheEvent(t, payloads[0])
+			if judged || !reflect.DeepEqual(first.Add, map[string]int{"input": tc.primeInput, "cached": tc.primeInput - 5, "write": 5}) {
+				t.Fatalf("first response: %s", payloads[0])
 			}
-			var first struct{ Cache *cacheRecord }
-			if err := json.Unmarshal(payloads[0], &first); err != nil || first.Cache != nil {
-				t.Fatalf("first response judged: %s %v", payloads[0], err)
+			second, judged := cacheEvent(t, payloads[1])
+			want := cacheRecord{Add: map[string]int{"input": tc.primeInput, "cached": tc.cached, "write": 0}}
+			if tc.want != nil {
+				want = *tc.want
+				want.Add = map[string]int{"input": tc.primeInput, "cached": tc.cached, "write": 0}
+				if want.Result != "" && !strings.HasPrefix(want.Result, "hit_") {
+					want.Add["reinput"] = tc.primeInput - tc.cached
+				}
 			}
-			var second struct {
-				codex.Response
-				Cache *cacheRecord
-			}
-			if err := json.Unmarshal(payloads[1], &second); err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(second.Cache, tc.want) || second.Usage.CachedInput != tc.cached ||
-				second.Status != "completed" || len(second.Items) != 1 || second.Items[0].Name != "submit" {
-				t.Fatalf("cache=%+v response=%+v; want %+v", second.Cache, second, tc.want)
+			if judged != (tc.want != nil) || !reflect.DeepEqual(second, want) {
+				t.Fatalf("second response: %s; want %+v", payloads[1], want)
 			}
 		})
 	}
@@ -288,6 +289,8 @@ func checkCacheRecord(t *testing.T) {
 		base := codex.Request{Instructions: "contract", Tools: []codex.ToolSpec{{Name: "read_file"}}, Items: []codex.Item{packet, answer}}
 		at := time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC)
 		prev := cacheNext(base, at, codex.Response{Provider: "claude", Model: "m", Account: "a", CacheTTL: "1h", Usage: codex.Usage{Input: 5000}})
+		ref := prev
+		prev.refresh = &ref
 		// Identical items isolate instruction and tool changes as prefix-break causes.
 		for _, changed := range []codex.Request{
 			{Instructions: "amended", Tools: base.Tools, Items: base.Items},
@@ -295,18 +298,13 @@ func checkCacheRecord(t *testing.T) {
 			{Instructions: "contract", Tools: base.Tools, Items: []codex.Item{packet, {Kind: "message", Role: "assistant", Text: "other"}}},
 		} {
 			record, judged := prev.judge(changed, at.Add(time.Minute), codex.Response{Provider: "claude", Model: "m", Account: "a", CacheTTL: "1h"})
-			if !judged || record.Result != "prefix" {
-				t.Fatalf("changed prefix: record=%+v judged=%v", record, judged)
-			}
+			loopEqual(t, []any{judged, record.Result}, []any{true, "prefix"})
+			loopEqual(t, prev.keptTokens(changed, at.Add(10*time.Minute), codex.Response{Provider: "claude", Model: "m", Account: "a", Usage: codex.Usage{CachedInput: 5000}}), 0)
 		}
 		appended := codex.Request{Instructions: base.Instructions, Tools: base.Tools, Items: append(append([]codex.Item(nil), base.Items...), codex.Item{Kind: "function_call_output", CallID: "x", Output: "out"})}
-		if keep := prev.kept(appended); keep != len(base.Items) {
-			t.Fatalf("kept=%d want=%d", keep, len(base.Items))
-		}
+		loopEqual(t, prev.kept(appended), len(base.Items))
 		record, judged := prev.judge(appended, at.Add(time.Minute), codex.Response{Provider: "claude", Model: "m", Account: "a", CacheTTL: "1h"})
-		if !judged || record.Result != "unknown" {
-			t.Fatalf("appended prefix: %+v %v", record, judged)
-		}
+		loopEqual(t, []any{judged, record.Result}, []any{true, "unknown"})
 	})
 	t.Run("checkpoint between responses", func(t *testing.T) { checkCacheAcrossCompaction(t, t.Context()) })
 }
@@ -328,7 +326,7 @@ func cacheProvider(t *testing.T, p *queuedProvider, tc cacheCase) Provider {
 		}
 		if calls == 1 {
 			r.Provider, r.Model, r.Account, r.CacheTTL = "claude", tc.primeModel, tc.primeAccount, tc.primeTTL
-			r.Usage = codex.Usage{Input: tc.primeInput, CachedInput: tc.primeInput}
+			r.Usage = codex.Usage{Input: tc.primeInput, CachedInput: tc.primeInput - 5, CacheWrite5m: 2, CacheWrite1h: 3}
 			return r
 		}
 		r.Provider, r.Model, r.Account, r.CacheTTL = "claude", tc.secondModel, tc.secondAccount, tc.secondTTL
@@ -384,15 +382,17 @@ func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 	var judged []*cacheRecord
 	for _, payload := range payloads {
 		var value struct{ Cache *cacheRecord }
-		if err := json.Unmarshal(payload, &value); err != nil {
-			t.Fatal(err)
+		loopEqual(t, json.Unmarshal(payload, &value), nil)
+		if value.Cache != nil {
+			if value.Cache.Add["ka_kept_tokens"] != 0 {
+				t.Fatal("compaction credited a different cache entry")
+			}
+			value.Cache.Add = nil
 		}
 		judged = append(judged, value.Cache)
 	}
-	want := []*cacheRecord{nil, nil, {Result: "prefix", GapSeconds: 720, TTL: "1h", PrevInput: prevInput}}
-	if !reflect.DeepEqual(judged, want) {
-		t.Fatalf("payloads=%d cache=%+v; want %+v", len(payloads), judged, want)
-	}
+	want := []*cacheRecord{{}, nil, {Result: "compaction", GapSeconds: 720, TTL: "1h", PrevInput: prevInput}}
+	loopEqual(t, judged, want)
 }
 
 func checkBatchResultCounts(t *testing.T) {
@@ -420,13 +420,9 @@ func checkBatchResultCounts(t *testing.T) {
 	if err != nil || r.Kind != "submit" {
 		t.Fatalf("result=%s err=%v", r.Kind, err)
 	}
-	if len(results) != 4 {
-		t.Fatalf("tool results=%d", len(results))
-	}
+	loopEqual(t, len(results), 4)
 	for i, want := range []string{"2,1", "2,1"} {
-		if got := string(results[i]["items"]) + "," + string(results[i]["failed"]); got != want {
-			t.Fatalf("batch %d counts: %s", i, got)
-		}
+		loopEqual(t, string(results[i]["items"])+","+string(results[i]["failed"]), want)
 	}
 	if results[2]["items"] != nil || results[2]["failed"] != nil {
 		t.Fatalf("single call recorded batch counts: %s", results[2])
@@ -491,9 +487,7 @@ func checkLoopEndsOnSubmitAndIgnoresLaterCalls(t *testing.T) {
 	if err != nil || r.Kind != "submit" || r.Submit.Summary != "done" || len(p.requests) != 1 {
 		t.Fatalf("result=%+v error=%v", r, err)
 	}
-	if len(r.Conversation.Items) != 3 {
-		t.Fatalf("conversation=%+v", r.Conversation)
-	}
+	loopEqual(t, len(r.Conversation.Items), 3)
 }
 
 func checkTerminalConversationCanStartNextRound(t *testing.T) {
@@ -553,9 +547,7 @@ func checkEventsRetainRawResponseAndSinkFailure(t *testing.T) {
 	if err != nil || len(raw.Items) != 2 || len(r.Conversation.Items) != 3 {
 		t.Fatalf("%+v raw=%+v error=%v", r, raw, err)
 	}
-	if strings.Join(kinds, ",") != "model_request,model_response,tool_call,tool_result" {
-		t.Fatal(kinds)
-	}
+	loopEqual(t, strings.Join(kinds, ","), "model_request,model_response,tool_call,tool_result")
 	s, p := testSpec(t, response())
 	failure := errors.New("event sink unavailable")
 	s.Sink = func(string, json.RawMessage) error { return failure }
@@ -635,7 +627,7 @@ type toolRefreshTrial struct {
 }
 
 func checkToolRefresh(t *testing.T) {
-	for _, mode := range []string{"run twice", "delegate", "submit join", "ask_user join", "error", "failed", "skipped", "tool error", "inflight", "parent cancel", "enabled codex", "disabled claude", "designer", "model_request sink", "model_response sink", "note sink"} {
+	for _, mode := range []string{"run twice", "delegate", "submit join", "ask_user join", "error", "failed", "skipped", "tool error", "inflight", "parent cancel", "enabled codex", "changed account", "disabled claude", "designer", "model_request sink", "model_response sink", "note sink"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			if deadline, ok := t.Deadline(); ok {
@@ -715,7 +707,7 @@ func (x *toolRefreshTrial) complete(ctx context.Context, req codex.Request) (cod
 			return codex.Response{}, codex.ErrRefreshSkipped
 		}
 		x.clock.advance(10 * time.Second)
-		r := codex.Response{Status: "incomplete", Provider: "claude", Model: "ignored", Account: "other", Usage: codex.Usage{Input: 200000, Output: 7}, Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "discard refresh"}}, Tried: []codex.Tried{{Usage: codex.Usage{Input: 999999}}}}
+		r := codex.Response{Status: "incomplete", Provider: req.Provider, Model: "actual", Account: "account", Usage: codex.Usage{Input: 200000, Output: 7, CachedInput: 150000, CacheWrite5m: 20, CacheWrite1h: 30}, Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "discard refresh"}}, Tried: []codex.Tried{{Usage: codex.Usage{Input: 999999}}}}
 		if x.mode == "failed" {
 			r.Status, r.Error = "failed", "refresh refused"
 		}
@@ -742,6 +734,9 @@ func (x *toolRefreshTrial) complete(ctx context.Context, req codex.Request) (cod
 	r.Provider, r.Model, r.Account = "claude", "actual", "account"
 	if strings.Contains(x.mode, "codex") {
 		r.Provider = "codex"
+	}
+	if x.mode == "changed account" && x.main > 1 {
+		r.Account = "changed"
 	}
 	r.Effort, r.ServiceTier, r.CacheTTL = "low", "auto", "5m"
 	r.Usage = codex.Usage{Input: 5000, CachedInput: 4999, Output: 1}
@@ -801,6 +796,9 @@ func (x *toolRefreshTrial) block(ctx context.Context) (string, error) {
 	if _, err := x.clock.next(ctx); err != nil {
 		return "", err
 	}
+	if x.mode == "enabled codex" || x.mode == "changed account" {
+		x.clock.advance(30 * time.Second)
+	}
 	if x.mode == "tool error" {
 		return "", errors.New("lane tool failed")
 	}
@@ -841,17 +839,13 @@ func (x *toolRefreshTrial) check(t *testing.T, r Result) {
 	if !named {
 		want = 1
 	}
-	if x.refresh != want {
-		t.Fatalf("refresh=%d want=%d", x.refresh, want)
-	}
+	loopEqual(t, x.refresh, want)
 	charged := want
 	if x.failed() && x.mode != "failed" {
 		charged = 0
 	}
-	wantUsage := codex.Usage{Input: x.main*5000 + charged*200000, Output: x.main + charged*7, CachedInput: x.main * 4999}
-	if r.Usage != wantUsage {
-		t.Fatalf("usage=%+v want=%+v", r.Usage, wantUsage)
-	}
+	wantUsage := codex.Usage{Input: x.main*5000 + charged*200000, Output: x.main + charged*7, CachedInput: x.main*4999 + charged*150000}
+	loopEqual(t, r.Usage, wantUsage)
 	if r.Last.Input != 5000 || r.Last.Model != "actual" {
 		t.Fatalf("last=%+v", r.Last)
 	}
@@ -875,9 +869,7 @@ func (x *toolRefreshTrial) checkRequests(t *testing.T) {
 		first := x.requests[0]
 		first.Provider, first.Model, first.Effort, first.ServiceTier, first.CacheTTL = map[bool]string{true: "codex", false: "claude"}[x.mode == "enabled codex"], "actual", "low", "auto", "5m"
 		first.Fallback, first.Refresh = nil, true
-		if !reflect.DeepEqual(req, first) {
-			t.Fatal("refresh differs from main prefix and actual response settings")
-		}
+		loopEqual(t, req, first)
 	}
 	for _, alarm := range x.clock.timers {
 		if alarm.ctx.Err() == nil {
@@ -897,15 +889,13 @@ func (x *toolRefreshTrial) checkEvents(t *testing.T, want int) {
 	var judgments []bool
 	for _, event := range x.events {
 		var fields map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(event.Payload), &fields); err != nil {
-			t.Fatal(err)
-		}
+		loopEqual(t, json.Unmarshal([]byte(event.Payload), &fields), nil)
 		refresh := string(fields["Refresh"]) == "true"
 		if refresh {
 			if results != 0 {
 				t.Fatal("refresh recorded after tool result")
 			}
-			checkToolRefreshEvent(t, event.Kind, fields)
+			checkToolRefreshEvent(t, event, fields)
 			continue
 		}
 		switch event.Kind {
@@ -916,27 +906,37 @@ func (x *toolRefreshTrial) checkEvents(t *testing.T, want int) {
 		case ToolResult:
 			results++
 		case ModelResponse:
-			judgments = append(judgments, fields["Cache"] != nil)
+			cache, judged := cacheEvent(t, json.RawMessage(event.Payload))
+			if results == 1 {
+				kept := 0
+				if x.mode == "enabled codex" || x.mode == "run twice" {
+					kept = 4999
+				}
+				loopEqual(t, cache.Add["ka_kept_tokens"], kept)
+			}
+			judgments = append(judgments, judged)
 		}
 	}
-	wantJudgments := []bool{false, x.failed() || want == 0, true}
-	if !reflect.DeepEqual(judgments, wantJudgments[:x.main]) {
-		t.Fatalf("cache judgments=%v", judgments)
-	}
-	if wantNotes := map[bool]int{true: 1, false: 0}[x.failed()]; notes != wantNotes {
-		t.Fatalf("refresh notes=%d want=%d", notes, wantNotes)
+	wantJudgments := []bool{false, true, true}
+	loopEqual(t, judgments, wantJudgments[:x.main])
+	loopEqual(t, notes, map[bool]int{true: 1, false: 0}[x.failed()])
+}
+
+func checkToolRefreshEvent(t *testing.T, event EventRecord, fields map[string]json.RawMessage) {
+	switch event.Kind {
+	case ModelRequest:
+		loopEqual(t, []string{string(fields["Keep"]), string(fields["Append"])}, []string{"1", "[]"})
+	case ModelResponse:
+		cache, judged := cacheEvent(t, json.RawMessage(event.Payload))
+		want := map[string]int{"ka_reads": 1, "ka_input": 200000, "ka_cached": 150000, "ka_write": 50}
+		if string(fields["Items"]) != "null" || judged || !reflect.DeepEqual(cache.Add, want) {
+			t.Fatalf("refresh response: %s", fields)
+		}
 	}
 }
 
-func checkToolRefreshEvent(t *testing.T, kind string, fields map[string]json.RawMessage) {
-	switch kind {
-	case ModelRequest:
-		if got := []string{string(fields["Keep"]), string(fields["Append"])}; !reflect.DeepEqual(got, []string{"1", "[]"}) {
-			t.Fatalf("refresh request not compressed: %s", fields)
-		}
-	case ModelResponse:
-		if got := []string{string(fields["Items"]), string(fields["Cache"])}; !reflect.DeepEqual(got, []string{"null", ""}) {
-			t.Fatalf("refresh response not stripped: %s", fields)
-		}
+func loopEqual(t *testing.T, got, want any) {
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v; want %+v", got, want)
 	}
 }
