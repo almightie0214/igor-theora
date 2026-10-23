@@ -15,7 +15,7 @@
     root.querySelector('.design-conversation').replaceChildren();
     root.querySelector('.design-draft').replaceChildren();
     if(narrowScreen()){panel='list';paintPanels();
-     focusList(document.querySelector('.design-list a.active')||$('design-new'));}
+     focusList(listFocusTarget());}
    }
    throw error;
   }

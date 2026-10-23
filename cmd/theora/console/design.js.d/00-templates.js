@@ -44,11 +44,26 @@ function chatBadge(c,open) {
  const unread=!open&&c.kind!=='telegram'&&total>0?`<span class="unread-count" role="img" aria-label="읽지 않은 답 ${total}개">${total}</span>`:'';
  return (c.kind==='telegram'?'<span class="badge">Telegram</span>':'')+status+unread;
 }
-function chatList(list,id,source) {
- const chats=list.chats,errors=[list.registry_error,...(list.projects||[]).filter(p=>p.error).map(p=>p.name+': '+p.error)].filter(Boolean);
+function chatGroup(group,id,source,folded,limit) {
+ const key=V.esc(group.project),name=V.esc(group.name),closed=folded.has(group.project);
+ const open=c=>c.id===id&&(!c.project||c.project===source);
+ const visible=group.chats.filter((c,i)=>i<limit||open(c)||c.pending||(c.unread_answers||0)+(c.unread_errors||0)>0);
+ const rows=visible.map(c=>`<a class="design-chat ${open(c)?'active':''}" href="${chatPath(c.id,c.project)}"><strong data-user>${V.esc(chatTitle(c))}</strong>${chatBadge(c,open(c))}</a>`).join('');
+ const more=visible.length<group.chats.length?`<button class="small-label" data-chat-more="${key}">더 보기</button>`:'';
+ return `<div class="design-group"><div class="design-group-head"><button data-chat-group="${key}" aria-expanded="${!closed}">${V.chevron(closed)}<span data-user title="${name}">${name}</span></button><button class="icon-btn" data-chat-new="${key}" aria-label="${name} 새 대화" data-tip="${name} 새 대화">${V.icons.plus}</button></div>${closed?'':rows+more}</div>`;
+}
+function chatList(list,id,source,folded,limits) {
+ const groups=new Map();
+ for(const c of list.chats) {
+  const project=c.project||'';
+  if(!groups.has(project))groups.set(project,{project,name:c.project_name||'',chats:[]});
+  groups.get(project).chats.push(c);
+ }
+ for(const p of list.projects||[])if(!p.error&&!groups.has(p.id))groups.set(p.id,{project:p.id,name:p.name,chats:[]});
+ const errors=[list.registry_error,...(list.projects||[]).filter(p=>p.error).map(p=>p.name+': '+p.error)].filter(Boolean);
  const failure=list.partial?`<p class="error-text" role="alert">일부 프로젝트 조회 불가 <span data-user>${V.esc(errors.join(' · '))}</span></p>`:'';
  // The list pane carries its own way back so the body can stay hidden and inert.
- return `<button id="design-list-back" class="small-label" hidden>뒤로</button><button id="design-new" class="small-label">새 대화</button>`+failure+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id&&(!c.project||c.project===source)?'active':''}" href="${chatPath(c.id,c.project)}"><strong data-user>${V.esc(chatTitle(c))}</strong>${c.project_name?`<small data-user>${V.esc(c.project_name)}</small>`:''}${chatBadge(c,c.id===id&&(!c.project||c.project===source))}</a>`).join(''):V.empty(list.partial?'불러온 대화가 없습니다.':'아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
+ return `<button id="design-list-back" class="small-label" hidden>뒤로</button>`+failure+(groups.size?[...groups.values()].map(g=>chatGroup(g,id,source,folded,limits.get(g.project)||5)).join(''):V.empty(list.partial?'불러온 대화가 없습니다.':'아직 대화가 없습니다.'));
 }
 function turnRequest(t,clock,source) {
  if(t.kind==='review'||t.kind==='revise') {

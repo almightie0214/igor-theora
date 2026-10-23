@@ -175,7 +175,7 @@ await flush();
 const sourceItem=project=>document.querySelector(`.design-chat[href="/design/7?source=${project}"]`);
 assert.deepEqual(counts(sourceItem('A')),[['2','img','읽지 않은 답 2개']],'a different project with the same chat id lost its badge');
 assert.deepEqual(counts(sourceItem('B')),[]);
-assert.equal(sourceItem('A').querySelector('small').textContent,'Alpha','the project label was removed with the time');
+assert.equal(sourceItem('A').closest('.design-group').querySelector('[data-chat-group] [data-user]').textContent,'Alpha','the project group label was removed with the time');
 assert.equal(sourceItem('B').querySelector('time'),null);
 function navigationCount(total) {
  const badges=document.querySelectorAll('[data-design-unread]');assert.equal(badges.length,2);

@@ -5,7 +5,7 @@
   const listNode=root.querySelector('.design-list'),draftNode=root.querySelector('.design-draft');
   const listTop=listNode?.scrollTop||0,listLeft=listNode?.scrollLeft||0,draftTop=draftNode?.querySelector('.design-draft-body')?.scrollTop||0;
   const content=thread(data,engine,settings?.assistant,chatSource);
-  put(listNode,chatList(list,id,chatSource));
+  paintChatList(list);
   put(root.querySelector('.design-heading'),content.heading);
   put(root.querySelector('.design-messages'),content.messages);
   const drafts=(data?.drafts||[]).filter(d=>!d.goal_id||d.ready),current=drafts.find(d=>d.id===selectedDraft)||drafts[0];
@@ -13,10 +13,7 @@
   put(draftNode,draftPanel(drafts,tab,current));draftNode.querySelector('.design-draft-body').scrollTop=draftTop;
   applyFolds(root,focusFold);
   if(listNode){listNode.scrollTop=listTop;listNode.scrollLeft=listLeft;}
-  if($('design-new'))$('design-new').onclick=()=>{markPick();navigate(chatPath(0)).catch(fail);};
-  for(const link of listNode?.querySelectorAll('a.design-chat')||[])link.onclick=event=>markPick(event);
   if($('design-list-toggle'))$('design-list-toggle').onclick=showList;
-  if($('design-list-back'))$('design-list-back').onclick=()=>returnToBody('design-list-toggle');
   if(stopTarget&&stopTarget.chat===data?.chat.id&&!data.turns.some(t=>t.id===stopTarget.turn&&!t.answer&&!t.error))stopTarget=null;
   paintSend();
   if(editor)paintModels();
@@ -44,6 +41,31 @@
   };
   markRead(id,valid);
  }
+ function paintChatList(list=chatListing) {
+  chatListing=list;
+  const node=listNode(),top=node.scrollTop,left=node.scrollLeft;
+  put(node,chatList(list,chatID,chatSource,chatFolded,chatLimits));
+  node.scrollTop=top;node.scrollLeft=left;
+  for(const link of node.querySelectorAll('a.design-chat'))link.onclick=event=>markPick(event);
+  const back=$('design-list-back');
+  back.hidden=!(narrowScreen()&&panel==='list'&&bodyReady());
+  back.onclick=()=>returnToBody('design-list-toggle');
+  for(const button of node.querySelectorAll('[data-chat-new]'))button.onclick=()=>{markPick();navigate(chatPath(0,button.dataset.chatNew)).catch(fail);};
+  for(const button of node.querySelectorAll('[data-chat-group]'))button.onclick=()=>{
+   const key=button.dataset.chatGroup;
+   if(chatFolded.has(key))chatFolded.delete(key);else chatFolded.add(key);
+   try {localStorage.setItem('theora.design.folded',JSON.stringify([...chatFolded]));}catch{}
+   paintChatList();
+   focusList([...node.querySelectorAll('[data-chat-group]')].find(b=>b.dataset.chatGroup===key));
+  };
+  for(const button of node.querySelectorAll('[data-chat-more]'))button.onclick=()=>{
+   const key=button.dataset.chatMore,shown=new Set([...node.querySelectorAll('a.design-chat')].map(a=>a.href));
+   chatLimits.set(key,(chatLimits.get(key)||5)+5);
+   paintChatList();
+   const added=[...node.querySelectorAll('a.design-chat')].find(a=>!shown.has(a.href));
+   focusList(added||[...node.querySelectorAll('[data-chat-more]')].find(b=>b.dataset.chatMore===key));
+  };
+ }
  const readMarks=new Set();
  function markRead(id,valid) {
   const chat=data?.chat;
@@ -57,7 +79,7 @@
   post('/design/read',{chat:id,turns}).catch(()=>{}).finally(()=>readMarks.delete(key));
  }
  function focusChatTrigger(id='design-menu-button') {
-  const target=[id,'design-list-back','design-list-toggle','design-new'].map($).find(node=>node?.isConnected&&node.checkVisibility());
+  const target=[...[id,'design-list-back','design-list-toggle'].map($),listFocusTarget()].find(node=>node?.isConnected&&node.checkVisibility());
   target?.focus({preventScroll:true});
  }
  function bindChatMenu(root) {

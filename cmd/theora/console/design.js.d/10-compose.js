@@ -5,7 +5,12 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
  // Numeric draft keys belong only to the startup project, including its unsent new chat.
  const composeKey=(id=chatID,source=chatSource)=>source===composeHome?id||0:source+':'+(id||0);
  let selectedDraft='',chatDialog=null;
- const folds=new Set();
+ const folds=new Set(),chatFolded=new Set(),chatLimits=new Map();
+ let chatListing=null;
+ try {
+  const value=JSON.parse(localStorage.getItem('theora.design.folded'));
+  if(Array.isArray(value)&&value.every(id=>typeof id==='string'))for(const id of value)chatFolded.add(id);
+ }catch{}
  const undoResults=new Map();
  const currentChat=()=>location.pathname==='/design/'+chatID&&(!chatSource||(new URLSearchParams(location.search).get('source')||chatSource)===chatSource);
  let data=null,tab='design',sending=false,stopping=false,stopTarget=null,accepted=null;

@@ -55,7 +55,7 @@ await move('/design/1');
 assert.equal($('title').textContent,'대화');
 assert.ok($('design-text'));assert.ok($('design-attach'));assert.ok($('design-model'));
 assert.ok(document.querySelector('.design-list'));assert.ok(document.querySelector('.design-draft'));
-assert.ok($('design-new'));assert.ok(document.querySelector('[data-draft-tab]'));assert.equal(document.querySelector('[data-choice]'),null);
+assert.ok(document.querySelector('.design-group-head [data-chat-new]'));assert.ok(document.querySelector('[data-draft-tab]'));assert.equal(document.querySelector('[data-choice]'),null);
 assert.ok(calls.some(c=>c.path==='/api/design/1'));
 const answerHeads=document.querySelectorAll('.assistant-answer-heading');
 assert.ok(answerHeads.length>=2);
