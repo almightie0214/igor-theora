@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -25,6 +26,9 @@ func TestHandoverChat(t *testing.T) {
 		t.Run(state, func(t *testing.T) { handoverChatAbsent(t, state) })
 	}
 	t.Run("failed admission is atomic", handoverChatAdmission)
+	for _, state := range []string{"new Maestro running", "new Maestro reply", "new escalate", "answered", "new block and limit", "closed"} {
+		t.Run("expired before admission/"+state, func(t *testing.T) { handoverChatExpired(t, state) })
+	}
 }
 
 func handoverChatLifetime(t *testing.T, configured bool) {
@@ -178,22 +182,97 @@ func handoverChatAdmission(t *testing.T) {
 	ctx := contractContext(t)
 	model, _, err := designInitialModel(dir)
 	designOK(t, err)
+	ref, _ := telegramAsked(t, s)
+	run := telegramEscalate(t, s)
+	key := fmt.Sprintf("handover:g/t:%d", run)
 	file := store.DesignAttachment{Name: "handover.md", Mime: "text/plain", Data: []byte{0}}
-	_, err = s.AddHandoverChat(ctx, "handover:g/t:1", "T-5 넘김 분석", file, model, "sandbox", nil, time.Now())
+	_, err = s.AddHandoverChat(ctx, ref, run, key, "T-5 넘김 분석", file, model, "sandbox", nil, time.Now())
 	if err == nil {
 		t.Fatal("invalid attachment accepted")
 	}
 	chats, err := s.DesignChats(ctx)
 	designOK(t, err)
-	found, err := s.HasTelegramMessage(ctx, "handover:g/t:1")
+	found, err := s.HasTelegramMessage(ctx, key)
 	designOK(t, err)
 	if len(chats) != 0 || found {
 		t.Fatal("failed admission left chat or marker", chats, found)
 	}
 	file.Data = []byte("complete reason")
-	id, err := s.AddHandoverChat(ctx, "handover:g/t:1", "T-5 넘김 분석", file, model, "sandbox", nil, time.Now())
+	id, err := s.AddHandoverChat(ctx, ref, run, key, "T-5 넘김 분석", file, model, "sandbox", nil, time.Now())
 	designOK(t, err)
 	if id == 0 {
 		t.Fatal("valid retry did not open chat")
+	}
+}
+
+func handoverChatExpired(t *testing.T, state string) {
+	dir, s := projectStore(t)
+	ctx := contractContext(t)
+	ref, _ := telegramAsked(t, s)
+	run := telegramEscalate(t, s)
+	task, err := s.Task(ctx, ref)
+	designOK(t, err)
+	// Drive the watcher's lookup and writer admission synchronously, with a committed change between them.
+	candidate, err := engine.TaskHandover(ctx, s, task)
+	designOK(t, err)
+	if candidate != run {
+		t.Fatal("fixture lacks a current handover", candidate, run)
+	}
+	key := fmt.Sprintf("handover:g/t:%d", candidate)
+	model, _, err := designInitialModel(dir)
+	designOK(t, err)
+	handoverChatChange(t, s, ref, state)
+	notices, err := s.MaestroNotices(ctx, ref.GoalID)
+	designOK(t, err)
+	if state == "new block and limit" && (len(notices) != 1 || !notices[0].Limit) {
+		t.Fatal("fixture lacks the new limit notice", notices)
+	}
+	events, err := s.Events(ctx, run)
+	designOK(t, err)
+	file := store.DesignAttachment{Name: "handover.md", Mime: "text/plain", Data: []byte("stale question and reason")}
+	id, err := s.AddHandoverChat(ctx, ref, candidate, key, "T-5 넘김 분석\n"+handoverRequest, file, model, "sandbox", nil, time.Now())
+	designOK(t, err)
+	if id != 0 {
+		t.Fatal("expired handover opened a chat", id)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dir, ".theora", "data", "core.sqlite3"))
+	designOK(t, err)
+	defer db.Close()
+	var chats, turns, records int
+	designOK(t, db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM design_chats), (SELECT count(*) FROM design_turns), (SELECT count(*) FROM telegram_messages WHERE key=?)`, key).Scan(&chats, &turns, &records))
+	if chats != 0 || turns != 0 || records != 0 {
+		t.Fatal("expired admission left rows", chats, turns, records)
+	}
+	afterNotices, err := s.MaestroNotices(ctx, ref.GoalID)
+	designOK(t, err)
+	afterEvents, err := s.Events(ctx, run)
+	designOK(t, err)
+	if !reflect.DeepEqual(notices, afterNotices) || !reflect.DeepEqual(events, afterEvents) {
+		t.Fatal("expired admission changed Maestro notices or events", notices, afterNotices, events, afterEvents)
+	}
+}
+
+func handoverChatChange(t *testing.T, s *store.Store, ref graph.TaskRef, state string) {
+	ctx := contractContext(t)
+	switch state {
+	case "new Maestro running", "new Maestro reply":
+		id := seedRun(t, s, "maestro", 2)
+		if state == "new Maestro reply" {
+			designOK(t, s.FinishRun(ctx, id, "succeeded", "", `{"action":"reply","text":"done"}`, store.Usage{}, time.Now()))
+		}
+	case "new escalate":
+		telegramEscalate(t, s)
+	case "answered", "new block and limit":
+		designOK(t, s.Answer(ctx, ref, "A로 진행", "human"))
+		if state == "new block and limit" {
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			id := seedRun(t, s, "implement", 2)
+			designOK(t, s.FinishRun(ctx, id, "failed", graph.NeedsInput, `{}`, store.Usage{}, time.Now()))
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "새 질문", MaxAttempts: 1})
+			designOK(t, s.AppendEvent(ctx, id, "note", `{"maestro":"limit reached"}`, time.Now()))
+		}
+	case "closed":
+		_, err := s.CloseGoal(ctx, ref.GoalID, "closed", "human")
+		designOK(t, err)
 	}
 }

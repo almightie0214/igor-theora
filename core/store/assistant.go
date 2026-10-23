@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 func addAssistantKind(db *sql.DB) error {
@@ -101,12 +103,19 @@ func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64
 	return turnID, tx.Commit()
 }
 
-func (s *Store) AddHandoverChat(ctx context.Context, key, text string, attachment DesignAttachment, model, mode string, folders []string, at time.Time) (id int64, err error) {
+func (s *Store) AddHandoverChat(ctx context.Context, task graph.TaskRef, run int64, key, text string, attachment DesignAttachment, model, mode string, folders []string, at time.Time) (id int64, err error) {
+	if run == 0 {
+		return 0, nil
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer rollback(tx, &err)
+	current, err := handoverChatCurrent(ctx, tx, task, run)
+	if err != nil || current != run {
+		return 0, err
+	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO telegram_messages(key,chat_id,message_id,goal_id,task_id,sent_at) VALUES(?,0,0,'','',?) ON CONFLICT(key) DO NOTHING`, key, timestamp(at))
 	if err != nil {
 		return 0, err
@@ -134,6 +143,24 @@ func (s *Store) AddHandoverChat(ctx context.Context, key, text string, attachmen
 		return 0, err
 	}
 	return id, tx.Commit()
+}
+
+func handoverChatCurrent(ctx context.Context, tx *sql.Tx, task graph.TaskRef, run int64) (int64, error) {
+	var blocking int64
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(`+requestBlockingSQL+`,0) FROM runs r
+ JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id
+ WHERE r.id=? AND r.goal_id=? AND r.task_id=? AND r.stage='maestro'
+ AND t.status='blocked' AND substr(COALESCE(t.blocked_reason,''),1,8)!='closed: '`, run, task.GoalID, task.ID).Scan(&blocking)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("read handover blocking run: %w", err)
+	}
+	if blocking == 0 {
+		return 0, nil
+	}
+	return maestroHandover(tx.QueryRowContext(ctx, maestroHandoverSQL, task.GoalID, task.ID, blocking))
 }
 
 func (s *Store) AssistantTelegramTurns(ctx context.Context, chat int64) ([]DesignTurn, error) {

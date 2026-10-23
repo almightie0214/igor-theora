@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 
@@ -73,18 +74,23 @@ const maestroHumanEscalate = `h.status='succeeded'
  AND (json_extract(e.payload,'$.run_result.request')=q.seq OR
  (json_extract(e.payload,'$.run_approval.request')=q.seq AND json_extract(e.payload,'$.run_approval.approve')=0)))`
 
-func (s *Store) MaestroHandover(ctx context.Context, blocking Run) (int64, error) {
-	if blocking.ID == 0 {
-		return 0, nil
-	}
-	var run int64
-	err := s.db.QueryRowContext(ctx, `WITH latest AS (
+const maestroHandoverSQL = `WITH latest AS (
  SELECT r.* FROM runs r WHERE goal_id=? AND task_id=? AND stage='maestro' AND id>?
  AND NOT EXISTS(SELECT 1 FROM events c WHERE c.run_id=r.id AND c.kind='note'
  AND CASE WHEN json_valid(c.payload) THEN json_extract(c.payload,'$.maestro_trigger.kind') END='consult')
  ORDER BY id DESC LIMIT 1)
- SELECT COALESCE((SELECT h.id FROM latest h WHERE `+maestroHumanEscalate+`),0)`,
-		blocking.GoalID, blocking.TaskID, blocking.ID).Scan(&run)
+ SELECT COALESCE((SELECT h.id FROM latest h WHERE ` + maestroHumanEscalate + `),0)`
+
+func (s *Store) MaestroHandover(ctx context.Context, blocking Run) (int64, error) {
+	if blocking.ID == 0 {
+		return 0, nil
+	}
+	return maestroHandover(s.db.QueryRowContext(ctx, maestroHandoverSQL, blocking.GoalID, blocking.TaskID, blocking.ID))
+}
+
+func maestroHandover(row *sql.Row) (int64, error) {
+	var run int64
+	err := row.Scan(&run)
 	if err != nil {
 		return 0, fmt.Errorf("read current maestro handover: %w", err)
 	}
