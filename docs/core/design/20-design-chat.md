@@ -8,7 +8,7 @@
 
 입력 수용과 상태 변경은 `designChatForWrite`의 SQLite writer 잠금을 먼저 얻고 판정한다. 이 잠금은 대화 행의 존재만 확인한다. Goal을 등록한 뒤에도, issue를 동기화하는 동안에도 새 입력·초안 저장·dispatch를 계속 받는다. 등록 시작 판정은 초안 표의 해당 id·revision을 같은 Goal writer transaction에서 비교하며 대화 전체를 잠그지 않는다. 수용한 입력은 옛 UI 등록이 남긴 표식과 처리 중 답을 같은 transaction에서 지운다. 거부는 잠금 쓰기까지 rollback하므로 거부된 입력·첨부가 남지 않는다.
 
-대화의 작업 범위는 `mode`(sandbox/unrestricted)와 `folders`(JSON 배열)다. `AddDesignChat`은 호출자(`cmd/theora`)가 설정 `assistant.mode`·`folders`(키가 없으면 `DefaultAssistant()` 값)를 복사해 넘긴 범위로 시작한다. `core/store`는 `core/config`를 import하지 않으므로(§3.4) 설정 해석은 호출자가 맡고 store는 범위 검증과 저장만 한다. store의 `checkDesignChatScope`는 설정과 같은 mode·folders 규칙을 `ErrDesignChatMode`·`ErrDesignChatFolders`로 검증한다. `SetDesignChatScope`는 그 검증을 지난 범위만 저장하고, 검증 실패는 저장된 값을 바꾸지 않는다. `DeleteDesignChat`은 실행 중인 run이 연결된 미완료 턴이 있으면 `ErrDesignChatRunning`이고, 아니면 첨부·턴·초안·대화 행을 한 transaction에서 지운다. `goals`·`runs`·`events`는 실행 증거로 남는다. `kind='telegram'`인 대화 하나는 `TelegramChat`이 다른 종류의 단일 대화 조회와 같은 방식(읽기 먼저, 없을 때만 쓰기 잠금 안에서 생성)으로 찾거나 만들며 제목은 `Telegram`이다. 지운 Telegram 대화는 다음 글이 새로 만든다.
+대화의 작업 범위는 `mode`(sandbox/unrestricted)와 `folders`(JSON 배열)다. `AddDesignChat`은 호출자(`cmd/theora`)가 설정 `assistant.mode`·`folders`(키가 없으면 `DefaultAssistant()` 값)를 복사해 넘긴 범위로 시작한다. `core/store`는 `core/config`를 import하지 않으므로(§3.4) 설정 해석은 호출자가 맡고 store는 범위 검증과 저장만 한다. store의 `checkDesignChatScope`는 설정과 같은 mode·folders 규칙을 `ErrDesignChatMode`·`ErrDesignChatFolders`로 검증한다. `SetDesignChatScope`는 그 검증을 지난 범위만 저장하고, 검증 실패는 저장된 값을 바꾸지 않는다. `DeleteDesignChat`은 run이 연결된 턴 중 미완료(`answer IS NULL AND error=''`)이거나 연결 run의 `status='running'`인 턴이 하나라도 있으면 `ErrDesignChatRunning`으로 거부한다. 정지·답 저장만으로 대기 중이 되지 않고 run 정리가 끝나야 하며, 끊긴 run의 미완료 턴도 작업 중이다. run 없는 ready·queued·steer 입력과 미답 결정 카드만 있으면 대기 중이므로 함께 지운다. 이 판정은 `DesignChat.Running`이며, `designChatColumns`와 삭제 검사가 SQL 한 조각을 공유한다. writer 잠금 아래 검사와 첨부·턴·초안·대화 행 삭제를 한 transaction에서 하며 거부 시 행을 바꾸지 않는다. `goals`·`runs`·`events`는 실행 증거로 남는다. `kind='telegram'`인 대화 하나는 `TelegramChat`이 다른 종류의 단일 대화 조회와 같은 방식(읽기 먼저, 없을 때만 쓰기 잠금 안에서 생성)으로 찾거나 만들며 제목은 `Telegram`이다. 지운 Telegram 대화는 다음 글이 새로 만든다.
 
 수용 입력은 text·첨부·model snapshot·`accepts_choices`와 전달 상태를 가진다. composer를 바꿔도 이미 수용된 입력을 소급해서 바꾸지 않는다. 변경 가능한 것은 아직 실행되지 않은 queued 입력이며 version CAS를 거치는 queue edit뿐이다. 생성 id는 화면 입력 순서일 뿐 실행 순서가 아니다.
 
@@ -71,7 +71,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 실패해도 시작 때 연결한 run id와 이미 저장한 초안을 남긴다. `FailDesignTurn`으로 실패를 확정할 때도 대기열을 멈춘다. provider 장애나 실패 때문에 받아 둔 대기 입력까지 연속 실패시키지 않도록 하기 위해서다.
 
-시작 시 `resetDesigner`는 미완료 PASS의 출처 행동을 확인한다. `review`는 등록 없이 PASS 답과 등록 준비 안내로 끝내고, `register`만 등록 run을 확인한다. 그 뒤 열린 design/design_review run을 interrupted로 끝낸다. run 연결 일반 턴은 이어 가고 review·compact는 재실행한다. run 연결 전 ready·queued 입력은 계속 처리한다. 대기열·run 연결 상태를 store에서 다시 읽어 dispatch하므로 메모리 job의 존재를 영속 실행 근거로 삼지 않는다.
+시작 시 `resetDesigner`는 미완료 PASS의 출처 행동을 확인한다. `review`는 등록 없이 PASS 답과 등록 준비 안내로 끝내고, `register`만 등록 run을 확인한다. 그 뒤 열린 design/design_review run을 interrupted로 끝낸다. run 연결 일반 턴은 이어 가고 review·compact는 재실행한다. run 연결 전 ready·queued 입력은 계속 처리한다. 대기열·run 연결 상태를 store에서 다시 읽어 dispatch하므로 메모리 job의 존재를 영속 실행 근거로 삼지 않는다. 턴이 완료되고 run을 닫은 job이 수거 전에 남아 있어도 대화를 지울 수 있다. 정지 검사 `designStopped`는 없는 대화(`sql.ErrNoRows`)나 사라진 턴을 `(false, nil)`로 건너뛰고 같은 tick의 완료 수거가 job을 제거한다. 다른 읽기 오류는 전파한다. dispatch 읽기 뒤 claim 전에 대화가 지워져 `linkDesigner`의 claim이 `sql.ErrNoRows`이면 후보 변경과 같이 새 run을 interrupted로 닫고 `(false, nil)`로 끝낸다. 다른 대화 job의 provider context는 취소하지 않는다.
 
 ### 20.4 packet과 대화 문맥
 
@@ -210,8 +210,8 @@ SSE `/api/design/stream/<chat>?turn=<turn>&run=<run>[&after=<seq>][&project=<id>
 
 | 경로 | 계약 |
 | --- | --- |
-| `GET /api/design` | 모든 출처의 대화 목록과 projects·partial·registry_error. 읽지 못한 출처는 오류로 남기고 나머지를 반환한다. 각 행에 project·project_name을 붙인다. query는 받지 않는다. id·제목·kind·mode·folders·checkpoint 유무·model·pending·pending_choice·error·unread_answers·unread_errors·시각·상태. 읽지 않은 답·오류 수는 그 대화의 미읽음 턴을 오류 유무로 나눈 수이며 Telegram 대화는 0이다. |
-| `GET /api/design/<chat>` | chat·turns·drafts. drafts는 id·title·revision·goal_id·body·ready(bool) 목록이다. ready는 `DesignReady`의 등록 준비 판정이다. chat에는 kind·mode·folders·checkpoint 유무·model·queue_paused·last_design_turn_id·current_run·stopping·누적 usage·최신 context 측정. 턴의 `answer`는 답·빈 줄·안내 순서의 표시용 결합값이며 둘 중 하나가 비면 다른 하나만 쓴다. 별도 notice 필드는 노출하지 않는다. 턴은 text·kind·답·오류·시각·run·usage·model·answered_model·context_*·첨부 메타(data 제외)·decision·draft_action·accepts_choices·delivery·edit_version·request_id·previous/source_turn_id·unread와 승인 asks·blocked·undo. 두 GET은 읽음 상태를 바꾸지 않는다. |
+| `GET /api/design` | 모든 출처의 대화 목록과 projects·partial·registry_error. 읽지 못한 출처는 오류로 남기고 나머지를 반환한다. 각 행에 project·project_name을 붙인다. query는 받지 않는다. id·제목·kind·mode·folders·checkpoint 유무·model·pending·running·pending_choice·error·unread_answers·unread_errors·시각·상태. `running`은 §20.1의 작업 중 판정 bool이며 pending과 구별한다. 읽지 않은 답·오류 수는 그 대화의 미읽음 턴을 오류 유무로 나눈 수이며 Telegram 대화는 0이다. |
+| `GET /api/design/<chat>` | chat·turns·drafts. drafts는 id·title·revision·goal_id·body·ready(bool) 목록이다. ready는 `DesignReady`의 등록 준비 판정이다. chat에는 kind·mode·folders·checkpoint 유무·model·running·queue_paused·last_design_turn_id·current_run·stopping·누적 usage·최신 context 측정. `running`은 목록과 같은 §20.1 판정이며 stream terminal의 chat에도 싣는다. 턴의 `answer`는 답·빈 줄·안내 순서의 표시용 결합값이며 둘 중 하나가 비면 다른 하나만 쓴다. 별도 notice 필드는 노출하지 않는다. 턴은 text·kind·답·오류·시각·run·usage·model·answered_model·context_*·첨부 메타(data 제외)·decision·draft_action·accepts_choices·delivery·edit_version·request_id·previous/source_turn_id·unread와 승인 asks·blocked·undo. 두 GET은 읽음 상태를 바꾸지 않는다. |
 | `GET /api/design/attachment/<id>` | 원 bytes, 원 MIME(text는 UTF-8 charset)·inline·nosniff. 없으면 404. |
 | `GET /api/design/stream/<chat>` | turn·run·cursor를 검증한 표시용 SSE. 잘못된 주소·cursor는 400, 없음 404, 소유권 불일치 409. |
 | `GET /api/settings` | `design_model`에 요청 시점 §20.2의 초기 모델(창 포함)을 준다. 초기값을 해석할 수 없으면 null이다. provider에 묻거나 마지막 선택을 쓰지 않는다. |
@@ -220,6 +220,7 @@ SSE `/api/design/stream/<chat>?turn=<turn>&run=<run>[&after=<seq>][&project=<id>
 | `POST /design/queue/edit` | chat·turn·edit_version와 새 입력 snapshot. 미실행 queued만 CAS 수정. |
 | `POST /design/queue/cancel`, `/design/queue/now` | `{chat, turn, edit_version}`. 미실행 queued 취소 또는 승격. 같은 직전 version으로 같은 cancel/promote를 재요청하면 현재 결과를 반환한다. |
 | `POST /design/choice/answer` | chat·source_turn_id·request_id, questions와 같은 길이의 answers(각각 option_id?, text?, attachments?:[{name,mime,data}]), 선택 model·accepts_choices. 답마다 선택지·글·첨부 중 하나 이상이며 text 합 32 KiB, 첨부는 턴 전체에 §20.2를 적용한다. 최상위 text·attachments와 queue/steer는 400이다. 질문 소비·answer 입력·첨부를 원자 수용한다. |
+| `POST /design/delete` | `{chat}`. §20.1의 작업 중이면 409 `작업 중에는 삭제할 수 없습니다. 먼저 중지하세요.`, 없는 대화는 404다. 정지 의도만 저장된 상태나 답 저장 뒤 열린 run도 삭제를 거부한다. 대기 중이면 아직 실행하지 않은 입력을 포함해 지우고 200이다. |
 | `POST /design/stop` | `{chat, turn}` 양수. 없음 404, 다른 대화·이미 처리됨 409. 저장된 정지 의도와 wake를 반환한다. |
 | `POST /design/read` | `{chat, turns}`. 그 대화의 지정한 미읽음 턴만 한 transaction에서 읽음으로 바꾸고 실제로 바뀐 수를 `{chat, read}`로 반환한다. 다른 대화의 턴 id는 바꾸지 않으며 대화의 `updated_at`도 바꾸지 않아 목록 순서가 읽음으로 바뀌지 않는다. chat이 양수가 아니거나 turns가 비었거나 양수가 아닌 id가 있으면 400, 없는 대화는 404다. 엔진을 깨우지 않고 store 커밋 알림이 목록을 갱신한다. |
 | `POST /design/register` | `{chat, goal, revision}`. chat·revision 양수와 Goal id 형식을 검증하고 등록 준비 판본을 모델 없이 등록한다. 성공은 200 `{goal, warning}`이며 issue 실패도 warning으로 남긴다. `ErrDesignNotReady`·`ErrDesignDraftChanged`·`ErrDesignAlreadyRegistered`는 409 `등록 준비가 된 판본이 아닙니다. 대화를 다시 확인하세요.`, 없는 대화는 404, 잘못된 입력은 400이다. |
