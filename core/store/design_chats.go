@@ -28,7 +28,7 @@ type DesignChat struct {
 	Draft                                                 []byte
 	Folders                                               []string
 	RegisteringRevision                                   *int64
-	Pending                                               bool
+	Pending, Running                                      bool
 	PendingChoiceID                                       int64
 	CreatedAt, UpdatedAt, RegisteredAt                    time.Time
 	UnreadAnswers, UnreadErrors                           int64
@@ -413,9 +413,11 @@ func (s *Store) DesignChatGoalsByPrefix(ctx context.Context, prefix string) ([]s
 	return goals, rows.Err()
 }
 
+const designChatRunning = `EXISTS(SELECT 1 FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE t.chat_id=c.id AND t.run_id IS NOT NULL AND ((t.answer IS NULL AND t.error='') OR r.status='running'))`
+
 const designChatColumns = `c.model,c.kind,c.id,c.title,c.draft,c.draft_revision,COALESCE(c.goal_id,''),COALESCE(g.seq,0),COALESCE(c.registered_at,''),c.registering_revision,c.created_at,c.updated_at,
  COALESCE(json_extract(NULLIF(c.draft,''),'$.id'),''),COALESCE(json_extract(NULLIF(c.draft,''),'$.title'),''),
- EXISTS(SELECT 1 FROM design_turns t WHERE t.chat_id=c.id AND t.answer IS NULL AND t.error='' AND t.delivery NOT IN ('cancelled','done','steered')),
+ EXISTS(SELECT 1 FROM design_turns t WHERE t.chat_id=c.id AND t.answer IS NULL AND t.error='' AND t.delivery NOT IN ('cancelled','done','steered')),` + designChatRunning + `,
  COALESCE((SELECT error FROM design_turns t WHERE t.chat_id=c.id ORDER BY t.id DESC LIMIT 1),''),
  COALESCE((SELECT q.id FROM design_turns q WHERE q.chat_id=c.id AND ` + designChoicePending + ` LIMIT 1),0),c.mode,c.folders,c.checkpoint,c.checkpoint_tainted,
  CASE WHEN c.kind='telegram' THEN 0 ELSE (SELECT count(*) FROM design_turns t WHERE t.chat_id=c.id AND t.unread=1 AND t.error='') END,
@@ -424,7 +426,7 @@ const designChatColumns = `c.model,c.kind,c.id,c.title,c.draft,c.draft_revision,
 func scanDesignChat(row interface{ Scan(...any) error }) (DesignChat, error) {
 	var c DesignChat
 	var draft, created, updated, registered, folders string
-	err := row.Scan(&c.Model, &c.Kind, &c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Error, &c.PendingChoiceID, &c.Mode, &folders, &c.Checkpoint, &c.CheckpointTainted, &c.UnreadAnswers, &c.UnreadErrors)
+	err := row.Scan(&c.Model, &c.Kind, &c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Running, &c.Error, &c.PendingChoiceID, &c.Mode, &folders, &c.Checkpoint, &c.CheckpointTainted, &c.UnreadAnswers, &c.UnreadErrors)
 	if err != nil {
 		return c, err
 	}

@@ -88,6 +88,33 @@ function refreshColumnRows() {
  if(screen!=='done'){board();return;}
  state.page=1;home=listPath('/done');address(state.selected?taskAddress(state.selected):home);view(++state.serial).catch(fail);
 }
+const projectGroups=()=>!state.project && state.boardView!=='graph' && state.boardProjectGroups;
+function toggleProjectGroup(id) {
+ if(state.boardProjectFolds.has(id))state.boardProjectFolds.delete(id);else state.boardProjectFolds.add(id);
+ remember('boardProjectFolds',JSON.stringify([...state.boardProjectFolds]));board();
+ [...$('content').querySelectorAll('[data-project-group]')].find(b=>b.dataset.projectGroup===id)?.focus({preventScroll:true});
+}
+function statusRows(rows,existing,project='') {
+ const nodes=[];
+ for(const status of ['running','blocked','pending']) {
+  const tasks=rows.filter(t=>V.taskStatus(t)===status || status==='running' && V.taskStatus(t)==='paused').sort(compareTasks);
+  if(project && !tasks.length)continue;
+  const key=project?project+'|'+status:status, id='group-'+(project?project+'-':'')+status;
+  const group=$(id)||document.createElement('tr'), collapsed=state.boardStatusFolds.has(key);
+  group.id=id;group.className='group';group.dataset.collapsed=String(collapsed);
+  const html=V.groupRow(status,tasks.length,collapsed,boardColumns(),project?0:tasks.filter(t=>V.taskStatus(t)==='paused').length,project?'':state.runningChip,groupAction(status,project),key);
+  if(group.innerHTML!==html)group.innerHTML=html;
+  group.hidden=!tasks.length;nodes.push(group);
+  const shown=tasks.filter(t=>status!=='running' || !state.runningChip || V.taskStatus(t)===state.runningChip);
+  for(const raw of shown) {
+   const t=executionTask(raw), key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t,boardData().tasks);
+   row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-label',rowLabel(t));row.hidden=collapsed;
+   if(row.innerHTML!==html)row.innerHTML=html;
+   nodes.push(row);
+  }
+ }
+ return nodes;
+}
 function board() {
  boardTools();
  if(state.boardView==='goals')return goalBoard();
@@ -100,24 +127,21 @@ function board() {
  const focusedGroup=focused?.closest('[data-group]')?.dataset.group;
  const focusedRun=focused?.closest('[data-group-action]')?.dataset.groupAction;
  const focusedCommand=focused?.closest('[data-execution-key]')?.dataset.executionKey;
- const statuses=['running','blocked','pending'];let visible=0;
- for (const status of statuses) {
-  let group=$('group-'+status);
-  if (!group) {group=document.createElement('tr');group.id='group-'+status;group.className='group';group.dataset.collapsed='false';}
-  const tasks=rows.filter(t=>V.taskStatus(t)===status || status==='running' && V.taskStatus(t)==='paused').sort(compareTasks), collapsed=group.dataset.collapsed==='true', html=V.groupRow(status,tasks.length,collapsed,boardColumns(),tasks.filter(t=>V.taskStatus(t)==='paused').length,state.runningChip,groupAction(status));
-  if(group.innerHTML!==html)group.innerHTML=html;
-  group.hidden=!tasks.length;body.append(group);
-  const shown=tasks.filter(t=>status!=='running' || !state.runningChip || V.taskStatus(t)===state.runningChip);visible+=shown.length;
-  for (const raw of shown) {
-   const t=executionTask(raw);
-   const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t,boardData().tasks);
-   row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-label',rowLabel(t));row.hidden=collapsed;
-   if (row.innerHTML!==html) row.innerHTML=html;
-   body.append(row);existing.delete(key);
+ const focusedProject=focused?.closest('[data-project-group]')?.dataset.projectGroup;
+ const statuses=['running','blocked','pending'], nodes=[];
+ if(projectGroups()) {
+  for(const project of state.projects) {
+   const tasks=rows.filter(t=>t.project===project.id);if(!tasks.length)continue;
+   const folded=state.boardProjectFolds.has(project.id), band=document.createElement('tbody');
+   band.innerHTML=V.projectGroup(project,tasks.length,folded,boardColumns());nodes.push(band.firstElementChild);
+   if(!folded)nodes.push(...statusRows(tasks,existing,project.id));
   }
- }
- for (const row of existing.values()) row.remove();
-  paintGroupResult();
+ } else nodes.push(...statusRows(rows,existing));
+ const keep=new Set(nodes);
+ for(const row of [...body.children])if(!keep.has(row))row.remove();
+ for(const row of nodes)body.append(row);
+ const visible=rows.filter(t=>!state.runningChip || !['running','paused'].includes(V.taskStatus(t)) || V.taskStatus(t)===state.runningChip).length;
+ paintGroupResult();
  $('board-empty').hidden=visible>0;
  if(!visible)$('board-empty').innerHTML=V.empty(state.query||hasColumnFilter()||state.runningChip?'일치하는 Task가 없습니다.':'Task가 없습니다.',state.query||hasColumnFilter()||state.runningChip?'filter':'projects');
  paintBoardHead();
@@ -125,14 +149,26 @@ function board() {
   const group=$('group-running'), target=!group.hidden?(group.querySelector(`[data-running-chip="${focusedChip}"]`)||group.querySelector('[data-group]')):statuses.slice(1).map(status=>$('group-'+status)).find(group=>!group.hidden)?.querySelector('[data-group]');
   (target||$('board').closest('.table-scroll')).focus({preventScroll:true});
  }
+ else if(focusedProject)[...body.querySelectorAll('[data-project-group]')].find(b=>b.dataset.projectGroup===focusedProject)?.focus({preventScroll:true});
  else if(focused && body.contains(focused))focused.focus({preventScroll:true});
  else if(focusedGroup)body.querySelector(`[data-group="${focusedGroup}"]`)?.focus({preventScroll:true});
  else if(focusedRun)groupFocus(focusedRun)?.focus({preventScroll:true});
  else if(focusedCommand)focusExecution(body,focusedCommand);
  markSelected();
 }
+function boardRunningChips() {
+ const box=$('board-running-chips'), focus=document.activeElement?.dataset.runningChip;
+ const rows=boardData().tasks.filter(columnMatches), paused=rows.filter(t=>V.taskStatus(t)==='paused').length;
+ const count=rows.filter(t=>['running','paused'].includes(V.taskStatus(t))).length;
+ const html=projectGroups() && state.boardView==='status'?V.runningChips(count,paused,state.runningChip):'';
+ box.hidden=!html;
+ if(box.innerHTML!==html){box.innerHTML=html;if(focus)(box.querySelector(`[data-running-chip="${focus}"]`)||$('page-tools').querySelector('[data-board-project-groups]')).focus({preventScroll:true});}
+}
 function boardTools() {
- if(!$('page-tools').querySelector('[data-board-view]'))$('page-tools').innerHTML=`<nav class="segments" aria-label="보드 보기"><button data-board-view="status">${V.icons.list}상태별</button><button data-board-view="goals">${V.icons.layers}Goal별</button><button data-board-view="graph">${V.icons.graph}그래프</button></nav>`;
+ if(!$('page-tools').querySelector('[data-board-view]'))$('page-tools').innerHTML=`<nav class="segments" aria-label="보드 보기"><button data-board-view="status">${V.icons.list}상태별</button><button data-board-view="goals">${V.icons.layers}Goal별</button><button data-board-view="graph">${V.icons.graph}그래프</button></nav><button class="icon-btn" data-board-project-groups aria-label="프로젝트로 묶기" data-tip="프로젝트로 묶기">${V.icons.folder}</button><span id="board-running-chips" class="status-group-head"></span>`;
+ const toggle=$('page-tools').querySelector('[data-board-project-groups]');
+ toggle.hidden=!!state.project || state.boardView==='graph';toggle.setAttribute('aria-pressed',String(state.boardProjectGroups));
+ boardRunningChips();
  for(const button of $('page-tools').querySelectorAll('[data-board-view]')) {
   const active=button.dataset.boardView===state.boardView;
   button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
@@ -193,11 +229,11 @@ function boardFocus(root,selectors) {
  const focused=document.activeElement;
  if(root.contains(focused) && focused?.dataset.executionKey)return {command:focused.dataset.executionKey};
  if(!root.contains(focused) || !focused.matches(selectors))return null;
- return {task:focused.dataset.task,group:focused.dataset.goalGroup,goal:focused.closest('[data-graph-goal]')?.dataset.graphGoal};
+ return {task:focused.dataset.task,group:focused.dataset.goalGroup,project:focused.dataset.projectGroup,goal:focused.closest('[data-graph-goal]')?.dataset.graphGoal};
 }
 function focusBoard(root,focus,selectors) {
  if(!focus)return;
  if(focus.command){focusExecution(root,focus.command);return;}
- const target=[...root.querySelectorAll(selectors)].find(el=>(focus.task?el.dataset.task===focus.task:el.dataset.goalGroup===focus.group) && el.closest('[data-graph-goal]')?.dataset.graphGoal===focus.goal);
+ const target=[...root.querySelectorAll(selectors)].find(el=>(focus.project?el.dataset.projectGroup===focus.project:focus.task?el.dataset.task===focus.task:el.dataset.goalGroup===focus.group) && el.closest('[data-graph-goal]')?.dataset.graphGoal===focus.goal);
  target?.focus({preventScroll:true});
 }

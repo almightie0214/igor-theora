@@ -69,6 +69,7 @@ class Element {
   hasPointerCapture(id){return pointerOwners.get(id)===this;}
   releasePointerCapture(id){if(this.hasPointerCapture(id))pointerOwners.delete(id);}
  get firstChild(){return this.children[0];}
+  get firstElementChild(){return this.children.find(node=>node.nodeType===1)||null;}
   get parentElement(){return this.parent;}
   get ownerDocument(){return document;}
   get isConnected(){return this===body||!!this.parent?.isConnected;}

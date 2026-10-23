@@ -71,7 +71,7 @@ func designChatRow(c store.DesignChat) consoleRow {
 	if c.Model != "" {
 		model = json.RawMessage(c.Model)
 	}
-	return consoleRow{"kind": c.Kind, "mode": c.Mode, "folders": c.Folders, "checkpoint": c.Checkpoint != "", "model": model, "id": c.ID, "title": c.Title, "pending": c.Pending, "pending_choice": c.PendingChoiceID, "error": c.Error, "unread_answers": c.UnreadAnswers, "unread_errors": c.UnreadErrors, "updated_at": c.UpdatedAt, "created_at": c.CreatedAt, "status": status}
+	return consoleRow{"kind": c.Kind, "mode": c.Mode, "folders": c.Folders, "checkpoint": c.Checkpoint != "", "model": model, "id": c.ID, "title": c.Title, "pending": c.Pending, "running": c.Running, "pending_choice": c.PendingChoiceID, "error": c.Error, "unread_answers": c.UnreadAnswers, "unread_errors": c.UnreadErrors, "updated_at": c.UpdatedAt, "created_at": c.CreatedAt, "status": status}
 }
 
 // Stores the read mark only; the store commit already tells the console, so this wakes no engine.
@@ -312,7 +312,7 @@ func designWriteError(ctx context.Context, s *store.Store, chat int64, err error
 	case errors.Is(err, store.ErrDesignRequestChanged), errors.Is(err, store.ErrDesignQueueChanged), errors.Is(err, store.ErrDesignChoicePending), errors.Is(err, store.ErrDesignChoiceStale), errors.Is(err, store.ErrDesignTurnChatMismatch):
 		return nil, 409, err
 	case errors.Is(err, store.ErrDesignChatRunning):
-		return nil, 409, err
+		return nil, 409, errors.New("작업 중에는 삭제할 수 없습니다. 먼저 중지하세요.")
 	case errors.Is(err, store.ErrDesignTurnPending):
 		return nil, 409, errors.New("설계자가 답하는 중입니다. 답이 끝난 뒤 다시 확인하세요")
 	case errors.Is(err, store.ErrDesignProposalAbsent):

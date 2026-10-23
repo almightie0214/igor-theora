@@ -1,11 +1,17 @@
 export function boardTable(order={}) {
  return tableFrame('board','board','',{...order,arrow:icons.down,filterIcon:icons.filter})+'<p id="board-result" role="status" hidden></p><div id="board-empty" hidden></div>';
 }
-export function groupRow(status,count,collapsed,columns,paused=0,selected='',action=null) {
- const chips=status==='running' && (paused || selected)?['running','paused'].map(value=>`<button class="small-label" data-running-chip="${value}" aria-pressed="${selected===value}">${statusName(value)} ${value==='paused'?paused:count-paused}</button>`).join(''):'';
- const button=`<button data-group="${status}" aria-expanded="${!collapsed}">${chevron(collapsed)}<i class="dot ${status}"></i><strong>${statusName(status)}</strong><span class="count">${count}</span></button>`;
- const run=action?`<button type="button" class="small-label group-run" data-action="group-execution" data-group-action="${esc(action.status)}" aria-label="${esc(action.name+(action.busy?' 요청 중…':''))}" title="${esc(action.title)}" ${action.disabled?'disabled':''} ${action.busy?'aria-busy="true"':''}>${esc(action.label)}</button>`:'';
+export function runningChips(count,paused,selected='') {
+ return paused || selected?['running','paused'].map(value=>`<button class="small-label" data-running-chip="${value}" aria-pressed="${selected===value}">${statusName(value)} ${value==='paused'?paused:count-paused}</button>`).join(''):'';
+}
+export function groupRow(status,count,collapsed,columns,paused=0,selected='',action=null,key=status) {
+ const chips=status==='running'?runningChips(count,paused,selected):'';
+ const button=`<button data-group="${esc(key)}" aria-expanded="${!collapsed}">${chevron(collapsed)}<i class="dot ${status}"></i><strong>${statusName(status)}</strong><span class="count">${count}</span></button>`;
+ const run=action?`<button type="button" class="small-label group-run" data-action="group-execution" data-group-action="${esc(action.key)}" aria-label="${esc(action.name+(action.busy?' 요청 중…':''))}" title="${esc(action.title)}" ${action.disabled?'disabled':''} ${action.busy?'aria-busy="true"':''}>${esc(action.label)}</button>`:'';
  return `<td colspan="${columns}">${chips||run?`<div class="status-group-head">${button}${chips}${run}</div>`:button}</td>`;
+}
+export function projectGroup(project,count,folded,columns) {
+ return `<tr class="group"><td colspan="${columns}"><button data-project-group="${esc(project.id)}" aria-expanded="${!folded}">${chevron(folded)}<strong data-user class="clip" title="${esc(project.name)}">${esc(project.name)}</strong><span class="mono muted">${esc(project.prefix||'G')}</span><span class="count">${count}</span></button></td></tr>`;
 }
 export function groupConfirm(action,groups,blocked=[]) {
  const count=groups.reduce((total,group)=>total+group.tasks.length,0), stop=action==='stop';
@@ -99,8 +105,8 @@ export function goalGroup(g,folded,goals=[]) {
  const action=['done','closed'].includes(g.status)?'':bulkExecution(g.execution_ui,false,true);
  return `<tr class="group"><td colspan="${columnCount('goals')}"><div class="goal-group-actions"><button data-goal-group="${esc(goalKey(g))}" aria-expanded="${!folded}">${chevron(folded)}<strong data-user class="clip" data-tip="${esc(caption)}">${esc(caption)}</strong>${goalWaitChips(g.waits_for,goals,g.project)}${badge(g.status)}${chip}<span class="count">${progress(g.total,g.done)}</span></button>${action}</div></td></tr>`;
 }
-export function finishedGoals(count,folded) {
- return `<tr class="group"><td colspan="${columnCount('goals')}"><button data-goal-group="@finished" aria-expanded="${!folded}">${chevron(folded)} 끝난 Goal <span class="count">${count}개</span></button></td></tr>`;
+export function finishedGoals(count,folded,key='@finished') {
+ return `<tr class="group"><td colspan="${columnCount('goals')}"><button data-goal-group="${esc(key)}" aria-expanded="${!folded}">${chevron(folded)} 끝난 Goal <span class="count">${count}개</span></button></td></tr>`;
 }
 export function goalTaskRow(t) {
  const status=taskStatus(t);

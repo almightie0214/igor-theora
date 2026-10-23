@@ -134,10 +134,43 @@ func checkConsoleChatDelete(t *testing.T, s *store.Store, h http.Handler, chat i
 	designOK(t, err)
 	_, err = s.ClaimDesignQueue(ctx, chat, d.ID, d.EditVersion, run, at)
 	designOK(t, err)
-	chatPost(t, h, "/design/delete", consoleRow{"chat": chat}, 409)
-	designOK(t, s.AnswerDesignTurn(ctx, d.ID, run, "done", store.DesignTurnMeta{}, at))
+	for _, stage := range []string{"claimed", "stopped"} {
+		t.Run(stage, func(t *testing.T) {
+			if stage == "stopped" {
+				chatPost(t, h, "/design/stop", consoleRow{"chat": chat, "turn": d.ID}, 200)
+			}
+			response := consolePost(h, "/design/delete", fmt.Sprintf(`{"chat":%d}`, chat))
+			designStatus(t, response, 409, "")
+			var body map[string]any
+			designOK(t, json.Unmarshal(response.Body.Bytes(), &body))
+			if body["error"] != "작업 중에는 삭제할 수 없습니다. 먼저 중지하세요." {
+				t.Fatal(body)
+			}
+			checkConsoleChatRunning(t, h, chat, true)
+		})
+	}
+	designOK(t, s.FinishRun(ctx, run, "interrupted", "interrupted", "", store.Usage{}, at))
+	checkConsoleChatRunning(t, h, chat, false)
 	chatPost(t, h, "/design/delete", consoleRow{"chat": chat}, 200)
 	chatPost(t, h, "/design/delete", consoleRow{"chat": chat}, 404)
+}
+
+func checkConsoleChatRunning(t *testing.T, h http.Handler, chat int64, running bool) {
+	detail := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))
+	if row := detail["chat"].(map[string]any); row["running"] != running {
+		t.Fatal("detail running", row)
+	}
+	list := designRead(t, h, "/api/design")
+	for _, value := range list["chats"].([]any) {
+		row := value.(map[string]any)
+		if row["id"] == float64(chat) {
+			if row["running"] != running {
+				t.Fatal("list running", row)
+			}
+			return
+		}
+	}
+	t.Fatal("chat missing from list", list)
 }
 
 func chatPost(t *testing.T, h http.Handler, path string, body consoleRow, code int) {

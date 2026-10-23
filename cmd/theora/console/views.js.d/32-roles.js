@@ -3,8 +3,8 @@ const roleNotes={implementer:'Task worktree에서 구현',reviewer:'독립 diff 
 const tagText=html=>String(html).replace(/<[^>]*>/g,'').trim();
 function roleAbility(key,view={}) {
  const colon=key.indexOf(':'), provider=colon<0?'':key.slice(0,colon), id=key.slice(colon+1);
- const live=(view.models?.[provider]||[]).find(m=>m.id===id);
- return modelAbilities(provider,live||{id},view.models?.status?.[provider],view.saved||{},view.windowEdits||{},{});
+ const live=(view.models?.[provider]||[]).find(m=>m.id===id),stored=(view.saved?.[provider]||[]).find(m=>m.id===id);
+ return modelAbility(live,view.models?.status?.[provider],stored,view.windowEdits?.[key],undefined);
 }
 export const roleWindowText=a=>a.window>0?thousands(a.window):'—';
 // A list with no real choice shows the value, not steps that would imply a choice (§18.9).

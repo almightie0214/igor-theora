@@ -79,21 +79,18 @@ func (s *Store) DesignDrafts(ctx context.Context, chat int64) (drafts []DesignDr
 	return drafts, tx.Commit()
 }
 
-// Goals, runs and events stay as execution evidence; an unfinished turn that owns a run refuses the delete.
+// Goals, runs and events stay as execution evidence; run cleanup must finish before deleting its chat.
 func (s *Store) DeleteDesignChat(ctx context.Context, id int64) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer rollback(tx, &err)
-	if _, err = designChatForWrite(ctx, tx, id); err != nil {
+	chat, err := designChatForWrite(ctx, tx, id)
+	if err != nil {
 		return err
 	}
-	var running bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM design_turns WHERE chat_id=? AND run_id IS NOT NULL AND answer IS NULL AND error='')`, id).Scan(&running); err != nil {
-		return err
-	}
-	if running {
+	if chat.Running {
 		return ErrDesignChatRunning
 	}
 	for _, statement := range []string{
