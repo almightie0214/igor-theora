@@ -11,7 +11,9 @@ import (
 func caseExecutionAdmission(t *testing.T) {
 	t.Parallel()
 	t.Run("G5 then project with slots touches and dependencies", testExecutionOrder)
-	t.Run("paused and continued do not jump earlier requests", testExecutionPaused)
+	t.Run("paused does not jump earlier requests", testExecutionPaused)
+	t.Run("process continued precedes same-rank longer chain", func(t *testing.T) { testExecutionContinued(t, false) })
+	t.Run("higher-rank new task precedes process continued", func(t *testing.T) { testExecutionContinued(t, true) })
 	t.Run("active is not preempted", testExecutionActive)
 	t.Run("earlier paused task precedes new work", testExecutionOlderPaused)
 }
@@ -61,17 +63,6 @@ func testExecutionOrder(t *testing.T) {
 
 func testExecutionPaused(t *testing.T) {
 	t.Parallel()
-	for _, paused := range []bool{true, false} {
-		name := "paused"
-		if !paused {
-			name = "continued"
-		}
-		t.Run(name, func(t *testing.T) { testExecutionWaiting(t, paused) })
-	}
-}
-
-func testExecutionWaiting(t *testing.T, paused bool) {
-	t.Parallel()
 	f := newFixture(t, controlTasks("old"), nil)
 	entered, _ := holdControlTask(f, "old")
 	f.tick()
@@ -90,9 +81,7 @@ func testExecutionWaiting(t *testing.T, paused bool) {
 		t.Fatal(err)
 	}
 	f.e.continued[taskKey{"g1", "old"}] = a
-	if paused {
-		f.transition("old", graph.Event{Kind: graph.UserStopped})
-	}
+	f.transition("old", graph.Event{Kind: graph.UserStopped})
 	addExecutionGoal(t, f, "g5", controlTasks("new"), nil)
 	selectExecution(t, f, "goal", "start", "g5")
 	selectExecution(t, f, "project", "start", "")
@@ -101,7 +90,7 @@ func testExecutionWaiting(t *testing.T, paused bool) {
 	old, _ := holdControlTask(f, "old")
 	f.tick()
 	awaitSignal(t, f.waitCtx, fresh)
-	if paused && f.task("old").Status != graph.Paused {
+	if f.task("old").Status != graph.Paused {
 		t.Fatal("paused inflated before dispatch", f.task("old"))
 	}
 	if f.e.active[taskKey{"g1", "old"}] != nil {
@@ -120,6 +109,52 @@ func testExecutionWaiting(t *testing.T, paused bool) {
 	awaitSignal(t, f.waitCtx, old)
 	if f.task("old").Status != graph.Running || f.task("old").Attempt != 1 {
 		t.Fatal("paused attempt not continued", f.task("old"))
+	}
+}
+
+func testExecutionContinued(t *testing.T, higherRank bool) {
+	t.Parallel()
+	f := newFixture(t, []graph.Task{{ID: "old", Touches: []string{"same.txt"}}}, nil)
+	entered, _ := holdControlTask(f, "old")
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	first := runsAt(f.runs("old"), "implement")[0]
+	j := f.e.active[taskKey{"g1", "old"}]
+	j.cancel()
+	awaitAttempt(f, j)
+	if err := f.e.collect(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	activateExecution(t, f)
+	f.transition("old", graph.Event{Kind: graph.AttemptStarted})
+	a, err := f.e.restartAttempt(f.ctx, f.task("old"))
+	if err != nil || a == nil {
+		t.Fatal("missing continued attempt", err)
+	}
+	f.e.continued[taskKey{"g1", "old"}] = a
+	addExecutionGoal(t, f, "g5", []graph.Task{{ID: "new", Touches: []string{"same.txt"}}, {ID: "next", Touches: []string{"next.txt"}}}, []graph.Edge{{From: "new", To: "next"}})
+	selectExecution(t, f, "goal", "start", "g5")
+	selectExecution(t, f, "goal", "start", "g1")
+	if higherRank {
+		setSchedulingPriority(t, f, []string{"g5"})
+	}
+	old, _ := holdControlTask(f, "old")
+	fresh, _ := holdControlTask(f, "new")
+	f.e.deps.Limits.MaxParallelTasks = 2
+	f.tick()
+	want, blocked, started := taskKey{"g1", "old"}, taskKey{"g5", "new"}, old
+	if higherRank {
+		want, blocked, started = blocked, want, fresh
+	}
+	if len(f.e.active) != 1 || f.e.active[want] == nil || f.e.active[blocked] != nil {
+		t.Fatalf("wrong continued admission: want %v, blocked %v, active %v", want, blocked, f.e.active)
+	}
+	awaitSignal(t, f.waitCtx, started)
+	if !higherRank {
+		runs := runsAt(f.runs("old"), "implement")
+		if len(runs) != 2 || runs[1].Attempt != first.Attempt || runs[1].Worktree != first.Worktree || f.task("old").Attempt != first.Attempt {
+			t.Fatal("continued work did not keep its attempt and worktree", runs, f.task("old"))
+		}
 	}
 }
 

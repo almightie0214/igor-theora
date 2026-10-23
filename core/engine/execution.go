@@ -34,6 +34,7 @@ func (e *Engine) readExecution(ctx context.Context) (bool, error) {
 		p.groups[positions[goal]] = group
 	}
 	p.chains = graph.ChainLengths(tasks, edges)
+	p.continued = make(map[taskKey]bool)
 	var selected []graph.TaskRef
 	for i, task := range tasks {
 		r := ref(task)
@@ -47,6 +48,7 @@ func (e *Engine) readExecution(ctx context.Context) (bool, error) {
 			selected = append(selected, r)
 		}
 		if task.Status == graph.Running && e.continued[key] != nil && e.active[key] == nil {
+			p.continued[key] = true
 			tasks[i].Status = graph.ReadyStatus
 		}
 	}
@@ -73,10 +75,13 @@ func (c control) orderExecution(candidates []graph.TaskRef) []graph.TaskRef {
 		if c.priority[x] != c.priority[y] {
 			return c.priority[x] > 0 && (c.priority[y] == 0 || c.priority[x] < c.priority[y])
 		}
+		a, b := taskKey{project[i].GoalID, project[i].ID}, taskKey{project[j].GoalID, project[j].ID}
+		if c.continued[a] != c.continued[b] {
+			return c.continued[a]
+		}
 		if c.chains[x] != c.chains[y] {
 			return c.chains[x] > c.chains[y]
 		}
-		a, b := taskKey{project[i].GoalID, project[i].ID}, taskKey{project[j].GoalID, project[j].ID}
 		if c.order[a] != c.order[b] {
 			return c.order[a] < c.order[b]
 		}
