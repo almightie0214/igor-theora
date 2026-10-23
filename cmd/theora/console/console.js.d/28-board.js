@@ -108,7 +108,7 @@ function statusRows(rows,existing,project='') {
   const shown=tasks.filter(t=>status!=='running' || !state.runningChip || V.taskStatus(t)===state.runningChip);
   for(const raw of shown) {
    const t=executionTask(raw), key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t,boardData().tasks);
-   row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-label',rowLabel(t));row.hidden=collapsed;
+   row.dataset.task=key;row.dataset.status=V.taskStatus(t);row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-label',rowLabel(t));row.hidden=collapsed;
    if(row.innerHTML!==html)row.innerHTML=html;
    nodes.push(row);
   }
