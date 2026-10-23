@@ -272,8 +272,12 @@ func (c *consoleControl) prefixProject(data []byte) (consoleRow, int, error) {
 		return nil, 400, err
 	}
 	var output bytes.Buffer
-	code, err := projectPrefixSet(input.Name, input.Prefix, &output)
-	return projectWriteResult(code, err, &output)
+	_, err := projectPrefixSet(input.Name, input.Prefix, &output)
+	// Prefix edit failures all belong in the dialog, including list lock contention.
+	if err != nil {
+		return nil, 400, err
+	}
+	return consoleRow{"output": output.String()}, 200, nil
 }
 
 func (c *consoleControl) moveProject(ctx context.Context, data []byte) (consoleRow, int, error) {

@@ -329,7 +329,7 @@ UI의 직접 한도 조회는 포털 로그인 확인의 첫 잔액 요청에 �
 | `/project/add` | `{name?,path,clone?}` → 200 `{output}`(§10.2의 add 요약 원문). 이름 생략은 디렉터리 마지막 이름이며 미지 키(`branch` 포함)·빈 path·상대 경로는 400이다. 브라우저에는 cwd가 없으므로 절대 경로만 받는다. CLI의 `projectAddWithGit` 절차로 검증·없는 것 생성·설정·DB·홈 목록을 기록한다. `clone`이 있으면 CLI와 같은 clone 거부를 탄다. 검증 실패(exit 2)·중복 이름·중복 경로는 400, 그 밖의 실패는 500이고 error에 출력과 오류를 모두 담는다. 목록 기록 실패는 CLI처럼 WARN을 포함한 성공이다. |
 | `/project/remove` | `{name}` → 200 `{output}`. CLI `projectRemove`. 없는 이름·사용 중은 400, 그 밖의 실패는 500이다. 폴더와 기록은 남긴다. |
 | `/project/rename` | `{name,new_name}` → 200 `{output}`. CLI `projectRename`. 빈 이름·없는 이름·중복은 400이다. |
-| `/project/prefix` | `{name,prefix}` → 200 `{output}`. `projectPrefixSet`이 공백 제거·대문자 변환 뒤 §10.2의 규칙으로 한 잠금 아래 바꾼다. 사용 중에도 된다. 형식 위반·`T`·다른 프로젝트와 중복·없는 이름은 400이며 중복 오류는 그 프로젝트 이름을 담고 파일은 그대로다. 성공 출력은 `접두: <이전> → <새 값>`이다. Sec-Fetch-Site 보호를 받는다. |
+| `/project/prefix` | `{name,prefix}` → 200 `{output}`. `projectPrefixSet`이 공백 제거·대문자 변환 뒤 §10.2의 규칙으로 한 잠금 아래 바꾼다. 사용 중에도 된다. 형식 위반·`T`·다른 프로젝트와 중복·없는 이름·목록 잠금 경합을 포함한 접두 수정 실패는 모두 원인 오류와 400을 반환하며 중복 오류는 그 프로젝트 이름을 담는다. 거절과 잠금 경합에서는 파일은 그대로다. 성공 출력은 `접두: <이전> → <새 값>`이다. Sec-Fetch-Site 보호를 받는다. |
 | `/project/path` | `{name,path,clone?}` → 200 `{output}`. CLI `projectPathMove`. 상대 경로·없는 이름·사용 중은 400이다. |
 | `/goal/add` | Goal 카드 JSON, 등록·issue·중복 검증은 §4·§19·§20. |
 | `/compare/add` | CLI와 같은 `{id,arms,tasks}` plan → `{goal,pairs,tasks}`. arm 항목은 provider·model·effort·service_tier만 담고 창은 그 모델의 저장 능력으로 해석하므로 arm 창 키는 모르는 키다. 저장된 보일 모델로 검증하며 provider를 조회하지 않는다. 검증 400·중복 409. |

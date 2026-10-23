@@ -175,9 +175,19 @@ func caseProjectPrefixEdit(t *testing.T) {
 			t.Fatal("rejected edit changed registry", tc.body)
 		}
 	}
+	t.Run("lock", caseProjectPrefixLock)
+}
+
+func caseProjectPrefixLock(t *testing.T) {
+	path, _ := prefixListFixture(t)
+	_, _, _, h := writeConsole(t)
+	before := readFileString(t, path)
 	writeTestFile(t, path+".lock", "locked")
 	if code, err := projectPrefixSet("theora", "ZZ", io.Discard); code != 1 || err == nil || readFileString(t, path) != before {
 		t.Fatal("lock failure changed registry", code, err)
+	}
+	if r := consolePost(h, "/project/prefix", `{"name":"theora","prefix":"ZZ"}`); r.Code != 400 || !strings.Contains(r.Body.String(), "프로젝트 목록 잠금") || readFileString(t, path) != before {
+		t.Fatal("HTTP lock failure must return 400 with its cause and keep registry bytes", r.Code, r.Body)
 	}
 }
 
