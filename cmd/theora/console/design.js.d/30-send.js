@@ -1,5 +1,23 @@
+ let stopPress=null,stopPressTimer;
+ function clearStopPress() {
+  stopPress=null;clearTimeout(stopPressTimer);
+ }
+ function stopKey(event) {
+  if(event.key!=='Escape'||event.repeat||event.defaultPrevented||event.isComposing||editor?.composing)return;
+  if(document.querySelector(':popover-open,dialog:modal'))return;
+  const turn=pendingTurn();
+  if(!turn||sending||stopWaiting())return;
+  event.preventDefault();
+  const gap=stopPress?event.timeStamp-stopPress.at:-1;
+  if(stopPress?.turn===turn.id&&gap>=0&&gap<=1000){clearStopPress();stop();return;}
+  clearStopPress();stopPress={at:event.timeStamp,turn:turn.id};
+  const e=editor;
+  stopPressTimer=setTimeout(()=>{clearStopPress();if(currentEditor(e))paintSend();},1000);
+  paintSend();
+ }
  function paintSend() {
   const button=$('design-send');if(!button)return;
+  if(!pendingTurn()||sending||stopWaiting()||stopPress&&stopPress.turn!==pendingTurn().id)clearStopPress();
   if(editor?.retry&&!editor.retry.uncertain&&!editor.editing&&!editor.input.value&&!files.length)editor.retry=null;
   const stop=$('design-stop');if(stop){stop.hidden=!pendingTurn()&&!stopWaiting();stop.disabled=sending||stopWaiting();stop.textContent=stopWaiting()?'생성 정리 중':'중지';}
   const timing=$('design-timing');if(timing)timing.hidden=!pendingTurn();
@@ -19,6 +37,7 @@
    button.hidden=true;
    if(note&&choiceDone(choiceState))note.textContent='모두 답했습니다 · 선택 보내기';
   }
+  if(note&&stopPress)note.textContent='한 번 더 누르면 중지';
   if(note){if(!note.textContent&&pendingTurn())note.textContent='응답 중';note.parentElement.hidden=!note.textContent&&!!stop?.hidden;}
  }
  async function stop() {

@@ -13,7 +13,7 @@
   }catch(error) {
    if(!valid())return;
    if(!entering&&(chatID!==id||chatSource!==source)) {
-    readingClose();editor=null;chatID=null;
+    clearStopPress();readingClose();editor=null;chatID=null;
     root.querySelector('.design-conversation').replaceChildren();
     root.querySelector('.design-draft').replaceChildren();
     if(narrowScreen()){panel='list';paintPanels();
@@ -34,7 +34,7 @@
   for(const t of data?.turns||[])t.undo_result=undoResults.get(composeKey(t.id,source));
   if(accepted?.chat===id&&detail?.turns.some(t=>t.id===accepted.turn))accepted=null;
   if(!sameChat) {
-   chatDialog?.close();selectedDraft='';choiceState=null;stopTarget=null;folds.clear();
+   clearStopPress();chatDialog?.close();selectedDraft='';choiceState=null;stopTarget=null;folds.clear();
    accepted=null;sending=false;stopping=false;
    chatID=id;chatSource=source;files=[];fileError='';progress.clear();
    setRoomModel(id?data?.chat.model||settings?.roles.reviewer?.[0]:knownStart||settings?.roles.reviewer?.[0]);
@@ -55,6 +55,7 @@
     const next=document.createElement('div');next.innerHTML=panes;
     for(const selector of ['.design-conversation','.design-draft'])root.querySelector(selector)?.replaceWith(next.querySelector(selector));
    }
+   root.querySelector('.design-conversation').onkeydown=stopKey;
    bindProject(root,id,options);bindEditor();if(editor)editor.composeLoad=loadCompose(editor,composeKey(id));
    updateContents(root,list,id,engine,valid,position,sameChat);
    if(fromList&&narrowScreen())$('design-list-toggle')?.focus();

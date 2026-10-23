@@ -286,6 +286,91 @@ test('model popover keeps its search and delegates pointer and keyboard selectio
  globalThis.window.innerWidth=1024;globalThis.window.innerHeight=768;
 });
 
+test('two separate Escape presses stop only an answering conversation',async t=>{
+ const nativeSet=setTimeout,nativeClear=clearTimeout,match=proto.matches;
+ const timers=new Map();let clock=0,next=0;
+ globalThis.setTimeout=(fn,ms)=>{timers.set(++next,{fn,at:clock+ms});return next;};
+ globalThis.clearTimeout=id=>timers.delete(id);
+ proto.matches=function(selector){return selector==='dialog:modal'?this.tagName==='dialog'&&!!this.open:match.call(this,selector);};
+ const advance=ms=>{clock+=ms;for(const [id,timer] of [...timers])if(timer.at<=clock){timers.delete(id);timer.fn();}};
+ const setup=async()=>{
+  root.replaceChildren();timers.clear();clock=0;
+  const room={chat:{id:7,title:'응답 중'},turns:[{id:70,text:'질문',delivery:'running'}],drafts:[]},writes=[];
+  let controller,sendGate,sendArrived;
+  const holdSend=()=>{let release;sendGate=new Promise(done=>{release=done;});const arrived=new Promise(done=>{sendArrived=done;});return {arrived,release};};
+  const render=(id=7)=>controller.draw(root,id,'stopped',()=>true);
+  controller=D.create(async path=>path==='/api/design'?{chats:[room.chat]}:path==='/api/settings'?config:structuredClone(room),async(path,body)=>{writes.push({path,body});if(path==='/design/send'&&sendGate){sendArrived();return sendGate;}return {status:200};},async()=>{},error=>assert.fail(error.message),render,()=>{},()=>{});
+  await render();await flush();
+  const input=()=>document.getElementById('design-text'),note=()=>document.getElementById('design-delivery-note');
+  const key=(timeStamp,fields={},target=input())=>{
+   const event={key:'Escape',timeStamp,repeat:false,defaultPrevented:false,isComposing:false,target,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;},...fields};
+   for(let node=target;node;node=node.parentElement){node.onkeydown?.(event);node.fire('keydown',event);if(event.stopped)break;}
+  };
+  const hint=()=>{assert.equal(note().getAttribute('role'),'status');assert.equal(note().textContent,'한 번 더 누르면 중지');assert.ok(note().checkVisibility());};
+  const quiet=()=>{assert.notEqual(note().textContent,'한 번 더 누르면 중지');assert.equal(writes.filter(w=>w.path==='/design/stop').length,0);};
+  return {room,writes,render,input,note,key,hint,quiet,holdSend};
+ };
+ try {
+  await t.test('first press at zero and second within one second use the stop button target once',async()=>{
+   const s=await setup();s.key(0);s.hint();assert.deepEqual(s.writes,[]);
+   await s.render();s.hint();
+   s.key(500);await flush();
+   assert.deepEqual(s.writes,[{path:'/design/stop',body:{chat:7,turn:70}}]);
+   assert.notEqual(s.note().textContent,'한 번 더 누르면 중지');
+   s.key(700);s.key(800);await flush();assert.equal(s.writes.length,1);
+  });
+  await t.test('event timestamps rather than timer delivery decide a slow second press',async()=>{
+   const s=await setup();s.key(0);s.key(1500);s.hint();assert.deepEqual(s.writes,[]);
+   advance(999);s.hint();advance(1);s.quiet();
+  });
+  await t.test('auto-repeat does not count and a separate press still stops',async()=>{
+   const s=await setup();s.key(0);
+   for(const at of [300,600,900]){s.key(at,{repeat:true});s.hint();assert.deepEqual(s.writes,[]);}
+   s.key(950);await flush();assert.deepEqual(s.writes,[{path:'/design/stop',body:{chat:7,turn:70}}]);
+  });
+  await t.test('holding Escape beyond the timeout neither extends nor restarts the hint',async()=>{
+   const s=await setup();s.key(0);advance(900);s.key(900,{repeat:true});advance(100);s.quiet();
+   for(const at of [1200,1500]){s.key(at,{repeat:true});s.quiet();}
+  });
+  for(const blocked of ['isComposing','defaultPrevented','editor composition','popover','dialog'])await t.test(blocked+' Escape is not a press',async()=>{
+   const s=await setup();let close=()=>{};
+   if(blocked==='editor composition'){s.input().fire('compositionstart');close=()=>s.input().fire('compositionend');}
+   if(blocked==='popover'){const menu=document.getElementById('design-chat-menu');menu.showPopover();close=()=>menu.hidePopover();}
+   if(blocked==='dialog'){
+    document.getElementById('design-chat-menu').showPopover();root.querySelector('[data-chat-action="scope"]').onclick();
+    assert.equal(root.querySelector('dialog').open,true);close=()=>root.querySelector('dialog').close();
+   }
+   const fields=['isComposing','defaultPrevented'].includes(blocked)?{[blocked]:true}:{};
+   s.key(0,fields);s.key(500,fields);s.quiet();close();
+   s.key(950);s.hint();assert.deepEqual(s.writes,[],'ignored Escape armed a later stop');
+  });
+  await t.test('an inner menu consumes its closing Escape before the conversation',async()=>{
+   const s=await setup(),menu=document.getElementById('design-chat-menu');menu.showPopover();
+   s.key(0,{},menu.querySelector('button'));assert.equal(menu.open,false);s.quiet();
+   s.key(500);s.hint();assert.deepEqual(s.writes,[]);
+  });
+  for(const state of ['done','queued','stopping'])await t.test(state+' does not offer a stop hint',async()=>{
+   const s=await setup();
+   if(state==='stopping')s.room.chat.stopping=true;
+   else {s.room.turns[0].delivery=state;if(state==='done')s.room.turns[0].answer='완료';}
+   await s.render();s.key(0);s.key(500);s.quiet();
+  });
+  await t.test('a pending send does not count Escape',async()=>{
+   const s=await setup(),held=s.holdSend();s.input().value='추가 질문';
+   s.key(0);s.hint();const sending=document.getElementById('design-send').onclick();await held.arrived;
+   s.key(100);s.key(500);s.quiet();
+   held.release({status:400,error:'입력 거절'});await sending;
+   s.key(700);s.hint();assert.equal(s.writes.filter(w=>w.path==='/design/stop').length,0);
+  });
+  await t.test('chat changes and answer completion clear the first press',async()=>{
+   const s=await setup();s.key(0);s.hint();
+   s.room.chat.id=8;await s.render(8);s.quiet();s.key(500);s.hint();assert.deepEqual(s.writes,[]);
+   s.room.turns[0].answer='완료';await s.render(8);s.quiet();
+   delete s.room.turns[0].answer;await s.render(8);s.key(900);s.hint();assert.deepEqual(s.writes,[]);
+  });
+ } finally {globalThis.setTimeout=nativeSet;globalThis.clearTimeout=nativeClear;proto.matches=match;}
+});
+
 test('shell viewport listeners keep an open chat model search and failed scope form',async()=>{
  const F=await import('./console_dom_fixture.mjs'),previousDocument=globalThis.document;
  globalThis.document=F.document;
