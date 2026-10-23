@@ -43,6 +43,7 @@ func caseConsoleProjectData(t *testing.T) {
 	checkProjectBoardUnpaged(t, sa, a)
 	checkProjectDataFailures(t, home, a, b, sa)
 	t.Run("GoalPrefix", checkProjectDonePrefix)
+	t.Run("IssueCloseNumber", checkProjectIssueNumber)
 }
 
 func checkProjectDonePrefix(t *testing.T) {
@@ -70,6 +71,47 @@ func checkProjectDonePrefix(t *testing.T) {
 			compareEqual(t, len(done.Options), 1)
 			compareEqual(t, done.Options[0]["label"], tc.label)
 		})
+	}
+}
+
+func checkProjectIssueNumber(t *testing.T) {
+	home := projectHome(t)
+	a, sa := projectStore(t)
+	b, sb := projectStore(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "target", Path: a, Prefix: "IT"}, {Name: "other", Path: b, Prefix: "OT"}})
+	ctx := contractContext(t)
+	at := time.Date(2026, 1, 2, 3, 5, 0, 0, time.UTC)
+	for _, s := range []*store.Store{sa, sb} {
+		ref := seedTask(t, s)
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+		run := seedRun(t, s, "merge", 1)
+		if s == sa {
+			compareEqual(t, s.AppendEvent(ctx, run, "note", `{"issue_close_failed":7}`, at), nil)
+		}
+		compareEqual(t, s.FinishRun(ctx, run, "succeeded", "", "", store.Usage{}, at), nil)
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abc"})
+	}
+	for _, tc := range []struct {
+		path  string
+		count int
+	}{{"/api/snapshot", 1}, {"/api/project-board", 2}} {
+		var data struct {
+			Goals []consoleRow
+		}
+		decodeProjectJSON(t, consoleGet(t, sa, a, tc.path), &data)
+		count := 0
+		for _, goal := range data.Goals {
+			if goal["id"] != "g" {
+				continue
+			}
+			want := float64(7)
+			if goal["project_name"] == "other" {
+				want = 0
+			}
+			compareEqual(t, goal["issue_close_failed"], want)
+			count++
+		}
+		compareEqual(t, count, tc.count)
 	}
 }
 

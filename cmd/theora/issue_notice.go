@@ -36,11 +36,11 @@ func issueCloseNotices(ctx context.Context, s *store.Store, numbers goalNumberSe
 	return notices, nil
 }
 
-func goalIssueCloseFailure(goal graph.Goal, tasks []graph.Task, notes map[string]int) string {
+func goalIssueCloseFailure(tasks []graph.Task, notes map[string]int) int {
 	for _, task := range tasks {
 		if number := notes[task.GoalID+"/"+task.ID]; number > 0 {
-			return fmt.Sprintf("⚠️ G-%d | %s: main 병합됨, issue #%d을 닫지 못함 — 직접 닫아 주세요", goal.Seq, goal.ID, number)
+			return number
 		}
 	}
-	return ""
+	return 0
 }
