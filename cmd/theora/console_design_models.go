@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -29,15 +30,28 @@ func (c *consoleControl) designSaveModel(ctx context.Context, data []byte, s *st
 	if err := decodeConsole(data, &in); err != nil {
 		return nil, 400, err
 	}
-	if in.Chat <= 0 || in.Model == nil {
+	if in.Chat < 0 || in.Model == nil {
 		return nil, 400, errors.New("chat과 model이 필요합니다")
 	}
 	model, code, err := c.designInputModel(ctx, in.Model, s, in.Chat)
 	if err != nil {
 		return nil, code, err
 	}
-	if err := s.SetDesignChatModel(ctx, in.Chat, model, c.now()); err != nil {
-		return designWriteError(ctx, s, in.Chat, err)
+	if in.Chat > 0 {
+		if err := s.SetDesignChatModel(ctx, in.Chat, model, c.now()); err != nil {
+			return designWriteError(ctx, s, in.Chat, err)
+		}
+	}
+	if err := writeDesignModel(c.home, model); err != nil {
+		return nil, 500, err
 	}
 	return consoleRow{"chat": in.Chat, "model": json.RawMessage(model)}, 200, nil
+}
+
+func writeDesignModel(project, model string) error {
+	var window config.RoleWindow
+	if err := json.Unmarshal([]byte(model), &window); err != nil {
+		return err
+	}
+	return writeConfigJSON(settingsDir(project), "design-model.json", window.Target())
 }
