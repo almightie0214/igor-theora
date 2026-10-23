@@ -19,6 +19,7 @@ type control struct {
 	mode       string
 	scope      map[taskKey]bool
 	live       map[taskKey]bool
+	continued  map[taskKey]bool
 	stopped    map[string]bool
 	reason     string
 }
