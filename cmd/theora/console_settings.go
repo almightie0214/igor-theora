@@ -100,7 +100,11 @@ func consoleSettings(project string) (consoleRow, error) {
 		*config.Assistant
 		Avatar string `json:"avatar"`
 	}{cfg.Assistant, avatar}
-	return consoleRow{"assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks, "compaction_percent": cfg.Limits.CompactionPercent}, "cache": consoleRow{"claude_ttl": cfg.Cache.ClaudeTTL}, "roles": roleLists, "roles_inherited": consoleRolesInherited(written), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "telegram": telegram, "credits": consoleCredits(settingsDir(project), accounts), "judge": consoleRow{"key": readJudgeKey(project) != "", "enabled": judgeEnabled(project), "url": judgeConsoleHome}}, nil
+	var designModel json.RawMessage
+	if model, _, err := designInitialModel(project); err == nil {
+		designModel = json.RawMessage(model)
+	}
+	return consoleRow{"design_model": designModel, "assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks, "compaction_percent": cfg.Limits.CompactionPercent}, "cache": consoleRow{"claude_ttl": cfg.Cache.ClaudeTTL}, "roles": roleLists, "roles_inherited": consoleRolesInherited(written), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "telegram": telegram, "credits": consoleCredits(settingsDir(project), accounts), "judge": consoleRow{"key": readJudgeKey(project) != "", "enabled": judgeEnabled(project), "url": judgeConsoleHome}}, nil
 }
 
 // Since is the earliest recorded run, not the period start, so an empty window still differs from no records.

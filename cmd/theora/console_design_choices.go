@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"path/filepath"
+	"os"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
@@ -36,7 +36,15 @@ func (c *consoleControl) designInputModel(ctx context.Context, raw json.RawMessa
 }
 
 func designInitialModel(project string) (string, int, error) {
-	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
+	if raw, err := os.ReadFile(settingsFileIn(project, "design-model.json")); err == nil {
+		var window config.RoleWindow
+		if decodeConsole(raw, &window) == nil {
+			if model, code, err := designModel(project, window); err == nil {
+				return model, code, nil
+			}
+		}
+	}
+	cfg, err := config.Load(projectConfigPath(project))
 	if err != nil {
 		return "", 500, err
 	}
