@@ -2,7 +2,6 @@ Object.assign(state,{goalBusy:new Set(),priorities:new Map(),goalBoardHTML:'',gr
 function rowLabel(t) {return [state.project?'':t.project_name||t.project||'',V.taskLabel(t),V.statusName(V.taskStatus(t))].filter(Boolean).join(' · ');}
 function goalBoard() {
  if(!$('goal-board')){$('content').innerHTML=V.goalBoardTable();state.goalBoardHTML='';}
- paintPriority();
  const d=boardData(), all=[...d.tasks,...(d.graph_tasks||[])];
  const q=state.query.toLowerCase();
  const matches=t=>V.taskMatches(t,q) && columnMatches(t);
@@ -36,7 +35,8 @@ function goalSections(d,goals,all,matches,key='@finished') {
  const open=goals.filter(g=>!['done','closed'].includes(g.status));let html='';
  for(let g of [...open,null,...(expanded?finished:[])]) {
   if(!g){if(finished.length)html+=V.finishedGoals(finished.length,!expanded,key);continue;}
-  g={...g,execution_ui:bulkTarget('goal',g.project,g.id,g.execution)};
+  const priority=priorityCurrent(g.project).findIndex(item=>item.id===g.id)+1;
+  g={...g,priority,priority_busy:!!state.priorities.get(g.project)?.busy,execution_ui:bulkTarget('goal',g.project,g.id,g.execution)};
   const ended=['done','closed'].includes(g.status), folded=goalFold(g);
   const id=V.goalKey(g), current=state.browse?{rows:d.goal_tasks.filter(t=>V.goalKey(t)===id)}:ended?goalRows(id):null;
   if(ended && !folded && !current)readGoalTasks(id);
@@ -50,39 +50,61 @@ function goalSections(d,goals,all,matches,key='@finished') {
  }
  return html;
 }
+Object.assign(state,{priorityPanel:false});
+try {state.priorityPanel=localStorage.getItem('priorityPanel')==='on';}catch{}
 function priorityItems(project) {
- const goals=(sourceViews.get(project)?.goals||[]).filter(g=>!['done','closed'].includes(g.status) && !g.id.startsWith('theora-'));
- return [...goals.filter(g=>g.priority>0).sort((a,b)=>a.priority-b.priority),null,...goals.filter(g=>!g.priority).sort((a,b)=>a.seq-b.seq)];
+ return (sourceViews.get(project)?.goals||[]).filter(g=>!['done','closed'].includes(g.status) && !g.id.startsWith('theora-') && g.priority>0).sort((a,b)=>a.priority-b.priority);
+}
+function priorityCurrent(project) {
+ const entry=state.priorities.get(project), control=sourceViews.get(project)?.execution;
+ return entry && (entry.busy || entry.reply>control?.generation)?entry.items:priorityItems(project);
 }
 function paintPriority() {
- const box=$('goal-priority');if(!box)return;
- if(state.dragging?.list.closest('#goal-priority')===box)return;
- const project=state.project, control=sourceViews.get(project)?.execution, entry=state.priorities.get(project);
+ const box=$('page-detail-body');
+ if(state.dragging?.list.closest('#page-detail-body')===box)return;
  const row=document.activeElement?.closest('[data-priority-goal]');
- const focus=row && box.contains(row)?{project:box.dataset.project,id:row.dataset.priorityItem}:null;
- box.dataset.project=project;
- const held=entry?.busy || entry?.reply>control?.generation;
- const html=project && control?.contract===1?V.goalPriority((held?entry.items:priorityItems(project)).map(g=>g?{...g,project}:null),!!entry?.busy,entry?.error||'',control.available):'';
+ const focus=row && box.contains(row)?{project:row.closest('[data-priority-project]').dataset.priorityProject,id:row.dataset.priorityItem}:null;
+ const groups=state.projects.filter(p=>!state.project || p.id===state.project).map(project=>{
+  const entry=state.priorities.get(project.id), control=sourceViews.get(project.id)?.execution;
+  return {project,items:priorityCurrent(project.id).map(g=>({...g,project:project.id})),busy:!!entry?.busy,error:entry?.error||'',available:control?.contract===1 && control.available};
+ }).filter(group=>state.project || group.items.length);
+ const html=V.goalPriority(groups);
  if(box.priorityHTML===html)return;
  box.innerHTML=html;box.priorityHTML=html;
- if(focus)priorityFocus(box,focus);
+ if(focus)priorityFocus(focus);
 }
-function priorityFocus(box,focus) {
- if(box.dataset.project!==focus.project)return;
- [...box.querySelectorAll('[data-priority-goal]')].find(row=>row.dataset.priorityItem===focus.id)?.focus({preventScroll:true});
+function priorityFocus(focus) {
+ if($('page-detail').hidden)return;
+ const group=[...$('page-detail-body').querySelectorAll('[data-priority-project]')].find(g=>g.dataset.priorityProject===focus.project);
+ const row=[...(group?.querySelectorAll('[data-priority-goal]')||[])].find(row=>row.dataset.priorityItem===focus.id);
+ (row||$('priority-title'))?.focus({preventScroll:true});
+}
+function togglePriorityPanel() {
+ state.priorityPanel=!state.priorityPanel;remember('priorityPanel',state.priorityPanel?'on':'off');
+ if(!state.priorityPanel)$('page-detail').classList.remove('expanded');
+ if($('toolbar-menu').matches(':popover-open'))$('toolbar-menu').hidePopover();
+ boardTools();
+ if(state.priorityPanel && !state.selected)$('priority-title')?.focus({preventScroll:true});
+ else if(!state.priorityPanel) {
+  const toggle=document.querySelector('[data-priority-panel]');
+  (toggle?.checkVisibility()?toggle:$('toolbar-more')).focus({preventScroll:true});
+ }
 }
 function priorityOrderable(list) {
- const project=list.closest('#goal-priority')?.dataset.project;
- return project===state.project && sourceViews.get(project)?.execution?.available && !state.priorities.get(project)?.busy;
+ const project=list.closest('[data-priority-project]')?.dataset.priorityProject, control=sourceViews.get(project)?.execution;
+ return control?.contract===1 && control.available && !state.priorities.get(project)?.busy;
 }
-async function priorityDropped(d,changed,discard=false) {
- if(discard || !changed){paintPriority();return;}
- const project=d.list.closest('#goal-priority').dataset.project, control=sourceViews.get(project)?.execution;
- const ids=[...d.list.querySelectorAll('[data-priority-item]')].map(row=>row.dataset.priorityItem), split=ids.indexOf('');
- const goals=sourceViews.get(project)?.goals||[], items=ids.map(id=>id?goals.find(g=>g.id===id):null);
- const entry={busy:true,error:'',items};state.priorities.set(project,entry);paintPriority();
+function paintPriorityBoard() {
+ if(screen!=='tasks')return;
+ if(state.boardView==='goals')goalBoard();
+ paintPagePanel();
+}
+async function savePriority(project,items) {
+ const control=sourceViews.get(project)?.execution;
+ if(control?.contract!==1 || !control.available || state.priorities.get(project)?.busy)return;
+ const entry={busy:true,error:'',items};state.priorities.set(project,entry);paintPriorityBoard();
  try {
-  const result=await executionUI().priority(project,ids.slice(0,split),control);
+  const result=await executionUI().priority(project,items.map(g=>g.id),control);
   if(result.accepted===true)entry.reply=result.generation;
   if(result.error || result.accepted!==true) {
    entry.error=result.error?.message||'우선순위 접수를 확인할 수 없습니다.';
@@ -96,8 +118,26 @@ async function priorityDropped(d,changed,discard=false) {
  } catch(error){entry.error=[entry.error,error.message].filter(Boolean).join(' · ');}
  finally {
   entry.busy=false;
-  if(screen==='tasks' && state.boardView==='goals')goalBoard();
+  paintPriorityBoard();
+  if(entry.error)fail(new Error(entry.error));
  }
+}
+function togglePriorityGoal(button) {
+ if(button.disabled)return;
+ const project=button.dataset.source, id=button.dataset.priorityToggle, goals=sourceViews.get(project)?.goals||[];
+ const goal=goals.find(g=>g.id===id && !['done','closed'].includes(g.status) && !g.id.startsWith('theora-'));
+ if(!goal)return;
+ const items=priorityCurrent(project), at=items.findIndex(g=>g.id===id), inside=!!button.closest('[data-priority-goal]');
+ const next=items[at+1]||items[at-1];
+ savePriority(project,at<0?[...items,goal]:items.filter(g=>g.id!==id));
+ if(inside)priorityFocus({project,id:next?.id});
+}
+async function priorityDropped(d,changed,discard=false) {
+ if(discard || !changed){paintPriorityBoard();return;}
+ if(!priorityOrderable(d.list)){paintPriorityBoard();return;}
+ const project=d.list.closest('[data-priority-project]').dataset.priorityProject;
+ const goals=sourceViews.get(project)?.goals||[];
+ await savePriority(project,[...d.list.querySelectorAll('[data-priority-item]')].map(row=>goals.find(g=>g.id===row.dataset.priorityItem)));
 }
 document.addEventListener('keydown',event=>{
  const row=event.target.closest?.('[data-priority-goal]');
@@ -106,9 +146,9 @@ document.addEventListener('keydown',event=>{
  const list=row.closest('.priority-list');if(!priorityOrderable(list))return;
  const items=[...list.querySelectorAll('[data-priority-item]')], at=items.indexOf(row), up=event.key==='ArrowUp', other=items[at+(up?-1:1)];
  if(!other)return;
- const box=list.closest('#goal-priority'), focus={project:box.dataset.project,id:row.dataset.priorityItem};
+ const focus={project:list.closest('[data-priority-project]').dataset.priorityProject,id:row.dataset.priorityItem};
  list.insertBefore(up?row:other,up?other:row);
- priorityFocus(box,focus);
+ priorityFocus(focus);
  priorityDropped({entry:row,list},true);
 });
 function toggleGoalGroup(id) {

@@ -87,14 +87,16 @@ export function detailActions(task) {
   return run+(task.status==='blocked'?actionButton('재시도','retry',`data-source="${esc(task.project||'')}"`):'');
 }
 export function goalBoardTable(order={}) {
- return '<div id="goal-priority"></div>'+tableFrame('goals','goal-board','',{...order,arrow:icons.down,filterIcon:icons.filter})+'<div id="goal-empty" hidden></div>';
+ return tableFrame('goals','goal-board','',{...order,arrow:icons.down,filterIcon:icons.filter})+'<div id="goal-empty" hidden></div>';
 }
-export function goalPriority(items,busy=false,error='',available=true) {
- const disabled=busy||!available;
- const rows=items.map(g=>g?`<div role="listitem" data-priority-item="${esc(g.id)}" data-priority-goal tabindex="${disabled?-1:0}" aria-label="${esc(goalLabel(g,true))} · Alt+↑/↓로 순서 이동">${orderHandle()}<span data-user>${esc(goalLabel(g,true))}</span></div>`:'<div role="listitem" data-priority-item="" data-priority-divider>이 위의 Goal을 먼저 처리합니다</div>').join('');
- const empty=items[0]===null?'<p class="muted">Goal을 여기로 끌어 놓으면 먼저 처리합니다 · 비어 있으면 전체 최단 순서</p>':'';
- const note=busy?'우선순위 저장 중…':!available?'실행 제어 불가':'';
- return `<fieldset class="goal-priority" ${disabled?'disabled':''} aria-busy="${busy}"><legend>우선순위</legend>${empty}<div class="priority-list" role="list">${rows}</div>${note?`<p class="muted" role="status">${note}</p>`:''}${error?`<p class="error-text" role="alert">${esc(error)}</p>`:''}</fieldset>`;
+export function goalPriority(groups) {
+ const empty='<p class="muted priority-empty">넣은 Goal이 없습니다 · Goal별 보기의 Goal 머리에서 넣습니다</p>';
+ const body=groups.map(({project,items,busy,error,available})=>{
+  const disabled=busy||!available;
+  const rows=items.map((g,index)=>{const label=goalLabel(g,true);return `<div role="listitem" data-priority-item="${esc(g.id)}" data-priority-goal tabindex="${disabled?-1:0}" aria-label="${esc(label)} · 우선 ${index+1} · Alt+↑/↓로 순서 이동"><span class="mono muted">${index+1}</span>${orderHandle()}<span data-user class="clip" title="${esc(label)}">${esc(label)}</span><button type="button" class="icon-btn" data-priority-toggle="${esc(g.id)}" data-source="${esc(project.id)}" aria-label="${esc(label)} · 우선순위에서 빼기">${icons.x}</button></div>`;}).join('');
+  return `<fieldset class="priority-project" data-priority-project="${esc(project.id)}" ${disabled?'disabled':''} aria-busy="${!!busy}"><div class="priority-group-head"><strong data-user class="clip" title="${esc(project.name)}">${esc(project.name)}</strong>${!available?'<span class="muted">실행 제어 불가</span>':''}${busy?'<span class="muted" role="status">저장 중…</span>':''}</div><div class="priority-list" role="list" aria-label="${esc(project.name)} 우선순위">${rows}</div>${items.length?'':empty}${error?`<p class="error-text" role="alert">${esc(error)}</p>`:''}</fieldset>`;
+ }).join('');
+ return `<h2 id="priority-title" tabindex="-1">우선순위</h2><p class="priority-description muted">위에서부터 먼저 처리합니다. 비어 있으면 끝나지 않은 후행 사슬이 긴 Task부터 처리합니다.</p>${body||empty}`;
 }
 function goalWaitChips(waits,goals,project) {
  return (waits||[]).map(w=>{const g=goals.find(g=>g.project===project && g.id===w.goal)||{project,seq:w.seq};return `<span class="chip goal-wait" title="${esc(goalLabel(g,!!g.title))}">${w.kind==='dep'?'선행':'파일 대기'} ${esc(goalLabel(g))}</span>`;}).join('');
@@ -102,7 +104,10 @@ function goalWaitChips(waits,goals,project) {
 export function goalGroup(g,folded,goals=[]) {
  const caption=[g.project_name,goalLabel(g,true)].filter(Boolean).join(' · ');
  const chip=g.priority>0?`<span class="chip">우선 ${g.priority}</span>`:'';
- const action=['done','closed'].includes(g.status)?'':bulkExecution(g.execution_ui,false,true);
+ const eligible=!['done','closed'].includes(g.status) && !g.id.startsWith('theora-');
+ const control=g.execution_ui?.execution_control, priorityName=goalLabel(g,true)+' · 우선순위'+(g.priority>0?'에서 빼기':'에 넣기');
+ const rank=eligible && control?.contract===1?`<button type="button" class="icon-btn execution-icon" data-priority-toggle="${esc(g.id)}" data-source="${esc(g.project)}" aria-pressed="${g.priority>0}" aria-label="${esc(priorityName)}" ${g.priority_busy||!control.available?'disabled':''}>${icons.rank}</button>`:'';
+ const action=eligible?rank+bulkExecution(g.execution_ui,false,true):'';
  return `<tr class="group"><td colspan="${columnCount('goals')}"><div class="goal-group-actions"><button data-goal-group="${esc(goalKey(g))}" aria-expanded="${!folded}">${chevron(folded)}<strong data-user class="clip" data-tip="${esc(caption)}">${esc(caption)}</strong>${goalWaitChips(g.waits_for,goals,g.project)}${badge(g.status)}${chip}<span class="count">${progress(g.total,g.done)}</span></button>${action}</div></td></tr>`;
 }
 export function finishedGoals(count,folded,key='@finished') {
