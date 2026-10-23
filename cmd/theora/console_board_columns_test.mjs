@@ -59,6 +59,29 @@ function bulkIcons(root) {
 }
 bulkIcons($('#project-operations'));
 {
+ for(const [task,status] of [
+  [{status:'running',execution:{selected:true,active:false}},'pending'],
+  [{status:'running',execution:{active:true}},'running'],
+  [{status:'running',execution:{stopping:true,active:false}},'running'],
+  [{status:'running'},'running']
+ ])assert.equal(V.taskStatus(task),status);
+ const originalRows=structuredClone(rows);
+ const waiting=rows.find(t=>t.id==='ready'),active=rows.find(t=>t.id==='running');
+ waiting.status='running';waiting.execution={selected:true,active:false};active.status='running';
+ await move('/tasks?project=A&view=status');
+ assert.equal($('#board tr[data-task="A/g/ready"]').dataset.status,'pending');
+ assert.equal($('#board tr[data-task="A/g/running"]').dataset.status,'running');
+ const groups=new Map();let group='';
+ for(const row of all('#board tbody tr')) {
+  if(row.classList.contains('group'))group=row.id;
+  else if(row.dataset.task)groups.set(row.dataset.task,group);
+ }
+ assert.equal(groups.get('A/g/ready'),'group-pending');
+ assert.equal(groups.get('A/g/running'),'group-running');
+ rows.splice(0,rows.length,...originalRows);await move('/tasks?project=A&view=status');
+ console.log('PASS running display state: inactive selection waits in pending group; active, stopping and absent execution retain running');
+}
+{
  const originalRows=structuredClone(rows), originalGoals=structuredClone(goals);
  rows.push({...base,id:'peer',goal:'peer',goal_seq:12,goal_title:'Zeta <Goal>',seq:99,title:'A title',status:'pending',execution:{active:false}});
  rows.find(t=>t.id==='ready').title='Same';rows.find(t=>t.id==='pending').title='Same';
@@ -164,17 +187,17 @@ console.log('PASS board header sorting within groups, numeric Goal and seq ties,
   [{execution:{active:true},status:'blocked',stage:'implement'},'구현 · 시도 2 · 검토 3회차'],
   [{execution:{active:true}},'실행 중 · 시도 2 · 검토 3회차'],
   [{execution:{},status:'blocked',waits:['dep'],blocked_reason:'needs_input: choose\nsecond'},'choose'],
-  [{execution:{selected:true},status:'paused',waits:['dep']},'파일 대기: dep'],
+  [{execution:{selected:true},status:'paused',waits:['ready']},'파일 대기: T-531'],
   [{execution:{},status:'paused'},'일시정지 · 시작 대기'],
   [{execution:{selected:true},status:'paused'},'일시정지 · 실행 대기'],
-  [{execution:{selected:true},status:'pending',waits:['dep']},'파일 대기: dep'],
+  [{execution:{selected:true},status:'pending',waits:['g/ready']},'파일 대기: T-531'],
   [{execution:{selected:true},status:'pending'},'실행 대기 · 선행 대기: dep'],
   [{execution:{},status:'pending'},'시작 대기 · 선행 대기: dep'],
   [{execution:{selected:true}},'실행 대기'],
   [{execution:{}},'시작 대기']
  ]) {
-  const t={...task,...patch}, hint=V.taskHint(t,[]), root=document.createElement('div');
-  assert.equal(hint,text);root.innerHTML=V.taskRow(t,[]);assert.equal(root.querySelector('[data-col="stage"]').textContent,text);
+  const t={...task,...patch}, hint=V.taskHint(t,rows), root=document.createElement('div');
+  assert.equal(hint,text);root.innerHTML=V.taskRow(t,rows);assert.equal(root.querySelector('[data-col="stage"]').textContent,text);
  }
  const originalRows=structuredClone(rows),originalGoals=structuredClone(goals);
  rows.find(t=>t.id==='paused').waits=['g/ready'];
@@ -196,7 +219,7 @@ console.log('PASS board header sorting within groups, numeric Goal and seq ties,
  $('#group-running [data-running-chip="paused"]').focus();$('#group-running [data-running-chip="paused"]').click();
  assert.equal(document.activeElement,$('#group-running [data-running-chip="paused"]'));
  assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/g/paused','A/peer/paused','A/g/blocked','A/g/ready','A/g/pending','A/peer/file']);
- for(const key of ['A/peer/paused','A/g/paused'])assert.equal($('#board tr[data-task="'+key+'"] [data-col="stage"]').textContent,'파일 대기: g/ready');
+ for(const [key,text] of [['A/peer/paused','파일 대기: AL-7 T-531'],['A/g/paused','파일 대기: T-531']])assert.equal($('#board tr[data-task="'+key+'"] [data-col="stage"]').textContent,text);
  assert.equal($('#group-running .count').textContent,'4');assert.deepEqual(all('#counts strong').map(n=>n.textContent),summary);
  $('#group-running [data-running-chip="paused"]').click();assert.equal(all('#board tr[data-task]').length,8);
  $('#group-running [data-running-chip="running"]').focus();$('#group-running [data-running-chip="running"]').click();
@@ -536,7 +559,7 @@ assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent
  const keptAgain=$('#group-running [data-group-action]');
  assert.equal(document.activeElement,keptAgain,'a streamed update lost the head focus');
  assert.equal($('#group-running').dataset.collapsed,'false');
- setRows([task('A','g','run',1,'running',{execution:{selected:true,active:true,stopping:false}}),task('B','g','run',1,'running')]);
+ setRows([task('A','g','run',1,'running',{execution:{selected:true,active:true,stopping:false}}),task('B','g','run',1,'running',{execution:null})]);
  setGoals([goalRow('A','g',7,1),goalRow('B','g',7,1)]);
  executionControls.B={contract:0};
  await move('/tasks?view=status');clearPosts();
