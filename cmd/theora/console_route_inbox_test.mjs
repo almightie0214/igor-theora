@@ -6,6 +6,7 @@ async function checkInbox() {
  const argv=JSON.stringify(['curl','a  b','a\nb',hostile]),reason='first\n'+hostile+'\nthird\nfourth';
  snapshot.inbox=[{kind:'run_request',key:'run-key',goal:'g',task:'t',seq:7,title:'🔧 명령 승인 T-1 | Alpha Task',argv,text:reason},{kind:'decision',key:'decision-key',goal:'g',task:'t',seq:1,task_title:'Alpha Task',title:'🧭 Maestro 결정',text:'설계대로 경로 추가\nsecond'},{kind:'retro',key:'retro-key',id:'retro-id',text:hostile}];
  await move('/tasks');await push();$('bell').click();
+ assert.equal($('inbox-count').textContent,'3');assert.equal($('inbox-count').hidden,false);
  assert.equal($('inbox').hidden,false);assert.equal($('bell').getAttribute('aria-expanded'),'true');assert.match($('inbox').textContent,/T-1 \| Alpha Task/);
  document.querySelector('.inbox-head').click();assert.equal($('inbox').hidden,false);
  assert.deepEqual(document.querySelectorAll('#inbox .source-text').map(n=>n.textContent),[argv,reason]);assert.equal(document.querySelector('#inbox img'),null);
@@ -38,11 +39,12 @@ async function checkInbox() {
  assert.equal(requests.length,before+2,'dismiss must not refresh the screen');
  apiOverrides.delete('/inbox/dismiss');run('state.writeBusy=false');
  document.querySelector('[data-action="inbox-dismiss-all"]').click();
- assert.deepEqual(keys(),[]);assert.equal($('inbox-count').textContent,'0');assert.equal(document.activeElement,$('bell'));
+ assert.deepEqual(keys(),[]);assert.equal($('inbox-count').textContent,'0');assert.equal($('inbox-count').hidden,true);assert.equal(document.activeElement,$('bell'));
  await flush();assert.deepEqual(JSON.parse(writes.at(-1).options.body),{keys:['decision-key','retro-key']});
  assert.equal(requests.length,before+3);
  snapshot.inbox=[];await push(); // A reflected snapshot forgets the local hidden keys.
  snapshot.inbox=inboxRows.slice(0,2);await push();assert.deepEqual(keys(),['run-key','decision-key']);
+ assert.equal($('inbox-count').textContent,'2');assert.equal($('inbox-count').hidden,false);
  buttons()[1].focus();buttons()[1].click();assert.equal(focused(),'run-key');
  buttons()[0].click();assert.equal(document.activeElement,$('bell'));await flush();
  console.log('PASS inbox dismiss: immediate rows/counts before replies, independent writes, same-snapshot SSE focus, failure rollback/toast, visible-only all, next/previous/bell focus and hidden-key cleanup without refresh');
@@ -54,6 +56,8 @@ async function checkInbox() {
  }
  snapshot.inbox=[{key:'auth',kind:'auth_paused'}];await push();assert.equal(document.querySelector('#inbox a').getAttribute('href'),'/settings/accounts');
  snapshot.inbox=[];await push();assert.match($('inbox').textContent,/볼 것이 없습니다/);
+ assert.equal($('inbox-count').textContent,'0');assert.equal($('inbox-count').hidden,true);
+ console.log('PASS inbox count: positive counts visible, dismiss-all and empty snapshot hide zero, new items show the count again');
  $('content').click();assert.equal($('inbox').hidden,true);assert.equal($('bell').getAttribute('aria-expanded'),'false');
  $('bell').click();assert.equal($('inbox').hidden,false);assert.equal($('bell').getAttribute('aria-expanded'),'true');
  $('bell').click();assert.equal($('inbox').hidden,true);assert.equal($('bell').getAttribute('aria-expanded'),'false');
