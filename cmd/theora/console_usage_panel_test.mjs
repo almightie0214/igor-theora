@@ -197,7 +197,7 @@ console.log(`Environment: ${process.version} ${process.platform}/${process.arch}
  const html=V.md(raw+' [bad](javascript:alert) [mail](mailto:a@b) [data](data:text/html,bad)');
  assert.ok(html.includes('&lt;script&gt;'));assert.doesNotMatch(html,/<script|<img|<a /);
  for(const c of [...Array.from({length:32},(_,i)=>String.fromCharCode(i)),String.fromCharCode(127),'\\',' '])for(const url of ['javascript:bad','mailto:a@b','data:text/html,bad','https://ok.invalid'])assert.doesNotMatch(V.md('[bad]('+c+url+')'),/<a /);
- for(const url of ['http://example.invalid','https://example.invalid','/doc','./doc','../doc','doc.md'])assert.ok(V.md('[open]('+url+')').includes('<a href="'+url+'" rel="noopener noreferrer">open</a>'));
+ for(const url of ['http://example.invalid','https://example.invalid','/doc','./doc','../doc','doc.md'])assert.ok(V.md('[open]('+url+')').includes('<a href="'+url+'"'+(url.startsWith('http')?' target="_blank"':'')+' rel="noopener noreferrer">open</a>'));
  assert.doesNotMatch(V.md('[quoted](https://example.invalid/"onclick="bad)'),/href="[^>]*"onclick=/);
  const syntax=V.md('# Head\n\n**bold** and \x60code\x60\n\n- [x] done\n- [ ] next\n\n1. ordered\n\n> quoted\n\n| A | B |\n| --- | --- |\n| one | two |\n\n\x60\x60\x60\n<raw>\n\x60\x60\x60');
  for(const tag of ['<h1>','<strong>','<code>','<ul>','<ol>','<blockquote>','<thead>','<pre>',' checked'])assert.ok(syntax.includes(tag),tag);

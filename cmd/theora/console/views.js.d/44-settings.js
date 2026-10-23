@@ -1,5 +1,6 @@
+export const settingsMenus=[['accounts','Provider 계정'],['roles','Role·모델'],['execution','실행 설정'],['mcp','MCP'],['chat','대화'],['notify','알림'],['theme','테마']];
 export function settings(data,tab) {
- const menus=[['accounts','Provider 계정'],['roles','Role·모델'],['execution','실행 설정'],['mcp','MCP'],['chat','대화'],['notify','알림'],['theme','테마']];
+ const menus=settingsMenus;
  if(!menus.some(([key])=>key===tab))tab='accounts';
  let body='';
  if (tab==='accounts') body=accountGroups(data)+judgeKeyCard(data.judge);
