@@ -635,7 +635,7 @@ type toolRefreshTrial struct {
 }
 
 func checkToolRefresh(t *testing.T) {
-	for _, mode := range []string{"run twice", "delegate", "submit join", "ask_user join", "error", "failed", "skipped", "tool error", "inflight", "parent cancel", "codex", "designer", "model_request sink", "model_response sink", "note sink"} {
+	for _, mode := range []string{"run twice", "delegate", "submit join", "ask_user join", "error", "failed", "skipped", "tool error", "inflight", "parent cancel", "enabled codex", "disabled claude", "designer", "model_request sink", "model_response sink", "note sink"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			if deadline, ok := t.Deadline(); ok {
@@ -648,6 +648,9 @@ func checkToolRefresh(t *testing.T) {
 			x := &toolRefreshTrial{mode: mode, clock: &toolClock{armed: make(chan toolAlarm, 16)}, signal: make(chan string, 16), stopped: make(chan struct{}), cancel: stop, sinkErr: errors.New("refresh sink failed")}
 			s, _ := testSpec(t)
 			s.Clock, s.Provider, s.Sink = x.clock, designStreamProvider(x.complete), x.sink
+			s.KeepAlive = func(provider string) bool {
+				return map[string]bool{"claude": mode != "disabled claude", "codex": mode == "enabled codex" && x.main == 1}[provider]
+			}
 			s.ProviderName, s.Model, s.Effort, s.ServiceTier = "codex", "configured", "high", "priority"
 			s.RunID, s.CacheKey, s.Fallback = "run", "cache", []codex.Target{{Provider: "codex", Model: "fallback"}}
 			s.Limits.MaxTotalTokens = 6
@@ -665,7 +668,7 @@ func checkToolRefresh(t *testing.T) {
 				out, err := x.block(ctx)
 				return gate.CommandResult{Stdout: []byte(out)}, err
 			}}
-			if mode == "codex" {
+			if mode == "enabled codex" {
 				s.ProviderName = "claude"
 			}
 			if mode == "designer" {
@@ -723,7 +726,7 @@ func (x *toolRefreshTrial) complete(ctx context.Context, req codex.Request) (cod
 	if x.main == 1 {
 		r = response(call("delegate", `{"lanes":[{"paths":["a"],"brief":"change"}]}`))
 		switch x.mode {
-		case "run twice", "codex", "designer":
+		case "run twice", "enabled codex", "disabled claude", "designer":
 			r = response(call("run", `{"argv":["go","test"]}`))
 		case "submit join":
 			r = response(roleEnd("implementer"))
@@ -737,7 +740,7 @@ func (x *toolRefreshTrial) complete(ctx context.Context, req codex.Request) (cod
 		}
 	}
 	r.Provider, r.Model, r.Account = "claude", "actual", "account"
-	if x.mode == "codex" {
+	if strings.Contains(x.mode, "codex") {
 		r.Provider = "codex"
 	}
 	r.Effort, r.ServiceTier, r.CacheTTL = "low", "auto", "5m"
@@ -769,7 +772,7 @@ func (x *toolRefreshTrial) sink(kind string, data json.RawMessage) error {
 }
 
 func (x *toolRefreshTrial) block(ctx context.Context) (string, error) {
-	if x.mode == "codex" || x.mode == "designer" {
+	if x.mode == "disabled claude" || x.mode == "designer" {
 		x.clock.advance(10 * time.Minute)
 		return "tool done", nil
 	}
@@ -834,7 +837,7 @@ func (x *toolRefreshTrial) tick(ctx context.Context) error {
 }
 
 func (x *toolRefreshTrial) check(t *testing.T, r Result) {
-	want, named := map[string]int{"run twice": 2, "codex": 0, "designer": 0}[x.mode]
+	want, named := map[string]int{"run twice": 2, "disabled claude": 0, "designer": 0}[x.mode]
 	if !named {
 		want = 1
 	}
@@ -862,12 +865,15 @@ func (x *toolRefreshTrial) check(t *testing.T, r Result) {
 }
 
 func (x *toolRefreshTrial) checkRequests(t *testing.T) {
+	if x.mode == "disabled claude" && len(x.clock.armed) != 0 {
+		t.Fatal("disabled provider scheduled a cache refresh")
+	}
 	for _, req := range x.requests {
 		if !req.Refresh {
 			continue
 		}
 		first := x.requests[0]
-		first.Provider, first.Model, first.Effort, first.ServiceTier, first.CacheTTL = "claude", "actual", "low", "auto", "5m"
+		first.Provider, first.Model, first.Effort, first.ServiceTier, first.CacheTTL = map[bool]string{true: "codex", false: "claude"}[x.mode == "enabled codex"], "actual", "low", "auto", "5m"
 		first.Fallback, first.Refresh = nil, true
 		if !reflect.DeepEqual(req, first) {
 			t.Fatal("refresh differs from main prefix and actual response settings")
@@ -889,7 +895,6 @@ func (x *toolRefreshTrial) canceling() bool { return x.mode == "inflight" || x.m
 func (x *toolRefreshTrial) checkEvents(t *testing.T, want int) {
 	notes, results := 0, 0
 	var judgments []bool
-	success := !x.failed() && want > 0
 	for _, event := range x.events {
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(event.Payload), &fields); err != nil {
@@ -914,15 +919,11 @@ func (x *toolRefreshTrial) checkEvents(t *testing.T, want int) {
 			judgments = append(judgments, fields["Cache"] != nil)
 		}
 	}
-	wantJudgments := []bool{false, !success, true}
+	wantJudgments := []bool{false, x.failed() || want == 0, true}
 	if !reflect.DeepEqual(judgments, wantJudgments[:x.main]) {
 		t.Fatalf("cache judgments=%v", judgments)
 	}
-	wantNotes := 0
-	if x.failed() {
-		wantNotes = 1
-	}
-	if notes != wantNotes {
+	if wantNotes := map[bool]int{true: 1, false: 0}[x.failed()]; notes != wantNotes {
 		t.Fatalf("refresh notes=%d want=%d", notes, wantNotes)
 	}
 }

@@ -180,23 +180,23 @@ func caseConsoleCacheSettings(t *testing.T) {
 	c.wakeEngine = func(project, address string) {
 		wakes++
 		cfg, err := config.Load(path)
-		if project != c.home || address != "127.0.0.1:1234" || err != nil || cfg.Cache.ClaudeTTL != "5m" {
+		if project != c.home || address != "127.0.0.1:1234" || err != nil || cfg.Cache.Enabled("claude") || !cfg.Cache.Enabled("xai") {
 			t.Error("wake before save", cfg, err)
 		}
 	}
-	if settings, err := consoleSettings(dir); err != nil || settings["cache"].(consoleRow)["claude_ttl"] != "1h" {
+	if settings, err := consoleSettings(dir); err != nil || !reflect.DeepEqual(settings["cache"].(consoleRow)["keep_alive"], map[string]bool{"claude": true, "codex": false, "xai": false, "coral": false, "hive": false}) {
 		t.Fatal(settings, err)
 	}
 	cacheSaveRejections(t, h, wakes)
-	if r := consolePost(h, "/settings/cache", `{"claude_ttl":"5m"}`); r.Code != 200 {
+	if r := consolePost(h, "/settings/cache", `{"keep_alive":{"claude":false,"xai":true}}`); r.Code != 200 {
 		t.Fatal(r.Code, r.Body)
 	}
 	cacheSaveKeepsKeys(t, path, original, wakes)
-	if settings, err := consoleSettings(dir); err != nil || settings["cache"].(consoleRow)["claude_ttl"] != "5m" {
+	if settings, err := consoleSettings(dir); err != nil || !reflect.DeepEqual(settings["cache"].(consoleRow)["keep_alive"], map[string]bool{"claude": false, "codex": false, "xai": true, "coral": false, "hive": false}) {
 		t.Fatal(settings, err)
 	}
 	writeTestFile(t, path, `{"tools":{"run_timeout":"-1s"}}`)
-	if r := consolePost(h, "/settings/cache", `{"claude_ttl":"1h"}`); r.Code != 500 {
+	if r := consolePost(h, "/settings/cache", `{"keep_alive":{}}`); r.Code != 500 {
 		t.Fatal(r.Code, r.Body)
 	}
 	data, err := os.ReadFile(path)
@@ -214,7 +214,7 @@ func caseConsoleCacheSettings(t *testing.T) {
 }
 
 func cacheSaveRejections(t *testing.T, h http.Handler, wakes int) {
-	for _, body := range []string{`{"claude_ttl":"2h"}`, `{"claude_ttl":""}`, `{"claude_ttl":"5m","unknown":1}`} {
+	for _, body := range []string{`{}`, `{"claude_ttl":"5m"}`, `{"keep_alive":null}`, `{"keep_alive":[]}`, `{"keep_alive":{"other":true}}`, `{"keep_alive":{"claude":null}}`, `{"keep_alive":{"claude":"true"}}`, `{"keep_alive":{"claude":1}}`, `{"keep_alive":{},"unknown":1}`} {
 		if r := consolePost(h, "/settings/cache", body); r.Code != 400 {
 			t.Fatal(body, r.Code, r.Body)
 		}
@@ -240,7 +240,7 @@ func cacheSaveKeepsKeys(t *testing.T, path, original string, wakes int) {
 		}
 	}
 	cfg, err := config.Load(path)
-	if err != nil || cfg.Cache.ClaudeTTL != "5m" || wakes != 1 {
+	if err != nil || cfg.Cache.Enabled("claude") || !cfg.Cache.Enabled("xai") || wakes != 1 {
 		t.Fatal(cfg, wakes, err)
 	}
 }

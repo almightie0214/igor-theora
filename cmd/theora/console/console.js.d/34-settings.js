@@ -5,7 +5,7 @@ function applySettingsDrafts(data) {
   if(kind==='models')data.models_shown=payload.shown;
   if(kind==='retro')Object.assign(data.retro,payload.retro);
   if(kind==='limits')data.limits={max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent};
-  if(kind==='cache')data.cache={claude_ttl:payload.claude_ttl};
+  if(kind==='cache')data.cache={keep_alive:{...payload.keep_alive}};
   if(kind==='judge')data.judge={...data.judge,enabled:payload.enabled};
   if(kind.startsWith('credits:')){
    if(data.accounts.some(a=>a.key===payload.account))data.credits={...data.credits,[payload.account]:payload.allow};

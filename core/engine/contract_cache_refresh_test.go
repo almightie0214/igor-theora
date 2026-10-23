@@ -2,12 +2,14 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -45,9 +47,10 @@ func (g cacheGate) Run(ctx context.Context, path string, commands [][]string, op
 }
 
 func caseRoundCache(t *testing.T) {
-	for _, mode := range []string{"capture", "gate", "review", "reject", "deadline", "skip", "failed", "codex", "cancel"} {
+	for _, mode := range []string{"capture", "gate", "review", "reject", "deadline", "skip", "failed", "codex", "enabled codex", "disabled claude", "toggle on", "cancel"} {
 		t.Run(mode, func(t *testing.T) { checkRoundCache(t, mode) })
 	}
+	t.Run("snapshot", checkCacheSnapshot)
 	for _, boundary := range []string{"implement", "merge"} {
 		t.Run("join-"+boundary, func(t *testing.T) { checkCacheJoin(t, boundary) })
 	}
@@ -58,6 +61,10 @@ func checkRoundCache(t *testing.T, mode string) {
 	f := newFixture(t, oneTask(), nil)
 	waits, sent := make(chan context.Context, 8), make(chan codex.Request, 8)
 	f.deps.Clock = cacheClock{f.clock, waits}
+	enabled := mode == "enabled codex"
+	if mode == "enabled codex" || mode == "disabled claude" || mode == "toggle on" {
+		f.deps.KeepAlive = func(string) bool { return enabled }
+	}
 	entered, release := make(chan struct{}, 1), make(chan struct{})
 	hold := func(ctx context.Context) {
 		entered <- struct{}{}
@@ -99,8 +106,11 @@ func checkRoundCache(t *testing.T, mode string) {
 		}
 		r := goalFixedSubmit("fixed\n", strings.Contains(requestText(req), "# Round 2"))
 		r.Provider, r.Model, r.Effort, r.ServiceTier, r.CacheTTL = "claude", "implementer", "high", "sent-tier", "5m"
-		if mode == "codex" {
+		if mode == "codex" || mode == "enabled codex" {
 			r.Provider = "codex"
+		}
+		if mode == "toggle on" {
+			enabled = true
 		}
 		return r, nil
 	})
@@ -108,19 +118,20 @@ func checkRoundCache(t *testing.T, mode string) {
 	f.tick()
 	want := awaitSignal(t, f.waitCtx, sent)
 	awaitSignal(t, f.waitCtx, entered)
-	if mode == "codex" {
+	if mode == "codex" || mode == "disabled claude" {
 		f.clock.advance(time.Hour)
 		close(release)
 		f.done()
-		if f.provider.count("t1/implementer") != 1 {
-			t.Fatal("refreshed codex")
-		}
+		checkCacheResult(t, f, false, waits)
 		return
 	}
 	worker := awaitSignal(t, f.waitCtx, waits)
 	f.clock.advance(4*time.Minute + 30*time.Second)
 	got := awaitSignal(t, f.waitCtx, sent)
 	want.Provider, want.Model, want.Effort, want.ServiceTier, want.CacheTTL, want.Refresh, want.Fallback = "claude", "implementer", "high", "sent-tier", "5m", true, nil
+	if mode == "enabled codex" {
+		want.Provider = "codex"
+	}
 	want.Observer, want.ContextTokens, want.NeedsWindow = nil, 0, 0
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal("refresh differs from sent snapshot")
@@ -135,18 +146,79 @@ func checkRoundCache(t *testing.T, mode string) {
 	awaitSignal(t, f.waitCtx, worker.Done())
 	f.clock.advance(time.Hour)
 	if mode != "deadline" && mode != "cancel" && mode != "skip" {
-		run := runsAt(f.runs("t1"), "implement")[0]
-		if run.Usage != (store.Usage{Input: 16, CachedInput: 9, Output: 4}) {
-			t.Fatalf("refresh usage: %+v", run)
+		checkCacheResult(t, f, true, waits)
+	}
+}
+
+func checkCacheResult(t *testing.T, f *fixture, enabled bool, waits <-chan context.Context) {
+	if !enabled {
+		if f.provider.count("t1/implementer") != 1 || len(waits) != 0 {
+			t.Fatal("scheduled a refresh for disabled provider")
 		}
-		events, err := f.db.Events(f.waitCtx, run.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		requests, err := RunRequests(events)
-		if err != nil || len(requests) != 2 || !requests[1].Refresh {
-			t.Fatalf("fixed-run requests: %+v %v", requests, err)
-		}
+		return
+	}
+	run := runsAt(f.runs("t1"), "implement")[0]
+	if run.Usage != (store.Usage{Input: 16, CachedInput: 9, Output: 4}) {
+		t.Fatalf("refresh usage: %+v", run)
+	}
+	events, err := f.db.Events(f.waitCtx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests, err := RunRequests(events)
+	if err != nil || len(requests) != 2 || !requests[1].Refresh {
+		t.Fatalf("fixed-run requests: %+v %v", requests, err)
+	}
+}
+
+func checkCacheSnapshot(t *testing.T) {
+	for _, provider := range []string{"claude", "codex"} {
+		t.Run(provider, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			enabled, selected := true, ""
+			f.e.deps.KeepAlive = func(id string) bool { selected = id; return enabled }
+			at := f.clock.Now()
+			id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "implement", Attempt: 1, Round: 1, StartedAt: at})
+			if err != nil {
+				t.Fatal(err)
+			}
+			appendEvent := func(kind string, value any) {
+				data, err := json.Marshal(value)
+				if err == nil {
+					err = f.db.AppendEvent(f.ctx, id, kind, string(data), at)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			req := codex.Request{Provider: "configured", Model: "configured", Instructions: "contract", Items: []codex.Item{{Kind: "message", Role: "user", Text: "prefix"}}}
+			appendEvent(agent.ModelRequest, req)
+			appendEvent(agent.ModelResponse, codex.Response{Provider: provider, Model: "actual", Status: "completed"})
+			later := req
+			later.Instructions = "unanswered"
+			appendEvent(agent.ModelRequest, later)
+			s, err := f.e.cacheSnapshot(f.ctx, &attemptState{runID: id, conversation: &agent.Conversation{}})
+			if err != nil || s == nil {
+				t.Fatalf("snapshot=%+v err=%v", s, err)
+			}
+			if selected != "" {
+				t.Fatal("snapshot consulted keep-alive policy")
+			}
+			want := req
+			want.Provider, want.Model, want.Refresh = provider, "actual", true
+			if !reflect.DeepEqual(s.request, want) || s.at != at {
+				t.Fatalf("snapshot request=%+v at=%s; want %+v at=%s", s.request, s.at, want, at)
+			}
+			enabled = false
+			f.e.startCache(f.ctx, s)()
+			if selected != provider {
+				t.Fatalf("start checked %q instead of response provider %q", selected, provider)
+			}
+			if f.provider.requestCount() != 0 {
+				t.Fatal("disabled snapshot sent a request")
+			}
+		})
 	}
 }
 

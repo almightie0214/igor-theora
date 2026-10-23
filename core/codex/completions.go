@@ -126,6 +126,8 @@ func completionsBody(req Request) ([]byte, error) {
 	}
 	if req.MaxOutputTokens > 0 {
 		body["max_tokens"] = req.MaxOutputTokens
+	} else if req.Refresh {
+		body["max_tokens"] = 16
 	}
 	if req.Effort != "" {
 		body["reasoning_effort"] = req.Effort

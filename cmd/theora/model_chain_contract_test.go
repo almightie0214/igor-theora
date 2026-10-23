@@ -62,7 +62,6 @@ func chainRequest() codex.Request {
 	return req
 }
 
-// A reload changes the next request of the same open run; other providers keep no cache time (§8.2).
 func caseFileProviderCacheTTL(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, provider, initial, reload string }{
@@ -81,15 +80,16 @@ func caseFileProviderCacheTTL(t *testing.T) {
 			}))
 			defer srv.Close()
 			p := newAccountProvider(t, tc.provider, srv.URL)
-			applied := func(ttl string) string {
-				if tc.provider != "claude" {
-					return "" // other providers decide their own cache time
+			applied := func(string) string {
+				if tc.provider == "claude" {
+					return "5m"
 				}
-				return ttl
+				return ""
 			}
 			for _, ttl := range []string{tc.initial, tc.reload} {
-				p.setCacheTTL(ttl)
-				resp, err := p.Complete(context.Background(), cacheTTLRequest(tc.provider))
+				req := cacheTTLRequest(tc.provider)
+				req.CacheTTL = ttl
+				resp, err := p.Complete(context.Background(), req)
 				if err != nil || resp.Status != "completed" || resp.CacheTTL != applied(ttl) {
 					t.Fatalf("claude_ttl %q: %+v, %v", ttl, resp, err)
 				}
@@ -103,6 +103,46 @@ func caseFileProviderCacheTTL(t *testing.T) {
 			}
 			if got := append(cacheTTLs(bodies[0]), cacheTTLs(bodies[1])...); strings.Join(got, ",") != strings.Join(want, ",") {
 				t.Fatalf("boundaries %v; want %v", got, want)
+			}
+		})
+	}
+}
+
+func caseRefreshOtherProviders(t *testing.T) {
+	for _, provider := range []string{"codex", "xai"} {
+		t.Run(provider, func(t *testing.T) {
+			var calls []string
+			var bodies []map[string]any
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls = append(calls, r.Header.Get("Authorization"))
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				bodies = append(bodies, body)
+			}))
+			defer srv.Close()
+			p := newAccountProvider(t, provider, srv.URL)
+			req := cacheTTLRequest(provider)
+			req.Effort, req.ServiceTier = "low", "default"
+			writeProviderOrder(t, p, fmt.Sprintf(`{%q:[%q,%q]}`, provider, provider+"-2", provider), p.now())
+			first, err := p.Complete(contractContext(t), req)
+			if err != nil || first.Account != provider+"-2" {
+				t.Fatal(first, err)
+			}
+			before := readFileString(t, p.statePath)
+			writeProviderOrder(t, p, fmt.Sprintf(`{%q:[%q,%q]}`, provider, provider, provider+"-2"), p.now().Add(time.Second))
+			req.Refresh = true
+			req.Fallback = []codex.Target{{Provider: "claude", Model: "other"}}
+			result, err := p.Complete(contractContext(t), req)
+			if err != nil || result.Account != first.Account || result.CacheTTL != "" || !result.Refresh || len(result.Tried) != 0 {
+				t.Fatal(result, err)
+			}
+			if len(calls) != 2 || calls[0] != calls[1] || readFileString(t, p.statePath) != before {
+				t.Fatal("refresh changed the pinned account or state", calls)
+			}
+			if bodies[1]["model"] != req.Model || bodies[1]["max_output_tokens"] != float64(16) {
+				t.Fatal("refresh changed model or lacked output bound", bodies)
 			}
 		})
 	}

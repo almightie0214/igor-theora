@@ -164,6 +164,7 @@ type Deps struct {
 	// Nil uses the default price and no cap.
 	JudgeSettings                                          *config.Judge
 	Provider                                               agent.Provider
+	KeepAlive                                              func(provider string) bool
 	Clock                                                  Clock
 	Limits                                                 Limits
 	Roles                                                  Roles

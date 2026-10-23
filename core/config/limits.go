@@ -26,11 +26,18 @@ func validateCompactionPercent(percent int) error {
 	return nil
 }
 
-func SaveCache(path, ttl string) error {
-	if ttl != "5m" && ttl != "1h" {
-		return fmt.Errorf("claude_ttl must be 5m or 1h")
+func SaveKeepAlive(path string, values map[string]bool) error {
+	if values == nil {
+		return fmt.Errorf("cache.keep_alive must be an object")
 	}
-	return saveKeys(path, "cache", map[string]json.RawMessage{"claude_ttl": json.RawMessage(fmt.Sprintf("%q", ttl))})
+	if err := (Cache{KeepAlive: values}).validate(); err != nil {
+		return err
+	}
+	data, err := json.Marshal(values)
+	if err != nil {
+		return err
+	}
+	return saveKeys(path, "cache", map[string]json.RawMessage{"keep_alive": data})
 }
 
 func saveKeys(path, object string, changes map[string]json.RawMessage) error {

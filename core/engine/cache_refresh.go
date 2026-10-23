@@ -23,7 +23,7 @@ type cacheSnapshot struct {
 }
 
 func (e *Engine) cacheSnapshot(ctx context.Context, a *attemptState) (*cacheSnapshot, error) {
-	if a.conversation == nil || a.priorTarget.Provider != "claude" {
+	if a.conversation == nil {
 		return nil, nil
 	}
 	events, err := e.deps.Store.Events(ctx, a.runID)
@@ -38,7 +38,7 @@ func (e *Engine) cacheSnapshot(ctx context.Context, a *attemptState) (*cacheSnap
 	if err := s.read(events, requests); err != nil {
 		return nil, err
 	}
-	if s.at.IsZero() || s.request.Provider != "claude" {
+	if s.at.IsZero() {
 		return nil, nil
 	}
 	s.request.Refresh, s.request.Fallback = true, nil
@@ -47,6 +47,8 @@ func (e *Engine) cacheSnapshot(ctx context.Context, a *attemptState) (*cacheSnap
 
 func (s *cacheSnapshot) read(events []store.Event, requests []codex.Request) error {
 	index, main := 0, false
+	var request codex.Request
+	var at time.Time
 	for _, event := range events {
 		switch event.Kind {
 		case agent.ModelRequest:
@@ -54,7 +56,7 @@ func (s *cacheSnapshot) read(events []store.Event, requests []codex.Request) err
 			index++
 			main = !req.Refresh && !agent.CheckpointRequest(req)
 			if main {
-				s.request, s.at = req, event.At
+				request, at = req, event.At
 			}
 		case agent.ModelResponse:
 			if !main {
@@ -65,6 +67,7 @@ func (s *cacheSnapshot) read(events []store.Event, requests []codex.Request) err
 				return err
 			}
 			if !resp.Refresh {
+				s.request, s.at = request, at
 				s.request.Provider, s.request.Model = resp.Provider, resp.Model
 				s.request.Effort, s.request.ServiceTier, s.request.CacheTTL = resp.Effort, resp.ServiceTier, resp.CacheTTL
 			}
@@ -75,6 +78,13 @@ func (s *cacheSnapshot) read(events []store.Event, requests []codex.Request) err
 
 func (e *Engine) startCache(ctx context.Context, s *cacheSnapshot) func() {
 	if s == nil {
+		return func() {}
+	}
+	enabled := s.request.Provider == "claude"
+	if e.deps.KeepAlive != nil {
+		enabled = e.deps.KeepAlive(s.request.Provider)
+	}
+	if !enabled {
 		return func() {}
 	}
 	ctx, cancel := e.deps.Clock.WithTimeout(ctx, s.at.Add(cacheRefreshWindow).Sub(e.deps.Clock.Now()))
