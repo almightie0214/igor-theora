@@ -113,8 +113,9 @@
   // A browser scrolls the list to reveal a focused row; the place it showed wins.
   node.focus({preventScroll:true});
  }
+ function listFocusTarget() {const node=listNode();return node?.querySelector('a.active')||node?.querySelector('[data-chat-group]');}
  function showList() {changeReading(()=>{panel='list';paintPanels();});
-  focusList(document.querySelector('.design-list a.active')||$('design-new'));}
+  focusList(listFocusTarget());}
  function markPick(event) {
   if(!narrowScreen())return;
   if(event&&(event.button>0||event.ctrlKey||event.shiftKey||event.metaKey||event.altKey))return;

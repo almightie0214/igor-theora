@@ -126,7 +126,7 @@ for(const path of ['/api/design/7','/api/design']) {
  assert.equal(root.querySelector('.design-conversation').children.length,0);assert.equal(root.querySelector('.design-draft').children.length,0);assert.equal(text(),null);
  readFault='';await draw(7);keptList(7);assert.ok(text());assert.equal(text().value,'old input 8');assert.equal(chips().length,1);
 }
-readFault='/api/design';const errorCount=errors.length;await node('design-new').onclick();await settle();
+readFault='/api/design';const errorCount=errors.length;await root.querySelector('[data-chat-new]').onclick();await settle();
 assert.equal(errors.length,errorCount+1);assert.match(errors.at(-1).message,/chat read unavailable/);keptList(7);
 assert.equal(root.querySelector('.design-conversation').children.length,0);assert.equal(root.querySelector('.design-draft').children.length,0);
 readFault='';await draw(0);keptList(0);assert.ok(text());
