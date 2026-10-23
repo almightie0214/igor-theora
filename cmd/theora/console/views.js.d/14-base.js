@@ -69,17 +69,21 @@ export function taskLabel(task, withTitle=true) {
  const number = task.seq ? `T-${task.seq}` : task.id;
  return withTitle ? `${number} | ${task.title}` : number;
 }
+let projectSource = () => [];
+export const setProjectSource = fn => { projectSource = fn; };
 export function goalLabel(goal, withTitle=false) {
- const number = goal.seq ? `G-${goal.seq}` : goal.id;
+ const prefix=projectSource()?.find(p=>p.id===goal.project)?.prefix||'G';
+ const number = goal.seq ? `${prefix}-${goal.seq}` : goal.id;
  return withTitle ? `${number} | ${goal.title}` : number;
 }
 export const taskLink = (task, withTitle=true) => `<button data-user data-task="${esc(taskKey(task))}" title="${esc(taskLabel(task))}">${esc(taskLabel(task,withTitle))}</button>`;
 const clipped = (text, cls='',user=true) => `<span ${user?'data-user ':''} class="clip ${cls}" title="${esc(text)}" data-tip="${esc(text)}"${cls==='full-title'?' tabindex="0"':''}>${esc(text)}</span>`;
 function goalCell(t) {
- return `<span class="goal-number"><span class="mono muted">${esc(goalLabel({seq:t.goal_seq,id:t.goal}))}</span>${clipped(t.goal_title,'full-title')}${t.closed?badge('closed'):''}</span>`;
+ const project=t.project_name||projectSource()?.find(p=>p.id===t.project)?.name||t.project||'';
+ return `<span class="goal-number"><span class="mono muted" tabindex="0" data-tip="${esc(project)}" title="${esc(project)}">${esc(goalLabel({project:t.project,seq:t.goal_seq,id:t.goal}))}</span>${clipped(t.goal_title,'full-title')}${t.closed?badge('closed'):''}</span>`;
 }
-function taskID(t,project='') {
- return `<td data-col="id" class="mono muted">${project?`<span class="row-project">${esc(project)}</span> · `:''}${esc(taskLabel(t,false))}</td>`;
+function taskID(t) {
+ return `<td data-col="id" class="mono muted">${esc(taskLabel(t,false))}</td>`;
 }
 function taskCell(t) {
  return clipped(t.title,'full-title');

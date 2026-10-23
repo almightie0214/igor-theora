@@ -15,7 +15,7 @@ async function checkViews() {
    for(const status of ['pending','blocked'])assert.equal(document.querySelector(`[data-count="${status}"] strong`).textContent,String(expected.filter(k=>V.taskStatus(rows.find(t=>V.taskKey(t)===k))===status).length));
    for(const key of expected){
     const name=projects.find(p=>p.id===key.split('/')[0]).name, row=document.querySelector('#content tr[data-task="'+key+'"], #board-graph [data-task="'+key+'"]');
-    if(view==='status')assert.equal(row.textContent.includes(name),!scope,`${view} scope=${scope} row ${key} project name`);
+    if(view==='status')assert.equal(row.querySelector('[data-col="goal"] .mono').dataset.tip,name,`${view} scope=${scope} row ${key} project name`);
     else assert.equal($('content').textContent.includes(name),true,`${view} names the project in its heading`);
    }
   }

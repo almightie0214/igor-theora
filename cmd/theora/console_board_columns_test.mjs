@@ -19,7 +19,8 @@ executionControls.A={contract:1,generation:1000,available:true,auto_start:false}
 function headers(selector,labels) {
  assert.deepEqual($(selector).querySelectorAll('thead th').map(n=>(n.querySelector('[data-sort]')?.textContent||n.querySelector('.column-label')?.textContent||n._text).replace(/ [▲▼]$/,'')),labels);
 }
-headers('#board',['ID','제목','Goal','진행','동작']);
+headers('#board',['Goal','Task','진행','동작']);
+assert.equal($('#board [data-sort="goal"]').closest('th').getAttribute('aria-sort'),'ascending');
 run('sourceViews.get("A").tasks.reverse();board();');
 assert.deepEqual(all('#board tr.group').filter(n=>!n.hidden).map(n=>n.id),['group-running','group-blocked','group-pending']);
 assert.equal($('#group-paused'),null);
@@ -31,9 +32,9 @@ assert.equal($('#counts [data-count="pending"] strong').textContent,'2');
 assert.equal($('#counts [data-count="ready"]'),null);
 for(const t of rows.filter(t=>t.status!=='done')) {
  const row=$(`#board tr[data-task="A/g/${t.id}"]`),goal=row.querySelector('[data-col="goal"] .goal-number'),task=row.querySelector('[data-col="task"]');
- assert.equal(goal.children[0].textContent,'G-7');assert.equal(goal.children[1].textContent,'Column Goal');
- assert.equal(row.querySelector('[data-col="id"]').textContent,'T-'+t.seq);assert.equal(task.children[0].textContent,t.title);
- assert.equal(task.children[0].dataset.tip,t.title);assert.match(row.getAttribute('aria-label'),new RegExp(t.execution.active?'실행 중':t.status==='ready'||t.status==='pending'?'대기':V.statusName(t.status)));
+ assert.equal(goal.children[0].textContent,'AL-7');assert.equal(goal.children[0].dataset.tip,'Alpha');assert.equal(goal.children[1].textContent,'Column Goal');
+ assert.equal(row.querySelector('[data-col="id"]'),null);assert.equal(task.querySelector('.mono').textContent,'T-'+t.seq);assert.equal(task.querySelector('.full-title').textContent,t.title);
+ assert.equal(task.querySelector('.full-title').dataset.tip,t.title);assert.match(row.getAttribute('aria-label'),new RegExp(t.execution.active?'실행 중':t.status==='ready'||t.status==='pending'?'대기':V.statusName(t.status)));
  assert.equal(row.querySelector('.project-origin'),null);assert.ok(!row.textContent.includes('Alpha'));
  const stage=row.querySelector('[data-col="stage"]');assert.equal(stage.querySelector('.badge'),null);
  if(t.execution.active)assert.equal(stage.textContent,'Goal 리뷰 · 시도 0 · 검토 2회차');
@@ -63,18 +64,17 @@ bulkIcons($('#project-operations'));
  rows.find(t=>t.id==='ready').title='Same';rows.find(t=>t.id==='pending').title='Same';
  goals.push({project:'A',id:'peer',seq:12,title:'Zeta <Goal>',status:'open',total:1,done:0});
  await move('/tasks?project=A&view=status');
- assert.deepEqual(all('#board [data-sort]').map(n=>n.dataset.sort),['id','task','goal']);
- assert.equal($('#board [data-sort="id"]').closest('th').getAttribute('aria-sort'),'ascending');
- const idHandle=$('#board [data-size="id"]'), fittedID=idHandle.getAttribute('aria-valuenow');
- $('#board [data-sort="id"]').focus();$('#board [data-sort="id"]').click();
- assert.equal($('#board [data-size="id"]'),idHandle);assert.equal(idHandle.getAttribute('aria-valuenow'),fittedID);
- assert.equal(document.activeElement,$('#board [data-sort="id"]'));
- $('#board [data-sort="id"]').click();
- assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/g/paused','A/g/running','A/g/blocked','A/g/pending','A/g/ready','A/peer/peer']);
+ assert.deepEqual(all('#board [data-sort]').map(n=>n.dataset.sort),['goal','task']);
+ assert.equal($('#board [data-sort="goal"]').closest('th').getAttribute('aria-sort'),'ascending');
+ assert.deepEqual(all('#board tr[data-task]').slice(-3).map(n=>n.dataset.task),['A/g/ready','A/g/pending','A/peer/peer'],'default Goal order precedes the lower-numbered peer Task');
+ const goalHandle=$('#board [data-size="goal"]'), fittedGoal=goalHandle.getAttribute('aria-valuenow');
+ $('#board [data-sort="goal"]').focus();$('#board [data-sort="goal"]').click();
+ assert.equal($('#board [data-size="goal"]'),goalHandle);assert.equal(goalHandle.getAttribute('aria-valuenow'),fittedGoal);
+ assert.equal(document.activeElement,$('#board [data-sort="goal"]'));
  $('#board [data-sort="task"]').click();
  assert.deepEqual(all('#board tr[data-task]').slice(-3).map(n=>n.dataset.task),['A/peer/peer','A/g/ready','A/g/pending']);
  $('#board [data-sort="task"]').click();
- assert.deepEqual(all('#board tr[data-task]').slice(-3).map(n=>n.dataset.task),['A/g/ready','A/g/pending','A/peer/peer']);
+ assert.deepEqual(all('#board tr[data-task]').slice(-3).map(n=>n.dataset.task),['A/g/pending','A/g/ready','A/peer/peer']);
  $('#board [data-sort="goal"]').click();
  assert.deepEqual(all('#board tr[data-task]').slice(-3).map(n=>n.dataset.task),['A/g/ready','A/g/pending','A/peer/peer']);
  $('#board [data-sort="goal"]').click();
@@ -88,7 +88,7 @@ bulkIcons($('#project-operations'));
  assert.equal($('.column-menu [role="listbox"]').getAttribute('aria-multiselectable'),'true');
  assert.deepEqual(all('.column-menu [role="option"]').map(n=>[n.dataset.columnValue,n.querySelector('small').textContent]),[['A/peer','1'],['A/g','5']]);
  // A clipped option is readable in full from its title (UI/UX 원칙 14).
- assert.deepEqual(all('.column-menu [role="option"]').map(n=>n.getAttribute('title')),['G-12 | Zeta <Goal>','G-7 | Column Goal']);
+ assert.deepEqual(all('.column-menu [role="option"]').map(n=>n.getAttribute('title')),['AL-12 | Zeta <Goal>','AL-7 | Column Goal']);
  assert.equal($('.column-menu img'),null);
  input.value='not a value';dispatch('input',{target:input});assert.equal(all('.column-menu [role="option"]').length,0);
  dispatch('keydown',{target:input,key:'ArrowDown'});dispatch('keydown',{target:input,key:'Enter'});assert.equal(all('#board tr[data-task]').length,6);
@@ -142,6 +142,10 @@ bulkIcons($('#project-operations'));
  $('#goal-empty [data-clear-filter]').click();await flush();assert.equal(all('#goal-board tr[data-task]').length,6);
  document.getElementById('project-filter').value='B';document.getElementById('project-filter').onchange();await flush();
  assert.equal(run('state.tableOrders.goals.sort'),'');assert.equal(run('state.tableOrders.goals.filters.status.size'),0);assert.equal(run('state.tableOrders.board.sort'),'');
+ rows.push({...base,project:'B',project_name:'Beta',goal:'g',goal_seq:1,id:'prefix-first',seq:1,title:'Before Alpha numerically',status:'pending',execution:{active:false}});
+ await move('/tasks?view=status');
+ assert.deepEqual(all('#board tr[data-task]').slice(-4).map(n=>n.dataset.task),['A/g/ready','A/g/pending','A/g/paused','B/g/prefix-first'],'Goal prefix sorts before Goal and Task numbers');
+ for(const row of all('#board tr[data-task]'))assert.equal(row.querySelector('.goal-number .mono').dataset.tip,row.dataset.task.startsWith('B/')?'Beta':'Alpha');
  rows.splice(0,rows.length,...originalRows);goals.splice(0,goals.length,...originalGoals);
  await move('/tasks?project=A&view=status');
 }
@@ -191,13 +195,13 @@ console.log('PASS board header sorting within groups, numeric Goal and seq ties,
  const summary=all('#counts strong').map(n=>n.textContent);
  $('#group-running [data-running-chip="paused"]').focus();$('#group-running [data-running-chip="paused"]').click();
  assert.equal(document.activeElement,$('#group-running [data-running-chip="paused"]'));
- assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/peer/paused','A/g/paused','A/g/blocked','A/peer/file','A/g/ready','A/g/pending']);
+ assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/g/paused','A/peer/paused','A/g/blocked','A/g/ready','A/g/pending','A/peer/file']);
  for(const key of ['A/peer/paused','A/g/paused'])assert.equal($('#board tr[data-task="'+key+'"] [data-col="stage"]').textContent,'파일 대기: g/ready');
  assert.equal($('#group-running .count').textContent,'4');assert.deepEqual(all('#counts strong').map(n=>n.textContent),summary);
  $('#group-running [data-running-chip="paused"]').click();assert.equal(all('#board tr[data-task]').length,8);
  $('#group-running [data-running-chip="running"]').focus();$('#group-running [data-running-chip="running"]').click();
  assert.equal(document.activeElement,$('#group-running [data-running-chip="running"]'));
- assert.deepEqual(all('#board tr[data-task]').slice(0,2).map(n=>n.dataset.task),['A/peer/active','A/g/running']);
+ assert.deepEqual(all('#board tr[data-task]').slice(0,2).map(n=>n.dataset.task),['A/g/running','A/peer/active']);
  $('#group-running [data-running-chip="paused"]').focus();$('#group-running [data-running-chip="paused"]').click();
  assert.deepEqual(all('#group-running [data-running-chip]').map(n=>n.getAttribute('aria-pressed')),['false','true']);
  $('#group-running [data-group]').click();assert.equal($('#group-running').dataset.collapsed,'true');
@@ -557,8 +561,12 @@ await move('/done?project=A&view=tasks');await flush();headers('.done-table',['G
 assert.equal($('.done-table td[data-col="id"]').textContent,'T-530');assert.equal($('.done-table .project-origin'),null);
 const old=document.createElement('div');old.innerHTML=V.goalTaskRow({...rows[3],execution:null},rows,null,'running');
 assert.ok(old.querySelector('[data-action="retry"]'));
-old.innerHTML=V.taskRow({...rows[0],execution:null},rows,'Beta');assert.equal(old.querySelector('[data-col="id"] .row-project').textContent,'Beta');
-old.innerHTML=V.taskRow({...rows[0],execution:null},rows);assert.equal(old.querySelector('[data-col="id"] .row-project'),null);
+await move('/tasks?view=status');
+for(const row of all('#board tr[data-task]')) {
+ assert.equal(row.querySelector('.row-project'),null);
+ assert.equal(row.querySelector('.goal-number .mono').dataset.tip,'Alpha');
+ assert.match(row.getAttribute('aria-label'),/Alpha/);
+}
 assert.equal(V.taskMatches({...base,title:'needle'},'alpha'),true,'project search removed');
 
 {
@@ -566,11 +574,11 @@ assert.equal(V.taskMatches({...base,title:'needle'},'alpha'),true,'project searc
  const root=document.createElement('div');
  for(const [status,field,prefix] of [['pending','deps','선행 대기: '],['ready','waits','파일 대기: ']]) {
   root.innerHTML=V.taskRow({...base,execution:null,status,[field]:['peer/dep','missing/id']},[peer]);
-  assert.ok(root.textContent.includes(prefix+'G-42 T-71, missing/id'));
+  assert.ok(root.textContent.includes(prefix+'AL-42 T-71, missing/id'));
  }
  root.innerHTML=V.goalGroup({...goals[0],waits_for:[{goal:'peer',seq:42,kind:'dep'},{goal:'missing',seq:99,kind:'touches'}]},false,[{project:'A',id:'peer',seq:42,title:'<img> \"'}]);
- assert.deepEqual(root.querySelectorAll('.goal-wait').map(n=>n.textContent),['선행 G-42','파일 대기 G-99']);
- assert.equal(root.querySelector('.goal-wait').getAttribute('title'),'G-42 | <img> \"');assert.equal(root.querySelector('img'),null);
- assert.equal(root.querySelectorAll('.goal-wait')[1].getAttribute('title'),'G-99');
+ assert.deepEqual(root.querySelectorAll('.goal-wait').map(n=>n.textContent),['선행 AL-42','파일 대기 AL-99']);
+ assert.equal(root.querySelector('.goal-wait').getAttribute('title'),'AL-42 | <img> \"');assert.equal(root.querySelector('img'),null);
+ assert.equal(root.querySelectorAll('.goal-wait')[1].getAttribute('title'),'AL-99');
 }
 console.log('PASS Goal wait chips, cross-Goal dep/file wait numbers and missing-reference fallback');

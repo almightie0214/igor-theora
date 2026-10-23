@@ -22,11 +22,13 @@ Object.defineProperty(proto,'scrollLeft',{get(){return this.isConnected?(this._s
 // Native ResizeObserver drops its reference to an element on unobserve.
 globalThis.ResizeObserver.prototype.unobserve=function(node){this.nodes=this.nodes.filter(n=>n!==node);};
 const values=new Map(),listeners=new Map(),tables=new Map();
+const sizingBoard={...T.tables.board,cols:['id','task','goal','stage','actions']};
 globalThis.localStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
 function screenTables(name,area) {
- const def=T.tables[name],cols=new Map(),handles=new Map(),attrs={};
+ const def=name==='board'?sizingBoard:T.tables[name],cols=new Map(),handles=new Map(),attrs={};
  for(const key of def.cols)cols.set(key,{width:(def.columns?.[key]??T.columns[key]).width??0,setAttribute(_,value){this.width=Number(value);}});
- const table={dataset:{table:name},querySelectorAll:()=>[],getAttribute:key=>attrs[key],closest:selector=>selector==='[data-table]'?table:area,setAttribute(key,value){attrs[key]=value;},removeAttribute(key){delete attrs[key];},querySelector(selector){
+ T.tableFrame(def,'');
+ const table={dataset:{table:name,tableKey:T.tableKey(def)},querySelectorAll:()=>[],getAttribute:key=>attrs[key],closest:selector=>selector==='[data-table]'?table:area,setAttribute(key,value){attrs[key]=value;},removeAttribute(key){delete attrs[key];},querySelector(selector){
   const key=/="([^"]+)"/.exec(selector)?.[1];return selector.startsWith('col')?cols.get(key):handles.get(key)??null;
  }};
  for(const key of def.cols.slice(0,-1))handles.set(key,{dataset:{size:key},attrs:{},closest(selector){
@@ -45,7 +47,7 @@ let finished=0;
 const sizing=T.bindSizing(root,()=>finished++);sizing.layout();
 const pairOf=(screen,key)=>{const {cols,room}=tables.get(screen).def;return cols.indexOf(room)>cols.indexOf(key)?room:cols[cols.indexOf(key)+1];};
 const width=(screen,key)=>tables.get(screen).cols.get(key).width;
-const widths=(screen)=>Object.fromEntries(T.tables[screen].cols.map(key=>[key,width(screen,key)]));
+const widths=(screen)=>Object.fromEntries(tables.get(screen).def.cols.map(key=>[key,width(screen,key)]));
 const total=screen=>Object.values(widths(screen)).reduce((n,value)=>n+value,0);
 function fire(type,screen,key,extra={}) {
  const event={target:tables.get(screen).handles.get(key),button:0,pointerId:1,clientX:0,preventDefault(){},stopImmediatePropagation(){},...extra};
@@ -178,22 +180,22 @@ headRoot.innerHTML=T.tableHead('done',{sort:'goal',dir:'asc'});
 assert.equal(headRoot.querySelector('th[data-col="completed"]').getAttribute('aria-sort'),'none');
 assert.equal(headRoot.querySelector('th[data-col="goal"]').getAttribute('aria-sort'),'ascending');
 headRoot.innerHTML=T.tableHead('board',empty);
-assert.equal(headRoot.querySelector('th[data-col="id"]').getAttribute('aria-sort'),'ascending');
-assert.ok(headRoot.querySelector('th[data-col="id"] [data-sort]').querySelector('.chevron'),'the default column shows its direction chevron');
+assert.equal(headRoot.querySelector('th[data-col="goal"]').getAttribute('aria-sort'),'ascending');
+assert.ok(headRoot.querySelector('th[data-col="goal"] [data-sort]').querySelector('.chevron'),'the default column shows its direction chevron');
 assert.equal(headRoot.querySelector('th[data-col="task"] [data-sort]').querySelector('.chevron'),null,'an unsorted column shows no chevron');
-for(const column of ['id','task','goal']) {
+for(const column of ['goal','task']) {
  const button=headRoot.querySelector(`th[data-col="${column}"] [data-sort]`);
- assert.equal(button.querySelector('.column-label').textContent,T.columns[column].label,column+' head text is one label span');
- assert.equal(button.getAttribute('title'),T.columns[column].label,column+' head names its whole text');
+ assert.equal(button.querySelector('.column-label').textContent,(T.tables.board.columns?.[column]??T.columns[column]).label,column+' head text is one label span');
+ assert.equal(button.getAttribute('title'),(T.tables.board.columns?.[column]??T.columns[column]).label,column+' head names its whole text');
 }
-assert.equal(headRoot.querySelector('th[data-col="id"] [data-sort]').children.map(node=>node.className).join(','),'column-label,chevron up','the chevron stays outside the label span');
+assert.equal(headRoot.querySelector('th[data-col="goal"] [data-sort]').children.map(node=>node.className).join(','),'column-label,chevron up','the chevron stays outside the label span');
 assert.equal(headRoot.querySelector('th[data-col="stage"] .column-label').textContent,'진행','an unsorted head text also sits in the label span');
 assert.equal(headRoot.querySelector('th[data-col="stage"]').getAttribute('aria-sort')??null,null);
 assert.doesNotMatch(T.tableCols('board'),/"}/,'rendered col width has a stray attribute after its value');
 headRoot.innerHTML=T.tableCols('board')+T.tableHead('board',empty);
-assert.deepEqual(headRoot.querySelectorAll('.column-size').map(n=>n.dataset.size),['id','task','goal','stage']);
+assert.deepEqual(headRoot.querySelectorAll('.column-size').map(n=>n.dataset.size),['goal','task','stage']);
 assert.deepEqual(headRoot.querySelectorAll('col').map(n=>[n.dataset.col,n.getAttribute('width')??null]),
- [['id',null],['task',null],['goal',null],['stage',null],['actions',null]]);
+ [['goal',null],['task',null],['stage',null],['actions',null]]);
 const pageDef={name:'sample',key:'sample',label:'샘플',class:'task-table sample-table',memory:'page',dom:true,
  cols:['task','attempt','completed'],room:'task',saved:['attempt','completed'],sorts:{task:'asc',attempt:'asc',completed:'asc'},filters:[],defaultSort:'task'};
 const row=(id,task,attempt,completed)=>`<tr data-row="${id}"><td data-col="task" data-sort-value="${task}">${id}</td><td data-col="attempt" data-sort-value="${attempt}">${attempt}</td><td data-col="completed" data-sort-value="${completed[0]}">${completed[1]}</td></tr>`;
@@ -396,7 +398,7 @@ function drawSizing(def,area,id='') {
 }
 const actual=table=>Object.fromEntries([...table.querySelectorAll('col')].map(col=>[col.dataset.col,Number(col.getAttribute('width'))]));
 const pointer=(type,table,key,clientX=0)=>dom.root.fire(type,{target:table.querySelector(`[data-size="${key}"]`),button:0,pointerId:7,clientX,preventDefault(){}});
-const overflowDef={...T.tables.board,name:'overflow-board',key:'overflow-board'};
+const overflowDef={...sizingBoard,name:'overflow-board',key:'overflow-board'};
 values.set(T.storageKey(overflowDef),JSON.stringify({id:100,goal:300,stage:272,actions:128}));
 let changing=drawSizing(overflowDef,1000);
 assert.deepEqual(actual(changing),{id:100,task:200,goal:300,stage:272,actions:128});
@@ -449,7 +451,7 @@ role=drawSizing(roleDef,1800);assert.equal(actual(role).provider,provider+50);as
 const doneDef={...T.tables.done,name:'done-boundary',key:'done-boundary'};
 let historyTable=drawSizing(doneDef,1600),historyBefore=actual(historyTable);
 resizeRight(historyTable,'goal');assert.equal(actual(historyTable).id,historyBefore.id);assert.equal(actual(historyTable).task,historyBefore.task-10);
-const hugeDef={...T.tables.board,name:'huge',key:'huge'};
+const hugeDef={...sizingBoard,name:'huge',key:'huge'};
 let huge=drawSizing(hugeDef,1400);
 pointer('pointerdown',huge,'id');pointer('pointermove',huge,'id',2200);pointer('pointerup',huge,'id',2200);
 assert.ok(T.readWidths(hugeDef).id>2000);huge=drawSizing(hugeDef,1400);assert.equal(actual(huge).id,T.readWidths(hugeDef).id);
@@ -481,9 +483,9 @@ scrollBoxes=drawScroll(['','']);scrollBoxes[0].scrollLeft=120;dom.root.fire('scr
 scrollBoxes=drawScroll(['','']);assert.deepEqual(scrollBoxes.map(box=>box.scrollLeft),[0,0]);
 // The board views share the authoritative storage read, not a cached fitted layout.
 values.set(T.storageKey('board'),JSON.stringify({id:100,goal:240,stage:240,actions:128}));
-let shared=drawSizing('board',1400);resizeRight(shared,'id');
+let shared=drawSizing(sizingBoard,1400);resizeRight(shared,'id');
 shared=drawSizing('goals',1400);resizeRight(shared,'id');const sharedID=actual(shared).id;
-shared=drawSizing('board',1400);assert.equal(actual(shared).id,sharedID);
+shared=drawSizing(sizingBoard,1400);assert.equal(actual(shared).id,sharedID);
 console.log('PASS sizing inputs: head floors, proportional spare, user widths, redraw during capture, all-column commits, area isolation, shared storage and identity scroll transfer');
 const measuredHead=drawFit(100,{a:500,b:70},{a:2000,b:60,room:60},{...fitDef,name:'measured-head'});
 assert.equal(fitWidth(measuredHead,'a'),2000,'DOM header measurement has no ceiling');

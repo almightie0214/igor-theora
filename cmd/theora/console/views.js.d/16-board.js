@@ -41,13 +41,14 @@ export function bulkExecution(t,auto=false,compact=false) {
   return `<button type="button" data-user data-app-label="${esc(text)}" class="${compact&&action!=='auto'?'icon-btn execution-icon'+(action==='start'?' btn-accent':''):'small-label'}" ${compact&&action!=='auto'?`data-icon="${icon}"`:''} ${attrs} data-execution-key="${esc(t.execution_key+'/'+action)}" data-execution-action="${action}" aria-label="${esc(t.execution_name+' · '+text+(busy?' 요청 중…':''))}" ${t.execution_busy||!t.execution_control.available?'disabled':''} ${busy?'aria-busy="true"':''} ${compact&&action!=='auto'?extra.replace('title=','aria-description='):extra}>${compact&&action!=='auto'?icons[icon]:text}</button>`;};
  return `<span class="bulk-execution" aria-label="${esc(t.execution_name)}">${button('start','전체 시작',`title="전체 시작 · 검색과 무관하게 요청 시점의 ${label} Task 전체와 필요한 미완료 선행을 시작합니다."`)}${button('stop','전체 일시정지',`title="전체 일시정지 · 이 ${label}의 Task 전체를 일시정지합니다.${scope==='project'?' 자동시작도 OFF로 바꿉니다.':''}"`)}${auto?button('auto','자동시작 '+(t.execution_control.auto_start?'ON':'OFF'),`aria-pressed="${!!t.execution_control.auto_start}" title="기본 OFF · ON 이후 새 등록만 포함 (기존 작업 소급 시작 안 함)"`):''}${t.execution_error?`<small class="error-text" role="status">${esc(t.execution_error)}</small>`:''}</span>`;
 }
-export function taskRow(t, tasks, project='') {
+export function taskRow(t, tasks) {
  const hint=taskHint(t,tasks);
- return `${taskID(t,project)}<td data-col="task" class="task-title">${taskCell(t)}</td><td data-col="goal">${goalCell(t)}</td><td data-col="stage">${clipped(hint,'subtext',t.status==='blocked')}</td><td data-col="actions"><span class="row-actions">${rowActions(t)}</span></td>`;
+ const task=`<span class="goal-number"><span class="mono muted">${esc(taskLabel(t,false))}</span>${taskCell(t)}</span>`;
+ return `<td data-col="goal">${goalCell(t)}</td><td data-col="task" class="task-title">${task}</td><td data-col="stage">${clipped(hint,'subtext',t.status==='blocked')}</td><td data-col="actions"><span class="row-actions">${rowActions(t)}</span></td>`;
 }
 function refLabel(dep, t) {
  if(!dep)return '';
- return dep.goal===t.goal?taskLabel(dep,false):`G-${dep.goal_seq} T-${dep.seq}`;
+ return dep.goal===t.goal?taskLabel(dep,false):`${goalLabel({project:dep.project,seq:dep.goal_seq,id:dep.goal})} ${taskLabel(dep,false)}`;
 }
 export function taskHint(t,tasks=[]) {
  if(t.status==='done')return '';
@@ -70,7 +71,7 @@ export function taskHint(t,tasks=[]) {
  return '';
 }
 export function detailFacts(task) {
-  const context=[task.project_name?esc(task.project_name):'',`<span class="mono">${esc(goalLabel({seq:task.goal_seq,id:task.goal}))}</span>`,esc(task.goal_title)].filter(Boolean).join(' · ');
+  const context=[task.project_name?esc(task.project_name):'',`<span class="mono">${esc(goalLabel({project:task.project,seq:task.goal_seq,id:task.goal}))}</span>`,esc(task.goal_title)].filter(Boolean).join(' · ');
   const hash=task.merged_commit||'', status=taskStatus(task);
   const done=task.status==='done'?`<p class="detail-done muted"><span class="mono" title="${esc(hash)}">Commit ${esc(hash.slice(0,12)||'—')}</span><span> 완료 ${timeTag(task.updated_at)}</span></p>`:'';
   return `<div data-user class="detail-context">${context}</div><div class="detail-title-line"><h2 data-user class="detail-title">${esc(task.title||taskLabel(task))}</h2><span class="mono muted">${esc(taskLabel(task,false))}</span></div><div class="detail-state"><span class="status-tag ${esc(status)}">${esc(statusName(status))}</span><span>${processText(task.attempt,task.round)}</span></div>${done}`;
@@ -89,14 +90,14 @@ export function goalPriority(items,busy=false,error='',available=true) {
  const note=busy?'우선순위 저장 중…':!available?'실행 제어 불가':'';
  return `<fieldset class="goal-priority" ${disabled?'disabled':''} aria-busy="${busy}"><legend>우선순위</legend>${empty}<div class="priority-list" role="list">${rows}</div>${note?`<p class="muted" role="status">${note}</p>`:''}${error?`<p class="error-text" role="alert">${esc(error)}</p>`:''}</fieldset>`;
 }
-function goalWaitChips(waits,goals,dep='선행 G-',touches='파일 대기 G-') {
- return (waits||[]).map(w=>{const g=goals.find(g=>g.id===w.goal);return `<span class="chip goal-wait" title="${esc(g?goalLabel(g,true):`G-${w.seq}`)}">${esc(w.kind==='dep'?dep:touches)}${esc(w.seq)}</span>`;}).join('');
+function goalWaitChips(waits,goals,project) {
+ return (waits||[]).map(w=>{const g=goals.find(g=>g.project===project && g.id===w.goal)||{project,seq:w.seq};return `<span class="chip goal-wait" title="${esc(goalLabel(g,!!g.title))}">${w.kind==='dep'?'선행':'파일 대기'} ${esc(goalLabel(g))}</span>`;}).join('');
 }
 export function goalGroup(g,folded,goals=[]) {
  const caption=[g.project_name,goalLabel(g,true)].filter(Boolean).join(' · ');
  const chip=g.priority>0?`<span class="chip">우선 ${g.priority}</span>`:'';
  const action=['done','closed'].includes(g.status)?'':bulkExecution(g.execution_ui,false,true);
- return `<tr class="group"><td colspan="${columnCount('goals')}"><div class="goal-group-actions"><button data-goal-group="${esc(goalKey(g))}" aria-expanded="${!folded}">${chevron(folded)}<strong data-user class="clip" data-tip="${esc(caption)}">${esc(caption)}</strong>${goalWaitChips(g.waits_for,goals.filter(peer=>peer.project===g.project),'선행 G-','파일 대기 G-')}${badge(g.status)}${chip}<span class="count">${progress(g.total,g.done)}</span></button>${action}</div></td></tr>`;
+ return `<tr class="group"><td colspan="${columnCount('goals')}"><div class="goal-group-actions"><button data-goal-group="${esc(goalKey(g))}" aria-expanded="${!folded}">${chevron(folded)}<strong data-user class="clip" data-tip="${esc(caption)}">${esc(caption)}</strong>${goalWaitChips(g.waits_for,goals,g.project)}${badge(g.status)}${chip}<span class="count">${progress(g.total,g.done)}</span></button>${action}</div></td></tr>`;
 }
 export function finishedGoals(count,folded) {
  return `<tr class="group"><td colspan="${columnCount('goals')}"><button data-goal-group="@finished" aria-expanded="${!folded}">${chevron(folded)} 끝난 Goal <span class="count">${count}개</span></button></td></tr>`;

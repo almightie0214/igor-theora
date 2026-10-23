@@ -74,7 +74,7 @@ async function readProjectInspect(dialog) {
 function projectDialog(opener, options={}) {
  if($('project-dialog'))return;
  const kind=options.kind||'add';
- const title=kind==='rename'?'이름 수정':kind==='move'?'디렉터리 바꾸기':'프로젝트 추가';
+ const title=kind==='prefix'?'Goal 접두 수정':kind==='rename'?'이름 수정':kind==='move'?'디렉터리 바꾸기':'프로젝트 추가';
  const confirm=kind==='add'?'추가':'저장';
  const dialog=document.createElement('dialog');dialog.id='project-dialog';
  dialog.setAttribute('aria-label',title);
@@ -84,7 +84,7 @@ function projectDialog(opener, options={}) {
  dialog.onclose=()=>{clearTimeout(dialog.inspectTimer);dialog.projectAbort?.abort();const back=dialog.returnFocus;dialog.remove();queueMicrotask(()=>returnFocus(back));};
  dialog.oncancel=()=>{dialog.projectAbort?.abort();};
  document.body.append(dialog);bindProjectDialog(dialog);dialog.showModal();
- (kind==='rename'?$('project-name'):$('project-path'))?.focus();
+ (kind==='prefix'?$('project-prefix'):kind==='rename'?$('project-name'):$('project-path'))?.focus();
  if(kind==='move')readProjectInspect(dialog);
 }
 function askProjectRemove(button) {
@@ -114,6 +114,7 @@ async function projectWrite(dialog, path, body, title) {
 }
 function projectSubmitBody(dialog) {
  const kind=dialog.kind||'add', body={};
+ if(kind==='prefix')return {name:dialog.projectName,prefix:$('project-prefix').value};
  if(kind==='rename'){body.name=dialog.projectName;body.new_name=$('project-name').value.trim();return body;}
  if(kind==='move')body.name=dialog.projectName;
  else {const name=$('project-name').value.trim();if(name)body.name=name;}
@@ -144,6 +145,7 @@ async function projectAction(action,button) {
  }
  if(button.hasAttribute('disabled'))return;
  if(action==='project-add'){projectDialog(button,{kind:'add'});return;}
+ if(action==='project-prefix'){closeProjectMenus();projectDialog(button.closest('.project-row-menu')?.querySelector('[data-action="project-menu"]')||button,{kind:'prefix',name:button.dataset.name,prefix:button.dataset.prefix});return;}
  if(action==='project-rename'){closeProjectMenus();projectDialog(button.closest('.project-row-menu')?.querySelector('[data-action="project-menu"]')||button,{kind:'rename',name:button.dataset.name});return;}
  if(action==='project-move'){closeProjectMenus();projectDialog(button.closest('.project-row-menu')?.querySelector('[data-action="project-menu"]')||button,{kind:'move',name:button.dataset.name,path:button.dataset.path});return;}
  if(action==='project-remove'){askProjectRemove(button);return;}
@@ -153,8 +155,8 @@ async function projectAction(action,button) {
  if(action==='project-cancel'){dialog.projectAbort?.abort();dialog.close();return;}
  if(dialog.busy||state.writeBusy)return;
  const body=projectSubmitBody(dialog);if(!body)return;
- const path=dialog.kind==='rename'?'/project/rename':dialog.kind==='move'?'/project/path':'/project/add';
- const title=dialog.kind==='rename'?'이름 수정':dialog.kind==='move'?'디렉터리 바꾸기':'프로젝트 추가';
+ const path=dialog.kind==='prefix'?'/project/prefix':dialog.kind==='rename'?'/project/rename':dialog.kind==='move'?'/project/path':'/project/add';
+ const title=dialog.kind==='prefix'?'Goal 접두 수정':dialog.kind==='rename'?'이름 수정':dialog.kind==='move'?'디렉터리 바꾸기':'프로젝트 추가';
  await projectWrite(dialog,path,body,title);
 }
 function goalDialog(opener) {
@@ -165,7 +167,7 @@ function goalDialog(opener) {
  select.value=state.projects.some(p=>p.id===chosen)?chosen:'';
  dialog.returnFocus=opener||document.activeElement;dialog.showModal();
 }
-for(const name of ['project-add','project-cancel','project-submit','project-menu','project-rename','project-move','project-remove','project-remove-cancel','project-remove-ok'])
+for(const name of ['project-add','project-cancel','project-submit','project-menu','project-rename','project-prefix','project-move','project-remove','project-remove-cancel','project-remove-ok'])
  onAction(name, button=>projectAction(name,button));
 onAction('goal-add', button=>goalDialog(button));
 onAction('goal-cancel', ()=>{$('goal-dialog').close();});
