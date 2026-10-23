@@ -168,7 +168,15 @@ assert.equal($('project-name').value,'chosen name');await advance(300);assert.eq
 roots();await click('folder-browse');await click('folder-new');input('folder-name','created');creation=response({path:'/isolated/created'});
 answers.set('/isolated',failure('다시 읽기 거부'));await click('folder-create');
 assert.match($('folder-error').textContent,/다시 읽기 거부/);assert.deepEqual(rowNames(),['/','isolated','A','B']);pathIs('/isolated');
-show('/isolated','/',['A','B','created']);start=folderReads.length;await toggle('/isolated');await toggle('/isolated');
+// A stale read exposes cached children; failure must move their selection before hiding them.
+const failStale=hold('/isolated');start=folderReads.length;await toggle('/isolated');await toggle('/isolated');
+assert.deepEqual(folderReads.slice(start),['/isolated']);assert.equal(row('/isolated').getAttribute('aria-busy'),'true');
+await treeKey('ArrowRight');focusedPath('/isolated/A');
+failStale(failure('재조회 거부'));await flush();
+assert.match($('folder-error').textContent,/재조회 거부/);assert.equal(row('/isolated').getAttribute('aria-expanded'),'false');
+assert.deepEqual(rowNames(),['/','isolated']);focusedPath('/isolated',false);
+await treeKey('ArrowUp');focusedPath('/');await treeKey('ArrowDown');focusedPath('/isolated');
+show('/isolated','/',['A','B','created']);start=folderReads.length;await toggle('/isolated');
 assert.deepEqual(folderReads.slice(start),['/isolated']);row('/isolated/created');assert.equal($('folder-error').textContent,'');await click('folder-cancel');
 
 // Superseding the parent's read must discard either outcome from its older read.

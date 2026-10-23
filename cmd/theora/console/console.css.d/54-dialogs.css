@@ -30,7 +30,7 @@ dialog h2{margin:0;font-size:15px;font-weight:600}
 .folder-row>span:not(:last-child){display:flex;align-items:center;justify-content:center;width:16px;flex:none}
 .folder-row>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #folder-error{white-space:pre-wrap;overflow-wrap:anywhere}
-@media (hover: none),(pointer: coarse){.folder-row{min-height:44px}}
+@media (hover: none),(pointer: coarse){.folder-row{min-height:44px;min-width:calc(112px + var(--folder-depth,0) * 16px);padding-top:0;padding-bottom:0}.folder-row>span:first-child{width:44px;height:44px}}
 .menu-sep{height:1px;margin:4px;background:var(--line)}
 .menu-danger{color:var(--danger-text)}
 .source-box{position:relative;max-height:240px;overflow:auto;margin:8px 0;padding:8px 32px 8px 8px;background:var(--bg-sub);border-radius:var(--r-md)}

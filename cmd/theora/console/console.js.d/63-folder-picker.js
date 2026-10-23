@@ -48,6 +48,10 @@ function selectFolder(dialog,path) {
 function folderBelow(dialog,node,path) {
  return (node.children||[]).some(child=>child===path || folderBelow(dialog,dialog.folder.nodes.get(child),path));
 }
+function closeFolder(dialog,node) {
+ node.open=false;
+ if(folderBelow(dialog,node,dialog.folder.selected))dialog.folder.selected=node.path;
+}
 function folderChildren(dialog,node,items) {
  const hadSelection=folderBelow(dialog,node,dialog.folder.selected);
  node.children=items.map(item=>folderNode(dialog,item).path);
@@ -103,7 +107,7 @@ async function readFolder(dialog,node,closeOnFailure=false) {
   folderChildren(dialog,node,data.folders);node.stale=false;node.loading=false;paintFolders(dialog);return true;
  }catch(error){
   if(!current())return false;
-  node.loading=false;if(closeOnFailure)node.open=false;
+  node.loading=false;if(closeOnFailure)closeFolder(dialog,node);
   dialog.querySelector('#folder-error').textContent=error.message;paintFolders(dialog);return false;
  }
 }
@@ -111,8 +115,7 @@ async function toggleFolder(dialog,path) {
  if(dialog.busy)return;
  const node=dialog.folder.nodes.get(path);if(!node)return;
  dialog.querySelector('#folder-error').textContent='';
- node.open=!node.open;
- if(!node.open && folderBelow(dialog,node,dialog.folder.selected))dialog.folder.selected=path;
+ if(node.open)closeFolder(dialog,node);else node.open=true;
  if(node.open && !node.loading && (node.children===null || node.stale)){await readFolder(dialog,node,true);return;}
  paintFolders(dialog);
 }
