@@ -11,6 +11,7 @@ import (
 )
 
 func caseSeqArgumentPrefersSlug(t *testing.T) {
+	projectHome(t)
 	dir, s := projectStore(t)
 
 	for i := 1; i <= 3; i++ {
@@ -43,6 +44,7 @@ func caseSeqArgumentPrefersSlug(t *testing.T) {
 }
 
 func caseSeqArguments(t *testing.T) {
+	projectHome(t)
 	dir, s := projectStore(t)
 	addSeqGoal(t, s, `{"id":"g","title":"goal","spec":"s","tasks":[{"id":"t","title":"task","spec":"s","touches":["t.txt"]},{"id":"u","title":"second","spec":"s","touches":["u.txt"]}]}`)
 	seedRun(t, s, "implement", 1)

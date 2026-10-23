@@ -22,8 +22,9 @@ func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Wri
 }
 
 func statusOutputAll(ctx context.Context, s *store.Store, args []string, all bool, out io.Writer, project ...string) error {
+	numbers := goalNumbers(project...)
 	if len(args) > 0 {
-		id, err := resolveGoalArg(ctx, s, args[0])
+		id, err := resolveGoalArg(ctx, s, numbers, args[0])
 		if err != nil {
 			return err
 		}
@@ -37,13 +38,13 @@ func statusOutputAll(ctx context.Context, s *store.Store, args []string, all boo
 			return err
 		}
 	}
-	if err := statusTable(ctx, s, args, all, out); err != nil {
+	if err := statusTable(ctx, s, numbers, args, all, out); err != nil {
 		return err
 	}
 	return maestroOutput(ctx, s, args, all, out, project...)
 }
 
-func statusTable(ctx context.Context, s *store.Store, args []string, all bool, out io.Writer) error {
+func statusTable(ctx context.Context, s *store.Store, numbers goalNumberSet, args []string, all bool, out io.Writer) error {
 	goals, err := s.Goals(ctx)
 	if err != nil {
 		return err
@@ -75,7 +76,7 @@ func statusTable(ctx context.Context, s *store.Store, args []string, all bool, o
 			fmt.Fprintln(table, "NO\tID\tSTATUS\tATTEMPT\tSTAGE\tBLOCKED_REASON\tMERGED_COMMIT")
 		}
 		shown++
-		if err := statusGoalRows(ctx, s, goal, tasks, status, table); err != nil {
+		if err := statusGoalRows(ctx, s, numbers, goal, tasks, status, table); err != nil {
 			return err
 		}
 	}
@@ -97,12 +98,12 @@ func statusTableEnd(table *tabwriter.Writer, out io.Writer, shown, done, closed 
 	return hiddenGoals(out, done, closed)
 }
 
-func statusGoalRows(ctx context.Context, s *store.Store, goal graph.Goal, tasks []graph.Task, status string, out io.Writer) error {
+func statusGoalRows(ctx context.Context, s *store.Store, numbers goalNumberSet, goal graph.Goal, tasks []graph.Task, status string, out io.Writer) error {
 	note := "-"
 	if goalIssueWait(goal) {
 		note = "issue 없음 — 대기"
 	}
-	if _, err := fmt.Fprintf(out, "G-%d\t%s\t%s\t-\t-\t%s\t-\n", goal.Seq, goal.ID, status, note); err != nil {
+	if _, err := fmt.Fprintf(out, "%s\t%s\t%s\t-\t-\t%s\t-\n", numbers.Label(goal.Seq), goal.ID, status, note); err != nil {
 		return err
 	}
 	for _, task := range tasks {
@@ -199,7 +200,7 @@ func statusNotices(ctx context.Context, s *store.Store, notices []store.MaestroN
 func usageOutput(ctx context.Context, s *store.Store, args []string, out io.Writer, project string) error {
 	goal := ""
 	if len(args) > 0 {
-		id, err := resolveGoalArg(ctx, s, args[0])
+		id, err := resolveGoalArg(ctx, s, goalNumbers(project), args[0])
 		if err != nil {
 			return err
 		}

@@ -202,7 +202,7 @@ func consoleProjectDonePage(d consoleProjectData, query url.Values) consoleRow {
 			dir = "desc"
 		}
 	}
-	rows, options := consoleProjectDoneFilter(d.Done, query["goal"])
+	rows, options := consoleProjectDoneFilter(d.Done, query["goal"], d.Projects)
 	sort.Slice(rows, func(i, j int) bool {
 		return consoleProjectDoneLess(rows[i], rows[j], order, dir, false, view == "tasks")
 	})
@@ -229,14 +229,22 @@ func consoleProjectDonePage(d consoleProjectData, query url.Values) consoleRow {
 	return consoleRow{"projects": d.Projects, "execution": d.Execution, "partial": d.Partial, "registry_error": d.RegistryError, "counts": d.Counts, "view": view, "rows": rows, "groups": groups, "total": total, "page": page, "goal_options": options}
 }
 
-func consoleProjectDoneFilter(all []consoleRow, selected []string) ([]consoleRow, []consoleRow) {
+func consoleProjectDoneFilter(all []consoleRow, selected []string, projects []consoleProjectSource) ([]consoleRow, []consoleRow) {
 	rows, options := []consoleRow{}, []consoleRow{}
 	byGoal := map[string]consoleRow{}
+	prefixes := map[string]string{}
+	for _, project := range projects {
+		prefixes[project.ID] = project.Prefix
+	}
 	for _, row := range all {
 		key := row["project"].(string) + "/" + row["goal"].(string)
 		option := byGoal[key]
 		if option == nil {
-			option = consoleRow{"value": key, "label": fmt.Sprintf("%s · G-%v | %s", row["project_name"], row["goal_seq"], row["goal_title"]), "count": 0}
+			prefix := prefixes[row["project"].(string)]
+			if prefix == "" {
+				prefix = "G"
+			}
+			option = consoleRow{"value": key, "label": fmt.Sprintf("%s-%v | %s", prefix, row["goal_seq"], row["goal_title"]), "count": 0}
 			byGoal[key] = option
 			options = append(options, option)
 		}
