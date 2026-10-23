@@ -17,6 +17,15 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-group-head .icon-btn.icon-btn{width:24px;min-width:24px;min-height:24px}
 .design-group>[data-chat-more]{margin:4px 12px}
 @media (hover:none),(pointer:coarse){.design-group-head{min-height:44px;gap:0}.design-group-head [data-chat-group],.design-group>[data-chat-more]{min-width:44px;min-height:44px}.design-group-head .icon-btn.icon-btn{width:44px;min-width:44px;min-height:44px}}
+.design-chat-row{display:flex;align-items:center;min-width:0;padding-right:var(--sp-2)}
+.design-chat-row>.design-chat{flex:1;min-width:0}
+.design-chat-row>.row-actions.icon-btn{flex:none;width:24px;min-width:24px;min-height:24px;justify-content:center}
+.design-chat-row:is(:hover,:focus-within,.active)>.row-actions{opacity:1}
+.design-chat-row:hover{background:var(--bg-hover)}
+.design-chat-row.active{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-ring)}
+.design-chat-row>.design-chat:is(:hover,.active){background:transparent;box-shadow:none}
+:is(#design-row-menu,#design-chat-menu) [aria-disabled=true]{opacity:.4;cursor:not-allowed}
+@media (hover:none),(pointer:coarse){.design-chat-row>.row-actions.icon-btn{width:44px;min-width:44px;min-height:44px;opacity:1}.design-chat-row>.design-chat{min-height:44px}}
 .design-chat{display:flex;flex-wrap:wrap;align-items:center;align-content:center;gap:0 8px;min-height:36px;padding:0 12px;white-space:nowrap}
 .design-chat strong{min-width:0;flex:1 1 40%;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:500}
 .design-chat .badge{flex:none}
@@ -133,9 +142,14 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 [data-fold-content]{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .design-model-tools{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:var(--sp-1);min-width:0;max-width:100%;margin-left:auto}
 .design-model-tools>*{flex:none;max-width:100%;scroll-margin:4px}
-#design-model{display:inline-flex;min-width:80px;max-width:180px;padding:0 4px;font-size:12px;text-align:left;gap:4px}
-#design-model span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#design-model svg{flex:none}
+#design-model,#design-project{display:inline-flex;min-width:80px;max-width:180px;padding:0 4px;font-size:12px;text-align:left;gap:4px}
+#design-model span,#design-project span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#design-model svg,#design-project svg{flex:none}
+#design-project-pick{flex:0 1 auto;min-width:80px;max-width:min(180px,100%)}
+#design-project{max-width:100%}
+#design-project-menu{color:var(--text)}
+#design-project-menu .menu-label{white-space:normal;overflow-wrap:anywhere;overflow:visible}
+#design-project-menu .menu-item[aria-selected=true]{color:var(--accent-text)}
 #design-model-menu{position:fixed;inset:auto;margin:0;width:300px;max-width:var(--surface-width);color:var(--text)}
 #design-model-menu:popover-open{display:flex;flex-direction:column}
 #design-model-list{flex:none}

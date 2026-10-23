@@ -41,7 +41,7 @@ test('unified chat list, profile, draft selection and four menu actions',async()
  for(const [k,index] of [['ArrowDown',1],['End',3],['ArrowDown',0],['ArrowUp',3],['Home',0]]){key(menu,k);assert.equal(document.activeElement,items[index]);}
  key(menu,'Escape');assert.equal(menu.open,false);assert.equal(document.activeElement,opener);assert.equal(opener.getAttribute('aria-expanded'),'false');
  key(opener,'ArrowUp');assert.equal(document.activeElement,items[3]);menu.hidePopover();assert.equal(document.activeElement,opener);
- assert.deepEqual(root.querySelectorAll('[data-chat-action]').map(n=>n.textContent),['설정','압축','초기화','삭제']);
+ assert.deepEqual(document.getElementById('design-chat-menu').querySelectorAll('[data-chat-action]').map(n=>n.textContent),['설정','압축','초기화','삭제']);
  assert.match(root.querySelector('.design-draft-body').textContent,/첫 본문/);
  root.querySelector('[data-draft-id="two"]').onclick();await flush();
  assert.match(root.querySelector('.design-draft-body').textContent,/둘째 본문/);
@@ -73,7 +73,7 @@ test('unified chat list, profile, draft selection and four menu actions',async()
  assert.equal(document.getElementById('design-register'),null);
  assert.deepEqual(notices,[{text:'Goal two를 등록했습니다. issue 동기화 실패',kind:'info'}]);
  reply={status:200};
- const action=name=>{document.getElementById('design-chat-menu').showPopover();root.querySelector(`[data-chat-action="${name}"]`).onclick();};
+ const action=name=>{const menu=document.getElementById('design-chat-menu');menu.showPopover();menu.querySelector(`[data-chat-action="${name}"]`).onclick();};
  const confirm=()=>root.querySelector('[data-chat-dialog="dialog-confirm"]');
  const cancel=()=>root.querySelector('[data-chat-dialog="dialog-cancel"]');
  action('scope');document.getElementById('chat-mode').value='unrestricted';document.getElementById('chat-folders').value='/first\n/second';
@@ -94,7 +94,7 @@ test('unified chat list, profile, draft selection and four menu actions',async()
  action('reset');await confirm().onclick();assert.equal(calls.at(-1).path,'/design/reset');
  const before=calls.length;action('delete');cancel().onclick();assert.equal(calls.length,before);
  assert.equal(document.activeElement,document.getElementById('design-menu-button'));
- root.querySelector('[data-chat-action="compact"]').onclick();await flush();assert.equal(calls.length,before,'a closed chat menu accepted an action');
+ document.getElementById('design-chat-menu').querySelector('[data-chat-action="compact"]').onclick();await flush();assert.equal(calls.length,before,'a closed chat menu accepted an action');
  action('delete');await confirm().onclick();assert.equal(calls.at(-1).path,'/design/delete');assert.deepEqual(navigation,['/design']);
 });
 
@@ -402,7 +402,7 @@ test('shell viewport listeners keep an open chat model search and failed scope f
  F.run(`Object.assign(design,(()=>{${designCode}\nreturn create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun,toast);})());`);
  try {
   await F.move('/design/7');
-  const $=F.$,formRoot=$('content');
+  const $=F.$;
   $('design-model-tools').designFold.onclick();
   const button=$('design-model'),menu=$('design-model-menu'),search=$('design-model-search'),input=$('design-text');
   const key=value=>search.onkeydown({key:value,isComposing:false,preventDefault(){},stopPropagation(){}});
@@ -424,7 +424,7 @@ test('shell viewport listeners keep an open chat model search and failed scope f
   assert.deepEqual(JSON.parse(F.writes.at(-1).options.body),{chat:7,model:{provider:'codex',model:'sol-mini',effort:'high',service_tier:'',context_tokens:0}});
   assert.equal(F.writes.at(-1).url.pathname,'/design/model');assert.equal(menu.matches(':popover-open'),false);assert.equal(F.document.activeElement,button);
   $('design-menu-button').onkeydown({key:'ArrowDown',preventDefault(){}});
-  formRoot.querySelector('[data-chat-action="scope"]').click();
+  $('design-chat-menu').querySelector('[data-chat-action="scope"]').click();
   const dialog=F.document.querySelector('dialog'),mode=$('chat-mode'),folders=$('chat-folders'),confirm=dialog.querySelector('[data-chat-dialog="dialog-confirm"]');
   mode.value='unrestricted';folders.value='/first\n/second';await confirm.onclick();
   assert.match(dialog.querySelector('.error-text').textContent,/invalid folder/);
@@ -451,4 +451,102 @@ test('settings tab exposes shared conversation profile and new-chat scope',()=>{
  assert.match(section.textContent,/프로필.*새 대화 기본 범위.*외부 글 경계.*허락 규칙/s);
  assert.ok(section.querySelector('#assistant-name'));assert.ok(section.querySelector('#assistant-mode'));
  assert.equal(section.querySelector('[data-action="assistant-toggle"]'),null);
+});
+
+
+test('row menus keep their source and focus across refreshes and guard running deletion',async()=>{
+ root.replaceChildren();globalThis.window.innerWidth=1024;
+ const priorMedia=window.matchMedia,widthQuery={matches:false,addEventListener(type,fn){this.change=fn;}};
+ window.matchMedia=pattern=>pattern==='(width < 1000px)'?widthQuery:undefined;
+ const narrow=async on=>{window.innerWidth=on?390:1024;widthQuery.matches=on;widthQuery.change();await flush();};
+ location.pathname='/design/7';location.search='?source=alpha';
+ const room={chat:{id:7,project:'alpha',title:'열린 대화',mode:'sandbox',folders:[],running:false},turns:[],drafts:[]};
+ let chats=[room.chat,{id:7,project:'beta',title:'다른 출처',mode:'unrestricted',folders:['/beta'],running:false},{id:9,project:'beta',title:'작업 대화',running:true}];
+ const sent=[],moves=[],reads=[],toasts=[];let response={status:200},controller;
+ const refresh=()=>controller.draw(root,7,'stopped',()=>true,{source:'alpha'});
+ controller=D.create(async path=>{reads.push(path);return path==='/api/design'?{chats:structuredClone(chats)}:path==='/api/settings'?config:structuredClone(room);},async(path,body,source)=>{
+  sent.push({path,body,source});
+  if(response.status===200&&path==='/design/delete')chats=chats.filter(c=>c.id!==body.chat||c.project!==source);
+  return response;
+ },async path=>moves.push(path),error=>assert.fail(error.message),refresh,()=>{},(text,kind)=>toasts.push({text,kind}));
+ await refresh();await flush();
+ const input=document.getElementById('design-text');input.value='작성 중인 글';input.selectionStart=1;input.selectionEnd=4;input.fire('input');
+ const row=(project,id=7)=>root.querySelectorAll('[data-chat-menu]').find(b=>b.dataset.project===project&&Number(b.dataset.chatMenu)===id);
+ const menu=()=>document.getElementById('design-row-menu');
+ const item=action=>menu().querySelector(`[data-chat-action="${action}"]`);
+ const confirm=()=>root.querySelector('[data-chat-dialog="dialog-confirm"]');
+ const cancel=()=>root.querySelector('[data-chat-dialog="dialog-cancel"]');
+ const key=(node,value)=>{let prevented=false;node.onkeydown({key:value,target:document.activeElement||node,preventDefault(){prevented=true;},stopPropagation(){}});assert.equal(prevented,true);};
+ const action=name=>{row('beta').click();item(name).click();};
+ for(const button of root.querySelectorAll('[data-chat-menu]')){
+  const link=button.parentElement.querySelector('a.design-chat');
+  assert.ok(link);assert.equal(link.parentElement,button.parentElement);assert.equal(link.querySelector('button'),null);
+  assert.equal(button.getAttribute('aria-haspopup'),'menu');assert.equal(button.getAttribute('aria-expanded'),'false');
+  assert.equal(button.getAttribute('aria-label'),link.querySelector('strong').textContent+' 대화 메뉴');
+  assert.equal(button.dataset.tip,button.getAttribute('aria-label'));
+ }
+ row('beta').focus();key(row('beta'),'ArrowDown');
+ assert.equal(menu().getAttribute('role'),'menu');assert.equal(menu().open,true);
+ assert.deepEqual(menu().querySelectorAll('[role=menuitem]').map(n=>n.textContent),['설정','압축','초기화','삭제']);
+ assert.equal(document.activeElement,item('scope'));assert.equal(row('beta').getAttribute('aria-expanded'),'true');
+ key(menu(),'Escape');assert.equal(menu().open,false);assert.equal(document.activeElement,row('beta'));
+ key(row('beta'),'ArrowUp');assert.equal(document.activeElement,item('delete'));
+ menu().hidePopover();assert.equal(document.activeElement,row('beta'));
+ // Panel ownership applies to top-layer menus on width changes and explicit panel switches alike.
+ row('beta').click();assert.equal(menu().open,true);
+ await narrow(true);
+ const list=root.querySelector('.design-list');
+ assert.equal(list.hidden,true);assert.equal(list.inert,true);assert.equal(menu().open,false,'a hidden list kept its top-layer menu open');
+ assert.ok(document.activeElement?.checkVisibility());assert.equal(list.contains(document.activeElement),false);
+ const beforeHidden=sent.length;
+ item('scope').click();item('delete').click();assert.equal(root.querySelector('dialog'),null);assert.equal(sent.length,beforeHidden);
+ document.getElementById('design-list-toggle').click();row('beta').click();assert.equal(menu().open,true);
+ document.getElementById('design-list-back').click();await flush();
+ assert.equal(list.hidden,true);assert.equal(menu().open,false);assert.ok(document.activeElement?.checkVisibility());
+ await narrow(false);assert.equal(menu().open,false);assert.equal(input.value,'작성 중인 글');
+ action('delete');cancel().click();assert.equal(sent.length,0);assert.equal(document.activeElement,row('beta'));
+ action('scope');assert.match(document.getElementById('chat-folders').textContent,/\/beta/);
+ assert.equal(document.getElementById('chat-mode').querySelector('[value="unrestricted"]').getAttribute('selected'),'');
+ document.getElementById('chat-mode').value='sandbox';document.getElementById('chat-folders').value='/beta-new';
+ await confirm().onclick();
+ assert.deepEqual(sent.at(-1),{path:'/design/scope',body:{chat:7,mode:'sandbox',folders:['/beta-new']},source:'beta'});
+ action('compact');await flush();assert.deepEqual(sent.at(-1),{path:'/design/compact',body:{chat:7},source:'beta'});
+ action('reset');await confirm().onclick();assert.deepEqual(sent.at(-1),{path:'/design/reset',body:{chat:7},source:'beta'});
+ assert.deepEqual(moves,[]);
+ // The opened menu survives a changed list, but its owner and keyboard focus do not move to the new first row.
+ row('beta').click();const original=row('beta'),surface=menu(),focused=document.activeElement;
+ chats=[chats[2],{...chats[1],title:'갱신된 외부 대화'},chats[0]];
+ await refresh();await flush();
+ assert.equal(menu(),surface);assert.equal(menu().open,true);assert.equal(document.activeElement,focused);
+ assert.equal(original.isConnected,false);assert.equal(row('beta').getAttribute('aria-expanded'),'true');
+ key(menu(),'Escape');assert.equal(document.activeElement,row('beta'));
+ row('beta').click();
+ const beforeDelete=sent.length,listReads=reads.filter(p=>p==='/api/design').length;
+ item('delete').click();assert.equal(root.querySelector('dialog').open,true);
+ response={status:409,error:'작업 중에는 삭제할 수 없습니다. 먼저 중지하세요.'};
+ await confirm().onclick();
+ assert.equal(root.querySelector('dialog').open,true);assert.equal(root.querySelector('dialog').querySelector('.error-text').textContent,response.error);
+ assert.deepEqual(sent.at(-1),{path:'/design/delete',body:{chat:7},source:'beta'});assert.equal(confirm().disabled,false);
+ const failedDialog=root.querySelector('dialog');
+ chats=chats.map(c=>c.project==='beta'&&c.id===7?{...c,title:'확인 중 갱신'}:c);await refresh();await flush();
+ assert.equal(root.querySelector('dialog'),failedDialog);assert.equal(failedDialog.open,true);
+ response={status:200};await confirm().onclick();await flush();
+ assert.equal(sent.length,beforeDelete+2);assert.deepEqual(sent.at(-1),{path:'/design/delete',body:{chat:7},source:'beta'});
+ assert.deepEqual(moves,[]);assert.equal(row('beta'),undefined);assert.ok(reads.filter(p=>p==='/api/design').length>listReads);
+ assert.equal(document.activeElement,root.querySelector('.design-list').querySelector('a.active'),'a deleted row returns focus to the list target');
+ assert.equal(document.getElementById('design-text'),input);assert.equal(input.value,'작성 중인 글');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,4);
+ // A running row remains clickable only to explain why deletion is unavailable.
+ const note='작업 중에는 삭제할 수 없습니다. 먼저 중지하세요.',beforeGuard=sent.length;
+ row('beta',9).click();
+ assert.equal(item('delete').getAttribute('aria-disabled'),'true');assert.equal(item('delete').getAttribute('title'),note);assert.equal(item('delete').getAttribute('aria-description'),note);assert.equal(item('delete').dataset.tip,note);
+ item('delete').click();assert.equal(root.querySelector('dialog'),null);assert.equal(sent.length,beforeGuard);assert.deepEqual(toasts.at(-1),{text:note,kind:'info'});
+ // Even a menu opened while idle uses the latest list row when the action is invoked.
+ room.chat.running=false;await refresh();row('alpha').click();room.chat.running=true;await refresh();
+ assert.equal(item('delete').getAttribute('aria-disabled'),'true');item('delete').click();assert.equal(sent.length,beforeGuard);assert.equal(root.querySelector('dialog'),null);
+ const head=document.getElementById('design-chat-menu');head.showPopover();const headDelete=head.querySelector('[data-chat-action="delete"]');
+ assert.equal(headDelete.getAttribute('aria-disabled'),'true');assert.equal(headDelete.getAttribute('title'),note);assert.equal(headDelete.getAttribute('aria-description'),note);assert.equal(headDelete.dataset.tip,note);
+ headDelete.click();assert.equal(sent.length,beforeGuard);assert.equal(root.querySelector('dialog'),null);assert.deepEqual(toasts.at(-1),{text:note,kind:'info'});
+ room.chat.running=false;await refresh();row('alpha').click();assert.notEqual(item('delete').getAttribute('aria-disabled'),'true');item('delete').click();await confirm().onclick();
+ assert.deepEqual(sent.at(-1),{path:'/design/delete',body:{chat:7},source:'alpha'});assert.deepEqual(moves,['/design']);
+ location.search='';window.matchMedia=priorMedia;
 });

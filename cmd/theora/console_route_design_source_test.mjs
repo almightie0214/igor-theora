@@ -3,6 +3,29 @@ import {readFile} from 'node:fs/promises';
 import * as F from './console_dom_fixture.mjs';
 import {composeRecords} from './rows_dom.mjs';
 const {boot,run,flush,move,$,document,apiOverrides,writes,requests}=F;
+Object.defineProperty(F.Element.prototype,'previousElementSibling',{configurable:true,get(){
+ const siblings=this.parentElement?.children||[];return siblings[siblings.indexOf(this)-1];
+}});
+// This scenario models native invokers independently of the fixture's surfaceAnchor dismissal shortcut.
+const invokers=new WeakMap(),baseShow=F.Element.prototype.showPopover,baseClick=F.Element.prototype.click;
+F.Element.prototype.showPopover=function(options){invokers.set(this,options?.source);baseShow.call(this);};
+F.Element.prototype.click=function(){
+ if(this.id!=='design-project')return baseClick.call(this);
+ const handler=this.onclick;let prevented=false;
+ this.onclick=event=>{handler?.call(this,event);prevented=!!event.defaultPrevented;};
+ try {baseClick.call(this);}finally{this.onclick=handler;}
+ const menu=$(this.getAttribute('popovertarget'));
+ if(menu&&!prevented){if(menu.matches(':popover-open'))menu.hidePopover();else menu.showPopover({source:this});}
+};
+function projectPointer(button,pointerType) {
+ for(const type of ['pointerdown','pointerup'])F.dispatch(type,{target:button,pointerType});
+ for(const menu of document.querySelectorAll('[popover]')) {
+  if(menu.getAttribute('popover')!=='auto'||!menu.matches(':popover-open'))continue;
+  const target=$(button.getAttribute('popovertarget'));
+  if(!menu.contains(button)&&!invokers.get(menu)?.contains(button)&&target!==menu)menu.hidePopover();
+ }
+ button.click();
+}
 globalThis.document=document;
 globalThis.designViews=F.V;
 Object.defineProperty(globalThis,'location',{configurable:true,get:()=>F.location});
@@ -21,6 +44,18 @@ async function choose(m) {
  $('design-model').click();
  const option=document.querySelector(`[data-value="codex:${m.model}"]`);assert.ok(option);option.click();await flush();
 }
+async function projectPick(value) {
+ const button=$('design-project');button.focus();projectPointer(button,'mouse');
+ const menu=$('design-project-menu');assert.equal(menu.matches(':popover-open'),true);
+ const option=menu.querySelectorAll('[role=option]').find(row=>row.dataset.value===value);assert.ok(option);
+ option.querySelector('.menu-label').click();await flush();
+}
+function projectKey(node,key,extra={}) {
+ const event={type:'keydown',target:node,key,...extra,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};
+ for(let n=node;n;n=n.parentElement){n.dispatchEvent(event);if(event.stopped)break;}
+ if(!event.stopped)F.dispatch('keydown',event);
+ return event;
+}
 const chip=m=>{assert.equal($('design-model').textContent,m.model);assert.equal($('design-effort').value,m.effort);assert.equal($('design-fast').getAttribute('aria-pressed'),String(m.service_tier==='priority'));};
 F.snapshot.providers=[{id:'codex',name:'Codex',connected:true}];
 apiOverrides.set('/api/settings',config(picks.S));
@@ -30,6 +65,9 @@ boot('http://fixture.invalid/tasks?project=B',undefined,false,D);
 await flush();
 await move('/design');
 assert.equal($('design-project').value,'B','new conversation must default to the board filter');
+assert.equal($('design-project').getAttribute('aria-label'),'프로젝트 선택 · Beta');
+assert.equal($('design-project').getAttribute('aria-haspopup'),'listbox');
+assert.equal($('design-project').getAttribute('aria-controls'),'design-project-menu');
 assert.match(document.querySelector('.design-list').textContent,/Alpha.*Beta/s);
 chip(picks.S);
 const input=$('design-text');input.value='Beta draft';input.dispatchEvent({type:'input'});
@@ -41,19 +79,88 @@ await choose(picks.T);assert.equal(modelSaves().length,saves+1);
 assert.deepEqual(JSON.parse(modelSaves().at(-1).options.body),{chat:0,model:{...picks.T,context_tokens:0}});
 const settingsReads=settingsCount();
 for(const project of ['A','B']) {
- $('design-project').value=project;$('design-project').onchange();await flush();
+ await projectPick(project);
+ assert.equal(F.location.searchParams.get('source'),project);assert.equal($('design-project').textContent,project==='A'?'Alpha':'Beta');
+ assert.equal(document.activeElement,$('design-project'));
  assert.equal($('design-project').value,project);assert.equal($('design-text').value,'Beta draft');
  assert.match($('design-files').textContent,/beta.txt/);chip(picks.T);
 }
 assert.equal(settingsCount(),settingsReads);assert.equal(modelSaves().length,saves+1);
+const projectMenu=()=>$('design-project-menu'),projectOptions=()=>projectMenu().querySelectorAll('[role=option]');
+$('design-project').click();
+assert.deepEqual(projectOptions().map(row=>[row.dataset.value,row.textContent]),[['','프로젝트 선택'],['A','Alpha'],['B','Beta']]);
+assert.equal(document.activeElement,projectOptions()[2]);
+assert.equal(projectMenu().getAttribute('role'),'listbox');
+assert.deepEqual(projectOptions().map(row=>row.getAttribute('aria-selected')),['false','false','true']);
+projectKey(document.activeElement,'Home');assert.equal(document.activeElement,projectOptions()[0]);
+projectKey(document.activeElement,'ArrowDown');assert.equal(document.activeElement,projectOptions()[1]);
+projectKey(document.activeElement,'Enter');await flush();assert.equal($('design-project').textContent,'Alpha');assert.equal(F.location.searchParams.get('source'),'A');
+assert.equal(document.activeElement,$('design-project'));
+projectKey($('design-project'),' ');projectKey(document.activeElement,'End');assert.equal(document.activeElement,projectOptions()[2]);
+projectKey(document.activeElement,'ArrowUp');assert.equal(document.activeElement,projectOptions()[1]);
+projectKey(document.activeElement,'ArrowDown');projectKey(document.activeElement,' ');await flush();
+assert.equal($('design-project').textContent,'Beta');assert.equal(F.location.searchParams.get('source'),'B');
+assert.equal(document.activeElement,$('design-project'));
+const cancelURL=F.location.href,cancelReads=requests.length,cancelWrites=writes.length,composeInput=$('design-text'),viewBefore={...F.viewport};
+F.mediaChange('(hover: none), (pointer: coarse)',true);
+composeInput.selectionStart=2;composeInput.selectionEnd=6;
+for(const [opening,closing] of [['Enter','Escape'],['ArrowDown','outside'],['ArrowUp','Tab'],[' ','trigger']]) {
+ projectKey($('design-project'),opening);assert.equal(projectMenu().matches(':popover-open'),true);
+ projectKey(document.activeElement,'Home');
+ const composing=projectKey(document.activeElement,'Enter',{isComposing:true});assert.equal(composing.defaultPrevented,undefined);
+ assert.equal(projectMenu().matches(':popover-open'),true);
+ const active=document.activeElement;
+ F.viewport.height-=24;F.viewport.width-=16;F.viewport.offsetTop+=4;
+ F.viewportEvent('resize');F.viewportEvent('scroll');F.windowHandlers.resize();
+ assert.equal(document.activeElement,active);assert.equal(projectMenu().matches(':popover-open'),true);
+ if(closing==='outside')composeInput.click();
+ else if(closing==='trigger')projectPointer($('design-project'),'mouse');
+ else {
+  const event=projectKey(document.activeElement,closing);
+  if(closing==='Tab'){
+   assert.equal(event.defaultPrevented,undefined);$('design-model').focus();
+   projectMenu().dispatchEvent({type:'toggle',newState:'closed'});
+  }else assert.equal(event.stopped,true);
+ }
+ await flush();assert.equal(projectMenu().matches(':popover-open'),false);
+ assert.equal(document.activeElement,closing==='Tab'?$('design-model'):$('design-project'));
+ projectOptions()[1].click();projectKey(projectOptions()[1],' ');await flush();
+ assert.equal(F.location.href,cancelURL);assert.equal(requests.length,cancelReads);assert.equal(writes.length,cancelWrites);
+ assert.equal($('design-text'),composeInput);assert.equal(composeInput.value,'Beta draft');
+ assert.deepEqual([composeInput.selectionStart,composeInput.selectionEnd],[2,6]);
+ assert.match($('design-files').textContent,/beta.txt/);chip(picks.T);
+ assert.equal(composeRecords.get(0).text,'Beta draft');assert.equal(await composeRecords.get(0).files[0].blob.text(),'Beta bytes');
+}
+const pointerButton=$('design-project');
+projectPointer(pointerButton,'mouse');assert.equal(projectMenu().matches(':popover-open'),true);
+projectPointer(pointerButton,'touch');assert.equal(projectMenu().matches(':popover-open'),false);
+assert.equal(document.activeElement,pointerButton);assert.equal(F.location.href,cancelURL);
+assert.equal(requests.length,cancelReads);assert.equal(writes.length,cancelWrites);
+assert.equal(composeInput.value,'Beta draft');chip(picks.T);
+Object.assign(F.viewport,viewBefore);F.mediaChange('(hover: none), (pointer: coarse)',false);
+// Native toggle is queued and coalesced; its newState can lag the current state.
+const rapid=projectMenu(),show=rapid.showPopover,hide=rapid.hidePopover,notices=[];
+rapid.showPopover=function(){this.popoverOpen=true;notices.push(()=>this.dispatchEvent({type:'toggle',newState:'open'}));};
+rapid.hidePopover=function(){this.popoverOpen=false;notices.push(()=>this.dispatchEvent({type:'toggle',newState:'closed'}));};
+$('design-project').click();$('design-project').click();$('design-project').click();
+for(const notice of notices)notice();
+assert.equal(rapid.hidden,false);assert.equal($('design-project').getAttribute('aria-expanded'),'true');
+assert.equal(document.activeElement,projectOptions()[2]);
+rapid.showPopover=show;rapid.hidePopover=hide;projectKey(document.activeElement,'Escape');
+const sameReads=requests.length;await projectPick('B');assert.equal(requests.length,sameReads,'reselecting only closes');
+console.log('PASS project button list: ordered values, arrow/Home/End and Enter/Space selection, IME guard, Escape/outside/Tab/trigger cancellation, closed guard, queued toggle and viewport keep draft/model/source without requests');
 finishNewPick({model:picks.T});await flush();chip(picks.T);
+await projectPick('A');await projectPick('');
+assert.equal(F.location.searchParams.get('project'),'B');assert.equal(F.location.searchParams.get('source'),null);
+assert.equal($('design-project').value,'B');assert.equal($('design-project').textContent,'Beta');
+assert.equal($('design-text').value,'Beta draft');chip(picks.T);
 let finishFirstSend;apiOverrides.set('/design/send',new Promise(resolve=>finishFirstSend=resolve));
 $('design-send').click();await flush();
 assert.equal(writes.at(-1).url.searchParams.get('project'),'B');
 const sent=JSON.parse(writes.at(-1).options.body);
 assert.equal(sent.text,'Beta draft');assert.deepEqual(sent.attachments,[{name:'beta.txt',mime:'text/plain',data:btoa('Beta bytes')}]);
 assert.deepEqual(sent.model,picks.T);
-$('design-project').value='A';$('design-project').onchange();await flush();
+await projectPick('A');
 assert.equal($('design-project').value,'A');assert.equal($('design-text').value,'Beta draft');
 finishFirstSend({chat:1,turn:1});await flush();apiOverrides.set('/design/send',{chat:1,turn:1});
 assert.equal(F.location.pathname,'/design/1');assert.equal(F.location.searchParams.get('source'),'B');
@@ -84,10 +191,38 @@ assert.equal(writes.at(-1).url.pathname,'/design/send');assert.equal(writes.at(-
 finishStop({});await flush();apiOverrides.delete('/design/stop');
 await move('/tasks?project=');await move('/design');
 assert.equal($('design-project').value,'','all-project board must require an explicit project');
-$('design-text').value='choose first';const before=writes.length;
+$('design-text').value='choose first';$('design-text').dispatchEvent({type:'input'});const before=writes.length;
 $('design-send').click();await flush();assert.equal(writes.length,before);
 assert.match($('design-error').textContent,/프로젝트/);
+await projectPick('B');assert.equal($('design-project').textContent,'Beta');
+await projectPick('');assert.equal($('design-project').value,'');assert.equal($('design-project').textContent,'프로젝트 선택');
+assert.equal(F.location.searchParams.get('source'),null);
+const noProject=writes.length;$('design-send').click();await flush();assert.equal(writes.length,noProject);assert.match($('design-error').textContent,/프로젝트/);
 console.log('PASS design project routing: shared new-chat text/Blob and selected model/effort/Fast across projects, exact send and key 0 cleanup, isolated same-id existing drafts');
+
+await modelScreen(false);
+$('design-text').value='failed switch draft';$('design-text').dispatchEvent({type:'input'});await flush();
+const oldSend=$('design-send'),oldProject=$('design-project'),failedWrites=writes.length;
+let denySwitch;const normalList=apiOverrides.get('/api/design');
+apiOverrides.set('/api/design',new Promise((resolve,reject)=>denySwitch=reject));
+oldProject.click();projectOptions()[1].click();await flush();
+assert.equal(oldProject.textContent,'Beta','do not advertise an unconfirmed destination');
+denySwitch(new Error('project switch unavailable'));await flush();apiOverrides.set('/api/design',normalList);
+assert.match($('toasts').textContent,/project switch unavailable/);assert.equal($('design-text'),null);
+oldSend.click();await flush();assert.equal(writes.length,failedWrites,'a failed switch must not send to the previous source');
+assert.equal(composeRecords.get(0).text,'failed switch draft');
+await move('/design?source=A');assert.equal($('design-text').value,'failed switch draft');
+for(const destination of ['/design/1?source=B','/tasks']) {
+ const trigger=$('design-project'),menu=projectMenu(),delayed=[];
+ trigger.click();
+ menu.hidePopover=function(){this.popoverOpen=false;delayed.push(()=>this.dispatchEvent({type:'toggle',newState:'closed'}));};
+ $('design-text').click();assert.equal(delayed.length,1);
+ await move(destination);
+ const next=destination==='/tasks'?$('page-create').querySelector('button'):$('design-text');next.focus();
+ for(const notice of delayed)notice();assert.equal(document.activeElement,next,'late close stole another screen focus');
+ await move('/design?source=A');
+}
+console.log('PASS project switch failure: existing error and draft retained, stale send refused, delayed dismissal never steals destination focus');
 
 const designTables=(project,tables)=>run((project==='A'?'events':'projectStreams.get("B")')+'.handlers.tables({data:'+JSON.stringify(JSON.stringify({project,tables}))+'})');
 const detailPath='/api/design/1?project=B';
@@ -224,7 +359,7 @@ await modelScreen(false);const initialReads=settingsCount();
 apiOverrides.set('/api/settings',config(picks.W));await move('/design/1?source=B');chip(model);
 assert.equal(settingsCount(),initialReads,'opening an existing room must not refresh the start model');
 await move('/design?source=B');chip(picks.W);assert.equal(settingsCount(),initialReads+1);
-apiOverrides.set('/api/settings',config(picks.S));$('design-project').value='A';$('design-project').onchange();await flush();
+apiOverrides.set('/api/settings',config(picks.S));await projectPick('A');
 chip(picks.W);assert.equal(settingsCount(),initialReads+1);
 $('design-text').value='remote start retained';$('design-text').dispatchEvent({type:'input'});
 apiOverrides.set('/design/send',{chat:1,turn:1});$('design-send').click();await flush();
@@ -263,14 +398,14 @@ let finishFile;const slowFile=new File(['pending bytes'],'pending.txt',{type:'te
 slowFile.arrayBuffer=()=>new Promise(resolve=>finishFile=()=>resolve(new TextEncoder().encode('pending bytes').buffer));
 $('design-text').value='pending draft';$('design-text').dispatchEvent({type:'input'});
 $('design-file-input').dispatchEvent({type:'change',target:{files:[slowFile],value:''}});await flush();
-$('design-project').value='A';$('design-project').onchange();await flush();
+await projectPick('A');
 assert.equal($('design-text').value,'pending draft');finishFile();await flush();
 assert.match($('design-files').textContent,/pending.txt/);assert.equal(await composeRecords.get(0).files[0].blob.text(),'pending bytes');
 assert.deepEqual(composeRecords.get('B:0'),oldDraft);assert.deepEqual(composeRecords.get(':0'),oldDraft);
 console.log('PASS pending attachment follows the shared draft across project changes without migrating or clearing old project-zero keys');
 for(const outcome of [400,503,'transport']) {
  await modelScreen(false);
- $('design-project').value='A';$('design-project').onchange();await flush();
+ await projectPick('A');
  const text='same draft after '+outcome,bytes='retry bytes';
  $('design-text').value=text;$('design-text').dispatchEvent({type:'input'});
  $('design-file-input').dispatchEvent({type:'change',target:{files:[new File([bytes],'retry.txt',{type:'text/plain'})],value:''}});await flush();
@@ -289,7 +424,7 @@ for(const outcome of [400,503,'transport']) {
  assert.equal(writes.length,before+1);const original=writes.at(-1),body=JSON.parse(original.options.body);
  assert.equal(original.url.searchParams.get('project'),'A');
  assert.match($('design-error').textContent,outcome==='transport'?/전송 결과 미확인/:/first send not accepted/);
- $('design-project').value='B';$('design-project').onchange();await flush();
+ await projectPick('B');
  assert.equal($('design-project').value,'B');assert.equal($('design-text').value,text);
  assert.match($('design-files').textContent,/retry.txt/);chip(picks.S);
  apiOverrides.set('/design/send',{chat:1,turn:1});$('design-send').click();await flush();

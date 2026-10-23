@@ -14,6 +14,20 @@ dialog h2{margin:0;font-size:15px;font-weight:600}
 .project-table .detail-actions{display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;max-width:100%}
 .project-row-menu{display:inline-flex;flex:none}
 #project-error{white-space:pre-wrap;overflow-wrap:anywhere}
+#project-dialog[open],#folder-dialog[open]{width:min(440px,calc(var(--surface-width) - 32px));max-height:calc(var(--surface-height) - 32px)}
+#project-dialog label[for="project-path"]{margin-bottom:4px}
+.project-path-row{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.project-path-row input,#folder-name{min-width:0;flex:1}
+.project-path-row button,.folder-tools button,#folder-new-row button{flex:none}
+#folder-path{margin:0 0 8px;overflow-wrap:anywhere}
+.folder-tools,#folder-new-row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+#folder-new-row[hidden]{display:none}
+#folder-list{padding:4px}
+.folder-row{display:flex;align-items:center;gap:8px;width:100%;min-height:28px;height:auto;padding:4px 8px;border:0;border-radius:var(--r-md);font-size:13px;text-align:left}
+.folder-row>span:first-child{display:flex;width:16px;flex:none}
+.folder-row>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#folder-error{white-space:pre-wrap;overflow-wrap:anywhere}
+@media (hover: none),(pointer: coarse){.folder-row{min-height:44px}}
 .menu-sep{height:1px;margin:4px;background:var(--line)}
 .menu-danger{color:var(--danger-text)}
 .source-box{position:relative;max-height:240px;overflow:auto;margin:8px 0;padding:8px 32px 8px 8px;background:var(--bg-sub);border-radius:var(--r-md)}

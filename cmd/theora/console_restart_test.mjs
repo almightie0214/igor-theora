@@ -54,6 +54,8 @@ console.log('PASS rebuild/error retention, restart status and persistent notices
 
 const {root,document:doc,Element}=await import('./restart_dom.mjs');
 const {create}=await import('./restart_design.mjs');
+const elementMatches=Element.prototype.matches;
+Element.prototype.matches=function(selector){return selector===':popover-open'?!!this.open:elementMatches.call(this,selector);};
 globalThis.File=File;if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
 const createElement=doc.createElement;
 let originalWidth=20,previewFault=false;const decoded=[],closed=[],encoded=[];

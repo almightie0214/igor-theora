@@ -29,7 +29,7 @@
   }
   if(configError)fail(configError);
   const sameChat=chatID===id&&(chatSource===source||!id)&&!entering;
-  if(sameChat&&!id){chatSource=source;if(editor)editor.source=source;if($('design-project'))$('design-project').value=source;}
+  if(sameChat&&!id){chatSource=source;if(editor)editor.source=source;bindProject(root,id,options);}
   data=detail;
   for(const t of data?.turns||[])t.undo_result=undoResults.get(composeKey(t.id,source));
   if(accepted?.chat===id&&detail?.turns.some(t=>t.id===accepted.turn))accepted=null;
@@ -72,11 +72,72 @@
  }
  function bindProject(root,id,options) {
    if(id||!options.projects?.length)return;
-   const input=root.querySelector('.design-input'),label=document.createElement('label');
-   label.innerHTML='프로젝트<select id="design-project" aria-label="프로젝트"><option value="">프로젝트 선택</option>'+options.projects.map(p=>`<option value="${V.esc(p.id)}">${V.esc(p.name)}</option>`).join('')+'</select>';
-   input.prepend(label);
-   const select=$('design-project');select.value=chatSource;
-   select.onchange=()=>navigate(chatPath(0,select.value)).catch(fail);
+   const existing=$('design-project');
+   if(existing){paintProject(existing,options.projects);return;}
+   const button=document.createElement('button'),menu=document.createElement('div');
+   button.id='design-project';button.type='button';
+   button.setAttribute('aria-haspopup','listbox');button.setAttribute('aria-expanded','false');button.setAttribute('aria-controls','design-project-menu');button.setAttribute('popovertarget','design-project-menu');
+   menu.id='design-project-menu';menu.className='model-menu';menu.hidden=true;
+   menu.setAttribute('popover','auto');menu.setAttribute('role','listbox');menu.setAttribute('aria-label','프로젝트 선택');
+   menu.innerHTML=[{id:'',name:'프로젝트 선택'},...options.projects].map(p=>`<button type="button" class="menu-item" role="option" tabindex="-1" data-value="${V.esc(p.id)}" title="${V.esc(p.name)}"><span class="menu-check" aria-hidden="true"></span><span class="menu-label" data-user>${V.esc(p.name)}</span></button>`).join('');
+   const picker=document.createElement('div');picker.id='design-project-pick';picker.className='model-pick';
+   picker.append(button,menu);root.querySelector('#design-tools').prepend(picker);
+   paintProject(button,options.projects);
+   let returnFocus=true;
+   const focus=()=>{if($('design-project')===button&&location.pathname==='/design'&&bodyShown()&&button.checkVisibility())button.focus({preventScroll:true});};
+   const close=(back=true)=>{
+    returnFocus=back;
+    if(menu.matches(':popover-open'))menu.hidePopover();
+    menu.hidden=true;button.setAttribute('aria-expanded','false');
+    if(back)focus();
+   };
+   const open=()=>{
+    if(menu.matches(':popover-open'))return;
+    returnFocus=true;menu.hidden=false;menu.showPopover({source:button});button.setAttribute('aria-expanded','true');
+    V.placeSurface(menu,button);
+    const active=menu.querySelector('[aria-selected="true"]')||menu.querySelector('[role=option]');
+    active?.focus({preventScroll:true});active?.scrollIntoView({block:'nearest'});
+   };
+   menu.ontoggle=()=>{
+    const shown=menu.matches(':popover-open');menu.hidden=!shown;button.setAttribute('aria-expanded',String(shown));
+    if(!shown&&returnFocus)focus();
+   };
+   button.onclick=event=>{event.preventDefault();menu.matches(':popover-open')?close():open();};
+   button.onkeydown=event=>{
+    if(event.isComposing)return;
+    if(['ArrowDown','ArrowUp','Enter',' '].includes(event.key)){event.preventDefault();open();}
+   };
+   menu.onclick=event=>{
+    const option=event.target.closest?.('[role=option]');
+    if(!option||!menu.contains(option)||!menu.matches(':popover-open'))return;
+    const value=option.dataset.value,e=editor;
+    close(value===chatSource);
+    if(value===chatSource)return;
+    navigate(chatPath(0,value)).then(()=>{
+     if(currentEditor(e)&&chatID===0&&location.pathname==='/design'&&(new URLSearchParams(location.search).get('source')||'')===value)focus();
+    }).catch(fail);
+   };
+   menu.onkeydown=event=>{
+    if(!menu.matches(':popover-open'))return;
+    if(event.isComposing){event.stopPropagation();return;}
+    if(event.key==='Tab'){close(false);return;}
+    if(['Enter',' '].includes(event.key)){
+     const option=event.target.closest?.('[role=option]');
+     if(option&&menu.contains(option)){event.preventDefault();option.click();}
+     return;
+    }
+    V.menuKeys(event,menu,button,close);
+    if(menu.contains(document.activeElement))document.activeElement.scrollIntoView({block:'nearest'});
+   };
+  }
+  function paintProject(button,projects) {
+   const name=projects.find(p=>p.id===chatSource)?.name||'프로젝트 선택';
+   button.value=chatSource;button.setAttribute('aria-label','프로젝트 선택 · '+name);button.setAttribute('data-tip','프로젝트 선택 · '+name);
+   button.innerHTML=`<span data-user>${V.esc(name)}</span>${V.chevron(false)}`;
+   for(const option of $('design-project-menu').querySelectorAll('[role=option]')){
+    const picked=option.dataset.value===chatSource;option.setAttribute('aria-selected',String(picked));
+    option.querySelector('.menu-check').innerHTML=picked?V.icons.check:'';
+   }
   }
   function bindEditor() {
   const input=$('design-text');if(!input)return;
