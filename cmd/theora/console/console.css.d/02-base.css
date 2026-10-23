@@ -29,6 +29,7 @@ th{text-align:left;font-weight:500;font-size:12px;color:var(--muted);background:
 th,td{padding:0 12px;border-bottom:1px solid var(--line);vertical-align:middle}
 th{height:32px}
 td{height:36px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+tr[data-task][data-status=running]{background:var(--running-bg)}
 tr[data-task]:hover{background:var(--bg-hover);cursor:pointer}
 tr[data-task].scope-preview{background:var(--bg-hover)}
 tr.selected,tr[data-task].selected{background:var(--accent-soft);outline:1px solid var(--accent-ring);outline-offset:-1px}

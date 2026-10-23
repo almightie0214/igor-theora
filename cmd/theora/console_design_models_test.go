@@ -65,6 +65,7 @@ const designFirstPick = `{"provider":"codex","model":"first","effort":"high"}`
 
 func TestConsoleDesignRoomModels(t *testing.T) {
 	t.Run("last pick", checkDesignLastPick)
+	t.Run("reviewer start", checkDesignReviewerStart)
 	dir, s, c, h := assistantConsole(t)
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	writeTestFile(t, path, designRoomConfig)
@@ -116,6 +117,70 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 			t.Fatal(turns)
 		}
 	})
+}
+
+func checkDesignReviewerStart(t *testing.T) {
+	for _, saved := range []string{"missing", "invalid"} {
+		t.Run(saved, func(t *testing.T) {
+			dir, s, _, h := assistantConsole(t)
+			shown := `[]`
+			if saved == "invalid" {
+				shown = `["codex:second"]`
+				writeTestFile(t, settingsFileIn(dir, "design-model.json"), `{"provider":"codex","model":"outside","effort":"high"}`)
+			}
+			cfg := `{"models":{"shown":` + shown + `,"capabilities":{"codex:second":{"context_tokens":2345,"reasoning_efforts":["low"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`
+			writeTestFile(t, projectConfigPath(dir), cfg)
+			initial := designRead(t, h, "/api/settings")["design_model"].(map[string]any)
+			checkDesignReviewerLimits(t, h, initial)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				r.Host = "localhost:1234"
+				h.ServeHTTP(w, r)
+			}))
+			defer server.Close()
+			browser := consoleModuleDir(t, "console_route_design_source_test.mjs", "console_dom_fixture.mjs", "rows_dom.mjs")
+			runConsoleBrowser(t, browser, "console_route_design_source_test.mjs", server.URL, saved)
+			chats, err := s.DesignChats(contractContext(t))
+			designOK(t, err)
+			if len(chats) != 1 {
+				t.Fatal(chats)
+			}
+			room, turns := designDecisionChat(t, s, chats[0].ID)
+			var model any
+			designOK(t, json.Unmarshal([]byte(room.Model), &model))
+			if len(turns) != 1 || turns[0].Model != room.Model || !reflect.DeepEqual(model, initial) {
+				t.Fatal(room, turns, model, initial)
+			}
+			// Retro's start payload carries the target without a context window.
+			delete(initial, "context_tokens")
+			body, err := json.Marshal(map[string]any{"chat": 0, "text": "retro start", "model": initial})
+			designOK(t, err)
+			designStatus(t, consolePost(h, "/design/send", string(body)), 200, "")
+			if saved == "missing" {
+				if _, err := os.Stat(settingsFileIn(dir, "design-model.json")); !os.IsNotExist(err) {
+					t.Fatal("start or send created a last pick", err)
+				}
+			} else {
+				checkDesignPick(t, designRead(t, h, "/api/settings")["design_model"], "second")
+			}
+		})
+	}
+}
+
+func checkDesignReviewerLimits(t *testing.T, h http.Handler, initial map[string]any) {
+	data, err := json.Marshal(initial)
+	designOK(t, err)
+	designStatus(t, consolePost(h, "/design/model", `{"chat":0,"model":`+string(data)+`}`), 400, "")
+	for _, change := range []struct {
+		key   string
+		value any
+	}{{"model", "grok-4.7"}, {"effort", "low"}, {"service_tier", "priority"}, {"context_tokens", 9999}} {
+		var model map[string]any
+		designOK(t, json.Unmarshal(data, &model))
+		model[change.key] = change.value
+		body, err := json.Marshal(map[string]any{"chat": 0, "text": "invalid snapshot", "model": model})
+		designOK(t, err)
+		designStatus(t, consolePost(h, "/design/send", string(body)), 400, "")
+	}
 }
 
 func checkDesignLastPick(t *testing.T) {
