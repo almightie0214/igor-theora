@@ -79,11 +79,7 @@ type designSourceRow struct {
 }
 
 // The ordinal rule is only for the pre-queue format; once written, a source is never inferred again.
-// The first write also serializes concurrent Open.
 func fillDesignSources(ctx context.Context, tx *sql.Tx) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE design_turns SET id=id WHERE source_turn_id IS NULL AND kind IN ('review','revise')`); err != nil {
-		return err
-	}
 	rows, err := tx.QueryContext(ctx, `SELECT t.id,t.kind,COALESCE(p.id,0),COALESCE(p.kind,''),COALESCE(p.answer,''),COALESCE(p.error,''),COALESCE(r.stage,''),COALESCE(r.result,'') FROM design_turns t LEFT JOIN design_turns p ON p.id=(SELECT MAX(b.id) FROM design_turns b WHERE b.chat_id=t.chat_id AND b.id<t.id) LEFT JOIN runs r ON r.id=p.run_id WHERE t.source_turn_id IS NULL AND t.kind IN ('review','revise') ORDER BY t.id`)
 	if err != nil {
 		return err

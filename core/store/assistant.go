@@ -39,9 +39,6 @@ func (s *Store) TelegramChat(ctx context.Context, mode string, folders []string,
 }
 
 func telegramChat(ctx context.Context, tx *sql.Tx, mode string, folders []string, at time.Time) (id int64, err error) {
-	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE kind='telegram'`); err != nil {
-		return 0, err
-	}
 	err = tx.QueryRowContext(ctx, `SELECT id FROM design_chats WHERE kind='telegram' ORDER BY id LIMIT 1`).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		if err = checkDesignChatScope(mode, folders); err != nil {

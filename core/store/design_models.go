@@ -6,11 +6,7 @@ import (
 	"time"
 )
 
-// The schema change and its one-time backfill share writer authority.
 func addDesignChatModel(ctx context.Context, tx *sql.Tx) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE 0`); err != nil {
-		return err
-	}
 	var found int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('design_chats') WHERE name='model'`).Scan(&found); err != nil {
 		return err

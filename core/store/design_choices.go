@@ -87,9 +87,6 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, answ
 	}
 	defer rollback(tx, &err)
 	// Retries precede lifecycle and question checks, even after completion.
-	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE id=?`, chat); err != nil {
-		return d, err
-	}
 	d, err = designRequestTurn(ctx, tx, input.RequestID, hash)
 	if err == nil {
 		return d, tx.Commit()

@@ -88,10 +88,6 @@ func ensureCacheTrigger(db *sql.DB) (err error) {
 		return fmt.Errorf("begin cache trigger: %w", err)
 	}
 	defer rollback(tx, &err)
-	// Lock before inspection so event writers cannot run between drop and create.
-	if _, err := tx.Exec("UPDATE runs SET id=id WHERE 0"); err != nil {
-		return fmt.Errorf("lock cache trigger: %w", err)
-	}
 	var body string
 	if err := tx.QueryRow("SELECT COALESCE((SELECT sql FROM sqlite_master WHERE type='trigger' AND name='runs_cache_add'),'')").Scan(&body); err != nil {
 		return fmt.Errorf("inspect cache trigger: %w", err)

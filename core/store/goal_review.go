@@ -22,10 +22,6 @@ func (s *Store) StartGoalReviewRun(ctx context.Context, goal, task, designHash s
 		return 0, "", err
 	}
 	defer rollback(tx, &err)
-	// Serialize selection and admission before reading either snapshot.
-	if _, err = tx.ExecContext(ctx, "UPDATE tasks SET updated_at=updated_at WHERE goal_id=? AND id=?", goal, task); err != nil {
-		return 0, "", err
-	}
 	var published string
 	if err = tx.QueryRowContext(ctx, "SELECT design,design_published FROM goals WHERE id=?", goal).Scan(&design, &published); err != nil {
 		return 0, "", err
@@ -56,10 +52,6 @@ func (s *Store) SetGoalReviewTouches(ctx context.Context, goal, task string, fil
 		return err
 	}
 	defer rollback(tx, &err)
-	// Take writer authority before reading the allowed snapshot that filters files.
-	if _, err = tx.ExecContext(ctx, "UPDATE tasks SET updated_at=updated_at WHERE goal_id=? AND id=?", goal, task); err != nil {
-		return err
-	}
 	current, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", goal, task))
 	if err != nil {
 		return err
@@ -172,9 +164,6 @@ func (s *Store) StopGoalReviewRun(ctx context.Context, id int64, usage Usage, no
 		return err
 	}
 	defer rollback(tx, &err)
-	if _, err = tx.ExecContext(ctx, "UPDATE runs SET status=status WHERE id=?", id); err != nil {
-		return err
-	}
 	run, err := scanRun(tx.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE id=?", id))
 	if err != nil {
 		return err
