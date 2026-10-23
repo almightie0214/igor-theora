@@ -44,12 +44,6 @@ export function accountGroups(data) {
 export function judgeKeyCard(j) {
  return `<div class="settings-section" id="judge-key"><div class="row"><h2>Jev (TypeSafe)</h2><button type="button" class="icon-btn" aria-label="Jev 사용" data-tip="Jev 사용" data-judge-enabled aria-pressed="${!!j?.enabled}">${icons.power}</button><small class="save-status" data-save="judge" role="status"></small></div><p class="model-error"></p><p>판정 모델 API 키를 확인한 뒤 저장합니다. 켜기·끄기와 키 저장·삭제는 실행 중인 엔진에 바로 적용되며, 꺼져 있거나 키가 없으면 Jev 없이 진행합니다.</p><label>API 키<input id="judge-key-input" type="password" autocomplete="off" placeholder="API key"></label><div class="key-actions"><button type="button" data-action="key-cancel" data-input="judge-key-input">취소</button><button type="button" data-action="judge-key">저장</button></div>${actionButton('키 삭제','judge-delete',j?.key?'':'disabled')}<p>키 ${j?.key?'있음':'없음'} · <a href="${esc(j?.url||'')}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔</a></p></div>`;
 }
-export function budgetCard(budget) {
- if (!budget || budget.error) return `<div class="settings-section budget-card"><h2>코드 예산</h2><p class="error-text">${esc(budget?.error||'예산 정보를 읽지 못했습니다.')}</p></div>`;
- const items=[['core_lines','core 합계 줄'],['core_package_lines','최대 core 패키지 줄'],['cmd_theora_lines','cmd/theora 줄'],['core_packages','core 패키지 수'],['sqlite_tables','SQLite 테이블 수']];
- const rows=items.map(([key,title])=>{const limit=budget.limits[key], measured=budget.measured[key], rate=100*measured/limit;return `<tr class="${rate>=90?'warning':''}"><td data-col="item">${title}</td>${numericCell('limit',limit)}${numericCell('measured',measured)}${numericCell('rate',rate,rate.toFixed(1)+'%')}</tr>`;}).join('');
- return `<div class="settings-section budget-card"><h2>코드 예산</h2><p class="mono">${esc(budget.root)}</p>${tableFrame('budget','',rows,{arrow:icons.down})}<small>보기 전용 · 상한은 저장소의 theora.budget.json에서 Goal을 거쳐 바뀝니다.</small></div>`;
-}
 export function retroStatus(retro) {
  if(!retro)return '';
  const last=retro.last;

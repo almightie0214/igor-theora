@@ -2,7 +2,7 @@
 
 ### 3.1 코드 규모
 
-전역 상한의 정본은 통합 브랜치의 `theora.budget.json`이다. Task는 이 파일을 고치지 않는다. 형식은 `core_lines`·`core_package_lines`·`cmd_theora_lines`·`core_packages`·`sqlite_tables` 다섯 키의 객체이며 모르는 키·중복 키·빠진 키·양의 정수가 아닌 값은 오류다. `core/policy.ReadBudget`·`MeasureBudget`을 gate 검사와 콘솔이 함께 써서 표시와 판정이 다른 셈법을 쓰지 않게 한다. 현재 값과 측정은 콘솔 설정의 코드 예산 카드에서 본다.
+전역 상한의 정본은 통합 브랜치의 `theora.budget.json`이다. Task는 이 파일을 고치지 않는다. 형식은 `core_lines`·`core_package_lines`·`cmd_theora_lines`·`core_packages`·`sqlite_tables` 다섯 키의 객체이며 모르는 키·중복 키·빠진 키·양의 정수가 아닌 값은 오류다. gate 검사는 `core/policy.ReadBudget`·`MeasureBudget`으로 상한을 읽고 후보를 측정한다.
 
 줄 수는 `core/**`·`cmd/theora/**`의 production `.go`만 센다. `_test.go` 줄은 제외하지만 테스트만 있는 디렉터리도 core 패키지 수에 든다. `core_package_lines`는 가장 큰 core 패키지의 줄 수다. 콘솔 HTML·JS·CSS는 이 예산에 세지 않는다. 토큰 줄 셈법은 §3.4-2, 구조 측정·판정·예외는 [코드 구조 정책](../../code-structure-policy.md)을 따른다.
 

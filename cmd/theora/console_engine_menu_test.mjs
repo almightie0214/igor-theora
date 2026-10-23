@@ -139,16 +139,12 @@ assert.deepEqual(root.querySelectorAll('[data-table="roles"] tbody[data-role]').
 const attack=`<img onerror="bad()"> ' javascript:bad()`, decode=s=>s.replace(/&(?:lt|gt|quot|#39|amp);/g,x=>({'&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'",'&amp;':'&'}[x]));
 const render=html=>{root.innerHTML=html;const walk=n=>{n._text=decode(n._text);for(const c of n.children)walk(c);};walk(root);assert.equal(root.querySelectorAll('img,script,[onerror],[onclick]').length,0);};
 settings.roles_inherited.briefer=attack;render(V.settings(settings,'roles'));assert.equal(root.querySelector('[data-role="briefer"] .role-inherited').textContent,attack+' 설정을 따름');
-render(V.budgetCard({error:attack}));assert.ok(root.querySelector('.error-text').textContent.includes(attack));
-render(V.budgetCard(null));assert.match(root.textContent,/예산 정보를 읽지 못했습니다/);
-const keys=['core_lines','core_package_lines','cmd_theora_lines','core_packages','sqlite_tables'];
-render(V.budgetCard({root:attack,limits:Object.fromEntries(keys.map(k=>[k,10])),measured:Object.fromEntries(keys.map((k,i)=>[k,i?9:8]))}));
-assert.ok(root.querySelector('.mono').textContent.includes(attack));const budgetRows=root.querySelectorAll('tbody tr');assert.equal(budgetRows.length,5);
-assert.deepEqual(budgetRows.map(n=>n.children[0].textContent),['core 합계 줄','최대 core 패키지 줄','cmd/theora 줄','core 패키지 수','SQLite 테이블 수']);
-assert.deepEqual(budgetRows.map(n=>n.classList.contains('warning')),[false,true,true,true,true]);assert.match(budgetRows[0].textContent,/80.0%/);
-render(V.budgetCard({root:attack,limits:Object.fromEntries(keys.map(k=>[k,attack])),measured:Object.fromEntries(keys.map(k=>[k,attack]))}));
-for(const row of root.querySelectorAll('tbody tr'))for(const cell of row.children.slice(1,3))assert.equal(cell.textContent,attack);
-console.log('PASS settings views: six roles, optional off/shorter column, inherited labels/live-settings explanation; budget errors/escape/root/all keys/90% warning');
+run('state.snapshot.providers=[{id:"claude",name:"Claude"}]');
+render(V.cacheCard({}, {error:attack}));assert.ok(root.querySelector('.error-text').textContent.includes(attack));
+render(V.cacheCard({}, {since:null,rows:[{provider:'claude',model:attack,effect:null,counts:{}}]}));
+assert.ok(root.querySelector('[data-cache-row]').textContent.includes(attack));
+assert.equal(root.querySelector('[data-cache-row] [data-col="effect"]').textContent,'—');
+console.log('PASS settings views: six roles, optional off/shorter column, inherited labels/live-settings explanation; cache errors and model escaping');
 
 const savedRevision=data.engine.revision,savedUIRevision=data.engine.ui_revision;data.engine.revision=attack;data.engine.ui_revision=attack;await refresh();
 assert.ok($('engine').title.includes('revision '+attack+' · UI '+attack));assert.equal($('engine').querySelectorAll('img,script,[onerror],[onclick]').length,0);

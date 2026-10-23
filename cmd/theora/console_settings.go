@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -17,7 +16,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/policy"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -113,45 +111,6 @@ func consoleKeepAlive(cache config.Cache) map[string]bool {
 		values[provider.ID] = cache.Enabled(provider.ID)
 	}
 	return values
-}
-
-// Since is the earliest model-statistics run, not the period start, so an empty window still differs from no records.
-func consoleCacheAPI(ctx context.Context, s *store.Store, raw string) (consoleRow, error) {
-	period := 7
-	if raw != "" {
-		query, err := url.ParseQuery(raw)
-		chosen, ok := map[string]int{"1": 1, "7": 7, "30": 30}[query.Get("days")]
-		if err != nil || !ok || len(query) != 1 || len(query["days"]) != 1 {
-			return nil, consoleInvalid("days must be 1, 7 or 30")
-		}
-		period = chosen
-	}
-	report, err := s.CacheStats(ctx, time.Now().AddDate(0, 0, -period))
-	if err != nil {
-		return nil, err
-	}
-	rows := make([]consoleRow, len(report.Rows))
-	for i, row := range report.Rows {
-		provider, model, _ := strings.Cut(row.ID, "/")
-		rows[i] = consoleRow{"provider": provider, "model": model, "counts": row.Counts}
-	}
-	var since any
-	if !report.Since.IsZero() {
-		since = report.Since
-	}
-	return consoleRow{"days": period, "since": since, "rows": rows}, nil
-}
-
-func consoleBudget(root string) consoleRow {
-	limits, err := policy.ReadBudget(root)
-	if err != nil {
-		return consoleRow{"error": err.Error()}
-	}
-	measured, err := policy.MeasureBudget(root)
-	if err != nil {
-		return consoleRow{"error": err.Error()}
-	}
-	return consoleRow{"limits": limits, "measured": measured, "root": root, "error": ""}
 }
 
 type consoleModelItem struct {

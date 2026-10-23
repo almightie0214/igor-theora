@@ -1,4 +1,4 @@
-Object.assign(state,{settingsTab:'',settingsLinkPick:false,settingsDrawnNode:null,settingsDrawn:[],cacheDays:'7',cacheSerial:0});
+Object.assign(state,{settingsTab:'',settingsLinkPick:false,settingsDrawnNode:null,settingsDrawn:[],cacheSerial:0});
 function applySettingsDrafts(data) {
  for(const [kind,mark] of state.saveMarks)if(!state.saveDrafts.has(kind)&&['invalid','error'].includes(mark.phase))state.saveMarks.delete(kind);
  for(const [kind,payload] of state.saveDrafts){
@@ -62,7 +62,7 @@ function paintSettings(data,force=false) {
  if(tab==='theme'&&$('theme-editor'))return;
  // A full redraw replaces the table the panel sits over, so the panel goes with it: nothing to return to.
  closeModelPanel(false);
- const layout=V.settings({...data,roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,modelsOpen:state.modelsOpen,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
+ const layout=V.settings({...data,roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,modelsOpen:state.modelsOpen,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheReport:state.cacheReport},tab);
  if(!force && settingsFormDirty(tab)){accountQuotas();paintSettingsNav();return;}
  $('content').innerHTML=layout;
  rememberSettingsForm(tab);
@@ -76,7 +76,6 @@ function paintSettings(data,force=false) {
  syncRoleCards();paintSaveMarks();
  tableSizing.layout();
  loadSettingsModels();
- loadBudget();
  loadCache();
  loadMCP();
 }
@@ -84,36 +83,30 @@ function bindRoleRows() {
  for(const row of document.querySelectorAll('tr[data-role-row]'))roleEffort(row);
  roleOrderHint();
 }
-async function loadBudget() {
- if(route!=='/settings/execution')return;
- const card=document.querySelector('.budget-card');
- try {
-  const budget=await get('/api/settings/budget');
-  if(route!=='/settings/execution' || card!==document.querySelector('.budget-card'))return;
-  card.outerHTML=V.budgetCard(budget);
- }catch(error){if(card===document.querySelector('.budget-card'))fail(error);}
-}
 async function loadCache() {
  if(route!=='/settings/execution')return;
  if(!document.querySelector('[data-cache-report]'))return;
- const days=state.cacheDays||'7';
- if(state.cacheLoaded===days)return;
+ if(state.cacheLoaded)return;
  const serial=++state.cacheSerial;
- const current=()=>serial===state.cacheSerial && route==='/settings/execution' && state.cacheDays===days;
- state.cacheLoaded=days;
+ const current=()=>serial===state.cacheSerial && route==='/settings/execution';
+ state.cacheLoaded=true;
  try {
-  const report=await get('/api/settings/cache?days='+days);
+  const report=await get('/api/settings/cache');
   if(!current())return;
   state.cacheReport=report;
  }catch(error) {
   if(error.cancelled || !current())return;
-  state.cacheLoaded=null;state.cacheReport={error:error.message};
+  state.cacheReport={error:error.message};
  }
  const box=document.querySelector('[data-cache-report]');
- if(box)box.innerHTML=V.cacheReport(state.cacheReport);
-}
-function cacheDaysChanged(value) {
- state.cacheDays=value;state.cacheLoaded=null;state.cacheReport=null;state.cacheSerial++;
+ if(box){
+  const focused=box.contains(document.activeElement)?document.activeElement:null;
+  const key=['cache','sort','size'].find(key=>focused?.dataset[key]!==undefined);
+  const selector=key?`[data-${key}="${CSS.escape(focused.dataset[key])}"]`:focused?.matches('.table-scroll')?'.table-scroll':null;
+  box.innerHTML=V.cacheReport(state.cacheReport,state.settings.cache);
+  tableSizing.layout();
+  if(selector)box.querySelector(selector)?.focus({preventScroll:true});
+ }
 }
 onAction('settings-retry', async button=>{autosave(button.dataset.kind);clearTimeout(state.saveTimer);state.saveTimer=null;await flushSettings();});
 for(const [name, accepted] of [['settings-confirm-ok',true],['settings-confirm-cancel',false]])
