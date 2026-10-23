@@ -73,13 +73,21 @@
  }
  function paintContext() {
   const node=$('design-context');if(!node)return;
-  const c=data?.chat,first=settings?.roles.reviewer?.[0];
-  const colon=selected.indexOf(':');
-  const choice=selected?selected.slice(0,colon)+'/'+selected.slice(colon+1):first?first.provider+'/'+first.model:'';
-  const observed=contextValue(c?.context_model,c?.context_used,c?.context_window);
-  const label=c?.context_model?`마지막 완료 요청 · 턴 ${c.context_turn} · ${c.context_model} 컨텍스트 ${observed}`:'측정값 없음';
-  const text=' · '+(c?.context_model&&choice!==c.context_model?'선택 모델 컨텍스트: 다음 요청에서 확인 · '+label:label);
-  if(node.textContent!==text){node.textContent=text;node.title=text;}
+  const c=data?.chat,m=currentModel(),choice=m.provider+'/'+m.model;
+  const window=m.context_tokens>0?m.context_tokens:modelCapability(m).context_tokens||0;
+  const text=c?.context_model?(c.context_window>0?contextValue(c.context_model,c.context_used,c.context_window):`${count(c.context_used)} / 창 크기 미확인`):window>0?`— / ${count(window)}`:'측정값 없음';
+  const percent=c?.context_model&&c.context_window>0?c.context_used/c.context_window*100:0;
+  const fill=String(Math.max(0,Math.min(100,Math.round(percent)))),tone=V.quotaTone({used_percent:percent});
+  const classes='quota-bar context-bar'+(tone?' '+tone:'');
+  const value=node.querySelector('.context-value');
+  if(value.textContent!==text||node.dataset.used!==fill||node.className!==classes){
+   value.textContent=text;node.className=classes;node.setAttribute('data-used',fill);V.quotaFill(node.parentElement);
+  }
+  const label=c?.context_model?`마지막 완료 요청 · 턴 ${c.context_turn} · ${c.context_model}`:'측정값 없음';
+  const tip=(c?.context_model&&choice!==c.context_model?'선택 모델 컨텍스트: 다음 요청에서 확인 · ':'')+label;
+  if(node.dataset.tip!==tip)node.setAttribute('data-tip',tip);
+  const name=`컨텍스트 ${text} · ${tip}`;
+  if(node.getAttribute('aria-label')!==name)node.setAttribute('aria-label',name);
  }
  function toggleDraft(open) {
   changeReading(()=>{
