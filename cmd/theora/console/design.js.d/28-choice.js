@@ -17,10 +17,15 @@
  };
  function choiceFields(state,i) {
   const question=state.questions[i];
-  return `<legend>답을 선택하거나 직접 입력하세요</legend>${question.description?`<p>${V.esc(question.description)}</p>`:''}${choiceRadios(state.source,question,i)}<div class="design-choice-entry" data-choice-entry hidden><small data-choice-note-label></small><textarea data-choice-note rows="3"></textarea><div class="design-choice-tools"><button class="icon-btn" data-choice-attach aria-label="파일 첨부" data-tip="파일 첨부">${V.icons.plus}</button><input type="file" data-choice-file-input multiple accept="${accept}" hidden></div><div class="design-files" data-choice-files></div><button class="small-label" data-choice-next hidden>다음 질문</button></div>`;
+  return `<legend>답을 선택하거나 직접 입력하세요</legend>${question.description?`<p>${V.esc(question.description)}</p>`:''}${choiceRadios(state.source,question,i)}<div class="design-choice-entry" data-choice-entry hidden><small data-choice-note-label></small><div class="design-compose"><button class="icon-btn" data-choice-attach aria-label="파일 첨부" data-tip="파일 첨부">${V.icons.plus}</button><textarea data-choice-note rows="1"></textarea><button class="icon-btn" data-choice-advance></button><input type="file" data-choice-file-input multiple accept="${accept}" hidden></div><div class="design-files" data-choice-files></div></div>`;
  }
  function paintChoice(state,node) {
   const locked=state.busy||!!state.retry;
+  node.onkeydown=event=>{
+   if(event.key!=='Enter'||!event.ctrlKey||event.isComposing||event.target.designComposing)return;
+   event.preventDefault();
+   advanceChoice(state,node,Number(event.target.closest('[data-choice-question]')?.dataset.choiceQuestion??-1));
+  };
   for(const card of node.querySelectorAll('section[data-choice-question]')) {
    const i=Number(card.dataset.choiceQuestion),answer=state.answers[i],shown=i===state.open;
    const fieldset=card.querySelector('[data-choice-fieldset]'),head=card.querySelector('[data-choice-head]');
@@ -42,14 +47,18 @@
    if(fieldset.children.length)paintChoiceEntry(state,node,card,i,locked);
   }
   node.querySelector('[data-choice-error]').textContent=state.error;
-  const send=node.querySelector('[data-choice-send]');
-  send.disabled=!choiceDone(state)||state.busy||!!state.jobs;
-  send.textContent=state.busy?'답 확인 중…':state.retry?'같은 답 재확인':'선택 보내기';send.onclick=()=>answerChoice(state);
+  const status=node.querySelector('[data-choice-status]');
+  status.textContent=state.busy?'답 확인 중…':state.retry?'같은 답 재확인 · 보내기 버튼을 다시 누르세요':'';
+  node.querySelector('.design-choice-foot').hidden=!status.textContent&&!state.error;
   paintSend();
  }
  function paintChoiceEntry(state,node,card,i,locked) {
   const answer=state.answers[i],entry=card.querySelector('[data-choice-entry]'),input=card.querySelector('[data-choice-note]');
   entry.hidden=!answer;
+  if(answer) {
+   const picked=[...card.querySelectorAll('[data-choice-option]')].find(radio=>radio.checked)?.closest('label');
+   if(picked&&picked.nextElementSibling!==entry)picked.parentElement.insertBefore(entry,picked.nextElementSibling);
+  }
   const label=answer?.option_id?'덧붙이기 (선택)':'직접 입력';
   card.querySelector('[data-choice-note-label]').textContent=label;input.setAttribute('aria-label',label);
   if(input.value!==(answer?.text||''))input.value=answer?.text||'';
@@ -57,7 +66,7 @@
   input.oninput=()=>{if(locked||!answer)return;answer.text=input.value;paintChoice(state,node);};
   input.oncompositionstart=()=>{input.designComposing=true;};
   input.oncompositionend=()=>{input.designComposing=false;};
-  input.onkeydown=event=>{if(event.key==='Enter'&&event.ctrlKey&&!event.isComposing&&!input.designComposing){event.preventDefault();answerChoice(state);}};
+  if(answer&&state.open===i){input.style.height='auto';input.style.height=Math.min(Math.max(input.scrollHeight,28),68)+'px';}
   input.onpaste=event=>{const images=[...event.clipboardData.items].filter(item=>item.kind==='file'&&item.type.startsWith('image/')).map(item=>item.getAsFile()).filter(Boolean);if(images.length){event.preventDefault();queueChoiceFiles(state,i,images);}};
   const fileInput=card.querySelector('[data-choice-file-input]'),attach=card.querySelector('[data-choice-attach]');
   fileInput.disabled=attach.disabled=locked;
@@ -82,11 +91,21 @@
     if(focused)(chips.children[Math.min(index,items.length-1)]?.querySelector('[data-choice-remove]')||attach).focus({preventScroll:true});
    };
   }
-  const next=card.querySelector('[data-choice-next]');
-  next.hidden=!answer||nextOpen(state,0)<0;next.disabled=locked;
-  next.onclick=()=>{if(locked)return;state.open=nextOpen(state,i+1);if(state.open<0)state.open=nextOpen(state,0);paintChoice(state,node);node.querySelector(`[data-choice-question="${state.open}"] [data-choice-head]`)?.focus();};
+  const advance=card.querySelector('[data-choice-advance]'),done=choiceDone(state);
+  const title=state.busy?'답 확인 중…':state.retry?'같은 답 재확인':done?'선택 보내기 (Ctrl+Enter)':'다음 질문 (Ctrl+Enter)';
+  advance.innerHTML=done?V.icons.send:V.icons.down;advance.classList.toggle('btn-accent',done);
+  advance.setAttribute('aria-label',title);advance.setAttribute('data-tip',title);
+  advance.disabled=state.busy||(done?!!state.jobs:locked);
+  advance.onclick=()=>advanceChoice(state,node,i);
  }
- async function answerChoice(state) {
+ function advanceChoice(state,node,from) {
+  if(choiceDone(state)){answerChoice(state,from);return;}
+  if(state.busy||state.retry)return;
+  let next=nextOpen(state,state.open+1);if(next<0)next=nextOpen(state,0);
+  state.open=next;paintChoice(state,node);
+  node.querySelector(`[data-choice-question="${next}"]`)?.querySelector('[data-choice-head]').focus();
+ }
+ async function answerChoice(state,from=-1) {
   if(state!==choiceState||state.busy||state.jobs||!choiceDone(state))return;
   if(!state.retry) {
    const model=modelDirty?$('design-model').designModel:null;
@@ -96,6 +115,7 @@
    });
    state.retry={chat:state.chat,source_turn_id:state.source,request_id:crypto.randomUUID(),accepts_choices:true,answers,...(model?{model:{...model}}:{})};
   }
+  if(state.open<0)state.open=from>=0?from:state.questions.length-1;
   state.busy=true;state.error='';mountChoice(document);
   try {
    const result=await post('/design/choice/answer',state.retry);

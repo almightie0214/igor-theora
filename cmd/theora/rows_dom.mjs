@@ -8,6 +8,7 @@ class Element {
  clearScroll(){this.scrollTop=0;this.scrollLeft=0;for(const child of this.children)child.clearScroll?.();}
  get inHidden(){for(let node=this;node;node=node.parent)if(node.hidden)return true;return false;}
  insertBefore(n,next){if(!next){this.append(n);return n;}n.remove();this.children.splice(this.children.indexOf(next),0,n);n.parent=this;return n;}get firstChild(){return this.children[0];}get id(){return this.attrs.id;}get parentElement(){return this.parent;}
+ get nextElementSibling(){const siblings=this.parentElement?.children.filter(n=>n.tagName!=='#text')||[];return siblings[siblings.indexOf(this)+1]||null;}
  get isConnected(){return this===root||!!this.parent?.isConnected;}
  get ownerDocument(){return document;}
  showPopover(){this.open=true;this.ontoggle?.({newState:'open'});this.fire('toggle',{target:this,newState:'open'});}
@@ -45,6 +46,7 @@ class Element {
  closest(q){return this.matches(q)?this:this.parentElement?.closest(q)||null;}
  addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}removeEventListener(k,fn){this.listeners[k]=(this.listeners[k]||[]).filter(f=>f!==fn);}
  fire(k,e={}){for(const f of this.listeners[k]||[])f(e);}
+ dispatchEvent(event){event.target??=this;this['on'+event.type]?.(event);this.fire(event.type,event);if(event.bubbles)this.parentElement?.dispatchEvent(event);return !event.defaultPrevented;}
  focus(options){if(this.disabled||!this.checkVisibility())return;document.activeElement=this;
   // A browser scrolls a scrollable ancestor unless preventScroll is given, so a screen that keeps the design list's place must prevent or restore it.
   if(options?.preventScroll)return;

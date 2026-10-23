@@ -92,7 +92,7 @@ const choiceAnswerLines=(text,titles)=>{
  parts.push(current.join('\n'));
  return parts;
 };
-const choiceRadios=(source,question,i)=>question.options.map(o=>`<label><input type="radio" name="choice-${source}-${i}" data-choice-option="${V.esc(o.id)}"><strong>${V.esc(o.label)}</strong>${o.id===question.recommended?'<small class="design-recommended">추천</small>':''}<span>${V.esc(o.description||'')}</span></label>`).join('')+`<label><input type="radio" name="choice-${source}-${i}" data-choice-option="">직접 입력</label>`;
+const choiceRadios=(source,question,i)=>[...question.options.filter(o=>o.id===question.recommended),...question.options.filter(o=>o.id!==question.recommended)].map(o=>`<label><input type="radio" name="choice-${source}-${i}" data-choice-option="${V.esc(o.id)}"><strong>${V.esc(o.label)}</strong>${o.id===question.recommended?'<small class="design-recommended">추천</small>':''}<span>${V.esc(o.description||'')}</span></label>`).join('')+`<label><input type="radio" name="choice-${source}-${i}" data-choice-option="">직접 입력</label>`;
 function choiceQuestion(question,i) {
  return `<section class="design-choice-question" data-choice-question="${i}"><h3><button class="design-choice-head" data-choice-head aria-expanded="false">${V.esc(question.title)}</button></h3><fieldset data-choice-fieldset hidden></fieldset></section>`;
 }
@@ -105,7 +105,7 @@ function decisionCard(t,answers,pending,source) {
   body=choiceAnswerLines(answer.text,d.questions.map(q=>q.title)).map(line=>`<p data-user class="design-choice-answer">✓ ${V.esc(line)}</p>`).join('');
   body+=`<div class="design-files">${attachments(answer.attachments,source)}</div><div class="design-choice-meta">${timeMark(answer.created_at)}<small class="design-choice-reply">결정 카드에 답함</small><small class="small-label" data-delivery="${answer.id}" role="status"></small></div>`;
  }
- else if(pending) body=`<div class="design-choice-questions">${d.questions.map(choiceQuestion).join('')}</div><div class="design-choice-foot"><p data-choice-error class="error-text" role="alert"></p><button class="small-label btn-accent" data-choice-send disabled>선택 보내기</button></div>`;
+ else if(pending) body=`<div class="design-choice-questions">${d.questions.map(choiceQuestion).join('')}</div><div class="design-choice-foot" hidden><small data-choice-status role="status"></small><p data-choice-error class="error-text" role="alert"></p></div>`;
  else body=d.questions.map(q=>`<h3>${V.esc(q.title)}</h3>`).join('');
  return `<section class="${cls}" data-choice="${t.id}" aria-label="결정 질문">${body}</section>`;
 }
