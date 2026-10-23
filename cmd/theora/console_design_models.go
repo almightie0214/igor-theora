@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -55,21 +53,5 @@ func writeDesignModel(project, model string) error {
 	if err := json.Unmarshal([]byte(model), &window); err != nil {
 		return err
 	}
-	path := settingsFileIn(project, "design-model.json")
-	file, err := os.CreateTemp(filepath.Dir(path), "design-model-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	if err := file.Chmod(0600); err != nil {
-		return err
-	}
-	if err := json.NewEncoder(file).Encode(window.Target()); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), path)
+	return writeConfigJSON(settingsDir(project), "design-model.json", window.Target())
 }
