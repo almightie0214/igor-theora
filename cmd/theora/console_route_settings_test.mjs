@@ -5,7 +5,16 @@ async function checkSettingsMenu() {
  snapshot.providers=[{id:'codex',name:'Codex'},{id:'claude',name:'Claude'},{id:'xai',name:'xAI'},{id:'coral',name:'Coral'},{id:'hive',name:'Hive'}];
  const settings=(extra={})=>({revision:'r0',accounts:[],roles:{},models:{},models_shown:[],limits:{max_parallel_tasks:2},cache:{keep_alive:{claude:true,codex:false,xai:false,coral:false,hive:false}},telegram:{},assistant:{name:'',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]},...extra});
  apiOverrides.set('/api/settings',settings());
+ apiOverrides.set('/api/settings/cache?days=7',{days:7,since:'2026-01-01T00:00:00Z',rows:[{provider:'claude',model:'opus',counts:{input:100,cached:50,write:0,follows:4,compaction:2,prefix:1}}]});
  await move('/settings/execution');await flush();
+ const cacheRow=document.querySelector('[data-cache-row="claude/opus"]');
+ assert.ok(cacheRow,'the model statistics row was not drawn');
+ const cacheCells=cacheRow.querySelectorAll('td').map(cell=>cell.textContent);
+ assert.equal(cacheCells[0],'Claude · opus');
+ assert.equal(cacheCells[2],'3 (75%)','compression must count toward total breaks');
+ const cacheHead=document.querySelectorAll('#cache-section th').map(cell=>cell.textContent);
+ assert.equal(cacheCells[cacheHead.indexOf('압축')],'2','compression must have its own reason column');
+ apiOverrides.delete('/api/settings/cache?days=7');
  const toggle=()=>document.querySelector('[data-settings-nav]'),links=()=>document.querySelector('.settings-links');
  const marks=()=>document.querySelectorAll('[data-settings-nav]');
  assert.equal(marks().length,1,'the settings screen must offer one menu disclosure');

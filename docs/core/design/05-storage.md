@@ -185,7 +185,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 | `design_draft_register_once` 트리거 | `IF NOT EXISTS`로 생성. `registered_run`을 다른 run으로 바꿀 때 두 run 결과의 `revision`이 같으면 `RAISE(ABORT,'design draft revision already registered')`로 거부 | 첫 등록과 다른 판본 등록은 허용. 두 revision이 모두 NULL이어도 거부하며 새 열·백필은 없다. 등록 UPDATE와 같은 transaction의 Goal 쓰기는 호출자의 rollback으로 함께 취소되므로 콘솔·엔진과 교체 전 writer 모두 같은 판본을 중복 등록하지 못함 |
 | `design_turns.unread`·`design_turn_unread` 트리거 | 없으면 `INTEGER NOT NULL DEFAULT 0` 추가와 완료 전이 트리거를 생성. 트리거는 미완료 행이 답·안내·오류로 완료되고 `delivery`가 `steered`가 아닐 때만 그 행의 `unread`를 1로 쓴다 | 중복 열 허용. 트리거는 `IF NOT EXISTS`라 옛 완료 행을 다시 표시하지 않으므로 열 추가 전에 끝난 턴은 읽음으로 남고, 동시 open도 같은 결과다 |
 | `model_usage` 집계·`model_usage_add` 트리거 | 트리거가 없으면 집계 표를 비우고 events 전체로 다시 채운 뒤 트리거 생성 | `BEGIN IMMEDIATE` 뒤 검사. 백필·트리거를 함께 commit/rollback. 트리거 자체가 백필 완료 표시이며 이후 events INSERT와 같은 transaction에서 누적 |
-| `runs.cache`·`runs_cache_add` 트리거 | 없으면 `cache TEXT` 열을 더하고 트리거를 생성. 트리거는 `Cache`가 있는 `model_response`마다 그 run 행의 `{"<행 키>":{"follows":n,"<Result>":n}}`을 누적 | 중복 열 허용. 트리거는 `IF NOT EXISTS`라 옛 events를 다시 읽지 않으며 동시 open도 같은 결과다 |
+| `runs.cache`·`runs_cache_add` 트리거 | 없으면 `cache TEXT` 열을 더한다. 저장된 트리거 SQL이 현재 정의와 다르거나 없으면 교체·생성한다. 트리거는 `model_response.Cache`의 `Add` 정수 합과 판정한 `Result` 횟수를 `<provider>/<model>`별로 누적한다 | 열 추가는 중복 허용. 쓰기 잠금을 잡은 transaction에서 정의를 비교하고 DROP·CREATE를 함께 commit/rollback한다. 기존 `runs.cache` 합은 그대로 두며 옛 events를 다시 읽어 채우지 않는다 |
 
 `runs.stage`는 `prepare`·`implement`·`capture`·`gate`·`review`·`merge`·`maestro`·`brief`·`curate`·`goal_review`·`design`·`design_review`·`retro`를 허용한다. `release`·`land`·`watch`는 저장된 행을 열 수 있도록 CHECK에만 남는다. 재구성 SQL은 `core/store`의 Go 문자열이며 새 표를 남기지 않는다. 기본 인덱스 `runs_task(goal_id,task_id)`·`events_run_kind(run_id,kind)`는 schema의 `CREATE INDEX IF NOT EXISTS`로 적용해 Task별 run과 run별 event 조회의 전체 스캔을 피한다.
 
@@ -241,7 +241,9 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 
 `AddRunUsage(ctx, runID, usage)`는 종료된 run의 `input_tokens`·`cached_input_tokens`·`output_tokens`에 음수가 아닌 사용량을 원자적으로 더한다. 존재하지 않거나 아직 running인 run은 오류다. 호출자는 round 사이 refresh worker뿐이며, 종료된 implement run의 이후 refresh 비용도 Goal·Task 사용량과 attempt 장부에 포함하기 위한 경로다. run의 상태·결과·종료 시각은 바꾸지 않고 `FinishRun`은 종료된 run을 다시 쓰지 않는다. `model_usage`는 refresh 응답 event INSERT의 트리거로만 집계하므로 `AddRunUsage`가 중복 가산하지 않는다.
 
-`runs.cache`는 그 run의 캐시 연속성 판정을 행 키별로 누적한 JSON이다. `model_response`의 `Cache`는 `{Result,GapSeconds,TTL}`이며 판정하지 않은 응답에는 키가 없다. 행 키는 `<provider>/<TTL>`(예 `claude/1h`)이고 TTL이 없으면 `<provider>`다. `runs_cache_add` 트리거가 `Cache`가 있는 model_response INSERT와 같은 transaction에서 `{"<행 키>":{"follows":n,"<Result>":n}}`을 더하며 빈 Result는 follows만 센다. 옛 events를 다시 읽지 않는다. `CacheStats(ctx,since)`는 `started_at>=since`이고 cache가 있는 run을 행 키별로 합산하고 cache가 있는 가장 이른 `started_at`을 함께 돌려준다. events를 읽지 않는다.
+`runs.cache`는 그 run의 응답 비용·캐시 연속성 판정을 행 키별로 누적한 JSON이다. `model_response.Cache`는 정수 합 `Add`와 판정한 경우의 `Result`·`GapSeconds`를 담는다. 모든 본 응답(압축 요청 제외)은 `input`·`cached`·`write`를 남기고, 캐시 유지 응답은 `ka_reads`·`ka_input`·`ka_cached`·`ka_write`를 남긴다. 끊김은 `reinput`, 캐시 유지로 이어진 읽기는 `ka_kept_tokens`를 더한다(판정 조건은 §7.2). 행 키는 응답의 송신 `<provider>/<model>`이다. `runs_cache_add`는 model_response INSERT와 같은 transaction에서 `Add`의 각 키를 합산한다. 문자열 `Result`가 있는 응답만 `follows`를 세고, 비어 있지 않은 Result는 그 이유의 횟수도 센다. 캐시 유지 응답과 판정하지 않은 본 응답에는 Result가 없어 비용만 더한다. 기존 합은 유지하며 옛 events를 다시 읽지 않는다.
+
+모델 통계 행은 비용 합 `input` 키가 있는 행이다(0도 포함). `CacheStats(ctx,since)` 한 곳에서 이 정의로 행과 집계 시작을 함께 고른다. 이 행을 `started_at>=since`인 run에서 행 키별로 합산하고, 기간과 무관하게 이 행을 가진 가장 이른 run의 `started_at`을 돌려준다. 해당 행이 없으면 시작은 없으며, 비용이 없는 기록은 행과 시작 시각 모두에서 제외된다. events를 읽거나 옛 키를 별도로 식별하지 않는다. 효과 계산은 판정 횟수와 독립인 비용 합을 쓰므로 판정하지 않은 첫 응답과 캐시 유지 비용도 포함된다.
 
 `runs.result`는 stage별 JSON이다.
 

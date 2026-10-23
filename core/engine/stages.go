@@ -196,7 +196,15 @@ func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent
 			return agent.Result{}, err
 		}
 	}
-	result, err := agent.Run(ctx, e.agentSpec(ctx, a, role))
+	spec := e.agentSpec(ctx, a, role)
+	if role == "implementer" {
+		basis, err := e.priorCache(ctx, a)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		spec.PriorCache = basis
+	}
+	result, err := agent.Run(ctx, spec)
 	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
 	return result, err
 }

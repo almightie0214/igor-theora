@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -51,6 +52,9 @@ func caseRoundCache(t *testing.T) {
 		t.Run(mode, func(t *testing.T) { checkRoundCache(t, mode) })
 	}
 	t.Run("snapshot", checkCacheSnapshot)
+	for _, mode := range []string{"round kept", "disabled judgment", "tool kept after disable"} {
+		t.Run(mode, func(t *testing.T) { checkRoundCacheHistory(t, mode) })
+	}
 	for _, boundary := range []string{"implement", "merge"} {
 		t.Run("join-"+boundary, func(t *testing.T) { checkCacheJoin(t, boundary) })
 	}
@@ -219,6 +223,162 @@ func checkCacheSnapshot(t *testing.T) {
 				t.Fatal("disabled snapshot sent a request")
 			}
 		})
+	}
+}
+
+type cacheHistoryClock struct{ cacheClock }
+
+func (c cacheHistoryClock) WithTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	wait, cancel := c.testClock.WithTimeout(ctx, d)
+	if d == cacheRefreshInterval {
+		c.waits <- ctx
+	}
+	return wait, cancel
+}
+
+type cacheSubmitGit struct {
+	Git
+	first atomic.Bool
+	hold  func(context.Context)
+}
+
+func (g *cacheSubmitGit) SubmitTree(ctx context.Context, path, base string) (string, []string, error) {
+	if !g.first.Swap(true) {
+		g.hold(ctx)
+	}
+	return g.Git.SubmitTree(ctx, path, base)
+}
+
+func checkRoundCacheHistory(t *testing.T, mode string) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	var enabled atomic.Bool
+	enabled.Store(mode != "disabled judgment")
+	f.deps.KeepAlive = func(string) bool { return enabled.Load() }
+	waits := make(chan context.Context, 32)
+	f.deps.Clock = cacheHistoryClock{cacheClock{f.clock, waits}}
+	toolEntered, toolRelease := make(chan struct{}), make(chan struct{})
+	reviewEntered, reviewRelease := make(chan struct{}), make(chan struct{})
+	if mode == "tool kept after disable" {
+		f.deps.Git = &cacheSubmitGit{Git: f.git, hold: func(ctx context.Context) {
+			close(toolEntered)
+			select {
+			case <-toolRelease:
+			case <-ctx.Done():
+			}
+		}}
+	}
+	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			close(reviewEntered)
+			select {
+			case <-reviewRelease:
+			case <-ctx.Done():
+				return codex.Response{}, ctx.Err()
+			}
+			return rejectReview(), nil
+		}
+		return passPacketReview(req), nil
+	})
+	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+		r := goalFixedSubmit("fixed\n", strings.Contains(requestText(req), "# Round 2"))
+		r.Provider, r.Model, r.Account = "codex", "implementer", "account-a"
+		r.Usage = codex.Usage{Input: 10000, CachedInput: 9000, Output: 3}
+		if mode == "disabled judgment" {
+			r.Usage.CachedInput = 0
+		}
+		if req.Refresh {
+			r.Items, r.Status = nil, "incomplete"
+		}
+		return r, nil
+	})
+	f.e = New(f.deps)
+	f.tick()
+	if mode == "tool kept after disable" {
+		awaitSignal(t, f.waitCtx, toolEntered)
+		advanceCacheRead(t, f, waits)
+		enabled.Store(false)
+		close(toolRelease)
+	}
+	awaitSignal(t, f.waitCtx, reviewEntered)
+	if mode == "round kept" {
+		advanceCacheRead(t, f, waits)
+		enabled.Store(false)
+	}
+	if mode == "disabled judgment" {
+		f.clock.advance(5*time.Minute + time.Second)
+	} else {
+		f.clock.advance(31 * time.Second)
+	}
+	close(reviewRelease)
+	f.done()
+	checkCacheHistoryRecords(t, f, mode)
+}
+
+func advanceCacheRead(t *testing.T, f *fixture, waits <-chan context.Context) {
+	for awaitSignal(t, f.waitCtx, waits).Err() != nil {
+	}
+	f.clock.advance(cacheRefreshInterval)
+	for awaitSignal(t, f.waitCtx, waits).Err() != nil {
+	}
+}
+
+type cacheObservation struct {
+	codex.Response
+	Cache struct {
+		Add        map[string]int
+		Result     string
+		GapSeconds int
+	}
+}
+
+func checkCacheContinued(t *testing.T, record cacheObservation, mode string) {
+	wantResult, wantKept := "hit_5_60", 9000
+	if mode == "disabled judgment" {
+		wantResult, wantKept = "gap_5_60", 0
+	}
+	if record.Cache.Result != wantResult || record.Cache.Add["ka_kept_tokens"] != wantKept || record.Cache.GapSeconds != 301 {
+		t.Fatalf("next round record=%+v; want result=%s kept=%d gap=301", record, wantResult, wantKept)
+	}
+}
+
+func checkCacheHistoryRecords(t *testing.T, f *fixture, mode string) {
+	runs := runsAt(f.runs("t1"), "implement")
+	if len(runs) != 2 {
+		t.Fatalf("implement runs=%+v", runs)
+	}
+	refreshes, judged := 0, false
+	for i, run := range runs {
+		events, err := f.db.Events(f.waitCtx, run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range events {
+			if event.Kind != agent.ModelResponse {
+				continue
+			}
+			var record cacheObservation
+			if err := json.Unmarshal([]byte(event.Payload), &record); err != nil {
+				t.Fatal(err)
+			}
+			if record.Refresh {
+				refreshes++
+				if record.Cache.Add["ka_reads"] != 1 || record.Cache.Add["ka_input"] != 10000 || record.Cache.Result != "" {
+					t.Fatalf("refresh record=%s", event.Payload)
+				}
+			} else if i == 1 {
+				judged = true
+				checkCacheContinued(t, record, mode)
+				break
+			}
+		}
+	}
+	wantReads := 1
+	if mode == "disabled judgment" {
+		wantReads = 0
+	}
+	if refreshes != wantReads || !judged {
+		t.Fatalf("refreshes=%d want=%d; next response found=%v", refreshes, wantReads, judged)
 	}
 }
 
