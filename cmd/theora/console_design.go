@@ -393,7 +393,11 @@ func consoleDesignAttachment(w http.ResponseWriter, r *http.Request, s *store.St
 }
 
 func (c *consoleControl) designModel(ctx context.Context, window config.RoleWindow) (string, int, error) {
-	cfg, err := config.Load(filepath.Join(c.home, ".theora", "config", "theora.json"))
+	return designModel(c.home, window)
+}
+
+func designModel(project string, window config.RoleWindow) (string, int, error) {
+	cfg, err := config.Load(projectConfigPath(project))
 	if err != nil {
 		return "", 500, err
 	}

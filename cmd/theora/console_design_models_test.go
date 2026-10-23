@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -56,10 +58,16 @@ func TestConsoleDesignDefaultReads(t *testing.T) {
 	}
 }
 
+const designRoomConfig = `{"assistant":{"mode":"sandbox","detect_threshold":0.8},"roles":{"reviewer":[{"provider":"codex","model":"first","effort":"high","context_tokens":9999},{"provider":"codex","model":"other","effort":"high","context_tokens":9999}]},"models":{"shown":["codex:first","codex:second"],"capabilities":{"codex:first":{"context_tokens":1234},"codex:second":{"context_tokens":2345,"reasoning_efforts":["low"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`
+
+const designSecondPick = `{"provider":"codex","model":"second","effort":"low","service_tier":"priority"}`
+const designFirstPick = `{"provider":"codex","model":"first","effort":"high"}`
+
 func TestConsoleDesignRoomModels(t *testing.T) {
+	t.Run("last pick", checkDesignLastPick)
 	dir, s, c, h := assistantConsole(t)
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
-	writeTestFile(t, path, `{"assistant":{"mode":"sandbox","detect_threshold":0.8},"roles":{"reviewer":[{"provider":"codex","model":"first","effort":"high","context_tokens":9999},{"provider":"codex","model":"other","effort":"high","context_tokens":9999}]},"models":{"shown":["codex:first","codex:second"],"capabilities":{"codex:first":{"context_tokens":1234},"codex:second":{"context_tokens":2345,"reasoning_efforts":["low"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`)
+	writeTestFile(t, path, designRoomConfig)
 	c.models = func(context.Context, string, string) (consoleModelList, error) {
 		t.Error("room selection queried provider")
 		return consoleModelList{}, nil
@@ -88,9 +96,6 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 	if turns[0].Model != original || !strings.Contains(turns[1].Model, `"model":"second"`) {
 		t.Fatal(turns)
 	}
-	t.Run("invalid requests", func(t *testing.T) {
-		checkDesignRoomModelRejections(t, h, chat, model)
-	})
 	t.Run("card answer", func(t *testing.T) {
 		// A card answer snapshots the room, not the source question's model.
 		question, err := s.AcceptDesignTurn(context.Background(), 0, store.DesignTurnInput{Text: "ask", Model: original, AcceptsChoices: true}, c.now())
@@ -113,6 +118,148 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 	})
 }
 
+func checkDesignLastPick(t *testing.T) {
+	dir, s, c, h := assistantConsole(t)
+	path := projectConfigPath(dir)
+	writeTestFile(t, path, designRoomConfig)
+	ctx := context.Background()
+	empty, err := s.AddDesignChat(ctx, "sandbox", nil, c.now())
+	designOK(t, err)
+	address := fmt.Sprintf("/api/design/%d", empty)
+	file := settingsFileIn(dir, "design-model.json")
+	checkDesignPick(t, designRead(t, h, "/api/settings")["design_model"], "first")
+	checkDesignPick(t, designRead(t, h, address)["chat"].(map[string]any)["model"], "first")
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal("reads created a last pick", err)
+	}
+	before, err := s.DesignChats(ctx)
+	designOK(t, err)
+	designStatus(t, consolePost(h, "/design/model", `{"chat":0,"model":`+designSecondPick+`}`), 200, `"context_tokens":2345`)
+	after, err := s.DesignChats(ctx)
+	designOK(t, err)
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("new chat selection changed rooms", before, after)
+	}
+	data, err := os.ReadFile(file)
+	designOK(t, err)
+	var saved map[string]any
+	designOK(t, json.Unmarshal(data, &saved))
+	if !reflect.DeepEqual(saved, map[string]any{"provider": "codex", "model": "second", "effort": "low", "service_tier": "priority"}) {
+		t.Fatal(saved)
+	}
+	checkDesignPick(t, designRead(t, h, "/api/settings")["design_model"], "second")
+	checkDesignPick(t, designRead(t, designFresh(dir, s), address)["chat"].(map[string]any)["model"], "second")
+	telegram, err := s.TelegramChat(ctx, "sandbox", nil, c.now())
+	designOK(t, err)
+	raw, code, err := c.designInputModel(ctx, nil, s, telegram)
+	if err != nil || code != 200 {
+		t.Fatal(raw, code, err)
+	}
+	var selected any
+	designOK(t, json.Unmarshal([]byte(raw), &selected))
+	checkDesignPick(t, selected, "second")
+	chat := checkDesignPickSend(t, s, h, 0, "second")
+	designStatus(t, consolePost(h, "/design/model", fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, designFirstPick)), 200, "")
+	checkDesignPick(t, designRead(t, h, fmt.Sprintf("/api/design/%d", chat))["chat"].(map[string]any)["model"], "first")
+	checkDesignPick(t, designRead(t, h, "/api/settings")["design_model"], "first")
+	data, err = os.ReadFile(file)
+	designOK(t, err)
+	var first map[string]any
+	designOK(t, json.Unmarshal(data, &first))
+	if len(first) != 3 || first["service_tier"] != nil {
+		t.Fatal("empty tier must be omitted", first)
+	}
+	designOK(t, s.SetDesignChatModel(ctx, empty, raw, c.now()))
+	checkDesignPick(t, designRead(t, h, address)["chat"].(map[string]any)["model"], "second")
+	checkDesignPickSend(t, s, h, empty, "second")
+	t.Run("invalid requests", func(t *testing.T) {
+		checkDesignRoomModelRejections(t, h, chat, designSecondPick)
+	})
+	unchanged, err := os.ReadFile(file)
+	designOK(t, err)
+	if string(unchanged) != string(data) {
+		t.Fatal("reading, sending or rejected picks changed the last pick", string(unchanged))
+	}
+	checkDesignPickFallbacks(t, dir, s, h)
+	checkDesignPickShared(t, dir, h)
+	checkDesignPickWriteFailure(t, dir, s, h, chat)
+}
+
+func checkDesignPick(t *testing.T, value any, name string) {
+	tokens, effort, tier := float64(1234), "high", any(nil)
+	if name == "second" {
+		tokens, effort, tier = 2345, "low", "priority"
+	}
+	model, ok := value.(map[string]any)
+	if !ok || model["provider"] != "codex" || model["model"] != name || model["effort"] != effort || model["service_tier"] != tier || model["context_tokens"] != tokens || model["fallback"] != nil {
+		t.Fatal("unexpected model", name, value)
+	}
+}
+
+func checkDesignPickSend(t *testing.T, s *store.Store, h http.Handler, chat int64, name string) int64 {
+	out := designPost(h, "/design/send", chat, 0, "message")
+	designStatus(t, out, 200, "")
+	var response map[string]any
+	designOK(t, json.Unmarshal(out.Body.Bytes(), &response))
+	checkDesignPick(t, response["input"].(map[string]any)["model"], name)
+	id := int64(response["chat"].(float64))
+	room, turns := designDecisionChat(t, s, id)
+	if len(turns) != 1 || turns[0].Model != room.Model {
+		t.Fatal(room, turns)
+	}
+	var model any
+	designOK(t, json.Unmarshal([]byte(room.Model), &model))
+	checkDesignPick(t, model, name)
+	return id
+}
+
+func checkDesignPickFallbacks(t *testing.T, dir string, s *store.Store, h http.Handler) {
+	file := settingsFileIn(dir, "design-model.json")
+	designStatus(t, consolePost(h, "/design/model", `{"chat":0,"model":`+designSecondPick+`}`), 200, "")
+	writeTestFile(t, projectConfigPath(dir), strings.Replace(designRoomConfig, `"codex:first","codex:second"`, `"codex:first"`, 1))
+	checkDesignPick(t, designRead(t, h, "/api/settings")["design_model"], "first")
+	checkDesignPickSend(t, s, h, 0, "first")
+	writeTestFile(t, projectConfigPath(dir), designRoomConfig)
+	for _, invalid := range []string{
+		`not JSON`,
+		`{"provider":"codex","model":"second","effort":"high","service_tier":"priority"}`,
+		`{"provider":"codex","model":"second","effort":"low","service_tier":"unknown"}`,
+	} {
+		writeTestFile(t, file, invalid)
+		checkDesignPick(t, designRead(t, h, "/api/settings")["design_model"], "first")
+	}
+}
+
+func checkDesignPickShared(t *testing.T, dir string, h http.Handler) {
+	other, _, _, otherHTTP := assistantConsole(t)
+	data, err := json.Marshal(map[string]any{"project": map[string]any{"settings": settingsDir(dir)}})
+	designOK(t, err)
+	writeTestFile(t, projectConfigPath(other), string(data))
+	designStatus(t, consolePost(otherHTTP, "/design/model", `{"chat":0,"model":`+designSecondPick+`}`), 200, "")
+	checkDesignPick(t, designRead(t, h, "/api/settings")["design_model"], "second")
+	designStatus(t, consolePost(h, "/design/model", `{"chat":0,"model":`+designFirstPick+`}`), 200, "")
+	checkDesignPick(t, designRead(t, otherHTTP, "/api/settings")["design_model"], "first")
+	if _, err := os.Stat(filepath.Join(other, ".theora", "config", "design-model.json")); !os.IsNotExist(err) {
+		t.Fatal("pick was written outside shared settings", err)
+	}
+}
+
+func checkDesignPickWriteFailure(t *testing.T, dir string, s *store.Store, h http.Handler, chat int64) {
+	file := settingsFileIn(dir, "design-model.json")
+	designOK(t, os.Remove(file))
+	designOK(t, os.Mkdir(file, 0700))
+	before, err := s.DesignChats(context.Background())
+	designOK(t, err)
+	designStatus(t, consolePost(h, "/design/model", `{"chat":0,"model":`+designSecondPick+`}`), 500, "")
+	after, err := s.DesignChats(context.Background())
+	designOK(t, err)
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("failed new pick changed rooms", before, after)
+	}
+	designStatus(t, consolePost(h, "/design/model", fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, designSecondPick)), 500, "")
+	checkDesignPick(t, designRead(t, h, fmt.Sprintf("/api/design/%d", chat))["chat"].(map[string]any)["model"], "second")
+}
+
 func checkDesignRoomWindow(t *testing.T, dir string, s *store.Store, h http.Handler, chat int64, model string) {
 	// The stored capability window wins over the role entry's 9999.
 	withWindow := model[:len(model)-1] + `,"context_tokens":2345}`
@@ -130,7 +277,7 @@ func checkDesignRoomWindow(t *testing.T, dir string, s *store.Store, h http.Hand
 
 func checkDesignRoomModelRejections(t *testing.T, h http.Handler, chat int64, model string) {
 	body := fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, model)
-	for _, invalid := range []string{`{"chat":0,"model":` + model + `}`, fmt.Sprintf(`{"chat":%d,"model":null}`, chat), fmt.Sprintf(`{"chat":%d,"model":{"provider":"codex","model":"outside","effort":"high"}}`, chat), fmt.Sprintf(`{"chat":%d,"model":{"provider":"codex","model":"second","effort":"high"}}`, chat), fmt.Sprintf(`{"chat":%d,"model":%s,"extra":1}`, chat, model), fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, model[:len(model)-1]+`,"context_tokens":9999}`), fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, model[:len(model)-1]+`,"fallback":[{"provider":"codex","model":"other"}]}`)} {
+	for _, invalid := range []string{`{"chat":-1,"model":` + model + `}`, `{"chat":0,"model":{"provider":"codex","model":"outside","effort":"high"}}`, fmt.Sprintf(`{"chat":%d,"model":null}`, chat), fmt.Sprintf(`{"chat":%d,"model":{"provider":"codex","model":"outside","effort":"high"}}`, chat), fmt.Sprintf(`{"chat":%d,"model":{"provider":"codex","model":"second","effort":"high"}}`, chat), fmt.Sprintf(`{"chat":%d,"model":%s,"extra":1}`, chat, model), fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, model[:len(model)-1]+`,"context_tokens":9999}`), fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, model[:len(model)-1]+`,"fallback":[{"provider":"codex","model":"other"}]}`)} {
 		designStatus(t, consolePost(h, "/design/model", invalid), 400, "")
 	}
 	designStatus(t, consolePost(h, "/design/model", `{"chat":99999,"model":`+model+`}`), 404, "")
