@@ -183,15 +183,16 @@ assert.equal(run('assistantSettingsReads'),1,'assistant refresh re-read settings
 console.log('PASS assistant uses one saved settings read and zero live model-list reads');
 
 await move('/design?project=A');
-assert.equal($('design-model').value,'codex:first','new room did not start at reviewer first');
-$('design-model').click();$('design-model-list').querySelector('[data-value="codex:second"]').click();
+assert.equal($('design-model').value,'codex:second','new room did not start at the last explicit pick');
 const savesBeforeNew=calls.filter(c=>c.path==='/design/model').length;
+$('design-model').click();$('design-model-list').querySelector('[data-value="codex:second"]').click();
 $('design-text').value='new room';$('design-text').oninput();$('design-send').click();
 await waitFor(()=>calls.filter(c=>c.path==='/design/send').length===2);
 const newSend=calls.filter(c=>c.path==='/design/send').at(-1);
 assert.equal(newSend.body.chat,0);assert.equal(newSend.body.model.model,'second');
 await waitFor(()=>run('location.pathname').startsWith('/design/'));
-assert.equal(calls.filter(c=>c.path==='/design/model').length,savesBeforeNew,'unsaved room issued a room-model POST');
+await waitFor(()=>calls.filter(c=>c.path==='/design/model').length===savesBeforeNew+1);
+assert.equal(calls.filter(c=>c.path==='/design/model').at(-1).body.chat,0,'new room pick did not use chat 0');
 await move('/design/1');
 assert.equal($('design-model').value,'codex:second');assert.equal($('design-model').designModel.effort,'low');assert.equal($('design-fast').getAttribute('aria-pressed'),'true');
-console.log('PASS room model: reviewer-first new room, no Default, immediate serialized model/effort/Fast saves, first-send snapshot and persisted assistant selection on re-entry');
+console.log('PASS room model: last-pick new room, no Default, immediate serialized model/effort/Fast saves including chat 0, first-send snapshot and persisted assistant selection on re-entry');

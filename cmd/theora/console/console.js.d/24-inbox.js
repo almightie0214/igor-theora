@@ -80,7 +80,7 @@ async function retroStartDialog(button) {
   const settings=await get('/api/settings');
   if(!dialog.isConnected)return;
   form.settings=settings;
-  const first=settings.roles?.reviewer?.[0];
+  const first=settings.design_model||settings.roles?.reviewer?.[0];
   if(first){form.model={provider:first.provider,model:first.model,effort:first.effort||''};if(first.service_tier)form.model.service_tier=first.service_tier;}
   $('retro-start-model').innerHTML=V.retroStartModels(settings,form.model);
   $('retro-start-model').value=form.model.provider?form.model.provider+':'+form.model.model:'';
