@@ -101,6 +101,41 @@ func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64
 	return turnID, tx.Commit()
 }
 
+func (s *Store) AddHandoverChat(ctx context.Context, key, text string, attachment DesignAttachment, model, mode string, folders []string, at time.Time) (id int64, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer rollback(tx, &err)
+	res, err := tx.ExecContext(ctx, `INSERT INTO telegram_messages(key,chat_id,message_id,goal_id,task_id,sent_at) VALUES(?,0,0,'','',?) ON CONFLICT(key) DO NOTHING`, key, timestamp(at))
+	if err != nil {
+		return 0, err
+	}
+	count, err := res.RowsAffected()
+	if err != nil || count == 0 {
+		return 0, err
+	}
+	if err = checkDesignChatScope(mode, folders); err != nil {
+		return 0, err
+	}
+	input := DesignTurnInput{Text: text, Attachments: []DesignAttachment{attachment}, Model: model, Mode: "queue", RequestID: key, ScopeMode: mode, ScopeFolders: folders}
+	if err = checkDesignTurnInput(input); err != nil {
+		return 0, err
+	}
+	id, err = createDesignInputChat(ctx, tx, input, at)
+	if err != nil {
+		return 0, err
+	}
+	hash, err := designRequestHash(id, input)
+	if err != nil {
+		return 0, err
+	}
+	if _, err = insertDesignTurn(ctx, tx, id, input, hash, at); err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
 func (s *Store) AssistantTelegramTurns(ctx context.Context, chat int64) ([]DesignTurn, error) {
 	return designTurns(ctx, s.db, `t.chat_id IN (SELECT id FROM design_chats WHERE kind='telegram') AND (t.answer IS NOT NULL OR t.error<>'') AND EXISTS(SELECT 1 FROM telegram_messages m WHERE m.key='assistant-in:'||t.id AND m.chat_id=?) ORDER BY t.id`, chat)
 }

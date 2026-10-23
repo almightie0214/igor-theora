@@ -137,8 +137,42 @@ func TestHarnessConfiguration(t *testing.T) {
 		{"ConfigSharedPathsRejectsInvalid", checkConfigSharedPathsRejectsInvalid},
 		{"LoadMCP", checkLoadMCP},
 		{"AssistantConfig", checkAssistantConfig},
+		{"AssistantDefaults", checkAssistantDefaults},
 	} {
 		t.Run(tc.name, tc.run)
+	}
+}
+
+func checkAssistantDefaults(t *testing.T) {
+	want := &Assistant{Mode: "sandbox", Folders: []string{}, DetectThreshold: 0.65,
+		Rules: []AssistantRule{
+			{Kind: "run", Target: []string{"theora", "status"}, Outside: true, Action: "allow"},
+			{Kind: "run", Target: []string{"theora", "usage"}, Outside: true, Action: "allow"},
+			{Kind: "run", Target: []string{"theora", "task"}, Outside: true, Action: "ask"},
+			{Kind: "run", Target: []string{"theora", "task"}, Outside: false, Action: "ask"},
+		}}
+	if got := DefaultAssistant(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("assistant defaults = %#v; want %#v", got, want)
+	}
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "core", "design", "11-config.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, found := strings.Cut(string(data), "### 11.5 ")
+	if !found {
+		t.Fatal("missing assistant settings section")
+	}
+	_, block, found := strings.Cut(section, "```json\n")
+	if !found {
+		t.Fatal("missing assistant defaults JSON")
+	}
+	block, _, found = strings.Cut(block, "```")
+	if !found {
+		t.Fatal("unclosed assistant defaults JSON")
+	}
+	cfg, err := Parse(filepath.Join(t.TempDir(), "theora.json"), []byte(block))
+	if err != nil || len(cfg.Unknown) != 0 || !reflect.DeepEqual(cfg.Assistant, want) {
+		t.Fatalf("documented assistant defaults = %#v; error = %v", cfg, err)
 	}
 }
 
@@ -305,13 +339,13 @@ func testAssistantSavedRules(t *testing.T, path string, original []byte) {
 		}
 		checkAssistantFields(t, original, assistantData(t, path))
 	}
-	if a := loadAssistant(t, path); len(a.Rules) != 3 || !reflect.DeepEqual(a.Rules[2], rule) {
+	if a := loadAssistant(t, path); len(a.Rules) != 5 || !reflect.DeepEqual(a.Rules[4], rule) {
 		t.Fatalf("duplicate rule or wrong target: %#v", a)
 	}
 	if err := SaveAssistantSettings(path, "  나래  ", "unrestricted", nil, 1, nil); err != nil {
 		t.Fatal(err)
 	}
-	if a := loadAssistant(t, path); len(a.Rules) != 3 || a.Name != "나래" || a.Mode != "unrestricted" || a.DetectThreshold != 1 || len(a.Folders) != 0 || strings.Contains(string(assistantData(t, path)), "  나래  ") {
+	if a := loadAssistant(t, path); len(a.Rules) != 5 || a.Name != "나래" || a.Mode != "unrestricted" || a.DetectThreshold != 1 || len(a.Folders) != 0 || strings.Contains(string(assistantData(t, path)), "  나래  ") {
 		t.Fatalf("settings lost rules or were not updated: %#v", a)
 	}
 	checkAssistantFields(t, original, assistantData(t, path))

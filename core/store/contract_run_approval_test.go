@@ -18,6 +18,7 @@ func TestRunApproval(t *testing.T) {
 		{"ApproveRunOnce", checkApproveRunOnce},
 		{"ApproveRunConcurrentStores", checkApproveRunConcurrentStores},
 		{"RecordRunResultAtomic", checkRecordRunResultAtomic},
+		{"CurrentHandover", checkCurrentHandover},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -149,6 +150,86 @@ func checkRecordRunResultAtomic(t *testing.T) {
 	if err := s.RecordRunResult(ctx, ref, request.Seq, result); !errors.Is(err, ErrRunRequestDecided) || before != goalUpdateSnapshot(t, s) {
 		t.Fatalf("duplicate result=%v", err)
 	}
+}
+
+func checkCurrentHandover(t *testing.T) {
+	for _, row := range []struct {
+		name, next string
+		failure    graph.Failure
+		current    bool
+		handed     bool
+	}{
+		{"needs input escalate", "", graph.NeedsInput, true, true},
+		{"other blocked escalate", "", graph.GateFailed, true, true},
+		{"new escalate", "escalate", graph.NeedsInput, true, true},
+		{"consult after escalate", "consult", graph.NeedsInput, true, true},
+		{"running after escalate", "running", graph.NeedsInput, false, true},
+		{"reply after escalate", "reply", graph.NeedsInput, false, true},
+		{"failed after escalate", "failed", graph.NeedsInput, false, true},
+		{"designer after escalate", "designer", graph.NeedsInput, false, true},
+		{"limit only", "limit", graph.NeedsInput, false, true},
+		{"previous question then limit", "older", graph.NeedsInput, false, true},
+		{"command result consumed", "result", graph.NeedsInput, false, false},
+		{"command denial consumed", "denied", graph.NeedsInput, false, false},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			s := newStore(t)
+			ref := seedUpdateGoal(t, s)
+			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			blocking := actionRun(t, s, ref, "implement", row.failure)
+			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: row.failure, Question: "Choose?", MaxAttempts: 1})
+			var request RunRequest
+			if row.next != "limit" {
+				request = addRunRequest(t, s, ref)
+			}
+			current := advanceHandover(t, s, ref, &blocking, request, row.next)
+			if !row.current {
+				current = 0
+			}
+			block := Run{ID: blocking, GoalID: ref.GoalID, TaskID: ref.ID}
+			got, err := s.MaestroHandover(context.Background(), block)
+			if err != nil || got != current {
+				t.Fatalf("current handover=%d err=%v want=%d", got, err, current)
+			}
+			checkHandedOver(t, s, block, row.handed)
+		})
+	}
+}
+
+func advanceHandover(t *testing.T, s *Store, ref graph.TaskRef, blocking *int64, request RunRequest, next string) int64 {
+	ctx := context.Background()
+	current := request.MaestroRun
+	var err error
+	switch next {
+	case "escalate":
+		current = endedMaestro(t, s, ref, "succeeded", "", `{"action":"escalate","reason":"again"}`)
+	case "consult":
+		id := endedMaestro(t, s, ref, "succeeded", "", `{"action":"reply","text":"advice"}`)
+		err = s.AppendEvent(ctx, id, "note", `{"maestro_trigger":{"kind":"consult"}}`, time.Now())
+	case "running":
+		_, err = s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "maestro", StartedAt: time.Now()})
+	case "reply":
+		endedMaestro(t, s, ref, "succeeded", "", `{"action":"reply","text":"later"}`)
+	case "failed":
+		endedMaestro(t, s, ref, "failed", graph.ProviderUnavailable, `{"action":"escalate","reason":"unfinished"}`)
+	case "designer":
+		endedMaestro(t, s, ref, "succeeded", "", `{"action":"escalate","to":"designer","reason":"consult"}`)
+	case "older":
+		*blocking = actionRun(t, s, ref, "implement", graph.NeedsInput)
+		fallthrough
+	case "limit":
+		err = s.AppendEvent(ctx, *blocking, "note", `{"maestro":"limit reached"}`, time.Now())
+	case "denied":
+		err = s.ApproveRun(ctx, ref, request.Seq, false, "human")
+	case "result":
+		if err = s.ApproveRun(ctx, ref, request.Seq, true, "human"); err == nil {
+			err = s.RecordRunResult(ctx, ref, request.Seq, RunResult{Output: "done"})
+		}
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return current
 }
 
 func checkHandedOver(t *testing.T, s *Store, blocking Run, want bool) {

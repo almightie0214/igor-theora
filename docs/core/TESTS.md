@@ -120,7 +120,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - DraftReviewHistory — 같은 revision 번호인 다른 초안의 리뷰와 지적 이력을 섞지 않고 각 초안의 재리뷰·등록을 독립적으로 이어 간다. — DESIGN §20.6
 - DesignRegistration — PASS 답은 직전 PASS 뒤 모든 지적의 대응표를 보이며, 리뷰만 요청한 PASS는 등록하지 않고 명시적인 등록 요청은 등록 준비 판본을 reviewer 호출·토큰 없이 재사용하고 아니면 리뷰 PASS 뒤 그 판본을 등록하며, 재사용 조회 실패도 Goal을 쓰지 않고 오류 턴과 실패 run으로 끝나며, 결정 카드 답은 리뷰만 시작할 수 있고 끊긴 리뷰 전용 PASS도 등록 시도·등록 실패 안내 없이 끝나며 지적·steer·중단·중복 요청은 미확정 등록을 실행하지 않는다. — DESIGN §12·§20.6
 - DesignPreview — 설계 stream은 해당 채팅·run·HTTP 시도의 유효 preview와 진행만 게시하고 취소·오류 뒤 조각을 확정 답으로 남기지 않는다. — DESIGN §20.8·§8.2
-- AssistantTurn — 일반 대화의 PC 도구·초안·답·승인·되돌림은 같은 turn에 귀속되고 끊긴 run 연결 일반 입력은 기록된 대화에서 이어 가 결과가 기록된 도구를 다시 실행하지 않으며 끊긴 run의 오염을 물려받고 외부 노출·규칙 없는 행동은 사용자 글과 행동만 보는 판정으로 실행·차단한다. — DESIGN §12·§20
+- AssistantTurn — 일반 대화의 PC 도구·초안·답·승인·되돌림은 같은 turn에 귀속되고 끊긴 run 연결 일반 입력은 기록된 대화에서 이어 가 결과가 기록된 도구를 다시 실행하지 않으며 끊긴 run의 오염을 물려받고 외부 노출·규칙 없는 행동은 사용자 글과 행동만 보는 판정으로 실행·차단하며, handover 입력은 시작부터 오염되어 첨부를 제외한 턴 글로 허용 행동을 판정하고 Task 명령은 승인 카드로 보낸다. — DESIGN §12·§20
 - ChatTurn — review 턴은 재시작 뒤 새 review run으로 실행하고 읽기 도구는 프로세스 cwd와 다른 프로젝트 checkout을 기준으로 읽으며 답을 저장하고, save_draft는 다른 대화의 같은 id 초안을 경고하되 현재 대화의 revision 갱신은 충돌로 경고하지 않고, 등록된 같은 id의 일반 Goal은 등록 시 갱신됨을, `theora-` 접두 Goal은 초안으로 갱신 불가함을 경고한다. — DESIGN §20
 - ChatCheckpoint — 긴 대화는 턴 시작에 오래된 완료 턴을 절반까지, 수동 압축은 완료 턴 전부를 접어 checkpoint·오염을 유지하고 미완료 입력은 보존하며 실패에도 진행하고 초기화는 기록을 남긴다. — DESIGN §20.11
 - ChatPacket — 모든 대화 packet은 지정 순서와 대화 범위·checkout Base를 담고 이전 도구 결과·notice·등록 초안을 제외하며 Base 조회 실패는 표시만 하고 대화를 막지 않는다. — DESIGN §20.4
@@ -219,7 +219,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ExecutionCommands — 계약 1 실행 선택은 요청 generation·범위·선행 closure·최초 순서·프로젝트 종료의 자동시작 OFF를 함께 commit하고 stale 요청은 바꾸지 않으며, Goal 우선순위도 generation 경계에서 원자 저장하고 부적격 목록은 거부하며 끝난 Goal의 순위를 지우는 쓰기도 generation을 올린다. — DESIGN §4.2·§4.10
 - ExecutionActivation — 지원 부모 냉기동 전환만 계약 1과 빈 선택·자동시작을 원자 활성화하며 자식 교체·옛 reader는 이를 초기화하거나 쓰지 못한다. — DESIGN §10·§15.1
 - RunControl — 계약 0 실행 mode·target의 경쟁 쓰기는 원자 처리하고 계약 1의 개별 선택이나 비교 실행을 덮지 않는다. — DESIGN §4.2·§10
-- RunApproval — 표시한 실행 요청의 승인·거부는 유효한 seq 하나에 한 번만 기록되고 이미 결정·만료·불일치한 요청에는 적용되지 않는다. — DESIGN §10·§12.4
+- RunApproval — 표시한 실행 요청의 승인·거부는 유효한 seq 하나에 한 번만 기록되고 이미 결정·만료·불일치한 요청에는 적용되지 않으며, 현재 넘김은 현재 막힘 뒤 최신 비-consult Maestro run의 성공한 미소진 human escalate id로 정하되 기존 사람 넘김 bool 의미를 유지한다. — DESIGN §10·§12.4
 - AssistantDecisions — 비서 승인·Telegram 연결·undo 기록은 해당 turn·요청에 한 번만 귀속되며 동시 승인이나 만료가 중복 실행 권한을 만들지 않는다. — DESIGN §12
 - CommitSignals — 변경 신호는 다른 연결에서 commit을 읽을 수 있는 시점에 표별로 합쳐 전달하고 rollback·연결 교체·종료의 알림 수명을 지키되 commit 훅 뒤 실패의 거짓 알림은 허용한다. — DESIGN §5.2·§15.3·§18.3
 - ScreenQueries — 화면 cursor·run 머리·변경 행은 같은 읽기 snapshot으로 반환하고 취소·다른 출처의 결과를 섞지 않는다. — DESIGN §18.3
@@ -241,6 +241,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - StructureReport — 구조 검사는 같은 입력에 결정적 진단·실제 소스 위치와 종료 코드를 내고 잘못된 옵션을 거부하며 운영 오류를 hard finding보다 우선한다. — DESIGN §3.4
 
 ## cmd/theora
+
+- HandoverChat — UI 시작 프로젝트의 현재 human escalate마다 기본 모델·범위와 고정 요청·전문 첨부를 가진 분석 대화를 Telegram 설정과 무관하게 한 번만 열고 삭제·재시작 뒤에도 사건 기록으로 재생성을 막는다. — DESIGN §19.1·§20.1·§20.3
 
 - ProjectFolders — 폴더 목록은 엄격한 단일 path query로 파일·링크 없이 대소문자 무시 이름순의 이름·절대 경로와 Clean 경로·상위(뿌리는 빈 값)를 주며 빈 path는 OS 분기 없는 드라이브 목록을 준다. 상대 경로·없는 폴더·파일·누락·반복·미지·잘못 인코딩한 query를 거부한다. 새 폴더는 절대 경로 아래에 trim한 이름으로 실제 생성하며 기존 이름·빈 이름·금지 문자·끝의 점·없는/상대/파일 부모·미지 키를 디스크 변경 없이 거부하고 OS의 읽기·생성 실패는 원인 문구와 500으로 돌려준다. 두 경로의 cross-site Sec-Fetch-Site는 403이고 외부 출처의 생성 쓰기는 400이다. — DESIGN §18.11·§13.3
 

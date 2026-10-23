@@ -78,7 +78,9 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no
     "detect_threshold": 0.65,
     "rules": [
       {"kind":"run", "target":["theora","status"], "outside":true, "action":"allow"},
-      {"kind":"run", "target":["theora","usage"], "outside":true, "action":"allow"}
+      {"kind":"run", "target":["theora","usage"], "outside":true, "action":"allow"},
+      {"kind":"run", "target":["theora","task"], "outside":true, "action":"ask"},
+      {"kind":"run", "target":["theora","task"], "outside":false, "action":"ask"}
     ]
   }
 }
@@ -88,11 +90,11 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no
 
 mode는 sandbox 또는 unrestricted, folders는 쓰기 허용 절대 경로(대소문자 무시 중복 금지), detect_threshold는 0보다 크고 1 이하인 주입 감지와 행동 판정의 기준값이다. name·rules·detect_threshold는 다음 대화 턴부터 적용한다. 실행 정책의 mode·folders는 설정 기본값이 아니라 해당 대화의 저장된 범위를 쓰며 메모리 폴더를 허용 폴더에 더한다.
 
-rules의 kind는 run 또는 send(MCP 쓰기 도구), target은 비어 있지 않은 argv 접두 또는 MCP 도구 이름 하나, action은 allow·ask·deny다. outside는 run에만 쓰며 sandbox 밖 실행 여부도 일치해야 한다. 기본 두 명령은 DB를 열어야 해 outside=true다. 맞는 규칙은 거부 > 묻기 > 허용 순, 없으면 행동 판정을 거친다. 파일 쓰기에는 항상 허용 규칙이 없다. 실행·주입 감지와 승인 경계는 §7·§12·§13을 따른다.
+rules의 kind는 run 또는 send(MCP 쓰기 도구), target은 비어 있지 않은 argv 접두 또는 MCP 도구 이름 하나, action은 allow·ask·deny다. outside는 run에만 쓰며 sandbox 밖 실행 여부도 일치해야 한다. 기본 읽기 두 명령은 DB를 열어야 해 outside=true다. `theora task` 접두는 retry·answer·tell·grant·approve 등 Task를 바꾸는 명령을 묶어 outside=true·false 모두 ask다. sandbox·unrestricted 어느 범위에서든 사람이 실제 실행 argv를 승인 카드에서 보고 결정하며, 오염된 run에서도 ask는 행동 판정으로 바뀌지 않는다. 맞는 규칙은 거부 > 묻기 > 허용 순, 없으면 행동 판정을 거친다. 파일 쓰기에는 항상 허용 규칙이 없다. 실행·주입 감지와 승인 경계는 §7·§12·§13을 따른다.
 
-SaveAssistantSettings는 최신 rules를 둔 채 name·mode·folders·threshold를 바꾸며 assistant 키를 삭제하지 않는다. 켜기·끄기는 없고 키가 없으면 기본 프로필·규칙을 쓴다. AddAssistantRule은 정확히 같은 규칙의 중복을 막고 DeleteAssistantRule은 정확히 같은 규칙 하나만 지우며 없으면 오류다. 모두 같은 설정 쓰기 잠금 아래 assistant 밖 아는 키의 원문 값을 보존한다. after(old,new)는 파일 저장 뒤 같은 잠금 안에서 한 번 부르며 callback 오류는 반환하지만 저장을 되돌리지 않는다.
+SaveAssistantSettings는 최신 rules를 둔 채 name·mode·folders·threshold를 바꾸며 assistant 키를 삭제하지 않는다. 켜기·끄기는 없고 키가 없으면 기본 프로필·규칙을 쓴다. AddAssistantRule은 정확히 같은 규칙의 중복을 막고 DeleteAssistantRule은 정확히 같은 규칙 하나만 지우며 없으면 오류다. assistant 키가 이미 있는 설정에 기본 규칙을 자동으로 더하지 않으며, 필요한 `theora task` ask 두 규칙은 운영자가 추가한다. 모두 같은 설정 쓰기 잠금 아래 assistant 밖 아는 키의 원문 값을 보존한다. after(old,new)는 파일 저장 뒤 같은 잠금 안에서 한 번 부르며 callback 오류는 반환하지만 저장을 되돌리지 않는다.
 
-sandbox 폴더의 Low 라벨은 등록된 모든 프로젝트의 sandbox 대화 folders와 sandbox 기본값 folders, 공용 tmp의 합집합이다. OS 라벨은 호스트 전역 권한이므로 기본값 저장도 범위 변경·삭제와 같은 전체 프로젝트 대화 목록을 쓴다. 기본값 저장·대화 범위 변경·삭제 뒤 합집합에서 빠진 폴더만 해제하므로 다른 대화나 다음 새 대화의 권한을 잃지 않는다. 실행 중 run의 snapshot 때문에 해제를 미루지는 않는다. 콘솔의 첫 입력·선택 답의 새 대화 분기·범위 변경·삭제·기본값 저장과 Telegram의 생성·재생성은 UI 인스턴스가 소유한 같은 대화 범위 잠금 안에서 처리한다. 설정 읽기부터 대화 생성·입력 수용, 범위 목록 읽기부터 저장·라벨 적용까지 한 경계로 묶어, 지난 기본값을 가진 Telegram 대화가 그 폴더의 라벨 해제 뒤 생성되지 않게 한다.
+sandbox 폴더의 Low 라벨은 등록된 모든 프로젝트의 sandbox 대화 folders와 sandbox 기본값 folders, 공용 tmp의 합집합이다. OS 라벨은 호스트 전역 권한이므로 기본값 저장도 범위 변경·삭제와 같은 전체 프로젝트 대화 목록을 쓴다. 기본값 저장·대화 범위 변경·삭제 뒤 합집합에서 빠진 폴더만 해제하므로 다른 대화나 다음 새 대화의 권한을 잃지 않는다. 실행 중 run의 snapshot 때문에 해제를 미루지는 않는다. 콘솔의 첫 입력·선택 답의 새 대화 분기·범위 변경·삭제·기본값 저장과 Telegram의 생성·재생성, 넘김 분석 대화 생성은 UI 인스턴스가 소유한 같은 대화 범위 잠금 안에서 처리한다. 설정 읽기부터 대화 생성·입력 수용, 범위 목록 읽기부터 저장·라벨 적용까지 한 경계로 묶어, 지난 기본값을 가진 Telegram 대화가 그 폴더의 라벨 해제 뒤 생성되지 않게 한다.
 
 근거 구현: [대화 설정](../../../core/config/assistant.go).
 

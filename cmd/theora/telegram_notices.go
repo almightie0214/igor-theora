@@ -307,6 +307,6 @@ func (b *telegramBot) watch(ctx context.Context, s *store.Store) {
 		case <-ch:
 			take()
 		}
-		_ = b.notify(ctx, s)
+		_ = b.checkNotices(ctx, s)
 	}
 }

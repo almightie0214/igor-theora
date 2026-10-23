@@ -78,6 +78,17 @@ func TaskHandedOver(ctx context.Context, s *store.Store, task graph.Task) (bool,
 	return s.MaestroHandedOver(ctx, MaestroBlockingRun(runs))
 }
 
+func TaskHandover(ctx context.Context, s *store.Store, task graph.Task) (int64, error) {
+	if task.Status != graph.Blocked || strings.HasPrefix(task.BlockedReason, "closed: ") {
+		return 0, nil
+	}
+	runs, err := s.Runs(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, nil)
+	if err != nil {
+		return 0, err
+	}
+	return s.MaestroHandover(ctx, MaestroBlockingRun(runs))
+}
+
 func (e *Engine) selectMaestro(ctx context.Context) (*maestroCandidate, error) {
 	tasks, _, err := e.graph(ctx)
 	if err != nil {

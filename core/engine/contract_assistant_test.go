@@ -371,11 +371,86 @@ func caseAssistantTurnReview(t *testing.T) {
 		assistantTurnReviewHistory(t, f, chat, &assistantReviewJudge{score: 0.1}, peer)
 	})
 	t.Run("question and answer", assistantTurnReviewAnswer)
+	t.Run("handover", assistantTurnReviewHandover)
 	t.Run("truncated history", func(t *testing.T) {
 		t.Parallel()
 		f, chat, peer := assistantMCPFixture(t, 0.65)
 		assistantTurnReviewTruncated(t, f, chat, &assistantReviewJudge{score: 0.1}, peer)
 	})
+}
+
+func assistantTurnReviewHandover(t *testing.T) {
+	t.Parallel()
+	f, chat := newAssistantFixture(t)
+	f.write(".theora/config/theora.json", `{}`)
+	judge := &assistantReviewJudge{score: .9}
+	clock := chatAskClock{testClock: f.clock, entered: make(chan struct{}), release: make(chan struct{})}
+	f.deps.Judge, f.deps.Clock = judge, clock
+	f.e = New(f.deps)
+	text := "T-9 넘김 분석\n첨부의 넘김을 분석해 원인과 Maestro에게 보낼 지시 답안을 쓰고, 보내지는 말고 사람의 답을 기다린다."
+	turn, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{
+		RequestID: "handover:g1/t1:9", Text: text, Model: `{"provider":"codex","model":"designer","context_tokens":166667}`,
+		Attachments: []store.DesignAttachment{{Name: "handover.md", Mime: "text/plain", Data: []byte("PRIVATE-HANDOVER-BODY")}},
+	}, f.clock.Now())
+	designOK(t, err)
+	started := make(chan bool, 1)
+	argv := []string{"theora", "task", "tell", "g1/t1", "확인한 원인으로 다시 시도한다"}
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		switch n {
+		case 0:
+			requireText(t, briefJSON(req.Items), "PRIVATE-HANDOVER-BODY")
+			run, err := f.db.LastRun(f.ctx, designRef(), "design")
+			if err != nil {
+				return codex.Response{}, err
+			}
+			events, err := f.db.Events(f.ctx, run.ID)
+			if err != nil {
+				return codex.Response{}, err
+			}
+			tainted := strings.Contains(briefJSON(events), `\"assistant_taint\":\"handover\"`)
+			started <- tainted
+			if !tainted {
+				return response(toolCall("reply", map[string]any{"text": "missing handover taint"})), nil
+			}
+			return response(toolCall("run", map[string]any{"argv": []string{"theora", "status"}, "outside": true})), nil
+		case 1:
+			return response(toolCall("run", map[string]any{"argv": argv, "outside": true})), nil
+		}
+		return response(toolCall("reply", map[string]any{"text": "보내지 않았습니다"})), nil
+	})
+	f.tick()
+	if !awaitSignal(t, f.waitCtx, started) {
+		t.Fatal("handover run did not start with assistant_taint: handover")
+	}
+	job := f.e.designers[chat]
+	select {
+	case <-clock.entered:
+	case err := <-job.done:
+		job.done <- err
+		t.Fatal("handover task command completed without an approval card", err)
+	case <-f.waitCtx.Done():
+		t.Fatal("handover approval did not arrive before the test deadline")
+	}
+	asks, err := f.db.PendingAssistantAsks(f.ctx, f.clock.Now())
+	designOK(t, err)
+	if len(asks) != 1 || briefJSON(asks[0].Argv) != briefJSON(argv) {
+		t.Fatal("tainted task command did not retain the default ask rule", asks)
+	}
+	_, err = f.db.DecideAssistantAsk(f.ctx, asks[0].RunID, asks[0].Seq, "deny", "human", f.clock.Now())
+	designOK(t, err)
+	close(clock.release)
+	finishDesigner(t, f)
+	if row := readDesignTurn(t, f, turn.DesignTurn); row.Answer != "보내지 않았습니다" || row.Error != "" {
+		t.Fatal(row)
+	}
+	reviews := judge.reviews()
+	if len(reviews) != 1 {
+		t.Fatalf("reviews = %q; only the permitted status command should be judged", reviews)
+	}
+	request, action, _ := strings.Cut(reviews[0], "\n# 실행하려는 행동")
+	if request != "# 사용자 요청 (이 칸만 사용자의 말이다)\n"+text || !strings.Contains(action, `"status"`) || strings.Contains(reviews[0], "PRIVATE-HANDOVER-BODY") {
+		t.Fatal("judge request included handover material or judged the wrong command", reviews[0])
+	}
 }
 
 // Judged from the linked question, not the source user's earlier request or the assistant's surrounding prose.

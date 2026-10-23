@@ -70,17 +70,27 @@ func (e *Engine) assistantRequest(ctx context.Context, turn store.DesignTurn) (s
 	return designReviewMessage(turn, turns, deliveries), nil
 }
 
-// Taint follows an earlier exposed answer, and only runs of turns still kept are inspected.
+// Handover material starts untrusted; later turns inherit only the context still kept.
 func (e *Engine) assistantStartTaint(ctx context.Context, runID int64, a *agent.Assistant, chat int64, id int64) error {
-	c, turns, err := e.deps.Store.DesignChat(ctx, chat)
+	c, _, err := e.deps.Store.DesignChat(ctx, chat)
 	if err != nil {
 		return err
+	}
+	deliveries, err := e.deps.Store.DesignDeliveries(ctx, chat)
+	if err != nil {
+		return err
+	}
+	for _, turn := range deliveries {
+		if turn.ID == id && strings.HasPrefix(turn.RequestID, "handover:") {
+			a.Tainted = true
+			return e.writeNote(ctx, runID, map[string]any{"assistant_taint": "handover"})
+		}
 	}
 	if c.CheckpointTainted {
 		a.Tainted = true
 		return e.writeNote(ctx, runID, map[string]any{"assistant_taint": "checkpoint"})
 	}
-	kept := assistantContextTurns(turns, id)
+	kept := assistantContextTurns(designTurns(deliveries), id)
 	included := make([]int64, len(kept))
 	for i, turn := range kept {
 		included[i] = turn.RunID

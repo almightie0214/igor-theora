@@ -31,6 +31,8 @@ func DefaultAssistant() *Assistant {
 		Rules: []AssistantRule{
 			{Kind: "run", Target: []string{"theora", "status"}, Outside: true, Action: "allow"},
 			{Kind: "run", Target: []string{"theora", "usage"}, Outside: true, Action: "allow"},
+			{Kind: "run", Target: []string{"theora", "task"}, Outside: true, Action: "ask"},
+			{Kind: "run", Target: []string{"theora", "task"}, Outside: false, Action: "ask"},
 		}}
 }
 

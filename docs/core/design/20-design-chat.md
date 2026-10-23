@@ -10,6 +10,10 @@
 
 대화의 작업 범위는 `mode`(sandbox/unrestricted)와 `folders`(JSON 배열)다. `AddDesignChat`은 호출자(`cmd/theora`)가 설정 `assistant.mode`·`folders`(키가 없으면 `DefaultAssistant()` 값)를 복사해 넘긴 범위로 시작한다. `core/store`는 `core/config`를 import하지 않으므로(§3.4) 설정 해석은 호출자가 맡고 store는 범위 검증과 저장만 한다. store의 `checkDesignChatScope`는 설정과 같은 mode·folders 규칙을 `ErrDesignChatMode`·`ErrDesignChatFolders`로 검증한다. `SetDesignChatScope`는 그 검증을 지난 범위만 저장하고, 검증 실패는 저장된 값을 바꾸지 않는다. `DeleteDesignChat`은 run이 연결된 턴 중 미완료(`answer IS NULL AND error=''`)이거나 연결 run의 `status='running'`인 턴이 하나라도 있으면 `ErrDesignChatRunning`으로 거부한다. 정지·답 저장만으로 대기 중이 되지 않고 run 정리가 끝나야 하며, 끊긴 run의 미완료 턴도 작업 중이다. run 없는 ready·queued·steer 입력과 미답 결정 카드만 있으면 대기 중이므로 함께 지운다. 이 판정은 `DesignChat.Running`이며, `designChatColumns`와 삭제 검사가 SQL 한 조각을 공유한다. writer 잠금 아래 검사와 첨부·턴·초안·대화 행 삭제를 한 transaction에서 하며 거부 시 행을 바꾸지 않는다. `goals`·`runs`·`events`는 실행 증거로 남는다. `kind='telegram'`인 대화 하나는 `TelegramChat`이 다른 종류의 단일 대화 조회와 같은 방식(읽기 먼저, 없을 때만 쓰기 잠금 안에서 생성)으로 찾거나 만들며 제목은 `Telegram`이다. 지운 Telegram 대화는 다음 글이 새로 만든다.
 
+UI 시작 프로젝트에 현재 사람 넘김(`TaskHandover`, §19.1)이 생기면 UI 알림 감시가 Telegram 설정과 무관하게 넘김마다 새 대화를 연다. 기본 모델은 `designInitialModel`, 범위는 설정 assistant(키가 없으면 `DefaultAssistant()`)이며 기본값 조회부터 입력 수용까지 UI의 대화 범위 잠금 안에서 처리한다. `AddHandoverChat`은 writer transaction 하나에서 대화(kind 빈 값)·queue 입력·`telegram_messages`의 `handover:<goal>/<task>:<Maestro run id>` 기록을 함께 만든다. 기록의 chat_id·message_id는 0이며, 이미 기록이 있으면 아무것도 만들지 않는다. 이 기록은 대화를 지워도 남으므로 재시작·삭제 뒤 같은 넘김을 다시 열지 않고, 재escalate는 새 run으로 새 대화를 연다. 엔진 run의 events에는 쓰지 않아 마지막 event를 보는 한도 판정에 영향을 주지 않는다. 생성 뒤 프로젝트를 깨우고 변경 신호를 낸다.
+
+넘김 첫 입력은 `T-<n> 넘김 분석`과 `첨부의 넘김을 분석해 원인과 Maestro에게 보낼 지시 답안을 쓰고, 보내지는 말고 사람의 답을 기다린다.` 두 줄의 엔진 고정 글이다. 다른 agent의 글은 사용자 요청으로 해석되지 않도록 Task 라벨·제목·`<goal>/<task>`·막힘 사유 전문(needs_input 질문 포함)·escalate 사유 전문·Maestro run id를 `handover.md`(text/plain) 첨부에만 싣는다. request_id는 넘김 기록 키이며 `accepts_choices`는 거짓이라 평문 질문을 쓴다.
+
 수용 입력은 text·첨부·model snapshot·`accepts_choices`와 전달 상태를 가진다. composer를 바꿔도 이미 수용된 입력을 소급해서 바꾸지 않는다. 변경 가능한 것은 아직 실행되지 않은 queued 입력이며 version CAS를 거치는 queue edit뿐이다. 생성 id는 화면 입력 순서일 뿐 실행 순서가 아니다.
 
 | 전달 상태 | 의미 |
@@ -48,7 +52,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 설계자는 예약 Task `theora-designer/designer`의 슬롯 밖 background 작업이다. 대화마다 `e.designers[chat]` job 하나이며 대화 간 동시 상한은 따로 없다. 한 대화는 한 번에 하나만 실행하고 다른 대화는 기다리지 않는다. 일반·revise·질문 답·compact는 stage `design`, review는 `design_review`다. attempt는 0, round는 그 stage의 run 수+1이다.
 
-대화 kind와 무관하게 모든 일반 턴은 Role=designer, Design과 Assistant 정책을 함께 채운 한 실행 경로를 쓴다. worktree를 만들거나 정리하지 않는다. PC 파일 도구는 절대 경로와 승인·되돌림 정책을 쓰고 run 기본 cwd는 프로젝트 checkout이며 {tmp} 전개가 없다. 엔진 교체는 활성 설계 job을 읽기 worker로 세어 완료를 기다리고 대기 상한은 3분이다(§15).
+대화 kind와 무관하게 모든 일반 턴은 Role=designer, Design과 Assistant 정책을 함께 채운 한 실행 경로를 쓴다. request_id가 `handover:`로 시작하는 입력은 처음부터 오염된 채 시작하고 `assistant_taint: handover` note를 남긴다. 그 답이 문맥에 남는 동안 다음 턴도 기존 history 오염 규칙으로 이어받는다. 넘김 대화의 모든 턴은 grill 대신 handover skill로 원인과 Maestro 지시 답안을 제시하고 사람의 답을 기다리며, 보내라는 요청 뒤에만 `run`으로 승인 카드를 띄운다(§12.6). worktree를 만들거나 정리하지 않는다. PC 파일 도구는 절대 경로와 승인·되돌림 정책을 쓰고 run 기본 cwd는 프로젝트 checkout이며 {tmp} 전개가 없다. 엔진 교체는 활성 설계 job을 읽기 worker로 세어 완료를 기다리고 대기 상한은 3분이다(§15).
 
 설계 턴의 `MaxTotalTokens`·`MaxRunDuration`은 전역 `limits`를 그대로 쓴다. 창이 큰 모델은 컴팩션 전에 많이 읽으므로 설계 턴만 더 작은 누적 상한을 두지 않는다. CacheKey는 `design-chat:<chat>`다. reviewer run은 reviewer 설정·한도를 사용한다.
 
@@ -88,7 +92,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 ### 20.5 초안·결정 카드·새 대화
 
-대화·초안 작업은 사용자 결과 확인을 먼저 한다. 새 대화나 초안 없는 대화는 grill로 결과와 확인 방법을 정하고 `이 내용으로 설계하겠습니다.`로 동의를 묻는다. 일반 reply나 결정 카드로 물을 수 있으며, 다음 사용자 메시지·카드 답이 동의하면 같은 run에서 초안을 작성해 save_draft하고 `draft_action review`로 끝낸다. 결과를 보기 전에 초안 작성을 요청해도 이 확인을 먼저 한다. 저장된 초안의 §0 결과를 바꿀 때도 변경 결과를 보여 주고 동의 뒤 저장한다. 저장된 초안을 바꿔 저장했으면 `review`를 제안하되 사람이 명시적으로 등록을 요청한 턴이면 `register`를 제안한다. 초안 작성 동의는 등록 승인과 별개다.
+대화·초안 작업은 사용자 결과 확인을 먼저 한다. 넘김 분석 대화는 §12.6의 handover skill을 따르며, 그 밖의 새 대화나 초안 없는 대화는 grill로 결과와 확인 방법을 정하고 `이 내용으로 설계하겠습니다.`로 동의를 묻는다. 일반 reply나 결정 카드로 물을 수 있으며, 다음 사용자 메시지·카드 답이 동의하면 같은 run에서 초안을 작성해 save_draft하고 `draft_action review`로 끝낸다. 결과를 보기 전에 초안 작성을 요청해도 이 확인을 먼저 한다. 저장된 초안의 §0 결과를 바꿀 때도 변경 결과를 보여 주고 동의 뒤 저장한다. 저장된 초안을 바꿔 저장했으면 `review`를 제안하되 사람이 명시적으로 등록을 요청한 턴이면 `register`를 제안한다. 초안 작성 동의는 등록 승인과 별개다.
 
 초안은 `# <무엇을 무엇으로 한다> (<id>)` 제목(40자 이내), 결과 요약, `## 0. 결과`, `## 1. 부족한 것`, 설계, 하지 않는 것, Task 순서다. 부족한 것은 직접 확인한 파일:행 근거와 함께 번호를 붙이고 모든 항목을 Task나 제외 범위에 배정한다. Task는 한 구현 실행에 맞는 약 300줄 단위로 묶고 담당 부족한 것 번호를 적는다. 카드 summary는 결과 한 줄 200자 이내이며 Markdown·Goal 카드·Task spec을 맞춘다. 등록 시 엔진이 붙이는 전체 리뷰 Task는 초안에 넣지 않는다. 역할별 권한의 정본은 §12다.
 
