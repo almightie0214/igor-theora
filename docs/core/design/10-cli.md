@@ -17,6 +17,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 | `theora logout [--provider codex\|claude\|xai] [--account <key>]` | 기본 key는 provider 이름. 그 인증 파일을 지우고 우선순위 목록에서 빼며 번호 사용 표시 파일은 유지 (§8) |
 | `theora goal add <goal.json>` | 검증 후 Goal·Task를 원자 등록 (§10.3) |
 | `theora goal update <goal.json>` | 등록본 수정·Task 및 선행 추가 (§10.4) |
+| `theora goal show <goal>` | 저장된 Goal 카드를 goal add 형식 JSON으로 읽기 전용 출력 (§10.4) |
 | `theora goal close <goal> <reason>` | done 아닌 Task를 `closed: <reason>`으로 닫음 (§10.4) |
 | `theora goal issue <goal>` | issue 사본이 있으면 번호 출력, 없으면 생성 (§10.3) |
 | `theora compare add <plan.json>` | 원 Task의 병합 attempt base에서 arm별 비교 Goal 등록 (§10.7) |
@@ -45,7 +46,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 **표시 번호.** 프로젝트 DB별 Goal·Task 번호는 1부터 세고 0을 채우지 않는다. 사람에게 보이는 Goal 번호는 등록 목록의 프로젝트 접두를 써서 `<접두>-<n>`(예: `IT-5`), Task 번호는 `T-<n>`이다. 프로젝트 경로는 `sameProjectPath`로 비교하며 CLI는 명령마다, Telegram은 알림 생성마다 목록을 읽어 접두 변경을 반영한다. 목록 파일이 없거나 정상으로 읽은 목록에 그 경로가 없으면 접두는 `G`로 확정된다. 목록 읽기 실패에서는 표시만 `G`로 하고, 표시 때문에 명령을 실패시키지 않는다. Task 번호열은 Goal마다 다시 시작하지 않는다. 번호와 제목을 함께 쓰면 `T-45 | <제목>`이고 slug는 저장 키·경로·로그 라벨에 남는다. `AddGoal`은 Goal 번호와 JSON 순서의 Task 번호를 같은 트랜잭션에서 부여한다. 예약 Goal 넷(briefer·designer·retro·lanes)은 open 뒤 `seq IS NULL` 채우기로 번호를 받아 새 DB의 사람 첫 Goal 번호는 5다. close·retry·update는 번호를 바꾸지 않는다 (`core/store/seq.go`, `store.go`, `cmd/theora/seq.go`).
 
-`status`·`usage`·`goal close`·`goal issue`·`goal start/stop`와 콘솔 `/status`·`/usage` 텍스트의 Goal 인자는 그 출처 프로젝트의 접두 번호를 대소문자 무시로 받는다. 정확히 일치하는 slug가 먼저이며 목록 읽기 실패와 무관하게 쓸 수 있다. 그 뒤 `^[A-Za-z]{1,3}-[1-9][0-9]*$` 모양을 번호로 판정한다. 목록을 읽지 못했으면 표시용 `G`로 판정하지 않고, Goal 선택·효과 전에 `Goal 번호 접두를 확인하지 못했다: <읽기 오류> (slug로 지정하거나 ~/.theora/projects.json을 고친다)`와 exit 1로 끝낸다. 확인된 자기 접두의 없는 번호는 `unknown goal <접두>-<n>`, 다른 등록 프로젝트의 접두는 그 프로젝트 이름과 `--project` 안내, 그 밖의 접두는 `unknown goal <입력> (이 프로젝트의 Goal 번호는 <접두>-<n>)`과 exit 2다. 그 밖의 입력은 slug로 넘긴다. `G-<n>`은 자기 접두가 `G`로 확정된 경우에만 번호이며 다른 접두 프로젝트에서 대신 받지 않는다. 번호 인자 오류는 상태를 바꾸지 않는다.
+`status`·`usage`·`goal show`·`goal close`·`goal issue`·`goal start/stop`와 콘솔 `/status`·`/usage` 텍스트의 Goal 인자는 그 출처 프로젝트의 접두 번호를 대소문자 무시로 받는다. 정확히 일치하는 slug가 먼저이며 목록 읽기 실패와 무관하게 쓸 수 있다. 그 뒤 `^[A-Za-z]{1,3}-[1-9][0-9]*$` 모양을 번호로 판정한다. 목록을 읽지 못했으면 표시용 `G`로 판정하지 않고, Goal 선택·효과 전에 `Goal 번호 접두를 확인하지 못했다: <읽기 오류> (slug로 지정하거나 ~/.theora/projects.json을 고친다)`와 exit 1로 끝낸다. 확인된 자기 접두의 없는 번호는 `unknown goal <접두>-<n>`, 다른 등록 프로젝트의 접두는 그 프로젝트 이름과 `--project` 안내, 그 밖의 접두는 `unknown goal <입력> (이 프로젝트의 Goal 번호는 <접두>-<n>)`과 exit 2다. 그 밖의 입력은 slug로 넘긴다. `G-<n>`은 자기 접두가 `G`로 확정된 경우에만 번호이며 다른 접두 프로젝트에서 대신 받지 않는다. 번호 인자 오류는 상태를 바꾸지 않는다.
 
 `log`·`task` 명령의 Task 인자는 `T-<n>`을 대소문자 무시로 받고 없는 번호는 `unknown task T-<n>`과 exit 2다. `start/stop` 범위 인자는 소문자 slug `goal[/task]`다. 표시 번호를 JSON id나 deps로 치환하지 않는다 (`cmd/theora/seq.go`, `main.go`의 `controlTarget` 검사).
 
@@ -113,6 +114,12 @@ Task 둘 이상이고 `goal-review`가 없으면 마지막 리뷰 Task와 다른
 issue는 사본이므로 등록을 막는 전제 조건이 아니다. hosting off면 시도·대기·경고 없이 issue 0으로 등록한다. hosting on일 때 생성은 12초 간격 최대 5회이며 모두 실패하면 나중에 `theora goal issue <goal>`로 만들라는 경고 뒤 등록한다. issue 생성 후 DB 등록 실패면 만든 issue를 닫는다. `goal issue`는 이미 있으면 번호만 출력하고, 없으면 완료되지 않은 Goal만 생성 후 `SetGoalIssueIfMissing`으로 0일 때만 기록한다. 저장 실패나 다른 명령이 먼저 기록한 경우 방금 만든 issue를 닫으며 성공 후 wake한다 (`cmd/theora/goal_issue.go`). 사본 갱신과 알림은 [§19](19-notify.md)다.
 
 ### 10.4 등록본 수정과 사람의 결정
+
+`goal show <goal>`은 현재 저장 카드를 읽어 기존 Goal의 내용을 이어 고칠 수 있게 한다. 인자는 slug 또는 §10.1의 프로젝트 접두 번호 하나이고 플래그는 `--project`만 받는다. `config.Load` 뒤 `dispatch`가 `databaseWithCompare` 전에 분기하여 `<project>/.theora/data/core.sqlite3`를 기존 `store.OpenReadOnly`로만 연다. `databaseCommand`·`store.Open`을 거치지 않으므로 DB·디렉터리 생성, schema·run model 보충을 포함한 쓰기가 없고 엔진을 깨우지 않는다. 연결은 명령이 끝날 때 닫는다. DB가 없으면 exit 1, 읽기 schema를 지원하지 않으면 `ErrReadSchemaUnsupported`를 담은 오류와 exit 1이며 둘 다 stdout은 비고 파일·표는 만들지 않는다. `resolveGoalArg`로 해석한 id가 예약 Goal을 제외한 `Store.Goals` 목록에 없으면 `unknown goal <입력>`과 exit 2, 빈 stdout으로 끝난다. 번호 오류는 §10.1을 따른다.
+
+출력은 `Store.Goal`·`Tasks`·`Edges`의 저장값으로 만든 §10.3의 `ParseGoalSpec`을 통과하는 JSON object 하나이며 2칸 들여쓰기와 끝 줄바꿈을 쓴다. Goal 키 순서는 `id, title, summary, spec, design, tasks`다. Task는 표시 번호(seq) 순서이며 키 순서는 `id, title, spec, deps, touches`이고 값이 있을 때만 `allowed`, 저장된 brief가 있을 때만 `brief`를 원문 object로 더한다. deps는 그 Task가 받는 edge를 정렬하여 같은 Goal은 Task id, 다른 Goal은 `<goal>/<task>`로 쓴다. 자동 `goal-review`도 저장된 그대로 포함한다 (`cmd/theora/goal_show.go`).
+
+어느 대화에서든 등록된 일반 Goal과 같은 id의 초안을 리뷰 PASS 뒤 등록하면 새 Goal 없이 그 Goal을 갱신한다. 빠진 Task·deps와 생략한 `goal-review`는 남으며 아래 `goal update`와 같은 완료 Goal·done Task 변경·Goal review 시작 뒤 추가 및 design 변경 거부 규칙을 적용한다. `theora-` 접두 Goal은 초안으로 갱신할 수 없다. 등록한 대화의 초안만 Goal에 연결하고 다른 대화의 초안과 기록은 바꾸지 않는다. 다른 변경보다 먼저 PASS한 미등록 초안도 다시 저장·리뷰하지 않고 나중에 등록하면 그 값이 이기며 이미 등록한 같은 판본은 재등록할 수 없다 (§20.5·§20.6).
 
 `goal update`는 바꿀 부분만 담은 patch `{id, goal?, add?, update?}` 하나를 받는다. `id`만 필수이며 모르는 키는 거부한다. `goal`에는 title·spec·summary·design 중 바꿀 필드만 적는다. `update`에는 기존 Task의 id와 바꿀 필드(title·spec·brief·touches·allowed)만 적고 선행은 `add_deps`로 더한다. 적지 않은 Task·필드·deps는 저장값을 유지하며 Task 삭제·기존 deps 삭제 수단은 없다. 값 규칙은 §10.3과 같고 summary·design·brief·allowed는 각각 빈 문자열·빈 문자열·null·빈 배열이면 지운다. touches는 바꿀 때만 적으며 최종 touches·allowed의 포함 관계를 검사한다. store는 patch를 저장된 Goal·Task·edge와 합친 전체 정의로 기존 검증·쓰기를 수행한다. brief는 적지 않았거나 저장값과 같은 원문이면 저장된 바이트를 그대로 쓰고, patch에 적었으면 보낸 원문을 그대로 저장한다. 기록되는 Goal 갱신 `operator_action` note(`update_goal`)에는 새 값 `changed`와 실제로 달라진 필드의 이전 값 `before`가 있다.
 

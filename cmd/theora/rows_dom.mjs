@@ -25,7 +25,7 @@ class Element {
  remove(){if(this.parent){if(this.contains(document.activeElement))document.activeElement=null;this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;}}
  replaceChildren(...nodes){for(const n of [...this.children])n.remove();this.append(...nodes);this._html='';}
  replaceWith(n){const p=this.parent;if(!p)return;const i=p.children.indexOf(this);n.remove();if(this.contains(document.activeElement))document.activeElement=null;p.children[i]=n;n.parent=p;this.parent=null;}
- set innerHTML(html){this.replaceChildren();this._html=html;const stack=[this];
+ set innerHTML(html){this.replaceChildren();this._text='';this._html=html;const stack=[this];
   for(const token of html.match(/<[^>]*>|[^<]+/g)||[]){
    if(token.startsWith('</')){if(stack.length>1)stack.pop();continue;}
    if(token.startsWith('<')){const tag=token.match(/^<([\w-]+)/)?.[1];if(!tag)continue;const n=new Element(tag);

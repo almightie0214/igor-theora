@@ -72,6 +72,8 @@ implementer는 `delegate`로 같은 worktree의 독립 paths를 lane 1~4개에 �
 
 implement가 성공해 대화와 마지막 본 응답이 있으면 provider·켜짐 여부와 무관하게 `roundStages`는 implement run을 닫기 전에 run id·마지막 비-checkpoint·비-Refresh 요청·그 응답의 송신 Provider/Model/Effort/ServiceTier/CacheTTL·요청 시작 시각·attempt provider를 snapshot으로 고정한다. 캐시 유지 시작 시점에 마지막 본 응답의 provider가 현재 `cache.keep_alive` 설정에서 켜져 있을 때만 worker를 시작한다(§11.3). 꺼져 있어도 snapshot은 만든다. run 종료 뒤 worker는 이 snapshot만 읽으며 capture·gate·review 대기 중 마지막 본 요청 또는 직전 성공 refresh 요청 시작부터 4분 30초마다 §8.2의 Refresh를 보낸다. gate·review 대기가 캐시 수명을 넘기면 다음 round에서 접두 전체를 다시 쓰므로 같은 접두를 읽어 살린다. 마지막 본 요청 시작부터 60분을 상한으로 두어 보통의 대기를 덮되 긴 대기의 반복 읽기를 제한하며, deadline은 진행 중 호출도 취소한다. 요청·응답은 고정 implement run의 events에 남기고 사용량은 `AddRunUsage`로 그 종료 행에 한 번 더한다(§5). 오류·failed·`ErrRefreshSkipped`·취소는 WARN 뒤 worker만 끝내며 attempt 결과를 바꾸지 않는다. 모든 `roundStages` 반환은 cancel+join하므로 다음 implement·merge와 겹치지 않고 blocked·paused에는 보내지 않는다.
 
+대화를 잇는 다음 implement run은 round worker의 cancel+join 뒤 직전 implement run의 events를 다시 읽는다. snapshot 읽기는 마지막 본 요청·시작 시각·응답(Input과 provider·model·account target), 그 뒤 마지막으로 성공한 캐시 유지 요청·target, 그 뒤 checkpoint에 의한 대화 재작성 여부를 함께 만든다. 이를 agent Spec의 직전 캐시 상태로 넘겨 다음 round의 첫 본 응답도 직전 본 요청 시작과 비교한다(§7.2). 도구 대기와 round 사이 캐시 유지는 같은 events에 남으므로 보낸 worker나 현재 켜짐 값에 관계없이 같은 경로로 읽는다. 꺼진 provider도 끊김을 판정하며, 도구 대기 중 캐시 유지만 성공한 뒤 끄더라도 같은 항목을 읽은 다음 본 응답에 `ka_kept_tokens`를 남길 수 있다. round 캐시 유지 응답의 비용 기록은 agent 도구 대기와 같은 함수로 만들며 판정 결과 없이 `ka_*` 합만 남긴다(§5·§7.2).
+
 #### 4.3-3 capture
 
 엔진이 worktree의 변경을 `.gitignore`를 존중해 add·commit하고 `candidate_commit`을 기록한다. round 1 무변경은 `empty_candidate`다. 다만 worktree HEAD가 base와 다르면 그 HEAD를 candidate로 채택할 수 있고, Goal review 지적을 전부 거절하는 무변경 수정은 §4.9의 예외를 따른다. round ≥ 2 무변경은 직전 candidate와 `unchanged: true`를 기록한다 (§4.8).

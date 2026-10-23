@@ -237,25 +237,15 @@ func caseCompareLaneCost(t *testing.T) {
 	ctx := context.Background()
 	compareSQL(t, db, "UPDATE tasks SET status='done',attempt=1 WHERE goal_id='theora-compare-lane-cost' AND id='p1-a'")
 	parent, err := s.StartRun(ctx, store.Run{GoalID: "theora-compare-lane-cost", TaskID: "p1-a", Attempt: 1, Round: 1, Stage: "implement", StartedAt: compareAt(1)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	for _, usage := range []store.Usage{{Input: 200, CachedInput: 50, Output: 20}, {Input: 300, CachedInput: 70, Output: 30}} {
 		lane, err := s.StartRun(ctx, store.Run{GoalID: store.LanesGoal, TaskID: store.LanesTask, ParentRun: parent, Attempt: 1, Round: 1, Stage: "implement", StartedAt: compareAt(2)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := s.FinishRun(ctx, lane, "succeeded", "", "", usage, compareAt(3)); err != nil {
-			t.Fatal(err)
-		}
+		designOK(t, err)
+		designOK(t, s.FinishRun(ctx, lane, "succeeded", "", "", usage, compareAt(3)))
 	}
-	if err := s.FinishRun(ctx, parent, "succeeded", "", "", store.Usage{Input: 100, CachedInput: 40, Output: 10}, compareAt(4)); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, s.FinishRun(ctx, parent, "succeeded", "", "", store.Usage{Input: 100, CachedInput: 40, Output: 10}, compareAt(4)))
 	report, err := consoleCompareReport(ctx, s, "lane-cost", compareAt(100))
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	summary := report["summary"].([]compareSummary)
 	compareEqual(t, []any{summary[0].Arm, summary[0].N, summary[0].ImplementUncached, summary[0].ImplementOutput}, []any{"a", 1, 440, 60})
 	compareEqual(t, []any{summary[1].Arm, summary[1].ImplementUncached, summary[1].ImplementOutput}, []any{"b", 0, 0})
@@ -357,9 +347,7 @@ func caseConsoleRefreshProjection(t *testing.T) {
 		{"model_request", `{"Refresh":true,"Model":"m","Keep":3,"Append":[]}`},
 		{"model_response", `{"Refresh":true,"Provider":"claude","Model":"m","Account":"claude","Usage":{"Input":100,"CachedInput":99,"Output":1},"Items":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"discarded"}]}]}`},
 	} {
-		if err := s.AppendEvent(ctx, id, tc.kind, tc.payload, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
-			t.Fatal(err)
-		}
+		designOK(t, s.AppendEvent(ctx, id, tc.kind, tc.payload, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
 	}
 	projected, err := s.ScreenEvents(ctx, 0)
 	if err != nil || len(projected) != 2 {
@@ -376,9 +364,7 @@ func caseConsoleRefreshProjection(t *testing.T) {
 		}
 	}
 	var runs []struct{ Events []consoleRow }
-	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/g/t")), &runs); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/g/t")), &runs))
 	if len(runs) != 1 || len(runs[0].Events) != 2 {
 		t.Fatal(runs)
 	}
@@ -435,9 +421,7 @@ func caseScreenSharedProviderAccounts(t *testing.T) {
 		t.Fatal("the fixture wrote the project's own account", err)
 	}
 	data, err := consoleSnapshot(context.Background(), s, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	connected := map[string]bool{}
 	for _, row := range data.Providers {
 		connected[row["id"].(string)] = row["connected"].(bool)
@@ -455,7 +439,42 @@ func TestConsoleSettings(t *testing.T) {
 	t.Run("ConsoleRolesSaveAndConflict", caseConsoleRolesSaveAndConflict)
 	t.Run("SaveLimitsKeepsOtherKeys", caseSaveLimitsKeepsOtherKeys)
 	t.Run("ConsoleCacheSettings", caseConsoleCacheSettings)
+	t.Run("CacheModelRows", caseCacheModelRows)
 	t.Run("ConsoleSharedSettingsWrite", caseConsoleSharedSettingsWrite)
+}
+
+func caseCacheModelRows(t *testing.T) {
+	_, s, _, h := cacheConsole(t)
+	ref := seedTask(t, s)
+	ctx := contractContext(t)
+	oldAt := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
+	newAt := oldAt.Add(24 * time.Hour)
+	for _, sample := range []struct {
+		at      time.Time
+		payload string
+	}{
+		{oldAt, `{"Provider":"claude","Model":"old","Cache":{"Result":"prefix","TTL":"1h"}}`},
+		{newAt, `{"Provider":"claude","Model":"new","Cache":{"Add":{"input":0,"cached":0,"write":0}}}`},
+	} {
+		id, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: sample.at})
+		designOK(t, err)
+		designOK(t, s.AppendEvent(ctx, id, "model_response", sample.payload, sample.at))
+		report := cacheReadReport(t, h, "")
+		if sample.at.Equal(oldAt) {
+			if report["since"] != nil || len(report["rows"].([]any)) != 0 {
+				t.Fatal("cost-free rows entered model statistics", report)
+			}
+			continue
+		}
+		rows := report["rows"].([]any)
+		if report["since"] != newAt.Format(time.RFC3339) || len(rows) != 1 {
+			t.Fatal("old rows affected model statistics", report)
+		}
+		row := rows[0].(map[string]any)
+		if row["provider"] != "claude" || row["model"] != "new" || !reflect.DeepEqual(row["counts"], map[string]any{"input": float64(0), "cached": float64(0), "write": float64(0)}) {
+			t.Fatal("unjudged cost row was not passed through", row)
+		}
+	}
 }
 
 func caseConsoleSharedSettingsWrite(t *testing.T) {
@@ -471,13 +490,9 @@ func caseConsoleSharedSettingsWrite(t *testing.T) {
 		}
 	}
 	settings, err := consoleSettings(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	sharedBytes, err := os.ReadFile(filepath.Join(shared, "theora.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	if settings["revision"] != fmt.Sprintf("%x", sha256.Sum256(sharedBytes)) || settings["limits"].(consoleRow)["max_parallel_tasks"] != 2 {
 		t.Fatal(settings)
 	}
@@ -505,9 +520,7 @@ func sharedOwnSettings(t *testing.T, shared string) string {
 		"harness_contract": config.DefaultHarness(),
 		"settings":         shared,
 	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	return string(data)
 }
 
@@ -581,9 +594,7 @@ func TestEngineParent(t *testing.T) {
 func caseRunHarnessFile(t *testing.T) {
 	project := t.TempDir()
 	contracts := filepath.Join(t.TempDir(), "roles")
-	if err := os.MkdirAll(contracts, 0700); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, os.MkdirAll(contracts, 0700))
 	readable := filepath.Join(t.TempDir(), "AGENTS.md")
 	writeTestFile(t, readable, "# configured harness\n")
 	directory := t.TempDir()
@@ -606,9 +617,7 @@ func caseRunHarnessFile(t *testing.T) {
 		{"empty value", "", "", errRunHarnessMissing, "", "", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := os.RemoveAll(filepath.Join(project, ".theora")); err != nil {
-				t.Fatal(err)
-			}
+			designOK(t, os.RemoveAll(filepath.Join(project, ".theora")))
 			if tc.projectText != "" {
 				writeTestFile(t, projectHarness, tc.projectText)
 			}
@@ -623,17 +632,13 @@ func caseRunHarnessFile(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			designOK(t, err)
 			var record struct {
 				Msg         string `json:"msg"`
 				Harness     string `json:"harness"`
 				HarnessFile string `json:"harness_file"`
 			}
-			if err := json.Unmarshal(logs.Bytes(), &record); err != nil {
-				t.Fatal(err)
-			}
+			designOK(t, json.Unmarshal(logs.Bytes(), &record))
 			if record.Msg != "contracts" || record.Harness != tc.wantSource || record.HarnessFile != tc.wantFile {
 				t.Fatalf("contracts log = %+v; want %q %q", record, tc.wantSource, tc.wantFile)
 			}
@@ -659,6 +664,8 @@ func TestGateCommand(t *testing.T) {
 }
 
 func TestGoalCommands(t *testing.T) {
+	t.Run("GoalShowPrintsCard", caseGoalShowPrintsCard)
+	t.Run("GoalShowReadOnly", caseGoalShowReadOnly)
 	t.Run("hosting", issueGitCases)
 	t.Run("GoalAddIsAllOrNothing", caseGoalAddIsAllOrNothing)
 	t.Run("GoalUpdateCommand", caseGoalUpdateCommand)
@@ -800,9 +807,7 @@ func caseSettingsReloadKeepAlive(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
 	writeTestFile(t, path, `{"cache":{"keep_alive":{"claude":false}}}`)
 	cfg, err := config.Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	p := newFileProvider(t.TempDir(), quietLogger())
 	r := newSettingsReader(cfg, quietLogger(), func(context.Context, string) (*codex.Client, error) {
 		return nil, codex.ErrNotLoggedIn
@@ -946,9 +951,7 @@ func caseTelegramAssistantSharedSettings(t *testing.T) {
 		t.Fatal(decision, err, api.sends)
 	}
 	cfg, err := config.Load(projectConfigPath(b.project))
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	if cfg.Assistant == nil || len(cfg.Assistant.Rules) != 1 || cfg.Assistant.Rules[0].Target[0] != "echo" {
 		t.Fatal("the rule did not reach the shared settings", cfg.Assistant)
 	}
