@@ -21,9 +21,9 @@ class Element {
  append(...nodes){for(const n of nodes){n.remove();n.parent=this;this.children.push(n);}}
  prepend(n){n.remove();n.parent=this;this.children.unshift(n);}
  before(n){this.parent.insertBefore(n,this);}
- remove(){if(this.parent){this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;}}
- replaceChildren(...nodes){for(const n of this.children)n.parent=null;this.children=[];this.append(...nodes);this._html='';}
- replaceWith(n){const p=this.parent;if(!p)return;const i=p.children.indexOf(this);n.remove();p.children[i]=n;n.parent=p;this.parent=null;}
+ remove(){if(this.parent){if(this.contains(document.activeElement))document.activeElement=null;this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;}}
+ replaceChildren(...nodes){for(const n of [...this.children])n.remove();this.append(...nodes);this._html='';}
+ replaceWith(n){const p=this.parent;if(!p)return;const i=p.children.indexOf(this);n.remove();if(this.contains(document.activeElement))document.activeElement=null;p.children[i]=n;n.parent=p;this.parent=null;}
  set innerHTML(html){this.replaceChildren();this._html=html;const stack=[this];
   for(const token of html.match(/<[^>]*>|[^<]+/g)||[]){
    if(token.startsWith('</')){if(stack.length>1)stack.pop();continue;}

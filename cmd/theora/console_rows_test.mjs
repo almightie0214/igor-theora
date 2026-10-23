@@ -435,6 +435,11 @@ const chips=()=>questionCard(1).querySelector('[data-choice-files]');
 assert.equal(chips().querySelectorAll('.design-file').length,1);
 assert.equal(chips().querySelector('canvas').getAttribute('aria-label'),'shot.png','image must have a preview');
 assert.equal(cardSend.disabled,false,'attachment-only direct input must count as an answer');
+const focusedRemove=chips().querySelector('[data-choice-remove]');focusedRemove.focus();
+detail.turns[0].answer+=' 첨부 갱신';await drawChoices();
+assert.ok(chips().querySelector('[data-choice-remove]')===focusedRemove,'unchanged attachment controls must stay connected through a transcript refresh');
+assert.equal(focusedRemove.isConnected,true);assert.ok(globalThis.document.activeElement===focusedRemove,'refresh must retain focus on the connected remove button');
+note(1).focus();
 note(1).value='  직접 쓴 답\n';note(1).oninput();
 const writingNote=note(1);writingNote.selectionStart=2;writingNote.selectionEnd=5;writingNote.oncompositionstart();
 detail.turns[0].answer+=' 갱신';await drawChoices();
@@ -457,7 +462,16 @@ assert.match(waitingCard.querySelector('[data-choice-error]').textContent,/한 �
 head(0).click();
 for(const button of [...questionCard(0).querySelectorAll('[data-choice-remove]')])button.click();
 head(1).click();
-while(chips().querySelectorAll('[data-choice-remove]').length>1)chips().querySelector('[data-choice-remove]').click();
+const removeButtons=chips().querySelectorAll('[data-choice-remove]'),previousRemove=removeButtons.at(-2),tailRemove=removeButtons.at(-1);
+tailRemove.focus();tailRemove.click();
+assert.equal(tailRemove.isConnected,false);assert.equal(previousRemove.isConnected,true);assert.ok(globalThis.document.activeElement===previousRemove,'removing the last of several chips must focus its preceding control');
+while(chips().querySelectorAll('[data-choice-remove]').length>1) {
+ const buttons=chips().querySelectorAll('[data-choice-remove]'),first=buttons[0],next=buttons[1];first.focus();first.click();
+ assert.equal(first.isConnected,false);assert.equal(next.isConnected,true);assert.ok(globalThis.document.activeElement===next,'removing a focused chip must focus the next surviving remove control');
+}
+const lastRemove=chips().querySelector('[data-choice-remove]');lastRemove.focus();lastRemove.click();
+assert.ok(globalThis.document.activeElement===questionCard(1).querySelector('[data-choice-attach]'),'removing the last chip must return focus to Attach');
+questionCard(1).querySelector('[data-choice-file-input]').onchange({target:{files:[shot],value:''}});await flush();
 assert.equal(chips().querySelectorAll('.design-file').length,1);
 assert.equal(composeWrites.length,cardWrites,'card input must not overwrite the stored draft');
 assert.deepEqual(composeRecords.get(7),{text:'카드 전 작성값',files:[]});

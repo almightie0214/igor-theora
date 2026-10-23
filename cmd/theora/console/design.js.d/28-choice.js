@@ -64,9 +64,24 @@
   attach.onclick=()=>fileInput.click();
   fileInput.onchange=event=>{queueChoiceFiles(state,i,[...event.target.files]);event.target.value='';};
   const chips=card.querySelector('[data-choice-files]');
-  chips.innerHTML=(answer?.attachments||[]).map((file,index)=>`<span class="design-file"><span data-user>${V.esc(file.name)} · ${size(file.bytes.length)}</span><button data-choice-remove="${index}" class="icon-btn" aria-label="${V.esc(file.name)} 제거" data-tip="첨부 제거">${V.icons.x}</button></span>`).join('');
-  for(const [index,chip] of [...chips.children].entries())if(answer.attachments[index].preview)chip.prepend(answer.attachments[index].preview);
-  for(const button of chips.querySelectorAll('[data-choice-remove]')){button.disabled=locked;button.onclick=()=>{if(locked)return;answer.attachments.splice(Number(button.dataset.choiceRemove),1);paintChoice(state,node);};}
+  const items=answer?.attachments||[];
+  for(const chip of [...chips.children])if(!items.includes(chip.choiceFile))chip.remove();
+  for(const [index,file] of items.entries()) {
+   let chip=[...chips.children].find(child=>child.choiceFile===file);
+   if(!chip) {
+    chip=document.createElement('span');chip.className='design-file';chip.choiceFile=file;
+    chip.innerHTML=`<span data-user>${V.esc(file.name)} · ${size(file.bytes.length)}</span><button data-choice-remove class="icon-btn" aria-label="${V.esc(file.name)} 제거" data-tip="첨부 제거">${V.icons.x}</button>`;
+    if(file.preview)chip.prepend(file.preview);
+    chips.append(chip);
+   }
+   const button=chip.querySelector('[data-choice-remove]');button.disabled=locked;
+   button.onclick=()=>{
+    if(locked)return;
+    const focused=chip.contains(document.activeElement);
+    items.splice(index,1);paintChoice(state,node);
+    if(focused)(chips.children[Math.min(index,items.length-1)]?.querySelector('[data-choice-remove]')||attach).focus({preventScroll:true});
+   };
+  }
   const next=card.querySelector('[data-choice-next]');
   next.hidden=!answer||nextOpen(state,0)<0;next.disabled=locked;
   next.onclick=()=>{if(locked)return;state.open=nextOpen(state,i+1);if(state.open<0)state.open=nextOpen(state,0);paintChoice(state,node);node.querySelector(`[data-choice-question="${state.open}"] [data-choice-head]`)?.focus();};
