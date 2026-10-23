@@ -53,15 +53,7 @@ func goalShowCommand(ctx context.Context, project, text string, out io.Writer) (
 	if !slices.ContainsFunc(goals, func(g graph.Goal) bool { return g.ID == id }) {
 		return 2, &unknownSeq{message: "unknown goal " + text}
 	}
-	goal, err := s.Goal(ctx, id)
-	if err != nil {
-		return 1, err
-	}
-	tasks, err := s.Tasks(ctx, id)
-	if err != nil {
-		return 1, err
-	}
-	edges, err := s.Edges(ctx, id)
+	goal, tasks, edges, err := s.GoalCard(ctx, id)
 	if err != nil {
 		return 1, err
 	}

@@ -4,13 +4,19 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"encoding/json"
 	"errors"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"modernc.org/sqlite"
 )
 
 func TestReadOnlyStore(t *testing.T) {
@@ -21,6 +27,8 @@ func TestReadOnlyStore(t *testing.T) {
 		{"StoreReadOnly", checkStoreReadOnly},
 		{"ReadOnlyBeforeExecutionSchema", checkReadOnlyBeforeExecutionSchema},
 		{"DesignDeliveriesReadOnly", checkDesignDeliveriesReadOnly},
+		{"GoalCardSnapshot", checkGoalCardSnapshot},
+		{"GoalCardErrors", checkGoalCardErrors},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -421,5 +429,162 @@ func checkReadOnlyFiles(t *testing.T, path string, before []os.DirEntry) {
 		if !known[file.Name()] && file.Name() != filepath.Base(path)+"-wal" && file.Name() != filepath.Base(path)+"-shm" {
 			t.Fatalf("read created unexpected file %s", file.Name())
 		}
+	}
+}
+
+func checkGoalCardSnapshot(t *testing.T) {
+	for _, query := range []string{"FROM tasks", "FROM task_edges"} {
+		t.Run(query, func(t *testing.T) { checkGoalCardUpdate(t, query) })
+	}
+}
+
+func checkGoalCardUpdate(t *testing.T, query string) {
+	ctx, cancel := context.WithCancel(context.Background())
+	if deadline, ok := t.Deadline(); ok {
+		cancel()
+		ctx, cancel = context.WithDeadline(context.Background(), deadline)
+	}
+	defer cancel()
+	path := filepath.Join(t.TempDir(), "card.sqlite3")
+	writer, err := Open(path)
+	designError(t, err, nil)
+	defer writer.Close()
+	seedUpdateGoal(t, writer)
+	goal, err := writer.Goal(ctx, "g")
+	designError(t, err, nil)
+	tasks, err := writer.Tasks(ctx, "g")
+	designError(t, err, nil)
+	edges, err := writer.Edges(ctx, "g")
+	designError(t, err, nil)
+	reader, err := OpenReadOnly(path)
+	designError(t, err, nil)
+	defer reader.Close()
+	updated := false
+	wrapGoalCardRead(t, reader, path, query, func() {
+		updated = true
+		patch := `{"id":"g","goal":{"title":"new goal","spec":"new goal spec","summary":"new summary","design":"new design"},"update":[{"id":"a","title":"new first","spec":"new first spec","touches":["core/store/"],"allowed":["core/store/"],"brief":{"why":"new why","what":"new what","how":"new how"}}],"add":[{"id":"c","title":"third","spec":"third spec","deps":["b"],"touches":["core/store/"]}]}`
+		_, err := writer.UpdateGoal(ctx, []byte(patch), "human")
+		designError(t, err, nil)
+	})
+	checkGoalCardState(t, ctx, reader, goal, tasks, edges)
+	if !updated {
+		t.Fatal("competing update did not run")
+	}
+	goal, err = writer.Goal(ctx, "g")
+	designError(t, err, nil)
+	tasks, err = writer.Tasks(ctx, "g")
+	designError(t, err, nil)
+	edges, err = writer.Edges(ctx, "g")
+	designError(t, err, nil)
+	if goal.Title != "new goal" || len(tasks) != 4 || !slices.Contains(edges, graph.Edge{GoalID: "g", FromGoal: "g", From: "c", To: "goal-review"}) {
+		t.Fatalf("competing update did not persist: %+v %+v %+v", goal, tasks, edges)
+	}
+	checkGoalCardState(t, ctx, reader, goal, tasks, edges)
+	checkReadOnlyWrites(t, reader)
+}
+
+func checkGoalCardState(t *testing.T, ctx context.Context, s *Store, wantGoal graph.Goal, wantTasks []graph.Task, wantEdges []graph.Edge) {
+	goal, tasks, edges, err := s.GoalCard(ctx, "g")
+	designError(t, err, nil)
+	slices.SortFunc(tasks, func(a, b graph.Task) int { return strings.Compare(a.ID, b.ID) })
+	if !reflect.DeepEqual(goal, wantGoal) || !reflect.DeepEqual(tasks, wantTasks) || !reflect.DeepEqual(edges, wantEdges) {
+		t.Fatalf("mixed card snapshot: goal=%+v tasks=%+v edges=%+v; want %+v %+v %+v", goal, tasks, edges, wantGoal, wantTasks, wantEdges)
+	}
+	var defs []map[string]any
+	for _, task := range tasks {
+		var deps []string
+		for _, edge := range edges {
+			if edge.To != task.ID {
+				continue
+			}
+			dep := edge.From
+			if edge.SourceGoal() != goal.ID {
+				dep = edge.SourceGoal() + "/" + dep
+			}
+			deps = append(deps, dep)
+		}
+		defs = append(defs, goalTaskDefinition(task, deps))
+	}
+	data, err := json.Marshal(map[string]any{"id": goal.ID, "title": goal.Title, "summary": goal.Summary, "spec": goal.Spec, "design": goal.Design, "tasks": defs})
+	designError(t, err, nil)
+	_, _, _, err = graph.ParseGoalSpec(data)
+	designError(t, err, nil)
+}
+
+func wrapGoalCardRead(t *testing.T, s *Store, path, query string, beforeRead func()) {
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), OmitHost: true}
+	u.RawQuery = url.Values{"mode": {"ro"}, "_pragma": {"query_only(ON)", "foreign_keys(ON)", "busy_timeout(5000)"}}.Encode()
+	connector, err := sqlite.NewConnector(u.String())
+	designError(t, err, nil)
+	designError(t, s.db.Close(), nil)
+	s.db = sql.OpenDB(goalCardConnector{connector, query, beforeRead})
+	s.db.SetMaxOpenConns(1)
+}
+
+type goalCardConnector struct {
+	driver.Connector
+	query      string
+	beforeRead func()
+}
+
+func (c goalCardConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := c.Connector.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &goalCardConnection{conn.(changeDriverConn), c.query, c.beforeRead}, nil
+}
+
+type goalCardConnection struct {
+	changeDriverConn
+	query      string
+	beforeRead func()
+}
+
+func (c *goalCardConnection) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	if strings.Contains(query, c.query) && c.beforeRead != nil {
+		call := c.beforeRead
+		c.beforeRead = nil
+		call()
+	}
+	return c.changeDriverConn.QueryContext(ctx, query, args)
+}
+
+func checkGoalCardErrors(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "card.sqlite3")
+	writer, err := Open(path)
+	designError(t, err, nil)
+	defer writer.Close()
+	seedUpdateGoal(t, writer)
+	reader, err := OpenReadOnly(path)
+	designError(t, err, nil)
+	defer reader.Close()
+	ctx := context.Background()
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, _, _, err = reader.GoalCard(canceled, "g")
+	designError(t, err, context.Canceled)
+	_, _, _, err = reader.GoalCard(ctx, "absent")
+	designError(t, err, ErrGoalNotFound)
+	for _, table := range []string{"goals", "tasks", "task_edges"} {
+		t.Run(table+" SQL error", func(t *testing.T) {
+			_, err := writer.db.Exec("ALTER TABLE " + table + " RENAME TO unavailable")
+			designError(t, err, nil)
+			_, _, _, err = reader.GoalCard(ctx, "g")
+			if err == nil || !strings.Contains(err.Error(), table) {
+				t.Fatalf("SQL error hidden: %v", err)
+			}
+			if reader.db.Stats().InUse != 0 {
+				t.Fatal("failed read retained its connection")
+			}
+			_, err = writer.db.Exec("ALTER TABLE unavailable RENAME TO " + table)
+			designError(t, err, nil)
+			_, _, _, err = reader.GoalCard(ctx, "g")
+			designError(t, err, nil)
+		})
+	}
+	designError(t, reader.Close(), nil)
+	if _, _, _, err := reader.GoalCard(ctx, "g"); err == nil {
+		t.Fatal("closed database accepted")
 	}
 }
