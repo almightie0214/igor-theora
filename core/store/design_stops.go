@@ -63,7 +63,7 @@ func pauseDesignQueue(ctx context.Context, tx *sql.Tx, chat int64) error {
 	return err
 }
 
-// The caller holds the SQLite write lock acquired by designChatForWrite.
+// The caller holds a writer transaction.
 func pendingDesignTurnForWrite(ctx context.Context, tx *sql.Tx, chat, turn int64) error {
 	var owner int64
 	var pending bool

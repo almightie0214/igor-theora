@@ -1,6 +1,6 @@
 ## 5. 저장소 (SQLite)
 
-파일은 `<project>/.theora/data/core.sqlite3`다. `core/store`가 schema·질의·쓰기 transaction을 소유한다. 연결마다 `journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`을 적용하고 연결 수는 하나(`SetMaxOpenConns(1)`)로 둔다. WAL은 다른 프로세스의 조회와 쓰기를 함께 허용하고, 단일 연결은 연결별 pragma와 transaction 경계를 일정하게 한다. 시각은 RFC3339 UTC 문자열이다. 쓰기 Store의 조회도 그 연결을 쥐므로 그동안 다른 쓰기가 기다린다. 그래서 쓰기 Store의 조회는 events를 행마다 다시 훑는 상관 조회를 두지 않고 후보를 먼저 거른다.
+파일은 `<project>/.theora/data/core.sqlite3`다. `core/store`가 schema·질의·쓰기 transaction을 소유한다. 연결마다 `journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`을 적용하고 연결 수는 하나(`SetMaxOpenConns(1)`)로 둔다. 쓰기 연결은 `_txlock=immediate`로 열어, `ReadOnly`가 아닌 transaction은 시작할 때 writer 잠금을 잡는다. 그래서 읽은 뒤 다른 프로세스가 commit해 쓰기로 넘어가지 못하는 일이 없고, 다른 프로세스가 쓰는 중이면 busy_timeout 안에서 기다린다. 쓰는 경로가 없는 읽기 함수와 검사만 하는 분기는 `ReadOnly`로 열어 다른 쓰기 중에도 기다리지 않는다. 쓰기 함수는 쓰지 않고 끝나는 입력에서도 쓰기 transaction으로 연다. 잠금을 잡으려고 열을 자기 자신으로 다시 쓰는 문장은 두지 않는다. WAL은 다른 프로세스의 조회와 쓰기를 함께 허용하고, 단일 연결은 연결별 pragma와 transaction 경계를 일정하게 한다. 시각은 RFC3339 UTC 문자열이다. 쓰기 Store의 조회도 그 연결을 쥐므로 그동안 다른 쓰기가 기다린다. 그래서 쓰기 Store의 조회는 events를 행마다 다시 훑는 상관 조회를 두지 않고 후보를 먼저 거른다.
 
 Goal 우선순위 목록은 `goals.priority`에 저장하며 없는 순위는 영이다. 목록 쓰기는 실행 선택과 같은 계약·writer transaction·generation 검사를 거친다. 알려진 일반 미완료 Goal만 중복 없이 받아 전체 순위를 비운 뒤 목록 순서로 쓰고 실행 generation을 한 번 올린다. 실패는 전부 rollback한다. 마지막 미완료 Task의 종료 전이는 같은 transaction에서 양수 priority를 지우고 generation을 한 번 올린다. 우선순위가 없으면 generation은 그대로이며, 닫은 Task를 다시 열어도 순위는 돌아오지 않는다. 순위를 바꾸는 모든 쓰기가 generation을 올려야 엔진이 판단 도중 바뀐 순위를 알아챈다.
 

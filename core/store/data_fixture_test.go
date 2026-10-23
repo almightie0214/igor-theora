@@ -103,15 +103,12 @@ func seedUpdateGoal(t *testing.T, s *Store) graph.TaskRef {
 const updateOriginal = `{"id":"g","title":"goal","summary":"original summary","spec":"goal spec","tasks":[{"id":"a","title":"first","spec":"first spec","touches":["core/store/","cmd/theora/"]},{"id":"b","title":"second","spec":"second spec","touches":["core/store/"],"deps":["a"]},{"id":"goal-review","title":"Goal 전체 리뷰","spec":"이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.","touches":["cmd/theora/","core/store/"],"deps":["a","b"]}]}`
 
 func runsStoreWithDefinition(t *testing.T, path, cached, definition string) *Store {
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", writerDSN(path))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000"); err != nil {
-		t.Fatal(err)
-	}
 	if cached != "native" {
 		definition = strings.Replace(definition, "  cached_input_tokens INTEGER NOT NULL DEFAULT 0,\n", "", 1)
 	}

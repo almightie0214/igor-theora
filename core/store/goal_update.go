@@ -39,10 +39,6 @@ func UpdateGoalTx(ctx context.Context, tx *sql.Tx, data []byte, by string) (coun
 	if err != nil {
 		return 0, err
 	}
-	// Serialize registration with execution commands before reading the graph.
-	if _, err = tx.ExecContext(ctx, "UPDATE run_control SET id=id WHERE id=1"); err != nil {
-		return 0, fmt.Errorf("lock goal update: %w", err)
-	}
 	var old graph.Goal
 	err = tx.QueryRowContext(ctx, "SELECT id,title,spec,summary,design FROM goals WHERE id=?", patch.ID).Scan(&old.ID, &old.Title, &old.Spec, &old.Summary, &old.Design)
 	if errors.Is(err, sql.ErrNoRows) {

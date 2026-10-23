@@ -36,10 +36,7 @@ func Open(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(abs), 0700); err != nil {
 		return nil, fmt.Errorf("create database directory: %w", err)
 	}
-	u := url.URL{Scheme: "file", Path: filepath.ToSlash(abs), OmitHost: true}
-	q := url.Values{"_pragma": {"journal_mode(WAL)", "foreign_keys(ON)", "busy_timeout(5000)"}}
-	u.RawQuery = q.Encode()
-	s, err := openChanges(u.String(), abs)
+	s, err := openChanges(writerDSN(abs), abs)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
@@ -60,6 +57,15 @@ func Open(path string) (*Store, error) {
 		}
 	}
 	return s, nil
+}
+
+func writerDSN(path string) string {
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), OmitHost: true}
+	u.RawQuery = url.Values{
+		"_pragma": {"journal_mode(WAL)", "foreign_keys(ON)", "busy_timeout(5000)"},
+		"_txlock": {"immediate"},
+	}.Encode()
+	return u.String()
 }
 
 func addCachedColumn(db *sql.DB) error {

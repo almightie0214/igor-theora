@@ -112,10 +112,6 @@ func (s *Store) AcceptDesignTurn(ctx context.Context, chat int64, input DesignTu
 		return turn, err
 	}
 	defer rollback(tx, &err)
-	// Take writer authority before the global request lookup, including chat=0.
-	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE id=?`, chat); err != nil {
-		return turn, err
-	}
 	if input.RequestID != "" {
 		turn, err = designRequestTurn(ctx, tx, input.RequestID, hash)
 		if err == nil {
@@ -207,20 +203,7 @@ func checkDesignTurnInput(input DesignTurnInput) error {
 	return checkDesignAttachments(input.Attachments)
 }
 
-// Take the write lock before reading admission state, including across engine and UI stores.
-// Registration is not an admission lock, so only the row's existence is checked.
 func designChatForWrite(ctx context.Context, tx *sql.Tx, id int64) (DesignChat, error) {
-	res, err := tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE id=?`, id)
-	if err != nil {
-		return DesignChat{}, err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return DesignChat{}, err
-	}
-	if n == 0 {
-		return DesignChat{}, sql.ErrNoRows
-	}
 	return scanDesignChat(tx.QueryRowContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id WHERE c.id=?`, id))
 }
 
@@ -468,7 +451,7 @@ func (s *Store) DesignChats(ctx context.Context) ([]DesignChat, error) {
 }
 
 func (s *Store) DesignChat(ctx context.Context, id int64) (chat DesignChat, turns []DesignTurn, err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return chat, nil, err
 	}
