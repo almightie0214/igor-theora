@@ -29,9 +29,10 @@ export function assistantTurn(t) {
 export function projectMenu(p) {
  const busy=p.busy||'', block=busy?` disabled title="${esc(busy)}"`:'';
  const item=(action,label,extra='')=>`<button type="button" role="menuitem" data-action="${action}" data-name="${esc(p.name)}" data-path="${esc(p.path||'')}"${extra}>${label}</button>`;
- return `<span class="project-row-menu"><button type="button" class="icon-btn" data-action="project-menu" aria-label="프로젝트 메뉴" aria-haspopup="menu" aria-expanded="false">${icons.more}</button><div class="row-menu" popover="auto" role="menu">${item('project-rename','이름 수정')}${item('project-move','디렉터리 바꾸기',block)}${item('project-remove','제거',block)}</div></span>`;
+ return `<span class="project-row-menu"><button type="button" class="icon-btn" data-action="project-menu" aria-label="프로젝트 메뉴" aria-haspopup="menu" aria-expanded="false">${icons.more}</button><div class="row-menu" popover="auto" role="menu">${item('project-rename','이름 수정')}${item('project-prefix','Goal 접두 수정',` data-prefix="${esc(p.prefix||'G')}"`)}${item('project-move','디렉터리 바꾸기',block)}${item('project-remove','제거',block)}</div></span>`;
 }
 export function projectForm(kind, values={}) {
+ if(kind==='prefix')return `<label>Goal 접두<input id="project-prefix" aria-label="Goal 접두" aria-describedby="project-prefix-note" value="${esc(values.prefix||'G')}"></label><p id="project-prefix-note" class="dialog-note">대문자 1~3자 · T 제외 · 다른 프로젝트와 겹칠 수 없음</p><p id="project-error" class="error-text" role="alert"></p>`;
  const name=kind==='move'?'':`<label>이름<input id="project-name" aria-label="이름" value="${esc(values.name||'')}"></label>`;
  const path=kind==='rename'?'':`<label>경로<input id="project-path" aria-label="경로" required autofocus value="${esc(values.path||'')}"></label>`;
  const start=kind==='rename'?'':`<p id="project-status" role="status"></p><div id="project-start" hidden><label><input type="radio" name="project-start" value="init" checked> 새 저장소</label><label><input type="radio" name="project-start" value="clone"> 저장소 주소에서 가져오기</label><label id="project-clone-row" hidden>주소<input id="project-clone" aria-label="저장소 주소"></label></div><p id="project-actions"></p>`;

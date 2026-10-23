@@ -5,7 +5,7 @@ export const columns = {
  account:{label:'계정',width:240,min:160}, usage:{label:'사용량',min:430}, detail:{label:'상세',width:264,min:140}, accountActions:{label:'동작',width:150,min:150}
 };
 export const tables = {
- board:{name:'board',key:'board',label:'Task',class:'task-table',cols:['id','task','goal','stage','actions'],room:'task',saved:['id','goal','stage','status','actions'],sorts:{id:'asc',task:'asc',goal:'asc'},filters:['goal'],defaultSort:'id'},
+ board:{name:'board',key:'board',label:'Task',class:'task-table',cols:['goal','task','stage','actions'],room:'task',saved:['id','goal','stage','status','actions'],sorts:{goal:'asc',task:'asc'},filters:['goal'],defaultSort:'goal',columns:{task:{...columns.task,label:'Task'}}},
  goals:{name:'goals',key:'board',label:'Task',class:'task-table goal-board',cols:['id','task','status','actions'],room:'task',saved:['id','goal','stage','status','actions'],sorts:{id:'asc',task:'asc',status:'asc'},filters:['status'],defaultSort:'id'},
  done:{name:'done',key:'done',label:'작업 이력',class:'task-table done-table',cols:['goal','id','task','attempt','commit','completed'],room:'task',saved:['goal','id','attempt','commit','completed'],sorts:{goal:'asc',task:'asc',attempt:'desc',completed:'desc'},filters:['goal'],defaultSort:'completed'},
  accounts:{name:'accounts',key:'accounts',label:'Provider 계정',class:'provider-table',dom:true,cols:['account','usage','detail','accountActions'],room:'usage',saved:['account','detail','accountActions'],sorts:{account:'asc',usage:'asc',detail:'asc',accountActions:'asc'},filters:[]},

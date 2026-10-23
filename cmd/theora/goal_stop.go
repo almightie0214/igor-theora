@@ -11,7 +11,8 @@ import (
 )
 
 func goalStopCommand(ctx context.Context, s *store.Store, a arguments, out io.Writer) (int, error) {
-	id, err := resolveGoalArg(ctx, s, a.values[0])
+	numbers := goalNumbers(a.project)
+	id, err := resolveGoalArg(ctx, s, numbers, a.values[0])
 	if err != nil {
 		return commandCode(err), err
 	}
@@ -39,7 +40,7 @@ func goalStopCommand(ctx context.Context, s *store.Store, a arguments, out io.Wr
 	if stopped {
 		state = "stopped"
 	}
-	_, err = fmt.Fprintf(out, "G-%d %s %s\n", g.Seq, id, state)
+	_, err = fmt.Fprintf(out, "%s %s %s\n", numbers.Label(g.Seq), id, state)
 	return resultCode(err), err
 }
 

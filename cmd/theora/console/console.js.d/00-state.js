@@ -6,6 +6,7 @@ import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
 const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),detailTab:'log',task:null,goal:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsNav:false,settingsDirty:false,settingsSerial:0,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),rolesPaint:false,cacheLoaded:null,cacheReport:null,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveDrafts:new Map(),saveMarks:new Map(),refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaError:'',quotaPending:0,writeBusy:false,goalPending:null,enginePending:null,uiRevision:undefined};
 V.setProviderSource(() => state.snapshot?.providers || []);
+V.setProjectSource(() => state.projects || []);
 // A feature registers the names, screens and defaults it owns, so adding one does not change the shared dispatch (§18.4).
 const actions=new Map(), screens=[];
 function onAction(name, def) {

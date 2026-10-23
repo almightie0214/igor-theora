@@ -22,7 +22,7 @@ func caseConsoleProjectData(t *testing.T) {
 	for i, s := range []*store.Store{sa, sb} {
 		seedProjectBoard(t, s, i+1)
 	}
-	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}, {Path: a}})
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Prefix: "OT"}, {Path: a, Prefix: "G"}})
 
 	writeTestFile(t, filepath.Join(b, ".theora", "data", "run.state"), "invalid")
 	writeTestFile(t, filepath.Join(b, ".theora", "config", "theora.json"), "invalid")
@@ -42,6 +42,35 @@ func caseConsoleProjectData(t *testing.T) {
 	compareEqual(t, consoleGet(t, sa, a, "/api/snapshot"), before)
 	checkProjectBoardUnpaged(t, sa, a)
 	checkProjectDataFailures(t, home, a, b, sa)
+	t.Run("GoalPrefix", checkProjectDonePrefix)
+}
+
+func checkProjectDonePrefix(t *testing.T) {
+	for _, tc := range []struct {
+		prefix, label string
+	}{
+		{"", "G-5 | Title"},
+		{"IT", "IT-5 | Title"},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			home := projectHome(t)
+			project, s := projectStore(t)
+			other, _ := projectStore(t)
+			entries := []projectEntry{{Name: "other", Path: other, Prefix: "OT"}}
+			if tc.prefix != "" {
+				entries = append(entries, projectEntry{Name: "target", Path: project, Prefix: tc.prefix})
+			}
+			writeConsoleSourceRegistry(t, home, entries)
+			compareEqual(t, s.AddGoal(context.Background(), graph.Goal{ID: "g", Title: "Title"}, []graph.Task{{GoalID: "g", ID: "t", Title: "Task", Status: graph.ReadyStatus}}, nil), nil)
+			finishProjectTask(t, s, "g", "t", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+			var done struct {
+				Options []consoleRow `json:"goal_options"`
+			}
+			decodeProjectJSON(t, consoleGet(t, s, project, "/api/project-done"), &done)
+			compareEqual(t, len(done.Options), 1)
+			compareEqual(t, done.Options[0]["label"], tc.label)
+		})
+	}
 }
 
 func checkProjectBoardFilter(t *testing.T, sa *store.Store, a, id string) {
@@ -104,7 +133,7 @@ func checkProjectClosedDone(t *testing.T, sa *store.Store, a string) {
 	for _, row := range done.Rows {
 		compareEqual(t, []any{row["closed"], row["attempt"], row["merged_commit"]}, []any{true, float64(1), "commit"})
 	}
-	compareEqual(t, []any{len(done.Options), done.Options[0]["count"], done.Options[0]["label"]}, []any{2, float64(1), filepath.Base(a) + " · G-7 | Same Goal"})
+	compareEqual(t, []any{len(done.Options), done.Options[0]["count"], done.Options[0]["label"]}, []any{2, float64(1), "G-7 | Same Goal"})
 	source := done.Rows[0]["project"].(string)
 	for _, tc := range []struct {
 		query          string

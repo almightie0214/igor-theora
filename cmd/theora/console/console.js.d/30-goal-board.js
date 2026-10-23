@@ -1,7 +1,5 @@
 Object.assign(state,{goalBusy:new Set(),priorities:new Map(),goalBoardHTML:'',graphHTML:'',graphSerial:0});
-// A board spanning every project names each row's project, so identical Goal/Task numbers stay distinguishable.
-function rowProject(t) {return state.project?'':t.project_name||t.project||'';}
-function rowLabel(t) {return [rowProject(t),V.taskLabel(t),V.statusName(V.taskStatus(t))].filter(Boolean).join(' · ');}
+function rowLabel(t) {return [state.project?'':t.project_name||t.project||'',V.taskLabel(t),V.statusName(V.taskStatus(t))].filter(Boolean).join(' · ');}
 function goalBoard() {
  if(!$('goal-board')){$('content').innerHTML=V.goalBoardTable();state.goalBoardHTML='';}
  paintPriority();
@@ -51,7 +49,7 @@ function paintPriority() {
  const focus=row && box.contains(row)?{project:box.dataset.project,id:row.dataset.priorityItem}:null;
  box.dataset.project=project;
  const held=entry?.busy || entry?.reply>control?.generation;
- const html=project && control?.contract===1?V.goalPriority(held?entry.items:priorityItems(project),!!entry?.busy,entry?.error||'',control.available):'';
+ const html=project && control?.contract===1?V.goalPriority((held?entry.items:priorityItems(project)).map(g=>g?{...g,project}:null),!!entry?.busy,entry?.error||'',control.available):'';
  if(box.priorityHTML===html)return;
  box.innerHTML=html;box.priorityHTML=html;
  if(focus)priorityFocus(box,focus);

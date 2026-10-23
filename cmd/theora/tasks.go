@@ -61,7 +61,7 @@ func closeGoalCommand(ctx context.Context, s *store.Store, a arguments, out io.W
 	if strings.TrimSpace(a.values[0]) == "" || strings.TrimSpace(a.values[1]) == "" {
 		return 2, errors.New("goal and close reason must not be blank")
 	}
-	id, err := resolveGoalArg(ctx, s, a.values[0])
+	id, err := resolveGoalArg(ctx, s, goalNumbers(a.project), a.values[0])
 	if err != nil {
 		return commandCode(err), err
 	}
