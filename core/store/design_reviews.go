@@ -199,9 +199,9 @@ func designRegisteredRevision(ctx context.Context, tx *sql.Tx, chat int64, goal 
 
 func registerDesignDraft(ctx context.Context, tx *sql.Tx, chat, run, revision int64, goal string, at time.Time) error {
 	var err error
-	var body, linked string
+	var body string
 	var current int64
-	err = tx.QueryRowContext(ctx, `SELECT revision,body,COALESCE(goal_id,'') FROM design_drafts WHERE chat_id=? AND id=?`, chat, goal).Scan(&current, &body, &linked)
+	err = tx.QueryRowContext(ctx, `SELECT revision,body FROM design_drafts WHERE chat_id=? AND id=?`, chat, goal).Scan(&current, &body)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && current != revision) {
 		return ErrDesignDraftChanged
 	}
@@ -211,7 +211,7 @@ func registerDesignDraft(ctx context.Context, tx *sql.Tx, chat, run, revision in
 	if _, err = designRegisteredRevision(ctx, tx, chat, goal); err != nil {
 		return err
 	}
-	if err = writeDesignGoal(ctx, tx, []byte(body), linked); err != nil {
+	if err = writeDesignGoal(ctx, tx, []byte(body)); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE design_drafts SET goal_id=?,registered_at=?,registered_run=? WHERE chat_id=? AND id=?`, goal, timestamp(at), run, chat, goal); err != nil {

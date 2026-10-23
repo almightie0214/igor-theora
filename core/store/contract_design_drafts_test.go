@@ -3,11 +3,15 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 func TestDesignDrafts(t *testing.T) {
@@ -20,6 +24,7 @@ func TestDesignDrafts(t *testing.T) {
 	t.Run("Ready", checkDesignDraftReady)
 	t.Run("RegisterOnce", checkDesignDraftRegisterOnce)
 	t.Run("RegisteredRevision", checkDesignDraftRegisteredRevision)
+	t.Run("CrossChatUpdate", checkDesignDraftCrossChatUpdate)
 }
 
 func checkDesignDraftRevisions(t *testing.T, s *Store, chat int64) {
@@ -219,7 +224,7 @@ func checkDesignDraftRegisterOnce(t *testing.T) {
 		run := draftPass(t, s, chat, revision, "pass", "done", "")
 		tx, err := s.db.Begin()
 		designError(t, err, nil)
-		designError(t, writeDesignGoal(context.Background(), tx, []byte(readyCard), ""), nil)
+		designError(t, writeDesignGoal(context.Background(), tx, []byte(readyCard)), nil)
 		_, err = tx.Exec(`UPDATE design_drafts SET registered_run=? WHERE chat_id=? AND id='ready'`, run, chat)
 		if revision == 1 {
 			if err == nil || !strings.Contains(err.Error(), ErrDesignAlreadyRegistered.Error()) {
@@ -233,6 +238,133 @@ func checkDesignDraftRegisterOnce(t *testing.T) {
 		} else {
 			designError(t, err, nil)
 			designError(t, tx.Commit(), nil)
+		}
+	}
+}
+
+func checkDesignDraftCrossChatUpdate(t *testing.T) {
+	s := newStore(t)
+	ctx, at := context.Background(), designAt()
+	b, turn := newDesignChat(t, s, "B", at)
+	designError(t, s.AnswerDesignTurn(ctx, turn, 17, "answer", DesignTurnMeta{}, at), nil)
+	first := passDraftCard(t, s, b, "g", "B1", "a", 1)
+	_, err := s.RegisterReadyDesign(ctx, b, "g", 1, at)
+	designError(t, err, nil)
+	original, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "a"})
+	designError(t, err, nil)
+	passDraftCard(t, s, b, "g", "B2", "a", 2)
+	bDrafts, err := s.DesignDrafts(ctx, b)
+	designError(t, err, nil)
+	if len(bDrafts) != 1 || bDrafts[0].Revision != 2 || bDrafts[0].GoalID != "g" || bDrafts[0].RegisteredRun != first {
+		t.Fatalf("B before update: %+v", bDrafts)
+	}
+	bChat, bTurns := readDesignChat(t, s, b)
+	a, turn := newDesignChat(t, s, "A", at)
+	designError(t, s.AnswerDesignTurn(ctx, turn, 17, "answer", DesignTurnMeta{}, at), nil)
+	aPass := passDraftCard(t, s, a, "g", "A", "b", 1)
+	_, err = s.RegisterReadyDesign(ctx, a, "g", 1, at)
+	designError(t, err, nil)
+	goal, err := s.Goal(ctx, "g")
+	designError(t, err, nil)
+	tasks, err := s.Tasks(ctx, "g")
+	designError(t, err, nil)
+	if goal.Title != "A" || len(tasks) != 3 || !reflect.DeepEqual(tasks[0], original) || tasks[1].ID != "b" || tasks[2].ID != "goal-review" {
+		t.Fatalf("cross-chat Goal: %+v, tasks: %+v", goal, tasks)
+	}
+	checkDraftChatUnchanged(t, s, b, bDrafts, bChat, bTurns)
+	aDrafts, err := s.DesignDrafts(ctx, a)
+	designError(t, err, nil)
+	if len(aDrafts) != 1 || aDrafts[0].GoalID != "g" || aDrafts[0].RegisteredRun != aPass {
+		t.Fatalf("A registration: %+v", aDrafts)
+	}
+	checkEarlierDraftPass(t, s, a, b, tasks)
+	checkCrossChatDraftRefusals(t, s, a)
+}
+
+func checkEarlierDraftPass(t *testing.T, s *Store, a, b int64, tasks []graph.Task) {
+	ctx, at := context.Background(), designAt()
+	aDrafts, err := s.DesignDrafts(ctx, a)
+	designError(t, err, nil)
+	aChat, aTurns := readDesignChat(t, s, a)
+	_, err = s.RegisterReadyDesign(ctx, b, "g", 2, at)
+	designError(t, err, nil)
+	goal, err := s.Goal(ctx, "g")
+	designError(t, err, nil)
+	after, err := s.Tasks(ctx, "g")
+	designError(t, err, nil)
+	if goal.Title != "B2" || !reflect.DeepEqual(after, tasks) {
+		t.Fatalf("earlier PASS registered last: %+v, tasks: %+v", goal, after)
+	}
+	checkDraftChatUnchanged(t, s, a, aDrafts, aChat, aTurns)
+	_, err = s.RegisterReadyDesign(ctx, b, "g", 2, at)
+	designError(t, err, ErrDesignNotReady)
+	unchanged, err := s.Goal(ctx, "g")
+	designError(t, err, nil)
+	if !reflect.DeepEqual(unchanged, goal) {
+		t.Fatalf("duplicate registration changed Goal: %+v", unchanged)
+	}
+}
+
+func passDraftCard(t *testing.T, s *Store, chat int64, id, title, task string, want int64) int64 {
+	ctx, at := context.Background(), designAt()
+	card := fmt.Sprintf(`{"id":%q,"title":%q,"spec":"Goal spec","tasks":[{"id":%q,"title":"Task","spec":"Task spec","touches":["sample.go"],"allowed":["sample.go"]}]}`, id, title, task)
+	revision, err := s.PutDesignDraft(ctx, chat, id, []byte(card), at)
+	designError(t, err, nil)
+	if revision != want {
+		t.Fatalf("revision = %d, want %d", revision, want)
+	}
+	result := fmt.Sprintf(`{"goal":%q,"revision":%d,"review":{"verdict":"pass"}}`, id, revision)
+	run := fieldRun(t, s, "design_review", result, false)
+	_, err = s.db.Exec(`INSERT INTO design_turns(chat_id,kind,text,created_at,run_id,answer,delivery) VALUES(?,'review','review',?,?,'PASS','done')`, chat, timestamp(at), run)
+	designError(t, err, nil)
+	return run
+}
+
+func checkDraftChatUnchanged(t *testing.T, s *Store, chat int64, drafts []DesignDraft, before DesignChat, turns []DesignTurn) {
+	after, err := s.DesignDrafts(context.Background(), chat)
+	designError(t, err, nil)
+	c, ts := readDesignChat(t, s, chat)
+	if !reflect.DeepEqual(after, drafts) || !reflect.DeepEqual(c, before) || !reflect.DeepEqual(ts, turns) {
+		t.Fatalf("other chat changed: drafts=%+v chat=%+v turns=%+v", after, c, ts)
+	}
+}
+
+func checkCrossChatDraftRefusals(t *testing.T, s *Store, chat int64) {
+	ctx, at := context.Background(), designAt()
+	addGoalText(t, s, seqGoal("h", "work"))
+	designError(t, completeGoal(t, s, "h"), nil)
+	// Keep the reserved Goal unfinished so the prefix guard, not completion, must refuse it.
+	_, err := s.db.Exec(`UPDATE tasks SET status='ready',blocked_reason=NULL,touches='["sample.go"]',allowed='["sample.go"]' WHERE goal_id=?`, DesignGoal)
+	designError(t, err, nil)
+	for _, id := range []string{"h", DesignGoal} {
+		passDraftCard(t, s, chat, id, "replacement", "work", 1)
+		before, err := s.Goal(ctx, id)
+		designError(t, err, nil)
+		tasks, err := s.Tasks(ctx, id)
+		designError(t, err, nil)
+		drafts, err := s.DesignDrafts(ctx, chat)
+		designError(t, err, nil)
+		_, err = s.RegisterReadyDesign(ctx, chat, id, 1, at)
+		if err == nil {
+			t.Fatalf("registered %s", id)
+		}
+		if id == "h" {
+			var spec *graph.SpecError
+			if !errors.As(err, &spec) || spec.Rule != "goal_completed" {
+				t.Fatalf("completed Goal error: %v", err)
+			}
+		}
+		after, err := s.Goal(ctx, id)
+		designError(t, err, nil)
+		afterTasks, err := s.Tasks(ctx, id)
+		designError(t, err, nil)
+		afterDrafts, err := s.DesignDrafts(ctx, chat)
+		designError(t, err, nil)
+		var goal string
+		var registered sql.NullInt64
+		designError(t, s.db.QueryRow(`SELECT COALESCE(goal_id,''),registered_run FROM design_drafts WHERE chat_id=? AND id=?`, chat, id).Scan(&goal, &registered), nil)
+		if !reflect.DeepEqual(after, before) || !reflect.DeepEqual(afterTasks, tasks) || !reflect.DeepEqual(afterDrafts, drafts) || goal != "" || registered.Valid {
+			t.Fatalf("refusal changed %s: Goal=%+v Tasks=%+v drafts=%+v link=%s run=%+v", id, after, afterTasks, afterDrafts, goal, registered)
 		}
 	}
 }

@@ -5,19 +5,28 @@ import (
 	"database/sql"
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-func writeDesignGoal(ctx context.Context, tx *sql.Tx, body []byte, linked string) error {
+func DesignGoalUpdatable(id string) bool {
+	return !strings.HasPrefix(id, "theora-")
+}
+
+func writeDesignGoal(ctx context.Context, tx *sql.Tx, body []byte) error {
 	goal, tasks, edges, err := graph.ParseGoalSpec(body)
 	if err != nil {
 		return err
 	}
-	if linked == "" {
+	var exists bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM goals WHERE id=?)`, goal.ID).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists || !DesignGoalUpdatable(goal.ID) {
 		return AddGoalTx(ctx, tx, goal, tasks, edges)
 	}
-	body, err = designGoalUpdate(ctx, tx, body, linked, tasks)
+	body, err = designGoalUpdate(ctx, tx, body, goal.ID, tasks)
 	if err != nil {
 		return err
 	}
