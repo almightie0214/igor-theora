@@ -5,6 +5,7 @@ function accountQuotas() {
   const a=state.settings?.accounts.find(a=>a.key===row.dataset.account)||{};
   const use=row.querySelector('.quota-use');
   use.innerHTML=V.quotaCells(q,state.settings?.credits);
+  V.quotaFill(use);
   use.dataset.sortValue=String(Math.max(0,...(q?.windows||[]).map(w=>w.used_percent||0)));
   row.querySelector('.account-detail').innerHTML=V.accountDetail({...a,...q,plan:q?.plan||a.plan});
  }

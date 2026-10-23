@@ -33,16 +33,15 @@
 .quota-observed{flex:none;font-size:11px;color:var(--muted)}
 .quota-meta,.quota-balance{display:block;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
 #quota-list p{margin:2px 0;font-size:11px;overflow-wrap:anywhere}
-#quota-list .quota-window{position:relative;margin:2px 0;padding:4px;background:var(--bg-sub);border:1px solid var(--line);border-radius:6px}
-#quota-list .quota-window::before{content:"";position:absolute;inset:0 auto 0 0;width:calc(var(--used,0) * 1%);background:var(--accent-soft);border-radius:inherit;pointer-events:none}
-#quota-list .quota-window.warning::before{background:var(--warn-bg)}
-#quota-list .quota-window.critical::before{background:var(--blocked-bg)}
-#quota-list .quota-window .row{position:relative;font-size:11px;gap:4px;flex-wrap:nowrap;color:var(--text)}
-#quota-list .quota-window strong{color:var(--text)}
-#quota-list .quota-window .row span:first-child{flex:none}
-#quota-list .quota-window .row .quota-reset-time{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-sub)}
-#quota-list .quota-window .row span{min-width:0;overflow-wrap:anywhere}
-.quota-reset-time{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.quota-bar{--quota-fill:var(--accent-soft);position:relative;container-type:inline-size;display:flex;align-items:center;margin:2px 0;border-radius:6px;overflow:hidden;white-space:nowrap;font-size:11px;color:var(--text)}
+.quota-bar.warning{--quota-fill:var(--warn-bg)}
+.quota-bar.critical{--quota-fill:var(--blocked-bg)}
+.quota-bar::before{content:"";position:absolute;inset:0 auto 0 0;width:calc(var(--used,0) * 1%);background:var(--quota-fill);pointer-events:none}
+.quota-bar>*{position:relative}
+.quota-bar .quota-label{flex:none;max-width:50%;align-self:stretch;padding:4px 8px;border-radius:inherit;overflow:hidden;text-overflow:ellipsis;background:linear-gradient(to right,transparent calc(var(--used,0) * 1cqw),color-mix(in srgb,var(--quota-fill) 50%,transparent) 0)}
+.quota-bar .quota-label:focus-visible{outline:2px solid var(--accent-ring);outline-offset:-2px}
+.quota-bar :is(.quota-reset-time,.quota-reset){margin-left:auto;min-width:0;padding-left:8px;overflow:hidden;text-overflow:ellipsis;text-align:right;font-size:11px;font-variant-numeric:tabular-nums;color:var(--text-sub)}
+.quota-bar .quota-percent{flex:none;box-sizing:content-box;width:5ch;padding-right:8px;text-align:right;font-variant-numeric:tabular-nums;font-weight:600;color:var(--text)}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--muted);display:inline-block;flex:none}
 #quota-card .dot.on{background:var(--done)}
 :root{--safe-top:env(safe-area-inset-top,0px);--safe-right:env(safe-area-inset-right,0px);--safe-bottom:env(safe-area-inset-bottom,0px);--safe-left:env(safe-area-inset-left,0px);--surface-width:calc(var(--view-width,100vw) - var(--safe-left) - var(--safe-right) - 16px);--surface-height:calc(var(--view-height,100dvh) - var(--safe-top) - var(--safe-bottom) - 16px)}

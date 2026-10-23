@@ -22,15 +22,16 @@ type CacheReport struct {
 
 func (s *Store) CacheStats(ctx context.Context, since time.Time) (CacheReport, error) {
 	report := CacheReport{Rows: []CacheRow{}}
-	rows, err := s.db.QueryContext(ctx, "SELECT started_at, cache FROM runs WHERE cache IS NOT NULL ORDER BY id")
+	rows, err := s.db.QueryContext(ctx, `SELECT started_at, j.key, j.value FROM runs, json_each(runs.cache) j
+ WHERE json_type(j.value,'$.input') IS NOT NULL ORDER BY runs.id`)
 	if err != nil {
 		return report, fmt.Errorf("query cache records: %w", err)
 	}
 	defer rows.Close()
 	sums := make(map[string]*CacheRow)
 	for rows.Next() {
-		var at, body string
-		if err := rows.Scan(&at, &body); err != nil {
+		var at, key, body string
+		if err := rows.Scan(&at, &key, &body); err != nil {
 			return report, fmt.Errorf("read cache record: %w", err)
 		}
 		started, err := time.Parse(time.RFC3339, at)
@@ -43,19 +44,17 @@ func (s *Store) CacheStats(ctx context.Context, since time.Time) (CacheReport, e
 		if started.Before(since) {
 			continue
 		}
-		var keys map[string]map[string]int64
-		if err := json.Unmarshal([]byte(body), &keys); err != nil {
+		var counts map[string]int64
+		if err := json.Unmarshal([]byte(body), &counts); err != nil {
 			return report, fmt.Errorf("parse cache record: %w", err)
 		}
-		for key, counts := range keys {
-			sum := sums[key]
-			if sum == nil {
-				sum = &CacheRow{ID: key, Counts: make(map[string]int64)}
-				sums[key] = sum
-			}
-			for result, count := range counts {
-				sum.Counts[result] += count
-			}
+		sum := sums[key]
+		if sum == nil {
+			sum = &CacheRow{ID: key, Counts: make(map[string]int64)}
+			sums[key] = sum
+		}
+		for result, count := range counts {
+			sum.Counts[result] += count
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -83,29 +82,50 @@ func addRunCacheColumn(db *sql.DB) error {
 }
 
 // Only new events are accumulated; opening a store does not backfill old events.
-func ensureCacheTrigger(db *sql.DB) error {
-	if _, err := db.Exec(runsCacheAdd); err != nil {
-		return fmt.Errorf("create cache trigger: %w", err)
+func ensureCacheTrigger(db *sql.DB) (err error) {
+	tx, err := db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin cache trigger: %w", err)
 	}
-	return nil
+	defer rollback(tx, &err)
+	// Lock before inspection so event writers cannot run between drop and create.
+	if _, err := tx.Exec("UPDATE runs SET id=id WHERE 0"); err != nil {
+		return fmt.Errorf("lock cache trigger: %w", err)
+	}
+	var body string
+	if err := tx.QueryRow("SELECT COALESCE((SELECT sql FROM sqlite_master WHERE type='trigger' AND name='runs_cache_add'),'')").Scan(&body); err != nil {
+		return fmt.Errorf("inspect cache trigger: %w", err)
+	}
+	if body != runsCacheAdd {
+		for _, query := range []string{"DROP TRIGGER IF EXISTS runs_cache_add", runsCacheAdd} {
+			if _, err := tx.Exec(query); err != nil {
+				return fmt.Errorf("replace cache trigger: %w", err)
+			}
+		}
+	}
+	return tx.Commit()
 }
 
-const cacheKeyPath = `'$."'||COALESCE(json_extract(NEW.payload,'$.Provider'),'')` +
-	`||CASE WHEN COALESCE(json_extract(NEW.payload,'$.Cache.TTL'),'')='' THEN ''` +
-	` ELSE '/'||json_extract(NEW.payload,'$.Cache.TTL') END||'"'`
+const cacheKeyPath = `'$.'||json_quote(COALESCE(json_extract(NEW.payload,'$.Provider'),'')||'/'||COALESCE(json_extract(NEW.payload,'$.Model'),''))`
 
 const cacheReasonPath = cacheKeyPath + `||'.'||json_extract(NEW.payload,'$.Cache.Result')`
 
 const cacheFollowsPath = cacheKeyPath + `||'.follows'`
 
-// An empty reason must not address an empty object member, so that case is a separate statement.
-const runsCacheAdd = `CREATE TRIGGER IF NOT EXISTS runs_cache_add AFTER INSERT ON events
+const runsCacheAdd = `CREATE TRIGGER runs_cache_add AFTER INSERT ON events
 WHEN NEW.kind='model_response' AND json_type(NEW.payload,'$.Cache')='object' BEGIN
+ UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),` + cacheKeyPath + `,json((
+  SELECT json_group_object(key,total) FROM (
+   SELECT key,SUM(value) AS total FROM (
+    SELECT key,value FROM json_each(COALESCE(json_extract(cache,` + cacheKeyPath + `),'{}'))
+    UNION ALL SELECT key,value FROM json_each(NEW.payload,'$.Cache.Add')
+   ) GROUP BY key
+  )
+ ))) WHERE id=NEW.run_id AND json_type(NEW.payload,'$.Cache.Add')='object';
  UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),
-  ` + cacheReasonPath + `,COALESCE(json_extract(cache,` + cacheReasonPath + `),0)+1,
-  ` + cacheFollowsPath + `,COALESCE(json_extract(cache,` + cacheFollowsPath + `),0)+1)
+  ` + cacheReasonPath + `,COALESCE(json_extract(cache,` + cacheReasonPath + `),0)+1)
  WHERE id=NEW.run_id AND COALESCE(json_extract(NEW.payload,'$.Cache.Result'),'')<>'';
  UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),
   ` + cacheFollowsPath + `,COALESCE(json_extract(cache,` + cacheFollowsPath + `),0)+1)
- WHERE id=NEW.run_id AND COALESCE(json_extract(NEW.payload,'$.Cache.Result'),'')='';
+ WHERE id=NEW.run_id AND json_type(NEW.payload,'$.Cache.Result')='text';
 END`

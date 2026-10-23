@@ -275,8 +275,10 @@ func checkStoreCacheStats(t *testing.T) {
 	}
 	seedCacheRuns(t, s, ctx, day)
 	want := []CacheRow{
-		{ID: "claude/1h", Counts: map[string]int64{"follows": 7, "prefix": 1, "target": 1, "gap_5_60": 1, "gap_60": 1, "hit_5_60": 1, "hit_60": 1}},
-		{ID: "claude/5m", Counts: map[string]int64{"follows": 1, "unknown": 1}},
+		{ID: "claude/m", Counts: map[string]int64{"follows": 8, "prefix": 1, "target": 1, "gap_5_60": 1, "gap_60": 1, "hit_5_60": 1, "hit_60": 1, "compaction": 1, "input": 80, "cached": 32, "write": 8, "reinput": 6, "ka_reads": 1, "ka_input": 11, "ka_cached": 9, "ka_write": 2, "ka_kept_tokens": 9}},
+		{ID: "claude/n", Counts: map[string]int64{"follows": 1, "unknown": 1, "input": 10, "cached": 4, "write": 1}},
+		{ID: "codex/u", Counts: map[string]int64{"input": 20, "cached": 9, "write": 2}},
+		{ID: "codex/zero", Counts: map[string]int64{"input": 0, "cached": 0, "write": 0}},
 	}
 	checkCacheReport(t, s, ctx, day(0), day(0), want)
 	checkCacheReport(t, s, ctx, day(3), day(0), want[1:])
@@ -294,7 +296,9 @@ func checkStoreCacheStats(t *testing.T) {
 	}
 	t.Cleanup(func() { s.Close() })
 	checkCacheReport(t, s, ctx, day(0), day(0), want)
+	checkCacheReport(t, s, ctx, day(20), day(0), []CacheRow{})
 	t.Run("rebuilt runs keep cache", func(t *testing.T) { checkCacheAcrossRunsRebuild(t, ctx) })
+	t.Run("replace cache trigger", checkCacheTriggerChange)
 }
 
 func checkCacheAcrossRunsRebuild(t *testing.T, ctx context.Context) {
@@ -315,14 +319,69 @@ func checkCacheAcrossRunsRebuild(t *testing.T, ctx context.Context) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AppendEvent(ctx, id, "model_response", cachePayload("prefix", "1h"), at); err != nil {
+	if err := s.AppendEvent(ctx, id, "model_response", cachePayload("prefix", "m"), at); err != nil {
 		t.Fatal(err)
 	}
-	checkCacheReport(t, s, ctx, at, at, []CacheRow{{ID: "claude/1h", Counts: map[string]int64{"follows": 1, "prefix": 1}}})
-	if err := s.AppendEvent(ctx, id, "model_response", cachePayload("target", "1h"), at); err != nil {
+	checkCacheReport(t, s, ctx, at, at, []CacheRow{{ID: "claude/m", Counts: map[string]int64{"follows": 1, "prefix": 1, "input": 10, "cached": 4, "write": 1}}})
+	if err := s.AppendEvent(ctx, id, "model_response", cachePayload("target", "m"), at); err != nil {
 		t.Fatal(err)
 	}
-	checkCacheReport(t, s, ctx, at, at, []CacheRow{{ID: "claude/1h", Counts: map[string]int64{"follows": 2, "prefix": 1, "target": 1}}})
+	checkCacheReport(t, s, ctx, at, at, []CacheRow{{ID: "claude/m", Counts: map[string]int64{"follows": 2, "prefix": 1, "target": 1, "input": 20, "cached": 8, "write": 2}}})
+}
+
+func checkCacheTriggerChange(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cache.sqlite3")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	ref := addTasks(t, s)
+	const key = `'$."'||COALESCE(json_extract(NEW.payload,'$.Provider'),'')||'/'||json_extract(NEW.payload,'$.Cache.TTL')||'"'`
+	const reason = key + `||'.'||json_extract(NEW.payload,'$.Cache.Result')`
+	const follows = key + `||'.follows'`
+	const body = `CREATE TRIGGER runs_cache_add AFTER INSERT ON events
+WHEN NEW.kind='model_response' AND json_type(NEW.payload,'$.Cache')='object' BEGIN
+ UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),
+ ` + reason + `,COALESCE(json_extract(cache,` + reason + `),0)+1,
+ ` + follows + `,COALESCE(json_extract(cache,` + follows + `),0)+1)
+ WHERE id=NEW.run_id AND COALESCE(json_extract(NEW.payload,'$.Cache.Result'),'')<>'';
+ UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),
+ ` + follows + `,COALESCE(json_extract(cache,` + follows + `),0)+1)
+ WHERE id=NEW.run_id AND COALESCE(json_extract(NEW.payload,'$.Cache.Result'),'')='';
+END`
+	if _, err := s.db.Exec("DROP TRIGGER runs_cache_add;" + body); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
+	startCacheRun(t, s, ctx, ref, 1, at, `{"Provider":"claude","Model":"m","Cache":{"Result":"prefix","TTL":"1h","Add":{"input":10}}}`)
+	const sums = `{"claude/1h":{"prefix":1,"follows":1}}`
+	checkStoredCache(t, s, sums)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for round := 2; round <= 3; round++ {
+		s, err = Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkStoredCache(t, s, sums)
+		if round == 2 {
+			checkCacheReport(t, s, ctx, at, time.Time{}, []CacheRow{})
+		}
+		startCacheRun(t, s, ctx, ref, round, at.Add(time.Hour), cachePayload("", "m"))
+		checkCacheReport(t, s, ctx, at, at.Add(time.Hour), []CacheRow{{ID: "claude/m", Counts: map[string]int64{"follows": int64(round - 1), "input": int64(round-1) * 10, "cached": int64(round-1) * 4, "write": int64(round - 1)}}})
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func checkStoredCache(t *testing.T, s *Store, want string) {
+	var got string
+	if err := s.db.QueryRow("SELECT cache FROM runs WHERE cache IS NOT NULL ORDER BY id LIMIT 1").Scan(&got); err != nil || got != want {
+		t.Fatalf("stored cache: %s %v; want %s", got, err, want)
+	}
 }
 
 func checkCacheReport(t *testing.T, s *Store, ctx context.Context, since, start time.Time, want []CacheRow) {
@@ -334,15 +393,20 @@ func checkCacheReport(t *testing.T, s *Store, ctx context.Context, since, start 
 
 func seedCacheRuns(t *testing.T, s *Store, ctx context.Context, day func(int) time.Time) {
 	ref := addTasks(t, s)
+	startCacheRun(t, s, ctx, ref, 20, day(-10), `{"Provider":"claude","Model":"old","Cache":{"Result":"prefix","TTL":"1h"}}`)
+	checkCacheReport(t, s, ctx, day(-20), time.Time{}, []CacheRow{})
 	for index, sample := range []struct {
 		at      time.Time
 		payload string
 	}{
-		{day(0), cachePayload("prefix", "1h")},
-		{day(1), cachePayload("hit_5_60", "1h")},
-		{day(2), cachePayload("", "1h")},
-		{day(3), cachePayload("unknown", "5m")},
+		{day(0), cachePayload("prefix", "m")},
+		{day(1), cachePayload("hit_5_60", "m")},
+		{day(2), cachePayload("", "m")},
+		{day(3), cachePayload("unknown", "n")},
 		{day(4), `{"Provider":"codex","Model":"m"}`},
+		{day(4), `{"Provider":"codex","Model":"zero","Cache":{"Add":{"input":0,"cached":0,"write":0}}}`},
+		{day(4), `{"Provider":"codex","Model":"u","Cache":{"Add":{"input":20,"cached":9,"write":2}}}`},
+		{day(1), strings.Replace(cachePayload("compaction", "m"), `"write":1`, `"write":1,"reinput":6`, 1)},
 	} {
 		startCacheRun(t, s, ctx, ref, index+1, sample.at, sample.payload)
 	}
@@ -351,14 +415,21 @@ func seedCacheRuns(t *testing.T, s *Store, ctx context.Context, day func(int) ti
 		t.Fatal(err)
 	}
 	for _, result := range []string{"gap_5_60", "gap_60", "target", "hit_60"} {
-		if err := s.AppendEvent(ctx, second, "model_response", cachePayload(result, "1h"), day(1)); err != nil {
+		payload := cachePayload(result, "m")
+		if result == "hit_60" {
+			payload = strings.Replace(payload, `"write":1`, `"write":1,"ka_kept_tokens":9`, 1)
+		}
+		if err := s.AppendEvent(ctx, second, "model_response", payload, day(1)); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if err := s.AppendEvent(ctx, second, "model_response", `{"Provider":"claude","Model":"m","Refresh":true,"Cache":{"Add":{"ka_reads":1,"ka_input":11,"ka_cached":9,"ka_write":2}}}`, day(1)); err != nil {
+		t.Fatal(err)
+	}
 }
 
-func cachePayload(result, ttl string) string {
-	return fmt.Sprintf(`{"Provider":"claude","Model":"m","Cache":{"Result":%q,"GapSeconds":30,"TTL":%q}}`, result, ttl)
+func cachePayload(result, model string) string {
+	return fmt.Sprintf(`{"Provider":"claude","Model":%q,"Cache":{"Result":%q,"GapSeconds":30,"Add":{"input":10,"cached":4,"write":1}}}`, model, result)
 }
 
 func startCacheRun(t *testing.T, s *Store, ctx context.Context, ref graph.TaskRef, round int, at time.Time, payload string) {

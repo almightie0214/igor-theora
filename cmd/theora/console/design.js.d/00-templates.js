@@ -127,18 +127,18 @@ function thread(data,engine,profile,source) {
   const user=time(t.created_at),answer=time(t.answered_at);
   const detail=t.answer||t.answered_model?`${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}`:'';
   const meta=detail?`<small ${foldAttrs('turn:'+t.id,'모델·토큰')}>${answer.clock?`<span data-fold-keep>${answer.clock} · </span>`:''}<span data-fold-content>${detail}</span></small>`:answer.clock?`<small>${answer.clock}</small>`:'';
-  return `<article data-thread-turn="${t.id}">${user.divider}${turnRequest(t,user.clock,source)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.answer?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}</div>`:''}${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p data-user class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p data-user class="muted">${V.esc(t.answer)}</p>`:t.answer?`<div data-user>${V.md(t.answer,'design-turn-'+source+'/'+t.id)}</div>`:''}${meta}${V.assistantTurn(t)}${decisionCard(t,data.turns,c?.pending_choice===t.id,source)}</div></article>`;
+  return `<article data-thread-turn="${t.id}">${user.divider}${turnRequest(t,user.clock,source)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.answer?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}</div>`:''}${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p data-user class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p data-user class="muted">${V.esc(t.answer)}</p>`:t.answer?`<div data-user>${V.md(t.answer,'design-turn-'+source+'/'+t.id,source)}</div>`:''}${meta}${V.assistantTurn(t)}${decisionCard(t,data.turns,c?.pending_choice===t.id,source)}</div></article>`;
  }).join('');
  return {heading,usage,messages:turns};
 }
 function inputPanel() {
  return `${composer()}<p id="design-error" class="error-text" role="alert"></p>`;
 }
-function draftPanel(drafts,tab,current) {
+function draftPanel(drafts,tab,current,source) {
  const d=current?.body;
  let body='설계자가 초안을 저장하면 여기에 보입니다.';
  if(d) {
-  if(tab==='design')body=`<div data-user>${V.md(d.design||'','design-draft-'+current.id)}</div>`;
+  if(tab==='design')body=`<div data-user>${V.md(d.design||'','design-draft-'+current.id,source)}</div>`;
   if(tab==='tasks')body=V.tableFrame('design-tasks','',d.tasks.map(t=>`<tr><td data-col="id" data-user>${V.esc(t.id)}</td><td data-col="title" data-user>${V.esc(t.title)}</td><td data-col="deps" data-user>${V.esc((t.deps||[]).join(', '))}</td><td data-col="touches" data-user>${V.esc((t.touches||[]).join(', '))}</td></tr>`).join(''),{arrow:V.icons.down});
   if(tab==='json')body=`<pre data-user>${V.esc(JSON.stringify(d,null,2))}</pre>`;
  }

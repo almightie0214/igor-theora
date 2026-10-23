@@ -20,6 +20,7 @@ type cacheSnapshot struct {
 	previous codex.Request
 	at       time.Time
 	provider observedProvider
+	basis    agent.CacheBasis
 }
 
 func (e *Engine) cacheSnapshot(ctx context.Context, a *attemptState) (*cacheSnapshot, error) {
@@ -46,27 +47,32 @@ func (e *Engine) cacheSnapshot(ctx context.Context, a *attemptState) (*cacheSnap
 }
 
 func (s *cacheSnapshot) read(events []store.Event, requests []codex.Request) error {
-	index, main := 0, false
+	index := 0
 	var request codex.Request
 	var at time.Time
 	for _, event := range events {
 		switch event.Kind {
 		case agent.ModelRequest:
-			req := requests[index]
+			request, at = requests[index], event.At
 			index++
-			main = !req.Refresh && !agent.CheckpointRequest(req)
-			if main {
-				request, at = req, event.At
+			if agent.CheckpointRequest(request) {
+				s.basis.Compacted = true
 			}
 		case agent.ModelResponse:
-			if !main {
+			if agent.CheckpointRequest(request) {
 				continue
 			}
 			var resp codex.Response
 			if err := json.Unmarshal([]byte(event.Payload), &resp); err != nil {
 				return err
 			}
-			if !resp.Refresh {
+			if request.Refresh || resp.Refresh {
+				if resp.Status != "failed" && !s.at.IsZero() {
+					req := request
+					s.basis.RefreshRequest, s.basis.RefreshTarget = &req, resp.Target()
+				}
+			} else {
+				s.basis = agent.CacheBasis{Request: request, At: at, Response: resp}
 				s.request, s.at = request, at
 				s.request.Provider, s.request.Model = resp.Provider, resp.Model
 				s.request.Effort, s.request.ServiceTier, s.request.CacheTTL = resp.Effort, resp.ServiceTier, resp.CacheTTL
@@ -74,6 +80,30 @@ func (s *cacheSnapshot) read(events []store.Event, requests []codex.Request) err
 		}
 	}
 	return nil
+}
+
+func (e *Engine) priorCache(ctx context.Context, a *attemptState) (*agent.CacheBasis, error) {
+	if a.conversation == nil {
+		return nil, nil
+	}
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
+	if err != nil {
+		return nil, err
+	}
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.Stage != "implement" || run.ID >= a.runID {
+			continue
+		}
+		prior := *a
+		prior.runID = run.ID
+		snapshot, err := e.cacheSnapshot(ctx, &prior)
+		if err != nil || snapshot == nil {
+			return nil, err
+		}
+		return &snapshot.basis, nil
+	}
+	return nil, nil
 }
 
 func (e *Engine) startCache(ctx context.Context, s *cacheSnapshot) func() {
@@ -132,7 +162,7 @@ func (e *Engine) refreshCache(ctx context.Context, s cacheSnapshot) error {
 		return err
 	}
 	resp.Refresh, resp.Items = true, nil
-	payload, err = json.Marshal(resp)
+	payload, err = json.Marshal(agent.RefreshResponse(resp))
 	if err != nil {
 		return err
 	}

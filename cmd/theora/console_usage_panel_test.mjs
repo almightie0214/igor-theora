@@ -18,9 +18,9 @@ for(const [render,hours,want] of [[V.resetText,53,'2일 5시간 후'],[V.resetTe
 }
 const dayReset=new Date(now+53*3600000).toISOString();
 const dayWindow=V.quotaWindows({windows:[{label:'1주 · Fable',used_percent:12.8,resets_at:dayReset}]},now);
-const [,windowLabel,windowReset]=dayWindow.match(/<span class="chip quota-label"[^>]*>([^<]*)<\/span><small class="quota-reset-time">([\s\S]*?)<\/small>/)||[];
-assert.equal(windowLabel,'1주 · Fable');assert.match(windowReset,/>2일 5시간 후<\/time>/);
-console.log('PASS day display: days plus whole hours in both directions, zero hours omitted, minutes below a day only, past reset unchanged, window badge separate from reset');
+const [,windowTip,windowLabel,windowReset]=dayWindow.match(/^<div class="quota-bar[^"]*" data-used="13"><span class="quota-label" tabindex="0" data-tip="([^"]*)">([^<]*)<\/span><small class="quota-reset-time">((?:(?!<\/small>)[\s\S])*)<\/small><strong class="quota-percent">13%<\/strong><\/div>$/)||[];
+assert.equal(windowLabel,'1주 · Fable');assert.equal(windowTip,windowLabel);assert.match(windowReset,/>2일 5시간 후<\/time>/);
+console.log('PASS day display: days plus whole hours in both directions, zero hours omitted, minutes below a day only, past reset unchanged, one bar with focusable full-label tooltip, reset, percent');
 for(const [name,want] of [['alpha@example.invalid','al***@example.invalid'],['a@example.invalid','***@example.invalid'],['ab@example.invalid','a***@example.invalid'],['팀 별칭','팀 별칭']])assert.equal(V.quotaName(name),want);
 for(const [value,want] of [[0,'0'],['0','0'],['62400.651','62,400'],[null,'—'],['','—'],['unlimited','unlimited']])assert.equal(V.quotaCredits(value),want);
 for(const at of [new Date(now-1).toISOString(),new Date(now).toISOString(),'',null,'0001-01-01T00:00:00Z','bad']) {
@@ -55,7 +55,7 @@ class Node {
  get open(){return this.opened;}
  set innerHTML(html){
   this._html=html;this.children=[];
-   if(this.id==='quota-list')for(const match of html.matchAll(/class="(quota-window [^"]*)" data-used="([^"]+)"/g)){
+   if(this.id==='quota-list')for(const match of html.matchAll(/class="(quota-bar [^"]*)" data-used="([^"]+)"/g)){
     const node=new Node('',this,{used:match[2]});node.className=match[1];this.children.push(node);
    }
   if(this.id==='quota-card'){
@@ -104,7 +104,7 @@ draw();assert.equal(posts.length,0);
 let html=list().innerHTML;
 assert.equal((html.match(/<h3>Codex<\/h3>/g)||[]).length,1);assert.equal((html.match(/<h3>Claude<\/h3>/g)||[]).length,1);
 assert.ok(html.indexOf('data-quota="codex"')<html.indexOf('data-quota="codex-2"'));
-assert.equal((html.match(/class="quota-window /g)||[]).length,4);
+assert.equal((html.match(/class="quota-bar /g)||[]).length,4);
 for(const raw of ['alpha@example.invalid','ab@example.invalid','사용 중','대기</span>','연결됨','class="card'])assert.ok(!html.includes(raw),raw);
 assert.doesNotMatch(html,/<p[ >]/);assert.equal(nodes.get('quota-card').getAttribute('aria-label'),'사용현황');
 const summary=menu().querySelector('summary');assert.match(summary.innerHTML,/al\*\*\*@example.invalid/);assert.ok(!summary.innerHTML.includes('alpha@example.invalid'));
@@ -117,7 +117,8 @@ assert.doesNotMatch(list().innerHTML,/data-quota=/);assert.equal(JSON.stringify(
 state.quotas=structuredClone(rows);state.quota='codex';draw();
 for(const [percent,used,tone,severity='normal'] of [[74,74,''],[75,75,'warning'],[89,89,'warning'],[90,90,'critical'],[100,100,'critical'],[120,100,'critical'],[-5,0,''],[74.6,75,'warning'],[50,50,'warning','warning']]){
  const window={label:'한도',used_percent:percent,severity,resets_at:nextReset},root=new Node('quota-list');root.innerHTML=V.quotaWindows({windows:[window]},now);
- const node=root.querySelectorAll('[data-used]')[0];assert.ok(node);assert.equal(node.dataset.used,String(used));assert.equal(node.className.trim(),('quota-window '+tone).trim());
+ const node=root.querySelectorAll('[data-used]')[0];assert.ok(node);assert.equal(node.dataset.used,String(used));assert.equal(node.className.trim(),('quota-bar '+tone).trim());
+ assert.match(root.innerHTML,new RegExp(`<strong class="quota-percent">${Math.round(percent)}%<\\/strong>`));
  state.quotas[2].windows=[window];draw();const drawn=list().querySelectorAll('[data-used]');assert.ok(drawn.length);
  assert.equal(drawn[0].dataset.used,String(used));for(const item of drawn)assert.equal(item.style.getPropertyValue('--used'),item.dataset.used);
 }
@@ -197,7 +198,7 @@ console.log(`Environment: ${process.version} ${process.platform}/${process.arch}
  const html=V.md(raw+' [bad](javascript:alert) [mail](mailto:a@b) [data](data:text/html,bad)');
  assert.ok(html.includes('&lt;script&gt;'));assert.doesNotMatch(html,/<script|<img|<a /);
  for(const c of [...Array.from({length:32},(_,i)=>String.fromCharCode(i)),String.fromCharCode(127),'\\',' '])for(const url of ['javascript:bad','mailto:a@b','data:text/html,bad','https://ok.invalid'])assert.doesNotMatch(V.md('[bad]('+c+url+')'),/<a /);
- for(const url of ['http://example.invalid','https://example.invalid','/doc','./doc','../doc','doc.md'])assert.ok(V.md('[open]('+url+')').includes('<a href="'+url+'" rel="noopener noreferrer">open</a>'));
+ for(const url of ['http://example.invalid','https://example.invalid','/doc','./doc','../doc','doc.md'])assert.ok(V.md('[open]('+url+')').includes('<a href="'+url+'"'+(url.startsWith('http')?' target="_blank"':'')+' rel="noopener noreferrer">open</a>'));
  assert.doesNotMatch(V.md('[quoted](https://example.invalid/"onclick="bad)'),/href="[^>]*"onclick=/);
  const syntax=V.md('# Head\n\n**bold** and \x60code\x60\n\n- [x] done\n- [ ] next\n\n1. ordered\n\n> quoted\n\n| A | B |\n| --- | --- |\n| one | two |\n\n\x60\x60\x60\n<raw>\n\x60\x60\x60');
  for(const tag of ['<h1>','<strong>','<code>','<ul>','<ol>','<blockquote>','<thead>','<pre>',' checked'])assert.ok(syntax.includes(tag),tag);

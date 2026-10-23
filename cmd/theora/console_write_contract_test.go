@@ -252,17 +252,17 @@ func cacheSeedRecords(t *testing.T, s *store.Store) {
 	for _, sample := range []struct {
 		ago    time.Duration
 		result string
-		ttl    string
+		model  string
 	}{
-		{time.Hour, "prefix", "1h"}, {time.Hour, "hit_5_60", "1h"}, {time.Hour, "", "1h"},
-		{time.Hour, "unknown", "5m"}, {time.Hour * 24 * 3, "gap_60", "1h"}, {time.Hour * 24 * 24, "target", "1h"},
+		{time.Hour, "prefix", "m"}, {time.Hour, "hit_5_60", "m"}, {time.Hour, "", "m"},
+		{time.Hour, "unknown", "n"}, {time.Hour * 24 * 3, "gap_60", "m"}, {time.Hour * 24 * 24, "target", "m"},
 	} {
 		at := time.Now().Add(-sample.ago)
 		run, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
 		if err != nil {
 			t.Fatal(err)
 		}
-		payload := fmt.Sprintf(`{"Provider":"claude","Model":"m","Cache":{"Result":%q,"GapSeconds":30,"TTL":%q}}`, sample.result, sample.ttl)
+		payload := fmt.Sprintf(`{"Provider":"claude","Model":%q,"Cache":{"Result":%q,"GapSeconds":30,"Add":{"input":10,"cached":4,"write":1}}}`, sample.model, sample.result)
 		if err := s.AppendEvent(ctx, run, "model_response", payload, at); err != nil {
 			t.Fatal(err)
 		}
@@ -288,7 +288,7 @@ func cacheReportPeriods(t *testing.T, h http.Handler) {
 			t.Fatalf("%s rows %v", tc.days, rows)
 		}
 		oneHour := rows[0].(map[string]any)
-		if oneHour["provider"] != "claude" || oneHour["ttl"] != "1h" {
+		if oneHour["provider"] != "claude" || oneHour["model"] != "m" {
 			t.Fatalf("%s row %v", tc.days, oneHour)
 		}
 		counts := oneHour["counts"].(map[string]any)
@@ -303,7 +303,7 @@ func cacheReportPeriods(t *testing.T, h http.Handler) {
 			t.Fatalf("%s old break presence %v", tc.days, counts)
 		}
 		fiveMinutes := rows[1].(map[string]any)
-		if fiveMinutes["ttl"] != "5m" || fiveMinutes["counts"].(map[string]any)["unknown"] != float64(1) {
+		if fiveMinutes["model"] != "n" || fiveMinutes["counts"].(map[string]any)["unknown"] != float64(1) {
 			t.Fatalf("%s row %v", tc.days, fiveMinutes)
 		}
 	}
@@ -317,7 +317,7 @@ func cacheReportEmptyPeriod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AppendEvent(context.Background(), run, "model_response", `{"Provider":"claude","Cache":{"Result":"gap_60","TTL":"5m"}}`, at); err != nil {
+	if err := s.AppendEvent(context.Background(), run, "model_response", `{"Provider":"claude","Model":"m","Cache":{"Result":"gap_60","Add":{"input":10}}}`, at); err != nil {
 		t.Fatal(err)
 	}
 	report := cacheReadReport(t, h, "?days=30")

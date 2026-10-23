@@ -10,7 +10,7 @@
   put(root.querySelector('.design-messages'),content.messages);
   const drafts=(data?.drafts||[]).filter(d=>!d.goal_id||d.ready),current=drafts.find(d=>d.id===selectedDraft)||drafts[0];
   selectedDraft=current?.id||'';
-  put(draftNode,draftPanel(drafts,tab,current));draftNode.querySelector('.design-draft-body').scrollTop=draftTop;
+  put(draftNode,draftPanel(drafts,tab,current,chatSource));draftNode.querySelector('.design-draft-body').scrollTop=draftTop;
   applyFolds(root,focusFold);
   if(listNode){listNode.scrollTop=listTop;listNode.scrollLeft=listLeft;}
   if($('design-list-toggle'))$('design-list-toggle').onclick=showList;

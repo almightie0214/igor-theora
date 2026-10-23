@@ -17,9 +17,6 @@
 .account-tools{margin-bottom:16px}
 .account-actions .credit-toggle{margin:0 0 8px;justify-content:flex-end}
 .provider-table .quota-line{margin:var(--sp-2) 0 0}
-.provider-table .quota-label{justify-self:start;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.provider-table .quota-mark{justify-self:start;min-width:0;overflow:hidden}
-.provider-table .quota-reset{justify-self:start;overflow:visible}
 #account-choices{display:grid;gap:8px;margin-bottom:12px}
 #claude-key-form{margin-bottom:12px}
 .error-text,.provider-table p.error-text{color:var(--danger-text)}
