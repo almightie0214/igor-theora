@@ -322,7 +322,7 @@ func (c *consoleControl) configuration(ctx context.Context, path string, data []
 	case "/settings/models/measure":
 		return c.measureModel(ctx, data)
 	case "/settings/cache":
-		return c.cacheTTL(data, target)
+		return c.cacheKeepAlive(data, target)
 	case "/settings/retro":
 		return c.retroSettings(data, target)
 	default:
@@ -389,22 +389,28 @@ func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, 
 	return consoleRow{"max_parallel_tasks": input.MaxParallel, "compaction_percent": input.CompactionPercent}, 200, nil
 }
 
-// Only the Claude cache time is saved; the engine reads it on the next Claude request (§11.6).
-func (c *consoleControl) cacheTTL(data []byte, target consoleTarget) (consoleRow, int, error) {
+func (c *consoleControl) cacheKeepAlive(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
-		ClaudeTTL string `json:"claude_ttl"`
+		KeepAlive map[string]json.RawMessage `json:"keep_alive"`
 	}
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	if input.ClaudeTTL != "5m" && input.ClaudeTTL != "1h" {
-		return nil, 400, errors.New("claude_ttl must be 5m or 1h")
+	if input.KeepAlive == nil {
+		return nil, 400, errors.New("keep_alive must be an object")
 	}
-	if err := config.SaveCache(settingsPath(c.home), input.ClaudeTTL); err != nil {
+	values := make(map[string]bool)
+	for provider, raw := range input.KeepAlive {
+		if _, ok := codex.ProviderByID(provider); !ok || string(raw) != "true" && string(raw) != "false" {
+			return nil, 400, errors.New("keep_alive requires known providers and boolean values")
+		}
+		values[provider] = string(raw) == "true"
+	}
+	if err := config.SaveKeepAlive(settingsPath(c.home), values); err != nil {
 		return nil, 500, err
 	}
 	c.wakeEngine(c.home, target.Wake)
-	return consoleRow{"claude_ttl": input.ClaudeTTL}, 200, nil
+	return consoleRow{"keep_alive": consoleKeepAlive(config.Cache{KeepAlive: values})}, 200, nil
 }
 
 func registerGoalCard(ctx context.Context, project string, issues *goalIssues, s *store.Store, data []byte) (string, error) {

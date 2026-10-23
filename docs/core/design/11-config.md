@@ -6,7 +6,7 @@
   "roles": {"implementer": [{"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}], "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "maestro": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "briefer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
   "models": {"shown": []},
   "retro": {"every": "1d", "at": "09:00"},
-  "cache": {"claude_ttl": "1h"},
+  "cache": {"keep_alive": {"claude": true, "codex": false, "xai": false, "coral": false, "hive": false}},
   "limits": {"shared_paths": ["docs/"],
              "max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2, "compaction_percent": 50,
              "max_total_tokens": 1000000, "max_run_duration": "2h",
@@ -48,7 +48,7 @@ gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-ga
 
 limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no_progress_window는 양수, max_run_duration·provider_backoff_initial/max와 tools.run_timeout도 양수 duration이다. backoff_max는 initial 이상이어야 한다. `limits.compaction_percent`는 압축 시작 비율이며 50–95 정수만 받고 기본은 50이다. 다음 run부터 적용하고 열린 run은 시작 값을 유지한다. `limits.max_parallel_tasks` 로드는 양수면 통과하지만 콘솔 `SaveLimits(path, maxParallel, compactionPercent)`는 병렬 수 1–16과 압축 비율 50–95 정수를 받아 두 키를 함께 바꾼다. 같은 설정 쓰기 잠금 안에서 임시 파일 검증 후 rename하며 다른 아는 필드를 보존한다.
 
-최상위 선택 `cache.claude_ttl`은 Claude 프롬프트 캐시 유지 시간이며 `5m`·`1h`만 받고 키·객체가 없으면 `1h`, 그 밖의 값·null은 로드 오류다. 다른 provider는 provider가 정하므로 이 키를 쓰지 않는다. `SaveCache(path, ttl)`는 `SaveLimits`와 같은 쓰기 잠금·임시 파일 검증·rename으로 `cache.claude_ttl`만 바꾸고 다른 키 원문을 보존하며 잘못된 값은 파일을 바꾸지 않고 거부한다. 요청 적용은 §8.2·§11.6을 따른다.
+최상위 선택 `cache.keep_alive`는 provider별 캐시 유지 켜짐을 담는 객체다. provider는 `claude`·`codex`·`xai`·`coral`·`hive`만 받고 값은 boolean이다. 모르는 provider·잘못된 값·null은 로드 오류이며, 키가 없는 provider는 Claude만 켜짐이고 나머지는 꺼짐이다. `cache.claude_ttl`은 모르는 키로 버린다. `SaveKeepAlive(path, map)`은 `SaveLimits`와 같은 쓰기 잠금·임시 파일 검증·rename으로 `cache.keep_alive` 객체 전체만 바꾸고 다른 아는 키 원문을 보존하며 잘못된 값은 파일을 바꾸지 않고 거부한다. Claude 요청 TTL은 늘 `5m`이다. 켜짐 적용은 §7.2·§4.3-2·§11.6을 따른다.
 
 `limits.shared_paths`는 병렬 판정에서 제외하는 상대 경로 접두 목록(기본 docs/, 최대 50개)이다. 절대 경로·상위 이동은 거부하며 빈 배열은 공유 접두 없음이다. 변경은 다음 admission에 적용한다. `theora.budget.json`은 Task 범위와 관계없이 엔진만 바꾸며 이 목록에 넣어 사용자 설정으로 권한을 얻는 파일이 아니다. 병렬 판정은 [§4](04-execution.md), 예산은 [§3](03-budgets.md)을 따른다.
 
@@ -104,7 +104,7 @@ SaveRole·SaveShownModels·SaveRetro는 같은 프로세스 mutex와 같은 디�
 
 설정 화면의 모든 writer(역할·보일 모델·limits·캐시·회고·비서·계정·순서·크레딧·인증·MCP·판정기·Telegram)는 콘솔 시작 프로젝트의 설정 디렉터리에 쓴다. 그 디렉터리는 `project.settings`가 있으면 그 값이고, 없으면 프로젝트 자신의 `.theora/config`다. revision은 그 파일의 hash다.
 
-일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. `cache.claude_ttl`은 run snapshot이 아니라 provider가 들고 있는 값이라 열린 run도 다음 Claude 요청부터 새 값을 쓴다(다른 provider 요청은 TTL이 없다). 다시 읽기의 변경 판정은 한 판본을 이루는 두 파일(자기 파일과 `project.settings`가 가리키는 공용 파일) bytes를 함께 hash하고 그 bytes를 그대로 파싱에 넘긴다. 그래서 공용 파일만 바뀌어도 변경이고, 한 판본은 한 번 읽어 검증한다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
+일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. `cache.keep_alive`는 run snapshot이 아니라 현재 설정을 읽는 함수로 판단하므로 열린 run도 다음 도구 대기·round 사이 캐시 유지 시작부터 새 값을 쓴다. 이미 시작한 worker의 켜짐 여부는 바꾸지 않는다. Claude 요청 TTL은 설정과 무관하게 `5m`이고 다른 provider 요청은 TTL이 없다. 다시 읽기의 변경 판정은 한 판본을 이루는 두 파일(자기 파일과 `project.settings`가 가리키는 공용 파일) bytes를 함께 hash하고 그 bytes를 그대로 파싱에 넘긴다. 그래서 공용 파일만 바뀌어도 변경이고, 한 판본은 한 번 읽어 검증한다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
 
 일반 설정과 다른 수명·비밀을 가진 파일은 분리한다.
 

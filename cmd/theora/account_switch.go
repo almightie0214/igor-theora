@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 // Selection and state changes hold the provider mutex; model, query, and refresh I/O do not (§8.4).
@@ -88,7 +89,7 @@ func (p *fileProvider) previousTarget(req codex.Request) (codex.TargetAccount, a
 // Reading another account's prefix would create a different cache instead of extending this one.
 func (p *fileProvider) refreshAccount(ctx context.Context, req codex.Request) (codex.Response, error) {
 	from, state := p.previousTarget(req)
-	if req.Provider != "claude" || from.Provider != req.Provider || from.Model != req.Model || state.State == "rejected" || state.State == "exhausted" {
+	if from.Account == "" || from.Provider != req.Provider || from.Model != req.Model || state.State == "rejected" || state.State == "exhausted" {
 		return codex.Response{}, codex.ErrRefreshSkipped
 	}
 	p.mu.Lock()
@@ -142,22 +143,30 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool, b
 		blocked.changed = blocked.changed || seen.changed
 		if file != nil {
 			req.Provider, req.Model, req.Effort, req.ServiceTier, req.ContextTokens = target.Provider, target.Model, target.Effort, target.ServiceTier, target.ContextTokens
-			req.CacheTTL, req.Fallback = "", nil
-			if target.Provider == "claude" {
-				p.mu.Lock()
-				req.CacheTTL = p.ttl
-				p.mu.Unlock()
-			}
+			req.Fallback = nil
 			return req, file, key
 		}
 	}
 	return req, nil, ""
 }
 
-// The value is the provider's, so an open run uses it on the next Claude request (§11.6).
-func (p *fileProvider) setCacheTTL(ttl string) { p.mu.Lock(); p.ttl = ttl; p.mu.Unlock() }
+func (p *fileProvider) setKeepAlive(values map[string]bool) {
+	p.mu.Lock()
+	p.keepAliveValues = values
+	p.mu.Unlock()
+}
+
+func (p *fileProvider) keepAlive(provider string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return (config.Cache{KeepAlive: p.keepAliveValues}).Enabled(provider)
+}
 
 func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file *providerFile, key string, from codex.TargetAccount, state accountState) (codex.Response, error) {
+	req.CacheTTL = ""
+	if req.Provider == "claude" {
+		req.CacheTTL = "5m"
+	}
 	client, err := p.loadClient(req.Provider, file)
 	if err == nil {
 		p.updateUserAgent(ctx, req.Provider, file)
