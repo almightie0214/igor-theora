@@ -3,6 +3,29 @@ import {readFile} from 'node:fs/promises';
 import * as F from './console_dom_fixture.mjs';
 import {composeRecords} from './rows_dom.mjs';
 const {boot,run,flush,move,$,document,apiOverrides,writes,requests}=F;
+Object.defineProperty(F.Element.prototype,'previousElementSibling',{configurable:true,get(){
+ const siblings=this.parentElement?.children||[];return siblings[siblings.indexOf(this)-1];
+}});
+// This scenario models native invokers independently of the fixture's surfaceAnchor dismissal shortcut.
+const invokers=new WeakMap(),baseShow=F.Element.prototype.showPopover,baseClick=F.Element.prototype.click;
+F.Element.prototype.showPopover=function(options){invokers.set(this,options?.source);baseShow.call(this);};
+F.Element.prototype.click=function(){
+ if(this.id!=='design-project')return baseClick.call(this);
+ const handler=this.onclick;let prevented=false;
+ this.onclick=event=>{handler?.call(this,event);prevented=!!event.defaultPrevented;};
+ try {baseClick.call(this);}finally{this.onclick=handler;}
+ const menu=$(this.getAttribute('popovertarget'));
+ if(menu&&!prevented){if(menu.matches(':popover-open'))menu.hidePopover();else menu.showPopover({source:this});}
+};
+function projectPointer(button,pointerType) {
+ for(const type of ['pointerdown','pointerup'])F.dispatch(type,{target:button,pointerType});
+ for(const menu of document.querySelectorAll('[popover]')) {
+  if(menu.getAttribute('popover')!=='auto'||!menu.matches(':popover-open'))continue;
+  const target=$(button.getAttribute('popovertarget'));
+  if(!menu.contains(button)&&!invokers.get(menu)?.contains(button)&&target!==menu)menu.hidePopover();
+ }
+ button.click();
+}
 globalThis.document=document;
 globalThis.designViews=F.V;
 Object.defineProperty(globalThis,'location',{configurable:true,get:()=>F.location});
@@ -22,7 +45,7 @@ async function choose(m) {
  const option=document.querySelector(`[data-value="codex:${m.model}"]`);assert.ok(option);option.click();await flush();
 }
 async function projectPick(value) {
- const button=$('design-project');button.focus();button.click();
+ const button=$('design-project');button.focus();projectPointer(button,'mouse');
  const menu=$('design-project-menu');assert.equal(menu.matches(':popover-open'),true);
  const option=menu.querySelectorAll('[role=option]').find(row=>row.dataset.value===value);assert.ok(option);
  option.querySelector('.menu-label').click();await flush();
@@ -91,7 +114,7 @@ for(const [opening,closing] of [['Enter','Escape'],['ArrowDown','outside'],['Arr
  F.viewportEvent('resize');F.viewportEvent('scroll');F.windowHandlers.resize();
  assert.equal(document.activeElement,active);assert.equal(projectMenu().matches(':popover-open'),true);
  if(closing==='outside')composeInput.click();
- else if(closing==='trigger')$('design-project').click();
+ else if(closing==='trigger')projectPointer($('design-project'),'mouse');
  else {
   const event=projectKey(document.activeElement,closing);
   if(closing==='Tab'){
@@ -108,6 +131,12 @@ for(const [opening,closing] of [['Enter','Escape'],['ArrowDown','outside'],['Arr
  assert.match($('design-files').textContent,/beta.txt/);chip(picks.T);
  assert.equal(composeRecords.get(0).text,'Beta draft');assert.equal(await composeRecords.get(0).files[0].blob.text(),'Beta bytes');
 }
+const pointerButton=$('design-project');
+projectPointer(pointerButton,'mouse');assert.equal(projectMenu().matches(':popover-open'),true);
+projectPointer(pointerButton,'touch');assert.equal(projectMenu().matches(':popover-open'),false);
+assert.equal(document.activeElement,pointerButton);assert.equal(F.location.href,cancelURL);
+assert.equal(requests.length,cancelReads);assert.equal(writes.length,cancelWrites);
+assert.equal(composeInput.value,'Beta draft');chip(picks.T);
 Object.assign(F.viewport,viewBefore);F.mediaChange('(hover: none), (pointer: coarse)',false);
 // Native toggle is queued and coalesced; its newState can lag the current state.
 const rapid=projectMenu(),show=rapid.showPopover,hide=rapid.hidePopover,notices=[];

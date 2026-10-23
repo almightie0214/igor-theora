@@ -75,7 +75,7 @@
    if(existing){paintProject(existing,options.projects);return;}
    const button=document.createElement('button'),menu=document.createElement('div');
    button.id='design-project';button.type='button';
-   button.setAttribute('aria-haspopup','listbox');button.setAttribute('aria-expanded','false');button.setAttribute('aria-controls','design-project-menu');
+   button.setAttribute('aria-haspopup','listbox');button.setAttribute('aria-expanded','false');button.setAttribute('aria-controls','design-project-menu');button.setAttribute('popovertarget','design-project-menu');
    menu.id='design-project-menu';menu.className='model-menu';menu.hidden=true;
    menu.setAttribute('popover','auto');menu.setAttribute('role','listbox');menu.setAttribute('aria-label','프로젝트 선택');
    menu.innerHTML=[{id:'',name:'프로젝트 선택'},...options.projects].map(p=>`<button type="button" class="menu-item" role="option" tabindex="-1" data-value="${V.esc(p.id)}" title="${V.esc(p.name)}"><span class="menu-check" aria-hidden="true"></span><span class="menu-label" data-user>${V.esc(p.name)}</span></button>`).join('');
@@ -92,7 +92,7 @@
    };
    const open=()=>{
     if(menu.matches(':popover-open'))return;
-    returnFocus=true;menu.hidden=false;menu.showPopover();button.setAttribute('aria-expanded','true');
+    returnFocus=true;menu.hidden=false;menu.showPopover({source:button});button.setAttribute('aria-expanded','true');
     V.placeSurface(menu,button);
     const active=menu.querySelector('[aria-selected="true"]')||menu.querySelector('[role=option]');
     active?.focus({preventScroll:true});active?.scrollIntoView({block:'nearest'});
@@ -101,7 +101,7 @@
     const shown=menu.matches(':popover-open');menu.hidden=!shown;button.setAttribute('aria-expanded',String(shown));
     if(!shown&&returnFocus)focus();
    };
-   button.onclick=()=>menu.matches(':popover-open')?close():open();
+   button.onclick=event=>{event.preventDefault();menu.matches(':popover-open')?close():open();};
    button.onkeydown=event=>{
     if(event.isComposing)return;
     if(['ArrowDown','ArrowUp','Enter',' '].includes(event.key)){event.preventDefault();open();}

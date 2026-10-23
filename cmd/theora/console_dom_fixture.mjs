@@ -75,7 +75,6 @@ class Element {
   get ownerDocument(){return document;}
   get isConnected(){return this===body||!!this.parent?.isConnected;}
   get nextElementSibling(){return this.parent?.children[this.parent.children.indexOf(this)+1];}
-  get previousElementSibling(){return this.parent?.children[this.parent.children.indexOf(this)-1];}
  contains(el){return el===this||this.children.some(n=>n.contains(el));}
  dispatchEvent(event){event.target??=this;if(event.type==='toggle')dispatch('toggle',event);this['on'+event.type]?.(event);for(const fn of this.handlers[event.type]||[])fn(event);return !event.defaultPrevented;}
  showModal(){this.open=true;this.setAttribute('open','');for(const fn of this.handlers.toggle||[])fn({newState:'open'});}
