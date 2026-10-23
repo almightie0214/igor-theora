@@ -22,12 +22,13 @@
  }
  function saveModel() {
   modelDirty=true;
-  const chat=chatID,source=chatSource,model={...currentModel()},change=++modelChange;
-  if(!chat)return;
+  const chat=chatID||0,source=chatSource,model={...currentModel()},change=++pickChange;
+  knownStart=model;pickUnsaved=false;
   modelSaving++;
   modelWrites=modelWrites.then(()=>post('/design/model',{chat,model},source)).then(result=>{
-   if(chatID===chat&&chatSource===source&&modelChange===change){setRoomModel(result.model);paintModels();}
-  }).catch(fail).finally(()=>{modelSaving--;});
+   if(result.status!==200)throw Error(result.error||'모델 선택을 저장하지 못했습니다.');
+   if(chatID===chat&&chatSource===source&&pickChange===change){setRoomModel(result.model);if(!chat)modelDirty=true;paintModels();}
+  }).catch(error=>{if(pickChange===change)pickUnsaved=true;fail(error);}).finally(()=>{modelSaving--;});
  }
  function chooseModel(value) {
   const previous=currentModel();selected=value;
