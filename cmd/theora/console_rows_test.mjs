@@ -623,7 +623,7 @@ assert.ok(control('design-attach').querySelector('svg[data-icon="plus"]'));
 assert.doesNotMatch(control('design-attach').textContent,/\+/);
 assert.equal(control('design-attach').getAttribute('aria-label'),'파일 첨부');
 assert.equal(control('design-text').getAttribute('rows'),'1');
-assert.deepEqual(elements(control('design-tools')).map(n=>n.id||n.className),['design-file-input','design-timing','design-model-tools','design-model-menu']);
+assert.deepEqual(elements(control('design-tools')).map(n=>n.id||n.className),['design-file-input','design-timing','design-context','design-model-tools','design-model-menu']);
 assert.deepEqual(elements(designRoot.querySelector('.design-model-tools')).map(n=>n.id||n.className),['design-fast','design-model','design-effort','design-reasoning effort-control']);
 assert.equal(elements(designRoot.querySelector('.design-reasoning'))[0].textContent,'추론');
 const userRow=designRoot.querySelector('[data-message="80:user"]'),queue=userRow.querySelector('.design-queue');
@@ -686,3 +686,54 @@ assert.equal(control('design-send').hidden,true);assert.equal(control('design-st
 detail.chat.queue_paused=false;detail.chat.pending_choice=81;await drawChoices();assert.match(control('design-delivery-note').textContent,/결정 카드에 먼저 답하세요/);
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
 console.log('PASS composer: attachment label, one-row textarea, bubble time, one shared profile per answer; exclusive Send/Stop for empty/whitespace/attachment/text/retry, Stop name and tip, sole Stop POST, disabled cleanup before and after reply, draft during cleanup, paused/idle/choice status');
+
+{
+ globalThis.location.pathname='/design/7';
+ detail.chat.pending_choice=0;detail.chat.pending=false;detail.turns=[];
+ detail.chat.model={provider:'codex',model:'saved',effort:'high',context_tokens:1000000};
+ Object.assign(detail.chat,{context_model:'codex/saved',context_used:116600,context_window:1000000,context_turn:80});
+ config.models.codex[0].context_tokens=2000000;
+ await drawChoices();
+ const bar=()=>control('design-context');
+ const context=(text,used,tone='')=>{
+  const node=bar();
+  assert.equal(globalThis.document.querySelectorAll('#design-context').length,1);
+  assert.ok(node.classList.contains('quota-bar'));assert.ok(node.classList.contains('context-bar'));
+  assert.equal(node.classList.contains('warning'),tone==='warning');assert.equal(node.classList.contains('critical'),tone==='critical');
+  assert.deepEqual(elements(node).map(n=>n.className),['quota-label','context-value']);
+  assert.equal(elements(node)[0].textContent,'컨텍스트');assert.equal(elements(node)[1].textContent,text);
+  assert.equal(node.getAttribute('data-used'),used);assert.equal(node.style.getPropertyValue('--used'),used);
+  assert.equal(node.getAttribute('tabindex'),'0');
+  assert.equal(node.getAttribute('aria-label'),`컨텍스트 ${text} · ${node.dataset.tip}`);
+ };
+ context('116.6k / 1000.0k (12%)','12');
+ assert.equal(bar().dataset.tip,'마지막 완료 요청 · 턴 80 · codex/saved');
+ assert.doesNotMatch(bar().dataset.tip,/다음 요청에서 확인/);
+ bar().focus();const valueNode=bar().querySelector('.context-value');await drawChoices();
+ assert.equal(bar().querySelector('.context-value'),valueNode);assert.equal(globalThis.document.activeElement,bar());
+ for(const [used,text,fill,tone] of [
+  [900000,'900.0k / 1000.0k (90%)','90','critical'],
+  [740000,'740.0k / 1000.0k (74%)','74',''],
+  [750000,'750.0k / 1000.0k (75%)','75','warning'],
+  [1200000,'1200.0k / 1000.0k (120%)','100','critical']
+ ]){
+  detail.chat.context_used=used;await drawChoices();context(text,fill,tone);
+ }
+ await pickDesign('claude:opus');
+ context('1200.0k / 1000.0k (120%)','100','critical');
+ assert.equal(bar().dataset.tip,'선택 모델 컨텍스트: 다음 요청에서 확인 · 마지막 완료 요청 · 턴 80 · codex/saved');
+ detail.chat.context_model='';detail.chat.model={provider:'codex',model:'saved',effort:'high',context_tokens:1000000};
+ await drawChoices();context('— / 1000.0k','0');assert.equal(bar().dataset.tip,'측정값 없음');
+ detail.chat.model.context_tokens=0;
+ await drawChoices();context('— / 2000.0k','0');
+ config.models.codex[0].context_tokens=0;
+ await drawChoices();context('측정값 없음','0');
+ Object.assign(detail.chat,{context_model:'codex/saved',context_used:116600,context_window:0});
+ await drawChoices();context('116.6k / 창 크기 미확인','0');
+ config.design_model={provider:'codex',model:'saved',effort:'high',context_tokens:1000000};
+ globalThis.location.pathname='/design';
+ await api.draw(designRoot,0,'running',()=>globalThis.location.pathname==='/design');await flush();
+ context('— / 1000.0k','0');
+ globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
+ console.log('PASS context bar: unique composer bar, measured value and own CSSOM fill, refresh and focus retained, 74/75/90/120% tones and capped fill, changed-model tip, room/catalog/unknown windows and new chat');
+}
