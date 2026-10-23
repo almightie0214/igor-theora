@@ -3,6 +3,7 @@ import {$,table,row,sent,clearSent,save,role,first,openAccounts,installSettings}
 import {document,run,flush,dispatch,move} from './console_dom_fixture.mjs';
 
 await openAccounts();
+run('state.snapshot.providers.push({id:"hive",name:"Hive",login:false,key:true,connected:false})');
 await installSettings();
 await run('refresh(true)');await move('/settings/execution');assert.equal(run('modelsReads'),0);
 assert.deepEqual(Array.from(run('settingsReads')),['/api/settings?profiles=1']);
@@ -29,9 +30,9 @@ assert.equal($('compaction-percent-value').textContent,'81%');
 // Browsers snap a range value to its step, but changing the other limit must retain the saved integer.
 $('compaction-percent').value='80';$('max-parallel-tasks').value='5';dispatch('input',{target:$('max-parallel-tasks')});await save();assert.deepEqual(sent().at(-1).body,{max_parallel_tasks:5,compaction_percent:81});
 clearSent();
-// A browser radio group unchecks its siblings; select one the same way here.
-const chooseTtl=value=>{for(const input of document.querySelectorAll('#cache-section [data-cache]'))input.checked=input.value===value;dispatch('change',{target:document.querySelector(`#cache-section [data-cache][value="${value}"]`)});};
-assert.equal(document.querySelector('#cache-section [data-cache]:checked').value,'1h');
+const cacheToggle=provider=>document.querySelector(`#cache-section [data-cache="${provider}"]`);
+assert.deepEqual(Array.from(document.querySelectorAll('#cache-section [data-cache]')).map(button=>[button.dataset.cache,button.getAttribute('aria-pressed')]),[['codex','false'],['claude','true'],['xai','false'],['coral','false'],['hive','false']]);
+assert.equal(cacheToggle('xai').getAttribute('aria-label'),'xAI Keep Alive');
 assert.deepEqual(Array.from(run('cacheReads')),['?days=7']);
 assert.deepEqual(Array.from(document.querySelectorAll('#cache-section [data-cache-report] tbody tr')).map(r=>r.dataset.cacheRow),['claude/1h','claude/5m']);
 assert.match(document.querySelector('[data-cache-row="claude/1h"]').textContent,/Claude 1시간/);
@@ -43,11 +44,17 @@ const reasonCells=row=>cells(row).slice(3,8);
 assert.deepEqual(reasonCells('claude/1h'),['1','0','0','0','0']);
 assert.deepEqual(reasonCells('claude/5m'),['0','0','1','0','0']);
 assert.match(document.querySelector('#cache-section [data-cache-report] small').textContent,/집계 시작/);
-chooseTtl('5m');await save();
-assert.equal(sent().at(-1).path,'/settings/cache');assert.equal(sent().at(-1).body.claude_ttl,'5m');
-assert.equal(run('state.saveDrafts.has("cache")'),false);assert.equal(document.querySelector('#cache-section [data-cache]:checked').value,'5m');
-run('settingsStatus=400');chooseTtl('1h');await save();
-assert.equal(document.querySelector('#cache-section [data-cache]:checked').value,'1h');assert.match(document.querySelector('#cache-section .model-error').textContent,/test refusal/);
+cacheToggle('xai').click();cacheToggle('hive').click();
+assert.equal($('cache-section').querySelector('[data-save="cache"]').getAttribute('aria-label'),'저장 중');
+await save();assert.equal(sent().length,1);
+assert.equal(sent().at(-1).path,'/settings/cache');assert.deepEqual(sent().at(-1).body,{keep_alive:{codex:false,claude:true,xai:true,coral:false,hive:true}});
+assert.equal(run('state.saveDrafts.has("cache")'),false);assert.equal(cacheToggle('hive').getAttribute('aria-pressed'),'true');
+run('settingsStatus=400');cacheToggle('claude').click();await save();
+assert.equal(cacheToggle('claude').getAttribute('aria-pressed'),'false');assert.match(document.querySelector('#cache-section .model-error').textContent,/test refusal/);
+run('settingsStatus=409');cacheToggle('xai').click();await save();
+assert.equal(run('state.saveDrafts.has("cache")'),false);
+assert.equal(cacheToggle('claude').getAttribute('aria-pressed'),'true');assert.equal(cacheToggle('xai').getAttribute('aria-pressed'),'true');
+assert.equal(cacheToggle('hive').getAttribute('aria-pressed'),'true');
 run('settingsStatus=200');clearSent();
 const daysSelect=document.querySelector('[data-cache-days]');daysSelect.value='30';dispatch('change',{target:daysSelect});await flush();
 assert.deepEqual(Array.from(run('cacheReads')),['?days=7','?days=30']);assert.equal(run('state.cacheDays'),'30');
@@ -107,6 +114,6 @@ assert.equal(document.querySelector('#cache-section [data-cache-report] table'),
 assert.match(document.querySelector('#cache-section [data-cache-report]').textContent,/이 기간에 기록이 없습니다/);
 assert.match(document.querySelector('#cache-section [data-cache-report] small').textContent,/집계 시작/,'an empty period hid the collection start');
 run('cacheEmptyFor.clear();cacheTag=0;cacheHold=false;for(const r of cachePending.splice(0))r.release()');await flush();
-console.log('PASS execution cache card: file time selected, period read on tab open and change, reason counts with integer percent, autosave queue, refused save, failed read, empty period start and abandoned-period replies kept visible');
+console.log('PASS execution cache card: provider Keep Alive toggles, full-map autosave queue, refused save retains choice, period reads and stale-response guards');
 // Clear this block's kept draft and mark so later queue assertions count only their own kind.
 run('state.saveDrafts.delete("cache");state.saveMarks.delete("cache");state.saveQueue.delete("cache")');

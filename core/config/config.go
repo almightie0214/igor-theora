@@ -28,7 +28,27 @@ type Config struct {
 }
 
 type Cache struct {
-	ClaudeTTL string `json:"claude_ttl"`
+	KeepAlive map[string]bool `json:"keep_alive"`
+}
+
+func (c Cache) Enabled(provider string) bool {
+	if enabled, ok := c.KeepAlive[provider]; ok {
+		return enabled
+	}
+	return provider == "claude"
+}
+
+func (c Cache) validate() error {
+	for provider := range c.KeepAlive {
+		known := false
+		for _, id := range Providers {
+			known = known || provider == id
+		}
+		if !known {
+			return fmt.Errorf("cache.keep_alive: unknown provider %q", provider)
+		}
+	}
+	return nil
 }
 
 type Project struct {
@@ -111,11 +131,15 @@ func (d *Duration) UnmarshalJSON(data []byte) error {
 }
 
 func Default(projectPath, roleContracts string) Config {
+	cache := Cache{KeepAlive: make(map[string]bool, len(Providers))}
+	for _, provider := range Providers {
+		cache.KeepAlive[provider] = provider == "claude"
+	}
 	return Config{
 		Project: Project{Path: projectPath, Branch: "main", RoleContracts: roleContracts, HarnessContract: DefaultHarness()},
 		Models:  Models{Shown: []string{}},
 		Retro:   Retro{Every: "1d", At: "09:00"},
-		Cache:   Cache{ClaudeTTL: "1h"},
+		Cache:   cache,
 		Roles: Roles{
 			Implementer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 			Reviewer:    Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
@@ -502,8 +526,8 @@ func (c Config) validate() error {
 	if err := validateAssistant(c.Assistant); err != nil {
 		return err
 	}
-	if c.Cache.ClaudeTTL != "5m" && c.Cache.ClaudeTTL != "1h" {
-		return fmt.Errorf("cache.claude_ttl must be 5m or 1h")
+	if err := c.Cache.validate(); err != nil {
+		return err
 	}
 	return validateCommands("tools.run_allow", c.Tools.RunAllow)
 }

@@ -137,6 +137,7 @@ type Spec struct {
 	AllowedPath                                       func(rel string) bool
 	Clock                                             Clock
 	Provider                                          Provider
+	KeepAlive                                         func(provider string) bool
 	Sink                                              Sink
 	OutputDir                                         string
 	TempDir                                           string
