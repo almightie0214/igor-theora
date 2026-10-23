@@ -303,4 +303,32 @@ for(const outcome of [400,503,'transport']) {
  F.context.fetch=fetchBase;
 }
 console.log('PASS new-chat retries: confirmed rejection retargets unchanged text/attachment/model with a new request; server and transport uncertainty keep the original source and exact request');
+if(process.argv[2]) {
+ const request=(path,options={})=>fetch(new URL(path,process.argv[2]),{...options,headers:{...options.headers,Origin:'http://localhost:1234'}});
+ const settings=await (await request('/api/settings')).json(),start=settings.design_model;
+ assert.equal(start.model,'gpt-6.1-sol');assert.deepEqual(settings.models_shown,process.argv[3]==='invalid'?['codex:second']:[]);
+ composeRecords.clear();apiOverrides.set('/api/settings',settings);
+ boot('http://fixture.invalid/design?source=A',undefined,false,D);await flush();chip(start);
+ const saves=modelSaves().length;
+ if(process.argv[3]==='invalid') {
+  const picked=await request('/design/model',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat:0,model:{provider:'codex',model:'second',effort:'low',service_tier:'priority'}})});
+  assert.equal(picked.status,200);assert.equal((await (await request('/api/settings')).json()).design_model.model,'second');
+ }
+ chip(start);
+ const baseFetch=F.context.fetch;let finish;
+ const sent=new Promise(resolve=>finish=resolve);
+ F.context.fetch=async(path,options)=>{
+  if(new URL(path,F.location).pathname!=='/design/send')return baseFetch(path,options);
+  const response=await request('/design/send',options),body=await response.json();
+  finish({status:response.status,body,payload:JSON.parse(options.body)});
+  return {...F.response(body),ok:response.ok,status:response.status};
+ };
+ $('design-text').value='reviewer start snapshot';$('design-text').dispatchEvent({type:'input'});
+ $('design-send').click();const result=await sent;await flush();
+ assert.deepEqual(result.payload.model,{...start,service_tier:start.service_tier||''},'the screen must freeze its start even after a remote pick');
+ assert.equal(result.status,200,JSON.stringify(result.body));assert.deepEqual(result.body.input.model,start);
+ assert.equal(modelSaves().length,saves,'opening and sending must not save a pick');
+ assert.equal(composeRecords.get(0),undefined);F.context.fetch=baseFetch;
+ console.log('PASS real server accepts the screen reviewer snapshot outside shown models, including an invalid last pick and later remote selection');
+}
 console.log('Environment: '+process.version+' '+process.platform+'/'+process.arch+'; shipped console.js/design.js with isolated DOM/API/IndexedDB');

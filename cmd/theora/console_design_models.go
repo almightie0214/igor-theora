@@ -24,8 +24,8 @@ func designDetailModel(detail consoleRow, project string) {
 
 func (c *consoleControl) designSaveModel(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
 	var in struct {
-		Chat  int64           `json:"chat"`
-		Model json.RawMessage `json:"model"`
+		Chat  int64              `json:"chat"`
+		Model *config.RoleWindow `json:"model"`
 	}
 	if err := decodeConsole(data, &in); err != nil {
 		return nil, 400, err
@@ -33,7 +33,7 @@ func (c *consoleControl) designSaveModel(ctx context.Context, data []byte, s *st
 	if in.Chat < 0 || in.Model == nil {
 		return nil, 400, errors.New("chat과 model이 필요합니다")
 	}
-	model, code, err := c.designInputModel(ctx, in.Model, s, in.Chat)
+	model, code, err := c.designModel(ctx, *in.Model)
 	if err != nil {
 		return nil, code, err
 	}

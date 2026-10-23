@@ -21,7 +21,7 @@ func (c *consoleControl) designInputModel(ctx context.Context, raw json.RawMessa
 		if err := decodeConsole(raw, &window); err != nil {
 			return "", 400, err
 		}
-		return c.designModel(ctx, window)
+		return designModel(c.home, window, true)
 	}
 	if chat > 0 {
 		room, _, err := s.DesignChat(ctx, chat)
@@ -39,7 +39,7 @@ func designInitialModel(project string) (string, int, error) {
 	if raw, err := os.ReadFile(settingsFileIn(project, "design-model.json")); err == nil {
 		var window config.RoleWindow
 		if decodeConsole(raw, &window) == nil {
-			if model, code, err := designModel(project, window); err == nil {
+			if model, code, err := designModel(project, window, false); err == nil {
 				return model, code, nil
 			}
 		}

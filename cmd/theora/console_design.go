@@ -393,10 +393,10 @@ func consoleDesignAttachment(w http.ResponseWriter, r *http.Request, s *store.St
 }
 
 func (c *consoleControl) designModel(ctx context.Context, window config.RoleWindow) (string, int, error) {
-	return designModel(c.home, window)
+	return designModel(c.home, window, false)
 }
 
-func designModel(project string, window config.RoleWindow) (string, int, error) {
+func designModel(project string, window config.RoleWindow, input bool) (string, int, error) {
 	cfg, err := config.Load(projectConfigPath(project))
 	if err != nil {
 		return "", 500, err
@@ -404,7 +404,11 @@ func designModel(project string, window config.RoleWindow) (string, int, error) 
 	role := window.Target()
 	roles := consoleRoleLists(cfg.Roles)
 	if !containsAccount(cfg.Models.Shown, role.Provider+":"+role.Model) {
-		return "", 400, errors.New("목록에 없는 모델입니다")
+		// Inputs may carry the exact reviewer start snapshot without making it a selectable last pick.
+		first, err := designRoleWindow(cfg.Roles.Reviewer.Entries()[0], cfg.Models)
+		if !input || err != nil || config.NewRoleWindow(role, first.ContextTokens) != first {
+			return "", 400, errors.New("목록에 없는 모델입니다")
+		}
 	}
 	if err := checkDesignModel(role, roles, cfg.Models); err != nil {
 		return "", 400, err
