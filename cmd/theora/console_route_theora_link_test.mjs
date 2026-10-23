@@ -93,6 +93,29 @@ await click(link(rules,'/task/g/t?source=A&run=2','Task t · 실행 2'));
 assert.equal(F.location.pathname,'/task/g/t');assert.equal(F.location.searchParams.get('run'),'2');
 await click(link(rules,'/settings/accounts','설정 · Provider 계정'));
 assert.equal(F.location.pathname,'/settings/accounts');assert.equal(run('screen'),'settings');assert.equal(run('state.settingsTab'),'accounts');rules.remove();
+for(const [prefix,suffix,notation,href,text] of [
+ ['"','"','theora://design/2','/design/2?source=A','대화 2'],
+ ...["'",'<','>'].map(suffix=>['',suffix,'theora://design/2','/design/2?source=A','대화 2']),
+ ['"','"','theora://task/g/t?project=Beta&run=2','/task/g/t?source=B&run=2','Beta Task t · 실행 2']
+]) {
+ const root=render(prefix+notation+suffix),anchor=link(root,href,text);
+ assert.equal(root.querySelectorAll('a').length,1);anchor.remove();assert.equal(root.textContent,prefix+suffix);root.remove();
+}
+for(const [url,href,internal] of [['theora://design/2','/design/2?source=A',true],['https://example.invalid','https://example.invalid',false]]) {
+ for(const decorated of [false,true]) {
+  const label=decorated?'**theora://design/3**`code`':'theora://design/3';
+  const root=render('['+label+']('+url+')'),anchor=link(root,href,'theora://design/3'+(decorated?'code':''));
+  assert.equal(root.querySelectorAll('a').length,1,'an explicit label must not generate another destination');
+  if(decorated){assert.equal(anchor.querySelector('strong').textContent,'theora://design/3');assert.equal(anchor.querySelector('code').textContent,'code');}
+  assert.equal(anchor.getAttribute('target'),internal?null:'_blank');
+  if(!internal)assert.equal(anchor.getAttribute('rel'),'noopener noreferrer');
+  const address=F.location.href;await click(anchor,internal);
+  if(internal){assert.equal(F.location.pathname,'/design/2');assert.equal(F.location.searchParams.get('source'),'A');assert.match(messages().textContent,/A unique answer 2/);}
+  else assert.equal(F.location.href,address);
+  root.remove();
+ }
+}
+console.log('PASS place link boundaries: escaped quotes/apostrophe/angles stop URLs, ampersand keeps multi-query links; explicit URL-shaped labels retain text/formatting and internal or external destination');
 const outside=render('[x](https://example.invalid)'),external=link(outside,'https://example.invalid','x'),address=F.location.href;
 assert.equal(external.getAttribute('target'),'_blank');assert.equal(external.getAttribute('rel'),'noopener noreferrer');
 await click(external,false);assert.equal(F.location.href,address);outside.remove();

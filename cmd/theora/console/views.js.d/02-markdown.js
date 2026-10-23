@@ -49,12 +49,13 @@ function mdPlace(url,project,label) {
  const attrs=place.goal?` data-source="${esc(source)}" data-design-goal="${esc(place.goal)}"`:'';
  return `<a href="${esc(place.href+(params.length?'?'+params.join('&'):''))}"${attrs}>${label??esc(prefix+place.name)}</a>`;
 }
-function mdInline(text,project='') {
- return text.replace(/`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)]+)\)|(theora:\/\/(?:&amp;|[A-Za-z0-9/?=&%._~-])+)/g, (match,code,bold,label,url,bare)=>{
+function mdInline(text,project='',links=true) {
+ return text.replace(/`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)]+)\)|(theora:\/\/(?:&amp;|[A-Za-z0-9/?=%._~-])+)/g, (match,code,bold,label,url,bare)=>{
   if(code!==undefined)return `<code>${code}</code>`;
-  if(bold!==undefined)return `<strong>${mdInline(bold,project)}</strong>`;
-  if(bare!==undefined){const value=bare.replace(/[.,]+$/,'');return (mdPlace(value,project)||value)+bare.slice(value.length);}
-  const name=mdInline(label,project);
+  if(bold!==undefined)return `<strong>${mdInline(bold,project,links)}</strong>`;
+  if(bare!==undefined){if(!links)return bare;const value=bare.replace(/[.,]+$/,'');return (mdPlace(value,project)||value)+bare.slice(value.length);}
+  const name=mdInline(label,project,false);
+  if(!links)return name;
   if(url.startsWith('theora://'))return mdPlace(url,project,name)||name;
   const external=/^https?:\/\//i.test(url),safe=external || !/^(?:[a-z][a-z\d+.-]*:|\/\/|\\)/i.test(url);
   // Browsers strip leading C0 controls when parsing URLs; never emit them.
