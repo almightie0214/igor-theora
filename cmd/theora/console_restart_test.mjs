@@ -98,16 +98,18 @@ for(const id of [7,8])details.set(id,{chat:{...detail(id).chat,title:'Room '+id}
 api=init();await draw(7);
 const listNode=root.querySelector('.design-list'),draftToggle=node('design-draft-toggle'),toggleClick=draftToggle.onclick;
 const draftPreference=localStorage.getItem('theora.design.draft');
+let expectedSettings=1;
 listNode.scrollTop=73;listNode.scrollLeft=91;draftToggle.onclick();
 const keptList=id=>{
  assert.equal(root.querySelector('.design-list'),listNode);assert.equal(node('design-draft-toggle'),draftToggle);assert.equal(draftToggle.onclick,toggleClick);assert.equal(draftToggle.getAttribute('aria-expanded'),'false');
- assert.equal(listNode.scrollTop,73);assert.equal(listNode.scrollLeft,91);assert.equal(settingsReads,1);
+ assert.equal(listNode.scrollTop,73);assert.equal(listNode.scrollLeft,91);assert.equal(settingsReads,expectedSettings);
  assert.equal(root.querySelector('.design-chat.active')?.getAttribute('href')??null,id?'/design/'+id:null);
 };
 for(const id of [8,0]) {
  input('old input '+id);await attach('old.png');root.querySelector('.design-draft-body').scrollTop=57;
  const oldText=text(),oldMessages=root.querySelector('.design-messages'),oldDraft=root.querySelector('.design-draft');
  const path=id?'/api/design/'+id:'/api/design';
+ if(!id)expectedSettings++;
  readBlock={path,started:deferred(),release:deferred()};const moving=draw(id);await readBlock.started.promise;
  assert.equal(text(),oldText);assert.equal(root.querySelector('.design-messages'),oldMessages);assert.equal(root.querySelector('.design-draft'),oldDraft);
  assert.equal(text().value,'old input '+id);assert.equal(chips().length,1);assert.match(oldMessages.textContent,new RegExp('Answer '+(id===8?7:8)));
@@ -126,12 +128,12 @@ for(const path of ['/api/design/7','/api/design']) {
  assert.equal(root.querySelector('.design-conversation').children.length,0);assert.equal(root.querySelector('.design-draft').children.length,0);assert.equal(text(),null);
  readFault='';await draw(7);keptList(7);assert.ok(text());assert.equal(text().value,'old input 8');assert.equal(chips().length,1);
 }
-readFault='/api/design';const errorCount=errors.length;await root.querySelector('[data-chat-new]').onclick();await settle();
+readFault='/api/design';const errorCount=errors.length;expectedSettings++;await root.querySelector('[data-chat-new]').onclick();await settle();
 assert.equal(errors.length,errorCount+1);assert.match(errors.at(-1).message,/chat read unavailable/);keptList(7);
 assert.equal(root.querySelector('.design-conversation').children.length,0);assert.equal(root.querySelector('.design-draft').children.length,0);
-readFault='';await draw(0);keptList(0);assert.ok(text());
+readFault='';expectedSettings++;await draw(0);keptList(0);assert.ok(text());
 localStorage.setItem('theora.design.draft',draftPreference||'');
-console.log('PASS design 7 → 8 → new: same list/toggle, both scroll axes, active/title/messages/draft, clean composer, draft top and one settings GET; delayed reads retain old panes; list/detail failures reject, clear panes, retry same id; new-chat failure reaches fail');
+console.log('PASS design 7 → 8 → new: same list/toggle, both scroll axes, active/title/messages/draft, clean composer, draft top and settings GET on entry/new starts only; delayed reads retain old panes; list/detail failures reject, clear panes, retry same id; new-chat failure reaches fail');
 }
 
 {

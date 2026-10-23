@@ -2,8 +2,8 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
  let chatSource='',composeHome='',drawSequence=0;
  const get=(path,type,source=chatSource)=>read(path==='/api/design'||path.startsWith('/api/settings')?path:projectPath(path,source),type);
  const post=(path,body,source=chatSource)=>write(path,body,source);
- // Numeric draft keys belong only to the startup project, including its unsent new chat.
- const composeKey=(id=chatID,source=chatSource)=>source===composeHome?id||0:source+':'+(id||0);
+ // A new draft has no project owner until it is sent.
+ const composeKey=(id=chatID,source=chatSource)=>!id?0:source===composeHome?id:source+':'+id;
  let selectedDraft='',chatDialog=null;
  const folds=new Set(),chatFolded=new Set(),chatLimits=new Map();
  let chatListing=null;
@@ -14,7 +14,8 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
  const undoResults=new Map();
  const currentChat=()=>location.pathname==='/design/'+chatID&&(!chatSource||(new URLSearchParams(location.search).get('source')||chatSource)===chatSource);
  let data=null,tab='design',sending=false,stopping=false,stopTarget=null,accepted=null;
- let modelWrites=Promise.resolve(),modelChange=0,modelSaving=0,modelDirty=false;
+ let modelWrites=Promise.resolve(),modelSaving=0,modelDirty=false;
+ let knownStart=null,pickChange=0,pickUnsaved=false;
  let settings=null,chatID=null,selected='',effort='high',tier='',contextTokens=0,modelOptions=[],modelIndex=0,files=[],adding=Promise.resolve(),fileError='',draftState=null;
  try {const value=localStorage.getItem('theora.design.draft');if(value==='open'||value==='closed')draftState=value;}catch{}
  // Serialization prevents late responses from overwriting newer drafts; storage failure must not clear the live composer.
@@ -68,6 +69,8 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
   if(request.edit)return;
   if(composeKey()===key&&!editor?.editing)await editor?.composeLoad;
   if(active()||(composeKey()===key&&currentEditor(editor)&&!editor.editing)) {
+   // A shared new draft may change destination while its first send is in flight.
+   if(!chat&&active()){chatSource=request.source;editor.source=request.source;}
    editor.change++;
    if(editor.input.value===request.payload.text&&!editor.composing){editor.input.value='';resizeText();}
    files=unsentFiles(files,request.files);paintFiles();
