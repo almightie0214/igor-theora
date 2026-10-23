@@ -306,7 +306,7 @@ func checkCacheRecord(t *testing.T) {
 		record, judged := prev.judge(appended, at.Add(time.Minute), codex.Response{Provider: "claude", Model: "m", Account: "a", CacheTTL: "1h"})
 		loopEqual(t, []any{judged, record.Result}, []any{true, "unknown"})
 	})
-	t.Run("checkpoint between responses", func(t *testing.T) { checkCacheAcrossCompaction(t, t.Context()) })
+	t.Run("checkpoint between responses", func(t *testing.T) { checkCacheAcrossCompaction(t, loopContext(t)) })
 }
 
 type cacheCase struct {
@@ -339,59 +339,58 @@ func cacheProvider(t *testing.T, p *queuedProvider, tc cacheCase) Provider {
 func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 	s, _ := compactionSpec(t, 500000, 700000)
 	s.Prior.CharsPerToken = 0
-	if err := os.WriteFile(filepath.Join(s.Worktree, "large"), []byte(strings.Repeat("x", 20000)), 0600); err != nil {
-		t.Fatal(err)
+	x := &toolRefreshTrial{mode: "delegate", clock: &toolClock{armed: make(chan toolAlarm, 16)}, signal: make(chan string, 16)}
+	s.Clock, s.Sink = x.clock, x.sink
+	s.Delegate = func(ctx context.Context, _ []Lane) (string, error) {
+		_, err := x.block(ctx)
+		return strings.Repeat("x", 20000), err
 	}
-	clock := s.Clock.(*fixedClock)
-	var payloads []json.RawMessage
-	tail := -1
-	prevInput := 0
+	tail, prevInput := -1, 0
 	s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
 		var r codex.Response
 		switch {
+		case req.Refresh:
+			return x.complete(ctx, req)
 		case CheckpointRequest(req):
 			r = deltaResponse(`{"notes":["summary"]}`)
 			r.CacheTTL, r.Usage = "1h", codex.Usage{Input: 5000, CachedInput: 5000}
-			clock.advance(10 * time.Minute)
+			x.clock.advance(10 * time.Minute)
 		case tail < 0:
 			tail = 0
-			r = response(codex.Item{Kind: "message", Role: "assistant", Text: strings.Repeat("a", 289000)}, call("read_file", `{"path":"large"}`))
+			r = response(codex.Item{Kind: "message", Role: "assistant", Text: strings.Repeat("a", 289000)}, call("delegate", `{"lanes":[{"paths":["a"],"brief":"change"}]}`))
 			r.CacheTTL, r.Usage = "1h", codex.Usage{Input: requestChars(req) / 4}
-			r.Usage.CachedInput = r.Usage.Input
-			prevInput = r.Usage.Input
-			clock.advance(2 * time.Minute)
+			r.Usage.CachedInput, prevInput = r.Usage.Input, r.Usage.Input
+			x.clock.advance(30 * time.Second)
 		case tail == 0:
 			tail = 1
 			return codex.Response{}, &codex.ErrWindowTooSmall{Provider: "claude", Model: "small", ContextTokens: 600000}
 		default:
 			r = response(call("submit", `{"summary":"done","tests_run":[]}`))
-			r.CacheTTL, r.Usage = "1h", codex.Usage{Input: requestChars(req) / 4}
+			r.CacheTTL, r.Usage = "1h", codex.Usage{Input: requestChars(req) / 4, CachedInput: prevInput / 4}
 		}
-		r.Provider, r.Model, r.Account = "claude", "m", "a"
+		r.Provider, r.Model, r.Account = "claude", "actual", "account"
 		return r, nil
 	})
-	s.Sink = func(kind string, data json.RawMessage) error {
-		if kind == ModelResponse {
-			payloads = append(payloads, append(json.RawMessage(nil), data...))
+	_, err := Run(ctx, s)
+	loopEqual(t, err, nil)
+	loopEqual(t, x.refresh, 1)
+	judged, cached := []*cacheRecord{}, 0
+	for _, event := range x.events {
+		if event.Kind != ModelResponse {
+			continue
 		}
-		return nil
-	}
-	if _, err := Run(ctx, s); err != nil {
-		t.Fatal(err)
-	}
-	var judged []*cacheRecord
-	for _, payload := range payloads {
 		var value struct{ Cache *cacheRecord }
-		loopEqual(t, json.Unmarshal(payload, &value), nil)
+		loopEqual(t, json.Unmarshal([]byte(event.Payload), &value), nil)
 		if value.Cache != nil {
-			if value.Cache.Add["ka_kept_tokens"] != 0 {
-				t.Fatal("compaction credited a different cache entry")
-			}
+			cached = value.Cache.Add["cached"]
+			_, credited := value.Cache.Add["ka_kept_tokens"]
+			loopEqual(t, credited, false)
 			value.Cache.Add = nil
 		}
 		judged = append(judged, value.Cache)
 	}
-	want := []*cacheRecord{{}, nil, {Result: "compaction", GapSeconds: 720, TTL: "1h", PrevInput: prevInput}}
+	loopEqual(t, cached, prevInput/4)
+	want := []*cacheRecord{{}, {}, nil, {Result: "compaction", GapSeconds: 880, TTL: "1h", PrevInput: prevInput}}
 	loopEqual(t, judged, want)
 }
 
@@ -629,12 +628,7 @@ type toolRefreshTrial struct {
 func checkToolRefresh(t *testing.T) {
 	for _, mode := range []string{"run twice", "delegate", "submit join", "ask_user join", "error", "failed", "skipped", "tool error", "inflight", "parent cancel", "enabled codex", "changed account", "disabled claude", "designer", "model_request sink", "model_response sink", "note sink"} {
 		t.Run(mode, func(t *testing.T) {
-			ctx := t.Context()
-			if deadline, ok := t.Deadline(); ok {
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithDeadline(ctx, deadline)
-				defer cancel()
-			}
+			ctx := loopContext(t)
 			ctx, stop := context.WithCancel(ctx)
 			defer stop()
 			x := &toolRefreshTrial{mode: mode, clock: &toolClock{armed: make(chan toolAlarm, 16)}, signal: make(chan string, 16), stopped: make(chan struct{}), cancel: stop, sinkErr: errors.New("refresh sink failed")}
@@ -939,4 +933,14 @@ func loopEqual(t *testing.T, got, want any) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v; want %+v", got, want)
 	}
+}
+
+func loopContext(t *testing.T) context.Context {
+	ctx := t.Context()
+	if at, ok := t.Deadline(); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, at)
+		t.Cleanup(cancel)
+	}
+	return ctx
 }
