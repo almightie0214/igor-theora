@@ -223,6 +223,7 @@ func TestDesignConversation(t *testing.T) {
 		{"DesignerStopOnlyThatChat", caseDesignerStopOnlyThatChat},
 		{"DesignerContinuesTurn", caseDesignerContinuesTurn},
 		{"DesignerOtherModelWindow", caseDesignerOtherModelWindow},
+		{"DesignerChoiceFiles", caseDesignerChoiceFiles},
 	})
 }
 
