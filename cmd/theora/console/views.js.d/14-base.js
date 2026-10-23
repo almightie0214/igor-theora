@@ -13,7 +13,11 @@ export function stale(at,error) {
  const minutes=known?Math.max(0,Math.floor((Date.now()-Date.parse(at))/60000)):NaN;
  return `<span class="stale" tabindex="0" data-tip="${esc(String(error).split('\n')[0])}">${icons.alert}${known?`마지막 확인 ${minutes}분 전`:'관측 없음'}</span>`;
 }
-export const taskStatus = t => t.execution?.active?'running':t.status==='ready'?'pending':t.status;
+export const taskStatus = t => {
+ if(t.execution?.active)return 'running';
+ if(t.execution && t.status==='running' && !t.execution.stopping)return 'pending';
+ return t.status==='ready'?'pending':t.status;
+};
 export const badge = (status,label) => {
  status=taskStatus({status});
  return `<span class="badge ${esc(status)}">${esc(label??statusName(status))}</span>`;
