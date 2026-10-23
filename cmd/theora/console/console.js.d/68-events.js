@@ -41,6 +41,8 @@ document.addEventListener('click',event=>{
  const editCell=event.target.closest('[data-model-edit]');if(editCell){openModelPanel(editCell);return;}
  if(event.target.closest('[data-models-used]')){state.modelsUsedOnly=!state.modelsUsedOnly;const button=event.target.closest('[data-models-used]');button.setAttribute('aria-pressed',String(state.modelsUsedOnly));filterModels();return;}
  const fast=event.target.closest('.fast-toggle');if(fast){toggleFast(fast);return;}
+ const priorityToggle=event.target.closest('[data-priority-panel]');if(priorityToggle){togglePriorityPanel();return;}
+ const priorityGoal=event.target.closest('[data-priority-toggle]');if(priorityGoal){togglePriorityGoal(priorityGoal);return;}
  if(event.target.closest('[data-page-back]')){closeProjectPanel();return;}
  if(event.target.closest('[data-page-expand]')){$('page-detail').classList.toggle('expanded');sizePanels();return;}
  if(event.target.closest('[data-page-close]')){closeProjectPanel();return;}

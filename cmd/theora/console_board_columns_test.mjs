@@ -1,6 +1,6 @@
 // Not a layout check.
 import assert from 'node:assert/strict';
-import {document,run,flush,move,rows,goals,V,executionControls,dispatch,push} from './console_dom_fixture.mjs';
+import {document,run,flush,move,rows,goals,V,executionControls,dispatch,push,storage,back} from './console_dom_fixture.mjs';
 const $=s=>document.querySelector(s), all=s=>document.querySelectorAll(s);
 const base={...rows[0],project:'A',project_name:'Alpha',goal:'g',goal_seq:7,goal_title:'Column Goal',execution_control:{contract:1,generation:1000,available:true}};
 rows.splice(0,rows.length,...['running','ready','pending','blocked','done','paused'].map((status,i)=>({...base,id:status,seq:530+i,title:'Task '+status,status:status==='running'?'ready':status,stage:status==='running'?'goal_review':'',round:2,deps:status==='pending'?['ready']:[],blocked_reason:status==='blocked'?'needs_input: choose branch\nsecond line':'',execution:{selected:status==='running',active:status==='running',stopping:false}})));
@@ -263,84 +263,153 @@ console.log('PASS board header sorting within groups, numeric Goal and seq ties,
 }
 console.log('PASS unchanged hints; plain progress header; running-group chip toggles/counts, collapsed and zero matches, unaffected groups/summary/Goal view, Goal/search counts, clear, updates/views/details memory, project reset and chip/collapse/next-group/table focus');
 {
- const savedGoals=structuredClone(goals),savedControl=executionControls.A,originalFetch=globalThis.fetch;
- run('const priorityFetch=fetch,priorityExecution=execution;execution=undefined;fetch=columnFetch;window.innerWidth=1000;window.innerHeight=1000;var requestAnimationFrame=fn=>fn();');
- executionControls.A={contract:1,generation:2000,available:true};
+ const savedGoals=structuredClone(goals),savedRows=structuredClone(rows),savedControls={...executionControls},originalFetch=globalThis.fetch;
+ run('const priorityFetch=fetch,priorityExecution=execution;execution=undefined;fetch=columnFetch;window.innerWidth=1400;window.innerHeight=1000;var requestAnimationFrame=fn=>fn();');
+ $('#stage').bounds={width:1200};
+ executionControls.A={contract:1,generation:2000,available:true};executionControls.B={contract:1,generation:3000,available:true};
  goals.splice(0,goals.length,...[
   {id:'h',seq:9,priority:1},{id:'g',seq:7,priority:2},{id:'z',seq:4,priority:0},
-  {id:'closed',seq:2,priority:0,status:'closed'},{id:'theora-compare-test',seq:3,priority:0}
- ].map(g=>({project:'A',title:'Goal '+g.id,status:'open',total:1,done:0,...g})));
+  {id:'closed',seq:2,priority:4,status:'closed'},{id:'done',seq:5,priority:5,status:'done'},{id:'theora-compare-test',seq:3,priority:6}
+ ].map(g=>({project:'A',title:'Goal '+g.id,status:'open',total:1,done:0,...g})),
+ ...[{id:'h',seq:2,priority:2},{id:'g',seq:1,priority:1}].map(g=>({project:'B',title:'Beta '+g.id,status:'open',total:1,done:0,...g})));
  const posts=[],replies=[],failures=[];
  globalThis.fetch=async(path,options)=>{posts.push({path,body:JSON.parse(options.body)});return new Promise((resolve,reject)=>{replies.push(resolve);failures.push(reject);});};
- const order=()=>all('#goal-priority [data-priority-item]').map(row=>row.dataset.priorityItem);
+ const order=(project='A')=>all(`[data-priority-project="${project}"] [data-priority-item]`).map(row=>row.dataset.priorityItem);
  const keyAtFocus=async(direction)=>{
-  const id=document.activeElement.closest('[data-priority-goal]').dataset.priorityItem;
+  const row=document.activeElement.closest('[data-priority-goal]'),id=row.dataset.priorityItem,project=row.closest('[data-priority-project]').dataset.priorityProject;
   dispatch('keydown',{target:document.activeElement,altKey:true,key:direction});await flush();
   assert.equal(document.activeElement.closest('[data-priority-goal]')?.dataset.priorityItem,id,'Alt move lost the focused Goal');
+  assert.equal(document.activeElement.closest('[data-priority-project]')?.dataset.priorityProject,project,'Alt move changed the focused project');
  };
- const key=async(id,direction)=>{$(`[data-priority-item="${id}"]`).focus();await keyAtFocus(direction);};
- const accept=async(pushFirst=true)=>{
-  const body=posts.at(-1).body;
-  for(const g of goals)g.priority=Math.max(0,body.goals.indexOf(g.id)+1);
-  const generation=++executionControls.A.generation;if(pushFirst)await push();
-  replies.at(-1)({ok:true,status:200,json:async()=>({project:'A',accepted:true,generation,control:{...executionControls.A}})});await flush();
+ const key=async(id,direction,project='A')=>{$(`[data-priority-project="${project}"] [data-priority-item="${id}"]`).focus();await keyAtFocus(direction);};
+ const accept=async(pushFirst=true,index=posts.length-1)=>{
+  const body=posts[index].body,project=body.project;
+  for(const g of goals.filter(g=>g.project===project))g.priority=Math.max(0,body.goals.indexOf(g.id)+1);
+  const generation=++executionControls[project].generation;if(pushFirst)await push();
+  replies[index]({ok:true,status:200,json:async()=>({project,accepted:true,generation,control:{...executionControls[project]}})});await flush();
  };
- await move('/tasks?project=A&view=goals');
- assert.deepEqual(order(),['h','g','','z']);
+ await move('/tasks?view=goals');
+ assert.equal($('#goal-priority'),null);assert.equal($('#page-detail').hidden,true);
+ assert.equal($('[data-priority-panel]').getAttribute('aria-pressed'),'false');assert.equal($('[data-priority-panel]').getAttribute('aria-controls'),'page-detail');
+ $('[data-priority-panel]').click();await flush();
+ assert.equal($('#page-detail').hidden,false);assert.equal($('#page-detail').getAttribute('aria-label'),'우선순위');
+ assert.equal($('#page-detail .panel-size').getAttribute('aria-label'),'우선순위 패널 폭');
+ assert.equal($('[data-priority-panel]').getAttribute('aria-pressed'),'true');assert.equal(storage.get('priorityPanel'),'on');
+ assert.deepEqual(all('[data-priority-project]').map(n=>n.dataset.priorityProject),['A','B']);assert.deepEqual(order(),['h','g']);assert.deepEqual(order('B'),['g','h']);
  assert.match($('#goal-board [data-goal-group="A/g"]').textContent,/우선 2/);
+ // Goal-head edits do not open the panel or send an execution-start request.
+ $('[data-priority-panel]').click();await flush();assert.equal($('#page-detail').hidden,true);
+ $('#goal-board [data-priority-toggle="z"][data-source="A"]').click();await flush();
+ assert.deepEqual(posts.at(-1),{path:'/execution/priority?project=A',body:{project:'A',goals:['h','g','z'],expected_generation:2000}});assert.equal($('#page-detail').hidden,true);
+ $('[data-priority-panel]').click();await flush();
+ assert.equal($('[data-priority-project="A"]').getAttribute('aria-busy'),'true');assert.match($('[data-priority-project="A"]').textContent,/저장 중/);
+ assert.ok($('#goal-board [data-priority-toggle="g"][data-source="A"]').hasAttribute('disabled'));
+ assert.ok($('[data-priority-project="A"] [data-priority-toggle="g"]').closest('fieldset').hasAttribute('disabled'));
+ assert.ok(!$('#goal-board [data-priority-toggle="g"][data-source="B"]').hasAttribute('disabled'));
+ $('#goal-board [data-priority-toggle="g"][data-source="A"]').click();await flush();assert.equal(posts.length,1);
+ await key('h','ArrowUp','B');assert.deepEqual(posts.at(-1),{path:'/execution/priority?project=B',body:{project:'B',goals:['h','g'],expected_generation:3000}});
+ await accept(true,1);assert.equal($('[data-priority-project="A"]').getAttribute('aria-busy'),'true');await accept(true,0);
+ $('#goal-board [data-priority-toggle="z"][data-source="A"]').click();await flush();assert.deepEqual(posts.at(-1).body.goals,['h','g']);await accept();
+ assert.equal($('#goal-board [data-priority-toggle="z"][data-source="A"]').getAttribute('aria-pressed'),'false');
  // Geometry supplies pointer input coordinates only, not layout assertions.
- const list=$('.priority-list');list.getBoundingClientRect=()=>({left:0,right:500,top:100,bottom:400});
+ const list=$('[data-priority-project="A"] .priority-list');list.getBoundingClientRect=()=>({left:0,right:500,top:100,bottom:200});
  for(const row of list.children)row.getBoundingClientRect=()=>({left:0,right:500,top:100+list.children.indexOf(row)*48,bottom:148+list.children.indexOf(row)*48,height:48,width:500});
- const dragged=$('[data-priority-item="g"]'),pointer={pointerId:40,pointerType:'mouse',button:0,clientX:40};
- dispatch('pointerdown',{...pointer,target:dragged.querySelector('span'),clientY:160});
- dispatch('pointermove',{...pointer,target:dragged,clientY:104});
- dispatch('pointerup',{...pointer,target:dragged,clientY:104});await flush();
- assert.deepEqual(posts[0],{path:'/execution/priority?project=A',body:{project:'A',goals:['g','h'],expected_generation:2000}});
- assert.equal($('#goal-priority fieldset').getAttribute('aria-busy'),'true');
- assert.ok($('#goal-priority fieldset').hasAttribute('disabled'));assert.match($('#goal-priority').textContent,/우선순위 저장 중/);
- await key('g','ArrowDown');assert.equal(posts.length,1,'a busy priority list sent twice');
- await push();assert.equal($('#goal-priority fieldset').getAttribute('aria-busy'),'true');assert.deepEqual(order(),['g','h','','z']);
- await move('/tasks?project=B&view=goals');assert.equal($('#goal-priority fieldset'),null);
- await move('/tasks?project=A&view=goals');assert.equal($('#goal-priority fieldset').getAttribute('aria-busy'),'true');
- await accept(false);assert.deepEqual(order(),['g','h','','z'],'an acknowledgement before SSE reverted the saved order');assert.equal($('#goal-priority fieldset').getAttribute('aria-busy'),'false');
- run('goalBoard();');assert.deepEqual(order(),['g','h','','z'],'a redraw lost the acknowledged order before SSE');
- $('[data-priority-item="z"] .order-handle').focus();await keyAtFocus('ArrowUp');
- assert.deepEqual(posts.at(-1).body.goals,['g','h','z'],'the next edit overwrote the acknowledged reorder');assert.equal(posts.at(-1).body.expected_generation,2001);
- await accept(false);assert.equal(document.activeElement.closest('[data-priority-goal]')?.dataset.priorityItem,'z');
- await keyAtFocus('ArrowUp');assert.deepEqual(posts.at(-1).body.goals,['g','z','h']);await accept(false);
- await keyAtFocus('ArrowDown');assert.deepEqual(posts.at(-1).body.goals,['g','h','z']);await accept(false);
+ const dragged=$('[data-priority-project="A"] [data-priority-item="g"]'),pointer={pointerId:40,pointerType:'mouse',button:0,clientX:40};
+ dispatch('pointerdown',{...pointer,target:dragged.querySelector('span'),clientY:160});dispatch('pointermove',{...pointer,target:dragged,clientY:104});dispatch('pointerup',{...pointer,target:dragged,clientY:104});await flush();
+ assert.deepEqual(posts.at(-1),{path:'/execution/priority?project=A',body:{project:'A',goals:['g','h'],expected_generation:2002}});
+ const pendingCount=posts.length;await key('g','ArrowDown');assert.equal(posts.length,pendingCount,'a busy list sent twice');
+ await push();assert.equal($('[data-priority-project="A"]').getAttribute('aria-busy'),'true');assert.deepEqual(order(),['g','h']);
+ await move('/tasks?project=B&view=goals');assert.deepEqual(all('[data-priority-project]').map(n=>n.dataset.priorityProject),['B']);
+ await move('/tasks?view=goals');assert.equal($('[data-priority-project="A"]').getAttribute('aria-busy'),'true');
+ await accept(false);assert.deepEqual(order(),['g','h'],'an acknowledgement before SSE reverted the saved order');
+ run('goalBoard();');assert.deepEqual(order(),['g','h'],'a redraw lost the acknowledged order before SSE');
+ $('[data-priority-project="A"] [data-priority-item="h"] .order-handle').focus();await keyAtFocus('ArrowUp');
+ assert.deepEqual(posts.at(-1).body.goals,['h','g']);assert.equal(posts.at(-1).body.expected_generation,2003);await accept(false);
  await keyAtFocus('ArrowDown');assert.deepEqual(posts.at(-1).body.goals,['g','h']);await accept();
- assert.deepEqual(order(),['g','h','','z']);assert.equal(document.activeElement.closest('[data-priority-goal]')?.dataset.priorityItem,'z');
- await key('h','ArrowDown');assert.deepEqual(posts.at(-1).body.goals,['g']);await accept();
- await key('g','ArrowDown');assert.deepEqual(posts.at(-1).body.goals,[]);await accept();
- assert.match($('#goal-priority').textContent,/비어 있으면 전체 최단 순서/);assert.deepEqual(order(),['','z','g','h']);
- await key('z','ArrowUp');assert.deepEqual(posts.at(-1).body.goals,['z']);
- goals.find(g=>g.id==='h').priority=1;executionControls.A.generation=2050;
+ await key('h','ArrowUp');goals.find(g=>g.project==='A'&&g.id==='h').priority=1;goals.find(g=>g.project==='A'&&g.id==='g').priority=2;executionControls.A.generation=2050;
  replies.at(-1)({ok:false,status:409,json:async()=>({project:'A',accepted:false,generation:2050,error:'generation changed'})});await flush();
- assert.deepEqual(order(),['h','','z','g'],'a conflict did not read the latest server order');
- assert.match($('#goal-priority [role="alert"]').textContent,/generation changed/);
- await key('h','ArrowDown');replies.at(-1)({ok:false,status:400,json:async()=>({project:'A',accepted:false,generation:2050,error:'refused priority'})});await flush();
- assert.deepEqual(order(),['h','','z','g']);assert.match($('#goal-priority [role="alert"]').textContent,/refused priority/);
- await key('h','ArrowDown');failures.at(-1)(new Error('network disconnected'));await flush();
- assert.deepEqual(order(),['h','','z','g']);assert.match($('#goal-priority [role="alert"]').textContent,/network disconnected/);
- const count=posts.length;
- const cancelList=$('.priority-list');cancelList.getBoundingClientRect=()=>({left:0,right:500,top:100,bottom:400});
+ assert.deepEqual(order(),['h','g'],'a conflict did not read the latest server order');assert.match($('[data-priority-project="A"] [role="alert"]').textContent,/generation changed/);
+ await key('g','ArrowUp');replies.at(-1)({ok:false,status:400,json:async()=>({project:'A',accepted:false,generation:2050,error:'refused priority'})});await flush();
+ assert.deepEqual(order(),['h','g']);assert.match($('[data-priority-project="A"] [role="alert"]').textContent,/refused priority/);
+ await key('g','ArrowUp');failures.at(-1)(new Error('network disconnected'));await flush();
+ assert.deepEqual(order(),['h','g']);assert.match($('[data-priority-project="A"] [role="alert"]').textContent,/network disconnected/);
+ const count=posts.length,cancelList=$('[data-priority-project="A"] .priority-list');cancelList.getBoundingClientRect=()=>({left:0,right:500,top:100,bottom:200});
  for(const row of cancelList.children)row.getBoundingClientRect=()=>({left:0,right:500,top:100+cancelList.children.indexOf(row)*48,bottom:148+cancelList.children.indexOf(row)*48,height:48,width:500});
- const cancelRow=$('[data-priority-item="g"]');
- dispatch('pointerdown',{...pointer,target:cancelRow,clientY:260});dispatch('pointermove',{...pointer,target:cancelRow,clientY:104});
- dispatch('pointercancel',{...pointer,target:cancelRow});await flush();assert.equal(posts.length,count);assert.deepEqual(order(),['h','','z','g']);
+ const cancelRow=$('[data-priority-project="A"] [data-priority-item="g"]');
+ dispatch('pointerdown',{...pointer,target:cancelRow,clientY:160});dispatch('pointermove',{...pointer,target:cancelRow,clientY:104});dispatch('pointercancel',{...pointer,target:cancelRow});await flush();assert.equal(posts.length,count);assert.deepEqual(order(),['h','g']);
+ // B is outside A's list boundary; dropping there must not publish either list.
+ const peerList=$('[data-priority-project="B"] .priority-list');peerList.getBoundingClientRect=()=>({left:0,right:500,top:300,bottom:400});
+ dispatch('pointerdown',{...pointer,target:cancelRow,clientY:160});dispatch('pointermove',{...pointer,target:peerList,clientY:320});dispatch('pointerup',{...pointer,target:peerList,clientY:320});await flush();
+ assert.equal(posts.length,count);assert.deepEqual(order(),['h','g']);assert.deepEqual(order('B'),['h','g']);
  run(`const priorityReadFetch=fetch;let releasePriorityRead;
   fetch=async(path,options)=>{const response=await priorityReadFetch(path,options);if(String(path).startsWith('/api/project-board'))await new Promise(resolve=>releasePriorityRead=resolve);return response;};`);
- await key('h','ArrowDown');failures.at(-1)(new Error('lost reply'));await flush();
- goals.find(g=>g.id==='z').status='closed';await push();
- run('releasePriorityRead();');await flush();
- assert.deepEqual(order(),['h','','g'],'an older failed-write refresh reopened a Goal closed by SSE at the same execution generation');
- goals.find(g=>g.id==='z').status='open';run('fetch=priorityReadFetch;');await push();
- await move('/tasks?view=goals');assert.equal($('#goal-priority fieldset'),null);assert.match($('#goal-board [data-goal-group="A/h"]').textContent,/우선 1/);
- executionControls.A={contract:0};await move('/tasks?project=A&view=goals');assert.equal($('#goal-priority fieldset'),null);
- globalThis.fetch=originalFetch;executionControls.A=savedControl;goals.splice(0,goals.length,...savedGoals);run('fetch=priorityFetch;execution=priorityExecution;');
+ await key('g','ArrowUp');failures.at(-1)(new Error('lost reply'));await flush();
+ goals.find(g=>g.project==='A'&&g.id==='g').status='closed';await push();run('releasePriorityRead();');await flush();
+ assert.deepEqual(order(),['h'],'an older failed-write refresh reopened a Goal closed by SSE at the same execution generation');
+ goals.find(g=>g.project==='A'&&g.id==='g').status='open';run('fetch=priorityReadFetch;');await push();
+ // Removing a row returns focus to the previous, next, then title in its own group.
+ $('[data-priority-project="A"] [data-priority-toggle="g"]').click();await flush();assert.deepEqual(posts.at(-1).body.goals,['h']);await accept();assert.equal(document.activeElement.closest('[data-priority-item]')?.dataset.priorityItem,'h');
+ $('#goal-board [data-priority-toggle="g"][data-source="A"]').click();await flush();await accept();
+ const removeList=$('[data-priority-project="A"] .priority-list'),removeButton=$('[data-priority-project="A"] [data-priority-toggle="h"]'),beforeRemove=posts.length;
+ removeList.getBoundingClientRect=()=>({left:0,right:500,top:100,bottom:200});
+ for(const row of removeList.children)row.getBoundingClientRect=()=>({left:0,right:500,top:100+removeList.children.indexOf(row)*48,bottom:148+removeList.children.indexOf(row)*48,height:48,width:500});
+ dispatch('pointerdown',{...pointer,target:removeButton,clientY:112});dispatch('pointermove',{...pointer,target:removeButton,clientY:180});dispatch('pointerup',{...pointer,target:removeButton,clientY:180});await flush();assert.equal(posts.length,beforeRemove,'a remove button started a reorder');
+ $('[data-priority-project="A"] [data-priority-toggle="h"]').click();await flush();assert.deepEqual(posts.at(-1).body.goals,['g']);await accept();assert.equal(document.activeElement.closest('[data-priority-item]')?.dataset.priorityItem,'g');
+ $('[data-priority-project="A"] [data-priority-toggle="g"]').click();await flush();assert.deepEqual(posts.at(-1).body.goals,[]);await accept();assert.equal(document.activeElement,$('#priority-title'));
+ assert.equal($('[data-priority-project="A"]'),null);await move('/tasks?project=A&view=goals');assert.match($('[data-priority-project="A"]').textContent,/넣은 Goal이 없습니다/);
+ $('#goal-board [data-priority-toggle="g"][data-source="A"]').click();await flush();await accept();
+ $('[data-priority-project="A"] [data-priority-toggle="g"]').focus();$('[data-priority-project="A"] [data-priority-toggle="g"]').click();await flush();
+ assert.equal(document.activeElement===$('#priority-title'),true,'last removal did not focus the title');
+ await accept(false);assert.equal(document.activeElement===$('#priority-title'),true,'single-project acknowledgement lost title focus');
+ await push();assert.equal(document.activeElement===$('#priority-title'),true,'single-project SSE lost title focus');
+ for(const included of [true,false]) {
+  const button=$('#goal-board [data-priority-toggle="g"][data-source="A"]');button.focus();
+  dispatch('keydown',{target:button,key:'Enter'});button.click();await flush();
+  assert.deepEqual(posts.at(-1).body.goals,included?['g']:[]);
+  assert.equal(document.activeElement.dataset.goalGroup,'A/g','busy head edit lost its Goal focus');
+  await accept();assert.equal(document.activeElement.dataset.goalGroup,'A/g','reply lost the live Goal focus');
+  const current=$('#goal-board [data-priority-toggle="g"][data-source="A"]');current.focus();
+  goals.find(g=>g.project==='A'&&g.id==='h').title+=' updated';await push();
+  assert.equal(document.activeElement===$('#goal-board [data-priority-toggle="g"][data-source="A"]'),true,'SSE lost the enabled head control focus');
+ }
+ await move('/tasks?view=goals');
+ const peerRemove=$('[data-priority-project="B"] [data-priority-toggle="g"]');peerRemove.focus();
+ goals.find(g=>g.project==='B'&&g.id==='h').title+=' updated';await push();
+ assert.equal(document.activeElement===$('[data-priority-project="B"] [data-priority-toggle="g"]'),true,'SSE replaced the focused panel control with its row');
+ $('[data-priority-panel]').click();await flush();
+ $('#goal-board [data-priority-toggle="z"][data-source="A"]').click();await flush();
+ replies.at(-1)({ok:false,status:400,json:async()=>({project:'A',accepted:false,generation:executionControls.A.generation,error:'closed panel refusal'})});await flush();
+ assert.equal($('#page-detail').hidden,true);assert.match($('#toasts').textContent,/closed panel refusal/);assert.doesNotMatch($('#goal-board [data-goal-group="A/z"]').textContent,/우선 \d/);
+ $('[data-priority-panel]').click();await flush();
+ executionControls.B={contract:0};await push();assert.match($('[data-priority-project="B"]').textContent,/실행 제어 불가/);
+ assert.ok($('[data-priority-project="B"] [data-priority-toggle]').closest('fieldset').hasAttribute('disabled'));assert.equal($('#goal-board [data-priority-toggle][data-source="B"]'),null);
+ executionControls.A.available=false;await push();await move('/tasks?project=A&view=goals');assert.match($('[data-priority-project="A"]').textContent,/실행 제어 불가/);assert.ok($('#goal-board [data-priority-toggle="g"][data-source="A"]').hasAttribute('disabled'));
+ executionControls.A.available=true;for(const g of goals.filter(g=>g.project==='B'))g.priority=0;await push();
+ await move('/tasks?view=goals');assert.equal(all('[data-priority-project]').length,0);assert.match($('#page-detail-body').textContent,/넣은 Goal이 없습니다/);
+ for(const t of rows.filter(t=>t.project==='A'))t.execution_control={...executionControls.A};
+ for(const view of ['status','graph','goals']) {await move('/tasks?project=A&view='+view);assert.equal($('[data-priority-panel]').getAttribute('aria-pressed'),'true');assert.equal($('#page-detail').hidden,false);}
+ // Every close route uses the same focus rule after the priority panel's inert state is known.
+ for(const [width,expanded,close] of [[1200,false,'close'],[1200,false,'back'],[800,false,'close'],[800,false,'back'],[800,false,'detail-back'],[1200,true,'close'],[1200,true,'back']]) {
+  $('#stage').bounds={width:1200};$('#page-detail').classList.remove('expanded');run('sizePanels();');
+  const opener=$('#goal-board tr[data-task="A/g/ready"]');opener.focus();opener.click();await flush();assert.equal($('#detail').hidden,false);assert.equal($('#page-detail').hidden,true);
+  $('#stage').bounds={width};if(expanded)$('#page-detail').classList.add('expanded');
+  if(close==='back'){await back(-1);await flush();}else {$(close==='detail-back'?'#detail-back':'#close-detail').click();await flush();}
+  assert.equal($('#page-detail').hidden,false);assert.equal($('#detail').hidden,true);
+  assert.equal($('#content-wrap').inert,width<900||expanded);
+  if(width<900||expanded)assert.equal(document.activeElement,$('#priority-title'));else assert.equal(document.activeElement.dataset.task,'A/g/ready');
+ }
+ $('#page-detail').classList.remove('expanded');$('#stage').bounds={width:800};run('sizePanels();');
+ $('#page-detail [data-page-back]').click();await flush();assert.equal($('#page-detail').hidden,true);assert.equal(document.activeElement,$('[data-priority-panel]'));assert.equal(storage.get('priorityPanel'),'off');
+ $('[data-priority-panel]').click();await flush();
+ // These are toolbar measurement inputs, not geometry assertions.
+ run('window.innerWidth=390;');$('#filters').bounds={width:390};$('#page-tools').bounds={width:300};run('fitToolbar();');
+ assert.equal($('[data-priority-panel]').checkVisibility(),false);$('#page-detail [data-page-close]').click();await flush();assert.equal(document.activeElement,$('#toolbar-more'));assert.equal($('#page-detail').hidden,true);
+ run('window.innerWidth=1400;resetToolbar();');$('#filters').bounds={width:1400};$('#stage').bounds={width:1200};
+ $('[data-priority-panel]').click();await flush();await move('/projects');assert.equal($('#priority-title'),null);assert.equal($('#page-detail').getAttribute('aria-label'),'상세 분석');assert.equal($('#page-detail .panel-size').getAttribute('aria-label'),'프로젝트 상세 폭');await move('/tasks?view=status');assert.equal($('#page-detail').hidden,false);assert.equal($('[data-priority-panel]').getAttribute('aria-pressed'),'true');
+ $('[data-priority-panel]').click();await flush();
+ globalThis.fetch=originalFetch;for(const id of Object.keys(executionControls))delete executionControls[id];Object.assign(executionControls,savedControls);goals.splice(0,goals.length,...savedGoals);rows.splice(0,rows.length,...savedRows);run('fetch=priorityFetch;execution=priorityExecution;');
  await move('/tasks?project=A&view=status');
- console.log('PASS priority board: mouse drop payload, Alt+arrows across divider, empty list, source scope, chips, busy lock through SSE, conflict latest read, refusal rollback, canceled drag without write');
+ console.log('PASS priority panel: project groups; head add/remove and independent busy locks; mouse/Alt reorder; delayed SSE, conflict/refusal/network rollback; cancel/cross-group no write; closed-panel toast; task close/back focus, narrow/expanded inert, toolbar fallback, screen memory, unavailable controls');
 }
 const posts=[];let release;
 globalThis.fetch=async(path,options)=>{posts.push({path,body:JSON.parse(options.body)});await new Promise(r=>release=r);return {ok:true,status:200,json:async()=>({project:'A',generation:1000,accepted:true,control:{contract:1,generation:1000}})};};

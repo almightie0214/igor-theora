@@ -1,6 +1,6 @@
 // Touch swipes must scroll, so only the order handle starts a touch reorder (§18.9).
 const dragKinds=[
- {handle:'[data-priority-goal]',touch:'[data-priority-goal] .order-handle',skip:'a,input,label',item:'[data-priority-item]',list:'.priority-list',drop:priorityDropped},
+ {handle:'[data-priority-goal]',touch:'[data-priority-goal] .order-handle',skip:'button,a,input,label',item:'[data-priority-item]',list:'.priority-list',drop:priorityDropped},
  {handle:'tr[data-role-row]',touch:'tr[data-role-row] .order-handle',skip:'button,a,input,label,.model-menu,.effort-control',item:'tr[data-role-row]',list:'tbody[data-role]',drop:roleDropped},
  {handle:'.provider-table tr[data-account]',touch:'.provider-table tr[data-account] .order-handle',skip:'button,a,input,label',item:'tr[data-account]',list:'tbody',drop:accountDropped},
 ];

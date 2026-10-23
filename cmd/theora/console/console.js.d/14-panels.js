@@ -49,6 +49,8 @@ function sizePanels() {
  pruneRunHeads();
 }
 function focusListTarget(back) {
+ paintPagePanel();
+ if(screen==='tasks' && !$('page-detail').hidden && $('content-wrap').inert){$('priority-title')?.focus({preventScroll:true});return;}
  const element=back?.element;
  if(element?.isConnected && !element.closest?.('[hidden]')){element.focus({preventScroll:true});return;}
  const matches=[...document.querySelectorAll('#content [data-task]')].filter(node=>node.dataset.task===back?.task);

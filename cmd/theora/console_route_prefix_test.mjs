@@ -41,8 +41,9 @@ await issueWarning('A','AL-1',7);await issueWarning('B','BE-1',23);
 
 setExecutionControls({A:{contract:1,generation:1,available:true},B:{contract:1,generation:1,available:true}});
 boot('http://fixture.invalid/tasks?project=B&view=goals');await flush();
-run('sourceViews.get("B").goals.forEach(g=>delete g.project);goalBoard()');
-assert.match($('goal-priority').textContent,/BE-1/);
+run('sourceViews.get("B").goals.forEach(g=>{delete g.project;g.priority=1});goalBoard()');
+document.querySelector('[data-priority-panel]').click();await flush();
+assert.match($('page-detail-body').textContent,/BE-1/);
 await move('/task/g/t?source=B&from=tasks&project=B&view=goals');
 document.querySelector('[data-detail-tab="goal"]').click();await flush();
 assert.match($('goal-data').querySelector('h2').textContent,/BE-1/);

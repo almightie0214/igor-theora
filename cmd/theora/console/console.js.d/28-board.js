@@ -165,9 +165,11 @@ function boardRunningChips() {
  if(box.innerHTML!==html){box.innerHTML=html;if(focus)(box.querySelector(`[data-running-chip="${focus}"]`)||$('page-tools').querySelector('[data-board-project-groups]')).focus({preventScroll:true});}
 }
 function boardTools() {
- if(!$('page-tools').querySelector('[data-board-view]'))$('page-tools').innerHTML=`<nav class="segments" aria-label="보드 보기"><button data-board-view="status">${V.icons.list}상태별</button><button data-board-view="goals">${V.icons.layers}Goal별</button><button data-board-view="graph">${V.icons.graph}그래프</button></nav><button class="icon-btn" data-board-project-groups aria-label="프로젝트로 묶기" data-tip="프로젝트로 묶기">${V.icons.folder}</button><span id="board-running-chips" class="status-group-head"></span>`;
+ if(!$('page-tools').querySelector('[data-board-view]'))$('page-tools').innerHTML=`<nav class="segments" aria-label="보드 보기"><button data-board-view="status">${V.icons.list}상태별</button><button data-board-view="goals">${V.icons.layers}Goal별</button><button data-board-view="graph">${V.icons.graph}그래프</button></nav><button class="small-label" data-priority-panel aria-label="우선순위" aria-controls="page-detail">${V.icons.rank}우선순위</button><button class="icon-btn" data-board-project-groups aria-label="프로젝트로 묶기" data-tip="프로젝트로 묶기">${V.icons.folder}</button><span id="board-running-chips" class="status-group-head"></span>`;
  const toggle=$('page-tools').querySelector('[data-board-project-groups]');
  toggle.hidden=!!state.project || state.boardView==='graph';toggle.setAttribute('aria-pressed',String(state.boardProjectGroups));
+ document.querySelector('[data-priority-panel]').setAttribute('aria-pressed',String(state.priorityPanel));
+ paintPagePanel();
  boardRunningChips();
  for(const button of $('page-tools').querySelectorAll('[data-board-view]')) {
   const active=button.dataset.boardView===state.boardView;
@@ -228,12 +230,17 @@ function focusExecution(root,key) {
 function boardFocus(root,selectors) {
  const focused=document.activeElement;
  if(root.contains(focused) && focused?.dataset.executionKey)return {command:focused.dataset.executionKey};
+ if(root.contains(focused) && focused?.dataset.priorityToggle)return {priority:focused.dataset.priorityToggle,source:focused.dataset.source};
  if(!root.contains(focused) || !focused.matches(selectors))return null;
  return {task:focused.dataset.task,group:focused.dataset.goalGroup,project:focused.dataset.projectGroup,goal:focused.closest('[data-graph-goal]')?.dataset.graphGoal};
 }
 function focusBoard(root,focus,selectors) {
  if(!focus)return;
  if(focus.command){focusExecution(root,focus.command);return;}
+ if(focus.priority) {
+  const button=[...root.querySelectorAll('[data-priority-toggle]')].find(el=>el.dataset.priorityToggle===focus.priority && el.dataset.source===focus.source);
+  (button?.disabled?button.closest('tr')?.querySelector('[data-goal-group]'):button)?.focus({preventScroll:true});return;
+ }
  const target=[...root.querySelectorAll(selectors)].find(el=>(focus.project?el.dataset.projectGroup===focus.project:focus.task?el.dataset.task===focus.task:el.dataset.goalGroup===focus.group) && el.closest('[data-graph-goal]')?.dataset.graphGoal===focus.goal);
  target?.focus({preventScroll:true});
 }

@@ -1,9 +1,15 @@
 function paintPagePanel() {
- const project=screen==='projects' && state.projectOpen;
- $('page-detail').hidden=!!state.selected || !project;
- const d=boardData(), p=state.projects.find(p=>p.id===(state.projectDetail||currentProject()));
- const data=p?{...d,project:p.current?{...state.snapshot.project,...p}:p,goals:(d.goals||[]).filter(g=>g.project===p.id),engine:sourceEngine(p.id)}:state.snapshot;
- $('page-detail-body').innerHTML=project?V.projectPanel(data,state.projectTab):'';
+ const project=screen==='projects' && state.projectOpen, priority=screen==='tasks' && state.priorityPanel;
+ const panel=$('page-detail'), body=$('page-detail-body');
+ panel.hidden=!!state.selected || !(project || priority);
+ panel.setAttribute('aria-label',priority?'우선순위':'상세 분석');
+ panel.querySelector('.panel-size').setAttribute('aria-label',priority?'우선순위 패널 폭':'프로젝트 상세 폭');
+ if(priority)paintPriority();
+ else {
+  const d=boardData(), p=state.projects.find(p=>p.id===(state.projectDetail||currentProject()));
+  const data=p?{...d,project:p.current?{...state.snapshot.project,...p}:p,goals:(d.goals||[]).filter(g=>g.project===p.id),engine:sourceEngine(p.id)}:state.snapshot;
+  body.innerHTML=project?V.projectPanel(data,state.projectTab):'';body.priorityHTML=null;
+ }
  for(const button of document.querySelectorAll('[data-project]'))button.closest('tr')?.classList.toggle('selected',button.dataset.project===(state.projectDetail||currentProject()));
  sizePanels();paintIcons();
 }
@@ -20,6 +26,7 @@ function returnProjectFocus() {
  node?.focus({preventScroll:true});
 }
 function closeProjectPanel() {
+ if(screen==='tasks' && state.priorityPanel){togglePriorityPanel();return;}
  const pushed=projectEntry;projectEntry=false;
  state.projectOpen=false;$('page-detail').classList.remove('expanded');
  // The panel's own entry becomes the list again, so back is not trapped on a closed panel.
