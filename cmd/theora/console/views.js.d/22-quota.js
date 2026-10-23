@@ -1,7 +1,7 @@
 const quotaReset=(at,now)=>`<small class="quota-reset-time">${!dateAt(at)||Date.parse(at)<=now?'갱신 대기':timeTag(at,now)}</small>`;
 export function quotaWindows(q,now=Date.now()) {
  if(q.kind==='api_key')return `<small>${esc(keyCredits(q))}</small>`;
- return (q.windows||[]).map(w=>`<div class="quota-window ${quotaTone(w)}" data-used="${Math.max(0,Math.min(100,Math.round(w.used_percent)))}"><div class="row"><span class="chip quota-label" tabindex="0" data-tip="${esc(w.label)}">${esc(w.label)}</span>${quotaReset(w.resets_at,now)}<strong>${Math.round(w.used_percent)}%</strong></div></div>`).join('') || '<small>한도 정보 없음</small>';
+ return (q.windows||[]).map(w=>quotaBar(w,quotaReset(w.resets_at,now))).join('') || '<small>한도 정보 없음</small>';
 }
 export function quotaFill(root) {
  for(const node of root.querySelectorAll('[data-used]'))node.style.setProperty('--used',node.dataset.used);
@@ -40,12 +40,15 @@ const quotaTone = w => {
  const p=Math.round(w.used_percent);
  return p>=90 ? 'critical' : p>=75 || w.severity && w.severity!=='normal' ? 'warning':'';
 };
+function quotaBar(w,reset) {
+ return `<div class="quota-bar ${quotaTone(w)}" data-used="${Math.max(0,Math.min(100,Math.round(w.used_percent)))}"><span class="quota-label" tabindex="0" data-tip="${esc(w.label)}">${esc(w.label)}</span>${reset}<strong class="quota-percent">${Math.round(w.used_percent)}%</strong></div>`;
+}
 const quotaSkipChip = (q,w,credits) => w.used_percent>=100 && Date.parse(w.resets_at)>Date.now() ? (credits?.[q.key] && q.credit_state!=='none' ? '<span class="chip quota-credit">크레딧</span>' : '<span class="chip quota-skip">건너뜀</span>') : '';
-// Five fixed cells per window line keep every bar on the same start and end (§18.9).
+// Reserving a chip slot keeps every bar's right edge aligned (§18.9).
 export function quotaCells(q,credits) {
  const windows=q?.connected && q.kind!=='api_key'?q.windows||[]:[];
  const balance=q?.kind==='api_key'?`<small class="quota-balance">${esc(keyCredits(q))}${quotaTracked(q)?` · 관측 ${timeTag(q.observed_at)}`:''}</small>`:'';
  const error=q && quotaTracked(q) && q.error?stale(q.observed_at,quotaName(q.error)):'';
- const lines=windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip quota-label" tabindex="0" data-tip="${esc(w.label)}">${esc(w.label)}</span><progress max="100" value="${w.used_percent}"></progress><strong>${Math.round(w.used_percent)}%</strong><small class="quota-reset">${timeTag(w.resets_at,Date.now(),resetText(w.resets_at))}</small><span class="quota-mark">${quotaSkipChip(q,w,credits)}</span></div>`).join('');
+ const lines=windows.map(w=>`<div class="quota-line">${quotaBar(w,`<small class="quota-reset">${timeTag(w.resets_at,Date.now(),resetText(w.resets_at))}</small>`)}<span class="quota-mark">${quotaSkipChip(q,w,credits)}</span></div>`).join('');
  return balance+error+lines||'<small>한도 정보 없음</small>';
 }
