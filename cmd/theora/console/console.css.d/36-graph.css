@@ -17,6 +17,7 @@
 .graph-arrow{fill:var(--line-strong)}
 .graph-arrow.highlight{fill:var(--accent)}
 .graph-node{width:200px;height:96px;padding:8px 12px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--bg);color:var(--text);cursor:pointer;overflow:hidden;transition:background-color var(--dur-fast),box-shadow var(--dur-fast)}
+.graph-node[data-status=running]{background:linear-gradient(var(--running-bg),var(--running-bg)) var(--bg)}
 .graph-node-status{display:flex;align-items:center;gap:4px;height:20px;font-size:12px;color:var(--text-sub)}
 .graph-node-status .dot.pending{background:var(--pending)}
 .graph-node-status .dot.running{background:var(--running)}

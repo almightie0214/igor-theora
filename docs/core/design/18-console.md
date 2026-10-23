@@ -114,6 +114,8 @@ touch 배치의 토스트는 셸 헤더 뒤의 흐름에 두고 가시 높이의
 
 대기 관계는 Goal 머리·그래프 lane의 `선행 <접두>-n`·`파일 대기 <접두>-n` 칩과 Task 힌트로 보인다. pending의 선행 표시는 직접 선행만이다. 참조 변환은 같은 Goal이면 `T-n`, 다른 Goal이면 `<접두>-n T-n`, 찾을 수 없으면 ID다. 실행 선택 자료의 파일 대기 힌트는 `waits` 값을 그대로 나열한다. Task 보드·작업 이력의 헤더 상태 요약은 실행 중·막힘·대기·완료 순서이고, 대기 개수는 pending+ready다. 개수의 running은 실제 active를 세며 paused를 포함하지 않는다. 계약 1에서는 lifecycle `status`와 `execution.active`를 구분하므로 active인 Goal 리뷰라도 행 status가 ready일 수 있다. 화면 상태는 execution.active면 running, 아니고 ready면 pending, 나머지는 원래 status다. 배지·점·그래프·상세·행 aria-label은 이 화면 상태의 이름과 색을 쓰며, 실행 동작과 힌트 판정은 원래 status를 쓴다. 실행 선택 자료가 없는 ready Task는 기다릴 이유가 없으면 힌트를 비우고, 선행·파일·Goal 종료·멈춤 사유와 실행 선택 자료의 힌트는 유지한다. 계약 0의 ready Task에 열린 goal_review run이 있으면 표시 행만 running·stage·round로 바꾸며 DB 상태는 바꾸지 않는다.
 
+그래프 카드와 상태별·Goal별 표의 Task 행은 `taskStatus`가 판정한 화면 상태를 `data-status`로 갖는다. 상태별 표는 같은 행 요소를 다시 쓸 때도 내용 변경 여부와 무관하게 이 속성을 갱신한다. running인 Task만 `--running-bg` 보조 배경을 쓰고, 그 면 위의 메타 글자(Task ID·프로젝트 이름·Goal 번호·진행 힌트·행 동작 사유와 오류)는 공용 대체 규칙으로 `--text-sub`를 쓴다. 그래프는 반투명 배경을 `--bg` 위에 겹쳐 Goal 띠의 `--bg-sub`가 비치지 않게 한다. hover·선택·검색 일치·범위 미리보기는 실행 중 배경보다 우선한다. 배경은 보조 표시이며 점·라벨·그룹 머리와 행 aria-label의 상태 표시는 유지한다. 일시정지·대기·막힘·완료·닫힘 Task의 배경과 Goal 묶음 띠는 바꾸지 않는다.
+
 #### 그래프
 
 그래프는 열린 Goal별로 Task와 필요한 완료·외부 Goal 선행 노드를 묶는다. 검색은 일치 Task가 있는 Goal과 연결에 필요한 노드를 남기고 일치 카드를 강조한다. 빈 데이터와 필터 결과 없음을 다르게 알린다. 보드의 빈 상태는 `프로젝트 보기`, 필터·검색 결과 없음은 `필터 지우기`로 연결한다. 열 계산의 입력은 `before`이며 순환 구성원의 depth는 0으로 두어 계산이 멈추지 않게 한다. 링크는 선행에서 후행 방향이며 `waits`는 막는 Task에서 기다리는 Task 방향의 파일 겹침 점선이다. waits에는 화살촉이 없다.
