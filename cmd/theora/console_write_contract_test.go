@@ -245,7 +245,7 @@ func cacheSaveKeepsKeys(t *testing.T, path, original string, wakes int) {
 	}
 }
 
-// Four ages make every accepted period sum differently: hour-old runs are in all of them, the 3-day run only from a week, the 24-day run only from 30 days.
+// The week includes the 3-day run but not the 24-day run; both still contribute to the collection start.
 func cacheSeedRecords(t *testing.T, s *store.Store) {
 	ctx := context.Background()
 	ref := seedTask(t, s)
@@ -277,7 +277,7 @@ func cacheReportPeriods(t *testing.T, h http.Handler) {
 		gap60   float64
 		target  float64
 	}{
-		{"", 4, 1, 1, 0}, {"?days=1", 3, 1, 0, 0}, {"?days=7", 4, 1, 1, 0}, {"?days=30", 5, 1, 1, 1},
+		{"", 4, 1, 1, 0},
 	} {
 		report := cacheReadReport(t, h, tc.days)
 		if report["since"] == nil {
@@ -320,12 +320,60 @@ func cacheReportEmptyPeriod(t *testing.T) {
 	if err := s.AppendEvent(context.Background(), run, "model_response", `{"Provider":"claude","Model":"m","Cache":{"Result":"gap_60","Add":{"input":10}}}`, at); err != nil {
 		t.Fatal(err)
 	}
-	report := cacheReadReport(t, h, "?days=30")
+	report := cacheReadReport(t, h, "")
 	if len(report["rows"].([]any)) != 0 {
-		t.Fatalf("a 40-day-old record entered the month %v", report)
+		t.Fatalf("a 40-day-old record entered the week %v", report)
 	}
 	if report["since"] == nil {
 		t.Fatalf("an empty period lost the collection start %v", report)
+	}
+}
+
+func caseCacheEffects(t *testing.T) {
+	for _, tc := range []struct {
+		name, provider, model string
+		reads, kept           int
+		input                 int
+		want                  any
+	}{
+		{"fable", "claude", "claude-fable-5-1", 1, 500, 1000, -64.0},
+		{"opus", "claude", "claude-opus-5-5", 1, 500, 1000, -61.0},
+		{"haiku", "claude", "claude-haiku-5-5", 1, 500, 1000, -55.1},
+		{"xai", "xai", "grok-4.7", 1, 500, 1000, -30.6},
+		{"hive flash", "hive", "deepseek-ai/deepseek-v4.1-flash-1017", 1, 500, 1000, -59.9},
+		{"hive glm", "hive", "zai-org/glm-5.3-flash", 1, 500, 1000, -36.8},
+		{"codex", "codex", "gpt-6.1-sol", 1, 500, 1000, -57.0},
+		{"extra spending", "xai", "grok-4.7", 1, 0, 1000, 34.4},
+		{"no keep alive", "xai", "grok-4.7", 0, 500, 1000, nil},
+		{"unknown price", "coral", "deepseek-v4.1-flash-fast", 1, 500, 1000, nil},
+		{"zero denominator", "xai", "grok-4.7", 1, 0, 0, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, s, _, h := cacheConsole(t)
+			ref := seedTask(t, s)
+			ctx, at := contractContext(t), time.Now().UTC().Truncate(time.Second)
+			id, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+			designOK(t, err)
+			counts := map[string]int{"input": tc.input, "cached": 800, "write": 100, "ka_reads": tc.reads, "ka_input": 400, "ka_cached": 350, "ka_write": 20, "ka_kept_tokens": tc.kept}
+			if tc.input == 0 {
+				counts["cached"], counts["write"] = 0, 0
+			}
+			payload, err := json.Marshal(map[string]any{"Provider": tc.provider, "Model": tc.model, "Cache": map[string]any{"Add": counts}})
+			designOK(t, err)
+			designOK(t, s.AppendEvent(ctx, id, "model_response", string(payload), at))
+			report := cacheReadReport(t, h, "")
+			rows := report["rows"].([]any)
+			if report["days"] != float64(7) || len(rows) != 1 {
+				t.Fatal("fixed-week model report", report)
+			}
+			row := rows[0].(map[string]any)
+			if row["effect"] != tc.want {
+				t.Fatalf("effect = %v, want %v; row %v", row["effect"], tc.want, row)
+			}
+			if _, exists := row["effect"]; !exists {
+				t.Fatal("undefined effect must be explicit null", row)
+			}
+		})
 	}
 }
 
@@ -342,7 +390,7 @@ func cacheReadReport(t *testing.T, h http.Handler, query string) consoleRow {
 }
 
 func cacheReportRejections(t *testing.T, h http.Handler) {
-	for _, bad := range []string{"?days=2", "?days=0", "?days=abc", "?days=", "?days=7&days=1", "?days=7&unknown=1", "?unknown=1", "?days=%ZZ", "?days=7;x=1"} {
+	for _, bad := range []string{"?days=1", "?days=7", "?days=30", "?days=2", "?days=0", "?days=abc", "?days=", "?days=7&days=1", "?days=7&unknown=1", "?unknown=1", "?days=%ZZ", "?days=7;x=1"} {
 		if out := consoleCacheGet(t, h, "/api/settings/cache"+bad); out.Code != 400 {
 			t.Fatal(bad, out.Code, out.Body)
 		}
