@@ -659,6 +659,8 @@ func TestGateCommand(t *testing.T) {
 }
 
 func TestGoalCommands(t *testing.T) {
+	t.Run("GoalShowPrintsCard", caseGoalShowPrintsCard)
+	t.Run("GoalShowReadOnly", caseGoalShowReadOnly)
 	t.Run("hosting", issueGitCases)
 	t.Run("GoalAddIsAllOrNothing", caseGoalAddIsAllOrNothing)
 	t.Run("GoalUpdateCommand", caseGoalUpdateCommand)
