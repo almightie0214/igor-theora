@@ -34,7 +34,7 @@ tr.group button{border:0;background:transparent;padding:0;justify-content:flex-s
 tr.group .status-group-head button{width:auto;flex:none}
 tr.group .status-group-head>[data-group]{margin-right:8px}
 tr.group .status-group-head .group-run{margin-left:auto;white-space:nowrap}
-tr.group .status-group-head .small-label[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-text)}
+tr.group .status-group-head .small-label[aria-pressed=true],#filters .status-group-head .small-label[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-text)}
 #board-result{margin:8px 0;font-size:13px;color:var(--text-sub)}
 .goal-priority{min-width:0;margin:0 0 16px;padding:0;border:0}
 .goal-priority legend{font-weight:600;padding:0}
