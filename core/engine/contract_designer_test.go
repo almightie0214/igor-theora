@@ -131,11 +131,20 @@ func draftGoal(id string, deps ...string) map[string]any {
 }
 
 func caseChatDraftCollision(t *testing.T) {
-	for _, other := range []bool{false, true} {
-		name := map[bool]string{false: "same-chat", true: "other-chat"}[other]
+	for _, name := range []string{"same-chat", "other-chat", "registered", "reserved"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newDesignFixture(t, nil)
+			other := name == "other-chat"
+			id := "sample"
+			if name == "reserved" {
+				id = "theora-compare-sample"
+			}
+			if name == "registered" || name == "reserved" {
+				goal, tasks, edges, err := graph.ParseGoalSpec([]byte(briefJSON(draftGoal(id))))
+				designOK(t, err)
+				designOK(t, f.db.AddGoal(f.ctx, goal, tasks, edges))
+			}
 			turn := queueDesign(t, f, 0, "save sample")
 			chat := turn.ChatID
 			if other {
@@ -143,11 +152,11 @@ func caseChatDraftCollision(t *testing.T) {
 				chat, err = f.db.AddDesignChat(f.ctx, "sandbox", nil, f.clock.Now())
 				designOK(t, err)
 			}
-			_, err := f.db.SaveDesignDraft(f.ctx, chat, []byte(briefJSON(draftGoal("sample"))), f.clock.Now())
+			_, err := f.db.SaveDesignDraft(f.ctx, chat, []byte(briefJSON(draftGoal(id))), f.clock.Now())
 			designOK(t, err)
 			f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 				if n == 0 {
-					return response(toolCall("save_draft", map[string]any{"design": "sample design", "goal": draftGoal("sample")})), nil
+					return response(toolCall("save_draft", map[string]any{"design": "sample design", "goal": draftGoal(id)})), nil
 				}
 				output := ""
 				for _, item := range req.Items {
@@ -157,6 +166,9 @@ func caseChatDraftCollision(t *testing.T) {
 				}
 				if !strings.Contains(output, "saved revision") || strings.Contains(output, "warning: draft sample exists in chat") != other {
 					t.Errorf("collision warning for %s: %s", name, output)
+				}
+				if strings.Contains(output, "registering this draft updates it") != (name == "registered") || strings.Contains(output, "cannot be updated by a draft") != (name == "reserved") {
+					t.Errorf("registration warning for %s: %s", name, output)
 				}
 				return response(toolCall("reply", map[string]any{"text": "saved"})), nil
 			})
