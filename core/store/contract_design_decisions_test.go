@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ func TestDesignDecisions(t *testing.T) {
 		{"DesignChoiceAnswerOnce", checkDesignChoiceAnswerOnce},
 		{"DesignChoiceInvalidAnswer", checkDesignChoiceInvalidAnswer},
 		{"DesignChoiceTextLimit", checkDesignChoiceTextLimit},
+		{"DesignChoiceNoteFiles", checkDesignChoiceNoteFiles},
 		{"DesignChoiceAtomic", checkDesignChoiceAtomic},
 	} {
 		t.Run(scenario.name, scenario.check)
@@ -111,7 +113,7 @@ func checkDesignChoiceInvalidAnswer(t *testing.T) {
 		{[]DesignAnswer{{OptionID: "a"}}, "answer", nil},
 		{[]DesignAnswer{{}, {Text: "free"}}, "answer", nil},
 		{[]DesignAnswer{{Text: " \n"}, {Text: "free"}}, "answer", nil},
-		{[]DesignAnswer{{OptionID: "a", Text: "also text"}, {Text: "free"}}, "answer", nil},
+		{[]DesignAnswer{{OptionID: "a", Text: " \n"}, {Text: "free"}}, "answer", nil},
 		{[]DesignAnswer{{OptionID: "missing"}, {Text: "free"}}, "answer", nil},
 		{[]DesignAnswer{{Text: strings.Repeat("x", 32769)}, {Text: "free"}}, "answer", nil},
 		{answers, "", nil},
@@ -169,21 +171,105 @@ func checkDesignChoiceAtomic(t *testing.T) {
 	publishChoice(t, s, d, run)
 	_, err = s.db.Exec(`CREATE TRIGGER reject_answer BEFORE UPDATE OF updated_at ON design_chats BEGIN SELECT RAISE(ABORT,'answer failed'); END`)
 	designError(t, err, nil)
-	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "a"}, {OptionID: "b"}}, DesignTurnInput{RequestID: "atomic"}, at)
+	beforeFiles, err := s.DesignAttachments(ctx, d.ChatID)
+	designError(t, err, nil)
+	input := DesignTurnInput{RequestID: "atomic", Attachments: []DesignAttachment{{Name: "shot.png", Mime: "image/png", Data: designPNG(t, 1, 1)}}}
+	answers := []DesignAnswer{{OptionID: "a", Files: 1}, {OptionID: "b"}}
+	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, input, at)
 	if err == nil {
 		t.Fatal("expected answer failure")
 	}
 	c, turns := readDesignChat(t, s, d.ChatID)
-	if c.PendingChoiceID != d.ID || len(turns) != 2 {
-		t.Fatal(c, turns)
+	files, fileErr := s.DesignAttachments(ctx, d.ChatID)
+	designError(t, fileErr, nil)
+	if c.PendingChoiceID != d.ID || len(turns) != 2 || !reflect.DeepEqual(files, beforeFiles) {
+		t.Fatal(c, turns, files)
 	}
 	_, err = s.db.Exec(`DROP TRIGGER reject_answer`)
 	designError(t, err, nil)
-	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "a"}, {OptionID: "b"}}, DesignTurnInput{RequestID: "atomic"}, at)
+	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, input, at)
 	designError(t, err, nil)
 	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "b"}, {OptionID: "a"}}, DesignTurnInput{RequestID: "duplicate"}, at)
 	if !errors.Is(err, ErrDesignChoiceStale) {
 		t.Fatal(err)
+	}
+}
+
+func checkDesignChoiceNoteFiles(t *testing.T) {
+	t.Run("note and file", func(t *testing.T) {
+		s := newStore(t)
+		ctx, at := context.Background(), designAt()
+		d, _, run := choiceSource(t, s)
+		publishChoice(t, s, d, run)
+		png := designPNG(t, 1, 1)
+		answers := []DesignAnswer{{OptionID: "a", Text: "이 부분 수정"}, {Text: "화면 참고", Files: 1}}
+		input := DesignTurnInput{RequestID: "files", Attachments: []DesignAttachment{{Name: "shot.png", Mime: "image/png", Data: png}}}
+		answer, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, input, at)
+		designError(t, err, nil)
+		if answer.Text != "방식 선택: 첫째 — 이 부분 수정\n다음 방식: 화면 참고 (첨부: shot.png)" {
+			t.Fatal(answer)
+		}
+		again, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, input, at)
+		designError(t, err, nil)
+		if again.ID != answer.ID {
+			t.Fatal(again, answer)
+		}
+		input.Attachments[0].Data = designPNG(t, 2, 1)
+		_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, input, at)
+		designError(t, err, ErrDesignRequestChanged)
+		files, err := s.DesignAttachments(ctx, d.ChatID)
+		designError(t, err, nil)
+		if len(files) != 2 || files[1].TurnID != answer.ID || files[1].Name != "shot.png" || files[1].Mime != "image/png" || !bytes.Equal(files[1].Data, png) {
+			t.Fatal(files)
+		}
+	})
+	t.Run("file only", func(t *testing.T) {
+		s := newStore(t)
+		ctx, at := context.Background(), designAt()
+		d, _, run := choiceSource(t, s)
+		publishChoice(t, s, d, run)
+		answer, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "a"}, {Files: 1}}, DesignTurnInput{RequestID: "file only", Attachments: []DesignAttachment{{Name: "shot.png", Mime: "image/png", Data: designPNG(t, 1, 1)}}}, at)
+		designError(t, err, nil)
+		if answer.Text != "방식 선택: 첫째\n다음 방식: (첨부: shot.png)" {
+			t.Fatal(answer)
+		}
+	})
+	t.Run("invalid", checkDesignChoiceInvalidFiles)
+}
+
+func checkDesignChoiceInvalidFiles(t *testing.T) {
+	png := DesignAttachment{Name: "shot.png", Mime: "image/png", Data: designPNG(t, 1, 1)}
+	for _, row := range []struct {
+		name   string
+		answer DesignAnswer
+		files  []DesignAttachment
+	}{
+		{"missing count", DesignAnswer{Text: "screen"}, []DesignAttachment{png}},
+		{"excess count", DesignAnswer{Files: 2}, []DesignAttachment{png}},
+		{"negative count", DesignAnswer{Text: "screen", Files: -1}, nil},
+		{"blank text", DesignAnswer{Text: " \n", Files: 1}, []DesignAttachment{png}},
+		{"absent answer", DesignAnswer{}, nil},
+		{"six files", DesignAnswer{Files: 6}, []DesignAttachment{png, png, png, png, png, png}},
+		{"wrong MIME", DesignAnswer{Files: 1}, []DesignAttachment{{Name: "shot.png", Mime: "image/png", Data: []byte("not a PNG")}}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			s := newStore(t)
+			ctx, at := context.Background(), designAt()
+			d, _, run := choiceSource(t, s)
+			publishChoice(t, s, d, run)
+			beforeFiles, err := s.DesignAttachments(ctx, d.ChatID)
+			designError(t, err, nil)
+			_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "a"}, row.answer}, DesignTurnInput{RequestID: "invalid files", Attachments: row.files}, at)
+			if err == nil {
+				t.Fatal("accepted invalid answer", row)
+			}
+			c, turns := readDesignChat(t, s, d.ChatID)
+			files, err := s.DesignAttachments(ctx, d.ChatID)
+			designError(t, err, nil)
+			if c.PendingChoiceID != d.ID || len(turns) != 2 || !reflect.DeepEqual(files, beforeFiles) {
+				t.Fatal(c, turns, files)
+			}
+		})
 	}
 }
 
