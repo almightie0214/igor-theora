@@ -92,7 +92,7 @@ const choiceAnswerLines=(text,titles)=>{
  parts.push(current.join('\n'));
  return parts;
 };
-const choiceRadios=(source,question,i)=>[...question.options.filter(o=>o.id===question.recommended),...question.options.filter(o=>o.id!==question.recommended)].map(o=>`<label><input type="radio" name="choice-${source}-${i}" data-choice-option="${V.esc(o.id)}"><strong>${V.esc(o.label)}</strong>${o.id===question.recommended?'<small class="design-recommended">추천</small>':''}<span>${V.esc(o.description||'')}</span></label>`).join('')+`<label><input type="radio" name="choice-${source}-${i}" data-choice-option="">직접 입력</label>`;
+const choiceRadios=(source,question,i)=>[...question.options.filter(o=>o.id===question.recommended),...question.options.filter(o=>o.id!==question.recommended)].map(o=>`<div class="design-choice-option" data-choice-item><label><input type="radio" name="choice-${source}-${i}" data-choice-option="${V.esc(o.id)}"><strong>${V.esc(o.label)}</strong>${o.id===question.recommended?'<small class="design-recommended">추천</small>':''}<span>${V.esc(o.description||'')}</span></label></div>`).join('')+`<div class="design-choice-option" data-choice-item><label><input type="radio" name="choice-${source}-${i}" data-choice-option="">직접 입력</label></div>`;
 function choiceQuestion(question,i) {
  return `<section class="design-choice-question" data-choice-question="${i}"><h3><button class="design-choice-head" data-choice-head aria-expanded="false">${V.esc(question.title)}</button></h3><fieldset data-choice-fieldset hidden></fieldset></section>`;
 }

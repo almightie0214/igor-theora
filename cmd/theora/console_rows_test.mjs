@@ -412,7 +412,30 @@ radios(0)[0].onchange();await flush();
 assert.equal(field(0).hidden,false,'choosing an option must keep its question open');
 assert.equal(questionCard(0).querySelector('[data-choice-entry]').hidden,false);
 assert.equal(note(0).getAttribute('aria-label'),'덧붙이기 (선택)');
-note(0).value='  이 부분 수정  ';note(0).oninput();
+assert.equal(note(0).getAttribute('placeholder'),'덧붙이기 (선택)');
+const nextButton=advance(0),firstNote=note(0);
+const nextText=value=>{
+ assert.equal(advance(0),nextButton,'changing presentation replaced Next');
+ assert.equal(nextButton.textContent,value);
+ assert.equal(nextButton.getAttribute('aria-label'),'다음 질문 (Ctrl+Enter)');
+ assert.equal(nextButton.disabled,false);assert.equal(nextButton.checkVisibility(),true);
+};
+nextText('다음 질문');
+firstNote.value='  \n ';firstNote.dispatchEvent({type:'input'});nextText('다음 질문');
+firstNote.focus();firstNote.value='  이 부분 수정  ';firstNote.selectionStart=2;firstNote.selectionEnd=6;firstNote.selectionDirection='backward';
+firstNote.dispatchEvent({type:'input'});nextText('');
+assert.equal(note(0),firstNote);assert.equal(firstNote.value,'  이 부분 수정  ');
+assert.equal(globalThis.document.activeElement,firstNote);assert.equal(firstNote.selectionStart,2);assert.equal(firstNote.selectionEnd,6);assert.equal(firstNote.selectionDirection,'backward');
+radios(0).at(-1).onchange();
+assert.equal(note(0),firstNote);assert.equal(firstNote.value,'  이 부분 수정  ');
+assert.equal(firstNote.getAttribute('placeholder'),'직접 입력');assert.equal(firstNote.getAttribute('aria-label'),'직접 입력');
+radios(0)[0].onchange();
+firstNote.value='';firstNote.dispatchEvent({type:'input'});nextText('다음 질문');
+nextButton.focus();firstNote.value='글';firstNote.dispatchEvent({type:'input'});nextText('');
+assert.equal(globalThis.document.activeElement,nextButton,'moving the focused advance button lost focus');
+firstNote.value='';firstNote.dispatchEvent({type:'input'});nextText('다음 질문');
+assert.equal(globalThis.document.activeElement,nextButton,'moving the focused button back lost focus');
+firstNote.value='  이 부분 수정  ';firstNote.dispatchEvent({type:'input'});
 head(0).click();head(0).click();
 assert.equal(radios(0)[0].checked,true);assert.equal(note(0).value,'  이 부분 수정  ','toggle lost the note');
 note(0).oncompositionstart();choiceKey(note(0));note(0).oncompositionend();
@@ -420,6 +443,7 @@ choiceKey(radios(0)[0],{isComposing:true});
 assert.equal(head(0).getAttribute('aria-expanded'),'true');assert.equal(head(1).getAttribute('aria-expanded'),'false');
 assert.equal(choicePosts.length,0,'IME must neither advance nor send');
 for(const trigger of [()=>advance(0).click(),()=>choiceKey(radios(0)[0])]) {
+ assert.equal(advance(0).textContent,'');
  trigger();
  assert.equal(head(0).textContent,'✓ 어떻게 진행할까요?: 첫째 — 이 부분 수정');
  assert.equal(head(1).getAttribute('aria-expanded'),'true');
@@ -428,6 +452,14 @@ for(const trigger of [()=>advance(0).click(),()=>choiceKey(radios(0)[0])]) {
  assert.equal(choicePosts.length,0,'advancing an incomplete card must not POST');
  head(0).click();
 }
+firstNote.value='';firstNote.dispatchEvent({type:'input'});
+for(const trigger of [()=>nextButton.click(),()=>choiceKey(firstNote)]) {
+ nextText('다음 질문');trigger();
+ assert.equal(head(0).textContent,'✓ 어떻게 진행할까요?: 첫째');
+ assert.equal(head(1).getAttribute('aria-expanded'),'true');assert.equal(globalThis.document.activeElement,head(1));
+ assert.equal(choicePosts.length,0,'text Next must only open the next question');head(0).click();
+}
+firstNote.value='  이 부분 수정  ';firstNote.dispatchEvent({type:'input'});
 head(1).click();
 const text=control('design-text'),sendButton=control('design-send');
 assert.deepEqual(composeRecords.get(7),{text:'카드 전 작성값',files:[]},'the pre-card draft was not saved');
@@ -448,6 +480,8 @@ assert.equal(chips().querySelectorAll('.design-file').length,1);
 assert.equal(chips().querySelector('canvas').getAttribute('aria-label'),'shot.png','image must have a preview');
 assert.equal(advance(1).disabled,false);
 assert.equal(advance(1).getAttribute('aria-label'),'선택 보내기 (Ctrl+Enter)','attachment-only direct input must count as an answer');
+assert.equal(advance(1).textContent,'','attachment-only input must use the icon');
+const sendAdvance=advance(1);
 const focusedRemove=chips().querySelector('[data-choice-remove]');focusedRemove.focus();
 detail.turns[0].answer+=' 첨부 갱신';await drawChoices();
 assert.ok(chips().querySelector('[data-choice-remove]')===focusedRemove,'unchanged attachment controls must stay connected through a transcript refresh');
@@ -491,6 +525,7 @@ const lastRemove=chips().querySelector('[data-choice-remove]');lastRemove.focus(
 assert.ok(globalThis.document.activeElement===questionCard(1).querySelector('[data-choice-attach]'),'removing the last chip must return focus to Attach');
 questionCard(1).querySelector('[data-choice-file-input]').onchange({target:{files:[shot],value:''}});await flush();
 assert.equal(chips().querySelectorAll('.design-file').length,1);
+assert.equal(advance(1),sendAdvance,'attachment edits replaced Send');
 assert.equal(composeWrites.length,cardWrites,'card input must not overwrite the stored draft');
 assert.deepEqual(composeRecords.get(7),{text:'카드 전 작성값',files:[]});
 assert.equal(text.value,'카드 전 작성값');assert.equal(text.disabled,true);
@@ -532,6 +567,8 @@ assert.equal(radioQuestion(1).querySelector('[data-choice-fieldset]').hidden,fal
 const radioHead=i=>radioQuestion(i).querySelector('[data-choice-head]');
 const radioAdvance=i=>radioQuestion(i).querySelector('[data-choice-advance]');
 assert.equal(radioAdvance(1).disabled,false,'option-only answers must enable card Send');
+assert.equal(radioAdvance(1).checkVisibility(),true);assert.equal(radioAdvance(1).textContent,'선택 보내기');
+assert.equal(radioAdvance(1).getAttribute('aria-label'),'선택 보내기 (Ctrl+Enter)');
 assert.equal(control('design-send').hidden,true);
 radioHead(1).click();
 assert.equal(radioHead(0).getAttribute('aria-expanded'),'false');assert.equal(radioHead(1).getAttribute('aria-expanded'),'false');
@@ -546,6 +583,25 @@ radioHead(0).click();radioHead(1).click();
 assert.equal(radioHead(0).getAttribute('aria-expanded'),'true');assert.equal(radioHead(1).getAttribute('aria-expanded'),'false');
 choiceReply={status:200};radioAdvance(0).click();await flush();
 assert.equal(choicePosts.length,radioPosts+2);assert.deepEqual(choicePosts.at(-1),foldedPost,'folded card retry changed its request');
+for(const [index,value] of ['', '덧붙인 답'].entries()) {
+ const source=90+index;detail.turns.push({id:source,text:'클릭 질문',answer:'선택하세요',delivery:'done',decision:cardData});
+ detail.chat.pending_choice=source;await drawChoices();
+ const card=designRoot.querySelector(`[data-choice="${source}"]`),questions=card.querySelectorAll('[data-choice-question]');
+ questions[0].querySelector('[data-choice-option]').onchange();questions[0].querySelector('[data-choice-advance]').click();
+ questions[1].querySelector('[data-choice-option]').onchange();
+ const button=questions[1].querySelector('[data-choice-advance]'),input=questions[1].querySelector('[data-choice-note]');
+ assert.equal(button.textContent,'선택 보내기');
+ input.value=value;input.dispatchEvent({type:'input'});
+ assert.equal(questions[1].querySelector('[data-choice-advance]'),button);
+ assert.equal(button.textContent,value?'':'선택 보내기');assert.equal(button.checkVisibility(),true);assert.equal(button.disabled,false);
+ assert.equal(button.getAttribute('aria-label'),'선택 보내기 (Ctrl+Enter)');
+ const countBefore=choicePosts.length;let finishClick;choiceReply=new Promise(resolve=>finishClick=resolve);
+ button.click();button.click();await flush();
+ assert.equal(choicePosts.length,countBefore+1,'each Send presentation must post exactly once while busy');
+ assert.deepEqual(choicePosts.at(-1).answers,[{option_id:'a'},{option_id:'b',...(value?{text:value}:{})}]);
+ finishClick({status:200});await flush();
+}
+console.log('PASS choice entry: hint follows the same textarea; whitespace/text/clear/file button forms retain node, focus and selection; text/icon clicks and Ctrl+Enter advance or send once');
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
 console.log('PASS design choices: one card, head toggles, option notes and Next, card direct input/files/paste/preview and shared five-file limit, unchanged composer draft, attachment-only validity, Ctrl+Enter/IME, frozen same-request retry and 409 convergence');
 
