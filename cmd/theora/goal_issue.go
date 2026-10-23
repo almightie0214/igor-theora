@@ -185,7 +185,7 @@ func issueOpenTasks(ctx context.Context, s *store.Store, id string) ([]graph.Tas
 }
 
 func goalIssueCommand(ctx context.Context, s *store.Store, a arguments, project string, out, stderr io.Writer) (int, error) {
-	id, err := resolveGoalArg(ctx, s, a.values[0])
+	id, err := resolveGoalArg(ctx, s, goalNumbers(project), a.values[0])
 	if err != nil {
 		return commandCode(err), err
 	}

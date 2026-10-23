@@ -266,6 +266,6 @@ func addComparePlan(ctx context.Context, s *store.Store, plan comparePlan, data 
 	if err != nil {
 		return 1, err
 	}
-	_, err = fmt.Fprintf(out, "G-%d %s: %d쌍 %dTask 등록\n", goal.Seq, goal.ID, len(originals), len(tasks))
+	_, err = fmt.Fprintf(out, "%s %s: %d쌍 %dTask 등록\n", goalNumbers(cfg.Project.Path).Label(goal.Seq), goal.ID, len(originals), len(tasks))
 	return resultCode(err), err
 }

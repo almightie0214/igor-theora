@@ -38,6 +38,7 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 	for _, n := range notices {
 		maestro[n.Task.GoalID+"/"+n.Task.ID] = n
 	}
+	numbers := goalNumbers(project)
 	result := []telegramNotice{}
 	tasksByRef := map[string]graph.Task{}
 	closed := map[string]bool{}
@@ -48,11 +49,11 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 		}
 		closed[g.ID] = graph.GoalStatus(tasks) == "closed"
 		if graph.GoalStatus(tasks) == "done" {
-			result = append(result, telegramNotice{key: "goal:" + g.ID, text: fmt.Sprintf("✅ G-%d | %s 완료 (%d Tasks)", g.Seq, g.Title, len(tasks))})
+			result = append(result, telegramNotice{key: "goal:" + g.ID, text: fmt.Sprintf("✅ %s | %s 완료 (%d Tasks)", numbers.Label(g.Seq), g.Title, len(tasks))})
 		}
 		for _, t := range tasks {
 			tasksByRef[g.ID+"/"+t.ID] = t
-			taskNotices, err := telegramTaskCandidates(ctx, s, t, closed[g.ID], maestro[g.ID+"/"+t.ID])
+			taskNotices, err := telegramTaskCandidates(ctx, s, numbers, t, closed[g.ID], maestro[g.ID+"/"+t.ID])
 			if err != nil {
 				return nil, err
 			}
@@ -73,12 +74,12 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 	return append(result, system...), err
 }
 
-func telegramTaskCandidates(ctx context.Context, s *store.Store, task graph.Task, closed bool, maestro store.MaestroNotice) ([]telegramNotice, error) {
+func telegramTaskCandidates(ctx context.Context, s *store.Store, numbers goalNumberSet, task graph.Task, closed bool, maestro store.MaestroNotice) ([]telegramNotice, error) {
 	runs, err := s.Runs(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, nil)
 	if err != nil {
 		return nil, err
 	}
-	issues, err := issueCloseNotices(ctx, s, task, runs)
+	issues, err := issueCloseNotices(ctx, s, numbers, task, runs)
 	if err != nil {
 		return nil, err
 	}

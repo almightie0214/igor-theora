@@ -83,7 +83,7 @@ Telegram은 콘솔의 로컬 설정 경로에서 봇 토큰을 등록하고, 봇
 | ✅ Goal 완료 | `goal:<goal id>`. Goal 라벨과 완료 Task 수. |
 | 🛑 엔진 정지 | `engine-stopped:<stopped_at>`. 아래 정지 카드와 같은 원인·시각. |
 
-Task 라벨은 `T-<n> | <제목>`, Goal 완료는 `✅ G-<n> | <제목> 완료 (<수> Tasks)` 형식이다. 일반 알림은 4,000 rune 안으로 자르고 말줄임표를 붙인다. 명령 요청은 argv 일부가 승인 대상으로 오인되지 않도록 자르지 않고 위 대체 안내를 쓴다.
+Task 라벨은 `T-<n> | <제목>`, Goal 완료는 `✅ <접두>-<n> | <제목> 완료 (<수> Tasks)` 형식이다. Goal 접두는 알림을 만들 때마다 연결 프로젝트 경로로 등록 목록을 읽어 정한다(§10.1). 목록 파일이 없거나 미등록 프로젝트이면 `G`, 목록 읽기 실패에도 표시만 `G`로 하고 알림은 계속한다. 이미 보낸 문구는 바꾸지 않는다. 일반 알림은 4,000 rune 안으로 자르고 말줄임표를 붙인다. 명령 요청은 argv 일부가 승인 대상으로 오인되지 않도록 자르지 않고 위 대체 안내를 쓴다.
 
 ### 19.5 Telegram 입력·상태·브리핑
 
@@ -118,7 +118,7 @@ CLI `goal add`와 콘솔의 직접 Goal 등록은 `registerGoalCard`를 공유�
 
 Task done 전이가 영속화된 직후 엔진은 Goal별 mutex 안에서 카드를 다시 읽고 issue 본문을 편집한다. 이어 `## Task merged: <goal>/<task>` 코멘트에 병합 commit과 이번 attempt의 리뷰 round별 판정·findings를 남긴다. 마지막 Task까지 끝났으면 완료 코멘트와 함께 issue를 닫는다. 동시 병합도 잠금 뒤 재조회하므로 오래된 체크리스트가 최신 상태를 덮지 않는다. 전체 리뷰 Task의 병합도 같은 경로다.
 
-닫기 전에는 `issue_close_attempted` note를 기록하고 merge·goal_review run 기록을 확인하여 자동으로 다시 닫지 않는다. 실패는 WARN과 `issue_close_failed` note로 남긴다. note 저장에는 취소와 독립된 30초 context를 사용한다. 실패 알림은 사람이 issue를 직접 닫도록 안내한다. 외부 명령 stderr 원문을 경고에 흘리지 않는다. 등록 생성 외의 이 Goal issue 경로에는 자동 재시도를 두지 않는다.
+닫기 전에는 `issue_close_attempted` note를 기록하고 merge·goal_review run 기록을 확인하여 자동으로 다시 닫지 않는다. 실패는 WARN과 `issue_close_failed` note로 남긴다. note 저장에는 취소와 독립된 30초 context를 사용한다. 실패 알림은 `⚠️ <접두>-<n> | <goal slug>: main 병합됨, issue #<번호>을 닫지 못함 — 직접 닫아 주세요`로 사람이 issue를 직접 닫도록 안내한다. 접두는 §19.4와 같은 프로젝트 목록 조회·표시 규칙을 쓴다. 외부 명령 stderr 원문을 경고에 흘리지 않는다. 등록 생성 외의 이 Goal issue 경로에는 자동 재시도를 두지 않는다.
 
 ### 19.8 자가개선 카드 issue 동기화
 

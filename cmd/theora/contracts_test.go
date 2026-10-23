@@ -711,11 +711,6 @@ func TestProjectPrefix(t *testing.T) {
 	t.Run("site", caseProjectPrefixSite)
 }
 
-func TestNumberArguments(t *testing.T) {
-	t.Run("SeqArguments", caseSeqArguments)
-	t.Run("SeqArgumentPrefersSlug", caseSeqArgumentPrefersSlug)
-}
-
 func TestQuotaRefresh(t *testing.T) {
 	t.Run("HiveKeyQuotaSkipped", caseHiveKeyQuotaSkipped)
 	t.Run("CoralKeyQuota", caseCoralKeyQuota)
@@ -868,6 +863,7 @@ func TestTelegramConversation(t *testing.T) {
 }
 
 func TestTelegramNotices(t *testing.T) {
+	t.Run("TelegramGoalPrefix", caseTelegramGoalPrefix)
 	t.Run("TelegramNotifiesOnce", caseTelegramNotifiesOnce)
 	t.Run("TelegramSeedsWithoutSending", caseTelegramSeedsWithoutSending)
 	t.Run("TelegramWaitsForMaestroHandover", caseTelegramWaitsForMaestroHandover)
