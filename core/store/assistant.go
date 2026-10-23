@@ -60,13 +60,19 @@ func telegramChat(ctx context.Context, tx *sql.Tx, mode string, folders []string
 }
 
 // A retried message does not unpause the queue or change chat state.
-func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64, text, model, mode string, folders []string, at time.Time) (turnID int64, err error) {
+func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64, text, model, mode string, folders []string, at time.Time, target ...int64) (turnID int64, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer rollback(tx, &err)
-	id, err := telegramChat(ctx, tx, mode, folders, at)
+	var id int64
+	if len(target) > 0 {
+		id = target[0]
+		_, err = designChatForWrite(ctx, tx, id)
+	} else {
+		id, err = telegramChat(ctx, tx, mode, folders, at)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -163,8 +169,19 @@ func handoverChatCurrent(ctx context.Context, tx *sql.Tx, task graph.TaskRef, ru
 	return maestroHandover(tx.QueryRowContext(ctx, maestroHandoverSQL, task.GoalID, task.ID, blocking))
 }
 
+func (s *Store) HandoverTurn(ctx context.Context, key string) (DesignTurn, error) {
+	turns, err := designTurns(ctx, s.db, `t.request_id=?`, key)
+	if err != nil {
+		return DesignTurn{}, err
+	}
+	if len(turns) == 0 {
+		return DesignTurn{}, sql.ErrNoRows
+	}
+	return turns[0], nil
+}
+
 func (s *Store) AssistantTelegramTurns(ctx context.Context, chat int64) ([]DesignTurn, error) {
-	return designTurns(ctx, s.db, `t.chat_id IN (SELECT id FROM design_chats WHERE kind='telegram') AND (t.answer IS NOT NULL OR t.error<>'') AND EXISTS(SELECT 1 FROM telegram_messages m WHERE m.key='assistant-in:'||t.id AND m.chat_id=?) ORDER BY t.id`, chat)
+	return designTurns(ctx, s.db, `(t.answer IS NOT NULL OR t.error<>'') AND EXISTS(SELECT 1 FROM telegram_messages m WHERE m.key='assistant-in:'||t.id AND m.chat_id=?) ORDER BY t.id`, chat)
 }
 
 func (s *Store) AssistantBlockedEvents(ctx context.Context) ([]Event, error) {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,11 +10,91 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 const telegramAssistantInstructions = "이 메시지에 '승인', '항상' 또는 '거부'로 답장하세요"
 const telegramAssistantConsole = "🔐 비서 승인 요청이 길어 콘솔에서 결정하세요"
+
+func telegramAssistantText(t store.DesignTurn, limit int) string {
+	text := t.DisplayAnswer()
+	if text == "" {
+		text = t.Error
+	}
+	if len([]rune(text)) > limit {
+		const tail = "… 전체는 콘솔 대화 화면"
+		text = string([]rune(text)[:limit-len([]rune(tail))]) + tail
+	}
+	return text
+}
+
+func telegramHandoverNotice(ctx context.Context, s *store.Store, task graph.Task, closed bool) ([]telegramNotice, error) {
+	if closed {
+		return nil, nil
+	}
+	run, err := engine.TaskHandover(ctx, s, task)
+	if err != nil || run == 0 {
+		return nil, err
+	}
+	key := fmt.Sprintf("handover:%s/%s:%d", task.GoalID, task.ID, run)
+	turn, err := s.HandoverTurn(ctx, key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil || !turn.Complete() {
+		return nil, err
+	}
+	header := fmt.Sprintf("🧭 T-%d | %s 비서 분석\n", task.Seq, task.Title)
+	const footer = "\n이 메시지에 답장하면 이 대화로 이어집니다"
+	text := header + telegramAssistantText(turn, 4000-len([]rune(header+footer))) + footer
+	return []telegramNotice{{key: "handover-sent:" + strings.TrimPrefix(key, "handover:"), text: text, task: graph.TaskRef{GoalID: task.GoalID, ID: task.ID}}}, nil
+}
+
+func telegramHandoverCurrent(ctx context.Context, s *store.Store, n telegramNotice) (bool, error) {
+	task, err := s.Task(ctx, n.task)
+	if err != nil {
+		return false, err
+	}
+	notices, err := telegramHandoverNotice(ctx, s, task, false)
+	return len(notices) == 1 && notices[0].key == n.key, err
+}
+
+func (b *telegramBot) assistantChatReply(ctx context.Context, s *store.Store, m *telegramMessage, at time.Time) (string, bool) {
+	if m.Reply == nil {
+		return "", false
+	}
+	b.chatMu.Lock()
+	defer b.chatMu.Unlock()
+	id, found, err := s.TelegramAssistantChat(ctx, m.Chat.ID, m.Reply.ID)
+	if err != nil {
+		return "대화 조회 실패", true
+	}
+	if !found {
+		return "", false
+	}
+	if id == 0 {
+		return "이 대화는 삭제되었습니다", true
+	}
+	model, _, err := (&consoleControl{home: b.project}).designInputModel(ctx, nil, s, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "이 대화는 삭제되었습니다", true
+	}
+	if err != nil {
+		return "비서 모델을 확인하지 못했습니다", true
+	}
+	_, err = s.AcceptAssistantTelegram(ctx, m.Chat.ID, m.ID, b.clean(m.Text), model, "", nil, at, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "이 대화는 삭제되었습니다", true
+	}
+	if err != nil {
+		return "비서에게 전달하지 못했습니다", true
+	}
+	connectProjectWake(b.project, b.wake)
+	b.signals.publish(1)
+	return "", true
+}
 
 func (b *telegramBot) assistantRequest(ctx context.Context, s *store.Store, m *telegramMessage, at time.Time) (string, bool) {
 	if m.Reply != nil || (strings.HasPrefix(m.Text, "/") && m.Text != "/compact") {
@@ -151,14 +232,7 @@ func telegramAssistantNotices(ctx context.Context, s *store.Store, chat int64, n
 	}
 	var notices []telegramNotice
 	for _, t := range turns {
-		text := t.DisplayAnswer()
-		if text == "" {
-			text = t.Error
-		}
-		if len([]rune(text)) > 4000 {
-			const tail = "… 전체는 콘솔 대화 화면"
-			text = string([]rune(text)[:4000-len([]rune(tail))]) + tail
-		}
+		text := telegramAssistantText(t, 4000)
 		notices = append(notices, telegramNotice{key: fmt.Sprintf("assistant-out:%d", t.ID), text: text})
 	}
 	asks, err := s.PendingAssistantAsks(ctx, now)

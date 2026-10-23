@@ -130,6 +130,9 @@ func (b *telegramBot) accept(ctx context.Context, s *store.Store, session contex
 
 func (b *telegramBot) messageText(ctx context.Context, s *store.Store, m *telegramMessage) string {
 	text, handled := b.runReply(ctx, s, m)
+	if !handled {
+		text, handled = b.assistantChatReply(ctx, s, m, time.Now())
+	}
 	switch {
 	case handled:
 		// A command reply is not also a briefing, question answer, or control command.
@@ -226,7 +229,7 @@ func telegramControlHelp(ctx context.Context, s *store.Store) string {
 	if control.Contract == 1 {
 		commands = "/run: 연결 프로젝트의 현재 Task 전체 시작\n/stop: 연결 프로젝트 Task 즉시 종료 요청\n/halt: 제거됨 — /stop 사용"
 	}
-	return "/status: 엔진·Task·한도 상태 조회\n" + commands + "\n/compact: Telegram 대화 압축\n/reset: Telegram 대화 문맥 초기화\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다\n일반 글은 Telegram 대화로, 그 밖의 답장·명령은 담당자 브리핑으로 보냅니다"
+	return "/status: 엔진·Task·한도 상태 조회\n" + commands + "\n/compact: Telegram 대화 압축\n/reset: Telegram 대화 문맥 초기화\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다\n비서 분석·비서 출력 메시지에 답장하면 해당 대화로 이어집니다\n일반 글은 Telegram 대화로, 그 밖의 답장·명령은 담당자 브리핑으로 보냅니다"
 }
 
 func (b *telegramBot) answer(ctx context.Context, s *store.Store, m *telegramMessage) string {

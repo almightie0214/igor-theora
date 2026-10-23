@@ -100,6 +100,15 @@ async function checkTaskInboxNavigation() {
 }
 await checkTaskInboxNavigation();
 
+snapshot.inbox=[{kind:'handover',key:'handover:g/t:42',chat:1,goal:'g',task:'t',title:'T-1 | Alpha Task',text:'원인 분석\n지시 답안'}];
+await move('/tasks');await push();$('bell').click();
+assert.match($('inbox').textContent,/비서 분석/);assert.match($('inbox').textContent,/T-1 \| Alpha Task/);
+document.querySelector('#inbox [data-action="design-open"][data-source="A"]').click();await flush();
+assert.equal(location.pathname,'/design/1');assert.equal(location.searchParams.get('source'),'A');
+assert.equal(body.dataset.screen,'design');assert.equal($('inbox').hidden,true);
+snapshot.inbox=[];await push();
+console.log('PASS handover inbox navigation: assistant analysis opens its chat with matching source and closes inbox');
+
 async function checkProjectInbox() {
  const task={kind:'blocked',key:'same-task',goal:'g',task:'t',text:'needs attention'};
  const retro={kind:'retro',key:'same-retro',id:'same-card',title:'retro'};

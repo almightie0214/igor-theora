@@ -40,6 +40,7 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 	}
 	numbers := goalNumbers(project)
 	result := []telegramNotice{}
+	var analyses []telegramNotice
 	tasksByRef := map[string]graph.Task{}
 	closed := map[string]bool{}
 	for _, g := range goals {
@@ -58,6 +59,11 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 				return nil, err
 			}
 			result = append(result, taskNotices...)
+			analysis, err := telegramHandoverNotice(ctx, s, t, closed[g.ID])
+			if err != nil {
+				return nil, err
+			}
+			analyses = append(analyses, analysis...)
 		}
 	}
 	for _, n := range notices {
@@ -70,6 +76,7 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 		}
 		result = append(result, ns...)
 	}
+	result = append(result, analyses...)
 	system, err := telegramSystemNotices(ctx, s, project)
 	return append(result, system...), err
 }
@@ -272,26 +279,34 @@ func (b *telegramBot) notify(ctx context.Context, s *store.Store) error {
 		return err
 	}
 	for _, n := range append(notices, assistant...) {
-		exists, err := s.HasTelegramMessage(ctx, n.key)
-		if err != nil {
-			return err
-		}
-		if exists {
-			continue
-		}
-		text := n.text
-		request := strings.HasPrefix(n.key, "request:") || strings.HasPrefix(n.key, "assistant-ask:")
-		if !request {
-			text = telegramClip(text, 4000)
-		}
-		more, err := b.sendOrdered(ctx, session, cfg, telegramSend{text: text, force: strings.HasPrefix(n.key, "input:") || request, record: func(ctx context.Context, id int64) error {
-			return s.SaveTelegramMessage(ctx, store.TelegramMessage{Key: n.key, ChatID: cfg.ChatID, MessageID: id, Task: n.task, SentAt: time.Now()})
-		}})
+		more, err := b.sendNotice(ctx, s, n, cfg, session)
 		if err != nil || !more {
 			return err
 		}
 	}
 	return nil
+}
+
+func (b *telegramBot) sendNotice(ctx context.Context, s *store.Store, n telegramNotice, cfg telegramConfig, session context.Context) (bool, error) {
+	exists, err := s.HasTelegramMessage(ctx, n.key)
+	if err != nil || exists {
+		return true, err
+	}
+	// Earlier sends can wait on the network while the handover or its chat disappears.
+	if strings.HasPrefix(n.key, "handover-sent:") {
+		current, err := telegramHandoverCurrent(ctx, s, n)
+		if err != nil || !current {
+			return true, err
+		}
+	}
+	text := n.text
+	request := strings.HasPrefix(n.key, "request:") || strings.HasPrefix(n.key, "assistant-ask:")
+	if !request {
+		text = telegramClip(text, 4000)
+	}
+	return b.sendOrdered(ctx, session, cfg, telegramSend{text: text, force: strings.HasPrefix(n.key, "input:") || request, record: func(ctx context.Context, id int64) error {
+		return s.SaveTelegramMessage(ctx, store.TelegramMessage{Key: n.key, ChatID: cfg.ChatID, MessageID: id, Task: n.task, SentAt: time.Now()})
+	}})
 }
 
 func (b *telegramBot) watch(ctx context.Context, s *store.Store) {

@@ -75,6 +75,18 @@ func (s *Store) TelegramAssistantAsk(ctx context.Context, chat, message int64) (
 	return run, seq, err == nil && seq > 0, nil
 }
 
+func (s *Store) TelegramAssistantChat(ctx context.Context, chat, message int64) (id int64, found bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(t.chat_id,0)
+ FROM telegram_messages m LEFT JOIN design_turns t
+ ON m.key='assistant-out:'||t.id OR (m.key LIKE 'handover-sent:%' AND t.request_id='handover:'||substr(m.key,15))
+ WHERE m.chat_id=? AND m.message_id=? AND m.message_id<>0
+ AND (m.key LIKE 'handover-sent:%' OR m.key LIKE 'assistant-out:%')`, chat, message).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return id, err == nil, err
+}
+
 func (s *Store) TelegramQuestion(ctx context.Context, chat, message int64) (graph.TaskRef, bool, error) {
 	var ref graph.TaskRef
 	err := s.db.QueryRowContext(ctx, `SELECT goal_id,task_id FROM telegram_messages WHERE chat_id=? AND message_id=? AND message_id<>0 AND key LIKE 'input:%'`, chat, message).Scan(&ref.GoalID, &ref.ID)

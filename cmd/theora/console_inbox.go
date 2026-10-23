@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/almightie0214/igor-theora/core/engine"
@@ -195,6 +197,9 @@ func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, tas
 	if err := consoleRunRequestInbox(ctx, s, d, tasks, closed); err != nil {
 		return err
 	}
+	if err := consoleHandoverInbox(ctx, s, d, tasks, closed); err != nil {
+		return err
+	}
 	ready, err := s.DesignReady(ctx)
 	if err != nil {
 		return err
@@ -205,6 +210,46 @@ func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, tas
 			"kind": "design_ready", "id": id, "chat": draft.ChatID, "goal": draft.ID, "revision": draft.Revision,
 			"title": draft.ChatTitle, "text": fmt.Sprintf("대화 %s에서 등록 준비가 된 설계가 있습니다.", draft.ChatTitle),
 			"key": fmt.Sprintf("design-ready:%s:r%d", id, draft.Revision),
+		})
+	}
+	return nil
+}
+
+func consoleHandoverInbox(ctx context.Context, s *store.Store, d *consoleData, tasks []graph.Task, closed map[string]bool) error {
+	for _, task := range tasks {
+		if closed[task.GoalID] {
+			continue
+		}
+		run, err := engine.TaskHandover(ctx, s, task)
+		if err != nil {
+			return err
+		}
+		if run == 0 {
+			continue
+		}
+		key := fmt.Sprintf("handover:%s/%s:%d", task.GoalID, task.ID, run)
+		turn, err := s.HandoverTurn(ctx, key)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !turn.Complete() {
+			continue
+		}
+		text, at := turn.DisplayAnswer(), turn.AnsweredAt
+		if text == "" {
+			text = turn.Error
+		}
+		if at.IsZero() {
+			at = turn.CreatedAt
+		}
+		lines := strings.SplitN(text, "\n", 3)
+		d.Inbox = append(d.Inbox, consoleRow{
+			"kind": "handover", "chat": turn.ChatID, "goal": task.GoalID, "task": task.ID, "key": key,
+			"title": fmt.Sprintf("T-%d | %s", task.Seq, task.Title),
+			"text":  strings.Join(lines[:min(2, len(lines))], "\n"), "at": at,
 		})
 	}
 	return nil
