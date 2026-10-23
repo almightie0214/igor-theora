@@ -14,7 +14,11 @@ type retroEpisode struct {
 }
 
 func (m Metrics) waitMetrics(h retroHistory) {
-	for _, name := range []string{"human_waits", "human_wait_min.sum", "maestro_wait_min.sum"} {
+	for _, name := range []string{
+		"human_waits", "human_wait_min.sum", "maestro_wait_min.sum",
+		"maestro_queue_min.sum", "maestro_run_min.sum", "maestro_after_answer_min.sum",
+		"maestro_after_escalate_min.sum", "maestro_unanswered_min.sum",
+	} {
 		m.put(name, 0)
 	}
 	for _, t := range h.tasks {
@@ -39,9 +43,90 @@ func (m Metrics) waitMetrics(h retroHistory) {
 				m.add("human_wait_min.sum", minutes, e.ids...)
 			} else {
 				m.add("maestro_wait_min.sum", minutes, e.ids...)
+				m.maestroWaitMetrics(t, h, e)
 			}
 		}
 	}
+}
+
+func (m Metrics) maestroWaitMetrics(t *retroTask, h retroHistory, e retroEpisode) {
+	runs := episodeMaestroRuns(t, h, e, m.Until)
+	state := "unanswered"
+	if len(runs) > 0 {
+		state = "queue"
+	}
+	for _, r := range t.runs {
+		if r.ID == e.ids[0] && r.Stage == "maestro" {
+			state = "after_escalate"
+		}
+	}
+	ids := slices.Clone(e.ids)
+	for _, r := range runs {
+		ids = append(ids, r.ID)
+	}
+	add := func(name string, end, start time.Time) {
+		if minutes := nonnegativeMinutes(end, start); minutes > 0 {
+			m.add("maestro_"+name+"_min.sum", minutes, ids...)
+		}
+	}
+	cursor := e.start
+	for _, r := range runs {
+		if r.StartedAt.After(cursor) {
+			add(state, r.StartedAt, cursor)
+			cursor = r.StartedAt
+		}
+		// Contained runs cannot change the decision belonging to the latest end.
+		if !r.FinishedAt.After(cursor) {
+			continue
+		}
+		add("run", r.FinishedAt, cursor)
+		cursor = r.FinishedAt
+		state = "queue"
+		if r.Status == "succeeded" {
+			state = "after_answer"
+			if h.results[r.ID].Action == "escalate" {
+				state = "after_escalate"
+			}
+		}
+	}
+	add(state, e.end, cursor)
+}
+
+func episodeMaestroRuns(t *retroTask, h retroHistory, e retroEpisode, until time.Time) []Run {
+	var runs []Run
+	for _, r := range t.runs {
+		if r.Stage != "maestro" || h.parents[r.ID] {
+			continue
+		}
+		if r.FinishedAt.IsZero() {
+			r.FinishedAt = until
+		}
+		if !r.StartedAt.Before(e.end) || !r.FinishedAt.After(e.start) {
+			continue
+		}
+		runs = append(runs, r)
+	}
+	slices.SortFunc(runs, func(a, b Run) int {
+		if n := a.StartedAt.Compare(b.StartedAt); n != 0 {
+			return n
+		}
+		if a.ID < b.ID {
+			return -1
+		}
+		if a.ID > b.ID {
+			return 1
+		}
+		return 0
+	})
+	for i := range runs {
+		if runs[i].StartedAt.Before(e.start) {
+			runs[i].StartedAt = e.start
+		}
+		if runs[i].FinishedAt.After(e.end) {
+			runs[i].FinishedAt = e.end
+		}
+	}
+	return runs
 }
 
 func nextTaskRun(t *retroTask, stop Run) Run {
