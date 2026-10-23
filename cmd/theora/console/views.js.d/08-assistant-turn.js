@@ -39,8 +39,11 @@ export function projectForm(kind, values={}) {
  return name+path+start+'<p id="project-error" class="error-text" role="alert"></p>';
 }
 export function folderForm() {
- return `<p id="folder-path" class="mono" data-user role="status">불러오는 중…</p><div class="folder-tools">${smallButton('위로','type="button" data-action="folder-up" disabled')}${smallButton('새 폴더','type="button" data-action="folder-new" disabled')}</div><div id="folder-new-row" hidden><input id="folder-name" aria-label="새 폴더 이름">${smallButton('만들기','type="button" data-action="folder-create"')}${smallButton('취소','type="button" data-action="folder-new-cancel"')}</div><div id="folder-list" aria-label="폴더 목록"></div><p id="folder-error" class="error-text" role="alert"></p>`;
+ return `<p id="folder-path" class="mono" data-user role="status">폴더를 고르세요</p><div class="folder-tools">${smallButton('새 폴더','type="button" data-action="folder-new" disabled')}</div><div id="folder-new-row" hidden><input id="folder-name" aria-label="새 폴더 이름">${smallButton('만들기','type="button" data-action="folder-create"')}${smallButton('취소','type="button" data-action="folder-new-cancel"')}</div><div id="folder-list" role="tree" aria-label="폴더 목록"></div><p id="folder-error" class="error-text" role="alert"></p>`;
 }
-export function folderRows(folders) {
- return folders.length?folders.map(folder=>`<button type="button" class="folder-row" data-action="folder-open" data-path="${esc(folder.path)}" title="${esc(folder.name)}"><span aria-hidden="true">${icons.folder}</span><span data-user>${esc(folder.name)}</span></button>`).join(''):'<p class="dialog-note">하위 폴더 없음</p>';
+export function folderRows(rows,selected) {
+ return rows.map((node,index)=>{
+  const expandable=node.children===null||node.children.length>0, path=esc(node.path);
+  return `<div class="folder-row" role="treeitem" data-action="folder-select" data-path="${path}" aria-level="${node.level}" aria-selected="${node.path===selected}" tabindex="${node.path===selected||(!selected&&index===0)?0:-1}"${expandable?` aria-expanded="${node.open}"`:''}${node.loading?' aria-busy="true"':''}><span aria-hidden="true"${expandable?` data-folder-toggle data-action="folder-toggle" data-path="${path}"`:''}>${expandable?chevron(!node.open):''}</span><span aria-hidden="true">${icons.folder}</span><span data-user title="${esc(node.name)}">${esc(node.name)}</span></div>`;
+ }).join('');
 }
