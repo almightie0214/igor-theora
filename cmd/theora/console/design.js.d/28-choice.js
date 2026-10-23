@@ -17,7 +17,7 @@
  };
  function choiceFields(state,i) {
   const question=state.questions[i];
-  return `<legend>답을 선택하거나 직접 입력하세요</legend>${question.description?`<p>${V.esc(question.description)}</p>`:''}${choiceRadios(state.source,question,i)}<div class="design-choice-entry" data-choice-entry hidden><small data-choice-note-label></small><div class="design-compose"><button class="icon-btn" data-choice-attach aria-label="파일 첨부" data-tip="파일 첨부">${V.icons.plus}</button><textarea data-choice-note rows="1"></textarea><button class="icon-btn" data-choice-advance></button><input type="file" data-choice-file-input multiple accept="${accept}" hidden></div><div class="design-files" data-choice-files></div></div>`;
+  return `<legend>답을 선택하거나 직접 입력하세요</legend>${question.description?`<p>${V.esc(question.description)}</p>`:''}${choiceRadios(state.source,question,i)}<div class="design-choice-entry" data-choice-entry hidden><div class="design-compose"><button class="icon-btn" data-choice-attach aria-label="파일 첨부" data-tip="파일 첨부">${V.icons.plus}</button><textarea data-choice-note rows="1"></textarea><input type="file" data-choice-file-input multiple accept="${accept}" hidden></div><div class="design-files" data-choice-files></div></div><div class="design-choice-next" data-choice-next hidden><button class="small-label" data-choice-advance></button></div>`;
  }
  function paintChoice(state,node) {
   const locked=state.busy||!!state.retry;
@@ -56,11 +56,14 @@
   const answer=state.answers[i],entry=card.querySelector('[data-choice-entry]'),input=card.querySelector('[data-choice-note]');
   entry.hidden=!answer;
   if(answer) {
-   const picked=[...card.querySelectorAll('[data-choice-option]')].find(radio=>radio.checked)?.closest('label');
-   if(picked&&picked.nextElementSibling!==entry)picked.parentElement.insertBefore(entry,picked.nextElementSibling);
+   const picked=[...card.querySelectorAll('[data-choice-option]')].find(radio=>radio.checked)?.closest('[data-choice-item]');
+   if(picked&&entry.parentElement!==picked) {
+    const focused=entry.contains(document.activeElement)?document.activeElement:null;
+    picked.append(entry);focused?.focus({preventScroll:true});
+   }
   }
   const label=answer?.option_id?'덧붙이기 (선택)':'직접 입력';
-  card.querySelector('[data-choice-note-label]').textContent=label;input.setAttribute('aria-label',label);
+  input.setAttribute('placeholder',label);input.setAttribute('aria-label',label);
   if(input.value!==(answer?.text||''))input.value=answer?.text||'';
   input.disabled=locked;
   input.oninput=()=>{if(locked||!answer)return;answer.text=input.value;paintChoice(state,node);};
@@ -91,9 +94,21 @@
     if(focused)(chips.children[Math.min(index,items.length-1)]?.querySelector('[data-choice-remove]')||attach).focus({preventScroll:true});
    };
   }
-  const advance=card.querySelector('[data-choice-advance]'),done=choiceDone(state);
+  paintChoiceAdvance(state,node,card,i,locked);
+ }
+ function paintChoiceAdvance(state,node,card,i,locked) {
+  const answer=state.answers[i],advance=card.querySelector('[data-choice-advance]'),done=choiceDone(state);
+  const inline=!!answer&&(!!answer.text.trim()||!!answer.attachments.length),outside=card.querySelector('[data-choice-next]');
+  const focused=document.activeElement===advance;
+  outside.hidden=!answer||inline;
+  const target=inline?card.querySelector('.design-compose'):outside;
+  if(advance.parentElement!==target) {
+   target.append(advance);if(focused)advance.focus({preventScroll:true});
+  }
   const title=state.busy?'답 확인 중…':state.retry?'같은 답 재확인':done?'선택 보내기 (Ctrl+Enter)':'다음 질문 (Ctrl+Enter)';
-  advance.innerHTML=done?V.icons.send:V.icons.down;advance.classList.toggle('btn-accent',done);
+  if(inline)advance.innerHTML=done?V.icons.send:V.icons.down;
+  else advance.textContent=title.replace(' (Ctrl+Enter)','');
+  advance.classList.toggle('icon-btn',inline);advance.classList.toggle('small-label',!inline);advance.classList.toggle('btn-accent',done);
   advance.setAttribute('aria-label',title);advance.setAttribute('data-tip',title);
   advance.disabled=state.busy||(done?!!state.jobs:locked);
   advance.onclick=()=>advanceChoice(state,node,i);
