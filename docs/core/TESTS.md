@@ -121,7 +121,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - DesignRegistration — PASS 답은 직전 PASS 뒤 모든 지적의 대응표를 보이며, 리뷰만 요청한 PASS는 등록하지 않고 명시적인 등록 요청은 등록 준비 판본을 reviewer 호출·토큰 없이 재사용하고 아니면 리뷰 PASS 뒤 그 판본을 등록하며, 재사용 조회 실패도 Goal을 쓰지 않고 오류 턴과 실패 run으로 끝나며, 결정 카드 답은 리뷰만 시작할 수 있고 끊긴 리뷰 전용 PASS도 등록 시도·등록 실패 안내 없이 끝나며 지적·steer·중단·중복 요청은 미확정 등록을 실행하지 않는다. — DESIGN §12·§20.6
 - DesignPreview — 설계 stream은 해당 채팅·run·HTTP 시도의 유효 preview와 진행만 게시하고 취소·오류 뒤 조각을 확정 답으로 남기지 않는다. — DESIGN §20.8·§8.2
 - AssistantTurn — 일반 대화의 PC 도구·초안·답·승인·되돌림은 같은 turn에 귀속되고 끊긴 run 연결 일반 입력은 기록된 대화에서 이어 가 결과가 기록된 도구를 다시 실행하지 않으며 끊긴 run의 오염을 물려받고 외부 노출·규칙 없는 행동은 사용자 글과 행동만 보는 판정으로 실행·차단한다. — DESIGN §12·§20
-- ChatTurn — review 턴은 재시작 뒤 새 review run으로 실행하고 읽기 도구는 프로세스 cwd와 다른 프로젝트 checkout을 기준으로 읽으며 답을 저장하고, save_draft는 다른 대화의 같은 id 초안을 경고하되 현재 대화의 revision 갱신은 충돌로 경고하지 않는다. — DESIGN §20
+- ChatTurn — review 턴은 재시작 뒤 새 review run으로 실행하고 읽기 도구는 프로세스 cwd와 다른 프로젝트 checkout을 기준으로 읽으며 답을 저장하고, save_draft는 다른 대화의 같은 id 초안을 경고하되 현재 대화의 revision 갱신은 충돌로 경고하지 않고, 등록된 같은 id의 일반 Goal은 등록 시 갱신됨을, `theora-` 접두 Goal은 초안으로 갱신 불가함을 경고한다. — DESIGN §20
 - ChatCheckpoint — 긴 대화는 턴 시작에 오래된 완료 턴을 절반까지, 수동 압축은 완료 턴 전부를 접어 checkpoint·오염을 유지하고 미완료 입력은 보존하며 실패에도 진행하고 초기화는 기록을 남긴다. — DESIGN §20.11
 - ChatPacket — 모든 대화 packet은 지정 순서와 대화 범위·checkout Base를 담고 이전 도구 결과·notice·등록 초안을 제외하며 Base 조회 실패는 표시만 하고 대화를 막지 않는다. — DESIGN §20.4
 - DesignNoWorktree — 일반 설계 대화는 designer worktree 없이 실행한다. — DESIGN §20.3
@@ -205,7 +205,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - MaestroNotices — Maestro 결정·한도는 원인 run과 목적지를 기준으로 읽어 해결된 사건을 현재 사람 넘김으로 오인하지 않으며 상담 트리거를 거부하고 저장된 상담은 이력에만 남긴다. — DESIGN §12.4·§19.1
 - Briefings — 브리핑 입력·run·답·오류·중복 지시는 예약 Task 아래에 영속화되고 일반 Goal 질의에 섞이지 않는다. — DESIGN §5.5·§12.5
 - DesignTurns — 채팅별 turn·초안 revision·첨부·메타·run·모델 답·표시 전용 안내는 원자 기록되며 중복·잘못된 상태·취소에 다른 turn을 바꾸지 않는다. — DESIGN §12·§20.1·§20.2
-- DesignDrafts — 한 대화의 초안 여럿은 `(chat_id,id)`로 각자의 revision과 Goal 연결을 유지하고, 등록 준비는 그 초안의 최신 리뷰가 끝난 현재 판본 PASS이고 그 판본으로 등록되지 않은 동안만이며 등록 중에는 직접 등록을 거부하고, 준비 판본의 직접 등록은 Goal·초안 연결과 같은 transaction에서 그 PASS 턴의 안내를 `Goal <id>를 등록했습니다. [Goal 확인](/projects).`로 바꾸되 턴의 자리·답·미읽음은 바꾸지 않고, 같은 판본의 중복 등록은 writer와 무관하게 Goal 쓰기와 함께 되돌리며 등록 판본을 읽을 수 없으면 오류로 돌려준다. Goal이 등록된 대화도 turn 수용·초안 저장·dispatch를 계속 받는다. — DESIGN §5.5·§20.1·§20.6
+- DesignDrafts — 한 대화의 초안 여럿은 `(chat_id,id)`로 각자의 revision과 Goal 연결을 유지하고, 등록 준비는 그 초안의 최신 리뷰가 끝난 현재 판본 PASS이고 그 판본으로 등록되지 않은 동안만이며 등록 중에는 직접 등록을 거부하고, 준비 판본의 직접 등록은 Goal·초안 연결과 같은 transaction에서 그 PASS 턴의 안내를 `Goal <id>를 등록했습니다. [Goal 확인](/projects).`로 바꾸되 턴의 자리·답·미읽음은 바꾸지 않고, 같은 판본의 중복 등록은 writer와 무관하게 Goal 쓰기와 함께 되돌리며 등록 판본을 읽을 수 없으면 오류로 돌려준다. 어느 대화에서든 같은 id 초안을 PASS 뒤 등록하면 기존 일반 Goal을 갱신하며 빠진 Task·deps와 다른 대화의 초안 행·기록을 유지하고, 먼저 PASS한 미등록 판본도 나중에 등록하면 이기되 같은 판본 재등록·완료 Goal·`theora-` 접두 Goal 갱신은 거부하며 실패는 Goal·Task·초안 연결을 바꾸지 않는다. Goal이 등록된 대화도 turn 수용·초안 저장·dispatch를 계속 받는다. — DESIGN §5.5·§20.1·§20.6
 - ChatDelete — run 연결 미완료 턴 또는 열린 run이 있는 대화는 정지·답 저장 뒤에도 Running이 참이고 삭제를 행 변경 없이 거부하며, run 종료와 턴 완료 뒤에는 턴·첨부·초안·대화 행만 지우고 Goal·run·events와 다른 대화는 남긴다. run 없는 ready·queued 입력만 있으면 Running이 거짓이고 함께 지운다. — DESIGN §5.5·§20.1
 - TelegramChatLookup — Telegram 대화 조회는 commit하지 않고 없을 때만 쓰기 잠금 안에서 하나를 만들며, ask 조회는 대화 종류와 관계없이 실행 중인 design run의 요청만 돌려주고 차단 note 조회는 design_turns의 run 집합에서 한 번씩 seq 순서로 낸다. — DESIGN §5.1·§20.1·§20.10
 - DesignChatScope — 대화의 mode·folders는 저장 전에 검증하고 실패는 저장값을 바꾸지 않으며 새 대화는 설정 기본값을 복사한다. — DESIGN §5.1·§20.1

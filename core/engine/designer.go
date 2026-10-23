@@ -548,7 +548,11 @@ func (e *Engine) designWarnings(ctx context.Context, chat int64, goal graph.Goal
 	}
 	for _, g := range goals {
 		if g.ID == goal.ID {
-			warnings += fmt.Sprintf("\nwarning: Goal %s is already registered", goal.ID)
+			if store.DesignGoalUpdatable(goal.ID) {
+				warnings += fmt.Sprintf("\nwarning: Goal %s is already registered; registering this draft updates it (omitted Tasks and deps stay)", goal.ID)
+			} else {
+				warnings += fmt.Sprintf("\nwarning: Goal %s is already registered and cannot be updated by a draft", goal.ID)
+			}
 		}
 		tasks, err := e.deps.Store.Tasks(ctx, g.ID)
 		if err != nil {
