@@ -45,6 +45,54 @@ function hold(path){let resolve;answers.set(path,new Promise(done=>resolve=done)
 async function escape(){const event=new F.context.Event('keydown',{cancelable:true});event.key='Escape';event.target=document.activeElement;F.dispatch('keydown',event);await flush();}
 async function browse(path){input('project-path',path);await advance(300);inspects.length=0;await click('folder-browse');}
 function roots(){show('/isolated','/',['A','B']);show('/','',['isolated']);wire('','',[{name:'/',path:'/'}]);}
+async function treeKey(key,options={}){
+ const event=new F.context.Event('keydown',{bubbles:true,cancelable:true});Object.assign(event,{key,...options});
+ (options.target||$('folder-list')).dispatchEvent(event);await flush();return event.defaultPrevented;
+}
+function focusedPath(path,scrolled=true){
+ pathIs(path);assert.equal(document.activeElement,row(path));
+ assert.deepEqual(rows().filter(n=>n.getAttribute('tabindex')==='0').map(n=>n.dataset.path),[path]);
+ assert.equal(row(path).focusOptions?.preventScroll,true);if(scrolled)assert.equal(row(path).scrollOptions?.block,'nearest');
+}
+async function keyboardTree(){
+ await browse('/isolated');show('/isolated/B','/isolated',[]);
+ assert.equal(await treeKey('ArrowDown'),true);focusedPath('/isolated/A');
+ assert.equal(await treeKey('ArrowUp'),true);focusedPath('/isolated');
+ await treeKey('ArrowDown');const start=folderReads.length,release=hold('/isolated/A');
+ assert.equal(await treeKey('ArrowRight'),true);focusedPath('/isolated/A');
+ assert.equal(row('/isolated/A').getAttribute('aria-busy'),'true');
+ await treeKey('ArrowRight');assert.deepEqual(folderReads.slice(start),['/isolated/A']);
+ release(response(list('/isolated/A','/isolated',['child'])));await flush();
+ focusedPath('/isolated/A',false);assert.equal(row('/isolated/A').getAttribute('aria-expanded'),'true');
+ await treeKey('ArrowRight');focusedPath('/isolated/A/child');
+ await treeKey('ArrowUp');focusedPath('/isolated/A');
+ assert.equal(await treeKey('ArrowLeft'),true);focusedPath('/isolated/A');
+ assert.equal(row('/isolated/A').getAttribute('aria-expanded'),'false');
+ await treeKey('ArrowLeft');focusedPath('/isolated');
+ assert.equal(await treeKey('End'),true);focusedPath('/isolated/B');
+ assert.equal(await treeKey('Home'),true);focusedPath('/');
+ assert.equal(await treeKey('Enter'),true);focusedPath('/');assert.deepEqual(rowNames(),['/']);
+ await treeKey('Enter');focusedPath('/');assert.deepEqual(rowNames(),['/','isolated','A','B']);
+ await treeKey('End');await treeKey('ArrowUp');focusedPath('/isolated/A');
+ // Descendant targets bubble to the tree, including after a pointer selection.
+ await choose('/isolated/A');row('/isolated/A').focus();
+ await treeKey('Enter',{target:row('/isolated/A').querySelector('[data-user]')});
+ focusedPath('/isolated/A');assert.equal(row('/isolated/A').getAttribute('aria-expanded'),'true');
+ await treeKey('ArrowDown');focusedPath('/isolated/A/child');
+ await treeKey('ArrowDown');focusedPath('/isolated/B');
+ const before=rowNames(),readCount=folderReads.length;
+ for(const key of ['ArrowDown','ArrowUp','ArrowRight','ArrowLeft','Home','End','Enter']){
+  assert.equal(await treeKey(key,{isComposing:true}),false);focusedPath('/isolated/B');
+  assert.equal(row('/isolated/B').getAttribute('aria-expanded'),'false');
+  assert.deepEqual(rowNames(),before);assert.equal(folderReads.length,readCount);
+ }
+ assert.equal(await treeKey('Tab'),false);assert.equal(await treeKey('x'),false);
+ focusedPath('/isolated/B');assert.equal(folderReads.length,readCount);
+ await treeKey('ArrowRight');assert.equal(row('/isolated/B').hasAttribute('aria-expanded'),false);
+ for(const key of ['ArrowRight','ArrowLeft','Enter'])assert.equal(await treeKey(key),true);
+ focusedPath('/isolated/B');assert.deepEqual(rowNames(),before);assert.equal(folderReads.length,readCount+1);
+ await click('folder-cancel');
+}
 
 roots();await click('project-add');await click('folder-browse');
 assert.equal($('folder-dialog').open,true);assert.equal($('project-dialog').open,true);
@@ -63,6 +111,7 @@ pathIs('/isolated');assert.deepEqual(rowNames(),['/','isolated','A','B']);assert
 await escape();assert.equal($('project-path').value,'/isolated/missing');
 assert.equal($('folder-dialog'),null);assert.equal($('project-dialog').open,true);assert.equal(document.activeElement,action('folder-browse'));
 
+await keyboardTree();
 await browse('');show('/isolated/A','/isolated',['child']);show('/isolated/B','/isolated',['other']);
 let start=folderReads.length;await choose('/isolated/A');assert.equal(folderReads.length,start);
 await toggle('/isolated/A');assert.deepEqual(folderReads.slice(start),['/isolated/A']);
@@ -95,6 +144,12 @@ let finishCreate;creation=new Promise(resolve=>finishCreate=resolve);
 await click('folder-create');assert.equal(action('folder-create').disabled,true);
 action('folder-create').click();$('folder-name').dispatchEvent({type:'keydown',key:'Enter',preventDefault(){this.defaultPrevented=true;}});await flush();
 assert.deepEqual(creates,[{path:'/isolated',name:'new'}]);
+const busyRows=rowNames(),busyReads=folderReads.length,busyFocus=document.activeElement;
+for(const key of ['ArrowDown','ArrowUp','ArrowRight','ArrowLeft','Home','End','Enter']){
+ assert.equal(await treeKey(key),false);pathIs('/isolated');assert.deepEqual(rowNames(),busyRows);
+ assert.equal(row('/isolated').getAttribute('aria-expanded'),'true');assert.equal(row('/isolated/A').getAttribute('aria-expanded'),'false');
+ assert.equal(folderReads.length,busyReads);assert.equal(creates.length,1);assert.equal(document.activeElement,busyFocus);
+}
 show('/isolated','/',['A','B','new']);start=folderReads.length;finishCreate(response({path:'/isolated/new'}));await flush();
 assert.deepEqual(folderReads.slice(start),['/isolated']);pathIs('/isolated/new');assert.equal(row('/isolated').getAttribute('aria-expanded'),'true');
 assert.equal($('folder-new-row').hidden,true);assert.equal(row('/isolated/new').scrollOptions?.block,'nearest');
@@ -166,7 +221,7 @@ wire('','',[{name:'/',path:'/'}]);await click('project-add');start=folderReads.l
 assert.deepEqual(folderReads.slice(start),['']);assert.deepEqual(rowNames(),['/']);assert.deepEqual(levels(),[1]);
 assert.equal($('folder-path').textContent,'폴더를 고르세요');assert.deepEqual(rows().filter(n=>n.getAttribute('aria-selected')==='true'),[]);
 for(const name of ['folder-new','folder-pick'])assert.equal(action(name).disabled,true);
-start=folderReads.length;await choose('/');assert.equal(folderReads.length,start);
+start=folderReads.length;assert.equal(await treeKey('ArrowDown'),true);focusedPath('/');assert.equal(folderReads.length,start);
 for(const name of ['folder-new','folder-pick'])assert.equal(action(name).disabled,false);
 await click('folder-cancel');await click('project-cancel');
-console.log('folder picker: initial chains, canonical keys, selection, cached expansion, races, creation, debounce, cancel and move passed');
+console.log('folder picker: initial chains, canonical keys, selection, keyboard navigation, cached expansion, races, creation, debounce, cancel and move passed');
