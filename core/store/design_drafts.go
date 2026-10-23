@@ -48,7 +48,7 @@ func putDesignDraft(ctx context.Context, tx *sql.Tx, chat int64, id string, body
 }
 
 func (s *Store) DesignDrafts(ctx context.Context, chat int64) (drafts []DesignDraft, err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}

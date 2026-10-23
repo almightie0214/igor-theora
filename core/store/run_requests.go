@@ -71,10 +71,6 @@ func (s *Store) beginRunRequest(ctx context.Context) (*sql.Tx, error) {
 	if err != nil {
 		return nil, fmt.Errorf("begin run request: %w", err)
 	}
-	// Take writer authority before inspecting decisions, including across independently opened stores; a deferred read cannot safely upgrade later.
-	if _, err := tx.ExecContext(ctx, "UPDATE run_control SET id=id WHERE id=1"); err != nil {
-		return nil, errors.Join(fmt.Errorf("lock run request: %w", err), tx.Rollback())
-	}
 	return tx, nil
 }
 

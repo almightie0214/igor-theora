@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
-	"net/url"
 	"path/filepath"
 	"testing"
 )
@@ -88,15 +87,13 @@ func checkStoreRunControlOverlappingWriters(t *testing.T) {
 			})
 			latest := RunControl{Mode: ControlUntil, Target: "g/b"}
 			calls := 0
-			beforeWrite := func() {
+			beforeBegin := func() {
 				calls++
 				if changed, err := user.SetRunControl(ctx, latest, nil); err != nil || !changed {
 					t.Fatalf("overlapping user write: %v, %v", changed, err)
 				}
 			}
-			u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), OmitHost: true}
-			u.RawQuery = url.Values{"_pragma": {"journal_mode(WAL)", "foreign_keys(ON)", "busy_timeout(5000)"}}.Encode()
-			db := sql.OpenDB(controlConnector{base: automatic.db.Driver(), dsn: u.String(), beforeWrite: beforeWrite})
+			db := sql.OpenDB(controlConnector{base: automatic.db.Driver(), dsn: writerDSN(path), beforeBegin: beforeBegin})
 			db.SetMaxOpenConns(1)
 			if err := automatic.db.Close(); err != nil {
 				t.Fatal(err)
@@ -114,12 +111,16 @@ func checkStoreRunControlOverlappingWriters(t *testing.T) {
 	}
 }
 
-func (c *controlConnection) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
-	if c.beforeWrite != nil {
-		call := c.beforeWrite
-		c.beforeWrite = nil
+func (c *controlConnection) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
+	if c.beforeBegin != nil {
+		call := c.beforeBegin
+		c.beforeBegin = nil
 		call()
 	}
+	return c.Conn.(driver.ConnBeginTx).BeginTx(ctx, opts)
+}
+
+func (c *controlConnection) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	return c.Conn.(driver.ExecerContext).ExecContext(ctx, query, args)
 }
 
@@ -129,7 +130,7 @@ func (c *controlConnection) QueryContext(ctx context.Context, query string, args
 
 type controlConnection struct {
 	driver.Conn
-	beforeWrite func()
+	beforeBegin func()
 }
 
 func (c controlConnector) Connect(context.Context) (driver.Conn, error) {
@@ -137,7 +138,7 @@ func (c controlConnector) Connect(context.Context) (driver.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &controlConnection{Conn: conn, beforeWrite: c.beforeWrite}, nil
+	return &controlConnection{Conn: conn, beforeBegin: c.beforeBegin}, nil
 }
 
 func (c controlConnector) Driver() driver.Driver { return c.base }
@@ -145,7 +146,7 @@ func (c controlConnector) Driver() driver.Driver { return c.base }
 type controlConnector struct {
 	base        driver.Driver
 	dsn         string
-	beforeWrite func()
+	beforeBegin func()
 }
 
 func assertControl(t *testing.T, s *Store, want RunControl) {
