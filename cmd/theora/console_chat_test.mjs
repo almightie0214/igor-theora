@@ -291,7 +291,11 @@ test('two separate Escape presses stop only an answering conversation',async t=>
  const timers=new Map();let clock=0,next=0;
  globalThis.setTimeout=(fn,ms)=>{timers.set(++next,{fn,at:clock+ms});return next;};
  globalThis.clearTimeout=id=>timers.delete(id);
- proto.matches=function(selector){return selector==='dialog:modal'?this.tagName==='dialog'&&!!this.open:match.call(this,selector);};
+ proto.matches=function(selector){
+  if(selector===':popover-open')return match.call(this,'[popover]')&&!!this.open;
+  if(selector==='dialog:modal')return this.tagName==='dialog'&&!!this.open;
+  return match.call(this,selector);
+ };
  const advance=ms=>{clock+=ms;for(const [id,timer] of [...timers])if(timer.at<=clock){timers.delete(id);timer.fn();}};
  const setup=async()=>{
   root.replaceChildren();timers.clear();clock=0;
@@ -338,7 +342,10 @@ test('two separate Escape presses stop only an answering conversation',async t=>
    if(blocked==='popover'){const menu=document.getElementById('design-chat-menu');menu.showPopover();close=()=>menu.hidePopover();}
    if(blocked==='dialog'){
     document.getElementById('design-chat-menu').showPopover();root.querySelector('[data-chat-action="scope"]').onclick();
-    assert.equal(root.querySelector('dialog').open,true);close=()=>root.querySelector('dialog').close();
+    assert.equal(root.querySelector('dialog').matches('dialog:modal'),true);
+    assert.equal(root.querySelector('dialog').matches(':popover-open'),false);
+    assert.equal(document.querySelector(':popover-open'),null,'only the modal dialog is open');
+    close=()=>root.querySelector('dialog').close();
    }
    const fields=['isComposing','defaultPrevented'].includes(blocked)?{[blocked]:true}:{};
    s.key(0,fields);s.key(500,fields);s.quiet();close();
