@@ -18,7 +18,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]):focus,select:focu
 .badge.done::before,.badge.success::before{background:var(--done)}
 .badge.warning::before{background:var(--warn)}
 .badge:is(.paused,.closed,.stopped)::before{background:var(--pending)}
-:is(tr,.graph-node,.quota-account,#sidebar a,.settings-nav a,.design-chat,.goal-checklist li,.inbox-item):is(:hover,.selected,.active,.scope-preview) :is(small,.muted,.mono,.subtext,time,.quota-meta,.quota-observed,.quota-reset-time,.inbox-kind,.inbox-time):not(.badge *){color:var(--text-sub)}
+:is(tr,.graph-node,.quota-account,#sidebar a,.settings-nav a,.design-chat,.goal-checklist li,.inbox-item):is(:hover,.selected,.active,.scope-preview,[data-status=running]) :is(small,.muted,.mono,.subtext,time,.quota-meta,.quota-observed,.quota-reset-time,.inbox-kind,.inbox-time):not(.badge *){color:var(--text-sub)}
 
 .menu-item:is(:hover,:focus,:focus-within,.active) :is(small,.muted,.subtext):not(.badge *){color:var(--text-sub)}
 .badge :is(time,small,.muted){color:inherit}
