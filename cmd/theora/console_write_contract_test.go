@@ -67,10 +67,13 @@ func caseConsoleWriteSourceBoundary(t *testing.T) {
 }
 
 func checkForeignProjectWrites(t *testing.T, h http.Handler, foreign, name string) {
-	for _, path := range []string{"/project/remove", "/project/rename", "/project/path"} {
+	for _, path := range []string{"/project/remove", "/project/rename", "/project/prefix", "/project/path"} {
 		body := string(mustJSON(t, consoleRow{"name": name}))
 		if path == "/project/rename" {
 			body = string(mustJSON(t, consoleRow{"name": name, "new_name": "other"}))
+		}
+		if path == "/project/prefix" {
+			body = string(mustJSON(t, consoleRow{"name": name, "prefix": "XY"}))
 		}
 		if path == "/project/path" {
 			body = string(mustJSON(t, consoleRow{"name": name, "path": filepath.Join(t.TempDir(), "moved")}))
@@ -139,7 +142,7 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 func caseConsoleWritesRejectForeignOrigin(t *testing.T) {
 	t.Parallel()
 	_, _, _, h := writeConsole(t)
-	paths := []string{"/settings/roles", "/provider/connect", "/provider/disconnect", "/provider/order", "/project/add", "/project/remove", "/project/rename", "/project/path", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop"}
+	paths := []string{"/settings/roles", "/provider/connect", "/provider/disconnect", "/provider/order", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop"}
 	for _, path := range paths {
 		req := httptest.NewRequest("POST", "http://localhost:1234"+path, strings.NewReader(`{}`))
 		req.Header.Set("Content-Type", "application/json")

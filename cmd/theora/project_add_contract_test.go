@@ -540,7 +540,7 @@ func caseProjectRegistryChange(t *testing.T) {
 	if err := projectList(&list); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(list.String(), "이름\t"+newDir+"\tmain\ttheora.json: 있음") {
+	if !strings.Contains(list.String(), "이름\tFI\t"+newDir+"\tmain\ttheora.json: 있음") {
 		t.Fatal("list lost the settings branch", list.String())
 	}
 	checkProjectPathRefusals(t, newDir, &out)

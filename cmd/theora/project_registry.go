@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ type projectEntry struct {
 	Name    string `json:"name"`
 	Path    string `json:"path"`
 	AddedAt string `json:"added_at"`
+	Prefix  string `json:"prefix"`
 }
 
 type projectRegistry struct {
@@ -67,13 +69,28 @@ func projectRegistryRead() (projectRegistry, error) {
 	if err != nil {
 		return registry, err
 	}
-	if err := json.Unmarshal(data, &registry); err != nil {
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 {
+		return projectRegistry{}, errors.New("프로젝트 목록 형식: 배열 또는 객체가 필요하다")
+	}
+	switch data[0] {
+	case '[':
+		err = json.Unmarshal(data, &registry.Projects)
+	case '{':
+		err = json.Unmarshal(data, &registry)
+	default:
+		err = errors.New("프로젝트 목록 형식: 배열 또는 객체가 필요하다")
+	}
+	if err != nil {
 		return projectRegistry{}, err
 	}
 	for _, entry := range registry.Projects {
 		if strings.TrimSpace(entry.Name) == "" {
 			return projectRegistry{}, fmt.Errorf("프로젝트 목록 형식: 이름이 없는 항목 %s", entry.Path)
 		}
+	}
+	if err := projectPrefixes(&registry); err != nil {
+		return projectRegistry{}, err
 	}
 	return registry, nil
 }
@@ -104,7 +121,14 @@ func projectRegistryUpdate(change func(*projectRegistry) error) (err error) {
 	if err := change(&registry); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(registry, "", "  ")
+	if err := projectPrefixes(&registry); err != nil {
+		return err
+	}
+	// An array makes readers without prefix support fail instead of deleting stored prefixes.
+	if registry.Projects == nil {
+		registry.Projects = []projectEntry{}
+	}
+	data, err := json.MarshalIndent(registry.Projects, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -249,7 +273,7 @@ func projectList(out io.Writer) error {
 		if reason != "" {
 			branch += " (사용 중: " + reason + ")"
 		}
-		fmt.Fprintf(out, "%s\t%s\t%s\ttheora.json: %s\n", entry.Name, entry.Path, branch, settings)
+		fmt.Fprintf(out, "%s\t%s\t%s\t%s\ttheora.json: %s\n", entry.Name, entry.Prefix, entry.Path, branch, settings)
 	}
 	return nil
 }

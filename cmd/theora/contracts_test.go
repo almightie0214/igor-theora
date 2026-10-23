@@ -699,6 +699,18 @@ func TestLoginAccounts(t *testing.T) {
 	t.Run("AccountLoginFailureCleanup", caseAccountLoginFailureCleanup)
 }
 
+func TestProjectPrefix(t *testing.T) {
+	t.Run("read", caseProjectPrefixRead)
+	t.Run("write", caseProjectPrefixWrite)
+	t.Run("stored", caseProjectPrefixStored)
+	t.Run("add", caseProjectPrefixAdd)
+	t.Run("format", caseProjectPrefixFormat)
+	t.Run("edit", caseProjectPrefixEdit)
+	t.Run("sources", caseProjectPrefixSources)
+	t.Run("rules", caseProjectPrefixRules)
+	t.Run("site", caseProjectPrefixSite)
+}
+
 func TestNumberArguments(t *testing.T) {
 	t.Run("SeqArguments", caseSeqArguments)
 	t.Run("SeqArgumentPrefersSlug", caseSeqArgumentPrefersSlug)

@@ -14,6 +14,7 @@ import (
 type consoleProjectSource struct {
 	ID      string         `json:"id"`
 	Name    string         `json:"name"`
+	Prefix  string         `json:"prefix"`
 	Path    string         `json:"path"`
 	Branch  string         `json:"branch"`
 	Current bool           `json:"current"`
@@ -37,7 +38,7 @@ func consoleProjectSources(project string) consoleProjects {
 	if err != nil {
 		result.Error = fmt.Sprintf("read project registry: %v", err)
 	}
-	entries := append([]projectEntry{{Path: project}}, registry.Projects...)
+	entries := append([]projectEntry{{Path: project, Prefix: "G"}}, registry.Projects...)
 	seen := make(map[string]int)
 	for i, entry := range entries {
 		path, failure := consoleProjectPath(entry.Path)
@@ -46,15 +47,16 @@ func consoleProjectSources(project string) consoleProjects {
 			name = filepath.Base(entry.Path)
 		}
 		if index, found := seen[path]; found {
-			// The startup row keeps its place; a registered copy supplies its name.
+			// The startup row keeps its place; a registered copy supplies its name and prefix.
 			if name != "" {
 				result.Sources[index].Name = name
+				result.Sources[index].Prefix = entry.Prefix
 			}
 			continue
 		}
 		source := consoleProjectSource{
 			ID: fmt.Sprintf("%x", sha256.Sum256([]byte(filepath.ToSlash(path)))), Name: name,
-			Path: path, Branch: projectDisplayBranch(path), Current: i == 0, Busy: projectBusy(path),
+			Path: path, Prefix: entry.Prefix, Branch: projectDisplayBranch(path), Current: i == 0, Busy: projectBusy(path),
 		}
 		if failure == nil {
 			var s *store.Store
