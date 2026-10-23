@@ -57,6 +57,10 @@ assert.deepEqual(fixedCells.children.map(n=>n.tag),['span','progress','strong','
 assert.deepEqual(fixedCells.children.map(n=>n.className.split(' ')[0]),['chip','','','quota-reset','quota-mark']);
 assert.equal(row('claude').querySelector('.quota-line .quota-mark').querySelector('.quota-skip').className,'chip quota-skip');
 assert.equal(row('claude').querySelector('.quota-line .quota-mark').textContent,'건너뜀');
+for(const [percent,tone] of [[74,''],[75,'warning'],[89,'warning'],[90,'critical'],[100,'critical']]){
+ box.innerHTML=V.quotaCells({connected:true,windows:[{label:'5h',used_percent:percent,severity:'normal'}]});
+ assert.equal(box.querySelector('.quota-line').className.trim(),('quota-line '+tone).trim());
+}
 // User widths do not shrink to fit; the controller, not HTML, owns the colgroup.
 const colWidth=key=>Number(table().querySelector(`col[data-col="${key}"]`).getAttribute('width'));
 const fitted=T.fitWidths('accounts',1168,{account:1000});

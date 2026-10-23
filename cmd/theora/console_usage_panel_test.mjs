@@ -40,12 +40,14 @@ const rows=[
  {provider:'codex',key:'codex-2',rank:2,name:'ab@example.invalid',connected:true,state:'idle',plan:'Plus',credits:0,windows:[windows[0]]},
  {provider:'claude',key:'claude',rank:1,name:'팀 별칭',connected:true,state:'active',plan:'Max',windows:[windows[1]]},
  {provider:'codex',key:'codex',rank:1,name:'alpha@example.invalid',connected:true,state:'active',plan:'Pro',credits:'62400.651',windows},
+ {provider:'codex',key:'disconnected',rank:3,name:'끊긴 계정',connected:false,observed_at:new Date(now).toISOString(),windows},
+ {provider:'coral',key:'coral',connected:false,windows:[]},
 ];
 const originalRows=JSON.stringify(rows);
 const nodes=new Map(), listeners=new Map(), timers=new Map();let timerID=0;
 const document={activeElement:null,querySelector(){return null;},addEventListener(type,fn){listeners.set(type,fn);},dispatch(type,event){listeners.get(type)(event);}};
 class Node {
- constructor(id='',parent=null,dataset={}){this.id=id;this.parent=parent;this.dataset=dataset;this.scrollTop=0;this.children=[];this.attrs={};this._html='';this.handlers=new Map();this.opened=false;}
+ constructor(id='',parent=null,dataset={}){this.id=id;this.parent=parent;this.dataset=dataset;this.scrollTop=0;this.children=[];this.attrs={};this._html='';this.handlers=new Map();this.opened=false;this.className='';const props=new Map();this.style={setProperty:(key,value)=>props.set(key,String(value)),getPropertyValue:key=>props.get(key)||''};}
  setAttribute(key,value){this.attrs[key]=value;}
  getAttribute(key){return this.attrs[key]||null;}
  addEventListener(type,fn){this.handlers.set(type,fn);}
@@ -53,6 +55,9 @@ class Node {
  get open(){return this.opened;}
  set innerHTML(html){
   this._html=html;this.children=[];
+   if(this.id==='quota-list')for(const match of html.matchAll(/class="(quota-window [^"]*)" data-used="([^"]+)"/g)){
+    const node=new Node('',this,{used:match[2]});node.className=match[1];this.children.push(node);
+   }
   if(this.id==='quota-card'){
    const menu=new Node('quota-menu',this),summary=new Node('',menu),list=new Node('quota-list',menu);
    summary.tag='summary';menu.children=[summary,list];this.children=[menu];nodes.set(menu.id,menu);nodes.set(list.id,list);
@@ -65,7 +70,7 @@ class Node {
  }
  get innerHTML(){return this._html;}
  querySelector(selector){return this.children.find(n=>selector==='summary'?n.tag==='summary':selector==='a'?n.tag==='a':false)||null;}
- querySelectorAll(selector){return selector==='[data-quota]'?this.children.filter(n=>n.dataset.quota):[];}
+ querySelectorAll(selector){return this.children.filter(n=>selector==='[data-quota]'?n.dataset.quota:selector==='[data-used]'?n.dataset.used!==undefined:false);}
  closest(selector){
   if(selector==='[data-quota]'&&this.dataset.quota)return this;
   if(selector.split(',').includes('#'+this.id))return this;
@@ -103,6 +108,21 @@ assert.equal((html.match(/class="quota-window /g)||[]).length,4);
 for(const raw of ['alpha@example.invalid','ab@example.invalid','사용 중','대기</span>','연결됨','class="card'])assert.ok(!html.includes(raw),raw);
 assert.doesNotMatch(html,/<p[ >]/);assert.equal(nodes.get('quota-card').getAttribute('aria-label'),'사용현황');
 const summary=menu().querySelector('summary');assert.match(summary.innerHTML,/al\*\*\*@example.invalid/);assert.ok(!summary.innerHTML.includes('alpha@example.invalid'));
+for(const html of [list().innerHTML,summary.innerHTML])assert.doesNotMatch(html,/data-quota="disconnected"|data-quota="coral"|<h3>Coral<\/h3>|끊긴 계정/);
+state.quota='disconnected';draw();assert.match(summary.innerHTML,/Codex · a\*\*\*@example.invalid/);assert.equal(state.quota,'disconnected');
+assert.equal(JSON.stringify(state.quotas),originalRows);
+state.quotas=state.quotas.map(row=>({...row,connected:false}));const disconnectedRows=JSON.stringify(state.quotas);draw();
+assert.match(list().innerHTML,/연결된 계정 없음/);assert.match(list().innerHTML,/href="\/settings\/accounts"/);assert.equal(summary.innerHTML,'연결된 계정 없음');
+assert.doesNotMatch(list().innerHTML,/data-quota=/);assert.equal(JSON.stringify(state.quotas),disconnectedRows);
+state.quotas=structuredClone(rows);state.quota='codex';draw();
+for(const [percent,used,tone,severity='normal'] of [[74,74,''],[75,75,'warning'],[89,89,'warning'],[90,90,'critical'],[100,100,'critical'],[120,100,'critical'],[-5,0,''],[74.6,75,'warning'],[50,50,'warning','warning']]){
+ const window={label:'한도',used_percent:percent,severity,resets_at:nextReset},root=new Node('quota-list');root.innerHTML=V.quotaWindows({windows:[window]},now);
+ const node=root.querySelectorAll('[data-used]')[0];assert.ok(node);assert.equal(node.dataset.used,String(used));assert.equal(node.className.trim(),('quota-window '+tone).trim());
+ state.quotas[2].windows=[window];draw();const drawn=list().querySelectorAll('[data-used]');assert.ok(drawn.length);
+ assert.equal(drawn[0].dataset.used,String(used));for(const item of drawn)assert.equal(item.style.getPropertyValue('--used'),item.dataset.used);
+}
+state.quotas=structuredClone(rows);draw();
+console.log('PASS connected panel: disconnected observations/empty Coral hidden, saved disconnected selection retained, empty connected list/settings link, raw rows unchanged; rounded/clamped usage and tone boundaries, rendered CSSOM fill');
 const originalMenu=menu();await toggle(true);assert.equal(posts.length,1);assert.equal(posts[0].path,'/quota/refresh');assert.match(list().innerHTML,/조회 중…/);
 draw();draw();assert.equal(menu(),originalMenu);assert.ok(menu().open);assert.equal(posts.length,1);
 list().scrollTop=47;const second=list().children.find(n=>n.dataset.quota==='codex-2');document.activeElement=second;
@@ -127,8 +147,8 @@ tick+=30000;timers.get(state.quotaTimer)();
 nextPost=()=>Promise.resolve({});await toggle(false);await toggle(true);assert.equal(posts.length,8);
 const latest=state.quotaPending;rejectOld(new Error('late failure'));await flush();assert.equal(state.quotaPending,latest);assert.ok(latest);assert.match(list().innerHTML,/조회 중…/);
 apiSnapshot.engine.state='stopped';await receive();await toggle(false);await toggle(true);assert.equal(posts.length,8);assert.match(list().innerHTML,/엔진 정지/);
-state.quotas[0].connected=false;state.quotas[0].state='rejected';state.quotas[0].reason='denied';state.quotas[0].error='failed';draw();
-assert.match(list().innerHTML,/연결 안 됨/);assert.match(list().innerHTML,/계정 연결 설정/);assert.match(list().innerHTML,/거부됨/);assert.match(list().innerHTML,/마지막 확인/);assert.match(list().innerHTML,/data-tip="failed"/);
+state.quotas[0].state='rejected';state.quotas[0].reason='denied';state.quotas[0].error='failed';draw();
+assert.match(list().innerHTML,/거부됨/);assert.match(list().innerHTML,/마지막 확인/);assert.match(list().innerHTML,/data-tip="failed"/);
 state.quotas[0].state='exhausted';draw();assert.match(list().innerHTML,/한도 소진/);
 const selected=state.quotas.find(q=>q.key===state.quota), never=selected.observed_at;
 selected.observed_at='0001-01-01T00:00:00Z';selected.error='first read failed';draw();
@@ -137,18 +157,18 @@ assert.match(account,/관측 없음/);assert.doesNotMatch(account,/마지막 확
 assert.match(menu().querySelector('summary').innerHTML,/관측 없음/);assert.doesNotMatch(menu().querySelector('summary').innerHTML,/마지막 확인/);
 assert.match(V.quotaCells(selected),/관측 없음/);assert.doesNotMatch(V.quotaCells(selected),/마지막 확인/);
 selected.observed_at=never;selected.error='';
-const link=list().children.find(n=>n.dataset.quota==='codex-2').querySelector('a');document.activeElement=link;state.quotas[0].plan='Other';draw();assert.equal(document.activeElement.tag,'a');assert.equal(list().scrollTop,47);
+document.activeElement=list().children.find(n=>n.dataset.quota==='codex-2');state.quotas[0].plan='Other';draw();assert.equal(document.activeElement.dataset.quota,'codex-2');assert.equal(list().scrollTop,47);
 assert.equal(JSON.stringify(rows),originalRows);
-console.log('PASS errors: failure/timeout retry, stopped POST=0, disconnected settings link/focus, rejected/exhausted/error, server fixture unmodified');
+console.log('PASS errors: failure/timeout retry, stopped POST=0, connected account focus, rejected/exhausted/error, server fixture unmodified');
 for(const connected of [false,true])for(const name of [apiRows[0].key,'',null]) {
  apiRows[0].connected=connected;apiRows[0].name=name;await receive();
+ if(!connected){assert.doesNotMatch(list().innerHTML,/data-quota="codex-2"/);continue;}
  key(list().children.find(n=>n.dataset.quota==='codex-2'),'Enter');
  const row=list().innerHTML.split('<div class="quota-account').find(part=>part.split('>')[0].includes('data-quota="codex-2"')).split('</section>')[0].replace('data-quota="codex-2"','');
  assert.match(row,/<strong class="quota-name">2\. 계정 2<\/strong>/);
  assert.ok(!row.includes('codex-2'),'key must not appear in displayed text or accessibility/title attributes');
  assert.match(summary.innerHTML,/Codex · 계정 2/);assert.ok(!summary.innerHTML.includes('codex-2'));
  assert.equal(state.quotas[0].key,'codex-2');assert.equal(state.quotas[0].name,name);
- if(!connected)assert.match(row,/연결 안 됨/);
 }
 for(const name of ['팀 별칭','codex-3']) {
  apiRows[0].name=name;await receive();
