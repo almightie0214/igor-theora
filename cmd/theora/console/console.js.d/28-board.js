@@ -9,12 +9,16 @@ const boardOrder=()=>state.tableOrders[boardScreen()];
 const columnOrder=()=>screen==='done'?state.tableOrders.done:boardOrder();
 const doneQuery=()=>{const order=state.tableOrders.done;return {sort:order.sort||'completed',dir:order.dir||'desc'};};
 const columnValue=(t,column)=>column==='goal'?V.goalKey(t):V.taskStatus(t);
-const columnLabel=(t,column,value)=>column==='goal'?V.goalLabel({id:t.goal,seq:t.goal_seq,title:t.goal_title},true):V.statusName(value);
+const columnLabel=(t,column,value)=>column==='goal'?V.goalLabel({project:t.project,id:t.goal,seq:t.goal_seq,title:t.goal_title},true):V.statusName(value);
 const hasColumnFilter=()=>Object.values(boardOrder().filters).some(values=>values.size);
 const columnMatches=(t,except='')=>Object.entries(boardOrder().filters).every(([column,values])=>column===except || !values.size || values.has(columnValue(t,column)));
 function compareTasks(a,b) {
  const {sort,dir}=boardOrder();
- const n=sort==='task'?(a.title||'').localeCompare(b.title||'','ko'):sort==='goal'?(a.goal_seq||0)-(b.goal_seq||0):sort==='status'?V.taskStatuses.indexOf(V.taskStatus(a))-V.taskStatuses.indexOf(V.taskStatus(b)):a.seq-b.seq;
+ const prefix=t=>state.projects.find(p=>p.id===t.project)?.prefix||'G';
+ let n=a.seq-b.seq;
+ if(boardScreen()==='board' && (!sort || sort==='goal'))n=prefix(a).localeCompare(prefix(b),'en') || (a.goal_seq||0)-(b.goal_seq||0);
+ else if(sort==='task' && boardScreen()==='goals')n=(a.title||'').localeCompare(b.title||'','ko');
+ else if(sort==='status')n=V.taskStatuses.indexOf(V.taskStatus(a))-V.taskStatuses.indexOf(V.taskStatus(b));
  return (sort && dir==='desc'?-n:n)||a.seq-b.seq;
 }
 function paintBoardHead() {
@@ -106,7 +110,7 @@ function board() {
   const shown=tasks.filter(t=>status!=='running' || !state.runningChip || V.taskStatus(t)===state.runningChip);visible+=shown.length;
   for (const raw of shown) {
    const t=executionTask(raw);
-   const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t,boardData().tasks,rowProject(t));
+   const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t,boardData().tasks);
    row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-label',rowLabel(t));row.hidden=collapsed;
    if (row.innerHTML!==html) row.innerHTML=html;
    body.append(row);existing.delete(key);

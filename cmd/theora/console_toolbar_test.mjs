@@ -290,7 +290,7 @@ async function checkProjectManage() {
  assert.equal(menu.matches(':popover-open'),false,'Escape left the project menu open');
  assert.equal(document.activeElement,trigger,'Escape did not return focus to the menu button');
  trigger.click();await flush();
- assert.deepEqual([...menu.querySelectorAll('[role="menuitem"]')].map(n=>n.dataset.action),['project-rename','project-move','project-remove']);
+ assert.deepEqual([...menu.querySelectorAll('[role="menuitem"]')].map(n=>n.dataset.action),['project-rename','project-prefix','project-move','project-remove']);
  assert.equal(beta('project-rename').hasAttribute('disabled'),false);
  assert.equal(beta('project-remove').hasAttribute('disabled'),true);
  assert.equal(beta('project-move').getAttribute('title'),'실행 중');
@@ -364,7 +364,7 @@ assert.equal(run('route'),'/compare/report/sample');
 assert.deepEqual($('content').querySelectorAll('table')[0].querySelectorAll('th').map(n=>n.textContent),['arm','시도','passed','r1 PASS','라운드 평균','impl uncached','impl output','wall 평균','findings']);
 const summaryCells=$('content').querySelectorAll('table')[0].querySelectorAll('tbody td').map(n=>n.textContent);
 assert.deepEqual(summaryCells,['a','2','1','1/2 (50.0%)','1.5','12000','3000','4.5m','7']);
-for(const text of ['DESIGN §18.8','20쌍 이상','15%p 이내','비용 절반 이하','G-7/T-71','검토 2회차','12.0k/3.0k','4.5m'])assert.ok($('content').textContent.includes(text),text);
+for(const text of ['DESIGN §18.8','20쌍 이상','15%p 이내','비용 절반 이하','AL-7/T-71','검토 2회차','12.0k/3.0k','4.5m'])assert.ok($('content').textContent.includes(text),text);
 assert.equal($('content').querySelector('img'),null);assert.ok($('content').textContent.includes('<img src=x onerror=bad> "'));
 for(const [action,label] of [['goal-start','시작 중…'],['goal-stop','일시정지 중…']]) {
  run('state.goalPending='+JSON.stringify({goal:'g',action})+';paintCompare()');

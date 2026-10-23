@@ -38,7 +38,7 @@ for(const p of projects) {
  document.querySelector('[data-project-tab="overview"]').click();
  assert.equal(panel.querySelector('.detail-context'),null);
  assert.equal(panel.textContent.split(p.name).length-1,1,'overview also has a single project heading');
-  assert.deepEqual(panel.querySelectorAll('.overview-values dd').map(n=>n.textContent),[p.path,p.current?'main':'—',p.path+'/.theora/config/theora.json']);
+  assert.deepEqual(panel.querySelectorAll('.overview-values dd').map(n=>n.textContent),[p.path,p.prefix,p.current?'main':'—',p.path+'/.theora/config/theora.json']);
  document.querySelector('[data-project-tab="goals"]').click();
 }
 assert.equal(document.querySelector('#sidebar a[href="/ops"]'),null);

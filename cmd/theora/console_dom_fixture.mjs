@@ -76,7 +76,7 @@ class Element {
  contains(el){return el===this||this.children.some(n=>n.contains(el));}
  dispatchEvent(event){event.target??=this;if(event.type==='toggle')dispatch('toggle',event);this['on'+event.type]?.(event);for(const fn of this.handlers[event.type]||[])fn(event);return !event.defaultPrevented;}
  showModal(){this.open=true;this.setAttribute('open','');for(const fn of this.handlers.toggle||[])fn({newState:'open'});}
- close(value=''){this.open=false;this.returnValue=value;this.removeAttribute('open');for(const fn of this.handlers.close||[])fn();}
+ close(value=''){this.open=false;this.returnValue=value;this.removeAttribute('open');this.dispatchEvent({type:'close'});}
  matches(selector){if(selector===':popover-open')return !!this.popoverOpen;return selector.split(',').some(s=>match(this,s.trim()));}
  showPopover(){this.popoverOpen=true;this.dispatchEvent({type:'toggle',target:this,newState:'open'});}
  hidePopover(){this.popoverOpen=false;this.dispatchEvent({type:'toggle',target:this,newState:'closed'});}
@@ -131,7 +131,7 @@ let location=new URL('http://fixture.invalid/tasks');
 const entries=[location.href];let position=0;
 const history={pushState(_a,_b,path){entries.splice(++position);entries.push(new URL(path,location).href);location=new URL(entries[position]);context.location=location;},replaceState(_a,_b,path){entries[position]=new URL(path,location).href;location=new URL(entries[position]);context.location=location;}};
 const counts=(ready=0,blocked=0,pending=0,running=0)=>({ready,blocked,pending,running,done:1});
-const projects=[{id:'A',name:'Alpha',path:'/isolated/A',current:true,counts:counts(1)},{id:'B',name:'Beta',path:'/isolated/B',current:false,counts:counts(0,1)}];
+const projects=[{id:'A',name:'Alpha',prefix:'AL',path:'/isolated/A',current:true,counts:counts(1)},{id:'B',name:'Beta',prefix:'BE',path:'/isolated/B',current:false,counts:counts(0,1)}];
 const row=p=>({depth:0,project:p.id,project_name:p.name,goal:'g',id:'t',seq:1,goal_seq:1,goal_title:p.name+' Goal',title:p.name+' Task',status:p.current?'ready':'blocked',blocked_reason:p.current?'':'budget_exhausted: fixture',questions:['fixture question'],attempt:0,spec:'spec',before:[],after:[],touches:[],deps:[],links:[],runs:[],related:[],merged_commit:'',updated_at:'2026-10-15T12:00:00Z'});
 const rows=projects.map(row);
 const goals=projects.map(p=>({project:p.id,project_name:p.name,id:'g',seq:1,title:p.name+' Goal',status:'open',stopped:false,done:0,total:1,summary:'summary',tasks:[{...row(p),project:undefined}]}));
