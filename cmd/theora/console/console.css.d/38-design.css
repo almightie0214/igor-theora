@@ -76,7 +76,8 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-choice-answer{margin-bottom:0}
 .design-choice-done>.design-files{justify-content:flex-end;margin-top:var(--sp-2);gap:var(--sp-2)}
 .design-choice-done>.design-files:empty{display:none}
-.design-choice-meta{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:var(--sp-1);margin-top:var(--sp-2);color:var(--muted);font-size:var(--fs-xs);line-height:16px}
+.design-choice-meta{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:var(--sp-1);margin-top:var(--sp-2);color:var(--text-sub);font-size:var(--fs-xs);line-height:16px}
+#design-thread .design-choice-meta time{color:var(--text-sub)}
 .design-choice-reply{color:var(--text-sub);font-size:var(--fs-xs)}
 .design-choice-questions{display:flex;flex-direction:column;gap:8px;margin-top:16px}
 .design-choice-question{margin-top:0;padding:14px}
