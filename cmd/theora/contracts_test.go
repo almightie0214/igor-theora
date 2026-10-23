@@ -35,6 +35,7 @@ func TestAccountSelection(t *testing.T) {
 	t.Run("FileProviderDropsReasoningAfterSwitch", caseFileProviderDropsReasoningAfterSwitch)
 	t.Run("FileProviderCacheTTL", caseFileProviderCacheTTL)
 	t.Run("RefreshPinnedAccount", caseRefreshPinnedAccount)
+	t.Run("RefreshOtherProviders", caseRefreshOtherProviders)
 	t.Run("RefreshSkipped", caseRefreshSkipped)
 	t.Run("RefreshOutcomes", caseRefreshOutcomes)
 	t.Run("ScopedWindowSkipsOnlyThatModel", caseScopedWindowSkipsOnlyThatModel)
@@ -112,14 +113,12 @@ func caseRefreshPinnedAccount(t *testing.T) {
 	})
 	writeProviderOrder(t, p, `{"claude":["claude-2","claude"]}`, p.now())
 	req.Refresh = false
-	p.setCacheTTL("5m")
 	resp, err := p.Complete(contractContext(t), req)
 	if err != nil || !reflect.DeepEqual([]string{resp.Account, resp.Effort, resp.ServiceTier, resp.CacheTTL}, []string{"claude-2", "low", "default", "5m"}) {
 		t.Fatal(resp, err)
 	}
 	before := readFileString(t, p.statePath)
 	writeProviderOrder(t, p, `{"claude":["claude","claude-2"]}`, p.now().Add(time.Second))
-	p.setCacheTTL("1h")
 	req.Refresh = true
 	req.Items = append(req.Items, codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"reasoning","id":"rs_codex","encrypted_content":"private"}`)})
 	resp, err = p.Complete(contractContext(t), req)
@@ -139,13 +138,14 @@ func caseRefreshPinnedAccount(t *testing.T) {
 }
 
 func caseRefreshSkipped(t *testing.T) {
-	for _, name := range []string{"missing", "rejected", "exhausted", "provider", "model", "quota", "non-Claude"} {
+	for _, name := range []string{"missing", "rejected", "exhausted", "provider", "model", "quota"} {
 		t.Run(name, func(t *testing.T) {
 			p, req, sent := cacheRefreshProvider(t, func(w http.ResponseWriter, r *http.Request) { t.Error("skipped refresh reached HTTP") })
 			p.state.CacheKeys[req.CacheKey] = accountCache{Account: "claude-2", Model: req.Model, At: p.now()}
 			switch name {
 			case "missing":
 				delete(p.state.CacheKeys, req.CacheKey)
+				req.Provider, req.Model = "", ""
 			case "rejected", "exhausted":
 				p.state.Accounts["claude-2"] = accountState{State: name}
 			case "provider":
@@ -154,9 +154,6 @@ func caseRefreshSkipped(t *testing.T) {
 				req.Model = "different"
 			case "quota":
 				p.quotas["claude-2"] = codex.Quota{Windows: []codex.QuotaWindow{{Label: "5h", UsedPercent: 100, ResetsAt: p.now().Add(time.Hour)}}}
-			case "non-Claude":
-				req.Provider = "codex"
-				p.state.CacheKeys[req.CacheKey] = accountCache{Account: "codex", Model: req.Model}
 			}
 			p.saveAccountState()
 			before := readFileString(t, p.statePath)
@@ -465,7 +462,7 @@ func caseConsoleSharedSettingsWrite(t *testing.T) {
 	t.Parallel()
 	dir, _, c, h := writeConsole(t)
 	shared := t.TempDir()
-	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"limits":{"max_attempts":7},"cache":{"claude_ttl":"5m"}}`)
+	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"limits":{"max_attempts":7},"cache":{"keep_alive":{"claude":false}}}`)
 	writeTestFile(t, projectConfigPath(dir), sharedOwnSettings(t, shared))
 	ownBefore := readFileString(t, projectConfigPath(dir))
 	c.wakeEngine = func(project, address string) {
@@ -486,14 +483,14 @@ func caseConsoleSharedSettingsWrite(t *testing.T) {
 	}
 	for _, save := range []struct{ path, body string }{
 		{"/settings/limits", `{"max_parallel_tasks":4,"compaction_percent":80}`},
-		{"/settings/cache", `{"claude_ttl":"1h"}`},
+		{"/settings/cache", `{"keep_alive":{"claude":true,"xai":true}}`},
 	} {
 		if r := consolePost(h, save.path, save.body); r.Code != 200 {
 			t.Fatal(save.path, r.Code, r.Body)
 		}
 	}
 	cfg, err := config.Load(projectConfigPath(dir))
-	if err != nil || cfg.Limits.MaxParallelTasks != 4 || cfg.Cache.ClaudeTTL != "1h" || cfg.Limits.MaxAttempts != 7 {
+	if err != nil || cfg.Limits.MaxParallelTasks != 4 || !cfg.Cache.Enabled("claude") || !cfg.Cache.Enabled("xai") || cfg.Limits.MaxAttempts != 7 {
 		t.Fatal("shared file did not take the saves", cfg, err)
 	}
 	if readFileString(t, projectConfigPath(dir)) != ownBefore {
@@ -795,41 +792,40 @@ func TestSettingsReload(t *testing.T) {
 	t.Run("SettingsReloadFileVersions", caseSettingsReloadFileVersions)
 	t.Run("SettingsReloadInvalidJSON", caseSettingsReloadInvalidJSON)
 	t.Run("SettingsReloadSingleRead", caseSettingsReloadSingleRead)
-	t.Run("SettingsReloadCacheTTL", caseSettingsReloadCacheTTL)
+	t.Run("SettingsReloadKeepAlive", caseSettingsReloadKeepAlive)
 	t.Run("SettingsReloadSharedFile", caseSettingsReloadSharedFile)
 }
 
-func caseSettingsReloadCacheTTL(t *testing.T) {
+func caseSettingsReloadKeepAlive(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
-	writeTestFile(t, path, `{"cache":{"claude_ttl":"5m"}}`)
+	writeTestFile(t, path, `{"cache":{"keep_alive":{"claude":false}}}`)
 	cfg, err := config.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var applied []string
+	p := newFileProvider(t.TempDir(), quietLogger())
 	r := newSettingsReader(cfg, quietLogger(), func(context.Context, string) (*codex.Client, error) {
 		return nil, codex.ErrNotLoggedIn
-	}).withCacheTTL(func(ttl string) { applied = append(applied, ttl) })
+	}).withKeepAlive(p.setKeepAlive)
 	for _, tc := range []struct {
-		name string
-		data string
-		// want is the applied list, or nil for a rejected file that changes nothing.
-		want []string
+		name        string
+		data        string
+		claude, xai bool
 	}{
-		{"unchanged file", `{"cache":{"claude_ttl":"5m"}}`, []string{"5m"}},
-		{"invalid", `{"cache":{"claude_ttl":"2h"}}`, []string{"5m"}},
-		{"changed", `{"cache":{"claude_ttl":"1h"}}`, []string{"5m", "1h"}},
-		{"absent key", `{}`, []string{"5m", "1h", "1h"}},
+		{"unchanged file", `{"cache":{"keep_alive":{"claude":false}}}`, false, false},
+		{"invalid", `{"cache":{"keep_alive":{"xai":null}}}`, false, false},
+		{"changed", `{"cache":{"keep_alive":{"claude":false,"xai":true}}}`, false, true},
+		{"absent key", `{}`, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeTestFile(t, path, tc.data)
 			s, err := r.reload(context.Background())
-			rejected := tc.data == `{"cache":{"claude_ttl":"2h"}}`
+			rejected := tc.name == "invalid"
 			if (err != nil) != rejected || (s == nil) != rejected {
 				t.Fatalf("reload = %v, %v", s, err)
 			}
-			if !reflect.DeepEqual(applied, tc.want) {
-				t.Fatalf("applied %v; want %v", applied, tc.want)
+			if p.keepAlive("claude") != tc.claude || p.keepAlive("xai") != tc.xai {
+				t.Fatalf("keep alive claude=%v xai=%v", p.keepAlive("claude"), p.keepAlive("xai"))
 			}
 		})
 	}

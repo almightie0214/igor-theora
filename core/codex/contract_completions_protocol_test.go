@@ -22,6 +22,7 @@ func TestCompletionsProtocol(t *testing.T) {
 	}{
 		{"RequestBody", checkCompletionsRequestBody},
 		{"BodyOptions", checkCompletionsBodyOptions},
+		{"RefreshOutputLimit", func(t *testing.T) { checkRefreshOutputLimit(t, completionsBody, "max_tokens") }},
 		{"UnsupportedItems", checkCompletionsUnsupportedItems},
 		{"DecodeStream", checkCompletionsDecodeStream},
 		{"FinishReasons", checkCompletionsFinishReasons},

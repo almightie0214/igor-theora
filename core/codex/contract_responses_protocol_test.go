@@ -24,8 +24,51 @@ func TestResponsesProtocol(t *testing.T) {
 		{"XAIOptionsMatchDesign", checkXAIOptionsMatchDesign},
 		{"CoralWireAndReasoning", checkCoralWireAndReasoning},
 		{"ServiceTierDefaultNotSent", checkServiceTierDefaultNotSent},
+		{"RefreshOutputLimit", checkResponsesRefreshOutputLimit},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkResponsesRefreshOutputLimit(t *testing.T) {
+	for _, enc := range []struct {
+		name string
+		fn   func(Request) ([]byte, error)
+	}{{"codex", requestBody}, {"xai", XAIOptions().Encode}, {"coral", CoralOptions().Encode}} {
+		t.Run(enc.name, func(t *testing.T) {
+			checkRefreshOutputLimit(t, enc.fn, "max_output_tokens")
+		})
+	}
+}
+
+func checkRefreshOutputLimit(t *testing.T, encode func(Request) ([]byte, error), key string) {
+	for _, cap := range []int{0, 23} {
+		request := Request{Model: "m", Effort: "high", ServiceTier: "priority", Instructions: "rules", RunID: "run", CacheKey: "cache",
+			Items: []Item{{Kind: "message", Role: "user", Text: "hello"},
+				{Kind: "function_call", CallID: "c", Name: "read", Arguments: "{}"},
+				{Kind: "function_call_output", CallID: "c", Output: "contents"}},
+			Tools:        []ToolSpec{{Name: "read", Description: "read file", Parameters: json.RawMessage(`{"type":"object"}`)}},
+			OutputSchema: json.RawMessage(`{"type":"object"}`), Refresh: true, MaxOutputTokens: cap}
+		got, err := encode(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantCap := cap
+		if wantCap == 0 {
+			wantCap = 16
+		}
+		var body map[string]any
+		if err := json.Unmarshal(got, &body); err != nil {
+			t.Fatal(err)
+		}
+		if body[key] != float64(wantCap) {
+			t.Fatalf("%s = %v; want %d", key, body[key], wantCap)
+		}
+		request.Refresh, request.MaxOutputTokens = false, wantCap
+		want, err := encode(request)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("refresh changed the rest of the body: %s != %s; %v", got, want, err)
+		}
 	}
 }
 

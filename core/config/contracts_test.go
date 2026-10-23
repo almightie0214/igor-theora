@@ -116,8 +116,8 @@ func TestConfigWrites(t *testing.T) {
 			}
 		}},
 		{"SaveLimitsDropsUnknownKeys", checkSaveLimitsDropsUnknownKeys},
-		{"SaveCacheKeepsOtherKeys", checkSaveCacheKeepsOtherKeys},
-		{"SaveCacheRejectsInvalid", checkSaveCacheRejectsInvalid},
+		{"SaveKeepAliveKeepsOtherKeys", checkSaveKeepAliveKeepsOtherKeys},
+		{"SaveKeepAliveRejectsInvalid", checkSaveKeepAliveRejectsInvalid},
 		{"SaveRetro", checkSaveRetro},
 		{"ShownModelsConfig", checkShownModelsConfig},
 		{"AssistantSave", checkAssistantSave},
@@ -412,7 +412,9 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 		`{"limits":{"compaction_percent":49}}`, `{"limits":{"compaction_percent":96}}`,
 		`{"limits":{"compaction_percent":0}}`, `{"limits":{"compaction_percent":null}}`,
 		`{"limits":{"compaction_percent":80.5}}`, `{"limits":{"compaction_percent":"80"}}`,
-		`{"cache":{"claude_ttl":"2h"}}`, `{"cache":{"claude_ttl":""}}`, `{"cache":{"claude_ttl":5}}`, `{"cache":{"claude_ttl":null}}`,
+		`{"cache":{"keep_alive":{"codex":"true"}}}`, `{"cache":{"keep_alive":{"codex":1}}}`,
+		`{"cache":{"keep_alive":{"codex":null}}}`, `{"cache":{"keep_alive":null}}`,
+		`{"cache":{"keep_alive":{"unknown":true}}}`, `{"cache":{"keep_alive":[]}}`,
 		`{"tools":{"run_timeout":"-1s"}}`, `{"limits":{"max_run_duration":"0s"}}`,
 		`{"limits":{"provider_backoff_initial":"0s"}}`, `{"limits":{"provider_backoff_max":"0s"}}`,
 		`{"limits":{"provider_backoff_initial":"31m"}}`,
@@ -561,7 +563,7 @@ func checkLimitsRaw(t *testing.T, original, data []byte) {
 	}
 }
 
-func checkSaveCacheKeepsOtherKeys(t *testing.T) {
+func checkSaveKeepAliveKeepsOtherKeys(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "theora.json")
 	original := []byte(`{
@@ -576,7 +578,7 @@ func checkSaveCacheKeepsOtherKeys(t *testing.T) {
 	if err := os.Link(path, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveCache(path, "5m"); err != nil {
+	if err := SaveKeepAlive(path, map[string]bool{"claude": false, "codex": true}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)
@@ -590,18 +592,22 @@ func checkSaveCacheKeepsOtherKeys(t *testing.T) {
 		}
 	}
 	cfg, err := Load(path)
-	if err != nil || cfg.Cache.ClaudeTTL != "5m" {
+	if err != nil || !reflect.DeepEqual(cfg.Cache.KeepAlive, map[string]bool{"claude": false, "codex": true, "xai": false, "coral": false, "hive": false}) {
 		t.Fatal(cfg.Cache, err)
 	}
 	prior, err := os.ReadFile(old)
 	if err != nil || string(prior) != string(original) {
 		t.Fatalf("non-atomic replacement: %s %v", prior, err)
 	}
-	if err := SaveCache(path, "1h"); err != nil {
+	if err := SaveKeepAlive(path, map[string]bool{}); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, err = Load(path); err != nil || cfg.Cache.ClaudeTTL != "1h" {
+	if cfg, err = Load(path); err != nil || !reflect.DeepEqual(cfg.Cache.KeepAlive, Default("", "").Cache.KeepAlive) {
 		t.Fatal(cfg.Cache, err)
+	}
+	cache := rawFields(t, rawFields(t, assistantData(t, path))["cache"])
+	if string(cache["keep_alive"]) != "{}" {
+		t.Fatalf("keep_alive was not replaced: %s", cache["keep_alive"])
 	}
 }
 
@@ -613,33 +619,46 @@ func rawFields(t *testing.T, data []byte) map[string]json.RawMessage {
 	return fields
 }
 
-func checkSaveCacheRejectsInvalid(t *testing.T) {
+func checkSaveKeepAliveRejectsInvalid(t *testing.T) {
 	t.Parallel()
 	original := []byte(`{"roles":{"implementer":{"model":"custom"}}}`)
-	for _, ttl := range []string{"", "2h", "5min", "1H"} {
+	for _, values := range []map[string]bool{nil, {"unknown": true}} {
 		path := filepath.Join(t.TempDir(), "theora.json")
 		if err := os.WriteFile(path, original, 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := SaveCache(path, ttl); err == nil {
-			t.Fatalf("accepted claude_ttl %q", ttl)
+		if err := SaveKeepAlive(path, values); err == nil {
+			t.Fatalf("accepted keep_alive %v", values)
 		}
 		if data, err := os.ReadFile(path); err != nil || string(data) != string(original) {
-			t.Fatalf("rejected %q changed the file: %s %v", ttl, data, err)
+			t.Fatalf("rejected %v changed the file: %s %v", values, data, err)
 		}
 	}
 }
 
 func checkConfigCacheDefault(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "theora.json")
-	for _, data := range []string{`{}`, `{"cache":{}}`} {
+	for _, data := range []string{`{}`, `{"cache":{}}`, `{"cache":{"keep_alive":{}}}`, `{"cache":{"claude_ttl":null}}`} {
 		cfg, err := Parse(path, []byte(data))
-		if err != nil || cfg.Cache.ClaudeTTL != "1h" {
+		if err != nil || len(cfg.Cache.KeepAlive) != len(Providers) {
 			t.Fatalf("%s: cache=%+v err=%v", data, cfg.Cache, err)
 		}
+		for _, provider := range Providers {
+			if cfg.Cache.Enabled(provider) != (provider == "claude") {
+				t.Fatalf("%s: cache=%+v", data, cfg.Cache)
+			}
+		}
 	}
-	cfg, err := Parse(path, []byte(`{"cache":{"claude_ttl":"5m"}}`))
-	if err != nil || cfg.Cache.ClaudeTTL != "5m" {
-		t.Fatalf("explicit 5m: cache=%+v err=%v", cfg.Cache, err)
+	cfg, err := Parse(path, []byte(`{"cache":{"keep_alive":{"claude":false,"codex":true,"xai":true,"coral":true,"hive":true}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, provider := range Providers {
+		if cfg.Cache.Enabled(provider) != (provider != "claude") {
+			t.Fatalf("explicit toggles: cache=%+v", cfg.Cache)
+		}
+	}
+	if !(Cache{}).Enabled("claude") || (Cache{}).Enabled("codex") {
+		t.Fatal("zero cache did not use provider defaults")
 	}
 }

@@ -275,6 +275,8 @@ func responsesBody(req Request, include bool) ([]byte, error) {
 		"store":            false, "stream": true}
 	if req.MaxOutputTokens > 0 {
 		body["max_output_tokens"] = req.MaxOutputTokens
+	} else if req.Refresh {
+		body["max_output_tokens"] = 16
 	}
 	// Codex always sends tool_choice; xAI rejects it when no tools are supplied.
 	if include || len(req.Tools) > 0 {

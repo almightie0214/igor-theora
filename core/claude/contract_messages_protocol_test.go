@@ -343,12 +343,15 @@ func checkRefreshBody(t *testing.T) {
 		{"Completions", codex.HiveOptions(), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req.Refresh = false
+			req.Refresh, req.MaxOutputTokens = false, 0
+			if !tc.claude {
+				req.MaxOutputTokens = 16
+			}
 			plain, err := tc.opts.Encode(req)
 			if err != nil {
 				t.Fatal(err)
 			}
-			req.Refresh = true
+			req.Refresh, req.MaxOutputTokens = true, 0
 			got, err := tc.opts.Encode(req)
 			if err != nil {
 				t.Fatal(err)

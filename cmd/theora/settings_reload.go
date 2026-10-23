@@ -14,23 +14,22 @@ import (
 
 // Tick calls reload serially. The hash records rejected versions and both files of one version, so a shared-file-only change counts (§11.6, §15.5).
 type settingsReader struct {
-	path      string
-	last      string
-	project   config.Project
-	judge     *config.Judge
-	logger    *slog.Logger
-	client    func(context.Context, string) (*codex.Client, error)
-	applyTTL  func(string)
-	afterRead func() // test hook: a save between reading and parsing
+	path           string
+	last           string
+	project        config.Project
+	judge          *config.Judge
+	logger         *slog.Logger
+	client         func(context.Context, string) (*codex.Client, error)
+	applyKeepAlive func(map[string]bool)
+	afterRead      func() // test hook: a save between reading and parsing
 }
 
 func newSettingsReader(cfg config.Config, logger *slog.Logger, client func(context.Context, string) (*codex.Client, error)) *settingsReader {
 	return &settingsReader{path: projectConfigPath(cfg.Project.Path), project: cfg.Project, judge: cfg.Judge, logger: logger, client: client}
 }
 
-// Publishes a new Claude cache time so the next Claude request of an open run uses it (§11.6).
-func (r *settingsReader) withCacheTTL(apply func(string)) *settingsReader {
-	r.applyTTL = apply
+func (r *settingsReader) withKeepAlive(apply func(map[string]bool)) *settingsReader {
+	r.applyKeepAlive = apply
 	return r
 }
 
@@ -64,8 +63,8 @@ func (r *settingsReader) reload(ctx context.Context) (*engine.Settings, error) {
 	if err != nil {
 		return nil, err
 	}
-	if r.applyTTL != nil {
-		r.applyTTL(cfg.Cache.ClaudeTTL)
+	if r.applyKeepAlive != nil {
+		r.applyKeepAlive(cfg.Cache.KeepAlive)
 	}
 	return &engine.Settings{Roles: roles, Retro: cfg.Retro, Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow}, nil
 }
