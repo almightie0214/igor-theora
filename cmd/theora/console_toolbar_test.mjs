@@ -16,7 +16,6 @@ run(`
   if(url.pathname==='/api/compare')return reply({compares:[{id:'sample',arms:[{name:'a',provider:'codex',model:'m'}],pairs:2,tasks:{done:1,total:4},summary:[{arm:'a',passed:1,n:2}]}]});
   if(url.pathname==='/api/compare/report/sample')return reply({id:'sample',goal:'g',arms:[{name:'a',provider:'codex',model:'m'}],summary:[{arm:'a',n:2,passed:1,r1_passed:1,r1_pass_rate:0.5,rounds_mean:1.5,implement_uncached:12000,implement_output:3000,wall_mean_min:4.5,findings:7}],pairs:[{pair:1,source:'g/t',source_title:'<img src=x onerror=bad> \"',source_seq:{goal:7,task:71},arms:{a:{task:'p1-a',finished:true,outcome:'passed',rounds:2,implement_uncached:12000,implement_output:3000,wall_min:4.5}}}],tasks:{done:1,total:2},pairs_total:1});
   if(url.pathname==='/api/settings')return reply({accounts:[],models:{},roles:{},telegram:{}});
-  if(url.pathname==='/api/settings/budget')return reply({limits:{},measured:{}});
   if(url.pathname==='/api/settings/cache')return reply({days:7,since:null,rows:[]});
   const response=await toolbarFetch(path,options);
   if(url.pathname==='/api/project-board'){
@@ -324,22 +323,22 @@ async function checkShellRoutes() {
   assert.equal($('quota-menu').querySelector('summary'),summary);assert.equal(summary.parent,summaryParent);assert.equal(summaryParent.children.indexOf(summary),summaryIndex);
   assert.equal($('collapse'),collapse);assert.equal(collapse.parent,collapseParent);assert.equal(collapseParent.children.indexOf(collapse),collapseIndex);
  }
- run(`const shellFetch=fetch;let settingsReads=0,budgetReads=0,settingsRelease,budgetRelease;fetch=async(path,options)=>{
+ run(`const shellFetch=fetch;let settingsReads=0,cacheReads=0,settingsRelease,cacheRelease;fetch=async(path,options)=>{
   const url=new URL(path,location);
   if(url.pathname==='/api/settings'){settingsReads++;if(settingsRelease===null)await new Promise(r=>settingsRelease=r);}
-  if(url.pathname==='/api/settings/budget'){budgetReads++;if(budgetRelease===null)await new Promise(r=>budgetRelease=r);}
+  if(url.pathname==='/api/settings/cache'){cacheReads++;if(cacheRelease===null)await new Promise(r=>cacheRelease=r);}
   return shellFetch(path,options);
  };`);
- await move('/settings/accounts');assert.equal(run('settingsReads'),1);assert.equal(run('budgetReads'),0);
- await move('/settings/notify');assert.equal(run('settingsReads'),1);assert.equal(run('budgetReads'),0);
+ await move('/settings/accounts');assert.equal(run('settingsReads'),1);assert.equal(run('cacheReads'),0);
+ await move('/settings/notify');assert.equal(run('settingsReads'),1);assert.equal(run('cacheReads'),0);
  await move('/tasks');await move('/settings/accounts');assert.equal(run('settingsReads'),2);
  await move('/tasks');run('settingsRelease=null');const late=run("navigate('/settings/accounts')");await flush();
  await move('/tasks');const board=$('board');run('settingsRelease()');await late;await flush();assert.equal($('board'),board);assert.equal(document.querySelector('.settings-layout'),null);
- await move('/settings/accounts');run('budgetRelease=null');await move('/settings/execution');assert.equal(run('budgetReads'),1);
- const old=document.querySelector('.budget-card');let writes=0;Object.defineProperty(old,'outerHTML',{set(){writes++;}});
- await move('/settings/accounts');await move('/settings/execution');assert.equal(run('budgetReads'),2);
- assert.notEqual(document.querySelector('.budget-card'),old);
- run('budgetRelease()');await flush();assert.equal(writes,0,'late budget response painted an obsolete card');
+ await move('/settings/accounts');run('cacheRelease=null');await move('/settings/execution');assert.equal(run('cacheReads'),1);
+ const old=document.querySelector('[data-cache-report]');let writes=0;Object.defineProperty(old,'innerHTML',{set(){writes++;}});
+ await move('/settings/accounts');await move('/settings/execution');assert.equal(run('cacheReads'),2);
+ assert.notEqual(document.querySelector('[data-cache-report]'),old);
+ run('cacheRelease()');await flush();assert.equal(writes,0,'late cache response painted an obsolete card');
  run('fetch=shellFetch');
  const root=document.createElement('div'),roles=Object.fromEntries(['implementer','reviewer','maestro','briefer','curator','retro'].map(k=>[k,[]]));
  root.innerHTML=V.settings({accounts:[],roles,models:{},roles_inherited:{maestro:'implementer',briefer:'maestro'}},'roles');
@@ -351,7 +350,7 @@ async function checkShellRoutes() {
  assert.equal(V.quotaChoice([{...choices[0],connected:false}], 'codex').key,'first');assert.equal(V.quotaChoice([], 'missing'),undefined);
  const account=root.querySelector('[data-quota]');assert.equal(account.dataset.quota,hostile);assert.ok(account.textContent.includes(hostile));
  assert.equal(account.getAttribute('role'),'button');assert.equal(account.getAttribute('tabindex'),'0');assert.equal(account.getAttribute('aria-pressed'),'true');assert.equal(account.querySelector('img,[onerror]'),null);
- console.log('PASS home/usage-view, usage column order/model responses, graph search, quota summary/collapse identity; settings entry/submenu/late response, budget only on tab and late card ignored');
+ console.log('PASS home/usage-view, usage column order/model responses, graph search, quota summary/collapse identity; settings entry/submenu/late response, cache only on tab and late report ignored');
 }
 console.log('PASS page toolbar: actual route rendering, left/right controls on five screens, hidden design/settings/report, plain board/done titles, selected-project name only in option text, auto-start title, refresh and route round-trip');
 

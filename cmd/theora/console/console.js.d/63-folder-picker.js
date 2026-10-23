@@ -116,6 +116,31 @@ async function toggleFolder(dialog,path) {
  if(node.open && !node.loading && (node.children===null || node.stale)){await readFolder(dialog,node,true);return;}
  paintFolders(dialog);
 }
+function folderKey(dialog,event) {
+ if(dialog.busy || event.isComposing || event.defaultPrevented)return;
+ if(!['ArrowDown','ArrowUp','ArrowRight','ArrowLeft','Home','End','Enter'].includes(event.key))return;
+ const rows=folderRows(dialog);if(!rows.length)return;
+ const index=rows.findIndex(row=>row.path===dialog.folder.selected),node=rows[Math.max(0,index)];
+ let path=node.path;
+ event.preventDefault();dialog.querySelector('#folder-error').textContent='';
+ switch(event.key) {
+  case 'ArrowDown':path=rows[Math.min(index+1,rows.length-1)].path;break;
+  case 'ArrowUp':path=rows[Math.max(0,index-1)].path;break;
+  case 'Home':path=rows[0].path;break;
+  case 'End':path=rows[rows.length-1].path;break;
+  case 'ArrowRight':
+   if(!node.open && (node.children===null || node.children.length || node.stale))toggleFolder(dialog,path);
+   else if(node.open && node.children?.length)path=node.children[0];
+   break;
+  case 'ArrowLeft':
+   if(node.open)toggleFolder(dialog,path);
+   else path=rows.slice(0,Math.max(0,index)).reverse().find(row=>row.level<node.level)?.path||path;
+   break;
+  case 'Enter':toggleFolder(dialog,path);break;
+ }
+ selectFolder(dialog,path);
+ const row=folderRow(dialog,path);row.focus({preventScroll:true});row.scrollIntoView({block:'nearest'});
+}
 function folderDialog(opener) {
  const project=$('project-dialog'),input=$('project-path');
  if($('folder-dialog') || !project?.open || project.busy || !input || opener.disabled)return;
@@ -127,6 +152,7 @@ function folderDialog(opener) {
  dialog.querySelector('#folder-name').addEventListener('keydown',event=>{
   if(event.key==='Enter' && !event.isComposing){event.preventDefault();createFolder(dialog);}
  });
+ dialog.querySelector('#folder-list').addEventListener('keydown',event=>folderKey(dialog,event));
  dialog.querySelector('#folder-list').addEventListener('dblclick',event=>{
   const row=event.target.closest('[role=treeitem]');if(row)toggleFolder(dialog,row.dataset.path);
  });
