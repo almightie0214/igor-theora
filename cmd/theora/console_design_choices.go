@@ -68,30 +68,56 @@ func designRoleWindow(role config.Role, models config.Models) (config.RoleWindow
 
 func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s *store.Store, target consoleTarget) (consoleRow, int, error) {
 	var in struct {
-		designInput
-		Source  int64                `json:"source_turn_id"`
-		Answers []store.DesignAnswer `json:"answers"`
+		Chat           int64           `json:"chat"`
+		Source         int64           `json:"source_turn_id"`
+		Model          json.RawMessage `json:"model"`
+		Mode           string          `json:"mode"`
+		RequestID      string          `json:"request_id"`
+		AcceptsChoices bool            `json:"accepts_choices"`
+		Answers        []struct {
+			OptionID    string  `json:"option_id"`
+			Text        *string `json:"text"`
+			Attachments []struct {
+				Name string `json:"name"`
+				Mime string `json:"mime"`
+				Data []byte `json:"data"`
+			} `json:"attachments"`
+		} `json:"answers"`
 	}
 	if err := decodeConsole(data, &in); err != nil {
 		return nil, 400, err
 	}
-	input, err := in.turnInput(true)
+	input, err := (designInput{Chat: in.Chat, Model: in.Model, Mode: in.Mode, RequestID: in.RequestID, AcceptsChoices: in.AcceptsChoices}).turnInput(true)
 	if err != nil {
 		return nil, 400, err
 	}
-	if in.Chat <= 0 || in.Source <= 0 || len(in.Attachments) != 0 || (in.Mode != "" && in.Mode != "send") || in.Text != "" {
-		return nil, 400, errors.New("질문 답은 chat, source_turn_id와 질문 수만큼의 answers(option_id 또는 text 하나, text 합 32 KiB 이하)가 필요합니다")
+	if in.Chat <= 0 || in.Source <= 0 || (in.Mode != "" && in.Mode != "send") {
+		return nil, 400, errors.New("질문 답은 chat, source_turn_id와 질문 수만큼의 answers(option_id·text·첨부, text 합 32 KiB 이하)가 필요합니다")
+	}
+	answers := make([]store.DesignAnswer, 0, len(in.Answers))
+	for _, answer := range in.Answers {
+		item := store.DesignAnswer{OptionID: answer.OptionID, Files: len(answer.Attachments)}
+		if answer.Text != nil {
+			if strings.TrimSpace(*answer.Text) == "" {
+				return nil, 400, errors.New("답 text는 공백만일 수 없습니다")
+			}
+			item.Text = *answer.Text
+		}
+		answers = append(answers, item)
+		for _, file := range answer.Attachments {
+			input.Attachments = append(input.Attachments, store.DesignAttachment{Name: file.Name, Mime: file.Mime, Data: file.Data})
+		}
 	}
 	// Cloning copies the source scope; serialize it with scope edits and labels.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.telegram.chatMu.Lock()
 	defer c.telegram.chatMu.Unlock()
-	prior, err := s.FindDesignRequest(ctx, in.Chat, in.Source, in.Answers, input)
+	prior, err := s.FindDesignRequest(ctx, in.Chat, in.Source, answers, input)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return c.designDeliveryResult(ctx, s, in.Chat, prior, err, target)
 	}
-	if code, err := designChoiceAnswers(ctx, s, in.Chat, in.Source, in.Answers); err != nil {
+	if code, err := designChoiceAnswers(ctx, s, in.Chat, in.Source, answers); err != nil {
 		return nil, code, err
 	}
 	var code int
@@ -99,7 +125,7 @@ func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s 
 	if err != nil {
 		return nil, code, err
 	}
-	d, err := s.AnswerDesignChoice(ctx, in.Chat, in.Source, in.Answers, input, c.now())
+	d, err := s.AnswerDesignChoice(ctx, in.Chat, in.Source, answers, input, c.now())
 	return c.designDeliveryResult(ctx, s, in.Chat, d, err, target)
 }
 
@@ -142,17 +168,14 @@ func designAnswersValid(card designAnswerCard, answers []store.DesignAnswer) (in
 	}
 	total := 0
 	for i, item := range answers {
-		if (item.OptionID == "") == (item.Text == "") {
-			return 400, errors.New("답마다 option_id 또는 text 하나만 적으세요")
+		if item.OptionID == "" && item.Text == "" && item.Files == 0 {
+			return 400, errors.New("답마다 option_id·text·첨부 중 하나 이상이 필요합니다")
 		}
-		if item.OptionID == "" {
-			if strings.TrimSpace(item.Text) == "" {
-				return 400, errors.New("답마다 option_id 또는 text 하나만 적으세요")
-			}
-			total += len(item.Text)
-			continue
+		if item.Text != "" && strings.TrimSpace(item.Text) == "" {
+			return 400, errors.New("답 text는 공백만일 수 없습니다")
 		}
-		if !designOptionIn(card.Questions[i].Options, item.OptionID) {
+		total += len(item.Text)
+		if item.OptionID != "" && !designOptionIn(card.Questions[i].Options, item.OptionID) {
 			return 400, errors.New("option_id가 질문에 없습니다")
 		}
 	}

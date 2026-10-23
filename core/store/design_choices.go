@@ -48,8 +48,21 @@ func nullableDesignChoice(raw json.RawMessage) any {
 }
 
 func designChoiceHash(chat, source int64, answers []DesignAnswer, input DesignTurnInput) (string, error) {
-	if input.RequestID == "" || source <= 0 || chat <= 0 || len(input.Attachments) != 0 || (input.Mode != "" && input.Mode != "send") {
-		return "", errors.New("design choice answer requires chat, source, request id and no attachments or queue mode")
+	if input.RequestID == "" || source <= 0 || chat <= 0 || (input.Mode != "" && input.Mode != "send") {
+		return "", errors.New("design choice answer requires chat, source, request id and no queue mode")
+	}
+	remaining := len(input.Attachments)
+	for _, answer := range answers {
+		if answer.Files < 0 || answer.Files > remaining {
+			return "", errors.New("design answer file counts do not match attachments")
+		}
+		remaining -= answer.Files
+	}
+	if remaining != 0 {
+		return "", errors.New("design answer file counts do not match attachments")
+	}
+	if err := checkDesignAttachments(input.Attachments); err != nil {
+		return "", err
 	}
 	hash, err := designRequestHash(chat, input)
 	if err != nil {
@@ -96,7 +109,7 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, answ
 	if err != nil {
 		return d, err
 	}
-	text, err := designChoiceText(raw, answers)
+	text, err := designChoiceText(raw, answers, input.Attachments)
 	if err != nil {
 		return d, err
 	}
@@ -104,11 +117,7 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, answ
 	if err != nil {
 		return d, err
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO design_turns(chat_id,kind,text,model,created_at,delivery,request_id,request_hash,accepts_choices,source_turn_id) VALUES(?,'answer',?,?,?,'ready',?,?,?,?)`, chat, text, input.Model, timestamp(at), input.RequestID, hash, input.AcceptsChoices, source)
-	if err != nil {
-		return d, err
-	}
-	id, err := res.LastInsertId()
+	id, err := insertDesignChoice(ctx, tx, chat, source, text, hash, input, at)
 	if err != nil {
 		return d, err
 	}
@@ -122,12 +131,25 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, answ
 	return d, tx.Commit()
 }
 
+func insertDesignChoice(ctx context.Context, tx *sql.Tx, chat, source int64, text, hash string, input DesignTurnInput, at time.Time) (int64, error) {
+	res, err := tx.ExecContext(ctx, `INSERT INTO design_turns(chat_id,kind,text,model,created_at,delivery,request_id,request_hash,accepts_choices,source_turn_id) VALUES(?,'answer',?,?,?,'ready',?,?,?,?)`, chat, text, input.Model, timestamp(at), input.RequestID, hash, input.AcceptsChoices, source)
+	if err != nil {
+		return 0, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	return id, insertDesignAttachments(ctx, tx, id, input.Attachments)
+}
+
 type DesignAnswer struct {
 	OptionID string `json:"option_id,omitempty"`
 	Text     string `json:"text,omitempty"`
+	Files    int    `json:"files,omitempty"`
 }
 
-func designChoiceText(raw string, answers []DesignAnswer) (string, error) {
+func designChoiceText(raw string, answers []DesignAnswer, files []DesignAttachment) (string, error) {
 	var choice struct {
 		Questions []struct {
 			Title   string `json:"title"`
@@ -145,8 +167,11 @@ func designChoiceText(raw string, answers []DesignAnswer) (string, error) {
 	}
 	total, lines := 0, make([]string, 0, len(answers))
 	for i, answer := range answers {
-		if (answer.OptionID == "") == (answer.Text == "") {
-			return "", errors.New("design answer requires exactly one option or nonblank free text")
+		if answer.OptionID == "" && answer.Text == "" && answer.Files == 0 {
+			return "", errors.New("design answer requires an option, text or attachments")
+		}
+		if answer.Text != "" && strings.TrimSpace(answer.Text) == "" {
+			return "", errors.New("design answer text must not be blank")
 		}
 		text := answer.Text
 		if answer.OptionID != "" {
@@ -159,14 +184,31 @@ func designChoiceText(raw string, answers []DesignAnswer) (string, error) {
 			if text == "" {
 				return "", errors.New("design answer option is not in the question")
 			}
-		} else if strings.TrimSpace(text) == "" {
-			return "", errors.New("design answer requires exactly one option or nonblank free text")
+			if answer.Text != "" {
+				text += " — " + answer.Text
+			}
 		}
 		total += len(answer.Text)
 		if total > 32768 {
 			return "", errors.New("design answer text exceeds 32 KiB")
 		}
+		text = designAnswerFileText(text, files[:answer.Files])
+		files = files[answer.Files:]
 		lines = append(lines, choice.Questions[i].Title+": "+strings.ReplaceAll(text, "\n", "\n  "))
 	}
 	return strings.Join(lines, "\n"), nil
+}
+
+func designAnswerFileText(text string, files []DesignAttachment) string {
+	if len(files) == 0 {
+		return text
+	}
+	names := make([]string, 0, len(files))
+	for _, file := range files {
+		names = append(names, file.Name)
+	}
+	if text != "" {
+		text += " "
+	}
+	return text + "(첨부: " + strings.Join(names, ", ") + ")"
 }

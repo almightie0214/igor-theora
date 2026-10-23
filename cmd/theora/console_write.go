@@ -141,7 +141,7 @@ func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, target co
 	}
 	limit := int64(64 * 1024)
 	switch r.URL.Path {
-	case "/design/send", "/design/queue/edit", "/inbox/dismiss":
+	case "/design/send", "/design/queue/edit", "/design/choice/answer", "/inbox/dismiss":
 		limit = 16 * 1024 * 1024
 	case "/settings/assistant/avatar":
 		limit = 1024 * 1024
