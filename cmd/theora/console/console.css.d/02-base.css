@@ -36,6 +36,7 @@ tr.group td{background:var(--bg-group);font-weight:600;height:32px}
 tr.group .count{color:var(--text-sub);font-weight:400;margin-left:6px}
 progress{width:100%;height:6px;accent-color:var(--accent)}
 .warning progress{accent-color:var(--warn)}
+.critical progress{accent-color:var(--blocked)}
 .warning{color:var(--text-sub)}
 .badge{display:inline-flex;align-items:center;gap:4px;min-height:20px;padding:0 8px;border:0;border-radius:4px;font-size:12px;white-space:nowrap;background:var(--bg-sub);color:var(--muted)}
 .badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}

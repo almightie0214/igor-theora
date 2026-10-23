@@ -33,12 +33,15 @@
 .quota-observed{flex:none;font-size:11px;color:var(--muted)}
 .quota-meta,.quota-balance{display:block;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
 #quota-list p{margin:2px 0;font-size:11px;overflow-wrap:anywhere}
-#quota-list .quota-window{margin:2px 0}
-#quota-list .quota-window .row{font-size:11px;gap:4px;flex-wrap:nowrap}
+#quota-list .quota-window{position:relative;margin:2px 0;padding:4px;background:var(--bg-sub);border:1px solid var(--line);border-radius:6px}
+#quota-list .quota-window::before{content:"";position:absolute;inset:0 auto 0 0;width:calc(var(--used,0) * 1%);background:var(--accent-soft);border-radius:inherit;pointer-events:none}
+#quota-list .quota-window.warning::before{background:var(--warn-bg)}
+#quota-list .quota-window.critical::before{background:var(--blocked-bg)}
+#quota-list .quota-window .row{position:relative;font-size:11px;gap:4px;flex-wrap:nowrap;color:var(--text)}
+#quota-list .quota-window strong{color:var(--text)}
 #quota-list .quota-window .row span:first-child{flex:none}
-#quota-list .quota-window .row .quota-reset-time{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#quota-list .quota-window .row .quota-reset-time{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-sub)}
 #quota-list .quota-window .row span{min-width:0;overflow-wrap:anywhere}
-#quota-list progress{display:block;width:100%;height:3px;margin:1px 0}
 .quota-reset-time{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--muted);display:inline-block;flex:none}
 #quota-card .dot.on{background:var(--done)}

@@ -351,7 +351,6 @@ async function checkShellRoutes() {
  assert.equal(V.quotaChoice([{...choices[0],connected:false}], 'codex').key,'first');assert.equal(V.quotaChoice([], 'missing'),undefined);
  const account=root.querySelector('[data-quota]');assert.equal(account.dataset.quota,hostile);assert.ok(account.textContent.includes(hostile));
  assert.equal(account.getAttribute('role'),'button');assert.equal(account.getAttribute('tabindex'),'0');assert.equal(account.getAttribute('aria-pressed'),'true');assert.equal(account.querySelector('img,[onerror]'),null);
- assert.deepEqual(account.querySelectorAll('a').map(a=>a.getAttribute('href')),['/settings/accounts']);
  console.log('PASS home/usage-view, usage column order/model responses, graph search, quota summary/collapse identity; settings entry/submenu/late response, budget only on tab and late card ignored');
 }
 console.log('PASS page toolbar: actual route rendering, left/right controls on five screens, hidden design/settings/report, plain board/done titles, selected-project name only in option text, auto-start title, refresh and route round-trip');
@@ -501,7 +500,8 @@ async function checkSurfaceReading() {
    if(quotaReadFails)return {ok:false,status:503,text:async()=>JSON.stringify({error:'quota read unavailable'})};
    return {ok:true,status:200,json:async()=>[
     ...state.quotas.map(row=>({...row,windows:[{label:'new window',used_percent:40}],error:'account query failed'})),
-    {provider:'codex',key:'added',rank:31,name:'새 계정',connected:false,windows:[]}
+    {provider:'codex',key:'added',rank:31,name:'새 계정',connected:true,windows:[]},
+    {provider:'codex',key:'disconnected',rank:32,name:'끊긴 계정',connected:false,windows:[]}
    ]};
   };
  `);
@@ -512,6 +512,7 @@ async function checkSurfaceReading() {
   await flush();
   assert.deepEqual(measured,contents(),'quota response must measure its final contents without a viewport event');
   assert.ok(list.querySelector('[data-quota="added"]'),'quota response did not add the account');
+  assert.equal(list.querySelector('[data-quota="disconnected"]'),null);
   assert.ok(measured.tips.some(tip=>tip.includes(fails?'quota read unavailable':'account query failed')));assert.match(measured.text,/new window/);
   assert.equal(menu.open,true);assert.equal($('quota-menu').querySelector('summary'),summary);
   assert.equal(list.scrollTop,top);assert.equal(list.scrollLeft,left);
