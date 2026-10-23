@@ -65,7 +65,7 @@ export function taskHint(t,tasks=[]) {
   if(x.stopping)return executionName('stopping')+' · 중단·정리 확인 대기';
   if(x.active)return (stageName(t.stage)||statusName('running'))+' · '+processText(t.attempt,t.round);
   if(t.status==='blocked')return blocked;
-  if(t.waits?.length)return '파일 대기: '+t.waits.join(', ');
+  if(t.waits?.length)return '파일 대기: '+refs(t.waits);
   const waiting=x.selected?executionName('waiting'):'시작 대기';
   if(t.status==='paused')return statusName('paused')+' · '+waiting;
   return waiting+(t.status==='pending'?' · 선행 대기: '+refs(t.deps||[]):'');
