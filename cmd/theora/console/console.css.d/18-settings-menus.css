@@ -77,8 +77,6 @@ select:open option::checkmark{position:absolute;left:8px;top:0;bottom:0;margin:a
 .effort-control input::-webkit-slider-thumb{appearance:none;width:12px;height:12px;border:0;border-radius:50%;background:var(--accent)}
 .effort-control input::-moz-range-thumb{width:12px;height:12px;border:0;border-radius:50%;background:var(--accent)}
 .text-btn{border:0;color:var(--muted);margin-top:12px;background:transparent}
-.quota-window{margin:10px 0}
-.quota-window .row{justify-content:space-between}
 .pager{display:flex;gap:12px;justify-content:center;margin:16px}
 body.collapsed #sidebar{width:48px;padding:12px 9px;overflow:visible}
 body.collapsed #workspace{margin-left:48px}

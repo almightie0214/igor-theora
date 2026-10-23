@@ -47,19 +47,21 @@ assert.equal(row('claude-3').querySelector('[data-credits]'),null);
 assert.match(row('coral').textContent,/API 키/);assert.match(row('coral').querySelector('.quota-use').textContent,/API 크레딧/);assert.equal(row('coral').querySelector('[data-action="provider-disconnect"]').getAttribute('aria-label'),'키 삭제');
 assert.match(row('codex').querySelector('.quota-use').textContent,/크레딧/);
 assert.match(row('claude').querySelector('.quota-use').textContent,/건너뜀/);
-run(`accountLimits[0].windows.push({label:'1주 · claude-opus-5-5',used_percent:40,resets_at:'2030-02-03T00:00:00Z'});accountQuotas();`);
+run(`accountLimits[0].windows.push({label:'1주 · Fable',used_percent:40,resets_at:'2030-02-03T00:00:00Z'});accountQuotas();`);
 const longLabel=()=>row('codex').querySelectorAll('.quota-line')[2].querySelector('.quota-label');
-assert.equal(longLabel().getAttribute('tabindex'),'0');assert.equal(longLabel().dataset.tip,'1주 · claude-opus-5-5');
-assert.equal(longLabel().textContent,'1주 · claude-opus-5-5');
-// Window lines are five fixed cells so the bar keeps one start and end (styles are not measured here).
-const fixedCells=row('codex').querySelectorAll('.quota-line')[0];
-assert.deepEqual(fixedCells.children.map(n=>n.tag),['span','progress','strong','small','span']);
-assert.deepEqual(fixedCells.children.map(n=>n.className.split(' ')[0]),['chip','','','quota-reset','quota-mark']);
+assert.equal(longLabel().getAttribute('tabindex'),'0');assert.equal(longLabel().dataset.tip,'1주 · Fable');
+assert.equal(longLabel().textContent,'1주 · Fable');longLabel().focus();assert.equal(document.activeElement,longLabel());
+for(const line of table().querySelectorAll('.quota-line')){
+ assert.deepEqual(line.children.map(n=>n.className.split(' ')[0]),['quota-bar','quota-mark']);
+ const bar=line.children[0];
+ assert.deepEqual(bar.children.map(n=>n.className),['quota-label','quota-reset','quota-percent']);
+ assert.equal(bar.style.getPropertyValue('--used'),bar.dataset.used);
+}
 assert.equal(row('claude').querySelector('.quota-line .quota-mark').querySelector('.quota-skip').className,'chip quota-skip');
 assert.equal(row('claude').querySelector('.quota-line .quota-mark').textContent,'건너뜀');
 for(const [percent,tone] of [[74,''],[75,'warning'],[89,'warning'],[90,'critical'],[100,'critical']]){
  box.innerHTML=V.quotaCells({connected:true,windows:[{label:'5h',used_percent:percent,severity:'normal'}]});
- assert.equal(box.querySelector('.quota-line').className.trim(),('quota-line '+tone).trim());
+ assert.equal(box.querySelector('.quota-bar').className.trim(),('quota-bar '+tone).trim());
 }
 // User widths do not shrink to fit; the controller, not HTML, owns the colgroup.
 const colWidth=key=>Number(table().querySelector(`col[data-col="${key}"]`).getAttribute('width'));
@@ -237,7 +239,7 @@ assert.doesNotMatch(row('claude-2').textContent,/not displayed/);
 assert.match(row('codex').children[0].getAttribute('title'),/토큰 만료됨 · 다음 사용 때 갱신/);
 assert.doesNotMatch(row('claude').children[0].getAttribute('title'),/0001/);
 assert.match(row('claude-3').textContent,/API 크레딧/);assert.equal(row('claude-3').querySelector('.quota-line'),null);
-box.innerHTML=V.quotaDetails(run('accountRows[3]'),'claude-3');assert.equal(box.querySelector('.quota-window'),null);
+box.innerHTML=V.quotaDetails(run('accountRows[3]'),'claude-3');assert.equal(box.querySelector('.quota-bar'),null);
 assert.equal(row('claude-3').querySelector('[data-action="provider-disconnect"]').getAttribute('aria-label'),'키 삭제');
 assert.equal(row('claude').querySelector('[data-action="provider-disconnect"]').getAttribute('aria-label'),'연결 해제');
 clear();row('claude-3').querySelector('[data-action="provider-disconnect"]').click();await flush();
@@ -252,6 +254,6 @@ for(const percent of [99,100])for(const reset of ['2020-01-01','2099-01-01'])for
  box.innerHTML=V.quotaCells({key:'codex',connected:true,credit_state:credit,windows:[{label:'5h',used_percent:percent,resets_at:reset},{label:'week',used_percent:10,resets_at:'2099-01-01'}]},{codex:allow});
  const lines=box.querySelectorAll('.quota-line'),expected=percent===100&&reset==='2099-01-01';
  assert.equal(lines[0].querySelectorAll('.quota-credit,.quota-skip').length,Number(expected));
- if(expected)assert.ok(lines[0].querySelector(allow&&credit!=='none'?'.quota-credit':'.quota-skip'));
+ if(expected)assert.ok(lines[0].querySelector('.quota-mark').querySelector(allow&&credit!=='none'?'.quota-credit':'.quota-skip'));
  assert.equal(lines[1].querySelectorAll('.quota-credit,.quota-skip').length,0);
 }
