@@ -60,7 +60,7 @@ func uiKnownPath(path string) bool {
 		return consoleStaticKnown(consoleFiles, path)
 	}
 	switch path {
-	case "/api/assistant/avatar", "/api/mcp", "/visual", "/api/projects", "/api/project-board", "/api/project-done", "/api/project/inspect", "/api/compare", "/api/compare/candidates", "/api/design", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/api/settings/cache", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
+	case "/api/assistant/avatar", "/api/mcp", "/visual", "/api/projects", "/api/project-board", "/api/project-done", "/api/project/inspect", "/api/project/folders", "/api/compare", "/api/compare/candidates", "/api/design", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/api/settings/cache", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
 		return true
 	}
 	return consoleResourcePath(path)
@@ -227,7 +227,7 @@ func consoleServeStatic(w http.ResponseWriter, r *http.Request, fsys fs.FS) bool
 
 func consoleReadSite(r *http.Request) bool {
 	path, site := r.URL.Path, r.Header.Get("Sec-Fetch-Site")
-	protected := path == "/api/design" || strings.HasPrefix(path, "/api/design/") || path == "/api/assistant/avatar" || path == "/api/mcp" || path == "/api/settings" || path == "/api/settings/models" || path == "/api/settings/budget" || path == "/api/settings/cache" || path == "/api/project/inspect"
+	protected := path == "/api/design" || strings.HasPrefix(path, "/api/design/") || path == "/api/assistant/avatar" || path == "/api/mcp" || path == "/api/settings" || path == "/api/settings/models" || path == "/api/settings/budget" || path == "/api/settings/cache" || path == "/api/project/inspect" || path == "/api/project/folders"
 	return !protected || site == "" || site == "same-origin" || site == "none"
 }
 
@@ -269,6 +269,8 @@ func consoleListedAPI(r *http.Request, s *store.Store, project string) (any, err
 		return consoleProjectAPI(r, project)
 	case "/api/project/inspect":
 		return projectInspectAPI(r)
+	case "/api/project/folders":
+		return projectFoldersAPI(r)
 	case "/api/snapshot":
 		value, err = consoleSnapshot(r.Context(), s, project)
 	case "/api/quotas":
