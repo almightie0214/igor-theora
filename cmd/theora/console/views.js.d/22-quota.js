@@ -36,7 +36,7 @@ const quotaTracked = q => q.tracked !== false;
 export const quotaQueryable = q => q.connected && quotaTracked(q);
 export const keyCredits = q => q.credits!=null && String(q.credits).trim()!=='' ? '잔액 '+q.credits : 'API 크레딧';
 export const providerName = id => providers().find(p => p.id === id)?.name || id;
-const quotaTone = w => {
+export const quotaTone = w => {
  const p=Math.round(w.used_percent);
  return p>=90 ? 'critical' : p>=75 || w.severity && w.severity!=='normal' ? 'warning':'';
 };
