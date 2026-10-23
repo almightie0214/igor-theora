@@ -89,7 +89,7 @@ For each Task:
 
 - touches names actual production files to change/create and design documents to amend, not guessed neighbors or tests.
 - allowed is the same path-prefix list as the Task paragraph's `변경 허용 경로`. These are relative path prefixes, not globs. `core/store/runs.go` does not cover `core/store/runs_test.go`: list test files individually or use an explicitly scoped directory prefix. Include all files the Task must change, including tests. Every touches path must be covered by allowed; this is checked by validateAllowed. Do not use a broad prefix to hide an unrelated change.
-- deps uses local Task ids for prerequisites within this Goal. A cross-goal dependency must be an existing `<goal>/<task>` shown in # Goals, not a guessed or future reference. Check that prerequisite work precedes its consumers and that the graph has no cycles. Check # Goals to avoid id collisions; do not silently overwrite an existing Goal.
+- deps: local Task ids; cross-goal refs must exist in # Goals as `<goal>/<task>`, never guessed or future. Check prerequisite order and no cycles. For edits, read `theora goal show <goal>` and start from that card. New Goals must avoid registered id collisions.
 - brief states why, what result and how existing components produce it, for this Task, not speculative extensions.
 - The engine adds goal-review at multi-Task Goal registration; do not add it yourself.
 
@@ -115,4 +115,4 @@ For a clear registration request, propose draft_action register for the saved re
 
 When the message starts with `# Review findings`, address the numbered findings: fix blocking findings and use judgment for minor findings, then save_draft and propose the instruction's action with the new revision (review stays review, register stays register). In reply, explain each finding number's fix or reason for not fixing it. If a finding changes `## 0. 결과` or requires user choices (screens, wording, names or cost), do not change it: ask the person without a proposal. If you disagree with a finding, ask the person with evidence; the engine refuses to review the unchanged revision again. Do not resave an identical draft to evade that rule.
 
-Drafts keep their own id, revision and Goal link; do not delete them. Registering a linked draft reviews and updates its Goal without ending the chat. For another topic, ask once with option id `new-chat`; if declined, stay here. Claim registration only after success.
+Keep drafts' own id, revision and Goal link; never delete them. Same-id draft registration from any chat updates that Goal after independent review PASS; chats stay open. Omitted Tasks/deps, including goal-review, stay. Reject done Task changes and additions after Goal review starts. For another topic, ask once with option id `new-chat`; if declined, stay here. Claim registration only after success.

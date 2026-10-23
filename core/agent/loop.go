@@ -72,7 +72,7 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	if err != nil {
 		return Result{}, &RunError{Failure: "internal_error", Cause: err}
 	}
-	l := loop{spec: spec, started: spec.Clock.Now(), lastTarget: spec.PriorTarget}
+	l := loop{spec: spec, started: spec.Clock.Now(), lastTarget: spec.PriorTarget, cache: spec.PriorCache.state()}
 	l.result.Conversation.Items = []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet, Images: spec.Images}}
 	if spec.Prior != nil {
 		l.result.Conversation.Items = append([]codex.Item(nil), spec.Prior.Items...)
@@ -240,6 +240,7 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 	}
 	l.lastTarget = resp.Target()
 	l.lastSent = resp
+	l.cache.compacted = l.cache.compacted || l.skipInput
 	l.skipInput = false
 	l.lastInput = resp.Usage.Input
 	l.result.Last.Provider, l.result.Last.Model, l.result.Last.Input = resp.Provider, resp.Model, resp.Usage.Input

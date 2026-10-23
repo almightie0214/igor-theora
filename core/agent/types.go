@@ -124,6 +124,7 @@ type Spec struct {
 	RoundImages                                       []codex.Image
 	Fallback                                          []codex.Target
 	PriorTarget                                       codex.TargetAccount
+	PriorCache                                        *CacheBasis
 	Prior                                             *Conversation
 	PriorFindings                                     int
 	ContextTokens                                     int
@@ -275,16 +276,26 @@ const (
 	cacheHit60   = "hit_60"
 )
 
+type CacheBasis struct {
+	Request        codex.Request
+	At             time.Time
+	Response       codex.Response
+	RefreshRequest *codex.Request
+	RefreshTarget  codex.TargetAccount
+	Compacted      bool
+}
+
 type cacheRecord struct {
-	Result     string `json:"Result"`
-	GapSeconds int    `json:"GapSeconds"`
-	TTL        string `json:"TTL"`
-	PrevInput  int    `json:"PrevInput"`
+	Add        map[string]int `json:"Add"`
+	Result     string         `json:"Result"`
+	GapSeconds int            `json:"GapSeconds"`
+	TTL        string         `json:"TTL"`
+	PrevInput  int            `json:"PrevInput"`
 }
 
 type responseRecord struct {
 	codex.Response
-	Cache *cacheRecord `json:"Cache,omitempty"`
+	Cache any `json:"Cache"`
 }
 
 // Cache comparisons exclude compaction requests, which use a different prompt.
@@ -297,14 +308,20 @@ type cacheState struct {
 	ttl          string
 	input        int
 	used         bool
+	compacted    bool
+	refresh      *cacheState
 }
 
 func (prev cacheState) judge(req codex.Request, sent time.Time, resp codex.Response) (cacheRecord, bool) {
+	record := cacheRecord{}
+	if kept := prev.keptTokens(req, sent, resp); kept > 0 {
+		record.Add = map[string]int{"ka_kept_tokens": kept}
+	}
 	if !prev.used || prev.input < cacheMinInput || prev.ttl != resp.CacheTTL {
-		return cacheRecord{}, false
+		return record, false
 	}
 	gap := sent.Sub(prev.sent)
-	record := cacheRecord{GapSeconds: int(gap / time.Second), TTL: resp.CacheTTL, PrevInput: prev.input}
+	record.GapSeconds, record.TTL, record.PrevInput = int(gap/time.Second), resp.CacheTTL, prev.input
 	if resp.Usage.CachedInput*2 < prev.input {
 		record.Result = prev.breakReason(req, gap, resp.Target())
 	} else {
@@ -316,6 +333,9 @@ func (prev cacheState) judge(req codex.Request, sent time.Time, resp codex.Respo
 func (prev cacheState) breakReason(req codex.Request, gap time.Duration, target codex.TargetAccount) string {
 	switch {
 	case req.Instructions != prev.instructions || !bytes.Equal(toolsKey(req.Tools), prev.tools) || prev.kept(req) < len(prev.items):
+		if prev.compacted {
+			return "compaction"
+		}
 		return cachePrefix
 	case target != prev.target:
 		return cacheTarget
@@ -375,8 +395,50 @@ func toolsKey(tools []codex.ToolSpec) []byte {
 }
 
 func storedResponse(resp codex.Response, record cacheRecord, judged bool) any {
-	if !judged {
-		return resp
+	add := cacheCosts(resp.Usage, "")
+	for key, value := range record.Add {
+		add[key] = value
 	}
-	return responseRecord{Response: resp, Cache: &record}
+	record.Add = add
+	if !judged {
+		return responseRecord{Response: resp, Cache: struct{ Add map[string]int }{add}}
+	}
+	if record.Result != "" && record.Result != cacheHit560 && record.Result != cacheHit60 {
+		record.Add["reinput"] = resp.Usage.Input - resp.Usage.CachedInput
+	}
+	return responseRecord{Response: resp, Cache: record}
+}
+
+func cacheCosts(usage codex.Usage, prefix string) map[string]int {
+	return map[string]int{prefix + "input": usage.Input, prefix + "cached": usage.CachedInput,
+		prefix + "write": usage.CacheWrite5m + usage.CacheWrite1h}
+}
+
+func RefreshResponse(resp codex.Response) any {
+	add := cacheCosts(resp.Usage, "ka_")
+	add["ka_reads"] = 1
+	return responseRecord{Response: resp, Cache: struct{ Add map[string]int }{add}}
+}
+
+func (b *CacheBasis) state() cacheState {
+	if b == nil {
+		return cacheState{}
+	}
+	state := cacheNext(b.Request, b.At, b.Response)
+	state.compacted = b.Compacted
+	if b.RefreshRequest != nil {
+		refresh := cacheNext(*b.RefreshRequest, time.Time{}, codex.Response{})
+		refresh.target = b.RefreshTarget
+		state.refresh = &refresh
+	}
+	return state
+}
+
+func (prev cacheState) keptTokens(req codex.Request, sent time.Time, resp codex.Response) int {
+	ref := prev.refresh
+	if ref == nil || sent.Sub(prev.sent) < cacheHitGap || resp.Target() != ref.target ||
+		req.Instructions != ref.instructions || !bytes.Equal(toolsKey(req.Tools), ref.tools) || ref.kept(req) < len(ref.items) {
+		return 0
+	}
+	return resp.Usage.CachedInput
 }

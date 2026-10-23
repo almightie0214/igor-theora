@@ -115,7 +115,7 @@ func consoleKeepAlive(cache config.Cache) map[string]bool {
 	return values
 }
 
-// Since is the earliest recorded run, not the period start, so an empty window still differs from no records.
+// Since is the earliest model-statistics run, not the period start, so an empty window still differs from no records.
 func consoleCacheAPI(ctx context.Context, s *store.Store, raw string) (consoleRow, error) {
 	period := 7
 	if raw != "" {
@@ -132,8 +132,8 @@ func consoleCacheAPI(ctx context.Context, s *store.Store, raw string) (consoleRo
 	}
 	rows := make([]consoleRow, len(report.Rows))
 	for i, row := range report.Rows {
-		provider, ttl, _ := strings.Cut(row.ID, "/")
-		rows[i] = consoleRow{"provider": provider, "ttl": ttl, "counts": row.Counts}
+		provider, model, _ := strings.Cut(row.ID, "/")
+		rows[i] = consoleRow{"provider": provider, "model": model, "counts": row.Counts}
 	}
 	var since any
 	if !report.Since.IsZero() {
