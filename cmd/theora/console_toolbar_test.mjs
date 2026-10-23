@@ -493,11 +493,12 @@ async function checkSurfaceReading() {
  list.getBoundingClientRect=()=>{measured=contents();return bounds();};
  run(`
   const quotaReadFetch=fetch, quotaReadPaths=[];
-  let quotaReadFails=false;
+  let quotaReadFails=false,quotaReadEmpty=false;
   fetch=async(path,options)=>{
    quotaReadPaths.push(path);
    if(new URL(path,location).pathname!=='/api/quotas')return quotaReadFetch(path,options);
    if(quotaReadFails)return {ok:false,status:503,text:async()=>JSON.stringify({error:'quota read unavailable'})};
+   if(quotaReadEmpty)return {ok:true,status:200,json:async()=>state.quotas};
    return {ok:true,status:200,json:async()=>[
     ...state.quotas.map(row=>({...row,windows:[{label:'new window',used_percent:40}],error:'account query failed'})),
     {provider:'codex',key:'added',rank:31,name:'새 계정',connected:true,windows:[]},
@@ -518,6 +519,20 @@ async function checkSurfaceReading() {
   assert.equal(list.scrollTop,top);assert.equal(list.scrollLeft,left);
   assert.equal(document.activeElement.dataset.quota,'read-29');assert.equal(document.activeElement.isConnected,true);
   assert.equal(document.activeElement.getAttribute('aria-pressed'),'true');assert.equal(run('state.quota'),'read-29');
+  assert.deepEqual(JSON.parse(run('JSON.stringify(quotaReadPaths)')),['/api/quotas']);assert.equal(writes.length,before);
+ }
+ run(`quotaReadEmpty=true;state.quotas=state.quotas.map(row=>({...row,connected:false}));state.quotaReadError='';state.quotaPending=0;state.snapshot.engine.state='running';quotas();`);
+ let settingsLink=list.querySelector('a[href="/settings/accounts"]');assert.ok(settingsLink);settingsLink.focus({preventScroll:true});
+ const emptyRows=run('JSON.stringify(state.quotas)');
+ for(const fails of [true,false]) {
+  const previous=settingsLink;run('quotaReadPaths.length=0;quotaReadFails='+fails);
+  const reading=run('readPanels({project:currentProject(),tables:["quotas"]})');
+  if(fails)await assert.rejects(reading,/quota read unavailable/);else await reading;
+  await flush();settingsLink=list.querySelector('a[href="/settings/accounts"]');
+  assert.notEqual(settingsLink,previous);assert.equal(previous.isConnected,false);assert.equal(settingsLink.isConnected,true);
+  assert.equal(document.activeElement,settingsLink,'empty quota settings link lost focus after '+(fails?'failure':'success'));
+  assert.equal(menu.open,true);assert.equal(run('JSON.stringify(state.quotas)'),emptyRows);
+  assert.equal(!!list.querySelector('.quota-status')?.dataset.tip.includes('quota read unavailable'),fails);
   assert.deepEqual(JSON.parse(run('JSON.stringify(quotaReadPaths)')),['/api/quotas']);assert.equal(writes.length,before);
  }
  run('fetch=quotaReadFetch');

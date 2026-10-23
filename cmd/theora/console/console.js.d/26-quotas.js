@@ -28,11 +28,16 @@ function quotas() {
  const html=`${status?`<span class="quota-status ${pending?'pending':''}" role="status" tabindex="0" aria-label="${V.esc(status)}" data-tip="${V.esc(status)}">${pending?V.icons.refresh:V.icons.alert}</span>`:''}${groups}${V.judgeLine(state.snapshot.judge)}`;
  if (html===state.quotaHTML) return;
  const scrollTop=$('quota-list').scrollTop||0;
- const focusKey=document.activeElement?.closest('[data-quota]')?.dataset.quota, focusLink=document.activeElement?.closest('a')?.getAttribute('href');
+ const active=document.activeElement?.closest('#quota-list')?document.activeElement:null;
+ const focusKey=active?.closest('[data-quota]')?.dataset.quota, focusLink=active?.closest('a')?.getAttribute('href');
  $('quota-list').innerHTML=html;state.quotaHTML=html;
  V.quotaFill($('quota-list'));
  if($('quota-menu').open)V.placeSurface($('quota-list'),node);
- if(focusKey){const card=[...$('quota-list').querySelectorAll('[data-quota]')].find(card=>card.dataset.quota===focusKey);(focusLink?card?.querySelector('a'):card)?.focus({preventScroll:true});}
+ if(focusKey||focusLink){
+  const root=focusKey?[...$('quota-list').querySelectorAll('[data-quota]')].find(card=>card.dataset.quota===focusKey):$('quota-list');
+  const target=focusLink?[...(root?.querySelectorAll('a')||[])].find(link=>link.getAttribute('href')===focusLink):root;
+  target?.focus({preventScroll:true});
+ }
  $('quota-list').scrollTop=scrollTop;
 }
 
