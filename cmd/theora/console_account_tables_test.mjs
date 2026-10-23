@@ -8,11 +8,11 @@ run(`const settingsTableFetch=fetch;
   {kind:'run',target:['last'],outside:false,action:'deny'},
   {kind:'run',target:['first'],outside:true,action:'ask'},
   {kind:'run',target:['middle'],outside:false,action:'allow'}]};
- const tableBudget={root:'fixture',limits:{core_lines:2000,core_package_lines:2000,cmd_theora_lines:2000,core_packages:20,sqlite_tables:20},measured:{core_lines:1200,core_package_lines:900,cmd_theora_lines:1000,core_packages:10,sqlite_tables:5}};
+ const tableCache={days:7,since:null,rows:[{provider:'claude',model:'large',effect:-12.3,counts:{prefix:1200,reinput:120000}},{provider:'claude',model:'small',effect:2,counts:{prefix:900,reinput:90000}}]};
  const tableMCP={servers:[{name:'large',kind:'command',command:['large'],state:'connected',tool_count:1200,tools:['write']},{name:'small',kind:'url',url:'https://example.invalid',state:'error',error:'offline',tool_count:900}]};
  fetch=async(path,options={})=>{
   const url=new URL(path,location),reply=data=>({ok:true,status:200,json:async()=>data,text:async()=>JSON.stringify(data)});
-  if(url.pathname==='/api/settings/budget')return reply(tableBudget);
+  if(url.pathname==='/api/settings/cache')return reply(tableCache);
   if(url.pathname==='/api/mcp')return reply(tableMCP);
   if(url.pathname==='/settings/assistant/rule'){
    const body=JSON.parse(options.body);accountPosts.push({path:url.pathname,body});
@@ -39,9 +39,9 @@ function settingsFrame(name,cols,boundary) {
  return table;
 }
 await move('/settings/execution');await flush();
-const budgetTable=settingsFrame('budget',['item','limit','measured','rate'],'item');
-budgetTable.querySelector('[data-sort="rate"]').click();
-assert.deepEqual(budgetTable.querySelectorAll('tbody tr').map(r=>r.querySelector('[data-col="rate"]').getAttribute('data-sort-value')),['25','45','50','50','60']);
+const cacheTable=settingsFrame('cache',['model','effect','breaks','reinput','reasons'],'model');
+cacheTable.querySelector('[data-sort="breaks"]').click();
+assert.deepEqual(cacheTable.querySelectorAll('[data-cache-row]').map(r=>r.querySelector('[data-col="breaks"]').getAttribute('data-sort-value')),['900','1200']);
 await move('/settings/mcp');await flush();
 const mcpTable=settingsFrame('mcp',['name','kind','status','tools','actions'],'name');
 mcpTable.querySelector('[data-sort="tools"]').click();
@@ -58,4 +58,4 @@ assert.equal($('assistant-rules').querySelector('tr [data-col="action"]').textCo
 assert.equal($('assistant-rules').querySelector('button').dataset.index,'1','updated rows must use the new saved array indices');
 assert.equal(rulesTable.querySelector('th[data-col="action"]').getAttribute('aria-sort'),'ascending');
 run('fetch=settingsTableFetch');await move('/settings/accounts');
-console.log('PASS budget/MCP/rules: shared heads and adjacent +10/-10 sizing, raw numeric rate/tool order, sorted deletion sends original rule and updated rows retain sort with new indices');
+console.log('PASS cache/MCP/rules: shared heads and adjacent +10/-10 sizing, raw numeric break/tool order, sorted deletion sends original rule and updated rows retain sort with new indices');

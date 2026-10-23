@@ -170,7 +170,6 @@ function effortEdit(input) {
 document.addEventListener('change',event=>{
  if(event.target.id==='compaction-percent'){autosave('limits');rememberSettingsForm('execution');return;}
  if(event.target.matches('[data-window]')){windowEdit(event.target);return;}
- if(event.target.matches('[data-cache-days]')){cacheDaysChanged(event.target.value);paintSettings(state.settings);return;}
  if(event.target.matches('[data-effort]')){effortEdit(event.target);return;}
  if(!event.target.matches('[data-shown]'))return;
  const picked=event.target.dataset.shown, box=event.target.closest('tr[data-key]');

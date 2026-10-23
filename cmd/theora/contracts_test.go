@@ -440,6 +440,7 @@ func TestConsoleSettings(t *testing.T) {
 	t.Run("SaveLimitsKeepsOtherKeys", caseSaveLimitsKeepsOtherKeys)
 	t.Run("ConsoleCacheSettings", caseConsoleCacheSettings)
 	t.Run("CacheModelRows", caseCacheModelRows)
+	t.Run("CacheEffects", caseCacheEffects)
 	t.Run("ConsoleSharedSettingsWrite", caseConsoleSharedSettingsWrite)
 }
 

@@ -119,15 +119,15 @@ async function openAccounts(){await move('/settings/accounts');await run('refres
 async function installSettings(){run(`
  const settingsFetch=fetch, settingsPosts=[], settingsReplies=[], settingsReads=[], settingsTimers=new Map();let settingsTimerID=0,settingsTick=0;
  setTimeout=(fn,ms)=>{const id=++settingsTimerID;settingsTimers.set(id,{fn,at:settingsTick+ms});return id;};clearTimeout=id=>settingsTimers.delete(id);
- let settingsHold=false,settingsRelease,settingsStatus=200,settingsRoleError='roles.implementer[0]: invalid model',settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease,cacheReads=[],cacheHold=false,cachePending=[],cacheFail=false,cacheFailFor=new Set(),cacheTag=0;
+ let settingsHold=false,settingsRelease,settingsStatus=200,settingsRoleError='roles.implementer[0]: invalid model',settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease,cacheReads=[],cacheHold=false,cachePending=[],cacheFail=false,cacheEmpty=false,cacheSince='2026-10-20T00:00:00Z',cacheTag=0;
  let measureHold=false,measureRelease,measureReply={};
  const measure={reply:value=>measureReply=value,hold:on=>{measureHold=on;}};
  // Each read carries the tag from when it started, so a test can tell which reply painted.
- const cacheServer=tag=>({days:7,since:'2026-10-20T00:00:00Z',rows:[{provider:'claude',ttl:'1h',counts:{follows:4+tag,prefix:1,target:0,gap_5_60:0,gap_60:0,unknown:0,hit_5_60:3}},{provider:'claude',ttl:'5m',counts:{follows:2,prefix:0,target:0,gap_5_60:1,gap_60:0,unknown:0,hit_5_60:0}}]});
- // The month answers with a distinct row so a reply can be traced to its period.
- // A period listed in cacheEmptyFor has records but none inside it.
- let cacheEmptyFor=new Set();
- const cacheFor=(search,tag)=>cacheEmptyFor.has(search)?{days:1,since:'2026-09-01T00:00:00Z',rows:[]}:search==='?days=30'?{days:30,since:'2026-10-01T00:00:00Z',rows:[{provider:'claude',ttl:'1h',counts:{follows:9+tag,prefix:0}}]}:cacheServer(tag);
+ const cacheServer=tag=>({days:7,since:cacheSince,rows:cacheEmpty?[]:[
+  {provider:'claude',model:'m',effect:-12.3-tag,counts:{input:100000,compaction:5,prefix:6,target:4,gap_5_60:3,gap_60:2,unknown:1,reinput:25935}},
+  {provider:'claude',model:'n',effect:4.2,counts:{input:100000,reinput:0}},
+  {provider:'xai',model:'x',effect:null,counts:{input:20000,gap_5_60:1,reinput:12346}}
+ ]});
  const target=(provider,model)=>({provider,model,effort:'high',service_tier:'default'});
  const settingsObjects={};
  const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2,compaction_percent:50},cache:{keep_alive:{claude:true,codex:false,xai:false,coral:false,hive:false}},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],maestro:[target('codex','sol')],briefer:[target('codex','sol')],curator:[],retro:[]},roles_inherited:{maestro:'implementer',briefer:'maestro'}};
@@ -164,12 +164,11 @@ async function installSettings(){run(`
   }
   if(url.pathname==='/api/settings'){settingsReads.push(url.pathname+url.search);if(settingsReadHold)await new Promise(resolve=>settingsReadRelease=resolve);return reply(settingsServer);}
   if(url.pathname==='/api/settings/models'){modelsReads++;if(modelsHold)await new Promise(resolve=>modelsRelease=resolve);return reply(modelCatalog);}
-  if(url.pathname==='/api/settings/budget')return reply({error:'fixture budget unavailable'});
   if(url.pathname==='/api/settings/cache'){
-   const request={search:url.search,tag:cacheTag};cacheReads.push(url.search);
+   const request={tag:cacheTag,fail:cacheFail,body:cacheServer(cacheTag)};cacheReads.push(url.search);
    if(cacheHold){cachePending.push(request);await new Promise(resolve=>request.release=resolve);}
-   if(cacheFail||cacheFailFor.has(url.search))throw new Error('cache rows unavailable');
-   return reply(cacheFor(url.search,request.tag));
+   if(request.fail)throw new Error('cache rows unavailable');
+   return reply(request.body);
   }
   return settingsFetch(path,options);
  };
