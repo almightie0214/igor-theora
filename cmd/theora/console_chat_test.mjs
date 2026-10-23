@@ -364,6 +364,9 @@ test('settings tab exposes shared conversation profile and new-chat scope',()=>{
 
 test('row menus keep their source and focus across refreshes and guard running deletion',async()=>{
  root.replaceChildren();globalThis.window.innerWidth=1024;
+ const priorMedia=window.matchMedia,widthQuery={matches:false,addEventListener(type,fn){this.change=fn;}};
+ window.matchMedia=pattern=>pattern==='(width < 1000px)'?widthQuery:undefined;
+ const narrow=async on=>{window.innerWidth=on?390:1024;widthQuery.matches=on;widthQuery.change();await flush();};
  location.pathname='/design/7';location.search='?source=alpha';
  const room={chat:{id:7,project:'alpha',title:'열린 대화',mode:'sandbox',folders:[],running:false},turns:[],drafts:[]};
  let chats=[room.chat,{id:7,project:'beta',title:'다른 출처',mode:'unrestricted',folders:['/beta'],running:false},{id:9,project:'beta',title:'작업 대화',running:true}];
@@ -397,6 +400,18 @@ test('row menus keep their source and focus across refreshes and guard running d
  key(menu(),'Escape');assert.equal(menu().open,false);assert.equal(document.activeElement,row('beta'));
  key(row('beta'),'ArrowUp');assert.equal(document.activeElement,item('delete'));
  menu().hidePopover();assert.equal(document.activeElement,row('beta'));
+ // Panel ownership applies to top-layer menus on width changes and explicit panel switches alike.
+ row('beta').click();assert.equal(menu().open,true);
+ await narrow(true);
+ const list=root.querySelector('.design-list');
+ assert.equal(list.hidden,true);assert.equal(list.inert,true);assert.equal(menu().open,false,'a hidden list kept its top-layer menu open');
+ assert.ok(document.activeElement?.checkVisibility());assert.equal(list.contains(document.activeElement),false);
+ const beforeHidden=sent.length;
+ item('scope').click();item('delete').click();assert.equal(root.querySelector('dialog'),null);assert.equal(sent.length,beforeHidden);
+ document.getElementById('design-list-toggle').click();row('beta').click();assert.equal(menu().open,true);
+ document.getElementById('design-list-back').click();await flush();
+ assert.equal(list.hidden,true);assert.equal(menu().open,false);assert.ok(document.activeElement?.checkVisibility());
+ await narrow(false);assert.equal(menu().open,false);assert.equal(input.value,'작성 중인 글');
  action('delete');cancel().click();assert.equal(sent.length,0);assert.equal(document.activeElement,row('beta'));
  action('scope');assert.match(document.getElementById('chat-folders').textContent,/\/beta/);
  assert.equal(document.getElementById('chat-mode').querySelector('[value="unrestricted"]').getAttribute('selected'),'');
@@ -441,5 +456,5 @@ test('row menus keep their source and focus across refreshes and guard running d
  headDelete.click();assert.equal(sent.length,beforeGuard);assert.equal(root.querySelector('dialog'),null);assert.deepEqual(toasts.at(-1),{text:note,kind:'info'});
  room.chat.running=false;await refresh();row('alpha').click();assert.notEqual(item('delete').getAttribute('aria-disabled'),'true');item('delete').click();await confirm().onclick();
  assert.deepEqual(sent.at(-1),{path:'/design/delete',body:{chat:7},source:'alpha'});assert.deepEqual(moves,['/design']);
- location.search='';
+ location.search='';window.matchMedia=priorMedia;
 });

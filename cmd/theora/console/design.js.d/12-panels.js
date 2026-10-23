@@ -96,7 +96,8 @@
   const list=panel==='list'||fallback,showChat=bodyWanted(),showDraft=!fallback&&draftOpen();
   saveListPlace();
   layout.classList.toggle('draft-closed',!showDraft);
-  for(const [node,shown] of [[layout.querySelector('.design-list'),!narrow||list],[layout.querySelector('.design-conversation'),showChat],[layout.querySelector('.design-draft'),showDraft]]) {
+  const panes=[[layout.querySelector('.design-list'),!narrow||list],[layout.querySelector('.design-conversation'),showChat],[layout.querySelector('.design-draft'),showDraft]];
+  for(const [node,shown] of panes) {
    if(!node)continue;
    node.hidden=!shown;node.inert=!shown;
   }
@@ -106,6 +107,12 @@
   if(draftToggle)draftToggle.hidden=(narrow&&list)||fallback;
   if(back)back.hidden=!(narrow&&list&&!fallback);
   if(draftToggle){draftToggle.setAttribute('aria-expanded',String(showDraft));draftToggle.title=showDraft?'초안 닫기':'초안 열기';draftToggle.setAttribute('aria-label',draftToggle.title);}
+  for(const [node,shown] of panes) {
+   if(!node||shown)continue;
+   const menus=[...node.querySelectorAll('[popover]')];
+   if(node===listNode()&&$('design-row-menu'))menus.push($('design-row-menu'));
+   for(const menu of menus)if(menu.matches(':popover-open'))menu.hidePopover();
+  }
   applyFolds(layout,focusFoldKey());
  }
  function focusList(node) {
