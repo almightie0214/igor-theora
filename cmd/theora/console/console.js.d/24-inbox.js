@@ -14,7 +14,7 @@ function paintInbox() {
  const shown=all.filter(n=>!state.inboxHidden.has(inboxKey(n.project,n.key)));
  const focus=$('inbox').contains(document.activeElement)?inboxButtonKey(document.activeElement?.closest('[data-action="inbox-dismiss"]')):null;
  const kinds={needs_input:'질문',blocked:V.statusName('blocked'),maestro:V.roleName('maestro')+' 결정',decision:V.roleName('maestro')+' 결정',retro:'자가개선',design_ready:'설계 등록',engine_stopped:'엔진 정지',release:'release',auth_paused:'계정',push_failed:'전송 실패'};
- $('inbox-count').textContent=shown.length;
+ $('inbox-count').textContent=shown.length;$('inbox-count').hidden=shown.length===0;
  const items=shown.map(n=>{
   const task=n.task?sourceViews.get(n.project)?.tasks?.find(t=>t.goal===n.goal && t.id===n.task):null;
   const source=`data-source="${V.esc(n.project)}"`,project=`<span data-user>${V.esc(n.project_name)}</span>`;
