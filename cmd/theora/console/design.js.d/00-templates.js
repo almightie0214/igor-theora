@@ -48,11 +48,15 @@ function chatBadge(c,open) {
  const unread=!open&&c.kind!=='telegram'&&total>0?`<span class="unread-count" role="img" aria-label="읽지 않은 답 ${total}개">${total}</span>`:'';
  return (c.kind==='telegram'?'<span class="badge">Telegram</span>':'')+status+unread;
 }
+const chatDeleteNote='작업 중에는 삭제할 수 없습니다. 먼저 중지하세요.';
+function chatActions(chat) {
+ return ['설정','압축','초기화','삭제'].map((label,i)=>`${i===3?'<div class="menu-sep" role="separator"></div>':''}<button class="btn${i===3?' btn-danger':''}" role="menuitem" data-chat-action="${['scope','compact','reset','delete'][i]}"${i===3&&chat?.running?` aria-disabled="true" title="${chatDeleteNote}" data-tip="${chatDeleteNote}" aria-description="${chatDeleteNote}"`:''}>${label}</button>`).join('');
+}
 function chatGroup(group,id,source,folded,limit) {
  const key=V.esc(group.project),name=V.esc(group.name),closed=folded.has(group.project);
  const open=c=>c.id===id&&(!c.project||c.project===source);
  const visible=group.chats.filter((c,i)=>i<limit||open(c)||c.pending||(c.unread_answers||0)+(c.unread_errors||0)>0);
- const rows=visible.map(c=>`<a class="design-chat ${open(c)?'active':''}" href="${chatPath(c.id,c.project)}"><strong data-user>${V.esc(chatTitle(c))}</strong>${chatBadge(c,open(c))}</a>`).join('');
+ const rows=visible.map(c=>`<div class="design-chat-row ${open(c)?'active':''}"><a class="design-chat ${open(c)?'active':''}" href="${chatPath(c.id,c.project)}"><strong data-user>${V.esc(chatTitle(c))}</strong>${chatBadge(c,open(c))}</a><button class="icon-btn row-actions" data-chat-menu="${c.id}" data-project="${V.esc(c.project||'')}" aria-label="${V.esc(chatTitle(c))} 대화 메뉴" data-tip="${V.esc(chatTitle(c))} 대화 메뉴" aria-haspopup="menu" aria-expanded="false">${V.icons.more}</button></div>`).join('');
  const more=visible.length<group.chats.length?`<button class="small-label" data-chat-more="${key}">더 보기</button>`:'';
  return `<div class="design-group"><div class="design-group-head"><button data-chat-group="${key}" aria-expanded="${!closed}">${V.chevron(closed)}<span data-user title="${name}">${name}</span></button><button class="icon-btn" data-chat-new="${key}" aria-label="${name} 새 대화" data-tip="${name} 새 대화">${V.icons.plus}</button></div>${closed?'':rows+more}</div>`;
 }
@@ -112,7 +116,7 @@ function completedDuration(t) {
 }
 function thread(data,engine,profile,source) {
  const c=data?.chat,usage=`누적 사용량 · ${tokens(c)}`;
- const heading=`<button id="design-list-toggle" class="icon-btn" aria-label="대화 목록" data-tip="대화 목록" hidden>${V.icons.list}</button><h2 class="assistant-answer-heading">${V.assistantIdentity(profile)}</h2><p data-user>${V.esc(chatTitle(c))}</p>${c?'<button id="design-menu-button" class="icon-btn" popovertarget="design-chat-menu" aria-label="대화 메뉴" data-tip="대화 메뉴" aria-haspopup="menu" aria-expanded="false">'+V.icons.more+'</button><div id="design-chat-menu" class="row-menu" popover role="menu" aria-label="대화 메뉴">'+['설정','압축','초기화','삭제'].map((label,i)=>`${i===3?'<div class="menu-sep" role="separator"></div>':''}<button class="btn${i===3?' btn-danger':''}" role="menuitem" data-chat-action="${['scope','compact','reset','delete'][i]}">${label}</button>`).join('')+'</div>':''}${c?`<small class="design-chat-stats" ${foldAttrs('usage:'+c.id,'사용량 · '+tokens(c))}><span data-fold-content>${usage}<span id="design-context"></span></span></small>`:''}${(data?.drafts||[]).filter(d=>d.goal_id).map(d=>goalLink(d.goal_id,source)).join(' · ')}`;
+ const heading=`<button id="design-list-toggle" class="icon-btn" aria-label="대화 목록" data-tip="대화 목록" hidden>${V.icons.list}</button><h2 class="assistant-answer-heading">${V.assistantIdentity(profile)}</h2><p data-user>${V.esc(chatTitle(c))}</p>${c?'<button id="design-menu-button" class="icon-btn" popovertarget="design-chat-menu" aria-label="대화 메뉴" data-tip="대화 메뉴" aria-haspopup="menu" aria-expanded="false">'+V.icons.more+'</button><div id="design-chat-menu" class="row-menu" popover role="menu" aria-label="대화 메뉴">'+chatActions(c)+'</div>':''}${c?`<small class="design-chat-stats" ${foldAttrs('usage:'+c.id,'사용량 · '+tokens(c))}><span data-fold-content>${usage}<span id="design-context"></span></span></small>`:''}${(data?.drafts||[]).filter(d=>d.goal_id).map(d=>goalLink(d.goal_id,source)).join(' · ')}`;
  let day='';
  const time=at=>{
   const local=localTime(at);if(!local)return {divider:'',clock:''};

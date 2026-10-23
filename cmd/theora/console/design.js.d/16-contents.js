@@ -17,7 +17,7 @@
   if(stopTarget&&stopTarget.chat===data?.chat.id&&!data.turns.some(t=>t.id===stopTarget.turn&&!t.answer&&!t.error))stopTarget=null;
   paintSend();
   if(editor)paintModels();
-  mountProgress(root,engine,valid);paintQueue(root);mountChoice(root);bindAssistant(root);bindChatMenu(root);
+  mountProgress(root,engine,valid);paintQueue(root);mountChoice(root);bindAssistant(root);bindChatMenu();
   for(const {node,top} of logTops)node.scrollTop=top;
   paintContext();
   if(sameChat){reading=position;applyReading();}else watchReading(root,position);
@@ -45,6 +45,7 @@
   chatListing=list;
   const node=listNode(),top=node.scrollTop,left=node.scrollLeft;
   put(node,chatList(list,chatID,chatSource,chatFolded,chatLimits));
+  bindRowMenu(node);
   node.scrollTop=top;node.scrollLeft=left;
   for(const link of node.querySelectorAll('a.design-chat'))link.onclick=event=>markPick(event);
   const back=$('design-list-back');
@@ -78,54 +79,86 @@
   // Unread badges already signal failure.
   post('/design/read',{chat:id,turns}).catch(()=>{}).finally(()=>readMarks.delete(key));
  }
- function focusChatTrigger(id='design-menu-button') {
-  const target=[...[id,'design-list-back','design-list-toggle'].map($),listFocusTarget()].find(node=>node?.isConnected&&node.checkVisibility());
+ function focusChatTrigger(preferred=null) {
+  const target=[typeof preferred==='string'?$(preferred):preferred,$('design-menu-button'),$('design-list-back'),$('design-list-toggle'),listFocusTarget()].find(node=>node?.isConnected&&node.checkVisibility());
   target?.focus({preventScroll:true});
  }
- function bindChatMenu(root) {
+ let rowChatTarget=null;
+ const rowTrigger=()=>rowChatTarget&&[...(listNode()?.querySelectorAll('[data-chat-menu]')||[])].find(b=>Number(b.dataset.chatMenu)===rowChatTarget.chat.id&&b.dataset.project===rowChatTarget.source);
+ const rowTarget=()=>rowChatTarget&&{...rowChatTarget,chat:chatListing.chats.find(c=>c.id===rowChatTarget.chat.id&&(c.project||'')===rowChatTarget.source)||rowChatTarget.chat};
+ const focusRowTrigger=()=>focusChatTrigger(rowTrigger()||listFocusTarget());
+ function bindRowMenu(node) {
+  let menu=$('design-row-menu');
+  if(!menu){menu=document.createElement('div');menu.setAttribute('id','design-row-menu');menu.className='row-menu';menu.setAttribute('popover','auto');menu.setAttribute('role','menu');menu.setAttribute('aria-label','대화 메뉴');menu.innerHTML=chatActions();node.parentElement.append(menu);}
+  const open=wireChatMenu(menu,rowTrigger,rowTarget,focusRowTrigger);
+  for(const button of node.querySelectorAll('[data-chat-menu]')) {
+   button.setAttribute('aria-expanded',String(menu.matches(':popover-open')&&button===rowTrigger()));
+   const show=last=>{
+    if(menu.matches(':popover-open')&&button===rowTrigger()){menu.hidePopover();return;}
+    rowTrigger()?.setAttribute('aria-expanded','false');
+    rowChatTarget={chat:chatListing.chats.find(c=>c.id===Number(button.dataset.chatMenu)&&(c.project||'')===button.dataset.project),source:button.dataset.project};
+    open(last);
+   };
+   button.onclick=()=>show(false);
+   button.onkeydown=event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();show(event.key==='ArrowUp');}};
+  }
+  if(menu.matches(':popover-open')){paintDelete(menu,rowTarget()?.chat);V.placeSurface(menu,rowTrigger());}
+ }
+ function paintDelete(menu,chat) {
+  const button=menu.querySelector('[data-chat-action="delete"]');
+  if(chat?.running){button.setAttribute('aria-disabled','true');button.setAttribute('title',chatDeleteNote);button.setAttribute('data-tip',chatDeleteNote);button.setAttribute('aria-description',chatDeleteNote);}
+  else for(const attr of ['aria-disabled','title','data-tip','aria-description','aria-label'])button.removeAttribute(attr);
+ }
+ function bindChatMenu() {
   const menu=$('design-chat-menu'),opener=$('design-menu-button');if(!menu)return;
+  const open=wireChatMenu(menu,()=>opener,()=>({chat:data.chat,source:chatSource}),()=>focusChatTrigger());
+  opener.onkeydown=event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();open(event.key==='ArrowUp');}};
+ }
+ function wireChatMenu(menu,trigger,target,returnFocus) {
   let last=false;
-  menu.ontoggle=event=>{
-   const open=menu.matches(':popover-open');opener.setAttribute('aria-expanded',String(open));
-   if(!open){if(!chatDialog?.open)focusChatTrigger();return;}
-   V.placeSurface(menu,opener);
+  menu.ontoggle=()=>{
+   const open=menu.matches(':popover-open');trigger()?.setAttribute('aria-expanded',String(open));
+   if(!open){if(!chatDialog?.open)returnFocus();return;}
+   paintDelete(menu,target()?.chat);V.placeSurface(menu,trigger());
    const items=menu.querySelectorAll('button');items[last?items.length-1:0]?.focus();last=false;
   };
-  menu.onkeydown=event=>{if(menu.matches(':popover-open'))V.menuKeys(event,menu,opener,()=>menu.hidePopover());};
-  opener.onkeydown=event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();last=event.key==='ArrowUp';menu.showPopover();}};
-  for(const button of root.querySelectorAll('[data-chat-action]'))button.onclick=()=>{
+  menu.onkeydown=event=>{if(menu.matches(':popover-open'))V.menuKeys(event,menu,trigger(),()=>menu.hidePopover());};
+  for(const button of menu.querySelectorAll('[data-chat-action]'))button.onclick=()=>{
    if(!menu.matches(':popover-open'))return;
-   const chat=data.chat,action=button.dataset.chatAction;
-   $('design-chat-menu').hidePopover();
-   if(action==='compact'){changeChat(chat,action,{}).catch(fail);return;}
-   const dialog=document.createElement('dialog');chatDialog=dialog;
-   const scope=action==='scope';
-   const body=scope?`<label>모드<select id="chat-mode"><option value="sandbox" ${chat.mode==='sandbox'?'selected':''}>안전 모드</option><option value="unrestricted" ${chat.mode==='unrestricted'?'selected':''}>자유 모드</option></select></label><label>작업 폴더 (한 줄에 하나)<textarea id="chat-folders" data-user>${V.esc((chat.folders||[]).join('\n'))}</textarea></label>`:'';
-   dialog.innerHTML=V.dialogShell({title:scope?'대화 설정':action==='delete'?'대화 삭제':'대화 초기화',note:scope?'이 대화의 범위만 바꿉니다.':action==='delete'?'대화·첨부·초안을 삭제할까요? Goal과 실행 기록은 남습니다.':'이전 완료 턴을 다음 문맥에서 빼고 checkpoint를 비울까요? 화면 기록과 초안은 남습니다.',body:body+'<p class="error-text" role="alert"></p>',confirm:scope?'저장':action==='delete'?'삭제':'초기화'});
-   // Avoid the global settings dispatcher.
-   for(const node of dialog.querySelectorAll('[data-action]')){node.setAttribute('data-chat-dialog',node.dataset.action);node.removeAttribute('data-action');}
-   let busy=false;
-   dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
-   dialog.querySelector('[data-chat-dialog="dialog-cancel"]').onclick=()=>{if(!busy)dialog.close();};
-   const confirm=dialog.querySelector('[data-chat-dialog="dialog-confirm"]');
-   if(action==='delete'){confirm.classList.remove('btn-accent');confirm.classList.add('btn-danger');}
-   confirm.onclick=async()=>{
-    if(busy||!dialog.open)return;busy=true;confirm.disabled=true;
-    try {
-     const fields=scope?{mode:dialog.querySelector('#chat-mode').value,folders:dialog.querySelector('#chat-folders').value.split('\n').filter(s=>s!=='')}:{};
-     await changeChat(chat,action,fields);dialog.close();
-    }catch(error){dialog.querySelector('.error-text').textContent=error.message;}
-    finally{busy=false;confirm.disabled=false;}
-   };
-   dialog.addEventListener('close',()=>{dialog.remove();if(chatDialog===dialog)chatDialog=null;focusChatTrigger();});
-   document.body.append(dialog);dialog.showModal();
+   const {chat,source}=target(),action=button.dataset.chatAction;
+   menu.hidePopover();
+   chatAction(chat,source,action,returnFocus);
   };
+  return end=>{last=end;paintDelete(menu,target()?.chat);menu.showPopover();};
  }
- async function changeChat(chat,action,fields) {
-  const source=chatSource;
-   const result=await post('/design/'+action,{chat:chat.id,...fields},source);
+ function chatAction(chat,source,action,returnFocus) {
+  if(action==='delete'&&chat.running){toast(chatDeleteNote,'info');return;}
+  if(action==='compact'){changeChat(chat,source,action,{}).catch(fail);return;}
+  const dialog=document.createElement('dialog');chatDialog=dialog;
+  const scope=action==='scope';
+  const body=scope?`<label>모드<select id="chat-mode"><option value="sandbox" ${chat.mode==='sandbox'?'selected':''}>안전 모드</option><option value="unrestricted" ${chat.mode==='unrestricted'?'selected':''}>자유 모드</option></select></label><label>작업 폴더 (한 줄에 하나)<textarea id="chat-folders" data-user>${V.esc((chat.folders||[]).join('\n'))}</textarea></label>`:'';
+  dialog.innerHTML=V.dialogShell({title:scope?'대화 설정':action==='delete'?'대화 삭제':'대화 초기화',note:scope?'이 대화의 범위만 바꿉니다.':action==='delete'?'대화·첨부·초안을 삭제할까요? Goal과 실행 기록은 남습니다.':'이전 완료 턴을 다음 문맥에서 빼고 checkpoint를 비울까요? 화면 기록과 초안은 남습니다.',body:body+'<p class="error-text" role="alert"></p>',confirm:scope?'저장':action==='delete'?'삭제':'초기화'});
+  // Avoid the global settings dispatcher.
+  for(const node of dialog.querySelectorAll('[data-action]')){node.setAttribute('data-chat-dialog',node.dataset.action);node.removeAttribute('data-action');}
+  let busy=false;
+  dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+  dialog.querySelector('[data-chat-dialog="dialog-cancel"]').onclick=()=>{if(!busy)dialog.close();};
+  const confirm=dialog.querySelector('[data-chat-dialog="dialog-confirm"]');
+  if(action==='delete'){confirm.classList.remove('btn-accent');confirm.classList.add('btn-danger');}
+  confirm.onclick=async()=>{
+   if(busy||!dialog.open)return;busy=true;confirm.disabled=true;
+   try {
+    const fields=scope?{mode:dialog.querySelector('#chat-mode').value,folders:dialog.querySelector('#chat-folders').value.split('\n').filter(s=>s!=='')}:{};
+    await changeChat(chat,source,action,fields);dialog.close();
+   }catch(error){dialog.querySelector('.error-text').textContent=error.message;}
+   finally{busy=false;confirm.disabled=false;}
+  };
+  dialog.addEventListener('close',()=>{dialog.remove();if(chatDialog===dialog)chatDialog=null;returnFocus();});
+  document.body.append(dialog);dialog.showModal();
+ }
+ async function changeChat(chat,source,action,fields) {
+  const result=await post('/design/'+action,{chat:chat.id,...fields},source);
   if(result.status!==200)throw new Error(result.error);
   if(result.warnings?.length)fail(new Error(result.warnings.map(w=>w.folder+' ('+w.operation+'): '+w.error).join('\n')));
-  if(chatID!==chat.id||chatSource!==source||!currentChat())return;
-  if(action==='delete')await navigate('/design');else await reload();
+  if(action==='delete'&&chatID===chat.id&&chatSource===source&&currentChat())await navigate('/design');else await reload();
  }

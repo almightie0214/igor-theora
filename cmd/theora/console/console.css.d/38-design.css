@@ -17,6 +17,15 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-group-head .icon-btn.icon-btn{width:24px;min-width:24px;min-height:24px}
 .design-group>[data-chat-more]{margin:4px 12px}
 @media (hover:none),(pointer:coarse){.design-group-head{min-height:44px;gap:0}.design-group-head [data-chat-group],.design-group>[data-chat-more]{min-width:44px;min-height:44px}.design-group-head .icon-btn.icon-btn{width:44px;min-width:44px;min-height:44px}}
+.design-chat-row{display:flex;align-items:center;min-width:0;padding-right:var(--sp-2)}
+.design-chat-row>.design-chat{flex:1;min-width:0}
+.design-chat-row>.row-actions.icon-btn{flex:none;width:24px;min-width:24px;min-height:24px;justify-content:center}
+.design-chat-row:is(:hover,:focus-within,.active)>.row-actions{opacity:1}
+.design-chat-row:hover{background:var(--bg-hover)}
+.design-chat-row.active{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-ring)}
+.design-chat-row>.design-chat:is(:hover,.active){background:transparent;box-shadow:none}
+:is(#design-row-menu,#design-chat-menu) [aria-disabled=true]{opacity:.4;cursor:not-allowed}
+@media (hover:none),(pointer:coarse){.design-chat-row>.row-actions.icon-btn{width:44px;min-width:44px;min-height:44px;opacity:1}.design-chat-row>.design-chat{min-height:44px}}
 .design-chat{display:flex;flex-wrap:wrap;align-items:center;align-content:center;gap:0 8px;min-height:36px;padding:0 12px;white-space:nowrap}
 .design-chat strong{min-width:0;flex:1 1 40%;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:500}
 .design-chat .badge{flex:none}
