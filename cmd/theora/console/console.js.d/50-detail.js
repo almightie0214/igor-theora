@@ -107,6 +107,7 @@ function toggleTaskDetail(target) {
  openTask(target.dataset.task,true,target);
 }
 async function openTask(key,changeURL=true,opener=null) {
+ if(changeURL && !screenByName(screen)?.list)return navigate(taskAddress(key));
  saveDraft();
  if(!state.selected)detailHome=addressKey;
  // A graph shows one Task in several display Goals, so the return keeps the node that opened the detail (§18.4).

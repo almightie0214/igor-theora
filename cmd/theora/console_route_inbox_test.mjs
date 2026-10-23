@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {run,flush,move,dispatch,$,document,body,html,counts,requests,rows,push,apiOverrides,writes,eventStream,snapshot,sourceInboxes,location} from './console_dom_fixture.mjs';
+import {run,flush,move,dispatch,$,document,body,html,counts,requests,rows,push,apiOverrides,writes,eventStream,snapshot,sourceInboxes,location,back,boardRows,designDraws} from './console_dom_fixture.mjs';
 
 async function checkInbox() {
  const hostile='<img src=x onerror="bad"> "';
@@ -70,6 +70,35 @@ async function checkInbox() {
  console.log('PASS inbox: labels, literal argv/reason, decision/retro, approve/deny payloads, single/all dismiss, empty state, auth route and hostile URL/body filtering; inside stays open, outside/bell/Escape close with ARIA, Escape focus/default only while open');
 }
 await checkInbox();
+
+async function checkTaskInboxNavigation() {
+ snapshot.inbox=[{kind:'blocked',key:'task-open',goal:'g',task:'t',text:'needs attention'}];
+ await move('/design/1?source=B');$('bell').click();
+ assert.equal(body.dataset.screen,'design');assert.equal($('title').textContent,'대화');
+ const chatContent=$('content').firstChild,draws=designDraws.length;
+ document.querySelector('#inbox [data-task="g/t"][data-source="A"]').click();await flush();
+ assert.equal(location.pathname,'/task/g/t');assert.equal(location.searchParams.get('from'),'tasks');
+ assert.equal(location.searchParams.get('source'),'A');assert.equal(run('state.source'),'A');
+ assert.equal(body.dataset.screen,'tasks');assert.equal($('title').textContent,'Task 보드');
+ assert.ok(boardRows().includes('A/g/t'));assert.match($('board').textContent,/Alpha Task/);
+ assert.equal($('detail').hidden,false);assert.match($('detail-heading').textContent,/Alpha Task/);
+ await back(-1);await flush();
+ assert.equal(location.pathname,'/design/1');assert.equal(location.searchParams.get('source'),'B');
+ assert.equal(body.dataset.screen,'design');assert.equal($('title').textContent,'대화');
+ assert.equal($('detail').hidden,true);assert.ok(designDraws.length>draws);
+ assert.notEqual($('content').firstChild,chatContent);assert.ok($('content').firstChild);
+ await move('/tasks?view=status');
+ const board=$('board');
+ if($('inbox').hidden)$('bell').click();
+ document.querySelector('#inbox [data-task="g/t"][data-source="A"]').click();await flush();
+ assert.equal(location.pathname,'/task/g/t');assert.equal(body.dataset.screen,'tasks');
+ assert.equal($('board'),board);assert.equal($('detail').hidden,false);assert.match($('detail-heading').textContent,/Alpha Task/);
+ await back(-1);await flush();
+ assert.equal(location.pathname,'/tasks');assert.equal($('detail').hidden,true);assert.ok(boardRows().includes('A/g/t'));
+ snapshot.inbox=[];await push();
+ console.log('PASS inbox Task navigation: chat moves to Task board with matching source and detail, browser back redraws chat; board notification keeps the list and back closes detail');
+}
+await checkTaskInboxNavigation();
 
 async function checkProjectInbox() {
  const task={kind:'blocked',key:'same-task',goal:'g',task:'t',text:'needs attention'};
