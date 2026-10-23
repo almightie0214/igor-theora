@@ -27,6 +27,9 @@
 .full-title:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
 .subtext{font-size:12px;color:var(--muted)}
 tr.group button{border:0;background:transparent;padding:0;justify-content:flex-start;width:100%;font-weight:600;height:auto;min-height:28px}
+#page-tools:has([data-board-view]){display:flex;align-items:center;gap:4px}
+[data-project-group] .clip{min-width:0;font-size:13px;font-weight:600}
+[data-project-group] :is(.mono,.count){flex:none;font-weight:400}
 .status-group-head{display:flex;align-items:center;gap:4px}
 tr.group .status-group-head button{width:auto;flex:none}
 tr.group .status-group-head>[data-group]{margin-right:8px}

@@ -97,12 +97,12 @@ function groupReason(row) {
  if(row.execution_busy)return '이미 진행 중인 요청이 있습니다.';
  return '';
 }
-function groupPlan(status) {
+function groupPlan(status,project='') {
  const data=boardData();
  if(!data || screen!=='tasks' || state.boardView!=='status')return null;
- const base=data.tasks.filter(t=>!groupExcluded(t) && columnMatches(t) && (V.taskStatus(t)===status || status==='running' && V.taskStatus(t)==='paused'));
+ const base=data.tasks.filter(t=>(!project || t.project===project) && !groupExcluded(t) && columnMatches(t) && (V.taskStatus(t)===status || status==='running' && V.taskStatus(t)==='paused'));
  const shown=base.filter(t=>groupMember(t,status)).sort(compareTasks);
- const plan={status,action:groupActionOf(status),contract:base.some(t=>t.execution_control?.contract===1),targets:[],blocked:[],groups:[]};
+ const plan={status,key:project?project+'|'+status:status,action:groupActionOf(status),contract:base.some(t=>t.execution_control?.contract===1),targets:[],blocked:[],groups:[]};
  const groups=new Map();
  for(const raw of shown) {
   const row=executionTask(raw), reason=groupReason(row), name=projectName(row.project);
@@ -113,39 +113,41 @@ function groupPlan(status) {
  }
  plan.groups=[...groups.values()];return plan;
 }
-function groupAction(status) {
+function groupAction(status,project='') {
  if(status!=='running' && status!=='pending')return null;
- const plan=groupPlan(status);if(!plan?.contract)return null;
- const verb=groupVerb(plan.action), busy=state.groupBusy.has(status), blocked=plan.blocked.length;
- return {status,label:verb,busy,
-  name:[V.statusName(status),'묶음',plan.targets.length+'개',verb,busy?'요청 중…':''].filter(Boolean).join(' '),
+ const plan=groupPlan(status,project);if(!plan?.contract)return null;
+ const verb=groupVerb(plan.action), busy=state.groupBusy.has(plan.key), blocked=plan.blocked.length;
+ return {status,key:plan.key,label:verb,busy,
+  name:[project?projectName(project):'',V.statusName(status),'묶음',plan.targets.length+'개',verb,busy?'요청 중…':''].filter(Boolean).join(' '),
   title:[verb+' · 현재 필터에 맞는 '+V.statusName(status)+' Task '+plan.targets.length+'개',blocked?'실행할 수 없는 '+blocked+'개':''].filter(Boolean).join(' · ')+' · 확인한 뒤 요청합니다.',
   disabled:busy || !plan.targets.length && !blocked};
 }
 function askGroup(button) {
  if($('confirm-dialog'))return;
- const status=button.dataset.groupAction, plan=groupPlan(status);
- if(!plan || state.groupBusy.has(status) || !plan.targets.length && !plan.blocked.length)return;
+ const key=button.dataset.groupAction, [project,status]=key.includes('|')?key.split('|'):['',key], plan=groupPlan(status,project);
+ if(!plan || state.groupBusy.has(key) || !plan.targets.length && !plan.blocked.length)return;
  const verb=groupVerb(plan.action), shell=V.groupConfirm(plan.action,plan.groups,plan.blocked);
  const dialog=document.createElement('dialog');dialog.id='confirm-dialog';
  dialog.innerHTML=V.dialogShell({title:verb,note:shell.note,body:shell.body,confirm:verb,cancelAction:'confirm-cancel',confirmAction:'confirm-ok'});
- dialog.dataset.groupAction=status;dialog.groupPlan=plan;
- dialog.addEventListener('close',()=>{dialog.remove();queueMicrotask(()=>groupFocus(status)?.focus({preventScroll:true}));});
+ dialog.dataset.groupAction=key;dialog.groupPlan=plan;
+ dialog.addEventListener('close',()=>{dialog.remove();queueMicrotask(()=>groupFocus(key)?.focus({preventScroll:true}));});
  document.body.append(dialog);dialog.showModal();
  if(plan.blocked.length){const ok=dialog.querySelector('[data-action="confirm-ok"]');ok.disabled=true;ok.title='실행할 수 없는 Task가 있어 보내지 않습니다.';}
 }
-function nextGroupFold(status) {
+function nextGroupFold(key) {
+ const [project,status]=key.includes('|')?key.split('|'):['',key];
  for(const next of groupOrder.slice(groupOrder.indexOf(status)+1)) {
-  const row=$('group-'+next);
+  const row=$('group-'+(project?project+'-':'')+next);
   if(row && !row.hidden)return row.querySelector('[data-group]');
  }
  return null;
 }
-function groupFocus(status) {
- const row=$('group-'+status), visible=row && !row.hidden, run=visible && row.querySelector('[data-group-action]');
+function groupFocus(key) {
+ const row=$('group-'+key.replace('|','-')), visible=row && !row.hidden, run=visible && row.querySelector('[data-group-action]');
  if(run && !run.hasAttribute('disabled'))return run;
  if(visible && row.querySelector('[data-group]'))return row.querySelector('[data-group]');
- return nextGroupFold(status) || $('board')?.closest('.table-scroll') || null;
+ const project=key.includes('|')?key.split('|')[0]:'';
+ return nextGroupFold(key) || [...document.querySelectorAll('[data-project-group]')].find(button=>button.dataset.projectGroup===project) || $('board')?.closest('.table-scroll') || null;
 }
 function groupLatest(ref) {
  const view=sourceViews.get(ref.project), rows=view?.goal_tasks||view?.tasks||[];
@@ -165,8 +167,8 @@ function paintGroupResult() {
 }
 function paintGroupBoard() {if(screen==='tasks' && state.boardView==='status')board();}
 async function runGroup(plan) {
- const {status,action}=plan, verb=groupVerb(action);
- state.groupBusy.add(status);state.groupResult=null;paintGroupBoard();
+ const {key,action}=plan, verb=groupVerb(action);
+ state.groupBusy.add(key);state.groupResult=null;paintGroupBoard();
  let outcome=null,text='',bad=false;
  try {
   const stale=plan.targets.map(t=>[t,groupLatest(t)]).find(([,row])=>groupReason(row));
@@ -174,7 +176,7 @@ async function runGroup(plan) {
   else outcome=await executionUI().commandGroup(plan.targets.map(t=>({project:t.project,goal:t.goal||'',id:t.id,seq:t.seq||0})),action,groupLatest);
  } catch(error) {bad=true;text=verb+' 요청을 시작하지 못했습니다: '+error.message;}
  if(outcome) {const result=groupOutcomeText(action,outcome);text=result.text;bad=result.bad;}
- state.groupBusy.delete(status);
+ state.groupBusy.delete(key);
  state.groupResult={text,bad};paintGroupBoard();
 }
 async function taskCommand(button) {

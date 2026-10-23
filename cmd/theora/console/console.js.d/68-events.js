@@ -60,9 +60,12 @@ document.addEventListener('click',event=>{
  if(doneView){state.doneView=doneView.dataset.doneView;state.page=1;navigate(listPath('/done'));return;}
  const boardView=event.target.closest('[data-board-view]');
  if(boardView){state.boardView=boardView.dataset.boardView;remember('boardView',state.boardView);navigate(listPath());return;}
+ const projectToggle=event.target.closest('[data-board-project-groups]');
+ if(projectToggle){state.boardProjectGroups=!state.boardProjectGroups;remember('boardProjectGroups',state.boardProjectGroups?'on':'off');board();return;}
+ const projectGroup=event.target.closest('[data-project-group]');if(projectGroup){toggleProjectGroup(projectGroup.dataset.projectGroup);return;}
  const goalGroup=event.target.closest('[data-goal-group]');if(goalGroup){toggleGoalGroup(goalGroup.dataset.goalGroup);return;}
  const chip=event.target.closest('[data-running-chip]');if(chip){state.runningChip=state.runningChip===chip.dataset.runningChip?'':chip.dataset.runningChip;board();return;}
- const group=event.target.closest('[data-group]');if(group){const row=group.closest('tr');row.dataset.collapsed=String(row.dataset.collapsed!=='true');board();return;}
+ const group=event.target.closest('[data-group]');if(group){const key=group.dataset.group;if(state.boardStatusFolds.has(key))state.boardStatusFolds.delete(key);else state.boardStatusFolds.add(key);board();return;}
  const clear=event.target.closest('[data-clear-filter]');if(clear){event.preventDefault();$('search').value='';state.query='';state.runningChip='';for(const order of Object.values(state.tableOrders))for(const values of Object.values(order.filters))values.clear();state.page=1;navigate(listPath());return;}
  const action=event.target.closest('[data-action]');if(action){if(!action.disabled&&!action.hasAttribute('disabled'))writeAction(action);return;}
  const task=event.target.closest('[data-task]');if(task){if(task.matches('tr[data-task],.graph-node'))toggleTaskDetail(task);else openTask(task.dataset.source?task.dataset.source+'/'+task.dataset.task:task.dataset.task);return;}

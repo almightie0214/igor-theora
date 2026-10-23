@@ -6,36 +6,49 @@ function goalBoard() {
  const d=boardData(), all=[...d.tasks,...(d.graph_tasks||[])];
  const q=state.query.toLowerCase();
  const matches=t=>V.taskMatches(t,q) && columnMatches(t);
- const finished=d.goals.filter(g=>['done','closed'].includes(g.status));
- const expanded=state.goalFolds.get('@finished')===false;
  let html='';
- const open=d.goals.filter(g=>!['done','closed'].includes(g.status));
- for(let g of [...open,null,...(expanded?finished:[])]) {
-  if(!g){if(finished.length)html+=V.finishedGoals(finished.length,!expanded);continue;}
-  g={...g,execution_ui:bulkTarget('goal',g.project,g.id,g.execution)};
-  const ended=['done','closed'].includes(g.status);
-  const folded=goalFold(g);
-  const id=V.goalKey(g), current=state.browse?{rows:d.goal_tasks.filter(t=>V.goalKey(t)===id)}:ended?goalRows(id):null;
-  if(ended && !folded && !current)readGoalTasks(id);
-  const item=ended?(current||state.goalTasks.get(id)):null;
-  const rows=(state.browse?current.rows:ended?item?.rows||[]:all.filter(t=>t.goal===g.id && t.project===g.project)).filter(matches).sort(compareTasks).map(t=>executionTask(t));
-  if((q || hasColumnFilter()) && !rows.length)continue;
-  html+=V.goalGroup(g,folded,d.goals);
-  if(folded)continue;
-  if(ended && (!item || item.error))html+=`<tr><td colspan="${V.columnCount('goals')}" class="muted">${item?.error?'불러오지 못함 — 다시 펼치세요':'불러오는 중…'}</td></tr>`;
-  else html+=rows.map(t=>V.goalTaskRow(t)).join('');
- }
+ if(projectGroups()) {
+  for(const project of state.projects) {
+   const goals=matchingGoals(d.goals.filter(g=>g.project===project.id),d.goal_tasks||all,matches);
+   if(!goals.length)continue;
+   const folded=state.boardProjectFolds.has(project.id), count=goals.filter(g=>!['done','closed'].includes(g.status)).length;
+   html+=V.projectGroup(project,count,folded,V.columnCount('goals'));
+   if(!folded)html+=goalSections(d,goals,all,matches,'@finished/'+project.id);
+  }
+ } else html=goalSections(d,d.goals,all,matches);
  const body=$('goal-board').querySelector('tbody');
  const filtered=q || hasColumnFilter();
  $('goal-empty').hidden=filtered?(d.goal_tasks||all).some(matches):d.goals.length>0;
  if(!$('goal-empty').hidden)$('goal-empty').innerHTML=V.empty(filtered?'일치하는 Task가 없습니다.':'열린 Goal이 없습니다.',filtered?'filter':'projects');
  paintBoardHead();
  if(html!==state.goalBoardHTML) {
-  const focus=boardFocus(body,'[data-task],[data-goal-group]');
+  const focus=boardFocus(body,'[data-task],[data-goal-group],[data-project-group]');
   body.innerHTML=html;state.goalBoardHTML=html;
-  focusBoard(body,focus,'[data-task],[data-goal-group]');
+  focusBoard(body,focus,'[data-task],[data-goal-group],[data-project-group]');
  }
  markSelected();
+}
+function matchingGoals(goals,rows,matches) {
+ return state.query || hasColumnFilter()?goals.filter(g=>rows.some(t=>V.goalKey(t)===V.goalKey(g) && matches(t))):goals;
+}
+function goalSections(d,goals,all,matches,key='@finished') {
+ const finished=goals.filter(g=>['done','closed'].includes(g.status)), expanded=state.goalFolds.get(key)===false;
+ const open=goals.filter(g=>!['done','closed'].includes(g.status));let html='';
+ for(let g of [...open,null,...(expanded?finished:[])]) {
+  if(!g){if(finished.length)html+=V.finishedGoals(finished.length,!expanded,key);continue;}
+  g={...g,execution_ui:bulkTarget('goal',g.project,g.id,g.execution)};
+  const ended=['done','closed'].includes(g.status), folded=goalFold(g);
+  const id=V.goalKey(g), current=state.browse?{rows:d.goal_tasks.filter(t=>V.goalKey(t)===id)}:ended?goalRows(id):null;
+  if(ended && !folded && !current)readGoalTasks(id);
+  const item=ended?(current||state.goalTasks.get(id)):null;
+  const rows=(state.browse?current.rows:ended?item?.rows||[]:all.filter(t=>t.goal===g.id && t.project===g.project)).filter(matches).sort(compareTasks).map(t=>executionTask(t));
+  if((state.query || hasColumnFilter()) && !rows.length)continue;
+  html+=V.goalGroup(g,folded,d.goals);
+  if(folded)continue;
+  if(ended && (!item || item.error))html+=`<tr><td colspan="${V.columnCount('goals')}" class="muted">${item?.error?'불러오지 못함 — 다시 펼치세요':'불러오는 중…'}</td></tr>`;
+  else html+=rows.map(t=>V.goalTaskRow(t)).join('');
+ }
+ return html;
 }
 function priorityItems(project) {
  const goals=(sourceViews.get(project)?.goals||[]).filter(g=>!['done','closed'].includes(g.status) && !g.id.startsWith('theora-'));
@@ -100,7 +113,7 @@ document.addEventListener('keydown',event=>{
 });
 function toggleGoalGroup(id) {
  const g=boardData().goals.find(g=>V.goalKey(g)===id);
- const folded=id==='@finished'?state.goalFolds.get(id)!==false:goalFold(g);
+ const folded=id.startsWith('@finished')?state.goalFolds.get(id)!==false:goalFold(g);
  state.goalFolds.set(id,!folded);
  if(!folded && !state.goalTasks.get(id)?.done)state.goalTasks.delete(id);
  goalBoard();
