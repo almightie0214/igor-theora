@@ -81,6 +81,7 @@ Maestro가 막힌 Task를 사람에게 넘기면, 그 넘김마다 비서 대화
     - 현재 넘김이 있는 store에서 감시 한 번을 돌리면 대화가 하나 생긴다. 첫 턴의 글은 위 고정 두 줄이고 Task 제목은 들어 있지 않다. `handover.md`에는 질문·사유 전문이 있다. 모델·범위는 기본값이고, request id는 `handover:<goal>/<task>:<run>`이다.
     - 다시 돌리거나 새 store 연결로 돌려도 대화가 늘지 않는다. 그 넘김의 `handover:` 기록 행이 하나 있고, Maestro run의 events는 늘지 않는다.
     - 그 대화를 지운 뒤 다시 돌려도 대화가 생기지 않는다.
+    - 감시가 현재 넘김을 읽은 뒤 생성 전에 그 넘김이 풀리면(새 Maestro run, answer 뒤 새 막힘과 한도 도달) 대화·턴·기록 행이 생기지 않고, `MaestroNotices`의 한도 표시는 그대로다.
     - 재escalate는 대화를 하나 더 만든다. 현재 넘김이 아닌 경우는 대화를 만들지 않는다.
     - Telegram이 설정되지 않아도 대화가 생긴다.
   - engine `AssistantTurn` 계약 표(오염 행): request id가 `handover:`인 턴의 run은 `assistant_taint: handover` note와 함께 시작한다. 그 run에서는 허용 규칙(`theora status`)에 맞는 `run`도 판정을 거친다. 그 판정의 사용자 글은 턴 글뿐이며 첨부 본문은 들어가지 않는다. 같은 run의 `theora task tell` 실행은 판정 없이 승인 카드가 된다.
@@ -136,9 +137,10 @@ Maestro가 막힌 Task를 사람에게 넘기면, 그 넘김마다 비서 대화
   - 넘김 대화는 UI 시작 프로젝트에만 연다. Telegram 연결 프로젝트와 같다.
   - 기본 범위 조회부터 입력 수용까지는 Telegram 대화처럼 `chatMu` 안에서 한다.
   - 대화를 연 뒤에는 연결 프로젝트를 깨우고 신호를 낸다.
-- **store는 한 transaction으로 연다.** `AddHandoverChat(ctx, key, text, attachment, model, mode, folders, at)` 하나가 writer transaction 하나에서 처리한다.
+- **store는 한 transaction으로 연다.** `AddHandoverChat(ctx, task, run, key, text, attachment, model, mode, folders, at)` 하나가 writer transaction 하나에서 처리한다.
+  - 같은 transaction 안에서 그 run이 아직 그 Task의 현재 넘김인지 `MaestroHandover`로 다시 확인한다. 감시가 읽은 뒤 넘김이 풀렸거나 새 막힘이 생겼으면 아무것도 만들지 않는다. 현재성 확인과 생성이 한 writer 잠금 안에 있으므로, 이미 끝난 넘김에 대화가 생기지 않는다.
   - `handover:` 기록 행이 있으면 아무것도 만들지 않는다.
-  - 없으면 대화(kind 빈 값, 제목은 첫 줄), queue 턴(request id = 그 키, 첨부, `accepts_choices` 거짓), 기록 행을 함께 만든다.
+  - 둘 다 아니면 대화(kind 빈 값, 제목은 첫 줄), queue 턴(request id = 그 키, 첨부, `accepts_choices` 거짓), 기록 행을 함께 만든다.
   - 새 표·열·kind는 없다. request id의 `handover:` 접두는 오염 시작 판정에 쓴다.
   - Telegram은 결정 카드를 답할 수 없으므로 평문 질문을 쓴다.
 - **오염 시작.** `assistantStartTaint`에 사유 하나를 더한다. 현재 턴의 request id가 `handover:`로 시작하면 오염된 채 시작하고 note를 남긴다. 다음 턴은 기존 `AssistantTaintedRuns`로 이어받는다.
