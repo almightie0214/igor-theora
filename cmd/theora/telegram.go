@@ -206,13 +206,14 @@ func (b *telegramBot) sendText(ctx context.Context, token string, chat int64, te
 }
 
 type telegramSend struct {
-	text   string
-	force  bool
-	reply  int64
-	record func(ctx context.Context, id int64) error
+	text    string
+	force   bool
+	reply   int64
+	current func(context.Context) (bool, error)
+	record  func(ctx context.Context, id int64) error
 }
 
-// Holds sendMu across the send and its record, so a reply is handled only after that record exists.
+// Holds sendMu across current-state validation, send and record: neither a queued notice nor a reply may use a pre-lock observation.
 // A changed session ends the pass without counting as this pass's failure.
 func (b *telegramBot) sendOrdered(ctx context.Context, session context.Context, cfg telegramConfig, send telegramSend) (bool, error) {
 	b.sendMu.Lock()
@@ -222,6 +223,12 @@ func (b *telegramBot) sendOrdered(ctx context.Context, session context.Context, 
 	b.mu.Unlock()
 	if current != session || paused || chat != cfg.ChatID || session.Err() != nil {
 		return false, nil
+	}
+	if send.current != nil {
+		current, err := send.current(ctx)
+		if err != nil || !current {
+			return true, err
+		}
 	}
 	id, err := b.sendText(session, token, chat, send.text, send.force, send.reply)
 	if err != nil {

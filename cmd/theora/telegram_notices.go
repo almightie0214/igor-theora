@@ -292,21 +292,18 @@ func (b *telegramBot) sendNotice(ctx context.Context, s *store.Store, n telegram
 	if err != nil || exists {
 		return true, err
 	}
-	// Earlier sends can wait on the network while the handover or its chat disappears.
-	if strings.HasPrefix(n.key, "handover-sent:") {
-		current, err := telegramHandoverCurrent(ctx, s, n)
-		if err != nil || !current {
-			return true, err
-		}
-	}
 	text := n.text
 	request := strings.HasPrefix(n.key, "request:") || strings.HasPrefix(n.key, "assistant-ask:")
 	if !request {
 		text = telegramClip(text, 4000)
 	}
-	return b.sendOrdered(ctx, session, cfg, telegramSend{text: text, force: strings.HasPrefix(n.key, "input:") || request, record: func(ctx context.Context, id int64) error {
+	send := telegramSend{text: text, force: strings.HasPrefix(n.key, "input:") || request, record: func(ctx context.Context, id int64) error {
 		return s.SaveTelegramMessage(ctx, store.TelegramMessage{Key: n.key, ChatID: cfg.ChatID, MessageID: id, Task: n.task, SentAt: time.Now()})
-	}})
+	}}
+	if strings.HasPrefix(n.key, "handover-sent:") {
+		send.current = func(ctx context.Context) (bool, error) { return telegramHandoverCurrent(ctx, s, n) }
+	}
+	return b.sendOrdered(ctx, session, cfg, send)
 }
 
 func (b *telegramBot) watch(ctx context.Context, s *store.Store) {

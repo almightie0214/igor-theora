@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,6 +21,10 @@ func TestHandoverNotice(t *testing.T) {
 	}
 	for _, state := range []string{"answered", "new Maestro running", "deleted"} {
 		t.Run("changed during send/"+state, func(t *testing.T) { handoverNoticeChanged(t, state) })
+		t.Run("changed behind reply/"+state, func(t *testing.T) { handoverNoticeBehindReply(t, state, false) })
+		if state != "new Maestro running" {
+			t.Run("changed while reply/"+state, func(t *testing.T) { handoverNoticeBehindReply(t, state, true) })
+		}
 	}
 	t.Run("busy queue", handoverNoticeQueue)
 	t.Run("inbox", handoverNoticeInbox)
@@ -199,17 +205,93 @@ func handoverNoticeChanged(t *testing.T, state string) {
 	done := make(chan error, 1)
 	go func() { done <- b.notify(ctx, s) }()
 	telegramWait(t, ctx, hold.entered, "the original question send")
-	if state == "deleted" {
-		designOK(t, s.DeleteDesignChat(ctx, turn.ChatID))
-	} else {
-		handoverChatChange(t, s, graph.TaskRef{GoalID: "g", ID: "t"}, state)
-	}
+	handoverNoticeExpire(t, s, turn, state)
 	api.releaseSends(hold)
 	designOK(t, telegramWait(t, ctx, done, "notification completion"))
 	recorded, err := s.HasTelegramMessage(ctx, "handover-sent:"+strings.TrimPrefix(key, "handover:"))
 	designOK(t, err)
 	if recorded || len(api.sends) != 1 {
 		t.Fatal("expired candidate sent an analysis", recorded, api.sends)
+	}
+}
+
+// Pauses the post-lock session check, after an older response has released sendMu.
+type handoverSendContext struct {
+	context.Context
+	once    sync.Once
+	entered chan struct{}
+	release <-chan struct{}
+}
+
+func (c *handoverSendContext) Err() error {
+	c.once.Do(func() {
+		close(c.entered)
+		select {
+		case <-c.release:
+		case <-c.Context.Done():
+		}
+	})
+	return c.Context.Err()
+}
+
+func handoverNoticeBehindReply(t *testing.T, state string, held bool) {
+	b, s, api := newTelegramTest(t)
+	ctx := contractContext(t)
+	telegramBind(t, b, s)
+	turn, key := handoverNoticeStart(t, b, s)
+	designOK(t, s.AnswerDesignTurn(ctx, turn.ID, 0, "원인", store.DesignTurnMeta{}, time.Now()))
+	task, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
+	designOK(t, err)
+	notices, err := telegramHandoverNotice(ctx, s, task, false)
+	designOK(t, err)
+	if len(notices) != 1 {
+		t.Fatal(notices)
+	}
+	paused, release := context.WithCancel(ctx)
+	defer release()
+	session := &handoverSendContext{Context: b.session, entered: make(chan struct{}), release: paused.Done()}
+	b.mu.Lock()
+	b.session = session
+	b.mu.Unlock()
+	cfg, sampled, _ := b.sendSession()
+	hold := api.holdSends()
+	t.Cleanup(func() { api.releaseSends(hold) })
+	accepted := make(chan struct{})
+	go func() {
+		b.accept(ctx, s, sampled, telegramUpdate{Message: &telegramMessage{ID: 100, Chat: telegramChat{ID: 42}, Text: "/status"}})
+		close(accepted)
+	}()
+	telegramWait(t, ctx, hold.entered, "the status response holding sendMu")
+	done := make(chan error, 1)
+	go func() {
+		_, err := b.sendNotice(ctx, s, notices[0], cfg, sampled)
+		done <- err
+	}()
+	if held {
+		handoverNoticeExpire(t, s, turn, state)
+		release()
+	}
+	api.releaseSends(hold)
+	telegramWait(t, ctx, accepted, "status response completion")
+	if !held {
+		telegramWait(t, ctx, session.entered, "the analysis post-lock session check")
+		handoverNoticeExpire(t, s, turn, state)
+		release()
+	}
+	designOK(t, telegramWait(t, ctx, done, "analysis send completion"))
+	recorded, err := s.HasTelegramMessage(ctx, "handover-sent:"+strings.TrimPrefix(key, "handover:"))
+	designOK(t, err)
+	if recorded || len(api.sends) != 1 {
+		t.Fatal("analysis expired behind a reply was sent", recorded, api.sends)
+	}
+}
+
+func handoverNoticeExpire(t *testing.T, s *store.Store, turn store.DesignTurn, state string) {
+	ctx := contractContext(t)
+	if state == "deleted" {
+		designOK(t, s.DeleteDesignChat(ctx, turn.ChatID))
+	} else {
+		handoverChatChange(t, s, graph.TaskRef{GoalID: "g", ID: "t"}, state)
 	}
 }
 
