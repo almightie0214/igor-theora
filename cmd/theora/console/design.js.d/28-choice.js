@@ -1,79 +1,100 @@
  function mountChoice(root) {
   const source=data?.chat.pending_choice,chat=chatID;
-  if(!source){endTyping();choiceState=null;return;}
+  if(!source){choiceState=null;return;}
   if(choiceState?.source!==source||choiceState.chat!==chat) {
    const questions=(data?.turns||[]).find(t=>t.id===source)?.decision?.questions||[];
-   choiceState={chat,source,questions,answers:questions.map(()=>null),open:0,typing:false,stash:'',retry:null,busy:false,error:''};
+   choiceState={chat,source,questions,answers:questions.map(()=>null),open:0,retry:null,busy:false,error:'',adding:Promise.resolve(),jobs:0};
   }
   const node=root.querySelector(`[data-choice="${source}"]`);if(!node)return;
   paintChoice(choiceState,node);
  }
- const nextOpen=(state,from)=>state.answers.findIndex((answer,i)=>i>=from&&!answer);
+ const validChoiceAnswer=answer=>!!answer&&(!!answer.option_id||!!answer.text.trim()||!!answer.attachments.length);
+ const nextOpen=(state,from)=>state.answers.findIndex((answer,i)=>i>=from&&!validChoiceAnswer(answer));
+ const choiceLabel=(state,i,id)=>state.questions[i].options.find(o=>o.id===id)?.label||'';
+ const choiceSummary=(state,i,answer)=>{
+  const text=answer.option_id?choiceLabel(state,i,answer.option_id)+(answer.text.trim()?' — '+answer.text.trim():''):answer.text;
+  return text+(answer.attachments.length?' · 첨부 '+answer.attachments.length:'');
+ };
+ function choiceFields(state,i) {
+  const question=state.questions[i];
+  return `<legend>답을 선택하거나 직접 입력하세요</legend>${question.description?`<p>${V.esc(question.description)}</p>`:''}${choiceRadios(state.source,question,i)}<div class="design-choice-entry" data-choice-entry hidden><small data-choice-note-label></small><textarea data-choice-note rows="3"></textarea><div class="design-choice-tools"><button class="icon-btn" data-choice-attach aria-label="파일 첨부" data-tip="파일 첨부">${V.icons.plus}</button><input type="file" data-choice-file-input multiple accept="${accept}" hidden></div><div class="design-files" data-choice-files></div><button class="small-label" data-choice-next hidden>다음 질문</button></div>`;
+ }
  function paintChoice(state,node) {
-  const open=state.open;
+  const locked=state.busy||!!state.retry;
   for(const card of node.querySelectorAll('section[data-choice-question]')) {
-   const i=Number(card.dataset.choiceQuestion),answer=state.answers[i],shown=i===open;
-   const fieldset=card.querySelector('[data-choice-fieldset]'),fold=card.querySelector('[data-choice-fold]');
-   if(shown&&!fieldset.children.length)fieldset.innerHTML=`<legend>답을 선택하거나 직접 입력하세요</legend>${choiceRadios(state.source,state.questions[i],i)}`;
+   const i=Number(card.dataset.choiceQuestion),answer=state.answers[i],shown=i===state.open;
+   const fieldset=card.querySelector('[data-choice-fieldset]'),head=card.querySelector('[data-choice-head]');
+   if(shown&&!fieldset.children.length)fieldset.innerHTML=choiceFields(state,i);
    fieldset.hidden=!shown;
-   fold.hidden=!answer||shown;
-   card.classList.toggle('design-choice-folded',!!answer&&!shown);
-   if(!fold.hidden)fold.textContent=`✓ ${state.questions[i].title}: ${answer.option_id?choiceLabel(state,i,answer.option_id):answer.text}`;
-   fold.onclick=()=>{
-    if(state.busy||state.retry)return;
-    endTyping();state.open=i;paintChoice(state,node);
-   };
+   head.textContent=!shown&&validChoiceAnswer(answer)?`✓ ${state.questions[i].title}: ${choiceSummary(state,i,answer)}`:state.questions[i].title;
+   head.setAttribute('aria-expanded',String(shown));head.disabled=locked;
+   head.onclick=()=>{if(locked)return;state.open=shown?-1:i;paintChoice(state,node);};
    for(const radio of fieldset.querySelectorAll('[data-choice-option]')) {
-    radio.checked=(!!answer&&(answer.option_id?answer.option_id===radio.dataset.choiceOption:radio.dataset.choiceOption===''))||(state.typing&&shown&&radio.dataset.choiceOption==='');
-    radio.disabled=state.busy||!!state.retry;
+    radio.checked=!!answer&&(answer.option_id||'')===radio.dataset.choiceOption;
+    radio.disabled=locked;
     radio.onchange=()=>{
-     if(state.busy||state.retry)return;
-     if(radio.dataset.choiceOption){
-      endTyping();
-      state.answers[i]={option_id:radio.dataset.choiceOption};
-      state.open=nextOpen(state,0);
-      paintChoice(state,node);
-      return;
-     }
-     startTyping(state,i);paintChoice(state,node);
-     // The composer cannot take focus until paintSend unlocks it.
-     $('design-text')?.focus();
+     if(locked)return;
+     state.answers[i]={text:'',attachments:[],...state.answers[i],option_id:radio.dataset.choiceOption};
+     paintChoice(state,node);
+     if(!radio.dataset.choiceOption)fieldset.querySelector('[data-choice-note]').focus();
     };
    }
+   if(fieldset.children.length)paintChoiceEntry(state,node,card,i,locked);
   }
-  const error=node.querySelector?.('[data-choice-error]');
-  if(error)error.textContent=state.error;
-  const send=node.querySelector?.('[data-choice-send]');
-  if(send){send.disabled=!choiceDone(state)||state.typing||state.busy;send.textContent=state.busy?'답 확인 중…':state.retry?'같은 답 재확인':'선택 보내기';send.onclick=()=>answerChoice(state);}
+  node.querySelector('[data-choice-error]').textContent=state.error;
+  const send=node.querySelector('[data-choice-send]');
+  send.disabled=!choiceDone(state)||state.busy||!!state.jobs;
+  send.textContent=state.busy?'답 확인 중…':state.retry?'같은 답 재확인':'선택 보내기';send.onclick=()=>answerChoice(state);
   paintSend();
  }
- const choiceLabel=(state,i,id)=>state.questions[i].options.find(o=>o.id===id)?.label||'';
- function startTyping(state,i) {
-  if(!state.typing)state.stash=$('design-text')?.value||'';
-  state.typing=true;state.open=i;
-  const input=$('design-text');
-  if(input){input.value='';resizeText();}
- }
- function endTyping() {
-  const state=choiceState;
-  if(!state?.typing)return;
-  const stash=state.stash;
-  state.typing=false;state.stash='';
-  const input=chatID===state.chat&&currentEditor(editor)?$('design-text'):null;
-  if(input){input.value=stash;resizeText();}
- }
- function setChoiceAnswer(state,text) {
-  state.answers[state.open]={text};
-  endTyping();
-  state.open=nextOpen(state,0);
-  paintChoice(state,document.querySelector(`[data-choice="${state.source}"]`)||document);
+ function paintChoiceEntry(state,node,card,i,locked) {
+  const answer=state.answers[i],entry=card.querySelector('[data-choice-entry]'),input=card.querySelector('[data-choice-note]');
+  entry.hidden=!answer;
+  const label=answer?.option_id?'덧붙이기 (선택)':'직접 입력';
+  card.querySelector('[data-choice-note-label]').textContent=label;input.setAttribute('aria-label',label);
+  if(input.value!==(answer?.text||''))input.value=answer?.text||'';
+  input.disabled=locked;
+  input.oninput=()=>{if(locked||!answer)return;answer.text=input.value;paintChoice(state,node);};
+  input.oncompositionstart=()=>{input.designComposing=true;};
+  input.oncompositionend=()=>{input.designComposing=false;};
+  input.onkeydown=event=>{if(event.key==='Enter'&&event.ctrlKey&&!event.isComposing&&!input.designComposing){event.preventDefault();answerChoice(state);}};
+  input.onpaste=event=>{const images=[...event.clipboardData.items].filter(item=>item.kind==='file'&&item.type.startsWith('image/')).map(item=>item.getAsFile()).filter(Boolean);if(images.length){event.preventDefault();queueChoiceFiles(state,i,images);}};
+  const fileInput=card.querySelector('[data-choice-file-input]'),attach=card.querySelector('[data-choice-attach]');
+  fileInput.disabled=attach.disabled=locked;
+  attach.onclick=()=>fileInput.click();
+  fileInput.onchange=event=>{queueChoiceFiles(state,i,[...event.target.files]);event.target.value='';};
+  const chips=card.querySelector('[data-choice-files]');
+  const items=answer?.attachments||[];
+  for(const chip of [...chips.children])if(!items.includes(chip.choiceFile))chip.remove();
+  for(const [index,file] of items.entries()) {
+   let chip=[...chips.children].find(child=>child.choiceFile===file);
+   if(!chip) {
+    chip=document.createElement('span');chip.className='design-file';chip.choiceFile=file;
+    chip.innerHTML=`<span data-user>${V.esc(file.name)} · ${size(file.bytes.length)}</span><button data-choice-remove class="icon-btn" aria-label="${V.esc(file.name)} 제거" data-tip="첨부 제거">${V.icons.x}</button>`;
+    if(file.preview)chip.prepend(file.preview);
+    chips.append(chip);
+   }
+   const button=chip.querySelector('[data-choice-remove]');button.disabled=locked;
+   button.onclick=()=>{
+    if(locked)return;
+    const focused=chip.contains(document.activeElement);
+    items.splice(index,1);paintChoice(state,node);
+    if(focused)(chips.children[Math.min(index,items.length-1)]?.querySelector('[data-choice-remove]')||attach).focus({preventScroll:true});
+   };
+  }
+  const next=card.querySelector('[data-choice-next]');
+  next.hidden=!answer||nextOpen(state,0)<0;next.disabled=locked;
+  next.onclick=()=>{if(locked)return;state.open=nextOpen(state,i+1);if(state.open<0)state.open=nextOpen(state,0);paintChoice(state,node);node.querySelector(`[data-choice-question="${state.open}"] [data-choice-head]`)?.focus();};
  }
  async function answerChoice(state) {
-  if(state!==choiceState||state.busy)return;
-  if(state.answers.some(answer=>!answer))return;
+  if(state!==choiceState||state.busy||state.jobs||!choiceDone(state))return;
   if(!state.retry) {
    const model=modelDirty?$('design-model').designModel:null;
-   state.retry={chat:state.chat,source_turn_id:state.source,request_id:crypto.randomUUID(),accepts_choices:true,answers:state.answers.map(answer=>answer.option_id?{option_id:answer.option_id}:{text:answer.text}),...(model?{model:{...model}}:{})};
+   const answers=state.answers.map(answer=>{
+    const text=answer.option_id?answer.text.trim():answer.text;
+    return {...(answer.option_id?{option_id:answer.option_id}:{}),...(text.trim()?{text}:{}),...(answer.attachments.length?{attachments:answer.attachments.map(({name,mime,data})=>({name,mime,data}))}:{})};
+   });
+   state.retry={chat:state.chat,source_turn_id:state.source,request_id:crypto.randomUUID(),accepts_choices:true,answers,...(model?{model:{...model}}:{})};
   }
   state.busy=true;state.error='';mountChoice(document);
   try {
@@ -91,4 +112,4 @@
  };
  const hasDraft=()=>!!$('design-text')?.value.trim()||!!files.length;
  const stopWaiting=()=>stopping||data?.chat.stopping||!!(stopTarget&&stopTarget.chat===data?.chat.id);
- const choiceDone=(state)=>!!state&&state.answers.length>0&&state.answers.every(answer=>!!answer);
+ const choiceDone=state=>!!state&&state.answers.length>0&&state.answers.every(validChoiceAnswer);

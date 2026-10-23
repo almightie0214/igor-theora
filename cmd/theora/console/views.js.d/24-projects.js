@@ -31,7 +31,7 @@ export function projectPanel(d,tab='goals') {
 }
 export function goalIssueCard(g) {
  const link=g.issue_url, issue=g.issue ? (link && /^https:\/\//.test(link)?`<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">issue #${esc(g.issue)}</a>`:`issue #${esc(g.issue)}`):'';
- const text=g.issue_close_failed || (g.issue_wait?'issue 없음 — 대기':'');
+ const text=g.issue_close_failed?`⚠️ ${goalLabel(g)} | ${g.id}: main 병합됨, issue #${g.issue_close_failed}을 닫지 못함 — 직접 닫아 주세요`:(g.issue_wait?'issue 없음 — 대기':'');
  return `<small>${issue}</small>${text?`<small class="warning">${esc(text)}</small>`:''}`;
 }
 export function doneTable(data,open=new Set(),order={sort:'completed',dir:'desc'},filtered=false) {
