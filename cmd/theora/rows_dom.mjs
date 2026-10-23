@@ -54,13 +54,16 @@ class Element {
   else if(box.bottom>list.clientHeight)list.scrollTop+=Math.ceil(box.bottom-list.clientHeight);
  }
  contains(n){return n===this||this.children.some(c=>c.contains(n));}scrollIntoView(){}
- get height(){if(this.hidden)return 0;if(this.tagName==='#text')return 20*Math.max(1,Math.ceil((this._text||'').length/40));return Math.max(20,this.children.reduce((n,c)=>n+c.height,0));}
+ getContext(){assert.equal(this.tagName,'canvas');return {drawImage(){}};}
+ set height(value){assert.equal(this.tagName,'canvas');this.canvasHeight=value;}
+ get height(){if(this.tagName==='canvas')return this.canvasHeight||0;if(this.hidden)return 0;if(this.tagName==='#text')return 20*Math.max(1,Math.ceil((this._text||'').length/40));return Math.max(20,this.children.reduce((n,c)=>n+c.height,0));}
  get clientHeight(){return this.id==='design-thread'?160:28;}get scrollHeight(){return this.id==='design-thread'?this.children.reduce((n,c)=>n+c.height,0):this.height;}
  getBoundingClientRect(){if(this.inHidden)return {top:0,bottom:0};let top=0;if(this.id!=='design-thread'&&this.parent){top=this.parent.getBoundingClientRect().top-this.parent.scrollTop;for(const c of this.parent.children){if(c===this)break;top+=c.height;}}return {top,bottom:top+this.height};}
 }
 const root=new Element('main');
 globalThis.window??={innerWidth:1024,innerHeight:768};
 globalThis.document={createElement:tag=>new Element(tag),getElementById:id=>root.querySelector('#'+id),querySelector:q=>root.querySelector(q),querySelectorAll:q=>root.querySelectorAll(q),activeElement:null,documentElement:new Element('html'),get defaultView(){return globalThis.window;}};
+globalThis.createImageBitmap=async blob=>{assert.ok(blob instanceof Blob);return {width:1,height:1,close(){}};};
 const storage=new Map();globalThis.location={pathname:'/design/7'};globalThis.localStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)};
 globalThis.ResizeObserver=class{static all=[];constructor(fn){this.fn=fn;this.nodes=[];this.active=true;ResizeObserver.all.push(this);}observe(node){this.nodes.push(node);}disconnect(){this.active=false;}check(node){if(this.active&&this.nodes.includes(node))this.fn();}};
 globalThis.MutationObserver=class{static all=[];constructor(fn){this.fn=fn;this.active=true;MutationObserver.all.push(this);}observe(){}disconnect(){this.active=false;}check(){if(this.active)this.fn();}};

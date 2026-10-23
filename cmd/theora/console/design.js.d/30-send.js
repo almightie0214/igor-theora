@@ -15,13 +15,9 @@
   for(const id of ['design-text','design-attach','design-file-input'])if($(id))$(id).disabled=locked;
   for(const node of $('design-files')?.querySelectorAll('[data-remove-file]')||[])node.disabled=locked;
   if(locked&&note)note.textContent='결정 카드에 먼저 답하세요 · 작성 중인 메시지와 첨부는 유지됩니다';
-  if(locked&&choiceState) {
-   const state=choiceState,done=choiceDone(state);
-   if(input){input.disabled=!state.typing;input.placeholder=state.typing?`${state.questions[state.open]?.title||''}에 답 입력`:'';}
-   button.hidden=!state.typing&&!done;
-   button.disabled=state.busy||stopWaiting()||sending;
-   button.setAttribute('aria-label',state.typing?'이 답 적기':state.busy?'답 확인 중…':state.retry?'같은 답 재확인':'선택 보내기');
-   if(note)note.textContent=state.error||(state.typing?'':done?'모두 답했습니다 · 선택 보내기':'결정 카드에 먼저 답하세요 · 작성 중인 메시지와 첨부는 유지됩니다');
+  if(locked) {
+   button.hidden=true;
+   if(note&&choiceDone(choiceState))note.textContent='모두 답했습니다 · 선택 보내기';
   }
   if(note){if(!note.textContent&&pendingTurn())note.textContent='응답 중';note.parentElement.hidden=!note.textContent&&!!stop?.hidden;}
  }
@@ -44,16 +40,7 @@
   if(editor?.composing)return;
   if(sending || stopWaiting())return;
   if(accepted)return;
-  if(choiceState) {
-   if(!data?.chat.pending_choice||choiceState.busy)return;
-   if(choiceState.typing) {
-    const text=$('design-text')?.value||'';
-    if(!text.trim())return;
-    setChoiceAnswer(choiceState,text);paintSend();return;
-   }
-   if(choiceDone(choiceState))answerChoice(choiceState);
-   return;
-  }
+  if(data?.chat.pending_choice)return;
   const input=$('design-text'),e=editor,change=e?.change,text=input?.value||'',chat=chatID||0;
   if(!currentEditor(e))return;
    if(!chat&&$('design-project')&&!chatSource){fileError='프로젝트를 선택하세요';paintFiles();return;}

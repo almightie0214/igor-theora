@@ -31,6 +31,24 @@
    }
   }).finally(()=>{if(--draft.jobs===0&&pendingFiles.get(draft.key)===draft)pendingFiles.delete(draft.key);});
  }
+ function queueChoiceFiles(state,i,incoming) {
+  if(state!==choiceState||state.busy||state.retry||!state.answers[i])return;
+  state.jobs++;mountChoice(document);
+  state.adding=state.adding.then(async()=>{
+   state.error='';
+   for(const file of incoming) {
+    try {
+     const attachment=await readFile(file);
+     if(state!==choiceState)return;
+     const all=state.answers.flatMap(answer=>answer?.attachments||[]);
+     if(all.length>=5)throw Error('첨부는 한 카드에 5개까지입니다');
+     const next=[...all,attachment],total=next.reduce((n,f)=>n+f.bytes.length,0),text=next.filter(f=>f.mime==='text/plain').reduce((n,f)=>n+f.bytes.length,0);
+     if(total>10*1048576||text>256*1024)throw Error('첨부 합계는 10 MiB, text 합계는 256 KiB까지입니다');
+     state.answers[i].attachments.push(attachment);
+    }catch(error){state.error=error.message;}
+   }
+  }).finally(()=>{state.jobs--;if(state===choiceState)mountChoice(document);});
+ }
  async function readFile(file) {
   if(!file.name||new TextEncoder().encode(file.name).length>200||/[\/\\\x00]/.test(file.name))throw Error('첨부 이름은 경로 구분자 없이 1–200 byte여야 합니다');
   let blob=file,mime=file.type;
