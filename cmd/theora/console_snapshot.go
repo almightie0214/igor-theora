@@ -351,7 +351,7 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 	for _, g := range goals {
 		tasks := byGoal[g.ID]
 		status := graph.GoalStatus(tasks)
-		issueFailure := goalIssueCloseFailure(g, tasks, notes)
+		issueFailure := goalIssueCloseFailure(tasks, notes)
 		done := 0
 		for _, t := range tasks {
 			if t.Status == graph.Done {

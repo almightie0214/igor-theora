@@ -2,6 +2,14 @@ import assert from 'node:assert/strict';
 import {boot,run,flush,move,$,document,rows,goals,projects,context,response,requests,apiOverrides,setExecutionControls} from './console_dom_fixture.mjs';
 
 const number=id=>document.querySelector(`#board [data-task="${id}/g/t"] [data-col="goal"] .mono`);
+const issueWarning=async(id,label,issue)=>{
+ await move('/projects');document.querySelector(`[data-project="${id}"]`).click();await flush();
+ const row=$('project-goal-g');
+ assert.match(row.querySelector('[data-col="goal"]').textContent,new RegExp(label));
+ assert.equal(row.querySelector('.warning').textContent,`⚠️ ${label} | g: main 병합됨, issue #${issue}을 닫지 못함 — 직접 닫아 주세요`);
+};
+for(const [i,issue] of [7,23].entries())goals[i].issue_close_failed=issue;
+boot('http://fixture.invalid/tasks?view=status');await flush();
 await move('/tasks?view=status');
 for(const [id,prefix,name] of [['A','AL','Alpha'],['B','BE','Beta']]) {
  const label=number(id);assert.equal(label.textContent,prefix+'-1');assert.equal(label.dataset.tip,name);assert.equal(label.getAttribute('title'),name);
@@ -29,6 +37,7 @@ for(const [id,prefix] of [['A','AL'],['B','BE']]) {
  assert.equal(group.querySelector('.goal-wait').textContent,'선행 '+prefix+'-9');
 }
 console.log('PASS prefix labels: status cells, Goal groups, Task detail, column filter, graph external nodes and waits use each row source');
+await issueWarning('A','AL-1',7);await issueWarning('B','BE-1',23);
 
 setExecutionControls({A:{contract:1,generation:1,available:true},B:{contract:1,generation:1,available:true}});
 boot('http://fixture.invalid/tasks?project=B&view=goals');await flush();
@@ -49,6 +58,7 @@ console.log('PASS prefix local views: source-less priority rows, Goal overview, 
 delete projects[1].prefix;
 boot('http://fixture.invalid/tasks?view=status');await flush();
 assert.equal(number('B').textContent,'G-1');
+await issueWarning('B','G-1',23);
 projects[1].prefix='BE';
 boot('http://fixture.invalid/tasks?view=status');await flush();
 
@@ -76,6 +86,8 @@ assert.equal(prefixPosts,1);assert.equal($('project-dialog')===null,true,'succes
 assert.ok(requests.filter(path=>path==='/api/projects').length>before);
 await move('/tasks?view=status');assert.equal(number('A').textContent,'XY-1');assert.equal(number('B').textContent,'BE-1');
 console.log('PASS prefix edit: real row menu opens current value, duplicate submit sends once, project reread changes the board number');
+await issueWarning('A','XY-1',7);await issueWarning('B','BE-1',23);
+console.log('PASS issue close warnings: source prefixes match the Goal row, missing prefix uses G and project reread updates cached Goal warnings');
 
 await move('/projects');
 const alpha=document.querySelector('[data-project="A"]');alpha.click();await flush();

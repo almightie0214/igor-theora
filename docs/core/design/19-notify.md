@@ -118,7 +118,7 @@ CLI `goal add`와 콘솔의 직접 Goal 등록은 `registerGoalCard`를 공유�
 
 Task done 전이가 영속화된 직후 엔진은 Goal별 mutex 안에서 카드를 다시 읽고 issue 본문을 편집한다. 이어 `## Task merged: <goal>/<task>` 코멘트에 병합 commit과 이번 attempt의 리뷰 round별 판정·findings를 남긴다. 마지막 Task까지 끝났으면 완료 코멘트와 함께 issue를 닫는다. 동시 병합도 잠금 뒤 재조회하므로 오래된 체크리스트가 최신 상태를 덮지 않는다. 전체 리뷰 Task의 병합도 같은 경로다.
 
-닫기 전에는 `issue_close_attempted` note를 기록하고 merge·goal_review run 기록을 확인하여 자동으로 다시 닫지 않는다. 실패는 WARN과 `issue_close_failed` note로 남긴다. note 저장에는 취소와 독립된 30초 context를 사용한다. 실패 알림은 `⚠️ <접두>-<n> | <goal slug>: main 병합됨, issue #<번호>을 닫지 못함 — 직접 닫아 주세요`로 사람이 issue를 직접 닫도록 안내한다. 접두는 §19.4와 같은 프로젝트 목록 조회·표시 규칙을 쓴다. 외부 명령 stderr 원문을 경고에 흘리지 않는다. 등록 생성 외의 이 Goal issue 경로에는 자동 재시도를 두지 않는다.
+닫기 전에는 `issue_close_attempted` note를 기록하고 merge·goal_review run 기록을 확인하여 자동으로 다시 닫지 않는다. 실패는 WARN과 `issue_close_failed` note로 남긴다. note 저장에는 취소와 독립된 30초 context를 사용한다. 실패 알림은 `⚠️ <접두>-<n> | <goal slug>: main 병합됨, issue #<번호>을 닫지 못함 — 직접 닫아 주세요`로 사람이 issue를 직접 닫도록 안내한다. 접두는 §19.4와 같은 프로젝트 목록 조회·표시 규칙을 쓴다. 콘솔의 경고도 같은 형식이다. Goal 행의 `issue_close_failed`에는 실패한 issue 번호(없으면 0)를 전달하고, 화면에서 Goal의 출처와 현재 프로젝트 목록으로 번호를 붙인다. 접두는 바뀔 수 있으므로 서버에서 만든 경고 문자열을 보관하지 않으며, 시작·외부 프로젝트와 목록 재조회 뒤 그리기 모두 해당 Goal 번호와 일치한다. 외부 명령 stderr 원문을 경고에 흘리지 않는다. 등록 생성 외의 이 Goal issue 경로에는 자동 재시도를 두지 않는다.
 
 ### 19.8 자가개선 카드 issue 동기화
 
