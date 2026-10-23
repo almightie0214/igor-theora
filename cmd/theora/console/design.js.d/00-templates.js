@@ -32,8 +32,8 @@ function attachments(items,source) {
  return (items||[]).map(a=>`<a class="design-file" href="${projectPath('/api/design/attachment/'+a.id,source)}" target="_blank" rel="noopener">${a.mime.startsWith('image/')?`<img src="${projectPath('/api/design/attachment/'+a.id,source)}" alt="${V.esc(a.name)}" height="96">`:''}<span data-user>${V.esc(a.name)} · ${size(a.size)}</span></a>`).join('');
 }
 function composer() {
- return `<div class="design-delivery-tools" hidden><small id="design-delivery-note" role="status"></small><button id="design-edit-cancel" class="small-label" hidden>수정 닫기</button><button id="design-stop" class="small-label" hidden>중지</button></div>
-<div id="design-files" class="design-files"></div><div class="design-compose"><button id="design-attach" class="icon-btn" aria-label="파일 첨부">${V.icons.plus}</button><textarea id="design-text" rows="1" aria-label="메시지 (32 KiB)"></textarea><button id="design-send" class="icon-btn btn-accent" aria-label="보내기 (Ctrl+Enter)" hidden>${V.icons.send}</button></div>
+ return `<div class="design-delivery-tools" hidden><small id="design-delivery-note" role="status"></small><button id="design-edit-cancel" class="small-label" hidden>수정 닫기</button></div>
+<div id="design-files" class="design-files"></div><div class="design-compose"><button id="design-attach" class="icon-btn" aria-label="파일 첨부">${V.icons.plus}</button><textarea id="design-text" rows="1" aria-label="메시지 (32 KiB)"></textarea><button id="design-send" class="icon-btn btn-accent" aria-label="보내기 (Ctrl+Enter)" hidden>${V.icons.send}</button><button id="design-stop" class="icon-btn btn-accent" aria-label="중지" data-tip="중지" hidden>${V.icons.square}</button></div>
 <div id="design-tools" class="design-compose-tools"><input id="design-file-input" type="file" multiple accept="${accept}" hidden>
 <div id="design-timing" role="group" aria-label="메시지 전달 시점" hidden><button id="design-queue-mode" class="small-label" aria-pressed="true">끝나면 보내기</button><button id="design-steer-mode" class="small-label" aria-pressed="false">지금 끼어들기</button></div>
 ${modelTools()}

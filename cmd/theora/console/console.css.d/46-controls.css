@@ -4,8 +4,9 @@
 .icon-btn.icon-danger:hover{color:var(--danger-icon)}
 [data-scheme=dark] .icon-btn.icon-danger:hover{color:var(--danger)}
 tr .icon-btn.icon-btn,.design-file .icon-btn.icon-btn{width:24px;min-width:24px;min-height:24px}
-#design-send.icon-btn,#design-attach.icon-btn,#design-fast.icon-btn{border-radius:var(--r-md);padding:0}
-#design-send.btn-accent{background:var(--accent-fill);color:var(--on-accent)}
+#design-send.icon-btn,#design-stop.icon-btn,#design-attach.icon-btn,#design-fast.icon-btn{border-radius:var(--r-md);padding:0}
+#design-send.btn-accent,#design-stop.btn-accent{background:var(--accent-fill);color:var(--on-accent)}
+#design-stop svg rect{fill:currentColor}
 .icon-btn[aria-pressed=true],.icon-btn[aria-pressed=true]:hover{background:var(--accent-soft);color:var(--accent-text)}
 .small-label.small-label,#filters .small-label{min-height:24px;padding:0 8px;font-size:12px;line-height:20px;font-weight:500;border:1px solid var(--line);border-radius:var(--r-sm);color:var(--text-sub);background:transparent;gap:6px}
 .small-label.small-label:hover,#filters .small-label:hover{background:var(--bg-hover);color:var(--text)}

@@ -19,10 +19,9 @@
   const button=$('design-send');if(!button)return;
   if(!pendingTurn()||sending||stopWaiting()||stopPress&&stopPress.turn!==pendingTurn().id)clearStopPress();
   if(editor?.retry&&!editor.retry.uncertain&&!editor.editing&&!editor.input.value&&!files.length)editor.retry=null;
-  const stop=$('design-stop');if(stop){stop.hidden=!pendingTurn()&&!stopWaiting();stop.disabled=sending||stopWaiting();stop.textContent=stopWaiting()?'생성 정리 중':'중지';}
   const timing=$('design-timing');if(timing)timing.hidden=!pendingTurn();
   for(const mode of ['queue','steer']){const node=$('design-'+mode+'-mode');if(node){node.setAttribute('aria-pressed',String((editor?.mode||'queue')===mode));node.disabled=!!data?.chat.pending_choice;}}
-  const note=$('design-delivery-note');if(note)note.textContent=editor?.editing?'대기 메시지 수정 중 · 닫아도 작성값은 남습니다':editor?.retry?'전송 재시도 · 같은 요청으로 결과를 확인합니다':data?.chat.queue_paused?'대기열 자동 전송 정지 · 보내기/지금 보내기로 재개':!!pendingTurn()&&editor?.mode==='steer'?'현재 단계가 끝나면 반영 (호출을 강제 중단하지 않음)':'';
+  const note=$('design-delivery-note');if(note)note.textContent=editor?.editing?'대기 메시지 수정 중 · 닫아도 작성값은 남습니다':editor?.retry?'전송 재시도 · 같은 요청으로 결과를 확인합니다':stopWaiting()?'생성 정리 중':data?.chat.queue_paused?'대기열 자동 전송 정지 · 보내기/지금 보내기로 재개':!!pendingTurn()&&editor?.mode==='steer'?'현재 단계가 끝나면 반영 (호출을 강제 중단하지 않음)':'';
   if($('design-edit-cancel'))$('design-edit-cancel').hidden=!editor?.editing;
   button.hidden=!hasDraft()&&!editor?.retry?.uncertain;
   button.disabled=sending||!!accepted||stopWaiting()||!!data?.chat.pending_choice;
@@ -37,8 +36,15 @@
    button.hidden=true;
    if(note&&choiceDone(choiceState))note.textContent='모두 답했습니다 · 선택 보내기';
   }
+  const stop=$('design-stop');
+  if(stop) {
+   stop.hidden=!button.hidden||!pendingTurn()&&!stopWaiting();
+   stop.disabled=sending||stopWaiting();
+   const label=stopWaiting()?'생성 정리 중':'중지';
+   stop.setAttribute('aria-label',label);stop.setAttribute('data-tip',label);
+  }
   if(note&&stopPress)note.textContent='한 번 더 누르면 중지';
-  if(note){if(!note.textContent&&pendingTurn())note.textContent='응답 중';note.parentElement.hidden=!note.textContent&&!!stop?.hidden;}
+  if(note){if(!note.textContent&&pendingTurn())note.textContent='응답 중';note.parentElement.hidden=!note.textContent;}
  }
  async function stop() {
   const turn=pendingTurn(),chat=data?.chat.id,source=chatSource;

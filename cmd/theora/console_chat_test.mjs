@@ -221,10 +221,11 @@ test('narrow folds hide and keep the model, usage and turn detail without postin
  assert.equal(document.activeElement,trigger('turn:1'),'a redraw lost focus to a replaced turn trigger');
  detail.turns=[{id:1,text:'hello',answer:'',delivery:'running',run_id:'r1',created_at:'2026-10-17T00:00:00Z'}];
  await draw();await flush();
- const stop=document.getElementById('design-stop');
- assert.ok(stop&&!stop.hidden,'a running turn offered no stop');
- assert.equal(stop.closest?.('[data-fold]')??null,null,'stop was folded away');
- const marks=calls.length;stop.onclick();await flush();
+ const stop=document.getElementById('design-stop'),send=document.getElementById('design-send');
+ assert.equal(input.value,'쓰던 글');assert.equal(stop.hidden,true);assert.equal(send.hidden,false);
+ input.value='';input.oninput();
+ assert.equal(stop.hidden,false,'a running turn with empty input offered no stop');assert.equal(send.hidden,true);
+ const marks=calls.length;stop.click();await flush();
  assert.deepEqual(calls.slice(marks).map(c=>[c.path,c.body]),[['/design/stop',{chat:7,turn:1}]],'the fold changed the stop target');
  const kept=trigger('model');
  detail.turns=[];await draw();await flush();

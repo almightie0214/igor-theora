@@ -109,7 +109,6 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-delivery-tools{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0;max-width:100%}
 .design-delivery-tools small{min-width:0;font-size:var(--fs-xs);color:var(--muted)}
 .design-delivery-tools[hidden]{display:none}
-#design-stop{margin-left:auto;flex:none}
 .design-queue time,.design-choice-meta time{white-space:nowrap;flex:none}
 #design-timing{display:flex;gap:4px;flex-wrap:wrap}
 .design-input [hidden],#design-timing[hidden]{display:none}
@@ -162,8 +161,8 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 #design-reasoning:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
 #design-model-note{display:block;font-size:var(--fs-xs);color:var(--muted)}
 #design-model-note:empty{display:none}
-#design-send,#design-attach{flex:none}
-#design-send[hidden]{display:none}
+#design-send,#design-stop,#design-attach{flex:none}
+#design-send[hidden],#design-stop[hidden]{display:none}
 #design-error{margin:6px 0 0}
 #design-error:empty{display:none}
 .design-typing{display:inline-flex;gap:4px}
