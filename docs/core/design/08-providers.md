@@ -73,7 +73,7 @@ UI의 모델 조회는 `NoRefresh`를 써서 만료·401에 `ErrTokenExpired`로
 
 본문에는 model, instructions, input, function tools(`strict:false`), `parallel_tool_calls:true`, `prompt_cache_key`, reasoning(`effort`, `summary:auto`), `store:false`, `stream:true`를 둔다. `CacheTTL`은 요청 구조체에만 있고 이 본문에는 넣지 않는다. Codex는 `tool_choice:auto`, `include:[reasoning.encrypted_content]`를 보내며 xAI·Coral은 include를 빼고 tools가 있을 때만 tool_choice를 보낸다. Codex의 선택 service_tier는 §8.3대로 보낸다. Refresh에는 아래의 출력 상한을 더한다. OutputSchema가 있으면 모든 Responses provider가 `text.format={type:json_schema,name:output,schema:<값>,strict:true}`를 더한다.
 
-CacheKey가 있으면 cache id로, 없으면 RunID를 쓴다. `session_id`와 `prompt_cache_key`가 같은 값이다. attempt run은 `<goal>/<task>/a<n>/<role>`, Maestro는 `<goal>/<task>/maestro`, 브리핑은 `briefing:<id>`, 설계 대화는 `design-chat:<chat>`이므로 같은 대화·역할의 후속 요청이 캐시 라우팅을 유지한다.
+CacheKey가 있으면 cache id로, 없으면 RunID를 쓴다. `session_id`와 `prompt_cache_key`가 같은 값이다. attempt run은 `<goal>/<task>/a<n>/<role>`, lane은 `<goal>/<task>/a<n>/lane<i>`, Maestro는 `<goal>/<task>/maestro`, 브리핑은 `briefing:<id>`, 설계 대화는 `design-chat:<chat>`이므로 같은 대화·역할의 후속 요청이 캐시 라우팅을 유지한다.
 
 `Request.CacheTTL`은 provider가 정하는 프롬프트 캐시 시간이다. 모든 provider 요청이 지나는 `fileProvider.Complete`가 계정·모델을 고른 뒤 보낼 provider가 claude이면 항상 `5m`을 요청에 붙이고 응답의 `CacheTTL`에 같은 값을 남긴다. 다른 provider는 요청·응답 모두 빈 값이며 그 본문은 바뀌지 않는다. run·비교·설정 다시 읽기는 Claude TTL 설정을 읽지 않는다. 응답의 `Effort`·`ServiceTier`·`CacheTTL`에는 실제 송신 값을 남겨 같은 요청을 다시 보낼 수 있게 한다.
 

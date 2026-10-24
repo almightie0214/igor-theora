@@ -40,7 +40,7 @@ merge 조건의 기계 검사는 대상 프로젝트 루트에 커밋된 `theora
 
 build·vet·structurecheck는 전체를, 테스트만 영향 패키지를 검사한다. 기존 계약을 바꾸는 Task가 해당 테스트도 함께 고친다는 전제로 불필요한 실행을 줄인다. uicheck에는 `{affected}` 자리가 없으므로 변경 경로와 무관하게 매 gate가 돌린다: 콘솔 자산을 바꾸지 않은 Task도 후보 tree의 콘솔을 같은 화면으로 캡처해 판정하므로 선택 기준이 서지 않는다. 비용이 문제로 드러나면 실험 뒤 `affected`에 콘솔 경로 조건을 붙인다. 판정할 수 없는 환경에서는 SKIPPED exit 0이라 키·외부 서비스 상태가 병합을 막지 않는다(§14.2). import 밖 결합은 테스트의 경로 리터럴 매핑에 의존하므로 선택에서 놓친 실패는 그 패키지를 다음에 검사할 때 드러날 수 있다. 전체로 넓히려면 gate의 `{affected}`를 `./...`로 바꾼다.
 
-[cmd/gatetest](../../../cmd/gatetest/main.go)는 선택 패턴을 `go list`로 확장·중복 제거하고, cmd/theora 이외의 선택 패키지를 한 번의 `go test`로 검사한 뒤 성공한 경우에만 선택된 cmd/theora를 별도로 검사한다. 선택하지 않은 패키지는 더하지 않는다. 목록 조회 실패·빈 확장·어느 묶음의 실패도 실패다. 각 테스트 argv는 `-count=1 -timeout=45m`이며 실제 argv·시작·종료·exit와 stdout/stderr를 gate 출력으로 보낸다. 전체 `60m`은 build·vet·두 테스트 묶음·structurecheck가 공유하므로 묶음마다 45분을 보장하지 않는다. cmd/theora를 나머지 묶음 뒤로 분리해 동시에 무거운 테스트를 실행하는 범위를 줄인다.
+[cmd/gatetest](../../../cmd/gatetest/main.go)는 선택 패턴을 `go list`로 확장·중복 제거하고, cmd/theora 이외의 선택 패키지를 한 번의 `go test`로 검사한 뒤 성공한 경우에만 선택된 cmd/theora를 별도로 검사한다. 선택하지 않은 패키지는 더하지 않는다. 목록 조회 실패·빈 확장·어느 묶음의 실패도 실패다. 각 테스트 argv는 duration을 문자열로 변환한 `-count=1 -timeout=45m0s`이며 실제 argv·시작·종료·exit와 stdout/stderr를 gate 출력으로 보낸다. 전체 `60m`은 affected 선택·build·vet·두 테스트 묶음·structurecheck·uicheck가 공유하므로 묶음마다 45분을 보장하지 않는다. cmd/theora를 나머지 묶음 뒤로 분리해 동시에 무거운 테스트를 실행하는 범위를 줄인다.
 
 이 도구는 직접 `go test` 명령이 아니므로 아래의 통과 패키지 재사용과 §4의 무관한 Go 실패 자동 재검사는 적용되지 않는다. 실패는 일반 fix round에서 전체 affected를 다시 검사한다. 다른 프로젝트의 직접 `go test` gate는 그 조건대로 동작한다.
 
