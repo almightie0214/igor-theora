@@ -138,7 +138,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RetroCards — 정해진 기간의 운영 지표와 현재 작업 트리의 코드 중복·패키지별 줄 수 근거로 회고 카드를 만들고 같은 제안을 중복 등록하지 않으며 초안별 PASS 등록의 Goal을 채택·알림·완료 동기화하고 issue 연동 실패가 엔진 tick을 막지 않는다. — DESIGN §12.8·§19.8
 - Comparison — 비교 arm은 원 Task의 base·모델을 고정하고 독립 실행·리뷰·사용량만 남기며 일반 Task 병합과 실행 선택에 참여하지 않는다. — DESIGN §4.2·§4.3·§10
 - SettingsReload — 유효한 새 설정은 다음 run·admission부터 적용하고 열린 run의 모델·한도를 바꾸거나 잘못된 설정으로 마지막 유효 값을 잃지 않으며 각 엔진은 같은 판본을 재적용하지 않고 바뀐 판본을 적용한다. — DESIGN §15.5·§11.6
-- Rebuild — 링크 revision으로 .build를 검증해 성공만 .new로 게시하며 실패는 이전 후보를 유지하고 자기 소스 엔진만 시작 잔존물을 비대기 정리하며 경합은 기존 재시도로 미루되 정리 성공 전에 빌드를 켜지 않고, 통합 head의 제품 변경만 빌드해 진행 중 작업을 정해진 경계에서 기다리거나 취소한 뒤 부모 교체를 요청하고 실패·정지에서도 worker를 남기지 않으며, 유효한 복귀 skip을 첫 판정 기준으로 삼아 같은 실패 head는 빌드하지 않고 후속 head는 그 기준의 diff·갈라짐 규칙으로 판정하며, 초기 binary revision 존재 확인·head 조회를 포함한 판정 git 오류는 Tick 오류 대신 WARN을 남긴 후 1분 뒤 재시도하고 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. Switch가 있으면 소스만 빌드하고 성공을 호스트에 알려 자체 교체 결정을 하지 않으며 호스트의 잠금·안전 판정·표시 취소 경계는 잠금 해제와 Leave 사이에 완료 Tick이 끼어도 running을 유지해 같은 attempt·round·대화를 이어 가게 한다. 종료 중·종료 후 CanSwitch는 새 빌드를 시작하거나 수용 후보를 바꾸지 않는다. — DESIGN §15.3·§15.4
+- Rebuild — 빌드 폴더를 성공·실패에도 남기고 다음 빌드가 같은 폴더를 새 head로 맞춰 head 밖 파일을 지우며, 맞추기 실패에는 폴더를 대체하지 않고 빌드 실패로 끝내고 폴더 없이 owner만 남으면 새로 만들며, 링크 revision으로 .build를 검증해 성공만 .new로 게시하며 실패는 이전 후보를 유지하고 자기 소스 엔진만 시작 잔존물을 비대기 정리하며 경합은 기존 재시도로 미루되 정리 성공 전에 빌드를 켜지 않고, 통합 head의 제품 변경만 빌드해 진행 중 작업을 정해진 경계에서 기다리거나 취소한 뒤 부모 교체를 요청하고 실패·정지에서도 worker를 남기지 않으며, 유효한 복귀 skip을 첫 판정 기준으로 삼아 같은 실패 head는 빌드하지 않고 후속 head는 그 기준의 diff·갈라짐 규칙으로 판정하며, 초기 binary revision 존재 확인·head 조회를 포함한 판정 git 오류는 Tick 오류 대신 WARN을 남긴 후 1분 뒤 재시도하고 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. Switch가 있으면 소스만 빌드하고 성공을 호스트에 알려 자체 교체 결정을 하지 않으며 호스트의 잠금·안전 판정·표시 취소 경계는 잠금 해제와 Leave 사이에 완료 Tick이 끼어도 running을 유지해 같은 attempt·round·대화를 이어 가게 한다. 종료 중·종료 후 CanSwitch는 새 빌드를 시작하거나 수용 후보를 바꾸지 않는다. — DESIGN §15.3·§15.4
 - EventWake — 완료·제어·backoff 해제·게시 재시도 등 사건은 엔진을 깨우고 유휴 엔진은 주기 폴링 없이 기다린다. — DESIGN §15.3
 - EngineState — 엔진은 자기 관측과 냉기동 완료 부모 pid를 run.state에 유지하며 HostState가 있으면 엔진 관측은 callback에, 프로젝트 관측은 파일에 나누고 한쪽 쓰기 실패가 다른 쪽이나 작업 결과·부모 기록을 덮지 않는다. — DESIGN §15.6
 - ProjectProviderKeys — ProjectKey가 있으면 provider에 전달하는 cache key와 run id에 프로젝트 접두를 붙이고 빈 키는 원래 식별자를 쓴다. — DESIGN §15.6
@@ -160,7 +160,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 - Repository — primary non-bare 저장소를 검증하고 WithBranch는 원본을 바꾸지 않은 채 해당 branch의 실제 head를 가리킨다. — DESIGN §9.1
 - ProjectInitialization — 프로젝트 초기화는 대상 파일만 임시 index로 commit·CAS하고 사용자 staged·worktree 변경을 보존하며, 실제 Git에서 clone한 저장소는 기본 브랜치·upstream을 갖고 빈 bare 원격은 방금 clone했거나 미리 clone해 둔 저장소에서 fetch한 뒤에도 첫 게시가 원격 브랜치·upstream을 만들고 없는 저장소 주소는 `repository_not_found`다. — DESIGN §10·§9.1
-- OwnedWorktree — 생성·이동·삭제·중단 뒤 재진입은 소유가 확인된 worktree와 branch만 다루고 재사용된 타인 경로를 지우지 않는다. — DESIGN §9.3
+- OwnedWorktree — 생성·이동·삭제·중단 뒤 재진입은 소유가 확인된 worktree와 branch만 다루고 재사용된 타인 경로를 지우지 않으며, 소유 detached worktree만 전체 commit id로 그 자리에서 맞춰 추적 수정·untracked·무시 파일을 지우고 소유권·경로·branch·head 검증 실패는 폴더를 바꾸지 않으며, 등록·owner만 남고 .git 연결이 없을 때도 거부하여 상위 사용자 checkout의 HEAD·branch·index·미커밋 내용을 바꾸지 않는다. — DESIGN §9.3
 - CandidateCapture — capture와 submit tree는 gitignore를 지키며 남은 변경·pending merge를 올바른 candidate로 만들고 읽기·salvage는 사용자 index를 바꾸지 않는다. — DESIGN §9.3
 - MergeHead — 깨끗한 병합·충돌 표식·dirty 거부를 구별하고 abort는 병합 전 작업 상태로 돌려준다. — DESIGN §9.3
 - RefPublication — 엔진 ref CAS는 기대 head와 symbolic ref 경계를 지키고 원격 게시·조회는 non-force push의 거절과 fetch한 head를 정확히 돌려준다. — DESIGN §4.3·§9

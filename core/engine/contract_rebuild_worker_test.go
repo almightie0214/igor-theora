@@ -185,58 +185,146 @@ func caseRebuildPublication(t *testing.T) {
 			if err := f.e.initRebuild(f.ctx); err != nil {
 				t.Fatal(err)
 			}
-			binary := f.deps.BinaryPath
-			if err := os.WriteFile(binary+".new", []byte("candidate A"), 0700); err != nil {
+			head := f.commit(map[string]string{"AGENTS.md": "first contract\n"})
+			checkRebuildPublication(f, head, outcome)
+			path := filepath.Join(f.dir, ".theora", "worktrees", "build")
+			dir, err := os.Open(path)
+			if err != nil {
 				t.Fatal(err)
 			}
-			head := f.base
-			f.e.deps.BuildCommand = func(ctx context.Context, path string, argv []string, _ gate.Options) (gate.CommandResult, error) {
-				if argv[0] == "go" {
-					want := []string{"go", "build", "-o", binary + ".build", "-ldflags", "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=" + head, "./cmd/theora"}
-					if !slices.Equal(argv, want) {
-						t.Errorf("build command %q; want %q", argv, want)
-					}
-					if actual, err := f.git.WorktreeHead(ctx, path); err != nil || actual != head {
-						t.Errorf("build worktree head=%s error=%v", actual, err)
-					}
-					if err := os.WriteFile(argv[3], []byte(head), 0700); err != nil {
-						return gate.CommandResult{}, err
-					}
-					if outcome == "build-error" {
-						return gate.CommandResult{}, errors.New("compiler unavailable")
-					}
-					if outcome == "build-exit" {
-						return gate.CommandResult{ExitCode: 1}, nil
-					}
-					return gate.CommandResult{}, nil
+			defer dir.Close()
+			before, err := dir.Stat()
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.write(filepath.Join(".theora", "worktrees", "build", "extra.txt"), "not in head")
+			head = f.commit(map[string]string{"AGENTS.md": "second contract\n", "core/change.go": "second source\n"})
+			checkRebuildPublication(f, head, outcome)
+			after, err := os.Stat(path)
+			if err != nil || !os.SameFile(before, after) {
+				t.Fatalf("build directory replaced: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(path, "extra.txt")); !os.IsNotExist(err) {
+				t.Fatalf("file outside head remains: %v", err)
+			}
+			for name, want := range map[string]string{"AGENTS.md": "second contract\n", "core/change.go": "second source\n"} {
+				if body, err := os.ReadFile(filepath.Join(path, name)); err != nil || string(body) != want {
+					t.Fatalf("build %s=%q error=%v; want %q", name, body, err, want)
 				}
-				if !slices.Equal(argv, []string{binary + ".build", "version"}) {
-					t.Errorf("version command %q", argv)
+			}
+		})
+	}
+	t.Run("worktree preparation", caseRebuildTreePreparation)
+}
+
+func checkRebuildPublication(f *fixture, head, outcome string) {
+	t, binary := f.t, f.deps.BinaryPath
+	if err := os.WriteFile(binary+".new", []byte("candidate A"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	setRebuildCommand(f, head, outcome)
+	err := f.e.buildBinary(f.ctx, head)
+	if (err == nil) != (outcome == "success") {
+		t.Fatalf("build outcome %s: %v", outcome, err)
+	}
+	want := "candidate A"
+	if outcome == "success" {
+		want = head
+	}
+	if body, err := os.ReadFile(binary + ".new"); err != nil || string(body) != want {
+		t.Fatalf("published candidate=%q error=%v; want %q", body, err, want)
+	}
+	if _, err := os.Stat(binary + ".build"); !os.IsNotExist(err) {
+		t.Fatalf("build output remains: %v", err)
+	}
+	path := filepath.Join(f.dir, ".theora", "worktrees", "build")
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		t.Fatalf("build worktree missing: %v", err)
+	}
+	if actual := f.treeHead(path); actual != head {
+		t.Fatalf("retained worktree head=%s; want %s", actual, head)
+	}
+}
+
+func setRebuildCommand(f *fixture, head, outcome string) {
+	t, binary := f.t, f.deps.BinaryPath
+	f.e.deps.BuildCommand = func(ctx context.Context, path string, argv []string, _ gate.Options) (gate.CommandResult, error) {
+		if argv[0] == "go" {
+			want := []string{"go", "build", "-o", binary + ".build", "-ldflags", "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=" + head, "./cmd/theora"}
+			if !slices.Equal(argv, want) {
+				t.Errorf("build command %q; want %q", argv, want)
+			}
+			if actual, err := f.git.WorktreeHead(ctx, path); err != nil || actual != head {
+				t.Errorf("build worktree head=%s error=%v", actual, err)
+			}
+			if err := os.WriteFile(argv[3], []byte(head), 0700); err != nil {
+				return gate.CommandResult{}, err
+			}
+			if outcome == "build-error" {
+				return gate.CommandResult{}, errors.New("compiler unavailable")
+			}
+			if outcome == "build-exit" {
+				return gate.CommandResult{ExitCode: 1}, nil
+			}
+			return gate.CommandResult{}, nil
+		}
+		if !slices.Equal(argv, []string{binary + ".build", "version"}) {
+			t.Errorf("version command %q", argv)
+		}
+		if outcome == "version-exit" {
+			return gate.CommandResult{ExitCode: 1}, nil
+		}
+		if outcome == "version-mismatch" {
+			return gate.CommandResult{Stdout: []byte("another revision")}, nil
+		}
+		return gate.CommandResult{Stdout: []byte("theora " + head + "\n")}, nil
+	}
+}
+
+type buildCheckoutErrorGit struct{ Git }
+
+func (g buildCheckoutErrorGit) CheckoutDetached(context.Context, string, string) error {
+	return errors.New("checkout failed")
+}
+
+func caseRebuildTreePreparation(t *testing.T) {
+	for _, input := range []string{"owner only", "checkout failure", "unowned directory"} {
+		t.Run(input, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			enableBuild(f)
+			path := filepath.Join(f.dir, ".theora", "worktrees", "build")
+			if err := f.git.AddWorktree(f.ctx, path, "", f.base); err != nil {
+				t.Fatal(err)
+			}
+			if input == "owner only" {
+				if err := os.RemoveAll(path); err != nil {
+					t.Fatal(err)
 				}
-				if outcome == "version-exit" {
-					return gate.CommandResult{ExitCode: 1}, nil
-				}
-				if outcome == "version-mismatch" {
-					return gate.CommandResult{Stdout: []byte("another revision")}, nil
-				}
-				return gate.CommandResult{Stdout: []byte("theora " + head + "\n")}, nil
+				checkRebuildPublication(f, f.base, "success")
+				return
 			}
-			err := f.e.buildBinary(f.ctx, head)
-			if (err == nil) != (outcome == "success") {
-				t.Fatalf("build outcome %s: %v", outcome, err)
+			dir, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
 			}
-			want := "candidate A"
-			if outcome == "success" {
-				want = head
+			defer dir.Close()
+			before, err := dir.Stat()
+			if err != nil {
+				t.Fatal(err)
 			}
-			if body, err := os.ReadFile(binary + ".new"); err != nil || string(body) != want {
-				t.Fatalf("published candidate=%q error=%v; want %q", body, err, want)
+			if input == "checkout failure" {
+				f.e.deps.Git = buildCheckoutErrorGit{f.git}
+			} else if err := os.Remove(path + ".owner"); err != nil {
+				t.Fatal(err)
 			}
-			if _, err := os.Stat(binary + ".build"); !os.IsNotExist(err) {
-				t.Fatalf("build output remains: %v", err)
+			setRebuildCommand(f, f.base, "success")
+			if err := f.e.buildBinary(f.ctx, f.base); err == nil {
+				t.Fatal("worktree preparation failure did not fail the build")
 			}
-			if _, err := os.Stat(filepath.Join(f.dir, ".theora", "worktrees", "build")); !os.IsNotExist(err) {
-				t.Fatalf("build worktree remains: %v", err)
+			after, err := os.Stat(path)
+			if err != nil || !os.SameFile(before, after) {
+				t.Fatalf("failed preparation replaced build directory: %v", err)
 			}
 		})
 	}

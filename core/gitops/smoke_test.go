@@ -93,6 +93,7 @@ func TestOwnedWorktree(t *testing.T) {
 		{"WorktreeOwnershipAndRecreation", checkWorktreeOwnershipAndRecreation},
 		{"RemoveWorktreeAfterInterruptedDeletion", checkRemoveWorktreeAfterInterruptedDeletion},
 		{"InterruptedDeletionRejectsReusedLocations", checkInterruptedDeletionRejectsReusedLocations},
+		{"CheckoutDetached", checkCheckoutDetached},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -736,6 +737,75 @@ func checkInspectProjectWithoutCommit(t *testing.T) {
 	if _, _, failures := InspectProject(ctx, child); len(failures) == 0 {
 		t.Fatal("accepted a parent repository's subdirectory")
 	}
+}
+
+func checkCheckoutDetached(t *testing.T) {
+	for _, mode := range []string{"owned", "no-owner", "task-branch", "not-direct-child", "not-commit", "missing-git"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			r, dir, base := repository(t)
+			put(t, dir, "AGENTS.md", "next contracts\n")
+			gitTest(t, dir, "add", "AGENTS.md")
+			gitTest(t, dir, "commit", "-m", "next")
+			head, path := gitTest(t, dir, "rev-parse", "HEAD"), detachedCheckoutPath(t, r, dir, base, mode)
+			if mode == "not-commit" {
+				head = "main"
+			}
+			put(t, path, "file", "dirty\n")
+			put(t, path, "ignored", "keep ignored\n")
+			put(t, path, "untracked/nested", "keep untracked\n")
+			before := gitTest(t, path, "status", "--porcelain", "--ignored")
+			put(t, dir, "file", "staged user edit\n")
+			gitTest(t, dir, "add", "file")
+			put(t, dir, "file", "unstaged user edit\n")
+			userState, userDiff := gitTest(t, dir, "status", "--porcelain=v2", "--branch"), gitTest(t, dir, "diff", "--binary")
+			if mode == "missing-git" {
+				if err := os.Remove(filepath.Join(path, ".git")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := r.CheckoutDetached(context.Background(), path, head)
+			if got := gitTest(t, dir, "status", "--porcelain=v2", "--branch"); got != userState || gitTest(t, dir, "diff", "--binary") != userDiff {
+				t.Fatal("user HEAD, branch, index or worktree changed", got)
+			}
+			if (err != nil) != (mode != "owned") {
+				t.Fatalf("checkout error = %v for %s", err, mode)
+			}
+			wantHead, wantStatus, files := base, before, map[string]string{"file": "dirty\n", "ignored": "keep ignored\n", "untracked/nested": "keep untracked\n"}
+			if mode == "owned" {
+				wantHead, wantStatus = head, ""
+				files = map[string]string{"file": "base\n", "AGENTS.md": "next contracts\n"}
+			}
+			if mode != "missing-git" && (gitTest(t, path, "rev-parse", "HEAD") != wantHead || gitTest(t, path, "status", "--porcelain", "--ignored") != wantStatus) {
+				t.Fatal("unexpected build head or status")
+			}
+			for name, want := range files {
+				if data, err := os.ReadFile(filepath.Join(path, name)); err != nil || string(data) != want {
+					t.Fatalf("%s = %q, %v", name, data, err)
+				}
+			}
+		})
+	}
+}
+
+func detachedCheckoutPath(t *testing.T, r *Repo, dir, base, mode string) string {
+	path := filepath.Join(dir, ".theora", "worktrees", "build")
+	if mode == "task-branch" {
+		return taskTree(t, r, dir, base)
+	}
+	if mode == "not-direct-child" {
+		path = filepath.Join(dir, "outside")
+		gitTest(t, dir, "worktree", "add", "--detach", path, base)
+		put(t, dir, "outside.owner", "")
+	} else if err := r.AddWorktree(context.Background(), path, "", base); err != nil {
+		t.Fatal(err)
+	}
+	if mode == "no-owner" {
+		if err := os.Remove(path + ".owner"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return path
 }
 
 func checkWorktreeOwnershipAndRecreation(t *testing.T) {

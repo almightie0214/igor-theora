@@ -65,10 +65,18 @@ engine context 취소는 진행 중 요청·도구 프로세스와 stage·백그
 - 빌드 시작 때 마지막 시도 revision을 head로 바꾸고 건너뜀 기록을 비운다. 명령 실패 head를 같은 자식이 반복 빌드하지 않는다. git 조회·diff 오류는 §15.3의 예약 재시도다.
 
 빌드 job 하나가 tick mutex 밖에서 다음 절차를 수행한다. 빌드 중에도 기존 완료 수집·병합·Maestro action·admission은 계속된다.
-1. 판정 head의 detached `.theora/worktrees/build`를 만들고 부모가 넘긴 고정 `<bin>.build`를 산출 경로로 정한다.
+1. 소스 프로젝트의 detached `.theora/worktrees/build`를 판정 head에 맞춘다. 폴더가 있으면 소유권·detached 등록을 확인해 그 자리에서 `checkout --force --detach <head>` 뒤 `clean -ffdx`를 실행한다(§9.3). 실패하면 폴더를 지우거나 다시 만들지 않고 빌드 실패로 끝낸다. 폴더가 없을 때만 남은 등록·`.owner`를 정리하고 새로 만든다. 부모가 넘긴 고정 `<bin>.build`를 산출 경로로 정한다.
 2. 프로젝트 실행기(§6의 환경·프로세스 경계)로 `go build -ldflags "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=<head>" -o <bin>.build ./cmd/theora`와 `<bin>.build version`을 실행한다. 두 명령은 10분 context를 공유하며 exit 0과 version의 빌드 head를 확인한다.
-3. 빌드 worktree를 정리한 뒤 `<bin>.lock` 아래 `.build`를 `.new`로 이름 바꿔 게시한다. 실패는 `.build`만 지우고 마지막 성공 후보 `.new`를 유지한다.
+3. `<bin>.lock` 아래 `.build`를 `.new`로 이름 바꿔 게시한다. 실패는 `.build`만 지우고 마지막 성공 후보 `.new`를 유지한다. 성공·실패와 관계없이 빌드 폴더는 남겨 재빌드 바이너리의 소스 checkout으로 쓴다.
 4. 성공을 수집하면 head·최초 대기 시각을 메모리에 두고 INFO `rebuild ready; waiting`(head, 기다리는 run id 목록)으로 교체 대기에 든다. 실패는 WARN이며 계속 운영한다.
+
+엔진은 있는 build 폴더를 지우지 않는다. 폴더 내용은 마지막으로 맞추기를 시도한 head다. 성공 A 뒤 빌드 B가 실패하거나 부모가 이전 바이너리로 복귀하면 실행 바이너리와 계약 판본이 다를 수 있다. 맞추는 동안 run이 계약을 읽으면 섞인 판본이나 잠깐 없는 파일을 볼 수 있으며, checkout 중 쓰기 실패·잠금·취소·timeout은 섞인 파일이나 일부 계약이 빠진 폴더를 남길 수 있다. checkout 뒤 clean만 실패하면 HEAD·추적 파일은 이미 새 head다. 맞추기 실패도 같은 head를 다시 빌드하지 않으며 다음 head에서 다시 시도한다. 판본별 폴더·내장 계약·읽기 잠금·자동 복구는 두지 않는다. 계약 파일이 빠진 채 재시작하거나 폴더를 밖에서 지우면 소스 프로젝트가 참가하지 못해 다음 빌드도 시작하지 못할 수 있으므로 운영자가 복구한다. build 폴더는 실행 자료이므로 손으로 지우지 않는다.
+
+**운영자 복구(엔진을 멈춘 상태, 소스 프로젝트 루트).**
+1. `git worktree list --porcelain`으로 `.theora/worktrees/build` 등록을 확인한다. 등록이 있으면 `git worktree unlock .theora/worktrees/build`(잠겨 있지 않으면 오류는 무시) 뒤 `git worktree remove --force --force .theora/worktrees/build`를 실행한다.
+2. 남은 `.theora/worktrees/build` 폴더와 `.theora/worktrees/build.owner`를 지우고 `git worktree prune`을 실행한다. 엔진 소유 폴더이므로 이 강제 삭제가 사용자 변경을 지우지 않는다.
+3. `git worktree add --detach .theora/worktrees/build <main head>`와 빈 `.theora/worktrees/build.owner`를 만든다.
+4. `build/AGENTS.md`와 `build/roles/`가 있는지 확인하고 엔진을 다시 시작한다.
 
 호스트가 고른 소스 프로젝트의 엔진만 빌드 엔진이다. 소스를 바꿀 때는 기존 소스 엔진의 Leave와 빌드 worker 합류·후보 정리를 마친 뒤 소유를 해제하고 새 소스를 지정해 깨운다. 수용한 후보와 교체 대기는 인계로 버리지 않으며, 이탈 중인 엔진은 새 소스·교체 안전 판정 대상에서 제외한다. 이 엔진은 시작할 때 남은 `.build`·`.new`를 잠금 아래 지우며, 교체를 요청하지 않고 끝날 때(halt 재시작 포함) `.new`를 지운다. 자식의 시작·종료 정리는 `codex.TryLockFile`로 한 번만 시도한다. 설치 잠금은 부모가 자식의 빠른 실패를 관찰할 때까지 소유하므로 자식이 그 해제를 기다려서는 안 된다. 경합은 정리 실패로 반환한다. 시작 정리는 기존 재빌드 판정의 1분 재시도로 미루고, 성공 전에는 재빌드를 켜지 않으며 나머지 Tick은 진행한다. 종료 정리 실패는 원래 종료 원인을 진단에 남기고 즉시 실패 종료하므로 부모가 10초 안의 실패를 복귀로 처리할 수 있다. 다른 엔진·부모·UI는 이 두 파일을 지우지 않는다. 부모의 `.new` 설치 rename은 교체 요청의 처리다. 게시·설치·복귀·정리는 모두 `<bin>.lock` 하나로 직렬화한다. 교체 부모는 빠른 실패 구간이 끝나거나 복귀를 마칠 때까지 잠금을 유지한다. 부모 시작과 교체·복귀 완료 때의 정리는 `codex.TryLockFile`로 기다리지 않고 잡아 모든 `.old-*`·`.failed-*` 삭제를 시도한다. 잠금 경합은 건너뛰고, OS가 삭제를 거절한 이미지는 남겨 다음 정리 때 다시 시도한다. 버전별 바이너리 보관 목록은 두지 않는다. `codex.LockFile`은 같은 한 번 시도 함수 위의 취소 가능한 대기 루프다.
 

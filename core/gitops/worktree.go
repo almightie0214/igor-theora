@@ -70,6 +70,24 @@ func (r *Repo) AddWorktree(ctx context.Context, path, branch, base string) error
 	return r.createTree(ctx, path, branch, "worktree", "add", "-b", branch, path, base)
 }
 
+func (r *Repo) CheckoutDetached(ctx context.Context, path, head string) error {
+	path, err := r.treePath(path)
+	if err != nil {
+		return err
+	}
+	if err := r.ownedTree(ctx, path, ""); err != nil {
+		return err
+	}
+	if err := commitID(head); err != nil {
+		return err
+	}
+	if _, err := r.run(ctx, path, nil, nil, "checkout", "--force", "--detach", head); err != nil {
+		return err
+	}
+	_, err = r.run(ctx, path, nil, nil, "clean", "-ffdx")
+	return err
+}
+
 func (r *Repo) taskBranchExists(ctx context.Context, branch string) (bool, error) {
 	ref := "refs/heads/" + branch
 	out, err := r.run(ctx, r.path, nil, nil, "for-each-ref", "--format=%(refname)", ref)
@@ -122,6 +140,13 @@ func (r *Repo) ownedTree(ctx context.Context, path, branch string) error {
 	}
 	if !registered {
 		return errors.New("owned worktree registration does not match")
+	}
+	top, err := r.run(ctx, path, nil, nil, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return err
+	}
+	if !samePath(path, strings.TrimSpace(string(top))) {
+		return errors.New("owned worktree path must equal repository toplevel")
 	}
 	return nil
 }

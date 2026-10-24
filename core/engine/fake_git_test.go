@@ -321,6 +321,43 @@ func (g *fakeGitBound) AddWorktree(ctx context.Context, path, branch, base strin
 	}
 	return nil
 }
+func (g *fakeGitBound) CheckoutDetached(ctx context.Context, path, head string) error {
+	err := g.begin(ctx, "CheckoutDetached", path, head)
+	defer g.state.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	w, err := g.state.tree(path)
+	if err != nil {
+		return err
+	}
+	owner, err := os.ReadFile(path + ".owner")
+	if err != nil {
+		return err
+	}
+	if w.branch != "" || len(owner) != 0 {
+		return errors.New("checkout requires an owned detached worktree")
+	}
+	commit, ok := g.state.commits[head]
+	if !ok {
+		return errors.New("unknown checkout commit")
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := os.RemoveAll(filepath.Join(path, entry.Name())); err != nil {
+			return err
+		}
+	}
+	if err := fakeWriteTree(path, commit.files); err != nil {
+		return err
+	}
+	g.state.setHead(path, head)
+	return nil
+}
+
 func (g *fakeGitBound) RemoveWorktree(ctx context.Context, path, branch string) error {
 	err := g.begin(ctx, "RemoveWorktree", path, branch)
 	defer g.state.mu.Unlock()
