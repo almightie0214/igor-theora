@@ -187,7 +187,7 @@ func (c *consoleControl) inboxDismiss(data []byte, target consoleTarget) (consol
 }
 
 func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, tasks []graph.Task, closed map[string]bool) error {
-	notices, err := s.MaestroNotices(ctx, "")
+	notices, err := s.HumanMaestroNotices(ctx, "")
 	if err != nil {
 		return err
 	}

@@ -65,6 +65,20 @@ func (s *Store) MaestroNotices(ctx context.Context, goalID string) ([]MaestroNot
 	return notices, rows.Err()
 }
 
+func (s *Store) HumanMaestroNotices(ctx context.Context, goalID string) ([]MaestroNotice, error) {
+	notices, err := s.MaestroNotices(ctx, goalID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range notices {
+		n := &notices[i]
+		if n.Action == "escalate" && n.To != "human" && n.To != "" {
+			n.Action, n.Text, n.To = "", "", ""
+		}
+	}
+	return notices, nil
+}
+
 const maestroHumanEscalate = `h.status='succeeded'
  AND CASE WHEN json_valid(h.result) THEN json_extract(h.result,'$.action') END='escalate'
  AND CASE WHEN json_valid(h.result) THEN COALESCE(json_extract(h.result,'$.to'),'human') END='human'

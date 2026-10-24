@@ -74,7 +74,7 @@ Maestro는 막힌 Task와 operator tell을 분류하는 슬롯 밖 단일 판단
 
 자동 대상은 closed가 아닌 blocked Task다. 진행 중인 Maestro가 없고 엔진이 새 run을 시작할 수 있을 때 하나를 연다. 현재 막힘 뒤의 판단을 중복 시작하지 않고, tell이 있으면 그 사건 뒤의 답하지 않은 메시지를 판단한다. 시작 note maestro_trigger에는 automatic·message와 message_seq를 기록한다. 부모의 일회 질의는 parent로 기록한다. 실행 중 들어온 tell은 그 run 이후의 새 판단으로 남아 packet snapshot 뒤에 유실되지 않는다. 자동 판단은 Task당 10회, 한 tell에 따른 일반 실패는 3회까지다. provider_unavailable·provider_rejected·interrupted는 tell 실패 횟수에 넣지 않는다. 한도에 닿으면 `maestro: limit reached` note를 남긴다. 새 tell은 새 사건이므로 자동 한도와 구별한다.
 
-TaskHandedOver는 현재 blocked 원인 뒤의 소진되지 않은 human escalate와 limit note 등을 기록에서 판정한다. needs_input 자체를 바로 사람 질문으로 보이지 않는다. 명령 결과나 거부로 소진된 escalate도 새 질문으로 다시 보이지 않는다. 받은편지함·Telegram·브리핑이 같은 bool 판정을 쓴다(§19).
+TaskHandedOver는 현재 blocked 원인 뒤의 소진되지 않은 human escalate와 limit note 등을 기록에서 판정한다. needs_input 자체를 바로 사람 질문으로 보이지 않는다. 명령 결과나 거부로 소진된 escalate도 새 질문으로 다시 보이지 않는다. 받은편지함·Telegram·브리핑이 막힘 넘김의 같은 bool 판정을 쓰며, 세 면의 Maestro 알림 원천은 `HumanMaestroNotices`다. 이 원천은 사람 대상(to human 또는 생략)이 아닌 escalate의 Action·Text·To만 비우고 같은 알림의 한도는 독립적으로 남긴다. 이전 human escalate 때문에 넘김 판정이 참이어도 최신 designer escalate 본문이 사람에게 나가지 않게 하기 위해서다. Telegram은 추가로 막히지 않은 Task에서 tell 뒤의 Maestro human escalate와 한도도 사건 키별 한 번 보내며 받은편지함·브리핑에는 넣지 않는다(§19).
 
 넘김 분석의 현재 넘김은 별도로 `TaskHandover`가 판정한다. closed 사유가 아닌 blocked Task의 현재 막힘 run 뒤에서 가장 최근 비-consult Maestro run 하나를 고르고, 그 run이 성공한 미소진 human escalate일 때만 그 run id를 돌려준다. 최신 run이 실행 중이거나 reply·answer·retry 등 다른 결과이면 이전 escalate가 있어도 0이다. 한도 도달만 있는 막힘, 닫힌 Goal, 막히지 않은 Task는 제외한다. store의 `MaestroHandover`와 `MaestroHandedOver`는 명령 결과·거부에 따른 소진 조건을 공유하되 기존 bool의 한도 포함 의미는 바꾸지 않는다. 넘김 키는 `handover:<goal>/<task>:<run id>`이며 UI 시작 프로젝트에서 넘김마다 분석 대화 하나를 연다(§20).
 

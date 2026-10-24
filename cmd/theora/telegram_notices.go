@@ -30,7 +30,7 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 	if err != nil {
 		return nil, err
 	}
-	notices, err := s.MaestroNotices(ctx, "")
+	notices, err := s.HumanMaestroNotices(ctx, "")
 	if err != nil {
 		return nil, err
 	}
@@ -132,8 +132,6 @@ func telegramCurrentMaestro(ctx context.Context, s *store.Store, n store.Maestro
 			if err != nil || !handed {
 				return nil, err
 			}
-		} else if n.To != "human" && n.To != "" {
-			return nil, nil
 		}
 		current, err := telegramQuestionCurrent(ctx, s, task, nil, n)
 		if err != nil || !current {
@@ -200,7 +198,7 @@ func telegramQuestionCurrent(ctx context.Context, s *store.Store, task graph.Tas
 	if latest.Status == "running" {
 		return false, nil
 	}
-	notices, err := s.MaestroNotices(ctx, task.GoalID)
+	notices, err := s.HumanMaestroNotices(ctx, task.GoalID)
 	if err != nil {
 		return false, err
 	}

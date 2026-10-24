@@ -4,13 +4,13 @@
 
 ### 19.1 사람에게 넘긴 일
 
-Task의 질문·막힘을 사람에게 보일지는 `engine.TaskHandedOver` 한 곳에서 판정한다. 대상은 `blocked`이면서 `closed: ` 사유가 아닌 Task이며, 현재 막힘의 run에 대한 `MaestroHandedOver` 결과를 사용한다. 소진되지 않은 사람 대상 escalate와 Maestro 한도 도달이 사람의 일이 된다. 저장된 상담 기록은 이력일 뿐 현재 알림이나 사람 넘김으로 세지 않는다. 콘솔 받은편지함·Telegram·브리핑은 이 판정을 공유한다. Maestro가 처리하는 중인 막힘을 사람의 일처럼 중복해서 내놓지 않기 위해서다.
+Task의 질문·막힘을 사람에게 보일지는 `engine.TaskHandedOver` 한 곳에서 판정한다. 대상은 `blocked`이면서 `closed: ` 사유가 아닌 Task이며, 현재 막힘의 run에 대한 `MaestroHandedOver` 결과를 사용한다. 소진되지 않은 사람 대상 escalate와 Maestro 한도 도달이 사람의 일이 된다. 저장된 상담 기록은 이력일 뿐 현재 알림이나 사람 넘김으로 세지 않는다. 콘솔 받은편지함·Telegram·브리핑은 막힘 넘김의 이 판정을 공유하고, Maestro 알림은 `store.HumanMaestroNotices`에서 읽는다. 이 원천은 사람 대상(to human 또는 생략)이 아닌 escalate의 Action·Text·To만 비우며 Limit·LimitSeq·RunID는 그대로 둔다. Maestro가 처리하는 중인 막힘을 사람의 일처럼 중복해서 내놓거나, 이전 human escalate가 남은 막힘에서 최신 designer escalate 본문을 사람에게 보내지 않기 위해서다. Telegram은 추가로 막히지 않은 Task에서 tell 뒤의 Maestro human escalate와 한도도 사건 키별 한 번 보내며 받은편지함·브리핑에는 넣지 않는다.
 
 분석 대화를 여는 현재 넘김은 위 bool 판정과 구별한다. `store.MaestroHandover`는 현재 막힘 run 뒤의 최신 비-consult Maestro run 하나가 성공한 human escalate이고 명령 결과·거부로 소진되지 않았을 때만 그 id를 돌려주며 나머지는 0이다. 최신 run이 실행 중이거나 reply·answer·retry 등 다른 결과이면 이전 escalate가 있어도 현재 넘김은 없다. 소진 조건은 `MaestroHandedOver`와 같은 SQL 조각을 쓴다. `engine.TaskHandover`는 blocked이고 `closed: ` 사유가 아닌 Task에만 이를 적용하고 호출자는 닫힌 Goal을 제외한다. 정체와 기록 키는 `handover:<goal>/<task>:<run id>`다. 한도 도달만 있는 막힘과 진행 중 Task의 escalate는 분석 대상이 아니며, 기존 `TaskHandedOver`의 미소진 escalate 또는 한도 도달이라는 bool 의미와 🧭/❓ 알림은 유지한다. UI 감시는 Telegram 연결과 무관하게 시작 프로젝트의 현재 넘김 대화를 연다(§20.1).
 
-- ❓는 답이 필요한 질문이다. `needs_input: ` 사유에서 질문을 가져오며, Telegram은 그 질문 키에 해당하는 마지막 run의 Maestro 결과가 `escalate`일 때만 그 사유를 대신 보낸다. 아직 끝나지 않은 Maestro 관측이나 이전 질문의 사유를 새 질문 키로 보내지 않는다.
+- ❓는 답이 필요한 질문이다. `needs_input: ` 사유에서 질문을 가져오며, Telegram은 그 질문 키에 해당하는 마지막 run의 Maestro 결과가 사람 대상 `escalate`일 때만 그 사유를 대신 보낸다. 아직 끝나지 않은 Maestro 관측이나 이전 질문의 사유를 새 질문 키로 보내지 않는다.
 - Maestro가 `answer`·`retry`로 스스로 푼 막힘은 사람의 일이 아니므로 받은편지함·Telegram에 넣지 않는다. 결정 내용은 Task 상세의 Maestro run에서 보고 이의는 UI의 지시(`tell`)로 한다.
-- 🧭 넘김 통지는 `escalate`·한도 도달이다. 콘솔은 현재 넘김 판정이 참일 때만 표시하며, 닫힌 Goal의 Task 알림은 제외한다.
+- 🧭 넘김 통지는 사람 대상 `escalate`·한도 도달이다. 콘솔은 현재 넘김 판정이 참일 때만 표시하며, 닫힌 Goal의 Task 알림은 제외한다.
 - 등록 준비 설계는 Task 넘김과 별개로 사람이 등록을 선택할 일이다. `DesignReady`가 판정한 현재 PASS 판본만 콘솔에 보이며 Telegram에는 보내지 않는다.
 
 ### 19.2 받은편지함 행과 이동
