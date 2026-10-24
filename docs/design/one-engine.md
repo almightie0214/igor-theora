@@ -175,9 +175,12 @@ auto-relay의 모양(`src/bin/server/state.rs`의 `ServerState`·`ProjectInstanc
 - `core/engine/scheduler.go`
 - `core/lang`
 - `docs/core/design/01-scope.md`
+- `docs/core/design/03-budgets.md`(accounts.state·사용량 관측 위치 문장, 2026-10-25 승인)
+- `docs/core/design/04-execution.md`(Tick의 reloadMain 문장, 2026-10-25 승인)
 - `docs/core/design/05-storage.md`
 - `docs/core/design/08-providers.md`
 - `docs/core/design/10-cli.md`
+- `docs/core/design/11-config.md`(계정 상태·사용량 관측 위치 문장, 2026-10-25 승인)
 - `docs/core/design/15-engine.md`
 - `docs/core/design/18-console.md`
 - `docs/core/TESTS.md`
