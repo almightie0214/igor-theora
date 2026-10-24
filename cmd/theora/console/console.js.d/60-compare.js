@@ -34,7 +34,7 @@ async function compareDialog(opener) {
  $('compare-candidates').onchange=event=>{
   const key=event.target.dataset.compareSource;if(!key)return;
   if(event.target.checked)form.selected.add(key);else form.selected.delete(key);
-  $('compare-count').textContent=`선택 ${form.selected.size}개`;
+  $('compare-count').textContent=t('선택 {0}개',form.selected.size);
  };
  $('compare-form').onsubmit=event=>{event.preventDefault();submitCompare(form);};
  dialog.showModal();loadCompareCandidates(form);
@@ -47,7 +47,7 @@ async function compareDialog(opener) {
 async function loadCompareCandidates(form) {
  const serial=++form.serial, page=form.page, query=$('compare-search').value;
  $('compare-more').disabled=true;
- if(page===1){form.rows=[];$('compare-candidates').innerHTML=V.empty('불러오는 중…');}
+ if(page===1){form.rows=[];$('compare-candidates').innerHTML=V.empty(t('불러오는 중…'));}
  try {
   const data=await get(`/api/compare/candidates?q=${encodeURIComponent(query)}&page=${page}`);
   if(state.compareForm!==form || serial!==form.serial)return;
@@ -85,8 +85,8 @@ function comparePlan(form) {
  const arms={};
  for(const arm of form.dialog.querySelectorAll('.compare-arm')) {
   const name=arm.querySelector('[name=arm]').value, r=selectedModel(arm);
-  if(Object.hasOwn(arms,name))throw new Error('arm 이름이 중복됩니다.');
-  if(!r.model)throw new Error('각 arm의 모델을 선택하세요.');
+  if(Object.hasOwn(arms,name))throw new Error(t('arm 이름이 중복됩니다.'));
+  if(!r.model)throw new Error(t('각 arm의 모델을 선택하세요.'));
   arms[name]=[{...r,effort:arm.querySelector('[name=effort]').value,service_tier:arm.dataset.tier||''}];
  }
  return {id:form.dialog.querySelector('[name=id]').value,arms,tasks:[...form.selected]};
@@ -96,7 +96,7 @@ async function submitCompare(form) {
  const button=form.dialog.querySelector('[type=submit]'), fields=form.dialog.querySelector('fieldset');
  try {
   const plan=comparePlan(form);
-  if(!plan.tasks.length)throw new Error('Task를 선택하세요.');
+  if(!plan.tasks.length)throw new Error(t('Task를 선택하세요.'));
   form.busy=true;state.writeBusy=true;fields.disabled=true;button.disabled=true;$('compare-error').textContent='';
   await post('/compare/add',plan);
   form.dialog.close();await navigate('/compare/report/'+plan.id);

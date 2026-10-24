@@ -34,8 +34,8 @@ function keepInvalidSettings(kind) {
 }
 function autosave(kind) {
  if(kind.startsWith('role:')&&!validRoles(kind.slice(5))){keepInvalidSettings(kind);saveMark(kind,'invalid');return;}
- if(kind==='limits'&&!$('max-parallel-tasks').validity.valid){keepInvalidSettings(kind);settingsError(kind,'병렬 수는 1~16 정수입니다.');return;}
- if(kind==='retro'&&![...document.querySelectorAll('[data-retro]')].every(input=>input.validity.valid)){keepInvalidSettings(kind);settingsError(kind,'빈도와 시각을 확인하세요.');return;}
+ if(kind==='limits'&&!$('max-parallel-tasks').validity.valid){keepInvalidSettings(kind);settingsError(kind,t('병렬 수는 1~16 정수입니다.'));return;}
+ if(kind==='retro'&&![...document.querySelectorAll('[data-retro]')].every(input=>input.validity.valid)){keepInvalidSettings(kind);settingsError(kind,t('빈도와 시각을 확인하세요.'));return;}
  clearTimeout(state.saveTimer);state.saveTimer=null;
  const payload=settingsPayload(kind);state.settingsSerial++;
  if(state.saveDrafts.get(kind)?.revision)payload.revision=state.saveDrafts.get(kind).revision;
@@ -113,7 +113,7 @@ async function sendSettings() {
    state.settings=data;
    if(state.models)data.models=state.models;
    if(screen==='settings')paintSettings(data,true);
-   toast('설정 파일이 다른 곳에서 바뀌어 다시 불러왔다','info');
+   toast(t('설정 파일이 다른 곳에서 바뀌어 다시 불러왔다'),'info');
   } else if(result.status===400)settingsError(kind,result.error||result.message);
   else throw new Error(result.error||result.message||String(result.status));
  } catch(error) {if(!error.cancelled)settingsError(kind,error.message);}
@@ -126,9 +126,9 @@ function paintSaveMarks() {
   const kind=node.dataset.save, mark=state.saveMarks.get(kind);if(!mark)continue;
   const {phase,error}=mark, saving=phase==='pending'||phase==='saving';
   node.innerHTML=saving?V.icons.spinner:'';
-  const label=saving?'저장 중':'';
+  const label=saving?t('저장 중'):'';
   node.setAttribute('aria-label',label);node.title=label;
-  const retry=()=>V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`);
+  const retry=()=>V.smallButton(t('다시 시도'),`data-action="settings-retry" data-kind="${V.esc(kind)}"`);
   if(kind.startsWith('role:')){
    const named=phase==='error'?mark.row:null, head=phase==='error'&&!Number.isInteger(named);
    if(head)node.innerHTML=V.esc(error)+retry();
@@ -151,8 +151,8 @@ function settingsError(kind,message) {
  // The server's index names a row only while the role's array is still the one that was sent; otherwise only the save mark carries it (§18.9).
  const sent=match&&state.saveMarks.get(kind)?.sent;
  const same=match&&Array.isArray(sent)&&JSON.stringify(sent)===JSON.stringify(roleArray(match[1]));
- saveMark(kind,'error',message||'저장하지 못했습니다. 다시 시도하세요.',same?Number(match[2]):null);
- if(kind==='retro'){const node=document.querySelector('#retro-card .model-error');if(node)node.innerHTML=V.esc(message)+V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`);}
+ saveMark(kind,'error',message||t('저장하지 못했습니다. 다시 시도하세요.'),same?Number(match[2]):null);
+ if(kind==='retro'){const node=document.querySelector('#retro-card .model-error');if(node)node.innerHTML=V.esc(message)+V.smallButton(t('다시 시도'),`data-action="settings-retry" data-kind="${V.esc(kind)}"`);}
 }
 function windowEdit(input) {
  // An unfinished number ("-", "1e") has an empty value and validity.badInput: it is not a blank.
@@ -202,5 +202,5 @@ async function post(path,data,source='',form=false,signal=null) {
  let result;try{result=JSON.parse(text);}catch{result={message:text};}
  if(!response.ok && !path.startsWith('/settings/') && !path.startsWith('/design/'))throw new Error(result.error||result.message||String(response.status));
  return {...result,status:response.status};
- }catch(error){if(signal?.aborted)throw Object.assign(new Error('요청 취소'),{cancelled:true});throw Object.assign(error,{address:origin});}
+ }catch(error){if(signal?.aborted)throw Object.assign(new Error(t('요청 취소')),{cancelled:true});throw Object.assign(error,{address:origin});}
 }

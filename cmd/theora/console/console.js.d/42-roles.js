@@ -26,7 +26,7 @@ const roleOrderable=()=>!roleTable()?.querySelector('th[aria-sort="ascending"],t
 function roleOrderHint() {
  const ordered=roleOrderable();
  for(const row of roleTable()?.querySelectorAll('tr[data-role-row]')||[]){
-  row.setAttribute('aria-roledescription',ordered?'드래그로 순서 변경 · Alt+위/아래':'기본 순서에서만 순서를 바꿀 수 있습니다');
+  row.setAttribute('aria-roledescription',ordered?t('드래그로 순서 변경 · Alt+위/아래'):t('기본 순서에서만 순서를 바꿀 수 있습니다'));
   const handle=row.querySelector('.order-handle');
   if(handle)handle.disabled=!ordered;
   const list=[...(row.parentElement?.children||[])].filter(node=>node.matches?.('tr[data-role-row]')), at=list.indexOf(row);
@@ -144,7 +144,7 @@ function entryFast(entry,c,changed=false) {
  button.dataset.tier=fast?.id||'';button.disabled=!fast;
  if(arm)button.hidden=!fast;else {button.hidden=false;if(fast){button.removeAttribute('aria-hidden');button.removeAttribute('tabindex');}else{button.setAttribute('aria-hidden','true');button.setAttribute('tabindex','-1');}}
  button.setAttribute('aria-pressed',String(!!fast&&entry.dataset.tier===fast.id));
- button.title=fast?'Fast: 추가 사용량이 생길 수 있습니다.':'';
+ button.title=fast?t('Fast: 추가 사용량이 생길 수 있습니다.'):'';
 }
 function roleEffort(row) {
  const range=row.querySelector('[name=effort]');
@@ -178,7 +178,7 @@ function syncRoleCards(before=null,saved='') {
   if(changed && name!==saved && !dirty && !state.roleArrays.has(name))paintRole(name);
   const parent=state.roleArrays.has(name)?'':state.settings.roles_inherited?.[name]||'';
   const note=body.querySelector('.role-inherited');
-  if(note)note.textContent=parent?V.roleName(parent)+' 설정을 따름':'';
+  if(note)note.textContent=parent?t('{0} 설정을 따름',V.roleName(parent)):'';
  }
  roleBadges();
 }

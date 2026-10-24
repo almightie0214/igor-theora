@@ -153,7 +153,7 @@ onAction('models-fold', button=>{
  if(!state.modelsOpen)closeModelPanel(false);
  for(const node of $('models-card').querySelectorAll('[data-models-body]'))node.hidden=!state.modelsOpen;
  button.setAttribute('aria-expanded',String(state.modelsOpen));
- button.setAttribute('aria-label','사용 모델 '+(state.modelsOpen?'접기':'펼치기'));
+ button.setAttribute('aria-label',state.modelsOpen?t('사용 모델 접기'):t('사용 모델 펼치기'));
  button.querySelector('.chevron')?.classList.toggle('folded',!state.modelsOpen);
  filterModels();
  button.focus({preventScroll:true});
