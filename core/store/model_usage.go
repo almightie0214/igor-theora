@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type ModelUsageRow struct {
@@ -93,11 +95,15 @@ func (s *Store) ModelUsage(ctx context.Context) ([]ModelUsageRow, error) {
 		return nil, fmt.Errorf("query model usage: %w", err)
 	}
 	defer rows.Close()
+	code := lang.Current()
 	result := []ModelUsageRow{}
 	for rows.Next() {
 		var row ModelUsageRow
 		if err := rows.Scan(&row.ID, &row.Responses, &row.Input, &row.Cached, &row.Output); err != nil {
 			return nil, fmt.Errorf("read model usage: %w", err)
+		}
+		if row.ID == "기록 전" {
+			row.ID = lang.Text(code, "기록 전")
 		}
 		result = append(result, row)
 	}
