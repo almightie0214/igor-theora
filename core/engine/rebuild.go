@@ -372,16 +372,23 @@ func (e *Engine) clearBuildFiles() (err error) {
 
 func (e *Engine) buildBinary(ctx context.Context, head string) error {
 	path := filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "build")
-	if err := e.removeTaskTree(ctx, path, ""); err != nil {
+	if _, err := os.Lstat(path); err == nil {
+		if err := e.deps.Git.CheckoutDetached(ctx, path, head); err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(err) {
 		return err
-	}
-	if err := e.deps.Git.AddWorktree(ctx, path, "", head); err != nil {
-		return err
+	} else {
+		if err := e.removeTaskTree(ctx, path, ""); err != nil {
+			return err
+		}
+		if err := e.deps.Git.AddWorktree(ctx, path, "", head); err != nil {
+			return err
+		}
 	}
 	err := e.buildCommands(ctx, path, head)
 	cleanup, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	err = errors.Join(err, e.removeTaskTree(cleanup, path, ""))
 	return e.publishBuild(cleanup, err)
 }
 

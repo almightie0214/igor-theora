@@ -359,7 +359,7 @@ func sourceCheckout() string {
 	return checkoutOf(source)
 }
 
-// Automatic rebuilds compile in worktrees that are removed after the build.
+// Without the compile-time source tree the defaults are empty or project-relative.
 func checkoutOf(source string) string {
 	if !filepath.IsAbs(source) {
 		return ""

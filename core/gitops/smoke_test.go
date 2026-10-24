@@ -93,6 +93,7 @@ func TestOwnedWorktree(t *testing.T) {
 		{"WorktreeOwnershipAndRecreation", checkWorktreeOwnershipAndRecreation},
 		{"RemoveWorktreeAfterInterruptedDeletion", checkRemoveWorktreeAfterInterruptedDeletion},
 		{"InterruptedDeletionRejectsReusedLocations", checkInterruptedDeletionRejectsReusedLocations},
+		{"CheckoutDetached", checkCheckoutDetached},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -735,6 +736,69 @@ func checkInspectProjectWithoutCommit(t *testing.T) {
 	}
 	if _, _, failures := InspectProject(ctx, child); len(failures) == 0 {
 		t.Fatal("accepted a parent repository's subdirectory")
+	}
+}
+
+func checkCheckoutDetached(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"owned", "no-owner", "task-branch", "not-direct-child", "not-commit"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			r, dir, base := repository(t)
+			ctx := context.Background()
+			put(t, dir, "AGENTS.md", "next contracts\n")
+			gitTest(t, dir, "add", "AGENTS.md")
+			gitTest(t, dir, "commit", "-m", "next")
+			head := gitTest(t, dir, "rev-parse", "HEAD")
+			path := filepath.Join(dir, ".theora", "worktrees", "build")
+			switch mode {
+			case "task-branch":
+				path = taskTree(t, r, dir, base)
+			case "not-direct-child":
+				path = filepath.Join(dir, "outside")
+				gitTest(t, dir, "worktree", "add", "--detach", path, base)
+				put(t, dir, "outside.owner", "")
+			default:
+				if err := r.AddWorktree(ctx, path, "", base); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "no-owner" {
+				if err := os.Remove(path + ".owner"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "not-commit" {
+				head = "main"
+			}
+			put(t, path, "file", "dirty\n")
+			put(t, path, "ignored", "keep ignored\n")
+			put(t, path, "untracked/nested", "keep untracked\n")
+			before := gitTest(t, path, "status", "--porcelain", "--ignored")
+			err := r.CheckoutDetached(ctx, path, head)
+			wantErr := mode != "owned"
+			if (err != nil) != wantErr {
+				t.Fatalf("checkout error = %v, want error = %v", err, wantErr)
+			}
+			wantHead, wantStatus := base, before
+			files := map[string]string{"file": "dirty\n", "ignored": "keep ignored\n", "untracked/nested": "keep untracked\n"}
+			if !wantErr {
+				wantHead, wantStatus = head, ""
+				files = map[string]string{"file": "base\n", "AGENTS.md": "next contracts\n"}
+			}
+			if got := gitTest(t, path, "rev-parse", "HEAD"); got != wantHead {
+				t.Fatal("unexpected head", got)
+			}
+			if got := gitTest(t, path, "status", "--porcelain", "--ignored"); got != wantStatus {
+				t.Fatal("unexpected status", got)
+			}
+			for name, want := range files {
+				data, err := os.ReadFile(filepath.Join(path, name))
+				if err != nil || string(data) != want {
+					t.Fatalf("%s = %q, %v", name, data, err)
+				}
+			}
+		})
 	}
 }
 

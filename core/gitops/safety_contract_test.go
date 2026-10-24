@@ -59,6 +59,10 @@ func checkGitClassTableIsNotAnArgument(t *testing.T) {
 		{`var writeCommands = "|reset|clean|"`, true},
 		{`func probe() { r.run(ctx, path, nil, nil, "reset") }`, true},
 		{`func probe() { r.run(ctx, path, nil, nil, "clean") }`, true},
+		{`func (r *Repo) CheckoutDetached() { r.run(ctx, path, nil, nil, "checkout", "--force", "--detach", head) }`, false},
+		{`func (r *Repo) CheckoutDetached() { r.run(ctx, path, nil, nil, "clean", "-ffdx") }`, false},
+		{`func (r *Repo) CheckoutDetached() { r.run(ctx, path, nil, nil, "clean", "-fd") }`, true},
+		{`func (r *Repo) CheckoutDetached() { r.run(ctx, path, nil, nil, "checkout", "--force", head) }`, true},
 		{`func probe() { r.run(ctx, path, nil, nil, "|fetch|push|ls-remote|") }`, true},
 		{`func probe() { r.run(ctx, path, nil, nil, "push", "-u", remote, branch) }`, true},
 		{`func probe() { r.run(ctx, path, nil, nil, "push", "--", remote, branch) }`, false},
@@ -121,13 +125,13 @@ func checkNoForbiddenGitArguments(t *testing.T) {
 			return true
 		})
 	}
-	if forceCount != 1 {
+	if forceCount != 2 {
 		t.Fatalf("force calls: %d", forceCount)
 	}
 }
 
 func forbiddenGitArgument(file *ast.File, lit *ast.BasicLit, value string) bool {
-	if classCommandTable(file, lit, value) {
+	if classCommandTable(file, lit, value) || detachedArgument(file, lit) {
 		return false
 	}
 	for _, arg := range []string{"reset", "clean"} {
@@ -139,6 +143,43 @@ func forbiddenGitArgument(file *ast.File, lit *ast.BasicLit, value string) bool 
 		return true
 	}
 	return strings.Contains(value, "--force") && (value != "--force" || !removalArgument(file, lit))
+}
+
+func detachedArgument(file *ast.File, target *ast.BasicLit) bool {
+	allowed := false
+	for _, decl := range file.Decls {
+		method, ok := decl.(*ast.FuncDecl)
+		if !ok || method.Name.Name != "CheckoutDetached" {
+			continue
+		}
+		ast.Inspect(method.Body, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || len(call.Args) < 6 {
+				return true
+			}
+			fn, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || fn.Sel.Name != "run" {
+				return true
+			}
+			var args []string
+			found := false
+			for _, arg := range call.Args[4:] {
+				found = found || arg == target
+				switch value := arg.(type) {
+				case *ast.BasicLit:
+					args = append(args, value.Value)
+				case *ast.Ident:
+					args = append(args, value.Name)
+				default:
+					return true
+				}
+			}
+			command := strings.Join(args, " ")
+			allowed = allowed || found && (command == `"checkout" "--force" "--detach" head` || command == `"clean" "-ffdx"`)
+			return true
+		})
+	}
+	return allowed
 }
 
 func pushArgument(file *ast.File, target *ast.BasicLit) bool {

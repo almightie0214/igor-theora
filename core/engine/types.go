@@ -84,6 +84,7 @@ type Git interface {
 	CommitBudget(context.Context, string, []byte, string) (string, error)
 	LatestDesignHash(context.Context, string, string) (string, error)
 	AddWorktree(context.Context, string, string, string) error
+	CheckoutDetached(context.Context, string, string) error
 	RemoveWorktree(context.Context, string, string) error
 	PrepareIntegration(context.Context) (string, error)
 	Capture(context.Context, string, gitops.Message) (string, error)
