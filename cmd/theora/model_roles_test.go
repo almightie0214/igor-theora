@@ -233,7 +233,7 @@ func roleWindowStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := func(context.Context, string) (*codex.Client, error) { return nil, errors.New("catalog 403") }
-	if s, err := newSettingsReader(loaded, quietLogger(), client).reload(context.Background()); err != nil || !reflect.DeepEqual(s.Roles.Implementer, want) {
+	if s, _, err := newSettingsReader(loaded, quietLogger(), client).reload(context.Background()); err != nil || !reflect.DeepEqual(s.Roles.Implementer, want) {
 		t.Fatalf("settings reload: %+v %v", s, err)
 	}
 	// Only a role with no known entry left refuses the start.

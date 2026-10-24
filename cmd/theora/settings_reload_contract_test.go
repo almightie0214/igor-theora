@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -18,18 +20,18 @@ func caseSettingsReloadFileVersions(t *testing.T) {
 	r, log := settingsFile(t)
 	putSettings(t, r, `{"roles":{"implementer":{"model":"gpt-6.1-sol","old_window":null}},"limits":{"max_attempts":7}}`)
 	ctx := context.Background()
-	first, err := r.reload(ctx)
-	if err != nil || first == nil || first.Roles.Implementer.ContextTokens != 1050000 || first.Limits.MaxAttempts != 7 {
+	first, version, err := r.reload(ctx)
+	if err != nil || version == 0 || first.Roles.Implementer.ContextTokens != 1050000 || first.Limits.MaxAttempts != 7 {
 		t.Fatal(first, err)
 	}
-	if s, err := r.reload(ctx); s != nil || err != nil {
+	if s, same, err := r.reload(ctx); same != version || !reflect.DeepEqual(s, first) || err != nil {
 		t.Fatal(s, err)
 	}
 	if strings.Count(log.String(), `"msg":"config unknown key"`) != 1 || !strings.Contains(log.String(), `"level":"WARN","msg":"config unknown key","path":"roles.implementer.old_window"`) {
 		t.Fatal(log.String())
 	}
 	putSettings(t, r, `{"roles":{"implementer":{"provider":"claude","model":"claude-opus-5-5"}}}`)
-	if s, err := r.reload(ctx); err != nil || s == nil || s.Roles.Implementer.Model != "claude-opus-5-5" || s.Roles.Implementer.ContextTokens != 1000000 {
+	if s, nextVersion, err := r.reload(ctx); err != nil || nextVersion == version || s.Roles.Implementer.Model != "claude-opus-5-5" || s.Roles.Implementer.ContextTokens != 1000000 {
 		t.Fatal(s, err)
 	}
 }
@@ -39,14 +41,14 @@ func caseSettingsReloadInvalidJSON(t *testing.T) {
 	r, _ := settingsFile(t)
 	ctx := context.Background()
 	putSettings(t, r, `{broken`)
-	if s, err := r.reload(ctx); s != nil || err == nil {
+	if s, _, err := r.reload(ctx); err == nil {
 		t.Fatal(s, err)
 	}
-	if s, err := r.reload(ctx); s != nil || err != nil {
+	if s, version, err := r.reload(ctx); version != 0 || err != nil {
 		t.Fatal(s, err)
 	}
 	putSettings(t, r, `{}`)
-	if s, err := r.reload(ctx); s == nil || err != nil {
+	if s, version, err := r.reload(ctx); version == 0 || err != nil {
 		t.Fatal(s, err)
 	}
 }
@@ -56,25 +58,25 @@ func caseSettingsReloadSingleRead(t *testing.T) {
 	r, _ := settingsFile(t)
 	putSettings(t, r, `{"roles":{"implementer":{"provider":"claude","model":"claude-opus-5-5"}}}`)
 	r.afterRead = func() { putSettings(t, r, `{"roles":{"implementer":{"model":"gpt-6.1-sol"}}}`) }
-	s, err := r.reload(context.Background())
-	if err != nil || s == nil || s.Roles.Implementer.Model != "claude-opus-5-5" {
+	s, _, err := r.reload(context.Background())
+	if err != nil || reflect.DeepEqual(s, engine.Settings{}) || s.Roles.Implementer.Model != "claude-opus-5-5" {
 		t.Fatal(s, err)
 	}
 	r.afterRead = nil
-	s, err = r.reload(context.Background())
-	if err != nil || s == nil || s.Roles.Implementer.Model != "gpt-6.1-sol" {
+	s, _, err = r.reload(context.Background())
+	if err != nil || reflect.DeepEqual(s, engine.Settings{}) || s.Roles.Implementer.Model != "gpt-6.1-sol" {
 		t.Fatal(s, err)
 	}
 	if err := os.Remove(r.path); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		if s, err := r.reload(context.Background()); s != nil || err == nil {
+		if s, _, err := r.reload(context.Background()); err == nil {
 			t.Fatal(s, err)
 		}
 	}
 	putSettings(t, r, `{}`)
-	if s, err := r.reload(context.Background()); s == nil || err != nil {
+	if s, version, err := r.reload(context.Background()); version == 0 || err != nil {
 		t.Fatal(s, err)
 	}
 }
@@ -92,6 +94,8 @@ func caseSettingsReloadSharedFile(t *testing.T) {
 	project, shared := sharedSettingsProject(t, `{"limits":{"max_attempts":7}}`)
 	r := sharedSettingsReader(t, project)
 	ctx := context.Background()
+	var last engine.Settings
+	var lastVersion uint64
 	own := readFileString(t, projectConfigPath(project))
 	for _, tc := range []struct {
 		name, sharedFile string
@@ -111,22 +115,23 @@ func caseSettingsReloadSharedFile(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeTestFile(t, filepath.Join(shared, "theora.json"), tc.sharedFile)
-			done, err := r.reload(ctx)
+			done, version, err := r.reload(ctx)
 			if tc.want < 0 {
-				if done != nil || err != nil {
+				if version != lastVersion || !reflect.DeepEqual(done, last) || err != nil {
 					t.Fatal("unchanged version was a change", done, err)
 				}
 				return
 			}
 			if tc.want == 0 {
-				if done != nil || err == nil {
+				if version != lastVersion || !reflect.DeepEqual(done, last) || err == nil {
 					t.Fatal("broken shared file passed", done, err)
 				}
 				return
 			}
-			if err != nil || done == nil || done.Limits.MaxAttempts != tc.want {
+			if err != nil || version == 0 || done.Limits.MaxAttempts != tc.want {
 				t.Fatal(done, err)
 			}
+			last, lastVersion = done, version
 		})
 	}
 	if readFileString(t, projectConfigPath(project)) != own {

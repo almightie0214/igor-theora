@@ -701,12 +701,12 @@ func TestSettingsReload(t *testing.T) {
 			{`{"limits":{"compaction_percent":49}}`, 0}, {`{"limits":{"compaction_percent":96}}`, 0},
 		} {
 			putSettings(t, r, tc.data)
-			s, err := r.reload(context.Background())
+			s, version, err := r.reload(context.Background())
 			if tc.want == 0 {
-				if err == nil || s != nil {
+				if err == nil {
 					t.Fatal("invalid percent published", s, err)
 				}
-			} else if err != nil || s == nil || s.Limits.CompactionPercent != tc.want {
+			} else if err != nil || version == 0 || s.Limits.CompactionPercent != tc.want {
 				t.Fatal("percent not passed to engine", s, err)
 			}
 		}
@@ -740,9 +740,9 @@ func caseSettingsReloadKeepAlive(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeTestFile(t, path, tc.data)
-			s, err := r.reload(context.Background())
+			s, version, err := r.reload(context.Background())
 			rejected := tc.name == "invalid"
-			if (err != nil) != rejected || (s == nil) != rejected {
+			if (err != nil) != rejected || version == 0 {
 				t.Fatalf("reload = %v, %v", s, err)
 			}
 			if p.keepAlive("claude") != tc.claude || p.keepAlive("xai") != tc.xai {

@@ -56,18 +56,21 @@ func (e *Engine) reloadSettings(ctx context.Context) {
 	if ctx.Err() != nil || e.deps.Reload == nil {
 		return
 	}
-	next, err := e.deps.Reload(ctx)
-	if err == nil && next != nil {
+	next, version, err := e.deps.Reload(ctx)
+	if err == nil {
+		e.settingsMu.Lock()
+		unchanged := e.settingsVersion == version
+		e.settingsMu.Unlock()
+		if unchanged {
+			return
+		}
 		next.Roles = fillBriefer(next.Roles)
-		err = validateSettings(*next)
+		err = validateSettings(next)
 	}
 	if err != nil {
 		if ctx.Err() == nil {
 			e.deps.Logger.Warn("settings reload rejected", "error", err)
 		}
-		return
-	}
-	if next == nil {
 		return
 	}
 	e.settingsMu.Lock()
@@ -84,6 +87,7 @@ func (e *Engine) reloadSettings(ctx context.Context) {
 	if e.deps.Retro != next.Retro {
 		changed = append(changed, "retro")
 	}
+	e.settingsVersion = version
 	e.deps.Retro = next.Retro
 	e.deps.Roles, e.deps.Limits, e.deps.RunAllow = next.Roles, next.Limits, next.RunAllow
 	e.settingsMu.Unlock()

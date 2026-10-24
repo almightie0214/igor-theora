@@ -12,10 +12,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/engine"
 )
 
-// Tick calls reload serially. The hash records rejected versions and both files of one version, so a shared-file-only change counts (§11.6, §15.5).
+// The host calls reload serially; consumers each track the returned version (§15.5).
 type settingsReader struct {
 	path           string
 	last           string
+	current        engine.Settings
+	version        uint64
 	project        config.Project
 	judge          *config.Judge
 	logger         *slog.Logger
@@ -33,22 +35,22 @@ func (r *settingsReader) withKeepAlive(apply func(map[string]bool)) *settingsRea
 	return r
 }
 
-func (r *settingsReader) reload(ctx context.Context) (*engine.Settings, error) {
+func (r *settingsReader) reload(ctx context.Context) (engine.Settings, uint64, error) {
 	own, shared, err := config.Sources(r.path)
 	if err != nil {
-		return nil, fmt.Errorf("read settings: %w", err)
+		return r.current, r.version, fmt.Errorf("read settings: %w", err)
 	}
 	if r.afterRead != nil {
 		r.afterRead()
 	}
 	hash := fmt.Sprintf("%x/%x", sha256.Sum256(own), sha256.Sum256(shared))
 	if hash == r.last {
-		return nil, nil
+		return r.current, r.version, nil
 	}
 	r.last = hash
 	cfg, err := config.ParseWith(r.path, own, shared)
 	if err != nil {
-		return nil, err
+		return r.current, r.version, err
 	}
 	for _, path := range cfg.Unknown {
 		r.logger.Warn("config unknown key", "path", path)
@@ -61,10 +63,12 @@ func (r *settingsReader) reload(ctx context.Context) (*engine.Settings, error) {
 	}
 	roles, err := runRoles(ctx, cfg.Roles, cfg.Models, liveRoleWindows(ctx, func(name string) (*codex.Client, error) { return r.client(ctx, name) }), r.logger)
 	if err != nil {
-		return nil, err
+		return r.current, r.version, err
 	}
 	if r.applyKeepAlive != nil {
 		r.applyKeepAlive(cfg.Cache.KeepAlive)
 	}
-	return &engine.Settings{Roles: roles, Retro: cfg.Retro, Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow}, nil
+	r.current = engine.Settings{Roles: roles, Retro: cfg.Retro, Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow}
+	r.version++
+	return r.current, r.version, nil
 }
