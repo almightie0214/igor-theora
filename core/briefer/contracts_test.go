@@ -24,6 +24,7 @@ func TestBriefPacket(t *testing.T) {
 	}{
 		{"BriefPacketGoalOutcomes", checkBriefPacketGoalOutcomes},
 		{"PacketWithoutEngine", checkPacketWithoutEngine},
+		{"PacketHumanMaestroNotices", checkPacketHumanMaestroNotices},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -333,6 +334,79 @@ func checkPacketWithoutEngine(t *testing.T) {
 	if packet, err := Packet(ctx, s, in); packet != "" || !errors.Is(err, cause) {
 		t.Fatalf("handover error: %q, %v", packet, err)
 	}
+}
+
+func checkPacketHumanMaestroNotices(t *testing.T) {
+	for _, limit := range []bool{false, true} {
+		t.Run(strconv.FormatBool(limit), func(t *testing.T) {
+			s := newTaskStore(t)
+			ctx := context.Background()
+			now := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
+			ref := graph.TaskRef{GoalID: "g1", ID: "t1"}
+			blocking := newBriefQuestion(t, s, now)
+			for _, result := range []string{
+				`{"action":"escalate","to":"human","reason":"Human decision H"}`,
+				`{"action":"escalate","to":"designer","reason":"Designer decision D"}`,
+			} {
+				id, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "maestro", StartedAt: now})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := s.FinishRun(ctx, id, "succeeded", "", result, store.Usage{}, now); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if limit {
+				if err := s.AppendEvent(ctx, blocking.ID, "note", `{"maestro":"limit reached"}`, now); err != nil {
+					t.Fatal(err)
+				}
+			}
+			handed, err := s.MaestroHandedOver(ctx, blocking)
+			if err != nil || !handed {
+				t.Fatalf("prior human handover: %t, %v", handed, err)
+			}
+			packet, err := Packet(ctx, s, PacketInput{Now: now, HandedOver: func(ctx context.Context, task graph.Task) (bool, error) {
+				return s.MaestroHandedOver(ctx, blocking)
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(packet, "Designer decision D") || strings.Contains(packet, "Human decision H") || strings.Contains(packet, "escalate") {
+				t.Fatalf("non-human notice leaked into packet:\n%s", packet)
+			}
+			if !strings.Contains(packet, "needs_input: Choose a path?") || strings.Contains(packet, "g1/t1   limit=true\n") != limit {
+				t.Fatalf("question or independent limit missing (limit=%t):\n%s", limit, packet)
+			}
+		})
+	}
+}
+
+func newBriefQuestion(t *testing.T, s *store.Store, now time.Time) store.Run {
+	ctx := context.Background()
+	ref := graph.TaskRef{GoalID: "g1", ID: "t1"}
+	for _, event := range []graph.Event{{Kind: graph.AttemptStarted}, {Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Choose a path?", MaxAttempts: 1}} {
+		task, err := s.Task(ctx, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr, err := graph.Next(task, event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.ApplyTransition(ctx, ref, tr, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	blocking := store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "implement", Attempt: 1, StartedAt: now}
+	var err error
+	blocking.ID, err = s.StartRun(ctx, blocking)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishRun(ctx, blocking.ID, "failed", graph.NeedsInput, `{}`, store.Usage{}, now); err != nil {
+		t.Fatal(err)
+	}
+	return blocking
 }
 
 func checkTaskWaitsForOtherGoal(t *testing.T) {

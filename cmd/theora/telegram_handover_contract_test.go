@@ -21,6 +21,8 @@ func caseTelegramWaitsForMaestroHandover(t *testing.T) {
 	t.Run("blocked retry", telegramWaitsRetry)
 	t.Run("blocked escalate", telegramWaitsBlockedEscalate)
 	t.Run("new blocking run waits again", telegramWaitsNewBlock)
+	t.Run("human then designer", telegramDesignerAfterHuman)
+	t.Run("running tell escalate", telegramRunningTellEscalate)
 }
 
 func telegramCheckHumanAnswer(t *testing.T, s *store.Store, ref graph.TaskRef, id int64) {
@@ -224,6 +226,91 @@ func telegramWaitsOutsideAnswer(t *testing.T) {
 	}
 	if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("maestro:g/t:%d", maestro)); err != nil || yes {
 		t.Fatal(yes, err)
+	}
+}
+
+func telegramDesignerAfterHuman(t *testing.T) {
+	for _, tc := range []struct{ question, limit bool }{{true, false}, {true, true}, {false, false}, {false, true}} {
+		t.Run(fmt.Sprintf("question=%t/limit=%t", tc.question, tc.limit), func(t *testing.T) {
+			b, s, api := newTelegramTest(t)
+			telegramBind(t, b, s)
+			var blocking int64
+			if tc.question {
+				_, blocking = telegramAsked(t, s)
+			} else {
+				_, blocking = telegramGateBlocked(t, s)
+			}
+			telegramEscalate(t, s)
+			designer := noticeDesignerEscalate(t, s)
+			ctx := t.Context()
+			if tc.limit {
+				if err := s.AppendEvent(ctx, blocking, "note", `{"maestro":"limit reached"}`, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 2 {
+				if err := b.notify(ctx, s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := 1
+			if tc.limit {
+				want++
+			}
+			if len(api.sends) != want {
+				t.Fatal(api.sends)
+			}
+			if tc.question {
+				telegramCheckQuestion(t, s, api, "어느 쪽?\n질문 원문", designer)
+			} else if !telegramSent(api, "⛔ T-5 | task") {
+				t.Fatal(api.sends)
+			}
+			if tc.limit && !telegramSent(api, "🧭 g/t Maestro 한도 도달") {
+				t.Fatal(api.sends)
+			}
+			if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("maestro:g/t:%d", designer)); err != nil || yes {
+				t.Fatal(yes, err)
+			}
+		})
+	}
+}
+
+func telegramRunningTellEscalate(t *testing.T) {
+	for _, to := range []string{"human", "", "designer"} {
+		t.Run(to, func(t *testing.T) {
+			b, s, api := newTelegramTest(t)
+			telegramBind(t, b, s)
+			ref := seedTask(t, s)
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			seedRun(t, s, "implement", 1)
+			ctx := t.Context()
+			if err := s.Tell(ctx, ref, "선택을 확인해 주세요", "human"); err != nil {
+				t.Fatal(err)
+			}
+			id := seedRun(t, s, "maestro", 1)
+			result := `{"action":"escalate","reason":"Choose"}`
+			if to != "" {
+				result = fmt.Sprintf(`{"action":"escalate","to":%q,"reason":"Choose"}`, to)
+			}
+			if err := s.FinishRun(ctx, id, "succeeded", "", result, store.Usage{}, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if err := b.notify(ctx, s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := 1
+			if to == "designer" {
+				want = 0
+			}
+			if len(api.sends) != want || want == 1 && api.sends[0]["text"] != "🧭 g/t\nChoose" {
+				t.Fatal(api.sends)
+			}
+			if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("maestro:g/t:%d", id)); err != nil || yes != (want == 1) {
+				t.Fatal(yes, err)
+			}
+		})
 	}
 }
 

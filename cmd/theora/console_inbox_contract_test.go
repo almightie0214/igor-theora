@@ -22,6 +22,7 @@ func caseConsoleInboxDropsResolvedMaestro(t *testing.T) {
 	t.Run("limit", consoleInboxLimitReached)
 	t.Run("answer", consoleInboxAnswerNoRow)
 	t.Run("done", consoleInboxDoneDropsBoth)
+	t.Run("human then designer", consoleInboxDesignerAfterHuman)
 }
 
 func caseInboxShowsRunRequest(t *testing.T) {
@@ -232,6 +233,34 @@ func consoleInboxEscalateResolves(t *testing.T) {
 	again := consoleInboxOf(t, s, dir)
 	if len(again) != 1 || again[0]["kind"] != "needs_input" {
 		t.Fatalf("reblock inbox: %+v", again)
+	}
+}
+
+func consoleInboxDesignerAfterHuman(t *testing.T) {
+	for _, limit := range []bool{false, true} {
+		t.Run(fmt.Sprintf("limit=%t", limit), func(t *testing.T) {
+			dir, s := projectStore(t)
+			ref := seedTask(t, s)
+			blocking := consoleNeedsInput(t, s, ref, "Which?", 1)
+			telegramEscalate(t, s)
+			noticeDesignerEscalate(t, s)
+			if limit {
+				if err := s.AppendEvent(t.Context(), blocking, "note", `{"maestro":"limit reached"}`, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			inbox := consoleInboxOf(t, s, dir)
+			want := 1
+			if limit {
+				want++
+			}
+			if len(inbox) != want || inbox[0]["kind"] != "needs_input" || inbox[0]["text"] != "Which?" {
+				t.Fatal(inbox)
+			}
+			if limit && (inbox[1]["kind"] != "maestro" || inbox[1]["text"] != "limit reached") {
+				t.Fatal(inbox)
+			}
+		})
 	}
 }
 

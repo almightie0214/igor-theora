@@ -71,7 +71,7 @@ func briefStatus(ctx context.Context, s *store.Store, out *strings.Builder, hand
 			return err
 		}
 	}
-	notices, err := s.MaestroNotices(ctx, "")
+	notices, err := s.HumanMaestroNotices(ctx, "")
 	if err != nil {
 		return err
 	}
