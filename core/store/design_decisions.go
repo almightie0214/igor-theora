@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 var ErrDesignProposalAbsent = errors.New("latest design turn has no eligible proposal")
@@ -50,6 +52,6 @@ func cancelDesignRegistration(ctx context.Context, tx *sql.Tx, chat int64) error
 	if _, err := tx.ExecContext(ctx, `UPDATE design_chats SET registering_revision=NULL WHERE id=?`, chat); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE design_turns SET answer=? WHERE chat_id=? AND run_id IS NULL AND answer=? AND error=''`, designDecisionUnknown, chat, designDecisionProcessing)
+	_, err := tx.ExecContext(ctx, `UPDATE design_turns SET answer=? WHERE chat_id=? AND run_id IS NULL AND answer=? AND error=''`, lang.Text(lang.Current(), designDecisionUnknown), chat, designDecisionProcessing)
 	return err
 }

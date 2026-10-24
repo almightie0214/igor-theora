@@ -80,6 +80,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/engine
 
+- LanguageTalk — 새 대화 플랫폼 안내·승인 거부와 만료의 도구 결과·로그 실패 요약·MCP 생략 표시·자동 goal-review 제목은 작성 시점의 언어를 따르고 사용자·agent 글과 리뷰 머리·정지 표식은 원문이며 모든 언어에서 정지는 취소다. — DESIGN §4.1·§20.1·§20.7
+
 - Lanes — implementer의 병렬 lane은 겹치지 않는 쓰기 범위와 독립 run 기록을 가지며 합류·취소·정지·재기동이 종료와 결과를 보존한다. — DESIGN §4.3-2·§4.7·§4.10·§7.4·§7.6
 
 - DesignInputSnapshot — 설계 입력은 유효한 모델 snapshot 없이 provider를 호출하지 않고 선택 모델과 인증 대기를 snapshot에 묶으며 설계 대화 계약은 유지한다. — DESIGN §8.6·§20.2

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func finishDesignChoice(ctx context.Context, tx *sql.Tx, chat DesignChat, source, answer int64, model string, answers []DesignAnswer, at time.Time) error {
@@ -51,6 +53,6 @@ func finishDesignChoice(ctx context.Context, tx *sql.Tx, chat DesignChat, source
 	if _, err := tx.ExecContext(ctx, `INSERT INTO design_attachments(turn_id,name,mime,size,data) SELECT ?,name,mime,size,data FROM design_attachments WHERE turn_id=?`, turn, origin); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE design_turns SET delivery='done',answer=?,answered_at=? WHERE id=?`, fmt.Sprintf("새 대화 %d로 옮겼습니다", id), timestamp(at), answer)
+	_, err = tx.ExecContext(ctx, `UPDATE design_turns SET delivery='done',answer=?,answered_at=? WHERE id=?`, fmt.Sprintf(lang.Text(lang.Current(), "새 대화 %d로 옮겼습니다"), id), timestamp(at), answer)
 	return err
 }

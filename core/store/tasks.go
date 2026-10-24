@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Callers supply a validated graph; database constraints remain the final write gate.
@@ -30,7 +31,7 @@ func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task
 
 // Caller-owned transaction, so one writer can join registration with its own effects.
 func AddGoalTx(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) error {
-	tasks, edges = graph.WithGoalReview(tasks, edges)
+	tasks, edges = graph.WithGoalReview(tasks, edges, lang.Text(lang.Current(), "Goal 전체 리뷰"))
 	now := timestamp(time.Now())
 	if _, err := tx.ExecContext(ctx, `INSERT INTO goals(id,title,spec,summary,design,issue,seq,created_at,stopped) SELECT ?,?,?,?,?,?,COALESCE(MAX(seq),0)+1,?,
 		CASE WHEN ? AND COALESCE((SELECT execution_contract FROM run_control WHERE id=1),0)=1 THEN 1 ELSE 0 END FROM goals`, goal.ID, goal.Title, goal.Spec, goal.Summary, goal.Design, goal.Issue, now, strings.HasPrefix(goal.ID, "theora-compare-")); err != nil {

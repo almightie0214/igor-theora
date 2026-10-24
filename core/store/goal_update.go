@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Attempt packets are snapshots; later attempts read the new values.
@@ -445,7 +446,7 @@ func readGoalUpdateTasks(ctx context.Context, tx *sql.Tx, goal string) (map[stri
 func extendGoalReview(tasks []graph.Task, stored map[string]graph.Task) ([]graph.Task, []graph.Edge) {
 	review, exists := stored["goal-review"]
 	if !exists {
-		return graph.WithGoalReview(tasks, nil)
+		return graph.WithGoalReview(tasks, nil, lang.Text(lang.Current(), "Goal 전체 리뷰"))
 	}
 	if review.Status == graph.Done {
 		return tasks, nil

@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 var (
@@ -52,11 +54,12 @@ func designSteerPending(ctx context.Context, tx *sql.Tx, turn int64) (bool, erro
 
 // Caller holds the writer lock; the notice and result marker are one boundary so restart cannot treat a superseded proposal as a reply.
 func finishDesignSteered(ctx context.Context, tx *sql.Tx, turn, run int64, meta DesignTurnMeta, at time.Time) error {
-	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='steered',answer='',notice=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=?,decision=NULL WHERE id=? AND answer IS NULL AND error='' AND (run_id IS NULL OR run_id=?)`, DesignSteeredText, timestamp(at), run, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, turn, run)
+	text := lang.Text(lang.Current(), DesignSteeredText)
+	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='steered',answer='',notice=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=?,decision=NULL WHERE id=? AND answer IS NULL AND error='' AND (run_id IS NULL OR run_id=?)`, text, timestamp(at), run, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, turn, run)
 	if err = affected(res, err, "finish steered design turn"); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE runs SET result=? WHERE id=? AND status='running' AND stage IN ('design','design_review')`, designSteeredResult, run)
+	_, err = tx.ExecContext(ctx, `UPDATE runs SET result=json_set(?, '$.text', ?) WHERE id=? AND status='running' AND stage IN ('design','design_review')`, designSteeredResult, text, run)
 	return err
 }
 
@@ -272,7 +275,7 @@ func writeDesignClaim(ctx context.Context, tx *sql.Tx, d DesignDelivery, at time
 	}
 	// New user input retires automatic work, never reviving it after the queue.
 	if d.Kind == "" || d.Kind == "answer" {
-		if _, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='steered',answer='',notice=?,answered_at=? WHERE chat_id=? AND kind IN ('review','revise') AND answer IS NULL AND error=''`, DesignSteeredText, timestamp(at), d.ChatID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='steered',answer='',notice=?,answered_at=? WHERE chat_id=? AND kind IN ('review','revise') AND answer IS NULL AND error=''`, lang.Text(lang.Current(), DesignSteeredText), timestamp(at), d.ChatID); err != nil {
 			return err
 		}
 	}

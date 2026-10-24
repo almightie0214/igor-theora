@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func addAssistantKind(db *sql.DB) error {
@@ -81,7 +82,7 @@ func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64
 	if errors.Is(err, sql.ErrNoRows) {
 		input := DesignTurnInput{Text: text, Model: model, Mode: "queue", RequestID: request}
 		if text == "/compact" {
-			input.Text = "압축"
+			input.Text = lang.Text(lang.Current(), "압축")
 		}
 		if err = checkDesignTurnInput(input); err != nil {
 			return 0, err

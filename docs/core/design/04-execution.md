@@ -4,7 +4,7 @@
 
 ### 4.1 식별자
 
-- Goal id와 Task id는 `^[a-z0-9][a-z0-9-]{0,39}$`인 slug다. Task id는 Goal 안에서 유일하며 전역 참조는 `<goal>/<task>`다.
+- Goal id와 Task id는 `^[a-z0-9][a-z0-9-]{0,39}$`인 slug다. Task id는 Goal 안에서 유일하며 전역 참조는 `<goal>/<task>`다. 자동 `goal-review`의 제목은 store가 생성 시점의 `lang.Current()`로 번역해 순수 함수 `graph.WithGoalReview`에 넘긴다. 기본값 ko의 제목은 `Goal 전체 리뷰`이며 저장한 제목은 언어 전환으로 바꾸지 않는다.
 - attempt는 Task 안에서 1부터 시작한다. 미시작 Task의 attempt는 0이다. run의 식별자는 행을 열 때 발급하는 정수 `runs.id`다 (§5). 재진입과 병합 tree 검사 때문에 같은 `(goal, task, attempt, round, stage)`에 여러 run이 있을 수 있다.
 - `goal/task/a<attempt>/<stage>[-r<round>]`는 표시 라벨이지 식별자가 아니다. round는 implement round를 열 때 증가하고 그 round의 capture·gate·review·merge가 같은 번호를 쓴다. 슬롯 밖 읽기 역할의 attempt·round는 §4.5·§4.9처럼 별도로 정한다.
 

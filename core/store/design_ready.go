@@ -4,7 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 var (
@@ -99,7 +102,7 @@ func (s *Store) RegisterReadyDesign(ctx context.Context, chat int64, goal string
 	if err = registerDesignDraft(ctx, tx, chat, ready[0].PassRun, revision, goal, at); err != nil {
 		return nil, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE design_turns SET notice=? WHERE chat_id=? AND kind='review' AND run_id=?`, "Goal "+goal+"를 등록했습니다. [Goal 확인](/projects).", chat, ready[0].PassRun); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE design_turns SET notice=? WHERE chat_id=? AND kind='review' AND run_id=?`, fmt.Sprintf(lang.Text(lang.Current(), "Goal %s를 등록했습니다. [Goal 확인](/projects)."), goal), chat, ready[0].PassRun); err != nil {
 		return nil, err
 	}
 	return []byte(body), tx.Commit()
