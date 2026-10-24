@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"sort"
@@ -299,7 +300,7 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	// Bound pipe draining if a descendant keeps inherited output handles open.
 	cmd.WaitDelay = time.Second
-	group, err := startProcess(ctx, cmd, opts.LowIntegrity, false)
+	group, err := startProcess(ctx, cmd, opts.LowIntegrity, false, false)
 	if err == nil {
 		err = p.wait(cmd, group.close)
 		result.ExitCode = cmd.ProcessState.ExitCode()
@@ -321,6 +322,54 @@ type processGroup struct {
 
 func (g processGroup) close() error { return errors.Join(g.terminate(), g.release()) }
 
+// Background owns a process tree until Stop, even if its launcher exits first.
+type Background struct {
+	done    chan struct{}
+	group   processGroup
+	mu      sync.Mutex
+	stopped bool
+}
+
+// Start launches a hidden process with the same environment allowlist as gate commands.
+// The caller must Stop on every return path to release the tree and its handles.
+func Start(ctx context.Context, dir string, argv []string, env map[string]string, out io.Writer) (*Background, error) {
+	if len(argv) == 0 || argv[0] == "" {
+		return nil, fmt.Errorf("command argv must contain an executable")
+	}
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Dir, cmd.Env = dir, commandEnvironment(env)
+	cmd.Stdout, cmd.Stderr = out, out
+	cmd.WaitDelay = time.Second
+	group, err := startProcess(ctx, cmd, false, false, true)
+	if err != nil {
+		return nil, fmt.Errorf("execute %q: %w", argv[0], err)
+	}
+	b := &Background{done: make(chan struct{}), group: group}
+	go func() {
+		// Exit status is not a cleanup error; callers use Done and the captured output.
+		_ = cmd.Wait()
+		close(b.done)
+	}()
+	return b, nil
+}
+
+// Done closes after the launcher is collected and its output is drained.
+func (b *Background) Done() <-chan struct{} { return b.done }
+
+// Stop terminates the tree, joins its launcher, then releases the group handle.
+// Only termination and release errors are returned; later calls do nothing.
+func (b *Background) Stop() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.stopped {
+		return nil
+	}
+	b.stopped = true
+	err := b.group.terminate()
+	<-b.done
+	return errors.Join(err, b.group.release())
+}
+
 // A browser hands its window to another process and its launcher exits at once, so the caller cannot learn the lifetime from the process; a Windows job also ends with its owner.
 // Every return path must call stop; a later call does nothing.
 func StartDesktop(ctx context.Context, path string, args []string) (func() error, error) {
@@ -329,7 +378,7 @@ func StartDesktop(ctx context.Context, path string, args []string) (func() error
 	}
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.WaitDelay = time.Second
-	group, err := startProcess(ctx, cmd, false, true)
+	group, err := startProcess(ctx, cmd, false, true, true)
 	if err != nil {
 		return nil, fmt.Errorf("execute %q: %w", path, err)
 	}
