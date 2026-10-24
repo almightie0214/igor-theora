@@ -18,7 +18,7 @@ export function graphGroups(nodes,goals,q='') {
 }
 export async function boardGraph(nodes,goals,q='',cache=new Map()) {
  const groups=graphGroups(nodes,goals,q);
- if(!groups.length)return empty(q?'일치하는 Task가 없습니다.':'열린 Goal이 없습니다.',q?'filter':'projects');
+ if(!groups.length)return empty(q?t('일치하는 Task가 없습니다.'):t('열린 Goal이 없습니다.'),q?'filter':'projects');
  return (await Promise.all(groups.map(({g,rows},index)=>graphGoal(rows,g,goals,q,index,cache)))).join('');
 }
 async function graphGoal(nodes,g,goals,q,index,cache) {
@@ -30,7 +30,7 @@ async function graphGoal(nodes,g,goals,q,index,cache) {
  let edges='', cards='';
  for(const e of routes) {
   if(e.wait) {
-   edges+=`<path class="graph-edge wait" d="${e.d}" data-edge-source="${esc(taskKey(e.source.t))}" data-edge-target="${esc(taskKey(e.target.t))}"><title>파일 겹침</title></path>`;
+   edges+=`<path class="graph-edge wait" d="${e.d}" data-edge-source="${esc(taskKey(e.source.t))}" data-edge-target="${esc(taskKey(e.target.t))}"><title>${esc(t('파일 겹침'))}</title></path>`;
    continue;
   }
   const edgeClass=`graph-edge${e.cross?' cross':''}${e.done?' done':''}`;
@@ -47,8 +47,8 @@ async function graphGoal(nodes,g,goals,q,index,cache) {
  }
  const markers=['normal','cross','done','highlight'].map(tone=>`<marker id="${marker}-${tone}" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path class="graph-arrow ${tone}" d="M 0 0 L 8 4 L 0 8 Z"/></marker>`).join('');
  const label=[g.project_name,goalLabel(g,true)].filter(Boolean).join(' · ');
- const heading=`<div class="graph-label"><span class="clip" title="${esc(label)}">${esc(label)}</span>${g.stopped?'<span class="chip">종료됨</span>':''}${goalWaitChips(g.waits_for,goals,g.project)}${bulkExecution(g.execution_ui,false,true)}</div>`;
- return `<section class="graph-goal" data-graph-goal="${esc(goalKey(g))}">${heading}<div class="graph-scroll" data-graph-scroll="${esc(goalKey(g))}"><svg width="${width}" height="${height}" aria-label="${esc(label)} Task 의존 그래프"><defs>${markers}</defs>${edges}<g class="graph-overlay" data-marker="${marker}-highlight" aria-hidden="true"></g>${cards}</svg></div></section>`;
+ const heading=`<div class="graph-label"><span data-user class="clip" title="${esc(label)}">${esc(label)}</span>${g.stopped?`<span class="chip">${esc(t('종료됨'))}</span>`:''}${goalWaitChips(g.waits_for,goals,g.project)}${bulkExecution(g.execution_ui,false,true)}</div>`;
+ return `<section class="graph-goal" data-graph-goal="${esc(goalKey(g))}">${heading}<div class="graph-scroll" data-graph-scroll="${esc(goalKey(g))}"><svg width="${width}" height="${height}" aria-label="${esc(t('{0} Task 의존 그래프',label))}"><defs>${markers}</defs>${edges}<g class="graph-overlay" data-marker="${marker}-highlight" aria-hidden="true"></g>${cards}</svg></div></section>`;
 }
 export function eventChip(e) {
  let tone='tool';
@@ -63,7 +63,7 @@ export function eventChip(e) {
   if(e.tone==='error')tone='error';
  }
  else if(e.kind==='needs_input'||e.label==='needs_input'||e.label==='실패'||/fail|error/.test(e.kind)||/fail|error/.test(e.label))tone='error';
-   const kindNames={read_output:'출력',diff:'비교',skill:'스킬',submit_review:'판정',read_file:'읽기',list_dir:'목록',search:'검색',edit_file:'수정',write_file:'쓰기',delete_file:'삭제',run:'명령',submit:'제출',ask_user:'질문',tool_call:'도구',note:'기록',모델:'모델','모델 전환':'전환',결과:'결과',실패:'실패',needs_input:'입력 필요',operator_answer:'답변',operator_action:'동작'};
-  const shown=e.kind==='stage_start'?stageName(e.label):(kindNames[e.label]||e.label);
+   const kindNames={read_output:t('출력'),diff:t('비교'),skill:t('스킬'),submit_review:t('판정'),read_file:t('읽기'),list_dir:t('목록'),search:t('검색'),edit_file:t('수정'),write_file:t('쓰기'),delete_file:t('삭제'),run:t('명령'),submit:t('제출'),ask_user:t('질문'),tool_call:t('도구'),note:t('기록'),모델:t('모델'),'모델 전환':t('전환'),결과:t('결과'),실패:t('실패'),needs_input:t('입력 필요'),operator_answer:t('답변'),operator_action:t('동작')};
+  const shown=e.kind==='stage_start'?stageName(e.label):(kindNames[e.label]||t(e.label||''));
   return `<span class="kind-chip kind-${tone}" title="${esc(e.kind)}">${esc(shown)}</span>`;
 }

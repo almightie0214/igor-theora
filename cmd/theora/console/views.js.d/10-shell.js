@@ -1,4 +1,4 @@
-export function dialogShell({title,note='',body='',cancel='취소',confirm='',cancelAction='dialog-cancel',confirmAction='dialog-confirm'}) {
+export function dialogShell({title,note='',body='',cancel=t('취소'),confirm='',cancelAction='dialog-cancel',confirmAction='dialog-confirm'}) {
  const ok=confirm?`<button type="button" class="btn-accent" data-action="${esc(confirmAction)}">${esc(confirm)}</button>`:'';
  return `<h2>${esc(title)}</h2>${note?`<p class="dialog-note">${esc(note)}</p>`:''}<div class="dialog-body">${body}</div><div class="dialog-actions"><button type="button" data-action="${esc(cancelAction)}">${esc(cancel)}</button>${ok}</div>`;
 }
