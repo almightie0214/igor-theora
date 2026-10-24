@@ -19,7 +19,7 @@ function paintInbox() {
   const task=n.task?sourceViews.get(n.project)?.tasks?.find(t=>t.goal===n.goal && t.id===n.task):null;
   const source=`data-source="${V.esc(n.project)}"`,project=`<span data-user>${V.esc(n.project_name)}</span>`;
   const title=n.task&&!['handover','landing_check'].includes(n.kind)?V.esc(V.taskLabel(task||{...n,id:n.task,title:n.task_title||inboxTitle(n)})):V.esc(inboxTitle(n));
-  const body=V.esc(String(n.text||'').split('\n').slice(0,2).join('\n'));
+  const message=String(n.text||''),body=V.esc(n.kind==='landing_check'?message:message.split('\n').slice(0,2).join('\n'));
   const line=`<div class="inbox-line">${project}<span class="inbox-kind">${n.kind==='decision'?V.esc(inboxTitle(n)):kinds[n.kind]||V.esc(n.kind)}</span><strong data-user class="inbox-title">${title}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>`;
   const text=line+(body?`<span data-user class="inbox-body">${body}</span>`:'');
   if (n.kind==='run_request') return `<div class="inbox-item"><div class="inbox-line">${project}<span class="inbox-kind">${t("명령 승인")}</span><strong data-user class="inbox-title">${V.esc(inboxTitle(n))}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>${V.sourceBox(n.argv,true,'argv')}${n.text?V.sourceBox(n.text,true,'text'):''}<div class="dialog-actions">${[false,true].map(approve=>V.actionButton(approve?t("승인"):t("거부"),'approve-command',`class="${approve?'btn-accent':''}" data-goal="${V.esc(n.goal)}" data-task-id="${V.esc(n.task)}" data-seq="${n.seq}" data-approve="${approve}" ${source}`)).join('')}</div></div>`;

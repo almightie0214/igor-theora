@@ -20,7 +20,7 @@ func caseInboxLandingCheck(t *testing.T) {
 		failures                int
 	}{
 		{name: "pass", result: `{"items":[{"item":"screen","result":"pass"}]}`},
-		{name: "manual", result: `{"items":[{"item":"one","result":"manual"},{"item":"two","result":"manual"},{"item":"three","result":"manual"},{"item":"four","result":"manual"}]}`, text: "직접 볼 것: one, two, three(외 1개)"},
+		{name: "manual", result: `{"items":[{"item":"화면\n모바일\n확인","result":"manual"},{"item":"two","result":"manual"},{"item":"three","result":"manual"},{"item":"four","result":"manual"}]}`, text: "직접 볼 것: 화면\n모바일\n확인, two, three(외 1개)"},
 		{name: "registered", result: `{"items":[{"item":"screen","result":"fail"},{"item":"phone","result":"manual"}]}`, text: "실패 1개 · 수정 Goal %d를 등록했습니다 · 직접 볼 것: phone", fix: true},
 		{name: "registration failed", result: `{"items":[{"item":"screen","result":"fail"}]}`, text: "실패 1개 · 수정 Goal을 등록하지 못했습니다"},
 		{name: "failed again", result: `{"items":[{"item":"screen","result":"fail"}]}`, text: "다시 실패 1개 · 직접 확인이 필요합니다", repeated: true},

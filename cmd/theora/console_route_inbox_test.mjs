@@ -4,13 +4,13 @@ import {run,flush,move,dispatch,$,document,body,html,counts,requests,rows,push,a
 async function checkInbox() {
  const hostile='<img src=x onerror="bad"> "';
  const argv=JSON.stringify(['curl','a  b','a\nb',hostile]),reason='first\n'+hostile+'\nthird\nfourth';
- snapshot.inbox=[{kind:'run_request',key:'run-key',goal:'g',task:'t',seq:7,title:'🔧 명령 승인 T-1 | Alpha Task',argv,text:reason},{kind:'decision',key:'decision-key',goal:'g',task:'t',seq:1,task_title:'Alpha Task',title:'🧭 Maestro 결정',text:'설계대로 경로 추가\nsecond'},{kind:'retro',key:'retro-key',id:'retro-id',text:hostile}];
+ snapshot.inbox=[{kind:'run_request',key:'run-key',goal:'g',task:'t',seq:7,title:'🔧 명령 승인 T-1 | Alpha Task',argv,text:reason},{kind:'decision',key:'decision-key',goal:'g',task:'t',seq:1,task_title:'Alpha Task',title:'🧭 Maestro 결정',text:'설계대로 경로 추가\nsecond\ndecision third omitted'},{kind:'retro',key:'retro-key',id:'retro-id',text:hostile}];
  await move('/tasks');await push();$('bell').click();
  assert.equal($('inbox-count').textContent,'3');assert.equal($('inbox-count').hidden,false);
  assert.equal($('inbox').hidden,false);assert.equal($('bell').getAttribute('aria-expanded'),'true');assert.match($('inbox').textContent,/T-1 \| Alpha Task/);
  document.querySelector('.inbox-head').click();assert.equal($('inbox').hidden,false);
  assert.deepEqual(document.querySelectorAll('#inbox .source-text').map(n=>n.textContent),[argv,reason]);assert.equal(document.querySelector('#inbox img'),null);
- assert.match($('inbox').textContent,/조율자 결정/);assert.match($('inbox').textContent,/설계대로 경로 추가/);assert.match($('inbox').textContent,/자가개선/);assert.doesNotMatch($('inbox').textContent,/🧭 Maestro 결정/);
+ assert.match($('inbox').textContent,/조율자 결정/);assert.match($('inbox').textContent,/설계대로 경로 추가/);assert.match($('inbox').textContent,/자가개선/);assert.doesNotMatch($('inbox').textContent,/🧭 Maestro 결정/);assert.doesNotMatch($('inbox').textContent,/decision third omitted/);
  for(const approve of document.querySelectorAll('[data-action="approve-command"]').keys()) {
   const button=document.querySelectorAll('[data-action="approve-command"]')[approve];
   button.click();await flush();assert.equal(writes.at(-1).url.pathname,'/task/approve_run');assert.deepEqual(JSON.parse(writes.at(-1).options.body),{goal:'g',task:'t',seq:7,approve:!!approve});
@@ -110,21 +110,28 @@ snapshot.inbox=[];await push();
 console.log('PASS handover inbox navigation: assistant analysis opens its chat with matching source and closes inbox');
 
 async function checkLandingInbox() {
- const key='landing-check:original:42',text='실패 1개 · 수정 Goal 5를 등록했습니다 · .theora/evidence/original/check-42/';
+ const manual='직접 볼 것: 화면\n모바일\n확인, two, three(외 1개)';
+ const key='landing-check:original:42',text=`실패 1개 · 수정 Goal 5를 등록했습니다 · ${manual} · .theora/evidence/original/check-42/`;
  snapshot.inbox=[{kind:'landing_check',key,goal:'g',task:'t',title:'Original Goal',text}];
  await move('/design/1?source=B');await push();if($('inbox').hidden)$('bell').click();
  assert.match($('inbox').textContent,/착륙 확인/);assert.match($('inbox').textContent,/Original Goal/);
  assert.match($('inbox').textContent,/\.theora\/evidence\/original\/check-42\//);
+ assert.equal(document.querySelector('#inbox .inbox-body').textContent,text);
  document.querySelector('#inbox [data-task="g/t"][data-source="A"]').click();await flush();
  assert.equal(location.pathname,'/task/g/t');assert.equal(location.searchParams.get('source'),'A');assert.match($('detail-heading').textContent,/Alpha Task/);
  const dismiss=document.querySelector('#inbox [data-action="inbox-dismiss"]');dismiss.click();await flush();
  assert.deepEqual(JSON.parse(writes.at(-1).options.body),{keys:[key]});assert.equal($('inbox-count').hidden,true);
  await push();assert.equal(document.querySelector('#inbox [data-action="inbox-dismiss"]'),null,'same check returned after dismiss');
  snapshot.inbox=[];await push();
- snapshot.inbox=[{kind:'landing_check',key:'landing-check:original:43',title:'Original Goal',text:'다시 실패 1개 · 직접 확인이 필요합니다 · .theora/evidence/original/check-43/'}];await push();
+ const manualText=`다시 실패 1개 · 직접 확인이 필요합니다 · ${manual} · .theora/evidence/original/check-43/`;
+ snapshot.inbox=[{kind:'landing_check',key:'landing-check:original:43',title:'Original Goal',text:manualText}];await push();
  assert.match($('inbox').textContent,/직접 확인이 필요합니다/);assert.equal(document.querySelector('#inbox [data-task]'),null);
+ assert.equal(document.querySelector('#inbox .inbox-body').textContent,manualText);
+ const address=location.href,written=writes.length;
+ document.querySelector('#inbox .inbox-item').click();await flush();
+ assert.equal(location.href,address);assert.equal(writes.length,written);
  snapshot.inbox=[];await push();
- console.log('PASS landing check inbox: translated kind, original Goal title/evidence folder, fix Task/source navigation, same-key dismiss and non-navigable manual notice');
+ console.log('PASS landing check inbox: translated kind, complete multiline manual names/following items/count/evidence folder, original Goal title, fix Task/source navigation, same-key dismiss and non-navigable manual notice');
 }
 await checkLandingInbox();
 

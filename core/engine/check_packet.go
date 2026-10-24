@@ -15,7 +15,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -119,41 +118,22 @@ func (e *Engine) checkPacket(ctx context.Context, goal string, def checkDefiniti
 }
 
 func (e *Engine) checkPrior(ctx context.Context, goal string) (string, error) {
-	runs, err := e.deps.Store.Runs(ctx, graph.TaskRef{GoalID: "theora-check", ID: "check"}, nil)
+	run, result, err := e.checkFixSource(ctx, goal)
+	if err != nil || run.ID == 0 {
+		return "", err
+	}
+	original, err := e.deps.Store.Goal(ctx, result.Goal)
 	if err != nil {
 		return "", err
 	}
-	for _, run := range runs {
-		events, err := e.deps.Store.Events(ctx, run.ID)
-		if err != nil {
-			return "", err
-		}
-		for _, event := range events {
-			var link struct {
-				FixGoal string `json:"fix_goal"`
-			}
-			if event.Kind != "note" || json.Unmarshal([]byte(event.Payload), &link) != nil || link.FixGoal != goal {
-				continue
-			}
-			var result checkResult
-			if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
-				return "", err
-			}
-			original, err := e.deps.Store.Goal(ctx, result.Goal)
-			if err != nil {
-				return "", err
-			}
-			var failures []agent.CheckItem
-			for _, item := range result.Items {
-				if item.Result == "fail" {
-					failures = append(failures, item)
-				}
-			}
-			data, err := json.Marshal(failures)
-			return fmt.Sprintf("\n# Original design\n%s\n\n# Previous failed items\n%s\n", original.Design, data), err
+	var failures []agent.CheckItem
+	for _, item := range result.Items {
+		if item.Result == "fail" {
+			failures = append(failures, item)
 		}
 	}
-	return "", nil
+	data, err := json.Marshal(failures)
+	return fmt.Sprintf("\n# Original design\n%s\n\n# Previous failed items\n%s\n", original.Design, data), err
 }
 
 func (e *Engine) checkEvidence(goal string, run int64) string {

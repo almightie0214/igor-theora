@@ -234,7 +234,7 @@ worker는 모든 반환 경로에서 serve tree를 Stop하고 worktree를 지운
 
 `Store.AddCheckFix`는 Goal·Task 등록, Goal start와 같은 실행 범위·선행 closure·요청 순서·generation 저장, 확인 run의 `fix_goal` 연결 note를 한 transaction으로 쓴다. 연결이 이미 있으면 아무것도 하지 않으며 reset도 같은 함수를 쓰므로 등록 뒤 사용자가 종료한 선택을 다시 켜지 않는다. id가 무관한 Goal과 충돌하거나 등록·선택이 실패하면 부분 행 없이 남기고 경고와 받은편지함에 등록 실패를 알린다. 수정 Goal이 done이면 설계가 없어도 다시 확인하고 원 설계·이전 실패 항목을 packet에 준다. 이 확인이 다시 fail이면 새 수정 Goal을 만들지 않고 사람에게 넘겨 반복 생성을 막는다.
 
-수정 Task의 implementer·reviewer 실행 입력에는 연결된 확인 run 결과의 항목·판정·이유·증거 이름을 `# Landing check`로 싣는다. 새 packet 조립과 이어가는 대화의 round message 양쪽을 같은 실행 경계에서 처리하므로 첫 packet이 재사용되어도 결과를 잃지 않는다. 이미지는 미리 싣거나 파일 경로로 넘기지 않으며, evidence 전용 `Spec.Look`으로 연결된 run 증거 폴더에 있는 `look-<n>.png|jpg|jpeg`를 요청할 때만 읽고 이미지 규칙을 재검사한다. path·url·경로 문법은 이 역할의 look에서 거부한다. 확인 알림은 §19.2의 받은편지함에만 보이고 Telegram에는 보내지 않는다.
+수정 Task의 implementer·reviewer 실행 입력에는 연결된 확인 run 결과의 항목·판정·이유·증거 이름을 `# Landing check`로 싣는다. 연결 run 조회와 결과 해석은 재확인 checker 입력과 같은 함수를 공유하여 연결 사실의 소유권을 한 곳에 둔다. 새 packet 조립과 이어가는 대화의 round message 양쪽을 같은 실행 경계에서 처리하므로 첫 packet이 재사용되어도 결과를 잃지 않는다. 이미지는 미리 싣거나 파일 경로로 넘기지 않으며, evidence 전용 `Spec.Look`으로 연결된 run 증거 폴더에 있는 `look-<n>.png|jpg|jpeg`를 요청할 때만 읽고 이미지 규칙을 재검사한다. path·url·경로 문법은 이 역할의 look에서 거부한다. 확인 알림은 §19.2의 받은편지함에만 보이고 Telegram에는 보내지 않는다.
 
 #### 역할·제출
 
