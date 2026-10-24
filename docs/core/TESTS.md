@@ -26,7 +26,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RunTool — run은 허용 argv만 제한된 환경·시간·출력으로 실행하며 실행 실패와 exit 결과를 구별해 모델에 돌려준다. — DESIGN §7.3
 - RunTemporaryPaths — run별 임시 경로는 tool 경로와 argv에서 같은 격리 디렉터리를 가리키고 다른 작업 자료와 섞이지 않는다. — DESIGN §7.3
 - OutputReferences — 잘린 tool·gate 원문은 소유 run·Task 경계 안에서 줄 offset으로 다시 읽을 수 있고 UTF-8 경계와 생략량을 보존한다. — DESIGN §7.3·§7.4·§6.5
-- RequestHistory — 요청 참조 압축은 대화 원문과 tool 호출·결과 대응을 바꾸지 않고 유효하지 않은 참조를 거부한다. — DESIGN §7.4
+- RequestHistory — 요청 참조 압축은 loop 밖에서 먼저 기록된 요청·응답을 포함한 run 기록 전체로 참조를 매기며 대화 원문과 tool 호출·결과 대응을 바꾸지 않고 유효하지 않은 기록·참조를 거부한다. — DESIGN §7.4
 - Compaction — 요청 전체 문자와 실측 입력 토큰의 비율로 응답할 모델의 창에서 고정 프롬프트를 뺀 기준 창을 구해 시작선을 설정 비율(기본 50%, 50–95%)에 두고, 작은 창에는 그 창에 맞춰 줄이거나 group 경계에서 나눠 순서대로 요약하며, 성공 note의 checkpoint는 대화가 실제로 실은 trim 결과와 같고, packet·현재 지시·유효 호출 쌍을 보호하며 안전하게 줄일 수 없으면 재시도 없이 실패한다. — DESIGN §7.5
 - ChatCheckpointRequest — 대화 요약 요청은 run checkpoint와 같은 instructions·schema·자료 머리말 및 판별 경계를 쓰며 대화 model snapshot을 유지한다. — DESIGN §7.5
 - Checkpoint — 요약은 이전 checkpoint의 활성 항목과 제거 기록을 함께 받아 지정 스키마의 전체 목록·증분만 돌려주고 변경 파일·명령·예산 등 기계 필드는 실행 기록에서 만들어 모델이 덮어쓰지 못하며 delta는 OutputSchema 유무로 식별한다. — DESIGN §7.5
@@ -129,7 +129,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - DesignPreview — 설계 stream은 해당 채팅·run·HTTP 시도의 유효 preview와 진행만 게시하고 취소·오류 뒤 조각을 확정 답으로 남기지 않는다. — DESIGN §20.8·§8.2
 - AssistantTurn — 일반 대화의 PC 도구·초안·답·승인·되돌림은 같은 turn에 귀속되고 끊긴 run 연결 일반 입력은 기록된 대화에서 이어 가 결과가 기록된 도구를 다시 실행하지 않으며 끊긴 run의 오염을 물려받고 외부 노출·규칙 없는 행동은 이번 요청과 행동만 보는 판정으로 실행·차단하며, 결정 답은 카드 run의 오염과 무관하게 질문·고른 id의 선택지 설명·사용자 글만 요청에 넣고 답 구조 없는 턴은 답 글만 쓰며, handover 입력은 시작부터 오염되어 첨부를 제외한 턴 글로 허용 행동을 판정하고 Task 명령은 승인 카드로 보낸다. — DESIGN §12·§20
 - ChatTurn — review 턴은 재시작 뒤 새 review run으로 실행하고 읽기 도구는 프로세스 cwd와 다른 프로젝트 checkout을 기준으로 읽으며 답을 저장하고, save_draft는 다른 대화의 같은 id 초안을 경고하되 현재 대화의 revision 갱신은 충돌로 경고하지 않고, 등록된 같은 id의 일반 Goal은 등록 시 갱신됨을, `theora-` 접두 Goal은 초안으로 갱신 불가함을 경고한다. — DESIGN §20
-- ChatCheckpoint — 긴 대화는 턴 시작에 오래된 완료 턴을 절반까지, 수동 압축은 완료 턴 전부를 접어 checkpoint·오염을 유지하고 미완료 입력은 보존하며 실패에도 진행하고 초기화는 기록을 남긴다. — DESIGN §20.11
+- ChatCheckpoint — 긴 대화는 턴 시작에 오래된 완료 턴을 절반까지, 수동 압축은 완료 턴 전부를 접어 checkpoint·오염을 유지하고 미완료 입력은 보존하며 실패에도 진행하고 압축한 일반 턴이 끊겨도 기록된 대화·도구 결과를 이어 가며 초기화는 기록을 남긴다. — DESIGN §20.3·§20.11
 - ChatPacket — 모든 대화 packet은 지정 순서와 대화 범위·checkout Base를 담고 이전 도구 결과·notice·등록 초안을 제외하며 Base 조회 실패는 표시만 하고 대화를 막지 않는다. — DESIGN §20.4
 - DesignNoWorktree — 일반 설계 대화는 designer worktree 없이 실행한다. — DESIGN §20.3
 - MemoryPick — 모든 대화는 현재 요청·초기화나 압축으로 접히지 않은 직전 답으로 전역 메모리를 판정해 색인과 p≥0.7 본문을 확률 순·12,000 rune까지 넣고, 판정 불가 때 색인 8,000 rune으로 진행하며 선택 note·목적별 사용량을 남긴다. — DESIGN §12.9·§12.6

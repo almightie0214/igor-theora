@@ -112,6 +112,8 @@ lane 출력은 부모 attempt 출력 아래 `lane<run id>/`에 두어 같은 cal
 
 저장된 model_request는 전체 요청 복사를 반복하는 대신 같은 run의 이전 요청 공통 접두 Keep와 Append 참조를 쓴다. Append는 앞선 model_response의 항목 위치, tool_result call id 또는 inline Item이다. Instructions·Tools도 같으면 상속한다. 첫 요청은 inline으로 시작하며 이전 run을 참조하지 않는다. 저장 전 재조립 결과가 실제 요청 JSON과 같은지 검사하고, 참조 표현이 같지 않으면 전체 inline envelope로 다시 검사한다. 잘못된 참조는 거부한다. 이는 저장 형식의 절약이며 provider에는 여전히 전체 요청을 보낸다. 표시·대화 이어 가기·예산 집계는 재조립한 요청을 읽는다.
 
+loop의 요청 기록은 시작 시점에 그 run에 이미 저장된 이벤트(`Spec.Recorded`)에서 시작한다. 엔진이 loop 호출 직전에 store에서 읽어 전달하므로, loop 밖에서 먼저 쓴 요청·응답도 같은 run의 참조 번호에 포함된다. loop가 시작한 뒤 그 run의 model_request·model_response·tool_result는 loop의 emit 경로만 쓴다. loop가 끝난 implement run에 엔진이 쓰는 캐시 유지 기록은 응답 참조를 쓰지 않으며 그 run에서 loop를 다시 시작하지 않는다. 저장 전 검사도 이 전체 기록을 기준으로 하여 기록자별 응답 번호가 엇갈리지 않게 한다.
+
 ### 7.5 실측 입력과 compaction
 
 compaction 전 Items는 append-only다. 응답마다 그 요청 전체(instructions·tool 정의·Items)의 문자 수와 Usage.Input이 모두 양수이면 마지막 비율 `r = chars / tokens`를 저장한다. Items만 세면 packet이 고정 프롬프트보다 작은 첫 요청(비서 첫 턴, 파일 참조 packet)에서 비율이 수십 배 작아져 첫 tool 결과에서 compaction이 실패한다. 응답을 붙이기 전 입력을 측정하며 checkpoint delta는 제외한다. Input이 0이면 이전 비율을 유지한다. 실측 전에는 추정 compaction을 하지 않는다. reasoning Raw도 문자 수에서 빼지 않고 실측 비율에 흡수한다. 요청 전 토큰 계산 API를 따로 부르지 않아 요청 수와 provider별 계수 경로를 늘리지 않는다. 이어 가기와 provider 전환도 마지막 유효 비율을 쓰고 다음 응답이 갱신한다. 엔진은 설정에서 구한 역할 창 ContextTokens를 그대로 넘기며, fallback 목록의 창은 항목별 창이다(§11).

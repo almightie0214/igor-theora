@@ -26,6 +26,7 @@ func TestChatCheckpoint(t *testing.T) {
 	t.Run("manual merge taint reset", checkChatCheckpointManual)
 	t.Run("failures", checkChatCheckpointFailures)
 	t.Run("compact restart", checkChatCompactRestart)
+	t.Run("compacted turn restart", checkChatCompactedTurnRestart)
 	t.Run("reset during summary", checkChatCheckpointResetRace)
 	t.Run("tried usage", checkChatCheckpointTriedUsage)
 }
@@ -393,6 +394,96 @@ func checkChatCheckpointResetRace(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("missing compaction_failed note for stale summary")
+	}
+}
+
+func checkChatCompactedTurnRestart(t *testing.T) {
+	f, chat := newAssistantFixture(t)
+	for i := 0; i < 2; i++ {
+		turn := queueDesign(t, f, chat, fmt.Sprintf("history %d", i))
+		completeChatInput(t, f, turn, strings.Repeat("長", 21000), false)
+	}
+	path := filepath.Join(f.dir, ".theora", "assistant", "memory", "continue.md")
+	f.write(filepath.Join(".theora", "assistant", "memory", "continue.md"), "recorded tool result after automatic compaction")
+	turn := queueDesign(t, f, chat, "continue after automatic compaction")
+	requests := make(chan codex.Request, 3)
+	entered := make(chan struct{})
+	f.provider.set("/designer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		requests <- req
+		if agent.CheckpointRequest(req) {
+			return response(codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"reasoning","summary":[{"type":"summary_text","text":"summary reasoning"}]}`)}, codex.Item{Kind: "message", Role: "assistant", Text: chatDelta}), nil
+		}
+		if n == 1 {
+			return response(codex.Item{Kind: "message", Role: "assistant", Text: "loop reasoning"}, codex.Item{Kind: "message", Role: "assistant", Text: "read the saved material"}, toolCall("read_file", map[string]any{"path": path})), nil
+		}
+		close(entered)
+		<-ctx.Done()
+		return codex.Response{}, ctx.Err()
+	})
+	f.tick()
+	job := f.e.designers[chat]
+	select {
+	case <-entered:
+	case err := <-job.done:
+		job.done <- err
+		t.Fatalf("design ended before second main request: %v; logs=%s", err, f.log.String())
+	case <-f.waitCtx.Done():
+		t.Fatal("second main request did not arrive before test deadline")
+	}
+	firstRun := job.runID
+	job.cancel()
+	finishDesigner(t, f)
+	row := readDesignTurn(t, f, turn)
+	if row.RunID != firstRun || row.Answer != "" || row.Error != "" {
+		t.Fatal("interrupted compacted turn was closed", row)
+	}
+	events, err := f.db.Events(f.ctx, firstRun)
+	designOK(t, err)
+	assertChatCompactionNote(t, events, 1)
+	assembled, err := RunRequests(events)
+	designOK(t, err)
+	if len(assembled) != 3 {
+		t.Fatal("summary and both main requests must be recorded", len(assembled))
+	}
+	for i, recorded := range assembled {
+		actual := awaitSignal(t, f.waitCtx, requests)
+		if briefJSON(recorded) != briefJSON(actual) {
+			t.Fatalf("request %d differs from provider input: got %s want %s", i, briefJSON(recorded), briefJSON(actual))
+		}
+	}
+	finishChatCompactedTurn(t, f, turn, firstRun)
+}
+
+func finishChatCompactedTurn(t *testing.T, f *fixture, turn store.DesignTurn, firstRun int64) {
+	reopenDesignQueue(t, f)
+	continued := make(chan codex.Request, 1)
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		continued <- req
+		return response(toolCall("reply", map[string]any{"text": "continued compacted turn"})), nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	row := readDesignTurn(t, f, turn)
+	if row.Error != "" || row.Answer != "continued compacted turn" || row.RunID == firstRun {
+		t.Fatal("compacted turn did not continue", row)
+	}
+	req := awaitSignal(t, f.waitCtx, continued)
+	requireText(t, requestText(req), "# Restart", "loop reasoning", "read the saved material")
+	found := false
+	for _, item := range req.Items {
+		if item.Kind == "function_call_output" && item.CallID == "read_file" && strings.Contains(item.Output, "recorded tool result after automatic compaction") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("continued request lost recorded tool output", req.Items)
+	}
+	events, err := f.db.Events(f.ctx, row.RunID)
+	designOK(t, err)
+	run, err := f.db.LastRun(f.ctx, designRef(), "design")
+	designOK(t, err)
+	if run.Status != "succeeded" || run.ID != row.RunID || continuedNote(events) != firstRun {
+		t.Fatal("continuation did not finish the linked run", run, events)
 	}
 }
 
