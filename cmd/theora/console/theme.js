@@ -1,4 +1,5 @@
 import * as V from '/static/views.js';
+import {t} from '/static/lang.js';
 
 const states=[
  {key:'pending',name:'대기',more:'일시정지·닫힘·중지 뱃지, 로그 종류 태그 기본'},
@@ -7,8 +8,8 @@ const states=[
  {key:'blocked',name:'막힘',more:'지적 로그의 근원, 중단 진행 바탕'},
  {key:'done',name:'완료',more:'제출 로그·메모 칩의 근원, 고른 설계 선택지'},
  {key:'warn',name:'경고',more:'수정 로그의 근원'}
-];
-const badgeName=state=>state.key==='ready'?'열림':state.name;
+].map(s=>({...s,name:t(s.name),more:t(s.more)}));
+const badgeName=state=>state.key==='ready'?t('열림'):state.name;
 const tokens=[
  ['bg','기본 배경','화면의 기본 바탕','바탕'],
  ['bg-sub','보조 배경','사이드바, 표 머리, 실행 머리줄','바탕'],
@@ -30,18 +31,18 @@ const tokens=[
  ['on-accent','채움 위 글자','주 버튼·위험 버튼 위 글자와 아이콘','버튼'],
  ['danger-fill','위험 버튼','마지막 확인 버튼 채움','버튼'],
  ['accent','강조색','켜짐 아이콘, 슬라이더 채움','점·아이콘'],
- ...states.map(s=>[s.key,s.name,`${s.key==='ready'?'열림 뱃지 점':'상태 점'}, 같은 상태의 바탕·아이콘의 근원`,'점·아이콘']),
- ...states.map(s=>[s.key+'-icon',s.name+' 아이콘','라벨 없이 쓰는 단독 아이콘','점·아이콘',[s.key,'status-ink','text']]),
+ ...states.map(s=>[s.key,s.name,t('{0}, 같은 상태의 바탕·아이콘의 근원',s.key==='ready'?t('열림 뱃지 점'):t('상태 점')),'점·아이콘']),
+ ...states.map(s=>[s.key+'-icon',t('{0} 아이콘',s.name),'라벨 없이 쓰는 단독 아이콘','점·아이콘',[s.key,'status-ink','text']]),
  ...states.flatMap(s=>[
-  [s.key+'-bg',s.name+' 바탕',`${badgeName(s)} 뱃지 바탕, ${s.more}`,'뱃지',[s.key,'status-bg','transparent']],
-  [s.key+'-label',s.name+' 글자',badgeName(s)+' 뱃지 글자','뱃지']
+  [s.key+'-bg',t('{0} 바탕',s.name),t('{0} 뱃지 바탕, {1}',badgeName(s),s.more),'뱃지',[s.key,'status-bg','transparent']],
+  [s.key+'-label',t('{0} 글자',s.name),t('{0} 뱃지 글자',badgeName(s)),'뱃지']
  ]),
  ['log-read','읽기 로그','읽기 태그 배경','로그 태그',['ready-bg',100,'transparent']],
  ['log-edit','수정 로그','수정 태그 배경','로그 태그',['warn-bg',100,'transparent']],
  ['log-cmd','명령 로그','명령 태그 배경','로그 태그',['running-bg',100,'transparent']],
  ['log-submit','제출 로그','제출 태그 배경','로그 태그',['done-bg',100,'transparent']],
  ['log-flag','지적 로그','지적 태그 배경','로그 태그',['blocked-bg',100,'transparent']]
-].map(([key,name,use,group,mix])=>({key:'--'+key,name,use,group,mix:mix||null}));
+].map(([key,name,use,group,mix])=>({key:'--'+key,name:t(name),use:t(use),group:t(group),mix:mix||null}));
 const ratios=[
  ['hover','hover 바탕 = 글자색을 바탕에 얹는 양','bg-hover',5],
  ['active','누름 바탕 = 글자색을 바탕에 얹는 양','bg-active',9],
@@ -49,7 +50,7 @@ const ratios=[
  ['status-bg','상태 바탕 = 상태색을 바탕에 얹는 양','ready-bg',12],
  ['status-ink','단독 아이콘 = 글자색 쪽으로 섞는 양','blocked-icon',25],
  ['status-text','위험·변경량 글자 = 글자색 쪽으로 섞는 양','add-text',30]
-];
+].map(([key,description,result,amount])=>[key,t(description),result,amount]);
 const rowModes=[['auto','자동'],['mix','섞기'],['direct','직접']],labelModes=[['auto','자동'],['black','검정'],['white','흰색']];
 let edit, applied=[];
 export function apply(theme) {
@@ -124,8 +125,8 @@ function sourceText(key,decl) {
   seen.add(alias[1]);current=alias[1];
  }
  const parts=ruleMix(decl[current]);
- if(parts)return `${nameOf(parts[0])} ${parts[1]}% · ${parts[2]==='transparent'?'투명':nameOf(parts[2])}`;
- return '테마 값';
+ if(parts)return `${nameOf(parts[0])} ${parts[1]}% · ${parts[2]==='transparent'?t('투명'):nameOf(parts[2])}`;
+ return t('테마 값');
 }
 function hsvOf(hex) {
  const [r,g,b]=[1,3,5].map(at=>Number.parseInt(hex.slice(at,at+2),16)/255),max=Math.max(r,g,b),span=max-Math.min(r,g,b);
@@ -160,27 +161,27 @@ function mode(key) {return !edit.vars[key]?'auto':edit.vars[key].startsWith('col
 function labelMode(key) {const value=edit.vars[key];return !value?'auto':value.toLowerCase()==='#000000'?'black':'white';}
 function rowMode(key) {return key.endsWith('-label')?labelMode(key):mode(key);}
 function options(value,transparent=false) {
- return (transparent?['transparent',...tokens.map(t=>t.key)]:tokens.map(t=>t.key)).map(key=>`<option value="${key}"${key===value?' selected':''}>${key==='transparent'?'투명(바탕에 얹기)':V.esc(tokens.find(t=>t.key===key).name)}</option>`).join('');
+ return (transparent?['transparent',...tokens.map(t=>t.key)]:tokens.map(t=>t.key)).map(key=>`<option value="${key}"${key===value?' selected':''}>${key==='transparent'?t('투명(바탕에 얹기)'):V.esc(tokens.find(t=>t.key===key).name)}</option>`).join('');
 }
 function controls(token) {
  if(token.key.endsWith('-label'))return '';
  const value=edit.vars[token.key]||'',kind=mode(token.key);
  if(kind==='auto')return '';
- if(kind==='direct')return `<button type="button" data-palette="${token.key}">색 고르기</button><code>${V.esc(value)}</code>`;
+ if(kind==='direct')return `<button type="button" data-palette="${token.key}">${t('색 고르기')}</button><code>${V.esc(value)}</code>`;
  const [from,amount,to]=mixParts(token);
- return `<label>근원<select data-part="from">${options(from)}</select></label><label>비율<input data-part="amount" type="number" min="0" max="100" step="1" value="${amount}"></label><label>방향<select data-part="to">${options(to,true)}</select></label>`;
+ return `<label>${t('근원')}<select data-part="from">${options(from)}</select></label><label>${t('비율')}<input data-part="amount" type="number" min="0" max="100" step="1" value="${amount}"></label><label>${t('방향')}<select data-part="to">${options(to,true)}</select></label>`;
 }
 function row(token,decl) {
  const isLabel=token.key.endsWith('-label'),chosen=rowMode(token.key),swatch=`<i class="theme-swatch" data-swatch="${token.key}"></i>`,name=`<span>${V.esc(token.name)}<small>${V.esc(token.use)}</small></span>`;
- return `<div class="theme-color" data-token="${token.key}"><div class="theme-color-head">${isLabel?`<div class="theme-color-name">${swatch}${name}</div>`:`<button type="button" class="theme-color-name" data-palette="${token.key}">${swatch}${name}</button>`}<small class="theme-source" data-origin>${chosen==='auto'?V.esc(sourceText(token.key,decl)):''}</small><button type="button" class="small-label" data-locate aria-pressed="false">쓰인 곳</button><nav class="segments" aria-label="${V.esc(token.name)} 모드">${(isLabel?labelModes:rowModes).map(([key,title])=>`<button type="button" data-mode="${key}" aria-pressed="${chosen===key}">${title}</button>`).join('')}</nav></div><div class="theme-color-controls">${controls(token)}</div><small class="error-text" role="status" data-cycle></small></div>`;
+ return `<div class="theme-color" data-token="${token.key}"><div class="theme-color-head">${isLabel?`<div class="theme-color-name">${swatch}${name}</div>`:`<button type="button" class="theme-color-name" data-palette="${token.key}">${swatch}${name}</button>`}<small class="theme-source" data-origin>${chosen==='auto'?V.esc(sourceText(token.key,decl)):''}</small><button type="button" class="small-label" data-locate aria-pressed="false">${t('쓰인 곳')}</button><nav class="segments" aria-label="${V.esc(t('{0} 모드',token.name))}">${(isLabel?labelModes:rowModes).map(([key,title])=>`<button type="button" data-mode="${key}" aria-pressed="${chosen===key}">${t(title)}</button>`).join('')}</nav></div><div class="theme-color-controls">${controls(token)}</div><small class="error-text" role="status" data-cycle></small></div>`;
 }
 function sample() {
- return `<aside class="theme-sample"><h3>샘플</h3><div class="row">${[['pending','대기'],['open','열림'],['running','실행 중'],['blocked','막힘'],['done','완료'],['warning','경고']].map(([status,label])=>V.badge(status,label)).join('')}</div>${V.tableFrame('theme-sample','','<tr class="group"><td colspan="2"><span class="dot running"></span>실행 중<span class="count">1</span></td></tr><tr><td data-col="task">일반 행</td><td data-col="status">'+V.badge('running')+'</td></tr><tr class="theme-selected"><td data-col="task">선택 행</td><td data-col="status">선택됨</td></tr>',{arrow:V.icons.down})}${['read_file','edit_file','run','submit','지적'].map(label=>`<div class="theme-sample-log">${V.eventChip({kind:'tool_call',label,tone:label==='지적'?'error':''})}<span>console.js · 변경 사항 확인</span></div>`).join('')}<div class="row"><button type="button" class="theme-primary-button">주 버튼</button><button type="button" class="btn-danger theme-final">위험 버튼</button><a href="#theme-editor">링크</a></div><label>입력칸<input placeholder="입력 예시"></label><p><span class="diff-add">+42</span> <span class="diff-del">−6</span></p></aside>`;
+ return `<aside class="theme-sample"><h3>${t('샘플')}</h3><div class="row">${[['pending','대기'],['open','열림'],['running','실행 중'],['blocked','막힘'],['done','완료'],['warning','경고']].map(([status,label])=>V.badge(status,t(label))).join('')}</div>${V.tableFrame('theme-sample','',`<tr class="group"><td colspan="2"><span class="dot running"></span>${t('실행 중')}<span class="count">1</span></td></tr><tr><td data-col="task">${t('일반 행')}</td><td data-col="status">${V.badge('running')}</td></tr><tr class="theme-selected"><td data-col="task">${t('선택 행')}</td><td data-col="status">${t('선택됨')}</td></tr>`,{arrow:V.icons.down})}${['read_file','edit_file','run','submit','지적'].map(label=>`<div class="theme-sample-log">${V.eventChip({kind:'tool_call',label,tone:label==='지적'?'error':''})}<span>console.js · ${t('변경 사항 확인')}</span></div>`).join('')}<div class="row"><button type="button" class="theme-primary-button">${t('주 버튼')}</button><button type="button" class="btn-danger theme-final">${t('위험 버튼')}</button><a href="#theme-editor">${t('링크')}</a></div><label>${t('입력칸')}<input placeholder="${t('입력 예시')}"></label><p><span class="diff-add">+42</span> <span class="diff-del">−6</span></p></aside>`;
 }
 export function settingsTheme(current) {
  edit={base:current.base||current.id,scheme:current.scheme,vars:{...current.vars}};
  const groups=[...new Set(tokens.map(t=>t.group))],decl=declarations();
- return `<section id="theme-editor"><div class="theme-edit-heading"><label>이름<input id="theme-name" value="${V.esc(current.base?current.name:'나의 테마')}"></label><button type="button" data-theme-save>저장</button>${current.base?'<button type="button" class="btn-danger" data-theme-delete>삭제</button>':''}<button type="button" data-theme-copy>CSS로 복사</button></div><label>상태색·그림자 기본값<select id="theme-scheme"><option value="light"${edit.scheme==='light'?' selected':''}>라이트</option><option value="dark"${edit.scheme==='dark'?' selected':''}>다크</option></select></label><div class="theme-edit-layout"><div><div class="theme-ratios">${ratios.map(([key,description,result])=>`<label>${description}<span><input type="range" min="0" max="100" step="1" data-ratio="--mix-${key}" value="${ratioAmount(key)}"><output></output><i class="theme-swatch" data-swatch="--${result}"></i></span><small class="error-text" role="status" data-cycle></small></label>`).join('')}</div>${groups.map(group=>`<section class="theme-color-group"><h3>${group}</h3>${tokens.filter(t=>t.group===group).map(t=>row(t,decl)).join('')}</section>`).join('')}</div>${sample()}</div><div id="theme-palette" popover aria-label="색 팔레트"><div class="theme-palette-colors"></div><div class="theme-color-area" data-area><i class="theme-color-point" data-point></i></div>${[['h','색상',360],['s','채도',100],['v','명도',100]].map(([key,name,max])=>`<label class="theme-color-row">${name}<span><input type="range" min="0" max="${max}" step="1" data-hsv="${key}"><input type="number" min="0" max="${max}" step="1" data-hsv="${key}" aria-label="${name} 값"></span></label>`).join('')}<label class="theme-color-row">16진수<input id="theme-color-input" type="text" maxlength="7" autocomplete="off" spellcheck="false"></label></div></section>`;
+ return `<section id="theme-editor"><div class="theme-edit-heading"><label>${t('이름')}<input id="theme-name" value="${V.esc(current.base?current.name:t('나의 테마'))}"></label><button type="button" data-theme-save>${t('저장')}</button>${current.base?`<button type="button" class="btn-danger" data-theme-delete>${t('삭제')}</button>`:''}<button type="button" data-theme-copy>${t('CSS로 복사')}</button></div><label>${t('상태색·그림자 기본값')}<select id="theme-scheme"><option value="light"${edit.scheme==='light'?' selected':''}>${t('라이트')}</option><option value="dark"${edit.scheme==='dark'?' selected':''}>${t('다크')}</option></select></label><div class="theme-edit-layout"><div><div class="theme-ratios">${ratios.map(([key,description,result])=>`<label>${description}<span><input type="range" min="0" max="100" step="1" data-ratio="--mix-${key}" value="${ratioAmount(key)}"><output></output><i class="theme-swatch" data-swatch="--${result}"></i></span><small class="error-text" role="status" data-cycle></small></label>`).join('')}</div>${groups.map(group=>`<section class="theme-color-group"><h3>${group}</h3>${tokens.filter(t=>t.group===group).map(t=>row(t,decl)).join('')}</section>`).join('')}</div>${sample()}</div><div id="theme-palette" popover aria-label="${t('색 팔레트')}"><div class="theme-palette-colors"></div><div class="theme-color-area" data-area><i class="theme-color-point" data-point></i></div>${[['h','색상',360],['s','채도',100],['v','명도',100]].map(([key,name,max])=>`<label class="theme-color-row">${t(name)}<span><input type="range" min="0" max="${max}" step="1" data-hsv="${key}"><input type="number" min="0" max="${max}" step="1" data-hsv="${key}" aria-label="${V.esc(t('{0} 값',t(name)))}"></span></label>`).join('')}<label class="theme-color-row">${t('16진수')}<input id="theme-color-input" type="text" maxlength="7" autocomplete="off" spellcheck="false"></label></div></section>`;
 }
 export function bind(root,current,selected,notice) {
  let paletteKey='',lit='',confirmDelete=false,hsv={h:0,s:0,v:0};
@@ -190,7 +191,7 @@ export function bind(root,current,selected,notice) {
  const update=(key,value,row)=>{
   const next={...edit.vars};if(value)next[key]=value;else delete next[key];
   if(cyclic(next)) {
-   const warning=row.querySelector('[data-cycle]');warning.textContent='순환';
+   const warning=row.querySelector('[data-cycle]');warning.textContent=t('순환');
    setTimeout(()=>warning.textContent='',1600);return false;
   }
   edit.vars=next;paint();paintSources();return true;
@@ -254,26 +255,26 @@ export function bind(root,current,selected,notice) {
     if(chooseColor(value)&&/^#[\da-f]{6}$/i.test(value)){hsv=hsvOf(value);showHsv();}
    }
    if(target.closest('[data-theme-save]')) {
-    const theme={id:current.base?current.id:'custom-'+Date.now().toString(36),name:root.querySelector('#theme-name').value.trim()||'나의 테마',...edit,vars:{...edit.vars}};
+    const theme={id:current.base?current.id:'custom-'+Date.now().toString(36),name:root.querySelector('#theme-name').value.trim()||t('나의 테마'),...edit,vars:{...edit.vars}};
     saveCustom(theme);selected(theme.id);
    }
    if(target.closest('[data-theme-delete]')) {
     const button=target.closest('[data-theme-delete]');
-    if(!confirmDelete){confirmDelete=true;button.textContent='정말 삭제';button.classList.add('theme-final');return;}
+    if(!confirmDelete){confirmDelete=true;button.textContent=t('정말 삭제');button.classList.add('theme-final');return;}
     deleteCustom(current.id);selected(current.base);
    }
    if(target.closest('[data-theme-copy]')) {
     let slug=root.querySelector('#theme-name').value.trim().toLowerCase().replace(/[^a-z0-9가-힣_-]+/g,'-')||'theme';
     if(!/^[a-z_가-힣]/.test(slug))slug='theme-'+slug;
     const vars={...baseRules(),...edit.vars,'color-scheme':edit.scheme};
-    await navigator.clipboard.writeText(`[data-theme=${slug}]{${Object.entries(vars).map(([k,v])=>`${k}:${v};`).join('')}}`);notice('복사됨');
+    await navigator.clipboard.writeText(`[data-theme=${slug}]{${Object.entries(vars).map(([k,v])=>`${k}:${v};`).join('')}}`);notice(t('복사됨'));
    }
   }catch(error){notice(error.message,'error');}
  });
  function openPalette(opener) {
   paletteKey=opener.dataset.palette;
   const values=[...new Set(themeRules().map(r=>r.vars[paletteKey]).filter(Boolean))];
-  palette.querySelector('.theme-palette-colors').innerHTML=values.map((value,i)=>`<button type="button" data-color="${V.esc(value)}" title="${V.esc(value)}" aria-label="색 ${i+1}"></button>`).join('');
+  palette.querySelector('.theme-palette-colors').innerHTML=values.map((value,i)=>`<button type="button" data-color="${V.esc(value)}" title="${V.esc(value)}" aria-label="${t('색 {0}',i+1)}"></button>`).join('');
   for(const button of palette.querySelectorAll('[data-color]'))button.style.setProperty('background',button.dataset.color);
   hsv=hsvOf(edit.vars[paletteKey]?.match(/^#[\da-f]{6}$/i)?.[0]||'#000000');showHsv();
   palette.showPopover();V.placeSurface(palette,opener);
@@ -308,7 +309,7 @@ export function bind(root,current,selected,notice) {
   const input=event.target,row=input.closest('[data-token]');
   if(input.id==='theme-scheme') {
    const before=edit.scheme;edit.scheme=input.value;
-   if(cyclic(edit.vars)){edit.scheme=before;input.value=before;notice('순환','error');return;}
+   if(cyclic(edit.vars)){edit.scheme=before;input.value=before;notice(t('순환'),'error');return;}
    paint();for(const slider of root.querySelectorAll('[data-ratio]')){slider.value=ratioAmount(slider.dataset.ratio.slice(6));slider.parentElement.querySelector('output').textContent=slider.value+'%';}paintSources();
   }
   if(!input.dataset.part||!row)return;
