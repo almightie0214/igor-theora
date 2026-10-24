@@ -144,6 +144,7 @@ type Spec struct {
 	TempDir                                           string
 	Logger                                            *slog.Logger
 	ReadOutput                                        func(callID string) (string, error)
+	Look                                              func(context.Context, LookRequest) (string, codex.Image, error)
 	CheckSubmit                                       func() error
 	SubmitNotice                                      func(context.Context, Submit) (string, error)
 	Delegate                                          func(context.Context, []Lane) (string, error)

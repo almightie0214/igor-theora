@@ -27,12 +27,12 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RunTemporaryPaths — run별 임시 경로는 tool 경로와 argv에서 같은 격리 디렉터리를 가리키고 다른 작업 자료와 섞이지 않는다. — DESIGN §7.3
 - OutputReferences — 잘린 tool·gate 원문은 소유 run·Task 경계 안에서 줄 offset으로 다시 읽을 수 있고 UTF-8 경계와 생략량을 보존한다. — DESIGN §7.3·§7.4·§6.5
 - RequestHistory — 요청 참조 압축은 대화 원문과 tool 호출·결과 대응을 바꾸지 않고 유효하지 않은 참조를 거부한다. — DESIGN §7.4
-- Compaction — 요청 전체 문자와 실측 입력 토큰의 비율로 응답할 모델의 창에서 고정 프롬프트를 뺀 기준 창을 구해 시작선을 설정 비율(기본 50%, 50–95%)에 두고, 작은 창에는 그 창에 맞춰 줄이거나 group 경계에서 나눠 순서대로 요약하며, 성공 note의 checkpoint는 대화가 실제로 실은 trim 결과와 같고, packet·현재 지시·유효 호출 쌍을 보호하며 안전하게 줄일 수 없으면 재시도 없이 실패한다. — DESIGN §7.5
+- Compaction — 요청 전체 문자와 실측 입력 토큰의 비율로 응답할 모델의 창에서 고정 프롬프트를 뺀 기준 창을 구해 시작선을 설정 비율(기본 50%, 50–95%)에 두고, 작은 창에는 그 창에 맞춰 줄이거나 group 경계에서 나눠 순서대로 요약하며, 성공 note의 checkpoint는 대화가 실제로 실은 trim 결과와 같고, packet·현재 지시·유효 호출 쌍·전달 전 look 이미지를 보호하고 전달 뒤 look은 이미지 없이 이름으로 요약하며 안전하게 줄일 수 없으면 재시도 없이 실패한다. — DESIGN §7.5
 - ChatCheckpointRequest — 대화 요약 요청은 run checkpoint와 같은 instructions·schema·자료 머리말 및 판별 경계를 쓰며 대화 model snapshot을 유지한다. — DESIGN §7.5
 - Checkpoint — 요약은 이전 checkpoint의 활성 항목과 제거 기록을 함께 받아 지정 스키마의 전체 목록·증분만 돌려주고 변경 파일·명령·예산 등 기계 필드는 실행 기록에서 만들어 모델이 덮어쓰지 못하며 delta는 OutputSchema 유무로 식별한다. — DESIGN §7.5
 - ContinuedBudget — 이어 간 대화의 첫 응답과 모델 전환은 이전 입력을 다시 과금하지 않으며 새 창의 입력 적합성은 직전 실측으로 판정한다. — DESIGN §7.5·§7.6
 - DirectionNotices — implementer의 성공한 범위 밖 쓰기·테스트 삭제에만 run당 규칙별 한 번 알리고 이를 finding이나 쓰기 거부로 취급하지 않는다. — DESIGN §7.8
-- RoleTools — reviewer·Maestro·briefer·designer·curator·retro는 각 역할에 허용된 tool과 종료 동작만 사용할 수 있다. — DESIGN §7.3·§12
+- RoleTools — reviewer·Maestro·briefer·designer·curator·retro는 각 역할에 허용된 tool과 종료 동작만 사용할 수 있고, Spec.Look이 있는 run만 path·url·evidence 중 하나로 이미지를 받아 tool 결과 뒤 user message로 한 번 전달한 뒤 이름으로 바꾸며 evidence로 같은 바이트를 다시 본다. — DESIGN §7.2·§7.3·§12
 - DesignerReply — 설계 답변은 유효한 결정 카드·초안 행동만 내고 리뷰 요청과 등록 요청을 구별하고 카드 답은 리뷰만 요청할 수 있으며 사용자 선택을 등록 권한으로 오해하지 않는다. — DESIGN §12·§20.5
 - DesignStream — 설계 응답 preview는 유효한 답변 텍스트와 생각 요약만 제한 크기로 전달하고 실패한 HTTP 시도의 조각을 다음 시도에 남기지 않는다. — DESIGN §7.2·§20.8·§8.2
 - DesignSteer — 설계 중 steer를 관측하면 실행 중 호출의 결과까지만 남기고 나머지 배치를 실행·재전송하지 않는다. — DESIGN §20.7

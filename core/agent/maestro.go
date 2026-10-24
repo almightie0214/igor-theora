@@ -75,6 +75,9 @@ func specTools(s Spec) []codex.ToolSpec {
 		visible = append(visible, tool)
 	}
 	tools = visible
+	if s.Look != nil {
+		tools = append(tools, lookSchema())
+	}
 	if len(s.Skills) > 0 {
 		tools = append(tools, skillSchema(s.Skills))
 	}

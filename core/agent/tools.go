@@ -24,7 +24,10 @@ import (
 
 const toolOutputLimit = 64 << 10
 
-type batchStats struct{ items, failed int }
+type batchStats struct {
+	items, failed int
+	look          *codex.Item
+}
 
 type binaryTextError struct{}
 
@@ -41,7 +44,7 @@ func executeTool(ctx context.Context, spec Spec, call codex.Item) (string, bool)
 	return out, denied
 }
 
-func executeToolObserved(ctx context.Context, spec Spec, call codex.Item, rules *ruleState) (string, bool, batchStats) {
+func executeTextTool(ctx context.Context, spec Spec, call codex.Item, rules *ruleState) (string, bool, batchStats) {
 	if !toolAvailable(spec.Role, call.Name) {
 		return "unknown tool: " + call.Name, false, batchStats{}
 	}

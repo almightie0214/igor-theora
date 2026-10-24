@@ -249,7 +249,9 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 	l.responses++
 	record, judged := l.cache.judge(req, l.lastRequestAt, resp)
 	l.cache = cacheNext(req, l.lastRequestAt, resp)
-	return resp, l.emit(ModelResponse, storedResponse(resp, record, judged))
+	err = l.emit(ModelResponse, storedResponse(resp, record, judged))
+	l.clearLookImages(resp.Status, err)
+	return resp, err
 }
 
 func (l *loop) emit(kind string, value any) error {
@@ -453,7 +455,7 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 	}
 	// Chat tools already produced their results inside assistantCall.
 	stats := batchStats{}
-	if out == "" && !done && err == nil && l.spec.Role != "designer" && (l.spec.Role != "implementer" || call.Name != "delegate") {
+	if out == "" && !done && err == nil && (l.spec.Role != "designer" || call.Name == "look") && (l.spec.Role != "implementer" || call.Name != "delegate") {
 		var denied bool
 		out, denied, stats = executeToolObserved(ctx, l.spec, call, &l.rules)
 		if denied {
@@ -487,6 +489,9 @@ func (l *loop) finishCall(call codex.Item, out string, stats batchStats) error {
 	if err := l.emit(ToolResult, payload); err != nil {
 		return err
 	}
+	if stats.look != nil {
+		l.result.Conversation.Items = append(l.result.Conversation.Items, *stats.look)
+	}
 	if err := l.ruleNotes(); err != nil {
 		return err
 	}
@@ -501,6 +506,9 @@ func (l *loop) acceptTerminal(ctx context.Context, call codex.Item) (bool, strin
 }
 
 func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, string, error) {
+	if call.Name == "look" {
+		return false, "", nil
+	}
 	switch l.spec.Role {
 	case "maestro":
 		return l.maestroCall(call)
