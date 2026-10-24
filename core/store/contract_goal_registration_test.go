@@ -21,8 +21,90 @@ func TestGoalRegistration(t *testing.T) {
 		{"AddGoalIsAtomic", checkAddGoalIsAtomic},
 		{"AddGoalRejectsUnregisteredDependency", checkAddGoalRejectsUnregisteredDependency},
 		{"GoalSeqAssignedInOrder", checkGoalSeqAssignedInOrder},
+		{"RevertsSurvivesReopen", checkRevertsSurvivesReopen},
+		{"RevertsJSONBoundary", checkRevertsJSONBoundary},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkRevertsSurvivesReopen(t *testing.T) {
+	for _, oldSchema := range []bool{false, true} {
+		t.Run(fmt.Sprint(oldSchema), func(t *testing.T) {
+			ctx := context.Background()
+			path := filepath.Join(t.TempDir(), "core.sqlite3")
+			s, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref := addTasks(t, s)
+			if oldSchema {
+				if _, err := s.db.Exec("ALTER TABLE tasks DROP COLUMN reverts"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			s, err = Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task, err := s.Task(ctx, ref)
+			if err != nil || task.Reverts != "" {
+				t.Fatalf("original task: %+v, %v", task, err)
+			}
+			goal, tasks, edges, err := graph.ParseGoalSpec([]byte(seqGoal("reverse", "t")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tasks[0].Reverts = "g/a"
+			if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.UpdateGoal(ctx, []byte(`{"id":"reverse","update":[{"id":"t","title":"changed"}]}`), "human"); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			s, err = Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			checkRegisteredReverts(t, s)
+		})
+	}
+}
+
+func checkRegisteredReverts(t *testing.T, s *Store) {
+	ctx := context.Background()
+	task, err := s.Task(ctx, graph.TaskRef{GoalID: "reverse", ID: "t"})
+	if err != nil || task.Reverts != "g/a" || task.Title != "changed" {
+		t.Fatalf("revert task: %+v, %v", task, err)
+	}
+	stored, err := s.Tasks(ctx, "reverse")
+	if err != nil || len(stored) != 1 || !reflect.DeepEqual(stored[0], task) {
+		t.Fatalf("task list: %+v, %v", stored, err)
+	}
+}
+
+func checkRevertsJSONBoundary(t *testing.T) {
+	data := `{"id":"g","title":"G","spec":"S","tasks":[{"id":"t","title":"T","spec":"S","touches":["core/"]%s}]}`
+	_, _, _, err := graph.ParseGoalSpec([]byte(fmt.Sprintf(data, `,"reverts":"other/t"`)))
+	var invalid *graph.SpecError
+	if !errors.As(err, &invalid) || invalid.Rule != "unknown_key" || invalid.Path != "$.tasks[0].reverts" {
+		t.Fatalf("Goal JSON reverts: %v", err)
+	}
+	s := newStore(t)
+	addGoalText(t, s, fmt.Sprintf(data, ""))
+	for _, key := range []string{"add", "update"} {
+		patch := fmt.Sprintf(`{"id":"g",%q:[{"id":"t","reverts":"other/t"}]}`, key)
+		_, err := s.UpdateGoal(context.Background(), []byte(patch), "human")
+		if !errors.As(err, &invalid) || invalid.Rule != "unknown_key" || invalid.Path != "$."+key+"[0].reverts" {
+			t.Fatalf("Goal patch reverts: %v", err)
+		}
 	}
 }
 

@@ -53,13 +53,20 @@ func (e *Engine) freshTree(ctx context.Context, a *attemptState) error {
 	if err := e.removePriorTrees(ctx, a.task); err != nil {
 		return err
 	}
-	base, err := e.attemptHead(ctx, a)
+	var base, head string
+	var err error
+	if a.task.Reverts != "" {
+		base, head, err = e.revertStart(ctx, a.task.Reverts)
+	} else {
+		base, err = e.attemptHead(ctx, a)
+		head = base
+	}
 	if err != nil {
 		return err
 	}
 	a.base = base
 	a.result = map[string]string{"base_commit": base}
-	return e.deps.Git.AddWorktree(ctx, a.worktree, a.branch, base)
+	return e.deps.Git.AddWorktree(ctx, a.worktree, a.branch, head)
 }
 
 func (e *Engine) adoptTree(ctx context.Context, a *attemptState) (bool, error) {

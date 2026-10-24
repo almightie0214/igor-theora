@@ -60,7 +60,9 @@ Goal 상태는 저장하지 않고 Task에서 계산한다: 모두 done이면 `d
 
 게시 뒤 `design_published`에 hash를 기록한다. hash가 다른 Goal은 Task admission과 Goal review 시작을 보류한다. 설계를 비우면 파일은 건드리지 않고 `design_published`만 비운다. 발행 실패는 그 Goal만 보류하고 Goal별 예약 하나로 1분 뒤 다시 시도한다. 잠금이 사용 중이면 미루며, merge 잠금 해제 뒤 wake로 다시 판정한다. Maestro의 두 진입점도 사용자 checkout 대신 `goalHead`를 snapshot한다. issue는 진행의 전제조건이 아니다 (§19).
 
-prepare는 history를 읽고 §4.7의 worktree 이어받기를 먼저 판정한다. 새로 만들 때 경로는 `<project>/.theora/worktrees/<goal>--<task>--a<attempt>`, 브랜치는 `theora/<goal>/<task>/a<attempt>`다. packet과 관련 입력을 채운다 (§7). 코드 예산 측정이 적용되는 프로젝트에서는 통합 head의 `theora.budget.json`을 읽어 `ReadLineBudget`으로 검사한다. 없거나 잘못됐으면 prepare 실패다. prepare에서 줄 수를 세지는 않는다.
+prepare는 history를 읽고 §4.7의 worktree 이어받기를 먼저 판정한다. 내부 `reverts`가 있는 Task의 새 worktree만 대상 Task의 성공 게시 범위 H..N을 읽어 base=N, branch head=R로 만든다. R은 H의 tree에서 `theora.budget.json`·`docs/design/`를 N 판본으로 유지하고 부모를 N으로 둔 `Revert <goal>/<task>` commit이다 (§9.3). 범위가 없거나 저장된 `merged_commit`과 맞지 않으면 prepare가 실패한다. 역방향 변경을 모델이 다시 쓰거나 엔진만 아는 미커밋 상태로 남기지 않기 위해서다. 이어받기·재기동은 R을 보통 commit처럼 유지하며 다시 만들지 않는다. 무변경 submit도 capture가 R을 candidate로 채택하고 현재 main을 capture sync하므로 이후의 병합·충돌 round·gate·리뷰·게시는 일반 Task 경로를 그대로 쓴다.
+
+새로 만들 때 경로는 `<project>/.theora/worktrees/<goal>--<task>--a<attempt>`, 브랜치는 `theora/<goal>/<task>/a<attempt>`다. packet과 관련 입력을 채운다 (§7). 코드 예산 측정이 적용되는 프로젝트에서는 통합 head의 `theora.budget.json`을 읽어 `ReadLineBudget`으로 검사한다. 없거나 잘못됐으면 prepare 실패다. prepare에서 줄 수를 세지는 않는다.
 
 구현 위치: `core/engine/goal_branch.go`의 `goalHead`·`syncGoalDesigns`·`publishGoalDesign`, `inherit.go`의 `prepare`, `line_packet.go`, `maestro.go`·`maestro_once.go`, `core/gitops/goal_branch.go`.
 
@@ -319,7 +321,7 @@ deps의 Task id는 같은 Goal, `<goal>/<task>`는 다른 Goal을 가리킨다. 
 
 그 Task의 의존과 설계 발행이 완료되면 슬롯 밖에서 한 번에 하나, reviewer 사슬로 stage `goal_review`, attempt 0·round 0 run을 연다. 결과 없는 실패·중단 run은 다음 실행 기회에 다시 열고 그동안 보통 attempt admission은 하지 않는다. `StartGoalReviewRun`의 transaction은 design hash가 인자 및 design_published와 같은지 확인해 고정한 설계를 반환한다. Goal review run이 하나라도 있으면 design 변경은 `design_fixed`로 거부한다. 이 리뷰 단계는 touches를 점유하지 않는다.
 
-리뷰는 Goal의 목적·설계와 Task 사이의 빠짐·어긋남을 본다. Task별 성공 merge result의 H..N 범위와 현재 main을 함께 보고, 중간에 섞인 다른 Goal 변경을 이 Goal의 연속 diff로 취급하지 않는다. 상세 packet·역할 기준은 §7·§12를 참고한다.
+리뷰는 Goal의 목적·설계와 Task 사이의 빠짐·어긋남을 본다. 공유 `engine.MergeRange`는 최신 성공 merge result의 `expected_old`=H·`new`=N이 `Task.MergedCommit`과 일치하는 범위를 반환한다. 성공 merge run이 없으면 범위 없음, 범위가 잘못됐거나 일치하지 않으면 오류다. 무수정 PASS Goal review와 실제 게시 Task를 구별하기 위한 규칙이며, Goal review는 `goal-review`가 아닌 done Task에 범위가 없으면 오류로 다룬다. Task별 H..N 범위와 현재 main을 함께 보고, 중간에 섞인 다른 Goal 변경을 이 Goal의 연속 diff로 취급하지 않는다. 상세 packet·역할 기준은 §7·§12를 참고한다.
 
 changes_requested 결과를 run에 저장하기 전에 `goal-review` Task의 touches를 리뷰 지적(findings)의 File 목록으로 바꾼다. 현재 status·allowed 읽기와 빈 파일·allowed 밖 파일 거르기, 정렬·중복 제거·touches 저장은 같은 쓰기 transaction에서 수행하며, done Task는 바꾸지 않고 allowed도 유지한다. 거른 결과가 비거나 touches 상한을 넘으면 저장된 합집합을 유지하며 상위 접두로 축약하지 않는다. 축약은 allowed 밖 경로를 만들 수 있기 때문이다. fix 범위는 지적이 정하며, Goal 전체 변경 파일을 쓰면 상한을 넘어 넓은 등록 합집합이 남아 지적과 무관한 파일까지 잠글 수 있기 때문이다. touches는 스케줄 선언이므로 allowed 안이면서 touches 밖인 파일의 수정도 허용되며 다른 Task와의 충돌은 병합 시 충돌 round로 푼다.
 

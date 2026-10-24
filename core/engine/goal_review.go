@@ -336,9 +336,12 @@ func (e *Engine) goalReviewPacket(ctx context.Context, goal graph.Goal, head str
 		if task.ID == "goal-review" || task.Status != graph.Done {
 			continue
 		}
-		span, err := e.taskMergeRange(ctx, task)
+		span, found, err := MergeRange(ctx, e.deps.Store, task)
 		if err != nil {
 			return "", nil, err
+		}
+		if !found {
+			return "", nil, fmt.Errorf("Task %s has no successful merge range", task.ID)
 		}
 		changed, err := e.deps.Git.ChangedFiles(ctx, span.From, span.To)
 		if err != nil {
@@ -352,27 +355,6 @@ func (e *Engine) goalReviewPacket(ctx context.Context, goal graph.Goal, head str
 	return b.String(), ranges, nil
 }
 
-func (e *Engine) taskMergeRange(ctx context.Context, task graph.Task) (agent.DiffRange, error) {
-	runs, err := e.deps.Store.Runs(ctx, ref(task), nil)
-	if err != nil {
-		return agent.DiffRange{}, err
-	}
-	for i := len(runs) - 1; i >= 0; i-- {
-		run := runs[i]
-		if run.Stage != "merge" || run.Status != "succeeded" {
-			continue
-		}
-		var value mergeResult
-		if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
-			return agent.DiffRange{}, err
-		}
-		if len(value.ExpectedOld) != 40 || len(value.New) != 40 || value.New != task.MergedCommit {
-			return agent.DiffRange{}, fmt.Errorf("Task %s merge %d lacks its main range", task.ID, run.ID)
-		}
-		return agent.DiffRange{From: value.ExpectedOld, To: value.New}, nil
-	}
-	return agent.DiffRange{}, fmt.Errorf("Task %s has no successful merge range", task.ID)
-}
 func (e *Engine) taskGoalReview(ctx context.Context, task graph.Task) (*goalReviewResult, error) {
 	if task.ID != "goal-review" {
 		return nil, nil

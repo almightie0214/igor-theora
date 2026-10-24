@@ -213,6 +213,7 @@ func TestGoalReview(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"GoalReviewPassCompletesTask", caseGoalReviewPassCompletesTask},
+		{"PublishedRanges", casePublishedRanges},
 		{"GoalReviewFindingsFixedInRounds", caseGoalReviewFindingsFixedInRounds},
 		{"GoalReviewStopBeforePoll", caseGoalReviewStopBeforePoll},
 		{"GoalReviewFixNarrowsTouches", caseGoalReviewFixNarrowsTouches},
