@@ -45,6 +45,9 @@ func (c *consoleControl) designAction(ctx context.Context, path string, data []b
 	if path == "/design/send" {
 		return c.designSend(ctx, data, target)
 	}
+	if path == "/design/forward" {
+		return c.designForward(ctx, data, target)
+	}
 	if path == "/design/stop" {
 		return c.designStop(ctx, data, target)
 	}
@@ -293,6 +296,7 @@ func designTurnRow(t store.DesignTurn, stopping bool) (consoleRow, error) {
 	}
 	row := consoleRow{"id": t.ID, "kind": t.Kind, "text": t.Text, "created_at": t.CreatedAt, "answer": t.DisplayAnswer(), "answered_at": t.AnsweredAt, "error": t.Error, "run_id": t.RunID, "stopping": stopping, "unread": t.Unread, "uncached": t.Uncached, "cached": t.Cached, "output": t.Output, "model": model, "answered_model": t.AnsweredModel, "context_used": t.ContextUsed, "context_window": t.ContextWindow, "attachments": attachments}
 	row["accepts_choices"] = t.AcceptsChoices
+	row["forwardable"] = t.Answer != ""
 	if len(t.Decision) != 0 {
 		row["decision"] = t.Decision
 	}
