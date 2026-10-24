@@ -146,6 +146,5 @@
   if(pending&&!progressTimer)progressTimer=setInterval(()=>{
    if(!progressValid()){progressClocks();return;}
    for(const p of progress.values())if(p.pending)paintProgress(p);
-   assistantClocks(document);
   },1000);
  }

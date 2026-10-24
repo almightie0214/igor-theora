@@ -21,7 +21,9 @@ import (
 )
 
 func caseAssistantTurn(t *testing.T) {
-
+	for _, mode := range []string{"long wait", "changed", "close write failure", "close write canceled"} {
+		t.Run(mode, func(t *testing.T) { assistantAskLifetime(t, mode) })
+	}
 	f, chat := newAssistantFixture(t)
 	memory := filepath.Join(".theora", "assistant", "memory", "MEMORY.md")
 	f.write(memory, "- 기억: facts.md")
@@ -431,7 +433,7 @@ func assistantTurnReviewHandover(t *testing.T) {
 	case <-f.waitCtx.Done():
 		t.Fatal("handover approval did not arrive before the test deadline")
 	}
-	asks, err := f.db.PendingAssistantAsks(f.ctx, f.clock.Now())
+	asks, err := f.db.PendingAssistantAsks(f.ctx)
 	designOK(t, err)
 	if len(asks) != 1 || briefJSON(asks[0].Argv) != briefJSON(argv) {
 		t.Fatal("tainted task command did not retain the default ask rule", asks)
@@ -781,6 +783,159 @@ func newAssistantFixture(t *testing.T) (*fixture, int64) {
 	chat, err := f.db.AddDesignChat(f.ctx, "sandbox", nil, f.clock.Now())
 	designOK(t, err)
 	return f, chat
+}
+
+type assistantWaitClock struct {
+	*testClock
+	steps chan chan struct{}
+}
+
+func (c assistantWaitClock) Wait(ctx context.Context, d time.Duration) error {
+	if d != time.Second {
+		return c.testClock.Wait(ctx, d)
+	}
+	release := make(chan struct{})
+	select {
+	case c.steps <- release:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case <-release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func assistantAskLifetime(t *testing.T, mode string) {
+	f, chat := newAssistantFixture(t)
+	clock := assistantWaitClock{testClock: f.clock, steps: make(chan chan struct{})}
+	f.e.deps.Clock = clock
+	f.e.deps.Judge = &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
+		return nil, errors.New("judge unavailable")
+	}}
+	path := filepath.Join(f.dir, "action.txt")
+	turn := queueAssistant(t, f, chat, "write the action")
+	outputs := make(chan string, 1)
+	reply := make(chan struct{})
+	f.provider.set("/designer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return response(toolCall("write_file", map[string]any{"path": path, "content": "approved content"})), nil
+		}
+		for _, item := range req.Items {
+			if item.Kind == "function_call_output" {
+				outputs <- item.Output
+			}
+		}
+		select {
+		case <-reply:
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+		return response(toolCall("reply", map[string]any{"text": "done"})), nil
+	})
+	f.tick()
+	release := assistantAskWait(t, f, clock, outputs)
+	asks, err := f.db.PendingAssistantAsks(f.ctx)
+	designOK(t, err)
+	if len(asks) != 1 || asks[0].Path != path {
+		t.Fatal("missing approval", asks)
+	}
+	ask := asks[0]
+	if mode == "long wait" {
+		f.clock.advance(11 * time.Minute)
+		close(release)
+		release = assistantAskWait(t, f, clock, outputs)
+		_, err = f.db.DecideAssistantAsk(f.ctx, ask.RunID, ask.Seq, "allow", "human", f.clock.Now())
+		designOK(t, err)
+	} else {
+		f.write("action.txt", "changed while waiting")
+		if strings.HasPrefix(mode, "close write") {
+			checkAssistantCloseRetry(t, f, chat, clock, release, ask, outputs, mode == "close write canceled")
+			if mode == "close write canceled" {
+				return
+			}
+			release = nil
+		}
+	}
+	if release != nil {
+		close(release)
+	}
+	output := awaitSignal(t, f.waitCtx, outputs)
+	data, err := os.ReadFile(path)
+	designOK(t, err)
+	if mode == "long wait" {
+		if string(data) != "approved content" || strings.Contains(output, "tool_denied") {
+			t.Fatal("late approval did not execute", string(data), output)
+		}
+	} else {
+		checkAssistantAskClosed(t, f, ask)
+		if string(data) != "changed while waiting" || !strings.Contains(output, "tool_denied") {
+			t.Fatal("changed target was written", string(data), output)
+		}
+	}
+	close(reply)
+	finishDesigner(t, f)
+	if row := readDesignTurn(t, f, turn); row.Answer != "done" || row.Error != "" {
+		t.Fatal(row)
+	}
+}
+
+func assistantAskWait(t *testing.T, f *fixture, clock assistantWaitClock, outputs <-chan string) chan struct{} {
+	select {
+	case release := <-clock.steps:
+		return release
+	case output := <-outputs:
+		t.Fatal("tool returned before approval or durable close", output)
+	case <-f.waitCtx.Done():
+		t.Fatal("approval wait did not arrive before test deadline")
+	}
+	return nil
+}
+
+func checkAssistantCloseRetry(t *testing.T, f *fixture, chat int64, clock assistantWaitClock, release chan struct{}, ask store.AssistantAsk, outputs <-chan string, stop bool) {
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	designOK(t, err)
+	defer db.Close()
+	_, err = db.ExecContext(f.ctx, `CREATE TRIGGER deny_ask_close BEFORE INSERT ON events WHEN json_extract(NEW.payload,'$.assistant_decision.decision')='closed' BEGIN SELECT RAISE(FAIL,'close denied'); END`)
+	designOK(t, err)
+	close(release)
+	retry := assistantAskWait(t, f, clock, outputs)
+	decision, err := f.db.AssistantDecision(f.ctx, ask.RunID, ask.Seq)
+	designOK(t, err)
+	if decision != "" || !strings.Contains(f.log.String(), "close denied") {
+		t.Fatal("first close did not fail before retry", decision, f.log.String())
+	}
+	if stop {
+		f.e.designers[chat].cancel()
+		finishDesigner(t, f)
+		state, err := f.db.AssistantAskState(f.ctx, ask.RunID, ask.Seq)
+		designOK(t, err)
+		_, err = f.db.DecideAssistantAsk(f.ctx, ask.RunID, ask.Seq, "allow", "human", f.clock.Now())
+		if state != "closed" || !errors.Is(err, store.ErrAssistantAskExpired) {
+			t.Fatal("canceled run left an open approval", state, err)
+		}
+		return
+	}
+	_, err = db.ExecContext(f.ctx, `DROP TRIGGER deny_ask_close`)
+	designOK(t, err)
+	f.clock.advance(time.Second)
+	close(retry)
+}
+
+func checkAssistantAskClosed(t *testing.T, f *fixture, ask store.AssistantAsk) {
+	active, err := f.db.AssistantRunActive(f.ctx, ask.RunID)
+	designOK(t, err)
+	decision, err := f.db.AssistantDecision(f.ctx, ask.RunID, ask.Seq)
+	designOK(t, err)
+	if !active || decision != "closed" {
+		t.Fatal("request did not close while run remains active", active, decision)
+	}
+	_, err = f.db.DecideAssistantAsk(f.ctx, ask.RunID, ask.Seq, "allow", "human", f.clock.Now())
+	if !errors.Is(err, store.ErrAssistantAskExpired) {
+		t.Fatal("closed request accepted late approval", err)
+	}
 }
 
 func queueAssistant(t *testing.T, f *fixture, chat int64, text string) store.DesignTurn {

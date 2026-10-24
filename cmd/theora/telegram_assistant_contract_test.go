@@ -116,35 +116,70 @@ func telegramChatInput(t *testing.T) {
 
 func telegramChatApproval(t *testing.T) {
 	testHome(t)
-	b, s, api := newTelegramTest(t)
-	telegramBind(t, b, s)
-	ctx, at := context.Background(), time.Now()
-	chat, _, run := assistantConsoleAsk(t, s, at)
-	room, _, err := s.DesignChat(ctx, chat)
-	designOK(t, err)
-	if room.Kind != "" {
-		t.Fatal(room)
-	}
-	designOK(t, b.notify(ctx, s))
-	designOK(t, b.notify(ctx, s))
-	if len(api.sends) != 2 || api.sends[0]["reply_markup"] == nil {
-		t.Fatal(api.sends)
-	}
-	card := api.sends[0]["text"].(string)
-	if !strings.HasPrefix(card, "🔐 비서 승인 요청 (10분)") || !strings.Contains(card, "항상") {
-		t.Fatal(card)
-	}
-	for _, tc := range []struct{ text, want string }{{"나중에", ""}, {"승인", "allow"}, {"거부", "allow"}} {
-		m := &telegramMessage{ID: 10, Chat: telegramChat{ID: 42}, Text: tc.text, Reply: &telegramMessage{ID: 1, Text: card}}
-		b.accept(ctx, s, b.session, telegramUpdate{Message: m})
-		decision, err := s.AssistantDecision(ctx, run, 1)
-		designOK(t, err)
-		if decision != tc.want {
-			t.Fatal(tc, decision, api.sends)
-		}
-	}
-	if pending, err := s.PendingBriefing(ctx, at); err != nil || pending != nil {
-		t.Fatal(pending, err)
+	for _, tc := range []struct{ name, state, text, want, reply string }{
+		{"allow", "", "승인", "allow", "비서 승인을 기록했습니다"},
+		{"deny", "", "거부", "deny", "비서 거부을 기록했습니다"},
+		{"closed", "closed", "승인", "closed", "만료됨"},
+		{"decided", "deny", "승인", "deny", "이미 처리됨"},
+		{"closed old title", "closed", "승인", "closed", "만료됨"},
+		{"decided truncated", "deny", "승인", "deny", "이미 처리됨"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, s, api := newTelegramTest(t)
+			telegramBind(t, b, s)
+			ctx, at := context.Background(), time.Now()
+			chat, _, run := assistantConsoleAsk(t, s, at.Add(-11*time.Minute))
+			room, _, err := s.DesignChat(ctx, chat)
+			designOK(t, err)
+			if room.Kind != "" {
+				t.Fatal(room)
+			}
+			designOK(t, b.notify(ctx, s))
+			designOK(t, b.notify(ctx, s))
+			if len(api.sends) != 2 || api.sends[0]["reply_markup"] == nil {
+				t.Fatal(api.sends)
+			}
+			card := api.sends[0]["text"].(string)
+			if !strings.HasPrefix(card, "🔐 비서 승인 요청\n") || !strings.Contains(card, "항상") {
+				t.Fatal(card)
+			}
+			if tc.state != "" {
+				by := "human"
+				if tc.state == "closed" {
+					by = "engine"
+				}
+				_, err := s.DecideAssistantAsk(ctx, run, 1, tc.state, by, at)
+				designOK(t, err)
+			}
+			switch tc.name {
+			case "closed old title":
+				card = strings.Replace(card, "🔐 비서 승인 요청\n", "🔐 비서 승인 요청 (10분)\n", 1)
+			case "decided truncated":
+				card = telegramAssistantConsole
+			}
+			m := &telegramMessage{ID: 10, Chat: telegramChat{ID: 42}, Text: tc.text, Reply: &telegramMessage{ID: 1, Text: card}}
+			if tc.state == "" {
+				m.Text = "나중에"
+				b.accept(ctx, s, b.session, telegramUpdate{Message: m})
+				decision, err := s.AssistantDecision(ctx, run, 1)
+				designOK(t, err)
+				if decision != "" {
+					t.Fatal(decision)
+				}
+				m.Text = tc.text
+			}
+			b.accept(ctx, s, b.session, telegramUpdate{Message: m})
+			decision, err := s.AssistantDecision(ctx, run, 1)
+			designOK(t, err)
+			if decision != tc.want || api.sends[len(api.sends)-1]["text"] != tc.reply {
+				t.Fatal(tc, decision, api.sends)
+			}
+			pending, err := s.PendingBriefing(ctx, at)
+			designOK(t, err)
+			if pending != nil {
+				t.Fatal(pending)
+			}
+		})
 	}
 }
 

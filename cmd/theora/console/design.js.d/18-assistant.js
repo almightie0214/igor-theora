@@ -1,12 +1,4 @@
- function assistantClocks(root) {
-  for(const clock of root.querySelectorAll('[data-ask-until]')) {
-   const seconds=Math.max(0,Math.ceil((Date.parse(clock.dataset.askUntil)-Date.now())/1000));
-   clock.textContent=`${t('(남은 시간 {0}:{1})',Math.floor(seconds/60),String(seconds%60).padStart(2,'0'))}`;
-   if(!seconds)clock.closest('.assistant-ask').innerHTML=`<p data-ask-result>${t("만료 · 실행하지 않음")}</p>`;
-  }
- }
  function bindAssistant(root) {
-  assistantClocks(root);
   for(const button of root.querySelectorAll('[data-assistant-decision]'))button.onclick=async()=>{
    const card=button.closest('.assistant-ask');
    for(const b of card.querySelectorAll('button'))b.disabled=true;

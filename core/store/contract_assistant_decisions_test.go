@@ -31,7 +31,7 @@ func checkAssistantAskDecisions(t *testing.T) {
 			s := newStore(t)
 			_, _, run := newAssistantAsk(t, s, true)
 			ctx := context.Background()
-			asks, err := s.PendingAssistantAsks(ctx, designAt())
+			asks, err := s.PendingAssistantAsks(ctx)
 			if err != nil || len(asks) != 1 || asks[0].RunID != run || asks[0].Seq != 1 || asks[0].Rule == nil {
 				t.Fatal(asks, err)
 			}
@@ -45,7 +45,7 @@ func checkAssistantAskDecisions(t *testing.T) {
 			}
 			_, err = s.DecideAssistantAsk(ctx, run, 1, "always", "human", designAt())
 			designError(t, err, ErrAssistantAskDecided)
-			asks, err = s.PendingAssistantAsks(ctx, designAt())
+			asks, err = s.PendingAssistantAsks(ctx)
 			if err != nil || len(asks) != 0 {
 				t.Fatal(asks, err)
 			}
@@ -55,33 +55,50 @@ func checkAssistantAskDecisions(t *testing.T) {
 
 func checkAssistantAskExpired(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"timeout", "closed", "stopped", "answered", "missing", "no rule", "bad decision", "bad by"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		state   string
+		saved   string
+		reject  bool
+		want    error
+		pending int
+	}{
+		{"timeout", "decided", "allow", false, nil, 0},
+		{"closed", "closed", "closed", true, ErrAssistantAskExpired, 0},
+		{"finished", "closed", "", true, ErrAssistantAskExpired, 0},
+		{"stopped", "closed", "", true, ErrAssistantAskExpired, 0},
+		{"answered", "closed", "", true, ErrAssistantAskExpired, 0},
+		{"missing", "closed", "", true, ErrAssistantAskExpired, 1},
+		{"no rule", "open", "", true, nil, 1},
+		{"bad decision", "open", "", true, nil, 1},
+		{"bad by", "open", "", true, ErrInvalidBy, 1},
+		{"human closed", "open", "", true, nil, 1},
+		{"engine allow", "open", "", true, nil, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s := newStore(t)
 			chat, turn, run := newAssistantAsk(t, s, false)
 			ctx := context.Background()
-			var now time.Time
-			decision, by, seq := "allow", "human", int64(1)
-			decision, by, seq, now = assistantAskCase(t, s, chat, turn, run, mode)
+			decision, by, seq, now := assistantAskCase(t, s, chat, turn, run, tc.name)
 			_, err := s.DecideAssistantAsk(ctx, run, seq, decision, by, now)
-			if err == nil {
-				t.Fatal("invalid decision accepted")
+			if (err != nil) != tc.reject {
+				t.Fatal("decision acceptance", err)
 			}
-			switch mode {
-			case "timeout", "closed", "stopped", "answered", "missing":
-				designError(t, err, ErrAssistantAskExpired)
+			if tc.want != nil {
+				designError(t, err, tc.want)
 			}
 			saved, err := s.AssistantDecision(ctx, run, 1)
-			if err != nil || saved != "" {
-				t.Fatal("invalid decision persisted", saved, err)
+			if err != nil || saved != tc.saved {
+				t.Fatal("saved decision", saved, err)
 			}
-			switch mode {
-			case "timeout", "closed", "stopped", "answered":
-				asks, err := s.PendingAssistantAsks(ctx, now)
-				if err != nil || len(asks) != 0 {
-					t.Fatal(asks, err)
-				}
+			state, err := s.AssistantAskState(ctx, run, seq)
+			if err != nil || state != tc.state {
+				t.Fatal("request state", state, err)
+			}
+			asks, err := s.PendingAssistantAsks(ctx)
+			if err != nil || len(asks) != tc.pending {
+				t.Fatal(asks, err)
 			}
 		})
 	}
@@ -89,24 +106,81 @@ func checkAssistantAskExpired(t *testing.T) {
 
 func checkAssistantAskConcurrent(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "core.sqlite3")
-	s, err := Open(path)
-	designError(t, err, nil)
-	defer s.Close()
-	other, err := Open(path)
-	designError(t, err, nil)
-	defer other.Close()
-	_, _, run := newAssistantAsk(t, s, true)
-	results := make(chan error, 2)
-	for _, db := range []*Store{s, other} {
-		go func() {
-			_, err := db.DecideAssistantAsk(context.Background(), run, 1, "always", "human", designAt())
-			results <- err
-		}()
-	}
-	a, b := <-results, <-results
-	if !(a == nil && errors.Is(b, ErrAssistantAskDecided) || b == nil && errors.Is(a, ErrAssistantAskDecided)) {
-		t.Fatal(a, b)
+	for _, tc := range []struct {
+		name   string
+		first  string
+		second string
+		race   bool
+	}{
+		{"human human", "always", "always", true},
+		{"human first", "allow", "closed", false},
+		{"engine first", "closed", "allow", false},
+		{"human engine race", "allow", "closed", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "core.sqlite3")
+			s, err := Open(path)
+			designError(t, err, nil)
+			defer s.Close()
+			other, err := Open(path)
+			designError(t, err, nil)
+			defer other.Close()
+			ctx := context.Background()
+			_, _, run := newAssistantAsk(t, s, true)
+			type result struct {
+				decision string
+				err      error
+			}
+			results := make(chan result, 2)
+			decide := func(db *Store, decision string) {
+				by := "human"
+				if decision == "closed" {
+					by = "engine"
+				}
+				_, err := db.DecideAssistantAsk(ctx, run, 1, decision, by, designAt())
+				results <- result{decision, err}
+			}
+			if tc.race {
+				go decide(s, tc.first)
+				go decide(other, tc.second)
+			} else {
+				decide(s, tc.first)
+				decide(other, tc.second)
+			}
+			a, b := <-results, <-results
+			if a.err != nil {
+				a, b = b, a
+			}
+			if a.err != nil {
+				t.Fatal("no accepted decision", a.err, b.err)
+			}
+			if !tc.race && a.decision != tc.first {
+				t.Fatal("first transition did not win", a.decision)
+			}
+			wantErr, wantState := ErrAssistantAskDecided, "decided"
+			if a.decision == "closed" {
+				wantErr, wantState = ErrAssistantAskExpired, "closed"
+			}
+			if !errors.Is(b.err, wantErr) {
+				t.Fatal("second decision result", b.err, wantErr)
+			}
+			var count int
+			designError(t, s.db.QueryRow(`SELECT count(*) FROM events WHERE run_id=? AND json_extract(payload,'$.assistant_decision.seq')=1`, run).Scan(&count), nil)
+			if count != 1 {
+				t.Fatal("termination records", count)
+			}
+			for _, db := range []*Store{s, other} {
+				state, err := db.AssistantAskState(ctx, run, 1)
+				if err != nil || state != wantState {
+					t.Fatal(state, err)
+				}
+				saved, err := db.AssistantDecision(ctx, run, 1)
+				if err != nil || saved != a.decision {
+					t.Fatal(saved, err)
+				}
+			}
+		})
 	}
 }
 
@@ -173,8 +247,15 @@ func assistantAskCase(t *testing.T, s *Store, chat, turn, run int64, mode string
 	decision, by, seq, now = "allow", "human", 1, designAt()
 	switch mode {
 	case "timeout":
-		now = now.Add(10 * time.Minute)
+		now = now.Add(11 * time.Minute)
+		asks, err := s.PendingAssistantAsks(ctx)
+		if err != nil || len(asks) != 1 {
+			t.Fatal("old open request missing", asks, err)
+		}
 	case "closed":
+		_, err := s.DecideAssistantAsk(ctx, run, 1, "closed", "engine", now)
+		designError(t, err, nil)
+	case "finished":
 		designError(t, s.FinishRun(ctx, run, "interrupted", "interrupted", "", Usage{}, now), nil)
 	case "stopped":
 		designError(t, s.StopDesignTurn(ctx, chat, turn, now), nil)
@@ -188,6 +269,10 @@ func assistantAskCase(t *testing.T, s *Store, chat, turn, run int64, mode string
 		decision = "bad"
 	case "bad by":
 		by = "model"
+	case "human closed":
+		decision = "closed"
+	case "engine allow":
+		by = "engine"
 	}
 
 	return

@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
@@ -18,7 +17,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func assistantTurnFields(ctx context.Context, s *store.Store, project string, row consoleRow, now time.Time) error {
+func assistantTurnFields(ctx context.Context, s *store.Store, project string, row consoleRow) error {
 	run := row["run_id"].(int64)
 	events, err := s.Events(ctx, run)
 	if err != nil {
@@ -28,7 +27,7 @@ func assistantTurnFields(ctx context.Context, s *store.Store, project string, ro
 	if err != nil {
 		return err
 	}
-	if err := assistantTurnNotes(events, active, now, row); err != nil {
+	if err := assistantTurnNotes(events, active, row); err != nil {
 		return err
 	}
 	if active || row["stopping"] == true || row["answer"] == "" && row["error"] == "" {
@@ -42,7 +41,7 @@ func assistantTurnFields(ctx context.Context, s *store.Store, project string, ro
 	return err
 }
 
-func assistantTurnNotes(events []store.Event, active bool, now time.Time, row consoleRow) error {
+func assistantTurnNotes(events []store.Event, active bool, row consoleRow) error {
 	run := row["run_id"].(int64)
 	asks, blocked := []consoleRow{}, []json.RawMessage{}
 	decisions := map[int64]string{}
@@ -76,9 +75,11 @@ func assistantTurnNotes(events []store.Event, active bool, now time.Time, row co
 		status := decisions[request.Seq]
 		if status == "" {
 			status = "pending"
-			if !active || !now.Before(request.At.Add(10*time.Minute)) {
+			if !active {
 				status = "expired"
 			}
+		} else if status == "closed" {
+			status = "expired"
 		}
 		ask["status"] = status
 	}

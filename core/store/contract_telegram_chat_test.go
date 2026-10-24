@@ -106,7 +106,7 @@ func checkTelegramChatKind(t *testing.T, s *Store, chat int64) {
 	}
 	telegramRun := askRun(t, s, turn, 1, at)
 	generalRun := askRun(t, s, generalTurn, 1, at)
-	asks, err := s.PendingAssistantAsks(ctx, at)
+	asks, err := s.PendingAssistantAsks(ctx)
 	designError(t, err, nil)
 	if len(asks) != 2 || asks[0].RunID != telegramRun || asks[1].RunID != generalRun {
 		t.Fatalf("asks = %+v", asks)
@@ -131,7 +131,7 @@ func checkAskReadsByRun(t *testing.T, s *Store, at time.Time) {
 	if err := s.FinishRun(ctx, run, "succeeded", "", "", Usage{}, at); err != nil {
 		t.Fatal(err)
 	}
-	asks, err := s.PendingAssistantAsks(ctx, at)
+	asks, err := s.PendingAssistantAsks(ctx)
 	designError(t, err, nil)
 	for _, ask := range asks {
 		if ask.RunID == run {
