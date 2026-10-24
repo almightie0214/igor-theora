@@ -19,11 +19,12 @@ async function pick(code='en') {
  $('language-menu').querySelector(`[data-language="${code}"] .menu-label`).click();await flush();
 }
 const menu=$('language-menu');$('language').click();
-assert.deepEqual(menu.querySelectorAll('[data-language]').map(n=>[n.dataset.language,n.textContent]),[['ko','한국어'],['en','English'],['ja','日本語'],['zh-Hans','简体中文'],['zh-Hant','繁體中文']]);
+assert.deepEqual(menu.querySelectorAll('[data-language]').map(n=>[n.dataset.language,n.textContent]),L.languages.map(({code,name})=>[code,name]));
+assert.equal(menu.querySelector('[data-language="de"]').textContent,'Extra & <Language>');
 assert.equal(menu.querySelector('[aria-checked="true"]').dataset.language,'ko');
 assert.equal(document.activeElement,menu.querySelector('[data-language="ko"]'));
 function key(value){document.activeElement.dispatchEvent({type:'keydown',key:value,bubbles:true,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}});}
-key('End');assert.equal(document.activeElement.dataset.language,'zh-Hant');
+key('End');assert.equal(document.activeElement.dataset.language,L.languages.at(-1).code);
 key('Home');assert.equal(document.activeElement.dataset.language,'ko');key('Escape');
 assert.equal(menu.matches(':popover-open'),false);assert.equal(document.activeElement,$('language'));
 run('window.innerWidth=390');
@@ -35,13 +36,16 @@ $('toolbar-more').click();await flush();assert.equal($('language').checkVisibili
 $('language').querySelector('[data-icon]').click();await flush();
 assert.equal($('toolbar-menu').matches(':popover-open'),true);assert.equal(menu.matches(':popover-open'),true);assert.equal($('language').checkVisibility(),true);
 assert.equal(document.activeElement,menu.querySelector('[aria-checked="true"]'));
-key('ArrowDown');assert.equal(document.activeElement.dataset.language,'en');key('ArrowUp');assert.equal(document.activeElement.dataset.language,'ko');
+const currentLanguage=L.languages.findIndex(({code})=>code===L.langCode);
+key('ArrowDown');assert.equal(document.activeElement.dataset.language,L.languages[(currentLanguage+1)%L.languages.length].code);
+key('ArrowUp');assert.equal(document.activeElement.dataset.language,L.langCode);
 key('Escape');await flush();assert.equal(menu.matches(':popover-open'),false);assert.equal($('toolbar-menu').matches(':popover-open'),true);assert.equal(document.activeElement,$('language'));
 $('language').click();await flush();assert.equal(menu.matches(':popover-open'),true);
 $('language').click();await flush();assert.equal(menu.matches(':popover-open'),false);assert.equal($('toolbar-menu').matches(':popover-open'),true);
 await pick('ko');assert.equal(languageWrites().length,0);
 boot('http://fixture.invalid/tasks');await flush();trackReload();
-await pick();assert.equal(reloads,1);assert.equal($('language-confirm'),null);
+await pick('de');assert.equal(reloads,1);assert.deepEqual(JSON.parse(languageWrites().at(-1).options.body),{language:'de'});
+await pick();assert.equal(reloads,2);assert.equal($('language-confirm'),null);
 assert.deepEqual(JSON.parse(languageWrites().at(-1).options.body),{language:'en'});
 
 $('content').innerHTML='<textarea id="draft"></textarea>';$('draft').value='unsent';
@@ -49,10 +53,10 @@ const before=languageWrites().length;
 await pick();assert.equal(document.body.inert,true);assert.ok($('language-confirm').open);
 $('language-confirm').querySelector('[data-action="dialog-cancel"]').click();await flush();
 assert.equal(document.body.inert,false);assert.equal($('draft').value,'unsent');assert.equal(languageWrites().length,before);
-await pick();$('language-confirm').querySelector('[data-action="dialog-confirm"]').click();await flush();assert.equal(reloads,2);
+await pick();$('language-confirm').querySelector('[data-action="dialog-confirm"]').click();await flush();assert.equal(reloads,3);
 run(`const languageFetch=fetch;fetch=async(path,options)=>path==='/settings/language'?{ok:false,status:500,text:async()=>JSON.stringify({error:'language disk full'})}:languageFetch(path,options);`);
 await pick();$('language-confirm').querySelector('[data-action="dialog-confirm"]').click();await flush();
-assert.equal(reloads,2);assert.equal(document.body.inert,false);assert.equal($('draft').value,'unsent');assert.match($('toasts').textContent,/language disk full/);
+assert.equal(reloads,3);assert.equal(document.body.inert,false);assert.equal($('draft').value,'unsent');assert.match($('toasts').textContent,/language disk full/);
 
 boot('http://fixture.invalid/tasks');await flush();trackReload();
 $('content').innerHTML='<input id="max-parallel-tasks" value="2"><input id="compaction-percent" value="80" data-current="80">';

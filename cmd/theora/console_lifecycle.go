@@ -7,9 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func (c *consoleControl) lifecycle(ctx context.Context, path string, target consoleTarget) (consoleRow, int, error) {
+	language := lang.Current()
 	if path == "/engine/start" {
 		return c.startExecutionEngine(ctx, target)
 	}
@@ -33,7 +36,7 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string, target cons
 	switch path {
 	case "/engine/stop", "/quota/refresh", "/engine/reload":
 		if !running {
-			return nil, 409, errors.New("엔진이 꺼져 있다")
+			return nil, 409, errors.New(lang.Text(language, "엔진이 꺼져 있다"))
 		}
 		name := "stop"
 		if path == "/quota/refresh" {
@@ -48,7 +51,7 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string, target cons
 		return consoleRow{}, 200, nil
 	case "/ui/update":
 		if !c.uiUpdate.ready(state, c.now()) {
-			return nil, 409, errors.New("새 UI 버전이 없다")
+			return nil, 409, errors.New(lang.Text(language, "새 UI 버전이 없다"))
 		}
 		next, err := nextChildBinary(c.home)
 		return consoleRow{"next": next}, statusForError(err), err
@@ -58,6 +61,7 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string, target cons
 
 // The cold parent owns activation and reset, so it must acquire its own control lock.
 func (c *consoleControl) startExecutionEngine(ctx context.Context, target consoleTarget) (consoleRow, int, error) {
+	language := lang.Current()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	parent, err := consoleExecutionParent(target.Path)
@@ -65,7 +69,7 @@ func (c *consoleControl) startExecutionEngine(ctx context.Context, target consol
 		return nil, 500, err
 	}
 	if parent.PID > 0 && processAlive(parent.PID) || c.executionProcess(target.Path) != nil {
-		return nil, 409, errors.New("엔진이 이미 실행 중이다")
+		return nil, 409, errors.New(lang.Text(language, "엔진이 이미 실행 중이다"))
 	}
 	control, err := target.Store.ExecutionControl(ctx)
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -25,18 +26,19 @@ type designInput struct {
 }
 
 func (in designInput) turnInput(answer bool) (store.DesignTurnInput, error) {
+	language := lang.Current()
 	input := store.DesignTurnInput{Text: in.Text, Mode: in.Mode, RequestID: in.RequestID, RequestedModel: in.Model, AcceptsChoices: in.AcceptsChoices}
 	for _, a := range in.Attachments {
 		input.Attachments = append(input.Attachments, store.DesignAttachment{Name: a.Name, Mime: a.Mime, Data: a.Data})
 	}
 	if in.Chat < 0 || len(in.Text) > 32768 || (!answer && strings.TrimSpace(in.Text) == "" && len(in.Attachments) == 0) {
-		return input, errors.New("메시지는 text 또는 첨부가 있어야 하며 text는 32 KiB 이하입니다")
+		return input, errors.New(lang.Text(language, "메시지는 text 또는 첨부가 있어야 하며 text는 32 KiB 이하입니다"))
 	}
 	if in.Mode != "" && in.Mode != "send" && in.Mode != "queue" && in.Mode != "steer" {
-		return input, errors.New("mode는 queue 또는 steer여야 합니다")
+		return input, errors.New(lang.Text(language, "mode는 queue 또는 steer여야 합니다"))
 	}
 	if (in.Mode == "queue" || in.Mode == "steer" || answer) && strings.TrimSpace(in.RequestID) == "" {
-		return input, errors.New("request_id가 필요합니다")
+		return input, errors.New(lang.Text(language, "request_id가 필요합니다"))
 	}
 	return input, nil
 }
@@ -64,6 +66,7 @@ func designDeliveryFields(row consoleRow, d store.DesignDelivery) {
 }
 
 func (c *consoleControl) designQueue(ctx context.Context, path string, data []byte, s *store.Store, target consoleTarget) (consoleRow, int, error) {
+	language := lang.Current()
 	var in struct {
 		designInput
 		Turn    int64  `json:"turn"`
@@ -73,7 +76,7 @@ func (c *consoleControl) designQueue(ctx context.Context, path string, data []by
 		return nil, 400, err
 	}
 	if in.Chat <= 0 || in.Turn <= 0 || in.Version == nil || *in.Version < 0 {
-		return nil, 400, errors.New("chat, turn, edit_version을 확인하세요")
+		return nil, 400, errors.New(lang.Text(language, "chat, turn, edit_version을 확인하세요"))
 	}
 	var d store.DesignDelivery
 	var err error
@@ -99,6 +102,7 @@ func (c *consoleControl) designQueue(ctx context.Context, path string, data []by
 }
 
 func checkDesignModel(role config.Role, roles map[string][]config.Role, models config.Models) error {
+	language := lang.Current()
 	savedEffort, savedTier := false, false
 	for _, r := range consoleRoleEntries(roles) {
 		if r.Provider == role.Provider && r.Model == role.Model {
@@ -109,17 +113,18 @@ func checkDesignModel(role config.Role, roles map[string][]config.Role, models c
 	caps := models.Capabilities[role.Provider+":"+role.Model]
 	levels := caps.ReasoningEfforts
 	if role.Effort == "" || !savedEffort && levels != nil && !containsAccount(levels, role.Effort) {
-		return errors.New("모델 provider와 effort를 확인하세요")
+		return errors.New(lang.Text(language, "모델 provider와 effort를 확인하세요"))
 	}
 	return checkDesignTier(role, caps.ServiceTiers, savedTier)
 }
 
 func checkDesignTier(role config.Role, tiers []config.ModelServiceTier, saved bool) error {
+	language := lang.Current()
 	if role.ServiceTier == "" || role.ServiceTier == "default" {
 		return nil
 	}
 	if role.Provider != "codex" {
-		return errors.New("service_tier는 codex provider에만 쓴다")
+		return errors.New(lang.Text(language, "service_tier는 codex provider에만 쓴다"))
 	}
 	if saved || tiers == nil {
 		return nil
@@ -129,5 +134,5 @@ func checkDesignTier(role config.Role, tiers []config.ModelServiceTier, saved bo
 			return nil
 		}
 	}
-	return errors.New("이 모델에서 확인되지 않은 service_tier입니다")
+	return errors.New(lang.Text(language, "이 모델에서 확인되지 않은 service_tier입니다"))
 }

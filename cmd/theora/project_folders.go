@@ -11,9 +11,12 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func projectFoldersAPI(r *http.Request) (any, error, int) {
+	language := lang.Current()
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
 		return nil, consoleInvalid("invalid project query encoding"), 400
@@ -32,9 +35,9 @@ func projectFoldersAPI(r *http.Request) (any, error, int) {
 	entries, err := os.ReadDir(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, errors.New("폴더가 없습니다"), 404
+			return nil, errors.New(lang.Text(language, "폴더가 없습니다")), 404
 		}
-		return nil, fmt.Errorf("폴더를 읽지 못했습니다: %w", err), 500
+		return nil, fmt.Errorf(lang.Text(language, "폴더를 읽지 못했습니다: %w"), err), 500
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		a, b := entries[i].Name(), entries[j].Name()
@@ -74,23 +77,25 @@ func projectFolderRoots() []consoleRow {
 }
 
 func projectFolderCheck(path string) (int, error) {
+	language := lang.Current()
 	if err := consoleProjectPathError(path); err != nil {
 		return 400, err
 	}
 	info, err := os.Stat(filepath.Clean(path))
 	if errors.Is(err, fs.ErrNotExist) {
-		return 404, errors.New("폴더가 없습니다")
+		return 404, errors.New(lang.Text(language, "폴더가 없습니다"))
 	}
 	if err != nil {
-		return 500, fmt.Errorf("폴더를 읽지 못했습니다: %w", err)
+		return 500, fmt.Errorf(lang.Text(language, "폴더를 읽지 못했습니다: %w"), err)
 	}
 	if !info.IsDir() {
-		return 400, errors.New("폴더가 아닙니다")
+		return 400, errors.New(lang.Text(language, "폴더가 아닙니다"))
 	}
 	return 200, nil
 }
 
 func projectFolderCreate(data []byte) (consoleRow, int, error) {
+	language := lang.Current()
 	var input struct {
 		Path string `json:"path"`
 		Name string `json:"name"`
@@ -106,17 +111,17 @@ func projectFolderCreate(data []byte) (consoleRow, int, error) {
 	}
 	name := strings.TrimSpace(input.Name)
 	if name == "" {
-		return nil, 400, errors.New("폴더 이름을 입력하세요")
+		return nil, 400, errors.New(lang.Text(language, "폴더 이름을 입력하세요"))
 	}
 	if name == "." || name == ".." || strings.ContainsAny(name, `\/:*?"<>|`) || strings.ContainsFunc(name, unicode.IsControl) || strings.HasSuffix(name, ".") {
-		return nil, 400, errors.New("폴더 이름에 쓸 수 없는 글자가 있습니다")
+		return nil, 400, errors.New(lang.Text(language, "폴더 이름에 쓸 수 없는 글자가 있습니다"))
 	}
 	path := filepath.Join(input.Path, name)
 	if err := os.Mkdir(path, 0o755); err != nil {
 		if errors.Is(err, fs.ErrExist) {
-			return nil, 400, errors.New("이미 있는 이름입니다")
+			return nil, 400, errors.New(lang.Text(language, "이미 있는 이름입니다"))
 		}
-		return nil, 500, fmt.Errorf("폴더를 만들지 못했습니다: %w", err)
+		return nil, 500, fmt.Errorf(lang.Text(language, "폴더를 만들지 못했습니다: %w"), err)
 	}
 	return consoleRow{"path": path}, 200, nil
 }

@@ -6,10 +6,12 @@ import (
 	"errors"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func (c *consoleControl) designStop(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
+	language := lang.Current()
 	s := target.Store
 	var input struct {
 		Chat int64 `json:"chat"`
@@ -19,12 +21,12 @@ func (c *consoleControl) designStop(ctx context.Context, data []byte, target con
 		return nil, 400, err
 	}
 	if input.Chat <= 0 || input.Turn <= 0 {
-		return nil, 400, errors.New("chat과 turn은 양수여야 합니다")
+		return nil, 400, errors.New(lang.Text(language, "chat과 turn은 양수여야 합니다"))
 	}
 	err := s.StopDesignTurn(ctx, input.Chat, input.Turn, c.now())
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return nil, 404, errors.New("대화 또는 턴을 찾을 수 없습니다")
+		return nil, 404, errors.New(lang.Text(language, "대화 또는 턴을 찾을 수 없습니다"))
 	case errors.Is(err, store.ErrDesignTurnChatMismatch), errors.Is(err, store.ErrDesignTurnNotPending):
 		return nil, 409, err
 	case err != nil:

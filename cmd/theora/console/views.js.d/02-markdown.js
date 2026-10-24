@@ -10,18 +10,18 @@ function mdHash(text) {
  return (hash>>>0).toString(16);
 }
 function mdPlaceRoute(path) {
- const plain={design:'대화',tasks:'Task 보드',done:'작업 이력',projects:'프로젝트',usage:'사용량',compare:'비교',settings:'설정'};
+ const plain={design:t('대화'),tasks:t('Task 보드'),done:t('작업 이력'),projects:t('프로젝트'),usage:t('사용량'),compare:t('비교'),settings:t('설정')};
  if(Object.hasOwn(plain,path))return {href:'/'+path,name:plain[path],scoped:['tasks','done'].includes(path)};
  const chat=/^design\/([1-9]\d*)$/.exec(path);
- if(chat)return {href:'/'+path,name:'대화 '+chat[1],scoped:true};
+ if(chat)return {href:'/'+path,name:t('대화 {0}',chat[1]),scoped:true};
  const slug='[a-z0-9][a-z0-9-]{0,39}', task=new RegExp('^task/('+slug+')/('+slug+')$').exec(path);
  if(task)return {href:'/'+path,name:'Task '+task[2],scoped:true,task:true};
  const goal=new RegExp('^goal/('+slug+')$').exec(path);
  if(goal)return {href:'/projects',name:'Goal '+goal[1],scoped:true,goal:goal[1]};
  const report=/^compare\/report\/([a-z0-9-]{1,24})$/.exec(path);
- if(report)return {href:'/'+path,name:'비교 '+report[1]};
+ if(report)return {href:'/'+path,name:t('비교 {0}',report[1])};
  const tab=path.startsWith('settings/')&&settingsMenus.find(([key])=>path==='settings/'+key);
- return tab?{href:'/'+path,name:'설정 · '+tab[1]}:null;
+ return tab?{href:'/'+path,name:t('설정 · {0}',t(tab[1]))}:null;
 }
 function mdPlace(url,project,label) {
  const parsed=/^theora:\/\/([a-z0-9/-]+)(?:\?([A-Za-z0-9/?=&%._~-]+))?$/.exec(url.replace(/&amp;/g,'&'));
@@ -43,7 +43,7 @@ function mdPlace(url,project,label) {
  if(place.scoped&&source&&!place.goal)params.push((['tasks','done'].includes(parsed[1])?'project':'source')+'='+encodeURIComponent(source));
  if(query.has('run')) {
   if(!/^[1-9]\d*$/.test(query.get('run')))return '';
-  params.push('run='+query.get('run'));place.name+=' · 실행 '+query.get('run');
+  params.push('run='+query.get('run'));place.name+=t(' · 실행 {0}',query.get('run'));
  }
  const prefix=target&&source!==origin?target.name+' ':'';
  const attrs=place.goal?` data-source="${esc(source)}" data-design-goal="${esc(place.goal)}"`:'';
@@ -86,7 +86,7 @@ function mdVisual(code) {
   return `color-scheme:${style.colorScheme};`+['--text','--text-sub','--bg-sub','--line','--accent','--done','--warn','--blocked'].map(name=>`${name}:${style.getPropertyValue(name)};`).join('');
  })();
  const head=`<style>:root{${colors}}body{margin:0;background:transparent;color:var(--text);font:400 14px/23px Pretendard,system-ui,"Malgun Gothic",sans-serif}</style><script>(()=>{const height=()=>parent.postMessage({mdVisualHeight:document.documentElement.scrollHeight},'*');addEventListener('load',height);new ResizeObserver(height).observe(document.documentElement);})();</script>`;
- return `<div class="md-visual-frame"><iframe class="md-visual" sandbox="allow-scripts" src="/visual#${encodeURIComponent(head+raw)}" title="그림"></iframe></div>`;
+ return `<div class="md-visual-frame"><iframe class="md-visual" sandbox="allow-scripts" src="/visual#${encodeURIComponent(head+raw)}" title="${t('그림')}"></iframe></div>`;
 }
 const mdCells = line => line.trim().replace(/^\||(?<!\\)\|$/g,'').split(/(?<!\\)\|/).map(cell=>cell.trim().replace(/\\\|/g,'|'));
 function mdTable(head,rows,id,project) {

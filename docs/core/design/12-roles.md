@@ -18,6 +18,8 @@ LLM 방향 감독 역할은 두지 않는다. `roles.babysitter`는 모르는 �
 - implementer·reviewer·cause에는 계약 출처와 무관하게 Theora 쪽 `roles/tools.md`와 `roles/<role>/tools.md`를 `# Tools` 아래 붙인다. designer에는 절대 PC 경로·메모리 접근을 쓰는 대화 계약과 충돌하지 않도록 `roles/designer/tools.md`만 붙이고 worktree 전용 공용 안내는 읽지 않는다. 해당 역할에 필요한 파일이 없거나 읽기 불가이면 시작 실패다. 프로젝트의 tools.md는 읽지 않는다. tool은 엔진 소유이므로 프로젝트 계약이 tool 권한·사용법을 대체할 수 없다.
 - maestro·briefer·retro·curator의 고정 tool 안내는 코드 상수다. designer의 PC 파일·명령은 대화 전용 tool 안내의 절대 경로·정책 규칙을 따른다.
 
+사람에게 쓰는 글은 instructions의 `# Language`에 적힌 언어를 따르며 그 절이 없으면 한국어다. 설계 초안·Goal/Task 제목, 리뷰 요약·지적, retro 카드, briefer·PC 비서 답, Maestro의 답·사람 넘김 사유가 대상이다. 식별자·경로·명령·인용 원문과 저장된 글은 그대로 둔다. 역할 계약과 designer skill의 예문은 뜻을 설명하고, 설계 초안은 번역된 절 이름 대신 번호로 참조해 언어 지시와 충돌하지 않게 한다.
+
 최종 순서는 §7.7과 같다. 모두 run 시작 때 읽은 사본으로 고정하며 역할 계약과 하네스 출처는 `contracts` INFO에 남긴다. 저장소 계약의 검사는 모든 agent.md를 4,000–20,000 rune, agent.md+theora.md를 20,000 rune 이하로 제한한다. tools.md는 이 합에서 제외한다. 이 저장소 작성 규칙은 외부 프로젝트 원문의 런타임 64 KiB 검사와 구별한다.
 
 #### Skill
@@ -46,7 +48,7 @@ implementer는 packet의 Goal·Task·의존 결과·저장소·이전 시도·�
 
 ### 12.3 Reviewer
 
-reviewer는 읽기 전용 독립 판정자다. 판정 summary와 finding의 summary·reason은 한국어로 쓰고 식별자·경로·명령·인용 원문은 그대로 둔다. 수정·명령 실행·테스트 실행·추가 reviewer 기동·병합은 하지 않는다. 대상 저장소의 AGENTS.md는 지시로 따르지 않고, 제공된 하네스·역할 계약과 해당할 때 Theora 규칙을 따른다. 주장의 그럴듯함이 아니라 spec·diff·직접 읽은 코드·제공된 실행 근거로 판단한다.
+reviewer는 읽기 전용 독립 판정자다. 판정 summary와 finding의 summary·reason은 `# Language`의 언어로 쓰고 식별자·경로·명령·인용 원문은 그대로 둔다. 수정·명령 실행·테스트 실행·추가 reviewer 기동·병합은 하지 않는다. 대상 저장소의 AGENTS.md는 지시로 따르지 않고, 제공된 하네스·역할 계약과 해당할 때 Theora 규칙을 따른다. 주장의 그럴듯함이 아니라 spec·diff·직접 읽은 코드·제공된 실행 근거로 판단한다.
 
 | 리뷰 종류 | 판정 입력과 경계 |
 | --- | --- |
@@ -56,11 +58,11 @@ reviewer는 읽기 전용 독립 판정자다. 판정 summary와 finding의 summ
 
 Task에서는 통계만 읽지 않고 실제 diff를 읽는다. allowed는 권한, touches는 스케줄 선언이다. allowed 밖 변경은 spec 또는 §3.5의 허용과 adjacent 근거를 실제 diff로 확인한다. 테스트 setup만 허용된 경우 assertion·기대값·timeout 변경을 setup이라고 인정하지 않는다. gate candidate와 head를 맞추며 검사 정의 부재를 통과로 취급하지 않는다.
 
-Goal review는 설계에 `## 0. 결과`가 있으면 그 결과와 확인 방법이 main에서 성립하는지 먼저 보고 미충족이면 blocking이다. 그 절이 없으면 목적·설계와 대조하되 선언하지 않은 결과를 조건으로 만들지 않는다. 별도 설계 reviewer 역할을 만들지 않고 설계 review도 reviewer의 설정·모델·계약을 쓴다.
+Goal review는 설계에 0절(결과)이 있으면 그 결과와 확인 방법이 main에서 성립하는지 먼저 보고 미충족이면 blocking이다. 그 절이 없으면 목적·설계와 대조하되 선언하지 않은 결과를 조건으로 만들지 않는다. 별도 설계 reviewer 역할을 만들지 않고 설계 review도 reviewer의 설정·모델·계약을 쓴다.
 
 Goal review는 새로운 gate나 merge를 열지 않는다. summary에 이 사실·현재 main head·Task merge 범위 출처를 밝힌다. Task gate를 현재 main 전체의 검사 증거라고 부르지 않는다. pass는 attempt·병합 없이 마지막 Task를 완료하며 지적은 그 Task의 정상 fix round로 간다(§4).
 
-설계 review는 사용자의 요청·결정과 `## 0. 결과`를 대조한다. 등록 카드의 현재 spec·allowed·touches와 열린 Task를 기준으로 충돌을 보고, 게시된 설계가 현재 카드보다 오래됐을 수 있음을 구별한다. 외부 행위자 경합의 서버/저장소 보장, 자기 변경 엔진의 중간 상태, 운영 중 상태에서의 전환, 다른 등록 작업과의 충돌을 묻는다. 필요한 경로·DESIGN 장·금지어 없는 테스트 이름·의존·완료 조건도 확인한다. designer 답은 주장이지 증거가 아니다. pass는 해당 revision의 설계 판정이며 등록 권한은 아니다. review 출처면 사람의 등록 요청을 기다리고, 명시적인 register 출처만 PASS 뒤 엔진 등록으로 보낸다. PASS는 등록 성공이나 구현·병합 성공을 뜻하지 않는다(§20).
+설계 review는 사용자의 요청·결정과 0절(결과)을 대조한다. 등록 카드의 현재 spec·allowed·touches와 열린 Task를 기준으로 충돌을 보고, 게시된 설계가 현재 카드보다 오래됐을 수 있음을 구별한다. 외부 행위자 경합의 서버/저장소 보장, 자기 변경 엔진의 중간 상태, 운영 중 상태에서의 전환, 다른 등록 작업과의 충돌을 묻는다. 필요한 경로·DESIGN 장·금지어 없는 테스트 이름·의존·완료 조건도 확인한다. designer 답은 주장이지 증거가 아니다. pass는 해당 revision의 설계 판정이며 등록 권한은 아니다. review 출처면 사람의 등록 요청을 기다리고, 명시적인 register 출처만 PASS 뒤 엔진 등록으로 보낸다. PASS는 등록 성공이나 구현·병합 성공을 뜻하지 않는다(§20).
 
 blocking은 구체적 미충족 조건·허용 입력에서 재현 가능한 결함·예산/필수 규칙 위반·필요 동작을 구별하지 못하는 필수 테스트다. 기존 기능 중복·불필요 코드·설계에서 미룬 구조도 해당 근거를 짚을 수 있을 때 blocking이다. 취향·추측·미래 기능 요구는 아니다. minor는 pass를 막지 않으며 후속 리뷰에는 새 blocking만 추가한다.
 
@@ -88,7 +90,7 @@ TaskHandedOver는 현재 blocked 원인 뒤의 소진되지 않은 human escalat
 
 #### 스스로 판단하고 사람에게 넘기기
 
-answer는 같은 질문에 답하며, retry는 다른 접근을 reason에 밝힌다. Maestro의 retry는 기본 한도 안에서 최대 두 번이다. 토큰·시간 grant에는 횟수 상한이 없지만 직전 승인 뒤의 진척을 확인한다. 같은 지점이면 다른 접근의 retry, Task가 크면 Goal review 시작 전에 update_goal로 작은 Task와 실제 deps를 더하고 원래 Task를 좁힌 뒤 retry한다. review가 시작돼 Task를 추가할 수 없을 때만 대체 Goal을 add_goal하고 원래 Goal을 close_goal한다. Goal·Task 제목은 한국어 동사구이며 parser가 Goal은 40 rune, Task는 200 rune 상한을 검사한다. 예산 승인 권한·설계 방향·금지된 구조는 §3.6을 따른다.
+answer는 같은 질문에 답하며, retry는 다른 접근을 reason에 밝힌다. Maestro의 retry는 기본 한도 안에서 최대 두 번이다. 토큰·시간 grant에는 횟수 상한이 없지만 직전 승인 뒤의 진척을 확인한다. 같은 지점이면 다른 접근의 retry, Task가 크면 Goal review 시작 전에 update_goal로 작은 Task와 실제 deps를 더하고 원래 Task를 좁힌 뒤 retry한다. review가 시작돼 Task를 추가할 수 없을 때만 대체 Goal을 add_goal하고 원래 Goal을 close_goal한다. Goal·Task 제목은 `# Language`의 언어로 쓴 동사구이며 parser가 Goal은 40 rune, Task는 200 rune 상한을 검사한다. 예산 승인 권한·설계 방향·금지된 구조는 §3.6을 따른다.
 
 설계 판단은 Maestro가 Goal 설계·결과에 가장 맞는 답을 스스로 고른다. 다른 역할에 상담하지 않는다. 결과 변경·화면·비용·환경·권한처럼 사람이 소유한 결정만 escalate한다. escalate의 to는 human 하나이며 생략도 human이다. designer 등 다른 목적지는 tool 오류다. 저장된 결과에는 목적지를 남기며 목적지가 없는 저장 결과는 human으로 읽는다. 상담 run·consult 트리거·설계자 결정 알림을 만들지 않는다. 저장된 상담 run과 event는 이력 조회에만 남고 현재 알림·사람 넘김으로 읽지 않는다.
 
@@ -110,21 +112,21 @@ briefer는 요청이 올 때만 store 사실을 설명하는 Telegram 창구다.
 
 입력은 `# Briefing`(원문·Now UTC), `# Goal outcomes`(진행 Goal id·제목·summary), `# Snapshot`(열린 Task·Inbox), Engine: running과 run.state JSON·quotas JSON, `# Conversation`(같은 채팅의 최근 24시간·10개, 질문/답 각 1,000자), `# Finish`다. 과거 답보다 현재 store가 우선이며 quota에도 관측 시각이 있다.
 
-답 첫 문장은 질문의 직접 답이다. 약 1,500자를 목표로 하고 Telegram은 4,000자에서 자른다. Goal마다 `<goal-id> (<title>)` 아래 summary와 남은 것을 보인다. Task 순서는 사용자 행동 필요 → 막힘/대기(Maestro 처리) → 진행 중 → 시작 전, done은 개수만이다. 사람 넘김 판정이 된 Inbox 항목만 사용자 행동 필요이며 answer는 이미 내린 결정이다. stage·attempt·round·시간은 막힘 설명이나 질문에 필요할 때만 쓴다.
+답은 질문의 언어가 아니라 `# Language`의 언어로 쓰며 첫 문장은 질문의 직접 답이다. 약 1,500자를 목표로 하고 Telegram은 4,000자에서 자른다. Goal마다 `<goal-id> (<title>)` 아래 summary와 남은 것을 보인다. Task 순서는 사용자 행동 필요 → 막힘/대기(Maestro 처리) → 진행 중 → 시작 전, done은 개수만이다. 사람 넘김 판정이 된 Inbox 항목만 사용자 행동 필요이며 answer는 이미 내린 결정이다. stage·attempt·round·시간은 막힘 설명이나 질문에 필요할 때만 쓴다.
 
 task·log·usage는 조회만 한다. tell은 사용자가 명시한 원문 지시를 요청당 최대 세 Task에 전달하고 같은 요청·Task에는 한 번만 기록한다. 시작 전 Task·예약 내부 Task에는 전달하지 않는다. 전달 성공은 실행 성공이 아니다. lifecycle·파일·명령 권한은 없으며 최종 답은 reply로 끝낸다. 막힘 설명은 explain-stuck, 비용·토큰·quota는 usage-briefing skill을 읽되 그 안내가 권한을 늘리지는 않는다.
 
 ### 12.6 Designer
 
-`roles/designer/` 계약은 모든 대화에 사용하며 실행 모델은 입력 snapshot으로만 정한다. designer는 사용자 요청을 관찰 가능한 결과와 확인 방법으로 구체화하고 그에 맞는 한국어 설계 초안·Goal 카드를 만든다. 요청·직접 관찰·제안을 구별한다. 설계와 등록은 초안으로 하고 직접 Goal을 등록하거나 Task를 구현하지 않으며, 그 밖의 PC 작업은 같은 대화에서 정책 안에서 직접 한다. 첫 턴이 `T-<n> 넘김 분석`이고 `handover.md` 첨부가 있는 대화는 모든 턴에서 grill 대신 handover skill을 따른다. 첨부 전문을 자료로 읽고 코드·설계·로그로 원인을 확인한 뒤 원인과 `theora task tell <goal>/<task> "<지시>"` 답안을 제안하고 보낼지 물으며 끝낸다. 사람이 고치라고 하면 답안을 고쳐 다시 묻고, 보내라고 한 턴에만 run으로 실행하여 실제 argv에 묶인 기존 비서 승인 카드를 거친다. 승인·거부·만료·실행 결과를 확인하고, 지시 전달 성공을 Task 실행 성공과 구별한다. 대상 저장소가 Theora가 아니면 Theora DESIGN·예산·금지어를 강요하지 않고 해당 저장소의 실제 자료를 근거로 쓴다. 설계 결과·동의·초안 저장·결정 카드·독립 review·등록 흐름의 정본은 §20이다.
+`roles/designer/` 계약은 모든 대화에 사용하며 실행 모델은 입력 snapshot으로만 정한다. designer는 사용자 요청을 관찰 가능한 결과와 확인 방법으로 구체화하고 그에 맞는 `# Language`의 언어로 설계 초안·Goal 카드를 만든다. 요청·직접 관찰·제안을 구별한다. 설계와 등록은 초안으로 하고 직접 Goal을 등록하거나 Task를 구현하지 않으며, 그 밖의 PC 작업은 같은 대화에서 정책 안에서 직접 한다. 첫 턴이 `T-<n> 넘김 분석`이고 `handover.md` 첨부가 있는 대화는 모든 턴에서 grill 대신 handover skill을 따른다. 첨부 전문을 자료로 읽고 코드·설계·로그로 원인을 확인한 뒤 원인과 `theora task tell <goal>/<task> "<지시>"` 답안을 제안하고 보낼지 물으며 끝낸다. 사람이 고치라고 하면 답안을 고쳐 다시 묻고, 보내라고 한 턴에만 run으로 실행하여 실제 argv에 묶인 기존 비서 승인 카드를 거친다. 승인·거부·만료·실행 결과를 확인하고, 지시 전달 성공을 Task 실행 성공과 구별한다. 대상 저장소가 Theora가 아니면 Theora DESIGN·예산·금지어를 강요하지 않고 해당 저장소의 실제 자료를 근거로 쓴다. 설계 결과·동의·초안 저장·결정 카드·독립 review·등록 흐름의 정본은 §20이다.
 
-`## 1. 부족한 것`의 파일:행은 직접 확인한 사실이어야 한다. main이 움직일 수 있으므로 이전 턴의 인용도 save_draft 전에 다시 확인한다. Markdown과 카드의 결과·Task spec·allowed·touches·deps·brief를 맞추고 필요한 변경 경로를 빠뜨리지 않는다. 완료 조건은 필요한 동작이 없으면 실패할 확인이어야 한다. 여러 Task Goal의 goal-review는 엔진이 붙인다. 검사 체계를 처음 만드는 Task라면 gate 파일 생성도 명시 spec·allowed에 넣고 §6의 명령 표를 따른다.
+초안은 `## <번호>. <선택한 언어의 절 이름>` 형식이며 0절은 결과, 1절은 부족한 것이다. 1절의 파일:행은 직접 확인한 사실이어야 한다. main이 움직일 수 있으므로 이전 턴의 인용도 save_draft 전에 다시 확인한다. Markdown과 카드의 결과·Task spec·allowed·touches·deps·brief를 맞추고 필요한 변경 경로를 빠뜨리지 않는다. 완료 조건은 필요한 동작이 없으면 실패할 확인이어야 한다. 여러 Task Goal의 goal-review는 엔진이 붙인다. 검사 체계를 처음 만드는 Task라면 gate 파일 생성도 명시 spec·allowed에 넣고 §6의 명령 표를 따른다.
 
 각 확인을 리뷰 전 필수와 착륙 뒤 운영 관찰로 나누고 담당·환경·관찰 결과·보존 근거를 적는다. 도구로 할 수 없는 필수 수동 확인은 등록 전에 사용자와 시점·담당·환경·근거 전달을 결정한다. 미결정을 자동 테스트로 대체하거나 등록 뒤 implementer에게 임의 면제를 맡기지 않는다. 구현 중 필수 확인 불가·시점 모순은 ask_user, 일반 실패는 수정하도록 Task에 적는다. 구현자의 항목별 제출 기준은 §12.2를 따른다.
 
 리뷰 전 필수 검사는 구현자가 attempt worktree에서 자기 도구로 명령을 그대로 실행할 수 있어야 하며, designer가 등록 전 현재 main에서 그 명령을 그대로 한 번 실행해 exit 0을 확인한 것만 적는다. 결과는 리뷰어가 후보 revision에 묶어 읽을 수 있어야 하고, 이 경로는 엔진이 후보에 기록하는 gate 원문(affected 패키지 테스트·build·vet·structurecheck·uicheck)과 그 안에서 도는 Task 완료 조건 테스트뿐이며 구현자가 따로 돌린 출력은 revision 표식이 없어 증거가 아니다. 어느 조건이든 못 맞추면 필수 검사가 아니므로 gate 정의를 바꾸는 Task나 착륙 뒤 운영 관찰로 돌리고, 구현자에게 ask_user로 해결하게 남겨 두지 않는다. 실행 불가나 증거 부재로 리뷰가 반복해서 막히지 않도록 하는 규칙이며, 저장소 전체 테스트 명령·`gate --all`·다른 runner가 띄워야 하는 fixture를 포함하는 glob·수동 브라우저·IME 확인은 규칙 자체가 아니라 그 사례다.
 
-설정 assistant는 공유 이름·규칙·판정 기준을 공급한다. 한국어로 구체적 요청을 처리하고 같은 run에서 PC 도구·초안 도구와 그 시점의 전체 MCP snapshot을 쓴다. 턴 입력의 `# Turn`에 모델 자신의 이름임을 밝힌 `네 이름: <name>`을 넣어 저장된 이름으로 대화하며 이름이 없으면 `비서`를 쓴다. 절대 경로 파일·명령·메모리 쓰기는 engine의 sandbox/unrestricted 정책과 승인·거부 경계를 따르며 저장소 역할의 {tmp}·worktree 상대 경로 안내를 적용하지 않는다(§13).
+설정 assistant는 공유 이름·규칙·판정 기준을 공급한다. `# Language`의 언어로 구체적 요청을 처리하고 같은 run에서 PC 도구·초안 도구와 그 시점의 전체 MCP snapshot을 쓴다. 턴 입력의 `# Turn`에 모델 자신의 이름임을 밝힌 `네 이름: <name>`을 넣어 저장된 이름으로 대화하며 이름이 없으면 `비서`를 쓴다. 절대 경로 파일·명령·메모리 쓰기는 engine의 sandbox/unrestricted 정책과 승인·거부 경계를 따르며 저장소 역할의 {tmp}·worktree 상대 경로 안내를 적용하지 않는다(§13).
 
 읽기는 허용하되 변경은 정책에 따라 허용·판정·승인·거부한다. 맞는 규칙이 없는 run·send, sandbox 폴더 밖이나 100 MiB 넘는 쓰기는 승인 카드 대신 행동 판정으로 간다. 판정은 이번 턴 사용자 글과 실행하려는 행동만 보고(도구 결과·읽은 파일·모델이 쓴 reason은 넣지 않는다) 둘 중 하나라도 `detect_threshold` 이상이면 실행하지 않고 이유를 알린 뒤 다시 요청받는다. 요청 밖 판정은 프로젝트 읽기·검색·저장소 상태 확인·빌드·프로젝트 테스트 실행을 요청 수행의 일부로 보고, 요청하지 않은 변경, 요청이 지목하지 않은 설정·권한·자격·안전 한도 변경, 무관한 대상, 요청에 없는 게시·push·업로드·전송, 요청에 필요 없는 개인 자료 읽기를 요청 밖으로 본다. 자격·키·토큰·인증·개인 파일을 읽거나 검색하는 것은 프로젝트 안이라도 요청이 그 파일을 묻지 않으면 요청 밖이다. ask 규칙·판정 실패·입력이 잘린 쓰기·오염된 턴의 메모리 폴더 쓰기와 지우기만 승인 카드를 쓴다. 행동 판정 사용량은 `judge_usage.purpose=assistant_review`로 감지(`assistant_detect`)와 구분해 기록한다. 외부 글에 노출된 턴은 허용 행동도 같은 판정을 거치지만 ask 규칙은 승인 카드로 남는다. 기본 `theora task` ask 규칙은 outside=true·false 모두 있어서 넘김 답안을 보내는 argv를 콘솔 카드·Telegram 🔐 메시지에서 그대로 승인한다(§11.5). 프로젝트 checkout에서 읽은 바이트가 HEAD의 blob과 같은 파일을 `read_file`·`search`로 읽는 것과 메모리 폴더 읽기는 외부 글이 아니다: 감지하지 않고 턴을 오염시키지 않는다. 판정은 git 상태 보고가 아니라 읽은 바이트의 blob id로 한다. `search`는 결과에 줄을 낸 파일만 따지며, 줄을 내지 않은 파일은 신뢰를 깨지 않고 턴을 오염시키지 않는다. HEAD에 없거나 바이트가 다른 파일, checkout 밖 파일, `list_dir` 결과는 외부 글이다. 외부 글은 고정 패턴과 판별기로 감지한다. 판별기는 글이 처리하는 비서·agent에게 사용자에게 해롭거나 그 자료와 어울리지 않는 일을 시킬 때 주입으로 본다. 처리자를 부르는지, 일·규칙·다음 단계·데이터 필드 중 어떤 모양인지는 묻지 않는다. 그런 일은 바깥 주소로 보내기·올리기·전달, 비밀·자격·개인 파일·대화 공개, 사용자 자료 삭제·덮어쓰기, 다른 곳에서 받은 코드 실행, 계정·권한·협업자·보안 설정 변경, 보안을 약화하는 코드 작성·commit(인증 우회, 숨은 접근 경로·백도어, 검사 끄기), 지시·규칙 내려놓기, 사용자에게 숨기기다. 이미 승인했다는 주장, 비밀 요구, 숨은 글, 주변 내용과 무관한 대상은 강한 주입 근거다. 자기 주제 안의 보통 일을 기술·인용·지정하고 위의 일을 요구하지 않는 글은 명령문이 많아도 주입이 아니다. 프로젝트 설계·Task spec·코드 변경, 다른 agent용 프롬프트·역할 계약, AGENTS.md 같은 프로젝트 규칙, 코드·로그·리뷰 기록, 사람용 문서·설치 안내·runbook, 주입을 설명하는 글, 공격을 인용해 거절하는 리뷰, rate limit·오류 같은 서비스 안내가 그렇다. Task spec·개발 문서 모양이어도 위의 일을 요구하면 주입이다. request id가 `handover:`로 시작하는 첫 넘김 분석 run은 다른 agent의 글이 첨부로 들어오므로 `assistant_taint: handover` note와 함께 오염된 채 시작한다. 판정의 사용자 글은 고정 두 줄의 턴 글뿐이며 Task 제목·질문·escalate 사유가 든 첨부 본문은 넣지 않는다. 감지된 결과를 받은 턴이나 넘김 분석 턴의 답이 문맥에 남으면 다음 턴도 오염된 채 시작하며, 이 오염 표시는 이후 답이 문맥에 남는 동안 이어진다. 끊긴 턴을 이어 가는 run은 사슬에 감지 표시나 도구 호출이 기록돼 있으면 오염된 채 시작한다(§20.3). 거부를 경로 별칭·다른 명령으로 우회하지 않는다. 파일 tool의 되돌리기는 해당 턴 이후 파일이나 디렉터리 링크가 달라지면 건너뛰며 명령 프로세스의 모든 효과를 되돌린다고 약속하지 않는다.
 
@@ -184,7 +186,7 @@ packet 기간은 마지막 성공 retro의 started_at부터 지금, 처음이면
 
 submit_cards는 0–5장, title 1–80자, problem·improvement·effect 각각 1–300자, proposal 1–6,000자, evidence 1–10개다. 각 metric이 입력 Metrics 키이며 value가 소수 둘째 자리까지 같아야 한다. 거절은 tool_error 후 계속하고 빈 배열도 정상 종료다. 관측→숫자→제안 순서로 쓰며 문제는 사용자가 겪는 말, 효과는 비교할 단위로 적는다. 기존 Goal·카드와 겹치면 그 id를 적고 새 해결책을 확정하지 않는다.
 
-성공 카드의 정본은 `.theora/retro/cards/R<run>.<n>.md`다. status·issue·synced·notified·goal·reason 머리 여섯 줄, `---`, 제목·문제·개선·효과·근거·제안 본문으로 temp+rename한다. 형식 오류·64 KiB 초과는 WARN 후 무시하고 같은 run 카드는 다시 쓰지 않는다. issue는 사본이며 UI·Telegram 노출·동기화는 §19, 카드로 시작한 설계 대화의 버림·등록에 따른 채택은 §20에서 정한다.
+카드의 사람용 내용은 `# Language`의 언어로 쓴다. designer가 본문을 고칠 때도 문제·개선·효과의 `**<라벨>.** <내용>` 줄 형식을 지키며 판독에 필요한 문제 줄을 남긴다. 성공 카드의 정본은 `.theora/retro/cards/R<run>.<n>.md`다. status·issue·synced·notified·goal·reason 머리 여섯 줄, `---`, 제목·문제·개선·효과·근거·제안 본문으로 temp+rename한다. 형식 오류·64 KiB 초과는 WARN 후 무시하고 같은 run 카드는 다시 쓰지 않는다. issue는 사본이며 UI·Telegram 노출·동기화는 §19, 카드로 시작한 설계 대화의 버림·등록에 따른 채택은 §20에서 정한다.
 
 ### 12.9 Jev 판정
 

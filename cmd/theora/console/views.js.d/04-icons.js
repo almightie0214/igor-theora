@@ -59,6 +59,6 @@ export function sourceParts(text) {
 }
 export function sourceBox(text,wrap=true,kind='') {
  const part=sourceParts(text);
- const cut=part.cut?`<p class="source-cut callout">${icons.alert}<span>원문이 ${part.cut}자에서 잘렸습니다</span></p>`:'';
- return `<div class="source-box${wrap?'':' source-code'}"${kind?` data-source="${esc(kind)}"`:''}><button type="button" class="icon-btn source-copy" aria-label="원문 복사">${icons.copy}</button><pre data-user class="source-text">${esc(part.text)}</pre></div>${cut}`;
+ const cut=part.cut?`<p class="source-cut callout">${icons.alert}<span>${t('원문이 {0}자에서 잘렸습니다',part.cut)}</span></p>`:'';
+ return `<div class="source-box${wrap?'':' source-code'}"${kind?` data-source="${esc(kind)}"`:''}><button type="button" class="icon-btn source-copy" aria-label="${t('원문 복사')}">${icons.copy}</button><pre data-user class="source-text">${esc(part.text)}</pre></div>${cut}`;
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -60,12 +61,13 @@ func (c *consoleControl) designAction(ctx context.Context, path string, data []b
 }
 
 func designChatRow(c store.DesignChat) consoleRow {
-	status := "대화 중"
+	language := lang.Current()
+	status := lang.Text(language, "대화 중")
 	if c.Pending {
-		status = "답하는 중"
+		status = lang.Text(language, "답하는 중")
 	}
 	if c.Error != "" {
-		status = "오류"
+		status = lang.Text(language, "오류")
 	}
 	var model json.RawMessage
 	if c.Model != "" {
@@ -76,6 +78,7 @@ func designChatRow(c store.DesignChat) consoleRow {
 
 // Stores the read mark only; the store commit already tells the console, so this wakes no engine.
 func designReadMark(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+	language := lang.Current()
 	var input struct {
 		Chat  int64   `json:"chat"`
 		Turns []int64 `json:"turns"`
@@ -84,16 +87,16 @@ func designReadMark(ctx context.Context, data []byte, s *store.Store) (consoleRo
 		return nil, 400, err
 	}
 	if input.Chat <= 0 || len(input.Turns) == 0 {
-		return nil, 400, errors.New("chat과 turns를 확인하세요")
+		return nil, 400, errors.New(lang.Text(language, "chat과 turns를 확인하세요"))
 	}
 	for _, turn := range input.Turns {
 		if turn <= 0 {
-			return nil, 400, errors.New("turn id는 양수여야 합니다")
+			return nil, 400, errors.New(lang.Text(language, "turn id는 양수여야 합니다"))
 		}
 	}
 	read, err := s.MarkDesignTurnsRead(ctx, input.Chat, input.Turns)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, 404, errors.New("대화를 찾을 수 없습니다")
+		return nil, 404, errors.New(lang.Text(language, "대화를 찾을 수 없습니다"))
 	}
 	if err != nil {
 		return nil, 500, err
@@ -300,6 +303,7 @@ func designTurnRow(t store.DesignTurn, stopping bool) (consoleRow, error) {
 }
 
 func designWriteError(ctx context.Context, s *store.Store, chat int64, err error) (consoleRow, int, error) {
+	language := lang.Current()
 	var attachment *store.DesignAttachmentError
 	if errors.As(err, &attachment) {
 		return nil, 400, err
@@ -312,17 +316,17 @@ func designWriteError(ctx context.Context, s *store.Store, chat int64, err error
 	case errors.Is(err, store.ErrDesignRequestChanged), errors.Is(err, store.ErrDesignQueueChanged), errors.Is(err, store.ErrDesignChoicePending), errors.Is(err, store.ErrDesignChoiceStale), errors.Is(err, store.ErrDesignTurnChatMismatch):
 		return nil, 409, err
 	case errors.Is(err, store.ErrDesignChatRunning):
-		return nil, 409, errors.New("작업 중에는 삭제할 수 없습니다. 먼저 중지하세요.")
+		return nil, 409, errors.New(lang.Text(language, "작업 중에는 삭제할 수 없습니다. 먼저 중지하세요."))
 	case errors.Is(err, store.ErrDesignTurnPending):
-		return nil, 409, errors.New("설계자가 답하는 중입니다. 답이 끝난 뒤 다시 확인하세요")
+		return nil, 409, errors.New(lang.Text(language, "설계자가 답하는 중입니다. 답이 끝난 뒤 다시 확인하세요"))
 	case errors.Is(err, store.ErrDesignProposalAbsent):
-		return nil, 409, errors.New("최신 답에 확인할 제안이 없습니다. 새 제안을 요청하세요")
+		return nil, 409, errors.New(lang.Text(language, "최신 답에 확인할 제안이 없습니다. 새 제안을 요청하세요"))
 	case errors.Is(err, store.ErrDesignDraftChanged):
 		c, _, readErr := s.DesignChat(ctx, chat)
 		if readErr != nil {
 			return nil, 500, readErr
 		}
-		return nil, 409, fmt.Errorf("초안이 바뀌었습니다 (r%d). 다시 확인하세요", c.Revision)
+		return nil, 409, fmt.Errorf(lang.Text(language, "초안이 바뀌었습니다 (r%d). 다시 확인하세요"), c.Revision)
 	default:
 		return nil, 500, err
 	}
@@ -397,6 +401,7 @@ func (c *consoleControl) designModel(ctx context.Context, window config.RoleWind
 }
 
 func designModel(project string, window config.RoleWindow, input bool) (string, int, error) {
+	language := lang.Current()
 	cfg, err := config.Load(projectConfigPath(project))
 	if err != nil {
 		return "", 500, err
@@ -407,7 +412,7 @@ func designModel(project string, window config.RoleWindow, input bool) (string, 
 		// Inputs may carry the exact reviewer start snapshot without making it a selectable last pick.
 		first, err := designRoleWindow(cfg.Roles.Reviewer.Entries()[0], cfg.Models)
 		if !input || err != nil || config.NewRoleWindow(role, first.ContextTokens) != first {
-			return "", 400, errors.New("목록에 없는 모델입니다")
+			return "", 400, errors.New(lang.Text(language, "목록에 없는 모델입니다"))
 		}
 	}
 	if err := checkDesignModel(role, roles, cfg.Models); err != nil {
@@ -415,11 +420,11 @@ func designModel(project string, window config.RoleWindow, input bool) (string, 
 	}
 	resolved, _, _ := config.ResolveContextTokens("designer", role, consoleSavedCatalog(cfg.Models, role.Provider))
 	if window.ContextTokens != 0 && window.ContextTokens != resolved {
-		return "", 400, errors.New("context_tokens가 모델 창과 일치하지 않습니다")
+		return "", 400, errors.New(lang.Text(language, "context_tokens가 모델 창과 일치하지 않습니다"))
 	}
 	window.ContextTokens = resolved
 	if window.ContextTokens <= 0 {
-		return "", 400, errors.New("이 모델의 컨텍스트 창을 모릅니다. 설정에서 컨텍스트 창을 적으세요")
+		return "", 400, errors.New(lang.Text(language, "이 모델의 컨텍스트 창을 모릅니다. 설정에서 컨텍스트 창을 적으세요"))
 	}
 	data, err := json.Marshal(window)
 	if err != nil {
@@ -429,6 +434,7 @@ func designModel(project string, window config.RoleWindow, input bool) (string, 
 }
 
 func (c *consoleControl) designRegister(ctx context.Context, data []byte, s *store.Store, target consoleTarget) (consoleRow, int, error) {
+	language := lang.Current()
 	var input struct {
 		Chat     int64  `json:"chat"`
 		Goal     string `json:"goal"`
@@ -438,20 +444,20 @@ func (c *consoleControl) designRegister(ctx context.Context, data []byte, s *sto
 		return nil, 400, err
 	}
 	if input.Chat <= 0 || input.Revision <= 0 || !regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`).MatchString(input.Goal) {
-		return nil, 400, errors.New("chat, goal, revision을 확인하세요")
+		return nil, 400, errors.New(lang.Text(language, "chat, goal, revision을 확인하세요"))
 	}
 	card, err := s.RegisterReadyDesign(ctx, input.Chat, input.Goal, input.Revision, c.now())
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return nil, 404, errors.New("대화를 찾을 수 없습니다")
+		return nil, 404, errors.New(lang.Text(language, "대화를 찾을 수 없습니다"))
 	case errors.Is(err, store.ErrDesignNotReady), errors.Is(err, store.ErrDesignDraftChanged), errors.Is(err, store.ErrDesignAlreadyRegistered):
-		return nil, 409, errors.New("등록 준비가 된 판본이 아닙니다. 대화를 다시 확인하세요.")
+		return nil, 409, errors.New(lang.Text(language, "등록 준비가 된 판본이 아닙니다. 대화를 다시 확인하세요."))
 	case err != nil:
 		return nil, 500, err
 	}
 	warning, err := syncGoalIssue(ctx, target.Path, c.issues, s, card)
 	if err != nil {
-		warning = strings.TrimSpace(warning + fmt.Sprintf("\nissue 동기화 실패: %v. theora goal issue %s로 다시 동기화하세요.", err, input.Goal))
+		warning = strings.TrimSpace(warning + fmt.Sprintf(lang.Text(language, "\nissue 동기화 실패: %v. theora goal issue %s로 다시 동기화하세요."), err, input.Goal))
 	}
 	c.wakeEngine(target.Path, target.Wake)
 	return consoleRow{"goal": input.Goal, "warning": warning}, 200, nil

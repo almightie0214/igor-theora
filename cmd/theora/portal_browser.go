@@ -39,13 +39,13 @@ const (
 )
 
 var (
-	errBrowserMissing    = errors.New("Chrome 또는 Edge를 설치하세요")
-	errBrowserNotStarted = errors.New("브라우저를 띄우지 못함")
-	errLoginTimeout      = errors.New("로그인 시간 초과")
-	errBrowserPlatform   = errors.New("Windows에서만 지원")
+	errBrowserMissing    = portalMessage("Chrome 또는 Edge를 설치하세요")
+	errBrowserNotStarted = portalMessage("브라우저를 띄우지 못함")
+	errLoginTimeout      = portalMessage("로그인 시간 초과")
+	errBrowserPlatform   = portalMessage("Windows에서만 지원")
 	// Profile paths and DevTools answers are secrets, so these errors stay fixed text (§13).
-	errBrowserProfile = errors.New("브라우저 프로필을 읽을 수 없음")
-	errBrowserDebug   = errors.New("브라우저 디버그 연결 실패")
+	errBrowserProfile = portalMessage("브라우저 프로필을 읽을 수 없음")
+	errBrowserDebug   = portalMessage("브라우저 디버그 연결 실패")
 )
 
 // A waiting loop answers cancellation through the context, not a wall clock.

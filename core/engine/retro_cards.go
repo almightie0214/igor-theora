@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func (e *Engine) cardLock(id string) *sync.Mutex {
@@ -236,7 +237,7 @@ func (e *Engine) cardCall(ctx context.Context, c *RetroCard, step, text string) 
 		return err
 	}
 	if step != "comment" {
-		text = fmt.Sprintf("로컬 `.theora/retro/cards/%s.md`의 사본\n\n%s", c.ID, c.Body)
+		text = fmt.Sprintf(lang.Text(lang.Current(), "로컬 `.theora/retro/cards/%s.md`의 사본\n\n%s"), c.ID, c.Body)
 	}
 	file, err := os.CreateTemp(e.retroDir(), "issue-*.md")
 	if err != nil {
@@ -287,6 +288,18 @@ func checkCardUpdate(id, status, reason string) error {
 	return nil
 }
 
+func checkCardBody(body string) error {
+	labels := lang.All("문제")
+	for _, line := range strings.Split(body, "\n") {
+		for _, label := range labels {
+			if strings.HasPrefix(line, "**"+label+".** ") {
+				return nil
+			}
+		}
+	}
+	return errors.New("card body requires a problem label")
+}
+
 func (a designActions) UpdateCard(id, status, reason string, body *string) (string, error) {
 	if err := checkCardUpdate(id, status, reason); err != nil {
 		return "", err
@@ -315,6 +328,9 @@ func (a designActions) UpdateCard(id, status, reason string, body *string) (stri
 		return "", fmt.Errorf("reason requires dropped status")
 	}
 	if body != nil {
+		if err := checkCardBody(*body); err != nil {
+			return "", err
+		}
 		c.Body = *body
 	}
 	data := c.bytes()

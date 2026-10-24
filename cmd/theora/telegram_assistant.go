@@ -12,6 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -24,13 +25,14 @@ func telegramAssistantText(t store.DesignTurn, limit int) string {
 		text = t.Error
 	}
 	if len([]rune(text)) > limit {
-		const tail = "… 전체는 콘솔 대화 화면"
+		tail := lang.Text(lang.Current(), "… 전체는 콘솔 대화 화면")
 		text = string([]rune(text)[:limit-len([]rune(tail))]) + tail
 	}
 	return text
 }
 
 func telegramHandoverNotice(ctx context.Context, s *store.Store, task graph.Task, closed bool) ([]telegramNotice, error) {
+	code := lang.Current()
 	if closed {
 		return nil, nil
 	}
@@ -46,8 +48,8 @@ func telegramHandoverNotice(ctx context.Context, s *store.Store, task graph.Task
 	if err != nil || !turn.Complete() {
 		return nil, err
 	}
-	header := fmt.Sprintf("🧭 T-%d | %s 비서 분석\n", task.Seq, task.Title)
-	const footer = "\n이 메시지에 답장하면 이 대화로 이어집니다"
+	header := fmt.Sprintf(lang.Text(code, "🧭 T-%d | %s 비서 분석\n"), task.Seq, task.Title)
+	footer := lang.Text(code, "\n이 메시지에 답장하면 이 대화로 이어집니다")
 	text := header + telegramAssistantText(turn, 4000-len([]rune(header+footer))) + footer
 	return []telegramNotice{{key: "handover-sent:" + strings.TrimPrefix(key, "handover:"), text: text, task: graph.TaskRef{GoalID: task.GoalID, ID: task.ID}}}, nil
 }
@@ -62,6 +64,7 @@ func telegramHandoverCurrent(ctx context.Context, s *store.Store, n telegramNoti
 }
 
 func (b *telegramBot) assistantChatReply(ctx context.Context, s *store.Store, m *telegramMessage, at time.Time) (string, bool) {
+	code := lang.Current()
 	if m.Reply == nil {
 		return "", false
 	}
@@ -69,27 +72,27 @@ func (b *telegramBot) assistantChatReply(ctx context.Context, s *store.Store, m 
 	defer b.chatMu.Unlock()
 	id, found, err := s.TelegramAssistantChat(ctx, m.Chat.ID, m.Reply.ID)
 	if err != nil {
-		return "대화 조회 실패", true
+		return lang.Text(code, "대화 조회 실패"), true
 	}
 	if !found {
 		return "", false
 	}
 	if id == 0 {
-		return "이 대화는 삭제되었습니다", true
+		return lang.Text(code, "이 대화는 삭제되었습니다"), true
 	}
 	model, _, err := (&consoleControl{home: b.project}).designInputModel(ctx, nil, s, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "이 대화는 삭제되었습니다", true
+		return lang.Text(code, "이 대화는 삭제되었습니다"), true
 	}
 	if err != nil {
-		return "비서 모델을 확인하지 못했습니다", true
+		return lang.Text(code, "비서 모델을 확인하지 못했습니다"), true
 	}
 	_, err = s.AcceptAssistantTelegram(ctx, m.Chat.ID, m.ID, b.clean(m.Text), model, "", nil, at, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "이 대화는 삭제되었습니다", true
+		return lang.Text(code, "이 대화는 삭제되었습니다"), true
 	}
 	if err != nil {
-		return "비서에게 전달하지 못했습니다", true
+		return lang.Text(code, "비서에게 전달하지 못했습니다"), true
 	}
 	connectProjectWake(b.project, b.wake)
 	b.signals.publish(1)
@@ -97,6 +100,7 @@ func (b *telegramBot) assistantChatReply(ctx context.Context, s *store.Store, m 
 }
 
 func (b *telegramBot) assistantRequest(ctx context.Context, s *store.Store, m *telegramMessage, at time.Time) (string, bool) {
+	code := lang.Current()
 	if m.Reply != nil || (strings.HasPrefix(m.Text, "/") && m.Text != "/compact") {
 		return "", false
 	}
@@ -104,14 +108,14 @@ func (b *telegramBot) assistantRequest(ctx context.Context, s *store.Store, m *t
 	defer b.chatMu.Unlock()
 	id, defaults, err := b.chat(ctx, s, at)
 	if err != nil {
-		return "비서에게 전달하지 못했습니다", true
+		return lang.Text(code, "비서에게 전달하지 못했습니다"), true
 	}
 	model, _, err := (&consoleControl{home: b.project}).designInputModel(ctx, nil, s, id)
 	if err != nil {
-		return "비서 모델을 확인하지 못했습니다", true
+		return lang.Text(code, "비서 모델을 확인하지 못했습니다"), true
 	}
 	if _, err := s.AcceptAssistantTelegram(ctx, m.Chat.ID, m.ID, b.clean(m.Text), model, defaults.Mode, defaults.Folders, at); err != nil {
-		return "비서에게 전달하지 못했습니다", true
+		return lang.Text(code, "비서에게 전달하지 못했습니다"), true
 	}
 	connectProjectWake(b.project, b.wake)
 	b.signals.publish(1)
@@ -133,6 +137,7 @@ func (b *telegramBot) chat(ctx context.Context, s *store.Store, at time.Time) (i
 }
 
 func (b *telegramBot) resetChat(ctx context.Context, s *store.Store, at time.Time) string {
+	code := lang.Current()
 	b.chatMu.Lock()
 	defer b.chatMu.Unlock()
 	id, _, err := b.chat(ctx, s, at)
@@ -140,40 +145,41 @@ func (b *telegramBot) resetChat(ctx context.Context, s *store.Store, at time.Tim
 		err = s.ResetDesignChat(ctx, id, at)
 	}
 	if err != nil {
-		return "대화 문맥을 초기화하지 못했습니다"
+		return lang.Text(code, "대화 문맥을 초기화하지 못했습니다")
 	}
 	connectProjectWake(b.project, b.wake)
 	b.signals.publish(1)
-	return "대화 문맥을 초기화했습니다"
+	return lang.Text(code, "대화 문맥을 초기화했습니다")
 }
 
 func (b *telegramBot) assistantReply(ctx context.Context, s *store.Store, m *telegramMessage) (string, bool) {
+	code := lang.Current()
 	if m.Reply == nil {
 		return "", false
 	}
 	run, seq, found, err := s.TelegramAssistantAsk(ctx, m.Chat.ID, m.Reply.ID)
 	if err != nil {
-		return "비서 승인 요청 조회 실패", true
+		return lang.Text(code, "비서 승인 요청 조회 실패"), true
 	}
 	if !found {
 		return "", false
 	}
-	if !strings.HasPrefix(m.Reply.Text, "🔐 비서 승인 요청 (10분)") ||
-		!(strings.HasSuffix(m.Reply.Text, "\n"+telegramAssistantInstructions) || strings.HasSuffix(m.Reply.Text, "\n"+telegramRunInstructions)) {
-		return "콘솔에서 결정하세요", true
+	if !telegramCardText(m.Reply.Text, "🔐 비서 승인 요청 (10분)", true) ||
+		!(telegramCardText(m.Reply.Text, telegramAssistantInstructions, false) || telegramCardText(m.Reply.Text, telegramRunInstructions, false)) {
+		return lang.Text(code, "콘솔에서 결정하세요"), true
 	}
-	decision := map[string]string{"승인": "allow", "항상": "always", "거부": "deny"}[m.Text]
+	decision := telegramDecision(m.Text)
 	if decision == "" {
-		return "끝줄의 선택지로 답장하세요", true
+		return lang.Text(code, "끝줄의 선택지로 답장하세요"), true
 	}
 	ask, err := s.DecideAssistantAsk(ctx, run, seq, decision, "human", time.Now())
 	switch {
 	case errors.Is(err, store.ErrAssistantAskDecided):
-		return "이미 처리됨", true
+		return lang.Text(code, "이미 처리됨"), true
 	case errors.Is(err, store.ErrAssistantAskExpired):
-		return "만료됨", true
+		return lang.Text(code, "만료됨"), true
 	case err != nil:
-		return "비서 결정 저장 실패", true
+		return lang.Text(code, "비서 결정 저장 실패"), true
 	}
 	connectProjectWake(b.project, b.wake)
 	b.signals.publish(1)
@@ -181,51 +187,53 @@ func (b *telegramBot) assistantReply(ctx context.Context, s *store.Store, m *tel
 		r := ask.Rule
 		err = config.AddAssistantRule(settingsPath(b.project), config.AssistantRule{Kind: r.Kind, Target: r.Target, Outside: r.Outside, Action: r.Action})
 		if err != nil {
-			return "허용했지만 규칙 저장 실패", true
+			return lang.Text(code, "허용했지만 규칙 저장 실패"), true
 		}
 	}
-	return "비서 " + m.Text + "을 기록했습니다", true
+	return fmt.Sprintf(lang.Text(code, "비서 %s을 기록했습니다"), m.Text), true
 }
 
 func telegramAssistantCard(a store.AssistantAsk) string {
+	code := lang.Current()
 	kind := a.Kind
 	if a.Outside {
-		kind += " (샌드박스 밖)"
+		kind += lang.Text(code, " (샌드박스 밖)")
 	}
-	text := "🔐 비서 승인 요청 (10분)\n" + kind + "\n"
+	text := lang.Text(code, "🔐 비서 승인 요청 (10분)") + "\n" + kind + "\n"
 	switch a.Kind {
 	case "run":
 		argv, _ := json.Marshal(a.Argv)
 		text += fmt.Sprintf("argv: %s\ncwd: %s", argv, a.Cwd)
 	case "send":
-		text += a.Tool + "\n인자: " + a.Input
+		text += a.Tool + lang.Text(code, "\n인자: ") + a.Input
 	case "write":
-		op := map[string]string{"write_file": "만들기", "edit_file": "고치기", "delete_file": "지우기"}[a.Tool]
+		op := map[string]string{"write_file": lang.Text(code, "만들기"), "edit_file": lang.Text(code, "고치기"), "delete_file": lang.Text(code, "지우기")}[a.Tool]
 		if a.Tool == "write_file" && a.Exists {
-			op = "덮어쓰기"
+			op = lang.Text(code, "덮어쓰기")
 		}
-		text += fmt.Sprintf("%s\n%s\n%d 바이트", op, a.Path, a.Bytes)
+		text += fmt.Sprintf(lang.Text(code, "%s\n%s\n%d 바이트"), op, a.Path, a.Bytes)
 		if a.Tool == "edit_file" {
 			text += "\nold: " + a.Old + "\nnew: " + a.New
 		} else {
 			text += "\n" + a.Preview
 		}
 	}
-	text += "\n이유: " + a.Reason
+	text += lang.Text(code, "\n이유: ") + a.Reason
 	instructions := telegramRunInstructions
 	if a.Rule != nil {
 		rule, _ := json.Marshal(a.Rule)
-		text += "\n항상 허용 규칙: " + string(rule) + "\n웹에서 내용을 받는 명령은 항상 허용하지 마세요"
+		text += lang.Text(code, "\n항상 허용 규칙: ") + string(rule) + lang.Text(code, "\n웹에서 내용을 받는 명령은 항상 허용하지 마세요")
 		instructions = telegramAssistantInstructions
 	}
-	text += "\n" + instructions
+	text += "\n" + lang.Text(code, instructions)
 	if len([]rune(text)) > 4000 {
-		return telegramAssistantConsole
+		return lang.Text(code, telegramAssistantConsole)
 	}
 	return text
 }
 
 func telegramAssistantNotices(ctx context.Context, s *store.Store, chat int64, now time.Time) ([]telegramNotice, error) {
+	code := lang.Current()
 	turns, err := s.AssistantTelegramTurns(ctx, chat)
 	if err != nil {
 		return nil, err
@@ -253,7 +261,7 @@ func telegramAssistantNotices(ctx context.Context, s *store.Store, chat int64, n
 		if err := json.Unmarshal([]byte(e.Payload), &note); err != nil {
 			return nil, err
 		}
-		notices = append(notices, telegramNotice{key: fmt.Sprintf("assistant-blocked:%d:%d", e.RunID, e.Seq), text: "⚠ 비서가 주입 의심 내용을 표시해 넘겼습니다: " + note.Blocked.Source})
+		notices = append(notices, telegramNotice{key: fmt.Sprintf("assistant-blocked:%d:%d", e.RunID, e.Seq), text: lang.Text(code, "⚠ 비서가 주입 의심 내용을 표시해 넘겼습니다: ") + note.Blocked.Source})
 	}
 	return notices, nil
 }
