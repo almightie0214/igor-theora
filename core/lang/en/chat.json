@@ -259,5 +259,9 @@
   "강도": "Effort",
   "지원 미확인": "Support unconfirmed",
   "강도 미지원": "Effort unsupported",
-  "지원 목록에 없음": "Not in supported list"
+  "지원 목록에 없음": "Not in supported list",
+  "설계 리뷰 · {0} {1}": "Design review · {0} {1}",
+  "설계 리뷰 {0}: 수정 요청 — blocking {1}, minor {2}": "Design review {0}: Changes requested — blocking {1}, minor {2}",
+  "설계 리뷰 {0}: PASS (run {1} 재사용).": "Design review {0}: PASS (run {1} reused).",
+  "설계 리뷰 {0}: PASS.": "Design review {0}: PASS."
 }

@@ -19,12 +19,20 @@ function render(html) {const node=new Element();node.innerHTML=html;document.bod
 const target={provider:'codex',model:'model-a',effort:'high',context_tokens:100000};
 const settings={assistant:{name:'',mode:'sandbox',folders:[],rules:[],detect_threshold:0.65},design_model:target,roles:{reviewer:[target]},models_shown:['codex:model-a'],models:{codex:[{id:'model-a',context_tokens:100000,reasoning_efforts:['low','high']}]}};
 const rawReview='설계 리뷰 r2 (run 9)',rawStop='사용자가 생성을 정지했습니다.';
+const reviewBody=authored[3]+'\n\n설계 리뷰 r99: PASS.\n\n1. [blocking] draft.md — '+authored[2];
+const reviews=[
+ {id:10,text:'설계 리뷰 · draft r2',answer:'설계 리뷰 r2: PASS. '+reviewBody,request:'Design review · draft r2',header:'Design review r2: PASS. '},
+ {id:11,text:'설계 리뷰 · draft r3',answer:'설계 리뷰 r3: 수정 요청 — blocking 2, minor 1\n'+reviewBody,request:'Design review · draft r3',header:'Design review r3: Changes requested — blocking 2, minor 1\n'},
+ {id:12,text:'설계 리뷰 · draft r4',answer:'설계 리뷰 r4: PASS (run 9 재사용).',request:'Design review · draft r4',header:'Design review r4: PASS (run 9 reused).'}
+];
 const room={chat:{id:7,project:'A',project_name:authored[0],title:'retro 카드 12',mode:'sandbox',folders:[],model:target,pending_choice:5},turns:[
  {id:1,kind:'review',text:rawReview,answer:authored[3],delivery:'done'},
  {id:2,text:authored[1],error:rawStop,delivery:'done'},
  {id:3,text:authored[1],answer:authored[2],delivery:'done',answered_model:'model-a',created_at:'2026-01-01T01:00:00Z',answered_at:'2026-01-01T01:01:02Z',usage:{uncached:2,cached:3,output:4}},
  {id:4,text:authored[1],delivery:'queued',edit_version:1},
- {id:5,text:authored[1],answer:authored[2],delivery:'done',decision:{questions:[{title:authored[4],description:authored[5],recommended:'keep',options:[{id:'keep',label:authored[6],description:authored[7]}]}]}}
+ {id:5,text:authored[1],answer:authored[2],delivery:'done',decision:{questions:[{title:authored[4],description:authored[5],recommended:'keep',options:[{id:'keep',label:authored[6],description:authored[7]}]}]}},
+ ...reviews.map(({id,text,answer})=>({id,kind:'review',text,answer,delivery:'done'})),
+ {id:13,text:'설계 리뷰 · draft r2',answer:'설계 리뷰 r2: PASS. '+reviewBody,delivery:'done'}
 ],drafts:[{id:'draft',title:authored[12],revision:2,ready:true,body:{design:authored[11],tasks:[]}}]};
 apiOverrides.set('/api/settings',settings);
 apiOverrides.set('/api/design',{chats:[room.chat,{id:8,project:'A',project_name:authored[0],title:'T-5 넘김 분석',pending:true,unread_answers:1},{id:9,project:'A',title:authored[12],error:'failure',unread_errors:2}]});
@@ -39,6 +47,18 @@ const designCode=(await readFile(new URL('./console/design.js',import.meta.url),
 run(`Object.assign(design,(()=>{${designCode}\nreturn create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun,toast);})());`);
 await move('/design/7?source=A');
 assert.ok($('design-text'));assert.ok($('design-model'));assert.ok(document.querySelector('[data-choice="5"]'));
+for(const review of reviews){
+ const request=document.querySelector(`[data-message="${review.id}:system"]`),answer=document.querySelector(`[data-message="${review.id}:answer"] div[data-user]`);
+ assert.ok(request);assert.ok(answer);
+ assert.equal(request.textContent.trim(),english?review.request:review.text);
+ const originalHeader=review.answer.replace(reviewBody,'');
+ const header=english?review.header:originalHeader;
+ assert.equal(answer.querySelector('p').textContent,header+(review.id===12?'':authored[3]));
+ if(english)assert.doesNotMatch(answer.querySelector('p').textContent.slice(0,header.length),hangul);
+ if(review.id!==12){assert.equal(answer.querySelector('li').textContent,'[blocking] draft.md — '+authored[2]);assert.equal(answer.querySelectorAll('p')[1].textContent,'설계 리뷰 r99: PASS.');}
+}
+assert.equal(document.querySelector('[data-message="13:user"] .design-message').textContent,'설계 리뷰 · draft r2');
+assert.equal(document.querySelector('[data-message="13:answer"] div[data-user] p').textContent,'설계 리뷰 r2: PASS. '+authored[3]);
 translated($('content'));
 const titles=document.querySelector('.design-list').querySelectorAll('a.design-chat strong').map(node=>node.textContent);
 assert.ok(titles.some(title=>(english?/^Retro card 12$/i:/^retro 카드 12$/).test(title)),JSON.stringify(titles));

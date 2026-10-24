@@ -75,11 +75,19 @@ function chatList(list,id,source,folded,limits) {
  // The list pane carries its own way back so the body can stay hidden and inert.
  return `<button id="design-list-back" class="small-label" hidden>${t("뒤로")}</button>`+failure+(groups.size?[...groups.values()].map(g=>chatGroup(g,id,source,folded,limits.get(g.project)||5)).join(''):V.empty(list.partial?t('불러온 대화가 없습니다.'):t('아직 대화가 없습니다.')));
 }
+function reviewText(text) {
+ return text
+  .replace(/^설계 리뷰 · (\S+) (r\d+)(?=\n|$)/,(_,goal,revision)=>t('설계 리뷰 · {0} {1}',goal,revision))
+  .replace(/^설계 리뷰 (r\d+): 수정 요청 — blocking (\d+), minor (\d+)(?=\n|$)/,(_,revision,blocking,minor)=>t('설계 리뷰 {0}: 수정 요청 — blocking {1}, minor {2}',revision,blocking,minor))
+  .replace(/^설계 리뷰 (r\d+): PASS \(run (\d+) 재사용\)\./,(_,revision,run)=>t('설계 리뷰 {0}: PASS (run {1} 재사용).',revision,run))
+  .replace(/^설계 리뷰 (r\d+): PASS\./,(_,revision)=>t('설계 리뷰 {0}: PASS.',revision))
+  .replace(/^설계 리뷰 (r\d+) \(run (\d+)\)/,(_,revision,run)=>t('설계 리뷰 {0} (run {1})',revision,run));
+}
 function turnRequest(turn,clock,source) {
  if(turn.kind==='answer')return '';
  if(turn.kind==='review'||turn.kind==='revise') {
   const revision=turn.text.match(/^설계 리뷰 (r\d+) \(run \d+\)/m)?.[1]||'';
-  const label=turn.kind==='review'?turn.text.replace(/^설계 리뷰 (r\d+) \(run (\d+)\)/m,(_,revision,run)=>t('설계 리뷰 {0} (run {1})',revision,run)):t('리뷰 지적 반영 · {0}',revision);
+  const label=turn.kind==='review'?reviewText(turn.text):t('리뷰 지적 반영 · {0}',revision);
   const details=turn.kind==='revise'?`<details class="design-findings"><summary>${t("리뷰 지적 보기")}</summary>${V.sourceBox(turn.text,true,'text')}</details>`:'';
   return `<div class="design-system" data-message="${turn.id}:system"><p>${V.esc(label)} ${clock}</p>${details}</div>`;
  }
@@ -129,7 +137,7 @@ function thread(data,engine,profile,source) {
   const user=time(turn.created_at),answer=time(turn.answered_at);
   const detail=turn.answer||turn.answered_model?`${V.esc(turn.answered_model)}${!turn.answered_model?t('실제 모델 미측정'):''}${completedDuration(turn)} · ${tokens(turn)} · ${t('마지막 완료 요청 컨텍스트')} ${contextValue(turn.answered_model,turn.context_used,turn.context_window)}`:'';
   const meta=detail?`<small ${foldAttrs('turn:'+turn.id,t('모델·토큰'))}>${answer.clock?`<span data-fold-keep>${answer.clock} · </span>`:''}<span data-fold-content>${detail}</span></small>`:answer.clock?`<small>${answer.clock}</small>`:'';
-  return `<article data-thread-turn="${turn.id}">${user.divider}${turnRequest(turn,user.clock,source)}${answer.divider}<div class="design-answer" data-message="${turn.id}:answer">${turn.answer?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}</div>`:''}${turn.run_id||(!turn.answer&&!turn.error&&!['queued','steer','cancelled'].includes(turn.delivery))?`<div data-progress="${turn.id}"></div>`:''}${turn.error?`<p data-user class="error-text">${V.esc(t(turn.error))}</p>`:turn.delivery==='steered'?`<p data-user class="muted">${V.esc(turn.answer)}</p>`:turn.answer?`<div data-user>${V.md(turn.answer,'design-turn-'+source+'/'+turn.id,source)}</div>`:''}${meta}${V.assistantTurn(turn)}${decisionCard(turn,data.turns,c?.pending_choice===turn.id,source)}</div></article>`;
+  return `<article data-thread-turn="${turn.id}">${user.divider}${turnRequest(turn,user.clock,source)}${answer.divider}<div class="design-answer" data-message="${turn.id}:answer">${turn.answer?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}</div>`:''}${turn.run_id||(!turn.answer&&!turn.error&&!['queued','steer','cancelled'].includes(turn.delivery))?`<div data-progress="${turn.id}"></div>`:''}${turn.error?`<p data-user class="error-text">${V.esc(t(turn.error))}</p>`:turn.delivery==='steered'?`<p data-user class="muted">${V.esc(turn.answer)}</p>`:turn.answer?`<div data-user>${V.md(turn.kind==='review'?reviewText(turn.answer):turn.answer,'design-turn-'+source+'/'+turn.id,source)}</div>`:''}${meta}${V.assistantTurn(turn)}${decisionCard(turn,data.turns,c?.pending_choice===turn.id,source)}</div></article>`;
  }).join('');
  return {heading,usage,messages:turns};
 }
