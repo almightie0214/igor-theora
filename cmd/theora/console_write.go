@@ -210,9 +210,11 @@ func (c *consoleControl) language(data []byte, target consoleTarget) (consoleRow
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	switch input.Language {
-	case "ko", "en", "ja", "zh-Hans", "zh-Hant":
-	default:
+	valid := false
+	for _, language := range lang.Languages() {
+		valid = valid || input.Language == language.Code
+	}
+	if !valid {
 		return nil, 400, errors.New("invalid language")
 	}
 	home, err := os.UserHomeDir()

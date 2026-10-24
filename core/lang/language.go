@@ -3,20 +3,24 @@ package lang
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 )
 
-func valid(code string) bool {
-	switch code {
-	case "ko", "en", "ja", "zh-Hans", "zh-Hant":
-		return true
+func valid(fsys fs.FS, code string) bool {
+	for _, language := range languages(fsys) {
+		if language.Code == code {
+			return true
+		}
 	}
 	return false
 }
 
-func Read(home string) string {
+func Read(home string) string { return read(home, tables) }
+
+func read(home string, fsys fs.FS) string {
 	path := filepath.Join(home, ".theora", "language.json")
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -28,7 +32,7 @@ func Read(home string) string {
 	if err == nil {
 		err = json.Unmarshal(data, &value)
 	}
-	if err == nil && !valid(value.Language) {
+	if err == nil && !valid(fsys, value.Language) {
 		err = fmt.Errorf("unknown language %q", value.Language)
 	}
 	if err != nil {
@@ -48,7 +52,7 @@ func Current() string {
 }
 
 func Save(home, code string) error {
-	if !valid(code) {
+	if !valid(tables, code) {
 		return fmt.Errorf("unknown language %q", code)
 	}
 	dir := filepath.Join(home, ".theora")

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -28,7 +29,8 @@ func TestConsoleLanguage(t *testing.T) {
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "other", Path: other}})
 	var wakes []string
 	control.wakeEngine = func(path, address string) { wakes = append(wakes, path) }
-	for _, code := range []string{"ko", "en", "ja", "zh-Hans", "zh-Hant"} {
+	for _, language := range lang.Languages() {
+		code := language.Code
 		out := consolePost(handler, "/settings/language", `{"language":"`+code+`"}`)
 		if out.Code != 200 || lang.Read(home) != code {
 			t.Fatal(code, out.Code, out.Body, lang.Read(home))
@@ -44,7 +46,9 @@ func TestConsoleLanguage(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := consoleModuleDir(t, "console_language_test.mjs", "console_dom_fixture.mjs")
-	writeTestFile(t, filepath.Join(dir, "console", "lang.js"), string(consoleLanguageModule("ko")))
+	module := strings.Replace(string(consoleLanguageModule("ko")), "export const languages=", "const listedLanguages=", 1) + "\nexport const languages=[...listedLanguages.filter(({code})=>code!=='de'),{code:'de',name:'Extra & <Language>'}].sort((a,b)=>a.code===b.code?0:a.code==='ko'?-1:b.code==='ko'?1:a.code<b.code?-1:1);\n"
+	writeTestFile(t, filepath.Join(dir, "console", "lang.js"), module)
+	languageDetailFixture(t, dir, []byte(module))
 	writeTestFile(t, filepath.Join(dir, "console", "lang-en.js"), string(consoleLanguageModule("en")))
 	index, err := consoleLanguagePage([]byte(mustConsoleAsset(t, "index.html")), "ko")
 	if err != nil {
@@ -67,6 +71,12 @@ func checkLanguageReads(t *testing.T, handler http.Handler, code string) {
 	if module.Code != 200 || module.Header().Get("Cache-Control") != "no-store" || !strings.HasPrefix(module.Header().Get("Content-Type"), "text/javascript") || !strings.Contains(module.Body.String(), `export const langCode="`+code+`"`) {
 		t.Fatal(module.Code, module.Header(), module.Body)
 	}
+	_, list, found := strings.Cut(module.Body.String(), "export const languages=")
+	list, _, _ = strings.Cut(list, ";\n")
+	var languages []lang.Language
+	if !found || json.Unmarshal([]byte(list), &languages) != nil || !reflect.DeepEqual(languages, lang.Languages()) {
+		t.Fatal("module language list", module.Body)
+	}
 	if code == "en" && !strings.Contains(module.Body.String(), `"언어":"Language"`) {
 		t.Fatal("module did not carry the current dictionary", module.Body)
 	}
@@ -80,9 +90,10 @@ func languageGet(handler http.Handler, path string) *httptest.ResponseRecorder {
 }
 
 func consoleLanguageRefusals(t *testing.T, handler http.Handler, home string, wakes *[]string) {
-	for _, body := range []string{`{}`, `{"language":"fr"}`, `{"language":""}`, `{"language":null}`, `{"language":1}`, `{"language":"EN"}`, `{"language":"en","extra":true}`} {
+	before := lang.Read(home)
+	for _, body := range []string{`{}`, `{"language":"not-a-language"}`, `{"language":""}`, `{"language":null}`, `{"language":1}`, `{"language":"EN"}`, `{"language":"en","extra":true}`} {
 		out := consolePost(handler, "/settings/language", body)
-		if out.Code != 400 || lang.Read(home) != "zh-Hant" || len(*wakes) != 0 {
+		if out.Code != 400 || lang.Read(home) != before || len(*wakes) != 0 {
 			t.Fatal(body, out.Code, out.Body, *wakes)
 		}
 	}
@@ -91,7 +102,7 @@ func consoleLanguageRefusals(t *testing.T, handler http.Handler, home string, wa
 	request.Header.Set("Sec-Fetch-Site", "cross-site")
 	out := httptest.NewRecorder()
 	handler.ServeHTTP(out, request)
-	if out.Code != 403 || lang.Read(home) != "zh-Hant" || len(*wakes) != 0 {
+	if out.Code != 403 || lang.Read(home) != before || len(*wakes) != 0 {
 		t.Fatal("cross-site language write", out.Code, out.Body)
 	}
 	path := filepath.Join(home, ".theora", "language.json")
@@ -137,7 +148,11 @@ func TestLanguageTables(t *testing.T) {
 	if len(ids) == 0 {
 		t.Fatal("no literal language calls found")
 	}
-	for _, code := range []string{"en", "ja", "zh-Hans", "zh-Hant"} {
+	for _, language := range lang.Languages() {
+		code := language.Code
+		if code == "ko" {
+			continue
+		}
 		table := lang.Table(code)
 		for id := range ids {
 			if table[id] == "" {
