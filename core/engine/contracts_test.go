@@ -223,6 +223,17 @@ func TestGoalReview(t *testing.T) {
 	})
 }
 
+func TestLandingCheck(t *testing.T) {
+	t.Parallel()
+	checkInputs(t, []contractInput{
+		{"RequestBeforeCompletion", caseCheckRequestBeforeCompletion},
+		{"RequestConditions", caseCheckRequestConditions},
+		{"AlreadyDone", caseCheckAlreadyDone},
+		{"DefinitionReadFailure", caseCheckDefinitionReadFailure},
+		{"DefinitionAtMergedHead", caseCheckDefinitionAtMergedHead},
+	})
+}
+
 func TestGoalIssueCopy(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{

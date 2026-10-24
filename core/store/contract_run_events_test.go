@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"reflect"
 	"strings"
@@ -18,8 +19,152 @@ func TestRunEvents(t *testing.T) {
 		{"RunFinishRoundTrip", checkRunFinishRoundTrip},
 		{"RunAndEventRejections", checkRunAndEventRejections},
 		{"EventsAreAppendOnly", checkEventsAreAppendOnly},
+		{"CheckStage", checkCheckStage},
+		{"CheckQueue", checkCheckQueue},
+		{"CheckNotes", checkCheckNotes},
+		{"CheckOrder", checkCheckOrder},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkCheckStage(t *testing.T) {
+	s := newStore(t)
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
+	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "check", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.LastRun(ctx, ref, "check")
+	if err != nil || run.ID != id || run.Attempt != 0 || run.Stage != "check" {
+		t.Fatalf("check run: %+v %v", run, err)
+	}
+	latest, err := s.LatestTaskRuns(ctx)
+	if err != nil || len(latest) != 0 {
+		t.Fatalf("ancillary check replaced Task stage: %+v %v", latest, err)
+	}
+	if err := s.FinishRun(ctx, id, "failed", graph.InternalError, "{}", Usage{}, at); err != nil {
+		t.Fatal(err)
+	}
+	metrics, err := s.RetroMetrics(ctx, at, at.Add(time.Hour), nil)
+	if err != nil || metrics.Values["aux_failed@check"].Value != 1 {
+		t.Fatalf("check failure missing from ancillary metrics: %+v %v", metrics, err)
+	}
+}
+
+func checkCheckNotes(t *testing.T) {
+	s := newStore(t)
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
+	id := actionRun(t, s, ref, "merge", "")
+	for range 2 {
+		if err := s.RequestCheck(ctx, id, ref.GoalID, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events, err := s.Events(ctx, id)
+	if err != nil || len(events) != 1 || events[0].Payload != `{"landing_check_request":"g"}` {
+		t.Fatalf("request notes: %+v %v", events, err)
+	}
+	for _, want := range []bool{false, true} {
+		if want {
+			if err := s.AppendEvent(ctx, id, "note", `{"fix_goal":"g"}`, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := s.IsCheckFix(ctx, "g")
+		if err != nil || got != want {
+			t.Fatalf("fix = %v, %v; want %v", got, err, want)
+		}
+	}
+}
+
+func checkCheckQueue(t *testing.T) {
+	for _, tc := range []struct {
+		name, status string
+		failures     []graph.Failure
+		want         int
+	}{
+		{"unfinished", "ready", nil, 0},
+		{"closed", "blocked", nil, 0},
+		{"done", "done", nil, 1},
+		{"one_failure", "done", []graph.Failure{graph.InternalError}, 1},
+		{"two_failures", "done", []graph.Failure{graph.InternalError, graph.ProviderUnavailable}, 0},
+		{"interrupted_status", "done", []graph.Failure{graph.Interrupted, graph.InternalError}, 1},
+		{"interrupted_failure", "done", []graph.Failure{graph.Interrupted, graph.InternalError}, 1},
+		{"succeeded", "done", []graph.Failure{""}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStore(t)
+			ref := addTasks(t, s)
+			ctx := context.Background()
+			at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
+			id := actionRun(t, s, ref, "merge", "")
+			if err := s.RequestCheck(ctx, id, "g", at); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.db.Exec("UPDATE tasks SET status=?,blocked_reason='closed' WHERE goal_id='g'", tc.status); err != nil {
+				t.Fatal(err)
+			}
+			events, err := s.Events(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, failure := range tc.failures {
+				checkID, err := s.StartRun(ctx, Run{GoalID: "g", TaskID: "a", Stage: "check", StartedAt: at})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := s.AppendEvent(ctx, checkID, "note", fmt.Sprintf(`{"landing_check":"g","request":%d}`, events[0].Seq), at); err != nil {
+					t.Fatal(err)
+				}
+				status := "failed"
+				if failure == "" {
+					status = "succeeded"
+				}
+				if failure == graph.Interrupted && tc.name == "interrupted_status" {
+					status = "interrupted"
+				}
+				if err := s.FinishRun(ctx, checkID, status, failure, "{}", Usage{}, at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := s.PendingChecks(ctx)
+			if err != nil || len(got) != tc.want {
+				t.Fatalf("pending: %+v %v; want %d", got, err, tc.want)
+			}
+			if len(got) > 0 && got[0] != (CheckRequest{Seq: events[0].Seq, RunID: id, GoalID: "g"}) {
+				t.Fatalf("request identity: %+v", got)
+			}
+		})
+	}
+}
+
+func checkCheckOrder(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
+	ids := make(map[string]int64)
+	for _, goal := range []string{"a", "z"} {
+		if err := s.AddGoal(ctx, graph.Goal{ID: goal, Title: goal, Spec: "Check order"}, []graph.Task{{GoalID: goal, ID: "task", Title: "Task", Spec: "Check order", Status: graph.Pending}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		ids[goal] = actionRun(t, s, graph.TaskRef{GoalID: goal, ID: "task"}, "merge", "")
+	}
+	for i, goal := range []string{"z", "a"} {
+		if err := s.RequestCheck(ctx, ids[goal], goal, at.Add(-time.Duration(i)*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.db.Exec("UPDATE tasks SET status='done' WHERE goal_id IN ('a','z')"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.PendingChecks(ctx)
+	if err != nil || len(got) != 2 || got[0].GoalID != "z" || got[1].GoalID != "a" || got[0].Seq >= got[1].Seq {
+		t.Fatalf("request order must use event seq: %+v %v", got, err)
 	}
 }
 

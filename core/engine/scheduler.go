@@ -368,6 +368,19 @@ func (e *Engine) collect(ctx context.Context) error {
 }
 
 func (e *Engine) applyCompleted(ctx context.Context, task graph.Task, result outcome) error {
+	if result.event.Kind == graph.AttemptMerged || result.event.Kind == graph.ReviewPassed {
+		stage := "merge"
+		if result.event.Kind == graph.ReviewPassed {
+			stage = "review"
+		}
+		run, err := e.deps.Store.LastRun(ctx, ref(task), stage)
+		if err != nil {
+			return err
+		}
+		if err := e.requestCheck(ctx, task, run.ID, result.event.Commit); err != nil {
+			return err
+		}
+	}
 	if err := e.transition(ctx, task, result.event); err != nil {
 		return err
 	}

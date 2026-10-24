@@ -115,6 +115,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GoalDesignPublication — 등록 설계는 통합 head에 판본별로 게시하고 실패는 해당 Goal만 보류하며 Task가 바꾼 설계를 과거 판본으로 덮지 않는다. — DESIGN §4.3
 - GoalReview — 복수 Task Goal의 마지막 리뷰는 touches를 점유하지 않고 현재 결과 전체를 독립 판정해 pass면 바로 done으로, 지적이면 현재 allowed로 원자적으로 거른 지적 파일을 touches로 저장해 재기동 뒤에도 fix round의 잠금에 쓰며 비거나 상한을 넘으면 등록 합집합을 유지한다. — DESIGN §4.2·§4.3·§4.9
 - GoalRevert — 되돌림 Task의 새 worktree는 착륙 N을 base로 한 역방향 commit R에서 시작하고 무변경 submit·main 동기화·충돌 round·이어받기·prepare 직후 재기동이 이를 일반 후보처럼 처리하며 게시 범위 누락·불일치는 준비를 거부한다. — DESIGN §4.3-1·§4.3-3·§4.7·§4.8
+- LandingCheck — 착륙 확인 요청이 있는 done Goal을 정의의 앱으로 확인해 증거와 결과를 남기고, 실패를 한 번만 수정 Goal로 등록·시작하며, 정의·설계가 없거나 역할이 꺼지면 요청하지 않고 두 번 실패하면 포기한다. — DESIGN §12.10
 - GoalIssueCopy — issue는 로컬 Goal의 사본일 뿐이며 생성·댓글·checklist·닫기 실패나 응답 유실이 검증된 Task 병합을 취소하지 않는다. — DESIGN §4.3·§10
 - LocalMain — upstream 없는 프로젝트는 엔진 ref를 통합 head로 쓰고 사용자 main의 dirty·분기·다른 checkout을 덮지 않으며 가능한 경우에만 ff-only로 따라가고, 조상 판정 git 오류는 정상적인 뒤처짐 판정과 다른 WARN(exit_code 포함)을 남긴 후 1분 뒤 재시도하며 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. — DESIGN §4.3·§9·§15.3
 - Maestro — blocked·tell 사건은 제한된 슬롯 밖 Maestro가 이력과 실패 근거로 스스로 판정하고 human만 목적지로 허용하며 상담을 시작하지 않고 같은 Goal의 patch를 포함한 유효한 action만 원자 적용해 성공 뒤 wake하며 다른 Goal patch 거부 뒤에도 run을 계속하며 touches_required 후보는 엔진 goalHead tree에서 읽는다. — DESIGN §12.4·§10.4
@@ -207,7 +208,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - DesignChatModelAddition — 방 모델 열 추가와 마지막 입력 snapshot 백필은 한 번만 적용되고 재open은 새 방 선택을 유지한다. — DESIGN §5.1
 - DesignUnread — 완료 턴의 미읽음 정상 답+오류는 대화별로 합산하며 Telegram·steered·미완료 턴과 0인 대화는 집계에서 빠지고, 읽음 표시는 그 대화의 지정한 턴만 지워 집계가 줄거나 키가 사라지며 재open에도 유지되고, unread 열이 없는 DB의 읽기 연결은 ErrReadSchemaUnsupported다. — DESIGN §5.1·§5.2·§20.1
 
-- StoreOpen — 새 DB·기존 DB·동시 open은 필요한 schema와 pragma를 일관되게 준비하고 실패한 schema 변경으로 기존 행을 잃지 않는다. — DESIGN §5
+- StoreOpen — 새 DB·기존 DB·동시 open은 필요한 schema와 pragma를 일관되게 준비하고 runs 재구성에서 기존 행·사건·캐시와 다른 표의 참조를 포함한 trigger·view 동작을 유지하며 실패한 schema 변경으로 기존 행이나 schema 객체를 잃지 않는다. — DESIGN §5
 - GoalRegistration — Goal과 Task·edge·자동 goal-review·표시 번호 및 내부 reverts는 한 번에 등록·조회되며 reverts는 Goal JSON으로 받지 않고 중복·미등록 선행·잘못된 입력은 부분 행 없이 거부된다. — DESIGN §5·§10·§4.9
 - GoalUpdate — 갱신은 바꿀 부분만 담은 patch를 저장값과 합쳐 허용된 Task 추가·선행 추가·본문·범위만 원자 적용하고 완료된 작업·기존 의존·누락 Task·필드·brief 원문의 저장값을 잃지 않으며 잘못된 patch는 그 입력 위치의 오류로 거부한다. — DESIGN §10.4
 - GoalClose — 닫기는 done을 유지하고 미완료만 사유와 함께 닫으며 running이 있거나 기록 실패면 전체를 바꾸지 않는다. — DESIGN §4.2·§10

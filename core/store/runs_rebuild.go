@@ -12,7 +12,7 @@ import (
 const runsNextSQL = `CREATE TABLE runs_next (
   id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
   attempt INTEGER NOT NULL, round INTEGER NOT NULL,
-  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','maestro','release','brief','watch','land','curate','goal_review','design','retro','design_review')),
+  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','maestro','release','brief','watch','land','curate','goal_review','design','retro','design_review','check')),
   status TEXT NOT NULL CHECK (status IN ('running','succeeded','failed','interrupted')),
   failure TEXT, started_at TEXT NOT NULL, finished_at TEXT,
   worktree TEXT, base_commit TEXT, candidate_commit TEXT, merged_commit TEXT,
@@ -104,7 +104,7 @@ func rebuildRunsTable(ctx context.Context, conn *sql.Conn) (err error) {
 	if err != nil {
 		return err
 	}
-	indexes, err := runsIndexSQL(ctx, tx)
+	drops, objects, err := runsObjectsSQL(ctx, tx)
 	if err != nil {
 		return err
 	}
@@ -112,12 +112,12 @@ func rebuildRunsTable(ctx context.Context, conn *sql.Conn) (err error) {
 	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(seq),0) FROM sqlite_sequence WHERE name='runs'").Scan(&sequence); err != nil {
 		return err
 	}
-	statements := []string{
-		"INSERT INTO runs_next (" + columns + ") SELECT * FROM runs",
+	statements := append(drops,
+		"INSERT INTO runs_next ("+columns+") SELECT * FROM runs",
 		"DROP TABLE runs",
 		"ALTER TABLE runs_next RENAME TO runs",
-	}
-	for _, statement := range append(statements, indexes...) {
+	)
+	for _, statement := range append(statements, objects...) {
 		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			return err
 		}
@@ -146,19 +146,25 @@ func runsSourceColumns(ctx context.Context, tx *sql.Tx) (string, error) {
 	return strings.Join(columns, ","), rows.Err()
 }
 
-func runsIndexSQL(ctx context.Context, tx *sql.Tx) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='runs' AND sql IS NOT NULL ORDER BY name")
+// SQLite validates every trigger and view on rename, including references from other tables.
+// Keep their original SQL instead of guessing dependencies from SQL text.
+func runsObjectsSQL(ctx context.Context, tx *sql.Tx) (drops, objects []string, err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT type,name,sql FROM sqlite_master
+	 WHERE sql IS NOT NULL AND ((type='index' AND tbl_name='runs') OR type IN ('trigger','view'))
+	 ORDER BY CASE type WHEN 'view' THEN 0 WHEN 'trigger' THEN 1 ELSE 2 END,rowid`)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
-	var statements []string
 	for rows.Next() {
-		var statement string
-		if err := rows.Scan(&statement); err != nil {
-			return nil, err
+		var kind, name, statement string
+		if err := rows.Scan(&kind, &name, &statement); err != nil {
+			return nil, nil, err
 		}
-		statements = append(statements, statement)
+		if kind != "index" {
+			drops = append([]string{"DROP " + kind + ` "` + strings.ReplaceAll(name, `"`, `""`) + `"`}, drops...)
+		}
+		objects = append(objects, statement)
 	}
-	return statements, rows.Err()
+	return drops, objects, rows.Err()
 }
