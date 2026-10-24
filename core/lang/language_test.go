@@ -4,10 +4,84 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
 	"testing"
+	"testing/fstest"
 )
 
+func languageDirectories(t *testing.T) {
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Language{}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(entry.Name(), "name.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, Language{Code: entry.Name(), Name: strings.TrimSpace(string(data))})
+	}
+	sort.Slice(want, func(i, j int) bool {
+		if want[i].Code == "ko" || want[j].Code == "ko" {
+			return want[i].Code == "ko"
+		}
+		return want[i].Code < want[j].Code
+	})
+	if len(want) == 0 || want[0].Code != "ko" || !reflect.DeepEqual(Languages(), want) {
+		t.Fatalf("Languages = %v; directories = %v", Languages(), want)
+	}
+	for _, language := range want {
+		if language.Name == "" || Name(language.Code) != language.Name {
+			t.Fatalf("Name(%q) = %q; want %q", language.Code, Name(language.Code), language.Name)
+		}
+	}
+}
+
+func languageAddedDirectory(t *testing.T) {
+	fsys := fstest.MapFS{
+		"ko/name.txt":  {Data: []byte("한국어\n")},
+		"en/name.txt":  {Data: []byte("English\n")},
+		"en/test.json": {Data: []byte(`{"안녕":"Hello"}`)},
+	}
+	home := t.TempDir()
+	if err := os.Mkdir(filepath.Join(home, ".theora"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".theora", "language.json"), []byte(`{"language":"de"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if read(home, fsys) != "ko" || !reflect.DeepEqual(all(fsys, "안녕"), []string{"안녕", "Hello"}) {
+		t.Fatal("absent directory must not be supported")
+	}
+	fsys["de/name.txt"] = &fstest.MapFile{Data: []byte("Deutsch\n")}
+	fsys["de/test.json"] = &fstest.MapFile{Data: []byte(`{"안녕":"Hallo"}`)}
+	fsys["de/notes.txt"] = &fstest.MapFile{Data: []byte("not a JSON table")}
+	want := []Language{{Code: "ko", Name: "한국어"}, {Code: "de", Name: "Deutsch"}, {Code: "en", Name: "English"}}
+	if got := languages(fsys); !reflect.DeepEqual(got, want) {
+		t.Fatalf("languages after addition = %v; want %v", got, want)
+	}
+	if got := read(home, fsys); got != "de" {
+		t.Fatalf("Read after addition = %q; want de", got)
+	}
+	if got := all(fsys, "안녕"); !reflect.DeepEqual(got, []string{"안녕", "Hallo", "Hello"}) {
+		t.Fatalf("All after addition = %v", got)
+	}
+	for _, language := range languages(fsys)[1:] {
+		if got := table(fsys, language.Code)["안녕"]; got == "" {
+			t.Fatalf("%s missing translation after addition", language.Code)
+		}
+	}
+}
+
 func TestLanguageSetting(t *testing.T) {
+	t.Run("directories", languageDirectories)
+	t.Run("added_directory", languageAddedDirectory)
 	t.Run("read", func(t *testing.T) {
 		for _, test := range []struct {
 			name string
@@ -15,7 +89,7 @@ func TestLanguageSetting(t *testing.T) {
 		}{
 			{"empty", ""},
 			{"broken", `{"language":`},
-			{"unknown", `{"language":"fr"}`},
+			{"unknown", `{"language":"not-a-language"}`},
 			{"missing_key", `{}`},
 			{"null", `null`},
 			{"wrong_type", `{"language":3}`},
@@ -44,7 +118,8 @@ func TestLanguageSetting(t *testing.T) {
 		if got := Current(); got != "ko" {
 			t.Fatalf("missing Current = %q", got)
 		}
-		for _, code := range []string{"en", "ja", "zh-Hans", "zh-Hant", "ko"} {
+		for _, language := range Languages() {
+			code := language.Code
 			if err := Save(home, code); err != nil {
 				t.Fatal(err)
 			}
