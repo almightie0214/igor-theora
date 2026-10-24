@@ -15,6 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -299,6 +300,8 @@ func caseConsoleDesignForward(t *testing.T) {
 	}
 	t.Run("invalid input", forwardChatInvalid)
 	t.Run("concurrent requests", forwardChatConcurrent)
+	t.Run("retry after defaults fail", forwardChatRetry)
+	t.Run("validation language", forwardChatLanguage)
 }
 
 func forwardChatLifetime(t *testing.T, configured bool) {
@@ -441,6 +444,93 @@ func forwardChatInvalid(t *testing.T) {
 	designOK(t, err)
 	if len(chats) != 0 {
 		t.Fatal("rejected forward left chats", chats)
+	}
+}
+
+func forwardChatRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name, config string
+		code         int
+	}{
+		{"unreadable settings", `{`, 500},
+		{"unknown model window", `{"roles":{"reviewer":[{"provider":"codex","model":"unknown-window","effort":"high"}]}}`, 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, b, sa, sb, c, h := forwardConsole(t)
+			ctx, at := contractContext(t), time.Now()
+			c.wakeEngine = func(string, string) {}
+			chat, turn, err := sa.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "retry"}, at)
+			designOK(t, err)
+			designOK(t, sa.AnswerDesignTurn(ctx, turn, 0, "원본 답", store.DesignTurnMeta{}, at))
+			from, _ := consoleProjectSources(a).resolve("")
+			to, _ := consoleProjectSources(b).resolve("")
+			path := "/design/forward?project=" + from.ID
+			body := fmt.Sprintf(`{"chat":%d,"turn":%d,"target":%q}`, chat, turn, to.ID)
+			first := consolePost(h, path, body)
+			designStatus(t, first, 200, "")
+			var ids struct{ Chat int64 }
+			designOK(t, json.Unmarshal(first.Body.Bytes(), &ids))
+			writeTestFile(t, settingsPath(), tc.config)
+			writeTestFile(t, settingsFileIn("design-model.json"), `{"provider":"codex","model":"removed-model"}`)
+			_, code, err := designInitialModel(b)
+			if err == nil || code != tc.code {
+				t.Fatal("fixture still resolves defaults", code, err)
+			}
+			next := consolePost(h, path, body)
+			designStatus(t, next, 200, "")
+			if next.Body.String() != first.Body.String() {
+				t.Fatal("retry changed accepted identity", first.Body, next.Body)
+			}
+			chats, err := sb.DesignChats(ctx)
+			designOK(t, err)
+			if len(chats) != 1 {
+				t.Fatal("retry duplicated chat", chats)
+			}
+			designOK(t, sb.DeleteDesignChat(ctx, ids.Chat))
+			designStatus(t, consolePost(h, path, body), tc.code, "")
+			chats, err = sb.DesignChats(ctx)
+			designOK(t, err)
+			if len(chats) != 0 {
+				t.Fatal("failed new admission left chats", chats)
+			}
+		})
+	}
+}
+
+func forwardChatLanguage(t *testing.T) {
+	a, b, sa, sb, c, h := forwardConsole(t)
+	ctx, at := contractContext(t), time.Now()
+	c.wakeEngine = func(string, string) { t.Error("rejected input woke engine") }
+	chat, turn, err := sa.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "notice"}, at)
+	designOK(t, err)
+	designOK(t, sa.AnswerDesignTurn(ctx, turn, 0, "", store.DesignTurnMeta{Notice: "안내"}, at))
+	from, _ := consoleProjectSources(a).resolve("")
+	to, _ := consoleProjectSources(b).resolve("")
+	home, err := config.HomeDir()
+	designOK(t, err)
+	for _, language := range []string{"ko", "en", "ja", "zh-Hans", "zh-Hant"} {
+		designOK(t, lang.Save(filepath.Dir(home), language))
+		for _, tc := range []struct{ body, message string }{
+			{`{}`, "chat, turn, target을 확인하세요"},
+			{fmt.Sprintf(`{"chat":%d,"turn":%d,"target":%q}`, chat, turn, from.ID), "다른 프로젝트를 대상으로 골라 주세요"},
+			{fmt.Sprintf(`{"chat":%d,"turn":%d,"target":%q}`, chat, turn, to.ID), "보낼 원본 답이 없습니다"},
+		} {
+			out := consolePost(h, "/design/forward?project="+from.ID, tc.body)
+			var response struct{ Error string }
+			designOK(t, json.Unmarshal(out.Body.Bytes(), &response))
+			want := lang.Text(language, tc.message)
+			if out.Code != 400 || response.Error != want {
+				t.Fatal(language, out.Code, response.Error, want)
+			}
+			if language != "ko" && want == tc.message {
+				t.Fatal("missing translation", language, tc.message)
+			}
+		}
+	}
+	chats, err := sb.DesignChats(ctx)
+	designOK(t, err)
+	if len(chats) != 0 {
+		t.Fatal("validation created chats", chats)
 	}
 }
 
