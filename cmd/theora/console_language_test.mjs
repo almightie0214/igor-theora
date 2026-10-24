@@ -20,7 +20,7 @@ async function pick(code='en') {
 }
 const menu=$('language-menu');$('language').click();
 assert.deepEqual(menu.querySelectorAll('[data-language]').map(n=>[n.dataset.language,n.textContent]),L.languages.map(({code,name})=>[code,name]));
-assert.equal(menu.querySelector('[data-language="zz"]').textContent,'Extra & <Language>');
+assert.equal(menu.querySelector('[data-language="de"]').textContent,'Extra & <Language>');
 assert.equal(menu.querySelector('[aria-checked="true"]').dataset.language,'ko');
 assert.equal(document.activeElement,menu.querySelector('[data-language="ko"]'));
 function key(value){document.activeElement.dispatchEvent({type:'keydown',key:value,bubbles:true,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}});}
@@ -36,13 +36,15 @@ $('toolbar-more').click();await flush();assert.equal($('language').checkVisibili
 $('language').querySelector('[data-icon]').click();await flush();
 assert.equal($('toolbar-menu').matches(':popover-open'),true);assert.equal(menu.matches(':popover-open'),true);assert.equal($('language').checkVisibility(),true);
 assert.equal(document.activeElement,menu.querySelector('[aria-checked="true"]'));
-key('ArrowDown');assert.equal(document.activeElement.dataset.language,'en');key('ArrowUp');assert.equal(document.activeElement.dataset.language,'ko');
+const currentLanguage=L.languages.findIndex(({code})=>code===L.langCode);
+key('ArrowDown');assert.equal(document.activeElement.dataset.language,L.languages[(currentLanguage+1)%L.languages.length].code);
+key('ArrowUp');assert.equal(document.activeElement.dataset.language,L.langCode);
 key('Escape');await flush();assert.equal(menu.matches(':popover-open'),false);assert.equal($('toolbar-menu').matches(':popover-open'),true);assert.equal(document.activeElement,$('language'));
 $('language').click();await flush();assert.equal(menu.matches(':popover-open'),true);
 $('language').click();await flush();assert.equal(menu.matches(':popover-open'),false);assert.equal($('toolbar-menu').matches(':popover-open'),true);
 await pick('ko');assert.equal(languageWrites().length,0);
 boot('http://fixture.invalid/tasks');await flush();trackReload();
-await pick('zz');assert.equal(reloads,1);assert.deepEqual(JSON.parse(languageWrites().at(-1).options.body),{language:'zz'});
+await pick('de');assert.equal(reloads,1);assert.deepEqual(JSON.parse(languageWrites().at(-1).options.body),{language:'de'});
 await pick();assert.equal(reloads,2);assert.equal($('language-confirm'),null);
 assert.deepEqual(JSON.parse(languageWrites().at(-1).options.body),{language:'en'});
 
