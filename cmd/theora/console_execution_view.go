@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -126,7 +127,7 @@ func statusExecution(ctx context.Context, s *store.Store, args []string, out io.
 	if err := consoleExecutionUnchanged(ctx, s, c); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, "실행 선택: generation=%d auto_start=%t · running %d · paused %d · waiting %d · stopping %d · unselected %d\n", c.Generation, c.AutoStart, counts["running"], counts["paused_tasks"], counts["waiting"], counts["stopping"], counts["unselected"])
+	_, err = fmt.Fprintf(out, lang.Text(lang.Current(), "실행 선택: generation=%d auto_start=%t · running %d · paused %d · waiting %d · stopping %d · unselected %d\n"), c.Generation, c.AutoStart, counts["running"], counts["paused_tasks"], counts["waiting"], counts["stopping"], counts["unselected"])
 	return err
 }
 

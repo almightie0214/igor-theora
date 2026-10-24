@@ -5,6 +5,8 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 const wakeAddress = "127.0.0.1:7471"
@@ -35,7 +37,7 @@ func openWakePort(address string) (*wakePort, error) {
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		_, port, _ := net.SplitHostPort(address)
-		return nil, fmt.Errorf("%s 포트를 쓰는 프로세스를 종료하라: %w", port, err)
+		return nil, fmt.Errorf(lang.Text(lang.Current(), "%s 포트를 쓰는 프로세스를 종료하라: %w"), port, err)
 	}
 	return &wakePort{listener: listener, clients: make(map[net.Conn]chan struct{}), done: make(chan struct{})}, nil
 }

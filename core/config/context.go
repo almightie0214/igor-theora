@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 var Providers = []string{"codex", "claude", "xai", "coral", "hive"}
@@ -38,7 +40,7 @@ func ResolveContextTokens(name string, role Role, catalog map[string]int) (int, 
 	if strings.HasPrefix(role.Model, "claude-opus-") {
 		return 1000000, "table", nil
 	}
-	return 0, "", fmt.Errorf("모델 %s의 창을 모른다. 사용 모델에서 창을 적어라 (roles.%s)", role.Model, name)
+	return 0, "", fmt.Errorf(lang.Text(lang.Current(), "모델 %s의 창을 모른다. 사용 모델에서 창을 적어라 (roles.%s)"), role.Model, name)
 }
 
 func validateRoles(roles Roles) error {
@@ -77,7 +79,7 @@ func validateRoleList(name string, list Role) error {
 			return fmt.Errorf("roles.%s.provider must be one of %s", name, strings.Join(Providers, ", "))
 		}
 		if role.ServiceTier != "" && role.ServiceTier != "default" && role.Provider != "codex" {
-			return fmt.Errorf("roles.%s.service_tier는 codex provider에만 쓴다", name)
+			return fmt.Errorf(lang.Text(lang.Current(), "roles.%s.service_tier는 codex provider에만 쓴다"), name)
 		}
 		key := role.Provider + "/" + role.Model
 		if seen[key] {

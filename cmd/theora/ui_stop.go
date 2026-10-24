@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type uiStopOptions struct {
@@ -45,7 +47,7 @@ func stopUIAt(ctx context.Context, opts uiStopOptions) error {
 	pid := readUIPID(opts.path)
 	if pid <= 0 || !opts.alive(pid) {
 		removeUIPID(opts.path, pid)
-		return errors.New("실행 중인 UI 없음")
+		return errors.New(lang.Text(lang.Current(), "실행 중인 UI 없음"))
 	}
 	connected := make(chan struct{}, 1)
 	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) {
@@ -74,7 +76,7 @@ func stopUIAt(ctx context.Context, opts uiStopOptions) error {
 			}
 		default:
 			removeUIPID(opts.path, pid)
-			return errors.New("실행 중인 UI 없음")
+			return errors.New(lang.Text(lang.Current(), "실행 중인 UI 없음"))
 		}
 	} else {
 		response.Body.Close()

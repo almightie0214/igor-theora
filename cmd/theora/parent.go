@@ -17,6 +17,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -214,17 +215,18 @@ func (r *parentReplacement) accept(ctx context.Context, current, next string, op
 }
 
 func addStartupGoal(ctx context.Context, project, binary, head string, code int, stderr []byte) (err error) {
+	language := lang.Current()
 	if len(stderr) > 8*1024 {
 		stderr = stderr[len(stderr)-8*1024:]
 	}
-	evidence := fmt.Sprintf("교체 자식 시작 실패: binary=%s\nhead=%s\nexit=%d\n\nstderr (마지막 부분):\n%s\n", binary, head, code, stderr)
+	evidence := fmt.Sprintf(lang.Text(language, "교체 자식 시작 실패: binary=%s\nhead=%s\nexit=%d\n\nstderr (마지막 부분):\n%s\n"), binary, head, code, stderr)
 	spec := evidence + "\n그 head의 바이너리가 교체 자식으로 시작하지 못한 원인을 고치고 그 실패를 재현하는 테스트를 더한다. 전체 검사는 gate가 한다."
 	paths := []string{"core", "cmd/theora", "docs/core", "roles"}
 	data, err := json.Marshal(map[string]any{
-		"id": "replace-" + head[:12], "title": "교체 바이너리 시작 실패를 고친다 (" + head[:8] + ")",
-		"summary": "교체 자식의 시작 실패 원인을 수정하고 재현 테스트로 검증한다.", "spec": spec,
+		"id": "replace-" + head[:12], "title": fmt.Sprintf(lang.Text(language, "교체 바이너리 시작 실패를 고친다 (%s)"), head[:8]),
+		"summary": lang.Text(language, "교체 자식의 시작 실패 원인을 수정하고 재현 테스트로 검증한다."), "spec": spec,
 		"tasks": []any{map[string]any{
-			"id": "startup-fix", "title": "교체 자식 시작 실패 원인을 고친다", "spec": spec + "\n\n리뷰 전 필수 검사: 구현자가 더한 재현 테스트의 go test 명령을 실행한다. build·vet·전체 검사는 gate가 하며 작업 루트에 실행 파일을 만들지 않는다. 읽을 DESIGN 절: §15.1·§15.2·§15.4·§5.2.",
+			"id": "startup-fix", "title": lang.Text(language, "교체 자식 시작 실패 원인을 고친다"), "spec": spec + "\n\n리뷰 전 필수 검사: 구현자가 더한 재현 테스트의 go test 명령을 실행한다. build·vet·전체 검사는 gate가 하며 작업 루트에 실행 파일을 만들지 않는다. 읽을 DESIGN 절: §15.1·§15.2·§15.4·§5.2.",
 			"touches": paths, "allowed": paths,
 			"brief": map[string]string{"why": "교체 실패에도 엔진이 계속 돌며 내부에서 원인을 고쳐야 한다.", "what": "실패 head의 시작 오류를 고치고 재현 테스트를 더한다.", "how": "실패 증거로 원인을 찾아 수정하고 재현 테스트와 gate·독립 리뷰를 거친다."},
 		}},
@@ -269,8 +271,14 @@ func parentExit(ctx context.Context, project string, code int, stderr []byte, er
 	if reason, stopErr := parentHalt(ctx, project); reason != "" {
 		return resultCode(stopErr), stopErr, reason
 	}
-	if code == 1 && strings.Contains(string(stderr), " 포트를 쓰는 프로세스를 종료하라") {
-		return 1, err, "port"
+	if code == 1 {
+		for _, format := range lang.All("%s 포트를 쓰는 프로세스를 종료하라: %w") {
+			prefix, suffix, _ := strings.Cut(format, "%s")
+			suffix, _, _ = strings.Cut(suffix, "%w")
+			if strings.Contains(string(stderr), prefix) && strings.Contains(string(stderr), suffix) {
+				return 1, err, "port"
+			}
+		}
 	}
 	if code == 0 {
 		return 0, nil, "exit"

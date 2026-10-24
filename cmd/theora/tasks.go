@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -75,13 +76,17 @@ func closeGoalCommand(ctx context.Context, s *store.Store, a arguments, out io.W
 }
 
 func addGoal(ctx context.Context, s *store.Store, path, project string, issues *goalIssues, stderr io.Writer, addresses ...string) (int, error) {
+	return addGoalFromGit(ctx, s, path, project, issues, stderr, consoleGitMetadata, addresses...)
+}
+
+func addGoalFromGit(ctx context.Context, s *store.Store, path, project string, issues *goalIssues, stderr io.Writer, metadata gitMetadata, addresses ...string) (int, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return 1, fmt.Errorf("read goal: %w", err)
 	}
 	goal, tasks, edges, err := graph.ParseGoalSpec(data)
 	if err != nil {
-		return 2, goalSpecError(ctx, project, data, err)
+		return 2, goalSpecErrorFromGit(ctx, project, data, err, metadata)
 	}
 	err = issueService(project, issues).register(ctx, s, goal, tasks, edges, stderr)
 	var invalid *graph.SpecError
@@ -99,6 +104,10 @@ func addGoal(ctx context.Context, s *store.Store, path, project string, issues *
 }
 
 func goalSpecError(ctx context.Context, project string, data []byte, err error) error {
+	return goalSpecErrorFromGit(ctx, project, data, err, consoleGitMetadata)
+}
+
+func goalSpecErrorFromGit(ctx context.Context, project string, data []byte, err error, metadata gitMetadata) error {
 	var invalid *graph.SpecError
 	if !errors.As(err, &invalid) || invalid.Rule != "touches_required" {
 		return err
@@ -107,14 +116,19 @@ func goalSpecError(ctx context.Context, project string, data []byte, err error) 
 	if listErr != nil {
 		return fmt.Errorf("%w (cannot create empty hooks directory for touches candidates)", err)
 	}
-	files, listErr := consoleGitMetadata(ctx, project,
+	files, listErr := metadata(ctx, project,
 		"-C", ".", "-c", "core.hooksPath="+hooks, "-c", "commit.gpgsign=false", "-c", "advice.detachedHead=false",
 		"ls-tree", "-r", "--name-only", "-z", "HEAD")
 	listErr = errors.Join(listErr, os.Remove(hooks))
 	if listErr != nil {
 		return fmt.Errorf("%w (cannot list repository head for touches candidates)", err)
 	}
-	return graph.SuggestTouches(err, data, strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00"))
+	suggested := graph.SuggestTouches(err, data, strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00"))
+	var touches *graph.TouchesError
+	if errors.As(suggested, &touches) {
+		return fmt.Errorf(lang.Text(lang.Current(), "%w; 후보: %s"), err, strings.Join(touches.Candidates, ", "))
+	}
+	return suggested
 }
 
 func updateGoal(ctx context.Context, s *store.Store, path, project string, out io.Writer, addresses ...string) (int, error) {

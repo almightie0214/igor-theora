@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -65,6 +66,7 @@ func displayNumber(text, prefix string) (int, bool) {
 }
 
 func resolveGoalArg(ctx context.Context, s *store.Store, numbers goalNumberSet, text string) (string, error) {
+	language := lang.Current()
 	goal, err := s.Goal(ctx, text)
 	if err == nil {
 		return goal.ID, nil
@@ -76,14 +78,14 @@ func resolveGoalArg(ctx context.Context, s *store.Store, numbers goalNumberSet, 
 		return text, nil
 	}
 	if numbers.err != nil {
-		return "", fmt.Errorf("Goal 번호 접두를 확인하지 못했다: %w (slug로 지정하거나 ~/.theora/projects.json을 고친다)", numbers.err)
+		return "", fmt.Errorf(lang.Text(language, "Goal 번호 접두를 확인하지 못했다: %w (slug로 지정하거나 ~/.theora/projects.json을 고친다)"), numbers.err)
 	}
 	prefix, _, _ := strings.Cut(strings.ToUpper(text), "-")
 	if prefix != numbers.prefix {
 		if name := numbers.others[prefix]; name != "" {
-			return "", &unknownSeq{message: fmt.Sprintf("%s은 프로젝트 %s의 Goal 번호다 (--project로 그 프로젝트를 지정)", text, name)}
+			return "", &unknownSeq{message: fmt.Sprintf(lang.Text(language, "%s은 프로젝트 %s의 Goal 번호다 (--project로 그 프로젝트를 지정)"), text, name)}
 		}
-		return "", &unknownSeq{message: fmt.Sprintf("unknown goal %s (이 프로젝트의 Goal 번호는 %s-<n>)", text, numbers.prefix)}
+		return "", &unknownSeq{message: fmt.Sprintf(lang.Text(language, "unknown goal %s (이 프로젝트의 Goal 번호는 %s-<n>)"), text, numbers.prefix)}
 	}
 	seq, valid := displayNumber(text, numbers.prefix)
 	if valid {
