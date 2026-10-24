@@ -243,7 +243,9 @@ run 순서 검사는 `captureWithoutGate`로 `gate: "absent"`가 저장된 captu
 
 #### implement를 열기 전 head sync
 
-이어 가는 implement의 첫 요청 전에 main head가 base와 다르면 worktree 상태부터 본다. pending merge·dirty이면 편집과 base를 유지한다. 깨끗하면 main head를 병합하고, 성공 시 base와 round ≥ 2의 candidate를 병합 commit으로 바꾸며 Restart·Attempt 메시지에 sync 사실을 덧붙인다. 충돌이면 abort하고 이전 base·편집을 유지한다. 병합 거부도 편집을 보존한다. 결과는 `head_sync{from,to,outcome,candidate}` note로 남긴다 (`same`·`merged`·`conflict`·`dirty`·`pending_merge`). 재진입은 note의 merged 결과와 HEAD를 대조해 적용한다. 동기화한 새 candidate에 성공 gate 기록이 없으면 무변경이어도 gate를 생략하지 않는다.
+이어 가는 implement의 첫 요청 전에 main head가 base와 다르면 worktree 상태부터 본다. pending merge·dirty이면 편집과 base를 유지한다. 깨끗하면 main head를 병합하고, 성공 시 base와 round ≥ 2의 candidate를 병합 commit으로 바꾼다. 충돌이면 abort하고 이전 base·편집을 유지한다. 병합 거부도 편집을 보존한다. 결과는 `head_sync{from,to,outcome,candidate}` note로 남긴다 (`same`·`merged`·`conflict`·`dirty`·`pending_merge`). 재진입은 note의 merged 결과와 HEAD를 대조해 적용한다. 동기화한 새 candidate에 성공 gate 기록이 없으면 무변경이어도 gate를 생략하지 않는다.
+
+`same`은 안내하지 않고 나머지 결과는 결과별 고정 문구를 Restart·round 메시지에 덧붙인다. `merged`는 병합한 head·HEAD와 새 diff 기준을 알린다. `conflict`·`dirty`·`pending_merge`는 통합 head가 병합되지 않았고 base가 그대로라 그 사이 main에 들어간 선행 Task 변경이 worktree에 없을 수 있음을 알린다. 다시 prepare·동기화를 요청하지 말고 작업을 마쳐 submit하도록 안내한다. 엔진은 capture(무변경 병합 tree round면 merge)에서 그때의 통합 head를 반영하고 충돌하면 같은 attempt의 충돌 round를 열므로 선행 변경이 필요한 검사는 그 뒤 확인한다. `pending_merge`에는 충돌 표식을 풀어 진행 중인 병합을 먼저 마치고, 표식이 남으면 capture가 commit 전에 `conflict_unresolved` round로 돌려보낸다는 안내도 붙인다. 구현자가 선행 변경이 없다는 이유로 재-prepare를 묻지 않게 하기 위한 안내이며 병합·abort·base 유지 동작은 바꾸지 않는다.
 
 #### 다음 prepare의 worktree 이어받기
 
@@ -259,7 +261,7 @@ run 순서 검사는 `captureWithoutGate`로 `gate: "absent"`가 저장된 captu
 
 이어받은 tree는 위 head sync로 main을 맞춘다. 충돌해도 abort 뒤 tree와 이전 base를 이어받고 첫 capture의 충돌 round에 맡긴다. prepare result에 `base_commit`, `inherited{attempt,head,conversation}`을 남긴다. 이어받지 못하면 사유를 WARN으로 남긴 뒤 소유 worktree·브랜치·출력을 지우고 새 base에서 만든다. salvage는 이 경우의 보조 입력이다.
 
-대화는 실패 종류에 따라 결정한다. `merged_gate_failed`·`merge_raced`·`budget_exhausted`의 limit 실패는 본 요청이 있는 이전 implement 대화를 이어 `# Attempt <n>`으로 시작한다. context·입력 상한과 그 밖의 소모 실패는 새 대화다. 대화 복원만 실패해도 tree는 그대로 쓰고 새 대화를 시작한다. 새 attempt는 round 1·새 예산이며 이전 findings는 참고용이다. 이어받은 tree가 있으므로 packet에 salvage 본문을 중복 주입하지 않는다. 비교 attempt는 이 절에서도 고정 base를 벗어나 sync하지 않는다.
+대화는 실패 종류에 따라 결정한다. `merged_gate_failed`·`merge_raced`·`budget_exhausted`의 limit 실패는 본 요청이 있는 이전 implement 대화를 이어 `# Attempt <n>`으로 시작한다. context·입력 상한과 그 밖의 소모 실패는 새 대화다. 대화 복원만 실패해도 tree는 그대로 쓰고 새 대화를 시작한다. head sync의 전체 결과를 전달해 대화를 잇는 `# Attempt <n>` 안내와 새 대화 packet의 `Inherited worktree` 줄에 위와 같은 결과별 문구를 붙인다. 병합하지 못한 head와 다음 절차를 두 대화 경로 모두에서 알리기 위해서다. prepare의 base는 `merged`면 병합한 통합 head, 아니면 기록 base를 유지한다. 새 attempt는 round 1·새 예산이며 이전 findings는 참고용이다. 이어받은 tree가 있으므로 packet에 salvage 본문을 중복 주입하지 않는다. 비교 attempt는 이 절에서도 고정 base를 벗어나 sync하지 않는다.
 
 구현 위치: `core/engine/restart.go`, `restart_runs.go`, `restart_order.go`, `restart_stages.go`, `conversation_events.go`, `head_sync.go`, `provider_entry.go`, `answer.go`, `inherit.go`·`inherit_move.go`.
 

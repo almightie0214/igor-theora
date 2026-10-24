@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"os"
@@ -40,6 +41,79 @@ func caseNextAttemptInheritsTree(t *testing.T) {
 	}
 	assertUnchangedHead(t, f)
 	assertMoveJSON(t, f)
+}
+
+func caseInheritUnmergedNotice(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []graph.Failure{graph.GateFailed, graph.MergeRaced} {
+		t.Run(string(kind), func(t *testing.T) {
+			t.Parallel()
+			f, base := inheritNoticeFixture(t, kind)
+			f.setGate(gateArgs("pass"))
+			head := moveSyncHead(f, "base.txt", "upstream\n")
+			seen := make(chan struct{}, 1)
+			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+				if n == 0 {
+					text := req.Items[0].Text
+					if kind == graph.MergeRaced {
+						text = req.Items[len(req.Items)-1].Text
+						requireText(t, text, "# Attempt 2")
+					} else {
+						requireText(t, text, "Inherited worktree: yes", "base_commit: "+base)
+						text = packetValue(text, "Inherited worktree: ")
+					}
+					checkUnmergedNotice(t, text, "conflict", base, head)
+					seen <- struct{}{}
+				}
+				return writeSubmit("base.txt", "resolved\n"), nil
+			})
+			f.done()
+			awaitSignal(t, f.waitCtx, seen)
+			prepares := runsAt(f.runs("t1"), "prepare")
+			if len(prepares) != 2 {
+				t.Fatalf("prepare runs: %+v", prepares)
+			}
+			var result map[string]any
+			if err := json.Unmarshal([]byte(prepares[1].Result), &result); err != nil || result["base_commit"] != base {
+				t.Fatalf("unmerged prepare base changed: %s (%v)", prepares[1].Result, err)
+			}
+		})
+	}
+}
+
+func inheritNoticeFixture(t *testing.T, kind graph.Failure) (*fixture, string) {
+	f := newFixture(t, oneTask(), nil)
+	f.setGate(gateArgs("fail"))
+	_, a := seedRestartAttempt(t, f)
+	if err := os.WriteFile(filepath.Join(a.worktree, "base.txt"), []byte("candidate\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a.submit = &agent.Submit{Summary: "candidate"}
+	a.result = a.submit
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.stage(f.ctx, a, "capture", func() error { return f.e.capture(f.ctx, a) }); err != nil {
+		t.Fatal(err)
+	}
+	var cause error
+	if kind == graph.GateFailed {
+		cause = f.e.stage(f.ctx, a, "gate", func() error { return f.e.gate(f.ctx, a, a.worktree, a.candidate, false) })
+		if failure(cause) != graph.GateFailed {
+			t.Fatalf("gate did not fail: %v", cause)
+		}
+	} else {
+		if err := f.e.openStage(f.ctx, a, "merge"); err != nil {
+			t.Fatal(err)
+		}
+		cause = &agent.RunError{Failure: string(graph.MergeRaced)}
+	}
+	out := f.e.fail(f.ctx, a, cause)
+	if out.err != nil {
+		t.Fatal(out.err)
+	}
+	f.transition("t1", out.event)
+	return f, a.base
 }
 
 func assertMoveJSON(t *testing.T, f *fixture) {
