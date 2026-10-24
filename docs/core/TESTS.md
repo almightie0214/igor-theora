@@ -160,7 +160,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 - Repository — primary non-bare 저장소를 검증하고 WithBranch는 원본을 바꾸지 않은 채 해당 branch의 실제 head를 가리킨다. — DESIGN §9.1
 - ProjectInitialization — 프로젝트 초기화는 대상 파일만 임시 index로 commit·CAS하고 사용자 staged·worktree 변경을 보존하며, 실제 Git에서 clone한 저장소는 기본 브랜치·upstream을 갖고 빈 bare 원격은 방금 clone했거나 미리 clone해 둔 저장소에서 fetch한 뒤에도 첫 게시가 원격 브랜치·upstream을 만들고 없는 저장소 주소는 `repository_not_found`다. — DESIGN §10·§9.1
-- OwnedWorktree — 생성·이동·삭제·중단 뒤 재진입은 소유가 확인된 worktree와 branch만 다루고 재사용된 타인 경로를 지우지 않으며, 소유 detached worktree만 전체 commit id로 그 자리에서 맞춰 추적 수정·untracked·무시 파일을 지우고 소유권·경로·branch·head 검증 실패는 폴더를 바꾸지 않는다. — DESIGN §9.3
+- OwnedWorktree — 생성·이동·삭제·중단 뒤 재진입은 소유가 확인된 worktree와 branch만 다루고 재사용된 타인 경로를 지우지 않으며, 소유 detached worktree만 전체 commit id로 그 자리에서 맞춰 추적 수정·untracked·무시 파일을 지우고 소유권·경로·branch·head 검증 실패는 폴더를 바꾸지 않으며, 등록·owner만 남고 .git 연결이 없을 때도 거부하여 상위 사용자 checkout의 HEAD·branch·index·미커밋 내용을 바꾸지 않는다. — DESIGN §9.3
 - CandidateCapture — capture와 submit tree는 gitignore를 지키며 남은 변경·pending merge를 올바른 candidate로 만들고 읽기·salvage는 사용자 index를 바꾸지 않는다. — DESIGN §9.3
 - MergeHead — 깨끗한 병합·충돌 표식·dirty 거부를 구별하고 abort는 병합 전 작업 상태로 돌려준다. — DESIGN §9.3
 - RefPublication — 엔진 ref CAS는 기대 head와 symbolic ref 경계를 지키고 원격 게시·조회는 non-force push의 거절과 fetch한 head를 정확히 돌려준다. — DESIGN §4.3·§9

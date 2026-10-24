@@ -141,6 +141,13 @@ func (r *Repo) ownedTree(ctx context.Context, path, branch string) error {
 	if !registered {
 		return errors.New("owned worktree registration does not match")
 	}
+	top, err := r.run(ctx, path, nil, nil, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return err
+	}
+	if !samePath(path, strings.TrimSpace(string(top))) {
+		return errors.New("owned worktree path must equal repository toplevel")
+	}
 	return nil
 }
 
