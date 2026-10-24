@@ -121,6 +121,7 @@ CREATE TABLE IF NOT EXISTS design_turns (
   previous_turn_id INTEGER,
   source_turn_id INTEGER,
   decision TEXT,
+  answers TEXT,
   text TEXT NOT NULL,
   created_at TEXT NOT NULL,
   run_id INTEGER,

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -54,20 +55,68 @@ func (e *Engine) pruneAssistantUndo() error {
 	return nil
 }
 
-// The action judge sees this question and its answer only, not earlier replies or tool results.
+// The action judge sees what the user read and chose, not surrounding replies or tool results.
 func (e *Engine) assistantRequest(ctx context.Context, turn store.DesignTurn) (string, error) {
-	if turn.Kind != "answer" {
+	if turn.Kind != "answer" || len(turn.Answers) == 0 {
 		return turn.Text, nil
-	}
-	_, turns, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
-	if err != nil {
-		return "", err
 	}
 	deliveries, err := e.deps.Store.DesignDeliveries(ctx, turn.ChatID)
 	if err != nil {
 		return "", err
 	}
-	return designReviewMessage(turn, turns, deliveries), nil
+	var source *int64
+	for _, row := range deliveries {
+		if row.ID == turn.ID {
+			source = row.SourceTurnID
+		}
+	}
+	for _, row := range deliveries {
+		if source != nil && row.ID == *source {
+			return assistantChoiceRequest(turn, row.Decision)
+		}
+	}
+	return "", fmt.Errorf("answer turn %d has no source question", turn.ID)
+}
+
+func assistantChoiceRequest(turn store.DesignTurn, raw json.RawMessage) (string, error) {
+	choice, err := agent.ParseDesignChoice(raw)
+	if err != nil {
+		return "", fmt.Errorf("read answer question: %w", err)
+	}
+	var answers []store.DesignAnswer
+	if err := json.Unmarshal(turn.Answers, &answers); err != nil {
+		return "", fmt.Errorf("read turn answers: %w", err)
+	}
+	if len(answers) != len(choice.Questions) {
+		return "", errors.New("turn answers do not match question count")
+	}
+	var out strings.Builder
+	out.WriteString("# 사용자가 답한 질문과 고른 선택지\n설계자가 쓴 질문과 사용자가 고른 선택지다. 사용자는 이것을 읽고 골랐다.\n")
+	for i, question := range choice.Questions {
+		answer := answers[i]
+		selected := "직접 입력"
+		if answer.OptionID != "" {
+			selected = ""
+			for _, option := range question.Options {
+				if option.ID != answer.OptionID {
+					continue
+				}
+				selected = "고른 선택지: " + option.Label
+				if option.Description != "" {
+					selected += " — " + option.Description
+				}
+			}
+			if selected == "" {
+				return "", errors.New("turn answer option is absent from question")
+			}
+		}
+		fmt.Fprintf(&out, "\n## %s\n%s\n%s\n", question.Title, question.Description, selected)
+		if answer.Text != "" {
+			fmt.Fprintf(&out, "덧붙인 글: %s\n", answer.Text)
+		}
+	}
+	fmt.Fprintf(&out, "\n# 사용자 답\n%s", turn.Text)
+	return out.String(), nil
 }
 
 // Handover material starts untrusted; later turns inherit only the context still kept.
