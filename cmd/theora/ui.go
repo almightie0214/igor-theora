@@ -123,7 +123,7 @@ func uiMethod(path string) string {
 		return http.MethodPost
 	}
 	switch path {
-	case "/task/answer", "/task/tell", "/task/retry", "/task/grant", "/goal/close":
+	case "/task/answer", "/task/tell", "/task/retry", "/task/grant", "/goal/close", "/goal/revert":
 		return http.MethodPost
 	default:
 		return http.MethodGet
@@ -170,7 +170,11 @@ func (c *consoleControl) uiWrite(w http.ResponseWriter, r *http.Request, target 
 	a.project = target.Path
 	code, body := 2, "ok"
 	if err == nil {
-		if a.command == "goal close" {
+		if a.command == "goal revert" {
+			var output bytes.Buffer
+			code, err = c.goalRevert(r.Context(), target, a.values[0], &output, openRevertRepository)
+			body = output.String()
+		} else if a.command == "goal close" {
 			var count int
 			count, err = target.Store.CloseGoal(r.Context(), a.values[0], a.values[1], "human")
 			code = resultCode(err)
@@ -184,9 +188,12 @@ func (c *consoleControl) uiWrite(w http.ResponseWriter, r *http.Request, target 
 	}
 	if err != nil {
 		status := http.StatusInternalServerError
-		if code == 2 {
+		var exists *goalExistsError
+		if errors.As(err, &exists) {
+			status = http.StatusConflict
+		} else if code == 2 {
 			status = http.StatusBadRequest
-		} else if errors.Is(err, graph.ErrTransitionNotAllowed) || errors.Is(err, store.ErrTaskNotFound) || errors.Is(err, store.ErrGoalNotFound) || errors.Is(err, store.ErrGoalHasRunningTask) || errors.Is(err, store.ErrTellNotStarted) {
+		} else if errors.Is(err, graph.ErrTransitionNotAllowed) || errors.Is(err, store.ErrTaskNotFound) || errors.Is(err, store.ErrGoalNotFound) || errors.Is(err, store.ErrGoalHasRunningTask) || errors.Is(err, store.ErrTellNotStarted) || errors.Is(err, store.ErrExecutionGeneration) {
 			status = http.StatusConflict
 		}
 		http.Error(w, strings.NewReplacer("\r", " ", "\n", " ").Replace(err.Error()), status)
@@ -227,6 +234,8 @@ func uiWriteFields(command string) []string {
 		return []string{"task", "reason"}
 	case "goal close":
 		return []string{"goal", "reason"}
+	case "goal revert":
+		return []string{"goal"}
 	default:
 		return []string{"task"}
 	}

@@ -90,6 +90,7 @@ type Roles struct {
 	Briefer     Role `json:"briefer"`
 	Curator     Role `json:"curator,omitempty"`
 	Retro       Role `json:"retro,omitempty"`
+	Checker     Role `json:"checker,omitempty"`
 }
 
 type Limits struct {
@@ -563,6 +564,9 @@ func inheritRoles(roles *Roles, raw json.RawMessage) error {
 		return err
 	}
 	if err := optionalRole(&roles.Retro, "retro", fields, roles.Maestro); err != nil {
+		return err
+	}
+	if err := optionalRole(&roles.Checker, "checker", fields, roles.Maestro); err != nil {
 		return err
 	}
 	roles.Briefer = roles.Maestro

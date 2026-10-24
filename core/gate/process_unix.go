@@ -10,8 +10,8 @@ import (
 	"syscall"
 )
 
-// desktop is Windows only and has no effect here: a login window is not offered on other platforms.
-func startProcess(_ context.Context, cmd *exec.Cmd, low, desktop bool) (processGroup, error) {
+// Visibility and owner-bound jobs are Windows only; Unix callers must stop the process group.
+func startProcess(_ context.Context, cmd *exec.Cmd, low, desktop, owned bool) (processGroup, error) {
 	if low {
 		return processGroup{}, fmt.Errorf("low integrity requires Windows")
 	}

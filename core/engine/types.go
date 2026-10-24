@@ -22,7 +22,7 @@ import (
 func ContractSources(projectPath, roles, harness string) (map[string]string, error) {
 	s := agent.Spec{ProjectContracts: filepath.Join(projectPath, ".theora"), RoleContracts: roles, HarnessContract: harness}
 	sources := make(map[string]string)
-	for _, name := range []string{"harness", "implementer", "reviewer", "cause", "maestro", "briefer", "designer", "curator", "retro"} {
+	for _, name := range []string{"harness", "implementer", "reviewer", "cause", "maestro", "briefer", "designer", "curator", "retro", "checker"} {
 		relative := filepath.Join("roles", name)
 		if name == "harness" {
 			relative = "AGENTS.md"
@@ -140,7 +140,7 @@ type Role struct {
 	Provider, Model, Effort, ServiceTier string
 	ContextTokens                        int
 }
-type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Curator, Retro Role }
+type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Curator, Retro, Checker Role }
 
 type Limits struct {
 	SharedPaths                                 []string

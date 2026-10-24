@@ -112,7 +112,7 @@ func consoleTargetPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/task/answer", "/task/tell", "/task/retry", "/task/grant", "/goal/close", "/goal/add",
+	case "/task/answer", "/task/tell", "/task/retry", "/task/grant", "/goal/close", "/goal/revert", "/goal/add",
 		"/task/approve_run", "/compare/add", "/retro/run", "/run/goal", "/inbox/dismiss":
 		return true
 	}

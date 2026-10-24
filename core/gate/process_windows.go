@@ -12,8 +12,8 @@ import (
 )
 
 // Assign before execution so a fast child cannot spawn outside the job.
-// A desktop child keeps its window and its job ends with the last handle: a browser may outlive its launcher.
-func startProcess(ctx context.Context, cmd *exec.Cmd, low, desktop bool) (processGroup, error) {
+// Window visibility and job ownership are independent: background servers need owner-bound jobs too.
+func startProcess(ctx context.Context, cmd *exec.Cmd, low, desktop, owned bool) (processGroup, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000004, HideWindow: !desktop} // CREATE_SUSPENDED
 	if low {
 		token, err := lowToken()
@@ -28,7 +28,7 @@ func startProcess(ctx context.Context, cmd *exec.Cmd, low, desktop bool) (proces
 	if job == 0 {
 		return processGroup{}, fmt.Errorf("create process job: %w", callErr)
 	}
-	if desktop {
+	if owned {
 		if err := endWithOwner(job); err != nil {
 			return processGroup{}, errors.Join(err, syscall.CloseHandle(syscall.Handle(job)))
 		}
@@ -63,7 +63,7 @@ func startProcess(ctx context.Context, cmd *exec.Cmd, low, desktop bool) (proces
 	return group, nil
 }
 
-// A UI that dies without calling stop must not leave a browser behind: a leftover headless instance would receive the next login's window invisibly.
+// Owner exit must also end descendants whose launcher already exited.
 func endWithOwner(job uintptr) error {
 	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
 	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE

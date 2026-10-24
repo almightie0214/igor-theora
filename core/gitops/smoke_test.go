@@ -100,6 +100,7 @@ func TestOwnedWorktree(t *testing.T) {
 		{"RemoveWorktreeAfterInterruptedDeletion", checkRemoveWorktreeAfterInterruptedDeletion},
 		{"InterruptedDeletionRejectsReusedLocations", checkInterruptedDeletionRejectsReusedLocations},
 		{"CheckoutDetached", checkCheckoutDetached},
+		{"CheckDetached", checkCheckDetached},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -703,6 +704,33 @@ func checkInspectProjectWithoutCommit(t *testing.T) {
 	}
 	if _, _, failures := InspectProject(ctx, child); len(failures) == 0 {
 		t.Fatal("accepted a parent repository's subdirectory")
+	}
+}
+
+func checkCheckDetached(t *testing.T) {
+	t.Parallel()
+	r, dir, base := repository(t)
+	ctx := context.Background()
+	path := filepath.Join(dir, ".theora", "worktrees", "check")
+	if err := r.AddWorktree(ctx, path, "", base); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitTest(t, path, "branch", "--show-current"); got != "" {
+		t.Fatal("check worktree is not detached", got)
+	}
+	if got := gitTest(t, path, "rev-parse", "HEAD"); got != base {
+		t.Fatal("check worktree has wrong head", got)
+	}
+	if owner, err := os.ReadFile(path + ".owner"); err != nil || len(owner) != 0 {
+		t.Fatalf("detached owner = %q, %v", owner, err)
+	}
+	if err := r.RemoveWorktree(ctx, path, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{path, path + ".owner"} {
+		if _, err := os.Lstat(name); !os.IsNotExist(err) {
+			t.Fatalf("check worktree removal left %s: %v", name, err)
+		}
 	}
 }
 

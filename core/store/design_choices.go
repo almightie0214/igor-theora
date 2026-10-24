@@ -116,7 +116,7 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, answ
 	if err != nil {
 		return d, err
 	}
-	id, err := insertDesignChoice(ctx, tx, chat, source, text, hash, input, at)
+	id, err := insertDesignChoice(ctx, tx, chat, source, text, hash, answers, input, at)
 	if err != nil {
 		return d, err
 	}
@@ -130,8 +130,12 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, answ
 	return d, tx.Commit()
 }
 
-func insertDesignChoice(ctx context.Context, tx *sql.Tx, chat, source int64, text, hash string, input DesignTurnInput, at time.Time) (int64, error) {
-	res, err := tx.ExecContext(ctx, `INSERT INTO design_turns(chat_id,kind,text,model,created_at,delivery,request_id,request_hash,accepts_choices,source_turn_id) VALUES(?,'answer',?,?,?,'ready',?,?,?,?)`, chat, text, input.Model, timestamp(at), input.RequestID, hash, input.AcceptsChoices, source)
+func insertDesignChoice(ctx context.Context, tx *sql.Tx, chat, source int64, text, hash string, answers []DesignAnswer, input DesignTurnInput, at time.Time) (int64, error) {
+	raw, err := json.Marshal(answers)
+	if err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO design_turns(chat_id,kind,text,model,created_at,delivery,request_id,request_hash,accepts_choices,source_turn_id,answers) VALUES(?,'answer',?,?,?,'ready',?,?,?,?,?)`, chat, text, input.Model, timestamp(at), input.RequestID, hash, input.AcceptsChoices, source, string(raw))
 	if err != nil {
 		return 0, err
 	}

@@ -13,6 +13,10 @@ merge 조건의 기계 검사는 대상 프로젝트 루트에 커밋된 `theora
 
 파일은 JSON 객체 하나이며, `commands`는 비지 않은 argv 배열의 배열이다. 선택 키는 argv 하나인 `affected`와 양수 duration인 `timeout`(기본 `30m`)이다. 모르는 키·null·추가 JSON 객체·빈 argv는 오류다. 셸 문자열로 해석하지 않고 지정 tree를 cwd로 명령을 차례로 실행하며, 첫 실행 오류나 exit≠0에서 멈춘다. timeout은 명령마다 새로 보장하는 시간이 아니라 affected 선택을 포함한 전체 명령 목록의 한 deadline이다. timeout·취소 때 자식 process tree 전체를 끝내고 출력 핸들 대기도 제한한다. 프로세스 경계는 Unix 프로세스 그룹과 Windows Job object 또는 process group/tree kill로 구현한다.
 
+`gate.Start(ctx, dir, argv, env, out)`는 창 없는 배경 프로세스 tree를 시작하고 `*Background`를 돌려준다. cwd·허용 환경의 덮어쓰기·stdout/stderr를 받을 writer는 호출자가 정한다. 빈 argv·시작 실패는 오류다. `Done()` 채널은 launcher를 회수하고 출력을 drain한 뒤 닫혀 조기 종료를 알린다. 호출자는 모든 반환 경로에서 `Stop()`을 호출한다. Stop은 그룹 종료 → launcher 회수 대기 → 그룹 핸들 해제 순서이며, 프로세스의 exit 오류는 반환하지 않고 terminate·release 실패만 반환한다. 두 번째 Stop은 아무것도 하지 않고 nil이다.
+
+Windows 실행기는 창 표시와 소유자 수명 옵션을 독립적으로 받는다. `StartDesktop`은 창 표시와 소유자 수명을 둘 다 켜고, `Start`는 창 없이 소유자 수명만 켠다. 소유자 수명은 Job object의 `KILL_ON_JOB_CLOSE`로 묶으므로 엔진 비정상 종료 때도 launcher의 자손까지 끝난다. Unix는 gate 명령과 같은 process group을 쓰며 Stop으로 끝낸다. Unix 엔진 강제 종료 뒤 그룹이 남을 수 있는 경계는 gate 자식과 같고, 배경 실행이 이를 확장하지 않는다.
+
 병합 tree 검사·실패 뒤 round·재진입과 Goal review의 실행 순서는 §4가 정한다. Goal review run은 새 gate를 실행하지 않으므로 그 리뷰를 현재 main 전체의 새 gate 증거로 보지 않는다.
 
 ### 6.2 변경 영향 선택
@@ -68,7 +72,32 @@ round 메시지·reviewer packet·다음 attempt packet·병합 tree round와 ru
 
 ### 6.6 자식 환경과 임시 자료
 
-환경 상속 allowlist는 §13을 따른다. `THEORA_BUDGET_FILE`은 부모 환경에서 상속하지 않고 엔진이 candidate gate 자식에만 넣는다. 저장소 정책 검사는 그 파일의 main 상한+승인 증가분을 읽으며, 변수가 없으면 `ReadBudget(root)`를 쓴다. 병합 tree gate는 tree 안의 예산 파일을 읽는다. 예산 측정·승인·병합은 §3.1이 정한다.
+엔진 gate·에이전트 `run`·에이전트 git 읽기의 자식 환경은 `gate.Environment(overrides)` 하나가 아래 닫힌 이름 목록으로 만든다. 이름마다 부모 값을 그대로 읽고, 부모에 없는 이름은 건너뛴다. 접두나 패턴으로 고르지 않으므로 `LC_PROJECT_TOKEN` 같은 사용자 정의 이름은 섞이지 않는다. OS별 목록이나 분기는 없다.
+
+목록에 넣는 기준은 OS나 로그온 세션이 정하는 시스템·사용자 폴더 위치, 사용자·컴퓨터 이름, locale·시간대, 셸·실행 파일 탐색 정보다. 특정 도구의 설정이나 자격으로 가는 통로는 넣지 않는다. 이름을 더할 때는 도구의 실패 여부가 아니라 이 기준으로 판단하고 이 표를 고친다.
+
+| 범주·출처 | 이름 |
+| --- | --- |
+| Windows 로그온 환경 블록의 시스템·프로필·셸 | `ALLUSERSPROFILE APPDATA LOCALAPPDATA ProgramData ProgramFiles ProgramFiles(x86) ProgramW6432 CommonProgramFiles CommonProgramFiles(x86) CommonProgramW6432 SystemDrive SystemRoot windir ComSpec PATHEXT HOMEDRIVE HOMEPATH USERPROFILE USERNAME USERDOMAIN COMPUTERNAME PUBLIC OS PROCESSOR_ARCHITECTURE PROCESSOR_IDENTIFIER NUMBER_OF_PROCESSORS` |
+| POSIX.1-2024 Base Definitions 8장의 사용자·locale | `HOME LOGNAME SHELL TZ LANG LANGUAGE NLSPATH LC_ALL LC_COLLATE LC_CTYPE LC_MESSAGES LC_MONETARY LC_NUMERIC LC_TIME` |
+| 같은 기준의 POSIX 밖 사용자 이름·glibc locale 범주 | `USER LC_ADDRESS LC_IDENTIFICATION LC_MEASUREMENT LC_NAME LC_PAPER LC_TELEPHONE` |
+| freedesktop XDG Base Directory 명세의 기본 디렉터리 | `XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_RUNTIME_DIR XDG_CONFIG_DIRS XDG_DATA_DIRS` |
+| 실행 공통 | `PATH TEMP TMP TMPDIR` |
+| 명시적 예외: Theora 개발 Go toolchain | `GOPATH GOCACHE GOMODCACHE GOFLAGS GOTOOLCHAIN GOPROXY` |
+| 명시적 예외: 네트워크 접근 | `HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE` |
+| 호출자 전용: candidate gate 예산 | `THEORA_BUDGET_FILE` |
+
+Go·네트워크 변수는 OS 표준 범주가 아니라 Theora 자신의 gate와 네트워크 접근에 필요한 예외다. 호출자 덮어쓰기는 목록에 있는 같은 이름의 부모 값을 대신하며, 목록 밖 이름은 덮어쓰기로도 넣지 않는다. 실행별 `TMP`·`TEMP`·`TMPDIR`도 이 경계를 쓴다. Windows 환경 이름은 대소문자를 가리지 않으므로 `LOCALAPPDATA`를 포함한 각 이름은 표에 한 번만 두고 자식에도 중복해 넣지 않는다. 에이전트 git 읽기는 이 환경 뒤에 `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_NOSYSTEM=1`을 붙인다.
+
+목록 밖 값은 provider 키·토큰 등 자식에 필요 없는 사용자 정의 비밀이 새지 않게 넘기지 않는다. 제외 범주와 한계는 다음과 같다.
+
+- 터미널·화면 변수(`TERM`, `COLUMNS`, `LINES`, `DISPLAY`, `WAYLAND_DISPLAY` 등): 자식은 tty나 화면이 없는 배경 프로세스다.
+- 인증 agent 변수(`SSH_AUTH_SOCK`, `GPG_AGENT_INFO` 등): 사용자 자격으로 가는 통로다.
+- 도구별 위치 변수(`DOTNET_*`, `NUGET_*`, `NODE_*`, `PYTHON*` 등): 도구는 위 OS 범주로 기본 위치를 찾는다. 사용자가 이런 변수로 위치를 바꿔 둔 경우에도 자식은 기본 위치를 쓴다는 한계가 있다.
+
+MCP 서버의 사용자 환경과 설정 env(§13), 엔진 자신의 git·`gh` 실행(`gitops`)에는 이 목록을 적용하지 않는다.
+
+`THEORA_BUDGET_FILE`은 부모 환경에서 상속하지 않고 엔진이 candidate gate 자식에만 넣는다. 저장소 정책 검사는 그 파일의 main 상한+승인 증가분을 읽으며, 변수가 없으면 `ReadBudget(root)`를 쓴다. 병합 tree gate는 tree 안의 예산 파일을 읽는다. 예산 측정·승인·병합은 §3.1이 정한다.
 
 엔진 gate와 에이전트 `run` 도구의 `TMP`·`TEMP`·`TMPDIR`은 `<ProjectPath>/.theora/tmp/run-<id>-<종류>`다(gate는 `gate`, 에이전트는 역할 이름). id가 0이면 별도 폴더 없이 기존 환경을 쓴다. run이 끝나면 성공·실패와 무관하게 지우고, 엔진 시작 때 남은 `run-*`를 지운다. 삭제 실패는 WARN 뒤 다음 시작 때 다시 정리하고 다른 항목은 건드리지 않는다. 생성 실패는 명령 실행 전 오류다. 강제 종료로 테스트 임시 자료와 go-build 작업 폴더가 쌓이지 않게 실행 수명에 묶는다.
 

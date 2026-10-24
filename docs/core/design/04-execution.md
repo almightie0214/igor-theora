@@ -126,6 +126,8 @@ head가 base와 같고 `mergedGateDue`가 아니면 이미 후보 gate가 검사
 
 게시 전에 merge run에 `merge_validated:{head:H,commit:N}` note를 쓴다. upstream 모드는 N을 remote main에 non-force push하고, 로컬 모드는 `refs/theora/<branch>`를 H에서 N으로 원자 CAS한다. 사용자 브랜치를 먼저 쓰지 않는다. 게시 성공 또는 포함 확인 뒤 성공 merge run result의 `expected_old=H`, `new=N`을 영속화한 다음에만 Task를 done으로 전이한다. 결과 저장 실패는 `interrupted`와 `publication_unknown`으로 남겨 attempt·worktree를 유지한다. 재진입은 게시 기록을 확인해 마친다.
 
+Goal의 마지막 미완료 Task라면 성공 merge 결과 저장 뒤 done 전이 직전에 착륙 확인 요청을 판정한다. `roles.checker`가 설정되고 게시한 head에 `theora.check.json`이 있으며 Goal 등록 설계가 비어 있지 않거나 확인이 등록한 수정 Goal이면, 완료 run에 `{"landing_check_request":"<goal>"}` note를 Goal마다 한 번 쓴다. 파일 조회는 게시한 commit에서 하며 `gitops.ErrFileNotFound`만 정의 없음이다. 조건이 빠지면 INFO `landing check: none <goal> <이유>`를 남기고 완료한다. 조회·요청 저장 오류는 완료를 막는다. 요청 저장과 done 사이에 끊겨도 note가 남으며, 대기열은 Goal이 done인 뒤에만 이를 돌려주므로 완료됐는데 요청이 없는 틈을 만들지 않는다. 이미 done인 Goal에는 소급 요청하지 않는다. 요청의 저장·소비 규칙은 §5를 따른다.
+
 ##### 4.3-6-4 경합과 불명확한 게시
 
 게시 실패 뒤 통합 head를 다시 갱신해 N의 포함부터 확인한다. 포함돼 있으면 같은 H..N으로 성공한다. 포함되지 않았으면 새 head로 병합·gate·게시를 다시 시도한다. 최초 시도와 재시도 3회를 합쳐 최대 4회이며, 마지막 확인에도 포함되지 않았으면 `merge_raced`다. 원격의 네트워크·인증 등 다른 push 실패도 이 한도 안에서 재시도하고 exit code를 `push_error`에 남긴다. 로컬 모드는 fetch 대신 따라잡기·엔진 ref 조회, push 거부 대신 CAS 거부를 쓰며 push 실패 상태를 쓰지 않는다.
@@ -325,7 +327,7 @@ deps의 Task id는 같은 Goal, `<goal>/<task>`는 다른 Goal을 가리킨다. 
 
 changes_requested 결과를 run에 저장하기 전에 `goal-review` Task의 touches를 리뷰 지적(findings)의 File 목록으로 바꾼다. 현재 status·allowed 읽기와 빈 파일·allowed 밖 파일 거르기, 정렬·중복 제거·touches 저장은 같은 쓰기 transaction에서 수행하며, done Task는 바꾸지 않고 allowed도 유지한다. 거른 결과가 비거나 touches 상한을 넘으면 저장된 합집합을 유지하며 상위 접두로 축약하지 않는다. 축약은 allowed 밖 경로를 만들 수 있기 때문이다. fix 범위는 지적이 정하며, Goal 전체 변경 파일을 쓰면 상한을 넘어 넓은 등록 합집합이 남아 지적과 무관한 파일까지 잠글 수 있기 때문이다. touches는 스케줄 선언이므로 allowed 안이면서 touches 밖인 파일의 수정도 허용되며 다른 Task와의 충돌은 병합 시 충돌 round로 푼다.
 
-pass는 구현 attempt·worktree·merge 없이 현재 main head를 merged_commit으로 바로 done 처리한다. changes_requested result는 `{needs:"fix",findings,added_task,verdict,summary}`이며 이제 `goal-review` Task가 보통 attempt로 admission된다. round 1 메시지에 `# Findings`를 넣고 dispositions를 필수로 받는다. attempt 2 이후도 같은 findings를 받고 재시작 시 Task review 판정이 대신하기 전까지 이전 findings로 유지한다. base와 같은 무변경 candidate도 모든 findings를 rejected로 덮었으면 `unchanged: true`로 gate·review에 간다. 수정한 후보는 보통 Task처럼 main에 게시된다.
+pass는 구현 attempt·worktree·merge 없이 현재 main head를 merged_commit으로 바로 done 처리한다. `CompleteReviewedTask` 직전에 같은 착륙 확인 요청 판정(§4.3-6)을 거치며 요청은 성공한 `goal_review` run에 남긴다. 저장된 PASS를 재기동에서 마칠 때도 같은 경계를 지나므로 완료 전 중단으로 요청을 잃거나 중복하지 않는다. changes_requested result는 `{needs:"fix",findings,added_task,verdict,summary}`이며 이제 `goal-review` Task가 보통 attempt로 admission된다. round 1 메시지에 `# Findings`를 넣고 dispositions를 필수로 받는다. attempt 2 이후도 같은 findings를 받고 재시작 시 Task review 판정이 대신하기 전까지 이전 findings로 유지한다. base와 같은 무변경 candidate도 모든 findings를 rejected로 덮었으면 `unchanged: true`로 gate·review에 간다. 수정한 후보는 보통 Task처럼 main에 게시된다.
 
 구현 위치: `core/graph/spec.go`·`dag.go`·`ready.go`·`goal_review.go`, `core/store/goal_update.go`의 `checkPrerequisiteTarget`·`checkAdditionCycles`, `goal_review.go`, `core/engine/goal_review.go`·`scheduler.go`.
 

@@ -19,8 +19,40 @@ func TestRoleInstructions(t *testing.T) {
 		{"ProjectContractUnreadableFails", checkProjectContractUnreadableFails},
 		{"TheoraRulesInstructionOrder", checkTheoraRulesInstructionOrder},
 		{"SharedToolsForRepositoryRoles", checkSharedToolsForRepositoryRoles},
+		{"CheckerContractAndConstantTools", checkCheckerContractAndConstantTools},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkCheckerContractAndConstantTools(t *testing.T) {
+	t.Parallel()
+	for _, source := range []string{"theora", "project"} {
+		t.Run(source, func(t *testing.T) {
+			s, p := skillRunSpec(t, "checker", response(call("submit_check", `{"items":[]}`)))
+			contract := toolAsset(t, "checker/agent.md")
+			putSkillText(t, filepath.Join(s.RoleContracts, "checker", "agent.md"), contract)
+			s.HarnessContract = filepath.Join(t.TempDir(), "AGENTS.md")
+			putSkillText(t, s.HarnessContract, "Must not attach harness")
+			s.ProjectContracts = t.TempDir()
+			putSkillText(t, filepath.Join(s.ProjectContracts, "AGENTS.md"), "Must not attach project harness")
+			putSkillText(t, filepath.Join(s.Worktree, "AGENTS.md"), "Must not attach worktree harness")
+			if source == "project" {
+				contract = strings.Repeat("Project checker contract. ", 200)
+				putSkillText(t, filepath.Join(s.ProjectContracts, "roles", "checker", "agent.md"), contract)
+			}
+			if err := os.Remove(filepath.Join(s.RoleContracts, "tools.md")); err != nil {
+				t.Fatal(err)
+			}
+			s.CheckItems = func([]CheckItem) error { return nil }
+			if _, err := Run(t.Context(), s); err != nil {
+				t.Fatal(err)
+			}
+			want := contract + "\n\n" + checkerToolInstructions + "\n\n# Language\n\nWrite human-facing text in 한국어."
+			if len(p.requests) != 1 || p.requests[0].Instructions != want {
+				t.Fatal("checker must receive its own contract and constant tool guidance without any harness or shared tool file")
+			}
+		})
 	}
 }
 

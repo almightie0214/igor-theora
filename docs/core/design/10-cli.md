@@ -21,6 +21,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 | `theora goal update <goal.json>` | 등록본 수정·Task 및 선행 추가 (§10.4) |
 | `theora goal show <goal>` | 저장된 Goal 카드를 goal add 형식 JSON으로 읽기 전용 출력 (§10.4) |
 | `theora goal close <goal> <reason>` | done 아닌 Task를 `closed: <reason>`으로 닫음 (§10.4) |
+| `theora goal revert <goal>` | 착륙한 Goal의 되돌림 Goal을 등록하고 시작 요청 (§10.3) |
 | `theora goal issue <goal>` | issue 사본이 있으면 번호 출력, 없으면 생성 (§10.3) |
 | `theora compare add <plan.json>` | 원 Task의 병합 attempt base에서 arm별 비교 Goal 등록 (§10.7) |
 | `theora run [--start]` | 프로젝트 설정 없이 홈에서 foreground 감독 부모를 켬. 등록 프로젝트를 모두 들이며 냉기동은 선택·자동시작을 비우고 대기. `--start`는 초기화 뒤 처음 들인 프로젝트 전체 시작 (§15) |
@@ -48,9 +49,11 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 **표시 번호.** 프로젝트 DB별 Goal·Task 번호는 1부터 세고 0을 채우지 않는다. 사람에게 보이는 Goal 번호는 등록 목록의 프로젝트 접두를 써서 `<접두>-<n>`(예: `IT-5`), Task 번호는 `T-<n>`이다. 프로젝트 경로는 `sameProjectPath`로 비교하며 CLI는 명령마다, Telegram은 알림 생성마다 목록을 읽어 접두 변경을 반영한다. 목록 파일이 없거나 정상으로 읽은 목록에 그 경로가 없으면 접두는 `G`로 확정된다. 목록 읽기 실패에서는 표시만 `G`로 하고, 표시 때문에 명령을 실패시키지 않는다. Task 번호열은 Goal마다 다시 시작하지 않는다. 번호와 제목을 함께 쓰면 `T-45 | <제목>`이고 slug는 저장 키·경로·로그 라벨에 남는다. `AddGoal`은 Goal 번호와 JSON 순서의 Task 번호를 같은 트랜잭션에서 부여한다. 예약 Goal 넷(briefer·designer·retro·lanes)은 open 뒤 `seq IS NULL` 채우기로 번호를 받아 새 DB의 사람 첫 Goal 번호는 5다. close·retry·update는 번호를 바꾸지 않는다 (`core/store/seq.go`, `store.go`, `cmd/theora/seq.go`).
 
-`status`·`usage`·`goal show`·`goal close`·`goal issue`·`goal start/stop`와 콘솔 `/status`·`/usage` 텍스트의 Goal 인자는 그 출처 프로젝트의 접두 번호를 대소문자 무시로 받는다. 정확히 일치하는 slug가 먼저이며 목록 읽기 실패와 무관하게 쓸 수 있다. 그 뒤 `^[A-Za-z]{1,3}-[1-9][0-9]*$` 모양을 번호로 판정한다. 목록을 읽지 못했으면 표시용 `G`로 판정하지 않고, Goal 선택·효과 전에 `Goal 번호 접두를 확인하지 못했다: <읽기 오류> (slug로 지정하거나 ~/.theora/projects.json을 고친다)`와 exit 1로 끝낸다. 확인된 자기 접두의 없는 번호는 `unknown goal <접두>-<n>`, 다른 등록 프로젝트의 접두는 그 프로젝트 이름과 `--project` 안내, 그 밖의 접두는 `unknown goal <입력> (이 프로젝트의 Goal 번호는 <접두>-<n>)`과 exit 2다. 그 밖의 입력은 slug로 넘긴다. `G-<n>`은 자기 접두가 `G`로 확정된 경우에만 번호이며 다른 접두 프로젝트에서 대신 받지 않는다. 번호 인자 오류는 상태를 바꾸지 않는다.
+`status`·`usage`·`goal show`·`goal close`·`goal revert`·`goal issue`·`goal start/stop`와 콘솔 `/status`·`/usage` 텍스트의 Goal 인자는 그 출처 프로젝트의 접두 번호를 대소문자 무시로 받는다. 정확히 일치하는 slug가 먼저이며 목록 읽기 실패와 무관하게 쓸 수 있다. 그 뒤 `^[A-Za-z]{1,3}-[1-9][0-9]*$` 모양을 번호로 판정한다. 목록을 읽지 못했으면 표시용 `G`로 판정하지 않고, Goal 선택·효과 전에 `Goal 번호 접두를 확인하지 못했다: <읽기 오류> (slug로 지정하거나 ~/.theora/projects.json을 고친다)`와 exit 1로 끝낸다. 확인된 자기 접두의 없는 번호는 `unknown goal <접두>-<n>`, 다른 등록 프로젝트의 접두는 그 프로젝트 이름과 `--project` 안내, 그 밖의 접두는 `unknown goal <입력> (이 프로젝트의 Goal 번호는 <접두>-<n>)`과 exit 2다. 그 밖의 입력은 slug로 넘긴다. `G-<n>`은 자기 접두가 `G`로 확정된 경우에만 번호이며 다른 접두 프로젝트에서 대신 받지 않는다. 번호 인자 오류는 상태를 바꾸지 않는다.
 
 `log`·`task` 명령의 Task 인자는 `T-<n>`을 대소문자 무시로 받고 없는 번호는 `unknown task T-<n>`과 exit 2다. `start/stop` 범위 인자는 소문자 slug `goal[/task]`다. 표시 번호를 JSON id나 deps로 치환하지 않는다 (`cmd/theora/seq.go`, `main.go`의 `controlTarget` 검사).
+
+`goal revert`는 Goal 인자 하나를 받아 되돌림 Goal을 등록한 뒤 같은 프로세스에서 `start <새 Goal id>`와 같은 계약 1 실행 요청을 보낸다. 성공 출력은 새 Goal 번호이며 실행 완료가 아닌 등록·시작 요청 결과다. 등록 전 검증 거부는 상태를 바꾸지 않고 exit 2다. 등록 뒤 시작 요청이 실패하면 등록은 유지하고 새 Goal 번호와 오류를 함께 알린다. 접수된 실행 의도도 후속 wake 오류만으로 되돌리지 않는다.
 
 ### 10.2 프로젝트 목록과 추가
 
@@ -114,6 +117,14 @@ add 요약은 쓴 파일 `+`, 둔 파일 `· … (kept)`, `gate: 초안|없음`,
 Task 둘 이상이고 `goal-review`가 없으면 마지막 리뷰 Task와 다른 모든 Task에 대한 의존을 덧붙인다 (§4). 등록은 store 트랜잭션 하나라 id 중복·검증 실패 때 일부만 남지 않는다. 성공 후 대상 엔진을 깨운다 (`core/store/tasks.go`, `core/graph/goal_review.go`, `cmd/theora/tasks.go`).
 
 issue는 사본이므로 등록을 막는 전제 조건이 아니다. hosting off면 시도·대기·경고 없이 issue 0으로 등록한다. hosting on일 때 생성은 12초 간격 최대 5회이며 모두 실패하면 나중에 `theora goal issue <goal>`로 만들라는 경고 뒤 등록한다. issue 생성 후 DB 등록 실패면 만든 issue를 닫는다. `goal issue`는 이미 있으면 번호만 출력하고, 없으면 완료되지 않은 Goal만 생성 후 `SetGoalIssueIfMissing`으로 0일 때만 기록한다. 저장 실패나 다른 명령이 먼저 기록한 경우 방금 만든 issue를 닫으며 성공 후 wake한다 (`cmd/theora/goal_issue.go`). 사본 갱신과 알림은 [§19](19-notify.md)다.
+
+#### 착륙한 Goal 되돌리기
+
+`goal revert`는 실행 계약 1 DB의 done Goal만 받는다. 대상 Task를 선행으로 삼는 다른 Goal이 모두 done 또는 closed여야 하며, 열린 의존 Goal이 있으면 등록 전에 거부한다. done 의존 Goal이 있으면 그 번호를 새 Goal spec에 경고로 남기되 자동으로 연쇄 되돌리지 않는다. 대상 Goal·Task의 상태·merged_commit·설계 파일은 바꾸지 않으며 대상 Goal은 done으로 남는다. 되돌림 기록은 `revert-<대상 Goal seq>`라는 새 Goal이고 같은 대상을 다시 요청하면 같은 id의 중복으로 거부한다. 되돌림 Goal을 되돌리면 원래 변경을 다시 넣는다.
+
+대상 Task마다 공유 `engine.MergeRange`로 성공 merge run의 `new`가 `MergedCommit`과 일치하는 {H,N}을 찾고, §9의 `RevertCommit(H,N)`으로 R을 만든 뒤 `ChangedFiles(N,R)`이 비지 않은 Task만 고른다. merge run 없는 무수정 PASS Goal review, H..H 무변경 수정, `theora.budget.json`·`docs/design/` 보호 경로만 바꾼 Task는 빠지고 지적을 고쳐 실제 게시한 Goal review는 포함한다. 되돌릴 Task가 하나도 없으면 거부한다. N의 조상 관계로 최신 착륙부터 정렬하며 run id로 순서를 대신하지 않는다. 조상 관계로 줄 서지 않으면 오류다.
+
+각 되돌림 Task id는 `t<대상 Task seq>`이고 `reverts`에는 `<대상 goal>/<대상 task>`를 저장한다. 가장 최신 착륙의 되돌림 Task에는 deps를 두지 않고 나머지는 바로 앞의 더 최신 되돌림 Task 하나에만 의존하는 사슬을 만든다. Task 둘 이상이면 일반 등록처럼 마지막 `goal-review`를 붙인다. touches는 `ChangedFiles(N,R)`을 `graph.GoalReviewPaths`로 접어 상한에 맞추며 allowed는 비운다. 범위는 경로 목록 대신 엔진이 만든 역방향 변경과 그 위의 충돌 해소를 리뷰하여 판정한다. Goal·Task 제목과 spec은 요청 시점의 현재 언어로 된 고정 문구이고 Task spec에는 대상 Task 번호·범위, 바꿀 것이 없으면 바로 submit하며 충돌 round에서는 되돌림과 뒤 main 변경의 의도를 함께 지키고 되돌림 밖의 변경을 더하지 않는다는 지침, 전체 검사는 gate가 한다는 안내를 넣는다. 생성한 Goal JSON을 `ParseGoalSpec`으로 검증한 뒤 내부 `reverts`를 넣어 일반 issue 등록 경계로 등록한다. 사람이 입력하는 Goal JSON·update patch·show 카드에는 `reverts`를 노출하지 않는다. gate·독립 리뷰·병합·충돌 처리는 일반 Task 경로를 사용한다 (§4·§9).
 
 ### 10.4 등록본 수정과 사람의 결정
 

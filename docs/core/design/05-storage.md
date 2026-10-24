@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS task_edges (
 CREATE TABLE IF NOT EXISTS runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
   attempt INTEGER NOT NULL, round INTEGER NOT NULL,
-  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','maestro','release','brief','watch','land','curate','goal_review','design','retro','design_review')),
+  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','maestro','release','brief','watch','land','curate','goal_review','design','retro','design_review','check')),
   status TEXT NOT NULL CHECK (status IN ('running','succeeded','failed','interrupted')),
   failure TEXT, started_at TEXT NOT NULL, finished_at TEXT,
   worktree TEXT, base_commit TEXT, candidate_commit TEXT, merged_commit TEXT,
@@ -130,6 +130,7 @@ CREATE TABLE IF NOT EXISTS design_turns (
   previous_turn_id INTEGER,
   source_turn_id INTEGER,
   decision TEXT,
+  answers TEXT,
   text TEXT NOT NULL,
   created_at TEXT NOT NULL,
   run_id INTEGER,
@@ -160,7 +161,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 | --- | --- | --- |
 | `runs.cached_input_tokens` | 없으면 `INTEGER NOT NULL DEFAULT 0` 추가 | 중복 열 허용. `runs` 재구성보다 먼저 실행 |
 | `runs.model` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가와 끝난 run의 모델 백필 | 한 연결의 `BEGIN IMMEDIATE`에서 추가·백필을 함께 commit. 중복 열 오류는 rollback 뒤 성공. 매 open에서 모델이 빈 종료 행 중 최근 7일의 `finished_at`도 보충하며 running은 제외 |
-| `runs.stage` CHECK | 코드의 stage 목록 중 저장된 CHECK에 빠진 값이 있으면 `runs_next`로 재구성 | 한 연결에서 FK OFF → transaction → FK ON. 첫 쓰기 뒤 CHECK 재검사. 이름에 맞춰 행을 복사하고 id·events 참조·인덱스·AUTOINCREMENT 다음 id 유지. 충돌 후 목록을 다시 읽어 모두 있으면 성공. 부분집합 검사라 추가 stage를 가진 정의는 축소하지 않음 |
+| `runs.stage` CHECK | 코드의 stage 목록 중 저장된 CHECK에 빠진 값이 있으면 `runs_next`로 재구성 | 한 연결에서 FK OFF → transaction → FK ON. 첫 쓰기 뒤 CHECK 재검사. 이름에 맞춰 행을 복사하고 id·events 참조·캐시·인덱스·AUTOINCREMENT 다음 id 유지. 같은 transaction에서 모든 trigger·view의 SQL 원문을 보관하고 trigger → view 순으로 제거한 뒤 runs 교체 후 view → trigger 순으로 복원한다. SQLite RENAME은 다른 표의 trigger·view 참조도 검사하므로 SQL 텍스트에서 의존을 추측하거나 후속 Open 보충에 복원을 맡기지 않는다. 실패하면 객체 제거도 함께 rollback한다. 충돌 후 목록을 다시 읽어 모두 있으면 성공. 부분집합 검사라 추가 stage를 가진 정의는 축소하지 않음 |
 | `task_edges.from_goal`·선행 FK | 열이 없으면 `task_edges_next`로 재구성. `from_goal=goal_id`로 복사하고 선행 FK를 `(from_goal,from_task)`로 설정 | FK OFF → transaction → FK ON. 첫 쓰기 뒤 재검사, 충돌 후 열이 있으면 성공 |
 | `judge_usage.purpose` CHECK | `memory`가 없으면 schema 정의의 `judge_usage_next`로 복사·DROP·RENAME | transaction 첫 쓰기로 직렬화하고 CHECK 재검사. 행·id·AUTOINCREMENT 다음 id 유지, 충돌 후 CHECK가 있으면 성공 |
 | `goals.summary`·`design`·`issue`·`pr`·`landed_commit` | 없는 열에 각각 `TEXT NOT NULL DEFAULT ''`·`TEXT NOT NULL DEFAULT ''`·`INTEGER NOT NULL DEFAULT 0`·`INTEGER NOT NULL DEFAULT 0`·`TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
@@ -176,6 +177,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 | `goals.design_published` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가. Task가 모두 done·closed인 Goal은 현재 design 원문의 SHA-256으로 채움 | 열·백필을 한 transaction으로 commit. 추가 충돌 뒤 열이 있으면 성공. 열린 Goal의 발행은 §4 참고 |
 | `design_turns.notice` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가. 답에서 안내를 나누는 백필은 하지 않음 | 중복 열 허용 |
 | `design_turns.kind` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
+| `design_turns.answers` | 없으면 nullable `TEXT` 추가. 질문 순서의 `{option_id,text,files}` 답 배열 JSON이며 답 수용 transaction이 받은 값을 그대로 저장한다. 기존 답의 백필은 하지 않음 | 중복 열 허용 |
 | `design_turns.model`·`answered_model`·`context_used`·`context_window` | 없으면 문자열은 `TEXT NOT NULL DEFAULT ''`, 측정은 `INTEGER NOT NULL DEFAULT 0` 추가 | 중복 열 허용. 첨부 표는 schema 멱등 적용 |
 | 설계 입력·큐·출처 열 | `design_turns.delivery`·`request_id`·`request_hash`·`accepts_choices`·`edit_version`·`previous_turn_id`·`source_turn_id`·`decision`, `design_chats.last_design_turn_id`·`queue_paused`·`registering_turn_id`를 위 기본값으로 추가 | 중복 열 허용. 뒤의 쓰기 transaction에서 부분 unique index `design_request_id` (`request_id<>''`, 대화 전체)·`design_answer_source` (`kind='answer'`)와 상태·출처 보충을 함께 처리 |
 | `design_chats.model` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가와 방의 마지막 입력 snapshot 백필(fallback 제외). 입력이 없으면 빈 값 | 쓰기 잠금 뒤 부재 재검사, 열 추가·백필을 같은 transaction에 commit. 이후 open은 방 선택을 덮지 않음 |
@@ -188,7 +190,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 | `model_usage` 집계·`model_usage_add` 트리거 | 트리거가 없으면 집계 표를 비우고 events 전체로 다시 채운 뒤 트리거 생성 | `BEGIN IMMEDIATE` 뒤 검사. 백필·트리거를 함께 commit/rollback. 트리거 자체가 백필 완료 표시이며 이후 events INSERT와 같은 transaction에서 누적 |
 | `runs.cache`·`runs_cache_add` 트리거 | 없으면 `cache TEXT` 열을 더한다. 저장된 트리거 SQL이 현재 정의와 다르거나 없으면 교체·생성한다. 트리거는 `model_response.Cache`의 `Add` 정수 합과 판정한 `Result` 횟수를 `<provider>/<model>`별로 누적한다 | 열 추가는 중복 허용. 쓰기 잠금을 잡은 transaction에서 정의를 비교하고 DROP·CREATE를 함께 commit/rollback한다. 기존 `runs.cache` 합은 그대로 두며 옛 events를 다시 읽어 채우지 않는다 |
 
-`runs.stage`는 `prepare`·`implement`·`capture`·`gate`·`review`·`merge`·`maestro`·`brief`·`curate`·`goal_review`·`design`·`design_review`·`retro`를 허용한다. `release`·`land`·`watch`는 저장된 행을 열 수 있도록 CHECK에만 남는다. 재구성 SQL은 `core/store`의 Go 문자열이며 새 표를 남기지 않는다. 기본 인덱스 `runs_task(goal_id,task_id)`·`events_run_kind(run_id,kind)`는 schema의 `CREATE INDEX IF NOT EXISTS`로 적용해 Task별 run과 run별 event 조회의 전체 스캔을 피한다.
+`runs.stage`는 `prepare`·`implement`·`capture`·`gate`·`review`·`merge`·`maestro`·`brief`·`curate`·`goal_review`·`design`·`design_review`·`retro`·`check`를 허용한다. `check`는 슬롯 밖 실행으로 attempt 0을 허용하고 Task의 현재 stage 조회에서 제외한다. `release`·`land`·`watch`는 저장된 행을 열 수 있도록 CHECK에만 남는다. 재구성 SQL은 `core/store`의 Go 문자열이며 새 표를 남기지 않는다. 기본 인덱스 `runs_task(goal_id,task_id)`·`events_run_kind(run_id,kind)`는 schema의 `CREATE INDEX IF NOT EXISTS`로 적용해 Task별 run과 run별 event 조회의 전체 스캔을 피한다.
 
 설계 필드 보충은 답/안내/오류가 있으면 done, 열린 run 연결이면 running, 나머지는 ready로 맞춘다. 실행 predecessor와 마지막 designer는 실제 실행이 확인되는 행에서 NULL만 채우고, 재연결·완료 때 확정된 순서를 바꾸지 않는다. request id 없는 행의 hash는 빈 값, capability는 false다. source가 NULL인 review/revise는 같은 대화의 바로 앞 턴의 stage·완료 답·오류 없음·등록 제안 또는 changes_requested 결과를 검증해 source와 부모 capability를 함께 쓴다. 확인할 수 없는 pending은 원문을 유지하고 명시적 대기 오류로 자동 실행·등록에서 제외한다. open뿐 아니라 pending 조회·답/후속 턴 writer의 쓰기 transaction에서도 출처를 보충하므로 그 사이 쓰인 행도 검증한다. 새 writer는 직접 부모 id와 capability를 답과 함께 쓴다. 같은 transaction이 `design_turn_unread` 트리거도 만든다. 트리거는 미완료 턴이 답·안내·오류로 완료되는 전이에서만 그 턴의 `unread`를 1로 쓰고 `delivery`가 `steered`인 종료는 표시하지 않는다. 완료 writer가 여러 곳이고 `answered_at`이 비는 경로도 있어 판정을 writer마다 두지 않는다. 표시를 지우는 쓰기는 `MarkDesignTurnsRead` 하나이며 그 대화의 지정한 턴만 0으로 바꾸고 `design_chats.updated_at`은 바꾸지 않는다. 대화 동작은 §20 참고.
 
@@ -245,6 +247,8 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 `runs.cache`는 그 run의 응답 비용·캐시 연속성 판정을 행 키별로 누적한 JSON이다. `model_response.Cache`는 정수 합 `Add`와 판정한 경우의 `Result`·`GapSeconds`를 담는다. 모든 본 응답(압축 요청 제외)은 `input`·`cached`·`write`를 남기고, 캐시 유지 응답은 `ka_reads`·`ka_input`·`ka_cached`·`ka_write`를 남긴다. 끊김은 `reinput`, 캐시 유지로 이어진 읽기는 `ka_kept_tokens`를 더한다(판정 조건은 §7.2). 행 키는 응답의 송신 `<provider>/<model>`이다. `runs_cache_add`는 model_response INSERT와 같은 transaction에서 `Add`의 각 키를 합산한다. 문자열 `Result`가 있는 응답만 `follows`를 세고, 비어 있지 않은 Result는 그 이유의 횟수도 센다. 캐시 유지 응답과 판정하지 않은 본 응답에는 Result가 없어 비용만 더한다. 기존 합은 유지하며 옛 events를 다시 읽지 않는다.
 
 모델 통계 행은 비용 합 `input` 키가 있는 행이다(0도 포함). `CacheStats(ctx,since)` 한 곳에서 이 정의로 행과 집계 시작을 함께 고른다. 이 행을 `started_at>=since`인 run에서 행 키별로 합산하고, 기간과 무관하게 이 행을 가진 가장 이른 run의 `started_at`을 돌려준다. 해당 행이 없으면 시작은 없으며, 비용이 없는 기록은 행과 시작 시각 모두에서 제외된다. events를 읽거나 옛 키를 별도로 식별하지 않는다. 효과 계산은 판정 횟수와 독립인 비용 합을 쓰므로 판정하지 않은 첫 응답과 캐시 유지 비용도 포함된다.
+
+착륙 확인 요청은 완료 run의 `note` 사건 `{"landing_check_request":"<goal>"}`로 저장한다. `RequestCheck`는 같은 Goal 요청을 다시 쓰지 않는 단일 INSERT이며 완료 전 저장되어도 대기열은 Goal의 모든 Task가 `done`일 때만 노출한다. `closed`는 완료로 세지 않는다. `PendingChecks`는 요청 사건 seq 순서로 돌려주고, check run의 `{"landing_check":"<goal>","request":<seq>}` note로 연결된 성공 또는 interrupted를 제외한 두 번의 실패가 있으면 소비한다. `IsCheckFix`는 `fix_goal` note가 Goal을 가리키는지로 수정 Goal을 판정한다. 이 기록은 새 표 없이 append-only 사건으로 남기므로 완료 전 중단에도 요청을 잃지 않고 기존 done Goal에 소급 요청을 만들지 않는다.
 
 `runs.result`는 stage별 JSON이다.
 

@@ -34,6 +34,13 @@ func processChild(args []string) error {
 	switch args[0] {
 	case "mark":
 		return markChild(args)
+	case "background":
+		data, err := os.ReadFile("input")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stdout, "%s:%s:%s", data, os.Getenv("TMPDIR"), os.Getenv("SECRET"))
+		fmt.Fprint(os.Stderr, ":stderr")
 	case "select":
 		data, err := io.ReadAll(os.Stdin)
 		if err != nil {
@@ -217,6 +224,17 @@ func TestGateProcess(t *testing.T) {
 		t.Run(mode, func(t *testing.T) { checkProcessTree(t, mode) })
 	}
 	t.Run("desktop", checkDesktopStop)
+	t.Run("background output", checkBackgroundOutput)
+	for _, mode := range []string{"stop", "cancel", "early"} {
+		t.Run("background "+mode, func(t *testing.T) { checkBackgroundTree(t, mode) })
+	}
+	t.Run("background invalid", func(t *testing.T) {
+		for _, argv := range [][]string{nil, {""}, {filepath.Join(t.TempDir(), "absent")}} {
+			if b, err := Start(context.Background(), t.TempDir(), argv, nil, nil); err == nil || b != nil {
+				t.Fatalf("Start(%q) = %v, %v", argv, b, err)
+			}
+		}
+	})
 	t.Run("whole list deadline", func(t *testing.T) {
 		dir := t.TempDir()
 		report, err := Run(context.Background(), dir, [][]string{childArgs("delay", "500ms"), childArgs("delay", "2s"), childArgs("mark", "never", "bad", "0")}, Options{Timeout: 2500 * time.Millisecond})
@@ -227,6 +245,97 @@ func TestGateProcess(t *testing.T) {
 			t.Fatal("ran after deadline", err)
 		}
 	})
+}
+
+func checkBackgroundOutput(t *testing.T) {
+	t.Setenv("SECRET", "host-secret")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "input"), []byte("cwd"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := processContext(t)
+	defer cancel()
+	var out bytes.Buffer
+	b, err := Start(ctx, dir, childArgs("background"), map[string]string{"TMPDIR": "run-temp", "SECRET": "override-secret"}, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Stop()
+	select {
+	case <-b.Done():
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if out.String() != "cwd:run-temp::stderr" {
+		t.Fatalf("output = %q", out.String())
+	}
+	if err := b.Stop(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func processContext(t *testing.T) (context.Context, context.CancelFunc) {
+	if deadline, ok := t.Deadline(); ok {
+		return context.WithDeadline(context.Background(), deadline)
+	}
+	return context.WithCancel(context.Background())
+}
+
+func checkBackgroundTree(t *testing.T, mode string) {
+	ctx, cancel := processContext(t)
+	defer cancel()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	end := context.AfterFunc(ctx, func() { listener.Close() })
+	defer end()
+	child := "tree"
+	if mode == "early" {
+		child = "open-tree"
+	}
+	b, err := Start(ctx, t.TempDir(), childArgs(child, listener.Addr().String()), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Stop()
+	conn, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if deadline, ok := t.Deadline(); ok {
+		if err := conn.SetReadDeadline(deadline); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if mode == "cancel" {
+		cancel()
+	}
+	if mode != "stop" {
+		select {
+		case <-b.Done():
+		case <-ctx.Done():
+			if mode != "cancel" {
+				t.Fatal(ctx.Err())
+			}
+			<-b.Done()
+		}
+	}
+	if err := b.Stop(); err != nil {
+		t.Fatalf("Stop = %v", err)
+	}
+	select {
+	case <-b.Done():
+	default:
+		t.Fatal("Stop returned before launcher exit")
+	}
+	checkDisconnected(t, conn)
+	cancel()
+	if err := b.Stop(); err != nil {
+		t.Fatalf("second Stop = %v", err)
+	}
 }
 
 func checkDesktopStop(t *testing.T) {

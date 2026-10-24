@@ -46,7 +46,7 @@ Task branch는 `theora/<goal>/<task>/a<n>`, 경로는 `.theora/worktrees/` 아�
 
 엔진 소유 detached `build` worktree는 빌드 때 `CheckoutDetached`로 판정 head에 맞춘다. `.theora/worktrees` 바로 아래 경로, 빈 `.owner`와 detached 등록의 일치, 전체 commit id를 검증한 뒤 `checkout --force --detach <head>`와 `clean -ffdx`를 실행한다. 사용자 변경이 들어갈 자리가 아니므로 추적 파일 수정과 untracked·무시 파일을 모두 지우며 폴더 자체는 지우지 않는다. 두 명령은 §9.2의 쓰기이며 맞추기는 원자적이지 않다.
 
-읽기용 detached worktree 허용 이름은 `maestro`·`build`·`release`(Goal review 경로)·`designer`·`designer-<chat>`·`retro`다. chat은 1 이상 10진수이고 앞 0이 없다. integration도 전용 detached worktree이며 등록·owner 확인을 거친다.
+읽기용 detached worktree 허용 이름은 `maestro`·`build`·`release`(Goal review 경로)·`designer`·`designer-<chat>`·`retro`·`check`(착륙 확인 경로)다. chat은 1 이상 10진수이고 앞 0이 없다. integration도 전용 detached worktree이며 등록·owner 확인을 거친다.
 
 capture는 `git add -A` 뒤 `Theora Implementer <theora@local>` 신원으로 `commit -q -F -`를 실행한다. 메시지는 submit.summary의 첫 줄(72 rune 초과면 71 rune + `…`)과 빈 줄 뒤 `Task: <goal>/<task>`, `Attempt: <n>`, `Round: <r>`다. fix round는 amend하지 않고 같은 branch에 새 commit을 쌓으며 마지막 commit이 candidate다.
 

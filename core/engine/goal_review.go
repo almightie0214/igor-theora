@@ -84,6 +84,13 @@ func (e *Engine) completeGoalReview(ctx context.Context, r graph.TaskRef) error 
 	if err != nil {
 		return err
 	}
+	run, err := e.deps.Store.LastRun(ctx, r, "goal_review")
+	if err != nil {
+		return err
+	}
+	if err := e.requestCheck(ctx, task, run.ID, head); err != nil {
+		return err
+	}
 	if err := e.deps.Store.CompleteReviewedTask(ctx, r.GoalID, r.ID, head, e.deps.Clock.Now()); err != nil {
 		return err
 	}

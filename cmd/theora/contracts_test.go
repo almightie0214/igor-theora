@@ -579,6 +579,8 @@ func TestGoalCommands(t *testing.T) {
 	t.Run("GoalCloseMarksRemainingTasks", caseGoalCloseMarksRemainingTasks)
 	t.Run("GoalAddIssueFailureKeepsGoal", caseGoalAddIssueFailureKeepsGoal)
 	t.Run("ConsoleGoalAddMatchesCLI", caseConsoleGoalAddMatchesCLI)
+	t.Run("GoalRevertButton", caseGoalRevertButton)
+	t.Run("GoalRevertRequests", caseGoalRevertRequests)
 }
 
 func TestHTTPBoundary(t *testing.T) {
