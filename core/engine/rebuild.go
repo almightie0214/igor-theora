@@ -291,7 +291,7 @@ func (e *Engine) initRebuild(ctx context.Context) error {
 		e.deps.Logger.Warn("rebuild skip ignored; using binary revision", "revision", revision, "error", err)
 		revision = initial
 	}
-	if err := e.clearBuildFiles(ctx); err != nil {
+	if err := e.clearBuildFiles(); err != nil {
 		return err
 	}
 	e.buildChecked, e.buildOn = true, true
@@ -310,13 +310,16 @@ func (e *Engine) buildWarning(ctx context.Context, head string, err error) error
 	return nil
 }
 
-func (e *Engine) clearBuildFiles(ctx context.Context) (err error) {
+func (e *Engine) clearBuildFiles() (err error) {
 	if e.deps.BinaryPath == "" {
 		return errors.New("binary path is required for automatic rebuild")
 	}
-	release, err := codex.LockFile(ctx, e.deps.BinaryPath+".lock")
+	release, acquired, err := codex.TryLockFile(e.deps.BinaryPath + ".lock")
 	if err != nil {
 		return err
+	}
+	if !acquired {
+		return errors.New("binary installation in progress")
 	}
 	defer func() { err = errors.Join(err, release()) }()
 	return errors.Join(removeBuildFile(e.deps.BinaryPath+".build"), removeBuildFile(e.deps.BinaryPath+".new"))

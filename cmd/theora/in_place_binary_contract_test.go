@@ -17,6 +17,7 @@ import (
 func TestInPlaceBinary(t *testing.T) {
 	t.Run("consecutive", inPlaceConsecutive)
 	t.Run("quick-failure", inPlaceFailure)
+	t.Run("startup-failure-under-installation-lock", inPlaceStartFailure)
 	t.Run("no-candidate", inPlaceNoCandidate)
 	t.Run("cleanup", inPlaceCleanup)
 	t.Run("child-candidate-owner", inPlaceChildOwner)

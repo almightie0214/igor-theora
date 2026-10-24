@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -191,8 +193,11 @@ func parentUnsupportedChild(t *testing.T) {
 
 			opts := parentTestOptions(t, "old", io.Discard, io.Discard)
 			writeTestFile(t, opts.binary+".new", strings.Repeat("a", 40))
-			opts.launch = func(_ string, _ []string, _ parentOptions, _ *childStderr) (int, error) {
+			opts.launch = func(binary string, _ []string, _ parentOptions, _ *childStderr) (int, error) {
 				calls++
+				if calls == 2 && tc.protocol == 1 && binary != runtimePath(dir, "theora-aaaaaaaaaaaa.exe") {
+					t.Fatal("base parent did not launch the admitted candidate", binary)
+				}
 				if calls == 1 {
 					return runChild(ctx, dir, &engine.ErrRestartInto{})
 				}
@@ -201,7 +206,13 @@ func parentUnsupportedChild(t *testing.T) {
 				}
 				return startRun(ctx, config.Default(dir, ""), arguments{child: true}, io.Discard, io.Discard, opts.logger, nil)
 			}
-			code, err := superviseChildren(ctx, config.Default(dir, ""), []string{"run", "--child"}, opts)
+			var code int
+			var err error
+			if tc.protocol == 1 {
+				code, err = parentFirstProtocol(t, ctx, dir, opts)
+			} else {
+				code, err = superviseChildren(ctx, config.Default(dir, ""), []string{"run", "--child"}, opts)
+			}
 			if code != 0 || err != nil || calls != 2 || savedParent(t, dir).ReplaceFailed != nil {
 				t.Fatal(code, err, calls)
 			}
@@ -223,6 +234,46 @@ func parentUnsupportedChild(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Protocol 1 admits a candidate through its sidecar and skip probe before the child can request a parent restart.
+func parentFirstProtocol(t *testing.T, ctx context.Context, dir string, opts parentOptions) (int, error) {
+	head := strings.Repeat("a", 40)
+	candidate := runtimePath(dir, "theora-"+head[:12]+".exe")
+	writeTestFile(t, candidate, "candidate image")
+	info, err := os.Stat(candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, candidate+".revision", fmt.Sprintf("%s\n%d %d\n", head, info.Size(), info.ModTime().UnixNano()))
+	tail := &childStderr{out: io.Discard}
+	code, err := opts.launch(opts.binary, []string{"run", "--child"}, opts, tail)
+	if code != 3 || err != nil {
+		t.Fatal(code, err)
+	}
+	data, err := os.ReadFile(candidate + ".revision")
+	if err != nil {
+		t.Fatal(err)
+	}
+	revision, _, _ := strings.Cut(string(data), "\n")
+	revision = strings.TrimSuffix(revision, "\r")
+	if len(revision) != 40 && len(revision) != 64 {
+		t.Fatal("base parent requires a full commit id", revision)
+	}
+	if _, err := hex.DecodeString(revision); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	code = execute(ctx, []string{"__rebuild-skip"}, dir, &out, &stderr, "")
+	if code != 0 || strings.TrimSpace(out.String()) != "1" || stderr.Len() != 0 {
+		t.Fatal("base parent rejected skip support", code, out.String(), stderr.String())
+	}
+	code, err = opts.launch(candidate, []string{"run", "--child"}, opts, tail)
+	exit, cause, reason := parentExit(ctx, dir, code, tail.data, err)
+	if code != 0 || cause != nil || reason != "exit" {
+		t.Fatal("base parent must stop without returning to its prior binary", code, err, exit, cause, reason)
+	}
+	return exit, cause
 }
 
 func registerChildFailure(t *testing.T, ctx context.Context, dir string, opts parentOptions) {

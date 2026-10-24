@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -242,9 +242,80 @@ func caseRebuildPublication(t *testing.T) {
 	}
 }
 
+func caseRebuildStartupBusy(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	enableBuild(f)
+	t.Setenv("THEORA_REBUILD_SKIP", f.base)
+	binary := f.deps.BinaryPath
+	for _, suffix := range []string{".build", ".new"} {
+		if err := os.WriteFile(binary+suffix, []byte("leftover"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	release, err := codex.LockFile(f.ctx, binary+".lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if release != nil {
+			if err := release(); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	commitBuildFile(f, "core/change.go", "changed while installation is busy\n")
+	ticked := make(chan error, 1)
+	go func() { ticked <- f.e.Tick(f.ctx) }()
+	if err := awaitSignal(t, f.waitCtx, ticked); err != nil {
+		t.Fatal(err)
+	}
+	f.done()
+	if f.e.buildChecked || f.e.buildOn || f.e.building != nil {
+		t.Fatal("rebuild activated before startup files could be cleared")
+	}
+	requireText(t, f.log.String(), "automatic rebuild failed", "binary installation in progress")
+	if err := release(); err != nil {
+		t.Fatal(err)
+	}
+	release = nil
+	f.tick()
+	if f.e.buildChecked || f.e.buildOn || f.e.building != nil {
+		t.Fatal("rebuild ignored its retry delay")
+	}
+	checkBuildFiles(t, binary, "leftover")
+	f.e.deps.BuildCommand = func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
+		return gate.CommandResult{}, errors.New("fixture build finished")
+	}
+	f.clock.advance(time.Minute)
+	f.tick()
+	if !f.e.buildChecked || !f.e.buildOn || f.e.building == nil {
+		t.Fatal("rebuild did not activate after the existing retry delay")
+	}
+	awaitBuild(f, f.e.building)
+	checkBuildFiles(t, binary, "")
+}
+
+func checkBuildFiles(t *testing.T, binary, want string) {
+	for _, suffix := range []string{".build", ".new"} {
+		body, err := os.ReadFile(binary + suffix)
+		if want == "" {
+			if !os.IsNotExist(err) {
+				t.Fatalf("startup kept %s: %q %v", suffix, body, err)
+			}
+		} else if err != nil || string(body) != want {
+			t.Fatalf("startup changed %s: %q %v; want %q", suffix, body, err, want)
+		}
+	}
+}
+
 func caseRebuildStartupFiles(t *testing.T) {
-	for _, source := range []bool{true, false} {
-		t.Run(fmt.Sprint(source), func(t *testing.T) {
+	for _, input := range []string{"source", "other", "lockbusy"} {
+		t.Run(input, func(t *testing.T) {
+			if input == "lockbusy" {
+				caseRebuildStartupBusy(t)
+				return
+			}
+			source := input == "source"
 			f := newFixture(t, oneTask(), nil)
 			enableBuild(f)
 			if !source {
@@ -262,15 +333,11 @@ func caseRebuildStartupFiles(t *testing.T) {
 			if f.e.buildOn != source {
 				t.Fatalf("rebuild enabled=%t; source=%t", f.e.buildOn, source)
 			}
-			for _, suffix := range []string{".build", ".new"} {
-				body, err := os.ReadFile(f.deps.BinaryPath + suffix)
-				if source && !os.IsNotExist(err) {
-					t.Fatalf("source engine kept %s: %q %v", suffix, body, err)
-				}
-				if !source && (err != nil || string(body) != "leftover") {
-					t.Fatalf("other engine touched %s: %q %v", suffix, body, err)
-				}
+			want := "leftover"
+			if source {
+				want = ""
 			}
+			checkBuildFiles(t, f.deps.BinaryPath, want)
 		})
 	}
 }

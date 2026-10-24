@@ -368,7 +368,7 @@ func caseReplacementAdmission(t *testing.T) {
 }
 
 func caseReplacementWire(t *testing.T) {
-	for _, command := range []string{executionContractCommand} {
+	for _, command := range []string{executionContractCommand, "__rebuild-skip"} {
 		var out, stderr bytes.Buffer
 		code := execute(contractContext(t), []string{command}, filepath.Join(t.TempDir(), "no-project"), &out, &stderr, "")
 		want := "1\n"

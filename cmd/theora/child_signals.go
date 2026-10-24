@@ -53,7 +53,7 @@ func finishChild(ctx context.Context, deps engine.Deps, halted bool, err error) 
 	var restart *engine.ErrRestartInto
 	if halted || !errors.As(err, &restart) {
 		if cleanErr := clearChildCandidate(ctx, deps); cleanErr != nil {
-			return cleanErr
+			return fmt.Errorf("child cleanup after %v: %w", err, cleanErr)
 		}
 	}
 	if halted {
@@ -79,9 +79,14 @@ func clearChildCandidate(ctx context.Context, deps engine.Deps) (err error) {
 	if err != nil || !exists {
 		return err
 	}
-	release, err := codex.LockFile(cleanup, deps.BinaryPath+".lock")
+	// The installing parent owns this lock until it has observed a quick failure or steady operation.
+	// Waiting here would keep that parent from observing this child's exit.
+	release, acquired, err := codex.TryLockFile(deps.BinaryPath + ".lock")
 	if err != nil {
 		return err
+	}
+	if !acquired {
+		return errors.New("binary installation in progress")
 	}
 	defer func() { err = errors.Join(err, release()) }()
 	err = os.Remove(deps.BinaryPath + ".new")

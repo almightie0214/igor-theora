@@ -10,7 +10,7 @@
 
 공유 UI 포트에 bind할 수 있으면 UI가 없는 것으로 본다. bind가 안 되면 `/run`의 200과 `Theora-Execution-Control: 1`을 확인해야 한다. 응답 없음·알 수 없는 서비스·미지원 UI는 백업·활성화·엔진 작업 전에 자식이 거부하고 지원 바이너리로 UI를 다시 띄우도록 안내한다. 단순히 포트를 사용 중이라는 이유로 지원하는 UI라고 보지 않는다 (`cmd/theora/parent_ui.go`의 `checkParentUIExecution`).
 
-자식의 `checkChildExecution`은 시작 때 DB 실행 계약 지원과 별도 부모 기록의 `protocol`을 함께 확인한다. 같은 경로 교체를 지원하는 부모의 protocol은 2다. 어느 쪽이든 부족하면 아무 작업도 시작하지 않고 `run.state.parent_restart_required`를 남긴 뒤 exit 0한다. 부모는 이를 정상 종료로 처리하므로 빠른 실패 복귀나 수정 Goal 등록 없이 끝난다. 자식도 살아 있는 지원 부모를 확인하며, 부모는 프로젝트 DB를 읽어 launch를 허가하지 않는다. 실행 파일 내부 `__execution-contract`의 parent·child·activate 응답은 인자 해석·설정 읽기 전에 응답한다 (`cmd/theora/execution_contract.go`).
+자식의 `checkChildExecution`은 시작 때 DB 실행 계약 지원과 별도 부모 기록의 `protocol`을 함께 확인한다. 같은 경로 교체를 지원하는 부모의 protocol은 2다. 어느 쪽이든 부족하면 아무 작업도 시작하지 않고 `run.state.parent_restart_required`를 남긴 뒤 exit 0한다. 부모는 이를 정상 종료로 처리하므로 빠른 실패 복귀나 수정 Goal 등록 없이 끝난다. 자식도 살아 있는 지원 부모를 확인하며, 부모는 프로젝트 DB를 읽어 launch를 허가하지 않는다. 실행 파일 내부 `__execution-contract`의 parent·child·activate 응답은 인자 해석·설정 읽기 전에 응답한다. `__rebuild-skip`도 exit 0과 `1`로 응답하여 그 조회를 요구하는 부모가 새 자식을 실행하고 자식의 protocol 검사에서 정상 종료할 수 있게 한다. 같은 경로 교체 부모는 이 조회를 호출하지 않으며 부모 지원 판정은 자식의 시작 검사 하나가 소유한다 (`cmd/theora/execution_contract.go`).
 
 계약 0 DB는 새 부모의 냉기동 표시를 받은 자식에서 `.theora/backups/execution-0-*.sqlite3`의 일관된 독립 백업 뒤 원자적으로 계약 1로 바뀐다. 백업·DB 전환 규칙은 [§5](05-storage.md)다. 계약 1 냉기동은 선택·자동시작을 비우고 generation을 올리되 요청 순서·paused·attempt·run 자료를 유지한다. `--start`는 초기화 뒤 별도 프로젝트 전체 시작 명령이다. `--until`은 전환·선택 변경 전에 안내와 exit 2로 거부한다. 남은 `runtime/halt`는 지운다. store·백업·전환 실패는 exit 1이며 엔진 작업을 시작하지 않고 자료를 남긴다. 냉기동 완료 기록이 있는 자동 자식 교체·실패 재시도는 초기화를 하지 않는다.
 
@@ -70,7 +70,7 @@ wake 포트 점유는 같은 바이너리 재시도로 풀 수 없으므로 부�
 3. 빌드 worktree를 정리한 뒤 `<bin>.lock` 아래 `.build`를 `.new`로 이름 바꿔 게시한다. 실패는 `.build`만 지우고 마지막 성공 후보 `.new`를 유지한다.
 4. 성공을 수집하면 head·최초 대기 시각을 메모리에 두고 INFO `rebuild ready; waiting`(head, 기다리는 run id 목록)으로 교체 대기에 든다. 실패는 WARN이며 계속 운영한다.
 
-실행 revision이 자기 소스 저장소에 있어 재빌드가 켜지는 엔진만 빌드 엔진이다. 이 엔진은 시작할 때 남은 `.build`·`.new`를 잠금 아래 지우며, 교체를 요청하지 않고 끝날 때(halt 재시작 포함) `.new`를 지운다. 다른 엔진·부모·UI는 이 두 파일을 지우지 않는다. 부모의 `.new` 설치 rename은 교체 요청의 처리다. 게시·설치·복귀·정리는 모두 `<bin>.lock` 하나로 직렬화한다. 교체 부모는 빠른 실패 구간이 끝나거나 복귀를 마칠 때까지 잠금을 유지한다. 부모 시작과 교체·복귀 완료 때의 정리는 `codex.TryLockFile`로 기다리지 않고 잡아 모든 `.old-*`·`.failed-*` 삭제를 시도한다. 잠금 경합은 건너뛰고, OS가 삭제를 거절한 이미지는 남겨 다음 정리 때 다시 시도한다. 버전별 바이너리 보관 목록은 두지 않는다. `codex.LockFile`은 같은 한 번 시도 함수 위의 취소 가능한 대기 루프다.
+실행 revision이 자기 소스 저장소에 있어 재빌드가 켜지는 엔진만 빌드 엔진이다. 이 엔진은 시작할 때 남은 `.build`·`.new`를 잠금 아래 지우며, 교체를 요청하지 않고 끝날 때(halt 재시작 포함) `.new`를 지운다. 자식의 시작·종료 정리는 `codex.TryLockFile`로 한 번만 시도한다. 설치 잠금은 부모가 자식의 빠른 실패를 관찰할 때까지 소유하므로 자식이 그 해제를 기다려서는 안 된다. 경합은 정리 실패로 반환한다. 시작 정리는 기존 재빌드 판정의 1분 재시도로 미루고, 성공 전에는 재빌드를 켜지 않으며 나머지 Tick은 진행한다. 종료 정리 실패는 원래 종료 원인을 진단에 남기고 즉시 실패 종료하므로 부모가 10초 안의 실패를 복귀로 처리할 수 있다. 다른 엔진·부모·UI는 이 두 파일을 지우지 않는다. 부모의 `.new` 설치 rename은 교체 요청의 처리다. 게시·설치·복귀·정리는 모두 `<bin>.lock` 하나로 직렬화한다. 교체 부모는 빠른 실패 구간이 끝나거나 복귀를 마칠 때까지 잠금을 유지한다. 부모 시작과 교체·복귀 완료 때의 정리는 `codex.TryLockFile`로 기다리지 않고 잡아 모든 `.old-*`·`.failed-*` 삭제를 시도한다. 잠금 경합은 건너뛰고, OS가 삭제를 거절한 이미지는 남겨 다음 정리 때 다시 시도한다. 버전별 바이너리 보관 목록은 두지 않는다. `codex.LockFile`은 같은 한 번 시도 함수 위의 취소 가능한 대기 루프다.
 
 **교체 대기.** 대기 중 새 attempt·재기동 재진입 attempt·Maestro·Goal review·brief·retro·승인 명령의 시작은 보류한다. 이미 시작한 attempt의 capture→gate→review→merge와 fix round는 계속한다. 설계 턴은 사용자가 기다리는 대화이므로 대기 중에도 시작한다. card sync·curator 확인은 switching 분기 앞에서 계속한다. 각 tick은 새 설계 run 시작보다 교체를 먼저 판정한다 (`core/engine/scheduler.go`).
 
