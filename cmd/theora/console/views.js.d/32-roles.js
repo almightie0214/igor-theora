@@ -1,5 +1,5 @@
-export const roleTableOrder=['implementer','reviewer','maestro','briefer','curator','retro'];
-const roleNotes={implementer:t('Task worktree에서 구현'),reviewer:t('독립 diff 검토'),maestro:t('Goal 조정'),briefer:t('Telegram 브리핑'),curator:t('교훈 갱신 · 모델의 끄기를 선택하면 끄기'),retro:t('운영 회고 · 모델의 끄기를 선택하면 끄기')};
+export const roleTableOrder=['implementer','reviewer','maestro','briefer','curator','retro','checker'];
+const roleNotes={implementer:t('Task worktree에서 구현'),reviewer:t('독립 diff 검토'),maestro:t('Goal 조정'),briefer:t('Telegram 브리핑'),curator:t('교훈 갱신 · 모델의 끄기를 선택하면 끄기'),retro:t('운영 회고 · 모델의 끄기를 선택하면 끄기'),checker:t('착륙 뒤 앱 확인 · 모델의 끄기를 선택하면 끄기')};
 const tagText=html=>String(html).replace(/<[^>]*>/g,'').trim();
 function roleAbility(key,view={}) {
  const colon=key.indexOf(':'), provider=colon<0?'':key.slice(0,colon), id=key.slice(colon+1);

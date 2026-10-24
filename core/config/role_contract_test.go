@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -20,10 +21,25 @@ func TestRoleConfiguration(t *testing.T) {
 			t.Fatalf("role=%+v err=%v", cfg.Roles.Implementer, err)
 		}
 	})
+	t.Run("checker save and disable", checkCheckerRoleSave)
 	for _, tc := range []struct {
 		name, roles string
 		check       func(*testing.T, Roles)
 	}{
+		{"checker omitted", ``, func(t *testing.T, r Roles) {
+			data, err := json.Marshal(r)
+			var fields map[string]json.RawMessage
+			if err != nil || json.Unmarshal(data, &fields) != nil || fields["checker"] != nil || !rolesEqual(r.Checker, Role{}) {
+				t.Fatal(string(data), r, err)
+			}
+		}},
+		{"checker inherits maestro", `"maestro":` + listJSON + `,"checker":{"effort":"low"}`, func(t *testing.T, r Roles) {
+			want := r.Maestro.Entries()[0]
+			want.Effort = "low"
+			if !reflect.DeepEqual(r.Checker, want) {
+				t.Fatal(r.Checker, want)
+			}
+		}},
 		{"coral", `"implementer":{"provider":"coral","model":"deepseek","effort":"high"}`, func(t *testing.T, r Roles) {
 			if r.Implementer.Provider != "coral" {
 				t.Fatal(r)
@@ -84,10 +100,41 @@ func TestRoleConfiguration(t *testing.T) {
 		`"implementer":{"provider":"xai","service_tier":"priority"}`, `"implementer":{"provider":"claude","service_tier":"priority"}`,
 		`"implementer":{"provider":"openai"}`, `"curator":null`, `"curator":[]`,
 		`"implementer":{"provider":""}`, `"implementer":{"model":""}`, `"implementer":{"effort":""}`,
-		`"curator":{"effort":" "}`,
+		`"curator":{"effort":" "}`, `"checker":{"provider":""}`,
 	} {
 		if _, err := Parse(path, []byte(`{"roles":{`+raw+`}}`)); err == nil {
 			t.Fatalf("accepted %s", raw)
 		}
+	}
+}
+
+func checkCheckerRoleSave(t *testing.T) {
+	path, _, _ := rolesFile(t, `{"roles":{"maestro":{"service_tier":"priority"},"retro":{}}}`)
+	want := Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "low"}
+	if _, err := SaveRole(path, "checker", nil, want.Entries()); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Parse(path, assistantData(t, path))
+	if err != nil || !reflect.DeepEqual(cfg.Roles.Checker, Role{Provider: want.Provider, Model: want.Model, Effort: want.Effort, ServiceTier: "default"}) {
+		t.Fatal(cfg.Roles.Checker, err)
+	}
+	data, err := json.Marshal(cfg.Roles)
+	var fields map[string]json.RawMessage
+	if err != nil || json.Unmarshal(data, &fields) != nil || fields["checker"] == nil {
+		t.Fatal(string(data), err)
+	}
+	if _, err := SaveRole(path, "checker", cfg.Roles.Checker.Entries(), nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Parse(path, assistantData(t, path))
+	if err != nil || !rolesEqual(cfg.Roles.Checker, Role{}) || cfg.Roles.Retro.Provider == "" {
+		t.Fatal(cfg.Roles, err)
+	}
+	var saved struct {
+		Roles map[string]json.RawMessage
+	}
+	data = assistantData(t, path)
+	if err := json.Unmarshal(data, &saved); err != nil || saved.Roles["checker"] != nil {
+		t.Fatal(string(data), err)
 	}
 }

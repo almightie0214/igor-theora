@@ -40,6 +40,22 @@ func checkedPath(worktree, name string) (*os.Root, string, error) {
 	return root, rel, err
 }
 
+func checkFileWrite(spec Spec, path, name string) error {
+	if !isWrite(name) {
+		return nil
+	}
+	if spec.Role == "checker" {
+		return pathDenial("checker may only write under {tmp}")
+	}
+	if spec.Locked != nil && spec.Locked(filepath.ToSlash(path)) {
+		if spec.Lane {
+			return pathDenial(path + " is outside this lane's paths")
+		}
+		return pathDenial(path + " is owned by an open lane")
+	}
+	return nil
+}
+
 func CheckLanePaths(paths []string) error {
 	for _, path := range paths {
 		if isTempPath(path) {
@@ -57,8 +73,8 @@ func isTempPath(name string) bool {
 }
 
 func runTempBase(spec Spec) (string, error) {
-	if spec.Role != "implementer" {
-		return "", fmt.Errorf("{tmp} is only available to implementer")
+	if spec.Role != "implementer" && spec.Role != "checker" {
+		return "", fmt.Errorf("{tmp} is only available to implementer and checker")
 	}
 	if spec.TempDir == "" {
 		return "", fmt.Errorf("run temp directory is unavailable")

@@ -184,11 +184,10 @@ func fileToolPath(spec Spec, args toolArguments, name string, rules *ruleState, 
 		return "", "", err
 	}
 	defer root.Close()
-	if !temporary && isWrite(name) && spec.Locked != nil && spec.Locked(filepath.ToSlash(path)) {
-		if spec.Lane {
-			return "", path, pathDenial(path + " is outside this lane's paths")
+	if !temporary {
+		if err := checkFileWrite(spec, path, name); err != nil {
+			return "", path, err
 		}
-		return "", path, pathDenial(path + " is owned by an open lane")
 	}
 	switch name {
 	case "read_file":

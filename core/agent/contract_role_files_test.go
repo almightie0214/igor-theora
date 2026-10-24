@@ -144,7 +144,12 @@ func roleFileTexts() map[string][]string {
 		},
 		"designer": designerFileTexts(),
 		"briefer":  {"## How to brief", "explain-stuck", "usage-briefing", "1,500", "# Goal outcomes", "remaining work", "in the language named in `# Language` (Korean when there is none)", "!running → user action needed"},
-		"retro":    {"submit_cards", "Metrics", "evidence", "problem", "effect", "Task", "proposal", "Goal", "read_file", "in the language named in `# Language` (Korean when there is none)"},
+		"checker": {
+			"post-landing checks", "corrective Goal", "prior failed items", "look", "submit_check", "Do not modify application source, tests, configuration",
+			"Use pass only when this run directly established the promised behavior.", "Use fail when the application in this run demonstrably contradicts the promised outcome.",
+			"Use manual when the temporary environment cannot reproduce the item or cannot obtain the required observation.", "not filesystem paths, invented names, another run's images", "in the language named in `# Language` (Korean when there is none)",
+		},
+		"retro": {"submit_cards", "Metrics", "evidence", "problem", "effect", "Task", "proposal", "Goal", "read_file", "in the language named in `# Language` (Korean when there is none)"},
 		"curator": {
 			"digest.md", "exactly one type", "no \"other\"", "`- Merged:`", "closest existing type", "through", "log line number", "submit_digest", "no reviewer", "accepted fix",
 			"current Task's required actions and current findings", "not the full Don't and Fix", "Shared filenames or terms alone are not evidence", "another Task, history, quotations, or an allowed-path list",

@@ -136,6 +136,9 @@ func (r *hostReplace) decide(ctx context.Context, projects []hostSwitchEngine) (
 			return false, nil
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	for _, project := range projects {
 		project.CancelSwitch()
 	}
