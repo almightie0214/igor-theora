@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 var (
@@ -207,5 +209,5 @@ func designAnswerFileText(text string, files []DesignAttachment) string {
 	if text != "" {
 		text += " "
 	}
-	return text + "(첨부: " + strings.Join(names, ", ") + ")"
+	return text + fmt.Sprintf(lang.Text(lang.Current(), "(첨부: %s)"), strings.Join(names, ", "))
 }

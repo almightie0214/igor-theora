@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type Assistant struct {
@@ -212,6 +213,10 @@ func (l *loop) assistantWrite(ctx context.Context, args toolArguments, name, rea
 	if err != nil {
 		return "", err
 	}
+	return l.assistantWriteChecked(args, name, real, ask)
+}
+
+func (l *loop) assistantWriteChecked(args toolArguments, name, real string, ask AssistantAsk) (string, error) {
 	root, path, err := l.assistantWriteRoot(real)
 	if err != nil {
 		return "", err
@@ -227,7 +232,7 @@ func (l *loop) assistantWrite(ctx context.Context, args toolArguments, name, rea
 		file.After = assistantHash(before)
 	}
 	if existed != ask.Exists || file.After != ask.Hash {
-		return "", pathDenial(assistantChanged)
+		return "", pathDenial(lang.Text(lang.Current(), assistantChanged))
 	}
 	content, err := assistantContent(args, name, before, existed)
 	if err != nil {

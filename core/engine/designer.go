@@ -14,6 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -58,7 +59,7 @@ func (e *Engine) startDesignTurn(ctx context.Context, turn store.DesignTurn) err
 		}
 		prior, err = e.designContinuation(ctx, turn.RunID)
 		if err != nil {
-			return e.deps.Store.FailDesignTurn(ctx, turn.ID, turn.RunID, assistantInterrupted, store.DesignTurnMeta{})
+			return e.deps.Store.FailDesignTurn(ctx, turn.ID, turn.RunID, lang.Text(lang.Current(), assistantInterrupted), store.DesignTurnMeta{})
 		}
 	}
 	a, err := e.openDesignTurn(ctx, turn)
@@ -396,7 +397,7 @@ func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *ag
 		}
 	}
 	if len(draft.Body) == 0 || draft.Revision != a.Revision {
-		return "초안 동작 제안이 현재 초안 id·revision과 일치하지 않습니다. 현재 초안을 확인해 새 제안을 요청하세요. 등록하지 않았습니다.", nil
+		return lang.Text(lang.Current(), "초안 동작 제안이 현재 초안 id·revision과 일치하지 않습니다. 현재 초안을 확인해 새 제안을 요청하세요. 등록하지 않았습니다."), nil
 	}
 	notice, err := e.designProposalNotice(ctx, chat, a)
 	if err != nil {
@@ -407,7 +408,7 @@ func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *ag
 		return "", err
 	}
 	if latest != nil && latest.Revision == a.Revision && latest.Review != nil && latest.Review.Verdict == "changes_requested" {
-		return fmt.Sprintf("초안 r%d은 이미 리뷰 지적을 받았고 바뀌지 않아 다시 리뷰하지 않습니다. 지적을 고치거나 결정을 알려 주세요.", a.Revision), nil
+		return fmt.Sprintf(lang.Text(lang.Current(), "초안 r%d은 이미 리뷰 지적을 받았고 바뀌지 않아 다시 리뷰하지 않습니다. 지적을 고치거나 결정을 알려 주세요."), a.Revision), nil
 	}
 	result.DraftAction = a
 	return notice, nil
@@ -432,6 +433,7 @@ func designChoiceResult(turn store.DesignTurn, value *agent.MaestroResult) (json
 }
 
 func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, runID int64, result any, meta store.DesignTurnMeta, err error) error {
+	code := lang.Current()
 	if err == nil && turn.Kind != "review" {
 		meta.Decision, err = designChoiceResult(turn, result.(*agent.MaestroResult))
 	}
@@ -453,14 +455,14 @@ func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, ru
 		case graph.Interrupted:
 		case graph.ProviderUnavailable, graph.ProviderRejected:
 			if turn.Kind == "revise" {
-				writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, fmt.Sprintf("설계자가 답하지 못했습니다 (%s).", kind), meta)
+				writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, fmt.Sprintf(lang.Text(code, "설계자가 답하지 못했습니다 (%s)."), kind), meta)
 			} else {
 				writeErr = e.deps.Store.PauseDesignQueue(ctx, turn.ChatID)
 			}
 		case graph.BudgetExhausted:
-			writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, designBudgetLine, meta)
+			writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, lang.Text(code, designBudgetLine), meta)
 		default:
-			writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, fmt.Sprintf("설계자가 답하지 못했습니다 (%s).", kind), meta)
+			writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, fmt.Sprintf(lang.Text(code, "설계자가 답하지 못했습니다 (%s)."), kind), meta)
 		}
 	}
 	if value, ok := result.(*designReviewResult); ok && value.registering {
@@ -574,6 +576,7 @@ func (e *Engine) designWarnings(ctx context.Context, chat int64, goal graph.Goal
 }
 
 func (e *Engine) designQuotaText(turn store.DesignTurn, quota *codex.ErrQuotaReached) (string, error) {
+	code := lang.Current()
 	role := "designer"
 	if turn.Kind == "review" {
 		role = "reviewer"
@@ -593,9 +596,9 @@ func (e *Engine) designQuotaText(turn store.DesignTurn, quota *codex.ErrQuotaRea
 	}
 	clause := ""
 	if !reset.IsZero() {
-		clause = reset.Local().Format("01-02 15:04") + " 리셋 · "
+		clause = reset.Local().Format("01-02 15:04") + lang.Text(code, " 리셋 · ")
 	}
-	return fmt.Sprintf("사용량 부족 · %s / %s · %s한도가 풀리거나 모델을 바꾼 뒤 이어서 보내세요", target.Provider, target.Model, clause), nil
+	return fmt.Sprintf(lang.Text(code, "사용량 부족 · %s / %s · %s한도가 풀리거나 모델을 바꾼 뒤 이어서 보내세요"), target.Provider, target.Model, clause), nil
 }
 
 func (e *Engine) designDraftWarnings(ctx context.Context, chat int64, id string) (string, error) {

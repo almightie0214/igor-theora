@@ -16,6 +16,24 @@ import (
 	"time"
 )
 
+func TestMain(m *testing.M) {
+	home, err := os.MkdirTemp("", "theora-test-home-")
+	if err != nil {
+		panic(err)
+	}
+	for _, key := range []string{"HOME", "USERPROFILE"} {
+		if err := os.Setenv(key, home); err != nil {
+			panic(err)
+		}
+	}
+	code := m.Run()
+	if err := os.RemoveAll(home); err != nil {
+		println(err.Error())
+		code = 1
+	}
+	os.Exit(code)
+}
+
 func TestAuthentication(t *testing.T) {
 	for _, scenario := range []struct {
 		name  string

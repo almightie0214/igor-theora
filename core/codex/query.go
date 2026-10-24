@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 var ErrTokenExpired = errors.New("authentication token expired")
@@ -146,7 +148,7 @@ func (c *Client) Organization(ctx context.Context) (string, error) {
 	}
 	org := headers.Get("anthropic-organization-id")
 	if org == "" {
-		return "", errors.New("조직 id가 없음")
+		return "", errors.New(lang.Text(lang.Current(), "조직 id가 없음"))
 	}
 	return org, nil
 }

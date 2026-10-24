@@ -13,6 +13,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/briefer"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -85,10 +86,10 @@ func consoleArgsSummary(name string, args consoleToolArgs, text string) string {
 			text += " · " + args.Path
 		}
 	case "write_file":
-		text = fmt.Sprintf("%s · %d줄", args.Path, consoleLines(args.Content))
+		text = fmt.Sprintf(lang.Text(lang.Current(), "%s · %d줄"), args.Path, consoleLines(args.Content))
 	case "edit_file":
 		path, removed, added := consoleEditCounts(args)
-		text = fmt.Sprintf("%s · −%d +%d줄", path, removed, added)
+		text = fmt.Sprintf(lang.Text(lang.Current(), "%s · −%d +%d줄"), path, removed, added)
 	case "run":
 		text = strings.Join(args.Argv, " ")
 	case "escalate":
@@ -162,7 +163,7 @@ func consoleDiffSummary(args consoleToolArgs) string {
 func consoleReviewSummary(args consoleToolArgs, text string) string {
 	switch args.Verdict {
 	case "pass":
-		text = "통과"
+		text = lang.Text(lang.Current(), "통과")
 	case "changes_requested":
 		blocking := 0
 		for _, finding := range args.Findings {
@@ -170,7 +171,7 @@ func consoleReviewSummary(args consoleToolArgs, text string) string {
 				blocking++
 			}
 		}
-		text = fmt.Sprintf("변경 요청 · blocking %d", blocking)
+		text = fmt.Sprintf(lang.Text(lang.Current(), "변경 요청 · blocking %d"), blocking)
 	default:
 		return text
 	}
@@ -248,7 +249,7 @@ func consoleToolOutput(payload string) string {
 
 func consoleResultSummary(payload string) (string, string, string) {
 	if command, ok := consoleCommandPayload(payload); ok {
-		label, tone := "결과", "ok"
+		label, tone := lang.Text(lang.Current(), "결과"), "ok"
 		if command.Exit != 0 {
 			label, tone = "실패", "error"
 		}
@@ -261,7 +262,7 @@ func consoleResultSummary(payload string) (string, string, string) {
 	output := consoleToolOutput(payload)
 	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
 	if text, tone, found := consoleFailureSummary(lines, payload); found {
-		return "결과", text, tone
+		return lang.Text(lang.Current(), "결과"), text, tone
 	}
 	// The agent's exit trailer may be followed by a multi-line command error.
 	for i := len(lines) - 1; i >= 0; i-- {
@@ -277,12 +278,12 @@ func consoleResultSummary(payload string) (string, string, string) {
 		if exit != 0 || i < len(lines)-1 {
 			tone = "error"
 		}
-		return "결과", fmt.Sprintf("exit %d · %d줄", exit, consoleLines(strings.Join(lines[:i], "\n"))), tone
+		return lang.Text(lang.Current(), "결과"), fmt.Sprintf(lang.Text(lang.Current(), "exit %d · %d줄"), exit, consoleLines(strings.Join(lines[:i], "\n"))), tone
 	}
 	if consoleLines(output) <= 1 && utf8.RuneCountInString(output) <= 60 {
-		return "결과", strings.TrimSuffix(output, "\n"), "ok"
+		return lang.Text(lang.Current(), "결과"), strings.TrimSuffix(output, "\n"), "ok"
 	}
-	return "결과", fmt.Sprintf("%d줄 · %d자", consoleLines(output), utf8.RuneCountInString(output)), "ok"
+	return lang.Text(lang.Current(), "결과"), fmt.Sprintf(lang.Text(lang.Current(), "%d줄 · %d자"), consoleLines(output), utf8.RuneCountInString(output)), "ok"
 }
 
 // A partial batch failure names its count so it does not read as the whole call failing.
@@ -292,7 +293,7 @@ func consoleFailureSummary(lines []string, payload string) (string, string, bool
 			continue
 		}
 		if items, failed, ok := consoleBatchCounts(payload); ok && failed > 0 && failed < items {
-			return fmt.Sprintf("실패 %d/%d · %s", failed, items, consoleCut(line, 120)), "error", true
+			return fmt.Sprintf(lang.Text(lang.Current(), "실패 %d/%d · %s"), failed, items, consoleCut(line, 120)), "error", true
 		}
 		return consoleCut(line, 120), "error", true
 	}
@@ -331,6 +332,7 @@ func consoleModelName(response codex.Response) string {
 }
 
 func consoleModelFields(row consoleRow, payload string) string {
+	code := lang.Current()
 	var response codex.Response
 	_ = json.Unmarshal([]byte(payload), &response)
 	// A response the loop did not judge has no cache record, so the reuse share is omitted rather than replaced by this input's cache share (§18.6).
@@ -349,12 +351,12 @@ func consoleModelFields(row consoleRow, payload string) string {
 		input = strconv.Itoa(int(math.Round(float64(response.Usage.Input)/1000))) + "k"
 	}
 	// Reuse is the previous input read from cache, not this input's cache share: a small following tool result would otherwise look like a broken cache.
-	usage, title := fmt.Sprintf("%s · 출력 %s", input, consoleNumber(response.Usage.Output)),
-		fmt.Sprintf("입력 %s · 캐시 읽기 %s · 출력 %s", consoleNumber(response.Usage.Input), consoleNumber(response.Usage.CachedInput), consoleNumber(response.Usage.Output))
+	usage, title := fmt.Sprintf(lang.Text(code, "%s · 출력 %s"), input, consoleNumber(response.Usage.Output)),
+		fmt.Sprintf(lang.Text(code, "입력 %s · 캐시 읽기 %s · 출력 %s"), consoleNumber(response.Usage.Input), consoleNumber(response.Usage.CachedInput), consoleNumber(response.Usage.Output))
 	if prevInput > 0 {
 		reused := int(math.Round(float64(response.Usage.CachedInput) * 100 / float64(prevInput)))
-		usage = fmt.Sprintf("%s (재사용 %d%%) · 출력 %s", input, min(100, reused), consoleNumber(response.Usage.Output))
-		title = fmt.Sprintf("입력 %s · 캐시 읽기 %s · 직전 입력 %s · 출력 %s", consoleNumber(response.Usage.Input),
+		usage = fmt.Sprintf(lang.Text(code, "%s (재사용 %d%%) · 출력 %s"), input, min(100, reused), consoleNumber(response.Usage.Output))
+		title = fmt.Sprintf(lang.Text(code, "입력 %s · 캐시 읽기 %s · 직전 입력 %s · 출력 %s"), consoleNumber(response.Usage.Input),
 			consoleNumber(response.Usage.CachedInput), consoleNumber(prevInput), consoleNumber(response.Usage.Output))
 	}
 	row["model"] = consoleModelName(response)
@@ -433,6 +435,7 @@ func consoleGoalUpdateEvent(event store.Event) (consoleGoalUpdate, bool) {
 
 // Notes recorded without previous values name the new values instead.
 func consoleGoalUpdateText(update consoleGoalUpdate) string {
+	code := lang.Current()
 	fields := update.Before
 	if fields == nil {
 		fields = update.Changed
@@ -447,7 +450,7 @@ func consoleGoalUpdateText(update consoleGoalUpdate) string {
 	var deps []string
 	_ = json.Unmarshal(update.Changed["task"]["deps"], &deps)
 	for _, dep := range deps {
-		parts = append(parts, "선행 +"+dep)
+		parts = append(parts, lang.Text(code, "선행 +")+dep)
 	}
 	if update.By != "" {
 		return update.By + ": " + strings.Join(parts, " · ")
@@ -473,7 +476,7 @@ func consoleEventSummary(event store.Event) (string, string) {
 		parts = append(parts, fmt.Sprintf("%s +%d", key, value))
 	}
 	sort.Strings(parts)
-	return "줄 예산 승인", note.Grant.By + ": " + strings.Join(parts, ", ")
+	return lang.Text(lang.Current(), "줄 예산 승인"), note.Grant.By + ": " + strings.Join(parts, ", ")
 }
 
 func consoleEvent(event store.Event) consoleRow {
@@ -494,6 +497,7 @@ func consoleEvent(event store.Event) consoleRow {
 }
 
 func consoleLogEvent(event store.Event) consoleRow {
+	code := lang.Current()
 	label, text := consoleEventSummary(event)
 	row := consoleRow{"seq": event.Seq, "at": event.At, "kind": event.Kind}
 	switch event.Kind {
@@ -507,10 +511,10 @@ func consoleLogEvent(event store.Event) consoleRow {
 	case "model_request":
 		var request consoleRequest
 		if json.Unmarshal([]byte(event.Payload), &request) == nil {
-			label, text = "모델", fmt.Sprintf("대화 %d개", len(request.Items)+request.Keep+len(request.Append))
+			label, text = "모델", fmt.Sprintf(lang.Text(code, "대화 %d개"), len(request.Items)+request.Keep+len(request.Append))
 			row["model"] = request.Model
 			if request.Refresh {
-				row["refresh"], label, text = true, "캐시 갱신", "캐시 갱신"
+				row["refresh"], label, text = true, "캐시 갱신", lang.Text(code, "캐시 갱신")
 			}
 			if request.Effort != "" {
 				row["effort"] = request.Effort
@@ -530,6 +534,9 @@ func consoleLogEvent(event store.Event) consoleRow {
 		}
 	}
 	row["more"] = consoleEventOpens(event.Kind, label, text)
+	if label != "실패" {
+		label = lang.Text(code, label)
+	}
 	row["label"], row["text"] = label, consoleCut(text, 160)
 	return row
 }

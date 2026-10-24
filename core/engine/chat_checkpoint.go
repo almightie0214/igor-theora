@@ -11,6 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -33,14 +34,15 @@ func writeChatCheckpoint(out *strings.Builder, text string) error {
 }
 
 func (e *Engine) runChatCompact(ctx context.Context, a *attemptState, turn store.DesignTurn) (store.DesignTurnMeta, error) {
+	code := lang.Current()
 	spec, err := e.designSpec(ctx, a, turn)
 	if err != nil {
 		return store.DesignTurnMeta{}, err
 	}
 	n, err := e.compactChat(ctx, a, turn, &spec, true)
-	text := fmt.Sprintf("압축했습니다 (%d턴)", n)
+	text := fmt.Sprintf(lang.Text(code, "압축했습니다 (%d턴)"), n)
 	if n < 0 {
-		text = "압축하지 못했습니다."
+		text = lang.Text(code, "압축하지 못했습니다.")
 	}
 	a.result = &agent.MaestroResult{Action: "reply", Text: text}
 	return store.DesignTurnMeta{}, err

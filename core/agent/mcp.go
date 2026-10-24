@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -276,6 +278,7 @@ func (s *MCPSession) Call(ctx context.Context, name, arguments string) string {
 		return s.output("tool_error: " + err.Error())
 	}
 	var text strings.Builder
+	code := lang.Current()
 	if result.IsError {
 		text.WriteString("tool_error: ")
 	}
@@ -294,7 +297,7 @@ func (s *MCPSession) Call(ctx context.Context, name, arguments string) string {
 		if err := json.Unmarshal(data, &kind); err != nil {
 			return s.output("tool_error: " + err.Error())
 		}
-		text.WriteString("[" + kind.Type + " 생략]")
+		text.WriteString(fmt.Sprintf(lang.Text(code, "[%s 생략]"), kind.Type))
 	}
 	return s.output(text.String())
 }

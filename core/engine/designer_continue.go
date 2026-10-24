@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -86,7 +87,7 @@ func (e *Engine) publishDesignTurn(ctx context.Context, turn store.DesignTurn, r
 	value, _ := result.(*agent.MaestroResult)
 	if steer || (value != nil && value.Action == "steered") {
 		meta.Decision = nil
-		meta.Notice = store.DesignSteeredText
+		meta.Notice = lang.Text(lang.Current(), store.DesignSteeredText)
 		return e.deps.Store.AnswerDesignTurnThen(ctx, turn.ID, run, "", meta, e.deps.Clock.Now(), nil)
 	}
 	if turn.Kind == "review" {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 
 func TestAssistantPolicy(t *testing.T) {
 	t.Run("approved commands", checkAssistantCommands)
+	t.Run("final write target changed", checkAssistantWriteChanged)
 	t.Run("approved MCP sends", checkAssistantMCPAll)
 	for _, scenario := range []struct {
 		name  string
@@ -158,6 +160,80 @@ func checkAssistantAskFiles(t *testing.T) {
 				t.Fatal("denied write executed", err)
 			}
 		})
+	}
+}
+
+func checkAssistantWriteChanged(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for _, change := range []string{"modified", "created", "deleted"} {
+		t.Run(change, func(t *testing.T) {
+			dir := t.TempDir()
+			l := newAssistantLoop(t, dir)
+			path := filepath.Join(dir, "target")
+			if change != "created" {
+				assistantDisk(t, path, "approved contents")
+			}
+			args := toolArguments{Path: path, Content: "agent overwrite"}
+			real, err := resolveExisting(path, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := lang.Save(home, "ko"); err != nil {
+				t.Fatal(err)
+			}
+			ask, err := l.assistantWriteApproval(context.Background(), args, "write_file", real)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if change == "deleted" {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				assistantDisk(t, path, "external contents")
+			}
+			if err := lang.Save(home, "en"); err != nil {
+				t.Fatal(err)
+			}
+			_, err = l.assistantWriteChecked(args, "write_file", real, ask)
+			if err == nil {
+				t.Fatal("stale approved snapshot was written")
+			}
+			checkAssistantWriteDenial(t, l, err)
+			if change == "deleted" {
+				if _, err := os.Stat(path); !os.IsNotExist(err) {
+					t.Fatal("deleted target was recreated", err)
+				}
+			} else {
+				assistantContents(t, path, "external contents")
+			}
+			if files, err := assistantIndex(l.spec.Assistant.UndoDir); err != nil || len(files) != 0 {
+				t.Fatal("refused write recorded undo data", files, err)
+			}
+		})
+	}
+}
+
+func checkAssistantWriteDenial(t *testing.T, l *loop, cause error) {
+	out, denied := toolFailure("write_file", cause)
+	const want = "tool_denied: The target changed or the request was interrupted — request again"
+	if !denied || out != want {
+		t.Fatal(out, cause)
+	}
+	var logged struct{ Output string }
+	l.spec.Sink = func(kind string, payload json.RawMessage) error {
+		if kind == ToolResult {
+			return json.Unmarshal(payload, &logged)
+		}
+		return nil
+	}
+	if err := l.finishCall(call("write_file", `{}`), out, batchStats{}); err != nil {
+		t.Fatal(err)
+	}
+	if logged.Output != want {
+		t.Fatal("wrong tool result in log", logged.Output)
 	}
 }
 

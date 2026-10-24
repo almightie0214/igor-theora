@@ -9,11 +9,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // Keep console and briefer log wording identical.
 func EventSummary(event store.Event) (string, string) {
+	code := lang.Current()
 	label, text := event.Kind, briefCut(event.Payload, 160)
 	switch event.Kind {
 	case "model_request":
@@ -22,12 +24,12 @@ func EventSummary(event store.Event) (string, string) {
 			Keep          int
 		}
 		if json.Unmarshal([]byte(event.Payload), &req) == nil {
-			label, text = "요청", fmt.Sprintf("items %d개", len(req.Items)+req.Keep+len(req.Append))
+			label, text = lang.Text(code, "요청"), fmt.Sprintf(lang.Text(code, "items %d개"), len(req.Items)+req.Keep+len(req.Append))
 		}
 	case "model_response":
 		var response codex.Response
 		if json.Unmarshal([]byte(event.Payload), &response) == nil {
-			label, text = "응답", fmt.Sprintf("in %d / cached %d / out %d", response.Usage.Input, response.Usage.CachedInput, response.Usage.Output)
+			label, text = lang.Text(code, "응답"), fmt.Sprintf("in %d / cached %d / out %d", response.Usage.Input, response.Usage.CachedInput, response.Usage.Output)
 			for _, item := range response.Items {
 				if item.Kind == "message" {
 					text += " · " + briefCut(item.Text, 200)
@@ -39,10 +41,13 @@ func EventSummary(event store.Event) (string, string) {
 		label, text = briefCallText(event.Payload)
 	case "tool_result":
 		if label, text, ok := briefCommandText(event.Payload); ok {
+			if label != "실패" {
+				label = lang.Text(code, "결과")
+			}
 			return label, text
 		}
 		text = briefToolText(event.Payload)
-		label, text = "결과", fmt.Sprintf("%s · %d자", briefCut(strings.SplitN(text, "\n", 2)[0], 160), utf8.RuneCountInString(text))
+		label, text = lang.Text(code, "결과"), fmt.Sprintf(lang.Text(code, "%s · %d자"), briefCut(strings.SplitN(text, "\n", 2)[0], 160), utf8.RuneCountInString(text))
 	case "note":
 		label, text = briefNote(event.Payload)
 	}

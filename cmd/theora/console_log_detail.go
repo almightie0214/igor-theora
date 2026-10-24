@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -77,7 +78,7 @@ func consoleGoalUpdateDiff(update consoleGoalUpdate) string {
 	}
 	var deps []string
 	if json.Unmarshal(update.Changed["task"]["deps"], &deps) == nil && len(deps) > 0 {
-		blocks = append(blocks, "## 선행\n+ "+strings.Join(deps, "\n+ "))
+		blocks = append(blocks, "## "+lang.Text(lang.Current(), "선행")+"\n+ "+strings.Join(deps, "\n+ "))
 	}
 	return strings.Join(blocks, "\n\n")
 }
@@ -163,7 +164,7 @@ func consoleEditDiff(event store.Event) consoleRow {
 	}
 	old, next := []rune(args.Old), []rune(args.New)
 	if total := len(old) + len(next); total > 200000 {
-		note := fmt.Sprintf("… %d자 더 (원문 보기)", total-200000)
+		note := fmt.Sprintf(lang.Text(lang.Current(), "… %d자 더 (원문 보기)"), total-200000)
 		if len(old) >= 200000 {
 			args.Old, args.New = string(old[:200000])+note, ""
 		} else {
@@ -289,7 +290,7 @@ func consoleAppendDetail(raw json.RawMessage) string {
 		return consoleItemDetail(entry.Item)
 	}
 	if entry.Response != nil {
-		return fmt.Sprintf("[응답 #%d item %d]", *entry.Response, entry.Index)
+		return fmt.Sprintf(lang.Text(lang.Current(), "[응답 #%d item %d]"), *entry.Response, entry.Index)
 	}
 	if entry.ToolResult != "" {
 		return "[tool_result " + entry.ToolResult + "]"
@@ -303,7 +304,7 @@ func consoleRequestDetail(payload string) string {
 		return consolePretty([]byte(payload))
 	}
 	added := len(request.Items) + len(request.Append)
-	text := fmt.Sprintf("Model %s · Effort %s · CacheKey %s\n대화 %d개 (유지 %d · 추가 %d)", request.Model, request.Effort, request.CacheKey, request.Keep+added, request.Keep, added)
+	text := fmt.Sprintf(lang.Text(lang.Current(), "Model %s · Effort %s · CacheKey %s\n대화 %d개 (유지 %d · 추가 %d)"), request.Model, request.Effort, request.CacheKey, request.Keep+added, request.Keep, added)
 	for _, raw := range request.Items {
 		text += "\n\n" + consoleItemDetail(raw)
 	}
@@ -331,7 +332,7 @@ func consoleResponseDetail(payload string) string {
 	if len(messages) > 0 {
 		return strings.Join(messages, "\n\n")
 	}
-	return "호출: " + strings.Join(names, ", ")
+	return lang.Text(lang.Current(), "호출: ") + strings.Join(names, ", ")
 }
 
 // Limited to this event's payload: a request reference stays a reference instead of loading another event or run.
@@ -354,7 +355,7 @@ func consoleEventDetail(event store.Event) string {
 	}
 	chars := []rune(text)
 	if len(chars) > 200000 {
-		return string(chars[:200000]) + fmt.Sprintf("… %d자 더 (원문 보기)", len(chars)-200000)
+		return string(chars[:200000]) + fmt.Sprintf(lang.Text(lang.Current(), "… %d자 더 (원문 보기)"), len(chars)-200000)
 	}
 	return text
 }

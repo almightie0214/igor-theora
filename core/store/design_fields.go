@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 const designSourceUnknown = "후속 메시지의 출처를 확인하지 못해 대기합니다. 이전 대화를 확인하고 새 요청을 보내 주세요."
@@ -105,7 +107,7 @@ func fillDesignSources(ctx context.Context, tx *sql.Tx) error {
 
 func writeDesignSource(ctx context.Context, tx *sql.Tx, row designSourceRow) error {
 	if !validDesignSource(row) {
-		_, err := tx.ExecContext(ctx, `UPDATE design_turns SET error=? WHERE id=? AND answer IS NULL AND error='' AND source_turn_id IS NULL`, designSourceUnknown, row.id)
+		_, err := tx.ExecContext(ctx, `UPDATE design_turns SET error=? WHERE id=? AND answer IS NULL AND error='' AND source_turn_id IS NULL`, lang.Text(lang.Current(), designSourceUnknown), row.id)
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE design_turns SET source_turn_id=?,accepts_choices=(SELECT accepts_choices FROM design_turns WHERE id=?) WHERE id=? AND source_turn_id IS NULL`, row.parent, row.parent, row.id)

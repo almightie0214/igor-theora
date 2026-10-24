@@ -481,7 +481,7 @@ func checkWithGoalReviewSkipsReservedGoals(t *testing.T) {
 			tasks := []Task{{GoalID: goal, ID: "a", Status: Pending, Touches: []string{"core/a"}}, {GoalID: goal, ID: "b", Status: Pending, Touches: []string{"core/b"}}}
 			edges := []Edge{{GoalID: goal, From: "a", To: "b"}}
 			before := append([]Task(nil), tasks...)
-			got, links := WithGoalReview(tasks, edges)
+			got, links := WithGoalReview(tasks, edges, "Goal 전체 리뷰")
 			if !reflect.DeepEqual(tasks, before) {
 				t.Fatal("mutated input")
 			}
@@ -578,7 +578,7 @@ func checkWithGoalReview(t *testing.T) {
 		{GoalID: "g", ID: "b", Touches: []string{"src/b/"}, Allowed: []string{"src/b/"}},
 	}
 	edges := []Edge{{GoalID: "g", From: "a", To: "b"}}
-	out, links := WithGoalReview(tasks, edges)
+	out, links := WithGoalReview(tasks, edges, "Goal 전체 리뷰")
 	if len(out) != 3 || len(links) != 3 || len(tasks) != 2 || len(edges) != 1 {
 		t.Fatalf("input mutation or missing review: %+v %+v", out, links)
 	}
@@ -589,11 +589,11 @@ func checkWithGoalReview(t *testing.T) {
 	if err := Validate(out, links); err != nil {
 		t.Fatal(err)
 	}
-	again, againEdges := WithGoalReview(out, links)
+	again, againEdges := WithGoalReview(out, links, "Goal 전체 리뷰")
 	if !reflect.DeepEqual(again, out) || !reflect.DeepEqual(againEdges, links) {
 		t.Fatal("explicit review must be unchanged")
 	}
-	single, singleEdges := WithGoalReview(tasks[:1], nil)
+	single, singleEdges := WithGoalReview(tasks[:1], nil, "Goal 전체 리뷰")
 	if !reflect.DeepEqual(single, tasks[:1]) || len(singleEdges) != 0 {
 		t.Fatal("single Task must not get a review")
 	}

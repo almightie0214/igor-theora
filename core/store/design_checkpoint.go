@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func (s *Store) RequestDesignCompact(ctx context.Context, chat int64, at time.Time) (id int64, err error) {
@@ -11,7 +13,7 @@ func (s *Store) RequestDesignCompact(ctx context.Context, chat int64, at time.Ti
 		return 0, err
 	}
 	defer rollback(tx, &err)
-	id, err = insertDesignTurn(ctx, tx, chat, DesignTurnInput{Text: "압축", Mode: "queue"}, "", at)
+	id, err = insertDesignTurn(ctx, tx, chat, DesignTurnInput{Text: lang.Text(lang.Current(), "압축"), Mode: "queue"}, "", at)
 	if err != nil {
 		return 0, err
 	}

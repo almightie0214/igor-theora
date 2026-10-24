@@ -15,6 +15,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Approval-card display values must not replace executable inputs.
@@ -65,7 +66,7 @@ func (l *loop) assistantPermit(ctx context.Context, action AssistantAction, ask 
 	}
 	if decision == "ask" {
 		if a.Ask == nil {
-			return pathDenial("승인이 필요하다(승인 경로 없음)")
+			return pathDenial(lang.Text(lang.Current(), "승인이 필요하다(승인 경로 없음)"))
 		}
 		if rule, ok := AlwaysRule(action); ok {
 			ask.Rule = &rule
@@ -75,15 +76,15 @@ func (l *loop) assistantPermit(ctx context.Context, action AssistantAction, ask 
 	switch decision {
 	case "allow":
 		if ctx.Err() != nil || a.Active != nil && !a.Active(ctx) || !AssistantUnchanged(ask) {
-			return pathDenial(assistantChanged)
+			return pathDenial(lang.Text(lang.Current(), assistantChanged))
 		}
 		return nil
 	case "deny":
-		return pathDenial("사용자가 거부했다")
+		return pathDenial(lang.Text(lang.Current(), "사용자가 거부했다"))
 	case "expired":
-		return pathDenial("승인 요청이 10분 안에 답이 없어 만료되었다(실행하지 않음)")
+		return pathDenial(lang.Text(lang.Current(), "승인 요청이 10분 안에 답이 없어 만료되었다(실행하지 않음)"))
 	default:
-		return pathDenial(assistantChanged)
+		return pathDenial(lang.Text(lang.Current(), assistantChanged))
 	}
 }
 
@@ -144,7 +145,7 @@ func (l *loop) assistantJudge(ctx context.Context, ask AssistantAsk, truncated b
 		return "ask", nil
 	}
 	if blocked {
-		return "", pathDenial(assistantJudgeBlocked)
+		return "", pathDenial(lang.Text(lang.Current(), assistantJudgeBlocked))
 	}
 	return "allow", nil
 }
@@ -257,7 +258,7 @@ func (l *loop) assistantWriteApproval(ctx context.Context, args toolArguments, n
 	}
 	current, err := resolveExisting(args.Path, 0)
 	if err != nil || current != real {
-		return ask, pathDenial(assistantChanged)
+		return ask, pathDenial(lang.Text(lang.Current(), assistantChanged))
 	}
 	return ask, nil
 }
@@ -286,7 +287,7 @@ func assistantWriteAsk(args toolArguments, name, real string, policy AssistantPo
 	ask.Preview, ask.Old, ask.New = assistantPrefix(args.Content, 2000), assistantPrefix(args.Old, 1000), assistantPrefix(args.New, 1000)
 	if ask.Outside {
 		if info, err := os.Stat(filepath.Dir(real)); err != nil || !info.IsDir() {
-			return ask, errors.New("상위 폴더가 없다")
+			return ask, errors.New(lang.Text(lang.Current(), "상위 폴더가 없다"))
 		}
 	}
 	return ask, nil

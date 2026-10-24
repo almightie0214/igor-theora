@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 var (
@@ -218,7 +219,7 @@ func (s *Store) ApproveRun(ctx context.Context, ref graph.TaskRef, seq int64, ap
 		if err != nil {
 			return err
 		}
-		if err := appendRunMessage(ctx, tx, ref, "human", "명령 승인 거부: "+string(argv), now); err != nil {
+		if err := appendRunMessage(ctx, tx, ref, "human", lang.Text(lang.Current(), "명령 승인 거부: ")+string(argv), now); err != nil {
 			return err
 		}
 	}

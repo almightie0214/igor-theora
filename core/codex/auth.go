@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 const oauthClientID = "app_EMoamEEZ73f0CkXaXp7hrann"
@@ -59,7 +61,7 @@ func (a *Auth) DisplayName(key string) string {
 		return a.AccountID
 	}
 	if a.APIKey != "" && len(a.APIKey) >= 20 {
-		return "API 키 …" + a.APIKey[len(a.APIKey)-4:]
+		return lang.Text(lang.Current(), "API 키 …") + a.APIKey[len(a.APIKey)-4:]
 	}
 	return key
 }

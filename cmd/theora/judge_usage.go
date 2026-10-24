@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -33,6 +34,7 @@ func projectJudge(project string) *config.Judge {
 
 func judgeView(ctx context.Context, s *store.Store, judge *config.Judge, project string, now time.Time) (consoleRow, error) {
 	judge = judgeSettings(judge)
+	code := lang.Current()
 	totals, err := s.JudgeTotals(ctx, now)
 	if err != nil || !judgeActive(project, judge) && totals.All.Requests == 0 {
 		return nil, err
@@ -47,16 +49,16 @@ func judgeView(ctx context.Context, s *store.Store, judge *config.Judge, project
 		row["percent"] = int(math.Round(100 * judge.Cost(totals.Month.InputTokens) / judge.MonthlyUSDCap))
 	}
 	if judge.Capped(totals.Month.InputTokens) {
-		row["status"] = "한도 도달"
+		row["status"] = lang.Text(code, "한도 도달")
 	}
 	// A 401 stops judging until the key changes; the child records it in run.state.
 	if state, err := readRunState(project); err == nil && len(state["judge_unauthorized"]) > 0 && string(state["judge_unauthorized"]) != "null" {
-		row["status"] = "인증 오류 (HTTP 401)"
+		row["status"] = lang.Text(code, "인증 오류 (HTTP 401)")
 	}
 	if !judgeEnabled(project) {
-		row["status"] = "꺼짐"
+		row["status"] = lang.Text(code, "꺼짐")
 	} else if !judgeActive(project, judge) {
-		row["status"] = "키 없음"
+		row["status"] = lang.Text(code, "키 없음")
 	}
 	return row, nil
 }
@@ -71,7 +73,7 @@ func judgeUsageOutput(out io.Writer, view consoleRow) error {
 	if view["cap"] != "" {
 		fmt.Fprintf(table, "monthly cap\t%s\t%d%%\n", view["cap"], view["percent"])
 	}
-	fmt.Fprintf(table, "status\t%s\n", view["status"])
+	fmt.Fprintf(table, "status\t%s\n", lang.Text(lang.Current(), view["status"].(string)))
 	fmt.Fprintf(table, "balance\t%s\n", judgeConsoleURL)
 	return table.Flush()
 }
