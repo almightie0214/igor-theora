@@ -27,7 +27,7 @@ function toast(message,kind='error',key='',content=null,stay=false) {
  if(content){const desc=document.createElement('div');desc.className='toast-desc';desc.append(content);copy.append(desc);}
  node.append(icon,copy);
  if(key!=='partial') {
-  const button=document.createElement('button');button.type='button';button.className='icon-btn toast-close';button.setAttribute('aria-label','알림 닫기');button.innerHTML=V.icons.x;
+  const button=document.createElement('button');button.type='button';button.className='icon-btn toast-close';button.setAttribute('aria-label',t('알림 닫기'));button.innerHTML=V.icons.x;
   button.onclick=()=>removeToast(node);node.append(button);
  }
  $('toasts').append(node);
@@ -51,12 +51,12 @@ function restartToasts(engine,source=currentProject(),name=state.projects.find(p
  const notices=state.engineNotices??=new Map(), previous=notices.get(source);
  const readKey='engine-read:'+source;
  if(engine.error) {
-  if(previous?.error!==engine.error)toast(name+' · 엔진 상태 확인 실패 · '+engine.error,'error',readKey);
+  if(previous?.error!==engine.error)toast(t('{0} · 엔진 상태 확인 실패 · {1}',name,engine.error),'error',readKey);
   notices.set(source,{...previous,error:engine.error});return;
  }
  if(previous?.error)closeToast(readKey);
- const r=engine.rebuild, messages={building:'새 바이너리 빌드 중',ready:'빌드 완료. 3분 안에 재시작됩니다.'};
- const message=messages[r?.stage] || (r?.stage==='failed'?`빌드 실패 · ${r.head.slice(0,8)} · ${r.error}`:'');
+ const r=engine.rebuild, messages={building:t('새 바이너리 빌드 중'),ready:t('빌드 완료. 3분 안에 재시작됩니다.')};
+ const message=messages[r?.stage] || (r?.stage==='failed'?t('빌드 실패 · {0} · {1}',r.head.slice(0,8),r.error):'');
  const rebuild='rebuild:'+source, restart='engine-restart:'+source, lifecycle='engine-state:'+source;
  const old=$('toasts').querySelector(`[data-toast-key="${rebuild}"]`);
  const mark=JSON.stringify(r??null), restarting=!!engine.restarting && engine.state!=='stopped';
@@ -66,12 +66,12 @@ function restartToasts(engine,source=currentProject(),name=state.projects.find(p
   if(!r && old?.getAttribute('role')!=='alert')closeToast(rebuild);
  }
  if(previous?.restarting!==restarting) {
-  if(restarting)toast(say('엔진 재시작 중'),'info',restart,null,true);else closeToast(restart);
+  if(restarting)toast(say(t('엔진 재시작 중')),'info',restart,null,true);else closeToast(restart);
  }
  if(previous) {
-  if(engine.last_exit && engine.last_exit!==3 && engine.last_exit!==previous.lastExit)toast(say('엔진 오류 · exit '+engine.last_exit),'error',lifecycle);
-  else if(engine.state!==previous.state)toast(say(engine.state==='stopped'?'엔진 꺼짐':'엔진 실행 중'),'info',lifecycle);
-  else if(!restarting && engine.state==='running' && engine.pid!==previous.pid)toast(say('엔진 교체 완료'),'info',lifecycle);
+  if(engine.last_exit && engine.last_exit!==3 && engine.last_exit!==previous.lastExit)toast(say(t('엔진 오류 · exit {0}',engine.last_exit)),'error',lifecycle);
+  else if(engine.state!==previous.state)toast(say(engine.state==='stopped'?t('엔진 꺼짐'):t('엔진 실행 중')),'info',lifecycle);
+  else if(!restarting && engine.state==='running' && engine.pid!==previous.pid)toast(say(t('엔진 교체 완료')),'info',lifecycle);
  }
  notices.set(source,{mark,restarting,state:engine.state,pid:engine.pid,lastExit:engine.last_exit});
 }

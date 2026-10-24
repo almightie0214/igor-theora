@@ -6,7 +6,7 @@ function sidebarFold(folded) {
  folded=sidebarWidth.matches || folded;
  document.body.classList.toggle('collapsed',folded);
  $('collapse').disabled=sidebarWidth.matches;
- const button=$('collapse'),label=folded?'사이드바 펼치기':'사이드바 접기';
+ const button=$('collapse'),label=folded?t('사이드바 펼치기'):t('사이드바 접기');
  button.setAttribute('aria-expanded',String(!folded));button.setAttribute('aria-label',label);button.dataset.tip=label;
 }
 sidebarFold(sidebarSaved==='true');
@@ -85,7 +85,7 @@ function toolbarAction(label,action) {
  return `<button class="icon-btn" data-action="${action}" aria-label="${label}">${V.icons.plus}</button>`;
 }
 function paintCreate() {
- const create=screen==='projects'?['프로젝트 추가','project-add']:screen==='tasks'?['Goal 추가','goal-add']:screen==='compare' && route==='/compare'?['비교 만들기','compare-new']:null;
+ const create=screen==='projects'?[t('프로젝트 추가'),'project-add']:screen==='tasks'?[t('Goal 추가'),'goal-add']:screen==='compare' && route==='/compare'?[t('비교 만들기'),'compare-new']:null;
  const box=$('page-create');
  box.hidden=!create;if(box.querySelector('button')?.dataset.action!==create?.[1])box.innerHTML=create?toolbarAction(...create):'';
 }

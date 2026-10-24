@@ -25,7 +25,7 @@ async function loadLog() {
     if(!section){section=document.createElement('section');section.id='log-run-'+run.run;section.innerHTML='<div class="run-heading"></div>';box.append(section);}
     state.after=Math.max(state.after,drawLogRun(section,run,key));
    }
-   if(!runs.length&&!box.children.length)box.innerHTML=V.empty('아직 로그가 없습니다.');
+   if(!runs.length&&!box.children.length)box.innerHTML=V.empty(t('아직 로그가 없습니다.'));
    const added=box.querySelectorAll('.event').length-before;
    box.scrollTop=bottom?box.scrollHeight:top;
    noteLog(bottom,added);
@@ -91,7 +91,7 @@ function modelRow(section,pending,key,text) {
 function flushModel(section,key) {
  const pending=section.modelData.pending;
  if(!pending)return;
- modelRow(section,pending,key,'(호출 '+pending.calls+'개)');
+ modelRow(section,pending,key,t('(호출 {0}개)',pending.calls));
  section.modelData.pending=null;
 }
 function addEventUsage(line,pending) {
@@ -103,7 +103,7 @@ function appendModelEvent(section,e,open,key) {
  if(e.refresh) {
   if(e.kind==='model_request'){data.refreshRequest={at:e.at};return;}
   const seconds=data.refreshRequest?Math.max(0,Math.round((Date.parse(e.at)-Date.parse(data.refreshRequest.at))/1000)):null;
-  modelRow(section,{...e,usage:e.usage+(seconds==null?'':' · '+seconds+'초')},key,'');
+  modelRow(section,{...e,usage:e.usage+(seconds==null?'':' · '+t('{0}초',seconds))},key,'');
   data.refreshRequest=null;
   return;
  }
@@ -119,9 +119,9 @@ function appendModelEvent(section,e,open,key) {
  if(data.responseModel&&data.responseModel!==e.model)drawLogRow(section,{kind:'model_response',label:'모델 전환',at:e.at,text:data.responseModel+' · '+e.model},false,key);
  data.responseModel=e.model;
  const seconds=data.request?Math.max(0,Math.round((Date.parse(e.at)-Date.parse(data.request.at))/1000)):null;
- const pending={seq:e.seq,at:e.at,calls:e.calls,usage:e.usage+(seconds==null?'':' · '+seconds+'초'),usage_title:e.usage_title};
+ const pending={seq:e.seq,at:e.at,calls:e.calls,usage:e.usage+(seconds==null?'':' · '+t('{0}초',seconds)),usage_title:e.usage_title};
  data.request=null;
- if(e.message||e.calls===0)modelRow(section,pending,key,e.message||'(빈 응답)');
+ if(e.message||e.calls===0)modelRow(section,pending,key,e.message||t('(빈 응답)'));
  else data.pending=pending;
 }
 function appendLogCommentary(section,e) {
@@ -137,7 +137,7 @@ function appendLogCommentary(section,e) {
  if(e.op==='append')item.text+=e.text||'';
  if(e.op==='begin')item.text=e.text||'';
  if(e.op==='truncated')item.truncated=true;
- item.node.textContent=item.text.trimEnd()+(item.truncated?'\n미리보기 한도 도달':'');
+ item.node.textContent=item.text.trimEnd()+(item.truncated?'\n'+t('미리보기 한도 도달'):'');
 }
 function appendLogEvent(section,e,open,key) {
  if(e.kind==='note'&&e.design_stream==='commentary'){appendLogCommentary(section,e);return;}
@@ -159,8 +159,8 @@ function appendLogEvent(section,e,open,key) {
 function logEventText(e) {
  if(e.path!=null&&e.added!=null){
   const removed=e.removed==null?'':' <span class="diff-del mono">−'+V.esc(e.removed)+'</span>';
-  const action=e.label==='write_file'?'쓰기':'수정';
-  return action+' · <span class="mono">'+V.esc(e.path)+'</span> · <span class="diff-add mono">+'+V.esc(e.added)+'</span>'+removed;
+  const action=e.label==='write_file'?t('쓰기'):t('수정');
+  return V.esc(action)+' · <span class="mono">'+V.esc(e.path)+'</span> · <span class="diff-add mono">+'+V.esc(e.added)+'</span>'+removed;
  }
  return logSentence(e);
 }
@@ -172,18 +172,18 @@ function commandResult(e) {
 }
 function logSentence(e) {
  const command=commandResult(e);
- if(command)return '명령 · <span class="mono">'+V.esc(command.command)+'</span>';
- const names={read_output:'출력',diff:'비교',skill:'스킬',read_file:'읽기',list_dir:'목록',search:'검색',delete_file:'삭제',run:'명령',submit:'제출',ask_user:'질문'};
+ if(command)return V.esc(t('명령'))+' · <span class="mono">'+V.esc(command.command)+'</span>';
+ const names={read_output:t('출력'),diff:t('비교'),skill:t('스킬'),read_file:t('읽기'),list_dir:t('목록'),search:t('검색'),delete_file:t('삭제'),run:t('명령'),submit:t('제출'),ask_user:t('질문')};
  const action=names[e.label]||'';
  const mono=['read_file','list_dir','search','delete_file','run','read_output','diff','skill'].includes(e.label);
  const body=mono?'<span class="mono">'+V.esc(e.text||'')+'</span>':V.esc(e.text||'');
- return action&&e.text?action+' · '+body:body||action;
+ return action&&e.text?V.esc(action)+' · '+body:body||V.esc(action);
 }
 function drawLogRow(section,e,open,key) {
  const line=document.createElement('div');line.className='event';line.dataset.kind=e.kind;line.dataset.at=e.at;
  if(e.kind==='tool_call')line.setAttribute('data-call',e.call||'');
  line.logData={key,call:e.kind==='tool_call'?e:null,result:e.kind==='tool_result'?e:null,response:!['tool_call','tool_result'].includes(e.kind)?e:null,bodies:new Map(),pending:new Map()};
- const command=commandResult(e),waiting=command?command.result:(e.kind==='tool_call'?(open?'실행 중…':'—'):'');
+ const command=commandResult(e),waiting=command?command.result:(e.kind==='tool_call'?(open?t('실행 중…'):'—'):'');
  line.innerHTML=`<div class="event-line"><time title="${V.esc(V.stamp(e.at))}">${e.more?`<span class="event-arrow chevron folded">${V.icons.down}</span>`:''}${V.clock(e.at)}</time>`+V.eventChip(e)+'<span class="event-text">'+logEventText(e)+'</span><span class="event-end"><span class="event-result" data-tone="'+V.esc(e.tone||'')+'">'+V.esc(waiting)+'</span></span></div>';
  if(e.more) {
   line.setAttribute('role','button');line.tabIndex=0;line.setAttribute('aria-expanded','false');
@@ -211,7 +211,7 @@ async function showEventBody(line) {
  if(!part){part=document.createElement('div');detail.append(part);}
  part.dataset.seq=String(seq);delete part.dataset.failed;
  if(data.bodies.has(seq)){paintEventBody(part,data.bodies.get(seq));return;}
- part.textContent='불러오는 중…';markCut(part,0);
+ part.textContent=t('불러오는 중…');markCut(part,0);
  if(data.pending.has(seq))return;
  const request=get(taskReadPath('/api/log/',data.key)+'&event='+seq);data.pending.set(seq,request);
  try {
@@ -220,7 +220,7 @@ async function showEventBody(line) {
  } catch(error) {
   if(part.dataset.seq!==String(seq))return;
   if(error.cancelled){delete part.dataset.seq;part.textContent='';return;}
-  part.textContent='오류: '+error.message;part.dataset.failed='true';
+  part.textContent=t('오류: {0}',error.message);part.dataset.failed='true';
  } finally {data.pending.delete(seq);}
 }
 function markCut(part,cut) {
@@ -228,7 +228,7 @@ function markCut(part,cut) {
   if(!cut){if(note)note.remove();return;}
   const node=note||document.createElement('p');
   node.className='source-cut callout';
-  node.innerHTML=V.icons.alert+'<span>원문이 '+cut+'자에서 잘렸습니다</span>';
+  node.innerHTML=V.icons.alert+'<span>'+V.esc(t('원문이 {0}자에서 잘렸습니다',cut))+'</span>';
   if(!note)part.after(node);
 }
 function paintEventBody(part,body) {
@@ -284,9 +284,9 @@ function finishQuota() {
 async function refreshQuota() {
  if(state.quotaPending || state.snapshot.engine.state==='stopped')return;
  state.quotaError='';state.quotaPending=Date.now();
- state.quotaTimer=setTimeout(()=>{finishQuota();state.quotaError='조회 시간 초과';quotas();},30000);
+ state.quotaTimer=setTimeout(()=>{finishQuota();state.quotaError=t('조회 시간 초과');quotas();},30000);
  quotas();
  const pending=state.quotaPending;
  try {await post('/quota/refresh',{});await refresh();}
- catch(error){if(state.quotaPending!==pending)return;finishQuota();state.quotaError='조회 실패';quotas();fail(error);}
+ catch(error){if(state.quotaPending!==pending)return;finishQuota();state.quotaError=t('조회 실패');quotas();fail(error);}
 }

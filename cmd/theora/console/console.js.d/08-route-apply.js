@@ -1,26 +1,26 @@
 const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun,toast);
-onScreen('compare',{title:'비교',list:true,match:path=>path==='/compare'||/^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path),
+onScreen('compare',{title:t('비교'),list:true,match:path=>path==='/compare'||/^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path),
  paths:['/compare',/^\/compare\/report\/[a-z0-9-]{1,24}$/],draw:serial=>drawCompare(serial)});
-onScreen('design',{title:'대화',match:path=>path==='/design'||/^\/design\/\d+$/.test(path),paths:['/design',/^\/design\/[1-9]\d*$/],
+onScreen('design',{title:t('대화'),match:path=>path==='/design'||/^\/design\/\d+$/.test(path),paths:['/design',/^\/design\/[1-9]\d*$/],
  draw:serial=>{const path=route,id=Number(route.split('/')[2]||0),source=state.source||(id?currentProject():state.project);const engine=sourceViews.get(source)?.engine||state.snapshot.engine;return design.draw($('content'),id,engine.state,()=>screen==='design'&&route===path&&serial===state.serial,{source,projects:state.projects});}});
-onScreen('settings',{title:'설정',match:path=>path.startsWith('/settings'),
+onScreen('settings',{title:t('설정'),match:path=>path.startsWith('/settings'),
  paths:['/settings','/settings/accounts','/settings/roles','/settings/execution','/settings/mcp','/settings/chat','/settings/notify','/settings/theme'],
  enter:(previous,query)=>{if(previous!=='settings')state.settingsDirty=true;
   const tab=route.split('/')[2]||'accounts';if(tab!==state.settingsTab){state.settingsTab=tab;state.settingsNav=false;}},
  draw:(serial,redraw)=>settingsScreen(serial,redraw)});
-onScreen('tasks',{title:'Task 보드',list:true,match:(path,query)=>path.startsWith('/task/')?query.get('from')!=='done':path==='/'||path==='/tasks',
+onScreen('tasks',{title:t('Task 보드'),list:true,match:(path,query)=>path.startsWith('/task/')?query.get('from')!=='done':path==='/'||path==='/tasks',
  counts:true,pageTools:true,search:true,paths:['/','/tasks',/^\/task\/[^/]+\/[^/]+$/],
  enter:()=>{home=listPath(home);},draw:async serial=>{if(!await readBoard(serial))return;await board();await routeDetail();}});
-onScreen('done',{title:'작업 이력',list:true,match:(path,query)=>path==='/done'||(path.startsWith('/task/')&&query.get('from')==='done'),
+onScreen('done',{title:t('작업 이력'),list:true,match:(path,query)=>path==='/done'||(path.startsWith('/task/')&&query.get('from')==='done'),
  counts:true,pageTools:true,search:true,paths:['/done',/^\/task\/[^/]+\/[^/]+$/],
  enter:(previous,query)=>{const view=query.get('view');
   state.doneView=doneView(view);state.doneReveal=!!routeTask&&state.doneView==='goals';home=listPath(home);},
  draw:serial=>doneScreen(serial)});
-onScreen('projects',{title:'프로젝트',list:true,match:path=>path==='/projects',summary:true,paths:['/projects'],
+onScreen('projects',{title:t('프로젝트'),list:true,match:path=>path==='/projects',summary:true,paths:['/projects'],
  draw:async serial=>{if(!await readBoard(serial))return;const d=boardData();
-  $('page-summary').textContent=`프로젝트 ${state.projects.length} · Goal ${d.goals.length} · 실행 ${d.counts.running} · 대기 ${d.counts.pending+d.counts.ready}`;
+  $('page-summary').textContent=t('프로젝트 {0} · Goal {1} · 실행 {2} · 대기 {3}',state.projects.length,d.goals.length,d.counts.running,d.counts.pending+d.counts.ready);
   paintProjects();paintPagePanel();}});
-onScreen('usage',{title:'사용량',match:path=>path==='/usage'||path==='/usage-view',pageTools:true,summary:true,
+onScreen('usage',{title:t('사용량'),match:path=>path==='/usage'||path==='/usage-view',pageTools:true,summary:true,
  paths:['/usage','/usage-view'],draw:serial=>usageScreen(serial)});
 function applyRoute(firstSend=null) {
  clearAreaError();
