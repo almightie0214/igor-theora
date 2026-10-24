@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -265,68 +266,112 @@ func caseUIShutdown(t *testing.T) {
 func caseUIShutdownWork(t *testing.T) {
 	for _, kind := range []string{"OAuth", "write"} {
 		t.Run(kind, func(t *testing.T) {
-			testHome(t)
-			entered, canceled, release, ended := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
-			var once sync.Once
-			unblock := func() { once.Do(func() { close(release) }) }
-			t.Cleanup(unblock)
-			f := newUIShutdown(t, func(f *uiShutdownTest) {
-				f.workEnded = ended
-				hold := func(ctx context.Context) {
-					close(entered)
-					<-ctx.Done()
-					close(canceled)
-					select {
-					case <-release:
-					case <-contractContext(t).Done():
-					}
-					close(ended)
-				}
-				if kind == "OAuth" {
-					f.c.loginRun = func(ctx context.Context, _, _ string, out io.Writer) error {
-						fmt.Fprintln(out, "https://login.invalid/")
-						hold(ctx)
-						return ctx.Err()
-					}
-				} else {
-					f.c.projectAdd = func(ctx context.Context, _ arguments, _ string, _ io.Writer) (int, error) {
-						hold(ctx)
-						return 1, ctx.Err()
-					}
-				}
-			})
-			// Unblock before the fixture cleanup joins its still-running work.
-			defer unblock()
-			requestDone := make(chan struct{})
-			if kind == "OAuth" {
-				f.post(t, "/provider/connect", `{"provider":"codex"}`)
-				close(requestDone)
-			} else {
-				go func() {
-					defer close(requestDone)
-					resp, err := f.request(t, "POST", "/project/add", fmt.Sprintf(`{"name":"new","path":%q}`, t.TempDir()))
-					if err == nil {
-						resp.Body.Close()
-						t.Error("held write was not disconnected")
-					}
-				}()
-			}
-			awaitSignal(t, entered)
-			conn := f.partial(t)
-			f.post(t, "/ui/restart", "{}")
-			awaitSignal(t, canceled)
-			f.forced(t, conn)
-			select {
-			case <-f.done:
-				t.Fatal("UI returned before work finished")
-			default:
-			}
-			checkUIClosedAdmission(t, f.c)
-			unblock()
-			awaitSignal(t, requestDone)
-			f.finish(t, nil, true)
+			t.Run("join", func(t *testing.T) { testHome(t); checkUIWorkJoin(t, kind) })
+			t.Run("forced", func(t *testing.T) { checkUIWorkClose(t, kind) })
 		})
 	}
+}
+
+func checkUIWorkClose(t *testing.T, kind string) {
+	testHome(t)
+	entered, canceled, release, ended := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	f := newUIShutdown(t, func(f *uiShutdownTest) {
+		f.workEnded = ended
+		hold := func(ctx context.Context) {
+			close(entered)
+			<-ctx.Done()
+			close(canceled)
+			select {
+			case <-release:
+			case <-contractContext(t).Done():
+			}
+			close(ended)
+		}
+		if kind == "OAuth" {
+			f.c.loginRun = func(ctx context.Context, _, _ string, out io.Writer) error {
+				fmt.Fprintln(out, "https://login.invalid/")
+				hold(ctx)
+				return ctx.Err()
+			}
+		} else {
+			f.c.projectAdd = func(ctx context.Context, _ arguments, _ string, _ io.Writer) (int, error) {
+				hold(ctx)
+				return 1, ctx.Err()
+			}
+		}
+	})
+	// Unblock before the fixture cleanup joins its still-running work.
+	defer unblock()
+	requestDone := make(chan struct{})
+	if kind == "OAuth" {
+		f.post(t, "/provider/connect", `{"provider":"codex"}`)
+		close(requestDone)
+	} else {
+		go func() {
+			defer close(requestDone)
+			resp, err := f.request(t, "POST", "/project/add", fmt.Sprintf(`{"name":"new","path":%q}`, t.TempDir()))
+			if err == nil {
+				resp.Body.Close()
+				t.Error("held write was not disconnected")
+			}
+		}()
+	}
+	awaitSignal(t, entered)
+	conn := f.partial(t)
+	f.post(t, "/ui/restart", "{}")
+	awaitSignal(t, canceled)
+	f.forced(t, conn)
+	checkUIClosedAdmission(t, f.c)
+	unblock()
+	awaitSignal(t, requestDone)
+	f.finish(t, nil, true)
+}
+
+func checkUIWorkJoin(t *testing.T, kind string) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		c := newConsoleControl(ctx, t.TempDir(), "", newConsoleSignals())
+		entered, release := make(chan struct{}), make(chan struct{})
+		hold := func() {
+			close(entered)
+			<-ctx.Done()
+			<-release
+		}
+		if kind == "OAuth" {
+			c.loginRun = func(context.Context, string, string, io.Writer) error {
+				hold()
+				return ctx.Err()
+			}
+			go func() {
+				_, _, _ = c.provider(t.Context(), "/provider/connect", []byte(`{"provider":"codex"}`), consoleTarget{Path: c.home})
+			}()
+		} else {
+			h := c.handler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hold() }))
+			go func() { consolePost(h, "/settings/limits", `{}`) }()
+		}
+		<-entered
+		cancel()
+		joined := make(chan struct{})
+		go func() { c.joinWork(); close(joined) }()
+		// Wait establishes that joinWork is blocked while the admitted job cannot return.
+		synctest.Wait()
+		select {
+		case <-joined:
+			t.Error("UI join returned before admitted work")
+		default:
+		}
+		close(release)
+		synctest.Wait()
+		select {
+		case <-joined:
+		default:
+			t.Error("UI join did not finish after admitted work returned")
+		}
+	})
 }
 
 func checkUIClosedAdmission(t *testing.T, c *consoleControl) {
