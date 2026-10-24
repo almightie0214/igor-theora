@@ -127,6 +127,7 @@ type Spec struct {
 	PriorCache                                        *CacheBasis
 	Prior                                             *Conversation
 	PriorFindings                                     int
+	Cause                                             []int
 	ContextTokens                                     int
 	Continued                                         bool
 	ProviderName, Model, Effort, RunID                string
@@ -145,7 +146,7 @@ type Spec struct {
 	Logger                                            *slog.Logger
 	ReadOutput                                        func(callID string) (string, error)
 	CheckSubmit                                       func() error
-	CheckAdjacent                                     func(Submit) (string, error)
+	SubmitNotice                                      func(context.Context, Submit) (string, error)
 	Delegate                                          func(context.Context, []Lane) (string, error)
 	Join                                              func(context.Context) (string, error)
 	// Lanes must finish before their temporary files are removed.
@@ -181,6 +182,7 @@ type Result struct {
 	Kind           string
 	Submit         *Submit
 	Review         *Review
+	Cause          *Cause
 	Question       *Question
 	Maestro        *MaestroResult
 	Digest         *Digest
@@ -233,6 +235,10 @@ type Finding struct {
 	Line     int    `json:"line,omitempty"`
 	Summary  string `json:"summary"`
 	Reason   string `json:"reason"`
+}
+
+type Cause struct {
+	Prior []PriorFinding `json:"prior"`
 }
 
 type Review struct {

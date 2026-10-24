@@ -327,7 +327,7 @@ func checkRelevantSubmitNotes(t *testing.T) {
 							return err
 						}
 					}
-					notice, err := f.e.checkSubmitScope(f.ctx, a, agent.Submit{})
+					notice, err := f.e.submitNotice(f.ctx, a, agent.Submit{})
 					if notice != "" {
 						t.Fatalf("empty allowed must not reject submit: %s", notice)
 					}

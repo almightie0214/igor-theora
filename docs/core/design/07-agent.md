@@ -17,7 +17,7 @@
    성공한 Refresh는 해당 요청의 앞부분(Instructions·Tools·Items)과 실제 송신 target(provider·model·account)을 보관한다. 다음 본 응답이 같은 target이고 Instructions·Tools가 같으며 Items가 그 Refresh의 Items로 시작하고, 직전 본 요청 시작부터 5분 이상 지났으며 CachedInput이 양수이면 Add에 `ka_kept_tokens`로 CachedInput을 남긴다. 계정 변경이나 압축은 같은 캐시 항목을 잇지 않으므로 이 조건에 들지 않는다. 이 합은 끊김 판정·현재 토글과 독립이며, 캐시 유지가 없었다면 5분 만료로 다시 들어갔을 앞부분을 뜻한다.
    판정의 직전 요청·응답은 `complete`가 보낸 본 응답이다. §7.5의 compaction delta 응답과 checkpoint 요청은 사슬에 들지 않는다. delta를 직전 응답으로 삼으면 간격·target·접두 비교가 실제 대화와 다른 대상을 가리키기 때문이다. compaction 직후 응답은 압축 전 마지막 본 응답과 비교하며 바뀐 접두의 이유를 `compaction`으로 구별한다. 대화 턴 사이의 checkpoint(§20.11)도 사슬 밖이다.
 4. 응답의 function_call을 응답에 나온 순서대로 하나씩 실행하고 호출·결과를 기록한다. 독립 호출도 한 응답에 묶을 수 있지만 tool을 병렬 실행하지 않는다.
-5. 역할의 종료 tool이 검증을 통과하면 끝낸다. 일반 tool 오류·종료 인자 오류는 tool 결과로 돌려주고 계속한다. implementer의 submit 범위 보완 안내와 lane 합류 안내도 비종료이며, 이 경우 응답의 남은 호출은 실행하지 않고 다음 모델 응답을 받는다.
+5. 역할의 종료 tool이 검증을 통과하면 끝낸다. 일반 tool 오류·종료 인자 오류는 tool 결과로 돌려주고 계속한다. implementer의 submit 범위 보완·원인 판정 안내와 lane 합류 안내도 비종료이며, 이 경우 응답의 남은 호출은 실행하지 않고 다음 모델 응답을 받는다.
 6. 성공한 쓰기의 규칙 알림을 모아 다음 요청 전에 넣고, 무진전·예산을 검사한 뒤 반복한다.
 
 호출 없는 응답에는 tool 또는 그 역할의 종료 tool을 §7.3 표의 이름으로 요구하는 엔진 알림(§7.8)을 넣는다. lane은 `submit`만, 부모의 일회 maestro는 `restart`도 적는다. 연속 두 번이면 `no_progress`다. `incomplete`는 해당 응답의 마지막 assistant message와 실행하지 않은 호출을 대화에서 빼고 출력을 나누라고 한 번 안내한다. 반복되면 `provider_rejected`다. 실패 상태는 기본 `provider_rejected`, context 초과는 `budget_exhausted`다. 전송 계층의 일시 장애는 `provider_unavailable`, 부모 context 취소는 `interrupted`로 구별한다(§8).
@@ -26,7 +26,7 @@
 
 implementer의 `delegate`는 엔진의 `Spec.Delegate(ctx, lanes)`를 호출하고 바로 결과를 돌려주는 비종료 tool이다. 검사 거절 문자열은 run을 끝내지 않지만 콜백 오류는 `internal_error`다. `submit`·`ask_user`는 종료 처리 전에 `Spec.Join(ctx)`를 호출하며, 빈 안내일 때만 원래 종료 검증으로 간다. 합류 오류는 부모 context 취소면 `interrupted`, run 시간 한도면 `budget_exhausted`·`Budget: limit`, 그 밖은 `internal_error`다. `Run`은 모든 반환 경로에서 `Spec.Close`를 한 번 호출하고 그 뒤 TempDir를 삭제한다. 루프 context는 먼저 취소되므로 엔진이 lane 종료를 기다린 뒤 파일을 지울 수 있다. Task agent와 lane의 event Sink는 취소와 무관한 30초 기록 문맥을 써서 합류 취소 결과를 저장할 때 원래 interrupted/한도 분류가 단순한 문맥 취소 기록 오류로 바뀌지 않게 한다. 실제 저장 실패는 internal_error다.
 
-implementer의 tool 호출 처리에는 캐시 유지 worker를 둔다. 마지막 본 응답의 provider가 시작 시점의 현재 `cache.keep_alive` 설정에서 켜져 있고 context가 살아 있을 때만 ToolCall 기록 뒤 시작해 tool 실행·`delegate`의 lane 대기·`submit`·`ask_user`의 Join 대기를 포함하며, 모든 정상·오류·취소 경로에서 finishCall 전에 cancel하고 join한다. 이 대기는 끝난 뒤 같은 대화를 잇기 때문에 tool 처리가 5분을 넘겨 다음 본 요청이 접두 전체를 다시 쓰지 않도록 마지막 요청 시작부터 `cacheRefreshInterval = 4분 30초`마다 접두를 읽는다. 성공하면 그 refresh 요청 시작부터 간격을 다시 잰다. 마지막 본 요청의 Instructions·Items·Tools·CacheKey·RunID를 그대로 쓰고 Provider·Model·Effort·ServiceTier·CacheTTL은 마지막 본 응답 값으로, Fallback은 nil, Refresh는 true로 보낸다(§8.2). 요청은 참조 압축으로 기록하고, 응답은 Items를 버리고 Refresh 표시와 사용량을 model_response에 남긴다. provider 오류·failed·ErrRefreshSkipped·진행 중 호출의 취소는 `cache_refresh_error` note 뒤 무시하고 그 호출 처리의 worker를 끝내며 즉시 다시 보내지 않는다. 요청 참조 직렬화·요청/응답/note 저장 실패는 무시하지 않고 cancel·join 결과로 호출자에게 전달해 `internal_error`로 run을 끝낸다. 기록되지 않은 요청·응답이나 오류를 전제로 다음 tool 결과·본 요청·종료를 진행하지 않기 위해서다. designer·assistant·maestro·reviewer·curator와 compaction delta에는 이 worker를 두지 않는다. 구현자 tool 처리 중에는 worker만 Sink·요청 기록을 쓰며, lane은 자기 Sink를 쓴다. engine이 Spec에 현재 설정을 읽는 함수를 넘기므로 열린 run·lane도 다음 캐시 유지 시작부터 새 켜짐 값을 쓴다(§11.6).
+implementer의 tool 호출 처리에는 캐시 유지 worker를 둔다. 마지막 본 응답의 provider가 시작 시점의 현재 `cache.keep_alive` 설정에서 켜져 있고 context가 살아 있을 때만 ToolCall 기록 뒤 시작해 tool 실행·`delegate`의 lane 대기·`submit`·`ask_user`의 Join 대기를 포함하며, 모든 정상·오류·취소 경로에서 finishCall 전에 cancel하고 join한다. 이 대기는 끝난 뒤 같은 대화를 잇기 때문에 tool 처리가 5분을 넘겨 다음 본 요청이 접두 전체를 다시 쓰지 않도록 마지막 요청 시작부터 `cacheRefreshInterval = 4분 30초`마다 접두를 읽는다. 성공하면 그 refresh 요청 시작부터 간격을 다시 잰다. 마지막 본 요청의 Instructions·Items·Tools·CacheKey·RunID를 그대로 쓰고 Provider·Model·Effort·ServiceTier·CacheTTL은 마지막 본 응답 값으로, Fallback은 nil, Refresh는 true로 보낸다(§8.2). 요청은 참조 압축으로 기록하고, 응답은 Items를 버리고 Refresh 표시와 사용량을 model_response에 남긴다. provider 오류·failed·ErrRefreshSkipped·진행 중 호출의 취소는 `cache_refresh_error` note 뒤 무시하고 그 호출 처리의 worker를 끝내며 즉시 다시 보내지 않는다. 요청 참조 직렬화·요청/응답/note 저장 실패는 무시하지 않고 cancel·join 결과로 호출자에게 전달해 `internal_error`로 run을 끝낸다. 기록되지 않은 요청·응답이나 오류를 전제로 다음 tool 결과·본 요청·종료를 진행하지 않기 위해서다. designer·assistant·maestro·reviewer·cause·curator와 compaction delta에는 이 worker를 두지 않는다. 구현자 tool 처리 중에는 worker만 Sink·요청 기록을 쓰며, lane은 자기 Sink를 쓴다. engine이 Spec에 현재 설정을 읽는 함수를 넘기므로 열린 run·lane도 다음 캐시 유지 시작부터 새 켜짐 값을 쓴다(§11.6).
 
 설계 대화에는 `ChatBoundary` steer 검사와 본 요청의 공개 답변·생각 요약 stream observer가 연결된다. 끝난 tool 결과까지만 남기는 경계·preview·최종 저장은 §20에서 정한다. checkpoint 요청에는 이 observer를 붙이지 않는다.
 
@@ -50,15 +50,15 @@ worktree의 `write_file`·`edit_file`·`delete_file`은 실제 경로 검사 뒤
 
 | tool | 역할 | 인자와 동작 |
 | --- | --- | --- |
-| `read_file` | implementer·reviewer·maestro·designer·retro | `path`, `offset?`, `limit?` 또는 저장소 tool의 `paths`(문자열 1–20개). path·paths는 배타이고 paths와 함께 준 offset·limit은 파일마다 같은 값으로 적용한다. offset은 1부터, limit 기본·최대 2,000이다. 경로·전체 줄 수·실제 표시 범위 머리와 번호 줄을 반환하며 파일 사이는 빈 줄 하나다. 빈 범위는 0–0, NUL 포함 파일은 오류다. paths의 개별 오류는 해당 자리에 tool_error/tool_denied 한 줄로 남기고 계속하며 경계 거부는 run 거부 횟수에 센다. |
-| `list_dir` | 위 다섯 역할 | `path`. 한 단계만 나열하고 디렉터리에 `/`를 붙인다. 이름은 바이트 순이며 제어 문자가 든 이름은 줄을 JSON 문자열로 써서 그 이름이 두 줄로 갈라지지 않게 한다. |
-| `search` | 위 다섯 역할 | `pattern`(Go regexp), `path?`, `glob?`, `max?`(기본 200). 파일:줄:내용을 반환하며 ignore 규칙과 Git 메타데이터 제외를 적용한다. |
+| `read_file` | implementer·reviewer·cause·maestro·designer·retro | `path`, `offset?`, `limit?` 또는 저장소 tool의 `paths`(문자열 1–20개). path·paths는 배타이고 paths와 함께 준 offset·limit은 파일마다 같은 값으로 적용한다. offset은 1부터, limit 기본·최대 2,000이다. 경로·전체 줄 수·실제 표시 범위 머리와 번호 줄을 반환하며 파일 사이는 빈 줄 하나다. 빈 범위는 0–0, NUL 포함 파일은 오류다. paths의 개별 오류는 해당 자리에 tool_error/tool_denied 한 줄로 남기고 계속하며 경계 거부는 run 거부 횟수에 센다. |
+| `list_dir` | 위 여섯 역할 | `path`. 한 단계만 나열하고 디렉터리에 `/`를 붙인다. 이름은 바이트 순이며 제어 문자가 든 이름은 줄을 JSON 문자열로 써서 그 이름이 두 줄로 갈라지지 않게 한다. |
+| `search` | 위 여섯 역할 | `pattern`(Go regexp), `path?`, `glob?`, `max?`(기본 200). 파일:줄:내용을 반환하며 ignore 규칙과 Git 메타데이터 제외를 적용한다. |
 | `write_file` | implementer·designer | `path`, `content`. 파일 생성·덮어쓰기, 상위 디렉터리 생성. |
 | `edit_file` | implementer·designer | `path`, `old`, `new` 또는 저장소 tool의 `edits`(1–20개)와 선택 `path`. 단일 인자와 배열은 배타이며 상위 `old`·`new`는 `edits`와 함께 쓸 수 없다. 항목은 `old`·`new`와 선택 `path` 문자열이고, 항목 `path`가 없으면 상위 `path`를 쓰며 둘 다 있으면 바이트가 같을 때만 허용하고 다르면 아무것도 적용하지 않고 오류다. 상위 `path`도 항목 `path`도 없는 항목은 오류다. 채운 경로는 항목에 쓴 경로와 똑같이 해석·표시한다. old가 그 시점 내용에 정확히 한 번 있을 때만 치환한다. 0회·여러 번이면 오류다. 배열 순서대로 적용하며 첫 실패 뒤는 적용하지 않고 `<path>: not applied`로 남긴다. 앞 성공은 유지하고 경계 거부는 run 거부 횟수에 센다. 성공마다 치환 첫 줄 앞 5줄부터 마지막 줄 뒤 5줄까지를 read_file 머리·번호 형식으로 반환하며 항목 사이는 빈 줄 하나다. 줄 번호는 각 항목 직후 기준이다. 64 KiB 예산은 결과만 줄이고 적용 여부를 바꾸지 않는다(§7.4). write_file·delete_file은 ok를 유지하며 PC 도구의 단일 치환은 바꾸지 않는다. |
 | `delete_file` | implementer·designer | `path`. 파일만 지우며 디렉터리는 지우지 않는다. |
 | `run` | implementer·designer | `argv`. 허용 명령을 실행해 출력·exit를 돌려준다. 실행 자체의 오류와 명령의 nonzero exit를 구별한다. |
-| `diff` | reviewer | `from?`, `to?`, `path?`. 기본 base..candidate. 일반 Task에서 to가 없으면 from은 BaseCommit만 허용한다. 명시 to는 엔진의 DiffRanges에 있는 정확한 from/to 쌍만 허용한다. path는 literal pathspec이다. |
-| `read_output` | implementer·reviewer | `call_id`, `offset?`, `limit?`. 같은 Task의 저장 출력 원문을 줄 단위로 읽는다(§7.4). |
+| `diff` | reviewer·cause | `from?`, `to?`, `path?`. 기본 base..candidate. 일반 Task에서 to가 없으면 from은 BaseCommit만 허용한다. 명시 to는 엔진의 DiffRanges에 있는 정확한 from/to 쌍만 허용한다. path는 literal pathspec이다. |
+| `read_output` | implementer·reviewer·cause | `call_id`, `offset?`, `limit?`. 같은 Task의 저장 출력 원문을 줄 단위로 읽는다(§7.4). |
 | `skill` | 유효한 skill이 있는 역할 | `name` 하나만 받으며 이번 run에 읽은 본문을 그대로 반환한다. 모르는 이름·추가 인자는 오류이고 run은 계속된다. |
 
 Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new 쌍이다. 단일 merge-base..head 범위로 다른 Goal의 끼어든 변경까지 이 Goal에 귀속시키지 않는다(§12.3). retro의 worktree는 main head 읽기 전용이다. designer 대화는 worktree 없이 PC 파일·명령 도구와 초안 도구를 함께 쓰며 read_output은 없다. PC 경로·승인·되돌림 경계는 §12.6을 따른다.
@@ -67,10 +67,11 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 
 | tool | 역할 | 인자와 종료 조건 |
 | --- | --- | --- |
-| `submit` | implementer | `summary`(필수, 첫 줄 72자 이하), `tests_run`(문자열 배열), `dispositions?`(fixed는 cause 필수), `notes?`, `adjacent?`. 구조·예산·범위 점검을 통과해야 성공 종료한다. |
+| `submit` | implementer | `summary`(필수, 첫 줄 72자 이하), `tests_run`(문자열 배열), `dispositions?`(fixed는 cause 필수), `notes?`, `adjacent?`. 구조·예산·허용 경로 점검과 해당할 때 원인 판정의 안내 처리를 거쳐야 성공 종료한다. |
 | `ask_user` | implementer | `question`(필수, 2,000자 이하), `context?`. 합류 안내가 없으면 `needs_input`으로 끝낸다. Lane에는 제공하지 않고 호출도 거부한다. |
 | `delegate` | implementer | `lanes`(1–4개), 각 항목은 `paths`(1–16개, 각 200바이트 이하)와 `brief`(1–4,000자). 엔진이 허용 범위·lane 간 겹침·열린 lane 부재를 검사한다. 같은 worktree에서 맡기고 비종료로 돌아온다. `Spec.Delegate`가 nil이면 제공하지 않고 호출도 `tool_denied`로 센다. |
 | `submit_review` | reviewer | `verdict`, `summary`, `findings`, `prior`. finding은 severity·file·line?·summary·reason·rule?·reraises?를, prior는 finding·resolved·reason을 담으며 blocking은 rule 필수다. blocking이 있으면 changes_requested, 없으면 pass만 유효하다. |
+| `submit_cause` | cause | `prior` 배열만 받는다. 판정할 fixed 번호마다 finding·resolved·reason을 정확히 한 번씩 쓰며 verdict·새 findings는 없다. 검증을 통과하면 `Result.Cause`에 저장하고 종료한다. |
 | `answer`·`retry`·`grant_budget`·`close_goal` | maestro | 각각 `text` 또는 `reason`이며 `retry.reason`은 생략할 수 있다. 엔진 action 성공 뒤 종료한다. |
 | `reply`·`escalate` | maestro | `text` 또는 `reason`, escalate의 `to?`. 판단만 기록하고 종료한다. 목적지는 human 하나이며 생략도 human, 다른 값은 tool 오류다. |
 | `add_goal`·`update_goal` | maestro | `goal` 인자로 `add_goal`은 Goal 객체, `update_goal`은 Goal patch를 받는다. 검증·저장 결과를 돌려주며 비종료다. |
@@ -87,9 +88,11 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 
 `submit_review.prior`는 엔진이 준 직전 findings 개수의 각 번호마다 finding·resolved·reason 하나씩이다. 없으면 빈 배열이다. unresolved 번호는 정확히 한 새 finding의 reraises로 다시 올리고 resolved 번호는 다시 올리지 않는다. 새 리뷰의 번호는 새로 매기되 reraises가 직전 목록을 연결한다. 확인하지 못한 해결을 닫지 않기 위한 계약이다. resolved는 원인이 닫힌 것이다: fixed는 cause가 가리키는 원인과 finding의 rule이 코드에서 닫힌 것, rejected는 타당한 거절, 설계 review는 위반을 낳은 설계 방식·가정이 바뀌어 새 판본이 rule을 어디에서도 더 위반하지 않는 것이다. 지적된 자리에서 입력만 막거나 예외를 덧댄 수정은 unresolved다. 해결 기준이 하나이므로 prior에는 해결 안의 분류 필드가 없다.
 
+`submit_cause.prior`는 `Spec.Cause`의 fixed 번호 집합을 정확히 덮고 각 reason이 비어 있지 않아야 한다. 번호 누락·중복·범위 밖은 tool 오류이며 unresolved의 reason은 `증상만 막음`으로 시작한다. 일반 review의 reraises 규칙은 쓰지 않는다. 엔진은 resolved 값으로만 수용 또는 안내를 정하므로 미해결을 pass verdict로 덮을 수 없다.
+
 `Spec.Lane`인 implementer는 `delegate`·`ask_user` 없이 `submit`으로 끝낸다. summary는 첫 줄 72자와 전체 2,000자 상한을 모두 지키며 tests_run을 제출한다. dispositions는 빈 배열이어야 하고 adjacent는 무시한다. summary 상한은 여러 lane의 합류 안내를 일반 tool 출력 상한 안에 담기 위한 것이다. 엔진은 lane에 Delegate·Join·Close·제출 검사 콜백을 연결하지 않는다.
 
-submit은 합류 뒤 decode → 구조 검증 → CheckSubmit → implementer CheckAdjacent 순서다. 범위 보완 안내이면 제출 결과를 확정하지 않고 tool_result로 안내한 뒤 남은 호출을 버린다. 오류는 제출 거절이며, 안내 저장 실패도 성공으로 처리하지 않는다. 실제 범위 대조·알림 중복 억제·최종 판정은 §3.5·§4를 따른다.
+submit은 합류 뒤 decode → 구조 검증 → CheckSubmit → implementer `Spec.SubmitNotice(ctx, submit)` 순서다. hook은 submit을 처리하는 loop context를 받고, 엔진의 submitNotice는 checkSubmitScope 안내가 없을 때만 checkCause를 실행해 먼저 나온 안내를 돌려준다. 범위 보완·원인 판정 안내이면 제출 결과를 확정하지 않고 tool_result로 안내한 뒤 남은 호출을 버린다. 일반 hook 오류는 제출 거절이지만 context 오류는 loop 오류로 전파해 부모 취소·시간 한도 분류를 유지한다. 안내 저장 실패도 성공으로 처리하지 않는다. 실제 범위 대조·알림 중복 억제·원인 판정은 §3.5·§4.3-2를 따른다.
 
 #### 대화 도구
 
@@ -103,7 +106,7 @@ submit은 합류 뒤 decode → 구조 검증 → CheckSubmit → implementer Ch
 
 attempt 출력 디렉터리가 있으면 실행기가 준 stdout·stderr를 합쳐 `.theora/outputs/<goal>--<task>--a<attempt>/<call_id>.txt`에 남긴다. 파일은 실행기의 stream별 캡처 상한까지이며 무제한 원문을 뜻하지 않는다. 잘린 결과에는 `full output: read_output "<call_id>"` 안내를 넣는다. 쓰기 실패는 WARN 후 기존 결과를 유지한다. 일반 call id는 이 파일을 우선 읽고, 없으면 같은 Task의 events에 남은 결과를 읽는다. 다른 Task의 출력을 노출하지 않는다.
 
-lane 출력은 부모 attempt 출력 아래 `lane<run id>/`에 두어 같은 call id가 충돌하지 않게 한다. lane의 read_output은 자기 run의 events만 읽고 gate id는 거부한다. lane TempDir는 부모 TempDir 아래 `lane<index>/`라 부모 종료·사용자 정지의 정리가 함께 덮는다.
+lane 출력은 부모 attempt 출력 아래 `lane<run id>/`에 두어 같은 call id가 충돌하지 않게 한다. lane의 read_output은 자기 run의 events만 읽고 gate id는 거부한다. lane TempDir는 부모 TempDir 아래 `lane<index>/`라 부모 종료·사용자 정지의 정리가 함께 덮는다. 원인 판정도 자기 run의 출력·임시 경로를 쓰며 read_output은 자기 run events만 읽는다.
 
 정확한 `gate-<run>-<n>` id는 파일보다 events를 먼저 조회한다. 해당 Task·gate run의 n번째 명령 결과에서 stdout·stderr와 캡처 잘림 표시를 읽는다. 다른 Task·명령 아닌 event·범위 밖 n은 모르는 id와 같은 오류다. read_output은 경로·전체 줄 수·범위를 표시하며 offset은 1부터, limit은 read_file과 같이 기본·최대 2,000이다. 긴 한 줄은 머리 포함 64 KiB 안의 UTF-8 조각으로 나눠 줄로 세므로 다음 offset으로 끝까지 읽을 수 있다.
 
@@ -134,6 +137,7 @@ compaction 전 Items는 append-only다. 응답마다 그 요청 전체(instructi
 - 재시작·provider 장애·질문 답 뒤 같은 attempt·round를 이을 때 앞선 implement 사용 토큰·시간을 빼고 시작한다. review 대화를 이어 갈 때도 같은 이월을 적용한다. 새 round의 review·gate·merge에는 이월하지 않는다. 남은 한도가 0 이하이면 모델 호출 없이 예산 실패다.
 - implement의 토큰·시간 한도(`Budget: limit`)는 attempt를 소모하지 않고 `blocked`, 사유 `budget_exhausted: tokens=<사용>/<한도> duration=<사용>/<한도>`로 둔다. 가장 최근 retry 뒤 같은 attempt·round의 grant 수로 `기본 한도 × (1 + grant 수) − 앞선 사용분`을 계산한다. GrantBudget은 최신 해당 실패 run에 by·reason note를 쓰고 같은 attempt를 ready로 바꾸는 transaction이다. worktree·대화·pending conflict를 유지하며 `Operator: budget granted — <reason>`을 전한다. context 초과와 다른 stage 실패는 §4의 실패 규칙을 따른다. 증액 판단과 코드 예산은 §3.6·§12.4를 참고한다.
 - lane은 설정의 기본 토큰·시간 한도를 쓰고 부모의 소비량·승인 배수를 적용하지 않는다. 부모 run의 취소·시간 한도도 공유하며 합류 대기 중 시간 한도 만료는 `budget_exhausted`·`Budget: limit`다.
+- 원인 판정은 reviewer의 한도를 쓰면서 부모 implement의 실행 경계 안에서 돈다. submit hook의 loop context에서 파생하므로 부모 시간 한도·취소·사용자 정지가 판정을 멈추면 자식을 interrupted로 닫고 submit은 받지 않는다. 부모는 자기 한도·취소 경로로 끝난다. 부모 context 종료 없이 판정 run 자신의 한도로 끝나면 판정 실패로 기록하고 WARN 뒤 submit을 받는다 (§4.3-2).
 - 최근 `no_progress_window`(기본 4)개 tool의 이름·인자가 모두 같으면 다른 접근이나 그 역할의 종료 tool을 요구하는 엔진 알림을 한 번 보낸다. 그 뒤 같은 조건이면 `no_progress`다. 알림·submit 안내가 예산이나 무진전 상태를 초기화하지 않는다.
 
 ### 7.7 프롬프트와 packet
@@ -152,6 +156,8 @@ instructions는 run 시작의 사본으로 고정한다. 조립 순서는 하네
 
 reviewer packet에는 candidate, diff 통계, gate 요약, touches 밖 변경 목록, allowed 밖 변경과 adjacent 대조를 더한다(§3.5). implementer summary는 여러 줄 전체를 `# Implementer claims`로 넣고 사실이 아니라 검증할 주장이라고 명시한다. notes만으로 리뷰 근거를 전달하지 않는다. 후속 리뷰의 `# Prior findings`는 이전 findings·dispositions와 prior/reraises 의무를 준다(§7.3). 코드 예산 측정이 적용되는 프로젝트의 implementer·reviewer에는 `# Code size budget` 규칙을 붙이며 수치·승인 계약은 §3에서 정한다. Goal review·설계 review·Maestro·briefer·curator·retro·설계 대화 packet은 각각 §12·§20의 별도 입력을 쓴다.
 
+`cause` packet은 일반 Task·reviewer packet을 덜어 만드는 대신 다음 자료만 고른다. Goal 맥락, Task spec·allowed, `# Cause check`의 직전 candidate(없으면 attempt base)..submit tree 범위와 diff stat, allowed 밖 변경과 submit adjacent 대조, 현재 round의 findings 전부와 이번 dispositions(cause 포함), 판정할 fixed 번호, 질문과 submit_cause 안내다. 질문은 “이 변경이 지적이 비롯된 원인을 닫아서 지적의 규칙이 적용되는 어디에서도 더 실패하지 않는가”이며, 지적된 입력·줄만 막고 깨진 가정·규칙이 다른 호출 지점·형제 경로에 남아도 미해결이다. gate·예산·동기화 리뷰·implementer claims·이전 attempt와 일반 리뷰 지시는 넣지 않는다. allowed·prior 자료 출력과 일반 리뷰 의무를 분리해 자료만 사용하며 attempt packet·독립 리뷰의 원래 findings는 바꾸지 않는다.
+
 allowed가 비어 있지 않고 범위 밖 변경이 있으면 `# Changes outside allowed paths`에 파일별 분류와 adjacent 대조를 표시한다.
 
 - 분류는 `_test.go`·`_test.mjs`·`_test.js` 파일이면 `test`, 그 밖에 allowed의 생산 파일과 같은 디렉터리이면 `same-dir`, 나머지는 `other`다. 분류 경로는 슬래시·소문자·clean으로 정규화하며 디렉터리 접두와 테스트 파일은 생산 파일로 세지 않는다.
@@ -159,7 +165,7 @@ allowed가 비어 있지 않고 범위 밖 변경이 있으면 `# Changes outsid
 - `same-dir`는 2a·2b, `test`는 1 또는 같은 디렉터리의 2a 생산 파일이 adjacent에 함께 있는 2a만 맞는 것으로 표시한다. `other`는 맞는 rule이 없다. 이는 packet의 기계 대조이며 실제 허용 여부의 독립 판정은 §3.5를 따른다.
 - allowed가 비어 있으면 이 분류는 하지 않고 adjacent가 있을 때 `# Adjacent changes` 아래 file·rule·reason을 그대로 나열한다.
 
-캐시 키는 attempt 역할 run `<goal>/<task>/a<n>/<role>`, lane `<goal>/<task>/a<n>/lane<i>`, Maestro `<goal>/<task>/maestro`, 브리핑 `briefing:<id>`, 설계 대화 `design-chat:<chat id>`다. 같은 일을 잇는 접두를 공유하되 서로 다른 작업의 instructions를 섞지 않는다.
+캐시 키는 attempt 역할 run `<goal>/<task>/a<n>/<role>`(원인 판정은 role `cause`), lane `<goal>/<task>/a<n>/lane<i>`, Maestro `<goal>/<task>/maestro`, 브리핑 `briefing:<id>`, 설계 대화 `design-chat:<chat id>`다. 같은 일을 잇는 접두를 공유하되 서로 다른 작업의 instructions를 섞지 않는다.
 
 ### 7.8 엔진 메시지와 규칙 알림
 
@@ -170,6 +176,8 @@ fix round는 새 packet이 아니라 같은 대화 뒤의 `# Round <n>` user mes
 `# Direction check`는 implementer의 성공한 파일 쓰기에만 적용한다. 실제 쓰기에 쓴 해석 경로로 allowed를 판정하며 touches를 허용 경로로 쓰지 않는다. allowed가 비어 있으면 허용 경로 검사를 하지 않지만 테스트 선언 삭제 검사는 별개로 적용한다. Go 테스트 선언은 parser로 *_test.go 쓰기 전후의 수신자 없는 Test·Benchmark·Fuzz 접두 함수 집합을 비교하며 파싱 실패면 판정하지 않는다. 이 판정은 경로 비교·parser뿐이고 별도 Git·프로세스·LLM을 쓰지 않는다. allowed·test_deleted를 각각 run당 한 번 note에 남기고 같은 반복의 알림을 한 user message로 모은다. implementer의 `read_file`이 머리를 돌려준 worktree 파일은 호출마다 `read_files` note(경계 검사가 푼 worktree 상대 해석 경로 목록)로 남기며 오류·거부·`not read`·`{tmp}` 읽기는 넣지 않고 모델에는 보내지 않는다. 거부·tool 오류는 검사하지 않고 읽기 실패는 WARN 후 그 규칙만 생략한다. 테스트 보호 대상과 딸린 변경 규칙은 §3.3·§3.5를 따른다.
 
 알림 본문은 finding이 아니며 dispositions에 넣지 말 것, notes는 reviewer에게 가지 않을 것, 명세의 실제 모순이 아니면 멈추거나 ask_user로 돌리지 않고 계속할 것을 함께 말한다. 쓰기를 막는 승인 장치도 아니며 reviewer 판정을 대신하지 않는다. submit scope notice도 finding이 아니고, 남은 호출 폐기·미제출·근거 보완과 재제출을 안내한다. 설명이나 이전 안내 자체는 승인이 아니다.
+
+원인 판정의 비종료 안내는 첫 줄이 `cause check notice: round <n>`이고 미해결 번호별 판정 reason을 담는다. 마지막에는 원인을 고친 뒤 같은 번호로 dispositions를 다시 써서 submit하고, 판정에 동의하지 않으면 근거와 함께 rejected로 바꿀 수 있다고 안내한다. 새 finding·새 round가 아니며 같은 round의 다음 submit은 판정 없이 받는다. 전달 근거는 이 attempt의 implement events에 저장된 submit tool_result의 첫 줄뿐이고 summary·notes·tool_call은 근거가 아니다. 안내 저장 전 중단은 succeeded 자식 결과를 재사용하며, 이 안내나 재제출 수용이 다음 독립 리뷰의 prior 판정을 대신하지 않는다 (§4.3-2).
 
 질문 답은 `# Operator answer`, 승인 명령 결과는 `# Approved run`과 argv·exit·출력으로 전한다. 권한 있는 엔진 사건과 단순 모델 주장을 구별하되, 실제 실행 성공 여부는 기록된 결과로 확인한다(§12.4).
 

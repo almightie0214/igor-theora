@@ -15,6 +15,7 @@ func TestPacket(t *testing.T) {
 		{"PacketLayout", checkPacketLayout},
 		{"PreviousFindingsAreReference", checkPreviousFindingsAreReference},
 		{"FixedCauseContext", checkFixedCauseContext},
+		{"CausePacketBoundary", checkCausePacketBoundary},
 		{"OutsideAllowed", func(t *testing.T) {
 			packet := BuildPacket(PacketInput{
 				Role: "reviewer", Allowed: []string{"cmd/theora/console/views.js"},
@@ -116,6 +117,42 @@ func checkFixedCauseContext(t *testing.T) {
 	} {
 		if !strings.Contains(packet, want) {
 			t.Errorf("reviewer packet missing %q: %s", want, packet)
+		}
+	}
+}
+
+func checkCausePacketBoundary(t *testing.T) {
+	t.Parallel()
+	packet := BuildPacket(PacketInput{
+		Role: "cause", GoalTitle: "cause goal", GoalSpec: "cause outcome", GoalDesign: "docs/design/example.md",
+		TaskID: "fix", TaskTitle: "fix title", TaskSpec: "fix spec", Allowed: []string{"core/agent/packet.go"},
+		BaseCommit: "prior-candidate", CandidateCommit: "submit-tree", DiffStat: "packet.go | 2 ++",
+		PriorFindings: []Finding{{Summary: "fixed finding", Rule: "state owner"}, {Summary: "rejected finding", Rule: "scope"}},
+		Dispositions:  []Disposition{{Finding: 1, Action: "fixed", Reason: "moved guard", Cause: "owner lacked guard"}, {Finding: 2, Action: "rejected", Reason: "documented exception"}},
+		Cause:         []int{1}, OutsideAllowed: []string{"core/agent/other.go"},
+		Adjacent: []Adjacent{{File: "core/agent/other.go", Rule: "2b", Reason: "required declaration"}},
+		Branch:   "excluded-branch", GateSummary: "excluded-gate-result", ImplementerSummary: "excluded-claims",
+		Dependencies: []PacketDependency{{Title: "excluded-dependency", MergedCommit: "excluded-merge"}},
+		GateCommands: [][]string{{"excluded-gate-command"}}, RunAllow: [][]string{{"excluded-run-allow"}},
+		Previous:   &PreviousAttempt{Failure: "excluded-failure", Summary: "excluded-summary", SalvagePatch: "excluded-patch", GateOutput: "excluded-old-gate"},
+		Operator:   &OperatorAnswer{Question: "excluded-question", Answer: "excluded-answer"},
+		CodeBudget: "excluded-budget", SyncReview: "excluded-sync", RelevantFiles: "excluded-files", OutsideTouches: []string{"excluded-touches"},
+		Round: 2, UnchangedFix: true, Lane: &LanePacket{Brief: "excluded-lane"},
+	})
+	for _, want := range []string{
+		"# Goal\n\ncause goal\n\ncause outcome", "Design: docs/design/example.md", "ID: fix\nTitle: fix title\n\nfix spec",
+		`Allowed paths: ["core/agent/packet.go"]`, "Diff: prior-candidate..submit-tree", "packet.go | 2 ++",
+		"core/agent/other.go [same-dir] — rule 2b: required declaration", "fixed finding", "rejected finding",
+		"1. fixed: moved guard\n   cause: owner lacked guard", "2. rejected: documented exception", "Checked fixed findings: [1]",
+		"지적의 규칙이 적용되는 어디에서도 더 실패하지 않는가", "다른 호출 지점·형제 경로", "submit_cause",
+	} {
+		if !strings.Contains(packet, want) {
+			t.Errorf("cause packet missing %q: %s", want, packet)
+		}
+	}
+	for _, absent := range []string{"excluded-", "blocking이다", "reraises", "submit_review", "각 이전 finding", "# Finish", "# Implementer claims", "# Repository"} {
+		if strings.Contains(packet, absent) {
+			t.Errorf("cause packet leaked general review input %q: %s", absent, packet)
 		}
 	}
 }

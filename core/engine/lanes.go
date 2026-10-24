@@ -132,7 +132,7 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 	spec.Locked = func(rel string) bool { return !graph.CoversPath(lane.paths, rel) }
 	spec.Prior, spec.RoundMessage, spec.PriorTarget, spec.PriorFindings = nil, "", codex.TargetAccount{}, 0
 	spec.Images, spec.RoundImages, spec.Continued = nil, nil, false
-	spec.CheckSubmit, spec.CheckAdjacent, spec.Delegate, spec.Join, spec.Close = nil, nil, nil, nil, nil
+	spec.CheckSubmit, spec.SubmitNotice, spec.Delegate, spec.Join, spec.Close = nil, nil, nil, nil, nil
 	spec.Lane = true
 	spec.Limits = agent.Limits{MaxTotalTokens: s.Limits.MaxTotalTokens, CompactionPercent: s.Limits.CompactionPercent, MaxRunDuration: s.Limits.MaxRunDuration, NoProgressWindow: s.Limits.NoProgressWindow, RunTimeout: s.Limits.RunTimeout}
 	provider := e.attemptProvider(a, "implementer")
@@ -266,7 +266,12 @@ func (e *Engine) laneRestart(ctx context.Context, a *attemptState) error {
 	if err != nil {
 		return err
 	}
+	lanes := 0
 	for _, run := range runs {
+		if run.Stage != "implement" {
+			continue
+		}
+		lanes++
 		events, err := e.deps.Store.Events(ctx, run.ID)
 		if err != nil {
 			return err
@@ -295,7 +300,7 @@ func (e *Engine) laneRestart(ctx context.Context, a *attemptState) error {
 		}
 		a.feedback += fmt.Sprintf("\nlane %d (%s): %s", run.ID, strings.Join(paths, ", "), state)
 	}
-	if len(runs) > 0 {
+	if lanes > 0 {
 		a.feedback += "\n편집은 worktree에 남아 있다. `git status`로 보고 다시 맡기거나 직접 한다.\n"
 	}
 	return nil

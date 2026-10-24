@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +17,7 @@ func TestRoleFiles(t *testing.T) {
 	}{
 		{"RoleContractsLengthAndContent", checkRoleContractsLengthAndContent},
 		{"RoleSkillFilesValid", checkRoleSkillFilesValid},
+		{"CauseInstructions", checkCauseInstructions},
 		{"ReviewerCodeBudgetInstructions", func(t *testing.T) {
 			roleContractContent(t, "reviewer", toolAsset(t, "reviewer/agent.md"))
 		}},
@@ -76,6 +79,11 @@ func roleFileTexts() map[string][]string {
 			"Create executable temporary files, such as bulk-edit scripts, only under `{tmp}/`, never in the source tree.",
 			"Delete them when finished; the engine's cleanup at run end is only a safety net.",
 			"Only the implementer may use `{tmp}/` paths to access the run's temporary directory.",
+		},
+		"cause": {
+			"Checked fixed findings", "broken assumption or rule remains", "callers", "sibling paths",
+			"A fixed finding is resolved only when the cause named in the disposition's `cause`, and the rule in the original finding, is closed in the code.",
+			"submit_cause", "증상만 막음", "not the independent Task reviewer", "Do not modify code, execute commands",
 		},
 		"reviewer": {
 			"Write the review summary and each finding's summary and reason in Korean; keep code identifiers, paths, commands and quoted source text unchanged.",
@@ -216,7 +224,10 @@ func roleContractContent(t *testing.T, role, base string) string {
 	if !strings.Contains(" "+repositoryRoles+" ", " "+role+" ") {
 		return base
 	}
-	rules := toolAsset(t, role+"/theora.md")
+	rules := ""
+	if role != "cause" {
+		rules = toolAsset(t, role+"/theora.md")
+	}
 	for _, word := range roleFileTexts()[role] {
 		if strings.HasPrefix(word, "=") && (strings.Count(rules, word[1:]) != 1 || strings.Contains(base, word[1:])) {
 			t.Errorf("%s rule must appear once in theora.md and never in agent.md: %q", role, word[1:])
@@ -229,4 +240,53 @@ func roleContractContent(t *testing.T, role, base string) string {
 		return base + rules + toolAsset(t, role+"/tools.md")
 	}
 	return base + rules + toolAsset(t, "tools.md") + toolAsset(t, role+"/tools.md")
+}
+
+func checkCauseInstructions(t *testing.T) {
+	t.Parallel()
+	end := call("submit_cause", `{"prior":[{"finding":1,"resolved":true,"reason":"closed at owner"}]}`)
+	s, p := skillRunSpec(t, "cause", response(
+		call("read_file", `{"path":"source.go"}`), call("diff", `{}`), call("read_output", `{"call_id":"earlier"}`),
+		call("run", `{"argv":["go","test"]}`), call("submit_review", `{"prior":[]}`)), response(end))
+	s.RoleContracts = filepath.Join("..", "..", "roles")
+	s.TheoraRules, s.Cause = true, []int{1}
+	s.HarnessContract = filepath.Join(t.TempDir(), "AGENTS.md")
+	putSkillText(t, s.HarnessContract, "Cause harness marker")
+	putSkillText(t, filepath.Join(s.Worktree, "source.go"), "cause source marker")
+	s.BaseCommit, s.CandidateCommit = "base", "tree"
+	s.ReadOutput = func(string) (string, error) { return "cause output marker", nil }
+	s.executor = &scriptedExecutor{git: func([]string) (string, error) { return "cause diff marker", nil }}
+	r, err := Run(context.Background(), s)
+	if err != nil || r.Cause == nil || len(p.requests) != 2 {
+		t.Fatalf("cause result=%+v requests=%d err=%v", r, len(p.requests), err)
+	}
+	want := repositoryInstructions + "\n\nCause harness marker\n\n" + toolAsset(t, "cause/agent.md") +
+		"\n\n# Tools\n\n" + toolAsset(t, "tools.md") + "\n\n" + toolAsset(t, "cause/tools.md")
+	if p.requests[0].Instructions != want {
+		t.Fatalf("cause instructions contain non-cause contracts or omit harness/tools: %s", p.requests[0].Instructions)
+	}
+	for name, want := range map[string]string{"read_file": "cause source marker", "diff": "cause diff marker", "read_output": "cause output marker", "run": "unknown tool: run", "submit_review": "unknown tool: submit_review"} {
+		if out := skillOutput(t, p.requests[1].Items, name); !strings.Contains(out, want) {
+			t.Errorf("%s output=%q want=%q", name, out, want)
+		}
+	}
+	names := []string{}
+	for _, tool := range p.requests[0].Tools {
+		names = append(names, tool.Name)
+		if tool.Name == "submit_cause" {
+			var schema struct {
+				Properties map[string]json.RawMessage
+				Required   []string
+			}
+			if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+				t.Fatal(err)
+			}
+			if len(schema.Properties) != 1 || schema.Properties["prior"] == nil || strings.Join(schema.Required, ",") != "prior" {
+				t.Fatalf("cause schema=%s", tool.Parameters)
+			}
+		}
+	}
+	if strings.Join(names, ",") != "read_file,read_output,list_dir,search,diff,submit_cause" {
+		t.Fatalf("cause tools=%v", names)
+	}
 }
