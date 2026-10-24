@@ -130,11 +130,15 @@ func TestMergeHead(t *testing.T) {
 	}
 }
 
-func TestRefPublication(t *testing.T) {
-	t.Run("CasRefNoDeref", checkCasRefNoDeref)
-	t.Run("GitPushCommitToBranch", checkGitPushCommitToBranch)
-	t.Run("PullBranchPublication", checkPullBranchPublication)
-	t.Run("GitHubRepo", checkGitHubRepo)
+// 자식 테스트 실행기는 운영 system 설정 대신 fixture 파일만 Git에 넘긴다.
+func runSystemGit(name string) int {
+	cmd := exec.Command(name, os.Args[1:]...)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_SYSTEM="+filepath.Join(os.Args[2], ".theora", "system.gitconfig"), "GIT_CONFIG_GLOBAL="+os.DevNull)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if cmd.Run() != nil {
+		return 1
+	}
+	return 0
 }
 
 func TestTreeReads(t *testing.T) {

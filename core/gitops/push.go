@@ -13,11 +13,13 @@ func (r *Repo) GitHubRepo(ctx context.Context, remote string) (string, error) {
 	if remote == "" || strings.HasPrefix(remote, "-") || strings.ContainsAny(remote, " \t\r\n") {
 		return "", errors.New("remote name")
 	}
-	fetch, err := r.run(ctx, r.path, nil, nil, "remote", "get-url", "--all", remote)
+	// 주소 재작성도 네트워크 명령과 같은 system 설정을 읽어야 한다.
+	env := []string{"GIT_CONFIG_NOSYSTEM=0"}
+	fetch, err := r.run(ctx, r.path, nil, env, "remote", "get-url", "--all", remote)
 	if err != nil {
 		return "", err
 	}
-	push, err := r.run(ctx, r.path, nil, nil, "remote", "get-url", "--push", "--all", remote)
+	push, err := r.run(ctx, r.path, nil, env, "remote", "get-url", "--push", "--all", remote)
 	if err != nil {
 		return "", err
 	}

@@ -5,11 +5,58 @@ import (
 	ast "go/ast"
 	parser "go/parser"
 	token "go/token"
+	"os"
 	filepath "path/filepath"
 	strconv "strconv"
 	strings "strings"
 	testing "testing"
 )
+
+func TestMain(m *testing.M) {
+	if len(os.Args) > 2 && os.Args[1] == "-C" {
+		name, err := gitExecutable()
+		if err != nil {
+			os.Exit(1)
+		}
+		os.Exit(runSystemGit(name))
+	}
+	os.Exit(m.Run())
+}
+
+func TestRefPublication(t *testing.T) {
+	t.Run("CasRefNoDeref", checkCasRefNoDeref)
+	t.Run("GitPushCommitToBranch", checkGitPushCommitToBranch)
+	t.Run("PullBranchPublication", checkPullBranchPublication)
+	t.Run("GitHubRepo", checkGitHubRepo)
+	t.Run("GitHubRepoSystemConfig", checkGitHubRepoSystemConfig)
+}
+
+func checkGitHubRepoSystemConfig(t *testing.T) {
+	for _, tc := range []struct{ rewrite, want string }{
+		{"", "github.com/team/repo"},
+		{"pushInsteadOf", ""},
+		{"insteadOf", "github.com/other/repo"},
+	} {
+		t.Run(tc.rewrite, func(t *testing.T) {
+			r, dir, _ := repository(t)
+			gitTest(t, dir, "config", "remote.origin.url", "https://github.com/team/repo.git")
+			config := ""
+			if tc.rewrite != "" {
+				config = "[url \"https://github.com/other/repo.git\"]\n" + tc.rewrite + " = https://github.com/team/repo.git\n"
+			}
+			put(t, dir, ".theora/system.gitconfig", config)
+			name, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.executable = name
+			got, err := r.GitHubRepo(context.Background(), "origin")
+			if got != tc.want || (err != nil) != (tc.want == "") {
+				t.Fatalf("system %s: got %q, %v; want %q", tc.rewrite, got, err, tc.want)
+			}
+		})
+	}
+}
 
 func TestGitSafety(t *testing.T) {
 	t.Run("safe command construction", checkGitArguments)
