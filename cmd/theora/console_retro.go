@@ -14,6 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -22,6 +23,7 @@ func consoleRetroInbox(d *consoleData, project, repo string) error {
 	if err != nil {
 		return err
 	}
+	labels := lang.All("문제")
 	for _, c := range cards {
 		if c.Status != "open" {
 			continue
@@ -32,8 +34,13 @@ func consoleRetroInbox(d *consoleData, project, repo string) error {
 		}
 		problem := ""
 		for _, line := range strings.Split(c.Body, "\n") {
-			if strings.HasPrefix(line, "**문제.** ") {
-				problem = strings.TrimPrefix(line, "**문제.** ")
+			for _, label := range labels {
+				if text, ok := strings.CutPrefix(line, "**"+label+".** "); ok {
+					problem = text
+					break
+				}
+			}
+			if problem != "" {
 				break
 			}
 		}
@@ -150,14 +157,14 @@ func (c *consoleControl) retroRun(ctx context.Context, data []byte, target conso
 		return nil, 500, err
 	}
 	if cfg.Roles.Retro.Provider == "" {
-		return nil, 409, errors.New("역할 미설정")
+		return nil, 409, errors.New(lang.Text(lang.Current(), "역할 미설정"))
 	}
 	runs, err := target.Store.OpenRuns(ctx, graph.TaskRef{GoalID: store.RetroGoal, ID: store.RetroTask})
 	if err != nil {
 		return nil, 500, err
 	}
 	if len(runs) > 0 {
-		return nil, 409, errors.New("실행 중")
+		return nil, 409, errors.New(lang.Text(lang.Current(), "실행 중"))
 	}
 	dir := filepath.Join(target.Path, ".theora", "retro")
 	if err := os.MkdirAll(dir, 0700); err != nil {

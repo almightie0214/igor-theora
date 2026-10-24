@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -42,7 +44,7 @@ func (b *telegramBot) apiFailure(session context.Context, err error) {
 	b.problem = err.Error() // Only locally constructed, credential-free API errors.
 	if errors.As(err, &api) && api.status == 401 {
 		b.rejected = true
-		b.problem = "토큰 거부"
+		b.problem = lang.Text(lang.Current(), "토큰 거부")
 	}
 	if previous != b.problem {
 		b.signals.publish(1)
@@ -140,7 +142,7 @@ func (b *telegramBot) messageText(ctx context.Context, s *store.Store, m *telegr
 		var err error
 		text, err = telegramStatus(ctx, s, b.project, time.Now())
 		if err != nil {
-			text = "상태 조회 실패"
+			text = lang.Text(lang.Current(), "상태 조회 실패")
 		}
 	case map[string]bool{"/run": true, "/stop": true, "/halt": true}[m.Text]:
 		text = b.control(ctx, s, m.Text)
@@ -158,8 +160,9 @@ func (b *telegramBot) messageText(ctx context.Context, s *store.Store, m *telegr
 }
 
 func (b *telegramBot) runReply(ctx context.Context, s *store.Store, m *telegramMessage) (string, bool) {
+	code := lang.Current()
 	if strings.TrimSpace(m.Text) == "" {
-		return "글로 보내 주세요", true
+		return lang.Text(code, "글로 보내 주세요"), true
 	}
 	if text, handled := b.assistantReply(ctx, s, m); handled {
 		return text, true
@@ -169,30 +172,52 @@ func (b *telegramBot) runReply(ctx context.Context, s *store.Store, m *telegramM
 	}
 	ref, seq, found, err := s.TelegramRunRequest(ctx, m.Chat.ID, m.Reply.ID)
 	if err != nil {
-		return "명령 요청 조회 실패", true
+		return lang.Text(code, "명령 요청 조회 실패"), true
 	}
 	if !found {
 		return "", false
 	}
 	// Fail closed when the replied message is not the approval text: Telegram may omit it, or a restart or title edit may have changed it.
-	if !strings.HasPrefix(m.Reply.Text, "🔧 T-") || !strings.HasSuffix(m.Reply.Text, "\n"+telegramRunInstructions) {
-		return "argv가 길어 콘솔에서 승인하세요", true
+	if !strings.HasPrefix(m.Reply.Text, "🔧 T-") || !telegramCardText(m.Reply.Text, telegramRunInstructions, false) {
+		return lang.Text(code, "argv가 길어 콘솔에서 승인하세요"), true
 	}
-	if m.Text != "승인" && m.Text != "거부" {
-		return "승인 또는 거부로 답장하세요", true
+	decision := telegramDecision(m.Text)
+	if decision != "allow" && decision != "deny" {
+		return lang.Text(code, "승인 또는 거부로 답장하세요"), true
 	}
-	err = s.ApproveRun(ctx, ref, seq, m.Text == "승인", "human")
+	err = s.ApproveRun(ctx, ref, seq, decision == "allow", "human")
 	switch {
 	case errors.Is(err, store.ErrRunRequestDecided):
-		return "이미 처리됨", true
+		return lang.Text(code, "이미 처리됨"), true
 	case errors.Is(err, store.ErrRunRequestExpired):
-		return "만료됨", true
+		return lang.Text(code, "만료됨"), true
 	case err != nil:
-		return "명령 결정 저장 실패", true
+		return lang.Text(code, "명령 결정 저장 실패"), true
 	}
 	connectProjectWake(b.project, b.wake)
 	b.signals.publish(1)
-	return "명령 " + m.Text + "을 기록했습니다", true
+	return fmt.Sprintf(lang.Text(code, "명령 %s을 기록했습니다"), m.Text), true
+}
+
+// Decisions and sent-card markers remain readable after a language change.
+func telegramDecision(text string) string {
+	for _, choice := range []struct{ id, value string }{{"승인", "allow"}, {"항상", "always"}, {"거부", "deny"}} {
+		for _, word := range lang.All(choice.id) {
+			if text == word {
+				return choice.value
+			}
+		}
+	}
+	return ""
+}
+
+func telegramCardText(text, id string, prefix bool) bool {
+	for _, marker := range lang.All(id) {
+		if prefix && strings.HasPrefix(text, marker+"\n") || !prefix && strings.HasSuffix(text, "\n"+marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *telegramBot) control(ctx context.Context, s *store.Store, command string) string {
@@ -200,7 +225,7 @@ func (b *telegramBot) control(ctx context.Context, s *store.Store, command strin
 	control, err := s.ExecutionControl(ctx)
 	if err == nil && control.Contract == 1 {
 		if command == "/halt" {
-			return "/halt는 제거되었습니다. /stop으로 연결 프로젝트의 Task를 종료하세요"
+			return lang.Text(lang.Current(), "/halt는 제거되었습니다. /stop으로 연결 프로젝트의 Task를 종료하세요")
 		}
 		var out bytes.Buffer
 		_, err = executionCommand(ctx, s, b.project, "project", action, "", &out)
@@ -217,34 +242,36 @@ func (b *telegramBot) control(ctx context.Context, s *store.Store, command strin
 		return b.clean(strings.NewReplacer("\n", " ", "\r", " ").Replace(err.Error()))
 	}
 	b.signals.publish(1)
-	return controlLine(result.Control)
+	return telegramControlText(result.Control)
 }
 
 func telegramControlHelp(ctx context.Context, s *store.Store) string {
+	code := lang.Current()
 	control, err := s.ExecutionControl(ctx)
 	if err != nil {
-		return "실행 계약 조회 실패"
+		return lang.Text(code, "실행 계약 조회 실패")
 	}
-	commands := "/run: 실행 시작\n/stop: 진행 중 attempt 뒤 종료\n/halt: 긴급종료"
+	commands := lang.Text(code, "/run: 실행 시작\n/stop: 진행 중 attempt 뒤 종료\n/halt: 긴급종료")
 	if control.Contract == 1 {
-		commands = "/run: 연결 프로젝트의 현재 Task 전체 시작\n/stop: 연결 프로젝트 Task 즉시 종료 요청\n/halt: 제거됨 — /stop 사용"
+		commands = lang.Text(code, "/run: 연결 프로젝트의 현재 Task 전체 시작\n/stop: 연결 프로젝트 Task 즉시 종료 요청\n/halt: 제거됨 — /stop 사용")
 	}
-	return "/status: 엔진·Task·한도 상태 조회\n" + commands + "\n/compact: Telegram 대화 압축\n/reset: Telegram 대화 문맥 초기화\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다\n비서 분석·비서 출력 메시지에 답장하면 해당 대화로 이어집니다\n일반 글은 Telegram 대화로, 그 밖의 답장·명령은 담당자 브리핑으로 보냅니다"
+	return lang.Text(code, "/status: 엔진·Task·한도 상태 조회\n") + commands + lang.Text(code, "\n/compact: Telegram 대화 압축\n/reset: Telegram 대화 문맥 초기화\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다\n비서 분석·비서 출력 메시지에 답장하면 해당 대화로 이어집니다\n일반 글은 Telegram 대화로, 그 밖의 답장·명령은 담당자 브리핑으로 보냅니다")
 }
 
 func (b *telegramBot) answer(ctx context.Context, s *store.Store, m *telegramMessage) string {
+	code := lang.Current()
 	ref, found, err := s.TelegramQuestion(ctx, m.Chat.ID, m.Reply.ID)
 	if err != nil {
-		return "질문 조회 실패"
+		return lang.Text(code, "질문 조회 실패")
 	}
 	if !found {
-		return "질문(❓) 메시지에 답장하세요"
+		return lang.Text(code, "질문(❓) 메시지에 답장하세요")
 	}
 	err = s.Answer(ctx, ref, b.clean(m.Text), "human")
 	if err != nil {
-		return "이미 처리됨: " + b.clean(strings.NewReplacer("\n", " ", "\r", " ").Replace(err.Error()))
+		return lang.Text(code, "이미 처리됨: ") + b.clean(strings.NewReplacer("\n", " ", "\r", " ").Replace(err.Error()))
 	}
 	connectProjectWake(b.project, b.wake)
 	b.signals.publish(1)
-	return "답변을 기록했습니다"
+	return lang.Text(code, "답변을 기록했습니다")
 }

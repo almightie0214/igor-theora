@@ -17,6 +17,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -208,7 +209,7 @@ func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, tas
 		id := fmt.Sprintf("%d/%s", draft.ChatID, draft.ID)
 		d.Inbox = append(d.Inbox, consoleRow{
 			"kind": "design_ready", "id": id, "chat": draft.ChatID, "goal": draft.ID, "revision": draft.Revision,
-			"title": draft.ChatTitle, "text": fmt.Sprintf("대화 %s에서 등록 준비가 된 설계가 있습니다.", draft.ChatTitle),
+			"title": draft.ChatTitle, "text": fmt.Sprintf(lang.Text(lang.Current(), "대화 %s에서 등록 준비가 된 설계가 있습니다."), draft.ChatTitle),
 			"key": fmt.Sprintf("design-ready:%s:r%d", id, draft.Revision),
 		})
 	}
@@ -271,7 +272,7 @@ func consoleRunRequestInbox(ctx context.Context, s *store.Store, d *consoleData,
 			argv, _ := json.Marshal(request.Argv)
 			d.Inbox = append(d.Inbox, consoleRow{"kind": "run_request", "goal": task.GoalID, "task": task.ID,
 				"seq": request.Seq, "key": fmt.Sprintf("request:%s/%s:%d", task.GoalID, task.ID, request.Seq),
-				"title": fmt.Sprintf("🔧 명령 승인 T-%d | %s", task.Seq, task.Title), "argv": string(argv), "text": request.Reason})
+				"title": fmt.Sprintf(lang.Text(lang.Current(), "🔧 명령 승인 T-%d | %s"), task.Seq, task.Title), "argv": string(argv), "text": request.Reason})
 		}
 	}
 	return nil

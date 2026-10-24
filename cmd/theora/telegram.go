@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -57,16 +58,17 @@ type telegramBot struct {
 }
 
 func newTelegram(ctx context.Context, project, wake, base string, signals *consoleSignals) *telegramBot {
+	code := lang.Current()
 	b := &telegramBot{ctx: ctx, project: project, wake: wake, base: base, signals: signals, changed: make(chan struct{}), client: &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	b.session, b.cancel = context.WithCancel(ctx)
 	raw, err := os.ReadFile(b.path())
 	if err == nil {
 		if json.Unmarshal(raw, &b.cfg) != nil || b.cfg.Token == "" {
 			b.cfg = telegramConfig{}
-			b.problem = "알림 파일 형식 오류"
+			b.problem = lang.Text(code, "알림 파일 형식 오류")
 		}
 	} else if !os.IsNotExist(err) {
-		b.problem = "알림 파일 읽기 실패"
+		b.problem = lang.Text(code, "알림 파일 읽기 실패")
 	}
 	return b
 }
@@ -104,12 +106,13 @@ func (b *telegramBot) sendSession() (telegramConfig, context.Context, bool) {
 }
 
 func (b *telegramBot) save(cfg telegramConfig) error {
+	code := lang.Current()
 	if err := os.MkdirAll(filepath.Dir(b.path()), 0700); err != nil {
-		return errors.New("Telegram 설정 저장 실패")
+		return errors.New(lang.Text(code, "Telegram 설정 저장 실패"))
 	}
 	file, err := os.CreateTemp(filepath.Dir(b.path()), "telegram-*")
 	if err != nil {
-		return errors.New("Telegram 설정 저장 실패")
+		return errors.New(lang.Text(code, "Telegram 설정 저장 실패"))
 	}
 	defer os.Remove(file.Name())
 	err = json.NewEncoder(file).Encode(cfg)
@@ -118,7 +121,7 @@ func (b *telegramBot) save(cfg telegramConfig) error {
 		err = os.Rename(file.Name(), b.path())
 	}
 	if err != nil {
-		return errors.New("Telegram 설정 저장 실패")
+		return errors.New(lang.Text(code, "Telegram 설정 저장 실패"))
 	}
 	b.cfg = cfg
 	return nil
@@ -135,24 +138,26 @@ func (b *telegramBot) reset() {
 type telegramAPIError struct{ status int }
 
 func (e *telegramAPIError) Error() string {
+	code := lang.Current()
 	if e.status == 401 {
-		return "토큰 거부"
+		return lang.Text(code, "토큰 거부")
 	}
-	return fmt.Sprintf("Telegram 요청 실패 (HTTP %d)", e.status)
+	return fmt.Sprintf(lang.Text(code, "Telegram 요청 실패 (HTTP %d)"), e.status)
 }
 
 // Never return URL, response description/body, or underlying transport errors:
 // each may contain the credential, even on redirects and malformed responses.
 func (b *telegramBot) call(ctx context.Context, token, method string, input, result any) error {
+	code := lang.Current()
 	raw, _ := json.Marshal(input)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.base+"/bot"+token+"/"+method, bytes.NewReader(raw))
 	if err != nil {
-		return errors.New("Telegram 요청 주소 오류")
+		return errors.New(lang.Text(code, "Telegram 요청 주소 오류"))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := b.client.Do(req)
 	if err != nil {
-		return errors.New("Telegram 네트워크 오류")
+		return errors.New(lang.Text(code, "Telegram 네트워크 오류"))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
@@ -164,13 +169,13 @@ func (b *telegramBot) call(ctx context.Context, token, method string, input, res
 		Code   int             `json:"error_code"`
 	}
 	if json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&envelope) != nil {
-		return errors.New("Telegram 응답 형식 오류")
+		return errors.New(lang.Text(code, "Telegram 응답 형식 오류"))
 	}
 	if !envelope.OK {
 		return &telegramAPIError{envelope.Code}
 	}
 	if result != nil && json.Unmarshal(envelope.Result, result) != nil {
-		return errors.New("Telegram 결과 형식 오류")
+		return errors.New(lang.Text(code, "Telegram 결과 형식 오류"))
 	}
 	return nil
 }
@@ -200,7 +205,7 @@ func (b *telegramBot) sendText(ctx context.Context, token string, chat int64, te
 	}
 	err := b.call(ctx, token, "sendMessage", input, &msg)
 	if err == nil && msg.ID <= 0 {
-		err = errors.New("Telegram 메시지 번호 없음")
+		err = errors.New(lang.Text(lang.Current(), "Telegram 메시지 번호 없음"))
 	}
 	return msg.ID, err
 }
@@ -247,6 +252,7 @@ func (b *telegramBot) sendOrdered(ctx context.Context, session context.Context, 
 }
 
 func (b *telegramBot) action(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {
+	code := lang.Current()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	switch path {
@@ -257,16 +263,16 @@ func (b *telegramBot) action(ctx context.Context, path string, data []byte, s *s
 			ChatID int64 `json:"chat_id"`
 		}
 		if decodeConsole(data, &input) != nil {
-			return nil, 400, errors.New("chat_id 형식 오류")
+			return nil, 400, errors.New(lang.Text(code, "chat_id 형식 오류"))
 		}
 		if b.pending == nil || b.cfg.ChatID != 0 || b.pending.ID != input.ChatID {
-			return nil, 409, errors.New("연결 대기 chat이 아니다")
+			return nil, 409, errors.New(lang.Text(code, "연결 대기 chat이 아니다"))
 		}
 		cfg := b.cfg
 		cfg.ChatID = input.ChatID
 		cfg.ChatTitle = b.clean(b.pending.title())
 		if err := b.seed(ctx, s, cfg.ChatID); err != nil {
-			return nil, 500, errors.New("Telegram 알림 초기화 실패")
+			return nil, 500, errors.New(lang.Text(code, "Telegram 알림 초기화 실패"))
 		}
 		if err := b.save(cfg); err != nil {
 			return nil, 500, err
@@ -280,15 +286,16 @@ func (b *telegramBot) action(ctx context.Context, path string, data []byte, s *s
 }
 
 func (b *telegramBot) setToken(ctx context.Context, data []byte) (consoleRow, int, error) {
+	code := lang.Current()
 	var input struct {
 		Token string `json:"token"`
 	}
 	if decodeConsole(data, &input) != nil || strings.TrimSpace(input.Token) == "" {
-		return nil, 400, errors.New("봇 토큰 형식 오류")
+		return nil, 400, errors.New(lang.Text(code, "봇 토큰 형식 오류"))
 	}
 	// Tokens are path components, not URLs; reject delimiters and whitespace.
 	if strings.ContainsAny(input.Token, "/?#%\\ \t\r\n") {
-		return nil, 400, errors.New("봇 토큰 형식 오류")
+		return nil, 400, errors.New(lang.Text(code, "봇 토큰 형식 오류"))
 	}
 	deadline, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -300,7 +307,7 @@ func (b *telegramBot) setToken(ctx context.Context, data []byte) (consoleRow, in
 		return nil, 400, err
 	}
 	if me.ID <= 0 || !me.Bot {
-		return nil, 400, errors.New("Telegram 봇 확인 실패")
+		return nil, 400, errors.New(lang.Text(code, "Telegram 봇 확인 실패"))
 	}
 	if err := b.save(telegramConfig{Token: input.Token}); err != nil {
 		return nil, 500, err
@@ -310,19 +317,20 @@ func (b *telegramBot) setToken(ctx context.Context, data []byte) (consoleRow, in
 }
 
 func (b *telegramBot) simpleAction(ctx context.Context, path string, data []byte) (consoleRow, int, error) {
+	code := lang.Current()
 	if decodeConsole(data, &struct{}{}) != nil {
-		return nil, 400, errors.New("Telegram 요청 형식 오류")
+		return nil, 400, errors.New(lang.Text(code, "Telegram 요청 형식 오류"))
 	}
 	switch path {
 	case "/telegram/test":
 		if b.cfg.ChatID == 0 {
-			return nil, 409, errors.New("연결된 chat 없음")
+			return nil, 409, errors.New(lang.Text(code, "연결된 chat 없음"))
 		}
-		_, err := b.send(ctx, "Theora 테스트", false)
+		_, err := b.send(ctx, lang.Text(code, "Theora 테스트"), false)
 		return consoleRow{}, statusForError(err), err
 	case "/telegram/unbind":
 		if err := os.Remove(b.path()); err != nil && !os.IsNotExist(err) {
-			return nil, 500, errors.New("Telegram 설정 삭제 실패")
+			return nil, 500, errors.New(lang.Text(code, "Telegram 설정 삭제 실패"))
 		}
 		b.cfg = telegramConfig{}
 		b.reset()
