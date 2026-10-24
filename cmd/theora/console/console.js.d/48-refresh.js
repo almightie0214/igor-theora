@@ -16,7 +16,7 @@ async function refreshRounds() {
 function snapshotStatus(busy=false) {
  let node=$('snapshot-status');
  if(!node){node=document.createElement('span');node.id='snapshot-status';$('toolbar-more').before(node);}
- node.innerHTML=(busy?`<span class="refreshing" aria-label="새로고침 중">${V.icons.spinner}</span>`:'')+(state.snapshotError?V.stale(state.snapshotAt,state.snapshotError):'');
+ node.innerHTML=(busy?`<span class="refreshing" aria-label="${V.esc(t('새로고침 중'))}">${V.icons.spinner}</span>`:'')+(state.snapshotError?V.stale(state.snapshotAt,state.snapshotError):'');
 }
 async function refreshOnce() {
  if(!state.snapshot)return;

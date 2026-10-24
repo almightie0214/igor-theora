@@ -1,3 +1,5 @@
+import {t} from '/static/lang.js';
+
 export function create({paint}) {
  const pending=new Map(), errors=new Map(), generations=new Map(), commands=new Map(), reserved=new Map();
  let owners=0;
@@ -22,19 +24,19 @@ export function create({paint}) {
   return {...t,execution_pending:action,execution_busy:!!action,execution_error:errors.get(k)||'',execution_key:k};
  }
  function reply(source,response,result) {
-  if(!result || typeof result!=='object')return {error:new Error('명령 접수를 확인할 수 없습니다.')};
+  if(!result || typeof result!=='object')return {error:new Error(t('명령 접수를 확인할 수 없습니다.'))};
   const cause=result.error||result.state_error||(!response.ok?String(response.status):'');
-  if(result.project!==undefined && result.project!==source)return {error:new Error('명령 출처가 일치하지 않습니다.')};
-  if(result.project!==source)return {error:new Error(cause||'명령 접수를 확인할 수 없습니다.')};
+  if(result.project!==undefined && result.project!==source)return {error:new Error(t('명령 출처가 일치하지 않습니다.'))};
+  if(result.project!==source)return {error:new Error(cause||t('명령 접수를 확인할 수 없습니다.'))};
   if(Number.isSafeInteger(result.generation))generations.set(source,Math.max(generations.get(source)||0,result.generation));
   if(result.accepted===true) {
    // Acceptance is decided by the reply's intent, not by whether its follow-up could be read.
    const generation=Number.isSafeInteger(result.generation)?result.generation:null;
-   const reason=cause || (generation!==null && result.control?'':'명령 출처의 실행 상태를 확인할 수 없습니다.');
+   const reason=cause || (generation!==null && result.control?'':t('명령 출처의 실행 상태를 확인할 수 없습니다.'));
    return {accepted:true,generation,error:reason?new Error(reason):null};
   }
-  if(result.accepted===false)return {accepted:false,error:new Error(cause||'요청이 거부되었습니다.')};
-  return {error:new Error(cause||'명령 접수를 확인할 수 없습니다.')};
+  if(result.accepted===false)return {accepted:false,error:new Error(cause||t('요청이 거부되었습니다.'))};
+  return {error:new Error(cause||t('명령 접수를 확인할 수 없습니다.'))};
  }
  async function send(t,action,entry) {
   const source=t.project, control=t.execution_control, k=key(t);
@@ -77,21 +79,21 @@ export function create({paint}) {
   const fail=(ref,reason,accepted)=>(outcome.failed={project:ref.project,target:ref.goal?ref.goal+'/'+ref.id:ref.id,reason,accepted},outcome);
   if(!fixed.length)return outcome;
   const clash=keys.findIndex(k=>reserved.has(k));
-  if(clash>=0)return fail(fixed[clash],'이미 진행 중인 일괄 요청이 있습니다.',null);
+  if(clash>=0)return fail(fixed[clash],t('이미 진행 중인 일괄 요청이 있습니다.'),null);
   const owner=++owners;
   for(const k of keys)reserved.set(k,{owner,action});
   try {
    for(const ref of fixed) {
-    const k=key(ref), t=latest(ref);
-    const blocked=!t?'대상을 찾을 수 없습니다.':!t.execution_control?.available?'실행 제어를 사용할 수 없습니다.':t.execution?.stopping?'일시정지 확인을 기다리는 중입니다.':waiting(t)?'이미 진행 중인 요청이 있습니다.':'';
+    const k=key(ref), target=latest(ref);
+    const blocked=!target?t('대상을 찾을 수 없습니다.'):!target.execution_control?.available?t('실행 제어를 사용할 수 없습니다.'):target.execution?.stopping?t('일시정지 확인을 기다리는 중입니다.'):waiting(target)?t('이미 진행 중인 요청이 있습니다.'):'';
     if(blocked)return fail(ref,blocked,null);
-    accept(t.project,t.execution_control);
+    accept(target.project,target.execution_control);
     const entry={action,reply:null};
     pending.set(k,entry);errors.delete(k);paint();
-    const result=await dispatch(t,action,entry);
+    const result=await dispatch(target,action,entry);
     outcome.sent++;outcome.unsent--;
     if(result.accepted===true)outcome.accepted++;else if(result.accepted===false)outcome.refused++;else outcome.unconfirmed++;
-    if(result.accepted!==true || result.error)return fail(ref,result.error?result.error.message:'요청을 접수하지 못했습니다.',result.accepted);
+    if(result.accepted!==true || result.error)return fail(ref,result.error?result.error.message:t('요청을 접수하지 못했습니다.'),result.accepted);
    }
    return outcome;
   } finally {

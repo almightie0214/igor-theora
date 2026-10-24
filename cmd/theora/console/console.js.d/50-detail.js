@@ -22,13 +22,13 @@ async function loadGoal(force=false) {
  if(state.goal && !force){paintGoal();return;}
  const serial=state.detailSerial, goal=state.task.goal;
  const request=get(sourcePath('/api/goal/'+encodeURIComponent(goal),state.source));state.goalRequest=request;
- if(!$('goal-data'))$('detail-goal').innerHTML=V.empty('Goal 불러오는 중…');
+ if(!$('goal-data'))$('detail-goal').innerHTML=V.empty(t('Goal 불러오는 중…'));
  try {
   const data=await request;if(serial!==state.detailSerial)return;
   state.goal={...data,project:state.source};
   executionUI().observe({project:state.source,execution:data.execution,tasks:data.tasks,goals:[data]});
-  if(!$('goal-data'))$('detail-goal').innerHTML='<div id="goal-data"></div><div class="goal-close"><label>Goal 닫기 사유<textarea id="close-reason" placeholder="사유"></textarea></label>'+V.actionButton('Goal 닫기','goal-close','class="btn-danger"');paintGoal();
- }catch(error){if(!error.cancelled && serial===state.detailSerial){if(!state.goal)$('detail-goal').innerHTML=V.empty('Goal을 불러오지 못했습니다. 탭을 다시 선택하세요.');fail(error);}}
+  if(!$('goal-data'))$('detail-goal').innerHTML=`<div id="goal-data"></div><div class="goal-close"><label>${V.esc(t('Goal 닫기 사유'))}<textarea id="close-reason" placeholder="${V.esc(t('사유'))}"></textarea></label>`+V.actionButton(t('Goal 닫기'),'goal-close','class="btn-danger"');paintGoal();
+ }catch(error){if(!error.cancelled && serial===state.detailSerial){if(!state.goal)$('detail-goal').innerHTML=V.empty(t('Goal을 불러오지 못했습니다. 탭을 다시 선택하세요.'));fail(error);}}
  finally{if(serial===state.detailSerial)state.goalRequest=null;}
 }
 function draftStoreKey(){return 'composeDraft:'+(state.selected||'');}
@@ -76,7 +76,7 @@ function paintLogNotice(count) {
   notice.onclick=()=>{const box=$('detail-log');box.scrollTop=box.scrollHeight;state.logNew=0;paintLogNotice(0);};
   pane.append(notice);paintIcons();
  }
- const label='새 로그 '+count+'개';
+ const label=t('새 로그 {0}개',count);
  notice.querySelector('.log-new-count').textContent=label;notice.setAttribute('aria-label',label);
 }
 function noteLog(bottom,added) {
@@ -94,7 +94,7 @@ function ensureWaiting(section) {
  if(waiting)return waiting;
  waiting=document.createElement('div');
  waiting.className='event-waiting';
- waiting.innerHTML='<span class="icon" data-icon="spinner"></span>다음 이벤트 대기 중';
+ waiting.innerHTML=`<span class="icon" data-icon="spinner"></span>${V.esc(t('다음 이벤트 대기 중'))}`;
  section.insertBefore(waiting,section.querySelector(':scope>.run-nested'));
  paintIcons();
  return waiting;
@@ -124,7 +124,7 @@ async function openTask(key,changeURL=true,opener=null) {
   const task=await get(taskReadPath('/api/task/',key));
   if(serial!==state.detailSerial)return;
   if(!acceptExecution(state.source,task.execution_control)){await refresh();if(serial===state.detailSerial && state.selected===key)return openTask(key,false);return;}
-  $('detail-heading').innerHTML='<div id="detail-facts"></div><details id="task-compose"><summary>답변 · 지시</summary><div class="compose-row"><textarea id="task-message" rows="3" placeholder="답변 · 지시"></textarea><button data-action="answer" class="small-label btn-accent" hidden>답변</button><button data-action="tell" class="small-label" hidden>지시</button><button data-action="grant" class="small-label" hidden>예산 승인</button></div></details>';
+  $('detail-heading').innerHTML=`<div id="detail-facts"></div><details id="task-compose"><summary>${V.esc(t('답변 · 지시'))}</summary><div class="compose-row"><textarea id="task-message" rows="3" placeholder="${V.esc(t('답변 · 지시'))}"></textarea><button data-action="answer" class="small-label btn-accent" hidden>${V.esc(t('답변'))}</button><button data-action="tell" class="small-label" hidden>${V.esc(t('지시'))}</button><button data-action="grant" class="small-label" hidden>${V.esc(t('예산 승인'))}</button></div></details>`;
   const compose=$('task-compose');
   let composeOpen=false;try{composeOpen=localStorage.getItem('compose')==='true';}catch{}
   compose.open=task.status==='blocked'&&(task.blocked_reason||'').startsWith('needs_input:')||composeOpen;
@@ -163,8 +163,8 @@ for(const name of ['answer','tell','retry'])
   return post('/task/'+name,{task:button.dataset.retryRef||state.taskRef,...(name==='retry'?{}:{text:$('task-message').value})},source,true);
  }});
 posted('grant',{send:button=>{
- const reason=button.dataset.grantRef?prompt('예산 승인 이유'):$('task-message').value, source=button.dataset.source||(button.dataset.grantRef?'':state.source);
- if(!reason||!reason.trim())throw new Error('예산 승인 이유를 입력하세요.');
+ const reason=button.dataset.grantRef?prompt(t('예산 승인 이유')):$('task-message').value, source=button.dataset.source||(button.dataset.grantRef?'':state.source);
+ if(!reason||!reason.trim())throw new Error(t('예산 승인 이유를 입력하세요.'));
  return post('/task/grant',{task:button.dataset.grantRef||state.taskRef,reason},source,true);
 }});
 posted('goal-close',{send:()=>post('/goal/close',{goal:state.taskRef.split('/')[0],reason:$('close-reason').value},state.source,true)});
