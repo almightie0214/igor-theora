@@ -47,6 +47,16 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
   const pending=pendingFiles.get(key);if(pending){pending.text=editor.input.value;pending.files=files;}
   composeTask(db=>composeIO(db,'readwrite',key,value)).catch(()=>{});
  }
+ async function chatIdle() {
+  await editor?.composeLoad;
+  for(;;) {
+   const attachments=adding,choices=choiceState?.adding;
+   await Promise.all([attachments,choices]);
+   const drafts=composeQueue;await drafts;
+   if(attachments===adding && choices===choiceState?.adding && drafts===composeQueue)break;
+  }
+  return !!editor?.input.value || !!files.length;
+ }
  async function loadCompose(e,key) {
   if(choiceState?.typing&&choiceState.chat===chatID)return;
   const change=e?.change,oldFiles=files,pending=pendingFiles.get(key);

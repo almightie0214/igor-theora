@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ko">
+<html lang="{{.Language}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Theora · 로컬 콘솔</title>
+<title>Theora · {{t "로컬 콘솔"}}</title>
 <link rel="stylesheet" href="/static/console.css">
 <script src="/static/elk.bundled.js"></script>
 <script type="module" src="/static/console.js"></script>
@@ -11,70 +11,72 @@
 <body>
 <aside id="sidebar">
 <div class="side-head">
-<a class="brand" href="/tasks"><span class="logo">T</span><span class="brand-text"><strong>Theora</strong><small>로컬 콘솔</small></span></a>
+<a class="brand" href="/tasks"><span class="logo">T</span><span class="brand-text"><strong>Theora</strong><small>{{t "로컬 콘솔"}}</small></span></a>
 </div>
-<p class="nav-label">탐색</p>
-<nav aria-label="탐색">
-<a title="프로젝트" href="/projects"><span class="icon" data-icon="folder"></span><span>프로젝트</span></a>
-<a title="Task 보드" href="/tasks"><span class="icon" data-icon="board"></span><span>Task 보드</span></a>
-<a title="작업 이력" href="/done"><span class="icon" data-icon="check"></span><span>작업 이력</span></a>
+<p class="nav-label">{{t "탐색"}}</p>
+<nav aria-label="{{t "탐색"}}">
+<a title="{{t "프로젝트"}}" href="/projects"><span class="icon" data-icon="folder"></span><span>{{t "프로젝트"}}</span></a>
+<a title="{{t "Task 보드"}}" href="/tasks"><span class="icon" data-icon="board"></span><span>{{t "Task 보드"}}</span></a>
+<a title="{{t "작업 이력"}}" href="/done"><span class="icon" data-icon="check"></span><span>{{t "작업 이력"}}</span></a>
 
-<a title="대화" href="/design"><span class="nav-icon"><span class="icon" data-icon="chat"></span><span class="unread-count" data-design-unread aria-hidden="true" hidden></span></span><span>대화</span></a>
-<a title="사용량" href="/usage"><span class="icon" data-icon="chart"></span><span>사용량</span></a>
-<a title="비교" href="/compare"><span class="icon" data-icon="compare"></span><span>비교</span></a>
-<a title="설정" href="/settings"><span class="icon" data-icon="settings"></span><span>설정</span></a>
+<a title="{{t "대화"}}" href="/design"><span class="nav-icon"><span class="icon" data-icon="chat"></span><span class="unread-count" data-design-unread aria-hidden="true" hidden></span></span><span>{{t "대화"}}</span></a>
+<a title="{{t "사용량"}}" href="/usage"><span class="icon" data-icon="chart"></span><span>{{t "사용량"}}</span></a>
+<a title="{{t "비교"}}" href="/compare"><span class="icon" data-icon="compare"></span><span>{{t "비교"}}</span></a>
+<a title="{{t "설정"}}" href="/settings"><span class="icon" data-icon="settings"></span><span>{{t "설정"}}</span></a>
 </nav>
-<p class="nav-label">프로젝트</p>
+<p class="nav-label">{{t "프로젝트"}}</p>
 <section id="project-list"></section>
-<div class="side-bottom"><button id="collapse" class="icon-btn" type="button" aria-label="사이드바 접기" aria-expanded="true" aria-controls="sidebar"><span class="icon" data-icon="panel"></span></button>
-<section id="quota-card" aria-label="한도"></section></div>
+<div class="side-bottom"><button id="collapse" class="icon-btn" type="button" aria-label="{{t "사이드바 접기"}}" aria-expanded="true" aria-controls="sidebar"><span class="icon" data-icon="panel"></span></button>
+<section id="quota-card" aria-label="{{t "한도"}}"></section></div>
 </aside>
 <div id="workspace">
 <header id="filters">
-<div id="toolbar-left"><h1 id="title">Task 보드</h1><div id="page-create" hidden></div><select id="project-filter" aria-label="프로젝트 선택"><option value="">전체 프로젝트</option></select><div id="page-tools" hidden></div><input id="search" placeholder="id · 제목 · spec 검색" aria-label="검색"><button id="search-toggle" class="icon-btn" type="button" aria-label="검색 (/)" aria-expanded="false" aria-controls="search" hidden><span class="icon" data-icon="search"></span></button></div>
+<div id="toolbar-left"><h1 id="title">{{t "Task 보드"}}</h1><div id="page-create" hidden></div><select id="project-filter" aria-label="{{t "프로젝트 선택"}}"><option value="">{{t "전체 프로젝트"}}</option></select><div id="page-tools" hidden></div><input id="search" placeholder="{{t "id · 제목 · spec 검색"}}" aria-label="{{t "검색"}}"><button id="search-toggle" class="icon-btn" type="button" aria-label="{{t "검색 (/)"}}" aria-expanded="false" aria-controls="search" hidden><span class="icon" data-icon="search"></span></button></div>
 <div id="toolbar-right">
 <div id="counts">
-<span class="count running" data-count="running"><i class="dot"></i><span class="name">실행 중</span> <strong>0</strong></span>
-<span class="count blocked" data-count="blocked"><i class="dot"></i><span class="name">막힘</span> <strong>0</strong></span>
-<span class="count pending" data-count="pending"><i class="dot"></i><span class="name">대기</span> <strong>0</strong></span>
-<a href="/done">완료 <strong id="done-count">0</strong></a>
+<span class="count running" data-count="running"><i class="dot"></i><span class="name">{{t "실행 중"}}</span> <strong>0</strong></span>
+<span class="count blocked" data-count="blocked"><i class="dot"></i><span class="name">{{t "막힘"}}</span> <strong>0</strong></span>
+<span class="count pending" data-count="pending"><i class="dot"></i><span class="name">{{t "대기"}}</span> <strong>0</strong></span>
+<a href="/done">{{t "완료"}} <strong id="done-count">0</strong></a>
 </div>
 <span id="page-summary" class="muted" hidden></span>
-<div id="project-operations" hidden aria-label="선택 프로젝트 실행 제어"></div>
+<div id="project-operations" hidden aria-label="{{t "선택 프로젝트 실행 제어"}}"></div>
 <span id="engine-actions"></span>
-<button id="toolbar-more" class="icon-btn" type="button" aria-label="더 보기" aria-haspopup="menu" aria-expanded="false" aria-controls="toolbar-menu" hidden><span class="icon" data-icon="more"></span></button>
+<button id="toolbar-more" class="icon-btn" type="button" aria-label="{{t "더 보기"}}" aria-haspopup="menu" aria-expanded="false" aria-controls="toolbar-menu" hidden><span class="icon" data-icon="more"></span></button>
 <div id="top-right">
-<button id="theme" class="icon-btn" type="button" aria-label="테마" popovertarget="theme-menu"><span class="icon" data-icon="moon"></span></button>
+<button id="language" class="icon-btn" type="button" aria-label="{{t "언어"}}" aria-haspopup="menu" aria-expanded="false" aria-controls="language-menu"><span class="icon" data-icon="globe"></span></button>
+<button id="theme" class="icon-btn" type="button" aria-label="{{t "테마"}}" popovertarget="theme-menu"><span class="icon" data-icon="moon"></span></button>
 <button id="engine" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="engine-menu"></button>
-<button id="bell" class="icon-btn" type="button" aria-label="받은편지함" aria-expanded="false"><span class="icon" data-icon="bell"></span><span id="inbox-count">0</span></button>
+<button id="bell" class="icon-btn" type="button" aria-label="{{t "받은편지함"}}" aria-expanded="false"><span class="icon" data-icon="bell"></span><span id="inbox-count">0</span></button>
 </div>
 </div>
 </header>
 <div id="stage">
 <div id="content-wrap"><main id="content"></main></div>
-<aside id="page-detail" hidden aria-label="상세 분석"><div class="panel-size" role="separator" tabindex="0" aria-label="프로젝트 상세 폭" aria-orientation="vertical" aria-controls="page-detail" aria-valuenow="50"></div><div class="detail-toolbar"><button class="small-label panel-back" data-page-back>뒤로</button><button class="icon-btn" data-page-expand aria-label="확대"><span class="icon" data-icon="expand"></span></button><button class="icon-btn" data-page-close aria-label="닫기"><span class="icon" data-icon="x"></span></button></div><div id="page-detail-body"></div></aside>
-<aside id="detail" hidden aria-label="Task 상세">
-<div class="panel-size" role="separator" tabindex="0" aria-label="Task 상세 폭" aria-orientation="vertical" aria-controls="detail" aria-valuenow="50"></div>
+<aside id="page-detail" hidden aria-label="{{t "상세 분석"}}"><div class="panel-size" role="separator" tabindex="0" aria-label="{{t "프로젝트 상세 폭"}}" aria-orientation="vertical" aria-controls="page-detail" aria-valuenow="50"></div><div class="detail-toolbar"><button class="small-label panel-back" data-page-back>{{t "뒤로"}}</button><button class="icon-btn" data-page-expand aria-label="{{t "확대"}}"><span class="icon" data-icon="expand"></span></button><button class="icon-btn" data-page-close aria-label="{{t "닫기"}}"><span class="icon" data-icon="x"></span></button></div><div id="page-detail-body"></div></aside>
+<aside id="detail" hidden aria-label="{{t "Task 상세"}}">
+<div class="panel-size" role="separator" tabindex="0" aria-label="{{t "Task 상세 폭"}}" aria-orientation="vertical" aria-controls="detail" aria-valuenow="50"></div>
 <div class="detail-toolbar">
-<button id="detail-back" class="small-label panel-back" type="button">뒤로</button>
+<button id="detail-back" class="small-label panel-back" type="button">{{t "뒤로"}}</button>
 <span id="detail-actions" class="detail-actions"></span>
-<button id="expand" class="icon-btn" type="button" aria-label="확대"><span class="icon" data-icon="expand"></span></button>
-<button id="close-detail" class="icon-btn" type="button" aria-label="닫기"><span class="icon" data-icon="x"></span></button>
+<button id="expand" class="icon-btn" type="button" aria-label="{{t "확대"}}"><span class="icon" data-icon="expand"></span></button>
+<button id="close-detail" class="icon-btn" type="button" aria-label="{{t "닫기"}}"><span class="icon" data-icon="x"></span></button>
 </div>
 <div id="detail-heading"></div>
-<nav aria-label="Task 상세" role="tablist"><button type="button" role="tab" data-detail-tab="log" class="active" aria-selected="true">로그</button><button type="button" role="tab" data-detail-tab="task" aria-selected="false" tabindex="-1">개요</button><button type="button" role="tab" data-detail-tab="goal" aria-selected="false" tabindex="-1">Goal</button><span class="tab-tools"><button id="raw" class="icon-btn" type="button" aria-pressed="false" aria-label="원본 보기"><span class="icon" data-icon="code"></span></button><button id="log-copy" class="icon-btn" type="button" aria-label="복사"><span class="icon" data-icon="copy"></span></button></span></nav>
+<nav aria-label="{{t "Task 상세"}}" role="tablist"><button type="button" role="tab" data-detail-tab="log" class="active" aria-selected="true">{{t "로그"}}</button><button type="button" role="tab" data-detail-tab="task" aria-selected="false" tabindex="-1">{{t "개요"}}</button><button type="button" role="tab" data-detail-tab="goal" aria-selected="false" tabindex="-1">Goal</button><span class="tab-tools"><button id="raw" class="icon-btn" type="button" aria-pressed="false" aria-label="{{t "원본 보기"}}"><span class="icon" data-icon="code"></span></button><button id="log-copy" class="icon-btn" type="button" aria-label="{{t "복사"}}"><span class="icon" data-icon="copy"></span></button></span></nav>
 <div id="log-pane"><div id="detail-log"></div></div><div id="detail-goal" hidden></div><div id="detail-overview" hidden></div>
 </aside>
 </div>
-<nav id="bottom-tabs" aria-label="탐색">
-<a href="/tasks"><span class="icon" data-icon="board"></span>Task 보드</a><a href="/done"><span class="icon" data-icon="check"></span>작업 이력</a><a href="/design"><span class="nav-icon"><span class="icon" data-icon="chat"></span><span class="unread-count" data-design-unread aria-hidden="true" hidden></span></span>대화</a><a href="/projects"><span class="icon" data-icon="folder"></span>프로젝트</a><button id="bottom-more" class="icon-btn" aria-label="탐색 더 보기" aria-expanded="false" popovertarget="bottom-menu"><span class="icon" data-icon="more"></span></button>
+<nav id="bottom-tabs" aria-label="{{t "탐색"}}">
+<a href="/tasks"><span class="icon" data-icon="board"></span>{{t "Task 보드"}}</a><a href="/done"><span class="icon" data-icon="check"></span>{{t "작업 이력"}}</a><a href="/design"><span class="nav-icon"><span class="icon" data-icon="chat"></span><span class="unread-count" data-design-unread aria-hidden="true" hidden></span></span>{{t "대화"}}</a><a href="/projects"><span class="icon" data-icon="folder"></span>{{t "프로젝트"}}</a><button id="bottom-more" class="icon-btn" aria-label="{{t "탐색 더 보기"}}" aria-expanded="false" popovertarget="bottom-menu"><span class="icon" data-icon="more"></span></button>
 </nav>
 </div>
-<div id="bottom-menu" popover aria-label="탐색 더 보기"><a href="/usage">사용량</a><a href="/compare">비교</a><a href="/settings">설정</a><button id="bottom-quota" class="small-label">사용현황</button><div id="phone-quota"></div></div>
-<div id="toolbar-menu" popover role="menu" aria-label="도구 더 보기"></div>
-<div id="engine-menu" popover role="menu" aria-label="엔진 메뉴"></div>
-<div id="toasts" aria-label="알림"></div>
-<div id="theme-menu" popover aria-label="테마"></div>
-<section id="inbox" hidden aria-label="받은편지함"></section>
+<div id="bottom-menu" popover aria-label="{{t "탐색 더 보기"}}"><a href="/usage">{{t "사용량"}}</a><a href="/compare">{{t "비교"}}</a><a href="/settings">{{t "설정"}}</a><button id="bottom-quota" class="small-label">{{t "사용현황"}}</button><div id="phone-quota"></div></div>
+<div id="toolbar-menu" popover role="menu" aria-label="{{t "도구 더 보기"}}"></div>
+<div id="language-menu" popover role="menu" aria-label="{{t "언어"}}"></div>
+<div id="engine-menu" popover role="menu" aria-label="{{t "엔진 메뉴"}}"></div>
+<div id="toasts" aria-label="{{t "알림"}}"></div>
+<div id="theme-menu" popover aria-label="{{t "테마"}}"></div>
+<section id="inbox" hidden aria-label="{{t "받은편지함"}}"></section>
 </body>
 </html>

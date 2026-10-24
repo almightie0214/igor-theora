@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -74,7 +76,7 @@ func newConsoleControl(ctx context.Context, home, wake string, signals *consoleS
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/execution/priority", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/project/folder", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/language", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/execution/priority", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/project/folder", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -168,6 +170,8 @@ func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, target co
 
 func (c *consoleControl) action(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
 	switch path {
+	case "/settings/language":
+		return c.language(data, target)
 	case "/task/approve_run":
 		return c.approveRun(ctx, data, target)
 	case "/inbox/dismiss":
@@ -197,6 +201,38 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, t
 		return nil, 400, err
 	}
 	return c.lifecycle(ctx, path, target)
+}
+
+func (c *consoleControl) language(data []byte, target consoleTarget) (consoleRow, int, error) {
+	var input struct {
+		Language string `json:"language"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	switch input.Language {
+	case "ko", "en", "ja", "zh-Hans", "zh-Hant":
+	default:
+		return nil, 400, errors.New("invalid language")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, 500, err
+	}
+	if err := lang.Save(home, input.Language); err != nil {
+		return nil, 500, err
+	}
+	c.wakeEngine(c.home, target.Wake)
+	registry, err := projectRegistryRead()
+	if err != nil {
+		slog.Warn("read projects after language save", "error", err)
+	}
+	for _, entry := range registry.Projects {
+		if !sameProjectPath(entry.Path, c.home) {
+			c.wakeEngine(entry.Path, "")
+		}
+	}
+	return consoleRow{"language": input.Language}, 200, nil
 }
 
 // A browser request has no cwd, so an empty or relative path is refused before any project function runs.

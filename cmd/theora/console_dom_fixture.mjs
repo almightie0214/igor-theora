@@ -18,7 +18,7 @@ const V={...shipped,boardGraph:(...args)=>{
 const {goalLink}=await import(dataURL((await read('console/design.js')).replace("'/static/views.js'",JSON.stringify(views))+'\nexport {goalLink};'));
 const code=(await read('console/console.js')).replace(/^import .*;\r?\n/gm,'');
 const themeCode=(await read('console/theme.js')).replace(/^import .*;\r?\n/gm,'').replace(/export /g,'');
-const html=await read('console/index.html');
+const html=(await read('console/index.html')).replace(/\{\{\.Language\}\}/g,'ko').replace(/\{\{t "([^"]*)"\}\}/g,(_,id)=>id);
 const attrName=name=>name.replace(/-([a-z])/g,(_,c)=>c.toUpperCase());
 // A browser drops focus from a node it removes; hold that document before the const below exists.
 let focusedDocument=null;
@@ -45,6 +45,13 @@ class Element {
  get scrollLeft(){return this.isConnected?this._scrollLeft:0;}
  set scrollLeft(value){if(this.isConnected)this._scrollLeft=Number(value);}
  get tagName(){return this.tag.toUpperCase();}
+ get type(){return this.getAttribute('type')||'text';} set type(value){this.setAttribute('type',value);}
+ get defaultValue(){return this.tag==='textarea'?this._text:this.getAttribute('value')||'';}
+ get defaultChecked(){return this.hasAttribute('checked');}
+ get checked(){return this._checked??this.defaultChecked;} set checked(value){this._checked=!!value;}
+ get defaultSelected(){return this.hasAttribute('selected');}
+ get options(){return this.querySelectorAll('option');}
+ get selected(){return this.parentElement?.value?this.getAttribute('value')===this.parentElement.value:this.defaultSelected||this.parentElement?.options[0]===this;}
  get nodeType(){return this.tag==='text'?3:1;}
  get className(){return this.attrs.class||'';} set className(x){this.attrs.class=x;}
  get classList(){return {contains:c=>this.className.split(' ').includes(c),add:c=>this.classList.toggle(c,true),remove:c=>this.classList.toggle(c,false),toggle:(c,on)=>{const set=new Set(this.className.split(' ').filter(Boolean));on??=!set.has(c);on?set.add(c):set.delete(c);this.className=[...set].join(' ');return on;}};}
@@ -77,7 +84,7 @@ class Element {
   get nextElementSibling(){return this.parent?.children[this.parent.children.indexOf(this)+1];}
  contains(el){return el===this||this.children.some(n=>n.contains(el));}
  dispatchEvent(event){event.target??=this;if(event.type==='toggle')dispatch('toggle',event);for(let node=this;node;node=event.bubbles?node.parentElement:null){node['on'+event.type]?.(event);for(const fn of node.handlers[event.type]||[])fn(event);if(event.stopped)break;}if(event.bubbles&&!event.stopped)dispatch(event.type,event);return !event.defaultPrevented;}
- showModal(){this.open=true;this.setAttribute('open','');for(const fn of this.handlers.toggle||[])fn({newState:'open'});}
+ showModal(){this.modal=true;this.open=true;this.setAttribute('open','');for(const fn of this.handlers.toggle||[])fn({newState:'open'});}
  close(value=''){this.open=false;this.returnValue=value;this.removeAttribute('open');this.dispatchEvent({type:'close'});}
  matches(selector){if(selector===':popover-open')return !!this.popoverOpen;return selector.split(',').some(s=>match(this,s.trim()));}
  showPopover(){this.popoverOpen=true;this.dispatchEvent({type:'toggle',target:this,newState:'open'});}
@@ -89,11 +96,12 @@ class Element {
  addEventListener(type,fn){(this.handlers[type]??=[]).push(fn);}
  removeEventListener(type,fn){this.handlers[type]=(this.handlers[type]||[]).filter(f=>f!==fn);}
  checkVisibility(){for(let node=this;node;node=node.parentElement){if(node.hidden||node.hasAttribute('popover')&&!node.popoverOpen||node.tag==='dialog'&&!node.open)return false;}return this.isConnected;}
- focus(options){if(this.disabled||this.hasAttribute('disabled')||!this.checkVisibility())return;for(let node=this;node;node=node.parentElement)if(node.inert||node.tag==='fieldset'&&node.hasAttribute('disabled')&&['button','input','select','textarea'].includes(this.tag))return;document.activeElement=this;this.focusOptions=options;} scrollIntoView(options){this.scrollOptions=options;}
- click(){if(this.disabled||this.hasAttribute('disabled'))return;for(let node=this.parentElement;node;node=node.parentElement)if(node.inert||node.tag==='fieldset'&&node.hasAttribute('disabled')&&['button','input','select','textarea'].includes(this.tag))return;const event={target:this,button:0,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};for(let n=this;n;n=n.parentElement){n.onclick?.(event);for(const fn of n.handlers.click||[])fn(event);if(event.stopped)return;}dispatch('click',event);}
+ focus(options){if(this.disabled||this.hasAttribute('disabled')||!this.checkVisibility())return;for(let node=this;node;node=node.parentElement)if(node.inert&&!this.closest('dialog')?.modal||node.tag==='fieldset'&&node.hasAttribute('disabled')&&['button','input','select','textarea'].includes(this.tag))return;document.activeElement=this;this.focusOptions=options;} scrollIntoView(options){this.scrollOptions=options;}
+ click(){if(this.disabled||this.hasAttribute('disabled'))return;for(let node=this.parentElement;node;node=node.parentElement)if(node.inert&&!this.closest('dialog')?.modal||node.tag==='fieldset'&&node.hasAttribute('disabled')&&['button','input','select','textarea'].includes(this.tag))return;const event={target:this,button:0,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};for(let n=this;n;n=n.parentElement){n.onclick?.(event);for(const fn of n.handlers.click||[])fn(event);if(event.stopped)return;}dispatch('click',event);}
  get innerText(){return this.textContent;}
 }
 function match(node,s){
+ if(s.includes(':modal')&&(!node.open||!node.modal))return false;
  const parts=s.match(/(?:\[[^\]]*\]|[^\s\[])+/g)||[];if(parts.length>1){const last=parts.pop();return match(node,last)&&!!node.parent?.closest(parts.join(' '));}
  const tag=s.match(/^[a-z][a-z0-9-]*/);if(tag&&node.tag!==tag[0])return false;
  for(const [,id] of s.matchAll(/#([\w-]+)/g))if(node.id!==id)return false;
@@ -215,14 +223,14 @@ async function push(){
 const interval=(fn,ms)=>{const id=++timerID;timers.set(id,{fn,ms});return id;};
 async function tick(){await push();if(run('screen')==='done')await run('readPanels({project:currentProject(),tables:["tasks"]})');await flush();}
 function boot(path,initialHTML=html,hidden=false,designModule=null) {
- timers.clear();for(const watch of mutationWatches)watch.disconnect();document.hidden=hidden;
+ timers.clear();body.inert=false;for(const watch of mutationWatches)watch.disconnect();document.hidden=hidden;
  head.innerHTML=initialHTML.slice(initialHTML.indexOf('<head>')+6,initialHTML.indexOf('</head>'));
  body.innerHTML=initialHTML.slice(initialHTML.indexOf('<body>')+6,initialHTML.indexOf('</body>'));
  for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];
  // Each boot reads the media defaults afresh, so a test can set the phone width before it runs.
  queries.clear();
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
- context=vm.createContext({AbortController,queueMicrotask,Event:class{constructor(type,init={}){this.type=type;this.bubbles=!!init.bubbles;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable)this.defaultPrevented=true;}stopPropagation(){this.stopped=true;}},MutationObserver,ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}unobserve(node){delete node.resize;}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),V,T,E,D:designModule||{create:()=>({draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
+ context=vm.createContext({AbortController,queueMicrotask,Event:class{constructor(type,init={}){this.type=type;this.bubbles=!!init.bubbles;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable)this.defaultPrevented=true;}stopPropagation(){this.stopped=true;}},MutationObserver,ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}unobserve(node){delete node.resize;}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),t:id=>id,langCode:'ko',V,T,E,D:designModule||{create:()=>({chatIdle:async()=>false,draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
  document.documentElement=new Element('html');
  context.Th=vm.runInContext('(function(){'+themeCode+';return {apply,customThemes,themeRules,settingsTheme,bind};})()',context);
  vm.runInContext(code,context);

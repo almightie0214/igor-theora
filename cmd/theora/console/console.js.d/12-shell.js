@@ -113,7 +113,7 @@ function fitToolbar() {
  else toolbarWidth=Math.min(toolbarWidth,width);
  const overflowing=()=>$('toolbar-left').getBoundingClientRect().width+$('toolbar-right').getBoundingClientRect().width+8>width-24;
  const tools=$('page-tools');
- if(window.innerWidth-49<640)for(const node of [tools,$('project-operations'),$('engine-actions'),$('theme')])foldTool(node);
+ if(window.innerWidth-49<640)for(const node of [tools,$('project-operations'),$('engine-actions'),$('language'),$('theme')])foldTool(node);
  for(const id of ['project-operations','engine-actions','page-summary','counts']) {
   const node=$(id);if(overflowing() && node)foldTool(node);
  }
@@ -121,7 +121,7 @@ function fitToolbar() {
   bar.classList.add('search-folded');$('search-toggle').hidden=false;
   if($('search').matches(':focus')){bar.classList.add('search-open');$('search-toggle').setAttribute('aria-expanded','true');}
  }
- for(const node of [tools,$('project-filter'),$('theme')])if(overflowing())foldTool(node);
+ for(const node of [tools,$('project-filter'),$('language'),$('theme')])if(overflowing())foldTool(node);
 }
 function scheduleToolbar() {
  clearTimeout(toolbarTimer);toolbarTimer=setTimeout(fitToolbar,0);
@@ -152,7 +152,7 @@ $('toolbar-menu').addEventListener('toggle',event=>{
  scheduleToolbar();
 });
 $('toolbar-menu').addEventListener('keydown',event=>{
- if(themeMenu.matches(':popover-open'))return;
+ if(themeMenu.matches(':popover-open') || $('language-menu').matches(':popover-open'))return;
  if(event.defaultPrevented)return;
  if(event.key==='Escape'){event.preventDefault();event.stopPropagation?.();$('toolbar-menu').hidePopover();$('toolbar-more').focus();return;}
  if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key) || event.target.matches('input,select'))return;

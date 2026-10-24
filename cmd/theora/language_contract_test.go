@@ -1,0 +1,223 @@
+package main
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/lang"
+)
+
+func TestConsoleLanguage(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	project, _, control, handler := writeConsole(t)
+	other := t.TempDir()
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "other", Path: other}})
+	var wakes []string
+	control.wakeEngine = func(path, address string) { wakes = append(wakes, path) }
+	for _, code := range []string{"ko", "en", "ja", "zh-Hans", "zh-Hant"} {
+		out := consolePost(handler, "/settings/language", `{"language":"`+code+`"}`)
+		if out.Code != 200 || lang.Read(home) != code {
+			t.Fatal(code, out.Code, out.Body, lang.Read(home))
+		}
+		if !reflect.DeepEqual(wakes, []string{project, other}) {
+			t.Fatal("language must wake all project engines", wakes)
+		}
+		wakes = nil
+		checkLanguageReads(t, handler, code)
+	}
+	consoleLanguageRefusals(t, handler, home, &wakes)
+	if err := lang.Save(home, "ko"); err != nil {
+		t.Fatal(err)
+	}
+	dir := consoleModuleDir(t, "console_language_test.mjs", "console_dom_fixture.mjs")
+	writeTestFile(t, filepath.Join(dir, "console", "lang.js"), string(consoleLanguageModule("ko")))
+	writeTestFile(t, filepath.Join(dir, "console", "lang-en.js"), string(consoleLanguageModule("en")))
+	index, err := consoleLanguagePage([]byte(mustConsoleAsset(t, "index.html")), "ko")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(dir, "console", "index.html"), string(index))
+	runConsoleBrowser(t, dir, "console_language_test.mjs")
+}
+
+func checkLanguageReads(t *testing.T, handler http.Handler, code string) {
+	settings := languageGet(handler, "/api/settings")
+	if settings.Code != 200 || !strings.Contains(settings.Body.String(), `"language":"`+code+`"`) {
+		t.Fatal(settings.Code, settings.Body)
+	}
+	page := languageGet(handler, "/")
+	if page.Code != 200 || !strings.Contains(page.Body.String(), `<html lang="`+code+`">`) {
+		t.Fatal(page.Code, page.Body)
+	}
+	module := languageGet(handler, "/static/lang.js")
+	if module.Code != 200 || module.Header().Get("Cache-Control") != "no-store" || !strings.HasPrefix(module.Header().Get("Content-Type"), "text/javascript") || !strings.Contains(module.Body.String(), `export const langCode="`+code+`"`) {
+		t.Fatal(module.Code, module.Header(), module.Body)
+	}
+	if code == "en" && !strings.Contains(module.Body.String(), `"언어":"Language"`) {
+		t.Fatal("module did not carry the current dictionary", module.Body)
+	}
+}
+
+func languageGet(handler http.Handler, path string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest("GET", "http://127.0.0.1:1234"+path, nil)
+	out := httptest.NewRecorder()
+	handler.ServeHTTP(out, request)
+	return out
+}
+
+func consoleLanguageRefusals(t *testing.T, handler http.Handler, home string, wakes *[]string) {
+	for _, body := range []string{`{}`, `{"language":"fr"}`, `{"language":""}`, `{"language":null}`, `{"language":1}`, `{"language":"EN"}`, `{"language":"en","extra":true}`} {
+		out := consolePost(handler, "/settings/language", body)
+		if out.Code != 400 || lang.Read(home) != "zh-Hant" || len(*wakes) != 0 {
+			t.Fatal(body, out.Code, out.Body, *wakes)
+		}
+	}
+	request := httptest.NewRequest("POST", "http://127.0.0.1:1234/settings/language", strings.NewReader(`{"language":"en"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Sec-Fetch-Site", "cross-site")
+	out := httptest.NewRecorder()
+	handler.ServeHTTP(out, request)
+	if out.Code != 403 || lang.Read(home) != "zh-Hant" || len(*wakes) != 0 {
+		t.Fatal("cross-site language write", out.Code, out.Body)
+	}
+	path := filepath.Join(home, ".theora", "language.json")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	out = consolePost(handler, "/settings/language", `{"language":"en"}`)
+	if out.Code != 500 || len(*wakes) != 0 {
+		t.Fatal("failed save must not signal success", out.Code, out.Body, *wakes)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLanguageTables(t *testing.T) {
+	ids := map[string]bool{}
+	root := filepath.Join("..", "..")
+	for _, dir := range []string{"core", "cmd/theora"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+				return languageGoIDs(path, ids)
+			}
+			if strings.HasSuffix(path, ".js") || strings.HasSuffix(path, "index.html") {
+				data, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				languageScriptIDs(string(data), ids)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(ids) == 0 {
+		t.Fatal("no literal language calls found")
+	}
+	for _, code := range []string{"en", "ja", "zh-Hans", "zh-Hant"} {
+		table := lang.Table(code)
+		for id := range ids {
+			if table[id] == "" {
+				t.Errorf("%s missing %q", code, id)
+			}
+		}
+		for id, text := range table {
+			if !reflect.DeepEqual(languageSlots(id), languageSlots(text)) {
+				t.Errorf("%s %q: placeholder mismatch in %q", code, id, text)
+			}
+		}
+	}
+}
+
+func languageGoIDs(path string, ids map[string]bool) error {
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+	if err != nil {
+		return err
+	}
+	ast.Inspect(file, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		selector, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		owner, ok := selector.X.(*ast.Ident)
+		if !ok || owner.Name != "lang" {
+			return true
+		}
+		index := 0
+		switch selector.Sel.Name {
+		case "Text":
+			index = 1
+		case "All":
+		default:
+			return true
+		}
+		if len(call.Args) > index {
+			if literal, ok := call.Args[index].(*ast.BasicLit); ok && literal.Kind == token.STRING {
+				id, err := strconv.Unquote(literal.Value)
+				if err == nil {
+					ids[id] = true
+				}
+			}
+		}
+		return true
+	})
+	return nil
+}
+
+func languageScriptIDs(text string, ids map[string]bool) {
+	pattern := regexp.MustCompile(`\bt\(\s*('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")`)
+	for _, match := range pattern.FindAllStringSubmatch(text, -1) {
+		literal := match[1]
+		if literal[0] == '\'' {
+			literal = `"` + strings.ReplaceAll(strings.ReplaceAll(literal[1:len(literal)-1], `\'`, `'`), `"`, `\"`) + `"`
+		}
+		if id, err := strconv.Unquote(literal); err == nil {
+			ids[id] = true
+		}
+	}
+	pattern = regexp.MustCompile(`\{\{t\s+("(?:[^"\\]|\\.)*")\}\}`)
+	for _, match := range pattern.FindAllStringSubmatch(text, -1) {
+		if id, err := strconv.Unquote(match[1]); err == nil {
+			ids[id] = true
+		}
+	}
+}
+
+func languageSlots(text string) []string {
+	js := regexp.MustCompile(`\{[0-9]+\}`).FindAllString(text, -1)
+	sort.Strings(js)
+	verbs := regexp.MustCompile(`%(?:\[[0-9]+\])?[+#\- 0]*(?:[0-9]+|\*)?(?:\.(?:[0-9]+|\*))?(?:\[[0-9]+\])?[a-zA-Z%]`).FindAllString(text, -1)
+	for _, verb := range verbs {
+		if verb != "%%" {
+			js = append(js, verb)
+		}
+	}
+	return js
+}

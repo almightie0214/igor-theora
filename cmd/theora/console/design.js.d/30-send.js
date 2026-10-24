@@ -102,5 +102,5 @@
   } catch(error){if(currentEditor(e)){fileError=accepted?'메시지는 수용됨 · 저장 상태를 다시 불러오세요':'전송 결과 미확인 · 같은 요청을 재전송하세요';paintFiles();fail(error);}}
   finally{if(currentEditor(e)){sending=false;paintSend();paintQueue(document);}}
  }
- return {draw,log,refreshLogs};
+ return {draw,log,refreshLogs,chatIdle};
 }

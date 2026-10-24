@@ -1,4 +1,5 @@
-Object.assign(state,{engineTimer:null});
+import {t,langCode} from '/static/lang.js';
+Object.assign(state,{engineTimer:null,languageBusy:false});
 function boardColumns(){return V.columnCount('board');}
 function markSelected(){
  tableSizing.layout();
@@ -69,3 +70,53 @@ $('engine-menu').addEventListener('keydown',event=>V.menuKeys(event,$('engine-me
 for(const name of ['engine-start','engine-stop'])posted(name,{engine:true, send:button=>post('/engine/'+name.slice(7),{},button.dataset.source)});
 posted('engine-reload',{send:button=>post('/engine/reload',{},button.dataset.source), note:()=>toast('엔진이 설정·main·인증을 다시 확인합니다','info')});
 for(const name of ['ui-stop','ui-restart'])posted(name,{refresh:false});
+
+const languageMenu=$('language-menu');
+languageMenu.innerHTML=[['ko','한국어'],['en','English'],['ja','日本語'],['zh-Hans','简体中文'],['zh-Hant','繁體中文']].map(([code,name])=>
+ '<button type="button" class="menu-item" role="menuitemradio" aria-checked="'+(code===langCode)+'" data-language="'+code+'"><span class="menu-check" aria-hidden="true">'+(code===langCode?V.icons.check:'')+'</span><span class="menu-label">'+name+'</span></button>').join('');
+$('language').onclick=()=>{languageMenu.matches(':popover-open')?languageMenu.hidePopover():languageMenu.showPopover();};
+languageMenu.addEventListener('toggle',event=>{
+ const open=event.newState==='open';$('language').setAttribute('aria-expanded',String(open));
+ if(open){V.placeSurface(languageMenu,$('language'));languageMenu.querySelector('[aria-checked="true"]')?.focus();}
+ else {if($('toolbar-menu').contains($('language')) && !$('toolbar-menu').matches(':popover-open'))$('toolbar-menu').showPopover();$('language').focus({preventScroll:true});}
+});
+languageMenu.addEventListener('keydown',event=>V.menuKeys(event,languageMenu,$('language'),()=>languageMenu.hidePopover()));
+languageMenu.addEventListener('click',event=>{
+ const option=event.target.closest('[data-language]');if(!option)return;
+ languageMenu.hidePopover();switchLanguage(option.dataset.language);
+});
+function languageDirty() {
+ if(state.saveDrafts.size || document.querySelector('#stage .design-file'))return true;
+ return [...document.querySelectorAll('#stage input,#stage textarea,#stage select,#stage [contenteditable]')].some(field=>{
+  if(field.tagName==='SELECT'){
+   const options=[...field.options],explicit=options.some(option=>option.defaultSelected);
+   return options.some((option,i)=>option.selected!==(option.defaultSelected || !explicit && i===0));
+  }
+  if(field.hasAttribute('contenteditable'))return !!field.textContent;
+  if(['checkbox','radio'].includes(field.type))return field.checked!==field.defaultChecked;
+  return field.value!==field.defaultValue;
+ });
+}
+function askLanguage() {
+ return new Promise(resolve=>{
+  const dialog=document.createElement('dialog');dialog.id='language-confirm';
+  dialog.innerHTML=V.dialogShell({title:t('언어 변경'),note:t('언어를 바꾸면 작성 중인 내용이 사라질 수 있습니다. 계속할까요?'),cancel:t('취소'),confirm:t('변경')});
+  dialog.querySelector('[data-action="dialog-cancel"]').onclick=()=>dialog.close();
+  dialog.querySelector('[data-action="dialog-confirm"]').onclick=()=>dialog.close('yes');
+  dialog.onclose=()=>{const accepted=dialog.returnValue==='yes';dialog.remove();resolve(accepted);};
+  document.body.append(dialog);dialog.showModal();
+ });
+}
+async function switchLanguage(code) {
+ if(code===langCode || state.languageBusy)return;
+ state.languageBusy=true;const wasInert=document.body.inert;document.body.inert=true;
+ try {
+  if(!await leaveSettings())return;
+  const chatDirty=await design.chatIdle();
+  if((languageDirty() || chatDirty) && !await askLanguage())return;
+  const result=await post('/settings/language',{language:code});
+  if(result.status!==200)throw new Error(result.error||t('언어를 저장하지 못했습니다.'));
+  location.reload();
+ }catch(error){fail(error);}
+ finally{state.languageBusy=false;document.body.inert=wasInert;if(!wasInert)$('language').focus({preventScroll:true});}
+}

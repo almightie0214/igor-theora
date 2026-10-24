@@ -104,7 +104,7 @@ SaveRole·SaveShownModels·SaveRetro·SaveLimits·SaveKeepAlive·비서 설정 �
 
 콘솔은 `{role,before,entries}`로 역할 하나를 SaveRole에 저장한다. 창 검사도 대상 역할만 본다. SaveRole은 길이 1을 object, 2 이상을 배열로 쓴다. 키가 없던 상속 역할이 부모와 같은 목록이면 생략하고 선택 역할은 비면 삭제, 비지 않으면 항상 쓴다. object의 선택값은 부모 첫 항목과 비교해 상속을 끊어야 할 때 tier `default`를 명시한다. 저장 비교에서 빈 tier와 default는 같은 끔이다. 배열은 상속 없이 받은 항목을 쓰고 빈 tier는 생략한다.
 
-설정 화면의 모든 writer(역할·보일 모델·limits·캐시·회고·비서·계정·순서·크레딧·인증·MCP·판정기·Telegram)는 콘솔 시작 프로젝트의 설정 디렉터리에 쓴다. 그 디렉터리는 `project.settings`가 있으면 그 값이고, 없으면 프로젝트 자신의 `.theora/config`다. revision은 그 파일의 hash다.
+프로젝트 설정 화면의 writer(역할·보일 모델·limits·캐시·회고·비서·계정·순서·크레딧·인증·MCP·판정기·Telegram)는 콘솔 시작 프로젝트의 설정 디렉터리에 쓴다. 그 디렉터리는 `project.settings`가 있으면 그 값이고, 없으면 프로젝트 자신의 `.theora/config`다. revision은 그 파일의 hash다. 헤더의 언어 선택은 프로젝트 설정이 아니므로 아래 홈 파일에 쓴다.
 
 일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. `cache.keep_alive`는 run snapshot이 아니라 현재 설정을 읽는 함수로 판단하므로 열린 run도 다음 도구 대기·round 사이 캐시 유지 시작부터 새 값을 쓴다. 이미 시작한 worker의 켜짐 여부는 바꾸지 않는다. Claude 요청 TTL은 설정과 무관하게 `5m`이고 다른 provider 요청은 TTL이 없다. 다시 읽기의 변경 판정은 한 판본을 이루는 두 파일(자기 파일과 `project.settings`가 가리키는 공용 파일) bytes를 함께 hash하고 그 bytes를 그대로 파싱에 넘긴다. 그래서 공용 파일만 바뀌어도 변경이고, 한 판본은 한 번 읽어 검증한다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
 
@@ -117,6 +117,11 @@ SaveRole·SaveShownModels·SaveRetro·SaveLimits·SaveKeepAlive·비서 설정 �
 | typesafe-auth.json, judge.json | 판정마다 읽는 키·토글, §11.4·§13 |
 | mcp.json | MCP 서버·토큰·환경·도구 선언, §13·§7 |
 | design-model.json | 사람이 마지막으로 고른 대화 모델의 provider·model·effort·service_tier 하나(빈 tier 생략). 창은 저장하지 않고 읽을 때 계산한다. §20.2·§20.10 |
+| `~/.theora/language.json` | PC 전체의 언어 코드 하나. 프로젝트·`project.settings`와 독립이며 `core/lang`이 읽고 쓴다. |
+
+언어 파일은 `{"language":"<code>"}`이며 `ko`·`en`·`ja`·`zh-Hans`·`zh-Hant`만 받는다. 파일이 없으면 `ko`, 읽을 수 없거나 형식·값이 잘못되면 WARN을 남기고 `ko`다. `lang.Read(home)`는 지정 홈에서, `lang.Current()`는 현재 홈에서 매번 읽으므로 저장 뒤 다음 호출에 새 값이 보이며 프로세스별 언어 상태를 두지 않는다. `lang.Save(home, code)`는 값을 검증한 뒤 같은 디렉터리의 고유 임시 파일을 rename하여 파일 전체를 교체한다. 한 값의 마지막 쓰기가 남는 방식이라 잠금이 없고, 중단된 쓰기의 임시 파일이 다음 저장을 막지 않는다. 잘못된 코드는 기존 파일을 바꾸지 않고 거부한다.
+
+번역 표는 `core/lang/<en|ja|zh-Hans|zh-Hant>/<영역>.json`을 embed하며 한국어 원문을 메시지 id로 쓴다. `Name(code)`·`Text(code,id)`·`All(id)`·`Table(code)`은 파일을 읽지 않는다. `Text`는 fmt 포맷 문자열만 돌려주고, `All`은 여러 언어로 이미 쓰인 글을 판독할 때의 후보를 준다. `ko`와 번역 없는 id는 원문을 쓴다. 이 장의 일반 설정 revision이나 프로젝트별 언어 필드는 만들지 않는다.
 
 `design-model.json`은 콘솔 시작 프로젝트의 설정 디렉터리(`project.settings`가 있으면 그 디렉터리)에 두어 같은 설정을 공유하는 프로젝트·기기가 한 선택을 본다. `/design/model`의 명시 선택만 같은 디렉터리 0600 임시 파일과 rename으로 기록하고 동시 저장은 마지막 쓰기가 남는다. 다음 초기값 요청마다 현재 설정으로 검증하여 읽으며 없거나 잘못된 선택은 reviewer 첫 항목으로 돌아간다. `theora.json`의 revision과 엔진 설정 다시 읽기를 고를 때마다 바꾸지 않도록 별도 파일로 둔다. 이미 작성 중인 대화의 선택을 실시간으로 바꾸는 파일은 아니다.
 

@@ -2,6 +2,8 @@
 
 CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사람의 요청을 기록한다. 실행 선택의 의미와 admission은 [§4](04-execution.md), 프로세스 기동·종료·wake는 [§15](15-engine.md), 인증은 [§8](08-providers.md), 콘솔 HTTP 경계는 [§18](18-console.md)에서 정한다. 요청 접수와 작업 완료를 구별하므로 `start`·`stop` 성공을 실행·정리 완료로 읽지 않는다.
 
+언어 값과 번역 표의 정본은 프로젝트 설정이 아닌 `core/lang`과 홈 `~/.theora/language.json`이다(§11.6). CLI에서 번역문을 만들 때는 명령 시작에 `lang.Current()`를 읽고 `lang.Text(code, id)`가 돌려준 포맷 문자열을 기존 fmt 호출에 넣는다. 따라서 오류의 `%w` 체인과 종료 코드·인자·저장값의 의미는 바뀌지 않는다. 이 장의 출력 예시는 기본값 `ko` 기준이다.
+
 ### 10.1 명령과 인자
 
 기본 프로젝트는 cwd이며 `--project <path>`로 바꾼다. `.theora/config/theora.json`을 읽는 명령과 달리 `project add`·`project list`·`project remove`·`project rename`·`project path`·`version`·`gate`·`uicheck`는 설정 없이 동작한다. `events compact`는 대상 DB를 직접 열며, DB가 없으면 새로 만들지 않고 exit 1이다. 명령에 맞지 않는 플래그·인자 수는 exit 2다 (`cmd/theora/main.go`의 `dispatch`, `validateArguments`, `flagAllowed`).

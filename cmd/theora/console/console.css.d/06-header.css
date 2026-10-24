@@ -15,9 +15,9 @@ header{position:relative;z-index:2;min-height:40px;display:flex;align-items:cent
 .count.running .dot{background:var(--running)}
 .count.pending .dot{background:var(--pending)}
 #top-right{display:flex;align-items:center;gap:4px;flex:none;flex-wrap:nowrap}
-#theme,#bell,#engine-actions{flex:0 0 auto}
-#engine-menu{position:fixed;inset:auto;margin:0;padding:4px;border:0;border-radius:var(--r-lg);background:var(--bg);color:var(--text);box-shadow:var(--shadow-pop);max-width:var(--surface-width);max-height:var(--menu-surface-limit);overflow:auto}
-#engine-menu:popover-open{display:flex;flex-direction:column;gap:0}
+#language,#theme,#bell,#engine-actions{flex:0 0 auto}
+#engine-menu,#language-menu{position:fixed;inset:auto;margin:0;padding:4px;border:0;border-radius:var(--r-lg);background:var(--bg);color:var(--text);box-shadow:var(--shadow-pop);max-width:var(--surface-width);max-height:var(--menu-surface-limit);overflow:auto}
+#engine-menu:popover-open,#language-menu:popover-open{display:flex;flex-direction:column;gap:0}
 #engine-menu .btn,.row-menu .btn{min-height:28px;font-size:13px;justify-content:flex-start;padding:0 10px;border:0;border-radius:var(--r-md);background:transparent}
 #engine-menu .btn:hover,#engine-menu .btn:focus-visible,.row-menu .btn:hover,.row-menu .btn:focus-visible{background:var(--bg-hover)}
 #engine-menu .btn:disabled,.row-menu .btn:disabled{color:var(--muted)}

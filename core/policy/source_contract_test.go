@@ -175,35 +175,37 @@ func allowedImport(module, from, target string) bool {
 		return from == "core/agent"
 	}
 	if target == "modernc.org/sqlite" || target == "golang.org/x/sys" || strings.HasPrefix(target, "golang.org/x/sys/") {
-		return from != "cmd/affected"
+		return from != "cmd/affected" && from != "core/lang"
 	}
 	if strings.HasPrefix(target, module+"/core/") {
-		to := strings.TrimPrefix(target, module+"/")
-		directions := map[string][]string{
-			"cmd/theora":   {"engine", "config", "store", "graph", "gitops", "gate", "codex", "claude", "briefer", "policy"},
-			"cmd/affected": {},
-			"core/claude":  {"codex"},
-			"core/engine":  {"graph", "store", "gitops", "gate", "codex", "agent", "config", "briefer"},
-			"core/briefer": {"codex", "gate", "graph", "store"},
-			"core/agent":   {"codex", "gate"},
-			"core/store":   {"graph"},
-		}
-
-		if from == to {
-			return true
-		}
-		for _, name := range directions[from] {
-			if to == "core/"+name {
-				return true
-			}
-		}
-		return false
+		return allowedCoreImport(from, strings.TrimPrefix(target, module+"/"))
 	}
 	if strings.Contains(strings.Split(target, "/")[0], ".") || target == "C" {
 		return false
 	}
 	pkg, err := build.Default.Import(target, "", build.FindOnly)
 	return err == nil && pkg.Goroot && !strings.HasPrefix(target, "internal/")
+}
+
+func allowedCoreImport(from, to string) bool {
+	directions := map[string][]string{
+		"cmd/theora":   {"engine", "config", "store", "graph", "gitops", "gate", "codex", "claude", "briefer", "policy"},
+		"cmd/affected": {},
+		"core/claude":  {"codex"},
+		"core/engine":  {"graph", "store", "gitops", "gate", "codex", "agent", "config", "briefer"},
+		"core/briefer": {"codex", "gate", "graph", "store"},
+		"core/agent":   {"codex", "gate"},
+		"core/store":   {"graph"},
+	}
+	if from == to || to == "core/lang" && (from == "cmd/theora" || strings.HasPrefix(from, "core/")) {
+		return true
+	}
+	for _, name := range directions[from] {
+		if to == "core/"+name {
+			return true
+		}
+	}
+	return false
 }
 
 func checkPlatformTests(root string) error {

@@ -174,6 +174,10 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GoalReviewTask — 여러 Task의 Goal에는 마지막 리뷰 Task 하나와 전 Task의 의존·변경 범위 합집합을 덧붙이고 예약·비교 Goal에는 붙이지 않으며, fix round touches는 allowed 안의 비어 있지 않은 지적 파일을 정렬·중복 제거해 만들되 비거나 상한을 넘으면 축약 없이 빈 목록을 돌려준다. — DESIGN §10·§4.9
 - SuggestedTouches — 명시된 작업 경로에서 유효한 제한 개수의 touches만 제안하며 제안은 allowed 권한을 넓히지 않는다. — DESIGN §10
 
+## core/lang
+
+- LanguageSetting — 홈의 언어 파일은 다섯 코드만 원자 저장하고 없거나 잘못되면 ko(잘못되면 WARN)를 쓰며 중단된 임시 파일이 다음 저장을 막지 않고 저장 뒤 다음 Current 호출에 새 값이 보인다. — DESIGN §11.6
+
 ## core/policy
 
 - ContractList — core/**·cmd/**의 디렉터리별 최상위 Test 이름과 TESTS.md 그 디렉터리 절의 계약 이름은 서로 같은 집합이다. — DESIGN §3.3·§3.4
@@ -241,6 +245,9 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - StructureReport — 구조 검사는 같은 입력에 결정적 진단·실제 소스 위치와 종료 코드를 내고 잘못된 옵션을 거부하며 운영 오류를 hard finding보다 우선한다. — DESIGN §3.4
 
 ## cmd/theora
+
+- LanguageTables — 콘솔 t와 Go lang.Text·lang.All의 리터럴 메시지 id는 네 번역 표 모두에 있고 원문의 자리표시자(콘솔 {n}, Go fmt 동사 순서)를 지킨다. — DESIGN §18.2·§11.6
+- ConsoleLanguage — 언어 API는 다섯 코드만 저장하고 no-store 현재 사전과 언어별 HTML shell을 제공하며 지구본 메뉴의 선택은 설정·첨부·초안 작업을 기다린 뒤 작성 여부를 확인하여 취소·실패에는 입력을 남기고 확정에는 저장·다시 읽기 뒤 초안·첨부를 지킨다. — DESIGN §18.2·§18.4·§18.9·§18.11
 
 - HandoverNotice — 현재 넘김의 첫 분석 답·오류를 Telegram과 받은편지함에 내고 연결 seed·중복 방지·해제·삭제(앞선 알림·수신 응답의 전송 대기와 잠금 획득 뒤 송신 직전 변경 포함)를 따르며, 분석·비서 출력 답장을 원래 대화의 queue 입력으로 받아 그 답을 한 번 보내고 삭제된 대화는 재생성하지 않는다. — DESIGN §19.2·§19.4·§19.5
 - HandoverChat — UI 시작 프로젝트의 현재 human escalate마다 기본 모델·범위와 고정 요청·전문 첨부를 가진 분석 대화를 Telegram 설정과 무관하게 한 번만 열고 삭제·재시작 뒤에도 사건 기록으로 재생성을 막으며, 조회 뒤 생성 전에 만료된 넘김에는 대화·턴·기록을 남기지 않고 Maestro 한도 표시를 유지한다. — DESIGN §19.1·§20.1·§20.3

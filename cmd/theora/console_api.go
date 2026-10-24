@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -17,6 +19,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -100,6 +103,12 @@ func consolePage(path string) bool {
 
 func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project string) bool {
 	path := r.URL.Path
+	if path == "/static/lang.js" {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(consoleLanguageModule(lang.Current()))
+		return true
+	}
 	if strings.HasPrefix(path, "/static/") {
 		consoleServeStatic(w, r, consoleFiles)
 		return true
@@ -139,8 +148,31 @@ func consoleAsset(w http.ResponseWriter, r *http.Request, project, name, media s
 		http.NotFound(w, r)
 		return
 	}
+	if name == "index.html" {
+		data, err = consoleLanguagePage(data, lang.Current())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
 	w.Header().Set("Content-Type", media)
 	_, _ = w.Write(data)
+}
+
+func consoleLanguagePage(data []byte, code string) ([]byte, error) {
+	page, err := template.New("index").Funcs(template.FuncMap{"t": func(id string) string { return lang.Text(code, id) }}).Parse(string(data))
+	if err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	err = page.Execute(&out, struct{ Language string }{code})
+	return out.Bytes(), err
+}
+
+func consoleLanguageModule(code string) []byte {
+	table, _ := json.Marshal(lang.Table(code))
+	value, _ := json.Marshal(code)
+	return []byte("export const dictionary=" + string(table) + ";\nexport const langCode=" + string(value) + ";\nexport function t(id,...args){return (Object.hasOwn(dictionary,id)?dictionary[id]:id).replace(/\\{(\\d+)\\}/g,(match,n)=>args[n]===undefined?match:String(args[n]));}\n")
 }
 
 func consoleAssetBytes(fsys fs.FS, name string) ([]byte, error) {
@@ -194,6 +226,9 @@ func consoleAssetType(name string) string {
 }
 
 func consoleStaticKnown(fsys fs.FS, requestPath string) bool {
+	if requestPath == "/static/lang.js" {
+		return true
+	}
 	name, ok := strings.CutPrefix(requestPath, "/static/")
 	if !ok || consoleAssetType(name) == "" {
 		return false

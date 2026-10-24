@@ -322,6 +322,9 @@ func consoleGet(t *testing.T, s *store.Store, dir, path string) string {
 
 func consoleIndex(t *testing.T, project string) string {
 	data, err := consoleFiles.ReadFile("console/index.html")
+	if err == nil {
+		data, err = consoleLanguagePage(data, "ko")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
