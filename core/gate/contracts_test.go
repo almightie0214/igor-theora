@@ -35,29 +35,50 @@ func TestGateOutput(t *testing.T) {
 }
 
 func TestGateEnvironment(t *testing.T) {
-	t.Setenv("SECRET", "must-not-leak")
-	t.Setenv("THEORA_LIVE", "1")
-	t.Setenv("THEORA_BUDGET_FILE", "host-budget")
-	t.Setenv("GOFLAGS", "host-flags")
-	env := commandEnvironment(map[string]string{"SECRET": "also-secret", "GOFLAGS": "-mod=readonly", "LocalAppData": "cache-root", "TMP": "run-temp", "TEMP": "run-temp", "TMPDIR": "run-temp"})
-	for _, entry := range env {
-		if strings.HasPrefix(entry, "SECRET=") || strings.HasPrefix(entry, "THEORA_LIVE=") || strings.HasPrefix(entry, "THEORA_BUDGET_FILE=") {
-			t.Fatal("unapproved inheritance", env)
-		}
-	}
-	for _, want := range []string{"GOFLAGS=-mod=readonly", "LocalAppData=cache-root", "TMP=run-temp", "TEMP=run-temp", "TMPDIR=run-temp"} {
-		found := false
-		for _, entry := range env {
-			if entry == want {
-				found = true
+	for _, tc := range []struct {
+		name, names string
+		allowed     bool
+		overrides   map[string]string
+	}{
+		{"windows", "SystemDrive APPDATA ProgramData ALLUSERSPROFILE ProgramFiles(x86) HOMEDRIVE HOMEPATH ComSpec PATHEXT LOCALAPPDATA", true, nil},
+		{"locale", "LANG LANGUAGE NLSPATH LC_CTYPE LC_MESSAGES LC_PAPER", true, nil},
+		{"xdg", "XDG_CONFIG_HOME XDG_CACHE_HOME", true, nil},
+		{"excluded", "SECRET THEORA_LIVE TERM SSH_AUTH_SOCK DOTNET_ROOT LC_PROJECT_TOKEN THEORA_BUDGET_FILE", false, map[string]string{"SECRET": "also-secret", "LC_PROJECT_TOKEN": "also-secret"}},
+		{"overrides", "TMP TEMP TMPDIR THEORA_BUDGET_FILE GOFLAGS LOCALAPPDATA", true, map[string]string{
+			"TMP": "run-temp", "TEMP": "run-temp", "TMPDIR": "run-temp",
+			"THEORA_BUDGET_FILE": "candidate-budget", "GOFLAGS": "-mod=readonly", "LOCALAPPDATA": "cache-root",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			names := strings.Fields(tc.names)
+			for _, name := range names {
+				t.Setenv(name, "host-"+name)
 			}
-		}
-		if !found {
-			t.Fatal("missing", want, env)
-		}
-	}
-	got := commandEnvironment(map[string]string{"THEORA_BUDGET_FILE": "candidate-budget"})
-	if !strings.Contains("\n"+strings.Join(got, "\n")+"\n", "\nTHEORA_BUDGET_FILE=candidate-budget\n") {
-		t.Fatal(got)
+			values := make(map[string]string)
+			for _, entry := range Environment(tc.overrides) {
+				name, value, ok := strings.Cut(entry, "=")
+				if !ok {
+					t.Fatalf("invalid environment entry %q", entry)
+				}
+				key := strings.ToUpper(name)
+				if _, exists := values[key]; exists {
+					t.Fatalf("duplicate environment name %q", name)
+				}
+				values[key] = value
+			}
+			for _, name := range names {
+				value, exists := values[strings.ToUpper(name)]
+				if exists != tc.allowed {
+					t.Errorf("%s present = %v; want %v", name, exists, tc.allowed)
+				}
+				want := "host-" + name
+				if override, ok := tc.overrides[name]; ok {
+					want = override
+				}
+				if tc.allowed && value != want {
+					t.Errorf("%s = %q; want %q", name, value, want)
+				}
+			}
+		})
 	}
 }

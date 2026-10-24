@@ -291,7 +291,7 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir, cmd.Env = dir, commandEnvironment(opts.Env)
+	cmd.Dir, cmd.Env = dir, Environment(opts.Env)
 	if opts.Stdin != "" {
 		cmd.Stdin = strings.NewReader(opts.Stdin)
 	}
@@ -337,7 +337,7 @@ func Start(ctx context.Context, dir string, argv []string, env map[string]string
 		return nil, fmt.Errorf("command argv must contain an executable")
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir, cmd.Env = dir, commandEnvironment(env)
+	cmd.Dir, cmd.Env = dir, Environment(env)
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.WaitDelay = time.Second
 	group, err := startProcess(ctx, cmd, false, false, true)
@@ -431,8 +431,15 @@ func (out *cappedOutput) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-func commandEnvironment(overrides map[string]string) []string {
-	allowed := strings.Fields("PATH HOME USERPROFILE SystemRoot LocalAppData TEMP TMP TMPDIR GOPATH GOCACHE GOMODCACHE GOFLAGS GOTOOLCHAIN THEORA_BUDGET_FILE GOPROXY HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE")
+// Environment applies overrides only to the closed name list in DESIGN §6.6.
+// THEORA_BUDGET_FILE is caller-owned and never inherited from the parent.
+func Environment(overrides map[string]string) []string {
+	allowed := strings.Fields(
+		"ALLUSERSPROFILE APPDATA LOCALAPPDATA ProgramData ProgramFiles ProgramFiles(x86) ProgramW6432 CommonProgramFiles CommonProgramFiles(x86) CommonProgramW6432 SystemDrive SystemRoot windir ComSpec PATHEXT HOMEDRIVE HOMEPATH USERPROFILE USERNAME USERDOMAIN COMPUTERNAME PUBLIC OS PROCESSOR_ARCHITECTURE PROCESSOR_IDENTIFIER NUMBER_OF_PROCESSORS " +
+			"HOME LOGNAME SHELL TZ LANG LANGUAGE NLSPATH LC_ALL LC_COLLATE LC_CTYPE LC_MESSAGES LC_MONETARY LC_NUMERIC LC_TIME USER LC_ADDRESS LC_IDENTIFICATION LC_MEASUREMENT LC_NAME LC_PAPER LC_TELEPHONE " +
+			"XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_RUNTIME_DIR XDG_CONFIG_DIRS XDG_DATA_DIRS " +
+			"PATH TEMP TMP TMPDIR " +
+			"GOPATH GOCACHE GOMODCACHE GOFLAGS GOTOOLCHAIN GOPROXY HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE THEORA_BUDGET_FILE")
 	env := make([]string, 0, len(allowed))
 	for _, name := range allowed {
 		value, ok := overrides[name]

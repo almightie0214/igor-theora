@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/gate"
 )
 
 func searchTool(ctx context.Context, spec Spec, args toolArguments) (string, error) {
@@ -179,13 +181,7 @@ func (commandExecutor) ReadGit(ctx context.Context, worktree string, out io.Writ
 	}()
 	argv := append([]string{"-C", worktree, "-c", "core.hooksPath=" + hooks, "-c", "commit.gpgsign=false", "-c", "advice.detachedHead=false"}, args...)
 	cmd := exec.CommandContext(ctx, "git", argv...)
-	allowed := strings.Fields("PATH HOME USERPROFILE SystemRoot TEMP TMP TMPDIR")
-	for _, name := range allowed {
-		if value, ok := os.LookupEnv(name); ok {
-			cmd.Env = append(cmd.Env, name+"="+value)
-		}
-	}
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1")
+	cmd.Env = append(gate.Environment(nil), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1")
 	cmd.Stdout = out
 	return cmd.Run()
 }
