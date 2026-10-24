@@ -63,7 +63,7 @@ func rowsBrowser(t *testing.T) {
 
 func restartBrowser(t *testing.T) {
 	dir := consoleModuleDir(t, "console_restart_test.mjs", "console_dom_fixture.mjs", "restart_dom.mjs")
-	d := mustConsoleAsset(t, "design.js")
+	d := strings.ReplaceAll(mustConsoleAsset(t, "design.js"), "'/static/lang.js'", "'./console/lang.js'")
 	ids, err := json.Marshal(accountProviders)
 	if err != nil {
 		t.Fatal(err)

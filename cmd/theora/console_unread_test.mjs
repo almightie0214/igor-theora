@@ -12,7 +12,7 @@ element.toggleAttribute=function(name,on){on??=!this.hasAttribute(name);if(on)th
 element.removeEventListener=function(){};
 
 const designSource=(await readFile(new URL('./console/design.js',import.meta.url),'utf8'))
- .replace("import * as V from '/static/views.js';",'')
+ .replace(/^import .*;\r?\n/gm,'')
  .split(/\r?\n/).map(line=>line.replace(/^export /,'')).join('\n');
 const install=`
 // The fixture observers only offer observe; the reading observer closes with disconnect.

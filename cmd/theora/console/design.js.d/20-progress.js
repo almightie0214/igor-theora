@@ -1,16 +1,16 @@
  function mountProgress(root,engine,valid) {
   progressValid=valid;engineState=engine;
-  for(const t of data?.turns||[]) {
-   let slot=root.querySelector(`[data-progress="${t.id}"]`);
-   let p=progress.get(t.id);
-   if(!slot&&!p?.node.isConnected){progress.delete(t.id);continue;}
-   if(!slot&&p.runID!==t.run_id)slot=p.node;
-   if(!p||p.runID!==t.run_id) {
+  for(const turn of data?.turns||[]) {
+   let slot=root.querySelector(`[data-progress="${turn.id}"]`);
+   let p=progress.get(turn.id);
+   if(!slot&&!p?.node.isConnected){progress.delete(turn.id);continue;}
+   if(!slot&&p.runID!==turn.run_id)slot=p.node;
+   if(!p||p.runID!==turn.run_id) {
     const node=document.createElement('div');node.className='design-progress';
-    node.innerHTML=t.run_id?`<button class="design-progress-head" aria-expanded="false"><span class="design-progress-arrow chevron folded">${V.icons.down}</span> <span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span> <span class="design-progress-activity"></span></button><div class="design-progress-log" hidden><p class="error-text" hidden></p><section data-run="${t.run_id}"><div class="run-heading"></div></section></div>`:'<p class="muted"><span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></p>';
-    p={source:chatSource,node,runID:t.run_id,after:0,open:false,opened:false,follow:false,logTop:0,busy:0,loaded:false,queue:Promise.resolve(),calls:new Map(),activity:'시작하는 중'};
-    progress.set(t.id,p);
-    if(t.run_id)node.querySelector('button').onclick=()=>changeReading(()=>{
+    node.innerHTML=turn.run_id?`<button class="design-progress-head" aria-expanded="false"><span class="design-progress-arrow chevron folded">${V.icons.down}</span> <span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span> <span class="design-progress-activity"></span></button><div class="design-progress-log" hidden><p class="error-text" hidden></p><section data-run="${turn.run_id}"><div class="run-heading"></div></section></div>`:'<p class="muted"><span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></p>';
+    p={source:chatSource,node,runID:turn.run_id,after:0,open:false,opened:false,follow:false,logTop:0,busy:0,loaded:false,queue:Promise.resolve(),calls:new Map(),activity:t('시작하는 중')};
+    progress.set(turn.id,p);
+    if(turn.run_id)node.querySelector('button').onclick=()=>changeReading(()=>{
      const log=node.querySelector('.design-progress-log');
      p.open=!p.open;node.querySelector('button').setAttribute('aria-expanded',String(p.open));
      node.querySelector('.design-progress-arrow').classList.toggle('folded',!p.open);
@@ -22,24 +22,24 @@
      }else {
       p.follow=log.scrollHeight-log.scrollTop-log.clientHeight<40;p.logTop=log.scrollTop;log.hidden=true;
      }
-     if(p.open&&!p.loaded)loadProgress(t.id,p);
+     if(p.open&&!p.loaded)loadProgress(turn.id,p);
      progressClocks();
     });
    }
-   const pending=!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery);
-   p.pending=pending;p.turn=t;if(slot)slot.replaceWith(p.node);paintProgress(p);
-   if(!p.loaded&&p.runID)loadProgress(t.id,p);
+   const pending=!turn.answer&&!turn.error&&!['queued','steer','cancelled'].includes(turn.delivery);
+   p.pending=pending;p.turn=turn;if(slot)slot.replaceWith(p.node);paintProgress(p);
+   if(!p.loaded&&p.runID)loadProgress(turn.id,p);
   }
   progressClocks();
  }
  function elapsed(start,end=Date.now()) {
   const n=Math.max(0,Math.floor((end-Date.parse(start))/1000));
-  return n>=3600?`${Math.floor(n/3600)}시간 ${Math.floor(n%3600/60)}분`:n>=60?`${Math.floor(n/60)}분 ${n%60}초`:`${n}초`;
+  return n>=3600?t('{0}시간 {1}분',Math.floor(n/3600),Math.floor(n%3600/60)):n>=60?t('{0}분 {1}초',Math.floor(n/60),n%60):t('{0}초',n);
  }
  function paintProgress(p) {changeReading(()=>{
-  const t=p.turn,stopped=!p.runID&&engineState==='stopped';
-  let text=t.error?'작업 기록':`${elapsed(t.created_at,Date.parse(t.answered_at))} 동안 작업`;
-  if(p.pending)text=stopped?'엔진이 꺼져 있습니다. 엔진을 켜면 설계자가 답합니다.':`${p.runID?'생각 중':'시작하는 중'} · ${elapsed(t.created_at)}`;
+  const turn=p.turn,stopped=!p.runID&&engineState==='stopped';
+  let text=turn.error?t('작업 기록'):t('{0} 동안 작업',elapsed(turn.created_at,Date.parse(turn.answered_at)));
+  if(p.pending)text=stopped?t('엔진이 꺼져 있습니다. 엔진을 켜면 설계자가 답합니다.'):`${p.runID?t('생각 중'):t('시작하는 중')} · ${elapsed(turn.created_at)}`;
   p.node.querySelector('.design-progress-text').textContent=text;
   const activity=p.node.querySelector('.design-progress-activity');
   if(activity)activity.textContent=p.pending?(p.commentary?.trimEnd().split('\n').at(-1)||p.activity):'';
@@ -50,8 +50,8 @@
    if(e.kind==='tool_call'){p.calls.set(e.call||e.seq,e);p.activity=toolActivity(e);}
    else if(e.kind==='tool_result'){
     p.calls.delete(e.call||[...p.calls.keys()].at(-1));
-    const last=[...p.calls.values()].at(-1);p.activity=last?toolActivity(last):'모델 응답을 기다리는 중';
-   }else if(e.kind==='model_request')p.activity='모델 응답을 기다리는 중';
+    const last=[...p.calls.values()].at(-1);p.activity=last?toolActivity(last):t('모델 응답을 기다리는 중');
+   }else if(e.kind==='model_request')p.activity=t('모델 응답을 기다리는 중');
   }
  }
  async function confirmInput(p,events) {
@@ -63,9 +63,9 @@
   }
  }
  function toolActivity(e) {
-  const labels={read_file:'파일을 읽는 중',list_dir:'폴더를 보는 중',search:'검색하는 중',save_draft:'초안을 저장하는 중',reply:'답을 정리하는 중'};
+  const labels={read_file:t('파일을 읽는 중'),list_dir:t('폴더를 보는 중'),search:t('검색하는 중'),save_draft:t('초안을 저장하는 중'),reply:t('답을 정리하는 중')};
   const path=['read_file','list_dir','search'].includes(e.label)?' · '+Array.from(e.text||'').slice(0,60).join(''):'';
-  return (labels[e.label]||e.label+' 실행 중')+path;
+  return (labels[e.label]||e.label+t(' 실행 중'))+path;
  }
  function loadProgress(id,p,fresh=false) {
   if(!p.runID)return;
@@ -120,7 +120,7 @@
     paintProgress(p);paintQueue(document);
    });
   }).catch(error=>{
-   if(!error.cancelled&&valid())changeReading(()=>{const line=p.node.querySelector('.error-text');line.textContent='로그를 불러오지 못했습니다: '+error.message;line.hidden=false;});
+   if(!error.cancelled&&valid())changeReading(()=>{const line=p.node.querySelector('.error-text');line.textContent=t('로그를 불러오지 못했습니다: ')+error.message;line.hidden=false;});
   });
   return p.queue;
  }

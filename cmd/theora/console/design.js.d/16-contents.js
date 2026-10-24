@@ -14,7 +14,7 @@
   applyFolds(root,focusFold);
   if(listNode){listNode.scrollTop=listTop;listNode.scrollLeft=listLeft;}
   if($('design-list-toggle'))$('design-list-toggle').onclick=showList;
-  if(stopTarget&&stopTarget.chat===data?.chat.id&&!data.turns.some(t=>t.id===stopTarget.turn&&!t.answer&&!t.error))stopTarget=null;
+  if(stopTarget&&stopTarget.chat===data?.chat.id&&!data.turns.some(turn=>turn.id===stopTarget.turn&&!turn.answer&&!turn.error))stopTarget=null;
   paintSend();
   if(editor)paintModels();
   mountProgress(root,engine,valid);paintQueue(root);mountChoice(root);bindAssistant(root);bindChatMenu();
@@ -34,7 +34,7 @@
    try {
     const result=await post('/design/register',{chat:id,goal:current.id,revision:current.revision});
     if(result.status!==200)throw new Error(result.error);
-    toast(`Goal ${result.goal}를 등록했습니다.`+(result.warning?' '+result.warning:''),'info');
+    toast(t('Goal {0}를 등록했습니다.',result.goal)+(result.warning?' '+result.warning:''),'info');
     if(chatID===id&&currentChat())await reload();
    }catch(error){fail(error);}
    finally{register.disabled=false;}
@@ -71,7 +71,7 @@
  function markRead(id,valid) {
   const chat=data?.chat;
   if(!chat||chat.id!==id||chatID!==id||document.hidden||!valid()||!bodyShown())return;
-  const turns=(data.turns||[]).filter(t=>t.unread===true).map(t=>t.id);
+  const turns=(data.turns||[]).filter(turn=>turn.unread===true).map(turn=>turn.id);
   if(!turns.length)return;
   const key=composeKey(id)+':'+turns.join(',');
   if(readMarks.has(key))return;
@@ -89,7 +89,7 @@
  const focusRowTrigger=()=>focusChatTrigger(rowTrigger()||listFocusTarget());
  function bindRowMenu(node) {
   let menu=$('design-row-menu');
-  if(!menu){menu=document.createElement('div');menu.setAttribute('id','design-row-menu');menu.className='row-menu';menu.setAttribute('popover','auto');menu.setAttribute('role','menu');menu.setAttribute('aria-label','대화 메뉴');menu.innerHTML=chatActions();node.parentElement.append(menu);}
+  if(!menu){menu=document.createElement('div');menu.setAttribute('id','design-row-menu');menu.className='row-menu';menu.setAttribute('popover','auto');menu.setAttribute('role','menu');menu.setAttribute('aria-label',t('대화 메뉴'));menu.innerHTML=chatActions();node.parentElement.append(menu);}
   const open=wireChatMenu(menu,rowTrigger,rowTarget,focusRowTrigger);
   for(const button of node.querySelectorAll('[data-chat-menu]')) {
    button.setAttribute('aria-expanded',String(menu.matches(':popover-open')&&button===rowTrigger()));
@@ -136,8 +136,8 @@
   if(action==='compact'){changeChat(chat,source,action,{}).catch(fail);return;}
   const dialog=document.createElement('dialog');chatDialog=dialog;
   const scope=action==='scope';
-  const body=scope?`<label>모드<select id="chat-mode"><option value="sandbox" ${chat.mode==='sandbox'?'selected':''}>안전 모드</option><option value="unrestricted" ${chat.mode==='unrestricted'?'selected':''}>자유 모드</option></select></label><label>작업 폴더 (한 줄에 하나)<textarea id="chat-folders" data-user>${V.esc((chat.folders||[]).join('\n'))}</textarea></label>`:'';
-  dialog.innerHTML=V.dialogShell({title:scope?'대화 설정':action==='delete'?'대화 삭제':'대화 초기화',note:scope?'이 대화의 범위만 바꿉니다.':action==='delete'?'대화·첨부·초안을 삭제할까요? Goal과 실행 기록은 남습니다.':'이전 완료 턴을 다음 문맥에서 빼고 checkpoint를 비울까요? 화면 기록과 초안은 남습니다.',body:body+'<p class="error-text" role="alert"></p>',confirm:scope?'저장':action==='delete'?'삭제':'초기화'});
+  const body=scope?`<label>${t("모드")}<select id="chat-mode"><option value="sandbox" ${chat.mode==='sandbox'?'selected':''}>${t("안전 모드")}</option><option value="unrestricted" ${chat.mode==='unrestricted'?'selected':''}>${t("자유 모드")}</option></select></label><label>${t("작업 폴더 (한 줄에 하나)")}<textarea id="chat-folders" data-user>${V.esc((chat.folders||[]).join('\n'))}</textarea></label>`:'';
+  dialog.innerHTML=V.dialogShell({title:scope?t('대화 설정'):action==='delete'?t('대화 삭제'):t('대화 초기화'),note:scope?t('이 대화의 범위만 바꿉니다.'):action==='delete'?t('대화·첨부·초안을 삭제할까요? Goal과 실행 기록은 남습니다.'):t('이전 완료 턴을 다음 문맥에서 빼고 checkpoint를 비울까요? 화면 기록과 초안은 남습니다.'),body:body+'<p class="error-text" role="alert"></p>',confirm:scope?t('저장'):action==='delete'?t('삭제'):t('초기화')});
   // Avoid the global settings dispatcher.
   for(const node of dialog.querySelectorAll('[data-action]')){node.setAttribute('data-chat-dialog',node.dataset.action);node.removeAttribute('data-action');}
   let busy=false;

@@ -1,11 +1,11 @@
 export function retroStartDialog(id) {
- const body='<label for="retro-start-model">모델</label><select id="retro-start-model"><option value="">모델 선택</option></select><p>추론</p><div id="retro-start-effort"></div><p id="retro-start-note" role="status"></p><p id="retro-start-error" class="error-text" role="alert"></p>';
- return '<form id="retro-start-form" class="dialog-form">'+dialogShell({title:'설계 상담 시작',note:`retro 카드 ${id}를 상담할 모델과 추론을 고릅니다.`,body,confirm:'설계 시작',cancelAction:'retro-start-cancel',confirmAction:'retro-start-submit'})+'</form>';
+ const body=`<label for="retro-start-model">${t('모델')}</label><select id="retro-start-model"><option value="">${t('모델 선택')}</option></select><p>${t('추론')}</p><div id="retro-start-effort"></div><p id="retro-start-note" role="status"></p><p id="retro-start-error" class="error-text" role="alert"></p>`;
+ return '<form id="retro-start-form" class="dialog-form">'+dialogShell({title:t('설계 상담 시작'),note:t('retro 카드 {0}를 상담할 모델과 추론을 고릅니다.',id),body,confirm:t('설계 시작'),cancelAction:'retro-start-cancel',confirmAction:'retro-start-submit'})+'</form>';
 }
 export function retroStartModels(settings,current) {
  const selected=current.provider?current.provider+':'+current.model:'';
  const choices=new Set([...(settings.models_shown||[]),...(selected?[selected]:[])]);
- return '<option value="">모델 선택</option>'+providerIDs().map(provider=>{
+ return `<option value="">${t('모델 선택')}</option>`+providerIDs().map(provider=>{
   const keys=[...choices].filter(key=>key.startsWith(provider+':'));
   return keys.length?`<optgroup label="${esc(providerName(provider))}">${keys.map(key=>`<option value="${esc(key)}" ${key===selected?'selected':''}>${esc(key.slice(provider.length+1))}</option>`).join('')}</optgroup>`:'';
  }).join('');

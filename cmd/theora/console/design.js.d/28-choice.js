@@ -2,7 +2,7 @@
   const source=data?.chat.pending_choice,chat=chatID;
   if(!source){choiceState=null;return;}
   if(choiceState?.source!==source||choiceState.chat!==chat) {
-   const questions=(data?.turns||[]).find(t=>t.id===source)?.decision?.questions||[];
+   const questions=(data?.turns||[]).find(turn=>turn.id===source)?.decision?.questions||[];
    choiceState={chat,source,questions,answers:questions.map(()=>null),open:0,retry:null,busy:false,error:'',adding:Promise.resolve(),jobs:0};
   }
   const node=root.querySelector(`[data-choice="${source}"]`);if(!node)return;
@@ -13,11 +13,11 @@
  const choiceLabel=(state,i,id)=>state.questions[i].options.find(o=>o.id===id)?.label||'';
  const choiceSummary=(state,i,answer)=>{
   const text=answer.option_id?choiceLabel(state,i,answer.option_id)+(answer.text.trim()?' — '+answer.text.trim():''):answer.text;
-  return text+(answer.attachments.length?' · 첨부 '+answer.attachments.length:'');
+  return text+(answer.attachments.length?t(' · 첨부 ')+answer.attachments.length:'');
  };
  function choiceFields(state,i) {
   const question=state.questions[i];
-  return `<legend>답을 선택하거나 직접 입력하세요</legend>${question.description?`<p>${V.esc(question.description)}</p>`:''}${choiceRadios(state.source,question,i)}<div class="design-choice-entry" data-choice-entry hidden><div class="design-compose"><button class="icon-btn" data-choice-attach aria-label="파일 첨부" data-tip="파일 첨부">${V.icons.plus}</button><textarea data-choice-note rows="1"></textarea><input type="file" data-choice-file-input multiple accept="${accept}" hidden></div><div class="design-files" data-choice-files></div></div><div class="design-choice-next" data-choice-next hidden><button class="small-label" data-choice-advance></button></div>`;
+  return `<legend>${t("답을 선택하거나 직접 입력하세요")}</legend>${question.description?`<p>${V.esc(question.description)}</p>`:''}${choiceRadios(state.source,question,i)}<div class="design-choice-entry" data-choice-entry hidden><div class="design-compose"><button class="icon-btn" data-choice-attach aria-label="${t("파일 첨부")}" data-tip="${t("파일 첨부")}">${V.icons.plus}</button><textarea data-choice-note rows="1"></textarea><input type="file" data-choice-file-input multiple accept="${accept}" hidden></div><div class="design-files" data-choice-files></div></div><div class="design-choice-next" data-choice-next hidden><button class="small-label" data-choice-advance></button></div>`;
  }
  function paintChoice(state,node) {
   const locked=state.busy||!!state.retry;
@@ -48,7 +48,7 @@
   }
   node.querySelector('[data-choice-error]').textContent=state.error;
   const status=node.querySelector('[data-choice-status]');
-  status.textContent=state.busy?'답 확인 중…':state.retry?'같은 답 재확인 · 보내기 버튼을 다시 누르세요':'';
+  status.textContent=state.busy?t('답 확인 중…'):state.retry?t('같은 답 재확인 · 보내기 버튼을 다시 누르세요'):'';
   node.querySelector('.design-choice-foot').hidden=!status.textContent&&!state.error;
   paintSend();
  }
@@ -62,7 +62,7 @@
     picked.append(entry);focused?.focus({preventScroll:true});
    }
   }
-  const label=answer?.option_id?'덧붙이기 (선택)':'직접 입력';
+  const label=answer?.option_id?t('덧붙이기 (선택)'):t('직접 입력');
   input.setAttribute('placeholder',label);input.setAttribute('aria-label',label);
   if(input.value!==(answer?.text||''))input.value=answer?.text||'';
   input.disabled=locked;
@@ -82,7 +82,7 @@
    let chip=[...chips.children].find(child=>child.choiceFile===file);
    if(!chip) {
     chip=document.createElement('span');chip.className='design-file';chip.choiceFile=file;
-    chip.innerHTML=`<span data-user>${V.esc(file.name)} · ${size(file.bytes.length)}</span><button data-choice-remove class="icon-btn" aria-label="${V.esc(file.name)} 제거" data-tip="첨부 제거">${V.icons.x}</button>`;
+    chip.innerHTML=`<span data-user>${V.esc(file.name)} · ${size(file.bytes.length)}</span><button data-choice-remove class="icon-btn" aria-label="${V.esc(t('{0} 제거',file.name))}" data-tip="${t("첨부 제거")}">${V.icons.x}</button>`;
     if(file.preview)chip.prepend(file.preview);
     chips.append(chip);
    }
@@ -105,7 +105,7 @@
   if(advance.parentElement!==target) {
    target.append(advance);if(focused)advance.focus({preventScroll:true});
   }
-  const title=state.busy?'답 확인 중…':state.retry?'같은 답 재확인':done?'선택 보내기 (Ctrl+Enter)':'다음 질문 (Ctrl+Enter)';
+  const title=state.busy?t('답 확인 중…'):state.retry?t('같은 답 재확인'):done?t('선택 보내기 (Ctrl+Enter)'):t('다음 질문 (Ctrl+Enter)');
   if(inline)advance.innerHTML=done?V.icons.send:V.icons.down;
   else advance.textContent=title.replace(' (Ctrl+Enter)','');
   advance.classList.toggle('icon-btn',inline);advance.classList.toggle('small-label',!inline);advance.classList.toggle('btn-accent',done);
@@ -136,14 +136,14 @@
    const result=await post('/design/choice/answer',state.retry);
    if(result.status!==200){state.error=result.error;if(result.status<500)state.retry=null;}
    if(choiceState===state)await reload();
-  }catch(error){if(error.cancelled)return;state.error='답 전송 결과 미확인 · 같은 답을 재확인하세요';fail(error);}
+  }catch(error){if(error.cancelled)return;state.error=t('답 전송 결과 미확인 · 같은 답을 재확인하세요');fail(error);}
   finally{state.busy=false;if(choiceState===state)mountChoice(document);}
  }
  const pendingTurn=()=>{
-  const turns=(data?.turns||[]).filter(t=>!t.answer&&!t.error),run=data?.chat.current_run;
-  if(run)return turns.find(t=>t.run_id===run);
-  const running=turns.find(t=>t.delivery==='running');if(running)return running;
-  return turns.find(t=>t.delivery==='ready'||!t.delivery);
+  const turns=(data?.turns||[]).filter(turn=>!turn.answer&&!turn.error),run=data?.chat.current_run;
+  if(run)return turns.find(turn=>turn.run_id===run);
+  const running=turns.find(turn=>turn.delivery==='running');if(running)return running;
+  return turns.find(turn=>turn.delivery==='ready'||!turn.delivery);
  };
  const hasDraft=()=>!!$('design-text')?.value.trim()||!!files.length;
  const stopWaiting=()=>stopping||data?.chat.stopping||!!(stopTarget&&stopTarget.chat===data?.chat.id);
