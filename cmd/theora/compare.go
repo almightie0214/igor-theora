@@ -18,6 +18,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -192,7 +193,7 @@ func compareCard(plan comparePlan, data []byte, originals []graph.Task, bases []
 			metas = append(metas, compareTaskMeta{Source: plan.Tasks[i], Pair: i + 1, Base: bases[i], Arm: arm, Role: roles[arm]})
 		}
 	}
-	card, err := json.Marshal(map[string]any{"id": "theora-compare-" + plan.ID, "title": "비교 " + plan.ID, "spec": string(data), "tasks": entries})
+	card, err := json.Marshal(map[string]any{"id": "theora-compare-" + plan.ID, "title": lang.Text(lang.Current(), "비교 ") + plan.ID, "spec": string(data), "tasks": entries})
 	if err != nil {
 		return graph.Goal{}, nil, nil, err
 	}
@@ -266,6 +267,6 @@ func addComparePlan(ctx context.Context, s *store.Store, plan comparePlan, data 
 	if err != nil {
 		return 1, err
 	}
-	_, err = fmt.Fprintf(out, "%s %s: %d쌍 %dTask 등록\n", goalNumbers(cfg.Project.Path).Label(goal.Seq), goal.ID, len(originals), len(tasks))
+	_, err = fmt.Fprintf(out, lang.Text(lang.Current(), "%s %s: %d쌍 %dTask 등록\n"), goalNumbers(cfg.Project.Path).Label(goal.Seq), goal.ID, len(originals), len(tasks))
 	return resultCode(err), err
 }

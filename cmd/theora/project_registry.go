@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // The branch is not stored: the project's own settings own it, so the two cannot disagree.
@@ -27,11 +28,15 @@ type projectRegistry struct {
 	Projects []projectEntry `json:"projects"`
 }
 
+type projectError string
+
+func (e projectError) Error() string { return lang.Text(lang.Current(), string(e)) }
+
 var (
-	errProjectInvalid = errors.New("프로젝트 검증 실패")
-	errProjectUnknown = errors.New("목록에 없는 프로젝트")
-	errProjectBusy    = errors.New("프로젝트가 사용 중이다")
-	errProjectExists  = errors.New("이미 추가된 프로젝트")
+	errProjectInvalid = projectError("프로젝트 검증 실패")
+	errProjectUnknown = projectError("목록에 없는 프로젝트")
+	errProjectBusy    = projectError("프로젝트가 사용 중이다")
+	errProjectExists  = projectError("이미 추가된 프로젝트")
 )
 
 // projectExit tells a request-level outcome (2) from a failed operation (1).
@@ -57,6 +62,7 @@ func projectRegistryFile() (string, error) {
 
 // An entry without a name is a format error: the name is the only way to select a project.
 func projectRegistryRead() (projectRegistry, error) {
+	language := lang.Current()
 	var registry projectRegistry
 	path, err := projectRegistryFile()
 	if err != nil {
@@ -71,7 +77,7 @@ func projectRegistryRead() (projectRegistry, error) {
 	}
 	data = bytes.TrimSpace(data)
 	if len(data) == 0 {
-		return projectRegistry{}, errors.New("프로젝트 목록 형식: 배열 또는 객체가 필요하다")
+		return projectRegistry{}, errors.New(lang.Text(language, "프로젝트 목록 형식: 배열 또는 객체가 필요하다"))
 	}
 	switch data[0] {
 	case '[':
@@ -79,14 +85,14 @@ func projectRegistryRead() (projectRegistry, error) {
 	case '{':
 		err = json.Unmarshal(data, &registry)
 	default:
-		err = errors.New("프로젝트 목록 형식: 배열 또는 객체가 필요하다")
+		err = errors.New(lang.Text(language, "프로젝트 목록 형식: 배열 또는 객체가 필요하다"))
 	}
 	if err != nil {
 		return projectRegistry{}, err
 	}
 	for _, entry := range registry.Projects {
 		if strings.TrimSpace(entry.Name) == "" {
-			return projectRegistry{}, fmt.Errorf("프로젝트 목록 형식: 이름이 없는 항목 %s", entry.Path)
+			return projectRegistry{}, fmt.Errorf(lang.Text(language, "프로젝트 목록 형식: 이름이 없는 항목 %s"), entry.Path)
 		}
 	}
 	if err := projectPrefixes(&registry); err != nil {
@@ -108,7 +114,7 @@ func projectRegistryUpdate(change func(*projectRegistry) error) (err error) {
 	lockPath := path + ".lock"
 	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
-		return fmt.Errorf("프로젝트 목록 잠금 %s을 얻지 못했다: %w", lockPath, err)
+		return fmt.Errorf(lang.Text(lang.Current(), "프로젝트 목록 잠금 %s을 얻지 못했다: %w"), lockPath, err)
 	}
 	defer func() { err = errors.Join(err, os.Remove(lockPath)) }()
 	if err := lock.Close(); err != nil {
@@ -201,12 +207,13 @@ func projectFind(registry projectRegistry, name string) (int, error) {
 }
 
 func projectAvailable(registry projectRegistry, name, path string) error {
+	language := lang.Current()
 	for _, entry := range registry.Projects {
 		if strings.EqualFold(entry.Name, name) {
-			return fmt.Errorf("%w: 이름 %q", errProjectExists, name)
+			return fmt.Errorf(lang.Text(language, "%w: 이름 %q"), errProjectExists, name)
 		}
 		if sameProjectPath(entry.Path, path) {
-			return fmt.Errorf("%w: 경로 %s", errProjectExists, path)
+			return fmt.Errorf(lang.Text(language, "%w: 경로 %s"), errProjectExists, path)
 		}
 	}
 	return nil
@@ -214,20 +221,21 @@ func projectAvailable(registry projectRegistry, name, path string) error {
 
 // The CLI and the console read the same files, so both reach the same judgement.
 func projectBusy(project string) string {
+	language := lang.Current()
 	if pid := readRunPID(project); pid > 0 {
-		return fmt.Sprintf("엔진이 실행 중이다 (pid %d)", pid)
+		return fmt.Sprintf(lang.Text(language, "엔진이 실행 중이다 (pid %d)"), pid)
 	}
 	if state, err := readRunState(project); err == nil {
 		var parent parentState
 		if json.Unmarshal(state["parent"], &parent) == nil && parent.PID > 0 && processAlive(parent.PID) {
-			return fmt.Sprintf("엔진이 실행 중이다 (pid %d)", parent.PID)
+			return fmt.Sprintf(lang.Text(language, "엔진이 실행 중이다 (pid %d)"), parent.PID)
 		}
 	}
 	if endpoint, err := readExecutionEndpoint(project); err == nil {
-		return fmt.Sprintf("엔진이 실행 중이다 (pid %d)", endpoint.PID)
+		return fmt.Sprintf(lang.Text(language, "엔진이 실행 중이다 (pid %d)"), endpoint.PID)
 	}
 	if pid := readUIPID(runtimePath(project, "ui.pid")); pid > 0 && processAlive(pid) {
-		return fmt.Sprintf("콘솔이 실행 중이다 (pid %d)", pid)
+		return fmt.Sprintf(lang.Text(language, "콘솔이 실행 중이다 (pid %d)"), pid)
 	}
 	return ""
 }
@@ -254,24 +262,25 @@ func projectBranchLabel(project string) (string, bool) {
 }
 
 func projectList(out io.Writer) error {
+	language := lang.Current()
 	registry, err := projectRegistryRead()
 	if err != nil {
 		return err
 	}
 	if len(registry.Projects) == 0 {
-		fmt.Fprintln(out, "추가된 프로젝트 없음")
+		fmt.Fprintln(out, lang.Text(language, "추가된 프로젝트 없음"))
 	}
 	for _, entry := range registry.Projects {
-		settings, branch, reason := "없음", "—", projectBusy(entry.Path)
+		settings, branch, reason := lang.Text(language, "없음"), "—", projectBusy(entry.Path)
 		value, hasSettings := projectBranchLabel(entry.Path)
 		if hasSettings {
-			settings = "있음"
+			settings = lang.Text(language, "있음")
 		}
 		if value != "" {
 			branch = value
 		}
 		if reason != "" {
-			branch += " (사용 중: " + reason + ")"
+			branch += fmt.Sprintf(lang.Text(language, " (사용 중: %s)"), reason)
 		}
 		fmt.Fprintf(out, "%s\t%s\t%s\t%s\ttheora.json: %s\n", entry.Name, entry.Prefix, entry.Path, branch, settings)
 	}

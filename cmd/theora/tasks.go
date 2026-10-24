@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -114,7 +115,12 @@ func goalSpecError(ctx context.Context, project string, data []byte, err error) 
 	if listErr != nil {
 		return fmt.Errorf("%w (cannot list repository head for touches candidates)", err)
 	}
-	return graph.SuggestTouches(err, data, strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00"))
+	suggested := graph.SuggestTouches(err, data, strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00"))
+	var touches *graph.TouchesError
+	if errors.As(suggested, &touches) {
+		return fmt.Errorf(lang.Text(lang.Current(), "%w; 후보: %s"), err, strings.Join(touches.Candidates, ", "))
+	}
+	return suggested
 }
 
 func updateGoal(ctx context.Context, s *store.Store, path, project string, out io.Writer, addresses ...string) (int, error) {

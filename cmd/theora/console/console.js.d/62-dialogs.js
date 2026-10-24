@@ -107,7 +107,7 @@ async function projectWrite(dialog, path, body, title) {
   const result=await post(path,body,'',false,controller.signal);
   dialog.close();
   const output=document.createElement('span');output.textContent=result.output||'';
-  toast(title,'info','project-add',output,/^목록: WARN/m.test(result.output||''));
+  toast(title,'info','project-add',output,result.warn===true);
   projectData(await get('/api/projects'));await view(state.serial);
  }catch(error){if(error.cancelled)return;if(dialog.open && $('project-error'))$('project-error').textContent=error.message;else fail(error);}
  finally{dialog.busy=false;state.writeBusy=false;controls.forEach(node=>node.disabled=false);}

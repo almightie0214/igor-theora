@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -166,7 +167,7 @@ func listenConsole(ctx context.Context, address string) (net.Listener, error) {
 		}
 		if (clock{}).Wait(deadline, 200*time.Millisecond) != nil {
 			_, port, _ := net.SplitHostPort(address)
-			return nil, fmt.Errorf("%s 포트를 쓰는 프로세스를 종료하라: %w", port, err)
+			return nil, fmt.Errorf(lang.Text(lang.Current(), "%s 포트를 쓰는 프로세스를 종료하라: %w"), port, err)
 		}
 	}
 }

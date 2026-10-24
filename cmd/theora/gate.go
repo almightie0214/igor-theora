@@ -15,13 +15,14 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func gateCommand(ctx context.Context, project string, out io.Writer, all ...bool) (int, error) {
 	data, err := os.ReadFile(filepath.Join(project, "theora.gate.json"))
 	if errors.Is(err, os.ErrNotExist) {
-		_, err := fmt.Fprintln(out, "theora.gate.json 없음: 검사 없음")
+		_, err := fmt.Fprintln(out, lang.Text(lang.Current(), "theora.gate.json 없음: 검사 없음"))
 		if err != nil {
 			return 1, err
 		}
@@ -50,7 +51,7 @@ func gateCommand(ctx context.Context, project string, out io.Writer, all ...bool
 
 func gateCommandOutput(ctx context.Context, project string, out io.Writer, report gate.Report, runErr error) (int, error) {
 	if report.Affected != nil {
-		if _, err := fmt.Fprintf(out, "테스트 대상 %d개 패키지\n", len(report.Affected)); err != nil {
+		if _, err := fmt.Fprintf(out, lang.Text(lang.Current(), "테스트 대상 %d개 패키지\n"), len(report.Affected)); err != nil {
 			return 1, errors.Join(runErr, err)
 		}
 	}
@@ -112,7 +113,7 @@ func gateTargetLabel(run store.Run) string {
 	} else if json.Unmarshal(result.Affected, &count) != nil {
 		return ""
 	}
-	return fmt.Sprintf(" · 테스트 대상 %d개 패키지", count)
+	return fmt.Sprintf(lang.Text(lang.Current(), " · 테스트 대상 %d개 패키지"), count)
 }
 
 func gateChangedFiles(ctx context.Context, project string) ([]string, error) {
@@ -198,7 +199,7 @@ func draftGate(project string, out io.Writer) error {
 	if err = errors.Join(err, file.Close()); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, "theora.gate.json 초안:\n%s확인 후 커밋하라.\n", data)
+	_, err = fmt.Fprintf(out, lang.Text(lang.Current(), "theora.gate.json 초안:\n%s확인 후 커밋하라.\n"), data)
 	return err
 }
 

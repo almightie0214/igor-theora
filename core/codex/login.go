@@ -14,6 +14,8 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 var (
@@ -23,6 +25,11 @@ var (
 	ErrAuthorizationCodeMissing = errors.New("OAuth authorization code missing")
 	ErrAlreadyLoggedIn          = errors.New("authentication file already exists; run theora logout first")
 )
+
+type loginPortError struct{ text string }
+
+func (e *loginPortError) Error() string { return e.text }
+func (e *loginPortError) Unwrap() error { return ErrPortInUse }
 
 type ErrProviderDenied struct{ Code string }
 
@@ -86,12 +93,12 @@ func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
 		done = true
 		auth, err := finishLogin(ctx, opts, r.URL.Query(), state, verifier, redirect)
 		if err != nil {
-			http.Error(w, "로그인 실패. 터미널을 확인하세요.", http.StatusBadRequest)
+			http.Error(w, lang.Text(lang.Current(), "로그인 실패. 터미널을 확인하세요."), http.StatusBadRequest)
 		} else if opts.Config.SuccessURL != "" {
 			http.Redirect(w, r, opts.Config.SuccessURL, http.StatusFound)
 		} else {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			fmt.Fprintln(w, "로그인 완료, 이 창을 닫으세요")
+			fmt.Fprintln(w, lang.Text(lang.Current(), "로그인 완료, 이 창을 닫으세요"))
 		}
 		if flush, ok := w.(http.Flusher); ok {
 			flush.Flush()
@@ -161,7 +168,7 @@ func listenLogin(address string) (net.Listener, error) {
 	}
 	listener, err := net.Listen("tcp4", address)
 	if err != nil {
-		return nil, fmt.Errorf("login listener: %w", ErrPortInUse)
+		return nil, fmt.Errorf("login listener: %w", &loginPortError{lang.Text(lang.Current(), "1455 포트를 쓰는 프로세스를 종료하라")})
 	}
 	return listener, nil
 }

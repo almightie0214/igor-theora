@@ -140,7 +140,7 @@ async function checkProjectCreate() {
    const url=new URL(path,location);
    if(url.pathname==='/project/add'){
     projectBody=JSON.parse(options.body);projectTarget=url.searchParams.get('project');
-    const ok=projectMode!=='failure',data=ok?{output:projectMode==='warn'?projectOutput.replace('목록: 기록됨','목록: WARN locked'):projectOutput}:{error:'invalid primary repository\\nbranch mismatch\\n프로젝트 검증 실패'};
+    const ok=projectMode!=='failure',data=ok?{output:projectMode==='warn'?projectOutput.replace('목록: 기록됨','목록: WARN locked'):projectOutput,warn:projectMode==='warn'}:{error:'invalid primary repository\\nbranch mismatch\\n프로젝트 검증 실패'};
     return {ok,status:ok?200:400,text:async()=>JSON.stringify(data)};
    }
    if(url.pathname==='/goal/add'){goalPosts.push({source:url.searchParams.get('project')||'',body:JSON.parse(options.body)});return {ok:true,status:200,text:async()=>'{}'};}

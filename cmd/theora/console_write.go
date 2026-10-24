@@ -243,9 +243,16 @@ func consoleProjectPathError(path string) error {
 	return nil
 }
 
+type projectWriteOutput struct {
+	bytes.Buffer
+	warn bool
+}
+
+func (o *projectWriteOutput) projectWarning() { o.warn = true }
+
 // Exit 2 and a duplicate name are the caller's input; other failures are 500.
 // The command's lines stay in the error so a validation failure is not reduced to its summary.
-func projectWriteResult(code int, err error, output *bytes.Buffer) (consoleRow, int, error) {
+func projectWriteResult(code int, err error, output *projectWriteOutput) (consoleRow, int, error) {
 	if err != nil {
 		status := 500
 		if code == 2 || errors.Is(err, errProjectExists) {
@@ -253,7 +260,11 @@ func projectWriteResult(code int, err error, output *bytes.Buffer) (consoleRow, 
 		}
 		return nil, status, fmt.Errorf("%s%w", output.String(), err)
 	}
-	return consoleRow{"output": output.String()}, 200, nil
+	result := consoleRow{"output": output.String()}
+	if output.warn {
+		result["warn"] = true
+	}
+	return result, 200, nil
 }
 
 func (c *consoleControl) addProject(ctx context.Context, data []byte) (consoleRow, int, error) {
@@ -268,7 +279,7 @@ func (c *consoleControl) addProject(ctx context.Context, data []byte) (consoleRo
 	if err := consoleProjectPathError(input.Path); err != nil {
 		return nil, 400, err
 	}
-	var output bytes.Buffer
+	var output projectWriteOutput
 	a := arguments{project: filepath.Clean(input.Path), name: strings.TrimSpace(input.Name), clone: strings.TrimSpace(input.Clone)}
 	code, err := c.projectAdd(ctx, a, c.home, &output)
 	return projectWriteResult(code, err, &output)
@@ -281,7 +292,7 @@ func (c *consoleControl) removeProject(ctx context.Context, data []byte) (consol
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	var output bytes.Buffer
+	var output projectWriteOutput
 	code, err := c.projectRemove(ctx, input.Name, &output)
 	return projectWriteResult(code, err, &output)
 }
@@ -294,7 +305,7 @@ func (c *consoleControl) renameProject(data []byte) (consoleRow, int, error) {
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	var output bytes.Buffer
+	var output projectWriteOutput
 	code, err := c.projectRename(input.Name, input.NewName, &output)
 	return projectWriteResult(code, err, &output)
 }
@@ -328,7 +339,7 @@ func (c *consoleControl) moveProject(ctx context.Context, data []byte) (consoleR
 	if err := consoleProjectPathError(input.Path); err != nil {
 		return nil, 400, err
 	}
-	var output bytes.Buffer
+	var output projectWriteOutput
 	code, err := c.projectPath(ctx, input.Name, input.Path, strings.TrimSpace(input.Clone), c.home, &output, consoleProjectInspect, projectCloneRepo)
 	return projectWriteResult(code, err, &output)
 }

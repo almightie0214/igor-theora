@@ -23,6 +23,13 @@ func (e *SpecError) Error() string {
 	return fmt.Sprintf("%s at %s: %s", e.Rule, e.Path, e.Detail)
 }
 
+type TouchesError struct {
+	*SpecError
+	Candidates []string
+}
+
+func (e *TouchesError) Unwrap() error { return e.SpecError }
+
 // Use repository-head files so suggestions do not depend on local working changes.
 func SuggestTouches(err error, data []byte, files []string) error {
 	var invalid *SpecError
@@ -62,7 +69,10 @@ func SuggestTouches(err error, data []byte, files []string) error {
 	if len(candidates) == 0 {
 		return err
 	}
-	return &SpecError{Rule: invalid.Rule, Path: invalid.Path, Detail: invalid.Detail + "; 후보: " + strings.Join(candidates, ", ")}
+	return &TouchesError{
+		SpecError:  &SpecError{Rule: invalid.Rule, Path: invalid.Path, Detail: invalid.Detail + "; 후보: " + strings.Join(candidates, ", ")},
+		Candidates: candidates,
+	}
 }
 
 func specPaths(spec string, paths map[string]bool) []string {

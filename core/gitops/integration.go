@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type ErrMergeConflict struct{ Files []string }
@@ -192,7 +194,7 @@ func (r *Repo) RefHead(ctx context.Context, ref string) (string, error) {
 		return "", err
 	}
 	if _, err := r.run(ctx, r.path, nil, nil, "symbolic-ref", "-q", ref); err == nil {
-		return "", fmt.Errorf("%w: %s는 symbolic ref다: 지우고 다시 시작하라", ErrSymbolicTheoraRef, ref)
+		return "", fmt.Errorf(lang.Text(lang.Current(), "%w: %s는 symbolic ref다: 지우고 다시 시작하라"), ErrSymbolicTheoraRef, ref)
 	} else {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) || exit.ExitCode() != 1 {

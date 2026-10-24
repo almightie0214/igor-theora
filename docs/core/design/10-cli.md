@@ -2,7 +2,7 @@
 
 CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사람의 요청을 기록한다. 실행 선택의 의미와 admission은 [§4](04-execution.md), 프로세스 기동·종료·wake는 [§15](15-engine.md), 인증은 [§8](08-providers.md), 콘솔 HTTP 경계는 [§18](18-console.md)에서 정한다. 요청 접수와 작업 완료를 구별하므로 `start`·`stop` 성공을 실행·정리 완료로 읽지 않는다.
 
-언어 값과 번역 표의 정본은 프로젝트 설정이 아닌 `core/lang`과 홈 `~/.theora/language.json`이다(§11.6). CLI에서 번역문을 만들 때는 명령 시작에 `lang.Current()`를 읽고 `lang.Text(code, id)`가 돌려준 포맷 문자열을 기존 fmt 호출에 넣는다. 따라서 오류의 `%w` 체인과 종료 코드·인자·저장값의 의미는 바뀌지 않는다. 이 장의 출력 예시는 기본값 `ko` 기준이다.
+언어 값과 번역 표의 정본은 프로젝트 설정이 아닌 `core/lang`과 홈 `~/.theora/language.json`이다(§11.6). CLI에서 번역문을 만들 때는 명령 시작에 `lang.Current()`를 읽고 `lang.Text(code, id)`가 돌려준 포맷 문자열을 기존 fmt 호출에 넣는다. 따라서 오류의 `%w` 체인과 종료 코드·인자·저장값의 의미는 바뀌지 않는다. 이 장의 출력 예시는 기본값 `ko` 기준이다. 로그인 콜백의 성공·실패 안내와 하위 패키지가 만드는 사람용 오류도 현재 언어를 따른다. 순수 `graph`의 touches 후보 오류는 원인·후보 값을 가진 오류로 반환하고 `Error()` 원문은 유지하며, CLI 경계에서 후보 안내를 번역한다. 프로젝트 중복 등의 오류는 표시 언어와 관계없이 같은 원인으로 `errors.Is` 판정된다. 부모가 읽는 자식의 포트 점유 안내는 `lang.All`로 다섯 언어를 모두 받으므로 언어 변경이 종료 사유 `port` 판정을 바꾸지 않는다.
 
 ### 10.1 명령과 인자
 
@@ -83,7 +83,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 **원격이 있는 프로젝트는 add가 끝나면 원격 브랜치가 add의 commit을 담는다.** add가 commit을 만들 때(`commit: none`이 아닐 때) 로컬 branch head가 원격 추적 head와 같아야 한다. 원격 유무는 설정이 아니라 그 branch의 remote 설정(`branch.<b>.remote`)으로 보고, 이미 있던 저장소는 비교 전에 그 원격의 설정된 refspec으로 `fetch`한다. 아직 없는 원격 branch를 이름으로 요청하지 않으므로 빈 원격도 fetch를 마친 뒤 추적 ref 없음으로 비교한다. 방금 clone한 저장소는 받아 오지 않으며, 로컬이 unborn이고 추적 ref가 없는 것도 같은 상태로 본다. 다르면 아무것도 쓰지 않고 exit 2다("원격과 맞춘 뒤 다시 실행"). 같으면 위 commit을 `PushCommit`으로 non-force 게시하고, 성공한 뒤에 로컬 CAS와 index 맞추기를 한다. 게시가 거부되면 exit 1이며 설정·목록은 쓰지 않는다. 빈 원격이면 이 게시가 원격 branch를 처음 만들고 따로 upstream을 설정하지 않는다. 쓸 파일이 없으면 게시도 없으므로 비교·fetch·push를 하지 않고, 로컬이 뒤처져 있어도 목록에 오른다. 원격이 없으면 로컬 CAS만 한다.
 
-설정은 없을 때만 기본값에 `branch`·`role_contracts = DefaultRoles`·`harness_contract = DefaultHarness`를 써서 만든다 ([§11](11-config.md)). 프로젝트 경로는 설정 파일에 쓰지 않으며 그 위치가 정본이다. 등록 끝에 프로젝트 DB(`.theora/data/core.sqlite3`)를 열어 만들고 migration을 마치며, DB를 만들지 못하면 목록은 바뀌지 않고 exit 1이다. 목록 잠금 경합·홈 조회·쓰기 실패는 WARN만 내고 add는 성공한다. 등록을 마친 프로젝트는 엔진을 한 번 띄우지 않고도 콘솔에서 읽힌다.
+설정은 없을 때만 기본값에 `branch`·`role_contracts = DefaultRoles`·`harness_contract = DefaultHarness`를 써서 만든다 ([§11](11-config.md)). 프로젝트 경로는 설정 파일에 쓰지 않으며 그 위치가 정본이다. 등록 끝에 프로젝트 DB(`.theora/data/core.sqlite3`)를 열어 만들고 migration을 마치며, DB를 만들지 못하면 목록은 바뀌지 않고 exit 1이다. 목록 잠금 경합·홈 조회·쓰기 실패는 WARN만 내고 add는 성공한다. 콘솔 응답의 `warn` 필드는 이 목록 기록 경고를 나타내며 출력 문장의 언어와 무관하다. 콘솔은 이 필드로 경고 토스트를 판정하고 사용자가 닫을 때까지 남긴다. 등록을 마친 프로젝트는 엔진을 한 번 띄우지 않고도 콘솔에서 읽힌다.
 
 사용 중 판정은 CLI와 콘솔이 같이 읽는 파일 신호만 쓴다: `.theora/data/run.lock`의 살아 있는 pid, `.theora/data/run.state`의 `parent.pid`, 살아 있는 `execution.json` endpoint, `.theora/runtime/ui.pid`. `project remove`는 목록에서만 빼고 디렉터리·`.theora/`·DB는 그대로 둔다. `project rename`은 목록 이름만 바꾸므로 사용 중에도 되며, 새 이름이 비면 목록을 쓰기 전에 exit 2다(이름 없는 항목은 읽기 형식 오류다). `project path`는 새 디렉터리에 추가 절차를 먼저 밟은 뒤 경로만 바꾸며, 새 경로가 다른 이름으로 이미 등록돼 있거나 그 프로젝트가 사용 중이면 exit 2이고 절차가 실패하면 목록은 그대로다. 사용 중 조건은 절차 전과 목록 잠금 안에서 두 번 보므로, 절차 중에 엔진·콘솔이 뜬 경우에도 목록이 바뀌지 않는다. 이름·경로 중복과 없는 이름은 exit 2다.
 

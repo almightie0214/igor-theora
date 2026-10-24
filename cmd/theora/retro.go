@@ -15,6 +15,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -76,7 +77,7 @@ func retroMetricsOutput(out io.Writer, metrics store.Metrics, asJSON bool) error
 	}
 	slices.Sort(names)
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	if _, err := fmt.Fprintln(w, "이름\t값\trun목록"); err != nil {
+	if _, err := fmt.Fprintln(w, lang.Text(lang.Current(), "이름\t값\trun목록")); err != nil {
 		return err
 	}
 	for _, name := range names {
@@ -116,7 +117,7 @@ func retroAttemptsOutput(out io.Writer, rows []store.AttemptRow, asJSON bool, nu
 		return json.NewEncoder(out).Encode(rows)
 	}
 	if len(rows) == 0 {
-		_, err := fmt.Fprintln(out, "해당 기간 attempt 없음")
+		_, err := fmt.Fprintln(out, lang.Text(lang.Current(), "해당 기간 attempt 없음"))
 		return err
 	}
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)

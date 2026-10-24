@@ -13,6 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -119,7 +120,7 @@ func (g *goalIssues) create(ctx context.Context, goal graph.Goal, tasks []graph.
 	if err := ctx.Err(); err != nil {
 		return 0, "", err
 	}
-	return 0, fmt.Sprintf("issue not created (exit %d); issue 없이 진행한다. 나중에 `theora goal issue %s`로 만든다", exit, goal.ID), nil
+	return 0, fmt.Sprintf(lang.Text(lang.Current(), "issue not created (exit %d); issue 없이 진행한다. 나중에 `theora goal issue %s`로 만든다"), exit, goal.ID), nil
 }
 
 func (g *goalIssues) close(ctx context.Context, goal string, n int, out io.Writer) error {

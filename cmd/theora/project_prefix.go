@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"io"
 	"strings"
 )
@@ -63,7 +64,7 @@ func projectPrefixNext(name string, used map[string]bool) (string, error) {
 			}
 		}
 	}
-	return "", fmt.Errorf("프로젝트 Goal 접두를 정하지 못했다: %s", name)
+	return "", fmt.Errorf(lang.Text(lang.Current(), "프로젝트 Goal 접두를 정하지 못했다: %s"), name)
 }
 
 func projectPrefixes(registry *projectRegistry) error {
@@ -83,9 +84,10 @@ func projectPrefixes(registry *projectRegistry) error {
 }
 
 func projectPrefixSet(name, prefix string, out io.Writer) (int, error) {
+	language := lang.Current()
 	prefix = strings.ToUpper(strings.TrimSpace(prefix))
 	if !projectPrefixValid(prefix) {
-		return 2, fmt.Errorf("%w: Goal 접두는 대문자 1~3자이며 T는 쓸 수 없다", errProjectInvalid)
+		return 2, fmt.Errorf(lang.Text(language, "%w: Goal 접두는 대문자 1~3자이며 T는 쓸 수 없다"), errProjectInvalid)
 	}
 	var previous string
 	err := projectRegistryUpdate(func(registry *projectRegistry) error {
@@ -95,7 +97,7 @@ func projectPrefixSet(name, prefix string, out io.Writer) (int, error) {
 		}
 		for j, entry := range registry.Projects {
 			if j != i && entry.Prefix == prefix {
-				return fmt.Errorf("%w: Goal 접두 %s는 프로젝트 %q의 값이다", errProjectExists, prefix, entry.Name)
+				return fmt.Errorf(lang.Text(language, "%w: Goal 접두 %s는 프로젝트 %q의 값이다"), errProjectExists, prefix, entry.Name)
 			}
 		}
 		previous = registry.Projects[i].Prefix
@@ -104,7 +106,7 @@ func projectPrefixSet(name, prefix string, out io.Writer) (int, error) {
 	})
 	code, err := projectExit(err)
 	if err == nil {
-		fmt.Fprintf(out, "접두: %s → %s\n", previous, prefix)
+		fmt.Fprintf(out, lang.Text(language, "접두: %s → %s\n"), previous, prefix)
 	}
 	return code, err
 }

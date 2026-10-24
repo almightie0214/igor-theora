@@ -16,6 +16,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -172,7 +173,7 @@ func lockExecutionControl(ctx context.Context, project string) (func() error, er
 type executionControlChanged struct{}
 
 func (executionControlChanged) Error() string {
-	return "execution contract 1 requires /execution; stop --now와 /halt는 제거되었습니다. start/stop [goal[/task]] 또는 /run, /stop을 사용하세요"
+	return lang.Text(lang.Current(), "execution contract 1 requires /execution; stop --now와 /halt는 제거되었습니다. start/stop [goal[/task]] 또는 /run, /stop을 사용하세요")
 }
 
 func oldControlCode(err error) int {

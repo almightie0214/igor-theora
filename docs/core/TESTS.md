@@ -246,6 +246,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## cmd/theora
 
+- LanguageCli — CLI·로그인 콜백·touches 후보 안내는 현재 언어로 표시하며 프로젝트 중복의 오류 원인·HTTP 400, 목록 기록 경고의 warn 필드·지속 토스트, 다섯 언어 포트 점유 판정은 언어와 무관하게 유지한다. — DESIGN §10
+
 - LanguageTables — 콘솔 t와 Go lang.Text·lang.All의 리터럴 메시지 id는 네 번역 표 모두에 있고 원문의 자리표시자(콘솔 {n}, Go fmt 동사 순서)를 지킨다. — DESIGN §18.2·§11.6
 - ConsoleLanguage — 언어 API는 다섯 코드만 저장하고 no-store 현재 사전과 언어별 HTML shell을 제공하며 접힌 지구본 목록은 부모 메뉴·트리거를 유지하고 Esc로 버튼에 돌아가며, 선택은 설정·첨부·초안 작업을 기다린 뒤 폴더 추가·삭제를 포함한 작성 여부를 확인하여 취소·실패에는 입력을 남기고 확정에는 저장·다시 읽기 뒤 초안·첨부를 지킨다. — DESIGN §18.2·§18.4·§18.9·§18.11
 
