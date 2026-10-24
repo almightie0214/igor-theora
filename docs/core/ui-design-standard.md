@@ -20,7 +20,7 @@
 
 ### 3.1 기본 색
 
-표의 라이트·다크는 기본 테마 둘의 값이다. 테마 블록(`[data-theme=<id>]`)은 기본 토큰 12개(`--bg`·`--bg-sub`·`--line`·`--line-strong`·`--text`·`--text-sub`·`--muted`·`--accent`·`--accent-text`·`--accent-fill`·`--on-accent`·`--accent-ring`)와 `color-scheme`, 덧씌움(§3.9 보정 또는 사용자 테마의 섞기·직접 값)만 적고 파생 토큰은 `:root,[data-theme]`·scheme 블록의 비율 변수와 `color-mix` 규칙이 만든다. 테마 카드도 자기 기본색으로 다시 계산되도록 `[data-theme]` 경계마다 규칙을 둔다. 덧씌움이 있는 테마 블록은 파생 규칙 뒤에 둔다. 상태 기본색·`--danger-fill`·`--shadow-pop`·별칭(`--danger*`·`--log-*`·`--accent-ring:var(--accent)`)은 scheme 기본값을 받는다. 테마 목록은 `views.js`의 `themes`이며 색은 CSS에만 있다.
+표의 라이트·다크는 기본 테마 둘의 값이다. 테마 블록(`[data-theme=<id>]`)은 기본 토큰 11개(`--bg`·`--bg-sub`·`--line`·`--line-strong`·`--text`·`--text-sub`·`--muted`·`--accent`·`--accent-text`·`--accent-fill`·`--on-accent`)와 `color-scheme`, 덧씌움(§3.9 보정 또는 사용자 테마의 섞기·직접 값)만 적고 파생 토큰은 `:root,[data-theme]`·scheme 블록의 비율 변수와 `color-mix` 규칙이 만든다. 테마 카드도 자기 기본색으로 다시 계산되도록 `[data-theme]` 경계마다 규칙을 둔다. 덧씌움이 있는 테마 블록은 파생 규칙 뒤에 둔다. 상태 기본색·`--danger-fill`·`--shadow-pop`·별칭(`--danger*`·`--log-*`·`--accent-ring:var(--accent)`)은 scheme 기본값을 받는다. 테마 목록은 `views.js`의 `themes`이며 색은 CSS에만 있다.
 
 | 토큰 | 라이트 | 다크 | 용도 |
 |---|---|---|---|
@@ -394,18 +394,18 @@
 | `playall` | 전체 시작 | 묶음 전체 시작 |
 | `rank` | 우선순위 | 우선순위 패널, Goal 넣기·빼기 (`list-ordered`) |
 | `retry` | 재시도 | 실패한 것을 다시 실행 |
-| `plus` | 추가 | 항목 추가 |
+| `plus` | 추가 · 파일 첨부 · 새 대화 | 항목 추가, 파일 첨부, 대화 시작 |
 | `refresh` | 새로고침 | 다시 불러오기 |
 | `send` | 보내기 | 메시지 보내기 |
-| `clip` | 첨부 | 파일 첨부 |
+| `clip` | — | 도형만 정의되어 있으며 첨부 버튼은 `plus` 사용 |
 | `copy` | 복사 | 내용 복사 |
 | `pencil` | 수정 | 편집 열기 |
 | `trash` | 삭제 | 실제로 지우는 동작만 |
 | `x` | 연결 해제 · 닫기 | 연결 해제, 패널·토스트 닫기 |
 | `code` | 원본 보기 | 원문 보기 |
 | `zap` | 빠른 모드 | 토글 |
-| `link` | 연결 | 계정 연결 |
-| `key` | API 키 | 키 등록 |
+| `link` | — | 도형만 정의되어 있으며 계정 연결은 글자 버튼 사용 |
+| `key` | — | 도형만 정의되어 있으며 API 키 등록은 글자 버튼 사용 |
 | `power` | 사용 | 켜기/끄기 토글 |
 | `filter` | 필터 | 목록 필터 |
 | `checkcheck` | 모두 읽음 | 알림 정리 |
@@ -414,7 +414,7 @@
 | `collapse` | 축소 | 분할 보기로 |
 | `panel` | 패널 | 사이드바 접기/펼치기 |
 | `down` | 더 보기 | 접기·정렬 등 모델 트리거가 아닌 곳의 chevron |
-| `newchat` | 새 대화 | 대화 시작 |
+| `newchat` | — | 도형만 정의되어 있으며 새 대화 버튼은 `plus` 사용 |
 | `bell` | 알림 | 알림 열기 |
 | `alert` | 경고 | 오류·경고·오래된 값 표시 |
 | `triangle` | 오류 | 대화 목록의 마지막 턴 오류 표시 |

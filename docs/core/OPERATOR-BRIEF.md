@@ -48,13 +48,13 @@ go build -o .theora\runtime\theora.exe .\cmd\theora
 ## 2. Goal 작성 체크리스트 (등록 전)
 
 - 완료 조건 테스트는 DESIGN §3.3 필요한 테스트 기준을 따르고, 새 외부 약속의 새 계약을 막지 않는다.
-- **필수 테스트·식별자 이름**이 `core/policy/source_test.go`의 금지어(recover, resume, settle, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 포함하지 않는다.
+- **필수 테스트·식별자 이름**이 `core/policy/source_contract_test.go`의 `forbiddenName` 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 포함하지 않는다.
 - **변경 허용 경로**는 Task의 `allowed`에 목록으로 적는다. 설계 파일의 Task 단락이 같은 목록을 적는다. 동작을 바꾸는 Task의 allowed·touches에 그 DESIGN 장을 넣는다. 실제로 필요한 파일을 다 넣는다: 인터페이스·필드가 다른 파일(`types.go` 등)에 있으면 그 파일, exit code 매핑이 `main.go`에 있으면 그 파일, import 방향이 바뀌면 DESIGN §2.2와 `core/policy` 허용 목록. 계약 변경으로 깨질 기존 테스트의 준비 부분과 같은 디렉터리의 원인 수정·딸린 선언은 DESIGN §3.5가 덮으므로 미리 나열하지 않는다.
 - **DESIGN을 먼저 고치는 경우** 그 문장을 테스트가 파싱하면(§5 schema, §11 config JSON) base가 빨개진다. 문서 변경을 그 코드를 고치는 Task의 허용 경로에 넣거나, 그 Task를 다른 Task의 `deps` 첫머리에 둔다.
-- **크기**: 한 Task는 production 250줄 안팎. 더 크면 처음부터 쪼갠다. `deps`는 진짜 순서만, `touches`는 파일 단위로 좁혀 병렬을 살린다.
+- **크기**: 한 Task는 production 약 300줄 이하다. 더 크면 처음부터 쪼갠다. `deps`는 진짜 순서만, `touches`는 파일 단위로 좁혀 병렬을 살린다.
 - **엔진 Goal의 중간 상태**: 엔진 동작을 바꾸는 Goal은 **Task마다 엔진이 동작하는 상태로 끝나야 한다**. main은 Task 병합마다 움직이고 빌드 경로(`core`·`cmd/theora`·`go.mod`·`go.sum`)가 바뀌면 재빌드하므로 여러 Task짜리 Goal의 중간 상태로 엔진이 돈다. 병합 경로처럼 한 번에 바뀌어야 하는 변경은 한 Task에 둔다 ([DESIGN §15.4](design/15-engine.md#154-재빌드와-교체-시점)).
 - **touches**에는 그 Task가 확실히 바꾸는 파일·디렉터리만 넣는다. 상한 갱신(`theora.budget.json`)은 엔진 소유이므로 Task의 수정 허용 경로·touches에 넣지 않는다. 같은 파일을 동시에 고치게 되면 DESIGN §4.8의 충돌 round가 푼다. "DESIGN §3.1 상한 기록"을 허용 경로에 적지 않는다.
-- spec에 "전체 검사는 gate가 한다"를 쓴다. 리뷰 전 필수 검사는 (1) 구현자가 attempt worktree에서 자기 도구로 명령을 그대로 실행할 수 있고(designer가 등록 전 현재 main에서 그대로 실행해 exit 0을 확인) (2) 결과가 엔진이 후보 revision에 묶어 기록하는 gate 원문(affected 패키지 테스트·build·vet·structurecheck)과 그 안의 Task 완료 조건 테스트로 리뷰어에게 닿는 것만 적는다. 구현자가 따로 돌린 출력은 revision 표식이 없어 증거가 아니다. 못 맞추면 필수가 아니므로 gate 정의를 바꾸는 Task나 착륙 뒤 운영 관찰로 돌리고, 구현자에게 ask_user로 해결하게 남겨 두지 않는다. 사례(규칙 자체가 아님): 저장소 전체 테스트 명령, `gate --all`, Go contract test가 띄우는 `.mjs` fixture를 포함하는 glob(`node --test cmd/theora/*.mjs`), 수동 브라우저·IME 확인 (DESIGN §12.6).
+- spec에 "전체 검사는 gate가 한다"를 쓴다. 리뷰 전 필수 검사는 (1) 구현자가 attempt worktree에서 자기 도구로 명령을 그대로 실행할 수 있고(designer가 등록 전 현재 main에서 그대로 실행해 exit 0을 확인) (2) 결과가 엔진이 후보 revision에 묶어 기록하는 gate 원문(affected 패키지 테스트·build·vet·structurecheck·uicheck)과 그 안의 Task 완료 조건 테스트로 리뷰어에게 닿는 것만 적는다. 구현자가 따로 돌린 출력은 revision 표식이 없어 증거가 아니다. 못 맞추면 필수가 아니므로 gate 정의를 바꾸는 Task나 착륙 뒤 운영 관찰로 돌리고, 구현자에게 ask_user로 해결하게 남겨 두지 않는다. 사례(규칙 자체가 아님): 저장소 전체 테스트 명령, `gate --all`, Go contract test가 띄우는 `.mjs` fixture를 포함하는 glob(`node --test cmd/theora/*.mjs`), 수동 브라우저·IME 확인 (DESIGN §12.6).
 - spec이 **읽을 DESIGN 절 번호**를 적는다 (예: "§18.2의 요청 경계와 §7.3의 tool 표"). 절을 가리켜 implementer가 필요한 장만 읽게 한다 (DESIGN §12).
 
 ## 3. 감시
@@ -78,7 +78,7 @@ Maestro가 한다. 사람은 `MAESTRO` 절과 `/run`을 보고 `task tell`로 �
 1. `theora gate` exit 0. 원문을 증거에 넣는다.
 2. `theora ui`를 터미널 탭에서 띄우고 브라우저로 `http://127.0.0.1:7470/`: Task 표·log 하나·`/usage`를 확인하고 스크린샷.
 3. `theora usage <goal>` 원문. 캐시 적중이 0이면 사용량 경로 결함 후보다.
-4. provider를 바꾼 작업이면 `THEORA_LIVE=1`로 해당 live smoke를 돌린다 (자격이 없으면 건너뛰고 적는다). provider 거부는 본문대로 DESIGN을 고치고 후속 Goal.
+4. provider 거부는 run에 기록된 상태·본문으로 확인하고, 문서와 다르면 현재 동작에 맞춰 DESIGN을 고친다. 코드 결함이면 후속 Goal로 다룬다.
 5. 증거 경로 `.theora/evidence/<goal>/`: 환경, 결과 요약, `status`, 사용량, 개입 기록, 결정, 드러난 제품 문제, 넘긴 것.
 6. 콘솔 Goal 카드의 issue 링크·Task 진행과 `theora status`의 Task 상태를 확인한다. `goal-review`를 포함한 모든 Task의 done과 Goal `done`으로 완료를 확인한다. 마지막 Task 뒤 엔진이 issue를 닫으며, `issue_close_failed` 안내가 있으면 사람이 직접 닫는다.
 7. **새 컨텍스트의 reviewer**가 [REVIEW-PROTOCOL](REVIEW-PROTOCOL.md)대로 리뷰한다. 리뷰 독립성은 계정이 아니라 컨텍스트다. 마지막 `goal-review`는 슬롯 밖 Goal review run이 먼저 돈다. pass면 attempt·worktree·merge 없이 바로 done이고, 지적이면 그 Task의 round 1 `# Findings`부터 수정·gate·독립 리뷰·main 병합한다. 충돌·gate 실패·리뷰 지적은 해당 Task의 round가 풀며 다른 Task·Goal은 계속 진행한다. 한도 도달은 사람이 확인한다.

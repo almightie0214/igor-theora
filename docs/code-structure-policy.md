@@ -164,7 +164,7 @@ JSON top-level은 `policy_digest`·`root`·`summary`·`findings`·`exceptions`·
 
 `policy_digest`는 embed한 정책 소스 아홉 개(`automatic.go`·`check.go`·`complexity.go`·`discovery.go`·`exceptions.go`·`manifest.go`·`manifest_json.go`·`metrics.go`·`parse.go`)를 파일명순으로 정렬하여 `이름 + NUL + CRLF를 LF로 정규화한 소스 + NUL`을 이어 붙인 SHA-256 lowercase hex다. 별도 revision 번호나 digest별 실행 분기는 없다. 보고서 표현·테스트는 측정 정책 material에 넣지 않는다.
 
-## 11. 정책 변경
+## 10. 정책 변경
 
 상한과 계산법은 경험에 따라 바뀔 수 있지만 다음을 지킨다.
 

@@ -107,7 +107,7 @@ Task가 질문으로 멈추면 콘솔 받은편지함 또는 `task answer <goal>
 
 설정은 `.theora/config/theora.json` 하나다 (역할별 provider·model, limits, tools). 콘솔 설정 페이지가 같은 파일을 고친다. Telegram은 선택이며 콘솔 설정에서 넣는다.
 
-`theora gate [--all] --project "<프로젝트 절대 경로>"`는 현재 tree의 gate 파일을 설정 파일 없이도 실행하고 명령별 argv·exit code·stdout·stderr를 출력한다. 순서대로 실행해 첫 실패에서 멈추며, 모두 통과하면 exit 0, 명령 실패는 1, 파일이 없으면 `검사 없음` 안내와 exit 0, 형식이 틀리면 2다. gate에 affected가 정의돼 있으면 기본은 영향받는 패키지만 테스트하고 `--all`은 전체를 테스트한다. 엔진은 시작 시 통합 브랜치 head의 gate를 검증하고 후보 tree는 base commit의, 병합 tree는 새 head의 gate로 검사한다. 이 저장소의 gate는 Go build·vet·test와 구조·gofmt 검사를 실행한다.
+`theora gate [--all] --project "<프로젝트 절대 경로>"`는 현재 tree의 gate 파일을 설정 파일 없이도 실행하고 명령별 argv·exit code·stdout·stderr를 출력한다. 순서대로 실행해 첫 실패에서 멈추며, 모두 통과하면 exit 0, 명령 실패는 1, 파일이 없으면 `검사 없음` 안내와 exit 0, 형식이 틀리면 2다. gate에 affected가 정의돼 있으면 기본은 영향받는 패키지만 테스트하고 `--all`은 전체를 테스트한다. 엔진은 시작 시 통합 브랜치 head의 gate를 검증하고 후보 tree는 base commit의, 병합 tree는 새 head의 gate로 검사한다. 이 저장소의 gate는 Go build·vet·영향받는 패키지 test와 structurecheck(구조·gofmt)·uicheck를 실행한다.
 
 [설계](docs/core/DESIGN.md) · [운영 브리프](docs/core/OPERATOR-BRIEF.md) · [리뷰 절차](docs/core/REVIEW-PROTOCOL.md) · [구조 정책](docs/code-structure-policy.md)
 

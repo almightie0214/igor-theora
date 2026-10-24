@@ -8,7 +8,7 @@
 
 DESIGN §3.3의 세 층(순수 로직 표 테스트, 가짜 Git·실행기·provider의 엔진·명령 계약, 지정 다섯 파일의 실제 실행 스모크)을 따른다. 테스트 필요 기준은 DESIGN §3.3, 이 목록과 최상위 Test 이름의 대응은 `TestContractList`가 검사한다. `os/exec` 허용 파일 목록은 `core/policy/tests_test.go`가 고정한다. 허용 목록은 기존 항목을 삭제하거나 같은 패키지의 지정 최종 파일로 교체만 하며 다섯 파일 밖으로 늘리지 않는다.
 
-이 목록은 현재 약속을 정한 것이지 기존 테스트가 이미 1:1로 바뀌었다는 보고가 아니다. 후속 정리 Task가 같은 이름의 테스트로 묶으며 이 Task에서는 테스트·제품 코드를 바꾸지 않는다. 같은 계약의 성공·거부·취소·재기동·경계 입력은 한 테스트의 표에 둔다. 여러 패키지에 비슷한 이름이 있어도 생산자 저장 계약, 소비자 동작 계약, 명령의 외부 응답은 서로 다른 경계다.
+이 목록의 패키지별 계약 이름과 최상위 `Test<계약 이름>`은 1:1로 대응하며 `TestContractList`가 실제 저장소와 fixture에서 이를 검사한다. 같은 계약의 성공·거부·취소·재기동·경계 입력은 한 테스트의 표에 둔다. 여러 패키지에 비슷한 이름이 있어도 생산자 저장 계약, 소비자 동작 계약, 명령의 외부 응답은 서로 다른 경계다.
 
 DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문서다. 현행 규칙과 그 이유는 해당 장 본문을 따른다. Task의 직접 통합·전체 리뷰는 §4.3·§4.9, 절차 규칙 알림은 §7.8이 정한다. AGENTS.md의 하네스 우선·Task 범위·엔진 소유 병합·Goal review·step cap 없음·검증 원문 보고는 각각 아래 RoleInstructions, SubmitScope, TaskMerge, GoalReview, RunLimits, RoleFiles에 대응한다.
 
@@ -72,7 +72,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 ## core/config
 
 - ShownModelCapabilities — 보일 모델의 이름과 능력을 원자 저장하고 미확인·빈 능력을 구별하며 목록 밖 능력·잘못된 형식·revision 충돌을 처리한다. — DESIGN §11.3·§11.6
-- ConfigParsing — 파일과 같은 바이트의 파싱은 동일한 기본값(provider별 캐시 유지·압축 비율 50 포함)을 적용하고 압축 비율은 50–95 정수만 받으며 허용되지 않은 값을 일관되게 거부하며 모르는 키는 경로를 모아 버리고 프로젝트 경로는 언제나 설정 파일의 위치에서 구한다. `project.settings`가 있으면 그 디렉터리의 `theora.json`이 `project` 밖 키를 주고 자기 파일은 `project`만 주며 자기 파일의 다른 키는 버린 키로 보고하고, 키가 없으면 지금처럼 자기 파일 하나의 결과가 그대로다. 자기 `project`와 공용 `project`는 로더의 다른 키와 같이 대소문자를 구분하지 않고 알아보므로 `PROJECT`도 유효하며, 공용 파일의 `project`는 어떤 표기로도 결과에 들어가지 않는다. 자기 디렉터리를 가리키는 것도 유효하며 그때 결과는 키 없는 경우와 같다. 같은 최상위 키가 여러 번 나오는 입력은 한 파일일 때와 같이 필드별로 합쳐 읽으므로, `limits`를 두 번 쓴 공용 파일의 두 한도가 모두 남고 자기 파일의 두 번째 `project` 객체가 첫 객체의 `branch`·`settings`를 지우지 않는다. — DESIGN §11.1·§4·§5.1
+- ConfigParsing — 파일과 같은 바이트의 파싱은 동일한 기본값(provider별 캐시 유지·압축 비율 50 포함)을 적용하고 압축 비율은 50–95 정수만 받으며 허용되지 않은 값을 일관되게 거부하며 모르는 키는 경로를 모아 버리고 프로젝트 경로는 언제나 설정 파일의 위치에서 구한다. `project.settings`가 있으면 그 디렉터리의 `theora.json`이 `project` 밖 키를 주고 자기 파일은 `project`만 주며 자기 파일의 다른 키는 버린 키로 보고하고, 키가 없으면 지금처럼 자기 파일 하나의 결과가 그대로다. 자기 `project`와 공용 `project`는 로더의 다른 키와 같이 대소문자를 구분하지 않고 알아보므로 `PROJECT`도 유효하며, 공용 파일의 `project`는 어떤 표기로도 결과에 들어가지 않는다. 자기 디렉터리를 가리키는 것도 유효하며 그때 결과는 키 없는 경우와 같다. 같은 최상위 키가 여러 번 나오는 입력은 한 파일일 때와 같이 필드별로 합쳐 읽으므로, `limits`를 두 번 쓴 공용 파일의 두 한도가 모두 남고 자기 파일의 두 번째 `project` 객체가 첫 객체의 `branch`·`settings`를 지우지 않는다. — DESIGN §11.1·§4
 - RoleConfiguration — 역할 목록은 명시값·상속·선택 역할 끄기를 구분하고 object의 상속 적용 뒤에도 배열과 같이 빈 provider·model·effort를 로드 오류로 거부하며 유효한 provider·모델·effort·tier만 실행 설정으로 만든다. — DESIGN §11.2·§12.1
 - ContextWindow — 모델 창은 저장 능력·provider 카탈로그·알려진 표 순으로 결정하고 모르는 모델은 역할 항목에 창이 있어도 실행하지 않으며 역할 항목은 창을 저장하지 않는다. — DESIGN §11.2
 - ConfigWrites — 역할·보일 모델·limits(병렬 수와 압축 비율을 원자 저장)·retro·비서·provider별 캐시 유지 설정 저장은 revision 충돌·동시 writer·검증 실패 때 기존 파일을 유지하고 해당 설정 밖의 아는 키를 보존하고 모르는 키는 남기지 않는다. 중복(대소문자 무시) 최상위 키나 소문자가 아닌 아는 최상위 키는 키 이름을 담은 오류로 저장을 거부하고 파일 바이트를 그대로 둔다. 저장은 게시할 판본 그대로(새 자기 바이트와 그것이 가리키는 공용 파일의 병합)를 검증하므로 `project.settings`가 자기 디렉터리인 파일에서도 게시 뒤 읽기에서 거부될 판본을 쓰지 않는다. — DESIGN §11.6
@@ -145,7 +145,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GateAffected — affected는 현재 정의의 placeholder만 결정된 패키지로 확장하며 빈 결과는 해당 명령을 생략하고 실패·잘림은 gate 실패다. — DESIGN §6
 - GateProcess — 전체 명령 목록의 deadline이나 취소는 자식 process tree를 끝내고 출력 핸들이 남아도 반환을 무기한 막지 않으며, desktop 실행은 창을 보이고 launcher가 먼저 끝나도 stop이 그 그룹(손자 포함)을 끝내고 launcher를 회수하며 두 번째 stop은 아무것도 하지 않는다. — DESIGN §6
 - GateOutput — 출력은 정해진 상한·생략량과 UTF-8 경계를 지키며 진행·명령 종료·실패 요약과 원문 읽기를 제공한다. — DESIGN §6·§4.3·§7.4
-- GateEnvironment — gate 자식은 허용 환경만 상속하고 run별 임시 디렉터리를 쓰며 종료·재기동 때 남은 임시 자료를 정리한다. — DESIGN §6
+- GateEnvironment — gate 자식은 허용 환경만 상속하고 호출자가 지정한 TMP·TEMP·TMPDIR를 적용하며 THEORA_BUDGET_FILE은 명시적으로 전달한 값만 쓴다. — DESIGN §6
 
 ## core/gitops
 
@@ -182,7 +182,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - BudgetMeasurement — 저장소 예산은 지정 범위의 Go 토큰 줄·패키지·테이블을 재고 잘못된 예산 입력이나 측정 실패를 성공으로 숨기지 않는다. — DESIGN §3.1·§3.4
 - DuplicateScan — 저장소의 정규화 본문이 같은 6줄 이상 함수 묶음을 테스트·vendor 밖에서 물리 줄로 결정적으로 세고, Go 파일이 없으면 빈 결과를 내며 파싱 실패를 0으로 숨기지 않는다 — DESIGN §12.8
 - ContractSeparation — 공용 하네스는 다른 프로젝트에 Theora 저장소 전용 규칙을 강요하지 않고 역할별 규칙은 지정 파일에 둔다. — DESIGN §12
-- LessonsFormat — 교훈 digest는 유형별 When·Don't·Fix와 합친 id의 유일성을 지켜 잘못된 갱신을 gate에서 거부한다. — DESIGN §12.7
+- LessonsFormat — 교훈 digest 형식 검사는 fixture의 유형별 When·Don't·Fix와 합친 id의 유일성을 검사하고 잘못된 입력을 거부하며 저장소의 운영 digest는 검사하지 않는다. — DESIGN §12.7
 
 ## core/store
 
@@ -234,7 +234,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## cmd/gatetest
 
-- GateTestExecution — 패키지 테스트를 정해진 그룹·인자로 실행하고 목록 조회·자식 실패에서 멈추며 취소 때 실행 중 자식을 끝낸다. — DESIGN §3.3·§6
+- GateTestExecution — 패키지 테스트를 정해진 그룹·인자로 실행하고 목록 조회·자식 실패에서 멈추며 자식의 취소 오류도 실패로 보고한다. 프로세스 트리 종료는 gate 실행기가 맡는다. — DESIGN §3.3·§6
 
 ## cmd/structurecheck
 
@@ -307,7 +307,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## 계약이 아닌 것
 
-아래는 base `8fc72365fafb4d639bdd3f1dcc71706ac46428fe`의 `core/*`·`cmd/*` 최상위 `Test…` 이름을 대조한 목록이다. Go AST로 수신자 없는 `Test…(*testing.T)` 선언 2,375개·패키지별 접두어 460개를 대조했으며 `TestMain`과 raw string 안의 가짜 선언은 세지 않았다. 접두어는 `Test` 뒤 첫 CamelCase 단어(약어는 한 단어, E2E는 별도 묶음, Backoff429·Plain429는 숫자까지)로 묶는다. **접두어 자체는 보호 단위가 아니다.** 위와 정확히 같은 이름만 보호 계약명이며 아래 통합 대상은 기존 입력 사례의 목적지를 설명할 뿐 기존 함수 전부를 보존하라는 뜻이 아니다. 넓은 접두어에 여러 약속이 섞인 경우 위 계약의 의미로 다시 나눈다. 표의 접두어는 모두 `Test`를 생략했다.
+**테스트 이름의 접두어 자체는 보호 단위가 아니다.** 위 목록과 정확히 같은 이름만 보호 계약명이다. 입력·실패 분기는 해당 계약의 표에서 검사하며 구현·fixture·표현만 고정하는 별도 계약은 두지 않는다. 아래 표는 계약 경계에 따른 분류이며 접두어의 `Test`는 생략했다.
 
 ### 통합할 입력·실패 분기
 

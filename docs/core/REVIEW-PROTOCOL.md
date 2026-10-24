@@ -1,6 +1,6 @@
 # PR 리뷰 절차
 
-> 이 문서는 **아무 문맥도 없는 새 리뷰 세션**이 그대로 따라 할 수 있도록 쓴다. 따르는 쪽은 둘이다: 운영 세션이 새 컨텍스트로 띄운 사람 쪽 리뷰어(예: read-only Codex 세션)와 Theora의 reviewer run(`roles/reviewer/agent.md`가 이 문서를 가리킨다). 둘이 다른 곳은 그 자리에 적었다.
+> 이 문서는 **아무 문맥도 없는 새 리뷰 세션**이 그대로 따라 할 수 있도록 쓴다. 따르는 쪽은 둘이다: 운영 세션이 새 컨텍스트로 띄운 사람 쪽 리뷰어(예: read-only Codex 세션)와 Theora의 reviewer run(`roles/reviewer/theora.md`가 이 문서를 가리킨다). 둘이 다른 곳은 그 자리에 적었다.
 > 리뷰어는 이 문서, Goal 카드·Task spec·`allowed`(Goal 리뷰는 `# Goal`·`# Task merges`·`# Files now`, 설계 리뷰는 사람 쪽의 설계 초안·Goal 카드 또는 채팅 packet의 `# Design`·`# Goal card`), spec이 가리키는 [`docs/core/DESIGN.md`](DESIGN.md)의 절과 §3, 실제 diff, 실행한 검사의 원문만을 근거로 판정한다.
 > 구현자의 PR 설명·commit 메시지·댓글·`submit.summary`는 대조할 주장이지 근거가 아니다.
 
@@ -32,7 +32,7 @@ Goal 카드의 출처는 엔진 리뷰의 packet, 사람 쪽의 `.theora/goals/`
 
 읽는 순서: Goal별 설계 파일과 Goal 카드·Task spec·`allowed`(Goal 리뷰는 `# Goal`·`# Task merges`·`# Files now`) → spec이 가리키는 DESIGN 절, §3(예산·규칙), §1.2·§1.3(단순화·미룬 것) → diff 전체(설계 리뷰는 설계안 전체). diff를 읽기 전에 설계를 읽는다. **`docs/core/DESIGN.md`는 목차다. 필요한 절의 파일만 읽는다** (`docs/core/design/`, DESIGN §12). 절 §N의 파일 이름은 `docs/core/DESIGN.md` 목차에 있다. 이름을 짐작하지 말고 목차나 `list_dir docs/core/design`으로 확인한다. spec이 절을 가리키지 않으면 목차에서 변경 파일이 속한 절을 찾아 해당 파일을 읽는다.
 
-diff가 이 문서나 `roles/reviewer/agent.md`를 바꾸면 base의 판본으로 판정한다. 리뷰받는 PR이 자기 리뷰 기준을 바꾸지 못한다. 그 변경 자체는 설계 변경으로 §4에서 읽는다.
+diff가 이 문서나 `roles/reviewer/agent.md`·`roles/reviewer/theora.md`를 바꾸면 base의 판본으로 판정한다. 리뷰받는 PR이 자기 리뷰 기준을 바꾸지 못한다. 그 변경 자체는 설계 변경으로 §4에서 읽는다.
 
 ## 2. 기계 검사
 
@@ -40,7 +40,7 @@ diff가 이 문서나 `roles/reviewer/agent.md`를 바꾸면 base의 판본으�
 
 리뷰 증거용 사람 gate는 전체 테스트를 선택하는 `theora gate --all`을 권한다.
 
-merge 조건의 기계 검사는 `theora gate`(또는 `go run ./cmd/theora gate`) 하나다. 저장소 루트의 `theora.gate.json`을 실행하며(DESIGN §6) build·vet·변경 영향 패키지 테스트(`{affected}`, `--all`이면 전체)·structurecheck(gofmt 포함)가 든다. `.go`가 바뀌면 `core/policy`(import 방향, §3.1 줄 수, §3.2 금지 어휘 등 §3.4)가 affected에 든다.
+merge 조건의 기계 검사는 `theora gate`(또는 `go run ./cmd/theora gate`) 하나다. 저장소 루트의 `theora.gate.json`을 실행하며(DESIGN §6) build·vet·변경 영향 패키지 테스트(`{affected}`, `--all`이면 전체)·structurecheck(gofmt 포함)·uicheck가 든다. `.go`가 바뀌면 `core/policy`(import 방향, §3.1 줄 수, §3.2 금지 어휘 등 §3.4)가 affected에 든다.
 
 - 하나라도 실패하면 **그 자체로 `CHANGES_REQUESTED`** 다. 실패 원문을 finding에 붙인다. "Windows에서는 통과한다"는 설명은 Linux 실패를 면제하지 않는다 (DESIGN §3.2: 모든 테스트는 양쪽에서 통과).
 - **명령을 실행할 수 있는 리뷰어**는 PR head에서 직접 돌린다.
@@ -74,7 +74,7 @@ Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제�
 - **Git.** `--force`·`reset --hard`·`clean`·허용 밖 `push`의 존재, `update-ref`에 expected_old 누락, 사용자 worktree를 건드리는 경로, hooks 비활성화 누락.
 - **파일시스템.** worktree 밖 경로 탈출(`..`, 절대 경로, symlink), `.git`·`.theora` 접근, 임시 파일·임시 저장소 정리.
 - **재기동.** 실행 중 중단·재시작 뒤의 상태: `running`으로 남은 run, 메모리에만 있던 답·대기·비교 집합, 남은 worktree. §4.6 reset과 §4.7 재진입이 그것을 닫거나 잇는가.
-- **운영과의 동거.** 테스트·gate가 같은 머신에서 도는 운영 엔진의 자원을 건드리는가: 고정 포트(UI 7470), 실제 `.theora/data`·`config`·`runtime`, 사용자 홈의 자격 파일, 실제 provider·`gh`·네트워크(§3.3: `THEORA_LIVE` 밖에서는 network 없음).
+- **운영과의 동거.** 테스트·gate가 같은 머신에서 도는 운영 엔진의 자원을 건드리는가: 고정 포트(UI 7470), 실제 `.theora/data`·`config`·`runtime`, 사용자 홈의 자격 파일, 실제 provider·`gh`·네트워크(§3.3: 외부 network 없이 검사).
 - **UI.** `cmd/theora/console/`를 바꾸는 diff는 [UI 디자인 표준](ui-design-standard.md)(모양)과 [UI/UX 원칙](uiux-principles.md)(동작)으로 읽는다. 표준 §10 금지 목록 위반, 토큰 밖 색·치수·굵기, 원칙의 '하지 말 것'에 해당하는 변경은 blocking이다. 기존 셀에 새 기능을 덧붙여 행 높이·열 폭·위계를 깨는 변경도 blocking이다. UI 기준은 설계·구현·리뷰가 따르는 지침이다. gate는 콘솔 화면의 UI 기준 세부(스타일·크기)를 전수 검사하지 않으며, 테스트는 동작을 본다. 리뷰어는 기준 위반을 diff에서 지적할 수 있지만, 전수 브라우저 검사를 요구하지 않는다.
 - **테스트 품질.** 테스트가 실제 요구를 검증하는가, 아니면 구현을 반복 기술하는가. 실패해야 하는 입력(사이클, 중복 id, 거부되어야 할 경로, conflict)이 있는가. fake가 production 코드 경로를 우회하는가. 전체 테스트 시간 상한(§3.3)을 깎아 먹는 대기가 있는가. 새 테스트가 TESTS.md 계약 없이 구현 분기를 검사하면 blocking이다. 계약 하나에 top-level 테스트 하나이며 입력 변형은 그 안의 표로 둔다. 더해진 테스트 함수·TESTS.md 계약 줄·표 줄마다 DESIGN §3.3 필요한 테스트 기준을 확인하고 어긋나면 기준을 짚어 blocking이다. `os/exec` 허용 목록은 DESIGN §3.3의 다섯 최종 파일 밖으로 늘리면 blocking이다 (기존 목록의 축소·같은 패키지의 지정 최종 파일로 교체만 허용).
 - **예산.** 파일·함수가 권장 상한을 넘으면 PR 설명에 사유가 있는가. 예산 증가의 측정·승인 기록이 있는가 (DESIGN §3.1). "분할만 하고 책임은 그대로"인 기계적 쪼개기는 사람이 잡는다.
