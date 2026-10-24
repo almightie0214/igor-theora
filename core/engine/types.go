@@ -249,9 +249,10 @@ type Engine struct {
 	settingsMu              sync.Mutex // guards roles, limits and run_allow after New
 	settingsVersion         uint64
 	stopMu                  sync.Mutex         // serializes Run shutdown and Leave
-	leaving                 bool               // guarded by mu
-	runCancel               context.CancelFunc // guarded by mu
-	runDone                 chan struct{}      // guarded by mu
+	runMu                   sync.Mutex         // lifetime publication only; never held during tick work
+	leaving                 bool               // guarded by runMu
+	runCancel               context.CancelFunc // guarded by runMu
+	runDone                 chan struct{}      // guarded by runMu
 	stopped                 bool               // guarded by stopMu
 	stopResult              error              // guarded by stopMu
 	stageMu                 sync.Mutex         // serializes attempt run transitions and switch commitment

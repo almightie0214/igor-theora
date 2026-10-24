@@ -413,14 +413,20 @@ func (e *Engine) applyCompleted(ctx context.Context, task graph.Task, result out
 func (e *Engine) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	e.mu.Lock()
-	if e.stopping {
-		e.mu.Unlock()
+	e.runMu.Lock()
+	if e.leaving {
+		e.runMu.Unlock()
 		return nil
 	}
 	e.runCancel, e.runDone = cancel, make(chan struct{})
 	defer close(e.runDone)
+	e.runMu.Unlock()
+	e.mu.Lock()
+	stopping := e.stopping
 	e.mu.Unlock()
+	if stopping {
+		return nil
+	}
 	e.providerMu.Lock()
 	e.runCtx = ctx
 	e.providerMu.Unlock()
@@ -448,12 +454,15 @@ func (e *Engine) Run(ctx context.Context) error {
 
 // Leave keeps the Store owned until Run and all workers have stopped.
 func (e *Engine) Leave(ctx context.Context) error {
-	e.mu.Lock()
-	e.leaving, e.stopping = true, true
+	e.runMu.Lock()
+	e.leaving = true
 	cancel, done := e.runCancel, e.runDone
 	if cancel != nil {
 		cancel()
 	}
+	e.runMu.Unlock()
+	e.mu.Lock()
+	e.stopping = true
 	e.mu.Unlock()
 	if done != nil {
 		<-done
@@ -467,11 +476,14 @@ func (e *Engine) stop(parent context.Context) error {
 	if e.stopped {
 		return e.stopResult
 	}
+	e.runMu.Lock()
+	leaving := e.leaving
+	e.runMu.Unlock()
 	e.mu.Lock()
 	e.stopping = true
 	ctx := context.WithoutCancel(parent)
 	cancel := func() {}
-	if !e.leaving {
+	if !leaving {
 		ctx, cancel = e.deps.Clock.WithTimeout(ctx, 30*time.Second)
 	}
 	defer cancel()

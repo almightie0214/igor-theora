@@ -140,8 +140,9 @@ func caseRebuildHostSafety(t *testing.T) {
 	f.deps.Gate, f.deps.Switch = g, s
 	f.e = New(f.deps)
 	entered := make(chan context.Context)
-	f.provider.set("t2/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("t2/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n > 0 {
+			requireText(t, requestText(req), "# Restart")
 			return writeSubmit("t2.txt", "continued\n"), nil
 		}
 		entered <- ctx
@@ -169,17 +170,30 @@ func caseRebuildHostSafety(t *testing.T) {
 	if err != nil || !safe || requestCtx.Err() == nil {
 		t.Fatalf("safe switch did not cancel work: safe=%t error=%v request=%v", safe, err, requestCtx.Err())
 	}
-	if err := f.e.stop(f.ctx); err != nil {
+	awaitAttempt(f, f.e.active[taskKey{"g1", "t2"}])
+	f.tick() // The completion wake can run before the host calls Leave.
+	if task := f.task("t2"); task.Status != graph.Running {
+		t.Fatal("switch completion became an ordinary failure", task)
+	}
+	if err := f.e.Leave(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	if run := runsAt(f.runs("t2"), "implement")[0]; run.Status != "interrupted" || f.task("t2").Status != graph.Running {
 		t.Fatalf("switch did not retain attempt: %+v, %+v", run, f.task("t2"))
 	}
 	s.pending = false
+	continueAfterSwitch(t, f)
+}
+
+func continueAfterSwitch(t *testing.T, f *fixture) {
 	f.e = New(f.deps)
 	f.done()
-	if f.task("t2").Attempt != 1 {
-		t.Fatal("switch restarted a new attempt")
+	if f.task("t2").Attempt != 1 || len(runsAt(f.runs("t2"), "prepare")) != 1 {
+		t.Fatal("switch restarted preparation instead of continuing", f.runs("t2"))
+	}
+	implement := runsAt(f.runs("t2"), "implement")
+	if len(implement) != 2 || implement[1].Round != implement[0].Round || implement[1].Worktree != implement[0].Worktree {
+		t.Fatal("switch changed round or worktree", implement)
 	}
 }
 

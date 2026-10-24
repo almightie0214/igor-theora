@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 	"os"
@@ -427,6 +428,35 @@ func TestProjectLeave(t *testing.T) {
 	t.Parallel()
 	t.Run("tick joins without deadline", func(t *testing.T) { checkProjectLeave(t, false) })
 	t.Run("Run joins before returning", func(t *testing.T) { checkProjectLeave(t, true) })
+	t.Run("design publication cancels before tick lock", checkLeaveDesignPublication)
+}
+
+func checkLeaveDesignPublication(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	updateDesign(t, f, "Pending publication\n")
+	entered := make(chan context.Context, 1)
+	f.e.deps.Git = publicationGit{Git: f.git, fetch: func(ctx context.Context, _, _ string) (gitops.CommandResult, error) {
+		entered <- ctx
+		<-ctx.Done()
+		return gitops.CommandResult{}, ctx.Err()
+	}}
+	runDone, left := make(chan struct{}), make(chan struct{})
+	var runErr, leaveErr error
+	go func() { runErr = f.e.Run(f.ctx); close(runDone) }()
+	t.Cleanup(func() { f.cancel(); <-runDone })
+	fetchCtx := awaitSignal(t, f.waitCtx, entered)
+	go func() { leaveErr = f.e.Leave(f.ctx); close(left) }()
+	t.Cleanup(func() { f.cancel(); <-left })
+	awaitSignal(t, f.waitCtx, fetchCtx.Done())
+	awaitSignal(t, f.waitCtx, left)
+	awaitSignal(t, f.waitCtx, runDone)
+	if leaveErr != nil || !errors.Is(runErr, context.Canceled) {
+		t.Fatal("publication did not join after Leave", leaveErr, runErr)
+	}
+	goal, err := f.db.Goal(f.ctx, "g1")
+	if err != nil || goal.DesignPublished != "" || f.task("t1").Status == graph.Running || len(f.calls("PushCommit")) != 0 {
+		t.Fatal("cancelled publication started work", goal, err, f.task("t1"))
+	}
 }
 
 func checkProjectLeave(t *testing.T, run bool) {
