@@ -101,7 +101,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - HeadSynchronization — 재진입·capture에서 움직인 head를 안전하게 맞추고 편집·pending merge를 잃지 않으며 병합하지 못한 head와 submit 절차를 알리고 동기화한 새 tree를 검사 없이 통과시키지 않는다. — DESIGN §4.3-3·§4.7·§4.8
 - AttemptInheritance — 실패한 작업·출력을 먼저 남기고 다음 attempt가 소유·HEAD·남은 변경을 확인해 이어받거나 안전하게 새 작업을 시작하며 새 대화와 이어지는 대화 모두에 병합하지 못한 head와 submit 절차를 알린다. — DESIGN §4.7
 - AttemptBaseFetch — 보통 Task는 새 worktree·이어받기 모두 upstream fetch 뒤의 head를 base로 쓰고 fetch 실패는 기존 ref로 진행하며 비교 base는 고정한다. — DESIGN §4.3-1·§4.7
-- Restart — 중단된 단계는 기록·worktree·호출 쌍을 검증해 재진입하고 이미 게시한 후보나 끝난 tool을 다시 적용하지 않으며 Refresh 쌍은 대화·이월 토큰·시간·target에 영향을 주지 않는다. 열린 원인 판정 자식은 interrupted로 닫아 다시 판정하고 succeeded 결과는 안내 저장 전 재시작에도 재사용하며 lane 재진입 안내에는 implement 자식만 포함한다. — DESIGN §4.6·§4.7
+- Restart — 중단된 단계는 기록·worktree·호출 쌍을 검증해 재진입하고 이미 게시한 후보나 끝난 tool을 다시 적용하지 않으며, look 결과 저장 뒤의 미전달 이미지는 다음 요청에 유지하고 completed 본 응답 저장 뒤에는 이름만 남기며 Refresh 쌍은 대화·이월 토큰·시간·target에 영향을 주지 않는다. 열린 원인 판정 자식은 interrupted로 닫아 다시 판정하고 succeeded 결과는 안내 저장 전 재시작에도 재사용하며 lane 재진입 안내에는 implement 자식만 포함한다. — DESIGN §4.6·§4.7·§7.2
 - ProviderContinuation — provider 장애는 attempt를 소모하지 않고 backoff·인증 해제 뒤 같은 round의 작업·대화·남은 예산을 잇는다. — DESIGN §4.4·§4.7
 - AnswerContinuation — 질문의 답은 작업·현재 지적·남은 예산과 함께 같은 attempt·round로 전달하고 복원할 수 없을 때만 prepare로 돌아간다. — DESIGN §4.7
 - TaskStop — 계약 1의 종료와 우선 후보를 위한 양보는 실제 종료·정리 뒤 자료와 attempt를 유지해 paused로 만들고 최신 시작 의도나 이미 게시된 done을 되돌리지 않으며, 양보는 실행 선택을 유지하고 오래된 판단·부분 종료로 우선 후보의 자리를 빼앗지 않는다. — DESIGN §4.2·§4.5·§4.10

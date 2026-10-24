@@ -301,7 +301,8 @@ type cacheRecord struct {
 
 type responseRecord struct {
 	codex.Response
-	Cache any `json:"Cache"`
+	Cache         any  `json:"Cache"`
+	LookDelivered bool `json:"look_delivered,omitempty"`
 }
 
 // Cache comparisons exclude compaction requests, which use a different prompt.
@@ -400,7 +401,7 @@ func toolsKey(tools []codex.ToolSpec) []byte {
 	return key
 }
 
-func storedResponse(resp codex.Response, record cacheRecord, judged bool) any {
+func storedResponse(resp codex.Response, record cacheRecord, judged bool) responseRecord {
 	add := cacheCosts(resp.Usage, "")
 	for key, value := range record.Add {
 		add[key] = value

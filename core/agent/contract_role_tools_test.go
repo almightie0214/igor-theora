@@ -270,7 +270,7 @@ func checkLookInputBoundary(t *testing.T) {
 	if !denied || !strings.HasPrefix(out, "tool_denied:") {
 		t.Fatalf("unavailable look: %s denied=%v", out, denied)
 	}
-	for _, raw := range []string{`{}`, `null`, `[]`, `{} {}`, `{"path":null}`, `{"path":" "}`, `{"path":42}`, `{"path":"a","url":"b"}`, `{"path":"a","evidence":"b"}`, `{"url":"a","evidence":"b"}`, `{"path":"a","url":""}`, `{"path":"a","other":1}`, `{"url":"a","width":null}`, `{"url":"a","height":"1"}`} {
+	for _, raw := range []string{`{}`, `null`, `[]`, `{} {}`, `{"path":null}`, `{"path":" "}`, `{"path":42}`, `{"path":"a","url":"b"}`, `{"path":"a","evidence":"b"}`, `{"url":"a","evidence":"b"}`, `{"path":"a","url":""}`, `{"path":"a","other":1}`, `{"url":"a","width":null}`, `{"url":"a","height":"1"}`, `{"path":"screen.png","URL":"http://localhost/"}`, `{"path":"","Evidence":"look-1.png"}`, `{"path":"screen.png","Width":1440}`} {
 		t.Run(raw, func(t *testing.T) {
 			s := Spec{Look: func(context.Context, LookRequest) (string, codex.Image, error) {
 				t.Fatal("invalid input reached callback")
@@ -315,6 +315,7 @@ func checkLookImageLifetime(t *testing.T) {
 			second.CallID = "look-again"
 			s, p := testSpec(t, response(first), response(second), response(call(tc.terminal, tc.args)))
 			s.Role = tc.role
+			s.Sink = func(string, json.RawMessage) error { return nil }
 			image := codex.Image{Mime: "image/png", Data: []byte("exact stored bytes")}
 			var seen []LookRequest
 			s.Look = func(_ context.Context, args LookRequest) (string, codex.Image, error) {

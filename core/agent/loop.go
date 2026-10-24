@@ -76,7 +76,7 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	l := loop{spec: spec, started: spec.Clock.Now(), lastTarget: spec.PriorTarget, cache: spec.PriorCache.state()}
 	l.result.Conversation.Items = []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet, Images: spec.Images}}
 	if spec.Prior != nil {
-		l.result.Conversation.Items = append([]codex.Item(nil), spec.Prior.Items...)
+		l.result.Conversation.Items = lookConversation(spec.Prior.Items)
 		l.result.Conversation.CharsPerToken = spec.Prior.CharsPerToken
 	}
 	if spec.RoundMessage != "" {
@@ -249,9 +249,7 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 	l.responses++
 	record, judged := l.cache.judge(req, l.lastRequestAt, resp)
 	l.cache = cacheNext(req, l.lastRequestAt, resp)
-	err = l.emit(ModelResponse, storedResponse(resp, record, judged))
-	l.clearLookImages(resp.Status, err)
-	return resp, err
+	return resp, l.recordMainResponse(req, resp, record, judged)
 }
 
 func (l *loop) emit(kind string, value any) error {
@@ -485,6 +483,8 @@ func (l *loop) finishCall(call codex.Item, out string, stats batchStats) error {
 		payload = map[string]string{"type": item.Kind, "call_id": item.CallID, "name": item.Name, "output": item.Output}
 	case stats.items > 0:
 		payload = map[string]any{"type": item.Kind, "call_id": item.CallID, "output": item.Output, "items": stats.items, "failed": stats.failed}
+	case stats.look != nil:
+		payload = map[string]any{"type": item.Kind, "call_id": item.CallID, "output": item.Output, "look": stats.look}
 	}
 	if err := l.emit(ToolResult, payload); err != nil {
 		return err

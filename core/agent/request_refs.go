@@ -149,9 +149,12 @@ func responseRefItem(fields map[string]json.RawMessage, responses [][]codex.Item
 func EventItems(event EventRecord) ([]codex.Item, error) {
 	switch event.Kind {
 	case ModelResponse:
-		return modelEventItems([]byte(event.Payload))
+		return responseConversationItems([]byte(event.Payload))
 	case ToolResult:
-		var header struct{ Type string }
+		var header struct {
+			Type string
+			Look *codex.Item
+		}
 		if err := json.Unmarshal([]byte(event.Payload), &header); err != nil {
 			return nil, err
 		}
@@ -161,7 +164,11 @@ func EventItems(event EventRecord) ([]codex.Item, error) {
 		}
 		var item codex.Item
 		err := json.Unmarshal([]byte(event.Payload), &item)
-		return []codex.Item{item}, err
+		items := []codex.Item{item}
+		if header.Look != nil {
+			items = append(items, *header.Look)
+		}
+		return items, err
 	default:
 		return nil, nil
 	}
