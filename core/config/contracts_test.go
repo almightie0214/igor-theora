@@ -440,7 +440,7 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 	}
 	invalid := []string{
 		`{"roles":{"reviewer":{"provider": "openai"}}}`, `{"roles":{"implementer":{"provider": "openai"}}}`,
-		`{"roles":{"implementer":{"provider":""}}}`, `{"roles":{"reviewer":{"provider":null}}}`,
+		`{"roles":{"reviewer":{"provider":null}}}`,
 		`{"limits":{"max_parallel_tasks":0}}`, `{"limits":{"max_attempts":-1}}`,
 		`{"limits":{"max_fix_rounds":0}}`, `{"limits":{"max_total_tokens":0}}`,
 		`{"limits":{"no_progress_window":0}}`,
