@@ -212,7 +212,7 @@ func checkCheckpointMemoryAsk(t *testing.T, f *fixture, chat int64) {
 	})
 	f.tick()
 	awaitSignal(t, f.waitCtx, clock.entered)
-	asks, err := f.db.PendingAssistantAsks(f.ctx, f.clock.Now())
+	asks, err := f.db.PendingAssistantAsks(f.ctx)
 	designOK(t, err)
 	if len(asks) != 1 || asks[0].Path != path {
 		t.Fatal("checkpoint taint did not require a memory approval", asks)

@@ -50,7 +50,7 @@ func (s *Store) AssistantRunActive(ctx context.Context, runID int64) (bool, erro
 	return active, err
 }
 
-func (s *Store) PendingAssistantAsks(ctx context.Context, now time.Time) ([]AssistantAsk, error) {
+func (s *Store) PendingAssistantAsks(ctx context.Context) ([]AssistantAsk, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT e.run_id,json_extract(e.payload,'$.assistant_ask')
  FROM (SELECT id FROM runs WHERE status='running' AND stage='design') r
  CROSS JOIN events e ON e.run_id=r.id AND e.kind='note'
@@ -71,16 +71,16 @@ func (s *Store) PendingAssistantAsks(ctx context.Context, now time.Time) ([]Assi
 		if err := json.Unmarshal([]byte(raw), &ask); err != nil {
 			return nil, err
 		}
-		if now.Before(ask.At.Add(10 * time.Minute)) {
-			asks = append(asks, ask)
-		}
+		asks = append(asks, ask)
 	}
 	return asks, rows.Err()
 }
 
+const assistantDecisionSQL = `SELECT json_extract(payload,'$.assistant_decision.decision') FROM events WHERE run_id=? AND kind='note' AND json_valid(payload) AND json_extract(payload,'$.assistant_decision.seq')=? ORDER BY seq LIMIT 1`
+
 func assistantDecision(ctx context.Context, q rowReader, runID, seq int64) (string, error) {
 	var decision string
-	err := q.QueryRowContext(ctx, `SELECT json_extract(payload,'$.assistant_decision.decision') FROM events WHERE run_id=? AND kind='note' AND json_valid(payload) AND json_extract(payload,'$.assistant_decision.seq')=? ORDER BY seq LIMIT 1`, runID, seq).Scan(&decision)
+	err := q.QueryRowContext(ctx, assistantDecisionSQL, runID, seq).Scan(&decision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -91,11 +91,32 @@ func (s *Store) AssistantDecision(ctx context.Context, runID, seq int64) (string
 	return assistantDecision(ctx, s.db, runID, seq)
 }
 
+func assistantAskState(ctx context.Context, q rowReader, runID, seq int64) (string, error) {
+	var state string
+	err := q.QueryRowContext(ctx, `WITH current AS (SELECT (`+assistantDecisionSQL+`) AS decision)
+ SELECT CASE WHEN decision='closed' THEN 'closed' WHEN decision IS NOT NULL THEN 'decided'
+ WHEN (`+assistantActiveSQL+`) AND EXISTS(`+assistantAsksSQL+` AND e.run_id=? AND json_extract(e.payload,'$.assistant_ask.seq')=?)
+ THEN 'open' ELSE 'closed' END FROM current`, runID, seq, runID, runID, seq).Scan(&state)
+	return state, err
+}
+
+func (s *Store) AssistantAskState(ctx context.Context, runID, seq int64) (string, error) {
+	return assistantAskState(ctx, s.db, runID, seq)
+}
+
 func (s *Store) DecideAssistantAsk(ctx context.Context, runID, seq int64, decision, by string, now time.Time) (ask AssistantAsk, err error) {
-	if decision != "allow" && decision != "always" && decision != "deny" {
-		return ask, errors.New("invalid assistant decision")
-	}
-	if by != "human" {
+	switch by {
+	case "human":
+		switch decision {
+		case "allow", "always", "deny":
+		default:
+			return ask, errors.New("invalid assistant decision")
+		}
+	case "engine":
+		if decision != "closed" {
+			return ask, errors.New("invalid assistant decision")
+		}
+	default:
 		return ask, ErrInvalidBy
 	}
 	tx, err := s.beginRunRequest(ctx)
@@ -103,26 +124,19 @@ func (s *Store) DecideAssistantAsk(ctx context.Context, runID, seq int64, decisi
 		return ask, err
 	}
 	defer rollback(tx, &err)
-	var active bool
-	if err = tx.QueryRowContext(ctx, assistantActiveSQL, runID).Scan(&active); err != nil {
+	state, err := assistantAskState(ctx, tx, runID, seq)
+	if err != nil {
 		return ask, err
 	}
-	if !active {
+	switch state {
+	case "closed":
 		return ask, ErrAssistantAskExpired
+	case "decided":
+		return ask, ErrAssistantAskDecided
 	}
 	ask, err = readAssistantAsk(ctx, tx, runID, seq)
 	if err != nil {
 		return ask, err
-	}
-	if !now.Before(ask.At.Add(10 * time.Minute)) {
-		return ask, ErrAssistantAskExpired
-	}
-	prior, err := assistantDecision(ctx, tx, runID, seq)
-	if err != nil {
-		return ask, err
-	}
-	if prior != "" {
-		return ask, ErrAssistantAskDecided
 	}
 	if decision == "always" && ask.Rule == nil {
 		return ask, errors.New("assistant request has no always rule")

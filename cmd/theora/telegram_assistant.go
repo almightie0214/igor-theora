@@ -164,7 +164,17 @@ func (b *telegramBot) assistantReply(ctx context.Context, s *store.Store, m *tel
 	if !found {
 		return "", false
 	}
-	if !telegramCardText(m.Reply.Text, "🔐 비서 승인 요청 (10분)", true) ||
+	state, err := s.AssistantAskState(ctx, run, seq)
+	if err != nil {
+		return lang.Text(code, "비서 승인 요청 조회 실패"), true
+	}
+	switch state {
+	case "closed":
+		return lang.Text(code, "만료됨"), true
+	case "decided":
+		return lang.Text(code, "이미 처리됨"), true
+	}
+	if !telegramCardText(m.Reply.Text, "🔐 비서 승인 요청", true) ||
 		!(telegramCardText(m.Reply.Text, telegramAssistantInstructions, false) || telegramCardText(m.Reply.Text, telegramRunInstructions, false)) {
 		return lang.Text(code, "콘솔에서 결정하세요"), true
 	}
@@ -172,14 +182,19 @@ func (b *telegramBot) assistantReply(ctx context.Context, s *store.Store, m *tel
 	if decision == "" {
 		return lang.Text(code, "끝줄의 선택지로 답장하세요"), true
 	}
+	return b.assistantRecordDecision(ctx, s, m, run, seq, decision), true
+}
+
+func (b *telegramBot) assistantRecordDecision(ctx context.Context, s *store.Store, m *telegramMessage, run, seq int64, decision string) string {
+	code := lang.Current()
 	ask, err := s.DecideAssistantAsk(ctx, run, seq, decision, "human", time.Now())
 	switch {
 	case errors.Is(err, store.ErrAssistantAskDecided):
-		return lang.Text(code, "이미 처리됨"), true
+		return lang.Text(code, "이미 처리됨")
 	case errors.Is(err, store.ErrAssistantAskExpired):
-		return lang.Text(code, "만료됨"), true
+		return lang.Text(code, "만료됨")
 	case err != nil:
-		return lang.Text(code, "비서 결정 저장 실패"), true
+		return lang.Text(code, "비서 결정 저장 실패")
 	}
 	connectProjectWake(b.project, b.wake)
 	b.signals.publish(1)
@@ -187,10 +202,10 @@ func (b *telegramBot) assistantReply(ctx context.Context, s *store.Store, m *tel
 		r := ask.Rule
 		err = config.AddAssistantRule(settingsPath(), config.AssistantRule{Kind: r.Kind, Target: r.Target, Outside: r.Outside, Action: r.Action})
 		if err != nil {
-			return lang.Text(code, "허용했지만 규칙 저장 실패"), true
+			return lang.Text(code, "허용했지만 규칙 저장 실패")
 		}
 	}
-	return fmt.Sprintf(lang.Text(code, "비서 %s을 기록했습니다"), m.Text), true
+	return fmt.Sprintf(lang.Text(code, "비서 %s을 기록했습니다"), m.Text)
 }
 
 func telegramAssistantCard(a store.AssistantAsk) string {
@@ -199,7 +214,7 @@ func telegramAssistantCard(a store.AssistantAsk) string {
 	if a.Outside {
 		kind += lang.Text(code, " (샌드박스 밖)")
 	}
-	text := lang.Text(code, "🔐 비서 승인 요청 (10분)") + "\n" + kind + "\n"
+	text := lang.Text(code, "🔐 비서 승인 요청") + "\n" + kind + "\n"
 	switch a.Kind {
 	case "run":
 		argv, _ := json.Marshal(a.Argv)
@@ -243,7 +258,7 @@ func telegramAssistantNotices(ctx context.Context, s *store.Store, chat int64, n
 		text := telegramAssistantText(t, 4000)
 		notices = append(notices, telegramNotice{key: fmt.Sprintf("assistant-out:%d", t.ID), text: text})
 	}
-	asks, err := s.PendingAssistantAsks(ctx, now)
+	asks, err := s.PendingAssistantAsks(ctx)
 	if err != nil {
 		return nil, err
 	}

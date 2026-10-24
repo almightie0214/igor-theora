@@ -199,7 +199,7 @@ func consoleDesignAPI(r *http.Request, s *store.Store, project, home string) (an
 	if err == nil {
 		detail := value.(consoleRow)
 		for _, row := range detail["turns"].([]consoleRow) {
-			if err := assistantTurnFields(r.Context(), s, project, row, time.Now()); err != nil {
+			if err := assistantTurnFields(r.Context(), s, project, row); err != nil {
 				return nil, err, 500
 			}
 		}
