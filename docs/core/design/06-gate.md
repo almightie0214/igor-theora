@@ -72,7 +72,32 @@ round 메시지·reviewer packet·다음 attempt packet·병합 tree round와 ru
 
 ### 6.6 자식 환경과 임시 자료
 
-환경 상속 allowlist는 §13을 따른다. `THEORA_BUDGET_FILE`은 부모 환경에서 상속하지 않고 엔진이 candidate gate 자식에만 넣는다. 저장소 정책 검사는 그 파일의 main 상한+승인 증가분을 읽으며, 변수가 없으면 `ReadBudget(root)`를 쓴다. 병합 tree gate는 tree 안의 예산 파일을 읽는다. 예산 측정·승인·병합은 §3.1이 정한다.
+엔진 gate·에이전트 `run`·에이전트 git 읽기의 자식 환경은 `gate.Environment(overrides)` 하나가 아래 닫힌 이름 목록으로 만든다. 이름마다 부모 값을 그대로 읽고, 부모에 없는 이름은 건너뛴다. 접두나 패턴으로 고르지 않으므로 `LC_PROJECT_TOKEN` 같은 사용자 정의 이름은 섞이지 않는다. OS별 목록이나 분기는 없다.
+
+목록에 넣는 기준은 OS나 로그온 세션이 정하는 시스템·사용자 폴더 위치, 사용자·컴퓨터 이름, locale·시간대, 셸·실행 파일 탐색 정보다. 특정 도구의 설정이나 자격으로 가는 통로는 넣지 않는다. 이름을 더할 때는 도구의 실패 여부가 아니라 이 기준으로 판단하고 이 표를 고친다.
+
+| 범주·출처 | 이름 |
+| --- | --- |
+| Windows 로그온 환경 블록의 시스템·프로필·셸 | `ALLUSERSPROFILE APPDATA LOCALAPPDATA ProgramData ProgramFiles ProgramFiles(x86) ProgramW6432 CommonProgramFiles CommonProgramFiles(x86) CommonProgramW6432 SystemDrive SystemRoot windir ComSpec PATHEXT HOMEDRIVE HOMEPATH USERPROFILE USERNAME USERDOMAIN COMPUTERNAME PUBLIC OS PROCESSOR_ARCHITECTURE PROCESSOR_IDENTIFIER NUMBER_OF_PROCESSORS` |
+| POSIX.1-2024 Base Definitions 8장의 사용자·locale | `HOME LOGNAME SHELL TZ LANG LANGUAGE NLSPATH LC_ALL LC_COLLATE LC_CTYPE LC_MESSAGES LC_MONETARY LC_NUMERIC LC_TIME` |
+| 같은 기준의 POSIX 밖 사용자 이름·glibc locale 범주 | `USER LC_ADDRESS LC_IDENTIFICATION LC_MEASUREMENT LC_NAME LC_PAPER LC_TELEPHONE` |
+| freedesktop XDG Base Directory 명세의 기본 디렉터리 | `XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_RUNTIME_DIR XDG_CONFIG_DIRS XDG_DATA_DIRS` |
+| 실행 공통 | `PATH TEMP TMP TMPDIR` |
+| 명시적 예외: Theora 개발 Go toolchain | `GOPATH GOCACHE GOMODCACHE GOFLAGS GOTOOLCHAIN GOPROXY` |
+| 명시적 예외: 네트워크 접근 | `HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE` |
+| 호출자 전용: candidate gate 예산 | `THEORA_BUDGET_FILE` |
+
+Go·네트워크 변수는 OS 표준 범주가 아니라 Theora 자신의 gate와 네트워크 접근에 필요한 예외다. 호출자 덮어쓰기는 목록에 있는 같은 이름의 부모 값을 대신하며, 목록 밖 이름은 덮어쓰기로도 넣지 않는다. 실행별 `TMP`·`TEMP`·`TMPDIR`도 이 경계를 쓴다. Windows 환경 이름은 대소문자를 가리지 않으므로 `LOCALAPPDATA`를 포함한 각 이름은 표에 한 번만 두고 자식에도 중복해 넣지 않는다. 에이전트 git 읽기는 이 환경 뒤에 `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_NOSYSTEM=1`을 붙인다.
+
+목록 밖 값은 provider 키·토큰 등 자식에 필요 없는 사용자 정의 비밀이 새지 않게 넘기지 않는다. 제외 범주와 한계는 다음과 같다.
+
+- 터미널·화면 변수(`TERM`, `COLUMNS`, `LINES`, `DISPLAY`, `WAYLAND_DISPLAY` 등): 자식은 tty나 화면이 없는 배경 프로세스다.
+- 인증 agent 변수(`SSH_AUTH_SOCK`, `GPG_AGENT_INFO` 등): 사용자 자격으로 가는 통로다.
+- 도구별 위치 변수(`DOTNET_*`, `NUGET_*`, `NODE_*`, `PYTHON*` 등): 도구는 위 OS 범주로 기본 위치를 찾는다. 사용자가 이런 변수로 위치를 바꿔 둔 경우에도 자식은 기본 위치를 쓴다는 한계가 있다.
+
+MCP 서버의 사용자 환경과 설정 env(§13), 엔진 자신의 git·`gh` 실행(`gitops`)에는 이 목록을 적용하지 않는다.
+
+`THEORA_BUDGET_FILE`은 부모 환경에서 상속하지 않고 엔진이 candidate gate 자식에만 넣는다. 저장소 정책 검사는 그 파일의 main 상한+승인 증가분을 읽으며, 변수가 없으면 `ReadBudget(root)`를 쓴다. 병합 tree gate는 tree 안의 예산 파일을 읽는다. 예산 측정·승인·병합은 §3.1이 정한다.
 
 엔진 gate와 에이전트 `run` 도구의 `TMP`·`TEMP`·`TMPDIR`은 `<ProjectPath>/.theora/tmp/run-<id>-<종류>`다(gate는 `gate`, 에이전트는 역할 이름). id가 0이면 별도 폴더 없이 기존 환경을 쓴다. run이 끝나면 성공·실패와 무관하게 지우고, 엔진 시작 때 남은 `run-*`를 지운다. 삭제 실패는 WARN 뒤 다음 시작 때 다시 정리하고 다른 항목은 건드리지 않는다. 생성 실패는 명령 실행 전 오류다. 강제 종료로 테스트 임시 자료와 go-build 작업 폴더가 쌓이지 않게 실행 수명에 묶는다.
 
