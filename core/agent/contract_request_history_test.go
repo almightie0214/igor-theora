@@ -21,8 +21,50 @@ func TestRequestHistory(t *testing.T) {
 		{"BuildRequestRefsRejectsInvalidItems", checkBuildRequestRefsRejectsInvalidItems},
 		{"CompactRequestsBuildsReferences", checkCompactRequestsBuildsReferences},
 		{"CompactRequestsRejectsChangedContent", checkCompactRequestsRejectsChangedContent},
+		{"recorded before loop", checkRequestHistoryRecorded},
+		{"invalid recorded event", checkRequestHistoryInvalidRecord},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkRequestHistoryRecorded(t *testing.T) {
+	s, p := testSpec(t,
+		response(codex.Item{Kind: "message", Role: "assistant", Text: "loop thought"}, call("list_dir", `{"path":"."}`)),
+		response(call("submit", `{"summary":"done","tests_run":[]}`)),
+	)
+	prior := codex.Request{Instructions: CheckpointInstructions, Items: []codex.Item{{Kind: "message", Role: "user", Text: "summary input"}}}
+	payload, err := BuildRequestRefs(nil, nil, nil, prior)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Recorded = []EventRecord{
+		{Kind: Note, Payload: `{`},
+		{Kind: ModelRequest, Payload: string(payload)},
+		requestJSONEvent(t, ModelResponse, response(
+			codex.Item{Kind: "message", Role: "assistant", Text: "summary thought"},
+			codex.Item{Kind: "message", Role: "assistant", Text: "summary output"},
+		)),
+	}
+	events := captureRequestEvents(&s)
+	*events = append(*events, s.Recorded...)
+	if _, err := Run(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	assertRequestRecords(t, *events, append([]codex.Request{prior}, p.requests...))
+}
+
+func checkRequestHistoryInvalidRecord(t *testing.T) {
+	for _, kind := range []string{ModelResponse, ToolResult} {
+		t.Run(kind, func(t *testing.T) {
+			s, p := testSpec(t, response(call("submit", `{"summary":"done","tests_run":[]}`)))
+			s.Recorded = []EventRecord{{Kind: kind, Payload: `{`}}
+			_, err := Run(context.Background(), s)
+			assertFailure(t, err, "internal_error")
+			if len(p.requests) != 0 {
+				t.Fatal("sent a request after invalid stored event")
+			}
+		})
 	}
 }
 
