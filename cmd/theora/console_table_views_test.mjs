@@ -327,7 +327,8 @@ console.log('PASS Markdown identity: scoped raw-table hashes keep A/B scroll acr
 
 const graphURL='data:text/javascript;base64,'+Buffer.from(await readFile(new URL('./console/graph.js',import.meta.url),'utf8')).toString('base64');
 const viewsURL='data:text/javascript;base64,'+Buffer.from((await readFile(new URL('./console/views.js',import.meta.url),'utf8')).replace("'./graph.js'",JSON.stringify(graphURL)).replace("'./table.js'",JSON.stringify('data:text/javascript;base64,'+Buffer.from(source).toString('base64')))).toString('base64');
-const loadView=async(name,extra)=>import('data:text/javascript;base64,'+Buffer.from((await readFile(new URL('./console/'+name,import.meta.url),'utf8')).replace("'/static/views.js'",JSON.stringify(viewsURL))+extra).toString('base64'));
+const languageURL='data:text/javascript;base64,'+Buffer.from(await readFile(new URL('./console/lang.js',import.meta.url),'utf8')).toString('base64');
+const loadView=async(name,extra)=>import('data:text/javascript;base64,'+Buffer.from((await readFile(new URL('./console/'+name,import.meta.url),'utf8')).replace("'/static/views.js'",JSON.stringify(viewsURL)).replaceAll("'/static/lang.js'",JSON.stringify(languageURL))+extra).toString('base64'));
 const design=await loadView('design.js','\nexport {draftPanel,thread};');
 const current={id:'d1',revision:1,ready:false,body:{design:'설계 본문',tasks:[{id:'t2',title:'둘째',deps:['t1'],touches:['b.go']},{id:'t1',title:'첫째',deps:[],touches:['a.go']}]}};
 table=draw(design.draftPanel([{id:'d1',title:'초안'}],'tasks',current),'design-tasks');
