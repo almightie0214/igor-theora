@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -34,6 +36,9 @@ func TestUICheck(t *testing.T) {
 	t.Run("Calibrate", caseUICheckCalibrate)
 	t.Run("CalibratePlans", caseUICheckCalibratePlans)
 	t.Run("HomeSource", caseUICheckHomeSource)
+	t.Run("Serve", caseUICheckServe)
+	t.Run("ServeArguments", caseUICheckServeArguments)
+	t.Run("CheckDefinition", caseUICheckDefinition)
 	// Dispatched before settings load, so a gate worktree without settings still runs it (§10.1).
 	t.Run("CommandLine", func(t *testing.T) {
 		dir := t.TempDir()
@@ -682,5 +687,105 @@ func uicheckCheckSplitSeparates(t *testing.T, threshold string, score func(style
 	}
 	if score(false) > value || value > score(true) {
 		t.Fatalf("threshold %s does not separate clean %v from defect %v", threshold, score(false), score(true))
+	}
+}
+
+func caseUICheckServe(t *testing.T) {
+	testHome(t)
+	h := newUICheckHarness(t, "")
+	writeTestFile(t, settingsPath(), string(mustJSON(t, map[string]any{
+		"judge":     map[string]any{"provider": "typesafe", "model": "home-judge", "url": h.serverURL},
+		"assistant": map[string]any{"name": "HOME-PRIVATE", "mode": "sandbox", "detect_threshold": 0.65},
+	})))
+	registry, err := projectRegistryFile()
+	designOK(t, err)
+	writeTestFile(t, registry, string(mustJSON(t, []projectEntry{{Name: "HOME-PRIVATE-project", Path: t.TempDir()}})))
+	source := settingsDir()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	designOK(t, err)
+	address := "http://" + listener.Addr().String()
+	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
+	designOK(t, listener.Close())
+	ctx, cancel := context.WithCancel(contractContext(t))
+	reader, writer := io.Pipe()
+	done := make(chan struct{})
+	var stderr bytes.Buffer
+	code := -1
+	project := t.TempDir()
+	go func() {
+		defer close(done)
+		defer writer.Close()
+		code = execute(ctx, []string{"uicheck", "--serve", port}, project, writer, &stderr, "")
+	}()
+	t.Cleanup(func() { cancel(); _ = reader.Close(); <-done })
+	line, err := bufio.NewReader(reader).ReadString('\n')
+	if err != nil || line != "uicheck: serving "+address+"/\n" {
+		t.Fatalf("serve readiness: %q %v", line, err)
+	}
+	uicheckPrivateHome(t, ctx, address)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address+"/api/snapshot", nil)
+	designOK(t, err)
+	response, err := http.DefaultClient.Do(req)
+	designOK(t, err)
+	data, err := io.ReadAll(response.Body)
+	designOK(t, response.Body.Close())
+	designOK(t, err)
+	if response.StatusCode != 200 || !strings.Contains(string(data), uicheckGoal) || !strings.Contains(string(data), "board-states") {
+		t.Fatalf("fixture snapshot: %d %s", response.StatusCode, data)
+	}
+	cancel()
+	<-done
+	if code != 0 || stderr.Len() != 0 || len(h.seen()) != 0 || settingsDir() != source {
+		t.Fatalf("serve exit: %d %q, requests %v, home %s", code, &stderr, h.seen(), settingsDir())
+	}
+	req, err = http.NewRequestWithContext(contractContext(t), http.MethodGet, address+"/", nil)
+	designOK(t, err)
+	if response, err := http.DefaultClient.Do(req); err == nil {
+		_ = response.Body.Close()
+		t.Fatal("fixture server is still listening after cancellation")
+	}
+}
+
+func caseUICheckServeArguments(t *testing.T) {
+	for _, flags := range [][]string{
+		{"--out", "d"}, {"--browser", "b"}, {"--calibrate=false"}, {"--project", "."},
+		{"--serve=0"}, {"--serve=-1"}, {"--serve=65536"}, {"--serve=bad"},
+	} {
+		t.Run(strings.Join(flags, " "), func(t *testing.T) {
+			var out, stderr bytes.Buffer
+			args := append([]string{"uicheck", "--serve", "12345"}, flags...)
+			if code := execute(contractContext(t), args, t.TempDir(), &out, &stderr, ""); code != 2 {
+				t.Fatalf("%v: exit %d, %s", args, code, &stderr)
+			}
+		})
+	}
+}
+
+func caseUICheckDefinition(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "theora.check.json"))
+	designOK(t, err)
+	var definition struct {
+		RunAllow [][]string `json:"run_allow"`
+		Serve    struct {
+			Argv []string `json:"argv"`
+			URL  string   `json:"url"`
+		} `json:"serve"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	designOK(t, decoder.Decode(&definition))
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		t.Fatalf("trailing definition: %v", err)
+	}
+	if !reflect.DeepEqual(definition.RunAllow, [][]string{{"node"}, {"go", "run", "./cmd/theora", "uicheck"}}) ||
+		!reflect.DeepEqual(definition.Serve.Argv, []string{"go", "run", "./cmd/theora", "uicheck", "--serve", "{port}"}) ||
+		definition.Serve.URL != "http://127.0.0.1:{port}/" {
+		t.Fatalf("check definition: %+v", definition)
+	}
+	args := append([]string(nil), definition.Serve.Argv[3:]...)
+	args[len(args)-1] = "12345"
+	a, err := parseArguments(args, t.TempDir())
+	if err != nil || a.serve != 12345 {
+		t.Fatalf("serve command: %+v %v", a, err)
 	}
 }
