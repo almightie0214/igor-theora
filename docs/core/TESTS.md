@@ -14,13 +14,13 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/agent
 
-- RoleInstructions — 프로젝트의 명시적 하네스·역할 대체와 Theora 전용 규칙·엔진 tool 안내를 출처 경계대로 조립하고 designer에는 worktree 전용 공용 안내를 제외하며 읽을 수 없는 필수 계약으로 run을 시작하지 않는다. — DESIGN §7.7·§12
-- RoleFiles — 저장소 역할 계약과 skill은 지정 길이·형식 및 역할별 권한·작업·검증 보고 규칙을 지키며 designer tools에는 Theora 콘솔 경로의 `theora://` 표기와 `theora project list`의 이름을 쓰는 `?project=<name>` 안내가 있다. — DESIGN §12·§20.9
+- RoleInstructions — 프로젝트의 명시적 하네스·역할 대체와 Theora 전용 규칙·엔진 tool 안내를 출처 경계대로 조립하고 designer에는 worktree 전용 공용 안내를 제외하고 cause에는 reviewer 계약 없이 자기 계약·하네스·공용 도구 안내만 붙이며 읽을 수 없는 필수 계약으로 run을 시작하지 않는다. — DESIGN §7.7·§12
+- RoleFiles — 저장소 역할 계약과 skill은 지정 길이·형식 및 역할별 권한·작업·검증 보고 규칙을 지키며 cause 계약은 fixed 원인 판정·읽기 전용·submit_cause 경계를 지키고 designer tools에는 Theora 콘솔 경로의 `theora://` 표기와 `theora project list`의 이름을 쓰는 `?project=<name>` 안내가 있다. — DESIGN §12·§20.9
 - SkillLoading — 역할의 유효한 skill만 정해진 순서·개수로 제공하고 skill 호출은 안내를 읽을 뿐 권한을 늘리지 않는다. — DESIGN §7.7·§12
-- Packet — 작업 packet은 Goal·Task·의존 결과·저장소·이전 시도·현재 round를 구분해 전달하며 이전 시도 지적을 현재 disposition 의무로 만들지 않는다. 범위 밖 파일은 `_test.go`·`_test.mjs`·`_test.js`를 test로, allowed 생산 파일과 같은 디렉터리를 same-dir로, 나머지를 other로 분류해 §3.5 근거와 대조한다. — DESIGN §7.7·§7.8·§3.5
+- Packet — 작업 packet은 Goal·Task·의존 결과·저장소·이전 시도·현재 round를 구분해 전달하며 이전 시도 지적을 현재 disposition 의무로 만들지 않는다. cause packet은 Goal·Task·허용 경로·판정 diff·범위 대조·직전 지적과 dispositions·fixed 번호·판정 질문만 싣는다. 범위 밖 파일은 `_test.go`·`_test.mjs`·`_test.js`를 test로, allowed 생산 파일과 같은 디렉터리를 same-dir로, 나머지를 other로 분류해 §3.5 근거와 대조한다. — DESIGN §7.7·§7.8·§3.5
 - AgentLoop — 응답의 호출을 순서대로 실행하고 종료 tool 뒤 호출은 실행하거나 다음 대화에 넣지 않으며, 직전 본 응답(compaction delta 제외, engine이 넘긴 이전 run 상태 포함)이 판정 조건을 만족하면 모델·계정·앞부분·본 요청 간격으로 끊김과 이유(압축은 compaction) 또는 간격 구간 적중을 직전 Input과 함께 model_response에 남긴다. 모든 본 응답은 판정 여부와 무관하게 Cache.Add의 비용 합을 남기며 끊김에는 reinput을 더한다. implementer의 tool·delegate·Join 대기 시작 시 마지막 본 응답의 provider가 현재 설정에서 켜져 있으면 마지막 본 요청·실제 송신 값으로 주기적 Refresh와 ka_* 비용을 기록하고 사용량만 더하며, 성공 뒤 첫 본 응답도 직전 본 요청과 판정한다. 그 사이 5분 이상 지났고 같은 target·앞부분을 이은 캐시 적중만 ka_kept_tokens로 남기며 계정·접두 변경은 제외한다. 성공한 도구 Refresh 뒤 실제 압축을 거친 같은 target의 5분 이후 양수 캐시 읽기에도 기여가 없고 compaction 원인은 남는다. provider 오류는 note 뒤 worker를 끝내고 모든 호출 종료 경로에서 cancel·join하며, Refresh 요청·응답·오류 note의 저장 실패는 internal_error로 run을 끝낸다. — DESIGN §7.2·§7.6
 - RunLimits — step cap 없이 캐시 입력을 뺀 토큰·실행 시간·무진전·거부 한도를 적용하고 provider 실패·context 초과·취소를 해당 실패로 돌려준다. — DESIGN §7.2·§7.6
-- SubmitContract — implement와 review의 종료 결과는 summary·검증 근거·현재 지적별 disposition 및 prior 판정의 유효성을 검사한 뒤에만 받아들인다. — DESIGN §7.3·§12
+- SubmitContract — implement와 review의 종료 결과는 summary·검증 근거·현재 지적별 disposition 및 prior 판정의 유효성을 검사한 뒤에만 받아들인다. cause의 submit_cause는 지정된 fixed 번호만 정확히 한 번씩 덮고 미해결 reason은 증상만 막음으로 시작해야 하며 submit 확인 hook은 부모 loop context를 받는다. — DESIGN §7.3·§12
 - PathBoundary — 저장소 파일 tool은 링크를 푼 실제 경로까지 작업 경계를 지켜 `.git`·`.theora`·외부 경로에 닿지 않는다. — DESIGN §7.3
 - FileTools — 읽기·쓰기·치환(한 호출의 여러 치환은 순서대로 적용하고 첫 실패에서 멈춘다)·목록·검색·diff는 허용 경로의 텍스트만 처리하고 잘못된 인자·바이너리·읽기 실패를 숨기지 않는다. — DESIGN §7.3
 - RunTool — run은 허용 argv만 제한된 환경·시간·출력으로 실행하며 실행 실패와 exit 결과를 구별해 모델에 돌려준다. — DESIGN §7.3
@@ -90,13 +90,13 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - DesignUnansweredContext — 답 없는 오류 입력은 문구와 무관하게 사용자 글·첨부만 모델 문맥에 들어간다. — DESIGN §20.4·§12.6
 
 - TaskAdmission — 완료된 직접 선행·실행 선택·슬롯·touches 조건을 만족한 Task를 우선순위·뒤쪽 사슬 길이·최초 요청·등록 순으로 시작하며 구현 진입 사건에 우선 후보의 자리 양보를 다시 판단하고 보류·비교 쌍의 슬롯 규칙을 함께 지키며 비교·내부 역할을 일반 실행 범위와 섞지 않는다. — DESIGN §4.2·§4.5·§4.9·§4.10
-- TaskAttempt — 구현·capture·선택적 gate·독립 review를 거친 후보만 병합으로 보내며 실패는 정해진 round·attempt 한도와 피드백으로 처리하고, implement 뒤 대기는 provider·켜짐과 무관하게 snapshot을 만들고 시작 시 현재 설정에서 켜진 provider만 고정 snapshot의 Refresh·비용 합·사용량을 기록하되 다음 implement·merge 전에 취소·합류한다. 다음 구현 run은 이전 run events의 마지막 본 요청·응답 및 그 뒤 성공한 도구·round Refresh 상태를 받아 첫 응답도 판정하고 같은 캐시 항목의 5분 이상 적중만 ka_kept_tokens로 남긴다. round 캐시 유지가 꺼져 있어도 판정하며 도구 대기 Refresh 뒤 꺼진 토글도 이미 살린 캐시의 기여를 지우지 않는다. — DESIGN §4.3·§4.4
+- TaskAttempt — 구현·capture·선택적 gate·독립 review를 거친 후보만 병합으로 보내며 실패는 정해진 round·attempt 한도와 피드백으로 처리하고, implement 뒤 대기는 provider·켜짐과 무관하게 snapshot을 만들고 시작 시 현재 설정에서 켜진 provider만 고정 snapshot의 Refresh·비용 합·사용량을 기록하되 다음 implement·merge 전에 취소·합류한다. 다음 구현 run은 이전 run events의 마지막 본 요청·응답 및 그 뒤 성공한 도구·round Refresh 상태를 받아 첫 응답도 판정하고 같은 캐시 항목의 5분 이상 적중만 ka_kept_tokens로 남긴다. round 캐시 유지가 꺼져 있어도 판정하며 도구 대기 Refresh 뒤 꺼진 토글도 이미 살린 캐시의 기여를 지우지 않는다. 지적 round의 fixed submit은 reviewer 설정의 읽기 전용 자식 원인 판정을 한 번 받고 미해결 안내 뒤 같은 round에서 재제출하며 판정 실패는 fail-open, 부모 한도·취소는 interrupted 자식 종료와 미제출로 처리한다. — DESIGN §4.3·§4.4
 - TaskMerge — 검증한 후보를 통합 head에 non-force push 또는 엔진 ref CAS로 게시하고 게시 확인과 성공 결과 저장 뒤에만 done으로 기록한다. — DESIGN §4.3
 - MergeGate — head 이동 뒤 병합한 최종 tree를 그 head의 gate로 검사하고 무관한 Go 실패만 한 번 재검사하며 계속 실패하면 같은 attempt의 fix round로 돌린다. — DESIGN §4.3·§4.8
 - ConflictRound — 충돌과 남은 표식은 두 변경의 의도를 지킬 같은 대화의 별도 충돌 round에서 풀며 재기동 뒤에도 해소 중인 작업을 잇는다. — DESIGN §4.8
 - HeadSynchronization — 재진입·capture에서 움직인 head를 안전하게 맞추고 편집·pending merge를 잃지 않으며 동기화한 새 tree를 검사 없이 통과시키지 않는다. — DESIGN §4.3-3·§4.7·§4.8
 - AttemptInheritance — 실패한 작업·출력을 먼저 남기고 다음 attempt가 소유·HEAD·남은 변경을 확인해 이어받거나 안전하게 새 작업을 시작한다. — DESIGN §4.7
-- Restart — 중단된 단계는 기록·worktree·호출 쌍을 검증해 재진입하고 이미 게시한 후보나 끝난 tool을 다시 적용하지 않으며 Refresh 쌍은 대화·이월 토큰·시간·target에 영향을 주지 않는다. — DESIGN §4.6·§4.7
+- Restart — 중단된 단계는 기록·worktree·호출 쌍을 검증해 재진입하고 이미 게시한 후보나 끝난 tool을 다시 적용하지 않으며 Refresh 쌍은 대화·이월 토큰·시간·target에 영향을 주지 않는다. 열린 원인 판정 자식은 interrupted로 닫아 다시 판정하고 succeeded 결과는 안내 저장 전 재시작에도 재사용하며 lane 재진입 안내에는 implement 자식만 포함한다. — DESIGN §4.6·§4.7
 - ProviderContinuation — provider 장애는 attempt를 소모하지 않고 backoff·인증 해제 뒤 같은 round의 작업·대화·남은 예산을 잇는다. — DESIGN §4.4·§4.7
 - AnswerContinuation — 질문의 답은 작업·현재 지적·남은 예산과 함께 같은 attempt·round로 전달하고 복원할 수 없을 때만 prepare로 돌아간다. — DESIGN §4.7
 - TaskStop — 계약 1의 종료와 우선 후보를 위한 양보는 실제 종료·정리 뒤 자료와 attempt를 유지해 paused로 만들고 최신 시작 의도나 이미 게시된 done을 되돌리지 않으며, 양보는 실행 선택을 유지하고 오래된 판단·부분 종료로 우선 후보의 자리를 빼앗지 않는다. — DESIGN §4.2·§4.5·§4.10

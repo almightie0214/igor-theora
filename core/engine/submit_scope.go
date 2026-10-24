@@ -13,12 +13,19 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-func (e *Engine) checkSubmitScope(ctx context.Context, a *attemptState, submit agent.Submit) (string, error) {
+func (e *Engine) submitNotice(ctx context.Context, a *attemptState, submit agent.Submit) (string, error) {
 	tree, files, err := e.deps.Git.SubmitTree(ctx, a.worktree, a.base)
 	if err != nil {
 		return "", fmt.Errorf("inspect submit tree: %w", err)
 	}
 	e.relevantNote(ctx, a, "submit_files", files)
+	if notice, err := e.checkSubmitScope(ctx, a, submit, tree, files); err != nil || notice != "" {
+		return notice, err
+	}
+	return e.checkCause(ctx, a, submit, tree)
+}
+
+func (e *Engine) checkSubmitScope(ctx context.Context, a *attemptState, submit agent.Submit, tree string, files []string) (string, error) {
 	if len(a.task.Allowed) == 0 {
 		return "", nil
 	}

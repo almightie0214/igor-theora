@@ -121,9 +121,9 @@ func (l *loop) run(parent context.Context) (Result, error) {
 
 func prepareSpec(s Spec) (Spec, error) {
 	switch s.Role {
-	case "implementer", "reviewer", "maestro", "briefer", "curator", "designer", "retro":
+	case "implementer", "reviewer", "cause", "maestro", "briefer", "curator", "designer", "retro":
 	default:
-		return s, errors.New("role must be implementer, reviewer, maestro, briefer, curator, designer, or retro")
+		return s, errors.New("role must be implementer, reviewer, cause, maestro, briefer, curator, designer, or retro")
 	}
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
@@ -166,7 +166,7 @@ func toolGuidance(role string) string {
 		return briefToolInstructions
 	case "retro":
 		return retroToolInstructions
-	case "implementer", "reviewer", "designer":
+	case "implementer", "reviewer", "cause", "designer":
 		return ""
 	case "curator":
 		return "Return the complete digest using submit_digest with content. All inputs are in the packet; no filesystem, command, submit, or ask_user tools are available."
@@ -365,6 +365,8 @@ func (l *loop) finishTools() string {
 		return "`submit` 또는 `ask_user`"
 	case "reviewer":
 		return "`submit_review`"
+	case "cause":
+		return "`submit_cause`"
 	case "curator":
 		return "`submit_digest`"
 	case "retro":
@@ -514,7 +516,7 @@ func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, str
 	case "implementer":
 		return l.implementerCall(ctx, call)
 	default:
-		return l.terminal(call)
+		return l.terminal(ctx, call)
 	}
 }
 
@@ -544,7 +546,7 @@ func (l *loop) implementerCall(ctx context.Context, call codex.Item) (bool, stri
 			return false, notice, nil
 		}
 	}
-	return l.terminal(call)
+	return l.terminal(ctx, call)
 }
 
 func isWrite(name string) bool {

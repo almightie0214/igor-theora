@@ -139,7 +139,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 			e.bindLanes(&spec, a, s)
 			spec.Lessons = a.lessons
 			fillAllowed(&spec, a.task.Allowed)
-			spec.CheckAdjacent = func(submit agent.Submit) (string, error) { return e.checkSubmitScope(ctx, a, submit) }
+			spec.SubmitNotice = func(ctx context.Context, submit agent.Submit) (string, error) { return e.submitNotice(ctx, a, submit) }
 		}
 		spec.Prior, spec.RoundMessage, spec.PriorTarget = a.conversation, a.feedback, a.priorTarget
 		spec.Continued = a.continuedFrom != 0 || a.outputOnly
@@ -181,7 +181,7 @@ func fillAllowed(spec *agent.Spec, paths []string) {
 
 func agentModel(s Settings, role string) Role {
 	model := s.Roles.Implementer
-	if selected, ok := (map[string]Role{"reviewer": s.Roles.Reviewer, "maestro": s.Roles.Maestro, "briefer": s.Roles.Briefer, "curator": s.Roles.Curator, "retro": s.Roles.Retro})[role]; ok {
+	if selected, ok := (map[string]Role{"cause": s.Roles.Reviewer, "reviewer": s.Roles.Reviewer, "maestro": s.Roles.Maestro, "briefer": s.Roles.Briefer, "curator": s.Roles.Curator, "retro": s.Roles.Retro})[role]; ok {
 		model = selected
 	}
 	if role == "curator" && model.Provider == "" {

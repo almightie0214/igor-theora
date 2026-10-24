@@ -19,6 +19,7 @@ type PacketInput struct {
 	Operator                                               *OperatorAnswer
 	Round                                                  int
 	PriorFindings                                          []Finding
+	Cause                                                  []int
 	Dispositions                                           []Disposition
 	OutsideTouches                                         []string
 	Allowed, OutsideAllowed                                []string
@@ -55,6 +56,10 @@ func BuildPacket(in PacketInput) string {
 		data, _ := json.Marshal(in.Allowed)
 		fmt.Fprintf(&b, "\nAllowed paths: %s\n", data)
 	}
+	if in.Role == "cause" {
+		writeCausePacket(&b, in)
+		return b.String()
+	}
 	for _, dep := range in.Dependencies {
 		fmt.Fprintf(&b, "\nDependency: %s; merged_commit: %s\n", dep.Title, dep.MergedCommit)
 	}
@@ -63,16 +68,7 @@ func BuildPacket(in PacketInput) string {
 	b.WriteString("\nrun_allow:\n")
 	writeCommands(&b, in.RunAllow)
 	if in.Role == "reviewer" {
-		fmt.Fprintf(&b, "\nDiff: %s..%s\nDiff statistics:\n%s\n\nGate results:\n%s\n", in.BaseCommit, in.CandidateCommit, in.DiffStat, in.GateSummary)
-		if in.SyncReview != "" {
-			fmt.Fprintf(&b, "\n# Main synchronization review\n\n%s\n", in.SyncReview)
-		}
-		if len(in.OutsideTouches) > 0 {
-			b.WriteString("\n# Changes outside declared touches\n\n")
-			for _, path := range in.OutsideTouches {
-				fmt.Fprintf(&b, "- %s\n", path)
-			}
-		}
+		writeReviewDiff(&b, in)
 	}
 	if in.Role == "implementer" && in.Round <= 1 && in.RelevantFiles != "" {
 		fmt.Fprintf(&b, "\n# Relevant files\n\n%s\n", in.RelevantFiles)
@@ -94,7 +90,7 @@ func BuildPacket(in PacketInput) string {
 		fmt.Fprintf(&b, "\n# Code size budget\n\n%s\n", in.CodeBudget)
 	}
 	if in.Role == "reviewer" {
-		writeAllowedChanges(&b, in)
+		writeAllowedReview(&b, in)
 		writeReviewContext(&b, in)
 		b.WriteString("\n# Finish\n\n검토가 끝나면 `submit_review`를 호출한다.\n")
 	} else {
@@ -114,6 +110,28 @@ func writePacketGate(b *strings.Builder, in PacketInput) PacketInput {
 	return in
 }
 
+func writeReviewDiff(b *strings.Builder, in PacketInput) {
+	fmt.Fprintf(b, "\nDiff: %s..%s\nDiff statistics:\n%s\n\nGate results:\n%s\n", in.BaseCommit, in.CandidateCommit, in.DiffStat, in.GateSummary)
+	if in.SyncReview != "" {
+		fmt.Fprintf(b, "\n# Main synchronization review\n\n%s\n", in.SyncReview)
+	}
+	if len(in.OutsideTouches) > 0 {
+		b.WriteString("\n# Changes outside declared touches\n\n")
+		for _, path := range in.OutsideTouches {
+			fmt.Fprintf(b, "- %s\n", path)
+		}
+	}
+}
+
+func writeAllowedReview(b *strings.Builder, in PacketInput) {
+	if len(in.Allowed) == 0 || len(in.OutsideAllowed) == 0 {
+		writeAllowedChanges(b, in)
+		return
+	}
+	b.WriteString("\n# Changes outside allowed paths\n\n이 목록의 파일은 §3에 따라 blocking이다(spec이 명시적으로 허용했거나 DESIGN §3.5의 딸린 변경으로 submit `adjacent`에 적힌 경우만 예외).\n\n")
+	writeAllowedEntries(b, in)
+}
+
 func writeAllowedChanges(b *strings.Builder, in PacketInput) {
 	if len(in.Allowed) == 0 {
 		if len(in.Adjacent) > 0 {
@@ -127,7 +145,11 @@ func writeAllowedChanges(b *strings.Builder, in PacketInput) {
 	if len(in.OutsideAllowed) == 0 {
 		return
 	}
-	b.WriteString("\n# Changes outside allowed paths\n\n이 목록의 파일은 §3에 따라 blocking이다(spec이 명시적으로 허용했거나 DESIGN §3.5의 딸린 변경으로 submit `adjacent`에 적힌 경우만 예외).\n\n")
+	b.WriteString("\n# Changes outside allowed paths\n\n")
+	writeAllowedEntries(b, in)
+}
+
+func writeAllowedEntries(b *strings.Builder, in PacketInput) {
 	for _, file := range in.OutsideAllowed {
 		kind := outsideKind(file, in.Allowed)
 		fmt.Fprintf(b, "- %s [%s] — %s\n", file, kind, adjacentMatch(file, kind, in.Adjacent))
@@ -228,6 +250,11 @@ func writeReviewContext(b *strings.Builder, in PacketInput) {
 	if in.Round < 2 && len(in.PriorFindings) == 0 {
 		return
 	}
+	writePriorContext(b, in)
+	b.WriteString("\n각 이전 finding의 해결 여부를 `prior`에 적는다. fixed는 disposition의 cause와 원래 finding의 rule이 코드에서 닫혔을 때만 resolved다. 지적된 입력만 지적된 자리에서 막고 원인이 남았으면 resolved:false로 두고 reason을 `증상만 막음`으로 시작한 뒤 reraises로 다시 올린다. rejected는 거절 근거가 타당하면 resolved다. 새 finding은 blocking만 올린다.\n")
+}
+
+func writePriorContext(b *strings.Builder, in PacketInput) {
 	b.WriteString("\n# Prior findings\n\n")
 	writeFindings(b, in.PriorFindings)
 	b.WriteString("\nDispositions:\n")
@@ -238,7 +265,15 @@ func writeReviewContext(b *strings.Builder, in PacketInput) {
 		}
 		b.WriteByte('\n')
 	}
-	b.WriteString("\n각 이전 finding의 해결 여부를 `prior`에 적는다. fixed는 disposition의 cause와 원래 finding의 rule이 코드에서 닫혔을 때만 resolved다. 지적된 입력만 지적된 자리에서 막고 원인이 남았으면 resolved:false로 두고 reason을 `증상만 막음`으로 시작한 뒤 reraises로 다시 올린다. rejected는 거절 근거가 타당하면 resolved다. 새 finding은 blocking만 올린다.\n")
+}
+
+func writeCausePacket(b *strings.Builder, in PacketInput) {
+	fmt.Fprintf(b, "\n# Cause check\n\nDiff: %s..%s\nDiff statistics:\n%s\n", in.BaseCommit, in.CandidateCommit, in.DiffStat)
+	writeAllowedChanges(b, in)
+	writePriorContext(b, in)
+	numbers, _ := json.Marshal(in.Cause)
+	fmt.Fprintf(b, "\nChecked fixed findings: %s\n", numbers)
+	b.WriteString("\n이 변경이 지적이 비롯된 원인을 닫아서 지적의 규칙이 적용되는 어디에서도 더 실패하지 않는가. 지적된 입력이나 줄만 막고 깨진 가정·규칙이 남았으면(지적된 자리든, 다른 호출 지점·형제 경로든) 닫히지 않은 것이다.\n\n`submit_cause`의 prior에 판정할 fixed 번호만 정확히 한 번씩 적는다. finding·resolved·reason을 쓰고, 미해결 reason은 `증상만 막음`으로 시작한다. verdict나 새 지적은 쓰지 않는다.\n")
 }
 
 func BuildRoundMessage(round int, gateOutput string, findings []Finding) string {

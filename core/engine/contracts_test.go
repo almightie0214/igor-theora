@@ -34,6 +34,8 @@ func TestTaskAttempt(t *testing.T) {
 		{"RoundsExhaustedConsumeAttempt", caseRoundsExhaustedConsumeAttempt},
 		{"NoSubmitFailsAttempt", caseNoSubmitFailsAttempt},
 		{"RoundCache", caseRoundCache},
+		{"CauseCheck", caseCauseCheck},
+		{"CauseParentLimit", caseCauseParentLimit},
 	})
 }
 
@@ -85,6 +87,8 @@ func TestRestart(t *testing.T) {
 		{"RestartInvalidMaterialResets", caseRestartInvalidMaterialResets},
 		{"RefreshTransparent", caseRestartRefreshTransparent},
 		{"RefreshBudgetBoundaries", caseRefreshBudgetBoundaries},
+		{"CauseCheck", caseCauseRestart},
+		{"CauseStoredResult", caseCauseStoredResult},
 	})
 }
 
@@ -347,7 +351,7 @@ func TestSettingsReload(t *testing.T) {
 				return response(toolCall("submit", map[string]any{"summary": "done", "tests_run": []string{}})), nil
 			})
 			for _, spec := range []agent.Spec{opened, later, lane} {
-				spec.Provider, spec.Sink, spec.CheckSubmit, spec.CheckAdjacent = f.provider, nil, nil, nil
+				spec.Provider, spec.Sink, spec.CheckSubmit, spec.SubmitNotice = f.provider, nil, nil, nil
 				spec.Prior = &agent.Conversation{CharsPerToken: 4, Items: []codex.Item{{Kind: "message", Role: "user", Text: "ID: t1\n"}, {Kind: "message", Role: "assistant", Text: strings.Repeat("x", 100000)}}}
 				if result, err := agent.Run(f.ctx, spec); err != nil || result.Kind != "submit" {
 					t.Fatal(result.Kind, err)

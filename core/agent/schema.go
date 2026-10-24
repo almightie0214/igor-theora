@@ -30,8 +30,12 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 	if role == "maestro" {
 		return append([]codex.ToolSpec{tools[0], tools[2], tools[3]}, maestroSchemas()...)
 	}
-	if role == "reviewer" {
-		return append(tools, toolSchema("diff", "Read from..to diff, optionally one path (512 KiB cap). Without to, compare to candidate; from defaults to base. Explicit from/to must be an authorized packet pair.", "", map[string]any{"from": field("string"), "to": field("string"), "path": field("string")}), reviewSchema())
+	if role == "reviewer" || role == "cause" {
+		end := reviewSchema()
+		if role == "cause" {
+			end = toolSchema("submit_cause", "Judge exactly the checked fixed finding numbers once. Unresolved reasons start with 증상만 막음. No verdict or new findings.", "prior", map[string]any{"prior": array(priorSchema())})
+		}
+		return append(tools, toolSchema("diff", "Read from..to diff, optionally one path (512 KiB cap). Without to, compare to candidate; from defaults to base. Explicit from/to must be an authorized packet pair.", "", map[string]any{"from": field("string"), "to": field("string"), "path": field("string")}), end)
 	}
 	tools = append(tools,
 		toolSchema("write_file", "Create or overwrite a text file.", "path content", map[string]any{"path": field("string"), "content": field("string")}),
@@ -85,13 +89,13 @@ type toolArguments struct {
 func toolAvailable(role, name string) bool {
 	switch name {
 	case "read_file", "list_dir", "search":
-		return writerRole(role) || role == "reviewer" || role == "maestro" || role == "designer" || role == "retro"
+		return writerRole(role) || role == "reviewer" || role == "cause" || role == "maestro" || role == "designer" || role == "retro"
 	case "read_output":
-		return writerRole(role) || role == "reviewer"
+		return writerRole(role) || role == "reviewer" || role == "cause"
 	case "write_file", "edit_file", "delete_file", "run":
 		return writerRole(role)
 	case "diff":
-		return role == "reviewer"
+		return role == "reviewer" || role == "cause"
 	}
 	return false
 }
@@ -105,8 +109,12 @@ func submitSchema() codex.ToolSpec {
 
 func reviewSchema() codex.ToolSpec {
 	f := object("severity file summary reason", map[string]any{"severity": map[string]any{"type": "string", "enum": []string{"blocking", "minor"}}, "file": field("string"), "line": field("integer"), "summary": field("string"), "reason": field("string"), "rule": field("string"), "reraises": field("integer")})
-	p := object("finding resolved reason", map[string]any{"finding": field("integer"), "resolved": field("boolean"), "reason": field("string")})
+	p := priorSchema()
 	return toolSchema("submit_review", "Finish review. Judge every prior finding exactly once; each unresolved finding must be reraised exactly once. changes_requested requires blocking findings; pass permits only minor findings; blocking needs rule.", "verdict findings summary prior", map[string]any{"verdict": map[string]any{"type": "string", "enum": []string{"pass", "changes_requested"}}, "findings": array(f), "summary": field("string"), "prior": array(p)})
+}
+
+func priorSchema() map[string]any {
+	return object("finding resolved reason", map[string]any{"finding": field("integer"), "resolved": field("boolean"), "reason": field("string")})
 }
 
 func field(kind string) map[string]any         { return map[string]any{"type": kind} }

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-func (l *loop) finishSubmit(call codex.Item) (bool, string, error) {
+func (l *loop) finishSubmit(ctx context.Context, call codex.Item) (bool, string, error) {
 	var value Submit
 	err := decodeArguments(call.Arguments, &value)
 	if err == nil {
@@ -22,8 +23,11 @@ func (l *loop) finishSubmit(call codex.Item) (bool, string, error) {
 		err = l.spec.CheckSubmit()
 	}
 	var notice string
-	if err == nil && l.spec.Role == "implementer" && l.spec.CheckAdjacent != nil {
-		notice, err = l.spec.CheckAdjacent(value)
+	if err == nil && l.spec.Role == "implementer" && l.spec.SubmitNotice != nil {
+		notice, err = l.spec.SubmitNotice(ctx, value)
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return false, "", err
+		}
 	}
 	if err != nil {
 		return false, "submit rejected: " + err.Error(), nil
@@ -36,21 +40,14 @@ func (l *loop) finishSubmit(call codex.Item) (bool, string, error) {
 	return true, "submitted", nil
 }
 
-func (l *loop) terminal(call codex.Item) (bool, string, error) {
+func (l *loop) terminal(ctx context.Context, call codex.Item) (bool, string, error) {
 	switch {
 	case call.Name == "submit" && writerRole(l.spec.Role):
-		return l.finishSubmit(call)
+		return l.finishSubmit(ctx, call)
+	case call.Name == "submit_cause" && l.spec.Role == "cause":
+		return l.finishCause(call)
 	case call.Name == "submit_review" && l.spec.Role == "reviewer":
-		var value Review
-		err := decodeArguments(call.Arguments, &value)
-		if err == nil {
-			err = validateReview(value, l.spec.PriorFindings)
-		}
-		if err != nil {
-			return false, "submit_review rejected: " + err.Error(), nil
-		}
-		l.result.Kind, l.result.Review = "submit_review", &value
-		return true, "review submitted", nil
+		return l.finishReview(call)
 	case call.Name == "ask_user" && writerRole(l.spec.Role):
 		if l.spec.Lane {
 			l.denials++
@@ -200,20 +197,68 @@ func (p *PriorFinding) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Packet text is untrusted; only the producer supplies the authoritative count.
-func validatePrior(r Review, count int) error {
-	if r.Prior == nil || len(r.Prior) != count {
-		return errors.New("prior must cover every previous finding exactly once")
+func (l *loop) finishReview(call codex.Item) (bool, string, error) {
+	var value Review
+	err := decodeArguments(call.Arguments, &value)
+	if err == nil {
+		err = validateReview(value, l.spec.PriorFindings)
 	}
-	seen := make(map[int]bool, count)
-	for _, p := range r.Prior {
-		if p.Finding < 1 || p.Finding > count || seen[p.Finding] {
-			return errors.New("prior requires unique finding numbers in 1..N")
+	if err != nil {
+		return false, "submit_review rejected: " + err.Error(), nil
+	}
+	l.result.Kind, l.result.Review = "submit_review", &value
+	return true, "review submitted", nil
+}
+
+func (l *loop) finishCause(call codex.Item) (bool, string, error) {
+	var value Cause
+	err := decodeArguments(call.Arguments, &value)
+	if err == nil {
+		err = validatePriorEntries(value.Prior, l.spec.Cause)
+	}
+	if err == nil {
+		for _, p := range value.Prior {
+			if !p.Resolved && !strings.HasPrefix(p.Reason, "증상만 막음") {
+				err = errors.New("unresolved cause reason must start with 증상만 막음")
+				break
+			}
+		}
+	}
+	if err != nil {
+		return false, "submit_cause rejected: " + err.Error(), nil
+	}
+	l.result.Kind, l.result.Cause = "submit_cause", &value
+	return true, "cause submitted", nil
+}
+
+// Packet text is untrusted; only the producer supplies the authoritative numbers.
+func validatePriorEntries(prior []PriorFinding, indices []int) error {
+	if prior == nil || len(prior) != len(indices) {
+		return errors.New("prior must cover every checked finding exactly once")
+	}
+	pending := make(map[int]bool, len(indices))
+	for _, index := range indices {
+		pending[index] = true
+	}
+	for _, p := range prior {
+		if p.Finding < 1 || !pending[p.Finding] {
+			return errors.New("prior requires unique checked finding numbers")
 		}
 		if strings.TrimSpace(p.Reason) == "" {
 			return errors.New("prior reason is required")
 		}
-		seen[p.Finding] = true
+		delete(pending, p.Finding)
+	}
+	return nil
+}
+
+func validatePrior(r Review, count int) error {
+	indices := make([]int, count)
+	for i := range indices {
+		indices[i] = i + 1
+	}
+	if err := validatePriorEntries(r.Prior, indices); err != nil {
+		return err
 	}
 	raised := make(map[int]int)
 	for _, f := range r.Findings {

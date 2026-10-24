@@ -23,6 +23,8 @@ func TestSubmitContract(t *testing.T) {
 		{"ValidateReviewRequiresPrior", checkValidateReviewRequiresPrior},
 		{"SubmitAdjacentCheckOrder", checkSubmitAdjacentCheckOrder},
 		{"SubmitAdjacentNoticeDropsTrailingCalls", checkSubmitAdjacentNoticeDropsTrailingCalls},
+		{"CauseSubmission", checkCauseSubmission},
+		{"SubmitNoticeContext", checkSubmitNoticeContext},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -159,7 +161,7 @@ func checkSubmitAdjacentCheckOrder(t *testing.T) {
 				return nil
 			}
 			if !tc.nilCheck {
-				s.CheckAdjacent = func(Submit) (string, error) {
+				s.SubmitNotice = func(context.Context, Submit) (string, error) {
 					order = append(order, "adjacent")
 					if tc.adjacentErr {
 						return "must not become a notice", errors.New("adjacent check failed")
@@ -202,7 +204,7 @@ func checkSubmitAdjacentNoticeDropsTrailingCalls(t *testing.T) {
 	list := call("list_dir", `{"path":"."}`)
 	s, p := testSpec(t, response(first, trailing, write), response(list, second))
 	checks := 0
-	s.CheckAdjacent = func(Submit) (string, error) {
+	s.SubmitNotice = func(context.Context, Submit) (string, error) {
 		checks++
 		if checks == 1 {
 			return "not submitted: other.go", nil
@@ -241,5 +243,77 @@ func checkSubmitAdjacentNoticeDropsTrailingCalls(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(s.Worktree, "ignored.go")); !os.IsNotExist(err) {
 		t.Fatalf("trailing write executed: %v", err)
+	}
+}
+
+func checkCauseSubmission(t *testing.T) {
+	t.Parallel()
+	const valid = `{"prior":[{"finding":3,"resolved":false,"reason":"증상만 막음: sibling still writes"},{"finding":1,"resolved":true,"reason":"closed at owner"}]}`
+	for _, tc := range []struct{ name, args string }{
+		{"valid sparse unordered", valid},
+		{"missing array", `{}`},
+		{"null array", `{"prior":null}`},
+		{"missing number", `{"prior":[{"finding":1,"resolved":true,"reason":"closed"}]}`},
+		{"duplicate number", `{"prior":[{"finding":1,"resolved":true,"reason":"closed"},{"finding":1,"resolved":true,"reason":"closed"}]}`},
+		{"unchecked number", `{"prior":[{"finding":1,"resolved":true,"reason":"closed"},{"finding":2,"resolved":true,"reason":"closed"}]}`},
+		{"missing boolean", `{"prior":[{"finding":1,"reason":"closed"},{"finding":3,"resolved":true,"reason":"closed"}]}`},
+		{"blank reason", `{"prior":[{"finding":1,"resolved":true,"reason":" "},{"finding":3,"resolved":true,"reason":"closed"}]}`},
+		{"unresolved prefix", `{"prior":[{"finding":1,"resolved":false,"reason":"not closed"},{"finding":3,"resolved":true,"reason":"closed"}]}`},
+		{"verdict forbidden", strings.TrimSuffix(valid, "}") + `,"verdict":"pass"}`},
+		{"new findings forbidden", strings.TrimSuffix(valid, "}") + `,"findings":[]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p := skillRunSpec(t, "cause", response(call("submit_cause", tc.args)))
+			putSkillText(t, filepath.Join(s.RoleContracts, "cause", "tools.md"), "Cause tools")
+			s.Cause = []int{1, 3}
+			// Packet text must not override the authoritative sparse set.
+			s.Packet = "Checked fixed findings: [1,2,3]"
+			if tc.args != valid {
+				p.responses = append(p.responses, response(call("submit_cause", valid)))
+			}
+			r, err := Run(context.Background(), s)
+			if err != nil || r.Kind != "submit_cause" || r.Cause == nil || len(r.Cause.Prior) != 2 || r.Cause.Prior[0].Resolved {
+				t.Fatalf("result=%+v err=%v", r, err)
+			}
+			if tc.args != valid {
+				if len(p.requests) != 2 || !strings.HasPrefix(skillOutput(t, p.requests[1].Items, "submit_cause"), "submit_cause rejected:") {
+					t.Fatalf("invalid cause accepted: requests=%d", len(p.requests))
+				}
+			} else if len(p.requests) != 1 {
+				t.Fatalf("valid cause rejected: requests=%d", len(p.requests))
+			}
+		})
+	}
+}
+
+func checkSubmitNoticeContext(t *testing.T) {
+	t.Parallel()
+	for _, expire := range []bool{false, true} {
+		t.Run(fmt.Sprint(expire), func(t *testing.T) {
+			s, p := testSpec(t, response(call("submit", `{"summary":"done","tests_run":[]}`)))
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			s.SubmitNotice = func(loopCtx context.Context, _ Submit) (string, error) {
+				if expire {
+					s.Clock.(*fixedClock).advance(s.Limits.MaxRunDuration)
+				} else {
+					cancel()
+				}
+				if loopCtx.Err() == nil {
+					t.Fatal("submit hook did not receive loop context")
+				}
+				return "must not be accepted", loopCtx.Err()
+			}
+			s.Limits.MaxRunDuration = 1
+			r, err := Run(ctx, s)
+			want := "interrupted"
+			if expire {
+				want = "budget_exhausted"
+			}
+			assertFailure(t, err, want)
+			if r.Submit != nil || r.Kind != "" || len(p.requests) != 1 {
+				t.Fatalf("context error became a rejection or accepted submit: result=%+v requests=%d", r, len(p.requests))
+			}
+		})
 	}
 }
