@@ -17,6 +17,22 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
+func engineRoot() (string, error) {
+	home, err := config.HomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Dir(home), nil
+}
+
+func readEngineState() (map[string]json.RawMessage, error) {
+	root, err := engineRoot()
+	if err != nil {
+		return nil, err
+	}
+	return readRunState(root)
+}
+
 func readRunState(project string) (map[string]json.RawMessage, error) {
 	state := make(map[string]json.RawMessage)
 	data, err := os.ReadFile(filepath.Join(project, ".theora", "data", "run.state"))
@@ -32,9 +48,13 @@ func readRunState(project string) (map[string]json.RawMessage, error) {
 	return state, err
 }
 
-func readParentState(project string) (parentState, error) {
+func readParentState() (parentState, error) {
 	var state parentState
-	data, err := os.ReadFile(filepath.Join(project, ".theora", "data", "parent.state"))
+	root, err := engineRoot()
+	if err != nil {
+		return state, err
+	}
+	data, err := os.ReadFile(filepath.Join(root, ".theora", "data", "parent.state"))
 	if errors.Is(err, os.ErrNotExist) {
 		return state, nil
 	}
@@ -44,7 +64,11 @@ func readParentState(project string) (parentState, error) {
 	return state, err
 }
 
-func writeParentState(project string, parent parentState) error {
+func writeParentState(parent parentState) error {
+	project, err := engineRoot()
+	if err != nil {
+		return err
+	}
 	dir := filepath.Join(project, ".theora", "data")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -66,9 +90,18 @@ func writeParentState(project string, parent parentState) error {
 }
 
 func stateLines(ctx context.Context, project string) (string, error) {
-	state, err := readRunState(project)
+	state, err := readEngineState()
 	if err != nil {
 		return "", err
+	}
+	local, err := readRunState(project)
+	if err != nil {
+		return "", err
+	}
+	for _, key := range []string{"push_failed", "touch_waits", "local_main_diverged"} {
+		if value, ok := local[key]; ok {
+			state[key] = value
+		}
 	}
 	keys := make([]string, 0, len(state))
 	for key := range state {
@@ -110,7 +143,7 @@ func engineLine(ctx context.Context, project string) string {
 	} else {
 		line += lang.Text(language, " · 마지막 바이너리 ") + commitCell(revision)
 	}
-	parent, err := readParentState(project)
+	parent, err := readParentState()
 	if err != nil {
 		return line + lang.Text(language, " · main 비교 실패: ") + reasonCell(err.Error())
 	}

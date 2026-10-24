@@ -128,13 +128,14 @@ func checkLanguageAPIJudge(t *testing.T) {
 
 func checkLanguageAPIQuotas(t *testing.T, home string) {
 	project, s := projectStore(t)
+	quota := homeQuotaStore(t)
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	labels := []string{"1주", "1주 · claude-opus-x", "1주 · 모델"}
 	q := store.Quota{Plan: "plan", Windows: []store.QuotaWindow{}}
 	for _, label := range labels {
 		q.Windows = append(q.Windows, store.QuotaWindow{Label: label, UsedPercent: 25, ResetsAt: at, Severity: "warn"})
 	}
-	if err := s.SaveQuota(t.Context(), "claude", q, at); err != nil {
+	if err := quota.SaveQuota(t.Context(), "claude", q, at); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -149,7 +150,7 @@ func checkLanguageAPIQuotas(t *testing.T, home string) {
 		}
 		checkLanguageAPIQuotaFields(t, consoleGet(t, s, project, "/api/quotas"), labels, tc.text, at)
 	}
-	stored, err := s.Quotas(t.Context())
+	stored, err := quota.Quotas(t.Context())
 	if err != nil || len(stored) != 1 || stored[0].Windows[2].Label != labels[2] {
 		t.Fatal("display changed stored quota keys", stored, err)
 	}

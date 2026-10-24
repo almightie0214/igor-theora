@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -220,25 +221,21 @@ func consoleExecutionCode(err error) int {
 	}
 }
 
-func consoleExecutionParent(project string) (parentState, error) {
-	return readParentState(project)
-}
-
 func (c *consoleControl) executionEngine(ctx context.Context, project string, s *store.Store, expected int64) (int64, error) {
-	parent, err := consoleExecutionParent(project)
+	parent, err := readParentState()
 	if err != nil {
 		return expected, err
 	}
-	if parent.PID > 0 && processAlive(parent.PID) && parent.ExecutionContract < 1 {
+	live := parent.PID > 0 && processAlive(parent.PID)
+	if live && (parent.ExecutionContract < 1 || parent.Protocol < 3) {
 		return expected, &consoleExecutionSupportError{"execution requires a supported parent; restart theora run"}
 	}
-	flight := c.executionProcess(project)
-	live := parent.PID > 0 && processAlive(parent.PID)
-	if !live && uiRunState(project) != "stopped" {
+	flight := c.executionProcess()
+	if !live && uiRunState() != "stopped" {
 		return expected, &consoleExecutionSupportError{"execution child has no supported parent; restart theora run"}
 	}
 	if !live && flight == nil {
-		flight, err = c.launchExecution(ctx, project, expected+1)
+		flight, err = c.launchExecution(ctx, expected+1)
 		if err != nil {
 			return expected, err
 		}
@@ -255,13 +252,13 @@ func (c *consoleControl) executionEngine(ctx context.Context, project string, s 
 	return expected, nil
 }
 
-// The control mutex owns process entries; Wait only publishes through done.
-func (c *consoleControl) executionProcess(project string) *consoleExecutionProcess {
-	flight := c.execution[project]
+// The control mutex owns the process entry; Wait only publishes through done.
+func (c *consoleControl) executionProcess() *consoleExecutionProcess {
+	flight := c.execution
 	if flight != nil {
 		select {
 		case <-flight.done:
-			delete(c.execution, project)
+			c.execution = nil
 			return nil
 		default:
 		}
@@ -269,7 +266,7 @@ func (c *consoleControl) executionProcess(project string) *consoleExecutionProce
 	return flight
 }
 
-func (c *consoleControl) launchExecution(ctx context.Context, project string, generation int64) (*consoleExecutionProcess, error) {
+func (c *consoleControl) launchExecution(ctx context.Context, generation int64) (*consoleExecutionProcess, error) {
 	if c.binaryError != nil {
 		return nil, c.binaryError
 	}
@@ -285,19 +282,20 @@ func (c *consoleControl) launchExecution(ctx context.Context, project string, ge
 	if support.Parent < 1 || support.Child < 1 {
 		return nil, &consoleExecutionSupportError{"binary does not support execution contract 1; restart with a supported binary"}
 	}
-	pid, wait, err := c.start(binary, []string{"run"}, project, "run.log")
+	root, err := engineRoot()
+	if err != nil {
+		return nil, err
+	}
+	pid, wait, err := c.start(binary, []string{"run"}, root, "run.log")
 	if err != nil {
 		return nil, fmt.Errorf("start target engine: %w", err)
 	}
 	flight := &consoleExecutionProcess{pid: pid, generation: generation, done: make(chan struct{})}
-	if c.execution == nil {
-		c.execution = make(map[string]*consoleExecutionProcess)
-	}
-	c.execution[project] = flight
+	c.execution = flight
 	go func() {
 		flight.err = wait()
 		close(flight.done)
-		c.signals.change(project, []string{"run.state"})
+		c.signals.engineChanged(c.home)
 	}()
 	return flight, nil
 }
@@ -326,22 +324,47 @@ func waitConsoleExecution(ctx context.Context, project string, s *store.Store, g
 	}
 }
 
-func consoleExecutionReady(ctx context.Context, project string, s *store.Store, generation int64, flight *consoleExecutionProcess) (bool, error) {
-	parent, err := consoleExecutionParent(project)
+func consoleExecutionHostReady(project string, flight *consoleExecutionProcess) (bool, error) {
+	parent, err := readParentState()
 	if err != nil {
 		return false, err
 	}
 	if parent.PID <= 0 || !processAlive(parent.PID) {
 		return false, nil
 	}
-	if parent.ExecutionContract < 1 {
+	if parent.ExecutionContract < 1 || parent.Protocol < 3 {
 		return false, &consoleExecutionSupportError{"restart theora run with a supported parent"}
 	}
 	if flight != nil && parent.PID != flight.pid {
 		return false, errors.New("target engine parent changed during startup")
 	}
-	if _, err := readExecutionEndpoint(project); err != nil {
+	if _, err := readExecutionEndpoint(); err != nil {
 		return false, nil
+	}
+	if parent.ColdStart != 0 {
+		state, err := readEngineState()
+		if err != nil {
+			return false, err
+		}
+		var done int
+		_ = json.Unmarshal(state["cold_done"], &done)
+		if done != parent.PID {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func consoleExecutionReady(ctx context.Context, project string, s *store.Store, generation int64, flight *consoleExecutionProcess) (bool, error) {
+	ready, err := consoleExecutionHostReady(project, flight)
+	if err != nil || !ready {
+		return false, err
+	}
+	if s == nil {
+		return true, nil
+	}
+	if err := consoleExecutionProject(project); err != nil {
+		return false, err
 	}
 	control, err := s.ExecutionControl(ctx)
 	if err != nil {
@@ -357,4 +380,25 @@ func consoleExecutionReady(ctx context.Context, project string, s *store.Store, 
 		return false, store.ErrExecutionGeneration
 	}
 	return true, nil
+}
+
+func consoleExecutionProject(project string) error {
+	state, err := readEngineState()
+	if err != nil {
+		return err
+	}
+	var projects []hostProjectState
+	if err := json.Unmarshal(state["projects"], &projects); err != nil {
+		return err
+	}
+	for _, p := range projects {
+		if !sameProjectPath(p.Path, project) {
+			continue
+		}
+		if p.Status != "running" {
+			return &consoleExecutionSupportError{p.Reason}
+		}
+		return nil
+	}
+	return &consoleExecutionSupportError{lang.Text(lang.Current(), "엔진이 이 프로젝트를 맡지 않았습니다")}
 }

@@ -486,18 +486,18 @@ func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
 	if consoleHashError != nil {
 		return nil, fmt.Errorf("hash console files: %w", consoleHashError)
 	}
-	state, err := readRunState(project)
+	state, err := readEngineState()
 	if err != nil {
 		return nil, err
 	}
-	parent, err := readParentState(project)
+	parent, err := readParentState()
 	if err != nil {
 		return nil, err
 	}
 	var revision string
 	_ = json.Unmarshal(state["binary_revision"], &revision)
 	pid := 0
-	_, _ = fmt.Sscanf(uiRunState(project), "running %d", &pid)
+	_, _ = fmt.Sscanf(uiRunState(), "running %d", &pid)
 	status, restarting := "stopped", false
 	if pid > 0 || parent.PID > 0 && processAlive(parent.PID) {
 		status = "running"
@@ -506,15 +506,21 @@ func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
 		}
 	}
 	row := consoleRow{"rebuild": nil, "state": status, "pid": pid, "restarting": restarting, "revision": revision, "ui_revision": engine.BinaryRevision(), "ui_page": consolePageHash, "ui_style": consoleStyleHash, "next_ready": false, "restarts": parent.Restarts, "last_exit": parent.LastExit, "stopped_at": parent.StoppedAt, "stop_reason": parent.StopReason, "auth_paused": nil, "push_failed": nil}
-	for _, key := range []string{"auth_paused", "push_failed"} {
-		if raw := state[key]; len(raw) > 0 && string(raw) != "null" {
-			row[key] = raw
-		}
+	if raw := state["auth_paused"]; len(raw) > 0 && string(raw) != "null" {
+		row["auth_paused"] = raw
 	}
 	row["restart_failing"], row["restart_steady"] = parent.RestartFailing, parent.RestartSteady
 	row["parent_restart_required"] = string(state["parent_restart_required"]) == "true"
+	row["projects"] = state["projects"]
+	local, err := readRunState(project)
+	if err != nil {
+		return nil, err
+	}
+	if raw := local["push_failed"]; len(raw) > 0 && string(raw) != "null" {
+		row["push_failed"] = raw
+	}
 	var waits map[string][]string
-	if err := json.Unmarshal(state["touch_waits"], &waits); len(state["touch_waits"]) > 0 && err != nil {
+	if err := json.Unmarshal(local["touch_waits"], &waits); len(local["touch_waits"]) > 0 && err != nil {
 		return nil, fmt.Errorf("decode touch_waits: %w", err)
 	}
 	row["touch_waits"] = waits

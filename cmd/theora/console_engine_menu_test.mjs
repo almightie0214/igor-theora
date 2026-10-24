@@ -1,6 +1,6 @@
-// Shipped console actions and source-scoped SSE observations with an isolated HTTP boundary.
+// Shipped console's single engine actions with an isolated HTTP boundary.
 import assert from 'node:assert/strict';
-import {document,run,flush,move,V,projects,engines,snapshot,executionControls} from './console_dom_fixture.mjs';
+import {document,run,flush,move,V,projects,snapshot} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id);
 await move('/tasks?project=A&view=status');
 run(`
@@ -12,10 +12,8 @@ run(`
    const url=new URL(path,location);menuPosts.push([url.pathname,url.searchParams.get('project')]);
    if(menuHold)await new Promise(resolve=>menuRelease=resolve);
    if(menuFinish && ['/engine/start','/engine/stop'].includes(url.pathname)){
-    const source=url.searchParams.get('project'),old=sourceViews.get(source).engine;
-    const engine={...old,state:url.pathname==='/engine/start'?'running':'stopped',restarting:false};
-    if(source===currentProject())menuData.engine=engine;
-    screenRows({project:source,engine});
+    menuData.engine={...menuData.engine,state:url.pathname==='/engine/start'?'running':'stopped',restarting:false};
+    screenRows({project:currentProject(),engine:menuData.engine});
    }
    return {ok:true,status:200,text:async()=>'{}'};
   }
@@ -26,99 +24,45 @@ run(`
 const data=run('menuData');
 const refresh=()=>run('screenRows({project:currentProject(),engine:menuData.engine,execution:menuData.execution});refreshOnce()');
 const show=()=>{$('engine').onclick();assert.ok($('engine-menu').matches(':popover-open'));};
-const item=(action,source='A')=>$('engine-menu').querySelector('[data-action="'+action+'"][data-source="'+source+'"]');
+const item=action=>$('engine-menu').querySelector('[data-action="'+action+'"]');
 const labels=()=>$('engine-menu').querySelectorAll('[role="menuitem"]').map(n=>n.textContent);
-for(const [contract,state] of [[0,'stopped'],[0,'running'],[1,'stopped']]){
- data.execution.contract=contract;data.engine.state=state;await refresh();show();
- assert.ok(item('engine-start'));assert.equal(item('engine-stop'),null);assert.equal(item('engine-reload'),null);
- assert.equal(document.querySelector('#goal-board [data-action="goal-start"]'),null);
- $('engine-menu').hidePopover();
- if(contract===0 && state==='running'){
-  assert.ok($('engine').textContent.includes('엔진 실행 중'));
-  snapshot.engine=data.engine;executionControls.A=data.execution;
-  await move('/projects');
-  const cell=document.querySelector('.project-table [data-action="engine-start"][data-source="A"]')?.closest('td');
-  assert.ok(cell);assert.ok(cell.textContent.includes('엔진 실행 중'));
-  assert.equal(cell.querySelector('[data-action="engine-stop"]'),null);
-  await move('/tasks?project=A&view=status');
- }
-}
 for(const [state,restarting,required,label] of [['running',false,false,'엔진 실행 중'],['running',true,false,'엔진 재시작 중'],['stopped',false,false,'엔진 꺼짐'],['stopped',false,true,'엔진 꺼짐 · 엔진을 다시 켜야 합니다']]){
  data.engine.state=state;data.engine.restarting=restarting;data.engine.parent_restart_required=required;await refresh();
  assert.ok($('engine').textContent.includes(label));show();
- assert.ok(item(state==='stopped'?'engine-start':'engine-stop'));
- assert.equal(!!item('engine-reload'),state!=='stopped');$('engine-menu').hidePopover();
+ assert.equal($('engine-menu').querySelectorAll('[data-action="'+(state==='stopped'?'engine-start':'engine-stop')+'"]').length,1);
+ $('engine-menu').hidePopover();
 }
-data.engine.restarting=false;data.engine.parent_restart_required=false;await refresh();
-$('engine').bounds={bottom:74,right:400};document.documentElement.clientWidth=500;
-show();
-assert.match($('engine-menu').querySelector('[data-action="engine-start"]').getAttribute('title'),/Task.*자동시작.*초기화/);
+data.engine.restarting=false;data.engine.parent_restart_required=false;
+data.engine.projects=[{name:'Broken <repo>',status:'unavailable',reason:'invalid config <value>'},{name:'Departing',status:'leaving',reason:'worker pending'}];
+await refresh();show();
+for(const text of ['Broken <repo>','맡지 못함','invalid config <value>','Departing','내보내는 중','worker pending'])assert.ok($('engine-menu').textContent.includes(text));
+assert.equal($('engine-menu').querySelectorAll('repo,value').length,0);
 $('engine-menu').hidePopover();
-for(const [action,path,waiting] of [['engine-start','/engine/start','켜는 중…'],['engine-reload','/engine/reload',null],['engine-stop','/engine/stop','끄는 중…'],['ui-restart','/ui/restart',null]]){
- show();const button=action==='ui-restart'?$('engine-menu').querySelector('[data-action="ui-restart"]'):item(action);assert.ok(button);
- run('menuHold=true');button.click();await flush();
+for(const [action,path,waiting] of [['engine-start','/engine/start','켜는 중…'],['engine-stop','/engine/stop','끄는 중…'],['ui-restart','/ui/restart',null]]){
+ show();const button=item(action);assert.ok(button);run('menuHold=true');button.click();await flush();
  assert.equal($('engine-menu').matches(':popover-open'),false);
- assert.deepEqual(Array.from(run('menuPosts.at(-1)')),[path,action==='ui-restart'?null:'A']);assert.equal(button.disabled,true);
+ assert.deepEqual(Array.from(run('menuPosts.at(-1)')),[path,null]);assert.equal(button.disabled,true);
  if(waiting){show();assert.ok(labels().includes(waiting));$('engine-menu').hidePopover();}
  run('menuRelease();menuHold=false');await flush();assert.equal(button.disabled,false);
  if(waiting)assert.equal(run('state.enginePending'),null);
 }
-// An accepted start remains pending until that source, not another engine, arrives.
-data.engine.state='stopped';await refresh();show();const original=item('engine-start');run('menuFinish=false');original.click();await flush();
-assert.ok(run('state.enginePending'));assert.equal(original.disabled,true);
-run('screenRows({project:"B",engine:{...sourceViews.get("B").engine,state:"running"}})');await flush();assert.ok(run('state.enginePending'));
-data.engine.state='running';await refresh();assert.equal(run('state.enginePending'),null);assert.equal(original.disabled,false);run('menuFinish=true');
-console.log('PASS engine menu: contract 0/1 cold start, observed states, source-scoped POSTs, pending until matching engine arrives, UI restart is shared');
-// Filtered-out engines still deliver named, independent event notices through SSE.
-const emit=(project,engine)=>run('('+JSON.stringify(project)+'===currentProject()?events:projectStreams.get('+JSON.stringify(project)+')).handlers.rows({data:'+JSON.stringify(JSON.stringify({project,engine}))+'})');
-const engineA={...data.engine,rebuild:{stage:'building',head:'alpha-head'}};
-const engineB={...run('sourceViews.get("B").engine'),rebuild:{stage:'failed',head:'beta-head',error:'compile failed'}};
-await emit('A',engineA);await emit('B',engineB);await flush();
-const notice=source=>$('toasts').querySelector('[data-toast-key="rebuild:'+source+'"]');
-assert.ok(notice('A').textContent.includes('Alpha'));assert.ok(notice('B').textContent.includes('Beta'));assert.ok(notice('B').textContent.includes('compile failed'));
-const betaNotice=notice('B');await emit('B',engineB);assert.equal(notice('B'),betaNotice);
-await emit('A',{...engineA,rebuild:null});assert.equal(notice('A'),null);assert.equal(notice('B'),betaNotice);
-console.log('PASS project engine events: filtered-out Beta SSE error is named, independent of Alpha rebuild and deduplicated');
-const lifecycle=source=>$('toasts').querySelector('[data-toast-key="engine-state:'+source+'"]');
-for(const intermediate of [true,false]){
- const baseline={...run('sourceViews.get("B")'),engine:{...engineB,rebuild:null,state:'running',restarting:false,pid:101,last_exit:0}};
- await run('projectStreams.get("B").handlers.base({data:'+JSON.stringify(JSON.stringify({sources:[{project:'B',current:false,snapshot:baseline}]}))+'})');
- run('closeToast("engine-state:B")');
- const alpha=lifecycle('A');
- if(intermediate){
-  await emit('B',{...baseline.engine,restarting:true,pid:301,last_exit:3});
-  assert.notEqual(lifecycle('B')?.getAttribute('role'),'alert');
-  assert.equal($('toasts').querySelector('[data-toast-key="engine-restart:B"]').getAttribute('role'),'status');
- }
- const next={...baseline.engine,pid:102,last_exit:3};
- await emit('B',next);await flush();
- const complete=lifecycle('B');assert.ok(complete);assert.equal(complete.getAttribute('role'),'status');assert.equal(complete.dataset.message,'Beta · 엔진 교체 완료');
- assert.equal($('toasts').querySelector('[data-toast-key="engine-restart:B"]'),null);
- await emit('B',next);assert.equal(lifecycle('B'),complete);assert.equal(lifecycle('A'),alpha);
-}
-const failed={...run('sourceViews.get("B").engine'),restarting:true,pid:301,last_exit:1}, alpha=lifecycle('A');
-await emit('B',failed);
-const failure=lifecycle('B');assert.equal(failure.getAttribute('role'),'alert');assert.equal(failure.dataset.message,'Beta · 엔진 오류 · exit 1');
-await emit('B',failed);assert.equal(lifecycle('B'),failure);assert.equal(lifecycle('A'),alpha);
-console.log('PASS SSE engine exits: 0→3 replacement with or without intermediate restart is status, exit 1 is a source-scoped deduplicated alert');
-await move('/tasks?project=B&view=status');
-const liveB={...run('sourceViews.get("B").engine'),state:'running'};
-await emit('B',liveB);await flush();
-const readError={error:'bad runtime',ui_page:liveB.ui_page,ui_style:liveB.ui_style,ui_revision:liveB.ui_revision};
-const priorState=$('toasts').querySelector('[data-toast-key="engine-state:B"]');
-await emit('B',readError);await flush();
-assert.ok($('engine').textContent.includes('상태 확인 불가'));assert.equal($('engine').title,'bad runtime');show();
-for(const action of ['engine-start','engine-stop','engine-reload'])assert.equal(item(action,'B'),null);
-assert.ok($('engine-menu').textContent.includes('상태 확인 불가'));$('engine-menu').hidePopover();
-assert.ok(document.querySelector('tr[data-task="B/g/t"]'));
-const readNotice=$('toasts').querySelector('[data-toast-key="engine-read:B"]');assert.ok(readNotice.textContent.includes('Beta'));assert.ok(readNotice.textContent.includes('bad runtime'));
-assert.equal($('toasts').querySelector('[data-toast-key="engine-state:B"]'),priorState);
-await emit('B',readError);assert.equal($('toasts').querySelector('[data-toast-key="engine-read:B"]'),readNotice);
-await emit('B',liveB);await flush();assert.equal($('toasts').querySelector('[data-toast-key="engine-read:B"]'),null);
-show();assert.ok(item('engine-stop','B'));assert.ok(item('engine-reload','B'));$('engine-menu').hidePopover();
-await move('/tasks?project=A&view=status');
-console.log('PASS engine observation failure retains its diagnostic and offers no guessed engine action');
-
+data.engine.state='running';await refresh();
+const emit=engine=>run('events.handlers.rows({data:'+JSON.stringify(JSON.stringify({project:'A',engine}))+'})');
+const build={...data.engine,rebuild:{stage:'failed',head:'abc123',error:'compile failed'}};
+await emit(build);await flush();const notice=$('toasts').querySelector('[data-toast-key="rebuild:engine"]');
+assert.ok(notice.textContent.includes('compile failed'));await emit(build);assert.equal($('toasts').querySelector('[data-toast-key="rebuild:engine"]'),notice);
+const readError={error:'bad runtime',ui_page:data.engine.ui_page,ui_style:data.engine.ui_style,ui_revision:data.engine.ui_revision};
+await emit(readError);await flush();assert.ok($('engine').textContent.includes('상태 확인 불가'));show();
+assert.equal(item('engine-start'),null);assert.equal(item('engine-stop'),null);$('engine-menu').hidePopover();
+assert.ok(document.querySelector('tr[data-task="A/g/t"]'));assert.ok($('toasts').textContent.includes('bad runtime'));
+await refresh();show();assert.ok(item('engine-stop'));$('engine-menu').hidePopover();
+snapshot.engine=data.engine;
+await move('/projects');run('screenRows({project:"A",counts:{...sourceViews.get("A").counts,running:2}})');await flush();
+const remove=document.querySelector('[data-action="project-remove"][data-name="Alpha"]');assert.ok(remove);remove.click();await flush();
+assert.ok($('project-confirm').open);assert.ok($('project-confirm').textContent.includes('실행 중 Task 2개'));
+$('project-confirm').querySelector('[data-action="project-remove-cancel"]').click();await flush();
+projects[0].counts.running=0;await move('/tasks?project=A&view=status');await refresh();
+console.log('PASS single engine: global start/stop, status/restart notice, named unavailable/leaving reasons, removal running count, global SSE errors, UI restart');
 
 const settings={accounts:[],models:{},roles:Object.fromEntries(['implementer','reviewer','maestro','briefer','curator','retro'].map(k=>[k,[]])),telegram:{}};
 const root=document.createElement('div');

@@ -310,7 +310,7 @@ func consoleListedAPI(r *http.Request, s *store.Store, project string) (any, err
 	case "/api/snapshot":
 		value, err = consoleSnapshot(r.Context(), s, project)
 	case "/api/quotas":
-		value, err = consoleQuotas(r.Context(), s, project)
+		value, err = consoleQuotas(r.Context(), project)
 	case "/api/settings":
 		value, err = consoleSettingsView(r.Context(), s, project, time.Now(), r.URL.Query().Get("profiles") == "1")
 	case "/api/mcp":

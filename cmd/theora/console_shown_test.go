@@ -75,12 +75,11 @@ func checkDesignCompareScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	setEndpointContract(t, b, 1)
-	wakeB := readyConsoleExecution(t, b)
-	wakeA := readyConsoleExecution(t, a)
 	home := filepath.Join(a, "home")
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
+	wake := readyConsoleExecution(t, a)
 	writeTestFile(t, settingsFileIn("theora.json"), `{"models":{"shown":["codex:first","claude:second","codex:other"],"capabilities":{"codex:first":{"context_tokens":400000},"claude:second":{"context_tokens":200000},"codex:other":{"context_tokens":300000}}}}`)
 	signals := newConsoleSignals()
 	c := newConsoleControl(context.Background(), a, "", signals)
@@ -94,11 +93,9 @@ func checkDesignCompareScope(t *testing.T) {
 	if out.Code != 200 {
 		t.Fatal(out.Code, out.Body)
 	}
-	awaitSignal(t, wakeB)
-	select {
-	case <-wakeA:
-		t.Fatal("compare add woke the console project")
-	default:
+	awaitSignal(t, wake)
+	if goals, err := sa.Goals(context.Background()); err != nil || consoleHasGoal(goals, "theora-compare-scope") {
+		t.Fatal("comparison changed the console project", goals, err)
 	}
 	if goals, err := sb.Goals(context.Background()); err != nil || !consoleHasGoal(goals, "theora-compare-scope") {
 		t.Fatal("comparison did not land in the requested project", goals, err)

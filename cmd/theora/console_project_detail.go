@@ -113,8 +113,7 @@ func consoleTargetPath(path string) bool {
 	}
 	switch path {
 	case "/task/answer", "/task/tell", "/task/retry", "/task/grant", "/goal/close", "/goal/add",
-		"/task/approve_run", "/compare/add", "/retro/run", "/run/goal", "/inbox/dismiss",
-		"/engine/start", "/engine/stop", "/engine/reload":
+		"/task/approve_run", "/compare/add", "/retro/run", "/run/goal", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -150,6 +149,10 @@ func consoleProjectWrite(w http.ResponseWriter, r *http.Request, s *store.Store,
 	}
 	target := consoleTarget{Path: project, Store: s, Wake: wake, Home: project}
 	if explicit {
+		if request.URL.Path == "/engine/start" || request.URL.Path == "/engine/stop" {
+			uiRequestError(w, r, "engine commands do not accept a project", http.StatusBadRequest)
+			return
+		}
 		source, err := consoleProjectSources(project).resolve(id)
 		if err != nil {
 			uiRequestError(w, r, err.Error(), http.StatusBadRequest)

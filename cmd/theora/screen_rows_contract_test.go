@@ -201,20 +201,24 @@ func caseScreenProjectEngine(t *testing.T) {
 	if foreign["engine"].(map[string]any)["state"] != "stopped" {
 		t.Fatal(base)
 	}
+	currentEvents := openScreen(t, signals, a, "")
+	nextScreen(t, currentEvents)
 	readyConsoleExecution(t, b)
-	signals.change(b, []string{"run.state"})
+	root, err := engineRoot()
+	designOK(t, err)
+	signals.change(root, []string{"run.state"})
 	changed := screenFind(t, screenBatch(t, events), "rows")
 	if changed.data["project"] != id || changed.data["engine"].(map[string]any)["state"] != "running" {
 		t.Fatal(changed)
 	}
-	current := nextScreen(t, openScreen(t, signals, a, ""))
-	own := current.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)
-	if own["engine"].(map[string]any)["state"] != "stopped" {
+	current := screenFind(t, screenBatch(t, currentEvents), "rows")
+	if current.data["engine"].(map[string]any)["state"] != "running" {
 		t.Fatal(current)
 	}
-	for key := range own {
-		if _, ok := foreign[key]; !ok {
-			t.Fatalf("foreign base missing %s", key)
+	signals.hub.commit(filepath.Join(root, ".theora", "data", "core.sqlite3"), []string{"quotas"})
+	for _, stream := range []<-chan screenWire{events, currentEvents} {
+		if change := screenFind(t, screenBatch(t, stream), "tables"); change.data["tables"].([]any)[0] != "quotas" {
+			t.Fatal("home quota observation did not reach every project", change)
 		}
 	}
 }

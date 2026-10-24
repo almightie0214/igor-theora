@@ -97,12 +97,7 @@ func casePortalLoginSaved(t *testing.T) {
 				return consoleRow{"state": "stopped"}, nil
 			}
 			wakes := make(chan struct{}, 8)
-			c.wakeEngine = func(project, _ string) {
-				if project != dir {
-					t.Error("wake targeted a different project", project)
-				}
-				wakes <- struct{}{}
-			}
+			c.wakeEngine = func(string, string) { wakes <- struct{}{} }
 			changes, remove, err := c.signals.subscribeChanges(dir, []string{"login"})
 			if err != nil {
 				t.Fatal(err)
@@ -145,7 +140,9 @@ func casePortalLoginSaved(t *testing.T) {
 			awaitSignal(t, changes)
 			awaitSignal(t, wakes)
 			checkPortalSaved(t, h, session, c.now())
-			_, quotaErr := os.Stat(runtimePath(dir, "quota"))
+			root, err := engineRoot()
+			designOK(t, err)
+			_, quotaErr := os.Stat(runtimePath(root, "quota"))
 			if running && quotaErr != nil || !running && !errors.Is(quotaErr, os.ErrNotExist) {
 				t.Fatal("quota signal", running, quotaErr)
 			}

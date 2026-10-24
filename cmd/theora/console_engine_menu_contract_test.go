@@ -60,7 +60,7 @@ func caseConsoleEngineMenuRestart(t *testing.T) {
 
 func caseConsoleEngineMenuStart(t *testing.T) {
 	testHome(t)
-	for _, mode := range []string{"cold", "fresh", "concurrent", "alive", "failed"} {
+	for _, mode := range []string{"cold", "fresh", "concurrent", "alive", "failed", "without-store"} {
 		t.Run(mode, func(t *testing.T) { consoleMenuStart(t, mode) })
 	}
 }
@@ -93,8 +93,10 @@ func consoleMenuRequest(t *testing.T, h http.Handler, path, mode string) {
 }
 
 func consoleMenuStart(t *testing.T, mode string) {
-	a, _, dir, s, id, c, h := consoleExecutionFixture(t)
-	beforeA := projectDBImage(t, a)
+	a, sa, dir, s, _, c, h := consoleExecutionFixture(t)
+	if mode == "without-store" {
+		h = uiHandlerControl(nil, a, "127.0.0.1:1234", "", c.signals, c)
+	}
 	if mode == "fresh" {
 		projectionSQL(t, dir, "DELETE FROM run_control")
 	} else if _, err := s.SetExecutionAutoStart(context.Background(), true, 0); err != nil {
@@ -109,13 +111,16 @@ func consoleMenuStart(t *testing.T, mode string) {
 	}
 	c.start = func(binary string, args []string, project, log string) (int, func() error, error) {
 		calls++
-		if binary != "fixture.exe" || !reflect.DeepEqual(args, []string{"run"}) || project != dir || log != "run.log" {
+		if binary != "fixture.exe" || !reflect.DeepEqual(args, []string{"run"}) || project != func() string { root, _ := engineRoot(); return root }() || log != "run.log" {
 			t.Error(binary, args, project, log)
 		}
 		if mode == "failed" {
 			return 0, nil, errors.New("injected launch failure")
 		}
 
+		if code, err := writeChildControl(context.Background(), a, arguments{}); code != 0 || err != nil {
+			t.Error(code, err)
+		}
 		if code, err := writeChildControl(context.Background(), dir, arguments{}); code != 0 || err != nil {
 			t.Error(code, err)
 		}
@@ -125,10 +130,7 @@ func consoleMenuStart(t *testing.T, mode string) {
 	if mode == "alive" {
 		readyConsoleExecution(t, dir)
 	}
-	consoleMenuRequest(t, h, "/engine/start?project="+id, mode)
-	if projectDBImage(t, a) != beforeA {
-		t.Fatal("engine start changed console project")
-	}
+	consoleMenuRequest(t, h, "/engine/start", mode)
 	wantCalls := 1
 	if mode == "alive" {
 		wantCalls = 0
@@ -149,6 +151,7 @@ func consoleMenuStart(t *testing.T, mode string) {
 			t.Fatal("cold start did not reset execution", control)
 		}
 		selectedConsoleExecution(t, s)
+		selectedConsoleExecution(t, sa)
 	}
 	t.Logf("%s: launches=%d; contract=%d generation=%d auto=%t", mode, calls, control.Contract, control.Generation, control.AutoStart)
 }
@@ -157,6 +160,10 @@ func caseConsoleEngineSignals(t *testing.T) {
 	testHome(t)
 	a, _, b, _, id, c, h := consoleExecutionFixture(t)
 	readyConsoleExecution(t, b)
+	root, err := engineRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
 	woke := ""
 	c.wakeEngine = func(project, address string) {
 		woke = project
@@ -164,32 +171,40 @@ func caseConsoleEngineSignals(t *testing.T) {
 			t.Error(address)
 		}
 	}
-	for _, name := range []string{"stop", "reload"} {
-		out := consolePost(h, "/engine/"+name+"?project="+id, "{}")
-		if out.Code != 200 || woke != b {
-			t.Fatal(out.Code, out.Body, woke)
-		}
-		if _, err := os.Stat(runtimePath(b, name)); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := os.Stat(runtimePath(a, name)); !os.IsNotExist(err) {
-			t.Fatal("signal escaped target", err)
+	out := consolePost(h, "/engine/stop", "{}")
+	if out.Code != 200 || woke != root {
+		t.Fatal(out.Code, out.Body, woke)
+	}
+	if _, err := os.Stat(runtimePath(root, "stop")); err != nil {
+		t.Fatal(err)
+	}
+	for _, project := range []string{a, b} {
+		if _, err := os.Stat(runtimePath(project, "stop")); !os.IsNotExist(err) {
+			t.Fatal("project signal written", err)
 		}
 	}
-	if consoleWritePath("/run/control") || uiKnownPath("/run/control") || consoleTargetPath("/run/control") {
-		t.Fatal("removed control is registered")
+	out = consolePost(h, "/engine/stop?project="+id, "{}")
+	if out.Code != 400 {
+		t.Fatal("project engine target accepted", out.Code, out.Body)
 	}
-	out := consolePost(h, "/run/control?project="+id, "{}")
-	if out.Code != 405 {
-		t.Fatal(out.Code, out.Body)
-	}
+
 }
 
 func caseConsoleEngineObservation(t *testing.T) {
 	testHome(t)
 	a, sa, b, _, id, _, _ := consoleExecutionFixture(t)
+	root, err := engineRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := `{"projects":[{"name":"unopened","path":"missing","status":"unavailable","reason":"not a repository"},{"name":"departing","path":"removed","status":"leaving","reason":"worker pending"}],"parent_restart_required":true}`
+	writeTestFile(t, filepath.Join(root, ".theora", "data", "run.state"), state)
 	var before, after consoleProjectData
 	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-board"), &before)
+	projects, ok := before.Engines[id]["projects"].([]any)
+	if !ok || len(projects) != 2 || projects[0].(map[string]any)["reason"] != "not a repository" || before.Engines[id]["parent_restart_required"] != true {
+		t.Fatal(before.Engines[id])
+	}
 	writeTestFile(t, filepath.Join(b, ".theora", "data", "run.state"), "invalid")
 	for _, path := range []string{"/api/project-board", "/api/projects"} {
 		decodeProjectJSON(t, consoleGet(t, sa, a, path), &after)

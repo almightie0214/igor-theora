@@ -22,7 +22,7 @@ func caseConsoleExecutionScope(t *testing.T) {
 	log := consoleExecutionEvidence(t)
 	a, sa, b, sb, id, _, h := consoleExecutionFixture(t)
 	wake := readyConsoleExecution(t, b)
-	readyConsoleExecution(t, a)
+	checkConsoleOwnership(t, h, a, b, id)
 	beforeA := projectDBImage(t, a)
 	for _, tc := range []struct {
 		scope, action, target, extra string
@@ -137,7 +137,7 @@ func checkConsoleExecutionRejections(t *testing.T, h http.Handler, a, b, id stri
 	}
 	// Only paths that change one project's database or engine accept a source.
 	for path, code := range map[string]int{
-		"/run/control": 405, "/engine/start": 409,
+		"/run/control": 405, "/engine/start": 400,
 		"/settings/limits": 400, "/goal/add": 400, "/task/retry": 400,
 	} {
 		assertExecutionRejected(t, h, a, b, path+"?project="+id, `{}`, code, log)
@@ -151,6 +151,31 @@ func checkConsoleExecutionRejections(t *testing.T, h http.Handler, a, b, id stri
 	}
 }
 
+func checkConsoleOwnership(t *testing.T, h http.Handler, a, b, id string) {
+	root, err := engineRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, ".theora", "data", "run.state")
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"unavailable", "leaving", "absent"} {
+		projects := []hostProjectState{{Name: "target", Path: b, Status: status, Reason: "blocked member"}}
+		if status == "absent" {
+			projects = []hostProjectState{}
+		}
+		data, err := json.Marshal(map[string]any{"writer_pid": os.Getpid(), "projects": projects})
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, path, string(data))
+		assertExecutionRejected(t, h, a, b, "/execution", executionBody(id, "project", "start", "", 0), 503, t.Logf)
+	}
+	writeTestFile(t, path, string(original))
+}
+
 func consoleExecutionEvidence(t *testing.T) func(string, ...any) { return t.Logf }
 
 func caseConsoleExecutionWriteScope(t *testing.T) {
@@ -161,10 +186,10 @@ func caseConsoleExecutionWriteScope(t *testing.T) {
 	home := filepath.Join(a, "home")
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: a}, {Path: b}})
 	seedConsoleExecution(t, b, sb)
-	wakeA := readyConsoleExecution(t, a)
 	wakeB := readyConsoleExecution(t, b)
+	wakeA := wakeB
 	// No injected endpoint: every wake resolves from the project it names.
 	signals := newConsoleSignals()
 	c := newConsoleControl(context.Background(), a, "", signals)
@@ -195,11 +220,6 @@ func caseConsoleExecutionWriteScope(t *testing.T) {
 		if projectDBImage(t, a) != beforeA {
 			t.Fatal(tc.path, "changed the console project")
 		}
-		select {
-		case <-wakeA:
-			t.Fatal(tc.path, "wake reached the console project")
-		default:
-		}
 	}
 	if projectDBImage(t, b) == beforeB {
 		t.Fatal("requested project unchanged")
@@ -218,11 +238,6 @@ func checkConsoleHomeWrites(t *testing.T, h http.Handler, a string, wakeA, wakeB
 			t.Fatal(query, out.Code, out.Body)
 		}
 		awaitSignal(t, wakeA)
-		select {
-		case <-wakeB:
-			t.Fatal(query, "console project write woke the requested project")
-		default:
-		}
 	}
 	before := projectDBImage(t, a)
 	if out := consoleProjectPost(h, "/goal/add?project="+strings.Repeat("0", 64), `{}`); out.Code != 400 || projectDBImage(t, a) != before {
@@ -250,29 +265,26 @@ func consoleContractZeroGoal(t *testing.T, h http.Handler, sb *store.Store, a, b
 }
 
 func checkConsolePendingWake(t *testing.T, h http.Handler, a, b, id, body string) {
-	if err := os.Remove(runtimePath(b, "execution.json")); err != nil {
+	root, err := engineRoot()
+	if err != nil {
 		t.Fatal(err)
 	}
-	for _, state := range []string{"missing", "foreign"} {
-		if state == "foreign" {
-			data, err := os.ReadFile(runtimePath(a, "execution.json"))
-			designOK(t, err)
-			writeTestFile(t, runtimePath(b, "execution.json"), string(data))
+	path := runtimePath(root, "execution.json")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []string{"missing", "invalid"} {
+		if state == "invalid" {
+			writeTestFile(t, path, "invalid")
 		}
-		for _, injected := range []string{"", wakeAddress} {
-			if address, err := ownedWakeAddress(b, injected); err == nil || address != "" {
-				t.Fatalf("%s endpoint authorized wake to %q: %v", state, address, err)
-			}
-		}
-		// CLI contract-0 control keeps its explicit fixed-port behavior.
-		if address, err := projectWakeAddress(contractContext(t), b, ""); err != nil || address != wakeAddress {
-			t.Fatal(address, err)
+		if address, err := ownedWakeAddress(b, ""); err == nil || address != "" {
+			t.Fatal(state, address, err)
 		}
 		beforeA, beforeB := projectDBImage(t, a), projectDBImage(t, b)
 		input := strings.Replace(body, `"id":"contract0"`, `"id":"`+state+`"`, 1)
 		out := projectRequest(h, "POST", "/goal/add?project="+id, "application/json", input)
 		if out.Code != 200 || projectDBImage(t, a) != beforeA || projectDBImage(t, b) == beforeB {
-			t.Fatal(state, "goal add without an owned engine", out.Code, out.Body)
+			t.Fatal(state, out.Code, out.Body)
 		}
 	}
 }
@@ -351,7 +363,7 @@ func consoleExecutionFixture(t *testing.T) (string, *store.Store, string, *store
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
-	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: a}, {Path: b}})
 	seedConsoleExecution(t, a, sa)
 	seedConsoleExecution(t, b, sb)
 	if err := sa.AddGoal(context.Background(), graph.Goal{ID: "foreign"}, []graph.Task{{GoalID: "foreign", ID: "a", Status: graph.ReadyStatus}}, nil); err != nil {
@@ -376,16 +388,28 @@ func executionBody(id, scope, action, target string, generation int64) string {
 }
 
 func readyConsoleExecution(t *testing.T, project string) <-chan struct{} {
-	if err := writeParentState(project, parentState{PID: os.Getpid(), ExecutionContract: 1, Protocol: 1}); err != nil {
-		t.Fatal(err)
-	}
-	writeTestFile(t, filepath.Join(project, ".theora", "data", "run.lock"), fmt.Sprint(os.Getpid()))
-	address, accepted := quotaListener(t)
-	data, err := json.Marshal(executionEndpoint{Project: project, PID: os.Getpid(), Address: address})
+	root, err := engineRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, runtimePath(project, "execution.json"), string(data))
+	if err := writeParentState(parentState{PID: os.Getpid(), ExecutionContract: 1, Protocol: 3}); err != nil {
+		t.Fatal(err)
+	}
+	projects := []hostProjectState{}
+	for _, source := range consoleProjectSources(project).Sources {
+		projects = append(projects, hostProjectState{Name: source.Name, Path: source.Path, Status: "running"})
+	}
+	data, err := json.Marshal(map[string]any{"writer_pid": os.Getpid(), "projects": projects})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(root, ".theora", "data", "run.state"), string(data))
+	address, accepted := quotaListener(t)
+	data, err = json.Marshal(executionEndpoint{PID: os.Getpid(), Address: address})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, runtimePath(root, "execution.json"), string(data))
 	return accepted
 }
 

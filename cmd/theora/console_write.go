@@ -66,7 +66,7 @@ type consoleControl struct {
 	labelLow          func(string) error
 	unlabelLow        func(string) error
 	issues            *goalIssues
-	execution         map[string]*consoleExecutionProcess
+	execution         *consoleExecutionProcess
 	support           func(context.Context, string) (executionSupport, error)
 	wakeEngine        func(string, string)
 }
@@ -80,7 +80,7 @@ func newConsoleControl(ctx context.Context, home, wake string, signals *consoleS
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/language", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/execution/priority", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/project/folder", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/language", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/execution/priority", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/project/folder", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -228,16 +228,11 @@ func (c *consoleControl) language(data []byte, target consoleTarget) (consoleRow
 	if err := lang.Save(filepath.Dir(home), input.Language); err != nil {
 		return nil, 500, err
 	}
-	c.wakeEngine(c.home, target.Wake)
-	registry, err := projectRegistryRead()
+	root, err := engineRoot()
 	if err != nil {
-		slog.Warn("read projects after language save", "error", err)
+		return nil, 500, err
 	}
-	for _, entry := range registry.Projects {
-		if !sameProjectPath(entry.Path, c.home) {
-			c.wakeEngine(entry.Path, "")
-		}
-	}
+	c.wakeEngine(root, "")
 	return consoleRow{"language": input.Language}, 200, nil
 }
 

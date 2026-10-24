@@ -58,54 +58,6 @@ func writeChildControl(ctx context.Context, project string, a arguments) (code i
 	return 0, nil
 }
 
-func coldChildControl(ctx context.Context, project string, a arguments, opts parentOptions) (code int, err error) {
-	release, err := lockExecutionControl(ctx, project)
-	if err != nil {
-		return 1, err
-	}
-	defer func() {
-		err = errors.Join(err, release())
-		if err != nil && code == 0 {
-			code = 1
-		}
-	}()
-	path := filepath.Join(project, ".theora", "data", "run.lock")
-	lock, err := acquireLock(path)
-	if err != nil {
-		return 1, err
-	}
-	defer func() {
-		err = errors.Join(err, lock.Close(), os.Remove(path))
-		if err != nil && code == 0 {
-			code = 1
-		}
-	}()
-	if _, err = fmt.Fprint(lock, os.Getpid()); err != nil {
-		return 1, err
-	}
-	if err = checkParentUIExecution(ctx, project, opts); err != nil {
-		return 1, err
-	}
-	state, err := readRunState(project)
-	if err != nil {
-		return 1, err
-	}
-	done, err := childColdDone(state)
-	if err != nil {
-		return 1, err
-	}
-	if done == a.coldStart {
-		return 0, nil
-	}
-	if code, err = writeChildControl(ctx, project, a); err != nil {
-		return code, err
-	}
-	state["cold_done"], _ = json.Marshal(a.coldStart)
-	delete(state, "parent")
-	err = writeChildState(project, state)
-	return resultCode(err), err
-}
-
 func childColdDone(state map[string]json.RawMessage) (int, error) {
 	var done int
 	if len(state["cold_done"]) == 0 {

@@ -25,7 +25,7 @@ func TestConsoleLanguage(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	project, _, control, handler := writeConsole(t)
+	_, _, control, handler := writeConsole(t)
 	other := t.TempDir()
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "other", Path: other}})
 	var wakes []string
@@ -36,8 +36,8 @@ func TestConsoleLanguage(t *testing.T) {
 		if out.Code != 200 || lang.Read(home) != code {
 			t.Fatal(code, out.Code, out.Body, lang.Read(home))
 		}
-		if !reflect.DeepEqual(wakes, []string{project, other}) {
-			t.Fatal("language must wake all project engines", wakes)
+		if !reflect.DeepEqual(wakes, []string{home}) {
+			t.Fatal("language must wake the home engine once", wakes)
 		}
 		wakes = nil
 		checkLanguageReads(t, handler, code)

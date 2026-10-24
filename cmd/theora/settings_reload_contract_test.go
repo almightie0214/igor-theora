@@ -70,10 +70,16 @@ func caseSettingsReloadSingleRead(t *testing.T) {
 	if err := os.Remove(r.path); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Mkdir(r.path, 0700); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 2; i++ {
 		if s, _, err := r.reload(context.Background()); err == nil {
 			t.Fatal(s, err)
 		}
+	}
+	if err := os.Remove(r.path); err != nil {
+		t.Fatal(err)
 	}
 	putSettings(t, r, `{}`)
 	if s, version, err := r.reload(context.Background()); version == 0 || err != nil {
@@ -141,11 +147,7 @@ func caseSettingsReloadSharedFile(t *testing.T) {
 
 // The own file names the shared directory, so a change here is the shared file's.
 func sharedSettingsReader(t *testing.T, project string) *settingsReader {
-	cfg, err := config.Load(projectConfigPath(project))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return newSettingsReader(cfg, quietLogger(), func(context.Context, string) (*codex.Client, error) {
+	return newSettingsReader(quietLogger(), func(context.Context, string) (*codex.Client, error) {
 		return nil, codex.ErrNotLoggedIn
 	})
 }
@@ -177,11 +179,7 @@ func settingsFile(t *testing.T) (*settingsReader, *bytes.Buffer) {
 	if err := os.WriteFile(path, []byte(`{}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := config.Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
 	log := &bytes.Buffer{}
-	r := newSettingsReader(cfg, slog.New(slog.NewJSONHandler(log, nil)), func(context.Context, string) (*codex.Client, error) { return nil, codex.ErrNotLoggedIn })
+	r := newSettingsReader(slog.New(slog.NewJSONHandler(log, nil)), func(context.Context, string) (*codex.Client, error) { return nil, codex.ErrNotLoggedIn })
 	return r, log
 }

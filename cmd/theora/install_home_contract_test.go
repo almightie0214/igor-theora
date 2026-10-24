@@ -135,13 +135,11 @@ func installHomeLogin(t *testing.T) {
 	project, _ := executionTestProject(t)
 	other, _ := executionTestProject(t)
 	explicit, _ := executionTestProject(t)
-	port := newProjectWatchPort(t, project)
-	otherPort := newProjectWatchPort(t, other)
-	explicitPort := newProjectWatchPort(t, explicit)
 	designOK(t, projectRegistryUpdate(func(registry *projectRegistry) error {
 		registry.Projects = []projectEntry{{Name: "registered", Path: project}, {Name: "other", Path: other}}
 		return nil
 	}))
+	port := newEngineWatchPort(t)
 	login := func(_ context.Context, path string) error {
 		return os.WriteFile(path, []byte(`{"provider":"codex","access_token":"home-login","refresh_token":"refresh","account_id":"home-account","expires_at":"2099-01-01T00:00:00Z"}`), 0600)
 	}
@@ -162,10 +160,6 @@ func installHomeLogin(t *testing.T) {
 				t.Fatal(command, code, handled, err)
 			}
 			awaitSignal(t, port.accepted)
-			awaitSignal(t, otherPort.accepted)
-			if target != "" {
-				awaitSignal(t, explicitPort.accepted)
-			}
 			if command == "login" {
 				auth, err := codex.LoadAuth(path)
 				if err != nil || auth.AccessToken != "home-login" {
@@ -175,6 +169,9 @@ func installHomeLogin(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+	}
+	if port.count.Load() != 4 {
+		t.Fatal("authentication did not wake the home engine once per command", port.count.Load())
 	}
 	if _, err := os.Stat(filepath.Join(cwd, ".theora")); !os.IsNotExist(err) {
 		t.Fatal("authentication used cwd", err)

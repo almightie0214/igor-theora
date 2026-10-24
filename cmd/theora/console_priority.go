@@ -130,7 +130,7 @@ func (c *consoleControl) prioritize(ctx context.Context, input consolePriorityIn
 }
 
 func consolePriorityWake(ctx context.Context, project string) error {
-	parent, err := consoleExecutionParent(project)
+	parent, err := readParentState()
 	if err != nil || parent.PID <= 0 || !processAlive(parent.PID) {
 		return err
 	}

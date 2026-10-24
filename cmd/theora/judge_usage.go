@@ -52,7 +52,7 @@ func judgeView(ctx context.Context, s *store.Store, judge *config.Judge, project
 		row["status"] = lang.Text(code, "한도 도달")
 	}
 	// A 401 stops judging until the key changes; the child records it in run.state.
-	if state, err := readRunState(project); err == nil && len(state["judge_unauthorized"]) > 0 && string(state["judge_unauthorized"]) != "null" {
+	if state, err := readEngineState(); err == nil && len(state["judge_unauthorized"]) > 0 && string(state["judge_unauthorized"]) != "null" {
 		row["status"] = lang.Text(code, "인증 오류 (HTTP 401)")
 	}
 	if !judgeEnabled(settingsDir()) {

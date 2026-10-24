@@ -56,11 +56,11 @@ func main() {
 	os.Exit(execute(ctx, os.Args[1:], dir, os.Stdout, os.Stderr, wakeAddress))
 }
 
-func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writer, wakeAt string, ghChecks ...func(context.Context, string) error) int {
-	return executeWithIssues(ctx, args, cwd, out, stderr, wakeAt, nil, ghChecks...)
+func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writer, wakeAt string) int {
+	return executeWithIssues(ctx, args, cwd, out, stderr, wakeAt, nil)
 }
 
-func executeWithIssues(ctx context.Context, args []string, cwd string, out, stderr io.Writer, wakeAt string, issues *goalIssues, ghChecks ...func(context.Context, string) error) int {
+func executeWithIssues(ctx context.Context, args []string, cwd string, out, stderr io.Writer, wakeAt string, issues *goalIssues) int {
 	if len(args) == 1 && args[0] == executionContractCommand {
 		return executionSupportCommand(out)
 	}
@@ -76,11 +76,7 @@ func executeWithIssues(ctx context.Context, args []string, cwd string, out, stde
 	}
 	arg.wakeAt = wakeAt
 	arg.issues, arg.stderr = issues, stderr
-	checkGh := ghAuthStatus
-	if len(ghChecks) > 0 {
-		checkGh = ghChecks[0]
-	}
-	code, err := dispatch(ctx, arg, cwd, out, stderr, logger, checkGh)
+	code, err := dispatch(ctx, arg, cwd, out, stderr, logger)
 	if err != nil {
 		logger.Error(arg.command, "error", err)
 	}
@@ -236,7 +232,17 @@ func flagAllowed(command, name string) bool {
 	return name == "project"
 }
 
-func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Writer, logger *slog.Logger, checkGh func(context.Context, string) error) (int, error) {
+func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Writer, logger *slog.Logger) (int, error) {
+	if a.command == "run" {
+		if err := executionRunFlags(a); err != nil {
+			return 2, err
+		}
+		root, err := engineRoot()
+		if err != nil {
+			return 1, err
+		}
+		return startRun(ctx, config.Config{Project: config.Project{Path: root}}, a, out, stderr, logger)
+	}
 	if code, done, err := dispatchSettingsFree(ctx, a, cwd, out, stderr); done {
 		return code, err
 	}
@@ -247,12 +253,6 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 	if strings.HasPrefix(a.command, "ui") {
 		err = uiCommand(ctx, a.command, cfg.Project.Path, a.wakeAt)
 		return resultCode(err), err
-	}
-	if a.command == "run" {
-		if err := executionRunFlags(a); err != nil {
-			return 2, err
-		}
-		return startRun(ctx, cfg, a, out, stderr, logger, checkGh)
 	}
 	if map[string]bool{"start": true, "stop": true}[a.command] {
 		return runControlCommand(ctx, a, cfg.Project.Path, out, 60*time.Second)

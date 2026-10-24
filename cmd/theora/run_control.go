@@ -21,7 +21,7 @@ type controlResult struct {
 // The caller owns the execution contract lock through all old control effects.
 func applyRunControl(ctx context.Context, s *store.Store, project, wake, action, target string) (controlResult, error) {
 	var result controlResult
-	if _, err := fmt.Sscanf(uiRunState(project), "running %d", &result.Child); err != nil {
+	if _, err := fmt.Sscanf(uiRunState(), "running %d", &result.Child); err != nil {
 		return result, errors.New(lang.Text(lang.Current(), "엔진이 꺼져 있다"))
 	}
 	from, err := s.RunControl(ctx)

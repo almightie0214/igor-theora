@@ -84,13 +84,13 @@ function engine(update) {return run('events.handlers.rows({data:JSON.stringify({
 const live={state:'running',pid:80,revision:'x',ui_revision:'x',last_exit:0};
 await engine(live);await flush();clearToasts();
 await engine({...live,rebuild:{stage:'failed',head:'abcdef1234567890',error:'compiler stopped'}});await flush();
-let toast=document.querySelector('[data-toast-key="rebuild:A"]');assert.equal(toast.getAttribute('role'),'alert');translated(toast);
+let toast=document.querySelector('[data-toast-key="rebuild:engine"]');assert.equal(toast.getAttribute('role'),'alert');translated(toast);
 await engine({...live,rebuild:{stage:'ready',head:'abcdef1234567890'}});await flush();
-toast=document.querySelector('[data-toast-key="rebuild:A"]');assert.equal(toast.getAttribute('role'),'status');translated(toast);
+toast=document.querySelector('[data-toast-key="rebuild:engine"]');assert.equal(toast.getAttribute('role'),'status');translated(toast);
 await engine({...live,pid:81,last_exit:3});await flush();
-toast=document.querySelector('[data-toast-key="engine-state:A"]');assert.equal(toast.getAttribute('role'),'status');translated(toast);
+toast=document.querySelector('[data-toast-key="engine-state:engine"]');assert.equal(toast.getAttribute('role'),'status');translated(toast);
 await engine({...live,state:'stopped',pid:81,last_exit:1});await flush();
-toast=document.querySelector('[data-toast-key="engine-state:A"]');assert.equal(toast.getAttribute('role'),'alert');translated(toast);
+toast=document.querySelector('[data-toast-key="engine-state:engine"]');assert.equal(toast.getAttribute('role'),'alert');translated(toast);
 console.log('PASS '+code+' stream-driven build failure/ready/replacement/engine-error toasts retain alert/status classification');
 
 clearToasts();apiOverrides.set('/api/log/g/t',[]);await move('/tasks?project=A');

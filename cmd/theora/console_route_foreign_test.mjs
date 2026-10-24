@@ -61,32 +61,30 @@ document.querySelectorAll('[data-project]')[0].click();document.querySelector('[
 document.querySelectorAll('[data-project]')[1].click();assert.match($('page-detail-body').textContent,/Beta/);
 const designLink=document.querySelector('[data-goal-open]');assert.equal(designLink.dataset.goalOpen,'B/g/t');designLink.click();await flush();
 assert.equal(run('state.selected'),'B/g/t');assert.equal(run('state.detailTab'),'goal');assert.ok(document.querySelector('#detail [data-action="goal-close"]'));
-assert.match($('quota-card').title,/Alpha/);
+assert.equal($('quota-card').title,'사용현황');
 console.log('PASS old detail links → startup project, current Goal controls and explicit-source writes retain engine IDs; foreign detail writes carry its source; raw logs; project board/secondary links; project names without operation labels');
 
-// The engine target follows the filter and the clicked project, never the detail's source.
+// Project filters and detail sources do not change the home engine target.
 await move('/tasks?project=B&view=goals');
 assert.equal(document.querySelector('#goal-board [data-action="goal-start"]'),null);
 assert.equal(document.querySelector('#goal-board [data-action="goal-stop"]'),null);
 assert.equal(document.querySelector('#goal-board [data-action="run-until"]'),null);
-const engineAction=async(action,source,table=false)=>{
- if(!table)$('engine').onclick();
- const root=table?$('content'):$('engine-menu');
- const button=root.querySelector('[data-action="'+action+'"][data-source="'+source+'"]');assert.ok(button,action+' '+source);
+const engineAction=async action=>{
+ if(!$('engine-menu').matches(':popover-open'))$('engine').click();
+ const button=$('engine-menu').querySelector('[data-action="'+action+'"]');assert.ok(button,action);
  button.click();await flush();
- const write=writes.at(-1);assert.equal(write.url.pathname,'/engine/'+action.slice(7));assert.equal(write.url.searchParams.get('project'),source);
- if(action!=='engine-reload'){
-  const engine=source==='A'?snapshot.engine:engines[source];engine.state=action==='engine-start'?'running':'stopped';engine.restarting=false;
-  await push();assert.equal(run('state.enginePending'),null);
- }
+ const write=writes.at(-1);assert.equal(write.url.pathname,'/engine/'+action.slice(7));assert.equal(write.url.searchParams.has('project'),false);
+ assert.deepEqual(JSON.parse(write.options.body),{});
+ snapshot.engine.state=action==='engine-start'?'running':'stopped';snapshot.engine.restarting=false;
+ engines.B={...snapshot.engine};await push();assert.equal(run('state.enginePending'),null);
 };
-await engineAction('engine-start','B');await engineAction('engine-reload','B');await engineAction('engine-stop','B');
+await engineAction('engine-start');await engineAction('engine-stop');
 assert.equal(run('state.snapshot.project.name'),'Alpha');assert.equal(run('state.snapshot.engine.state'),'stopped');
-await move('/tasks?project=&view=status');$('engine').onclick();
-for(const source of ['A','B'])assert.ok($('engine-menu').querySelector('[data-action="engine-start"][data-source="'+source+'"]'));
-assert.ok($('engine-menu').textContent.includes('Alpha'));assert.ok($('engine-menu').textContent.includes('Beta'));$('engine-menu').hidePopover();
+await move('/tasks?project=&view=status');$('engine').click();
+assert.equal($('engine-menu').querySelectorAll('[data-action="engine-start"]').length,1);
+assert.equal($('engine-menu').querySelectorAll('[data-action="ui-restart"]').length,1);$('engine-menu').hidePopover();
 await move('/projects');
 assert.ok(document.querySelector('.project-table th[data-col="engine"]'));
-await engineAction('engine-start','B',true);await engineAction('engine-stop','B',true);
+await engineAction('engine-start');await engineAction('engine-stop');
 assert.equal(document.querySelectorAll('.project-table td[data-col="running"]').length,2);
-console.log('PASS engine source: filtered Beta menu start/reload/stop, all-project engine list, project engine column start/stop, startup snapshot unchanged');
+console.log('PASS engine controls address one home engine from filtered, all-project and project-list screens');

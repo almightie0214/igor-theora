@@ -186,50 +186,16 @@ func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, p
 
 // The UI owns engine connections; opening or closing a browser must not change their number.
 func (s *consoleSignals) watchProjects(ctx context.Context, project string) (func(), error) {
-	changes, remove, err := s.subscribeChanges(project, []string{"projects"})
-	if err != nil {
-		return nil, err
-	}
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		defer remove()
-		watches := map[string]func(){}
-		defer func() {
-			for _, stop := range watches {
-				stop()
-			}
-		}()
-		update := func() {
-			wanted := map[string]bool{}
-			for _, source := range consoleProjectSources(project).Sources {
-				wanted[source.Path] = true
-				if watches[source.Path] == nil {
-					watchCtx, stop := context.WithCancel(ctx)
-					closed := make(chan struct{})
-					go func() { defer close(closed); s.watch(watchCtx, source.Path) }()
-					watches[source.Path] = func() { stop(); <-closed }
-				}
-			}
-			for path, stop := range watches {
-				if !wanted[path] {
-					stop()
-					delete(watches, path)
-				}
-			}
-		}
-		update()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-changes:
-				update()
-			}
-		}
-	}()
+	go func() { defer close(done); s.watch(ctx, project) }()
 	return func() { cancel(); <-done }, nil
+}
+
+func (s *consoleSignals) engineChanged(project string) {
+	for _, source := range consoleProjectSources(project).Sources {
+		s.change(source.Path, []string{"run.state"})
+	}
 }
 
 func (s *consoleSignals) watch(ctx context.Context, project string) {
@@ -244,7 +210,7 @@ func (s *consoleSignals) watchTicks(ctx context.Context, project string, retry <
 	var readDone chan struct{}
 	dial := func() {
 		// UI monitoring never uses the contract-0 CLI port or an injected wake address.
-		endpoint, err := readExecutionEndpoint(project)
+		endpoint, err := readExecutionEndpoint()
 		if err != nil {
 			return
 		}
@@ -253,7 +219,7 @@ func (s *consoleSignals) watchTicks(ctx context.Context, project string, retry <
 			conn = nil
 			return
 		}
-		s.change(project, []string{"run.state"})
+		s.engineChanged(project)
 		readDone = make(chan struct{})
 		go func() { defer close(readDone); consoleWakeRead(ctx, conn, input) }()
 	}
@@ -272,7 +238,7 @@ func (s *consoleSignals) watchTicks(ctx context.Context, project string, retry <
 			_ = conn.Close()
 			<-readDone
 			conn = nil
-			s.change(project, []string{"run.state"})
+			s.engineChanged(project)
 		case <-retry:
 			if conn == nil {
 				dial()

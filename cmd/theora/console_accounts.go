@@ -96,7 +96,11 @@ func consoleSubscription(token string) (string, string) {
 
 func consoleAccountStates(project string) map[string]accountState {
 	var state accountsState
-	data, err := os.ReadFile(filepath.Join(project, ".theora", "data", "accounts.state"))
+	root, err := engineRoot()
+	if err != nil {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(root, ".theora", "data", "accounts.state"))
 	if err == nil {
 		_ = json.Unmarshal(data, &state)
 	}

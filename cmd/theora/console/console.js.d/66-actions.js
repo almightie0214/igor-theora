@@ -19,7 +19,7 @@ async function commitWrite(button, def) {
  if(popup)popup.opener=null;
  try {
   if(def.login)state.loginPending=loginMark(state.settings,button.dataset.provider);
-  if(engine){closeToast('engine');waitEngine(button.dataset.action,button.dataset.source,button);}
+  if(engine){closeToast('engine');waitEngine(button.dataset.action,button);}
   const result=await def.send(button);
   def.note?.();
   if(result?.url && popup)popup.location=result.url;

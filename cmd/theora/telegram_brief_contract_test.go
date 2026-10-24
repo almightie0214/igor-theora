@@ -53,7 +53,7 @@ func briefEngineState(t *testing.T, b *telegramBot, running bool) {
 	if running {
 		pid = os.Getpid()
 	}
-	if err := writeParentState(b.project, parentState{PID: pid}); err != nil {
+	if err := writeParentState(parentState{PID: pid}); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -56,6 +56,15 @@ func (h *changeHub) receive(project string, tables []string) {
 		h.signals.publish(1)
 		return
 	}
+	root, err := engineRoot()
+	if err == nil && sameProjectPath(project, root) {
+		for _, source := range h.sources.Sources {
+			h.signals.notice(source.Path, tables)
+			h.signals.screenChange(source.ID, tables)
+		}
+		h.signals.publish(1)
+		return
+	}
 	path, err := consoleProjectPath(project)
 	if err != nil {
 		return

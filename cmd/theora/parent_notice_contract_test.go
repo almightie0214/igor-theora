@@ -9,7 +9,7 @@ func caseConsoleParentRestart(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
 	state := parentState{RestartFailing: &parentRestartFailing{At: "2026-01-02T00:00:00Z", Count: 3, Exit: 1, Stderr: "panic: child\nstack trace"}}
-	if err := writeParentState(dir, state); err != nil {
+	if err := writeParentState(state); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -20,7 +20,7 @@ func caseConsoleParentRestart(t *testing.T) {
 	}
 	state.RestartFailing = nil
 	state.RestartSteady = "2026-01-02T00:01:00Z"
-	if err := writeParentState(dir, state); err != nil {
+	if err := writeParentState(state); err != nil {
 		t.Fatal(err)
 	}
 	inbox := consoleInboxOf(t, s, dir)
@@ -42,7 +42,7 @@ func caseTelegramParentRestart(t *testing.T) {
 	ctx := contractContext(t)
 	state := parentState{RestartFailing: &parentRestartFailing{At: "2026-01-02T00:00:00Z", Count: 3, Exit: 1, Stderr: "panic: child\nstack trace"}}
 	for i := 0; i < 2; i++ {
-		if err := writeParentState(b.project, state); err != nil {
+		if err := writeParentState(state); err != nil {
 			t.Fatal(err)
 		}
 		if err := b.notify(ctx, s); err != nil {
@@ -55,7 +55,7 @@ func caseTelegramParentRestart(t *testing.T) {
 	}
 	state.RestartFailing = nil
 	state.RestartSteady = "2026-01-02T00:01:00Z"
-	if err := writeParentState(b.project, state); err != nil {
+	if err := writeParentState(state); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {

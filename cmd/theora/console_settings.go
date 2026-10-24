@@ -25,8 +25,8 @@ type consoleQuotaWindow struct {
 	LabelText string `json:"label_text"`
 }
 
-func consoleQuotas(ctx context.Context, s *store.Store, project string) ([]consoleRow, error) {
-	quotas, err := s.Quotas(ctx)
+func consoleQuotas(ctx context.Context, project string) ([]consoleRow, error) {
+	quotas, err := homeQuotas(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -60,6 +60,25 @@ func consoleQuotas(ctx context.Context, s *store.Store, project string) ([]conso
 		}
 	}
 	return rows, nil
+}
+
+func homeQuotas(ctx context.Context) (rows []store.Quota, err error) {
+	home, err := config.HomeDir()
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(home, "data", "core.sqlite3")
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	s, err := store.OpenReadOnly(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, s.Close()) }()
+	return s.Quotas(ctx)
 }
 
 // Revision hashes the file writers rewrite, not the merged view, so a save compares those bytes (§11.1).
@@ -203,7 +222,8 @@ func (c *consoleControl) engineRefreshed(ctx context.Context, provider, before s
 	state, err := consoleEngine(ctx, c.home)
 	running := err == nil && state["state"] == "running"
 	c.mu.Unlock()
-	if !running || writeRuntimeSignal(c.home, "quota") != nil {
+	root, rootErr := engineRoot()
+	if !running || rootErr != nil || writeRuntimeSignal(root, "quota") != nil {
 		return false
 	}
 	c.wakeEngine(c.home, "")

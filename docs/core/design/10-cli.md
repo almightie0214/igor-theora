@@ -6,15 +6,15 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 ### 10.1 명령과 인자
 
-기본 프로젝트는 cwd이며 `--project <path>`로 바꾼다. `.theora/config/theora.json`을 읽는 명령과 달리 `project add`·`project list`·`project remove`·`project rename`·`project path`·`login`·`logout`·`version`·`gate`·`uicheck`는 프로젝트 설정 없이 동작한다. 로그인·로그아웃은 프로젝트 밖에서도 홈 `~/.theora/config`에 자격을 쓰고 등록된 모든 프로젝트와 `--project` 또는 현재 프로젝트의 엔진에 wake를 보낸다. `events compact`는 대상 DB를 직접 열며, DB가 없으면 새로 만들지 않고 exit 1이다. 명령에 맞지 않는 플래그·인자 수는 exit 2다 (`cmd/theora/main.go`의 `dispatch`, `validateArguments`, `flagAllowed`).
+기본 프로젝트는 cwd이며 `--project <path>`로 바꾼다. `.theora/config/theora.json`을 읽는 명령과 달리 `project add`·`project list`·`project remove`·`project rename`·`project path`·`run`·`login`·`logout`·`version`·`gate`·`uicheck`는 프로젝트 설정 없이 동작한다. `run`은 cwd·프로젝트 설정과 무관하게 홈의 단일 엔진을 켠다. 로그인·로그아웃은 프로젝트 밖에서도 홈 `~/.theora/config`에 자격을 쓰고 홈 엔진 endpoint에 wake를 보낸다. `events compact`는 대상 DB를 직접 열며, DB가 없으면 새로 만들지 않고 exit 1이다. 명령에 맞지 않는 플래그·인자 수는 exit 2다 (`cmd/theora/main.go`의 `dispatch`, `validateArguments`, `flagAllowed`).
 
 | 명령 | 동작 |
 | --- | --- |
 | `theora project add <path> [--name <이름>] [--clone <주소>]` | 프로젝트 검증·없는 것 생성(clone 포함)·설정·DB·목록 등록 (§10.2) |
 | `theora project list` | 홈 `.theora/projects.json`의 이름·Goal 접두·경로·설정의 브랜치·설정 파일 존재 여부·사용 중 이유 출력 |
-| `theora project remove <이름>` | 목록에서만 제거. 사용 중이면 exit 2 (§10.2) |
+| `theora project remove <이름>` | 목록에서만 제거하고 홈 엔진을 깨움. 그 프로젝트 UI가 사용 중이면 exit 2 (§10.2) |
 | `theora project rename <이름> <새 이름>` | 목록 이름 변경. 사용 중에도 된다 (§10.2) |
-| `theora project path <이름> <경로> [--clone <주소>]` | 새 경로에 추가 절차(clone 포함)를 밟은 뒤 경로만 변경. 사용 중이면 exit 2 (§10.2) |
+| `theora project path <이름> <경로> [--clone <주소>]` | 새 경로에 추가 절차(clone 포함)를 밟은 뒤 경로만 변경하고 홈 엔진을 깨움. 그 프로젝트 UI가 사용 중이면 exit 2 (§10.2) |
 | `theora login [--provider codex\|claude\|xai]` | 기본 codex. codex·claude는 PKCE, xai는 device flow. URL을 stdout에, xai는 코드도 출력. 연결된 provider에도 계정을 더하며 `--account`는 받지 않음 (§8) |
 | `theora logout [--provider codex\|claude\|xai] [--account <key>]` | 기본 key는 provider 이름. 그 인증 파일을 지우고 우선순위 목록에서 빼며 번호 사용 표시 파일은 유지 (§8) |
 | `theora goal add <goal.json>` | 검증 후 Goal·Task를 원자 등록 (§10.3) |
@@ -23,7 +23,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 | `theora goal close <goal> <reason>` | done 아닌 Task를 `closed: <reason>`으로 닫음 (§10.4) |
 | `theora goal issue <goal>` | issue 사본이 있으면 번호 출력, 없으면 생성 (§10.3) |
 | `theora compare add <plan.json>` | 원 Task의 병합 attempt base에서 arm별 비교 Goal 등록 (§10.7) |
-| `theora run [--start]` | foreground 감독 부모. 냉기동은 선택·자동시작을 비우고 대기, `--start`는 초기화 뒤 프로젝트 전체 시작 (§15) |
+| `theora run [--start]` | 프로젝트 설정 없이 홈에서 foreground 감독 부모를 켬. 등록 프로젝트를 모두 들이며 냉기동은 선택·자동시작을 비우고 대기. `--start`는 초기화 뒤 처음 들인 프로젝트 전체 시작 (§15) |
 | `theora start [<goal>[/<task>]]` | 요청 시점 프로젝트 전체/Goal/Task와 필요한 미완료 선행 선택 (§4) |
 | `theora stop [<goal>[/<task>]]` | 명시 범위만 선택 해제·즉시 중단 요청. 프로젝트 전체는 자동시작도 OFF (§4) |
 | `theora goal start <goal>`, `theora goal stop <goal>` | 일반 Goal은 위 명령의 Goal 범위. 비교 Goal은 전용 시작/종료로, 종료는 실행 중 arm을 paused로 (§4) |
@@ -44,7 +44,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 | `theora uicheck [--out <dir>] [--browser <exe>] [--calibrate]` | 현재 tree의 콘솔을 fixture로 띄워 headless 브라우저 캡처를 Jev 질문으로 판정. Jev·브라우저 불가는 SKIPPED exit 0 (§14.2) |
 | `theora version` | 버전과 실행 프로세스의 링크 revision(없으면 내장 VCS revision) 출력 |
 
-계약 1의 CLI 실행 제어는 `/execution`과 같은 출처·명령 세대·기동·wake 경계를 쓰고 목표 프로젝트의 엔진만 기동한다. 필요하면 지원 부모를 대기 상태로 띄운 뒤 의도를 저장한다. stdout은 `시작 요청: … · 명령 세대 <n>` 또는 `종료 요청 (중단·정리 확인 중): … · 명령 세대 <n>`이다. 저장 뒤 wake가 실패해도 저장된 의도는 되돌리지 않으며 오류의 `accepted`·`generation`이 이를 구별한다. 계약 1에서 `run --until`·`stop --now`는 안내와 exit 2이며 실행 선택·긴급종료 파일을 바꾸지 않는다. 계약 0 경계는 §15.7에 모은다 (`cmd/theora/run_control.go`의 `executionCommand`, `console_execution.go`의 `execute`).
+계약 1의 CLI 실행 제어는 `/execution`과 같은 출처·명령 세대·기동·wake 경계를 쓰고 목표 프로젝트가 홈 엔진에 맡겨졌는지 확인한다. 필요하면 홈의 지원 부모를 대기 상태로 띄워 등록 프로젝트를 들인 뒤 목표 프로젝트에 의도를 저장한다. stdout은 `시작 요청: … · 명령 세대 <n>` 또는 `종료 요청 (중단·정리 확인 중): … · 명령 세대 <n>`이다. 저장 뒤 wake가 실패해도 저장된 의도는 되돌리지 않으며 오류의 `accepted`·`generation`이 이를 구별한다. 계약 1에서 `run --until`·`stop --now`는 안내와 exit 2이며 실행 선택·긴급종료 파일을 바꾸지 않는다. 계약 0 경계는 §15.7에 모은다 (`cmd/theora/run_control.go`의 `executionCommand`, `console_execution.go`의 `execute`).
 
 **표시 번호.** 프로젝트 DB별 Goal·Task 번호는 1부터 세고 0을 채우지 않는다. 사람에게 보이는 Goal 번호는 등록 목록의 프로젝트 접두를 써서 `<접두>-<n>`(예: `IT-5`), Task 번호는 `T-<n>`이다. 프로젝트 경로는 `sameProjectPath`로 비교하며 CLI는 명령마다, Telegram은 알림 생성마다 목록을 읽어 접두 변경을 반영한다. 목록 파일이 없거나 정상으로 읽은 목록에 그 경로가 없으면 접두는 `G`로 확정된다. 목록 읽기 실패에서는 표시만 `G`로 하고, 표시 때문에 명령을 실패시키지 않는다. Task 번호열은 Goal마다 다시 시작하지 않는다. 번호와 제목을 함께 쓰면 `T-45 | <제목>`이고 slug는 저장 키·경로·로그 라벨에 남는다. `AddGoal`은 Goal 번호와 JSON 순서의 Task 번호를 같은 트랜잭션에서 부여한다. 예약 Goal 넷(briefer·designer·retro·lanes)은 open 뒤 `seq IS NULL` 채우기로 번호를 받아 새 DB의 사람 첫 Goal 번호는 5다. close·retry·update는 번호를 바꾸지 않는다 (`core/store/seq.go`, `store.go`, `cmd/theora/seq.go`).
 
@@ -56,7 +56,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 목록은 `config.HomeDir()`가 정한 홈의 `projects.json`(`~/.theora/projects.json`)에 둔 최상위 JSON 배열 `[{name,path,added_at,prefix}, …]`이며 `added_at`은 RFC3339다. 브랜치는 저장하지 않는다: 그 프로젝트 설정의 `project.branch`가 정본이므로 목록 사본과 설정이 어긋날 수 없다. 이름은 비어 있지 않고 목록 안에서 대소문자를 무시해 유일하며 경로는 하나의 정규화 값만 갖는다: 존재하는 디렉터리는 실제 경로(링크 해소)이고, 없는 경로를 추가하면 디렉터리를 만든 뒤 실제 경로를 다시 구해 그 값을 저장한다. 모르는 키는 버리고 `name`이 없는 항목은 형식 오류다.
 
-`projectRegistryRead`는 첫 비공백 글자가 `[`면 배열, `{`면 `{projects:[…]}` 객체를 읽으며 그 밖은 형식 오류다. 내부 값은 `projectRegistry{Projects}`다. 목록 순서대로 접두가 없거나 형식에 맞지 않거나 앞 항목과 겹친 항목을 아래 규칙으로 채우되 파일은 쓰지 않는다. 쓰기는 `projects.json.lock`(O_EXCL, 즉시 실패)을 얻어 채운 목록 읽기 → 변경 적용 → 새 항목도 접두 채우기 → 배열 저장을 하며 잠금 오류는 잠금 파일 경로를 담는다. 잠금 안에서는 git·프로젝트 파일 생성·네트워크를 하지 않는다. 쓰기가 끝나면 `projects` 신호를 보내고, 목록은 어느 프로젝트의 것도 아니므로 신호가 이름하는 경로와 무관하게 콘솔이 전달한다 (§18). `project list`에서 목록이 없으면 `추가된 프로젝트 없음`과 exit 0이다.
+`projectRegistryRead`는 첫 비공백 글자가 `[`면 배열, `{`면 `{projects:[…]}` 객체를 읽으며 그 밖은 형식 오류다. 내부 값은 `projectRegistry{Projects}`다. 목록 순서대로 접두가 없거나 형식에 맞지 않거나 앞 항목과 겹친 항목을 아래 규칙으로 채우되 파일은 쓰지 않는다. 쓰기는 `projects.json.lock`(O_EXCL, 즉시 실패)을 얻어 채운 목록 읽기 → 변경 적용 → 새 항목도 접두 채우기 → 배열 저장을 하며 잠금 오류는 잠금 파일 경로를 담는다. 잠금 안에서는 git·프로젝트 파일 생성·네트워크를 하지 않는다. 쓰기가 끝나면 `projects` 신호와 홈 엔진 endpoint의 wake를 보낸다. UI가 없어도 등록·제거·경로 변경이 실행 중 호스트에 바로 닿으며, 목록은 어느 프로젝트의 것도 아니므로 신호가 이름하는 경로와 무관하게 콘솔이 전달한다 (§18). `project list`에서 목록이 없으면 `추가된 프로젝트 없음`과 exit 0이다.
 
 **Goal 접두.** 형식은 `^[A-Z]{1,3}$`이며 Task 접두 `T`와 다른 항목이 가진 값은 쓸 수 없다. 이름에서 ASCII 영문자가 이어진 구간을 단어로 보고, 모든 ASCII 영문자를 대문자로 순서대로 모은 문자열을 L이라 한다. 기본값은 단어가 둘 이상이면 앞 세 단어까지의 첫 글자(`igor-theora` → `IT`), 하나면 앞 두 글자(`theora` → `TH`, 한 글자는 그대로), 없으면 `P`다. 다음 후보 중 처음 쓸 수 있는 값을 택한다.
 1. 기본값.
@@ -85,7 +85,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 프로젝트 설정은 없을 때만 `project` 블록의 `branch`·`role_contracts = DefaultRoles`·`harness_contract = DefaultHarness`만 써서 만든다 ([§11](11-config.md)). 실행 위치에 관계없이 같은 형식이며 일반 설정·`project.settings`는 쓰지 않는다. 홈 설정 `~/.theora/config/theora.json`이 없어도 만들지 않고 기본값으로 읽으며 첫 설정 저장이 파일을 만든다. 프로젝트 경로는 설정 파일에 쓰지 않으며 그 위치가 정본이다. 등록 끝에 프로젝트 DB(`.theora/data/core.sqlite3`)를 열어 만들고 migration을 마치며, DB를 만들지 못하면 목록은 바뀌지 않고 exit 1이다. 목록 잠금 경합·홈 조회·쓰기 실패는 WARN만 내고 add는 성공한다. 콘솔 응답의 `warn` 필드는 이 목록 기록 경고를 나타내며 출력 문장의 언어와 무관하다. 콘솔은 이 필드로 경고 토스트를 판정하고 사용자가 닫을 때까지 남긴다. 등록을 마친 프로젝트는 엔진을 한 번 띄우지 않고도 콘솔에서 읽힌다.
 
-사용 중 판정은 CLI와 콘솔이 같이 읽는 파일 신호만 쓴다: `.theora/data/run.lock`의 살아 있는 pid, `.theora/data/run.state`의 `parent.pid`, 살아 있는 `execution.json` endpoint, `.theora/runtime/ui.pid`. `project remove`는 목록에서만 빼고 디렉터리·`.theora/`·DB는 그대로 둔다. `project rename`은 목록 이름만 바꾸므로 사용 중에도 되며, 새 이름이 비면 목록을 쓰기 전에 exit 2다(이름 없는 항목은 읽기 형식 오류다). `project path`는 새 디렉터리에 추가 절차를 먼저 밟은 뒤 경로만 바꾸며, 새 경로가 다른 이름으로 이미 등록돼 있거나 그 프로젝트가 사용 중이면 exit 2이고 절차가 실패하면 목록은 그대로다. 사용 중 조건은 절차 전과 목록 잠금 안에서 두 번 보므로, 절차 중에 엔진·콘솔이 뜬 경우에도 목록이 바뀌지 않는다. 이름·경로 중복과 없는 이름은 exit 2다.
+사용 중 판정은 CLI와 콘솔이 함께 그 프로젝트의 `.theora/runtime/ui.pid`만 본다. 홈 엔진이 맡은 프로젝트나 실행 중 Task는 제거·경로 변경을 막지 않으며, 엔진은 목록에서 빠진 프로젝트를 내보내는 중으로 표시하고 worker 합류·마지막 기록 뒤 Store를 닫는다 (§15.2). `project remove`는 목록에서만 빼고 디렉터리·`.theora/`·DB는 그대로 둔다. `project rename`은 목록 이름만 바꾸므로 사용 중에도 되며, 새 이름이 비면 목록을 쓰기 전에 exit 2다(이름 없는 항목은 읽기 형식 오류다). `project path`는 새 디렉터리에 추가 절차를 먼저 밟은 뒤 경로만 바꾸며, 새 경로가 다른 이름으로 이미 등록돼 있거나 그 프로젝트에서 UI가 사용 중이면 exit 2이고 절차가 실패하면 목록은 그대로다. 사용 중 조건은 절차 전과 목록 잠금 안에서 두 번 보므로, 절차 중에 그 프로젝트의 콘솔이 뜬 경우에도 목록이 바뀌지 않는다. 이름·경로 중복과 없는 이름은 exit 2다.
 
 add 요약은 쓴 파일 `+`, 둔 파일 `· … (kept)`, `gate: 초안|없음`, `git: initialized|cloned|already a repo`, `commit: <12자>|none`, `목록: 기록됨|WARN …` 순서다. 끝에 `.theora/AGENTS.md`·`.theora/roles/<role>/agent.md`의 프로젝트 계약 안내를 출력하되 계약 파일을 복사하지 않는다. 계약 탐색 규칙은 [§7](07-agent.md)이다. (`core/gitops/repo.go`의 `InspectProject`, `PhysicalPath`, `CheckProjectWorktreePath`, `core/gitops/clone.go`의 `CloneBoundary`·`Clone`, `core/gitops/push.go`의 `Remote`·`TrackingHead`·`PushCommit`, `cmd/theora/project.go`, `cmd/theora/project_registry.go`, `cmd/theora/command_git.go`)
 
@@ -155,7 +155,7 @@ CLI의 close·update 완료 문구와 콘솔의 close 완료 문구는 현재 �
 
 text log(UI `/log` 포함)의 model_request Instructions는 run마다 첫 요청만 전문, 뒤에는 `instructions: same as first request (<n> chars)`로 줄인다. Items는 직전 요청 뒤 추가된 항목만 보인다. `--raw`는 저장 event 원문이다. 요청 참조 형식의 조립은 §7을 따른다 (`cmd/theora/output.go`, `core/engine/conversation_events.go`).
 
-`events compact`는 `.theora/data/run.lock`이 있으면 pid 생존과 무관하게 `theora run이 실행 중이다`로 exit 1이며 DB를 열지 않는다. 각 run의 model_request를 참조 형식으로 만들고 모든 요청을 조립하여 원래 Items·Instructions·Tools와 일치할 때만 그 run의 payload 전부를 한 트랜잭션으로 바꾼다. seq·kind·at은 유지하고 이미 참조 형식이면 건너뛴다. 실패는 `run <id>: <사유>`를 stderr에 쓰고 그 run을 둔 채 다음 run을 처리한다. 끝에 VACUUM 후 변환·건너뜀·실패 run 수와 전후 파일 바이트를 출력한다(각각 WAL checkpoint 뒤 main DB 파일 크기). 실패 run 또는 실행 오류는 exit 1, 없으면 0, 인자 오류는 2다. 명령은 백업하지 않으므로 실행 전 백업은 운영자 몫이다 (`cmd/theora/events.go`, `core/store/events_compact.go`).
+`events compact`는 홈 `~/.theora/data/engine.lock`을 `codex.TryLockFile`로 기다리지 않고 잡는다. 얻지 못하면 대상 프로젝트의 등록 여부와 무관하게 `theora run이 실행 중이다`로 exit 1이며 DB를 열지 않는다. 얻으면 정비 전체 동안 쥐어 그 사이 엔진이 시작하지 못하게 한다. 잠금 파일이 남아 있다는 사실이나 pid로 실행 중을 판정하지 않는다. 각 run의 model_request를 참조 형식으로 만들고 모든 요청을 조립하여 원래 Items·Instructions·Tools와 일치할 때만 그 run의 payload 전부를 한 트랜잭션으로 바꾼다. seq·kind·at은 유지하고 이미 참조 형식이면 건너뛴다. 실패는 `run <id>: <사유>`를 stderr에 쓰고 그 run을 둔 채 다음 run을 처리한다. 끝에 VACUUM 후 변환·건너뜀·실패 run 수와 전후 파일 바이트를 출력한다(각각 WAL checkpoint 뒤 main DB 파일 크기). 실패 run 또는 실행 오류는 exit 1, 없으면 0, 인자 오류는 2다. 명령은 백업하지 않으므로 실행 전 백업은 운영자 몫이다 (`cmd/theora/events.go`, `core/store/events_compact.go`).
 
 ### 10.7 운영 지표와 비교 등록
 

@@ -615,54 +615,29 @@ func checkProjectRemoval(t *testing.T, second string, out *bytes.Buffer) {
 
 func caseProjectRegistryBusy(t *testing.T) {
 	testHome(t)
-	for _, signal := range []string{"run.lock", "run.state", "execution", "ui.pid"} {
-		t.Run(signal, func(t *testing.T) {
-			home := projectHome(t)
-			dir := t.TempDir()
-			writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "busy", Path: dir}})
-			writeProjectBusySignal(t, dir, signal)
-			if reason := projectBusy(dir); reason == "" {
-				t.Fatal(signal, "was not seen as in use")
-			}
-			var out bytes.Buffer
-			if code, err := projectRemove(contractContext(t), "busy", &out); code != 2 || err == nil || !strings.Contains(err.Error(), "사용 중") {
-				t.Fatal("remove accepted a busy project", code, err)
-			}
-			newDir := t.TempDir()
-			if code, err := projectPathMove(contractContext(t), "busy", newDir, "", newDir, &out, projectStubInspect(t, newDir, &projectStub{}), stalledClone()); code != 2 {
-				t.Fatal("path accepted a busy project", code, err)
-			}
-			if registry, _ := projectRegistryRead(); len(registry.Projects) != 1 || registry.Projects[0].Path != dir {
-				t.Fatal("busy refusal changed the list", registry)
-			}
-			if code, err := projectRename("busy", "renamed", &out); code != 0 || err != nil {
-				t.Fatal("rename was refused while running", code, err, out.String())
-			}
-			if registry, _ := projectRegistryRead(); registry.Projects[0].Name != "renamed" {
-				t.Fatal(registry)
-			}
-		})
+	home := projectHome(t)
+	dir := t.TempDir()
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "busy", Path: dir}})
+	writeTestFile(t, runtimePath(dir, "ui.pid"), fmt.Sprint(os.Getpid()))
+	if reason := projectBusy(dir); reason == "" {
+		t.Fatal("UI was not seen as in use")
 	}
-}
-
-func writeProjectBusySignal(t *testing.T, dir, signal string) {
-	pid := os.Getpid()
-	switch signal {
-	case "run.lock":
-		writeTestFile(t, filepath.Join(dir, ".theora", "data", "run.lock"), fmt.Sprint(pid))
-	case "run.state":
-		if err := writeParentState(dir, parentState{PID: pid}); err != nil {
-			t.Fatal(err)
-		}
-	case "execution":
-		root, err := executionProject(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeTestFile(t, filepath.Join(dir, ".theora", "data", "run.lock"), fmt.Sprint(pid))
-		writeTestFile(t, runtimePath(root, "execution.json"), fmt.Sprintf(`{"project":%q,"pid":%d,"address":"127.0.0.1:1"}`, root, pid))
-	case "ui.pid":
-		writeTestFile(t, runtimePath(dir, "ui.pid"), fmt.Sprint(pid))
+	var out bytes.Buffer
+	if code, err := projectRemove(contractContext(t), "busy", &out); code != 2 || err == nil || !strings.Contains(err.Error(), "사용 중") {
+		t.Fatal("remove accepted a busy project", code, err)
+	}
+	newDir := t.TempDir()
+	if code, err := projectPathMove(contractContext(t), "busy", newDir, "", newDir, &out, projectStubInspect(t, newDir, &projectStub{}), stalledClone()); code != 2 {
+		t.Fatal("path accepted a busy project", code, err)
+	}
+	if registry, _ := projectRegistryRead(); len(registry.Projects) != 1 || registry.Projects[0].Path != dir {
+		t.Fatal("busy refusal changed the list", registry)
+	}
+	if code, err := projectRename("busy", "renamed", &out); code != 0 || err != nil {
+		t.Fatal("rename was refused while running", code, err, out.String())
+	}
+	if registry, _ := projectRegistryRead(); registry.Projects[0].Name != "renamed" {
+		t.Fatal(registry)
 	}
 }
 
@@ -748,7 +723,7 @@ func caseConsoleProjectAPIBusy(t *testing.T) {
 	dir := t.TempDir()
 	configProject(t, dir)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "run", Path: dir}})
-	writeProjectBusySignal(t, dir, "ui.pid")
+	writeTestFile(t, runtimePath(dir, "ui.pid"), fmt.Sprint(os.Getpid()))
 	s, err := store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
 	if err != nil {
 		t.Fatal(err)
@@ -800,7 +775,7 @@ func caseProjectPathBusyDuringInstall(t *testing.T) {
 	inspect := func(ctx context.Context, path string) (projectRepository, string, []error) {
 		if !installed {
 			installed = true
-			writeProjectBusySignal(t, old, "ui.pid")
+			writeTestFile(t, runtimePath(old, "ui.pid"), fmt.Sprint(os.Getpid()))
 		}
 		return inner(ctx, path)
 	}

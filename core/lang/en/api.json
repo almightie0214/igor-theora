@@ -103,5 +103,7 @@
   "폴더 이름을 입력하세요": "Enter a folder name",
   "폴더 이름에 쓸 수 없는 글자가 있습니다": "The folder name contains invalid characters",
   "이미 있는 이름입니다": "This name already exists",
-  "폴더를 만들지 못했습니다: %w": "Could not create folder: %w"
+  "폴더를 만들지 못했습니다: %w": "Could not create folder: %w",
+  "엔진이 이 프로젝트를 맡지 않았습니다": "The engine has not taken this project",
+  "실행 중 Task {0}개를 취소하고 끝날 때까지 기다립니다.": "Cancel {0} running Tasks and wait until they finish."
 }

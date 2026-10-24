@@ -9,12 +9,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -43,6 +41,8 @@ type hostProjectState struct {
 type engineHost struct {
 	home, binary string
 	coldStart    int
+	startAll     bool
+	signals      *childSignals
 	clock        engine.Clock
 	logger       *slog.Logger
 	provider     *fileProvider
@@ -62,7 +62,7 @@ type engineHost struct {
 	version      uint64
 	cfg          config.Config
 	shared       []byte
-	last         string
+	reader       *settingsReader
 	stateMu      sync.Mutex
 	states       map[string]hostProjectState
 	coldDone     int
@@ -130,45 +130,21 @@ func (h *engineHost) buildProject(ctx context.Context, cfg config.Config, logger
 }
 
 func (h *engineHost) loadSettings(ctx context.Context) error {
-	path := filepath.Join(h.home, "config", "theora.json")
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		data, err = []byte("{}"), nil
+	if h.reader == nil {
+		h.reader = newSettingsReader(h.logger, h.provider.client).withKeepAlive(h.provider.setKeepAlive)
 	}
-	if err != nil {
+	settings, version, err := h.reader.reload(ctx)
+	if err != nil || version == h.version {
 		return err
-	}
-	hash := fmt.Sprintf("%x", sha256.Sum256(data))
-	if hash == h.last {
-		return nil
-	}
-	h.last = hash
-	cfg, err := config.ParseWith(path, []byte("{}"), data)
-	if err != nil {
-		return err
-	}
-	roles, err := runRoles(ctx, cfg.Roles, cfg.Models, liveRoleWindows(ctx, func(name string) (*codex.Client, error) { return h.provider.client(ctx, name) }), h.logger)
-	if err != nil {
-		return err
-	}
-	for _, key := range cfg.Unknown {
-		h.logger.Warn("config unknown key", "path", key)
 	}
 	if h.version == 0 {
-		h.judge = runJudge(cfg)
-	} else {
-		if !reflect.DeepEqual(h.cfg.Judge, cfg.Judge) {
-			h.logger.Warn("settings change needs restart", "key", "judge")
-		}
-		cfg.Judge = h.cfg.Judge
+		h.judge = runJudge(h.reader.cfg)
 	}
-	h.provider.setKeepAlive(cfg.Cache.KeepAlive)
 	h.settingsMu.Lock()
-	h.settings = engine.Settings{Roles: roles, Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow, Retro: cfg.Retro}
-	h.version++
-	h.slots.setLimit(cfg.Limits.MaxParallelTasks)
+	h.settings, h.version = settings, version
+	h.slots.setLimit(settings.Limits.MaxParallelTasks)
 	h.settingsMu.Unlock()
-	h.cfg, h.shared = cfg, data
+	h.cfg, h.shared = h.reader.cfg, h.reader.shared
 	return nil
 }
 
@@ -184,7 +160,7 @@ func (h *engineHost) update(ctx context.Context, wakeExisting bool) error {
 	version := h.version
 	if err := h.loadSettings(ctx); err != nil {
 		if h.version == 0 {
-			return err
+			return runSettingsError{err}
 		}
 		h.logger.Warn("settings reload rejected", "error", err)
 	}
@@ -237,6 +213,7 @@ func (h *engineHost) update(ctx context.Context, wakeExisting bool) error {
 		return err
 	}
 	h.coldStart = 0
+	h.startAll = false
 	h.startProjects(ctx, wakeExisting || version != h.version)
 	return nil
 }
@@ -345,7 +322,7 @@ func (h *engineHost) activate(ctx context.Context, project string, s *store.Stor
 	if err := h.checkUI(ctx); err != nil {
 		return err
 	}
-	if _, err := writeChildControl(ctx, project, arguments{}); err != nil {
+	if _, err := writeChildControl(ctx, project, arguments{start: h.startAll && h.coldStart != 0}); err != nil {
 		return err
 	}
 	state["cold_done"], _ = json.Marshal(h.coldStart)
@@ -455,7 +432,7 @@ func (h *engineHost) leave(key string, p *hostProject) {
 			}
 		}
 		if p.deps.Switch.BuildEnabled() && !p.deps.Switch.Pending() {
-			err = errors.Join(err, clearChildCandidate(context.Background(), p.deps))
+			err = finishChild(context.Background(), p.deps, false, err)
 		}
 		p.left <- errors.Join(err, p.close())
 		h.signal()
@@ -504,6 +481,9 @@ func (h *engineHost) switchProjects() []hostSwitchEngine {
 
 func (h *engineHost) Run(ctx context.Context) (err error) {
 	defer func() {
+		if h.signals != nil {
+			h.signals.close()
+		}
 		for key, p := range h.projects {
 			h.leave(key, p)
 		}
@@ -521,6 +501,7 @@ func (h *engineHost) Run(ctx context.Context) (err error) {
 	if err := h.refresh(ctx); err != nil {
 		return err
 	}
+	h.startupGoal(ctx)
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
 	for {

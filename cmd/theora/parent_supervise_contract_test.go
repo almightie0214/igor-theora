@@ -37,7 +37,7 @@ func TestParentSupervise(t *testing.T) {
 	t.Run("replacement-goal", caseReplacementStartup)
 	t.Run("non-build-child", func(t *testing.T) {
 		dir, s := executionTestProject(t)
-		if err := writeParentState(dir, parentState{ReplaceFailed: &parentReplaceFailed{Revision: strings.Repeat("a", 40)}}); err != nil {
+		if err := writeParentState(parentState{ReplaceFailed: &parentReplaceFailed{Revision: strings.Repeat("a", 40)}}); err != nil {
 			t.Fatal(err)
 		}
 		if err := childStartupGoal(contractContext(t), dir, "other-source", readStub{exists: false}); err != nil {
@@ -162,7 +162,7 @@ func parentIndependentWriters(t *testing.T) {
 	testHome(t)
 	dir := t.TempDir()
 	state := parentState{PID: os.Getpid(), Protocol: 1, Restarts: 3}
-	if err := writeParentState(dir, state); err != nil {
+	if err := writeParentState(state); err != nil {
 		t.Fatal(err)
 	}
 	if err := writeChildState(dir, map[string]json.RawMessage{"cold_done": json.RawMessage("123"), "binary_revision": json.RawMessage(`"child"`)}); err != nil {
@@ -172,7 +172,7 @@ func parentIndependentWriters(t *testing.T) {
 		t.Fatal(got)
 	}
 	state.Restarts++
-	if err := writeParentState(dir, state); err != nil {
+	if err := writeParentState(state); err != nil {
 		t.Fatal(err)
 	}
 	child, err := readRunState(dir)
@@ -184,17 +184,13 @@ func parentIndependentWriters(t *testing.T) {
 func parentUnsupportedChild(t *testing.T) {
 	testHome(t)
 	for _, tc := range []struct {
-		name               string
-		protocol, contract int
-	}{{"protocol", 1, 1}, {"database", 2, 2}} {
+		name     string
+		protocol int
+	}{{"first parent protocol", 1}, {"project parent protocol", 2}} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, s := executionTestProject(t)
 			ctx := contractContext(t)
-			if tc.contract > 1 {
-				projectionSQL(t, dir, `PRAGMA ignore_check_constraints=ON; UPDATE run_control SET execution_contract=2 WHERE id=1`)
-			} else {
-				setEndpointContract(t, dir, tc.contract)
-			}
+			setEndpointContract(t, dir, 1)
 			calls := 0
 
 			opts := parentTestOptions(t, "old", io.Discard, io.Discard)
@@ -207,10 +203,10 @@ func parentUnsupportedChild(t *testing.T) {
 				if calls == 1 {
 					return runChild(ctx, dir, &engine.ErrRestartInto{})
 				}
-				if err := writeParentState(dir, parentState{PID: os.Getpid(), ExecutionContract: 1, Protocol: tc.protocol}); err != nil {
+				if err := writeParentState(parentState{PID: os.Getpid(), ExecutionContract: 1, Protocol: tc.protocol}); err != nil {
 					t.Fatal(err)
 				}
-				return startRun(ctx, config.Default(dir, ""), arguments{child: true}, io.Discard, io.Discard, opts.logger, nil)
+				return startRun(ctx, config.Default(dir, ""), arguments{child: true}, io.Discard, io.Discard, opts.logger)
 			}
 			var code int
 			var err error
@@ -222,7 +218,7 @@ func parentUnsupportedChild(t *testing.T) {
 			if code != 0 || err != nil || calls != 2 || savedParent(t, dir).ReplaceFailed != nil {
 				t.Fatal(code, err, calls)
 			}
-			state, err := readRunState(dir)
+			state, err := readEngineState()
 			if err != nil || string(state["parent_restart_required"]) != "true" {
 				t.Fatal(state, err)
 			}

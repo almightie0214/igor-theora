@@ -30,20 +30,22 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string, target cons
 	}
 	running := state["state"] == "running"
 	switch path {
-	case "/engine/stop", "/quota/refresh", "/engine/reload":
+	case "/engine/stop", "/quota/refresh":
 		if !running {
 			return nil, 409, errors.New(lang.Text(language, "엔진이 꺼져 있다"))
 		}
 		name := "stop"
 		if path == "/quota/refresh" {
 			name = "quota"
-		} else if path == "/engine/reload" {
-			name = "reload"
 		}
-		if err := writeRuntimeSignal(target.Path, name); err != nil {
+		root, err := engineRoot()
+		if err != nil {
 			return nil, 500, err
 		}
-		c.wakeEngine(target.Path, target.Wake)
+		if err := writeRuntimeSignal(root, name); err != nil {
+			return nil, 500, err
+		}
+		c.wakeEngine(root, "")
 		return consoleRow{}, 200, nil
 	case "/ui/update":
 		if !c.uiUpdate.ready(state, c.now()) {
@@ -59,18 +61,14 @@ func (c *consoleControl) startExecutionEngine(ctx context.Context, target consol
 	language := lang.Current()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	parent, err := consoleExecutionParent(target.Path)
+	parent, err := readParentState()
 	if err != nil {
 		return nil, 500, err
 	}
-	if parent.PID > 0 && processAlive(parent.PID) || c.executionProcess(target.Path) != nil {
+	if parent.PID > 0 && processAlive(parent.PID) || c.executionProcess() != nil {
 		return nil, 409, errors.New(lang.Text(language, "엔진이 이미 실행 중이다"))
 	}
-	control, err := target.Store.ExecutionControl(ctx)
-	if err != nil {
-		return nil, 500, err
-	}
-	if _, err := c.executionEngine(ctx, target.Path, target.Store, control.Generation); err != nil {
+	if _, err := c.executionEngine(ctx, "", nil, 0); err != nil {
 		return nil, 500, err
 	}
 	return consoleRow{}, 200, nil
@@ -90,7 +88,11 @@ func startConsoleCommand(binary string, args []string, project, logName string) 
 	if err != nil {
 		return 0, nil, err
 	}
-	cmd := exec.Command(binary, append(append([]string{}, args...), "--project", project)...)
+	argv := append([]string{}, args...)
+	if args[0] != "run" {
+		argv = append(argv, "--project", project)
+	}
+	cmd := exec.Command(binary, argv...)
 	cmd.Stdout, cmd.Stderr = file, file
 	if err := cmd.Start(); err != nil {
 		file.Close()

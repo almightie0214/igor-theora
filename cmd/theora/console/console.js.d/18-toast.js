@@ -47,7 +47,8 @@ function leaveError(message,key='',origin=addressKey) {
  node.innerHTML=`${V.icons.alert}<span>${V.esc(message)}</span>`;
 }
 function clearAreaError() { $('area-error')?.remove(); }
-function restartToasts(engine,source=currentProject(),name=state.projects.find(p=>p.id===source)?.name||source) {
+function restartToasts(engine) {
+ const source='engine',name=t('엔진');
  const notices=state.engineNotices??=new Map(), previous=notices.get(source);
  const readKey='engine-read:'+source;
  if(engine.error) {

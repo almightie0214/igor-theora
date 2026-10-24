@@ -64,12 +64,16 @@ type parentFailures struct{ at []time.Time }
 
 func runParent(ctx context.Context, cfg config.Config, args []string, opts parentOptions) (code int, err error) {
 	started := opts.clock.Now()
-	if err := checkParent(cfg.Project.Path); err != nil {
+	root, err := engineRoot()
+	if err != nil {
 		return 1, err
 	}
-	if err := checkExecutionColdStart(cfg.Project.Path); err != nil {
-		return 1, err
+	cfg.Project.Path = root
+	release, err := lockEngineFile("parent")
+	if err != nil {
+		return 2, err
 	}
+	defer func() { err = errors.Join(err, release()) }()
 	defer func() {
 		if clearErr := clearParentPID(cfg.Project.Path); clearErr != nil {
 			err = errors.Join(err, clearErr)
@@ -78,9 +82,6 @@ func runParent(ctx context.Context, cfg config.Config, args []string, opts paren
 	}()
 	if err := clearOldStop(cfg.Project.Path, started); err != nil {
 		return 1, err
-	}
-	if code, err := publishParent(ctx, cfg.Project.Path); err != nil {
-		return code, err
 	}
 	if opts.launch == nil {
 		opts.launch = launchChild
@@ -119,7 +120,7 @@ func superviseChildren(ctx context.Context, cfg config.Config, args []string, op
 	failures := parentFailures{}
 	tail := &childStderr{out: opts.stderr}
 	for {
-		if err := writeParentState(cfg.Project.Path, state); err != nil {
+		if err := writeParentState(state); err != nil {
 			return 1, err
 		}
 		if stopReason, err := parentHalt(ctx, cfg.Project.Path); stopReason != "" {
@@ -137,7 +138,7 @@ func superviseChildren(ctx context.Context, cfg config.Config, args []string, op
 		}
 		code, err := opts.launch(binary, launchArgs, launchOpts, tail)
 		state.LastExit = code
-		if writeErr := writeParentState(cfg.Project.Path, state); writeErr != nil {
+		if writeErr := writeParentState(state); writeErr != nil {
 			return 1, writeErr
 		}
 		if exit, cause, stopReason := parentExit(ctx, cfg.Project.Path, code, tail.data, err); stopReason != "" {
@@ -259,7 +260,8 @@ func runChild(ctx context.Context, project string, err error) (int, error) {
 	if errors.As(err, &restart) {
 		return 3, nil
 	}
-	if runConfigurationError(err) {
+	var settings runSettingsError
+	if runConfigurationError(err) || errors.Is(err, errEngineRunning) || errors.As(err, &settings) {
 		return 2, err
 	}
 	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
@@ -281,7 +283,7 @@ func parentSteady(project string, opts parentOptions, state *parentState, replac
 				return err
 			}
 		}
-		return writeParentState(project, *state)
+		return writeParentState(*state)
 	}
 }
 
@@ -310,7 +312,7 @@ func (r *parentReplacement) next(ctx context.Context, project string, opts paren
 			return 1, err
 		}
 		failures.record(state, opts.clock.Now(), code, data)
-		if err := writeParentState(project, *state); err != nil {
+		if err := writeParentState(*state); err != nil {
 			return 1, err
 		}
 		if err := opts.clock.Wait(ctx, 10*time.Second); err != nil && ctx.Err() == nil {

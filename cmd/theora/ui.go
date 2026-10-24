@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -146,7 +145,7 @@ func uiRead(w http.ResponseWriter, r *http.Request, s *store.Store, project stri
 	case r.URL.Path == "/run":
 		// Advertise the server's old-control protection, not the project's DB phase.
 		w.Header().Set("Theora-Execution-Control", "1")
-		output.WriteString(uiRunState(project))
+		output.WriteString(uiRunState())
 	case (len(parts) == 1 || len(parts) == 2 && parts[1] != "") && (parts[0] == "status" || parts[0] == "usage"):
 		err = uiTableOutput(r.Context(), s, parts, &output, project)
 	case len(parts) == 3 && parts[0] == "log":
@@ -268,11 +267,10 @@ func uiLogArguments(r *http.Request) (arguments, error) {
 	return a, nil
 }
 
-func uiRunState(project string) string {
-	data, err := os.ReadFile(filepath.Join(project, ".theora", "data", "run.lock"))
-	pid, parseErr := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil || parseErr != nil || pid < 1 || !processAlive(pid) {
+func uiRunState() string {
+	endpoint, err := readExecutionEndpoint()
+	if err != nil {
 		return "stopped"
 	}
-	return fmt.Sprintf("running %d", pid)
+	return fmt.Sprintf("running %d", endpoint.PID)
 }

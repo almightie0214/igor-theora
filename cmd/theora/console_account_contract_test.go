@@ -81,7 +81,7 @@ func caseConsoleSettingsListsAccounts(t *testing.T) {
 	writeTestFile(t, settingsFileIn("accounts.json"), `{"codex":["codex-9","codex-2"]}`)
 	until := "2027-01-03T00:00:00Z"
 	state := accountsState{Accounts: map[string]accountState{"codex-2": {State: "active"}, "codex": {State: "exhausted", Until: until, Reason: "limit"}, "claude-3": {State: "rejected", Reason: "denied"}}}
-	if err := writeAccountState(filepath.Join(dir, ".theora", "data", "accounts.state"), state); err != nil {
+	if err := writeAccountState(filepath.Join(filepath.Dir(settingsDir()), "data", "accounts.state"), state); err != nil {
 		t.Fatal(err)
 	}
 	rows := consoleRows(t, h, "/api/settings")

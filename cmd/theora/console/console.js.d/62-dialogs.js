@@ -91,7 +91,8 @@ function askProjectRemove(button) {
  if($('project-confirm'))return;
  closeProjectMenus();
  const dialog=document.createElement('dialog');dialog.id='project-confirm';
- dialog.innerHTML=V.dialogShell({title:t('제거'),note:t('목록에서만 뺍니다. 폴더와 기록은 남습니다.'),confirm:t('제거'),cancelAction:'project-remove-cancel',confirmAction:'project-remove-ok'});
+ const project=state.projects.find(p=>p.name===button.dataset.name), running=project?.counts?.running||0;
+ dialog.innerHTML=V.dialogShell({title:t('제거'),note:t('목록에서만 뺍니다. 폴더와 기록은 남습니다.')+' '+t('실행 중 Task {0}개를 취소하고 끝날 때까지 기다립니다.',running),confirm:t('제거'),cancelAction:'project-remove-cancel',confirmAction:'project-remove-ok'});
  dialog.projectName=button.dataset.name;
  dialog.returnFocus=button.closest('.project-row-menu')?.querySelector('[data-action="project-menu"]')||button;
  dialog.onclose=()=>{const back=dialog.returnFocus;dialog.remove();queueMicrotask(()=>returnFocus(back));};

@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -117,7 +116,13 @@ func projectRegistryUpdate(change func(*projectRegistry) error) (err error) {
 	if err != nil {
 		return fmt.Errorf(lang.Text(lang.Current(), "프로젝트 목록 잠금 %s을 얻지 못했다: %w"), lockPath, err)
 	}
-	defer func() { err = errors.Join(err, os.Remove(lockPath)) }()
+	defer func() {
+		err = errors.Join(err, os.Remove(lockPath))
+		if err == nil {
+			sendChange(filepath.Dir(filepath.Dir(path)), []string{"projects"})
+			connectProjectWake("", "")
+		}
+	}()
 	if err := lock.Close(); err != nil {
 		return err
 	}
@@ -155,7 +160,6 @@ func projectRegistryUpdate(change func(*projectRegistry) error) (err error) {
 	if err := os.Rename(file.Name(), path); err != nil {
 		return err
 	}
-	sendChange(filepath.Dir(filepath.Dir(path)), []string{"projects"})
 	return nil
 }
 
@@ -223,33 +227,10 @@ func projectAvailable(registry projectRegistry, name, path string) error {
 // The CLI and the console read the same files, so both reach the same judgement.
 func projectBusy(project string) string {
 	language := lang.Current()
-	if pid := readRunPID(project); pid > 0 {
-		return fmt.Sprintf(lang.Text(language, "엔진이 실행 중이다 (pid %d)"), pid)
-	}
-	if parent, err := readParentState(project); err == nil {
-		if parent.PID > 0 && processAlive(parent.PID) {
-			return fmt.Sprintf(lang.Text(language, "엔진이 실행 중이다 (pid %d)"), parent.PID)
-		}
-	}
-	if endpoint, err := readExecutionEndpoint(project); err == nil {
-		return fmt.Sprintf(lang.Text(language, "엔진이 실행 중이다 (pid %d)"), endpoint.PID)
-	}
 	if pid := readUIPID(runtimePath(project, "ui.pid")); pid > 0 && processAlive(pid) {
 		return fmt.Sprintf(lang.Text(language, "콘솔이 실행 중이다 (pid %d)"), pid)
 	}
 	return ""
-}
-
-func readRunPID(project string) int {
-	data, err := os.ReadFile(filepath.Join(project, ".theora", "data", "run.lock"))
-	if err != nil {
-		return 0
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil || pid < 1 || !processAlive(pid) {
-		return 0
-	}
-	return pid
 }
 
 // An unreadable settings file still counts as present but shows no branch; registration refuses it.

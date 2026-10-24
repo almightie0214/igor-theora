@@ -722,10 +722,8 @@ func caseSettingsReloadKeepAlive(t *testing.T) {
 	testHome(t)
 	path := settingsFileIn("theora.json")
 	writeTestFile(t, path, `{"cache":{"keep_alive":{"claude":false}}}`)
-	cfg, err := config.Load(path)
-	designOK(t, err)
 	p := newFileProvider(t.TempDir(), quietLogger())
-	r := newSettingsReader(cfg, quietLogger(), func(context.Context, string) (*codex.Client, error) {
+	r := newSettingsReader(quietLogger(), func(context.Context, string) (*codex.Client, error) {
 		return nil, codex.ErrNotLoggedIn
 	}).withKeepAlive(p.setKeepAlive)
 	for _, tc := range []struct {

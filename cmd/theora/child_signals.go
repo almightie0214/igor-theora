@@ -16,39 +16,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func serveChild(ctx context.Context, project string, deps engine.Deps, port *wakePort, query func(context.Context, string) (codex.Quota, error)) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	wake := ""
-	if contract, err := deps.Store.ExecutionControl(ctx); err != nil {
-		return err
-	} else if contract.Contract == 0 {
-		wake = port.listener.Addr().String()
-	}
-	ticker := time.NewTicker(portalPollInterval)
-	defer ticker.Stop()
-	signals := &childSignals{project: project, wake: wake, ctx: ctx, cancel: cancel, store: deps.Store, query: query, now: time.Now, wakeup: make(chan struct{}, 1), ticks: ticker.C}
-	signals.start()
-	defer signals.close()
-	after := deps.AfterTick
-	deps.AfterTick = func() {
-		signals.check()
-		if after != nil {
-			after()
-		}
-	}
-	e := engine.New(deps)
-	signals.reload = e.Reload
-	go port.serve(func() { signals.check(); e.Wake() })
-	defer port.close()
-	signals.check()
-	err := e.Run(ctx)
-	signals.mu.Lock()
-	halted := signals.halted
-	signals.mu.Unlock()
-	return finishChild(ctx, deps, halted, err)
-}
-
 func finishChild(ctx context.Context, deps engine.Deps, halted bool, err error) error {
 	var restart *engine.ErrRestartInto
 	if halted || !errors.As(err, &restart) {
@@ -104,7 +71,6 @@ type childSignals struct {
 	cancel        context.CancelFunc
 	store         *store.Store
 	query         func(context.Context, string) (codex.Quota, error)
-	reload        func()
 	done          chan struct{}
 	halted        bool
 	now           func() time.Time
@@ -145,9 +111,6 @@ func (s *childSignals) control() bool {
 	}
 	if s.ctx.Err() != nil {
 		return true
-	}
-	if err := os.Remove(runtimePath(s.project, "reload")); err == nil && s.reload != nil {
-		s.reload()
 	}
 	return false
 }

@@ -17,9 +17,8 @@ import (
 func caseExecutionCommandScopes(t *testing.T) {
 	testHome(t)
 	log := consoleExecutionEvidence(t)
-	a, sa, b, sb, _, _, _ := consoleExecutionFixture(t)
+	a, sa, _, sb, _, _, _ := consoleExecutionFixture(t)
 	wake := readyConsoleExecution(t, a)
-	readyConsoleExecution(t, b)
 	goal, err := sa.Goal(context.Background(), "g")
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +35,7 @@ func caseExecutionCommandScopes(t *testing.T) {
 		{[]string{"stop"}, nil},
 		{[]string{"start"}, []string{"g/a", "g/b", "other/a"}},
 		{[]string{"goal", "stop", "g"}, []string{"other/a"}},
-		{[]string{"goal", "start", fmt.Sprintf("G-%d", goal.Seq)}, []string{"g/a", "g/b", "other/a"}},
+		{[]string{"goal", "start", fmt.Sprintf("%s-%d", consoleProjectSources(a).Sources[0].Prefix, goal.Seq)}, []string{"g/a", "g/b", "other/a"}},
 		{[]string{"stop"}, nil},
 		{[]string{"start", "g/a"}, []string{"g/a"}},
 	} {

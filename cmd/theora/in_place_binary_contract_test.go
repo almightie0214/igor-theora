@@ -48,7 +48,7 @@ func inPlaceConsecutive(t *testing.T) {
 		}
 		data, err := os.ReadFile(binary)
 		state := savedParent(t, project)
-		if err != nil || string(data) != heads[index] || state.Installed != heads[index] || state.Protocol != 2 {
+		if err != nil || string(data) != heads[index] || state.Installed != heads[index] || state.Protocol != 3 {
 			t.Fatal(string(data), state, err)
 		}
 		checkChildLaunchEnv(t, launch.childEnv, "")

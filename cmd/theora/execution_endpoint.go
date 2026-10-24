@@ -9,23 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type executionEndpoint struct {
-	Project string `json:"project"`
 	PID     int    `json:"pid"`
 	Address string `json:"address"`
-}
-
-func executionProject(project string) (string, error) {
-	path, err := filepath.Abs(project)
-	if err != nil {
-		return "", err
-	}
-	return filepath.EvalSymlinks(path)
 }
 
 // Reading never creates or migrates the database; a missing or unreadable one cannot authorize a contract-0 fallback.
@@ -51,9 +41,9 @@ func validateExecutionAddress(address string) error {
 	return nil
 }
 
-func readExecutionEndpoint(project string) (executionEndpoint, error) {
+func readExecutionEndpoint() (executionEndpoint, error) {
 	var endpoint executionEndpoint
-	root, err := executionProject(project)
+	root, err := engineRoot()
 	if err != nil {
 		return endpoint, err
 	}
@@ -72,28 +62,33 @@ func readExecutionEndpoint(project string) (executionEndpoint, error) {
 	if err := decodeConsole(data, &endpoint); err != nil {
 		return endpoint, fmt.Errorf("decode execution endpoint: %w", err)
 	}
-	if endpoint.Project != root {
-		return endpoint, fmt.Errorf("execution endpoint project does not match")
-	}
-	data, err = os.ReadFile(filepath.Join(root, ".theora", "data", "run.lock"))
+	state, err := readEngineState()
 	if err != nil {
 		return endpoint, fmt.Errorf("read execution child: %w", err)
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil || pid < 1 || pid != endpoint.PID || !processAlive(pid) {
+	var pid int
+	if err := json.Unmarshal(state["writer_pid"], &pid); err != nil || pid < 1 || pid != endpoint.PID || !processAlive(pid) {
 		return endpoint, fmt.Errorf("execution endpoint child is stale")
 	}
 	return endpoint, validateExecutionAddress(endpoint.Address)
 }
 
-// Called with run.lock held and the listener already bound. Rename exposes project, pid, and address together, never partial JSON.
-func publishExecutionEndpoint(project string, port *wakePort) (func() error, error) {
-	root, err := executionProject(project)
+// The child holds engine.lock until all workers finish, including endpoint teardown.
+func publishExecutionEndpoint(port *wakePort) (func() error, error) {
+	root, err := engineRoot()
 	if err != nil {
 		return nil, err
 	}
-	endpoint := executionEndpoint{Project: root, PID: os.Getpid(), Address: port.listener.Addr().String()}
+	endpoint := executionEndpoint{PID: os.Getpid(), Address: port.listener.Addr().String()}
 	if err := validateExecutionAddress(endpoint.Address); err != nil {
+		return nil, err
+	}
+	state, err := readEngineState()
+	if err != nil {
+		return nil, err
+	}
+	state["writer_pid"], _ = json.Marshal(endpoint.PID)
+	if err := writeChildState(root, state); err != nil {
 		return nil, err
 	}
 	path := runtimePath(root, "execution.json")
@@ -115,27 +110,15 @@ func publishExecutionEndpoint(project string, port *wakePort) (func() error, err
 	return func() error { return os.Remove(path) }, nil
 }
 
-func projectWakeAddress(ctx context.Context, project, injected string) (string, error) {
-	// wakeAddress is the production default, not a test override.
-	if injected != "" && injected != wakeAddress {
-		return injected, nil
-	}
-	contract, err := projectExecutionContract(ctx, project)
-	if err != nil {
-		return "", err
-	}
-	if contract == 0 {
-		return wakeAddress, nil
-	}
+func projectWakeAddress(_ context.Context, project, injected string) (string, error) {
 	return ownedWakeAddress(project, injected)
 }
 
-// Console writes never use the contract-0 CLI port: a new project may have no engine yet.
 func ownedWakeAddress(project, injected string) (string, error) {
 	if injected != "" && injected != wakeAddress {
 		return injected, nil
 	}
-	endpoint, err := readExecutionEndpoint(project)
+	endpoint, err := readExecutionEndpoint()
 	if err != nil {
 		return "", err
 	}
@@ -168,16 +151,11 @@ func dialProjectWake(ctx context.Context, project, injected string) (net.Conn, e
 	return (&net.Dialer{Timeout: wakeTimeout}).DialContext(ctx, "tcp", address)
 }
 
-func openExecutionPort(ctx context.Context, project string, addresses []string) (*wakePort, bool, error) {
-	contract, err := projectExecutionContract(ctx, project)
-	// A missing database is first startup, owned only here; consumers must not infer an old endpoint from it.
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, false, err
-	}
+func openExecutionPort(_ context.Context, _ string, addresses []string) (*wakePort, bool, error) {
 	address := wakeTarget(addresses)
-	if contract == 1 && (len(addresses) == 0 || addresses[0] == "" || addresses[0] == wakeAddress) {
+	if len(addresses) == 0 || addresses[0] == "" || addresses[0] == wakeAddress {
 		address = "127.0.0.1:0"
 	}
 	port, err := openWakePort(address)
-	return port, contract == 1, err
+	return port, true, err
 }

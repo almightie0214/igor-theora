@@ -6,7 +6,7 @@
 - provider는 `codex`(ChatGPT 계정 Responses)·`claude`(Messages)·`xai`(Responses)·`coral`(Coral Bricks API 키 Responses)·`hive`(Hive API 키 Chat Completions)이다. 로그인·refresh는 외부 provider CLI 없이 직접 한다 (§8).
 - 설정 역할은 implementer·reviewer·maestro·briefer·curator·retro 여섯이며 설계 대화 계약(`roles/designer/`)은 별도로 유지한다. 별도 판정기 Jev를 쓴다. 역할별 권한·활성 조건은 §12에 둔다.
 - Goal의 Task DAG에서 실행 가능한 Task를 선택하고 Task별 worktree에서 병렬 실행하되 통합은 직렬화한다. attempt·round·재시작 뒤 이어 가기·충돌 round와 프로젝트별 실행 선택은 §4, 기본 한도는 §11을 따른다.
-- 프로젝트마다 엔진 하나가 돌고 콘솔은 등록 프로젝트를 함께 본다. 프로젝트 등록·명령 경계는 §10, 화면은 §18을 따른다.
+- 홈 `~/.theora`의 엔진 프로세스 하나가 등록된 모든 프로젝트를 맡고 콘솔도 함께 본다. 프로젝트별 `engine.Engine`은 Store·Git·gate·worktree·병합을 따로 소유하고, provider·계정 상태·사용량 관측·설정 판본·동시 Task 한도·바이너리 교체는 호스트 하나가 소유한다. 프로젝트 등록·명령 경계는 §10, 화면은 §18을 따른다.
 
 ### 1.2 명시적 단순화
 
@@ -24,6 +24,6 @@
 
 §12 밖의 역할(fixer·conductor 등), Design Room, 자가개선 Analyst, Plugin과 그 밖의 요구하지 않은 확장점은 두지 않는다. 운영 회고·교훈의 현행 범위는 §12를 따르며 새 실행 코어나 플러그인 체계로 넓히지 않는다.
 
-등록 프로젝트별 실행은 지원하지만 프로젝트 사이 의존·숫자 우선순위·통합 실행 큐는 없다. 프로젝트 경계를 넘어 실행 정책과 상태를 결합하지 않기 위해서다.
+등록 프로젝트별 실행은 지원하지만 프로젝트 사이 의존·숫자 우선순위·통합 실행 큐·자리 분배 규칙은 없다. 프로젝트 안의 우선순위와 자리 양보는 유지하고, 합친 빈자리는 먼저 시작하는 job이 얻는다. 실행 자료와 정책을 합친 별도 스케줄러를 만들지 않기 위해서다.
 
 Windows 바이너리 서명·Defender 오탐 대응은 범위 밖이며 사용자가 로컬에서 빌드한다. 미룬 기능이나 확장점을 spec 없이 구현하는 것은 유용해 보여도 범위 위반이다.

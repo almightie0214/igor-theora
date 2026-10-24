@@ -63,7 +63,13 @@ for(const action of ['start','stop']){
  const confirm=V.groupConfirm(action,[{name:user[0],tasks:['T-1','T-2']}]);
  translated(render(V.dialogShell({title:'confirm',note:confirm.note,body:confirm.body})));
 }
-console.log('PASS '+code+' module-time labels, tables/filters, themes/source/time, real status/Goal/ELK graph board and user text, priority/confirmation/empty states');
+const host={state:'running',projects:[{path:'/two',status:'unavailable',reason:'bad config <value>'},{path:'/one',status:'leaving',reason:'worker pending'}]};
+const projectTable=render(V.projects({goals:[],projects:[{id:'one',path:'/one',name:user[0],engine:host},{id:'two',path:'/two',name:'Other',engine:host}]}));
+const engineCells=projectTable.querySelectorAll('td[data-col="engine"]');
+assert.equal(engineCells[0].textContent,(english?'Detaching':'내보내는 중')+'worker pending');
+assert.equal(engineCells[1].textContent,(english?'Unavailable':'맡지 못함')+'bad config <value>');
+translated(projectTable);
+console.log('PASS '+code+' module-time labels, tables/filters, themes/source/time, real status/Goal/ELK graph board and user text, priority/confirmation/empty states; per-path host project state and reason');
 
 const raw='병합 tree gate · run 3 [running]';
 assert.equal(V.runHeading(raw),english?'Merged tree gate · run 3 [Running]':'병합 tree gate · run 3 [실행 중]');

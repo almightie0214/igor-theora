@@ -33,7 +33,7 @@ function mergeRows(before=[],changed=[],removed=[]) {
  return [...rows.values()].sort((a,b)=>(a.seq||0)-(b.seq||0));
 }
 function rebuildBoard() {
- const data={projects:state.projects,engine_pending:state.enginePending,partial:!!state.registryError||state.projects.some(p=>p.error),registry_error:state.registryError,execution:Object.fromEntries(sourceControls),counts:{blocked:0,running:0,ready:0,pending:0,done:0},tasks:[],goals:[],goal_tasks:[],graph_sources:[]};
+ const data={projects:state.projects,partial:!!state.registryError||state.projects.some(p=>p.error),registry_error:state.registryError,execution:Object.fromEntries(sourceControls),counts:{blocked:0,running:0,ready:0,pending:0,done:0},tasks:[],goals:[],goal_tasks:[],graph_sources:[]};
  for(const p of state.projects) {
   p.engine=sourceEngine(p.id);p.execution=sourceControls.get(p.id);
   const view=sourceViews.get(p.id);if(!view)continue;

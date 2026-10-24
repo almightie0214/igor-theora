@@ -177,7 +177,7 @@ run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejec
 
 엔진은 시작 시 한 번, 이후에는 wake를 받아 Tick한다. 주기 tick 타이머는 없다. wake 전달·자기 시각 예약·프로세스 종료·재빌드와 교체의 소유권은 §15를 참고한다. Tick의 순서는 다음과 같다 (`core/engine/scheduler.go`).
 
-1. 수동 다시 확인 요청의 fetch(`reloadMain`), 설정과 판본 읽기. 같은 판본은 엔진별로 재적용하지 않는다.
+1. 호스트가 전달한 공유 설정과 판본 읽기. 같은 판본은 엔진별로 재적용하지 않는다.
 2. `e.mu` 아래 최초 reset, designer 중단·Task 중단 처리, 완료 수집. 엔진이 정지 중이면 여기서 끝낸다.
 3. 회고 카드 동기화 시작, 실행 제어 읽기, 로컬 main 전진, 설계 발행, curator, 재빌드·교체 판정. 교체 대기 중이면 designer만 시작하고 admission을 하지 않는다.
 4. ready 계산, Goal review 처리·시작. `canStart`가 참이면 brief → designer → (ancillary 허용 시) retro → Maestro를 확인하고 빈 슬롯만큼 attempt를 시작한다.

@@ -63,7 +63,7 @@ func telegramStatus(ctx context.Context, s *store.Store, project string, now tim
 func telegramQuotaStatus(ctx context.Context, s *store.Store, now time.Time) (telegramSection, error) {
 	code := lang.Current()
 	section := telegramSection{title: lang.Text(code, "한도")}
-	quotas, err := s.Quotas(ctx)
+	quotas, err := homeQuotas(ctx)
 	if err != nil {
 		return section, err
 	}

@@ -6,13 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -39,29 +36,12 @@ func runConfigurationError(err error) bool {
 	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid) || errors.Is(err, errRunHarnessMissing) || errors.Is(err, errRunHarnessUnreadable) || errors.Is(err, gitops.ErrSymbolicTheoraRef)
 }
 
-func startRun(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger, checkGh func(context.Context, string) error) (int, error) {
+func startRun(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger) (int, error) {
 	if a.child {
 		if err := checkChildExecution(ctx, cfg.Project.Path); err != nil {
 			return runChild(ctx, cfg.Project.Path, err)
 		}
-		if a.coldStart != 0 {
-			parent, err := readParentState(cfg.Project.Path)
-			if err != nil {
-				return 1, err
-			}
-			if parent.PID != a.coldStart || parent.ColdStart != a.coldStart {
-				return 1, errors.New(lang.Text(lang.Current(), "냉기동 부모 pid가 일치하지 않습니다"))
-			}
-			if code, err := coldChildControl(ctx, cfg.Project.Path, a, parentOptions{}); err != nil {
-				return code, err
-			}
-		}
-		build := func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
-			deps, close, err := checkedRunDeps(ctx, cfg, logger, checkGh)
-			deps.BinaryPath = a.binary
-			return deps, close, err
-		}
-		return runChild(ctx, cfg.Project.Path, runEngine(ctx, cfg, logger, build, a.wakeAt))
+		return runChild(ctx, cfg.Project.Path, runHost(ctx, a, logger))
 	}
 	return runCommand(ctx, cfg, a, out, stderr, logger)
 }
@@ -149,16 +129,6 @@ func authenticate(ctx context.Context, command, provider, account, project strin
 
 func wakeAccountProjects(project string) {
 	connectProjectWake(project, "")
-	registry, err := projectRegistryRead()
-	if err != nil {
-		slog.Warn("read projects after authentication", "error", err)
-		return
-	}
-	for _, entry := range registry.Projects {
-		if !sameProjectPath(entry.Path, project) {
-			connectProjectWake(entry.Path, "")
-		}
-	}
 }
 
 // Endpoints and polling time are injectable without changing project configuration.
@@ -179,95 +149,6 @@ func loginProvider(ctx context.Context, provider, path string, out io.Writer, pk
 	pkce.Path, pkce.Out = path, out
 	_, err := codex.Login(ctx, pkce)
 	return err
-}
-
-func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger, buildDeps func(context.Context, config.Config, *slog.Logger) (engine.Deps, func() error, error), addresses ...string) (err error) {
-	port, publish, err := openExecutionPort(ctx, cfg.Project.Path, addresses)
-	if err != nil {
-		return err
-	}
-	// Accept only after the engine exists; a setup failure closes the listener because no serve goroutine has started.
-	defer port.listener.Close()
-	path := filepath.Join(cfg.Project.Path, ".theora", "data", "run.lock")
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	lock, err := acquireLock(path)
-	if err != nil {
-		return fmt.Errorf("acquire run lock (another instance may be running): %w", err)
-	}
-	defer func() {
-		if removeErr := os.Remove(path); removeErr != nil {
-			err = errors.Join(err, fmt.Errorf("remove run lock: %w", removeErr))
-		}
-	}()
-	_, writeErr := fmt.Fprintln(lock, os.Getpid())
-	if err := errors.Join(writeErr, lock.Close()); err != nil {
-		return err
-	}
-	deps, closeDeps, err := buildDeps(ctx, cfg, logger)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if closeErr := closeDeps(); closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("close run store: %w", closeErr))
-		}
-	}()
-	if publish {
-		remove, err := publishExecutionEndpoint(cfg.Project.Path, port)
-		if err != nil {
-			return err
-		}
-		defer func() { err = errors.Join(err, remove()) }()
-	}
-	provider := deps.Provider.(*fileProvider)
-	if !publish {
-		provider.wake = port.listener.Addr().String()
-	}
-	return serveChild(ctx, cfg.Project.Path, deps, port, provider.quota)
-}
-
-func checkedRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, checkGh func(context.Context, string) error) (engine.Deps, func() error, error) {
-	judge := runJudge(cfg)
-	s, err := store.Open(filepath.Join(cfg.Project.Path, ".theora", "data", "core.sqlite3"))
-	if err != nil {
-		return engine.Deps{}, nil, err
-	}
-	deps, err := assembleRunDeps(ctx, cfg, logger, s, func() *fileProvider { return newFileProvider(cfg.Project.Path, logger) }, judge, checkGh)
-	if err != nil {
-		return engine.Deps{}, nil, errors.Join(err, s.Close())
-	}
-	return deps, s.Close, nil
-}
-
-func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, s *store.Store, newProvider func() *fileProvider, judge engine.Judge, checks ...func(context.Context, string) error) (engine.Deps, error) {
-	deps, err := assembleProjectDeps(ctx, cfg, logger, s, func() *fileProvider {
-		provider := newProvider()
-		provider.setKeepAlive(cfg.Cache.KeepAlive)
-		provider.useStore(ctx, s)
-		return provider
-	}, judge, checks...)
-	if err != nil {
-		return engine.Deps{}, err
-	}
-	state, err := readRunState(cfg.Project.Path)
-	if err != nil {
-		return engine.Deps{}, err
-	}
-	provider := deps.Provider.(*fileProvider)
-	deps.Reload = newSettingsReader(cfg, deps.Logger, provider.client).withKeepAlive(provider.setKeepAlive).reload
-	deps.ColdDone, err = childColdDone(state)
-	if err != nil {
-		return engine.Deps{}, err
-	}
-	if err := childStartupGoal(ctx, cfg.Project.Path, engine.BinaryRevision(), deps.Git); err != nil {
-		deps.Logger.Warn("register replacement startup Goal", "error", err)
-	}
-	if err := attachLineBudget(ctx, &deps); err != nil {
-		return engine.Deps{}, err
-	}
-	return deps, nil
 }
 
 func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, s *store.Store, newProvider func() *fileProvider, judge engine.Judge, checks ...func(context.Context, string) error) (engine.Deps, error) {
@@ -383,24 +264,6 @@ func runRoles(ctx context.Context, roles config.Roles, models config.Models, liv
 	return result, nil
 }
 
-// Replaces a lock whose recorded pid is not running, once. A live or unreadable pid keeps the refusal.
-// Two instances can both acquire the same stale lock; closing that needs an OS file lock.
-func acquireLock(path string) (*os.File, error) {
-	lock, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if !errors.Is(err, fs.ErrExist) {
-		return lock, err
-	}
-	data, readErr := os.ReadFile(path)
-	pid, convErr := strconv.Atoi(strings.TrimSpace(string(data)))
-	if readErr != nil || convErr != nil || pid <= 0 || processAlive(pid) {
-		return nil, err
-	}
-	if err := os.Remove(path); err != nil {
-		return nil, err
-	}
-	return os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-}
-
 func requireRunGate(ctx context.Context, repo gateRepository, logger *slog.Logger) error {
 	head, err := repo.Head(ctx)
 	if err != nil {
@@ -496,7 +359,7 @@ func newFileProvider(project string, logger *slog.Logger) *fileProvider {
 }
 
 func newFileProviderAt(project string, logger *slog.Logger, now func() time.Time) *fileProvider {
-	return newFileProviderState(project, filepath.Join(project, ".theora", "data", "accounts.state"), logger, now)
+	return newFileProviderState(project, filepath.Join(filepath.Dir(settingsDir()), "data", "accounts.state"), logger, now)
 }
 
 func newFileProviderState(project, statePath string, logger *slog.Logger, now func() time.Time) *fileProvider {

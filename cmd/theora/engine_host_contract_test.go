@@ -28,6 +28,12 @@ func TestEngineHost(t *testing.T) {
 	t.Run("isolated activation and store failures", hostAdmissionFailures)
 	t.Run("settings versions", hostSettingsVersions)
 	t.Run("running host registration", hostRunningRegistry)
+	t.Run("outside project entry", hostOutsideProject)
+	t.Run("home process locks", hostWireLocks)
+	t.Run("home endpoint and protocol", caseExecutionHomeBoundary)
+	t.Run("registry wakes home", caseProjectRegistryHomeWake)
+	t.Run("events exclusion", caseEventsEngineLock)
+	t.Run("source startup correction", hostStartupFailure)
 }
 
 type hostModel struct {
@@ -227,8 +233,14 @@ func hostRunningRegistry(t *testing.T) {
 		designOK(t, s.Close())
 	}
 	hostRegistry(t, a)
+	root := filepath.Dir(h.home)
+	port, _, err := openExecutionPort(ctx, root, []string{"127.0.0.1:0"})
+	designOK(t, err)
+	remove, err := publishExecutionEndpoint(port)
+	designOK(t, err)
+	defer remove()
 	done := make(chan error, 1)
-	go func() { done <- h.Run(ctx) }()
+	go func() { done <- serveHost(ctx, h, port) }()
 	defer func() {
 		select {
 		case <-model.exit:
@@ -238,7 +250,7 @@ func hostRunningRegistry(t *testing.T) {
 		cancel()
 		select {
 		case err := <-done:
-			if !errors.Is(err, context.Canceled) {
+			if err != nil {
 				t.Error(err)
 			}
 		case <-parent.Done():
@@ -247,7 +259,6 @@ func hostRunningRegistry(t *testing.T) {
 	}()
 	first := hostCall(t, model.calls)
 	hostRegistry(t, a, b)
-	h.Wake()
 	second := hostCall(t, model.calls)
 	if first.CacheKey == second.CacheKey {
 		t.Fatal("wake did not add an independent project")
@@ -260,7 +271,6 @@ func hostRunningRegistry(t *testing.T) {
 		t.Fatal("projects did not run in the host process", pid)
 	}
 	hostRegistry(t, b)
-	h.Wake()
 	select {
 	case run := <-model.cancelled:
 		if run != first.RunID {
@@ -285,12 +295,13 @@ func hostActivation(t *testing.T) {
 	for _, tc := range []struct {
 		name               string
 		active, cold, done bool
-		changed            bool
+		changed, start     bool
 	}{
-		{"first activation on automatic launch", false, false, false, true},
-		{"manual cold start", true, true, false, true},
-		{"automatic replacement", true, false, false, false},
-		{"partial cold retry", true, true, true, false},
+		{"first activation on automatic launch", false, false, false, true, false},
+		{"manual cold start", true, true, false, true, false},
+		{"automatic replacement", true, false, false, false, false},
+		{"partial cold retry", true, true, true, false, false},
+		{"completed cold launch retains start argument", false, false, false, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _ := newHostFixture(t)
@@ -308,6 +319,7 @@ func hostActivation(t *testing.T) {
 				_, err = s.SelectExecution(ctx, store.ExecutionRequest{Action: "start", Scope: "project", ExpectedGeneration: control.Generation})
 				designOK(t, err)
 			}
+			h.startAll = tc.start
 			if tc.cold {
 				h.coldStart = 42
 			}

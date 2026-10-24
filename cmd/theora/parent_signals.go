@@ -3,32 +3,19 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/engine"
-	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func runtimePath(project, name string) string {
 	return filepath.Join(project, ".theora", "runtime", name)
 }
 
-func checkParent(project string) error {
-	parent, err := readParentState(project)
-	if err != nil {
-		return err
-	}
-	if parent.PID > 0 && parent.PID != os.Getpid() && processAlive(parent.PID) {
-		return fmt.Errorf(lang.Text(lang.Current(), "이미 실행 중인 theora run(pid %d). theora가 아니면 .theora/data/parent.state의 pid를 0으로 고친 뒤 다시 실행하라"), parent.PID)
-	}
-	return nil
-}
-
 func clearParentPID(project string) error {
-	parent, err := readParentState(project)
+	parent, err := readParentState()
 	if err != nil {
 		return err
 	}
@@ -36,11 +23,15 @@ func clearParentPID(project string) error {
 		return nil
 	}
 	parent.PID = 0
-	return writeParentState(project, parent)
+	return writeParentState(parent)
 }
 
-func clearOldStop(project string, started time.Time) error {
-	path := runtimePath(project, "stop")
+func clearOldStop(_ string, started time.Time) error {
+	root, err := engineRoot()
+	if err != nil {
+		return err
+	}
+	path := runtimePath(root, "stop")
 	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -74,11 +65,15 @@ func recordParentStop(ctx context.Context, project string, clock engine.Clock, s
 	}
 	state.StoppedAt = clock.Now().UTC().Format(time.RFC3339Nano)
 	state.StopReason = reason
-	return writeParentState(project, state)
+	return writeParentState(state)
 }
 
-func takeStop(project string) (bool, error) {
-	err := os.Remove(runtimePath(project, "stop"))
+func takeStop(_ string) (bool, error) {
+	root, err := engineRoot()
+	if err != nil {
+		return false, err
+	}
+	err = os.Remove(runtimePath(root, "stop"))
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
@@ -86,6 +81,13 @@ func takeStop(project string) (bool, error) {
 }
 
 func writeRuntimeSignal(project, name string) error {
+	if name == "stop" || name == "quota" || name == "halt" {
+		root, err := engineRoot()
+		if err != nil {
+			return err
+		}
+		project = root
+	}
 	path := runtimePath(project, name)
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err

@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -74,44 +73,23 @@ func readBinaryRevision(ctx context.Context, binary string) (string, error) {
 	return binaryVersion(string(output.data))
 }
 
-func checkExecutionColdStart(project string) error {
-	data, err := os.ReadFile(filepath.Join(project, ".theora", "data", "run.lock"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+func checkChildExecution(_ context.Context, _ string) error {
+	root, err := engineRoot()
 	if err != nil {
 		return err
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil || pid <= 0 {
-		return fmt.Errorf("cannot verify execution child lock")
-	}
-	if processAlive(pid) {
-		return fmt.Errorf("execution child pid %d is still running; stop it before starting a new parent", pid)
-	}
-	return nil
-}
-
-func checkChildExecution(ctx context.Context, project string) error {
-	contract, err := projectExecutionContract(ctx, project)
-	if errors.Is(err, os.ErrNotExist) {
-		contract, err = 0, nil
-	}
+	parent, err := readParentState()
 	if err != nil {
 		return err
 	}
-	parent, err := readParentState(project)
-	if err != nil {
-		return err
-	}
-	if contract > executionChildContract || parent.Protocol < 2 || parent.ExecutionContract < contract || parent.PID <= 0 || !processAlive(parent.PID) {
-		state, err := readRunState(project)
+	if parent.Protocol < 3 || parent.PID <= 0 || !processAlive(parent.PID) {
+		state, err := readEngineState()
 		if err != nil {
 			return err
 		}
 		state["parent_restart_required"] = json.RawMessage("true")
 		delete(state, "parent")
-		if err := writeChildState(project, state); err != nil {
+		if err := writeChildState(root, state); err != nil {
 			return err
 		}
 		return parentRestartRequired{}
@@ -119,8 +97,7 @@ func checkChildExecution(ctx context.Context, project string) error {
 	return nil
 }
 
-// run.lock cannot serialize this: a running child owns it while receiving control requests.
-// The bounded wait lets a console-launched parent wait until its request returns; the OS releases a dead owner's lock.
+// Project activation and control requests share this lock; engine.lock has process scope.
 func lockExecutionControl(ctx context.Context, project string) (func() error, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -160,40 +137,6 @@ func controlRun(ctx context.Context, s *store.Store, project, wake, action, targ
 		return result, executionControlChanged{}
 	}
 	return applyRunControl(ctx, s, project, wake, action, target)
-}
-
-// Publish identity under the same lock used by cold child activation and control requests.
-func publishParent(ctx context.Context, project string) (code int, err error) {
-	release, err := lockExecutionControl(ctx, project)
-	if err != nil {
-		return 1, err
-	}
-	defer func() {
-		if failure := release(); failure != nil {
-			code, err = 1, errors.Join(err, failure)
-		}
-	}()
-	path := filepath.Join(project, ".theora", "data", "run.lock")
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return 1, err
-	}
-	lock, err := acquireLock(path)
-	if err != nil {
-		return 1, fmt.Errorf("lock execution cold start: %w", err)
-	}
-	defer func() {
-		if failure := errors.Join(lock.Close(), os.Remove(path)); failure != nil {
-			code, err = 1, errors.Join(err, failure)
-		}
-	}()
-	if _, err := fmt.Fprint(lock, os.Getpid()); err != nil {
-		return 1, err
-	}
-	if err := checkParent(project); err != nil {
-		return 1, err
-	}
-	err = writeParentState(project, parentIdentity(true))
-	return resultCode(err), err
 }
 
 func activateParentExecution(ctx context.Context, project string, s *store.Store) (int64, error) {

@@ -7,7 +7,7 @@ import (
 func childStartupGoal(ctx context.Context, project, revision string, repo interface {
 	CommitExists(context.Context, string) (bool, error)
 }) error {
-	parent, err := readParentState(project)
+	parent, err := readParentState()
 	if err != nil {
 		return err
 	}

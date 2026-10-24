@@ -147,7 +147,7 @@ func caseConsoleQuotasReadStoreOnly(t *testing.T) {
 	raw := `{"account_id":"test-account","access_token":"secret-access","refresh_token":"secret-refresh","expires_at":"2020-01-01T00:00:00Z"}`
 	writeTestFile(t, path, raw)
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if err := s.SaveQuota(context.Background(), "codex", store.Quota{Plan: "pro", Credits: "12", CreditState: "usable", Windows: []store.QuotaWindow{{Label: "1주", UsedPercent: 88}}}, at); err != nil {
+	if err := homeQuotaStore(t).SaveQuota(context.Background(), "codex", store.Quota{Plan: "pro", Credits: "12", CreditState: "usable", Windows: []store.QuotaWindow{{Label: "1주", UsedPercent: 88}}}, at); err != nil {
 		t.Fatal(err)
 	}
 	text := consoleGet(t, s, dir, "/api/quotas")

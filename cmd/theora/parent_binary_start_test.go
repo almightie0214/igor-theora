@@ -67,12 +67,9 @@ func runBinaryStartFailure(t *testing.T, ctx context.Context, project string, de
 	if err != nil || acquired {
 		t.Fatal("parent must hold the installation lock", acquired, err)
 	}
-	port, _, err := openExecutionPort(ctx, project, []string{"127.0.0.1:0"})
-	if err != nil {
-		t.Fatal(err)
-	}
 	started := deps.Clock.Now()
-	err = serveChild(ctx, project, deps, port, nil)
+	err = engine.New(deps).Run(ctx)
+	err = finishChild(ctx, deps, false, err)
 	if !repo.prepared || err == nil || !strings.Contains(err.Error(), "integration startup failure") || !deps.Clock.Now().Equal(started) {
 		t.Fatal("child startup failure was not returned in the quick window", repo.prepared, err)
 	}
