@@ -32,7 +32,7 @@ async function usageScreen(serial) {
  const data=await get('/api/usage?by='+by);
  if (serial!==state.serial) return;
  if (by!==state.usage) return;
- $('page-tools').innerHTML=`<nav class="segments" aria-label="사용량 분류">${[['goal','Goal별','layers'],['stage','역할별','users'],['model','모델별','cpu']].map(([k,v,icon])=>`<button data-usage="${k}" class="${by===k?'active':''}">${V.icons[icon]}${v}</button>`).join('')}</nav>`;
+ $('page-tools').innerHTML=`<nav class="segments" aria-label="${V.esc(t('사용량 분류'))}">${[['goal',t('Goal별'),'layers'],['stage',t('역할별'),'users'],['model',t('모델별'),'cpu']].map(([k,v,icon])=>`<button data-usage="${k}" class="${by===k?'active':''}">${V.icons[icon]}${v}</button>`).join('')}</nav>`;
   $('page-summary').textContent=V.usageSummary(data.total);
   $('content').innerHTML=V.usage(data,state.snapshot.goals,by)+V.judgeUsage(data.judge);paintPagePanel();
 }

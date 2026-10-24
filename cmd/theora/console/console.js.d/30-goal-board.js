@@ -18,7 +18,7 @@ function goalBoard() {
  const body=$('goal-board').querySelector('tbody');
  const filtered=q || hasColumnFilter();
  $('goal-empty').hidden=filtered?(d.goal_tasks||all).some(matches):d.goals.length>0;
- if(!$('goal-empty').hidden)$('goal-empty').innerHTML=V.empty(filtered?'일치하는 Task가 없습니다.':'열린 Goal이 없습니다.',filtered?'filter':'projects');
+ if(!$('goal-empty').hidden)$('goal-empty').innerHTML=V.empty(filtered?t('일치하는 Task가 없습니다.'):t('열린 Goal이 없습니다.'),filtered?'filter':'projects');
  paintBoardHead();
  if(html!==state.goalBoardHTML) {
   const focus=boardFocus(body,'[data-task],[data-goal-group],[data-project-group]');
@@ -45,7 +45,7 @@ function goalSections(d,goals,all,matches,key='@finished') {
   if((state.query || hasColumnFilter()) && !rows.length)continue;
   html+=V.goalGroup(g,folded,d.goals);
   if(folded)continue;
-  if(ended && (!item || item.error))html+=`<tr><td colspan="${V.columnCount('goals')}" class="muted">${item?.error?'불러오지 못함 — 다시 펼치세요':'불러오는 중…'}</td></tr>`;
+  if(ended && (!item || item.error))html+=`<tr><td colspan="${V.columnCount('goals')}" class="muted">${item?.error?t('불러오지 못함 — 다시 펼치세요'):t('불러오는 중…')}</td></tr>`;
   else html+=rows.map(t=>V.goalTaskRow(t)).join('');
  }
  return html;
@@ -109,7 +109,7 @@ async function savePriority(project,items) {
   const result=await executionUI().priority(project,items.map(g=>g.id),control);
   if(result.accepted===true)entry.reply=result.generation;
   if(result.error || result.accepted!==true) {
-   entry.error=result.error?.message||'우선순위 접수를 확인할 수 없습니다.';
+   entry.error=result.error?.message||t('우선순위 접수를 확인할 수 없습니다.');
    // A conflict can precede its SSE rows; read the source without the board's search filter.
    const before=sourceViews.get(project), data=await get('/api/project-board?project='+encodeURIComponent(project));
    const latest=data.execution?.[project], view=sourceViews.get(project);
@@ -177,7 +177,7 @@ async function graphBoard() {
   for(const key of state.graphCache.keys())if(!active.has(key))state.graphCache.delete(key);
   const parts=await Promise.all(work);
   if(!current())return;
-  const html=parts.join('')||V.empty(q?'일치하는 Task가 없습니다.':'열린 Goal이 없습니다.',q?'filter':'projects');
+  const html=parts.join('')||V.empty(q?t('일치하는 Task가 없습니다.'):t('열린 Goal이 없습니다.'),q?'filter':'projects');
   if(html!==state.graphHTML) {
    const focus=boardFocus(root,'.graph-node[data-task]');
    const scrolls=new Map([...root.querySelectorAll('[data-graph-scroll]')].map(el=>[el.dataset.graphScroll,el.scrollLeft]));

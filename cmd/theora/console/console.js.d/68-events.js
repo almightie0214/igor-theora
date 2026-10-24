@@ -32,7 +32,7 @@ document.addEventListener('click',event=>{
   const name=fold.dataset.roleFold;
   if(state.roleFolds.has(name))state.roleFolds.delete(name);else state.roleFolds.add(name);
   fold.setAttribute('aria-expanded',String(!state.roleFolds.has(name)));
-  fold.setAttribute('aria-label',V.roleName(name)+' '+(state.roleFolds.has(name)?'펼치기':'접기'));
+  fold.setAttribute('aria-label',V.roleName(name)+' '+(state.roleFolds.has(name)?t('펼치기'):t('접기')));
   for(const row of roleRowsOf(name))row.hidden=state.roleFolds.has(name);
   if(!state.roleFolds.has(name))bindRoleRows();
   fold.focus({preventScroll:true});return;

@@ -16,7 +16,7 @@ function closeTaskDetail(opener=null) {
 $('close-detail').onclick=()=>closeTaskDetail();
 function paintExpand() {
   const button=$('expand'),expanded=$('detail').classList.contains('expanded');
-  button.setAttribute('aria-label',expanded?'축소':'확대');
+  button.setAttribute('aria-label',expanded?t('축소'):t('확대'));
   button.innerHTML=V.icons[expanded?'collapse':'expand'];
 }
 $('expand').onclick=()=>{$('detail').classList.toggle('expanded');sizePanels();paintExpand();};
@@ -115,7 +115,7 @@ try {state.detailTab=localStorage.getItem('detailTab')||'log';}catch{}
 detailTab(state.detailTab);
 function get(path,format='json') {
  const id=++readID, controller=new AbortController(), origin=addressKey;
- const cancelled=()=>Object.assign(new Error('읽기 취소'),{cancelled:true,address:origin});
+ const cancelled=()=>Object.assign(new Error(t('읽기 취소')),{cancelled:true,address:origin});
  // Finish locally even if a transport delivers its body after abort.
  const stopped=new Promise((_,reject)=>controller.signal.addEventListener('abort',()=>reject(cancelled()),{once:true}));
  const result=(async()=>{

@@ -17,7 +17,7 @@ function compareTasks(a,b) {
  const prefix=t=>state.projects.find(p=>p.id===t.project)?.prefix||'G';
  let n=a.seq-b.seq;
  if(boardScreen()==='board' && (!sort || sort==='goal'))n=prefix(a).localeCompare(prefix(b),'en') || (a.goal_seq||0)-(b.goal_seq||0);
- else if(sort==='task' && boardScreen()==='goals')n=(a.title||'').localeCompare(b.title||'','ko');
+ else if(sort==='task' && boardScreen()==='goals')n=(a.title||'').localeCompare(b.title||'',langCode);
  else if(sort==='status')n=V.taskStatuses.indexOf(V.taskStatus(a))-V.taskStatuses.indexOf(V.taskStatus(b));
  return (sort && dir==='desc'?-n:n)||a.seq-b.seq;
 }
@@ -143,7 +143,7 @@ function board() {
  const visible=rows.filter(t=>!state.runningChip || !['running','paused'].includes(V.taskStatus(t)) || V.taskStatus(t)===state.runningChip).length;
  paintGroupResult();
  $('board-empty').hidden=visible>0;
- if(!visible)$('board-empty').innerHTML=V.empty(state.query||hasColumnFilter()||state.runningChip?'일치하는 Task가 없습니다.':'Task가 없습니다.',state.query||hasColumnFilter()||state.runningChip?'filter':'projects');
+ if(!visible)$('board-empty').innerHTML=V.empty(state.query||hasColumnFilter()||state.runningChip?t('일치하는 Task가 없습니다.'):t('Task가 없습니다.'),state.query||hasColumnFilter()||state.runningChip?'filter':'projects');
  paintBoardHead();
  if(focusedChip) {
   const group=$('group-running'), target=!group.hidden?(group.querySelector(`[data-running-chip="${focusedChip}"]`)||group.querySelector('[data-group]')):statuses.slice(1).map(status=>$('group-'+status)).find(group=>!group.hidden)?.querySelector('[data-group]');
@@ -165,7 +165,7 @@ function boardRunningChips() {
  if(box.innerHTML!==html){box.innerHTML=html;if(focus)(box.querySelector(`[data-running-chip="${focus}"]`)||$('page-tools').querySelector('[data-board-project-groups]')).focus({preventScroll:true});}
 }
 function boardTools() {
- if(!$('page-tools').querySelector('[data-board-view]'))$('page-tools').innerHTML=`<nav class="segments" aria-label="보드 보기"><button data-board-view="status">${V.icons.list}상태별</button><button data-board-view="goals">${V.icons.layers}Goal별</button><button data-board-view="graph">${V.icons.graph}그래프</button></nav><button class="small-label" data-priority-panel aria-label="우선순위" aria-controls="page-detail">${V.icons.rank}우선순위</button><button class="icon-btn" data-board-project-groups aria-label="프로젝트로 묶기" data-tip="프로젝트로 묶기">${V.icons.folder}</button><span id="board-running-chips" class="status-group-head"></span>`;
+ if(!$('page-tools').querySelector('[data-board-view]'))$('page-tools').innerHTML=`<nav class="segments" aria-label="${V.esc(t('보드 보기'))}"><button data-board-view="status">${V.icons.list}${V.esc(t('상태별'))}</button><button data-board-view="goals">${V.icons.layers}${V.esc(t('Goal별'))}</button><button data-board-view="graph">${V.icons.graph}${V.esc(t('그래프'))}</button></nav><button class="small-label" data-priority-panel aria-label="${V.esc(t('우선순위'))}" aria-controls="page-detail">${V.icons.rank}${V.esc(t('우선순위'))}</button><button class="icon-btn" data-board-project-groups aria-label="${V.esc(t('프로젝트로 묶기'))}" data-tip="${V.esc(t('프로젝트로 묶기'))}">${V.icons.folder}</button><span id="board-running-chips" class="status-group-head"></span>`;
  const toggle=$('page-tools').querySelector('[data-board-project-groups]');
  toggle.hidden=!!state.project || state.boardView==='graph';toggle.setAttribute('aria-pressed',String(state.boardProjectGroups));
  document.querySelector('[data-priority-panel]').setAttribute('aria-pressed',String(state.priorityPanel));
@@ -177,7 +177,7 @@ function boardTools() {
  }
 }
 function doneTools() {
- if(!$('page-tools').querySelector('[data-done-view]'))$('page-tools').innerHTML=`<nav class="segments" aria-label="작업 이력 보기"><button data-done-view="goals">${V.icons.layers}Goal별</button><button data-done-view="tasks">${V.icons.list}Task별</button></nav>`;
+ if(!$('page-tools').querySelector('[data-done-view]'))$('page-tools').innerHTML=`<nav class="segments" aria-label="${V.esc(t('작업 이력 보기'))}"><button data-done-view="goals">${V.icons.layers}${V.esc(t('Goal별'))}</button><button data-done-view="tasks">${V.icons.list}${V.esc(t('Task별'))}</button></nav>`;
  for(const button of $('page-tools').querySelectorAll('[data-done-view]')) {
   const active=button.dataset.doneView===state.doneView;
   button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
