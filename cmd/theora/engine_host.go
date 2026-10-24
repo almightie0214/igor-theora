@@ -37,6 +37,11 @@ type hostProjectState struct {
 	Observation engine.HostState `json:"observation"`
 }
 
+type hostRestartState struct {
+	At     time.Time `json:"at"`
+	Reason string    `json:"reason"`
+}
+
 // Membership is owned by Run; callbacks only publish observations or coalesced notices.
 type engineHost struct {
 	home, binary string
@@ -66,6 +71,7 @@ type engineHost struct {
 	stateMu      sync.Mutex
 	states       map[string]hostProjectState
 	coldDone     int
+	lastRestart  *hostRestartState
 }
 
 func newEngineHost(logger *slog.Logger) (*engineHost, error) {
@@ -388,15 +394,13 @@ func (h *engineHost) writeStateLocked() error {
 		if row.Observation.Rebuild != nil {
 			state.Rebuild = row.Observation.Rebuild
 		}
-		if row.Observation.LastRestart != nil {
-			state.LastRestart = row.Observation.LastRestart
-		}
 	}
 	data, err := json.Marshal(struct {
 		engine.HostState
 		Projects      []hostProjectState `json:"projects"`
 		SourceProject string             `json:"source_project"`
-	}{state, rows, h.sourceProjectLocked()})
+		LastRestart   *hostRestartState  `json:"last_restart"`
+	}{state, rows, h.sourceProjectLocked(), h.lastRestart})
 	if err != nil {
 		return err
 	}
@@ -480,6 +484,18 @@ func (h *engineHost) switchProjects() []hostSwitchEngine {
 	return projects
 }
 
+func (h *engineHost) restart() error {
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	h.replace.mu.Lock()
+	h.lastRestart = &hostRestartState{At: h.clock.Now().UTC(), Reason: "rebuild: " + h.replace.head}
+	h.replace.mu.Unlock()
+	if err := h.writeStateLocked(); err != nil {
+		return err
+	}
+	return &engine.ErrRestartInto{}
+}
+
 func (h *engineHost) Run(ctx context.Context) (err error) {
 	defer func() {
 		if h.signals != nil {
@@ -541,7 +557,7 @@ func (h *engineHost) Run(ctx context.Context) (err error) {
 			if !h.clock.Now().Before(h.replace.deadline()) {
 				h.logger.Warn("rebuild wait cap reached; switching")
 			}
-			return &engine.ErrRestartInto{}
+			return h.restart()
 		}
 	}
 }

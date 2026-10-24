@@ -197,8 +197,9 @@ func uiInstalledRevision(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			parent := parentState{Installed: tc.installed, Revision: "parent-head"}
+			source := t.TempDir()
 			metadata := func(_ context.Context, project string, args ...string) ([]byte, error) {
-				if project != "project" || !reflect.DeepEqual(args, []string{"merge-base", "--is-ancestor", tc.current, tc.installed}) {
+				if project != source || !reflect.DeepEqual(args, []string{"merge-base", "--is-ancestor", tc.current, tc.installed}) {
 					t.Fatal("readiness must compare UI startup revision to installed revision", project, args)
 				}
 				if !tc.ancestor {
@@ -206,7 +207,7 @@ func uiInstalledRevision(t *testing.T) {
 				}
 				return nil, nil
 			}
-			if got := consoleNextReady(t.Context(), "project", tc.current, parent, metadata); got != tc.want {
+			if got := consoleNextReady(t.Context(), source, tc.current, parent, metadata); got != tc.want {
 				t.Fatal("readiness", got, tc.want)
 			}
 		})

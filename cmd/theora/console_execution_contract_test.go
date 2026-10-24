@@ -18,6 +18,7 @@ import (
 )
 
 func caseConsoleExecutionScope(t *testing.T) {
+	t.Run("project-startup", caseConsoleExecutionProjectStartup)
 	testHome(t)
 	log := consoleExecutionEvidence(t)
 	a, sa, b, sb, id, _, h := consoleExecutionFixture(t)
@@ -174,6 +175,84 @@ func checkConsoleOwnership(t *testing.T, h http.Handler, a, b, id string) {
 		assertExecutionRejected(t, h, a, b, "/execution", executionBody(id, "project", "start", "", 0), 503, t.Logf)
 	}
 	writeTestFile(t, path, string(original))
+}
+
+func caseConsoleExecutionProjectStartup(t *testing.T) {
+	for _, mode := range []string{"unavailable", "pending", "ready"} {
+		t.Run(mode, func(t *testing.T) {
+			testHome(t)
+			a, sa, b, sb, id, c, h := consoleExecutionFixture(t)
+			ctx, cancel := context.WithCancel(contractContext(t))
+			defer cancel()
+			for generation := int64(0); generation < 5; generation++ {
+				if _, err := sb.SetExecutionAutoStart(ctx, true, generation); err != nil {
+					t.Fatal(err)
+				}
+			}
+			wait := make(chan struct{})
+			defer func() {
+				close(wait)
+				if c.execution != nil {
+					select {
+					case <-c.execution.done:
+					case <-contractContext(t).Done():
+						t.Error("engine Wait did not return")
+					}
+				}
+			}()
+			launches := 0
+			c.start = func(string, []string, string, string) (int, func() error, error) {
+				launches++
+				for _, project := range []string{a, b} {
+					if code, err := writeChildControl(ctx, project, arguments{}); code != 0 || err != nil {
+						t.Fatal(code, err)
+					}
+				}
+				if mode == "pending" {
+					cancel()
+				} else {
+					readyConsoleExecution(t, b)
+					if mode == "unavailable" {
+						root, err := engineRoot()
+						if err != nil {
+							t.Fatal(err)
+						}
+						data, err := json.Marshal(map[string]any{"writer_pid": os.Getpid(), "projects": []hostProjectState{{Path: b, Status: "running"}, {Path: a, Status: "unavailable", Reason: "project admission failed"}}})
+						if err != nil {
+							t.Fatal(err)
+						}
+						writeTestFile(t, filepath.Join(root, ".theora", "data", "run.state"), string(data))
+					}
+				}
+				return os.Getpid(), func() error { <-wait; return nil }, nil
+			}
+			currentID := consoleProjectSources(a).Sources[0].ID
+			r := httptest.NewRequest("POST", "http://127.0.0.1:1234/execution", strings.NewReader(executionBody(currentID, "task", "start", "g/a", 0))).WithContext(ctx)
+			r.Header.Set("Content-Type", "application/json")
+			out := httptest.NewRecorder()
+			h.ServeHTTP(out, r)
+			want := map[string]int{"unavailable": 503, "pending": 500, "ready": 200}[mode]
+			if out.Code != want {
+				t.Fatal(out.Code, out.Body)
+			}
+			if mode == "pending" {
+				readyConsoleExecution(t, b)
+			}
+			beforeA := projectDBImage(t, a)
+			out = consoleProjectPost(h, "/execution", executionBody(id, "task", "start", "g/a", 6))
+			if out.Code != 200 || !strings.Contains(out.Body.String(), `"accepted":true`) || !strings.Contains(out.Body.String(), `"generation":7`) {
+				t.Fatal("second project inherited first project's startup generation", out.Code, out.Body)
+			}
+			selectedConsoleExecution(t, sb, "g/a")
+			if launches != 1 || projectDBImage(t, a) != beforeA {
+				t.Fatal("shared startup relaunched or changed first project", launches)
+			}
+			assertExecutionRejected(t, h, a, b, "/execution", executionBody(id, "task", "start", "g/a", 6), 409, t.Logf)
+			if mode != "ready" {
+				selectedConsoleExecution(t, sa)
+			}
+		})
+	}
 }
 
 func consoleExecutionEvidence(t *testing.T) func(string, ...any) { return t.Logf }

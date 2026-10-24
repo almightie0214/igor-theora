@@ -29,11 +29,9 @@ type consoleExecutionSupportError struct{ text string }
 func (e *consoleExecutionSupportError) Error() string { return e.text }
 
 type consoleExecutionProcess struct {
-	pid        int
-	generation int64
-	ready      bool
-	done       chan struct{}
-	err        error // Published by closing done, never read before it closes.
+	pid  int
+	done chan struct{}
+	err  error // Published by closing done, never read before it closes.
 }
 
 func consoleExecutionDecode(data []byte) (consoleExecutionInput, error) {
@@ -235,19 +233,15 @@ func (c *consoleControl) executionEngine(ctx context.Context, project string, s 
 		return expected, &consoleExecutionSupportError{"execution child has no supported parent; restart theora run"}
 	}
 	if !live && flight == nil {
-		flight, err = c.launchExecution(ctx, expected+1)
+		flight, err = c.launchExecution(ctx)
 		if err != nil {
 			return expected, err
 		}
-	}
-	if flight != nil && !flight.ready {
-		expected = flight.generation
+		// Only this request crossed the cold-start reset; other projects keep their own generation.
+		expected++
 	}
 	if err := waitConsoleExecution(ctx, project, s, expected, flight); err != nil {
 		return expected, err
-	}
-	if flight != nil {
-		flight.ready = true
 	}
 	return expected, nil
 }
@@ -266,7 +260,7 @@ func (c *consoleControl) executionProcess() *consoleExecutionProcess {
 	return flight
 }
 
-func (c *consoleControl) launchExecution(ctx context.Context, generation int64) (*consoleExecutionProcess, error) {
+func (c *consoleControl) launchExecution(ctx context.Context) (*consoleExecutionProcess, error) {
 	if c.binaryError != nil {
 		return nil, c.binaryError
 	}
@@ -290,7 +284,7 @@ func (c *consoleControl) launchExecution(ctx context.Context, generation int64) 
 	if err != nil {
 		return nil, fmt.Errorf("start target engine: %w", err)
 	}
-	flight := &consoleExecutionProcess{pid: pid, generation: generation, done: make(chan struct{})}
+	flight := &consoleExecutionProcess{pid: pid, done: make(chan struct{})}
 	c.execution = flight
 	go func() {
 		flight.err = wait()
@@ -372,9 +366,6 @@ func consoleExecutionReady(ctx context.Context, project string, s *store.Store, 
 	}
 	if control.Contract != 1 {
 		return false, store.ErrExecutionContractInactive
-	}
-	if flight != nil {
-		flight.ready = true
 	}
 	if control.Generation != generation {
 		return false, store.ErrExecutionGeneration

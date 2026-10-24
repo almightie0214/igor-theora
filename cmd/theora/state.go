@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
@@ -125,8 +126,16 @@ func stateLines(ctx context.Context, project string) (string, error) {
 }
 
 func engineLine(ctx context.Context, project string) string {
+	return engineLineFromGit(ctx, project, openStatusGit, consoleGitMetadata)
+}
+
+func openStatusGit(ctx context.Context, project, branch string) (statusRepository, error) {
+	return gitops.Open(ctx, project, branch)
+}
+
+func engineLineFromGit(ctx context.Context, project string, open func(context.Context, string, string) (statusRepository, error), metadata gitMetadata) string {
 	language := lang.Current()
-	row, err := consoleEngine(ctx, project)
+	row, err := consoleEngineFromGit(ctx, project, engine.BinaryRevision(), metadata)
 	if err != nil {
 		return lang.Text(language, "엔진: main 비교 실패: ") + reasonCell(err.Error())
 	}
@@ -150,23 +159,36 @@ func engineLine(ctx context.Context, project string) string {
 	if (!running || revision == "") && parent.Revision == "" {
 		return line
 	}
-	facts, err := engineFacts(ctx, project, revision, parent.Revision, running)
+	source, _ := row["source_project"].(json.RawMessage)
+	facts, err := engineFacts(ctx, source, revision, parent.Revision, running, open, metadata)
 	if err != nil {
 		return line + facts + lang.Text(language, " · main 비교 실패: ") + reasonCell(err.Error())
 	}
 	return line + facts
 }
 
-func engineFacts(ctx context.Context, project, revision, parent string, running bool) (string, error) {
+func engineFacts(ctx context.Context, source json.RawMessage, revision, parent string, running bool, open func(context.Context, string, string) (statusRepository, error), metadata gitMetadata) (string, error) {
+	var project string
+	if len(source) > 0 {
+		if err := json.Unmarshal(source, &project); err != nil {
+			return "", err
+		}
+	}
+	if project == "" {
+		return "", nil
+	}
+	if err := consoleProjectPathError(project); err != nil {
+		return "", err
+	}
 	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
 	if err != nil {
 		return "", err
 	}
-	repo, err := gitops.Open(ctx, project, cfg.Project.Branch)
+	repo, err := open(ctx, project, cfg.Project.Branch)
 	if err != nil {
 		return "", err
 	}
-	return engineFactsFromGit(ctx, repo, project, revision, parent, running, consoleGitMetadata)
+	return engineFactsFromGit(ctx, repo, project, revision, parent, running, metadata)
 }
 
 func engineFactsFromGit(ctx context.Context, repo statusRepository, project, revision, parent string, running bool, metadata gitMetadata) (string, error) {

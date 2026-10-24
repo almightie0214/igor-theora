@@ -528,6 +528,7 @@ func consoleEngineFromGit(ctx context.Context, project, current string, metadata
 		return nil, fmt.Errorf("decode touch_waits: %w", err)
 	}
 	row["touch_waits"] = waits
+	row["source_project"] = state["source_project"]
 	var source string
 	_ = json.Unmarshal(state["source_project"], &source)
 	row["next_ready"] = consoleNextReady(ctx, source, current, parent, metadata)
@@ -547,7 +548,7 @@ func consoleEngineUpdate(state map[string]json.RawMessage, row consoleRow) {
 }
 
 func consoleNextReady(ctx context.Context, project, current string, parent parentState, metadata gitMetadata) bool {
-	if project == "" || current == "" || parent.Installed == "" || current == parent.Installed {
+	if consoleProjectPathError(project) != nil || current == "" || parent.Installed == "" || current == parent.Installed {
 		return false
 	}
 	_, err := metadata(ctx, project, "merge-base", "--is-ancestor", current, parent.Installed)
