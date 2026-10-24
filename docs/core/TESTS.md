@@ -138,7 +138,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RetroCards — 정해진 기간의 운영 지표와 현재 작업 트리의 코드 중복·패키지별 줄 수 근거로 회고 카드를 만들고 같은 제안을 중복 등록하지 않으며 초안별 PASS 등록의 Goal을 채택·알림·완료 동기화하고 issue 연동 실패가 엔진 tick을 막지 않는다. — DESIGN §12.8·§19.8
 - Comparison — 비교 arm은 원 Task의 base·모델을 고정하고 독립 실행·리뷰·사용량만 남기며 일반 Task 병합과 실행 선택에 참여하지 않는다. — DESIGN §4.2·§4.3·§10
 - SettingsReload — 유효한 새 설정은 다음 run·admission부터 적용하고 열린 run의 모델·한도를 바꾸거나 잘못된 설정으로 마지막 유효 값을 잃지 않으며 각 엔진은 같은 판본을 재적용하지 않고 바뀐 판본을 적용한다. — DESIGN §15.5·§11.6
-- Rebuild — 링크 revision으로 .build를 검증해 성공만 .new로 게시하며 실패는 이전 후보를 유지하고 자기 소스 엔진만 시작 잔존물을 비대기 정리하며 경합은 기존 재시도로 미루되 정리 성공 전에 빌드를 켜지 않고, 통합 head의 제품 변경만 빌드해 진행 중 작업을 정해진 경계에서 기다리거나 취소한 뒤 부모 교체를 요청하고 실패·정지에서도 worker를 남기지 않으며, 유효한 복귀 skip을 첫 판정 기준으로 삼아 같은 실패 head는 빌드하지 않고 후속 head는 그 기준의 diff·갈라짐 규칙으로 판정하며, 초기 binary revision 존재 확인·head 조회를 포함한 판정 git 오류는 Tick 오류 대신 WARN을 남긴 후 1분 뒤 재시도하고 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. Switch가 있으면 소스만 빌드하고 성공을 호스트에 알려 자체 교체 결정을 하지 않으며 호스트의 잠금·안전 판정·표시 취소 경계는 잠금 해제와 Leave 사이에 완료 Tick이 끼어도 running을 유지해 같은 attempt·round·대화를 이어 가게 한다. — DESIGN §15.3·§15.4
+- Rebuild — 링크 revision으로 .build를 검증해 성공만 .new로 게시하며 실패는 이전 후보를 유지하고 자기 소스 엔진만 시작 잔존물을 비대기 정리하며 경합은 기존 재시도로 미루되 정리 성공 전에 빌드를 켜지 않고, 통합 head의 제품 변경만 빌드해 진행 중 작업을 정해진 경계에서 기다리거나 취소한 뒤 부모 교체를 요청하고 실패·정지에서도 worker를 남기지 않으며, 유효한 복귀 skip을 첫 판정 기준으로 삼아 같은 실패 head는 빌드하지 않고 후속 head는 그 기준의 diff·갈라짐 규칙으로 판정하며, 초기 binary revision 존재 확인·head 조회를 포함한 판정 git 오류는 Tick 오류 대신 WARN을 남긴 후 1분 뒤 재시도하고 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. Switch가 있으면 소스만 빌드하고 성공을 호스트에 알려 자체 교체 결정을 하지 않으며 호스트의 잠금·안전 판정·표시 취소 경계는 잠금 해제와 Leave 사이에 완료 Tick이 끼어도 running을 유지해 같은 attempt·round·대화를 이어 가게 한다. 종료 중·종료 후 CanSwitch는 새 빌드를 시작하거나 수용 후보를 바꾸지 않는다. — DESIGN §15.3·§15.4
 - EventWake — 완료·제어·backoff 해제·게시 재시도 등 사건은 엔진을 깨우고 유휴 엔진은 주기 폴링 없이 기다린다. — DESIGN §15.3
 - EngineState — 엔진은 자기 관측과 냉기동 완료 부모 pid를 run.state에 유지하며 HostState가 있으면 엔진 관측은 callback에, 프로젝트 관측은 파일에 나누고 한쪽 쓰기 실패가 다른 쪽이나 작업 결과·부모 기록을 덮지 않는다. — DESIGN §15.6
 - ProjectProviderKeys — ProjectKey가 있으면 provider에 전달하는 cache key와 run id에 프로젝트 접두를 붙이고 빈 키는 원래 식별자를 쓴다. — DESIGN §15.6
@@ -255,7 +255,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 - EngineHost — 호스트는 정규화한 등록 프로젝트를 들이고 실패를 격리하며, worker 합류 뒤 내보내고 최초 활성화·냉기동·공유 설정 판본·provider 대화 키를 프로젝트 경계에 맞게 유지한다. — DESIGN §4.5·§4.10·§8·§15.1–§15.4
 - SharedSlots — 프로젝트들의 합친 자리 취득은 한도 안에서 그룹 전체로만 이루어지고 반납은 기다리는 프로젝트를 깨우며 프로젝트 안의 우선순위 양보를 유지한다. — DESIGN §4.5
-- HostReplace — 소스 프로젝트 하나만 재빌드하고 교체 대기·3분 상한을 공유하여 모든 프로젝트의 안전 snapshot 아래 함께 교체한다. — DESIGN §15.4
+- HostReplace — 소스 프로젝트 하나만 재빌드하며 소스 인계는 기존 worker 합류 뒤 새 엔진을 깨우고, 수용한 후보와 교체 대기·3분 상한을 유지하여 모든 프로젝트의 안전 snapshot 아래 함께 교체한다. — DESIGN §15.4
 
 - LanguageNotice — 새 Telegram·받은편지함 플랫폼 문구는 현재 언어로 나오며 저장된 글은 유지하고, 이전 언어 승인 카드와 모든 지원 언어 답장을 판독하며 retro 문제 라벨·등록 채택은 언어 전환 뒤에도 유효하고 문제 라벨 없는 수정은 거부한다. — DESIGN §19.2·§19.4·§19.5·§19.8
 - LanguageCli — CLI·로그인 콜백·touches 후보 안내는 현재 언어로 표시하며 프로젝트 중복의 오류 원인·HTTP 400, 목록 기록 경고의 warn 필드·지속 토스트, 다섯 언어 포트 점유 판정은 언어와 무관하게 유지한다. Task 오류 안내는 CLI·콘솔에서 번역하되 sentinel과 run 없는 tell의 exit 1·HTTP 409 및 빈 tell·answer의 exit 2·HTTP 400을 유지하고, Goal update·close 완료 문구도 현재 언어로 표시하되 기본 ko 출력과 저장값은 유지한다. — DESIGN §10

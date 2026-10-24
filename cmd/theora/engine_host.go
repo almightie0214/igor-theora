@@ -353,16 +353,19 @@ func (h *engineHost) activate(ctx context.Context, project string, s *store.Stor
 }
 
 func (h *engineHost) chooseSource(ctx context.Context) {
-	// A draining build worker still owns its output until Leave joins it.
+	// Pending candidates stay owned until the host switches; draining builders until Leave joins them.
 	h.replace.mu.Lock()
 	source := h.replace.source
 	h.replace.mu.Unlock()
 	if p := h.projects[source]; p != nil && p.left != nil {
 		return
 	}
+	if h.replace.project(source).Pending() {
+		return
+	}
 	for _, key := range h.order {
 		p := h.projects[key]
-		if p == nil {
+		if p == nil || p.left != nil {
 			continue
 		}
 		revision := h.revision()
@@ -375,11 +378,11 @@ func (h *engineHost) chooseSource(ctx context.Context) {
 			continue
 		}
 		if exists {
-			h.replace.setSource(key)
+			h.assignSource(key)
 			return
 		}
 	}
-	h.replace.setSource("")
+	h.assignSource("")
 }
 
 func (h *engineHost) record(key string, entry projectEntry, status, reason string) {
@@ -451,6 +454,9 @@ func (h *engineHost) leave(key string, p *hostProject) {
 				err = errors.Join(err, runErr)
 			}
 		}
+		if p.deps.Switch.BuildEnabled() && !p.deps.Switch.Pending() {
+			err = errors.Join(err, clearChildCandidate(context.Background(), p.deps))
+		}
 		p.left <- errors.Join(err, p.close())
 		h.signal()
 	}()
@@ -466,6 +472,9 @@ func (h *engineHost) collect() {
 					h.failed[key] = err.Error()
 					h.record(key, p.entry, "unavailable", err.Error())
 				}
+				if p.deps.Switch.BuildEnabled() {
+					h.replace.setSource("")
+				}
 				delete(h.projects, key)
 			default:
 			}
@@ -480,6 +489,17 @@ func (h *engineHost) collect() {
 		default:
 		}
 	}
+}
+
+// CanSwitch can start builds, so only engines still accepting work may participate.
+func (h *engineHost) switchProjects() []hostSwitchEngine {
+	projects := []hostSwitchEngine{}
+	for _, key := range h.order {
+		if p := h.projects[key]; p != nil && p.left == nil {
+			projects = append(projects, p.engine)
+		}
+	}
+	return projects
 }
 
 func (h *engineHost) Run(ctx context.Context) (err error) {
@@ -525,13 +545,7 @@ func (h *engineHost) Run(ctx context.Context) (err error) {
 		case <-deadline:
 		}
 		timer.Stop()
-		projects := []hostSwitchEngine{}
-		for _, key := range h.order {
-			if p := h.projects[key]; p != nil {
-				projects = append(projects, p.engine)
-			}
-		}
-		ready, err := h.replace.decide(ctx, projects)
+		ready, err := h.replace.decide(ctx, h.switchProjects())
 		if err != nil {
 			h.logger.Warn("engine switch check", "error", err)
 		}

@@ -108,6 +108,9 @@ func (e *Engine) LockSwitch() {
 
 // CanSwitch requires LockSwitch; it does not cancel any work on an unsafe snapshot.
 func (e *Engine) CanSwitch(ctx context.Context) (bool, error) {
+	if e.stopping {
+		return false, nil
+	}
 	if e.deps.Switch == nil || e.deps.Switch.BuildEnabled() {
 		current, err := e.checkBuildHead(ctx)
 		if err != nil || !current {

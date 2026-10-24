@@ -130,6 +130,48 @@ func caseRebuildHostSource(t *testing.T) {
 			}
 		})
 	}
+	t.Run("ended engines", caseRebuildHostClosed)
+}
+
+func caseRebuildHostClosed(t *testing.T) {
+	for _, stopped := range []bool{false, true} {
+		name := "stopping"
+		if stopped {
+			name = "stopped"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			enableBuild(f)
+			f.e.deps.Switch = &testSwitch{enabled: true, pending: true}
+			if err := f.e.initRebuild(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			f.e.LockSwitch()
+			f.e.CancelSwitch()
+			f.e.UnlockSwitch()
+			if stopped {
+				if err := f.e.Leave(f.ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			commitBuildFile(f, "core/change.go", "changed after shutdown\n")
+			if err := os.WriteFile(f.deps.BinaryPath+".new", []byte("accepted candidate"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			f.e.LockSwitch()
+			safe, err := f.e.CanSwitch(f.ctx)
+			job := f.e.building
+			f.e.UnlockSwitch()
+			if job != nil {
+				awaitBuild(f, job)
+			}
+			body, readErr := os.ReadFile(f.deps.BinaryPath + ".new")
+			if err != nil || safe || readErr != nil || string(body) != "accepted candidate" {
+				t.Fatalf("ended engine changed build ownership: safe=%t error=%v candidate=%q read=%v", safe, err, body, readErr)
+			}
+		})
+	}
 }
 
 func caseRebuildHostSafety(t *testing.T) {

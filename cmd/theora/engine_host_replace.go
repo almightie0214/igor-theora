@@ -34,6 +34,24 @@ func (r *hostReplace) project(key string) engine.Switch {
 	return hostProjectSwitch{host: r, key: key}
 }
 
+// Replacing the source replaces its engine lifetime, not just permission to start another build.
+func (h *engineHost) assignSource(key string) {
+	h.replace.mu.Lock()
+	source := h.replace.source
+	h.replace.mu.Unlock()
+	if source == key {
+		return
+	}
+	if old := h.projects[source]; old != nil {
+		h.leave(source, old)
+		return
+	}
+	h.replace.setSource(key)
+	if next := h.projects[key]; next != nil {
+		next.engine.Wake()
+	}
+}
+
 func (r *hostReplace) setSource(key string) {
 	r.mu.Lock()
 	r.source = key
