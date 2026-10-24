@@ -98,6 +98,7 @@ func TestConfigWrites(t *testing.T) {
 		name string
 		run  func(*testing.T)
 	}{
+		{"AmbiguousTopLevelKeys", checkAmbiguousTopLevelKeys},
 		{"SaveRoleKeepsOtherKeys", checkSaveRoleKeepsOtherKeys},
 		{"SaveRoleConcurrent", checkSaveRoleConcurrent},
 		{"SaveRoleConflict", checkSaveRoleConflict},

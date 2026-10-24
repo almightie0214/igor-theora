@@ -35,8 +35,8 @@ func (r *Role) UnmarshalJSON(data []byte) error {
 		}
 		seen := make(map[string]bool)
 		for _, entry := range entries {
-			if strings.TrimSpace(entry.Provider) == "" || strings.TrimSpace(entry.Model) == "" || strings.TrimSpace(entry.Effort) == "" {
-				return fmt.Errorf("role list entries require provider, model, effort")
+			if err := requiredRoleFields(entry); err != nil {
+				return err
 			}
 			key := entry.Provider + "/" + entry.Model
 			if seen[key] {
@@ -56,6 +56,13 @@ func (r *Role) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*r = Role(value)
+	return nil
+}
+
+func requiredRoleFields(role roleValue) error {
+	if strings.TrimSpace(role.Provider) == "" || strings.TrimSpace(role.Model) == "" || strings.TrimSpace(role.Effort) == "" {
+		return fmt.Errorf("role list entries require provider, model, effort")
+	}
 	return nil
 }
 
