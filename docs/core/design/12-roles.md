@@ -1,6 +1,6 @@
 ## 12. 역할 계약
 
-설정 역할은 implementer·reviewer·maestro·briefer·curator·retro다. `cause`는 별도 설정 없이 reviewer 설정으로 도는 submit 시점의 원인 판정 역할이다 (§12.3-1). designer는 설정 역할이 아니라 모든 대화가 쓰는 설계·PC 비서 계약이다. 대화 kind에 따른 별도 assistant 역할은 없다(§12.6). Jev는 역할이 아니라 `judge` 설정의 판정 서비스다. 역할별 tool 경계는 §7.3, 작업 상태와 병합은 §4, 모델·계정 선택은 §8·§11에서 정한다. 역할 간 책임을 겹쳐 모델의 말만으로 실행·승인·검증을 대체하지 않는다.
+설정 역할은 implementer·reviewer·maestro·briefer·curator·retro·checker다. `cause`는 별도 설정 없이 reviewer 설정으로 도는 submit 시점의 원인 판정 역할이다 (§12.3-1). designer는 설정 역할이 아니라 모든 대화가 쓰는 설계·PC 비서 계약이다. 대화 kind에 따른 별도 assistant 역할은 없다(§12.6). Jev는 역할이 아니라 `judge` 설정의 판정 서비스다. 역할별 tool 경계는 §7.3, 작업 상태와 병합은 §4, 모델·계정 선택은 §8·§11에서 정한다. 역할 간 책임을 겹쳐 모델의 말만으로 실행·승인·검증을 대체하지 않는다.
 
 ### 12.1 계약 출처·조립·길이
 
@@ -16,9 +16,9 @@ LLM 방향 감독 역할은 두지 않는다. `roles.babysitter`는 모르는 �
 - agent.md 원문만으로 런타임의 4,000 rune 하한·64 KiB 상한을 검사한다. 덧붙인 안내로 짧은 계약을 통과시키거나 정상 원문을 거부하지 않는다.
 - 계약 출처가 Theora이고 `Spec.TheoraRules`가 참이면 같은 역할의 theora.md를 `# Theora repository rules` 아래 붙인다. 파일이 없으면 생략, 다른 읽기 오류는 시작 실패다. 프로젝트 역할에는 붙이지 않는다. `cause`에는 theora.md를 두거나 조립하지 않으며 reviewer의 어느 계약 파일도 대신 붙이지 않는다. 이 표지는 통합 head tree(§9.4)에 `docs/core/REVIEW-PROTOCOL.md`가 있을 때 엔진이 켜며 모델이 대상 저장소를 추측해 선택하지 않는다.
 - implementer·reviewer·cause에는 계약 출처와 무관하게 Theora 쪽 `roles/tools.md`와 `roles/<role>/tools.md`를 `# Tools` 아래 붙인다. designer에는 절대 PC 경로·메모리 접근을 쓰는 대화 계약과 충돌하지 않도록 `roles/designer/tools.md`만 붙이고 worktree 전용 공용 안내는 읽지 않는다. 해당 역할에 필요한 파일이 없거나 읽기 불가이면 시작 실패다. 프로젝트의 tools.md는 읽지 않는다. tool은 엔진 소유이므로 프로젝트 계약이 tool 권한·사용법을 대체할 수 없다.
-- maestro·briefer·retro·curator의 고정 tool 안내는 코드 상수다. designer의 PC 파일·명령은 대화 전용 tool 안내의 절대 경로·정책 규칙을 따른다.
+- maestro·briefer·retro·curator·checker의 고정 tool 안내는 코드 상수다. checker에는 하네스를 붙이지 않는다. designer의 PC 파일·명령은 대화 전용 tool 안내의 절대 경로·정책 규칙을 따른다.
 
-사람에게 쓰는 글은 instructions의 `# Language`에 적힌 언어를 따르며 그 절이 없으면 한국어다. 설계 초안·Goal/Task 제목, 리뷰 요약·지적, retro 카드, briefer·PC 비서 답, Maestro의 답·사람 넘김 사유가 대상이다. 식별자·경로·명령·인용 원문과 저장된 글은 그대로 둔다. 역할 계약과 designer skill의 예문은 뜻을 설명하고, 설계 초안은 번역된 절 이름 대신 번호로 참조해 언어 지시와 충돌하지 않게 한다.
+사람에게 쓰는 글은 instructions의 `# Language`에 적힌 언어를 따르며 그 절이 없으면 한국어다. 설계 초안·Goal/Task 제목, 리뷰 요약·지적, retro 카드, checker 판정·이유, briefer·PC 비서 답, Maestro의 답·사람 넘김 사유가 대상이다. 식별자·경로·명령·인용 원문과 저장된 글은 그대로 둔다. 역할 계약과 designer skill의 예문은 뜻을 설명하고, 설계 초안은 번역된 절 이름 대신 번호로 참조해 언어 지시와 충돌하지 않게 한다.
 
 최종 순서는 §7.7과 같다. 모두 run 시작 때 읽은 사본으로 고정하며 역할 계약과 하네스 출처는 `contracts` INFO에 남긴다. 저장소 계약의 검사는 모든 agent.md를 4,000–20,000 rune, agent.md+theora.md를 20,000 rune 이하로 제한한다. tools.md는 이 합에서 제외한다. 이 저장소 작성 규칙은 외부 프로젝트 원문의 런타임 64 KiB 검사와 구별한다.
 
@@ -203,3 +203,13 @@ prepare에서 교훈 유형 선택(§12.7)과 관련 파일의 질문별 확률�
 HTTP 401은 요청에 쓴 키 revision에 대해서만 판정을 중단하고 run.state judge_unauthorized 시각을 남긴다. 키가 바뀌면 다음 호출에서 해제한다. 옛 요청의 늦은 401이 새 키를 막지 않으며 원문 키를 로그에 내지 않는다. 판정 요청의 batch 크기·동시성·시간 제한과 전송 실패는 §8을 따른다.
 
 판정 요청은 이미지를 최상위 `assets` 맵(ref → `type:image`·`format`·표준 base64 `data_base64`)과 `TypeSafe-Danger-Zone-Images: true` 헤더로만 보내고, state·질문 안의 ref 문자열이 그 이미지를 가리킨다. 이미지가 없는 요청에는 둘 다 없다. format이나 data가 빈 이미지는 요청 전에 거부한다. state는 문자열 또는 JSON 객체다. 엔진 판정 경로(교훈·관련 파일·메모리)는 이미지를 보내지 않으며 이미지 판정은 `theora uicheck`(§14.2)만 쓴다. 토글·키·jev-latest 재시도는 이미지 요청에도 같다.
+
+### 12.10 Checker
+
+checker는 착륙 뒤 앱에서 확인할 항목을 판정하는 선택 역할이다. `roles.checker` 생략은 꺼짐이며 부분 object는 Maestro 첫 모델을 상속한다. 콘솔에서는 `착륙 확인`으로 보이고 모델의 끄기를 선택해 해제한다. 역할·모델·창·fallback과 인증 대기는 다른 역할과 같은 경계를 사용하며 `check` stage는 checker에 연결된다.
+
+입력의 Goal 등록본·설계·병합 commit·확인 정의에서 착륙 뒤 운영 관찰·운영자 단계·확인 방법 가운데 앱으로 볼 수 있는 항목을 고른다. 수정 Goal이면 packet의 이전 실패 항목을 다시 본다. 정의가 허용한 명령으로 실제 앱을 확인하고 직접 얻은 증거 없이 pass라고 하지 않는다. 코드를 고치거나 gate·독립 리뷰를 대신하지 않는다. 임시 환경에서 재현할 수 없는 운영 엔진 재시작·실제 운영 데이터·휴대폰·브라우저 부재 등의 항목은 manual이며, 관찰한 제품 실패와 구분한다.
+
+계약은 `roles/checker/agent.md`를 쓰고 프로젝트 역할 대체·원문 길이 규칙은 §12.1을 따른다. 하네스는 붙이지 않고 tool 안내는 코드 상수다. read_file·list_dir는 worktree와 `{tmp}`, search는 worktree만 읽는다. write_file·edit_file·delete_file은 `{tmp}`만 쓰며 worktree 쓰기는 거부한다. run은 이번 Spec.RunAllow의 argv 접두만 허용한다. 파일·명령 실행의 권한이 별도 sandbox를 뜻하지는 않는다 (§7.3).
+
+`submit_check{items}`가 정상 종료다. items는 0–20개이고 각 항목은 item(1–200 rune), result(pass|fail|manual), reason(1–600 rune), evidence(증거 이름 배열)다. 증거는 이번 확인에서 얻은 이름을 쓰며 경로로 대신하지 않는다. agent는 항목 형식을 검사하고 엔진이 주입한 필수 `Spec.CheckItems`가 이번 run의 증거 이름인지 검사한다. 증거 생성·보관은 엔진 소유이므로 파일 tool로 증거 경계를 우회하지 않는다. 빈 항목 목록도 정상 제출이고 형식 오류는 tool_error로 돌려주어 같은 run에서 고친다. 성공한 제출은 `Result.Check`에 남긴다. 보고의 판정·이유는 `# Language` 언어를 따르고 증거 이름·명령·원문은 번역하지 않는다.

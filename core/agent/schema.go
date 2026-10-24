@@ -42,20 +42,24 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 		toolSchema("edit_file", "Replace old text only when it occurs exactly once; return the changed lines with five lines of context on each side. Use path/old/new or edits (1-20 items of old/new with an optional path, applied in order, stops at the first failure). path may be given once at the top level for all items.", "", map[string]any{"path": field("string"), "old": field("string"), "new": field("string"), "edits": map[string]any{"type": "array", "minItems": 1, "maxItems": 20, "items": object("old new", map[string]any{"path": field("string"), "old": field("string"), "new": field("string")})}}),
 		toolSchema("delete_file", "Delete a file, never a directory.", "path", map[string]any{"path": field("string")}),
 		toolSchema("run", "Execute an allowed argv prefix with the run timeout and 64 KiB output cap.", "argv", map[string]any{"argv": array(field("string"))}),
-		submitSchema(),
-		toolSchema("ask_user", "Stop when an operator decision is required; question has at most 2000 characters.", "question", map[string]any{"question": field("string"), "context": field("string")}),
 	)
+	if role == "checker" {
+		tools = append([]codex.ToolSpec{tools[0], tools[2], tools[3]}, tools[4:]...)
+		tools = append(tools, checkSchema())
+	} else {
+		tools = append(tools, submitSchema(), toolSchema("ask_user", "Stop when an operator decision is required; question has at most 2000 characters.", "question", map[string]any{"question": field("string"), "context": field("string")}))
+	}
 	if role == "implementer" {
 		lanes := array(object("paths brief", map[string]any{"paths": array(field("string")), "brief": field("string")}))
 		lanes["minItems"], lanes["maxItems"] = 1, 4
 		tools = append(tools, toolSchema("delegate", "Start independent lanes and continue working outside their paths. Results arrive at submit or ask_user before termination.", "lanes", map[string]any{"lanes": lanes}))
-		for i := range tools {
-			switch tools[i].Name {
-			case "read_file", "list_dir", "write_file", "edit_file", "delete_file":
-				tools[i].Description += " Paths {tmp} and {tmp}/... use this run's temp directory."
-			case "run":
-				tools[i].Description += " After run_allow checking, argv {tmp} and {tmp}/... expand to this run's temp directory."
-			}
+	}
+	for i := range tools {
+		switch tools[i].Name {
+		case "read_file", "list_dir", "write_file", "edit_file", "delete_file":
+			tools[i].Description += " Paths {tmp} and {tmp}/... use this run's temp directory."
+		case "run":
+			tools[i].Description += " After run_allow checking, argv {tmp} and {tmp}/... expand to this run's temp directory."
 		}
 	}
 	return tools
@@ -89,11 +93,11 @@ type toolArguments struct {
 func toolAvailable(role, name string) bool {
 	switch name {
 	case "read_file", "list_dir", "search":
-		return writerRole(role) || role == "reviewer" || role == "cause" || role == "maestro" || role == "designer" || role == "retro"
+		return writerRole(role) || role == "reviewer" || role == "cause" || role == "maestro" || role == "designer" || role == "retro" || role == "checker"
 	case "read_output":
 		return writerRole(role) || role == "reviewer" || role == "cause"
 	case "write_file", "edit_file", "delete_file", "run":
-		return writerRole(role)
+		return writerRole(role) || role == "checker"
 	case "diff":
 		return role == "reviewer" || role == "cause"
 	}

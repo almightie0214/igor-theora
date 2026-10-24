@@ -1,5 +1,5 @@
 export const statusNames={pending:t('대기'),ready:t('대기'),running:t('실행 중'),blocked:t('막힘'),done:t('완료'),paused:t('일시정지'),closed:t('닫힘'),stopped:t('정지'),succeeded:t('완료'),failed:t('실패'),cancelled:t('취소됨'),completed:t('완료'),interrupted:t('중단됨'),open:t('열림'),draining:t('정지 중'),starting:t('시작 중'),idle:t('대기')};
-export const roleNames={designer:t('설계자'),implementer:t('구현자'),reviewer:t('검토자'),maestro:t('조율자'),briefer:t('보고자'),curator:t('정리자'),retro:t('회고자')};
+export const roleNames={designer:t('설계자'),implementer:t('구현자'),reviewer:t('검토자'),maestro:t('조율자'),briefer:t('보고자'),curator:t('정리자'),retro:t('회고자'),checker:t('착륙 확인')};
 export const stageNames={implement:t('구현'),review:t('검토'),gate:'Gate',merge:t('병합'),goal_review:t('Goal 리뷰'),design:t('설계'),design_review:t('설계 검토'),prepare:t('준비'),capture:t('후보 기록'),release:t('배포'),brief:t('보고'),curate:t('정리'),retro:t('회고'),maestro:t('조율')};
 export const executionNames={unselected:t('미선택'),waiting:t('실행 대기'),paused:t('일시정지'),active:t('실행 중'),stopping:t('일시정지 중')};
 export const statusName=value=>statusNames[value]||value;

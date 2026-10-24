@@ -40,23 +40,23 @@ tool의 제공 여부와 인자 검증은 역할별 schema와 실행 분기가 �
 
 대상이 없으면 결과는 `tool_error: not found: <인자 경로>; <가장 가까운 존재 상위 디렉터리> has <list_dir 이름 최대 100개 배열>`이며 경로·디렉터리·이름 값은 모두 JSON 문자열이라 쉼표·따옴표·제어 문자가 든 이름도 한 줄로 남는다. 상위 디렉터리는 작업 루트 상대 `/` 구분으로 `/`로 끝나며 루트는 `./`, `{tmp}` 경로는 dir 앞에 `{tmp}/`를 붙인다. 이름이 100개를 넘으면 배열 뒤에 ` and <N> more`를 붙인다. 안내를 만들 수 없으면(상위 탐색·목록 읽기 실패) `; … has …`를 뺀다. 이 안내는 덧붙임이므로 not-found 결과는 그대로 `tool_error`이고 거부 횟수에 세지 않는다.
 
-implementer의 `read_file`·`list_dir`·`write_file`·`edit_file`·`delete_file`에는 정확히 `{tmp}` 또는 `{tmp}/` 접두인 경로만 run 전용 TempDir로 푸는 예외가 있다. 같은 문법·링크·Root 경계를 적용한다. TempDir가 없거나 다른 역할이 쓰면 오류다. `{tmp}x`·`{TMP}/a`는 이 예외가 아니며 search에도 적용하지 않는다. 임시 쓰기는 작업 파일의 allowed·테스트 삭제 감시에서 제외한다. 실행용 임시 파일은 이곳에 만들고 다 쓰면 지운다. 엔진도 run 종료 때 정리하므로 후보에 실행 스크립트나 임시 데이터가 섞이지 않는다.
+implementer·checker의 `read_file`·`list_dir`·`write_file`·`edit_file`·`delete_file`에는 정확히 `{tmp}` 또는 `{tmp}/` 접두인 경로만 run 전용 TempDir로 푸는 예외가 있다. 같은 문법·링크·Root 경계를 적용한다. TempDir가 없거나 다른 역할이 쓰면 오류다. `{tmp}x`·`{TMP}/a`는 이 예외가 아니며 search에도 적용하지 않는다. checker의 파일 쓰기·치환·삭제는 `{tmp}`만 허용하고 worktree 쓰기는 `tool_denied`로 거부한다. 임시 쓰기는 작업 파일의 allowed·테스트 삭제 감시에서 제외한다. 실행용 임시 파일은 이곳에 만들고 다 쓰면 지운다. 엔진도 run 종료 때 정리하므로 후보에 실행 스크립트나 임시 데이터가 섞이지 않는다.
 
 worktree의 `write_file`·`edit_file`·`delete_file`은 실제 경로 검사 뒤 쓰기 전에 `Spec.Locked(rel)`로 lane 소유권을 검사한다. 잠긴 경로는 `tool_denied`로 거부하고 열 번 누적 제한에 센다. 부모는 합류 전 열린 lane의 paths 안, lane은 자기 paths 밖을 잠그므로 같은 worktree의 덮어쓰기를 막는다. 읽기와 `{tmp}` 쓰기는 잠그지 않고 기존 allowed 밖 쓰기의 규칙 알림도 그대로다. `CheckLanePaths`는 각 path에 임시 경로 거부와 worktree 경로 문법 검사를 적용한다.
 
-`run`은 argv 배열을 허용 접두(`tools.run_allow`)와 먼저 대조한 뒤 `{tmp}` 인자를 확장한다. shell 문자열을 실행하는 tool이 아니다. cwd는 worktree, timeout은 `tools.run_timeout`(기본 15분)이다. TMP·TEMP·TMPDIR는 run 전용 경로를 가리키며 기록된 tool_call에는 원래 argv가 남는다. 이 tool의 허용 목록은 사람 승인 명령의 별도 경로와 섞지 않는다(§12.4).
+`run`은 argv 배열을 허용 접두(`tools.run_allow`)와 먼저 대조한 뒤 `{tmp}` 인자를 확장한다. shell 문자열을 실행하는 tool이 아니다. cwd는 worktree, timeout은 `tools.run_timeout`(기본 15분)이다. TMP·TEMP·TMPDIR는 run 전용 경로를 가리키며 기록된 tool_call에는 원래 argv가 남는다. checker도 같은 실행 경로를 쓰되 허용 접두는 확인 run에 전달된 `Spec.RunAllow`다. 이 tool의 허용 목록은 사람 승인 명령의 별도 경로와 섞지 않는다(§12.4).
 
 #### 저장소 tool
 
 | tool | 역할 | 인자와 동작 |
 | --- | --- | --- |
-| `read_file` | implementer·reviewer·cause·maestro·designer·retro | `path`, `offset?`, `limit?` 또는 저장소 tool의 `paths`(문자열 1–20개). path·paths는 배타이고 paths와 함께 준 offset·limit은 파일마다 같은 값으로 적용한다. offset은 1부터, limit 기본·최대 2,000이다. 경로·전체 줄 수·실제 표시 범위 머리와 번호 줄을 반환하며 파일 사이는 빈 줄 하나다. 빈 범위는 0–0, NUL 포함 파일은 오류다. paths의 개별 오류는 해당 자리에 tool_error/tool_denied 한 줄로 남기고 계속하며 경계 거부는 run 거부 횟수에 센다. |
-| `list_dir` | 위 여섯 역할 | `path`. 한 단계만 나열하고 디렉터리에 `/`를 붙인다. 이름은 바이트 순이며 제어 문자가 든 이름은 줄을 JSON 문자열로 써서 그 이름이 두 줄로 갈라지지 않게 한다. |
-| `search` | 위 여섯 역할 | `pattern`(Go regexp), `path?`, `glob?`, `max?`(기본 200). 파일:줄:내용을 반환하며 ignore 규칙과 Git 메타데이터 제외를 적용한다. |
-| `write_file` | implementer·designer | `path`, `content`. 파일 생성·덮어쓰기, 상위 디렉터리 생성. |
-| `edit_file` | implementer·designer | `path`, `old`, `new` 또는 저장소 tool의 `edits`(1–20개)와 선택 `path`. 단일 인자와 배열은 배타이며 상위 `old`·`new`는 `edits`와 함께 쓸 수 없다. 항목은 `old`·`new`와 선택 `path` 문자열이고, 항목 `path`가 없으면 상위 `path`를 쓰며 둘 다 있으면 바이트가 같을 때만 허용하고 다르면 아무것도 적용하지 않고 오류다. 상위 `path`도 항목 `path`도 없는 항목은 오류다. 채운 경로는 항목에 쓴 경로와 똑같이 해석·표시한다. old가 그 시점 내용에 정확히 한 번 있을 때만 치환한다. 0회·여러 번이면 오류다. 배열 순서대로 적용하며 첫 실패 뒤는 적용하지 않고 `<path>: not applied`로 남긴다. 앞 성공은 유지하고 경계 거부는 run 거부 횟수에 센다. 성공마다 치환 첫 줄 앞 5줄부터 마지막 줄 뒤 5줄까지를 read_file 머리·번호 형식으로 반환하며 항목 사이는 빈 줄 하나다. 줄 번호는 각 항목 직후 기준이다. 64 KiB 예산은 결과만 줄이고 적용 여부를 바꾸지 않는다(§7.4). write_file·delete_file은 ok를 유지하며 PC 도구의 단일 치환은 바꾸지 않는다. |
-| `delete_file` | implementer·designer | `path`. 파일만 지우며 디렉터리는 지우지 않는다. |
-| `run` | implementer·designer | `argv`. 허용 명령을 실행해 출력·exit를 돌려준다. 실행 자체의 오류와 명령의 nonzero exit를 구별한다. |
+| `read_file` | implementer·reviewer·cause·maestro·designer·retro·checker | `path`, `offset?`, `limit?` 또는 저장소 tool의 `paths`(문자열 1–20개). path·paths는 배타이고 paths와 함께 준 offset·limit은 파일마다 같은 값으로 적용한다. offset은 1부터, limit 기본·최대 2,000이다. 경로·전체 줄 수·실제 표시 범위 머리와 번호 줄을 반환하며 파일 사이는 빈 줄 하나다. 빈 범위는 0–0, NUL 포함 파일은 오류다. paths의 개별 오류는 해당 자리에 tool_error/tool_denied 한 줄로 남기고 계속하며 경계 거부는 run 거부 횟수에 센다. |
+| `list_dir` | 위 일곱 역할 | `path`. 한 단계만 나열하고 디렉터리에 `/`를 붙인다. 이름은 바이트 순이며 제어 문자가 든 이름은 줄을 JSON 문자열로 써서 그 이름이 두 줄로 갈라지지 않게 한다. |
+| `search` | 위 일곱 역할 | `pattern`(Go regexp), `path?`, `glob?`, `max?`(기본 200). 파일:줄:내용을 반환하며 ignore 규칙과 Git 메타데이터 제외를 적용한다. |
+| `write_file` | implementer·designer·checker(`{tmp}`만) | `path`, `content`. 파일 생성·덮어쓰기, 상위 디렉터리 생성. |
+| `edit_file` | implementer·designer·checker(`{tmp}`만) | `path`, `old`, `new` 또는 저장소 tool의 `edits`(1–20개)와 선택 `path`. 단일 인자와 배열은 배타이며 상위 `old`·`new`는 `edits`와 함께 쓸 수 없다. 항목은 `old`·`new`와 선택 `path` 문자열이고, 항목 `path`가 없으면 상위 `path`를 쓰며 둘 다 있으면 바이트가 같을 때만 허용하고 다르면 아무것도 적용하지 않고 오류다. 상위 `path`도 항목 `path`도 없는 항목은 오류다. 채운 경로는 항목에 쓴 경로와 똑같이 해석·표시한다. old가 그 시점 내용에 정확히 한 번 있을 때만 치환한다. 0회·여러 번이면 오류다. 배열 순서대로 적용하며 첫 실패 뒤는 적용하지 않고 `<path>: not applied`로 남긴다. 앞 성공은 유지하고 경계 거부는 run 거부 횟수에 센다. 성공마다 치환 첫 줄 앞 5줄부터 마지막 줄 뒤 5줄까지를 read_file 머리·번호 형식으로 반환하며 항목 사이는 빈 줄 하나다. 줄 번호는 각 항목 직후 기준이다. 64 KiB 예산은 결과만 줄이고 적용 여부를 바꾸지 않는다(§7.4). write_file·delete_file은 ok를 유지하며 PC 도구의 단일 치환은 바꾸지 않는다. |
+| `delete_file` | implementer·designer·checker(`{tmp}`만) | `path`. 파일만 지우며 디렉터리는 지우지 않는다. |
+| `run` | implementer·designer·checker | `argv`. 허용 명령을 실행해 출력·exit를 돌려준다. 실행 자체의 오류와 명령의 nonzero exit를 구별한다. |
 | `diff` | reviewer·cause | `from?`, `to?`, `path?`. 기본 base..candidate. 일반 Task에서 to가 없으면 from은 BaseCommit만 허용한다. 명시 to는 엔진의 DiffRanges에 있는 정확한 from/to 쌍만 허용한다. path는 literal pathspec이다. |
 | `read_output` | implementer·reviewer·cause | `call_id`, `offset?`, `limit?`. 같은 Task의 저장 출력 원문을 줄 단위로 읽는다(§7.4). |
 | `skill` | 유효한 skill이 있는 역할 | `name` 하나만 받으며 이번 run에 읽은 본문을 그대로 반환한다. 모르는 이름·추가 인자는 오류이고 run은 계속된다. |
@@ -82,6 +82,7 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | `reply` | designer 대화 | `text`, capability가 있을 때의 `decision?`, `draft_action?`(`review`·`register`). 초안 행동 제안이지 등록·삭제 실행이 아니다. review PASS는 등록하지 않고, register만 사람의 명시적 등록 요청을 나타낸다. 결정 카드 답 턴은 review만 허용한다. 상세 검증은 §20. |
 | `submit_digest` | curator | `content`. CheckDigest 통과 때 종료, 거절은 이유를 돌려주고 같은 run에서 재제출한다(§12.7). 다른 tool은 없다. |
 | `submit_cards` | retro | `cards`(0–5개). 구조와 Metrics 근거 검사를 통과하면 종료한다(§12.8). |
+| `submit_check` | checker | `items`(0–20개). 항목별 이름·pass/fail/manual·이유·증거 이름을 검증하고 `Result.Check`로 종료한다. 잘못된 형식은 tool_error 후 계속한다(§12.10). |
 
 `submit.dispositions`는 현재 RoundMessage의 `# Findings` 번호마다 finding·action(fixed/rejected)·비어 있지 않은 reason 하나씩이다. `fixed`는 비어 있지 않은 `cause`(깨진 가정·규칙과 그 자리, 같은 원인의 다른 자리 처리)를 더하며 없으면 거절이다. 현재 findings가 없으면 빈 배열이며 이전 attempt의 findings는 의무를 만들지 않는다. `adjacent`는 최대 50개의 file·rule(1/2a/2b)·reason으로 파일 중복을 거부한다. 허용되는 딸린 변경의 내용은 §3.5에서 정한다.
 

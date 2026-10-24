@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/core/gate"
 )
 
 func TestRoleTools(t *testing.T) {
@@ -20,10 +22,163 @@ func TestRoleTools(t *testing.T) {
 		{"BrieferToolsAndTerminal", checkBrieferToolsAndTerminal},
 		{"SubmitDigestEndsRun", checkSubmitDigestEndsRun},
 		{"RetroCardsValidation", checkRetroCardsValidation},
+		{"CheckerFiles", checkCheckerFiles},
+		{"CheckerRun", checkCheckerRun},
+		{"CheckerSubmission", checkCheckerSubmission},
 		{"ReviewerHasNoWriteOrRunTools", checkReviewerHasNoWriteOrRunTools},
 		{"hidden lane tools", checkHiddenLaneTools},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkCheckerFiles(t *testing.T) {
+	t.Parallel()
+	s := Spec{Role: "checker", Worktree: t.TempDir(), TempDir: t.TempDir()}
+	putSkillText(t, filepath.Join(s.Worktree, "app.txt"), "landed app")
+	putSkillText(t, filepath.Join(s.Worktree, "{tmp}", "literal.txt"), "worktree literal")
+	s.executor = &scriptedExecutor{git: func(argv []string) (string, error) {
+		if strings.Contains(strings.Join(argv, " "), "--ignored") {
+			return "", nil
+		}
+		if argv[len(argv)-1] == "{tmp}" {
+			return "{tmp}/literal.txt\x00", nil
+		}
+		return "app.txt\x00", nil
+	}}
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+		want string
+	}{
+		{"read_file", map[string]any{"path": "app.txt"}, "1: landed app"},
+		{"list_dir", map[string]any{"path": "."}, "app.txt"},
+		{"search", map[string]any{"pattern": "landed"}, "app.txt:1:landed app"},
+		{"write_file", map[string]any{"path": "{tmp}/capture.js", "content": "first"}, "ok"},
+		{"read_file", map[string]any{"path": "{tmp}/capture.js"}, "1: first"},
+		{"list_dir", map[string]any{"path": "{tmp}"}, "capture.js"},
+		{"edit_file", map[string]any{"path": "{tmp}/capture.js", "old": "first", "new": "next"}, "1: next"},
+		{"search", map[string]any{"path": "{tmp}", "pattern": "worktree"}, "{tmp}/literal.txt:1:worktree literal"},
+		{"delete_file", map[string]any{"path": "{tmp}/capture.js"}, "ok"},
+	} {
+		out, denied := invokeTool(t, s, tc.name, tc.args)
+		if denied || !strings.Contains(out, tc.want) {
+			t.Fatalf("%s: %q denied=%v", tc.name, out, denied)
+		}
+	}
+	for _, name := range []string{"write_file", "edit_file", "delete_file"} {
+		out, denied := invokeTool(t, s, name, ruleWriteArgs(name, "app.txt", "landed app", "changed"))
+		if !denied || !strings.HasPrefix(out, "tool_denied:") {
+			t.Fatalf("%s allowed worktree write: %q", name, out)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(s.Worktree, "app.txt"))
+	if err != nil || string(data) != "landed app" {
+		t.Fatalf("worktree changed: %q %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(s.TempDir, "capture.js")); !os.IsNotExist(err) {
+		t.Fatalf("temporary deletion failed: %v", err)
+	}
+}
+
+func checkCheckerRun(t *testing.T) {
+	t.Parallel()
+	s, p := skillRunSpec(t, "checker", response(call("submit", `{"summary":"bad","tests_run":[]}`), call("ask_user", `{"question":"bad"}`)), response(call("submit_check", `{"items":[]}`)))
+	s.TempDir, s.RunAllow = t.TempDir(), [][]string{{"node", "{tmp}/capture.js"}}
+	s.CheckItems = func([]CheckItem) error { return nil }
+	ran := false
+	s.executor = &scriptedExecutor{run: func(_ context.Context, cwd string, argv []string, opts gate.Options) (gate.CommandResult, error) {
+		ran = true
+		if cwd != s.Worktree || !reflect.DeepEqual(argv, []string{"node", s.TempDir + "/capture.js"}) || opts.Env["TMPDIR"] != s.TempDir {
+			t.Fatalf("cwd=%s argv=%v env=%v", cwd, argv, opts.Env)
+		}
+		return gate.CommandResult{Stdout: []byte("captured"), ExitCode: 0}, nil
+	}}
+	out, denied := invokeTool(t, s, "run", map[string]any{"argv": []string{"node", filepath.Join(s.TempDir, "capture.js")}})
+	if !denied || ran {
+		t.Fatalf("prefix checked after expansion: %q ran=%v", out, ran)
+	}
+	out, denied = invokeTool(t, s, "run", map[string]any{"argv": []string{"node", "{tmp}/capture.js"}})
+	if denied || !ran || !strings.Contains(out, "captured\n[exit 0]") {
+		t.Fatalf("allowed command: %q ran=%v", out, ran)
+	}
+	r, err := Run(t.Context(), s)
+	if err != nil || r.Check == nil || len(r.Check.Items) != 0 || r.Kind != "submit_check" {
+		t.Fatalf("empty check: %+v %v", r, err)
+	}
+	for _, name := range []string{"submit", "ask_user"} {
+		if out := skillOutput(t, p.requests[1].Items, name); !strings.HasPrefix(out, "unknown tool:") {
+			t.Fatalf("checker accepted %s: %q", name, out)
+		}
+	}
+	var names []string
+	for _, tool := range p.requests[0].Tools {
+		names = append(names, tool.Name)
+	}
+	if strings.Join(names, ",") != "read_file,list_dir,search,write_file,edit_file,delete_file,run,submit_check" {
+		t.Fatalf("checker tools: %v", names)
+	}
+}
+
+func checkCheckerSubmission(t *testing.T) {
+	t.Parallel()
+	valid := CheckItem{Item: strings.Repeat("항", 200), Result: "pass", Reason: strings.Repeat("이", 600), Evidence: []string{"look-1.png"}}
+	for name, change := range map[string]func(*CheckItem){
+		"empty item":       func(c *CheckItem) { c.Item = " " },
+		"long item":        func(c *CheckItem) { c.Item += "항" },
+		"empty reason":     func(c *CheckItem) { c.Reason = "" },
+		"long reason":      func(c *CheckItem) { c.Reason += "이" },
+		"unknown result":   func(c *CheckItem) { c.Result = "ok" },
+		"missing evidence": func(c *CheckItem) { c.Evidence = nil },
+		"unknown evidence": func(c *CheckItem) { c.Evidence = []string{"another-run.png"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := valid
+			change(&bad)
+			raw, err := json.Marshal(Check{Items: []CheckItem{bad}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkCheckerSubmissionInput(t, string(raw), valid)
+		})
+	}
+	for _, raw := range []string{`{}`, `{"items":{}}`, `{"items":[{"item":"a","result":"fail","reason":"b","evidence":[],"extra":true}]}`, `{"items":[` + strings.TrimSuffix(strings.Repeat(`{"item":"a","result":"pass","reason":"b","evidence":[]},`, 21), ",") + `]}`} {
+		checkCheckerSubmissionInput(t, raw, valid)
+	}
+}
+
+func checkCheckerSubmissionInput(t *testing.T, invalid string, valid CheckItem) {
+	items := make([]CheckItem, 20)
+	for i := range items {
+		items[i] = valid
+		items[i].Result = []string{"pass", "fail", "manual"}[i%3]
+	}
+	raw, err := json.Marshal(Check{Items: items})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, p := skillRunSpec(t, "checker", response(call("submit_check", invalid)), response(call("submit_check", string(raw)), call("run", `{"argv":["must-not-run"]}`)))
+	s.RunAllow = [][]string{{"must-not-run"}}
+	s.executor = &scriptedExecutor{run: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
+		t.Fatal("executed call after terminal")
+		return gate.CommandResult{}, nil
+	}}
+	s.CheckItems = func(items []CheckItem) error {
+		for _, item := range items {
+			for _, name := range item.Evidence {
+				if name != "look-1.png" {
+					return fmt.Errorf("unknown run evidence %q", name)
+				}
+			}
+		}
+		return nil
+	}
+	r, err := Run(t.Context(), s)
+	if err != nil || r.Kind != "submit_check" || r.Check == nil || !reflect.DeepEqual(r.Check.Items, items) || len(p.requests) != 2 {
+		t.Fatalf("submission: %+v err=%v requests=%d", r, err, len(p.requests))
+	}
+	if out := skillOutput(t, p.requests[1].Items, "submit_check"); !strings.HasPrefix(out, "tool_error:") {
+		t.Fatalf("invalid submission accepted: %q", out)
 	}
 }
 

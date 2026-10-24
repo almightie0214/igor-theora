@@ -154,6 +154,7 @@ type Spec struct {
 	Lane        bool
 	CheckDigest func(string) error
 	CheckCards  func([]Card) error
+	CheckItems  func([]CheckItem) error
 	// Accepted steering belongs to the next run, not this run's model input.
 	ChatBoundary func(context.Context) (bool, error)
 }
@@ -186,6 +187,7 @@ type Result struct {
 	Maestro        *MaestroResult
 	Digest         *Digest
 	Cards          *Cards
+	Check          *Check
 	RejectedDigest *Digest
 	Conversation   Conversation
 	Usage          codex.Usage
