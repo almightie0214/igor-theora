@@ -265,7 +265,7 @@ func runRoles(ctx context.Context, roles config.Roles, models config.Models, liv
 }
 
 func requireRunGate(ctx context.Context, repo gateRepository, logger *slog.Logger) error {
-	head, err := repo.Head(ctx)
+	head, err := repo.IntegrationHead(ctx)
 	if err != nil {
 		return err
 	}

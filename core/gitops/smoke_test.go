@@ -124,15 +124,8 @@ func TestMergeHead(t *testing.T) {
 }
 
 func TestRefPublication(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		run  func(*testing.T)
-	}{
-		{"CasRefNoDeref", checkCasRefNoDeref},
-		{"GitPushCommitToBranch", checkGitPushCommitToBranch},
-	} {
-		t.Run(tc.name, tc.run)
-	}
+	t.Run("CasRefNoDeref", checkCasRefNoDeref)
+	t.Run("GitPushCommitToBranch", checkGitPushCommitToBranch)
 }
 
 func TestTreeReads(t *testing.T) {
@@ -194,13 +187,16 @@ func checkCasRefNoDeref(t *testing.T) {
 	put(t, path, "file", "next\n")
 	next := capture(t, r, path, 1)
 	ref := "refs/theora/main"
+	if got, err := r.IntegrationHead(ctx); err != nil || got != base {
+		t.Fatal("initial local head", got, err)
+	}
 	gitTest(t, dir, "symbolic-ref", ref, "refs/heads/main")
 	before := gitTest(t, dir, "status", "--porcelain")
 	index, err := os.ReadFile(filepath.Join(dir, ".git", "index"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.RefHead(ctx, ref); !errors.Is(err, ErrSymbolicTheoraRef) {
+	if _, err := r.IntegrationHead(ctx); !errors.Is(err, ErrSymbolicTheoraRef) {
 		t.Fatal(err)
 	}
 	if _, err := r.CasRef(ctx, ref, next, base); err != nil {
@@ -216,8 +212,8 @@ func checkCasRefNoDeref(t *testing.T) {
 	if err != nil || string(after) != string(index) {
 		t.Fatal("index changed", err)
 	}
-	if got, err := r.RefHead(ctx, ref); err != nil || got != next {
-		t.Fatal(got, err)
+	if got, err := r.IntegrationHead(ctx); err != nil || got != next {
+		t.Fatal("engine ref head", got, err)
 	}
 	if _, err := r.CasRef(ctx, ref, base, base); err == nil {
 		t.Fatal("stale CAS accepted")
@@ -621,6 +617,12 @@ func checkGitPushCommitToBranch(t *testing.T) {
 	}
 	if got, err := r.RemoteHead(ctx, "origin", "theora-release"); err != nil || got != child {
 		t.Fatalf("fetched head %s %v", got, err)
+	}
+	gitTest(t, dir, "config", "branch.main.remote", "origin")
+	gitTest(t, dir, "config", "branch.main.merge", "refs/heads/main")
+	gitTest(t, dir, "update-ref", "refs/remotes/origin/main", child)
+	if got, err := r.IntegrationHead(ctx); err != nil || got != child {
+		t.Fatal("remote-tracking head", got, err)
 	}
 	if got := gitTest(t, dir, "for-each-ref", "refs/heads/theora-release"); got != "" {
 		t.Fatalf("created local ref: %s", got)

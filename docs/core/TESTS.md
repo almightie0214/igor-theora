@@ -116,7 +116,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GoalReview — 복수 Task Goal의 마지막 리뷰는 touches를 점유하지 않고 현재 결과 전체를 독립 판정해 pass면 바로 done으로, 지적이면 현재 allowed로 원자적으로 거른 지적 파일을 touches로 저장해 재기동 뒤에도 fix round의 잠금에 쓰며 비거나 상한을 넘으면 등록 합집합을 유지한다. — DESIGN §4.2·§4.3·§4.9
 - GoalIssueCopy — issue는 로컬 Goal의 사본일 뿐이며 생성·댓글·checklist·닫기 실패나 응답 유실이 검증된 Task 병합을 취소하지 않는다. — DESIGN §4.3·§10
 - LocalMain — upstream 없는 프로젝트는 엔진 ref를 통합 head로 쓰고 사용자 main의 dirty·분기·다른 checkout을 덮지 않으며 가능한 경우에만 ff-only로 따라가고, 조상 판정 git 오류는 정상적인 뒤처짐 판정과 다른 WARN(exit_code 포함)을 남긴 후 1분 뒤 재시도하며 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. — DESIGN §4.3·§9·§15.3
-- Maestro — blocked·tell 사건은 제한된 슬롯 밖 Maestro가 이력과 실패 근거로 스스로 판정하고 human만 목적지로 허용하며 상담을 시작하지 않고 같은 Goal의 patch를 포함한 유효한 action만 원자 적용해 성공 뒤 wake하며 다른 Goal patch 거부 뒤에도 run을 계속한다. — DESIGN §12.4·§10.4
+- Maestro — blocked·tell 사건은 제한된 슬롯 밖 Maestro가 이력과 실패 근거로 스스로 판정하고 human만 목적지로 허용하며 상담을 시작하지 않고 같은 Goal의 patch를 포함한 유효한 action만 원자 적용해 성공 뒤 wake하며 다른 Goal patch 거부 뒤에도 run을 계속하며 touches_required 후보는 엔진 goalHead tree에서 읽는다. — DESIGN §12.4·§10.4
 - TaskHandedOver — 사람 넘김은 현재 blocked 원인 뒤의 human escalate·한도에만 성립하고 이미 해결된 사건을 새 질문으로 보이지 않는다. — DESIGN §12.4·§19.1
 - ApprovedRun — 표시한 seq의 유효한 승인만 해당 worktree·제한 환경에서 실행하고 만료·거부는 실행하지 않되 결과 기록 전 재기동에서는 재실행을 허용한다. — DESIGN §10·§12.4
 - BriefRun — 브리핑은 Task·Maestro와 별도로 실행되어 답·원문 지시·사용량 또는 오류를 해당 브리핑에 기록한다. — DESIGN §12.5
@@ -163,7 +163,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - OwnedWorktree — 생성·이동·삭제·중단 뒤 재진입은 소유가 확인된 worktree와 branch만 다루고 재사용된 타인 경로를 지우지 않으며, 소유 detached worktree만 전체 commit id로 그 자리에서 맞춰 추적 수정·untracked·무시 파일을 지우고 소유권·경로·branch·head 검증 실패는 폴더를 바꾸지 않으며, 등록·owner만 남고 .git 연결이 없을 때도 거부하여 상위 사용자 checkout의 HEAD·branch·index·미커밋 내용을 바꾸지 않는다. — DESIGN §9.3
 - CandidateCapture — capture와 submit tree는 gitignore를 지키며 남은 변경·pending merge를 올바른 candidate로 만들고 읽기·salvage는 사용자 index를 바꾸지 않는다. — DESIGN §9.3
 - MergeHead — 깨끗한 병합·충돌 표식·dirty 거부를 구별하고 abort는 병합 전 작업 상태로 돌려준다. — DESIGN §9.3
-- RefPublication — 엔진 ref CAS는 기대 head와 symbolic ref 경계를 지키고 원격 게시·조회는 non-force push의 거절과 fetch한 head를 정확히 돌려준다. — DESIGN §4.3·§9
+- RefPublication — 엔진 ref CAS는 기대 head와 symbolic ref 경계를 지키고 원격 게시·조회는 non-force push의 거절과 fetch한 head를 정확히 돌려주며, IntegrationHead는 fetch 없이 upstream tracking·엔진 ref·ref가 없을 때 로컬 브랜치 순으로 고르고 조회 오류를 반환한다. — DESIGN §4.3·§9
 - TreeReads — commit·staged blob·diff·조상 관계·upstream 조회는 요청한 판본과 literal 경로만 읽고 없거나 유효하지 않은 대상을 오류와 구별한다. — DESIGN §9
 - LocalBranchAdvance — checkout된 사용자 branch만 기대 head에서 ff-only로 전진시키며 dirty·다른 checkout·분기 상태를 덮지 않는다. — DESIGN §4.3·§9
 - GitSafety — 엔진 Git 명령은 금지 인자·상속 GIT 환경을 차단하고 hook·fsmonitor 및 읽기 명령의 외부 diff·textconv를 억제하며, 네트워크 분류 명령(fetch·push·ls-remote·clone)만 system 설정을 읽게 하고 로컬 명령은 그대로 숨기며, 오류에 private 경로·자격을 내보내지 않고 실패 원인을 원문 없이 고정 이름으로 분류한다. — DESIGN §9.1·§9.2·§13
@@ -253,7 +253,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## cmd/theora
 
-- EngineHost — 프로젝트 밖에서도 홈 부모·자식의 OS 잠금 하나로 등록 프로젝트를 돌리고, 중복 기동·부모만 종료된 자식 잔존·정비와의 경합을 거부하며, 정규화한 등록 프로젝트 참가·실패 격리·worker 합류 뒤 이탈·재등록·계약 0 최초 활성화·냉기동 완료 인계·공유 설정 판본·provider 대화 키를 유지하고 protocol 2 부모 아래에서는 작업 없이 끝난다. 실제 호스트의 계약 0 halt는 합류·기록·후보 정리 성공 뒤 exit 3으로 이어지고, stop·Ctrl+C는 후보를 정리한 정상 종료이며 정리 실패는 재기동 성공으로 숨기지 않는다. — DESIGN §4.5·§4.10·§8·§15.1–§15.4·§15.7
+- EngineHost — 프로젝트 밖에서도 홈 부모·자식의 OS 잠금 하나로 등록 프로젝트를 돌리고, 중복 기동·부모만 종료된 자식 잔존·정비와의 경합을 거부하며, 정규화한 등록 프로젝트 참가·실패 격리·worker 합류 뒤 이탈·재등록·계약 0 최초 활성화·냉기동 완료 인계·공유 설정 판본·provider 대화 키를 유지하고 protocol 2 부모 아래에서는 작업 없이 끝난다. 실제 호스트의 계약 0 halt는 합류·기록·후보 정리 성공 뒤 exit 3으로 이어지고, stop·Ctrl+C는 후보를 정리한 정상 종료이며 정리 실패는 재기동 성공으로 숨기지 않는다. Theora 규칙 표지는 로컬 checkout이 아닌 통합 head tree에서 읽고 head 조회 오류를 반환한다. — DESIGN §4.5·§4.10·§8·§12.1·§15.1–§15.4·§15.7
 - SharedSlots — 프로젝트들의 합친 자리 취득은 한도 안에서 그룹 전체로만 이루어지고 반납은 기다리는 프로젝트를 깨우며 프로젝트 안의 우선순위 양보를 유지한다. — DESIGN §4.5
 - HostReplace — 소스 프로젝트 하나만 재빌드하며 소스 인계는 기존 worker 합류 뒤 새 엔진을 깨우고, 수용한 후보와 교체 대기·3분 상한을 유지하여 모든 프로젝트의 안전 snapshot 아래 함께 교체하고, 실제 호스트 교체 결정의 시각·head는 마지막 프로젝트 snapshot 뒤에도 홈 last_restart에 남는다. — DESIGN §15.4·§15.6
 
@@ -284,10 +284,10 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GoalCommands — Goal 등록·갱신·닫기·issue 명령은 CLI와 HTTP에서 같은 검증·원자성을 사용하고 issue 실패에도 로컬 Goal을 정본으로 두며, CLI goal show는 같은 읽기 snapshot의 저장 카드를 goal add 형식 JSON으로 읽기 전용 출력하고 DB 부재·지원하지 않는 schema에서도 파일·표를 만들지 않는다. — DESIGN §10.3·§10.4
 - TaskCommands — retry·answer·tell·grant·approve는 현재 대상·질문·표시 seq를 검사하고 같은 store transaction으로 처리해 성공 뒤에만 wake한다. — DESIGN §10.4
 - NumberArguments — Goal·Task 표시 번호는 재사용하지 않으며 명령 인자는 기존 slug를 우선하고 자기 프로젝트 접두를 대소문자 무시로 받아 같은 대상을 가리키되 다른 프로젝트 접두와 잘못된 접두·없는 번호는 exit 2로 상태 변경 없이 거부하고, 목록 읽기 실패의 번호 인자는 표시용 G로 판정하지 않고 exit 1로 거부하되 slug는 허용하며, CLI status·Goal 시작/종료·attempt 표는 등록 접두를 쓰고 목록 파일 없음·미등록·읽기 실패의 표시는 G를 쓴다. — DESIGN §10.1·§10.4·§10.5·§10.7
-- StatusOutput — status는 미완료 중심의 Goal·Task·대기·현재 엔진·Maestro 정보를 표시하고 지정 대상·전체 조회·비교 실패를 구별하며, 바이너리·부모 revision의 로컬 main 비교는 조회 출처와 무관하게 홈 source_project의 설정 브랜치만 쓰고 소스 없음은 생략·잘못된 소스는 대체 없이 비교 오류로 표시한다. — DESIGN §10
+- StatusOutput — status는 미완료 중심의 Goal·Task·대기·현재 엔진·Maestro 정보를 표시하고 지정 대상·전체 조회·비교 실패를 구별하며, 바이너리·부모 revision의 통합 head 비교는 조회 출처와 무관하게 홈 source_project의 설정 브랜치로 고른 통합 head만 쓰고 소스 없음은 생략·잘못된 소스는 대체 없이 비교 오류로 표시한다. — DESIGN §10
 - LogOutput — 텍스트와 원문 log는 run별 사건 순서와 원문 대화를 보존하고 잘못된 참조를 정상 대화로 출력하지 않는다. — DESIGN §10.6
 - UsageOutput — 사용량·회고·attempt 명령은 지정 기간·필터의 캐시 제외 입력·전체 입력·출력과 판정 추정 비용을 구별해 보여 준다. — DESIGN §10.7·§8.5·§12.9
-- GateCommand — gate 명령은 엔진과 같은 현재 tree 정의·affected·없음 규칙으로 실행하고 결과·revision·exit를 보고한다. — DESIGN §6·§10
+- GateCommand — gate 명령은 현재 tree 정의·affected·없음 규칙으로 실행하고 결과·revision·exit를 보고하며, run 시작 검사는 통합 head의 정의가 잘못되면 거부하고 없으면 INFO gate: none으로 허용한다. — DESIGN §6·§10
 - UICheck — uicheck는 fixture 콘솔 화면을 정해진 수만큼 캡처해 모두 캡처한 뒤 각각 asset 하나와 질문 표로 판정을 요청하고, enabled 질문의 임계값 초과만 실패로 하며 판정 꺼짐·캡처 실패는 요청 없이, Jev 요청 오류는 요청 뒤에 SKIPPED로 통과시키되 SKIPPED도 요약과 `--out` 보고서를 남기고, calibrate는 캡처를 먼저 모두 끝낸 뒤 질문별 AUROC와 두 집합을 분리하는 임계값을 내되 양성·음성 표본은 그 질문 행의 적용 화면과 그 행의 변형에서만 만든다. 명령 초기화는 캡처 홈 격리 전에 판정 설정·자격 출처를 정해 일반 검사·보정·키 없는 URL·꺼짐을 원래 홈에서 판정하고, 캡처 API에는 원래 설정·계정·등록 목록을 노출하지 않는다. — DESIGN §14.2·§10·§11.6
 - LoginAccounts — 등록 표·설정의 provider ID와 생성자 대응이 같고 추가한 키 provider도 auth 파일로 로드·요청하며, CLI는 Login인 항목만 받고 로그인·logout은 다음 계정 연결·지정 계정 해제와 엔진 알림을 한다. — DESIGN §8.1·§8.4
 - AccountSelection — 요청은 역할 모델·계정 순서를 따르며 거부·모델 미지원·사용량·크레딧에 따라 같은 요청을 다음 유효 대상으로 보내고 창이 부족한 대상에는 보내지 않고, reasoning은 provider 출처·계정 전환 규칙대로 전달하며 Claude 요청·응답에만 고정 5m 캐시 시간을 붙이고 실제 송신 강도·tier를 응답에 남기며 Refresh는 마지막 계정·송신 값을 유지하고 quota 헤더 외 상태를 바꾸지 않는다. — DESIGN §8.4·§8.5

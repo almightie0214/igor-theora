@@ -247,6 +247,7 @@ func TestMaestro(t *testing.T) {
 		{"MaestroRetryCap", caseMaestroRetryCap},
 		{"MaestroHandsToHuman", caseMaestroHandsToHuman},
 		{"MaestroHistoryOnly", caseMaestroHistoryOnly},
+		{"MaestroTouchesCandidates", caseMaestroTouchesCandidates},
 	})
 }
 

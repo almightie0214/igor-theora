@@ -266,6 +266,17 @@ func (g *fakeGitBound) Head(ctx context.Context) (string, error) {
 	defer g.state.mu.Unlock()
 	return g.state.branches[g.branch], err
 }
+func (g *fakeGitBound) IntegrationHead(ctx context.Context) (string, error) {
+	err := g.begin(ctx, "IntegrationHead", g.branch)
+	defer g.state.mu.Unlock()
+	if head, ok := g.state.tracking[g.branch]; ok {
+		return head, err
+	}
+	if head := g.state.branches["refs/theora/"+g.branch]; head != "" {
+		return head, err
+	}
+	return g.state.branches[g.branch], err
+}
 func (g *fakeGitBound) BranchHead(ctx context.Context, branch string) (string, bool, error) {
 	err := g.begin(ctx, "BranchHead", branch)
 	defer g.state.mu.Unlock()

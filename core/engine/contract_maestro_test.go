@@ -110,6 +110,20 @@ func caseMaestroUpdatesGoalPatch(t *testing.T) {
 	}
 }
 
+func caseMaestroTouchesCandidates(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	head := f.commit(map[string]string{"integrated.txt": "published\n"})
+	f.moveMain(head)
+	f.resetHead(f.base)
+	actions := maestroActions{ctx: f.ctx, engine: f.e, task: ref(f.task("t1"))}
+	err := actions.AddGoal([]byte(`{"id":"g2","title":"파일을 바꾼다","spec":"integrated.txt 파일을 바꾼다","tasks":[{"id":"change","title":"파일을 바꾼다","spec":"integrated.txt 파일을 바꾼다"}]}`))
+	if err == nil {
+		t.Fatal("missing touches accepted")
+	}
+	requireText(t, err.Error(), "touches_required", "후보: integrated.txt")
+}
+
 func caseMaestroRetryCap(t *testing.T) {
 
 	t.Parallel()

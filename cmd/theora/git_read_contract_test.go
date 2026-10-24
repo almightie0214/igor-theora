@@ -12,13 +12,15 @@ import (
 )
 
 type readStub struct {
-	head            string
-	changed, exists bool
-	files           map[string][]byte
-	err             error
+	head              string
+	changed, exists   bool
+	files, localFiles map[string][]byte
+	err               error
 }
 
-func (f readStub) Head(context.Context) (string, error) { return f.head, f.err }
+func (f readStub) Head(context.Context) (string, error) { return "local-head", f.err }
+
+func (f readStub) IntegrationHead(context.Context) (string, error) { return f.head, f.err }
 
 func (f readStub) CommitExists(context.Context, string) (bool, error) { return f.exists, f.err }
 
@@ -30,10 +32,13 @@ func (f readStub) FileAt(_ context.Context, head, path string) ([]byte, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
-	if head != f.head {
+	files := f.files
+	if head == "local-head" {
+		files = f.localFiles
+	} else if head != f.head {
 		return nil, errors.New("wrong head")
 	}
-	if b, ok := f.files[path]; ok {
+	if b, ok := files[path]; ok {
 		return b, nil
 	}
 	return nil, gitops.ErrFileNotFound
@@ -63,10 +68,19 @@ func statusGitCases(t *testing.T) {
 			metadata := func(_ context.Context, _ string, args ...string) ([]byte, error) {
 				switch args[0] {
 				case "merge-base":
+					if args[len(args)-1] != "head" {
+						t.Fatal("ancestor comparison did not use integration head", args)
+					}
 					return nil, nil
 				case "rev-list":
+					if args[len(args)-1] != "old..head" {
+						t.Fatal("commit count did not use integration head", args)
+					}
 					return []byte("2\n"), nil
 				case "diff":
+					if args[5] != "head" {
+						t.Fatal("parent comparison did not use integration head", args)
+					}
 					return []byte("cmd/theora/parent.go\n"), nil
 				}
 				t.Fatalf("unexpected metadata read %q", args)
@@ -88,22 +102,26 @@ func statusGitCases(t *testing.T) {
 
 func gateGitCases(t *testing.T) {
 	testHome(t)
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	for _, tc := range []struct {
-		name  string
-		files map[string][]byte
-		err   error
-		bad   bool
+		name              string
+		files, localFiles map[string][]byte
+		err               error
+		bad, absent       bool
 	}{
 		{name: "valid", files: map[string][]byte{"theora.gate.json": []byte(`{"commands":[["go","test","./..."]]}`)}},
-		{name: "absent", files: map[string][]byte{"go.mod": []byte("module fixture")}},
+		{name: "absent", files: map[string][]byte{"go.mod": []byte("module fixture")}, localFiles: map[string][]byte{"theora.gate.json": []byte(`{"commands":[]}`)}, absent: true},
 		{name: "invalid", files: map[string][]byte{"theora.gate.json": []byte(`{"commands":[]}`)}, bad: true},
 		{name: "read-error", err: errors.New("injected file read error"), bad: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := requireRunGate(contractContext(t), readStub{head: "head", files: tc.files, err: tc.err}, logger)
+			var logs strings.Builder
+			logger := slog.New(slog.NewTextHandler(&logs, nil))
+			err := requireRunGate(contractContext(t), readStub{head: "head", files: tc.files, localFiles: tc.localFiles, err: tc.err}, logger)
 			if (err != nil) != tc.bad {
 				t.Fatal(err)
+			}
+			if strings.Contains(logs.String(), `level=INFO msg="gate: none"`) != tc.absent {
+				t.Fatal("absent gate log", logs.String())
 			}
 		})
 	}

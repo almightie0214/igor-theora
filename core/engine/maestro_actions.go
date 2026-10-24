@@ -85,15 +85,11 @@ func (a maestroActions) goalSpecError(data []byte, err error) error {
 	if !errors.As(err, &invalid) || invalid.Rule != "touches_required" {
 		return err
 	}
-	repo, listErr := a.engine.repo(a.ctx, a.engine.deps.Branch)
-	if listErr != nil {
-		return fmt.Errorf("%w (cannot open repository for touches candidates)", err)
-	}
-	head, listErr := repo.Head(a.ctx)
+	head, listErr := a.engine.goalHead(a.ctx, a.task.GoalID)
 	if listErr != nil {
 		return fmt.Errorf("%w (cannot read repository head for touches candidates)", err)
 	}
-	files, listErr := repo.BaseTreeFiles(a.ctx, head)
+	files, listErr := a.engine.deps.Git.BaseTreeFiles(a.ctx, head)
 	if listErr != nil {
 		return fmt.Errorf("%w (cannot list repository head for touches candidates)", err)
 	}
