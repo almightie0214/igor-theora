@@ -27,7 +27,7 @@ func telegramStatus(ctx context.Context, s *store.Store, project string, now tim
 	if err != nil {
 		return "", err
 	}
-	engine := telegramControlText(c) + lang.Text(code, "\n엔진 ") + snapshot.Engine["state"].(string)
+	engine := controlLine(c) + lang.Text(code, "\n엔진 ") + snapshot.Engine["state"].(string)
 	for _, key := range []string{"auth_paused", "push_failed"} {
 		if v := snapshot.Engine[key]; v != nil {
 			text, _ := json.Marshal(v)
@@ -58,21 +58,6 @@ func telegramStatus(ctx context.Context, s *store.Store, project string, now tim
 	}
 	sections := []telegramSection{{title: engine}, running, inbox, quota}
 	return telegramStatusSections(sections), nil
-}
-
-func telegramControlText(c store.RunControl) string {
-	code := lang.Current()
-	line := controlLine(c)
-	prefix, state, found := strings.Cut(line, ": ")
-	if !found {
-		return line
-	}
-	suffix := ""
-	if c.Target != "" {
-		suffix = " (" + c.Target + ")"
-		state = strings.TrimSuffix(state, suffix)
-	}
-	return lang.Text(code, prefix+": ") + lang.Text(code, state) + suffix
 }
 
 func telegramQuotaStatus(ctx context.Context, s *store.Store, now time.Time) (telegramSection, error) {

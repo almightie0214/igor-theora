@@ -242,7 +242,7 @@ func (b *telegramBot) control(ctx context.Context, s *store.Store, command strin
 		return b.clean(strings.NewReplacer("\n", " ", "\r", " ").Replace(err.Error()))
 	}
 	b.signals.publish(1)
-	return telegramControlText(result.Control)
+	return controlLine(result.Control)
 }
 
 func telegramControlHelp(ctx context.Context, s *store.Store) string {
