@@ -3,8 +3,6 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"os"
 	"path/filepath"
@@ -74,33 +72,13 @@ func caseRunStateWriteFailureDoesNotStopAdmission(t *testing.T) {
 	}
 }
 
-func caseMaestroOnceKeepsChildObservations(t *testing.T) {
+func caseRunStateColdDone(t *testing.T) {
 	t.Parallel()
-	for _, fail := range []bool{false, true} {
-		t.Run(fmt.Sprint(fail), func(t *testing.T) {
-			f := newFixture(t, oneTask(), nil)
-			f.deps.Revision = func() string { return "parent-revision" }
-			initial := runState{BinaryRevision: "child-revision", AuthPaused: &authState{"xai", f.clock.Now()}, PushFailed: &pushState{f.clock.Now(), 2}}
-			f.deps.ObservedState, _ = json.Marshal(initial)
-			f.deps.ParentState = json.RawMessage(`{"restarts":3}`)
-			f.provider.set("t1/maestro", func(context.Context, codex.Request, int) (codex.Response, error) {
-				if fail {
-					return codex.Response{}, codex.ErrProviderUnavailable
-				}
-				return response(toolCall("restart", map[string]any{})), nil
-			})
-			err := MaestroOnce(f.ctx, f.deps, Trigger{Task: ref(f.task("t1"))})
-			var decision *ErrMaestroResult
-			if fail == errors.As(err, &decision) {
-				t.Fatalf("wrong decision: %v", err)
-			}
-			state := readState(t, f)
-			if state.BinaryRevision != "child-revision" || state.AuthPaused == nil || state.AuthPaused.Provider != "xai" || state.PushFailed == nil || state.PushFailed.Count != 2 || string(state.Parent) != string(f.deps.ParentState) {
-				t.Fatalf("lost observations: %+v", state)
-			}
-			if fail != (state.LastRestart != nil) {
-				t.Fatalf("wrong restart observation: %+v", state)
-			}
-		})
+	f := newFixture(t, oneTask(), nil)
+	f.deps.ColdDone = 123
+	f.e = New(f.deps)
+	f.done()
+	if state := readState(t, f); state.ColdDone != 123 {
+		t.Fatalf("cold start completion lost: %+v", state)
 	}
 }

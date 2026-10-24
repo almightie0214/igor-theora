@@ -374,7 +374,7 @@ func executionBody(id, scope, action, target string, generation int64) string {
 }
 
 func readyConsoleExecution(t *testing.T, project string) <-chan struct{} {
-	if err := writeParentState(project, parentState{PID: os.Getpid(), ExecutionContract: 1}); err != nil {
+	if err := writeParentState(project, parentState{PID: os.Getpid(), ExecutionContract: 1, Protocol: 1}); err != nil {
 		t.Fatal(err)
 	}
 	writeTestFile(t, filepath.Join(project, ".theora", "data", "run.lock"), fmt.Sprint(os.Getpid()))

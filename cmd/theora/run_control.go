@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -175,21 +174,11 @@ func executionCommand(ctx context.Context, s *store.Store, project, scope, actio
 	return resultCode(err), err
 }
 
-func executionRunFlags(ctx context.Context, a arguments, project string) error {
+func executionRunFlags(a arguments) error {
 	if !a.untilSet && a.until == "" {
 		return nil
 	}
-	contract, err := projectExecutionContract(ctx, project)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil // A new contract-0 project has no database yet.
-	}
-	if err != nil {
-		return err
-	}
-	if contract == 1 {
-		return errors.New(lang.Text(lang.Current(), "--until은 제거되었습니다. start [goal[/task]]을 사용하세요"))
-	}
-	return nil
+	return errors.New(lang.Text(lang.Current(), "--until은 제거되었습니다. start [goal[/task]]을 사용하세요"))
 }
 
 func waitControlHalt(ctx context.Context, s *store.Store, project string, child int, limit time.Duration) error {

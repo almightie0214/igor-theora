@@ -225,9 +225,8 @@ func projectBusy(project string) string {
 	if pid := readRunPID(project); pid > 0 {
 		return fmt.Sprintf(lang.Text(language, "엔진이 실행 중이다 (pid %d)"), pid)
 	}
-	if state, err := readRunState(project); err == nil {
-		var parent parentState
-		if json.Unmarshal(state["parent"], &parent) == nil && parent.PID > 0 && processAlive(parent.PID) {
+	if parent, err := readParentState(project); err == nil {
+		if parent.PID > 0 && processAlive(parent.PID) {
 			return fmt.Sprintf(lang.Text(language, "엔진이 실행 중이다 (pid %d)"), parent.PID)
 		}
 	}

@@ -18,7 +18,7 @@ type MaestroResult struct {
 	Decision    *DesignChoice `json:"decision,omitempty"`
 }
 
-const maestroToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there is no run or writing tool. add_goal, update_goal and request_run continue the run. After request_run, end with escalate explicitly to human. End with answer, grant_budget, retry, close_goal, reply or escalate; restart is available only in MaestroOnce mode. A rejected action returns a tool error and does not end the run."
+const maestroToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there is no run or writing tool. add_goal, update_goal and request_run continue the run. After request_run, end with escalate explicitly to human. End with answer, grant_budget, retry, close_goal, reply or escalate. A rejected action returns a tool error and does not end the run."
 
 func (l *loop) maestroValues(call codex.Item, key string) (string, string, error) {
 	if call.Name != "escalate" {
@@ -75,9 +75,6 @@ func specTools(s Spec) []codex.ToolSpec {
 		visible = append(visible, tool)
 	}
 	tools = visible
-	if s.Role == "maestro" && s.MaestroOnce {
-		tools = append(tools, toolSchema("restart", "Request that the parent restart its child and end the run.", "", map[string]any{}))
-	}
 	if len(s.Skills) > 0 {
 		tools = append(tools, skillSchema(s.Skills))
 	}
@@ -91,7 +88,7 @@ func (l *loop) maestroCall(call codex.Item) (bool, string, error) {
 	if call.Name == "request_run" {
 		return false, l.requestRun(call.Arguments), nil
 	}
-	key, known := maestroArgument(call.Name, l.spec.MaestroOnce)
+	key, known := maestroArgument(call.Name)
 	if !known {
 		return false, "", nil
 	}
@@ -154,14 +151,12 @@ func (l *loop) requestRun(raw string) string {
 	return "ok"
 }
 
-func maestroArgument(name string, once bool) (string, bool) {
+func maestroArgument(name string) (string, bool) {
 	switch name {
 	case "answer", "reply":
 		return "text", true
 	case "close_goal", "escalate", "grant_budget", "retry":
 		return "reason", true
-	case "restart":
-		return "", once
 	case "add_goal", "update_goal":
 		return "goal", true
 	}
@@ -214,7 +209,7 @@ func (l *loop) maestroAction(name, value string) error {
 		}
 	}
 	switch name {
-	case "reply", "escalate", "restart":
+	case "reply", "escalate":
 		return nil
 	}
 	if l.spec.Actions == nil {

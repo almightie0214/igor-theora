@@ -435,6 +435,12 @@ func consoleTaskNotice(t consoleRow) consoleRow {
 }
 
 func consoleSystemInbox(d *consoleData) {
+	if notice := consoleRestartNotice(d.Engine); notice != nil {
+		d.Inbox = append(d.Inbox, notice)
+	}
+	if at, _ := d.Engine["restart_steady"].(string); at != "" {
+		d.Inbox = append(d.Inbox, consoleRow{"kind": "restart_steady", "key": "restart-steady:" + at, "title": lang.Text(lang.Current(), "엔진이 다시 정상으로 돕니다"), "text": "", "at": at})
+	}
 	if notice := consoleStopNotice(d.Engine); notice != nil {
 		d.Inbox = append(d.Inbox, notice)
 	}
@@ -449,6 +455,9 @@ func consoleSystemInbox(d *consoleData) {
 }
 
 func consoleStopNotice(row consoleRow) consoleRow {
+	if row["state"] == "stopped" && row["parent_restart_required"] == true {
+		return consoleRow{"kind": "engine_stopped", "key": "parent-restart-required", "title": lang.Text(lang.Current(), "엔진을 다시 켜야 합니다"), "text": ""}
+	}
 	at, _ := row["stopped_at"].(string)
 	reason, _ := row["stop_reason"].(string)
 	if row["state"] != "stopped" || at == "" {
@@ -482,8 +491,10 @@ func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	var parent parentState
-	_ = json.Unmarshal(state["parent"], &parent)
+	parent, err := readParentState(project)
+	if err != nil {
+		return nil, err
+	}
 	var revision string
 	_ = json.Unmarshal(state["binary_revision"], &revision)
 	pid := 0
@@ -501,6 +512,8 @@ func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
 			row[key] = raw
 		}
 	}
+	row["restart_failing"], row["restart_steady"] = parent.RestartFailing, parent.RestartSteady
+	row["parent_restart_required"] = string(state["parent_restart_required"]) == "true"
 	var waits map[string][]string
 	if err := json.Unmarshal(state["touch_waits"], &waits); len(state["touch_waits"]) > 0 && err != nil {
 		return nil, fmt.Errorf("decode touch_waits: %w", err)

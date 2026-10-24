@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -116,8 +115,7 @@ func consoleMenuStart(t *testing.T, mode string) {
 			return 0, nil, errors.New("injected launch failure")
 		}
 
-		opts := parentTestOptions(binary, io.Discard, io.Discard)
-		if code, err := writeParentControl(context.Background(), dir, []string{"run", "--child"}, opts); code != 0 || err != nil {
+		if code, err := writeChildControl(context.Background(), dir, arguments{}); code != 0 || err != nil {
 			t.Error(code, err)
 		}
 		readyConsoleExecution(t, dir)

@@ -376,9 +376,6 @@ func (l *loop) finishTools() string {
 	case "designer", "briefer":
 		return "`reply`"
 	case "maestro":
-		if l.spec.MaestroOnce {
-			return "`answer`·`retry`·`grant_budget`·`close_goal`·`reply`·`escalate`·`restart` 중 하나"
-		}
 		return "`answer`·`retry`·`grant_budget`·`close_goal`·`reply`·`escalate` 중 하나"
 	}
 	return "종료 tool"

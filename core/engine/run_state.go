@@ -39,7 +39,7 @@ type runState struct {
 	WriterPID         int                 `json:"writer_pid"`
 	Rebuild           *rebuildState       `json:"rebuild,omitempty"`
 	LocalMainDiverged *localMainState     `json:"local_main_diverged,omitempty"`
-	Parent            json.RawMessage     `json:"parent,omitempty"`
+	ColdDone          int                 `json:"cold_done,omitempty"`
 	BinaryRevision    string              `json:"binary_revision"`
 	AuthPaused        *authState          `json:"auth_paused"`
 	PushFailed        *pushState          `json:"push_failed"`

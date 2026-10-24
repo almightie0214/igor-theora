@@ -32,13 +32,19 @@ func readRunState(project string) (map[string]json.RawMessage, error) {
 	return state, err
 }
 
-func writeParentState(project string, parent parentState) error {
-	state, err := readRunState(project)
-	if err != nil {
-		return err
+func readParentState(project string) (parentState, error) {
+	var state parentState
+	data, err := os.ReadFile(filepath.Join(project, ".theora", "data", "parent.state"))
+	if errors.Is(err, os.ErrNotExist) {
+		return state, nil
 	}
-	// parentState contains only integers and strings, so marshaling cannot fail.
-	state["parent"], _ = json.Marshal(parent)
+	if err == nil {
+		err = json.Unmarshal(data, &state)
+	}
+	return state, err
+}
+
+func writeParentState(project string, parent parentState) error {
 	dir := filepath.Join(project, ".theora", "data")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -48,11 +54,11 @@ func writeParentState(project string, parent parentState) error {
 		return err
 	}
 	defer os.Remove(file.Name())
-	writeErr := json.NewEncoder(file).Encode(state)
+	writeErr := json.NewEncoder(file).Encode(parent)
 	if err := errors.Join(writeErr, file.Close()); err != nil {
 		return err
 	}
-	if err := os.Rename(file.Name(), filepath.Join(dir, "run.state")); err != nil {
+	if err := os.Rename(file.Name(), filepath.Join(dir, "parent.state")); err != nil {
 		return err
 	}
 	sendChange(project, []string{"run.state"})
@@ -104,12 +110,10 @@ func engineLine(ctx context.Context, project string) string {
 	} else {
 		line += lang.Text(language, " · 마지막 바이너리 ") + commitCell(revision)
 	}
-	state, err := readRunState(project)
+	parent, err := readParentState(project)
 	if err != nil {
 		return line + lang.Text(language, " · main 비교 실패: ") + reasonCell(err.Error())
 	}
-	var parent parentState
-	_ = json.Unmarshal(state["parent"], &parent)
 	if (!running || revision == "") && parent.Revision == "" {
 		return line
 	}

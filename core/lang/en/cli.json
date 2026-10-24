@@ -1,4 +1,7 @@
 {
+  "--cold-start에는 내부 자식과 부모 pid가 필요합니다": "--cold-start requires an internal child and parent pid",
+  "냉기동 부모 pid가 일치하지 않습니다": "Cold-start parent pid does not match",
+  "자식이 실행 계약 %d을 지원하지 않습니다": "The child does not support execution contract %d",
   "실행 선택: generation=%d auto_start=%t · running %d · paused %d · waiting %d · stopping %d · unselected %d\n": "Execution selection: generation=%d auto_start=%t · running %d · paused %d · waiting %d · stopping %d · unselected %d\n",
   "목록에서 뺐다: %s\n": "Removed from the list: %s\n",
   "%w: 이름은 비어 있을 수 없다": "%w: name must not be empty",
@@ -99,7 +102,7 @@
   "실행 중인 UI 없음": "No running UI",
   "엔진이 꺼져 있다": "Engine is off",
   "여기까지 실행 중": "Running until target",
-  "이미 실행 중인 theora run(pid %d). theora가 아니면 .theora/data/run.state의 parent.pid를 0으로 고친 뒤 다시 실행하라": "theora run is already running (pid %d). If it is not theora, set parent.pid to 0 in .theora/data/run.state and run again",
+  "이미 실행 중인 theora run(pid %d). theora가 아니면 .theora/data/parent.state의 pid를 0으로 고친 뒤 다시 실행하라": "theora run is already running (pid %d). If it is not theora, set pid to 0 in .theora/data/parent.state and run again",
   "정지": "Stopped",
   "종료 요청 (중단·정리 확인 중)": "Stop requested (checking cancellation and cleanup)",
   "종료 중": "Stopping",

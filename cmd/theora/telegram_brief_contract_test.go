@@ -2,11 +2,9 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"github.com/almightie0214/igor-theora/core/store"
 	"net"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -55,7 +53,9 @@ func briefEngineState(t *testing.T, b *telegramBot, running bool) {
 	if running {
 		pid = os.Getpid()
 	}
-	writeTestFile(t, filepath.Join(b.project, ".theora", "data", "run.state"), fmt.Sprintf(`{"parent":{"pid":%d}}`, pid))
+	if err := writeParentState(b.project, parentState{PID: pid}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func checkBriefAdmission(t *testing.T, b *telegramBot, s *store.Store, api *telegramFixture) {

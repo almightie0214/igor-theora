@@ -395,7 +395,7 @@ func TestEngineState(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"RunStateShowsAuthPause", caseRunStateShowsAuthPause},
 		{"RunStateWriteFailureDoesNotStopAdmission", caseRunStateWriteFailureDoesNotStopAdmission},
-		{"MaestroOnceKeepsChildObservations", caseMaestroOnceKeepsChildObservations},
+		{"RunStateColdDone", caseRunStateColdDone},
 	})
 }
 

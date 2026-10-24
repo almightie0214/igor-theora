@@ -155,7 +155,7 @@ func (e *Engine) startMaestro(ctx context.Context) error {
 	}
 	e.deps.Logger.Info("stage started", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "maestro")
 	e.startBackground(ctx, &e.maestro, &backgroundJob{runID: a.runID}, func(workCtx context.Context) error {
-		return e.runMaestroMode(workCtx, a, packet, false)
+		return e.runMaestroMode(workCtx, a, packet)
 	})
 	return nil
 }
@@ -183,14 +183,13 @@ func (e *Engine) maestroLimit(ctx context.Context, run store.Run, afterSeq int64
 	return e.deps.Store.AppendEvent(ctx, run.ID, "note", `{"maestro":"limit reached"}`, e.deps.Clock.Now())
 }
 
-func (e *Engine) runMaestroMode(ctx context.Context, a *attemptState, packet string, once bool) error {
+func (e *Engine) runMaestroMode(ctx context.Context, a *attemptState, packet string) error {
 	err := e.removeTaskTree(ctx, a.worktree, "")
 	if err == nil {
 		err = e.deps.Git.AddWorktree(ctx, a.worktree, "", a.base)
 	}
 	if err == nil {
 		spec := e.agentSpec(ctx, a, "maestro")
-		spec.MaestroOnce = once
 		spec.Packet, spec.CacheKey = packet, fmt.Sprintf("%s/%s/maestro", a.task.GoalID, a.task.ID)
 		spec.Actions = maestroActions{ctx, e, ref(a.task)}
 		var result agent.Result
@@ -212,11 +211,7 @@ func (e *Engine) runMaestroMode(ctx context.Context, a *attemptState, packet str
 	if closeErr != nil {
 		return closeErr
 	}
-	cleanupErr := e.removeTaskTree(writeCtx, a.worktree, "")
-	if once {
-		return errors.Join(err, cleanupErr)
-	}
-	return cleanupErr
+	return e.removeTaskTree(writeCtx, a.worktree, "")
 }
 
 // Startup discards interrupted Maestro reads and continues no attempt work or budget; a blocked Task may still have an open Maestro run.

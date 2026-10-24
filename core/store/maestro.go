@@ -98,7 +98,7 @@ func (s *Store) CountAutomaticMaestroRuns(ctx context.Context, ref graph.TaskRef
 }
 
 func (s *Store) RecordMaestroTrigger(ctx context.Context, runID int64, kind string, seq int64, at time.Time) error {
-	if kind != "automatic" && kind != "message" && kind != "parent" {
+	if kind != "automatic" && kind != "message" {
 		return fmt.Errorf("invalid Maestro trigger: %q", kind)
 	}
 	trigger := map[string]any{"kind": kind, "message_seq": seq}

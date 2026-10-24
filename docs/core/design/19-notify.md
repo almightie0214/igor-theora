@@ -13,11 +13,13 @@ Task의 질문·막힘을 사람에게 보일지는 `engine.TaskHandedOver` 한 
 - 🧭 넘김 통지는 사람 대상 `escalate`·한도 도달이다. 콘솔은 현재 넘김 판정이 참일 때만 표시하며, 닫힌 Goal의 Task 알림은 제외한다.
 - 등록 준비 설계는 Task 넘김과 별개로 사람이 등록을 선택할 일이다. `DesignReady`가 판정한 현재 PASS 판본만 콘솔에 보이며 Telegram에는 보내지 않는다.
 
+부모의 반복 재기동 실패는 Task의 사람 넘김과 별개인 프로세스 알림이다. UI는 parent.state의 `restart_failing` 시작 시각을 사건으로 삼아 `엔진이 반복해서 멈추고 있습니다`와 횟수·마지막 종료 코드·stderr 첫 줄을 받은편지함과 Telegram에 보인다. 같은 실패 묶음의 횟수 갱신은 새 알림을 만들지 않는다. `restart_steady`가 생기면 `엔진이 다시 정상으로 돕니다`를 사건당 한 번 알리고 실패 행은 제거한다. 부모가 계속 재시도하므로 이 알림은 재시작 승인 요청이 아니며 Maestro run이나 Task 질문을 만들지 않는다. 문구는 다른 플랫폼 문구와 같은 언어 경계를 따른다.
+
 ### 19.2 받은편지함 행과 이동
 
 콘솔은 모든 등록 프로젝트의 `inbox`를 합쳐 보드 필터와 무관하게 보인다. 출처별 SSE base와 rows에는 시작 프로젝트뿐 아니라 외부 프로젝트의 inbox도 실으며, 행의 `project`·`project_name`으로 출처와 이름을 보인다. 같은 Goal·Task·대화 id나 사건 key가 프로젝트마다 반복될 수 있으므로 브라우저의 항목·포커스·임시 숨김 키는 `(project,key)`다. 처리·등록·대화 이동은 행의 출처로 가고, Task 상태 조회도 그 출처의 행만 사용한다. Telegram은 연결된 프로젝트만 다룬다.
 
-snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 넘김·한도(`maestro`), 명령 승인(`run_request`), 자가개선(`retro`), 등록 준비 설계(`design_ready`), 비서 분석(`handover`), 엔진 정지(`engine_stopped`), 인증 중단(`auth_paused`), 전송 실패(`push_failed`) 행이 들어간다. 행은 종류에 따라 `kind`, `id`, `goal`, `task`, `seq`, `task_title`, `title`, `text`, `at`, `url`, `run`, `limit_seq`, `key`를 가진다. 대화로 이동하는 행은 `chat`을 가진다. 명령 승인 행의 `seq`는 승인 요청 사건 번호이며 `argv`도 담는다.
+snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 넘김·한도(`maestro`), 명령 승인(`run_request`), 자가개선(`retro`), 등록 준비 설계(`design_ready`), 비서 분석(`handover`), 엔진 정지(`engine_stopped`), 인증 중단(`auth_paused`), 전송 실패(`push_failed`)와 반복 재기동 실패(`restart_failing`)·정상화(`restart_steady`) 행이 들어간다. 행은 종류에 따라 `kind`, `id`, `goal`, `task`, `seq`, `task_title`, `title`, `text`, `at`, `url`, `run`, `limit_seq`, `key`를 가진다. 대화로 이동하는 행은 `chat`을 가진다. 명령 승인 행의 `seq`는 승인 요청 사건 번호이며 `argv`도 담는다.
 
 종은 받은편지함을 열고 닫으며 개수는 보이는 행 수다. 개수 글자는 계속 갱신하되 0이면 숫자 배지를 숨기고, 양수이면 다시 보인다. 받은편지함과 종 밖을 누르면 닫히고 그 클릭의 원래 동작은 그대로 일어난다. Esc로 닫으면 포커스는 종으로 돌아간다. 열린 열 필터·메뉴·대화상자가 Esc를 먼저 소비하며, 받은편지함이 닫혀 있을 때 Esc는 포커스를 옮기지 않는다. 안쪽을 눌러도 닫히지 않지만 자가개선 카드의 상담 시작 창 열기와 등록 준비 설계의 대화 이동은 아래 규칙대로 닫는다. 종의 `aria-expanded`는 모든 여닫기 경로에서 열림 상태를 따른다. 여닫기는 한 함수에서 `hidden`과 `aria-expanded`를 함께 바꾸어 화면과 보조기기의 상태가 어긋나지 않게 한다.
 
@@ -28,6 +30,7 @@ snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 넘�
 | Task 질문·막힘·Maestro 넘김 | Task 상세로 이동한다. 예산 부족 막힘에는 예산 승인 동작도 붙는다. |
 | 명령 승인 | argv·사유와 승인·거부를 보인다. 승인 상태나 결과가 이미 있는 요청은 넣지 않는다. 승인은 실행 권한이므로 단순 감추기와 별개다. |
 | 인증 중단 | 계정 설정으로 이동한다. |
+| 반복 재기동 실패·정상화 | `restart-failing:<시작 시각>` 키로 실패 횟수·종료 코드·stderr 첫 줄을 보인다. 정상화되면 실패 행이 빠지고 `restart-steady:<시각>` 키의 정상화 행을 보이며 Task 실행 상태는 바꾸지 않는다. |
 | 자가개선 | 카드 전체가 받은편지함을 닫고 모델·추론 선택 창을 여는 버튼이다. `설계 시작`으로 확정해야 상담을 전송한다. |
 | 비서 분석 | 종류 이름은 `비서 분석`이다. Task 라벨과 답 앞 두 줄을 담은 카드 버튼은 받은편지함을 닫고 `/design/<chat>`으로 간다. 등록 버튼은 없다. |
 | 등록 준비 설계 | 종류 이름은 `설계 등록`이다. 제목·글을 담은 카드 버튼은 받은편지함을 닫고 `/design/<chat>`으로 간다. 형제 `등록` 버튼은 `/design/register`에 chat·goal·revision을 보내 즉시 등록한다. 버튼을 중첩하지 않는다. 성공 토스트는 `Goal <id>를 등록했습니다.`이며 warning은 덧붙이고 실패는 기존 오류 표시를 쓴다. |
@@ -90,6 +93,8 @@ Telegram은 콘솔의 로컬 설정 경로에서 봇 토큰을 등록하고, 봇
 | ⚠️ issue 닫기 실패 | `issue-close:<seq>`. `issue_close_failed` note의 사건 번호별로 Goal 라벨·slug·issue 번호와 직접 닫기 안내를 보낸다(§19.7). |
 | ⚠ 비서 주입 의심 감지 | `assistant-blocked:<run>:<seq>`. `비서가 주입 의심 내용을 표시해 넘겼습니다: <source>`를 보낸다. 모든 대화 run의 감지 사건이 대상이다. |
 | 🛑 엔진 정지 | `engine-stopped:<stopped_at>`. 아래 정지 카드와 같은 원인·시각. |
+| ⚠️ 반복 재기동 실패 | parent.state의 restart_failing 시작 시각별 한 번. `엔진이 반복해서 멈추고 있습니다`와 횟수·종료 코드·stderr 첫 줄. |
+| ✅ 엔진 정상화 | restart_steady 시각별 한 번. `엔진이 다시 정상으로 돕니다`. |
 
 Task 라벨은 `T-<n> | <제목>`, Goal 완료는 `✅ <접두>-<n> | <제목> 완료 (<수> Tasks)` 형식이다. Goal 접두는 알림을 만들 때마다 연결 프로젝트 경로로 등록 목록을 읽어 정한다(§10.1). 목록 파일이 없거나 미등록 프로젝트이면 `G`, 목록 읽기 실패에도 표시만 `G`로 하고 알림은 계속한다. 이미 보낸 문구는 바꾸지 않는다. 일반 알림은 4,000 rune 안으로 자르고 말줄임표를 붙인다. 명령 요청은 argv 일부가 승인 대상으로 오인되지 않도록 자르지 않고 위 대체 안내를 쓴다.
 
@@ -111,7 +116,7 @@ Task 라벨은 `T-<n> | <제목>`, Goal 완료는 `✅ <접두>-<n> | <제목> �
 
 ### 19.6 엔진 정지 카드
 
-부모 상태가 `stopped`이고 `stopped_at`이 있으며 이유가 `exit`·`maestro`·`port`일 때만 콘솔·Telegram에 🛑 알림을 만든다. 사용자 정지나 교체를 위한 종료는 사람이 다시 알아야 할 장애로 취급하지 않는다. 키의 시각은 부모가 기록한 RFC3339Nano UTC 문자열 그대로다. 부모의 기록·초기화는 §15가 소유한다.
+부모 상태가 `stopped`이고 `stopped_at`이 있으며 이유가 `exit`·`port`일 때 콘솔·Telegram에 🛑 알림을 만든다. 저장된 `maestro` 종료 기록도 같은 카드로 읽지만 부모는 이 종료 사유를 새로 만들지 않는다. 사용자 정지나 교체를 위한 종료는 사람이 다시 알아야 할 장애로 취급하지 않는다. 키의 시각은 부모가 기록한 RFC3339Nano UTC 문자열 그대로다. 부모의 기록·초기화는 §15가 소유한다. 자식의 parent_restart_required가 있고 엔진이 꺼졌으면 부모 종료 기록의 유무와 관계없이 `parent-restart-required` 키로 `엔진을 다시 켜야 합니다`를 보인다.
 
 ### 19.7 Goal issue 사본
 

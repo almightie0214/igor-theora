@@ -15,12 +15,11 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Only a newly invoked supported parent may activate; a child under an old parent keeps contract 0.
+// Execution control and the supervisor protocol are independent contracts.
 const executionParentContract = 1
 const executionChildContract = 1
 const executionActivationReady = true
@@ -113,47 +112,26 @@ func checkExecutionColdStart(project string) error {
 func checkChildExecution(ctx context.Context, project string) error {
 	contract, err := projectExecutionContract(ctx, project)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil // An old parent can replace a child before its first store open.
+		contract, err = 0, nil
 	}
 	if err != nil {
 		return err
 	}
-	if contract == 0 {
-		return nil // Child replacement never activates or resets execution intent.
-	}
-	state, err := readRunState(project)
+	parent, err := readParentState(project)
 	if err != nil {
 		return err
 	}
-	var parent parentState
-	if err := json.Unmarshal(state["parent"], &parent); err != nil {
-		return fmt.Errorf("read execution parent: %w", err)
-	}
-	if contract > executionChildContract || parent.ExecutionContract < contract || parent.PID <= 0 || !processAlive(parent.PID) {
-		return fmt.Errorf("execution contract %d requires a supported running parent; restart theora run", contract)
-	}
-	return nil
-}
-
-func checkParentChild(ctx context.Context, project, binary string, opts parentOptions) error {
-	contract, err := projectExecutionContract(ctx, project)
-	if err != nil {
-		return err
-	}
-	return checkExecutionBinary(ctx, binary, contract, opts)
-}
-
-func checkExecutionBinary(ctx context.Context, binary string, contract int, opts parentOptions) error {
-	probe := opts.support
-	if probe == nil {
-		probe = readExecutionSupport
-	}
-	support, err := probe(ctx, binary)
-	if err != nil {
-		return fmt.Errorf("child %s: %w", binary, err)
-	}
-	if support.Child < contract {
-		return fmt.Errorf("child %s supports execution contract %d, database requires %d", binary, support.Child, contract)
+	if contract > executionChildContract || parent.Protocol < 1 || parent.ExecutionContract < contract || parent.PID <= 0 || !processAlive(parent.PID) {
+		state, err := readRunState(project)
+		if err != nil {
+			return err
+		}
+		state["parent_restart_required"] = json.RawMessage("true")
+		delete(state, "parent")
+		if err := writeChildState(project, state); err != nil {
+			return err
+		}
+		return parentRestartRequired{}
 	}
 	return nil
 }
@@ -201,8 +179,8 @@ func controlRun(ctx context.Context, s *store.Store, project, wake, action, targ
 	return applyRunControl(ctx, s, project, wake, action, target)
 }
 
-// The child needs this same lock through backup and activation; the parent identity is published before any child can take it.
-func coldParentControl(ctx context.Context, project string, args []string, opts parentOptions) (code int, err error) {
+// Publish identity under the same lock used by cold child activation and control requests.
+func publishParent(ctx context.Context, project string) (code int, err error) {
 	release, err := lockExecutionControl(ctx, project)
 	if err != nil {
 		return 1, err
@@ -231,13 +209,7 @@ func coldParentControl(ctx context.Context, project string, args []string, opts 
 	if err := checkParent(project); err != nil {
 		return 1, err
 	}
-	if err := checkParentUIExecution(ctx, project, opts); err != nil {
-		return 1, err
-	}
-	if code, err := writeParentControl(ctx, project, args, opts); err != nil {
-		return code, err
-	}
-	err = writeParentState(project, parentState{PID: os.Getpid(), Revision: engine.BinaryRevision(), ExecutionContract: executionParentContract})
+	err = writeParentState(project, parentIdentity(true))
 	return resultCode(err), err
 }
 
@@ -256,7 +228,7 @@ func activateParentExecution(ctx context.Context, project string, s *store.Store
 	return s.ActivateExecution(ctx, file.Name())
 }
 
-// Owned by a newly invoked parent, never by runEngine or next.
+// Only a cold-start child resets execution selection.
 func writeExecutionColdStart(ctx context.Context, s *store.Store, a arguments) error {
 	generation, err := s.ResetExecution(ctx)
 	if err != nil {

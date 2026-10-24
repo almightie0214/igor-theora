@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"github.com/almightie0214/igor-theora/core/config"
 	"io"
 	"os"
@@ -43,12 +42,8 @@ func caseRunParentRefusesSecondParent(t *testing.T) {
 }
 
 func savedParent(t *testing.T, dir string) parentState {
-	state, err := readRunState(dir)
+	parent, err := readParentState(dir)
 	if err != nil {
-		t.Fatal(err)
-	}
-	var parent parentState
-	if err := json.Unmarshal(state["parent"], &parent); err != nil {
 		t.Fatal(err)
 	}
 	return parent

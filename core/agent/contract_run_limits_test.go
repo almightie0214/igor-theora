@@ -95,10 +95,10 @@ const engineNoticeText = "# Engine notice\n\n엔진이 보낸 알림이다. 사�
 
 func checkEmptyResponseNotices(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		role       string
-		lane, once bool
-		want, not  string
+		name      string
+		role      string
+		lane      bool
+		want, not string
 	}{
 		{name: "implementer", role: "implementer", want: "`submit`"},
 		{name: "lane", role: "implementer", lane: true, want: "`submit`", not: "`ask_user`"},
@@ -107,12 +107,11 @@ func checkEmptyResponseNotices(t *testing.T) {
 		{name: "curator", role: "curator", want: "`submit_digest`", not: "`submit`"},
 		{name: "retro", role: "retro", want: "`submit_cards`", not: "`submit`"},
 		{name: "briefer", role: "briefer", want: "`reply`", not: "`submit`"},
-		{name: "maestro", role: "maestro", want: "`reply`", not: "`restart`"},
-		{name: "maestro once", role: "maestro", once: true, want: "`restart`", not: "`submit`"},
+		{name: "maestro", role: "maestro", want: "`reply`", not: "`submit`"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := testSpec(t, response(), response())
-			s.Role, s.Lane, s.MaestroOnce = tc.role, tc.lane, tc.once
+			s.Role, s.Lane = tc.role, tc.lane
 			r, err := Run(context.Background(), s)
 			assertFailure(t, err, "no_progress")
 			notices := engineNotices(r.Conversation.Items)

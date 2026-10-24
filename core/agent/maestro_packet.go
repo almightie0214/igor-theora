@@ -12,7 +12,6 @@ type MaestroPacketInput struct {
 	TaskID, TaskTitle, TaskSpec, Status, BlockedReason                   string
 	Attempt                                                              int
 	History, LastFailure, Salvage, Usage, OperatorMessages, MaestroSoFar string
-	EngineFailure                                                        string
 	Design                                                               string
 }
 
@@ -21,9 +20,7 @@ func BuildMaestroPacket(in MaestroPacketInput) string {
 	fmt.Fprintf(&b, "# Goal\n\n%s\n\n%s\n\nRegistered Goal JSON:\n%s\n", in.GoalTitle, in.GoalSpec, in.GoalJSON)
 	fmt.Fprintf(&b, "\n# Task\n\nID: %s\nTitle: %s\n\n%s\n\nstatus: %s\nattempt: %d\nblocked_reason: %s\n", in.TaskID, in.TaskTitle, in.TaskSpec, in.Status, in.Attempt, in.BlockedReason)
 	fmt.Fprintf(&b, "\n# History\n\n%s\n", in.History)
-	if in.EngineFailure != "" {
-		fmt.Fprintf(&b, "\n# Engine failure\n\n%s\n", in.EngineFailure)
-	} else if in.Status == "blocked" {
+	if in.Status == "blocked" {
 		fmt.Fprintf(&b, "\n# Last failure\n\n%s\n", maestroBound(in.LastFailure, 64*1024))
 	}
 	if in.Salvage != "" {

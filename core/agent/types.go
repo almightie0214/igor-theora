@@ -113,7 +113,6 @@ type Spec struct {
 	MCP                                               *MCPSession
 	Detect                                            func(context.Context, string) (float64, error)
 	DetectThreshold                                   float64
-	MaestroOnce                                       bool
 	Instructions, RoleContracts, Packet, RoundMessage string
 	HarnessContract                                   string
 	ProjectContracts                                  string

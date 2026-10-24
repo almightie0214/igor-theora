@@ -78,11 +78,11 @@ blocking은 구체적 미충족 조건·허용 입력에서 재현 가능한 결
 
 ### 12.4 Maestro
 
-Maestro는 막힌 Task와 operator tell을 분류하는 슬롯 밖 단일 판단자다. 코드를 고치거나 명령을 직접 실행하지 않는다. main 반영은 엔진의 Task merge다. 판단 packet은 Goal(등록 JSON 포함) → Task → History → 해당할 때 Engine failure 또는 Last failure → Salvage → Usage → Operator messages → Maestro so far → 해당할 때 Design → Finish 순서다. 실패와 시도·사용량 이력을 함께 줘 같은 막힘을 처음부터 추측하지 않게 한다. `budget_exhausted: `이면 같은 attempt의 implement run별 토큰·시간·마지막 tool/경로·salvage_bytes 변화와 앞선 grant 이유를 더해 반복 소진의 진척을 판단하게 한다.
+Maestro는 막힌 Task와 operator tell을 분류하는 슬롯 밖 단일 판단자다. 코드를 고치거나 명령을 직접 실행하지 않는다. main 반영은 엔진의 Task merge다. 판단 packet은 Goal(등록 JSON 포함) → Task → History → 해당할 때 Last failure → Salvage → Usage → Operator messages → Maestro so far → 해당할 때 Design → Finish 순서다. 실패와 시도·사용량 이력을 함께 줘 같은 막힘을 처음부터 추측하지 않게 한다. `budget_exhausted: `이면 같은 attempt의 implement run별 토큰·시간·마지막 tool/경로·salvage_bytes 변화와 앞선 grant 이유를 더해 반복 소진의 진척을 판단하게 한다.
 
 #### 시작과 사람 넘김
 
-자동 대상은 closed가 아닌 blocked Task다. 진행 중인 Maestro가 없고 엔진이 새 run을 시작할 수 있을 때 하나를 연다. 현재 막힘 뒤의 판단을 중복 시작하지 않고, tell이 있으면 그 사건 뒤의 답하지 않은 메시지를 판단한다. 시작 note maestro_trigger에는 automatic·message와 message_seq를 기록한다. 부모의 일회 질의는 parent로 기록한다. 실행 중 들어온 tell은 그 run 이후의 새 판단으로 남아 packet snapshot 뒤에 유실되지 않는다. 자동 판단은 Task당 10회, 한 tell에 따른 일반 실패는 3회까지다. provider_unavailable·provider_rejected·interrupted는 tell 실패 횟수에 넣지 않는다. 한도에 닿으면 `maestro: limit reached` note를 남긴다. 새 tell은 새 사건이므로 자동 한도와 구별한다.
+자동 대상은 closed가 아닌 blocked Task다. 진행 중인 Maestro가 없고 엔진이 새 run을 시작할 수 있을 때 하나를 연다. 현재 막힘 뒤의 판단을 중복 시작하지 않고, tell이 있으면 그 사건 뒤의 답하지 않은 메시지를 판단한다. 시작 note maestro_trigger에는 automatic·message와 message_seq를 기록한다. 부모는 프로세스 감독만 하므로 Maestro를 호출하지 않으며 `RecordMaestroTrigger`는 parent를 거부한다. 저장된 parent trigger run은 이력으로만 읽고 Task 대기 지표에서 제외한다. 실행 중 들어온 tell은 그 run 이후의 새 판단으로 남아 packet snapshot 뒤에 유실되지 않는다. 자동 판단은 Task당 10회, 한 tell에 따른 일반 실패는 3회까지다. provider_unavailable·provider_rejected·interrupted는 tell 실패 횟수에 넣지 않는다. 한도에 닿으면 `maestro: limit reached` note를 남긴다. 새 tell은 새 사건이므로 자동 한도와 구별한다.
 
 TaskHandedOver는 현재 blocked 원인 뒤의 소진되지 않은 human escalate와 limit note 등을 기록에서 판정한다. needs_input 자체를 바로 사람 질문으로 보이지 않는다. 명령 결과나 거부로 소진된 escalate도 새 질문으로 다시 보이지 않는다. 받은편지함·Telegram·브리핑이 막힘 넘김의 같은 bool 판정을 쓰며, 세 면의 Maestro 알림 원천은 `HumanMaestroNotices`다. 이 원천은 사람 대상(to human 또는 생략)이 아닌 escalate의 Action·Text·To만 비우고 같은 알림의 한도는 독립적으로 남긴다. 이전 human escalate 때문에 넘김 판정이 참이어도 최신 designer escalate 본문이 사람에게 나가지 않게 하기 위해서다. Telegram은 추가로 막히지 않은 Task에서 tell 뒤의 Maestro human escalate와 한도도 사건 키별 한 번 보내며 받은편지함·브리핑에는 넣지 않는다(§19).
 

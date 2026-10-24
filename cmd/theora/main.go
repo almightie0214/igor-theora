@@ -17,6 +17,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -25,6 +26,7 @@ type arguments struct {
 	name, clone                                 string
 	out, browser                                string
 	values                                      []string
+	coldStart                                   int
 	attempt                                     int
 	run, seq                                    int64
 	deny                                        bool
@@ -107,6 +109,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.StringVar(&a.since, "since", "7d", "metrics lookback duration")
 	fs.BoolVar(&a.jsonOutput, "json", false, "metrics as JSON")
 	fs.BoolVar(&a.child, "child", false, "")
+	fs.IntVar(&a.coldStart, "cold-start", 0, "")
 	var flags, words []string
 	for i := 0; i < len(args); i++ {
 		word := args[i]
@@ -189,11 +192,15 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 }
 
 func validateRunFlags(a arguments, fs *flag.FlagSet) error {
-	start, until := false, false
+	start, until, cold := false, false, false
 	fs.Visit(func(f *flag.Flag) {
 		start = start || f.Name == "start"
 		until = until || f.Name == "until"
+		cold = cold || f.Name == "cold-start"
 	})
+	if cold && (!a.child || a.coldStart < 1) {
+		return errors.New(lang.Text(lang.Current(), "--cold-start에는 내부 자식과 부모 pid가 필요합니다"))
+	}
 	if start && until {
 		return errors.New("--start and --until cannot be used together")
 	}
@@ -209,7 +216,7 @@ func flagAllowed(command, name string) bool {
 		"project add":    {"project", "name", "clone"},
 		"project path":   {"project", "clone"},
 		"task approve":   {"project", "seq", "deny"},
-		"run":            {"project", "child", "start", "until"},
+		"run":            {"project", "child", "cold-start", "start", "until"},
 		"stop":           {"project", "now"},
 		"gate":           {"project", "all"},
 		"status":         {"project", "all"},
@@ -239,7 +246,7 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 		return resultCode(err), err
 	}
 	if a.command == "run" {
-		if err := executionRunFlags(ctx, a, cfg.Project.Path); err != nil {
+		if err := executionRunFlags(a); err != nil {
 			return 2, err
 		}
 		return startRun(ctx, cfg, a, out, stderr, logger, checkGh)

@@ -639,7 +639,9 @@ func writeProjectBusySignal(t *testing.T, dir, signal string) {
 	case "run.lock":
 		writeTestFile(t, filepath.Join(dir, ".theora", "data", "run.lock"), fmt.Sprint(pid))
 	case "run.state":
-		writeTestFile(t, filepath.Join(dir, ".theora", "data", "run.state"), fmt.Sprintf(`{"parent":{"pid":%d}}`, pid))
+		if err := writeParentState(dir, parentState{PID: pid}); err != nil {
+			t.Fatal(err)
+		}
 	case "execution":
 		root, err := executionProject(dir)
 		if err != nil {

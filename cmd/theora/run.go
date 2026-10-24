@@ -42,7 +42,19 @@ func runConfigurationError(err error) bool {
 func startRun(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger, checkGh func(context.Context, string) error) (int, error) {
 	if a.child {
 		if err := checkChildExecution(ctx, cfg.Project.Path); err != nil {
-			return 1, err
+			return runChild(ctx, cfg.Project.Path, err)
+		}
+		if a.coldStart != 0 {
+			parent, err := readParentState(cfg.Project.Path)
+			if err != nil {
+				return 1, err
+			}
+			if parent.PID != a.coldStart || parent.ColdStart != a.coldStart {
+				return 1, errors.New(lang.Text(lang.Current(), "냉기동 부모 pid가 일치하지 않습니다"))
+			}
+			if code, err := coldChildControl(ctx, cfg.Project.Path, a, parentOptions{}); err != nil {
+				return code, err
+			}
 		}
 		build := func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
 			return checkedRunDeps(ctx, cfg, logger, checkGh)
@@ -193,10 +205,6 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger, buil
 	return serveChild(ctx, cfg.Project.Path, deps, port, provider.quota)
 }
 
-func runDeps(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
-	return checkedRunDeps(ctx, cfg, logger, ghAuthStatus)
-}
-
 func checkedRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, checkGh func(context.Context, string) error) (engine.Deps, func() error, error) {
 	judge := runJudge(cfg)
 	s, err := store.Open(filepath.Join(cfg.Project.Path, ".theora", "data", "core.sqlite3"))
@@ -246,13 +254,21 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	if err != nil {
 		return engine.Deps{}, err
 	}
+	coldDone, err := childColdDone(state)
+	if err != nil {
+		return engine.Deps{}, err
+	}
+	if err := childStartupGoal(ctx, cfg.Project.Path, engine.BinaryRevision(), repo); err != nil {
+		logger.Warn("register replacement startup Goal", "error", err)
+	}
 	deps := engine.Deps{
+		ColdDone:     coldDone,
 		StateChanged: func() { sendChange(cfg.Project.Path, []string{"run.state"}) },
 		Judge:        judge, JudgeSettings: judgeSettings(cfg.Judge), Hosting: hosting,
 		Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Logger: logger,
 		MeasureDuplicates: measureDuplicates,
 		Limits:            engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
-		Roles: roles, Retro: cfg.Retro, ParentState: state["parent"],
+		Roles: roles, Retro: cfg.Retro,
 		KeepAlive:   provider.keepAlive,
 		Reload:      newSettingsReader(cfg, logger, provider.client).withKeepAlive(provider.setKeepAlive).reload,
 		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts, HarnessContract: cfg.Project.HarnessContract,

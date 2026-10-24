@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -173,10 +172,8 @@ type Deps struct {
 	Reload                                                 func(context.Context) (*Settings, error)
 	ProjectPath, Branch, RoleContractsDir, HarnessContract string
 	Logger                                                 *slog.Logger
-	// ParentState is an observation snapshot supplied by the CLI, never read for decisions.
-	ParentState json.RawMessage
-	// ObservedState is the child's snapshot, used only by parent MaestroOnce writes.
-	ObservedState json.RawMessage
+	// ColdDone identifies the parent whose cold start this child completed.
+	ColdDone int
 	// Nil means BinaryRevision and gate.RunCommand.
 	Revision        func() string
 	BuildCommand    func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
@@ -301,7 +298,7 @@ func New(deps Deps) *Engine {
 		deps.ApprovedCommand = gate.RunCommand
 	}
 	return &Engine{deps: deps, wake: make(chan struct{}, 1), curateDue: make(chan struct{}, 1), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
-		ctl: control{mode: store.ControlRunning}, state: runState{BinaryRevision: deps.Revision(), Parent: deps.ParentState}}
+		ctl: control{mode: store.ControlRunning}, state: runState{BinaryRevision: deps.Revision(), ColdDone: deps.ColdDone}}
 }
 
 func validateDeps(deps Deps) error {

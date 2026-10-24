@@ -324,6 +324,7 @@ func TestConsoleGraph(t *testing.T) {
 }
 
 func TestConsoleInbox(t *testing.T) {
+	t.Run("parent-restart", caseConsoleParentRestart)
 	t.Run("ConsoleRetroStart", caseConsoleRetroStart)
 	t.Run("ConsoleInboxDismiss", caseConsoleInboxDismiss)
 	t.Run("InboxShowsRunRequest", caseInboxShowsRunRequest)
@@ -584,11 +585,9 @@ func TestEngineParent(t *testing.T) {
 	t.Run("hostingGitCases", hostingGitCases)
 	t.Run("ExecutionColdStart", caseExecutionColdStart)
 	t.Run("ExecutionActivation", caseExecutionActivation)
-	t.Run("ReplacementStartup", caseReplacementStartup)
 	t.Run("ReplacementAdmission", caseReplacementAdmission)
 	t.Run("ReplacementWire", caseReplacementWire)
 	t.Run("RunParentRefusesSecondParent", caseRunParentRefusesSecondParent)
-	t.Run("ParentFailureWindowAndTaskSelection", caseParentFailureWindowAndTaskSelection)
 	t.Run("RunHarnessFile", caseRunHarnessFile)
 }
 
@@ -866,6 +865,7 @@ func TestTelegramConversation(t *testing.T) {
 }
 
 func TestTelegramNotices(t *testing.T) {
+	t.Run("parent-restart", caseTelegramParentRestart)
 	t.Run("TelegramGoalPrefix", caseTelegramGoalPrefix)
 	t.Run("TelegramNotifiesOnce", caseTelegramNotifiesOnce)
 	t.Run("TelegramSeedsWithoutSending", caseTelegramSeedsWithoutSending)
