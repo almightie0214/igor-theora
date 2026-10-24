@@ -20,7 +20,7 @@
 5. 역할의 종료 tool이 검증을 통과하면 끝낸다. 일반 tool 오류·종료 인자 오류는 tool 결과로 돌려주고 계속한다. implementer의 submit 범위 보완·원인 판정 안내와 lane 합류 안내도 비종료이며, 이 경우 응답의 남은 호출은 실행하지 않고 다음 모델 응답을 받는다.
 6. 성공한 쓰기의 규칙 알림을 모아 다음 요청 전에 넣고, 무진전·예산을 검사한 뒤 반복한다.
 
-호출 없는 응답에는 tool 또는 그 역할의 종료 tool을 §7.3 표의 이름으로 요구하는 엔진 알림(§7.8)을 넣는다. lane은 `submit`만 적는다. 연속 두 번이면 `no_progress`다. `incomplete`는 해당 응답의 마지막 assistant message와 실행하지 않은 호출을 대화에서 빼고 출력을 나누라고 한 번 안내한다. 반복되면 `provider_rejected`다. 실패 상태는 기본 `provider_rejected`, context 초과는 `budget_exhausted`다. 전송 계층의 일시 장애는 `provider_unavailable`, 부모 context 취소는 `interrupted`로 구별한다(§8).
+종료 tool이 `reply` 하나인 역할(designer 대화·briefer)은 completed 응답에 function_call이 없고 assistant message 글을 이은 값이 공백이 아니면 그 글의 `reply`로 끝낸다. 여러 assistant message는 응답 순서대로 빈 줄 하나로 잇고 thinking·reasoning은 넣지 않으며 원문 공백은 유지한다. 결과는 `Result.Kind = "reply"`, `MaestroResult{Action: "reply", Text}`이며 결정 카드·초안 행동은 없다. 엔진 알림을 넣거나 `empty`를 늘리지 않는다. 모델이 사람에게 쓴 답을 버리면 화면·다음 문맥에서 빠지고 같은 답을 다시 쓰게 되기 때문이다. 그 밖의 역할과 글 없는 응답에는 tool 또는 그 역할의 종료 tool을 §7.3 표의 이름으로 요구하는 엔진 알림(§7.8)을 넣는다. lane은 `submit`만 적는다. 연속 두 번이면 `no_progress`다. `incomplete`는 해당 응답의 마지막 assistant message와 실행하지 않은 호출을 대화에서 빼고 출력을 나누라고 한 번 안내한다. 반복되면 `provider_rejected`다. 실패 상태는 기본 `provider_rejected`, context 초과는 `budget_exhausted`다. 전송 계층의 일시 장애는 `provider_unavailable`, 부모 context 취소는 `interrupted`로 구별한다(§8).
 
 원래 `model_response` event는 그대로 남긴다. 다음 요청의 대화에서는 성공한 종료 tool·submit 안내 뒤의 미실행 호출과 incomplete의 미실행 호출을 제외한다. 실행하지 않은 호출을 결과 없는 상태로 다시 보내지 않기 위해서다.
 
@@ -78,9 +78,9 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | `add_goal`·`update_goal` | maestro | `goal` 인자로 `add_goal`은 Goal 객체, `update_goal`은 Goal patch를 받는다. 검증·저장 결과를 돌려주며 비종료다. |
 | `request_run` | maestro | `argv`, `reason`. 비종료. 요청 형식·사람 승인·실행은 §12.4. |
 | `task`·`log`·`usage`·`tell` | briefer | `ref`, log의 `limit?`(기본 30·최대 100), usage의 `goal?`, tell의 `text`. 조회 또는 원문 지시 전달이며 비종료다. |
-| `reply` | briefer | `text`. 브리핑 답으로 종료한다. |
+| `reply` | briefer | `text`. 브리핑 답으로 종료한다. 호출 없는 글 응답도 같은 `reply`다(§7.2). |
 | `save_draft`·`update_card` | designer 대화 | 각각 `design`+`goal`, 또는 `id`+`status?`·`reason?`·`body?`. 검증 결과를 반환하는 비종료 tool이다. |
-| `reply` | designer 대화 | `text`, capability가 있을 때의 `decision?`, `draft_action?`(`review`·`register`). 초안 행동 제안이지 등록·삭제 실행이 아니다. review PASS는 등록하지 않고, register만 사람의 명시적 등록 요청을 나타낸다. 결정 카드 답 턴은 review만 허용한다. 상세 검증은 §20. |
+| `reply` | designer 대화 | `text`, capability가 있을 때의 `decision?`, `draft_action?`(`review`·`register`). 초안 행동 제안이지 등록·삭제 실행이 아니다. review PASS는 등록하지 않고, register만 사람의 명시적 등록 요청을 나타낸다. 결정 카드 답 턴은 review만 허용한다. 호출 없는 글 응답도 같은 `reply`다(§7.2). 상세 검증은 §20. |
 | `submit_digest` | curator | `content`. CheckDigest 통과 때 종료, 거절은 이유를 돌려주고 같은 run에서 재제출한다(§12.7). 다른 tool은 없다. |
 | `submit_cards` | retro | `cards`(0–5개). 구조와 Metrics 근거 검사를 통과하면 종료한다(§12.8). |
 | `submit_check` | checker | `items`(0–20개). 항목별 이름·pass/fail/manual·이유·증거 이름을 검증하고 `Result.Check`로 종료한다. 잘못된 형식은 tool_error 후 계속한다(§12.10). |
