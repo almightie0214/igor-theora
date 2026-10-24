@@ -1,6 +1,7 @@
 package gitops
 
 import (
+	"context"
 	ast "go/ast"
 	parser "go/parser"
 	token "go/token"
@@ -67,6 +68,10 @@ func checkGitClassTableIsNotAnArgument(t *testing.T) {
 		{`func probe() { r.run(ctx, path, nil, nil, "push", "-u", remote, branch) }`, true},
 		{`func probe() { r.run(ctx, path, nil, nil, "push", "--", remote, branch) }`, false},
 		{`func probe() { r.run(ctx, path, nil, nil, "push", "--force", remote, branch) }`, true},
+		{`func probe() { r.run(ctx, path, nil, nil, "remote", "get-url", "--push", "--all", remote) }`, false},
+		{`func probe() { r.run(ctx, path, nil, nil, "remote", "set-url", "--push", "--all", remote) }`, true},
+		{`func probe() { r.run(ctx, path, nil, nil, "fetch", "get-url", "--push", "--all", remote) }`, true},
+		{`func probe() { r.run(ctx, path, nil, nil, "remote", "get-url", "--push", "--all", remote, extra) }`, true},
 	} {
 		file, err := parser.ParseFile(token.NewFileSet(), "arguments.go", "package gitops; "+tc.source, 0)
 		if err != nil {
@@ -139,7 +144,7 @@ func forbiddenGitArgument(file *ast.File, lit *ast.BasicLit, value string) bool 
 			return true
 		}
 	}
-	if strings.Contains(value, "push") && (value != "push" || !pushArgument(file, lit)) {
+	if strings.Contains(value, "push") && !remoteURLArgument(file, lit) && (value != "push" || !pushArgument(file, lit)) {
 		return true
 	}
 	return strings.Contains(value, "--force") && (value != "--force" || !removalArgument(file, lit))
@@ -179,6 +184,29 @@ func detachedArgument(file *ast.File, target *ast.BasicLit) bool {
 			return true
 		})
 	}
+	return allowed
+}
+
+func remoteURLArgument(file *ast.File, target *ast.BasicLit) bool {
+	allowed := false
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || len(call.Args) != 9 || call.Args[6] != target {
+			return true
+		}
+		method, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || method.Sel.Name != "run" {
+			return true
+		}
+		for i, want := range []string{`"remote"`, `"get-url"`, `"--push"`, `"--all"`} {
+			lit, ok := call.Args[i+4].(*ast.BasicLit)
+			if !ok || lit.Value != want {
+				return true
+			}
+		}
+		allowed = true
+		return true
+	})
 	return allowed
 }
 
@@ -256,6 +284,103 @@ func checkForbiddenGitArgumentVariants(t *testing.T) {
 		if found != tc.forbidden {
 			t.Errorf("%s: forbidden=%v, want %v", tc.args, found, tc.forbidden)
 		}
+	}
+}
+
+func checkPullBranchPublication(t *testing.T) {
+	r, dir, base := repository(t)
+	ctx := context.Background()
+	bare := t.TempDir()
+	gitTest(t, bare, "init", "--bare")
+	gitTest(t, dir, "remote", "add", "origin", bare)
+	prior := gitTest(t, dir, "commit-tree", base+"^{tree}", "-p", base, "-m", "prior")
+	if err := r.PushCommit(ctx, "origin", prior, "theora/g/t/a1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ branch, want string }{{"theora/g/t/a1", prior}, {"absent", ""}} {
+		if got, err := r.RemoteBranchHead(ctx, "origin", tc.branch); err != nil || got != tc.want {
+			t.Fatal(tc.branch, got, err)
+		}
+	}
+	path := taskTree(t, r, dir, base)
+	put(t, path, "file", "candidate\n")
+	commit := capture(t, r, path, 1)
+	joined, err := r.JoinCommit(ctx, commit, prior)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gitTest(t, dir, "rev-parse", joined+"^{tree}") != gitTest(t, dir, "rev-parse", commit+"^{tree}") || gitTest(t, dir, "show", "-s", "--format=%P", joined) != commit+" "+prior {
+		t.Fatal("join must keep candidate tree and both parents")
+	}
+	if got := gitTest(t, dir, "show", "-s", "--format=%an <%ae>%n%B", joined); got != "Theora <theora@local>\nTheora PR update" {
+		t.Fatal(got)
+	}
+	if err := r.PushCommit(ctx, "origin", joined, "theora/g/t/a1"); err != nil {
+		t.Fatal("non-force join push", err)
+	}
+	for _, pair := range [][2]string{{"HEAD", prior}, {commit, "HEAD"}, {strings.Repeat("g", 40), prior}} {
+		if _, err := r.JoinCommit(ctx, pair[0], pair[1]); err == nil {
+			t.Fatal("accepted invalid commit", pair)
+		}
+	}
+	checkRemotePullObject(t, r, dir, bare, base)
+}
+
+func checkRemotePullObject(t *testing.T, r *Repo, dir, bare, base string) {
+	ctx := context.Background()
+	pull := gitTest(t, bare, "commit-tree", base+"^{tree}", "-p", base, "-m", "remote pull")
+	gitTest(t, bare, "update-ref", "refs/pull/12/head", pull)
+	if _, err := r.CommitParents(ctx, pull); err == nil {
+		t.Fatal("remote pull object already local")
+	}
+	if err := r.FetchPullHead(ctx, "origin", 12); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitTest(t, dir, "rev-parse", "FETCH_HEAD"); got != pull {
+		t.Fatal(got)
+	}
+	if got := gitTest(t, dir, "for-each-ref", "refs/pull/"); got != "" {
+		t.Fatal("fetch created local pull ref", got)
+	}
+	for _, n := range []int{0, -1} {
+		if err := r.FetchPullHead(ctx, "origin", n); err == nil {
+			t.Fatal("accepted invalid pull number", n)
+		}
+	}
+}
+
+func checkGitHubRepo(t *testing.T) {
+	for _, tc := range []struct {
+		fetch, push []string
+		want        string
+	}{
+		{[]string{"https://github.com/owner/repo"}, nil, "github.com/owner/repo"},
+		{[]string{"https://github.com/owner/repo.git"}, nil, "github.com/owner/repo"},
+		{[]string{"ssh://git@ghe.example/owner/repo"}, nil, "ghe.example/owner/repo"},
+		{[]string{"ssh://git@ghe.example/owner/repo.git"}, nil, "ghe.example/owner/repo"},
+		{[]string{"git@github.com:owner/repo"}, nil, "github.com/owner/repo"},
+		{[]string{"git@github.com:owner/repo.git"}, nil, "github.com/owner/repo"},
+		{[]string{"/local/repo"}, nil, ""},
+		{[]string{"https://github.com/owner"}, nil, ""},
+		{[]string{"https://github.com/owner/repo?query"}, nil, ""},
+		{[]string{"https://github.com/owner/repo\n"}, nil, ""},
+		{[]string{"https://github.com/owner/repo", "https://github.com/owner/other"}, nil, ""},
+		{[]string{"https://github.com/owner/repo"}, []string{"https://github.com/owner/other"}, ""},
+		{[]string{"https://github.com/owner/repo"}, []string{"https://github.com/owner/repo", "https://github.com/owner/repo"}, ""},
+	} {
+		t.Run(strings.Join(tc.fetch, ",")+strings.Join(tc.push, ","), func(t *testing.T) {
+			r, dir, _ := repository(t)
+			for _, address := range tc.fetch {
+				gitTest(t, dir, "config", "--add", "remote.origin.url", address)
+			}
+			for _, address := range tc.push {
+				gitTest(t, dir, "config", "--add", "remote.origin.pushurl", address)
+			}
+			got, err := r.GitHubRepo(context.Background(), "origin")
+			if got != tc.want || (err != nil) != (tc.want == "") {
+				t.Fatalf("got %q, %v; want %q", got, err, tc.want)
+			}
+		})
 	}
 }
 

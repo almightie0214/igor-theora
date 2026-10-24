@@ -72,6 +72,10 @@ Task 통합 대상은 `project.branch` upstream의 remote-tracking head이며 up
 
 엔진의 원격 게시는 `PushCommit(remote,commit,branch)`다. remote는 비지 않아야 하고 commit은 40자 hex, branch는 check-ref-format을 통과하고 옵션·force 표식으로 시작하지 않아야 한다. 명령은 `git push -- <remote> <commit>:refs/heads/<branch>`이며 force하지 않는다. 로컬 게시 `CasRef`는 `refs/theora/*`만 대상으로 하고 항상 `update-ref --no-deref <ref> <commit> <expected_old>`를 쓴다(생성은 old를 0으로 채운다). `RefHead`는 commit으로 읽고 ref가 없으면 빈 값, symbolic ref면 지우고 다시 시작하라는 오류다. 사용자 branch의 update-ref CAS는 하지 않는다.
 
+PR 브랜치도 `PushCommit`으로 non-force 게시한다. `RemoteBranchHead(remote,branch)`는 `ls-remote -- <remote> refs/heads/<branch>`로 원격 head를 읽고 없으면 빈 값을 돌려준다. 재게시할 tree가 앞 PR head의 후손이 아니면 `JoinCommit(commit,prior)`으로 tree는 commit과 같고 부모는 commit·prior인 commit을 ref 없이 만든다. 두 입력은 전체 commit id이며, `commit-tree <commit>^{tree} -p <commit> -p <prior>`를 신원 `Theora <theora@local>`, 메시지 `Theora PR update`로 실행한다. 따라서 검사한 tree를 바꾸거나 force push하지 않고 이전 PR 이력을 잇는다. `FetchPullHead(remote,n)`는 양수 번호만 받아 `fetch -- <remote> refs/pull/<n>/head`로 객체를 확보하며 로컬 branch를 만들지 않는다.
+
+`GitHubRepo(remote)`는 `remote get-url --all <remote>`와 `remote get-url --push --all <remote>`가 각각 한 줄이며 같은 주소일 때만 `HOST/OWNER/REPO`를 돌려준다. 주소 형식은 `https://`·`ssh://`·`git@host:owner/repo`이고 끝의 `.git`은 뗀다. 주소가 여러 개이거나 조회·push 대상이 다르거나 해석할 수 없으면 오류다. Git 조회와 게시, gh PR 호출을 같은 저장소에 묶기 위한 경계다. `remote get-url` 조회의 `--push` 옵션은 허용하지만 force push나 다른 명령의 push 인자 금지는 유지한다.
+
 로컬 branch 전진은 게시 결정과 분리된 best-effort다. `AdvanceBranch(branch,commit,expectedOld)`는 자손인지 확인하고 `worktree list --porcelain -z`의 `branch refs/heads/<branch>`로 checkout을 찾는다. checkout의 HEAD가 expectedOld일 때만 `merge --ff-only`하며 깨끗함을 미리 status로 제한하지 않는다. Git이 겹치지 않는 사용자 변경은 유지한 채 전진할 수 있기 때문이다. checkout되지 않았으면 `ErrBranchNotCheckedOut`이며 branch를 만들거나 옮기지 않는다. engine은 head마다 WARN 한 번으로 알리고 이후 다시 시도한다. 실패는 Task done을 바꾸지 않는다. 사용자 checkout 변경을 지우거나 사용자 branch에 commit하지 않으며 전진을 위해 사람에게 묻지 않는다.
 
 설계 발행은 `PrepareGoalDesign`으로 integration worktree를 준비하고 `docs/design/<goal>.md` 한 파일만 commit한다. 메시지는 `Design <goal-id>`와 빈 줄 뒤 `Design-Hash: <원문 sha256>`다. 이미 발행했는지는 통합 head에서 가장 최근의 정확한 `Design <goal-id>` 제목 commit의 hash만 본다. 파일 내용 비교나 더 오래된 같은 hash로 판단하지 않아 중간 Task의 파일 편집을 덮어쓰지 않는다. 이 commit은 별도 gate 없이 같은 merge mutex 안에서 따라잡기/fetch → commit → CAS 또는 non-force push로 게시한다. 발행 대기·실패 재시도는 §4 참고.
@@ -82,6 +86,20 @@ Task 후보 diff에 `theora.budget.json`이 있으면 allowed·capture 검사에
 
 ### 9.5 Hosting
 
-자식 시작 때 upstream이 있고 `gh auth status`가 0일 때만 Hosting을 연결한다. 시작 INFO는 `upstream: <remote>|none; hosting: on|off`다. `gh`는 PATH에서 실행하고 `GH_PROMPT_DISABLED=1`·`GH_NO_UPDATE_NOTIFIER=1`을 준다. 인증·저장소 판정은 gh가 소유하며 Hosting은 issue 생성·편집·코멘트·닫기 네 연산이다. 카드 정본·issue 사본과 실패 처리 규칙은 §19 참고.
+자식 시작 때 upstream이 있고 `gh auth status`가 0일 때만 Hosting을 연결한다. 시작 INFO는 `upstream: <remote>|none; hosting: on|off`다. `gh`는 PATH에서 실행하고 `GH_PROMPT_DISABLED=1`·`GH_NO_UPDATE_NOTIFIER=1`을 준다. 인증은 gh가 소유한다. `GitHub.Repo`가 비어 있지 않으면 모든 호출에서 하위 명령 뒤에 `--repo <Repo>`를 붙인다. 비어 있으면 gh의 기본 저장소를 쓰므로 기존 issue 사본 경로는 그대로다. 카드 정본·issue 사본과 실패 처리 규칙은 §19 참고.
+
+`GitHub`는 issue 생성·편집·코멘트·닫기와 다음 PR 연산을 제공한다. 모든 호출은 argv·exit code·stdout·stderr의 `CommandResult` 기록을 돌려준다. 번호는 양수만 받고 head·base가 `-`로 시작하면 실행 전에 거부하며 생성 head는 `theora/` 아래여야 한다.
+
+| 연산 | gh 하위 명령·결과 |
+| --- | --- |
+| `PullsForBranch(base,head)` | `pr list --base <base> --head <head> --state all --limit 100 --json number,url,state,headRefOid,mergeCommit,mergeStateStatus,autoMergeRequest,isCrossRepository`; 목록 개수가 한도에 닿으면 잘렸을 가능성도 돌려주므로 부재를 확정하지 않는다 |
+| `CreatePull` | `pr create --base … --head … --title … --body-file …`; `/pull/<양수>` URL을 읽는다 |
+| `AutoMerge(n,head)` | `pr merge <n> --auto --merge --match-head-commit <head>` |
+| `DisableAutoMerge(n)` | `pr merge <n> --disable-auto` |
+| `MergePull(n,head)` | `pr merge <n> --merge --match-head-commit <head>` |
+| `RequiredChecks(n)` | `pr checks <n> --required --json name,bucket,link`; 정상 JSON이면 양수 exit code와 무관하게 bucket을 반환하되 취소·출력 잘림은 오류다 |
+| `FailedLog(id)` | `run view <id> --log-failed`; 로그 출력 잘림은 오류 대신 잘림 여부로 반환한다 |
+
+출력은 stdout·stderr 각각 512 KiB로 제한하며 로그 조회 외의 잘린 출력은 오류다. gh 오류에는 stderr 원문을 넣지 않는다. PR 어댑터의 연산은 엔진의 issue 사본 연결과 별개다.
 
 구현: [gh 실행](../../../core/gitops/hosting.go), [시작 조립](../../../cmd/theora/run.go).

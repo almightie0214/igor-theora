@@ -168,12 +168,12 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - CandidateCapture — capture와 submit tree는 gitignore를 지키며 남은 변경·pending merge를 올바른 candidate로 만들고 읽기·salvage는 사용자 index를 바꾸지 않는다. — DESIGN §9.3
 - MergeHead — 깨끗한 병합·충돌 표식·dirty 거부를 구별하고 abort는 병합 전 작업 상태로 돌려준다. — DESIGN §9.3
 - RevertCommit — 착륙 범위의 역방향 tree와 마지막 commit을 부모로 가진 commit을 사용자 index·worktree·ref 변경 없이 만들고 예산·설계 경로는 마지막 판본으로 유지하며 이후 main 병합의 무관한 변경·충돌을 보존한다. — DESIGN §9.3
-- RefPublication — 엔진 ref CAS는 기대 head와 symbolic ref 경계를 지키고 원격 게시·조회는 non-force push의 거절과 fetch한 head를 정확히 돌려주며, IntegrationHead는 fetch 없이 upstream tracking·엔진 ref·ref가 없을 때 로컬 브랜치 순으로 고르고 조회 오류를 반환한다. — DESIGN §4.3·§9
+- RefPublication — 엔진 ref CAS는 기대 head와 symbolic ref 경계를 지키고 원격 게시·조회는 non-force push의 거절과 fetch한 head를 정확히 돌려주며, PR 갱신 commit은 검사한 tree와 두 부모를 유지해 non-force 게시되고 PR head fetch는 양수 번호만 받으며, GitHub 대상은 단일 동일 조회·push 주소의 세 지원 형식만 허용하고 IntegrationHead는 fetch 없이 upstream tracking·엔진 ref·ref가 없을 때 로컬 브랜치 순으로 고르고 조회 오류를 반환한다. — DESIGN §4.3·§9
 - TreeReads — commit·staged blob·diff·조상 관계·upstream 조회는 요청한 판본과 literal 경로만 읽고 없거나 유효하지 않은 대상을 오류와 구별한다. — DESIGN §9
 - LocalBranchAdvance — checkout된 사용자 branch만 기대 head에서 ff-only로 전진시키며 dirty·다른 checkout·분기 상태를 덮지 않는다. — DESIGN §4.3·§9
-- GitSafety — 엔진 Git 명령은 금지 인자·상속 GIT 환경을 차단하고 hook·fsmonitor 및 읽기 명령의 외부 diff·textconv를 억제하며, 네트워크 분류 명령(fetch·push·ls-remote·clone)만 system 설정을 읽게 하고 로컬 명령은 그대로 숨기며, 오류에 private 경로·자격을 내보내지 않고 실패 원인을 원문 없이 고정 이름으로 분류한다. — DESIGN §9.1·§9.2·§13
+- GitSafety — 엔진 Git 명령은 remote get-url 조회의 --push만 허용하면서 다른 push·force 인자와 상속 GIT 환경을 차단하고 hook·fsmonitor 및 읽기 명령의 외부 diff·textconv를 억제하며, 네트워크 분류 명령(fetch·push·ls-remote·clone)만 system 설정을 읽게 하고 로컬 명령은 그대로 숨기며, 오류에 private 경로·자격을 내보내지 않고 실패 원인을 원문 없이 고정 이름으로 분류한다. — DESIGN §9.1·§9.2·§13
 - GitConcurrency — 같은 Repo와 branch 사본의 로컬 reader는 병행하되 writer는 배타 처리하고 대기 취소·실행 실패 뒤 잠금을 풀며 네트워크 명령은 잠금 밖에 둔다. — DESIGN §9.2
-- HostingCommands — GitHub 호출은 유효한 issue·PR 입력과 기대 head로 실행되고 실패·취소·비밀을 안전한 오류로 돌려준다. — DESIGN §9·§10
+- HostingCommands — GitHub 호출은 유효한 issue·PR 입력과 기대 head로 실행되고 Repo가 있으면 --repo로 고정하며, PR 목록 잘림 가능성과 검사 bucket은 JSON으로 읽어 checks의 양수 exit code와 구별하고 실패·취소·비밀을 안전한 오류로 돌려준다. — DESIGN §9·§10
 - GitPathSkipsWrapper — PATH의 Git이 `cmd/git.exe`이고 같은 설치의 `mingw64/bin/git.exe`가 있으면 직접 실행하고, 없거나 다른 설치 형태면 PATH 결과를 그대로 쓴다. — DESIGN §9.1
 
 ## core/graph

@@ -133,6 +133,8 @@ func TestMergeHead(t *testing.T) {
 func TestRefPublication(t *testing.T) {
 	t.Run("CasRefNoDeref", checkCasRefNoDeref)
 	t.Run("GitPushCommitToBranch", checkGitPushCommitToBranch)
+	t.Run("PullBranchPublication", checkPullBranchPublication)
+	t.Run("GitHubRepo", checkGitHubRepo)
 }
 
 func TestTreeReads(t *testing.T) {
