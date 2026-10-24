@@ -14,7 +14,7 @@ import (
 )
 
 func caseSettingsReloadFileVersions(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	r, log := settingsFile(t)
 	putSettings(t, r, `{"roles":{"implementer":{"model":"gpt-6.1-sol","old_window":null}},"limits":{"max_attempts":7}}`)
 	ctx := context.Background()
@@ -35,7 +35,7 @@ func caseSettingsReloadFileVersions(t *testing.T) {
 }
 
 func caseSettingsReloadInvalidJSON(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	r, _ := settingsFile(t)
 	ctx := context.Background()
 	putSettings(t, r, `{broken`)
@@ -52,7 +52,7 @@ func caseSettingsReloadInvalidJSON(t *testing.T) {
 }
 
 func caseSettingsReloadSingleRead(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	r, _ := settingsFile(t)
 	putSettings(t, r, `{"roles":{"implementer":{"provider":"claude","model":"claude-opus-5-5"}}}`)
 	r.afterRead = func() { putSettings(t, r, `{"roles":{"implementer":{"model":"gpt-6.1-sol"}}}`) }
@@ -80,14 +80,15 @@ func caseSettingsReloadSingleRead(t *testing.T) {
 }
 
 func putSettings(t *testing.T, r *settingsReader, data string) {
-	if err := os.WriteFile(r.path, []byte(data), 0600); err != nil {
-		t.Fatal(err)
+	writeTestFile(t, settingsPath(), data)
+	if _, err := os.Stat(r.path); os.IsNotExist(err) {
+		writeTestFile(t, r.path, `{}`)
 	}
 }
 
 // A shared-file-only change counts, and the merged limits are what the next run receives (§11.6).
 func caseSettingsReloadSharedFile(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	project, shared := sharedSettingsProject(t, `{"limits":{"max_attempts":7}}`)
 	r := sharedSettingsReader(t, project)
 	ctx := context.Background()
@@ -146,13 +147,13 @@ func sharedSettingsReader(t *testing.T, project string) *settingsReader {
 
 // Keys outside project live only in the shared file.
 func sharedSettingsProject(t *testing.T, sharedData string) (project, shared string) {
-	project, shared = t.TempDir(), t.TempDir()
+	testHome(t)
+	project, shared = t.TempDir(), settingsDir()
 	writeTestFile(t, filepath.Join(shared, "theora.json"), sharedData)
 	own, err := json.Marshal(map[string]any{"project": map[string]string{
 		"branch":           "main",
 		"role_contracts":   config.DefaultRoles(project),
 		"harness_contract": config.DefaultHarness(),
-		"settings":         shared,
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -162,10 +163,12 @@ func sharedSettingsProject(t *testing.T, sharedData string) (project, shared str
 }
 
 func settingsFile(t *testing.T) (*settingsReader, *bytes.Buffer) {
-	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
+	testHome(t)
+	path := projectConfigPath(t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
+	writeTestFile(t, settingsPath(), `{}`)
 	if err := os.WriteFile(path, []byte(`{}`), 0600); err != nil {
 		t.Fatal(err)
 	}

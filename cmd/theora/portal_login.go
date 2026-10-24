@@ -43,7 +43,7 @@ func (c *consoleControl) portalLogin(ctx context.Context, data []byte, target co
 	if decodeConsole(data, &input) != nil {
 		return nil, 400, errors.New(lang.Text(language, "포털 로그인 요청 형식 오류"))
 	}
-	session, ok := portalSessionPath(settingsDir(c.home), input.Provider, input.Key)
+	session, ok := portalSessionPath(settingsDir(), input.Provider, input.Key)
 	if !ok {
 		return nil, 400, errInvalidAccount
 	}
@@ -61,19 +61,19 @@ func (c *consoleControl) portalLogin(ctx context.Context, data []byte, target co
 			code, err = 500, errPortalSessionWrite
 		}
 	}()
-	if current, ok := portalSessionPath(settingsDir(c.home), input.Provider, input.Key); !ok || current != session {
+	if current, ok := portalSessionPath(settingsDir(), input.Provider, input.Key); !ok || current != session {
 		return nil, 400, errInvalidAccount
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.portalClosing || c.ctx.Err() != nil {
+	if c.closing || c.ctx.Err() != nil {
 		return nil, 409, errors.New(lang.Text(language, "UI가 종료 중입니다"))
 	}
 	if c.portalLogins == nil {
 		c.portalLogins = map[string]portalLoginState{}
 	}
 	c.portalLogins[input.Key] = portalLoginState{Pending: true}
-	c.portalWG.Add(1)
+	c.workWG.Add(1)
 	c.signals.change(c.home, []string{"login"})
 	admitted = true
 	go c.runPortalLogin(input.Provider, input.Key, session, target, release)
@@ -82,7 +82,7 @@ func (c *consoleControl) portalLogin(ctx context.Context, data []byte, target co
 
 func (c *consoleControl) runPortalLogin(provider, key, session string, target consoleTarget, release func() error) {
 	language := lang.Current()
-	defer c.portalWG.Done()
+	defer c.workWG.Done()
 	err := c.savePortalLogin(provider, key, session)
 	if err == nil {
 		// Reuse the manual query path; a stopped engine is not a login failure.
@@ -146,7 +146,7 @@ func (c *consoleControl) hivePortalOrg(_ string, portal *codex.Portal, base stri
 
 func (c *consoleControl) claudePortalOrg(key string, portal *codex.Portal, base string) error {
 	_, n, _ := accountNumberFromKey("claude", key)
-	auth, err := codex.LoadAuth(filepath.Join(settingsDir(c.home), accountFileName("claude", n, ".json")))
+	auth, err := codex.LoadAuth(filepath.Join(settingsDir(), accountFileName("claude", n, ".json")))
 	if err != nil {
 		return err
 	}
@@ -187,12 +187,4 @@ func portalCookies(cookies []cdpCookie, host string) []codex.PortalCookie {
 		result = append(result, next)
 	}
 	return result
-}
-
-func (c *consoleControl) joinPortalLogins() {
-	// Serialize the last admission with Wait: an HTTP handler may still be exiting.
-	c.mu.Lock()
-	c.portalClosing = true
-	c.mu.Unlock()
-	c.portalWG.Wait()
 }

@@ -6,6 +6,7 @@ import (
 )
 
 func TestLanguageSettings(t *testing.T) {
+	testHome(t)
 	for _, code := range []string{"ko", "en"} {
 		t.Run(code, func(t *testing.T) {
 			dir := consoleModuleDir(t, "console_language_settings_test.mjs", "console_dom_fixture.mjs")

@@ -15,7 +15,7 @@ import (
 )
 
 func caseGoalAddIsAllOrNothing(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	path := filepath.Join(dir, "goal.json")
 	for _, task := range []string{
@@ -43,7 +43,7 @@ func caseGoalAddIsAllOrNothing(t *testing.T) {
 }
 
 func caseGoalCloseMarksRemainingTasks(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	ctx := context.Background()
 	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"done","title":"done","spec":"spec","touches":["done.txt"]},{"id":"blocked","title":"blocked","spec":"spec","touches":["blocked.txt"]},{"id":"ready","title":"ready","spec":"spec","touches":["ready.txt"]},{"id":"pending","title":"pending","spec":"spec","touches":["pending.txt"],"deps":["blocked"]}]}`))
@@ -99,7 +99,7 @@ func caseGoalCloseMarksRemainingTasks(t *testing.T) {
 }
 
 func caseGoalUpdateCommand(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	cwd := t.TempDir()
@@ -146,7 +146,7 @@ func caseGoalUpdateCommand(t *testing.T) {
 }
 
 func caseTaskAnswerOnlyForNeedsInput(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	for _, failure := range []graph.Failure{graph.NeedsInput, graph.GateFailed} {
 		t.Run(string(failure), func(t *testing.T) {
 			dir, s := projectStore(t)
@@ -184,6 +184,7 @@ func caseTaskAnswerOnlyForNeedsInput(t *testing.T) {
 }
 
 func caseTaskApproveCommand(t *testing.T) {
+	testHome(t)
 	for _, deny := range []bool{false, true} {
 		t.Run(fmt.Sprint(deny), func(t *testing.T) {
 			dir, s := projectStore(t)
@@ -219,7 +220,7 @@ func caseTaskApproveCommand(t *testing.T) {
 }
 
 func caseTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	for _, command := range []string{"answer", "retry"} {
 		t.Run(command, func(t *testing.T) {
 			dir, s := projectStore(t)

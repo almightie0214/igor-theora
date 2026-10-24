@@ -16,6 +16,7 @@ import (
 )
 
 func caseConsoleProjectData(t *testing.T) {
+	testHome(t)
 	home := projectHome(t)
 	a, sa := projectStore(t)
 	b, sb := projectStore(t)
@@ -25,7 +26,7 @@ func caseConsoleProjectData(t *testing.T) {
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Prefix: "OT"}, {Path: a, Prefix: "G"}})
 
 	writeTestFile(t, filepath.Join(b, ".theora", "data", "run.state"), "invalid")
-	writeTestFile(t, filepath.Join(b, ".theora", "config", "theora.json"), "invalid")
+	writeTestFile(t, projectConfigPath(b), "invalid")
 	writeTestFile(t, filepath.Join(a, ".theora", "data", "run.state"), `{"auth_paused":{"provider":"codex"}}`)
 	before := consoleGet(t, sa, a, "/api/snapshot")
 	var d struct {
@@ -47,6 +48,7 @@ func caseConsoleProjectData(t *testing.T) {
 }
 
 func checkProjectDonePrefix(t *testing.T) {
+	testHome(t)
 	for _, tc := range []struct {
 		prefix, label string
 	}{
@@ -75,6 +77,7 @@ func checkProjectDonePrefix(t *testing.T) {
 }
 
 func checkProjectIssueNumber(t *testing.T) {
+	testHome(t)
 	home := projectHome(t)
 	a, sa := projectStore(t)
 	b, sb := projectStore(t)

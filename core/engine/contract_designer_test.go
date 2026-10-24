@@ -10,9 +10,13 @@ import (
 )
 
 func TestDesignInputSnapshot(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	for _, mode := range []string{"absent", "invalid", "empty fields", "selected", "rejected", "incomplete"} {
 		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
+
 			f := newDesignFixture(t, nil)
 			model := `{"provider":"claude","model":"selected","effort":"high","context_tokens":234567}`
 			if value, ok := (map[string]string{"absent": "", "invalid": "{", "empty fields": "{}"})[mode]; ok {
@@ -55,7 +59,8 @@ func TestDesignInputSnapshot(t *testing.T) {
 
 func newDesignFixture(t *testing.T, tasks []graph.Task) *fixture {
 	f := newBriefFixture(t, tasks)
-	f.write(".theora/config/theora.json", `{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high"}}}`)
+	f.write(".theora/config/theora.json", `{}`)
+	f.writeSettings(`{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high"}}}`)
 	f.write(".theora/roles/designer/agent.md", strings.Repeat("Discuss designs and save drafts before replying. ", 100))
 	f.e = New(f.deps)
 	return f
@@ -133,7 +138,7 @@ func draftGoal(id string, deps ...string) map[string]any {
 func caseChatDraftCollision(t *testing.T) {
 	for _, name := range []string{"same-chat", "other-chat", "registered", "reserved"} {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+
 			f := newDesignFixture(t, nil)
 			other := name == "other-chat"
 			id := "sample"

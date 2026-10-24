@@ -14,7 +14,10 @@ import (
 )
 
 func TestProviderAdmission(t *testing.T) {
-	t.Parallel()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	for _, tc := range []struct {
 		name    string
 		resp    codex.Response
@@ -32,7 +35,7 @@ func TestProviderAdmission(t *testing.T) {
 		{"refresh completed", codex.Response{Status: "completed"}, nil, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+
 			if tc.refresh {
 				checkRefreshAdmission(t, tc.resp, tc.err, tc.pause)
 				return
@@ -72,7 +75,7 @@ func checkRefreshAdmission(t *testing.T, resp codex.Response, cause error, pause
 func checkProviderAdmission(t *testing.T, resp codex.Response, cause error, pause bool) {
 	f := newFixture(t, oneTask(), nil)
 	stamp := f.clock.Now()
-	setAuthFileTime(t, f.dir, "codex", stamp)
+	setAuthFileTime(t, "codex", stamp)
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return resp, cause
@@ -131,7 +134,7 @@ func assertAuthStaysPaused(t *testing.T, f *fixture, stamp time.Time) {
 	if f.provider.count("t1/implementer") != 1 || f.e.canStart() {
 		t.Fatal("auth pause did not hold")
 	}
-	setAuthFileTime(t, f.dir, "codex", stamp.Add(time.Hour))
+	setAuthFileTime(t, "codex", stamp.Add(time.Hour))
 	f.done()
 	if f.task("t1").Attempt != 1 || f.provider.count("t1/implementer") != 2 {
 		t.Fatal("auth file change did not continue the attempt")

@@ -22,6 +22,7 @@ import (
 )
 
 func TestLanguageCli(t *testing.T) {
+	testHome(t)
 	home := projectHome(t)
 	if err := lang.Save(home, "en"); err != nil {
 		t.Fatal(err)
@@ -46,6 +47,7 @@ func cliEnglish(t *testing.T, text string) {
 }
 
 func languageCliCommands(t *testing.T) {
+	testHome(t)
 	dir, _ := executionTestProject(t)
 	setEndpointContract(t, dir, 0)
 	if err := projectRegistryUpdate(func(registry *projectRegistry) error {
@@ -79,6 +81,7 @@ func languageCliCommands(t *testing.T) {
 }
 
 func languageCliTouches(t *testing.T) {
+	testHome(t)
 	for _, mode := range []string{"candidates", "head-unavailable"} {
 		t.Run(mode, func(t *testing.T) {
 			project, s, _, _ := writeConsole(t)
@@ -113,6 +116,7 @@ func languageCliTouches(t *testing.T) {
 }
 
 func languageCliProjects(t *testing.T) {
+	testHome(t)
 	for _, mode := range []string{"duplicate", "warn", "success"} {
 		t.Run(mode, func(t *testing.T) {
 			home := projectHome(t)
@@ -174,6 +178,7 @@ func languageCliProjects(t *testing.T) {
 }
 
 func languageCliCallback(t *testing.T) {
+	testHome(t)
 	for _, success := range []bool{false, true} {
 		t.Run(map[bool]string{false: "failure", true: "success"}[success], func(t *testing.T) {
 			ctx, cancel := context.WithCancel(contractContext(t))
@@ -241,6 +246,7 @@ func languageCliCallback(t *testing.T) {
 }
 
 func languageCliPort(t *testing.T) {
+	testHome(t)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -272,6 +278,7 @@ func languageCliPort(t *testing.T) {
 }
 
 func languageCliWarningToast(t *testing.T) {
+	testHome(t)
 	dir := consoleModuleDir(t, "console_dom_fixture.mjs")
 	writeTestFile(t, filepath.Join(dir, "language-cli.mjs"), cliWarningScenario)
 	runConsoleBrowser(t, dir, "language-cli.mjs")

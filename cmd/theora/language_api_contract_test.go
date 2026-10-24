@@ -16,6 +16,7 @@ import (
 )
 
 func TestLanguageApi(t *testing.T) {
+	testHome(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -31,6 +32,7 @@ func TestLanguageApi(t *testing.T) {
 }
 
 func checkLanguageAPIErrors(t *testing.T) {
+	testHome(t)
 	_, _, _, h := writeConsole(t)
 	for _, tc := range []struct{ path, body, text string }{
 		{"/mcp/add", `{"preset":"github"}`, "Enter a GitHub PAT"},
@@ -57,21 +59,29 @@ func checkLanguageAPIErrors(t *testing.T) {
 }
 
 func checkLanguageAPIMCPSave(t *testing.T) {
-	_, _, c, h := writeConsole(t)
-	// No settings directory: loading the absent MCP file is valid, but publication cannot succeed.
-	c.home = t.TempDir()
+	testHome(t)
+	_, _, _, h := writeConsole(t)
+	// A dangling directory link allows an absent-file read but refuses directory creation for publication.
+	dir, target := settingsDir(), t.TempDir()
+	designOK(t, os.RemoveAll(dir))
+	if !projectLink(t, target, dir) {
+		t.Skip("directory symlink permission unavailable")
+	}
+	designOK(t, os.Remove(target))
+	t.Cleanup(func() { designOK(t, os.Remove(dir)) })
 	out := consolePost(h, "/mcp/add", `{"preset":"fetch"}`)
 	if out.Code != 500 || !strings.Contains(out.Body.String(), "Failed to save MCP settings") {
 		t.Fatal(out.Code, out.Body)
 	}
 	logNoKorean(t, out.Body.String())
-	if _, err := os.Stat(settingsFileIn(c.home, "mcp.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(settingsFileIn("mcp.json")); !os.IsNotExist(err) {
 		t.Fatal("failed save published MCP settings", err)
 	}
 }
 
 func checkLanguageAPIKeys(t *testing.T) {
-	project, _, c, h := writeConsole(t)
+	testHome(t)
+	_, _, c, h := writeConsole(t)
 	for _, tc := range []struct {
 		status, want  int
 		message, text string
@@ -96,11 +106,12 @@ func checkLanguageAPIKeys(t *testing.T) {
 			t.Fatal(tc.status, out.Code, out.Body)
 		}
 		logNoKorean(t, out.Body.String())
-		assertFileAbsent(t, authPath(project, "claude"))
+		assertFileAbsent(t, authPath("claude"))
 	}
 }
 
 func checkLanguageAPIJudge(t *testing.T) {
+	testHome(t)
 	_, _, c, h := writeConsole(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
@@ -112,7 +123,7 @@ func checkLanguageAPIJudge(t *testing.T) {
 		t.Fatal(out.Code, out.Body)
 	}
 	logNoKorean(t, out.Body.String())
-	assertFileAbsent(t, settingsFileIn(c.home, "typesafe-auth.json"))
+	assertFileAbsent(t, settingsFileIn("typesafe-auth.json"))
 }
 
 func checkLanguageAPIQuotas(t *testing.T, home string) {
@@ -176,6 +187,7 @@ func checkLanguageAPIQuotaFields(t *testing.T, body string, labels, text []strin
 }
 
 func checkLanguageAPIPortal(t *testing.T) {
+	testHome(t)
 	for _, err := range []error{errBrowserMissing, errBrowserNotStarted, errLoginTimeout, errBrowserPlatform, errBrowserProfile, errBrowserDebug} {
 		shown := portalBrowserError(err)
 		if !errors.Is(shown, err) {

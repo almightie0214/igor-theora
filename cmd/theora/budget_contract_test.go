@@ -11,10 +11,10 @@ import (
 )
 
 func caseTaskGrantCommand(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	for _, mode := range []string{"cli", "http", "line-cli", "line-http"} {
 		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
+			testHome(t)
 			dir, s := projectStore(t)
 			seedTask(t, s)
 			ctx := context.Background()

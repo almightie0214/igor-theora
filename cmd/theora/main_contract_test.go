@@ -10,7 +10,7 @@ import (
 )
 
 func caseArgumentsAndVersion(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	for _, args := range [][]string{nil, {"unknown"}, {"run", "extra"}, {"ui", "extra"}, {"ui", "--branch", "main"}, {"ui", "--raw"}, {"ui", "--attempt", "1"}, {"ui", "--run", "1"}, {"status", "--raw"}, {"usage", "g", "extra"}, {"usage", "--branch", "main"}, {"usage", "--raw"}, {"usage", "--attempt", "1"}, {"usage", "--run", "1"}, {"log", "g/t", "--attempt", "0"}, {"init", "--project"}, {"gate", "extra"}, {"gate", "--branch", "main"}, {"gate", "--raw"}, {"gate", "--attempt", "1"}, {"gate", "--run", "1"}, {"gate", "--provider", "codex"}, {"gate", "--project"}, {"structurecheck"}, {"goal", "update"}, {"goal", "update", "goal.json", "extra"}, {"goal", "update", "goal.json", "--branch", "main"}, {"goal", "update", "goal.json", "--raw"}, {"goal", "update", "goal.json", "--provider", "codex"}} {
 		code, _, stderr := invoke(t, t.TempDir(), args...)
 		if code != 2 || stderr == "" {
@@ -51,10 +51,10 @@ func caseArgumentsAndVersion(t *testing.T) {
 }
 
 func caseRunControlFlags(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	for _, args := range [][]string{
 		{"run", "--start", "--until", "g/t"}, {"run", "--start=false", "--until", "g/t"},
-		{"run", "--until"}, {"run", "--until="}, {"run", "--until", "g/"},
+		{"run", "--until"}, {"run", "--until="}, {"run", "--until", "g/"}, {"run", "--binary", "manual.exe"},
 		{"status", "--start"}, {"start", "--until", "g/t"},
 	} {
 		if code, _, stderr := invoke(t, t.TempDir(), args...); code != 2 || stderr == "" {

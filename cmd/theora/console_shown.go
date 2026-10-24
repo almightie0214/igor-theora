@@ -17,7 +17,7 @@ func (c *consoleControl) shownModels(data []byte) (consoleRow, int, error) {
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	revision, err := config.SaveShownModels(settingsPath(c.home), input.Models, input.Revision)
+	revision, err := config.SaveShownModels(settingsPath(), input.Models, input.Revision)
 	code := 200
 	if err != nil {
 		code = 400

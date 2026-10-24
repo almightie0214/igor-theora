@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +37,7 @@ func caseRebuildGitRetry(t *testing.T) {
 		t.Run(method, func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			f.deps.Revision = func() string { return f.base }
+			f.deps.BinaryPath = filepath.Join(t.TempDir(), "theora")
 			f.e = New(f.deps)
 			f.e.startAfter = f.clock.Now().Add(time.Hour)
 			if err := f.e.Reset(f.ctx); err != nil {

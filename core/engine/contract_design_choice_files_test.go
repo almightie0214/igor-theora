@@ -13,7 +13,7 @@ import (
 )
 
 func caseDesignerChoiceFiles(t *testing.T) {
-	t.Parallel()
+
 	f := newDesignFixture(t, nil)
 	chat, source, err := f.db.AddDesignTurn(f.ctx, 0, store.DesignTurnInput{
 		Text: "화면을 어떻게 바꿀까요?", AcceptsChoices: true,

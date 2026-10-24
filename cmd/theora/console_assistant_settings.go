@@ -19,7 +19,7 @@ func (c *consoleControl) assistantSettings(ctx context.Context, route string, da
 	if route == "/settings/assistant/avatar" || route == "/settings/assistant/avatar/delete" {
 		return c.assistantAvatarSet(route, data)
 	}
-	path := settingsPath(c.home)
+	path := settingsPath()
 	warnings := []consoleRow{}
 	var err error
 	if route == "/settings/assistant/rule" {

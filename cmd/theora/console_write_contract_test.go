@@ -21,6 +21,7 @@ import (
 )
 
 func caseConsoleWriteSourceBoundary(t *testing.T) {
+	testHome(t)
 	a, _ := executionTestProject(t)
 	b, _ := executionTestProject(t)
 	home := filepath.Join(a, "home")
@@ -85,7 +86,7 @@ func checkForeignProjectWrites(t *testing.T, h http.Handler, foreign, name strin
 }
 
 func caseConsoleGoalAddMatchesCLI(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	_, s, _, h := writeConsole(t)
 	dir, cli := projectStore(t)
 	body := `{"id":"new-goal","title":"Goal","spec":"spec","tasks":[{"id":"first","title":"First","spec":"work","touches":["core/"]},{"id":"second","title":"Second","spec":"work","touches":["cmd/"],"deps":["first"]}]}`
@@ -113,9 +114,9 @@ func caseConsoleGoalAddMatchesCLI(t *testing.T) {
 }
 
 func caseConsoleRolesSaveAndConflict(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, _, _, h := writeConsole(t)
-	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	path := settingsFileIn("theora.json")
 	writeTestFile(t, path, `{"roles":{"maestro":{},"curator":{},"retro":{}}}`)
 	settings, err := consoleSettings(dir)
 	if err != nil || len(settings["roles"].(map[string][]config.Role)) != 6 {
@@ -140,7 +141,7 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 }
 
 func caseConsoleWritesRejectForeignOrigin(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	_, _, _, h := writeConsole(t)
 	paths := []string{"/settings/roles", "/provider/connect", "/provider/disconnect", "/provider/order", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop"}
 	for _, path := range paths {
@@ -171,9 +172,9 @@ func caseConsoleWritesRejectForeignOrigin(t *testing.T) {
 }
 
 func caseConsoleCacheSettings(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s, c, h := cacheConsole(t)
-	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	path := settingsFileIn("theora.json")
 	original := `{"roles": {"implementer": {"model":"custom"}}, "limits": {"max_attempts": 7}, "tools": {"run_allow": [["go"]]}}`
 	writeTestFile(t, path, original)
 	wakes := 0
@@ -330,6 +331,7 @@ func cacheReportEmptyPeriod(t *testing.T) {
 }
 
 func caseCacheEffects(t *testing.T) {
+	testHome(t)
 	for _, tc := range []struct {
 		name, provider, model string
 		reads, kept           int
@@ -423,7 +425,8 @@ func consoleCacheGet(t *testing.T, h http.Handler, path string) *httptest.Respon
 
 func cacheConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Handler) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	configProject(t, dir)
+	path := settingsFileIn("theora.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -441,9 +444,9 @@ func cacheConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Han
 }
 
 func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, _, c, h := limitsConsole(t)
-	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	path := settingsFileIn("theora.json")
 	original := `{"roles": {"implementer": {"model":"custom"}}, "limits": {"max_attempts": 7}, "tools": {"run_allow": [["go"]]}}`
 	writeTestFile(t, path, original)
 	wakes := 0
@@ -505,6 +508,9 @@ func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
 		if err := os.Remove(path); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
 		if r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":2,"compaction_percent":50}`); r.Code != 500 {
 			t.Fatal(r.Code, r.Body)
 		}
@@ -532,7 +538,8 @@ func consolePost(h http.Handler, path, body string) *httptest.ResponseRecorder {
 
 func limitsConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Handler) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	configProject(t, dir)
+	path := settingsFileIn("theora.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -594,12 +601,14 @@ func mustJSON(t *testing.T, value any) []byte {
 }
 
 func caseConsoleProjectManage(t *testing.T) {
+	testHome(t)
 	t.Run("calls", caseConsoleProjectManageCalls)
 	t.Run("refusals", caseConsoleProjectRejects)
 	t.Run("inspect", caseConsoleProjectInspect)
 }
 
 func caseConsoleProjectManageCalls(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	_, _, c, h := writeConsole(t)
 	dir := t.TempDir()
@@ -643,6 +652,7 @@ func caseConsoleProjectManageCalls(t *testing.T) {
 }
 
 func caseConsoleProjectRejects(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	_, _, c, h := writeConsole(t)
 	c.projectAdd = func(context.Context, arguments, string, io.Writer) (int, error) {
@@ -689,12 +699,13 @@ type projectInspectBody struct {
 }
 
 func caseConsoleProjectInspect(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	_, _, c, h := writeConsole(t)
 	previous := consoleProjectInspect
 	t.Cleanup(func() { consoleProjectInspect = previous })
 	dir := t.TempDir()
-	writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"project":{"branch":"main"}}`)
+	writeTestFile(t, projectConfigPath(dir), `{"project":{"branch":"main"}}`)
 	checkInspectMissing(t, h)
 	checkInspectNoGit(t, h, dir)
 	checkInspectFailures(t, c, h, dir)
@@ -794,6 +805,7 @@ func projectPlanFiles(plan projectPlan) projectPlan {
 }
 
 func caseConsoleInspectSite(t *testing.T) {
+	testHome(t)
 	_, _, _, h := writeConsole(t)
 	req := httptest.NewRequest("GET", "http://localhost:1234/api/project/inspect?path="+urlQuery(t.TempDir()), nil)
 	req.Header.Set("Sec-Fetch-Site", "cross-site")

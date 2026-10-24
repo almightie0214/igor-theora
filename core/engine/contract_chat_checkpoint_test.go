@@ -18,6 +18,10 @@ import (
 )
 
 func TestChatCheckpoint(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	t.Run("automatic and queued", checkChatCheckpointAuto)
 	t.Run("manual merge taint reset", checkChatCheckpointManual)
 	t.Run("failures", checkChatCheckpointFailures)
@@ -43,7 +47,7 @@ func completeChatInput(t *testing.T, f *fixture, turn store.DesignTurn, answer s
 }
 
 func checkChatCheckpointAuto(t *testing.T) {
-	t.Parallel()
+
 	f, chat := newAssistantFixture(t)
 	first := queueDesign(t, f, chat, "history user 0")
 	queued, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: "delayed queued user", Mode: "queue", RequestID: "delayed"}, f.clock.Now())
@@ -131,7 +135,7 @@ func assertChatCompactionNote(t *testing.T, events []store.Event, removed int) {
 }
 
 func checkChatCheckpointManual(t *testing.T) {
-	t.Parallel()
+
 	f, chat := newAssistantFixture(t)
 	first := queueDesign(t, f, chat, "exposed input")
 	completeChatInput(t, f, first, strings.Repeat("答", 500), true)
@@ -261,7 +265,7 @@ func checkChatContextReset(t *testing.T, f *fixture, chat int64) {
 func checkChatCheckpointFailures(t *testing.T) {
 	for _, name := range []string{"provider", "invalid json", "no reduction"} {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+
 			f, chat := newAssistantFixture(t)
 			for i := 0; i < 2; i++ {
 				turn := queueDesign(t, f, chat, fmt.Sprintf("long input %d", i))
@@ -311,7 +315,7 @@ func checkChatCheckpointFailures(t *testing.T) {
 func checkChatCheckpointTriedUsage(t *testing.T) {
 	for _, failed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("failed=%t", failed), func(t *testing.T) {
-			t.Parallel()
+
 			f, chat := newAssistantFixture(t)
 			f.deps.Limits.MaxTotalTokens = 100
 			f.e = New(f.deps)
@@ -363,7 +367,7 @@ func checkChatCheckpointTriedUsage(t *testing.T) {
 }
 
 func checkChatCheckpointResetRace(t *testing.T) {
-	t.Parallel()
+
 	f, chat := newAssistantFixture(t)
 	first := queueDesign(t, f, chat, "material before reset")
 	completeChatInput(t, f, first, strings.Repeat("文", 500), true)
@@ -393,7 +397,7 @@ func checkChatCheckpointResetRace(t *testing.T) {
 }
 
 func checkChatCompactRestart(t *testing.T) {
-	t.Parallel()
+
 	f, chat := newAssistantFixture(t)
 	first := queueDesign(t, f, chat, "material")
 	completeChatInput(t, f, first, strings.Repeat("文", 500), false)

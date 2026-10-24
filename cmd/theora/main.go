@@ -17,6 +17,8 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -25,6 +27,8 @@ type arguments struct {
 	name, clone                                 string
 	out, browser                                string
 	values                                      []string
+	coldStart                                   int
+	binary                                      string
 	attempt                                     int
 	run, seq                                    int64
 	deny                                        bool
@@ -107,6 +111,8 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.StringVar(&a.since, "since", "7d", "metrics lookback duration")
 	fs.BoolVar(&a.jsonOutput, "json", false, "metrics as JSON")
 	fs.BoolVar(&a.child, "child", false, "")
+	fs.IntVar(&a.coldStart, "cold-start", 0, "")
+	fs.StringVar(&a.binary, "binary", "", "")
 	var flags, words []string
 	for i := 0; i < len(args); i++ {
 		word := args[i]
@@ -171,7 +177,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	var err error
 	fs.Visit(func(f *flag.Flag) {
 		allowed := flagAllowed(a.command, f.Name)
-		if f.Name == "child" && !a.child {
+		if (f.Name == "child" || f.Name == "binary") && !a.child {
 			allowed = false
 		}
 		if !allowed {
@@ -189,11 +195,15 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 }
 
 func validateRunFlags(a arguments, fs *flag.FlagSet) error {
-	start, until := false, false
+	start, until, cold := false, false, false
 	fs.Visit(func(f *flag.Flag) {
 		start = start || f.Name == "start"
 		until = until || f.Name == "until"
+		cold = cold || f.Name == "cold-start"
 	})
+	if cold && (!a.child || a.coldStart < 1) {
+		return errors.New(lang.Text(lang.Current(), "--cold-start에는 내부 자식과 부모 pid가 필요합니다"))
+	}
 	if start && until {
 		return errors.New("--start and --until cannot be used together")
 	}
@@ -209,7 +219,7 @@ func flagAllowed(command, name string) bool {
 		"project add":    {"project", "name", "clone"},
 		"project path":   {"project", "clone"},
 		"task approve":   {"project", "seq", "deny"},
-		"run":            {"project", "child", "start", "until"},
+		"run":            {"project", "child", "cold-start", "binary", "start", "until"},
 		"stop":           {"project", "now"},
 		"gate":           {"project", "all"},
 		"status":         {"project", "all"},
@@ -239,14 +249,10 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 		return resultCode(err), err
 	}
 	if a.command == "run" {
-		if err := executionRunFlags(ctx, a, cfg.Project.Path); err != nil {
+		if err := executionRunFlags(a); err != nil {
 			return 2, err
 		}
 		return startRun(ctx, cfg, a, out, stderr, logger, checkGh)
-	}
-	if map[string]bool{"login": true, "logout": true}[a.command] {
-		err = authenticate(ctx, a.command, a.provider, a.account, cfg.Project.Path, out)
-		return resultCode(err), err
 	}
 	if map[string]bool{"start": true, "stop": true}[a.command] {
 		return runControlCommand(ctx, a, cfg.Project.Path, out, 60*time.Second)
@@ -273,8 +279,11 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 }
 
 // These commands work without project settings, so a gate worktree without .theora/config still runs uicheck (§10.1).
-func dispatchSettingsFree(ctx context.Context, a arguments, cwd string, out, stderr io.Writer) (int, bool, error) {
+func dispatchSettingsFree(ctx context.Context, a arguments, cwd string, out, stderr io.Writer, logins ...func(context.Context, string) error) (int, bool, error) {
 	switch a.command {
+	case "login", "logout":
+		err := authenticate(ctx, a.command, a.provider, a.account, a.project, out, logins...)
+		return resultCode(err), true, err
 	case "version":
 		code, err := versionCommand(out)
 		return code, true, err
@@ -285,6 +294,9 @@ func dispatchSettingsFree(ctx context.Context, a arguments, cwd string, out, std
 		code, err := gateCommand(ctx, a.project, out, a.all)
 		return code, true, err
 	case "uicheck":
+		if _, err := config.HomeDir(); err != nil {
+			return 1, true, err
+		}
 		code, err := uicheckCommand(ctx, a, out)
 		return code, true, err
 	case "events compact":
@@ -299,7 +311,7 @@ func versionCommand(out io.Writer) (int, error) {
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
 		version = info.Main.Version
 	}
-	_, err := fmt.Fprintln(out, "theora "+version)
+	_, err := fmt.Fprintln(out, strings.TrimSpace("theora "+version+" "+engine.BinaryRevision()))
 	return resultCode(err), err
 }
 

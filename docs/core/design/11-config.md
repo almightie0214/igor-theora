@@ -1,8 +1,17 @@
-## 11. 설정 파일 `.theora/config/theora.json`
+## 11. 홈 설정과 프로젝트 설정
+
+프로젝트 파일 `<프로젝트>/.theora/config/theora.json`은 `project` 블록만 담는다.
 
 ```json
 {
-  "project": {"branch": "main", "role_contracts": "<Theora checkout의 roles 절대 경로>", "harness_contract": "<Theora checkout의 AGENTS.md 절대 경로>"},
+  "project": {"branch": "main", "role_contracts": "<Theora checkout의 roles 절대 경로>", "harness_contract": "<Theora checkout의 AGENTS.md 절대 경로>"}
+}
+```
+
+일반 설정 파일 `~/.theora/config/theora.json`은 아래처럼 `project` 밖 키를 담는다. 두 예제는 서로 다른 파일이며, 홈 파일이 없으면 아래 기본값으로 읽고 첫 저장이 파일을 만든다.
+
+```json
+{
   "roles": {"implementer": [{"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}], "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "maestro": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "briefer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
   "models": {"shown": []},
   "retro": {"every": "1d", "at": "09:00"},
@@ -18,13 +27,13 @@
 
 ### 11.1 로드·기본값과 경로
 
-일반 설정은 이 파일 하나에서 읽는다. `project.settings`가 있으면 `project` 밖 키는 그 디렉터리의 `theora.json`에서 읽는다(아래). 자격과 실행 중 별도로 적용하는 파일은 §11.6에 둔다. `config.Load`는 읽은 바이트를 `Parse`로 해석하고 기본값을 채운 뒤 검증한다. JSON object 하나만 받으며 아는 키의 null·잘못된 값은 설정 오류(exit 2)다. 모르는 키는 버리고 설정 다시 읽기(첫 tick 포함)가 경로마다 WARN `config unknown key`를 남긴다. 필드를 없애는 변경이 운영 파일 수동 정리를 요구하지 않게 하기 위해서다. engine의 주기 tick 설정은 없다.
+PC에 Theora 홈은 사용자 홈의 `~/.theora` 하나다. `config.HomeDir()`가 `os.UserHomeDir()` 아래 `.theora`를 정하며 홈 아래 경로의 계산은 이 함수를 쓴다. `config.SettingsDir()`는 프로젝트 인자 없이 홈의 `config` 디렉터리를 돌려준다. 바이너리도 관례상 `~/.theora/theora.exe`에 두지만 실행 파일 위치로 홈을 바꾸지 않는다. 자격과 실행 중 별도로 적용하는 파일은 §11.6에 둔다. `config.Load(projectFile)`은 프로젝트 파일의 `project`와 홈 `config/theora.json`의 `project` 밖 키를 합쳐 기본값을 채운 뒤 검증한다. `Parse`는 주어진 바이트만 해석한다. JSON object 하나만 받으며 아는 키의 null·잘못된 값은 설정 오류(exit 2)다. 모르는 키는 버리고 설정 다시 읽기(첫 tick 포함)가 경로마다 WARN `config unknown key`를 남긴다. 필드를 없애는 변경이 운영 파일 수동 정리를 요구하지 않게 하기 위해서다. engine의 주기 tick 설정은 없다.
 
-`theora project add`는 기본 설정을 쓴다. curator·retro 역할, judge·assistant는 기본 파일에 쓰지 않는다. 나머지는 위 기본값을 쓴다. 명령을 실행한 곳이 Theora 프로젝트이면 대신 `project`만 담은 파일에 `project.settings`를 쓴다. 실행·gate 파일 등록 절차는 [§10](10-cli.md)을 따른다.
+`theora project add`는 `project` 블록만 담은 프로젝트 파일을 만들며 홈 설정은 만들지 않는다. curator·retro 역할, judge·assistant는 생략 시 각 기본 동작을 쓰고 나머지 일반 설정은 위 기본값을 쓴다. 실행·gate 파일 등록 절차는 [§10](10-cli.md)을 따른다.
 
-`project.path`는 설정 파일에 쓰지 않는다. 프로젝트 경로의 정본은 설정 파일의 위치이며 `<프로젝트>/.theora/config/theora.json`이 있는 곳이 그 프로젝트다. 그래서 파일에 `project.path`가 있으면 모르는 키처럼 경로별로 버리고(§11.1), 폴더를 옮기거나 통째로 복사해도 새 위치가 프로젝트 경로다. 설정 저장은 그 키를 쓰지 않으므로 다음 저장에서 사라진다. `project.role_contracts`는 절대 경로, branch는 비어 있지 않아야 한다. 그 기본은 빌드 소스 Theora checkout의 `roles/`다. 소스 절대 경로를 제거한 빌드와 빌드 당시 checkout이 지금 없는 빌드(엔진 자동 재빌드의 임시 worktree)는 `Parse` 기본이 프로젝트의 `roles/`, `project add`가 명령을 실행한 디렉터리의 `roles/`다. 소스 없이 바이너리를 옮기면 실제 역할 디렉터리를 지정한다.
+`project.path`는 설정 파일에 쓰지 않는다. 프로젝트 경로의 정본은 설정 파일의 위치이며 `<프로젝트>/.theora/config/theora.json`이 있는 곳이 그 프로젝트다. 그래서 파일에 `project.path`가 있으면 모르는 키처럼 경로별로 버리고(§11.1), 폴더를 옮기거나 통째로 복사해도 새 위치가 프로젝트 경로다. `project.role_contracts`는 절대 경로, branch는 비어 있지 않아야 한다. 그 기본은 빌드 소스 Theora checkout의 `roles/`다. 소스 절대 경로를 제거한 빌드와 빌드 당시 checkout이 지금 없는 빌드(엔진 자동 재빌드의 임시 worktree)는 `Parse` 기본이 프로젝트의 `roles/`, `project add`가 명령을 실행한 디렉터리의 `roles/`다. 소스 없이 바이너리를 옮기면 실제 역할 디렉터리를 지정한다.
 
-`project.settings`는 선택 절대 경로이며 여러 프로젝트가 한 설정을 함께 쓰는 방법이다(§4). 값은 그 설정의 디렉터리이고 그 안의 `theora.json`이 공용 파일이다. 있으면 자기 파일에서는 `project`만 읽고, `project` 밖 키(역할·모델·한도·회고·비서·캐시)는 공용 파일에서 읽는다. 자기 파일에 있는 `project` 밖 키는 모르는 키처럼 경로별로 버린다. 자기 `project`와 공용 `project`는 로더의 다른 키와 같이 대소문자를 구분하지 않고 알아보므로 `PROJECT`도 유효하며, 공용 파일의 `project`는 어떤 표기로도 읽지 않는다. 병합은 두 파일의 최상위 멤버를 문서 순서대로 옮기되 중복 키를 압축하지 않으므로, 한 파일에서 같은 객체 키가 여러 번 나오는 경우(§11.1 duplicate objects)를 다른 설정과 같이 필드별로 합쳐 읽는다. 그래서 `limits`를 두 번 쓴 공용 파일의 두 한도가 모두 살아 있고, 자기 파일의 두 번째 `project` 객체가 첫 객체의 `branch`·`settings`를 지우지 않는다. 키가 없으면 지금처럼 자기 파일 하나가 정본이다. 자기 디렉터리를 가리키는 것도 유효하며 그때는 자기 파일 하나가 두 역할을 하므로 결과가 키 없는 경우와 같다. 가리킨 공용 파일은 병합 전에 그 자체로 검증하므로 없거나·빈·null·JSON object가 아닌 파일은 설정 오류다(자기 파일 값이나 기본값으로 물러나지 않는다). 계정·인증·순서·크레딧·MCP·판정기·Telegram 파일도 같은 디렉터리에서 읽고 쓴다. 그래서 `project add`는 명령을 실행한 곳이 Theora 프로젝트이면(그 `cwd`에 `.theora/config/theora.json`이 있으면) 새 파일에 `project`만 담고 이 키를 그 프로젝트의 설정 디렉터리로 쓴다. 아니면 키 없이 기본 설정 전체를 쓴다. 설정 저장은 그 디렉터리의 파일을 바꾸며 revision은 그 파일의 hash다. 한 설정 화면이 모든 프로젝트에 적용되고 각 엔진은 다음 run부터 반영한다(§11.6). `.theora/data`(DB·사용량 관측·계정 상태)는 프로젝트별로 남는다.
+프로젝트 파일의 `project` 밖 키와 `project.settings`는 모르는 키처럼 경로별 WARN 후 버린다. 홈 파일의 `project`는 대소문자 표기와 무관하게 읽지 않으며, 프로젝트 파일의 `PROJECT`도 `project`로 알아본다. 병합은 두 파일의 최상위 멤버를 문서 순서대로 옮기되 중복 키를 압축하지 않아 중복 객체를 필드별로 합쳐 읽는다. 그래서 `limits`를 두 번 쓴 홈 파일의 두 한도가 모두 남고 프로젝트 파일의 두 번째 `project` 객체도 첫 객체의 `branch`를 지우지 않는다. 홈 파일이 없으면 빈 객체로 합쳐 기본값을 쓰지만, 존재하는 파일이 빈·null·JSON object가 아닌 경우나 읽기 오류는 설정 오류이며 기본값으로 숨기지 않는다. 한 홈 설정이 모든 프로젝트에 적용되며 각 엔진의 적용 시점은 §11.6을 따른다. 프로젝트 `.theora/data`의 DB·사용량 관측·`accounts.state`는 프로젝트별로 남고, 계정 프로필 캐시만 홈 `~/.theora/data/account-profiles.json`에 둔다.
 
 `project.harness_contract`는 비어 있거나 절대 경로다. 생략하면 `DefaultHarness()`가 Theora 소스 checkout의 AGENTS.md를 가리킨다. 소스 절대 경로를 제거한 빌드와 빌드 당시 checkout이 지금 없는 빌드에서는 같은 이유로 빈 값이며 대상 프로젝트로 대체하지 않는다. 명시한 빈 값도 유지한다. 프로젝트 `.theora/AGENTS.md`가 설정 경로보다, `.theora/roles/<role>/`가 해당 역할의 role_contracts보다 우선한다. run 시작에 harness 경로도 프로젝트 파일도 없거나, 프로젝트 파일이 없어 선택된 설정 harness 파일이 일반 파일이 아니거나 읽을 수 없으면 설정 오류로 실패한다(자식 exit 2). 매 agent run에 복사 없이 읽고 읽기 불가·디렉터리·링크인 프로젝트 계약은 오류이지 기본 계약으로 물러날 이유가 아니다. 탐색·길이·WARN의 정본은 [§7.7](07-agent.md)이다.
 
@@ -62,7 +71,7 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no
 
 `judge`가 없으면 typesafe·jev-preview가 기본이다. 명시할 때 provider는 typesafe, model은 비어 있지 않은 문자열이어야 한다. 선택 url은 자격·fragment 없는 절대 http(s) URL로 같은 System One 프로토콜 서버를 지정한다. `usd_per_million_input`은 유한한 0 이상 숫자(생략=0.042), `monthly_usd_cap`도 유한한 0 이상 숫자이며 0/생략은 상한 없음이다. 추정 비용은 입력 토큰×단가/1,000,000이고 출력 비용은 더하지 않는다. 이번 달 UTC 추정 비용이 상한 이상이면 판정 요청 없이 진행하는 경로를 쓴다. 판정 실패·401·교훈 선택은 §12, 외부로 보내는 자료는 §13이 정한다.
 
-`.theora/config/judge.json`의 `{"enabled":<bool>}`은 기본 켜짐이며 파일이 없거나 읽지 못하거나 enabled가 없으면 켜짐이다. 활성 조건은 토글이 켜져 있고 (비어 있지 않은 TypeSafe 키 또는 judge.url이 있음)이다. 키 없음으로 run 시작을 막지 않는다. 토글·키 저장·키 삭제는 다음 판정부터 적용하고, judge의 model·url·단가는 재시작이 필요하다. 비밀 파일과 키 확인은 §13을 따른다.
+`~/.theora/config/judge.json`의 `{"enabled":<bool>}`은 기본 켜짐이며 파일이 없거나 읽지 못하거나 enabled가 없으면 켜짐이다. 활성 조건은 토글이 켜져 있고 (비어 있지 않은 TypeSafe 키 또는 judge.url이 있음)이다. 키 없음으로 run 시작을 막지 않는다. 토글·키 저장·키 삭제는 다음 판정부터 적용하고, judge의 model·url·단가는 재시작이 필요하다. 비밀 파일과 키 확인은 §13을 따른다.
 
 근거 구현: [judge 설정·비용](../../../core/config/judge.go), [실행 시 토글·키](../../../cmd/theora/judge.go).
 
@@ -100,15 +109,15 @@ sandbox 폴더의 Low 라벨은 등록된 모든 프로젝트의 sandbox 대화 
 
 ### 11.6 저장과 적용 시점
 
-SaveRole·SaveShownModels·SaveRetro·SaveLimits·SaveKeepAlive·비서 설정 저장은 같은 프로세스 mutex와 같은 디렉터리 0600 임시 파일·rename을 쓴다. 임시 파일을 `Load`해 검증하지 않는다. `Load`는 그 임시 경로가 가리키는 것과 같은 공용 파일을 따로 읽으므로 게시할 바이트가 아니라 그 공용 파일의 값을 검증하게 되고, `project.settings`가 자기 디렉터리인 파일에서는 엉뚱한 판본을 검사한다. 대신 게시할 판본 그대로, 즉 새 자기 바이트와 그 바이트가 가리키는 공용 파일을 읽어 합친 결과를 검증한다. 그래서 저장이 성공한 파일은 이후 `Load`로도 검증을 통과하며, 검증 실패는 파일을 바꾸지 않는다. SaveShownModels·SaveRetro는 원본 바이트 SHA-256 revision 비교와 지정 최상위 키의 RawMessage 치환을 하며 다른 아는 키 원문을 보존한다. SaveRole은 잠금 아래 현재 해석된 대상 역할 목록을 before와 비교하고 roles 객체의 역할 키 하나만 교체하여 다른 아는 역할 키와 다른 아는 최상위 키 원문을 보존한다. 해당 비교 불일치는 ErrConfigChanged(콘솔 409)다. 검증 실패는 파일을 바꾸지 않는다. 외부 편집과의 프로세스 간 잠금은 아니다. 모든 부분 저장은 모르는 키를 남기지 않고 다른 아는 키의 값 원문을 보존하며, 최상위는 키 정렬·두 칸 들여쓰기로 다시 쓴다. 대소문자를 무시하고 같은 최상위 키가 두 번 이상 나오거나 아는 최상위 키가 정확한 소문자 표기가 아니면, 그 키 이름을 담은 오류를 반환하고 파일 바이트를 그대로 둔다. 저장기는 로더의 중복 병합 규칙(§11.1)을 재현하지 않아 관계없는 값을 바꾸거나 잃지 않는다.
+SaveRole·SaveShownModels·SaveRetro·SaveLimits·SaveKeepAlive·비서 설정 저장은 같은 프로세스 mutex와 같은 디렉터리 0600 임시 파일·rename을 쓴다. 공통 파일 읽기 경계는 대상 파일이 없으면 빈 객체(`{}`)를 원본으로 삼고 그 바이트의 SHA-256을 revision으로 쓴다. 다른 읽기 오류는 그대로 반환한다. 첫 저장은 디렉터리를 만들고 임시 파일·rename으로 게시한다. MCP·판정기 등 별도 JSON 설정의 공통 writer도 홈 설정 디렉터리가 없으면 만든 뒤 게시한다. 임시 경로를 `Load`하여 다른 파일을 검증하지 않고, 게시할 바이트 자체를 해석·검증하므로 검증 실패는 파일을 만들거나 바꾸지 않는다. SaveShownModels·SaveRetro는 원본 바이트 SHA-256 revision 비교와 지정 최상위 키의 RawMessage 치환을 하며 다른 아는 키 원문을 보존한다. SaveRole은 잠금 아래 현재 해석된 대상 역할 목록을 before와 비교하고 roles 객체의 역할 키 하나만 교체하여 다른 아는 역할 키와 다른 아는 최상위 키 원문을 보존한다. 해당 비교 불일치는 ErrConfigChanged(콘솔 409)다. 검증 실패는 파일을 바꾸지 않는다. 외부 편집과의 프로세스 간 잠금은 아니다. 모든 부분 저장은 모르는 키를 남기지 않고 다른 아는 키의 값 원문을 보존하며, 최상위는 키 정렬·두 칸 들여쓰기로 다시 쓴다. 대소문자를 무시하고 같은 최상위 키가 두 번 이상 나오거나 아는 최상위 키가 정확한 소문자 표기가 아니면, 그 키 이름을 담은 오류를 반환하고 파일 바이트를 그대로 둔다. 저장기는 로더의 중복 병합 규칙(§11.1)을 재현하지 않아 관계없는 값을 바꾸거나 잃지 않는다.
 
 콘솔은 `{role,before,entries}`로 역할 하나를 SaveRole에 저장한다. 창 검사도 대상 역할만 본다. SaveRole은 길이 1을 object, 2 이상을 배열로 쓴다. 키가 없던 상속 역할이 부모와 같은 목록이면 생략하고 선택 역할은 비면 삭제, 비지 않으면 항상 쓴다. object의 선택값은 부모 첫 항목과 비교해 상속을 끊어야 할 때 tier `default`를 명시한다. 저장 비교에서 빈 tier와 default는 같은 끔이다. 배열은 상속 없이 받은 항목을 쓰고 빈 tier는 생략한다.
 
-프로젝트 설정 화면의 writer(역할·보일 모델·limits·캐시·회고·비서·계정·순서·크레딧·인증·MCP·판정기·Telegram)는 콘솔 시작 프로젝트의 설정 디렉터리에 쓴다. 그 디렉터리는 `project.settings`가 있으면 그 값이고, 없으면 프로젝트 자신의 `.theora/config`다. revision은 그 파일의 hash다. 헤더의 언어 선택은 프로젝트 설정이 아니므로 아래 홈 파일에 쓴다.
+콘솔·CLI의 모든 설정·자격 writer(역할·보일 모델·limits·캐시·회고·비서·계정·순서·크레딧·인증·MCP·판정기·Telegram)는 `~/.theora/config`에 쓰며 프로젝트 파일은 바꾸지 않는다. 엔진의 설정 다시 읽기·설계 대화·설계 리뷰·MCP·인증 관측도 같은 홈 설정을 읽는다. revision은 홈 설정 파일 원본의 hash다. 판정기는 생성 시 홈 설정 디렉터리를 정하고 요청마다 그 디렉터리의 키·토글을 다시 읽는다. `uicheck`의 일반 검사와 보정은 캡처용 임시 HOME으로 바꾸기 전에 판정 설정·자격 출처를 정하므로 원래 홈의 활성 판정기를 사용하면서도 캡처 콘솔에는 원래 설정·계정·등록 목록을 노출하지 않는다. 헤더의 언어 선택은 아래 홈의 별도 언어 파일에 쓴다.
 
-일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. `cache.keep_alive`는 run snapshot이 아니라 현재 설정을 읽는 함수로 판단하므로 열린 run도 다음 도구 대기·round 사이 캐시 유지 시작부터 새 값을 쓴다. 이미 시작한 worker의 켜짐 여부는 바꾸지 않는다. Claude 요청 TTL은 설정과 무관하게 `5m`이고 다른 provider 요청은 TTL이 없다. 다시 읽기의 변경 판정은 한 판본을 이루는 두 파일(자기 파일과 `project.settings`가 가리키는 공용 파일) bytes를 함께 hash하고 그 bytes를 그대로 파싱에 넘긴다. 그래서 공용 파일만 바뀌어도 변경이고, 한 판본은 한 번 읽어 검증한다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
+일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. `cache.keep_alive`는 run snapshot이 아니라 현재 설정을 읽는 함수로 판단하므로 열린 run도 다음 도구 대기·round 사이 캐시 유지 시작부터 새 값을 쓴다. 이미 시작한 worker의 켜짐 여부는 바꾸지 않는다. Claude 요청 TTL은 설정과 무관하게 `5m`이고 다른 provider 요청은 TTL이 없다. 다시 읽기의 변경 판정은 한 판본을 이루는 두 파일(프로젝트 파일과 홈 설정 파일) bytes를 함께 hash하고 그 bytes를 그대로 파싱에 넘긴다. 그래서 홈 설정 파일만 바뀌어도 변경이고, 한 판본은 한 번 읽어 검증한다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
 
-일반 설정과 다른 수명·비밀을 가진 파일은 분리한다.
+일반 설정과 다른 수명·비밀을 가진 파일은 분리한다. 아래 절대 홈 경로를 적은 언어 파일 외에는 모두 `~/.theora/config/` 아래다.
 
 | 파일 | 소유 규칙 |
 | --- | --- |
@@ -117,13 +126,13 @@ SaveRole·SaveShownModels·SaveRetro·SaveLimits·SaveKeepAlive·비서 설정 �
 | typesafe-auth.json, judge.json | 판정마다 읽는 키·토글, §11.4·§13 |
 | mcp.json | MCP 서버·토큰·환경·도구 선언, §13·§7 |
 | design-model.json | 사람이 마지막으로 고른 대화 모델의 provider·model·effort·service_tier 하나(빈 tier 생략). 창은 저장하지 않고 읽을 때 계산한다. §20.2·§20.10 |
-| `~/.theora/language.json` | PC 전체의 언어 코드 하나. 프로젝트·`project.settings`와 독립이며 `core/lang`이 읽고 쓴다. |
+| `~/.theora/language.json` | PC 전체의 언어 코드 하나. 프로젝트 설정과 독립이며 `core/lang`이 읽고 쓴다. |
 
 언어 파일은 `{"language":"<code>"}`이며 내장된 `core/lang/<code>/` 표 디렉터리의 코드만 받는다. `Languages()`가 각 디렉터리의 `name.txt`에서 자기 이름을 읽어 코드와 함께 돌려주며, `ko`가 먼저이고 나머지는 코드순이다. 언어 추가는 자기 이름과 영역별 표를 담은 디렉터리 추가만으로 이루어지고 허용 값 목록을 코드에 따로 두지 않는다. 파일이 없으면 `ko`, 읽을 수 없거나 형식·값이 잘못되면 WARN을 남기고 `ko`다. `lang.Read(home)`는 지정 홈에서, `lang.Current()`는 현재 홈에서 매번 읽으므로 저장 뒤 다음 호출에 새 값이 보이며 프로세스별 언어 상태를 두지 않는다. `lang.Save(home, code)`는 값을 검증한 뒤 같은 디렉터리의 고유 임시 파일을 rename하여 파일 전체를 교체한다. 한 값의 마지막 쓰기가 남는 방식이라 잠금이 없고, 중단된 쓰기의 임시 파일이 다음 저장을 막지 않는다. 잘못된 코드는 기존 파일을 바꾸지 않고 거부한다.
 
 번역 표는 `core/lang/<code>/name.txt`와 `<영역>.json`을 embed하며 한국어 원문을 메시지 id로 쓴다. `ko`는 원문이므로 `name.txt`만 둔다. `Languages()`·`Name(code)`·`Text(code,id)`·`All(id)`·`Table(code)`은 내장 파일 시스템만 읽고 운영 파일은 읽지 않는다. 표 로딩은 `*.json`만 읽어 자기 이름 파일을 표로 해석하지 않는다. `Text`는 fmt 포맷 문자열만 돌려주고, `All`은 `Languages()` 순서로 모든 지원 언어의 후보를 주어 여러 언어로 이미 쓰인 글을 판독한다. `ko`와 번역 없는 id는 원문을 쓴다. 이 장의 일반 설정 revision이나 프로젝트별 언어 필드는 만들지 않는다.
 
-`design-model.json`은 콘솔 시작 프로젝트의 설정 디렉터리(`project.settings`가 있으면 그 디렉터리)에 두어 같은 설정을 공유하는 프로젝트·기기가 한 선택을 본다. `/design/model`의 명시 선택만 같은 디렉터리 0600 임시 파일과 rename으로 기록하고 동시 저장은 마지막 쓰기가 남는다. 다음 초기값 요청마다 현재 설정으로 검증하여 읽으며 없거나 잘못된 선택은 reviewer 첫 항목으로 돌아간다. `theora.json`의 revision과 엔진 설정 다시 읽기를 고를 때마다 바꾸지 않도록 별도 파일로 둔다. 이미 작성 중인 대화의 선택을 실시간으로 바꾸는 파일은 아니다.
+`design-model.json`은 `~/.theora/config`에 두어 모든 프로젝트·기기가 한 선택을 본다. `/design/model`의 명시 선택만 같은 디렉터리 0600 임시 파일과 rename으로 기록하고 동시 저장은 마지막 쓰기가 남는다. 다음 초기값 요청마다 현재 설정으로 검증하여 읽으며 없거나 잘못된 선택은 reviewer 첫 항목으로 돌아간다. `theora.json`의 revision과 엔진 설정 다시 읽기를 고를 때마다 바꾸지 않도록 별도 파일로 둔다. 이미 작성 중인 대화의 선택을 실시간으로 바꾸는 파일은 아니다.
 
 MCP 자격 파일은 `{"servers":{"<이름>":{...}}}`다. 이름은 소문자·숫자·하이픈 1–16자, 서버는 command(argv 배열) 또는 url 중 정확히 하나다. url은 자격정보 없는 절대 https, command 첫 값은 비지 않아야 한다. 선택 env는 문자열 사전, token은 HTTP Bearer, tools는 노출할 도구 이름 배열이다. 파일 없음은 서버 없음, 잘못된 서버 항목은 비밀 값 없이 개별 오류로 격리한다. turn별 연결·조회 범위는 §7을 따른다.
 

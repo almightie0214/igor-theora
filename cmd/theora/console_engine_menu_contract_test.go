@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,28 +13,28 @@ import (
 )
 
 func caseConsoleEngineMenuJS(t *testing.T) {
+	testHome(t)
 	dir := consoleModuleDir(t, "console_engine_menu_test.mjs", "console_dom_fixture.mjs")
 	runConsoleBrowser(t, dir, "console_engine_menu_test.mjs")
 }
 
 func caseConsoleEngineMenuRestart(t *testing.T) {
+	testHome(t)
 	for _, mode := range []string{"missing", "invalid", "next", "self-error"} {
 		t.Run(mode, func(t *testing.T) {
 			dir, _, c, h := writeConsole(t)
-			c.executable = func() (string, error) {
-				if mode == "self-error" {
-					return "", errors.New("self executable error")
-				}
-				return "self.exe", nil
+			c.binary = "self.exe"
+			if mode == "self-error" {
+				c.binaryError = errors.New("self executable error")
 			}
 			want := "self.exe"
 			if mode == "invalid" {
 				writeTestFile(t, runtimePath(dir, "next"), filepath.Join(dir, "outside.exe"))
 			}
 			if mode == "next" {
-				want = runtimePath(dir, "next.exe")
-				writeTestFile(t, want, "binary")
-				writeTestFile(t, runtimePath(dir, "next"), want)
+				other := runtimePath(dir, "next.exe")
+				writeTestFile(t, other, "binary")
+				writeTestFile(t, runtimePath(dir, "next"), other)
 			}
 			out := consolePost(h, "/ui/restart", `{}`)
 			if mode == "self-error" {
@@ -60,6 +59,7 @@ func caseConsoleEngineMenuRestart(t *testing.T) {
 }
 
 func caseConsoleEngineMenuStart(t *testing.T) {
+	testHome(t)
 	for _, mode := range []string{"cold", "fresh", "concurrent", "alive", "failed"} {
 		t.Run(mode, func(t *testing.T) { consoleMenuStart(t, mode) })
 	}
@@ -103,7 +103,7 @@ func consoleMenuStart(t *testing.T, mode string) {
 	calls := 0
 	wait := make(chan struct{})
 	defer close(wait)
-	c.executable = func() (string, error) { return "fixture.exe", nil }
+	c.binary = "fixture.exe"
 	c.support = func(context.Context, string) (executionSupport, error) {
 		return executionSupport{Parent: 1, Child: 1}, nil
 	}
@@ -116,8 +116,7 @@ func consoleMenuStart(t *testing.T, mode string) {
 			return 0, nil, errors.New("injected launch failure")
 		}
 
-		opts := parentTestOptions(binary, io.Discard, io.Discard)
-		if code, err := writeParentControl(context.Background(), dir, []string{"run", "--child"}, opts); code != 0 || err != nil {
+		if code, err := writeChildControl(context.Background(), dir, arguments{}); code != 0 || err != nil {
 			t.Error(code, err)
 		}
 		readyConsoleExecution(t, dir)
@@ -155,6 +154,7 @@ func consoleMenuStart(t *testing.T, mode string) {
 }
 
 func caseConsoleEngineSignals(t *testing.T) {
+	testHome(t)
 	a, _, b, _, id, c, h := consoleExecutionFixture(t)
 	readyConsoleExecution(t, b)
 	woke := ""
@@ -186,6 +186,7 @@ func caseConsoleEngineSignals(t *testing.T) {
 }
 
 func caseConsoleEngineObservation(t *testing.T) {
+	testHome(t)
 	a, sa, b, _, id, _, _ := consoleExecutionFixture(t)
 	var before, after consoleProjectData
 	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-board"), &before)
@@ -210,6 +211,7 @@ func caseConsoleEngineObservation(t *testing.T) {
 }
 
 func caseConsoleComparison(t *testing.T) {
+	testHome(t)
 	for _, contract := range []int{0, 1} {
 		t.Run([]string{"before-engine", "activated"}[contract], func(t *testing.T) {
 			a, _, b, sb, id, c, h := consoleExecutionFixture(t)

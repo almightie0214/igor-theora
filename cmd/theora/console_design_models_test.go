@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+
 	"reflect"
 	"strings"
 	"testing"
@@ -17,10 +18,11 @@ import (
 )
 
 func TestConsoleDesignDefaultReads(t *testing.T) {
+	testHome(t)
 	for _, shown := range []bool{false, true} {
 		t.Run(fmt.Sprint("shown=", shown), func(t *testing.T) {
-			dir, s, _, h := assistantConsole(t)
-			path := filepath.Join(dir, ".theora", "config", "theora.json")
+			_, s, _, h := assistantConsole(t)
+			path := settingsFileIn("theora.json")
 			names := `[]`
 			if shown {
 				names = `["codex:catalog-only"]`
@@ -64,10 +66,11 @@ const designSecondPick = `{"provider":"codex","model":"second","effort":"low","s
 const designFirstPick = `{"provider":"codex","model":"first","effort":"high"}`
 
 func TestConsoleDesignRoomModels(t *testing.T) {
+	testHome(t)
 	t.Run("last pick", checkDesignLastPick)
 	t.Run("reviewer start", checkDesignReviewerStart)
 	dir, s, c, h := assistantConsole(t)
-	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	path := settingsFileIn("theora.json")
 	writeTestFile(t, path, designRoomConfig)
 	c.models = func(context.Context, string, string) (consoleModelList, error) {
 		t.Error("room selection queried provider")
@@ -120,16 +123,17 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 }
 
 func checkDesignReviewerStart(t *testing.T) {
+	testHome(t)
 	for _, saved := range []string{"missing", "invalid"} {
 		t.Run(saved, func(t *testing.T) {
-			dir, s, _, h := assistantConsole(t)
+			_, s, _, h := assistantConsole(t)
 			shown := `[]`
 			if saved == "invalid" {
 				shown = `["codex:second"]`
-				writeTestFile(t, settingsFileIn(dir, "design-model.json"), `{"provider":"codex","model":"outside","effort":"high"}`)
+				writeTestFile(t, settingsFileIn("design-model.json"), `{"provider":"codex","model":"outside","effort":"high"}`)
 			}
 			cfg := `{"models":{"shown":` + shown + `,"capabilities":{"codex:second":{"context_tokens":2345,"reasoning_efforts":["low"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`
-			writeTestFile(t, projectConfigPath(dir), cfg)
+			writeTestFile(t, settingsPath(), cfg)
 			initial := designRead(t, h, "/api/settings")["design_model"].(map[string]any)
 			checkDesignReviewerLimits(t, h, initial)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +160,7 @@ func checkDesignReviewerStart(t *testing.T) {
 			designOK(t, err)
 			designStatus(t, consolePost(h, "/design/send", string(body)), 200, "")
 			if saved == "missing" {
-				if _, err := os.Stat(settingsFileIn(dir, "design-model.json")); !os.IsNotExist(err) {
+				if _, err := os.Stat(settingsFileIn("design-model.json")); !os.IsNotExist(err) {
 					t.Fatal("start or send created a last pick", err)
 				}
 			} else {
@@ -184,14 +188,15 @@ func checkDesignReviewerLimits(t *testing.T, h http.Handler, initial map[string]
 }
 
 func checkDesignLastPick(t *testing.T) {
+	testHome(t)
 	dir, s, c, h := assistantConsole(t)
-	path := projectConfigPath(dir)
+	path := settingsPath()
 	writeTestFile(t, path, designRoomConfig)
 	ctx := context.Background()
 	empty, err := s.AddDesignChat(ctx, "sandbox", nil, c.now())
 	designOK(t, err)
 	address := fmt.Sprintf("/api/design/%d", empty)
-	file := settingsFileIn(dir, "design-model.json")
+	file := settingsFileIn("design-model.json")
 	checkDesignPick(t, designRead(t, h, "/api/settings")["design_model"], "first")
 	checkDesignPick(t, designRead(t, h, address)["chat"].(map[string]any)["model"], "first")
 	if _, err := os.Stat(file); !os.IsNotExist(err) {
@@ -279,12 +284,12 @@ func checkDesignPickSend(t *testing.T, s *store.Store, h http.Handler, chat int6
 }
 
 func checkDesignPickFallbacks(t *testing.T, dir string, s *store.Store, h http.Handler) {
-	file := settingsFileIn(dir, "design-model.json")
+	file := settingsFileIn("design-model.json")
 	designStatus(t, consolePost(h, "/design/model", `{"chat":0,"model":`+designSecondPick+`}`), 200, "")
-	writeTestFile(t, projectConfigPath(dir), strings.Replace(designRoomConfig, `"codex:first","codex:second"`, `"codex:first"`, 1))
+	writeTestFile(t, settingsPath(), strings.Replace(designRoomConfig, `"codex:first","codex:second"`, `"codex:first"`, 1))
 	checkDesignPick(t, designRead(t, h, "/api/settings")["design_model"], "first")
 	checkDesignPickSend(t, s, h, 0, "first")
-	writeTestFile(t, projectConfigPath(dir), designRoomConfig)
+	writeTestFile(t, settingsPath(), designRoomConfig)
 	for _, invalid := range []string{
 		`not JSON`,
 		`{"provider":"codex","model":"second","effort":"high","service_tier":"priority"}`,
@@ -297,7 +302,7 @@ func checkDesignPickFallbacks(t *testing.T, dir string, s *store.Store, h http.H
 
 func checkDesignPickShared(t *testing.T, dir string, h http.Handler) {
 	other, _, _, otherHTTP := assistantConsole(t)
-	data, err := json.Marshal(map[string]any{"project": map[string]any{"settings": settingsDir(dir)}})
+	data, err := json.Marshal(map[string]any{"project": map[string]any{"settings": settingsDir()}})
 	designOK(t, err)
 	writeTestFile(t, projectConfigPath(other), string(data))
 	designStatus(t, consolePost(otherHTTP, "/design/model", `{"chat":0,"model":`+designSecondPick+`}`), 200, "")
@@ -310,7 +315,7 @@ func checkDesignPickShared(t *testing.T, dir string, h http.Handler) {
 }
 
 func checkDesignPickWriteFailure(t *testing.T, dir string, s *store.Store, h http.Handler, chat int64) {
-	file := settingsFileIn(dir, "design-model.json")
+	file := settingsFileIn("design-model.json")
 	designOK(t, os.Remove(file))
 	designOK(t, os.Mkdir(file, 0700))
 	before, err := s.DesignChats(context.Background())

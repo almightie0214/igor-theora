@@ -17,7 +17,7 @@ import (
 )
 
 func caseConsoleRetroInbox(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	source := "status: open\nissue: 9\nsynced:\nnotified:\ngoal:\nreason:\n---\n# 카드 제목\n**문제.** 문제 한 줄\n**개선.** 개선\n**효과.** 효과\n"
 	path := filepath.Join(dir, ".theora", "retro", "cards")
@@ -44,7 +44,7 @@ func caseConsoleRetroInbox(t *testing.T) {
 }
 
 func caseConsoleRetroRunNow(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	address, accepted := quotaListener(t)
 	dir, s, _, h := writeConsoleWake(t, address)
 	path := filepath.Join(dir, ".theora", "retro", "run-now")
@@ -55,7 +55,7 @@ func caseConsoleRetroRunNow(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"roles":{"retro":{}},"retro":{"every":"off"}}`)
+	writeTestFile(t, settingsFileIn("theora.json"), `{"roles":{"retro":{}},"retro":{"every":"off"}}`)
 	if r := consolePost(h, "/retro/run", `{}`); r.Code != 200 {
 		t.Fatal(r.Code, r.Body)
 	}
@@ -90,9 +90,9 @@ func caseConsoleRetroRunNow(t *testing.T) {
 }
 
 func caseConsoleRetroSettings(t *testing.T) {
-	t.Parallel()
-	dir, s, c, h := writeConsole(t)
-	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	testHome(t)
+	_, s, c, h := writeConsole(t)
+	path := settingsFileIn("theora.json")
 	original := `{"roles":{"implementer":{"model":"custom"}},"tools":{"run_allow":[["go"]]}}`
 	writeTestFile(t, path, original)
 	settings := designRead(t, h, "/api/settings")

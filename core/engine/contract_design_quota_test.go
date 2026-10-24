@@ -13,6 +13,10 @@ import (
 )
 
 func TestDesignQuota(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	f := newDesignFixture(t, nil)
 	f.moveMain(f.commit(map[string]string{"read.txt": "unfinished tool result"}))
 	f.write("read.txt", "unfinished tool result")
@@ -136,6 +140,10 @@ func checkDesignQuotaChoice(t *testing.T) {
 }
 
 func TestDesignReviseModel(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	t.Run("saved catalog", func(t *testing.T) {
 		f := newDesignFixture(t, nil)
 		turn := queueDesign(t, f, 0, "question")
@@ -145,7 +153,7 @@ func TestDesignReviseModel(t *testing.T) {
 			if shown {
 				names = `["codex:catalog-only"]`
 			}
-			f.write(".theora/config/theora.json", `{"roles":{"reviewer":{"provider":"codex","model":"catalog-only","effort":"high"}},"models":{"shown":`+names+`,"capabilities":{"codex:catalog-only":{"context_tokens":1234}}}}`)
+			f.writeSettings(`{"roles":{"reviewer":{"provider":"codex","model":"catalog-only","effort":"high"}},"models":{"shown":` + names + `,"capabilities":{"codex:catalog-only":{"context_tokens":1234}}}}`)
 			model, err := f.e.designReviseModel(f.ctx, turn.ChatID)
 			if !shown {
 				if err == nil || !strings.Contains(err.Error(), "창을 모른다") {
@@ -158,7 +166,7 @@ func TestDesignReviseModel(t *testing.T) {
 		checkDesignReviseLeftoverWindow(t, f, turn.ChatID)
 	})
 	f := newDesignFixture(t, nil)
-	f.write(".theora/config/theora.json", `{"roles":{"reviewer":[{"provider":"codex","model":"first","effort":"high"},{"provider":"codex","model":"other","effort":"low"}]},"models":{"shown":["codex:first"],"capabilities":{"codex:first":{"context_tokens":1234}}}}`)
+	f.writeSettings(`{"roles":{"reviewer":[{"provider":"codex","model":"first","effort":"high"},{"provider":"codex","model":"other","effort":"low"}]},"models":{"shown":["codex:first"],"capabilities":{"codex:first":{"context_tokens":1234}}}}`)
 	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})
 	designOK(t, f.db.SetDesignChatModel(f.ctx, turn.ChatID, "", f.clock.Now()))
 	result := &designReviewResult{Revision: 1, Review: &agent.Review{Verdict: "changes_requested", Summary: "fix"}}
@@ -173,12 +181,12 @@ func TestDesignReviseModel(t *testing.T) {
 
 // The model's saved capability decides the window, not a context_tokens field on the role entry.
 func checkDesignReviseLeftoverWindow(t *testing.T, f *fixture, chat int64) {
-	f.write(".theora/config/theora.json", `{"roles":{"reviewer":{"provider":"codex","model":"catalog-only","effort":"high","context_tokens":100}},"models":{"shown":["codex:catalog-only"],"capabilities":{"codex:catalog-only":{"context_tokens":4321}}}}`)
+	f.writeSettings(`{"roles":{"reviewer":{"provider":"codex","model":"catalog-only","effort":"high","context_tokens":100}},"models":{"shown":["codex:catalog-only"],"capabilities":{"codex:catalog-only":{"context_tokens":4321}}}}`)
 	model, err := f.e.designReviseModel(f.ctx, chat)
 	if err != nil || !strings.Contains(model, `"context_tokens":4321`) {
 		t.Fatal(model, err)
 	}
-	f.write(".theora/config/theora.json", `{"roles":{"reviewer":{"provider":"codex","model":"catalog-only","effort":"high","context_tokens":100}},"models":{"shown":["codex:catalog-only"]}}`)
+	f.writeSettings(`{"roles":{"reviewer":{"provider":"codex","model":"catalog-only","effort":"high","context_tokens":100}},"models":{"shown":["codex:catalog-only"]}}`)
 	if model, err := f.e.designReviseModel(f.ctx, chat); err == nil || !strings.Contains(err.Error(), "창을 모른다") {
 		t.Fatal("leftover role window resolved a window", model, err)
 	}

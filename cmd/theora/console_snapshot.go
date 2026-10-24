@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"os/exec"
 	"sort"
 	"strings"
 	"time"
@@ -72,7 +71,7 @@ type consoleData struct {
 func consoleSnapshot(ctx context.Context, s *store.Store, project string) (consoleData, error) {
 	d := consoleData{Counts: map[string]int{"blocked": 0, "running": 0, "ready": 0, "pending": 0, "done": 0}, Goals: []consoleRow{}, Tasks: []consoleRow{}, GraphTasks: []consoleRow{}, Inbox: []consoleRow{}}
 	// connected hides a provider with no saved account from group lists; the add dialog still offers it. Shared settings mean shared accounts.
-	dir := settingsDir(project)
+	dir := settingsDir()
 	for _, p := range codex.Providers {
 		d.Providers = append(d.Providers, consoleRow{"id": p.ID, "name": p.Name, "login": p.Login, "key": p.Key, "connected": len(accountFiles(dir, p.ID)) > 0})
 	}
@@ -435,6 +434,12 @@ func consoleTaskNotice(t consoleRow) consoleRow {
 }
 
 func consoleSystemInbox(d *consoleData) {
+	if notice := consoleRestartNotice(d.Engine); notice != nil {
+		d.Inbox = append(d.Inbox, notice)
+	}
+	if at, _ := d.Engine["restart_steady"].(string); at != "" {
+		d.Inbox = append(d.Inbox, consoleRow{"kind": "restart_steady", "key": "restart-steady:" + at, "title": lang.Text(lang.Current(), "엔진이 다시 정상으로 돕니다"), "text": "", "at": at})
+	}
 	if notice := consoleStopNotice(d.Engine); notice != nil {
 		d.Inbox = append(d.Inbox, notice)
 	}
@@ -449,6 +454,9 @@ func consoleSystemInbox(d *consoleData) {
 }
 
 func consoleStopNotice(row consoleRow) consoleRow {
+	if row["state"] == "stopped" && row["parent_restart_required"] == true {
+		return consoleRow{"kind": "engine_stopped", "key": "parent-restart-required", "title": lang.Text(lang.Current(), "엔진을 다시 켜야 합니다"), "text": ""}
+	}
 	at, _ := row["stopped_at"].(string)
 	reason, _ := row["stop_reason"].(string)
 	if row["state"] != "stopped" || at == "" {
@@ -482,8 +490,10 @@ func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	var parent parentState
-	_ = json.Unmarshal(state["parent"], &parent)
+	parent, err := readParentState(project)
+	if err != nil {
+		return nil, err
+	}
 	var revision string
 	_ = json.Unmarshal(state["binary_revision"], &revision)
 	pid := 0
@@ -501,16 +511,19 @@ func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
 			row[key] = raw
 		}
 	}
+	row["restart_failing"], row["restart_steady"] = parent.RestartFailing, parent.RestartSteady
+	row["parent_restart_required"] = string(state["parent_restart_required"]) == "true"
 	var waits map[string][]string
 	if err := json.Unmarshal(state["touch_waits"], &waits); len(state["touch_waits"]) > 0 && err != nil {
 		return nil, fmt.Errorf("decode touch_waits: %w", err)
 	}
 	row["touch_waits"] = waits
-	consoleEngineUpdate(ctx, project, state, row)
+	row["next_ready"] = consoleNextReady(ctx, project, engine.BinaryRevision(), parent, consoleGitMetadata)
+	consoleEngineUpdate(state, row)
 	return row, nil
 }
 
-func consoleEngineUpdate(ctx context.Context, project string, state map[string]json.RawMessage, row consoleRow) {
+func consoleEngineUpdate(state map[string]json.RawMessage, row consoleRow) {
 	var writer int
 	_ = json.Unmarshal(state["writer_pid"], &writer)
 	if row["state"] != "running" || row["restarting"] == true || writer != row["pid"] {
@@ -519,25 +532,12 @@ func consoleEngineUpdate(ctx context.Context, project string, state map[string]j
 	if raw := state["rebuild"]; len(raw) > 0 {
 		row["rebuild"] = raw
 	}
-	revision, _ := row["revision"].(string)
-	row["next_ready"] = consoleNextReady(ctx, project, revision)
 }
 
-func consoleNextReady(ctx context.Context, project, revision string) bool {
-	return consoleNextReadyFrom(ctx, project, engine.BinaryRevision(), revision)
-}
-
-func consoleNextReadyFrom(ctx context.Context, project, current, revision string) bool {
-	if current == "" || revision == "" || current == revision {
+func consoleNextReady(ctx context.Context, project, current string, parent parentState, metadata gitMetadata) bool {
+	if current == "" || parent.Installed == "" || current == parent.Installed {
 		return false
 	}
-	next, err := nextChildBinary(project)
-	if err != nil {
-		return false
-	}
-	head, ok := engine.BinaryRevisionOf(next)
-	if !ok || head != revision {
-		return false
-	}
-	return exec.CommandContext(ctx, "git", "-C", project, "merge-base", "--is-ancestor", current, revision).Run() == nil
+	_, err := metadata(ctx, project, "merge-base", "--is-ancestor", current, parent.Installed)
+	return err == nil
 }

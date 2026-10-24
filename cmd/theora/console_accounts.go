@@ -20,7 +20,7 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 	if !ok {
 		return row
 	}
-	data, err := os.ReadFile(filepath.Join(settingsDir(project), accountFileName(provider, n, ".json")))
+	data, err := os.ReadFile(filepath.Join(settingsDir(), accountFileName(provider, n, ".json")))
 	if os.IsNotExist(err) {
 		return row
 	}
@@ -41,10 +41,10 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 		return row
 	}
 	auth := &codex.Auth{Provider: provider, APIKey: fields.APIKey, Email: fields.Email, AccountID: fields.Account}
-	portal := portalSessionExists(settingsDir(project), provider, key)
+	portal := portalSessionExists(settingsDir(), provider, key)
 	row["tracked"] = providerOptions(provider, auth).QuotaURL != "" || portal
 	if auth.IsAPIKey() {
-		if _, ok := portalSessionPath(settingsDir(project), provider, key); ok {
+		if _, ok := portalSessionPath(settingsDir(), provider, key); ok {
 			row["portal"] = portal
 		}
 		row["kind"], row["name"], row["plan"] = "api_key", auth.DisplayName(key), lang.Text(language, "API 크레딧")
@@ -106,7 +106,7 @@ func consoleAccountStates(project string) map[string]accountState {
 func consoleAccounts(project string) []consoleRow {
 	rows := []consoleRow{}
 	states := consoleAccountStates(project)
-	dir := settingsDir(project)
+	dir := settingsDir()
 	for _, provider := range accountProviders {
 		for i, key := range readAccountOrder(dir, provider, nil) {
 			rows = append(rows, consoleAccount(project, provider, key, i+1, states[key]))

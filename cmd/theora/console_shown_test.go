@@ -13,12 +13,13 @@ import (
 )
 
 func TestSavedModelChoices(t *testing.T) {
-	dir, _, c, h := writeConsole(t)
+	testHome(t)
+	_, _, c, h := writeConsole(t)
 	c.models = func(context.Context, string, string) (consoleModelList, error) {
 		t.Error("saved choices queried provider")
 		return consoleModelList{}, nil
 	}
-	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	path := settingsFileIn("theora.json")
 	settings := designRead(t, h, "/api/settings")
 	body := `{"revision":"` + settings["revision"].(string) + `","shown":["codex:chosen","xai:unknown"],"capabilities":{"codex:chosen":{"context_tokens":1234,"reasoning_efforts":["high"],"service_tiers":[{"id":"priority","name":"Fast","description":"extra"}]},"codex:hidden":{"context_tokens":9000}}}`
 	designStatus(t, consolePost(h, "/settings/models", body), 200, "revision")
@@ -67,6 +68,7 @@ func TestSavedModelChoices(t *testing.T) {
 }
 
 func checkDesignCompareScope(t *testing.T) {
+	testHome(t)
 	a, sa := executionTestProject(t)
 	b, sb, _ := compareFixture(t)
 	if _, err := sb.SetRunControl(context.Background(), store.RunControl{Mode: store.ControlStopped}, nil); err != nil {
@@ -79,7 +81,7 @@ func checkDesignCompareScope(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
-	writeTestFile(t, filepath.Join(a, ".theora", "config", "theora.json"), `{"models":{"shown":["codex:first","claude:second","codex:other"],"capabilities":{"codex:first":{"context_tokens":400000},"claude:second":{"context_tokens":200000},"codex:other":{"context_tokens":300000}}}}`)
+	writeTestFile(t, settingsFileIn("theora.json"), `{"models":{"shown":["codex:first","claude:second","codex:other"],"capabilities":{"codex:first":{"context_tokens":400000},"claude:second":{"context_tokens":200000},"codex:other":{"context_tokens":300000}}}}`)
 	signals := newConsoleSignals()
 	c := newConsoleControl(context.Background(), a, "", signals)
 	c.issues = testIssues()
@@ -105,7 +107,7 @@ func checkDesignCompareScope(t *testing.T) {
 
 func checkSavedCompareModels(t *testing.T) {
 	dir, s, _ := compareFixture(t)
-	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	path := settingsFileIn("theora.json")
 	writeTestFile(t, path, `{"models":{"shown":["codex:first","claude:second","codex:other"],"capabilities":{"codex:first":{"context_tokens":400000},"claude:second":{"context_tokens":200000},"codex:other":{"context_tokens":300000}}}}`)
 	c := &consoleControl{home: dir, models: func(context.Context, string, string) (consoleModelList, error) {
 		t.Error("comparison queried provider")

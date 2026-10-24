@@ -3,7 +3,6 @@ package config
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 )
 
 func SaveLimits(path string, maxParallel, compactionPercent int) error {
@@ -43,7 +42,7 @@ func SaveKeepAlive(path string, values map[string]bool) error {
 func saveKeys(path, object string, changes map[string]json.RawMessage) error {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()
-	data, err := os.ReadFile(path)
+	data, err := readConfigBytes(path)
 	if err != nil {
 		return err
 	}

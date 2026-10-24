@@ -7,7 +7,7 @@ import (
 )
 
 func caseConsoleAssetsOffline(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	entries, err := consoleFiles.ReadDir("console")
 	if err != nil {
 		t.Fatal(err)

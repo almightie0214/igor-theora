@@ -5,6 +5,7 @@ import (
 )
 
 func projectHome(t *testing.T) string {
+	testHome(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)

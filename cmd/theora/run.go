@@ -42,10 +42,24 @@ func runConfigurationError(err error) bool {
 func startRun(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger, checkGh func(context.Context, string) error) (int, error) {
 	if a.child {
 		if err := checkChildExecution(ctx, cfg.Project.Path); err != nil {
-			return 1, err
+			return runChild(ctx, cfg.Project.Path, err)
+		}
+		if a.coldStart != 0 {
+			parent, err := readParentState(cfg.Project.Path)
+			if err != nil {
+				return 1, err
+			}
+			if parent.PID != a.coldStart || parent.ColdStart != a.coldStart {
+				return 1, errors.New(lang.Text(lang.Current(), "냉기동 부모 pid가 일치하지 않습니다"))
+			}
+			if code, err := coldChildControl(ctx, cfg.Project.Path, a, parentOptions{}); err != nil {
+				return code, err
+			}
 		}
 		build := func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
-			return checkedRunDeps(ctx, cfg, logger, checkGh)
+			deps, close, err := checkedRunDeps(ctx, cfg, logger, checkGh)
+			deps.BinaryPath = a.binary
+			return deps, close, err
 		}
 		return runChild(ctx, cfg.Project.Path, runEngine(ctx, cfg, logger, build, a.wakeAt))
 	}
@@ -110,8 +124,15 @@ func (clock) Wait(ctx context.Context, d time.Duration) error {
 }
 
 func authenticate(ctx context.Context, command, provider, account, project string, out io.Writer, logins ...func(context.Context, string) error) error {
+	if _, err := config.SettingsDir(); err != nil {
+		return err
+	}
 	if command == "logout" {
-		return logoutAccount(project, provider, account)
+		if err := logoutAccount(project, provider, account); err != nil {
+			return err
+		}
+		wakeAccountProjects(project)
+		return nil
 	}
 	login := func(ctx context.Context, path string) error {
 		return loginProvider(ctx, provider, path, out, codex.LoginOptions{}, codex.DeviceOptions{})
@@ -122,8 +143,22 @@ func authenticate(ctx context.Context, command, provider, account, project strin
 	if err := addAccount(ctx, provider, project, login); err != nil {
 		return err
 	}
-	connectProjectWake(project, "")
+	wakeAccountProjects(project)
 	return nil
+}
+
+func wakeAccountProjects(project string) {
+	connectProjectWake(project, "")
+	registry, err := projectRegistryRead()
+	if err != nil {
+		slog.Warn("read projects after authentication", "error", err)
+		return
+	}
+	for _, entry := range registry.Projects {
+		if !sameProjectPath(entry.Path, project) {
+			connectProjectWake(entry.Path, "")
+		}
+	}
 }
 
 // Endpoints and polling time are injectable without changing project configuration.
@@ -193,10 +228,6 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger, buil
 	return serveChild(ctx, cfg.Project.Path, deps, port, provider.quota)
 }
 
-func runDeps(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
-	return checkedRunDeps(ctx, cfg, logger, ghAuthStatus)
-}
-
 func checkedRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, checkGh func(context.Context, string) error) (engine.Deps, func() error, error) {
 	judge := runJudge(cfg)
 	s, err := store.Open(filepath.Join(cfg.Project.Path, ".theora", "data", "core.sqlite3"))
@@ -246,13 +277,21 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	if err != nil {
 		return engine.Deps{}, err
 	}
+	coldDone, err := childColdDone(state)
+	if err != nil {
+		return engine.Deps{}, err
+	}
+	if err := childStartupGoal(ctx, cfg.Project.Path, engine.BinaryRevision(), repo); err != nil {
+		logger.Warn("register replacement startup Goal", "error", err)
+	}
 	deps := engine.Deps{
+		ColdDone:     coldDone,
 		StateChanged: func() { sendChange(cfg.Project.Path, []string{"run.state"}) },
 		Judge:        judge, JudgeSettings: judgeSettings(cfg.Judge), Hosting: hosting,
 		Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Logger: logger,
 		MeasureDuplicates: measureDuplicates,
 		Limits:            engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
-		Roles: roles, Retro: cfg.Retro, ParentState: state["parent"],
+		Roles: roles, Retro: cfg.Retro,
 		KeepAlive:   provider.keepAlive,
 		Reload:      newSettingsReader(cfg, logger, provider.client).withKeepAlive(provider.setKeepAlive).reload,
 		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts, HarnessContract: cfg.Project.HarnessContract,
@@ -449,12 +488,12 @@ func newFileProviderAt(project string, logger *slog.Logger, now func() time.Time
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	p := &fileProvider{files: make(map[string]*providerFile), dir: settingsDir(project), project: project, logger: logger, now: now,
+	p := &fileProvider{files: make(map[string]*providerFile), dir: settingsDir(), project: project, logger: logger, now: now,
 		statePath: filepath.Join(project, ".theora", "data", "accounts.state"),
 		latest:    func(ctx context.Context, name string) (string, error) { return codex.LatestCLIVersion(ctx, name) },
 		quotas:    make(map[string]codex.Quota), skipping: make(map[string]codex.QuotaWindow), queried: make(map[string]time.Time)}
 	for _, provider := range codex.Providers {
-		p.files[provider.ID] = &providerFile{path: authPath(project, provider.ID)}
+		p.files[provider.ID] = &providerFile{path: authPath(provider.ID)}
 	}
 	p.resetAccountState()
 	return p

@@ -46,6 +46,7 @@ func (f readStub) Upstream(context.Context, string) (string, bool, error) {
 func (f readStub) RefHead(context.Context, string) (string, error) { return f.head, f.err }
 
 func statusGitCases(t *testing.T) {
+	testHome(t)
 	for _, tc := range []struct {
 		name, revision, parent, want string
 		exists, changed              bool
@@ -86,6 +87,7 @@ func statusGitCases(t *testing.T) {
 }
 
 func gateGitCases(t *testing.T) {
+	testHome(t)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	for _, tc := range []struct {
 		name  string
@@ -108,6 +110,7 @@ func gateGitCases(t *testing.T) {
 }
 
 func hostingGitCases(t *testing.T) {
+	testHome(t)
 	cfg := config.Default(t.TempDir(), "")
 	for _, tc := range []struct {
 		name           string

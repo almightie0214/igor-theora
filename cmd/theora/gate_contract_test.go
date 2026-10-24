@@ -7,6 +7,7 @@ import (
 )
 
 func caseGateCommandWithoutFile(t *testing.T) {
+	testHome(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)

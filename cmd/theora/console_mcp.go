@@ -29,7 +29,7 @@ func consoleMCPMask(project string, known map[string]config.MCPServer) func(stri
 	var file struct {
 		Servers map[string]json.RawMessage `json:"servers"`
 	}
-	raw, err := os.ReadFile(settingsFileIn(project, "mcp.json"))
+	raw, err := os.ReadFile(settingsFileIn("mcp.json"))
 	if err != nil || json.Unmarshal(raw, &file) != nil {
 		file.Servers = nil
 	}
@@ -62,7 +62,7 @@ func consoleMCPMask(project string, known map[string]config.MCPServer) func(stri
 
 func consoleMCP(project string) (consoleRow, error) {
 	language := lang.Current()
-	servers, invalid, err := config.LoadMCP(settingsFileIn(project, "mcp.json"))
+	servers, invalid, err := config.LoadMCP(settingsFileIn("mcp.json"))
 	if err != nil {
 		return nil, errors.New(lang.Text(language, "mcp.json을 읽지 못했습니다. 파일을 확인하세요."))
 	}
@@ -146,7 +146,7 @@ func (c *consoleControl) mcpSet(path string, data []byte) (consoleRow, int, erro
 	language := lang.Current()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	dir := settingsDir(c.home)
+	dir := settingsDir()
 	servers, invalid, err := config.LoadMCP(filepath.Join(dir, "mcp.json"))
 	if err != nil {
 		return nil, 409, errors.New(lang.Text(language, "mcp.json을 고쳐야 합니다"))

@@ -15,7 +15,7 @@ import (
 )
 
 func caseUIPostRejectsInvalidForms(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	for _, tc := range []struct{ media, body string }{
@@ -37,7 +37,7 @@ func caseUIPostRejectsInvalidForms(t *testing.T) {
 }
 
 func caseUIRejectsForeignHost(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	handler := uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t))
 	for _, host := range []string{"evil.example:7470", "127.0.0.1:8080", "", "127.0.0.1:7470", "localhost:7470"} {
@@ -93,7 +93,7 @@ func caseUIRejectsForeignHost(t *testing.T) {
 }
 
 func caseUIRejectsForeignOrigin(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	for _, origin := range []string{"absent", "http://127.0.0.1:18321", "http://localhost:18321", "http://evil.example:18321", "null", "", "https://localhost:18321", "http://localhost:7470", "http://localhost:18321/"} {
@@ -134,7 +134,7 @@ func caseUIRejectsForeignOrigin(t *testing.T) {
 }
 
 func caseUIWriteNeedsPost(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	for _, path := range []string{"/task/answer", "/task/tell", "/task/retry", "/goal/close"} {
 		req := httptest.NewRequest("GET", "http://127.0.0.1:7470"+path, nil)

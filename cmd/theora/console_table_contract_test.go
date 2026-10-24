@@ -79,6 +79,10 @@ func consoleModuleBundle(dir, rel, tableURL string) error {
 	if err != nil {
 		return err
 	}
+	if name == "design.js" {
+		languageURL := "data:text/javascript;base64," + base64.StdEncoding.EncodeToString(consoleLanguageModule("ko"))
+		data = []byte(strings.ReplaceAll(string(data), "'/static/lang.js'", "'"+languageURL+"'"))
+	}
 	if name == "views.js" {
 		languageURL := "data:text/javascript;base64," + base64.StdEncoding.EncodeToString(consoleLanguageModule("ko"))
 		text := strings.ReplaceAll(string(data), "'/static/lang.js'", "'"+languageURL+"'")

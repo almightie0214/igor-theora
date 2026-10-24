@@ -39,6 +39,7 @@ func sameProjectSpelling(left, right string) bool {
 }
 
 func TestProjectAdd(t *testing.T) {
+	testHome(t)
 	t.Run("console", caseConsoleProjectAdd)
 	t.Run("console-manage", caseConsoleProjectManage)
 	t.Run("console-input", caseConsoleProjectInput)
@@ -143,6 +144,7 @@ func checkRefusedAdd(t *testing.T, mode, dir string, calls []projectCall) {
 }
 
 func caseProjectAddBranch(t *testing.T) {
+	testHome(t)
 	for _, tc := range []struct {
 		name, settings, head string
 		hasSettings, hasRepo bool
@@ -181,6 +183,7 @@ func caseProjectAddBranch(t *testing.T) {
 }
 
 func caseProjectAddMissingPath(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	dir := filepath.Join(t.TempDir(), "fresh")
 	stub := &projectStub{}
@@ -218,6 +221,7 @@ func caseProjectAddMissingPath(t *testing.T) {
 }
 
 func caseProjectAddExisting(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	dir := t.TempDir()
 	existingRepo(t, dir)
@@ -246,6 +250,7 @@ func caseProjectAddExisting(t *testing.T) {
 }
 
 func caseProjectAddSettingsNoGit(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	dir := t.TempDir()
 	configProject(t, dir)
@@ -267,6 +272,7 @@ func caseProjectAddSettingsNoGit(t *testing.T) {
 }
 
 func caseProjectPlanWriteFree(t *testing.T) {
+	testHome(t)
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
 	for range 2 {
@@ -291,6 +297,7 @@ func caseProjectPlanWriteFree(t *testing.T) {
 }
 
 func caseProjectAddFailureWritesNothing(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	dir := filepath.Join(t.TempDir(), "missing-parent", "child")
 	var out bytes.Buffer
@@ -305,6 +312,7 @@ func caseProjectAddFailureWritesNothing(t *testing.T) {
 }
 
 func caseProjectAddDatabase(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
@@ -320,6 +328,7 @@ func caseProjectAddDatabase(t *testing.T) {
 }
 
 func caseConsoleProjectAdd(t *testing.T) {
+	testHome(t)
 	for _, mode := range []string{"create", "name", "registry-busy", "inspect-error", "cas-error", "duplicate", "branch-key"} {
 		t.Run(mode, func(t *testing.T) { caseConsoleProjectAddMode(t, mode) })
 	}
@@ -426,6 +435,7 @@ func checkConsoleRegistry(t *testing.T, dir, mode, got string) {
 }
 
 func caseConsoleProjectInput(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	cwd, _, c, h := writeConsole(t)
 	c.projectAdd = func(context.Context, arguments, string, io.Writer) (int, error) {
@@ -524,6 +534,7 @@ func checkProjectCalls(t *testing.T, calls []projectCall) {
 }
 
 func caseProjectRegistryChange(t *testing.T) {
+	testHome(t)
 	home := projectHome(t)
 	first, second := t.TempDir(), t.TempDir()
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "first", Path: first}, {Name: "second", Path: second}})
@@ -603,6 +614,7 @@ func checkProjectRemoval(t *testing.T, second string, out *bytes.Buffer) {
 }
 
 func caseProjectRegistryBusy(t *testing.T) {
+	testHome(t)
 	for _, signal := range []string{"run.lock", "run.state", "execution", "ui.pid"} {
 		t.Run(signal, func(t *testing.T) {
 			home := projectHome(t)
@@ -639,7 +651,9 @@ func writeProjectBusySignal(t *testing.T, dir, signal string) {
 	case "run.lock":
 		writeTestFile(t, filepath.Join(dir, ".theora", "data", "run.lock"), fmt.Sprint(pid))
 	case "run.state":
-		writeTestFile(t, filepath.Join(dir, ".theora", "data", "run.state"), fmt.Sprintf(`{"parent":{"pid":%d}}`, pid))
+		if err := writeParentState(dir, parentState{PID: pid}); err != nil {
+			t.Fatal(err)
+		}
 	case "execution":
 		root, err := executionProject(dir)
 		if err != nil {
@@ -654,6 +668,7 @@ func writeProjectBusySignal(t *testing.T, dir, signal string) {
 
 // The list stores no branch copy, so the source reads the project's own settings.
 func caseConsoleProjectSourceBranch(t *testing.T) {
+	testHome(t)
 	home := projectHome(t)
 	startup := t.TempDir()
 	configProject(t, startup)
@@ -684,6 +699,7 @@ func saveProjectBranch(project, branch string) error {
 
 // A list signal repaints every screen even when it names a path no source holds.
 func caseChangeHubListSignal(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	dir := t.TempDir()
 	configProject(t, dir)
@@ -705,6 +721,7 @@ func caseChangeHubListSignal(t *testing.T) {
 }
 
 func caseProjectArguments(t *testing.T) {
+	testHome(t)
 	dir := t.TempDir()
 	for _, args := range [][]string{
 		{"project", "add"},
@@ -726,6 +743,7 @@ func caseProjectArguments(t *testing.T) {
 }
 
 func caseConsoleProjectAPIBusy(t *testing.T) {
+	testHome(t)
 	home := projectHome(t)
 	dir := t.TempDir()
 	configProject(t, dir)
@@ -750,6 +768,7 @@ func caseConsoleProjectAPIBusy(t *testing.T) {
 }
 
 func caseProjectEmptyRename(t *testing.T) {
+	testHome(t)
 	home := projectHome(t)
 	dir := t.TempDir()
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "kept", Path: dir}})
@@ -770,6 +789,7 @@ func caseProjectEmptyRename(t *testing.T) {
 }
 
 func caseProjectPathBusyDuringInstall(t *testing.T) {
+	testHome(t)
 	home := projectHome(t)
 	old := t.TempDir()
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "live", Path: old}})
@@ -795,6 +815,7 @@ func caseProjectPathBusyDuringInstall(t *testing.T) {
 }
 
 func caseProjectUnbornFirstCommit(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	dir := t.TempDir()
 	existingRepo(t, dir)
@@ -809,6 +830,7 @@ func caseProjectUnbornFirstCommit(t *testing.T) {
 }
 
 func caseProjectBrokenSettings(t *testing.T) {
+	testHome(t)
 	for _, body := range []string{"not json", `{"project":{"branch":""}}`} {
 		t.Run(body, func(t *testing.T) {
 			projectHome(t)
@@ -836,6 +858,7 @@ func caseProjectBrokenSettings(t *testing.T) {
 }
 
 func caseProjectDatabaseLink(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	external, linked := t.TempDir(), t.TempDir()
 	writeTestFile(t, filepath.Join(linked, "go.mod"), "module fixture\n")
@@ -866,6 +889,7 @@ func caseProjectDatabaseLink(t *testing.T) {
 }
 
 func caseProjectCreatedPhysicalPath(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	parent := t.TempDir()
 	// A directory link when the process may make one, otherwise a case-only spelling: both differ from the given spelling.

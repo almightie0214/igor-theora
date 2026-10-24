@@ -14,7 +14,7 @@ import (
 )
 
 func caseDesignReviewChanges(t *testing.T) {
-	t.Parallel()
+
 	f := newDesignFixture(t, nil)
 	addReviewOpenTasks(t, f)
 	chat := addReviewUserAttachment(t, f)
@@ -180,7 +180,7 @@ func checkReviewQuestionAbsent(t *testing.T, f *fixture, chatID int64) {
 }
 
 func caseDesignReviewLateReply(t *testing.T) {
-	t.Parallel()
+
 	f := newDesignFixture(t, nil)
 	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})
 	entered, release := make(chan struct{}, 1), make(chan struct{})
@@ -277,7 +277,7 @@ func checkReviewFailure(t *testing.T, f *fixture, turn store.DesignTurn, mode st
 }
 
 func caseDesignReviewStopsAtPass(t *testing.T) {
-	t.Parallel()
+
 	f := newDesignFixture(t, nil)
 	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1})
 	f.e.deps.RegisterGoal = func(context.Context, []byte) (string, error) {
@@ -344,7 +344,7 @@ func checkDesignPassOnly(t *testing.T, f *fixture, turn store.DesignTurn, revisi
 func caseDesignChoiceAction(t *testing.T) {
 	for _, action := range []string{"review", "register"} {
 		t.Run(action, func(t *testing.T) {
-			t.Parallel()
+
 			f := newDesignFixture(t, nil)
 			answer := designConsentAnswer(t, f)
 			f.provider.set("/designer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
@@ -393,7 +393,7 @@ func designConsentAnswer(t *testing.T, f *fixture) store.DesignDelivery {
 }
 
 func caseDesignReviewReset(t *testing.T) {
-	t.Parallel()
+
 	f := newDesignFixture(t, nil)
 	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1})
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design_review", StartedAt: f.clock.Now()})
@@ -414,7 +414,7 @@ func caseDesignReviewReset(t *testing.T) {
 func caseDesignReviewTable(t *testing.T) {
 	for _, mode := range []string{"review", "register", "reset", "unjudged"} {
 		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
+
 			f := newDesignFixture(t, nil)
 			chat := seedDesignTable(t, f)
 			action := "review"
@@ -473,7 +473,7 @@ func caseDesignReviewTable(t *testing.T) {
 func caseDesignRegisterPassed(t *testing.T) {
 	for _, changed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "ready", true: "changed"}[changed], func(t *testing.T) {
-			t.Parallel()
+
 			f := newDesignFixture(t, nil)
 			chat, passRun := passedDraft(t, f)
 			revision := int64(1)

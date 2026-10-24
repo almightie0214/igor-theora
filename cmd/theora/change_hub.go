@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 type changeHubKey struct{}
@@ -85,8 +87,8 @@ func (s *consoleSignals) change(project string, tables []string) {
 }
 
 func changeAddressPath() (string, error) {
-	home, err := os.UserHomeDir()
-	return filepath.Join(home, ".theora", "ui-changes.addr"), err
+	home, err := config.HomeDir()
+	return filepath.Join(home, "ui-changes.addr"), err
 }
 
 func sendChange(project string, tables []string) {

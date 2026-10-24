@@ -17,6 +17,7 @@ import (
 )
 
 func caseGoalShowPrintsCard(t *testing.T) {
+	testHome(t)
 	dir, s := projectStore(t)
 	ctx := contractContext(t)
 	for _, body := range []string{
@@ -118,6 +119,7 @@ func checkShownTask(t *testing.T, task, row graph.Task, wire map[string]json.Raw
 }
 
 func caseGoalShowReadOnly(t *testing.T) {
+	testHome(t)
 	t.Run("missing database", func(t *testing.T) {
 		dir := t.TempDir()
 		configProject(t, dir)

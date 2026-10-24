@@ -14,13 +14,13 @@ import (
 )
 
 func caseRetroCardAdoptedByRegistration(t *testing.T) {
-	t.Parallel()
+
 	t.Run("adopted", testCardRegistration)
 	t.Run("dropped", testCardDroppedRegistration)
 }
 
 func testCardRegistration(t *testing.T) {
-	t.Parallel()
+
 	f, h := newCardFixture(t)
 	cardCycle(t, f)
 	registerCardChat(t, f, "other", f.clock.Now().Add(time.Minute))
@@ -50,7 +50,7 @@ func testCardRegistration(t *testing.T) {
 }
 
 func testCardDroppedRegistration(t *testing.T) {
-	t.Parallel()
+
 	f, h := newCardFixture(t)
 	cardCycle(t, f)
 	if _, err := (designActions{ctx: f.ctx, e: f.e}).UpdateCard("R100.1", "dropped", "declined", nil); err != nil {
@@ -115,7 +115,7 @@ func (h *cardFailHost) CreateIssue(ctx context.Context, title, path string) (int
 }
 
 func caseRetroCardGhFailureRetries(t *testing.T) {
-	t.Parallel()
+
 	f, base := newCardFixture(t)
 	h := &cardFailHost{testHosting: base, fail: true}
 	f.e.deps.Hosting = h
@@ -152,7 +152,8 @@ func caseRetroCardGhFailureRetries(t *testing.T) {
 
 func newCardFixture(t *testing.T) (*fixture, *testHosting) {
 	f := newIssueFixture(t, oneTask(), nil, 0)
-	f.write(".theora/config/theora.json", `{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high"}},"models":{"shown":["codex:reviewer"],"capabilities":{"codex:reviewer":{"context_tokens":166667}}}}`)
+	f.write(".theora/config/theora.json", `{}`)
+	f.writeSettings(`{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high"}},"models":{"shown":["codex:reviewer"],"capabilities":{"codex:reviewer":{"context_tokens":166667}}}}`)
 	f.e.reset = true
 	if _, err := f.db.SetRunControl(f.ctx, store.RunControl{Mode: store.ControlStopped}, nil); err != nil {
 		t.Fatal(err)

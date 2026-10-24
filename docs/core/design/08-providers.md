@@ -6,7 +6,7 @@
 
 **provider 등록.** `core/codex`의 순서 있는 `Providers` 표가 ID·표시 이름 Name·OAuth 로그인 가능 Login·API 키 가능 Key·키 전용 KeyOnly·키 헤더 KeyHeader를 소유하며 `ProviderByID`로 찾는다. KeyHeader가 비면 Bearer다. Auth의 파일 검증·인증 헤더는 이 표를 읽고 키 표시는 provider 이름과 무관하다. `cmd/theora`의 `providerPresets` 생성자 표는 각 ID를 Options 생성자와 짝짓고 `providerOptions`가 이를 조회한다. auth 파일 목록과 CLI·콘솔 로그인 허용, 콘솔 키 허용은 `codex.Providers`에서 파생한다. `core/config.Providers`는 import 경계를 위해 허용 이름만 따로 두며 표와 같은 목록을 유지한다. Responses/Messages/Chat Completions 키 provider 추가는 Options 함수 + 표 항목 + cmd 생성자 대응 한 줄 + 설정 이름으로 한다. Options는 URL·ModelsURL·QuotaURL과 Encode·Decode·Headers·Limit·QuotaFromHeaders·Quota(조회 파서)·Reject(HTTP 거부 해석)를 정한다. 새 Responses 키 preset은 Coral처럼 최종 reasoning을 버려 출처 판정 밖에 둔다. OAuth 로그인·갱신·프로필·이메일·필수 자격 필드, reasoning 출처, Claude workspace, Codex credits 표시·카탈로그·service_tier는 각 preset 규칙으로 남는다.
 
-**자격 파일.** 프로젝트의 설정 디렉터리(`project.settings`가 있으면 그 값, 없으면 `.theora/config`, [§11.1](11-config.md))의 `<provider>-auth.json`과 `<provider>-auth-<n>.json`(n ≥ 2)을 0600 임시 파일에 쓴 뒤 rename한다. 계정 key는 각각 `<provider>`, `<provider>-<n>`이다. OAuth 필드는 `provider`, `access_token`, `refresh_token`, `expires_at`(RFC3339), 선택 `id_token`·`account_id`·`email`·`user_agent`다. provider가 빈 파일은 codex로 읽는다. OAuth는 access·refresh·만료가 필요하고 Codex는 account id, Claude는 User-Agent도 필요하다. 표에서 Key인 provider의 API 키 파일에는 OAuth 필드 없이 api_key를 쓸 수 있다. 표에 없는 provider는 LoadAuth와 Reload 모두 파일을 읽을 때 ErrAuthFileInvalid로 거부한다. 비밀 비노출은 [§13](13-security.md)을 따른다.
+**자격 파일.** 홈 설정 디렉터리 `~/.theora/config`([§11.1](11-config.md))의 `<provider>-auth.json`과 `<provider>-auth-<n>.json`(n ≥ 2)을 0600 임시 파일에 쓴 뒤 rename한다. 계정 key는 각각 `<provider>`, `<provider>-<n>`이다. OAuth 필드는 `provider`, `access_token`, `refresh_token`, `expires_at`(RFC3339), 선택 `id_token`·`account_id`·`email`·`user_agent`다. provider가 빈 파일은 codex로 읽는다. OAuth는 access·refresh·만료가 필요하고 Codex는 account id, Claude는 User-Agent도 필요하다. 표에서 Key인 provider의 API 키 파일에는 OAuth 필드 없이 api_key를 쓸 수 있다. 표에 없는 provider는 LoadAuth와 Reload 모두 파일을 읽을 때 ErrAuthFileInvalid로 거부한다. 비밀 비노출은 [§13](13-security.md)을 따른다.
 
 **포털 세션 파일.** `cmd/theora/portal_file.go`의 포털 provider 표는 잔액 host·로그인 주소·쿠키 host·잔액 함수·조직 함수를 소유한다.
 
@@ -16,6 +16,8 @@
 | claude | `ClaudeConsoleBase` | `https://platform.claude.com/login` | `platform.claude.com` | `Portal.ClaudeBalance`·키로 `Client.Organization` |
 
 `portalSessionPath`는 표에 있고 자격 파일이 키 계정(`IsAPIKey`)일 때만 같은 디렉터리의 `<자격 파일 stem>.portal.json` 경로를 준다(`hive-auth.portal.json`, `claude-auth-2.portal.json`). 조회·tracked·로그인·삭제·화면의 `portal` 판정은 모두 이 경로를 쓴다. OAuth 계정 옆에 같은 이름의 세션 파일이 있어도 읽거나 지우지 않는다. 내용은 `Portal` JSON(조직 id와 API host의 쿠키)이며 0600 임시 파일에 쓴 뒤 rename한다. 계정 목록은 이 파일을 계정으로 세지 않는다. 세션 파일은 OAuth 자격 파일과 같은 수명 규칙을 따른다. 로그인(UI)이 새로 쓰고, 엔진은 사용 중 응답이 바꾼 쿠키만 갱신하며, 잠근 채 다시 읽어 내용이 바뀌었거나 파일이 없어졌으면 쓰지 않는다(파일 쪽이 이김, `adoptFileRefresh`와 같은 규칙). 그 둘─잠금 경합과 다른 주인의 파일─만 쓰기 생략이며, 그 밖의 저장 실패(임시 파일 생성·rename 등)는 생략이 아니라 오류다. 이 규칙은 프로세스 사이에서 함께 보이는 `<stem>.portal.lock` 파일 잠금 하나로 지킨다. 로그인은 시작부터 끝까지 쥐고, 삭제는 그 잠금을 쥔 채 자격 파일·세션 파일·전용 브라우저 프로필을 지우며, 엔진의 갱신은 1초 안에 얻을 때만 쓴다. 두 경우 모두 못 얻으면 그 작업은 아무것도 바꾸지 않는다.
+
+`login`·`logout`은 프로젝트 파일 없이 홈 `config/`의 자격을 읽고 쓴다. 자격 변경 뒤 등록된 모든 프로젝트와 `--project` 또는 현재 프로젝트의 엔진에 wake를 보낸다. 엔진은 프로젝트마다 돌지만 같은 홈 자격을 사용한다.
 
 **PKCE.** `theora login --provider codex|claude`는 verifier와 state를 각각 32바이트 난수 base64url로 만들고 SHA-256/S256 challenge를 보낸다. URL을 출력하며 브라우저를 자동 실행하지 않는다. 이 문장은 OAuth 로그인에 한정한다: 포털 로그인은 아래 "포털 로그인" 문단대로 실제 브라우저 창을 연다. callback의 state 불일치·provider error·code 누락을 구분해 실패시키며 전체 제한은 5분이다. 다른 callback 경로는 404다.
 
@@ -127,7 +129,7 @@ Chat Completions SSE는 event 이름 없는 `data:` frame을 읽으며 `[DONE]`�
 
 포털 세션 경로가 있는 키 계정의 콘솔 `키 삭제`는 `<stem>.portal.lock`을 `codex.LockFile`로 1초 안에 얻은 뒤 자격 파일·`<stem>.portal.json`·`<stem>.browser/`를 함께 지우고 순서에서 뺀다. 없는 세션·프로필은 오류가 아니다. 잠금을 얻지 못하면 `포털 로그인이 진행 중이다` 오류이며 `/provider/disconnect`는 409로 응답하고 셋 모두 남긴다. 이 잠금은 UI 메모리의 진행 표시와 무관하게 다른 UI나 엔진이 쥔 경우에도 같으며, 살아 있는 브라우저의 프로필 삭제와 삭제 뒤 세션 재생성을 막는다. 포털 로그인도 같은 잠금을 먼저 얻은 뒤 해당 포털 키 계정이 여전히 있는지 검사하므로, 삭제가 먼저 끝났으면 400이며 프로필을 만들지 않는다. CLI logout의 Login provider 제한은 그대로다.
 
-**순서.** 설정 디렉터리의 `accounts.json`(0600, temp+rename)은 provider별 계정 key 배열이다. 파일/해당 provider 키가 없으면 파일 번호순, 목록에 없는 auth 파일은 번호순으로 뒤에 붙이고 파일이 없는 key는 건너뛴다. 잘못된 형식은 WARN 후 파일 없음처럼 읽는다. fileProvider는 순서 파일의 mtime이 바뀔 때 다시 파싱하고 auth 추가·삭제는 다음 요청에 반영한다. 쓰기는 프로세스 간 잠금이 없어 뒤 쓰기가 이긴다. 순서만 되돌아갈 수 있고 목록 밖 auth 파일을 뒤에 붙이므로 계정 자체를 잃지는 않는다. UI 순서 변경은 현재 key 집합의 순열만 받는다.
+**순서.** 홈 설정 디렉터리의 `accounts.json`(0600, temp+rename)은 provider별 계정 key 배열이다. 파일/해당 provider 키가 없으면 파일 번호순, 목록에 없는 auth 파일은 번호순으로 뒤에 붙이고 파일이 없는 key는 건너뛴다. 잘못된 형식은 WARN 후 파일 없음처럼 읽는다. fileProvider는 순서 파일의 mtime이 바뀔 때 다시 파싱하고 auth 추가·삭제는 다음 요청에 반영한다. 쓰기는 프로세스 간 잠금이 없어 뒤 쓰기가 이긴다. 순서만 되돌아갈 수 있고 목록 밖 auth 파일을 뒤에 붙이므로 계정 자체를 잃지는 않는다. UI 순서 변경은 현재 key 집합의 순열만 받는다.
 
 **선택.** fileProvider는 자식 수명 동안 계정 key당 `{path,mtime,Auth,Client}`를 유지하고 mtime 변경은 같은 Auth.Reload로 받는다. 순서·상태는 provider mutex, 객체 생성·Reload는 계정 mutex로 직렬화하며 모델·조회·UA I/O는 provider mutex 밖에서 한다. 요청마다 역할 목록 첫 항목부터, 각 항목 안에서는 해당 provider 계정 순으로 쓸 수 있는 대상을 찾는다. 항목마다 자기 model·effort·service_tier와 자기창을 보내고 같은 요청을 넘긴다. 고른 대상의 창이 양수이고 요청의 `NeedsWindow`보다 작으면 보내지 않고 `codex.ErrWindowTooSmall`을 돌려주며 다음 대상으로 넘어가지 않는다(사슬 순서가 우선순위다). 앞 항목을 막던 조건이 풀리면 다음 요청은 다시 앞에서 시작한다.
 
@@ -185,13 +187,13 @@ CacheKey(없으면 RunID)별로 provider→마지막 계정 `accounts`와 계정
 
 **창 적용과 크레딧.** `<기간> · <이름>` 창은 모델 id가 대소문자 무시로 이름을 포함할 때만 적용하고 나머지는 계정 전체에 적용한다. 리셋 zero·지난 창은 건너뛰기 판단에 쓰지 않는다. 적용되는 미래 창이 100% 이상이면 그 대상을 건너뛴다. 같은 대상에 여러 창이 막으면 가장 늦은 리셋 창을 택하고 대상들 사이에서는 가장 이른 막힘 시각을 Until로 쓴다. 충전·리셋권은 수동 조회로, 시간 경과는 다음 선택으로 반영한다.
 
-설정 디렉터리의 `credits.json`(0600, temp+rename)은 구독 계정 key→bool이며 파일/키 없음은 false다. mtime 변경 때 다시 읽고 형식 오류는 WARN 후 없음처럼 읽는다. true이고 CreditState가 usable 또는 모름이면 100% 창이어도 보내 provider가 판단하게 한다. API 키의 조직 크레딧에는 이 설정을 적용하지 않는다.
+홈 설정 디렉터리의 `credits.json`(0600, temp+rename)은 구독 계정 key→bool이며 파일/키 없음은 false다. mtime 변경 때 다시 읽고 형식 오류는 WARN 후 없음처럼 읽는다. true이고 CreditState가 usable 또는 모름이면 100% 창이어도 보내 provider가 판단하게 한다. API 키의 조직 크레딧에는 이 설정을 적용하지 않는다.
 
 CreditState는 필드가 실제 있으면 갱신하고 없으면 남긴다. Claude overage-status의 allowed/allowed_warning→usable, rejected→none; 조회 extra_usage.is_enabled도 같은 의미다. Codex unlimited 또는 has-credits 참→usable, has-credits 거짓→none이며 조회 credits도 같다. xAI는 조회 prepaidBalance.val>0 또는 onDemandUsed.val<onDemandCap.val이면 usable, 아니면 none이고 헤더로는 바꾸지 않는다. Coral은 조회 balance>0이면 usable, 아니면 none이다.
 
 `ErrQuotaReached` 또는 failed code `usage_limit_reached|rate_limit_exceeded|insufficient_quota`를 받으면 헤더를 병합하고 다시 판단한다. 여전히 쓸 수 있어 보이면 15초 ctx로 즉시 한 번 조회한다(성공·실패 모두 계정별 1분당 한 번 제한). 다시 봐도 쓸 수 있으면 일시 거절로 이번 Complete에서만 그 계정 전체를 시도한 것으로 두고 다음 대상으로 간다. 막힌 창이 확인됐으면 (계정, 모델)만 시도한 것으로 둔다. 어느 경우에도 사용량 때문에 accounts.state를 exhausted로 쓰지 않고 사용량 failed를 그대로 반환해 auth pause를 만들지 않는다. 건너뛰기 시작·끝이 바뀔 때만 `provider quota skip` INFO와 wake를 보낸다.
 
-**프로필.** `/api/settings?profiles=1` 읽기만 Claude·xAI OAuth 계정의 프로필을 자격 mtime이 마지막 답보다 새롭거나 성공 답이 24시간 넘었을 때 조회한다. 콘솔은 설정 화면의 전체 읽기(로그인 이벤트 재읽기·409 충돌 뒤 재읽기 포함)에만 이 query를 붙인다. 비서·설계·비교 진입과 설정 부분 읽기, 설정 화면 밖의 로그인 완료 대기 읽기를 비롯한 나머지 설정 읽기는 프로필 네트워크를 기다리지 않고 저장된 프로필만 쓴다. Claude `GET https://api.anthropic.com/api/oauth/profile`(Bearer·oauth beta·UA)의 account.email·organization 정보를, xAI `GET https://cli-chat-proxy.grok.com/v1/user?include=subscription`의 email·subscriptionTier를 읽는다. 조회는 한 번에 하나, 10초, 설정 요청 ctx로 취소되며 토큰 refresh는 하지 않는다. `.theora/data/account-profiles.json`(0600, temp+rename)에 key별 캐시를 둔다. 실패는 기존 필드와 오류를 남기고 다음 자격 변경 전에는 다시 묻지 않으며 캐시 쓰기 실패는 이전 파일을 유지한다. 다른 계정/한도 조회 경로는 캐시만 읽는다.
+**프로필.** `/api/settings?profiles=1` 읽기만 Claude·xAI OAuth 계정의 프로필을 자격 mtime이 마지막 답보다 새롭거나 성공 답이 24시간 넘었을 때 조회한다. 콘솔은 설정 화면의 전체 읽기(로그인 이벤트 재읽기·409 충돌 뒤 재읽기 포함)에만 이 query를 붙인다. 비서·설계·비교 진입과 설정 부분 읽기, 설정 화면 밖의 로그인 완료 대기 읽기를 비롯한 나머지 설정 읽기는 프로필 네트워크를 기다리지 않고 저장된 프로필만 쓴다. Claude `GET https://api.anthropic.com/api/oauth/profile`(Bearer·oauth beta·UA)의 account.email·organization 정보를, xAI `GET https://cli-chat-proxy.grok.com/v1/user?include=subscription`의 email·subscriptionTier를 읽는다. 조회는 한 번에 하나, 10초, 설정 요청 ctx로 취소되며 토큰 refresh는 하지 않는다. `~/.theora/data/account-profiles.json`(0600, temp+rename)에 key별 캐시를 둔다. 실패는 기존 필드와 오류를 남기고 다음 자격 변경 전에는 다시 묻지 않으며 캐시 쓰기 실패는 이전 파일을 유지한다. 다른 계정/한도 조회 경로는 캐시만 읽는다.
 
 이름은 자격 이메일이 없으면 프로필 이메일을 쓴다. Claude 플랜은 rate_limit_tier/organization_type에서 만든다. Codex 플랜·구독 만료는 id token의 chatgpt_plan_type·chatgpt_subscription_active_until이다. Claude·xAI 구독 만료는 비운다: 결제일은 claude.ai 웹 세션 전용 API에만 있고 OAuth 토큰은 거부되며, 시작일 기준 추정은 실제 결제일과 달라 두지 않는다. 키 계정은 API 크레딧으로 표시하며 구독 창·프로필을 조회하지 않는다.
 

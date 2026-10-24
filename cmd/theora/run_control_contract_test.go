@@ -15,6 +15,7 @@ import (
 )
 
 func caseExecutionCommandScopes(t *testing.T) {
+	testHome(t)
 	log := consoleExecutionEvidence(t)
 	a, sa, b, sb, _, _, _ := consoleExecutionFixture(t)
 	wake := readyConsoleExecution(t, a)
@@ -67,6 +68,7 @@ func caseExecutionCommandScopes(t *testing.T) {
 }
 
 func caseExecutionComparisonCommands(t *testing.T) {
+	testHome(t)
 	a, sa, _, _, _, _, _ := consoleExecutionFixture(t)
 	ctx := context.Background()
 	for _, action := range []string{"start", "start", "stop", "stop"} {
@@ -83,6 +85,7 @@ func caseExecutionComparisonCommands(t *testing.T) {
 }
 
 func caseExecutionRemovedCommands(t *testing.T) {
+	testHome(t)
 	log := consoleExecutionEvidence(t)
 	a, sa, _, sb, _, _, _ := consoleExecutionFixture(t)
 	readyConsoleExecution(t, a)
@@ -115,6 +118,7 @@ func caseExecutionRemovedCommands(t *testing.T) {
 }
 
 func caseExecutionPriorityRequests(t *testing.T) {
+	testHome(t)
 	a, sa, b, sb, id, _, h := consoleExecutionFixture(t)
 	beforeA := projectDBImage(t, a)
 	ctx := context.Background()

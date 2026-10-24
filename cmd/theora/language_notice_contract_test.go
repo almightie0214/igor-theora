@@ -22,6 +22,7 @@ import (
 )
 
 func TestLanguageNotice(t *testing.T) {
+	testHome(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -36,6 +37,7 @@ func TestLanguageNotice(t *testing.T) {
 }
 
 func checkNoticeDelivery(t *testing.T) {
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	_, blocking := telegramAsked(t, s)
@@ -92,6 +94,7 @@ func checkNoticeDelivery(t *testing.T) {
 }
 
 func checkNoticeAnalysis(t *testing.T) {
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	turn, _ := handoverNoticeStart(t, b, s)
@@ -114,6 +117,7 @@ func checkNoticeAnalysis(t *testing.T) {
 }
 
 func checkNoticeReadyInbox(t *testing.T) {
+	testHome(t)
 	_, s := projectStore(t)
 	consoleReadyDesign(t, s)
 	data := consoleData{}

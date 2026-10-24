@@ -55,5 +55,5 @@ func writeDesignModel(project, model string) error {
 	if err := json.Unmarshal([]byte(model), &window); err != nil {
 		return err
 	}
-	return writeConfigJSON(settingsDir(project), "design-model.json", window.Target())
+	return writeConfigJSON(settingsDir(), "design-model.json", window.Target())
 }

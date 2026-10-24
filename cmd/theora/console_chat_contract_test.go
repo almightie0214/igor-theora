@@ -15,6 +15,7 @@ import (
 )
 
 func caseConsoleChatActions(t *testing.T) {
+	testHome(t)
 	_, s, c, h := assistantConsole(t)
 	ctx, at := context.Background(), time.Now()
 	c.wakeEngine = func(string, string) {}
@@ -60,7 +61,7 @@ func caseConsoleChatActions(t *testing.T) {
 
 func checkConsoleChatDefaults(t *testing.T, s *store.Store, c *consoleControl, h http.Handler, folder string, labels map[string]bool) {
 	ctx := context.Background()
-	path := filepath.Join(c.home, ".theora", "config", "theora.json")
+	path := settingsFileIn("theora.json")
 	before := mcpBytes(t, path)
 	designStatus(t, consolePost(h, "/settings/assistant", `{"enabled":false}`), 400, "")
 	if !reflect.DeepEqual(before, mcpBytes(t, path)) {

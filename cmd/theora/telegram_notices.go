@@ -157,6 +157,12 @@ func telegramSystemNotices(ctx context.Context, s *store.Store, project string) 
 		return nil, err
 	}
 	result := []telegramNotice{}
+	if notice := consoleRestartNotice(row); notice != nil {
+		result = append(result, telegramNotice{key: notice["key"].(string), text: notice["title"].(string) + "\n" + notice["text"].(string)})
+	}
+	if at, _ := row["restart_steady"].(string); at != "" {
+		result = append(result, telegramNotice{key: "restart-steady:" + at, text: lang.Text(lang.Current(), "엔진이 다시 정상으로 돕니다")})
+	}
 	if notice := consoleStopNotice(row); notice != nil {
 		result = append(result, telegramNotice{key: notice["key"].(string), text: notice["title"].(string) + "\n" + notice["text"].(string)})
 	}

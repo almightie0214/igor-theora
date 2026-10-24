@@ -22,6 +22,7 @@ import (
 )
 
 func TestUICheck(t *testing.T) {
+	testHome(t)
 	t.Run("ScreensAndQuestions", caseUICheckScreens)
 	t.Run("Verdict", caseUICheckVerdict)
 	t.Run("JudgeOff", caseUICheckJudgeOff)
@@ -32,6 +33,7 @@ func TestUICheck(t *testing.T) {
 	t.Run("FailEvidence", caseUICheckEvidence)
 	t.Run("Calibrate", caseUICheckCalibrate)
 	t.Run("CalibratePlans", caseUICheckCalibratePlans)
+	t.Run("HomeSource", caseUICheckHomeSource)
 	// Dispatched before settings load, so a gate worktree without settings still runs it (§10.1).
 	t.Run("CommandLine", func(t *testing.T) {
 		dir := t.TempDir()
@@ -68,6 +70,7 @@ func TestUICheck(t *testing.T) {
 
 type uicheckRequest struct {
 	model, header, screen, name string
+	authorization               string
 	assets                      int
 	questions                   []string
 }
@@ -94,7 +97,7 @@ func newUICheckHarness(t *testing.T, out string) *uicheckHarness {
 		evidence:  t.TempDir(),
 		questions: uicheckTestQuestions(),
 		stdout:    h.out,
-		judge:     liveJudge{project: t.TempDir(), settings: &config.Judge{Provider: "typesafe", Model: "jev-preview", URL: h.serverURL}},
+		judge:     liveJudge{dir: settingsDir(), settings: &config.Judge{Provider: "typesafe", Model: "jev-preview", URL: h.serverURL}},
 	}
 	h.check.capture = h.capture
 	return h
@@ -118,7 +121,7 @@ func (h *uicheckHarness) serve(t *testing.T) string {
 		}
 		sort.Strings(questions)
 		h.mu.Lock()
-		h.requests = append(h.requests, uicheckRequest{model: body.Model, header: r.Header.Get("TypeSafe-Danger-Zone-Images"), assets: len(body.Assets), screen: body.State.Screen, name: body.State.Name, questions: questions})
+		h.requests = append(h.requests, uicheckRequest{model: body.Model, header: r.Header.Get("TypeSafe-Danger-Zone-Images"), authorization: r.Header.Get("Authorization"), assets: len(body.Assets), screen: body.State.Screen, name: body.State.Name, questions: questions})
 		n, status, score, bad := len(h.requests), h.status, h.score, h.badAnswer
 		if h.failFrom > 0 && n >= h.failFrom {
 			status = http.StatusInternalServerError
@@ -198,6 +201,7 @@ func uicheckTestQuestions() []uicheckQuestion {
 
 // Last in the repository gate, so a merge reads the console of the tree it is about to land (§6.3).
 func caseUICheckGateDefinition(t *testing.T) {
+	testHome(t)
 	data, err := os.ReadFile(filepath.Join("..", "..", "theora.gate.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -218,6 +222,7 @@ func caseUICheckGateDefinition(t *testing.T) {
 }
 
 func caseUICheckScreens(t *testing.T) {
+	testHome(t)
 	h := newUICheckHarness(t, "")
 	code, err := h.check.run(context.Background())
 	if code != 0 || err != nil {
@@ -250,6 +255,7 @@ func caseUICheckScreens(t *testing.T) {
 }
 
 func caseUICheckVerdict(t *testing.T) {
+	testHome(t)
 	for _, c := range []struct {
 		name     string
 		disabled bool
@@ -282,9 +288,10 @@ func caseUICheckVerdict(t *testing.T) {
 }
 
 func caseUICheckJudgeOff(t *testing.T) {
+	testHome(t)
 	h := newUICheckHarness(t, t.TempDir())
 	h.score = func(bool) float64 { return 0.9 }
-	writeTestFile(t, filepath.Join(h.check.judge.project, ".theora", "config", "judge.json"), `{"enabled":false}`)
+	writeTestFile(t, settingsFileIn("judge.json"), `{"enabled":false}`)
 	code, err := h.check.run(context.Background())
 	if code != 0 || err != nil || len(h.seen()) != 0 || !strings.Contains(h.out.String(), "uicheck: SKIPPED judge off") {
 		t.Fatalf("judge off: %d %v %d %q", code, err, len(h.seen()), h.out)
@@ -293,6 +300,7 @@ func caseUICheckJudgeOff(t *testing.T) {
 }
 
 func caseUICheckCaptureFailure(t *testing.T) {
+	testHome(t)
 	h := newUICheckHarness(t, "")
 	h.check.capture = func(context.Context, string, string, string, int, int) error { return os.ErrNotExist }
 	code, err := h.check.run(context.Background())
@@ -303,6 +311,7 @@ func caseUICheckCaptureFailure(t *testing.T) {
 
 // A later capture failure must send no request (§14.2).
 func caseUICheckLateCaptureFailure(t *testing.T) {
+	testHome(t)
 	for _, c := range []struct {
 		name      string
 		calibrate bool
@@ -342,6 +351,7 @@ func uicheckCheckSkipReport(t *testing.T, h *uicheckHarness) {
 
 // A judge error must replace the previous PASS with this run's summary and spent tokens (§14.2).
 func caseUICheckJudgeError(t *testing.T) {
+	testHome(t)
 	for _, c := range []struct {
 		name                       string
 		failFrom, requests, tokens int
@@ -401,6 +411,7 @@ func uicheckPNGCount(t *testing.T, dir string) int {
 }
 
 func caseUICheckOut(t *testing.T) {
+	testHome(t)
 	out := t.TempDir()
 	h := newUICheckHarness(t, out)
 	if code, err := h.check.run(context.Background()); code != 0 || err != nil {
@@ -429,6 +440,7 @@ func uicheckEvidenceDirs(t *testing.T, evidence string) []string {
 }
 
 func caseUICheckEvidence(t *testing.T) {
+	testHome(t)
 	for _, c := range []struct {
 		name  string
 		score float64
@@ -462,6 +474,7 @@ func caseUICheckEvidence(t *testing.T) {
 
 // A separate variant list could mark a clean capture positive on a screen the question does not judge (§14.2).
 func caseUICheckCalibratePlans(t *testing.T) {
+	testHome(t)
 	fixture := uicheckFixture{taskPath: "/task/g/t", designPath: "/design/1"}
 	h := newUICheckHarness(t, "")
 	h.check.questions = []uicheckQuestion{
@@ -509,6 +522,7 @@ func caseUICheckCalibratePlans(t *testing.T) {
 
 // The fake scores a capture by whether the variant stylesheet reached it, so a variant that never arrives leaves every AUROC at 0.50.
 func caseUICheckCalibrate(t *testing.T) {
+	testHome(t)
 	for _, c := range []struct {
 		name, auroc, threshold string
 		score                  func(styled bool) float64
@@ -556,6 +570,104 @@ func caseUICheckCalibrate(t *testing.T) {
 				uicheckCheckSplitSeparates(t, fields[4], c.score)
 			}
 		})
+	}
+}
+
+func caseUICheckHomeSource(t *testing.T) {
+	for _, row := range []struct {
+		name                    string
+		calibrate, key, enabled bool
+		captures                int
+	}{
+		{"judge", false, true, true, 4},
+		{"calibrate", true, true, true, 18},
+		{"URL without key", false, false, true, 4},
+		{"disabled", false, true, false, 0},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			testHome(t)
+			h := newUICheckHarness(t, t.TempDir())
+			h.check.browser, h.check.calibrate = "fake-browser", row.calibrate
+			project, source := t.TempDir(), settingsDir()
+			writeTestFile(t, projectConfigPath(project), `{}`)
+			writeTestFile(t, settingsPath(), string(mustJSON(t, map[string]any{
+				"judge":     map[string]any{"provider": "typesafe", "model": "home-judge", "url": h.serverURL},
+				"assistant": map[string]any{"name": "HOME-PRIVATE", "mode": "sandbox", "detect_threshold": 0.65},
+			})))
+			writeTestFile(t, settingsFileIn("judge.json"), fmt.Sprintf(`{"enabled":%t}`, row.enabled))
+			if row.key {
+				writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"initial-key"}`)
+			}
+			writeTestFile(t, settingsFileIn("coral-auth.json"), `{"provider":"coral","api_key":"HOME-PRIVATE-account"}`)
+			registry, err := projectRegistryFile()
+			designOK(t, err)
+			writeTestFile(t, registry, string(mustJSON(t, []projectEntry{{Name: "HOME-PRIVATE-project", Path: project}})))
+			h.check.capture = func(ctx context.Context, browser, address, png string, width, height int) error {
+				if settingsDir() == source {
+					t.Fatal("capture uses the source home")
+				}
+				uicheckPrivateHome(t, ctx, address)
+				if row.key {
+					writeTestFile(t, filepath.Join(source, "typesafe-auth.json"), `{"api_key":"rotated-key"}`)
+				}
+				return h.capture(ctx, browser, address, png, width, height)
+			}
+			metadata := func(_ context.Context, _ string, args ...string) ([]byte, error) {
+				switch strings.Join(args, " ") {
+				case "rev-parse --git-common-dir":
+					return []byte(filepath.Join(project, ".git")), nil
+				case "rev-parse HEAD":
+					return []byte(strings.Repeat("a", 40)), nil
+				default:
+					return nil, fmt.Errorf("unexpected metadata query: %v", args)
+				}
+			}
+			code, err := h.check.command(contractContext(t), arguments{project: project}, metadata)
+			if err != nil || code != 0 || h.captured() != row.captures || len(h.seen()) != row.captures {
+				t.Fatal(code, err, h.captured(), h.seen(), h.out.String())
+			}
+			if settingsDir() != source {
+				t.Fatal("command did not restore its caller's home")
+			}
+			for _, request := range h.seen() {
+				want := ""
+				if row.key {
+					want = "Bearer rotated-key"
+				}
+				if request.model != "home-judge" || request.authorization != want {
+					t.Fatal("judge did not use the source configuration and current key", request)
+				}
+			}
+			if strings.Contains(h.out.String(), "SKIPPED") != !row.enabled {
+				t.Fatal(h.out.String())
+			}
+		})
+	}
+}
+
+func uicheckPrivateHome(t *testing.T, ctx context.Context, address string) {
+	for _, path := range []string{"/api/settings", "/api/projects"} {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+		designOK(t, err)
+		req.URL.Path, req.URL.RawQuery = path, ""
+		response, err := http.DefaultClient.Do(req)
+		designOK(t, err)
+		data, readErr := io.ReadAll(response.Body)
+		designOK(t, response.Body.Close())
+		designOK(t, readErr)
+		if response.StatusCode != 200 || strings.Contains(string(data), "HOME-PRIVATE") {
+			t.Fatal("capture exposed source settings, accounts or registry", path, response.StatusCode, string(data))
+		}
+		if path == "/api/settings" {
+			var settings struct {
+				Accounts []json.RawMessage
+				Judge    struct{ Key bool }
+			}
+			designOK(t, json.Unmarshal(data, &settings))
+			if len(settings.Accounts) != 0 || settings.Judge.Key {
+				t.Fatal("capture exposed source credentials", string(data))
+			}
+		}
 	}
 }
 

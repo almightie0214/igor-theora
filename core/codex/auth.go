@@ -206,33 +206,35 @@ func (a *Auth) secretValues() []string {
 	return []string{a.AccessToken, a.RefreshToken, a.IDToken, a.APIKey}
 }
 
-// A dead owner's OS lock dies with the process. The file stays on disk so owners never split between two files.
 func LockFile(ctx context.Context, path string) (release func() error, err error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		release, acquired, err := TryLockFile(path)
+		if err != nil || acquired {
+			return release, err
+		}
+		if err := wait(ctx, lockPollInterval); err != nil {
+			return nil, err
+		}
 	}
+}
+
+// A dead owner's OS lock dies with the process. The file stays on disk so owners never split between two files.
+func TryLockFile(path string) (release func() error, acquired bool, err error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, errors.Join(err, lock.Close())
-		}
-		acquired, err := tryLockFile(lock)
-		if err != nil {
-			return nil, errors.Join(err, lock.Close())
-		}
-		if acquired {
-			return func() error { return errors.Join(unlockFile(lock), lock.Close()) }, nil
-		}
-		if err := wait(ctx, lockPollInterval); err != nil {
-			return nil, errors.Join(err, lock.Close())
-		}
+	acquired, err = tryLockFile(lock)
+	if err != nil || !acquired {
+		return nil, false, errors.Join(err, lock.Close())
 	}
+	return func() error { return errors.Join(unlockFile(lock), lock.Close()) }, true, nil
 }
 
 // Persists rotated credentials before callers can see them.

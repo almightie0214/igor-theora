@@ -8,12 +8,12 @@
   return active;
  }
  function mountStream(root) {
-  const turn=data?.turns?.find(t=>t.delivery==='running'&&t.run_id&&!t.answer&&!t.error&&!t.stopping);
+  const turn=data?.turns?.find(turn=>turn.delivery==='running'&&turn.run_id&&!turn.answer&&!turn.error&&!turn.stopping);
   if(!turn||data.chat.stopping){closeStream();return;}
   if(stream&&(stream.chat!==chatID||stream.turn!==turn.id||stream.run!==turn.run_id))closeStream();
   if(!stream) {
    const node=document.createElement('div');node.className='design-stream';
-   node.innerHTML='<small class="design-stream-status" role="status"></small><div class="design-stream-items"></div><button class="small-label design-stream-jump" hidden>새 응답으로 이동</button>';
+   node.innerHTML=`<small class="design-stream-status" role="status"></small><div class="design-stream-items"></div><button class="small-label design-stream-jump" hidden>${t("새 응답으로 이동")}</button>`;
    stream={project:chatSource,chat:chatID,turn:turn.id,run:turn.run_id,node,jump:node.querySelector('button'),root,thread:$('design-thread'),seq:0,items:new Map(),done:false};
    const s=stream;
    s.jump.onclick=()=>{if(streamActive(s)){reading.bottom=true;applyReading();paintStreamJump();}};
@@ -31,31 +31,31 @@
   if(stream)stream.jump.hidden=stream.done||!!reading?.bottom||!stream.items.size;
  }
  function connectStream(s) {
-  streamStatus(s,'실시간 응답 연결 중');
+  streamStatus(s,t('실시간 응답 연결 중'));
   try {
    const source=new EventSource(projectPath(`/api/design/stream/${s.chat}?turn=${s.turn}&run=${s.run}`,s.project));s.source=source;
-   source.onopen=()=>{if(streamActive(s)&&!s.done)streamStatus(s,'실시간 응답 · 미확정');};
+   source.onopen=()=>{if(streamActive(s)&&!s.done)streamStatus(s,t('실시간 응답 · 미확정'));};
    source.onerror=()=>{
     if(!streamActive(s)||s.done)return;
-    streamStatus(s,source.readyState===2?'실시간 연결 실패 · 화면을 새로고침해 다시 연결하세요':'실시간 연결 끊김 · 재접속 중 (마지막 표시 유지)');
+    streamStatus(s,source.readyState===2?t('실시간 연결 실패 · 화면을 새로고침해 다시 연결하세요'):t('실시간 연결 끊김 · 재접속 중 (마지막 표시 유지)'));
    };
    for(const kind of ['snapshot','update','terminal'])source.addEventListener(kind,event=>{
     if(!streamActive(s)||s.done)return;
     try {receiveStream(s,kind,JSON.parse(event.data),Number(event.lastEventId));}
-    catch {source.close();streamStatus(s,'실시간 응답을 읽지 못했습니다 · 화면을 새로고침하세요');}
+    catch {source.close();streamStatus(s,t('실시간 응답을 읽지 못했습니다 · 화면을 새로고침하세요'));}
    });
-  }catch {streamStatus(s,'실시간 연결 실패 · 화면을 새로고침해 다시 연결하세요');}
+  }catch {streamStatus(s,t('실시간 연결 실패 · 화면을 새로고침해 다시 연결하세요'));}
  }
  function receiveStream(s,kind,value,seq) {
   if(kind==='terminal') {
-   if(value.chat?.id!==s.chat||!value.turns?.some(t=>t.id===s.turn))return;
+   if(value.chat?.id!==s.chat||!value.turns?.some(turn=>turn.id===s.turn))return;
    s.done=true;s.source.close();
    // The read-only terminal omits delivery and input state, so keep the last full detail until GET succeeds.
    changeReading(()=>{s.node.querySelector('.design-stream-items').replaceChildren();s.jump.remove();});
-   streamStatus(s,'응답 종료 · 저장 상태 확인 중');
+   streamStatus(s,t('응답 종료 · 저장 상태 확인 중'));
    Promise.resolve(reload()).catch(error=>{
      if(error.cancelled)return;
-    streamStatus(s,'저장 상태 확인 실패 · 화면을 새로고침하세요 (이전 상태 유지)');
+    streamStatus(s,t('저장 상태 확인 실패 · 화면을 새로고침하세요 (이전 상태 유지)'));
     fail(error);
    });return;
   }
@@ -92,7 +92,7 @@
    item.truncated=item.truncated||e.truncated||e.op==='truncated';
    if(item.node) {
     item.node.querySelector('.design-stream-text').textContent=item.text.trimEnd();
-    item.node.querySelector('small').textContent='답변 작성 중 · 미확정'+(item.truncated?' · 미리보기 한도 도달':'');
+    item.node.querySelector('small').textContent=t('답변 작성 중 · 미확정')+(item.truncated?t(' · 미리보기 한도 도달'):'');
    }
   }
  }

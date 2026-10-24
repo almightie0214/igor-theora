@@ -13,11 +13,12 @@ import (
 )
 
 func caseConsoleRetroStart(t *testing.T) {
+	testHome(t)
 	runConsoleBrowser(t, consoleModuleDir(t, "console_retro_start_test.mjs", "console_dom_fixture.mjs"), "console_retro_start_test.mjs")
 }
 
 func caseConsoleInboxDropsResolvedMaestro(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	t.Run("escalate", consoleInboxEscalateResolves)
 	t.Run("limit", consoleInboxLimitReached)
 	t.Run("answer", consoleInboxAnswerNoRow)
@@ -26,6 +27,7 @@ func caseConsoleInboxDropsResolvedMaestro(t *testing.T) {
 }
 
 func caseInboxShowsRunRequest(t *testing.T) {
+	testHome(t)
 	dir, s := projectStore(t)
 	ref, _ := telegramAsked(t, s)
 	request := newRunRequest(t, s, ref, []string{"curl", "a  b", "a\nb", "<asset>"}, "download asset\n"+strings.Repeat("a long reason that wraps across lines  ", 30)+"\nthird line\nfourth line: check before approval")
@@ -56,6 +58,7 @@ func caseInboxShowsRunRequest(t *testing.T) {
 }
 
 func caseInboxShowsDesignReady(t *testing.T) {
+	testHome(t)
 	t.Run("all-projects", consoleInboxAllProjects)
 	t.Run("project-dismiss", consoleDismissProject)
 	for _, action := range []string{"register", "revision", "dismiss"} {
@@ -104,6 +107,7 @@ func caseInboxShowsDesignReady(t *testing.T) {
 }
 
 func consoleInboxAllProjects(t *testing.T) {
+	testHome(t)
 	a, sa := executionTestProject(t)
 	b, sb := executionTestProject(t)
 	home := filepath.Join(a, "home")
@@ -173,6 +177,7 @@ func consoleFailRun(t *testing.T, s *store.Store, task, stage string, round int,
 }
 
 func consoleInboxAnswerNoRow(t *testing.T) {
+	testHome(t)
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	consoleNeedsInput(t, s, ref, "Which?", 1)
@@ -186,6 +191,7 @@ func consoleInboxAnswerNoRow(t *testing.T) {
 }
 
 func consoleInboxDoneDropsBoth(t *testing.T) {
+	testHome(t)
 	dir, s := projectStore(t)
 	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"esc","title":"esc","spec":"spec","touches":["esc.txt"]},{"id":"ans","title":"ans","spec":"spec","touches":["ans.txt"]}]}`))
 	if err != nil {
@@ -211,6 +217,7 @@ func consoleInboxDoneDropsBoth(t *testing.T) {
 }
 
 func consoleInboxEscalateResolves(t *testing.T) {
+	testHome(t)
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	consoleNeedsInput(t, s, ref, "Which branch?", 1)
@@ -237,6 +244,7 @@ func consoleInboxEscalateResolves(t *testing.T) {
 }
 
 func consoleInboxDesignerAfterHuman(t *testing.T) {
+	testHome(t)
 	for _, limit := range []bool{false, true} {
 		t.Run(fmt.Sprintf("limit=%t", limit), func(t *testing.T) {
 			dir, s := projectStore(t)
@@ -265,6 +273,7 @@ func consoleInboxDesignerAfterHuman(t *testing.T) {
 }
 
 func consoleInboxLimitReached(t *testing.T) {
+	testHome(t)
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	id := consoleNeedsInput(t, s, ref, "Which?", 1)

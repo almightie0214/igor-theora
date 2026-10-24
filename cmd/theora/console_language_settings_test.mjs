@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import {V,run,boot,move,flush,document,Element,apiOverrides,projects,rows,goals,$,snapshot} from './console_dom_fixture.mjs';
+import {V,run,boot,move,flush,document,Element,apiOverrides,projects,rows,goals,$,snapshot,writes} from './console_dom_fixture.mjs';
+Object.defineProperties(Element.prototype,{
+ previousElementSibling:{get(){return this.parentElement?.children[this.parentElement.children.indexOf(this)-1]||null;}},
+ validity:{get(){const n=Number(this.value),min=Number(this.getAttribute('min')??-Infinity),max=Number(this.getAttribute('max')??Infinity);return {valid:(!this.hasAttribute('required')||this.value!=='')&&Number.isFinite(n)&&n>=min&&n<=max&&Number.isInteger(n)};}}
+});
 const code=process.argv[2],english=code==='en';
 const hangul=/[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/;
 const untranslated=[];
@@ -100,6 +104,15 @@ for(const tab of ['roles','execution','notify','chat','mcp','theme']){
  const link=document.querySelector('.settings-nav a[href="/settings/'+tab+'"]');assert.ok(link);
  link.click();await flush();translated($('content'));
  assert.equal(document.querySelector('.settings-body').dataset.settingsTab,tab);
+ if(tab==='execution'){
+  const input=$('max-parallel-tasks'),before=writes.length;
+  input.value='17';assert.equal(input.validity.valid,false);
+  input.dispatchEvent({type:'input',bubbles:true});await flush();
+  const error=$('limits-section').querySelector('.model-error');translated(error);
+  assert.equal(error.textContent,english?'Parallel Task count must be an integer from 1 to 16.Try again':'병렬 수는 1~16 정수입니다.다시 시도');
+  assert.equal(input.value,'17');assert.equal(writes.length,before,'invalid limits must not be saved');
+  await run('flushSettings()');assert.equal(writes.length,before,'invalid limits must not enter the save queue');
+ }
  if(tab==='chat')assert.ok($('assistant-settings'));
  if(tab==='mcp')assert.ok($('mcp-name'),'MCP must finish loading its real body');
  if(tab==='theme')assert.ok($('theme-editor'),'theme must render its editor, not just navigation');
@@ -124,7 +137,26 @@ for(const by of ['stage','model']){
 }
 await move('/compare/report/comparison');translated($('content'));
 await move('/compare');await run('compareDialog()');await flush();translated($('compare-dialog'));
-await run('submitCompare(state.compareForm)');translated($('compare-error'));
+const form=$('compare-form'),arms=[...$('compare-arms').querySelectorAll('.compare-arm')],beforeReject=writes.length;
+async function rejectCompare(message) {
+ form.dispatchEvent({type:'submit',bubbles:true,preventDefault(){this.defaultPrevented=true;}});await flush();
+ translated($('compare-error'));assert.equal($('compare-error').textContent,message);
+ assert.equal(writes.length,beforeReject,'rejected comparison must not be posted');
+ assert.equal($('compare-form'),form);assert.equal($('compare-dialog').open,true);
+ assert.equal(form.querySelector('fieldset').disabled,false);assert.equal(form.querySelector('[type=submit]').disabled,false);
+}
+await rejectCompare(english?'Choose a model for each arm.':'각 arm의 모델을 선택하세요.');
+for(const arm of arms){
+ arm.querySelector('.model-name').click();await flush();
+ const option=arm.querySelector('[data-pick="codex:m"]');assert.ok(option);option.click();await flush();
+ assert.equal(arm.dataset.model,'codex:m');
+}
+arms[1].querySelector('[name=arm]').value='a';
+await rejectCompare(english?'Arm names must be unique.':'arm 이름이 중복됩니다.');
+assert.equal(arms[1].querySelector('[name=arm]').value,'a');
+arms[1].querySelector('[name=arm]').value='b';
+await rejectCompare(english?'Select Tasks.':'Task를 선택하세요.');
+for(const arm of arms)assert.equal(arm.dataset.model,'codex:m');
 $('compare-dialog').close();await flush();
 assert.deepEqual(untranslated,[],'platform text must use the selected language');
 console.log('PASS '+code+' all seven settings tab bodies/navigation, projects/folder/dialogs, usage, model/role/account/cache states, compare reports/dialogs; quota label_text and raw Normal/data-user decisions');

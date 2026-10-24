@@ -19,6 +19,7 @@ import (
 )
 
 func caseConsoleAssistantAPI(t *testing.T) {
+	testHome(t)
 	t.Run("profile", checkAssistantNameNav)
 	dir, s, _, h := assistantConsole(t)
 	at := time.Now()
@@ -53,8 +54,9 @@ func caseConsoleAssistantAPI(t *testing.T) {
 }
 
 func caseConsoleAssistantDOM(t *testing.T) {
+	testHome(t)
 	dir, s, _, h := assistantConsole(t)
-	writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"assistant":{"mode":"sandbox","detect_threshold":0.8},"roles":{"reviewer":{"provider":"codex","model":"first","effort":"high"}},"models":{"shown":["codex:first","codex:second"],"capabilities":{"codex:first":{"context_tokens":1234},"codex:second":{"context_tokens":2345,"reasoning_efforts":["low","high"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`)
+	writeTestFile(t, settingsFileIn("theora.json"), `{"assistant":{"mode":"sandbox","detect_threshold":0.8},"roles":{"reviewer":{"provider":"codex","model":"first","effort":"high"}},"models":{"shown":["codex:first","codex:second"],"capabilities":{"codex:first":{"context_tokens":1234},"codex:second":{"context_tokens":2345,"reasoning_efforts":["low","high"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`)
 	_, turn, run := assistantConsoleAsk(t, s, time.Now())
 	assistantFinished(t, s, turn, run)
 	assistantFiles(t, dir, turn)
@@ -66,13 +68,14 @@ func caseConsoleAssistantDOM(t *testing.T) {
 }
 
 func caseConsoleAssistantDecide(t *testing.T) {
+	testHome(t)
 	for _, decision := range []string{"allow", "deny", "always", "telegram", "expired", "closed", "save error"} {
 		t.Run(decision, func(t *testing.T) {
-			dir, s, c, h := assistantConsole(t)
+			_, s, c, h := assistantConsole(t)
 			at := time.Now()
 			_, turn, run := assistantConsoleAsk(t, s, at)
 			c.now = func() time.Time { return at.Add(time.Second) }
-			path := filepath.Join(dir, ".theora", "config", "theora.json")
+			path := settingsFileIn("theora.json")
 			before := mcpBytes(t, path)
 			choice, want := decision, 200
 			switch decision {
@@ -119,6 +122,7 @@ func caseConsoleAssistantDecide(t *testing.T) {
 }
 
 func caseConsoleAssistantUndo(t *testing.T) {
+	testHome(t)
 	t.Run("stop cleanup", checkAssistantUndoStopping)
 	dir, s, _, h := assistantConsole(t)
 	_, turn, run := assistantConsoleAsk(t, s, time.Now())
@@ -141,7 +145,7 @@ func caseConsoleAssistantUndo(t *testing.T) {
 
 func assistantConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Handler) {
 	dir, s, c, h := writeConsole(t)
-	designOK(t, config.SaveAssistantSettings(filepath.Join(dir, ".theora", "config", "theora.json"), "", "sandbox", nil, 0.8, nil))
+	designOK(t, config.SaveAssistantSettings(settingsFileIn("theora.json"), "", "sandbox", nil, 0.8, nil))
 	return dir, s, c, h
 }
 
@@ -233,6 +237,7 @@ func assistantSavedRule(t *testing.T, path string) {
 }
 
 func checkAssistantUndoStopping(t *testing.T) {
+	testHome(t)
 	dir, s, c, h := assistantConsole(t)
 	c.wakeEngine = func(string, string) {}
 	chat, turn, run := assistantConsoleAsk(t, s, time.Now())

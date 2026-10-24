@@ -79,7 +79,7 @@ func checkSaveLimitsDropsUnknownKeys(t *testing.T) {
 	if err != nil || bytes.Contains(data, []byte(`"removed"`)) || !bytes.Contains(data, []byte(`"m\u0061in"`)) || !bytes.Contains(data, []byte(`1.2300e+2`)) {
 		t.Fatalf("saved = %s, %v", data, err)
 	}
-	cfg, err := Load(path)
+	cfg, err := Parse(path, assistantData(t, path))
 	if err != nil || len(cfg.Unknown) != 0 || cfg.Limits.MaxParallelTasks != 4 || cfg.Limits.MaxAttempts != 7 || cfg.Roles.Implementer.Model != "custom" || cfg.Models.Capabilities["codex:custom"].ContextTokens != 123456789 {
 		t.Fatal(cfg, err)
 	}

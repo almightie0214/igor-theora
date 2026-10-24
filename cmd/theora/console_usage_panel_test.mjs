@@ -69,7 +69,7 @@ class Node {
    if(fragment.includes('href="/settings/accounts"')){const link=new Node('',row);link.tag='a';link.attrs.href='/settings/accounts';row.children.push(link);}
   }
  }
- get innerHTML(){return this._html;}
+ get innerHTML(){return this._html.replace(/ data-user(?=[ >])/g,'');}
  querySelector(selector){return this.children.find(n=>selector==='summary'?n.tag==='summary':selector==='a'?n.tag==='a':false)||null;}
  querySelectorAll(selector){return this.children.filter(n=>selector==='[data-quota]'?n.dataset.quota:selector==='[data-used]'?n.dataset.used!==undefined:false);}
  closest(selector){

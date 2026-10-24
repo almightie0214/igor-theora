@@ -11,7 +11,7 @@ export const roleWindowText=a=>a.window>0?thousands(a.window):'—';
 export function roleEffortInner(current,capability) {
  const c=capability||{}, levels=modelLevels(c), text=[current,effortNote(c,current)].filter(Boolean).join(' · ');
  if(!levels.length || (levels.length===1 && levels[0]===current))return `<span class="effort-text">${esc(text)}</span>`;
- return `<label class="effort-control"><input name="effort" aria-label="${t('강도')}" type="range" min="0" max="${levels.length-1}" step="1" value="${Math.max(0,levels.indexOf(current))}" data-current="${esc(current)}"><output>${esc(text)}</output></label>`;
+ return `<label class="effort-control"><input name="effort" aria-label="${esc(t('강도'))}" type="range" min="0" max="${levels.length-1}" step="1" value="${Math.max(0,levels.indexOf(current))}" data-current="${esc(current)}"><output>${esc(text)}</output></label>`;
 }
 export function roleRow(name,r,index,count,view={},hidden=false) {
  const models=view.models||{}, value=r.provider?r.provider+':'+r.model:'', fast=fastTier(models[r.provider]?.find(m=>m.id===r.model)||{});
