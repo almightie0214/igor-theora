@@ -74,6 +74,11 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 		return Result{}, &RunError{Failure: "internal_error", Cause: err}
 	}
 	l := loop{spec: spec, started: spec.Clock.Now(), lastTarget: spec.PriorTarget, cache: spec.PriorCache.state()}
+	for _, event := range spec.Recorded {
+		if err := l.requests.record(event.Kind, json.RawMessage(event.Payload)); err != nil {
+			return Result{}, &RunError{Failure: "internal_error", Cause: fmt.Errorf("read recorded %s: %w", event.Kind, err)}
+		}
+	}
 	l.result.Conversation.Items = []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet, Images: spec.Images}}
 	if spec.Prior != nil {
 		l.result.Conversation.Items = append([]codex.Item(nil), spec.Prior.Items...)

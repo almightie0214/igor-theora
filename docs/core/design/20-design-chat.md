@@ -251,7 +251,7 @@ SSE `/api/design/stream/<chat>?turn=<turn>&run=<run>[&after=<seq>][&project=<id>
 
 `RequestDesignCompact`는 방 모델을 snapshot한 kind `compact` 입력을 수용하고 대기열을 연다. 이 턴은 대화 job 자리에서 stage `design`으로 실행하며 압축되지 않은 완료 턴 전부를 접는다. 도구를 실행하지 않고 `압축했습니다 (<n>턴)`으로 답한다. 대상이 없으면 0턴이다. 재시작으로 끊긴 compact는 다시 실행할 수 있다.
 
-요약 요청은 §7.5의 `ChatCheckpointRequest`로 이전 checkpoint의 다섯 필드와 대상 턴 블록만 보낸다. 응답은 `MergeChatCheckpoint`로 병합한다. decisions·notes는 합집합, 나머지는 활성 전체 목록으로 교체하며 null은 이전 값을 유지한다. 저장은 checkpoint와 대상 id 각각의 `compacted_at`을 한 writer transaction에서 함께 바꾼다. 대상 run의 `AssistantTaintedRuns`가 하나라도 참이면 `checkpoint_tainted=1`이며 이후 깨끗한 압축도 이를 지우지 않는다. 요약 전송·응답·사용량은 해당 run의 events·usage에 남기고 성공 응답의 출력·요약 경과 시간은 같은 턴의 잔여 한도에서 뺀다. 전환 전 실패한 Tried 사용량은 §7.6대로 사용량에만 합치고 실행 토큰 예산에서는 빼지 않는다.
+요약 요청은 §7.5의 `ChatCheckpointRequest`로 이전 checkpoint의 다섯 필드와 대상 턴 블록만 보낸다. 응답은 `MergeChatCheckpoint`로 병합한다. decisions·notes는 합집합, 나머지는 활성 전체 목록으로 교체하며 null은 이전 값을 유지한다. 저장은 checkpoint와 대상 id 각각의 `compacted_at`을 한 writer transaction에서 함께 바꾼다. 대상 run의 `AssistantTaintedRuns`가 하나라도 참이면 `checkpoint_tainted=1`이며 이후 깨끗한 압축도 이를 지우지 않는다. 요약 전송·응답·사용량은 해당 run의 events·usage에 남기고 성공 응답의 출력·요약 경과 시간은 같은 턴의 잔여 한도에서 뺀다. 일반 턴 시작의 요약 요청·응답도 loop 호출 직전에 읽는 같은 run의 요청 기록에 포함한다(§7.4). 따라서 본 요청의 응답 참조가 요약 응답까지 센 순서와 일치하며, 압축한 일반 턴이 끊겨도 §20.3대로 기록된 대화와 도구 결과를 이어 간다. 전환 전 실패한 Tried 사용량은 §7.6대로 사용량에만 합치고 실행 토큰 예산에서는 빼지 않는다.
 
 성공은 `compaction` note에 `{chat, removed_turns, chars_before, chars_after, tainted}`를 남긴다. 문자 수는 checkpoint와 남은 본문의 rune 수다. provider 오류·JSON 불일치·입력 감소 실패는 `compaction_failed` note를 남기고 원 checkpoint·표식을 유지한다. 자동 압축은 턴마다 한 번만 시도하고 일반 답은 전체 문맥으로 진행한다. 수동 실패의 답은 `압축하지 못했습니다.`다. 취소나 턴 한도 소진은 계속 실행할 권한이 아니므로 정상 수명·예산 실패 처리를 따른다.
 
