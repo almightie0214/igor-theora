@@ -147,7 +147,7 @@ func protectCompactionGroups(groups []causalGroup, items []codex.Item) {
 	latestResponse := -1
 	latestInstructions := make(map[string]int)
 	for index, group := range groups {
-		if group.pending > 0 {
+		if group.pending > 0 || pendingLook(items[group.indices[0]]) {
 			groups[index].protected = true
 		}
 		if group.response && group.pending == 0 {
