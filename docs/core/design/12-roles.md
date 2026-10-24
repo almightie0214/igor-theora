@@ -80,7 +80,7 @@ TaskHandedOver는 현재 blocked 원인 뒤의 소진되지 않은 human escalat
 
 #### 스스로 판단하고 사람에게 넘기기
 
-answer는 같은 질문에 답하며, retry는 다른 접근을 reason에 밝힌다. Maestro의 retry는 기본 한도 안에서 최대 두 번이다. 토큰·시간 grant에는 횟수 상한이 없지만 직전 승인 뒤의 진척을 확인한다. 같은 지점이면 다른 접근의 retry, Task가 크면 Goal review 시작 전에 update_goal로 작은 Task와 실제 deps를 더하고 원래 Task를 좁힌 뒤 retry한다. review가 시작돼 Task를 추가할 수 없을 때만 대체 Goal을 add_goal하고 원래 Goal을 close_goal한다. Goal·Task 제목은 한국어 동사구이며 parser가 40 rune 상한을 검사한다. 예산 승인 권한·설계 방향·금지된 구조는 §3.6을 따른다.
+answer는 같은 질문에 답하며, retry는 다른 접근을 reason에 밝힌다. Maestro의 retry는 기본 한도 안에서 최대 두 번이다. 토큰·시간 grant에는 횟수 상한이 없지만 직전 승인 뒤의 진척을 확인한다. 같은 지점이면 다른 접근의 retry, Task가 크면 Goal review 시작 전에 update_goal로 작은 Task와 실제 deps를 더하고 원래 Task를 좁힌 뒤 retry한다. review가 시작돼 Task를 추가할 수 없을 때만 대체 Goal을 add_goal하고 원래 Goal을 close_goal한다. Goal·Task 제목은 한국어 동사구이며 parser가 Goal은 40 rune, Task는 200 rune 상한을 검사한다. 예산 승인 권한·설계 방향·금지된 구조는 §3.6을 따른다.
 
 설계 판단은 Maestro가 Goal 설계·결과에 가장 맞는 답을 스스로 고른다. 다른 역할에 상담하지 않는다. 결과 변경·화면·비용·환경·권한처럼 사람이 소유한 결정만 escalate한다. escalate의 to는 human 하나이며 생략도 human이다. designer 등 다른 목적지는 tool 오류다. 저장된 결과에는 목적지를 남기며 목적지가 없는 저장 결과는 human으로 읽는다. 상담 run·consult 트리거·설계자 결정 알림을 만들지 않는다. 저장된 상담 run과 event는 이력 조회에만 남고 현재 알림·사람 넘김으로 읽지 않는다.
 
@@ -114,7 +114,7 @@ task·log·usage는 조회만 한다. tell은 사용자가 명시한 원문 지�
 
 각 확인을 리뷰 전 필수와 착륙 뒤 운영 관찰로 나누고 담당·환경·관찰 결과·보존 근거를 적는다. 도구로 할 수 없는 필수 수동 확인은 등록 전에 사용자와 시점·담당·환경·근거 전달을 결정한다. 미결정을 자동 테스트로 대체하거나 등록 뒤 implementer에게 임의 면제를 맡기지 않는다. 구현 중 필수 확인 불가·시점 모순은 ask_user, 일반 실패는 수정하도록 Task에 적는다. 구현자의 항목별 제출 기준은 §12.2를 따른다.
 
-리뷰 전 필수 검사는 구현자가 attempt worktree에서 자기 도구로 명령을 그대로 실행할 수 있어야 하며, designer가 등록 전 현재 main에서 그 명령을 그대로 한 번 실행해 exit 0을 확인한 것만 적는다. 결과는 리뷰어가 후보 revision에 묶어 읽을 수 있어야 하고, 이 경로는 엔진이 후보에 기록하는 gate 원문(affected 패키지 테스트·build·vet·structurecheck)과 그 안에서 도는 Task 완료 조건 테스트뿐이며 구현자가 따로 돌린 출력은 revision 표식이 없어 증거가 아니다. 어느 조건이든 못 맞추면 필수 검사가 아니므로 gate 정의를 바꾸는 Task나 착륙 뒤 운영 관찰로 돌리고, 구현자에게 ask_user로 해결하게 남겨 두지 않는다. 실행 불가나 증거 부재로 리뷰가 반복해서 막히지 않도록 하는 규칙이며, 저장소 전체 테스트 명령·`gate --all`·다른 runner가 띄워야 하는 fixture를 포함하는 glob·수동 브라우저·IME 확인은 규칙 자체가 아니라 그 사례다.
+리뷰 전 필수 검사는 구현자가 attempt worktree에서 자기 도구로 명령을 그대로 실행할 수 있어야 하며, designer가 등록 전 현재 main에서 그 명령을 그대로 한 번 실행해 exit 0을 확인한 것만 적는다. 결과는 리뷰어가 후보 revision에 묶어 읽을 수 있어야 하고, 이 경로는 엔진이 후보에 기록하는 gate 원문(affected 패키지 테스트·build·vet·structurecheck·uicheck)과 그 안에서 도는 Task 완료 조건 테스트뿐이며 구현자가 따로 돌린 출력은 revision 표식이 없어 증거가 아니다. 어느 조건이든 못 맞추면 필수 검사가 아니므로 gate 정의를 바꾸는 Task나 착륙 뒤 운영 관찰로 돌리고, 구현자에게 ask_user로 해결하게 남겨 두지 않는다. 실행 불가나 증거 부재로 리뷰가 반복해서 막히지 않도록 하는 규칙이며, 저장소 전체 테스트 명령·`gate --all`·다른 runner가 띄워야 하는 fixture를 포함하는 glob·수동 브라우저·IME 확인은 규칙 자체가 아니라 그 사례다.
 
 설정 assistant는 공유 이름·규칙·판정 기준을 공급한다. 한국어로 구체적 요청을 처리하고 같은 run에서 PC 도구·초안 도구와 그 시점의 전체 MCP snapshot을 쓴다. 턴 입력의 `# Turn`에 `이름: <name>`을 넣어 저장된 이름으로 대화하며 이름이 없으면 `비서`를 쓴다. 절대 경로 파일·명령·메모리 쓰기는 engine의 sandbox/unrestricted 정책과 승인·거부 경계를 따르며 저장소 역할의 {tmp}·worktree 상대 경로 안내를 적용하지 않는다(§13).
 
@@ -186,7 +186,7 @@ prepare에서 교훈 유형 선택(§12.7)과 관련 파일의 질문별 확률�
 
 대화 시작의 메모리 주제 선택도 Jev를 쓴다. 전역 `.theora/assistant/memory/MEMORY.md`는 `- [제목](파일.md) — <description>` 색인이며 같은 폴더의 주제 Markdown 첫 줄을 description과 같게 유지한다. 모델이 쓰고 사람이 고칠 수 있다. 각 description에 “이 주제가 지금 사용자 요청을 처리하는 데 필요한가”를 묻고, state는 이번 사용자 글(질문 답이면 질문과 답)과 현재 유효 문맥의 직전 답만 합쳐 6,000 rune 안에 잘림을 표시해 넣는다. 직전 답도 Conversation과 같은 필터를 써 초기화·압축으로 compacted_at이 찍힌 턴은 제외하며, 유효한 이전 답이 없으면 비운다. 60초 제한의 Nouls 한 번을 judgeCall로 보내 월 상한·401 중단을 공유한다. 모든 주제의 답이 0~1 범위여야 하며, p≥0.7인 본문을 p 내림차순(동점은 색인 순)으로 `# Memory`의 `## <제목>` 아래 본문 합 12,000 rune까지 잘라 넣는다. 색인은 항상 넣는다. 비활성·판정 오류·주제 없음이면 색인 8,000 rune만 넣고, 주제 파일 읽기 실패도 본문 없이 색인으로 진행한다. 폴더 밖 경로는 주제로 읽지 않는다. 선택을 좁혀 불필요한 전역 자료를 매 턴 보내지 않으며 필요하면 모델이 직접 더 읽는다. run의 `memory_pick` note는 `{given:[파일…], scores, outcome}`이며 비활성은 judge_off, 판정 실패는 judge_error, 주제 없음은 no_topics, 파일 실패는 read_error, 선택 성공은 ranked 또는 below_threshold다.
 
-사용량은 judge_usage에 목적(lessons/relevant_files/memory)·Task·run·시각·model·requests·input_tokens·error로 기록한다. 소비한 토큰은 취소·실패 때도 기록하며 역할 토큰과 섞지 않는다. 월 input 비용 추정이 양수 monthly_usd_cap에 닿으면 추가 판정을 멈추고 월마다 한 번 WARN한다. 가격·상한 설정은 §11을 따른다. off·401 중단·월 상한으로 전송 전 생략한 호출에는 사용량 행을 만들지 않는다.
+사용량은 judge_usage에 목적·Task·run·시각·model·requests·input_tokens·error로 기록한다. 목적은 schema CHECK가 허용하는 `relevant_files`·`curator`·`lessons`·`assistant_detect`·`assistant_review`·`memory` 여섯 값이며, 비서의 외부 글 감지와 행동 판정을 구별한다. 소비한 토큰은 취소·실패 때도 기록하며 역할 토큰과 섞지 않는다. 월 input 비용 추정이 양수 monthly_usd_cap에 닿으면 추가 판정을 멈추고 월마다 한 번 WARN한다. 가격·상한 설정은 §11을 따른다. off·401 중단·월 상한으로 전송 전 생략한 호출에는 사용량 행을 만들지 않는다.
 
 HTTP 401은 요청에 쓴 키 revision에 대해서만 판정을 중단하고 run.state judge_unauthorized 시각을 남긴다. 키가 바뀌면 다음 호출에서 해제한다. 옛 요청의 늦은 401이 새 키를 막지 않으며 원문 키를 로그에 내지 않는다. 판정 요청의 batch 크기·동시성·시간 제한과 전송 실패는 §8을 따른다.
 

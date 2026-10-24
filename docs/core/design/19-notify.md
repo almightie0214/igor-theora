@@ -17,7 +17,7 @@ Task의 질문·막힘을 사람에게 보일지는 `engine.TaskHandedOver` 한 
 
 콘솔은 모든 등록 프로젝트의 `inbox`를 합쳐 보드 필터와 무관하게 보인다. 출처별 SSE base와 rows에는 시작 프로젝트뿐 아니라 외부 프로젝트의 inbox도 실으며, 행의 `project`·`project_name`으로 출처와 이름을 보인다. 같은 Goal·Task·대화 id나 사건 key가 프로젝트마다 반복될 수 있으므로 브라우저의 항목·포커스·임시 숨김 키는 `(project,key)`다. 처리·등록·대화 이동은 행의 출처로 가고, Task 상태 조회도 그 출처의 행만 사용한다. Telegram은 연결된 프로젝트만 다룬다.
 
-snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), 명령 승인(`run_request`), 자가개선(`retro`), 등록 준비 설계(`design_ready`), 비서 분석(`handover`), 엔진 정지(`engine_stopped`), 인증 중단(`auth_paused`), 전송 실패(`push_failed`) 행이 들어간다. 행은 종류에 따라 `kind`, `id`, `goal`, `task`, `seq`, `task_title`, `title`, `text`, `at`, `url`, `run`, `limit_seq`, `key`를 가진다. 대화로 이동하는 행은 `chat`을 가진다. 명령 승인 행의 `seq`는 승인 요청 사건 번호이며 `argv`도 담는다.
+snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 넘김·한도(`maestro`), 명령 승인(`run_request`), 자가개선(`retro`), 등록 준비 설계(`design_ready`), 비서 분석(`handover`), 엔진 정지(`engine_stopped`), 인증 중단(`auth_paused`), 전송 실패(`push_failed`) 행이 들어간다. 행은 종류에 따라 `kind`, `id`, `goal`, `task`, `seq`, `task_title`, `title`, `text`, `at`, `url`, `run`, `limit_seq`, `key`를 가진다. 대화로 이동하는 행은 `chat`을 가진다. 명령 승인 행의 `seq`는 승인 요청 사건 번호이며 `argv`도 담는다.
 
 종은 받은편지함을 열고 닫으며 개수는 보이는 행 수다. 개수 글자는 계속 갱신하되 0이면 숫자 배지를 숨기고, 양수이면 다시 보인다. 받은편지함과 종 밖을 누르면 닫히고 그 클릭의 원래 동작은 그대로 일어난다. Esc로 닫으면 포커스는 종으로 돌아간다. 열린 열 필터·메뉴·대화상자가 Esc를 먼저 소비하며, 받은편지함이 닫혀 있을 때 Esc는 포커스를 옮기지 않는다. 안쪽을 눌러도 닫히지 않지만 자가개선 카드의 상담 시작 창 열기와 등록 준비 설계의 대화 이동은 아래 규칙대로 닫는다. 종의 `aria-expanded`는 모든 여닫기 경로에서 열림 상태를 따른다. 여닫기는 한 함수에서 `hidden`과 `aria-expanded`를 함께 바꾸어 화면과 보조기기의 상태가 어긋나지 않게 한다.
 
@@ -87,6 +87,8 @@ Telegram은 콘솔의 로컬 설정 경로에서 봇 토큰을 등록하고, 봇
 | 🧭 비서 분석 | `handover-sent:<goal>/<task>:<Maestro run>`. `🧭 T-<n> \| <제목> 비서 분석`, 첫 턴 답(없으면 오류), `이 메시지에 답장하면 이 대화로 이어집니다` 순서다. 현재 넘김이고 대화가 남아 있을 때만 보낸다. 답이 길면 전체가 4,000 rune 안에 들도록 자르고 콘솔 대화 안내를 붙인다. 같은 후보 목록을 seed하므로 연결 전에 완료된 분석은 기록만 한다. 앞선 전송이 기다리는 동안 상태가 달라질 수 있으므로 전송 잠금을 얻고 세션을 확인한 뒤 실제 분석 송신 직전에 Task와 현재 넘김·대화 존재를 다시 조회한다. 수신 응답이 같은 잠금을 점유한 동안 넘김이 풀리거나 대화가 삭제되어도 분석과 전송 기록을 남기지 않는다. |
 | 🔧 Task 명령 승인 | `request:<goal>/<task>:<seq>`. argv·사유·`승인`/`거부` 답장 안내와 force_reply. 4,000자를 넘으면 `argv가 길어 콘솔에서 승인하세요`로 대신한다. |
 | ✅ Goal 완료 | `goal:<goal id>`. Goal 라벨과 완료 Task 수. |
+| ⚠️ issue 닫기 실패 | `issue-close:<seq>`. `issue_close_failed` note의 사건 번호별로 Goal 라벨·slug·issue 번호와 직접 닫기 안내를 보낸다(§19.7). |
+| ⚠ 비서 주입 의심 감지 | `assistant-blocked:<run>:<seq>`. `비서가 주입 의심 내용을 표시해 넘겼습니다: <source>`를 보낸다. 모든 대화 run의 감지 사건이 대상이다. |
 | 🛑 엔진 정지 | `engine-stopped:<stopped_at>`. 아래 정지 카드와 같은 원인·시각. |
 
 Task 라벨은 `T-<n> | <제목>`, Goal 완료는 `✅ <접두>-<n> | <제목> 완료 (<수> Tasks)` 형식이다. Goal 접두는 알림을 만들 때마다 연결 프로젝트 경로로 등록 목록을 읽어 정한다(§10.1). 목록 파일이 없거나 미등록 프로젝트이면 `G`, 목록 읽기 실패에도 표시만 `G`로 하고 알림은 계속한다. 이미 보낸 문구는 바꾸지 않는다. 일반 알림은 4,000 rune 안으로 자르고 말줄임표를 붙인다. 명령 요청은 argv 일부가 승인 대상으로 오인되지 않도록 자르지 않고 위 대체 안내를 쓴다.
