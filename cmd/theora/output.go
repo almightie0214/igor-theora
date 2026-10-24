@@ -14,6 +14,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -91,7 +92,7 @@ func statusTableEnd(table *tabwriter.Writer, out io.Writer, shown, done, closed 
 		return err
 	}
 	if shown == 0 {
-		if _, err := fmt.Fprintln(out, "진행 중인 Goal 없음"); err != nil {
+		if _, err := fmt.Fprintln(out, lang.Text(lang.Current(), "진행 중인 Goal 없음")); err != nil {
 			return err
 		}
 	}
@@ -101,7 +102,7 @@ func statusTableEnd(table *tabwriter.Writer, out io.Writer, shown, done, closed 
 func statusGoalRows(ctx context.Context, s *store.Store, numbers goalNumberSet, goal graph.Goal, tasks []graph.Task, status string, out io.Writer) error {
 	note := "-"
 	if goalIssueWait(goal) {
-		note = "issue 없음 — 대기"
+		note = lang.Text(lang.Current(), "issue 없음 — 대기")
 	}
 	if _, err := fmt.Fprintf(out, "%s\t%s\t%s\t-\t-\t%s\t-\n", numbers.Label(goal.Seq), goal.ID, status, note); err != nil {
 		return err
@@ -125,7 +126,7 @@ func hiddenGoals(out io.Writer, done, closed int) error {
 	if len(counts) == 0 {
 		return nil
 	}
-	_, err := fmt.Fprintf(out, "숨긴 Goal: %s (--all)\n", strings.Join(counts, " · "))
+	_, err := fmt.Fprintf(out, lang.Text(lang.Current(), "숨긴 Goal: %s (--all)\n"), strings.Join(counts, " · "))
 	return err
 }
 

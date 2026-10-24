@@ -20,13 +20,20 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-var errRunGateInvalid = errors.New("theora.gate.json을 정의하라 (theora init이 초안을 쓴다)")
-var errRunContextInvalid = errors.New("role context_tokens configuration error")
-var errRunHarnessMissing = errors.New("project.harness_contract를 적어라")
-var errRunHarnessUnreadable = errors.New("project.harness_contract 파일을 읽을 수 없다")
+type runConfigurationFault string
+
+func (e runConfigurationFault) Error() string {
+	return lang.Text(lang.Current(), string(e))
+}
+
+const errRunGateInvalid runConfigurationFault = "theora.gate.json을 정의하라 (theora init이 초안을 쓴다)"
+const errRunContextInvalid runConfigurationFault = "role context_tokens configuration error"
+const errRunHarnessMissing runConfigurationFault = "project.harness_contract를 적어라"
+const errRunHarnessUnreadable runConfigurationFault = "project.harness_contract 파일을 읽을 수 없다"
 
 func runConfigurationError(err error) bool {
 	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid) || errors.Is(err, errRunHarnessMissing) || errors.Is(err, errRunHarnessUnreadable) || errors.Is(err, gitops.ErrSymbolicTheoraRef)
@@ -387,7 +394,7 @@ func warnAbsentGate(ctx context.Context, repo gateRepository, head string, logge
 				continue
 			}
 		}
-		logger.Warn("gate 없음: " + marker + "가 있다. theora.gate.json을 두라")
+		logger.Warn(fmt.Sprintf(lang.Text(lang.Current(), "gate 없음: %s가 있다. theora.gate.json을 두라"), marker))
 		break
 	}
 	return nil

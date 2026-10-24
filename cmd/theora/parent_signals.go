@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func runtimePath(project, name string) string {
@@ -28,7 +29,7 @@ func checkParent(project string) error {
 		}
 	}
 	if parent.PID > 0 && parent.PID != os.Getpid() && processAlive(parent.PID) {
-		return fmt.Errorf("이미 실행 중인 theora run(pid %d). theora가 아니면 .theora/data/run.state의 parent.pid를 0으로 고친 뒤 다시 실행하라", parent.PID)
+		return fmt.Errorf(lang.Text(lang.Current(), "이미 실행 중인 theora run(pid %d). theora가 아니면 .theora/data/run.state의 parent.pid를 0으로 고친 뒤 다시 실행하라"), parent.PID)
 	}
 	return nil
 }

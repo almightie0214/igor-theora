@@ -14,6 +14,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func readRunState(project string) (map[string]json.RawMessage, error) {
@@ -85,26 +86,27 @@ func stateLines(ctx context.Context, project string) (string, error) {
 }
 
 func engineLine(ctx context.Context, project string) string {
+	language := lang.Current()
 	row, err := consoleEngine(ctx, project)
 	if err != nil {
-		return "엔진: main 비교 실패: " + reasonCell(err.Error())
+		return lang.Text(language, "엔진: main 비교 실패: ") + reasonCell(err.Error())
 	}
 	running := row["state"] == "running"
 	revision, _ := row["revision"].(string)
-	line := "엔진: 꺼짐"
+	line := lang.Text(language, "엔진: 꺼짐")
 	if running {
-		line = "엔진: 켜짐"
+		line = lang.Text(language, "엔진: 켜짐")
 	}
 	if revision == "" {
-		line += " · 바이너리 기록 없음"
+		line += lang.Text(language, " · 바이너리 기록 없음")
 	} else if running {
-		line += " · 바이너리 " + commitCell(revision)
+		line += lang.Text(language, " · 바이너리 ") + commitCell(revision)
 	} else {
-		line += " · 마지막 바이너리 " + commitCell(revision)
+		line += lang.Text(language, " · 마지막 바이너리 ") + commitCell(revision)
 	}
 	state, err := readRunState(project)
 	if err != nil {
-		return line + " · main 비교 실패: " + reasonCell(err.Error())
+		return line + lang.Text(language, " · main 비교 실패: ") + reasonCell(err.Error())
 	}
 	var parent parentState
 	_ = json.Unmarshal(state["parent"], &parent)
@@ -113,7 +115,7 @@ func engineLine(ctx context.Context, project string) string {
 	}
 	facts, err := engineFacts(ctx, project, revision, parent.Revision, running)
 	if err != nil {
-		return line + facts + " · main 비교 실패: " + reasonCell(err.Error())
+		return line + facts + lang.Text(language, " · main 비교 실패: ") + reasonCell(err.Error())
 	}
 	return line + facts
 }
@@ -147,6 +149,7 @@ func engineFactsFromGit(ctx context.Context, repo statusRepository, project, rev
 }
 
 func binaryComparison(ctx context.Context, repo statusRepository, project, revision, head string, metadata gitMetadata) (string, error) {
+	language := lang.Current()
 	if revision == head {
 		return " = main", nil
 	}
@@ -155,7 +158,7 @@ func binaryComparison(ctx context.Context, repo statusRepository, project, revis
 		return "", err
 	}
 	if !ancestor {
-		return " · main의 조상이 아님", nil
+		return lang.Text(language, " · main의 조상이 아님"), nil
 	}
 	count, err := metadata(ctx, project, "rev-list", "--count", revision+".."+head)
 	if err != nil {
@@ -165,11 +168,11 @@ func binaryComparison(ctx context.Context, repo statusRepository, project, revis
 	if err != nil {
 		return "", err
 	}
-	change := "없음"
+	change := lang.Text(language, "없음")
 	if changed {
-		change = "있음"
+		change = lang.Text(language, "있음")
 	}
-	return fmt.Sprintf(" · main보다 %s commit 뒤, 빌드 대상 변경 %s", strings.TrimSpace(string(count)), change), nil
+	return fmt.Sprintf(lang.Text(language, " · main보다 %s commit 뒤, 빌드 대상 변경 %s"), strings.TrimSpace(string(count)), change), nil
 }
 
 func statusAncestor(ctx context.Context, repo statusRepository, project, revision, head string, metadata gitMetadata) (bool, error) {
@@ -178,7 +181,7 @@ func statusAncestor(ctx context.Context, repo statusRepository, project, revisio
 		return false, err
 	}
 	if !exists {
-		return false, fmt.Errorf("commit %q 없음", revision)
+		return false, fmt.Errorf(lang.Text(lang.Current(), "commit %q 없음"), revision)
 	}
 	_, err = metadata(ctx, project, "merge-base", "--is-ancestor", revision, head)
 	var exit *exec.ExitError
@@ -200,5 +203,5 @@ func parentCodeTail(ctx context.Context, repo statusRepository, project, revisio
 	if err != nil || len(paths) == 0 {
 		return "", err
 	}
-	return " · 부모 " + commitCell(revision) + " 코드 바뀜 → run 재시작 필요", nil
+	return fmt.Sprintf(lang.Text(lang.Current(), " · 부모 %s 코드 바뀜 → run 재시작 필요"), commitCell(revision)), nil
 }

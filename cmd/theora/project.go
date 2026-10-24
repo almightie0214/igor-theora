@@ -12,6 +12,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -72,16 +73,17 @@ func projectRemove(ctx context.Context, name string, out io.Writer) (int, error)
 	})
 	code, err := projectExit(err)
 	if err == nil {
-		fmt.Fprintf(out, "목록에서 뺐다: %s\n", strings.TrimSpace(name))
+		fmt.Fprintf(out, lang.Text(lang.Current(), "목록에서 뺐다: %s\n"), strings.TrimSpace(name))
 	}
 	return code, err
 }
 
 // List name only, so a running project may be renamed; an empty name is a format error for every later read.
 func projectRename(name, next string, out io.Writer) (int, error) {
+	language := lang.Current()
 	next = strings.TrimSpace(next)
 	if next == "" {
-		return 2, fmt.Errorf("%w: 이름은 비어 있을 수 없다", errProjectInvalid)
+		return 2, fmt.Errorf(lang.Text(language, "%w: 이름은 비어 있을 수 없다"), errProjectInvalid)
 	}
 	var previous string
 	err := projectRegistryUpdate(func(registry *projectRegistry) error {
@@ -91,7 +93,7 @@ func projectRename(name, next string, out io.Writer) (int, error) {
 		}
 		for j, entry := range registry.Projects {
 			if j != i && strings.EqualFold(entry.Name, next) {
-				return fmt.Errorf("%w: 이름 %q", errProjectExists, next)
+				return fmt.Errorf(lang.Text(language, "%w: 이름 %q"), errProjectExists, next)
 			}
 		}
 		previous = registry.Projects[i].Name
@@ -100,13 +102,14 @@ func projectRename(name, next string, out io.Writer) (int, error) {
 	})
 	code, err := projectExit(err)
 	if err == nil {
-		fmt.Fprintf(out, "이름: %s → %s\n", previous, next)
+		fmt.Fprintf(out, lang.Text(language, "이름: %s → %s\n"), previous, next)
 	}
 	return code, err
 }
 
 // Add steps run first and only the path is rewritten, so a failed procedure leaves the list unchanged.
 func projectPathMove(ctx context.Context, name, path, clone, cwd string, out io.Writer, inspect projectInspect, boundary projectCloneBoundary) (int, error) {
+	language := lang.Current()
 	registry, err := projectRegistryRead()
 	if err != nil {
 		return 1, err
@@ -127,7 +130,7 @@ func projectPathMove(ctx context.Context, name, path, clone, cwd string, out io.
 	if newPath != old.Path {
 		for _, entry := range registry.Projects {
 			if sameProjectPath(entry.Path, newPath) && !strings.EqualFold(entry.Name, old.Name) {
-				return 2, fmt.Errorf("%w: 경로 %s", errProjectExists, newPath)
+				return 2, fmt.Errorf(lang.Text(language, "%w: 경로 %s"), errProjectExists, newPath)
 			}
 		}
 		if reason := projectBusy(old.Path); reason != "" {
@@ -146,7 +149,7 @@ func projectPathMove(ctx context.Context, name, path, clone, cwd string, out io.
 			return err
 		}
 		if registry.Projects[j].Path != old.Path {
-			return errors.New("목록이 그 사이 바뀌었다: 다시 실행")
+			return errors.New(lang.Text(language, "목록이 그 사이 바뀌었다: 다시 실행"))
 		}
 		// The install may have started an engine, so in-use is rechecked under the list lock.
 		if reason := projectBusy(old.Path); reason != "" {
@@ -154,7 +157,7 @@ func projectPathMove(ctx context.Context, name, path, clone, cwd string, out io.
 		}
 		for k, entry := range registry.Projects {
 			if k != j && sameProjectPath(entry.Path, newPath) {
-				return fmt.Errorf("%w: 경로 %s", errProjectExists, newPath)
+				return fmt.Errorf(lang.Text(language, "%w: 경로 %s"), errProjectExists, newPath)
 			}
 		}
 		registry.Projects[j].Path = newPath
@@ -162,11 +165,11 @@ func projectPathMove(ctx context.Context, name, path, clone, cwd string, out io.
 	})
 	if err != nil {
 		if cloned {
-			fmt.Fprintf(out, "받아 온 디렉터리를 그대로 둔다: %s\n", newPath)
+			fmt.Fprintf(out, lang.Text(language, "받아 온 디렉터리를 그대로 둔다: %s\n"), newPath)
 		}
 		return projectExit(err)
 	}
-	fmt.Fprintf(out, "경로: %s → %s\n", old.Path, newPath)
+	fmt.Fprintf(out, lang.Text(language, "경로: %s → %s\n"), old.Path, newPath)
 	return 0, nil
 }
 
@@ -200,6 +203,7 @@ func projectHasGit(project string) bool {
 
 // The list stores no branch copy. An unreadable or invalid file is an error, not absence: registering it would succeed for a project that cannot run.
 func projectSettingsBranch(project string) (string, bool, error) {
+	language := lang.Current()
 	path := projectConfigPath(project)
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 		return "", false, nil
@@ -208,10 +212,10 @@ func projectSettingsBranch(project string) (string, bool, error) {
 	}
 	cfg, err := config.Load(path)
 	if err != nil {
-		return "", true, fmt.Errorf("프로젝트 설정을 읽지 못했다: %w", err)
+		return "", true, fmt.Errorf(lang.Text(language, "프로젝트 설정을 읽지 못했다: %w"), err)
 	}
 	if strings.TrimSpace(cfg.Project.Branch) == "" {
-		return "", true, errors.New("프로젝트 설정의 project.branch가 비어 있다")
+		return "", true, errors.New(lang.Text(language, "프로젝트 설정의 project.branch가 비어 있다"))
 	}
 	return cfg.Project.Branch, true, nil
 }
@@ -266,6 +270,7 @@ func projectIgnoreKept(project string) (bool, error) {
 
 // Keep what exists and write the list last, so a failed step does not register a broken project.
 func projectAddWithGit(ctx context.Context, a arguments, cwd string, out io.Writer, inspect projectInspect, clone projectCloneBoundary) (code int, err error) {
+	language := lang.Current()
 	path, err := projectPathValue(a.project)
 	if err != nil {
 		return 2, err
@@ -290,15 +295,19 @@ func projectAddWithGit(ctx context.Context, a arguments, cwd string, out io.Writ
 		return nil
 	})
 	if err != nil {
-		fmt.Fprintf(out, "목록: WARN %s\n", err)
+		if warnings, ok := out.(interface{ projectWarning() }); ok {
+			warnings.projectWarning()
+		}
+		fmt.Fprintf(out, lang.Text(language, "목록: WARN %s\n"), err)
 		return 0, nil
 	}
-	fmt.Fprintln(out, "목록: 기록됨")
+	fmt.Fprintln(out, lang.Text(language, "목록: 기록됨"))
 	return 0, nil
 }
 
 // Rewrites a.project to the physical path; the list write stays with the caller.
 func projectInstall(ctx context.Context, a *arguments, cwd string, out io.Writer, inspect projectInspect, clone projectCloneBoundary) (code int, err error) {
+	language := lang.Current()
 	target, code, err := projectTargetFor(ctx, a, out, inspect, clone)
 	if err != nil {
 		return code, err
@@ -306,7 +315,7 @@ func projectInstall(ctx context.Context, a *arguments, cwd string, out io.Writer
 	// A fetched directory stays and is named on later failure; project path's list write names it again.
 	defer func() {
 		if err != nil && target.cloned {
-			fmt.Fprintf(out, "받아 온 디렉터리를 그대로 둔다: %s\n", a.project)
+			fmt.Fprintf(out, lang.Text(language, "받아 온 디렉터리를 그대로 둔다: %s\n"), a.project)
 		}
 	}()
 	run := func(index string, args ...string) (string, error) { return target.repo.LocalIndex(ctx, index, args...) }
@@ -336,11 +345,11 @@ func projectInstall(ctx context.Context, a *arguments, cwd string, out io.Writer
 		settings = "+ .theora/config/theora.json"
 	}
 	if err := projectDatabase(a.project); err != nil {
-		return 1, fmt.Errorf("프로젝트 DB를 열지 못했다: %w", err)
+		return 1, fmt.Errorf(lang.Text(language, "프로젝트 DB를 열지 못했다: %w"), err)
 	}
 	fmt.Fprintln(out, settings)
-	fmt.Fprintf(out, "gate: %s\ngit: %s\ncommit: %s\n", target.plan.Gate, target.git, commit)
-	fmt.Fprintln(out, "계약을 이 프로젝트에 맞게 바꾸려면 .theora/AGENTS.md 또는 .theora/roles/<role>/agent.md를 둔다 (없으면 Theora 것을 쓴다)")
+	fmt.Fprintf(out, "gate: %s\ngit: %s\ncommit: %s\n", lang.Text(language, target.plan.Gate), target.git, commit)
+	fmt.Fprintln(out, lang.Text(language, "계약을 이 프로젝트에 맞게 바꾸려면 .theora/AGENTS.md 또는 .theora/roles/<role>/agent.md를 둔다 (없으면 Theora 것을 쓴다)"))
 	return 0, nil
 }
 
@@ -402,7 +411,7 @@ func projectMissing(path string) []error {
 	var failures []error
 	parent := filepath.Dir(path)
 	if info, err := os.Stat(parent); err != nil || !info.IsDir() {
-		failures = append(failures, fmt.Errorf("부모가 실제 디렉터리가 아니다: %s", parent))
+		failures = append(failures, fmt.Errorf(lang.Text(lang.Current(), "부모가 실제 디렉터리가 아니다: %s"), parent))
 	}
 	if err := gitops.CheckProjectWorktreePath(path); err != nil {
 		failures = append(failures, err)
@@ -411,9 +420,10 @@ func projectMissing(path string) []error {
 }
 
 func projectBranch(head, settings string, hasSettings, hasRepo bool) (string, []error) {
+	language := lang.Current()
 	if hasSettings {
 		if hasRepo && head != settings {
-			return "", []error{fmt.Errorf("HEAD가 %s다: %s로 checkout한 뒤 다시 실행", projectHeadName(head), settings)}
+			return "", []error{fmt.Errorf(lang.Text(language, "HEAD가 %s다: %s로 checkout한 뒤 다시 실행"), projectHeadName(head), settings)}
 		}
 		return settings, nil
 	}
@@ -421,14 +431,14 @@ func projectBranch(head, settings string, hasSettings, hasRepo bool) (string, []
 		return "main", nil
 	}
 	if head != "main" && head != "master" {
-		return "", []error{fmt.Errorf("HEAD가 %s다: main 또는 master를 checkout한 뒤 다시 실행", projectHeadName(head))}
+		return "", []error{fmt.Errorf(lang.Text(language, "HEAD가 %s다: main 또는 master를 checkout한 뒤 다시 실행"), projectHeadName(head))}
 	}
 	return head, nil
 }
 
 func projectHeadName(head string) string {
 	if head == "" {
-		return "브랜치가 아님"
+		return lang.Text(lang.Current(), "브랜치가 아님")
 	}
 	return head
 }
@@ -486,7 +496,7 @@ func projectWriteFiles(project string, plan projectPlan, out io.Writer) error {
 	}
 	projectFileLine(out, ".gitignore", ignore)
 	if plan.Guide {
-		fmt.Fprintln(out, "gate 없음: 검사를 두려면 theora.gate.json을 commit하라 (형식: https://github.com/almightie0214/igor-theora/blob/main/README.md#설정과-문서)")
+		fmt.Fprintln(out, lang.Text(lang.Current(), "gate 없음: 검사를 두려면 theora.gate.json을 commit하라 (형식: https://github.com/almightie0214/igor-theora/blob/main/README.md#설정과-문서)"))
 		return nil
 	}
 	gate := slices.Contains(plan.Files, "theora.gate.json")

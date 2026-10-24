@@ -350,8 +350,7 @@ func caseConsoleProjectAddMode(t *testing.T, mode string) {
 		if gotCwd != cwd {
 			t.Fatal("wrong contracts directory", gotCwd)
 		}
-		var captured bytes.Buffer
-		code, err := projectAddWithGit(ctx, a, gotCwd, io.MultiWriter(out, &captured), func(_ context.Context, path string) (projectRepository, string, []error) {
+		code, err := projectAddWithGit(ctx, a, gotCwd, out, func(_ context.Context, path string) (projectRepository, string, []error) {
 			if path != dir {
 				t.Fatal(path)
 			}
@@ -360,7 +359,7 @@ func caseConsoleProjectAddMode(t *testing.T, mode string) {
 			}
 			return stub, "main", nil
 		}, stubBoundary(stub))
-		output = captured.String()
+		output = out.(*projectWriteOutput).String()
 		return code, err
 	}
 	data, err := json.Marshal(body)
@@ -368,10 +367,14 @@ func caseConsoleProjectAddMode(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	r := consolePost(h, "/project/add", string(data))
-	var result map[string]string
-	if err := json.Unmarshal(r.Body.Bytes(), &result); err != nil {
+	var response struct {
+		Output, Error string
+		Warn          bool
+	}
+	if err := json.Unmarshal(r.Body.Bytes(), &response); err != nil {
 		t.Fatal(err, r.Body)
 	}
+	result := map[string]string{"output": response.Output, "error": response.Error}
 	want := map[string]int{"create": 200, "name": 200, "registry-busy": 200, "inspect-error": 400, "duplicate": 400, "branch-key": 400, "cas-error": 500}[mode]
 	if r.Code != want {
 		t.Fatal(r.Code, r.Body)

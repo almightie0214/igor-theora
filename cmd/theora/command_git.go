@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // These local views belong to the command consumers, not the engine API.
@@ -100,6 +101,7 @@ func projectTargetFailures(out io.Writer, failures []error) (projectTarget, int,
 
 // A failure after the clone keeps the directory: Theora never removes a user's directory.
 func projectClone(ctx context.Context, a *arguments, out io.Writer, inspect projectInspect, clone projectCloneBoundary, repo projectRepository) (projectTarget, int, error) {
+	language := lang.Current()
 	if failures := projectCloneChecks(a.clone, a.project, repo != nil); len(failures) > 0 {
 		return projectTargetFailures(out, failures)
 	}
@@ -112,7 +114,7 @@ func projectClone(ctx context.Context, a *arguments, out io.Writer, inspect proj
 		boundary = created
 	}
 	if err := boundary.Clone(ctx, a.clone, a.project); err != nil {
-		return projectTarget{}, 1, fmt.Errorf("저장소를 받아 오지 못했다: %w", err)
+		return projectTarget{}, 1, fmt.Errorf(lang.Text(language, "저장소를 받아 오지 못했다: %w"), err)
 	}
 	physical, err := gitops.PhysicalPath(a.project)
 	if err != nil {
@@ -121,13 +123,14 @@ func projectClone(ctx context.Context, a *arguments, out io.Writer, inspect proj
 	a.project = physical
 	repo, branch, plan, failures := projectSetup(ctx, physical, inspect)
 	if len(failures) > 0 {
-		fmt.Fprintf(out, "받아 온 디렉터리를 그대로 둔다: %s\n", physical)
+		fmt.Fprintf(out, lang.Text(language, "받아 온 디렉터리를 그대로 둔다: %s\n"), physical)
 		return projectTargetFailures(out, failures)
 	}
 	return projectTarget{repo: repo, branch: branch, plan: plan, git: "cloned", cloned: true}, 0, nil
 }
 
 func projectCloneChecks(address, project string, hasRepo bool) []error {
+	language := lang.Current()
 	if err := projectAddressError(address); err != nil {
 		return []error{err}
 	}
@@ -135,25 +138,26 @@ func projectCloneChecks(address, project string, hasRepo bool) []error {
 		return nil
 	}
 	if projectHasGit(project) {
-		return []error{errors.New("이미 저장소가 있다: 주소에서 받아 오지 않는다")}
+		return []error{errors.New(lang.Text(language, "이미 저장소가 있다: 주소에서 받아 오지 않는다"))}
 	}
 	entries, err := os.ReadDir(project)
 	if err != nil {
 		return []error{err}
 	}
 	if len(entries) > 0 {
-		return []error{errors.New("비어 있지 않은 디렉터리에는 주소에서 받아 올 수 없다")}
+		return []error{errors.New(lang.Text(language, "비어 있지 않은 디렉터리에는 주소에서 받아 올 수 없다"))}
 	}
 	return nil
 }
 
 // A value Git would read as an option is refused before any Git runs.
 func projectAddressError(address string) error {
+	language := lang.Current()
 	if address == "" {
 		return nil
 	}
 	if strings.HasPrefix(address, "-") || strings.HasPrefix(address, "+") {
-		return fmt.Errorf("%w: 저장소 주소가 -로 시작한다", errProjectInvalid)
+		return fmt.Errorf(lang.Text(language, "%w: 저장소 주소가 -로 시작한다"), errProjectInvalid)
 	}
 	if filepath.IsAbs(address) || strings.HasPrefix(address, "https://") || strings.HasPrefix(address, "ssh://") {
 		return nil
@@ -163,7 +167,7 @@ func projectAddressError(address string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("%w: 저장소 주소는 https://, ssh://, git@host:path 또는 로컬 절대 경로여야 한다", errProjectInvalid)
+	return fmt.Errorf(lang.Text(language, "%w: 저장소 주소는 https://, ssh://, git@host:path 또는 로컬 절대 경로여야 한다"), errProjectInvalid)
 }
 
 // A remote project must share the same head first, so add's commit cannot land on a branch the user moved.
@@ -189,7 +193,7 @@ func projectRemote(ctx context.Context, target projectTarget, head string) (stri
 	}
 	// An empty remote and an unborn local branch are the same state: the first commit creates the remote branch.
 	if tracking != head {
-		return "", 2, fmt.Errorf("로컬 head는 %s, 원격 head는 %s다: 원격과 맞춘 뒤 다시 실행", projectHeadName(head), projectHeadName(tracking))
+		return "", 2, fmt.Errorf(lang.Text(lang.Current(), "로컬 head는 %s, 원격 head는 %s다: 원격과 맞춘 뒤 다시 실행"), projectHeadName(head), projectHeadName(tracking))
 	}
 	return remote, 0, nil
 }
@@ -218,7 +222,7 @@ func projectDirtyTargets(run projectGit, branch string) error {
 		}
 	}
 	if status != "" {
-		return errors.New(".gitignore·theora.gate.json에 commit되지 않은 변경이 있다: commit하거나 되돌린 뒤 다시 실행")
+		return errors.New(lang.Text(lang.Current(), ".gitignore·theora.gate.json에 commit되지 않은 변경이 있다: commit하거나 되돌린 뒤 다시 실행"))
 	}
 	return nil
 }
@@ -269,7 +273,7 @@ func projectCommit(a arguments, head string, files []string, remote string, run 
 	// Published before any local ref moves, so a remote that moved still refuses and nothing is published.
 	if remote != "" {
 		if err := publish(commit); err != nil {
-			return "", fmt.Errorf("원격 게시 거부: 원격이 그 사이 움직였을 수 있다. 원격과 맞춘 뒤 다시 실행: %w", err)
+			return "", fmt.Errorf(lang.Text(lang.Current(), "원격 게시 거부: 원격이 그 사이 움직였을 수 있다. 원격과 맞춘 뒤 다시 실행: %w"), err)
 		}
 	}
 	if err := projectMoveBranch(run, index, a.branch, commit, head); err != nil {
@@ -332,7 +336,7 @@ func projectMoveBranch(run projectGit, index, branch, commit, head string) error
 		old = strings.Repeat("0", len(commit))
 	}
 	if _, err := run(index, "update-ref", "--no-deref", "refs/heads/"+branch, commit, old); err != nil {
-		return fmt.Errorf("commit 게시 거부: head가 바뀌었을 수 있다. 확인한 뒤 다시 실행: %w", err)
+		return fmt.Errorf(lang.Text(lang.Current(), "commit 게시 거부: head가 바뀌었을 수 있다. 확인한 뒤 다시 실행: %w"), err)
 	}
 	return nil
 }
