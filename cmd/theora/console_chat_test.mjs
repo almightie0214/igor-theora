@@ -445,6 +445,41 @@ test('shell viewport listeners keep an open chat model search and failed scope f
  } finally {globalThis.document=previousDocument;}
 });
 
+test('answer forwarding uses raw-answer eligibility and the open conversation source',async()=>{
+ root.replaceChildren();globalThis.window.innerWidth=1024;
+ const room={chat:{id:7,project:'beta',title:'외부 대화'},turns:[
+  {id:70,text:'질문',answer:'보낼 답\n\n표시 안내',forwardable:true,delivery:'done'},
+  {id:71,text:'질문',answer:'안내만 있음',forwardable:false,delivery:'done'},
+  {id:72,text:'질문',answer:'표시 글만으로 판단하지 않음',delivery:'done'}
+ ],drafts:[]};
+ const projects=[{id:'alpha',name:'시작 프로젝트',current:true},{id:'beta',name:'현재 대화 프로젝트'},{id:'gamma',name:'다른 <프로젝트>'}];
+ const sent=[],moves=[],errors=[];let controller,response={status:400,error:'대상에 쓸 수 없습니다'};
+ const refresh=()=>controller.draw(root,7,'stopped',()=>true,{source:'beta'});
+ controller=D.create(async path=>path==='/api/design'?{chats:[room.chat],projects}:path==='/api/settings'?config:structuredClone(room),async(path,body,source)=>{sent.push({path,body,source});return response;},async path=>moves.push(path),error=>errors.push(error.message),refresh,()=>{},()=>{});
+ await refresh();await flush();
+ const buttons=root.querySelectorAll('[data-forward-turn]');
+ assert.equal(buttons.length,1,'notice-only and unmarked turns must not offer forwarding');
+ const button=buttons[0],menu=document.getElementById(button.getAttribute('aria-controls'));
+ assert.equal(button.dataset.forwardTurn,'70');assert.equal(button.textContent,'다른 프로젝트로 보내기');
+ assert.ok(button.closest('.assistant-answer-heading'),'forwarding is not in the answer heading');
+ button.onkeydown({key:'ArrowDown',preventDefault(){}});
+ assert.equal(menu.open,true);assert.equal(button.getAttribute('aria-expanded'),'true');
+ assert.deepEqual(menu.querySelectorAll('[data-forward-target]').map(n=>n.dataset.forwardTarget),['alpha','gamma'],'exclude the open conversation project, not the startup project');
+ assert.deepEqual(menu.querySelectorAll('[data-user]').map(n=>n.textContent),['시작 프로젝트','다른 <프로젝트>']);
+ assert.equal(document.activeElement,menu.querySelector('[data-forward-target="alpha"]'));
+ let prevented=false;menu.onkeydown({key:'Escape',preventDefault(){prevented=true;},stopPropagation(){}});
+ assert.equal(prevented,true);assert.equal(menu.open,false);assert.equal(document.activeElement,button);assert.equal(sent.length,0);
+ button.click();
+ await menu.querySelector('[data-forward-target="alpha"]').onclick();
+ assert.deepEqual(sent,[{path:'/design/forward',body:{chat:7,turn:70,target:'alpha'},source:'beta'}]);
+ assert.deepEqual(moves,[]);assert.deepEqual(errors,['대상에 쓸 수 없습니다']);
+ assert.match(document.getElementById('design-error').textContent,/대상에 쓸 수 없습니다/);assert.equal(button.disabled,false);
+ response={status:200,project:'alpha',chat:99,turn:100};
+ await menu.querySelector('[data-forward-target="alpha"]').onclick();
+ assert.equal(menu.open,false);assert.deepEqual(moves,['/design/99?source=alpha']);
+ assert.deepEqual(sent.at(-1),{path:'/design/forward',body:{chat:7,turn:70,target:'alpha'},source:'beta'});
+});
+
 test('settings tab exposes shared conversation profile and new-chat scope',()=>{
  const section=document.createElement('div');section.innerHTML=V.settings({...config,accounts:[],telegram:{},retro:{}},'chat');
  assert.equal(section.querySelector('a[href="/settings/chat"]').textContent,'대화');

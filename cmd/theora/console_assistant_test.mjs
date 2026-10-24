@@ -59,7 +59,7 @@ assert.ok(document.querySelector('.design-group-head [data-chat-new]'));assert.o
 assert.ok(calls.some(c=>c.path==='/api/design/1'));
 const answerHeads=document.querySelectorAll('.assistant-answer-heading');
 assert.ok(answerHeads.length>=2);
-for(const head of answerHeads){assert.equal(head.textContent,'비서');assert.ok(head.querySelector('.assistant-photo'));assert.ok(head.querySelector('svg'));}
+for(const head of answerHeads){assert.equal(head.querySelector('[data-user]').textContent,'비서');assert.ok(head.querySelector('.assistant-photo'));assert.ok(head.querySelector('svg'));}
 assert.equal(document.querySelector('.design-answer-heading'),null,'assistant must retain its profile heading, not Theora');
 let card=document.querySelector('.assistant-ask');
 const source=run('assistantStreams.find(s=>s.path.startsWith("/api/design/stream/"))');assert.ok(source,'assistant did not open the shared stream');
