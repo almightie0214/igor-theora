@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   touches TEXT NOT NULL DEFAULT '[]',
   allowed TEXT NOT NULL DEFAULT '[]',
   compare TEXT NOT NULL DEFAULT '',
+  reverts TEXT NOT NULL DEFAULT '',
   execution_selected INTEGER NOT NULL DEFAULT 0 CHECK (execution_selected IN (0,1)),
   command_generation INTEGER NOT NULL DEFAULT 0 CHECK (command_generation >= 0),
   status TEXT NOT NULL CHECK (status IN ('pending','ready','running','done','blocked','paused')),

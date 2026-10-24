@@ -27,6 +27,7 @@ type Task struct {
 	AllowedSet                  bool
 	Seq                         int
 	Compare                     string
+	Reverts                     string
 }
 
 type Edge struct {

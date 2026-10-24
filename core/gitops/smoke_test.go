@@ -13,6 +13,12 @@ import (
 	"testing"
 )
 
+func TestRevertCommit(t *testing.T) {
+	for _, mode := range []string{"merge", "fast-forward"} {
+		t.Run(mode, func(t *testing.T) { checkRevertCommit(t, mode) })
+	}
+}
+
 func TestProjectInitialization(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -344,47 +350,6 @@ func gitTest(t *testing.T, dir string, args ...string) string {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
 	return strings.TrimSpace(string(out))
-}
-
-func put(t *testing.T, dir, name, data string) {
-	path := filepath.Join(dir, name)
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func repository(t *testing.T) (*Repo, string, string) {
-	dir := t.TempDir()
-	gitTest(t, dir, "init", "-b", "main")
-	gitTest(t, dir, "config", "core.autocrlf", "false")
-	put(t, dir, ".gitignore", ".theora/\nignored\n")
-	put(t, dir, "file", "base\n")
-	gitTest(t, dir, "add", "-A")
-	gitTest(t, dir, "commit", "-m", "initial")
-	r, err := Open(context.Background(), dir, "main")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r, dir, gitTest(t, dir, "rev-parse", "HEAD")
-}
-
-func taskTree(t *testing.T, r *Repo, dir, base string) string {
-	path := filepath.Join(dir, ".theora", "worktrees", "g--t--a1")
-	if err := r.AddWorktree(context.Background(), path, "theora/g/t/a1", base); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-func capture(t *testing.T, r *Repo, path string, round int) string {
-	commit, err := r.Capture(context.Background(), path, Message{Summary: "implement task", Task: "g/t", Attempt: 1, Round: round})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return commit
 }
 
 func checkOpenRejectsBareLinkedAndWrongBranch(t *testing.T) {

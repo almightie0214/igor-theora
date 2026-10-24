@@ -48,7 +48,7 @@ func Open(path string) (*Store, error) {
 		addCachedColumn,
 		func(db *sql.DB) error { return addRunModelColumn(db, fillRunModelColumn) },
 		rebuildRuns, rebuildEdges, rebuildJudgeUsage,
-		ensureDisplayColumns, addTaskAllowedColumn, addTaskCompareColumn, addGoalStoppedColumn, ensureExecutionSchema, addBriefTask,
+		ensureDisplayColumns, addTaskAllowedColumn, addTaskMetadataColumns, addGoalStoppedColumn, ensureExecutionSchema, addBriefTask,
 		addAssistantKind, addDesignTask, addRetroTask, addLanesTask, fillNullSeq, ensureModelUsage,
 		addRunCacheColumn, ensureCacheTrigger,
 	} {
@@ -169,14 +169,19 @@ func addTaskAllowedColumn(db *sql.DB) error {
 	return nil
 }
 
-func addTaskCompareColumn(db *sql.DB) error {
-	found, err := columnExists(db, "tasks", "compare")
-	if err != nil || found {
-		return err
-	}
-	_, err = db.Exec("ALTER TABLE tasks ADD COLUMN compare TEXT NOT NULL DEFAULT ''")
-	if err != nil && !strings.Contains(err.Error(), "duplicate column name: compare") {
-		return fmt.Errorf("add tasks.compare: %w", err)
+func addTaskMetadataColumns(db *sql.DB) error {
+	for _, name := range []string{"compare", "reverts"} {
+		found, err := columnExists(db, "tasks", name)
+		if err != nil {
+			return err
+		}
+		if found {
+			continue
+		}
+		_, err = db.Exec("ALTER TABLE tasks ADD COLUMN " + name + " TEXT NOT NULL DEFAULT ''")
+		if err != nil && !strings.Contains(err.Error(), "duplicate column name: "+name) {
+			return fmt.Errorf("add tasks.%s: %w", name, err)
+		}
 	}
 	return nil
 }
