@@ -126,7 +126,7 @@ func (e *Engine) causeSpec(ctx context.Context, a *attemptState, submit agent.Su
 
 func (e *Engine) finishCause(parent context.Context, id int64, header string, result agent.Result, cause error) (string, error) {
 	if parent.Err() != nil {
-		cause = parent.Err()
+		cause = &agent.RunError{Failure: string(graph.Interrupted), Cause: parent.Err()}
 	}
 	if cause == nil && result.Cause == nil {
 		cause = &agent.RunError{Failure: string(graph.NoSubmit)}

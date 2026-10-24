@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -156,12 +157,58 @@ func checkCauseOutcome(t *testing.T, f *fixture, child store.Run, mode string) {
 }
 
 func caseCauseParentLimit(t *testing.T) {
+	for _, deadline := range []bool{false, true} {
+		t.Run(map[bool]string{false: "canceled", true: "deadline"}[deadline], func(t *testing.T) {
+			t.Parallel()
+			checkCauseParentLimit(t, deadline)
+		})
+	}
+}
+
+// Keep expiry deterministic while exposing the error returned by context.WithTimeout.
+type causeDeadlineClock struct{ *testClock }
+
+type causeDeadlineContext struct {
+	context.Context
+	clock  *testClock
+	parent context.Context
+	end    time.Time
+}
+
+func (c causeDeadlineClock) WithTimeout(ctx context.Context, duration time.Duration) (context.Context, context.CancelFunc) {
+	child, cancel := c.testClock.WithTimeout(ctx, duration)
+	return causeDeadlineContext{Context: child, clock: c.testClock, parent: ctx, end: c.Now().Add(duration)}, cancel
+}
+
+func (ctx causeDeadlineContext) Err() error {
+	if err := ctx.Context.Err(); err != nil {
+		if parentErr := ctx.parent.Err(); parentErr != nil {
+			return parentErr
+		}
+		if !ctx.clock.Now().Before(ctx.end) {
+			return context.DeadlineExceeded
+		}
+		return err
+	}
+	return nil
+}
+
+func checkCauseParentLimit(t *testing.T, deadline bool) {
 	f := newCauseFixture(t)
+	want := context.Canceled
+	if deadline {
+		f.deps.Clock = causeDeadlineClock{f.clock}
+		f.e = New(f.deps)
+		want = context.DeadlineExceeded
+	}
 	entered := make(chan struct{})
 	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if strings.Contains(req.Items[0].Text, "# Cause check") {
 			close(entered)
 			<-ctx.Done()
+			if !errors.Is(ctx.Err(), want) {
+				t.Errorf("injected expiry = %v; want %v", ctx.Err(), want)
+			}
 			return codex.Response{}, ctx.Err()
 		}
 		return response(toolCall("submit_review", agent.Review{Prior: []agent.PriorFinding{}, Verdict: "changes_requested", Summary: "Fix", Findings: causeFindings()})), nil
@@ -170,11 +217,12 @@ func caseCauseParentLimit(t *testing.T) {
 		if n == 0 {
 			return writeSubmit("t1.txt", "initial\n"), nil
 		}
+		f.clock.advance(time.Minute)
 		return response(causeSubmit("fixed")), nil
 	})
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
-	f.clock.advance(f.deps.Limits.MaxRunDuration)
+	f.clock.advance(f.deps.Limits.MaxRunDuration - time.Minute)
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 	children := causeChildren(t, f)
 	if len(children) != 1 || children[0].Status != "interrupted" || children[0].Failure != graph.Interrupted {
