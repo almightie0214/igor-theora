@@ -161,6 +161,8 @@ auto-relay의 모양(`src/bin/server/state.rs`의 `ServerState`·`ProjectInstanc
 - `cmd/theora/quota_skip.go`
 - `cmd/theora/account_state.go`
 - `core/lang`
+- `core/engine/rebuild.go`(교체 안전 검사의 종료 상태, 2026-10-24 승인)
+- `core/engine/contract_run_state_test.go`(그 회귀 행)
 - `docs/core/TESTS.md`
 
 읽을 절: DESIGN §4.5·§4.10, §8, §15.1–§15.4. 완료 조건: 호스트를 직접 만들어 검사하는 `TestSharedSlots`, `TestHostReplace`와 `TestEngineHost`의 들이기·내보내기·맡지 못함·설정 판본·provider 키 행이 통과한다. 생산 코드는 약 300줄로 본다.
