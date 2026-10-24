@@ -6,6 +6,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -75,6 +76,7 @@ func caseRestartSyncConflictLeavesWorktree(t *testing.T) {
 			note := readHeadSync(syncEvents(t, f, a.runID))
 			after, _ := os.ReadFile(path)
 			checkUntouchedSync(t, note, state, a.base, first.base, string(before), string(after))
+			checkUnmergedNotice(t, a.feedback, state, first.base, head)
 			afterDirty, err := f.git.Dirty(f.ctx, a.worktree)
 			if err != nil {
 				t.Fatal(err)
@@ -86,6 +88,23 @@ func caseRestartSyncConflictLeavesWorktree(t *testing.T) {
 				checkDelayedConflict(t, f, a)
 			}
 		})
+	}
+}
+
+func checkUnmergedNotice(t *testing.T, text, outcome, from, to string) {
+	requireText(t, text, "통합 head `"+to+"`가 이 worktree에 병합되지 않았다 (`"+outcome+"`)",
+		"base는 `"+from+"` 그대로", "선행 Task 변경은 worktree에 없을 수 있다",
+		"다시 prepare·동기화를 요청하지 말고", "작업을 마쳐 submit하라", "capture", "merge",
+		"그때의 통합 head", "같은 attempt의 충돌 round", "선행 변경이 필요한 검사는 그 뒤 확인한다")
+	if strings.Contains(text, "head를 이 worktree에 병합했다") {
+		t.Error("unmerged head described as merged")
+	}
+	pending := "진행 중인 병합이 있으니 충돌 표식을 풀어 그 병합을 먼저 마친다"
+	if strings.Contains(text, pending) != (outcome == "pending_merge") {
+		t.Errorf("pending merge instruction does not match %s: %s", outcome, text)
+	}
+	if outcome == "pending_merge" {
+		requireText(t, text, "표식이 남으면 capture가 commit 전에 `conflict_unresolved` round로 돌려보낸다")
 	}
 }
 

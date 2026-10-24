@@ -106,7 +106,7 @@ func (e *Engine) startMove(ctx context.Context, a *attemptState, source treeSour
 }
 
 func (e *Engine) completeMove(ctx context.Context, a *attemptState, repo Git, runs []store.Run, note moveNote) (bool, error) {
-	merged, incorporated, err := e.finishMoveSteps(ctx, a, repo, note)
+	headNote, err := e.finishMoveSteps(ctx, a, repo, note)
 	if err != nil {
 		if skip, ok := err.(inheritSkip); ok {
 			e.warnInherit(a, skip.reason)
@@ -123,37 +123,37 @@ func (e *Engine) completeMove(ctx context.Context, a *attemptState, repo Git, ru
 	if err := e.writeMoveDone(ctx, a, note.JournalRun, "inherited"); err != nil {
 		return false, err
 	}
-	return e.finishAdopt(ctx, a, repo, runs, note.From, note.Base, merged, incorporated)
+	return e.finishAdopt(ctx, a, repo, runs, note.From, headNote)
 }
 
-func (e *Engine) finishMoveSteps(ctx context.Context, a *attemptState, repo Git, note moveNote) (bool, string, error) {
+func (e *Engine) finishMoveSteps(ctx context.Context, a *attemptState, repo Git, note moveNote) (*headSyncNote, error) {
 	fromPath, _ := e.taskTree(a.task, note.From)
 	toPath, _ := e.taskTree(a.task, note.To)
 	if err := journalReady(ctx, repo, note, fromPath, toPath); err != nil {
-		return false, "", err
+		return nil, err
 	}
 	branchDone, pathDone, err := moveProgress(ctx, repo, fromPath, toPath, note.FromBranch, note.ToBranch)
 	if err != nil {
-		return false, "", err
+		return nil, err
 	}
 	if err := e.carryLocated(ctx, repo, a, note, fromPath, toPath, pathDone); err != nil {
-		return false, "", err
+		return nil, err
 	}
 	if !branchDone {
 		if err := repo.RenameBranch(ctx, note.FromBranch, note.ToBranch); err != nil {
-			return false, "", err
+			return nil, err
 		}
 	}
 	if !pathDone {
 		if err := repo.MoveWorktree(ctx, fromPath, toPath); err != nil {
-			return false, "", err
+			return nil, err
 		}
 	}
 	if err := e.swapOwner(repo, fromPath, toPath, note.ToBranch); err != nil {
-		return false, "", err
+		return nil, err
 	}
 	if err := moveOutputs(e.attemptOutputs(a.task, note.From), e.attemptOutputs(a.task, note.To)); err != nil {
-		return false, "", err
+		return nil, err
 	}
 	return e.mergeIfMoved(ctx, repo, a, toPath, note.Base)
 }
@@ -292,22 +292,19 @@ func moveOutputs(from, to string) error {
 	}
 }
 
-func (e *Engine) mergeIfMoved(ctx context.Context, repo Git, a *attemptState, worktree, recordedBase string) (bool, string, error) {
+func (e *Engine) mergeIfMoved(ctx context.Context, repo Git, a *attemptState, worktree, recordedBase string) (*headSyncNote, error) {
 	head, err := e.attemptHead(ctx, a)
 	if err != nil {
-		return false, "", err
+		return nil, err
 	}
 	note, err := e.inspectHead(ctx, repo, head, worktree, recordedBase)
 	if err != nil {
-		return false, "", err
+		return nil, err
 	}
 	if err := e.writeNote(ctx, a.runID, map[string]any{"head_sync": note}); err != nil {
-		return false, "", err
+		return nil, err
 	}
-	if note.Outcome == "merged" {
-		return true, note.To, nil
-	}
-	return false, recordedBase, nil
+	return note, nil
 }
 
 // Requires an ownership marker for this move.

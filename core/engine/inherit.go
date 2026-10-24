@@ -304,7 +304,7 @@ func (e *Engine) adoptInPlace(ctx context.Context, a *attemptState, repo Git, ru
 	if err := carryDirty(ctx, repo, source.path, a.task.GoalID, a.task.ID, source.attempt); err != nil {
 		return false, err
 	}
-	merged, incorporated, err := e.mergeIfMoved(ctx, repo, a, source.path, source.base)
+	note, err := e.mergeIfMoved(ctx, repo, a, source.path, source.base)
 	if err != nil {
 		if skip, ok := err.(inheritSkip); ok {
 			e.warnInherit(a, skip.reason)
@@ -312,10 +312,14 @@ func (e *Engine) adoptInPlace(ctx context.Context, a *attemptState, repo Git, ru
 		}
 		return false, err
 	}
-	return e.finishAdopt(ctx, a, repo, runs, source.attempt, source.base, merged, incorporated)
+	return e.finishAdopt(ctx, a, repo, runs, source.attempt, note)
 }
 
-func (e *Engine) finishAdopt(ctx context.Context, a *attemptState, repo Git, runs []store.Run, from int, oldBase string, merged bool, incorporated string) (bool, error) {
+func (e *Engine) finishAdopt(ctx context.Context, a *attemptState, repo Git, runs []store.Run, from int, note *headSyncNote) (bool, error) {
+	incorporated := note.From
+	if note.Outcome == "merged" {
+		incorporated = note.To
+	}
 	if incorporated == "" {
 		return false, errors.New("incorporated head missing")
 	}
@@ -327,7 +331,7 @@ func (e *Engine) finishAdopt(ctx context.Context, a *attemptState, repo Git, run
 		return false, err
 	}
 	a.base = incorporated
-	conv, continued, talkID := e.bindTalk(ctx, a, runs, from, treeHead, oldBase, merged, oldBase)
+	conv, continued, talkID := e.bindTalk(ctx, a, runs, from, treeHead, note)
 	a.conversation = conv
 	a.outputOnly = continued
 	inherited := map[string]any{
@@ -342,41 +346,41 @@ func (e *Engine) finishAdopt(ctx context.Context, a *attemptState, repo Git, run
 	return true, nil
 }
 
-func (e *Engine) bindTalk(ctx context.Context, a *attemptState, runs []store.Run, from int, head, oldBase string, merged bool, mergedFrom string) (*agent.Conversation, bool, int64) {
+func (e *Engine) bindTalk(ctx context.Context, a *attemptState, runs []store.Run, from int, head string, note *headSyncNote) (*agent.Conversation, bool, int64) {
 	kind, budget := sourceFailure(runs, from)
 	if a.packet.Previous != nil && a.packet.Previous.Failure != "" {
 		kind = graph.Failure(a.packet.Previous.Failure)
 	}
 	if !keepsTalk(kind, budget) {
-		e.markInheritedPacket(a, head)
+		e.markInheritedPacket(a, head, note)
 		return nil, false, 0
 	}
 	conv, talkID, err := e.loadTalk(ctx, runs, from)
 	if err != nil {
 		e.deps.Logger.Warn("inherit conversation unavailable", "task", a.task.GoalID+"/"+a.task.ID, "attempt", a.task.Attempt, "reason", err.Error())
-		e.markInheritedPacket(a, head)
+		e.markInheritedPacket(a, head, note)
 		return nil, false, 0
 	}
 	gate, findings := "", []agent.Finding(nil)
 	if a.packet.Previous != nil {
 		gate, findings = a.packet.Previous.GateOutput, a.packet.Previous.Findings
 	}
-	a.feedback = attemptNotice(a.task.Attempt, string(kind), head, a.base, mergedFrom, merged, gate, findings)
+	a.feedback = attemptNotice(a.task.Attempt, string(kind), head, a.base, *note, gate, findings)
 	if op := a.packet.Operator; op != nil && strings.HasPrefix(op.Answer, "retry — ") {
 		a.feedback += "\n\n# Operator\n\n" + op.Answer
-	}
-	if oldBase == "" {
-		oldBase = a.base
 	}
 	return conv, true, talkID
 }
 
-func (e *Engine) markInheritedPacket(a *attemptState, head string) {
+func (e *Engine) markInheritedPacket(a *attemptState, head string, note *headSyncNote) {
 	if a.packet.Previous == nil {
 		a.packet.Previous = &agent.PreviousAttempt{}
 	}
 	a.packet.Previous.SalvagePatch = ""
 	a.packet.Previous.InheritedWorktree = fmt.Sprintf("yes (HEAD %s, base %s)", shortID(head), shortID(a.base))
+	if text := headSyncText(*note); text != "" {
+		a.packet.Previous.InheritedWorktree += " " + text
+	}
 }
 
 func keepsTalk(kind graph.Failure, budget string) bool {
@@ -505,12 +509,12 @@ func (e *Engine) warnInherit(a *attemptState, reason string) {
 	e.deps.Logger.Warn("inherit skipped", "task", a.task.GoalID+"/"+a.task.ID, "attempt", a.task.Attempt, "reason", reason)
 }
 
-func attemptNotice(n int, failure, head, base, oldBase string, merged bool, gateOutput string, findings []agent.Finding) string {
+func attemptNotice(n int, failure, head, base string, note headSyncNote, gateOutput string, findings []agent.Finding) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Attempt %d\n\n앞 attempt가 `%s`로 끝났다. 엔진이 그 worktree를 이어받았다 (HEAD `%s`, base `%s`). `git status`·`git diff %s`로 확인하고 계속하라.",
 		n, failure, shortID(head), shortID(base), base)
-	if merged {
-		b.WriteString(" " + headSyncText(headSyncNote{From: oldBase, To: base, Candidate: head}))
+	if text := headSyncText(note); text != "" {
+		b.WriteString(" " + text)
 	}
 	if gateOutput != "" {
 		b.WriteString("\n\n# Gate output\n\n" + gateOutput)

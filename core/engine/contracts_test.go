@@ -110,6 +110,7 @@ func TestAttemptInheritance(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"NextAttemptInheritsTree", caseNextAttemptInheritsTree},
+		{"InheritUnmergedNotice", caseInheritUnmergedNotice},
 		{"InheritRejectsMismatchedHead", caseInheritRejectsMismatchedHead},
 	})
 }

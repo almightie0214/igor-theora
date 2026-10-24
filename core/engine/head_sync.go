@@ -82,7 +82,9 @@ func (e *Engine) syncOpeningImplement(ctx context.Context, a *attemptState) erro
 			a.candidate = note.Candidate
 		}
 		a.packet.BaseCommit = a.base
-		a.feedback += "\n" + headSyncText(*note)
+	}
+	if text := headSyncText(*note); text != "" {
+		a.feedback += "\n" + text
 	}
 	note.Candidate = a.candidate
 	a.headNote = note
@@ -91,7 +93,18 @@ func (e *Engine) syncOpeningImplement(ctx context.Context, a *attemptState) erro
 }
 
 func headSyncText(note headSyncNote) string {
-	return fmt.Sprintf("통합 브랜치가 `%s`에서 `%s`로 움직여 엔진이 그 head를 이 worktree에 병합했다 (HEAD `%s`). diff의 기준은 이제 `%s`다.", shortID(note.From), shortID(note.To), shortID(note.Candidate), note.To)
+	switch note.Outcome {
+	case "same":
+		return ""
+	case "merged":
+		return fmt.Sprintf("통합 브랜치가 `%s`에서 `%s`로 움직여 엔진이 그 head를 이 worktree에 병합했다 (HEAD `%s`). diff의 기준은 이제 `%s`다.", shortID(note.From), shortID(note.To), shortID(note.Candidate), note.To)
+	default:
+		text := fmt.Sprintf("통합 head `%s`가 이 worktree에 병합되지 않았다 (`%s`). base는 `%s` 그대로라 그 사이 main에 들어간 선행 Task 변경은 worktree에 없을 수 있다. 다시 prepare·동기화를 요청하지 말고 작업을 마쳐 submit하라. 엔진이 capture(무변경 병합 tree round면 merge)에서 그때의 통합 head를 반영하고, 충돌하면 같은 attempt의 충돌 round를 연다. 선행 변경이 필요한 검사는 그 뒤 확인한다.", note.To, note.Outcome, note.From)
+		if note.Outcome == "pending_merge" {
+			text += " 진행 중인 병합이 있으니 충돌 표식을 풀어 그 병합을 먼저 마친다(표식이 남으면 capture가 commit 전에 `conflict_unresolved` round로 돌려보낸다)."
+		}
+		return text
+	}
 }
 
 func readHeadSync(events []store.Event) *headSyncNote {
