@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -39,6 +41,7 @@ func consoleDesignDrafts(ctx context.Context, s *store.Store, chat int64) ([]con
 }
 
 func (c *consoleControl) designChange(ctx context.Context, route string, data []byte, s *store.Store, target consoleTarget) (consoleRow, int, error) {
+	language := lang.Current()
 	var input struct {
 		Chat    int64    `json:"chat"`
 		Mode    string   `json:"mode"`
@@ -54,7 +57,7 @@ func (c *consoleControl) designChange(ctx context.Context, route string, data []
 		return nil, 400, err
 	}
 	if input.Chat <= 0 {
-		return nil, 400, fmt.Errorf("chat은 양수여야 합니다")
+		return nil, 400, errors.New(lang.Text(language, "chat은 양수여야 합니다"))
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

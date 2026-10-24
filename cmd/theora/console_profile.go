@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Claude and xAI tokens omit email and plan, so those come from the profile endpoint (§8.5).
@@ -88,7 +89,8 @@ func refreshProfiles(ctx context.Context, project string, urls profileURLs) {
 }
 
 func askProfile(ctx context.Context, provider, path string, urls profileURLs, old accountProfile) accountProfile {
-	old.At, old.Error = time.Now(), "조회 실패"
+	language := lang.Current()
+	old.At, old.Error = time.Now(), lang.Text(language, "조회 실패")
 	var auth struct {
 		Access string `json:"access_token"`
 		Agent  string `json:"user_agent"`
@@ -125,7 +127,7 @@ func askProfile(ctx context.Context, provider, path string, urls profileURLs, ol
 		} `json:"organization"`
 	}
 	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&body) != nil {
-		old.Error = fmt.Sprintf("조회 실패 HTTP %d", resp.StatusCode)
+		old.Error = fmt.Sprintf(lang.Text(language, "조회 실패 HTTP %d"), resp.StatusCode)
 		return old
 	}
 	if provider == "xai" {

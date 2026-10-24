@@ -9,14 +9,16 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func (c *consoleControl) designInputModel(ctx context.Context, raw json.RawMessage, s *store.Store, chat int64) (string, int, error) {
+	language := lang.Current()
 	if raw != nil {
 		var window config.RoleWindow
 		if !strings.HasPrefix(strings.TrimSpace(string(raw)), "{") {
-			return "", 400, errors.New("model은 객체여야 합니다")
+			return "", 400, errors.New(lang.Text(language, "model은 객체여야 합니다"))
 		}
 		if err := decodeConsole(raw, &window); err != nil {
 			return "", 400, err
@@ -67,6 +69,7 @@ func designRoleWindow(role config.Role, models config.Models) (config.RoleWindow
 }
 
 func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s *store.Store, target consoleTarget) (consoleRow, int, error) {
+	language := lang.Current()
 	var in struct {
 		Chat           int64           `json:"chat"`
 		Source         int64           `json:"source_turn_id"`
@@ -92,14 +95,14 @@ func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s 
 		return nil, 400, err
 	}
 	if in.Chat <= 0 || in.Source <= 0 || (in.Mode != "" && in.Mode != "send") {
-		return nil, 400, errors.New("질문 답은 chat, source_turn_id와 질문 수만큼의 answers(option_id·text·첨부, text 합 32 KiB 이하)가 필요합니다")
+		return nil, 400, errors.New(lang.Text(language, "질문 답은 chat, source_turn_id와 질문 수만큼의 answers(option_id·text·첨부, text 합 32 KiB 이하)가 필요합니다"))
 	}
 	answers := make([]store.DesignAnswer, 0, len(in.Answers))
 	for _, answer := range in.Answers {
 		item := store.DesignAnswer{OptionID: answer.OptionID, Files: len(answer.Attachments)}
 		if answer.Text != nil {
 			if strings.TrimSpace(*answer.Text) == "" {
-				return nil, 400, errors.New("답 text는 공백만일 수 없습니다")
+				return nil, 400, errors.New(lang.Text(language, "답 text는 공백만일 수 없습니다"))
 			}
 			item.Text = *answer.Text
 		}
@@ -163,24 +166,25 @@ func designChoiceAnswers(ctx context.Context, s *store.Store, chat, source int64
 }
 
 func designAnswersValid(card designAnswerCard, answers []store.DesignAnswer) (int, error) {
+	language := lang.Current()
 	if len(answers) != len(card.Questions) {
-		return 400, errors.New("답의 수가 질문 수와 다릅니다")
+		return 400, errors.New(lang.Text(language, "답의 수가 질문 수와 다릅니다"))
 	}
 	total := 0
 	for i, item := range answers {
 		if item.OptionID == "" && item.Text == "" && item.Files == 0 {
-			return 400, errors.New("답마다 option_id·text·첨부 중 하나 이상이 필요합니다")
+			return 400, errors.New(lang.Text(language, "답마다 option_id·text·첨부 중 하나 이상이 필요합니다"))
 		}
 		if item.Text != "" && strings.TrimSpace(item.Text) == "" {
-			return 400, errors.New("답 text는 공백만일 수 없습니다")
+			return 400, errors.New(lang.Text(language, "답 text는 공백만일 수 없습니다"))
 		}
 		total += len(item.Text)
 		if item.OptionID != "" && !designOptionIn(card.Questions[i].Options, item.OptionID) {
-			return 400, errors.New("option_id가 질문에 없습니다")
+			return 400, errors.New(lang.Text(language, "option_id가 질문에 없습니다"))
 		}
 	}
 	if total > 32768 {
-		return 400, errors.New("답 text는 합계 32 KiB 이하여야 합니다")
+		return 400, errors.New(lang.Text(language, "답 text는 합계 32 KiB 이하여야 합니다"))
 	}
 	return 200, nil
 }

@@ -9,10 +9,12 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Public metadata only: do not construct a client or refresh credentials.
 func consoleAccount(project, provider, key string, rank int, state accountState) consoleRow {
+	language := lang.Current()
 	row := consoleRow{"provider": provider, "key": key, "rank": rank, "name": key, "connected": false, "account_id": "", "expires_at": nil, "plan": "", "subscription_status": "", "subscription_until": "", "state": state.State, "until": state.Until, "reason": state.Reason, "error": ""}
 	_, n, ok := accountNumberFromKey(provider, key)
 	if !ok {
@@ -23,7 +25,7 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 		return row
 	}
 	if err != nil {
-		row["error"] = "자격 파일을 읽을 수 없음"
+		row["error"] = lang.Text(language, "자격 파일을 읽을 수 없음")
 		return row
 	}
 	row["connected"] = true
@@ -35,7 +37,7 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 		APIKey  string    `json:"api_key"`
 	}
 	if json.Unmarshal(data, &fields) != nil {
-		row["error"] = "자격 파일 형식 오류"
+		row["error"] = lang.Text(language, "자격 파일 형식 오류")
 		return row
 	}
 	auth := &codex.Auth{Provider: provider, APIKey: fields.APIKey, Email: fields.Email, AccountID: fields.Account}
@@ -45,7 +47,7 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 		if _, ok := portalSessionPath(settingsDir(project), provider, key); ok {
 			row["portal"] = portal
 		}
-		row["kind"], row["name"], row["plan"] = "api_key", auth.DisplayName(key), "API 크레딧"
+		row["kind"], row["name"], row["plan"] = "api_key", auth.DisplayName(key), lang.Text(language, "API 크레딧")
 		return row
 	}
 	if fields.Email == "" && (provider == "codex" || provider == "xai") {

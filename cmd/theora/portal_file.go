@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Balance updates share one periodic worker (§8.5).
@@ -24,7 +25,15 @@ const portalLockWait = time.Second
 const portalLoginError = "포털 로그인 필요"
 
 // Carries no cookie and no path (§13).
-var errPortalSessionWrite = errors.New("포털 세션을 저장할 수 없음")
+var errPortalSessionWrite = portalMessage("포털 세션을 저장할 수 없음")
+
+// Sentinel identity stays fixed; its message is selected only when displayed.
+type portalMessage string
+
+func (e portalMessage) Error() string {
+	language := lang.Current()
+	return lang.Text(language, string(e))
+}
 
 type portalSpec struct {
 	base    string
@@ -116,7 +125,10 @@ type portalRejected struct {
 	session []byte
 }
 
-func (e *portalRejected) Error() string { return portalLoginError }
+func (e *portalRejected) Error() string {
+	language := lang.Current()
+	return lang.Text(language, portalLoginError)
+}
 
 func (e *portalRejected) Unwrap() error { return codex.ErrPortalLogin }
 

@@ -337,6 +337,8 @@ quota 창 라벨은 provider 관측과 DB 병합의 키이므로 `1주`, `1주 �
 
 ### 18.11 HTTP 경로와 데이터
 
+API가 사람에게 돌려주는 오류·안내 문구는 응답을 만들 때 홈의 현재 언어(`lang.Current()`, §11.6)로 만들며, 아래 표의 한국어 오류 문구(예: `폴더가 없습니다`)는 `ko`일 때의 예시다. 상태 코드·판정값·사용자와 agent가 쓴 글·이미 저장된 글은 언어와 관계없이 그대로 유지한다.
+
 다음 표의 project는 등록된 출처 ID다. query 중복·미지 인자를 허용하는 것으로 해석하지 않는다. 출처별 보드·완료 query는 `project,q`, 완료에만 `page,view,sort,dir`를 받으며 page는 양수, view는 `goals|tasks`, sort는 `goal|task|attempt|completed`, dir은 `asc|desc`다.
 
 #### 화면·읽기
@@ -362,7 +364,7 @@ quota 창 라벨은 provider 관측과 DB 병합의 키이므로 `1주`, `1주 �
 | `/api/task/<goal>/<task>[?project=…]` | Task 행, spec·brief·touches·before/after·related·runs·merged_commit·execution_control·execution_before. related는 seq·title·status를 포함한다. |
 | `/api/goal/<goal>[?project=…]` | Goal id·title·seq·summary·spec/design·issue·status·tasks·execution. |
 | `/api/log/<goal>/<task>[?project=…]` | 요약 run 배열. attempt·run·after 범위 또는 event 상세는 18.6. |
-| `/api/quotas` | 계정별 provider·key·name·kind·rank·state·until·connected·account·plan·credits·credit_state·windows·observed_at·error/error_at. |
+| `/api/quotas` | 계정별 provider·key·name·kind·rank·state·until·connected·account·plan·credits·credit_state·windows·observed_at·error/error_at. windows의 각 항목은 저장·병합에 쓰는 원문 `label`과 표시용 `label_text`(§18.10의 `quotaLabelText` 결과)를 함께 싣고, 사용률·리셋 시각·severity 등 관측값은 바꾸지 않는다. |
 | `/api/settings[?profiles=1]` | language(홈의 현재 코드)·revision·roles·roles_inherited·accounts·login_error·portal_logins(§18.9의 key별 pending·error)·models·models_shown·design_model(§20.2의 초기 모델, 해석 불가이면 null)·limits·cache(`keep_alive`: 알려진 provider별 현재 켜짐 boolean 객체)·credits·judge(키 존재·enabled·url)·retro·assistant·telegram 공개 필드. `profiles=1`일 때만 구독 프로필을 조건부 조회해 캐시를 갱신한다. assistant는 키가 없으면 기본값으로 채워 선택 name과 avatar(사진 mtime 나노초 문자열, 없으면 빈 문자열)를 포함한다. 사진 교체를 반영하도록 `/api/assistant/avatar?v=<avatar>`로 읽는다. budget은 싣지 않는다. |
 | `/api/assistant/avatar` | 저장 사진 원문. sniff한 Content-Type·nosniff·Cache-Control: no-cache, 없으면 404. 대화 상세와 같은 Sec-Fetch-Site 보호를 받는다. |
 | `/api/settings/models`, `/api/mcp` | 후보와 provider별 상태, 비밀을 가린 MCP 서버 목록. |

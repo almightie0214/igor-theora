@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type consoleLoginError struct {
@@ -26,6 +27,7 @@ func authPath(project, provider string) string {
 }
 
 func (c *consoleControl) provider(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
+	language := lang.Current()
 	if path == "/provider/portal" {
 		return c.portalLogin(ctx, data, target)
 	}
@@ -49,12 +51,12 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte,
 		return nil, 400, errors.New("provider must be one of " + strings.Join(accountProviders, ", "))
 	}
 	if !p.Login {
-		return nil, 400, fmt.Errorf("%s은 API 키로 연결한다", p.Name)
+		return nil, 400, fmt.Errorf(lang.Text(language, "%s은 API 키로 연결한다"), p.Name)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.login {
-		return nil, 409, errors.New("로그인이 진행 중이다")
+		return nil, 409, errors.New(lang.Text(language, "로그인이 진행 중이다"))
 	}
 	c.login = true
 	c.signals.change(c.home, []string{"login"})
@@ -95,34 +97,35 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte,
 
 // Access is checked before save, and upstream bodies never reach the UI.
 func (c *consoleControl) providerKey(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
+	language := lang.Current()
 	var input struct {
 		Provider, Key string
 		WorkspaceID   json.RawMessage `json:"workspace_id"`
 	}
 	if decodeConsole(data, &input) != nil {
-		return nil, 400, errors.New("API 키 요청 형식 오류")
+		return nil, 400, errors.New(lang.Text(language, "API 키 요청 형식 오류"))
 	}
 	p, ok := codex.ProviderByID(input.Provider)
 	if !ok || !p.Key {
-		return nil, 400, errors.New("API 키 요청 형식 오류")
+		return nil, 400, errors.New(lang.Text(language, "API 키 요청 형식 오류"))
 	}
 	input.Key = strings.TrimSpace(input.Key)
 	n := utf8.RuneCountInString(input.Key)
 	if n < 20 || n > 512 || strings.IndexFunc(input.Key, unicode.IsSpace) >= 0 {
-		return nil, 400, errors.New("API 키 형식 오류")
+		return nil, 400, errors.New(lang.Text(language, "API 키 형식 오류"))
 	}
 	workspace := ""
 	if len(input.WorkspaceID) > 0 {
 		if input.Provider != "claude" {
-			return nil, 400, fmt.Errorf("%s은 워크스페이스 ID를 쓰지 않는다", p.Name)
+			return nil, 400, fmt.Errorf(lang.Text(language, "%s은 워크스페이스 ID를 쓰지 않는다"), p.Name)
 		}
 		if err := json.Unmarshal(input.WorkspaceID, &workspace); err != nil {
-			return nil, 400, errors.New("워크스페이스 ID 형식 오류")
+			return nil, 400, errors.New(lang.Text(language, "워크스페이스 ID 형식 오류"))
 		}
 		workspace = strings.TrimSpace(workspace)
 	}
 	if workspace != "" && !regexp.MustCompile(`^wrkspc_[A-Za-z0-9]+$`).MatchString(workspace) {
-		return nil, 400, errors.New("워크스페이스 ID 형식 오류: Console의 Workspaces에서 wrkspc_로 시작하는 ID를 복사하세요")
+		return nil, 400, errors.New(lang.Text(language, "워크스페이스 ID 형식 오류: Console의 Workspaces에서 wrkspc_로 시작하는 ID를 복사하세요"))
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -139,7 +142,7 @@ func (c *consoleControl) providerKey(ctx context.Context, data []byte, target co
 	})
 	c.mu.Unlock()
 	if err != nil {
-		return nil, 500, errors.New("API 키 저장 실패")
+		return nil, 500, errors.New(lang.Text(language, "API 키 저장 실패"))
 	}
 	c.signals.change(c.home, []string{"login"}) // login is the snapshot signal: providers carry connected.
 	c.wakeEngine(c.home, target.Wake)
@@ -147,6 +150,7 @@ func (c *consoleControl) providerKey(ctx context.Context, data []byte, target co
 }
 
 func (c *consoleControl) checkProviderKey(ctx context.Context, provider, key, workspace string) (int, error) {
+	language := lang.Current()
 	auth := &codex.Auth{Provider: provider, APIKey: key, WorkspaceID: workspace}
 	err := codex.NewClient(auth, c.providerPreset(provider, auth)).CheckAccess(ctx)
 	if err == nil {
@@ -156,7 +160,7 @@ func (c *consoleControl) checkProviderKey(ctx context.Context, provider, key, wo
 	if errors.As(err, &rejected) {
 		return claudeKeyRejection(rejected.Status, rejected.Body)
 	}
-	return 502, errors.New("API 키 연결 실패")
+	return 502, errors.New(lang.Text(language, "API 키 연결 실패"))
 }
 
 func loginURLRow(provider, output string) consoleRow {

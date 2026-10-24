@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Invalid servers' secrets are masked even when validation rejects the file, so they never reach public names, commands or errors.
@@ -60,9 +61,10 @@ func consoleMCPMask(project string, known map[string]config.MCPServer) func(stri
 }
 
 func consoleMCP(project string) (consoleRow, error) {
+	language := lang.Current()
 	servers, invalid, err := config.LoadMCP(settingsFileIn(project, "mcp.json"))
 	if err != nil {
-		return nil, errors.New("mcp.json을 읽지 못했습니다. 파일을 확인하세요.")
+		return nil, errors.New(lang.Text(language, "mcp.json을 읽지 못했습니다. 파일을 확인하세요."))
 	}
 	clean := consoleMCPMask(project, servers)
 	var status struct {
@@ -112,14 +114,15 @@ func consoleMCP(project string) (consoleRow, error) {
 }
 
 func consoleMCPInput(data []byte) (string, config.MCPServer, error) {
+	language := lang.Current()
 	var input struct{ Preset, Name, Command, URL, Token string }
 	if decodeConsole(data, &input) != nil {
-		return "", config.MCPServer{}, errors.New("MCP 요청 형식 오류")
+		return "", config.MCPServer{}, errors.New(lang.Text(language, "MCP 요청 형식 오류"))
 	}
 	name, s := input.Name, config.MCPServer{Command: strings.Fields(input.Command), URL: input.URL, Token: input.Token}
 	if input.Preset != "" {
 		if input.Name != "" || input.Command != "" || input.URL != "" {
-			return "", s, errors.New("프리셋과 직접 추가는 함께 쓸 수 없습니다")
+			return "", s, errors.New(lang.Text(language, "프리셋과 직접 추가는 함께 쓸 수 없습니다"))
 		}
 		name = input.Preset
 		switch input.Preset {
@@ -130,22 +133,23 @@ func consoleMCPInput(data []byte) (string, config.MCPServer, error) {
 		case "github":
 			s.URL = "https://api.githubcopilot.com/mcp/"
 			if strings.TrimSpace(input.Token) == "" {
-				return "", s, errors.New("GitHub PAT를 입력하세요")
+				return "", s, errors.New(lang.Text(language, "GitHub PAT를 입력하세요"))
 			}
 		default:
-			return "", s, errors.New("알 수 없는 MCP 프리셋")
+			return "", s, errors.New(lang.Text(language, "알 수 없는 MCP 프리셋"))
 		}
 	}
 	return name, s, config.ValidateMCPServer(name, s)
 }
 
 func (c *consoleControl) mcpSet(path string, data []byte) (consoleRow, int, error) {
+	language := lang.Current()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	dir := settingsDir(c.home)
 	servers, invalid, err := config.LoadMCP(filepath.Join(dir, "mcp.json"))
 	if err != nil {
-		return nil, 409, errors.New("mcp.json을 고쳐야 합니다")
+		return nil, 409, errors.New(lang.Text(language, "mcp.json을 고쳐야 합니다"))
 	}
 	if len(invalid) > 0 {
 		names := []string{}
@@ -153,7 +157,7 @@ func (c *consoleControl) mcpSet(path string, data []byte) (consoleRow, int, erro
 			names = append(names, name)
 		}
 		sort.Strings(names)
-		return nil, 409, errors.New("mcp.json에 고칠 서버가 있습니다: " + consoleMCPMask(c.home, servers)(strings.Join(names, ", ")))
+		return nil, 409, errors.New(lang.Text(language, "mcp.json에 고칠 서버가 있습니다: ") + consoleMCPMask(c.home, servers)(strings.Join(names, ", ")))
 	}
 	if path == "/mcp/add" {
 		name, s, err := consoleMCPInput(data)
@@ -161,7 +165,7 @@ func (c *consoleControl) mcpSet(path string, data []byte) (consoleRow, int, erro
 			return nil, 400, err
 		}
 		if _, exists := servers[name]; exists {
-			return nil, 409, errors.New("같은 이름의 MCP 서버가 있습니다")
+			return nil, 409, errors.New(lang.Text(language, "같은 이름의 MCP 서버가 있습니다"))
 		}
 		servers[name] = s
 	} else {
@@ -169,12 +173,12 @@ func (c *consoleControl) mcpSet(path string, data []byte) (consoleRow, int, erro
 			Name string `json:"name"`
 		}
 		if decodeConsole(data, &input) != nil || input.Name == "" {
-			return nil, 400, errors.New("삭제할 MCP 서버 이름이 필요합니다")
+			return nil, 400, errors.New(lang.Text(language, "삭제할 MCP 서버 이름이 필요합니다"))
 		}
 		delete(servers, input.Name)
 	}
 	if writeConfigJSON(dir, "mcp.json", map[string]any{"servers": servers}) != nil {
-		return nil, 500, errors.New("MCP 설정 저장 실패")
+		return nil, 500, errors.New(lang.Text(language, "MCP 설정 저장 실패"))
 	}
 	return consoleRow{}, 200, nil
 }

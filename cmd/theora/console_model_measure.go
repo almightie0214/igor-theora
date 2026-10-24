@@ -7,9 +7,11 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func (c *consoleControl) measureModel(ctx context.Context, data []byte) (consoleRow, int, error) {
+	language := lang.Current()
 	var input struct {
 		Provider string `json:"provider"`
 		Model    string `json:"model"`
@@ -26,11 +28,11 @@ func (c *consoleControl) measureModel(ctx context.Context, data []byte) (console
 		return nil, 400, errors.New("window or efforts must be measured")
 	}
 	if !containsAccount(accountProviders, input.Provider) {
-		return nil, 400, errors.New(input.Provider + "은 아는 provider가 아니다")
+		return nil, 400, errors.New(input.Provider + lang.Text(language, "은 아는 provider가 아니다"))
 	}
 	auth, _, err := consoleModelAuth(c.home, input.Provider)
 	if err != nil {
-		return nil, 400, errors.New("연결된 계정이 없다")
+		return nil, 400, errors.New(lang.Text(language, "연결된 계정이 없다"))
 	}
 	// A queued request ends with its caller, not with the measurement it waits on.
 	gate := c.measureSlot()

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type portalLoginState struct {
@@ -17,7 +18,7 @@ type portalLoginState struct {
 	Error   string `json:"error"`
 }
 
-var errPortalBusy = errors.New("포털 로그인이 진행 중이다")
+var errPortalBusy = portalMessage("포털 로그인이 진행 중이다")
 
 func lockPortalSession(ctx context.Context, session string) (func() error, error) {
 	wait, cancel := context.WithTimeout(ctx, portalLockWait)
@@ -37,9 +38,10 @@ func portalProfilePath(session string) string {
 }
 
 func (c *consoleControl) portalLogin(ctx context.Context, data []byte, target consoleTarget) (row consoleRow, code int, err error) {
+	language := lang.Current()
 	var input struct{ Provider, Key string }
 	if decodeConsole(data, &input) != nil {
-		return nil, 400, errors.New("포털 로그인 요청 형식 오류")
+		return nil, 400, errors.New(lang.Text(language, "포털 로그인 요청 형식 오류"))
 	}
 	session, ok := portalSessionPath(settingsDir(c.home), input.Provider, input.Key)
 	if !ok {
@@ -47,7 +49,7 @@ func (c *consoleControl) portalLogin(ctx context.Context, data []byte, target co
 	}
 	release, err := lockPortalSession(ctx, session)
 	if errors.Is(err, errPortalBusy) {
-		return nil, 409, errors.New("이미 로그인 창이 열려 있습니다")
+		return nil, 409, errors.New(lang.Text(language, "이미 로그인 창이 열려 있습니다"))
 	}
 	if err != nil {
 		return nil, 500, err
@@ -65,7 +67,7 @@ func (c *consoleControl) portalLogin(ctx context.Context, data []byte, target co
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.portalClosing || c.ctx.Err() != nil {
-		return nil, 409, errors.New("UI가 종료 중입니다")
+		return nil, 409, errors.New(lang.Text(language, "UI가 종료 중입니다"))
 	}
 	if c.portalLogins == nil {
 		c.portalLogins = map[string]portalLoginState{}
@@ -79,13 +81,14 @@ func (c *consoleControl) portalLogin(ctx context.Context, data []byte, target co
 }
 
 func (c *consoleControl) runPortalLogin(provider, key, session string, target consoleTarget, release func() error) {
+	language := lang.Current()
 	defer c.portalWG.Done()
 	err := c.savePortalLogin(provider, key, session)
 	if err == nil {
 		// Reuse the manual query path; a stopped engine is not a login failure.
 		_, code, queryErr := c.lifecycle(c.ctx, "/quota/refresh", target)
 		if queryErr != nil && code != 409 {
-			err = errors.New("잔액 조회를 요청하지 못함")
+			err = errors.New(lang.Text(language, "잔액 조회를 요청하지 못함"))
 		}
 	}
 	c.mu.Lock()
@@ -103,6 +106,7 @@ func (c *consoleControl) runPortalLogin(provider, key, session string, target co
 }
 
 func (c *consoleControl) savePortalLogin(provider, key, session string) error {
+	language := lang.Current()
 	spec := portalProviders[provider]
 	base := c.portalBase
 	if base == "" {
@@ -122,13 +126,13 @@ func (c *consoleControl) savePortalLogin(provider, key, session string) error {
 	portal := codex.Portal{Cookies: portalCookies(cookies, spec.host)}
 	if err := spec.org(c, key, &portal, base); err != nil {
 		if provider == "claude" && errors.Is(err, codex.ErrPortalLogin) {
-			return errors.New("Claude 키 조직에 로그인되지 않았습니다")
+			return errors.New(lang.Text(language, "Claude 키 조직에 로그인되지 않았습니다"))
 		}
 		if errors.Is(err, codex.ErrPortalLogin) {
-			return errors.New("Hive에 로그인되지 않았습니다")
+			return errors.New(lang.Text(language, "Hive에 로그인되지 않았습니다"))
 		}
 		name, _ := codex.ProviderByID(provider)
-		return fmt.Errorf("%s 포털에 연결하지 못함", name.Name)
+		return fmt.Errorf(lang.Text(language, "%s 포털에 연결하지 못함"), name.Name)
 	}
 	if c.ctx.Err() != nil || writeConfigJSON(filepath.Dir(session), filepath.Base(session), &portal) != nil {
 		return errPortalSessionWrite

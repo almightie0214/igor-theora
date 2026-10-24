@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // A missing or invalid credits.json is absence, so every account is false (§8.5).
@@ -61,6 +63,7 @@ func containsAccount(keys []string, key string) bool {
 }
 
 func (c *consoleControl) disconnect(data []byte, target consoleTarget) (consoleRow, int, error) {
+	language := lang.Current()
 	var input struct {
 		Provider string `json:"provider"`
 		Account  string `json:"account"`
@@ -77,7 +80,7 @@ func (c *consoleControl) disconnect(data []byte, target consoleTarget) (consoleR
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.login {
-		return nil, 409, errors.New("로그인이 진행 중이다")
+		return nil, 409, errors.New(lang.Text(language, "로그인이 진행 중이다"))
 	}
 	err := logoutAccount(c.home, input.Provider, input.Account)
 	if errors.Is(err, errPortalBusy) {

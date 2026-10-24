@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -23,6 +24,7 @@ func designDetailModel(detail consoleRow, project string) {
 }
 
 func (c *consoleControl) designSaveModel(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+	language := lang.Current()
 	var in struct {
 		Chat  int64              `json:"chat"`
 		Model *config.RoleWindow `json:"model"`
@@ -31,7 +33,7 @@ func (c *consoleControl) designSaveModel(ctx context.Context, data []byte, s *st
 		return nil, 400, err
 	}
 	if in.Chat < 0 || in.Model == nil {
-		return nil, 400, errors.New("chat과 model이 필요합니다")
+		return nil, 400, errors.New(lang.Text(language, "chat과 model이 필요합니다"))
 	}
 	model, code, err := c.designModel(ctx, *in.Model)
 	if err != nil {
