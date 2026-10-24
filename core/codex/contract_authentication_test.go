@@ -53,6 +53,7 @@ func TestAuthentication(t *testing.T) {
 		{"RefreshExchangesOnceAcrossOwners", checkRefreshExchangesOnceAcrossOwners},
 		{"RefreshFailureReleasesLock", checkRefreshFailureReleasesLock},
 		{"ClosedOwnerReleasesLock", checkClosedOwnerReleasesLock},
+		{"TryFileLockErrors", checkTryFileLockErrors},
 		{"WaitingRefreshHonorsContext", checkWaitingRefreshHonorsContext},
 		{"UserAgentAndRefreshShareFileLock", checkUserAgentAndRefreshShareFileLock},
 		{"WaitingUserAgentHonorsContext", checkWaitingUserAgentHonorsContext},
@@ -453,7 +454,21 @@ func checkClosedOwnerReleasesLock(t *testing.T) {
 	if err != nil || !acquired {
 		t.Fatalf("test owner could not hold the lock: %v %v", acquired, err)
 	}
+	release, acquired, err := TryLockFile(path + ".lock")
+	if release != nil {
+		defer release()
+	}
+	if err != nil || acquired {
+		t.Fatalf("contended lock: acquired=%v err=%v", acquired, err)
+	}
 	if err := held.Close(); err != nil {
+		t.Fatal(err)
+	}
+	release, acquired, err = TryLockFile(path + ".lock")
+	if err != nil || !acquired {
+		t.Fatalf("released lock: acquired=%v err=%v", acquired, err)
+	}
+	if err := release(); err != nil {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -471,6 +486,23 @@ func checkClosedOwnerReleasesLock(t *testing.T) {
 	}
 	if auth.AccessToken != "new-access" {
 		t.Fatalf("access token %q", auth.AccessToken)
+	}
+}
+
+func checkTryFileLockErrors(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(file, "binary.lock"), dir} {
+		release, acquired, err := TryLockFile(path)
+		if release != nil {
+			defer release()
+		}
+		if err == nil || acquired || release != nil {
+			t.Fatalf("invalid lock path %s: acquired=%v release=%v err=%v", path, acquired, release != nil, err)
+		}
 	}
 }
 

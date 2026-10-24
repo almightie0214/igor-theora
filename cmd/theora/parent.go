@@ -7,13 +7,11 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
-	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -26,7 +24,7 @@ type parentOptions struct {
 	steady         func() error
 	logger         *slog.Logger
 	launch         func(string, []string, parentOptions, *childStderr) (int, error)
-	skipSupport    func(context.Context, string) error
+	revision       func(context.Context, string) (string, error)
 	childEnv       []string
 	ui             *parentUIOptions
 }
@@ -35,6 +33,7 @@ type parentState struct {
 	ExecutionContract int                   `json:"execution_contract"`
 	Restarts          int                   `json:"restarts"`
 	LastExit          int                   `json:"last_exit"`
+	Installed         string                `json:"installed"`
 	Revision          string                `json:"binary_revision"`
 	PID               int                   `json:"pid"`
 	StoppedAt         string                `json:"stopped_at,omitempty"`
@@ -92,9 +91,25 @@ func runParent(ctx context.Context, cfg config.Config, args []string, opts paren
 }
 
 func superviseChildren(ctx context.Context, cfg config.Config, args []string, opts parentOptions) (code int, err error) {
-	binary, previous := opts.binary, ""
+	binary := opts.binary
+	if opts.revision == nil {
+		opts.revision = readBinaryRevision
+	}
 	replacement := parentReplacement{}
+	defer func() {
+		if endErr := replacement.complete(binary, opts); endErr != nil {
+			code, err = 1, errors.Join(err, endErr)
+		}
+	}()
+	if cleanErr := cleanBinary(binary, os.Remove); cleanErr != nil {
+		opts.logger.Warn("binary cleanup failed", "error", cleanErr)
+	}
 	state := parentIdentity(opts.cold)
+	installed, probeErr := opts.revision(ctx, binary)
+	state.Installed = installed
+	if probeErr != nil {
+		opts.logger.Warn("installed binary revision unavailable", "error", probeErr)
+	}
 	reason := "exit"
 	defer func() {
 		if writeErr := recordParentStop(ctx, cfg.Project.Path, opts.clock, state, reason); writeErr != nil {
@@ -114,23 +129,9 @@ func superviseChildren(ctx context.Context, cfg config.Config, args []string, op
 		start := opts.clock.Now()
 		tail.data = nil
 		launchOpts := opts
-		skip := ""
-		if binary == replacement.skipBinary {
-			skip = replacement.skipHead
-		}
-		launchOpts.childEnv = childEnvironment(skip)
-		launchOpts.steady = func() error {
-			if state.RestartFailing != nil {
-				state.RestartFailing = nil
-				state.RestartSteady = opts.clock.Now().UTC().Format(time.RFC3339Nano)
-				failures.at = nil
-			}
-			if previous != "" {
-				state.ReplaceFailed = nil
-			}
-			return writeParentState(cfg.Project.Path, state)
-		}
-		launchArgs, readErr := parentChildArgs(cfg.Project.Path, args, state.ColdStart)
+		launchOpts.childEnv = childEnvironment(replacement.skipHead)
+		launchOpts.steady = parentSteady(cfg.Project.Path, opts, &state, &replacement, &failures)
+		launchArgs, readErr := parentChildArgs(cfg.Project.Path, append(append([]string(nil), args...), "--binary", binary), state.ColdStart)
 		if readErr != nil {
 			return 1, readErr
 		}
@@ -143,52 +144,16 @@ func superviseChildren(ctx context.Context, cfg config.Config, args []string, op
 			reason = stopReason
 			return exit, cause
 		}
-		if replacementFailed(code, previous, opts.clock.Now().Sub(start)) {
-			state.ReplaceFailed = &parentReplaceFailed{Revision: replacement.head, Binary: binary, Exit: code, Stderr: stderrEnd(tail.data), At: opts.clock.Now().UTC().Format(time.RFC3339Nano)}
-			opts.logger.Warn("new child binary failed; returning to previous binary", "binary", binary, "exit", code, "error", err)
-			replacement.skipBinary, replacement.skipHead = previous, replacement.head
-			binary, previous = previous, ""
-		} else if code == 2 {
-			return 2, err
-		} else if code == 3 {
-			path, readErr := nextChildBinary(cfg.Project.Path)
-			if readErr != nil {
-				return 1, readErr
-			}
-			previous, binary = replacement.accept(ctx, binary, path, opts)
-			failures.at = nil
-		} else {
-			previous = ""
-			failures.record(&state, opts.clock.Now(), code, tail.data)
-			if err := writeParentState(cfg.Project.Path, state); err != nil {
-				return 1, err
-			}
-			if err := opts.clock.Wait(ctx, 10*time.Second); err != nil && ctx.Err() == nil {
-				return 1, err
-			}
+		if nextCode, nextErr := replacement.next(ctx, cfg.Project.Path, opts, &state, &failures, code, opts.clock.Now().Sub(start), tail.data); nextCode != 0 {
+			return nextCode, errors.Join(err, nextErr)
 		}
+
 		state.Restarts++
 	}
 }
 
 func replacementFailed(code int, previous string, elapsed time.Duration) bool {
 	return code != 3 && previous != "" && elapsed <= 10*time.Second
-}
-
-type parentReplacement struct {
-	head, skipBinary, skipHead string
-}
-
-func (r *parentReplacement) accept(ctx context.Context, current, next string, opts parentOptions) (string, string) {
-	head, err := checkReplacement(ctx, next, opts)
-	if err != nil {
-		opts.logger.Warn("replacement not accepted; returning to requesting binary", "binary", next, "error", err)
-		r.skipBinary, r.skipHead = current, head
-		return "", current
-	}
-	r.head = head
-	r.skipBinary, r.skipHead = "", ""
-	return current, next
 }
 
 // A busy wake port requires operator action, not a child restart or Maestro.
@@ -209,18 +174,6 @@ func parentExit(ctx context.Context, project string, code int, stderr []byte, er
 		return 0, nil, "exit"
 	}
 	return 0, nil, ""
-}
-
-func nextChildBinary(project string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(project, ".theora", "runtime", "next"))
-	if err != nil {
-		return "", err
-	}
-	path, err := gate.BinaryWithin(filepath.Join(project, ".theora", "runtime"), strings.TrimSpace(string(data)))
-	if err != nil {
-		return "", err
-	}
-	return path, nil
 }
 
 func launchChild(binary string, args []string, opts parentOptions, tail *childStderr) (int, error) {
@@ -290,7 +243,7 @@ func (w *childStderr) Write(p []byte) (int, error) {
 }
 
 func runCommand(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger) (int, error) {
-	binary, err := os.Executable()
+	binary, err := binaryEntry()
 	if err != nil {
 		return 1, err
 	}
@@ -304,13 +257,6 @@ func runChild(ctx context.Context, project string, err error) (int, error) {
 	}
 	var restart *engine.ErrRestartInto
 	if errors.As(err, &restart) {
-		path := filepath.Join(project, ".theora", "runtime", "next")
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			return 1, err
-		}
-		if err := os.WriteFile(path, []byte(restart.Binary), 0600); err != nil {
-			return 1, err
-		}
 		return 3, nil
 	}
 	if runConfigurationError(err) {
@@ -320,4 +266,56 @@ func runChild(ctx context.Context, project string, err error) (int, error) {
 		return 0, nil
 	}
 	return resultCode(err), err
+}
+
+func parentSteady(project string, opts parentOptions, state *parentState, replacement *parentReplacement, failures *parentFailures) func() error {
+	return func() error {
+		if state.RestartFailing != nil {
+			state.RestartFailing = nil
+			state.RestartSteady = opts.clock.Now().UTC().Format(time.RFC3339Nano)
+			failures.at = nil
+		}
+		if replacement.old != "" {
+			state.ReplaceFailed = nil
+			if err := replacement.complete(opts.binary, opts); err != nil {
+				return err
+			}
+		}
+		return writeParentState(project, *state)
+	}
+}
+
+func (r *parentReplacement) next(ctx context.Context, project string, opts parentOptions, state *parentState, failures *parentFailures, code int, elapsed time.Duration, data []byte) (int, error) {
+	if replacementFailed(code, r.old, elapsed) {
+		state.ReplaceFailed = &parentReplaceFailed{Revision: r.head, Binary: opts.binary, Exit: code, Stderr: stderrEnd(data), At: opts.clock.Now().UTC().Format(time.RFC3339Nano)}
+		opts.logger.Warn("new child binary failed; returning to previous binary", "binary", opts.binary, "exit", code)
+		if err := r.rollback(opts.binary); err != nil {
+			return 1, err
+		}
+		state.Installed = r.prior
+		if err := r.complete(opts.binary, opts); err != nil {
+			return 1, err
+		}
+	} else if code == 2 {
+		return 2, nil
+	} else if code == 3 {
+		if err := r.accept(ctx, opts.binary, opts); err != nil {
+			opts.logger.Warn("replacement not accepted; returning to requesting binary", "error", err)
+		} else if r.old != "" {
+			state.Installed = r.head
+		}
+		failures.at = nil
+	} else {
+		if err := r.complete(opts.binary, opts); err != nil {
+			return 1, err
+		}
+		failures.record(state, opts.clock.Now(), code, data)
+		if err := writeParentState(project, *state); err != nil {
+			return 1, err
+		}
+		if err := opts.clock.Wait(ctx, 10*time.Second); err != nil && ctx.Err() == nil {
+			return 1, err
+		}
+	}
+	return 0, nil
 }

@@ -60,7 +60,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 - ResponsesProtocol — Codex·xAI의 Responses Refresh는 출력 상한만 16(명시 상한 우선)으로 바꾸며 본문과 SSE는 전체 대화·tool·이미지·요약 스키마·사용량을 보존하며 종료 없는 스트림을 성공으로 만들지 않는다. — DESIGN §8.2
 - CompletionsProtocol — Chat Completions Refresh는 출력 상한만 16(명시 상한 우선)으로 바꾸며 본문과 SSE는 전체 대화·tool 호출과 결과의 대응·이미지·요약 스키마·사용량을 보존하고 생각을 기록에 남기지 않으며 종료 없는 스트림을 성공으로 만들지 않는다. — DESIGN §8.2
-- Authentication — 등록 표로 LoadAuth·Reload의 키 자격·표시·헤더를 정하고 Reload·갱신 중 파일 채택은 헤더·본문·조회가 일치하도록 OAuth/키 종류 변경을 거부해 살아 있는 자격을 유지하고 CheckAccess의 단일 GET 결과를 구별하며 토큰을 원자 갱신하되 동시 로그인·logout·갱신 실패가 새 자격이나 마지막 유효 파일을 덮지 않고 같은 파일을 쓰는 여러 프로세스의 갱신과 UA 저장은 같은 잠금을 써 최신 토큰·UA를 유지하고 교환을 한 번으로 줄이며 기다리는 쪽은 자기 ctx로 끝난다. — DESIGN §8.1·§8.4
+- Authentication — 기다리지 않는 파일 잠금은 경합에서 즉시 미획득을 반환하고 해제 뒤 재획득하며 경로 오류는 숨기지 않고, 등록 표로 LoadAuth·Reload의 키 자격·표시·헤더를 정하고 Reload·갱신 중 파일 채택은 헤더·본문·조회가 일치하도록 OAuth/키 종류 변경을 거부해 살아 있는 자격을 유지하고 CheckAccess의 단일 GET 결과를 구별하며 토큰을 원자 갱신하되 동시 로그인·logout·갱신 실패가 새 자격이나 마지막 유효 파일을 덮지 않고 같은 파일을 쓰는 여러 프로세스의 갱신과 UA 저장은 같은 잠금을 써 최신 토큰·UA를 유지하고 교환을 한 번으로 줄이며 기다리는 쪽은 자기 ctx로 끝난다. — DESIGN §8.1·§8.4·§15.4
 - InteractiveLogin — PKCE와 device 로그인은 해당 provider의 state·loopback·만료·취소 규칙을 지키며 성공한 계정만 저장한다. — DESIGN §8.1
 - ProviderRetry — 연결·일시 HTTP·과부하·broken stream만 정해진 backoff로 같은 본문을 재시도하고 Options.Reject에 원문과 가린 본문을 분리해 넘겨 훅 결과·공용 거부·취소·모델 미지원을 구별한다. — DESIGN §8.2
 - SecretRedaction — 요청·토큰 갱신·stream·로그 오류 어디에도 현재 또는 요청에 사용한 비밀을 노출하지 않는다. — DESIGN §8.1·§8.2·§13.2
@@ -137,7 +137,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RetroCards — 정해진 기간의 운영 지표와 현재 작업 트리의 코드 중복·패키지별 줄 수 근거로 회고 카드를 만들고 같은 제안을 중복 등록하지 않으며 초안별 PASS 등록의 Goal을 채택·알림·완료 동기화하고 issue 연동 실패가 엔진 tick을 막지 않는다. — DESIGN §12.8·§19.8
 - Comparison — 비교 arm은 원 Task의 base·모델을 고정하고 독립 실행·리뷰·사용량만 남기며 일반 Task 병합과 실행 선택에 참여하지 않는다. — DESIGN §4.2·§4.3·§10
 - SettingsReload — 유효한 새 설정은 다음 run·admission부터 적용하고 열린 run의 모델·한도를 바꾸거나 잘못된 설정으로 마지막 유효 값을 잃지 않는다. — DESIGN §15.5·§11.6
-- Rebuild — 통합 head의 제품 변경만 빌드해 진행 중 작업을 정해진 경계에서 기다리거나 취소한 뒤 부모 교체를 요청하고 실패·정지에서도 worker를 남기지 않으며, 유효한 복귀 skip을 첫 판정 기준으로 삼아 같은 실패 head는 빌드하지 않고 후속 head는 그 기준의 diff·갈라짐 규칙으로 판정하며, 초기 binary revision 존재 확인·head 조회를 포함한 판정 git 오류는 Tick 오류 대신 WARN을 남긴 후 1분 뒤 재시도하고 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. — DESIGN §15.3·§15.4
+- Rebuild — 링크 revision으로 .build를 검증해 성공만 .new로 게시하며 실패는 이전 후보를 유지하고 자기 소스 엔진만 시작 잔존물을 정리하며, 통합 head의 제품 변경만 빌드해 진행 중 작업을 정해진 경계에서 기다리거나 취소한 뒤 부모 교체를 요청하고 실패·정지에서도 worker를 남기지 않으며, 유효한 복귀 skip을 첫 판정 기준으로 삼아 같은 실패 head는 빌드하지 않고 후속 head는 그 기준의 diff·갈라짐 규칙으로 판정하며, 초기 binary revision 존재 확인·head 조회를 포함한 판정 git 오류는 Tick 오류 대신 WARN을 남긴 후 1분 뒤 재시도하고 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. — DESIGN §15.3·§15.4
 - EventWake — 완료·제어·backoff 해제·게시 재시도 등 사건은 엔진을 깨우고 유휴 엔진은 주기 폴링 없이 기다린다. — DESIGN §15.3
 - EngineState — 엔진은 자기 관측과 냉기동 완료 부모 pid를 run.state에 유지하며 상태 표시 실패가 작업 결과나 부모의 독립 기록을 덮지 않는다. — DESIGN §15.6
 - FakeGitContract — 엔진 가짜 Git의 반환 결과 종류는 실제 gitops의 성공·충돌·거부·오류와 같은 의미다. — DESIGN §3.3
@@ -285,7 +285,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - QuotaRefresh — 사용량은 계정별 저장 관측으로 읽고 명시 새로고침, 제한된 한도 거부 조회, 포털 세션 키 계정(Hive·Claude)의 30초 조회(세션 없는 키·OAuth 제외)를 수행해 로그아웃된 계정을 되살리지 않으며, 조회 중 도착한 30초 표시와 수동 신호는 전체 한 차례로 합쳐지고, 실패 응답이 바꾸든 쿠키도 잠근 비교 규칙 안에서 저장하되 저장 실패는 관측이 아닌 오류로 남기며, 거부된 세션의 중단 표시는 그 요청이 실제로 보낸 세션 내용이다. — DESIGN §8.5
 - JudgeSettings — Jev 키 검증·토글·삭제는 비밀을 응답에 싣지 않으며 다음 판정부터 반영되고 키가 없어도 엔진은 fail-open으로 시작하며, 설정 모델의 401 외 실패는 jev-latest로 한 번 재시도한다. — DESIGN §13.2·§12.9
 - SettingsReload — 저장된 유효 설정만 다음 run·admission에 전달하고 provider별 캐시 유지 켜짐은 다음 유지 시작부터 적용하며 한 판본(자기 파일과 공용 파일)을 한 번 읽어 검증하며 잘못된 새 파일은 마지막 유효 설정을 대체하지 않는다. 공용 파일이 빈·null·깨졌거나 공용 파일만 바뀌어도 변경 판정과 거부가 그 두 파일을 따른다. — DESIGN §15.5·§11.6·§4
-- EngineParent — 부모는 단일 소유·정상 종료와 전체 revision·skip 지원 교체 수용을 지키고, 자식의 냉기동은 백업·실행 계약 활성화·선택 초기화를 수행하되 자동 교체는 실행 선택을 유지하며 선택된 Theora 하네스 파일을 읽을 수 없으면 설정 오류로 시작하지 않는다. — DESIGN §10·§15.1·§15.2
+- InPlaceBinary — 성공 후보만 같은 진입 경로에 설치하고 연속 교체·후보 없는 재시작·빠른 실패 복귀와 revision 건너뛰기를 지키며 잠금 중 정리는 건너뛰고 삭제 거부 이미지는 다음에 정리하며 빌드 엔진만 후보를 정리한다. — DESIGN §15.2·§15.4·§15.6
+- EngineParent — 부모는 단일 소유·정상 종료와 전체 revision 확인 교체 수용을 지키고, 자식의 냉기동은 백업·실행 계약 활성화·선택 초기화를 수행하되 자동 교체는 실행 선택을 유지하며 선택된 Theora 하네스 파일을 읽을 수 없으면 설정 오류로 시작하지 않는다. — DESIGN §10·§15.1·§15.2
 - ParentSupervise — 부모는 프로젝트 Store·Maestro 없이 프로세스만 감독하고 미완료 냉기동 표시를 다음 자식에게 넘기며, 독립 상태 파일에 반복 실패·정상화·교체 실패를 남겨 자식이 수정 Goal을 한 번 등록하고 미지원 계약·protocol 자식은 재시작 안내와 exit 0으로 작업 없이 끝난다. — DESIGN §15.1·§15.2·§15.6
 - ExecutionRequests — CLI·HTTP·Telegram 실행은 출처·계약·generation 경계를 공유해 요청 snapshot만 선택하고 제거된 명령이나 다른 프로젝트를 바꾸지 않는다. `POST /execution/priority`도 `/execution`과 같은 출처·`?project`·generation 경계를 지켜 순서 있는 Goal 목록을 저장하고 외부 프로젝트 출처에도 닿으며, 엔진을 새로 띄우지 않는다. 콘솔 쓰기는 `?project=<출처>`가 가리키는 프로젝트의 DB·엔진만 바꾸고 시작 프로젝트는 그대로 두며, 계약 0 Goal 등록도 소유 endpoint만 깨우고 endpoint 없음·다른 프로젝트이면 DB 쓰기만 하며 CLI의 고정 포트로 보내지 않고, 출처를 받지 않는 경로에 다른 출처를 지정하거나 모르는·반복 출처를 보내면 store를 열기 전에 400이다. — DESIGN §10.1·§15.7·§18.11·§19.5
 - EngineWake — UI는 계약 0 대기에서 공용 포트에 접속하지 않고 검증된 자기 endpoint 발행 뒤에만 접속하며, 등록 프로젝트마다 감시 하나를 유지하고 SSE 수와 무관하게 목록 변경에 맞춰 열고 닫으며, 프로젝트별 wake·hub는 성공한 변경과 관측을 해당 소비자에게 전달하고 실패·분리·재연결에서 다른 프로젝트나 닫힌 연결에 쓰지 않는다. — DESIGN §15.3·§18.3

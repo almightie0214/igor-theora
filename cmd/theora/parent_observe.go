@@ -10,7 +10,7 @@ import (
 )
 
 func parentIdentity(cold bool) parentState {
-	state := parentState{Revision: engine.BinaryRevision(), PID: os.Getpid(), ExecutionContract: executionParentContract, Protocol: 1}
+	state := parentState{Revision: engine.BinaryRevision(), PID: os.Getpid(), ExecutionContract: executionParentContract, Protocol: 2, Installed: engine.BinaryRevision()}
 	if cold {
 		state.ColdStart = state.PID
 	}

@@ -54,7 +54,7 @@ func caseRunControlFlags(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{
 		{"run", "--start", "--until", "g/t"}, {"run", "--start=false", "--until", "g/t"},
-		{"run", "--until"}, {"run", "--until="}, {"run", "--until", "g/"},
+		{"run", "--until"}, {"run", "--until="}, {"run", "--until", "g/"}, {"run", "--binary", "manual.exe"},
 		{"status", "--start"}, {"start", "--until", "g/t"},
 	} {
 		if code, _, stderr := invoke(t, t.TempDir(), args...); code != 2 || stderr == "" {

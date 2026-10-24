@@ -379,6 +379,9 @@ func TestRebuild(t *testing.T) {
 		{"RebuildGitRetry", caseRebuildGitRetry},
 		{"RebuildWorkerAllowsActionsAndCompletedAttempts", caseRebuildWorkerAllowsActionsAndCompletedAttempts},
 		{"RebuildPendingCap", caseRebuildPendingCap},
+		{"RebuildPublication", caseRebuildPublication},
+		{"RebuildStartupFiles", caseRebuildStartupFiles},
+		{"RebuildPendingCandidate", caseRebuildPendingCandidate},
 	})
 }
 

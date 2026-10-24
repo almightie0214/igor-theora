@@ -41,7 +41,7 @@ func caseExecutionColdStart(t *testing.T) {
 				t.Fatal(err)
 			}
 			writeTestFile(t, runtimePath(dir, "next"), "stale child intent")
-			opts := parentTestOptions("supporting", io.Discard, io.Discard)
+			opts := parentTestOptions(t, "supporting", io.Discard, io.Discard)
 			calls := 0
 			var firstGeneration int64
 			opts.launch = func(_ string, args []string, launch parentOptions, _ *childStderr) (int, error) {
@@ -64,16 +64,14 @@ func caseExecutionColdStart(t *testing.T) {
 				}
 				if calls == 1 {
 					firstGeneration = c.Generation
-					return runChild(ctx, dir, &engine.ErrRestartInto{Binary: runtimePath(dir, "child.exe")})
+					return runChild(ctx, dir, &engine.ErrRestartInto{})
 				}
 				if c.Generation != firstGeneration {
 					t.Fatal("automatic replacement reset execution intent", firstGeneration, c.Generation)
 				}
 				return 0, nil
 			}
-			writeTestFile(t, runtimePath(dir, "child.exe"), "fake executable")
-			writeTestFile(t, runtimePath(dir, "child.exe")+".revision", strings.Repeat("a", 40)+"\n")
-			opts.skipSupport = func(context.Context, string) error { return nil }
+			writeTestFile(t, opts.binary+".new", strings.Repeat("a", 40))
 			code, err := runParent(ctx, config.Default(dir, ""), append([]string{"run", "--child"}, flags...), opts)
 			if code != 0 || err != nil || calls != 2 {
 				t.Fatal(code, err, calls)
@@ -143,7 +141,7 @@ func testActivationRollback(t *testing.T) {
 	setEndpointContract(t, dir, 0)
 	seedTask(t, s)
 	projectionSQL(t, dir, `CREATE TRIGGER fail_activation BEFORE UPDATE OF auto_start ON run_control BEGIN SELECT RAISE(ABORT,'activation failure'); END`)
-	opts := parentTestOptions("fixture", io.Discard, io.Discard)
+	opts := parentTestOptions(t, "fixture", io.Discard, io.Discard)
 	code, err := coldChildControl(ctx, dir, arguments{coldStart: 123}, opts)
 	c, readErr := s.ExecutionControl(ctx)
 	backups, globErr := filepath.Glob(filepath.Join(dir, ".theora", "backups", "*.sqlite3"))
@@ -175,28 +173,23 @@ func checkReplacementStartup(t *testing.T, mode string) {
 		projectionSQL(t, dir, `CREATE TRIGGER fail_startup_goal BEFORE INSERT ON goals BEGIN SELECT RAISE(ABORT,'startup Goal write error'); END`)
 	}
 	head := strings.Repeat("a", 40)
-	old, next, later := "requesting", runtimePath(dir, "next.exe"), runtimePath(dir, "later.exe")
-	for _, path := range []string{next, later} {
-		writeTestFile(t, path, "fake binary")
-		writeTestFile(t, path+".revision", head+"\nwrong stat\n")
-	}
-	writeTestFile(t, later+".revision", strings.Repeat("b", 64)+"\nwrong stat\n")
 	var logs bytes.Buffer
-	opts := parentTestOptions(old, io.Discard, &logs)
-	opts.skipSupport = func(context.Context, string) error { return nil }
+	opts := parentTestOptions(t, "theora.exe", io.Discard, &logs)
+	old := opts.binary
 	calls := 0
 	opts.launch = func(binary string, _ []string, launch parentOptions, tail *childStderr) (int, error) {
 		step := calls
 		calls++
 		checkChildLaunchEnv(t, launch.childEnv, []string{"", "", head, head, "", head, ""}[step])
-		wantBinary := []string{old, next, old, old, next, old, later}[step]
+		wantBinary := old
 		if binary != wantBinary || len(tail.data) != 0 {
 			t.Fatalf("launch %d: binary=%s want=%s stderr=%q", step, binary, wantBinary, tail.data)
 		}
 		switch step {
 		case 0:
 			fmt.Fprint(tail, "earlier-launch-only")
-			return runChild(ctx, dir, &engine.ErrRestartInto{Binary: next})
+			writeTestFile(t, old+".new", head)
+			return runChild(ctx, dir, &engine.ErrRestartInto{})
 		case 1:
 			if mode == "added-column" {
 				projectionSQL(t, dir, "ALTER TABLE goals ADD COLUMN extra_startup TEXT")
@@ -205,7 +198,7 @@ func checkReplacementStartup(t *testing.T, mode string) {
 			return 1, errors.New("startup failed")
 		case 2:
 			registerChildFailure(t, ctx, dir, opts)
-			checkStartupGoal(t, ctx, s, head, next, mode)
+			checkStartupGoal(t, ctx, s, head, old, mode)
 			if mode == "ordinary" {
 				control, err := s.ExecutionControl(ctx)
 				if err != nil {
@@ -217,13 +210,15 @@ func checkReplacementStartup(t *testing.T, mode string) {
 			}
 			return 1, errors.New("returning child retry")
 		case 3:
-			return runChild(ctx, dir, &engine.ErrRestartInto{Binary: next})
+			writeTestFile(t, old+".new", head)
+			return runChild(ctx, dir, &engine.ErrRestartInto{})
 		case 4:
 			return 2, errors.New("same head failed again")
 		case 5:
 			registerChildFailure(t, ctx, dir, opts)
 			checkStartupDuplicate(t, ctx, s, head, mode)
-			return runChild(ctx, dir, &engine.ErrRestartInto{Binary: later})
+			writeTestFile(t, old+".new", strings.Repeat("b", 64))
+			return runChild(ctx, dir, &engine.ErrRestartInto{})
 		default:
 			return 0, nil
 		}
@@ -338,33 +333,18 @@ func caseReplacementAdmission(t *testing.T) {
 			ctx := contractContext(t)
 			dir, s := executionTestProject(t)
 			head := strings.Repeat("c", 40)
-			next := runtimePath(dir, "candidate.exe")
-			writeTestFile(t, next, "fake binary")
-			sidecar := map[string]string{"short": "abcd\n", "nonhex": strings.Repeat("z", 40) + "\n", "unsupported": head + "\n"}[mode]
-			if sidecar != "" {
-				writeTestFile(t, next+".revision", sidecar)
-			}
 			var logs bytes.Buffer
-			opts := parentTestOptions("requesting", io.Discard, &logs)
-			probes, calls := 0, 0
-			opts.skipSupport = func(context.Context, string) error {
-				probes++
-				if mode == "unsupported" && probes == 1 {
-					return errors.New("exit 2: unknown command")
-				}
-				return nil
-			}
+			opts := parentTestOptions(t, "theora.exe", io.Discard, &logs)
+			bad := map[string]string{"missing": "", "short": "abcd", "nonhex": strings.Repeat("z", 40), "unsupported": "unknown command"}[mode]
+			writeTestFile(t, opts.binary+".new", bad)
+			calls := 0
 			opts.launch = func(binary string, _ []string, launch parentOptions, _ *childStderr) (int, error) {
 				calls++
 				if calls > 3 {
 					t.Fatal("replacement did not converge")
 				}
-				wantSkip := ""
-				if calls == 2 && mode == "unsupported" {
-					wantSkip = head
-				}
-				checkChildLaunchEnv(t, launch.childEnv, wantSkip)
-				if calls < 3 && binary != "requesting" || calls == 3 && binary != next {
+				checkChildLaunchEnv(t, launch.childEnv, "")
+				if binary != opts.binary {
 					t.Fatal(calls, binary)
 				}
 				if calls == 2 {
@@ -372,12 +352,12 @@ func caseReplacementAdmission(t *testing.T) {
 					if err != nil || len(goals) != 0 || !strings.Contains(logs.String(), "WARN") {
 						t.Fatal(goals, err, logs.String())
 					}
-					writeTestFile(t, next+".revision", head+"\nstat deliberately wrong\n")
+					writeTestFile(t, opts.binary+".new", head)
 				}
 				if calls == 3 {
 					return 0, nil
 				}
-				return runChild(ctx, dir, &engine.ErrRestartInto{Binary: next})
+				return runChild(ctx, dir, &engine.ErrRestartInto{})
 			}
 			code, err := superviseChildren(ctx, config.Default(dir, ""), []string{"run", "--child"}, opts)
 			if code != 0 || err != nil || calls != 3 {
@@ -388,7 +368,7 @@ func caseReplacementAdmission(t *testing.T) {
 }
 
 func caseReplacementWire(t *testing.T) {
-	for _, command := range []string{executionContractCommand, "__rebuild-skip"} {
+	for _, command := range []string{executionContractCommand} {
 		var out, stderr bytes.Buffer
 		code := execute(contractContext(t), []string{command}, filepath.Join(t.TempDir(), "no-project"), &out, &stderr, "")
 		want := "1\n"

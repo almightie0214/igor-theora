@@ -270,10 +270,10 @@ func (c *consoleControl) executionProcess(project string) *consoleExecutionProce
 }
 
 func (c *consoleControl) launchExecution(ctx context.Context, project string, generation int64) (*consoleExecutionProcess, error) {
-	binary, err := c.executable()
-	if err != nil {
-		return nil, err
+	if c.binaryError != nil {
+		return nil, c.binaryError
 	}
+	binary := c.binary
 	probe := c.support
 	if probe == nil {
 		probe = readExecutionSupport

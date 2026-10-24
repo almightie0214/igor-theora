@@ -3,7 +3,11 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,7 +44,7 @@ func caseRebuildSkip(t *testing.T) {
 			}
 			t.Setenv("THEORA_REBUILD_SKIP", skip)
 			log := &testLog{}
-			e := New(Deps{Git: c.git, Branch: "main", ProjectPath: c.dir, Clock: newClock(),
+			e := New(Deps{Git: c.git, Branch: "main", ProjectPath: c.dir, BinaryPath: filepath.Join(t.TempDir(), "theora"), Clock: newClock(),
 				Revision: func() string { return c.base }, Logger: slog.New(slog.NewJSONHandler(log, nil)),
 				BuildCommand: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
 					return gate.CommandResult{}, errors.New("fixture build finished")
@@ -122,6 +126,7 @@ func awaitBuild(f *fixture, job *buildJob) {
 func caseRebuildWorkerAllowsActionsAndCompletedAttempts(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
+	f.deps.BinaryPath = filepath.Join(t.TempDir(), "theora")
 	f.deps.Revision = func() string { return f.base }
 	entered, release := make(chan struct{}), make(chan struct{})
 	defer close(release)
@@ -167,5 +172,105 @@ func caseRebuildWorkerAllowsActionsAndCompletedAttempts(t *testing.T) {
 
 	if err := f.e.stop(f.ctx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func caseRebuildPublication(t *testing.T) {
+	t.Parallel()
+	for _, outcome := range []string{"success", "build-exit", "build-error", "version-exit", "version-mismatch"} {
+		t.Run(outcome, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			enableBuild(f)
+			if err := f.e.initRebuild(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			binary := f.deps.BinaryPath
+			if err := os.WriteFile(binary+".new", []byte("candidate A"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			head := f.base
+			f.e.deps.BuildCommand = func(ctx context.Context, path string, argv []string, _ gate.Options) (gate.CommandResult, error) {
+				if argv[0] == "go" {
+					want := []string{"go", "build", "-o", binary + ".build", "-ldflags", "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=" + head, "./cmd/theora"}
+					if !slices.Equal(argv, want) {
+						t.Errorf("build command %q; want %q", argv, want)
+					}
+					if actual, err := f.git.WorktreeHead(ctx, path); err != nil || actual != head {
+						t.Errorf("build worktree head=%s error=%v", actual, err)
+					}
+					if err := os.WriteFile(argv[3], []byte(head), 0700); err != nil {
+						return gate.CommandResult{}, err
+					}
+					if outcome == "build-error" {
+						return gate.CommandResult{}, errors.New("compiler unavailable")
+					}
+					if outcome == "build-exit" {
+						return gate.CommandResult{ExitCode: 1}, nil
+					}
+					return gate.CommandResult{}, nil
+				}
+				if !slices.Equal(argv, []string{binary + ".build", "version"}) {
+					t.Errorf("version command %q", argv)
+				}
+				if outcome == "version-exit" {
+					return gate.CommandResult{ExitCode: 1}, nil
+				}
+				if outcome == "version-mismatch" {
+					return gate.CommandResult{Stdout: []byte("another revision")}, nil
+				}
+				return gate.CommandResult{Stdout: []byte("theora " + head + "\n")}, nil
+			}
+			err := f.e.buildBinary(f.ctx, head)
+			if (err == nil) != (outcome == "success") {
+				t.Fatalf("build outcome %s: %v", outcome, err)
+			}
+			want := "candidate A"
+			if outcome == "success" {
+				want = head
+			}
+			if body, err := os.ReadFile(binary + ".new"); err != nil || string(body) != want {
+				t.Fatalf("published candidate=%q error=%v; want %q", body, err, want)
+			}
+			if _, err := os.Stat(binary + ".build"); !os.IsNotExist(err) {
+				t.Fatalf("build output remains: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(f.dir, ".theora", "worktrees", "build")); !os.IsNotExist(err) {
+				t.Fatalf("build worktree remains: %v", err)
+			}
+		})
+	}
+}
+
+func caseRebuildStartupFiles(t *testing.T) {
+	for _, source := range []bool{true, false} {
+		t.Run(fmt.Sprint(source), func(t *testing.T) {
+			f := newFixture(t, oneTask(), nil)
+			enableBuild(f)
+			if !source {
+				f.e.state.BinaryRevision = strings.Repeat("a", 40)
+			}
+			t.Setenv("THEORA_REBUILD_SKIP", f.base)
+			for _, suffix := range []string{".build", ".new"} {
+				if err := os.WriteFile(f.deps.BinaryPath+suffix, []byte("leftover"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := f.e.initRebuild(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			if f.e.buildOn != source {
+				t.Fatalf("rebuild enabled=%t; source=%t", f.e.buildOn, source)
+			}
+			for _, suffix := range []string{".build", ".new"} {
+				body, err := os.ReadFile(f.deps.BinaryPath + suffix)
+				if source && !os.IsNotExist(err) {
+					t.Fatalf("source engine kept %s: %q %v", suffix, body, err)
+				}
+				if !source && (err != nil || string(body) != "leftover") {
+					t.Fatalf("other engine touched %s: %q %v", suffix, body, err)
+				}
+			}
+		})
 	}
 }

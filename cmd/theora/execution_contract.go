@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -56,39 +55,23 @@ func readExecutionSupport(ctx context.Context, binary string) (executionSupport,
 	return support, nil
 }
 
-func checkReplacement(ctx context.Context, binary string, opts parentOptions) (string, error) {
-	data, err := os.ReadFile(binary + ".revision")
+func readBinaryRevision(ctx context.Context, binary string) (string, error) {
+	info, err := os.Lstat(binary)
 	if err != nil {
-		return "", fmt.Errorf("read replacement revision: %w", err)
+		return "", err
 	}
-	head, _, _ := strings.Cut(string(data), "\n")
-	head = strings.TrimSuffix(head, "\r")
-	if len(head) != 40 && len(head) != 64 {
-		return "", fmt.Errorf("replacement revision is not a full commit id")
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("binary must be a regular file")
 	}
-	if _, err := hex.DecodeString(head); err != nil {
-		return "", fmt.Errorf("replacement revision: %w", err)
-	}
-	probe := opts.skipSupport
-	if probe == nil {
-		probe = readRebuildSkip
-	}
-	return strings.ToLower(head), probe(ctx, binary)
-}
-
-func readRebuildSkip(ctx context.Context, binary string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, binary, "__rebuild-skip")
+	cmd := exec.CommandContext(ctx, binary, "version")
 	output := childStderr{out: io.Discard}
 	cmd.Stdout, cmd.Stderr = &output, io.Discard
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("read binary rebuild skip support: %w", err)
+		return "", fmt.Errorf("read binary revision: %w", err)
 	}
-	if strings.TrimSpace(string(output.data)) != "1" {
-		return fmt.Errorf("invalid binary rebuild skip support")
-	}
-	return nil
+	return binaryVersion(string(output.data))
 }
 
 func checkExecutionColdStart(project string) error {
@@ -121,7 +104,7 @@ func checkChildExecution(ctx context.Context, project string) error {
 	if err != nil {
 		return err
 	}
-	if contract > executionChildContract || parent.Protocol < 1 || parent.ExecutionContract < contract || parent.PID <= 0 || !processAlive(parent.PID) {
+	if contract > executionChildContract || parent.Protocol < 2 || parent.ExecutionContract < contract || parent.PID <= 0 || !processAlive(parent.PID) {
 		state, err := readRunState(project)
 		if err != nil {
 			return err

@@ -18,7 +18,7 @@ func caseRunParentRefusesSecondParent(t *testing.T) {
 	if err := writeRuntimeSignal(dir, "stop"); err != nil {
 		t.Fatal(err)
 	}
-	opts := parentTestOptions("unused", io.Discard, io.Discard)
+	opts := parentTestOptions(t, "unused", io.Discard, io.Discard)
 	opts.launch = func(string, []string, parentOptions, *childStderr) (int, error) {
 		t.Error("second parent launched")
 		return 0, nil

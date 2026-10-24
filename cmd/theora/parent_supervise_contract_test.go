@@ -53,7 +53,7 @@ func parentProcessOnly(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, ".theora", "data", "core.sqlite3"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	opts := parentTestOptions("fake", io.Discard, io.Discard)
+	opts := parentTestOptions(t, "fake", io.Discard, io.Discard)
 	opts.launch = func(_ string, args []string, _ parentOptions, _ *childStderr) (int, error) {
 		a, err := parseArguments(args, dir)
 		if err != nil || a.coldStart != os.Getpid() {
@@ -71,7 +71,7 @@ func parentColdChildRetry(t *testing.T) {
 	ctx := contractContext(t)
 	seedTask(t, s)
 	projectionSQL(t, dir, `CREATE TRIGGER fail_cold BEFORE UPDATE ON run_control BEGIN SELECT RAISE(ABORT,'cold start failed'); END`)
-	opts := parentTestOptions("fake", io.Discard, io.Discard)
+	opts := parentTestOptions(t, "fake", io.Discard, io.Discard)
 	calls := 0
 	var generation int64
 	opts.launch = func(_ string, args []string, launch parentOptions, _ *childStderr) (int, error) {
@@ -122,7 +122,7 @@ func parentColdChildRetry(t *testing.T) {
 func parentFailuresAndSteady(t *testing.T) {
 	dir := t.TempDir()
 	ctx := contractContext(t)
-	opts := parentTestOptions("fake", io.Discard, io.Discard)
+	opts := parentTestOptions(t, "fake", io.Discard, io.Discard)
 	calls := 0
 	opts.launch = func(_ string, _ []string, launch parentOptions, tail *childStderr) (int, error) {
 		calls++
@@ -178,7 +178,7 @@ func parentUnsupportedChild(t *testing.T) {
 	for _, tc := range []struct {
 		name               string
 		protocol, contract int
-	}{{"protocol", 0, 1}, {"database", 1, 2}} {
+	}{{"protocol", 1, 1}, {"database", 2, 2}} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, s := executionTestProject(t)
 			ctx := contractContext(t)
@@ -188,15 +188,13 @@ func parentUnsupportedChild(t *testing.T) {
 				setEndpointContract(t, dir, tc.contract)
 			}
 			calls := 0
-			next := runtimePath(dir, "candidate.exe")
-			writeTestFile(t, next, "binary")
-			writeTestFile(t, next+".revision", strings.Repeat("a", 40)+"\n")
-			opts := parentTestOptions("old", io.Discard, io.Discard)
-			opts.skipSupport = func(context.Context, string) error { return nil }
+
+			opts := parentTestOptions(t, "old", io.Discard, io.Discard)
+			writeTestFile(t, opts.binary+".new", strings.Repeat("a", 40))
 			opts.launch = func(_ string, _ []string, _ parentOptions, _ *childStderr) (int, error) {
 				calls++
 				if calls == 1 {
-					return runChild(ctx, dir, &engine.ErrRestartInto{Binary: next})
+					return runChild(ctx, dir, &engine.ErrRestartInto{})
 				}
 				if err := writeParentState(dir, parentState{PID: os.Getpid(), ExecutionContract: 1, Protocol: tc.protocol}); err != nil {
 					t.Fatal(err)

@@ -42,7 +42,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 | `theora ui stop` | HTTP 종료 요청과 제한된 pid 종료 경로 (§15) |
 | `theora gate [--all]` | 현재 tree의 gate 실행. exit 0은 그 정의의 검사 통과이며, 정의가 없으면 검사 없음. 상세는 [§6](06-gate.md) |
 | `theora uicheck [--out <dir>] [--browser <exe>] [--calibrate]` | 현재 tree의 콘솔을 fixture로 띄워 headless 브라우저 캡처를 Jev 질문으로 판정. Jev·브라우저 불가는 SKIPPED exit 0 (§14.2) |
-| `theora version` | 버전 출력 |
+| `theora version` | 버전과 실행 프로세스의 링크 revision(없으면 내장 VCS revision) 출력 |
 
 계약 1의 CLI 실행 제어는 `/execution`과 같은 출처·명령 세대·기동·wake 경계를 쓰고 목표 프로젝트의 엔진만 기동한다. 필요하면 지원 부모를 대기 상태로 띄운 뒤 의도를 저장한다. stdout은 `시작 요청: … · 명령 세대 <n>` 또는 `종료 요청 (중단·정리 확인 중): … · 명령 세대 <n>`이다. 저장 뒤 wake가 실패해도 저장된 의도는 되돌리지 않으며 오류의 `accepted`·`generation`이 이를 구별한다. 계약 1에서 `run --until`·`stop --now`는 안내와 exit 2이며 실행 선택·긴급종료 파일을 바꾸지 않는다. 계약 0 경계는 §15.7에 모은다 (`cmd/theora/run_control.go`의 `executionCommand`, `console_execution.go`의 `execute`).
 
@@ -141,7 +141,7 @@ issue는 사본이므로 등록을 막는 전제 조건이 아니다. hosting of
 
 `status`와 UI 텍스트 `/status`는 첫 줄에 실행 의도, 둘째 줄에 엔진 상태를 쓰고 기본으로 끝나지 않은 Goal의 표만 보인다. 계약 1의 첫 줄은 `실행 선택: generation=<n> auto_start=<bool> · running <n> · paused <n> · waiting <n> · stopping <n> · unselected <n>`이고 계약 0은 §15.7의 실행 상태 줄이다. 계약 1 Task의 STATUS 칸도 저장 lifecycle에 선택·활동 상태와 `selected`·`active`·`gen=<Task 명령 세대>/<전체 세대>`를 함께 보인다 (`cmd/theora/console_execution_view.go`). 지정 Goal은 완료돼도 표시하고 `--all`은 전체다. 표 열은 `NO ID STATUS ATTEMPT STAGE BLOCKED_REASON MERGED_COMMIT`이며 번호는 §10.1의 프로젝트 접두 Goal 번호와 `T-<n>` 표기, ID는 slug다. pending 사유는 done 아닌 선행만 `waits <선행>[, …]`으로 적고 교차 선행은 `<goal>/<task>`다. 사유의 줄바꿈·탭은 공백으로 바꾸고 80 rune 초과는 79 rune+`…`, 빈 값은 `-`다. commit은 앞 12자이며 따옴표·말줄임을 붙이지 않는다. 표가 비면 `진행 중인 Goal 없음`, 숨긴 것이 있으면 `숨긴 Goal: done <n> · closed <m> (--all)`(0 항목 생략)을 쓴다 (`cmd/theora/output.go`).
 
-엔진 줄은 `엔진: 켜짐 · 바이너리 <12자>` 또는 `엔진: 꺼짐 · 마지막 바이너리 <12자>`다. revision 없으면 `바이너리 기록 없음`이다. 켜졌으면 로컬 `refs/heads/<project.branch>`와 비교해 ` = main`, ` · main보다 <n> commit 뒤, 빌드 대상 변경 있음|없음`, ` · main의 조상이 아님`을 붙인다. git 비교 실패는 `main 비교 실패: <한 줄 오류>`이며 비교 실패만으로 status를 실패시키지 않는다. 재빌드 실패 head를 같은 자식이 다시 빌드하지 않으므로 이 줄은 재빌드·재시작을 단정하지 않는다. 자동 재빌드의 판정 head와는 구별한다 (§15.4). 부모 revision 이후 로컬 main에서 `cmd/theora/parent*.go`(테스트 제외)가 바뀌었을 때만 `부모 <12자> 코드 바뀜 → run 재시작 필요`를 붙인다 (`cmd/theora/state.go`).
+엔진 줄은 `엔진: 켜짐 · 바이너리 <12자>` 또는 `엔진: 꺼짐 · 마지막 바이너리 <12자>`다. revision은 프로세스의 링크 값(없으면 내장 VCS 값)으로 기록하므로 같은 진입 경로의 파일이 교체돼도 실행 중인 부모·자식의 정체는 바뀌지 않는다. revision 없으면 `바이너리 기록 없음`이다. 켜졌으면 로컬 `refs/heads/<project.branch>`와 비교해 ` = main`, ` · main보다 <n> commit 뒤, 빌드 대상 변경 있음|없음`, ` · main의 조상이 아님`을 붙인다. git 비교 실패는 `main 비교 실패: <한 줄 오류>`이며 비교 실패만으로 status를 실패시키지 않는다. 재빌드 실패 head를 같은 자식이 다시 빌드하지 않으므로 이 줄은 재빌드·재시작을 단정하지 않는다. 자동 재빌드의 판정 head와는 구별한다 (§15.4). 부모 revision 이후 로컬 main에서 `cmd/theora/parent*.go`(테스트 제외)가 바뀌었을 때만 `부모 <12자> 코드 바뀜 → run 재시작 필요`를 붙인다 (`cmd/theora/state.go`).
 
 끝의 `MAESTRO` 절은 다음 내용을 쓰며 없으면 생략한다.
 - `run.state`에서 binary_revision·parent·rebuild·writer_pid·null·빈 object/array를 제외한 항목 한 줄씩 (§15.6).

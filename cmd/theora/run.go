@@ -57,7 +57,9 @@ func startRun(ctx context.Context, cfg config.Config, a arguments, out, stderr i
 			}
 		}
 		build := func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
-			return checkedRunDeps(ctx, cfg, logger, checkGh)
+			deps, close, err := checkedRunDeps(ctx, cfg, logger, checkGh)
+			deps.BinaryPath = a.binary
+			return deps, close, err
 		}
 		return runChild(ctx, cfg.Project.Path, runEngine(ctx, cfg, logger, build, a.wakeAt))
 	}

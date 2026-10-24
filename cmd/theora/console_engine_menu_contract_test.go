@@ -21,20 +21,18 @@ func caseConsoleEngineMenuRestart(t *testing.T) {
 	for _, mode := range []string{"missing", "invalid", "next", "self-error"} {
 		t.Run(mode, func(t *testing.T) {
 			dir, _, c, h := writeConsole(t)
-			c.executable = func() (string, error) {
-				if mode == "self-error" {
-					return "", errors.New("self executable error")
-				}
-				return "self.exe", nil
+			c.binary = "self.exe"
+			if mode == "self-error" {
+				c.binaryError = errors.New("self executable error")
 			}
 			want := "self.exe"
 			if mode == "invalid" {
 				writeTestFile(t, runtimePath(dir, "next"), filepath.Join(dir, "outside.exe"))
 			}
 			if mode == "next" {
-				want = runtimePath(dir, "next.exe")
-				writeTestFile(t, want, "binary")
-				writeTestFile(t, runtimePath(dir, "next"), want)
+				other := runtimePath(dir, "next.exe")
+				writeTestFile(t, other, "binary")
+				writeTestFile(t, runtimePath(dir, "next"), other)
 			}
 			out := consolePost(h, "/ui/restart", `{}`)
 			if mode == "self-error" {
@@ -102,7 +100,7 @@ func consoleMenuStart(t *testing.T, mode string) {
 	calls := 0
 	wait := make(chan struct{})
 	defer close(wait)
-	c.executable = func() (string, error) { return "fixture.exe", nil }
+	c.binary = "fixture.exe"
 	c.support = func(context.Context, string) (executionSupport, error) {
 		return executionSupport{Parent: 1, Child: 1}, nil
 	}

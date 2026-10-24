@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,15 +13,10 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/engine"
-	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func serveChild(ctx context.Context, project string, deps engine.Deps, port *wakePort, query func(context.Context, string) (codex.Quota, error), executables ...func() (string, error)) error {
-	executable := os.Executable
-	if len(executables) > 0 {
-		executable = executables[0]
-	}
+func serveChild(ctx context.Context, project string, deps engine.Deps, port *wakePort, query func(context.Context, string) (codex.Quota, error)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	wake := ""
@@ -52,8 +46,18 @@ func serveChild(ctx context.Context, project string, deps engine.Deps, port *wak
 	signals.mu.Lock()
 	halted := signals.halted
 	signals.mu.Unlock()
+	return finishChild(ctx, deps, halted, err)
+}
+
+func finishChild(ctx context.Context, deps engine.Deps, halted bool, err error) error {
+	var restart *engine.ErrRestartInto
+	if halted || !errors.As(err, &restart) {
+		if cleanErr := clearChildCandidate(ctx, deps); cleanErr != nil {
+			return cleanErr
+		}
+	}
 	if halted {
-		return childHaltBinary(project, executable, deps.Logger)
+		return &engine.ErrRestartInto{}
 	}
 	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
 		return nil
@@ -61,19 +65,30 @@ func serveChild(ctx context.Context, project string, deps engine.Deps, port *wak
 	return err
 }
 
-func childHaltBinary(project string, executable func() (string, error), logger *slog.Logger) error {
-	binary, err := executable()
+func clearChildCandidate(ctx context.Context, deps engine.Deps) (err error) {
+	revision := engine.BinaryRevision()
+	if deps.Revision != nil {
+		revision = deps.Revision()
+	}
+	if revision == "" || deps.BinaryPath == "" {
+		return nil
+	}
+	cleanup, cancel := deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	exists, err := deps.Git.CommitExists(cleanup, revision)
+	if err != nil || !exists {
+		return err
+	}
+	release, err := codex.LockFile(cleanup, deps.BinaryPath+".lock")
 	if err != nil {
-		return fmt.Errorf("halt executable: %w", err)
+		return err
 	}
-	if _, err := gate.BinaryWithin(runtimePath(project, ""), binary); err != nil {
-		if logger == nil {
-			logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
-		}
-		logger.Warn("halt binary outside runtime", "error", err)
-		return fmt.Errorf("halt binary outside runtime: %w", err)
+	defer func() { err = errors.Join(err, release()) }()
+	err = os.Remove(deps.BinaryPath + ".new")
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
-	return &engine.ErrRestartInto{Binary: binary}
+	return err
 }
 
 // One worker owns the rounds; a signal during a round only raises a mark, so it is not lost.

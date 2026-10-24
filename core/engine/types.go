@@ -174,6 +174,8 @@ type Deps struct {
 	Logger                                                 *slog.Logger
 	// ColdDone identifies the parent whose cold start this child completed.
 	ColdDone int
+	// BinaryPath is the entry path fixed by the parent at process startup.
+	BinaryPath string
 	// Nil means BinaryRevision and gate.RunCommand.
 	Revision        func() string
 	BuildCommand    func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)

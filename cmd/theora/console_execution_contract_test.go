@@ -358,7 +358,7 @@ func consoleExecutionFixture(t *testing.T) (string, *store.Store, string, *store
 	id := consoleProjectSources(a).Sources[1].ID
 	signals := newConsoleSignals()
 	c := newConsoleControl(context.Background(), a, "127.0.0.1:1", signals)
-	c.executable = func() (string, error) { return "fixture.exe", nil }
+	c.binary = "fixture.exe"
 	c.support = func(context.Context, string) (executionSupport, error) {
 		return executionSupport{Parent: 1, Child: 1}, nil
 	}

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"os/exec"
 	"sort"
 	"strings"
 	"time"
@@ -519,11 +518,12 @@ func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
 		return nil, fmt.Errorf("decode touch_waits: %w", err)
 	}
 	row["touch_waits"] = waits
-	consoleEngineUpdate(ctx, project, state, row)
+	row["next_ready"] = consoleNextReady(ctx, project, engine.BinaryRevision(), parent, consoleGitMetadata)
+	consoleEngineUpdate(state, row)
 	return row, nil
 }
 
-func consoleEngineUpdate(ctx context.Context, project string, state map[string]json.RawMessage, row consoleRow) {
+func consoleEngineUpdate(state map[string]json.RawMessage, row consoleRow) {
 	var writer int
 	_ = json.Unmarshal(state["writer_pid"], &writer)
 	if row["state"] != "running" || row["restarting"] == true || writer != row["pid"] {
@@ -532,25 +532,12 @@ func consoleEngineUpdate(ctx context.Context, project string, state map[string]j
 	if raw := state["rebuild"]; len(raw) > 0 {
 		row["rebuild"] = raw
 	}
-	revision, _ := row["revision"].(string)
-	row["next_ready"] = consoleNextReady(ctx, project, revision)
 }
 
-func consoleNextReady(ctx context.Context, project, revision string) bool {
-	return consoleNextReadyFrom(ctx, project, engine.BinaryRevision(), revision)
-}
-
-func consoleNextReadyFrom(ctx context.Context, project, current, revision string) bool {
-	if current == "" || revision == "" || current == revision {
+func consoleNextReady(ctx context.Context, project, current string, parent parentState, metadata gitMetadata) bool {
+	if current == "" || parent.Installed == "" || current == parent.Installed {
 		return false
 	}
-	next, err := nextChildBinary(project)
-	if err != nil {
-		return false
-	}
-	head, ok := engine.BinaryRevisionOf(next)
-	if !ok || head != revision {
-		return false
-	}
-	return exec.CommandContext(ctx, "git", "-C", project, "merge-base", "--is-ancestor", current, revision).Run() == nil
+	_, err := metadata(ctx, project, "merge-base", "--is-ancestor", current, parent.Installed)
+	return err == nil
 }

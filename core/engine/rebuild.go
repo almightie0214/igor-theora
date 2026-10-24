@@ -10,22 +10,20 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 )
 
 // ErrRestartInto requests a binary switch after Run has stopped its workers.
-type ErrRestartInto struct{ Binary string }
+type ErrRestartInto struct{}
 
-type buildOutcome struct {
-	binary string
-	err    error
-}
+type buildOutcome struct{ err error }
 
 const rebuildWaitCap = 3 * time.Minute
 
 type buildReady struct {
-	binary, head string
-	since        time.Time
+	head  string
+	since time.Time
 }
 
 type buildJob struct {
@@ -34,12 +32,14 @@ type buildJob struct {
 	done   chan buildOutcome
 }
 
-func (e *ErrRestartInto) Error() string { return "restart into " + e.Binary }
+func (e *ErrRestartInto) Error() string { return "restart into installed binary" }
 
-// A sibling <executable>.revision file wins when its recorded size and mtime match the executable; otherwise the embedded VCS revision is used.
+// BuildRevision is set by the linker so replacing the executable cannot change a running process's identity.
+var BuildRevision string
+
 func BinaryRevision() string {
-	if head, ok := revisionBesideExecutable(); ok {
-		return head
+	if BuildRevision != "" {
+		return BuildRevision
 	}
 	return embeddedRevision()
 }
@@ -57,39 +57,6 @@ func embeddedRevision() string {
 	return ""
 }
 
-func revisionBesideExecutable() (string, bool) {
-	path, err := os.Executable()
-	if err != nil {
-		return "", false
-	}
-	return BinaryRevisionOf(path)
-}
-
-// Reads a sibling .revision only when its size and mtime match the binary; it does not use the running binary's VCS revision.
-func BinaryRevisionOf(path string) (string, bool) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", false
-	}
-	data, err := os.ReadFile(path + ".revision")
-	if err != nil {
-		return "", false
-	}
-	return revisionMatch(data, info)
-}
-
-func revisionMatch(data []byte, info os.FileInfo) (string, bool) {
-	head, rest, ok := strings.Cut(string(data), "\n")
-	if !ok || !fullObjectID(head) {
-		return "", false
-	}
-	stamp, _, _ := strings.Cut(rest, "\n")
-	if stamp != fmt.Sprintf("%d %d", info.Size(), info.ModTime().UnixNano()) {
-		return "", false
-	}
-	return head, true
-}
-
 // Called under mu, before admitting new work, including while auth is paused.
 func (e *Engine) checkRebuild(ctx context.Context) error {
 	if err := e.collectBuild(ctx); err != nil {
@@ -97,7 +64,7 @@ func (e *Engine) checkRebuild(ctx context.Context) error {
 	}
 	if e.switching != nil && e.deps.Clock.Now().Sub(e.switching.since) >= rebuildWaitCap {
 		e.deps.Logger.Warn("rebuild wait cap reached; switching", "head", e.switching.head)
-		return &ErrRestartInto{Binary: e.switching.binary}
+		return &ErrRestartInto{}
 	}
 	if !e.retryReady("build") {
 		return nil
@@ -138,7 +105,7 @@ func (e *Engine) switchAttempts(ctx context.Context, jobs []*job) error {
 		j.mu.Unlock()
 		j.cancel()
 	}
-	return &ErrRestartInto{Binary: e.switching.binary}
+	return &ErrRestartInto{}
 }
 
 func (e *Engine) collectBuild(ctx context.Context) error {
@@ -159,7 +126,7 @@ func (e *Engine) collectBuild(ctx context.Context) error {
 			e.wakeInRun(rebuildWaitCap)
 			e.deps.Logger.Info("rebuild ready; waiting", "head", j.head, "runs", e.waitingRuns())
 		}
-		e.switching.binary, e.switching.head = out.binary, j.head
+		e.switching.head = j.head
 		e.stateRebuild("ready", j.head, nil)
 	default:
 	}
@@ -294,39 +261,44 @@ func (e *Engine) startBuild(ctx context.Context, head string, diverged bool) (bo
 	e.stateRebuild("building", head, nil)
 	go func() {
 		defer cancel()
-		binary, err := e.buildBinary(workCtx, head)
-		j.done <- buildOutcome{binary: binary, err: err}
+		j.done <- buildOutcome{err: e.buildBinary(workCtx, head)}
 		e.Wake()
 	}()
 	return false, nil
 }
 
 func (e *Engine) initRebuild(ctx context.Context) error {
-	revision := os.Getenv("THEORA_REBUILD_SKIP")
+	initial := e.state.BinaryRevision
 	exists := false
 	var err error
+	if initial != "" {
+		exists, err = e.deps.Git.CommitExists(ctx, initial)
+		if err != nil {
+			return err
+		}
+	}
+	if !exists {
+		e.buildChecked = true
+		e.deps.Logger.Info("automatic rebuild disabled: binary revision absent from project repository", "binary_revision", initial)
+		return nil
+	}
+	revision := os.Getenv("THEORA_REBUILD_SKIP")
+	exists = false
 	if fullObjectID(revision) {
 		exists, err = e.deps.Git.CommitExists(ctx, revision)
 	}
 	if !exists || err != nil {
 		e.deps.Logger.Warn("rebuild skip ignored; using binary revision", "revision", revision, "error", err)
-		revision = e.state.BinaryRevision
-		exists = false
-		if revision != "" {
-			exists, err = e.deps.Git.CommitExists(ctx, revision)
-			if err != nil {
-				return err
-			}
-		}
+		revision = initial
 	}
-	e.buildChecked, e.buildOn = true, exists
+	if err := e.clearBuildFiles(ctx); err != nil {
+		return err
+	}
+	e.buildChecked, e.buildOn = true, true
 	e.buildHead, e.buildTried = revision, revision
 	e.stateMu.Lock()
 	e.writeStateLocked()
 	e.stateMu.Unlock()
-	if !exists {
-		e.deps.Logger.Info("automatic rebuild disabled: binary revision absent from project repository", "binary_revision", revision)
-	}
 	return nil
 }
 
@@ -338,94 +310,79 @@ func (e *Engine) buildWarning(ctx context.Context, head string, err error) error
 	return nil
 }
 
-func (e *Engine) buildBinary(ctx context.Context, head string) (string, error) {
-	path := filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "build")
-	if err := e.removeTaskTree(ctx, path, ""); err != nil {
-		return "", err
+func (e *Engine) clearBuildFiles(ctx context.Context) (err error) {
+	if e.deps.BinaryPath == "" {
+		return errors.New("binary path is required for automatic rebuild")
 	}
-	if err := e.deps.Git.AddWorktree(ctx, path, "", head); err != nil {
-		return "", err
+	release, err := codex.LockFile(ctx, e.deps.BinaryPath+".lock")
+	if err != nil {
+		return err
 	}
-	binary, err := e.buildCommands(ctx, path, head)
-	cleanup, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-	defer cancel()
-	return binary, errors.Join(err, e.removeTaskTree(cleanup, path, ""))
+	defer func() { err = errors.Join(err, release()) }()
+	return errors.Join(removeBuildFile(e.deps.BinaryPath+".build"), removeBuildFile(e.deps.BinaryPath+".new"))
 }
 
-func (e *Engine) buildCommands(ctx context.Context, path, head string) (string, error) {
-	executable, err := os.Executable()
-	if err != nil {
-		return "", err
+func (e *Engine) buildBinary(ctx context.Context, head string) error {
+	path := filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "build")
+	if err := e.removeTaskTree(ctx, path, ""); err != nil {
+		return err
 	}
-	// Head is a full object id supplied by Git.
-	if len(head) < 12 {
-		return "", fmt.Errorf("build head is not a full object id")
+	if err := e.deps.Git.AddWorktree(ctx, path, "", head); err != nil {
+		return err
 	}
-	dir, err := filepath.Abs(filepath.Join(e.deps.ProjectPath, ".theora", "runtime"))
-	if err != nil {
-		return "", err
+	err := e.buildCommands(ctx, path, head)
+	cleanup, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	err = errors.Join(err, e.removeTaskTree(cleanup, path, ""))
+	return e.publishBuild(cleanup, err)
+}
+
+func (e *Engine) buildCommands(ctx context.Context, path, head string) error {
+	if !fullObjectID(head) {
+		return errors.New("build head is not a full object id")
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return "", err
-	}
-	binary := filepath.Join(dir, "theora-"+head[:12]+filepath.Ext(executable))
-	if err := removeRevisionFile(binary); err != nil {
-		return "", err
-	}
+	binary := e.deps.BinaryPath + ".build"
 	buildCtx, cancel := e.deps.Clock.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	opts := gate.Options{Timeout: 10 * time.Minute}
-	for _, argv := range [][]string{{"go", "build", "-o", binary, "-buildvcs=false", "./cmd/theora"}, {binary, "version"}} {
-		result, err := e.deps.BuildCommand(buildCtx, path, argv, opts)
+	argv := []string{"go", "build", "-o", binary, "-ldflags", "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=" + head, "./cmd/theora"}
+	for _, command := range [][]string{argv, {binary, "version"}} {
+		result, err := e.deps.BuildCommand(buildCtx, path, command, opts)
 		if err != nil {
-			return "", err
+			return err
 		}
 		if result.ExitCode != 0 {
-			return "", fmt.Errorf("%s exited %d", argv[0], result.ExitCode)
+			return fmt.Errorf("%s exited %d", command[0], result.ExitCode)
+		}
+		if command[0] == binary && !strings.Contains(string(result.Stdout), head) {
+			return errors.New("built binary version does not contain build head")
 		}
 	}
-	resolved, err := gate.BinaryWithin(dir, binary)
-	if err != nil {
-		return "", err
-	}
-	if err := writeRevisionFile(resolved, head); err != nil {
-		return "", err
-	}
-	return resolved, nil
+	return buildCtx.Err()
 }
 
-func removeRevisionFile(binary string) error {
-	err := os.Remove(binary + ".revision")
-	if err != nil && !os.IsNotExist(err) {
-		return err
+func (e *Engine) publishBuild(ctx context.Context, buildErr error) (err error) {
+	binary := e.deps.BinaryPath
+	release, err := codex.LockFile(ctx, binary+".lock")
+	if err != nil {
+		return errors.Join(buildErr, err)
+	}
+	defer func() { err = errors.Join(err, release()) }()
+	if buildErr == nil {
+		buildErr = os.Rename(binary+".build", binary+".new")
+	}
+	if buildErr != nil {
+		return errors.Join(buildErr, removeBuildFile(binary+".build"))
 	}
 	return nil
 }
 
-func writeRevisionFile(binary, head string) error {
-	if !fullObjectID(head) {
-		return errors.New("build head is not a full commit object id")
+func removeBuildFile(path string) error {
+	err := os.Remove(path)
+	if os.IsNotExist(err) {
+		return nil
 	}
-	info, err := os.Stat(binary)
-	if err != nil {
-		return err
-	}
-	body := fmt.Sprintf("%s\n%d %d\n", head, info.Size(), info.ModTime().UnixNano())
-	path := binary + ".revision"
-	temp, err := os.CreateTemp(filepath.Dir(path), ".revision-*")
-	if err != nil {
-		return err
-	}
-	name := temp.Name()
-	_, err = temp.WriteString(body)
-	err = errors.Join(err, temp.Close())
-	if err != nil {
-		return errors.Join(err, os.Remove(name))
-	}
-	if err := os.Rename(name, path); err != nil {
-		return errors.Join(err, os.Remove(name))
-	}
-	return nil
+	return err
 }
 
 func fullObjectID(value string) bool {

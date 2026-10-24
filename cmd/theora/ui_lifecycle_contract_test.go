@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -44,10 +47,8 @@ func (f *uiTestClock) state(context.Context, string) (consoleRow, error) {
 func caseUIExitOnStateNotice(t *testing.T) {
 	c, f, cancel, result := uiExitFixture(t)
 	defer cancel()
-	expected, err := filepath.EvalSymlinks(runtimePath(c.home, "new.exe"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	expected := c.binary
+	t.Run("installed-revision", uiInstalledRevision)
 	f.set(0, 10, true)
 	c.signals.change(c.home, []string{"run.state"})
 	alarm := nextUIAlarm(t, f, 15*time.Second)
@@ -76,7 +77,13 @@ func caseUIExitOnStateNotice(t *testing.T) {
 	default:
 		t.Fatal("timer not stopped on exit")
 	}
-	t.Log("one run.state notice, one 15s deadline, no further writes: replacement selected; unrelated notices ignored")
+	for suffix, expected := range map[string]string{".build": "building", ".new": "candidate"} {
+		data, err := os.ReadFile(c.binary + suffix)
+		if err != nil || string(data) != expected {
+			t.Fatal("UI changed build engine files", suffix, string(data), err)
+		}
+	}
+	t.Log("one run.state notice, one 15s deadline, no further writes: fixed binary selected; build files and unrelated notices untouched")
 }
 
 func caseUIExitStateDeadlineReset(t *testing.T) {
@@ -140,9 +147,13 @@ func uiExitFixture(t *testing.T) (*consoleControl, *uiTestClock, context.CancelF
 	f := &uiTestClock{reads: make(chan consoleRow, 16), alarms: make(chan uiTestAlarm, 16)}
 	f.set(0, 10, false)
 	c.now, c.engineState = f.now, f.state
-	binary := runtimePath(c.home, "new.exe")
-	writeTestFile(t, binary, "new UI")
-	writeTestFile(t, runtimePath(c.home, "next"), binary)
+	c.binary = filepath.Join(project, "theora.exe")
+	writeTestFile(t, c.binary, "installed UI")
+	writeTestFile(t, c.binary+".build", "building")
+	writeTestFile(t, c.binary+".new", "candidate")
+	other := runtimePath(c.home, "new.exe")
+	writeTestFile(t, other, "other UI")
+	writeTestFile(t, runtimePath(c.home, "next"), other)
 	result := make(chan string, 1)
 	go func() {
 		next, err := consoleUIExitWait(ctx, c, nil, f.after)
@@ -159,6 +170,36 @@ func uiExitFixture(t *testing.T) (*consoleControl, *uiTestClock, context.CancelF
 		t.Fatal("startup state was not read")
 	}
 	return c, f, cancel, result
+}
+
+func uiInstalledRevision(t *testing.T) {
+	for _, tc := range []struct {
+		name, current, installed string
+		ancestor                 bool
+		want                     bool
+	}{
+		{"descendant", "ui-head", "installed-head", true, true},
+		{"diverged", "ui-head", "installed-head", false, false},
+		{"same", "ui-head", "ui-head", true, false},
+		{"missing-installed", "ui-head", "", true, false},
+		{"missing-ui", "", "installed-head", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parent := parentState{Installed: tc.installed, Revision: "parent-head"}
+			metadata := func(_ context.Context, project string, args ...string) ([]byte, error) {
+				if project != "project" || !reflect.DeepEqual(args, []string{"merge-base", "--is-ancestor", tc.current, tc.installed}) {
+					t.Fatal("readiness must compare UI startup revision to installed revision", project, args)
+				}
+				if !tc.ancestor {
+					return nil, errors.New("not an ancestor")
+				}
+				return nil, nil
+			}
+			if got := consoleNextReady(t.Context(), "project", tc.current, parent, metadata); got != tc.want {
+				t.Fatal("readiness", got, tc.want)
+			}
+		})
+	}
 }
 
 type uiTestAlarm struct {

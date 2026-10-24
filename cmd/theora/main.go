@@ -17,6 +17,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -27,6 +28,7 @@ type arguments struct {
 	out, browser                                string
 	values                                      []string
 	coldStart                                   int
+	binary                                      string
 	attempt                                     int
 	run, seq                                    int64
 	deny                                        bool
@@ -61,10 +63,6 @@ func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writ
 func executeWithIssues(ctx context.Context, args []string, cwd string, out, stderr io.Writer, wakeAt string, issues *goalIssues, ghChecks ...func(context.Context, string) error) int {
 	if len(args) == 1 && args[0] == executionContractCommand {
 		return executionSupportCommand(out)
-	}
-	if len(args) == 1 && args[0] == "__rebuild-skip" {
-		_, err := fmt.Fprintln(out, "1")
-		return resultCode(err)
 	}
 	logger := slog.New(slog.NewJSONHandler(stderr, nil))
 	arg, err := parseArguments(args, cwd)
@@ -110,6 +108,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.BoolVar(&a.jsonOutput, "json", false, "metrics as JSON")
 	fs.BoolVar(&a.child, "child", false, "")
 	fs.IntVar(&a.coldStart, "cold-start", 0, "")
+	fs.StringVar(&a.binary, "binary", "", "")
 	var flags, words []string
 	for i := 0; i < len(args); i++ {
 		word := args[i]
@@ -174,7 +173,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	var err error
 	fs.Visit(func(f *flag.Flag) {
 		allowed := flagAllowed(a.command, f.Name)
-		if f.Name == "child" && !a.child {
+		if (f.Name == "child" || f.Name == "binary") && !a.child {
 			allowed = false
 		}
 		if !allowed {
@@ -216,7 +215,7 @@ func flagAllowed(command, name string) bool {
 		"project add":    {"project", "name", "clone"},
 		"project path":   {"project", "clone"},
 		"task approve":   {"project", "seq", "deny"},
-		"run":            {"project", "child", "cold-start", "start", "until"},
+		"run":            {"project", "child", "cold-start", "binary", "start", "until"},
 		"stop":           {"project", "now"},
 		"gate":           {"project", "all"},
 		"status":         {"project", "all"},
@@ -306,7 +305,7 @@ func versionCommand(out io.Writer) (int, error) {
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
 		version = info.Main.Version
 	}
-	_, err := fmt.Fprintln(out, "theora "+version)
+	_, err := fmt.Fprintln(out, strings.TrimSpace("theora "+version+" "+engine.BinaryRevision()))
 	return resultCode(err), err
 }
 
