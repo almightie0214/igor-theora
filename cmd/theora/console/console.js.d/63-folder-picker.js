@@ -28,12 +28,14 @@ function folderRow(dialog,path) {
  return [...dialog.querySelectorAll('[role=treeitem]')].find(row=>row.dataset.path===path);
 }
 function paintFolders(dialog,scroll=false) {
- const list=dialog.querySelector('#folder-list'),body=dialog.querySelector('.dialog-body'),focused=list.contains(document.activeElement),top=body.scrollTop;
- list.innerHTML=V.folderRows(folderRows(dialog),dialog.folder.selected);
- for(const row of list.querySelectorAll('[role=treeitem]'))row.style.setProperty('--folder-depth',Number(row.getAttribute('aria-level'))-1);
+ const list=dialog.querySelector('#folder-list'),body=dialog.querySelector('.dialog-body'),top=body.scrollTop;
+ const chosen=()=>folderRow(dialog,dialog.folder.selected)||list.querySelector('[role=treeitem]');
+ keepFocus(list,()=>{
+  list.innerHTML=V.folderRows(folderRows(dialog),dialog.folder.selected);
+  for(const row of list.querySelectorAll('[role=treeitem]'))row.style.setProperty('--folder-depth',Number(row.getAttribute('aria-level'))-1);
+ },{first:chosen});
  body.scrollTop=top;
- const row=folderRow(dialog,dialog.folder.selected)||list.querySelector('[role=treeitem]');
- if(focused)row?.focus({preventScroll:true});
+ const row=chosen();
  if(scroll)row?.scrollIntoView({block:'nearest'});
  dialog.querySelector('#folder-path').textContent=dialog.folder.selected||t('폴더를 고르세요');folderControls(dialog);
 }

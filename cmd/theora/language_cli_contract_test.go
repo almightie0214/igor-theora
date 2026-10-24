@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func TestLanguageCli(t *testing.T) {
@@ -33,6 +35,7 @@ func TestLanguageCli(t *testing.T) {
 	t.Run("callback", languageCliCallback)
 	t.Run("port", languageCliPort)
 	t.Run("warning-toast", languageCliWarningToast)
+	t.Run("task-goal-commands", languageCliTaskGoals)
 }
 
 func cliEnglish(t *testing.T, text string) {
@@ -282,6 +285,97 @@ func languageCliWarningToast(t *testing.T) {
 	dir := consoleModuleDir(t, "console_dom_fixture.mjs")
 	writeTestFile(t, filepath.Join(dir, "language-cli.mjs"), cliWarningScenario)
 	runConsoleBrowser(t, dir, "language-cli.mjs")
+}
+
+func languageCliTaskGoals(t *testing.T) {
+	for _, language := range lang.Languages() {
+		t.Run(language.Code, func(t *testing.T) {
+			testHome(t)
+			if err := lang.Save(projectHome(t), language.Code); err != nil {
+				t.Fatal(err)
+			}
+			t.Run("task-errors", languageCliTaskErrors)
+			t.Run("goal-completion", languageCliGoalCompletion)
+		})
+	}
+}
+
+func languageCliTaskErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, command, text, english string
+		cause                        error
+		exit, status                 int
+	}{
+		{"unstarted-tell", "tell", "instruction", "For a Task that has not started, edit its spec with goal update", store.ErrTellNotStarted, 1, http.StatusConflict},
+		{"empty-tell", "tell", " \t", "tell text must not be empty", store.ErrTellEmpty, 2, http.StatusBadRequest},
+		{"empty-answer", "answer", " \t", "answer must not be empty", store.ErrAnswerEmpty, 2, http.StatusBadRequest},
+	} {
+		language := lang.Current()
+		want := lang.Text(language, tc.cause.Error())
+		if language == "en" && want != tc.english || language != "en" && language != "ko" && want == tc.cause.Error() {
+			t.Fatal("missing task guidance translation", language, want)
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			dir, s := projectStore(t)
+			ref := seedTask(t, s)
+			ctx := contractContext(t)
+			code, out, stderr := invoke(t, dir, "task", tc.command, "g/t", tc.text)
+			if code != tc.exit || out != "" || !strings.Contains(stderr, want) {
+				t.Fatal("CLI task guidance", code, out, stderr)
+			}
+			form := url.Values{"task": {"g/t"}, "text": {tc.text}}
+			r := httptest.NewRequest("POST", "http://127.0.0.1:7470/task/"+tc.command, strings.NewReader(form.Encode()))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			w := httptest.NewRecorder()
+			uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t)).ServeHTTP(w, r)
+			if w.Code != tc.status || w.Body.String() != want+"\n" {
+				t.Fatal("console task guidance or status", w.Code, w.Body)
+			}
+			code, err := taskCommand(ctx, s, arguments{command: "task " + tc.command, values: []string{"g/t", tc.text}})
+			if code != tc.exit || !errors.Is(err, tc.cause) || err.Error() != want {
+				t.Fatal("task cause or display changed", code, err)
+			}
+			task, err := s.Task(ctx, ref)
+			if err != nil || task.Status != graph.ReadyStatus || task.Spec != "spec" {
+				t.Fatal("rejected command changed task", task, err)
+			}
+		})
+	}
+}
+
+func languageCliGoalCompletion(t *testing.T) {
+	dir, s := projectStore(t)
+	ref := seedTask(t, s)
+	path := filepath.Join(dir, "update.json")
+	writeTestFile(t, path, `{"id":"g","update":[{"id":"t","spec":"new spec"}]}`)
+	language := lang.Current()
+	for _, tc := range []struct {
+		args []string
+		id   string
+	}{
+		{[]string{"goal", "update", path}, "Updated %d items\n"},
+		{[]string{"goal", "close", "g", "human reason"}, "Closed %d tasks\n"},
+	} {
+		want := fmt.Sprintf(lang.Text(language, tc.id), 1)
+		if language != "ko" && language != "en" && want == fmt.Sprintf(tc.id, 1) {
+			t.Fatal("missing completion translation", language, tc.id)
+		}
+		code, out, stderr := invoke(t, dir, tc.args...)
+		if code != 0 || out != want || stderr != "" {
+			t.Fatal(tc.args, code, out, stderr, "want", want)
+		}
+	}
+	r := httptest.NewRequest("POST", "http://127.0.0.1:7470/goal/close", strings.NewReader("goal=g&reason=human+reason"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t)).ServeHTTP(w, r)
+	if want := fmt.Sprintf(lang.Text(language, "closed %d tasks"), 1); w.Code != http.StatusOK || w.Body.String() != want {
+		t.Fatal("console close completion", w.Code, w.Body, "want", want)
+	}
+	task, err := s.Task(contractContext(t), ref)
+	if err != nil || task.Status != graph.Blocked || task.BlockedReason != "closed: human reason" || task.Spec != "new spec" {
+		t.Fatal("localized commands changed stored values", task, err)
+	}
 }
 
 const cliWarningScenario = `import assert from 'node:assert/strict';

@@ -71,7 +71,7 @@ func closeGoalCommand(ctx context.Context, s *store.Store, a arguments, out io.W
 		return 1, err
 	}
 	connectProjectWake(a.project, a.wakeAt)
-	_, err = fmt.Fprintf(out, "Closed %d tasks\n", count)
+	_, err = fmt.Fprintf(out, lang.Text(lang.Current(), "Closed %d tasks\n"), count)
 	return resultCode(err), err
 }
 
@@ -149,7 +149,7 @@ func updateGoal(ctx context.Context, s *store.Store, path, project string, out i
 		injected = addresses[0]
 	}
 	connectProjectWake(project, injected)
-	_, err = fmt.Fprintf(out, "Updated %d items\n", count)
+	_, err = fmt.Fprintf(out, lang.Text(lang.Current(), "Updated %d items\n"), count)
 	return resultCode(err), err
 }
 
@@ -191,6 +191,14 @@ func taskReference(text string) (graph.TaskRef, error) {
 	return graph.TaskRef{GoalID: parts[0], ID: parts[1]}, nil
 }
 
+type taskCommandMessage struct {
+	cause error
+	text  string
+}
+
+func (e taskCommandMessage) Error() string { return e.text }
+func (e taskCommandMessage) Unwrap() error { return e.cause }
+
 func taskCommand(ctx context.Context, s *store.Store, a arguments) (int, error) {
 	ref, err := resolveTaskArg(ctx, s, a.values[0])
 	if err != nil {
@@ -198,21 +206,20 @@ func taskCommand(ctx context.Context, s *store.Store, a arguments) (int, error) 
 	}
 	if a.command == "task tell" {
 		err = s.Tell(ctx, ref, a.values[1], "human")
-		if errors.Is(err, store.ErrTellEmpty) {
-			return 2, err
-		}
 	} else if a.command == "task grant" {
 		err = s.GrantBudget(ctx, ref, a.values[1], "human")
 	} else if a.command == "task answer" {
 		err = s.Answer(ctx, ref, a.values[1], "human")
-		if errors.Is(err, store.ErrAnswerEmpty) {
-			return 2, err
-		}
 	} else {
 		err = s.Retry(ctx, ref, "human")
 	}
 	if err == nil {
 		connectProjectWake(a.project, a.wakeAt)
+		return 0, nil
 	}
-	return resultCode(err), err
+	code := resultCode(err)
+	if errors.Is(err, store.ErrTellEmpty) || errors.Is(err, store.ErrAnswerEmpty) {
+		code = 2
+	}
+	return code, taskCommandMessage{cause: err, text: lang.Text(lang.Current(), err.Error())}
 }
