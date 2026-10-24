@@ -144,6 +144,7 @@ type Spec struct {
 	TempDir                                           string
 	Logger                                            *slog.Logger
 	ReadOutput                                        func(callID string) (string, error)
+	Look                                              func(context.Context, LookRequest) (string, codex.Image, error)
 	CheckSubmit                                       func() error
 	SubmitNotice                                      func(context.Context, Submit) (string, error)
 	Delegate                                          func(context.Context, []Lane) (string, error)
@@ -304,7 +305,8 @@ type cacheRecord struct {
 
 type responseRecord struct {
 	codex.Response
-	Cache any `json:"Cache"`
+	Cache         any  `json:"Cache"`
+	LookDelivered bool `json:"look_delivered,omitempty"`
 }
 
 // Cache comparisons exclude compaction requests, which use a different prompt.
@@ -403,7 +405,7 @@ func toolsKey(tools []codex.ToolSpec) []byte {
 	return key
 }
 
-func storedResponse(resp codex.Response, record cacheRecord, judged bool) any {
+func storedResponse(resp codex.Response, record cacheRecord, judged bool) responseRecord {
 	add := cacheCosts(resp.Usage, "")
 	for key, value := range record.Add {
 		add[key] = value
