@@ -1,42 +1,43 @@
+import {t,langCode} from '/static/lang.js';
 export const columns = {
- id:{label:'ID',width:80,min:64}, goal:{label:'Goal',width:240,min:120}, task:{label:'제목',min:200}, stage:{label:'진행',width:240,min:140},
- status:{label:'상태',width:220,min:140}, attempt:{label:'시도',width:80,min:64},
- commit:{label:'Commit',width:140,min:96}, completed:{label:'완료',width:115,min:90}, actions:{label:'동작',width:128,min:128},
- account:{label:'계정',width:240,min:160}, usage:{label:'사용량',min:430}, detail:{label:'상세',width:264,min:140}, accountActions:{label:'동작',width:150,min:150}
+ id:{label:'ID',width:80,min:64}, goal:{label:'Goal',width:240,min:120}, task:{label:t('제목'),min:200}, stage:{label:t('진행'),width:240,min:140},
+ status:{label:t('상태'),width:220,min:140}, attempt:{label:t('시도'),width:80,min:64},
+ commit:{label:'Commit',width:140,min:96}, completed:{label:t('완료'),width:115,min:90}, actions:{label:t('동작'),width:128,min:128},
+ account:{label:t('계정'),width:240,min:160}, usage:{label:t('사용량'),min:430}, detail:{label:t('상세'),width:264,min:140}, accountActions:{label:t('동작'),width:150,min:150}
 };
 export const tables = {
  board:{name:'board',key:'board',label:'Task',class:'task-table',cols:['goal','task','stage','actions'],room:'task',saved:['id','goal','stage','status','actions'],sorts:{goal:'asc',task:'asc'},filters:['goal'],defaultSort:'goal',columns:{task:{...columns.task,label:'Task'}}},
  goals:{name:'goals',key:'board',label:'Task',class:'task-table goal-board',cols:['id','task','status','actions'],room:'task',saved:['id','goal','stage','status','actions'],sorts:{id:'asc',task:'asc',status:'asc'},filters:['status'],defaultSort:'id'},
- done:{name:'done',key:'done',label:'작업 이력',class:'task-table done-table',cols:['goal','id','task','attempt','commit','completed'],room:'task',saved:['goal','id','attempt','commit','completed'],sorts:{goal:'asc',task:'asc',attempt:'desc',completed:'desc'},filters:['goal'],defaultSort:'completed'},
- accounts:{name:'accounts',key:'accounts',label:'Provider 계정',class:'provider-table',dom:true,cols:['account','usage','detail','accountActions'],room:'usage',saved:['account','detail','accountActions'],sorts:{account:'asc',usage:'asc',detail:'asc',accountActions:'asc'},filters:[]},
- projects:{name:'projects',key:'projects',label:'프로젝트',class:'project-table',dom:true,cols:['project','path','progress','engine','running','pending','detail'],room:'path',saved:['project','progress','engine','running','pending','detail'],sorts:{project:'asc',path:'asc',progress:'asc',engine:'asc',running:'asc',pending:'asc',detail:'asc'},
-  columns:{project:{label:'프로젝트',min:96,width:96},path:{label:'경로',min:160,width:160},progress:{label:'진행',min:64,width:64},engine:{label:'엔진',min:128,width:160},running:{label:'실행',min:64,width:64},pending:{label:'대기',min:64,width:64},detail:{label:'상세',min:96,width:96}}},
- 'project-goals':{name:'project-goals',key:'project-goals',label:'프로젝트 Goal',class:'goal-table',dom:true,cols:['goal','status','progress'],room:'goal',saved:['status','progress'],sorts:{goal:'asc',status:'asc',progress:'asc'},
-  columns:{goal:{label:'Goal',min:160,width:160},status:{label:'상태',min:64,width:64},progress:{label:'진행',min:64,width:64}}},
- 'jev-usage':{name:'jev-usage',key:'jev-usage',label:'Jev 사용량',class:'usage-table',dom:true,cols:['period','requests','input','output','cost'],room:'period',saved:['requests','input','output','cost'],sorts:{period:'asc',requests:'asc',input:'asc',output:'asc',cost:'asc'},
-  columns:{period:{label:'기간',min:160,width:160},requests:{label:'요청',min:64,width:64},input:{label:'입력',min:64,width:64},output:{label:'출력',min:64,width:64},cost:{label:'비용 (추정)',min:64,width:64}}},
- overview:{name:'overview',key:'overview',label:'Task 개요',class:'task-brief',dom:true,cols:['item','content'],room:'content',saved:['item'],sorts:{item:'asc',content:'asc'},
-  columns:{item:{label:'항목',min:96,width:96},content:{label:'내용',min:160,width:160}}},
- runs:{name:'runs',key:'runs',label:'run 이력',class:'detail-table',dom:true,cols:['id','attempt','round','stage','status','failure','started','finished','uncached','output'],room:'failure',saved:['id','attempt','round','stage','status','started','finished','uncached','output'],sorts:{id:'asc',attempt:'asc',round:'asc',stage:'asc',status:'asc',failure:'asc',started:'asc',finished:'asc',uncached:'asc',output:'asc'},
-  columns:{id:{label:'id',min:64,width:64},attempt:{label:'시도',min:64,width:64},round:{label:'검토 회차',min:64,width:64},stage:{label:'단계',min:64,width:64},status:{label:'상태',min:64,width:64},failure:{label:'실패',min:160,width:160},started:{label:'시작',min:96,width:96},finished:{label:'종료',min:96,width:96},uncached:{label:'uncached 입력',min:64,width:64},output:{label:'출력',min:64,width:64}}},
- 'compare-list':{name:'compare-list',key:'compare-list',label:'비교 목록',class:'detail-table',dom:true,cols:['compare','arms','pairs','progress','result'],room:'arms',saved:['compare','pairs','progress','result'],sorts:{compare:'asc',arms:'asc',pairs:'asc',progress:'asc',result:'asc'},
-  columns:{compare:{label:'비교',min:96,width:96},arms:{label:'arm',min:160,width:160},pairs:{label:'쌍',min:64,width:64},progress:{label:'진행',min:64,width:64},result:{label:'결과',min:96,width:96}}},
- 'compare-summary':{name:'compare-summary',key:'compare-summary',label:'비교 arm 요약',class:'detail-table',dom:true,cols:['arm','n','passed','r1','rounds','uncached','output','wall','findings'],room:'arm',saved:['n','passed','r1','rounds','uncached','output','wall','findings'],sorts:{arm:'asc',n:'asc',passed:'asc',r1:'asc',rounds:'asc',uncached:'asc',output:'asc',wall:'asc',findings:'asc'},
-  columns:{arm:{label:'arm',min:160,width:160},n:{label:'시도',min:64,width:64},passed:{label:'passed',min:64,width:64},r1:{label:'r1 PASS',min:64,width:64},rounds:{label:'라운드 평균',min:64,width:64},uncached:{label:'impl uncached',min:64,width:64},output:{label:'impl output',min:64,width:64},wall:{label:'wall 평균',min:64,width:64},findings:{label:'findings',min:64,width:64}}},
- cache:{name:'cache',key:'cache',label:'프롬프트 캐시',class:'settings-table cache-table',dom:true,cols:['model','effect','breaks','reinput','reasons'],room:'model',saved:['effect','breaks','reinput','reasons'],sorts:{model:'asc',effect:'asc',breaks:'asc',reinput:'asc',reasons:'asc'},
-  columns:{model:{label:'모델',min:160,width:240},effect:{label:'효과',min:96,width:96},breaks:{label:'끊김',min:64,width:64},reinput:{label:'평균 재입력',min:96,width:96},reasons:{label:'원인',min:160,width:240}}},
+ done:{name:'done',key:'done',label:t('작업 이력'),class:'task-table done-table',cols:['goal','id','task','attempt','commit','completed'],room:'task',saved:['goal','id','attempt','commit','completed'],sorts:{goal:'asc',task:'asc',attempt:'desc',completed:'desc'},filters:['goal'],defaultSort:'completed'},
+ accounts:{name:'accounts',key:'accounts',label:t('Provider 계정'),class:'provider-table',dom:true,cols:['account','usage','detail','accountActions'],room:'usage',saved:['account','detail','accountActions'],sorts:{account:'asc',usage:'asc',detail:'asc',accountActions:'asc'},filters:[]},
+ projects:{name:'projects',key:'projects',label:t('프로젝트'),class:'project-table',dom:true,cols:['project','path','progress','engine','running','pending','detail'],room:'path',saved:['project','progress','engine','running','pending','detail'],sorts:{project:'asc',path:'asc',progress:'asc',engine:'asc',running:'asc',pending:'asc',detail:'asc'},
+  columns:{project:{label:t('프로젝트'),min:96,width:96},path:{label:t('경로'),min:160,width:160},progress:{label:t('진행'),min:64,width:64},engine:{label:t('엔진'),min:128,width:160},running:{label:t('실행'),min:64,width:64},pending:{label:t('대기'),min:64,width:64},detail:{label:t('상세'),min:96,width:96}}},
+ 'project-goals':{name:'project-goals',key:'project-goals',label:t('프로젝트 Goal'),class:'goal-table',dom:true,cols:['goal','status','progress'],room:'goal',saved:['status','progress'],sorts:{goal:'asc',status:'asc',progress:'asc'},
+  columns:{goal:{label:'Goal',min:160,width:160},status:{label:t('상태'),min:64,width:64},progress:{label:t('진행'),min:64,width:64}}},
+ 'jev-usage':{name:'jev-usage',key:'jev-usage',label:t('Jev 사용량'),class:'usage-table',dom:true,cols:['period','requests','input','output','cost'],room:'period',saved:['requests','input','output','cost'],sorts:{period:'asc',requests:'asc',input:'asc',output:'asc',cost:'asc'},
+  columns:{period:{label:t('기간'),min:160,width:160},requests:{label:t('요청'),min:64,width:64},input:{label:t('입력'),min:64,width:64},output:{label:t('출력'),min:64,width:64},cost:{label:t('비용 (추정)'),min:64,width:64}}},
+ overview:{name:'overview',key:'overview',label:t('Task 개요'),class:'task-brief',dom:true,cols:['item','content'],room:'content',saved:['item'],sorts:{item:'asc',content:'asc'},
+  columns:{item:{label:t('항목'),min:96,width:96},content:{label:t('내용'),min:160,width:160}}},
+ runs:{name:'runs',key:'runs',label:t('run 이력'),class:'detail-table',dom:true,cols:['id','attempt','round','stage','status','failure','started','finished','uncached','output'],room:'failure',saved:['id','attempt','round','stage','status','started','finished','uncached','output'],sorts:{id:'asc',attempt:'asc',round:'asc',stage:'asc',status:'asc',failure:'asc',started:'asc',finished:'asc',uncached:'asc',output:'asc'},
+  columns:{id:{label:'id',min:64,width:64},attempt:{label:t('시도'),min:64,width:64},round:{label:t('검토 회차'),min:64,width:64},stage:{label:t('단계'),min:64,width:64},status:{label:t('상태'),min:64,width:64},failure:{label:t('실패'),min:160,width:160},started:{label:t('시작'),min:96,width:96},finished:{label:t('종료'),min:96,width:96},uncached:{label:t('uncached 입력'),min:64,width:64},output:{label:t('출력'),min:64,width:64}}},
+ 'compare-list':{name:'compare-list',key:'compare-list',label:t('비교 목록'),class:'detail-table',dom:true,cols:['compare','arms','pairs','progress','result'],room:'arms',saved:['compare','pairs','progress','result'],sorts:{compare:'asc',arms:'asc',pairs:'asc',progress:'asc',result:'asc'},
+  columns:{compare:{label:t('비교'),min:96,width:96},arms:{label:'arm',min:160,width:160},pairs:{label:t('쌍'),min:64,width:64},progress:{label:t('진행'),min:64,width:64},result:{label:t('결과'),min:96,width:96}}},
+ 'compare-summary':{name:'compare-summary',key:'compare-summary',label:t('비교 arm 요약'),class:'detail-table',dom:true,cols:['arm','n','passed','r1','rounds','uncached','output','wall','findings'],room:'arm',saved:['n','passed','r1','rounds','uncached','output','wall','findings'],sorts:{arm:'asc',n:'asc',passed:'asc',r1:'asc',rounds:'asc',uncached:'asc',output:'asc',wall:'asc',findings:'asc'},
+  columns:{arm:{label:'arm',min:160,width:160},n:{label:t('시도'),min:64,width:64},passed:{label:'passed',min:64,width:64},r1:{label:'r1 PASS',min:64,width:64},rounds:{label:t('라운드 평균'),min:64,width:64},uncached:{label:'impl uncached',min:64,width:64},output:{label:'impl output',min:64,width:64},wall:{label:t('wall 평균'),min:64,width:64},findings:{label:'findings',min:64,width:64}}},
+ cache:{name:'cache',key:'cache',label:t('프롬프트 캐시'),class:'settings-table cache-table',dom:true,cols:['model','effect','breaks','reinput','reasons'],room:'model',saved:['effect','breaks','reinput','reasons'],sorts:{model:'asc',effect:'asc',breaks:'asc',reinput:'asc',reasons:'asc'},
+  columns:{model:{label:t('모델'),min:160,width:240},effect:{label:t('효과'),min:96,width:96},breaks:{label:t('끊김'),min:64,width:64},reinput:{label:t('평균 재입력'),min:96,width:96},reasons:{label:t('원인'),min:160,width:240}}},
  mcp:{name:'mcp',key:'mcp',label:'MCP',class:'settings-table mcp-table',dom:true,cols:['name','kind','status','tools','actions'],room:'name',saved:['kind','status','tools','actions'],sorts:{name:'asc',kind:'asc',status:'asc',tools:'asc',actions:'asc'},
-  columns:{name:{label:'이름',min:160,width:160},kind:{label:'종류 · 자격',min:96,width:96},status:{label:'상태',min:64,width:64},tools:{label:'허용 도구 수',min:64,width:64},actions:{label:'동작',min:96,width:96}}},
- rules:{name:'rules',key:'rules',label:'허락 규칙',class:'settings-table mcp-table',dom:true,cols:['target','outside','action','delete'],room:'target',saved:['outside','action','delete'],sorts:{target:'asc',outside:'asc',action:'asc',delete:'asc'},
-  columns:{target:{label:'이럴 때',min:160,width:160},outside:{label:'실행 방식',min:96,width:96},action:{label:'어떻게',min:96,width:96},delete:{label:'삭제',min:96,width:96}}},
- models:{name:'models',key:'models',label:'사용 모델',class:'settings-table model-table',dom:true,cols:['shown','model','window','efforts','fast','roles'],room:'model',saved:['shown','window','efforts','fast','roles'],sorts:{shown:'asc',model:'asc',window:'asc',efforts:'asc',fast:'asc',roles:'asc'},
-  columns:{shown:{label:'사용',min:48,width:48},model:{label:'모델',min:160,width:240},window:{label:'창',min:96,width:96},efforts:{label:'강도',min:120,width:140},fast:{label:'Fast',min:56,width:56},roles:{label:'쓰는 역할',min:120,width:140}}},
- roles:{name:'roles',key:'roles',label:'역할',class:'settings-table role-table',dom:true,cols:['order','model','provider','window','efforts','fast','state'],room:'model',saved:['order','window','efforts','fast','state'],sorts:{order:'asc',model:'asc',provider:'asc',window:'asc',efforts:'asc',fast:'asc',state:'asc'},
-  columns:{order:{label:'순서',min:48,width:48},model:{label:'모델',min:160,width:240},provider:{label:'provider',min:96,width:96},window:{label:'창',min:96,width:96},efforts:{label:'강도',min:140,width:160},fast:{label:'Fast',min:56,width:56},state:{label:'상태',min:120,width:140}}},
- 'design-tasks':{name:'design-tasks',key:'design-tasks',label:'설계 초안 Task',class:'text-table',dom:true,cols:['id','title','deps','touches'],room:'title',saved:['id','deps','touches'],sorts:{id:'asc',title:'asc',deps:'asc',touches:'asc'},
-  columns:{id:{label:'id',min:64,width:64},title:{label:'제목',min:160,width:160},deps:{label:'deps',min:96,width:96},touches:{label:'touches',min:96,width:96}}},
- 'theme-sample':{name:'theme-sample',key:'theme-sample',label:'테마 샘플',class:'text-table',dom:true,cols:['task','status'],room:'task',saved:['status'],sorts:{task:'asc',status:'asc'},
-  columns:{task:{label:'작업',min:160,width:160},status:{label:'상태',min:96,width:96}}}
+  columns:{name:{label:t('이름'),min:160,width:160},kind:{label:t('종류 · 자격'),min:96,width:96},status:{label:t('상태'),min:64,width:64},tools:{label:t('허용 도구 수'),min:64,width:64},actions:{label:t('동작'),min:96,width:96}}},
+ rules:{name:'rules',key:'rules',label:t('허락 규칙'),class:'settings-table mcp-table',dom:true,cols:['target','outside','action','delete'],room:'target',saved:['outside','action','delete'],sorts:{target:'asc',outside:'asc',action:'asc',delete:'asc'},
+  columns:{target:{label:t('이럴 때'),min:160,width:160},outside:{label:t('실행 방식'),min:96,width:96},action:{label:t('어떻게'),min:96,width:96},delete:{label:t('삭제'),min:96,width:96}}},
+ models:{name:'models',key:'models',label:t('사용 모델'),class:'settings-table model-table',dom:true,cols:['shown','model','window','efforts','fast','roles'],room:'model',saved:['shown','window','efforts','fast','roles'],sorts:{shown:'asc',model:'asc',window:'asc',efforts:'asc',fast:'asc',roles:'asc'},
+  columns:{shown:{label:t('사용'),min:48,width:48},model:{label:t('모델'),min:160,width:240},window:{label:t('창'),min:96,width:96},efforts:{label:t('강도'),min:120,width:140},fast:{label:'Fast',min:56,width:56},roles:{label:t('쓰는 역할'),min:120,width:140}}},
+ roles:{name:'roles',key:'roles',label:t('역할'),class:'settings-table role-table',dom:true,cols:['order','model','provider','window','efforts','fast','state'],room:'model',saved:['order','window','efforts','fast','state'],sorts:{order:'asc',model:'asc',provider:'asc',window:'asc',efforts:'asc',fast:'asc',state:'asc'},
+  columns:{order:{label:t('순서'),min:48,width:48},model:{label:t('모델'),min:160,width:240},provider:{label:'provider',min:96,width:96},window:{label:t('창'),min:96,width:96},efforts:{label:t('강도'),min:140,width:160},fast:{label:'Fast',min:56,width:56},state:{label:t('상태'),min:120,width:140}}},
+ 'design-tasks':{name:'design-tasks',key:'design-tasks',label:t('설계 초안 Task'),class:'text-table',dom:true,cols:['id','title','deps','touches'],room:'title',saved:['id','deps','touches'],sorts:{id:'asc',title:'asc',deps:'asc',touches:'asc'},
+  columns:{id:{label:'id',min:64,width:64},title:{label:t('제목'),min:160,width:160},deps:{label:'deps',min:96,width:96},touches:{label:'touches',min:96,width:96}}},
+ 'theme-sample':{name:'theme-sample',key:'theme-sample',label:t('테마 샘플'),class:'text-table',dom:true,cols:['task','status'],room:'task',saved:['status'],sorts:{task:'asc',status:'asc'},
+  columns:{task:{label:t('작업'),min:160,width:160},status:{label:t('상태'),min:96,width:96}}}
 };
 const arrows=new Map(),defs=new Map(),pageValues=new Map(),orders=new Map(),userWidths=new Map(),measureds=new Map();
 const fitMax=320;
@@ -92,14 +93,14 @@ function sortMark(def,order,key) {
 function sizeHandle(key,def) {
  if(def.cols.indexOf(key)===def.cols.length-1)return '';
  const column=columnOf(def,key);
- return `<span class="column-size" data-size="${key}" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${column.label} 열 너비" aria-valuemin="${column.min}" title="드래그 또는 왼쪽/오른쪽 키 (Shift: 50px), Home/End. Esc: 취소"></span>`;
+ return `<span class="column-size" data-size="${key}" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${t('{0} 열 너비',column.label)}" aria-valuemin="${column.min}" title="${t('드래그 또는 왼쪽/오른쪽 키 (Shift: 50px), Home/End. Esc: 취소')}"></span>`;
 }
 function columnHead(key,def,order) {
  const sortable=!!def.sorts?.[key], mark=sortMark(def,order,key), count=order?.filters?.[key]?.size||0;
  const column=columnOf(def,key);
  const text=`<span class="column-label">${headOf(column)}</span>`;
  const label=sortable?`<button class="column-sort" data-sort="${key}" title="${column.label}">${text}${mark==='none'?'':`<span class="chevron ${mark==='ascending'?'up':''}">${order.arrow||''}</span>`}</button>`:text;
- const filter=def.filters?.includes(key)?`<button class="icon-btn column-filter" data-column-filter="${key}" aria-label="${column.label} 필터${count?` · ${count}개 선택`:''}" aria-haspopup="listbox" aria-expanded="false" aria-pressed="${!!count}">${order?.filterIcon||''}</button>`:'';
+ const filter=def.filters?.includes(key)?`<button class="icon-btn column-filter" data-column-filter="${key}" aria-label="${t('{0} 필터',column.label)}${count?t(' · {0}개 선택',count):''}" aria-haspopup="listbox" aria-expanded="false" aria-pressed="${!!count}">${order?.filterIcon||''}</button>`:'';
  return `<th scope="col" data-col="${key}"${sortable?` aria-sort="${mark}"`:''}>${label}${filter}${sizeHandle(key,def)}</th>`;
 }
 export function tableCols(table) {
@@ -110,7 +111,7 @@ export function tableHead(table,order={}) {
  return '<tr>'+def.cols.map(key=>columnHead(key,def,order)).join('')+'</tr>';
 }
 export function columnMenu(label,searchable) {
- return (searchable?`<input class="menu-search" role="combobox" aria-label="${label} 필터 값 찾기" aria-autocomplete="list" aria-expanded="true" aria-controls="column-options">`:'')+`<div id="column-options" role="listbox" aria-label="${label} 필터 값" aria-multiselectable="true"${searchable?'':' tabindex="0"'}></div><div class="menu-actions"><button type="button" class="menu-item" data-column-clear>지우기</button></div>`;
+ return (searchable?`<input class="menu-search" role="combobox" aria-label="${t('{0} 필터 값 찾기',label)}" aria-autocomplete="list" aria-expanded="true" aria-controls="column-options">`:'')+`<div id="column-options" role="listbox" aria-label="${t('{0} 필터 값',label)}" aria-multiselectable="true"${searchable?'':' tabindex="0"'}></div><div class="menu-actions"><button type="button" class="menu-item" data-column-clear>${t('지우기')}</button></div>`;
 }
 export function columnFilter(options,selected,esc,check) {
  return options.map(([key,label,count],i)=>`<div id="column-option-${i}" class="menu-item${count?'':' zero'}" role="option" data-column-value="${esc(key)}" aria-selected="${selected.has(key)}" title="${esc(label)}"><span class="menu-check" aria-hidden="true">${selected.has(key)?check:''}</span><span class="menu-label" data-user>${esc(label)}</span><small>${count}</small></div>`).join('');
@@ -119,7 +120,7 @@ export function tableFrame(table,id,rows='',order={}) {
  const def=tableDef(table), key=tableKey(def);
  defs.set(key,def);
  if(order.arrow)arrows.set(key,order.arrow);
- return `<div class="table-scroll" tabindex="0" role="region" aria-label="${def.label} 표 가로 스크롤"><table${id?` id="${id}"`:''} class="${def.class}" data-table="${def.name}" data-table-key="${key}">${tableCols(def)}<thead>${tableHead(def,order)}</thead><tbody>${rows}</tbody></table></div>`;
+ return `<div class="table-scroll" tabindex="0" role="region" aria-label="${t('{0} 표 가로 스크롤',def.label)}"><table${id?` id="${id}"`:''} class="${def.class}" data-table="${def.name}" data-table-key="${key}">${tableCols(def)}<thead>${tableHead(def,order)}</thead><tbody>${rows}</tbody></table></div>`;
 }
 export function nextOrder(order={},key,table) {
  const def=tableDef(table), first=firstDir(def,key);
@@ -151,7 +152,7 @@ function cellValue(row,key) {
 function compareValues(left,right) {
  const a=String(left??'').trim(), b=String(right??'').trim(), x=Number(a), y=Number(b);
  if(a!=='' && b!=='' && Number.isFinite(x) && Number.isFinite(y))return x-y;
- return a.localeCompare(b,'ko',{numeric:true});
+ return a.localeCompare(b,langCode,{numeric:true});
 }
 function sortRun(run,order) {
  const rows=[...run];
