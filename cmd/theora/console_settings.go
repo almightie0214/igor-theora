@@ -20,6 +20,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+type consoleQuotaWindow struct {
+	store.QuotaWindow
+	LabelText string `json:"label_text"`
+}
+
 func consoleQuotas(ctx context.Context, s *store.Store, project string) ([]consoleRow, error) {
 	quotas, err := s.Quotas(ctx)
 	if err != nil {
@@ -47,7 +52,11 @@ func consoleQuotas(ctx context.Context, s *store.Store, project string) ([]conso
 					q = saved
 				}
 			}
-			rows = append(rows, consoleRow{"provider": provider, "key": key, "name": account["name"], "kind": account["kind"], "tracked": account["tracked"], "reason": account["reason"], "rank": i + 1, "state": account["state"], "until": account["until"], "connected": account["connected"], "account": account["account_id"], "plan": q.Plan, "credits": q.Credits, "credit_state": q.CreditState, "windows": q.Windows, "observed_at": q.ObservedAt, "error": q.Error, "error_at": q.ErrorAt})
+			windows := []consoleQuotaWindow{}
+			for _, window := range q.Windows {
+				windows = append(windows, consoleQuotaWindow{QuotaWindow: window, LabelText: quotaLabelText(window.Label)})
+			}
+			rows = append(rows, consoleRow{"provider": provider, "key": key, "name": account["name"], "kind": account["kind"], "tracked": account["tracked"], "reason": account["reason"], "rank": i + 1, "state": account["state"], "until": account["until"], "connected": account["connected"], "account": account["account_id"], "plan": q.Plan, "credits": q.Credits, "credit_state": q.CreditState, "windows": windows, "observed_at": q.ObservedAt, "error": q.Error, "error_at": q.ErrorAt})
 		}
 	}
 	return rows, nil
@@ -55,6 +64,7 @@ func consoleQuotas(ctx context.Context, s *store.Store, project string) ([]conso
 
 // Revision hashes the file writers rewrite, not the merged view, so a save compares those bytes (§11.1).
 func consoleSettings(project string) (consoleRow, error) {
+	language := lang.Current()
 	path := projectConfigPath(project)
 	own, shared, err := config.Sources(path)
 	if err != nil {
@@ -81,7 +91,7 @@ func consoleSettings(project string) (consoleRow, error) {
 		if json.Unmarshal(raw, &public) == nil {
 			telegram["configured"], telegram["chat_title"] = true, public.ChatTitle
 		} else {
-			telegram["error"] = "알림 파일 형식 오류"
+			telegram["error"] = lang.Text(language, "알림 파일 형식 오류")
 		}
 	}
 	if cfg.Assistant == nil {
@@ -103,7 +113,7 @@ func consoleSettings(project string) (consoleRow, error) {
 	if model, _, err := designInitialModel(project); err == nil {
 		designModel = json.RawMessage(model)
 	}
-	return consoleRow{"language": lang.Current(), "design_model": designModel, "assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks, "compaction_percent": cfg.Limits.CompactionPercent}, "cache": consoleRow{"keep_alive": consoleKeepAlive(cfg.Cache)}, "roles": roleLists, "roles_inherited": consoleRolesInherited(written), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "telegram": telegram, "credits": consoleCredits(settingsDir(project), accounts), "judge": consoleRow{"key": readJudgeKey(project) != "", "enabled": judgeEnabled(project), "url": judgeConsoleHome}}, nil
+	return consoleRow{"language": language, "design_model": designModel, "assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks, "compaction_percent": cfg.Limits.CompactionPercent}, "cache": consoleRow{"keep_alive": consoleKeepAlive(cfg.Cache)}, "roles": roleLists, "roles_inherited": consoleRolesInherited(written), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "telegram": telegram, "credits": consoleCredits(settingsDir(project), accounts), "judge": consoleRow{"key": readJudgeKey(project) != "", "enabled": judgeEnabled(project), "url": judgeConsoleHome}}, nil
 }
 
 func consoleKeepAlive(cache config.Cache) map[string]bool {
@@ -334,6 +344,7 @@ func consoleModelNames(ctx context.Context, provider string, auth *codex.Auth, o
 }
 
 func (c *consoleControl) roleWindows(ctx context.Context, name string, entries []config.Role) error {
+	language := lang.Current()
 	cfg, err := config.Load(projectConfigPath(c.home))
 	if err != nil {
 		return err
@@ -348,7 +359,7 @@ func (c *consoleControl) roleWindows(ctx context.Context, name string, entries [
 			}
 		}
 		if _, _, err := config.ResolveContextTokens(name, role, windows); err != nil {
-			return fmt.Errorf("roles.%s[%d]: %s의 창을 모른다. 사용 모델에서 창을 적어라", name, i, role.Model)
+			return fmt.Errorf(lang.Text(language, "roles.%s[%d]: %s의 창을 모른다. 사용 모델에서 창을 적어라"), name, i, role.Model)
 		}
 	}
 	return nil

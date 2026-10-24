@@ -17,6 +17,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -111,6 +112,7 @@ func (c *consoleControl) addConsoleGoal(ctx context.Context, path string, data [
 }
 
 func (c *consoleControl) compareAdd(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
+	language := lang.Current()
 	var plan comparePlan
 	if err := decodeConsole(data, &plan); err != nil {
 		return nil, 400, err
@@ -126,7 +128,7 @@ func (c *consoleControl) compareAdd(ctx context.Context, data []byte, target con
 	for _, list := range lists {
 		for _, entry := range list.Entries() {
 			if !containsAccount(cfg.Models.Shown, entry.Provider+":"+entry.Model) {
-				return nil, 400, errors.New("목록에 없는 모델입니다")
+				return nil, 400, errors.New(lang.Text(language, "목록에 없는 모델입니다"))
 			}
 			if err := checkDesignModel(entry, consoleRoleLists(cfg.Roles), cfg.Models); err != nil {
 				return nil, 400, err
