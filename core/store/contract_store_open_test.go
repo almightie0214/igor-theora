@@ -20,6 +20,7 @@ func TestStoreOpen(t *testing.T) {
 		{"OpenIsIdempotent", checkOpenIsIdempotent},
 		{"OpenPragmas", checkOpenPragmas},
 		{"RunsRebuildKeepsRows", checkRunsRebuildKeepsRows},
+		{"RunsRebuildWithTriggers", checkRunsRebuildWithTriggers},
 		{"RunsRebuildFailureLeavesOriginal", checkRunsRebuildFailureLeavesOriginal},
 		{"RunsRebuildConcurrentOpen", checkRunsRebuildConcurrentOpen},
 	} {
@@ -78,12 +79,19 @@ func checkRunsRebuildFailureLeavesOriginal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec("ALTER TABLE runs ADD COLUMN extra TEXT"); err != nil {
+	for _, statement := range []string{runsCacheAdd, `CREATE VIEW run_snapshot AS SELECT id FROM runs`, "ALTER TABLE runs ADD COLUMN extra TEXT"} {
+		if _, err := s.db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var trigger string
+	if err := s.db.QueryRow("SELECT sql FROM sqlite_master WHERE name='runs_cache_add'").Scan(&trigger); err != nil {
 		t.Fatal(err)
 	}
 	if err := rebuildRuns(s.db); err == nil {
 		t.Fatal("accepted an unrecognized source column")
 	}
+	assertRunObjects(t, s, trigger, len(before))
 	after, err := s.Runs(context.Background(), ref, nil)
 	if err != nil || !reflect.DeepEqual(before, after) || after[0].ID != id {
 		t.Fatalf("failed rebuild changed rows: %+v %v", after, err)
@@ -98,6 +106,17 @@ func checkRunsRebuildFailureLeavesOriginal(t *testing.T) {
 	present, err := runsHaveStages(context.Background(), s.db)
 	if err != nil || present {
 		t.Fatalf("failed rebuild changed CHECK: %v %v", present, err)
+	}
+}
+
+func assertRunObjects(t *testing.T, s *Store, trigger string, count int) {
+	var afterTrigger string
+	if err := s.db.QueryRow("SELECT sql FROM sqlite_master WHERE name='runs_cache_add'").Scan(&afterTrigger); err != nil || afterTrigger != trigger {
+		t.Fatalf("failed rebuild changed trigger: %q %v", afterTrigger, err)
+	}
+	var visible int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM run_snapshot").Scan(&visible); err != nil || visible != count {
+		t.Fatalf("failed rebuild changed view: %d %v", visible, err)
 	}
 }
 
@@ -135,6 +154,93 @@ func checkRunsRebuildConcurrentOpen(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func checkRunsRebuildWithTriggers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "core.sqlite3")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if s != nil {
+			s.Close()
+		}
+	})
+	ref := addTasks(t, s)
+	seedOldRuns(t, s, ref, "native")
+	ctx := context.Background()
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	payload := `{"Provider":"codex","Model":"fixture","Cache":{"Add":{"input":10,"cached":8}}}`
+	if err := s.AppendEvent(ctx, 17, "model_response", payload, at); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		`INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at,result) VALUES(201,'g','a',0,0,'design_review','succeeded','2026-01-01T00:00:00Z','{"revision":3}'),(202,'g','a',0,0,'design_review','succeeded','2026-01-01T00:00:00Z','{"revision":3}')`,
+		`INSERT INTO design_drafts(chat_id,id,title,body,revision,registered_run,updated_at) VALUES(1,'draft','Draft','Body',3,201,'2026-01-01T00:00:00Z')`,
+		`CREATE VIEW run_snapshot AS SELECT id,cache FROM runs`,
+		`CREATE TRIGGER run_progress_note AFTER UPDATE OF progress ON runs BEGIN INSERT INTO events(run_id,at,kind,payload) VALUES(NEW.id,NEW.started_at,'note',json_object('progress',NEW.progress)); END`,
+	} {
+		if _, err := s.db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := s.Runs(ctx, ref, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, err := s.Events(ctx, 17)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Start with Open's real triggers; change only the CHECK to the preceding schema.
+	var version int
+	if err := s.db.QueryRow("PRAGMA schema_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`PRAGMA writable_schema=ON;
+		UPDATE sqlite_master SET sql=replace(sql,',''check''','') WHERE type='table' AND name='runs';
+		PRAGMA writable_schema=OFF; PRAGMA schema_version=` + fmt.Sprint(version+1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRunsRebuilt(t, s, ref, before, events)
+	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "check", StartedAt: at})
+	if err != nil || id <= 202 {
+		t.Fatalf("check insert / sequence: %d %v", id, err)
+	}
+	checkRebuiltRunTriggers(t, s, payload, at)
+}
+
+func checkRebuiltRunTriggers(t *testing.T, s *Store, payload string, at time.Time) {
+	ctx := context.Background()
+	if err := s.AppendEvent(ctx, 17, "model_response", payload, at); err != nil {
+		t.Fatal(err)
+	}
+	var input, cached int
+	if err := s.db.QueryRow(`SELECT json_extract(cache,'$."codex/fixture".input'),json_extract(cache,'$."codex/fixture".cached') FROM run_snapshot WHERE id=17`).Scan(&input, &cached); err != nil || input != 20 || cached != 16 {
+		t.Fatalf("cache or view not retained: input=%d cached=%d %v", input, cached, err)
+	}
+	if _, err := s.db.Exec("UPDATE design_drafts SET registered_run=202 WHERE id='draft'"); err == nil || !strings.Contains(err.Error(), "design draft revision already registered") {
+		t.Fatalf("draft registration trigger lost: %v", err)
+	}
+	var registered int64
+	if err := s.db.QueryRow("SELECT registered_run FROM design_drafts WHERE id='draft'").Scan(&registered); err != nil || registered != 201 {
+		t.Fatalf("rejected registration changed draft: %d %v", registered, err)
+	}
+	if err := s.SetRunProgress(ctx, 21, "ready"); err != nil {
+		t.Fatal(err)
+	}
+	events, err := s.Events(ctx, 21)
+	if err != nil || len(events) != 1 || events[0].Payload != `{"progress":"ready"}` {
+		t.Fatalf("run-owned trigger lost: %+v %v", events, err)
 	}
 }
 

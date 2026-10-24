@@ -208,7 +208,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - DesignChatModelAddition — 방 모델 열 추가와 마지막 입력 snapshot 백필은 한 번만 적용되고 재open은 새 방 선택을 유지한다. — DESIGN §5.1
 - DesignUnread — 완료 턴의 미읽음 정상 답+오류는 대화별로 합산하며 Telegram·steered·미완료 턴과 0인 대화는 집계에서 빠지고, 읽음 표시는 그 대화의 지정한 턴만 지워 집계가 줄거나 키가 사라지며 재open에도 유지되고, unread 열이 없는 DB의 읽기 연결은 ErrReadSchemaUnsupported다. — DESIGN §5.1·§5.2·§20.1
 
-- StoreOpen — 새 DB·기존 DB·동시 open은 필요한 schema와 pragma를 일관되게 준비하고 실패한 schema 변경으로 기존 행을 잃지 않는다. — DESIGN §5
+- StoreOpen — 새 DB·기존 DB·동시 open은 필요한 schema와 pragma를 일관되게 준비하고 runs 재구성에서 기존 행·사건·캐시와 다른 표의 참조를 포함한 trigger·view 동작을 유지하며 실패한 schema 변경으로 기존 행이나 schema 객체를 잃지 않는다. — DESIGN §5
 - GoalRegistration — Goal과 Task·edge·자동 goal-review·표시 번호 및 내부 reverts는 한 번에 등록·조회되며 reverts는 Goal JSON으로 받지 않고 중복·미등록 선행·잘못된 입력은 부분 행 없이 거부된다. — DESIGN §5·§10·§4.9
 - GoalUpdate — 갱신은 바꿀 부분만 담은 patch를 저장값과 합쳐 허용된 Task 추가·선행 추가·본문·범위만 원자 적용하고 완료된 작업·기존 의존·누락 Task·필드·brief 원문의 저장값을 잃지 않으며 잘못된 patch는 그 입력 위치의 오류로 거부한다. — DESIGN §10.4
 - GoalClose — 닫기는 done을 유지하고 미완료만 사유와 함께 닫으며 running이 있거나 기록 실패면 전체를 바꾸지 않는다. — DESIGN §4.2·§10
