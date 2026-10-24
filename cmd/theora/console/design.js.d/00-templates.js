@@ -33,10 +33,10 @@ function attachments(items,source) {
  return (items||[]).map(a=>`<a class="design-file" href="${projectPath('/api/design/attachment/'+a.id,source)}" target="_blank" rel="noopener">${a.mime.startsWith('image/')?`<img src="${projectPath('/api/design/attachment/'+a.id,source)}" alt="${V.esc(a.name)}" height="96">`:''}<span data-user>${V.esc(a.name)} · ${size(a.size)}</span></a>`).join('');
 }
 function composer() {
- return `<div class="design-delivery-tools" hidden><small id="design-delivery-note" role="status"></small><button id="design-edit-cancel" class="small-label" hidden>${t("수정 닫기")}</button></div>
+ return `<div class="design-delivery-tools" hidden><small id="design-delivery-note" role="status"></small><button id="design-edit-cancel" class="small-label" hidden>${t("수정 닫기")}</button>
+<div id="design-timing" role="group" aria-label="${t("메시지 전달 시점")}" hidden><button id="design-queue-mode" class="small-label" aria-pressed="true">${t("끝나면 보내기")}</button><button id="design-steer-mode" class="small-label" aria-pressed="false">${t("지금 끼어들기")}</button></div></div>
 <div id="design-files" class="design-files"></div><div class="design-compose"><button id="design-attach" class="icon-btn" aria-label="${t("파일 첨부")}">${V.icons.plus}</button><textarea id="design-text" rows="1" aria-label="${t("메시지 (32 KiB)")}"></textarea><button id="design-send" class="icon-btn btn-accent" aria-label="${t("보내기 (Ctrl+Enter)")}" hidden>${V.icons.send}</button><button id="design-stop" class="icon-btn btn-accent" aria-label="${t("중지")}" data-tip="${t("중지")}" hidden>${V.icons.square}</button></div>
 <div id="design-tools" class="design-compose-tools"><input id="design-file-input" type="file" multiple accept="${accept}" hidden>
-<div id="design-timing" role="group" aria-label="${t("메시지 전달 시점")}" hidden><button id="design-queue-mode" class="small-label" aria-pressed="true">${t("끝나면 보내기")}</button><button id="design-steer-mode" class="small-label" aria-pressed="false">${t("지금 끼어들기")}</button></div>
 <div id="design-context" class="quota-bar context-bar" tabindex="0"><span class="quota-label">${t("컨텍스트")}</span><strong class="context-value"></strong></div>
 ${modelTools()}
 <div id="design-model-menu" popover="auto" hidden><input id="design-model-search" class="menu-search" type="search" role="combobox" aria-label="${t("모델 검색")}" aria-autocomplete="list" aria-expanded="true" aria-controls="design-model-list"><div id="design-model-list" role="listbox" aria-label="${t("모델")}"></div></div></div><small id="design-model-note" role="status"></small>`;
