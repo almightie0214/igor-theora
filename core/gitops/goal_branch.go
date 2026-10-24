@@ -10,6 +10,21 @@ import (
 	"strings"
 )
 
+func (r *Repo) IntegrationHead(ctx context.Context) (string, error) {
+	remote, _, err := r.Upstream(ctx, r.branch)
+	if err != nil {
+		return "", err
+	}
+	if remote != "" {
+		return r.RemoteHead(ctx, remote, r.branch)
+	}
+	head, err := r.RefHead(ctx, "refs/theora/"+r.branch)
+	if err != nil || head != "" {
+		return head, err
+	}
+	return r.Head(ctx)
+}
+
 func (r *Repo) RemoteHead(ctx context.Context, remote, branch string) (string, error) {
 	if remote == "" || strings.HasPrefix(remote, "-") || strings.ContainsAny(remote, " \t") {
 		return "", errors.New("remote name")

@@ -192,7 +192,7 @@ func engineFacts(ctx context.Context, source json.RawMessage, revision, parent s
 }
 
 func engineFactsFromGit(ctx context.Context, repo statusRepository, project, revision, parent string, running bool, metadata gitMetadata) (string, error) {
-	head, err := repo.Head(ctx)
+	head, err := repo.IntegrationHead(ctx)
 	if err != nil {
 		return "", err
 	}

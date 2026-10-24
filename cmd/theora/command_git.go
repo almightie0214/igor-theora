@@ -30,11 +30,11 @@ type runRepository interface {
 	RefHead(context.Context, string) (string, error)
 }
 type gateRepository interface {
-	Head(context.Context) (string, error)
+	IntegrationHead(context.Context) (string, error)
 	FileAt(context.Context, string, string) ([]byte, error)
 }
 type statusRepository interface {
-	Head(context.Context) (string, error)
+	IntegrationHead(context.Context) (string, error)
 	BuildChanged(context.Context, string, string) (bool, error)
 	CommitExists(context.Context, string) (bool, error)
 }

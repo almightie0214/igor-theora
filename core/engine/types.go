@@ -69,6 +69,7 @@ type Git interface {
 	WorktreeHead(context.Context, string) (string, error)
 	WriteOwner(string, string) error
 	Head(context.Context) (string, error)
+	IntegrationHead(context.Context) (string, error)
 	BranchHead(context.Context, string) (string, bool, error)
 	CommitExists(context.Context, string) (bool, error)
 	BuildChanged(context.Context, string, string) (bool, error)

@@ -66,6 +66,8 @@ Task당 worktree 하나를 round 사이에 유지한다. done 전이 뒤, 이어
 
 Task 통합 대상은 `project.branch` upstream의 remote-tracking head이며 upstream이 없으면 엔진 소유 `refs/theora/<branch>`다. `goalHead`는 저장된 tracking/ref만 읽고 fetch하지 않는다. fetch는 merge 각 시도와 설계 발행 앞에서 하며 엔진 push 성공은 remote-tracking ref도 움직인다. 로컬 모드의 따라잡기는 사용자 branch가 엔진 ref의 자손일 때 CAS로 하고, 갈라지면 상태·WARN을 알리면서 엔진 ref에서 진행한다. 병합·gate·검증 note·게시·결과 저장·done의 순서와 재진입은 §4.3-6 참고.
 
+엔진 밖의 표시·시작 검사는 `IntegrationHead(ctx)`로 같은 선택 규칙의 통합 head를 읽는다. upstream을 조회마다 다시 읽으며 fetch하지 않는다. upstream이 없고 엔진 ref도 아직 없으면 엔진 초기화의 `resetMain`과 같은 로컬 브랜치 head를 돌려준다. upstream·ref 조회 오류는 ref 없음으로 다루지 않고 반환한다. 엔진 안의 `goalHead`는 시작 때 정한 upstream을 재시작까지 유지한다 (§9.1).
+
 엔진의 원격 게시는 `PushCommit(remote,commit,branch)`다. remote는 비지 않아야 하고 commit은 40자 hex, branch는 check-ref-format을 통과하고 옵션·force 표식으로 시작하지 않아야 한다. 명령은 `git push -- <remote> <commit>:refs/heads/<branch>`이며 force하지 않는다. 로컬 게시 `CasRef`는 `refs/theora/*`만 대상으로 하고 항상 `update-ref --no-deref <ref> <commit> <expected_old>`를 쓴다(생성은 old를 0으로 채운다). `RefHead`는 commit으로 읽고 ref가 없으면 빈 값, symbolic ref면 지우고 다시 시작하라는 오류다. 사용자 branch의 update-ref CAS는 하지 않는다.
 
 로컬 branch 전진은 게시 결정과 분리된 best-effort다. `AdvanceBranch(branch,commit,expectedOld)`는 자손인지 확인하고 `worktree list --porcelain -z`의 `branch refs/heads/<branch>`로 checkout을 찾는다. checkout의 HEAD가 expectedOld일 때만 `merge --ff-only`하며 깨끗함을 미리 status로 제한하지 않는다. Git이 겹치지 않는 사용자 변경은 유지한 채 전진할 수 있기 때문이다. checkout되지 않았으면 `ErrBranchNotCheckedOut`이며 branch를 만들거나 옮기지 않는다. engine은 head마다 WARN 한 번으로 알리고 이후 다시 시도한다. 실패는 Task done을 바꾸지 않는다. 사용자 checkout 변경을 지우거나 사용자 branch에 commit하지 않으며 전진을 위해 사람에게 묻지 않는다.

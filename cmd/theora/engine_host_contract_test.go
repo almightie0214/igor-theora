@@ -35,6 +35,7 @@ func TestEngineHost(t *testing.T) {
 	t.Run("events exclusion", caseEventsEngineLock)
 	t.Run("source startup correction", hostStartupFailure)
 	t.Run("shutdown signal meaning", caseHostShutdown)
+	t.Run("integration rules marker", hostRulesMarker)
 }
 
 type hostModel struct {
@@ -96,14 +97,23 @@ func newHostFixture(t *testing.T) (*engineHost, *hostModel) {
 	return h, model
 }
 
-type hostGit struct{ chatWriteGit }
+type hostGit struct {
+	chatWriteGit
+	trees   map[string][]string
+	headErr error
+}
 
 func (g hostGit) Bind(context.Context, string) (engine.Git, error) { return g, nil }
 func (g hostGit) Confirmed(context.Context, string, string) bool   { return false }
 func (g hostGit) AddWorktree(_ context.Context, path, _, _ string) error {
 	return os.MkdirAll(path, 0700)
 }
-func (g hostGit) BaseTreeFiles(context.Context, string) ([]string, error)      { return nil, nil }
+func (g hostGit) BaseTreeFiles(_ context.Context, head string) ([]string, error) {
+	return g.trees[head], nil
+}
+func (g hostGit) IntegrationHead(context.Context) (string, error) {
+	return "integration", g.headErr
+}
 func (g hostGit) Salvage(context.Context, string, string, string) (int, error) { return 0, nil }
 func (g hostGit) PendingMerge(context.Context, string) bool                    { return false }
 func (g hostGit) Dirty(context.Context, string) (bool, error)                  { return false, nil }
@@ -111,6 +121,30 @@ func (g hostGit) CommitExists(context.Context, string) (bool, error)           {
 func (g hostGit) Head(context.Context) (string, error)                         { return "base", nil }
 func (g hostGit) FileAt(context.Context, string, string) ([]byte, error) {
 	return nil, gitops.ErrFileNotFound
+}
+
+func hostRulesMarker(t *testing.T) {
+	readErr := errors.New("integration head unreadable")
+	for _, tc := range []struct {
+		name, markerHead string
+		err              error
+		want             bool
+	}{
+		{name: "integration only", markerHead: "integration", want: true},
+		{name: "local only", markerHead: "base"},
+		{name: "head error", err: readErr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			deps := engine.Deps{Git: hostGit{trees: map[string][]string{tc.markerHead: {"docs/core/REVIEW-PROTOCOL.md"}}, headErr: tc.err}}
+			err := attachLineBudget(contractContext(t), &deps)
+			if !errors.Is(err, tc.err) {
+				t.Fatal("head error hidden", err)
+			}
+			if deps.TheoraRules != tc.want || (deps.MeasureLines != nil) != tc.want || (deps.ReadLineBudget != nil) != tc.want {
+				t.Fatal("rules marker did not follow integration tree", deps.TheoraRules)
+			}
+		})
+	}
 }
 
 func hostEntry(t *testing.T, name string) projectEntry {
