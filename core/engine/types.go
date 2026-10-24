@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -202,6 +203,9 @@ type Deps struct {
 	Revision        func() string
 	BuildCommand    func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
 	ApprovedCommand func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
+	Screenshot      func(context.Context, string, string, int, int) error
+	// Tests replace process launch; production uses gate.Start.
+	startCheckProcess func(context.Context, string, []string, map[string]string, io.Writer) (checkProcess, error)
 	// AfterTick observes completed ticks; it does not participate in scheduling.
 	AfterTick    func()
 	StateChanged func()
@@ -264,6 +268,7 @@ type Engine struct {
 	brief                   *backgroundJob
 	designers               map[int64]*backgroundJob
 	retro                   *backgroundJob
+	check                   *backgroundJob
 	cardSync                *backgroundJob
 	cardMu                  sync.Mutex
 	cardLocks               map[string]*sync.Mutex

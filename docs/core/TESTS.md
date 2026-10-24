@@ -80,7 +80,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/engine
 
-- RoleLanguage — implement·review·설계 리뷰·Goal 리뷰·designer·Maestro·briefer·retro의 실제 provider 요청은 run 시작 시 선택된 언어를 # Language로 받고 이어가는 run도 바뀐 언어를 다시 읽는다. — DESIGN §7.7·§12
+- RoleLanguage — implement·review·설계 리뷰·Goal 리뷰·designer·Maestro·briefer·retro·checker의 실제 provider 요청은 run 시작 시 선택된 언어를 # Language로 받고 이어가는 run도 바뀐 언어를 다시 읽는다. — DESIGN §7.7·§12
 
 - LanguageTalk — 새 대화 플랫폼 안내·승인 거부와 요청 닫음의 도구 결과·로그 실패 요약·MCP 생략 표시·자동 goal-review 제목은 작성 시점의 언어를 따르고 사용자·agent 글과 리뷰 머리·정지 표식은 원문이며 모든 언어에서 정지는 취소다. — DESIGN §4.1·§20.1·§20.7
 
@@ -214,7 +214,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - GoalClose — 닫기는 done을 유지하고 미완료만 사유와 함께 닫으며 running이 있거나 기록 실패면 전체를 바꾸지 않는다. — DESIGN §4.2·§10
 - TaskActions — retry·answer·tell·grant는 의존·현재 질문·권한을 다시 검사해 전이와 행위자 note를 한 transaction에 기록한다. — DESIGN §4.2·§5.3·§12.4
 - TaskStateWriter — Task 상태·attempt·merged commit은 유효한 전이 결과만 쓰고 FOREIGN KEY·trigger가 잘못된 직접 쓰기를 거부한다. — DESIGN §5
-- RunEvents — run의 식별·결과·실패·사용량과 append-only events는 자기 Task에 귀속되며 실패한 쓰기는 부분 결과를 남기지 않는다. — DESIGN §5
+- RunEvents — run의 식별·결과·실패·사용량과 append-only events는 자기 Task에 귀속되며 실패한 쓰기는 부분 결과를 남기지 않는다. 첫 착륙 확인의 예약 행·run도 원자적으로 생성해 재사용한다. — DESIGN §5·§12.10
 - RequestReferences — 대화 요청 압축·치환은 검증된 run만 원자 변경하고 실패 run과 다른 run의 events를 바꾸지 않는다. — DESIGN §5.4·§10.6
 - TaskLogs — 필터·증분·원문 조회는 해당 Task의 run·event만 일관된 snapshot으로 읽고 event 없는 run 머리와 중첩 gate 관계를 잃지 않는다. — DESIGN §5.4·§18.6
 - UsageQueries — Goal·Task·stage·모델·attempt 집계는 캐시·tried와 종료 run의 Refresh 사용량 가산을 구별해 실제 사용량을 합산하고 사용 기록 없는 예약 Goal을 숨기며, 응답 비용 Add와 판정한 Result는 run에 실제 provider/model별로 누적되고 Result 없는 비용은 follows를 세지 않는다. CacheStats는 input 키가 있는 모델 통계 행만 기간 안 run에서 합산하며 집계 시작도 같은 정의로 기간과 무관하게 구한다. Open은 다른 본문의 캐시 트리거를 원자적으로 교체하고 기존 합은 유지하며 백필 없이 새 응답부터 더한다. — DESIGN §5.4·§8.5·§10.7
