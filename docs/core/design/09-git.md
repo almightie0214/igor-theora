@@ -54,6 +54,8 @@ engine은 stage 뒤 삭제되지 않은 경로의 staged blob에서 세 줄 짝�
 
 `SubmitTree(ctx,worktree,base)`는 소유 Task worktree와 base 형식을 검사하고 Git이 알려 준 실제 index의 사본을 `.theora/` 아래 호출별 임시 index로 만든다. index가 없으면 빈 상태에서 시작하고 다른 읽기 오류는 거부한다. 임시 index에서 `add -A` → `write-tree` 후 `ChangedFiles(base,tree)`의 `--no-renames -z` 결과를 정렬·중복 제거한다. 실제 index·HEAD·branch·작업 파일·MERGE_HEAD는 바꾸지 않고 commit·ref도 만들지 않는다. 이미 stage된 무시 파일까지 capture와 같게 포함하려고 HEAD가 아닌 실제 index에서 시작한다. 정상·오류·취소 모두 임시 파일을 정리하고 정리 오류도 반환한다. snapshot부터 capture까지 같은 worktree의 writer는 엔진 흐름 하나이며 최종 리뷰는 실제 candidate를 다시 대조한다(범위 판정은 §3.5).
 
+`RevertCommit(ctx,from,to,message)`는 착륙 범위 H=from·N=to의 역방향 commit R을 ref 없이 만든다. 호출별 임시 index에 H를 읽고 `theora.budget.json`·`docs/design/` 아래 항목을 모두 지운 뒤 N의 같은 항목으로 채워 `write-tree`·`commit-tree -p N`을 실행한다. 보호 경로는 N에서 삭제된 항목도 그대로 삭제된 상태로 두므로 코드 상한을 낮추거나 설계 기록을 되돌리지 않는다. 임시 index는 `.theora/` 아래에 만들고 정상·오류·취소에서 정리하며 정리 오류도 반환한다. 사용자 index·worktree·HEAD·ref는 바꾸지 않는다. 부모 N과 역방향 tree를 가진 commit이므로 생성 시 충돌이 없고, 그 뒤 main 변경과의 충돌은 기존 Task 병합 경로에서 처리한다 (§4.3).
+
 salvage는 별도 임시 index에 `read-tree HEAD` → `add -A` → `diff --cached --binary <base>`를 실행해 patch 파일을 쓴다. 실제 index는 건드리지 않고 임시 파일은 정리한다. 파일 위치·run result 참조는 §5 참고.
 
 소유 Task worktree에서 이어 가기·충돌 처리에 쓰는 Git API는 `FastForwardTask`, `MergeHead`, `ConflictFiles`, `PendingMerge`, `AbortMerge`, `UpstreamLog`, `StageFiles`, `CommitParents` 등이다. `merge --ff-only <M>`으로 병합 tree로 옮기고 reset하지 않는다. carry commit은 capture와 같은 신원, 메시지 `theora carry <goal>/<task> a<n>`이다. head 동기화는 깨끗한 worktree에서 `merge --no-ff --no-edit <head>`를 하며 충돌 round는 표식과 MERGE_HEAD를 남긴다. abort 뒤의 표식 변경 파일 정리는 `--literal-pathspecs restore --source=HEAD --staged --worktree -- <path>`로 경로를 한정한다. staged 내용은 `ls-files --stage -z`·`cat-file`로 읽고 upstream log는 50줄까지다.

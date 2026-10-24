@@ -114,6 +114,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - BudgetGrant — 예산 때문에 멈춘 작업은 유효한 증액으로 같은 작업을 잇고 재시도에서 지난 임시 증액을 새 권한으로 되살리지 않는다. — DESIGN §7.6·§3.6·§12.4
 - GoalDesignPublication — 등록 설계는 통합 head에 판본별로 게시하고 실패는 해당 Goal만 보류하며 Task가 바꾼 설계를 과거 판본으로 덮지 않는다. — DESIGN §4.3
 - GoalReview — 복수 Task Goal의 마지막 리뷰는 touches를 점유하지 않고 현재 결과 전체를 독립 판정해 pass면 바로 done으로, 지적이면 현재 allowed로 원자적으로 거른 지적 파일을 touches로 저장해 재기동 뒤에도 fix round의 잠금에 쓰며 비거나 상한을 넘으면 등록 합집합을 유지한다. — DESIGN §4.2·§4.3·§4.9
+- GoalRevert — 되돌림 Task의 새 worktree는 착륙 N을 base로 한 역방향 commit R에서 시작하고 무변경 submit·main 동기화·충돌 round·이어받기·prepare 직후 재기동이 이를 일반 후보처럼 처리하며 게시 범위 누락·불일치는 준비를 거부한다. — DESIGN §4.3-1·§4.3-3·§4.7·§4.8
 - GoalIssueCopy — issue는 로컬 Goal의 사본일 뿐이며 생성·댓글·checklist·닫기 실패나 응답 유실이 검증된 Task 병합을 취소하지 않는다. — DESIGN §4.3·§10
 - LocalMain — upstream 없는 프로젝트는 엔진 ref를 통합 head로 쓰고 사용자 main의 dirty·분기·다른 checkout을 덮지 않으며 가능한 경우에만 ff-only로 따라가고, 조상 판정 git 오류는 정상적인 뒤처짐 판정과 다른 WARN(exit_code 포함)을 남긴 후 1분 뒤 재시도하며 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. — DESIGN §4.3·§9·§15.3
 - Maestro — blocked·tell 사건은 제한된 슬롯 밖 Maestro가 이력과 실패 근거로 스스로 판정하고 human만 목적지로 허용하며 상담을 시작하지 않고 같은 Goal의 patch를 포함한 유효한 action만 원자 적용해 성공 뒤 wake하며 다른 Goal patch 거부 뒤에도 run을 계속하며 touches_required 후보는 엔진 goalHead tree에서 읽는다. — DESIGN §12.4·§10.4
@@ -156,13 +157,14 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/gitops
 
-실제 Git 스모크는 다음 여덟 계약을 `smoke_test.go`에 모은다(10개 이하); 안전 인자·경로·직렬화 표 검사는 프로세스 없이 한다. `GitPathSkipsWrapper`는 이미 병합된 git-path Task의 프로세스 없는 경로 선택 계약이다.
+실제 Git 스모크는 다음 아홉 계약을 `smoke_test.go`에 모은다(10개 이하); 안전 인자·경로·직렬화 표 검사는 프로세스 없이 한다. `GitPathSkipsWrapper`는 이미 병합된 git-path Task의 프로세스 없는 경로 선택 계약이다.
 
 - Repository — primary non-bare 저장소를 검증하고 WithBranch는 원본을 바꾸지 않은 채 해당 branch의 실제 head를 가리킨다. — DESIGN §9.1
 - ProjectInitialization — 프로젝트 초기화는 대상 파일만 임시 index로 commit·CAS하고 사용자 staged·worktree 변경을 보존하며, 실제 Git에서 clone한 저장소는 기본 브랜치·upstream을 갖고 빈 bare 원격은 방금 clone했거나 미리 clone해 둔 저장소에서 fetch한 뒤에도 첫 게시가 원격 브랜치·upstream을 만들고 없는 저장소 주소는 `repository_not_found`다. — DESIGN §10·§9.1
 - OwnedWorktree — 생성·이동·삭제·중단 뒤 재진입은 소유가 확인된 worktree와 branch만 다루고 재사용된 타인 경로를 지우지 않으며, 소유 detached worktree만 전체 commit id로 그 자리에서 맞춰 추적 수정·untracked·무시 파일을 지우고 소유권·경로·branch·head 검증 실패는 폴더를 바꾸지 않으며, 등록·owner만 남고 .git 연결이 없을 때도 거부하여 상위 사용자 checkout의 HEAD·branch·index·미커밋 내용을 바꾸지 않는다. — DESIGN §9.3
 - CandidateCapture — capture와 submit tree는 gitignore를 지키며 남은 변경·pending merge를 올바른 candidate로 만들고 읽기·salvage는 사용자 index를 바꾸지 않는다. — DESIGN §9.3
 - MergeHead — 깨끗한 병합·충돌 표식·dirty 거부를 구별하고 abort는 병합 전 작업 상태로 돌려준다. — DESIGN §9.3
+- RevertCommit — 착륙 범위의 역방향 tree와 마지막 commit을 부모로 가진 commit을 사용자 index·worktree·ref 변경 없이 만들고 예산·설계 경로는 마지막 판본으로 유지하며 이후 main 병합의 무관한 변경·충돌을 보존한다. — DESIGN §9.3
 - RefPublication — 엔진 ref CAS는 기대 head와 symbolic ref 경계를 지키고 원격 게시·조회는 non-force push의 거절과 fetch한 head를 정확히 돌려주며, IntegrationHead는 fetch 없이 upstream tracking·엔진 ref·ref가 없을 때 로컬 브랜치 순으로 고르고 조회 오류를 반환한다. — DESIGN §4.3·§9
 - TreeReads — commit·staged blob·diff·조상 관계·upstream 조회는 요청한 판본과 literal 경로만 읽고 없거나 유효하지 않은 대상을 오류와 구별한다. — DESIGN §9
 - LocalBranchAdvance — checkout된 사용자 branch만 기대 head에서 ff-only로 전진시키며 dirty·다른 checkout·분기 상태를 덮지 않는다. — DESIGN §4.3·§9
@@ -204,7 +206,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - DesignUnread — 완료 턴의 미읽음 정상 답+오류는 대화별로 합산하며 Telegram·steered·미완료 턴과 0인 대화는 집계에서 빠지고, 읽음 표시는 그 대화의 지정한 턴만 지워 집계가 줄거나 키가 사라지며 재open에도 유지되고, unread 열이 없는 DB의 읽기 연결은 ErrReadSchemaUnsupported다. — DESIGN §5.1·§5.2·§20.1
 
 - StoreOpen — 새 DB·기존 DB·동시 open은 필요한 schema와 pragma를 일관되게 준비하고 실패한 schema 변경으로 기존 행을 잃지 않는다. — DESIGN §5
-- GoalRegistration — Goal과 Task·edge·자동 goal-review·표시 번호는 한 번에 등록되며 중복·미등록 선행·잘못된 입력은 부분 행 없이 거부된다. — DESIGN §5·§10·§4.9
+- GoalRegistration — Goal과 Task·edge·자동 goal-review·표시 번호 및 내부 reverts는 한 번에 등록·조회되며 reverts는 Goal JSON으로 받지 않고 중복·미등록 선행·잘못된 입력은 부분 행 없이 거부된다. — DESIGN §5·§10·§4.9
 - GoalUpdate — 갱신은 바꿀 부분만 담은 patch를 저장값과 합쳐 허용된 Task 추가·선행 추가·본문·범위만 원자 적용하고 완료된 작업·기존 의존·누락 Task·필드·brief 원문의 저장값을 잃지 않으며 잘못된 patch는 그 입력 위치의 오류로 거부한다. — DESIGN §10.4
 - GoalClose — 닫기는 done을 유지하고 미완료만 사유와 함께 닫으며 running이 있거나 기록 실패면 전체를 바꾸지 않는다. — DESIGN §4.2·§10
 - TaskActions — retry·answer·tell·grant는 의존·현재 질문·권한을 다시 검사해 전이와 행위자 note를 한 transaction에 기록한다. — DESIGN §4.2·§5.3·§12.4

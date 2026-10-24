@@ -305,6 +305,34 @@ func (g *fakeGitBound) IsAncestor(ctx context.Context, a, b string) (bool, error
 	defer g.state.mu.Unlock()
 	return g.state.ancestors(b)[a], err
 }
+func (g *fakeGitBound) RevertCommit(ctx context.Context, from, to, message string) (string, error) {
+	err := g.begin(ctx, "RevertCommit", from, to, message)
+	defer g.state.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	before, ok := g.state.commits[from]
+	if !ok {
+		return "", errors.New("unknown revert start")
+	}
+	after, ok := g.state.commits[to]
+	if !ok {
+		return "", errors.New("unknown revert end")
+	}
+	files := fakeClone(before.files)
+	for name := range files {
+		if name == "theora.budget.json" || strings.HasPrefix(name, "docs/design/") {
+			delete(files, name)
+		}
+	}
+	for name, data := range after.files {
+		if name == "theora.budget.json" || strings.HasPrefix(name, "docs/design/") {
+			files[name] = data
+		}
+	}
+	return g.state.commit([]string{to}, files, message), nil
+}
+
 func (g *fakeGitBound) AddWorktree(ctx context.Context, path, branch, base string) error {
 	err := g.begin(ctx, "AddWorktree", path, branch, base)
 	defer g.state.mu.Unlock()
