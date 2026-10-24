@@ -41,6 +41,7 @@ class Element {
  constructor(tag='div'){this.tag=tag;this.style={setProperty(k,v){this[k]=v;},getPropertyValue(k){return this[k]||'';},removeProperty(k){delete this[k];}};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.value='';this.selectionStart=0;this.selectionEnd=0;this.scrollTop=0;this._scrollLeft=0;this.scrollHeight=0;this.clientHeight=100;this.clientWidth=1168;this._text='';this._html='';this.handlers={};}
  get id(){return this.attrs.id||'';} set id(x){this.attrs.id=x;}
  get disabled(){return this.hasAttribute('disabled');} set disabled(value){this.toggleAttribute('disabled',!!value);}
+ get hidden(){return this.hasAttribute('hidden');} set hidden(value){this.toggleAttribute('hidden',!!value);}
  // Detached browser elements have no scrolling box, even if they were scrolled before removal.
  get scrollLeft(){return this.isConnected?this._scrollLeft:0;}
  set scrollLeft(value){if(this.isConnected)this._scrollLeft=Number(value);}
@@ -56,9 +57,10 @@ class Element {
  get nodeType(){return this.tag==='text'?3:1;}
  get className(){return this.attrs.class||'';} set className(x){this.attrs.class=x;}
  get classList(){return {contains:c=>this.className.split(' ').includes(c),add:c=>this.classList.toggle(c,true),remove:c=>this.classList.toggle(c,false),toggle:(c,on)=>{const set=new Set(this.className.split(' ').filter(Boolean));on??=!set.has(c);on?set.add(c):set.delete(c);this.className=[...set].join(' ');return on;}};}
- setAttribute(k,v){this.attrs[k]=String(v);if(k.startsWith('data-'))this.dataset[attrName(k.slice(5))]=String(v);if(k==='hidden')this.hidden=true;if(k==='value')this.value=v;}
+ setAttribute(k,v){this.attrs[k]=String(v);if(k.startsWith('data-'))this.dataset[attrName(k.slice(5))]=String(v);if(k==='value')this.value=v;}
  getAttribute(k){return k.startsWith('data-')?this.dataset[attrName(k.slice(5))]??null:this.attrs[k]??null;} hasAttribute(k){return this.getAttribute(k)!==null;}
  removeAttribute(k){delete this.attrs[k];if(k.startsWith('data-'))delete this.dataset[attrName(k.slice(5))];}
+ getAttributeNames(){return [...new Set([...Object.keys(this.attrs).filter(k=>!k.startsWith('data-')), ...Object.keys(this.dataset).map(k=>'data-'+k.replace(/[A-Z]/g,c=>'-'+c.toLowerCase()))])];}
  cloneNode(deep=false){const n=new Element(this.tag);for(const [k,v] of Object.entries(this.attrs))n.setAttribute(k,v);n._text=this._text;if(deep)n.append(...this.children.map(c=>c.cloneNode(true)));return n;}
  append(...nodes){for(const n of nodes){n.remove();n.parent=this;this.children.push(n);childMutation(this,[n]);}}
  insertBefore(n,next){if(!next){this.append(n);return n;}n.remove();this.children.splice(this.children.indexOf(next),0,n);n.parent=this;childMutation(this,[n]);return n;}
@@ -119,7 +121,7 @@ function popoverWithin(menu,node){
 function match(node,s){
  if(s.includes(':modal')&&(!node.open||!node.modal))return false;
  const parts=s.match(/(?:\[[^\]]*\]|[^\s\[])+/g)||[];if(parts.length>1){const last=parts.pop();return match(node,last)&&!!node.parent?.closest(parts.join(' '));}
- const tag=s.match(/^[a-z][a-z0-9-]*/);if(tag&&node.tag!==tag[0])return false;
+ const tag=s.match(/^[a-z][a-z0-9-]*/i);if(tag&&node.tag!==tag[0].toLowerCase())return false;
  for(const [,id] of s.matchAll(/#([\w-]+)/g))if(node.id!==id)return false;
  for(const [,cls] of s.matchAll(/\.([\w-]+)/g))if(!node.classList.contains(cls))return false;
  for(const [,key,quoted,bare] of s.matchAll(/\[([\w-]+)(?:=(?:"([^"]*)"|([^\]\s]+)))?\]/g)){const value=quoted??bare;if(!node.hasAttribute(key)||(value!==undefined&&node.getAttribute(key)!==value))return false;}

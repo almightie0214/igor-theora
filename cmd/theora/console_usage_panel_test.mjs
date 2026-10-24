@@ -49,12 +49,22 @@ const nodes=new Map(), listeners=new Map(), timers=new Map();let timerID=0;
 const document={activeElement:null,querySelector(){return null;},addEventListener(type,fn){listeners.set(type,fn);},dispatch(type,event){listeners.get(type)(event);}};
 class Node {
  constructor(id='',parent=null,dataset={}){this.id=id;this.parent=parent;this.dataset=dataset;this.scrollTop=0;this.children=[];this.attrs={};this._html='';this.handlers=new Map();this.opened=false;this.className='';const props=new Map();this.style={setProperty:(key,value)=>props.set(key,String(value)),getPropertyValue:key=>props.get(key)||''};}
- setAttribute(key,value){this.attrs[key]=value;}
- getAttribute(key){return this.attrs[key]||null;}
+ setAttribute(key,value){this.attrs[key]=String(value);}
+ getAttribute(key){if(key==='id')return this.id||null;if(key==='class')return this.className||null;if(key.startsWith('data-'))return this.dataset[key.slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]??null;return this.attrs[key]??null;}
+ hasAttribute(key){return this.getAttribute(key)!==null;}
+ getAttributeNames(){return [...new Set([...Object.keys(this.attrs),...(this.id?['id']:[]),...Object.keys(this.dataset).map(k=>'data-'+k.replace(/[A-Z]/g,c=>'-'+c.toLowerCase()))])];}
+ get tagName(){return (this.tag||'div').toUpperCase();}
+ get parentElement(){return this.parent;}
+ get ownerDocument(){return document;}
+ getBoundingClientRect(){return {top:0,left:0,right:0,bottom:0,width:0,height:0};}
+ get isConnected(){return this===document.body||!!this.parent?.isConnected||nodes.get(this.id)===this;}
+ contains(node){return node===this||this.children.some(child=>child.contains(node));}
  addEventListener(type,fn){this.handlers.set(type,fn);}
  set open(value){if(this.opened===value)return;this.opened=value;if(!this.queued){this.queued=true;queueMicrotask(()=>{this.queued=false;this.handlers.get('toggle')?.();});}}
  get open(){return this.opened;}
  set innerHTML(html){
+  if(document.activeElement!==this&&this.contains(document.activeElement))document.activeElement=document.body;
+  for(const child of this.children)child.parent=null;
   this._html=html;this.children=[];
    if(this.id==='quota-list')for(const match of html.matchAll(/class="(quota-bar [^"]*)" data-used="([^"]+)"/g)){
     const node=new Node('',this,{used:match[2]});node.className=match[1];this.children.push(node);
@@ -64,24 +74,29 @@ class Node {
    summary.tag='summary';menu.children=[summary,list];this.children=[menu];nodes.set(menu.id,menu);nodes.set(list.id,list);
   }
   if(this.id==='quota-list')for(const match of html.matchAll(/data-quota="([^"]+)"[^>]*>/g)){
-   const row=new Node('',this,{quota:match[1]});row.tag='account';this.children.push(row);
+   const row=new Node('',this,{quota:match[1]});row.tag='div';row.attrs.tabindex='0';this.children.push(row);
    const offset=html.indexOf('</div>',match.index), fragment=html.slice(match.index,offset);
    if(fragment.includes('href="/settings/accounts"')){const link=new Node('',row);link.tag='a';link.attrs.href='/settings/accounts';row.children.push(link);}
   }
  }
  get innerHTML(){return this._html.replace(/ data-user(?=[ >])/g,'');}
- querySelector(selector){return this.children.find(n=>selector==='summary'?n.tag==='summary':selector==='a'?n.tag==='a':false)||null;}
- querySelectorAll(selector){return this.children.filter(n=>selector==='[data-quota]'?n.dataset.quota:selector==='[data-used]'?n.dataset.used!==undefined:false);}
- closest(selector){
-  if(selector==='[data-quota]'&&this.dataset.quota)return this;
-  if(selector.split(',').includes('#'+this.id))return this;
-  if((selector==='a'||selector==='a[href]')&&this.tag==='a')return this;
-  return this.parent?.closest(selector)||null;
- }
- matches(selector){return selector.includes('[data-quota]')&&!!this.dataset.quota;}
+ querySelector(selector){return this.querySelectorAll(selector)[0]||null;}
+ querySelectorAll(selector){return this.children.flatMap(node=>[...(node.matches(selector)?[node]:[]),...node.querySelectorAll(selector)]);}
+ closest(selector){return this.matches(selector)?this:this.parent?.closest(selector)||null;}
+ matches(selector){return selector.split(',').some(part=>{
+  const tag=part.match(/^[a-z][\w-]*/i);if(tag&&tag[0].toUpperCase()!==this.tagName)return false;
+  const id=part.match(/#([\w-]+)/);if(id&&id[1]!==this.id)return false;
+  for(const [,name] of part.matchAll(/\.([\w-]+)/g))if(!this.className.split(/\s+/).includes(name))return false;
+  for(const [,name,quoted,bare] of part.matchAll(/\[([\w-]+)(?:=(?:"([^"]*)"|([^\]\s]+)))?\]/g)){
+   const value=quoted??bare;if(!this.hasAttribute(name)||value!==undefined&&this.getAttribute(name)!==value)return false;
+  }
+  return true;
+ });}
  focus(options){assert.deepEqual({...options},{preventScroll:true});document.activeElement=this;}
  click(){document.dispatch('click',{target:this,button:0,preventDefault(){}});}
 }
+document.body=new Node('fixture-body');
+document.documentElement=new Node();document.defaultView={innerWidth:1200,innerHeight:900};
 nodes.set('quota-card',new Node('quota-card'));nodes.set('snapshot-status',new Node('snapshot-status'));
 const apiRows=structuredClone(rows), apiSnapshot={providers:[{id:'codex',name:'Codex',login:true,key:false,connected:true},{id:'claude',name:'Claude',login:true,key:true,connected:true},{id:'xai',name:'xAI',login:true,key:false,connected:true},{id:'coral',name:'Coral',login:false,key:true,connected:true},{id:'hive',name:'Hive',login:false,key:true,connected:true}],engine:{state:'running'}};
 const state={quotas:structuredClone(rows),quota:'codex',quotaHTML:null,quotaOpen:false,quotaPending:0,quotaTimer:null,quotaError:'',snapshot:structuredClone(apiSnapshot),serial:0,uiRestart:null};
@@ -95,7 +110,7 @@ const context=vm.createContext({...L,V,state,document,$:id=>nodes.get(id),Date:P
  get:async path=>{reads.push(path);assert.ok(['/api/snapshot','/api/quotas'].includes(path));return structuredClone(path==='/api/quotas'?apiRows:apiSnapshot);},
  paintPush(){},readVisiblePanels:async()=>{state.quotas=await context.get('/api/quotas');vm.runInContext('quotas();quotaProgress();accountQuotas();roleBadges()',context);},header(){},view:async()=>{},accountQuotas(){},roleBadges(){},markSelected(){},closeToast(){},fail:e=>notices.push(e.message),remember(){},closeMenus(){},menuKey(){}});
 // The slice keeps the panel's own registration; only its wiring is needed here.
-vm.runInContext(section('function quotas()','function resetTables()')+section('function quotaProgress()','function readRoles()')+section('async function refresh(reloadSettings','function revealDetail()')+section("document.addEventListener('click',event=>{\n const column=","$('search').oninput"),context);
+vm.runInContext(section('function focusKeys(','function closeToast(')+section('function quotas()','function resetTables()')+section('function quotaProgress()','function readRoles()')+section('async function refresh(reloadSettings','function revealDetail()')+section("document.addEventListener('click',event=>{\n const column=","$('search').oninput"),context);
 const draw=()=>vm.runInContext('quotas()',context), receive=()=>{state.snapshot=structuredClone(apiSnapshot);return vm.runInContext('refresh()',context);};
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const menu=()=>nodes.get('quota-menu'), list=()=>nodes.get('quota-list');
