@@ -83,6 +83,8 @@ func TestRoleConfiguration(t *testing.T) {
 		`"implementer":[{"provider":"codex","model":"m","effort":"high"},{"provider":"codex","model":"m","effort":"low"}]`,
 		`"implementer":{"provider":"xai","service_tier":"priority"}`, `"implementer":{"provider":"claude","service_tier":"priority"}`,
 		`"implementer":{"provider":"openai"}`, `"curator":null`, `"curator":[]`,
+		`"implementer":{"provider":""}`, `"implementer":{"model":""}`, `"implementer":{"effort":""}`,
+		`"curator":{"effort":" "}`,
 	} {
 		if _, err := Parse(path, []byte(`{"roles":{`+raw+`}}`)); err == nil {
 			t.Fatalf("accepted %s", raw)

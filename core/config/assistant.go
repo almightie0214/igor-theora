@@ -149,8 +149,8 @@ func changeAssistant(path string, change func(*Assistant) (*Assistant, error), a
 	if err != nil {
 		return err
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
+	fields, err := configFields(data)
+	if err != nil {
 		return err
 	}
 	next, err := change(cfg.Assistant)

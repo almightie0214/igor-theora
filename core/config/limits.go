@@ -47,12 +47,9 @@ func saveKeys(path, object string, changes map[string]json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
+	fields, err := configFields(data)
+	if err != nil {
 		return err
-	}
-	if fields == nil {
-		return fmt.Errorf("config must be an object")
 	}
 	values := map[string]json.RawMessage{}
 	if raw, ok := fields[object]; ok {

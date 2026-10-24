@@ -70,6 +70,9 @@ func validateRoles(roles Roles) error {
 func validateRoleList(name string, list Role) error {
 	seen := make(map[string]bool)
 	for _, role := range list.Entries() {
+		if err := requiredRoleFields(roleValue(role)); err != nil {
+			return fmt.Errorf("roles.%s: %w", name, err)
+		}
 		if !slices.Contains(Providers, role.Provider) {
 			return fmt.Errorf("roles.%s.provider must be one of %s", name, strings.Join(Providers, ", "))
 		}

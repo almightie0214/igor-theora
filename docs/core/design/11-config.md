@@ -34,7 +34,7 @@ gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-ga
 
 ### 11.2 역할 목록과 모델 창
 
-`roles.<role>`은 object(길이 1) 또는 비어 있지 않은 배열이다. 배열 순서가 요청 우선순위다. 각 배열 항목에는 provider·model·effort를 직접 쓰며 상속하지 않는다. provider는 `core/config.Providers` 허용 목록(등록 표와 같다, §8.1)의 이름만 허용한다. 빈 배열·빈 필수 값·같은 (provider,model) 중복은 오류다. 모델/effort 값의 실제 수용 여부와 계정·모델 전환은 [§8](08-providers.md)을 따른다.
+`roles.<role>`은 object(길이 1) 또는 비어 있지 않은 배열이다. 배열 순서가 요청 우선순위다. 각 배열 항목에는 provider·model·effort를 직접 쓰며 상속하지 않는다. provider는 `core/config.Providers` 허용 목록(등록 표와 같다, §8.1)의 이름만 허용한다. 빈 배열·빈 필수 값·같은 (provider,model) 중복은 오류다. object도 상속을 적용한 provider·model·effort에 배열 항목과 같은 빈 값 검사를 받으므로, 키 생략은 상속하지만 명시한 빈 문자열·공백은 로드 오류다. 모델/effort 값의 실제 수용 여부와 계정·모델 전환은 [§8](08-providers.md)을 따른다.
 
 상속은 Maestro ← Implementer, Briefer ← Maestro다. 키가 없으면 부모 목록 전체, object면 부모 첫 항목의 빠진 키만 받아 길이 1, 배열이면 상속 없음이다. reviewer는 implementer를 상속하지 않고 자기 기본값을 쓴다. 선택 Curator·Retro는 키 없음이면 끄고, object는 Maestro 첫 항목에서 키별 상속, 배열은 상속 없이 받는다. 역할의 책임은 [§12](12-roles.md)을 따른다. curator가 없으면 로컬 digest를 갱신하는 curate run을 열지 않을 뿐 짝 기록과 교훈 주입은 계속한다.
 
@@ -46,9 +46,9 @@ gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-ga
 
 ### 11.3 limits·tools·캐시·표시·회고
 
-limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no_progress_window는 양수, max_run_duration·provider_backoff_initial/max와 tools.run_timeout도 양수 duration이다. backoff_max는 initial 이상이어야 한다. `limits.compaction_percent`는 압축 시작 비율이며 50–95 정수만 받고 기본은 50이다. 다음 run부터 적용하고 열린 run은 시작 값을 유지한다. `limits.max_parallel_tasks` 로드는 양수면 통과하지만 콘솔 `SaveLimits(path, maxParallel, compactionPercent)`는 병렬 수 1–16과 압축 비율 50–95 정수를 받아 두 키를 함께 바꾼다. 같은 설정 쓰기 잠금 안에서 임시 파일 검증 후 rename하며 다른 아는 필드를 보존한다.
+limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no_progress_window는 양수, max_run_duration·provider_backoff_initial/max와 tools.run_timeout도 양수 duration이다. backoff_max는 initial 이상이어야 한다. `limits.compaction_percent`는 압축 시작 비율이며 50–95 정수만 받고 기본은 50이다. 다음 run부터 적용하고 열린 run은 시작 값을 유지한다. `limits.max_parallel_tasks` 로드는 양수면 통과하지만 콘솔 `SaveLimits(path, maxParallel, compactionPercent)`는 병렬 수 1–16과 압축 비율 50–95 정수를 받아 두 키를 함께 바꾼다. 같은 설정 쓰기 잠금 안에서 게시할 판본 검증 후 임시 파일·rename으로 쓰며 다른 아는 필드를 보존한다.
 
-최상위 선택 `cache.keep_alive`는 provider별 캐시 유지 켜짐을 담는 객체다. provider는 `claude`·`codex`·`xai`·`coral`·`hive`만 받고 값은 boolean이다. 모르는 provider·잘못된 값·null은 로드 오류이며, 키가 없는 provider는 Claude만 켜짐이고 나머지는 꺼짐이다. `cache.claude_ttl`은 모르는 키로 버린다. `SaveKeepAlive(path, map)`은 `SaveLimits`와 같은 쓰기 잠금·임시 파일 검증·rename으로 `cache.keep_alive` 객체 전체만 바꾸고 다른 아는 키 원문을 보존하며 잘못된 값은 파일을 바꾸지 않고 거부한다. Claude 요청 TTL은 늘 `5m`이다. 켜짐 적용은 §7.2·§4.3-2·§11.6을 따른다.
+최상위 선택 `cache.keep_alive`는 provider별 캐시 유지 켜짐을 담는 객체다. provider는 `claude`·`codex`·`xai`·`coral`·`hive`만 받고 값은 boolean이다. 모르는 provider·잘못된 값·null은 로드 오류이며, 키가 없는 provider는 Claude만 켜짐이고 나머지는 꺼짐이다. `cache.claude_ttl`은 모르는 키로 버린다. `SaveKeepAlive(path, map)`은 `SaveLimits`와 같은 쓰기 잠금·게시할 판본 검증·임시 파일·rename으로 `cache.keep_alive` 객체 전체만 바꾸고 다른 아는 키 원문을 보존하며 잘못된 값은 파일을 바꾸지 않고 거부한다. Claude 요청 TTL은 늘 `5m`이다. 켜짐 적용은 §7.2·§4.3-2·§11.6을 따른다.
 
 `limits.shared_paths`는 병렬 판정에서 제외하는 상대 경로 접두 목록(기본 docs/, 최대 50개)이다. 절대 경로·상위 이동은 거부하며 빈 배열은 공유 접두 없음이다. 변경은 다음 admission에 적용한다. `theora.budget.json`은 Task 범위와 관계없이 엔진만 바꾸며 이 목록에 넣어 사용자 설정으로 권한을 얻는 파일이 아니다. 병렬 판정은 [§4](04-execution.md), 예산은 [§3](03-budgets.md)을 따른다.
 
@@ -100,7 +100,7 @@ sandbox 폴더의 Low 라벨은 등록된 모든 프로젝트의 sandbox 대화 
 
 ### 11.6 저장과 적용 시점
 
-SaveRole·SaveShownModels·SaveRetro는 같은 프로세스 mutex와 같은 디렉터리 0600 임시 파일·검증·rename을 쓴다. 임시 파일을 `Load`해 검증하지 않는다. `Load`는 그 임시 경로가 가리키는 것과 같은 공용 파일을 따로 읽으므로 게시할 바이트가 아니라 그 공용 파일의 값을 검증하게 되고, `project.settings`가 자기 디렉터리인 파일에서는 엉뚱한 판본을 검사한다. 대신 게시할 판본 그대로, 즉 새 자기 바이트와 그 바이트가 가리키는 공용 파일을 읽어 합친 결과를 검증한다. 그래서 저장이 성공한 파일은 이후 `Load`로도 검증을 통과하며, 검증 실패는 파일을 바꾸지 않는다. SaveShownModels·SaveRetro는 원본 바이트 SHA-256 revision 비교와 지정 최상위 키의 RawMessage 치환을 하며 다른 아는 키 원문을 보존한다. SaveRole은 잠금 아래 현재 해석된 대상 역할 목록을 before와 비교하고 roles 객체의 역할 키 하나만 교체하여 다른 아는 역할 키와 다른 아는 최상위 키 원문을 보존한다. 해당 비교 불일치는 ErrConfigChanged(콘솔 409)다. 검증 실패는 파일을 바꾸지 않는다. 외부 편집과의 프로세스 간 잠금은 아니다. 모든 저장은 모르는 키를 남기지 않으며, 모르는 키가 없으면 저장 범위 밖 바이트를 바꾸지 않는다(§11.1).
+SaveRole·SaveShownModels·SaveRetro·SaveLimits·SaveKeepAlive·비서 설정 저장은 같은 프로세스 mutex와 같은 디렉터리 0600 임시 파일·rename을 쓴다. 임시 파일을 `Load`해 검증하지 않는다. `Load`는 그 임시 경로가 가리키는 것과 같은 공용 파일을 따로 읽으므로 게시할 바이트가 아니라 그 공용 파일의 값을 검증하게 되고, `project.settings`가 자기 디렉터리인 파일에서는 엉뚱한 판본을 검사한다. 대신 게시할 판본 그대로, 즉 새 자기 바이트와 그 바이트가 가리키는 공용 파일을 읽어 합친 결과를 검증한다. 그래서 저장이 성공한 파일은 이후 `Load`로도 검증을 통과하며, 검증 실패는 파일을 바꾸지 않는다. SaveShownModels·SaveRetro는 원본 바이트 SHA-256 revision 비교와 지정 최상위 키의 RawMessage 치환을 하며 다른 아는 키 원문을 보존한다. SaveRole은 잠금 아래 현재 해석된 대상 역할 목록을 before와 비교하고 roles 객체의 역할 키 하나만 교체하여 다른 아는 역할 키와 다른 아는 최상위 키 원문을 보존한다. 해당 비교 불일치는 ErrConfigChanged(콘솔 409)다. 검증 실패는 파일을 바꾸지 않는다. 외부 편집과의 프로세스 간 잠금은 아니다. 모든 부분 저장은 모르는 키를 남기지 않고 다른 아는 키의 값 원문을 보존하며, 최상위는 키 정렬·두 칸 들여쓰기로 다시 쓴다. 대소문자를 무시하고 같은 최상위 키가 두 번 이상 나오거나 아는 최상위 키가 정확한 소문자 표기가 아니면, 그 키 이름을 담은 오류를 반환하고 파일 바이트를 그대로 둔다. 저장기는 로더의 중복 병합 규칙(§11.1)을 재현하지 않아 관계없는 값을 바꾸거나 잃지 않는다.
 
 콘솔은 `{role,before,entries}`로 역할 하나를 SaveRole에 저장한다. 창 검사도 대상 역할만 본다. SaveRole은 길이 1을 object, 2 이상을 배열로 쓴다. 키가 없던 상속 역할이 부모와 같은 목록이면 생략하고 선택 역할은 비면 삭제, 비지 않으면 항상 쓴다. object의 선택값은 부모 첫 항목과 비교해 상속을 끊어야 할 때 tier `default`를 명시한다. 저장 비교에서 빈 tier와 default는 같은 끔이다. 배열은 상속 없이 받은 항목을 쓰고 빈 tier는 생략한다.
 

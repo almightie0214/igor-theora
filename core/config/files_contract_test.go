@@ -228,6 +228,52 @@ func checkSaveRetro(t *testing.T) {
 
 const listJSON = `[{"provider":"xai","model":"grok-4.7","effort":"high"},{"provider":"codex","model":"gpt-6.1-sol","effort":"low","service_tier":"default"},{"provider":"claude","model":"claude-opus-next","effort":"high"}]`
 
+func checkAmbiguousTopLevelKeys(t *testing.T) {
+	for _, tc := range []struct{ name, text, key string }{
+		{"duplicate limits", `{"limits":{"max_attempts":7},"limits":{"max_fix_rounds":5}}`, "limits"},
+		{"nonstandard roles", `{"ROLES":{"reviewer":{"effort":"low"}}}`, "ROLES"},
+		{"folded unknown duplicates", `{"extra":1,"EXTRA":2}`, "EXTRA"},
+		{"nonstandard folded roles", `{"roleſ":{}}`, "roleſ"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, writer := range []struct {
+				name string
+				save func(string, Config, string) error
+			}{
+				{"retro", func(path string, _ Config, revision string) error {
+					_, err := SaveRetro(path, Retro{Every: "off", At: "18:35"}, revision)
+					return err
+				}},
+				{"models", func(path string, _ Config, revision string) error {
+					_, err := SaveShownModels(path, Models{Shown: []string{"codex:new"}}, revision)
+					return err
+				}},
+				{"limits", func(path string, _ Config, _ string) error { return SaveLimits(path, 4, 80) }},
+				{"cache", func(path string, _ Config, _ string) error {
+					return SaveKeepAlive(path, map[string]bool{"codex": true})
+				}},
+				{"assistant", func(path string, _ Config, _ string) error {
+					return SaveAssistantSettings(path, "", "sandbox", nil, 0.8, nil)
+				}},
+				{"role", func(path string, cfg Config, _ string) error {
+					_, err := SaveRole(path, "reviewer", cfg.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: "new", Effort: "high"}})
+					return err
+				}},
+			} {
+				t.Run(writer.name, func(t *testing.T) {
+					path, cfg, revision := rolesFile(t, tc.text)
+					if err := writer.save(path, cfg, revision); err == nil || !strings.Contains(err.Error(), tc.key) {
+						t.Fatalf("save error = %v; want key %q", err, tc.key)
+					}
+					if data, err := os.ReadFile(path); err != nil || string(data) != tc.text {
+						t.Fatalf("rejected save changed file: %s %v", data, err)
+					}
+				})
+			}
+		})
+	}
+}
+
 func rolesFile(t *testing.T, text string) (string, Config, string) {
 	path := filepath.Join(t.TempDir(), "theora.json")
 	if err := os.WriteFile(path, []byte(text), 0600); err != nil {

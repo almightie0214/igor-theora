@@ -6,10 +6,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"sync"
 )
 
@@ -77,10 +80,11 @@ func SaveRole(path, name string, before, entries []Role) (string, error) {
 }
 
 func encodeRoleChange(data []byte, name string, next, parent Role) ([]byte, error) {
-	var fields, values map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
+	fields, err := configFields(data)
+	if err != nil {
 		return nil, err
 	}
+	var values map[string]json.RawMessage
 	if raw := fields["roles"]; raw != nil {
 		if err := json.Unmarshal(raw, &values); err != nil {
 			return nil, err
@@ -100,6 +104,48 @@ func encodeRoleChange(data []byte, name string, next, parent Role) ([]byte, erro
 	}
 	fields["roles"] = rawConfig(values)
 	return rawConfig(fields), nil
+}
+
+// A map alone would silently discard duplicate values accepted by the loader.
+func configFields(data []byte) (map[string]json.RawMessage, error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	if token, err := decoder.Token(); err != nil {
+		return nil, err
+	} else if token != json.Delim('{') {
+		return nil, fmt.Errorf("config must be an object")
+	}
+	fields := make(map[string]json.RawMessage)
+	typ := reflect.TypeOf(Config{})
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return nil, err
+		}
+		key := token.(string)
+		for prior := range fields {
+			if strings.EqualFold(prior, key) {
+				return nil, fmt.Errorf("duplicate config key %q", key)
+			}
+		}
+		for i := 0; i < typ.NumField(); i++ {
+			name := strings.Split(typ.Field(i).Tag.Get("json"), ",")[0]
+			if name != "-" && strings.EqualFold(name, key) && name != key {
+				return nil, fmt.Errorf("config key %q must be spelled %q", key, name)
+			}
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return nil, err
+		}
+		fields[key] = value
+	}
+	if _, err := decoder.Token(); err != nil {
+		return nil, err
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return nil, fmt.Errorf("config must contain exactly one JSON object")
+	}
+	return fields, nil
 }
 
 // Loading a temporary path could validate the old shared file instead of the candidate bytes.

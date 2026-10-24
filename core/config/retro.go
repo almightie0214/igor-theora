@@ -2,7 +2,6 @@ package config
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -41,12 +40,9 @@ func SaveRetro(path string, retro Retro, revision string) (string, error) {
 	if err := retro.Validate(); err != nil {
 		return "", err
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
+	fields, err := configFields(data)
+	if err != nil {
 		return "", err
-	}
-	if fields == nil {
-		return "", errors.New("config must be an object")
 	}
 	fields["retro"], err = json.Marshal(retro)
 	if err != nil {

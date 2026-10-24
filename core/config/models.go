@@ -2,7 +2,6 @@ package config
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -52,12 +51,9 @@ func SaveShownModels(path string, models Models, revision string) (string, error
 	if err := models.validate(); err != nil {
 		return "", err
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
+	fields, err := configFields(data)
+	if err != nil {
 		return "", err
-	}
-	if fields == nil {
-		return "", errors.New("config must be an object")
 	}
 	if models.Shown == nil {
 		models.Shown = []string{}
