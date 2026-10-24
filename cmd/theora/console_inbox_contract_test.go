@@ -12,6 +12,109 @@ import (
 	"time"
 )
 
+func caseInboxLandingCheck(t *testing.T) {
+	testHome(t)
+	for _, tc := range []struct {
+		name, result, text      string
+		fix, repeated, thenPass bool
+		failures                int
+	}{
+		{name: "pass", result: `{"items":[{"item":"screen","result":"pass"}]}`},
+		{name: "manual", result: `{"items":[{"item":"one","result":"manual"},{"item":"two","result":"manual"},{"item":"three","result":"manual"},{"item":"four","result":"manual"}]}`, text: "직접 볼 것: one, two, three(외 1개)"},
+		{name: "registered", result: `{"items":[{"item":"screen","result":"fail"},{"item":"phone","result":"manual"}]}`, text: "실패 1개 · 수정 Goal %d를 등록했습니다 · 직접 볼 것: phone", fix: true},
+		{name: "registration failed", result: `{"items":[{"item":"screen","result":"fail"}]}`, text: "실패 1개 · 수정 Goal을 등록하지 못했습니다"},
+		{name: "failed again", result: `{"items":[{"item":"screen","result":"fail"}]}`, text: "다시 실패 1개 · 직접 확인이 필요합니다", repeated: true},
+		{name: "retry pending", result: `{"error":"first"}`, failures: 1},
+		{name: "retry succeeds", result: `{"items":[{"item":"screen","result":"pass"}]}`, failures: 1, thenPass: true},
+		{name: "abandoned", result: `{"error":"cannot run\nsecond line"}`, text: "착륙 확인을 실행하지 못했습니다: cannot run", failures: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, s, _, h := writeConsole(t)
+			ref := seedTask(t, s)
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abc"})
+			requestRun, err := s.StartRun(t.Context(), store.Run{GoalID: "g", TaskID: "t", Attempt: 1, Stage: "merge", StartedAt: time.Now()})
+			designOK(t, err)
+			designOK(t, s.RequestCheck(t.Context(), requestRun, "g", time.Now()))
+			designOK(t, s.FinishRun(t.Context(), requestRun, "succeeded", "", `{}`, store.Usage{}, time.Now()))
+			events, err := s.Events(t.Context(), requestRun)
+			designOK(t, err)
+			request := events[0].Seq
+			if tc.repeated {
+				prior, err := s.StartCheckRun(t.Context(), store.Run{Stage: "check", StartedAt: time.Now()})
+				designOK(t, err)
+				designOK(t, s.AppendEvent(t.Context(), prior, "note", `{"fix_goal":"g"}`, time.Now()))
+				designOK(t, s.FinishRun(t.Context(), prior, "succeeded", "", `{}`, store.Usage{}, time.Now()))
+			}
+			var last int64
+			for i := 0; i < max(1, tc.failures); i++ {
+				last = consoleLandingRun(t, s, request, tc.result, tc.failures > 0)
+			}
+			if tc.thenPass {
+				last = consoleLandingRun(t, s, request, tc.result, false)
+			}
+			if tc.fix {
+				goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"fix-goal","title":"repair","spec":"spec","tasks":[{"id":"fix","title":"repair","spec":"spec","touches":["t.txt"]}]}`))
+				designOK(t, err)
+				designOK(t, s.AddGoal(t.Context(), goal, tasks, edges))
+				designOK(t, s.AppendEvent(t.Context(), last, "note", `{"fix_goal":"fix-goal"}`, time.Now()))
+			}
+			rows := consoleInboxOf(t, s, dir)
+			if tc.text == "" {
+				if len(rows) != 0 {
+					t.Fatal(rows)
+				}
+				return
+			}
+			key := fmt.Sprintf("landing-check:g:%d", last)
+			text := tc.text
+			if tc.fix {
+				fix, err := s.Goal(t.Context(), "fix-goal")
+				designOK(t, err)
+				text = fmt.Sprintf(text, fix.Seq)
+			}
+			want := text + fmt.Sprintf(" · .theora/evidence/g/check-%d/", last)
+			consoleLandingExpect(t, rows, key, want, tc.fix)
+			dismissConsoleKeys(t, h, key)
+			if rows := consoleInboxOf(t, s, dir); len(rows) != 0 {
+				t.Fatal("dismissed check remains", rows)
+			}
+			run, err := s.LastRun(t.Context(), graph.TaskRef{GoalID: store.CheckGoal, ID: store.CheckTask}, "check")
+			designOK(t, err)
+			if run.Result != tc.result {
+				t.Fatal("dismiss changed check", run)
+			}
+		})
+	}
+}
+
+func consoleLandingExpect(t *testing.T, rows []consoleRow, key, text string, fix bool) {
+	if len(rows) != 1 {
+		t.Fatal(rows)
+	}
+	want := consoleRow{"kind": "landing_check", "title": "goal", "text": text, "key": key}
+	if fix {
+		want["goal"], want["task"] = "fix-goal", "fix"
+	}
+	for _, field := range []string{"kind", "title", "text", "key", "goal", "task"} {
+		if rows[0][field] != want[field] {
+			t.Fatal(field, rows, want)
+		}
+	}
+}
+
+func consoleLandingRun(t *testing.T, s *store.Store, request int64, result string, failed bool) int64 {
+	id, err := s.StartCheckRun(t.Context(), store.Run{Stage: "check", StartedAt: time.Now()})
+	designOK(t, err)
+	designOK(t, s.AppendEvent(t.Context(), id, "note", fmt.Sprintf(`{"landing_check":"g","request":%d}`, request), time.Now()))
+	status, failure := "succeeded", graph.Failure("")
+	if failed {
+		status, failure = "failed", graph.InternalError
+	}
+	designOK(t, s.FinishRun(t.Context(), id, status, failure, result, store.Usage{}, time.Now()))
+	return id
+}
+
 func caseConsoleRetroStart(t *testing.T) {
 	testHome(t)
 	runConsoleBrowser(t, consoleModuleDir(t, "console_retro_start_test.mjs", "console_dom_fixture.mjs"), "console_retro_start_test.mjs")

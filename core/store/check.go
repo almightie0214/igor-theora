@@ -4,10 +4,51 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 const CheckGoal = "theora-check"
 const CheckTask = "check"
+
+func (s *Store) AddCheckFix(ctx context.Context, checkRun int64, goal graph.Goal, tasks []graph.Task) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin check fix: %w", err)
+	}
+	defer rollback(tx, &err)
+	var stage, status string
+	var linked bool
+	if err = tx.QueryRowContext(ctx, `SELECT stage,status,EXISTS(SELECT 1 FROM events
+	 WHERE run_id=r.id AND kind='note' AND json_valid(payload) AND json_type(payload,'$.fix_goal')='text')
+	 FROM runs r WHERE id=?`, checkRun).Scan(&stage, &status, &linked); err != nil {
+		return fmt.Errorf("read check fix run: %w", err)
+	}
+	if linked {
+		return nil
+	}
+	if stage != "check" || status != "succeeded" {
+		return fmt.Errorf("check fix requires a succeeded check run")
+	}
+	if err = AddGoalTx(ctx, tx, goal, tasks, nil); err != nil {
+		return err
+	}
+	var generation int64
+	if err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT command_generation FROM run_control WHERE id=1),0)`).Scan(&generation); err != nil {
+		return fmt.Errorf("read check fix generation: %w", err)
+	}
+	request := ExecutionRequest{Scope: "goal", Action: "start", Target: goal.ID, ExpectedGeneration: generation}
+	if _, err = executionSelectionTx(ctx, tx, request, true); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',json_object('fix_goal',?))`, checkRun, timestamp(time.Now()), goal.ID); err != nil {
+		return fmt.Errorf("link check fix: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("commit check fix: %w", err)
+	}
+	return nil
+}
 
 func (s *Store) StartCheckRun(ctx context.Context, run Run) (id int64, err error) {
 	run.GoalID, run.TaskID, run.Stage = CheckGoal, CheckTask, "check"

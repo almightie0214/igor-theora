@@ -102,6 +102,7 @@ func (e *Engine) startCheck(ctx context.Context) error {
 }
 
 func (e *Engine) runCheck(ctx context.Context, a *attemptState, spec agent.Spec, goal string) error {
+	a.result = checkResult{Goal: goal, Items: []agent.CheckItem{}}
 	dir := e.checkEvidence(goal, a.runID)
 	err := os.MkdirAll(dir, 0700)
 	if err == nil {
@@ -124,6 +125,12 @@ func (e *Engine) runCheck(ctx context.Context, a *attemptState, spec agent.Spec,
 		e.pauseAuth(store.CheckGoal+"/"+store.CheckTask, a.runID, "check", err)
 		e.providerMu.Unlock()
 	}
+	if err != nil {
+		a.result = struct {
+			checkResult
+			Error string `json:"error"`
+		}{a.result.(checkResult), cutRunes(err.Error(), 2000)}
+	}
 	id := a.runID
 	finalCtx, finalCancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer finalCancel()
@@ -131,7 +138,8 @@ func (e *Engine) runCheck(ctx context.Context, a *attemptState, spec agent.Spec,
 		return closeErr
 	}
 	if err == nil {
-		return e.writeCheckReport(id, a.result.(checkResult))
+		result := a.result.(checkResult)
+		return errors.Join(e.writeCheckReport(id, result), e.registerFix(finalCtx, id, result))
 	}
 	return nil
 }
@@ -273,7 +281,7 @@ func (e *Engine) resetCheck(ctx context.Context) error {
 			if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
 				return fmt.Errorf("read check run %d: %w", run.ID, err)
 			}
-			if err := e.writeCheckReport(run.ID, result); err != nil {
+			if err := errors.Join(e.writeCheckReport(run.ID, result), e.registerFix(ctx, run.ID, result)); err != nil {
 				return err
 			}
 		}

@@ -347,6 +347,7 @@ func TestConsoleInbox(t *testing.T) {
 	t.Run("ConsoleInboxDismiss", caseConsoleInboxDismiss)
 	t.Run("InboxShowsRunRequest", caseInboxShowsRunRequest)
 	t.Run("InboxShowsDesignReady", caseInboxShowsDesignReady)
+	t.Run("LandingCheck", caseInboxLandingCheck)
 	t.Run("ConsoleInboxDropsResolvedMaestro", caseConsoleInboxDropsResolvedMaestro)
 }
 

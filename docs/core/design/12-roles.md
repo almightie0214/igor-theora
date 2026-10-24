@@ -220,13 +220,21 @@ HTTP 401은 요청에 쓴 키 revision에 대해서만 판정을 중단하고 ru
 
 ancillary 실행이 허용되고 새 run을 시작할 수 있을 때 retro 다음에 가장 오래된 대기 요청 하나를 슬롯 밖에서 연다. 동시에 check는 하나뿐이다. 첫 run을 열 때 예약 Goal·Task `theora-check/check`와 stage `check`·attempt 0 run을 한 transaction으로 만들고 이후에는 예약 행을 재사용한다. run에 `landing_check` 대상 Goal과 요청 사건 seq를 먼저 기록한 뒤 worker를 시작한다. worker는 `.theora/worktrees/check`를 main head에 다시 만들고 정의를 읽어 serve를 `gate.Start`로 띄운다. HTTP 응답을 받은 뒤에만 checker를 호출한다. packet에는 Goal 등록 JSON·설계·각 Task의 병합 commit·정의와 실제 serve URL을 넣으며, 수정 Goal이면 원 설계와 이전 실패 항목을 함께 준다.
 
-정의 오류·serve 시작 실패·응답 전 조기 종료·응답 timeout은 checker를 부르지 않고 `앱 시작` fail 항목으로 기록한다. 이유에는 정의 오류 또는 serve.log 끝부분을 담는다. 앱의 실패와 달리 브라우저 없음·캡처 불가는 look의 tool_error이며 checker가 manual로 판정한다. checker는 시작 snapshot의 checker 모델·fallback·일반 limits를 쓰고 `# Language`를 받는다. provider 거절은 checker 역할의 인증 대기로 기록한다. 확인 run 자체의 실패는 같은 요청을 한 번 더 열며, interrupted는 세지 않고 두 번 실패하면 포기한다. 정상 제출의 fail 항목은 run 실행 실패와 구별한다.
+정의 오류·serve 시작 실패·응답 전 조기 종료·응답 timeout은 checker를 부르지 않고 `앱 시작` fail 항목으로 기록한다. 이유에는 정의 오류 또는 serve.log 끝부분을 담는다. 앱의 실패와 달리 브라우저 없음·캡처 불가는 look의 tool_error이며 checker가 manual로 판정한다. checker는 시작 snapshot의 checker 모델·fallback·일반 limits를 쓰고 `# Language`를 받는다. provider 거절은 checker 역할의 인증 대기로 기록한다. 확인 run 자체의 실패는 같은 요청을 한 번 더 열며, interrupted는 세지 않고 두 번 실패하면 포기한다. 정상 제출의 fail 항목은 run 실행 실패와 구별한다. 실행 실패 결과에는 받은편지함에서 원인을 알 수 있도록 제한된 오류 원문도 저장한다.
 
 #### 증거·정리
 
 `.theora/evidence/<goal>/check-<run>/`에는 look으로 본 이미지(`look-<n>.png` 등)·serve.log·report.md를 남긴다. look의 path는 worktree·`{tmp}` 파일, url은 이번 serve와 같은 origin만 받으며, evidence는 이 run에서 이미 저장한 이미지 이름만 받는다. 이미지 검사는 §20.2의 형식·MIME·5 MiB·가로세로 2,000 이하 규칙을 재사용한다. `Deps.Screenshot`은 CLI가 `uicheckBrowser`·`uicheckCapture`로 주입하며 콜백이나 브라우저가 없으면 캡처를 성공으로 꾸미지 않는다. 한 번 본 파일은 같은 바이트로 이름 재조회할 수 있고 모델 전달·compaction 경계는 §7.5를 따른다.
 
 worker는 모든 반환 경로에서 serve tree를 Stop하고 worktree를 지운다. 결과 `{goal,items}`를 run에 저장하고 성공한 확인에는 항목·판정·이유·증거 이름 표인 report.md를 쓴다. reset은 남은 running check를 interrupted로 닫고 worktree를 정리하며 succeeded 결과의 report를 다시 쓴다. check worker는 종료 합류·교체 대기와 기다리는 run 목록에 포함한다 (§15.2·§15.4).
+
+#### 실패의 수정 Goal과 역할 입력
+
+성공한 확인 결과에 fail이 있고 대상이 착륙 확인 수정 Goal이 아니면 `check-<run>` Goal과 `fix` Task 하나를 만든다. 제목·summary·spec의 고정 문구는 등록 시점 `lang.Text`로 만든다. summary는 원 Goal id·제목이고 spec은 원 `docs/design/<id>.md`와 원 Task spec을 지키며 해당 run의 실패를 고치도록 지시한다. 실패 항목을 spec에 복사하지 않고 `# Landing check`를 참조하므로 등록 spec 상한과 증거 개수가 결합하지 않는다. 경로는 원 Goal Task의 `GoalReviewPaths` touches·allowed 합집합이다.
+
+`Store.AddCheckFix`는 Goal·Task 등록, Goal start와 같은 실행 범위·선행 closure·요청 순서·generation 저장, 확인 run의 `fix_goal` 연결 note를 한 transaction으로 쓴다. 연결이 이미 있으면 아무것도 하지 않으며 reset도 같은 함수를 쓰므로 등록 뒤 사용자가 종료한 선택을 다시 켜지 않는다. id가 무관한 Goal과 충돌하거나 등록·선택이 실패하면 부분 행 없이 남기고 경고와 받은편지함에 등록 실패를 알린다. 수정 Goal이 done이면 설계가 없어도 다시 확인하고 원 설계·이전 실패 항목을 packet에 준다. 이 확인이 다시 fail이면 새 수정 Goal을 만들지 않고 사람에게 넘겨 반복 생성을 막는다.
+
+수정 Task의 implementer·reviewer 실행 입력에는 연결된 확인 run 결과의 항목·판정·이유·증거 이름을 `# Landing check`로 싣는다. 새 packet 조립과 이어가는 대화의 round message 양쪽을 같은 실행 경계에서 처리하므로 첫 packet이 재사용되어도 결과를 잃지 않는다. 이미지는 미리 싣거나 파일 경로로 넘기지 않으며, evidence 전용 `Spec.Look`으로 연결된 run 증거 폴더에 있는 `look-<n>.png|jpg|jpeg`를 요청할 때만 읽고 이미지 규칙을 재검사한다. path·url·경로 문법은 이 역할의 look에서 거부한다. 확인 알림은 §19.2의 받은편지함에만 보이고 Telegram에는 보내지 않는다.
 
 #### 역할·제출
 

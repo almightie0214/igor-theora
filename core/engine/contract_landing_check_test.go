@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -254,8 +255,8 @@ func checkLandingPending(t *testing.T, f *fixture, want int) {
 	}
 }
 
-func newCheckFixture(t *testing.T, definition string) *fixture {
-	f := landingFixture(t, false, true, false, false)
+func newCheckFixture(t *testing.T, definition string, review ...bool) *fixture {
+	f := landingFixture(t, len(review) > 0 && review[0], true, false, false)
 	f.base = f.commit(map[string]string{"theora.check.json": definition})
 	f.moveMain(f.base)
 	f.done()
@@ -411,6 +412,14 @@ func caseCheckRunEvidence(t *testing.T) {
 		t.Fatalf("tree not removed: %v", err)
 	}
 	checkLandingPending(t, f, 0)
+	requireNoCheckFix(t, f)
+}
+
+func requireNoCheckFix(t *testing.T, f *fixture) {
+	goals, err := f.db.Goals(f.ctx)
+	if err != nil || len(goals) != 1 {
+		t.Fatalf("registered an unwanted fix: %+v %v", goals, err)
+	}
 }
 
 func caseCheckAppStart(t *testing.T) {
@@ -477,6 +486,9 @@ func caseCheckRunFailures(t *testing.T) {
 			}
 			if kind == "interrupted" && run.Failure != graph.Interrupted {
 				t.Fatal(run)
+			}
+			if kind == "failed" {
+				requireText(t, run.Result, "checker failed")
 			}
 			checkLandingPending(t, f, 1)
 			f.tick()
@@ -627,6 +639,9 @@ func caseCheckServeTimeout(t *testing.T) {
 
 func caseCheckReset(t *testing.T) {
 	t.Parallel()
+	t.Run("FixSelection", checkFixSelection)
+	t.Run("FixPacketsAndSecondCheck", checkFixPackets)
+	t.Run("FixRegistrationErrors", checkFixRegistrationErrors)
 	f := newCheckFixture(t, `{"run_allow":[]}`)
 	id, err := f.db.StartCheckRun(f.ctx, store.Run{StartedAt: f.clock.Now(), Stage: "check"})
 	if err != nil {
@@ -657,5 +672,191 @@ func caseCheckReset(t *testing.T) {
 	}
 	if _, err := os.Stat(f.e.checkTree()); !os.IsNotExist(err) {
 		t.Fatalf("reset retained tree: %v", err)
+	}
+	requireNoCheckFix(t, f)
+}
+
+func failingCheck(t *testing.T) (*fixture, store.Run, []byte) {
+	f := newCheckFixture(t, `{"run_allow":[]}`, true)
+	executionSQL(t, f, `UPDATE tasks SET allowed=touches WHERE goal_id='g1'`)
+	activateExecution(t, f)
+	var pixels bytes.Buffer
+	if err := png.Encode(&pixels, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	f.base = f.commit(map[string]string{"shot.png": pixels.String()})
+	f.moveMain(f.base)
+	f.provider.set("check/checker", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return response(toolCall("look", agent.LookRequest{Path: "shot.png"})), nil
+		}
+		if n >= 2 {
+			requireText(t, requestText(req), "# Original design", "착륙 뒤 앱의 Task 표", "# Previous failed items", "화면 결함")
+			return response(toolCall("submit_check", agent.Check{Items: []agent.CheckItem{{Item: "Task 표", Result: "fail", Reason: "다시 실패", Evidence: []string{}}}})), nil
+		}
+		return response(toolCall("submit_check", agent.Check{Items: []agent.CheckItem{{Item: "Task 표", Result: "fail", Reason: "화면 결함", Evidence: []string{"look-1.png"}}}})), nil
+	})
+	f.tick()
+	return f, finishCheck(t, f), pixels.Bytes()
+}
+
+func checkFixSelection(t *testing.T) {
+	t.Parallel()
+	f, run, _ := failingCheck(t)
+	id := fmt.Sprintf("check-%d", run.ID)
+	task := checkFixPaths(t, f, run.ID)
+	control, err := f.db.TaskExecution(f.ctx, ref(task))
+	if err != nil || !control.Selected || control.FirstRequestOrder == 0 {
+		t.Fatalf("fix not selected: %+v %v", control, err)
+	}
+	selectExecution(t, f, "goal", "stop", id)
+	before, err := f.db.ExecutionControl(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.deps)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	after, err := f.db.ExecutionControl(f.ctx)
+	if err != nil || after.Generation != before.Generation {
+		t.Fatalf("reset changed generation: %+v %v", after, err)
+	}
+	selected, err := f.db.TaskExecution(f.ctx, ref(task))
+	if err != nil || selected.Selected {
+		t.Fatalf("reset changed user stop: %+v %v", after, err)
+	}
+}
+
+func checkFixPaths(t *testing.T, f *fixture, run int64) graph.Task {
+	id := fmt.Sprintf("check-%d", run)
+	goal, err := f.db.Goal(f.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireText(t, goal.Spec, "docs/design/g1.md", "# Landing check", fmt.Sprint(run))
+	original, err := f.db.Tasks(f.ctx, "g1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	touches, allowed := graph.GoalReviewPaths(original)
+	tasks, err := f.db.Tasks(f.ctx, id)
+	if err != nil || len(tasks) != 1 || tasks[0].ID != "fix" || !slices.Equal(tasks[0].Touches, touches) || !slices.Equal(tasks[0].Allowed, allowed) {
+		t.Fatalf("fix paths: %+v %v", tasks, err)
+	}
+	return tasks[0]
+}
+
+func checkFixPackets(t *testing.T) {
+	t.Parallel()
+	f, run, pixels := failingCheck(t)
+	id := fmt.Sprintf("check-%d", run.ID)
+	for _, role := range []string{"implementer", "reviewer"} {
+		f.provider.set("fix/"+role, checkFixRole(t, role, pixels))
+	}
+	f.goalID = id
+	f.until(func() bool { status := f.task("fix").Status; return status == graph.Done || status == graph.Blocked })
+	if task := f.task("fix"); task.Status != graph.Done {
+		t.Fatalf("fix did not complete: %+v\n%s", task, f.log.String())
+	}
+	for _, role := range []string{"implementer", "reviewer"} {
+		if n := f.provider.count("fix/" + role); n != 2 {
+			t.Fatalf("%s did not see evidence: %d %s", role, n, f.log.String())
+		}
+	}
+	f.tick()
+	second := finishCheck(t, f)
+	if second.Status != "succeeded" || !strings.Contains(second.Result, "다시 실패") {
+		t.Fatalf("second check: %+v", second)
+	}
+	goals, err := f.db.Goals(f.ctx)
+	if err != nil || len(goals) != 2 {
+		t.Fatalf("recursive fix registered: %+v %v", goals, err)
+	}
+	if err := f.e.resetCheck(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	goals, err = f.db.Goals(f.ctx)
+	if err != nil || len(goals) != 2 {
+		t.Fatalf("reset registered recursive fix: %+v %v", goals, err)
+	}
+}
+
+func checkFixRole(t *testing.T, role string, pixels []byte) script {
+	return func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			requireText(t, requestText(req), "# Landing check", "Task 표", "fail", "화면 결함", "look-1.png")
+			for _, item := range req.Items {
+				if len(item.Images) != 0 {
+					return codex.Response{}, errors.New("evidence was preloaded")
+				}
+			}
+			var calls []codex.Item
+			for i, args := range []agent.LookRequest{{Path: "shot.png"}, {URL: "http://localhost/"}, {Evidence: "../look-1.png"}, {Evidence: "look-1.png"}} {
+				call := toolCall("look", args)
+				call.CallID = fmt.Sprintf("look-%d", i)
+				calls = append(calls, call)
+			}
+			return response(calls...), nil
+		}
+		found, denied := false, 0
+		for _, item := range req.Items {
+			if strings.Contains(item.Output, "only a landing check evidence name is allowed") {
+				denied++
+			}
+			for _, image := range item.Images {
+				found = found || bytes.Equal(image.Data, pixels)
+			}
+		}
+		if denied != 3 {
+			return codex.Response{}, errors.New("evidence-only boundary did not reject path, URL and traversal")
+		}
+		if !found {
+			return codex.Response{}, errors.New("linked evidence was not delivered")
+		}
+		if role == "reviewer" {
+			return passReview(), nil
+		}
+		return writeSubmit("t1.txt", "fixed\n"), nil
+	}
+}
+
+func checkFixRegistrationErrors(t *testing.T) {
+	t.Parallel()
+	for _, collision := range []bool{false, true} {
+		t.Run(fmt.Sprint(collision), func(t *testing.T) {
+			t.Parallel()
+			f := newCheckFixture(t, `{"run_allow":[]}`)
+			activateExecution(t, f)
+			f.provider.set("check/checker", func(context.Context, codex.Request, int) (codex.Response, error) {
+				return response(toolCall("submit_check", agent.Check{Items: []agent.CheckItem{{Item: "表", Result: "fail", Reason: "結合失敗", Evidence: []string{}}}})), nil
+			})
+			// Hold registration at its write boundary; the succeeded result must survive it.
+			executionSQL(t, f, `CREATE TRIGGER reject_fix BEFORE INSERT ON goals WHEN NEW.id LIKE 'check-%' BEGIN SELECT RAISE(ABORT,'hold fix'); END`)
+			f.tick()
+			run := finishCheck(t, f)
+			id := fmt.Sprintf("check-%d", run.ID)
+			executionSQL(t, f, "DROP TRIGGER reject_fix")
+			if run.Status != "succeeded" {
+				t.Fatal(run)
+			}
+			if collision {
+				addExecutionGoal(t, f, id, oneTask(), nil)
+			}
+			f.e = New(f.deps)
+			if err := f.e.Reset(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			linked, err := f.db.IsCheckFix(f.ctx, id)
+			if err != nil || linked == collision {
+				t.Fatalf("reset registration: linked=%v collision=%v: %v", linked, collision, err)
+			}
+			if collision {
+				tasks, err := f.db.Tasks(f.ctx, id)
+				if err != nil || len(tasks) != 1 || tasks[0].ID != "t1" {
+					t.Fatalf("unrelated Goal changed: %+v %v", tasks, err)
+				}
+			}
+		})
 	}
 }

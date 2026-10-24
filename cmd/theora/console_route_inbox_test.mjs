@@ -109,6 +109,25 @@ assert.equal(body.dataset.screen,'design');assert.equal($('inbox').hidden,true);
 snapshot.inbox=[];await push();
 console.log('PASS handover inbox navigation: assistant analysis opens its chat with matching source and closes inbox');
 
+async function checkLandingInbox() {
+ const key='landing-check:original:42',text='실패 1개 · 수정 Goal 5를 등록했습니다 · .theora/evidence/original/check-42/';
+ snapshot.inbox=[{kind:'landing_check',key,goal:'g',task:'t',title:'Original Goal',text}];
+ await move('/design/1?source=B');await push();if($('inbox').hidden)$('bell').click();
+ assert.match($('inbox').textContent,/착륙 확인/);assert.match($('inbox').textContent,/Original Goal/);
+ assert.match($('inbox').textContent,/\.theora\/evidence\/original\/check-42\//);
+ document.querySelector('#inbox [data-task="g/t"][data-source="A"]').click();await flush();
+ assert.equal(location.pathname,'/task/g/t');assert.equal(location.searchParams.get('source'),'A');assert.match($('detail-heading').textContent,/Alpha Task/);
+ const dismiss=document.querySelector('#inbox [data-action="inbox-dismiss"]');dismiss.click();await flush();
+ assert.deepEqual(JSON.parse(writes.at(-1).options.body),{keys:[key]});assert.equal($('inbox-count').hidden,true);
+ await push();assert.equal(document.querySelector('#inbox [data-action="inbox-dismiss"]'),null,'same check returned after dismiss');
+ snapshot.inbox=[];await push();
+ snapshot.inbox=[{kind:'landing_check',key:'landing-check:original:43',title:'Original Goal',text:'다시 실패 1개 · 직접 확인이 필요합니다 · .theora/evidence/original/check-43/'}];await push();
+ assert.match($('inbox').textContent,/직접 확인이 필요합니다/);assert.equal(document.querySelector('#inbox [data-task]'),null);
+ snapshot.inbox=[];await push();
+ console.log('PASS landing check inbox: translated kind, original Goal title/evidence folder, fix Task/source navigation, same-key dismiss and non-navigable manual notice');
+}
+await checkLandingInbox();
+
 async function checkProjectInbox() {
  const task={kind:'blocked',key:'same-task',goal:'g',task:'t',text:'needs attention'};
  const retro={kind:'retro',key:'same-retro',id:'same-card',title:'retro'};

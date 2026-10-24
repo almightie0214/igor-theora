@@ -201,6 +201,9 @@ func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, tas
 	if err := consoleHandoverInbox(ctx, s, d, tasks, closed); err != nil {
 		return err
 	}
+	if err := consoleLandingInbox(ctx, s, d); err != nil {
+		return err
+	}
 	ready, err := s.DesignReady(ctx)
 	if err != nil {
 		return err
