@@ -18,11 +18,12 @@
 결과:
 
 - 홈 `~/.theora/language.json`의 `{"language": "<code>"}`가 이 PC의 언어다.
-  - 값은 `ko`·`en`·`ja`·`zh-Hans`·`zh-Hant` 중 하나다.
+  - 값은 지원 언어 코드 중 하나다. 지원 언어는 번역 표 디렉터리(`core/lang/<code>/`)의 목록이고, 지금은 `ko`·`en`·`ja`·`zh-Hans`·`zh-Hant` 다섯이다.
+  - 언어를 더할 때는 그 디렉터리(자기 이름 `name.txt`와 영역별 표)만 넣는다. 코드는 바꾸지 않는다.
   - 파일이 없거나 잘못되었으면 `ko`로 동작한다. 잘못된 경우에는 WARN을 남긴다.
   - 모든 프로젝트의 엔진·CLI·공유 UI가 이 값을 따른다.
 - 모든 화면 header의 테마 버튼 왼쪽에 `globe` 아이콘 메뉴가 있다.
-  - 다섯 언어가 자기 이름으로 보이고, 지금 언어에 선택 표시가 있다.
+  - 지원 언어가 자기 이름으로 보이고, 지금 언어에 선택 표시가 있다.
   - 고르면 저장하고 바로 다시 읽는다.
   - 화면에 작성 중일 수 있는 내용이 있으면, 다시 읽기 전에 사라진다고 묻는다.
 - 언어가 `en`이면 사용자는 Theora를 영어로 쓴다. 사람과 agent가 쓴 글, 프로젝트·Goal·Task 이름 같은 사용자 데이터 밖에서 한국어를 보지 않는다. 다른 언어도 같다. 대상은 다음과 같다.
@@ -41,12 +42,14 @@
     - 없거나 잘못되면 `ko`다.
     - 쓰기는 임시 파일 → rename이다. 중단되어 남은 임시 파일이 다음 쓰기를 막지 않는다.
     - 값을 바꾸면 다음 `Current()`가 새 값을 돌려준다.
-  - `TestLanguageTables`(cmd/theora): 콘솔의 `t('…')`와 Go의 `lang.Text(…, "…")`·`lang.All("…")` 리터럴 id가 en·ja·zh-Hans·zh-Hant 표에 모두 있다. 자리표시자는 원문과 같다(콘솔 `{n}`, Go fmt 동사 순서).
+    - `Languages()`는 표 디렉터리 목록과 각 `name.txt`를 돌려준다. 디렉터리에 없는 코드는 잘못된 값으로 `ko`다.
+    - 표 파일 시스템을 인자로 받는 내부 함수로 검사한다: 디렉터리 하나(예: `de/name.txt`와 표)를 더한 fixture에서 그 언어가 목록·`Read`·`All`에 코드 변경 없이 나타난다.
+  - `TestLanguageTables`(cmd/theora): 콘솔의 `t('…')`와 Go의 `lang.Text(…, "…")`·`lang.All("…")` 리터럴 id가 `ko`를 뺀 모든 지원 언어의 표에 있다. 자리표시자는 원문과 같다(콘솔 `{n}`, Go fmt 동사 순서).
   - `TestConsoleLanguage`(cmd/theora):
-    - `POST /settings/language`는 다섯 값을 저장하고 그 밖은 400이다.
+    - `POST /settings/language`는 지원 언어 코드를 저장하고 그 밖은 400이다.
     - `/static/lang.js`는 현재 언어 사전을 `no-store`로 준다.
     - en에서 `/`는 `<html lang="en">`다.
-    - 브라우저 fixture에서 지구본 메뉴가 다섯 항목과 현재 선택을 보이고 좁은 폭에서는 `⋯`로 접힌다.
+    - 브라우저 fixture에서 지구본 메뉴가 `Languages()`의 항목(지금 다섯)과 현재 선택을 보이고 좁은 폭에서는 `⋯`로 접힌다.
     - 바뀐 작성 내용이 없으면 바로 다시 읽는다. 작성 중인 입력이나 보내지 않은 첨부가 있으면 확인 대화상자가 뜬다. 취소하면 입력이 남고, 고르면 다시 읽는다.
     - 첨부를 읽는 중이거나, 입력창 초안 저장이 끝나기 전에 화면을 옮긴 상태에서 언어를 고르면 그 작업이 끝난 뒤에 판정한다. 다시 읽은 뒤 첨부·초안이 남아 있다.
   - 영역별 화면 검사(각 Task의 `TestLanguage<영역>`):
@@ -101,7 +104,12 @@
 - 함수:
   - `Read(home)`, `Save(home, code)`: `Save`는 임시 파일 → rename이다. 값 하나를 통째로 바꾸므로 잠금이 없다.
   - `Current()`: 홈 파일을 읽어 현재 코드를 돌려준다.
-  - `Name(code)`, `Text(code, id)`, `All(id)`, `Table(code)`: 파일을 읽지 않는다.
+  - `Languages()`, `Name(code)`, `Text(code, id)`, `All(id)`, `Table(code)`: 내장된 표만 보고 파일을 읽지 않는다.
+- 지원 언어 목록은 코드에 적지 않는다.
+  - 내장된 `core/lang/<code>/` 디렉터리가 곧 목록이고, 각 디렉터리의 `name.txt`가 자기 이름이다.
+  - `ko`는 원문이라 `name.txt`만 있다.
+  - 허용 값 검사, 지구본 메뉴 항목(`/static/lang.js`가 내보내는 목록으로 JS가 그린다), `All`, 표 검사가 모두 `Languages()`를 쓴다.
+  - 그래서 언어를 더해도 코드 변경이 없다.
 - 사람에게 가는 글을 만드는 곳은 그때 `Current()`를 읽는다. 많은 글을 한꺼번에 만드는 함수는 시작에 한 번 읽는다.
   - 언어는 PC 전체 설정 파일 하나라서 호출자가 언어를 실어 나르지 않는다. 그래서 함수 시그니처가 바뀌지 않는다.
   - 프로세스 안의 전역 가변 값도 없다(DESIGN §3.2).
@@ -117,7 +125,7 @@
 ### 2.2 번역
 
 - 원문 한국어 문장이 메시지 id다. 지금 문장을 그대로 두고 번역 호출로 감싼다. 그래서 `ko`는 지금과 같다.
-- 표는 Go와 콘솔이 함께 쓴다: `core/lang/<en|ja|zh-Hans|zh-Hant>/<영역>.json`. Task마다 자기 영역 파일만 고친다.
+- 표는 Go와 콘솔이 함께 쓴다: `core/lang/<code>/<영역>.json`(`ko`를 뺀 지원 언어마다). Task마다 자기 영역 파일만 고친다.
 - Go: `lang.Text(code, id)`는 번역된 포맷 문자열만 돌려준다. 호출자의 기존 `fmt.Errorf`·`Fprintf`가 그대로 포맷하므로 `%w` 체인이 유지된다.
 - 콘솔:
   - `/static/lang.js`는 서버가 요청마다 만드는 leaf 모듈이다. 현재 사전과 `t(id, ...args)`, `langCode`를 export한다.
@@ -133,7 +141,7 @@
    - 보간된 값(예: `병합 tree gate · run 3`)은 이미 하던 파싱 뒤 부분만 번역한다.
    - 사람용 출력 문장이 판정 신호를 겸하면, 신호를 구조 필드로 따로 보내고 문장은 번역한다. 예: 프로젝트 추가 결과의 `목록: WARN`. `projectWriteResult`가 `warn` 필드를 보내고, 콘솔은 그 필드로 판정한다. 생산과 소비 전환은 한 Task에서 한다(§2.6).
    - 여러 곳이 같은 값을 보이면 표시 번역은 함수 하나가 맡는다. 예: quota 라벨은 `quotaLabelText`가 맡는다. 콘솔은 `/api/quotas`의 `label_text`를 보이고, Telegram `/status`도 같은 함수를 쓴다.
-2. **어느 언어로 쓰였는지 모르는 글을 읽을 때는 다섯 언어를 모두 받는다(`lang.All`).** 대상은 다음과 같다.
+2. **어느 언어로 쓰였는지 모르는 글을 읽을 때는 모든 지원 언어를 받는다(`lang.All`).** 대상은 다음과 같다.
    - 사람이 쓴 Telegram 답장
    - 보낸 뒤 판독하는 승인 카드
    - retro 카드 본문 라벨(`UpdateCard`도 같은 검사)
@@ -186,7 +194,7 @@
 
 ## 4. Task
 
-모든 Task의 spec에 "전체 검사는 gate가 한다"를 쓴다. 새 최상위 테스트를 더하는 Task는 `docs/core/TESTS.md`를 허용 경로와 touches에 둔다(`docs/`는 `limits.shared_paths`). 표 경로 `core/lang/<l>/<영역>.json`은 en·ja·zh-Hans·zh-Hant 네 파일이다.
+모든 Task의 spec에 "전체 검사는 gate가 한다"를 쓴다. 새 최상위 테스트를 더하는 Task는 `docs/core/TESTS.md`를 허용 경로와 touches에 둔다(`docs/`는 `limits.shared_paths`). 표 경로 `core/lang/<l>/<영역>.json`은 `ko`를 뺀 지원 언어마다 하나씩, 지금은 en·ja·zh-Hans·zh-Hant 네 파일이다.
 
 1. **`lang-base` — 언어 값과 번역 장치를 둔다** (약 230줄)
    - 읽을 절: DESIGN §2, §3.1·§3.2, §10, §11.6, §18.4·§18.9·§18.11, 이 설계 §2.1·§2.2·§2.4.
@@ -384,3 +392,30 @@
     - touches: 위 production 파일, 역할 계약, 문서
     - deps: `lang-base`, `lang-notice` (다른 언어 라벨로 카드를 고치기 전에 다섯 언어 판독이 있어야 한다)
     - brief — 왜: 출력 언어는 instructions와 계약이 정한다. 무엇을: `prepareSpec` 한 곳의 `# Language`와 계약 문구. 어떻게: run 시작에 `Current()`를 읽는다.
+
+13. **`lang-list` — 지원 언어 목록을 표 디렉터리에서 읽는다** (약 60줄)
+    - 읽을 절: DESIGN §18.9·§18.11, 이 설계 §0(지원 언어)·§2.1.
+    - 부족한 것: 착륙한 `lang-base`는 지원 언어를 다섯 곳에 고정했다.
+      - `core/lang/language.go`의 `valid`
+      - `core/lang/tables.go`의 embed 패턴·`Name`·`All`
+      - `cmd/theora/console_write.go`의 허용 값 검사
+      - `cmd/theora/console/console.js.d/22-header.js`의 메뉴 배열
+      - 언어를 나열한 테스트
+
+      그래서 언어를 더하려면 코드를 고쳐야 한다(사용자 요청 2026-10-24: "언어 목록을 표 디렉터리에서 읽도록").
+    - 완료 조건 테스트: `TestLanguageSetting`과 `TestLanguageTables`의 §0 단언.
+      - `Languages()`는 표 디렉터리와 각 `name.txt`를 돌려준다(`ko` 먼저, 나머지는 코드순).
+      - 디렉터리 하나를 더한 표 파일 시스템 fixture에서 그 언어가 `Languages`·`Read`·`All`·표 검사에 코드 변경 없이 나타난다.
+      - `POST /settings/language`는 목록에 없는 코드를 400으로 거부한다.
+      - 지구본 메뉴는 `/static/lang.js`가 내보내는 목록으로 그린다.
+    - 변경 허용 경로:
+      - `core/lang/language.go`, `core/lang/tables.go`, `core/lang/language_test.go`
+      - `core/lang/ko/name.txt`, `core/lang/en/name.txt`, `core/lang/ja/name.txt`, `core/lang/zh-Hans/name.txt`, `core/lang/zh-Hant/name.txt`
+      - `cmd/theora/console_api.go` (번역 안 함: `/static/lang.js`의 언어 목록)
+      - `cmd/theora/console_write.go` (번역 안 함: 허용 값)
+      - `cmd/theora/console/console.js.d/22-header.js` (번역 안 함: 메뉴 항목)
+      - `cmd/theora/language_contract_test.go`, `cmd/theora/console_language_test.mjs`
+      - `docs/core/design/11-config.md`, `docs/core/design/18-console.md`
+    - touches: 위 production 파일과 문서
+    - deps: `lang-cli`, `lang-detail` (같은 파일을 고치는 Task 뒤)
+    - brief — 왜: 언어를 더할 때 코드를 고치지 않게 한다. 무엇을: 고정 목록 다섯 곳을 `Languages()` 하나로 바꾼다. 어떻게: embed한 디렉터리 목록과 `name.txt`를 읽고, 표 로딩은 `*.json`만 읽는다.
