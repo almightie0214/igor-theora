@@ -316,6 +316,7 @@ func TestConsoleDesign(t *testing.T) {
 
 func TestConsoleEngine(t *testing.T) {
 	testHome(t)
+	t.Run("ParentUIContext", caseParentUIContext)
 	t.Run("ConsoleEngineMenuStart", caseConsoleEngineMenuStart)
 	t.Run("ConsoleEngineSignals", caseConsoleEngineSignals)
 	t.Run("ConsoleEngineObservation", caseConsoleEngineObservation)

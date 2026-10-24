@@ -46,9 +46,13 @@ func clearChildCandidate(ctx context.Context, deps engine.Deps) (err error) {
 	if err != nil || !exists {
 		return err
 	}
+	return clearCandidateBinary(deps.BinaryPath)
+}
+
+func clearCandidateBinary(binary string) (err error) {
 	// The installing parent owns this lock until it has observed a quick failure or steady operation.
 	// Waiting here would keep that parent from observing this child's exit.
-	release, acquired, err := codex.TryLockFile(deps.BinaryPath + ".lock")
+	release, acquired, err := codex.TryLockFile(binary + ".lock")
 	if err != nil {
 		return err
 	}
@@ -56,7 +60,7 @@ func clearChildCandidate(ctx context.Context, deps engine.Deps) (err error) {
 		return errors.New("binary installation in progress")
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	err = os.Remove(deps.BinaryPath + ".new")
+	err = os.Remove(binary + ".new")
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -85,6 +89,15 @@ type childSignals struct {
 }
 
 type pollRequests struct{ all, hive bool }
+
+func (s *childSignals) isHalted() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.halted
+}
 
 func (s *childSignals) check() {
 	if s.control() {

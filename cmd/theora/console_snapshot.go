@@ -483,6 +483,10 @@ func consoleEngineView(ctx context.Context, project string) consoleRow {
 }
 
 func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
+	return consoleEngineFromGit(ctx, project, engine.BinaryRevision(), consoleGitMetadata)
+}
+
+func consoleEngineFromGit(ctx context.Context, project, current string, metadata gitMetadata) (consoleRow, error) {
 	if consoleHashError != nil {
 		return nil, fmt.Errorf("hash console files: %w", consoleHashError)
 	}
@@ -505,7 +509,7 @@ func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
 			pid, restarting = parent.PID, true
 		}
 	}
-	row := consoleRow{"rebuild": nil, "state": status, "pid": pid, "restarting": restarting, "revision": revision, "ui_revision": engine.BinaryRevision(), "ui_page": consolePageHash, "ui_style": consoleStyleHash, "next_ready": false, "restarts": parent.Restarts, "last_exit": parent.LastExit, "stopped_at": parent.StoppedAt, "stop_reason": parent.StopReason, "auth_paused": nil, "push_failed": nil}
+	row := consoleRow{"rebuild": nil, "state": status, "pid": pid, "restarting": restarting, "revision": revision, "ui_revision": current, "ui_page": consolePageHash, "ui_style": consoleStyleHash, "next_ready": false, "restarts": parent.Restarts, "last_exit": parent.LastExit, "stopped_at": parent.StoppedAt, "stop_reason": parent.StopReason, "auth_paused": nil, "push_failed": nil}
 	if raw := state["auth_paused"]; len(raw) > 0 && string(raw) != "null" {
 		row["auth_paused"] = raw
 	}
@@ -524,7 +528,9 @@ func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
 		return nil, fmt.Errorf("decode touch_waits: %w", err)
 	}
 	row["touch_waits"] = waits
-	row["next_ready"] = consoleNextReady(ctx, project, engine.BinaryRevision(), parent, consoleGitMetadata)
+	var source string
+	_ = json.Unmarshal(state["source_project"], &source)
+	row["next_ready"] = consoleNextReady(ctx, source, current, parent, metadata)
 	consoleEngineUpdate(state, row)
 	return row, nil
 }
@@ -541,7 +547,7 @@ func consoleEngineUpdate(state map[string]json.RawMessage, row consoleRow) {
 }
 
 func consoleNextReady(ctx context.Context, project, current string, parent parentState, metadata gitMetadata) bool {
-	if current == "" || parent.Installed == "" || current == parent.Installed {
+	if project == "" || current == "" || parent.Installed == "" || current == parent.Installed {
 		return false
 	}
 	_, err := metadata(ctx, project, "merge-base", "--is-ancestor", current, parent.Installed)

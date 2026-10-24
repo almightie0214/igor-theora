@@ -191,6 +191,7 @@ func caseConsoleEngineSignals(t *testing.T) {
 }
 
 func caseConsoleEngineObservation(t *testing.T) {
+	t.Run("source-project", caseConsoleHostSource)
 	testHome(t)
 	a, sa, b, _, id, _, _ := consoleExecutionFixture(t)
 	root, err := engineRoot()

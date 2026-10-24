@@ -57,6 +57,7 @@ func caseUIExitOnStateNotice(t *testing.T) {
 	defer cancel()
 	expected := c.binary
 	t.Run("installed-revision", uiInstalledRevision)
+	t.Run("source-project", uiSourceRevision)
 	f.set(0, 10, true)
 	c.signals.change(c.home, []string{"run.state"})
 	alarm := nextUIAlarm(t, f, 15*time.Second)

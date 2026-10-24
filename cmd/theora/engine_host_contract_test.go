@@ -34,6 +34,7 @@ func TestEngineHost(t *testing.T) {
 	t.Run("registry wakes home", caseProjectRegistryHomeWake)
 	t.Run("events exclusion", caseEventsEngineLock)
 	t.Run("source startup correction", hostStartupFailure)
+	t.Run("shutdown signal meaning", caseHostShutdown)
 }
 
 type hostModel struct {

@@ -36,14 +36,14 @@ func runConfigurationError(err error) bool {
 	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid) || errors.Is(err, errRunHarnessMissing) || errors.Is(err, errRunHarnessUnreadable) || errors.Is(err, gitops.ErrSymbolicTheoraRef)
 }
 
-func startRun(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger) (int, error) {
+func startRun(ctx context.Context, a arguments, out, stderr io.Writer, logger *slog.Logger) (int, error) {
 	if a.child {
-		if err := checkChildExecution(ctx, cfg.Project.Path); err != nil {
-			return runChild(ctx, cfg.Project.Path, err)
+		if err := checkChildExecution(ctx, a.project); err != nil {
+			return runChild(ctx, a.project, err)
 		}
-		return runChild(ctx, cfg.Project.Path, runHost(ctx, a, logger))
+		return runChild(ctx, a.project, runHost(ctx, a, logger))
 	}
-	return runCommand(ctx, cfg, a, out, stderr, logger)
+	return runCommand(ctx, a, out, stderr, logger)
 }
 
 func runHosting(ctx context.Context, repo runRepository, cfg config.Config, logger *slog.Logger, checkGh func(context.Context, string) error) (engine.Hosting, error) {

@@ -237,11 +237,7 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 		if err := executionRunFlags(a); err != nil {
 			return 2, err
 		}
-		root, err := engineRoot()
-		if err != nil {
-			return 1, err
-		}
-		return startRun(ctx, config.Config{Project: config.Project{Path: root}}, a, out, stderr, logger)
+		return startRun(ctx, a, out, stderr, logger)
 	}
 	if code, done, err := dispatchSettingsFree(ctx, a, cwd, out, stderr); done {
 		return code, err

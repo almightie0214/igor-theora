@@ -64,11 +64,6 @@ type parentFailures struct{ at []time.Time }
 
 func runParent(ctx context.Context, cfg config.Config, args []string, opts parentOptions) (code int, err error) {
 	started := opts.clock.Now()
-	root, err := engineRoot()
-	if err != nil {
-		return 1, err
-	}
-	cfg.Project.Path = root
 	release, err := lockEngineFile("parent")
 	if err != nil {
 		return 2, err
@@ -243,12 +238,12 @@ func (w *childStderr) Write(p []byte) (int, error) {
 	return w.out.Write(p)
 }
 
-func runCommand(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger) (int, error) {
+func runCommand(ctx context.Context, a arguments, out, stderr io.Writer, logger *slog.Logger) (int, error) {
 	binary, err := binaryEntry()
 	if err != nil {
 		return 1, err
 	}
-	return runParent(ctx, cfg, a.childArgs, parentOptions{binary: binary, stdin: os.Stdin, stdout: out, stderr: stderr, clock: clock{}, logger: logger})
+	return runParent(ctx, config.Config{Project: config.Project{Path: a.project}}, a.childArgs, parentOptions{binary: binary, stdin: os.Stdin, stdout: out, stderr: stderr, clock: clock{}, logger: logger})
 }
 
 func runChild(ctx context.Context, project string, err error) (int, error) {

@@ -394,8 +394,9 @@ func (h *engineHost) writeStateLocked() error {
 	}
 	data, err := json.Marshal(struct {
 		engine.HostState
-		Projects []hostProjectState `json:"projects"`
-	}{state, rows})
+		Projects      []hostProjectState `json:"projects"`
+		SourceProject string             `json:"source_project"`
+	}{state, rows, h.sourceProjectLocked()})
 	if err != nil {
 		return err
 	}
@@ -492,10 +493,16 @@ func (h *engineHost) Run(ctx context.Context) (err error) {
 			closeErr = errors.Join(closeErr, <-p.left)
 			delete(h.projects, key)
 		}
+		var switching *engine.ErrRestartInto
+		if h.replace.project("").Pending() && (!errors.As(err, &switching) || h.signals.isHalted()) {
+			closeErr = errors.Join(closeErr, clearCandidateBinary(h.binary))
+		}
 		closeErr = errors.Join(closeErr, h.quota.Close())
 		if closeErr != nil {
 			h.logger.Warn("host shutdown failed", "cause", err, "error", closeErr)
 			err = closeErr
+		} else if h.signals.isHalted() && errors.Is(err, context.Canceled) {
+			err = &engine.ErrRestartInto{}
 		}
 	}()
 	if err := h.refresh(ctx); err != nil {

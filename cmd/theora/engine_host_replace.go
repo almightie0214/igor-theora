@@ -52,6 +52,13 @@ func (h *engineHost) assignSource(key string) {
 	}
 }
 
+// stateMu keeps the published path paired with the source owner's project observation.
+func (h *engineHost) sourceProjectLocked() string {
+	h.replace.mu.Lock()
+	defer h.replace.mu.Unlock()
+	return h.states[h.replace.source].Path
+}
+
 func (r *hostReplace) setSource(key string) {
 	r.mu.Lock()
 	r.source = key

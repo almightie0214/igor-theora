@@ -206,7 +206,7 @@ func parentUnsupportedChild(t *testing.T) {
 				if err := writeParentState(parentState{PID: os.Getpid(), ExecutionContract: 1, Protocol: tc.protocol}); err != nil {
 					t.Fatal(err)
 				}
-				return startRun(ctx, config.Default(dir, ""), arguments{child: true}, io.Discard, io.Discard, opts.logger)
+				return startRun(ctx, arguments{child: true, project: dir}, io.Discard, io.Discard, opts.logger)
 			}
 			var code int
 			var err error
