@@ -18,33 +18,46 @@ import (
 func serveConsole(ctx context.Context, s *store.Store, project, address, wake string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	return serveConsoleControl(ctx, cancel, s, project, address, wake, newConsoleControl(ctx, project, wake, newConsoleSignals()))
+	control := newConsoleControl(ctx, project, wake, newConsoleSignals())
+	return control.serveConsole(ctx, cancel, s, address, wake)
 }
 
-func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *store.Store, project, address, wake string, control *consoleControl) error {
-	defer func() { cancel(); control.joinPortalLogins() }()
+func (c *consoleControl) serveConsole(ctx context.Context, cancel context.CancelFunc, s *store.Store, address, wake string) error {
+	next, err := serveConsoleControl(ctx, cancel, s, c.home, address, wake, c)
+	if err == nil && next != "" {
+		_, wait, startErr := c.start(next, []string{"ui"}, c.home, "ui.log")
+		if startErr != nil {
+			return startErr
+		}
+		go func() { _ = wait() }()
+	}
+	return err
+}
+
+func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *store.Store, project, address, wake string, control *consoleControl) (string, error) {
+	defer func() { cancel(); control.joinWork() }()
 	listener, err := listenConsole(ctx, address)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer listener.Close()
 	closeHub, err := startChangeHub(ctx, project, control.signals)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer closeHub()
 	pidPath := runtimePath(project, "ui.pid")
 	if err := writeRuntimeSignal(project, "ui.pid"); err != nil {
-		return err
+		return "", err
 	}
 	if err := os.WriteFile(pidPath, []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
-		return err
+		return "", err
 	}
 	defer removeUIPID(pidPath, os.Getpid())
 	signals := control.signals
 	stopWatches, err := signals.watchProjects(ctx, project)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer stopWatches()
 	telegramDone := make(chan struct{})
@@ -52,40 +65,56 @@ func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *stor
 	noticesDone := make(chan struct{})
 	go func() { defer close(noticesDone); control.telegram.watch(ctx, s) }()
 	defer func() { cancel(); <-telegramDone; <-noticesDone }()
-	server := &http.Server{Handler: uiHandlerControl(s, project, listener.Addr().String(), wake, signals, control), ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
+	server := &http.Server{Handler: control.handler(uiHandlerControl(s, project, listener.Addr().String(), wake, signals, control)), ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
-	next, serveErr := consoleUIExit(ctx, control, done)
-	if serveErr != nil {
-		return serveErr
-	}
+	next, exitErr := consoleUIExit(ctx, control, done)
 	if next != "" {
 		signals.publish(4)
 		_ = (clock{}).Wait(ctx, time.Second)
 	}
-	// Cancel SSE, login, and watch before Shutdown waits for active handlers.
+	// Close admission before Shutdown; Close alone does not wait for handlers.
 	cancel()
-	control.joinPortalLogins()
-	shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	control.mu.Lock()
+	control.closing = true
+	control.mu.Unlock()
+	shutdown, stop := context.WithTimeout(context.Background(), control.shutdownWait)
 	defer stop()
-	err = server.Shutdown(shutdown)
-	if err != nil {
+	err = exitErr
+	if shutdownErr := server.Shutdown(shutdown); shutdownErr != nil {
+		control.logger.Warn("ui shutdown forced", "error", shutdownErr)
 		err = errors.Join(err, server.Close())
 	}
-	if serveErr := <-done; !errors.Is(serveErr, http.ErrServerClosed) {
-		err = errors.Join(err, serveErr)
-	}
-	<-telegramDone
-	<-noticesDone
-	removeUIPID(pidPath, os.Getpid())
-	if err == nil && next != "" {
-		_, wait, startErr := control.start(next, []string{"ui"}, project, "ui.log")
-		if startErr != nil {
-			return startErr
+	if exitErr == nil {
+		if serveErr := <-done; !errors.Is(serveErr, http.ErrServerClosed) {
+			err = errors.Join(err, serveErr)
 		}
-		go func() { _ = wait() }()
 	}
-	return err
+	control.joinWork()
+	return next, err
+}
+
+func (c *consoleControl) handler(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.mu.Lock()
+		if c.closing || c.ctx.Err() != nil {
+			c.mu.Unlock()
+			uiRequestError(w, r, lang.Text(lang.Current(), "UI가 종료 중입니다"), http.StatusServiceUnavailable)
+			return
+		}
+		c.workWG.Add(1)
+		c.mu.Unlock()
+		defer c.workWG.Done()
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (c *consoleControl) joinWork() {
+	// Serialize the last admission with Wait, including logins after their HTTP response.
+	c.mu.Lock()
+	c.closing = true
+	c.mu.Unlock()
+	c.workWG.Wait()
 }
 
 type consoleUIUpdate struct {

@@ -35,7 +35,7 @@ func newPortalConsole(t *testing.T) (string, *consoleControl, http.Handler, stri
 	dir, _, c, h := writeConsole(t)
 	ctx, cancel := context.WithCancel(contractContext(t))
 	c.ctx = ctx
-	t.Cleanup(func() { cancel(); c.joinPortalLogins() })
+	t.Cleanup(func() { cancel(); c.joinWork() })
 	c.engineState = func(context.Context, string) (consoleRow, error) { return consoleRow{"state": "stopped"}, nil }
 	c.wakeEngine = func(string, string) {}
 	c.openLogin = func(context.Context, string, string) error { return nil }
@@ -141,7 +141,7 @@ func casePortalLoginSaved(t *testing.T) {
 			}
 			checkPortalHeld(t, h, session)
 			close(closeWindow)
-			c.portalWG.Wait()
+			c.workWG.Wait()
 			awaitSignal(t, changes)
 			awaitSignal(t, wakes)
 			checkPortalSaved(t, h, session, c.now())
@@ -287,7 +287,7 @@ func casePortalLoginErrors(t *testing.T) {
 				}
 			}))
 			defer srv.Close()
-			defer func() { cancel(); c.portalWG.Wait() }()
+			defer func() { cancel(); c.workWG.Wait() }()
 			c.portalBase = srv.URL
 			if tc.name == "organization deadline" {
 				c.portalClient = client
@@ -309,7 +309,7 @@ func casePortalLoginErrors(t *testing.T) {
 				awaitSignal(t, entered)
 				close(tick)
 			}
-			c.portalWG.Wait()
+			c.workWG.Wait()
 			state := portalLoginView(t, h, "hive")
 			if state.Pending || state.Error != tc.want {
 				t.Fatal(state, tc.want)
@@ -349,7 +349,7 @@ func casePortalLoginKeys(t *testing.T) {
 		}
 	}
 	cancel()
-	c.joinPortalLogins()
+	c.joinWork()
 	for _, key := range []string{"hive", "hive-2"} {
 		if state := portalLoginView(t, h, key); state.Pending {
 			t.Fatal("one account did not join", key, state)
@@ -378,12 +378,21 @@ func casePortalLoginCancel(t *testing.T) {
 	awaitSignal(t, opened)
 	cancel()
 	joined := make(chan struct{})
-	go func() { c.joinPortalLogins(); close(joined) }()
+	go func() { c.joinWork(); close(joined) }()
 	awaitSignal(t, joined)
 	awaitSignal(t, ended)
 	state := portalLoginView(t, h, "hive")
 	if state.Pending {
 		t.Fatal(state)
+	}
+	c.ctx = contractContext(t)
+	c.openLogin = func(context.Context, string, string) error {
+		t.Error("closed UI started portal login")
+		return nil
+	}
+	refused := consolePost(h, "/provider/portal", `{"provider":"hive","key":"hive"}`)
+	if refused.Code != 409 || !strings.Contains(refused.Body.String(), "UI가 종료 중입니다") {
+		t.Fatal(refused.Code, refused.Body)
 	}
 	assertFileAbsent(t, session)
 	release, err := codex.LockFile(contractContext(t), portalLockPath(session))
@@ -466,7 +475,7 @@ func caseClaudePortalLogin(t *testing.T) {
 				return opts
 			}
 			portalPost(t, h, "/provider/portal", `{"provider":"claude","key":"claude"}`, 202)
-			c.portalWG.Wait()
+			c.workWG.Wait()
 			for _, want := range []string{"/models", "/api/organizations/key-organization/prepaid/credits"} {
 				select {
 				case got := <-calls:
@@ -532,7 +541,7 @@ func caseClaudePortalOrgCancel(t *testing.T) {
 		t.Fatal("unanswered organization request did not remain pending", state)
 	}
 	cancel()
-	c.portalWG.Wait()
+	c.workWG.Wait()
 	state := portalLoginView(t, h, "claude")
 	if state.Pending || state.Error == "" {
 		t.Fatal("canceled organization request did not end login", state)
@@ -541,7 +550,7 @@ func caseClaudePortalOrgCancel(t *testing.T) {
 	c.ctx = contractContext(t)
 	c.openLogin = func(context.Context, string, string) error { return errBrowserMissing }
 	portalPost(t, h, "/provider/portal", `{"provider":"claude","key":"claude"}`, 202)
-	c.portalWG.Wait()
+	c.workWG.Wait()
 	if state := portalLoginView(t, h, "claude"); state.Pending || state.Error != errBrowserMissing.Error() {
 		t.Fatal("canceled login retained its pending state or portal lock", state)
 	}

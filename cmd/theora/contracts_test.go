@@ -797,6 +797,8 @@ func TestTelegramNotices(t *testing.T) {
 func TestUILifecycle(t *testing.T) {
 	testHome(t)
 	t.Run("restartBrowser", restartBrowser)
+	t.Run("shutdown", caseUIShutdown)
+	t.Run("shutdown work", caseUIShutdownWork)
 	t.Run("UIExitOnStateNotice", caseUIExitOnStateNotice)
 	t.Run("UIExitStateDeadlineReset", caseUIExitStateDeadlineReset)
 	t.Run("ConsoleEngineMenuRestart", caseConsoleEngineMenuRestart)
