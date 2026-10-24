@@ -14,7 +14,7 @@ function bulkTarget(scope,source,goal='',control=state.browse?.execution?.[sourc
  if(!source || control?.contract!==1 || scope==='goal' && goal.startsWith('theora-'))return;
  const project=state.projects.find(p=>p.id===source);
  const title=boardData()?.goals?.find(g=>g.project===source && g.id===goal);
- return executionUI().decorate({project:source,goal,execution_scope:scope,execution_control:control,execution_name:[project?.name||source,scope==='goal'?V.goalLabel(title||{id:goal,title:goal},true):'프로젝트'].join(' · ')});
+ return executionUI().decorate({project:source,goal,execution_scope:scope,execution_control:control,execution_name:[project?.name||source,scope==='goal'?V.goalLabel(title||{id:goal,title:goal},true):t('프로젝트')].join(' · ')});
 }
 function projectOperations() {
  const box=$('project-operations'), p=state.projects.find(p=>p.id===state.project);
@@ -51,14 +51,14 @@ function bulkSentence(button) {
  const project=state.projects.find(p=>p.id===source);
  const goalRow=boardData()?.goals?.find(g=>(g.project||source)===source && g.id===goal);
  const name=scope==='goal'?(goalRow?.title||goal):(project?.name||source);
- const verb=action==='stop'?'일시정지':'시작';
- const extra=action==='start'?' 필요한 미완료 선행 Task도 함께 시작합니다.':scope==='project'?' 자동시작도 꺼집니다.':'';
- return `${name} 의 미완료 Task 전체를 ${verb}할까요?${extra}`;
+ const verb=action==='stop'?t('일시정지'):t('시작');
+ const extra=action==='start'?t(' 필요한 미완료 선행 Task도 함께 시작합니다.'):scope==='project'?t(' 자동시작도 꺼집니다.'):'';
+ return t('{0} 의 미완료 Task 전체를 {1}할까요?{2}',name,verb,extra);
 }
 function askBulk(button) {
  if($('confirm-dialog'))return;
  const dialog=document.createElement('dialog');dialog.id='confirm-dialog';
- const verb=button.dataset.executionAction==='stop'?'일시정지':'시작';
+ const verb=button.dataset.executionAction==='stop'?t('일시정지'):t('시작');
  dialog.innerHTML=V.dialogShell({title:verb,note:bulkSentence(button),confirm:verb,cancelAction:'confirm-cancel',confirmAction:'confirm-ok'});
  dialog.dataset.scope=button.dataset.executionScope;dialog.dataset.source=button.dataset.executionSource;dialog.dataset.goal=button.dataset.target||'';dialog.dataset.exec=button.dataset.executionAction;dialog.dataset.inGoal=button.closest('#goal-data')?'1':'';
  dialog.returnFocus=button;
@@ -78,7 +78,7 @@ async function confirmBulk() {
 }
 const groupOrder=['running','blocked','pending'];
 const groupActionOf=status=>status==='running'?'stop':'start';
-const groupVerb=action=>action==='stop'?'정지':'시작';
+const groupVerb=action=>action==='stop'?t('정지'):t('시작');
 function projectName(id) {return state.projects.find(p=>p.id===id)?.name||id;}
 const groupExcluded=t=>!!t.closed || V.taskEnded(t) || (t.goal||'').startsWith('theora-');
 function groupMember(t,status) {
@@ -91,10 +91,10 @@ function groupMember(t,status) {
  return !!t.execution?.active || !!t.execution?.selected;
 }
 function groupReason(row) {
- if(!row)return '대상을 찾을 수 없습니다.';
- if(row.execution_control?.contract!==1 || !row.execution_control.available)return '실행 제어를 사용할 수 없습니다.';
- if(row.execution?.stopping)return '일시정지 확인을 기다리는 중입니다.';
- if(row.execution_busy)return '이미 진행 중인 요청이 있습니다.';
+ if(!row)return t('대상을 찾을 수 없습니다.');
+ if(row.execution_control?.contract!==1 || !row.execution_control.available)return t('실행 제어를 사용할 수 없습니다.');
+ if(row.execution?.stopping)return t('일시정지 확인을 기다리는 중입니다.');
+ if(row.execution_busy)return t('이미 진행 중인 요청이 있습니다.');
  return '';
 }
 function groupPlan(status,project='') {
@@ -118,8 +118,8 @@ function groupAction(status,project='') {
  const plan=groupPlan(status,project);if(!plan?.contract)return null;
  const verb=groupVerb(plan.action), busy=state.groupBusy.has(plan.key), blocked=plan.blocked.length;
  return {status,key:plan.key,label:verb,busy,
-  name:[project?projectName(project):'',V.statusName(status),'묶음',plan.targets.length+'개',verb,busy?'요청 중…':''].filter(Boolean).join(' '),
-  title:[verb+' · 현재 필터에 맞는 '+V.statusName(status)+' Task '+plan.targets.length+'개',blocked?'실행할 수 없는 '+blocked+'개':''].filter(Boolean).join(' · ')+' · 확인한 뒤 요청합니다.',
+  name:[project?projectName(project):'',V.statusName(status),t('묶음'),t('{0}개',plan.targets.length),verb,busy?t('요청 중…'):''].filter(Boolean).join(' '),
+  title:[t('{0} · 현재 필터에 맞는 {1} Task {2}개',verb,V.statusName(status),plan.targets.length),blocked?t('실행할 수 없는 {0}개',blocked):''].filter(Boolean).join(' · ')+' · '+t('확인한 뒤 요청합니다.'),
   disabled:busy || !plan.targets.length && !blocked};
 }
 function askGroup(button) {
@@ -132,7 +132,7 @@ function askGroup(button) {
  dialog.dataset.groupAction=key;dialog.groupPlan=plan;
  dialog.addEventListener('close',()=>{dialog.remove();queueMicrotask(()=>groupFocus(key)?.focus({preventScroll:true}));});
  document.body.append(dialog);dialog.showModal();
- if(plan.blocked.length){const ok=dialog.querySelector('[data-action="confirm-ok"]');ok.disabled=true;ok.title='실행할 수 없는 Task가 있어 보내지 않습니다.';}
+ if(plan.blocked.length){const ok=dialog.querySelector('[data-action="confirm-ok"]');ok.disabled=true;ok.title=t('실행할 수 없는 Task가 있어 보내지 않습니다.');}
 }
 function nextGroupFold(key) {
  const [project,status]=key.includes('|')?key.split('|'):['',key];
@@ -155,9 +155,9 @@ function groupLatest(ref) {
  return row && !V.taskEnded(row)?executionTask({...row,project:ref.project,execution_control:view.execution}):null;
 }
 function groupOutcomeText(action,outcome) {
- const parts=[groupVerb(action)+' '+outcome.total+'개 중 접수 '+outcome.accepted];
- for(const [key,label] of [['refused','거부'],['unconfirmed','미확인'],['unsent','미전송']])if(outcome[key])parts.push(label+' '+outcome[key]);
- if(outcome.accepted)parts.push('실제 상태는 SSE로 확인합니다');
+ const parts=[t('{0} {1}개 중 접수 {2}',groupVerb(action),outcome.total,outcome.accepted)];
+ for(const [key,label] of [['refused',t('거부')],['unconfirmed',t('미확인')],['unsent',t('미전송')]])if(outcome[key])parts.push(label+' '+outcome[key]);
+ if(outcome.accepted)parts.push(t('실제 상태는 SSE로 확인합니다'));
  const fail=outcome.failed;
  return {text:parts.join(' · ')+(fail?` · ${projectName(fail.project)} ${fail.target}: ${fail.reason}`:''),bad:!!fail};
 }
@@ -172,9 +172,9 @@ async function runGroup(plan) {
  let outcome=null,text='',bad=false;
  try {
   const stale=plan.targets.map(t=>[t,groupLatest(t)]).find(([,row])=>groupReason(row));
-  if(stale) {bad=true;text=verb+' 요청을 보내지 않았습니다 · '+projectName(stale[0].project)+' '+V.taskLabel(stale[0],false)+': '+groupReason(stale[1]);}
+  if(stale) {bad=true;text=t('{0} 요청을 보내지 않았습니다',verb)+' · '+projectName(stale[0].project)+' '+V.taskLabel(stale[0],false)+': '+groupReason(stale[1]);}
   else outcome=await executionUI().commandGroup(plan.targets.map(t=>({project:t.project,goal:t.goal||'',id:t.id,seq:t.seq||0})),action,groupLatest);
- } catch(error) {bad=true;text=verb+' 요청을 시작하지 못했습니다: '+error.message;}
+ } catch(error) {bad=true;text=t('{0} 요청을 시작하지 못했습니다: {1}',verb,error.message);}
  if(outcome) {const result=groupOutcomeText(action,outcome);text=result.text;bad=result.bad;}
  state.groupBusy.delete(key);
  state.groupResult={text,bad};paintGroupBoard();

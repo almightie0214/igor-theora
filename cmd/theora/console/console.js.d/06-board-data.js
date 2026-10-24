@@ -8,7 +8,7 @@ function browseHeader(data=state.browse) {
  const projects=state.projects;
  $('title').textContent=screenByName(screen)?.title??'';
  $('project-list').innerHTML=projects.map(p=>`<a href="/tasks?project=${V.esc(p.id)}" class="${state.project===p.id?'active':''}" title="${V.esc(p.path)}"><span data-user class="avatar">${V.esc(p.name[0])}</span><span data-user>${V.esc(p.name)}</span></a>`).join('');
- const options='<option value="">전체 프로젝트</option>'+projects.map(p=>`<option data-user value="${V.esc(p.id)}">${V.esc(p.name)}</option>`).join('');
+ const options=`<option value="">${V.esc(t('전체 프로젝트'))}</option>`+projects.map(p=>`<option data-user value="${V.esc(p.id)}">${V.esc(p.name)}</option>`).join('');
  if($('project-filter').innerHTML!==options)$('project-filter').innerHTML=options;
  $('project-filter').value=state.project;
  for(const link of document.querySelectorAll('#sidebar nav a,#bottom-tabs a,#bottom-menu a'))link.classList.toggle('active',link.getAttribute('href')==='/'+screen && !state.project);
@@ -16,7 +16,7 @@ function browseHeader(data=state.browse) {
   for(const key of ['running','blocked','pending'])document.querySelector(`#counts [data-count="${key}"] strong`).textContent=data?(key==='pending'?data.counts.pending+data.counts.ready:data.counts[key]):'—';
   $('done-count').textContent=data?.counts.done??'—';document.querySelector('#counts a').href=listPath('/done');
  }
- if(data?.partial)toast('일부 프로젝트 조회 불가: '+[data.registry_error,...data.projects.filter(p=>p.error).map(p=>p.name+': '+p.error)].filter(Boolean).join(' · '),'error','partial');
+ if(data?.partial)toast(t('일부 프로젝트 조회 불가: {0}',[data.registry_error,...data.projects.filter(p=>p.error).map(p=>p.name+': '+p.error)].filter(Boolean).join(' · ')),'error','partial');
  else if(data)closeToast('partial');
 }
 const sourceViews=new Map(), sourceControls=new Map();

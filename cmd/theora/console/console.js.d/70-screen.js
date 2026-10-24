@@ -58,7 +58,7 @@ function paintDesignUnread() {
  for(const badge of document.querySelectorAll('[data-design-unread]')) {
   badge.textContent=String(total);badge.hidden=total===0;
   const link=badge.closest('a');
-  if(total>0)link.setAttribute('aria-label',`대화 · 읽지 않은 답 ${total}개`);
+  if(total>0)link.setAttribute('aria-label',t('대화 · 읽지 않은 답 {0}개',total));
   else link.removeAttribute('aria-label');
  }
 }
@@ -156,7 +156,7 @@ function syncPolling() {
 }
 let events;
 function connectScreen() {
- if(!events){events=new EventSource('/events');bindScreen(events);events.addEventListener('ui',()=>toast('UI 재시작 중','info','ui',null,true));}
+ if(!events){events=new EventSource('/events');bindScreen(events);events.addEventListener('ui',()=>toast(t('UI 재시작 중'),'info','ui',null,true));}
  syncPolling();
 }
 connectScreen();
