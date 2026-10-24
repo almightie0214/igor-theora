@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -17,6 +18,7 @@ type telegramSection struct {
 }
 
 func telegramStatus(ctx context.Context, s *store.Store, project string, now time.Time) (string, error) {
+	code := lang.Current()
 	snapshot, err := consoleSnapshot(ctx, s, project)
 	if err != nil {
 		return "", err
@@ -25,7 +27,7 @@ func telegramStatus(ctx context.Context, s *store.Store, project string, now tim
 	if err != nil {
 		return "", err
 	}
-	engine := controlLine(c) + "\n엔진 " + snapshot.Engine["state"].(string)
+	engine := controlLine(c) + lang.Text(code, "\n엔진 ") + snapshot.Engine["state"].(string)
 	for _, key := range []string{"auth_paused", "push_failed"} {
 		if v := snapshot.Engine[key]; v != nil {
 			text, _ := json.Marshal(v)
@@ -44,7 +46,7 @@ func telegramStatus(ctx context.Context, s *store.Store, project string, now tim
 		}
 		running.items = append(running.items, fmt.Sprintf("T-%d %s r%d %s", task.Seq, r.Stage, r.Round, now.Sub(r.StartedAt).Round(time.Second)))
 	}
-	inbox := telegramSection{title: fmt.Sprintf("받은편지함 %d개", len(snapshot.Inbox))}
+	inbox := telegramSection{title: fmt.Sprintf(lang.Text(code, "받은편지함 %d개"), len(snapshot.Inbox))}
 	for _, n := range snapshot.Inbox {
 		if n["kind"] == "needs_input" {
 			inbox.items = append(inbox.items, fmt.Sprintf("T-%d %s", n["seq"], strings.SplitN(n["text"].(string), "\n", 2)[0]))
@@ -59,7 +61,8 @@ func telegramStatus(ctx context.Context, s *store.Store, project string, now tim
 }
 
 func telegramQuotaStatus(ctx context.Context, s *store.Store, now time.Time) (telegramSection, error) {
-	section := telegramSection{title: "한도"}
+	code := lang.Current()
+	section := telegramSection{title: lang.Text(code, "한도")}
 	quotas, err := s.Quotas(ctx)
 	if err != nil {
 		return section, err
@@ -70,7 +73,7 @@ func telegramQuotaStatus(ctx context.Context, s *store.Store, now time.Time) (te
 			if left < 0 {
 				left = 0
 			}
-			section.items = append(section.items, fmt.Sprintf("%s %s %.1f%% · 리셋 %s · 관측 %s", q.Provider, w.Label, w.UsedPercent, left.Round(time.Second), q.ObservedAt.Format(time.RFC3339)))
+			section.items = append(section.items, fmt.Sprintf(lang.Text(code, "%s %s %.1f%% · 리셋 %s · 관측 %s"), q.Provider, quotaLabelText(w.Label), w.UsedPercent, left.Round(time.Second), q.ObservedAt.Format(time.RFC3339)))
 		}
 	}
 	return section, nil
@@ -98,7 +101,7 @@ func telegramStatusSections(sections []telegramSection) string {
 		}
 	}
 	if omitted > 0 {
-		lines = append(lines, fmt.Sprintf("… 외 %d개", omitted))
+		lines = append(lines, fmt.Sprintf(lang.Text(lang.Current(), "… 외 %d개"), omitted))
 	}
 	return strings.Join(lines, "\n")
 }

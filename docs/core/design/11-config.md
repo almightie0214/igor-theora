@@ -119,9 +119,9 @@ SaveRole·SaveShownModels·SaveRetro·SaveLimits·SaveKeepAlive·비서 설정 �
 | design-model.json | 사람이 마지막으로 고른 대화 모델의 provider·model·effort·service_tier 하나(빈 tier 생략). 창은 저장하지 않고 읽을 때 계산한다. §20.2·§20.10 |
 | `~/.theora/language.json` | PC 전체의 언어 코드 하나. 프로젝트·`project.settings`와 독립이며 `core/lang`이 읽고 쓴다. |
 
-언어 파일은 `{"language":"<code>"}`이며 `ko`·`en`·`ja`·`zh-Hans`·`zh-Hant`만 받는다. 파일이 없으면 `ko`, 읽을 수 없거나 형식·값이 잘못되면 WARN을 남기고 `ko`다. `lang.Read(home)`는 지정 홈에서, `lang.Current()`는 현재 홈에서 매번 읽으므로 저장 뒤 다음 호출에 새 값이 보이며 프로세스별 언어 상태를 두지 않는다. `lang.Save(home, code)`는 값을 검증한 뒤 같은 디렉터리의 고유 임시 파일을 rename하여 파일 전체를 교체한다. 한 값의 마지막 쓰기가 남는 방식이라 잠금이 없고, 중단된 쓰기의 임시 파일이 다음 저장을 막지 않는다. 잘못된 코드는 기존 파일을 바꾸지 않고 거부한다.
+언어 파일은 `{"language":"<code>"}`이며 내장된 `core/lang/<code>/` 표 디렉터리의 코드만 받는다. `Languages()`가 각 디렉터리의 `name.txt`에서 자기 이름을 읽어 코드와 함께 돌려주며, `ko`가 먼저이고 나머지는 코드순이다. 언어 추가는 자기 이름과 영역별 표를 담은 디렉터리 추가만으로 이루어지고 허용 값 목록을 코드에 따로 두지 않는다. 파일이 없으면 `ko`, 읽을 수 없거나 형식·값이 잘못되면 WARN을 남기고 `ko`다. `lang.Read(home)`는 지정 홈에서, `lang.Current()`는 현재 홈에서 매번 읽으므로 저장 뒤 다음 호출에 새 값이 보이며 프로세스별 언어 상태를 두지 않는다. `lang.Save(home, code)`는 값을 검증한 뒤 같은 디렉터리의 고유 임시 파일을 rename하여 파일 전체를 교체한다. 한 값의 마지막 쓰기가 남는 방식이라 잠금이 없고, 중단된 쓰기의 임시 파일이 다음 저장을 막지 않는다. 잘못된 코드는 기존 파일을 바꾸지 않고 거부한다.
 
-번역 표는 `core/lang/<en|ja|zh-Hans|zh-Hant>/<영역>.json`을 embed하며 한국어 원문을 메시지 id로 쓴다. `Name(code)`·`Text(code,id)`·`All(id)`·`Table(code)`은 파일을 읽지 않는다. `Text`는 fmt 포맷 문자열만 돌려주고, `All`은 여러 언어로 이미 쓰인 글을 판독할 때의 후보를 준다. `ko`와 번역 없는 id는 원문을 쓴다. 이 장의 일반 설정 revision이나 프로젝트별 언어 필드는 만들지 않는다.
+번역 표는 `core/lang/<code>/name.txt`와 `<영역>.json`을 embed하며 한국어 원문을 메시지 id로 쓴다. `ko`는 원문이므로 `name.txt`만 둔다. `Languages()`·`Name(code)`·`Text(code,id)`·`All(id)`·`Table(code)`은 내장 파일 시스템만 읽고 운영 파일은 읽지 않는다. 표 로딩은 `*.json`만 읽어 자기 이름 파일을 표로 해석하지 않는다. `Text`는 fmt 포맷 문자열만 돌려주고, `All`은 `Languages()` 순서로 모든 지원 언어의 후보를 주어 여러 언어로 이미 쓰인 글을 판독한다. `ko`와 번역 없는 id는 원문을 쓴다. 이 장의 일반 설정 revision이나 프로젝트별 언어 필드는 만들지 않는다.
 
 `design-model.json`은 콘솔 시작 프로젝트의 설정 디렉터리(`project.settings`가 있으면 그 디렉터리)에 두어 같은 설정을 공유하는 프로젝트·기기가 한 선택을 본다. `/design/model`의 명시 선택만 같은 디렉터리 0600 임시 파일과 rename으로 기록하고 동시 저장은 마지막 쓰기가 남는다. 다음 초기값 요청마다 현재 설정으로 검증하여 읽으며 없거나 잘못된 선택은 reviewer 첫 항목으로 돌아간다. `theora.json`의 revision과 엔진 설정 다시 읽기를 고를 때마다 바꾸지 않도록 별도 파일로 둔다. 이미 작성 중인 대화의 선택을 실시간으로 바꾸는 파일은 아니다.
 
