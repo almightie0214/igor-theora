@@ -136,7 +136,8 @@ func checkTheoraRulesInstructionOrder(t *testing.T) {
 	}
 	want := repositoryInstructions + "\n\nHarness marker\n\n" + contract +
 		"\n\n# Theora repository rules\n\n" + theoraRuleText +
-		"\n\n" + roleToolText(s.Role) + "\n\n" + skillInstructions + "\n\n- check: Check the change\n\n" + s.Lessons
+		"\n\n" + roleToolText(s.Role) + "\n\n" + skillInstructions + "\n\n- check: Check the change" +
+		"\n\n# Language\n\nWrite human-facing text in 한국어.\n\n" + s.Lessons
 	if len(p.requests) != 1 || p.requests[0].Instructions != want {
 		t.Fatal("expected harness, contract, Theora rules, tool guidance, skills, lessons")
 	}
@@ -216,7 +217,7 @@ func sharedToolsOtherRoles(t *testing.T) {
 			if _, err := Run(context.Background(), s); err != nil {
 				t.Fatal(err)
 			}
-			if len(p.requests) != 1 || p.requests[0].Instructions != s.Instructions+"\n\n"+toolGuidance(role) {
+			if len(p.requests) != 1 || p.requests[0].Instructions != s.Instructions+"\n\n"+toolGuidance(role)+"\n\n# Language\n\nWrite human-facing text in 한국어." {
 				t.Fatal("tools changed a non-repository role")
 			}
 		})
@@ -263,7 +264,7 @@ func sharedToolsRun(t *testing.T, role, mode string) {
 		want += "\n\n" + bodies["tools.md"]
 	}
 	want += "\n\n" + bodies[filepath.Join(role, "tools.md")]
-	want += "\n\n" + skillInstructions + "\n\n- check: Check marker"
+	want += "\n\n" + skillInstructions + "\n\n- check: Check marker\n\n# Language\n\nWrite human-facing text in 한국어."
 	got := p.requests[0].Instructions
 	if got != want || strings.Count(got, "# Tools\n") != 1 || strings.Contains(got, "Project tools") || strings.Contains(got, "Project shared tools") {
 		t.Fatalf("wrong assembly: %q", got)

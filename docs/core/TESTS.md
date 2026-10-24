@@ -80,6 +80,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/engine
 
+- RoleLanguage — implement·review·설계 리뷰·Goal 리뷰·designer·Maestro·briefer·retro의 실제 provider 요청은 run 시작 시 선택된 언어를 # Language로 받고 이어가는 run도 바뀐 언어를 다시 읽는다. — DESIGN §7.7·§12
+
 - LanguageTalk — 새 대화 플랫폼 안내·승인 거부와 만료의 도구 결과·로그 실패 요약·MCP 생략 표시·자동 goal-review 제목은 작성 시점의 언어를 따르고 사용자·agent 글과 리뷰 머리·정지 표식은 원문이며 모든 언어에서 정지는 취소다. — DESIGN §4.1·§20.1·§20.7
 
 - Lanes — implementer의 병렬 lane은 겹치지 않는 쓰기 범위와 독립 run 기록을 가지며 합류·취소·정지·재기동이 종료와 결과를 보존한다. — DESIGN §4.3-2·§4.7·§4.10·§7.4·§7.6

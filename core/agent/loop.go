@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type loop struct {
@@ -152,6 +153,7 @@ func prepareSpec(s Spec) (Spec, error) {
 	if err != nil {
 		return s, err
 	}
+	s.Instructions += "\n\n# Language\n\nWrite human-facing text in " + lang.Name(lang.Current()) + "."
 	if s.Role == "implementer" && s.Lessons != "" {
 		s.Instructions += "\n\n" + s.Lessons
 	}
