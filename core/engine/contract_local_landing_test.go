@@ -53,8 +53,9 @@ func caseLocalModeDirtyCheckoutDelaysAdvance(t *testing.T) {
 
 type localAdvanceGit struct {
 	Git
-	dirty     bool
-	unchecked bool
+	dirty       bool
+	unchecked   bool
+	ancestryErr error
 }
 
 func (g *localAdvanceGit) AdvanceBranch(ctx context.Context, branch, next, old string) (gitops.CommandResult, error) {
@@ -65,6 +66,52 @@ func (g *localAdvanceGit) AdvanceBranch(ctx context.Context, branch, next, old s
 		return gitops.CommandResult{}, errors.New("dirty checkout")
 	}
 	return g.Git.AdvanceBranch(ctx, branch, next, old)
+}
+
+func (g *localAdvanceGit) IsAncestor(ctx context.Context, from, to string) (bool, error) {
+	forward, err := g.Git.IsAncestor(ctx, from, to)
+	if g.ancestryErr != nil {
+		return false, g.ancestryErr
+	}
+	return forward, err
+}
+
+func caseLocalMainAncestryRetry(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	f.e.startAfter = f.clock.Now().Add(time.Hour)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	next := f.commit(map[string]string{"docs/change.md": "documentation\n"})
+	f.resetHead(f.base)
+	f.moveMain(next)
+	g := &localAdvanceGit{Git: f.git, ancestryErr: errors.New("git ancestry failed")}
+	f.e.deps.Git = g
+	f.tick()
+	requireText(t, f.log.String(), `"level":"WARN","msg":"local main ancestry check failed","stage":"main","exit_code":-1`)
+	if strings.Contains(f.log.String(), "not behind") || f.head() != f.base {
+		t.Fatal("failed ancestry check was treated as a normal judgment", f.log.String())
+	}
+	calls, warnings := len(f.calls("IsAncestor")), strings.Count(f.log.String(), `"level":"WARN"`)
+	if calls != 1 {
+		t.Fatal("ancestry failure was not exercised", calls)
+	}
+	f.clock.advance(time.Minute - time.Nanosecond)
+	f.e.Wake()
+	f.tick()
+	if len(f.calls("IsAncestor")) != calls || strings.Count(f.log.String(), `"level":"WARN"`) != warnings {
+		t.Fatal("another wake repeated ancestry lookup or warning before one minute", f.log.String())
+	}
+	g.ancestryErr = nil
+	f.clock.advance(time.Nanosecond)
+	f.tick()
+	if len(f.calls("IsAncestor")) != calls+1 || f.head() != next || len(f.calls("AdvanceBranch")) != 1 {
+		t.Fatal("local main did not retry and advance after one minute", f.log.String())
+	}
+	if strings.Count(f.log.String(), `"level":"WARN"`) != warnings {
+		t.Fatal("successful retry warned", f.log.String())
+	}
 }
 
 func caseLocalModeDivergedMainWarns(t *testing.T) {

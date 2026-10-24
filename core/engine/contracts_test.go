@@ -194,6 +194,7 @@ func TestLocalMain(t *testing.T) {
 		{"MergeLandsOnTheoraRefWithoutUpstream", caseMergeLandsOnTheoraRefWithoutUpstream},
 		{"LocalModeDirtyCheckoutDelaysAdvance", caseLocalModeDirtyCheckoutDelaysAdvance},
 		{"LocalModeDivergedMainWarns", caseLocalModeDivergedMainWarns},
+		{"LocalMainAncestryRetry", caseLocalMainAncestryRetry},
 	})
 }
 
@@ -371,6 +372,7 @@ func TestSettingsReload(t *testing.T) {
 func TestRebuild(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"RebuildSkip", caseRebuildSkip},
+		{"RebuildGitRetry", caseRebuildGitRetry},
 		{"RebuildWorkerAllowsActionsAndCompletedAttempts", caseRebuildWorkerAllowsActionsAndCompletedAttempts},
 		{"RebuildPendingCap", caseRebuildPendingCap},
 	})

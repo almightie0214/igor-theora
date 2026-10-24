@@ -30,7 +30,7 @@
 | running | done | `AttemptMerged`, 게시 확인과 성공 merge run 결과 저장 뒤 commit 기록 |
 | running | done | 비교 Task의 `ReviewPassed`, 리뷰 통과 candidate 기록 |
 | ready | done | `goal-review`의 `ReviewPassed`, 현재 통합 head 기록 |
-| running | ready | 상한 미만의 소모 실패, provider 장애·interrupted, 또는 reset |
+| running | ready | 상한 미만의 소모 실패, provider 장애·interrupted·conflict_unresolved, 또는 reset |
 | running | blocked | 소모 실패가 attempt 상한에 도달, `needs_input`, implement 한도 대기 또는 코드 예산 대기 |
 | blocked | ready | 의존이 완료된 `Retry`, 또는 원인이 맞는 `Answer`·`BudgetGrant` |
 | blocked | pending | `Retry`인데 done이 아닌 선행이 있음 |
@@ -124,7 +124,7 @@ head가 base와 같고 `mergedGateDue`가 아니면 이미 후보 gate가 검사
 
 ##### 4.3-6-5 사용자 checkout과 분리
 
-이 반복들은 같은 merge run 안에서 하며 병합 tree gate만 별도 run이다. 로컬 main 전진은 best-effort다. checkout된 브랜치에서 실행 직전 head를 확인하고 ff-only를 시도한다. checkout되지 않은 브랜치는 전진·생성하지 않고 head별 WARN만 남긴다. 뒤에 있지 않은 브랜치도 WARN만 남긴다. 두 경우는 재시도를 예약하지 않고 엔진이 다시 깨어날 때 본다. git 오류는 1분 뒤 다시 시도한다. dirty·head 이동·전진 실패는 게시된 Task의 done을 취소하거나 질문을 만들지 않는다. 사용자의 변경을 지우거나 사용자 브랜치에 commit하지 않는다. ref 안전 규칙은 §9를 참고한다.
+이 반복들은 같은 merge run 안에서 하며 병합 tree gate만 별도 run이다. 로컬 main 전진은 best-effort다. checkout된 브랜치에서 실행 직전 head를 확인하고 ff-only를 시도한다. checkout되지 않은 브랜치는 전진·생성하지 않고 head별 WARN만 남긴다. 뒤에 있지 않은 브랜치의 WARN은 upstream 모드에서만 남기며, 로컬 모드의 갈라짐은 `local_main_diverged`로 알린다. 두 경우는 재시도를 예약하지 않고 엔진이 다시 깨어날 때 본다. 조상 판정 오류는 정상적인 뒤처짐 판정과 구분해 `local main ancestry check failed` WARN(exit_code 포함)을 남긴다. git 오류는 1분 뒤 다시 시도하며 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. dirty·head 이동·전진 실패는 게시된 Task의 done을 취소하거나 질문을 만들지 않는다. 사용자의 변경을 지우거나 사용자 브랜치에 commit하지 않는다. ref 안전 규칙은 §9를 참고한다.
 
 구현 위치: `core/engine/merge.go`, `main_merge.go`, `goal_branch.go`, `merge_gate.go`, `line_merge.go`.
 
@@ -142,7 +142,7 @@ head가 base와 같고 `mergedGateDue`가 아니면 이미 후보 gate가 검사
 
 run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `conflict_unresolved`, `merged_gate_failed`, `merge_raced`, `budget_exhausted`, `line_budget`, `compaction_failed`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `needs_input`, `interrupted`, `internal_error`다 (`core/graph/model.go`). `internal_error` result에는 원인 `error`를 2,000자까지 남기고 Task stage 실패를 WARN `stage failed`로 기록한다.
 
-- `interrupted`·provider 장애·질문은 attempt를 소모하지 않는다. continuation이 있는 충돌·병합 tree 실패도 Task 전이 없이 같은 attempt의 round를 연다. 나머지는 소모하되 아래 예산 대기는 예외다.
+- `interrupted`·provider 장애·질문·`conflict_unresolved`는 attempt를 소모하지 않는다. continuation이 있는 충돌·병합 tree 실패도 Task 전이 없이 같은 attempt의 round를 연다. 나머지는 소모하되 아래 예산 대기는 예외다.
 - `provider_unavailable`: ready로 돌아가고 새 run admission은 `provider_backoff` 동안 멈춘다. 연속 발생마다 2배, 최대값과 초기값은 §11이며 성공한 completed 응답은 초기화한다. 진행 중인 다른 attempt는 계속한다.
 - `provider_rejected`: 로그인·자격 수정 안내 뒤 auth 파일 변경을 확인할 때까지 새 run admission을 멈춘다. `ErrProviderRejected`와 `context_length_exceeded`가 아닌 failed 응답이 auth pause 대상이다. 과부하·서버 장애·모델 미지원은 unavailable 쪽이며 인증 pause로 바꾸지 않는다. provider별 분류·계정·모델 사슬은 §8을 참고한다.
 - provider 실패 run의 `fail`도 worktree·브랜치·출력을 지우지 않고 salvage를 남긴다. 실패 run은 이력에 남는다. backoff·auth pause는 메모리 상태라 엔진 재시작 시 초기화한다. `canStart`가 풀린 뒤 §4.7로 같은 attempt·round를 잇는다.
