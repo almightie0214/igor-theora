@@ -130,10 +130,10 @@ boot('http://fixture.invalid/settings/theme');await flush();assert.equal(documen
 $('theme-name').value='Renamed';choose('accent','#654321');q('[data-theme-save]').click();await flush();
 assert.equal(JSON.parse(run("localStorage.getItem('customThemes')")).length,1);assert.equal(JSON.parse(run("localStorage.getItem('customThemes')"))[0].id,custom.id);assert.equal($('theme-name').value,'Renamed');
 await move('/tasks');
-const menu=$('theme-menu'),customCard=q('[data-custom]');
+const menu=$('theme-menu'),customCard=q('[data-custom]');$('theme').click();
 emit(customCard,'pointerover');assert.equal(inline('accent'),'#654321');
 q('[data-theme="dark"]').click();assert.equal(inline('accent'),'');assert.equal(document.documentElement.dataset.theme,'dark');
-emit(customCard,'focusin');assert.equal(inline('accent'),'#654321');assert.equal(document.documentElement.dataset.theme,'light');
+$('theme').click();emit(customCard,'focusin');assert.equal(inline('accent'),'#654321');assert.equal(document.documentElement.dataset.theme,'light');
 for(const fn of menu.handlers.pointerleave||[])fn({target:menu});assert.equal(document.documentElement.dataset.theme,'dark');assert.equal(inline('accent'),'');
 customCard.click();assert.equal(run("localStorage.getItem('theme')"),custom.id);assert.equal(inline('accent'),'#654321');
 await move('/settings/theme');q('[data-theme-delete]').click();assert.equal(JSON.parse(run("localStorage.getItem('customThemes')")).length,1);assert.equal(q('[data-theme-delete]').classList.contains('theme-final'),true);

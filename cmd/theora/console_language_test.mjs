@@ -32,6 +32,13 @@ const resized=run('new Promise(resolve=>{const timer=setTimeout;setTimeout=(fn,d
 $('filters').resize();await resized;await flush();
 assert.equal($('language').checkVisibility(),false);assert.equal($('toolbar-more').checkVisibility(),true);
 $('toolbar-more').click();await flush();assert.equal($('language').checkVisibility(),true);
+$('language').querySelector('[data-icon]').click();await flush();
+assert.equal($('toolbar-menu').matches(':popover-open'),true);assert.equal(menu.matches(':popover-open'),true);assert.equal($('language').checkVisibility(),true);
+assert.equal(document.activeElement,menu.querySelector('[aria-checked="true"]'));
+key('ArrowDown');assert.equal(document.activeElement.dataset.language,'en');key('ArrowUp');assert.equal(document.activeElement.dataset.language,'ko');
+key('Escape');await flush();assert.equal(menu.matches(':popover-open'),false);assert.equal($('toolbar-menu').matches(':popover-open'),true);assert.equal(document.activeElement,$('language'));
+$('language').click();await flush();assert.equal(menu.matches(':popover-open'),true);
+$('language').click();await flush();assert.equal(menu.matches(':popover-open'),false);assert.equal($('toolbar-menu').matches(':popover-open'),true);
 await pick('ko');assert.equal(languageWrites().length,0);
 boot('http://fixture.invalid/tasks');await flush();trackReload();
 await pick();assert.equal(reloads,1);assert.equal($('language-confirm'),null);
@@ -60,6 +67,23 @@ assert.equal(writes.at(-1).url.pathname,'/settings/limits');
 finishSettings({});await flush();assert.ok($('language-confirm'));
 $('language-confirm').querySelector('[data-action="dialog-cancel"]').click();await flush();assert.equal($('max-parallel-tasks').value,'3');
 apiOverrides.delete('/settings/limits');
+
+for(const edit of ['remove','add']){
+ const savedFolders=edit==='remove'?['/saved-folder']:[];
+ apiOverrides.set('/api/settings',{roles:Object.fromEntries(F.V.roleTableOrder.map(role=>[role,[]])),models:{},models_shown:[],accounts:[],assistant:{mode:'sandbox',folders:savedFolders,detect_threshold:0.65,rules:[]}});
+ apiOverrides.set('/api/mcp',{servers:[]});
+ boot('http://fixture.invalid/settings/chat');await flush();trackReload();
+ assert.ok($('assistant-settings'));assert.equal($('assistant-threshold').dataset.current,'0.65');assert.equal(run('languageDirty()'),false);
+ if(edit==='remove')$('assistant-folders').querySelector('[data-action="assistant-folder-delete"]').click();
+ else {$('assistant-folder-new').value='/new-folder';$('assistant-settings').querySelector('[data-action="assistant-folder-add"]').click();}
+ await flush();const folders=()=>$('assistant-folders').querySelectorAll('[data-assistant-folder]').map(node=>node.value);
+ const changed=edit==='remove'?[]:['/new-folder'];assert.deepEqual(folders(),changed);assert.equal(run('state.saveDrafts.size'),0);
+ const beforeEditWrites=languageWrites().length,beforeEditReloads=reloads;
+ await pick();assert.ok($('language-confirm')?.open,edit+' folder must ask before reloading');assert.equal(languageWrites().length,beforeEditWrites);assert.equal(reloads,beforeEditReloads);
+ $('language-confirm').querySelector('[data-action="dialog-cancel"]').click();await flush();
+ assert.equal(document.body.inert,false);assert.deepEqual(folders(),changed);assert.equal(languageWrites().length,beforeEditWrites);assert.equal(reloads,beforeEditReloads);
+}
+console.log('PASS language switch: unsaved folder addition/removal asks and cancel keeps the actual settings form');
 
 // Real composer operations remain owned by the module after navigation removes its DOM.
 globalThis.document=document;globalThis.designViews=F.V;globalThis.File=File;

@@ -443,14 +443,14 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  theme.bounds={width:28};run('foldTool($("theme"))');
  assert.equal(theme.parent,toolbar);
  theme.focus=function(options){if(toolbar.matches(':popover-open'))focus.call(this,options);};
- toolbar.showPopover();picker.showPopover();theme.focus();
+ toolbar.showPopover();theme.click();theme.focus();
  let prevented=false;
  for(const fn of toolbar.handlers.keydown||[])fn({key:'Escape',target:theme,preventDefault(){prevented=true;}});
  assert.equal(toolbar.matches(':popover-open'),true,'Esc with child open must not close parent');
  assert.equal(prevented,false,'leave child dismissal to native Esc');
  picker.hidePopover();
  assert.equal(document.activeElement,theme);
- picker.showPopover();$('content').focus();toolbar.hidePopover();picker.hidePopover();
+ theme.click();$('content').focus();toolbar.hidePopover();picker.hidePopover();
  assert.equal(toolbar.matches(':popover-open'),true,'reopen parent before returning focus');
  assert.equal(document.activeElement,theme,'return focus to a visible theme button');
  assert.equal(document.documentElement.dataset.theme,'emerald');

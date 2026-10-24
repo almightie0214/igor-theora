@@ -46,6 +46,7 @@ class Element {
  set scrollLeft(value){if(this.isConnected)this._scrollLeft=Number(value);}
  get tagName(){return this.tag.toUpperCase();}
  get type(){return this.getAttribute('type')||'text';} set type(value){this.setAttribute('type',value);}
+ get value(){return this._value??'';} set value(value){this._value=String(value);}
  get defaultValue(){return this.tag==='textarea'?this._text:this.getAttribute('value')||'';}
  get defaultChecked(){return this.hasAttribute('checked');}
  get checked(){return this._checked??this.defaultChecked;} set checked(value){this._checked=!!value;}
@@ -87,9 +88,19 @@ class Element {
  showModal(){this.modal=true;this.open=true;this.setAttribute('open','');for(const fn of this.handlers.toggle||[])fn({newState:'open'});}
  close(value=''){this.open=false;this.returnValue=value;this.removeAttribute('open');this.dispatchEvent({type:'close'});}
  matches(selector){if(selector===':popover-open')return !!this.popoverOpen;return selector.split(',').some(s=>match(this,s.trim()));}
- showPopover(){this.popoverOpen=true;this.dispatchEvent({type:'toggle',target:this,newState:'open'});}
- hidePopover(){this.popoverOpen=false;this.dispatchEvent({type:'toggle',target:this,newState:'closed'});}
- togglePopover(){if(this.popoverOpen)this.hidePopover();else this.showPopover();}
+ showPopover({source=null}={}){
+  if(this.popoverOpen)return;
+  if(this.getAttribute('popover')!=='manual')for(const menu of document.querySelectorAll('[popover]')){
+   if(menu===this||!menu.popoverOpen||menu.getAttribute('popover')==='manual')continue;
+   if(!popoverWithin(menu,this.parentElement)&&!popoverWithin(menu,source))menu.hidePopover();
+  }
+  this.popoverSource=source;this.popoverOpen=true;this.dispatchEvent({type:'toggle',target:this,newState:'open'});
+ }
+ hidePopover(){
+  if(!this.popoverOpen)return;
+  this.popoverOpen=false;this.popoverSource=null;this.dispatchEvent({type:'toggle',target:this,newState:'closed'});
+ }
+ togglePopover(options){if(this.popoverOpen)this.hidePopover();else this.showPopover(options);}
  closest(selector){return this.matches(selector)?this:this.parent?.closest(selector)||null;}
  querySelectorAll(selector){if(selector.startsWith(':scope>'))return this.children.filter(n=>n.matches(selector.slice(7)));const all=[];const walk=n=>{for(const c of n.children){if(c.matches(selector))all.push(c);walk(c);}};walk(this);return all;}
  querySelector(selector){return this.querySelectorAll(selector)[0]||null;}
@@ -97,8 +108,13 @@ class Element {
  removeEventListener(type,fn){this.handlers[type]=(this.handlers[type]||[]).filter(f=>f!==fn);}
  checkVisibility(){for(let node=this;node;node=node.parentElement){if(node.hidden||node.hasAttribute('popover')&&!node.popoverOpen||node.tag==='dialog'&&!node.open)return false;}return this.isConnected;}
  focus(options){if(this.disabled||this.hasAttribute('disabled')||!this.checkVisibility())return;for(let node=this;node;node=node.parentElement)if(node.inert&&!this.closest('dialog')?.modal||node.tag==='fieldset'&&node.hasAttribute('disabled')&&['button','input','select','textarea'].includes(this.tag))return;document.activeElement=this;this.focusOptions=options;} scrollIntoView(options){this.scrollOptions=options;}
- click(){if(this.disabled||this.hasAttribute('disabled'))return;for(let node=this.parentElement;node;node=node.parentElement)if(node.inert&&!this.closest('dialog')?.modal||node.tag==='fieldset'&&node.hasAttribute('disabled')&&['button','input','select','textarea'].includes(this.tag))return;const event={target:this,button:0,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};for(let n=this;n;n=n.parentElement){n.onclick?.(event);for(const fn of n.handlers.click||[])fn(event);if(event.stopped)return;}dispatch('click',event);}
+ click(){if(this.disabled||this.hasAttribute('disabled'))return;for(let node=this.parentElement;node;node=node.parentElement)if(node.inert&&!this.closest('dialog')?.modal||node.tag==='fieldset'&&node.hasAttribute('disabled')&&['button','input','select','textarea'].includes(this.tag))return;const event={target:this,button:0,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};for(let n=this;n;n=n.parentElement){n.onclick?.(event);for(const fn of n.handlers.click||[])fn(event);if(event.stopped)return;}dispatch('click',event);if(!event.defaultPrevented){const invoker=this.closest('[popovertarget]');if(invoker)document.getElementById(invoker.getAttribute('popovertarget'))?.togglePopover({source:invoker});}}
  get innerText(){return this.textContent;}
+}
+function popoverWithin(menu,node){
+ const pending=[node],seen=new Set();
+ while(pending.length){const next=pending.pop();if(!next||seen.has(next))continue;if(next===menu)return true;seen.add(next);pending.push(next.parentElement,next.popoverSource);}
+ return false;
 }
 function match(node,s){
  if(s.includes(':modal')&&(!node.open||!node.modal))return false;

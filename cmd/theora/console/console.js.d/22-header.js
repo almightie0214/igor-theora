@@ -74,7 +74,6 @@ for(const name of ['ui-stop','ui-restart'])posted(name,{refresh:false});
 const languageMenu=$('language-menu');
 languageMenu.innerHTML=[['ko','한국어'],['en','English'],['ja','日本語'],['zh-Hans','简体中文'],['zh-Hant','繁體中文']].map(([code,name])=>
  '<button type="button" class="menu-item" role="menuitemradio" aria-checked="'+(code===langCode)+'" data-language="'+code+'"><span class="menu-check" aria-hidden="true">'+(code===langCode?V.icons.check:'')+'</span><span class="menu-label">'+name+'</span></button>').join('');
-$('language').onclick=()=>{languageMenu.matches(':popover-open')?languageMenu.hidePopover():languageMenu.showPopover();};
 languageMenu.addEventListener('toggle',event=>{
  const open=event.newState==='open';$('language').setAttribute('aria-expanded',String(open));
  if(open){V.placeSurface(languageMenu,$('language'));languageMenu.querySelector('[aria-checked="true"]')?.focus();}
@@ -86,7 +85,7 @@ languageMenu.addEventListener('click',event=>{
  languageMenu.hidePopover();switchLanguage(option.dataset.language);
 });
 function languageDirty() {
- if(state.saveDrafts.size || document.querySelector('#stage .design-file'))return true;
+ if(settingsFormDirty(state.settingsTab) || state.saveDrafts.size || document.querySelector('#stage .design-file'))return true;
  return [...document.querySelectorAll('#stage input,#stage textarea,#stage select,#stage [contenteditable]')].some(field=>{
   if(field.tagName==='SELECT'){
    const options=[...field.options],explicit=options.some(option=>option.defaultSelected);
