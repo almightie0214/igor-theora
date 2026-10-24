@@ -95,7 +95,7 @@ Task spec의 변경 허용 경로는 계획한 변경의 목록이다. 구현 �
 
 안내 뒤 adjacent 보완·자신의 불필요한 변경 되돌림, 또는 명시적 spec 예외의 파일·근거를 summary에 적어 재제출할 수 있다. 같은 키로 재제출하거나 설명을 적었다고 승인 또는 근거 의무 면제가 되지 않는다. reviewer는 실제 candidate와 근거를 다시 판단한다. 제출 tree 생성은 §9를 따른다.
 
-5. **정본.** 규칙 안의 사례를 설계 파일에 따로 쌓지 않는다. 규칙 밖 승인만 해당 Goal 설계에 적고 등록본 `goal update`의 `design`에도 반영한다. 엔진 발행과 Goal review 시작 뒤 design 변경 금지는 §4를 따른다.
+5. **정본.** 규칙 안의 사례를 설계 파일에 따로 쌓지 않는다. 규칙 밖 승인만 해당 Goal 설계에 적고 등록본 `goal update`의 `design`에도 반영한다. 엔진 발행과 Goal review 시작 뒤 design 변경 금지는 §4를 따른다. 다만 Maestro의 경로 승인(§12.4)은 등록본 Task의 allowed·touches, `update_goal` note(`changed`·`before`), answer 첫 줄이 기록이며 Goal 설계 파일을 다시 쓰지 않는다.
 
 ### 3.6 implement 토큰·시간 한도 승인
 
