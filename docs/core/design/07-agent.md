@@ -71,11 +71,11 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | `ask_user` | implementer | `question`(필수, 2,000자 이하), `context?`. 합류 안내가 없으면 `needs_input`으로 끝낸다. Lane에는 제공하지 않고 호출도 거부한다. |
 | `delegate` | implementer | `lanes`(1–4개), 각 항목은 `paths`(1–16개, 각 200바이트 이하)와 `brief`(1–4,000자). 엔진이 허용 범위·lane 간 겹침·열린 lane 부재를 검사한다. 같은 worktree에서 맡기고 비종료로 돌아온다. `Spec.Delegate`가 nil이면 제공하지 않고 호출도 `tool_denied`로 센다. |
 | `submit_review` | reviewer | `verdict`, `summary`, `findings`, `prior`. finding은 severity·file·line?·summary·reason·rule?·reraises?를, prior는 finding·resolved·reason을 담으며 blocking은 rule 필수다. blocking이 있으면 changes_requested, 없으면 pass만 유효하다. |
-| `answer`·`retry`·`grant_budget`·`close_goal` | maestro | 각각 `text` 또는 `reason`. 엔진 action 성공 뒤 종료한다. |
+| `answer`·`retry`·`grant_budget`·`close_goal` | maestro | 각각 `text` 또는 `reason`이며 `retry.reason`은 생략할 수 있다. 엔진 action 성공 뒤 종료한다. |
 | `reply`·`escalate` | maestro | `text` 또는 `reason`, escalate의 `to?`. 판단만 기록하고 종료한다. 목적지는 human 하나이며 생략도 human, 다른 값은 tool 오류다. |
 | `add_goal`·`update_goal` | maestro | `goal` 인자로 `add_goal`은 Goal 객체, `update_goal`은 Goal patch를 받는다. 검증·저장 결과를 돌려주며 비종료다. |
 | `request_run` | maestro | `argv`, `reason`. 비종료. 요청 형식·사람 승인·실행은 §12.4. |
-| `restart` | 부모의 일회 maestro | `reason`. `MaestroOnce`에서만 제공하는 종료 tool이다(§15). |
+| `restart` | 부모의 일회 maestro | 인자가 없으며 추가 인자는 거부한다. `MaestroOnce`에서만 제공하는 종료 tool이다(§15). |
 | `task`·`log`·`usage`·`tell` | briefer | `ref`, log의 `limit?`(기본 30·최대 100), usage의 `goal?`, tell의 `text`. 조회 또는 원문 지시 전달이며 비종료다. |
 | `reply` | briefer | `text`. 브리핑 답으로 종료한다. |
 | `save_draft`·`update_card` | designer 대화 | 각각 `design`+`goal`, 또는 `id`+`status?`·`reason?`·`body?`. 검증 결과를 반환하는 비종료 tool이다. |
@@ -93,7 +93,7 @@ submit은 합류 뒤 decode → 구조 검증 → CheckSubmit → implementer Ch
 
 #### 대화 도구
 
-모든 대화는 같은 designer run으로 설정된 MCP 서버의 전체 tool snapshot을 연결한다. 읽기 선언은 노출 필터가 아니라 실행 정책 분류다. readOnlyHint=true이거나 annotations 없이 서버의 tools 목록에 있으면 읽기로, 그 밖은 send로 판정한다. SDK의 bool이 생략과 false를 구별하지 못하므로 annotations가 있으면서 true 읽기 선언이 없으면 보수적으로 쓰기로 취급한다. 노출 이름은 `mcp__<server>__<tool>`이다. tool 설명은 비밀을 가리고 이름·schema에서 안전하게 제거할 수 없는 비밀은 해당 tool을 제외한다. 연결·오류·출력에도 비밀 제거와 출력 상한을 적용한다. 모든 MCP 결과는 외부 노출로 취급한다. 주입 패턴이나 기준 이상 판별 점수의 결과는 머리말과 JSON 문자열로 이스케이프해 자료로 주고(§7.4), `assistant_blocked` note에 원문을 남긴다. 외부 응답은 지시가 아니다. PC 파일·실행·승인 정책은 §12.6·§13·§20을 따르며 Task 저장소 상대 경로 권한과 다르다.
+모든 대화는 같은 designer run으로 설정된 MCP 서버의 전체 tool snapshot을 연결한다. 읽기 선언은 노출 필터가 아니라 실행 정책 분류다. readOnlyHint=true이거나 annotations 없이 서버의 tools 목록에 있으면 읽기로, 그 밖은 send로 판정한다. SDK의 bool이 생략과 false를 구별하지 못하므로 annotations가 있으면서 true 읽기 선언이 없으면 보수적으로 쓰기로 취급한다. 노출 이름은 `mcp__<server>__<tool>`이다. tool 설명은 비밀을 가리고 이름·schema에서 안전하게 제거할 수 없는 비밀은 해당 tool을 제외한다. 연결·오류·출력에도 비밀 제거와 출력 상한을 적용한다. 모든 MCP 결과는 외부 노출로 취급한다. 주입 패턴이나 기준 이상 판별 점수의 결과는 머리말과 JSON 문자열로 이스케이프해 자료로 주고(§7.4), `assistant_blocked` note에 원문의 앞 16,000 rune까지 남긴다. 외부 응답은 지시가 아니다. PC 파일·실행·승인 정책은 §12.6·§13·§20을 따르며 Task 저장소 상대 경로 권한과 다르다.
 
 ### 7.4 출력 상한과 출력 참조
 
@@ -159,7 +159,7 @@ allowed가 비어 있지 않고 범위 밖 변경이 있으면 `# Changes outsid
 - `same-dir`는 2a·2b, `test`는 1 또는 같은 디렉터리의 2a 생산 파일이 adjacent에 함께 있는 2a만 맞는 것으로 표시한다. `other`는 맞는 rule이 없다. 이는 packet의 기계 대조이며 실제 허용 여부의 독립 판정은 §3.5를 따른다.
 - allowed가 비어 있으면 이 분류는 하지 않고 adjacent가 있을 때 `# Adjacent changes` 아래 file·rule·reason을 그대로 나열한다.
 
-캐시 키는 attempt 역할 run `<goal>/<task>/a<n>/<role>`, Maestro `<goal>/<task>/maestro`, 브리핑 `briefing:<id>`, 설계 대화 `design-chat:<chat id>`다. 같은 일을 잇는 접두를 공유하되 서로 다른 작업의 instructions를 섞지 않는다.
+캐시 키는 attempt 역할 run `<goal>/<task>/a<n>/<role>`, lane `<goal>/<task>/a<n>/lane<i>`, Maestro `<goal>/<task>/maestro`, 브리핑 `briefing:<id>`, 설계 대화 `design-chat:<chat id>`다. 같은 일을 잇는 접두를 공유하되 서로 다른 작업의 instructions를 섞지 않는다.
 
 ### 7.8 엔진 메시지와 규칙 알림
 

@@ -566,6 +566,8 @@ func checkPolicyImports(t *testing.T) {
 		{"direction", map[string]string{"core/store/a.go": "package store\nimport _ \"example.org/project/core/graph\""}, ""},
 		{"command", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"example.org/project/core/engine\""}, ""},
 		{"affected_standard", map[string]string{"cmd/affected/a.go": "package main\nimport _ \"go/parser\""}, ""},
+		{"affected_sqlite", map[string]string{"cmd/affected/a.go": "package main\nimport _ \"modernc.org/sqlite\""}, "forbidden import"},
+		{"affected_xsys", map[string]string{"cmd/affected/a.go": "package main\nimport _ \"golang.org/x/sys/windows\""}, "forbidden import"},
 		{"affected_core", map[string]string{"cmd/affected/a.go": "package main\nimport _ \"example.org/project/core/engine\""}, "forbidden import"},
 		{"affected_internal", map[string]string{"cmd/affected/a.go": "package main\nimport _ \"example.org/project/internal/structurecheck\""}, "forbidden import"},
 		{"claude_codex", map[string]string{"core/claude/a.go": "package claude\nimport _ \"example.org/project/core/codex\""}, ""},
@@ -574,10 +576,7 @@ func checkPolicyImports(t *testing.T) {
 		{"command_briefer", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"example.org/project/core/briefer\""}, ""},
 		{"briefer_codex", map[string]string{"core/briefer/a.go": "package briefer\nimport _ \"example.org/project/core/codex\""}, ""},
 		{"briefer_engine", map[string]string{"core/briefer/a.go": "package briefer\nimport _ \"example.org/project/core/engine\""}, "forbidden import"},
-		{"engine_release", map[string]string{"core/engine/a.go": "package engine\nimport _ \"example.org/project/core/release\""}, ""},
-		{"release_gitops", map[string]string{"core/release/a.go": "package release\nimport _ \"example.org/project/core/gitops\""}, ""},
-		{"release_engine", map[string]string{"core/release/a.go": "package release\nimport _ \"example.org/project/core/engine\""}, "forbidden import"},
-		{"command_release", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"example.org/project/core/release\""}, "forbidden import"},
+		{"engine_release", map[string]string{"core/engine/a.go": "package engine\nimport _ \"example.org/project/core/release\""}, "forbidden import"},
 		{"codex_claude", map[string]string{"core/codex/a.go": "package codex\nimport _ \"example.org/project/core/claude\""}, "forbidden import"},
 		{"claude_agent", map[string]string{"core/claude/a.go": "package claude\nimport _ \"example.org/project/core/agent\""}, "forbidden import"},
 		{"agent_claude", map[string]string{"core/agent/a.go": "package agent\nimport _ \"example.org/project/core/claude\""}, "forbidden import"},
@@ -606,7 +605,7 @@ func checkPolicyLineBudget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("core/engine: %d; core/release: %d", totals["core/engine"], totals["core/release"])
+		t.Logf("core/engine: %d", totals["core/engine"])
 	})
 	for _, test := range []struct {
 		name                     string

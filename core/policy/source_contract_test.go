@@ -80,8 +80,6 @@ func checkPolicyNoDirectClock(t *testing.T) {
 		{"now", map[string]string{"core/engine/a.go": "package engine\nimport \"time\"\nvar At = time.Now()"}, "direct time call"},
 		{"briefer_now", map[string]string{"core/briefer/a.go": "package briefer\nimport \"time\"\nvar At = time.Now()"}, "direct time call"},
 		{"briefer_sleep", map[string]string{"core/briefer/a.go": "package briefer\nimport \"time\"\nfunc f() { time.Sleep(1) }"}, "direct time call"},
-		{"release_now", map[string]string{"core/release/a.go": "package release\nimport \"time\"\nvar At = time.Now()"}, "direct time call"},
-		{"release_sleep", map[string]string{"core/release/a.go": "package release\nimport \"time\"\nfunc f() { time.Sleep(1) }"}, "direct time call"},
 		{"sleep", map[string]string{"core/agent/a.go": "package agent\nimport \"time\"\nfunc f() { time.Sleep(1) }"}, "direct time call"},
 		{"alias", map[string]string{"core/engine/a.go": "package engine\nimport clock \"time\"\nvar At = (clock.Now)()"}, "direct time call"},
 		{"dot", map[string]string{"core/agent/a.go": "package agent\nimport . \"time\"\nfunc f() { Sleep(1) }"}, "direct time call"},
@@ -177,7 +175,7 @@ func allowedImport(module, from, target string) bool {
 		return from == "core/agent"
 	}
 	if target == "modernc.org/sqlite" || target == "golang.org/x/sys" || strings.HasPrefix(target, "golang.org/x/sys/") {
-		return true
+		return from != "cmd/affected"
 	}
 	if strings.HasPrefix(target, module+"/core/") {
 		to := strings.TrimPrefix(target, module+"/")
@@ -185,9 +183,8 @@ func allowedImport(module, from, target string) bool {
 			"cmd/theora":   {"engine", "config", "store", "graph", "gitops", "gate", "codex", "claude", "briefer", "policy"},
 			"cmd/affected": {},
 			"core/claude":  {"codex"},
-			"core/engine":  {"graph", "store", "gitops", "gate", "codex", "agent", "config", "briefer", "release"},
+			"core/engine":  {"graph", "store", "gitops", "gate", "codex", "agent", "config", "briefer"},
 			"core/briefer": {"codex", "gate", "graph", "store"},
-			"core/release": {"agent", "gate", "gitops", "graph", "store"},
 			"core/agent":   {"codex", "gate"},
 			"core/store":   {"graph"},
 		}
@@ -310,7 +307,7 @@ func checkClock(root string) error {
 	}
 	for path, file := range files {
 		dir := filepath.ToSlash(filepath.Dir(path))
-		if dir != "core/engine" && dir != "core/agent" && dir != "core/briefer" && dir != "core/release" {
+		if dir != "core/engine" && dir != "core/agent" && dir != "core/briefer" {
 			continue
 		}
 		for _, spec := range file.Imports {

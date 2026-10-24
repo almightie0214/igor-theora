@@ -22,7 +22,7 @@
 | `roles/<role>/` | 일곱 역할의 `agent.md`·Theora 전용 `theora.md`·`tools.md`·`skills/*.md`. 역할마다 필요한 파일을 두고 공용 tool 설명은 `roles/tools.md`다 (§12). |
 | `theora.gate.json` | 이 저장소 merge gate. 통합 조건은 gate exit 0이다 (§6). |
 
-core 패키지는 11개다. 새 패키지는 설계가 경계를 정한 뒤 §3.1의 `core_packages` 승인으로 늘린다. 패키지를 나눈다는 이유만으로 역방향 import나 새 상태 소유자를 만들지 않는다. 교훈 digest는 curator가 로컬 `.theora/lessons/digest.md`에 작성하며 저장소 루트 파일이 아니다 (§12). gate 출력의 64 KiB 자르기는 `core/gate.Text`·`TextLimit`에 모아 여러 소비자가 같은 잘림 경계를 쓴다 (§6).
+core 패키지는 11개다. 새 패키지는 설계가 경계를 정한 뒤 §3.1의 `core_packages` 승인으로 늘린다. 패키지를 나눈다는 이유만으로 역방향 import나 새 상태 소유자를 만들지 않는다. 교훈 digest는 curator가 로컬 `.theora/lessons/digest.md`에 작성하며 저장소 루트 파일이 아니다 (§12). gate 출력 요약은 `core/gate.Summary`에 모아 여러 소비자가 같은 실패 발췌 경계를 쓴다. 실패 명령의 발췌는 최대 16 KiB이며 stdout·stderr 캡처는 각각 최대 1 MiB다 (§6).
 
 ### 2.2 import와 외부 의존
 

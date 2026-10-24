@@ -58,7 +58,7 @@ salvage는 별도 임시 index에 `read-tree HEAD` → `add -A` → `diff --cach
 
 Task당 worktree 하나를 round 사이에 유지한다. done 전이 뒤, 이어받지 않기로 판정했을 때, 또는 사람의 명시적 정리 때 제거한다. goal close·reset은 Task worktree를 지우지 않는다. attempt 번호 이동은 branch rename → worktree move(force 없이) → owner 교체 순서이며, 중단되면 다음 prepare가 기록과 등록을 대조해 남은 이동을 완결하거나 소유가 확인된 것만 정리한다. 이어받기 조건·round 전이는 §4 참고.
 
-구현: [worktree](../../../core/gitops/worktree.go), [capture·salvage](../../../core/gitops/changes.go), [제출 tree](../../../core/gitops/submit_tree.go), [병합 API](../../../core/gitops/merge_head.go), [detached 이름](../../../core/gitops/maestro.go).
+구현: [worktree](../../../core/gitops/worktree.go), [capture·salvage](../../../core/gitops/changes.go), [제출 tree](../../../core/gitops/submit_tree.go), [Task fast-forward](../../../core/gitops/task_forward.go), [병합 API](../../../core/gitops/merge_head.go), [detached 이름](../../../core/gitops/maestro.go).
 
 ### 9.4 통합 ref와 게시 형식
 
