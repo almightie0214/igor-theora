@@ -233,7 +233,7 @@ SSE `/api/design/stream/<chat>?turn=<turn>&run=<run>[&after=<seq>][&project=<id>
 | `POST /design/queue/cancel`, `/design/queue/now` | `{chat, turn, edit_version}`. 미실행 queued 취소 또는 승격. 같은 직전 version으로 같은 cancel/promote를 재요청하면 현재 결과를 반환한다. |
 | `POST /design/choice/answer` | chat·source_turn_id·request_id, questions와 같은 길이의 answers(각각 option_id?, text?, attachments?:[{name,mime,data}]), 선택 model·accepts_choices. 답마다 선택지·글·첨부 중 하나 이상이며 text 합 32 KiB, 첨부는 턴 전체에 §20.2를 적용한다. 최상위 text·attachments와 queue/steer는 400이다. 질문 소비·answer 입력·첨부를 원자 수용한다. |
 | `POST /design/delete` | `{chat}`. §20.1의 작업 중이면 409 `작업 중에는 삭제할 수 없습니다. 먼저 중지하세요.`, 없는 대화는 404다. 정지 의도만 저장된 상태나 답 저장 뒤 열린 run도 삭제를 거부한다. 대기 중이면 아직 실행하지 않은 입력을 포함해 지우고 200이다. |
-| `POST /design/stop` | `{chat, turn}` 양수. 없음 404, 다른 대화·이미 처리됨 409. 저장된 정지 의도와 wake를 반환한다. |
+| `POST /design/stop` | `{chat, turn}` 양수. 없음 404, 다른 대화·이미 처리됨 409. 정지 의도를 저장하고 엔진을 깨운 뒤 200 `{chat, turn}`을 반환한다. provider 취소·run 정리 완료를 뜻하지 않는다. |
 | `POST /design/read` | `{chat, turns}`. 그 대화의 지정한 미읽음 턴만 한 transaction에서 읽음으로 바꾸고 실제로 바뀐 수를 `{chat, read}`로 반환한다. 다른 대화의 턴 id는 바꾸지 않으며 대화의 `updated_at`도 바꾸지 않아 목록 순서가 읽음으로 바뀌지 않는다. chat이 양수가 아니거나 turns가 비었거나 양수가 아닌 id가 있으면 400, 없는 대화는 404다. 엔진을 깨우지 않고 store 커밋 알림이 목록을 갱신한다. |
 | `POST /design/register` | `{chat, goal, revision}`. chat·revision 양수와 Goal id 형식을 검증하고 등록 준비 판본을 모델 없이 등록한다. 성공은 200 `{goal, warning}`이며 issue 실패도 warning으로 남긴다. `ErrDesignNotReady`·`ErrDesignDraftChanged`·`ErrDesignAlreadyRegistered`는 409 `등록 준비가 된 판본이 아닙니다. 대화를 다시 확인하세요.`, 없는 대화는 404, 잘못된 입력은 400이다. |
 
