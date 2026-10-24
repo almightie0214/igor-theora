@@ -39,6 +39,13 @@ func consoleModuleDir(t *testing.T, fixtures ...string) string {
 			t.Fatal(err)
 		}
 	}
+	writeTestFile(t, filepath.Join(dir, "console", "lang.js"), string(consoleLanguageModule("ko")))
+	for _, fixture := range fixtures {
+		if fixture == "console_dom_fixture.mjs" {
+			languageDetailFixture(t, dir, consoleLanguageModule("ko"))
+			break
+		}
+	}
 	return dir
 }
 

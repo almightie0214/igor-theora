@@ -6,6 +6,7 @@ const read = name => readFile(new URL(name,import.meta.url),'utf8');
 const dataURL = text => 'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
 const graph = dataURL(await read('console/graph.js'));
 const V = await import(dataURL((await read('console/views.js')).replace("'./graph.js'",JSON.stringify(graph))));
+const L = await import(dataURL(await read('console/lang.js')));
 const script = await read('console/console.js');
 const section = (start,end) => script.slice(script.indexOf(start),script.indexOf(end,script.indexOf(start)));
 const now=Date.parse('2026-10-15T12:00:00Z'), future=new Date(now+3*3600000+12*60000).toISOString();
@@ -87,7 +88,7 @@ const state={quotas:structuredClone(rows),quota:'codex',quotaHTML:null,quotaOpen
 V.setProviderSource(()=>state.snapshot?.providers||[]);
 let posts=[], reads=[], nextPost=()=>Promise.resolve({}), notices=[], tick=Date.now();
 class PanelDate extends Date {static now(){return tick;}}
-const context=vm.createContext({V,state,document,$:id=>nodes.get(id),Date:PanelDate,console,
+const context=vm.createContext({...L,V,state,document,$:id=>nodes.get(id),Date:PanelDate,console,
  onAction(){},
  setTimeout(fn){timers.set(++timerID,fn);return timerID;},clearTimeout(id){timers.delete(id);},
  post(path,body){posts.push({path,body});return nextPost();},

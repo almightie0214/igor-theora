@@ -41,7 +41,7 @@ function touchRows() {
   region.dataset.actionLimit=String(limit);
   const actions=[...region.querySelectorAll('button')];if(actions.length<=limit)continue;
   const more=document.createElement('span');more.className='row-more';
-  const trigger=document.createElement('button');trigger.className='icon-btn';trigger.type='button';trigger.setAttribute('aria-label','행 동작 더 보기');trigger.setAttribute('aria-expanded','false');trigger.innerHTML=V.icons.more;
+  const trigger=document.createElement('button');trigger.className='icon-btn';trigger.type='button';trigger.setAttribute('aria-label',t('행 동작 더 보기'));trigger.setAttribute('aria-expanded','false');trigger.innerHTML=V.icons.more;
   const menu=document.createElement('div');menu.setAttribute('popover','auto');menu.className='row-menu';
   for(const action of actions.slice(limit))menu.append(action);
   trigger.onclick=event=>{event.stopPropagation();menu.togglePopover();};

@@ -6,7 +6,7 @@ async function writeAction(button) {
  if(button.closest('#engine-menu')){$('engine-menu').hidePopover();$('engine').setAttribute('aria-expanded','false');}
  if(def.engine && state.enginePending)return;
  // A second request must not erase observation of the first login's result.
- if(def.login && state.loginPending){if(!$('toasts').querySelector('[data-toast-key="login"]'))toast('로그인이 진행 중이다','info');return;}
+ if(def.login && state.loginPending){if(!$('toasts').querySelector('[data-toast-key="login"]'))toast(t('로그인이 진행 중이다'),'info');return;}
  return commitWrite(button, def);
 }
 async function commitWrite(button, def) {
@@ -25,9 +25,9 @@ async function commitWrite(button, def) {
   if(result?.url && popup)popup.location=result.url;
   if((result?.url && !popup) || result?.code) {
    const content=document.createElement('span');
-   if(result.url && !popup){const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='로그인 페이지 열기';content.append(link);}
-   if(result.code)content.append(document.createTextNode(` 인증 코드: ${result.code}`));
-   toast('로그인','error','login',content);
+   if(result.url && !popup){const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent=t('로그인 페이지 열기');content.append(link);}
+   if(result.code)content.append(document.createTextNode(t(' 인증 코드: {0}',result.code)));
+   toast(t('로그인'),'error','login',content);
   }
   if(def.accountDialog)$('account-dialog')?.close();
   if(def.goalDialog){$('goal-dialog').close();$('goal-json').value='';}
