@@ -31,8 +31,8 @@
   const sameChat=chatID===id&&(chatSource===source||!id)&&!entering;
   if(sameChat&&!id){chatSource=source;if(editor)editor.source=source;bindProject(root,id,options);}
   data=detail;
-  for(const t of data?.turns||[])t.undo_result=undoResults.get(composeKey(t.id,source));
-  if(accepted?.chat===id&&detail?.turns.some(t=>t.id===accepted.turn))accepted=null;
+  for(const turn of data?.turns||[])turn.undo_result=undoResults.get(composeKey(turn.id,source));
+  if(accepted?.chat===id&&detail?.turns.some(turn=>turn.id===accepted.turn))accepted=null;
   if(!sameChat) {
    clearStopPress();chatDialog?.close();selectedDraft='';choiceState=null;stopTarget=null;folds.clear();
    accepted=null;sending=false;stopping=false;
@@ -78,8 +78,8 @@
    button.id='design-project';button.type='button';
    button.setAttribute('aria-haspopup','listbox');button.setAttribute('aria-expanded','false');button.setAttribute('aria-controls','design-project-menu');button.setAttribute('popovertarget','design-project-menu');
    menu.id='design-project-menu';menu.className='model-menu';menu.hidden=true;
-   menu.setAttribute('popover','auto');menu.setAttribute('role','listbox');menu.setAttribute('aria-label','프로젝트 선택');
-   menu.innerHTML=[{id:'',name:'프로젝트 선택'},...options.projects].map(p=>`<button type="button" class="menu-item" role="option" tabindex="-1" data-value="${V.esc(p.id)}" title="${V.esc(p.name)}"><span class="menu-check" aria-hidden="true"></span><span class="menu-label" data-user>${V.esc(p.name)}</span></button>`).join('');
+   menu.setAttribute('popover','auto');menu.setAttribute('role','listbox');menu.setAttribute('aria-label',t('프로젝트 선택'));
+   menu.innerHTML=[{id:'',name:t('프로젝트 선택')},...options.projects].map(p=>`<button type="button" class="menu-item" role="option" tabindex="-1" data-value="${V.esc(p.id)}" title="${V.esc(p.name)}"><span class="menu-check" aria-hidden="true"></span><span class="menu-label" data-user>${V.esc(p.name)}</span></button>`).join('');
    const picker=document.createElement('div');picker.id='design-project-pick';picker.className='model-pick';
    picker.append(button,menu);root.querySelector('#design-tools').prepend(picker);
    paintProject(button,options.projects);
@@ -131,8 +131,8 @@
    };
   }
   function paintProject(button,projects) {
-   const name=projects.find(p=>p.id===chatSource)?.name||'프로젝트 선택';
-   button.value=chatSource;button.setAttribute('aria-label','프로젝트 선택 · '+name);button.setAttribute('data-tip','프로젝트 선택 · '+name);
+   const name=projects.find(p=>p.id===chatSource)?.name||t('프로젝트 선택');
+   button.value=chatSource;button.setAttribute('aria-label',t('프로젝트 선택 · ')+name);button.setAttribute('data-tip',t('프로젝트 선택 · ')+name);
    button.innerHTML=`<span data-user>${V.esc(name)}</span>${V.chevron(false)}`;
    for(const option of $('design-project-menu').querySelectorAll('[role=option]')){
     const picked=option.dataset.value===chatSource;option.setAttribute('aria-selected',String(picked));
@@ -165,7 +165,7 @@
   for(let n=node;n;n=n.parentElement||n.parentNode)if(n.dataset?.fold)return n;
   return null;
  }
- const foldName=block=>block.dataset.fold==='model'?'모델 · '+(currentModel().model||''):block.dataset.foldLabel;
+ const foldName=block=>block.dataset.fold==='model'?t('모델 · ')+(currentModel().model||''):block.dataset.foldLabel;
  const foldKey=block=>block.dataset.fold==='model'?'model:'+(data?.chat?.id||0):block.dataset.fold;
  function foldFace(button,name,open) {
   const face=name+'\u0000'+open;

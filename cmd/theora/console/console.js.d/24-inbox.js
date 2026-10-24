@@ -1,9 +1,9 @@
 Object.assign(state,{inboxHidden:new Set()});
 const inboxTitle=n=>{
  const text=String(n.title||''),prefix={run_request:'🔧 ',decision:'🧭 ',engine_stopped:'🛑 '}[n.kind];
- const title=prefix&&text.startsWith(prefix)?text.slice(prefix.length):text;
+ const title=text?V.chatTitle({title:prefix&&text.startsWith(prefix)?text.slice(prefix.length):text}):'';
  if(n.kind==='maestro'&&title==='Maestro')return V.roleName('maestro');
- return n.kind==='decision'?title.replace(/^(Maestro|Designer|Implementer|Reviewer|Briefer|Curator|Retro)(?= 결정| 판단)/i,name=>V.roleName(name.toLowerCase())):title;
+ return n.kind==='decision'?title.replace(/^(Maestro|Designer|Implementer|Reviewer|Briefer|Curator|Retro)( 결정| 판단)/i,(_,name,suffix)=>suffix===' 결정'?t('{0} 결정',V.roleName(name.toLowerCase())):t('{0} 판단',V.roleName(name.toLowerCase()))):title;
 };
 const inboxKey=(project,key)=>JSON.stringify([project,key]);
 const inboxButtonKey=button=>button?inboxKey(button.dataset.source,button.dataset.key):null;
@@ -13,7 +13,7 @@ function paintInbox() {
  for(const key of state.inboxHidden)if(!present.has(key))state.inboxHidden.delete(key);
  const shown=all.filter(n=>!state.inboxHidden.has(inboxKey(n.project,n.key)));
  const focus=$('inbox').contains(document.activeElement)?inboxButtonKey(document.activeElement?.closest('[data-action="inbox-dismiss"]')):null;
- const kinds={needs_input:'질문',blocked:V.statusName('blocked'),maestro:V.roleName('maestro')+' 결정',decision:V.roleName('maestro')+' 결정',retro:'자가개선',design_ready:'설계 등록',handover:'비서 분석',engine_stopped:'엔진 정지',restart_failing:t('엔진 재시작 중'),restart_steady:t('엔진 실행 중'),release:'release',auth_paused:'계정',push_failed:'전송 실패'};
+ const kinds={needs_input:t("질문"),blocked:V.statusName('blocked'),maestro:t('{0} 결정',V.roleName('maestro')),decision:t('{0} 결정',V.roleName('maestro')),retro:t("자가개선"),design_ready:t("설계 등록"),handover:t("비서 분석"),engine_stopped:t("엔진 정지"),restart_failing:t('엔진 재시작 중'),restart_steady:t('엔진 실행 중'),release:'release',auth_paused:t("계정"),push_failed:t("전송 실패")};
  $('inbox-count').textContent=shown.length;$('inbox-count').hidden=shown.length===0;
  const items=shown.map(n=>{
   const task=n.task?sourceViews.get(n.project)?.tasks?.find(t=>t.goal===n.goal && t.id===n.task):null;
@@ -22,19 +22,19 @@ function paintInbox() {
   const body=V.esc(String(n.text||'').split('\n').slice(0,2).join('\n'));
   const line=`<div class="inbox-line">${project}<span class="inbox-kind">${n.kind==='decision'?V.esc(inboxTitle(n)):kinds[n.kind]||V.esc(n.kind)}</span><strong data-user class="inbox-title">${title}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>`;
   const text=line+(body?`<span data-user class="inbox-body">${body}</span>`:'');
-  if (n.kind==='run_request') return `<div class="inbox-item"><div class="inbox-line">${project}<span class="inbox-kind">명령 승인</span><strong data-user class="inbox-title">${V.esc(inboxTitle(n))}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>${V.sourceBox(n.argv,true,'argv')}${n.text?V.sourceBox(n.text,true,'text'):''}<div class="dialog-actions">${[false,true].map(approve=>V.actionButton(approve?'승인':'거부','approve-command',`class="${approve?'btn-accent':''}" data-goal="${V.esc(n.goal)}" data-task-id="${V.esc(n.task)}" data-seq="${n.seq}" data-approve="${approve}" ${source}`)).join('')}</div></div>`;
-  if (n.kind==='design_ready') return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}" ${source}>${text}</button>`+V.actionButton('등록','design-register',`data-chat="${n.chat}" data-goal="${V.esc(n.goal)}" data-revision="${n.revision}" ${source}`);
+  if (n.kind==='run_request') return `<div class="inbox-item"><div class="inbox-line">${project}<span class="inbox-kind">${t("명령 승인")}</span><strong data-user class="inbox-title">${V.esc(inboxTitle(n))}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>${V.sourceBox(n.argv,true,'argv')}${n.text?V.sourceBox(n.text,true,'text'):''}<div class="dialog-actions">${[false,true].map(approve=>V.actionButton(approve?t("승인"):t("거부"),'approve-command',`class="${approve?'btn-accent':''}" data-goal="${V.esc(n.goal)}" data-task-id="${V.esc(n.task)}" data-seq="${n.seq}" data-approve="${approve}" ${source}`)).join('')}</div></div>`;
+  if (n.kind==='design_ready') return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}" ${source}>${text}</button>`+V.actionButton(t("등록"),'design-register',`data-chat="${n.chat}" data-goal="${V.esc(n.goal)}" data-revision="${n.revision}" ${source}`);
   if (n.kind==='handover') return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}" ${source}>${text}</button>`;
   if (n.kind==='retro') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}" ${source}>${text}</button>`;
   if (n.task) {
    const grant=task?.status==='blocked'&&['budget_exhausted: ','line_budget: '].some(prefix=>(task.blocked_reason||'').startsWith(prefix));
-   return `<button class="inbox-item" data-task="${V.esc(n.goal+'/'+n.task)}" ${source}>${text}</button>`+(grant?V.actionButton('예산 승인','grant',`data-grant-ref="${V.esc(n.goal+'/'+n.task)}" ${source}`):'');
+   return `<button class="inbox-item" data-task="${V.esc(n.goal+'/'+n.task)}" ${source}>${text}</button>`+(grant?V.actionButton(t("예산 승인"),'grant',`data-grant-ref="${V.esc(n.goal+'/'+n.task)}" ${source}`):'');
   }
   if (n.kind==='auth_paused') return `<a class="inbox-item" href="/settings/accounts">${text}</a>`;
   if (n.url && /^https?:\/\//i.test(n.url)) return `<a class="inbox-item" href="${V.esc(n.url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
   return `<div class="inbox-item">${text}</div>`;
- }).map((item,i)=>`<div class="inbox-row">${item}<button class="icon-btn inbox-dismiss" data-action="inbox-dismiss" data-key="${V.esc(shown[i].key)}" data-source="${V.esc(shown[i].project)}" aria-label="알림 지우기">${V.icons.x}</button></div>`).join('');
- $('inbox').innerHTML=items?`<div class="inbox-head"><strong>알림</strong><button class="small-label" data-action="inbox-dismiss-all">${V.icons.checkcheck}모두 읽음</button></div>${items}`:V.empty('볼 것이 없습니다');
+ }).map((item,i)=>`<div class="inbox-row">${item}<button class="icon-btn inbox-dismiss" data-action="inbox-dismiss" data-key="${V.esc(shown[i].key)}" data-source="${V.esc(shown[i].project)}" aria-label="${V.esc(t("알림 지우기"))}">${V.icons.x}</button></div>`).join('');
+ $('inbox').innerHTML=items?`<div class="inbox-head"><strong>${t("알림")}</strong><button class="small-label" data-action="inbox-dismiss-all">${V.icons.checkcheck}${t('모두 읽음')}</button></div>${items}`:V.empty(t("볼 것이 없습니다"));
  if(focus)[...$('inbox').querySelectorAll('[data-action="inbox-dismiss"]')].find(b=>inboxButtonKey(b)===focus)?.focus({preventScroll:true});
 }
 function dismissInbox(selected,button) {
@@ -59,7 +59,7 @@ posted('approve-command',{send:button=>post('/task/approve_run',{goal:button.dat
 posted('design-register',{send:async button=>{
  const result=await post('/design/register',{chat:Number(button.dataset.chat),goal:button.dataset.goal,revision:Number(button.dataset.revision)},button.dataset.source);
  if(result.status!==200)throw new Error(result.error);
- toast(`Goal ${result.goal}를 등록했습니다.`+(result.warning?' '+result.warning:''),'info');
+ toast(t('Goal {0}를 등록했습니다.',result.goal)+(result.warning?' '+result.warning:''),'info');
  return result;
 }});
 onAction('design-chat', button=>retroStartDialog(button));
@@ -67,7 +67,7 @@ async function retroStartDialog(button) {
  if($('retro-start-dialog'))return;
  showInbox(false);
  const dialog=document.createElement('dialog');dialog.id='retro-start-dialog';dialog.innerHTML=V.retroStartDialog(button.dataset.card);
- dialog.setAttribute('aria-label','설계 상담 시작');dialog.returnFocus=$('bell');
+ dialog.setAttribute('aria-label',t("설계 상담 시작"));dialog.returnFocus=$('bell');
  const form={dialog,source:button.dataset.source,card:button.dataset.card,settings:null,model:{},busy:false};
  dialog.retroStart=form;
  dialog.addEventListener('close',()=>{dialog.remove();queueMicrotask(()=>$('bell').focus({preventScroll:true}));});
@@ -76,7 +76,7 @@ async function retroStartDialog(button) {
  $('retro-start-form').onsubmit=event=>{event.preventDefault();submitRetroStart(form);};
  $('retro-start-model').onchange=()=>{if(form.settings&&!form.busy)chooseRetroStartModel(form,$('retro-start-model').value);};
  retroStartControls(form);dialog.showModal();$('retro-start-model').focus();
- $('retro-start-note').textContent='모델 설정을 불러오는 중…';
+ $('retro-start-note').textContent=t("모델 설정을 불러오는 중…");
  try {
   const settings=await get('/api/settings');
   if(!dialog.isConnected)return;
@@ -102,7 +102,7 @@ function chooseRetroStartModel(form,value) {
  const levels=V.modelLevels(retroStartCapability(form));
  const changed=levels.length&&!levels.includes(form.model.effort)&&!stored.effort;
  if(changed)form.model.effort=levels.includes('high')?'high':levels[0];
- $('retro-start-note').textContent=changed?'이 모델의 지원에 맞춰 추론을 바꿨습니다.':'';
+ $('retro-start-note').textContent=changed?t("이 모델의 지원에 맞춰 추론을 바꿨습니다."):'';
  paintRetroStartEffort(form);retroStartControls(form);
 }
 function paintRetroStartEffort(form) {
@@ -124,10 +124,10 @@ async function submitRetroStart(form) {
  if(form.busy||state.writeBusy||!form.settings||!form.model.provider||!form.model.model)return;
  try {
   const card=inboxItems().find(n=>n.project===form.source&&n.kind==='retro'&&n.id===form.card);
-  if(!card)throw new Error('카드가 더 이상 열려 있지 않습니다.');
+  if(!card)throw new Error(t("카드가 더 이상 열려 있지 않습니다."));
   form.busy=true;state.writeBusy=true;retroStartControls(form);$('retro-start-error').textContent='';
   const result=await post('/design/send',{chat:0,text:`retro 카드 ${card.id}를 상담하자`,attachments:[{name:card.id+'.md',mime:'text/plain',data:card.source}],model:{...form.model}},card.project);
-  if(result.status!==200)throw new Error(result.error||'설계 상담을 열지 못했습니다.');
+  if(result.status!==200)throw new Error(result.error||t("설계 상담을 열지 못했습니다."));
   form.dialog.close();await navigate('/design/'+result.chat+'?source='+encodeURIComponent(card.project));
  }catch(error){if(form.dialog.open)$('retro-start-error').textContent=error.message;else fail(error);}
  finally{if(form.busy)state.writeBusy=false;form.busy=false;if(form.dialog.isConnected)retroStartControls(form);}
