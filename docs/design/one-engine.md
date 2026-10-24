@@ -183,6 +183,7 @@ auto-relay의 모양(`src/bin/server/state.rs`의 `ServerState`·`ProjectInstanc
 - `docs/core/design/11-config.md`(계정 상태·사용량 관측 위치 문장, 2026-10-25 승인)
 - `docs/core/design/15-engine.md`
 - `docs/core/design/18-console.md`
+- `docs/core/OPERATOR-BRIEF.md`(accounts.state·사용량 관측 위치 문장, 2026-10-25 승인)
 - `docs/core/TESTS.md`
 
 읽을 절: DESIGN §1, §4.10, §5, §8, §10, §15, §18. 완료 조건: `TestEngineHost` 전체, `TestConsoleEngine`, `TestConsoleExecution`, `TestLanguageTables`가 통과한다. 생산 코드는 약 340줄(진입점·부모·신호·잠금 약 140, 홈 endpoint로 바뀌는 wake 소비자(console_events.go `watchTicks`, console_priority.go, tasks.go, goal_stop.go, run_control.go, compare.go, account_switch.go, telegram*.go 등)의 홈 인자 약 60, 콘솔 약 120, 삭제 다수)로 본다. 이 소비자들이 cmd/theora 전반에 있으므로 허용 경로와 touches는 디렉터리 단위다.
