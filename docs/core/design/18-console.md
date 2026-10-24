@@ -145,6 +145,10 @@ touch 배치의 토스트는 셸 헤더 뒤의 흐름에 두고 가시 높이의
 
 #### 로그 전달과 표현
 
+사람에게 보이는 로그 라벨·요약·상세의 고정 문구와 gate 진행·round 계속 안내는 생성할 때 홈의 현재 언어(`lang.Current()`, §11.6)로 만든다. briefer의 사건 요약·지시 전달 결과도 같은 규칙을 쓴다. 이 절의 `통과`, `변경 요청 · blocking N`, `실패 N/M`, `캐시 갱신`, 글자 수·대화 수 등 한국어 출력 예시는 `ko`일 때의 표시다. 다른 언어에서도 호출·결과 연결, 오류 tone, Refresh 구분과 펼침 판정은 유지하며, 저장된 event 원문이나 사람·agent가 쓴 본문·도구 출력은 번역하지 않는다.
+
+표시와 파싱 신호는 구분한다. 서버가 보내는 `run N … [status]`·`병합 tree gate · run N [status]` 머리 구조와 ` · 병합 tree gate 중` 표식, 명령 실패 라벨 `실패`는 콘솔의 파싱·판정에 쓰이므로 언어와 무관하게 원문을 유지한다. gate 진행의 패키지 수·경과·결과 대기 같은 표시 부분은 번역하되 run·상태·도구 식별자는 바꾸지 않는다. 문구 번역이 병합 gate 묶음이나 실패 판정을 바꾸지 않기 위한 경계다.
+
 `/api/log/<goal>/<task>`는 run별 `{run,header,model,open,events,gates}` 배열을 준다. 닫힌 run 다음 열린 run 순서로 보내며, 브라우저는 새 section만 붙이고 기존 section을 끝으로 옮기지 않는다. 같은 attempt·round에서 merge 아래 열린 병합 tree gate는 부모의 `gates`로 묶는다. 부모가 응답에 없으면 단독으로 보인다.
 
 - 요약 이벤트는 `seq,at,kind,label,text,more`와 종류별 보조 필드다. 일반 문장은 `briefer.EventSummary`를 쓰고, tool·model은 전용 요약을 쓴다. 이벤트 요약은 160자까지이며 원문을 별도로 펼칠 수 있다. 예외로 `design_stream` commentary note는 `seq,at,kind:"note",design_stream:"commentary",request,attempt,item,op,text`를 보내며 text는 자르지 않은 note 원문이다. reply 및 그 밖의 stream note는 글·항목 식별자 없이 `seq,at,kind,design_stream:true`만 보낸다. 진행 설명 문단의 항목별 접기 규칙은 20.8을 따른다.
@@ -314,6 +318,10 @@ UI의 직접 한도 조회는 포털 로그인 확인의 첫 잔액 요청에 �
 구현: [설정 조회](../../../cmd/theora/console_settings.go), [프로필 캐시](../../../cmd/theora/console_profile.go), [역할 입력](../../../cmd/theora/console_roles.go), [MCP 공개 projection](../../../cmd/theora/console_mcp.go).
 
 ### 18.10 사용현황 패널
+
+계정의 API 키 표시 접두는 이름을 만들 때 현재 언어로 번역하고 키 끝 네 글자는 그대로 둔다. 이메일·별칭·provider/model 식별자는 번역 대상이 아니다. 모델 사용량의 `기록 전`은 집계 저장 키를 유지한 채 조회 결과에서만 번역하므로 언어 전환이 누적 사용량을 다른 행으로 나누지 않는다. Jev의 정상 상태 `정상`은 콘솔의 경고 판정에 쓰는 원문 신호이며, 그 밖의 한도 도달·인증 오류·꺼짐·키 없음 상태는 현재 언어로 만든다. CLI의 Jev 상태 출력은 정상 신호도 표시 경계에서 번역한다.
+
+quota 창 라벨은 provider 관측과 DB 병합의 키이므로 `1주`, `1주 · 모델`, `요청`, `토큰` 같은 원문으로 생성·저장한다. 표시용 `quotaLabelText(label)`는 현재 언어로 고정 창 이름을 번역하고, ` · ` 뒤의 실제 모델 이름은 그대로 두되 이름이 없을 때 쓰는 기본값 `모델`만 번역한다. 예를 들어 영어에서 `1주 · claude-opus-x`는 `1 week · claude-opus-x`, `1주 · 모델`은 `1 week · Model`이다. 알 수 없는 창 이름은 원문을 유지한다. 이 별도 표시 경계는 저장·병합·한도 라우팅에 쓰지 않으므로 언어를 바꿔도 같은 창을 계속 갱신한다.
 
 사용현황 목록은 요약 트리거를 기준으로 가시 영역의 여유 있는 쪽에 고정 배치하며 폭·높이를 그 영역 안으로 제한하고 목록 안에서 스크롤한다. 키보드·회전으로 가시 영역이 바뀌거나 조회 성공·실패로 열린 목록 내용이 갱신되면 최종 내용으로 위치·상한을 다시 맞춘다. 열림·고른 계정·목록 위치·포커스는 남고 배치를 위한 추가 조회·refresh는 보내지 않는다. Esc·바깥 누름으로 닫으면 보이는 요약 또는 하단 탐색 트리거로 돌아간다.
 
