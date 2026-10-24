@@ -15,6 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -458,8 +459,9 @@ func consoleStopNotice(row consoleRow) consoleRow {
 	default:
 		return nil
 	}
-	title := "🛑 엔진이 멈췄다"
-	text := fmt.Sprintf("이유: %s\n마지막 exit code: %v\nrestarts: %v\n멈춘 시각: %s\n콘솔에서 다시 시작", reason, row["last_exit"], row["restarts"], at)
+	code := lang.Current()
+	title := lang.Text(code, "🛑 엔진이 멈췄다")
+	text := fmt.Sprintf(lang.Text(code, "이유: %s\n마지막 exit code: %v\nrestarts: %v\n멈춘 시각: %s\n콘솔에서 다시 시작"), reason, row["last_exit"], row["restarts"], at)
 	return consoleRow{"kind": "engine_stopped", "key": "engine-stopped:" + at, "goal": "", "task": "", "title": title, "text": text, "at": at, "url": ""}
 }
 

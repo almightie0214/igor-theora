@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func (e *Engine) writeRetroCards(run int64, result retroResult) error {
@@ -41,12 +42,13 @@ func (e *Engine) publishRetroCard(root *os.Root, name string, c agent.Card, resu
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	code := lang.Current()
 	var b strings.Builder
-	fmt.Fprintf(&b, "# %s\n**문제.** %s\n**개선.** %s\n**효과.** %s\n## 근거\n", c.Title, c.Problem, c.Improvement, c.Effect)
+	fmt.Fprintf(&b, "# %s\n**%s.** %s\n**%s.** %s\n**%s.** %s\n## %s\n", c.Title, lang.Text(code, "문제"), c.Problem, lang.Text(code, "개선"), c.Improvement, lang.Text(code, "효과"), c.Effect, lang.Text(code, "근거"))
 	for _, ev := range c.Evidence {
 		fmt.Fprintf(&b, "- %s = %.2f (runs %v)\n", ev.Metric, ev.Value, result.Metrics.Values[ev.Metric].Runs)
 	}
-	fmt.Fprintf(&b, "## 제안\n%s\n", c.Proposal)
+	fmt.Fprintf(&b, "## %s\n%s\n", lang.Text(code, "제안"), c.Proposal)
 	if err := checkCardSize(RetroCard{Status: "open", Body: b.String()}); err != nil {
 		e.deps.Logger.Warn("ignore invalid retro card", "file", name, "error", err)
 		return nil

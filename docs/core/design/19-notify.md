@@ -1,6 +1,6 @@
 ## 19. 알림·받은편지함
 
-알림은 엔진이 사람에게 넘긴 일과 현재 상태를 보여 주는 읽기 면이다. 받은편지함에서 감추기, Telegram 전송 기록, GitHub issue 사본은 각각 별개다. 알림을 읽거나 감췄다는 이유로 Task·질문·카드의 원래 상태를 바꾸지 않는다. schema는 §5, 역할과 사람 넘김 판단은 §12, 콘솔 공통 HTTP·보안 경계는 §18·§13, 설계 상담은 §20을 따른다.
+알림은 엔진이 사람에게 넘긴 일과 현재 상태를 보여 주는 읽기 면이다. Telegram 전송문과 받은편지함의 플랫폼 문구는 만드는 순간 `lang.Current()`의 PC 언어를 따른다. 사람·agent가 쓴 글과 이미 저장된 글은 번역하지 않는다. 사건 키·상태·대화 제목의 판정용 접두는 언어와 무관한 원문을 유지하며, 표시할 때 번역한다. 받은편지함에서 감추기, Telegram 전송 기록, GitHub issue 사본은 각각 별개다. 알림을 읽거나 감췄다는 이유로 Task·질문·카드의 원래 상태를 바꾸지 않는다. schema는 §5, 역할과 사람 넘김 판단은 §12, 콘솔 공통 HTTP·보안 경계는 §18·§13, 설계 상담은 §20을 따른다.
 
 ### 19.1 사람에게 넘긴 일
 
@@ -97,7 +97,7 @@ Task 라벨은 `T-<n> | <제목>`, Goal 완료는 `✅ <접두>-<n> | <제목> �
 
 수신 분기는 순서가 중요하다. 먼저 승인 요청에 대한 답장을 처리하고, 다음으로 비서 분석·비서 출력에 대한 답장을 처리한 뒤 정확한 `/status`, `/run`·`/stop`·`/halt`, `/compact`·`/reset`, `/help`, 나머지 텍스트를 처리한다. 승인 답장을 브리핑이나 Task 질문의 답으로 돌리지 않는다. 대화 승인 답장은 Task 명령 승인 답장보다 먼저 검사한다.
 
-- Task 명령 승인 답장은 저장된 chat·message id로 요청을 찾고 `승인` 또는 `거부`만 수용한다. `ApproveRun` 성공 뒤 연결 프로젝트를 깨운다. 만료·기결정은 다시 실행하지 않고 안내한다.
+- Task 명령 승인 답장은 저장된 chat·message id로 요청을 찾고 `승인` 또는 `거부`의 모든 지원 언어 표현(`lang.All`)을 수용한다. 비서 승인의 `항상`도 같은 규칙을 쓴다. 보냈던 카드의 제목·끝줄도 모든 지원 언어로 판독하므로 전송 뒤 언어를 바꿔도 답장할 수 있다. 잘린 카드나 본문이 없는 답장은 콘솔 안내만 하고 결정하지 않는다. `ApproveRun` 성공 뒤 연결 프로젝트를 깨운다. 만료·기결정은 다시 실행하지 않고 안내한다.
 - 비서 분석(`handover-sent:`)·비서 출력(`assistant-out:<turn>`) 답장은 저장된 chat·message id로 해당 턴의 대화를 찾아 queue 입력으로 수용한다. 넘김 분석은 `handover:` request id로 대화를 찾는다. 대화 종류와 관계없이 `AcceptAssistantTelegram`이 대상 대화의 존재를 writer transaction에서 확인하고 `assistant-in:` 기록과 입력을 함께 저장하며 대기열 정지를 푼다. 삭제된 대화는 다시 만들지 않고 `이 대화는 삭제되었습니다`로 답한다. 수용한 입력의 답은 `assistant-out:`으로 한 번 보내며 그 출력에 답장해 계속할 수 있다. seed의 message id 0과 다른 chat의 기록은 답장 대상이 아니다.
 - ❓ 메시지 답장은 `TelegramQuestion`으로 원래 Task를 찾아 `Store.Answer(..., human)`로 기록한다. 이미 처리됐으면 그 사실을 답한다.
 - 답장이 아니고 `/`로 시작하지 않는 일반 글은 설정의 assistant 키 유무와 관계없이 `kind='telegram'` 대화의 queue 입력으로 수용한다. 호출자는 설정의 `assistant.mode`·`assistant.folders`(키가 없으면 `DefaultAssistant()` 값)를 전달한다. `TelegramChat`은 기존 대화를 읽고 없을 때만 쓰기 잠금 안에서 제목 `Telegram`과 전달한 기본 범위를 한 INSERT에 저장하므로 콘솔에서 삭제한 뒤 다음 글은 새 대화를 만든다. 기존 대화의 개별 범위는 설정 변경이나 새 입력·명령으로 덮지 않는다. `/compact`·`/reset`이 첫 입력인 경우와 입력 수용 transaction에서 대화를 다시 만드는 경우에도 같은 생성 규칙을 쓴다. 이 대화는 콘솔 목록에도 보인다. 출력·승인 요청·차단의 키는 각각 `assistant-out:<turn>`, `assistant-ask:<run>:<seq>`, `assistant-blocked:<run>:<seq>`로 유지한다. 출력은 대화 종류와 관계없이 `assistant-in:` 기록이 있는 Telegram 수용 입력만 보내고, 승인 요청·차단은 모든 대화의 run에서 보낸다. 승인 요청은 10분 유효하며 `승인`·규칙이 있을 때 `항상`·`거부` 답장을 원래 run·seq에 결정한다. 대화 실행·권한 정책은 §7·§13을 따른다.
@@ -131,7 +131,7 @@ Task done 전이가 영속화된 직후 엔진은 Goal별 mutex 안에서 카드
 
 ### 19.8 자가개선 카드 issue 동기화
 
-로컬 `.theora/retro/cards/<id>.md`가 정본이다. open·미연결 카드로 시작한 상담의 `design_drafts`에서 가장 먼저 등록한 Goal(초안 registered_at, 같으면 chat id·초안 id 순)을 찾아 로컬 `adopted·goal`을 기록한다. Hosting이 없어도 이 채택은 이뤄진다. adopted·dropped 결정은 끝 결정이다.
+로컬 `.theora/retro/cards/<id>.md`가 정본이다. 새 카드의 문제·개선·효과·근거·제안 라벨은 작성 시점의 언어를 쓴다. 받은편지함의 문제 줄 추출과 `UpdateCard` 본문 검사는 `lang.All`로 모든 지원 언어의 문제 라벨을 받으며, 문제 라벨 없는 본문은 저장하지 않는다. 상담의 판정용 `retro 카드 <id>` 접두는 번역하지 않아 언어 전환 뒤에도 같은 등록을 채택한다. open·미연결 카드로 시작한 상담의 `design_drafts`에서 가장 먼저 등록한 Goal(초안 registered_at, 같으면 chat id·초안 id 순)을 찾아 로컬 `adopted·goal`을 기록한다. Hosting이 없어도 이 채택은 이뤄진다. adopted·dropped 결정은 끝 결정이다.
 
 Hosting이 있을 때만 엔진 소유 background worker 하나가 사본을 동기화한다. 엔진의 주 실행 잠금을 잡고 외부 명령을 기다리지 않는다. worker 한 번의 외부 호출 예산은 다섯 개이며 각 호출은 30초 제한이다. 카드별 mutex와 임시 파일+rename으로 머리만 갱신한다.
 

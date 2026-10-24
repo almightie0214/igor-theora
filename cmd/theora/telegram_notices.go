@@ -10,6 +10,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -26,6 +27,7 @@ func telegramClip(text string, limit int) string {
 }
 
 func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]telegramNotice, error) {
+	code := lang.Current()
 	goals, err := s.Goals(ctx)
 	if err != nil {
 		return nil, err
@@ -50,7 +52,7 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 		}
 		closed[g.ID] = graph.GoalStatus(tasks) == "closed"
 		if graph.GoalStatus(tasks) == "done" {
-			result = append(result, telegramNotice{key: "goal:" + g.ID, text: fmt.Sprintf("✅ %s | %s 완료 (%d Tasks)", numbers.Label(g.Seq), g.Title, len(tasks))})
+			result = append(result, telegramNotice{key: "goal:" + g.ID, text: fmt.Sprintf(lang.Text(code, "✅ %s | %s 완료 (%d Tasks)"), numbers.Label(g.Seq), g.Title, len(tasks))})
 		}
 		for _, t := range tasks {
 			tasksByRef[g.ID+"/"+t.ID] = t
@@ -102,6 +104,7 @@ const telegramRunInstructions = "이 메시지에 '승인' 또는 '거부'로 �
 const telegramRunConsole = "🔧 argv가 길어 콘솔에서 승인하세요"
 
 func telegramRunRequests(ctx context.Context, s *store.Store, task graph.Task, closed bool) ([]telegramNotice, error) {
+	code := lang.Current()
 	if closed {
 		return nil, nil
 	}
@@ -116,9 +119,9 @@ func telegramRunRequests(ctx context.Context, s *store.Store, task graph.Task, c
 			continue
 		}
 		argv, _ := json.Marshal(request.Argv)
-		text := fmt.Sprintf("🔧 T-%d | %s\n%s\n%s\n%s", task.Seq, task.Title, argv, request.Reason, telegramRunInstructions)
+		text := fmt.Sprintf("🔧 T-%d | %s\n%s\n%s\n%s", task.Seq, task.Title, argv, request.Reason, lang.Text(code, telegramRunInstructions))
 		if len([]rune(text)) > 4000 {
-			text = telegramRunConsole
+			text = lang.Text(code, telegramRunConsole)
 		}
 		result = append(result, telegramNotice{task: ref, key: fmt.Sprintf("request:%s/%s:%d", ref.GoalID, ref.ID, request.Seq), text: text})
 	}
@@ -225,7 +228,7 @@ func telegramTaskNotice(t graph.Task, runs []store.Run, escalated string) telegr
 		if escalated == "" {
 			escalated = telegramClip(strings.TrimPrefix(t.BlockedReason, "needs_input: "), 3500)
 		}
-		n.text = "❓ " + label + "\n" + escalated + "\n이 메시지에 답장하면 답변으로 기록됩니다"
+		n.text = "❓ " + label + "\n" + escalated + lang.Text(lang.Current(), "\n이 메시지에 답장하면 답변으로 기록됩니다")
 	}
 	return n
 }
@@ -237,7 +240,7 @@ func telegramMaestroNotices(n store.MaestroNotice, task graph.Task) []telegramNo
 		result = append(result, telegramNotice{task: n.Task, key: fmt.Sprintf("maestro:%s:%d", name, n.RunID), text: "🧭 " + name + "\n" + n.Text})
 	}
 	if n.Limit {
-		result = append(result, telegramNotice{task: n.Task, key: fmt.Sprintf("limit:%s:%d", name, n.LimitSeq), text: "🧭 " + name + " Maestro 한도 도달"})
+		result = append(result, telegramNotice{task: n.Task, key: fmt.Sprintf("limit:%s:%d", name, n.LimitSeq), text: "🧭 " + name + lang.Text(lang.Current(), " Maestro 한도 도달")})
 	}
 	return result
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -30,7 +31,7 @@ func issueCloseNotices(ctx context.Context, s *store.Store, numbers goalNumberSe
 			if err != nil {
 				return nil, err
 			}
-			notices = append(notices, telegramNotice{key: fmt.Sprintf("issue-close:%d", event.Seq), text: fmt.Sprintf("⚠️ %s | %s: main 병합됨, issue #%d을 닫지 못함 — 직접 닫아 주세요", numbers.Label(goal.Seq), task.GoalID, note.Number)})
+			notices = append(notices, telegramNotice{key: fmt.Sprintf("issue-close:%d", event.Seq), text: fmt.Sprintf(lang.Text(lang.Current(), "⚠️ %s | %s: main 병합됨, issue #%d을 닫지 못함 — 직접 닫아 주세요"), numbers.Label(goal.Seq), task.GoalID, note.Number)})
 		}
 	}
 	return notices, nil
