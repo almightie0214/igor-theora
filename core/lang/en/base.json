@@ -22,6 +22,8 @@
   "검색": "Search",
   "검색 (/)": "Search (/)",
   "실행 중": "Running",
+  "내보내는 중": "Detaching",
+  "맡지 못함": "Unavailable",
   "막힘": "Blocked",
   "대기": "Waiting",
   "완료": "Done",

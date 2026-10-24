@@ -242,6 +242,35 @@ func checkedRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger,
 }
 
 func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, s *store.Store, newProvider func() *fileProvider, judge engine.Judge, checks ...func(context.Context, string) error) (engine.Deps, error) {
+	deps, err := assembleProjectDeps(ctx, cfg, logger, s, func() *fileProvider {
+		provider := newProvider()
+		provider.setKeepAlive(cfg.Cache.KeepAlive)
+		provider.useStore(ctx, s)
+		return provider
+	}, judge, checks...)
+	if err != nil {
+		return engine.Deps{}, err
+	}
+	state, err := readRunState(cfg.Project.Path)
+	if err != nil {
+		return engine.Deps{}, err
+	}
+	provider := deps.Provider.(*fileProvider)
+	deps.Reload = newSettingsReader(cfg, deps.Logger, provider.client).withKeepAlive(provider.setKeepAlive).reload
+	deps.ColdDone, err = childColdDone(state)
+	if err != nil {
+		return engine.Deps{}, err
+	}
+	if err := childStartupGoal(ctx, cfg.Project.Path, engine.BinaryRevision(), deps.Git); err != nil {
+		deps.Logger.Warn("register replacement startup Goal", "error", err)
+	}
+	if err := attachLineBudget(ctx, &deps); err != nil {
+		return engine.Deps{}, err
+	}
+	return deps, nil
+}
+
+func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, s *store.Store, newProvider func() *fileProvider, judge engine.Judge, checks ...func(context.Context, string) error) (engine.Deps, error) {
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
@@ -264,8 +293,6 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 		return engine.Deps{}, err
 	}
 	provider := newProvider()
-	provider.setKeepAlive(cfg.Cache.KeepAlive)
-	provider.useStore(ctx, s)
 	if err := checkRoleClients(ctx, cfg.Roles, provider); err != nil {
 		return engine.Deps{}, err
 	}
@@ -273,19 +300,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	if err != nil {
 		return engine.Deps{}, err
 	}
-	state, err := readRunState(cfg.Project.Path)
-	if err != nil {
-		return engine.Deps{}, err
-	}
-	coldDone, err := childColdDone(state)
-	if err != nil {
-		return engine.Deps{}, err
-	}
-	if err := childStartupGoal(ctx, cfg.Project.Path, engine.BinaryRevision(), repo); err != nil {
-		logger.Warn("register replacement startup Goal", "error", err)
-	}
 	deps := engine.Deps{
-		ColdDone:     coldDone,
 		StateChanged: func() { sendChange(cfg.Project.Path, []string{"run.state"}) },
 		Judge:        judge, JudgeSettings: judgeSettings(cfg.Judge), Hosting: hosting,
 		Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Logger: logger,
@@ -293,13 +308,9 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 		Limits:            engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
 		Roles: roles, Retro: cfg.Retro,
 		KeepAlive:   provider.keepAlive,
-		Reload:      newSettingsReader(cfg, logger, provider.client).withKeepAlive(provider.setKeepAlive).reload,
 		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts, HarnessContract: cfg.Project.HarnessContract,
 	}
 	attachGoalRegistration(&deps, &goalIssues{host: hosting, wait: clock{}.Wait})
-	if err := attachLineBudget(ctx, &deps); err != nil {
-		return engine.Deps{}, err
-	}
 	return deps, nil
 }
 
@@ -485,11 +496,15 @@ func newFileProvider(project string, logger *slog.Logger) *fileProvider {
 }
 
 func newFileProviderAt(project string, logger *slog.Logger, now func() time.Time) *fileProvider {
+	return newFileProviderState(project, filepath.Join(project, ".theora", "data", "accounts.state"), logger, now)
+}
+
+func newFileProviderState(project, statePath string, logger *slog.Logger, now func() time.Time) *fileProvider {
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
 	p := &fileProvider{files: make(map[string]*providerFile), dir: settingsDir(), project: project, logger: logger, now: now,
-		statePath: filepath.Join(project, ".theora", "data", "accounts.state"),
+		statePath: statePath,
 		latest:    func(ctx context.Context, name string) (string, error) { return codex.LatestCLIVersion(ctx, name) },
 		quotas:    make(map[string]codex.Quota), skipping: make(map[string]codex.QuotaWindow), queried: make(map[string]time.Time)}
 	for _, provider := range codex.Providers {
