@@ -8,6 +8,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -16,6 +17,24 @@ import (
 	"time"
 	"unicode/utf8"
 )
+
+func TestMain(m *testing.M) {
+	home, err := os.MkdirTemp("", "theora-test-home-")
+	if err != nil {
+		panic(err)
+	}
+	for _, key := range []string{"HOME", "USERPROFILE"} {
+		if err := os.Setenv(key, home); err != nil {
+			panic(err)
+		}
+	}
+	code := m.Run()
+	if err := os.RemoveAll(home); err != nil {
+		println(err.Error())
+		code = 1
+	}
+	os.Exit(code)
+}
 
 func TestBriefPacket(t *testing.T) {
 	for _, tc := range []struct {

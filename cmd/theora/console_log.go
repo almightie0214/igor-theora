@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -109,7 +110,7 @@ func consoleLogRow(entry store.TaskLogRun, now time.Time) consoleRow {
 		Continue json.RawMessage `json:"continue"`
 	}
 	if run.Failure == "merge_conflict" && json.Unmarshal([]byte(run.Result), &result) == nil && len(result.Continue) > 0 && string(result.Continue) != "null" {
-		header += " (round로 이어감)"
+		header += lang.Text(lang.Current(), " (round로 이어감)")
 	}
 	return consoleRow{
 		"run":    run.ID,
@@ -135,22 +136,23 @@ func gateProgressLabel(run store.Run, now time.Time) string {
 		return ""
 	}
 	seconds := max(0, int(now.Sub(progress.At)/time.Second))
-	elapsed := fmt.Sprintf("%d초", seconds)
+	code := lang.Current()
+	elapsed := fmt.Sprintf(lang.Text(code, "%d초"), seconds)
 	if seconds >= 60 {
-		elapsed = fmt.Sprintf("%d분 %d초", seconds/60, seconds%60)
+		elapsed = fmt.Sprintf(lang.Text(code, "%d분 %d초"), seconds/60, seconds%60)
 	}
 	label := fmt.Sprintf(" · %d/%d %s · %s", progress.Step, progress.Steps, progress.Command, elapsed)
 	if progress.Packages > 0 || progress.Done > 0 || strings.Contains(progress.Command, "{affected}") {
 		if progress.Packages > 0 {
-			label += fmt.Sprintf(" · 패키지 %d/%d 완료", progress.Done, progress.Packages)
+			label += fmt.Sprintf(lang.Text(code, " · 패키지 %d/%d 완료"), progress.Done, progress.Packages)
 		} else {
-			label += fmt.Sprintf(" · 패키지 %d개 완료", progress.Done)
+			label += fmt.Sprintf(lang.Text(code, " · 패키지 %d개 완료"), progress.Done)
 		}
 		if progress.Failed > 0 {
-			label += fmt.Sprintf(" (실패 %d)", progress.Failed)
+			label += fmt.Sprintf(lang.Text(code, " (실패 %d)"), progress.Failed)
 		}
 		if progress.Next != "" {
-			label += " · " + progress.Next + " 결과 대기"
+			label += " · " + progress.Next + lang.Text(code, " 결과 대기")
 		}
 	}
 	return label

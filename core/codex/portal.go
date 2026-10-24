@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 const HivePortalBase = "https://portal-customer-api.thehive.ai"
@@ -66,7 +68,7 @@ func (p *Portal) HiveOrg(ctx context.Context, client *http.Client, base string, 
 		chosen = body.Data.Results[0].ID
 	}
 	if chosen == nil {
-		return errors.New("Hive 조직을 고를 수 없음")
+		return errors.New(lang.Text(lang.Current(), "Hive 조직을 고를 수 없음"))
 	}
 	id, err := strconv.ParseInt(chosen.String(), 10, 64)
 	if err != nil {

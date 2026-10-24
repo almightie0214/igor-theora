@@ -9,6 +9,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -138,8 +139,8 @@ func (b Actions) Tell(name, text string) (string, error) {
 		return "", err
 	}
 	if !added {
-		return "이미 전달됨", nil
+		return lang.Text(lang.Current(), "이미 전달됨"), nil
 	}
 	b.Wake()
-	return "전달했습니다", nil
+	return lang.Text(lang.Current(), "전달했습니다"), nil
 }
