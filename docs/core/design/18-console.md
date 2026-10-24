@@ -21,7 +21,7 @@
 - 나머지 쓰기는 `/settings/assistant/avatar`의 이미지 원문 업로드(1 MiB 이하)를 제외하고 JSON 객체다. JSON 본문은 기본 64 KiB, `/design/send`·`/design/queue/edit`·`/design/choice/answer`·`/inbox/dismiss`는 16 MiB까지 받는다. 미지 필드·후행 JSON을 거부한다. 실행 명령은 중복 필드와 null도 거부한다.
 - `Sec-Fetch-Site`가 있으면 빈 값·`same-origin`·`none`만 허용하는 경로가 있다. GET은 `/api/assistant/avatar`, `/api/design/*`, `/api/mcp`, `/api/settings`, `/api/settings/models`, `/api/settings/cache`, `/api/project/inspect`, `/api/project/folders`다. 대화 상세·stream·첨부도 모두 보호한다. POST는 `/project/prefix`, `/project/folder`, `/execution`, `/execution/priority`, `/mcp/add`, `/mcp/delete`, `/task/approve_run`, `/compare/add`, `/run/goal`, `/retro/run`, `/settings/*`, `/design/*`다. 모든 POST에 이 검사가 있다고 간주하지 않는다.
 
-`/static/lang.js`는 요청마다 홈의 현재 언어와 사전으로 만드는 leaf 모듈이며 `Cache-Control: no-store`다. `langCode`와 `t(id, ...args)`를 export하고, `t`는 원문 id를 사전에서 찾아 `{n}` 자리를 인자로 채운다. 번역이 필요한 모듈은 이 leaf를 직접 import하여 모듈 로드 때 만드는 표도 같은 사전을 쓰고 순환 의존을 만들지 않는다. 화면 shell의 `index.html`은 Go 템플릿으로 현재 코드의 `<html lang>`과 정적 문구를 그린다. 별도 번들러 없이 기존 `.d` 묶음 경계를 유지한다. 콘솔의 `t('…')`와 Go의 `lang.Text(…, "…")`·`lang.All("…")` 리터럴 id는 네 번역 언어 모두에 있어야 하며, 자리표시자(콘솔 `{n}`, Go fmt 동사 순서)는 원문과 같아야 한다.
+`/static/lang.js`는 요청마다 홈의 현재 언어와 사전으로 만드는 leaf 모듈이며 `Cache-Control: no-store`다. `langCode`·`languages`(`Languages()`의 `{code,name}` 목록)와 `t(id, ...args)`를 export하고, `t`는 원문 id를 사전에서 찾아 `{n}` 자리를 인자로 채운다. 번역이 필요한 모듈은 이 leaf를 직접 import하여 모듈 로드 때 만드는 표도 같은 사전을 쓰고 순환 의존을 만들지 않는다. 화면 shell의 `index.html`은 Go 템플릿으로 현재 코드의 `<html lang>`과 정적 문구를 그린다. 별도 번들러 없이 기존 `.d` 묶음 경계를 유지한다. 콘솔의 `t('…')`와 Go의 `lang.Text(…, "…")`·`lang.All("…")` 리터럴 id는 `Languages()`에서 `ko`를 뺀 모든 지원 언어의 표에 있어야 하며, 자리표시자(콘솔 `{n}`, Go fmt 동사 순서)는 원문과 같아야 한다.
 
 그 밖의 `/static/<이름>`은 이름에 `/`가 없고 확장자가 `.js`·`.css`·`.txt`일 때만 보낸다. 이름 목록은 없다. `console/<이름>.d/`가 있으면 그 안의 파일을 이름순으로 구분자 없이 이어 붙여 보내고, 없으면 `console/<이름>` 파일을 보낸다. 둘 다 없거나 확장자·이름 조건을 어기면 404다. MIME은 확장자로 정한다(`.css`는 `text/css`, `.txt`는 `text/plain`, `.js`는 `text/javascript`, 모두 `charset=utf-8`). `console.js`·`views.js`·`design.js`·`console.css`는 묶음이고, 그 밖 `.js`·`.css`·`.txt` 파일은 그대로 보낸다. `/visual`은 별도 HTML과 CSP를 갖는다(18.6).
 
@@ -78,7 +78,7 @@
 
 엔진 메뉴는 보드 필터의 프로젝트를 대상으로 하며 전체 범위에서는 프로젝트별 이름·상태·동작 목록을 보인다. 각 동작은 그 출처를 보내며 요청 대기도 같은 출처의 관측으로만 완료한다. 요청 오류·관측 완료·시간 초과로 대기를 해제하는 경계가 현재 메뉴와 프로젝트 표를 함께 갱신하므로, 대기 중 SSE가 표를 교체해도 제거된 최초 버튼에 비활성 상태가 묶이지 않는다. 오류 뒤에는 같은 출처로 재시도할 수 있다. 엔진 버튼은 꺼짐·실행 중·재시작 중과 요청 중을 구분한다. 켜져 있으면 메뉴에 `다시 확인`·`UI 재시작`·`엔진 끄기`, 꺼져 있으면 `엔진 켜기`·`UI 재시작`을 둔다. 메뉴는 top-layer popover라 헤더에 잘리지 않으며 Esc·바깥 클릭·선택으로 닫고 포커스를 돌려준다. 다시 확인은 설정·main·인증·upstream을 확인하는 요청이지 한도 조회가 아니다. 수동 UI 재시작은 새 바이너리의 유무와 관계없이 받는다. 실제 프로세스 제어는 §15를 따른다.
 
-언어 메뉴는 모든 화면에서 테마 버튼 바로 왼쪽의 `globe` 아이콘으로 연다. 한국어·English·日本語·简体中文·繁體中文을 자기 이름과 현재 선택 표시로 보이며, 엔진 메뉴와 같은 `placeSurface`·`menuKeys` 배치·키 처리를 쓴다. 좁은 폭에서는 테마와 함께 `fitToolbar`의 `⋯`로 접힌다. 버튼의 native popover invoker 관계가 접힌 도구 메뉴를 부모로 유지하므로, 언어 목록은 보이는 트리거를 기준으로 배치하고 Esc로 목록만 닫으면 그 버튼으로 돌아간다. 언어를 고르면 본문을 inert로 두고 `leaveSettings()`로 대기 중인 설정 저장을 마친 뒤 대화 모듈의 `chatIdle()`을 기다린다. 첨부 읽기·입력창 초안 저장은 화면을 떠나도 대화 모듈이 소유하므로, 그 대기가 끝나기 전에 작성 여부를 판정하거나 다시 읽지 않는다. 그다음 본문 편집값이 그린 기본값과 다르거나, 보내지 않은 첨부 칩이나 설정 초안이 남아 있으면 기존 확인 dialog로 사라질 수 있음을 묻는다. 설정 폼의 차이는 기존 `settingsFormDirty`가 소유한 그린 값 비교를 재사용하므로 작업 폴더 같은 필드의 추가·삭제도 편집으로 남는다. 이미 저장된 작성값에도 안전하게 물을 수 있다. 확인이 필요 없거나 확정하면 `/settings/language`에 저장하고 `location.reload()`한다. 취소·실패하면 inert를 풀고 입력을 그대로 남긴다. 대화의 저장된 text·첨부는 다시 읽은 뒤에도 복원한다.
+언어 메뉴는 모든 화면에서 테마 버튼 바로 왼쪽의 `globe` 아이콘으로 연다. `/static/lang.js`의 `languages` 목록을 자기 이름과 현재 선택 표시로 보이며, 목록은 `ko` 먼저, 나머지는 코드순이다. 메뉴에 별도 언어 배열을 두지 않으므로 표 디렉터리 추가가 곧 항목 추가다. 엔진 메뉴와 같은 `placeSurface`·`menuKeys` 배치·키 처리를 쓴다. 좁은 폭에서는 테마와 함께 `fitToolbar`의 `⋯`로 접힌다. 버튼의 native popover invoker 관계가 접힌 도구 메뉴를 부모로 유지하므로, 언어 목록은 보이는 트리거를 기준으로 배치하고 Esc로 목록만 닫으면 그 버튼으로 돌아간다. 언어를 고르면 본문을 inert로 두고 `leaveSettings()`로 대기 중인 설정 저장을 마친 뒤 대화 모듈의 `chatIdle()`을 기다린다. 첨부 읽기·입력창 초안 저장은 화면을 떠나도 대화 모듈이 소유하므로, 그 대기가 끝나기 전에 작성 여부를 판정하거나 다시 읽지 않는다. 그다음 본문 편집값이 그린 기본값과 다르거나, 보내지 않은 첨부 칩이나 설정 초안이 남아 있으면 기존 확인 dialog로 사라질 수 있음을 묻는다. 설정 폼의 차이는 기존 `settingsFormDirty`가 소유한 그린 값 비교를 재사용하므로 작업 폴더 같은 필드의 추가·삭제도 편집으로 남는다. 이미 저장된 작성값에도 안전하게 물을 수 있다. 확인이 필요 없거나 확정하면 `/settings/language`에 저장하고 `location.reload()`한다. 취소·실패하면 inert를 풀고 입력을 그대로 남긴다. 대화의 저장된 text·첨부는 다시 읽은 뒤에도 복원한다.
 
 touch 배치의 토스트는 셸 헤더 뒤의 흐름에 두고 가시 높이의 1/4 안에서 스택 자체가 스크롤하므로 작성·전송을 덮어 고정하지 않는다. PC에서는 가시 영역 오른쪽 아래 배치를 유지한다. 토스트는 두 종류다. 오류는 `role=alert`로 닫을 때까지, 안내는 `role=status`로 5초간 보이며 hover·focus 동안 타이머가 멈춘다. 머무름 지정은 자동으로 닫히지 않는다. 같은 key는 교체·닫기 단위이고 key 없는 동일 오류도 하나로 합친다. 일반 저장 성공은 토스트 대신 필드 상태로 알린다. 오류는 토스트에만 두지 않고 관련 영역에도 남긴다. `refresh`·`partial`·`quota`·`login`처럼 별도 표시를 가진 오류는 중복 영역 문구를 만들지 않는다.
 
@@ -256,7 +256,7 @@ Goal·제목·시도·완료 머리는 정렬 가능하고 §18.4의 세 상태�
 
 ### 18.9 설정
 
-언어는 아래 프로젝트 설정 탭과 별개로 헤더에서 고른다(§18.4). `/api/settings`의 `language`는 홈 파일에서 읽은 현재 코드이며 `project.settings`나 설정 revision에 묶지 않는다. 저장은 PC 전체에 적용되므로 프로젝트별 언어나 브라우저 언어 자동 감지를 두지 않는다.
+언어는 아래 프로젝트 설정 탭과 별개로 헤더에서 고른다(§18.4). `/api/settings`의 `language`는 홈 파일에서 읽은 현재 코드이며 `project.settings`나 설정 revision에 묶지 않는다. 고를 수 있는 코드는 내장 표 디렉터리와 `name.txt`에서 얻는 `lang.Languages()` 한 목록이며, 헤더 메뉴와 저장 검증이 이를 함께 쓴다(§11.6). 저장은 PC 전체에 적용되므로 프로젝트별 언어나 브라우저 언어 자동 감지를 두지 않는다.
 
 설정의 역할·비교 모델 목록, 사용 모델 편집, 테마 팔레트는 원래 DOM의 이벤트 위임과 값 소유권을 유지한 native popover top layer다. 가시 화면의 측정값으로 열린 위치와 스크롤 상한만 다시 맞추며 검색·숫자 입력·선택·편집 맵은 viewport 변화로 초기화하지 않는다. 안쪽 메뉴/팔레트의 Esc는 바깥 dialog를 취소하지 않고 그 표면만 닫는다. manual 모델 목록은 Tab으로 다른 폼 필드에 포커스를 옮겨도 열림을 유지하므로 Esc 소유권은 키의 대상 노드가 아니라 열린 목록을 기준으로 판단한다. 선택으로 행이나 색 컨트롤이 교체되면 같은 역할 행·토큰 줄의 현재 트리거로 돌아간다.
 
@@ -348,7 +348,7 @@ quota 창 라벨은 provider 관측과 DB 병합의 키이므로 `1주`, `1주 �
 | `/compare`, `/compare/report/<id>` | 비교 목록·보고서 shell. |
 | `/settings`, `/settings/accounts`, `/settings/roles`, `/settings/execution`, `/settings/mcp`, `/settings/chat`, `/settings/notify`, `/settings/theme` | 설정 shell. `/settings/execution`은 최대 병렬작업 허용 설정값·작업/대화 압축 타이밍·프롬프트 캐시 세 카드다. `/settings/budget`은 다른 모르는 설정 탭과 같이 HTTP 404다. 대화 프로필과 새 대화 기본 범위는 `/settings/chat`에서 편집한다. |
 | `/design`, `/design/<chat>` | 한 대화 화면. `/assistant`는 404다. 대화와 승인 계약은 §20·§12. |
-| `/static/lang.js` | 현재 `langCode`·사전·`t`를 제공하는 동적 leaf 모듈. `no-store`(18.2). |
+| `/static/lang.js` | 현재 `langCode`·사전·`languages`(`{code,name}` 목록)·`t`를 제공하는 동적 leaf 모듈. `no-store`(18.2). |
 | `/visual`, `/static/<name>` | 격리 그림 shell과 그 밖의 정적 자산(18.2·18.6). |
 | `/events[?project=<id,...>]` | 18.3의 출처별 SSE. 모르는·읽을 수 없는 출처와 다른 query는 400. |
 | `/run` | 시작 프로젝트 엔진의 `stopped` 또는 `running <pid>` 텍스트. `Theora-Execution-Control: 1` 헤더는 프로젝트 DB 계약이 아니라 UI 서버의 실행 제어 보호 지원을 나타낸다. |
@@ -393,7 +393,7 @@ quota 창 라벨은 provider 관측과 DB 병합의 키이므로 `1주`, `1주 �
 | `/goal/add` | Goal 카드 JSON, 등록·issue·중복 검증은 §4·§19·§20. |
 | `/compare/add` | CLI와 같은 `{id,arms,tasks}` plan → `{goal,pairs,tasks}`. arm 항목은 provider·model·effort·service_tier만 담고 창은 그 모델의 저장 능력으로 해석하므로 arm 창 키는 모르는 키다. 저장된 보일 모델로 검증하며 provider를 조회하지 않는다. 검증 400·중복 409. |
 | `/settings/roles`, `/settings/models`, `/settings/retro` | `{role,before,entries}`, `{revision,shown,capabilities?}`, `{revision,retro}` → 새 revision(역할 저장은 저장 뒤 해석한 전체 roles·roles_inherited도 반환). 충돌 409·검증 400. |
-| `/settings/language` | `{language}`. 다섯 코드(§11.6)만 받아 홈 파일에 저장하고 엔진들을 깨운다. 잘못된 값은 파일을 바꾸지 않고 400이며, 쓰기 실패는 500이다. 프로젝트별 설정·revision은 바꾸지 않는다. |
+| `/settings/language` | `{language}`. `lang.Languages()`의 코드(§11.6)만 받아 홈 파일에 저장하고 엔진들을 깨운다. 잘못된 값은 파일을 바꾸지 않고 400이며, 쓰기 실패는 500이다. 프로젝트별 설정·revision은 바꾸지 않는다. |
 | `/settings/limits` | `{max_parallel_tasks, compaction_percent}`. 병렬 수 1–16·압축 비율 50–95 정수를 함께 저장하며 범위 밖이면 400이고 파일을 바꾸지 않는다. |
 | `/settings/models/measure` | `{provider,model,window,efforts}` → `{context_tokens,reasoning_efforts,window_error,efforts_error}`. 요청한 항목만 그 provider의 첫 계정으로 재고("§8.3"), 창·강도를 따로 재어 하나가 실패해도 다른 하나는 돌려주며 실패한 항목은 0·nil 대신 오류 문구다. 설정 파일을 쓰지 않고, 모르는 provider·계정 없음·잴 항목 없음은 요청 없이 400이며 모르는 키도 400이다. 서버 mutex로 한 번에 하나만 재고 측정 하나는 2분 상한이며 요청이 취소되면 측정도 멈춘다. |
 | `/settings/cache` | `{keep_alive:{<provider>:boolean}}`만 받는다. `SaveKeepAlive`로 `cache.keep_alive` 전체만 바꾸고 다른 아는 키 원문을 보존하며 다른 형태·모르는 provider·잘못된 값은 400이다. limits와 같은 자동 저장·상태 표시·409 처리를 쓴다. 저장 뒤 엔진을 깨워 다음 캐시 유지 시작부터 적용한다. |

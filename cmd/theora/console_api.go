@@ -172,7 +172,8 @@ func consoleLanguagePage(data []byte, code string) ([]byte, error) {
 func consoleLanguageModule(code string) []byte {
 	table, _ := json.Marshal(lang.Table(code))
 	value, _ := json.Marshal(code)
-	return []byte("export const dictionary=" + string(table) + ";\nexport const langCode=" + string(value) + ";\nexport function t(id,...args){return (Object.hasOwn(dictionary,id)?dictionary[id]:id).replace(/\\{(\\d+)\\}/g,(match,n)=>args[n]===undefined?match:String(args[n]));}\n")
+	languages, _ := json.Marshal(lang.Languages())
+	return []byte("export const dictionary=" + string(table) + ";\nexport const langCode=" + string(value) + ";\nexport const languages=" + string(languages) + ";\nexport function t(id,...args){return (Object.hasOwn(dictionary,id)?dictionary[id]:id).replace(/\\{(\\d+)\\}/g,(match,n)=>args[n]===undefined?match:String(args[n]));}\n")
 }
 
 func consoleAssetBytes(fsys fs.FS, name string) ([]byte, error) {

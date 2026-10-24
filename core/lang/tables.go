@@ -4,43 +4,73 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"io/fs"
+	"strings"
 )
 
-//go:embed en/*.json ja/*.json zh-Hans/*.json zh-Hant/*.json
+//go:embed */name.txt */*.json
 var tables embed.FS
 
-func Name(code string) string {
-	switch code {
-	case "en":
-		return "English"
-	case "ja":
-		return "日本語"
-	case "zh-Hans":
-		return "简体中文"
-	case "zh-Hant":
-		return "繁體中文"
-	default:
-		return "한국어"
-	}
+type Language struct {
+	Code string `json:"code"`
+	Name string `json:"name"`
 }
 
-func Table(code string) map[string]string {
-	result := map[string]string{}
-	if !valid(code) || code == "ko" {
-		return result
-	}
-	entries, err := tables.ReadDir(code)
+func Languages() []Language { return languages(tables) }
+
+func languages(fsys fs.FS) []Language {
+	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
 		panic(err)
 	}
+	result := []Language{}
 	for _, entry := range entries {
-		data, err := tables.ReadFile(code + "/" + entry.Name())
+		if !entry.IsDir() {
+			continue
+		}
+		data, err := fs.ReadFile(fsys, entry.Name()+"/name.txt")
+		if err != nil {
+			panic(err)
+		}
+		value := Language{Code: entry.Name(), Name: strings.TrimSpace(string(data))}
+		if value.Code == "ko" {
+			result = append([]Language{value}, result...)
+		} else {
+			result = append(result, value)
+		}
+	}
+	return result
+}
+
+func Name(code string) string {
+	list := Languages()
+	for _, language := range list {
+		if language.Code == code {
+			return language.Name
+		}
+	}
+	return list[0].Name
+}
+
+func Table(code string) map[string]string { return table(tables, code) }
+
+func table(fsys fs.FS, code string) map[string]string {
+	result := map[string]string{}
+	if !valid(fsys, code) || code == "ko" {
+		return result
+	}
+	names, err := fs.Glob(fsys, code+"/*.json")
+	if err != nil {
+		panic(err)
+	}
+	for _, name := range names {
+		data, err := fs.ReadFile(fsys, name)
 		if err != nil {
 			panic(err)
 		}
 		var area map[string]string
 		if err := json.Unmarshal(data, &area); err != nil {
-			panic(fmt.Errorf("language table %s/%s: %w", code, entry.Name(), err))
+			panic(fmt.Errorf("language table %s: %w", name, err))
 		}
 		for id, text := range area {
 			result[id] = text
@@ -56,10 +86,16 @@ func Text(code, id string) string {
 	return id
 }
 
-func All(id string) []string {
-	result := []string{id}
-	for _, code := range []string{"en", "ja", "zh-Hans", "zh-Hant"} {
-		result = append(result, Text(code, id))
+func All(id string) []string { return all(tables, id) }
+
+func all(fsys fs.FS, id string) []string {
+	result := []string{}
+	for _, language := range languages(fsys) {
+		text, ok := table(fsys, language.Code)[id]
+		if !ok {
+			text = id
+		}
+		result = append(result, text)
 	}
 	return result
 }
