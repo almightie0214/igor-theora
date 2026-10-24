@@ -74,7 +74,7 @@ Telegram은 콘솔의 로컬 설정 경로에서 봇 토큰을 등록하고, 봇
 | `/telegram/test` | `{}`. 연결 없으면 409, 있으면 테스트 메시지를 보낸다. |
 | `/telegram/unbind` | `{}`. 설정 파일을 지우고 연결·대기·오류 상태와 세션을 초기화한다. |
 
-설정은 `.theora/config/telegram.json`의 `token·chat_id·chat_title`이며 임시 파일+rename으로 저장한다. 공개 설정 응답에는 토큰 대신 configured 여부·chat 제목·대기 후보·오류만 낸다. 토큰 취급의 보안 원칙은 §13을 따른다. API 오류는 URL·응답 본문·원래 transport 오류 대신 로컬의 자격 증명 없는 문구로 만들고, 전송 문자열에 토큰이 있으면 `<token>`으로 치환한다. HTTP redirect는 따라가지 않는다.
+설정은 프로젝트와 무관한 홈 `~/.theora/config/telegram.json`의 `token·chat_id·chat_title`이며 임시 파일+rename으로 저장한다. 공개 설정 응답에는 토큰 대신 configured 여부·chat 제목·대기 후보·오류만 낸다. 토큰 취급의 보안 원칙은 §13을 따른다. API 오류는 URL·응답 본문·원래 transport 오류 대신 로컬의 자격 증명 없는 문구로 만들고, 전송 문자열에 토큰이 있으면 `<token>`으로 치환한다. HTTP redirect는 따라가지 않는다.
 
 수신은 `getUpdates(timeout=50, allowed_updates=[message])` long polling이다. offset은 메모리에 있으며 세션이 바뀌면 0부터 시작한다. 실패 대기는 5초부터 두 배씩 늘려 최대 5분이다. 401은 토큰 거부 상태로 멈추고 토큰 변경·연결 해제에 따른 세션 변경을 기다린다. 알림 송신은 콘솔 신호 또는 60초 주기로 후보를 검사한다. send는 10초 제한이고, 성공한 message id를 저장한 뒤에만 보낸 것으로 취급한다.
 

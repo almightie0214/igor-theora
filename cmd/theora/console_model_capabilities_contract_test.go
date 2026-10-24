@@ -11,7 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
+
 	"reflect"
 	"strings"
 	"sync"
@@ -20,8 +20,9 @@ import (
 )
 
 func caseConsoleModelCapabilities(t *testing.T) {
-	dir, _, c, h := writeConsole(t)
-	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	testHome(t)
+	_, _, c, h := writeConsole(t)
+	path := settingsFileIn("theora.json")
 	const cfg = `{"roles":{"reviewer":{"provider":"codex","model":"saved","effort":"ultra","service_tier":"priority"}},"models":{"shown":["xai:kept"],"capabilities":{"xai:kept":{"context_tokens":4321}}}}`
 	writeTestFile(t, path, cfg)
 	c.models = capabilityModels(t, map[string]string{
@@ -33,7 +34,10 @@ func caseConsoleModelCapabilities(t *testing.T) {
 	})
 	got := readModelResponse(t, h)
 	checkConsoleCapabilities(t, got)
-	checkSavedModelEfforts(t)
+	t.Run("saved efforts", func(t *testing.T) {
+		testHome(t)
+		checkSavedModelEfforts(t)
+	})
 	var settings struct{ Models map[string][]consoleModelItem }
 	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil || !reflect.DeepEqual(settings.Models, map[string][]consoleModelItem{"codex": {}, "claude": {}, "xai": {{ID: "kept", ContextTokens: 4321, Listed: true}}, "coral": {}, "hive": {}}) {
 		t.Fatal("cached metadata differs", settings, err)
@@ -53,7 +57,7 @@ func caseConsoleModelCapabilities(t *testing.T) {
 }
 
 func checkSavedModelEfforts(t *testing.T) {
-	dir, s, _, h := writeConsole(t)
+	_, s, _, h := writeConsole(t)
 	chat, _, err := s.AddDesignTurn(context.Background(), 0, store.DesignTurnInput{Text: "fixture"}, time.Now())
 	designOK(t, err)
 	for _, levels := range []string{``, `,"reasoning_efforts":[]`, `,"reasoning_efforts":["low","high"]`} {
@@ -63,7 +67,7 @@ func checkSavedModelEfforts(t *testing.T) {
 				if saved && effort != "" {
 					stored = effort
 				}
-				writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), fmt.Sprintf(`{"roles":{"reviewer":{"provider":"claude","model":"opus","effort":%q}},"models":{"shown":["claude:opus"],"capabilities":{"claude:opus":{"context_tokens":1234%s}}}}`, stored, levels))
+				writeTestFile(t, settingsFileIn("theora.json"), fmt.Sprintf(`{"roles":{"reviewer":{"provider":"claude","model":"opus","effort":%q}},"models":{"shown":["claude:opus"],"capabilities":{"claude:opus":{"context_tokens":1234%s}}}}`, stored, levels))
 				code, text := 400, "모델 provider와 effort를 확인하세요"
 				if effort != "" && (saved || levels == `` || effort == "low" && levels != `,"reasoning_efforts":[]`) {
 					code, text = 200, `"effort":"`+effort+`"`
@@ -92,9 +96,8 @@ func capabilityModels(t *testing.T, bodies map[string]string) func(context.Conte
 }
 
 func checkWindowMeasure(t *testing.T, c *consoleControl, h http.Handler) {
-	project := c.home
-	writeTestFile(t, authPath(project, "hive"), `{"provider":"hive","api_key":"hive-measure-key-0123456789"}`)
-	configPath := filepath.Join(project, ".theora", "config", "theora.json")
+	writeTestFile(t, authPath("hive"), `{"provider":"hive","api_key":"hive-measure-key-0123456789"}`)
+	configPath := settingsFileIn("theora.json")
 	before, err := os.ReadFile(configPath)
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +123,7 @@ func checkMeasureNoRefresh(t *testing.T, c *consoleControl, h http.Handler) {
 		w.Write([]byte(`{"access_token":"exchanged-access","refresh_token":"exchanged-refresh","expires_in":3600}`))
 	}))
 	defer tokens.Close()
-	path := authPath(c.home, "codex")
+	path := authPath("codex")
 	writeTestFile(t, path, `{"provider":"codex","access_token":"stale-access","refresh_token":"stale-refresh","account_id":"acct","expires_at":"2020-01-01T00:00:00Z"}`)
 	before, err := os.ReadFile(path)
 	if err != nil {

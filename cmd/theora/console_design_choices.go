@@ -38,7 +38,7 @@ func (c *consoleControl) designInputModel(ctx context.Context, raw json.RawMessa
 }
 
 func designInitialModel(project string) (string, int, error) {
-	if raw, err := os.ReadFile(settingsFileIn(project, "design-model.json")); err == nil {
+	if raw, err := os.ReadFile(settingsFileIn("design-model.json")); err == nil {
 		var window config.RoleWindow
 		if decodeConsole(raw, &window) == nil {
 			if model, code, err := designModel(project, window, false); err == nil {

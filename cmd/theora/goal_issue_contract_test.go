@@ -46,6 +46,7 @@ func (h *issueHost) CreateIssue(ctx context.Context, title, file string) (int, s
 }
 
 func caseGoalAddIssueFailureKeepsGoal(t *testing.T) {
+	testHome(t)
 	dir, s, service, h, clock := issueSetup(t)
 	h.failures = 5
 	code, _, stderr := issueExecute(dir, service, "goal", "add", "goal.json")
@@ -111,6 +112,7 @@ func (h *issueHost) EditIssue(_ context.Context, n int, file string) ([]gitops.C
 }
 
 func TestGoalIssueSync(t *testing.T) {
+	testHome(t)
 	dir, s, service, host, _ := issueSetup(t)
 	code, _, stderr := issueExecute(dir, service, "goal", "add", "goal.json")
 	if code != 0 {

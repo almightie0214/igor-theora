@@ -23,12 +23,12 @@ func readState(t *testing.T, f *fixture) runState {
 }
 
 func caseRunStateShowsAuthPause(t *testing.T) {
-	t.Parallel()
+
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Revision = func() string { return f.base }
 	f.e = New(f.deps)
 	stamp := f.clock.Now()
-	setAuthFileTime(t, f.dir, "codex", stamp)
+	setAuthFileTime(t, "codex", stamp)
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "Login required"}
@@ -45,7 +45,7 @@ func caseRunStateShowsAuthPause(t *testing.T) {
 	if !readState(t, f).AuthPaused.Since.Equal(stamp) {
 		t.Fatal("pause since changed")
 	}
-	setAuthFileTime(t, f.dir, "codex", stamp.Add(time.Hour))
+	setAuthFileTime(t, "codex", stamp.Add(time.Hour))
 	f.done()
 	if readState(t, f).AuthPaused != nil {
 		t.Fatal("auth pause not cleared to null")
@@ -61,7 +61,7 @@ func caseRunStateShowsAuthPause(t *testing.T) {
 }
 
 func caseRunStateWriteFailureDoesNotStopAdmission(t *testing.T) {
-	t.Parallel()
+
 	f := newFixture(t, oneTask(), nil)
 	if err := os.Mkdir(filepath.Join(f.dir, ".theora", "data", "run.state"), 0700); err != nil {
 		t.Fatal(err)
@@ -73,7 +73,7 @@ func caseRunStateWriteFailureDoesNotStopAdmission(t *testing.T) {
 }
 
 func caseRunStateColdDone(t *testing.T) {
-	t.Parallel()
+
 	f := newFixture(t, oneTask(), nil)
 	f.deps.ColdDone = 123
 	f.e = New(f.deps)

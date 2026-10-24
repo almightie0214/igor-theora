@@ -14,7 +14,7 @@ import (
 
 // Every chat turn builds a fresh packet: earlier user words and answers only, never an earlier run's tool calls or results.
 func caseDesignerContinuesTurn(t *testing.T) {
-	t.Parallel()
+
 	f := newDesignFixture(t, nil)
 	steered, first := designSteeredInput(t, f)
 	requests := make(chan codex.Request, 10)
@@ -69,9 +69,9 @@ func designOK(t *testing.T, err error) {
 
 // A fallback response's window is that model's saved capability, not a context_tokens field on the role entry.
 func caseDesignerOtherModelWindow(t *testing.T) {
-	t.Parallel()
+
 	f := newDesignFixture(t, nil)
-	f.write(".theora/config/theora.json", `{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high"},"implementer":[{"provider":"codex","model":"other","effort":"high","context_tokens":9999}]},"models":{"shown":["codex:other"],"capabilities":{"codex:other":{"context_tokens":4321}}}}`)
+	f.writeSettings(`{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high"},"implementer":[{"provider":"codex","model":"other","effort":"high","context_tokens":9999}]},"models":{"shown":["codex:other"],"capabilities":{"codex:other":{"context_tokens":4321}}}}`)
 	turn := queueDesign(t, f, 0, "other model")
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		r := response(toolCall("reply", map[string]any{"text": "other answer"}))

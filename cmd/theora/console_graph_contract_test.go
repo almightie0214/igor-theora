@@ -10,7 +10,7 @@ import (
 )
 
 func caseConsoleSnapshotGraphTasks(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	seedConsoleGraphDone(t, s)
 	addConsoleGraphGoal(t, s, `{"id":"a","title":"A","spec":"A","tasks":[{"id":"a1","title":"A1","spec":"A1","touches":["a1.txt"]},{"id":"a2","title":"A2","spec":"A2","touches":["a2.txt"],"deps":["a1"]},{"id":"a3","title":"A3","spec":"A3","touches":["a3.txt"],"deps":["b/b1"]}]}`)

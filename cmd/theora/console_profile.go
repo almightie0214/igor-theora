@@ -39,7 +39,7 @@ type accountProfile struct {
 }
 
 func profilesPath(project string) string {
-	return filepath.Join(project, ".theora", "data", "account-profiles.json")
+	return filepath.Join(filepath.Dir(settingsDir()), "data", "account-profiles.json")
 }
 
 func readProfiles(project string) map[string]accountProfile {
@@ -56,7 +56,7 @@ func refreshProfiles(ctx context.Context, project string, urls profileURLs) {
 	profileMu.Lock()
 	defer profileMu.Unlock()
 	profiles := readProfiles(project)
-	dir := settingsDir(project)
+	dir := settingsDir()
 	changed := false
 	for _, provider := range []string{"claude", "xai"} {
 		for _, key := range readAccountOrder(dir, provider, nil) {

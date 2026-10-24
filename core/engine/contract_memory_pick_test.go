@@ -27,6 +27,10 @@ type memoryCase struct {
 }
 
 func TestMemoryPick(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	ranked := memoryIndex + "\n\n## Gamma\ngamma description\nC-BODY\n\n## Alpha\nalpha description\nA-BODY"
 	longIndex := memoryIndex + strings.Repeat("색", 9000)
 	cases := []memoryCase{
@@ -47,7 +51,7 @@ func TestMemoryPick(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+
 			runMemoryCase(t, tc)
 		})
 	}

@@ -11,6 +11,7 @@ import (
 )
 
 func issueGitCases(t *testing.T) {
+	testHome(t)
 	dir, _ := projectStore(t)
 	for _, mode := range []string{"local", "hosting", "auth-off", "read-error"} {
 		t.Run(mode, func(t *testing.T) {
@@ -41,6 +42,7 @@ func issueGitCases(t *testing.T) {
 }
 
 func consoleGitCases(t *testing.T) {
+	testHome(t)
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main")
 	for _, tc := range []struct {
@@ -71,7 +73,10 @@ func consoleGitCases(t *testing.T) {
 }
 
 func gateOutputCases(t *testing.T) {
-	// Lookup failure, not a child process: test the command's reporting boundary.
+	testHome(
+		// Lookup failure, not a child process: test the command's reporting boundary.
+		t)
+
 	t.Setenv("PATH", t.TempDir())
 	for _, passed := range []bool{true, false} {
 		report := gate.Report{Passed: passed, Affected: []string{"./cmd/theora"}, Commands: []gate.CommandResult{{Argv: []string{"fake-check"}, Stdout: []byte("out"), Stderr: []byte("err"), StdoutTruncated: true}}}

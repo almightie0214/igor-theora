@@ -18,7 +18,7 @@ import (
 )
 
 func caseConsoleInboxDismiss(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	t.Run("hide", consoleDismissHide)
 	t.Run("same-stop", consoleDismissSameStop)
 	t.Run("new-stop", consoleDismissNewStop)
@@ -33,7 +33,7 @@ func caseConsoleInboxDismiss(t *testing.T) {
 	t.Run("batch", consoleDismissBatch)
 	t.Run("no-config", func(t *testing.T) {
 		dir, _, _, h, row := newConsoleDismiss(t)
-		if err := os.Remove(filepath.Join(dir, ".theora", "config", "theora.json")); err != nil {
+		if err := os.Remove(settingsFileIn("theora.json")); err != nil {
 			t.Fatal(err)
 		}
 		dismissConsoleKeys(t, h, row["key"].(string))
@@ -52,6 +52,7 @@ func caseConsoleInboxDismiss(t *testing.T) {
 }
 
 func consoleDismissProject(t *testing.T) {
+	testHome(t)
 	a, sa := executionTestProject(t)
 	b, sb := executionTestProject(t)
 	home := filepath.Join(a, "home")
@@ -115,6 +116,7 @@ func checkConsoleDismissFile(t *testing.T, dir string, want []string) {
 }
 
 func consoleDismissBatch(t *testing.T) {
+	testHome(t)
 	dir, s, _, h, _ := newConsoleDismiss(t)
 	finishConsoleMaestro(t, s, "t", `{"action":"escalate","reason":"Human choice"}`)
 	rows := consoleInboxOf(t, s, dir)
@@ -130,6 +132,7 @@ func consoleDismissBatch(t *testing.T) {
 }
 
 func consoleDismissConcurrent(t *testing.T) {
+	testHome(t)
 	dir, s, _, h, row := newConsoleDismiss(t)
 	codes := make(chan int, 8)
 	for i := 0; i < 8; i++ {
@@ -177,6 +180,7 @@ func consoleDismissConcurrent(t *testing.T) {
 }
 
 func consoleDismissHide(t *testing.T) {
+	testHome(t)
 	dir, s, ref, h, row := newConsoleDismiss(t)
 	key := row["key"].(string)
 	dismissConsoleKeys(t, h, key)
@@ -201,6 +205,7 @@ func consoleDismissHide(t *testing.T) {
 }
 
 func consoleDismissInvalid(t *testing.T) {
+	testHome(t)
 	dir, s, _, h, row := newConsoleDismiss(t)
 	for _, body := range []string{`{"keys":[]}`, `{"keys":["x"],"extra":1}`, `{"keys":`, `{"keys":[""]}`, fmt.Sprintf(`{"keys":[%q]}`, strings.Repeat("가", 85)+"ab")} {
 		if out := consolePost(h, "/inbox/dismiss", body); out.Code != 400 {
@@ -225,6 +230,7 @@ func consoleDismissInvalid(t *testing.T) {
 }
 
 func consoleDismissNewStop(t *testing.T) {
+	testHome(t)
 	dir, s, ref, h, row := newConsoleDismiss(t)
 	key := row["key"].(string)
 	dismissConsoleKeys(t, h, key)
@@ -243,6 +249,7 @@ func consoleDismissNewStop(t *testing.T) {
 }
 
 func consoleDismissPrune(t *testing.T) {
+	testHome(t)
 	dir, s, _, h, row := newConsoleDismiss(t)
 	key := row["key"].(string)
 	dismissConsoleKeys(t, h, key)
@@ -257,6 +264,7 @@ func consoleDismissPrune(t *testing.T) {
 }
 
 func consoleDismissSameStop(t *testing.T) {
+	testHome(t)
 	dir, s, _, h, row := newConsoleDismiss(t)
 	key := row["key"].(string)
 	dismissConsoleKeys(t, h, key)
@@ -286,6 +294,7 @@ func consoleDismissSameStop(t *testing.T) {
 }
 
 func consoleDismissWriteError(t *testing.T) {
+	testHome(t)
 	dir, s, _, h, row := newConsoleDismiss(t)
 
 	if err := os.MkdirAll(consoleInboxPath(dir)+".tmp", 0o700); err != nil {

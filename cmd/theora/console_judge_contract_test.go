@@ -12,7 +12,7 @@ import (
 )
 
 func caseConsoleJudgeKey(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, _, c, h := writeConsole(t)
 	var hits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -27,7 +27,7 @@ func caseConsoleJudgeKey(t *testing.T) {
 	}))
 	defer server.Close()
 	c.judgeModels = server.URL + "/v1/models"
-	path := filepath.Join(dir, ".theora", "config", "typesafe-auth.json")
+	path := settingsFileIn("typesafe-auth.json")
 	if key, enabled := settingsJudge(t, h); key || !enabled {
 		t.Fatal("judge before save", key, enabled)
 	}

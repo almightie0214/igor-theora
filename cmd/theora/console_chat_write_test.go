@@ -21,7 +21,7 @@ import (
 
 // The provider, judge and repository are fake; no process execution is requested.
 func checkConsoleChatWrite(t *testing.T, s *store.Store, project string, chat int64, folder string) {
-	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
+	cfg, err := config.Load(settingsFileIn("theora.json"))
 	designOK(t, err)
 	roles := filepath.Join(project, ".theora", "roles")
 	designOK(t, os.MkdirAll(filepath.Join(roles, "designer"), 0700))

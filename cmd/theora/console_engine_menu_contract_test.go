@@ -13,11 +13,13 @@ import (
 )
 
 func caseConsoleEngineMenuJS(t *testing.T) {
+	testHome(t)
 	dir := consoleModuleDir(t, "console_engine_menu_test.mjs", "console_dom_fixture.mjs")
 	runConsoleBrowser(t, dir, "console_engine_menu_test.mjs")
 }
 
 func caseConsoleEngineMenuRestart(t *testing.T) {
+	testHome(t)
 	for _, mode := range []string{"missing", "invalid", "next", "self-error"} {
 		t.Run(mode, func(t *testing.T) {
 			dir, _, c, h := writeConsole(t)
@@ -57,6 +59,7 @@ func caseConsoleEngineMenuRestart(t *testing.T) {
 }
 
 func caseConsoleEngineMenuStart(t *testing.T) {
+	testHome(t)
 	for _, mode := range []string{"cold", "fresh", "concurrent", "alive", "failed"} {
 		t.Run(mode, func(t *testing.T) { consoleMenuStart(t, mode) })
 	}
@@ -151,6 +154,7 @@ func consoleMenuStart(t *testing.T, mode string) {
 }
 
 func caseConsoleEngineSignals(t *testing.T) {
+	testHome(t)
 	a, _, b, _, id, c, h := consoleExecutionFixture(t)
 	readyConsoleExecution(t, b)
 	woke := ""
@@ -182,6 +186,7 @@ func caseConsoleEngineSignals(t *testing.T) {
 }
 
 func caseConsoleEngineObservation(t *testing.T) {
+	testHome(t)
 	a, sa, b, _, id, _, _ := consoleExecutionFixture(t)
 	var before, after consoleProjectData
 	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-board"), &before)
@@ -206,6 +211,7 @@ func caseConsoleEngineObservation(t *testing.T) {
 }
 
 func caseConsoleComparison(t *testing.T) {
+	testHome(t)
 	for _, contract := range []int{0, 1} {
 		t.Run([]string{"before-engine", "activated"}[contract], func(t *testing.T) {
 			a, _, b, sb, id, c, h := consoleExecutionFixture(t)

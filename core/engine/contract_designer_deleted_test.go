@@ -10,13 +10,13 @@ import (
 )
 
 func caseDesignerDeletedChat(t *testing.T) {
-	t.Parallel()
+
 	t.Run("closed job before collection", checkDeletedDesignerJob)
 	t.Run("deleted before claim", checkDeletedDesignerClaim)
 }
 
 func checkDeletedDesignerJob(t *testing.T) {
-	t.Parallel()
+
 	f, turns, releases, cancelled := newParallelDesigns(t)
 	job := f.e.designers[turns[0].ChatID]
 	stopDesign(t, f, turns[0])
@@ -53,7 +53,7 @@ func checkDeletedDesignerJob(t *testing.T) {
 }
 
 func checkDeletedDesignerClaim(t *testing.T) {
-	t.Parallel()
+
 	f := newDesignFixture(t, nil)
 	turn := queueDesign(t, f, 0, "delete before claim")
 	deliveries, err := f.db.DesignDeliveries(f.ctx, turn.ChatID)

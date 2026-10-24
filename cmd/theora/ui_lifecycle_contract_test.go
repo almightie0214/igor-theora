@@ -45,6 +45,7 @@ func (f *uiTestClock) state(context.Context, string) (consoleRow, error) {
 }
 
 func caseUIExitOnStateNotice(t *testing.T) {
+	testHome(t)
 	c, f, cancel, result := uiExitFixture(t)
 	defer cancel()
 	expected := c.binary
@@ -87,6 +88,7 @@ func caseUIExitOnStateNotice(t *testing.T) {
 }
 
 func caseUIExitStateDeadlineReset(t *testing.T) {
+	testHome(t)
 	c, f, cancel, result := uiExitFixture(t)
 	defer cancel()
 	f.set(0, 10, true)
@@ -173,6 +175,7 @@ func uiExitFixture(t *testing.T) (*consoleControl, *uiTestClock, context.CancelF
 }
 
 func uiInstalledRevision(t *testing.T) {
+	testHome(t)
 	for _, tc := range []struct {
 		name, current, installed string
 		ancestor                 bool

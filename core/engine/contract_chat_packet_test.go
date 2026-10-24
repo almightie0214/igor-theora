@@ -15,12 +15,16 @@ import (
 )
 
 func TestChatPacket(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	t.Run("context", checkChatPacket)
 	t.Run("base unavailable", checkChatBaseUnavailable)
 }
 
 func checkChatPacket(t *testing.T) {
-	t.Parallel()
+
 	f := newDesignFixture(t, nil) // No assistant key: defaults still run a chat.
 	chat, err := f.db.AddDesignChat(f.ctx, "unrestricted", []string{f.dir}, f.clock.Now())
 	designOK(t, err)
@@ -77,7 +81,7 @@ func (g chatBaseGit) Local(context.Context, string, ...string) (string, error) {
 }
 
 func checkChatBaseUnavailable(t *testing.T) {
-	t.Parallel()
+
 	f := newDesignFixture(t, nil)
 	f.e.deps.Git = chatBaseGit{f.deps.Git}
 	turn := queueDesign(t, f, 0, "continue despite git read error")
@@ -93,7 +97,10 @@ func checkChatBaseUnavailable(t *testing.T) {
 }
 
 func TestDesignNoWorktree(t *testing.T) {
-	t.Parallel()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	f := newDesignFixture(t, nil)
 	turn := queueDesign(t, f, 0, "design request")
 	f.provider.set("/designer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
@@ -110,7 +117,7 @@ func TestDesignNoWorktree(t *testing.T) {
 }
 
 func caseChatReviewCheckout(t *testing.T) {
-	t.Parallel()
+
 	f := newDesignFixture(t, nil)
 	cwd, err := os.Getwd()
 	designOK(t, err)
@@ -146,7 +153,7 @@ func caseChatReviewCheckout(t *testing.T) {
 }
 
 func caseChatReviewRestart(t *testing.T) {
-	t.Parallel()
+
 	f := newDesignFixture(t, nil)
 	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design_review", StartedAt: f.clock.Now()})

@@ -15,6 +15,7 @@ import (
 )
 
 func TestInPlaceBinary(t *testing.T) {
+	testHome(t)
 	t.Run("consecutive", inPlaceConsecutive)
 	t.Run("quick-failure", inPlaceFailure)
 	t.Run("startup-failure-under-installation-lock", inPlaceStartFailure)
@@ -26,6 +27,7 @@ func TestInPlaceBinary(t *testing.T) {
 }
 
 func inPlaceConsecutive(t *testing.T) {
+	testHome(t)
 	ctx := contractContext(t)
 	project := t.TempDir()
 	opts := parentTestOptions(t, "theora.exe", io.Discard, io.Discard)
@@ -66,6 +68,7 @@ func inPlaceConsecutive(t *testing.T) {
 }
 
 func inPlaceFailure(t *testing.T) {
+	testHome(t)
 	ctx := contractContext(t)
 	project := t.TempDir()
 	opts := parentTestOptions(t, "theora.exe", io.Discard, io.Discard)
@@ -106,6 +109,7 @@ func inPlaceFailure(t *testing.T) {
 }
 
 func inPlaceNoCandidate(t *testing.T) {
+	testHome(t)
 	ctx := contractContext(t)
 	project := t.TempDir()
 	opts := parentTestOptions(t, "theora.exe", io.Discard, io.Discard)
@@ -129,6 +133,7 @@ func inPlaceNoCandidate(t *testing.T) {
 }
 
 func inPlaceCleanup(t *testing.T) {
+	testHome(t)
 	binary := filepath.Join(t.TempDir(), "theora.exe")
 	old := binary + ".old-" + strings.Repeat("a", 12)
 	failed := binary + ".failed-" + strings.Repeat("b", 12)
@@ -182,6 +187,7 @@ type binarySource struct {
 func (s binarySource) CommitExists(context.Context, string) (bool, error) { return s.exists, nil }
 
 func inPlaceChildOwner(t *testing.T) {
+	testHome(t)
 	for _, tc := range []struct {
 		name                       string
 		owner, halt, replace, fail bool
@@ -221,6 +227,7 @@ func inPlaceChildOwner(t *testing.T) {
 }
 
 func inPlaceRenameError(t *testing.T) {
+	testHome(t)
 	opts := parentTestOptions(t, "theora.exe", io.Discard, io.Discard)
 	head := strings.Repeat("a", 40)
 	writeTestFile(t, opts.binary+".new", head)
@@ -244,6 +251,7 @@ func inPlaceRenameError(t *testing.T) {
 }
 
 func inPlaceSecondRenameError(t *testing.T) {
+	testHome(t)
 	opts := parentTestOptions(t, "theora.exe", io.Discard, io.Discard)
 	writeTestFile(t, opts.binary+".new", strings.Repeat("a", 40))
 	read := opts.revision

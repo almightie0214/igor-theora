@@ -26,6 +26,7 @@ func prefixListFixture(t *testing.T) (string, []projectEntry) {
 }
 
 func caseProjectPrefixRead(t *testing.T) {
+	testHome(t)
 	path, entries := prefixListFixture(t)
 	before := readFileString(t, path)
 	var output bytes.Buffer
@@ -49,6 +50,7 @@ func caseProjectPrefixRead(t *testing.T) {
 }
 
 func caseProjectPrefixWrite(t *testing.T) {
+	testHome(t)
 	path, want := prefixListFixture(t)
 	var output bytes.Buffer
 	code, err := projectCommand(contractContext(t), arguments{command: "project rename", values: []string{"theora", "x"}}, t.TempDir(), &output)
@@ -96,6 +98,7 @@ func caseProjectPrefixWrite(t *testing.T) {
 }
 
 func caseProjectPrefixStored(t *testing.T) {
+	testHome(t)
 	for _, tc := range []struct {
 		name, stored, want string
 	}{
@@ -113,6 +116,7 @@ func caseProjectPrefixStored(t *testing.T) {
 }
 
 func caseProjectPrefixAdd(t *testing.T) {
+	testHome(t)
 	home := projectHome(t)
 	entry := projectEntry{Name: "igor-theora", Path: t.TempDir()}
 	if err := projectRegistryUpdate(func(registry *projectRegistry) error {
@@ -130,6 +134,7 @@ func caseProjectPrefixAdd(t *testing.T) {
 }
 
 func caseProjectPrefixFormat(t *testing.T) {
+	testHome(t)
 	for _, data := range []string{"invalid", "null", `"text"`, "", "  \n", "[", "{", `[{"path":"x"}]`} {
 		t.Run(data, func(t *testing.T) {
 			home := projectHome(t)
@@ -148,6 +153,7 @@ func caseProjectPrefixFormat(t *testing.T) {
 }
 
 func caseProjectPrefixEdit(t *testing.T) {
+	testHome(t)
 	path, _ := prefixListFixture(t)
 	_, _, _, h := writeConsole(t)
 	r := consolePost(h, "/project/prefix", `{"name":"theora","prefix":" ab "}`)
@@ -179,6 +185,7 @@ func caseProjectPrefixEdit(t *testing.T) {
 }
 
 func caseProjectPrefixLock(t *testing.T) {
+	testHome(t)
 	path, _ := prefixListFixture(t)
 	_, _, _, h := writeConsole(t)
 	before := readFileString(t, path)
@@ -192,6 +199,7 @@ func caseProjectPrefixLock(t *testing.T) {
 }
 
 func caseProjectPrefixSources(t *testing.T) {
+	testHome(t)
 	for _, mode := range []string{"unregistered", "registered", "invalid"} {
 		t.Run(mode, func(t *testing.T) {
 			home := projectHome(t)
@@ -232,6 +240,7 @@ func caseProjectPrefixSources(t *testing.T) {
 }
 
 func caseProjectPrefixRules(t *testing.T) {
+	testHome(t)
 	pairs := []string{"P"}
 	for a := byte('A'); a <= 'Z'; a++ {
 		for b := byte('A'); b <= 'Z'; b++ {
@@ -266,6 +275,7 @@ func caseProjectPrefixRules(t *testing.T) {
 }
 
 func caseProjectPrefixSite(t *testing.T) {
+	testHome(t)
 	path, _ := prefixListFixture(t)
 	_, _, _, h := writeConsole(t)
 	before := readFileString(t, path)

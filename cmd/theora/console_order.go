@@ -40,7 +40,7 @@ func (c *consoleControl) credits(data []byte, target consoleTarget) (consoleRow,
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	dir := settingsDir(c.home)
+	dir := settingsDir()
 	allow := consoleCredits(dir, consoleAccounts(c.home))
 	if _, found := allow[input.Account]; !found {
 		return nil, 400, errors.New("account must be a current subscription account")
@@ -110,7 +110,7 @@ func (c *consoleControl) order(data []byte, target consoleTarget) (consoleRow, i
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	dir := settingsDir(c.home)
+	dir := settingsDir()
 	keys := accountFiles(dir, input.Provider)
 	if !accountPermutation(keys, input.Accounts) {
 		return nil, 400, errors.New("accounts must contain each current provider key exactly once")

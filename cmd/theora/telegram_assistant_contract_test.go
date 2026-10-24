@@ -5,13 +5,14 @@ import (
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
-	"path/filepath"
+
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestTelegramChat(t *testing.T) {
+	testHome(t)
 	t.Run("InputAndDelete", telegramChatInput)
 	t.Run("Approval", telegramChatApproval)
 	t.Run("ContextCommands", telegramChatContext)
@@ -19,12 +20,13 @@ func TestTelegramChat(t *testing.T) {
 }
 
 func telegramChatScope(t *testing.T) {
+	testHome(t)
 	for _, first := range []string{"일반 글", "/compact", "/reset"} {
 		t.Run(first, func(t *testing.T) {
 			b, s, api := newTelegramTest(t)
 			telegramBind(t, b, s)
 			ctx, at := context.Background(), time.Now()
-			path := filepath.Join(b.project, ".theora", "config", "theora.json")
+			path := settingsFileIn("theora.json")
 			folder, individual, next := t.TempDir(), t.TempDir(), t.TempDir()
 			designOK(t, config.SaveAssistantSettings(path, "", "unrestricted", []string{folder}, 0.8, nil))
 			m := &telegramMessage{ID: 1, Chat: telegramChat{ID: 42}, Text: first}
@@ -62,11 +64,12 @@ func telegramChatScope(t *testing.T) {
 }
 
 func telegramChatInput(t *testing.T) {
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ctx, at := context.Background(), time.Now()
 	// No assistant settings: ordinary text must still reach the conversation.
-	writeTestFile(t, filepath.Join(b.project, ".theora", "config", "theora.json"), `{}`)
+	writeTestFile(t, settingsFileIn("theora.json"), `{}`)
 	m := &telegramMessage{ID: 1, Chat: telegramChat{ID: 42}, Text: "첫 글"}
 	b.accept(ctx, s, b.session, telegramUpdate{Message: m})
 	chat, err := s.TelegramChat(ctx, "sandbox", nil, at)
@@ -112,6 +115,7 @@ func telegramChatInput(t *testing.T) {
 }
 
 func telegramChatApproval(t *testing.T) {
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ctx, at := context.Background(), time.Now()
@@ -145,6 +149,7 @@ func telegramChatApproval(t *testing.T) {
 }
 
 func telegramChatContext(t *testing.T) {
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ctx, at := context.Background(), time.Now()
@@ -193,6 +198,7 @@ func telegramChatContext(t *testing.T) {
 }
 
 func caseTelegramAssistantCards(t *testing.T) {
+	testHome(t)
 	_, s, _, h := assistantConsole(t)
 	ctx, at := context.Background(), time.Now()
 	chat, err := s.TelegramChat(ctx, "sandbox", nil, at)

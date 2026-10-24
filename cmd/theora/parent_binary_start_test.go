@@ -16,6 +16,7 @@ import (
 )
 
 func inPlaceStartFailure(t *testing.T) {
+	testHome(t)
 	ctx := contractContext(t)
 	project, s := executionTestProject(t)
 	opts := parentTestOptions(t, "theora.exe", io.Discard, io.Discard)

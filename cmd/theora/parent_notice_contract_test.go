@@ -6,6 +6,7 @@ import (
 )
 
 func caseConsoleParentRestart(t *testing.T) {
+	testHome(t)
 	dir, s := projectStore(t)
 	state := parentState{RestartFailing: &parentRestartFailing{At: "2026-01-02T00:00:00Z", Count: 3, Exit: 1, Stderr: "panic: child\nstack trace"}}
 	if err := writeParentState(dir, state); err != nil {
@@ -35,6 +36,7 @@ func caseConsoleParentRestart(t *testing.T) {
 }
 
 func caseTelegramParentRestart(t *testing.T) {
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ctx := contractContext(t)

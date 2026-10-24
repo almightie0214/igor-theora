@@ -13,6 +13,7 @@ import (
 )
 
 func checkConsoleChatChoiceScope(t *testing.T) {
+	testHome(t)
 	for _, route := range []string{"/design/scope", "/design/delete"} {
 		t.Run(route, func(t *testing.T) { checkConsoleChatChoiceChange(t, route) })
 	}
@@ -101,6 +102,7 @@ func assertConsoleChatLabelUse(t *testing.T, ctx context.Context, s *store.Store
 }
 
 func checkConsoleChatSharedDefaults(t *testing.T) {
+	testHome(t)
 	home := projectHome(t)
 	_, _, c, h := assistantConsole(t)
 	b, sb := executionTestProject(t)
@@ -133,6 +135,7 @@ func checkConsoleChatSharedDefaults(t *testing.T) {
 }
 
 func checkConsoleChatLabelError(t *testing.T) {
+	testHome(t)
 	_, s, c, h := assistantConsole(t)
 	c.wakeEngine = func(string, string) {}
 	folder := t.TempDir()
@@ -161,6 +164,7 @@ func checkConsoleChatLabelError(t *testing.T) {
 // A settings writer pauses after its chat snapshot, inside the label callback.
 // Telegram admission must use that same lock, then copy the new defaults instead of the folder just unlabelled.
 func checkConsoleChatTelegramScope(t *testing.T) {
+	testHome(t)
 	t.Run("admission first", checkTelegramScopeAdmission)
 	for _, text := range []string{"hello", "/compact", "/reset"} {
 		t.Run(text, func(t *testing.T) {
@@ -260,6 +264,7 @@ func (c *chatReadContext) Done() <-chan struct{} {
 	return c.Context.Done()
 }
 func checkTelegramScopeAdmission(t *testing.T) {
+	testHome(t)
 	_, s, c, h := assistantConsole(t)
 	c.wakeEngine = func(string, string) {}
 	ctx := contractContext(t)

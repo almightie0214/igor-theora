@@ -254,10 +254,6 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 		}
 		return startRun(ctx, cfg, a, out, stderr, logger, checkGh)
 	}
-	if map[string]bool{"login": true, "logout": true}[a.command] {
-		err = authenticate(ctx, a.command, a.provider, a.account, cfg.Project.Path, out)
-		return resultCode(err), err
-	}
 	if map[string]bool{"start": true, "stop": true}[a.command] {
 		return runControlCommand(ctx, a, cfg.Project.Path, out, 60*time.Second)
 	}
@@ -283,8 +279,11 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 }
 
 // These commands work without project settings, so a gate worktree without .theora/config still runs uicheck (§10.1).
-func dispatchSettingsFree(ctx context.Context, a arguments, cwd string, out, stderr io.Writer) (int, bool, error) {
+func dispatchSettingsFree(ctx context.Context, a arguments, cwd string, out, stderr io.Writer, logins ...func(context.Context, string) error) (int, bool, error) {
 	switch a.command {
+	case "login", "logout":
+		err := authenticate(ctx, a.command, a.provider, a.account, a.project, out, logins...)
+		return resultCode(err), true, err
 	case "version":
 		code, err := versionCommand(out)
 		return code, true, err
@@ -295,6 +294,9 @@ func dispatchSettingsFree(ctx context.Context, a arguments, cwd string, out, std
 		code, err := gateCommand(ctx, a.project, out, a.all)
 		return code, true, err
 	case "uicheck":
+		if _, err := config.HomeDir(); err != nil {
+			return 1, true, err
+		}
 		code, err := uicheckCommand(ctx, a, out)
 		return code, true, err
 	case "events compact":

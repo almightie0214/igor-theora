@@ -16,13 +16,14 @@ import (
 )
 
 func caseRunJudgeFailsOpen(t *testing.T) {
+	testHome(t)
 	root := t.TempDir()
 	cfg := config.Default(root, filepath.Join(root, "roles"))
 	judge := runJudge(cfg).(liveJudge)
 	if judge.settings.Provider != "typesafe" || judge.settings.Model != "jev-preview" {
 		t.Fatalf("default judge: %+v", judge.settings)
 	}
-	name := filepath.Join(root, ".theora", "config", "typesafe-auth.json")
+	name := settingsFileIn("typesafe-auth.json")
 	if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
 		t.Fatal(err)
 	}

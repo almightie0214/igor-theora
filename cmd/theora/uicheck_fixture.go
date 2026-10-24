@@ -34,7 +34,9 @@ type uicheckFixture struct {
 
 // A fixed fixture, so every machine captures the same screens.
 func uicheckProject(dir string) (*store.Store, uicheckFixture, error) {
-	data, err := json.Marshal(config.Default(dir, config.DefaultRoles(dir)))
+	data, err := json.Marshal(struct {
+		Project config.Project `json:"project"`
+	}{Project: config.Default(dir, config.DefaultRoles(dir)).Project})
 	if err != nil {
 		return nil, uicheckFixture{}, err
 	}

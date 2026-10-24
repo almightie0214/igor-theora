@@ -14,6 +14,7 @@ import (
 )
 
 func caseConsoleDesignChoiceFiles(t *testing.T) {
+	testHome(t)
 	_, s, c, h := assistantConsole(t)
 	ctx := contractContext(t)
 	c.wakeEngine = func(string, string) {}

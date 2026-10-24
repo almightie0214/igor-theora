@@ -20,7 +20,7 @@ import (
 )
 
 func caseQuotaPerAccount(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	for _, name := range []string{"codex", "claude", "xai"} {
 		t.Run(name, func(t *testing.T) { checkQuotaAccounts(t, name) })
 	}
@@ -40,10 +40,10 @@ func caseQuotaPerAccount(t *testing.T) {
 }
 
 func caseQuotaSkipsAccountDeletedDuringRefresh(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	project, s := projectStore(t)
-	writeTestFile(t, authPath(project, "codex"), `{}`)
-	second := filepath.Join(project, ".theora", "config", "codex-auth-2.json")
+	writeTestFile(t, authPath("codex"), `{}`)
+	second := settingsFileIn("codex-auth-2.json")
 	writeTestFile(t, second, `{}`)
 	signals := &childSignals{project: project, store: s, ctx: context.Background(), wake: "invalid-test-address", now: func() time.Time { return time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC) }}
 	var calls []string
@@ -196,7 +196,7 @@ func quotaRowsByKey(t *testing.T, s *store.Store) map[string]store.Quota {
 
 func quotaSignals(t *testing.T, p *fileProvider) *childSignals {
 	ctx := context.Background()
-	s := &childSignals{project: filepath.Dir(filepath.Dir(p.dir)), ctx: ctx, store: p.store, now: p.now, wake: "invalid-test-address"}
+	s := &childSignals{project: p.project, ctx: ctx, store: p.store, now: p.now, wake: "invalid-test-address"}
 	s.query = func(ctx context.Context, key string) (codex.Quota, error) {
 		deadline, ok := ctx.Deadline()
 		if !ok || time.Until(deadline) > 15*time.Second || time.Until(deadline) < 14*time.Second {
@@ -236,9 +236,10 @@ func sendQuotaHeaders(w http.ResponseWriter, name string, first bool) {
 }
 
 func caseHiveKeyQuotaSkipped(t *testing.T) {
+	testHome(t)
 	project, s := projectStore(t)
 	for _, name := range []string{"hive", "coral"} {
-		writeTestFile(t, authPath(project, name), fmt.Sprintf(`{"provider":%q,"api_key":"test-key-123456789012345"}`, name))
+		writeTestFile(t, authPath(name), fmt.Sprintf(`{"provider":%q,"api_key":"test-key-123456789012345"}`, name))
 	}
 	var calls []string
 	signals := &childSignals{project: project, store: s, ctx: context.Background(), wake: "invalid-test-address", now: func() time.Time { return time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC) }}
@@ -260,9 +261,10 @@ func caseHiveKeyQuotaSkipped(t *testing.T) {
 }
 
 func caseCoralKeyQuota(t *testing.T) {
+	testHome(t)
 	project, s := projectStore(t)
-	writeTestFile(t, authPath(project, "coral"), `{"provider":"coral","api_key":"cb_12345678901234567890"}`)
-	writeTestFile(t, authPath(project, "claude"), `{"provider":"claude","api_key":"sk_12345678901234567890"}`)
+	writeTestFile(t, authPath("coral"), `{"provider":"coral","api_key":"cb_12345678901234567890"}`)
+	writeTestFile(t, authPath("claude"), `{"provider":"claude","api_key":"sk_12345678901234567890"}`)
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -468,12 +470,12 @@ func (f *portalPoll) row(key string) store.Quota { return quotaRowsByKey(f.t, f.
 func (f *portalPoll) addAccount(key string) {
 	provider, _, _ := strings.Cut(key, "-")
 	_, n, _ := accountNumberFromKey(provider, key)
-	writeTestFile(f.t, filepath.Join(settingsDir(f.project), accountFileName(provider, n, ".json")), fmt.Sprintf(`{"provider":%q,"api_key":"test-key-123456789012345"}`, provider))
+	writeTestFile(f.t, filepath.Join(settingsDir(), accountFileName(provider, n, ".json")), fmt.Sprintf(`{"provider":%q,"api_key":"test-key-123456789012345"}`, provider))
 }
 
 func (f *portalPoll) addSession(key, cookie string) string {
 	provider, _, _ := strings.Cut(key, "-")
-	session, ok := portalSessionPath(settingsDir(f.project), provider, key)
+	session, ok := portalSessionPath(settingsDir(), provider, key)
 	if !ok {
 		f.t.Fatal("no portal session path", key)
 	}
@@ -486,6 +488,7 @@ func (f *portalPoll) addSession(key, cookie string) string {
 }
 
 func caseHivePortalPoll(t *testing.T) {
+	testHome(t)
 	for _, tc := range []struct {
 		name string
 		run  func(*testing.T)
@@ -505,6 +508,7 @@ func caseHivePortalPoll(t *testing.T) {
 }
 
 func caseClaudePortalPoll(t *testing.T) {
+	testHome(t)
 	f := newPortalPoll(t)
 	f.addAccount("claude")
 	f.addAccount("claude-2")
@@ -517,7 +521,7 @@ func caseClaudePortalPoll(t *testing.T) {
 	opts.QuotaURL, opts.TokenURL, opts.NoRefresh = f.provider.portalBase+"/oauth", f.provider.portalBase+"/token", true
 	file.current = codex.NewClient(file.auth, opts)
 	f.provider.files["claude-3"] = file
-	writeTestFile(t, filepath.Join(settingsDir(f.project), "claude-auth-3.portal.json"), `{"org_id":"77","cookies":[{"name":"hive-portal-production","value":"oauth","path":"/"}]}`)
+	writeTestFile(t, filepath.Join(settingsDir(), "claude-auth-3.portal.json"), `{"org_id":"77","cookies":[{"name":"hive-portal-production","value":"oauth","path":"/"}]}`)
 	f.addSession("claude", "a")
 	f.set(func(g *portalPoll) { g.bal = "9974" })
 	f.signals.start()
@@ -769,7 +773,7 @@ func checkPortalRejectedMarker(t *testing.T) {
 }
 
 func portalSessionPath0(t *testing.T, f *portalPoll) string {
-	session, ok := portalSessionPath(settingsDir(f.project), "hive", "hive")
+	session, ok := portalSessionPath(settingsDir(), "hive", "hive")
 	if !ok {
 		t.Fatal("no hive session path")
 	}

@@ -9,7 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
+
 	"reflect"
 	"slices"
 	"strings"
@@ -18,7 +18,7 @@ import (
 )
 
 func caseFileProviderDropsReasoningAfterSwitch(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	for _, name := range []string{"codex", "xai", "claude"} {
 		t.Run(name, func(t *testing.T) {
 			checkReasoningOrder(t, name)
@@ -104,7 +104,7 @@ func checkReasoningFailure(t *testing.T, name, reason string) {
 		until := p.now().Add(10 * time.Minute)
 		p.now = func() time.Time { return until }
 	} else {
-		project := filepath.Dir(filepath.Dir(p.dir))
+		project := p.project
 		p = newFileProviderAt(project, nil, p.now)
 		connectReasoningClient(t, p, name, srv.URL)
 	}
@@ -161,7 +161,7 @@ func checkReasoningRestart(t *testing.T, name string) {
 	}
 	p.saveAccountState()
 	p.mu.Unlock()
-	project := filepath.Dir(filepath.Dir(p.dir))
+	project := p.project
 	now := p.now
 	p = newFileProviderAt(project, nil, now)
 	connectReasoningClient(t, p, name, srv.URL)

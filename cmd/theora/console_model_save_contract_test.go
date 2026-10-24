@@ -7,15 +7,16 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"net/http"
 	"os"
-	"path/filepath"
+
 	"strings"
 	"testing"
 )
 
 func caseRolesSaveRejectsUnknownWindow(t *testing.T) {
-	dir, c, h := modelConsole(t)
+	testHome(t)
+	_, c, h := modelConsole(t)
 	c.models = emptyConsoleModels
-	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	path := settingsFileIn("theora.json")
 	var snapshot consoleRolesSnapshot
 	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &snapshot); err != nil {
 		t.Fatal(err)
@@ -39,9 +40,9 @@ func caseRolesSaveRejectsUnknownWindow(t *testing.T) {
 
 func checkCatalogModelSave(t *testing.T) {
 	for _, models := range []string{`{"shown":["codex:gpt-6-astra"],"capabilities":{"codex:gpt-6-astra":{"context_tokens":872000}}}`, `{"shown":["codex:gpt-6-astra"]}`, `{"shown":[]}`} {
-		dir, c, h := modelConsole(t)
+		_, c, h := modelConsole(t)
 		cached := !strings.Contains(models, "capabilities")
-		writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"models":`+models+`}`)
+		writeTestFile(t, settingsFileIn("theora.json"), `{"models":`+models+`}`)
 		lookup, calls := c.models, 0
 		c.models = func(ctx context.Context, project, provider string) (consoleModelList, error) {
 			if provider == "codex" {
@@ -65,7 +66,7 @@ func checkCatalogModelSave(t *testing.T) {
 		if calls != wantCalls {
 			t.Fatal("catalog not shared or not fetched once", cached, calls)
 		}
-		cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
+		cfg, err := config.Load(settingsFileIn("theora.json"))
 		if err != nil || cfg.Roles.Implementer.Model != "gpt-6-astra" {
 			t.Fatal(cfg.Roles, err)
 		}

@@ -179,7 +179,7 @@ func languageTalkRegistration(t *testing.T) {
 
 func languageTalkApproval(t *testing.T, expired bool) {
 	f, chat := newAssistantFixture(t)
-	f.write(".theora/config/theora.json", `{"assistant":{"mode":"sandbox","folders":[],"rules":[{"kind":"run","target":["theora","status"],"outside":true,"action":"ask"}],"detect_threshold":0.8}}`)
+	f.writeSettings(`{"assistant":{"mode":"sandbox","folders":[],"rules":[{"kind":"run","target":["theora","status"],"outside":true,"action":"ask"}],"detect_threshold":0.8}}`)
 	clock := chatAskClock{testClock: f.clock, entered: make(chan struct{}), release: make(chan struct{})}
 	f.e.deps.Clock = clock
 	turn := queueAssistant(t, f, chat, "show status")

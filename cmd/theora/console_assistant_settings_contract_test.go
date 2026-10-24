@@ -20,6 +20,7 @@ import (
 )
 
 func TestAssistantAvatar(t *testing.T) {
+	testHome(t)
 	dir, _, c, h := assistantConsole(t)
 	c.wakeEngine = func(string, string) {}
 	c.labelLow = func(string) error { return nil }
@@ -65,6 +66,7 @@ func TestAssistantAvatar(t *testing.T) {
 }
 
 func checkAssistantNameNav(t *testing.T) {
+	testHome(t)
 	_, _, c, h := assistantConsole(t)
 	c.wakeEngine = func(string, string) {}
 	c.labelLow = func(string) error { return nil }
@@ -148,9 +150,10 @@ func assistantSettingsFile(t *testing.T, path string) ([]byte, *config.Assistant
 }
 
 func caseConsoleAssistantSettingsInitialOffDOM(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	dir, _, c, h := writeConsole(t)
-	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	path := settingsFileIn("theora.json")
 	before, a := assistantSettingsFile(t, path)
 	if a != nil {
 		t.Fatal("fixture must start with assistant=nil")

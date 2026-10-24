@@ -20,10 +20,12 @@ import (
 )
 
 func caseExecutionActivation(t *testing.T) {
+	testHome(t)
 	t.Run("rollback-and-endpoints", testActivationRollback)
 }
 
 func caseExecutionColdStart(t *testing.T) {
+	testHome(t)
 	log := parentContractEvidence(t)
 	for _, flags := range [][]string{nil, {"--start"}} {
 		t.Run(fmt.Sprint(flags), func(t *testing.T) {
@@ -135,6 +137,7 @@ func checkActivationEndpoints(t *testing.T, dir string, s *store.Store, log func
 func parentContractEvidence(t *testing.T) func(string, ...any) { return t.Logf }
 
 func testActivationRollback(t *testing.T) {
+	testHome(t)
 	log := parentContractEvidence(t)
 	ctx := context.Background()
 	dir, s := executionTestProject(t)
@@ -157,6 +160,7 @@ func testActivationRollback(t *testing.T) {
 }
 
 func caseReplacementStartup(t *testing.T) {
+	testHome(t)
 	t.Setenv("THEORA_REBUILD_SKIP", "inherited-must-not-leak")
 	for _, mode := range []string{"ordinary", "added-column", "contract-zero", "write-error"} {
 		t.Run(mode, func(t *testing.T) { checkReplacementStartup(t, mode) })
@@ -328,6 +332,7 @@ func checkStartupDuplicate(t *testing.T, ctx context.Context, s *store.Store, he
 }
 
 func caseReplacementAdmission(t *testing.T) {
+	testHome(t)
 	for _, mode := range []string{"missing", "short", "nonhex", "unsupported"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := contractContext(t)
@@ -368,6 +373,7 @@ func caseReplacementAdmission(t *testing.T) {
 }
 
 func caseReplacementWire(t *testing.T) {
+	testHome(t)
 	for _, command := range []string{executionContractCommand, "__rebuild-skip"} {
 		var out, stderr bytes.Buffer
 		code := execute(contractContext(t), []string{command}, filepath.Join(t.TempDir(), "no-project"), &out, &stderr, "")

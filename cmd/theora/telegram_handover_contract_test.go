@@ -11,7 +11,7 @@ import (
 )
 
 func caseTelegramWaitsForMaestroHandover(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	t.Run("needs_input without maestro", telegramWaitsNeedsInput)
 	t.Run("needs_input answer", telegramWaitsAnswer)
 	t.Run("needs_input escalate", telegramWaitsEscalate)
@@ -78,6 +78,7 @@ func telegramSent(api *telegramFixture, prefix string) bool {
 }
 
 func telegramWaitsAnswer(t *testing.T) {
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ref, _ := telegramAsked(t, s)
@@ -102,6 +103,7 @@ func telegramWaitsAnswer(t *testing.T) {
 }
 
 func telegramWaitsBlocked(t *testing.T) {
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	telegramGateBlocked(t, s)
@@ -111,6 +113,7 @@ func telegramWaitsBlocked(t *testing.T) {
 }
 
 func telegramWaitsBlockedEscalate(t *testing.T) {
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	telegramGateBlocked(t, s)
@@ -121,6 +124,7 @@ func telegramWaitsBlockedEscalate(t *testing.T) {
 }
 
 func telegramWaitsEscalate(t *testing.T) {
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ref, id := telegramAsked(t, s)
@@ -153,6 +157,7 @@ func telegramWaitsEscalate(t *testing.T) {
 }
 
 func telegramWaitsNeedsInput(t *testing.T) {
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	telegramAsked(t, s)
@@ -162,6 +167,7 @@ func telegramWaitsNeedsInput(t *testing.T) {
 }
 
 func telegramWaitsNewBlock(t *testing.T) {
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	telegramGateBlocked(t, s)
@@ -177,6 +183,7 @@ func telegramWaitsNewBlock(t *testing.T) {
 }
 
 func telegramWaitsOlderEscalate(t *testing.T) {
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ref, _ := telegramAsked(t, s)
@@ -204,6 +211,7 @@ func telegramWaitsOlderEscalate(t *testing.T) {
 }
 
 func telegramWaitsOutsideAnswer(t *testing.T) {
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ref, _ := telegramAsked(t, s)
@@ -230,6 +238,7 @@ func telegramWaitsOutsideAnswer(t *testing.T) {
 }
 
 func telegramDesignerAfterHuman(t *testing.T) {
+	testHome(t)
 	for _, tc := range []struct{ question, limit bool }{{true, false}, {true, true}, {false, false}, {false, true}} {
 		t.Run(fmt.Sprintf("question=%t/limit=%t", tc.question, tc.limit), func(t *testing.T) {
 			b, s, api := newTelegramTest(t)
@@ -276,6 +285,7 @@ func telegramDesignerAfterHuman(t *testing.T) {
 }
 
 func telegramRunningTellEscalate(t *testing.T) {
+	testHome(t)
 	for _, to := range []string{"human", "", "designer"} {
 		t.Run(to, func(t *testing.T) {
 			b, s, api := newTelegramTest(t)
@@ -315,6 +325,7 @@ func telegramRunningTellEscalate(t *testing.T) {
 }
 
 func telegramWaitsRetry(t *testing.T) {
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ref, _ := telegramGateBlocked(t, s)

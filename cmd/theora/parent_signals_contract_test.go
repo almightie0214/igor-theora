@@ -9,7 +9,7 @@ import (
 )
 
 func caseRunParentRefusesSecondParent(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir := t.TempDir()
 	first := parentState{PID: os.Getppid(), Restarts: 2, Revision: "first"}
 	if err := writeParentState(dir, first); err != nil {

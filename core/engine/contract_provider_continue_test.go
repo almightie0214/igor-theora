@@ -14,10 +14,10 @@ import (
 )
 
 func caseProviderRejectedContinuesAfterAuth(t *testing.T) {
-	t.Parallel()
+
 	f := newFixture(t, oneTask(), nil)
 	stamp := f.clock.Now()
-	setAuthFileTime(t, f.dir, "codex", stamp)
+	setAuthFileTime(t, "codex", stamp)
 	var tree string
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
@@ -48,7 +48,7 @@ func caseProviderRejectedContinuesAfterAuth(t *testing.T) {
 	if f.provider.count("t1/implementer") != 2 || f.e.canStart() {
 		t.Fatal("auth pause lifted without file change")
 	}
-	setAuthFileTime(t, f.dir, "codex", stamp.Add(time.Hour))
+	setAuthFileTime(t, "codex", stamp.Add(time.Hour))
 	f.done()
 	continued := runsAt(f.runs("t1"), "implement")
 	if len(continued) != 2 || continued[1].Attempt != 1 || continued[1].Round != 1 || len(runsAt(f.runs("t1"), "prepare")) != 1 {
@@ -60,7 +60,7 @@ func caseProviderRejectedContinuesAfterAuth(t *testing.T) {
 }
 
 func caseProviderFailureInReviewRedoesReview(t *testing.T) {
-	t.Parallel()
+
 	f := newFixture(t, oneTask(), nil)
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {

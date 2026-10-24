@@ -11,7 +11,7 @@ import (
 )
 
 func caseTelegramFreeTextCreatesBriefing(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ctx := context.Background()

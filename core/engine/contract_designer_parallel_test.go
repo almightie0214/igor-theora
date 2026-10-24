@@ -15,7 +15,7 @@ import (
 )
 
 func caseDesignerStopOnlyThatChat(t *testing.T) {
-	t.Parallel()
+
 	checkParallelDesigners(t, true)
 }
 

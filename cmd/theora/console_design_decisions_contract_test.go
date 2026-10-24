@@ -14,6 +14,7 @@ import (
 )
 
 func caseConsoleDesignDecision(t *testing.T) {
+	testHome(t)
 	for _, text := range []string{"등록 g r1", "등록하자"} {
 		t.Run(text, func(t *testing.T) {
 			_, s, c, h := writeConsole(t)

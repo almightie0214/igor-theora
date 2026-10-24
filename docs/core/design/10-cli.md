@@ -6,7 +6,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 ### 10.1 명령과 인자
 
-기본 프로젝트는 cwd이며 `--project <path>`로 바꾼다. `.theora/config/theora.json`을 읽는 명령과 달리 `project add`·`project list`·`project remove`·`project rename`·`project path`·`version`·`gate`·`uicheck`는 설정 없이 동작한다. `events compact`는 대상 DB를 직접 열며, DB가 없으면 새로 만들지 않고 exit 1이다. 명령에 맞지 않는 플래그·인자 수는 exit 2다 (`cmd/theora/main.go`의 `dispatch`, `validateArguments`, `flagAllowed`).
+기본 프로젝트는 cwd이며 `--project <path>`로 바꾼다. `.theora/config/theora.json`을 읽는 명령과 달리 `project add`·`project list`·`project remove`·`project rename`·`project path`·`login`·`logout`·`version`·`gate`·`uicheck`는 프로젝트 설정 없이 동작한다. 로그인·로그아웃은 프로젝트 밖에서도 홈 `~/.theora/config`에 자격을 쓰고 등록된 모든 프로젝트와 `--project` 또는 현재 프로젝트의 엔진에 wake를 보낸다. `events compact`는 대상 DB를 직접 열며, DB가 없으면 새로 만들지 않고 exit 1이다. 명령에 맞지 않는 플래그·인자 수는 exit 2다 (`cmd/theora/main.go`의 `dispatch`, `validateArguments`, `flagAllowed`).
 
 | 명령 | 동작 |
 | --- | --- |
@@ -54,7 +54,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 ### 10.2 프로젝트 목록과 추가
 
-목록은 홈 `.theora/projects.json`의 최상위 JSON 배열 `[{name,path,added_at,prefix}, …]`이며 `added_at`은 RFC3339다. 브랜치는 저장하지 않는다: 그 프로젝트 설정의 `project.branch`가 정본이므로 목록 사본과 설정이 어긋날 수 없다. 이름은 비어 있지 않고 목록 안에서 대소문자를 무시해 유일하며 경로는 하나의 정규화 값만 갖는다: 존재하는 디렉터리는 실제 경로(링크 해소)이고, 없는 경로를 추가하면 디렉터리를 만든 뒤 실제 경로를 다시 구해 그 값을 저장한다. 모르는 키는 버리고 `name`이 없는 항목은 형식 오류다.
+목록은 `config.HomeDir()`가 정한 홈의 `projects.json`(`~/.theora/projects.json`)에 둔 최상위 JSON 배열 `[{name,path,added_at,prefix}, …]`이며 `added_at`은 RFC3339다. 브랜치는 저장하지 않는다: 그 프로젝트 설정의 `project.branch`가 정본이므로 목록 사본과 설정이 어긋날 수 없다. 이름은 비어 있지 않고 목록 안에서 대소문자를 무시해 유일하며 경로는 하나의 정규화 값만 갖는다: 존재하는 디렉터리는 실제 경로(링크 해소)이고, 없는 경로를 추가하면 디렉터리를 만든 뒤 실제 경로를 다시 구해 그 값을 저장한다. 모르는 키는 버리고 `name`이 없는 항목은 형식 오류다.
 
 `projectRegistryRead`는 첫 비공백 글자가 `[`면 배열, `{`면 `{projects:[…]}` 객체를 읽으며 그 밖은 형식 오류다. 내부 값은 `projectRegistry{Projects}`다. 목록 순서대로 접두가 없거나 형식에 맞지 않거나 앞 항목과 겹친 항목을 아래 규칙으로 채우되 파일은 쓰지 않는다. 쓰기는 `projects.json.lock`(O_EXCL, 즉시 실패)을 얻어 채운 목록 읽기 → 변경 적용 → 새 항목도 접두 채우기 → 배열 저장을 하며 잠금 오류는 잠금 파일 경로를 담는다. 잠금 안에서는 git·프로젝트 파일 생성·네트워크를 하지 않는다. 쓰기가 끝나면 `projects` 신호를 보내고, 목록은 어느 프로젝트의 것도 아니므로 신호가 이름하는 경로와 무관하게 콘솔이 전달한다 (§18). `project list`에서 목록이 없으면 `추가된 프로젝트 없음`과 exit 0이다.
 
@@ -83,7 +83,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 **원격이 있는 프로젝트는 add가 끝나면 원격 브랜치가 add의 commit을 담는다.** add가 commit을 만들 때(`commit: none`이 아닐 때) 로컬 branch head가 원격 추적 head와 같아야 한다. 원격 유무는 설정이 아니라 그 branch의 remote 설정(`branch.<b>.remote`)으로 보고, 이미 있던 저장소는 비교 전에 그 원격의 설정된 refspec으로 `fetch`한다. 아직 없는 원격 branch를 이름으로 요청하지 않으므로 빈 원격도 fetch를 마친 뒤 추적 ref 없음으로 비교한다. 방금 clone한 저장소는 받아 오지 않으며, 로컬이 unborn이고 추적 ref가 없는 것도 같은 상태로 본다. 다르면 아무것도 쓰지 않고 exit 2다("원격과 맞춘 뒤 다시 실행"). 같으면 위 commit을 `PushCommit`으로 non-force 게시하고, 성공한 뒤에 로컬 CAS와 index 맞추기를 한다. 게시가 거부되면 exit 1이며 설정·목록은 쓰지 않는다. 빈 원격이면 이 게시가 원격 branch를 처음 만들고 따로 upstream을 설정하지 않는다. 쓸 파일이 없으면 게시도 없으므로 비교·fetch·push를 하지 않고, 로컬이 뒤처져 있어도 목록에 오른다. 원격이 없으면 로컬 CAS만 한다.
 
-설정은 없을 때만 기본값에 `branch`·`role_contracts = DefaultRoles`·`harness_contract = DefaultHarness`를 써서 만든다 ([§11](11-config.md)). 프로젝트 경로는 설정 파일에 쓰지 않으며 그 위치가 정본이다. 등록 끝에 프로젝트 DB(`.theora/data/core.sqlite3`)를 열어 만들고 migration을 마치며, DB를 만들지 못하면 목록은 바뀌지 않고 exit 1이다. 목록 잠금 경합·홈 조회·쓰기 실패는 WARN만 내고 add는 성공한다. 콘솔 응답의 `warn` 필드는 이 목록 기록 경고를 나타내며 출력 문장의 언어와 무관하다. 콘솔은 이 필드로 경고 토스트를 판정하고 사용자가 닫을 때까지 남긴다. 등록을 마친 프로젝트는 엔진을 한 번 띄우지 않고도 콘솔에서 읽힌다.
+프로젝트 설정은 없을 때만 `project` 블록의 `branch`·`role_contracts = DefaultRoles`·`harness_contract = DefaultHarness`만 써서 만든다 ([§11](11-config.md)). 실행 위치에 관계없이 같은 형식이며 일반 설정·`project.settings`는 쓰지 않는다. 홈 설정 `~/.theora/config/theora.json`이 없어도 만들지 않고 기본값으로 읽으며 첫 설정 저장이 파일을 만든다. 프로젝트 경로는 설정 파일에 쓰지 않으며 그 위치가 정본이다. 등록 끝에 프로젝트 DB(`.theora/data/core.sqlite3`)를 열어 만들고 migration을 마치며, DB를 만들지 못하면 목록은 바뀌지 않고 exit 1이다. 목록 잠금 경합·홈 조회·쓰기 실패는 WARN만 내고 add는 성공한다. 콘솔 응답의 `warn` 필드는 이 목록 기록 경고를 나타내며 출력 문장의 언어와 무관하다. 콘솔은 이 필드로 경고 토스트를 판정하고 사용자가 닫을 때까지 남긴다. 등록을 마친 프로젝트는 엔진을 한 번 띄우지 않고도 콘솔에서 읽힌다.
 
 사용 중 판정은 CLI와 콘솔이 같이 읽는 파일 신호만 쓴다: `.theora/data/run.lock`의 살아 있는 pid, `.theora/data/run.state`의 `parent.pid`, 살아 있는 `execution.json` endpoint, `.theora/runtime/ui.pid`. `project remove`는 목록에서만 빼고 디렉터리·`.theora/`·DB는 그대로 둔다. `project rename`은 목록 이름만 바꾸므로 사용 중에도 되며, 새 이름이 비면 목록을 쓰기 전에 exit 2다(이름 없는 항목은 읽기 형식 오류다). `project path`는 새 디렉터리에 추가 절차를 먼저 밟은 뒤 경로만 바꾸며, 새 경로가 다른 이름으로 이미 등록돼 있거나 그 프로젝트가 사용 중이면 exit 2이고 절차가 실패하면 목록은 그대로다. 사용 중 조건은 절차 전과 목록 잠금 안에서 두 번 보므로, 절차 중에 엔진·콘솔이 뜬 경우에도 목록이 바뀌지 않는다. 이름·경로 중복과 없는 이름은 exit 2다.
 

@@ -9,6 +9,7 @@ import (
 )
 
 func TestConsoleTables(t *testing.T) {
+	testHome(t)
 	runConsoleBrowser(t, consoleModuleDir(t, "console_table_test.mjs", "restart_dom.mjs"), "console_table_test.mjs")
 	runConsoleBrowser(t, consoleModuleDir(t, "console_table_views_test.mjs", "restart_dom.mjs"), "console_table_views_test.mjs")
 }
@@ -40,28 +41,34 @@ func runConsoleScenarios(t *testing.T, dir, prefix string) {
 }
 
 func navigationBrowser(t *testing.T) {
+	testHome(t)
 	runConsoleScenarios(t, consoleScenarioDir(t, "console_route_", "console_dom_fixture.mjs", "rows_dom.mjs"), "console_route_")
 	runConsoleBrowser(t, consoleModuleDir(t, "console_panel_head_test.mjs", "console_dom_fixture.mjs"), "console_panel_head_test.mjs")
 	runConsoleBrowser(t, consoleModuleDir(t, "console_toolbar_test.mjs", "console_dom_fixture.mjs"), "console_toolbar_test.mjs")
 }
 
 func graphBrowser(t *testing.T) {
+	testHome(t)
 	runConsoleBrowser(t, consoleModuleDir(t, "console_graph_interaction_test.mjs", "console_dom_fixture.mjs"), "console_graph_interaction_test.mjs")
 }
 
 func executionBrowser(t *testing.T) {
+	testHome(t)
 	runConsoleBrowser(t, consoleModuleDir(t, "console_board_columns_test.mjs", "console_dom_fixture.mjs"), "console_board_columns_test.mjs")
 }
 
 func settingsBrowser(t *testing.T) {
+	testHome(t)
 	runConsoleScenarios(t, consoleScenarioDir(t, "console_account_", "console_dom_fixture.mjs", "console_account_setup.mjs"), "console_account_")
 }
 
 func rowsBrowser(t *testing.T) {
+	testHome(t)
 	runConsoleBrowser(t, consoleModuleDir(t, "console_rows_test.mjs", "console_dom_fixture.mjs", "rows_dom.mjs"), "console_rows_test.mjs")
 }
 
 func restartBrowser(t *testing.T) {
+	testHome(t)
 	dir := consoleModuleDir(t, "console_restart_test.mjs", "console_dom_fixture.mjs", "restart_dom.mjs")
 	d := mustConsoleAsset(t, "design.js")
 	ids, err := json.Marshal(accountProviders)

@@ -8,7 +8,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
-	"path/filepath"
+
 	"reflect"
 	"slices"
 	"strings"
@@ -17,6 +17,7 @@ import (
 )
 
 func caseRetroAttemptsCommand(t *testing.T) {
+	testHome(t)
 	dir, s := projectStore(t)
 	ctx := context.Background()
 	code, out, stderr := invoke(t, dir, "retro", "attempts")
@@ -58,9 +59,10 @@ func caseRetroAttemptsCommand(t *testing.T) {
 }
 
 func caseRetroMetricsCommand(t *testing.T) {
+	testHome(t)
 	dir, s := projectStore(t)
 	ctx := context.Background()
-	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	path := settingsFileIn("theora.json")
 	cfg, err := config.Load(path)
 	if err != nil {
 		t.Fatal(err)
@@ -105,6 +107,7 @@ func caseRetroMetricsCommand(t *testing.T) {
 }
 
 func checkRetroAttemptsArguments(t *testing.T) {
+	testHome(t)
 	dir := t.TempDir()
 	for _, value := range []string{"bad", "0d", "-1h", "999999999999999999999d", "7dextra", "", "1h2d"} {
 		code, _, stderr := invoke(t, dir, "retro", "attempts", "--since="+value, "--json")

@@ -9,6 +9,10 @@ import (
 )
 
 func TestAssistantQuotaTelegram(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	f, _ := newAssistantFixture(t)
 	snapshot := `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`
 	id, err := f.db.AcceptAssistantTelegram(f.ctx, 42, 1, "Telegram question", snapshot, "sandbox", nil, f.clock.Now())

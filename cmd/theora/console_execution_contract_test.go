@@ -18,6 +18,7 @@ import (
 )
 
 func caseConsoleExecutionScope(t *testing.T) {
+	testHome(t)
 	log := consoleExecutionEvidence(t)
 	a, sa, b, sb, id, _, h := consoleExecutionFixture(t)
 	wake := readyConsoleExecution(t, b)
@@ -153,6 +154,7 @@ func checkConsoleExecutionRejections(t *testing.T, h http.Handler, a, b, id stri
 func consoleExecutionEvidence(t *testing.T) func(string, ...any) { return t.Logf }
 
 func caseConsoleExecutionWriteScope(t *testing.T) {
+	testHome(t)
 	log := consoleExecutionEvidence(t)
 	a, sa := executionTestProject(t)
 	b, sb := executionTestProject(t)

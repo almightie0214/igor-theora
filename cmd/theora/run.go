@@ -124,8 +124,15 @@ func (clock) Wait(ctx context.Context, d time.Duration) error {
 }
 
 func authenticate(ctx context.Context, command, provider, account, project string, out io.Writer, logins ...func(context.Context, string) error) error {
+	if _, err := config.SettingsDir(); err != nil {
+		return err
+	}
 	if command == "logout" {
-		return logoutAccount(project, provider, account)
+		if err := logoutAccount(project, provider, account); err != nil {
+			return err
+		}
+		wakeAccountProjects(project)
+		return nil
 	}
 	login := func(ctx context.Context, path string) error {
 		return loginProvider(ctx, provider, path, out, codex.LoginOptions{}, codex.DeviceOptions{})
@@ -136,8 +143,22 @@ func authenticate(ctx context.Context, command, provider, account, project strin
 	if err := addAccount(ctx, provider, project, login); err != nil {
 		return err
 	}
-	connectProjectWake(project, "")
+	wakeAccountProjects(project)
 	return nil
+}
+
+func wakeAccountProjects(project string) {
+	connectProjectWake(project, "")
+	registry, err := projectRegistryRead()
+	if err != nil {
+		slog.Warn("read projects after authentication", "error", err)
+		return
+	}
+	for _, entry := range registry.Projects {
+		if !sameProjectPath(entry.Path, project) {
+			connectProjectWake(entry.Path, "")
+		}
+	}
 }
 
 // Endpoints and polling time are injectable without changing project configuration.
@@ -467,12 +488,12 @@ func newFileProviderAt(project string, logger *slog.Logger, now func() time.Time
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	p := &fileProvider{files: make(map[string]*providerFile), dir: settingsDir(project), project: project, logger: logger, now: now,
+	p := &fileProvider{files: make(map[string]*providerFile), dir: settingsDir(), project: project, logger: logger, now: now,
 		statePath: filepath.Join(project, ".theora", "data", "accounts.state"),
 		latest:    func(ctx context.Context, name string) (string, error) { return codex.LatestCLIVersion(ctx, name) },
 		quotas:    make(map[string]codex.Quota), skipping: make(map[string]codex.QuotaWindow), queried: make(map[string]time.Time)}
 	for _, provider := range codex.Providers {
-		p.files[provider.ID] = &providerFile{path: authPath(project, provider.ID)}
+		p.files[provider.ID] = &providerFile{path: authPath(provider.ID)}
 	}
 	p.resetAccountState()
 	return p

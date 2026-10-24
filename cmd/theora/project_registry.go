@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
@@ -53,11 +54,11 @@ func projectExit(err error) (int, error) {
 }
 
 func projectRegistryFile() (string, error) {
-	home, err := os.UserHomeDir()
+	home, err := config.HomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".theora", "projects.json"), nil
+	return filepath.Join(home, "projects.json"), nil
 }
 
 // An entry without a name is a format error: the name is the only way to select a project.

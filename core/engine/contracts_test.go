@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -14,6 +16,37 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func TestMain(m *testing.M) {
+	home, err := os.MkdirTemp("", "theora-engine-home-")
+	if err != nil {
+		panic(err)
+	}
+	for _, key := range []string{"HOME", "USERPROFILE"} {
+		if err := os.Setenv(key, home); err != nil {
+			panic(err)
+		}
+	}
+	code := m.Run()
+	if err := os.RemoveAll(home); err != nil {
+		panic(err)
+	}
+	os.Exit(code)
+}
+
+func (f *fixture) writeSettings(body string) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	dir := filepath.Join(home, ".theora", "config")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "theora.json"), []byte(body), 0600); err != nil {
+		f.t.Fatal(err)
+	}
+}
 
 func TestTaskAdmission(t *testing.T) {
 	t.Parallel()
@@ -93,7 +126,10 @@ func TestRestart(t *testing.T) {
 }
 
 func TestProviderContinuation(t *testing.T) {
-	t.Parallel()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	checkInputs(t, []contractInput{
 		{"ProviderRejectedContinuesAfterAuth", caseProviderRejectedContinuesAfterAuth},
 		{"ProviderFailureInReviewRedoesReview", caseProviderFailureInReviewRedoesReview},
@@ -223,7 +259,10 @@ func TestBriefRun(t *testing.T) {
 }
 
 func TestDesignConversation(t *testing.T) {
-	t.Parallel()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	checkInputs(t, []contractInput{
 		{"DesignerStopOnlyThatChat", caseDesignerStopOnlyThatChat},
 		{"DesignerDeletedChat", caseDesignerDeletedChat},
@@ -234,7 +273,10 @@ func TestDesignConversation(t *testing.T) {
 }
 
 func TestDesignRegistration(t *testing.T) {
-	t.Parallel()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	checkInputs(t, []contractInput{
 		{"DesignReviewChanges", caseDesignReviewChanges},
 		{"DesignReviewLateReply", caseDesignReviewLateReply},
@@ -248,7 +290,10 @@ func TestDesignRegistration(t *testing.T) {
 }
 
 func TestDesignPreview(t *testing.T) {
-	t.Parallel()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	checkInputs(t, []contractInput{
 		{"DesignStream", caseDesignStream},
 		{"DesignStreamCancel", caseDesignStreamCancel},
@@ -256,7 +301,10 @@ func TestDesignPreview(t *testing.T) {
 }
 
 func TestChatTurn(t *testing.T) {
-	t.Parallel()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	checkInputs(t, []contractInput{
 		{"ReviewRestart", caseChatReviewRestart},
 		{"ReviewCheckout", caseChatReviewCheckout},
@@ -265,7 +313,10 @@ func TestChatTurn(t *testing.T) {
 }
 
 func TestAssistantTurn(t *testing.T) {
-	t.Parallel()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	checkInputs(t, []contractInput{
 		{"AssistantTurn", caseAssistantTurn},
 		{"AssistantTurnContinues", caseAssistantTurnContinues},
@@ -307,7 +358,10 @@ func TestCuratorDigest(t *testing.T) {
 }
 
 func TestRetroCards(t *testing.T) {
-	t.Parallel()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	checkInputs(t, []contractInput{
 		{"RetroWritesCardFiles", caseRetroWritesCardFiles},
 		{"RetroCardAdoptedByRegistration", caseRetroCardAdoptedByRegistration},
@@ -394,7 +448,10 @@ func TestEventWake(t *testing.T) {
 }
 
 func TestEngineState(t *testing.T) {
-	t.Parallel()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	checkInputs(t, []contractInput{
 		{"RunStateShowsAuthPause", caseRunStateShowsAuthPause},
 		{"RunStateWriteFailureDoesNotStopAdmission", caseRunStateWriteFailureDoesNotStopAdmission},

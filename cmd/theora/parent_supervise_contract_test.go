@@ -21,6 +21,7 @@ import (
 )
 
 func TestParentSupervise(t *testing.T) {
+	testHome(t)
 	t.Run("internal-cold-arguments", func(t *testing.T) {
 		for _, args := range [][]string{{"run", "--cold-start", "1"}, {"run", "--child", "--cold-start", "0"}} {
 			if _, err := parseArguments(args, t.TempDir()); err == nil {
@@ -50,6 +51,7 @@ func TestParentSupervise(t *testing.T) {
 }
 
 func parentProcessOnly(t *testing.T) {
+	testHome(t)
 	dir := t.TempDir()
 	// A Store open on this path must fail, even if no query is made.
 	if err := os.MkdirAll(filepath.Join(dir, ".theora", "data", "core.sqlite3"), 0700); err != nil {
@@ -69,6 +71,7 @@ func parentProcessOnly(t *testing.T) {
 }
 
 func parentColdChildRetry(t *testing.T) {
+	testHome(t)
 	dir, s := executionTestProject(t)
 	ctx := contractContext(t)
 	seedTask(t, s)
@@ -122,6 +125,7 @@ func parentColdChildRetry(t *testing.T) {
 }
 
 func parentFailuresAndSteady(t *testing.T) {
+	testHome(t)
 	dir := t.TempDir()
 	ctx := contractContext(t)
 	opts := parentTestOptions(t, "fake", io.Discard, io.Discard)
@@ -155,6 +159,7 @@ func parentFailuresAndSteady(t *testing.T) {
 }
 
 func parentIndependentWriters(t *testing.T) {
+	testHome(t)
 	dir := t.TempDir()
 	state := parentState{PID: os.Getpid(), Protocol: 1, Restarts: 3}
 	if err := writeParentState(dir, state); err != nil {
@@ -177,6 +182,7 @@ func parentIndependentWriters(t *testing.T) {
 }
 
 func parentUnsupportedChild(t *testing.T) {
+	testHome(t)
 	for _, tc := range []struct {
 		name               string
 		protocol, contract int

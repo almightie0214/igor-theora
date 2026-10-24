@@ -18,7 +18,7 @@ import (
 )
 
 func caseAccountLoginFailureCleanup(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	for _, test := range []struct {
 		name string
 		run  func(context.Context, string) error
@@ -51,7 +51,7 @@ func caseAccountLoginFailureCleanup(t *testing.T) {
 }
 
 func caseLoginAddsNextAccount(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	t.Run("append", checkLoginAppend)
 	t.Run("duplicate account id", func(t *testing.T) { checkDuplicateLogin(t, "same-id", "other@example.com") })
 	t.Run("duplicate email", func(t *testing.T) { checkDuplicateLogin(t, "different-id", "one@example.com") })
@@ -62,7 +62,7 @@ func caseLoginAddsNextAccount(t *testing.T) {
 }
 
 func caseLogoutAccountRemovesFileAndOrder(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	project, dir := accountProject(t)
 	configProject(t, project)
 	writeStoredAuth(t, dir, "codex-auth.json", "codex", "one", "")
@@ -98,8 +98,12 @@ func caseLogoutAccountRemovesFileAndOrder(t *testing.T) {
 }
 
 func accountProject(t *testing.T) (string, string) {
+	testHome(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	project := t.TempDir()
-	dir := filepath.Join(project, ".theora", "config")
+	dir := settingsDir()
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -158,6 +162,7 @@ func assertStoredOrder(t *testing.T, doc accountOrderDoc, provider string, want 
 }
 
 func checkAccountMarkerCollision(t *testing.T) {
+	testHome(t)
 	project, dir := accountProject(t)
 	kept := writeStoredAuth(t, dir, "codex-auth.json", "codex", "one", "")
 	var tried []int
@@ -183,6 +188,7 @@ func checkAccountMarkerCollision(t *testing.T) {
 }
 
 func checkAccountMarkerFailure(t *testing.T) {
+	testHome(t)
 	project, dir := accountProject(t)
 	writeStoredAuth(t, dir, "codex-auth.json", "codex", "one", "")
 	before := directorySnapshot(t, dir)
@@ -195,6 +201,7 @@ func checkAccountMarkerFailure(t *testing.T) {
 }
 
 func checkAccountNumberExhausted(t *testing.T) {
+	testHome(t)
 	project, dir := accountProject(t)
 	writeStoredAuth(t, dir, "codex-auth.json", "codex", "one", "")
 	writeTestFile(t, filepath.Join(dir, accountFileName("codex", math.MaxInt, ".used")), "kept")
@@ -207,6 +214,7 @@ func checkAccountNumberExhausted(t *testing.T) {
 }
 
 func checkAccountOrderWriteFailure(t *testing.T) {
+	testHome(t)
 	project, dir := accountProject(t)
 	kept := writeStoredAuth(t, dir, "codex-auth.json", "codex", "one", "")
 	err := addAccountCreate(context.Background(), "codex", project, loginWriter("codex", "two", ""), func(dir, provider string, n int) error {
@@ -227,6 +235,7 @@ func checkAccountOrderWriteFailure(t *testing.T) {
 }
 
 func checkDeletedAccountNumber(t *testing.T) {
+	testHome(t)
 	project, dir := accountProject(t)
 	kept := writeStoredAuth(t, dir, "codex-auth.json", "codex", "one", "")
 	writeStoredAuth(t, dir, "codex-auth-10000.json", "codex", "high", "")
@@ -249,6 +258,7 @@ func checkDeletedAccountNumber(t *testing.T) {
 }
 
 func checkDuplicateJWTLogin(t *testing.T) {
+	testHome(t)
 	project, dir := accountProject(t)
 	payload := base64.RawURLEncoding.EncodeToString([]byte(`{"email":"jwt@example.com"}`))
 	body := fmt.Sprintf(`{"access_token":"secret","refresh_token":"refresh","account_id":"one","id_token":"hdr.%s.sig","expires_at":"2099-01-01T00:00:00Z"}`, payload)
@@ -275,6 +285,7 @@ func checkDuplicateLogin(t *testing.T, id, email string) {
 }
 
 func checkLoginAppend(t *testing.T) {
+	testHome(t)
 	project, dir := accountProject(t)
 	kept := writeStoredAuth(t, dir, "codex-auth.json", "codex", "one", "one@example.com")
 	writeStoredAuth(t, dir, "codex-auth-3.json", "codex", "three", "three@example.com")
@@ -300,6 +311,7 @@ func checkLoginAppend(t *testing.T) {
 }
 
 func checkLoginOtherProvider(t *testing.T) {
+	testHome(t)
 	project, dir := accountProject(t)
 	kept := writeStoredAuth(t, dir, "claude-auth.json", "claude", "same", "same@example.com")
 	if err := addAccount(context.Background(), "codex", project, loginWriter("codex", "same", "same@example.com")); err != nil {
@@ -323,6 +335,7 @@ func checkLoginSecondFile(t *testing.T) {
 }
 
 func checkLogoutNamedAccount(t *testing.T) {
+	testHome(t)
 	project, dir := accountProject(t)
 	configProject(t, project)
 	kept := writeStoredAuth(t, dir, "codex-auth.json", "codex", "one", "")
@@ -393,6 +406,7 @@ func writeStoredAuth(t *testing.T, dir, name, provider, id, email string) string
 }
 
 func caseCoralKey(t *testing.T) {
+	testHome(t)
 	const key = "cb_123456789012345678901234"
 	for _, tc := range []struct {
 		name           string
@@ -426,7 +440,7 @@ func caseCoralKey(t *testing.T) {
 			if r.Code != tc.want || strings.Contains(r.Body.String(), key) {
 				t.Fatal(r.Code, r.Body)
 			}
-			dir := filepath.Join(project, ".theora", "config")
+			dir := settingsDir()
 			if tc.want != 200 {
 				if len(accountFiles(dir, "coral")) != 0 {
 					t.Fatal("rejected key saved")
@@ -454,8 +468,8 @@ func caseCoralKey(t *testing.T) {
 }
 
 func checkCoralKeySaved(t *testing.T, h http.Handler, project, body, key string) {
-	dir := filepath.Join(project, ".theora", "config")
-	path := authPath(project, "coral")
+	dir := settingsDir()
+	path := authPath("coral")
 	assertPrivateFile(t, path)
 	auth, err := codex.LoadAuth(path)
 	if err != nil || auth.Provider != "coral" || auth.APIKey != key {
@@ -479,6 +493,7 @@ func checkCoralKeySaved(t *testing.T, h http.Handler, project, body, key string)
 }
 
 func caseProviderRegistration(t *testing.T) {
+	testHome(t)
 	ids := make([]string, 0, len(codex.Providers))
 	for _, p := range codex.Providers {
 		ids = append(ids, p.ID)
@@ -496,6 +511,7 @@ func caseProviderRegistration(t *testing.T) {
 }
 
 func caseAddedProvider(t *testing.T) {
+	testHome(t)
 	before := codex.Providers
 	codex.Providers = append(append([]codex.Provider{}, before...), codex.Provider{ID: "orca", Name: "Orca", Key: true, KeyOnly: true})
 	t.Cleanup(func() { codex.Providers = before; delete(providerPresets, "orca") })

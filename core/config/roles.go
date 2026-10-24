@@ -39,7 +39,7 @@ func rolesRevision(data []byte) string {
 func SaveRole(path, name string, before, entries []Role) (string, error) {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()
-	data, err := os.ReadFile(path)
+	data, err := readConfigBytes(path)
 	if err != nil {
 		return "", err
 	}
@@ -148,13 +148,16 @@ func configFields(data []byte) (map[string]json.RawMessage, error) {
 	return fields, nil
 }
 
-// Loading a temporary path could validate the old shared file instead of the candidate bytes.
+// Validate the exact candidate bytes before publication.
 func writeConfig(path string, data []byte) (string, error) {
 	data, _, err := knownJSON(data, reflect.TypeOf(Config{}), "")
 	if err != nil {
 		return "", err
 	}
-	if err := checkPublish(path, data); err != nil {
+	if _, err := Parse(path, data); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return "", err
 	}
 	file, err := os.CreateTemp(filepath.Dir(path), "config-*.json")
@@ -170,19 +173,6 @@ func writeConfig(path string, data []byte) (string, error) {
 		return "", err
 	}
 	return rolesRevision(data), nil
-}
-
-func checkPublish(path string, data []byte) error {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return err
-	}
-	shared, err := sharedBytes(abs, data)
-	if err != nil {
-		return err
-	}
-	_, err = ParseWith(path, data, shared)
-	return err
 }
 
 func savedRole(role, parent Role) any {

@@ -74,7 +74,7 @@ func newTelegram(ctx context.Context, project, wake, base string, signals *conso
 }
 
 func (b *telegramBot) path() string {
-	return settingsFileIn(b.project, "telegram.json")
+	return settingsFileIn("telegram.json")
 }
 
 func (b *telegramBot) public() consoleRow {

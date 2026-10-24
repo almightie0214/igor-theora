@@ -11,7 +11,7 @@ import (
 )
 
 func caseSnapshotCrossGoalDeps(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	seedWaits(t, s)
 	for _, done := range []bool{false, true} {

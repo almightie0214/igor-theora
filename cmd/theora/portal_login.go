@@ -43,7 +43,7 @@ func (c *consoleControl) portalLogin(ctx context.Context, data []byte, target co
 	if decodeConsole(data, &input) != nil {
 		return nil, 400, errors.New(lang.Text(language, "포털 로그인 요청 형식 오류"))
 	}
-	session, ok := portalSessionPath(settingsDir(c.home), input.Provider, input.Key)
+	session, ok := portalSessionPath(settingsDir(), input.Provider, input.Key)
 	if !ok {
 		return nil, 400, errInvalidAccount
 	}
@@ -61,7 +61,7 @@ func (c *consoleControl) portalLogin(ctx context.Context, data []byte, target co
 			code, err = 500, errPortalSessionWrite
 		}
 	}()
-	if current, ok := portalSessionPath(settingsDir(c.home), input.Provider, input.Key); !ok || current != session {
+	if current, ok := portalSessionPath(settingsDir(), input.Provider, input.Key); !ok || current != session {
 		return nil, 400, errInvalidAccount
 	}
 	c.mu.Lock()
@@ -146,7 +146,7 @@ func (c *consoleControl) hivePortalOrg(_ string, portal *codex.Portal, base stri
 
 func (c *consoleControl) claudePortalOrg(key string, portal *codex.Portal, base string) error {
 	_, n, _ := accountNumberFromKey("claude", key)
-	auth, err := codex.LoadAuth(filepath.Join(settingsDir(c.home), accountFileName("claude", n, ".json")))
+	auth, err := codex.LoadAuth(filepath.Join(settingsDir(), accountFileName("claude", n, ".json")))
 	if err != nil {
 		return err
 	}

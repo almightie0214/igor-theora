@@ -100,7 +100,7 @@ func judgeActive(project string, j *config.Judge) bool {
 
 // A missing or unreadable judge.json is on.
 func judgeEnabled(project string) bool {
-	data, err := os.ReadFile(settingsFileIn(project, "judge.json"))
+	data, err := os.ReadFile(settingsFileIn("judge.json"))
 	var toggle struct {
 		Enabled *bool `json:"enabled"`
 	}
@@ -111,7 +111,7 @@ func judgeEnabled(project string) bool {
 }
 
 func readJudgeKey(project string) string {
-	data, err := os.ReadFile(settingsFileIn(project, "typesafe-auth.json"))
+	data, err := os.ReadFile(settingsFileIn("typesafe-auth.json"))
 	var auth struct {
 		Key string `json:"api_key"`
 	}

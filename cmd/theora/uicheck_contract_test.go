@@ -22,6 +22,7 @@ import (
 )
 
 func TestUICheck(t *testing.T) {
+	testHome(t)
 	t.Run("ScreensAndQuestions", caseUICheckScreens)
 	t.Run("Verdict", caseUICheckVerdict)
 	t.Run("JudgeOff", caseUICheckJudgeOff)
@@ -198,6 +199,7 @@ func uicheckTestQuestions() []uicheckQuestion {
 
 // Last in the repository gate, so a merge reads the console of the tree it is about to land (§6.3).
 func caseUICheckGateDefinition(t *testing.T) {
+	testHome(t)
 	data, err := os.ReadFile(filepath.Join("..", "..", "theora.gate.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -218,6 +220,7 @@ func caseUICheckGateDefinition(t *testing.T) {
 }
 
 func caseUICheckScreens(t *testing.T) {
+	testHome(t)
 	h := newUICheckHarness(t, "")
 	code, err := h.check.run(context.Background())
 	if code != 0 || err != nil {
@@ -250,6 +253,7 @@ func caseUICheckScreens(t *testing.T) {
 }
 
 func caseUICheckVerdict(t *testing.T) {
+	testHome(t)
 	for _, c := range []struct {
 		name     string
 		disabled bool
@@ -282,9 +286,10 @@ func caseUICheckVerdict(t *testing.T) {
 }
 
 func caseUICheckJudgeOff(t *testing.T) {
+	testHome(t)
 	h := newUICheckHarness(t, t.TempDir())
 	h.score = func(bool) float64 { return 0.9 }
-	writeTestFile(t, filepath.Join(h.check.judge.project, ".theora", "config", "judge.json"), `{"enabled":false}`)
+	writeTestFile(t, settingsFileIn("judge.json"), `{"enabled":false}`)
 	code, err := h.check.run(context.Background())
 	if code != 0 || err != nil || len(h.seen()) != 0 || !strings.Contains(h.out.String(), "uicheck: SKIPPED judge off") {
 		t.Fatalf("judge off: %d %v %d %q", code, err, len(h.seen()), h.out)
@@ -293,6 +298,7 @@ func caseUICheckJudgeOff(t *testing.T) {
 }
 
 func caseUICheckCaptureFailure(t *testing.T) {
+	testHome(t)
 	h := newUICheckHarness(t, "")
 	h.check.capture = func(context.Context, string, string, string, int, int) error { return os.ErrNotExist }
 	code, err := h.check.run(context.Background())
@@ -303,6 +309,7 @@ func caseUICheckCaptureFailure(t *testing.T) {
 
 // A later capture failure must send no request (§14.2).
 func caseUICheckLateCaptureFailure(t *testing.T) {
+	testHome(t)
 	for _, c := range []struct {
 		name      string
 		calibrate bool
@@ -342,6 +349,7 @@ func uicheckCheckSkipReport(t *testing.T, h *uicheckHarness) {
 
 // A judge error must replace the previous PASS with this run's summary and spent tokens (§14.2).
 func caseUICheckJudgeError(t *testing.T) {
+	testHome(t)
 	for _, c := range []struct {
 		name                       string
 		failFrom, requests, tokens int
@@ -401,6 +409,7 @@ func uicheckPNGCount(t *testing.T, dir string) int {
 }
 
 func caseUICheckOut(t *testing.T) {
+	testHome(t)
 	out := t.TempDir()
 	h := newUICheckHarness(t, out)
 	if code, err := h.check.run(context.Background()); code != 0 || err != nil {
@@ -429,6 +438,7 @@ func uicheckEvidenceDirs(t *testing.T, evidence string) []string {
 }
 
 func caseUICheckEvidence(t *testing.T) {
+	testHome(t)
 	for _, c := range []struct {
 		name  string
 		score float64
@@ -462,6 +472,7 @@ func caseUICheckEvidence(t *testing.T) {
 
 // A separate variant list could mark a clean capture positive on a screen the question does not judge (§14.2).
 func caseUICheckCalibratePlans(t *testing.T) {
+	testHome(t)
 	fixture := uicheckFixture{taskPath: "/task/g/t", designPath: "/design/1"}
 	h := newUICheckHarness(t, "")
 	h.check.questions = []uicheckQuestion{
@@ -509,6 +520,7 @@ func caseUICheckCalibratePlans(t *testing.T) {
 
 // The fake scores a capture by whether the variant stylesheet reached it, so a variant that never arrives leaves every AUROC at 0.50.
 func caseUICheckCalibrate(t *testing.T) {
+	testHome(t)
 	for _, c := range []struct {
 		name, auroc, threshold string
 		score                  func(styled bool) float64

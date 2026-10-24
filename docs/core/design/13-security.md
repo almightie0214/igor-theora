@@ -16,7 +16,7 @@ Theora는 사용자의 작업 tree를 임의 수정하지 않는다. 예외는 c
 
 ### 13.2 자격과 비밀 제거
 
-토큰·API 키 원문은 자체 자격 파일(0600, temp+rename)과 메모리에서만 취급하고 로그·events/DB·오류·stdout·UI 응답에 넣지 않는다. 자격 경로는 프로젝트 `.theora/config/` 아래다.
+토큰·API 키 원문은 자체 자격 파일(0600, temp+rename)과 메모리에서만 취급하고 로그·events/DB·오류·stdout·UI 응답에 넣지 않는다. 자격 경로는 프로젝트와 무관한 홈 `~/.theora/config/` 아래다. 홈은 `config.HomeDir()`가 정하며 로그인·로그아웃도 프로젝트 파일을 요구하지 않는다.
 
 - provider의 `<provider>-auth.json`·번호 auth 파일과 API 키 필드·갱신은 [§8.1](08-providers.md)을 따른다.
 - Telegram 봇 토큰은 telegram.json과 메모리에만 두고 provider 토큰과 같은 비노출 규칙을 쓴다. 알림 설정 응답에도 토큰은 없다([§19](19-notify.md)).

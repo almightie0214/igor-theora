@@ -15,6 +15,7 @@ import (
 )
 
 func TestNumberArguments(t *testing.T) {
+	testHome(t)
 	t.Run("PrefixArguments", casePrefixArguments)
 	t.Run("PrefixOutputs", casePrefixOutputs)
 	t.Run("SeqArguments", caseSeqArguments)
@@ -32,6 +33,7 @@ func prefixProject(t *testing.T) (string, string, *store.Store) {
 }
 
 func casePrefixArguments(t *testing.T) {
+	testHome(t)
 	t.Run("registry reads", casePrefixRegistry)
 	_, project, s := prefixProject(t)
 	ref := seedTask(t, s)
@@ -71,6 +73,7 @@ func casePrefixArguments(t *testing.T) {
 }
 
 func casePrefixRegistry(t *testing.T) {
+	testHome(t)
 	path, project, s := prefixProject(t)
 	ref := seedTask(t, s)
 	addSeqGoal(t, s, `{"id":"it-5","title":"slug","spec":"s","tasks":[{"id":"t","title":"slug task","spec":"s","touches":["t.txt"]}]}`)
@@ -106,6 +109,7 @@ func prefixRefusal(t *testing.T, project string, s *store.Store, ref graph.TaskR
 }
 
 func casePrefixOutputs(t *testing.T) {
+	testHome(t)
 	t.Run("status and stop", func(t *testing.T) {
 		_, project, s := prefixProject(t)
 		seedTask(t, s)
@@ -155,6 +159,7 @@ func prefixStatus(t *testing.T, project, label string) {
 }
 
 func caseTelegramGoalPrefix(t *testing.T) {
+	testHome(t)
 	for _, mode := range []string{"registered", "unregistered", "invalid"} {
 		t.Run(mode, func(t *testing.T) {
 			path, project, s := prefixProject(t)

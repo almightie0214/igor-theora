@@ -235,7 +235,7 @@ func (s *childSignals) close() {
 
 func (s *childSignals) refresh() {
 	defer connectProjectWake(s.project, s.wake)
-	dir := settingsDir(s.project)
+	dir := settingsDir()
 	for _, name := range accountProviders {
 		for _, key := range accountFiles(dir, name) {
 			if s.ctx.Err() != nil {
@@ -248,7 +248,7 @@ func (s *childSignals) refresh() {
 
 func (s *childSignals) pollSessions() {
 	defer connectProjectWake(s.project, s.wake)
-	dir := settingsDir(s.project)
+	dir := settingsDir()
 	for provider := range portalProviders {
 		for _, key := range accountFiles(dir, provider) {
 			if s.ctx.Err() != nil {

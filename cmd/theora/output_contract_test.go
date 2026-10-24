@@ -14,7 +14,7 @@ import (
 )
 
 func caseLogAssemblesRequestRefs(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	id := seedRun(t, s, "implement", 1)
@@ -50,7 +50,7 @@ func caseLogAssemblesRequestRefs(t *testing.T) {
 }
 
 func caseLogInterleavesMergeAndGateEvents(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	mergeID := seedRun(t, s, "merge", 0)
@@ -84,7 +84,7 @@ func caseLogInterleavesMergeAndGateEvents(t *testing.T) {
 }
 
 func caseLogRejectsInvalidRequestRefs(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	id := seedRun(t, s, "implement", 1)
@@ -102,7 +102,7 @@ func caseLogRejectsInvalidRequestRefs(t *testing.T) {
 }
 
 func caseStatusHidesFinishedGoals(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	ctx := context.Background()
 	for _, id := range []string{"finished", "closed", "active"} {
@@ -120,7 +120,7 @@ func caseStatusHidesFinishedGoals(t *testing.T) {
 }
 
 func caseUsageOutput(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	ctx := context.Background()
 	for _, spec := range []string{
@@ -311,6 +311,7 @@ func checkStatusGoalView(t *testing.T, s *store.Store, dir string, all bool) {
 }
 
 func statusMaestroDestinations(t *testing.T) {
+	testHome(t)
 	for _, to := range []string{"designer", "human", ""} {
 		t.Run("to="+to, func(t *testing.T) {
 			_, s := projectStore(t)
@@ -327,6 +328,7 @@ func statusMaestroDestinations(t *testing.T) {
 }
 
 func caseHistoricalMaestro(t *testing.T) {
+	testHome(t)
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	consoleNeedsInput(t, s, ref, "Which?", 1)

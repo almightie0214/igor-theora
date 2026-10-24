@@ -135,7 +135,7 @@ func caseLanguageContinued(t *testing.T, home string) {
 	designOK(t, lang.Save(home, "en"))
 	f := newFixture(t, oneTask(), nil)
 	stamp := f.clock.Now()
-	setAuthFileTime(t, f.dir, "codex", stamp)
+	setAuthFileTime(t, "codex", stamp)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
@@ -153,7 +153,7 @@ func caseLanguageContinued(t *testing.T, home string) {
 		return f.task("t1").Status == graph.ReadyStatus && f.provider.count("t1/implementer") == 2
 	})
 	designOK(t, lang.Save(home, "ja"))
-	setAuthFileTime(t, f.dir, "codex", stamp.Add(time.Hour))
+	setAuthFileTime(t, "codex", stamp.Add(time.Hour))
 	f.done()
 	runs := runsAt(f.runs("t1"), "implement")
 	if len(runs) != 2 || !strings.Contains(runs[1].Result, fmt.Sprintf(`"continued_from":%d`, runs[0].ID)) || runs[1].Status != "succeeded" {
