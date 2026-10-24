@@ -43,6 +43,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 | `theora ui stop` | HTTP 종료 요청과 제한된 pid 종료 경로 (§15) |
 | `theora gate [--all]` | 현재 tree의 gate 실행. exit 0은 그 정의의 검사 통과이며, 정의가 없으면 검사 없음. 상세는 [§6](06-gate.md) |
 | `theora uicheck [--out <dir>] [--browser <exe>] [--calibrate]` | 현재 tree의 콘솔을 fixture로 띄워 headless 브라우저 캡처를 Jev 질문으로 판정. Jev·브라우저 불가는 SKIPPED exit 0 (§14.2) |
+| `theora uicheck --serve <port>` | 홈을 격리한 fixture 콘솔을 `127.0.0.1:<port>`에 띄워 종료 신호까지 유지. 브라우저·판정 요청 없이 동작하며 다른 플래그와 함께 쓰거나 포트가 1–65535 밖이면 exit 2 (§14.2) |
 | `theora version` | 버전과 실행 프로세스의 링크 revision(없으면 내장 VCS revision) 출력 |
 
 계약 1의 CLI 실행 제어는 `/execution`과 같은 출처·명령 세대·기동·wake 경계를 쓰고 목표 프로젝트가 홈 엔진에 맡겨졌는지 확인한다. 필요하면 홈의 지원 부모를 대기 상태로 띄워 등록 프로젝트를 들인 뒤 목표 프로젝트에 의도를 저장한다. stdout은 `시작 요청: … · 명령 세대 <n>` 또는 `종료 요청 (중단·정리 확인 중): … · 명령 세대 <n>`이다. 저장 뒤 wake가 실패해도 저장된 의도는 되돌리지 않으며 오류의 `accepted`·`generation`이 이를 구별한다. 계약 1에서 `run --until`·`stop --now`는 안내와 exit 2이며 실행 선택·긴급종료 파일을 바꾸지 않는다. 계약 0 경계는 §15.7에 모은다 (`cmd/theora/run_control.go`의 `executionCommand`, `console_execution.go`의 `execute`).

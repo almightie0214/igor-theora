@@ -34,6 +34,7 @@ type arguments struct {
 	deny                                        bool
 	raw, child, all, now, start, jsonOutput     bool
 	calibrate                                   bool
+	serve                                       int
 	untilSet, nowSet                            bool
 	until, since                                string
 	childArgs                                   []string
@@ -103,6 +104,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.StringVar(&a.out, "out", "", "uicheck capture directory")
 	fs.StringVar(&a.browser, "browser", "", "uicheck headless browser executable")
 	fs.BoolVar(&a.calibrate, "calibrate", false, "uicheck question calibration")
+	fs.IntVar(&a.serve, "serve", 0, "uicheck fixture console port")
 	fs.BoolVar(&a.raw, "raw", false, "raw JSON events")
 	fs.StringVar(&a.since, "since", "7d", "metrics lookback duration")
 	fs.BoolVar(&a.jsonOutput, "json", false, "metrics as JSON")
@@ -187,7 +189,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 		_, sinceErr := retroDuration(a.since)
 		err = errors.Join(err, sinceErr)
 	}
-	return errors.Join(err, validateRunFlags(a, fs), projectArguments(a))
+	return errors.Join(err, validateRunFlags(a, fs), validateUICheckFlags(a, fs), projectArguments(a))
 }
 
 func validateRunFlags(a arguments, fs *flag.FlagSet) error {
@@ -209,6 +211,21 @@ func validateRunFlags(a arguments, fs *flag.FlagSet) error {
 	return nil
 }
 
+func validateUICheckFlags(a arguments, fs *flag.FlagSet) error {
+	var serve bool
+	fs.Visit(func(f *flag.Flag) { serve = serve || f.Name == "serve" })
+	if !serve {
+		return nil
+	}
+	if a.serve < 1 || a.serve > 65535 {
+		return errors.New("--serve requires a port from 1 to 65535")
+	}
+	if fs.NFlag() != 1 {
+		return errors.New("--serve cannot be used with other flags")
+	}
+	return nil
+}
+
 // Each command has a closed flag set; only the shared data-directory flag is open to every other command.
 func flagAllowed(command, name string) bool {
 	flags := map[string][]string{
@@ -219,7 +236,7 @@ func flagAllowed(command, name string) bool {
 		"stop":           {"project", "now"},
 		"gate":           {"project", "all"},
 		"status":         {"project", "all"},
-		"uicheck":        {"project", "out", "browser", "calibrate"},
+		"uicheck":        {"project", "out", "browser", "calibrate", "serve"},
 		"retro metrics":  {"project", "since", "json"},
 		"retro attempts": {"project", "since", "json"},
 		"log":            {"project", "attempt", "run", "raw"},
