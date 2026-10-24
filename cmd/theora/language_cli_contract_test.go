@@ -79,21 +79,36 @@ func languageCliCommands(t *testing.T) {
 }
 
 func languageCliTouches(t *testing.T) {
-	project, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, s, _, _ := writeConsole(t)
-	path := filepath.Join(t.TempDir(), "goal.json")
-	writeTestFile(t, path, `{"id":"english-touches","title":"Example","spec":"Change core/graph/spec.go","tasks":[{"id":"first","title":"First","spec":"Change core/graph/spec.go"}]}`)
-	code, err := addGoal(contractContext(t), s, path, project, testIssues(), io.Discard)
-	var invalid *graph.SpecError
-	if code != 2 || !errors.As(err, &invalid) || invalid.Rule != "touches_required" {
-		t.Fatal(code, err)
-	}
-	cliEnglish(t, err.Error())
-	if !strings.Contains(err.Error(), "core/graph/spec.go") || !strings.Contains(strings.ToLower(err.Error()), "candidate") {
-		t.Fatal("missing touches candidate guidance", err)
+	for _, mode := range []string{"candidates", "head-unavailable"} {
+		t.Run(mode, func(t *testing.T) {
+			project, s, _, _ := writeConsole(t)
+			path := filepath.Join(t.TempDir(), "goal.json")
+			writeTestFile(t, path, `{"id":"english-touches","title":"Example","spec":"Change core/graph/spec.go","tasks":[{"id":"first","title":"First","spec":"Change core/graph/spec.go"}]}`)
+			metadata := func(_ context.Context, dir string, _ ...string) ([]byte, error) {
+				if dir != project {
+					t.Fatal("wrong project for touches candidates", dir)
+				}
+				if mode == "head-unavailable" {
+					return nil, errors.New("head unavailable")
+				}
+				return []byte("core/graph/spec.go\x00unrelated.go\x00"), nil
+			}
+			code, err := addGoalFromGit(contractContext(t), s, path, project, testIssues(), io.Discard, metadata)
+			var invalid *graph.SpecError
+			if code != 2 || !errors.As(err, &invalid) || invalid.Rule != "touches_required" {
+				t.Fatal(code, err)
+			}
+			cliEnglish(t, err.Error())
+			if mode == "head-unavailable" {
+				if !strings.Contains(err.Error(), "cannot list repository head") {
+					t.Fatal("missing head lookup failure context", err)
+				}
+				return
+			}
+			if !strings.Contains(err.Error(), "core/graph/spec.go") || !strings.Contains(strings.ToLower(err.Error()), "candidate") {
+				t.Fatal("missing touches candidate guidance", err)
+			}
+		})
 	}
 }
 
