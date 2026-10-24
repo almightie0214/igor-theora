@@ -15,13 +15,13 @@ import (
 )
 
 func caseConsoleProviderDisconnectAccount(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	address, accepted := quotaListener(t)
 	dir, _, _, h := writeConsoleWake(t, address)
 	first := consoleAccountFile(t, dir, "codex", "codex", "", "one")
 	second := consoleAccountFile(t, dir, "codex", "codex-2", "", "two")
 	other := consoleAccountFile(t, dir, "claude", "claude", "", "three")
-	path := filepath.Join(dir, ".theora", "config", "accounts.json")
+	path := settingsFileIn("accounts.json")
 	writeTestFile(t, path, `{"codex":["codex-2","codex"],"claude":["claude"]}`)
 	files := map[string][]byte{}
 	for _, p := range []string{first, second, other, path} {
@@ -66,7 +66,7 @@ func caseConsoleProviderDisconnectAccount(t *testing.T) {
 }
 
 func caseConsoleSettingsListsAccounts(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, _, _, h := writeConsole(t)
 	consoleAccountFile(t, dir, "codex", "codex", "", "first")
 	path := consoleAccountFile(t, dir, "codex", "codex-2", "", "second")
@@ -78,7 +78,7 @@ func caseConsoleSettingsListsAccounts(t *testing.T) {
 	raw, _ = json.Marshal(fields)
 	writeTestFile(t, path, string(raw))
 	consoleAccountFile(t, dir, "claude", "claude-3", "third@example.invalid", "third")
-	writeTestFile(t, filepath.Join(dir, ".theora", "config", "accounts.json"), `{"codex":["codex-9","codex-2"]}`)
+	writeTestFile(t, settingsFileIn("accounts.json"), `{"codex":["codex-9","codex-2"]}`)
 	until := "2027-01-03T00:00:00Z"
 	state := accountsState{Accounts: map[string]accountState{"codex-2": {State: "active"}, "codex": {State: "exhausted", Until: until, Reason: "limit"}, "claude-3": {State: "rejected", Reason: "denied"}}}
 	if err := writeAccountState(filepath.Join(dir, ".theora", "data", "accounts.state"), state); err != nil {
@@ -108,12 +108,13 @@ func caseConsoleSettingsListsAccounts(t *testing.T) {
 }
 
 func caseHivePortalSessionTracked(t *testing.T) {
-	dir, _, _, h := writeConsole(t)
+	testHome(t)
+	_, _, _, h := writeConsole(t)
 	for _, key := range []string{"hive", "hive-2"} {
 		_, n, _ := accountNumberFromKey("hive", key)
-		writeTestFile(t, filepath.Join(settingsDir(dir), accountFileName("hive", n, ".json")), `{"provider":"hive","api_key":"test-key-123456789012345"}`)
+		writeTestFile(t, filepath.Join(settingsDir(), accountFileName("hive", n, ".json")), `{"provider":"hive","api_key":"test-key-123456789012345"}`)
 	}
-	if err := writeConfigJSON(filepath.Join(dir, ".theora", "config"), "hive-auth.portal.json", consoleRow{"org_id": "77"}); err != nil {
+	if err := writeConfigJSON(settingsDir(), "hive-auth.portal.json", consoleRow{"org_id": "77"}); err != nil {
 		t.Fatal(err)
 	}
 	keys := map[string]bool{}
@@ -129,8 +130,9 @@ func caseHivePortalSessionTracked(t *testing.T) {
 }
 
 func caseClaudePortalSessionTracked(t *testing.T) {
+	testHome(t)
 	project, _, _, h := writeConsole(t)
-	dir := settingsDir(project)
+	dir := settingsDir()
 	for _, n := range []int{1, 2} {
 		writeTestFile(t, filepath.Join(dir, accountFileName("claude", n, ".json")), `{"provider":"claude","api_key":"test-key-123456789012345"}`)
 	}
@@ -168,7 +170,7 @@ func consoleAccountFile(t *testing.T, dir, provider, key, email, id string) stri
 	if !ok {
 		t.Fatal(key)
 	}
-	path := filepath.Join(dir, ".theora", "config", accountFileName(provider, n, ".json"))
+	path := settingsFileIn(accountFileName(provider, n, ".json"))
 	body, _ := json.Marshal(consoleRow{"provider": provider, "account_id": id, "email": email, "access_token": "fake-access", "refresh_token": "fake-refresh", "expires_at": "2020-01-01T00:00:00Z", "user_agent": "claude-cli/2.1.292 (external, cli)"})
 	writeTestFile(t, path, string(body))
 	return path
@@ -195,8 +197,9 @@ func consoleRows(t *testing.T, h http.Handler, path string) []consoleRow {
 }
 
 func caseProviderSnapshots(t *testing.T) {
+	testHome(t)
 	project, _, _, h := writeConsole(t)
-	if err := os.WriteFile(filepath.Join(project, ".theora", "config", "codex-auth.json"), []byte("{}"), 0600); err != nil {
+	if err := os.WriteFile(settingsFileIn("codex-auth.json"), []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	out := httptest.NewRecorder()
@@ -225,6 +228,7 @@ func caseProviderSnapshots(t *testing.T) {
 }
 
 func caseProviderKeys(t *testing.T) {
+	testHome(t)
 	for _, p := range codex.Providers {
 		t.Run(p.ID, func(t *testing.T) {
 			project, _, c, h := writeConsole(t)
@@ -287,11 +291,11 @@ func checkRegisteredKey(t *testing.T, project string, c *consoleControl, h http.
 	if r.Code != 200 || calls != 1 {
 		t.Fatal(r.Code, r.Body, calls)
 	}
-	auth, err := codex.LoadAuth(authPath(project, p.ID))
+	auth, err := codex.LoadAuth(authPath(p.ID))
 	if err != nil || auth.APIKey != key || auth.WorkspaceID != workspace {
 		t.Fatal("key not saved", err)
 	}
-	assertPrivateFile(t, authPath(project, p.ID))
+	assertPrivateFile(t, authPath(p.ID))
 	checkKeyAccountRows(t, h, p.ID, p.ID == "coral")
 }
 
@@ -313,6 +317,7 @@ func checkKeyAccountRows(t *testing.T, h http.Handler, provider string, tracked 
 }
 
 func caseProviderKeyRejections(t *testing.T) {
+	testHome(t)
 	for _, tc := range []struct {
 		name           string
 		status, want   int
@@ -324,7 +329,7 @@ func caseProviderKeyRejections(t *testing.T) {
 		{"workspace missing", 404, 400, "Workspace missing", "워크스페이스를 찾을 수 없"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			project, _, c, h := writeConsole(t)
+			_, _, c, h := writeConsole(t)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(tc.status)
 				_ = json.NewEncoder(w).Encode(consoleRow{"error": consoleRow{"message": tc.message + " test-key-123456789012345"}})
@@ -339,7 +344,7 @@ func caseProviderKeyRejections(t *testing.T) {
 			if r.Code != tc.want || !strings.Contains(r.Body.String(), tc.shown) || strings.Contains(r.Body.String(), "test-key-123456789012345") {
 				t.Fatal(r.Code, r.Body)
 			}
-			assertFileAbsent(t, authPath(project, "claude"))
+			assertFileAbsent(t, authPath("claude"))
 		})
 	}
 }

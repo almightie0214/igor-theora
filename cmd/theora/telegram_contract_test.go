@@ -17,7 +17,7 @@ import (
 )
 
 func caseTelegramBindOnlyPendingPrivateChat(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	ctx := context.Background()
 	for _, kind := range []string{"group", "supergroup", "channel"} {
@@ -43,7 +43,7 @@ func caseTelegramBindOnlyPendingPrivateChat(t *testing.T) {
 }
 
 func caseTelegramConfigurationRoundTrip(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	b, s, _ := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ctx := context.Background()
@@ -77,7 +77,7 @@ func caseTelegramConfigurationRoundTrip(t *testing.T) {
 }
 
 func caseTelegramIgnoresOtherChats(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	for _, kind := range []string{"private", "group", "supergroup", "channel"} {
@@ -91,7 +91,7 @@ func caseTelegramIgnoresOtherChats(t *testing.T) {
 }
 
 func caseTelegramNotifiesOnce(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ref := seedTask(t, s)
@@ -134,7 +134,7 @@ func caseTelegramNotifiesOnce(t *testing.T) {
 }
 
 func caseTelegramReplyAnswersTask(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ref, id := telegramAsked(t, s)
@@ -185,7 +185,7 @@ func caseTelegramReplyAnswersTask(t *testing.T) {
 
 // A held send runs outside the settings lock, so settings still answer and a reply waits for that record.
 func caseTelegramSettingsDuringSend(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	t.Run("settings answer during a held send", telegramSettingsDuringSend)
 	t.Run("reply waits for the record", telegramReplyWaitsForRecord)
 	t.Run("unbind cancels the held send", telegramUnbindCancelsSend)
@@ -248,6 +248,7 @@ func (hello *telegramHeld) recorded(key string) bool {
 }
 
 func telegramSettingsDuringSend(t *testing.T) {
+	testHome(t)
 	hello := telegramHoldCandidate(t, false)
 	public := make(chan consoleRow, 1)
 	go func() { public <- hello.b.public() }()
@@ -264,6 +265,7 @@ func telegramSettingsDuringSend(t *testing.T) {
 
 // A slow schedule may start the reply late, but must not make a correctly ordered handler fail.
 func telegramReplyWaitsForRecord(t *testing.T) {
+	testHome(t)
 	hello := telegramHoldCandidate(t, false)
 	accepted, started := make(chan struct{}), make(chan struct{})
 	m := &telegramMessage{ID: 7, Chat: telegramChat{ID: 42}, Text: "A로 진행", Reply: &telegramMessage{ID: 1, Text: "❓ T-5 | task"}}
@@ -299,6 +301,7 @@ func telegramReplyWaitsForRecord(t *testing.T) {
 
 // An in-flight unbind cancels the send; the cancellation is not an API failure.
 func telegramUnbindCancelsSend(t *testing.T) {
+	testHome(t)
 	hello := telegramHoldCandidate(t, true)
 	unbound := make(chan error, 1)
 	go func() {
@@ -322,6 +325,7 @@ func telegramUnbindCancelsSend(t *testing.T) {
 
 // A late polling or send error must not replace the token-rejection problem.
 func telegramRejectedDuringSend(t *testing.T) {
+	testHome(t)
 	hello := telegramHoldCandidate(t, true)
 	hello.b.mu.Lock()
 	hello.b.apiFailure(hello.session, &telegramAPIError{401})
@@ -336,7 +340,7 @@ func telegramRejectedDuringSend(t *testing.T) {
 }
 
 func caseTelegramSeedsWithoutSending(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramAsked(t, s)
 	maestro := telegramEscalate(t, s)

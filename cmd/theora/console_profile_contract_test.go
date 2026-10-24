@@ -13,7 +13,7 @@ import (
 )
 
 func caseAccountProfileFailureKeepsFields(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "claude-auth.json")
 	writeTestFile(t, path, `{"access_token":"a"}`)
@@ -25,6 +25,7 @@ func caseAccountProfileFailureKeepsFields(t *testing.T) {
 }
 
 func caseAccountProfileRefresh(t *testing.T) {
+	testHome(t)
 	dir, s, _, h := writeConsole(t)
 	var calls atomic.Int32
 	started, release := make(chan struct{}, 1), make(chan struct{})
@@ -125,7 +126,7 @@ func profileSettingsFields(t *testing.T, dir string, rows []consoleRow, want map
 			}
 		}
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".theora", "data", "account-profiles.json")); err != nil {
+	if _, err := os.Stat(profilesPath(dir)); err != nil {
 		t.Fatal(err)
 	}
 }

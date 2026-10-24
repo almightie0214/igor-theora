@@ -17,6 +17,7 @@ import (
 )
 
 func TestLanguageLog(t *testing.T) {
+	testHome(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -40,6 +41,7 @@ func logNoKorean(t *testing.T, text string) {
 }
 
 func checkLanguageLogAPI(t *testing.T) {
+	testHome(t)
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	id := seedRun(t, s, "implement", 1)
@@ -169,6 +171,7 @@ func checkLanguageLogQuota(t *testing.T, home string) {
 }
 
 func checkLanguageLogHeaders(t *testing.T) {
+	testHome(t)
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	rows := consoleLogRows([]store.TaskLogRun{
 		{Run: store.Run{ID: 1, Stage: "merge", Status: "running", Attempt: 1, Round: 1}},
@@ -186,6 +189,7 @@ func checkLanguageLogHeaders(t *testing.T) {
 }
 
 func checkLanguageLogBriefer(t *testing.T) {
+	testHome(t)
 	for _, event := range []store.Event{
 		{Kind: "model_request", Payload: `{"Items":[{}]}`},
 		{Kind: "model_response", Payload: `{}`},
@@ -208,8 +212,9 @@ func checkLanguageLogBriefer(t *testing.T) {
 }
 
 func checkLanguageLogAccount(t *testing.T) {
+	testHome(t)
 	dir, s := projectStore(t)
-	writeTestFile(t, filepath.Join(dir, ".theora", "config", "coral-auth.json"), `{"provider":"coral","api_key":"language-test-key-1234"}`)
+	writeTestFile(t, settingsFileIn("coral-auth.json"), `{"provider":"coral","api_key":"language-test-key-1234"}`)
 	var quotas []consoleRow
 	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/quotas")), &quotas); err != nil {
 		t.Fatal(err)

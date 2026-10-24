@@ -297,7 +297,11 @@ func (e *Engine) openDesignMCP(ctx context.Context) (*agent.MCPSession, error) {
 	if e.deps.openMCP != nil {
 		return e.deps.openMCP(ctx)
 	}
-	servers, invalid, loadErr := config.LoadMCP(filepath.Join(config.SettingsDir(filepath.Join(e.deps.ProjectPath, ".theora", "config", "theora.json")), "mcp.json"))
+	dir, err := config.SettingsDir()
+	if err != nil {
+		return nil, err
+	}
+	servers, invalid, loadErr := config.LoadMCP(filepath.Join(dir, "mcp.json"))
 	if loadErr != nil {
 		invalid["file"] = loadErr.Error()
 	}

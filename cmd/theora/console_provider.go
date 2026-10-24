@@ -22,8 +22,8 @@ type consoleLoginError struct {
 	At       time.Time `json:"at"`
 }
 
-func authPath(project, provider string) string {
-	return filepath.Join(settingsDir(project), provider+"-auth.json")
+func authPath(provider string) string {
+	return filepath.Join(settingsDir(), provider+"-auth.json")
 }
 
 func (c *consoleControl) provider(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {

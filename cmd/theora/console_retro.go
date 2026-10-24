@@ -128,7 +128,7 @@ func (c *consoleControl) retroSettings(data []byte, target consoleTarget) (conso
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	revision, err := config.SaveRetro(settingsPath(c.home), input.Retro, input.Revision)
+	revision, err := config.SaveRetro(settingsPath(), input.Retro, input.Revision)
 	code := 200
 	if err != nil {
 		code = 400

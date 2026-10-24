@@ -14,11 +14,12 @@ import (
 )
 
 func caseConsoleMCPAddPreset(t *testing.T) {
-	dir, _, _, h := writeConsole(t)
+	testHome(t)
+	_, _, _, h := writeConsole(t)
 	if rows := mcpRows(t, h); len(rows) != 0 {
 		t.Fatal("missing file is not empty")
 	}
-	path := filepath.Join(dir, ".theora", "config", "mcp.json")
+	path := settingsFileIn("mcp.json")
 	for _, body := range []string{`{"preset":"fetch"}`, `{"preset":"search"}`, `{"preset":"github","token":"saved-pat-unique"}`} {
 		out := consolePost(h, "/mcp/add", body)
 		if out.Code != 200 || strings.Contains(out.Body.String(), "saved-pat-unique") {
@@ -45,6 +46,7 @@ func caseConsoleMCPAddPreset(t *testing.T) {
 }
 
 func caseConsoleMCPCredentialSnapshot(t *testing.T) {
+	testHome(t)
 	dir := t.TempDir()
 	known := map[string]config.MCPServer{"old": {Token: "saved-pat-unique", Env: map[string]string{"KEY": "saved-env-unique"}}}
 
@@ -55,6 +57,7 @@ func caseConsoleMCPCredentialSnapshot(t *testing.T) {
 }
 
 func caseConsoleMCPDOM(t *testing.T) {
+	testHome(t)
 	dir, _, _, h := writeConsole(t)
 	seedConsoleMCP(t, dir)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { r.Host = "localhost:1234"; h.ServeHTTP(w, r) }))
@@ -63,8 +66,9 @@ func caseConsoleMCPDOM(t *testing.T) {
 }
 
 func caseConsoleMCPDamaged(t *testing.T) {
+	testHome(t)
 	dir, _, _, h := writeConsole(t)
-	path := filepath.Join(dir, ".theora", "config", "mcp.json")
+	path := settingsFileIn("mcp.json")
 	for _, raw := range []string{`{"servers":{"good":{"command":["a"],"token":"saved-pat-unique"},"bad":{"url":"http://example.com","token":"saved-env-unique"}}}`, `{"servers":`} {
 		mcpFile(t, dir, raw)
 		for _, request := range [][2]string{{"/mcp/add", `{"preset":"fetch"}`}, {"/mcp/delete", `{"name":"good"}`}} {
@@ -119,7 +123,7 @@ func mcpBytes(t *testing.T, path string) []byte {
 }
 
 func mcpFile(t *testing.T, project, raw string) string {
-	path := filepath.Join(project, ".theora", "config", "mcp.json")
+	path := settingsFileIn("mcp.json")
 	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
 		t.Fatal(err)
 	}

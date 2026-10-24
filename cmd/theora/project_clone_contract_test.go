@@ -188,6 +188,7 @@ func syncedRepo(t *testing.T, dir string) {
 }
 
 func caseProjectClone(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	dir := filepath.Join(t.TempDir(), "fresh")
 	stub := &projectStub{remote: "origin"}
@@ -214,6 +215,7 @@ func caseProjectClone(t *testing.T) {
 }
 
 func caseProjectCloneDefaultBranch(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	dir := filepath.Join(t.TempDir(), "fresh")
 	code, err, out := addWith(t, arguments{project: dir, clone: "https://host/r.git"}, dir, &projectStub{branch: "trunk"})
@@ -230,6 +232,7 @@ func caseProjectCloneDefaultBranch(t *testing.T) {
 }
 
 func caseProjectCloneRefusals(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	for _, address := range []string{"-upload-pack=x", "+refs/x", "file:///srv/r.git"} {
 		dir := filepath.Join(t.TempDir(), "fresh")
@@ -279,6 +282,7 @@ func caseProjectCloneRefusals(t *testing.T) {
 }
 
 func caseProjectCloneFailure(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	dir := filepath.Join(t.TempDir(), "fresh")
 	// The clone succeeds; the publication of the commit is refused afterwards.
@@ -312,6 +316,7 @@ func caseProjectCloneFailure(t *testing.T) {
 }
 
 func caseProjectCloneEmptyDirectory(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	dir := t.TempDir()
 	stub := &projectStub{}
@@ -329,6 +334,7 @@ func caseProjectCloneEmptyDirectory(t *testing.T) {
 }
 
 func caseProjectCloneRefused(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	dir := filepath.Join(t.TempDir(), "fresh")
 	stub := &projectStub{cloneErr: fmt.Errorf("git clone: %w (cause: repository_not_found)", errors.New("exit status 128"))}
@@ -346,6 +352,7 @@ func caseProjectCloneRefused(t *testing.T) {
 }
 
 func caseProjectPathClone(t *testing.T) {
+	testHome(t)
 	home := projectHome(t)
 	old := t.TempDir()
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "moved", Path: old}})
@@ -371,6 +378,7 @@ func caseProjectPathClone(t *testing.T) {
 }
 
 func caseProjectPathCloneListFailure(t *testing.T) {
+	testHome(t)
 	home := projectHome(t)
 	old := t.TempDir()
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "moved", Path: old}})
@@ -404,6 +412,7 @@ func caseProjectPathCloneListFailure(t *testing.T) {
 }
 
 func caseProjectRemoteSync(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	dir := t.TempDir()
 	syncedRepo(t, dir)
@@ -439,6 +448,7 @@ func caseProjectRemoteSync(t *testing.T) {
 }
 
 func caseProjectRemotePublish(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	dir := t.TempDir()
 	syncedRepo(t, dir)
@@ -478,6 +488,7 @@ func caseProjectRemotePublish(t *testing.T) {
 
 // No tracking ref, so the empty remote equals the unborn local branch and the push creates it without an upstream.
 func caseProjectRemoteEmpty(t *testing.T) {
+	testHome(t)
 	for _, mode := range []string{"clone", "existing"} {
 		t.Run(mode, func(t *testing.T) {
 			projectHome(t)
@@ -519,6 +530,7 @@ func caseProjectRemoteEmpty(t *testing.T) {
 }
 
 func caseProjectRemoteNoFiles(t *testing.T) {
+	testHome(t)
 	projectHome(t)
 	dir := t.TempDir()
 	existingRepo(t, dir)

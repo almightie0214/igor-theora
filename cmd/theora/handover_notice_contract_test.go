@@ -13,6 +13,7 @@ import (
 )
 
 func TestHandoverNotice(t *testing.T) {
+	testHome(t)
 	for _, state := range []string{"answer", "error", "notice", "long", "pending", "seed", "resolved", "deleted", "superseded"} {
 		t.Run(state, func(t *testing.T) { handoverNoticeDelivery(t, state) })
 	}
@@ -296,6 +297,7 @@ func handoverNoticeExpire(t *testing.T, s *store.Store, turn store.DesignTurn, s
 }
 
 func handoverNoticeQueue(t *testing.T) {
+	testHome(t)
 	b, s, _ := newTelegramTest(t)
 	ctx, at := contractContext(t), time.Now()
 	telegramBind(t, b, s)
@@ -325,6 +327,7 @@ func handoverNoticeQueue(t *testing.T) {
 }
 
 func handoverNoticeInbox(t *testing.T) {
+	testHome(t)
 	b, s, _ := newTelegramTest(t)
 	ctx := contractContext(t)
 	turn, key := handoverNoticeStart(t, b, s)
@@ -373,6 +376,7 @@ func handoverNoticeInbox(t *testing.T) {
 }
 
 func handoverNoticeQuestion(t *testing.T) {
+	testHome(t)
 	b, s, api := newTelegramTest(t)
 	ctx := contractContext(t)
 	telegramBind(t, b, s)

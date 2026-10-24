@@ -1,6 +1,7 @@
 const numericCell = (key,value,content=esc(value)) => `<td data-col="${key}" data-sort-value="${esc(value)}">${content}</td>`;
 const projectProgress = d => ({total:d.goals.reduce((n,g)=>n+g.total,0),done:d.goals.reduce((n,g)=>n+g.done,0)});
 export function engineLabel(engine) {
+ if(!engine?.error && engine?.state==='stopped' && engine.parent_restart_required)return t('엔진 꺼짐')+' · '+t('엔진을 다시 켜야 합니다');
  return !engine || engine.error?'상태 확인 불가':engine.state==='stopped'?'엔진 꺼짐':engine.restarting?'엔진 재시작 중':'엔진 실행 중';
 }
 export function engineButtons(project,engine,pending=null,menu=false) {

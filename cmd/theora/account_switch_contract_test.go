@@ -17,7 +17,7 @@ import (
 )
 
 func caseFileProviderSwitchesOnExhausted(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	for _, explicit := range []bool{true, false} {
 		t.Run(fmt.Sprint(explicit), func(t *testing.T) {
 			var calls []string
@@ -69,7 +69,7 @@ func caseFileProviderSwitchesOnExhausted(t *testing.T) {
 }
 
 func caseFileProviderSwitchesOnRejected(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	for _, refresh := range []bool{false, true} {
 		t.Run(fmt.Sprint(refresh), func(t *testing.T) { checkRejectedSwitch(t, refresh) })
 	}
@@ -124,7 +124,7 @@ func checkRejectedSwitch(t *testing.T, refresh bool) {
 	if readStateFile(t, p.statePath).Accounts["codex"].State != "rejected" {
 		t.Fatal("A not rejected")
 	}
-	project := filepath.Dir(filepath.Dir(p.dir))
+	project := p.project
 	p = newFileProviderAt(project, nil, p.now)
 	p.wake = "invalid-test-address"
 	p.latest = func(context.Context, string) (string, error) { return "", errors.New("offline") }
@@ -180,6 +180,7 @@ func switchRequest() codex.Request {
 }
 
 func caseCoralChain(t *testing.T) {
+	testHome(t)
 	for _, tc := range []struct {
 		name   string
 		status int

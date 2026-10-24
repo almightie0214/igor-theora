@@ -13,6 +13,7 @@ type themeColor struct {
 }
 
 func TestThemeContrast(t *testing.T) {
+	testHome(t)
 	data, err := consoleAssetBytes(consoleFiles, "console.css")
 	if err != nil {
 		t.Fatal(err)

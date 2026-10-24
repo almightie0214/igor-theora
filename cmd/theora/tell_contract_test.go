@@ -7,7 +7,7 @@ import (
 )
 
 func caseTellCLIAndUI(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	for _, tc := range []uiPostCase{
 		{"tell", "running", "g/t", "hello", 200},
 		{"tell", "blocked", "g/t", "hello", 200},

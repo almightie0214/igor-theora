@@ -13,6 +13,7 @@ import (
 )
 
 func TestProjectFolders(t *testing.T) {
+	testHome(t)
 	t.Run("list", caseProjectFoldersList)
 	t.Run("roots", caseProjectFoldersRoots)
 	t.Run("query", caseProjectFoldersQuery)
@@ -22,6 +23,7 @@ func TestProjectFolders(t *testing.T) {
 }
 
 func caseProjectFoldersList(t *testing.T) {
+	testHome(t)
 	_, _, _, h := writeConsole(t)
 	for _, names := range [][]string{{"b", "A"}, {"B", "a"}} {
 		dir := t.TempDir()
@@ -48,6 +50,7 @@ func caseProjectFoldersList(t *testing.T) {
 }
 
 func caseProjectFoldersRoots(t *testing.T) {
+	testHome(t)
 	_, _, _, h := writeConsole(t)
 	root := t.TempDir()
 	for filepath.Dir(root) != root {
@@ -78,6 +81,7 @@ func caseProjectFoldersRoots(t *testing.T) {
 }
 
 func caseProjectFoldersQuery(t *testing.T) {
+	testHome(t)
 	_, _, _, h := writeConsole(t)
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, "file"), "file")
@@ -105,6 +109,7 @@ func caseProjectFoldersQuery(t *testing.T) {
 }
 
 func caseProjectFoldersCreate(t *testing.T) {
+	testHome(t)
 	_, _, _, h := writeConsole(t)
 	dir := t.TempDir()
 	for _, name := range []string{"new", " trimmed "} {
@@ -179,6 +184,7 @@ func projectFolderNames(t *testing.T, path string) []string {
 }
 
 func caseProjectFoldersSite(t *testing.T) {
+	testHome(t)
 	_, _, _, h := writeConsole(t)
 	dir := t.TempDir()
 	for _, method := range []string{"GET", "POST"} {
@@ -201,6 +207,7 @@ func caseProjectFoldersSite(t *testing.T) {
 }
 
 func caseProjectFoldersSource(t *testing.T) {
+	testHome(t)
 	home := projectHome(t)
 	cwd, _, _, h := writeConsole(t)
 	dir := t.TempDir()

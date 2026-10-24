@@ -14,6 +14,7 @@ import (
 )
 
 func TestConsoleDesignUnread(t *testing.T) {
+	testHome(t)
 	t.Run("ListAndDetailCounts", caseConsoleDesignUnreadCounts)
 	t.Run("ReadRequest", caseConsoleDesignUnreadRead)
 	t.Run("ReadBoundaries", caseConsoleDesignUnreadBoundaries)
@@ -58,6 +59,7 @@ func consoleUnreadList(t *testing.T, h http.Handler, id int64) (answers, errors 
 }
 
 func caseConsoleDesignUnreadCounts(t *testing.T) {
+	testHome(t)
 	_, s, _, h := writeConsole(t)
 	chat, turns := unreadChat(t, s)
 	telegram := unreadTelegram(t, s)
@@ -83,6 +85,7 @@ func caseConsoleDesignUnreadCounts(t *testing.T) {
 }
 
 func caseConsoleDesignUnreadSources(t *testing.T) {
+	testHome(t)
 	home := projectHome(t)
 	a, sa := executionTestProject(t)
 	b, sb := executionTestProject(t)
@@ -155,6 +158,7 @@ func consoleUnreadRead(t *testing.T, h http.Handler, chat int64, turns []int64) 
 }
 
 func caseConsoleDesignUnreadRead(t *testing.T) {
+	testHome(t)
 	_, s, _, h := writeConsole(t)
 	chat, turns := unreadChat(t, s)
 	foreign, foreignTurns := unreadChat(t, s)
@@ -186,6 +190,7 @@ func caseConsoleDesignUnreadRead(t *testing.T) {
 }
 
 func caseConsoleDesignUnreadBoundaries(t *testing.T) {
+	testHome(t)
 	_, s, _, h := writeConsole(t)
 	chat, turns := unreadChat(t, s)
 	for _, body := range []string{

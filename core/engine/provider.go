@@ -150,7 +150,10 @@ func (e *Engine) providerAuthTime(provider string) time.Time {
 	if provider == "" {
 		provider = "codex"
 	}
-	dir := config.SettingsDir(filepath.Join(e.deps.ProjectPath, ".theora", "config", "theora.json"))
+	dir, err := config.SettingsDir()
+	if err != nil {
+		return time.Time{}
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return time.Time{}

@@ -17,6 +17,7 @@ import (
 )
 
 func TestHandoverChat(t *testing.T) {
+	testHome(t)
 	for _, configured := range []bool{false, true} {
 		t.Run(fmt.Sprintf("lifetime configured=%t", configured), func(t *testing.T) {
 			handoverChatLifetime(t, configured)
@@ -36,10 +37,10 @@ func handoverChatLifetime(t *testing.T, configured bool) {
 	ctx := contractContext(t)
 	defaults := config.DefaultAssistant()
 	if configured {
-		writeTestFile(t, projectConfigPath(dir), designRoomConfig)
-		writeTestFile(t, settingsFileIn(dir, "design-model.json"), designSecondPick)
+		writeTestFile(t, settingsPath(), designRoomConfig)
+		writeTestFile(t, settingsFileIn("design-model.json"), designSecondPick)
 		defaults.Mode, defaults.Folders = "unrestricted", []string{t.TempDir()}
-		designOK(t, config.SaveAssistantSettings(projectConfigPath(dir), "", defaults.Mode, defaults.Folders, defaults.DetectThreshold, nil))
+		designOK(t, config.SaveAssistantSettings(settingsPath(), "", defaults.Mode, defaults.Folders, defaults.DetectThreshold, nil))
 	}
 	model, _, err := designInitialModel(dir)
 	designOK(t, err)
@@ -178,6 +179,7 @@ func handoverChatAbsent(t *testing.T, state string) {
 }
 
 func handoverChatAdmission(t *testing.T) {
+	testHome(t)
 	dir, s := projectStore(t)
 	ctx := contractContext(t)
 	model, _, err := designInitialModel(dir)

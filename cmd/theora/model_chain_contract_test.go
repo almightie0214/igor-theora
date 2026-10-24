@@ -17,7 +17,7 @@ import (
 )
 
 func caseFileProviderFallsToNextModel(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	var calls []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimSuffix(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "-access")
@@ -63,7 +63,7 @@ func chainRequest() codex.Request {
 }
 
 func caseFileProviderCacheTTL(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	for _, tc := range []struct{ name, provider, initial, reload string }{
 		{"claude", "claude", "5m", "1h"},
 		{"codex", "codex", "5m", "1h"},
@@ -109,6 +109,7 @@ func caseFileProviderCacheTTL(t *testing.T) {
 }
 
 func caseRefreshOtherProviders(t *testing.T) {
+	testHome(t)
 	for _, provider := range []string{"codex", "xai"} {
 		t.Run(provider, func(t *testing.T) {
 			var calls []string

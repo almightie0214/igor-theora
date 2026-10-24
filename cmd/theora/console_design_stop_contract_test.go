@@ -12,7 +12,7 @@ import (
 )
 
 func caseConsoleDesignStop(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	_, s, c, h := writeConsole(t)
 	ctx := context.Background()
 	wakes := 0

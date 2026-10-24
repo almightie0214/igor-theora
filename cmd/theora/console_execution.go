@@ -221,12 +221,7 @@ func consoleExecutionCode(err error) int {
 }
 
 func consoleExecutionParent(project string) (parentState, error) {
-	state, err := readRunState(project)
-	var parent parentState
-	if err == nil && len(state["parent"]) > 0 {
-		err = json.Unmarshal(state["parent"], &parent)
-	}
-	return parent, err
+	return readParentState(project)
 }
 
 func (c *consoleControl) executionEngine(ctx context.Context, project string, s *store.Store, expected int64) (int64, error) {
@@ -275,10 +270,10 @@ func (c *consoleControl) executionProcess(project string) *consoleExecutionProce
 }
 
 func (c *consoleControl) launchExecution(ctx context.Context, project string, generation int64) (*consoleExecutionProcess, error) {
-	binary, err := c.executable()
-	if err != nil {
-		return nil, err
+	if c.binaryError != nil {
+		return nil, c.binaryError
 	}
+	binary := c.binary
 	probe := c.support
 	if probe == nil {
 		probe = readExecutionSupport

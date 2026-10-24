@@ -3,7 +3,6 @@ package config
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -141,7 +140,7 @@ func assistantRuleEqual(a, b AssistantRule) bool {
 func changeAssistant(path string, change func(*Assistant) (*Assistant, error), after func(*Assistant, *Assistant) error) error {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()
-	data, err := os.ReadFile(path)
+	data, err := readConfigBytes(path)
 	if err != nil {
 		return err
 	}

@@ -11,7 +11,7 @@ import (
 )
 
 func caseConsoleTaskDepsAndStage(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"Goal","spec":"spec","tasks":[{"id":"a","title":"A","spec":"spec","touches":["a.txt"]},{"id":"b","title":"B","spec":"spec","touches":["b.txt"]},{"id":"c","title":"C","spec":"spec","touches":["c.txt"],"deps":["a","b"]}]}`))
 	if err != nil {

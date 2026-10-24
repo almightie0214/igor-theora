@@ -14,7 +14,7 @@ import (
 )
 
 func caseConsoleLogFoldsMergedGate(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	integration := filepath.Join(dir, ".theora", "worktrees", "integration")
@@ -64,7 +64,7 @@ func checkClosedFoldedGate(t *testing.T, s *store.Store, dir string, after int64
 }
 
 func checkFoldedGateRestart(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	integration := filepath.Join(dir, ".theora", "worktrees", "integration")

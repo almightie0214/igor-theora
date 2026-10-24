@@ -56,7 +56,6 @@ type Project struct {
 	Branch          string `json:"branch"`
 	RoleContracts   string `json:"role_contracts"`
 	HarnessContract string `json:"harness_contract"`
-	Settings        string `json:"settings,omitempty"`
 }
 
 type Gate struct {
@@ -174,60 +173,45 @@ func Sources(path string) (own, shared []byte, err error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("read config: %w", err)
 	}
-	shared, err = sharedBytes(abs, own)
+	dir, err := SettingsDir()
+	if err != nil {
+		return nil, nil, err
+	}
+	shared, err = readConfigBytes(filepath.Join(dir, "theora.json"))
 	if err != nil {
 		return nil, nil, err
 	}
 	return own, shared, nil
 }
 
-// Keep empty shared bytes so the merge rejects them instead of reading absence.
-func sharedBytes(ownPath string, own []byte) ([]byte, error) {
-	dir, err := settingsTarget(own)
-	if err != nil || !filepath.IsAbs(dir) {
-		return nil, nil
-	}
-	path := filepath.Join(dir, "theora.json")
-	if filepath.Clean(path) == ownPath {
-		return nil, nil
-	}
-	data, err := os.ReadFile(path)
+func HomeDir() (string, error) {
+	home, err := os.UserHomeDir()
 	if err != nil {
-		return nil, fmt.Errorf("read shared settings: %w", err)
+		return "", fmt.Errorf("locate Theora home: %w", err)
 	}
-	return data, nil
+	return filepath.Join(home, ".theora"), nil
 }
 
-// Keep the own directory on read errors so a writer reports that error instead of guessing another place.
-func SettingsDir(projectFile string) string {
-	own := filepath.Dir(projectFile)
-	data, err := os.ReadFile(projectFile)
+func SettingsDir() (string, error) {
+	home, err := HomeDir()
 	if err != nil {
-		return own
-	}
-	dir, err := settingsTarget(data)
-	if err != nil || !filepath.IsAbs(dir) {
-		return own
-	}
-	return dir
-}
-
-func settingsTarget(data []byte) (string, error) {
-	var fields struct {
-		Project struct {
-			Settings string `json:"settings"`
-		} `json:"project"`
-	}
-	if err := json.Unmarshal(data, &fields); err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(fields.Project.Settings), nil
+	return filepath.Join(home, "config"), nil
 }
 
-// Only nil denotes absence; an empty shared source must fail rather than use defaults.
+func readConfigBytes(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return []byte("{}"), nil
+	}
+	return data, err
+}
+
+// Only nil denotes absence; an empty home source must fail rather than use defaults.
 func ParseWith(path string, own, shared []byte) (Config, error) {
 	if shared == nil {
-		return Parse(path, own)
+		shared = []byte("{}")
 	}
 	ownData, dropped, err := knownJSON(own, reflect.TypeOf(struct{ Project Project }{}), "")
 	if err != nil {
@@ -416,7 +400,7 @@ func Save(path string, cfg Config) error {
 	return saveBytes(path, data)
 }
 
-// Defaults outside project would be dropped as unknown when reading shared settings.
+// Project files carry no installation-wide settings.
 func SaveProject(path string, project Project) error {
 	if err := (Config{Project: project}).validateProject(); err != nil {
 		return err
@@ -464,9 +448,6 @@ func (c Config) validateProject() error {
 	}
 	if c.Project.HarnessContract != "" && !filepath.IsAbs(c.Project.HarnessContract) {
 		return fmt.Errorf("project.harness_contract must be an absolute path")
-	}
-	if c.Project.Settings != "" && !filepath.IsAbs(c.Project.Settings) {
-		return fmt.Errorf("project.settings must be an absolute path")
 	}
 	if strings.TrimSpace(c.Project.Branch) == "" {
 		return fmt.Errorf("project.branch must not be empty")

@@ -6,6 +6,7 @@ import (
 )
 
 func caseExecutionResponseWithoutSnapshot(t *testing.T) {
+	testHome(t)
 	_, _, b, _, id, _, h := consoleExecutionFixture(t)
 	readyConsoleExecution(t, b)
 	out := projectRequest(h, "POST", "/execution", "application/json", executionBody(id, "task", "start", "g/a", 0))

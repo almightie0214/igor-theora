@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
@@ -53,11 +54,11 @@ func projectExit(err error) (int, error) {
 }
 
 func projectRegistryFile() (string, error) {
-	home, err := os.UserHomeDir()
+	home, err := config.HomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".theora", "projects.json"), nil
+	return filepath.Join(home, "projects.json"), nil
 }
 
 // An entry without a name is a format error: the name is the only way to select a project.
@@ -225,9 +226,8 @@ func projectBusy(project string) string {
 	if pid := readRunPID(project); pid > 0 {
 		return fmt.Sprintf(lang.Text(language, "엔진이 실행 중이다 (pid %d)"), pid)
 	}
-	if state, err := readRunState(project); err == nil {
-		var parent parentState
-		if json.Unmarshal(state["parent"], &parent) == nil && parent.PID > 0 && processAlive(parent.PID) {
+	if parent, err := readParentState(project); err == nil {
+		if parent.PID > 0 && processAlive(parent.PID) {
 			return fmt.Sprintf(lang.Text(language, "엔진이 실행 중이다 (pid %d)"), parent.PID)
 		}
 	}

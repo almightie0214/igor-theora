@@ -4,6 +4,8 @@ import (
 	"context"
 	"net"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -24,6 +26,27 @@ func TestMain(m *testing.M) {
 		code = 1
 	}
 	os.Exit(code)
+}
+
+// Home settings are shared by every project, so tests using process environment run serially.
+func testHome(t *testing.T) {
+	owner := os.Getenv("THEORA_TEST_HOME_OWNER")
+	if owner == t.Name() {
+		return
+	}
+	// Language contracts deliberately change the same home across their child scenarios.
+	if strings.HasPrefix(t.Name(), owner+"/") {
+		home, err := os.UserHomeDir()
+		if err == nil {
+			if _, err := os.Stat(filepath.Join(home, ".theora", "language.json")); err == nil {
+				return
+			}
+		}
+	}
+	t.Setenv("THEORA_TEST_HOME_OWNER", t.Name())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 }
 
 func acceptTestConnection(t *testing.T, listener net.Listener) net.Conn {

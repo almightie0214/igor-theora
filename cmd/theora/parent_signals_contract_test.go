@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"github.com/almightie0214/igor-theora/core/config"
 	"io"
 	"os"
@@ -10,7 +9,7 @@ import (
 )
 
 func caseRunParentRefusesSecondParent(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir := t.TempDir()
 	first := parentState{PID: os.Getppid(), Restarts: 2, Revision: "first"}
 	if err := writeParentState(dir, first); err != nil {
@@ -19,7 +18,7 @@ func caseRunParentRefusesSecondParent(t *testing.T) {
 	if err := writeRuntimeSignal(dir, "stop"); err != nil {
 		t.Fatal(err)
 	}
-	opts := parentTestOptions("unused", io.Discard, io.Discard)
+	opts := parentTestOptions(t, "unused", io.Discard, io.Discard)
 	opts.launch = func(string, []string, parentOptions, *childStderr) (int, error) {
 		t.Error("second parent launched")
 		return 0, nil
@@ -43,12 +42,8 @@ func caseRunParentRefusesSecondParent(t *testing.T) {
 }
 
 func savedParent(t *testing.T, dir string) parentState {
-	state, err := readRunState(dir)
+	parent, err := readParentState(dir)
 	if err != nil {
-		t.Fatal(err)
-	}
-	var parent parentState
-	if err := json.Unmarshal(state["parent"], &parent); err != nil {
 		t.Fatal(err)
 	}
 	return parent

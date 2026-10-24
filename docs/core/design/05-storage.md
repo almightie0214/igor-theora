@@ -272,4 +272,4 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 - `.theora/data/accounts.state`는 계정·대화 전환 상태 파일이다(§8).
 - 교훈 log·digest는 `.theora/lessons/`에 둔다(§12).
 - 회고 카드는 `.theora/retro/cards/R<run>.<n>.md`다. 머리 6줄과 `---` 뒤 본문 형식이며 64 KiB 초과·형식 오류는 WARN 뒤 무시한다. temp+rename으로 발행하며 성공 result의 누락 파일만 보충한다(§12).
-- 설정·자격 파일은 §11·§8, 엔진 제어·상태 파일은 §15 참고. 실행 계약 백업은 `.theora/backups/execution-0-*.sqlite3`이며 수동 활성화 경계는 §4 참고.
+- 일반 설정·자격은 홈 `~/.theora/config/`, 계정 프로필 캐시는 `~/.theora/data/account-profiles.json`에 둔다(§11·§8). 프로젝트 설정 파일은 `project` 블록만 담는다. 등록 목록 `~/.theora/projects.json`·UI 변경 주소 `~/.theora/ui-changes.addr`·언어 `~/.theora/language.json`도 홈에 두며 홈 경로 계산은 `config.HomeDir()`를 쓴다(언어는 `core/lang` 소유). 사용량 관측 DB와 `accounts.state`는 프로젝트에 남는다. 엔진 제어·상태 파일은 §15 참고. 실행 계약 백업은 `.theora/backups/execution-0-*.sqlite3`이며 수동 활성화 경계는 §4 참고.

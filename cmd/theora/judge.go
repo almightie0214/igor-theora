@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -27,25 +28,25 @@ func judgeSettings(j *config.Judge) *config.Judge {
 
 // Off or keyless fails open per call, so startup is not blocked (§12.9).
 func runJudge(cfg config.Config) engine.Judge {
-	return liveJudge{project: cfg.Project.Path, settings: judgeSettings(cfg.Judge)}
+	return liveJudge{dir: settingsDir(), settings: judgeSettings(cfg.Judge)}
 }
 
 // Reads the toggle and key on every call, so a settings change applies without a restart (§12.9).
 type liveJudge struct {
-	project  string
+	dir      string
 	settings *config.Judge
 }
 
 // One key read, so the activity check and the request share a snapshot (§12.9).
 func (j liveJudge) client() (codex.Judge, bool) {
-	key := readJudgeKey(j.project)
-	ok := judgeEnabled(j.project) && (key != "" || j.settings.URL != "")
+	key := readJudgeKey(j.dir)
+	ok := judgeEnabled(j.dir) && (key != "" || j.settings.URL != "")
 	return codex.Judge{Model: j.settings.Model, URL: j.settings.URL, Key: key}, ok
 }
 
 func (j liveJudge) Ready() bool { _, ok := j.client(); return ok }
 
-func (j liveJudge) Revision() string { return keyRevision(readJudgeKey(j.project)) }
+func (j liveJudge) Revision() string { return keyRevision(readJudgeKey(j.dir)) }
 
 // keyRevision names a key without exposing it.
 func keyRevision(key string) string {
@@ -94,13 +95,13 @@ func (j liveJudge) NoulsImages(ctx context.Context, state any, images map[string
 }
 
 // A judge.url server may be active with no key.
-func judgeActive(project string, j *config.Judge) bool {
-	return judgeEnabled(project) && (readJudgeKey(project) != "" || j.URL != "")
+func judgeActive(dir string, j *config.Judge) bool {
+	return judgeEnabled(dir) && (readJudgeKey(dir) != "" || j.URL != "")
 }
 
 // A missing or unreadable judge.json is on.
-func judgeEnabled(project string) bool {
-	data, err := os.ReadFile(settingsFileIn(project, "judge.json"))
+func judgeEnabled(dir string) bool {
+	data, err := os.ReadFile(filepath.Join(dir, "judge.json"))
 	var toggle struct {
 		Enabled *bool `json:"enabled"`
 	}
@@ -110,8 +111,8 @@ func judgeEnabled(project string) bool {
 	return *toggle.Enabled
 }
 
-func readJudgeKey(project string) string {
-	data, err := os.ReadFile(settingsFileIn(project, "typesafe-auth.json"))
+func readJudgeKey(dir string) string {
+	data, err := os.ReadFile(filepath.Join(dir, "typesafe-auth.json"))
 	var auth struct {
 		Key string `json:"api_key"`
 	}

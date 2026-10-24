@@ -29,6 +29,7 @@ type roleWindowLog struct {
 }
 
 func TestRoleWindows(t *testing.T) {
+	testHome(t)
 	t.Run("ChainWindows", roleWindowChains)
 	t.Run("StartAndReloadWindows", roleWindowStart)
 	t.Run("CompareWindows", roleWindowCompare)
@@ -101,6 +102,7 @@ type roleWindowCase struct {
 }
 
 func roleWindowChains(t *testing.T) {
+	testHome(t)
 	flash := config.Role{Provider: "coral", Model: "deepseek-v4.1-flash-fast", Effort: "high"}
 	cancel := config.Role{Provider: "coral", Model: "unknown", Effort: "high"}
 	sol := config.Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}
@@ -206,6 +208,7 @@ func roleWindowReported(t *testing.T, got engine.Role, infos []roleWindowLog, wa
 }
 
 func roleWindowStart(t *testing.T) {
+	testHome(t)
 	startRole := `{"roles":{"implementer":[{"provider":"coral","model":"deepseek-v4.1-flash-fast","effort":"high"},{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},{"provider":"claude","model":"claude-opus-5-5","effort":"low"}]},"models":{"shown":["coral:deepseek-v4.1-flash-fast"],"capabilities":{"coral:deepseek-v4.1-flash-fast":{"context_tokens":1048576}}}}`
 	cfg, err := config.Parse(filepath.Join(t.TempDir(), "theora.json"), []byte(startRole))
 	if err != nil {
@@ -218,7 +221,7 @@ func roleWindowStart(t *testing.T) {
 		t.Fatalf("engine start: %+v %v", roles, err)
 	}
 	// Reload reads the same bytes and must keep the same chain.
-	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
+	path := settingsFileIn("theora.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -245,6 +248,7 @@ func roleWindowStart(t *testing.T) {
 }
 
 func roleWindowCompare(t *testing.T) {
+	testHome(t)
 	ctx := context.Background()
 	_, s, cfg := compareFixture(t)
 	models := config.Models{

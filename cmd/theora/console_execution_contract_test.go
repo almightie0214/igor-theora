@@ -18,6 +18,7 @@ import (
 )
 
 func caseConsoleExecutionScope(t *testing.T) {
+	testHome(t)
 	log := consoleExecutionEvidence(t)
 	a, sa, b, sb, id, _, h := consoleExecutionFixture(t)
 	wake := readyConsoleExecution(t, b)
@@ -153,6 +154,7 @@ func checkConsoleExecutionRejections(t *testing.T, h http.Handler, a, b, id stri
 func consoleExecutionEvidence(t *testing.T) func(string, ...any) { return t.Logf }
 
 func caseConsoleExecutionWriteScope(t *testing.T) {
+	testHome(t)
 	log := consoleExecutionEvidence(t)
 	a, sa := executionTestProject(t)
 	b, sb := executionTestProject(t)
@@ -358,7 +360,7 @@ func consoleExecutionFixture(t *testing.T) (string, *store.Store, string, *store
 	id := consoleProjectSources(a).Sources[1].ID
 	signals := newConsoleSignals()
 	c := newConsoleControl(context.Background(), a, "127.0.0.1:1", signals)
-	c.executable = func() (string, error) { return "fixture.exe", nil }
+	c.binary = "fixture.exe"
 	c.support = func(context.Context, string) (executionSupport, error) {
 		return executionSupport{Parent: 1, Child: 1}, nil
 	}
@@ -374,7 +376,7 @@ func executionBody(id, scope, action, target string, generation int64) string {
 }
 
 func readyConsoleExecution(t *testing.T, project string) <-chan struct{} {
-	if err := writeParentState(project, parentState{PID: os.Getpid(), ExecutionContract: 1}); err != nil {
+	if err := writeParentState(project, parentState{PID: os.Getpid(), ExecutionContract: 1, Protocol: 1}); err != nil {
 		t.Fatal(err)
 	}
 	writeTestFile(t, filepath.Join(project, ".theora", "data", "run.lock"), fmt.Sprint(os.Getpid()))

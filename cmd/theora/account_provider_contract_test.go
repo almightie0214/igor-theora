@@ -13,6 +13,10 @@ import (
 )
 
 func newAccountProvider(t *testing.T, name, endpoint string) *fileProvider {
+	testHome(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	p := newFileProvider(t.TempDir(), nil)
 	p.wake = "invalid-test-address"
 	p.latest = func(context.Context, string) (string, error) { return "", errors.New("offline") }

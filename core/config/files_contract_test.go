@@ -63,7 +63,7 @@ func checkShownModelsConfig(t *testing.T) {
 		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Load(path); err == nil {
+		if _, err := Parse(path, assistantData(t, path)); err == nil {
 			t.Fatal("invalid models loaded", text, revision)
 		}
 	}
@@ -87,7 +87,7 @@ func checkShownModelsSave(t *testing.T) {
 			t.Fatal("changed key or array order", key, string(data))
 		}
 	}
-	cfg, err := Load(path)
+	cfg, err := Parse(path, assistantData(t, path))
 	if err != nil || !reflect.DeepEqual(cfg.Models.Shown, shown) || next != rolesRevision(data) {
 		t.Fatal(cfg.Models, next, err)
 	}
@@ -104,7 +104,7 @@ func checkShownModelsSave(t *testing.T) {
 	if _, err := SaveShownModels(path, Models{}, next); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = Load(path)
+	cfg, err = Parse(path, assistantData(t, path))
 	if err != nil || cfg.Models.Shown == nil || len(cfg.Models.Shown) != 0 {
 		t.Fatal(cfg.Models, err)
 	}
@@ -178,7 +178,7 @@ func checkParseMatchesLoad(t *testing.T) {
 			t.Fatal(err)
 		}
 		loaded, loadErr := Load(path)
-		parsed, parseErr := Parse(path, []byte(data))
+		parsed, parseErr := ParseWith(path, []byte(data), nil)
 		if !reflect.DeepEqual(loaded, parsed) || !reflect.DeepEqual(loadErr, parseErr) {
 			t.Fatalf("%s: Load=%+v %v Parse=%+v %v", data, loaded, loadErr, parsed, parseErr)
 		}
@@ -218,7 +218,7 @@ func checkSaveRetro(t *testing.T) {
 				t.Fatal("other key changed", key)
 			}
 		}
-		cfg, err := Load(path)
+		cfg, err := Parse(path, assistantData(t, path))
 		if err != nil || cfg.Retro.Every != every || cfg.Retro.At != "18:35" || cfg.Limits.MaxAttempts != 7 || cfg.Roles.Retro.Provider == "" {
 			t.Fatal(cfg, err)
 		}
@@ -279,7 +279,7 @@ func rolesFile(t *testing.T, text string) (string, Config, string) {
 	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := Load(path)
+	cfg, err := Parse(path, assistantData(t, path))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,8 +369,8 @@ func checkSaveRoleValidatesPublishedVersion(t *testing.T) {
 	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := Load(path)
-	if err != nil || cfg.Project.Settings != dir {
+	cfg, err := Parse(path, assistantData(t, path))
+	if err != nil || cfg.Project.Branch != "main" {
 		t.Fatal(cfg, err)
 	}
 	before := cfg.Roles.Reviewer.Entries()
@@ -381,14 +381,14 @@ func checkSaveRoleValidatesPublishedVersion(t *testing.T) {
 	if data, err := os.ReadFile(path); err != nil || string(data) != original {
 		t.Fatalf("failed save changed the file: %s %v", data, err)
 	}
-	if _, err := Load(path); err != nil {
+	if _, err := Parse(path, assistantData(t, path)); err != nil {
 		t.Fatalf("the file no longer loads: %v", err)
 	}
 	valid := []Role{{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}}
 	if _, err := SaveRole(path, "reviewer", before, valid); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, err := Load(path); err != nil || cfg.Roles.Reviewer.Model != "claude-opus-5-5" {
+	if cfg, err := Parse(path, assistantData(t, path)); err != nil || cfg.Roles.Reviewer.Model != "claude-opus-5-5" {
 		t.Fatal(cfg, err)
 	}
 }

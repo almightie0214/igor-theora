@@ -24,7 +24,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// home is the console's own project: it owns the shared settings directory, Telegram, and the UI and engine processes.
+// home is the console's startup project; settings and credentials belong to the user's Theora home.
 type consoleControl struct {
 	mu                sync.Mutex
 	ctx               context.Context
@@ -44,7 +44,8 @@ type consoleControl struct {
 	uiUpdate          consoleUIUpdate
 	engineState       func(context.Context, string) (consoleRow, error)
 	exit              chan string
-	executable        func() (string, error)
+	binary            string
+	binaryError       error
 	start             func(string, []string, string, string) (int, func() error, error)
 	loginRun          func(context.Context, string, string, io.Writer) error
 	projectAdd        func(context.Context, arguments, string, io.Writer) (int, error)
@@ -69,7 +70,8 @@ type consoleControl struct {
 }
 
 func newConsoleControl(ctx context.Context, home, wake string, signals *consoleSignals) *consoleControl {
-	return &consoleControl{openLogin: openLogin, readCookies: readCookies, projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: consoleEngine, wakeEngine: connectConsoleWake, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, home, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
+	binary, binaryError := binaryEntry()
+	return &consoleControl{openLogin: openLogin, readCookies: readCookies, projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: consoleEngine, wakeEngine: connectConsoleWake, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, home, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), binary: binary, binaryError: binaryError, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
 		return authenticate(ctx, "login", provider, "", project, out)
 	}}
 }
@@ -217,11 +219,11 @@ func (c *consoleControl) language(data []byte, target consoleTarget) (consoleRow
 	if !valid {
 		return nil, 400, errors.New("invalid language")
 	}
-	home, err := os.UserHomeDir()
+	home, err := config.HomeDir()
 	if err != nil {
 		return nil, 500, err
 	}
-	if err := lang.Save(home, input.Language); err != nil {
+	if err := lang.Save(filepath.Dir(home), input.Language); err != nil {
 		return nil, 500, err
 	}
 	c.wakeEngine(c.home, target.Wake)
@@ -394,7 +396,7 @@ func (c *consoleControl) roles(ctx context.Context, data []byte, target consoleT
 	if err := c.roleWindows(ctx, input.Role, input.Entries); err != nil {
 		return nil, 400, err
 	}
-	_, err := config.SaveRole(settingsPath(c.home), input.Role, input.Before, input.Entries)
+	_, err := config.SaveRole(settingsPath(), input.Role, input.Before, input.Entries)
 	code := 200
 	if err != nil {
 		code = 400
@@ -431,7 +433,7 @@ func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, 
 	if input.CompactionPercent < 50 || input.CompactionPercent > 95 {
 		return nil, 400, errors.New("compaction_percent must be an integer from 50 to 95")
 	}
-	if err := config.SaveLimits(settingsPath(c.home), input.MaxParallel, input.CompactionPercent); err != nil {
+	if err := config.SaveLimits(settingsPath(), input.MaxParallel, input.CompactionPercent); err != nil {
 		return nil, 500, err
 	}
 	c.wakeEngine(c.home, target.Wake)
@@ -455,7 +457,7 @@ func (c *consoleControl) cacheKeepAlive(data []byte, target consoleTarget) (cons
 		}
 		values[provider] = string(raw) == "true"
 	}
-	if err := config.SaveKeepAlive(settingsPath(c.home), values); err != nil {
+	if err := config.SaveKeepAlive(settingsPath(), values); err != nil {
 		return nil, 500, err
 	}
 	c.wakeEngine(c.home, target.Wake)

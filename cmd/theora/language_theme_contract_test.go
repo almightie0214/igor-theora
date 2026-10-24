@@ -6,6 +6,7 @@ import (
 )
 
 func TestLanguageTheme(t *testing.T) {
+	testHome(t)
 	dirs := make([]string, 0, 2)
 	for _, code := range []string{"ko", "en"} {
 		dir := consoleModuleDir(t, "console_dom_fixture.mjs")

@@ -36,7 +36,7 @@ func (q *quotaTargets) server(t *testing.T, model func(http.ResponseWriter, stri
 }
 
 func caseScopedWindowSkipsOnlyThatModel(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	var targets quotaTargets
 	srv := targets.server(t, func(w http.ResponseWriter, key, model string) {}, noQuotaCall(t))
 	p := newQuotaSkipProvider(t, "claude", srv.URL, true, decodeCompleted)

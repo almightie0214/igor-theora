@@ -177,18 +177,21 @@ func projectConfigPath(project string) string {
 	return filepath.Join(project, ".theora", "config", "theora.json")
 }
 
-// The directory the project block names, else the project's own.
-func settingsDir(project string) string {
-	return config.SettingsDir(projectConfigPath(project))
+// Command startup validates the home through config.Load or its settings-free boundary.
+func settingsDir() string {
+	dir, err := config.SettingsDir()
+	if err != nil {
+		panic(err)
+	}
+	return dir
 }
 
-// A writer changes this directory, so every project naming it sees the same settings.
-func settingsPath(project string) string {
-	return settingsFileIn(project, "theora.json")
+func settingsPath() string {
+	return settingsFileIn("theora.json")
 }
 
-func settingsFileIn(project, name string) string {
-	return filepath.Join(settingsDir(project), name)
+func settingsFileIn(name string) string {
+	return filepath.Join(settingsDir(), name)
 }
 
 func projectHasSettings(project string) bool {
@@ -549,12 +552,7 @@ func initialize(a arguments, cwd string) (err error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	// An add inside a Theora project shares that project's settings: other keys are read from the shared file and would be dropped as unknown.
-	if projectHasSettings(cwd) {
-		cfg.Project.Settings = settingsDir(cwd)
-		return config.SaveProject(path, cfg.Project)
-	}
-	return config.Save(path, cfg)
+	return config.SaveProject(path, cfg.Project)
 }
 
 // Rechecks confinement because projectSetup ran before the settings write created .theora/, and a registered project must open without a prior engine run.

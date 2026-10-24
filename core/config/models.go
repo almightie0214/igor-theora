@@ -3,7 +3,6 @@ package config
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 )
@@ -41,7 +40,7 @@ func validateShownModels(shown []string) error {
 func SaveShownModels(path string, models Models, revision string) (string, error) {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()
-	data, err := os.ReadFile(path)
+	data, err := readConfigBytes(path)
 	if err != nil {
 		return "", err
 	}

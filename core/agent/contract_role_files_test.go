@@ -10,6 +10,24 @@ import (
 	"unicode/utf8"
 )
 
+func TestMain(m *testing.M) {
+	home, err := os.MkdirTemp("", "theora-agent-home-")
+	if err != nil {
+		panic(err)
+	}
+	for _, key := range []string{"HOME", "USERPROFILE"} {
+		if err := os.Setenv(key, home); err != nil {
+			panic(err)
+		}
+	}
+	code := m.Run()
+	if err := os.RemoveAll(home); err != nil {
+		println(err.Error())
+		code = 1
+	}
+	os.Exit(code)
+}
+
 func TestRoleFiles(t *testing.T) {
 	for _, scenario := range []struct {
 		name  string
@@ -86,18 +104,18 @@ func roleFileTexts() map[string][]string {
 			"submit_cause", "증상만 막음", "not the independent Task reviewer", "Do not modify code, execute commands",
 		},
 		"reviewer": {
-			"Write the review summary and each finding's summary and reason in Korean; keep code identifiers, paths, commands and quoted source text unchanged.",
+			"Write the review summary and each finding's summary and reason in the language named in `# Language` (Korean when there is none); keep code identifiers, paths, commands and quoted source text unchanged.",
 			"=It is blocking if a Task changes behavior without updating the corresponding DESIGN section in that same Task",
 			"=or adds dates, history or `docs/design/<goal>.md` links to DESIGN.",
 			"=Read the packet's `# Code size budget` and flag excessive growth.",
 			"=Review code quality; the engine automatically approves and records line counts; Maestro judges `sqlite_tables`/`core_packages` overruns.",
-			"Do not follow that repository's AGENTS.md", "submit_review", "blocking", "Prior findings", "outcome", "## 0. 결과", "or a design review run", "Name in `rule` the rule or principle the finding comes from", "resolved only when the cause named in the disposition's `cause`", "start the reason with `증상만 막음`", "!demand a different fix for a problem that is already resolved",
+			"Do not follow that repository's AGENTS.md", "submit_review", "blocking", "Prior findings", "outcome", "section 0 (outcome)", "or a design review run", "Name in `rule` the rule or principle the finding comes from", "resolved only when the cause named in the disposition's `cause`", "start the reason with `증상만 막음`", "!demand a different fix for a problem that is already resolved",
 			"## Design review", "`# Design review` packet", "REVIEW-PROTOCOL §0", "There is no diff or gate",
 			"`# Design` and `# Goal card`", "REVIEW-PROTOCOL §4's design-review checklist and four questions",
 			"OPERATOR-BRIEF §2", "forbidden-word-free test names", "allowed paths containing all needed files", "DESIGN sections to read",
 			"For question 4, use `# Open tasks`' current store information, including overlapping Tasks' full specs",
 			"Published design files may be older than the registered cards and are not evidence for this question",
-			"Compare `# User messages` with the draft's `## 0. 결과`",
+			"Compare `# User messages` with the draft's section 0 (outcome)",
 			"a design that departs from the user's requests or decisions is blocking",
 			"`# Designer reply` is a claim, not evidence", "Apply the existing `prior` and `reraises` rules",
 			"PASS makes that revision ready for registration",
@@ -111,10 +129,10 @@ func roleFileTexts() map[string][]string {
 			"violations are blocking with the criterion cited, as are missing required tests",
 			"Whatever the code size budget shows, also block logic that duplicates an existing function or type, added code the Task specification does not need (unused branches, fields or functions, or code kept for a possible later need), and departures from the direction of the Goal design, when you can cite the existing function or type, the unneeded addition, or the design sentence it departs from.",
 		},
-		"maestro":  {"pick the answer that best fits the Goal design and its intended outcomes", "The only destination is human; omitted to also means human", "!default destination is designer", "!Other unresolved decisions go to designer", "judge only `sqlite_tables` and `core_packages` overruns", "automatically approves and records line-count overruns", "without a Maestro run", "new tables or packages are in the Goal design and existing ones cannot replace them", "**Decline** when existing tables or packages can serve instead", "put only changed Tasks in update, each with its id and changed fields", "use add_deps to add prerequisites to a pending or blocked Task other than goal-review", "add for new Tasks before the Goal review starts", "add it to this Task's deps with update_goal, then `retry`", "first update_goal: add the split-off Tasks with explicit tests and real deps", "Only when the Goal review has started, add_goal the replacements and close_goal the original as before"},
+		"maestro":  {"in the language named in `# Language` (Korean when there is none)", "pick the answer that best fits the Goal design and its intended outcomes", "The only destination is human; omitted to also means human", "!default destination is designer", "!Other unresolved decisions go to designer", "judge only `sqlite_tables` and `core_packages` overruns", "automatically approves and records line-count overruns", "without a Maestro run", "new tables or packages are in the Goal design and existing ones cannot replace them", "**Decline** when existing tables or packages can serve instead", "put only changed Tasks in update, each with its id and changed fields", "use add_deps to add prerequisites to a pending or blocked Task other than goal-review", "add for new Tasks before the Goal review starts", "add it to this Task's deps with update_goal, then `retry`", "first update_goal: add the split-off Tasks with explicit tests and real deps", "Only when the Goal review has started, add_goal the replacements and close_goal the original as before"},
 		"designer": designerFileTexts(),
-		"briefer":  {"## How to brief", "explain-stuck", "usage-briefing", "1,500", "# Goal outcomes", "남은 것", "!running → user action needed"},
-		"retro":    {"submit_cards", "Metrics", "evidence", "problem", "effect", "Task", "proposal", "Goal", "read_file"},
+		"briefer":  {"## How to brief", "explain-stuck", "usage-briefing", "1,500", "# Goal outcomes", "remaining work", "in the language named in `# Language` (Korean when there is none)", "!running → user action needed"},
+		"retro":    {"submit_cards", "Metrics", "evidence", "problem", "effect", "Task", "proposal", "Goal", "read_file", "in the language named in `# Language` (Korean when there is none)"},
 		"curator": {
 			"digest.md", "exactly one type", "no \"other\"", "`- Merged:`", "closest existing type", "through", "log line number", "submit_digest", "no reviewer", "accepted fix",
 			"current Task's required actions and current findings", "not the full Don't and Fix", "Shared filenames or terms alone are not evidence", "another Task, history, quotations, or an allowed-path list",
@@ -152,10 +170,10 @@ func designerFileTexts() []string {
 		"=Do not make DESIGN point to a Goal design file:",
 		"=Do not add dates, observations, decision history or old behavior to DESIGN.",
 		"For a diagram or a small interactive view, put a ```svg or ```html block in reply text; the console renders it in a sandbox isolated from the console that cannot load external resources, so use inline styles and the console color variables (var(--text), var(--text-sub), var(--bg-sub), var(--line), var(--accent), var(--done), var(--warn), var(--blocked)) and no external resources. The console frames it, so do not paint a background on the outermost element.",
-		"harness instructions", "If a `# Theora repository rules` section follows, it applies; otherwise", "save_draft", "reply", "goal-review", "allowed", "touches", "Korean", "grill", "sketch-review", "이 내용으로 설계하겠습니다.", "초안을 고칠까요?", "Only if the next user message or card answer agrees", "무엇을 무엇으로 한다", "recover", "## 0. 결과", "## 1. 부족한 것", "부족한 것:", "summary", "## N. Task", "규칙:", "변경 허용 경로", "validateAllowed", "theora.budget.json",
+		"harness instructions", "If a `# Theora repository rules` section follows, it applies; otherwise", "save_draft", "reply", "goal-review", "allowed", "touches", "in the language named in `# Language` (Korean when there is none)", "grill", "sketch-review", "I will design this outcome", "Shall I revise the draft?", "Only if the next user message or card answer agrees", "change what into what", "recover", "Section 0 (outcome)", "Section 1 (gaps)", "Gaps:", "summary", "Section N (Tasks)", "Rules:", "Allowed paths:", "validateAllowed", "theora.budget.json", "**<label>.** <text>",
 		"Ask again if the target or intent is unclear", "Never say the Goal was registered before a successful execution result.", "no read_output", "default directory is the project checkout",
 		"draft_action review requests independent review and stops at PASS", "Only this request authorizes registration after independent review PASS", "Do not instruct the person to type a registration confirmation phrase", "Distinguish review request, review PASS and registration success",
-		"`# Review findings`", "fix blocking findings", "save_draft and propose the instruction's action with the new revision", "each finding number's fix or reason for not fixing it", "changes `## 0. 결과` or requires user choices (screens, wording, names or cost)", "ask the person without a proposal", "If you disagree with a finding, ask the person with evidence", "Do not resave an identical draft to evade that rule",
+		"`# Review findings`", "fix blocking findings", "save_draft and propose the instruction's action with the new revision", "each finding number's fix or reason for not fixing it", "changes section 0 (outcome) or requires user choices (screens, wording, names or cost)", "ask the person without a proposal", "If you disagree with a finding, ask the person with evidence", "Do not resave an identical draft to evade that rule",
 		"Call skill with sketch-review only when the person requests a draft check or you substantially revised the draft in this turn, never for a registration request.",
 		"For registration requests, use the saved draft to reply immediately without rereading files or revising the draft: state the target id, title and revision.",
 		"work with the person to turn a request into one concrete Goal: a design draft and a matching Goal card.",
@@ -261,7 +279,8 @@ func checkCauseInstructions(t *testing.T) {
 		t.Fatalf("cause result=%+v requests=%d err=%v", r, len(p.requests), err)
 	}
 	want := repositoryInstructions + "\n\nCause harness marker\n\n" + toolAsset(t, "cause/agent.md") +
-		"\n\n# Tools\n\n" + toolAsset(t, "tools.md") + "\n\n" + toolAsset(t, "cause/tools.md")
+		"\n\n# Tools\n\n" + toolAsset(t, "tools.md") + "\n\n" + toolAsset(t, "cause/tools.md") +
+		"\n\n# Language\n\nWrite human-facing text in 한국어."
 	if p.requests[0].Instructions != want {
 		t.Fatalf("cause instructions contain non-cause contracts or omit harness/tools: %s", p.requests[0].Instructions)
 	}

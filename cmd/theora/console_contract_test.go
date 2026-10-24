@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
+
 	"sort"
 	"strings"
 	"testing"
@@ -20,7 +20,7 @@ import (
 )
 
 func caseConsoleLogSummaries(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	id := seedRun(t, s, "implement", 2)
@@ -140,10 +140,10 @@ func checkConsoleStreamNotes(t *testing.T, s *store.Store, dir string, id int64)
 }
 
 func caseConsoleQuotasReadStoreOnly(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 
-	path := filepath.Join(dir, ".theora", "config", "codex-auth.json")
+	path := settingsFileIn("codex-auth.json")
 	raw := `{"account_id":"test-account","access_token":"secret-access","refresh_token":"secret-refresh","expires_at":"2020-01-01T00:00:00Z"}`
 	writeTestFile(t, path, raw)
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -173,7 +173,7 @@ func caseConsoleQuotasReadStoreOnly(t *testing.T) {
 }
 
 func caseConsoleRoutesAndHeaders(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
@@ -291,7 +291,7 @@ func joinedBundle(t *testing.T, fsys fs.FS, dir string) []byte {
 }
 
 func caseConsoleSnapshotHidesClosedAndDone(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	seedStatusFixGoal(t, s, "done")

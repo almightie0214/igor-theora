@@ -22,6 +22,7 @@ import (
 )
 
 func caseCompareAddRegistersInterleavedPairs(t *testing.T) {
+	testHome(t)
 	for _, tc := range []struct{ id, a, b string }{{"test", "a", "b"}, {strings.Repeat("x", 24), strings.Repeat("a", 12), strings.Repeat("b", 12)}} {
 		t.Run(tc.id, func(t *testing.T) {
 			_, s, cfg := compareFixture(t)
@@ -37,6 +38,7 @@ func caseCompareAddRegistersInterleavedPairs(t *testing.T) {
 }
 
 func caseCompareAddRejections(t *testing.T) {
+	testHome(t)
 	dir, s, cfg := compareFixture(t)
 	ctx := context.Background()
 	data := comparePlanJSON("duplicate", "a", "b")
@@ -161,7 +163,7 @@ func compareCatalog(role config.Role) (map[string]map[string]int, error) {
 
 func compareFixture(t *testing.T) (string, *store.Store, config.Config) {
 	dir, s := projectStore(t)
-	cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
+	cfg, err := config.Load(settingsFileIn("theora.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

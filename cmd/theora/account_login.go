@@ -32,7 +32,7 @@ func addAccountCreate(ctx context.Context, provider, project string, run func(co
 	if !loginProviderName(provider) {
 		return errors.New("invalid login provider")
 	}
-	dir := settingsDir(project)
+	dir := settingsDir()
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
@@ -264,6 +264,9 @@ func writeOrderDoc(dir string, doc accountOrderDoc) error {
 }
 
 func writeConfigJSON(dir, name string, value any) error {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
 	file, err := os.CreateTemp(dir, ".acct-*")
 	if err != nil {
 		return fmt.Errorf("create %s temporary file: %w", name, err)
@@ -293,7 +296,7 @@ func logoutAccount(project, provider, key string) (err error) {
 	if !loginProviderName(provider) || !ok {
 		return errInvalidAccount
 	}
-	dir := settingsDir(project)
+	dir := settingsDir()
 	path := filepath.Join(dir, accountFileName(provider, n, ".json"))
 	session, portal := portalSessionPath(dir, provider, key)
 	if portal {

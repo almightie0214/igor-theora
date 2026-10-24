@@ -13,7 +13,7 @@ import (
 )
 
 func caseDesignStream(t *testing.T) {
-	t.Parallel()
+
 	f := newDesignFixture(t, nil)
 	turns := []store.DesignTurn{queueDesign(t, f, 0, "first"), queueDesign(t, f, 0, "second")}
 	entered, release := make(chan struct{}, 2), make(chan struct{})
@@ -78,7 +78,7 @@ func caseDesignStream(t *testing.T) {
 }
 
 func caseDesignStreamCancel(t *testing.T) {
-	t.Parallel()
+
 	f := newDesignFixture(t, nil)
 	turn := queueDesign(t, f, 0, "cancel")
 	entered := make(chan struct{}, 1)

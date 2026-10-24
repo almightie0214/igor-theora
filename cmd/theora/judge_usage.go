@@ -36,7 +36,7 @@ func judgeView(ctx context.Context, s *store.Store, judge *config.Judge, project
 	judge = judgeSettings(judge)
 	code := lang.Current()
 	totals, err := s.JudgeTotals(ctx, now)
-	if err != nil || !judgeActive(project, judge) && totals.All.Requests == 0 {
+	if err != nil || !judgeActive(settingsDir(), judge) && totals.All.Requests == 0 {
 		return nil, err
 	}
 	period := func(t store.JudgeTotal) consoleRow {
@@ -55,9 +55,9 @@ func judgeView(ctx context.Context, s *store.Store, judge *config.Judge, project
 	if state, err := readRunState(project); err == nil && len(state["judge_unauthorized"]) > 0 && string(state["judge_unauthorized"]) != "null" {
 		row["status"] = lang.Text(code, "인증 오류 (HTTP 401)")
 	}
-	if !judgeEnabled(project) {
+	if !judgeEnabled(settingsDir()) {
 		row["status"] = lang.Text(code, "꺼짐")
-	} else if !judgeActive(project, judge) {
+	} else if !judgeActive(settingsDir(), judge) {
 		row["status"] = lang.Text(code, "키 없음")
 	}
 	return row, nil

@@ -10,6 +10,7 @@ import (
 )
 
 func caseCompareProjection(t *testing.T) {
+	testHome(t)
 	t.Run("empty and states", testCompareProjectionStates)
 	t.Run("sorted index and repeated metadata", testCompareProjectionIndex)
 	t.Run("finished summaries and rounding", testCompareProjectionSummary)
@@ -19,6 +20,7 @@ func caseCompareProjection(t *testing.T) {
 }
 
 func testCompareProjectionErrors(t *testing.T) {
+	testHome(t)
 	for _, text := range []string{`{`, `[]`, `{"pair":"wrong"}`, `null`, `{"source":""}`, `{"source":"goal"}`, `{"source":"/task"}`, `{"source":"goal/"}`, `{"source":"goal/task/extra"}`} {
 		t.Run(text, func(t *testing.T) {
 			_, err := indexCompareTasks([]graph.Task{{Status: graph.Pending, Compare: text}})
@@ -41,6 +43,7 @@ func testCompareProjectionErrors(t *testing.T) {
 }
 
 func testCompareProjectionIndex(t *testing.T) {
+	testHome(t)
 	tasks := []graph.Task{
 		{ID: "first-z", Status: "ready", Compare: `{"source":"source/ten","pair":10,"arm":"z","role":{"Provider":"codex","Model":"old"}}`},
 		{ID: "first-a", Status: graph.Done, Compare: `{"source":"source/two","pair":2,"arm":"a","role":{"Provider":"claude","Model":"alpha","Effort":"high","ServiceTier":"default"}}`},
@@ -88,6 +91,7 @@ func testCompareProjectionIndex(t *testing.T) {
 }
 
 func testCompareProjectionLabels(t *testing.T) {
+	testHome(t)
 	_, s, db := consoleCompareFixture(t, "labels")
 
 	compareSQL(t, db, `UPDATE tasks SET compare=replace(compare, 'source/one', 'missing/task') WHERE goal_id='theora-compare-labels'`)
@@ -114,6 +118,7 @@ func testCompareProjectionLabels(t *testing.T) {
 }
 
 func testCompareProjectionRule(t *testing.T) {
+	testHome(t)
 	summary := []compareSummary{
 		{Arm: "a", N: 3, R1Passed: 1, R1PassRate: compareNumber(1.0/3, 1000)},
 		{Arm: "b", N: 6, R1Passed: 1, R1PassRate: compareNumber(1.0/6, 1000), ImplementOutput: 10},
@@ -128,6 +133,7 @@ func testCompareProjectionRule(t *testing.T) {
 }
 
 func testCompareProjectionStates(t *testing.T) {
+	testHome(t)
 	index, err := indexCompareTasks(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -149,6 +155,7 @@ func testCompareProjectionStates(t *testing.T) {
 }
 
 func testCompareProjectionSummary(t *testing.T) {
+	testHome(t)
 	ledger := []store.AttemptRow{
 		{Arm: "a", Finished: true, Outcome: "passed", Rounds: 1, WallMin: 1.2, Findings: 1, Implement: store.Usage{Input: 100, CachedInput: 20, Output: 10}},
 		{Arm: "a", Finished: true, Outcome: "gate_failed", Rounds: 0, WallMin: 2.4, Findings: 2, Implement: store.Usage{Input: 20, CachedInput: 5, Output: 1}},

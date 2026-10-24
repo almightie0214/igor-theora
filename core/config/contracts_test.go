@@ -12,6 +12,7 @@ import (
 )
 
 func TestConfigParsing(t *testing.T) {
+	configHome(t)
 	for _, tc := range []struct {
 		name string
 		run  func(*testing.T)
@@ -58,7 +59,8 @@ func TestContextWindow(t *testing.T) {
 			}
 		})
 	}
-	path := filepath.Join(t.TempDir(), "theora.json")
+	path := configHome(t)
+	writeSettingsFile(t, path, `{}`)
 	data := `{"roles":{"reviewer":{"model":"new-model"}}}`
 	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 		t.Fatal(err)
@@ -122,12 +124,14 @@ func TestConfigWrites(t *testing.T) {
 		{"SaveRetro", checkSaveRetro},
 		{"ShownModelsConfig", checkShownModelsConfig},
 		{"AssistantSave", checkAssistantSave},
+		{"FirstSave", checkFirstConfigSave},
 	} {
 		t.Run(tc.name, tc.run)
 	}
 }
 
 func TestHarnessConfiguration(t *testing.T) {
+	configHome(t)
 	for _, tc := range []struct {
 		name string
 		run  func(*testing.T)
@@ -272,7 +276,7 @@ func assistantData(t *testing.T, path string) []byte {
 }
 
 func loadAssistant(t *testing.T, path string) *Assistant {
-	cfg, err := Load(path)
+	cfg, err := Parse(path, assistantData(t, path))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -551,14 +555,14 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	if err != nil || string(prior) != string(original) {
 		t.Fatalf("non-atomic replacement: %s %v", prior, err)
 	}
-	cfg, err := Load(path)
+	cfg, err := Parse(path, assistantData(t, path))
 	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{16, 95} {
 		t.Fatal(cfg, err)
 	}
 	if err := SaveLimits(path, 1, 50); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = Load(path)
+	cfg, err = Parse(path, assistantData(t, path))
 	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{1, 50} {
 		t.Fatal(cfg, err)
 	}
@@ -626,7 +630,7 @@ func checkSaveKeepAliveKeepsOtherKeys(t *testing.T) {
 			t.Fatalf("%s raw content changed: %s", key, data)
 		}
 	}
-	cfg, err := Load(path)
+	cfg, err := Parse(path, assistantData(t, path))
 	if err != nil || !reflect.DeepEqual(cfg.Cache.KeepAlive, map[string]bool{"claude": false, "codex": true, "xai": false, "coral": false, "hive": false}) {
 		t.Fatal(cfg.Cache, err)
 	}
@@ -637,7 +641,7 @@ func checkSaveKeepAliveKeepsOtherKeys(t *testing.T) {
 	if err := SaveKeepAlive(path, map[string]bool{}); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, err = Load(path); err != nil || !reflect.DeepEqual(cfg.Cache.KeepAlive, Default("", "").Cache.KeepAlive) {
+	if cfg, err = Parse(path, assistantData(t, path)); err != nil || !reflect.DeepEqual(cfg.Cache.KeepAlive, Default("", "").Cache.KeepAlive) {
 		t.Fatal(cfg.Cache, err)
 	}
 	cache := rawFields(t, rawFields(t, assistantData(t, path))["cache"])

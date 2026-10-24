@@ -18,6 +18,7 @@ func TestRetroMetrics(t *testing.T) {
 	}{
 		{"RetroTaskMetrics", checkRetroTaskMetrics},
 		{"RetroWaitEpisodes", checkRetroWaitEpisodes},
+		{"ParentTriggerRejected", checkParentTriggerRejected},
 		{"AttemptLedgerSplitsExecutions", checkAttemptLedgerSplitsExecutions},
 		{"AttemptLedgerCompareRows", checkAttemptLedgerCompareRows},
 		{"AttemptLedgerLaneTokens", checkAttemptLedgerLaneTokens},
@@ -187,6 +188,19 @@ func checkRetroWaitEpisodes(t *testing.T) {
 	}
 }
 
+func checkParentTriggerRejected(t *testing.T) {
+	s := newStore(t)
+	retroTaskRow(t, s, "g", "t", "ready", 1, `[]`)
+	id := retroRunRow(t, s, Run{GoalID: "g", TaskID: "t", Stage: "maestro"})
+	if err := s.RecordMaestroTrigger(context.Background(), id, "parent", 0, retroAt(0)); err == nil {
+		t.Fatal("parent trigger accepted")
+	}
+	events, err := s.Events(context.Background(), id)
+	if err != nil || len(events) != 0 {
+		t.Fatalf("rejected trigger wrote events: %+v %v", events, err)
+	}
+}
+
 func retroWaitMaestros(t *testing.T, s *Store, runs []Run, parent bool) (id int64, ids []int64) {
 	if runs == nil {
 		runs = []Run{{StartedAt: retroAt(30), FinishedAt: retroAt(40), Result: `{"action":"escalate"}`}}
@@ -195,7 +209,7 @@ func retroWaitMaestros(t *testing.T, s *Store, runs []Run, parent bool) (id int6
 		r.GoalID, r.TaskID, r.Stage = "g", "t", "maestro"
 		id = retroRunRow(t, s, r)
 		if parent {
-			if err := s.RecordMaestroTrigger(context.Background(), id, "parent", 0, r.StartedAt); err != nil {
+			if _, err := s.db.Exec(`INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note','{"maestro_trigger":{"kind":"parent","message_seq":0}}')`, id, timestamp(r.StartedAt)); err != nil {
 				t.Fatal(err)
 			}
 		} else {

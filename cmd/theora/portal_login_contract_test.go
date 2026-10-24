@@ -17,6 +17,7 @@ import (
 )
 
 func TestPortalLogin(t *testing.T) {
+	testHome(t)
 	t.Run("session and signals", casePortalLoginSaved)
 	t.Run("invalid accounts", casePortalLoginInvalid)
 	t.Run("foreign lock", casePortalLoginLocked)
@@ -41,7 +42,7 @@ func newPortalConsole(t *testing.T) (string, *consoleControl, http.Handler, stri
 	c.readCookies = func(context.Context, string) ([]cdpCookie, error) {
 		return []cdpCookie{{Name: "hive-portal-production", Value: "portal-secret", Domain: "portal-customer-api.thehive.ai", Path: "/", Expires: -1}}, nil
 	}
-	path := filepath.Join(settingsDir(dir), "hive-auth.json")
+	path := filepath.Join(settingsDir(), "hive-auth.json")
 	writeTestFile(t, path, `{"provider":"hive","api_key":"key-for-testing-only"}`)
 	session, _ := portalSessionPath(filepath.Dir(path), "hive", "hive")
 	return dir, c, h, session, cancel
@@ -79,11 +80,12 @@ func portalPost(t *testing.T, h http.Handler, path, body string, code int) {
 }
 
 func casePortalLoginSaved(t *testing.T) {
+	testHome(t)
 	for _, running := range []bool{false, true} {
 		t.Run(fmt.Sprint(running), func(t *testing.T) {
 			dir, c, h, _, _ := newPortalConsole(t)
 			// Shared settings must own every portal asset, not the UI project's config.
-			shared := t.TempDir()
+			shared := settingsDir()
 			writeTestFile(t, filepath.Join(shared, "theora.json"), `{}`)
 			writeTestFile(t, projectConfigPath(dir), sharedOwnSettings(t, shared))
 			writeTestFile(t, filepath.Join(shared, "hive-auth.json"), `{"provider":"hive","api_key":"shared-key"}`)
@@ -209,6 +211,7 @@ func checkPortalSaved(t *testing.T, h http.Handler, session string, now time.Tim
 }
 
 func casePortalLoginInvalid(t *testing.T) {
+	testHome(t)
 	_, c, h, session, _ := newPortalConsole(t)
 	c.openLogin = func(context.Context, string, string) error { t.Error("invalid account opened browser"); return nil }
 	consoleAccountFile(t, c.home, "hive", "hive-2", "", "not-an-api-key")
@@ -233,6 +236,7 @@ func casePortalLoginInvalid(t *testing.T) {
 }
 
 func casePortalLoginLocked(t *testing.T) {
+	testHome(t)
 	_, _, h, session, _ := newPortalConsole(t)
 	release, err := codex.LockFile(contractContext(t), portalLockPath(session))
 	if err != nil {
@@ -247,6 +251,7 @@ func casePortalLoginLocked(t *testing.T) {
 }
 
 func casePortalLoginErrors(t *testing.T) {
+	testHome(t)
 	for _, tc := range []struct{ name, want string }{
 		{"unauthenticated", "Hive에 로그인되지 않았습니다"},
 		{"rejected with cookie", "Hive 포털에 연결하지 못함"},
@@ -321,8 +326,9 @@ type portalLoginTransport func(*http.Request) (*http.Response, error)
 func (f portalLoginTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func casePortalLoginKeys(t *testing.T) {
-	dir, c, h, session, cancel := newPortalConsole(t)
-	writeTestFile(t, filepath.Join(settingsDir(dir), "hive-auth-2.json"), `{"provider":"hive","api_key":"second-test-key"}`)
+	testHome(t)
+	_, c, h, session, cancel := newPortalConsole(t)
+	writeTestFile(t, filepath.Join(settingsDir(), "hive-auth-2.json"), `{"provider":"hive","api_key":"second-test-key"}`)
 	opened := make(chan struct{}, 2)
 	c.openLogin = func(ctx context.Context, _, _ string) error {
 		opened <- struct{}{}
@@ -350,11 +356,12 @@ func casePortalLoginKeys(t *testing.T) {
 		}
 	}
 	assertFileAbsent(t, session)
-	second, _ := portalSessionPath(settingsDir(dir), "hive", "hive-2")
+	second, _ := portalSessionPath(settingsDir(), "hive", "hive-2")
 	assertFileAbsent(t, second)
 }
 
 func casePortalLoginCancel(t *testing.T) {
+	testHome(t)
 	_, c, h, session, cancel := newPortalConsole(t)
 	opened, ended := make(chan struct{}), make(chan struct{})
 	c.openLogin = func(ctx context.Context, _, _ string) error {
@@ -390,8 +397,8 @@ func casePortalLoginCancel(t *testing.T) {
 
 func newClaudePortalConsole(t *testing.T) (string, *consoleControl, http.Handler, string, context.CancelFunc) {
 	dir, c, h, _, cancel := newPortalConsole(t)
-	writeTestFile(t, filepath.Join(settingsDir(dir), "claude-auth.json"), `{"provider":"claude","api_key":"claude-test-key"}`)
-	session, ok := portalSessionPath(settingsDir(dir), "claude", "claude")
+	writeTestFile(t, filepath.Join(settingsDir(), "claude-auth.json"), `{"provider":"claude","api_key":"claude-test-key"}`)
+	session, ok := portalSessionPath(settingsDir(), "claude", "claude")
 	if !ok {
 		t.Fatal("Claude key has no portal session path")
 	}
@@ -414,6 +421,7 @@ func newClaudePortalConsole(t *testing.T) (string, *consoleControl, http.Handler
 }
 
 func caseClaudePortalLogin(t *testing.T) {
+	testHome(t)
 	for _, status := range []int{200, 403, 404} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			dir, c, h, session, _ := newClaudePortalConsole(t)
@@ -499,12 +507,13 @@ func checkClaudePortalSaved(t *testing.T, dir string, h http.Handler, session st
 	assertPrivateFile(t, session)
 	writeTestFile(t, filepath.Join(portalProfilePath(session), "owned"), "profile")
 	portalPost(t, h, "/provider/disconnect", `{"provider":"claude","account":"claude"}`, 200)
-	for _, path := range []string{filepath.Join(settingsDir(dir), "claude-auth.json"), session, portalProfilePath(session)} {
+	for _, path := range []string{filepath.Join(settingsDir(), "claude-auth.json"), session, portalProfilePath(session)} {
 		assertFileAbsent(t, path)
 	}
 }
 
 func caseClaudePortalOrgCancel(t *testing.T) {
+	testHome(t)
 	_, c, h, session, cancel := newClaudePortalConsole(t)
 	entered := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {

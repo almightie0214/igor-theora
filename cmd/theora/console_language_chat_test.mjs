@@ -112,9 +112,13 @@ snapshot.inbox=[
  {kind:'run_request',goal:'g',task:'t',seq:3,key:'request:3',title:'command',argv:'["echo","hello"]',text:authored[9]},
  {kind:'auth_paused',key:'auth',title:'account',text:''},
  {kind:'push_failed',key:'push',title:'push',text:''},
- {kind:'engine_stopped',key:'stopped',title:'engine',text:''}
+ {kind:'engine_stopped',key:'stopped',title:'engine',text:''},
+ {kind:'restart_failing',key:'restart:1',title:'restarting',text:''},
+ {kind:'restart_steady',key:'restart:2',title:'running',text:''}
 ];
 await push();$('bell').click();assert.equal($('inbox').hidden,false);translated($('inbox'));
+const restartKinds=$('inbox').querySelectorAll('.inbox-kind').slice(-2).map(node=>node.textContent);
+assert.deepEqual(restartKinds,english?['Engine restarting','Engine running']:['엔진 재시작 중','엔진 실행 중']);
 const sendCount=()=>writes.filter(item=>item.url.pathname==='/design/send').length;
 const openRetro=async()=>{
  if($('inbox').hidden)$('bell').click();

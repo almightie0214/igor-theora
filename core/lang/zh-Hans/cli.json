@@ -1,4 +1,7 @@
 {
+  "--cold-start에는 내부 자식과 부모 pid가 필요합니다": "--cold-start 需要内部子进程和父进程 pid",
+  "냉기동 부모 pid가 일치하지 않습니다": "冷启动父进程 pid 不匹配",
+  "자식이 실행 계약 %d을 지원하지 않습니다": "子进程不支持执行契约 %d",
   "실행 선택: generation=%d auto_start=%t · running %d · paused %d · waiting %d · stopping %d · unselected %d\n": "执行选择: generation=%d auto_start=%t · 运行中 %d · 已暂停 %d · 等待中 %d · 停止中 %d · 未选择 %d\n",
   "목록에서 뺐다: %s\n": "已从列表移除: %s\n",
   "%w: 이름은 비어 있을 수 없다": "%w: 名称不能为空",
@@ -99,7 +102,7 @@
   "실행 중인 UI 없음": "没有正在运行的 UI",
   "엔진이 꺼져 있다": "引擎已关闭",
   "여기까지 실행 중": "运行至目标",
-  "이미 실행 중인 theora run(pid %d). theora가 아니면 .theora/data/run.state의 parent.pid를 0으로 고친 뒤 다시 실행하라": "theora run 已在运行 (pid %d)，若不是 theora，请将 .theora/data/run.state 中的 parent.pid 设为 0 后重试",
+  "이미 실행 중인 theora run(pid %d). theora가 아니면 .theora/data/parent.state의 pid를 0으로 고친 뒤 다시 실행하라": "theora run 已在运行 (pid %d)，若不是 theora，请将 .theora/data/parent.state 中的 pid 设为 0 后重试",
   "정지": "已停止",
   "종료 요청 (중단·정리 확인 중)": "已请求停止（正在确认中断和清理）",
   "종료 중": "正在停止",

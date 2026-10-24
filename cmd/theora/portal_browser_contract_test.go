@@ -18,6 +18,7 @@ import (
 )
 
 func TestPortalBrowser(t *testing.T) {
+	testHome(t)
 	t.Run("ChromeIsDefault", caseBrowserChrome)
 	t.Run("EdgeOtherwise", caseBrowserEdge)
 	t.Run("InstallNotice", caseBrowserMissing)
@@ -162,6 +163,7 @@ func (f *browserFixture) installPath(name string) string {
 }
 
 func caseBrowserChrome(t *testing.T) {
+	testHome(t)
 	f := newBrowserFixture(t)
 	chrome := f.installPath("chrome.exe")
 	edge := f.installPath("msedge.exe")
@@ -177,6 +179,7 @@ func caseBrowserChrome(t *testing.T) {
 }
 
 func caseBrowserEdge(t *testing.T) {
+	testHome(t)
 	f := newBrowserFixture(t)
 	edge := f.installPath("msedge.exe")
 	f.installPath("chrome.exe")
@@ -187,6 +190,7 @@ func caseBrowserEdge(t *testing.T) {
 }
 
 func caseBrowserMissing(t *testing.T) {
+	testHome(t)
 	f := newBrowserFixture(t)
 	f.progID = "BraveHTML"
 	if _, err := findBrowserExecutable(); err != errBrowserMissing || err.Error() != "Chrome 또는 Edge를 설치하세요" {
@@ -201,6 +205,7 @@ func caseBrowserMissing(t *testing.T) {
 }
 
 func caseBrowserLoginWindow(t *testing.T) {
+	testHome(t)
 	f := newBrowserFixture(t)
 	f.installPath("msedge.exe")
 	profile := filepath.Join(t.TempDir(), "profile")
@@ -225,6 +230,7 @@ func caseBrowserLoginWindow(t *testing.T) {
 }
 
 func caseBrowserWindowMissing(t *testing.T) {
+	testHome(t)
 	f := newBrowserFixture(t)
 	f.installPath("msedge.exe")
 	err := openLogin(contractContext(t), filepath.Join(t.TempDir(), "profile"), "https://portal.thehive.ai/")
@@ -238,6 +244,7 @@ func caseBrowserWindowMissing(t *testing.T) {
 }
 
 func caseBrowserLoginTimeout(t *testing.T) {
+	testHome(t)
 	f := newBrowserFixture(t)
 	f.installPath("msedge.exe")
 	profile := filepath.Join(t.TempDir(), "profile")
@@ -254,6 +261,7 @@ func caseBrowserLoginTimeout(t *testing.T) {
 }
 
 func caseBrowserLoginCancelled(t *testing.T) {
+	testHome(t)
 	f := newBrowserFixture(t)
 	f.installPath("msedge.exe")
 	ctx, cancel := context.WithCancel(contractContext(t))
@@ -355,6 +363,7 @@ func startHeadless(t *testing.T, f *browserFixture, profile, server string) {
 }
 
 func caseBrowserCookies(t *testing.T) {
+	testHome(t)
 	f := newBrowserFixture(t)
 	f.installPath("msedge.exe")
 	server := &devToolsFake{requests: make(chan string, 4), reply: func(conn net.Conn) {
@@ -388,6 +397,7 @@ func caseBrowserCookies(t *testing.T) {
 }
 
 func caseBrowserUpgradeRefused(t *testing.T) {
+	testHome(t)
 	f := newBrowserFixture(t)
 	f.installPath("msedge.exe")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadRequest) }))
@@ -401,6 +411,7 @@ func caseBrowserUpgradeRefused(t *testing.T) {
 }
 
 func caseBrowserSplitFrame(t *testing.T) {
+	testHome(t)
 	f := newBrowserFixture(t)
 	f.installPath("msedge.exe")
 	server := &devToolsFake{requests: make(chan string, 4), reply: func(conn net.Conn) {
@@ -422,6 +433,7 @@ func caseBrowserSplitFrame(t *testing.T) {
 
 // A frame between 64KiB and 1MiB uses the 64-bit length; a short-frame reader would reject a real cookie answer.
 func caseBrowserLargeFrame(t *testing.T) {
+	testHome(t)
 	f := newBrowserFixture(t)
 	f.installPath("msedge.exe")
 	padding := strings.Repeat("p", 200*1024)
@@ -440,6 +452,7 @@ func caseBrowserLargeFrame(t *testing.T) {
 
 // An answer above 1MiB is refused before it is allocated.
 func caseBrowserFrameTooLarge(t *testing.T) {
+	testHome(t)
 	f := newBrowserFixture(t)
 	f.installPath("msedge.exe")
 	oversize := strings.Repeat("x", devToolsFrameLimit+1)
@@ -459,6 +472,7 @@ const secretPath = "session-cookie-of-the-operator"
 
 // A profile folder holds every site's cookies, so neither a path nor a DevTools answer may appear in an error (§13).
 func caseBrowserSecretFree(t *testing.T) {
+	testHome(t)
 	f := newBrowserFixture(t)
 	f.installPath("msedge.exe")
 	profile := filepath.Join(t.TempDir(), secretPath)
@@ -500,6 +514,7 @@ func caseBrowserSecretFree(t *testing.T) {
 }
 
 func caseBrowserNoReply(t *testing.T) {
+	testHome(t)
 	f := newBrowserFixture(t)
 	f.installPath("msedge.exe")
 	server := &devToolsFake{requests: make(chan string, 4)}

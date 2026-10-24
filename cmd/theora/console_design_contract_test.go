@@ -21,6 +21,7 @@ import (
 )
 
 func caseConsoleDesignAttachment(t *testing.T) {
+	testHome(t)
 	_, s, _, h := writeConsole(t)
 	files := []store.DesignAttachment{{Name: "i.png", Mime: "image/png", Data: designImage(t)}, {Name: "n.md", Mime: "text/plain", Data: []byte("한글 <b>text</b>")}}
 	chat, _, err := s.AddDesignTurn(context.Background(), 0, store.DesignTurnInput{Text: "files", Attachments: files}, time.Now())
@@ -55,6 +56,7 @@ func caseConsoleDesignAttachment(t *testing.T) {
 }
 
 func caseConsoleDesignRegisterLocks(t *testing.T) {
+	testHome(t)
 	t.Run("ready registration", testConsoleDesignReadyRegistration)
 	t.Run("registration input", testConsoleDesignRegisterInput)
 	t.Run("in progress", func(t *testing.T) {
@@ -111,6 +113,7 @@ func caseConsoleDesignRegisterLocks(t *testing.T) {
 }
 
 func testConsoleDesignReadyRegistration(t *testing.T) {
+	testHome(t)
 	for _, issueFailure := range []string{"", "warning", "error"} {
 		t.Run("issue="+issueFailure, func(t *testing.T) {
 			_, s, c, h := writeConsole(t)
@@ -148,6 +151,7 @@ func testConsoleDesignReadyRegistration(t *testing.T) {
 }
 
 func testConsoleDesignRegisterInput(t *testing.T) {
+	testHome(t)
 	_, s, _, h := writeConsole(t)
 	chat := designDraft(t, s, issueSpec)
 	for _, tc := range []struct {
@@ -196,6 +200,7 @@ func consoleReadyDesign(t *testing.T, s *store.Store) int64 {
 }
 
 func caseConsoleDesignSend(t *testing.T) {
+	testHome(t)
 	_, s, c, h := writeConsole(t)
 	wakes := 0
 	c.wakeEngine = func(string, string) { wakes++ }
@@ -312,6 +317,7 @@ func designPost(h http.Handler, path string, chat, revision int64, text string) 
 }
 
 func caseConsoleDesignSourceScope(t *testing.T) {
+	testHome(t)
 	a, sa := executionTestProject(t)
 	b, sb := executionTestProject(t)
 	home := filepath.Join(a, "home")
@@ -372,6 +378,7 @@ func caseConsoleDesignSourceScope(t *testing.T) {
 }
 
 func caseConsoleDesignAllProjects(t *testing.T) {
+	testHome(t)
 	a, sa := executionTestProject(t)
 	b, sb := executionTestProject(t)
 	home := filepath.Join(a, "home")
@@ -402,7 +409,7 @@ func caseConsoleDesignAllProjects(t *testing.T) {
 		}
 	}
 	id := sources[1].ID
-	writeTestFile(t, projectConfigPath(a), `{"roles":{"reviewer":[{"provider":"codex","model":"home-model","effort":"high"}]},"models":{"shown":["codex:home-model"],"capabilities":{"codex:home-model":{"context_tokens":123456}}}}`)
+	writeTestFile(t, settingsPath(), `{"roles":{"reviewer":[{"provider":"codex","model":"home-model","effort":"high"}]},"models":{"shown":["codex:home-model"],"capabilities":{"codex:home-model":{"context_tokens":123456}}}}`)
 	out = consoleGetRequest(h, "/api/design/1?project="+id)
 	designStatus(t, out, 200, `"project_name":"Beta"`)
 	designStatus(t, out, 200, `"model":"home-model"`)
@@ -486,6 +493,7 @@ func designNextEvent(t *testing.T, scanner *bufio.Scanner) screenWire {
 }
 
 func checkDesignStartPathScope(t *testing.T) {
+	testHome(t)
 	a, sa := executionTestProject(t)
 	start := a + string(filepath.Separator) + "."
 	labels := map[string]bool{}
@@ -598,6 +606,7 @@ func designUnlocked(t *testing.T, s *store.Store, chat int64) {
 }
 
 func testDesignSendFiles(t *testing.T) {
+	testHome(t)
 	_, s, _, h := writeConsole(t)
 	png := designImage(t)
 	text := []byte(strings.Repeat("x", 70000))
@@ -644,6 +653,7 @@ func testDesignSendFiles(t *testing.T) {
 }
 
 func testDesignSendModels(t *testing.T) {
+	testHome(t)
 	entry := func(window int) string {
 		return fmt.Sprintf(`{"provider":"codex","model":"chosen","effort":"high","context_tokens":%d}`, window)
 	}
@@ -660,8 +670,8 @@ func testDesignSendModels(t *testing.T) {
 		{"invalid effort", `{}`, "chosen", "invalid", 345678, 0, 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir, s, c, h := writeConsole(t)
-			writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), fmt.Sprintf(`{"roles":%s,"models":{"shown":["codex:chosen","codex:gpt-6.1-sol"],"capabilities":{"codex:chosen":{"context_tokens":%d,"reasoning_efforts":["low","medium","high","xhigh"]}}}}`, tc.roles, tc.catalog))
+			_, s, c, h := writeConsole(t)
+			writeTestFile(t, settingsFileIn("theora.json"), fmt.Sprintf(`{"roles":%s,"models":{"shown":["codex:chosen","codex:gpt-6.1-sol"],"capabilities":{"codex:chosen":{"context_tokens":%d,"reasoning_efforts":["low","medium","high","xhigh"]}}}}`, tc.roles, tc.catalog))
 			c.models = func(context.Context, string, string) (consoleModelList, error) {
 				t.Error("send queried provider")
 				return consoleModelList{}, nil
@@ -696,14 +706,15 @@ func testDesignSendModels(t *testing.T) {
 			}
 		})
 	}
-	dir, _, _, h := writeConsole(t)
-	writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"models":{"shown":["codex:gpt-6.1-sol","xai:grok-4.7","claude:claude-opus-5"],"capabilities":{"xai:grok-4.7":{"reasoning_efforts":["low","high"]},"claude:claude-opus-5":{"reasoning_efforts":["low","high"]}}}}`)
+	_, _, _, h := writeConsole(t)
+	writeTestFile(t, settingsFileIn("theora.json"), `{"models":{"shown":["codex:gpt-6.1-sol","xai:grok-4.7","claude:claude-opus-5"],"capabilities":{"xai:grok-4.7":{"reasoning_efforts":["low","high"]},"claude:claude-opus-5":{"reasoning_efforts":["low","high"]}}}}`)
 	for _, model := range []string{`{"provider":"codex","model":"gpt-6.1-sol","effort":"high","context_tokens":1}`, `{"provider":"xai","model":"grok-4.7","effort":"medium"}`, `{"provider":"claude","model":"claude-opus-5","effort":"xhigh"}`, `{"provider":"bad","model":"m","effort":"high"}`} {
 		designStatus(t, consolePost(h, "/design/send", `{"text":"no","model":`+model+`}`), 400, "")
 	}
 }
 
 func caseConsoleDesignContinuedLog(t *testing.T) {
+	testHome(t)
 	dir := consoleModuleDir(t, "console_dom_fixture.mjs", "rows_dom.mjs")
 	writeTestFile(t, filepath.Join(dir, "continued_log_test.mjs"), `
 import assert from 'node:assert/strict';

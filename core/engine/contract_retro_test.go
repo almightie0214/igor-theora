@@ -14,7 +14,7 @@ import (
 )
 
 func caseRetroWritesCardFiles(t *testing.T) {
-	t.Parallel()
+
 	f := newRetro(t)
 	card := agent.Card{Title: "대기 줄이기", Problem: "대기가 0분이다", Improvement: "대기를 보인다", Effect: "분을 줄인다", Evidence: []agent.Evidence{{Metric: "tasks_done", Value: 0}}, Proposal: "Task 초안과 테스트"}
 	f.provider.set("retro/retro", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {

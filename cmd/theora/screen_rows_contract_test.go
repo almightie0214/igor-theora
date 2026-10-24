@@ -15,6 +15,7 @@ import (
 )
 
 func caseScreenBaseFirst(t *testing.T) {
+	testHome(t)
 	project, s := projectStore(t)
 	ref := seedTask(t, s)
 	id := seedRun(t, s, "implement", 1)
@@ -47,6 +48,7 @@ func caseScreenBaseFirst(t *testing.T) {
 }
 
 func caseScreenRemovedKeys(t *testing.T) {
+	testHome(t)
 	old := consoleRow{"tasks": []consoleRow{{"goal": "g", "id": "a"}, {"goal": "g", "id": "b"}}, "goals": []consoleRow{{"id": "g"}}}
 	next := consoleRow{"tasks": []consoleRow{{"goal": "g", "id": "b"}}, "goals": []consoleRow{}}
 	got := screenRows(old, next)
@@ -57,6 +59,7 @@ func caseScreenRemovedKeys(t *testing.T) {
 }
 
 func caseScreenRowsOnlyChanged(t *testing.T) {
+	testHome(t)
 	project, s := projectStore(t)
 	tasks := []graph.Task{{GoalID: "g", ID: "a", Status: graph.ReadyStatus}, {GoalID: "g", ID: "b", Status: graph.ReadyStatus}}
 	if err := s.AddGoal(t.Context(), graph.Goal{ID: "g"}, tasks, nil); err != nil {
@@ -183,6 +186,7 @@ type screenWire struct {
 }
 
 func caseScreenProjectEngine(t *testing.T) {
+	testHome(t)
 	a, _ := executionTestProject(t)
 	b, _ := executionTestProject(t)
 	home := filepath.Join(a, "home")
@@ -216,6 +220,7 @@ func caseScreenProjectEngine(t *testing.T) {
 }
 
 func caseScreenEngineFailure(t *testing.T) {
+	testHome(t)
 	a, _ := projectStore(t)
 	b, sb := projectStore(t)
 	c, sc := projectStore(t)

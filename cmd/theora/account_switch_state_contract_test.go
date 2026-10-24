@@ -1,7 +1,5 @@
 package main
 
-import ()
-
 type accountLogSink func([]byte)
 
 func (sink accountLogSink) Write(data []byte) (int, error) {

@@ -14,6 +14,7 @@ import (
 )
 
 func caseProjectWakeIsolation(t *testing.T) {
+	testHome(t)
 	a, _ := executionTestProject(t)
 	b, _ := executionTestProject(t)
 	signals := newConsoleSignals()
@@ -144,6 +145,7 @@ func (p *projectWatchPort) clientDone(t *testing.T) <-chan struct{} {
 }
 
 func checkProjectWatches(t *testing.T) {
+	testHome(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -214,6 +216,7 @@ func checkProjectWatches(t *testing.T) {
 }
 
 func checkPendingProjectWatch(t *testing.T) {
+	testHome(t)
 	project, _ := executionTestProject(t)
 	setEndpointContract(t, project, 0)
 	other, _ := executionTestProject(t)
@@ -302,6 +305,7 @@ func checkWatchEventScope(t *testing.T, signals *consoleSignals, a, c string, po
 }
 
 func checkOwnedProjectWatch(t *testing.T) {
+	testHome(t)
 	project, _ := executionTestProject(t)
 	setEndpointContract(t, project, 0)
 	port := newProjectWatchPort(t, project)

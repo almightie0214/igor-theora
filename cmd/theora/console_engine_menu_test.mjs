@@ -43,13 +43,13 @@ for(const [contract,state] of [[0,'stopped'],[0,'running'],[1,'stopped']]){
   await move('/tasks?project=A&view=status');
  }
 }
-for(const [state,restarting,label] of [['running',false,'엔진 실행 중'],['running',true,'엔진 재시작 중'],['stopped',false,'엔진 꺼짐']]){
- data.engine.state=state;data.engine.restarting=restarting;await refresh();
+for(const [state,restarting,required,label] of [['running',false,false,'엔진 실행 중'],['running',true,false,'엔진 재시작 중'],['stopped',false,false,'엔진 꺼짐'],['stopped',false,true,'엔진 꺼짐 · 엔진을 다시 켜야 합니다']]){
+ data.engine.state=state;data.engine.restarting=restarting;data.engine.parent_restart_required=required;await refresh();
  assert.ok($('engine').textContent.includes(label));show();
  assert.ok(item(state==='stopped'?'engine-start':'engine-stop'));
  assert.equal(!!item('engine-reload'),state!=='stopped');$('engine-menu').hidePopover();
 }
-data.engine.restarting=false;await refresh();
+data.engine.restarting=false;data.engine.parent_restart_required=false;await refresh();
 $('engine').bounds={bottom:74,right:400};document.documentElement.clientWidth=500;
 show();
 assert.match($('engine-menu').querySelector('[data-action="engine-start"]').getAttribute('title'),/Task.*자동시작.*초기화/);

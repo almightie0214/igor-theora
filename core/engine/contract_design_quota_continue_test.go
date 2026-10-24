@@ -13,13 +13,17 @@ import (
 )
 
 func TestDesignQuotaContinue(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	t.Run("failed input not continued", checkDesignQuotaFreshStart)
 	t.Run("reset text", checkDesignQuotaResetText)
 }
 
 // A quota-failed input keeps its words in the next packet as an unanswered message, never its error line, and the next turn starts a fresh packet.
 func checkDesignQuotaFreshStart(t *testing.T) {
-	t.Parallel()
+
 	f := newDesignFixture(t, nil)
 	f.moveMain(f.commit(map[string]string{"read.txt": "unfinished tool result"}))
 	f.write("read.txt", "unfinished tool result")

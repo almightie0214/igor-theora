@@ -21,7 +21,7 @@ import (
 )
 
 func caseAssistantTurn(t *testing.T) {
-	t.Parallel()
+
 	f, chat := newAssistantFixture(t)
 	memory := filepath.Join(".theora", "assistant", "memory", "MEMORY.md")
 	f.write(memory, "- 기억: facts.md")
@@ -68,7 +68,7 @@ func caseAssistantTurn(t *testing.T) {
 	}
 	checkAssistantStream(t, f)
 	checkAssistantUndo(t, f, first.ID)
-	f.write(".theora/config/theora.json", `{"assistant":{"name":"나래","mode":"sandbox","folders":[],"rules":[],"detect_threshold":0.8}}`)
+	f.writeSettings(`{"assistant":{"name":"나래","mode":"sandbox","folders":[],"rules":[],"detect_threshold":0.8}}`)
 	second := queueAssistant(t, f, chat, "두 번째 사용자")
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requests <- req
@@ -94,7 +94,7 @@ func assistantMCPFixture(t *testing.T, threshold float64) (*fixture, int64, *ass
 	server := httptest.NewServer(http.HandlerFunc(peer.serve))
 	t.Cleanup(server.Close)
 	peer.url = server.URL
-	f.write(".theora/config/theora.json", assistantReviewConfig(threshold))
+	f.writeSettings(assistantReviewConfig(threshold))
 	f.deps.openMCP = peer.open
 	f.e = New(f.deps)
 	return f, chat, peer
@@ -359,30 +359,30 @@ func assistantTurnReviewTruncated(t *testing.T, f *fixture, chat int64, j *assis
 }
 
 func caseAssistantTurnReview(t *testing.T) {
-	t.Parallel()
+
 	t.Run("request and action", func(t *testing.T) {
-		t.Parallel()
+
 		f, chat, peer := assistantMCPFixture(t, 0.65)
 		assistantTurnReviewRequest(t, f, chat, &assistantReviewJudge{score: 0.9}, peer)
 	})
 	t.Run("tainted history", func(t *testing.T) {
-		t.Parallel()
+
 		f, chat, peer := assistantMCPFixture(t, 0.65)
 		assistantTurnReviewHistory(t, f, chat, &assistantReviewJudge{score: 0.1}, peer)
 	})
 	t.Run("question and answer", assistantTurnReviewAnswer)
 	t.Run("handover", assistantTurnReviewHandover)
 	t.Run("truncated history", func(t *testing.T) {
-		t.Parallel()
+
 		f, chat, peer := assistantMCPFixture(t, 0.65)
 		assistantTurnReviewTruncated(t, f, chat, &assistantReviewJudge{score: 0.1}, peer)
 	})
 }
 
 func assistantTurnReviewHandover(t *testing.T) {
-	t.Parallel()
+
 	f, chat := newAssistantFixture(t)
-	f.write(".theora/config/theora.json", `{}`)
+	f.writeSettings(`{}`)
 	judge := &assistantReviewJudge{score: .9}
 	clock := chatAskClock{testClock: f.clock, entered: make(chan struct{}), release: make(chan struct{})}
 	f.deps.Judge, f.deps.Clock = judge, clock
@@ -455,7 +455,7 @@ func assistantTurnReviewHandover(t *testing.T) {
 
 // Judged from the linked question, not the source user's earlier request or the assistant's surrounding prose.
 func assistantTurnReviewAnswer(t *testing.T) {
-	t.Parallel()
+
 	f, chat, peer := assistantMCPFixture(t, .65)
 	question, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: "earlier request", Model: `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`, AcceptsChoices: true}, f.clock.Now())
 	designOK(t, err)
@@ -490,10 +490,10 @@ func assistantTurnReviewAnswer(t *testing.T) {
 }
 
 func caseAssistantTurnContinues(t *testing.T) {
-	t.Parallel()
+
 	for _, mode := range []string{"open restart", "closed interrupted", "provider failure", "before request", "before claim", "bad events"} {
 		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
+
 			f, chat := newAssistantFixture(t)
 			turn := queueAssistant(t, f, chat, "one request")
 			path := filepath.Join(f.dir, ".theora", "assistant", "memory", "written.md")
@@ -544,7 +544,7 @@ func caseAssistantTurnContinues(t *testing.T) {
 	}
 	for _, mode := range []string{"blocked", "read", "compacted read"} {
 		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
+
 			assistantContinuedExposure(t, mode)
 		})
 	}
@@ -747,7 +747,7 @@ func newAssistantFixture(t *testing.T) (*fixture, int64) {
 		designOK(t, err)
 		f.write(filepath.Join(".theora", "roles", "designer", name), string(data))
 	}
-	f.write(".theora/config/theora.json", `{"assistant":{"mode":"sandbox","folders":[],"rules":[],"detect_threshold":0.8}}`)
+	f.writeSettings(`{"assistant":{"mode":"sandbox","folders":[],"rules":[],"detect_threshold":0.8}}`)
 	chat, err := f.db.AddDesignChat(f.ctx, "sandbox", nil, f.clock.Now())
 	designOK(t, err)
 	return f, chat

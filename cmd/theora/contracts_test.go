@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
+
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,11 +23,13 @@ import (
 )
 
 func TestAccountProfiles(t *testing.T) {
+	testHome(t)
 	t.Run("AccountProfileRefresh", caseAccountProfileRefresh)
 	t.Run("AccountProfileFailureKeepsFields", caseAccountProfileFailureKeepsFields)
 }
 
 func TestAccountSelection(t *testing.T) {
+	testHome(t)
 	t.Run("CoralChain", caseCoralChain)
 	t.Run("FileProviderSwitchesOnExhausted", caseFileProviderSwitchesOnExhausted)
 	t.Run("FileProviderSwitchesOnRejected", caseFileProviderSwitchesOnRejected)
@@ -106,6 +108,7 @@ func cacheRefreshReply(w http.ResponseWriter, stop string) {
 }
 
 func caseRefreshPinnedAccount(t *testing.T) {
+	testHome(t)
 	var calls []string
 	p, req, sent := cacheRefreshProvider(t, func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.Header.Get("Authorization"))
@@ -138,6 +141,7 @@ func caseRefreshPinnedAccount(t *testing.T) {
 }
 
 func caseRefreshSkipped(t *testing.T) {
+	testHome(t)
 	for _, name := range []string{"missing", "rejected", "exhausted", "provider", "model", "quota"} {
 		t.Run(name, func(t *testing.T) {
 			p, req, sent := cacheRefreshProvider(t, func(w http.ResponseWriter, r *http.Request) { t.Error("skipped refresh reached HTTP") })
@@ -166,6 +170,7 @@ func caseRefreshSkipped(t *testing.T) {
 }
 
 func caseRefreshOutcomes(t *testing.T) {
+	testHome(t)
 	for _, name := range []string{"success", "failed", "unsupported", "quota"} {
 		wantError := name != "success" && name != "failed"
 		t.Run(name, func(t *testing.T) {
@@ -221,11 +226,13 @@ func caseRefreshOutcomes(t *testing.T) {
 }
 
 func TestCLICommands(t *testing.T) {
+	testHome(t)
 	t.Run("ArgumentsAndVersion", caseArgumentsAndVersion)
 	t.Run("RunControlFlags", caseRunControlFlags)
 }
 
 func TestComparisonViews(t *testing.T) {
+	testHome(t)
 	t.Run("CompareAddRegistersInterleavedPairs", caseCompareAddRegistersInterleavedPairs)
 	t.Run("CompareAddRejections", caseCompareAddRejections)
 	t.Run("CompareProjection", caseCompareProjection)
@@ -233,6 +240,7 @@ func TestComparisonViews(t *testing.T) {
 }
 
 func caseCompareLaneCost(t *testing.T) {
+	testHome(t)
 	_, s, db := consoleCompareFixture(t, "lane-cost", "source/one")
 	ctx := context.Background()
 	compareSQL(t, db, "UPDATE tasks SET status='done',attempt=1 WHERE goal_id='theora-compare-lane-cost' AND id='p1-a'")
@@ -254,6 +262,7 @@ func caseCompareLaneCost(t *testing.T) {
 }
 
 func TestConsoleAccounts(t *testing.T) {
+	testHome(t)
 	t.Run("ProviderSnapshots", caseProviderSnapshots)
 	t.Run("ProviderKeys", caseProviderKeys)
 	t.Run("ProviderKeyRejections", caseProviderKeyRejections)
@@ -264,6 +273,7 @@ func TestConsoleAccounts(t *testing.T) {
 }
 
 func TestConsoleChat(t *testing.T) {
+	testHome(t)
 	t.Run("ConsoleAssistantAPI", caseConsoleAssistantAPI)
 	t.Run("ChatActions", caseConsoleChatActions)
 	t.Run("choice scope serialization", checkConsoleChatChoiceScope)
@@ -280,6 +290,7 @@ func TestConsoleChat(t *testing.T) {
 }
 
 func TestConsoleData(t *testing.T) {
+	testHome(t)
 	t.Run("Git links", consoleGitCases)
 	t.Run("ConsoleSnapshotHidesClosedAndDone", caseConsoleSnapshotHidesClosedAndDone)
 	t.Run("ConsoleProjectData", caseConsoleProjectData)
@@ -288,6 +299,7 @@ func TestConsoleData(t *testing.T) {
 }
 
 func TestConsoleDesign(t *testing.T) {
+	testHome(t)
 	t.Run("ConsoleDesignSend", caseConsoleDesignSend)
 	t.Run("ConsoleDesignChoiceFiles", caseConsoleDesignChoiceFiles)
 	t.Run("ConsoleDesignSourceScope", caseConsoleDesignSourceScope)
@@ -303,6 +315,7 @@ func TestConsoleDesign(t *testing.T) {
 }
 
 func TestConsoleEngine(t *testing.T) {
+	testHome(t)
 	t.Run("ConsoleEngineMenuStart", caseConsoleEngineMenuStart)
 	t.Run("ConsoleEngineSignals", caseConsoleEngineSignals)
 	t.Run("ConsoleEngineObservation", caseConsoleEngineObservation)
@@ -312,6 +325,7 @@ func TestConsoleEngine(t *testing.T) {
 }
 
 func TestConsoleExecution(t *testing.T) {
+	testHome(t)
 	t.Run("executionBrowser", executionBrowser)
 	t.Run("ConsoleExecutionScope", caseConsoleExecutionScope)
 	t.Run("ConsoleExecutionWriteScope", caseConsoleExecutionWriteScope)
@@ -319,11 +333,14 @@ func TestConsoleExecution(t *testing.T) {
 }
 
 func TestConsoleGraph(t *testing.T) {
+	testHome(t)
 	t.Run("graphBrowser", graphBrowser)
 	t.Run("ConsoleSnapshotGraphTasks", caseConsoleSnapshotGraphTasks)
 }
 
 func TestConsoleInbox(t *testing.T) {
+	testHome(t)
+	t.Run("parent-restart", caseConsoleParentRestart)
 	t.Run("ConsoleRetroStart", caseConsoleRetroStart)
 	t.Run("ConsoleInboxDismiss", caseConsoleInboxDismiss)
 	t.Run("InboxShowsRunRequest", caseInboxShowsRunRequest)
@@ -332,6 +349,7 @@ func TestConsoleInbox(t *testing.T) {
 }
 
 func TestConsoleLog(t *testing.T) {
+	testHome(t)
 	t.Run("ConsoleLogSummaries", caseConsoleLogSummaries)
 	t.Run("ConsoleLogEventDetail", caseConsoleLogEventDetail)
 	t.Run("ConsoleLogFoldsMergedGate", caseConsoleLogFoldsMergedGate)
@@ -339,6 +357,7 @@ func TestConsoleLog(t *testing.T) {
 }
 
 func caseConsoleRefreshProjection(t *testing.T) {
+	testHome(t)
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	id := seedRun(t, s, "implement", 1)
@@ -379,6 +398,7 @@ func caseConsoleRefreshProjection(t *testing.T) {
 }
 
 func TestConsoleMCP(t *testing.T) {
+	testHome(t)
 	t.Run("ConsoleMCPAddPreset", caseConsoleMCPAddPreset)
 	t.Run("ConsoleMCPDamaged", caseConsoleMCPDamaged)
 	t.Run("ConsoleMCPCredentialSnapshot", caseConsoleMCPCredentialSnapshot)
@@ -386,22 +406,26 @@ func TestConsoleMCP(t *testing.T) {
 }
 
 func TestConsoleModels(t *testing.T) {
+	testHome(t)
 	t.Run("ConsoleModelCapabilities", caseConsoleModelCapabilities)
 	t.Run("RolesSaveRejectsUnknownWindow", caseRolesSaveRejectsUnknownWindow)
 }
 
 func TestConsoleNavigation(t *testing.T) {
+	testHome(t)
 	t.Run("navigationBrowser", navigationBrowser)
 	t.Run("ConsoleTaskAddress", caseConsoleTaskAddress)
 	t.Run("ConsoleAssetsOffline", caseConsoleAssetsOffline)
 }
 
 func TestConsoleQuota(t *testing.T) {
+	testHome(t)
 	t.Run("ConsoleQuotasReadStoreOnly", caseConsoleQuotasReadStoreOnly)
 	t.Run("ConsoleUsagePanelJS", caseConsoleUsagePanelJS)
 }
 
 func TestConsoleScreen(t *testing.T) {
+	testHome(t)
 	t.Run("rowsBrowser", rowsBrowser)
 	t.Run("ScreenRowsOnlyChanged", caseScreenRowsOnlyChanged)
 	t.Run("ScreenBaseFirst", caseScreenBaseFirst)
@@ -411,30 +435,8 @@ func TestConsoleScreen(t *testing.T) {
 	t.Run("ScreenSharedProviderAccounts", caseScreenSharedProviderAccounts)
 }
 
-func caseScreenSharedProviderAccounts(t *testing.T) {
-	dir, s := projectStore(t)
-	shared := t.TempDir()
-	writeTestFile(t, filepath.Join(shared, "theora.json"), `{}`)
-	writeTestFile(t, filepath.Join(shared, "codex-auth.json"), `{"access_token":"shared-token","refresh_token":"shared-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
-	writeTestFile(t, projectConfigPath(dir), sharedOwnSettings(t, shared))
-	if _, err := os.Lstat(filepath.Join(dir, ".theora", "config", "codex-auth.json")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("the fixture wrote the project's own account", err)
-	}
-	data, err := consoleSnapshot(context.Background(), s, dir)
-	designOK(t, err)
-	connected := map[string]bool{}
-	for _, row := range data.Providers {
-		connected[row["id"].(string)] = row["connected"].(bool)
-	}
-	if !connected["codex"] {
-		t.Fatal("the shared account did not mark the provider connected", data.Providers)
-	}
-	if connected["claude"] || connected["xai"] {
-		t.Fatal("a provider with no account was marked connected", data.Providers)
-	}
-}
-
 func TestConsoleSettings(t *testing.T) {
+	testHome(t)
 	t.Run("settingsBrowser", settingsBrowser)
 	t.Run("ConsoleRolesSaveAndConflict", caseConsoleRolesSaveAndConflict)
 	t.Run("SaveLimitsKeepsOtherKeys", caseSaveLimitsKeepsOtherKeys)
@@ -445,6 +447,7 @@ func TestConsoleSettings(t *testing.T) {
 }
 
 func caseCacheModelRows(t *testing.T) {
+	testHome(t)
 	_, s, _, h := cacheConsole(t)
 	ref := seedTask(t, s)
 	ctx := contractContext(t)
@@ -478,121 +481,19 @@ func caseCacheModelRows(t *testing.T) {
 	}
 }
 
-func caseConsoleSharedSettingsWrite(t *testing.T) {
-	t.Parallel()
-	dir, _, c, h := writeConsole(t)
-	shared := t.TempDir()
-	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"limits":{"max_attempts":7},"cache":{"keep_alive":{"claude":false}}}`)
-	writeTestFile(t, projectConfigPath(dir), sharedOwnSettings(t, shared))
-	ownBefore := readFileString(t, projectConfigPath(dir))
-	c.wakeEngine = func(project, address string) {
-		if project != c.home {
-			t.Error("wake went to another project", project)
-		}
-	}
-	settings, err := consoleSettings(dir)
-	designOK(t, err)
-	sharedBytes, err := os.ReadFile(filepath.Join(shared, "theora.json"))
-	designOK(t, err)
-	if settings["revision"] != fmt.Sprintf("%x", sha256.Sum256(sharedBytes)) || settings["limits"].(consoleRow)["max_parallel_tasks"] != 2 {
-		t.Fatal(settings)
-	}
-	for _, save := range []struct{ path, body string }{
-		{"/settings/limits", `{"max_parallel_tasks":4,"compaction_percent":80}`},
-		{"/settings/cache", `{"keep_alive":{"claude":true,"xai":true}}`},
-	} {
-		if r := consolePost(h, save.path, save.body); r.Code != 200 {
-			t.Fatal(save.path, r.Code, r.Body)
-		}
-	}
-	cfg, err := config.Load(projectConfigPath(dir))
-	if err != nil || cfg.Limits.MaxParallelTasks != 4 || !cfg.Cache.Enabled("claude") || !cfg.Cache.Enabled("xai") || cfg.Limits.MaxAttempts != 7 {
-		t.Fatal("shared file did not take the saves", cfg, err)
-	}
-	if readFileString(t, projectConfigPath(dir)) != ownBefore {
-		t.Fatal("the console project's own file changed")
-	}
-}
-
-func sharedOwnSettings(t *testing.T, shared string) string {
-	data, err := json.Marshal(map[string]any{"project": map[string]string{
-		"branch":           "main",
-		"role_contracts":   config.DefaultRoles(shared),
-		"harness_contract": config.DefaultHarness(),
-		"settings":         shared,
-	}})
-	designOK(t, err)
-	return string(data)
-}
-
-func caseProjectAddSharedSettings(t *testing.T) {
-	projectHome(t)
-	shared := t.TempDir()
-	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"limits":{"max_attempts":7}}`)
-	owner := t.TempDir()
-	writeTestFile(t, projectConfigPath(owner), sharedOwnSettings(t, shared))
-
-	sharedDir, out := addFrom(t, owner)
-	checkSharedAddSettings(t, sharedDir, shared, out)
-
-	// A cwd that holds no settings is not a Theora project.
-	plain, out := addFrom(t, t.TempDir())
-	whole, err := config.Load(projectConfigPath(plain))
-	if err != nil || whole.Project.Settings != "" || whole.Limits.MaxParallelTasks == 0 || whole.Roles.Implementer.Provider == "" {
-		t.Fatal("basic add lost the default settings", whole, err)
-	}
-	if strings.Contains(readFileString(t, projectConfigPath(plain)), `"settings"`) {
-		t.Fatal("basic add wrote the shared-settings key", out)
-	}
-	checkProjectDatabase(t, sharedDir)
-	checkProjectDatabase(t, plain)
-	if registry, err := projectRegistryRead(); err != nil || len(registry.Projects) != 2 {
-		t.Fatal(registry, err)
-	}
-}
-
-func checkSharedAddSettings(t *testing.T, dir, shared, out string) {
-	own := readFileString(t, projectConfigPath(dir))
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(own), &fields); err != nil {
-		t.Fatal(err, own, out)
-	}
-	if len(fields) != 1 || fields["project"] == nil {
-		t.Fatal("shared add did not write project alone", own)
-	}
-	cfg, err := config.Load(projectConfigPath(dir))
-	if err != nil || cfg.Project.Settings != shared || cfg.Project.Branch != "main" {
-		t.Fatal(cfg, err)
-	}
-	if len(cfg.Unknown) != 0 || cfg.Limits.MaxAttempts != 7 {
-		t.Fatal("shared settings were not read", cfg)
-	}
-}
-
-func addFrom(t *testing.T, cwd string) (string, string) {
-	dir := t.TempDir()
-	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
-	var out bytes.Buffer
-	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, cwd, &out, projectStubInspect(t, dir, &projectStub{}), stalledClone())
-	if code != 0 || err != nil {
-		t.Fatal(code, err, out.String())
-	}
-	return dir, out.String()
-}
-
 func TestEngineParent(t *testing.T) {
+	testHome(t)
 	t.Run("hostingGitCases", hostingGitCases)
 	t.Run("ExecutionColdStart", caseExecutionColdStart)
 	t.Run("ExecutionActivation", caseExecutionActivation)
-	t.Run("ReplacementStartup", caseReplacementStartup)
 	t.Run("ReplacementAdmission", caseReplacementAdmission)
 	t.Run("ReplacementWire", caseReplacementWire)
 	t.Run("RunParentRefusesSecondParent", caseRunParentRefusesSecondParent)
-	t.Run("ParentFailureWindowAndTaskSelection", caseParentFailureWindowAndTaskSelection)
 	t.Run("RunHarnessFile", caseRunHarnessFile)
 }
 
 func caseRunHarnessFile(t *testing.T) {
+	testHome(t)
 	project := t.TempDir()
 	contracts := filepath.Join(t.TempDir(), "roles")
 	designOK(t, os.MkdirAll(contracts, 0700))
@@ -648,10 +549,12 @@ func caseRunHarnessFile(t *testing.T) {
 }
 
 func TestEngineWake(t *testing.T) {
+	testHome(t)
 	t.Run("ProjectWakeIsolation", caseProjectWakeIsolation)
 }
 
 func TestExecutionRequests(t *testing.T) {
+	testHome(t)
 	t.Run("GoalPriority", caseExecutionPriorityRequests)
 	t.Run("ExecutionCommandScopes", caseExecutionCommandScopes)
 	t.Run("ExecutionRemovedCommands", caseExecutionRemovedCommands)
@@ -659,12 +562,14 @@ func TestExecutionRequests(t *testing.T) {
 }
 
 func TestGateCommand(t *testing.T) {
+	testHome(t)
 	t.Run("output", gateOutputCases)
 	t.Run("gateGitCases", gateGitCases)
 	t.Run("GateCommandWithoutFile", caseGateCommandWithoutFile)
 }
 
 func TestGoalCommands(t *testing.T) {
+	testHome(t)
 	t.Run("GoalShowPrintsCard", caseGoalShowPrintsCard)
 	t.Run("GoalShowReadOnly", caseGoalShowReadOnly)
 	t.Run("hosting", issueGitCases)
@@ -676,6 +581,7 @@ func TestGoalCommands(t *testing.T) {
 }
 
 func TestHTTPBoundary(t *testing.T) {
+	testHome(t)
 	t.Run("UIRejectsForeignHost", caseUIRejectsForeignHost)
 	t.Run("UIRejectsForeignOrigin", caseUIRejectsForeignOrigin)
 	t.Run("UIWriteNeedsPost", caseUIWriteNeedsPost)
@@ -687,17 +593,20 @@ func TestHTTPBoundary(t *testing.T) {
 }
 
 func TestJudgeSettings(t *testing.T) {
+	testHome(t)
 	t.Run("ConsoleJudgeKey", caseConsoleJudgeKey)
 	t.Run("RunJudgeFailsOpen", caseRunJudgeFailsOpen)
 }
 
 func TestLogOutput(t *testing.T) {
+	testHome(t)
 	t.Run("LogAssemblesRequestRefs", caseLogAssemblesRequestRefs)
 	t.Run("LogRejectsInvalidRequestRefs", caseLogRejectsInvalidRequestRefs)
 	t.Run("LogInterleavesMergeAndGateEvents", caseLogInterleavesMergeAndGateEvents)
 }
 
 func TestLoginAccounts(t *testing.T) {
+	testHome(t)
 	t.Run("ProviderRegistration", caseProviderRegistration)
 	t.Run("CoralKey", caseCoralKey)
 	t.Run("LoginAddsNextAccount", caseLoginAddsNextAccount)
@@ -706,6 +615,7 @@ func TestLoginAccounts(t *testing.T) {
 }
 
 func TestProjectPrefix(t *testing.T) {
+	testHome(t)
 	t.Run("read", caseProjectPrefixRead)
 	t.Run("write", caseProjectPrefixWrite)
 	t.Run("stored", caseProjectPrefixStored)
@@ -718,6 +628,7 @@ func TestProjectPrefix(t *testing.T) {
 }
 
 func TestQuotaRefresh(t *testing.T) {
+	testHome(t)
 	t.Run("HiveKeyQuotaSkipped", caseHiveKeyQuotaSkipped)
 	t.Run("CoralKeyQuota", caseCoralKeyQuota)
 	t.Run("QuotaPerAccount", caseQuotaPerAccount)
@@ -727,6 +638,7 @@ func TestQuotaRefresh(t *testing.T) {
 }
 
 func TestRetroControls(t *testing.T) {
+	testHome(t)
 	t.Run("ConsoleRetroSettings", caseConsoleRetroSettings)
 	t.Run("ConsoleRetroRunNow", caseConsoleRetroRunNow)
 	t.Run("ConsoleRetroInbox", caseConsoleRetroInbox)
@@ -734,6 +646,7 @@ func TestRetroControls(t *testing.T) {
 }
 
 func caseRetroMetricsDuplicates(t *testing.T) {
+	testHome(t)
 	dir, _ := projectStore(t)
 	want := map[string]string{"dup_groups": "0.00", "dup_lines": "0.00"}
 	checkRetroDuplicateRows(t, dir, want)
@@ -777,6 +690,7 @@ func checkRetroDuplicateRows(t *testing.T, dir string, want map[string]string) {
 }
 
 func TestSettingsReload(t *testing.T) {
+	testHome(t)
 	t.Run("CompactionPercent", func(t *testing.T) {
 		r, _ := settingsFile(t)
 		for _, tc := range []struct {
@@ -805,7 +719,8 @@ func TestSettingsReload(t *testing.T) {
 }
 
 func caseSettingsReloadKeepAlive(t *testing.T) {
-	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
+	testHome(t)
+	path := settingsFileIn("theora.json")
 	writeTestFile(t, path, `{"cache":{"keep_alive":{"claude":false}}}`)
 	cfg, err := config.Load(path)
 	designOK(t, err)
@@ -838,6 +753,7 @@ func caseSettingsReloadKeepAlive(t *testing.T) {
 }
 
 func TestStatusOutput(t *testing.T) {
+	testHome(t)
 	t.Run("statusGitCases", statusGitCases)
 	t.Run("StatusHidesFinishedGoals", caseStatusHidesFinishedGoals)
 	t.Run("MaestroDestinations", statusMaestroDestinations)
@@ -845,6 +761,7 @@ func TestStatusOutput(t *testing.T) {
 }
 
 func TestTaskCommands(t *testing.T) {
+	testHome(t)
 	t.Run("TaskApproveCommand", caseTaskApproveCommand)
 	t.Run("TaskAnswerOnlyForNeedsInput", caseTaskAnswerOnlyForNeedsInput)
 	t.Run("TaskCommandsUseTransactionsWithoutFileLock", caseTaskCommandsUseTransactionsWithoutFileLock)
@@ -853,12 +770,14 @@ func TestTaskCommands(t *testing.T) {
 }
 
 func TestTelegramBinding(t *testing.T) {
+	testHome(t)
 	t.Run("TelegramBindOnlyPendingPrivateChat", caseTelegramBindOnlyPendingPrivateChat)
 	t.Run("TelegramIgnoresOtherChats", caseTelegramIgnoresOtherChats)
 	t.Run("TelegramConfigurationRoundTrip", caseTelegramConfigurationRoundTrip)
 }
 
 func TestTelegramConversation(t *testing.T) {
+	testHome(t)
 	t.Run("TelegramReplyAnswersTask", caseTelegramReplyAnswersTask)
 	t.Run("TelegramFreeTextCreatesBriefing", caseTelegramFreeTextCreatesBriefing)
 	t.Run("TelegramAssistantCards", caseTelegramAssistantCards)
@@ -866,6 +785,8 @@ func TestTelegramConversation(t *testing.T) {
 }
 
 func TestTelegramNotices(t *testing.T) {
+	testHome(t)
+	t.Run("parent-restart", caseTelegramParentRestart)
 	t.Run("TelegramGoalPrefix", caseTelegramGoalPrefix)
 	t.Run("TelegramNotifiesOnce", caseTelegramNotifiesOnce)
 	t.Run("TelegramSeedsWithoutSending", caseTelegramSeedsWithoutSending)
@@ -874,6 +795,7 @@ func TestTelegramNotices(t *testing.T) {
 }
 
 func TestUILifecycle(t *testing.T) {
+	testHome(t)
 	t.Run("restartBrowser", restartBrowser)
 	t.Run("UIExitOnStateNotice", caseUIExitOnStateNotice)
 	t.Run("UIExitStateDeadlineReset", caseUIExitStateDeadlineReset)
@@ -881,12 +803,14 @@ func TestUILifecycle(t *testing.T) {
 }
 
 func TestUsageOutput(t *testing.T) {
+	testHome(t)
 	t.Run("UsageOutput", caseUsageOutput)
 	t.Run("RetroMetricsCommand", caseRetroMetricsCommand)
 	t.Run("RetroAttemptsCommand", caseRetroAttemptsCommand)
 }
 
 func caseStreamProjection(t *testing.T) {
+	testHome(t)
 	_, s, _, _ := writeConsole(t)
 	ctx, at := context.Background(), time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "stream"}, at)
@@ -928,8 +852,9 @@ func caseStreamProjection(t *testing.T) {
 
 // An "always" reply must land where every turn's config.Load reads it, not in the project's own file.
 func caseTelegramAssistantSharedSettings(t *testing.T) {
+	testHome(t)
 	b, s, api := newTelegramTest(t)
-	shared := t.TempDir()
+	shared := settingsDir()
 	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"assistant":{"mode":"sandbox","rules":[],"detect_threshold":0.8}}`)
 	writeTestFile(t, projectConfigPath(b.project), sharedOwnSettings(t, shared))
 	ownBefore := readFileString(t, projectConfigPath(b.project))

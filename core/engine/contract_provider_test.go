@@ -7,8 +7,12 @@ import (
 	"time"
 )
 
-func setAuthFileTime(t *testing.T, root, provider string, stamp time.Time) {
-	path := filepath.Join(root, ".theora", "config", provider+"-auth.json")
+func setAuthFileTime(t *testing.T, provider string, stamp time.Time) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, ".theora", "config", provider+"-auth.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}

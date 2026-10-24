@@ -7,7 +7,7 @@ import (
 )
 
 func caseConsoleTaskAddress(t *testing.T) {
-	t.Parallel()
+	testHome(t)
 	dir, s := projectStore(t)
 	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	index := consoleIndex(t, dir)

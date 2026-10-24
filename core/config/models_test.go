@@ -18,7 +18,7 @@ func TestShownModelCapabilities(t *testing.T) {
 		if _, err := SaveShownModels(path, models, revision); err != nil {
 			t.Fatal(err)
 		}
-		cfg, err := Load(path)
+		cfg, err := Parse(path, assistantData(t, path))
 		if err != nil || !reflect.DeepEqual(cfg.Models.Shown, models.Shown) {
 			t.Fatalf("shown=%v err=%v", cfg.Models.Shown, err)
 		}
@@ -31,7 +31,7 @@ func TestShownModelCapabilities(t *testing.T) {
 		t.Fatal(err)
 	}
 	delete(models.Capabilities, "codex:hidden")
-	cfg, err := Load(path)
+	cfg, err := Parse(path, assistantData(t, path))
 	if err != nil || !reflect.DeepEqual(cfg.Models, models) {
 		t.Fatal(cfg.Models, err)
 	}
@@ -65,7 +65,7 @@ func TestShownModelCapabilities(t *testing.T) {
 	if _, err := SaveShownModels(path, Models{}, next); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = Load(path)
+	cfg, err = Parse(path, assistantData(t, path))
 	if err != nil || len(cfg.Models.Capabilities) != 0 || len(cfg.Models.Shown) != 0 {
 		t.Fatal(cfg.Models, err)
 	}

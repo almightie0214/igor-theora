@@ -21,6 +21,7 @@ import (
 )
 
 func TestConsoleLanguage(t *testing.T) {
+	testHome(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -122,6 +123,7 @@ func consoleLanguageRefusals(t *testing.T, handler http.Handler, home string, wa
 }
 
 func TestLanguageTables(t *testing.T) {
+	testHome(t)
 	ids := map[string]bool{}
 	root := filepath.Join("..", "..")
 	for _, dir := range []string{"core", "cmd/theora"} {

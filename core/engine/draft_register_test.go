@@ -16,14 +16,18 @@ import (
 )
 
 func TestDraftRegister(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	for _, mode := range []string{"success", "warning", "issue-error", "nil", "changed", "atomic", "input", "duplicate", "update", "update-atomic", "completed"} {
-		t.Run(mode, func(t *testing.T) { t.Parallel(); checkDraftRegistration(t, mode) })
+		t.Run(mode, func(t *testing.T) { checkDraftRegistration(t, mode) })
 	}
 	for _, mode := range []string{"console-first", "console-reset"} {
-		t.Run(mode, func(t *testing.T) { t.Parallel(); checkDraftConsoleFirst(t, mode) })
+		t.Run(mode, func(t *testing.T) { checkDraftConsoleFirst(t, mode) })
 	}
 	for _, after := range []bool{false, true} {
-		t.Run(map[bool]string{false: "before-write", true: "after-write"}[after], func(t *testing.T) { t.Parallel(); checkDraftReset(t, after) })
+		t.Run(map[bool]string{false: "before-write", true: "after-write"}[after], func(t *testing.T) { checkDraftReset(t, after) })
 	}
 }
 
@@ -244,7 +248,7 @@ func checkDraftConsoleFirst(t *testing.T, mode string) {
 }
 
 func caseDesignRegisterReadFailure(t *testing.T) {
-	t.Parallel()
+
 	f := newDesignFixture(t, nil)
 	chat, passRun := passedDraft(t, f)
 	turn := queueDraftRegister(t, f, chat, 1)
@@ -282,6 +286,10 @@ func caseDesignRegisterReadFailure(t *testing.T) {
 }
 
 func TestDraftReviewHistory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	f := newDesignFixture(t, nil)
 	card := draftGoal("a")
 	card["design"] = reviewDraftText

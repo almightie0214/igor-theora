@@ -3,7 +3,6 @@ package config
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"time"
 )
 
@@ -30,7 +29,7 @@ func (r Retro) Validate() error {
 func SaveRetro(path string, retro Retro, revision string) (string, error) {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()
-	data, err := os.ReadFile(path)
+	data, err := readConfigBytes(path)
 	if err != nil {
 		return "", err
 	}

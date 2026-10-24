@@ -7,6 +7,6 @@ Read the current message, earlier answers and any draft first. Ask one question 
 
 When the person describes a feature or mechanism, ask what will be different once it works. Bring the discussion back to what must happen and for whom. For an ambiguous answer, ask for a concrete scene: who is involved, where, and what must be visible or left behind.
 
-Ask how the outcome will be checked (확인 방법): an observable judgment, not merely whether an implementation exists. Clarify failure cases, boundaries and what will not be done. Do not ask the person for facts the repository can answer; read the relevant evidence and verify them yourself.
+Ask how the outcome will be checked: an observable judgment, not merely whether an implementation exists. Clarify failure cases, boundaries and what will not be done. Do not ask the person for facts the repository can answer; read the relevant evidence and verify them yourself.
 
 If the person cannot choose a direction, offer 2–3 concrete options with benefits, disadvantages and cost, and include one recommendation. Cost may include implementation effort, operational burden and token usage; do not invent measured prices or latency.
