@@ -73,35 +73,47 @@ type uicheck struct {
 	stdout                 io.Writer
 }
 
-// A private home, so the operator's registry and settings never reach the capture (§14.2).
 func uicheckCommand(ctx context.Context, a arguments, out io.Writer) (int, error) {
+	u := uicheck{out: a.out, browser: a.browser, calibrate: a.calibrate, questions: uicheckQuestions(), capture: uicheckCapture, stdout: out}
+	return u.command(ctx, a, uicheckGit)
+}
+
+// The judge keeps its original settings source; only the captured console uses a private home.
+func (u uicheck) command(ctx context.Context, a arguments, metadata gitMetadata) (code int, err error) {
+	lines := func() []string { return u.reportLines(nil, 0, 0, 0) }
+	checkout, err := uicheckCheckout(ctx, a.project, metadata)
+	if err != nil {
+		return u.skip(lines(), err.Error())
+	}
+	u.evidence, u.head = checkout, uicheckHead(ctx, a.project, metadata)
+	cfg, err := config.Load(filepath.Join(checkout, ".theora", "config", "theora.json"))
+	if err != nil {
+		return u.skip(lines(), err.Error())
+	}
+	u.judge = runJudge(cfg).(liveJudge)
+	if u.browser == "" {
+		u.browser = uicheckBrowser()
+	}
+	if u.browser == "" {
+		return u.skip(lines(), "no headless browser")
+	}
 	home, err := os.MkdirTemp("", "theora-uicheck-home-")
 	if err != nil {
 		return 2, err
 	}
 	defer os.RemoveAll(home)
 	for _, key := range []string{"HOME", "USERPROFILE"} {
+		value, exists := os.LookupEnv(key)
+		defer func() {
+			if exists {
+				err = errors.Join(err, os.Setenv(key, value))
+			} else {
+				err = errors.Join(err, os.Unsetenv(key))
+			}
+		}()
 		if err := os.Setenv(key, home); err != nil {
 			return 2, err
 		}
-	}
-	u := uicheck{out: a.out, browser: a.browser, calibrate: a.calibrate, questions: uicheckQuestions(), capture: uicheckCapture, stdout: out}
-	lines := func() []string { return u.reportLines(nil, 0, 0, 0) }
-	checkout, err := uicheckCheckout(ctx, a.project)
-	if err != nil {
-		return u.skip(lines(), err.Error())
-	}
-	u.evidence, u.head = checkout, uicheckHead(ctx, a.project)
-	cfg, err := config.Load(filepath.Join(checkout, ".theora", "config", "theora.json"))
-	if err != nil {
-		return u.skip(lines(), err.Error())
-	}
-	u.judge = liveJudge{project: checkout, settings: judgeSettings(cfg.Judge)}
-	if u.browser == "" {
-		u.browser = uicheckBrowser()
-	}
-	if u.browser == "" {
-		return u.skip(lines(), "no headless browser")
 	}
 	return u.run(ctx)
 }
@@ -500,9 +512,10 @@ func uicheckBrowser() string {
 	return ""
 }
 
-// The main checkout owns the judge settings and the evidence directory a worktree shares (§14.2).
-func uicheckCheckout(ctx context.Context, project string) (string, error) {
-	gitDir, err := uicheckGit(ctx, project, "rev-parse", "--git-common-dir")
+// A worktree shares the main checkout's evidence directory (§14.2).
+func uicheckCheckout(ctx context.Context, project string, metadata gitMetadata) (string, error) {
+	data, err := metadata(ctx, project, "rev-parse", "--git-common-dir")
+	gitDir := strings.TrimSpace(string(data))
 	if err == nil && gitDir == "" {
 		err = errors.New("git reported no shared directory")
 	}
@@ -515,18 +528,19 @@ func uicheckCheckout(ctx context.Context, project string) (string, error) {
 	return filepath.Dir(filepath.Clean(gitDir)), nil
 }
 
-func uicheckHead(ctx context.Context, project string) string {
-	revision, err := uicheckGit(ctx, project, "rev-parse", "HEAD")
+func uicheckHead(ctx context.Context, project string, metadata gitMetadata) string {
+	data, err := metadata(ctx, project, "rev-parse", "HEAD")
+	revision := strings.TrimSpace(string(data))
 	if err != nil || len(revision) != 40 {
 		return "unknown"
 	}
 	return revision[:12]
 }
 
-func uicheckGit(ctx context.Context, project string, args ...string) (string, error) {
+func uicheckGit(ctx context.Context, project string, args ...string) ([]byte, error) {
 	result, err := gate.RunCommand(ctx, project, append([]string{"git"}, args...), gate.Options{})
 	if err != nil {
-		return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(result.Stderr)))
+		return nil, fmt.Errorf("%v: %s", err, strings.TrimSpace(string(result.Stderr)))
 	}
-	return strings.TrimSpace(string(result.Stdout)), nil
+	return result.Stdout, nil
 }

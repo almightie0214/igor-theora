@@ -113,7 +113,7 @@ SaveRole·SaveShownModels·SaveRetro·SaveLimits·SaveKeepAlive·비서 설정 �
 
 콘솔은 `{role,before,entries}`로 역할 하나를 SaveRole에 저장한다. 창 검사도 대상 역할만 본다. SaveRole은 길이 1을 object, 2 이상을 배열로 쓴다. 키가 없던 상속 역할이 부모와 같은 목록이면 생략하고 선택 역할은 비면 삭제, 비지 않으면 항상 쓴다. object의 선택값은 부모 첫 항목과 비교해 상속을 끊어야 할 때 tier `default`를 명시한다. 저장 비교에서 빈 tier와 default는 같은 끔이다. 배열은 상속 없이 받은 항목을 쓰고 빈 tier는 생략한다.
 
-콘솔·CLI의 모든 설정·자격 writer(역할·보일 모델·limits·캐시·회고·비서·계정·순서·크레딧·인증·MCP·판정기·Telegram)는 `~/.theora/config`에 쓰며 프로젝트 파일은 바꾸지 않는다. 엔진의 설정 다시 읽기·설계 대화·설계 리뷰·MCP·인증 관측도 같은 홈 설정을 읽는다. revision은 홈 설정 파일 원본의 hash다. 헤더의 언어 선택은 아래 홈의 별도 언어 파일에 쓴다.
+콘솔·CLI의 모든 설정·자격 writer(역할·보일 모델·limits·캐시·회고·비서·계정·순서·크레딧·인증·MCP·판정기·Telegram)는 `~/.theora/config`에 쓰며 프로젝트 파일은 바꾸지 않는다. 엔진의 설정 다시 읽기·설계 대화·설계 리뷰·MCP·인증 관측도 같은 홈 설정을 읽는다. revision은 홈 설정 파일 원본의 hash다. 판정기는 생성 시 홈 설정 디렉터리를 정하고 요청마다 그 디렉터리의 키·토글을 다시 읽는다. `uicheck`의 일반 검사와 보정은 캡처용 임시 HOME으로 바꾸기 전에 판정 설정·자격 출처를 정하므로 원래 홈의 활성 판정기를 사용하면서도 캡처 콘솔에는 원래 설정·계정·등록 목록을 노출하지 않는다. 헤더의 언어 선택은 아래 홈의 별도 언어 파일에 쓴다.
 
 일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. `cache.keep_alive`는 run snapshot이 아니라 현재 설정을 읽는 함수로 판단하므로 열린 run도 다음 도구 대기·round 사이 캐시 유지 시작부터 새 값을 쓴다. 이미 시작한 worker의 켜짐 여부는 바꾸지 않는다. Claude 요청 TTL은 설정과 무관하게 `5m`이고 다른 provider 요청은 TTL이 없다. 다시 읽기의 변경 판정은 한 판본을 이루는 두 파일(프로젝트 파일과 홈 설정 파일) bytes를 함께 hash하고 그 bytes를 그대로 파싱에 넘긴다. 그래서 홈 설정 파일만 바뀌어도 변경이고, 한 판본은 한 번 읽어 검증한다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
 

@@ -13,7 +13,7 @@ import (
 
 func caseConsoleJudgeKey(t *testing.T) {
 	testHome(t)
-	dir, _, c, h := writeConsole(t)
+	_, _, c, h := writeConsole(t)
 	var hits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
@@ -37,8 +37,8 @@ func caseConsoleJudgeKey(t *testing.T) {
 	}
 	info, err := os.Stat(path)
 
-	if err != nil || (info.Mode().Perm() != 0600 && info.Mode().Perm() != 0666) || readJudgeKey(dir) != "good-key" {
-		t.Fatal(info, err, readJudgeKey(dir))
+	if err != nil || (info.Mode().Perm() != 0600 && info.Mode().Perm() != 0666) || readJudgeKey(settingsDir()) != "good-key" {
+		t.Fatal(info, err, readJudgeKey(settingsDir()))
 	}
 	if key, enabled := settingsJudge(t, h); !key || !enabled {
 		t.Fatal("judge after save", key, enabled)
@@ -79,7 +79,7 @@ func checkJudgeToggleDelete(t *testing.T, h http.Handler, path string) {
 			t.Fatal(req, r.Code, r.Body)
 		}
 	}
-	if readJudgeKey(filepath.Dir(filepath.Dir(filepath.Dir(path)))) == "" {
+	if readJudgeKey(filepath.Dir(path)) == "" {
 		t.Fatal("a rejected delete removed the key")
 	}
 	for _, enabled := range []bool{false, true} {

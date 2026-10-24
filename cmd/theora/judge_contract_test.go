@@ -102,7 +102,7 @@ func checkJudgeToggle(t *testing.T, cfg config.Config, judge liveJudge, name str
 	}{{`{"enabled":false}`, false}, {`{}`, true}, {`not-json`, true}, {`{"enabled":true}`, true}} {
 		body, want := c.body, c.want
 		writeTestFile(t, toggle, body)
-		if judge.Ready() != want || judgeEnabled(cfg.Project.Path) != want {
+		if judge.Ready() != want || judgeEnabled(settingsDir()) != want {
 			t.Fatalf("toggle %s: ready=%v", body, judge.Ready())
 		}
 	}
