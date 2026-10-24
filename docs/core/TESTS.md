@@ -110,7 +110,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GoalDesignPublication — 등록 설계는 통합 head에 판본별로 게시하고 실패는 해당 Goal만 보류하며 Task가 바꾼 설계를 과거 판본으로 덮지 않는다. — DESIGN §4.3
 - GoalReview — 복수 Task Goal의 마지막 리뷰는 touches를 점유하지 않고 현재 결과 전체를 독립 판정해 pass면 바로 done으로, 지적이면 현재 allowed로 원자적으로 거른 지적 파일을 touches로 저장해 재기동 뒤에도 fix round의 잠금에 쓰며 비거나 상한을 넘으면 등록 합집합을 유지한다. — DESIGN §4.2·§4.3·§4.9
 - GoalIssueCopy — issue는 로컬 Goal의 사본일 뿐이며 생성·댓글·checklist·닫기 실패나 응답 유실이 검증된 Task 병합을 취소하지 않는다. — DESIGN §4.3·§10
-- LocalMain — upstream 없는 프로젝트는 엔진 ref를 통합 head로 쓰고 사용자 main의 dirty·분기·다른 checkout을 덮지 않으며 가능한 경우에만 ff-only로 따라간다. — DESIGN §4.3·§9
+- LocalMain — upstream 없는 프로젝트는 엔진 ref를 통합 head로 쓰고 사용자 main의 dirty·분기·다른 checkout을 덮지 않으며 가능한 경우에만 ff-only로 따라가고, 조상 판정 git 오류는 정상적인 뒤처짐 판정과 다른 WARN(exit_code 포함)을 남긴 후 1분 뒤 재시도하며 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. — DESIGN §4.3·§9·§15.3
 - Maestro — blocked·tell 사건은 제한된 슬롯 밖 Maestro가 이력과 실패 근거로 스스로 판정하고 human만 목적지로 허용하며 상담을 시작하지 않고 같은 Goal의 patch를 포함한 유효한 action만 원자 적용해 성공 뒤 wake하며 다른 Goal patch 거부 뒤에도 run을 계속한다. — DESIGN §12.4·§10.4
 - TaskHandedOver — 사람 넘김은 현재 blocked 원인 뒤의 human escalate·한도에만 성립하고 이미 해결된 사건을 새 질문으로 보이지 않는다. — DESIGN §12.4·§19.1
 - ApprovedRun — 표시한 seq의 유효한 승인만 해당 worktree·제한 환경에서 실행하고 만료·거부는 실행하지 않되 결과 기록 전 재기동에서는 재실행을 허용한다. — DESIGN §10·§12.4
@@ -133,7 +133,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RetroCards — 정해진 기간의 운영 지표와 현재 작업 트리의 코드 중복·패키지별 줄 수 근거로 회고 카드를 만들고 같은 제안을 중복 등록하지 않으며 초안별 PASS 등록의 Goal을 채택·알림·완료 동기화하고 issue 연동 실패가 엔진 tick을 막지 않는다. — DESIGN §12.8·§19.8
 - Comparison — 비교 arm은 원 Task의 base·모델을 고정하고 독립 실행·리뷰·사용량만 남기며 일반 Task 병합과 실행 선택에 참여하지 않는다. — DESIGN §4.2·§4.3·§10
 - SettingsReload — 유효한 새 설정은 다음 run·admission부터 적용하고 열린 run의 모델·한도를 바꾸거나 잘못된 설정으로 마지막 유효 값을 잃지 않는다. — DESIGN §15.5·§11.6
-- Rebuild — 통합 head의 제품 변경만 빌드해 진행 중 작업을 정해진 경계에서 기다리거나 취소한 뒤 부모 교체를 요청하고 실패·정지에서도 worker를 남기지 않으며, 유효한 복귀 skip을 첫 판정 기준으로 삼아 같은 실패 head는 빌드하지 않고 후속 head는 그 기준의 diff·갈라짐 규칙으로 판정한다. — DESIGN §15.4
+- Rebuild — 통합 head의 제품 변경만 빌드해 진행 중 작업을 정해진 경계에서 기다리거나 취소한 뒤 부모 교체를 요청하고 실패·정지에서도 worker를 남기지 않으며, 유효한 복귀 skip을 첫 판정 기준으로 삼아 같은 실패 head는 빌드하지 않고 후속 head는 그 기준의 diff·갈라짐 규칙으로 판정하며, 초기 binary revision 존재 확인·head 조회를 포함한 판정 git 오류는 Tick 오류 대신 WARN을 남긴 후 1분 뒤 재시도하고 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. — DESIGN §15.3·§15.4
 - EventWake — 완료·제어·backoff 해제·게시 재시도 등 사건은 엔진을 깨우고 유휴 엔진은 주기 폴링 없이 기다린다. — DESIGN §15.3
 - EngineState — 엔진 관측 상태는 원인·provider·부모 관측을 구별해 쓰며 상태 표시 실패가 작업 결과나 다른 writer의 관측을 덮지 않는다. — DESIGN §15.6
 - FakeGitContract — 엔진 가짜 Git의 반환 결과 종류는 실제 gitops의 성공·충돌·거부·오류와 같은 의미다. — DESIGN §3.3

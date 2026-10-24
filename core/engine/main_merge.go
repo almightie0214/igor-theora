@@ -140,7 +140,7 @@ func (e *Engine) advanceLocal(parent context.Context) {
 		forward, err := e.deps.Git.IsAncestor(ctx, local, head)
 		if err != nil {
 			e.retryLater("main")
-			e.deps.Logger.Warn("local main is not behind tracking head", "stage", "main")
+			e.deps.Logger.Warn("local main ancestry check failed", "stage", "main", "exit_code", pushExitCode(err))
 			return
 		}
 		if !forward {

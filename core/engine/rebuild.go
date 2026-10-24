@@ -99,9 +99,13 @@ func (e *Engine) checkRebuild(ctx context.Context) error {
 		e.deps.Logger.Warn("rebuild wait cap reached; switching", "head", e.switching.head)
 		return &ErrRestartInto{Binary: e.switching.binary}
 	}
+	if !e.retryReady("build") {
+		return nil
+	}
 	if !e.buildChecked {
 		if err := e.initRebuild(ctx); err != nil {
-			return err
+			e.retryLater("build")
+			return e.buildWarning(ctx, e.state.BinaryRevision, err)
 		}
 	}
 	current, err := e.checkBuildHead(ctx)
@@ -218,12 +222,16 @@ func (e *Engine) checkBuildHead(ctx context.Context) (bool, error) {
 	if !e.buildOn {
 		return true, nil
 	}
-	if e.building != nil || !e.retryReady("build") {
+	if e.building != nil {
 		return false, nil
 	}
 	head, ok, err := e.judgmentHead(ctx)
-	if err != nil || !ok {
-		return false, err
+	if err != nil {
+		e.retryLater("build")
+		return false, e.buildWarning(ctx, head, err)
+	}
+	if !ok {
+		return false, nil
 	}
 	if head == e.buildHead {
 		return true, nil
