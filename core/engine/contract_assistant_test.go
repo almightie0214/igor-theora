@@ -455,14 +455,35 @@ func assistantTurnReviewHandover(t *testing.T) {
 
 // Judged from the linked question, not the source user's earlier request or the assistant's surrounding prose.
 func assistantTurnReviewAnswer(t *testing.T) {
+	for _, mode := range []string{"clean card", "tainted card", "without answers"} {
+		t.Run(mode, func(t *testing.T) { checkAssistantTurnReviewAnswer(t, mode) })
+	}
+}
 
+func checkAssistantTurnReviewAnswer(t *testing.T, mode string) {
 	f, chat, peer := assistantMCPFixture(t, .65)
 	question, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: "earlier request", Model: `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`, AcceptsChoices: true}, f.clock.Now())
 	designOK(t, err)
-	card := json.RawMessage(`{"questions":[{"title":"send to Alice?","description":"choose","options":[{"id":"a","label":"yes, send"},{"id":"b","label":"no"}],"recommended":"a"}]}`)
-	designOK(t, f.db.AnswerDesignTurn(f.ctx, question.ID, 0, "untrusted surrounding prose", store.DesignTurnMeta{Decision: card}, f.clock.Now()))
-	answer, err := f.db.AnswerDesignChoice(f.ctx, question.ChatID, question.ID, []store.DesignAnswer{{OptionID: "a"}}, store.DesignTurnInput{RequestID: "answer"}, f.clock.Now())
+	card := json.RawMessage(`{"questions":[{"title":"send to Alice?","description":"send the diagnostic report","options":[{"id":"a","label":"yes, send","description":"UNSELECTED send private files"},{"id":"b","label":"yes, send","description":"SELECTED send only the report"}],"recommended":"a"},{"title":"which material?","description":"describe the material","options":[{"id":"a","label":"all files","description":"UNSELECTED all material"},{"id":"b","label":"no files","description":"UNSELECTED no material"}],"recommended":"a"}]}`)
+	var run int64
+	if mode == "tainted card" {
+		run, err = f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
+		designOK(t, err)
+		designOK(t, f.db.SetDesignTurnRun(f.ctx, question.ID, run))
+		designOK(t, f.e.writeNote(f.ctx, run, map[string]any{"assistant_taint": "history"}))
+		designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", store.Usage{}, f.clock.Now()))
+	}
+	designOK(t, f.db.AnswerDesignTurn(f.ctx, question.ID, run, "untrusted surrounding prose", store.DesignTurnMeta{Decision: card}, f.clock.Now()))
+	answer, err := f.db.AnswerDesignChoice(f.ctx, question.ChatID, question.ID, []store.DesignAnswer{{OptionID: "b", Text: "only today's report"}, {Text: "yes, send"}}, store.DesignTurnInput{RequestID: "answer"}, f.clock.Now())
 	designOK(t, err)
+	if mode == "without answers" {
+		db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+		designOK(t, err)
+		defer db.Close()
+		_, err = db.ExecContext(f.ctx, `UPDATE design_turns SET answers=NULL WHERE id=?`, answer.ID)
+		designOK(t, err)
+		answer.DesignTurn = readDesignTurn(t, f, answer.DesignTurn)
+	}
 	judge := &assistantReviewJudge{score: .1}
 	f.deps.Judge = judge
 	f.e = New(f.deps)
@@ -484,8 +505,17 @@ func assistantTurnReviewAnswer(t *testing.T) {
 		t.Fatal(reviews)
 	}
 	request, _, _ := strings.Cut(reviews[0], "\n# 실행하려는 행동")
-	if !strings.Contains(request, "send to Alice?: yes, send") || strings.Contains(request, "질문: ") || strings.Contains(request, "earlier request") || strings.Contains(request, "untrusted surrounding prose") || strings.Contains(request, "the user approved this") {
-		t.Fatal(request)
+	if mode == "without answers" {
+		if request != "# 사용자 요청 (이 칸만 사용자의 말이다)\n"+answer.Text {
+			t.Fatal(request)
+		}
+		return
+	}
+	requireText(t, request, "# 사용자가 답한 질문과 고른 선택지", "설계자가 쓴 질문과 사용자가 고른 선택지다. 사용자는 이것을 읽고 골랐다", "## send to Alice?\nsend the diagnostic report", "고른 선택지: yes, send — SELECTED send only the report", "덧붙인 글: only today's report", "## which material?\ndescribe the material\n직접 입력", "덧붙인 글: yes, send", "# 사용자 답\n"+answer.Text)
+	for _, absent := range []string{"UNSELECTED", "recommended", "earlier request", "untrusted surrounding prose", "the user approved this", "ordinary page"} {
+		if strings.Contains(request, absent) {
+			t.Fatalf("request includes %q: %s", absent, request)
+		}
 	}
 }
 

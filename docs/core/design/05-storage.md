@@ -130,6 +130,7 @@ CREATE TABLE IF NOT EXISTS design_turns (
   previous_turn_id INTEGER,
   source_turn_id INTEGER,
   decision TEXT,
+  answers TEXT,
   text TEXT NOT NULL,
   created_at TEXT NOT NULL,
   run_id INTEGER,
@@ -176,6 +177,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 | `goals.design_published` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가. Task가 모두 done·closed인 Goal은 현재 design 원문의 SHA-256으로 채움 | 열·백필을 한 transaction으로 commit. 추가 충돌 뒤 열이 있으면 성공. 열린 Goal의 발행은 §4 참고 |
 | `design_turns.notice` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가. 답에서 안내를 나누는 백필은 하지 않음 | 중복 열 허용 |
 | `design_turns.kind` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
+| `design_turns.answers` | 없으면 nullable `TEXT` 추가. 질문 순서의 `{option_id,text,files}` 답 배열 JSON이며 답 수용 transaction이 받은 값을 그대로 저장한다. 기존 답의 백필은 하지 않음 | 중복 열 허용 |
 | `design_turns.model`·`answered_model`·`context_used`·`context_window` | 없으면 문자열은 `TEXT NOT NULL DEFAULT ''`, 측정은 `INTEGER NOT NULL DEFAULT 0` 추가 | 중복 열 허용. 첨부 표는 schema 멱등 적용 |
 | 설계 입력·큐·출처 열 | `design_turns.delivery`·`request_id`·`request_hash`·`accepts_choices`·`edit_version`·`previous_turn_id`·`source_turn_id`·`decision`, `design_chats.last_design_turn_id`·`queue_paused`·`registering_turn_id`를 위 기본값으로 추가 | 중복 열 허용. 뒤의 쓰기 transaction에서 부분 unique index `design_request_id` (`request_id<>''`, 대화 전체)·`design_answer_source` (`kind='answer'`)와 상태·출처 보충을 함께 처리 |
 | `design_chats.model` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가와 방의 마지막 입력 snapshot 백필(fallback 제외). 입력이 없으면 빈 값 | 쓰기 잠금 뒤 부재 재검사, 열 추가·백필을 같은 transaction에 commit. 이후 open은 방 선택을 덮지 않음 |

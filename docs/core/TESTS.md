@@ -127,7 +127,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - DraftReviewHistory — 같은 revision 번호인 다른 초안의 리뷰와 지적 이력을 섞지 않고 각 초안의 재리뷰·등록을 독립적으로 이어 간다. — DESIGN §20.6
 - DesignRegistration — PASS 답은 직전 PASS 뒤 모든 지적의 대응표를 보이며, 리뷰만 요청한 PASS는 등록하지 않고 명시적인 등록 요청은 등록 준비 판본을 reviewer 호출·토큰 없이 재사용하고 아니면 리뷰 PASS 뒤 그 판본을 등록하며, 재사용 조회 실패도 Goal을 쓰지 않고 오류 턴과 실패 run으로 끝나며, 결정 카드 답은 리뷰만 시작할 수 있고 끊긴 리뷰 전용 PASS도 등록 시도·등록 실패 안내 없이 끝나며 지적·steer·중단·중복 요청은 미확정 등록을 실행하지 않는다. — DESIGN §12·§20.6
 - DesignPreview — 설계 stream은 해당 채팅·run·HTTP 시도의 유효 preview와 진행만 게시하고 취소·오류 뒤 조각을 확정 답으로 남기지 않는다. — DESIGN §20.8·§8.2
-- AssistantTurn — 일반 대화의 PC 도구·초안·답·승인·되돌림은 같은 turn에 귀속되고 끊긴 run 연결 일반 입력은 기록된 대화에서 이어 가 결과가 기록된 도구를 다시 실행하지 않으며 끊긴 run의 오염을 물려받고 외부 노출·규칙 없는 행동은 사용자 글과 행동만 보는 판정으로 실행·차단하며, handover 입력은 시작부터 오염되어 첨부를 제외한 턴 글로 허용 행동을 판정하고 Task 명령은 승인 카드로 보낸다. — DESIGN §12·§20
+- AssistantTurn — 일반 대화의 PC 도구·초안·답·승인·되돌림은 같은 turn에 귀속되고 끊긴 run 연결 일반 입력은 기록된 대화에서 이어 가 결과가 기록된 도구를 다시 실행하지 않으며 끊긴 run의 오염을 물려받고 외부 노출·규칙 없는 행동은 이번 요청과 행동만 보는 판정으로 실행·차단하며, 결정 답은 카드 run의 오염과 무관하게 질문·고른 id의 선택지 설명·사용자 글만 요청에 넣고 답 구조 없는 턴은 답 글만 쓰며, handover 입력은 시작부터 오염되어 첨부를 제외한 턴 글로 허용 행동을 판정하고 Task 명령은 승인 카드로 보낸다. — DESIGN §12·§20
 - ChatTurn — review 턴은 재시작 뒤 새 review run으로 실행하고 읽기 도구는 프로세스 cwd와 다른 프로젝트 checkout을 기준으로 읽으며 답을 저장하고, save_draft는 다른 대화의 같은 id 초안을 경고하되 현재 대화의 revision 갱신은 충돌로 경고하지 않고, 등록된 같은 id의 일반 Goal은 등록 시 갱신됨을, `theora-` 접두 Goal은 초안으로 갱신 불가함을 경고한다. — DESIGN §20
 - ChatCheckpoint — 긴 대화는 턴 시작에 오래된 완료 턴을 절반까지, 수동 압축은 완료 턴 전부를 접어 checkpoint·오염을 유지하고 미완료 입력은 보존하며 실패에도 진행하고 초기화는 기록을 남긴다. — DESIGN §20.11
 - ChatPacket — 모든 대화 packet은 지정 순서와 대화 범위·checkout Base를 담고 이전 도구 결과·notice·등록 초안을 제외하며 Base 조회 실패는 표시만 하고 대화를 막지 않는다. — DESIGN §20.4
@@ -230,7 +230,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - GoalWriteTx — Goal·Task 쓰기의 transaction 변형은 바깥 transaction의 되돌림에 함께 되돌려진다. — DESIGN §5.3
 - DesignQueue — 대기 입력의 순서·편집·claim은 최신 유효 snapshot만 dispatch하고 동시 입력·중단·재기동에도 수용한 입력을 잃거나 동시에 중복 dispatch하지 않는다. — DESIGN §20.1·§20.7
 - NewChatChoice — new-chat 선택은 사용자 글·첨부·범위를 새 대화의 ready 입력으로 옮기고 원래 답 턴에 안내하며 재요청은 중복 생성하지 않는다. — DESIGN §20.5
-- DesignDecisions — 선택 카드의 답은 선택지·덧붙인 글·답별 첨부를 답 턴에 원자 저장하고 첨부만인 직접 입력도 받으며 해당 질문에 한 번만 적용되고 오래된 카드나 첨부 bytes를 포함해 불일치하는 요청을 거부한다. — DESIGN §12·§20.5·§20.6
+- DesignDecisions — 선택 카드의 답은 질문 순서의 option id·원문 글·첨부 수와 답 글·답별 첨부를 답 턴에 원자 저장하고 동일 요청 재전송은 같은 행을 반환하고 Open 열 보충·재전송은 기존 답의 빈 구조를 채우지 않으며 첨부만인 직접 입력도 받고 해당 질문에 한 번만 적용되고 오래된 카드나 첨부 bytes를 포함해 불일치하는 요청을 거부한다. — DESIGN §12·§20.5·§20.6
 - DesignProjection — 설계 progress·stream 읽기는 연결된 채팅·run의 유효 판본만 반환하고 확정된 답을 preview로 덮지 않는다. — DESIGN §20.8
 - ExecutionCommands — 계약 1 실행 선택은 요청 generation·범위·선행 closure·최초 순서·프로젝트 종료의 자동시작 OFF를 함께 commit하고 stale 요청은 바꾸지 않으며, Goal 우선순위도 generation 경계에서 원자 저장하고 부적격 목록은 거부하며 끝난 Goal의 순위를 지우는 쓰기도 generation을 올린다. — DESIGN §4.2·§4.10
 - ExecutionActivation — 지원 부모 냉기동 전환만 계약 1과 빈 선택·자동시작을 원자 활성화하며 자식 교체·옛 reader는 이를 초기화하거나 쓰지 못한다. — DESIGN §10·§15.1

@@ -21,6 +21,7 @@ func TestDesignDecisions(t *testing.T) {
 		{"DesignChoiceTextLimit", checkDesignChoiceTextLimit},
 		{"DesignChoiceNoteFiles", checkDesignChoiceNoteFiles},
 		{"DesignChoiceAtomic", checkDesignChoiceAtomic},
+		{"DesignChoiceAnswersColumn", checkDesignChoiceAnswersColumn},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -214,6 +215,13 @@ func checkDesignChoiceNoteFiles(t *testing.T) {
 		if again.ID != answer.ID {
 			t.Fatal(again, answer)
 		}
+		stored, err := s.DesignTurn(ctx, answer.ID)
+		designError(t, err, nil)
+		var saved []DesignAnswer
+		designError(t, json.Unmarshal(stored.Answers, &saved), nil)
+		if !reflect.DeepEqual(saved, answers) || !bytes.Equal(answer.Answers, stored.Answers) || !bytes.Equal(again.Answers, stored.Answers) {
+			t.Fatalf("answer structure changed: got %s, want %+v", stored.Answers, answers)
+		}
 		input.Attachments[0].Data = designPNG(t, 2, 1)
 		_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, input, at)
 		designError(t, err, ErrDesignRequestChanged)
@@ -270,6 +278,35 @@ func checkDesignChoiceInvalidFiles(t *testing.T) {
 				t.Fatal(c, turns, files)
 			}
 		})
+	}
+}
+
+func checkDesignChoiceAnswersColumn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "choices.sqlite3")
+	s, err := Open(path)
+	designError(t, err, nil)
+	ctx, at := context.Background(), designAt()
+	d, _, run := choiceSource(t, s)
+	publishChoice(t, s, d, run)
+	answers := []DesignAnswer{{OptionID: "a"}, {Text: "free"}}
+	input := DesignTurnInput{RequestID: "old answer"}
+	answer, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, input, at)
+	designError(t, err, nil)
+	_, err = s.db.Exec(`ALTER TABLE design_turns DROP COLUMN answers`)
+	designError(t, err, nil)
+	designError(t, s.Close(), nil)
+	s, err = Open(path)
+	designError(t, err, nil)
+	defer s.Close()
+	stored, err := s.DesignTurn(ctx, answer.ID)
+	designError(t, err, nil)
+	if stored.Answers != nil || stored.Text != answer.Text {
+		t.Fatalf("existing answer changed on open: %+v", stored)
+	}
+	again, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, input, at)
+	designError(t, err, nil)
+	if again.ID != answer.ID || again.Answers != nil {
+		t.Fatalf("retry filled an existing answer: %+v", again)
 	}
 }
 

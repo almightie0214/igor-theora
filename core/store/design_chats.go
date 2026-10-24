@@ -43,7 +43,7 @@ type DesignTurn struct {
 	ContextUsed, ContextWindow         int64
 	Attachments                        []DesignAttachmentInfo
 	DraftAction                        *DraftAction
-	Decision                           json.RawMessage
+	Decision, Answers                  json.RawMessage
 	AcceptsChoices                     bool
 	Unread                             bool
 }
@@ -468,7 +468,7 @@ func (s *Store) DesignChat(ctx context.Context, id int64) (chat DesignChat, turn
 }
 
 func designTurns(ctx context.Context, q designQuery, where string, args ...any) ([]DesignTurn, error) {
-	rows, err := q.QueryContext(ctx, `SELECT t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),t.notice,COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END,COALESCE(t.decision,''),t.accepts_choices,COALESCE(t.compacted_at,''),t.unread FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
+	rows, err := q.QueryContext(ctx, `SELECT t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),t.notice,COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END,COALESCE(t.decision,''),t.accepts_choices,COALESCE(t.compacted_at,''),t.unread,COALESCE(t.answers,'') FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -476,8 +476,8 @@ func designTurns(ctx context.Context, q designQuery, where string, args ...any) 
 	turns := []DesignTurn{}
 	for rows.Next() {
 		var t DesignTurn
-		var created, answered, result, decision, compacted string
-		if err := rows.Scan(&t.ID, &t.ChatID, &t.Kind, &t.Text, &created, &t.RunID, &t.Answer, &t.Notice, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result, &decision, &t.AcceptsChoices, &compacted, &t.Unread); err != nil {
+		var created, answered, result, decision, compacted, answers string
+		if err := rows.Scan(&t.ID, &t.ChatID, &t.Kind, &t.Text, &created, &t.RunID, &t.Answer, &t.Notice, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result, &decision, &t.AcceptsChoices, &compacted, &t.Unread, &answers); err != nil {
 			return nil, err
 		}
 		t.CreatedAt, err = time.Parse(time.RFC3339, created)
@@ -498,6 +498,9 @@ func designTurns(ctx context.Context, q designQuery, where string, args ...any) 
 		}
 		if decision != "" {
 			t.Decision = json.RawMessage(decision)
+		}
+		if answers != "" {
+			t.Answers = json.RawMessage(answers)
 		}
 		t.readDraftAction(result)
 		turns = append(turns, t)

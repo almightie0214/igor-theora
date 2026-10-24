@@ -38,6 +38,7 @@ func ensureDisplayColumns(db *sql.DB) error {
 		{"design_turns", "previous_turn_id", "INTEGER"},
 		{"design_turns", "source_turn_id", "INTEGER"},
 		{"design_turns", "decision", "TEXT"},
+		{"design_turns", "answers", "TEXT"},
 		{"design_chats", "last_design_turn_id", "INTEGER"},
 		{"design_chats", "queue_paused", "INTEGER NOT NULL DEFAULT 0"},
 		{"design_chats", "registering_turn_id", "INTEGER"},
