@@ -225,6 +225,11 @@ func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store
 		return store.DesignTurnMeta{}, err
 	}
 	defer func() { err = errors.Join(err, spec.MCP.Close()) }()
+	events, err := e.deps.Store.Events(ctx, a.runID)
+	if err != nil {
+		return store.DesignTurnMeta{}, err
+	}
+	spec.Recorded = requestRecords(events)
 	result, err := agent.Run(ctx, spec)
 	a.result = result.Maestro
 	a.usage.Input += result.Usage.Input
@@ -500,10 +505,9 @@ func (e *Engine) resetDesigner(ctx context.Context) error {
 }
 
 type designActions struct {
-	ctx  context.Context
-	e    *Engine
-	chat int64
-	turn int64
+	ctx        context.Context
+	e          *Engine
+	chat, turn int64
 }
 
 func (a designActions) SaveDraft(design string, raw json.RawMessage) (string, error) {

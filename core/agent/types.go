@@ -157,6 +157,8 @@ type Spec struct {
 	CheckItems  func([]CheckItem) error
 	// Accepted steering belongs to the next run, not this run's model input.
 	ChatBoundary func(context.Context) (bool, error)
+	// Events already stored in this run before the loop starts.
+	Recorded []EventRecord
 }
 
 type Lane struct {
