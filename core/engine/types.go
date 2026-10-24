@@ -148,7 +148,25 @@ type Limits struct {
 	ProviderBackoffInitial, ProviderBackoffMax  time.Duration
 }
 
+// Available includes this project's occupied slots; Take reserves a whole group.
+type Slots interface {
+	Available() int
+	Take(int) bool
+	Give(int)
+}
+
+// The host owns the wait deadline and the all-project switch decision.
+type Switch interface {
+	BuildEnabled() bool
+	Ready(string)
+	Pending() bool
+}
+
 type Deps struct {
+	Slots      Slots
+	Switch     Switch
+	ProjectKey string
+	HostState  func(HostState) error
 	// RegisterGoal syncs only the issue copy after the draft's Goal transaction.
 	RegisterGoal      func(context.Context, []byte) (warning string, err error)
 	MeasureLines      func(string) (LineBudget, error)
@@ -161,15 +179,16 @@ type Deps struct {
 	Hosting           Hosting
 	Judge             Judge
 	// Nil uses the default price and no cap.
-	JudgeSettings                                          *config.Judge
-	Provider                                               agent.Provider
-	KeepAlive                                              func(provider string) bool
-	Clock                                                  Clock
-	Limits                                                 Limits
-	Roles                                                  Roles
-	Retro                                                  config.Retro
-	RunAllow                                               [][]string
-	Reload                                                 func(context.Context) (*Settings, error)
+	JudgeSettings *config.Judge
+	Provider      agent.Provider
+	KeepAlive     func(provider string) bool
+	Clock         Clock
+	Limits        Limits
+	Roles         Roles
+	Retro         config.Retro
+	RunAllow      [][]string
+	// Version zero means no successfully loaded settings yet.
+	Reload                                                 func(context.Context) (Settings, uint64, error)
 	ProjectPath, Branch, RoleContractsDir, HarnessContract string
 	Logger                                                 *slog.Logger
 	// ColdDone identifies the parent whose cold start this child completed.
@@ -228,7 +247,14 @@ type Engine struct {
 	runCtx                  context.Context // guarded by providerMu
 	mu, mergeMu, providerMu sync.Mutex
 	settingsMu              sync.Mutex // guards roles, limits and run_allow after New
-	stageMu                 sync.Mutex // serializes attempt run transitions and switch commitment
+	settingsVersion         uint64
+	stopMu                  sync.Mutex         // serializes Run shutdown and Leave
+	leaving                 bool               // guarded by mu
+	runCancel               context.CancelFunc // guarded by mu
+	runDone                 chan struct{}      // guarded by mu
+	stopped                 bool               // guarded by stopMu
+	stopResult              error              // guarded by stopMu
+	stageMu                 sync.Mutex         // serializes attempt run transitions and switch commitment
 	maestro                 *backgroundJob
 	approved                *backgroundJob
 	brief                   *backgroundJob
@@ -283,6 +309,9 @@ type Engine struct {
 }
 
 func New(deps Deps) *Engine {
+	if deps.ProjectKey != "" && deps.Provider != nil {
+		deps.Provider = projectProvider{deps.Provider, deps.ProjectKey}
+	}
 	deps.Roles = fillBriefer(deps.Roles)
 	if deps.Gate == nil {
 		deps.Gate = CommandGate{}
@@ -300,7 +329,19 @@ func New(deps Deps) *Engine {
 		deps.ApprovedCommand = gate.RunCommand
 	}
 	return &Engine{deps: deps, wake: make(chan struct{}, 1), curateDue: make(chan struct{}, 1), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
-		ctl: control{mode: store.ControlRunning}, state: runState{BinaryRevision: deps.Revision(), ColdDone: deps.ColdDone}}
+		ctl: control{mode: store.ControlRunning}, state: runState{HostState: HostState{BinaryRevision: deps.Revision(), ColdDone: deps.ColdDone}}}
+}
+
+// Prefix only at the provider boundary so child runs and cache refreshes use the same namespace.
+type projectProvider struct {
+	provider agent.Provider
+	key      string
+}
+
+func (p projectProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
+	req.CacheKey = p.key + "/" + req.CacheKey
+	req.RunID = p.key + "/" + req.RunID
+	return p.provider.Complete(ctx, req)
 }
 
 func validateDeps(deps Deps) error {

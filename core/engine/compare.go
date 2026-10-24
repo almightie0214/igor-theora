@@ -62,7 +62,42 @@ func (e *Engine) attemptHead(ctx context.Context, a *attemptState) (string, erro
 	if a.compare != nil {
 		return a.compare.Base, nil
 	}
+	remote, err := e.mainRemote(ctx)
+	if err != nil {
+		return "", err
+	}
+	if remote != "" {
+		if err := e.refreshMain(ctx, remote); err != nil {
+			e.deps.Logger.Warn("attempt base fetch failed", "task", a.task.GoalID+"/"+a.task.ID, "exit_code", pushExitCode(err))
+		}
+	}
 	return e.goalHead(ctx, a.task.GoalID)
+}
+
+// Unlaunched reservations are returned even if preparation or selection fails.
+func (e *Engine) startGroup(ctx context.Context, group []graph.TaskRef, start func(context.Context, graph.TaskRef) error) (started int, err error) {
+	if e.deps.Slots != nil {
+		if !e.deps.Slots.Take(len(group)) {
+			return 0, nil
+		}
+		defer func() {
+			if unused := len(group) - started; unused > 0 {
+				e.deps.Slots.Give(unused)
+			}
+		}()
+	}
+	for _, r := range group {
+		if err := start(ctx, r); err != nil {
+			return started, err
+		}
+		if e.active[taskKey{r.GoalID, r.ID}] != nil {
+			started++
+		}
+		if e.afterGroupArm != nil {
+			e.afterGroupArm(r)
+		}
+	}
+	return started, nil
 }
 
 // A scope-filtered ready arm holds its whole pair; members absent from ready are not counted.
@@ -121,14 +156,10 @@ func (e *Engine) startCandidates(ctx context.Context, ready, candidates []graph.
 			// Admission is for the whole pair: a later stop pauses these arms and holds later groups instead of splitting this one.
 			start = e.startAdmitted
 		}
-		for _, r := range group {
-			if err := start(ctx, r); err != nil {
-				return err
-			}
-			if e.afterGroupArm != nil {
-				e.afterGroupArm(r)
-			}
-			slots--
+		n, err := e.startGroup(ctx, group, start)
+		slots -= n
+		if err != nil {
+			return err
 		}
 	}
 	return nil

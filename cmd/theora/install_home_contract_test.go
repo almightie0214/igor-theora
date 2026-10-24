@@ -47,8 +47,8 @@ func TestInstallHome(t *testing.T) {
 		project, _ := sharedSettingsProject(t, `{"limits":{"max_attempts":7}}`)
 		reader := sharedSettingsReader(t, project)
 		writeTestFile(t, settingsPath(), `{"limits":{"max_attempts":9}}`)
-		value, err := reader.reload(contractContext(t))
-		if err != nil || value == nil || value.Limits.MaxAttempts != 9 {
+		value, version, err := reader.reload(contractContext(t))
+		if err != nil || version == 0 || value.Limits.MaxAttempts != 9 {
 			t.Fatal(value, err)
 		}
 	})

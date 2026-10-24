@@ -35,30 +35,52 @@ type rebuildState struct {
 	Error    string     `json:"error,omitempty"`
 }
 
-type runState struct {
+// HostState is the process observation; the host combines project observations.
+type HostState struct {
+	WriterPID         int           `json:"writer_pid"`
+	Rebuild           *rebuildState `json:"rebuild,omitempty"`
+	ColdDone          int           `json:"cold_done,omitempty"`
+	BinaryRevision    string        `json:"binary_revision"`
+	AuthPaused        *authState    `json:"auth_paused"`
+	LastRestart       *restartState `json:"last_restart"`
+	JudgeUnauthorized *time.Time    `json:"judge_unauthorized,omitempty"`
+}
+
+type projectState struct {
 	WriterPID         int                 `json:"writer_pid"`
-	Rebuild           *rebuildState       `json:"rebuild,omitempty"`
 	LocalMainDiverged *localMainState     `json:"local_main_diverged,omitempty"`
-	ColdDone          int                 `json:"cold_done,omitempty"`
-	BinaryRevision    string              `json:"binary_revision"`
-	AuthPaused        *authState          `json:"auth_paused"`
 	PushFailed        *pushState          `json:"push_failed"`
-	LastRestart       *restartState       `json:"last_restart"`
 	TouchWaits        map[string][]string `json:"touch_waits"`
-	// Set by a judge 401; this child clears it on start so the stop does not outlive the child that recorded it.
-	JudgeUnauthorized *time.Time `json:"judge_unauthorized,omitempty"`
+}
+
+type runState struct {
+	HostState
+	LocalMainDiverged *localMainState     `json:"local_main_diverged,omitempty"`
+	PushFailed        *pushState          `json:"push_failed"`
+	TouchWaits        map[string][]string `json:"touch_waits"`
 }
 
 // Serializes snapshots from admission, merge workers and rebuilds; no engine decision reads run.state.
 func (e *Engine) writeStateLocked() {
 	e.state.WriterPID = os.Getpid()
-	if err := e.writeRunState(e.state); err != nil {
+	var local any = e.state
+	if e.deps.HostState != nil {
+		s := e.state
+		if err := e.deps.HostState(s.HostState); err != nil {
+			e.deps.Logger.Warn("host run.state write failed", "error", err)
+		}
+		local = projectState{s.WriterPID, s.LocalMainDiverged, s.PushFailed, s.TouchWaits}
+	}
+	if err := e.writeRunState(local); err != nil {
 		e.deps.Logger.Warn("run.state write failed", "error", err)
 	}
 }
 
 // Drops a judge 401 an earlier child left in run.state so the stop does not outlive that child; other keys stay.
 func (e *Engine) stateJudgeReset() {
+	if e.deps.HostState != nil {
+		return // The host resets its process observation once, not once per project.
+	}
 	e.stateMu.Lock()
 	defer e.stateMu.Unlock()
 	data, err := os.ReadFile(filepath.Join(e.deps.ProjectPath, ".theora", "data", "run.state"))

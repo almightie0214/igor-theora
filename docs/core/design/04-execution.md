@@ -54,7 +54,7 @@ Goal 상태는 저장하지 않고 Task에서 계산한다: 모두 done이면 `d
 
 #### 4.3-1 prepare
 
-보통 Task의 base는 `goalHead`가 읽는 통합 head다. upstream이 있으면 remote-tracking `<remote>/<project.branch>`, 없으면 엔진 소유 `refs/theora/<branch>`다. 사용자 로컬 브랜치 head를 게시 결과의 정본으로 쓰지 않는다. 비교 attempt는 준비·이어받기·재시작 모두 `compare.base`를 고정 head로 쓴다.
+보통 Task의 base는 `attemptHead`가 고르는 통합 head다. upstream이 있으면 `refreshMain`으로 fetch한 뒤 `goalHead`가 읽는 remote-tracking `<remote>/<project.branch>`, 없으면 엔진 소유 `refs/theora/<branch>`다. fetch 실패는 WARN 뒤 가진 ref를 쓴다. 새 worktree와 이어받기·구현 재진입은 같은 선택 지점을 지나므로 엔진 밖 push도 별도 수동 확인 없이 다음 attempt에 반영한다. 사용자 로컬 브랜치 head를 게시 결과의 정본으로 쓰지 않는다. 비교 attempt는 준비·이어받기·재시작 모두 `compare.base`를 고정 head로 쓴다.
 
 비어 있지 않은 Goal 설계는 Task admission 전에 발행한다. 엔진은 merge 잠금을 `TryLock`으로 잡고 통합 head를 갱신한 뒤 integration worktree에서 `docs/design/<goal>.md` 한 파일만 쓴다. commit 제목은 `Design <goal-id>`, 빈 줄 뒤 본문은 `Design-Hash: <원문 SHA-256>`이며 gate하지 않는다. 이미 발행했는지는 fetch한 head의 가장 최근 `Design <goal-id>` commit의 `Design-Hash`만 본다. 파일 내용으로 판단하지 않으므로 Task가 리뷰를 거쳐 고친 설계를 되돌리지 않으며, 설계 A→B→A 갱신은 A를 다시 발행한다.
 
@@ -164,7 +164,7 @@ run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejec
 
 ### 4.5 동시성과 스케줄러
 
-- 새 attempt는 `max_parallel_tasks`를 넘겨 시작하지 않는다 (§11). 수를 낮춰 이미 넘친 점유는 종료하면서 줄어들며, 낮추는 것만으로 멈추지 않는다. 같은 Task의 attempt를 동시에 둘 시작하지 않는다. implement·gate·review는 Task 간 병렬이고 merge만 전역 mutex로 직렬이다.
+- 새 attempt는 `max_parallel_tasks`를 넘겨 시작하지 않는다 (§11). `Deps.Slots`가 있으면 `Available()`이 돌려주는 이 프로젝트의 한도(합친 한도에서 다른 프로젝트 점유를 뺀 값)를 자리 양보와 admission에 함께 쓴다. 실제 dispatch 직전에 `Take(n)`으로 그룹 전체를 한꺼번에 얻고, 거부되면 그 그룹은 시작하지 않는다. 비교 그룹의 일부만 자리를 얻지 않는다. 띄우지 못한 예약은 즉시, 띄운 job의 자리는 worker가 종료할 때 `Give(n)`으로 돌려준다. 슬롯 공급자는 취득·반납을 mutex 아래 직렬화하고 반납 뒤 모든 프로젝트를 깨운다. nil이면 설정 한도만 쓰는 프로젝트 단독 동작이다. 수를 낮춰 이미 넘친 점유는 종료하면서 줄어들며, 낮추는 것만으로 멈추지 않는다. 같은 Task의 attempt를 동시에 둘 시작하지 않는다. implement·gate·review는 Task 간 병렬이고 merge만 전역 mutex로 직렬이다.
 - touches는 `\`를 `/`로 바꾸고 소문자화·clean한 경로의 양방향 포함으로 배제한다. 이 비교 안에서만 끝 `/`를 떼며, 루트는 전체 경로를 포함하고 나머지는 같거나 부모 경로 뒤 `/`로 이어진 자식만 포함한다. 파일 이름이 이어지는 다른 파일·디렉터리까지 잠그지 않기 위해서다. `limits.shared_paths`는 shared 경로가 선언을 포함할 때만 배타 경로에서 빼며, shared를 포함하는 넓은 선언은 남긴다. 선언이 전부 shared면 다른 Task를 막거나 막히지 않는다. 빈 touches가 저장된 Task는 혼자 실행한다. 새 Task의 touches는 필수다. 권한인 allowed·lane paths는 파일 묶음을 이름 접두로 허용하므로 정규화에서 끝 `/`를 보존한 이름 접두 판정을 쓴다. touches의 allowed 포함 검사·쓰기 허용·lane 겹침과 잠금·설계 리뷰의 관련 Task 판정도 이 이름 접두 관계를 쓴다. touches 배제는 스케줄링이지 쓰기 금지가 아니며 선언 밖 변경은 리뷰 입력에 표시한다.
 - 점유는 running Task에서 `continued`에만 있고 `active`에는 없는 멈춘 attempt를 뺀 것이다. active 없는 continued는 후보이지 점유가 아니다. 새 후보와 허용된 이어 가기의 시작·보류·멈춤은 정렬된 후보를 한 번 탐색해 함께 정한다. 계약 1의 순서는 §4.10, 계약 0의 순서는 그 소절을 따른다. 계약 1의 process continued는 같은 Goal 우선순위 안에서 새 후보보다 먼저 자리와 touches를 받는다. 선택된 paused는 새 후보보다 무조건 앞세우지 않는다. 반쯤 고친 worktree의 파일을 다른 Task가 먼저 고쳐 head sync와 충돌 round 비용이 생기는 것을 줄이기 위해서다.
 - 비교 Task(`Compare != ""`, `Isolated`)는 touches 배제를 양방향으로 건너뛰되 같은 Task 중복은 금지한다. 같은 `Pair`의 ready arm은 남은 슬롯이 그 수 이상일 때 같은 Tick에 모두 dispatch한다. 부족하면 그 그룹을 건너뛰고 뒤 후보를 본다. ready arm 하나라도 실행 범위·선택에서 빠지면 그룹 전부 보류한다. running·done·blocked인 arm은 그 수에 세지 않아 다음 attempt가 홀로 시작할 수 있다. 비교 선택을 읽는 동안 generation이 바뀌면 그룹을 보류하며, 그룹 승인 뒤 arm 사이의 종료는 그 그룹을 일부만 시작시키지 않는다.
@@ -177,7 +177,7 @@ run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejec
 
 엔진은 시작 시 한 번, 이후에는 wake를 받아 Tick한다. 주기 tick 타이머는 없다. wake 전달·자기 시각 예약·프로세스 종료·재빌드와 교체의 소유권은 §15를 참고한다. Tick의 순서는 다음과 같다 (`core/engine/scheduler.go`).
 
-1. 수동 다시 확인 요청의 fetch(`reloadMain`), 설정 다시 읽기.
+1. 수동 다시 확인 요청의 fetch(`reloadMain`), 설정과 판본 읽기. 같은 판본은 엔진별로 재적용하지 않는다.
 2. `e.mu` 아래 최초 reset, designer 중단·Task 중단 처리, 완료 수집. 엔진이 정지 중이면 여기서 끝낸다.
 3. 회고 카드 동기화 시작, 실행 제어 읽기, 로컬 main 전진, 설계 발행, curator, 재빌드·교체 판정. 교체 대기 중이면 designer만 시작하고 admission을 하지 않는다.
 4. ready 계산, Goal review 처리·시작. `canStart`가 참이면 brief → designer → (ancillary 허용 시) retro → Maestro를 확인하고 빈 슬롯만큼 attempt를 시작한다.

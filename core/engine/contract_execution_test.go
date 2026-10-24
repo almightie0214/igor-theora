@@ -1,11 +1,19 @@
 package engine
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func caseExecutionAdmission(t *testing.T) {
@@ -248,5 +256,219 @@ func executionSQL(t *testing.T, f *fixture, query string, args ...any) {
 	}()
 	if _, err := db.ExecContext(f.ctx, query, args...); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type slotBook struct {
+	mu          sync.Mutex
+	limit, used int
+	deny        bool
+	afterTake   func()
+}
+
+func (s *slotBook) Available() int { return s.limit }
+func (s *slotBook) Take(n int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.deny || s.used+n > s.limit {
+		return false
+	}
+	s.used += n
+	if s.afterTake != nil {
+		s.afterTake()
+	}
+	return true
+}
+func (s *slotBook) Give(n int) { s.mu.Lock(); defer s.mu.Unlock(); s.used -= n }
+func (s *slotBook) count() int { s.mu.Lock(); defer s.mu.Unlock(); return s.used }
+
+func caseSharedSlotReservations(t *testing.T) {
+	t.Run("shared availability drives priority yield", func(t *testing.T) {
+		f := newFixture(t, oneTask(), nil)
+		addExecutionGoal(t, f, "high", controlTasks("high"), nil)
+		activateExecution(t, f)
+		selectExecution(t, f, "goal", "start", "g1")
+		book := &slotBook{limit: 1}
+		f.e.deps.Slots = book
+		low, _ := holdControlTask(f, "t1")
+		high, _ := holdControlTask(f, "high")
+		f.tick()
+		awaitSignal(t, f.waitCtx, low)
+		j := f.e.active[taskKey{"g1", "t1"}]
+		selectExecution(t, f, "goal", "start", "high")
+		setSchedulingPriority(t, f, []string{"high"})
+		f.tick()
+		if !j.userStop {
+			t.Fatal("priority ignored shared availability")
+		}
+		awaitAttempt(f, j)
+		f.tick()
+		awaitSignal(t, f.waitCtx, high)
+		if book.count() != 1 || f.task("t1").Status != graph.Paused {
+			t.Fatal("shared priority admission", book.count(), f.task("t1"))
+		}
+	})
+	t.Run("pair denied atomically and returned on finish", func(t *testing.T) {
+		f := newCompareFixture(t, "t1", "t2")
+		book := &slotBook{limit: 2, deny: true}
+		f.e.deps.Slots = book
+		f.tick()
+		if len(f.e.active) != 0 || book.count() != 0 {
+			t.Fatal("denied pair occupied slots", f.e.active, book.count())
+		}
+		book.deny = false
+		first, _ := holdControlTask(f, "t1")
+		// Comparison tasks use their pinned model.
+		f.provider.set("t1/arm-a", f.provider.scripts["t1/implementer"])
+		second, _ := holdControlTask(f, "t2")
+		f.provider.set("t2/arm-a", f.provider.scripts["t2/implementer"])
+		f.tick()
+		awaitSignal(t, f.waitCtx, first)
+		awaitSignal(t, f.waitCtx, second)
+		if book.count() != 2 {
+			t.Fatal("pair not reserved", book.count())
+		}
+		if err := f.e.Leave(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		if book.count() != 0 {
+			t.Fatal("finished jobs kept slots", book.count())
+		}
+	})
+	t.Run("selection change returns unused reservation", func(t *testing.T) {
+		f := newFixture(t, oneTask(), nil)
+		activateExecution(t, f)
+		selectExecution(t, f, "project", "start", "")
+		book := &slotBook{limit: 1, afterTake: func() { selectExecution(t, f, "project", "stop", "") }}
+		f.e.deps.Slots = book
+		f.tick()
+		if len(f.e.active) != 0 || book.count() != 0 {
+			t.Fatal("unused slot leaked", book.count())
+		}
+		book.afterTake = nil
+		selectExecution(t, f, "project", "start", "")
+		f.done()
+		if book.count() != 0 {
+			t.Fatal("completed slot leaked", book.count())
+		}
+	})
+	t.Run("dispatch error returns reservation", func(t *testing.T) {
+		f := newFixture(t, oneTask(), nil)
+		book := &slotBook{limit: 1}
+		f.e.deps.Slots = book
+		executionSQL(t, f, `CREATE TRIGGER deny_start BEFORE UPDATE ON tasks WHEN NEW.status='running' BEGIN SELECT RAISE(FAIL,'start denied'); END`)
+		if err := f.e.Tick(f.ctx); err == nil {
+			t.Fatal("dispatch unexpectedly succeeded")
+		}
+		if book.count() != 0 {
+			t.Fatal("failed dispatch leaked slot", book.count())
+		}
+		executionSQL(t, f, "DROP TRIGGER deny_start")
+		f.done()
+	})
+}
+
+func caseHostStateRouting(t *testing.T) {
+	f := newFixture(t, nil, nil)
+	var host HostState
+	f.e.deps.HostState = func(s HostState) error { host = s; return nil }
+	f.e.stateAuth(true, "codex")
+	f.e.statePush(true)
+	f.e.stateTouchWaits(map[string][]string{"g/t": {"g/other"}})
+	if host.AuthPaused == nil || host.AuthPaused.Provider != "codex" || host.BinaryRevision != f.e.state.BinaryRevision {
+		t.Fatal("host observation missing", host)
+	}
+	data, err := os.ReadFile(filepath.Join(f.dir, ".theora", "data", "run.state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var local map[string]json.RawMessage
+	if err := json.Unmarshal(data, &local); err != nil {
+		t.Fatal(err)
+	}
+	if local["auth_paused"] != nil || local["binary_revision"] != nil || local["rebuild"] != nil || local["push_failed"] == nil || local["touch_waits"] == nil {
+		t.Fatal("host and project observations mixed", string(data))
+	}
+	f.e.deps.HostState = func(HostState) error { return errors.New("host unavailable") }
+	f.e.statePush(false)
+	requireText(t, f.log.String(), "host run.state write failed")
+	if s := readState(t, f); s.PushFailed != nil {
+		t.Fatal("host failure blocked project state", s)
+	}
+}
+
+func TestProjectProviderKeys(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"", "project-a"} {
+		t.Run(key, func(t *testing.T) {
+			f := newFixture(t, oneTask(), nil)
+			f.deps.ProjectKey = key
+			f.e = New(f.deps)
+			f.done()
+			f.provider.mu.Lock()
+			defer f.provider.mu.Unlock()
+			for _, req := range f.provider.requests {
+				prefix := ""
+				if key != "" {
+					prefix = key + "/"
+				}
+				if !strings.HasPrefix(req.CacheKey, prefix+"g1/t1/a1/") || !strings.HasPrefix(req.RunID, prefix) {
+					t.Error("provider identity not namespaced", req.CacheKey, req.RunID)
+				}
+				if strings.TrimPrefix(req.RunID, prefix) == "" {
+					t.Error("run identity missing")
+				}
+			}
+		})
+	}
+}
+
+func TestProjectLeave(t *testing.T) {
+	t.Parallel()
+	t.Run("tick joins without deadline", func(t *testing.T) { checkProjectLeave(t, false) })
+	t.Run("Run joins before returning", func(t *testing.T) { checkProjectLeave(t, true) })
+}
+
+func checkProjectLeave(t *testing.T, run bool) {
+	f := newFixture(t, oneTask(), nil)
+	entered, cancelled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		close(entered)
+		<-ctx.Done()
+		close(cancelled)
+		<-release
+		return codex.Response{}, ctx.Err()
+	})
+	var runDone chan error
+	if run {
+		runDone = make(chan error, 1)
+		go func() { runDone <- f.e.Run(f.ctx) }()
+	} else {
+		f.tick()
+	}
+	awaitSignal(t, f.waitCtx, entered)
+	left := make(chan error, 1)
+	go func() { left <- f.e.Leave(f.ctx) }()
+	awaitSignal(t, f.waitCtx, cancelled)
+	if !run {
+		// Direct Leave creates its join context before cancelling this worker.
+		f.clock.advance(31 * time.Second)
+	}
+	close(release)
+	if err := awaitSignal(t, f.waitCtx, left); err != nil {
+		t.Fatal(err)
+	}
+	if runDone != nil {
+		awaitSignal(t, f.waitCtx, runDone)
+	}
+	for _, run := range f.runs("t1") {
+		if run.Status == "running" {
+			t.Fatal("left with an open run", run)
+		}
+	}
+	before := len(f.runs("t1"))
+	f.tick()
+	if len(f.runs("t1")) != before {
+		t.Fatal("left project admitted work")
 	}
 }

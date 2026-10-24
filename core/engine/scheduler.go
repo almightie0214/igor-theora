@@ -17,6 +17,9 @@ func (e *Engine) Tick(ctx context.Context) (err error) {
 	e.reloadSettings(ctx)
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.stopping {
+		return nil
+	}
 	defer func() {
 		if err == nil && !e.stopping {
 			err = e.planRetroWake(ctx)
@@ -41,9 +44,11 @@ func (e *Engine) Tick(ctx context.Context) (err error) {
 	if err := e.collectCompleted(ctx); err != nil {
 		return err
 	}
-	if e.stopping {
-		return nil
-	}
+	return e.schedule(ctx)
+}
+
+// Called under mu after startup, stop requests and completed work have been collected.
+func (e *Engine) schedule(ctx context.Context) error {
 	if err := e.startCardSync(ctx); err != nil {
 		return err
 	}
@@ -60,7 +65,7 @@ func (e *Engine) Tick(ctx context.Context) (err error) {
 	if err := e.checkRebuild(ctx); err != nil {
 		return err
 	}
-	if e.switching != nil {
+	if e.switching != nil || (e.deps.Switch != nil && e.deps.Switch.Pending()) {
 		// Design turns are user-facing; the switch waits for them via readWorkersActive.
 		return e.startDesigner(ctx)
 	}
@@ -131,7 +136,11 @@ func (e *Engine) admit(ctx context.Context) error {
 	}
 	candidates, occupied = e.controlCandidates(ready, running)
 	limits = e.settings().Limits
-	plan, err := e.priorityAdmission(ctx, candidates, occupied, limits.MaxParallelTasks, limits.SharedPaths)
+	limit := limits.MaxParallelTasks
+	if e.deps.Slots != nil {
+		limit = e.deps.Slots.Available()
+	}
+	plan, err := e.priorityAdmission(ctx, candidates, occupied, limit, limits.SharedPaths)
 	if err != nil {
 		return err
 	}
@@ -335,7 +344,11 @@ func (e *Engine) launch(ctx context.Context, task graph.Task, prior *attemptStat
 		if e.beforeAttempt != nil {
 			e.beforeAttempt()
 		}
-		j.done <- e.runAttempt(workCtx, a, prior == nil)
+		result := e.runAttempt(workCtx, a, prior == nil)
+		if e.deps.Slots != nil {
+			e.deps.Slots.Give(1)
+		}
+		j.done <- result
 		e.Wake()
 	}()
 }
@@ -400,6 +413,14 @@ func (e *Engine) applyCompleted(ctx context.Context, task graph.Task, result out
 func (e *Engine) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	e.mu.Lock()
+	if e.stopping {
+		e.mu.Unlock()
+		return nil
+	}
+	e.runCancel, e.runDone = cancel, make(chan struct{})
+	defer close(e.runDone)
+	e.mu.Unlock()
 	e.providerMu.Lock()
 	e.runCtx = ctx
 	e.providerMu.Unlock()
@@ -425,11 +446,41 @@ func (e *Engine) Run(ctx context.Context) error {
 	}
 }
 
+// Leave keeps the Store owned until Run and all workers have stopped.
+func (e *Engine) Leave(ctx context.Context) error {
+	e.mu.Lock()
+	e.leaving, e.stopping = true, true
+	cancel, done := e.runCancel, e.runDone
+	if cancel != nil {
+		cancel()
+	}
+	e.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+	return e.stop(ctx)
+}
+
 func (e *Engine) stop(parent context.Context) error {
+	e.stopMu.Lock()
+	defer e.stopMu.Unlock()
+	if e.stopped {
+		return e.stopResult
+	}
 	e.mu.Lock()
 	e.stopping = true
-	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
+	ctx := context.WithoutCancel(parent)
+	cancel := func() {}
+	if !e.leaving {
+		ctx, cancel = e.deps.Clock.WithTimeout(ctx, 30*time.Second)
+	}
 	defer cancel()
+	e.stopResult = e.stopWorkers(ctx)
+	return e.stopResult
+}
+
+// Called with mu held; releases it before joining because Actions also take mu.
+func (e *Engine) stopWorkers(ctx context.Context) error {
 	reads := []*backgroundJob{e.maestro, e.approved, e.brief, e.curator, e.goalReview, e.retro, e.cardSync}
 	for _, j := range e.designers {
 		reads = append(reads, j)
@@ -469,6 +520,11 @@ func (e *Engine) stop(parent context.Context) error {
 	if err := waitBackground(ctx, reads...); err != nil {
 		return err
 	}
-	// A final tick records completed merges without admitting any new work.
-	return e.Tick(ctx)
+	e.stopped = true
+	e.mu.Lock()
+	defer e.tickDone()
+	defer e.mu.Unlock()
+	defer e.stateTouchWaits(map[string][]string{})
+	// Collect directly: a stopped engine never admits or reloads project work.
+	return e.collectCompleted(ctx)
 }
