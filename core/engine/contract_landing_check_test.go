@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"io"
 	"net"
@@ -500,6 +501,7 @@ func caseCheckRunFailures(t *testing.T) {
 
 func caseCheckLookAccess(t *testing.T) {
 	t.Parallel()
+	t.Run("images", checkLookImages)
 	f := newFixture(t, oneTask(), nil)
 	temp := t.TempDir()
 	dir := filepath.Join(f.dir, ".theora", "evidence", "g1", "check-1")
@@ -545,6 +547,53 @@ func caseCheckLookAccess(t *testing.T) {
 	})
 	if data, err := os.ReadFile(filepath.Join(dir, name)); err != nil || !bytes.Equal(data, pixels.Bytes()) {
 		t.Fatalf("saved bytes: %v", err)
+	}
+}
+
+func checkLookImages(t *testing.T) {
+	t.Parallel()
+	var pngData, jpegData, wideData bytes.Buffer
+	for _, row := range []struct {
+		out   *bytes.Buffer
+		width int
+	}{{&pngData, 2}, {&wideData, 2001}} {
+		if err := png.Encode(row.out, image.NewRGBA(image.Rect(0, 0, row.width, 2))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := jpeg.Encode(&jpegData, image.NewRGBA(image.Rect(0, 0, 2, 2)), nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		name, ext, mime string
+		data            []byte
+		valid           bool
+	}{
+		{"JPEG", ".jpg", "image/jpeg", jpegData.Bytes(), true},
+		{"MIME mismatch", ".jpg", "", pngData.Bytes(), false},
+		{"invalid configuration", ".png", "", append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 32)...), false},
+		{"oversized", ".png", "", append(pngData.Bytes(), make([]byte, 5*1024*1024+1-pngData.Len())...), false},
+		{"dimensions", ".png", "", wideData.Bytes(), false},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			f := newFixture(t, oneTask(), nil)
+			f.write("shot"+row.ext, string(row.data))
+			dir := filepath.Join(f.dir, ".theora", "evidence", "g1", "check-1")
+			look, _ := f.e.checkLook(f.dir, dir, "", "")
+			name, img, err := look(f.ctx, agent.LookRequest{Path: "shot" + row.ext})
+			if !row.valid {
+				if err == nil {
+					t.Fatal("invalid image accepted")
+				}
+				if name != "" {
+					t.Fatalf("invalid image assigned evidence %q", name)
+				}
+				return
+			}
+			if err != nil || name == "" || img.Mime != row.mime || !bytes.Equal(img.Data, row.data) {
+				t.Fatalf("image result: %q %s %v", name, img.Mime, err)
+			}
+		})
 	}
 }
 

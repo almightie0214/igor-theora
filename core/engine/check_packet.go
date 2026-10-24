@@ -6,11 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
-	_ "image/jpeg"
-	_ "image/png"
 	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -20,6 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type checkDefinition struct {
@@ -345,15 +342,8 @@ func checkImage(data []byte, ext string) (codex.Image, error) {
 	} else if !strings.EqualFold(ext, ".png") {
 		return codex.Image{}, errors.New("look requires PNG or JPEG")
 	}
-	if len(data) > 5*1024*1024 || http.DetectContentType(data) != mime {
-		return codex.Image{}, errors.New("look image exceeds 5 MiB or MIME does not match")
-	}
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil {
+	if err := store.CheckImage(mime, data); err != nil {
 		return codex.Image{}, err
-	}
-	if cfg.Width > 2000 || cfg.Height > 2000 {
-		return codex.Image{}, errors.New("look image dimensions exceed 2000 pixels")
 	}
 	return codex.Image{Mime: mime, Data: data}, nil
 }
