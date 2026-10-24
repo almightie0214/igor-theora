@@ -115,6 +115,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GoalDesignPublication — 등록 설계는 통합 head에 판본별로 게시하고 실패는 해당 Goal만 보류하며 Task가 바꾼 설계를 과거 판본으로 덮지 않는다. — DESIGN §4.3
 - GoalReview — 복수 Task Goal의 마지막 리뷰는 touches를 점유하지 않고 현재 결과 전체를 독립 판정해 pass면 바로 done으로, 지적이면 현재 allowed로 원자적으로 거른 지적 파일을 touches로 저장해 재기동 뒤에도 fix round의 잠금에 쓰며 비거나 상한을 넘으면 등록 합집합을 유지한다. — DESIGN §4.2·§4.3·§4.9
 - GoalRevert — 되돌림 Task의 새 worktree는 착륙 N을 base로 한 역방향 commit R에서 시작하고 무변경 submit·main 동기화·충돌 round·이어받기·prepare 직후 재기동이 이를 일반 후보처럼 처리하며 게시 범위 누락·불일치는 준비를 거부한다. — DESIGN §4.3-1·§4.3-3·§4.7·§4.8
+- LandingCheck — 착륙 확인 요청이 있는 done Goal을 정의의 앱으로 확인해 증거와 결과를 남기고, 실패를 한 번만 수정 Goal로 등록·시작하며, 정의·설계가 없거나 역할이 꺼지면 요청하지 않고 두 번 실패하면 포기한다. — DESIGN §12.10
 - GoalIssueCopy — issue는 로컬 Goal의 사본일 뿐이며 생성·댓글·checklist·닫기 실패나 응답 유실이 검증된 Task 병합을 취소하지 않는다. — DESIGN §4.3·§10
 - LocalMain — upstream 없는 프로젝트는 엔진 ref를 통합 head로 쓰고 사용자 main의 dirty·분기·다른 checkout을 덮지 않으며 가능한 경우에만 ff-only로 따라가고, 조상 판정 git 오류는 정상적인 뒤처짐 판정과 다른 WARN(exit_code 포함)을 남긴 후 1분 뒤 재시도하며 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. — DESIGN §4.3·§9·§15.3
 - Maestro — blocked·tell 사건은 제한된 슬롯 밖 Maestro가 이력과 실패 근거로 스스로 판정하고 human만 목적지로 허용하며 상담을 시작하지 않고 같은 Goal의 patch를 포함한 유효한 action만 원자 적용해 성공 뒤 wake하며 다른 Goal patch 거부 뒤에도 run을 계속하며 touches_required 후보는 엔진 goalHead tree에서 읽는다. — DESIGN §12.4·§10.4

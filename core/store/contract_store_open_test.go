@@ -65,8 +65,9 @@ func checkOpenPragmas(t *testing.T) {
 
 func checkRunsRebuildKeepsRows(t *testing.T) {
 	for _, cached := range []string{"native", "appended", "absent"} {
-		t.Run(cached, func(t *testing.T) { checkRunsRebuild(t, cached) })
+		t.Run(cached, func(t *testing.T) { checkRunsRebuild(t, cached, false) })
 	}
+	t.Run("only check absent", func(t *testing.T) { checkRunsRebuild(t, "native", true) })
 }
 
 func checkRunsRebuildFailureLeavesOriginal(t *testing.T) {
@@ -140,12 +141,18 @@ func checkRunsRebuildConcurrentOpen(t *testing.T) {
 func oldRunsStore(t *testing.T, path, cached string) *Store {
 	definition := strings.Replace(schema, ",'maestro','release'", "", 1)
 	definition = strings.Replace(definition, ",'design'", "", 1)
+	definition = strings.Replace(definition, ",'check'", "", 1)
 	return runsStoreWithDefinition(t, path, cached, definition)
 }
 
-func checkRunsRebuild(t *testing.T, cached string) {
+func checkRunsRebuild(t *testing.T, cached string, onlyCheck bool) {
 	path := filepath.Join(t.TempDir(), "core.sqlite3")
-	s := oldRunsStore(t, path, cached)
+	var s *Store
+	if onlyCheck {
+		s = runsStoreWithDefinition(t, path, cached, strings.Replace(schema, ",'check'", "", 1))
+	} else {
+		s = oldRunsStore(t, path, cached)
+	}
 	ref := addTasks(t, s)
 	before, events := seedOldRuns(t, s, ref, cached)
 	ctx := context.Background()
@@ -158,7 +165,7 @@ func checkRunsRebuild(t *testing.T, cached string) {
 		t.Fatal(err)
 	}
 	assertRunsRebuilt(t, s, ref, before, events)
-	for _, stage := range []string{"maestro", "design"} {
+	for _, stage := range []string{"maestro", "design", "check"} {
 		id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 2, Round: 1, Stage: stage, StartedAt: at})
 		if err != nil || id <= 200 {
 			t.Fatalf("%s insert / sequence: %d %v", stage, id, err)
