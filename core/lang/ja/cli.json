@@ -1,4 +1,10 @@
 {
+  "tell text must not be empty": "指示文は空にできません",
+  "answer must not be empty": "回答は空にできません",
+  "아직 시작하지 않은 Task는 goal update로 spec을 고친다": "まだ開始していない Task の spec は goal update で編集してください",
+  "Closed %d tasks\n": "%d 件のタスクをクローズしました\n",
+  "Updated %d items\n": "%d 件の項目を更新しました\n",
+  "closed %d tasks": "%d 件のタスクをクローズしました",
   "--cold-start에는 내부 자식과 부모 pid가 필요합니다": "--cold-startには内部子プロセスと親pidが必要です",
   "냉기동 부모 pid가 일치하지 않습니다": "コールドスタートの親pidが一致しません",
   "자식이 실행 계약 %d을 지원하지 않습니다": "子プロセスは実行契約%dに対応していません",

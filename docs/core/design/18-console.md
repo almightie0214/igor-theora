@@ -380,7 +380,7 @@ API가 사람에게 돌려주는 오류·안내 문구는 응답을 만들 때 �
 
 | POST 경로 | 입력·응답 및 경계 |
 |---|---|
-| `/task/answer`, `/task/retry`, `/task/tell`, `/task/grant`, `/goal/close` | 18.2의 form. 상태 검증·전이는 §4·§10이며 성공하면 엔진을 깨운다. |
+| `/task/answer`, `/task/retry`, `/task/tell`, `/task/grant`, `/goal/close` | 18.2의 form. 상태 검증·전이는 §4·§10이며 성공하면 엔진을 깨운다. Task 동작 오류와 close 완료 문구는 현재 언어로 표시하며 원인 오류를 유지한다. run 없는 tell 거부는 HTTP 409, 빈 tell·answer 입력은 HTTP 400을 유지한다. |
 | `/task/approve_run` | `{goal,task,seq,approve}`. 명령 승인/거부, 원래 질문·허용 명령 경계는 §7·§13. |
 | `/execution` | `{project,scope,action,target,expected_generation,enabled?}`. scope는 task/goal/project, target은 각각 g/t·g·빈 문자열. auto는 project·빈 target·boolean enabled 필수, start/stop에는 enabled 금지. project query를 쓰면 본문과 같아야 한다. 응답은 출처·범위·동작·대상·accepted와 가능한 generation·control·error이며 snapshot은 없다. |
 | `/execution/priority` | `{project,goals,expected_generation}`. goals는 순서 있는 Goal ID 목록이며 빈 목록은 우선순위를 비운다. `/execution`과 함께 query 제거·Store 열기 전에 실행 경계로 보내 등록된 외부 출처에도 닿는다. 같은 출처·Origin·Sec-Fetch-Site·64 KiB 본문 크기·`?project`와 본문 일치 검사 및 `consoleControl` 직렬화를 쓴다. 계약 1·generation과 Goal 목록 검증을 통과해야 저장하며 실패는 목록을 바꾸지 않는다(§5). 응답은 실행 명령과 같은 `{project,accepted,generation,control,error}` 형식이며 snapshot은 없다. 엔진을 띄우지 않고 부모가 살아 있으면 요청 출처의 엔진을 깨운다. |

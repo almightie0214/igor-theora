@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -177,7 +178,7 @@ func (c *consoleControl) uiWrite(w http.ResponseWriter, r *http.Request, target 
 			if err == nil {
 				c.wakeEngine(target.Path, target.Wake)
 			}
-			body = fmt.Sprintf("closed %d tasks", count)
+			body = fmt.Sprintf(lang.Text(lang.Current(), "closed %d tasks"), count)
 		} else {
 			code, err = taskCommand(r.Context(), target.Store, a)
 		}

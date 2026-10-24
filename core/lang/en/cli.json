@@ -1,4 +1,10 @@
 {
+  "tell text must not be empty": "tell text must not be empty",
+  "answer must not be empty": "answer must not be empty",
+  "아직 시작하지 않은 Task는 goal update로 spec을 고친다": "For a Task that has not started, edit its spec with goal update",
+  "Closed %d tasks\n": "Closed %d tasks\n",
+  "Updated %d items\n": "Updated %d items\n",
+  "closed %d tasks": "closed %d tasks",
   "--cold-start에는 내부 자식과 부모 pid가 필요합니다": "--cold-start requires an internal child and parent pid",
   "냉기동 부모 pid가 일치하지 않습니다": "Cold-start parent pid does not match",
   "자식이 실행 계약 %d을 지원하지 않습니다": "The child does not support execution contract %d",

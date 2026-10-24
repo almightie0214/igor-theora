@@ -131,6 +131,8 @@ issue는 사본이므로 등록을 막는 전제 조건이 아니다. hosting of
 
 같은 트랜잭션에서 최종 edge를 쓴 뒤 모든 새 edge(자동 edge 포함)의 선행 쪽으로 저장된 deps를 교차 Goal까지 거꾸로 따라 의존하는 Task에 닿으면 `cycle`로 전체를 롤백한다. `missing_dependency` 등 다른 검증 실패도 DB를 바꾸지 않는다. 새 Task는 파일 순서대로 T 번호를 받고 `Updated <n> items`에 추가 수가 포함된다. touches 변경은 다음 tick의 병렬 판정부터 적용하지만 running Task를 멈추지 않는다. 진행 중 attempt packet은 시작 때의 값이며 다음 packet 생성부터 등록본을 읽는다. 구현 근거는 `core/store/goal_update.go`, `goal_land.go`, `goal_review.go`다.
 
+CLI의 close·update 완료 문구와 콘솔의 close 완료 문구는 현재 언어로 표시하고, 기본 `ko`에서는 기존 영문 출력을 유지한다. Task 동작에서 반환한 오류는 CLI와 콘솔이 공유하는 명령 경계에서 원문 메시지 id로 번역하고 `Unwrap`으로 원인 오류를 유지한다. run 없는 Task의 tell 거부(`store.ErrTellNotStarted`)는 CLI exit 1·콘솔 HTTP 409이며, 빈 tell·answer 입력(`store.ErrTellEmpty`·`store.ErrAnswerEmpty`)은 CLI exit 2·콘솔 HTTP 400으로 언어와 관계없이 유지한다.
+
 `goal close`는 running Task가 있으면 거부한다. 나머지 미완료 Task(pending·ready·blocked·paused)를 attempt 유지한 blocked, reason `closed: <reason>`으로 바꾸고 done은 둔다. 닫힌 Task는 `task retry`로 다시 열 수 있다. `task tell`은 빈 text와 run 없는 Task를 거부하며 running을 포함한 모든 상태에서 최신 run에 지시를 기록한다. answer·retry·tell·grant·close·update는 각각 `store.Answer`·`Retry`·`Tell`·`GrantBudget`·`CloseGoal`·`UpdateGoal`을 `by="human"`으로 부른다. 의존 조회·전이·note 기록은 store 트랜잭션 안에서 처리한다 (§5·§12).
 
 `task approve`는 `store.ApproveRun(ref, seq, !deny, "human")`을 부르고 성공 후 wake한다. seq를 생략하면 결정 없는 요청의 seq·argv JSON 배열 원문·사유만 출력하고 결정 없이 exit 1이다. 사람이 본 요청 하나만 승인하게 하려는 경계다. `--deny`는 거부이며 이미 결정됨·만료 등 store 오류는 exit 1이다. 승인 자체는 명령 실행 완료가 아니며 유효성 재검사와 실행은 §12가 정한다 (`cmd/theora/tasks.go`의 `taskApproveCommand`).
