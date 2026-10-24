@@ -12,7 +12,8 @@ import (
 
 func consoleModuleDir(t *testing.T, fixtures ...string) string {
 	dir := t.TempDir()
-	table := mustConsoleAsset(t, "table.js")
+	languageURL := "data:text/javascript;base64," + base64.StdEncoding.EncodeToString(consoleLanguageModule("ko"))
+	table := strings.ReplaceAll(mustConsoleAsset(t, "table.js"), "'/static/lang.js'", "'"+languageURL+"'")
 	tableURL := "data:text/javascript;base64," + base64.StdEncoding.EncodeToString([]byte(table))
 	err := fs.WalkDir(consoleFiles, "console", func(rel string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -24,6 +25,9 @@ func consoleModuleDir(t *testing.T, fixtures ...string) string {
 		data, err := fs.ReadFile(consoleFiles, rel)
 		if err != nil {
 			return err
+		}
+		if rel == "console/table.js" {
+			data = []byte(strings.ReplaceAll(string(data), "'/static/lang.js'", "'"+languageURL+"'"))
 		}
 		return os.WriteFile(filepath.Join(dir, filepath.FromSlash(rel)), data, 0600)
 	})
@@ -76,7 +80,9 @@ func consoleModuleBundle(dir, rel, tableURL string) error {
 		return err
 	}
 	if name == "views.js" {
-		data = []byte(strings.Replace(string(data), "'./table.js'", "'"+tableURL+"'", 1))
+		languageURL := "data:text/javascript;base64," + base64.StdEncoding.EncodeToString(consoleLanguageModule("ko"))
+		text := strings.ReplaceAll(string(data), "'/static/lang.js'", "'"+languageURL+"'")
+		data = []byte(strings.Replace(text, "'./table.js'", "'"+tableURL+"'", 1))
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "console"), 0700); err != nil {
 		return err
