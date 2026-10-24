@@ -46,6 +46,8 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 		return goalIssueCommand(ctx, s, a, project, out, a.stderr)
 	case "goal close":
 		return closeGoalCommand(ctx, s, a, out)
+	case "goal revert":
+		return goalRevertCommand(ctx, s, a, out, openRevertRepository)
 	case "task approve":
 		return taskApproveCommand(ctx, s, a, out)
 	case "task retry", "task answer", "task tell", "task grant":

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -136,7 +137,7 @@ func caseUIRejectsForeignOrigin(t *testing.T) {
 func caseUIWriteNeedsPost(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
-	for _, path := range []string{"/task/answer", "/task/tell", "/task/retry", "/goal/close"} {
+	for _, path := range []string{"/task/answer", "/task/tell", "/task/retry", "/goal/close", "/goal/revert"} {
 		req := httptest.NewRequest("GET", "http://127.0.0.1:7470"+path, nil)
 		resp := httptest.NewRecorder()
 		uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t)).ServeHTTP(resp, req)
@@ -243,4 +244,31 @@ func uiPostStore(t *testing.T, state string) (string, *store.Store) {
 type uiPostCase struct {
 	action, state, target, text string
 	status                      int
+}
+
+func caseGoalRevertButton(t *testing.T) {
+	dir := consoleModuleDir(t, "console_dom_fixture.mjs")
+	writeTestFile(t, filepath.Join(dir, "goal_revert_test.mjs"), `
+import assert from 'node:assert/strict';
+import {boot,run,flush,$,document,goals,apiOverrides,writes} from './console_dom_fixture.mjs';
+boot('http://fixture.invalid/task/g/t?source=B&from=tasks&project=A');await flush();
+await run("detailTab('goal')");await flush();
+assert.equal(document.querySelector('[data-action="goal-revert"]'),null);
+goals[1].status='done';await run('loadGoal(true)');await flush();
+const button=()=>document.querySelector('[data-action="goal-revert"]');
+assert.ok(button());assert.equal(button().dataset.source,'B');assert.equal(button().dataset.goal,'g');
+button().click();await flush();assert.ok($('goal-revert-confirm').open);
+$('goal-revert-confirm').querySelector('[data-action="goal-revert-cancel"]').click();await flush();
+assert.equal(writes.length,0);assert.equal($('goal-revert-confirm'),null);
+button().click();await flush();
+apiOverrides.set('/goal/revert?project=B','BE-9\n');
+$('goal-revert-confirm').querySelector('[data-action="goal-revert-ok"]').click();await flush();
+assert.equal(writes.length,1);assert.equal(writes[0].url.pathname,'/goal/revert');
+assert.equal(writes[0].url.search,'?project=B');
+assert.equal(writes[0].options.headers['Content-Type'],'application/x-www-form-urlencoded');
+assert.equal(String(writes[0].options.body),'goal=g');
+assert.match($('toasts').textContent,/BE-9/);
+console.log('PASS done-only revert button, confirmation cancellation, form target source, result toast');
+`)
+	runConsoleBrowser(t, dir, "goal_revert_test.mjs")
 }

@@ -1,4 +1,6 @@
 {
+  "이 Goal의 착륙한 변경을 되돌리는 Goal을 등록하고 시작할까요?": "Register and start a Goal to revert this Goal’s landed changes?",
+  "되돌림 Goal {0} 시작을 요청했습니다.": "Start requested for revert Goal {0}.",
   "일시정지": "Pause",
   "시작": "Start",
   " 필요한 미완료 선행 Task도 함께 시작합니다.": " Required unfinished prerequisite Tasks will also start.",

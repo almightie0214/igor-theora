@@ -14,7 +14,7 @@ function paintGoal() {
  const box=$('goal-data');if(!box)return;
  const snapshotGoal=boardData()?.goals?.find(g=>g.id===state.goal.id && g.project===state.source);
  const control=state.task?.execution_control||snapshotGoal?.execution||state.goal.execution;
- const html=V.goalOverview({...state.goal,execution:control,execution_ui:bulkTarget('goal',state.source,state.goal.id,control)},state.selected,snapshotGoal?.issue_url);
+ const html=V.goalOverview({...state.goal,execution:control,execution_ui:bulkTarget('goal',state.source,state.goal.id,control)},state.selected,snapshotGoal?.issue_url)+(state.goal.status==='done'?'<div class="goal-close">'+V.actionButton(t('Goal 되돌리기'),'goal-revert',`data-goal="${V.esc(state.goal.id)}" data-source="${V.esc(state.source)}"`)+'</div>':'');
  if(box.innerHTML!==html){const focus=document.activeElement?.dataset.executionKey;box.innerHTML=html;if(focus)focusExecution(box,focus);}
 }
 async function loadGoal(force=false) {
@@ -168,3 +168,19 @@ posted('grant',{send:button=>{
  return post('/task/grant',{task:button.dataset.grantRef||state.taskRef,reason},source,true);
 }});
 posted('goal-close',{send:()=>post('/goal/close',{goal:state.taskRef.split('/')[0],reason:$('close-reason').value},state.source,true)});
+onAction('goal-revert',button=>{
+ if($('goal-revert-confirm'))return;
+ const dialog=document.createElement('dialog');dialog.id='goal-revert-confirm';
+ dialog.dataset.goal=button.dataset.goal;dialog.dataset.source=button.dataset.source;
+ dialog.innerHTML=V.dialogShell({title:t('Goal 되돌리기'),note:t('이 Goal의 착륙한 변경을 되돌리는 Goal을 등록하고 시작할까요?'),confirm:t('Goal 되돌리기'),cancelAction:'goal-revert-cancel',confirmAction:'goal-revert-ok'});
+ dialog.addEventListener('close',()=>{dialog.remove();returnFocus(button);});
+ document.body.append(dialog);dialog.showModal();
+});
+onAction('goal-revert-cancel',()=>{$('goal-revert-confirm')?.close();});
+posted('goal-revert-ok',{send:async()=>{
+ const dialog=$('goal-revert-confirm'), goal=dialog.dataset.goal, source=dialog.dataset.source;
+ dialog.close();
+ const result=await post('/goal/revert',{goal},source,true);
+ toast(t('되돌림 Goal {0} 시작을 요청했습니다.',result.message.trim()),'info');
+ return result;
+}});
