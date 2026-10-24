@@ -303,22 +303,22 @@ func languageCliTaskGoals(t *testing.T) {
 func languageCliTaskErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name, command, text, english string
-		cause                       error
-		exit, status                int
+		cause                        error
+		exit, status                 int
 	}{
 		{"unstarted-tell", "tell", "instruction", "For a Task that has not started, edit its spec with goal update", store.ErrTellNotStarted, 1, http.StatusConflict},
 		{"empty-tell", "tell", " \t", "tell text must not be empty", store.ErrTellEmpty, 2, http.StatusBadRequest},
 		{"empty-answer", "answer", " \t", "answer must not be empty", store.ErrAnswerEmpty, 2, http.StatusBadRequest},
 	} {
+		language := lang.Current()
+		want := lang.Text(language, tc.cause.Error())
+		if language == "en" && want != tc.english || language != "en" && language != "ko" && want == tc.cause.Error() {
+			t.Fatal("missing task guidance translation", language, want)
+		}
 		t.Run(tc.name, func(t *testing.T) {
 			dir, s := projectStore(t)
 			ref := seedTask(t, s)
 			ctx := contractContext(t)
-			language := lang.Current()
-			want := lang.Text(language, tc.cause.Error())
-			if language == "en" && want != tc.english || language != "en" && language != "ko" && want == tc.cause.Error() {
-				t.Fatal("missing task guidance translation", language, want)
-			}
 			code, out, stderr := invoke(t, dir, "task", tc.command, "g/t", tc.text)
 			if code != tc.exit || out != "" || !strings.Contains(stderr, want) {
 				t.Fatal("CLI task guidance", code, out, stderr)
