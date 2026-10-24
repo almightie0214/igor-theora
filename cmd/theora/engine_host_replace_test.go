@@ -46,12 +46,31 @@ func hostRestartObservation(t *testing.T) {
 	}
 }
 
+func hostCancelledCandidate(t *testing.T) {
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, joined := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(contractContext(t))
+		r := hostReplace{pending: true, since: at, now: func() time.Time { return at }}
+		x := &hostSwitchFixture{safe: true}
+		projects := []hostSwitchEngine{x}
+		if joined {
+			projects = nil
+		}
+		cancel()
+		ready, err := r.decide(ctx, projects)
+		if ready || !errors.Is(err, context.Canceled) || x.cancelled {
+			t.Fatalf("cancelled host committed replacement after joined=%v: ready=%v err=%v cancelled=%v", joined, ready, err, x.cancelled)
+		}
+	}
+}
+
 func TestHostReplace(t *testing.T) {
 	t.Run("host restart observation after project shutdown", hostRestartObservation)
 	t.Run("source handoff", hostSourceHandoff)
 	t.Run("pending candidate survives source departure", hostPendingCandidate)
 	t.Run("source project", hostBuildSource)
 	t.Run("pending holds admission", hostPendingAdmission)
+	t.Run("cancelled pending candidate", hostCancelledCandidate)
 	for _, tc := range []struct {
 		name       string
 		safe       bool
