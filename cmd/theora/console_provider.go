@@ -55,13 +55,18 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte,
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.closing || c.ctx.Err() != nil {
+		return nil, 409, errors.New(lang.Text(language, "UI가 종료 중입니다"))
+	}
 	if c.login {
 		return nil, 409, errors.New(lang.Text(language, "로그인이 진행 중이다"))
 	}
+	c.workWG.Add(1)
 	c.login = true
 	c.signals.change(c.home, []string{"login"})
 	urls, done := make(chan string, 1), make(chan error, 1)
 	go func() {
+		defer c.workWG.Done()
 		err := c.loginRun(c.ctx, p.ID, c.home, loginURLWriter{urls})
 		c.mu.Lock()
 		c.login = false

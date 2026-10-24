@@ -66,14 +66,14 @@ func (c *consoleControl) portalLogin(ctx context.Context, data []byte, target co
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.portalClosing || c.ctx.Err() != nil {
+	if c.closing || c.ctx.Err() != nil {
 		return nil, 409, errors.New(lang.Text(language, "UI가 종료 중입니다"))
 	}
 	if c.portalLogins == nil {
 		c.portalLogins = map[string]portalLoginState{}
 	}
 	c.portalLogins[input.Key] = portalLoginState{Pending: true}
-	c.portalWG.Add(1)
+	c.workWG.Add(1)
 	c.signals.change(c.home, []string{"login"})
 	admitted = true
 	go c.runPortalLogin(input.Provider, input.Key, session, target, release)
@@ -82,7 +82,7 @@ func (c *consoleControl) portalLogin(ctx context.Context, data []byte, target co
 
 func (c *consoleControl) runPortalLogin(provider, key, session string, target consoleTarget, release func() error) {
 	language := lang.Current()
-	defer c.portalWG.Done()
+	defer c.workWG.Done()
 	err := c.savePortalLogin(provider, key, session)
 	if err == nil {
 		// Reuse the manual query path; a stopped engine is not a login failure.
@@ -187,12 +187,4 @@ func portalCookies(cookies []cdpCookie, host string) []codex.PortalCookie {
 		result = append(result, next)
 	}
 	return result
-}
-
-func (c *consoleControl) joinPortalLogins() {
-	// Serialize the last admission with Wait: an HTTP handler may still be exiting.
-	c.mu.Lock()
-	c.portalClosing = true
-	c.mu.Unlock()
-	c.portalWG.Wait()
 }

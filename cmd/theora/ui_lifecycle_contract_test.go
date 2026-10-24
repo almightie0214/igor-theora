@@ -3,9 +3,15 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -202,6 +208,312 @@ func uiInstalledRevision(t *testing.T) {
 				t.Fatal("readiness", got, tc.want)
 			}
 		})
+	}
+}
+
+func caseUIShutdown(t *testing.T) {
+	for _, tc := range []struct {
+		name                     string
+		forced, stop, startError bool
+	}{
+		{name: "graceful restart"},
+		{name: "forced restart", forced: true},
+		{name: "forced stop", forced: true, stop: true},
+		{name: "launch failure", forced: true, startError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testHome(t)
+			launchErr := errors.New("launch failed")
+			f := newUIShutdown(t, func(f *uiShutdownTest) {
+				if tc.startError {
+					f.startError = launchErr
+				}
+			})
+			var conn net.Conn
+			if tc.forced {
+				conn = f.partial(t)
+			}
+			path := "/ui/restart"
+			if tc.stop {
+				path = "/ui/stop"
+			}
+			f.post(t, path, "{}")
+			if tc.forced {
+				f.forced(t, conn)
+			}
+			want := error(nil)
+			if tc.startError {
+				want = launchErr
+			}
+			f.finish(t, want, !tc.stop)
+			// An active ctx isolates the closed-admission rule from cancellation.
+			f.c.ctx = contractContext(t)
+			f.c.loginRun = func(context.Context, string, string, io.Writer) error {
+				t.Error("closed UI started OAuth")
+				return errors.New("unexpected login")
+			}
+			checkUIClosedAdmission(t, f.c)
+			select {
+			case log := <-f.logs:
+				t.Fatal("unexpected shutdown warning", log)
+			default:
+			}
+		})
+	}
+}
+
+func caseUIShutdownWork(t *testing.T) {
+	for _, kind := range []string{"OAuth", "write"} {
+		t.Run(kind, func(t *testing.T) {
+			testHome(t)
+			entered, canceled, release, ended := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			unblock := func() { once.Do(func() { close(release) }) }
+			t.Cleanup(unblock)
+			f := newUIShutdown(t, func(f *uiShutdownTest) {
+				f.workEnded = ended
+				hold := func(ctx context.Context) {
+					close(entered)
+					<-ctx.Done()
+					close(canceled)
+					select {
+					case <-release:
+					case <-contractContext(t).Done():
+					}
+					close(ended)
+				}
+				if kind == "OAuth" {
+					f.c.loginRun = func(ctx context.Context, _, _ string, out io.Writer) error {
+						fmt.Fprintln(out, "https://login.invalid/")
+						hold(ctx)
+						return ctx.Err()
+					}
+				} else {
+					f.c.projectAdd = func(ctx context.Context, _ arguments, _ string, _ io.Writer) (int, error) {
+						hold(ctx)
+						return 1, ctx.Err()
+					}
+				}
+			})
+			// Unblock before the fixture cleanup joins its still-running work.
+			defer unblock()
+			requestDone := make(chan struct{})
+			if kind == "OAuth" {
+				f.post(t, "/provider/connect", `{"provider":"codex"}`)
+				close(requestDone)
+			} else {
+				go func() {
+					defer close(requestDone)
+					resp, err := f.request(t, "POST", "/project/add", fmt.Sprintf(`{"name":"new","path":%q}`, t.TempDir()))
+					if err == nil {
+						resp.Body.Close()
+						t.Error("held write was not disconnected")
+					}
+				}()
+			}
+			awaitSignal(t, entered)
+			conn := f.partial(t)
+			f.post(t, "/ui/restart", "{}")
+			awaitSignal(t, canceled)
+			f.forced(t, conn)
+			select {
+			case <-f.done:
+				t.Fatal("UI returned before work finished")
+			default:
+			}
+			checkUIClosedAdmission(t, f.c)
+			unblock()
+			awaitSignal(t, requestDone)
+			f.finish(t, nil, true)
+		})
+	}
+}
+
+func checkUIClosedAdmission(t *testing.T, c *consoleControl) {
+	_, code, err := c.provider(contractContext(t), "/provider/connect", []byte(`{"provider":"codex"}`), consoleTarget{Path: c.home})
+	if code != 409 || err == nil || err.Error() != "UI가 종료 중입니다" {
+		t.Fatal(code, err)
+	}
+	called := false
+	h := c.handler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
+	r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":2}`)
+	if r.Code != 503 || called || !strings.Contains(r.Body.String(), "UI가 종료 중입니다") {
+		t.Fatal(r.Code, r.Body, called)
+	}
+}
+
+type uiShutdownTest struct {
+	c          *consoleControl
+	address    string
+	client     *http.Client
+	done       chan error
+	logs       chan string
+	starts     int
+	startError error
+	workEnded  <-chan struct{}
+}
+
+func newUIShutdown(t *testing.T, configure func(*uiShutdownTest)) *uiShutdownTest {
+	project, s := projectStore(t)
+	ctx, cancel := context.WithCancel(contractContext(t))
+	c := newConsoleControl(ctx, project, "", newConsoleSignals())
+	c.shutdownWait = 20 * time.Millisecond
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f := &uiShutdownTest{c: c, address: address, client: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}, done: make(chan error, 1), logs: make(chan string, 4)}
+	c.logger = slog.New(slog.NewJSONHandler(accountLogSink(func(data []byte) { f.logs <- string(data) }), nil))
+	ready := make(chan struct{})
+	var once sync.Once
+	c.engineState = func(context.Context, string) (consoleRow, error) {
+		once.Do(func() { close(ready) })
+		return consoleRow{"state": "stopped"}, nil
+	}
+	c.start = func(binary string, args []string, dir, log string) (int, func() error, error) {
+		f.starts++
+		if binary != c.binary || !reflect.DeepEqual(args, []string{"ui"}) || dir != project || log != "ui.log" {
+			t.Error(binary, args, dir, log)
+		}
+		if f.workEnded != nil {
+			select {
+			case <-f.workEnded:
+			default:
+				t.Error("launched before UI work ended")
+			}
+		}
+		f.cleaned(t)
+		return 1, func() error { return nil }, f.startError
+	}
+	configure(f)
+	closed := make(chan struct{})
+	go func() { defer close(closed); f.done <- c.serveConsole(ctx, cancel, s, address, "") }()
+	t.Cleanup(func() { cancel(); c.joinWork(); <-closed; f.client.CloseIdleConnections() })
+	select {
+	case <-ready:
+	case err := <-f.done:
+		t.Fatal("UI startup failed", err)
+	case <-contractContext(t).Done():
+		t.Fatal("UI startup timed out")
+	}
+	if readUIPID(runtimePath(project, "ui.pid")) != os.Getpid() {
+		t.Fatal("missing live UI pid")
+	}
+	path, err := changeAddressPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal("missing live change hub", err)
+	}
+	return f
+}
+
+func (f *uiShutdownTest) request(t *testing.T, method, path, body string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(contractContext(t), method, "http://"+f.address+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return f.client.Do(req)
+}
+
+func (f *uiShutdownTest) post(t *testing.T, path, body string) {
+	resp, err := f.request(t, "POST", path, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatal(path, resp.StatusCode, string(data), err)
+	}
+}
+
+func (f *uiShutdownTest) partial(t *testing.T) net.Conn {
+	conn, err := (&net.Dialer{}).DialContext(contractContext(t), "tcp", f.address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	if deadline, ok := t.Deadline(); ok {
+		_ = conn.SetDeadline(deadline)
+	}
+	if _, err := io.WriteString(conn, "GET / HTTP/1.1\r\nHost:"); err != nil {
+		t.Fatal(err)
+	}
+	// A subsequent complete request puts the partial connection inside Serve's accept loop before exit.
+	resp, err := f.request(t, "GET", "/run", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatal(resp.StatusCode, err)
+	}
+	return conn
+}
+
+func (f *uiShutdownTest) forced(t *testing.T, conn net.Conn) {
+	select {
+	case line := <-f.logs:
+		if !strings.Contains(line, `"level":"WARN"`) || !strings.Contains(line, `"msg":"ui shutdown forced"`) || !strings.Contains(line, `"error":"context deadline exceeded"`) {
+			t.Fatal(line)
+		}
+	case <-contractContext(t).Done():
+		t.Fatal("missing forced shutdown warning")
+	}
+	data, err := io.ReadAll(conn)
+	var networkError net.Error
+	if len(data) != 0 || errors.As(err, &networkError) && networkError.Timeout() {
+		t.Fatal("partial connection not closed", string(data), err)
+	}
+}
+
+func (f *uiShutdownTest) finish(t *testing.T, want error, started bool) {
+	select {
+	case err := <-f.done:
+		if !errors.Is(err, want) {
+			t.Fatal("UI result", err, want)
+		}
+	case <-contractContext(t).Done():
+		t.Fatal("UI did not finish")
+	}
+	count := 0
+	if started {
+		count = 1
+	}
+	if f.starts != count {
+		t.Fatal("UI launches", f.starts, count)
+	}
+	f.cleaned(t)
+}
+
+func (f *uiShutdownTest) cleaned(t *testing.T) {
+	assertFileAbsent(t, runtimePath(f.c.home, "ui.pid"))
+	path, err := changeAddressPath()
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Error("change hub still published", err)
+	}
+	listener, err := net.Listen("tcp", f.address)
+	if err != nil {
+		t.Error("UI listener still held", err)
+	} else {
+		listener.Close()
+	}
+	f.c.signals.mu.Lock()
+	defer f.c.signals.mu.Unlock()
+	if len(f.c.signals.notices) != 0 {
+		t.Error("project watches still subscribed")
 	}
 }
 
