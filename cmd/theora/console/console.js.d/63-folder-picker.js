@@ -35,7 +35,7 @@ function paintFolders(dialog,scroll=false) {
  const row=folderRow(dialog,dialog.folder.selected)||list.querySelector('[role=treeitem]');
  if(focused)row?.focus({preventScroll:true});
  if(scroll)row?.scrollIntoView({block:'nearest'});
- dialog.querySelector('#folder-path').textContent=dialog.folder.selected||'폴더를 고르세요';folderControls(dialog);
+ dialog.querySelector('#folder-path').textContent=dialog.folder.selected||t('폴더를 고르세요');folderControls(dialog);
 }
 function selectFolder(dialog,path) {
  dialog.folder.selected=path;
@@ -148,8 +148,8 @@ function folderDialog(opener) {
  const project=$('project-dialog'),input=$('project-path');
  if($('folder-dialog') || !project?.open || project.busy || !input || opener.disabled)return;
  const dialog=document.createElement('dialog');dialog.id='folder-dialog';
- dialog.setAttribute('aria-label','폴더 찾기');
- dialog.innerHTML=V.dialogShell({title:'폴더 찾기',body:V.folderForm(),confirm:'선택',cancelAction:'folder-cancel',confirmAction:'folder-pick'});
+ dialog.setAttribute('aria-label',t('폴더 찾기'));
+ dialog.innerHTML=V.dialogShell({title:t('폴더 찾기'),body:V.folderForm(),confirm:t('선택'),cancelAction:'folder-cancel',confirmAction:'folder-pick'});
  dialog.folder={nodes:new Map(),roots:[],selected:''};dialog.folderSerial=0;dialog.returnFocus=opener;dialog.projectInput=input;
  dialog.onclose=()=>{dialog.folderSerial++;dialog.remove();queueMicrotask(()=>returnFocus(dialog.returnFocus));};
  dialog.querySelector('#folder-name').addEventListener('keydown',event=>{

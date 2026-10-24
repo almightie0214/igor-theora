@@ -2,8 +2,8 @@ function paintPagePanel() {
  const project=screen==='projects' && state.projectOpen, priority=screen==='tasks' && state.priorityPanel;
  const panel=$('page-detail'), body=$('page-detail-body');
  panel.hidden=!!state.selected || !(project || priority);
- panel.setAttribute('aria-label',priority?'우선순위':'상세 분석');
- panel.querySelector('.panel-size').setAttribute('aria-label',priority?'우선순위 패널 폭':'프로젝트 상세 폭');
+ panel.setAttribute('aria-label',priority?t('우선순위'):t('상세 분석'));
+ panel.querySelector('.panel-size').setAttribute('aria-label',priority?t('우선순위 패널 폭'):t('프로젝트 상세 폭'));
  if(priority)paintPriority();
  else {
   const d=boardData(), p=state.projects.find(p=>p.id===(state.projectDetail||currentProject()));

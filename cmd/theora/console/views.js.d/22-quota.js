@@ -1,14 +1,14 @@
-const quotaReset=(at,now)=>`<small class="quota-reset-time">${!dateAt(at)||Date.parse(at)<=now?'갱신 대기':timeTag(at,now)}</small>`;
+const quotaReset=(at,now)=>`<small class="quota-reset-time">${!dateAt(at)||Date.parse(at)<=now?t('갱신 대기'):timeTag(at,now)}</small>`;
 export function quotaWindows(q,now=Date.now()) {
  if(q.kind==='api_key')return `<small>${esc(keyCredits(q))}</small>`;
- return (q.windows||[]).map(w=>quotaBar(w,quotaReset(w.resets_at,now))).join('') || '<small>한도 정보 없음</small>';
+ return (q.windows||[]).map(w=>quotaBar(w,quotaReset(w.resets_at,now))).join('') || `<small>${t('한도 정보 없음')}</small>`;
 }
 export function quotaFill(root) {
  for(const node of root.querySelectorAll('[data-used]'))node.style.setProperty('--used',node.dataset.used);
 }
 export function accountBadge(a) {
- const text=a.state==='active'?'사용 중':a.state==='exhausted'?(a.reason?.startsWith('credit:')?'크레딧 소진':'한도 소진'):a.state==='rejected'?'거부됨':'대기';
- return `<span class="badge ${a.state==='exhausted'||a.state==='rejected'?'warning':''}">${esc(text)}${a.state==='rejected'&&a.reason?' · <span data-user>'+esc(a.reason.split('\n')[0])+'</span>':''}${a.state==='exhausted'&&a.until?' · '+timeTag(a.until)+'까지':''}</span>`;
+ const text=a.state==='active'?t('사용 중'):a.state==='exhausted'?(a.reason?.startsWith('credit:')?t('크레딧 소진'):t('한도 소진')):a.state==='rejected'?t('거부됨'):t('대기');
+ return `<span class="badge ${a.state==='exhausted'||a.state==='rejected'?'warning':''}">${esc(text)}${a.state==='rejected'&&a.reason?' · <span data-user>'+esc(a.reason.split('\n')[0])+'</span>':''}${a.state==='exhausted'&&a.until?' · '+t('{0}까지',timeTag(a.until)):''}</span>`;
 }
 export function quotaChoice(rows,choice) {
  const exact=rows.find(q=>q.key===choice);
@@ -26,7 +26,7 @@ export function quotaCredits(value) {
 }
 export function quotaDetails(q,selected) {
  const issue=['exhausted','rejected'].includes(q.state)?accountBadge({...q,reason:quotaName(q.reason)}):'';
- return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><span class="quota-head"><strong class="quota-name">${q.rank}. ${esc(quotaName(q.name,q.key)||'계정 '+q.rank)}</strong>${quotaTracked(q)?`<small class="quota-observed">관측 ${timeTag(q.observed_at)}</small>`:''}</span>${issue}${q.kind==='api_key'?'':`<small class="quota-meta">${esc(quotaName(q.plan)||'플랜 —')}${q.provider==='codex'?' · credits '+esc(quotaCredits(q.credits)):''}</small>`}${quotaWindows(q)}${quotaTracked(q)&&q.error?stale(q.observed_at,quotaName(q.error)):''}</div>`;
+ return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><span class="quota-head"><strong data-user class="quota-name">${q.rank}. ${esc(quotaName(q.name,q.key)||t('계정 {0}',q.rank))}</strong>${quotaTracked(q)?`<small class="quota-observed">${t('관측 {0}',timeTag(q.observed_at))}</small>`:''}</span>${issue}${q.kind==='api_key'?'':`<small class="quota-meta">${esc(quotaName(q.plan)||t('플랜 —'))}${q.provider==='codex'?' · credits '+esc(quotaCredits(q.credits)):''}</small>`}${quotaWindows(q)}${quotaTracked(q)&&q.error?stale(q.observed_at,quotaName(q.error)):''}</div>`;
 }
 let source = () => [];
 export const setProviderSource = fn => { source = fn; };
@@ -34,21 +34,22 @@ export const providers = () => source();
 export const providerIDs = () => providers().filter(p => p.connected).map(p => p.id);
 const quotaTracked = q => q.tracked !== false;
 export const quotaQueryable = q => q.connected && quotaTracked(q);
-export const keyCredits = q => q.credits!=null && String(q.credits).trim()!=='' ? '잔액 '+q.credits : 'API 크레딧';
+export const keyCredits = q => q.credits!=null && String(q.credits).trim()!=='' ? t('잔액 {0}',q.credits) : t('API 크레딧');
 export const providerName = id => providers().find(p => p.id === id)?.name || id;
 export const quotaTone = w => {
  const p=Math.round(w.used_percent);
  return p>=90 ? 'critical' : p>=75 || w.severity && w.severity!=='normal' ? 'warning':'';
 };
 function quotaBar(w,reset) {
- return `<div class="quota-bar ${quotaTone(w)}" data-used="${Math.max(0,Math.min(100,Math.round(w.used_percent)))}"><span class="quota-label" tabindex="0" data-tip="${esc(w.label)}">${esc(w.label)}</span>${reset}<strong class="quota-percent">${Math.round(w.used_percent)}%</strong></div>`;
+ const label=w.label_text??w.label;
+ return `<div class="quota-bar ${quotaTone(w)}" data-used="${Math.max(0,Math.min(100,Math.round(w.used_percent)))}"><span class="quota-label" tabindex="0" data-tip="${esc(label)}">${esc(label)}</span>${reset}<strong class="quota-percent">${Math.round(w.used_percent)}%</strong></div>`;
 }
-const quotaSkipChip = (q,w,credits) => w.used_percent>=100 && Date.parse(w.resets_at)>Date.now() ? (credits?.[q.key] && q.credit_state!=='none' ? '<span class="chip quota-credit">크레딧</span>' : '<span class="chip quota-skip">건너뜀</span>') : '';
+const quotaSkipChip = (q,w,credits) => w.used_percent>=100 && Date.parse(w.resets_at)>Date.now() ? (credits?.[q.key] && q.credit_state!=='none' ? `<span class="chip quota-credit">${t('크레딧')}</span>` : `<span class="chip quota-skip">${t('건너뜀')}</span>`) : '';
 // Reserving a chip slot keeps every bar's right edge aligned (§18.9).
 export function quotaCells(q,credits) {
  const windows=q?.connected && q.kind!=='api_key'?q.windows||[]:[];
- const balance=q?.kind==='api_key'?`<small class="quota-balance">${esc(keyCredits(q))}${quotaTracked(q)?` · 관측 ${timeTag(q.observed_at)}`:''}</small>`:'';
+ const balance=q?.kind==='api_key'?`<small class="quota-balance">${esc(keyCredits(q))}${quotaTracked(q)?' · '+t('관측 {0}',timeTag(q.observed_at)):''}</small>`:'';
  const error=q && quotaTracked(q) && q.error?stale(q.observed_at,quotaName(q.error)):'';
  const lines=windows.map(w=>`<div class="quota-line">${quotaBar(w,`<small class="quota-reset">${timeTag(w.resets_at,Date.now(),resetText(w.resets_at))}</small>`)}<span class="quota-mark">${quotaSkipChip(q,w,credits)}</span></div>`).join('');
- return balance+error+lines||'<small>한도 정보 없음</small>';
+ return balance+error+lines||`<small>${t('한도 정보 없음')}</small>`;
 }
