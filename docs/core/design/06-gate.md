@@ -13,6 +13,10 @@ merge 조건의 기계 검사는 대상 프로젝트 루트에 커밋된 `theora
 
 파일은 JSON 객체 하나이며, `commands`는 비지 않은 argv 배열의 배열이다. 선택 키는 argv 하나인 `affected`와 양수 duration인 `timeout`(기본 `30m`)이다. 모르는 키·null·추가 JSON 객체·빈 argv는 오류다. 셸 문자열로 해석하지 않고 지정 tree를 cwd로 명령을 차례로 실행하며, 첫 실행 오류나 exit≠0에서 멈춘다. timeout은 명령마다 새로 보장하는 시간이 아니라 affected 선택을 포함한 전체 명령 목록의 한 deadline이다. timeout·취소 때 자식 process tree 전체를 끝내고 출력 핸들 대기도 제한한다. 프로세스 경계는 Unix 프로세스 그룹과 Windows Job object 또는 process group/tree kill로 구현한다.
 
+`gate.Start(ctx, dir, argv, env, out)`는 창 없는 배경 프로세스 tree를 시작하고 `*Background`를 돌려준다. cwd·허용 환경의 덮어쓰기·stdout/stderr를 받을 writer는 호출자가 정한다. 빈 argv·시작 실패는 오류다. `Done()` 채널은 launcher를 회수하고 출력을 drain한 뒤 닫혀 조기 종료를 알린다. 호출자는 모든 반환 경로에서 `Stop()`을 호출한다. Stop은 그룹 종료 → launcher 회수 대기 → 그룹 핸들 해제 순서이며, 프로세스의 exit 오류는 반환하지 않고 terminate·release 실패만 반환한다. 두 번째 Stop은 아무것도 하지 않고 nil이다.
+
+Windows 실행기는 창 표시와 소유자 수명 옵션을 독립적으로 받는다. `StartDesktop`은 창 표시와 소유자 수명을 둘 다 켜고, `Start`는 창 없이 소유자 수명만 켠다. 소유자 수명은 Job object의 `KILL_ON_JOB_CLOSE`로 묶으므로 엔진 비정상 종료 때도 launcher의 자손까지 끝난다. Unix는 gate 명령과 같은 process group을 쓰며 Stop으로 끝낸다. Unix 엔진 강제 종료 뒤 그룹이 남을 수 있는 경계는 gate 자식과 같고, 배경 실행이 이를 확장하지 않는다.
+
 병합 tree 검사·실패 뒤 round·재진입과 Goal review의 실행 순서는 §4가 정한다. Goal review run은 새 gate를 실행하지 않으므로 그 리뷰를 현재 main 전체의 새 gate 증거로 보지 않는다.
 
 ### 6.2 변경 영향 선택
