@@ -66,7 +66,7 @@ func caseSettingsReloadNextRun(t *testing.T) {
 	}
 	logs := f.log.String()
 	requireText(t, logs, `"msg":"settings reloaded"`, `"changed":["roles","limits"]`)
-	f.e.deps.Reload = func(context.Context) (*Settings, error) { return nil, nil }
+	f.e.deps.Reload = func(context.Context) (Settings, uint64, error) { return s, 1, nil }
 	f.tick()
 	useSettings(f, s)
 	f.tick()
@@ -81,13 +81,37 @@ func caseSettingsReloadNextRun(t *testing.T) {
 	if !reflect.DeepEqual(a, []string{"implementer", "implementer"}) || !reflect.DeepEqual(b, []string{"model-b"}) {
 		t.Fatal(a, b)
 	}
+	t.Run("versions are tracked per engine", caseSettingsReloadVersions)
+}
+
+func caseSettingsReloadVersions(t *testing.T) {
+	first, second := newFixture(t, nil, nil), newFixture(t, nil, nil)
+	for _, tc := range []struct {
+		version     uint64
+		model, want string
+	}{
+		{1, "first", "first"},
+		{1, "ignored", "first"},
+		{2, "second", "second"},
+	} {
+		next := first.e.settings()
+		next.Roles.Implementer.Model = tc.model
+		load := func(context.Context) (Settings, uint64, error) { return next, tc.version, nil }
+		for _, f := range []*fixture{first, second} {
+			f.e.deps.Reload = load
+			f.tick()
+			if got := f.e.settings().Roles.Implementer.Model; got != tc.want {
+				t.Fatalf("version %d: got %s; want %s", tc.version, got, tc.want)
+			}
+		}
+	}
 }
 
 func caseSettingsReloadRejected(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
 	original := f.e.settings()
-	f.e.deps.Reload = func(context.Context) (*Settings, error) { return nil, errors.New("bad file") }
+	f.e.deps.Reload = func(context.Context) (Settings, uint64, error) { return Settings{}, 0, errors.New("bad file") }
 	f.tick()
 	bad := original
 	bad.Limits.MaxRunDuration = 0
@@ -101,25 +125,28 @@ func caseSettingsReloadRejected(t *testing.T) {
 		t.Fatal(f.e.settings(), f.log.String())
 	}
 	ctx, cancel := context.WithCancel(f.ctx)
-	f.e.deps.Reload = func(context.Context) (*Settings, error) { cancel(); return nil, ctx.Err() }
+	f.e.deps.Reload = func(context.Context) (Settings, uint64, error) { cancel(); return Settings{}, 0, ctx.Err() }
 	if err := f.e.Tick(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if strings.Count(f.log.String(), "settings reload rejected") != 3 {
 		t.Fatal(f.log.String())
 	}
-	f.e.deps.Reload = func(context.Context) (*Settings, error) { t.Error("reload on canceled context"); return nil, nil }
+	f.e.deps.Reload = func(context.Context) (Settings, uint64, error) {
+		t.Error("reload on canceled context")
+		return Settings{}, 0, nil
+	}
 	_ = f.e.Tick(ctx)
 
 	good := original
 	good.Roles.Briefer = Role{}
-	f.e.deps.Reload = func(context.Context) (*Settings, error) {
+	f.e.deps.Reload = func(context.Context) (Settings, uint64, error) {
 		if !f.e.mu.TryLock() {
 			t.Error("reload held scheduler lock")
 		} else {
 			f.e.mu.Unlock()
 		}
-		return &good, nil
+		return good, 1, nil
 	}
 	f.tick()
 	if !reflect.DeepEqual(f.e.settings().Roles.Briefer, original.Roles.Maestro) {
@@ -128,5 +155,6 @@ func caseSettingsReloadRejected(t *testing.T) {
 }
 
 func useSettings(f *fixture, s Settings) {
-	f.e.deps.Reload = func(context.Context) (*Settings, error) { return &s, nil }
+	version := f.e.settingsVersion + 1
+	f.e.deps.Reload = func(context.Context) (Settings, uint64, error) { return s, version, nil }
 }

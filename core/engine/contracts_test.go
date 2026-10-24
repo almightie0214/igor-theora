@@ -54,6 +54,7 @@ func TestTaskAdmission(t *testing.T) {
 		{"ExecutionAdmission", caseExecutionAdmission},
 		{"DependencyOrder", caseDependencyOrder},
 		{"TouchesPreventConcurrentStart", caseTouchesPreventConcurrentStart},
+		{"SharedSlotReservations", caseSharedSlotReservations},
 		{"PriorityAdmission", casePriorityAdmission},
 	})
 }
@@ -436,6 +437,8 @@ func TestRebuild(t *testing.T) {
 		{"RebuildPublication", caseRebuildPublication},
 		{"RebuildStartupFiles", caseRebuildStartupFiles},
 		{"RebuildPendingCandidate", caseRebuildPendingCandidate},
+		{"HostSource", caseRebuildHostSource},
+		{"HostSafety", caseRebuildHostSafety},
 	})
 }
 
@@ -456,6 +459,7 @@ func TestEngineState(t *testing.T) {
 		{"RunStateShowsAuthPause", caseRunStateShowsAuthPause},
 		{"RunStateWriteFailureDoesNotStopAdmission", caseRunStateWriteFailureDoesNotStopAdmission},
 		{"RunStateColdDone", caseRunStateColdDone},
+		{"HostStateRouting", caseHostStateRouting},
 	})
 }
 

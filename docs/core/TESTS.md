@@ -93,13 +93,14 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - AssistantQuotaTelegram — Telegram 비서 입력의 사용량 부족은 재실행 없이 표시하고 다음 요청은 오류 없이 앞 글을 읽는다. — DESIGN §12.6·§20.3
 - DesignUnansweredContext — 답 없는 오류 입력은 문구와 무관하게 사용자 글·첨부만 모델 문맥에 들어간다. — DESIGN §20.4·§12.6
 
-- TaskAdmission — 완료된 직접 선행·실행 선택·슬롯·touches 조건을 만족한 Task를 우선순위·뒤쪽 사슬 길이·최초 요청·등록 순으로 시작하며 구현 진입 사건에 우선 후보의 자리 양보를 다시 판단하고 보류·비교 쌍의 슬롯 규칙을 함께 지키며 비교·내부 역할을 일반 실행 범위와 섞지 않는다. — DESIGN §4.2·§4.5·§4.9·§4.10
+- TaskAdmission — 완료된 직접 선행·실행 선택·슬롯·touches 조건을 만족한 Task를 우선순위·뒤쪽 사슬 길이·최초 요청·등록 순으로 시작하며 구현 진입 사건에 우선 후보의 자리 양보를 다시 판단하고 보류·비교 쌍의 슬롯 규칙을 함께 지키며 주입된 슬롯의 그룹 취득 거부·시작 실패·미시작·worker 종료에 예약을 누수하지 않고 비교·내부 역할을 일반 실행 범위와 섞지 않는다. — DESIGN §4.2·§4.5·§4.9·§4.10
 - TaskAttempt — 구현·capture·선택적 gate·독립 review를 거친 후보만 병합으로 보내며 실패는 정해진 round·attempt 한도와 피드백으로 처리하고, implement 뒤 대기는 provider·켜짐과 무관하게 snapshot을 만들고 시작 시 현재 설정에서 켜진 provider만 고정 snapshot의 Refresh·비용 합·사용량을 기록하되 다음 implement·merge 전에 취소·합류한다. 다음 구현 run은 이전 run events의 마지막 본 요청·응답 및 그 뒤 성공한 도구·round Refresh 상태를 받아 첫 응답도 판정하고 같은 캐시 항목의 5분 이상 적중만 ka_kept_tokens로 남긴다. round 캐시 유지가 꺼져 있어도 판정하며 도구 대기 Refresh 뒤 꺼진 토글도 이미 살린 캐시의 기여를 지우지 않는다. 지적 round의 fixed submit은 reviewer 설정의 읽기 전용 자식 원인 판정을 한 번 받고 미해결 안내 뒤 같은 round에서 재제출하며 판정 실패는 fail-open, 부모 한도·취소는 interrupted 자식 종료와 미제출로 처리한다. — DESIGN §4.3·§4.4
 - TaskMerge — 검증한 후보를 통합 head에 non-force push 또는 엔진 ref CAS로 게시하고 게시 확인과 성공 결과 저장 뒤에만 done으로 기록한다. — DESIGN §4.3
 - MergeGate — head 이동 뒤 병합한 최종 tree를 그 head의 gate로 검사하고 무관한 Go 실패만 한 번 재검사하며 계속 실패하면 같은 attempt의 fix round로 돌린다. — DESIGN §4.3·§4.8
 - ConflictRound — 충돌과 남은 표식은 두 변경의 의도를 지킬 같은 대화의 별도 충돌 round에서 풀며 재기동 뒤에도 해소 중인 작업을 잇는다. — DESIGN §4.8
 - HeadSynchronization — 재진입·capture에서 움직인 head를 안전하게 맞추고 편집·pending merge를 잃지 않으며 동기화한 새 tree를 검사 없이 통과시키지 않는다. — DESIGN §4.3-3·§4.7·§4.8
 - AttemptInheritance — 실패한 작업·출력을 먼저 남기고 다음 attempt가 소유·HEAD·남은 변경을 확인해 이어받거나 안전하게 새 작업을 시작한다. — DESIGN §4.7
+- AttemptBaseFetch — 보통 Task는 새 worktree·이어받기 모두 upstream fetch 뒤의 head를 base로 쓰고 fetch 실패는 기존 ref로 진행하며 비교 base는 고정한다. — DESIGN §4.3-1·§4.7
 - Restart — 중단된 단계는 기록·worktree·호출 쌍을 검증해 재진입하고 이미 게시한 후보나 끝난 tool을 다시 적용하지 않으며 Refresh 쌍은 대화·이월 토큰·시간·target에 영향을 주지 않는다. 열린 원인 판정 자식은 interrupted로 닫아 다시 판정하고 succeeded 결과는 안내 저장 전 재시작에도 재사용하며 lane 재진입 안내에는 implement 자식만 포함한다. — DESIGN §4.6·§4.7
 - ProviderContinuation — provider 장애는 attempt를 소모하지 않고 backoff·인증 해제 뒤 같은 round의 작업·대화·남은 예산을 잇는다. — DESIGN §4.4·§4.7
 - AnswerContinuation — 질문의 답은 작업·현재 지적·남은 예산과 함께 같은 attempt·round로 전달하고 복원할 수 없을 때만 prepare로 돌아간다. — DESIGN §4.7
@@ -136,10 +137,12 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - CuratorDigest — 검토 지적과 수정의 새 쌍만 digest에 반영하고 검증 실패·불완전 쌍·게시 실패가 현재 교훈판이나 처리 위치를 잃게 하지 않는다. — DESIGN §12.7
 - RetroCards — 정해진 기간의 운영 지표와 현재 작업 트리의 코드 중복·패키지별 줄 수 근거로 회고 카드를 만들고 같은 제안을 중복 등록하지 않으며 초안별 PASS 등록의 Goal을 채택·알림·완료 동기화하고 issue 연동 실패가 엔진 tick을 막지 않는다. — DESIGN §12.8·§19.8
 - Comparison — 비교 arm은 원 Task의 base·모델을 고정하고 독립 실행·리뷰·사용량만 남기며 일반 Task 병합과 실행 선택에 참여하지 않는다. — DESIGN §4.2·§4.3·§10
-- SettingsReload — 유효한 새 설정은 다음 run·admission부터 적용하고 열린 run의 모델·한도를 바꾸거나 잘못된 설정으로 마지막 유효 값을 잃지 않는다. — DESIGN §15.5·§11.6
-- Rebuild — 링크 revision으로 .build를 검증해 성공만 .new로 게시하며 실패는 이전 후보를 유지하고 자기 소스 엔진만 시작 잔존물을 비대기 정리하며 경합은 기존 재시도로 미루되 정리 성공 전에 빌드를 켜지 않고, 통합 head의 제품 변경만 빌드해 진행 중 작업을 정해진 경계에서 기다리거나 취소한 뒤 부모 교체를 요청하고 실패·정지에서도 worker를 남기지 않으며, 유효한 복귀 skip을 첫 판정 기준으로 삼아 같은 실패 head는 빌드하지 않고 후속 head는 그 기준의 diff·갈라짐 규칙으로 판정하며, 초기 binary revision 존재 확인·head 조회를 포함한 판정 git 오류는 Tick 오류 대신 WARN을 남긴 후 1분 뒤 재시도하고 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. — DESIGN §15.3·§15.4
+- SettingsReload — 유효한 새 설정은 다음 run·admission부터 적용하고 열린 run의 모델·한도를 바꾸거나 잘못된 설정으로 마지막 유효 값을 잃지 않으며 각 엔진은 같은 판본을 재적용하지 않고 바뀐 판본을 적용한다. — DESIGN §15.5·§11.6
+- Rebuild — 링크 revision으로 .build를 검증해 성공만 .new로 게시하며 실패는 이전 후보를 유지하고 자기 소스 엔진만 시작 잔존물을 비대기 정리하며 경합은 기존 재시도로 미루되 정리 성공 전에 빌드를 켜지 않고, 통합 head의 제품 변경만 빌드해 진행 중 작업을 정해진 경계에서 기다리거나 취소한 뒤 부모 교체를 요청하고 실패·정지에서도 worker를 남기지 않으며, 유효한 복귀 skip을 첫 판정 기준으로 삼아 같은 실패 head는 빌드하지 않고 후속 head는 그 기준의 diff·갈라짐 규칙으로 판정하며, 초기 binary revision 존재 확인·head 조회를 포함한 판정 git 오류는 Tick 오류 대신 WARN을 남긴 후 1분 뒤 재시도하고 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. Switch가 있으면 소스만 빌드하고 성공을 호스트에 알려 자체 교체 결정을 하지 않으며 호스트의 잠금·안전 판정·표시 취소 경계는 잠금 해제와 Leave 사이에 완료 Tick이 끼어도 running을 유지해 같은 attempt·round·대화를 이어 가게 한다. — DESIGN §15.3·§15.4
 - EventWake — 완료·제어·backoff 해제·게시 재시도 등 사건은 엔진을 깨우고 유휴 엔진은 주기 폴링 없이 기다린다. — DESIGN §15.3
-- EngineState — 엔진은 자기 관측과 냉기동 완료 부모 pid를 run.state에 유지하며 상태 표시 실패가 작업 결과나 부모의 독립 기록을 덮지 않는다. — DESIGN §15.6
+- EngineState — 엔진은 자기 관측과 냉기동 완료 부모 pid를 run.state에 유지하며 HostState가 있으면 엔진 관측은 callback에, 프로젝트 관측은 파일에 나누고 한쪽 쓰기 실패가 다른 쪽이나 작업 결과·부모 기록을 덮지 않는다. — DESIGN §15.6
+- ProjectProviderKeys — ProjectKey가 있으면 provider에 전달하는 cache key와 run id에 프로젝트 접두를 붙이고 빈 키는 원래 식별자를 쓴다. — DESIGN §15.6
+- ProjectLeave — 프로젝트 이탈은 tick 잠금을 쥔 설계 발행의 네트워크 대기에도 Run 취소를 먼저 전달하고 새 시작을 막으며 Run과 worker에 무기한 합류한 뒤 마지막 run 기록을 마친다. — DESIGN §15.2
 - FakeGitContract — 엔진 가짜 Git의 반환 결과 종류는 실제 gitops의 성공·충돌·거부·오류와 같은 의미다. — DESIGN §3.3
 - ConflictRoundsDoNotCountAsFixRounds — 충돌 round는 보통 수정 round 한도 밖에서 attempt의 현재 실행당 두 번까지 열리며, retry 뒤 같은 attempt 번호에도 새 충돌 round를 연다. — DESIGN §4.8
 
