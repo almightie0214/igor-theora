@@ -161,17 +161,34 @@ test('a covered body keeps its reading anchor when the open chat is chosen again
 
 // A browser element reaches its parent only through parentElement/parentNode, so replace the fixture's `.parent` shorthand.
 const onlyStandardParents=node=>{const parent=node.parent;Object.defineProperty(node,'parent',{value:undefined,configurable:true});Object.defineProperty(node,'parentElement',{value:parent,configurable:true});Object.defineProperty(node,'parentNode',{value:parent,configurable:true});};
-test('narrow folds hide and keep the model, usage and turn detail without posting',async()=>{
+test('phone heading menu and model and turn folds keep their content without posting',async()=>{
  globalThis.window.innerWidth=390;
  const usage={uncached:10,cached:2,output:3};
- detail.chat.title='접기 대화';Object.assign(detail.chat,usage);
+ detail.chat.title='전체 제목을 메뉴에서 읽는 아주 긴 대화 제목';Object.assign(detail.chat,usage);
+ const drafts=detail.drafts;detail.drafts=[{id:'registered',goal_id:'g',title:'등록 초안'}];
  detail.turns=[{id:1,text:'hello',answer:'안녕',delivery:'done',answered_model:'gpt-6.1-sol',usage:{uncached:4,cached:0,output:2},created_at:'2026-10-17T00:00:00Z',answered_at:'2026-10-17T00:00:10Z'}];
  const before=calls.length;
  await draw();await flush();
  const folds=()=>[...root.querySelectorAll('[data-fold]')];
  const trigger=key=>folds().find(n=>n.dataset.fold===key)?.designFold;
  const folded=node=>node.getAttribute('data-folded')!==undefined;
- assert.deepEqual(folds().map(n=>n.dataset.fold).sort(),['model','turn:1','usage:7'],'the secondary blocks are the model tools, the chat usage and each turn detail');
+ assert.deepEqual(folds().map(n=>n.dataset.fold).sort(),['model','turn:1'],'phone usage is read in the heading menu, not a fold');
+ const head=root.querySelector('.design-heading'),menu=document.getElementById('design-chat-menu'),reading=menu.querySelector('.design-menu-reading');
+ assert.equal(menu.children[0],reading);
+ assert.equal(reading.querySelector('p').textContent,detail.chat.title);
+ assert.equal(reading.querySelector('.design-chat-stats').textContent,'누적 사용량 · 입력 12 (캐시 2) · 출력 3');
+ assert.equal(head.querySelectorAll('.design-chat-stats').length,1);assert.ok(menu.contains(head.querySelector('.design-chat-stats')));
+ const goal=menu.querySelector('[data-design-goal]');assert.equal(goal.dataset.designGoal,'g');
+ assert.equal(head.querySelectorAll('[data-design-goal]').length,1);assert.equal(menu.children[1],goal);
+ assert.equal(menu.children[2].getAttribute('role'),'separator');
+ assert.deepEqual(menu.querySelectorAll('[role=menuitem]').map(n=>n.textContent),['Goal g 확인','설정','압축','초기화','삭제']);
+ const key=(node,value)=>{let prevented=false;node.onkeydown({key:value,target:document.activeElement,preventDefault(){prevented=true;},stopPropagation(){}});assert.ok(prevented);};
+ const opener=document.getElementById('design-menu-button');opener.focus();key(opener,'ArrowDown');
+ assert.equal(document.activeElement,goal,'reading text must not take the first menu focus');
+ const items=menu.querySelectorAll('[role=menuitem]');
+ for(const index of [1,2,3,4,0]){key(menu,'ArrowDown');assert.equal(document.activeElement,items[index]);}
+ for(const [value,index] of [['ArrowUp',4],['Home',0],['End',4]]){key(menu,value);assert.equal(document.activeElement,items[index]);}
+ key(menu,'Escape');assert.equal(document.activeElement,opener);assert.equal(menu.open,false);
  for(const node of folds())assert.ok(folded(node),node.dataset.fold+' was not folded');
  for(const node of folds())assert.equal(trigger(node.dataset.fold).getAttribute('aria-expanded'),'false');
  assert.match(trigger('model').textContent,/모델 · gpt-6\.1-sol/,'the closed model fold did not name the current model');
@@ -195,6 +212,8 @@ test('narrow folds hide and keep the model, usage and turn detail without postin
  assert.equal(folded(root.querySelector('#design-model-tools')),false,'a redraw closed the model fold the person opened');
  assert.equal(document.getElementById('design-text'),input);assert.equal(input.value,'쓰던 글');
  assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,3);
+ globalThis.window.innerWidth=720;await draw();await flush();
+ assert.deepEqual(folds().map(n=>n.dataset.fold).sort(),['model','turn:1','usage:7'],'the intermediate narrow layout retains the usage fold');
  const usageFold=()=>root.querySelector('.design-heading [data-fold]');
  assert.ok(usageFold(),'the heading offers no usage fold');
  root.querySelector('.design-heading [data-fold]').designFold.focus();
@@ -210,6 +229,7 @@ test('narrow folds hide and keep the model, usage and turn detail without postin
  assert.equal(folded(root.querySelector('.design-heading [data-fold]')),false,'a redraw closed the usage fold the person opened');
  assert.equal(document.activeElement,root.querySelector('.design-heading [data-fold]').designFold,'a redraw lost focus to a replaced usage trigger');
  Object.assign(detail.chat,usage);
+ globalThis.window.innerWidth=390;await draw();await flush();
  trigger('turn:1').onclick();
  const firstTurnButton=trigger('turn:1');
  firstTurnButton.focus();
@@ -244,6 +264,10 @@ test('narrow folds hide and keep the model, usage and turn detail without postin
  assert.equal(wideLine.length,1,'a wide screen split the answer time from its detail');
  assert.match(wideLine[0].textContent,/^\d\d:\d\d · gpt-6\.1-sol · 소요 0분 10초 · 입력 0 \(캐시 0\) · 출력 0$/,'the wide line must contain the completed request time, model, duration and tokens');
  assert.equal(root.querySelector('.design-chat-stats').textContent,'누적 사용량 · 입력 1.2M (캐시 0) · 출력 0');
+ globalThis.window.innerWidth=390;detail.drafts=[];await draw();await flush();
+ const noGoalMenu=document.getElementById('design-chat-menu');noGoalMenu.showPopover();
+ assert.equal(document.activeElement,noGoalMenu.querySelector('[data-chat-action="scope"]'),'without a registered Goal the first menu item is settings');
+ noGoalMenu.hidePopover();globalThis.window.innerWidth=1024;detail.drafts=drafts;
  detail.chat.usage=undefined;detail.chat.uncached=undefined;detail.chat.cached=undefined;detail.chat.output=undefined;detail.chat.title='한 대화';
  detail.turns=[{id:1,text:'hello',answer:'안녕',delivery:'done'}];
 });
@@ -384,11 +408,13 @@ test('two separate Escape presses stop only an answering conversation',async t=>
 test('shell viewport listeners keep an open chat model search and failed scope form',async()=>{
  const F=await import('./console_dom_fixture.mjs'),previousDocument=globalThis.document;
  globalThis.document=F.document;
- const p=F.Element.prototype;
+ const p=F.Element.prototype,dispatch=p.dispatchEvent;
  p.toggleAttribute=function(name,on){on??=!this.hasAttribute(name);on?this.setAttribute(name,''):this.removeAttribute(name);};
  p.removeEventListener=function(type,fn){this.handlers[type]=(this.handlers[type]||[]).filter(f=>f!==fn);};
  Object.defineProperty(p,'disabled',{configurable:true,get(){return this.hasAttribute('disabled');},set(on){this.toggleAttribute('disabled',on);}});
  const room=structuredClone(detail);
+ Object.assign(room.chat,{title:'머리 메뉴에서 읽는 전체 대화 제목',uncached:10,cached:2,output:3});
+ room.drafts=[{id:'registered',title:'등록 초안',goal_id:'g'}];
  F.apiOverrides.set('/api/design',{chats:[room.chat]});F.apiOverrides.set('/api/design/7',room);F.apiOverrides.set('/api/settings',config);
  F.mediaChange('(hover: none), (pointer: coarse)',true);F.mediaChange('(width < 689px)',true);F.mediaChange('(width < 1000px)',true);
  F.run(`
@@ -444,7 +470,64 @@ test('shell viewport listeners keep an open chat model search and failed scope f
   assert.equal(F.writes.at(-1).url.pathname,'/design/scope');assert.deepEqual(JSON.parse(F.writes.at(-1).options.body),{chat:7,mode:'unrestricted',folders:['/first','/second']});
   assert.equal(dialog.open,false);assert.equal(F.document.activeElement,$('design-menu-button'));composerKept();
   const finished=F.writes.length;await confirm.onclick();assert.equal(F.writes.length,finished,'a closed scope form accepted confirmation');
- } finally {globalThis.document=previousDocument;}
+  const heading=()=>F.document.querySelector('.design-heading'),headMenu=()=>$('design-chat-menu');
+  const oneCopy=phone=>{
+   const stats=heading().querySelectorAll('.design-chat-stats'),links=heading().querySelectorAll('[data-design-goal]');
+   assert.equal(stats.length,1);assert.equal(links.length,1);
+   assert.equal(stats[0].textContent,'누적 사용량 · 입력 12 (캐시 2) · 출력 3');
+   assert.equal(headMenu().contains(stats[0]),phone);assert.equal(headMenu().contains(links[0]),phone);
+   assert.deepEqual(headMenu().querySelectorAll('[role=menuitem]').map(n=>n.textContent),phone?['Goal g 확인','설정','압축','초기화','삭제']:['설정','압축','초기화','삭제']);
+  };
+  oneCopy(true);
+  const readCount=F.requests.length,writeCount=F.writes.length;
+  input.focus();
+  F.run('window.innerWidth=1024');F.mediaChange('(width < 689px)',false);F.mediaChange('(width < 1000px)',false);await F.flush();
+  oneCopy(false);composerKept();assert.equal(F.document.activeElement,input);
+  F.run('window.innerWidth=390');F.mediaChange('(width < 1000px)',true);F.mediaChange('(width < 689px)',true);await F.flush();
+  oneCopy(true);composerKept();assert.equal(F.document.activeElement,input);
+  assert.equal(F.requests.length,readCount);assert.equal(F.writes.length,writeCount,'width changes must not post or fetch');
+  $('design-list-toggle').click();$('design-list-back').focus();
+  F.run('window.innerWidth=720');F.mediaChange('(width < 689px)',false);await F.flush();
+  assert.equal(F.document.activeElement,$('design-list-back'));assert.equal(F.document.querySelector('.design-list').hidden,false);
+  F.run('window.innerWidth=390');F.mediaChange('(width < 689px)',true);await F.flush();
+  assert.equal(F.document.activeElement,$('design-list-back'));
+  $('design-list-back').click();assert.equal(F.document.activeElement,$('design-list-toggle'));composerKept();
+  F.run('window.innerWidth=720');F.mediaChange('(width < 689px)',false);await F.flush();
+  assert.equal(F.document.activeElement,$('design-list-toggle'));
+  F.run('window.innerWidth=390');F.mediaChange('(width < 689px)',true);await F.flush();
+  assert.equal(F.document.activeElement,$('design-list-toggle'));
+  // Native toggle arrives after paintHeading has restored focus on the replacement menu.
+  p.dispatchEvent=function(event){
+   if(event.type==='toggle'&&this.id==='design-chat-menu'){queueMicrotask(()=>dispatch.call(this,event));return true;}
+   return dispatch.call(this,event);
+  };
+  const menuKey=value=>headMenu().onkeydown({key:value,target:F.document.activeElement,preventDefault(){},stopPropagation(){}});
+  $('design-menu-button').click();await F.flush();
+  assert.equal(F.document.activeElement,headMenu().querySelector('[data-design-goal]'));
+  for(const [phone,action] of [[false,'compact'],[true,'reset']]){
+   menuKey('Home');menuKey('ArrowDown');menuKey('ArrowDown');
+   assert.equal(F.document.activeElement,headMenu().querySelector(`[data-chat-action="${action}"]`));
+   const oldMenu=headMenu();F.run('window.innerWidth='+(phone?390:720));F.mediaChange('(width < 689px)',phone);
+   assert.notEqual(headMenu(),oldMenu,'the width crossing did not replace the menu');
+   await F.flush();
+   assert.equal(headMenu().matches(':popover-open'),true);
+   assert.equal(F.document.activeElement,headMenu().querySelector(`[data-chat-action="${action}"]`),'delayed toggle replaced the restored '+action+' focus');
+   composerKept();
+  }
+  room.chat.title+=' 갱신';await F.run('view(++state.serial)');await F.flush();
+  assert.equal(F.document.activeElement,headMenu().querySelector('[data-chat-action="reset"]'),'a data redraw lost the open menu focus');
+  menuKey('Escape');await F.flush();assert.equal(F.document.activeElement,$('design-menu-button'));
+  $('design-menu-button').onkeydown({key:'ArrowUp',preventDefault(){}});await F.flush();
+  assert.equal(F.document.activeElement,headMenu().querySelector('[data-chat-action="delete"]'),'a fresh open lost its last-item focus');
+  menuKey('Escape');await F.flush();
+  $('design-menu-button').click();await F.flush();
+  const link=headMenu().querySelector('[data-design-goal]');assert.equal(F.document.activeElement,link);
+  link.click();await F.flush();
+  assert.equal(F.run('location.pathname'),'/projects');
+  assert.equal(F.run('state.projectTab'),'goals');assert.equal(F.run('state.projectOpen'),true);
+  assert.equal(F.run('state.projectDetail'),'A');
+  assert.ok($('project-goal-g'),'the menu Goal did not open the project Goal list');
+ } finally {p.dispatchEvent=dispatch;globalThis.document=previousDocument;}
 });
 
 test('answer forwarding uses raw-answer eligibility and the open conversation source',async()=>{
