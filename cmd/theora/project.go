@@ -532,10 +532,8 @@ func projectFileLine(out io.Writer, name string, changed bool) {
 	}
 }
 
-func initialize(a arguments, cwd string) (err error) {
+func initialize(a arguments, _ string) (err error) {
 	path := projectConfigPath(a.project)
-	cfg := config.Default(a.project, config.DefaultRoles(cwd))
-	cfg.Project.Branch = a.branch
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
@@ -552,7 +550,7 @@ func initialize(a arguments, cwd string) (err error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return config.SaveProject(path, cfg.Project)
+	return writeConfigJSON(filepath.Dir(path), filepath.Base(path), map[string]map[string]string{"project": {"branch": a.branch}})
 }
 
 // Rechecks confinement because projectSetup ran before the settings write created .theora/, and a registered project must open without a prior engine run.

@@ -171,6 +171,9 @@ func checkImports(root string) error {
 }
 
 func allowedImport(module, from, target string) bool {
+	if target == module {
+		return from == "core/config"
+	}
 	if strings.HasPrefix(target, "github.com/modelcontextprotocol/go-sdk/") {
 		return from == "core/agent"
 	}
