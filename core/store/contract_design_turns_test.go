@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"path/filepath"
 	"reflect"
@@ -134,6 +136,7 @@ func checkStoreDesignTurnAtomic(t *testing.T) {
 
 func checkStoreDesignAttachments(t *testing.T) {
 	t.Parallel()
+	t.Run("image inputs", checkDesignImageInputs)
 	s := newStore(t)
 	ctx, at := context.Background(), designAt()
 	input := DesignTurnInput{Text: "files", Model: `{"provider":"codex","model":"test","effort":"high","context_tokens":200000}`, Attachments: []DesignAttachment{
@@ -191,6 +194,49 @@ func checkStoreDesignAttachments(t *testing.T) {
 	designError(t, err, nil)
 	if len(none) != 0 {
 		t.Fatal(none)
+	}
+}
+
+func checkDesignImageInputs(t *testing.T) {
+	var jpg bytes.Buffer
+	designError(t, jpeg.Encode(&jpg, image.NewRGBA(image.Rect(0, 0, 2, 3)), nil), nil)
+	png := designPNG(t, 2, 3)
+	limit := make([]byte, 5*1024*1024)
+	copy(limit, designPNG(t, 2000, 2000))
+	for _, tc := range []struct {
+		name, mime, reason string
+		data               []byte
+	}{
+		{"JPEG", "image/jpeg", "", jpg.Bytes()},
+		{"limits inclusive", "image/png", "", limit},
+		{"unsupported MIME", "image/gif", "MIME must be text/plain, image/png or image/jpeg", png},
+		{"mismatched MIME", "image/jpeg", "image MIME does not match data", png},
+		{"invalid data", "image/png", "image MIME does not match data", []byte("not an image")},
+		{"invalid configuration", "image/png", "image configuration cannot be decoded", png[:8]},
+		{"byte limit", "image/png", "image exceeds 5 MiB", append(limit, 0)},
+		{"width limit", "image/png", "image dimensions exceed 2000 pixels", designPNG(t, 2001, 1)},
+		{"height limit", "image/png", "image dimensions exceed 2000 pixels", designPNG(t, 1, 2001)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStore(t)
+			ctx := context.Background()
+			input := DesignTurnInput{Text: "image", Attachments: []DesignAttachment{{Name: "picture", Mime: tc.mime, Data: tc.data}}}
+			chat, _, err := s.AddDesignTurn(ctx, 0, input, designAt())
+			if tc.reason != "" {
+				var attachmentError *DesignAttachmentError
+				if !errors.As(err, &attachmentError) || attachmentError.Reason != tc.reason {
+					t.Fatalf("error = %v; want DesignAttachmentError %q", err, tc.reason)
+				}
+				queueCounts(t, s, 0, 0, 0)
+				return
+			}
+			designError(t, err, nil)
+			files, err := s.DesignAttachments(ctx, chat)
+			designError(t, err, nil)
+			if len(files) != 1 || files[0].Mime != tc.mime || !bytes.Equal(files[0].Data, tc.data) {
+				t.Fatal("image bytes changed", files)
+			}
+		})
 	}
 }
 

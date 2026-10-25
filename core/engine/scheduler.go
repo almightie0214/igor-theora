@@ -134,6 +134,9 @@ func (e *Engine) startAncillary(ctx context.Context) error {
 	if err := e.startRetro(ctx); err != nil {
 		return err
 	}
+	if err := e.startCheck(ctx); err != nil {
+		return err
+	}
 	return e.startMaestro(ctx)
 }
 
@@ -330,7 +333,7 @@ func (e *Engine) collectCompleted(ctx context.Context) error {
 	if err := e.collect(ctx); err != nil {
 		return err
 	}
-	for _, slot := range []**backgroundJob{&e.brief, &e.cardSync, &e.retro, &e.maestro, &e.approved, &e.goalReview, &e.curator} {
+	for _, slot := range []**backgroundJob{&e.brief, &e.cardSync, &e.retro, &e.check, &e.maestro, &e.approved, &e.goalReview, &e.curator} {
 		if err := collectBackground(slot); err != nil {
 			return err
 		}
@@ -479,7 +482,7 @@ func (e *Engine) stop(parent context.Context) error {
 
 // Called with mu held; releases it before joining because Actions also take mu.
 func (e *Engine) stopWorkers(ctx context.Context) error {
-	reads := []*backgroundJob{e.maestro, e.approved, e.brief, e.curator, e.goalReview, e.retro, e.cardSync}
+	reads := []*backgroundJob{e.maestro, e.approved, e.brief, e.curator, e.goalReview, e.retro, e.check, e.cardSync}
 	for _, j := range e.designers {
 		reads = append(reads, j)
 	}

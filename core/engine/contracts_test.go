@@ -233,6 +233,12 @@ func TestLandingCheck(t *testing.T) {
 		{"AlreadyDone", caseCheckAlreadyDone},
 		{"DefinitionReadFailure", caseCheckDefinitionReadFailure},
 		{"DefinitionAtMergedHead", caseCheckDefinitionAtMergedHead},
+		{"RunEvidence", caseCheckRunEvidence},
+		{"AppStart", caseCheckAppStart},
+		{"RunFailures", caseCheckRunFailures},
+		{"Reset", caseCheckReset},
+		{"LookAccess", caseCheckLookAccess},
+		{"ServeTimeout", caseCheckServeTimeout},
 	})
 }
 

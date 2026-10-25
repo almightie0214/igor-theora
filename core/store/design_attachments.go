@@ -62,21 +62,29 @@ func checkDesignAttachment(a DesignAttachment) error {
 			return &DesignAttachmentError{Reason: "text must be UTF-8 without NUL"}
 		}
 	case "image/png", "image/jpeg":
-		if len(a.Data) > 5*1024*1024 {
-			return &DesignAttachmentError{Reason: "image exceeds 5 MiB"}
-		}
-		if http.DetectContentType(a.Data) != a.Mime {
-			return &DesignAttachmentError{Reason: "image MIME does not match data"}
-		}
-		cfg, _, err := image.DecodeConfig(bytes.NewReader(a.Data))
-		if err != nil {
-			return &DesignAttachmentError{Reason: "image configuration cannot be decoded"}
-		}
-		if cfg.Width > 2000 || cfg.Height > 2000 {
-			return &DesignAttachmentError{Reason: "image dimensions exceed 2000 pixels"}
-		}
+		return CheckImage(a.Mime, a.Data)
 	default:
 		return &DesignAttachmentError{Reason: "MIME must be text/plain, image/png or image/jpeg"}
+	}
+	return nil
+}
+
+func CheckImage(mime string, data []byte) error {
+	if mime != "image/png" && mime != "image/jpeg" {
+		return &DesignAttachmentError{Reason: "MIME must be image/png or image/jpeg"}
+	}
+	if len(data) > 5*1024*1024 {
+		return &DesignAttachmentError{Reason: "image exceeds 5 MiB"}
+	}
+	if http.DetectContentType(data) != mime {
+		return &DesignAttachmentError{Reason: "image MIME does not match data"}
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return &DesignAttachmentError{Reason: "image configuration cannot be decoded"}
+	}
+	if cfg.Width > 2000 || cfg.Height > 2000 {
+		return &DesignAttachmentError{Reason: "image dimensions exceed 2000 pixels"}
 	}
 	return nil
 }

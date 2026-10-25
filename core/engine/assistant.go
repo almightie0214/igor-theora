@@ -119,7 +119,16 @@ func assistantChoiceRequest(turn store.DesignTurn, raw json.RawMessage) (string,
 	return out.String(), nil
 }
 
-// Handover material starts untrusted; later turns inherit only the context still kept.
+func untrustedInput(requestID string) (string, bool) {
+	for _, kind := range []string{"handover", "forward"} {
+		if strings.HasPrefix(requestID, kind+":") {
+			return kind, true
+		}
+	}
+	return "", false
+}
+
+// Other agents' material starts untrusted; later turns inherit only the context still kept.
 func (e *Engine) assistantStartTaint(ctx context.Context, runID int64, a *agent.Assistant, chat int64, id int64) error {
 	c, _, err := e.deps.Store.DesignChat(ctx, chat)
 	if err != nil {
@@ -130,9 +139,9 @@ func (e *Engine) assistantStartTaint(ctx context.Context, runID int64, a *agent.
 		return err
 	}
 	for _, turn := range deliveries {
-		if turn.ID == id && strings.HasPrefix(turn.RequestID, "handover:") {
+		if kind, ok := untrustedInput(turn.RequestID); turn.ID == id && ok {
 			a.Tainted = true
-			return e.writeNote(ctx, runID, map[string]any{"assistant_taint": "handover"})
+			return e.writeNote(ctx, runID, map[string]any{"assistant_taint": kind})
 		}
 	}
 	if c.CheckpointTainted {

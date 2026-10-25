@@ -13,13 +13,13 @@ function paintInbox() {
  for(const key of state.inboxHidden)if(!present.has(key))state.inboxHidden.delete(key);
  const shown=all.filter(n=>!state.inboxHidden.has(inboxKey(n.project,n.key)));
  const focus=$('inbox').contains(document.activeElement)?inboxButtonKey(document.activeElement?.closest('[data-action="inbox-dismiss"]')):null;
- const kinds={needs_input:t("질문"),blocked:V.statusName('blocked'),maestro:t('{0} 결정',V.roleName('maestro')),decision:t('{0} 결정',V.roleName('maestro')),retro:t("자가개선"),design_ready:t("설계 등록"),handover:t("비서 분석"),engine_stopped:t("엔진 정지"),restart_failing:t('엔진 재시작 중'),restart_steady:t('엔진 실행 중'),release:'release',auth_paused:t("계정"),push_failed:t("전송 실패")};
+ const kinds={needs_input:t("질문"),blocked:V.statusName('blocked'),maestro:t('{0} 결정',V.roleName('maestro')),decision:t('{0} 결정',V.roleName('maestro')),retro:t("자가개선"),landing_check:t("착륙 확인"),design_ready:t("설계 등록"),handover:t("비서 분석"),engine_stopped:t("엔진 정지"),restart_failing:t('엔진 재시작 중'),restart_steady:t('엔진 실행 중'),release:'release',auth_paused:t("계정"),push_failed:t("전송 실패")};
  $('inbox-count').textContent=shown.length;$('inbox-count').hidden=shown.length===0;
  const items=shown.map(n=>{
   const task=n.task?sourceViews.get(n.project)?.tasks?.find(t=>t.goal===n.goal && t.id===n.task):null;
   const source=`data-source="${V.esc(n.project)}"`,project=`<span data-user>${V.esc(n.project_name)}</span>`;
-  const title=n.task&&n.kind!=='handover'?V.esc(V.taskLabel(task||{...n,id:n.task,title:n.task_title||inboxTitle(n)})):V.esc(inboxTitle(n));
-  const body=V.esc(String(n.text||'').split('\n').slice(0,2).join('\n'));
+  const title=n.task&&!['handover','landing_check'].includes(n.kind)?V.esc(V.taskLabel(task||{...n,id:n.task,title:n.task_title||inboxTitle(n)})):V.esc(inboxTitle(n));
+  const message=String(n.text||''),body=V.esc(n.kind==='landing_check'?message:message.split('\n').slice(0,2).join('\n'));
   const line=`<div class="inbox-line">${project}<span class="inbox-kind">${n.kind==='decision'?V.esc(inboxTitle(n)):kinds[n.kind]||V.esc(n.kind)}</span><strong data-user class="inbox-title">${title}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>`;
   const text=line+(body?`<span data-user class="inbox-body">${body}</span>`:'');
   if (n.kind==='run_request') return `<div class="inbox-item"><div class="inbox-line">${project}<span class="inbox-kind">${t("명령 승인")}</span><strong data-user class="inbox-title">${V.esc(inboxTitle(n))}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>${V.sourceBox(n.argv,true,'argv')}${n.text?V.sourceBox(n.text,true,'text'):''}<div class="dialog-actions">${[false,true].map(approve=>V.actionButton(approve?t("승인"):t("거부"),'approve-command',`class="${approve?'btn-accent':''}" data-goal="${V.esc(n.goal)}" data-task-id="${V.esc(n.task)}" data-seq="${n.seq}" data-approve="${approve}" ${source}`)).join('')}</div></div>`;

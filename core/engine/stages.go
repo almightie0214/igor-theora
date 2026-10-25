@@ -69,6 +69,9 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 		}
 		a.packet.Dependencies = append(a.packet.Dependencies, agent.PacketDependency{Title: title, MergedCommit: task.MergedCommit})
 	}
+	if err := e.loadCheckFix(ctx, a); err != nil {
+		return err
+	}
 	return e.finishTaskPacket(ctx, a)
 }
 
@@ -150,23 +153,13 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		spec.Limits.MaxTotalTokens = factor*l.MaxTotalTokens - a.spentTokens
 		spec.Limits.MaxRunDuration = time.Duration(factor)*l.MaxRunDuration - a.spentDuration
 	}
-	if a.packetContext != "" && role == "reviewer" && packetNamesBase(a.packetContext, []string{a.base}) {
-		// The implement request keeps the original task, dependencies and history packet; only the review-specific context is new.
-		packet := a.packet
-		packet.CandidateCommit = a.candidate
-		packet.GoalTitle, packet.GoalSpec, packet.TaskID, packet.TaskTitle, packet.TaskSpec = "", "", "", "", ""
-		packet.Dependencies, packet.GateCommands, packet.RunAllow = nil, nil, nil
-		packet.Branch, packet.Previous, packet.Operator = "", nil, nil
-		fresh := agent.BuildPacket(packet)
-		at := strings.Index(fresh, fmt.Sprintf("\nDiff: %s..%s\n", a.base, a.candidate))
-		spec.Packet = fresh[:strings.Index(fresh, "# Goal\n")] + a.packetContext + fresh[at:]
-	}
 	if role == "reviewer" && a.conflictTree != nil && a.conflictTree.Next.PreviousBase != a.conflictTree.Next.Base {
 		next := a.conflictTree.Next
 		note := fmt.Sprintf("이 후보는 통합 head `%s`를 병합한 뒤의 것이며 round %d은 충돌 해소였다", next.Base, a.conflictTree.Round+1)
 		spec.Packet = strings.Replace(spec.Packet, "# Repository\n", "# Repository\n"+note+"\n", 1)
 		spec.Packet += "\n# Conflict files\n" + strings.Join(next.Files, "\n")
 	}
+	applyCheckFix(a.checkInput, &spec)
 	return spec
 }
 

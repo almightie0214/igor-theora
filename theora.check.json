@@ -1,0 +1,7 @@
+{
+  "run_allow": [["node"], ["go", "run", "./cmd/theora", "uicheck"]],
+  "serve": {
+    "argv": ["go", "run", "./cmd/theora", "uicheck", "--serve", "{port}"],
+    "url": "http://127.0.0.1:{port}/"
+  }
+}

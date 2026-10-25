@@ -275,6 +275,7 @@ func TestConsoleAccounts(t *testing.T) {
 func TestConsoleChat(t *testing.T) {
 	testHome(t)
 	t.Run("ConsoleAssistantAPI", caseConsoleAssistantAPI)
+	t.Run("ConsoleDesignForward", caseConsoleDesignForward)
 	t.Run("ChatActions", caseConsoleChatActions)
 	t.Run("choice scope serialization", checkConsoleChatChoiceScope)
 	t.Run("Telegram scope serialization", checkConsoleChatTelegramScope)
@@ -346,6 +347,7 @@ func TestConsoleInbox(t *testing.T) {
 	t.Run("ConsoleInboxDismiss", caseConsoleInboxDismiss)
 	t.Run("InboxShowsRunRequest", caseInboxShowsRunRequest)
 	t.Run("InboxShowsDesignReady", caseInboxShowsDesignReady)
+	t.Run("LandingCheck", caseInboxLandingCheck)
 	t.Run("ConsoleInboxDropsResolvedMaestro", caseConsoleInboxDropsResolvedMaestro)
 }
 
