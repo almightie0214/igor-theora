@@ -75,6 +75,8 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 오염은 Prior가 아닌 사슬 전체 events로 판정한다. `assistant_blocked`·`assistant_taint` 감지 표시가 있으면 오염된 채 시작하고 새 run에 `assistant_taint: "continued"` note를 남긴다. 감지 표시 없이 `reply`·`save_draft`·`update_card`·`skill` 밖의 `tool_call`만 있어도 보수적으로 오염된 채 시작하지만 note는 남기지 않아 다음 입력의 history 오염을 늘리지 않는다. run 안 압축으로 Prior에서 빠진 호출도 events에는 남으므로 이 판정에 포함된다.
 
+`AssistantExposedRuns`는 요청한 run 중 note에 `assistant_blocked` 객체·`assistant_taint` 문자열·`assistant_exposed` 객체가 하나라도 있는 run을 돌려준다. 감지 없이 외부 자료를 읽은 실행도 영속 기록으로 구별하기 위한 조회다. 새 packet의 시작 오염은 `AssistantTaintedRuns`가 읽는 `assistant_blocked`·`assistant_taint`와 대화의 `checkpoint_tainted`로만 판정한다. 새 packet에는 도구 결과가 들어가지 않으므로 `assistant_exposed`만으로 시작 오염을 늘리지 않는다.
+
 실패해도 시작 때 연결한 run id와 이미 저장한 초안을 남긴다. `FailDesignTurn`으로 실패를 확정할 때도 대기열을 멈춘다. provider 장애나 실패 때문에 받아 둔 대기 입력까지 연속 실패시키지 않도록 하기 위해서다.
 
 시작 시 `resetDesigner`는 미완료 PASS의 출처 행동을 확인한다. `review`는 등록 없이 PASS 답과 등록 준비 안내로 끝내고, `register`만 등록 run을 확인한다. 그 뒤 열린 design/design_review run을 interrupted로 끝낸다. run 연결 일반 턴은 이어 가고 review·compact는 재실행한다. run 연결 전 ready·queued 입력은 계속 처리한다. 대기열·run 연결 상태를 store에서 다시 읽어 dispatch하므로 메모리 job의 존재를 영속 실행 근거로 삼지 않는다. 턴이 완료되고 run을 닫은 job이 수거 전에 남아 있어도 대화를 지울 수 있다. 정지 검사 `designStopped`는 없는 대화(`sql.ErrNoRows`)나 사라진 턴을 `(false, nil)`로 건너뛰고 같은 tick의 완료 수거가 job을 제거한다. 다른 읽기 오류는 전파한다. dispatch 읽기 뒤 claim 전에 대화가 지워져 `linkDesigner`의 claim이 `sql.ErrNoRows`이면 후보 변경과 같이 새 run을 interrupted로 닫고 `(false, nil)`로 끝낸다. 다른 대화 job의 provider context는 취소하지 않는다.

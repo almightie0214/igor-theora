@@ -347,6 +347,19 @@ func TestAssistantTurn(t *testing.T) {
 		{"AssistantTurnContinues", caseAssistantTurnContinues},
 		{"AssistantTurnReview", caseAssistantTurnReview},
 		{"ForwardChat", caseAssistantForwardChat},
+		{"AssistantExposedRuns", func(t *testing.T) {
+			f, _ := newAssistantFixture(t)
+			for i, payload := range []string{`{"assistant_blocked":{}}`, `{"assistant_taint":"continued"}`, `{"assistant_exposed":{"source":"read_file","call_id":"read"}}`, `{"assistant_blocked":"text","assistant_taint":{},"assistant_exposed":"text"}`, `{}`} {
+				run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
+				designOK(t, err)
+				designOK(t, f.db.AppendEvent(f.ctx, run, agent.Note, payload, f.clock.Now()))
+				exposed, err := f.db.AssistantExposedRuns(f.ctx, []int64{run, run, 0})
+				designOK(t, err)
+				if exposed[run] != (i < 3) || len(exposed) > 1 {
+					t.Fatal("exposure query selected the wrong runs", i, exposed)
+				}
+			}
+		}},
 	})
 }
 

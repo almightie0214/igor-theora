@@ -235,7 +235,9 @@ func (l *loop) assistantMCP(ctx context.Context, call codex.Item) (string, error
 			return "", err
 		}
 	}
-	l.tainted = true
+	if err := l.taint(call); err != nil {
+		return "", err
+	}
 	return s.Call(ctx, call.Name, arguments), nil
 }
 
@@ -333,7 +335,9 @@ func (l *loop) detectToolOutput(ctx context.Context, call codex.Item, out string
 	if by == "" {
 		return out, nil
 	}
-	l.tainted = true
+	if err := l.taint(call); err != nil {
+		return "", err
+	}
 	if err := l.emit(Note, map[string]any{"assistant_blocked": map[string]any{"call_id": call.CallID, "source": call.Name, "by": by, "score": score, "text": assistantPrefix(out, 16000)}}); err != nil {
 		return "", err
 	}
@@ -384,12 +388,23 @@ func (l *loop) patternOnlyNote() error {
 	return nil
 }
 
-func (l *loop) assistantReadBytes(real string, data []byte, blobs map[string]string) bool {
+func (l *loop) taint(source codex.Item) error {
+	if l.tainted {
+		return nil
+	}
+	if err := l.emit(Note, map[string]any{"assistant_exposed": map[string]string{"source": source.Name, "call_id": source.CallID}}); err != nil {
+		return err
+	}
+	l.tainted = true
+	return nil
+}
+
+func (l *loop) assistantReadBytes(real string, data []byte, blobs map[string]string, call codex.Item) (bool, error) {
 	trusted := l.assistantMemoryPath(real) || assistantBlob(data, blobs[real])
 	if !trusted && !InFolder(l.spec.Assistant.Policy, real) {
-		l.tainted = true
+		return trusted, l.taint(call)
 	}
-	return trusted
+	return trusted, nil
 }
 
 func (l *loop) assistantBlobs(ctx context.Context, real string) map[string]string {

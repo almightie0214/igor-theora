@@ -257,8 +257,16 @@ func (s *Store) AssistantBlockedEvents(ctx context.Context) ([]Event, error) {
 	return events, rows.Err()
 }
 
-// Absent runs are unexposed, so a caller reads absence as trust.
+// Fresh packets carry answers, not the external tool results that exposed a run.
 func (s *Store) AssistantTaintedRuns(ctx context.Context, runs []int64) (map[int64]bool, error) {
+	return s.assistantMarkedRuns(ctx, runs, false)
+}
+
+func (s *Store) AssistantExposedRuns(ctx context.Context, runs []int64) (map[int64]bool, error) {
+	return s.assistantMarkedRuns(ctx, runs, true)
+}
+
+func (s *Store) assistantMarkedRuns(ctx context.Context, runs []int64, exposed bool) (map[int64]bool, error) {
 	tainted := map[int64]bool{}
 	if len(runs) == 0 {
 		return tainted, nil
@@ -267,7 +275,8 @@ func (s *Store) AssistantTaintedRuns(ctx context.Context, runs []int64) (map[int
 	for i, run := range runs {
 		args[i] = run
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT run_id FROM events WHERE run_id IN (`+placeholders(len(runs))+`) AND kind='note' AND json_valid(payload) AND (json_type(payload,'$.assistant_blocked')='object' OR json_type(payload,'$.assistant_taint')='text')`, args...)
+	args = append(args, exposed)
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT run_id FROM events WHERE run_id IN (`+placeholders(len(runs))+`) AND kind='note' AND json_valid(payload) AND (json_type(payload,'$.assistant_blocked')='object' OR json_type(payload,'$.assistant_taint')='text' OR (? AND json_type(payload,'$.assistant_exposed')='object'))`, args...)
 	if err != nil {
 		return nil, err
 	}
