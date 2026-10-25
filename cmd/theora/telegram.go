@@ -41,9 +41,9 @@ func (c telegramChat) title() string {
 }
 
 type telegramBot struct {
-	mu                  sync.Mutex // Holds settings, the pending chat, the error and the session.
-	sendMu              sync.Mutex // Orders a notice send with its record and with reply handling.
-	chatMu              sync.Mutex // Shares scope admission and label updates with the console.
+	mu                  sync.Mutex  // Holds settings, the pending chat, the error and the session.
+	sendMu              sync.Locker // Orders a notice send with its record and with reply handling.
+	chatMu              sync.Mutex  // Shares scope admission and label updates with the console.
 	cfg                 telegramConfig
 	pending             *telegramChat
 	problem             string
@@ -61,7 +61,7 @@ type telegramBot struct {
 
 func newTelegram(ctx context.Context, project, wake, base string, signals *consoleSignals) *telegramBot {
 	code := lang.Current()
-	b := &telegramBot{ctx: ctx, project: project, wake: wake, base: base, signals: signals, changed: make(chan struct{}), client: &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	b := &telegramBot{ctx: ctx, project: project, wake: wake, base: base, signals: signals, sendMu: &sync.Mutex{}, changed: make(chan struct{}), client: &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	b.session, b.cancel = context.WithCancel(ctx)
 	raw, err := os.ReadFile(b.path())
 	if err == nil {

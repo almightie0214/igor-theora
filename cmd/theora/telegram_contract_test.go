@@ -214,6 +214,12 @@ type telegramHeld struct {
 
 // A Goal finished after binding keeps its notice unseeded, so a cancelled pass still has a second candidate to leave alone.
 func telegramHoldCandidate(t *testing.T, more bool) *telegramHeld {
+	hello := telegramCandidate(t, more)
+	hello.start()
+	return hello
+}
+
+func telegramCandidate(t *testing.T, more bool) *telegramHeld {
 	b, s, api := newTelegramTest(t)
 	_, run := telegramAsked(t, s)
 	maestro := telegramEscalate(t, s)
@@ -222,12 +228,21 @@ func telegramHoldCandidate(t *testing.T, more bool) *telegramHeld {
 		seedStatusFixGoal(t, s, "done")
 	}
 	hold := api.holdSends()
-	t.Cleanup(func() { api.releaseSends(hold) })
 	_, session, _ := b.sendSession()
-	hello := &telegramHeld{t: t, b: b, s: s, api: api, session: session, ctx: contractContext(t), run: run, hold: hold, done: make(chan error, 1), question: fmt.Sprintf("input:g/t:%d", maestro), goal: "goal:fix-7-1"}
-	go func() { hello.done <- b.notify(hello.ctx, s) }()
-	telegramWait(t, hello.ctx, hold.entered, "the notification send")
-	return hello
+	return &telegramHeld{t: t, b: b, s: s, api: api, session: session, ctx: contractContext(t), run: run, hold: hold, done: make(chan error, 1), question: fmt.Sprintf("input:g/t:%d", maestro), goal: "goal:fix-7-1"}
+}
+
+func (hello *telegramHeld) start() {
+	hello.t.Cleanup(func() {
+		hello.api.releaseSends(hello.hold)
+		for range hello.done {
+		}
+	})
+	go func() {
+		defer close(hello.done)
+		hello.done <- hello.b.notify(hello.ctx, hello.s)
+	}()
+	telegramWait(hello.t, hello.ctx, hello.hold.entered, "the notification send")
 }
 
 // Fails the case at the test deadline rather than waiting past it.
@@ -271,25 +286,46 @@ func telegramSettingsDuringSend(t *testing.T) {
 	}
 }
 
-// A slow schedule may start the reply late, but must not make a correctly ordered handler fail.
+type telegramReplyLock struct {
+	sync.Locker
+	ctx     context.Context
+	entered chan struct{}
+}
+
+func (lock *telegramReplyLock) Lock() {
+	select {
+	case lock.entered <- struct{}{}:
+	case <-lock.ctx.Done():
+	}
+	lock.Locker.Lock()
+}
+
 func telegramReplyWaitsForRecord(t *testing.T) {
 	testHome(t)
-	hello := telegramHoldCandidate(t, false)
-	accepted, started := make(chan struct{}), make(chan struct{})
+	hello := telegramCandidate(t, false)
+	entered := make(chan struct{}, 1)
+	hello.b.sendMu = &telegramReplyLock{Locker: hello.b.sendMu, ctx: hello.ctx, entered: entered}
+	hello.start()
+	telegramWait(t, hello.ctx, entered, "the notification lock")
+	// Keep only the original request held, so an unordered reply can finish before its record exists.
+	hello.api.mu.Lock()
+	hello.api.hold = nil
+	hello.api.mu.Unlock()
+	accepted := make(chan struct{})
+	ctx, cancel := context.WithCancel(hello.ctx)
+	t.Cleanup(func() {
+		cancel()
+		hello.api.releaseSends(hello.hold)
+		<-accepted
+	})
 	m := &telegramMessage{ID: 7, Chat: telegramChat{ID: 42}, Text: "A로 진행", Reply: &telegramMessage{ID: 1, Text: "❓ T-5 | task"}}
 	go func() {
-		close(started)
-		hello.b.accept(hello.ctx, hello.s, hello.session, telegramUpdate{Message: m})
+		hello.b.accept(ctx, hello.s, hello.session, telegramUpdate{Message: m})
 		close(accepted)
 	}()
-	telegramWait(t, hello.ctx, started, "the reply handler")
-	// Slow scheduling may miss an early handler, but must not fail a correctly ordered one.
-	timer := time.NewTimer(20 * time.Millisecond)
-	defer timer.Stop()
 	select {
+	case <-entered:
 	case <-accepted:
-		t.Fatal("the reply was handled while its message was still being sent")
-	case <-timer.C:
 	case <-hello.ctx.Done():
 		t.Fatal(hello.ctx.Err())
 	}

@@ -72,7 +72,7 @@ Go 직접 의존은 §2.2의 허용 목록(세 모듈)의 부분집합이다. �
 3. `core/store/schema.sql`의 `CREATE TABLE` 수가 `sqlite_tables` 이하인지 검사한다.
 4. `core/**`의 `_windows_test.go`·`_linux_test.go`·`_darwin_test.go`와 테스트 `//go:build` 부재를 검사한다. 더 넓은 이식성 규칙은 §3.2대로 리뷰한다.
 5. `core/**`·`cmd/theora/**`의 파일명·AST 식별자에서 §3.2 금지 어휘를 대소문자 무시·부분 문자열로 검사한다. 문자열 리터럴·주석과 universe scope builtin `recover` 참조는 제외한다.
-6. `core/engine`·`core/agent`·`core/briefer`의 `time.Now`·`time.Sleep` 직접 호출 부재를 검사한다.
+6. `core/engine`·`core/agent`·`core/briefer`의 `time.Now`·`time.Sleep` 직접 호출 부재를 검사한다. 또한 `core/**`·`cmd/**`의 `_test.go`에서 `time.Sleep`·`time.After`·`time.AfterFunc`·`time.NewTimer`·`time.NewTicker`·`time.Tick`·`context.WithTimeout`의 시간 인자가 `time.Nanosecond`부터 `time.Hour`까지의 단위 상수를 쓰는 상수식이면 거부한다. import 별칭·dot import를 해석하고 문자열은 호출로 보지 않는다. 변수·매개변수·`t.Deadline()`에서 온 값은 검사하지 않아 주입 Clock의 시간 전달과 실제 프로세스 경계의 지연 함수를 오탐하지 않는다.
 7. `go.mod` 직접 의존이 §2.2 허용 목록의 부분집합인지 검사한다.
 8. `core/**`·`cmd/**`의 각 디렉터리에서 최상위 `Test<X>(t *testing.T)` 이름(`TestMain` 제외)과 TESTS.md의 그 디렉터리 절(`## <dir>`, `## 계약이 아닌 것` 앞)의 `- <X> — …` 계약 이름이 같은 집합인지 `TestContractList`가 검사한다 (§3.3).
 9. 같은 범위 `_test.go`의 `os/exec` import가 §3.3 허용 목록 안에만 있는지 검사한다.

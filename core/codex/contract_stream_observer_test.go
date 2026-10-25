@@ -25,6 +25,23 @@ func TestStreamObserver(t *testing.T) {
 	}
 }
 
+func authTestContext(t *testing.T) (context.Context, context.CancelFunc) {
+	if deadline, ok := t.Deadline(); ok {
+		return context.WithDeadline(context.Background(), deadline)
+	}
+	return context.WithCancel(context.Background())
+}
+
+func awaitAuthStep(t *testing.T, ctx context.Context, ready <-chan struct{}, result <-chan error) {
+	select {
+	case <-ready:
+	case err := <-result:
+		t.Fatalf("operation ended before reaching the expected boundary: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
 func checkStreamObserver(t *testing.T) {
 	// Buffering callbacks until terminal would deadlock: the server waits for each fragment to reach the observer.
 	observed := make(chan struct{}, 2)
@@ -48,7 +65,7 @@ func checkStreamObserver(t *testing.T) {
 		}
 		return nil
 	}}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := authTestContext(t)
 	defer cancel()
 	got, err := client.Complete(ctx, req)
 	if err != nil || got.Status != "completed" || got.Usage != (Usage{Input: 5, Output: 2}) || len(events) != 4 {

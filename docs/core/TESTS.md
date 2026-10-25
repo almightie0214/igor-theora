@@ -205,7 +205,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 
 - ContractList — core/**·cmd/**의 디렉터리별 최상위 Test 이름과 TESTS.md 그 디렉터리 절의 계약 이름은 서로 같은 집합이다. — DESIGN §3.3·§3.4
 - ExecAllowedFiles — `core/**`·`cmd/**`의 `_test.go`는 허용 파일 목록 안에서만 `os/exec`를 import한다. — DESIGN §3.3·§3.4(9번)
-- RepositoryPolicy — 실제 저장소는 코드·표·패키지 예산, import 방향·의존성, 금지 식별자, 직접 시계·플랫폼 테스트 금지를 지킨다. — DESIGN §2.2·§3.4
+- RepositoryPolicy — 실제 저장소는 코드·표·패키지 예산, import 방향·의존성, 금지 식별자, 직접 시계·플랫폼 테스트 금지를 지키며 core·cmd의 Go 테스트는 time 단위 상수를 쓰는 상수식 벽시계 대기를 거부하고 별칭·dot import를 해석하되 변수·매개변수·테스트 deadline·문자열은 오탐하지 않는다. — DESIGN §2.2·§3.4
 - BudgetMeasurement — 저장소 예산은 지정 범위의 Go 토큰 줄·패키지·테이블을 재고 잘못된 예산 입력이나 측정 실패를 성공으로 숨기지 않는다. — DESIGN §3.1·§3.4
 - DuplicateScan — 저장소의 정규화 본문이 같은 6줄 이상 함수 묶음을 테스트·vendor 밖에서 물리 줄로 결정적으로 세고, Go 파일이 없으면 빈 결과를 내며 파싱 실패를 0으로 숨기지 않는다 — DESIGN §12.8
 - ContractSeparation — 공용 하네스는 다른 프로젝트에 Theora 저장소 전용 규칙을 강요하지 않고 역할별 규칙은 지정 파일에 둔다. — DESIGN §12

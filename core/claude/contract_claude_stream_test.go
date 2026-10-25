@@ -85,8 +85,12 @@ func checkClaudeStreamObserver(t *testing.T) {
 		fmt.Fprint(w, publicTerminal)
 	})
 	var events []codex.StreamEvent
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx := t.Context()
+	if deadline, ok := t.Deadline(); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, deadline)
+		defer cancel()
+	}
 	got, err := client.Complete(ctx, codex.Request{Model: "configured-model", Observer: func(event codex.StreamEvent) error {
 		events = append(events, event)
 		if event.Op == "append" {

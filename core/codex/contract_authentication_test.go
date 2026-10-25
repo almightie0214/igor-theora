@@ -360,7 +360,7 @@ func checkRefreshExchangesOnceAcrossOwners(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := authTestContext(t)
 			defer cancel()
 			errs := make(chan error, 2)
 			go func() { errs <- first.Refresh(ctx, NewClient(first, Options{TokenURL: server.URL})) }()
@@ -419,7 +419,7 @@ func checkRefreshFailureReleasesLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := NewClient(auth, Options{TokenURL: server.URL})
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := authTestContext(t)
 	defer cancel()
 	var rejected *ErrProviderRejected
 	if err := auth.Refresh(ctx, client); !errors.As(err, &rejected) {
@@ -479,7 +479,7 @@ func checkClosedOwnerReleasesLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := authTestContext(t)
 	defer cancel()
 	if err := auth.Refresh(ctx, NewClient(auth, Options{TokenURL: server.URL})); err != nil {
 		t.Fatalf("lock left behind by an ended owner: %v", err)
@@ -535,11 +535,23 @@ func checkWaitingRefreshHonorsContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	ctx, cancel := authTestContext(t)
 	defer cancel()
-	err = auth.Refresh(ctx, NewClient(auth, Options{TokenURL: server.URL}))
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("want the caller's deadline, got %v", err)
+	waiting := make(chan struct{}, 1)
+	waitCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	result := startAuthCall(t, waitCtx, func(ctx context.Context) error {
+		return auth.Refresh(authLockContext{ctx, waiting}, NewClient(auth, Options{TokenURL: server.URL}))
+	})
+	awaitAuthStep(t, ctx, waiting, result)
+	stop()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("want caller cancellation, got %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
 	}
 	if got := exchanges.Load(); got != 0 {
 		t.Fatalf("exchanged %d times without the lock", got)
@@ -564,13 +576,6 @@ func (c authLockContext) Done() <-chan struct{} {
 	return c.Context.Done()
 }
 
-func authTestContext(t *testing.T) (context.Context, context.CancelFunc) {
-	if deadline, ok := t.Deadline(); ok {
-		return context.WithDeadline(context.Background(), deadline)
-	}
-	return context.WithCancel(context.Background())
-}
-
 func startAuthCall(t *testing.T, ctx context.Context, call func(context.Context) error) <-chan error {
 	ctx, cancel := context.WithCancel(ctx)
 	result := make(chan error, 1)
@@ -584,16 +589,6 @@ func startAuthCall(t *testing.T, ctx context.Context, call func(context.Context)
 		}
 	})
 	return result
-}
-
-func awaitAuthStep(t *testing.T, ctx context.Context, ready <-chan struct{}, result <-chan error) {
-	select {
-	case <-ready:
-	case err := <-result:
-		t.Fatalf("operation ended before reaching the expected boundary: %v", err)
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
 }
 
 func checkUserAgentAndRefreshShareFileLock(t *testing.T) {

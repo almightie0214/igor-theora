@@ -73,7 +73,7 @@ func checkPolicyForbiddenIdentifiers(t *testing.T) {
 }
 
 func checkPolicyNoDirectClock(t *testing.T) {
-	runCases(t, checkClock, []policyCase{
+	cases := []policyCase{
 		{"other_package", map[string]string{"core/codex/a.go": "package codex\nimport \"time\"\nvar At = time.Now()"}, ""},
 		{"injected", map[string]string{"core/engine/a.go": "package engine\nfunc f(clock interface { Now() int }) int { return clock.Now() }"}, ""},
 		{"text", map[string]string{"core/agent/a.go": "package agent\nconst Text = \"time.Now()\""}, ""},
@@ -83,7 +83,35 @@ func checkPolicyNoDirectClock(t *testing.T) {
 		{"sleep", map[string]string{"core/agent/a.go": "package agent\nimport \"time\"\nfunc f() { time.Sleep(1) }"}, "direct time call"},
 		{"alias", map[string]string{"core/engine/a.go": "package engine\nimport clock \"time\"\nvar At = (clock.Now)()"}, "direct time call"},
 		{"dot", map[string]string{"core/agent/a.go": "package agent\nimport . \"time\"\nfunc f() { Sleep(1) }"}, "direct time call"},
-	})
+		{"timeout", map[string]string{"core/codex/a_test.go": "package codex\nimport (\"context\"; \"time\")\nfunc f() { context.WithTimeout(context.Background(), 2*time.Second) }"}, "constant test wallclock call"},
+		{"named_constant", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { const count = 2; const delay = count*time.Second; time.Sleep(delay) }"}, "constant test wallclock call"},
+		{"duration_conversion", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { time.After(time.Duration(2)*time.Second) }"}, "constant test wallclock call"},
+		{"context_alias", map[string]string{"core/codex/a_test.go": "package codex\nimport (ctx \"context\"; clock \"time\")\nfunc f() { (ctx.WithTimeout)(ctx.Background(), clock.Minute / 2) }"}, "constant test wallclock call"},
+		{"context_dot", map[string]string{"core/codex/a_test.go": "package codex\nimport (. \"context\"; . \"time\")\nfunc f() { WithTimeout(Background(), Second) }"}, "constant test wallclock call"},
+		{"variable", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { duration := 2*time.Second; time.Sleep(duration) }"}, ""},
+		{"forwarder", map[string]string{"core/gate/a_test.go": "package gate\nimport \"time\"\nfunc f(duration time.Duration) { time.NewTimer(duration + time.Second) }"}, ""},
+		{"deadline", map[string]string{"core/codex/a_test.go": "package codex\nimport (\"context\"; \"testing\"; \"time\")\nfunc f(t *testing.T) { at, _ := t.Deadline(); context.WithTimeout(context.Background(), time.Until(at)) }"}, ""},
+		{"unitless", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { time.Sleep(0) }"}, ""},
+		{"test_text", map[string]string{"cmd/other/a_test.go": "package other\nconst Text = `time.After(time.Second); context.WithTimeout(ctx, time.Hour)`"}, ""},
+		{"production_wait", map[string]string{"core/codex/a.go": "package codex\nimport \"time\"\nfunc f() { time.Sleep(time.Second) }"}, ""},
+		{"shadow", map[string]string{"core/codex/a_test.go": "package codex\nimport (\"context\"; \"time\")\nfunc f(context interface { WithTimeout(int, time.Duration) }) { context.WithTimeout(0, time.Second) }"}, ""},
+		{"dot_shadow", map[string]string{"core/codex/a_test.go": "package codex\nimport . \"time\"\nfunc f(Sleep func(Duration)) { Sleep(Second) }"}, ""},
+	}
+	for _, call := range []struct{ name, unit string }{
+		{"Sleep", "Nanosecond"}, {"After", "Microsecond"}, {"AfterFunc", "Millisecond"},
+		{"NewTimer", "Second"}, {"NewTicker", "Minute"}, {"Tick", "Hour"},
+	} {
+		arguments := "(2 + 3) * time." + call.unit
+		if call.name == "AfterFunc" {
+			arguments += ", func() {}"
+		}
+		cases = append(cases, policyCase{call.name, map[string]string{"cmd/other/a_test.go": "package other\nimport \"time\"\nfunc f() { time." + call.name + "(" + arguments + ") }"}, "constant test wallclock call"})
+	}
+	cases = append(cases,
+		policyCase{"time_alias", map[string]string{"core/codex/a_test.go": "package codex\nimport clock \"time\"\nfunc f() { (clock.After)(+clock.Hour) }"}, "constant test wallclock call"},
+		policyCase{"time_dot", map[string]string{"core/codex/a_test.go": "package codex\nimport . \"time\"\nfunc f() { Sleep(Nanosecond + Microsecond) }"}, "constant test wallclock call"},
+	)
+	runCases(t, checkClock, cases)
 }
 
 func checkPolicyModuleDependencies(t *testing.T) {
@@ -306,43 +334,119 @@ func packageDeclares(files map[string]*ast.File, path, name string) bool {
 }
 
 func checkClock(root string) error {
-	files, err := sourceFiles(root)
+	files, err := sourceFiles(root, "core", "cmd")
 	if err != nil {
 		return err
 	}
 	for path, file := range files {
 		dir := filepath.ToSlash(filepath.Dir(path))
-		if dir != "core/engine" && dir != "core/agent" && dir != "core/briefer" {
-			continue
-		}
-		for _, spec := range file.Imports {
-			if spec.Path.Value != `"time"` {
-				continue
-			}
-			name := "time"
-			if spec.Name != nil {
-				name = spec.Name.Name
-			}
-			ast.Inspect(file, func(node ast.Node) bool {
-				if call, ok := node.(*ast.CallExpr); ok && clockCall(call.Fun, name) {
-					err = fmt.Errorf("%s: direct time call", path)
-				}
+		direct := dir == "core/engine" || dir == "core/agent" || dir == "core/briefer"
+		clock, ctx := importName(file, "time"), importName(file, "context")
+		ast.Inspect(file, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
 				return true
-			})
-		}
+			}
+			member := packageMember(call.Fun, clock)
+			if direct && (member == "Now" || member == "Sleep") {
+				err = fmt.Errorf("%s: direct time call", path)
+			}
+			if strings.HasSuffix(path, "_test.go") && constantWait(call, clock, ctx) {
+				err = fmt.Errorf("%s: constant test wallclock call", path)
+			}
+			return true
+		})
 	}
 	return err
 }
 
-func clockCall(expression ast.Expr, name string) bool {
+func importName(file *ast.File, path string) string {
+	for _, spec := range file.Imports {
+		value, _ := strconv.Unquote(spec.Path.Value)
+		if value == path {
+			if spec.Name != nil {
+				return spec.Name.Name
+			}
+			return path
+		}
+	}
+	return ""
+}
+
+func packageMember(expression ast.Expr, name string) string {
 	expression = ast.Unparen(expression)
 	if id, ok := expression.(*ast.Ident); ok {
-		return name == "." && id.Obj == nil && (id.Name == "Now" || id.Name == "Sleep")
+		if name == "." && id.Obj == nil {
+			return id.Name
+		}
+		return ""
 	}
 	selector, ok := expression.(*ast.SelectorExpr)
 	if !ok {
+		return ""
+	}
+	id, ok := ast.Unparen(selector.X).(*ast.Ident)
+	if ok && id.Obj == nil && id.Name == name {
+		return selector.Sel.Name
+	}
+	return ""
+}
+
+func constantWait(call *ast.CallExpr, clock, ctx string) bool {
+	index := 0
+	switch packageMember(call.Fun, clock) {
+	case "Sleep", "After", "AfterFunc", "NewTimer", "NewTicker", "Tick":
+	default:
+		if packageMember(call.Fun, ctx) != "WithTimeout" {
+			return false
+		}
+		index = 1
+	}
+	if len(call.Args) <= index {
 		return false
 	}
-	id, ok := selector.X.(*ast.Ident)
-	return ok && id.Obj == nil && id.Name == name && (selector.Sel.Name == "Now" || selector.Sel.Name == "Sleep")
+	constant, unit := durationExpression(call.Args[index], clock, make(map[*ast.Object]bool))
+	return constant && unit
+}
+
+func durationExpression(expression ast.Expr, clock string, seen map[*ast.Object]bool) (bool, bool) {
+	switch expr := ast.Unparen(expression).(type) {
+	case *ast.BasicLit:
+		return true, false
+	case *ast.UnaryExpr:
+		return durationExpression(expr.X, clock, seen)
+	case *ast.BinaryExpr:
+		left, leftUnit := durationExpression(expr.X, clock, seen)
+		right, rightUnit := durationExpression(expr.Y, clock, seen)
+		return left && right, leftUnit || rightUnit
+	case *ast.Ident:
+		if expr.Obj != nil && expr.Obj.Kind == ast.Con && !seen[expr.Obj] {
+			seen[expr.Obj] = true
+			defer delete(seen, expr.Obj)
+			if value := constantValue(expr); value != nil {
+				return durationExpression(value, clock, seen)
+			}
+		}
+	case *ast.CallExpr:
+		if packageMember(expr.Fun, clock) == "Duration" && len(expr.Args) == 1 {
+			return durationExpression(expr.Args[0], clock, seen)
+		}
+	}
+	switch packageMember(expression, clock) {
+	case "Nanosecond", "Microsecond", "Millisecond", "Second", "Minute", "Hour":
+		return true, true
+	}
+	return false, false
+}
+
+func constantValue(id *ast.Ident) ast.Expr {
+	spec, ok := id.Obj.Decl.(*ast.ValueSpec)
+	if ok {
+		for index, name := range spec.Names {
+			if name.Name == id.Name && index < len(spec.Values) {
+				return spec.Values[index]
+			}
+		}
+	}
+	return nil
 }
