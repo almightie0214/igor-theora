@@ -377,18 +377,24 @@ func registerChildFailure(t *testing.T, ctx context.Context, dir string, opts pa
 func caseExternalInstalledRevision(t *testing.T) {
 	t.Run("constructor path binding", func(t *testing.T) {
 		testHome(t)
-		c := newConsoleControl(contractContext(t), t.TempDir(), "", newConsoleSignals())
-		for _, path := range []string{c.binary, filepath.Join(t.TempDir(), "other.exe")} {
-			write := path != c.binary
-			if write {
-				writeTestFile(t, path, "other binary")
-			}
-			designOK(t, writeParentState(parentState{Binary: path, Installed: "external-head"}))
+		fixed := filepath.Join(t.TempDir(), "theora.exe")
+		writeTestFile(t, fixed, "startup binary")
+		uiHead := strings.Repeat("a", 40)
+		c := newConsoleControlAt(contractContext(t), t.TempDir(), "", newConsoleSignals(), fixed, uiHead, nil)
+		queried, err := binaryEntry()
+		designOK(t, err)
+		if sameProjectPath(fixed, queried) {
+			t.Fatal("fixture must distinguish startup identity from a later executable lookup")
+		}
+		for _, tc := range []struct {
+			path string
+			want bool
+		}{{fixed, true}, {queried, false}} {
+			designOK(t, writeParentState(parentState{Binary: tc.path, Installed: strings.Repeat("b", 40)}))
 			row, err := c.engineState(contractContext(t), c.home)
 			designOK(t, err)
-			want := !write && row["ui_revision"] != ""
-			if row["next_ready"] != want {
-				t.Fatal("constructor did not bind readiness to its binary", row, c.binary, path)
+			if row["ui_revision"] != uiHead || row["next_ready"] != tc.want {
+				t.Fatal("constructor did not retain startup identity", row, fixed, queried, tc.path, tc.want)
 			}
 		}
 	})
