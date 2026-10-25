@@ -184,16 +184,12 @@ func awaitAppUI(ctx context.Context, project string, opts appLaunchOptions) (str
 	}
 }
 
-func startAppEngine(ctx context.Context, opts appLaunchOptions) error {
+func readAppEngine(ctx context.Context, opts appLaunchOptions) (bool, error) {
 	resp, err := appRequest(ctx, opts, http.MethodGet, "/api/projects")
 	if err != nil {
-		return err
+		return false, err
 	}
-	var data struct {
-		Engines map[string]struct {
-			State string `json:"state"`
-		} `json:"engines"`
-	}
+	var data consoleProjectData
 	if resp.StatusCode != 200 {
 		err = fmt.Errorf("read app engine state: HTTP %d", resp.StatusCode)
 	} else {
@@ -201,14 +197,44 @@ func startAppEngine(ctx context.Context, opts appLaunchOptions) error {
 	}
 	err = errors.Join(err, resp.Body.Close())
 	if err != nil {
-		return err
+		return false, err
 	}
-	for _, engine := range data.Engines {
-		if engine.State == "running" || engine.State == "restarting" {
-			return nil
+	return appEngineRunning(data)
+}
+
+func appEngineRunning(data consoleProjectData) (bool, error) {
+	if len(data.Engines) == 0 {
+		var detail strings.Builder
+		detail.WriteString(data.RegistryError)
+		for _, project := range data.Projects {
+			if project.Error != "" {
+				fmt.Fprintf(&detail, "\n%s: %s", project.Path, project.Error)
+			}
+		}
+		return false, fmt.Errorf("read app engine state: no engine observation: %s", detail.String())
+	}
+	running := false
+	for id, row := range data.Engines {
+		if failure, _ := row["error"].(string); failure != "" {
+			return false, fmt.Errorf("read app engine state (%s): %s", id, failure)
+		}
+		switch row["state"] {
+		case "running", "restarting":
+			running = true
+		case "stopped":
+		default:
+			return false, fmt.Errorf("read app engine state (%s): invalid state %v", id, row["state"])
 		}
 	}
-	resp, err = appRequest(ctx, opts, http.MethodPost, "/engine/start")
+	return running, nil
+}
+
+func startAppEngine(ctx context.Context, opts appLaunchOptions) error {
+	running, err := readAppEngine(ctx, opts)
+	if err != nil || running {
+		return err
+	}
+	resp, err := appRequest(ctx, opts, http.MethodPost, "/engine/start")
 	if err != nil {
 		return err
 	}

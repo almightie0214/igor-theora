@@ -20,6 +20,7 @@ import (
 
 type appLaunchCase struct {
 	name, binary, state, failure, message   string
+	observation                             string
 	vacant, empty, terminal                 bool
 	status, code, launches, starts, windows int
 }
@@ -48,6 +49,10 @@ func TestAppLaunch(t *testing.T) {
 		{name: "UI start failure", vacant: true, failure: "launch", code: 1, launches: 1, message: "launch failed"},
 		{name: "engine failure", status: 500, starts: 1, code: 1, message: "engine failed"},
 		{name: "engine observation failure", failure: "observation", code: 1, message: "503"},
+		{name: "engine state read error", observation: `{"engines":{"source":{"error":"run.state diagnostic"}}}`, code: 1, message: "run.state diagnostic"},
+		{name: "unreadable source", observation: `{"engines":{},"projects":[{"path":"source","error":"DB diagnostic"}],"partial":true}`, code: 1, message: "DB diagnostic"},
+		{name: "no engine observation", observation: `{"engines":{}}`, code: 1, message: "no engine observation"},
+		{name: "invalid engine observation", observation: `{"engines":{"source":{"state":""}}}`, code: 1, message: "invalid state"},
 		{name: "window start failure", failure: "window", state: "running", windows: 1, code: 1, message: "window failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkAppLaunch(t, tc) })
@@ -65,6 +70,9 @@ type appLaunchFixture struct {
 }
 
 func newAppLaunchFixture(t *testing.T, tc appLaunchCase) *appLaunchFixture {
+	if tc.state == "" {
+		tc.state = "stopped"
+	}
 	testHome(t)
 	project := t.TempDir()
 	binary := filepath.Join(project, "theora.exe")
@@ -174,6 +182,9 @@ func (f *appLaunchFixture) response(t *testing.T, tc appLaunchCase, r *http.Requ
 			t.Fatal("engine observation must be GET")
 		}
 		body = fmt.Sprintf(`{"engines":{"different-startup-project":{"state":%q}}}`, tc.state)
+		if tc.observation != "" {
+			body = tc.observation
+		}
 		if tc.failure == "observation" {
 			status = 503
 		}
