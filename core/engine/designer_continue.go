@@ -2,20 +2,140 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"slices"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 const designRestartMessage = "# Restart\n엔진이 재시작돼 이 요청을 이어서 처리한다. 마지막 기록 뒤의 도구 호출은 실행되지 않았거나 실행됐지만 결과가 기록되지 않았을 수 있다. 파일 쓰기·명령·초안 저장은 현재 상태를 먼저 확인한 뒤 다시 할지 정하라. 같은 사용자 요청을 끝내고 reply로 답하라."
 
+type designChain struct {
+	Start      int64   `json:"start"`
+	Prior      int64   `json:"prior,omitempty"`
+	Turns      []int64 `json:"turns"`
+	Checkpoint string  `json:"checkpoint"`
+}
+
+func chatTurnAnswered(turn store.DesignTurn) bool {
+	return chatTurnKind(turn.Kind) && turn.RunID != 0 && turn.Answer != "" && turn.Error == ""
+}
+
+func chatTurnKind(kind string) bool { return kind == "" || kind == "answer" || kind == "revise" }
+
+func designCheckpointHash(text string) string {
+	if text == "" {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(text)))
+}
+
+func designChainFromEvents(events []store.Event) (*designChain, error) {
+	var chain *designChain
+	for _, event := range events {
+		if event.Kind != agent.Note {
+			continue
+		}
+		var note struct {
+			Chain *designChain `json:"chat_chain"`
+		}
+		if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
+			return nil, err
+		}
+		if note.Chain != nil {
+			chain = note.Chain
+		}
+	}
+	return chain, nil
+}
+
+func designChainValid(chat store.DesignChat, turns []store.DesignDelivery, chain *designChain) bool {
+	if chain == nil || chain.Start == 0 || designCheckpointHash(chat.Checkpoint) != chain.Checkpoint {
+		return false
+	}
+	for _, id := range chain.Turns {
+		found := false
+		for _, row := range turns {
+			if row.ID == id {
+				if !row.CompactedAt.IsZero() {
+					return false
+				}
+				found = true
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+// Checkpoint and refresh responses do not identify the model that owns the main conversation.
+func designLastFrame(events []store.Event) (codex.Request, codex.TargetAccount, error) {
+	requests, err := RunRequests(events)
+	if err != nil {
+		return codex.Request{}, codex.TargetAccount{}, err
+	}
+	var last codex.Request
+	var target codex.TargetAccount
+	index, auxiliary := 0, false
+	for _, event := range events {
+		switch event.Kind {
+		case agent.ModelRequest:
+			req := requests[index]
+			index++
+			auxiliary = req.Refresh || agent.CheckpointRequest(req)
+			if !auxiliary {
+				last = req
+			}
+		case agent.ModelResponse:
+			if auxiliary {
+				continue
+			}
+			var response codex.Response
+			if err := json.Unmarshal([]byte(event.Payload), &response); err != nil {
+				return last, target, err
+			}
+			if !response.Refresh {
+				target = response.Target()
+			}
+		}
+	}
+	return last, target, nil
+}
+
+func designUncarried(turns []store.DesignTurn, carried []int64) []store.DesignTurn {
+	var remaining []store.DesignTurn
+	for _, turn := range turns {
+		if !slices.Contains(carried, turn.ID) {
+			remaining = append(remaining, turn)
+		}
+	}
+	return remaining
+}
+
+func designReadNotice(ctx context.Context, spec agent.Spec) string {
+	changed := agent.ChangedReads(ctx, spec, spec.Prior.Items)
+	text := "\n검색·명령·웹·MCP 결과는 다시 확인하지 않았다."
+	if len(changed) > 0 {
+		text = "\n" + strings.Join(changed, "\n") + "\n전에 읽은 결과가 지금과 다르다. 이 경로는 근거로 쓰기 전에 다시 읽는다." + text
+	}
+	return text
+}
+
 type designContinuation struct {
 	conversation *agent.Conversation
 	tainted      bool
 	exposed      bool
+	chain        *designChain
+	target       codex.TargetAccount
 }
 
 // The latest actual request owns the conversation; every linked run keeps its exposure evidence, including calls removed by compaction.
@@ -34,28 +154,27 @@ func (e *Engine) designContinuation(ctx context.Context, id int64) (*designConti
 			return nil, err
 		}
 		if prior.conversation == nil {
+			prior.chain, err = designChainFromEvents(events)
+			if err != nil {
+				return nil, err
+			}
+			_, prior.target, err = designLastFrame(events)
+			if err != nil {
+				return nil, err
+			}
 			prior.conversation, _, err = conversationFromEvents(events)
 			if err != nil {
 				return nil, err
 			}
 		}
-		for _, event := range events {
-			if event.Kind != agent.ToolCall {
-				continue
-			}
-			var call struct{ Name string }
-			if err := json.Unmarshal([]byte(event.Payload), &call); err != nil {
-				return nil, err
-			}
-			switch call.Name {
-			case "reply", "save_draft", "update_card", "skill":
-			default:
-				prior.exposed = true
-			}
+		exposed, err := designCallsExposed(events)
+		if err != nil {
+			return nil, err
 		}
+		prior.exposed = prior.exposed || exposed
 		id = continuedNote(events)
 	}
-	tainted, err := e.deps.Store.AssistantTaintedRuns(ctx, runs)
+	tainted, err := e.deps.Store.AssistantExposedRuns(ctx, runs)
 	if err != nil {
 		return nil, err
 	}
@@ -66,6 +185,140 @@ func (e *Engine) designContinuation(ctx context.Context, id int64) (*designConti
 		return nil, nil
 	}
 	return prior, nil
+}
+
+// Claims establish execution order; the dispatch snapshot predates that link.
+func (e *Engine) continueDesignChat(ctx context.Context, a *attemptState, turn store.DesignTurn, spec *agent.Spec, name string) (bool, error) {
+	if !chatTurnKind(turn.Kind) {
+		e.designFresh(turn, 0, "turn kind cannot continue")
+		return false, nil
+	}
+	chat, turns, err := e.deps.Store.DesignChatSnapshot(ctx, turn.ChatID)
+	if err != nil {
+		return false, err
+	}
+	current := designDeliveryAt(turns, turn.ID)
+	var previous store.DesignDelivery
+	if current.PreviousTurnID != nil {
+		previous = designDeliveryAt(turns, *current.PreviousTurnID)
+	}
+	if a.designPrior != nil {
+		return e.restartDesignChat(ctx, a, turn, spec, chat, turns)
+	}
+	prior, reason, err := e.designTurnPrior(ctx, chat, turns, previous.DesignTurn, *spec)
+	if err != nil {
+		return false, err
+	}
+	if reason != "" {
+		e.designFresh(turn, previous.RunID, reason)
+		return false, nil
+	}
+	candidate := *spec
+	candidate.Prior, candidate.PriorTarget, candidate.Continued = prior.conversation, prior.target, true
+	chain := *prior.chain
+	chain.Turns = append([]int64(nil), chain.Turns...)
+	chain.Prior = previous.RunID
+	candidate.RoundMessage, candidate.RoundImages, err = e.designMessage(ctx, a.runID, turn, candidate, name, &chain, true)
+	if err != nil {
+		return false, err
+	}
+	if !agent.ContinuationFits(candidate) {
+		e.designFresh(turn, previous.RunID, "continuation exceeds context or image limits")
+		return false, nil
+	}
+	if err := e.writeNote(ctx, a.runID, map[string]any{"chat_chain": chain}); err != nil {
+		return false, err
+	}
+	*spec = candidate
+	_, inputTainted := untrustedInput(current.RequestID)
+	prior.tainted = prior.tainted || chat.CheckpointTainted || inputTainted
+	return true, e.assistantContinuedTaint(ctx, a.runID, spec.Assistant, prior)
+}
+
+func designDeliveryAt(turns []store.DesignDelivery, id int64) store.DesignDelivery {
+	for _, row := range turns {
+		if row.ID == id {
+			return row
+		}
+	}
+	return store.DesignDelivery{}
+}
+
+func designCallsExposed(events []store.Event) (bool, error) {
+	for _, event := range events {
+		if event.Kind != agent.ToolCall {
+			continue
+		}
+		var call struct{ Name string }
+		if err := json.Unmarshal([]byte(event.Payload), &call); err != nil {
+			return false, err
+		}
+		switch call.Name {
+		case "reply", "save_draft", "update_card", "skill":
+		default:
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (e *Engine) restartDesignChat(ctx context.Context, a *attemptState, turn store.DesignTurn, spec *agent.Spec, chat store.DesignChat, turns []store.DesignDelivery) (bool, error) {
+	prior := a.designPrior
+	if !designChainValid(chat, turns, prior.chain) {
+		e.designFresh(turn, turn.RunID, "interrupted chain changed")
+		return false, nil
+	}
+	spec.Prior, spec.PriorTarget, spec.Continued = prior.conversation, prior.target, true
+	spec.RoundMessage = designRestartMessage + "\n\n## Base: " + e.designBase(ctx) + designReadNotice(ctx, *spec)
+	if err := e.writeNote(ctx, a.runID, map[string]any{"chat_chain": prior.chain}); err != nil {
+		return false, err
+	}
+	prior.tainted = prior.tainted || chat.CheckpointTainted
+	return true, e.assistantContinuedTaint(ctx, a.runID, spec.Assistant, prior)
+}
+
+func (e *Engine) designFresh(turn store.DesignTurn, run int64, reason string) {
+	e.deps.Logger.Warn("design turn starts fresh", "chat", turn.ChatID, "turn", turn.ID, "prior_run", run, "reason", reason)
+}
+
+func (e *Engine) designTurnPrior(ctx context.Context, chat store.DesignChat, turns []store.DesignDelivery, previous store.DesignTurn, spec agent.Spec) (*designContinuation, string, error) {
+	if !chatTurnAnswered(previous) {
+		return nil, "prior turn has no normal answer", nil
+	}
+	events, err := e.deps.Store.Events(ctx, previous.RunID)
+	if err != nil {
+		return nil, "", err
+	}
+	chain, err := designChainFromEvents(events)
+	if err != nil {
+		return nil, fmt.Sprintf("prior chain invalid: %v", err), nil
+	}
+	if !designChainValid(chat, turns, chain) {
+		return nil, "prior chain absent or changed", nil
+	}
+	conversation, _, err := conversationFromEvents(events)
+	if err != nil {
+		return nil, fmt.Sprintf("prior conversation invalid: %v", err), nil
+	}
+	if conversation == nil {
+		return nil, "prior conversation absent", nil
+	}
+	last, target, err := designLastFrame(events)
+	if err != nil {
+		return nil, fmt.Sprintf("prior response invalid: %v", err), nil
+	}
+	if target.Provider != spec.ProviderName || target.Model != spec.Model {
+		return nil, "provider or model changed", nil
+	}
+	frame, err := agent.RequestFrame(spec)
+	if err != nil {
+		return nil, "", err
+	}
+	if frame.Instructions != last.Instructions || !reflect.DeepEqual(frame.Tools, last.Tools) {
+		return nil, "instructions or tools changed", nil
+	}
+	exposed, err := e.deps.Store.AssistantExposedRuns(ctx, []int64{previous.RunID})
+	return &designContinuation{conversation: conversation, chain: chain, target: target, tainted: exposed[previous.RunID]}, "", err
 }
 
 func (e *Engine) designBoundary(turn int64) func(context.Context) (bool, error) {

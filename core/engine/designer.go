@@ -117,59 +117,6 @@ func (e *Engine) openDesignTurn(ctx context.Context, turn store.DesignTurn) (*at
 	return a, nil
 }
 
-func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.DesignTurn) (agent.Spec, error) {
-	spec := e.agentSpec(ctx, a, "designer")
-	if turn.Model == "" {
-		return spec, errors.New("design turn model snapshot is required")
-	}
-	var model struct {
-		Provider, Model, Effort string
-		ContextTokens           int            `json:"context_tokens"`
-		ServiceTier             string         `json:"service_tier"`
-		Fallback                []codex.Target `json:"fallback"`
-	}
-	if err := json.Unmarshal([]byte(turn.Model), &model); err != nil {
-		return spec, fmt.Errorf("read design turn model: %w", err)
-	}
-	if model.Provider == "" || model.Model == "" || model.ContextTokens <= 0 {
-		return spec, errors.New("design turn model requires provider, model and positive context_tokens")
-	}
-	spec.ProviderName, spec.Model, spec.Effort = model.Provider, model.Model, model.Effort
-	spec.ContextTokens, spec.ServiceTier, spec.Fallback = model.ContextTokens, model.ServiceTier, model.Fallback
-	a.designModel = &Role{Provider: spec.ProviderName, Model: spec.Model, Effort: spec.Effort, ServiceTier: spec.ServiceTier, ContextTokens: spec.ContextTokens, Fallback: spec.Fallback}
-	spec.Provider = observedProvider{engine: e, task: store.DesignGoal + "/" + store.DesignTask, run: a.runID, stage: a.stage, model: a.designModel}
-	spec.CacheKey = fmt.Sprintf("design-chat:%d", turn.ChatID)
-	spec.AcceptsChoices = turn.AcceptsChoices && turn.Kind != "review"
-	spec.Design = designActions{ctx: ctx, e: e, chat: turn.ChatID, turn: turn.ID}
-	spec.ChatBoundary = e.designBoundary(turn.ID)
-	if turn.Kind == "compact" {
-		return spec, nil
-	}
-	if err := e.designChatContext(ctx, a, turn, &spec); err != nil {
-		return spec, err
-	}
-	spec.Detect = func(ctx context.Context, text string) (float64, error) { return e.detectAssistant(ctx, a.runID, text) }
-	sink := spec.Sink
-	spec.Sink = func(kind string, payload json.RawMessage) error {
-		var note struct {
-			Stream json.RawMessage `json:"design_stream"`
-		}
-		if kind != agent.Note {
-			return sink(kind, payload)
-		}
-		if err := json.Unmarshal(payload, &note); err != nil {
-			return err
-		}
-		if len(note.Stream) == 0 || string(note.Stream) == "null" {
-			return sink(kind, payload)
-		}
-		writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-		return e.deps.Store.AppendEvent(writeCtx, a.runID, kind, string(payload), e.deps.Clock.Now())
-	}
-	return spec, nil
-}
-
 func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.DesignTurn) error {
 	meta, err := e.runDesignWork(ctx, a, turn)
 	if ctx.Err() != nil {
@@ -216,15 +163,15 @@ func (e *Engine) runDesignWork(ctx context.Context, a *attemptState, turn store.
 }
 
 func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store.DesignTurn) (meta store.DesignTurnMeta, err error) {
-	spec, err := e.designSpec(ctx, a, turn)
+	mcp, err := e.openDesignMCP(ctx)
 	if err != nil {
 		return store.DesignTurnMeta{}, err
 	}
-	spec.MCP, err = e.openDesignMCP(ctx)
+	defer func() { err = errors.Join(err, mcp.Close()) }()
+	spec, err := e.designSpec(ctx, a, turn, mcp)
 	if err != nil {
 		return store.DesignTurnMeta{}, err
 	}
-	defer func() { err = errors.Join(err, spec.MCP.Close()) }()
 	events, err := e.deps.Store.Events(ctx, a.runID)
 	if err != nil {
 		return store.DesignTurnMeta{}, err
@@ -283,9 +230,8 @@ func (e *Engine) designChatContext(ctx context.Context, a *attemptState, turn st
 	spec.DetectThreshold = settings.DetectThreshold
 	spec.Assistant = &agent.Assistant{Policy: policy, MemoryDir: memory, UndoDir: assistantUndo(e.deps.ProjectPath, turn.ID), ProjectDir: e.deps.ProjectPath, TmpDir: filepath.Join(e.deps.ProjectPath, ".theora", "assistant", "tmp")}
 	e.assistantCallbacks(a.runID, spec.Assistant, turn)
-	if a.designPrior != nil {
-		spec.Prior, spec.RoundMessage, spec.Continued = a.designPrior.conversation, designRestartMessage, true
-		return e.assistantContinuedTaint(ctx, a.runID, spec.Assistant, a.designPrior)
+	if continued, err := e.continueDesignChat(ctx, a, turn, spec, name); continued || err != nil {
+		return err
 	}
 	if _, err := e.compactChat(ctx, a, turn, spec, false); err != nil {
 		return err

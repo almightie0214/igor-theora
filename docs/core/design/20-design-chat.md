@@ -58,22 +58,26 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 설계 턴의 `MaxTotalTokens`·`MaxRunDuration`은 전역 `limits`를 그대로 쓴다. 창이 큰 모델은 컴팩션 전에 많이 읽으므로 설계 턴만 더 작은 누적 상한을 두지 않는다. CacheKey는 `design-chat:<chat>`다. reviewer run은 reviewer 설정·한도를 사용한다.
 
-매 설계 턴은 MCP 자격 증명의 새 snapshot으로 연결을 열고 그 턴이 닫는다. 접속 상태는 `.theora/data/mcp-status.json`에 기록한다. 서버별 실패는 상태로 표시하며, 도구와 연결 수명은 §7을 따른다.
+매 설계 턴은 MCP 자격 증명의 새 snapshot으로 연결을 열고 그 턴이 닫는다. claim 뒤 job 안에서 MCP를 먼저 열고 최종 도구 목록을 얻은 다음, store에서 이번 턴을 다시 읽어 `previous_turn_id`로 직전 설계 턴을 정하고 문맥을 판정한다. 이어받을 문맥을 정한 직후 또는 새 packet을 만든 직후에 `chat_chain` note를 저장하고, 그다음 agent가 첫 요청을 보낸다. 접속 상태는 `.theora/data/mcp-status.json`에 기록한다. 서버별 실패는 상태로 표시하며, 도구와 연결 수명은 §7을 따른다.
+
+정상 답 판정은 `chatTurnAnswered(turn)` 하나가 store의 영속 값으로 한다. 일반·`answer`·`revise` kind이며 run 연결이 있고 답이 비어 있지 않으며 오류가 없어야 한다. 답 없는 steered 안내·실패·정지·한도 종료와 review·compact·등록 실행은 이 판정에 들지 않는다.
 
 답·실패·정지는 `DesignTurnMeta{AnsweredModel, ContextUsed, ContextWindow}`를 해당 턴 결과와 같이 기록한다. 성공 답을 내기 전에 run result를 저장하며 최종 출력은 stop·steer를 다시 검사하는 writer 경계를 거친다.
 
 | 종료 원인 | 저장 동작 |
 | --- | --- |
 | 정상 | 답과 측정을 저장하고 필요하면 후속 review를 같은 transaction에 만든다. |
-| `interrupted` | 명시적인 정지가 우선한다. 그 밖의 run 연결 일반 턴은 다음 dispatch에서 끊긴 run의 기록된 대화를 Prior로 하는 새 run이 재시작 안내와 함께 이어 간다. 기록된 본 요청이 없으면 처음부터 실행한다. 결과가 기록된 도구는 다시 실행하지 않는다. 사슬에 감지 표시나 도구 호출이 기록돼 있으면 오염된 채 시작한다. 새 run의 `continued_from` note는 claim 전에 남긴다. 외부 행동이 없는 review·compact는 다시 실행한다. |
+| `interrupted` | 명시적인 정지가 우선한다. 그 밖의 run 연결 일반 턴은 다음 dispatch에서 문맥의 유효성을 확인해 기록된 대화를 Prior로 하는 새 run이 재시작 안내와 함께 이어 간다. 본 요청 전 중단은 claim 뒤 직전 턴 판정부터 다시 하며, 압축·초기화로 사슬이 무효이면 새 packet을 쓴다. 기록된 결과는 최신성 확인 외에 다시 실행하지 않는다. 사슬에 감지 표시나 도구 호출이 기록돼 있으면 오염된 채 시작한다. 새 run의 `continued_from` note는 claim 전에 남긴다. 외부 행동이 없는 review·compact는 다시 실행한다. |
 | 사용량 한도 `codex.ErrQuotaReached` | 입력 종류·중간 출력 유무와 무관하게 `사용량 부족 · <provider> / <model> · <MM-DD HH:mm> 리셋 · 한도가 풀리거나 모델을 바꾼 뒤 이어서 보내세요`로 `FailDesignTurn`한다. 리셋 시각은 오류의 `Quota.Windows` 중 사용률 100% 이상이고 미래인 창의 가장 이른 `ResetsAt`을 로컬 시각으로 쓰며, 해당 창이 없으면 리셋 절을 뺀다. 입력·카드 답을 그대로 남기고 재선발하지 않으며 같은 transaction에서 대기열을 멈춘다. 다음 새 입력이 대기열을 열고 대화를 잇는다. |
 | `provider_unavailable`·`provider_rejected` | 일반 턴은 입력을 남기고 `PauseDesignQueue`, revise는 실패 답을 기록한다. 인증 거부는 엔진 인증 중단 처리도 따른다. |
 | `budget_exhausted` | `이번 답이 limits의 토큰·시간 한도를 넘어 끊겼습니다. 저장된 초안은 남아 있습니다.`를 오류로 기록한다. |
 | 그 밖의 실패 | `설계자가 답하지 못했습니다 (<failure>).`를 기록한다. |
 
-이어 가기는 현재 `run_id`부터 `continued_from` note 사슬을 거슬러 본 요청이 기록된 가장 최근 run의 events를 `conversationFromEvents`로 읽는다(§4.7). 첫 요청 전에 다시 끊겨도 앞 run의 대화와 도구 결과를 잃지 않도록 연결 note를 claim 전에 저장한다. 본 요청이 사슬 전체에 없으면 새 packet으로 시작하고 연결 note는 남기지 않는다. 대화를 복원하지 못하면 중단 안내 오류로 닫는다. 대화가 있으면 새 packet 없이 Prior 뒤에 `# Restart` 안내를 붙이고 같은 요청을 끝낸다. 안내는 마지막 기록 뒤 도구가 실행되지 않았거나 실행됐지만 결과가 기록되지 않았을 수 있으므로 파일 쓰기·명령·초안 저장 전에 현재 상태를 확인하도록 한다. 이어 가기 횟수 상한은 없고 새 run마다 전역 limits를 적용하며 첫 요청의 입력 비용은 기존 Continued 규칙을 따른다.
+끊긴 run의 다시 시작은 현재 `run_id`부터 `continued_from` note 사슬을 거슬러 본 요청이 기록된 가장 최근 run의 events를 `conversationFromEvents`로 읽는다(§4.7). 첫 요청 전에 다시 끊겨도 앞 run의 대화와 도구 결과를 잃지 않도록 연결 note를 claim 전에 저장한다. 본 요청이 사슬 전체에 없으면 claim 뒤 이번 턴을 다시 읽어 같은 직전 턴을 대상으로 §20.4의 처음 시작 순서·조건을 적용한다. 대화를 복원하지 못하면 중단 안내 오류로 닫는다. 본 요청이 있는 run은 그 `chat_chain`의 압축·초기화 표식과 checkpoint hash를 먼저 검사한다. 유효하면 사슬을 그대로 물려받고 Prior 뒤에 `# Restart` 안내를 붙여 같은 요청을 끝내며, 무효이면 새 packet으로 처음부터 처리한다. 복원한 대화에도 §20.4의 읽은 결과 다시 확인을 적용해 바뀐 경로를 Restart의 `## Base`에 같은 문장으로 알린다. 안내는 마지막 기록 뒤 도구가 실행되지 않았거나 실행됐지만 결과가 기록되지 않았을 수 있으므로 파일 쓰기·명령·초안 저장 전에 현재 상태를 확인하도록 한다. 이어 가기 횟수 상한은 없고 새 run마다 전역 limits를 적용하며 첫 요청의 입력 비용은 기존 Continued 규칙을 따른다.
 
-오염은 Prior가 아닌 사슬 전체 events로 판정한다. `assistant_blocked`·`assistant_taint` 감지 표시가 있으면 오염된 채 시작하고 새 run에 `assistant_taint: "continued"` note를 남긴다. 감지 표시 없이 `reply`·`save_draft`·`update_card`·`skill` 밖의 `tool_call`만 있어도 보수적으로 오염된 채 시작하지만 note는 남기지 않아 다음 입력의 history 오염을 늘리지 않는다. run 안 압축으로 Prior에서 빠진 호출도 events에는 남으므로 이 판정에 포함된다.
+끊긴 run의 시작 오염은 Prior가 아닌 사슬 전체 events로 판정한다. `assistant_blocked`·`assistant_taint`·`assistant_exposed` 표시가 있으면 오염된 채 시작한다. 감지 표시 없이 `reply`·`save_draft`·`update_card`·`skill` 밖의 `tool_call`만 있어도 보수적으로 오염된 채 시작한다. 어느 경우든 새 run에 `assistant_taint: "continued"` note를 남겨 다음 턴도 오염을 이어받게 한다. run 안 압축으로 Prior에서 빠진 호출도 events에는 남으므로 이 판정에 포함된다.
+
+직전 정상 답의 원문 대화를 이어받는 턴은 `AssistantExposedRuns`에서 직전 run이 오염됐거나 대화의 `checkpoint_tainted`가 참이면 오염된 채 시작하고 `assistant_taint: "continued"` note를 남긴다. 원문 도구 결과를 이어받으면 외부 자료도 문맥에 남기 때문이다. 메모리 쓰기 승인과 허용 행동 재판정은 §12.6대로 유지한다.
 
 `AssistantExposedRuns`는 요청한 run 중 note에 `assistant_blocked` 객체·`assistant_taint` 문자열·`assistant_exposed` 객체가 하나라도 있는 run을 돌려준다. 감지 없이 외부 자료를 읽은 실행도 영속 기록으로 구별하기 위한 조회다. 새 packet의 시작 오염은 `AssistantTaintedRuns`가 읽는 `assistant_blocked`·`assistant_taint`와 대화의 `checkpoint_tainted`로만 판정한다. 새 packet에는 도구 결과가 들어가지 않으므로 `assistant_exposed`만으로 시작 오염을 늘리지 않는다.
 
@@ -83,9 +87,32 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 ### 20.4 packet과 대화 문맥
 
-새 일반 입력은 새 packet 하나를 쓴다. 순서는 `# Chat` → `# Checkpoint`(있으면) → `# Conversation` → `# Draft` → `# Goals` → `# Memory` → `# Turn`이다. 새 입력은 이전 run의 tool 호출·결과·run checkpoint나 provider 대화를 잇지 않는다. 끊긴 같은 입력의 이어 가기는 §20.3을 따른다. 대화 checkpoint는 §20.11의 다섯 필드를 `## decisions`·`## open_findings`·`## blockers`·`## remaining_work`·`## notes` 목록으로 그린다. 입력 비용도 새 run의 한도에 포함한다.
+일반·질문 답·revise 턴은 직전 정상 답의 대화를 도구 호출·결과까지 이어받을 수 있다. 조사 결과를 다음 턴이 근거로 쓰고 불필요한 다시 읽기를 줄이기 위해서다. 이어받은 대화는 바꾸지 않고 뒤에만 붙이며 창이 차면 §7.5의 기존 압축이 줄인다. 끊긴 같은 입력의 다시 시작은 §20.3을 따른다.
 
-- Chat은 id·제목·현재 시각이며 등록 전 문구를 붙이지 않는다.
+**사슬.** `chat_chain` note는 `{start, prior, turns, checkpoint}`로 이 run이 실제로 가져온 문맥 전체를 기록한다. 새 packet run의 start는 자기 run이고 prior는 없으며, turns는 packet의 Conversation에 넣은 완료 턴들과 자기 턴이다. checkpoint는 packet에 넣은 대화 checkpoint 본문의 hash이고 없으면 빈 값이다. packet용 대화·checkpoint·턴 목록은 store의 한 읽기 transaction에서 읽어, 조립 중 초기화가 끼어든 서로 다른 판본을 섞지 않는다. 이어받은 run은 start·checkpoint를 직전 run에서 유지하고 prior를 직전 run으로, turns를 직전 사슬에 이번 메시지로 추가한 턴들과 자기 턴을 더한 목록으로 만든다.
+
+**이어받기 조건.** 다음을 모두 만족해야 한다. 하나라도 아니면 새 packet으로 시작하고 `design turn starts fresh` WARN에 chat·turn·prior run·reason을 남긴다.
+
+- 이번 턴은 일반·answer·revise이며, claim 뒤 다시 읽은 `previous_turn_id`의 직전 턴이 `chatTurnAnswered`이고 그 run에 `chat_chain`이 있다.
+- 직전 사슬 turns에 든 모든 턴(직전 턴 자신 포함)에 지금 `compacted_at`이 없으며, 지금 대화 checkpoint hash가 사슬 checkpoint와 같다. 시각이 아니라 영속 값으로 검사하므로 packet 조립 도중이나 실행 중의 압축·초기화도 다음 판정에 반영한다.
+- `conversationFromEvents`가 직전 run의 마지막 본 요청·그 응답·기록된 도구 결과를 복원한다.
+- 이번 spec의 provider·모델이 직전 run의 마지막 본 응답과 같고, 실제로 보낼 Instructions·Tools가 마지막 본 요청과 바이트 단위로 같다. 최종 지시·도구는 loop도 쓰는 `agent.RequestFrame(spec)` 하나로 만든다. MCP 접속·계약 변경도 이 비교에 포함한다. 모델·지시·도구가 바뀐 채 이전 생각 블록을 보내지 않기 위한 조건이다.
+- 복원 Items·턴 메시지·이번 이미지와 RequestFrame을 합친 첫 후보 요청이 `agent.ContinuationFits(spec)`를 통과한다. loop의 `requestWindow`와 같은 창 필요량 계산으로 압축 시작점 아래인지 보며, 이전·이번 이미지를 합친 전체가 새 packet의 이미지 상한 안이어야 한다. 이어받자마자 압축할 요청은 새 packet의 예산으로 다시 담는다.
+
+이어받는 spec은 Prior에 복원 대화, PriorTarget에 직전 마지막 본 응답 target, Continued에 참, RoundMessage에 턴 메시지, RoundImages에 이번 이미지 첨부를 둔다. CacheKey·한도는 같은 규칙을 따른다.
+
+**읽은 결과 다시 확인.** 이어받는 시작마다 `agent.ChangedReads`가 복원 Items에 호출과 결과가 함께 남은 read_file·list_dir만 같은 인자·도구 구현·정책으로 다시 실행한다. 출력이 바이트 단위로 다르거나 지금 오류인 호출의 경로를 중복 없이 알린다. run 사이 checkout 비교가 아니라 실제 읽은 결과를 비교하므로 중간에 바뀌었다가 되돌아온 파일과 checkout 밖 경로도 판정한다. 압축으로 결과가 빠진 호출은 확인하지 않는다. 확인 결과는 대화에 넣거나 도구 호출 event로 기록하지 않으며, search·명령·웹·MCP는 다시 실행하지 않는다.
+
+**턴 메시지.** 새 packet과 같은 조립 함수를 쓴다. 이미 문맥에 든 Chat·Checkpoint·사슬 turns의 Conversation만 빼고 나머지 매 턴 값은 그대로 보낸다. 메모리 색인은 첫 packet에 있으므로 이번 입력으로 고른 주제 본문만 넣는다. 메시지 첫 줄은 `# Turn`이며 §7.5대로 가장 최근 Turn을 압축에서 보호한다. 순서는 다음과 같다.
+
+- `## 그 사이 대화`: 압축되지 않은 완료 턴 중 사슬 turns에 없는 턴(이번 턴 제외)을 id 순으로 새 packet의 Conversation과 같은 `assistantTurnBlock`으로 넣는다. 답하지 못한 메시지 안내도 같은 규칙이다. 직전 설계 뒤 끝난 리뷰의 판정·요약·대응표도 포함한다. 없으면 절을 빼고, 넣은 턴은 이번 사슬 turns에 더해 그 턴의 초기화도 다음 판정이 보게 한다.
+- `## Draft`·`## Goals`는 새 packet과 같다. 초안은 압축으로 save_draft 인자가 빠질 수 있어 매 턴 보낸다. `## Memory`는 이번 입력으로 고른 주제 본문이 있을 때만 넣는다.
+- `writeDesignTurn` 본문 그대로 현재 이름·현재 시각·모드·지정 폴더·메모리 폴더·프로젝트 경로·Base·Message를 넣는다. Base에는 바뀐 경로 전체 목록이 있으면 `전에 읽은 결과가 지금과 다르다. 이 경로는 근거로 쓰기 전에 다시 읽는다.`를 더하고, 늘 `검색·명령·웹·MCP 결과는 다시 확인하지 않았다.`를 더한다.
+- 이번 턴 첨부와 Finish를 새 packet과 같은 형식·상한으로 넣는다.
+
+**새 packet.** 순서는 `# Chat` → `# Checkpoint`(있으면) → `# Conversation` → `# Draft` → `# Goals` → `# Memory` → `# Turn`이다. 대화 checkpoint는 §20.11의 다섯 필드를 `## decisions`·`## open_findings`·`## blockers`·`## remaining_work`·`## notes` 목록으로 그린다. 입력 비용도 새 run의 한도에 포함한다.
+
+- Chat은 `<id> — <제목>` 한 줄이며 등록 전 문구를 붙이지 않는다. 현재 시각은 Turn에만 넣는다.
 - Conversation은 `compacted_at`이 비어 있는 id 순 완료 턴의 사용자 글·첨부 이름·답과 결정 카드의 질문·답이다. notice와 오류 문구는 표시용이므로 넣지 않는다. 답 없는 실패 입력은 `## 답하지 못한 메시지`에 글과 첨부를 다시 보내지 않았다는 개수 안내만 넣는다. 본문 예산은 39,900 rune이며 넘으면 §20.11의 자동 압축을 먼저 한다. 압축 실패에도 오래된 글을 말없이 버리지 않는다.
 - Draft는 goal_id가 없는 초안을 id 순으로 `## <id> revision <n>` 아래 본문으로 넣고 없으면 `아직 없음`이다. Goals는 seq 최신 최대 40개와 Task 상태다.
 - Memory는 전역 `.theora/assistant/memory/MEMORY.md` 색인과 Jev가 이번 요청에 필요하다고 고른 주제 본문이다. 색인은 항상 넣고 p≥0.7인 본문을 확률 내림차순으로 합계 12,000 rune까지 넣는다. 판정 비활성·실패·주제 없음에는 색인 8,000 rune만 넣으며 선택·fallback·note의 정본은 §12.9다.
@@ -130,7 +157,7 @@ review는 자기 `source_turn_id`가 가리키는 일반·revise 턴의 review·
 
 register 제안이 등록 준비인 판본이면 reviewer를 부르지 않는다. `r<n>은 리뷰 PASS한 판본이라 다시 리뷰하지 않고 등록합니다.`로 안내하고, 기존 PASS의 Review와 원본 run id(`reused`)를 현재 `design_review` 결과에 기록한다. 사용량은 0이며 이후의 정지·steer·대기 입력·출처 제안·판본 검사는 아래 리뷰 턴 등록 경로 그대로다. 준비가 아니면 reviewer 역할·계약으로 같은 대화 job에서 worktree를 만들지 않고 `design_review` run을 실행한다. 읽기 도구의 상대 경로 기준은 프로젝트 checkout으로 명시하여 엔진 프로세스의 현재 디렉터리와 무관하게 같은 프로젝트를 읽는다. packet은 `# Design review` → `# Design` → `# Goal card` → `# Open tasks` → `# User messages` → `# Designer reply` → `# Prior findings`다. User messages의 `kind=answer` 턴은 저장된 답 글만 싣고 질문 제목 접두를 붙이지 않는다. 답 글 자체가 질문마다 `<제목>: <답>` 줄을 담기 때문이다. Designer reply에는 출처 턴의 모델 답만 쓰며 안내는 넣지 않는다. 같은 초안 id의 직전 changes_requested findings만 PriorFindings로 전달한다. 다른 초안이 같은 revision 번호여도 리뷰를 막거나 지적을 섞지 않는다. 결과에는 초안 id와 revision을 기록한다. 결과를 run에 먼저 저장한 뒤 다음을 처리한다.
 
-- changes_requested: revision·blocking/minor 수·요약·지적을 답으로 저장하고 revise 턴을 같은 transaction에 만든다. revise는 리뷰 결과를 문맥으로 받되 다른 일반 턴과 같이 새 packet으로 시작한다. `# Review findings` 다음 줄에 `반영한 판본은 draft_action <행동>으로 다시 제안한다.`를 넣어 출처의 review·register 행동을 수정 뒤에도 유지한다.
+- changes_requested: revision·blocking/minor 수·요약·지적을 답으로 저장하고 revise 턴을 같은 transaction에 만든다. revise는 리뷰 결과를 문맥으로 받고 다른 일반 턴과 같은 §20.4의 조건으로 직전 설계 턴을 이어받거나 새 packet으로 시작한다. `# Review findings` 다음 줄에 `반영한 판본은 draft_action <행동>으로 다시 제안한다.`를 넣어 출처의 review·register 행동을 수정 뒤에도 유지한다.
 - PASS: 답은 `설계 리뷰 r<n>: PASS. <요약>` 뒤에 빈 줄과 지적 대응표를 붙인다. `review` 출처는 `AnswerDesignTurn`으로 PASS 답과 `r<n>은 등록 준비가 됐습니다. 등록 요청 전에는 등록하지 않습니다.` 안내를 기록하고 멈춘다. Goal을 쓰거나 초안의 Goal 연결을 바꾸지 않는다. `register` 출처만 등록 입장을 재검사한 뒤 아래 경로를 실행한다.
 - interrupted: 결과 없는 review를 남겨 재시작 뒤 처리한다.
 - 한도 초과: `리뷰가 한도를 넘어 끊겼습니다. 다시 등록을 요청하면 리뷰를 새로 합니다.`로 실패한다. 그 밖의 reviewer 실패는 `리뷰어가 답하지 못했습니다 (<failure>).`다.
@@ -258,7 +285,7 @@ SSE `/api/design/stream/<chat>?turn=<turn>&run=<run>[&after=<seq>][&project=<id>
 
 ### 20.11 대화 checkpoint와 초기화
 
-일반 턴 시작 때 Conversation 본문이 39,900 rune을 넘으면 압축되지 않은 완료 턴을 오래된 쪽부터 골라 남는 본문이 절반 이하가 될 때까지 접는다. 최신 완료 턴 하나는 남긴다. ready·queued·steer·running의 미완료 입력은 대상이 아니며, id가 오래됐더라도 나중에 완료되면 문맥에 들어온다. 화면의 턴·첨부·초안은 지우지 않는다.
+새 packet으로 시작하는 일반 턴의 Conversation 본문이 39,900 rune을 넘으면 압축되지 않은 완료 턴을 오래된 쪽부터 골라 남는 본문이 절반 이하가 될 때까지 접는다. 최신 완료 턴 하나는 남긴다. ready·queued·steer·running의 미완료 입력은 대상이 아니며, id가 오래됐더라도 나중에 완료되면 문맥에 들어온다. 화면의 턴·첨부·초안은 지우지 않는다.
 
 `RequestDesignCompact`는 방 모델을 snapshot한 kind `compact` 입력을 수용하고 대기열을 연다. 이 턴은 대화 job 자리에서 stage `design`으로 실행하며 압축되지 않은 완료 턴 전부를 접는다. 도구를 실행하지 않고 `압축했습니다 (<n>턴)`으로 답한다. 대상이 없으면 0턴이다. 재시작으로 끊긴 compact는 다시 실행할 수 있다.
 
@@ -267,6 +294,8 @@ SSE `/api/design/stream/<chat>?turn=<turn>&run=<run>[&after=<seq>][&project=<id>
 성공은 `compaction` note에 `{chat, removed_turns, chars_before, chars_after, tainted}`를 남긴다. 문자 수는 checkpoint와 남은 본문의 rune 수다. provider 오류·JSON 불일치·입력 감소 실패는 `compaction_failed` note를 남기고 원 checkpoint·표식을 유지한다. 자동 압축은 턴마다 한 번만 시도하고 일반 답은 전체 문맥으로 진행한다. 수동 실패의 답은 `압축하지 못했습니다.`다. 취소나 턴 한도 소진은 계속 실행할 권한이 아니므로 정상 수명·예산 실패 처리를 따른다.
 
 `ResetDesignChat`은 압축되지 않은 완료 턴 전부에 `compacted_at`을 찍고 `checkpoint=''`, `checkpoint_tainted=0`으로 만든다. 미완료 입력·기존 턴의 내용·첨부·초안은 그대로다. 이미 표식이 찍힌 대상은 압축 저장 transaction이 거부하므로 초기화 전에 시작한 늦은 요약이 checkpoint를 되살리지 못한다.
+
+압축·초기화는 이어받기 사슬을 끊는다. 다음 턴은 직전 run이 실제로 실은 turns의 표식과 checkpoint hash를 함께 검사한다(§20.4). 실행 중이던 턴 자신은 초기화 때 미완료여서 표식이 없더라도, 그 사슬이 실은 앞 턴의 표식이나 checkpoint 불일치가 남으므로 완료 뒤 옛 원문을 다시 이어 보내지 않는다. 이어받는 턴에서는 대화 checkpoint를 바꾸는 자동 압축을 하지 않으며, run 안 창 압축은 §7.5대로 별도로 한다.
 
 ### 20.12 다른 프로젝트로 보내기
 

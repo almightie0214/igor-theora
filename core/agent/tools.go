@@ -76,8 +76,10 @@ func executeTextTool(ctx context.Context, spec Spec, call codex.Item, rules *rul
 	default:
 		output, err = fileTool(spec, args, call.Name, rules, toolOutputLimit)
 	}
+	stats := batchStats{}
 	if err != nil {
 		output, denied = toolFailure(call.Name, err)
+		stats.failed = 1
 	}
 	switch call.Name {
 	case "run":
@@ -88,7 +90,7 @@ func executeTextTool(ctx context.Context, spec Spec, call codex.Item, rules *rul
 	case "search":
 		return clipHeadTailOutput(output, toolOutputLimit), denied, batchStats{}
 	}
-	return clipOutput(output, toolOutputLimit), denied, batchStats{}
+	return clipOutput(output, toolOutputLimit), denied, stats
 }
 
 func toolFailure(name string, err error) (string, bool) {

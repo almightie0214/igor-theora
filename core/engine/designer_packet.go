@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -18,13 +20,18 @@ const designImageBytes = 15 * 1024 * 1024
 const designFinish = "\n## Finish\n초안을 바꿨으면 reply 전에 save_draft로 저장한다. reply는 바뀐 것과 사용자가 정해야 할 것을 짧게 적는다. 정확히 한 번 reply로 끝낸다.\n"
 const designTextAbsent = " (본문은 이번 요청에 없음)\n"
 
-// A chat turn never continues an earlier run's items, so earlier tool calls and results stay out of the model.
 func (e *Engine) designPacket(ctx context.Context, runID int64, turn store.DesignTurn, spec agent.Spec, name string) (string, []codex.Image, error) {
-	chat, _, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
-	if err != nil {
-		return "", nil, err
+	chain := designChain{Start: runID}
+	text, images, err := e.designMessage(ctx, runID, turn, spec, name, &chain, false)
+	if err == nil {
+		err = e.writeNote(ctx, runID, map[string]any{"chat_chain": chain})
 	}
-	turns, err := e.deps.Store.DesignDeliveries(ctx, turn.ChatID)
+	return text, images, err
+}
+
+// Both forms carry the same live fields; only context already carried by the chain is omitted.
+func (e *Engine) designMessage(ctx context.Context, runID int64, turn store.DesignTurn, spec agent.Spec, name string, chain *designChain, continuing bool) (string, []codex.Image, error) {
+	chat, turns, err := e.deps.Store.DesignChatSnapshot(ctx, turn.ChatID)
 	if err != nil {
 		return "", nil, err
 	}
@@ -40,44 +47,82 @@ func (e *Engine) designPacket(ctx context.Context, runID int64, turn store.Desig
 	if err != nil {
 		return "", nil, err
 	}
-	memory, err := e.pickMemory(ctx, runID, spec.Assistant.MemoryDir, state)
+	memory, err := e.pickMemory(ctx, runID, spec.Assistant.MemoryDir, state, !continuing)
 	if err != nil {
 		return "", nil, err
 	}
 	var out strings.Builder
 	history := assistantContextTurns(designTurns(turns), turn.ID)
 	files = designHistoryFiles(files, history, turn.ID)
-	fmt.Fprintf(&out, "# Chat\n%d — %s\n지금: %s\n", chat.ID, chat.Title, e.deps.Clock.Now().Format(time.RFC3339))
-	if err := writeChatCheckpoint(&out, chat.Checkpoint); err != nil {
+	heading := "#"
+	if continuing {
+		heading = "##"
+		files = designHistoryFiles(files, nil, turn.ID)
+	}
+	if err := writeDesignContext(&out, chat, history, turn.ID, chain, continuing); err != nil {
 		return "", nil, err
 	}
-	out.WriteString("\n# Conversation\n")
-	out.WriteString(assistantConversation(designTurns(turns), turn.ID))
-	out.WriteString("\n# Draft\n")
+	out.WriteString("\n" + heading + " Draft\n")
 	out.WriteString(designDrafts(drafts))
-	out.WriteString("\n# Goals\n")
+	out.WriteString("\n" + heading + " Goals\n")
 	if err := e.designGoals(ctx, &out); err != nil {
 		return "", nil, err
 	}
-	out.WriteString("\n# Memory\n")
-	out.WriteString(memory)
-	out.WriteString("\n# Turn\n")
+	if !continuing || memory != "" {
+		out.WriteString("\n" + heading + " Memory\n")
+		out.WriteString(memory)
+	}
+	if !continuing {
+		out.WriteString("\n# Turn\n")
+	}
 	folders := "없음"
 	if len(chat.Folders) > 0 {
 		folders = strings.Join(chat.Folders, ", ")
 	}
-	writeDesignTurn(&out, e.deps.Clock.Now(), name, chat.Mode, folders, spec.Assistant.MemoryDir, e.deps.ProjectPath, turn.Text, e.designBase(ctx))
+	base := e.designBase(ctx)
+	if continuing {
+		base += designReadNotice(ctx, spec)
+	}
+	writeDesignTurn(&out, e.deps.Clock.Now(), name, chat.Mode, folders, spec.Assistant.MemoryDir, e.deps.ProjectPath, turn.Text, base)
 	rest := utf8.RuneCountInString(out.String() + designAttachments(files, nil, true) + designFinish)
 	included := designIncluded(files, designTextBudget(spec.ContextTokens, rest), max(0, spec.ContextTokens*27/25-rest))
 	out.WriteString(designAttachments(files, included, false))
 	out.WriteString(designFinish)
+	return out.String(), designImages(files, included), nil
+}
+
+func designImages(files []store.DesignAttachment, included map[int64]bool) []codex.Image {
 	var images []codex.Image
 	for _, file := range files {
 		if file.Mime != "text/plain" && included[file.ID] {
 			images = append(images, codex.Image{Mime: file.Mime, Data: file.Data})
 		}
 	}
-	return out.String(), images, nil
+	return images
+}
+
+func writeDesignContext(out *strings.Builder, chat store.DesignChat, history []store.DesignTurn, current int64, chain *designChain, continuing bool) error {
+	if continuing {
+		out.WriteString("# Turn\n")
+		history = designUncarried(history, chain.Turns)
+		if len(history) > 0 {
+			out.WriteString("\n## 그 사이 대화\n")
+			out.WriteString(assistantConversation(history, current))
+		}
+	} else {
+		fmt.Fprintf(out, "# Chat\n%d — %s\n", chat.ID, chat.Title)
+		if err := writeChatCheckpoint(out, chat.Checkpoint); err != nil {
+			return err
+		}
+		chain.Checkpoint = designCheckpointHash(chat.Checkpoint)
+		out.WriteString("\n# Conversation\n")
+		out.WriteString(assistantConversation(history, current))
+	}
+	for _, row := range history {
+		chain.Turns = append(chain.Turns, row.ID)
+	}
+	chain.Turns = append(chain.Turns, current)
+	return nil
 }
 
 func writeDesignTurn(out *strings.Builder, now time.Time, name, mode, folders, memory, project, text, base string) {
@@ -242,4 +287,60 @@ func (e *Engine) designGoals(ctx context.Context, out *strings.Builder) error {
 		out.WriteByte('\n')
 	}
 	return nil
+}
+
+func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.DesignTurn, mcp ...*agent.MCPSession) (agent.Spec, error) {
+	spec := e.agentSpec(ctx, a, "designer")
+	if len(mcp) > 0 {
+		spec.MCP = mcp[0]
+	}
+	if turn.Model == "" {
+		return spec, errors.New("design turn model snapshot is required")
+	}
+	var model struct {
+		Provider, Model, Effort string
+		ContextTokens           int            `json:"context_tokens"`
+		ServiceTier             string         `json:"service_tier"`
+		Fallback                []codex.Target `json:"fallback"`
+	}
+	if err := json.Unmarshal([]byte(turn.Model), &model); err != nil {
+		return spec, fmt.Errorf("read design turn model: %w", err)
+	}
+	if model.Provider == "" || model.Model == "" || model.ContextTokens <= 0 {
+		return spec, errors.New("design turn model requires provider, model and positive context_tokens")
+	}
+	spec.ProviderName, spec.Model, spec.Effort = model.Provider, model.Model, model.Effort
+	spec.ContextTokens, spec.ServiceTier, spec.Fallback = model.ContextTokens, model.ServiceTier, model.Fallback
+	a.designModel = &Role{Provider: spec.ProviderName, Model: spec.Model, Effort: spec.Effort, ServiceTier: spec.ServiceTier, ContextTokens: spec.ContextTokens, Fallback: spec.Fallback}
+	spec.Provider = observedProvider{engine: e, task: store.DesignGoal + "/" + store.DesignTask, run: a.runID, stage: a.stage, model: a.designModel}
+	spec.CacheKey = fmt.Sprintf("design-chat:%d", turn.ChatID)
+	spec.AcceptsChoices = turn.AcceptsChoices && turn.Kind != "review"
+	spec.Design = designActions{ctx: ctx, e: e, chat: turn.ChatID, turn: turn.ID}
+	spec.ChatBoundary = e.designBoundary(turn.ID)
+	if turn.Kind == "compact" {
+		return spec, nil
+	}
+	spec.Detect = func(ctx context.Context, text string) (float64, error) { return e.detectAssistant(ctx, a.runID, text) }
+	if err := e.designChatContext(ctx, a, turn, &spec); err != nil {
+		return spec, err
+	}
+	sink := spec.Sink
+	spec.Sink = func(kind string, payload json.RawMessage) error {
+		var note struct {
+			Stream json.RawMessage `json:"design_stream"`
+		}
+		if kind != agent.Note {
+			return sink(kind, payload)
+		}
+		if err := json.Unmarshal(payload, &note); err != nil {
+			return err
+		}
+		if len(note.Stream) == 0 || string(note.Stream) == "null" {
+			return sink(kind, payload)
+		}
+		writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		return e.deps.Store.AppendEvent(writeCtx, a.runID, kind, string(payload), e.deps.Clock.Now())
+	}
+	return spec, nil
 }

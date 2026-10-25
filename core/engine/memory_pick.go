@@ -108,7 +108,7 @@ func (e *Engine) memoryScores(ctx context.Context, runID int64, state string, to
 	return scores, err
 }
 
-func (e *Engine) pickMemory(ctx context.Context, runID int64, dir, state string) (string, error) {
+func (e *Engine) pickMemory(ctx context.Context, runID int64, dir, state string, includeIndex bool) (string, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "MEMORY.md"))
 	if err != nil && !os.IsNotExist(err) {
 		return "", err
@@ -138,6 +138,9 @@ func (e *Engine) pickMemory(ctx context.Context, runID int64, dir, state string)
 	}
 	if err := e.writeNote(ctx, runID, map[string]any{"memory_pick": note}); err != nil {
 		return "", err
+	}
+	if !includeIndex {
+		return body, nil
 	}
 	if note.Outcome == "ranked" || note.Outcome == "below_threshold" {
 		return index + body, nil

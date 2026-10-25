@@ -168,7 +168,7 @@ func (e *Engine) assistantStartTaint(ctx context.Context, runID int64, a *agent.
 
 func (e *Engine) assistantContinuedTaint(ctx context.Context, run int64, a *agent.Assistant, prior *designContinuation) error {
 	a.Tainted = prior.tainted || prior.exposed
-	if prior.tainted {
+	if a.Tainted {
 		return e.writeNote(ctx, run, map[string]any{"assistant_taint": "continued"})
 	}
 	return nil

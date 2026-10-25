@@ -76,6 +76,7 @@ func checkEncodeMessagesRequest(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := jsonValue(t, golden).(map[string]any)
+			want["thinking"].(map[string]any)["block_binding"] = map[string]any{"prefix_mismatch_behavior": "drop_block"}
 			if tc.output == "" {
 				delete(want, "output_config")
 			} else {
@@ -102,6 +103,7 @@ func checkEncodeMessagesRequest(t *testing.T) {
 			t.Fatal("empty instructions: system must not have cache_control")
 		}
 		want := jsonValue(t, golden).(map[string]any)
+		want["thinking"].(map[string]any)["block_binding"] = map[string]any{"prefix_mismatch_behavior": "drop_block"}
 		want["system"] = want["system"].([]any)[:1]
 		if !reflect.DeepEqual(body, want) {
 			t.Fatalf("empty instructions request differs from golden:\n%s", got)

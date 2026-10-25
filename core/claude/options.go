@@ -24,7 +24,8 @@ func Options(auth *codex.Auth) codex.Options {
 		QuotaFromHeaders: quotaFromHeaders,
 		Headers: func(string) map[string]string {
 			if key {
-				return map[string]string{"anthropic-version": "2023-06-01", "User-Agent": ""}
+				return map[string]string{"anthropic-version": "2023-06-01",
+					"anthropic-beta": "thinking-binding-controls-2026-08-01", "User-Agent": ""}
 			}
 			userAgent := ""
 			if auth != nil {
@@ -32,7 +33,7 @@ func Options(auth *codex.Auth) codex.Options {
 			}
 			return map[string]string{
 				"anthropic-version": "2023-06-01",
-				"anthropic-beta":    "oauth-2025-04-20,claude-code-20250219",
+				"anthropic-beta":    "oauth-2025-04-20,claude-code-20250219,thinking-binding-controls-2026-08-01",
 				"User-Agent":        userAgent,
 				"x-app":             "cli",
 			}

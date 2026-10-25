@@ -34,6 +34,8 @@ func TestAgentLoop(t *testing.T) {
 		{"cache records", checkCacheRecord},
 		{"batch result counts", checkBatchResultCounts},
 		{"tool refresh", checkToolRefresh},
+		{"continuation frame", checkContinuationFrame},
+		{"changed reads", checkChangedReads},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -926,12 +928,6 @@ func checkToolRefreshEvent(t *testing.T, event EventRecord, fields map[string]js
 		if string(fields["Items"]) != "null" || judged || !reflect.DeepEqual(cache.Add, want) {
 			t.Fatalf("refresh response: %s", fields)
 		}
-	}
-}
-
-func loopEqual(t *testing.T, got, want any) {
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %+v; want %+v", got, want)
 	}
 }
 

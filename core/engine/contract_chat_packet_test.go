@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,6 +59,12 @@ func checkChatPacket(t *testing.T) {
 		t.Fatal(req.Items)
 	}
 	text := req.Items[0].Text
+	chatRow, _, err := f.db.DesignChat(f.ctx, chat)
+	designOK(t, err)
+	chatText, turnText, ok := strings.Cut(text, "\n# Turn\n")
+	if !ok || strings.Contains(chatText, "지금:") || strings.Count(turnText, "지금:") != 1 || !strings.HasPrefix(text, "# Chat\n"+fmt.Sprint(chat)+" — "+chatRow.Title+"\n") {
+		t.Fatal("chat identity is stable; current time belongs only to Turn", text)
+	}
 	last := -1
 	for _, heading := range []string{"# Chat\n", "# Conversation\n", "# Draft\n", "# Goals\n", "# Memory\n", "# Turn\n"} {
 		at := strings.Index(text, heading)

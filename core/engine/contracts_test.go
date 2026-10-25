@@ -283,20 +283,6 @@ func TestBriefRun(t *testing.T) {
 	})
 }
 
-func TestDesignConversation(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-
-	checkInputs(t, []contractInput{
-		{"DesignerStopOnlyThatChat", caseDesignerStopOnlyThatChat},
-		{"DesignerDeletedChat", caseDesignerDeletedChat},
-		{"DesignerContinuesTurn", caseDesignerContinuesTurn},
-		{"DesignerOtherModelWindow", caseDesignerOtherModelWindow},
-		{"DesignerChoiceFiles", caseDesignerChoiceFiles},
-	})
-}
-
 func TestDesignRegistration(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

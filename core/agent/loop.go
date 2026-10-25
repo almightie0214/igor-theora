@@ -17,6 +17,7 @@ import (
 
 type loop struct {
 	spec                       Spec
+	frame                      codex.Request
 	result                     Result
 	budgetTokens, responses    int
 	started                    time.Time
@@ -69,23 +70,19 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 			return Result{}, &RunError{Failure: "internal_error", Cause: err}
 		}
 	}
-	spec, err := prepareSpec(spec)
+	spec, frame, err := requestFrame(spec)
 	if err != nil {
 		return Result{}, &RunError{Failure: "internal_error", Cause: err}
 	}
-	l := loop{spec: spec, started: spec.Clock.Now(), lastTarget: spec.PriorTarget, cache: spec.PriorCache.state()}
+	l := loop{spec: spec, frame: frame, started: spec.Clock.Now(), lastTarget: spec.PriorTarget, cache: spec.PriorCache.state()}
 	for _, event := range spec.Recorded {
 		if err := l.requests.record(event.Kind, json.RawMessage(event.Payload)); err != nil {
 			return Result{}, &RunError{Failure: "internal_error", Cause: fmt.Errorf("read recorded %s: %w", event.Kind, err)}
 		}
 	}
-	l.result.Conversation.Items = []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet, Images: spec.Images}}
+	l.result.Conversation.Items = frame.Items
 	if spec.Prior != nil {
-		l.result.Conversation.Items = lookConversation(spec.Prior.Items)
 		l.result.Conversation.CharsPerToken = spec.Prior.CharsPerToken
-	}
-	if spec.RoundMessage != "" {
-		l.result.Conversation.Items = append(l.result.Conversation.Items, codex.Item{Kind: "message", Role: "user", Text: spec.RoundMessage, Images: spec.RoundImages})
 	}
 	result, runErr := l.run(ctx)
 	if streamErr := l.stream.close(false); streamErr != nil && !errors.Is(runErr, streamErr) {
@@ -206,9 +203,8 @@ func (l *loop) request(ctx, parent context.Context) (codex.Response, error) {
 }
 
 func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
-	req := codex.Request{Provider: l.spec.ProviderName, Model: l.spec.Model, Effort: l.spec.Effort, ServiceTier: l.spec.ServiceTier, Fallback: l.spec.Fallback,
-		Instructions: l.spec.Instructions, RunID: l.spec.RunID, CacheKey: l.spec.CacheKey, Items: l.result.Conversation.Items, Tools: specTools(l.spec),
-		ContextTokens: l.spec.ContextTokens}
+	req := l.frame
+	req.Items = l.result.Conversation.Items
 	req.NeedsWindow = l.requestWindow(req)
 	l.lastRequest = req
 	l.lastRequest.Items = append([]codex.Item(nil), req.Items...)

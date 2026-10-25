@@ -603,17 +603,19 @@ func checkAssistantContinuation(t *testing.T, f *fixture, row store.DesignTurn, 
 		requireText(t, req.Items[0].Text, "# Turn", "one request")
 		return
 	}
-	want := append(append([]codex.Item(nil), prior.Items...), codex.Item{Kind: "message", Role: "user", Text: designRestartMessage})
-	if briefJSON(req.Items) != briefJSON(want) || continuedNote(events) != source {
-		t.Fatal("continuation differs", briefJSON(req.Items), briefJSON(want), events)
+	checkDesignPrefix(t, req, prior.Items, "# Restart\n")
+	requireText(t, req.Items[len(req.Items)-1].Text, designRestartMessage, "## Base:")
+	if continuedNote(events) != source {
+		t.Fatal("continuation link differs", events)
 	}
 }
 
 // Stop only after a completed tool result has reached the next actual request.
 func interruptAssistant(t *testing.T, f *fixture, turn store.DesignTurn, mode string, call codex.Item) (int64, *agent.Conversation) {
 	entered := make(chan struct{})
+	start := f.provider.count("/designer")
 	f.provider.set("/designer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
+		if n == start {
 			return response(call), nil
 		}
 		close(entered)
@@ -668,7 +670,7 @@ func assistantEmptyContinuation(t *testing.T, f *fixture, turn store.DesignTurn,
 	return source
 }
 
-// Judged only while the continued input is exposed; a call-only classification must not contaminate the next input.
+// Restart exposure is durable because subsequent turns can carry its original tool results.
 func assistantContinuedExposure(t *testing.T, mode string) {
 	f, chat, peer := assistantMCPFixture(t, .65)
 	judge := &assistantReviewJudge{score: .1}
@@ -709,14 +711,11 @@ func assistantContinuedExposure(t *testing.T, mode string) {
 			t.Fatal("compacted call unexpectedly present", firstRequest.Items)
 		}
 	}
-	checkAssistantContinuedNotes(t, f, row.RunID, source, mode == "blocked")
+	checkAssistantContinuedNotes(t, f, row.RunID, source, true)
 	next := queueAssistant(t, f, chat, "next input")
 	f.tick()
 	finishDesigner(t, f)
-	wantReviews := 1
-	if mode == "blocked" {
-		wantReviews = 2
-	}
+	wantReviews := 2
 	if row := readDesignTurn(t, f, next); row.Answer != "finished" || row.Error != "" || len(judge.reviews()) != wantReviews || len(peer.called()) != 2 {
 		t.Fatal(row, peer.called(), judge.reviews())
 	}

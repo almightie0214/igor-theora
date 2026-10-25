@@ -46,7 +46,7 @@ func checkClaudeHeadersAndRejection(t *testing.T) {
 					t.Errorf("request = %s %s", r.Method, r.URL.Path)
 				}
 				for key, want := range map[string]string{
-					"anthropic-version": "2023-06-01", "anthropic-beta": "oauth-2025-04-20,claude-code-20250219",
+					"anthropic-version": "2023-06-01", "anthropic-beta": "oauth-2025-04-20,claude-code-20250219,thinking-binding-controls-2026-08-01",
 					"User-Agent": userAgent, "x-app": "cli", "Authorization": "Bearer " + access,
 					"Content-Type": "application/json", "Accept": "text/event-stream",
 				} {
@@ -144,7 +144,7 @@ func checkClaudeAPIKeyRequestHeaders(t *testing.T) {
 				t.Fatalf("models %v calls %d err %v", models, calls, err)
 			}
 			if tc.key {
-				if opts.QuotaURL != "" || len(opts.Headers("")) != 2 {
+				if opts.QuotaURL != "" || len(opts.Headers("")) != 3 {
 					t.Fatal("key preset has subscription options")
 				}
 				if _, err := c.Quota(context.Background()); !errors.Is(err, codex.ErrQuotaUnsupported) {
@@ -251,16 +251,16 @@ func checkClaudeWorkspaceKeyReload(t *testing.T) {
 }
 
 func assertKeyHeaders(t *testing.T, r *http.Request, auth *codex.Auth) {
-	want := map[string]string{"anthropic-version": "2023-06-01"}
+	want := map[string]string{"anthropic-version": "2023-06-01", "anthropic-beta": "thinking-binding-controls-2026-08-01"}
 	if auth.IsAPIKey() {
 		want["x-api-key"] = auth.APIKey
-		for _, header := range []string{"Authorization", "anthropic-beta", "x-app", "User-Agent"} {
+		for _, header := range []string{"Authorization", "x-app", "User-Agent"} {
 			want[header] = ""
 		}
 	} else {
 		want["x-api-key"] = ""
 		want["Authorization"] = "Bearer " + auth.AccessToken
-		want["anthropic-beta"] = "oauth-2025-04-20,claude-code-20250219"
+		want["anthropic-beta"] = "oauth-2025-04-20,claude-code-20250219,thinking-binding-controls-2026-08-01"
 		want["x-app"] = "cli"
 		want["User-Agent"] = auth.UserAgent
 	}

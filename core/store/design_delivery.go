@@ -183,10 +183,19 @@ func (s *Store) DesignDeliveries(ctx context.Context, chat int64) (deliveries []
 		return nil, err
 	}
 	defer rollback(tx, &err)
+	deliveries, err = designDeliveries(ctx, tx, chat)
+	if err != nil {
+		return nil, err
+	}
+	return deliveries, tx.Commit()
+}
+
+func designDeliveries(ctx context.Context, tx *sql.Tx, chat int64) ([]DesignDelivery, error) {
 	turns, err := designTurns(ctx, tx, `t.chat_id=? ORDER BY t.id`, chat)
 	if err != nil {
 		return nil, err
 	}
+	var deliveries []DesignDelivery
 	for _, turn := range turns {
 		d := DesignDelivery{DesignTurn: turn}
 		if err = tx.QueryRowContext(ctx, `SELECT delivery,request_id,edit_version,accepts_choices,previous_turn_id,source_turn_id FROM design_turns WHERE id=?`, turn.ID).Scan(&d.Delivery, &d.RequestID, &d.EditVersion, &d.AcceptsChoices, &d.PreviousTurnID, &d.SourceTurnID); err != nil {
@@ -194,7 +203,7 @@ func (s *Store) DesignDeliveries(ctx context.Context, chat int64) (deliveries []
 		}
 		deliveries = append(deliveries, d)
 	}
-	return deliveries, tx.Commit()
+	return deliveries, nil
 }
 
 func insertDesignAttachments(ctx context.Context, tx *sql.Tx, turn int64, files []DesignAttachment) error {

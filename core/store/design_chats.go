@@ -467,6 +467,24 @@ func (s *Store) DesignChat(ctx context.Context, id int64) (chat DesignChat, turn
 	return chat, turns, tx.Commit()
 }
 
+// The checkpoint and its turn markers must describe one version of chat context.
+func (s *Store) DesignChatSnapshot(ctx context.Context, id int64) (chat DesignChat, turns []DesignDelivery, err error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return chat, nil, err
+	}
+	defer rollback(tx, &err)
+	chat, err = designChatForWrite(ctx, tx, id)
+	if err != nil {
+		return chat, nil, err
+	}
+	turns, err = designDeliveries(ctx, tx, id)
+	if err != nil {
+		return chat, nil, err
+	}
+	return chat, turns, tx.Commit()
+}
+
 func designTurns(ctx context.Context, q designQuery, where string, args ...any) ([]DesignTurn, error) {
 	rows, err := q.QueryContext(ctx, `SELECT t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),t.notice,COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END,COALESCE(t.decision,''),t.accepts_choices,COALESCE(t.compacted_at,''),t.unread,COALESCE(t.answers,'') FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
 	if err != nil {

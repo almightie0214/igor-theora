@@ -18,6 +18,8 @@ import (
 func TestDesignTurns(t *testing.T) {
 	t.Run("StoreDesignTurnsLifecycle", checkStoreDesignTurnsLifecycle)
 	t.Run("StoreDesignTurnAtomic", checkStoreDesignTurnAtomic)
+	t.Run("StoreDesignChatSnapshot", checkStoreDesignChatSnapshot)
+	t.Run("StoreDesignChatSnapshotErrors", checkStoreDesignChatSnapshotErrors)
 	t.Run("StoreDesignAttachments", checkStoreDesignAttachments)
 	t.Run("StoreDesignAttachmentAtomic", checkStoreDesignAttachmentAtomic)
 	t.Run("StoreDesignTurnStop", checkStoreDesignTurnStop)
@@ -110,6 +112,69 @@ func checkStoreDesignTurnsLifecycle(t *testing.T) {
 			t.Fatal(c)
 		}
 	})
+}
+
+func checkStoreDesignChatSnapshot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "snapshot.sqlite3")
+	writer, err := Open(path)
+	designError(t, err, nil)
+	defer writer.Close()
+	ctx, at := context.Background(), designAt()
+	d, queued, run := choiceSource(t, writer)
+	designError(t, writer.AnswerDesignTurn(ctx, d.ID, run, "answer", DesignTurnMeta{}, at), nil)
+	designError(t, writer.FinishRun(ctx, run, "succeeded", "", "null", Usage{}, at), nil)
+	nextRun := fieldRun(t, writer, "design", "", true)
+	claimed, err := writer.ClaimDesignQueue(ctx, d.ChatID, queued.ID, queued.EditVersion, nextRun, at)
+	designError(t, err, nil)
+	designError(t, writer.CompactDesignChat(ctx, d.ChatID, "checkpoint", nil, true, at), nil)
+	wantChat, _ := readDesignChat(t, writer, d.ChatID)
+	wantTurns, err := writer.DesignDeliveries(ctx, d.ChatID)
+	designError(t, err, nil)
+	if len(wantTurns) != 2 || !reflect.DeepEqual(wantTurns[1], claimed) || claimed.PreviousTurnID == nil || *claimed.PreviousTurnID != d.ID {
+		t.Fatal("snapshot fixture lacks claimed predecessor", wantTurns)
+	}
+	reader, err := OpenReadOnly(path)
+	designError(t, err, nil)
+	defer reader.Close()
+	reset := false
+	wrapGoalCardRead(t, reader, path, "SELECT t.id,t.chat_id", func() {
+		designError(t, writer.ResetDesignChat(ctx, d.ChatID, at.Add(time.Minute)), nil)
+		reset = true
+	})
+	chat, turns, err := reader.DesignChatSnapshot(ctx, d.ChatID)
+	designError(t, err, nil)
+	if !reset || !reflect.DeepEqual(chat, wantChat) || !reflect.DeepEqual(turns, wantTurns) {
+		t.Fatalf("mixed snapshot: reset=%t chat=%+v turns=%+v; want %+v %+v", reset, chat, turns, wantChat, wantTurns)
+	}
+	chat, turns, err = reader.DesignChatSnapshot(ctx, d.ChatID)
+	designError(t, err, nil)
+	if chat.Checkpoint != "" || chat.CheckpointTainted || turns[0].CompactedAt.IsZero() || !turns[1].CompactedAt.IsZero() {
+		t.Fatal("next snapshot did not observe reset", chat, turns)
+	}
+}
+
+func checkStoreDesignChatSnapshotErrors(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	empty, err := s.AddDesignChat(ctx, "sandbox", nil, designAt())
+	designError(t, err, nil)
+	chat, turns, err := s.DesignChatSnapshot(ctx, empty)
+	designError(t, err, nil)
+	if chat.ID != empty || len(turns) != 0 {
+		t.Fatal(chat, turns)
+	}
+	_, _, err = s.DesignChatSnapshot(ctx, empty+100)
+	designError(t, err, sql.ErrNoRows)
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, _, err = s.DesignChatSnapshot(canceled, empty)
+	designError(t, err, context.Canceled)
+	id, _ := newDesignChat(t, s, "turn", designAt())
+	_, err = s.db.Exec(`ALTER TABLE design_turns RENAME COLUMN edit_version TO unavailable_version`)
+	designError(t, err, nil)
+	if _, _, err = s.DesignChatSnapshot(ctx, id); err == nil || !strings.Contains(err.Error(), "edit_version") {
+		t.Fatalf("delivery SQL failure hidden: %v", err)
+	}
 }
 
 func checkStoreDesignTurnAtomic(t *testing.T) {
