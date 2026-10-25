@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   title TEXT NOT NULL, spec TEXT NOT NULL,
   touches TEXT NOT NULL DEFAULT '[]',
   allowed TEXT NOT NULL DEFAULT '[]',
+  checks TEXT NOT NULL DEFAULT '[]',
   compare TEXT NOT NULL DEFAULT '',
   reverts TEXT NOT NULL DEFAULT '',
   execution_selected INTEGER NOT NULL DEFAULT 0 CHECK (execution_selected IN (0,1)),
