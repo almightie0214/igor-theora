@@ -19,6 +19,8 @@ type GitHub struct {
 	Repo        string
 }
 
+func (h GitHub) Repository() string { return h.Repo }
+
 func (h GitHub) run(ctx context.Context, args ...string) (CommandResult, bool, error) {
 	if args[1] != "list" && args[1] != "create" {
 		n, err := strconv.Atoi(args[2])

@@ -23,7 +23,12 @@ type mergeResult struct {
 }
 
 func (e *Engine) merge(ctx context.Context, a *attemptState) error {
-	err := e.mergeLocked(ctx, a)
+	var err error
+	if e.deps.Pulls != nil || hasPullIntent(a.validated) {
+		err = e.mergePull(ctx, a)
+	} else {
+		err = e.mergeLocked(ctx, a)
+	}
 	if err == nil && a.merged != "" {
 		select {
 		case e.curateDue <- struct{}{}:

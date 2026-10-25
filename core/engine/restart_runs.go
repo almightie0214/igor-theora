@@ -144,6 +144,9 @@ func (e *Engine) readRunNotes(ctx context.Context, a *attemptState, run store.Ru
 			return err
 		}
 		a.validated = append(a.validated, values...)
+		if len(values) > 0 {
+			a.budgetCodeCommit = values[len(values)-1].Code
+		}
 	}
 	return nil
 }

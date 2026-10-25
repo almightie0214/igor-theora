@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"os"
 	"os/exec"
@@ -34,6 +35,7 @@ type gitContract struct {
 	git        Git
 	dir, base  string
 	moveRemote func(string, string)
+	seedPull   func(int) string
 }
 
 func (c *gitContract) command(args ...string) string {
@@ -191,6 +193,8 @@ func TestFakeGitContract(t *testing.T) {
 		{"e4", contractDirtyMerge, []any{"refused", false, true, true, "dirty\n"}},
 		{"e5", contractMergeHead, []any{"", "nil", 2, 3, true, false, false, "left\n", "right\n", "", "nil", true, true, true}},
 		{"f", contractPush, []any{true, true, true, true, "error", true}},
+		{"pull-update", contractPullUpdate, []any{true, true, true, true, true, true, true}},
+		{"pull-object", contractPullObject, []any{false, true, true, true, true, true, true, true, true, true}},
 		{"g", contractMissing, []any{"missing"}},
 		{"h", contractDirty, []any{false, true, false, "changed\n", "changed\n"}},
 		{"chat-base", contractChatBase, []any{0, 2, true}},
@@ -415,6 +419,47 @@ func contractPush(c *gitContract) []any {
 	return []any{firstSeen, mainUnchanged, hidden, seen, rejected, staysAhead}
 }
 
+func contractPullUpdate(c *gitContract) []any {
+	_, _, left, right := c.fork(false)
+	branch := "theora/g/task/a1"
+	missing, err := c.git.RemoteBranchHead(c.ctx, "fixture", branch)
+	c.must(err)
+	c.must(c.git.PushCommit(c.ctx, "fixture", left, branch))
+	remote, err := c.git.RemoteBranchHead(c.ctx, "fixture", branch)
+	c.must(err)
+	rejected := c.git.PushCommit(c.ctx, "fixture", right, branch) != nil
+	joined, err := c.git.JoinCommit(c.ctx, right, left)
+	c.must(err)
+	c.checkID(joined)
+	parents := slices.Equal(c.parents(joined), []string{right, left})
+	unchanged := c.changes(right, joined) == ""
+	c.must(c.git.PushCommit(c.ctx, "fixture", joined, branch))
+	updated, err := c.git.RemoteBranchHead(c.ctx, "fixture", branch)
+	c.must(err)
+	_, invalid := c.git.JoinCommit(c.ctx, right, "not-a-commit")
+	return []any{missing == "", remote == left, rejected, parents, unchanged, updated == joined, invalid != nil}
+}
+
+func contractPullObject(c *gitContract) []any {
+	id := c.seedPull(7)
+	exists, err := c.git.CommitExists(c.ctx, id)
+	c.must(err)
+	_, missingHead := c.git.IsAncestor(c.ctx, c.base, id)
+	_, missingBase := c.git.IsAncestor(c.ctx, id, c.base)
+	_, missingParents := c.git.CommitParents(c.ctx, id)
+	c.must(c.git.FetchPullHead(c.ctx, "fixture", 7))
+	fetched, err := c.git.CommitExists(c.ctx, id)
+	c.must(err)
+	ancestor, err := c.git.IsAncestor(c.ctx, c.base, id)
+	c.must(err)
+	noBranch, err := c.git.RemoteBranchHead(c.ctx, "fixture", "theora/pull")
+	c.must(err)
+	zero := c.git.FetchPullHead(c.ctx, "fixture", 0)
+	negative := c.git.FetchPullHead(c.ctx, "fixture", -1)
+	absent := c.git.FetchPullHead(c.ctx, "fixture", 8)
+	return []any{exists, missingHead != nil, missingBase != nil, missingParents != nil, fetched, ancestor, noBranch == "", zero != nil, negative != nil, absent != nil}
+}
+
 func contractMissing(c *gitContract) []any {
 	_, err := c.git.FileAt(c.ctx, c.base, "absent.txt")
 	return []any{contractError(err)}
@@ -547,6 +592,11 @@ func newGitContract(t *testing.T, real bool, template string) *gitContract {
 			c.command("--git-dir="+remote, "fetch", "--no-write-fetch-head", c.dir, commit)
 			c.command("--git-dir="+remote, "update-ref", "refs/heads/"+branch, commit)
 		}
+		c.seedPull = func(n int) string {
+			id := c.command("--git-dir="+remote, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit-tree", c.base+"^{tree}", "-p", c.base, "-m", "Remote pull head")
+			c.command("--git-dir="+remote, "update-ref", fmt.Sprintf("refs/pull/%d/head", n), id)
+			return id
+		}
 	} else {
 		files, err := fakeReadTree(template)
 		if err != nil {
@@ -557,6 +607,15 @@ func newGitContract(t *testing.T, real bool, template string) *gitContract {
 			t.Fatal(err)
 		}
 		c.git, c.moveRemote = g, g.moveRemote
+		c.seedPull = func(n int) string {
+			g.state.mu.Lock()
+			defer g.state.mu.Unlock()
+			id := g.state.commit([]string{c.base}, g.state.commits[c.base].files, "Remote pull head")
+			g.state.remoteCommits[id] = g.state.commits[id]
+			delete(g.state.commits, id)
+			g.state.remote[fmt.Sprintf("refs/pull/%d/head", n)] = id
+			return id
+		}
 	}
 	c.base = c.head(c.git)
 	return c

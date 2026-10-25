@@ -86,7 +86,7 @@ Task 후보 diff에 `theora.budget.json`이 있으면 allowed·capture 검사에
 
 ### 9.5 Hosting
 
-자식 시작 때 upstream이 있고 `gh auth status`가 0일 때만 Hosting을 연결한다. 시작 INFO는 `upstream: <remote>|none; hosting: on|off`다. `gh`는 PATH에서 실행하고 `GH_PROMPT_DISABLED=1`·`GH_NO_UPDATE_NOTIFIER=1`을 준다. 인증은 gh가 소유한다. `GitHub.Repo`가 비어 있지 않으면 모든 호출에서 하위 명령 뒤에 `--repo <Repo>`를 붙인다. 비어 있으면 gh의 기본 저장소를 쓰므로 기존 issue 사본 경로는 그대로다. 카드 정본·issue 사본과 실패 처리 규칙은 §19 참고.
+자식 시작 때 upstream이 있고 `gh auth status`가 0일 때만 Hosting을 연결한다. 시작 INFO는 `upstream: <remote>|none; hosting: on|off`다. `gh`는 PATH에서 실행하고 `GH_PROMPT_DISABLED=1`·`GH_NO_UPDATE_NOTIFIER=1`을 준다. 인증은 gh가 소유한다. `GitHub.Repo`가 비어 있지 않으면 모든 호출에서 하위 명령 뒤에 `--repo <Repo>`를 붙인다. `Repository()`는 `GitHub.Repo` 값을 그대로 반환한다. 비어 있으면 gh의 기본 저장소를 쓰므로 기존 issue 사본 경로는 그대로다. 카드 정본·issue 사본과 실패 처리 규칙은 §19 참고.
 
 `GitHub`는 issue 생성·편집·코멘트·닫기와 다음 PR 연산을 제공한다. 모든 호출은 argv·exit code·stdout·stderr의 `CommandResult` 기록을 돌려준다. 번호는 양수만 받고 head·base가 `-`로 시작하면 실행 전에 거부하며 생성 head는 `theora/` 아래여야 한다.
 

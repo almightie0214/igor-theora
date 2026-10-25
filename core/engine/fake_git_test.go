@@ -31,6 +31,7 @@ type fakeWorktree struct {
 type fakeGitState struct {
 	mu                         sync.Mutex
 	commits                    map[string]fakeCommit
+	remoteCommits              map[string]fakeCommit
 	branches, remote, tracking map[string]string
 	worktrees                  map[string]fakeWorktree
 	calls                      []string
@@ -47,7 +48,7 @@ var _ Git = (*fakeGit)(nil)
 var _ Git = (*fakeGitBound)(nil)
 
 func newFakeGit(dir, branch string, files map[string][]byte) (*fakeGit, error) {
-	s := &fakeGitState{commits: map[string]fakeCommit{}, branches: map[string]string{}, remote: map[string]string{}, tracking: map[string]string{}, worktrees: map[string]fakeWorktree{}, dir: dir}
+	s := &fakeGitState{commits: map[string]fakeCommit{}, remoteCommits: map[string]fakeCommit{}, branches: map[string]string{}, remote: map[string]string{}, tracking: map[string]string{}, worktrees: map[string]fakeWorktree{}, dir: dir}
 	id := s.commit(nil, files)
 	s.branches[branch], s.remote[branch], s.tracking[branch] = id, id, id
 	s.worktrees[dir] = fakeWorktree{branch: branch, head: id, dir: dir}
@@ -298,12 +299,28 @@ func (g *fakeGitBound) CommitExists(ctx context.Context, id string) (bool, error
 func (g *fakeGitBound) CommitParents(ctx context.Context, id string) ([]string, error) {
 	err := g.begin(ctx, "CommitParents", id)
 	defer g.state.mu.Unlock()
-	return slices.Clone(g.state.commits[id].parents), err
+	if err != nil {
+		return nil, err
+	}
+	commit, ok := g.state.commits[id]
+	if !ok {
+		return nil, errors.New("unknown parent commit")
+	}
+	return slices.Clone(commit.parents), nil
 }
 func (g *fakeGitBound) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 	err := g.begin(ctx, "IsAncestor", a, b)
 	defer g.state.mu.Unlock()
-	return g.state.ancestors(b)[a], err
+	if err != nil {
+		return false, err
+	}
+	if _, ok := g.state.commits[a]; !ok {
+		return false, errors.New("unknown ancestor commit")
+	}
+	if _, ok := g.state.commits[b]; !ok {
+		return false, errors.New("unknown descendant commit")
+	}
+	return g.state.ancestors(b)[a], nil
 }
 func (g *fakeGitBound) RevertCommit(ctx context.Context, from, to, message string) (string, error) {
 	err := g.begin(ctx, "RevertCommit", from, to, message)
@@ -552,9 +569,66 @@ func (g *fakeGitBound) Fetch(ctx context.Context, remote, branch string) (gitops
 	err := g.begin(ctx, "Fetch", remote, branch)
 	defer g.state.mu.Unlock()
 	if err == nil {
+		err = g.state.fetchObjects(g.state.remote[branch])
+	}
+	if err == nil {
 		g.state.tracking[branch] = g.state.remote[branch]
 	}
 	return gitops.CommandResult{}, err
+}
+func (s *fakeGitState) fetchObjects(id string) error {
+	if id == "" {
+		return nil
+	}
+	if _, ok := s.commits[id]; ok {
+		return nil
+	}
+	commit, ok := s.remoteCommits[id]
+	if !ok {
+		return errors.New("unknown fetched commit")
+	}
+	for _, parent := range commit.parents {
+		if err := s.fetchObjects(parent); err != nil {
+			return err
+		}
+	}
+	s.commits[id] = commit
+	return nil
+}
+func (g *fakeGitBound) FetchPullHead(ctx context.Context, remote string, n int) error {
+	err := g.begin(ctx, "FetchPullHead", remote, n)
+	defer g.state.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if n <= 0 {
+		return errors.New("pull number must be positive")
+	}
+	id := g.state.remote[fmt.Sprintf("refs/pull/%d/head", n)]
+	if id == "" {
+		return errors.New("unknown pull head")
+	}
+	return g.state.fetchObjects(id)
+}
+func (g *fakeGitBound) RemoteBranchHead(ctx context.Context, remote, branch string) (string, error) {
+	err := g.begin(ctx, "RemoteBranchHead", remote, branch)
+	defer g.state.mu.Unlock()
+	return g.state.remote[branch], err
+}
+func (g *fakeGitBound) JoinCommit(ctx context.Context, commit, prior string) (string, error) {
+	err := g.begin(ctx, "JoinCommit", commit, prior)
+	defer g.state.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	current, ok := g.state.commits[commit]
+	if !ok {
+		return "", errors.New("unknown join commit")
+	}
+	if _, ok := g.state.commits[prior]; !ok {
+		return "", errors.New("unknown prior commit")
+	}
+	return g.state.commit([]string{commit, prior}, current.files, "Theora PR update"), nil
 }
 func (g *fakeGitBound) RemoteHead(ctx context.Context, remote, branch string) (string, error) {
 	err := g.begin(ctx, "RemoteHead", remote, branch)

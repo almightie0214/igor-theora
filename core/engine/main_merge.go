@@ -12,15 +12,23 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+type pullIntent struct {
+	Repo   string `json:"repo"`
+	Base   string `json:"base"`
+	Branch string `json:"branch"`
+}
+
 type mergeValidated struct {
-	Head   string `json:"head"`
-	Commit string `json:"commit"`
+	Head   string      `json:"head"`
+	Commit string      `json:"commit"`
+	Code   string      `json:"code,omitempty"`
+	Pull   *pullIntent `json:"pull,omitempty"`
 }
 
 func (e *Engine) finishPublished(ctx context.Context, a *attemptState, head string) (bool, error) {
 	for i := len(a.validated) - 1; i >= 0; i-- {
 		v := a.validated[i]
-		included, err := e.deps.Git.IsAncestor(ctx, v.Commit, head)
+		old, next, included, err := e.publishedIntent(ctx, a.runID, v, head)
 		if err != nil {
 			return false, err
 		}
@@ -30,9 +38,9 @@ func (e *Engine) finishPublished(ctx context.Context, a *attemptState, head stri
 				return false, err
 			}
 			result := a.result.(*mergeResult)
-			result.ExpectedOld, result.New, result.Continue = v.Head, v.Commit, nil
+			result.ExpectedOld, result.New, result.Continue = old, next, nil
 			result.PublicationUnknown = false
-			a.merged = v.Commit
+			a.merged = next
 			remote, err := e.mainRemote(ctx)
 			if err != nil {
 				return false, err
@@ -58,6 +66,9 @@ func (e *Engine) refreshMergeMain(ctx context.Context, remote string) (bool, err
 
 // Publication intent must be durable before the atomic push or engine-ref CAS.
 func (e *Engine) publishMerge(ctx context.Context, a *attemptState, remote, head, next string) (bool, error) {
+	if e.deps.Pulls != nil {
+		return e.publishPull(ctx, a, remote, head, next)
+	}
 	note := mergeValidated{Head: head, Commit: next}
 	if err := e.writeNote(ctx, a.runID, map[string]any{"merge_validated": note}); err != nil {
 		return false, err

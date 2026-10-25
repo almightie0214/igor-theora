@@ -138,7 +138,25 @@ Goal의 마지막 미완료 Task라면 성공 merge 결과 저장 뒤 done 전�
 
 이 반복들은 같은 merge run 안에서 하며 병합 tree gate만 별도 run이다. 로컬 main 전진은 best-effort다. checkout된 브랜치에서 실행 직전 head를 확인하고 ff-only를 시도한다. checkout되지 않은 브랜치는 전진·생성하지 않고 head별 WARN만 남긴다. 뒤에 있지 않은 브랜치의 WARN은 upstream 모드에서만 남기며, 로컬 모드의 갈라짐은 `local_main_diverged`로 알린다. 두 경우는 재시도를 예약하지 않고 엔진이 다시 깨어날 때 본다. 조상 판정 오류는 정상적인 뒤처짐 판정과 구분해 `local main ancestry check failed` WARN(exit_code 포함)을 남긴다. git 오류는 1분 뒤 다시 시도하며 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. dirty·head 이동·전진 실패는 게시된 Task의 done을 취소하거나 질문을 만들지 않는다. 사용자의 변경을 지우거나 사용자 브랜치에 commit하지 않는다. ref 안전 규칙은 §9를 참고한다.
 
-구현 위치: `core/engine/merge.go`, `main_merge.go`, `goal_branch.go`, `merge_gate.go`, `line_merge.go`.
+##### 4.3-6-6 PR 착륙
+
+`Deps.Pulls`가 있으면 Task는 검증한 N을 main에 직접 push하지 않고 Task 브랜치 이름의 원격 브랜치에 올린다. 후보 gate·독립 리뷰·필요한 병합 tree gate까지는 같은 절차다. main에 들어갈 조합은 저장소의 보호 규칙과 GitHub auto-merge가 정한다. 보호 규칙이 없으면 즉시 병합될 수 있으며, 그 사이 main 이동으로 생긴 조합을 엔진이 다시 검사한다고 보장하지 않는다. `Deps.Pulls`가 nil인 직접 게시 경로는 바꾸지 않는다.
+
+**게시 단계와 의도.** merge mutex 안에서 fetch·기존 게시 판정·병합 tree 검사를 한다. `openPull`은 `RemoteBranchHead`로 앞 브랜치 head B를 읽고, B가 있고 올릴 commit X의 조상이 아니면 `JoinCommit(X,B)`로 같은 tree와 두 부모를 가진 commit을 만든다. B 객체가 로컬에 없으면 해당 브랜치를 fetch한 뒤 판정한다. B=X이면 push하지 않으며 그 밖에는 non-force push한다. push 전에 `merge_validated{head:H,commit:X,code,pull:{repo,base,branch}}`를 기록한다. `code`는 Budget commit을 뺀 코드 commit이다. PR 대상 저장소는 `Pulls.Repository()`에서 읽으며 별도의 설정 복사본으로 대조하지 않는다.
+
+PR은 기록한 base·branch의 전체 목록에서 같은 저장소의 PR만 찾는다. 목록이 한도에 닿으면 잘렸을 수 있으므로 미병합·열린 PR 없음·걸린 열린 PR 없음을 확정하지 않고 오류로 둔다. 새 PR도 열지 않는다. 이 attempt의 PR은 head가 이 attempt의 기록 commit 또는 그 후손인 PR이다. 열린 PR을 이어 쓰고, 열린 PR이 없더라도 이 attempt의 병합된 PR이 있으면 새 PR을 만들지 않고 게시 판정으로 돌아간다. 병합되지 않은 채 닫힌 이전 PR만 있으면 새 PR을 연다. 제목은 `T-<n> | <Task 제목>`, 본문은 Goal 번호·제목, `<goal>/<task>`, attempt이며 issue 연결은 넣지 않는다. gh 호출의 `CommandResult`는 merge run note에 남긴다. `AutoMerge(n,X)`는 `--auto --merge --match-head-commit X`로 head와 병합 방식을 고정한다. 게시 단계의 경합 한도는 단계마다 4회다. PR 생성·auto-merge 요청 실패는 오류로 반환한다.
+
+**단일 게시 판정.** `pullLanded`는 기다림·재진입·지연 확인·정지 확인에서 같은 규칙을 쓴다. 판정 종류는 현재 설정이 아니라 `merge_validated`의 `pull` 유무가 정한다. `pull` 없는 의도는 PR 호출이 연결돼 있어도 기존 조상 판정이다. `pull` 있는 의도의 repo가 현재 `Pulls.Repository()`와 다르거나 `Deps.Pulls`가 nil이면 조회·끄기·걸기 등 그 기록에 대한 gh 호출 없이 게시 불명확으로 둔다.
+
+이 attempt의 PR이 `MERGED`이고 그 merge commit이 fetch한 main에 포함되며, 같은 브랜치에 auto-merge가 걸린 열린 PR이 없어야 게시다. 걸린 열린 PR이 있으면 끄고 다시 확인한 뒤에만 게시로 인정한다. 결과 `new`는 실제 merge commit, `expected_old`는 그 commit의 첫 부모이므로 기다리는 동안 들어온 다른 Task의 변경을 이 Task 범위에 넣지 않으며 squash 병합도 판정한다. PR head가 기록 commit의 후손이면 사람이 더한 commit을 WARN과 note로 남기고 게시로 받는다. head 객체가 없으면 조상 판정 전에 `FetchPullHead(remote,n)`로 확보한다. 브랜치가 지워진 뒤에도 PR head ref로 받을 수 있다. 받기 실패, 조회 실패, 병합됐으나 main 포함을 확인하지 못한 경우는 미병합이 아니라 판정 오류다. 이전 attempt의 head가 현재 기록의 후손이 아니면 이 attempt에 섞지 않는다.
+
+**기다림.** 게시 뒤 같은 merge run이 mutex를 놓고 주입 `Clock.Wait`로 30초마다 fetch·`pullLanded`를 실행한다. 게시면 mutex 안에서 성공 결과 저장 뒤 done으로 간다. `OPEN`이고 `BEHIND`·`DIRTY`이거나 PR head가 마지막 기록 commit과 다르면 새 게시 단계에서 새 main 위에 병합·gate하고 같은 PR 브랜치를 갱신한다. 그 사이 병합되면 새 PR을 만들지 않고 판정으로 돌아간다. 나머지 미병합은 상한 없이 기다리며 조회 실패는 run당 종류별 WARN 한 번만 남기고 다음 확인으로 간다. 기다리는 merge도 Task 슬롯을 쓰지만 mutex는 점유하지 않아 다른 Task의 게시가 진행된다.
+
+**성공 밖으로 떠나기.** 취소(정지·교체·엔진 끄기)·충돌 또는 병합 tree 실패·소모 실패 등으로 게시 단계나 기다림을 떠나면 결과 기록 전에 취소와 무관한 30초 context로 이 attempt의 열린 PR auto-merge를 끄고, `pullLanded`와 목록의 `autoMergeRequest`로 확인한다. 게시가 확인되면 성공으로 마친다. 미병합이고 auto-merge가 비었으면 원래 결과를 기록한다. 끄기·확인 실패나 게시 판정 오류면 `interrupted`와 `publication_unknown: true`로 running과 자료를 유지한다. 성공 경로는 이미 걸린 열린 PR 없음을 확인했으므로 별도로 끄지 않는다. 기다리는 merge는 교체 안전 경계가 아니며 §15.4의 3분 상한에서 취소·끄기를 거친 뒤 새 엔진이 재진입한다. 프로세스가 죽어 끄지 못한 동안 병합되면 재진입이 같은 게시 판정으로 done을 기록한다.
+
+merge queue를 쓰는 base는 지원하지 않는다. 큐에서는 auto-merge 끄기가 효과 없이 성공할 수 있기 때문이다. up-to-date 보호 규칙을 쓰면 다른 PR이 병합될 때마다 새 게시와 원격 검사가 반복될 수 있다. PR은 닫지 않고 원격 브랜치도 지우지 않으며, 다음 게시는 같은 열린 PR을 이어 쓴다. 삭제는 저장소의 자동 브랜치 삭제 설정과 사람이 맡는다.
+
+구현 위치: `core/engine/merge.go`, `main_merge.go`, `pull_landing.go`, `goal_branch.go`, `merge_gate.go`, `line_merge.go`.
 
 #### 4.3-7 done과 attempt 실패
 
@@ -237,7 +255,7 @@ Refresh 요청·응답 쌍은 기록에만 남고 대화 snapshot·응답 Items�
 | review | 같은 round의 판정 없이 끝난 연속 review 중 model_response가 있는 가장 최근 대화를 잇는다. 없으면 같은 candidate의 새 review다. |
 | merge·capture의 충돌 continue | base=새 head, candidate 비움, previous candidate를 기억하고 round+1 implement를 연다. |
 | merge의 병합 tree continue | base·candidate를 continue에서 복원하고 round+1 implement를 연다. |
-| merge (중첩 gate 포함), continue 없음 | main의 게시 포함 여부를 확인해 기록된 결과로 마치거나 §4.3-6을 처음부터 실행한다. |
+| merge (중첩 gate 포함), continue 없음 | 기록 의도의 종류로 게시를 판정해 기록된 결과로 마친다. PR 미병합이면 열린 PR head=마지막 기록 commit이고 현재 main head=기록 head일 때 `code`로 `budgetCodeCommit`을 복원하고 병합·gate 없이 auto-merge를 다시 걸어 기다린다. 그 밖에는 §4.3-6을 처음부터 실행하며, 판정 오류는 게시 불명확으로 running과 자료를 유지한다. |
 
 review 대화의 첫 item은 user message이며 `\nDiff: <base>..<candidate>\n`을 포함해야 한다. 아니면 task·attempt·run·사유를 WARN으로 남기고 Task reset 없이 새 packet으로 review한다. 같은 reviewer CacheKey `<goal>/<task>/a<n>/reviewer`, Prior·PriorTarget·Continued를 쓰고 첫 요청 전에 `continued_from` note를 남긴다. interrupted 종료 시 note를 result에도 옮긴다. 중단된 review는 앞의 findings·dispositions를 덮지 않는다. review용 Restart 본문은 “프로세스가 재시작됐다. 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. 같은 diff의 리뷰를 이어서 하고 `submit_review`로 끝내라.”이며 provider 실패 첫 문장 교체도 같다. 예산 이월은 §7.6을 따른다.
 
@@ -349,6 +367,8 @@ pass는 구현 attempt·worktree·merge 없이 현재 main head를 merged_commit
 - 선택 쓰기는 status·attempt·blocked reason·기록을 바꾸거나 job을 만들지 않는다. `ExecutionCandidates`는 선택된 pending·ready·paused에 의존 완료 조건을 적용하는 순수 함수이며 blocked를 우회하지 않는다. paused는 실제 dispatch 때만 `ExecutionStarted`로 기존 attempt를 잇는다.
 
 사용자 종료는 선택 해제를 먼저 저장한 뒤 해당 job만 취소한다. worker 종료·그 run 임시 자료 정리를 확인할 때까지 running의 슬롯·touches를 유지한다. worktree·브랜치·대화·attempt·출력·사용량은 남기고 paused를 기록한다. 종료 도중 start는 최신 선택·generation만 기록하며 기존 job이 끝나기 전에 새 job을 띄우지 않는다. 늦은 lifecycle·run 결과는 선택·generation을 쓰지 않는다. 확정 게시가 있으면 done이며 게시 여부가 불명확하면 새 게시 없는 확인 경로로 판정하기 전까지 running과 자료를 유지한다. 중단·정리·기록 실패를 paused 성공으로 숨기지 않는다. 같은 프로세스의 paused 재시작은 §4.7을 재사용하며 전체 reset·integration 재생성·전체 임시 자료 삭제를 하지 않는다.
+
+정지 확인에 기록된 PR 의도가 있으면 merge mutex 안의 짧은 확인 단계에서 §4.3-6-6의 auto-merge 끄기·확인을 먼저 한다. 미병합이고 꺼짐을 확인했을 때만 paused이며 PR은 열린 채 남는다. 끄기 직전 병합돼 fetch한 main에 포함되면 done이다. 대상 저장소 불일치·PR 호출 부재·끄기 실패·목록 잘림 가능성·main 포함 미확인을 미게시로 처리하지 않으며, 확인 오류로 running과 자료를 유지하고 새 게시 없이 다시 확인한다.
 
 우선 후보를 위한 자리 양보도 사용자 종료와 같은 종료·정리·paused 경로를 쓰되 실행 선택은 유지한다. worktree·브랜치·대화·attempt를 남기므로 자리가 나면 선택된 paused Task는 같은 attempt로 다시 시작한다. 구현 단계는 이 자료로 이어 갈 수 있어 잃는 것이 provider 캐시뿐인 반면, gate·review·merge는 다시 실행하는 비용이 크거나 게시 중단이 안전하지 않으므로 양보 대상으로 삼지 않는다. 시작·보류·멈춤은 §4.5의 한 판단으로 정하며 새 Goal 등록이나 병렬 수 감소만으로는 멈추지 않는다.
 

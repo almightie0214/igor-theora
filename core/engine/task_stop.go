@@ -132,9 +132,6 @@ func (e *Engine) stoppedPublication(ctx context.Context, task graph.Task, runs [
 			}
 			unknown = true
 		}
-		if run.Status == "succeeded" && result.New != "" {
-			return result.New, nil
-		}
 		unknown = unknown || result.PublicationUnknown
 		events, err := e.deps.Store.Events(ctx, run.ID)
 		if err != nil {
@@ -145,6 +142,9 @@ func (e *Engine) stoppedPublication(ctx context.Context, task graph.Task, runs [
 			return "", err
 		}
 		validated = append(validated, notes...)
+		if run.Status == "succeeded" && result.New != "" && !hasPullIntent(validated) {
+			return result.New, nil
+		}
 	}
 	if len(validated) == 0 {
 		if unknown {
@@ -175,13 +175,21 @@ func (e *Engine) checkStoppedPublication(ctx context.Context, task graph.Task, r
 	}
 	a := e.newAttempt(task, nil)
 	a.round, a.base, a.candidate = run.Round, run.BaseCommit, run.CandidateCommit
-	a.validated, a.result = validated, &mergeResult{}
+	a.validated, a.result, a.runID = validated, &mergeResult{}, run.ID
+	if err := e.disableAttemptPulls(ctx, a); err != nil {
+		return "", err
+	}
+	if hasPullIntent(validated) {
+		if _, err := e.refreshMergeMain(ctx, remote); err != nil {
+			return "", err
+		}
+	}
 	head, err := e.mergeGateHead(ctx, a)
 	if err != nil {
 		return "", err
 	}
 	for _, v := range validated {
-		included, err := e.deps.Git.IsAncestor(ctx, v.Commit, head)
+		_, _, included, err := e.publishedIntent(ctx, a.runID, v, head)
 		if err != nil {
 			return "", err
 		}

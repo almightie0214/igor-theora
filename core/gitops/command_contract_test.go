@@ -179,6 +179,11 @@ func (c *admissionContext) Done() <-chan struct{} {
 }
 
 func TestHostingCommands(t *testing.T) {
+	for _, repo := range []string{"github.example/o/r", ""} {
+		if got := (GitHub{Repo: repo}).Repository(); got != repo {
+			t.Fatalf("Repository()=%q want=%q", got, repo)
+		}
+	}
 	t.Run("pull commands", checkPullCommands)
 	t.Run("pull input", checkPullInput)
 	t.Run("pull branch input", checkPullBranchInput)

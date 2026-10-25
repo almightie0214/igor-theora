@@ -77,6 +77,9 @@ type Git interface {
 	IsAncestor(context.Context, string, string) (bool, error)
 	Upstream(context.Context, string) (string, bool, error)
 	PushCommit(context.Context, string, string, string) error
+	RemoteBranchHead(context.Context, string, string) (string, error)
+	JoinCommit(context.Context, string, string) (string, error)
+	FetchPullHead(context.Context, string, int) error
 	Fetch(context.Context, string, string) (gitops.CommandResult, error)
 	RemoteHead(context.Context, string, string) (string, error)
 	RefHead(context.Context, string) (string, error)
@@ -110,6 +113,19 @@ type Hosting interface {
 }
 
 var _ Hosting = gitops.GitHub{}
+
+type Pulls interface {
+	Repository() string
+	PullsForBranch(context.Context, string, string) ([]gitops.Pull, bool, []gitops.CommandResult, error)
+	CreatePull(context.Context, string, string, string, string) (int, string, []gitops.CommandResult, error)
+	AutoMerge(context.Context, int, string) ([]gitops.CommandResult, error)
+	DisableAutoMerge(context.Context, int) ([]gitops.CommandResult, error)
+	MergePull(context.Context, int, string) ([]gitops.CommandResult, error)
+	RequiredChecks(context.Context, int) ([]gitops.PullCheck, []gitops.CommandResult, error)
+	FailedLog(context.Context, int) (string, bool, []gitops.CommandResult, error)
+}
+
+var _ Pulls = gitops.GitHub{}
 
 type Gate interface {
 	Run(context.Context, string, [][]string, gate.Options) (gate.Report, error)
@@ -181,6 +197,7 @@ type Deps struct {
 	Git               Git
 	Gate              Gate
 	Hosting           Hosting
+	Pulls             Pulls
 	Judge             Judge
 	// Nil uses the default price and no cap.
 	JudgeSettings *config.Judge

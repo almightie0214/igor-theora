@@ -96,6 +96,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - TaskAdmission — 완료된 직접 선행·실행 선택·슬롯·touches 조건을 만족한 Task를 우선순위·뒤쪽 사슬 길이·최초 요청·등록 순으로 시작하며 구현 진입 사건에 우선 후보의 자리 양보를 다시 판단하고 보류·비교 쌍의 슬롯 규칙을 함께 지키며 주입된 슬롯의 그룹 취득 거부·시작 실패·미시작·worker 종료에 예약을 누수하지 않고 비교·내부 역할을 일반 실행 범위와 섞지 않는다. — DESIGN §4.2·§4.5·§4.9·§4.10
 - TaskAttempt — 구현·capture·선택적 gate·독립 review를 거친 후보만 병합으로 보내며 실패는 정해진 round·attempt 한도와 피드백으로 처리하고, implement 뒤 대기는 provider·켜짐과 무관하게 snapshot을 만들고 시작 시 현재 설정에서 켜진 provider만 고정 snapshot의 Refresh·비용 합·사용량을 기록하되 다음 implement·merge 전에 취소·합류한다. 다음 구현 run은 이전 run events의 마지막 본 요청·응답 및 그 뒤 성공한 도구·round Refresh 상태를 받아 첫 응답도 판정하고 같은 캐시 항목의 5분 이상 적중만 ka_kept_tokens로 남긴다. round 캐시 유지가 꺼져 있어도 판정하며 도구 대기 Refresh 뒤 꺼진 토글도 이미 살린 캐시의 기여를 지우지 않는다. 지적 round의 fixed submit은 reviewer 설정의 읽기 전용 자식 원인 판정을 한 번 받고 미해결 안내 뒤 같은 round에서 재제출하며 판정 실패는 fail-open, 부모 한도·취소는 interrupted 자식 종료와 미제출로 처리한다. — DESIGN §4.3·§4.4
 - TaskMerge — 검증한 후보를 통합 head에 non-force push 또는 엔진 ref CAS로 게시하고 게시 확인과 성공 결과 저장 뒤에만 done으로 기록한다. — DESIGN §4.3
+- PullLanding — PR 착륙은 검증 tree를 같은 브랜치에 non-force로 갱신하고 mutex 밖에서 기다리며 기록 의도의 저장소·attempt와 실제 병합 범위를 판정해 done으로 끝내고, 성공 밖으로 떠나거나 정지할 때 auto-merge 꺼짐을 확인하지 못하면 running과 자료를 유지한다. — DESIGN §4.3-6-6·§4.7·§4.10
 - MergeGate — head 이동 뒤 병합한 최종 tree를 그 head의 gate로 검사하고 무관한 Go 실패만 한 번 재검사하며 계속 실패하면 같은 attempt의 fix round로 돌린다. — DESIGN §4.3·§4.8
 - ConflictRound — 충돌과 남은 표식은 두 변경의 의도를 지킬 같은 대화의 별도 충돌 round에서 풀며 재기동 뒤에도 해소 중인 작업을 잇는다. — DESIGN §4.8
 - HeadSynchronization — 재진입·capture에서 움직인 head를 안전하게 맞추고 편집·pending merge를 잃지 않으며 병합하지 못한 head와 submit 절차를 알리고 동기화한 새 tree를 검사 없이 통과시키지 않는다. — DESIGN §4.3-3·§4.7·§4.8
@@ -173,7 +174,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - LocalBranchAdvance — checkout된 사용자 branch만 기대 head에서 ff-only로 전진시키며 dirty·다른 checkout·분기 상태를 덮지 않는다. — DESIGN §4.3·§9
 - GitSafety — 엔진 Git 명령은 remote get-url 조회의 --push만 허용하면서 다른 push·force 인자와 상속 GIT 환경을 차단하고 hook·fsmonitor 및 읽기 명령의 외부 diff·textconv를 억제하며, 네트워크 분류 명령(fetch·push·ls-remote·clone)과 GitHub 대상 URL 조회만 system 설정을 읽고 나머지 로컬 명령은 숨기며, 오류에 private 경로·자격을 내보내지 않고 실패 원인을 원문 없이 고정 이름으로 분류한다. — DESIGN §9.1·§9.2·§13
 - GitConcurrency — 같은 Repo와 branch 사본의 로컬 reader는 병행하되 writer는 배타 처리하고 대기 취소·실행 실패 뒤 잠금을 풀며 네트워크 명령은 잠금 밖에 둔다. — DESIGN §9.2
-- HostingCommands — GitHub 호출은 유효한 issue·PR 입력과 기대 head로 실행되고 Repo가 있으면 --repo로 고정하며, PR 목록 잘림 가능성과 검사 bucket은 JSON으로 읽어 checks의 양수 exit code와 구별하고 실패·취소·비밀을 안전한 오류로 돌려준다. — DESIGN §9·§10
+- HostingCommands — GitHub 호출은 유효한 issue·PR 입력과 기대 head로 실행되고 Repo가 있으면 --repo로 고정하며 Repository()는 빈 값도 포함해 Repo를 그대로 반환하고, PR 목록 잘림 가능성과 검사 bucket은 JSON으로 읽어 checks의 양수 exit code와 구별하고 실패·취소·비밀을 안전한 오류로 돌려준다. — DESIGN §9·§10
 - GitPathSkipsWrapper — PATH의 Git이 `cmd/git.exe`이고 같은 설치의 `mingw64/bin/git.exe`가 있으면 직접 실행하고, 없거나 다른 설치 형태면 PATH 결과를 그대로 쓴다. — DESIGN §9.1
 
 ## core/graph
