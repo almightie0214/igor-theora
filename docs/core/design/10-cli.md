@@ -8,8 +8,18 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 기본 프로젝트는 cwd이며 `--project <path>`로 바꾼다. `.theora/config/theora.json`을 읽는 명령과 달리 `project add`·`project list`·`project remove`·`project rename`·`project path`·`run`·`login`·`logout`·`version`·`gate`·`uicheck`는 프로젝트 설정 없이 동작한다. `run`은 cwd·프로젝트 설정과 무관하게 홈의 단일 엔진을 켠다. 로그인·로그아웃은 프로젝트 밖에서도 홈 `~/.theora/config`에 자격을 쓰고 홈 엔진 endpoint에 wake를 보낸다. `events compact`는 대상 DB를 직접 열며, DB가 없으면 새로 만들지 않고 exit 1이다. 명령에 맞지 않는 플래그·인자 수는 exit 2다 (`cmd/theora/main.go`의 `dispatch`, `validateArguments`, `flagAllowed`).
 
+**인자 없는 Windows 실행.** 프로젝트 설정·cwd와 무관하게 앱을 연다. 자기 프로세스만 붙은 콘솔(더블클릭)이면 숨기고 연결은 유지하여 자식이 물려받게 하며, 터미널에서 실행했으면 숨기지 않는다. 다른 OS는 사용법 오류 exit 2다. 나머지 시작 실패는 현재 언어의 안내 대화상자와 exit 1로 알린다.
+
+1. `git version`으로 Git을 확인한다. 실패하면 Git 필요 안내 뒤 아무것도 띄우지 않는다.
+2. 등록 목록의 첫 프로젝트를 시작 프로젝트로 쓴다. 목록이 비면 사용자 홈의 `Theora` 폴더를 이름 `Theora`로 `project add` 절차에 따라 추가한다. 추가 실패는 그 출력을 담아 안내한다.
+3. 공유 `127.0.0.1:7470`의 `/run`에서 200과 `Theora-Execution-Control: 1`을 확인한다. 지원 UI가 있으면 시작 프로젝트가 달라도 재사용한다. `Theora-Binary`가 자기 실행 경로와 다르면 그 경로를 담은 종료·재실행 안내 후 끝내며 엔진 요청·창 열기는 하지 않는다. 경로는 symlink를 해소한 절대 경로로 Windows에서 대소문자를 무시해 비교하고, 헤더가 없는 UI는 재사용한다. 알 수 없는 서비스가 포트를 쓰면 안내하고 아무것도 띄우지 않는다.
+4. UI가 없으면 자기 실행 파일의 `ui --project <시작 프로젝트>`를 숨은 새 콘솔로 한 번 띄운다(환경·cwd·로그는 §15.6). 지원 응답까지 15초 기다리고, 넘기면 `ui.log` 경로를 안내하며 엔진 요청은 하지 않는다.
+5. `/api/projects`의 홈 엔진 관측이 꺼짐이면 본문 `{}`와 Origin `http://127.0.0.1:7470`으로 `POST /engine/start`를 한 번 보낸다. 409(이미 켜짐)도 성공이다. 플래그 없는 냉기동이 선택·자동시작을 비우므로 Task는 시작하지 않는다(§15.1의 냉기동과 §15.2의 빠른 실패 수정 Goal 정책은 유지한다).
+6. 기존 브라우저 탐색이 고른 Chrome·Edge를 `--app=http://127.0.0.1:7470/`로 띄운다. 기본 사용자 프로필을 그대로 쓰고, 보통 Start 뒤 Release하여 실행기·UI가 끝나도 창은 남는다. 브라우저가 없으면 설치 안내와 exit 1, 성공은 exit 0이다.
+
 | 명령 | 동작 |
 | --- | --- |
+| `theora` (인자 없음) | Windows에서 공유 UI 재사용·기동, 꺼진 홈 엔진 냉기동, 콘솔 앱 창 열기 |
 | `theora project add <path> [--name <이름>] [--clone <주소>]` | 프로젝트 검증·없는 것 생성(clone 포함)·설정·DB·목록 등록 (§10.2) |
 | `theora project list` | 홈 `.theora/projects.json`의 이름·Goal 접두·경로·설정의 브랜치·설정 파일 존재 여부·사용 중 이유 출력 |
 | `theora project remove <이름>` | 목록에서만 제거하고 홈 엔진을 깨움. 그 프로젝트 UI가 사용 중이면 exit 2 (§10.2) |

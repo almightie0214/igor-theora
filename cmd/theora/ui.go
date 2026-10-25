@@ -71,6 +71,9 @@ func uiHandlerControl(s *store.Store, project, address, wakeAt string, signals *
 			http.NotFound(w, r)
 			return
 		}
+		if r.URL.Path == "/run" {
+			w.Header().Set("Theora-Binary", control.binary)
+		}
 		if r.Method == http.MethodPost {
 			consoleProjectWrite(w, r, s, project, wakeAt, control)
 			return
