@@ -79,6 +79,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - HarnessConfiguration — 계약 출처·공유 경로·MCP·비서 설정은 지정된 경로·형식·기본값을 따르며 기본 경로는 존재하는 소스 checkout만 가리키며 자격을 일반 설정에 넣지 않는다. — DESIGN §3.2·§11·§12
 
 ## core/engine
+- ReviewCurrentTask — 복원 문맥을 쓰는 리뷰에도 현재 등록 Task·허용 경로·Operator answer와 현재 리뷰 증거를 전달한다. — DESIGN §7.7·§7.8
 
 - RoleLanguage — implement·review·설계 리뷰·Goal 리뷰·designer·Maestro·briefer·retro·checker의 실제 provider 요청은 run 시작 시 선택된 언어를 # Language로 받고 이어가는 run도 바뀐 언어를 다시 읽는다. — DESIGN §7.7·§12
 
