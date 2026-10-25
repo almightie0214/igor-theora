@@ -491,6 +491,7 @@ func TestEngineParent(t *testing.T) {
 	t.Run("ExternalColdCandidate", caseExternalColdCandidate)
 	t.Run("ExecutionActivation", caseExecutionActivation)
 	t.Run("ReplacementAdmission", caseReplacementAdmission)
+	t.Run("RejectedCandidateSkip", caseRejectedCandidateSkip)
 	t.Run("ReplacementWire", caseReplacementWire)
 	t.Run("RunParentRefusesSecondParent", caseRunParentRefusesSecondParent)
 	t.Run("RunHarnessFile", caseRunHarnessFile)

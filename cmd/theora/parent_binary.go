@@ -39,6 +39,7 @@ func (r *parentReplacement) accept(ctx context.Context, binary string, opts pare
 	if err != nil {
 		return err
 	}
+	r.skipHead = head
 	prior, err := opts.revision(ctx, binary)
 	if err != nil {
 		return err

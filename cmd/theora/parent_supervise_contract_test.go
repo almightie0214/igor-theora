@@ -509,6 +509,58 @@ func checkExternalColdCandidate(t *testing.T, source, fail bool) {
 	}
 }
 
+func caseRejectedCandidateSkip(t *testing.T) {
+	testHome(t)
+	t.Setenv("THEORA_REBUILD_SKIP", "inherited-must-not-leak")
+	ctx := contractContext(t)
+	dir := t.TempDir()
+	var logs bytes.Buffer
+	opts := parentTestOptions(t, "theora.exe", io.Discard, &logs)
+	prior := strings.Repeat("0", 40)
+	rejected, next := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	blocked := opts.binary + ".old-" + prior[:12]
+	writeTestFile(t, filepath.Join(blocked, "occupied"), "blocks installation rename")
+	writeTestFile(t, opts.binary+".new", rejected)
+	calls := 0
+	opts.launch = func(binary string, _ []string, launch parentOptions, _ *childStderr) (int, error) {
+		calls++
+		if binary != opts.binary || calls > 3 {
+			t.Fatal("unexpected launch", binary, calls)
+		}
+		wantSkip := ""
+		if calls == 2 {
+			wantSkip = rejected
+		}
+		checkChildLaunchEnv(t, launch.childEnv, wantSkip)
+		wantInstalled := prior
+		if calls == 3 {
+			wantInstalled = next
+		}
+		if readFileString(t, binary) != wantInstalled || savedParent(t, dir).Installed != wantInstalled {
+			t.Fatal("wrong installed binary", calls, savedParent(t, dir))
+		}
+		if calls == 2 {
+			if readFileString(t, binary+".new") != rejected || !strings.Contains(logs.String(), "replacement not accepted") {
+				t.Fatal("rejected candidate was lost or rejection was not reported", logs.String())
+			}
+			designOK(t, launch.steady())
+			designOK(t, os.RemoveAll(blocked))
+			writeTestFile(t, binary+".new", next)
+		}
+		if calls == 3 {
+			if _, err := os.Stat(binary + ".new"); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("successful installation left candidate", err)
+			}
+			return 0, nil
+		}
+		return 3, nil
+	}
+	code, err := superviseChildren(ctx, config.Default(dir, ""), []string{"run", "--child"}, opts)
+	if code != 0 || err != nil || calls != 3 {
+		t.Fatal(code, err, calls, logs.String())
+	}
+}
+
 func coldCandidateHost(t *testing.T, base *engineHost, a arguments, opts parentOptions, installed string, source bool) *engineHost {
 	h, err := newEngineHost(quietLogger())
 	designOK(t, err)

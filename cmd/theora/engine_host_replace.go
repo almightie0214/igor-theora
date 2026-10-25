@@ -109,9 +109,10 @@ func (r *hostReplace) offer(head string) {
 }
 
 func (h *engineHost) checkCandidate(ctx context.Context) {
+	requested := false
 	if h.signals != nil {
 		h.signals.consumeReplace()
-		h.signals.takeReplace()
+		requested = h.signals.takeReplace()
 	}
 	if h.binary == "" {
 		return
@@ -128,6 +129,10 @@ func (h *engineHost) checkCandidate(ctx context.Context) {
 	}
 	if err != nil {
 		h.logger.Warn("read replacement candidate", "error", err)
+		return
+	}
+	if skip := os.Getenv("THEORA_REBUILD_SKIP"); !h.candidateChecked && !requested && skip != "" && head == skip {
+		h.logger.Warn("replacement candidate skipped after failure", "head", head)
 		return
 	}
 	if head != h.revision() {

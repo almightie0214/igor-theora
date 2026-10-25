@@ -352,7 +352,115 @@ func hostExternalStartup(t *testing.T) {
 	}
 }
 
+func rejectedHostFixture(t *testing.T) (*engineHost, *hostModel, string) {
+	h, model := newHostFixture(t)
+	opts := parentTestOptions(t, "theora.exe", io.Discard, io.Discard)
+	head := strings.Repeat("a", 40)
+	writeTestFile(t, opts.binary+".new", head)
+	writeTestFile(t, opts.binary+".old-"+strings.Repeat("0", 12)+"/occupied", "busy")
+	r := parentReplacement{}
+	code, err := r.next(contractContext(t), "", opts, &parentState{}, &parentFailures{}, 3, 0, nil)
+	if code != 0 || err != nil {
+		t.Fatal("installation rejection did not return to requesting binary", code, err)
+	}
+	skip := ""
+	for _, entry := range childEnvironment(r.skipHead) {
+		if value, ok := strings.CutPrefix(entry, "THEORA_REBUILD_SKIP="); ok {
+			skip = value
+		}
+	}
+	if skip != head || readFileString(t, opts.binary+".new") != head || readFileString(t, opts.binary) != strings.Repeat("0", 40) {
+		t.Fatal("rejected installation lost its candidate or skip", skip)
+	}
+	t.Setenv("THEORA_REBUILD_SKIP", skip)
+	h.binary, h.binaryRevision = opts.binary, readCandidateFixture
+	h.revision = func() string { return strings.Repeat("0", 40) }
+	return h, model, head
+}
+
+func hostRejectedOperating(t *testing.T) {
+	h, model, head := rejectedHostFixture(t)
+	ctx, cancel := context.WithCancel(contractContext(t))
+	entry := hostEntry(t, "work")
+	hostSelectedTask(t, entry, "g")
+	hostRegistry(t, entry)
+	h.signals = &childSignals{project: filepath.Dir(h.home), ctx: ctx, cancel: cancel}
+	done, closed := make(chan error, 1), make(chan struct{})
+	go func() { defer close(closed); done <- h.Run(ctx) }()
+	defer func() {
+		cancel()
+		select {
+		case <-model.exit:
+		default:
+			close(model.exit)
+		}
+		awaitSignal(t, closed)
+	}()
+	select {
+	case req := <-model.calls:
+		if !strings.Contains(req.CacheKey, "/g/t/") || h.replace.project("").Pending() {
+			t.Fatal("rejected candidate blocked selected work", req.CacheKey)
+		}
+	case err := <-done:
+		t.Fatal("old host exited instead of continuing selected work", err)
+	case <-ctx.Done():
+		t.Fatal("old host did not admit selected work")
+	}
+	hostLogIndex(t, model.logs.records(t), -1, map[string]any{"msg": "replacement candidate skipped after failure", "level": "WARN", "head": head})
+	if readFileString(t, h.binary+".new") != head {
+		t.Fatal("automatic suppression deleted the candidate")
+	}
+	designOK(t, writeRuntimeSignal(filepath.Dir(h.home), "replace"))
+	h.signals.check()
+	h.Wake()
+	close(model.exit)
+	select {
+	case err := <-done:
+		code, failure := runChild(ctx, "", err)
+		if code != 3 || failure != nil {
+			t.Fatal("live explicit request did not retry the rejected candidate", code, failure)
+		}
+	case <-contractContext(t).Done():
+		t.Fatal("explicit request did not restart the running host")
+	}
+}
+
+func hostRejectedOffers(t *testing.T) {
+	for _, input := range []string{"startup explicit", "other revision", "source Ready"} {
+		t.Run(input, func(t *testing.T) {
+			h, _, head := rejectedHostFixture(t)
+			ctx, cancel := context.WithCancel(contractContext(t))
+			defer cancel()
+			h.signals = &childSignals{project: filepath.Dir(h.home), ctx: ctx, cancel: cancel}
+			if input == "startup explicit" {
+				designOK(t, writeRuntimeSignal(filepath.Dir(h.home), "replace"))
+				// serveHost can consume the startup signal before the host's first update.
+				h.signals.check()
+			}
+			if input == "other revision" {
+				head = strings.Repeat("b", 40)
+				writeTestFile(t, h.binary+".new", head)
+			}
+			h.checkCandidate(ctx)
+			if input == "source Ready" {
+				if h.replace.project("").Pending() {
+					t.Fatal("rejected startup candidate was not suppressed")
+				}
+				h.replace.setSource("source")
+				head = strings.Repeat("b", 40)
+				h.replace.project("source").Ready(head)
+			}
+			if !h.replace.project("").Pending() || h.replace.head != head {
+				t.Fatal("failure skip blocked a new authorized candidate", input, h.replace.head)
+			}
+			assertFileAbsent(t, runtimePath(filepath.Dir(h.home), "replace"))
+		})
+	}
+}
+
 func TestHostReplace(t *testing.T) {
+	t.Run("rejected candidate keeps host operating", hostRejectedOperating)
+	t.Run("rejected candidate new requests", hostRejectedOffers)
 	t.Run("external candidate during source startup", hostExternalStartup)
 	t.Run("external signal without source", hostExternalSignal)
 	t.Run("external offer outcomes", hostExternalOutcomes)
