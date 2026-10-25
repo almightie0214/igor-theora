@@ -129,6 +129,7 @@ func (e *Engine) syncGoalDesigns(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	e.recordDefectLessons(ctx, goals)
 	for _, card := range goals {
 		hash := store.DesignHash(card.Design)
 		if hash == card.DesignPublished {

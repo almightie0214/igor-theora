@@ -27,12 +27,16 @@ func orderedLessons(pairs map[string]lessonPair) []string {
 	return ids
 }
 
-func lessonTouches(touches []string, file string) bool {
-	file = lessonPath(file)
-	for _, touch := range touches {
-		touch = lessonPath(touch)
-		if strings.HasPrefix(file, touch) {
-			return true
+func lessonTouches(touches []string, files ...string) bool {
+	for _, file := range files {
+		file = lessonPath(file)
+		if file == "" {
+			continue
+		}
+		for _, touch := range touches {
+			if strings.HasPrefix(file, lessonPath(touch)) {
+				return true
+			}
 		}
 	}
 	return false
@@ -123,7 +127,7 @@ func (e *Engine) appendFixedLessons(a *attemptState, run store.Run, source int64
 		if err := appendLessonFile(filepath.Join(e.lessonsDir(), "log"), id+"\n"); err != nil {
 			return err
 		}
-		pairs[id] = lessonPair{text: text, file: findings[index].File, order: len(pairs) + 1}
+		pairs[id] = lessonPair{text: text, files: []string{findings[index].File}, order: len(pairs) + 1}
 	}
 	return nil
 }
@@ -147,10 +151,181 @@ func (e *Engine) goalLessonFindings(ctx context.Context, a *attemptState) (int64
 }
 
 func lessonText(id string, a *attemptState, run store.Run, finding agent.Finding, disposition agent.Disposition) string {
-	line := func(text string, n int) string { return strings.Join(strings.Fields(cutRunes(text, n)), " ") }
 	return fmt.Sprintf("## %s\n- task: %s/%s attempt %d\n- file: %s:%d\n- finding: %s\n- rule: %s\n- why: %s\n- fix: %s\n- fixed_in: run %d\n\n",
-		id, a.task.GoalID, a.task.ID, a.task.Attempt, line(finding.File, len([]rune(finding.File))), finding.Line,
-		line(finding.Summary, 300), line(finding.Rule, 300), line(disposition.Cause, 1200), line(disposition.Reason, 1200), run.ID)
+		id, a.task.GoalID, a.task.ID, a.task.Attempt, lessonLine(finding.File, len([]rune(finding.File))), finding.Line,
+		lessonLine(finding.Summary, 300), lessonLine(finding.Rule, 300), lessonLine(disposition.Cause, 1200), lessonLine(disposition.Reason, 1200), run.ID)
+}
+
+func (e *Engine) lessonsDue() {
+	select {
+	case e.curateDue <- struct{}{}:
+	default:
+	}
+	e.Wake()
+}
+
+func (e *Engine) appendReviewerLesson(id, text string, pairs map[string]lessonPair) error {
+	if pairs[id].order > 0 {
+		return nil
+	}
+	dir := filepath.Join(e.lessonsDir(), "reviewer")
+	if _, found := pairs[id]; !found {
+		if err := appendLessonFile(filepath.Join(dir, "pairs.md"), text); err != nil {
+			return err
+		}
+	}
+	if err := appendLessonFile(filepath.Join(dir, "log"), id+"\n"); err != nil {
+		return err
+	}
+	pairs[id] = lessonPair{text: text, order: len(pairs) + 1}
+	e.lessonsDue()
+	return nil
+}
+
+func (e *Engine) recordReviewLessons(ctx context.Context, a *attemptState, review *agent.Review, missed []goalReviewMiss) {
+	if len(missed) == 0 {
+		return
+	}
+	if err := e.appendReviewLessons(ctx, a, review.Findings, missed); err != nil {
+		e.deps.Logger.Warn("reviewer lesson recording failed", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "goal_review", "reason", err.Error())
+	}
+}
+
+func (e *Engine) appendReviewLessons(ctx context.Context, a *attemptState, findings []agent.Finding, missed []goalReviewMiss) error {
+	texts := make([]string, 0, len(missed))
+	for _, miss := range missed {
+		text, err := e.reviewLessonText(ctx, a, findings[miss.Finding-1], miss)
+		if err != nil {
+			return err
+		}
+		texts = append(texts, text)
+	}
+	// A merge gate can hold this lock beyond the run's closing deadline; finish all store reads before waiting for it.
+	e.mergeMu.Lock()
+	defer e.unlockMerge()
+	pairs, err := lessonPairs(filepath.Join(e.lessonsDir(), "reviewer"))
+	if err != nil {
+		return err
+	}
+	for i, miss := range missed {
+		id := fmt.Sprintf("R%d.%d", a.runID, miss.Finding-1)
+		if err := e.appendReviewerLesson(id, texts[i], pairs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Engine) reviewLessonText(ctx context.Context, a *attemptState, finding agent.Finding, miss goalReviewMiss) (string, error) {
+	runs, err := e.deps.Store.Runs(ctx, graph.TaskRef{GoalID: a.task.GoalID, ID: miss.Task}, nil)
+	if err != nil {
+		return "", err
+	}
+	var review agent.Review
+	for _, run := range runs {
+		if run.ID == miss.ReviewRun {
+			if err := json.Unmarshal([]byte(run.Result), &review); err != nil {
+				return "", err
+			}
+		}
+	}
+	id := fmt.Sprintf("R%d.%d", a.runID, miss.Finding-1)
+	return fmt.Sprintf("## %s\n- task: %s/%s\n- file: %s:%d\n- finding: %s\n- rule: %s\n- missed_by: %d\n- summary: %s\n\n",
+		id, a.task.GoalID, miss.Task, lessonLine(finding.File, len([]rune(finding.File))), finding.Line,
+		lessonLine(finding.Summary, 300), lessonLine(finding.Rule, 300), miss.ReviewRun, lessonLine(review.Summary, 600)), nil
+}
+
+func (e *Engine) recordDefectLessons(ctx context.Context, goals []graph.Goal) {
+	if !e.mergeMu.TryLock() {
+		return
+	}
+	defer e.mergeMu.Unlock()
+	pairs, err := lessonPairs(filepath.Join(e.lessonsDir(), "reviewer"))
+	if err != nil {
+		e.deps.Logger.Warn("reviewer lesson recording failed", "stage", "design", "reason", err.Error())
+		return
+	}
+	for _, goal := range goals {
+		if goal.DefectOf == "" || strings.HasPrefix(goal.ID, "theora-") || pairs[fmt.Sprintf("D%d", goal.Seq)].order > 0 {
+			continue
+		}
+		if err := e.appendDefectLesson(ctx, goal, pairs); err != nil {
+			e.deps.Logger.Warn("reviewer lesson recording failed", "goal", goal.ID, "stage", "design", "reason", err.Error())
+		}
+	}
+}
+
+func (e *Engine) appendDefectLesson(ctx context.Context, goal graph.Goal, pairs map[string]lessonPair) error {
+	goalID, taskID, _ := strings.Cut(goal.DefectOf, "/")
+	task, err := e.deps.Store.Task(ctx, graph.TaskRef{GoalID: goalID, ID: taskID})
+	if err != nil {
+		return err
+	}
+	run, files, err := e.defectLessonSource(ctx, task)
+	if err != nil {
+		return err
+	}
+	files = sortedPaths(files)
+	encoded, err := json.Marshal(files[:min(20, len(files))])
+	if err != nil {
+		return err
+	}
+	id := fmt.Sprintf("D%d", goal.Seq)
+	text := fmt.Sprintf("## %s\n- task: %s/%s\n- missed_by: %d\n- files: %s\n- title: %s\n- summary: %s\n- defect: %s\n\n",
+		id, task.GoalID, task.ID, run, encoded, strings.Join(strings.Fields(goal.Title), " "), strings.Join(strings.Fields(goal.Summary), " "), lessonLine(defectLessonParagraph(goal), 600))
+	return e.appendReviewerLesson(id, text, pairs)
+}
+
+func (e *Engine) defectLessonSource(ctx context.Context, task graph.Task) (int64, []string, error) {
+	span, found, err := MergeRange(ctx, e.deps.Store, task)
+	if err != nil {
+		return 0, nil, err
+	}
+	if found {
+		id, err := e.mergedReviewRun(ctx, task)
+		if err != nil {
+			return 0, nil, err
+		}
+		files, err := e.deps.Git.ChangedFiles(ctx, span.From, span.To)
+		return id, files, err
+	}
+	run, err := e.deps.Store.LastRun(ctx, ref(task), "goal_review")
+	if err != nil {
+		return 0, nil, err
+	}
+	var review goalReviewResult
+	if err := json.Unmarshal([]byte(run.Result), &review); err != nil {
+		return 0, nil, err
+	}
+	if run.Status != "succeeded" || review.Verdict != "pass" {
+		return 0, nil, fmt.Errorf("Task %s/%s has no passing Goal review", task.GoalID, task.ID)
+	}
+	merges, err := e.goalReviewMerges(ctx, task.GoalID)
+	var files []string
+	for _, merge := range merges {
+		files = append(files, merge.Files...)
+	}
+	return run.ID, files, err
+}
+
+func defectLessonParagraph(goal graph.Goal) string {
+	body := strings.ReplaceAll(goal.Spec, "\r\n", "\n")
+	if goal.Design != "" {
+		body = ""
+		lines := strings.Split(strings.ReplaceAll(goal.Design, "\r\n", "\n"), "\n")
+		for i, line := range lines {
+			if strings.HasPrefix(line, "## 0.") {
+				body = strings.Join(lines[i+1:], "\n")
+				break
+			}
+		}
+	}
+	paragraph, _, _ := strings.Cut(strings.TrimSpace(body), "\n\n")
+	return paragraph
+}
+
+func lessonLine(text string, n int) string {
+	return strings.Join(strings.Fields(cutRunes(text, n)), " ")
 }
 
 func appendLessonFile(path, text string) error {
