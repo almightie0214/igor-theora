@@ -495,6 +495,7 @@ func checkProjectLanding(t *testing.T) {
 }
 
 func checkProjectLandingWrites(t *testing.T) {
+	configHome(t)
 	root := t.TempDir()
 	path := filepath.Join(root, ".theora", "config", "theora.json")
 	project := Default(root, DefaultRoles(root)).Project
