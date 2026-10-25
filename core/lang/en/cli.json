@@ -4,6 +4,8 @@
   "7470 포트의 서비스를 확인할 수 없습니다: %v": "Cannot identify the service on port 7470: %v",
   "UI 응답 시간이 초과되었습니다. 로그를 확인하세요: %s": "Timed out waiting for the UI. Check the log: %s",
   "앱 시작 실패: %v": "App startup failed: %v",
+  "앱 설치 실패: %v": "App installation failed: %v",
+  "바로가기를 만들지 못했습니다: %v": "Could not create shortcuts: %v",
   "되돌리기는 실행 계약 1이 필요합니다": "Reverting requires execution contract 1",
   "완료된 Goal만 되돌릴 수 있습니다": "Only completed Goals can be reverted",
   "열린 의존 Goal이 있습니다: %s": "There are open dependent Goals: %s",

@@ -56,7 +56,7 @@ func uiKnownPath(path string) bool {
 	if _, ok := designAddress(path, "/api/design/stream/"); ok {
 		return true
 	}
-	if consolePage(path) || consoleWritePath(path) {
+	if consolePage(path) || consoleWritePath(path) || path == "/manifest.webmanifest" || consoleAppIconSize(path) != 0 {
 		return true
 	}
 	if strings.HasPrefix(path, "/static/") {
@@ -102,6 +102,9 @@ func consolePage(path string) bool {
 }
 
 func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project string) bool {
+	if consoleAppAsset(w, r) {
+		return true
+	}
 	path := r.URL.Path
 	if path == "/static/lang.js" {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")

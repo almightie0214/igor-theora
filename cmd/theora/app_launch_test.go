@@ -123,6 +123,7 @@ func newAppLaunchFixture(t *testing.T, tc appLaunchCase) *appLaunchFixture {
 		return 0, os.MkdirAll(a.project, 0700)
 	}
 	opts.binary = func() (string, error) { return binary, nil }
+	opts.install = func(_ context.Context, binary string) (string, error) { return binary, nil }
 	opts.vacant = func() (bool, error) { return tc.vacant, nil }
 	opts.do = func(r *http.Request) (*http.Response, error) { return f.response(t, tc, r) }
 	opts.wait = func(ctx context.Context, delay time.Duration) error {

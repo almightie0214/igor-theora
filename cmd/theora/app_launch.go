@@ -29,6 +29,7 @@ type appLaunchOptions struct {
 	add      func(context.Context, arguments, string, io.Writer) (int, error)
 	home     func() (string, error)
 	binary   func() (string, error)
+	install  func(context.Context, string) (string, error)
 	vacant   func() (bool, error)
 	do       func(*http.Request) (*http.Response, error)
 	launch   func(string, []string, string, string, ...bool) (int, func() error, error)
@@ -50,7 +51,8 @@ func appLaunchSettings() appLaunchOptions {
 			}
 			return true, listener.Close()
 		},
-		do: client.Do, launch: startConsoleCommand, wait: sleepContext,
+		install: installApp,
+		do:      client.Do, launch: startConsoleCommand, wait: sleepContext,
 		browser: findBrowserExecutable, window: startAppWindow,
 	}
 }
@@ -82,11 +84,15 @@ func runAppLaunch(ctx context.Context, cwd string, opts appLaunchOptions) error 
 	if err := opts.git(ctx); err != nil {
 		return fmt.Errorf(lang.Text(lang.Current(), "Git이 필요합니다: %v"), err)
 	}
-	project, err := appProject(ctx, cwd, opts)
+	binary, err := opts.binary()
 	if err != nil {
 		return err
 	}
-	binary, err := opts.binary()
+	binary, err = opts.install(ctx, binary)
+	if err != nil || binary == "" {
+		return err
+	}
+	project, err := appProject(ctx, cwd, opts)
 	if err != nil {
 		return err
 	}
