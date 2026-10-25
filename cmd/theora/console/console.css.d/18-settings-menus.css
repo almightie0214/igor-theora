@@ -93,3 +93,13 @@ body[data-screen=settings] #content{padding:0}
 .segments{display:flex;background:var(--bg-sub);border:1px solid var(--line);border-radius:6px;padding:2px}
 .segments button{border:0;min-height:24px;background:transparent;padding:0 8px}
 .segments .active,.theme-color .segments [aria-pressed=true]{background:var(--bg-active);color:var(--text)}
+@media (width < 689px){
+ .settings-layout .settings-nav{padding-block:4px 0}
+ .settings-layout .settings-body{padding-top:8px}
+ .settings-body>.settings-section:first-child{padding-top:0}
+ .menu-label,select:open option{white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip}
+ .model-name{flex-direction:row;white-space:nowrap;overflow-x:auto}
+ .model-name strong{overflow-wrap:normal}
+ #page-summary{white-space:nowrap;overflow-wrap:normal;overflow-x:auto}
+ .settings-body[data-repeat-heading]>.settings-section:first-child>h2:first-child{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}

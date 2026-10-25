@@ -45,3 +45,18 @@
 #assistant-settings-error{white-space:pre-wrap;overflow-wrap:anywhere}
 .key-actions{display:inline-flex;gap:8px;margin:8px 0}
 .settings-section .model-name strong{font-size:13px}
+@media (width < 689px){
+ .settings-read{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .settings-read[aria-expanded=true]{white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip}
+ .settings-table td{white-space:nowrap;overflow-wrap:normal;overflow-x:auto;text-overflow:clip}
+ .cache-table [data-col=reasons]{white-space:nowrap}
+ .cache-table [data-col=reasons] .chip{margin:0}
+ .mcp-table small{display:inline;margin-left:8px;white-space:nowrap;overflow-wrap:normal}
+ .mcp-table .settings-read[aria-expanded=true] small{white-space:normal;overflow-wrap:anywhere}
+ .mcp-table .error-text{white-space:normal;overflow-wrap:anywhere}
+ .mcp-presets,.assistant-profile{flex-wrap:nowrap;overflow-x:auto}
+ .mcp-presets>*{flex:none}
+ .mcp-presets label{display:inline-flex;align-items:center;gap:8px}
+ #assistant-settings td{white-space:nowrap;overflow-wrap:normal}
+ #assistant-settings .settings-read[aria-expanded=true]{white-space:normal;overflow-wrap:anywhere}
+}

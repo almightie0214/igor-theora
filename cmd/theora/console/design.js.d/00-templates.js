@@ -1,10 +1,11 @@
 import {t} from '/static/lang.js';
 import * as V from '/static/views.js';
 const $=id=>document.getElementById(id);
-const goalLink=(id,source='')=>`<a href="/projects" data-source="${V.esc(source)}" data-design-goal="${V.esc(id)}">${t('Goal {0} 확인',V.esc(id))}</a>`;
+const goalLink=(id,source='',menu=false)=>`<a ${menu?'role="menuitem" ':''}href="/projects" data-source="${V.esc(source)}" data-design-goal="${V.esc(id)}">${t('Goal {0} 확인',V.esc(id))}</a>`;
 const count=n=>n>=1000000?(n/1000000).toFixed(1).replace(/\.0$/,'')+'M':n>=1000?(n/1000).toFixed(1)+'k':String(n||0);
 const tokens=turn=>`${t('입력 {0} (캐시 {1}) · 출력 {2}',count((turn?.uncached||0)+(turn?.cached||0)),count(turn?.cached),count(turn?.output))}`;
 const chatTitle=V.chatTitle;
+const phoneScreen=()=>typeof window!=='undefined'&&(window.matchMedia?.('(width < 689px)')?.matches??window.innerWidth<689);
 function contextValue(model,used,window) {
  if(!model||!Number.isFinite(used)||used<0)return t('측정값 없음');
  if(!window)return t('창 크기 미확인');
@@ -54,13 +55,13 @@ const chatDeleteNote=t('작업 중에는 삭제할 수 없습니다. 먼저 중�
 function chatActions(chat) {
  return [t('설정'),t('압축'),t('초기화'),t('삭제')].map((label,i)=>`${i===3?'<div class="menu-sep" role="separator"></div>':''}<button class="btn${i===3?' btn-danger':''}" role="menuitem" data-chat-action="${['scope','compact','reset','delete'][i]}"${i===3&&chat?.running?` aria-disabled="true" title="${chatDeleteNote}" data-tip="${chatDeleteNote}" aria-description="${chatDeleteNote}"`:''}>${label}</button>`).join('');
 }
-function chatGroup(group,id,source,folded,limit) {
+function chatGroup(group,id,source,folded,limit,back='') {
  const key=V.esc(group.project),name=V.esc(group.name),closed=folded.has(group.project);
  const open=c=>c.id===id&&(!c.project||c.project===source);
  const visible=group.chats.filter((c,i)=>i<limit||open(c)||c.pending||(c.unread_answers||0)+(c.unread_errors||0)>0);
  const rows=visible.map(c=>`<div class="design-chat-row ${open(c)?'active':''}"><a class="design-chat ${open(c)?'active':''}" href="${chatPath(c.id,c.project)}"><strong data-user>${V.esc(chatTitle(c))}</strong>${chatBadge(c,open(c))}</a><button class="icon-btn row-actions" data-chat-menu="${c.id}" data-project="${V.esc(c.project||'')}" aria-label="${V.esc(t('{0} 대화 메뉴',chatTitle(c)))}" data-tip="${V.esc(t('{0} 대화 메뉴',chatTitle(c)))}" aria-haspopup="menu" aria-expanded="false">${V.icons.more}</button></div>`).join('');
  const more=visible.length<group.chats.length?`<button class="small-label" data-chat-more="${key}">${t("더 보기")}</button>`:'';
- return `<div class="design-group"><div class="design-group-head"><button data-chat-group="${key}" aria-expanded="${!closed}">${V.chevron(closed)}<span data-user title="${name}">${name}</span></button><button class="icon-btn" data-chat-new="${key}" aria-label="${t('{0} 새 대화',name)}" data-tip="${t('{0} 새 대화',name)}">${V.icons.plus}</button></div>${closed?'':rows+more}</div>`;
+ return `<div class="design-group"><div class="design-group-head">${back}<button data-chat-group="${key}" aria-expanded="${!closed}">${V.chevron(closed)}<span data-user title="${name}">${name}</span></button><button class="icon-btn" data-chat-new="${key}" aria-label="${t('{0} 새 대화',name)}" data-tip="${t('{0} 새 대화',name)}">${V.icons.plus}</button></div>${closed?'':rows+more}</div>`;
 }
 function chatList(list,id,source,folded,limits) {
  const groups=new Map();
@@ -72,8 +73,8 @@ function chatList(list,id,source,folded,limits) {
  for(const p of list.projects||[])if(!p.error&&!groups.has(p.id))groups.set(p.id,{project:p.id,name:p.name,chats:[]});
  const errors=[list.registry_error,...(list.projects||[]).filter(p=>p.error).map(p=>p.name+': '+p.error)].filter(Boolean);
  const failure=list.partial?`<p class="error-text" role="alert">${t("일부 프로젝트 조회 불가 ")}<span data-user>${V.esc(errors.join(' · '))}</span></p>`:'';
- // The list pane carries its own way back so the body can stay hidden and inert.
- return `<button id="design-list-back" class="small-label" hidden>${t("뒤로")}</button>`+failure+(groups.size?[...groups.values()].map(g=>chatGroup(g,id,source,folded,limits.get(g.project)||5)).join(''):V.empty(list.partial?t('불러온 대화가 없습니다.'):t('아직 대화가 없습니다.')));
+ const phone=phoneScreen(),back=phone?`<button id="design-list-back" class="icon-btn" aria-label="${t('뒤로')}" hidden>${V.icons.reply}</button>`:`<button id="design-list-back" class="small-label" hidden>${t('뒤로')}</button>`;
+ return (phone?'':back)+failure+(groups.size?[...groups.values()].map((g,i)=>chatGroup(g,id,source,folded,limits.get(g.project)||5,phone&&i===0?back:'')).join(''):(phone?back:'')+V.empty(list.partial?t('불러온 대화가 없습니다.'):t('아직 대화가 없습니다.')));
 }
 function reviewText(text) {
  return text
@@ -124,9 +125,14 @@ function completedDuration(turn) {
  const seconds=(Date.parse(turn.answered_at)-Date.parse(turn.created_at))/1000;
  return seconds>=0?` · ${t('소요 {0}분 {1}초',Math.floor(seconds/60),Math.floor(seconds%60))}`:'';
 }
+function chatHeading(data,profile,source) {
+ const c=data?.chat,phone=phoneScreen(),usage=c?`<small class="design-chat-stats" ${phone?'':foldAttrs('usage:'+c.id,t('사용량')+' · '+tokens(c))}><span data-fold-content>${t('누적 사용량')} · ${tokens(c)}</span></small>`:'';
+ const links=(data?.drafts||[]).filter(d=>d.goal_id).map(d=>goalLink(d.goal_id,source,phone)).join(' · ');
+ const reading=phone?`<div class="design-menu-reading"><p data-user>${V.esc(chatTitle(c))}</p>${usage}</div>${links}<div class="menu-sep" role="separator"></div>`:'';
+ return `<button id="design-list-toggle" class="icon-btn" aria-label="${t("대화 목록")}" data-tip="${t("대화 목록")}" hidden>${V.icons.list}</button><h2 class="assistant-answer-heading" aria-label="${V.esc(profile?.name||t('비서'))}">${V.assistantIdentity(profile)}</h2><p data-user>${V.esc(chatTitle(c))}</p>${c?`<button id="design-menu-button" class="icon-btn" popovertarget="design-chat-menu" aria-label="${t("대화 메뉴")}" data-tip="${t("대화 메뉴")}" aria-haspopup="menu" aria-expanded="false">`+V.icons.more+`</button><div id="design-chat-menu" class="row-menu" popover role="menu" aria-label="${t("대화 메뉴")}">`+reading+chatActions(c)+'</div>':''}${phone?'':usage+links}`;
+}
 function thread(data,engine,profile,source) {
- const c=data?.chat,usage=`${t('누적 사용량')} · ${tokens(c)}`;
- const heading=`<button id="design-list-toggle" class="icon-btn" aria-label="${t("대화 목록")}" data-tip="${t("대화 목록")}" hidden>${V.icons.list}</button><h2 class="assistant-answer-heading">${V.assistantIdentity(profile)}</h2><p data-user>${V.esc(chatTitle(c))}</p>${c?`<button id="design-menu-button" class="icon-btn" popovertarget="design-chat-menu" aria-label="${t("대화 메뉴")}" data-tip="${t("대화 메뉴")}" aria-haspopup="menu" aria-expanded="false">`+V.icons.more+`</button><div id="design-chat-menu" class="row-menu" popover role="menu" aria-label="${t("대화 메뉴")}">`+chatActions(c)+'</div>':''}${c?`<small class="design-chat-stats" ${foldAttrs('usage:'+c.id,t('사용량')+' · '+tokens(c))}><span data-fold-content>${usage}</span></small>`:''}${(data?.drafts||[]).filter(d=>d.goal_id).map(d=>goalLink(d.goal_id,source)).join(' · ')}`;
+ const c=data?.chat,usage=`${t('누적 사용량')} · ${tokens(c)}`,heading=chatHeading(data,profile,source);
  let day='';
  const time=at=>{
   const local=localTime(at);if(!local)return {divider:'',clock:''};

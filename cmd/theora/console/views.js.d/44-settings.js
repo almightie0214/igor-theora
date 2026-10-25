@@ -1,4 +1,5 @@
 export const settingsMenus=[['accounts',t('Provider 계정')],['roles',t('Role·모델')],['execution',t('실행 설정')],['mcp','MCP'],['chat',t('대화')],['notify',t('알림')],['theme',t('테마')]];
+const settingsRead=content=>`<span class="settings-read read-expand" role="button" tabindex="0" aria-expanded="false">${content}</span>`;
 export function settings(data,tab) {
  const menus=settingsMenus;
  if(!menus.some(([key])=>key===tab))tab='accounts';
@@ -10,7 +11,9 @@ export function settings(data,tab) {
  if (tab==='notify') body=`<div class="settings-section"><h2>Telegram</h2><p>${t('@BotFather의 토큰을 확인한 뒤 봇에게 개인 메시지를 보내세요.')}</p><label>${t('봇 토큰')}<input id="telegram-token" type="password" autocomplete="off" placeholder="Bot token"></label><div class="key-actions"><button type="button" data-action="key-cancel" data-input="telegram-token">${t('취소')}</button><button type="button" data-action="telegram-token">${t('저장')}</button></div><div id="telegram-state">${telegramState(data.telegram)}</div></div>`+retroCard(data.retro);
  if (tab==='execution') body=limitsCard(data.limits)+cacheCard(data.cache,data.cacheReport);
  const current=menus.find(([key])=>key===tab)[1];
- return `<div class="settings-layout"><nav class="settings-nav" aria-label="${t('설정 메뉴')}"><button type="button" class="settings-nav-toggle" data-settings-nav aria-controls="settings-links" aria-expanded="false">${esc(current)}${chevron(true)}</button><div class="settings-links" id="settings-links">${menus.map(([key,title])=>`<a href="/settings/${key}" class="${tab===key?'active':''}"${tab===key?' aria-current="page"':''}>${title}</a>`).join('')}</div></nav><div class="settings-body" data-settings-tab="${esc(tab)}">${body}</div></div>`;
+ const firstHeading=body.match(/<h2[^>]*>(.*?)<\/h2>/)?.[1];
+ const repeated=firstHeading===esc(current)?' data-repeat-heading':'';
+ return `<div class="settings-layout"><nav class="settings-nav" aria-label="${t('설정 메뉴')}"><button type="button" class="settings-nav-toggle" data-settings-nav aria-controls="settings-links" aria-expanded="false">${esc(current)}${chevron(true)}</button><div class="settings-links" id="settings-links">${menus.map(([key,title])=>`<a href="/settings/${key}" class="${tab===key?'active':''}"${tab===key?' aria-current="page"':''}>${title}</a>`).join('')}</div></nav><div class="settings-body" data-settings-tab="${esc(tab)}"${repeated}>${body}</div></div>`;
 }
 
 export function menuKeys(event,menu,opener,close) {
