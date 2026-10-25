@@ -27,6 +27,6 @@ func (r *Repo) BuildChanged(ctx context.Context, revision, head string) (bool, e
 	if _, err := diffRange(revision, head); err != nil {
 		return false, err
 	}
-	out, _, err := r.execute(ctx, r.path, nil, nil, 1, "diff", "--name-only", "--no-renames", "-z", revision, head, "--", "core", "cmd/theora", "go.mod", "go.sum")
+	out, _, err := r.execute(ctx, r.path, nil, nil, 1, "diff", "--name-only", "--no-renames", "-z", revision, head, "--", "core", "cmd/theora", "go.mod", "go.sum", "contracts.go", "AGENTS.md", "roles")
 	return len(out) != 0, err
 }

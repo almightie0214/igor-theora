@@ -561,6 +561,10 @@ func runCases(t *testing.T, check func(string) error, cases []policyCase) {
 func checkPolicyImports(t *testing.T) {
 	cases := []policyCase{
 		{"standard", map[string]string{"core/graph/a.go": "package graph\nimport _ \"fmt\""}, ""},
+		{"config_root", map[string]string{"core/config/a.go": "package config\nimport _ \"example.org/project\""}, ""},
+		{"graph_root", map[string]string{"core/graph/a.go": "package graph\nimport _ \"example.org/project\""}, "forbidden import"},
+		{"command_root", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"example.org/project\""}, "forbidden import"},
+		{"affected_root", map[string]string{"cmd/affected/a.go": "package main\nimport _ \"example.org/project\""}, "forbidden import"},
 		{"database", map[string]string{"core/store/a.go": "package store\nimport _ \"modernc.org/sqlite\""}, ""},
 		{"system", map[string]string{"core/gate/a.go": "package gate\nimport _ \"golang.org/x/sys/windows\""}, ""},
 		{"direction", map[string]string{"core/store/a.go": "package store\nimport _ \"example.org/project/core/graph\""}, ""},

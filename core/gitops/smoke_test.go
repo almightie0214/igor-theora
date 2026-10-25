@@ -13,6 +13,35 @@ import (
 	"testing"
 )
 
+func TestBuildChanged(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	for _, tc := range []struct {
+		path string
+		want bool
+	}{
+		{"roles/designer/tools.md", true},
+		{"AGENTS.md", true},
+		{"contracts.go", true},
+		{"docs/guide.md", false},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			r, dir, base := repository(t)
+			put(t, dir, tc.path, "changed\n")
+			gitTest(t, dir, "add", tc.path)
+			gitTest(t, dir, "commit", "-qm", "change input")
+			head := gitTest(t, dir, "rev-parse", "HEAD")
+			got, err := r.BuildChanged(context.Background(), base, head)
+			if err != nil || got != tc.want {
+				t.Fatalf("BuildChanged = %v, %v; want %v", got, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestRevertCommit(t *testing.T) {
 	for _, mode := range []string{"merge", "fast-forward"} {
 		t.Run(mode, func(t *testing.T) { checkRevertCommit(t, mode) })
@@ -79,55 +108,27 @@ func checkInitializationCandidateFiles(t *testing.T) {
 }
 
 func TestRepository(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		run  func(*testing.T)
-	}{
-		{"WithBranch", checkWithBranch},
-		{"OpenRejectsBareLinkedAndWrongBranch", checkOpenRejectsBareLinkedAndWrongBranch},
-		{"InspectProjectWithoutCommit", checkInspectProjectWithoutCommit},
-	} {
-		t.Run(tc.name, tc.run)
-	}
+	t.Run("WithBranch", checkWithBranch)
+	t.Run("OpenRejectsBareLinkedAndWrongBranch", checkOpenRejectsBareLinkedAndWrongBranch)
+	t.Run("InspectProjectWithoutCommit", checkInspectProjectWithoutCommit)
 }
 
 func TestOwnedWorktree(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		run  func(*testing.T)
-	}{
-		{"WorktreeOwnershipAndRecreation", checkWorktreeOwnershipAndRecreation},
-		{"RemoveWorktreeAfterInterruptedDeletion", checkRemoveWorktreeAfterInterruptedDeletion},
-		{"InterruptedDeletionRejectsReusedLocations", checkInterruptedDeletionRejectsReusedLocations},
-		{"CheckoutDetached", checkCheckoutDetached},
-		{"CheckDetached", checkCheckDetached},
-	} {
-		t.Run(tc.name, tc.run)
-	}
+	t.Run("WorktreeOwnershipAndRecreation", checkWorktreeOwnershipAndRecreation)
+	t.Run("RemoveWorktreeAfterInterruptedDeletion", checkRemoveWorktreeAfterInterruptedDeletion)
+	t.Run("InterruptedDeletionRejectsReusedLocations", checkInterruptedDeletionRejectsReusedLocations)
+	t.Run("CheckoutDetached", checkCheckoutDetached)
+	t.Run("CheckDetached", checkCheckDetached)
 }
 
 func TestCandidateCapture(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		run  func(*testing.T)
-	}{
-		{"CaptureCommitsOnlyTrackedChanges", checkCaptureCommitsOnlyTrackedChanges},
-		{"SalvageIncludesUntrackedAndLeavesIndexUntouched", checkSalvageIncludesUntrackedAndLeavesIndexUntouched},
-	} {
-		t.Run(tc.name, tc.run)
-	}
+	t.Run("CaptureCommitsOnlyTrackedChanges", checkCaptureCommitsOnlyTrackedChanges)
+	t.Run("SalvageIncludesUntrackedAndLeavesIndexUntouched", checkSalvageIncludesUntrackedAndLeavesIndexUntouched)
 }
 
 func TestMergeHead(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		run  func(*testing.T)
-	}{
-		{"MergeFastForwardAndNoFF", checkMergeFastForwardAndNoFF},
-		{"GitMergeHeadReportsConflicts", checkGitMergeHeadReportsConflicts},
-	} {
-		t.Run(tc.name, tc.run)
-	}
+	t.Run("MergeFastForwardAndNoFF", checkMergeFastForwardAndNoFF)
+	t.Run("GitMergeHeadReportsConflicts", checkGitMergeHeadReportsConflicts)
 }
 
 // 자식 테스트 실행기는 운영 system 설정 대신 fixture 파일만 Git에 넘긴다.
