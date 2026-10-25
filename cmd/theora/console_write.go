@@ -76,7 +76,9 @@ func newConsoleControl(ctx context.Context, home, wake string, signals *consoleS
 	binary, binaryError := binaryEntry()
 	return &consoleControl{logger: slog.Default(), shutdownWait: 5 * time.Second, openLogin: openLogin, readCookies: readCookies, projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: func(ctx context.Context, project string) (consoleRow, error) {
 		return consoleEngineAt(ctx, project, engine.BinaryRevision(), binary, consoleGitMetadata)
-	}, wakeEngine: connectConsoleWake, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, home, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), binary: binary, binaryError: binaryError, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
+	}, wakeEngine: connectConsoleWake, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, home, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), binary: binary, binaryError: binaryError, start: func(binary string, args []string, project, logName string) (int, func() error, error) {
+		return startConsoleCommand(binary, args, project, logName)
+	}, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
 		return authenticate(ctx, "login", provider, "", project, out)
 	}}
 }

@@ -62,6 +62,9 @@ func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writ
 }
 
 func executeWithIssues(ctx context.Context, args []string, cwd string, out, stderr io.Writer, wakeAt string, issues *goalIssues) int {
+	if len(args) == 0 {
+		return appLaunch(ctx, cwd, stderr, appLaunchSettings())
+	}
 	if len(args) == 1 && args[0] == executionContractCommand {
 		return executionSupportCommand(out)
 	}

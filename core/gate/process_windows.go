@@ -11,6 +11,15 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// HiddenConsole creates an inheritable console without showing its window.
+func HiddenConsole(cmd *exec.Cmd) {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NEW_CONSOLE
+	cmd.SysProcAttr.HideWindow = true
+}
+
 // Assign before execution so a fast child cannot spawn outside the job.
 // Window visibility and job ownership are independent: background servers need owner-bound jobs too.
 func startProcess(ctx context.Context, cmd *exec.Cmd, low, desktop, owned bool) (processGroup, error) {

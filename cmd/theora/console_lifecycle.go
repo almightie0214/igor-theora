@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -79,24 +80,13 @@ func startConsoleProcess(binary, command, project, logName string) (int, func() 
 }
 
 // Ordinary os/exec keeps the console process group; UI exit does not cancel the run.
-func startConsoleCommand(binary string, args []string, project, logName string) (int, func() error, error) {
-	path := runtimePath(project, logName)
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return 0, nil, err
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+func startConsoleCommand(binary string, args []string, project, logName string, hidden ...bool) (int, func() error, error) {
+	cmd, file, err := prepareConsoleCommand(binary, args, project, logName, hidden...)
 	if err != nil {
 		return 0, nil, err
 	}
-	argv := append([]string{}, args...)
-	if args[0] != "run" {
-		argv = append(argv, "--project", project)
-	}
-	cmd := exec.Command(binary, argv...)
-	cmd.Stdout, cmd.Stderr = file, file
 	if err := cmd.Start(); err != nil {
-		file.Close()
-		return 0, nil, err
+		return 0, nil, errors.Join(err, file.Close())
 	}
 	return cmd.Process.Pid, func() error {
 		err := cmd.Wait()
@@ -107,4 +97,34 @@ func startConsoleCommand(binary string, args []string, project, logName string) 
 		slog.New(slog.NewJSONHandler(file, nil)).Info("console process exited", "command", args[0], "exit", code, "error", err)
 		return errors.Join(err, file.Close())
 	}, nil
+}
+
+func prepareConsoleCommand(binary string, args []string, project, logName string, hidden ...bool) (*exec.Cmd, *os.File, error) {
+	path := runtimePath(project, logName)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return nil, nil, err
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		return nil, nil, err
+	}
+	argv := append([]string{}, args...)
+	if args[0] != "run" {
+		argv = append(argv, "--project", project)
+	}
+	cmd := exec.Command(binary, argv...)
+	cmd.Stdout, cmd.Stderr = file, file
+	if len(hidden) > 0 && hidden[0] {
+		cmd.Dir = project
+		cmd.Env = os.Environ()
+		for _, item := range []struct{ key, dir string }{{"TMP", "tmp"}, {"TEMP", "tmp"}, {"GOCACHE", "gocache"}} {
+			dir := filepath.Join(project, ".theora", item.dir)
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				return nil, nil, errors.Join(err, file.Close())
+			}
+			cmd.Env = append(cmd.Env, item.key+"="+dir)
+		}
+		gate.HiddenConsole(cmd)
+	}
+	return cmd, file, nil
 }
