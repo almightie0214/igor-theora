@@ -103,8 +103,11 @@ func mergeGoalPatch(ctx context.Context, tx *sql.Tx, old graph.Goal, patch graph
 		return graph.Goal{}, nil, nil, paths, err
 	}
 	goal, tasks, edges, err := graph.ParseGoalSpec(data)
-	// Registration stores submitted brief bytes; re-encoding rewrites whitespace and escapes, so keep stored or patch bytes.
+	// Re-encoding rewrites whitespace and escapes; definitions retain submitted or stored JSON bytes.
 	for i := range tasks {
+		if raw, ok := defs[i]["checks"].(json.RawMessage); ok {
+			tasks[i].ChecksRaw = string(raw)
+		}
 		if raw, ok := given[tasks[i].ID]; ok {
 			tasks[i].Brief = string(raw)
 			if strings.TrimSpace(tasks[i].Brief) == "null" {
@@ -188,6 +191,9 @@ func goalTaskDefinition(task graph.Task, deps []string) map[string]any {
 	def := map[string]any{"id": task.ID, "title": task.Title, "spec": task.Spec, "touches": append([]string{}, task.Touches...), "allowed": append([]string{}, task.Allowed...), "deps": append([]string{}, deps...)}
 	if task.Brief != "" {
 		def["brief"] = json.RawMessage(task.Brief)
+	}
+	if task.ChecksRaw != "" {
+		def["checks"] = json.RawMessage(task.ChecksRaw)
 	}
 	return def
 }
@@ -283,10 +289,14 @@ func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, upda
 		if err != nil {
 			return 0, fmt.Errorf("encode updated touches: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET title=?,spec=?,brief=?,allowed=?,touches=?,updated_at=? WHERE goal_id=? AND id=?", task.Title, task.Spec, task.Brief, string(allowed), string(touches), timestamp(now), goal.ID, task.ID); err != nil {
+		checks, err := encodeTaskChecks(task)
+		if err != nil {
+			return 0, err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET title=?,spec=?,brief=?,allowed=?,touches=?,checks=?,updated_at=? WHERE goal_id=? AND id=?", task.Title, task.Spec, task.Brief, string(allowed), string(touches), checks, timestamp(now), goal.ID, task.ID); err != nil {
 			return 0, fmt.Errorf("update task %s: %w", task.ID, err)
 		}
-		taskChanges[task.ID] = map[string]any{"title": task.Title, "spec": task.Spec, "brief": task.Brief, "allowed": task.Allowed, "touches": task.Touches}
+		taskChanges[task.ID] = map[string]any{"title": task.Title, "spec": task.Spec, "brief": task.Brief, "allowed": task.Allowed, "touches": task.Touches, "checks": task.Checks}
 	}
 	count += goalDependencyChanges(edges, update.added, taskChanges)
 	if err := recordGoalUpdate(ctx, tx, old, goal.ID, update, card, taskChanges, by, now); err != nil {
@@ -366,6 +376,9 @@ func taskBeforeFields(old graph.Task, changes map[string]any) map[string]any {
 	}
 	if value, ok := changes["touches"].([]string); ok && !samePrefixes(value, old.Touches) {
 		before["touches"] = old.Touches
+	}
+	if value, ok := changes["checks"].([][]string); ok && !sameChecks(value, old.Checks) {
+		before["checks"] = old.Checks
 	}
 	return before
 }
@@ -484,7 +497,7 @@ func changedGoalTasks(tasks []graph.Task, stored map[string]graph.Task) (changed
 			added = append(added, task)
 			continue
 		}
-		if old.Title == task.Title && old.Spec == task.Spec && old.Brief == task.Brief && samePrefixes(old.Allowed, task.Allowed) && samePrefixes(old.Touches, task.Touches) {
+		if old.Title == task.Title && old.Spec == task.Spec && old.Brief == task.Brief && samePrefixes(old.Allowed, task.Allowed) && samePrefixes(old.Touches, task.Touches) && sameChecks(old.Checks, task.Checks) {
 			continue
 		}
 		if old.Status == graph.Done {
@@ -502,6 +515,10 @@ func checkUpdatedPaths(index int, task graph.Task) error {
 		}
 	}
 	return nil
+}
+
+func sameChecks(a, b [][]string) bool {
+	return slices.EqualFunc(a, b, func(x, y []string) bool { return slices.Equal(x, y) })
 }
 
 func samePrefixes(a, b []string) bool {

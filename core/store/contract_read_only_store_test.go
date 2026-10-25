@@ -213,7 +213,7 @@ func checkExecutionOldBoard(t *testing.T, r *Store, ref graph.TaskRef) {
 }
 
 func checkReadOnlySchema(t *testing.T) {
-	for _, mutation := range []string{"ALTER TABLE tasks DROP COLUMN compare", "DROP TABLE events"} {
+	for _, mutation := range []string{"ALTER TABLE tasks DROP COLUMN compare", "ALTER TABLE tasks DROP COLUMN checks", "DROP TABLE events"} {
 		path := filepath.Join(t.TempDir(), "core.sqlite3")
 		s, err := Open(path)
 		if err != nil {
@@ -462,7 +462,7 @@ func checkGoalCardUpdate(t *testing.T, query string) {
 	updated := false
 	wrapGoalCardRead(t, reader, path, query, func() {
 		updated = true
-		patch := `{"id":"g","goal":{"title":"new goal","spec":"new goal spec","summary":"new summary","design":"new design"},"update":[{"id":"a","title":"new first","spec":"new first spec","touches":["core/store/"],"allowed":["core/store/"],"brief":{"why":"new why","what":"new what","how":"new how"}}],"add":[{"id":"c","title":"third","spec":"third spec","deps":["b"],"touches":["core/store/"]}]}`
+		patch := `{"id":"g","goal":{"title":"new goal","spec":"new goal spec","summary":"new summary","design":"new design"},"update":[{"id":"a","title":"new first","spec":"new first spec","touches":["core/store/"],"allowed":["core/store/"],"brief":{"why":"new why","what":"new what","how":"new how"},"checks":[["go","test","./core/store"]]}],"add":[{"id":"c","title":"third","spec":"third spec","deps":["b"],"touches":["core/store/"]}]}`
 		_, err := writer.UpdateGoal(ctx, []byte(patch), "human")
 		designError(t, err, nil)
 	})

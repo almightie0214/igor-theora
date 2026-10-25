@@ -69,7 +69,7 @@ func parsePatchTasks(goal string, fields map[string]json.RawMessage, key string,
 		return nil, err
 	}
 	var out []map[string]json.RawMessage
-	allowed := []string{"id", "title", "spec", "brief", "touches", "allowed", "deps"}
+	allowed := []string{"id", "title", "spec", "brief", "touches", "allowed", "checks", "deps"}
 	depKey := "deps"
 	if key == "update" {
 		allowed[len(allowed)-1], depKey = "add_deps", "add_deps"

@@ -20,6 +20,7 @@ func TestStoreOpen(t *testing.T) {
 		{"OpenIsIdempotent", checkOpenIsIdempotent},
 		{"OpenPragmas", checkOpenPragmas},
 		{"GoalDefectColumn", checkOpenDefectColumn},
+		{"TaskChecks", checkOpenTaskChecks},
 		{"RunsRebuildKeepsRows", checkRunsRebuildKeepsRows},
 		{"RunsRebuildWithTriggers", checkRunsRebuildWithTriggers},
 		{"RunsRebuildFailureLeavesOriginal", checkRunsRebuildFailureLeavesOriginal},
@@ -81,6 +82,40 @@ func checkOpenDefectColumn(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func checkOpenTaskChecks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "core.sqlite3")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addGoalText(t, s, seqGoal("g", "a"))
+	if _, err := s.db.Exec("ALTER TABLE tasks DROP COLUMN checks"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		s, err = Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertTaskChecks(t, s, graph.TaskRef{GoalID: "g", ID: "a"}, "[]")
+		if _, err := s.db.Exec("UPDATE tasks SET checks=NULL WHERE goal_id='g'"); err == nil {
+			t.Fatal("checks accepted NULL")
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	assertTaskChecks(t, r, graph.TaskRef{GoalID: "g", ID: "a"}, "[]")
 }
 
 func checkOpenPragmas(t *testing.T) {
