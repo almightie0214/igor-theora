@@ -30,3 +30,4 @@
 .graph-node:hover{background:var(--bg-hover)}
 .graph-node.selected{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-ring)}
 .graph-node:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
+@media (width < 689px){.graph-label{flex-wrap:nowrap;overflow-x:auto;padding-block:0}.graph-label>.clip{flex:1;min-width:120px;padding-block:12px}.graph-label>:not(.clip){flex:none}}

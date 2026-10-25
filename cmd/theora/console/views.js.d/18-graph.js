@@ -47,7 +47,7 @@ async function graphGoal(nodes,g,goals,q,index,cache) {
  }
  const markers=['normal','cross','done','highlight'].map(tone=>`<marker id="${marker}-${tone}" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path class="graph-arrow ${tone}" d="M 0 0 L 8 4 L 0 8 Z"/></marker>`).join('');
  const label=[g.project_name,goalLabel(g,true)].filter(Boolean).join(' · ');
- const heading=`<div class="graph-label"><span data-user class="clip" title="${esc(label)}">${esc(label)}</span>${g.stopped?`<span class="chip">${esc(t('종료됨'))}</span>`:''}${goalWaitChips(g.waits_for,goals,g.project)}${bulkExecution(g.execution_ui,false,true)}</div>`;
+ const heading=`<div class="graph-label"><span data-user class="clip read-expand" role="button" tabindex="0" aria-expanded="false" title="${esc(label)}">${esc(label)}</span>${g.stopped?`<span class="chip">${esc(t('종료됨'))}</span>`:''}${goalWaitChips(g.waits_for,goals,g.project)}${bulkExecution(g.execution_ui,false,true)}</div>`;
  return `<section class="graph-goal" data-graph-goal="${esc(goalKey(g))}">${heading}<div class="graph-scroll" data-graph-scroll="${esc(goalKey(g))}"><svg width="${width}" height="${height}" aria-label="${esc(t('{0} Task 의존 그래프',label))}"><defs>${markers}</defs>${edges}<g class="graph-overlay" data-marker="${marker}-highlight" aria-hidden="true"></g>${cards}</svg></div></section>`;
 }
 export function eventChip(e) {

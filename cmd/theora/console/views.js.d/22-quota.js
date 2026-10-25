@@ -42,7 +42,7 @@ export const quotaTone = w => {
 };
 function quotaBar(w,reset) {
  const label=w.label_text??w.label;
- return `<div class="quota-bar ${quotaTone(w)}" data-used="${Math.max(0,Math.min(100,Math.round(w.used_percent)))}"><span class="quota-label" tabindex="0" data-tip="${esc(label)}">${esc(label)}</span>${reset}<strong class="quota-percent">${Math.round(w.used_percent)}%</strong></div>`;
+ return `<div class="quota-bar ${quotaTone(w)}" data-used="${Math.max(0,Math.min(100,Math.round(w.used_percent)))}"><span class="quota-label read-expand" role="button" aria-expanded="false" tabindex="0" data-tip="${esc(label)}">${esc(label)}</span>${reset}<strong class="quota-percent">${Math.round(w.used_percent)}%</strong></div>`;
 }
 const quotaSkipChip = (q,w,credits) => w.used_percent>=100 && Date.parse(w.resets_at)>Date.now() ? (credits?.[q.key] && q.credit_state!=='none' ? `<span class="chip quota-credit">${t('크레딧')}</span>` : `<span class="chip quota-skip">${t('건너뜀')}</span>`) : '';
 // Reserving a chip slot keeps every bar's right edge aligned (§18.9).

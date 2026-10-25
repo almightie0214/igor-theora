@@ -11,7 +11,9 @@ function pauseToast(node) {
  if(!node.toastTimer)return;
  node.toastLeft=Math.max(0,node.toastUntil-Date.now());clearTimeout(node.toastTimer);node.toastTimer=0;
 }
-function resumeToast(node) { if(node.isConnected && node.toastLeft!=null && !node.dataset.toastStay)armToast(node,node.toastLeft); }
+function resumeToast(node) {
+ if(node.isConnected && node.toastLeft!=null && !node.dataset.toastStay && !node.toastPointer && !node.toastFocus && node.querySelector('.toast-copy').getAttribute('aria-expanded')!=='true')armToast(node,node.toastLeft);
+}
 function toast(message,kind='error',key='',content=null,stay=false) {
  const old=[...$('toasts').children].find(node=>key?node.dataset.toastKey===key:kind==='error' && node.getAttribute('role')==='alert' && !node.dataset.toastKey && node.dataset.message===message);
  if(old)removeToast(old);
@@ -22,7 +24,13 @@ function toast(message,kind='error',key='',content=null,stay=false) {
  if(stay||kind==='error')node.dataset.toastStay='true';
  const icon=document.createElement('span');icon.className='toast-icon';icon.setAttribute('aria-hidden','true');
  icon.innerHTML=V.icons[{error:'x',success:'check',done:'check',warn:'alert',warning:'alert',info:'alert'}[kind]||'alert'];
- const copy=document.createElement('div');copy.className='toast-copy';
+ const copy=document.createElement('div');copy.className='toast-copy read-expand';
+ copy.setAttribute('role','button');copy.setAttribute('tabindex','0');copy.setAttribute('aria-expanded','false');
+ const expand=event=>{
+  if(!window.matchMedia('(width < 689px)').matches || !V.readExpansion(copy,event))return;
+  if(copy.getAttribute('aria-expanded')==='true')pauseToast(node);else resumeToast(node);
+ };
+ copy.addEventListener('click',expand);copy.addEventListener('keydown',expand);
  const title=document.createElement('strong');title.className='toast-title';title.textContent=message;copy.append(title);
  if(content){const desc=document.createElement('div');desc.className='toast-desc';desc.append(content);copy.append(desc);}
  node.append(icon,copy);
@@ -32,10 +40,10 @@ function toast(message,kind='error',key='',content=null,stay=false) {
  }
  $('toasts').append(node);
  if(!stay && kind!=='error')armToast(node,5000);
- node.addEventListener('pointerenter',()=>pauseToast(node));
- node.addEventListener('pointerleave',()=>resumeToast(node));
- node.addEventListener('focusin',()=>pauseToast(node));
- node.addEventListener('focusout',event=>{if(!node.contains(event.relatedTarget))resumeToast(node);});
+ node.addEventListener('pointerenter',()=>{node.toastPointer=true;pauseToast(node);});
+ node.addEventListener('pointerleave',()=>{node.toastPointer=false;resumeToast(node);});
+ node.addEventListener('focusin',()=>{node.toastFocus=true;pauseToast(node);});
+ node.addEventListener('focusout',event=>{if(!node.contains(event.relatedTarget)){node.toastFocus=false;resumeToast(node);}});
 }
 function fail(error,key='') { if(error.cancelled)return;toast(error.message,'error',key);leaveError(error.message,key,error.address??addressKey); }
 function leaveError(message,key='',origin=addressKey) {
