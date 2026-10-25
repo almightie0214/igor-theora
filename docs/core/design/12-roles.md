@@ -56,7 +56,7 @@ reviewer는 읽기 전용 독립 판정자다. 판정 summary와 finding의 summ
 | Goal | main의 현재 결과와 Goal 설계·Task spec, `# Task merges`의 성공한 Task merge별 expected_old..new 승인 범위(각 40자 SHA·title·spec·변경 파일), `# Files now`. Task 리뷰를 반복하지 않고 전체 결과·장 사이 불일치·누락을 본다. |
 | 설계 | `# Design review`의 해당 revision `# Design`·`# Goal card`·사용자 메시지·열린 Task 정보·이전 findings. diff나 gate가 없는 등록 전 설계 판정이다. |
 
-Task에서는 통계만 읽지 않고 실제 diff를 읽는다. allowed는 권한, touches는 스케줄 선언이다. allowed 밖 변경은 spec 또는 §3.5의 허용과 adjacent 근거를 실제 diff로 확인한다. 테스트 setup만 허용된 경우 assertion·기대값·timeout 변경을 setup이라고 인정하지 않는다. gate candidate와 head를 맞추며 검사 정의 부재를 통과로 취급하지 않는다.
+Task에서는 통계만 읽지 않고 실제 diff를 읽는다. allowed는 권한, touches는 스케줄 선언이다. allowed가 비어 있지 않으면 범위 밖 변경은 §3.5 규칙에 맞는 adjacent 또는 ask_user를 거친 Maestro의 allowed 확장(§12.4)으로만 허용하며 spec 산문이나 summary 설명은 이를 대신하지 않는다. allowed가 비어 있으면 spec 산문으로 범위를 판단한다. adjacent 근거 내용의 타당성은 실제 diff로 확인한다. 테스트 setup만 허용된 경우 assertion·기대값·timeout 변경을 setup이라고 인정하지 않는다. gate candidate와 head를 맞추며 검사 정의 부재를 통과로 취급하지 않는다.
 
 Goal review는 설계에 0절(결과)이 있으면 그 결과와 확인 방법이 main에서 성립하는지 먼저 보고 미충족이면 blocking이다. 그 절이 없으면 목적·설계와 대조하되 선언하지 않은 결과를 조건으로 만들지 않는다. 별도 설계 reviewer 역할을 만들지 않고 설계 review도 reviewer의 설정·모델·계약을 쓴다.
 
@@ -98,7 +98,7 @@ Maestro는 Goal 결과를 따르는 경로 확장을 스스로 판단한다. Goa
 
 Maestro가 사람에게 넘길지 판단할 때 공개 API·공개 계약은 저장소 밖에서 쓰는 계약(CLI 명령·플래그, HTTP 경로·요청·응답, 설정 키, 저장 파일·DB 형식, 저장소 밖 소비자가 import하는 라이브러리 API)과 기존 exported 식별자의 시그니처 변경·삭제이며, 같은 저장소의 다른 패키지만 쓸 새 exported 식별자 추가와 기존 exported 식별자의 동작 변경은 아니다. 저장소 안의 동작 변경은 식별자가 exported인지가 아니라 그 변경이 바꾸는 것(Goal 결과·저장소 밖 계약·화면·비용·환경·권한)으로 판단한다. 이 정의는 어떤 경우로 경로를 승인했든 변경 내용에 적용된다. 경로 승인은 경로만 승인한다. 설계에 없는 새 패키지·디렉터리, §3.2 예외, 결과·공개 계약·화면·비용·환경·권한을 바꾸는 변경 자체는 경로 승인과 무관하게 escalate한다.
 
-승인할 경로는 `update_goal`로 allowed·touches에 더한 뒤 answer하며 첫 줄에 더한 경로와 근거(설계 절·DESIGN 문장·원인 위치, 필요한 식별자와 그것을 부르는 설계 절·원인 위치, 또는 계약 이름)를 쓴다. 기록은 §3.5-5를 따르며 Goal 설계 파일의 경로 목록은 등록 때의 계획으로 둔다. Goal 범위 안의 반복 승인을 판단자에게 맡겨 사람 넘김을 사람이 소유한 결정으로 좁히기 위해서다. 새 내부 exported 선언과 계약 목록 줄은 Goal이 정한 변경에 기계적으로 따라오며 사람이 소유한 결정이 아니다. 기존 식별자의 시그니처 변경·삭제는 Task 밖 호출자를 함께 고치게 해 변경을 승인한 경로 밖으로 넓히므로 사람에게 남긴다. 동작 변경은 같은 패키지 작업과 원인 수정에서 늘 일어나므로 exported 여부가 아니라 바꾸는 것으로 판단한다.
+승인할 경로는 `update_goal`로 allowed·touches에 더한 뒤 answer하며 첫 줄에 더한 경로와 근거(설계 절·DESIGN 문장·원인 위치, 필요한 식별자와 그것을 부르는 설계 절·원인 위치, 또는 계약 이름)를 쓴다. 재개 시 Task를 다시 읽어 확장된 allowed를 제출 범위 점검에도 적용하므로, 구현자의 승인 주장이나 summary 설명으로 경로 확장을 대신하지 않는다. 기록은 §3.5-5를 따르며 Goal 설계 파일의 경로 목록은 등록 때의 계획으로 둔다. Goal 범위 안의 반복 승인을 판단자에게 맡겨 사람 넘김을 사람이 소유한 결정으로 좁히기 위해서다. 새 내부 exported 선언과 계약 목록 줄은 Goal이 정한 변경에 기계적으로 따라오며 사람이 소유한 결정이 아니다. 기존 식별자의 시그니처 변경·삭제는 Task 밖 호출자를 함께 고치게 해 변경을 승인한 경로 밖으로 넓히므로 사람에게 남긴다. 동작 변경은 같은 패키지 작업과 원인 수정에서 늘 일어나므로 exported 여부가 아니라 바꾸는 것으로 판단한다.
 
 #### 사람이 승인한 명령
 

@@ -423,21 +423,23 @@ func checkAdjacentBase(t *testing.T, mode string) {
 		f.e.deps.Git = adjacentGit{Git: f.git, mode: mode}
 	}
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if mode == "denied" && n > 0 {
+		if (mode == "denied" || mode == "missing_check") && n > 0 {
 			var outputs strings.Builder
 			for _, item := range req.Items {
 				outputs.WriteString(item.Output)
 			}
-			requireText(t, outputs.String(), "does not match run_allow")
+			want := "does not match run_allow"
+			if mode == "missing_check" {
+				want = "§3.5 밖"
+			}
+			requireText(t, outputs.String(), want)
 			return adjacentSubmit("pass"), nil
 		}
 		return adjacentSubmit(mode), nil
 	})
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		text := requestText(req)
-		if mode == "missing_check" {
-			requireText(t, text, "§3.5 밖")
-		} else if mode != "absent" {
+		if mode != "absent" {
 			requireText(t, text, "Adjacent base checks:", "[base]", "[candidate]", "exit 1", "gate expected corrected content")
 		}
 		if mode == "build_exit" {

@@ -54,9 +54,9 @@ Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제�
 ## 3. 범위 검사
 
 - Task의 `allowed`가 비어 있지 않으면 `# Changes outside allowed paths`가 범위 판정의 목록이다. `diff --stat`의 모든 파일과 대조한다. `allowed`가 없거나 빈 목록이면 spec 산문의 **변경 허용 경로**로 판정한다. `# Changes outside declared touches`는 스케줄 선언과의 차이를 알리는 정보일 뿐이며 `touches`를 허용 경로 대신 쓰지 않는다.
-- 허용 경로 밖 파일은 blocking이다. 예외는 spec이 명시적으로 허용했거나 DESIGN §3.5의 딸린 변경인 경우뿐이다. spec이 문서 동기화를 허용한 DESIGN 수정은 설계 변경인지 오타 수정인지 판정하고, 설계 변경이면 이유를 확인한다. §3.5의 딸린 변경(계약 변경으로 깨진 기존 테스트의 준비 부분, 같은 디렉터리 production의 확인된 원인 수정과 회귀 테스트 또는 기계적으로 딸린 선언)은 submit `adjacent`의 파일별 `file`·`rule`(`1`·`2a`·`2b`)·`reason`(packet에 표시)이 diff와 맞으면 범위 위반이 아니다. 근거가 없거나 §3.5의 제한(spec이 요구하지 않는 단언·기대값·timeout 변경, TESTS.md 계약을 검사하는 테스트 삭제, 다른 패키지 production, 새 API·전역 상태·goroutine·플랫폼 분기·의존성·재시도·오류 무시·fallback 등)에 걸리면 blocking이다.
+- `allowed`가 비어 있지 않으면 허용 경로 밖 변경은 DESIGN §3.5 규칙에 맞는 `adjacent` 또는 ask_user를 거친 Maestro의 allowed 확장(§12.4)으로만 허용한다. spec 산문이나 summary 설명은 이를 대신하지 않는다. allowed 확장은 현재 등록 Task·Operator answer로 확인하며, 주장만으로 승인됐다고 보지 않는다. `allowed`가 비어 있으면 위의 spec 산문 판정을 유지한다. 허용된 DESIGN 수정도 설계 변경인지 오타 수정인지 판정하고, 설계 변경이면 이유를 확인한다. §3.5의 딸린 변경(계약 변경으로 깨진 기존 테스트의 준비 부분, 같은 디렉터리 production의 확인된 원인 수정과 회귀 테스트 또는 기계적으로 딸린 선언)은 submit `adjacent`의 파일별 `file`·`rule`(`1`·`2a`·`2b`)·`reason`(packet에 표시)이 diff와 맞으면 범위 위반이 아니다. 근거가 없거나 §3.5의 제한(spec이 요구하지 않는 단언·기대값·timeout 변경, TESTS.md 계약을 검사하는 테스트 삭제, 다른 패키지 production, 새 API·전역 상태·goroutine·플랫폼 분기·의존성·재시도·오류 무시·fallback 등)에 걸리면 blocking이다.
 - `docs/core/TESTS.md`에 없는 테스트의 삭제는 범위 위반이 아니다. 목록의 계약을 검사하는 테스트의 삭제·개명은 Task가 명시적으로 요구할 때만 허용된다.
-- `allowed`가 있으면 packet의 파일별 `test`·`same-dir`·`other` 및 `근거 없음`·`§3.5 밖`·`rule <n>: <reason>` 대조를 읽는다. `other`는 §3.5가 덮지 않는다. `same-dir`는 rule `2a`·`2b`만, `test`는 `1`·`2a`만 해당하며 `2a` 테스트에는 같은 디렉터리의 `2a` production 항목이 있어야 한다. 2a는 항목마다 비어 있지 않은 `check` argv가 필수이며 없으면 `§3.5 밖`이다. 기계 대조가 맞아도 reviewer는 내용(1은 준비 부분만인지, 2a 회귀 테스트는 수정 없이 실패하는지, 2b는 선언뿐인지)을 검토한다. 2a는 Repository의 `Adjacent base checks:`와 Gate results의 `[base]`·`[candidate]` argv·exit·발췌를 근거로 판정한다. `[candidate]` exit 0, `[base]` exit≠0이어야 하지만 nonzero만으로 회귀 실패라고 보지 않는다. base의 실패한 테스트 이름과 실패 지점이 지적된 회귀인지, 로딩·빌드 오류가 아닌지 확인하며 발췌가 잘렸으면 `read_output`으로 읽는다. `allowed`가 비었으면 기계 대조 없이 `# Adjacent changes`에 실린 항목을 산문 spec과 §3.5로 판정한다.
+- `allowed`가 비어 있지 않으면 submit은 실제 변경 파일에 대한 `근거 없음`·`§3.5 밖` 판정이 하나라도 남아 있을 때 매번 비종료 거절한다. 같은 응답의 남은 호출을 버리고 파일별 JSON 문자열 경로·판정과 되돌림·유효 adjacent 보완·ask_user 경로 확장 요청을 안내하며 finding/dispositions로 취급하지 않는다. 이 기계 점검은 근거 내용의 타당성 판정을 대신하지 않는다. reviewer는 packet의 파일별 `test`·`same-dir`·`other` 및 `근거 없음`·`§3.5 밖`·`rule <n>: <reason>` 대조를 읽는다. `other`는 §3.5가 덮지 않는다. `same-dir`는 rule `2a`·`2b`만, `test`는 `1`·`2a`만 해당하며 `2a` 테스트에는 같은 디렉터리의 `2a` production 항목이 있어야 한다. 2a는 항목마다 비어 있지 않은 `check` argv가 필수이며 없으면 `§3.5 밖`이다. 기계 대조가 맞아도 reviewer는 내용(1은 준비 부분만인지, 2a 회귀 테스트는 수정 없이 실패하는지, 2b는 선언뿐인지)을 검토한다. 2a는 Repository의 `Adjacent base checks:`와 Gate results의 `[base]`·`[candidate]` argv·exit·발췌를 근거로 판정한다. `[candidate]` exit 0, `[base]` exit≠0이어야 하지만 nonzero만으로 회귀 실패라고 보지 않는다. base의 실패한 테스트 이름과 실패 지점이 지적된 회귀인지, 로딩·빌드 오류가 아닌지 확인하며 발췌가 잘렸으면 `read_output`으로 읽는다. `allowed`가 비었으면 기계 대조 없이 `# Adjacent changes`에 실린 항목을 산문 spec과 §3.5로 판정한다.
 - 열린 spec의 "§3.1 상한 기록" 요구도 엔진의 예산 측정·승인·통합 기록으로 읽는다. Task가 `theora.budget.json`을 직접 고치지 않는다 (DESIGN §3.1).
 - spec의 **범위 밖**, 다음 Task의 선구현, DESIGN §1.3에서 미룬 것이 들어왔는가. 들어왔으면 blocking. "미리 해 두면 편해서"는 이유가 아니다.
 - `theora.gate.json` 변경은 spec이 요구할 때만 허용한다 (DESIGN §12·§6).
@@ -113,7 +113,7 @@ Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제�
 - ...
 
 ### 범위
-- 허용 경로 밖 파일: 없음 | <목록과 spec·adjacent 근거>   (Goal 리뷰는 해당 Goal의 Task별 병합 범위)
+- 허용 경로 밖 파일: 없음 | <목록과 §3.5 adjacent 근거, allowed가 비었으면 spec 산문 근거>   (Goal 리뷰는 해당 Goal의 Task별 병합 범위)
 ```
 
 사람 쪽의 이전 finding 표와 findings의 `reraises`도 reviewer 계약의 "Prior findings and dispositions" 절을 따른다.
