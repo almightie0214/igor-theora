@@ -1,4 +1,4 @@
-Object.assign(state,{projectsHTML:'',groupBusy:new Set(),groupResult:null});
+Object.assign(state,{projectsHTML:'',groupBusy:new Map(),groupResult:null});
 let execution;
 function executionUI() {
  return execution??=E.create({paint:paintExecution});
@@ -77,7 +77,8 @@ async function confirmBulk() {
  dialog.close();await bulkCommand(fake);
 }
 const groupOrder=['running','blocked','pending'];
-const groupActionOf=status=>status==='running'?'stop':'start';
+const groupOn=row=>row.execution_pending?row.execution_pending==='start':!row.execution?.stopping && !!(row.execution?.selected || row.execution?.active);
+const groupActionOf=(status,rows)=>(status==='pending'?rows.every(groupOn):rows.some(groupOn))?'stop':'start';
 const groupVerb=action=>action==='stop'?t('정지'):t('시작');
 function projectName(id) {return state.projects.find(p=>p.id===id)?.name||id;}
 const groupExcluded=t=>!!t.closed || V.taskEnded(t) || (t.goal||'').startsWith('theora-');
@@ -86,9 +87,7 @@ function groupMember(t,status) {
  if(status==='pending')return shown==='pending';
  if(status!=='running')return false;
  if(state.runningChip && shown!==state.runningChip)return false;
- // An unreadable source stays in the list so its reason is named instead of dropped (§18.5).
- if(t.execution_control?.contract!==1)return true;
- return !!t.execution?.active || !!t.execution?.selected;
+ return shown==='running' || shown==='paused';
 }
 function groupReason(row) {
  if(!row)return t('대상을 찾을 수 없습니다.');
@@ -101,14 +100,17 @@ function groupPlan(status,project='') {
  const data=boardData();
  if(!data || screen!=='tasks' || state.boardView!=='status')return null;
  const base=data.tasks.filter(t=>(!project || t.project===project) && !groupExcluded(t) && columnMatches(t) && (V.taskStatus(t)===status || status==='running' && V.taskStatus(t)==='paused'));
- const shown=base.filter(t=>groupMember(t,status)).sort(compareTasks);
- const plan={status,key:project?project+'|'+status:status,action:groupActionOf(status),contract:base.some(t=>t.execution_control?.contract===1),targets:[],blocked:[],groups:[]};
+ const shown=base.filter(t=>groupMember(t,status)).sort(compareTasks).map(t=>executionTask(t));
+ const plan={status,key:project?project+'|'+status:status,contract:base.some(t=>t.execution_control?.contract===1),targets:[],blocked:[],groups:[]};
  const groups=new Map();
- for(const raw of shown) {
-  const row=executionTask(raw), reason=groupReason(row), name=projectName(row.project);
-  if(reason){plan.blocked.push({name,task:V.taskLabel(row,false),reason});continue;}
-  plan.targets.push(row);
-  const group=groups.get(row.project)||{name,tasks:[]};
+ for(const row of shown) {
+  const reason=groupReason(row), name=projectName(row.project);
+  if(reason)plan.blocked.push({name,task:V.taskLabel(row,false),reason});else plan.targets.push(row);
+ }
+ plan.action=groupActionOf(status,shown.filter(row=>row.execution_control?.contract===1));
+ plan.targets=plan.targets.filter(row=>groupOn(row)===(plan.action==='stop'));
+ for(const row of plan.targets) {
+  const group=groups.get(row.project)||{name:projectName(row.project),tasks:[]};
   group.tasks.push(V.taskLabel(row,false));groups.set(row.project,group);
  }
  plan.groups=[...groups.values()];return plan;
@@ -116,7 +118,7 @@ function groupPlan(status,project='') {
 function groupAction(status,project='') {
  if(status!=='running' && status!=='pending')return null;
  const plan=groupPlan(status,project);if(!plan?.contract)return null;
- const verb=groupVerb(plan.action), busy=state.groupBusy.has(plan.key), blocked=plan.blocked.length;
+ const verb=groupVerb(state.groupBusy.get(plan.key)||plan.action), busy=state.groupBusy.has(plan.key), blocked=plan.blocked.length;
  return {status,key:plan.key,label:verb,busy,
   name:[project?projectName(project):'',V.statusName(status),t('묶음'),t('{0}개',plan.targets.length),verb,busy?t('요청 중…'):''].filter(Boolean).join(' '),
   title:[t('{0} · 현재 필터에 맞는 {1} Task {2}개',verb,V.statusName(status),plan.targets.length),blocked?t('실행할 수 없는 {0}개',blocked):''].filter(Boolean).join(' · ')+' · '+t('확인한 뒤 요청합니다.'),
@@ -126,7 +128,7 @@ function askGroup(button) {
  if($('confirm-dialog'))return;
  const key=button.dataset.groupAction, [project,status]=key.includes('|')?key.split('|'):['',key], plan=groupPlan(status,project);
  if(!plan || state.groupBusy.has(key) || !plan.targets.length && !plan.blocked.length)return;
- const verb=groupVerb(plan.action), shell=V.groupConfirm(plan.action,plan.groups,plan.blocked);
+ const verb=groupVerb(plan.action), shell=V.groupConfirm(plan.action,plan.groups,plan.blocked,plan.status);
  const dialog=document.createElement('dialog');dialog.id='confirm-dialog';
  dialog.innerHTML=V.dialogShell({title:verb,note:shell.note,body:shell.body,confirm:verb,cancelAction:'confirm-cancel',confirmAction:'confirm-ok'});
  dialog.dataset.groupAction=key;dialog.groupPlan=plan;
@@ -168,7 +170,7 @@ function paintGroupResult() {
 function paintGroupBoard() {if(screen==='tasks' && state.boardView==='status')board();}
 async function runGroup(plan) {
  const {key,action}=plan, verb=groupVerb(action);
- state.groupBusy.add(key);state.groupResult=null;paintGroupBoard();
+ state.groupBusy.set(key,action);state.groupResult=null;paintGroupBoard();
  let outcome=null,text='',bad=false;
  try {
   const stale=plan.targets.map(t=>[t,groupLatest(t)]).find(([,row])=>groupReason(row));

@@ -153,6 +153,7 @@
   "일시정지할 Task {0}개를 확인하세요. ": "Confirm the {0} Tasks to pause. ",
   "시작할 Task {0}개를 확인하세요. ": "Confirm the {0} Tasks to start. ",
   "Task만 일시정지하며 엔진과 자동시작은 끄지 않습니다.": "Only Tasks will pause; the engine and auto-start remain on.",
+  "선택을 풀 Task {0}개를 확인하세요. 시작한 적 없는 Task는 대기로 돌아가고, 이미 시작했던 Task는 일시정지됩니다. 엔진과 자동시작은 끄지 않습니다.": "Confirm the {0} Tasks to deselect. Tasks that have never started will return to pending; Tasks that have already started will pause. The engine and auto-start remain on.",
   "필터 밖의 필요한 미완료 선행 Task도 함께 시작합니다.": "Required unfinished prerequisites outside the filter will also start.",
   "재시도": "Retry",
   "일시정지 중…": "Pausing…",
