@@ -5,7 +5,7 @@ function applySettingsDrafts(data) {
   if(kind==='models')data.models_shown=payload.shown;
   if(kind==='retro')Object.assign(data.retro,payload.retro);
   if(kind==='limits')data.limits={max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent};
-  if(kind==='cache')data.cache={keep_alive:{...payload.keep_alive}};
+  if(kind==='cache')data.cache={chat_minutes:payload.chat_minutes};
   if(kind==='judge')data.judge={...data.judge,enabled:payload.enabled};
   if(kind.startsWith('credits:')){
    if(data.accounts.some(a=>a.key===payload.account))data.credits={...data.credits,[payload.account]:payload.allow};
@@ -101,7 +101,7 @@ async function loadCache() {
  const box=document.querySelector('[data-cache-report]');
  if(box){
   keepFocus(box,()=>{
-   box.innerHTML=V.cacheReport(state.cacheReport,state.settings.cache);
+   box.innerHTML=V.cacheReport(state.cacheReport);
    tableSizing.layout();
   });
  }

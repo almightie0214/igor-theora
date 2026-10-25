@@ -2,8 +2,10 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -15,6 +17,200 @@ import (
 	"testing"
 	"time"
 )
+
+type tickDBError int
+
+func (e tickDBError) Error() string { return "database statement error" }
+func (e tickDBError) Code() int     { return int(e) }
+
+type restartTickCase struct {
+	name                string
+	cause, want, finish error
+	cancel              bool
+}
+
+func caseRestartTickErrors(t *testing.T) {
+	t.Parallel()
+	failure, cleanup := errors.New("tick failure"), errors.New("final collection failed")
+	for _, tc := range []restartTickCase{
+		{"cancelled transaction", nil, context.Canceled, nil, true},
+		{"cancelled driver interrupt", tickDBError(9), context.Canceled, nil, true},
+		{"driver interrupt without cancellation", tickDBError(9), tickDBError(9), nil, false},
+		{"tick failure", failure, failure, nil, false},
+		{"tick failure during cancellation", failure, failure, nil, true},
+		{"non-interrupt database failure during cancellation", tickDBError(11), tickDBError(11), nil, true},
+		{"mixed database and tick failure", errors.Join(tickDBError(9), failure), failure, nil, true},
+		{"mixed cancellation and tick failure", fmt.Errorf("collect designers: %w", errors.Join(context.Canceled, failure)), failure, nil, true},
+		{"mixed worker cancellation and tick failure", errors.Join(context.Canceled, failure), failure, nil, false},
+		{"cancelled transaction with final collection failure", nil, cleanup, cleanup, true},
+		{"cancellation with final collection failure", context.Canceled, cleanup, cleanup, true},
+		{"tick and final collection failures", failure, cleanup, cleanup, false},
+		{"tick failure and final worker cancellation", failure, failure, context.Canceled, true},
+		{"tick failure and final worker deadline", failure, failure, context.DeadlineExceeded, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, nil, nil)
+			if err := f.e.Reset(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := db.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			entered, release := make(chan struct{}), make(chan struct{})
+			calls := 0
+			j := &backgroundJob{cancel: func() {}, done: make(chan error, 1)}
+			j.done <- nil
+			j.poll = func() error {
+				calls++
+				if calls > 1 {
+					return tc.finish
+				}
+				tx, err := db.BeginTx(f.ctx, nil)
+				if err != nil {
+					return err
+				}
+				var count int
+				if err := tx.QueryRowContext(f.ctx, "SELECT count(*) FROM tasks").Scan(&count); err != nil {
+					return errors.Join(err, tx.Rollback())
+				}
+				close(entered)
+				<-release
+				// Join database/sql's cancellation rollback before observing its terminal transaction result.
+				if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+					return err
+				}
+				if tc.cause == nil {
+					return tx.Commit()
+				}
+				return tc.cause
+			}
+			f.e.cardSync = j
+			done := make(chan error, 1)
+			go func() { done <- f.e.Run(f.ctx) }()
+			awaitSignal(t, f.waitCtx, entered)
+			if tc.cancel {
+				f.cancel()
+			}
+			close(release)
+			err = awaitSignal(t, f.waitCtx, done)
+			checkRestartTickResult(t, f, err, tc)
+		})
+	}
+}
+
+func checkRestartTickResult(t *testing.T, f *fixture, err error, tc restartTickCase) {
+	if !errors.Is(err, tc.want) || tc.want != context.Canceled && errors.Is(err, context.Canceled) {
+		t.Fatalf("Run error = %v, want %v without masking a real failure", err, tc.want)
+	}
+	if tc.finish != nil && tc.cause != nil && tc.cause != context.Canceled && !errors.Is(err, tc.cause) {
+		t.Fatal("cleanup masked the original Tick failure", err)
+	}
+	if tc.finish == context.Canceled {
+		if err := f.e.Leave(context.Background()); err != nil {
+			t.Fatal("Leave retained normal worker cancellation", err)
+		}
+	}
+	if tc.finish == context.DeadlineExceeded && !errors.Is(err, tc.finish) {
+		t.Fatal("worker deadline was hidden as normal cancellation", err)
+	}
+	if !f.e.stopped {
+		t.Fatal("Run returned before joining workers")
+	}
+}
+
+func caseRestartWorkerErrors(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		cause error
+		mixed bool
+	}{
+		{"record deadline", nil, false},
+		{"cancel and record deadline", nil, true},
+		{"record interrupt", tickDBError(9), false},
+		{"record rolled back", sql.ErrTxDone, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, nil, nil)
+			chat, turn, err := f.db.AddDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "work"}, f.clock.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.e.Reset(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A zero-duration independent write context expires deterministically before the store call.
+			writeCtx, cancel := context.WithTimeout(context.WithoutCancel(f.ctx), 0)
+			err = f.db.FinishRun(writeCtx, run, "succeeded", "", "{}", store.Usage{}, f.clock.Now())
+			cancel()
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatal("record did not time out", err)
+			}
+			cause := tc.cause
+			if cause == nil {
+				cause = err
+			}
+			result := cause
+			if tc.mixed {
+				result = errors.Join(context.Canceled, result)
+			}
+			j := &backgroundJob{cancel: func() {}, done: make(chan error, 1), chatID: chat, turnID: turn, runID: run}
+			j.done <- result
+			f.e.designers = map[int64]*backgroundJob{chat: j}
+			f.e.deps.AfterTick = f.cancel
+			err = f.e.Run(f.ctx)
+			if !errors.Is(err, cause) || errors.Is(err, context.Canceled) || f.ctx.Err() == nil {
+				t.Fatal("Run cancellation hid a worker recording failure", err, cause, f.ctx.Err())
+			}
+			if len(f.e.designers) != 0 || f.e.stopResult != nil {
+				t.Fatal("the worker was not already collected before stop", f.e.designers, f.e.stopResult)
+			}
+			runs, readErr := f.db.ScreenRuns(f.waitCtx, []int64{run})
+			if readErr != nil || len(runs) != 1 || runs[0].Status != "running" {
+				t.Fatal("timed-out recording unexpectedly completed", runs, readErr)
+			}
+		})
+	}
+}
+
+func checkRestartWaitError(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, nil)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("final collection failed after wait")
+	calls := 0
+	j := &backgroundJob{done: make(chan error, 1)}
+	j.cancel = func() { j.done <- nil }
+	j.poll = func() error {
+		calls++
+		if calls > 1 {
+			return errors.Join(context.Canceled, failure)
+		}
+		return nil
+	}
+	f.e.cardSync = j
+	f.e.deps.AfterTick = f.cancel
+	if err := f.e.Run(f.ctx); !errors.Is(err, failure) || errors.Is(err, context.Canceled) {
+		t.Fatal("wait cancellation hid final collection failure", err)
+	}
+	if err := f.e.Leave(context.Background()); !errors.Is(err, failure) || errors.Is(err, context.Canceled) {
+		t.Fatal("Leave hid the saved final collection failure", err)
+	}
+}
 
 func caseRestartContinuesImplement(t *testing.T) {
 	t.Parallel()

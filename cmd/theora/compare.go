@@ -64,7 +64,6 @@ func compareAddCommand(ctx context.Context, a arguments, cfg config.Config, cwd 
 		}
 	}()
 	p := newFileProvider(cfg.Project.Path, logger)
-	p.setKeepAlive(cfg.Cache.KeepAlive)
 	catalog := func(role config.Role) (map[string]map[string]int, error) {
 		return runRoleCatalog(ctx, config.Roles{Implementer: role}, cfg.Models, liveRoleWindows(ctx, func(provider string) (*codex.Client, error) {
 			return p.client(ctx, provider)

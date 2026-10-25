@@ -172,8 +172,8 @@ func checkFirstConfigSave(t *testing.T) {
 		}, func(cfg Config) bool { return cfg.Roles.Reviewer.Model == "custom" }},
 		{"limits", func(path string, _ Config) error { return SaveLimits(path, 4, 80) },
 			func(cfg Config) bool { return cfg.Limits.MaxParallelTasks == 4 && cfg.Limits.CompactionPercent == 80 }},
-		{"cache", func(path string, _ Config) error { return SaveKeepAlive(path, map[string]bool{"codex": true}) },
-			func(cfg Config) bool { return cfg.Cache.Enabled("codex") }},
+		{"cache", func(path string, _ Config) error { return SaveChatMinutes(path, 12) },
+			func(cfg Config) bool { return cfg.Cache.ChatMinutes == 12 }},
 		{"models", func(path string, _ Config) error {
 			_, err := SaveShownModels(path, Models{Shown: []string{"codex:custom"}}, rolesRevision([]byte("{}")))
 			return err

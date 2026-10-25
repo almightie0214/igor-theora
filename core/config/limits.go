@@ -25,18 +25,11 @@ func validateCompactionPercent(percent int) error {
 	return nil
 }
 
-func SaveKeepAlive(path string, values map[string]bool) error {
-	if values == nil {
-		return fmt.Errorf("cache.keep_alive must be an object")
-	}
-	if err := (Cache{KeepAlive: values}).validateKeepAlive(); err != nil {
+func SaveChatMinutes(path string, minutes int) error {
+	if err := (Cache{ChatMinutes: minutes}).validate(); err != nil {
 		return err
 	}
-	data, err := json.Marshal(values)
-	if err != nil {
-		return err
-	}
-	return saveKeys(path, "cache", map[string]json.RawMessage{"keep_alive": data})
+	return saveKeys(path, "cache", map[string]json.RawMessage{"chat_minutes": json.RawMessage(fmt.Sprint(minutes))})
 }
 
 func saveKeys(path, object string, changes map[string]json.RawMessage) error {

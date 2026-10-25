@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 
 	"net/http"
 	"net/http/httptest"
@@ -18,7 +19,81 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
+
+type childMixedTickGit struct {
+	engine.Git
+	cancel  context.CancelFunc
+	failure error
+}
+
+func (g childMixedTickGit) LatestDesignHash(context.Context, string, string) (string, error) {
+	g.cancel()
+	return "", errors.Join(context.Canceled, g.failure)
+}
+
+func caseChildMixedTickFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		failure error
+	}{
+		{"actual failure", errors.New("design observation failed")},
+		{"independent deadline", context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkChildMixedTickFailure(t, tc.failure) })
+	}
+}
+
+func checkChildMixedTickFailure(t *testing.T, failure error) {
+	h, _ := newHostFixture(t)
+	parent := contractContext(t)
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	build := h.build
+	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
+		deps, close, err := build(ctx, cfg, logger)
+		deps.Git = childMixedTickGit{Git: deps.Git, cancel: cancel, failure: failure}
+		return deps, close, err
+	}
+	designOK(t, h.loadSettings(ctx))
+	entry := hostEntry(t, "mixed-tick")
+	key := strings.ToLower(entry.Path)
+	h.order = []string{key}
+	h.include(ctx, key, entry)
+	p := h.projects[key]
+	if p == nil {
+		t.Fatal("project did not enter", h.failed)
+	}
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","design":"# Design","tasks":[{"id":"t","title":"task","spec":"spec","touches":["t.txt"]}]}`))
+	designOK(t, err)
+	designOK(t, p.deps.Store.AddGoal(ctx, goal, tasks, edges))
+	designOK(t, p.deps.Store.SetGoalDesignPublished(ctx, goal.ID, goal.Design, store.DesignHash(goal.Design)))
+	control, err := p.deps.Store.ExecutionControl(ctx)
+	designOK(t, err)
+	_, err = p.deps.Store.SelectExecution(ctx, store.ExecutionRequest{Action: "start", Scope: "project", ExpectedGeneration: control.Generation})
+	designOK(t, err)
+	h.startProjects(ctx, false)
+	select {
+	case err = <-p.runDone:
+		p.runDone <- err
+	case <-parent.Done():
+		t.Fatal("engine did not return its Tick failure")
+	}
+	if !errors.Is(err, failure) || errors.Is(err, context.Canceled) || ctx.Err() == nil {
+		t.Fatal("Run lost the mixed Tick failure", err, ctx.Err())
+	}
+	err = h.shutdown(context.Canceled)
+	if !errors.Is(err, failure) || errors.Is(err, context.Canceled) {
+		t.Fatal("host Leave or shutdown lost the Tick failure", err)
+	}
+	code, childErr := runChild(ctx, entry.Path, err)
+	if code != 1 || !errors.Is(childErr, failure) || errors.Is(childErr, context.Canceled) {
+		t.Fatal("child accepted an actual Tick failure as normal shutdown", code, childErr)
+	}
+}
 
 func TestInstallHome(t *testing.T) {
 	testHome(t)
@@ -206,7 +281,7 @@ func caseConsoleSharedSettingsWrite(t *testing.T) {
 	testHome(t)
 	dir, _, c, h := writeConsole(t)
 	shared := settingsDir()
-	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"limits":{"max_attempts":7},"cache":{"keep_alive":{"claude":false}}}`)
+	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"limits":{"max_attempts":7},"cache":{"chat_minutes":10}}`)
 	writeTestFile(t, projectConfigPath(dir), sharedOwnSettings(t, shared))
 	ownBefore := readFileString(t, projectConfigPath(dir))
 	c.wakeEngine = func(project, address string) {
@@ -223,14 +298,14 @@ func caseConsoleSharedSettingsWrite(t *testing.T) {
 	}
 	for _, save := range []struct{ path, body string }{
 		{"/settings/limits", `{"max_parallel_tasks":4,"compaction_percent":80}`},
-		{"/settings/cache", `{"keep_alive":{"claude":true,"xai":true}}`},
+		{"/settings/cache", `{"chat_minutes":12}`},
 	} {
 		if r := consolePost(h, save.path, save.body); r.Code != 200 {
 			t.Fatal(save.path, r.Code, r.Body)
 		}
 	}
 	cfg, err := config.Load(projectConfigPath(dir))
-	if err != nil || cfg.Limits.MaxParallelTasks != 4 || !cfg.Cache.Enabled("claude") || !cfg.Cache.Enabled("xai") || cfg.Limits.MaxAttempts != 7 {
+	if err != nil || cfg.Limits.MaxParallelTasks != 4 || cfg.Cache.ChatMinutes != 12 || cfg.Limits.MaxAttempts != 7 {
 		t.Fatal("shared file did not take the saves", cfg, err)
 	}
 	if readFileString(t, projectConfigPath(dir)) != ownBefore {

@@ -381,7 +381,7 @@ func (c *consoleControl) configuration(ctx context.Context, path string, data []
 	case "/settings/models/measure":
 		return c.measureModel(ctx, data)
 	case "/settings/cache":
-		return c.cacheKeepAlive(data, target)
+		return c.cacheMinutes(data, target)
 	case "/settings/retro":
 		return c.retroSettings(data, target)
 	default:
@@ -448,28 +448,21 @@ func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, 
 	return consoleRow{"max_parallel_tasks": input.MaxParallel, "compaction_percent": input.CompactionPercent}, 200, nil
 }
 
-func (c *consoleControl) cacheKeepAlive(data []byte, target consoleTarget) (consoleRow, int, error) {
+func (c *consoleControl) cacheMinutes(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
-		KeepAlive map[string]json.RawMessage `json:"keep_alive"`
+		ChatMinutes int `json:"chat_minutes"`
 	}
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	if input.KeepAlive == nil {
-		return nil, 400, errors.New("keep_alive must be an object")
+	if input.ChatMinutes < 1 || input.ChatMinutes > 60 {
+		return nil, 400, errors.New("chat_minutes must be an integer from 1 to 60")
 	}
-	values := make(map[string]bool)
-	for provider, raw := range input.KeepAlive {
-		if _, ok := codex.ProviderByID(provider); !ok || string(raw) != "true" && string(raw) != "false" {
-			return nil, 400, errors.New("keep_alive requires known providers and boolean values")
-		}
-		values[provider] = string(raw) == "true"
-	}
-	if err := config.SaveKeepAlive(settingsPath(), values); err != nil {
+	if err := config.SaveChatMinutes(settingsPath(), input.ChatMinutes); err != nil {
 		return nil, 500, err
 	}
 	c.wakeEngine(c.home, target.Wake)
-	return consoleRow{"keep_alive": consoleKeepAlive(config.Cache{KeepAlive: values})}, 200, nil
+	return consoleRow{"chat_minutes": input.ChatMinutes}, 200, nil
 }
 
 func registerGoalCard(ctx context.Context, project string, issues *goalIssues, s *store.Store, data []byte) (string, error) {

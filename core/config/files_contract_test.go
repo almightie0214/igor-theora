@@ -250,7 +250,7 @@ func checkAmbiguousTopLevelKeys(t *testing.T) {
 				}},
 				{"limits", func(path string, _ Config, _ string) error { return SaveLimits(path, 4, 80) }},
 				{"cache", func(path string, _ Config, _ string) error {
-					return SaveKeepAlive(path, map[string]bool{"codex": true})
+					return SaveChatMinutes(path, 12)
 				}},
 				{"assistant", func(path string, _ Config, _ string) error {
 					return SaveAssistantSettings(path, "", "sandbox", nil, 0.8, nil)

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/config"
 )
 
 // Selection and state changes hold the provider mutex; model, query, and refresh I/O do not (§8.4).
@@ -148,18 +147,6 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool, b
 		}
 	}
 	return req, nil, ""
-}
-
-func (p *fileProvider) setKeepAlive(values map[string]bool) {
-	p.mu.Lock()
-	p.keepAliveValues = values
-	p.mu.Unlock()
-}
-
-func (p *fileProvider) keepAlive(provider string) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return (config.Cache{KeepAlive: p.keepAliveValues}).Enabled(provider)
 }
 
 func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file *providerFile, key string, from codex.TargetAccount, state accountState) (codex.Response, error) {

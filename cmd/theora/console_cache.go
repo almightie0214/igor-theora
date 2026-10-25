@@ -35,7 +35,7 @@ func consoleCacheEffect(row store.CacheRow) any {
 	provider, model, _ := strings.Cut(row.ID, "/")
 	read, write, known := codex.CacheRates(provider, model)
 	counts := row.Counts
-	if !known || counts["ka_reads"] == 0 {
+	if provider != "claude" || !known || counts["ka_reads"] == 0 {
 		return nil
 	}
 	cost := func(prefix string) float64 {

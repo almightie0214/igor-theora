@@ -6,7 +6,7 @@ function settingsPayload(kind) {
  if(kind.startsWith('role:')){const role=kind.slice(5);return {role,before:state.saveDrafts.get(kind)?.before||state.settings.roles[role]||[],entries:roleArray(role).map(r=>({...r}))};}
  if(kind==='retro')return {retro:{every:state.settings.retro.every,at:state.settings.retro.at}};
  if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value),compaction_percent:Number($('compaction-percent').dataset.current)};
- if(kind==='cache')return {keep_alive:Object.fromEntries([...document.querySelectorAll('[data-cache]')].map(button=>[button.dataset.cache,button.getAttribute('aria-pressed')==='true']))};
+ if(kind==='cache')return {chat_minutes:Number($('chat-minutes').value)};
  if(kind==='judge')return {enabled:document.querySelector('[data-judge-enabled]').getAttribute('aria-pressed')==='true'};
  if(kind.startsWith('credits:'))return {account:kind.slice(8),allow:document.querySelector(`[data-credits="${CSS.escape(kind.slice(8))}"]`).getAttribute('aria-pressed')==='true'};
  const shown=[...(state.settings.models_shown||[])],capabilities={};
@@ -27,6 +27,7 @@ function keepInvalidSettings(kind) {
  state.saveQueue.delete(kind);
  const payload=settingsPayload(kind);
  if(kind==='limits')payload.max_parallel_tasks=$('max-parallel-tasks').value;
+ if(kind==='cache')payload.chat_minutes=$('chat-minutes').value;
  if(state.saveDrafts.get(kind)?.revision)payload.revision=state.saveDrafts.get(kind).revision;
  state.saveDrafts.set(kind,payload);applySettingsDrafts(state.settings);
  state.settingsSerial++;
@@ -35,6 +36,7 @@ function keepInvalidSettings(kind) {
 function autosave(kind) {
  if(kind.startsWith('role:')&&!validRoles(kind.slice(5))){keepInvalidSettings(kind);saveMark(kind,'invalid');return;}
  if(kind==='limits'&&!$('max-parallel-tasks').validity.valid){keepInvalidSettings(kind);settingsError(kind,t('병렬 수는 1~16 정수입니다.'));return;}
+ if(kind==='cache'&&!$('chat-minutes').validity.valid){keepInvalidSettings(kind);settingsError(kind,t('대화 캐시 유지 시간은 1~60 정수입니다.'));return;}
  if(kind==='retro'&&![...document.querySelectorAll('[data-retro]')].every(input=>input.validity.valid)){keepInvalidSettings(kind);settingsError(kind,t('빈도와 시각을 확인하세요.'));return;}
  clearTimeout(state.saveTimer);state.saveTimer=null;
  const payload=settingsPayload(kind);state.settingsSerial++;
@@ -42,7 +44,7 @@ function autosave(kind) {
  state.saveDrafts.set(kind,payload);
  if(kind==='retro')Object.assign(state.settings.retro,payload.retro);
  if(kind==='limits')state.settings.limits={max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent};
- if(kind==='cache')state.settings.cache={keep_alive:{...payload.keep_alive}};
+ if(kind==='cache')state.settings.cache={chat_minutes:payload.chat_minutes};
  if(kind==='judge')state.settings.judge={...state.settings.judge,enabled:payload.enabled};
  if(kind.startsWith('credits:'))state.settings.credits={...state.settings.credits,[payload.account]:payload.allow};
  state.saveQueue.add(kind);saveMark(kind,'pending');
@@ -188,11 +190,12 @@ document.addEventListener('input',event=>{
   $('compaction-percent-value').textContent=event.target.value+'%';
  }
  if(event.target.id==='max-parallel-tasks')autosave('limits');
+ if(event.target.id==='chat-minutes')autosave('cache');
 });
 document.addEventListener('click',event=>{
- const input=event.target.closest('[data-credits],[data-judge-enabled],[data-cache]');if(!input)return;
+ const input=event.target.closest('[data-credits],[data-judge-enabled]');if(!input)return;
  input.setAttribute('aria-pressed',String(input.getAttribute('aria-pressed')!=='true'));
- autosave(input.matches('[data-cache]')?'cache':input.matches('[data-credits]')?'credits:'+input.dataset.credits:'judge');
+ autosave(input.matches('[data-credits]')?'credits:'+input.dataset.credits:'judge');
 });
 async function post(path,data,source='',form=false,signal=null) {
  const origin=addressKey;
