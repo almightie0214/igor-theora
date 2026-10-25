@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {$,table,clear,point,hostile,box,safe,sent,clearSent,save,advance,role,entries,first,picks,pick,openAccounts,installSettings} from './console_account_setup.mjs';
-import {document,run,flush,dispatch,move,V,viewport,viewportEvent} from './console_dom_fixture.mjs';
+import {document,run,flush,dispatch,move,V,viewport,viewportEvent,mediaChange} from './console_dom_fixture.mjs';
 
 await openAccounts();
 await installSettings();
@@ -36,6 +36,34 @@ assert.deepEqual(fastState(entries('reviewer')[0].querySelector('.fast-toggle'))
 assert.equal(run('readRoles().reviewer[0].service_tier'),'priority','an unavailable Fast cell changed the stored tier');
 const fast=first().querySelector('.fast-toggle');assert.equal(fast.getAttribute('aria-label'),'빠른 모드');fast.click();assert.equal(fast.getAttribute('aria-pressed'),'true');
 run('modelsHold=false;modelsRelease()');await flush();assert.equal(first().querySelector('.fast-toggle').getAttribute('aria-pressed'),'true');
+{
+ run('window.innerWidth=390');mediaChange('(width < 689px)',true);
+ const head=role('maestro'), fold=head.querySelector('[data-role-fold]'), row=entries('maestro')[0];
+ for(const selector of ['.role-note','.role-inherited']){
+  const text=head.querySelector(selector);assert.ok(text.textContent);
+  assert.equal(text.getAttribute('aria-expanded'),'false');text.click();assert.equal(text.getAttribute('aria-expanded'),'true');
+  assert.equal(fold.getAttribute('aria-expanded'),'true');assert.equal(row.hidden,false);
+  text.click();assert.equal(text.getAttribute('aria-expanded'),'false');
+  for(const key of ['Enter',' ']){
+   dispatch('keydown',{target:text,key,stopPropagation(){},preventDefault(){}});
+   assert.equal(text.getAttribute('aria-expanded'),String(key==='Enter'));
+   assert.equal(fold.getAttribute('aria-expanded'),'true');assert.equal(row.hidden,false);
+  }
+ }
+ fold.click();assert.equal(row.hidden,true);
+ head.querySelector('.role-note').click();assert.equal(head.querySelector('.role-note').getAttribute('aria-expanded'),'true');
+ assert.equal(fold.getAttribute('aria-expanded'),'false');assert.equal(row.hidden,true,'reading a folded role opened its entries');
+ head.querySelector('.role-note').click();fold.click();
+ const card=$('models-card'), model=card.querySelector('tr[data-key="codex:sol"]');
+ for(const text of [model.querySelector('strong'),model.querySelector('[data-col=window] .settings-read'),model.querySelector('[data-col=efforts] .settings-read'),model.querySelector('[data-col=roles] .settings-read'),card.querySelector('tbody[data-provider="claude"] .menu-note'),first().querySelector('output')]){
+  assert.ok(text.textContent);text.click();assert.equal(text.getAttribute('aria-expanded'),'true');
+  dispatch('keydown',{target:text,key:' ',stopPropagation(){},preventDefault(){}});assert.equal(text.getAttribute('aria-expanded'),'false');
+ }
+ assert.deepEqual(sent(),[],'reading role or model text saved settings');
+ run('window.innerWidth=1440');mediaChange('(width < 689px)',false);
+ head.querySelector('.role-note').click();assert.equal(head.querySelector('.role-note').getAttribute('aria-expanded'),'false');
+ console.log('PASS phone role/model reading: click and keys toggle text without folding groups or saving; folded entries and wide behavior stay unchanged');
+}
 await advance(499);assert.deepEqual(sent(),[]);await advance(1);assert.equal(sent().at(-1).body.entries[0].service_tier,'priority');
 first().querySelector('.fast-toggle').click();await save();assert.equal(sent().at(-1).body.entries[0].service_tier,'default');
 await run('refreshOnce()');assert.equal(run('modelsReads'),1);
@@ -240,6 +268,17 @@ const windowField=key=>panel()?.querySelector(`[data-window="${key}"]`);
 const checkShown=async key=>{const node=mBox(key);node.checked=true;dispatch('change',{target:node});await save();};
 const typeWindow=async (key,value)=>{const input=windowField(key);assert.ok(input,'missing window field for '+key);input.value=value;dispatch('input',{target:input});await save();};
 clearSent();await checkShown('codex:unknown');
+{
+ run('window.innerWidth=390');mediaChange('(width < 689px)',true);
+ const text=mRow('codex:unknown').querySelector('[data-col=window] .settings-read'), before=sent().length;
+ text.click();assert.equal(text.getAttribute('aria-expanded'),'true');assert.equal(panel(),null,'reading a cell opened its editor');
+ text.click();assert.equal(text.getAttribute('aria-expanded'),'false');
+ await openPanel('codex:unknown');
+ assert.equal(text.getAttribute('aria-expanded'),'false','the separate edit button toggled cell reading');
+ const title=panel().querySelector('.model-edit-title strong');title.click();assert.equal(title.getAttribute('aria-expanded'),'true');
+ title.click();assert.equal(title.getAttribute('aria-expanded'),'false');assert.equal(sent().length,before);
+ run('window.innerWidth=1440');mediaChange('(width < 689px)',false);
+}
 await openPanel('codex:unknown');
 const unknownWindow=windowField('codex:unknown');assert.ok(unknownWindow);assert.equal(unknownWindow.value,'');assert.equal(unknownWindow.getAttribute('min'),'0');assert.equal(unknownWindow.getAttribute('aria-label'),'unknown 컨텍스트 창 (토큰)');
 assert.ok(panel().querySelector('.model-efforts'),'a model with no strength list gets the level boxes');

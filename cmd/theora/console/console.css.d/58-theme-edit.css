@@ -42,4 +42,14 @@
 #theme-palette .theme-color-row input[type=number]{width:56px}
 #theme-palette #theme-color-input{flex:1;min-width:0}
 @media (width < 900px){.theme-edit-layout{grid-template-columns:minmax(0,1fr)}.theme-sample{position:static}}
+@media (width < 689px){
+ .theme-edit-heading,.theme-color-head,.theme-color-controls,.theme-sample .row,.theme-palette-colors{flex-wrap:nowrap;overflow-x:auto}
+ .theme-edit-heading>*,.theme-color-head>*,.theme-color-controls>*,.theme-sample .row>*,.theme-palette-colors>*{flex-shrink:0}
+ .theme-color-name{flex:none;min-width:0;white-space:nowrap}
+ .theme-color-name small{display:inline;margin-left:8px;white-space:nowrap}
+ .theme-source,.theme-color-controls code,.theme-sample-log>span:last-child{white-space:nowrap;overflow-wrap:normal}
+ .theme-color-controls label{flex:none;min-width:80px}
+ .theme-sample-log{overflow-x:auto}
+ .theme-sample-log>*{flex-shrink:0}
+}
 @media (hover: none),(pointer: coarse){.theme-palette-colors button{width:44px;min-height:44px}.theme-ratios input{min-height:44px}#theme-palette input{min-height:44px}}

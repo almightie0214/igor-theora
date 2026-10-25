@@ -5,7 +5,7 @@ function cacheModelRow(row) {
  const average=breaks?count('reinput')/breaks:null;
  const effect=row.effect==null?'—':`${Math.abs(row.effect).toFixed(1)}% ${row.effect<0?t('절약'):t('더 씀')}`;
  const reasons=cacheReasons.filter(([key])=>count(key)>0).sort(([a],[b])=>count(b)-count(a)).map(([key,label])=>`<span class="chip">${label} ${esc(count(key).toLocaleString())}</span>`).join(' ');
- return `<tr data-cache-row="${esc(row.provider+'/'+row.model)}"><td data-col="model" data-user>${esc(row.model)}</td>${numericCell('effect',row.effect??'',effect)}${numericCell('breaks',breaks,breaks.toLocaleString())}${numericCell('reinput',average??'',average===null?'—':Math.round(average).toLocaleString())}<td data-col="reasons">${reasons}</td></tr>`;
+ return `<tr data-cache-row="${esc(row.provider+'/'+row.model)}"><td data-col="model" data-user>${settingsRead(esc(row.model))}</td>${numericCell('effect',row.effect??'',effect)}${numericCell('breaks',breaks,breaks.toLocaleString())}${numericCell('reinput',average??'',average===null?'—':Math.round(average).toLocaleString())}<td data-col="reasons">${reasons}</td></tr>`;
 }
 // Keep provider controls available while statistics load or fail; an unread report is not an empty week (§18.9).
 export function cacheReport(report,cache) {
