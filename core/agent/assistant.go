@@ -92,6 +92,10 @@ func (l *loop) assistantCall(ctx context.Context, call codex.Item) (bool, string
 	if strings.HasPrefix(call.Name, "mcp__") {
 		out, err := l.assistantMCP(ctx, call)
 		if err != nil {
+			var runErr *RunError
+			if errors.As(err, &runErr) {
+				return false, "", err
+			}
 			out, _ = toolFailure(call.Name, err)
 		}
 		out, err = l.assistantOutput(ctx, call, out)
@@ -106,9 +110,13 @@ func (l *loop) assistantCall(ctx context.Context, call codex.Item) (bool, string
 	if call.Name == "run" {
 		out, err = l.assistantRun(ctx, args, call.CallID)
 	} else {
-		out, err = l.assistantFileTool(ctx, args, call.Name)
+		out, err = l.assistantFileTool(ctx, args, call)
 	}
 	if err != nil {
+		var runErr *RunError
+		if errors.As(err, &runErr) {
+			return false, "", err
+		}
 		out, _ = toolFailure(call.Name, err)
 	}
 	out, err = l.assistantOutput(ctx, call, out)
@@ -119,7 +127,8 @@ func assistantVolume(path string) string {
 	return filepath.VolumeName(path) + string(filepath.Separator)
 }
 
-func (l *loop) assistantFileTool(ctx context.Context, args toolArguments, name string) (string, error) {
+func (l *loop) assistantFileTool(ctx context.Context, args toolArguments, call codex.Item) (string, error) {
+	name := call.Name
 	a := l.spec.Assistant
 	if a == nil {
 		return "", errors.New("assistant policy unavailable")
@@ -138,11 +147,17 @@ func (l *loop) assistantFileTool(ctx context.Context, args toolArguments, name s
 		return "", fmt.Errorf("unknown tool: %s", name)
 	}
 	if name == "list_dir" && !InFolder(a.Policy, real) {
-		l.tainted = true
+		if err := l.taint(call); err != nil {
+			return "", err
+		}
 	}
 	if name == "search" {
-		return l.assistantSearch(ctx, real, args)
+		return l.assistantSearch(ctx, real, args, call)
 	}
+	return l.assistantReadFile(ctx, real, args, call)
+}
+
+func (l *loop) assistantReadFile(ctx context.Context, real string, args toolArguments, call codex.Item) (string, error) {
 	root, err := os.OpenRoot(assistantVolume(real))
 	if err != nil {
 		return "", err
@@ -152,18 +167,21 @@ func (l *loop) assistantFileTool(ctx context.Context, args toolArguments, name s
 	if err != nil {
 		return "", err
 	}
-	if name == "list_dir" {
+	if call.Name == "list_dir" {
 		return listTool(root, path)
 	}
 	data, err := readText(root, path)
 	if err != nil {
 		return "", err
 	}
-	l.trustedRead = l.assistantReadBytes(real, data, l.assistantBlobs(ctx, real))
+	l.trustedRead, err = l.assistantReadBytes(real, data, l.assistantBlobs(ctx, real), call)
+	if err != nil {
+		return "", err
+	}
 	return numberedOutput(filepath.ToSlash(path), string(data), args.Offset, args.Limit, toolOutputLimit)
 }
 
-func (l *loop) assistantSearch(ctx context.Context, dir string, args toolArguments) (string, error) {
+func (l *loop) assistantSearch(ctx context.Context, dir string, args toolArguments, call codex.Item) (string, error) {
 	pattern, err := regexp.Compile(args.Pattern)
 	if err != nil {
 		return "", err
@@ -191,21 +209,16 @@ func (l *loop) assistantSearch(ctx context.Context, dir string, args toolArgumen
 		if walkErr != nil || entry.IsDir() || !searchName(path, args.Glob) {
 			return nil
 		}
-		info, err := entry.Info()
-		if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
-			return nil
-		}
-		real, err := resolveExisting(path, 0)
-		if err != nil {
-			return nil
-		}
-		data, err := os.ReadFile(real)
-		if err != nil || strings.ContainsRune(string(data), 0) {
+		real, data := assistantSearchText(path, entry)
+		if data == nil {
 			return nil
 		}
 		lines := searchLines(path, pattern, string(data), args.Max-count)
 		if len(lines) > 0 {
-			trusted := l.assistantReadBytes(real, data, blobs)
+			trusted, err := l.assistantReadBytes(real, data, blobs, call)
+			if err != nil {
+				return err
+			}
 			l.trustedRead = l.trustedRead && trusted
 		}
 		count += len(lines)
@@ -216,6 +229,22 @@ func (l *loop) assistantSearch(ctx context.Context, dir string, args toolArgumen
 	})
 	l.trustedRead = l.trustedRead && err == nil
 	return out.String(), err
+}
+
+func assistantSearchText(path string, entry fs.DirEntry) (string, []byte) {
+	info, err := entry.Info()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
+		return "", nil
+	}
+	real, err := resolveExisting(path, 0)
+	if err != nil {
+		return "", nil
+	}
+	data, err := os.ReadFile(real)
+	if err != nil || strings.ContainsRune(string(data), 0) {
+		return "", nil
+	}
+	return real, data
 }
 
 func (l *loop) assistantWrite(ctx context.Context, args toolArguments, name, real string) (string, error) {

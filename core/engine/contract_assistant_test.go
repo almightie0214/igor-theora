@@ -86,6 +86,9 @@ func caseAssistantTurn(t *testing.T) {
 	if row := readDesignTurn(t, f, second); row.Answer != "두 번째 답" || row.DraftAction != nil || len(row.Decision) != 0 {
 		t.Fatal(row)
 	}
+	if tainted, err := f.db.AssistantTaintedRuns(f.ctx, []int64{readDesignTurn(t, f, second).RunID}); err != nil || len(tainted) != 0 {
+		t.Fatal("fresh packet inherited external tool exposure", tainted, err)
+	}
 
 }
 

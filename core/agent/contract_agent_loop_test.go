@@ -25,6 +25,7 @@ func TestAgentLoop(t *testing.T) {
 		{"TerminalConversationCanStartNextRound", checkTerminalConversationCanStartNextRound},
 		{"IncompleteConversationDropsUnexecutedCalls", checkIncompleteConversationDropsUnexecutedCalls},
 		{"EventsRetainRawResponseAndSinkFailure", checkEventsRetainRawResponseAndSinkFailure},
+		{"assistant exposure", checkAssistantExposure},
 		{"delegate calls", checkDelegateCalls},
 		{"join notices", checkJoinNotices},
 		{"join errors", checkJoinErrors},
@@ -552,9 +553,8 @@ func checkEventsRetainRawResponseAndSinkFailure(t *testing.T) {
 	s.Sink = func(string, json.RawMessage) error { return failure }
 	_, err = Run(context.Background(), s)
 	assertFailure(t, err, "internal_error")
-	if !errors.Is(err, failure) || len(p.requests) != 0 {
-		t.Fatalf("provider ran after sink failure: %v", err)
-	}
+	loopEqual(t, errors.Is(err, failure), true)
+	loopEqual(t, len(p.requests), 0)
 }
 
 // Multiple contexts and concurrent Now calls are required by the tool worker;
