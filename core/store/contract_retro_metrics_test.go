@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"reflect"
@@ -13,6 +14,7 @@ import (
 
 func TestRetroMissedMetrics(t *testing.T) {
 	t.Run("missed pointers", checkRetroMissedPointers)
+	t.Run("merged review boundaries", checkRetroMergedReview)
 	t.Run("late findings", checkRetroLateFindings)
 	t.Run("cause agreement", checkRetroCauseAgreement)
 	t.Run("cause totals", checkRetroCauseTotals)
@@ -40,6 +42,8 @@ func checkRetroMissedPointers(t *testing.T) {
 	retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "review", ParentRun: passed, Attempt: 2, StartedAt: retroAt(-18)})
 	retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "merge", Attempt: 2, StartedAt: retroAt(-10), Result: `{"new":"landed"}`})
 	retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "review", Attempt: 3, StartedAt: retroAt(-5)})
+	retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "merge", Attempt: 3, StartedAt: retroAt(-4), Result: `{"new":"other"}`})
+	retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "merge", Attempt: 3, StartedAt: retroAt(-3), Status: "failed", Result: `{"new":"landed"}`})
 	for _, row := range []struct {
 		id, defect string
 		at         int
@@ -63,6 +67,59 @@ func checkRetroMissedPointers(t *testing.T) {
 	retroValue(t, m, "review_missed@g/other", 2)
 	if runs := m.Values["review_missed@g/other"].Runs; len(runs) != 0 {
 		t.Fatalf("review run 0 included: %v", runs)
+	}
+}
+
+func checkRetroMergedReview(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		runs      []Run
+		wantError bool
+	}{
+		{"prepare boundary", []Run{{Stage: "review"}, {Stage: "prepare"}, {Stage: "merge", Result: `{"new":"landed"}`}}, false},
+		{"attempt boundary", []Run{{Stage: "review"}, {Stage: "gate", Attempt: 2}, {Stage: "merge", Result: `{"new":"landed"}`}}, false},
+		{"child is not independent", []Run{{Stage: "review", ParentRun: 1}, {Stage: "merge", Result: `{"new":"landed"}`}}, false},
+		{"no matching merge", []Run{{Stage: "review"}, {Stage: "merge", Result: `{"new":"other"}`}}, false},
+		{"invalid merge JSON", []Run{{Stage: "merge", Result: `{"new":`}}, true},
+		{"invalid merge commit type", []Run{{Stage: "merge", Result: `{"new":{}}`}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStore(t)
+			retroTaskRow(t, s, "g", "work", "done", 1, `[]`)
+			if _, err := s.db.Exec(`UPDATE tasks SET merged_commit='landed' WHERE goal_id='g' AND id='work'`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.db.Exec(`INSERT INTO goals(id,title,spec,created_at,defect_of) VALUES('fix','fix','spec',?,'g/work')`, timestamp(retroAt(0))); err != nil {
+				t.Fatal(err)
+			}
+			parent := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", Attempt: 1})
+			for _, r := range tc.runs {
+				r.GoalID, r.TaskID = "g", "work"
+				if r.Attempt == 0 {
+					r.Attempt = 1
+				}
+				if r.ParentRun != 0 {
+					r.ParentRun = parent
+				}
+				retroRunRow(t, s, r)
+			}
+			m, err := s.RetroMetrics(context.Background(), retroAt(0), retroAt(600), nil)
+			if tc.wantError {
+				var syntax *json.SyntaxError
+				var mismatch *json.UnmarshalTypeError
+				if !errors.As(err, &syntax) && !errors.As(err, &mismatch) {
+					t.Fatalf("merge JSON error not forwarded: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			retroValue(t, m, "review_missed@g/work", 1)
+			if ids := m.Values["review_missed@g/work"].Runs; len(ids) != 0 {
+				t.Fatalf("review outside merge boundary selected: %v", ids)
+			}
+		})
 	}
 }
 

@@ -1,14 +1,25 @@
 package store
 
-import "strings"
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
 
-func (m Metrics) missedMetrics(h retroHistory) {
+func (m Metrics) missedMetrics(h retroHistory) error {
 	for _, goal := range h.goals {
 		if strings.HasPrefix(goal.id, "theora-") || !m.contains(goal.created) {
 			continue
 		}
-		task := h.tasks[goal.defect]
-		m.addMissed(goal.defect, task.mergedReview(h))
+		var id int64
+		var err error
+		if task := h.tasks[goal.defect]; task != nil {
+			id, err = MergedReviewRun(task.runs, task.merged)
+			if err != nil {
+				return err
+			}
+		}
+		m.addMissed(goal.defect, id)
 	}
 	byID := make(map[int64]Run)
 	for _, run := range h.runs {
@@ -26,6 +37,7 @@ func (m Metrics) missedMetrics(h retroHistory) {
 		}
 	}
 	m.causeMetrics(h, byID)
+	return nil
 }
 
 func (m Metrics) addMissed(key string, id int64) {
@@ -36,15 +48,25 @@ func (m Metrics) addMissed(key string, id int64) {
 	}
 }
 
-func (t *retroTask) mergedReview(h retroHistory) int64 {
-	if t == nil || t.merged == "" {
-		return 0
+// MergedReviewRun은 id 오름차순 run에서 지정 병합에 이른 독립 리뷰를 고른다.
+func MergedReviewRun(runs []Run, mergedCommit string) (int64, error) {
+	if mergedCommit == "" {
+		return 0, nil
 	}
 	attempt := 0
-	for i := len(t.runs) - 1; i >= 0; i-- {
-		run := t.runs[i]
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
 		if attempt == 0 {
-			if run.Stage == "merge" && run.Status == "succeeded" && h.results[run.ID].New == t.merged {
+			if run.Stage != "merge" || run.Status != "succeeded" {
+				continue
+			}
+			var result struct {
+				New string `json:"new"`
+			}
+			if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
+				return 0, fmt.Errorf("merge run %d result: %w", run.ID, err)
+			}
+			if result.New == mergedCommit {
 				attempt = run.Attempt
 			}
 			continue
@@ -53,10 +75,10 @@ func (t *retroTask) mergedReview(h retroHistory) int64 {
 			break
 		}
 		if run.Stage == "review" && run.Status == "succeeded" && run.ParentRun == 0 {
-			return run.ID
+			return run.ID, nil
 		}
 	}
-	return 0
+	return 0, nil
 }
 
 func (m Metrics) lateMetrics(t *retroTask, h retroHistory) {

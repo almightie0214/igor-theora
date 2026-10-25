@@ -55,7 +55,6 @@ type retroResult struct {
 		Finding  int  `json:"finding"`
 		Resolved bool `json:"resolved"`
 	} `json:"prior"`
-	New string `json:"new"`
 }
 
 type retroGoal struct {
@@ -103,7 +102,9 @@ func (s *Store) RetroMetrics(ctx context.Context, since, until time.Time, shared
 	metrics.taskMetrics(h, shared)
 	metrics.waitMetrics(h)
 	metrics.runMetrics(h)
-	metrics.missedMetrics(h)
+	if err = metrics.missedMetrics(h); err != nil {
+		return metrics, err
+	}
 	for name, metric := range metrics.Values {
 		metric.Value = math.Round(metric.Value*100) / 100
 		slices.Sort(metric.Runs)
