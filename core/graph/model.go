@@ -5,6 +5,7 @@ import "strings"
 type Goal struct {
 	ID, Title, Spec string
 	Summary         string
+	DefectOf        string
 	SummarySet      bool
 	Design          string
 	DesignSet       bool

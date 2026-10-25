@@ -26,7 +26,7 @@ func ParseGoalPatch(data []byte) (GoalPatch, error) {
 		return GoalPatch{}, &SpecError{"id", "$.id", "expected lowercase slug of 1-40 characters"}
 	}
 	if raw, ok := fields["goal"]; ok {
-		patch.Goal, err = objectFields(raw, "$.goal", []string{"title", "spec", "summary", "design"})
+		patch.Goal, err = objectFields(raw, "$.goal", []string{"title", "spec", "summary", "defect_of", "design"})
 		if err != nil {
 			return GoalPatch{}, err
 		}
