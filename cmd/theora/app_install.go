@@ -13,6 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -55,7 +56,15 @@ func installApp(ctx context.Context, self string) (string, error) {
 
 // An empty result means the home launcher owns the remaining startup.
 func appInstall(ctx context.Context, self string, opts appInstallOptions) (string, error) {
-	atHome := sameProjectPath(self, opts.binary)
+	self, err := gitops.PhysicalPath(self)
+	if err != nil {
+		return "", err
+	}
+	homeBinary, err := gitops.PhysicalPath(opts.binary)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	atHome := err == nil && strings.EqualFold(self, homeBinary)
 	if !atHome {
 		if err := publishAppBinary(ctx, self, opts); err != nil {
 			return "", fmt.Errorf(lang.Text(lang.Current(), "앱 설치 실패: %v"), err)

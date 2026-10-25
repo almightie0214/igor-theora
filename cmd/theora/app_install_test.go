@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
 type appInstallCase struct {
@@ -42,10 +44,54 @@ func TestAppInstall(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkAppInstall(t, tc) })
 	}
+	t.Run("linked home launcher", checkAppInstallLinkedHome)
 	t.Run("serial publishers", checkAppInstallConcurrent)
 	t.Run("held binary lock", checkAppInstallLock)
 	t.Run("shortcuts", checkAppInstallShortcuts)
 	t.Run("icons", checkAppInstallIcons)
+}
+
+func checkAppInstallLinkedHome(t *testing.T) {
+	f := newAppLaunchFixture(t, appLaunchCase{binary: "same", state: "running"})
+	linkedHome := t.TempDir()
+	physicalHome, err := gitops.PhysicalPath(linkedHome)
+	if err != nil {
+		t.Fatalf("resolve temporary home %q: %v", linkedHome, err)
+	}
+	if strings.EqualFold(linkedHome, physicalHome) {
+		linkedHome = filepath.Join(t.TempDir(), "home")
+		if !projectLink(t, physicalHome, linkedHome) {
+			t.Skip("OS does not permit directory symlink creation")
+		}
+	}
+	t.Setenv("HOME", linkedHome)
+	t.Setenv("USERPROFILE", linkedHome)
+	home, err := config.HomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(home, "theora.exe")
+	writeAppInstallImage(t, binary, "a")
+	self, err := gitops.PhysicalPath(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.binary = self
+	f.opts.binary = func() (string, error) { return self, nil }
+	opts := appInstallFixture(binary)
+	versions, handoffs := 0, 0
+	opts.revision = func(ctx context.Context, path string) (string, error) {
+		versions++
+		return readCandidateFixture(ctx, path)
+	}
+	opts.launch = func(string, []string) error { handoffs++; return nil }
+	f.opts.install = func(ctx context.Context, self string) (string, error) { return appInstall(ctx, self, opts) }
+	var stderr bytes.Buffer
+	code := appLaunch(contractContext(t), "unused", &stderr, f.opts)
+	if code != 0 || handoffs != 0 || versions != 0 || f.windows != 1 || f.reads != 1 || f.starts != 0 {
+		t.Fatalf("linked home startup: code=%d handoffs=%d versions=%d windows=%d reads=%d starts=%d stderr=%s", code, handoffs, versions, f.windows, f.reads, f.starts, stderr.String())
+	}
+	checkAppInstallResults(t, appInstallCase{atHome: true, home: "a", wantHome: "a"}, binary, 0, 0, 1)
 }
 
 func appInstallImage(head string) string {
