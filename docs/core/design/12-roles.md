@@ -66,13 +66,13 @@ Goal review는 새로운 gate나 merge를 열지 않는다. summary에 이 사�
 
 blocking은 구체적 미충족 조건·허용 입력에서 재현 가능한 결함·예산/필수 규칙 위반·필요 동작을 구별하지 못하는 필수 테스트다. 기존 기능 중복·불필요 코드·설계에서 미룬 구조도 해당 근거를 짚을 수 있을 때 blocking이다. 취향·추측·미래 기능 요구는 아니다. minor는 pass를 막지 않으며 후속 리뷰에는 새 blocking만 추가한다.
 
-이전 finding부터 prior로 해결 여부와 reason을 판정하고 확인할 수 없으면 unresolved로 둔다. 해결 기준은 처리마다 다르다: fixed는 disposition의 cause와 finding의 rule이 코드에서 닫힌 것이며 증상만 막은 수정은 `증상만 막음`으로 unresolved다. rejected는 타당한 거절이면 닫는다. 설계 review도 같은 기준으로, 위반을 낳은 설계 방식·가정이 바뀌어 새 판본이 rule을 어디에서도 더 위반하지 않을 때만 닫는다. 같은 위반이 다른 곳에 남거나 우회되면 unresolved로 재지적하고, 방식은 두고 지적된 자리에 예외·덧댐을 더한 수정도 `증상만 막음`으로 unresolved다. 설계 review prior의 reason 첫 문장은 설계자의 대응을 설명한다. blocking finding은 비롯된 rule을 적는다. 남은 지적은 reraises로 직전 번호를 연결한다(§7.3). claims·dispositions·실행 보고를 독립 검증한다. 필수 확인이 충족됐고 blocking이 없을 때만 pass하며, 실행할 도구가 없는 reviewer가 검사를 직접 돌렸다고 쓰지 않는다.
+prior·reraises·fixed·rejected와 설계 review의 해결 기준은 `roles/reviewer/agent.md`의 "Prior findings and dispositions" 절 한 곳에서 정한다. 이 계약은 대상 저장소와 roles만 묶은 배포에서도 reviewer에게 전달되므로 저장소 전용 REVIEW-PROTOCOL이 아닌 이곳을 정본으로 삼는다. 제출 구조는 §7.3을 따른다. blocking finding은 비롯된 rule을 적는다. claims·dispositions·실행 보고를 독립 검증한다. 필수 확인이 충족됐고 blocking이 없을 때만 pass하며, 실행할 도구가 없는 reviewer가 검사를 직접 돌렸다고 쓰지 않는다.
 
 #### 12.3-1 Cause
 
 `cause`는 implementer가 직전 리뷰 지적을 fixed로 제출할 때 그 원인이 닫혔는지만 다시 묻는 읽기 전용 역할이다. `roles/cause/agent.md`와 `roles/cause/tools.md`가 경계를 정하고 하네스와 공용 `roles/tools.md`를 붙인다. reviewer의 agent.md·theora.md·tools.md는 조립하지 않는다. reviewer의 모델 사슬·한도·읽기 도구 권한을 쓰며 별도 역할별 모델·예산 설정은 없다. 일반 리뷰의 모든 prior 판정·gate 대조·변경 전체 검사·새 blocking 지적·코드 예산·submit_review 의무를 받지 않는다.
 
-입력은 §7.7의 cause 전용 packet뿐이며 fixed 번호만 판정한다. 원인을 찾으려고 diff 밖의 호출 지점·형제 경로·테스트를 읽되, 새 지적·코드 수정·명령 실행은 하지 않는다. 해결 기준은 reviewer의 fixed와 같다: disposition의 cause와 finding의 rule이 코드에서 닫힌 것이며, 지적된 자리에서 입력만 막거나 예외를 덧댄 수정은 미해결이다. 깨진 가정·규칙이 적용되는 다른 자리에도 같은 원인이 남아 있지 않아야 닫는다.
+입력은 §7.7의 cause 전용 packet뿐이며 fixed 번호만 판정한다. 원인을 찾으려고 diff 밖의 호출 지점·형제 경로·테스트를 읽되, 새 지적·코드 수정·명령 실행은 하지 않는다. 해결 기준은 `roles/reviewer/agent.md`의 "Prior findings and dispositions" 절의 fixed 기준을 따른다. cause는 reviewer 계약을 받지 않으므로 그 기준 문단을 `roles/cause/agent.md`에 글자 단위로 같게 둔다.
 
 도구는 read_file·list_dir·search·read_output·diff와 종료 tool submit_cause다. submit_cause는 fixed 번호마다 finding·resolved·reason 하나씩만 제출하며 미해결 reason은 `증상만 막음`으로 시작한다. verdict·새 findings·reraises는 없다. 판정 결과의 수용·비종료 안내·실패 시 수용과 재시작은 엔진이 소유한다 (§4.3-2). 원인 판정이 모두 resolved여도 capture·gate·독립 리뷰는 그대로 수행하며, 다음 reviewer는 원래 지적 전부와 수용된 dispositions를 다시 독립 판정한다.
 
@@ -156,13 +156,17 @@ Goal 카드의 선택 `defect_of`는 착륙한 Task가 약속한 동작이 main�
 
 Task 병합 성공 뒤 merge 잠금 안에서 그 attempt의 review findings와 다음 implement dispositions를 번호로 짝지어 fixed만 기록한다. goal-review 수정은 goal_review findings를 쓴다. `.theora/lessons/<goal>.pairs.md`에 `## L<review run>.<finding index>`와 task·file:line·finding(300자)·rule(300자)·why(disposition의 cause, 1,200자)·fix(1,200자)·fixed_in을 append하고 `.theora/lessons/log`에 id를 한 줄씩 쓴다. 같은 id는 중복 기록하지 않으며 실패는 WARN이다. log 줄 번호가 실제 기록 순서이므로 run id 크기로 최신을 정하지 않는다. 쌍이 원자료, digest는 요약이다.
 
+reviewer 쌍은 implementer 파일·log와 분리해 `.theora/lessons/reviewer/pairs.md`와 그 디렉터리의 `log`에 기록한다. Goal review 결과를 저장한 뒤 verdict와 무관하게 비어 있지 않은 `missed`의 항목마다 `## R<goal_review run>.<finding index>`와 task·file:line·finding(300자)·rule(300자)·missed_by(review_run)·그 통과 리뷰의 summary(600자)를 append한다. finding index는 원래 findings의 0부터 시작하는 위치다. 통과 리뷰가 놓친 결함의 관찰 자료이며 수용된 수정 쌍은 아니다.
+
+엔진 tick의 Goal 동기화는 `defect_of`가 있는 모든 비예약 Goal을 설계 유무·발행 여부·등록 경로와 무관하게 읽어 reviewer log에 없는 `## D<goal seq>`를 기록한다. 본문은 가리킨 task·그 Task를 완료시킨 통과 리뷰 run·`files:`·결함 Goal의 title·summary·설계 §0 첫 문단(설계가 없으면 spec 첫 문단, 600자)이다. 병합으로 done인 Task는 그 병합 attempt의 통과 독립 리뷰 run과 성공 merge의 `expected_old..new` 변경 파일을 쓴다. pass Goal review로 attempt·병합 없이 done인 Task는 그 pass goal_review run과 그 run이 검토한 `# Task merges` 범위 전체의 변경 파일을 쓴다. `files:`는 경로의 JSON 배열이며 파일은 중복을 제거하고 정렬해 최대 20개를 기록한다. 모든 유효한 `defect_of`는 이 두 완료 경로 중 하나를 가리킨다. R·D id는 각각 한 번만 쓰며 기록 뒤 `defect_of`가 바뀌어도 같은 D id를 다시 쓰지 않고 기록 실패는 WARN이다. 쌍 로더는 R의 `file`과 D의 `files`를 모두 읽어 Task touches와 파일 접두로 대조한다.
+
 implementer 교훈은 prepare에서 로컬 digest.md를 읽어 선택한다. 유형별 When과 현재 작업을 Jev로 판정해 p≥0.7인 유형을 p 내림차순(같으면 count 내림차순·id 순)으로 담고 안내 문단은 항상 넣는다. Jev 실패·비활성이면 count 내림차순·id 순으로 12,000 rune 안에 고르고 실패는 `lessons judge skipped` WARN으로 남긴다. 유형 글과 별도로 모든 *.pairs.md에서 touches와 파일 접두가 맞는 최근 쌍을 `# Lessons from the same files`에 8,000 rune까지 담는다. 특정 Goal 파일만 읽는 것은 아니다.
 
 선택한 정확한 본문은 prepare note lessons_given·lessons_text에 고정해 그 attempt의 모든 implement run에 같은 글을 준다. instructions의 마지막에만 붙이며 reviewer에게 같은 교훈으로 판단을 유도하지 않는다. 제목·경로의 단순 언급보다 현재 요구 행동과 findings에 맞는 교훈을 주려는 선택이다.
 
 #### Digest run
 
-병합 성공 뒤 버퍼 하나의 curateDue 알림과 wake를 보낸다. 알림이 있을 때만 시작 조건을 보고 mergeMu.TryLock 실패만 알림을 되넣는다. roles.curator가 설정되고 ancillary 실행이 허용되며 새 log 쌍이 이전 through보다 20개 이상이고 실행 중인 curate가 없고 새 run을 시작할 수 있어야 한다. 그 밖 불충족은 알림을 버린다. 재시작 때 알림은 비어 있고 실패한 curate의 별도 재시도·backoff는 없다. 재빌드 교체도 curate 완료를 기다리지 않으며 재빌드로 중단된 curate run은 interrupted로 닫는다.
+implementer 쌍은 Task 병합 성공 자리에서, reviewer 쌍은 R·D를 append한 Goal review 결과 저장·Goal 동기화 자리에서 같은 버퍼 하나의 curateDue 알림과 wake를 보낸다. 알림이 있을 때만 시작 조건을 보고 mergeMu.TryLock 실패만 알림을 되넣는다. roles.curator가 설정되고 ancillary 실행이 허용되며 새 log 쌍이 이전 through보다 20개 이상이고 실행 중인 curate가 없고 새 run을 시작할 수 있어야 한다. 그 밖 불충족은 알림을 버린다. 재시작 때 알림은 비어 있고 실패한 curate의 별도 재시도·backoff는 없다. 재빌드 교체도 curate 완료를 기다리지 않으며 재빌드로 중단된 curate run은 interrupted로 닫는다.
 
 curate는 슬롯 밖 stage curate, 대상은 마지막 쌍의 Task이며 별도 Goal·후보·review·gate는 없다. packet에 현재 digest와 log 순 새 쌍·새 through를 주고 tool은 submit_digest 하나뿐이다. snapshot 뒤 쌓인 쌍은 다음 batch로 남긴다. 분류와 문장은 curator가 만들며 이 run은 Jev를 호출하지 않는다.
 

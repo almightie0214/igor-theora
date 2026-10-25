@@ -96,7 +96,7 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 
 `submit.dispositions`는 현재 RoundMessage의 `# Findings` 번호마다 finding·action(fixed/rejected)·비어 있지 않은 reason 하나씩이다. `fixed`는 비어 있지 않은 `cause`(깨진 가정·규칙과 그 자리, 같은 원인의 다른 자리 처리)를 더하며 없으면 거절이다. 현재 findings가 없으면 빈 배열이며 이전 attempt의 findings는 의무를 만들지 않는다. `adjacent`는 최대 50개의 file·rule(1/2a/2b)·reason으로 파일 중복을 거부한다. 허용되는 딸린 변경의 내용은 §3.5에서 정한다.
 
-`submit_review.prior`는 엔진이 준 직전 findings 개수의 각 번호마다 finding·resolved·reason 하나씩이다. 없으면 빈 배열이다. unresolved 번호는 정확히 한 새 finding의 reraises로 다시 올리고 resolved 번호는 다시 올리지 않는다. 새 리뷰의 번호는 새로 매기되 reraises가 직전 목록을 연결한다. 확인하지 못한 해결을 닫지 않기 위한 계약이다. resolved는 원인이 닫힌 것이다: fixed는 cause가 가리키는 원인과 finding의 rule이 코드에서 닫힌 것, rejected는 타당한 거절, 설계 review는 위반을 낳은 설계 방식·가정이 바뀌어 새 판본이 rule을 어디에서도 더 위반하지 않는 것이다. 지적된 자리에서 입력만 막거나 예외를 덧댄 수정은 unresolved다. 해결 기준이 하나이므로 prior에는 해결 안의 분류 필드가 없다.
+`submit_review.prior`는 엔진이 준 직전 findings 개수의 각 번호마다 finding·resolved·reason 하나씩이다. 없으면 빈 배열이다. unresolved 번호는 정확히 한 새 finding의 reraises로 다시 올리고 resolved 번호는 다시 올리지 않는다. 새 리뷰의 번호는 새로 매기되 reraises가 직전 목록을 연결한다. 해결 기준은 `roles/reviewer/agent.md`의 "Prior findings and dispositions" 절을 따른다. prior에는 해결 안의 분류 필드가 없다.
 
 `submit_cause.prior`는 `Spec.Cause`의 fixed 번호 집합을 정확히 덮고 각 reason이 비어 있지 않아야 한다. 번호 누락·중복·범위 밖은 tool 오류이며 unresolved의 reason은 `증상만 막음`으로 시작한다. 일반 review의 reraises 규칙은 쓰지 않는다. 엔진은 resolved 값으로만 수용 또는 안내를 정하므로 미해결을 pass verdict로 덮을 수 없다.
 
@@ -166,11 +166,11 @@ instructions는 run 시작의 사본으로 고정한다. 조립 순서는 하네
 6. 해당할 때 `# Operator answer`: 질문과 답.
 7. `# Finish`: 역할에 맞는 종료 tool.
 
-reviewer packet에는 candidate, diff 통계, gate 요약, touches 밖 변경 목록, allowed 밖 변경과 adjacent 대조를 더한다(§3.5). implementer summary는 여러 줄 전체를 `# Implementer claims`로 넣고 사실이 아니라 검증할 주장이라고 명시한다. notes만으로 리뷰 근거를 전달하지 않는다. 후속 리뷰의 `# Prior findings`는 이전 findings·dispositions와 prior/reraises 의무를 준다(§7.3). 코드 예산 측정이 적용되는 프로젝트의 implementer·reviewer에는 `# Code size budget` 규칙을 붙이며 수치·승인 계약은 §3에서 정한다. Goal review·설계 review·Maestro·briefer·curator·retro·설계 대화 packet은 각각 §12·§20의 별도 입력을 쓴다.
+reviewer packet에는 candidate, diff 통계, gate 요약, touches 밖 변경 목록, allowed 밖 변경과 adjacent 대조를 더한다(§3.5). implementer summary는 여러 줄 전체를 `# Implementer claims`로 넣고 사실이 아니라 검증할 주장이라고 명시한다. notes만으로 리뷰 근거를 전달하지 않는다. 후속 리뷰의 `# Prior findings`는 이전 findings·dispositions를 주고 해결 기준은 `roles/reviewer/agent.md`의 "Prior findings and dispositions" 절을 가리킨다(제출 구조는 §7.3). 코드 예산 측정이 적용되는 프로젝트의 implementer·reviewer에는 `# Code size budget` 규칙을 붙이며 수치·승인 계약은 §3에서 정한다. Goal review·설계 review·Maestro·briefer·curator·retro·설계 대화 packet은 각각 §12·§20의 별도 입력을 쓴다.
 
 구현 대화를 복원할 때 첫 user packet의 형식과 base를 검증하지만 그 원문을 reviewer의 현재 작업 권한으로 재사용하지 않는다. 새 reviewer packet은 현재 attempt packet에서 조립한다. 재진입 시 현재 등록 Task를 `a.task`로 받아 `taskPacket`이 spec·allowed를 채우고, run 기록에서 읽은 적용할 Operator answer를 함께 전달한다. 따라서 같은 base의 구현 문맥에 예전 범위가 있어도 현재 등록 정보와 답을 가리지 않으며, base가 다른 구현 packet도 reviewer 입력을 대체하지 않는다. 현재 candidate·diff·gate 결과·이전 findings·dispositions는 리뷰 단계에서 더한다. 구현자 summary의 승인 주장은 등록 Task나 Operator answer를 대신하지 않는다.
 
-`cause` packet은 일반 Task·reviewer packet을 덜어 만드는 대신 다음 자료만 고른다. Goal 맥락, Task spec·allowed, `# Cause check`의 직전 candidate(없으면 attempt base)..submit tree 범위와 diff stat, allowed 밖 변경과 submit adjacent 대조, 현재 round의 findings 전부와 이번 dispositions(cause 포함), 판정할 fixed 번호, 질문과 submit_cause 안내다. 질문은 “이 변경이 지적이 비롯된 원인을 닫아서 지적의 규칙이 적용되는 어디에서도 더 실패하지 않는가”이며, 지적된 입력·줄만 막고 깨진 가정·규칙이 다른 호출 지점·형제 경로에 남아도 미해결이다. gate·예산·동기화 리뷰·implementer claims·이전 attempt와 일반 리뷰 지시는 넣지 않는다. allowed·prior 자료 출력과 일반 리뷰 의무를 분리해 자료만 사용하며 attempt packet·독립 리뷰의 원래 findings는 바꾸지 않는다.
+`cause` packet은 일반 Task·reviewer packet을 덜어 만드는 대신 다음 자료만 고른다. Goal 맥락, Task spec·allowed, `# Cause check`의 직전 candidate(없으면 attempt base)..submit tree 범위와 diff stat, allowed 밖 변경과 submit adjacent 대조, 현재 round의 findings 전부와 이번 dispositions(cause 포함), 판정할 fixed 번호와 `roles/reviewer/agent.md`의 "Prior findings and dispositions" 절을 가리키는 해결 기준 안내다. gate·예산·동기화 리뷰·implementer claims·이전 attempt와 일반 리뷰 지시는 넣지 않는다. allowed·prior 자료 출력과 일반 리뷰 의무를 분리해 자료만 사용하며 attempt packet·독립 리뷰의 원래 findings는 바꾸지 않는다.
 
 allowed가 비어 있지 않고 범위 밖 변경이 있으면 `# Changes outside allowed paths`에 파일별 분류와 adjacent 대조를 표시한다.
 

@@ -253,8 +253,9 @@ func parseDigest(text string) (string, string) {
 }
 
 type lessonPair struct {
-	text, file string
-	order      int
+	text  string
+	files []string
+	order int
 }
 
 // Newest recorded pairs whose file is within a touches prefix, under a separate 8,000-rune budget.
@@ -264,7 +265,7 @@ func selectLessons(task graph.Task, pairs map[string]lessonPair) []string {
 	size := 0
 	for _, id := range ids {
 		pair := pairs[id]
-		if !lessonTouches(task.Touches, pair.file) {
+		if !lessonTouches(task.Touches, pair.files...) {
 			continue
 		}
 		n := utf8.RuneCountInString(pair.text)
@@ -277,9 +278,31 @@ func selectLessons(task graph.Task, pairs map[string]lessonPair) []string {
 	return chosen
 }
 
+func parseLessonPair(block string) (string, lessonPair, error) {
+	id, _, _ := strings.Cut(block, "\n")
+	text := "## " + strings.TrimRight(block, "\n") + "\n\n"
+	_, tail, _ := strings.Cut(text, "\n- file: ")
+	file, _, _ := strings.Cut(tail, "\n")
+	if at := strings.LastIndex(file, ":"); at >= 0 {
+		file = file[:at]
+	}
+	files := []string{file}
+	if _, tail, found := strings.Cut(text, "\n- files: "); found {
+		line, _, _ := strings.Cut(tail, "\n")
+		if err := json.Unmarshal([]byte(line), &files); err != nil {
+			return "", lessonPair{}, err
+		}
+	}
+	return id, lessonPair{text: text, files: files}, nil
+}
+
 func (e *Engine) lessonPairs() (map[string]lessonPair, error) {
+	return lessonPairs(e.lessonsDir())
+}
+
+func lessonPairs(dir string) (map[string]lessonPair, error) {
 	pairs := map[string]lessonPair{}
-	entries, err := os.ReadDir(e.lessonsDir())
+	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return pairs, nil
 	}
@@ -287,25 +310,22 @@ func (e *Engine) lessonPairs() (map[string]lessonPair, error) {
 		return pairs, err
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".pairs.md") {
+		if entry.IsDir() || entry.Name() != "pairs.md" && !strings.HasSuffix(entry.Name(), ".pairs.md") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(e.lessonsDir(), entry.Name()))
+		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
 		if err != nil {
 			return nil, err
 		}
-		for _, block := range strings.Split("\n"+string(data), "\n## L")[1:] {
-			id, _, _ := strings.Cut(block, "\n")
-			text := "## L" + strings.TrimRight(block, "\n") + "\n\n"
-			_, tail, _ := strings.Cut(text, "\n- file: ")
-			file, _, _ := strings.Cut(tail, "\n")
-			if at := strings.LastIndex(file, ":"); at >= 0 {
-				file = file[:at]
+		for _, block := range strings.Split("\n"+string(data), "\n## ")[1:] {
+			id, pair, err := parseLessonPair(block)
+			if err != nil {
+				return nil, err
 			}
-			pairs["L"+id] = lessonPair{text: text, file: file}
+			pairs[id] = pair
 		}
 	}
-	data, err := os.ReadFile(filepath.Join(e.lessonsDir(), "log"))
+	data, err := os.ReadFile(filepath.Join(dir, "log"))
 	if errors.Is(err, os.ErrNotExist) {
 		return pairs, nil
 	}
