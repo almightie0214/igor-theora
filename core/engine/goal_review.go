@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -15,12 +16,25 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+type goalReviewMerge struct {
+	agent.DiffRange
+	Task  graph.Task
+	Files []string
+}
+
+type goalReviewMiss struct {
+	Finding   int    `json:"finding"`
+	Task      string `json:"task"`
+	ReviewRun int64  `json:"review_run"`
+}
+
 type goalReviewResult struct {
-	Needs     string          `json:"needs,omitempty"`
-	Findings  []agent.Finding `json:"findings"`
-	AddedTask string          `json:"added_task,omitempty"`
-	Verdict   string          `json:"verdict"`
-	Summary   string          `json:"summary"`
+	Needs     string           `json:"needs,omitempty"`
+	Findings  []agent.Finding  `json:"findings"`
+	AddedTask string           `json:"added_task,omitempty"`
+	Verdict   string           `json:"verdict"`
+	Summary   string           `json:"summary"`
+	Missed    []goalReviewMiss `json:"missed"`
 }
 
 // Called under mu. Unreviewed Tasks never enter the attempt admission list.
@@ -177,7 +191,10 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 	var packet string
 	var ranges []agent.DiffRange
 	if err == nil {
-		packet, ranges, err = e.goalReviewPacket(ctx, goal, head)
+		packet, a.goalMerges, err = e.goalReviewPacket(ctx, goal, head)
+		for _, merge := range a.goalMerges {
+			ranges = append(ranges, merge.DiffRange)
+		}
 	}
 	if err == nil {
 		err = e.removeTaskTree(ctx, a.worktree, "")
@@ -229,7 +246,11 @@ func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, result a
 		}
 	} else {
 		review := result.Review
-		value := goalReviewResult{Verdict: review.Verdict, Findings: review.Findings, Summary: review.Summary}
+		missed, missedErr := e.goalReviewMissed(writeCtx, a.goalMerges, review.Findings)
+		if missedErr != nil {
+			return missedErr
+		}
+		value := goalReviewResult{Verdict: review.Verdict, Findings: review.Findings, Summary: review.Summary, Missed: missed}
 		if review.Verdict == "changes_requested" {
 			value.Needs, value.AddedTask = "fix", task.ID
 		}
@@ -334,14 +355,14 @@ func (e *Engine) resetGoalReviewResults(ctx context.Context) error {
 }
 
 // Each range is that Task's successful merge, never a continuous Goal diff.
-func (e *Engine) goalReviewPacket(ctx context.Context, goal graph.Goal, head string) (string, []agent.DiffRange, error) {
+func (e *Engine) goalReviewPacket(ctx context.Context, goal graph.Goal, head string) (string, []goalReviewMerge, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Goal review\n\n# Goal\n\nGoal %s: %s\n\n%s\n\nDesign: docs/design/%s.md\n\n%s\n\n# Task\n\nID: goal-review\nTitle: Goal 전체 리뷰\n\n# Repository\n\nMain branch: %s\nHead: %s\n\n# Task merges\n", goal.ID, goal.Title, goal.Spec, goal.ID, goal.Design, e.deps.Branch, head)
 	tasks, err := e.deps.Store.Tasks(ctx, goal.ID)
 	if err != nil {
 		return "", nil, err
 	}
-	var ranges []agent.DiffRange
+	var ranges []goalReviewMerge
 	var files []string
 	for _, task := range tasks {
 		if task.ID == "goal-review" || task.Status != graph.Done {
@@ -359,11 +380,85 @@ func (e *Engine) goalReviewPacket(ctx context.Context, goal graph.Goal, head str
 			return "", nil, err
 		}
 		fmt.Fprintf(&b, "\n%s %s..%s\nTitle: %s\n%s\nFiles:\n%s\n", task.ID, span.From, span.To, task.Title, task.Spec, strings.Join(changed, "\n"))
-		ranges, files = append(ranges, span), append(files, changed...)
+		ranges, files = append(ranges, goalReviewMerge{DiffRange: span, Task: task, Files: changed}), append(files, changed...)
 	}
 	changed := sortedPaths(files)
 	fmt.Fprintf(&b, "\n# Files now\n\n%s\n\n# Finish\n\n검토가 끝나면 `submit_review`를 호출한다.\n", strings.Join(changed, "\n"))
 	return b.String(), ranges, nil
+}
+
+func (e *Engine) goalReviewMissed(ctx context.Context, merges []goalReviewMerge, findings []agent.Finding) ([]goalReviewMiss, error) {
+	missed := make([]goalReviewMiss, 0)
+	for i, finding := range findings {
+		if finding.Severity != "blocking" {
+			continue
+		}
+		merge, err := e.latestGoalMerge(ctx, merges, finding.File)
+		if err != nil {
+			return nil, err
+		}
+		if merge == nil {
+			continue
+		}
+		id, err := e.mergedReviewRun(ctx, merge.Task)
+		if err != nil {
+			return nil, err
+		}
+		missed = append(missed, goalReviewMiss{Finding: i + 1, Task: merge.Task.ID, ReviewRun: id})
+	}
+	return missed, nil
+}
+
+func (e *Engine) latestGoalMerge(ctx context.Context, merges []goalReviewMerge, file string) (*goalReviewMerge, error) {
+	var latest *goalReviewMerge
+	for i := range merges {
+		merge := &merges[i]
+		if !slices.Contains(merge.Files, file) {
+			continue
+		}
+		if latest != nil {
+			after, err := e.deps.Git.IsAncestor(ctx, latest.To, merge.To)
+			if err != nil {
+				return nil, err
+			}
+			if !after {
+				continue
+			}
+		}
+		latest = merge
+	}
+	return latest, nil
+}
+
+func (e *Engine) mergedReviewRun(ctx context.Context, task graph.Task) (int64, error) {
+	runs, err := e.deps.Store.Runs(ctx, ref(task), nil)
+	if err != nil {
+		return 0, err
+	}
+	attempt := 0
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if attempt == 0 {
+			if run.Stage != "merge" || run.Status != "succeeded" {
+				continue
+			}
+			var value mergeResult
+			if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+				return 0, err
+			}
+			if value.New == task.MergedCommit {
+				attempt = run.Attempt
+			}
+			continue
+		}
+		if run.Attempt != attempt || run.Stage == "prepare" {
+			break
+		}
+		if run.Stage == "review" && run.Status == "succeeded" && run.ParentRun == 0 {
+			return run.ID, nil
+		}
+	}
+	return 0, nil
 }
 
 func (e *Engine) taskGoalReview(ctx context.Context, task graph.Task) (*goalReviewResult, error) {

@@ -8,11 +8,116 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 )
+
+func TestGoalReviewMissed(t *testing.T) {
+	t.Parallel()
+	for _, last := range []string{"t1", "t2", "pass"} {
+		t.Run(last, func(t *testing.T) {
+			t.Parallel()
+			checkGoalReviewMissed(t, last)
+		})
+	}
+}
+
+func checkGoalReviewMissed(t *testing.T, last string) {
+	f := newFixture(t, twoReviewTasks(), nil)
+	first := "t1"
+	if last == "t1" {
+		first = "t2"
+	}
+	other := "t2"
+	if first == "t2" {
+		other = "t1"
+	}
+	base := f.base
+	early := f.commit(map[string]string{"shared.txt": "early\n", first + ".txt": "early\n"})
+	// An unrelated main change must not be attributed to either Task.
+	outside := f.commit(map[string]string{"outside.txt": "unrelated\n"})
+	late := f.commit(map[string]string{"shared.txt": "late\n", other + ".txt": "late\n"})
+	f.moveMain(late)
+	// Store later publication first, so run IDs and start order disagree with Git ancestry.
+	lateReview := seedMissedTask(f, other, outside, late)
+	earlyReview := seedMissedTask(f, first, base, early)
+	ids := map[string]int64{first: earlyReview, other: lateReview}
+	findings := []agent.Finding{
+		{Severity: "minor", File: "shared.txt", Summary: "Minor", Reason: "Advice"},
+		{Severity: "blocking", File: "shared.txt", Summary: "Shared", Reason: "Defect", Rule: "DESIGN §14"},
+		{Severity: "blocking", File: "t1.txt", Summary: "First", Reason: "Defect", Rule: "DESIGN §14"},
+		{Severity: "blocking", File: "t2.txt", Summary: "Second", Reason: "Defect", Rule: "DESIGN §14"},
+		{Severity: "blocking", File: "outside.txt", Summary: "Outside", Reason: "Defect", Rule: "DESIGN §14"},
+	}
+	verdict := "changes_requested"
+	want := []goalReviewMiss{{Finding: 2, Task: other, ReviewRun: ids[other]}, {Finding: 3, Task: "t1", ReviewRun: ids["t1"]}, {Finding: 4, Task: "t2", ReviewRun: ids["t2"]}}
+	if last == "pass" {
+		verdict, findings, want = "pass", findings[:1], []goalReviewMiss{}
+	}
+	review := agent.Review{Verdict: verdict, Findings: findings, Summary: "Goal verdict", Prior: []agent.PriorFinding{}}
+	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requireText(t, requestText(req), "# Goal review", first+" "+base+".."+early, other+" "+outside+".."+late)
+		return response(toolCall("submit_review", review)), nil
+	})
+	f.until(func() bool { return f.e.goalReview != nil })
+	f.waitJobs()
+	runs := f.runs("goal-review")
+	if len(runs) != 1 || runs[0].Status != "succeeded" {
+		t.Fatalf("Goal review failed: %+v; %s", runs, f.log.String())
+	}
+	var value struct {
+		goalReviewResult
+		Missed json.RawMessage `json:"missed"`
+	}
+	if err := json.Unmarshal([]byte(runs[0].Result), &value); err != nil {
+		t.Fatal(err)
+	}
+	var missed []goalReviewMiss
+	if err := json.Unmarshal(value.Missed, &missed); err != nil || !reflect.DeepEqual(missed, want) {
+		t.Fatalf("missed = %s, want %+v: %v", value.Missed, want, err)
+	}
+	if value.Verdict != verdict || !reflect.DeepEqual(value.Findings, findings) || value.Summary != review.Summary {
+		t.Fatalf("review changed: %+v", value.goalReviewResult)
+	}
+	if (value.Needs == "fix") != (verdict == "changes_requested") {
+		t.Fatalf("fix flow changed: %+v", value.goalReviewResult)
+	}
+}
+
+func seedMissedTask(f *fixture, task, from, to string) int64 {
+	f.transition(task, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition(task, graph.Event{Kind: graph.AttemptStarted})
+	writeMissedRun(f, task, 1, "review", "succeeded", "", `{"verdict":"pass"}`)
+	f.transition(task, graph.Event{Kind: graph.AttemptFailed, Failure: graph.MergeRaced, MaxAttempts: 3})
+	f.transition(task, graph.Event{Kind: graph.AttemptStarted})
+	writeMissedRun(f, task, 2, "prepare", "succeeded", "", `{}`)
+	writeMissedRun(f, task, 2, "review", "failed", graph.ReviewRejected, `{"verdict":"changes_requested"}`)
+	var passed int64
+	if task == "t1" {
+		writeMissedRun(f, task, 2, "review", "succeeded", "", `{"verdict":"pass"}`)
+		passed = writeMissedRun(f, task, 2, "review", "succeeded", "", `{"verdict":"pass"}`)
+	}
+	writeMissedRun(f, task, 2, "merge", "succeeded", "", `{"expected_old":"`+from+`","new":"`+to+`"}`)
+	f.transition(task, graph.Event{Kind: graph.AttemptMerged, Commit: to})
+	// A later run on another attempt cannot have approved this publication.
+	writeMissedRun(f, task, 3, "review", "succeeded", "", `{"verdict":"pass"}`)
+	return passed
+}
+
+func writeMissedRun(f *fixture, task string, attempt int, stage, status string, kind graph.Failure, result string) int64 {
+	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: task, Attempt: attempt, Round: 1, Stage: stage, StartedAt: f.clock.Now()})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := f.db.FinishRun(f.ctx, id, status, kind, result, store.Usage{}, f.clock.Now()); err != nil {
+		f.t.Fatal(err)
+	}
+	return id
+}
 
 func twoReviewTasks() []graph.Task {
 	return []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}
