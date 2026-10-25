@@ -36,11 +36,22 @@ func (g childMixedTickGit) LatestDesignHash(context.Context, string, string) (st
 }
 
 func caseChildMixedTickFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		failure error
+	}{
+		{"actual failure", errors.New("design observation failed")},
+		{"independent deadline", context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkChildMixedTickFailure(t, tc.failure) })
+	}
+}
+
+func checkChildMixedTickFailure(t *testing.T, failure error) {
 	h, _ := newHostFixture(t)
 	parent := contractContext(t)
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	failure := errors.New("design observation failed")
 	build := h.build
 	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
 		deps, close, err := build(ctx, cfg, logger)
@@ -79,7 +90,7 @@ func caseChildMixedTickFailure(t *testing.T) {
 		t.Fatal("host Leave or shutdown lost the Tick failure", err)
 	}
 	code, childErr := runChild(ctx, entry.Path, err)
-	if code != 1 || !errors.Is(childErr, failure) {
+	if code != 1 || !errors.Is(childErr, failure) || errors.Is(childErr, context.Canceled) {
 		t.Fatal("child accepted an actual Tick failure as normal shutdown", code, childErr)
 	}
 }

@@ -409,7 +409,7 @@ func (e *Engine) collect(ctx context.Context) error {
 				} else {
 					delete(e.active, key)
 				}
-				return result.err
+				return workerError(result.err)
 			}
 			delete(e.active, key)
 			if e.stopping && result.event.Failure == graph.Interrupted && !j.userStop {
@@ -448,7 +448,7 @@ func (e *Engine) applyCompleted(ctx context.Context, task graph.Task, result out
 			return err
 		}
 	}
-	return result.err
+	return workerError(result.err)
 }
 
 // Selects startup entries once, then ticks only on wake; waits at most 30 seconds for model requests and child processes to stop.
@@ -516,6 +516,9 @@ type runFault struct {
 func (e *runFault) Unwrap() []error { return e.causes }
 
 func runFailure(ctx context.Context, err error) error {
+	if fault, ok := err.(*workerFault); ok {
+		return runFailure(context.WithoutCancel(ctx), fault.error)
+	}
 	var causes []error
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		causes = joined.Unwrap()
@@ -524,7 +527,7 @@ func runFailure(ctx context.Context, err error) error {
 	} else {
 		// database/sql can report its automatic rollback; SQLite reports SQLITE_INTERRUPT (9).
 		code, ok := err.(interface{ Code() int })
-		if err == context.Canceled || ctx.Err() != nil && (err == context.DeadlineExceeded || err == sql.ErrTxDone || ok && code.Code() == 9) {
+		if err == context.Canceled || ctx.Err() != nil && (err == sql.ErrTxDone || ok && code.Code() == 9) {
 			return nil
 		}
 		return err
@@ -538,7 +541,7 @@ func runFailure(ctx context.Context, err error) error {
 	if len(failures) == 0 {
 		return nil
 	}
-	if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+	if !errors.Is(err, context.Canceled) {
 		return err
 	}
 	return &runFault{err, failures}

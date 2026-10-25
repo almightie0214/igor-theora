@@ -125,6 +125,66 @@ func checkRestartTickResult(t *testing.T, f *fixture, err error, tc restartTickC
 	}
 }
 
+func caseRestartWorkerErrors(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		cause error
+		mixed bool
+	}{
+		{"record deadline", nil, false},
+		{"cancel and record deadline", nil, true},
+		{"record interrupt", tickDBError(9), false},
+		{"record rolled back", sql.ErrTxDone, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, nil, nil)
+			chat, turn, err := f.db.AddDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "work"}, f.clock.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.e.Reset(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A zero-duration independent write context expires deterministically before the store call.
+			writeCtx, cancel := context.WithTimeout(context.WithoutCancel(f.ctx), 0)
+			err = f.db.FinishRun(writeCtx, run, "succeeded", "", "{}", store.Usage{}, f.clock.Now())
+			cancel()
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatal("record did not time out", err)
+			}
+			cause := tc.cause
+			if cause == nil {
+				cause = err
+			}
+			result := cause
+			if tc.mixed {
+				result = errors.Join(context.Canceled, result)
+			}
+			j := &backgroundJob{cancel: func() {}, done: make(chan error, 1), chatID: chat, turnID: turn, runID: run}
+			j.done <- result
+			f.e.designers = map[int64]*backgroundJob{chat: j}
+			f.e.deps.AfterTick = f.cancel
+			err = f.e.Run(f.ctx)
+			if !errors.Is(err, cause) || errors.Is(err, context.Canceled) || f.ctx.Err() == nil {
+				t.Fatal("Run cancellation hid a worker recording failure", err, cause, f.ctx.Err())
+			}
+			if len(f.e.designers) != 0 || f.e.stopResult != nil {
+				t.Fatal("the worker was not already collected before stop", f.e.designers, f.e.stopResult)
+			}
+			runs, readErr := f.db.ScreenRuns(f.waitCtx, []int64{run})
+			if readErr != nil || len(runs) != 1 || runs[0].Status != "running" {
+				t.Fatal("timed-out recording unexpectedly completed", runs, readErr)
+			}
+		})
+	}
+}
+
 func checkRestartWaitError(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
