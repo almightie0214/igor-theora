@@ -144,7 +144,7 @@ Goal의 마지막 미완료 Task라면 성공 merge 결과 저장 뒤 done 전�
 
 **게시 단계와 의도.** merge mutex 안에서 fetch·기존 게시 판정·병합 tree 검사를 한다. `openPull`은 `RemoteBranchHead`로 앞 브랜치 head B를 읽고, B가 있고 올릴 commit X의 조상이 아니면 `JoinCommit(X,B)`로 같은 tree와 두 부모를 가진 commit을 만든다. B 객체가 로컬에 없으면 해당 브랜치를 fetch한 뒤 판정한다. B=X이면 push하지 않으며 그 밖에는 non-force push한다. push 전에 `merge_validated{head:H,commit:X,code,pull:{repo,base,branch}}`를 기록한다. `code`는 Budget commit을 뺀 코드 commit이다. PR 대상 저장소는 `Pulls.Repository()`에서 읽으며 별도의 설정 복사본으로 대조하지 않는다.
 
-PR은 기록한 base·branch의 전체 목록에서 같은 저장소의 PR만 찾는다. 목록이 한도에 닿으면 잘렸을 수 있으므로 미병합·열린 PR 없음·걸린 열린 PR 없음을 확정하지 않고 오류로 둔다. 새 PR도 열지 않는다. 이 attempt의 PR은 head가 이 attempt의 기록 commit 또는 그 후손인 PR이다. 열린 PR을 이어 쓰고, 열린 PR이 없더라도 이 attempt의 병합된 PR이 있으면 새 PR을 만들지 않고 게시 판정으로 돌아간다. 병합되지 않은 채 닫힌 이전 PR만 있으면 새 PR을 연다. 제목은 `T-<n> | <Task 제목>`, 본문은 Goal 번호·제목, `<goal>/<task>`, attempt이며 issue 연결은 넣지 않는다. gh 호출의 `CommandResult`는 merge run note에 남긴다. `AutoMerge(n,X)`는 `--auto --merge --match-head-commit X`로 head와 병합 방식을 고정한다. 게시 단계의 경합 한도는 단계마다 4회다. 병합 tree gate의 무관한 패키지 실패 재실행은 §4.8대로 merge run 전체에서 한 번이며, PR 재게시가 이 허용량을 새로 만들지 않는다. PR 생성·auto-merge 요청 실패는 오류로 반환한다.
+PR은 기록한 base·branch의 전체 목록에서 같은 저장소의 PR만 찾는다. 목록이 한도에 닿으면 잘렸을 수 있으므로 미병합·열린 PR 없음·걸린 열린 PR 없음을 확정하지 않고 오류로 둔다. 새 PR도 열지 않는다. 이 attempt의 PR은 head가 이 attempt의 기록 commit 또는 그 후손인 PR이다. 열린 PR을 이어 쓰고, 열린 PR이 없더라도 이 attempt의 병합된 PR이 있으면 새 PR을 만들지 않고 게시 판정으로 돌아간다. 병합되지 않은 채 닫힌 이전 PR만 있으면 새 PR을 연다. 제목은 `T-<n> | <Task 제목>`, 본문은 Goal 번호·제목, `<goal>/<task>`, attempt이며 issue 연결은 넣지 않는다. gh 호출의 `CommandResult`는 merge run note에 남긴다. `AutoMerge(n,X)`는 `--auto --merge --match-head-commit X`로 head와 병합 방식을 고정한다. 게시 단계의 경합 한도는 단계마다 4회다. 병합 tree gate의 무관한 패키지 실패 재실행은 §4.8대로 merge run 전체에서 한 번이며, PR 재게시가 이 허용량을 새로 만들지 않는다. PR 생성·auto-merge 요청 실패는 취소가 아니면 아래의 저장소 거부 질문으로 보낸다.
 
 무변경 candidate가 이미 main에 있고 병합 tree 재검사가 필요하지 않거나, 검사한 병합 결과가 현재 main과 같으면 새 PR 없이 H..H로 완료한다. 기록된 PR 의도가 있으면 먼저 auto-merge 끄기·새 fetch·게시 판정을 거쳐 실제 착륙을 우선하며, 미병합과 꺼짐이 확인된 경우에만 무변경 완료로 간다. 확인 오류는 게시 불명확이며 무변경이라는 이유로 우회하지 않는다.
 
@@ -152,9 +152,13 @@ PR은 기록한 base·branch의 전체 목록에서 같은 저장소의 PR만 �
 
 이 attempt의 PR이 `MERGED`이고 그 merge commit이 fetch한 main에 포함되며, 같은 브랜치에 auto-merge가 걸린 열린 PR이 없어야 게시다. 걸린 열린 PR이 있으면 끄고 다시 확인한 뒤에만 게시로 인정한다. 결과 `new`는 실제 merge commit, `expected_old`는 그 commit의 첫 부모이므로 기다리는 동안 들어온 다른 Task의 변경을 이 Task 범위에 넣지 않으며 squash 병합도 판정한다. PR head가 기록 commit의 후손이면 사람이 더한 commit을 WARN과 note로 남기고 게시로 받는다. head 객체가 없으면 조상 판정 전에 `FetchPullHead(remote,n)`로 확보한다. 브랜치가 지워진 뒤에도 PR head ref로 받을 수 있다. 받기 실패, 조회 실패, 병합됐으나 main 포함을 확인하지 못한 경우는 미병합이 아니라 판정 오류다. 이전 attempt의 head가 현재 기록의 후손이 아니면 이 attempt에 섞지 않는다.
 
-**기다림.** 게시 뒤 같은 merge run이 mutex를 놓고 주입 `Clock.Wait`로 30초마다 fetch·`pullLanded`를 실행한다. 게시면 mutex 안에서 성공 결과 저장 뒤 done으로 간다. `OPEN`이고 `BEHIND`·`DIRTY`이거나 PR head가 마지막 기록 commit과 다르면 새 게시 단계에서 새 main 위에 병합·gate하고 같은 PR 브랜치를 갱신한다. 그 사이 병합되면 새 PR을 만들지 않고 판정으로 돌아간다. 나머지 미병합은 상한 없이 기다리며 조회 실패는 run당 종류별 WARN 한 번만 남기고 다음 확인으로 간다. 기다리는 merge도 Task 슬롯을 쓰지만 mutex는 점유하지 않아 다른 Task의 게시가 진행된다.
+**기다림.** 게시 뒤 같은 merge run이 mutex를 놓고 주입 `Clock.Wait`로 30초마다 fetch·`pullLanded`를 실행한다. 게시면 mutex 안에서 성공 결과 저장 뒤 done으로 간다. `OPEN`이고 `BEHIND`·`DIRTY`이거나 PR head가 마지막 기록 commit과 다르면 새 게시 단계에서 새 main 위에 병합·gate하고 같은 PR 브랜치를 갱신한다. 그 사이 병합되면 새 PR을 만들지 않고 판정으로 돌아간다. 현재 열린 PR의 필수 검사는 `pr checks --required --json name,bucket,link`의 bucket으로 판정한다. `fail`·`cancel`은 아래의 원격 검사 실패로, 기다리던 이 attempt의 PR이 병합 없이 `CLOSED`가 되면 저장소 거부 질문으로 간다. 나머지 미병합은 상한 없이 기다리며 조회 실패는 run당 종류별 WARN 한 번만 남기고 다음 확인으로 간다. 기다리는 merge도 Task 슬롯을 쓰지만 mutex는 점유하지 않아 다른 Task의 게시가 진행된다.
 
-**성공 밖으로 떠나기.** 취소(정지·교체·엔진 끄기)·충돌 또는 병합 tree 실패·소모 실패 등으로 게시 단계나 기다림을 떠나면 결과 기록 전에 취소와 무관한 30초 context로 이 attempt의 열린 PR auto-merge를 끄고, `pullLanded`와 목록의 `autoMergeRequest`로 확인한다. 게시가 확인되면 성공으로 마친다. 미병합이고 auto-merge가 비었으면 원래 결과를 기록한다. 끄기·확인 실패나 게시 판정 오류면 `interrupted`와 `publication_unknown: true`로 running과 자료를 유지한다. 성공 경로는 이미 걸린 열린 PR 없음을 확인했으므로 별도로 끄지 않는다. 기다리는 merge는 교체 안전 경계가 아니며 §15.4의 3분 상한에서 취소·끄기를 거친 뒤 새 엔진이 재진입한다. 프로세스가 죽어 끄지 못한 동안 병합되면 재진입이 같은 게시 판정으로 done을 기록한다.
+**성공 밖으로 떠나기.** 취소(정지·교체·엔진 끄기)·충돌 또는 병합 tree 실패·원격 필수 검사 실패·저장소 거부 질문·소모 실패 등으로 게시 단계나 기다림을 떠나면 결과 기록 전에 취소와 무관한 30초 context로 이 attempt의 열린 PR auto-merge를 끄고, `pullLanded`와 목록의 `autoMergeRequest`로 확인한다. 게시가 확인되면 성공으로 마친다. 미병합이고 auto-merge가 비었으면 원래 결과를 기록한다. 끄기·확인 실패나 게시 판정 오류면 `interrupted`와 `publication_unknown: true`로 running과 자료를 유지한다. 성공 경로는 이미 걸린 열린 PR 없음을 확인했으므로 별도로 끄지 않는다. 기다리는 merge는 교체 안전 경계가 아니며 §15.4의 3분 상한에서 취소·끄기를 거친 뒤 새 엔진이 재진입한다. 프로세스가 죽어 끄지 못한 동안 병합되면 재진입이 같은 게시 판정으로 done을 기록한다.
+
+**원격 필수 검사 실패.** 로컬 gate 정의 유무와 무관하게 위의 auto-merge 끄기·게시 확인을 마친 뒤 별도 gate run을 열어 실패를 기록한다. 출력은 빈 `gate.Report`의 엔진 판정으로 `원격 필수 검사 실패 (PR #<n>)`와 실패한 검사 이름·bucket·링크를 적으며 실행하지 않은 gate 명령 행은 만들지 않는다. Actions `/actions/runs/<id>/` 링크의 `run view <id> --log-failed` 출력을 붙이고, 잘림은 오류 대신 표시한다. 실제 실행한 checks·실패 로그 gh 호출의 argv·exit·출력은 그 gate run note의 `CommandResult`로 남긴다. gate 명령이 없으므로 무관한 Go 패키지 재실행 판정은 적용하지 않는다. continuation 생성은 병합 tree gate 실패와 같은 경계이며 `continue{base:H,candidate:code,gate_run}`으로 §4.8의 round와 상한을 따른다.
+
+**저장소 거부 질문.** PR 생성·auto-merge 요청 실패(취소 제외) 또는 기다리던 PR의 미병합 닫힘은 끄기·확인 뒤 merge의 `needs_input`으로 끝낸다. `a.question`과 merge result의 `question`에는 고정 문구로 호출 이름·gh exit code·PR 링크와 저장소 설정(auto-merge·merge commit 허용·권한·검사)을 고친 뒤 답하면 같은 attempt의 merge를 다시 한다는 안내를 넣는다. 생성 실패로 PR 링크가 없으면 대상 저장소의 PR 목록 링크를 쓴다. gh stderr 원문은 질문에 넣지 않고 merge run의 gh 호출 note로 안내한다. Maestro가 먼저 보되 저장소 설정은 사람 소유 환경이므로 사람에게 넘긴다. 답 뒤에는 worktree·PR을 유지한 같은 attempt의 merge로 재진입하며, 닫힌 PR만 있으면 같은 브랜치에 새 PR을 연다.
 
 merge queue를 쓰는 base는 지원하지 않는다. 큐에서는 auto-merge 끄기가 효과 없이 성공할 수 있기 때문이다. up-to-date 보호 규칙을 쓰면 다른 PR이 병합될 때마다 새 게시와 원격 검사가 반복될 수 있다. PR은 닫지 않고 원격 브랜치도 지우지 않으며, 다음 게시는 같은 열린 PR을 이어 쓴다. 삭제는 저장소의 자동 브랜치 삭제 설정과 사람이 맡는다.
 
@@ -180,7 +184,7 @@ run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejec
 - provider 실패 run의 `fail`도 worktree·브랜치·출력을 지우지 않고 salvage를 남긴다. 실패 run은 이력에 남는다. backoff·auth pause는 메모리 상태라 엔진 재시작 시 초기화한다. `canStart`가 풀린 뒤 §4.7로 같은 attempt·round를 잇는다.
 - `budget_exhausted`: 입력·provider 컨텍스트 초과는 attempt 소모 실패이며 auth pause하지 않는다. implementer의 토큰·시간 한도(`budget: "limit"`)만 attempt를 소모하지 않고 `budget_exhausted: ` blocked로 대기한다. 승인 판단은 §3.6, 한도 이월과 agent 예산은 §7.6을 참고한다. `line_budget`은 §4.8의 별도 대기다.
 - `compaction_failed`: planner·delta·checkpoint 상한·축약 결과 검증 실패는 자동 재시도나 조용한 절삭 없이 실패시킨다. compaction 요청의 provider 오류는 같은 provider 분류를 따른다 (§7).
-- `needs_input`: implementer의 `ask_user`로 `blocked`, reason `needs_input: <질문>`이 된다. 답은 가장 최근 needs_input implement run에 `operator_answer` note로 붙고 `Answer` 전이로 ready가 된다. payload의 `Question`·`Answer` 키 대소문자는 그대로이며 여러 답 중 마지막 것을 읽는다. 엔진은 merge needs_input을 만들지 않는다. 답 뒤에는 §4.7처럼 같은 attempt·round의 implement를 잇고, 복원 불가면 같은 attempt의 prepare와 packet의 `# Operator answer`를 쓴다.
+- `needs_input`: implementer의 `ask_user` 또는 PR 착륙의 저장소 거부 질문으로 `blocked`, reason `needs_input: <질문>`이 된다. 답은 가장 최근 needs_input run에 `operator_answer` note로 붙고 `Answer` 전이로 ready가 된다. payload의 `Question`·`Answer` 키 대소문자는 그대로이며 여러 답 중 마지막 것을 읽는다. implement 질문의 답 뒤에는 §4.7처럼 같은 attempt·round의 implement를 잇고, 복원 불가면 같은 attempt의 prepare와 packet의 `# Operator answer`를 쓴다. merge 질문의 답은 같은 attempt·round의 merge를 다시 열어 PR 게시를 판정한다. 질문은 attempt를 소모하지 않는다.
 
 로컬 main 전진·issue 후처리 실패는 Task 실패가 아니다. 마지막 Task의 durable done 뒤 Goal의 모든 Task가 done이면 issue를 닫는 후처리는 §19를 따른다. hosting이 없거나 issue 0이면 진행을 기다리지 않는다.
 
@@ -257,7 +261,7 @@ Refresh 요청·응답 쌍은 기록에만 남고 대화 snapshot·응답 Items�
 | review | 같은 round의 판정 없이 끝난 연속 review 중 model_response가 있는 가장 최근 대화를 잇는다. 없으면 같은 candidate의 새 review다. |
 | merge·capture의 충돌 continue | base=새 head, candidate 비움, previous candidate를 기억하고 round+1 implement를 연다. |
 | merge의 병합 tree continue | base·candidate를 continue에서 복원하고 round+1 implement를 연다. |
-| merge (중첩 gate 포함), continue 없음 | 기록 의도의 종류로 게시를 판정해 기록된 결과로 마친다. PR 미병합이면 열린 PR head=마지막 기록 commit이고 현재 main head=기록 head일 때 `code`로 `budgetCodeCommit`을 복원하고 병합·gate 없이 auto-merge를 다시 걸어 기다린다. 그 밖에는 §4.3-6을 처음부터 실행하며, 판정 오류는 게시 불명확으로 running과 자료를 유지한다. |
+| merge (중첩 gate 포함), continue 없음·저장소 거부 질문 답변 | 기록 의도의 종류로 게시를 판정해 기록된 결과로 마친다. PR 미병합이면 열린 PR head=마지막 기록 commit이고 현재 main head=기록 head일 때 `code`로 `budgetCodeCommit`을 복원하고 병합·gate 없이 auto-merge를 다시 걸어 기다린다. 그 밖에는 §4.3-6을 처음부터 실행하며, 판정 오류는 게시 불명확으로 running과 자료를 유지한다. |
 
 review 대화의 첫 item은 user message이며 `\nDiff: <base>..<candidate>\n`을 포함해야 한다. 아니면 task·attempt·run·사유를 WARN으로 남기고 Task reset 없이 새 packet으로 review한다. 같은 reviewer CacheKey `<goal>/<task>/a<n>/reviewer`, Prior·PriorTarget·Continued를 쓰고 첫 요청 전에 `continued_from` note를 남긴다. interrupted 종료 시 note를 result에도 옮긴다. 중단된 review는 앞의 findings·dispositions를 덮지 않는다. review용 Restart 본문은 “프로세스가 재시작됐다. 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. 같은 diff의 리뷰를 이어서 하고 `submit_review`로 끝내라.”이며 provider 실패 첫 문장 교체도 같다. 예산 이월은 §7.6을 따른다.
 
@@ -293,7 +297,7 @@ run 순서 검사는 `captureWithoutGate`로 `gate: "absent"`가 저장된 captu
 
 #### fix·무변경·병합 tree round
 
-gate·review·병합 tree 실패가 여는 보통 round는 `max_fix_rounds`에 센다. 무변경 fix도 한 round를 쓴다. gate가 연 round에서 변경 없이 submit하면 같은 candidate로 gate를 다시 한다. review가 연 round는 candidate에 이 attempt의 성공 gate 기록이 남아 있을 때만 gate를 건너뛰고 dispositions를 담아 review로 간다. head sync가 candidate를 바꾸면 이 지름길은 쓸 수 없다.
+gate·review·병합 tree·원격 필수 검사 실패가 여는 보통 round는 `max_fix_rounds`에 센다. 무변경 fix도 한 round를 쓴다. gate가 연 round에서 변경 없이 submit하면 같은 candidate로 gate를 다시 한다. review가 연 round는 candidate에 이 attempt의 성공 gate 기록이 남아 있을 때만 gate를 건너뛰고 dispositions를 담아 review로 간다. head sync가 candidate를 바꾸면 이 지름길은 쓸 수 없다.
 
 병합 tree gate 실패는 아래 세 조건을 모두 만족할 때 같은 merge run·동일 tree에서 한 번만 새 gate run으로 재실행한다. main 경합으로 merge를 반복해도 재실행 허용량은 하나다.
 
@@ -301,7 +305,7 @@ gate·review·병합 tree 실패가 여는 보통 round는 `max_fix_rounds`에 �
 2. 전체 출력에 `[build failed]`·`[setup failed]`가 없고, `FAIL<TAB>` 줄이 하나 이상이며 모두 `FAIL<TAB><import path><TAB><시간>` 형식이다. 단독 FAIL·테스트 개별 FAIL은 이 판정에 쓰지 않는다.
 3. 병합 tree의 go.mod module로 모든 실패 패키지를 저장소 상대 디렉터리로 바꿀 수 있고 어느 디렉터리도 후보 diff의 파일을 담지 않는다. 하위 디렉터리까지 포함한다. 루트 패키지는 루트 파일 변경이 있으면 제외한다. go.mod·go.sum·theora.gate.json 변경도 재실행을 막는다.
 
-재실행 전 `merged_gate_rerun{gate_run,packages}` note를 남긴다. 재실행도 실패하거나 대상이 아니면, 보통 round 상한 미만에서는 merge를 `merged_gate_failed`와 `continue{base:H,candidate:M,gate_run}`으로 닫고 같은 attempt·대화의 round+1 implement로 간다. Task는 running 그대로다. 첫 요청 전에 worktree를 M으로 ff-only 이동하며 이미 M 위에 있으면 유지한다. 판정 불가능한 HEAD는 internal_error다. Budget commit이 있으면 그것을 뺀 코드 병합 commit M을 넘긴다. 상한이면 attempt를 소모한다.
+재실행 전 `merged_gate_rerun{gate_run,packages}` note를 남긴다. 재실행도 실패하거나 대상이 아니면, 보통 round 상한 미만에서는 merge를 `merged_gate_failed`와 `continue{base:H,candidate:M,gate_run}`으로 닫고 같은 attempt·대화의 round+1 implement로 간다. Task는 running 그대로다. 첫 요청 전에 worktree를 M으로 ff-only 이동하며 이미 M 위에 있으면 유지한다. 판정 불가능한 HEAD는 internal_error다. Budget commit이 있으면 그것을 뺀 코드 병합 commit M을 넘긴다. 상한이면 attempt를 소모한다. 원격 필수 검사 실패도 같은 continuation 생성 함수와 round 상한을 쓰며 로컬 gate 정의가 없어도 같다. PR auto-merge 끄기·확인 뒤에 실패 gate run을 기록하고 `candidate`에는 게시 의도의 `code`를 넣는다. 무변경 submit도 한 round를 쓰며, 같은 commit을 다시 게시하면 push 없이 같은 원격 실패가 다음 round를 연다. 원격 검사를 재실행하는 별도 동작은 없고, 일시 실패의 재실행은 사람이 GitHub에서 요청한다. 다음 merge는 auto-merge를 다시 걸어 검사 통과 시 착륙을 기다린다.
 
 그 round에서 변경이 있거나 충돌 commit을 채택했다면 capture sync → 후보 gate → review → merge다. 무변경으로 M을 유지하고 충돌 commit을 채택하지 않았으며 원래 후보 C의 성공 후보 gate 기록이 남아 있으면 후보 gate·review를 생략하고 merge로 간다. capture result에 `skipped: "gate_review_unchanged_after_merged_gate"`를 기록한다. `mergedGateDue`를 유지하므로 H가 그대로여도 merge는 병합 tree gate를 다시 실행한다. 통과 기록이 없으면 후보 gate·review를 생략하지 않는다. 이 무변경 M의 capture sync는 통과 기록과 무관하게 merge에 맡긴다. continue 없이 중단된 merge는 이 지름길이 아니라 §4.3-6부터 다시 판정한다.
 

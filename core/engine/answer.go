@@ -17,7 +17,11 @@ func (e *Engine) answeredImplement(ctx context.Context, task graph.Task) (*attem
 		return nil, err
 	}
 	runs = currentAttemptRuns(runs, task.Attempt)
-	if len(runs) == 0 || runs[len(runs)-1].Stage != "implement" || (runs[len(runs)-1].Failure != graph.NeedsInput && !budgetLimit(runs[len(runs)-1])) {
+	if len(runs) == 0 {
+		return nil, nil
+	}
+	last := runs[len(runs)-1]
+	if (last.Stage != "implement" && last.Stage != "merge") || (last.Failure != graph.NeedsInput && !budgetLimit(last)) {
 		return nil, nil
 	}
 	ok, err := e.hasOperatorAnswer(ctx, runs[len(runs)-1].ID)

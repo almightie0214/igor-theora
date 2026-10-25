@@ -5,11 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -17,202 +14,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-type pullClock struct {
-	Clock
-	waits chan chan struct{}
-}
-
-func (c *pullClock) Wait(ctx context.Context, d time.Duration) error {
-	if d != 30*time.Second {
-		return c.Clock.Wait(ctx, d)
-	}
-	next := make(chan struct{})
-	select {
-	case c.waits <- next:
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	select {
-	case <-next:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-type pullHost struct {
-	mu         sync.Mutex
-	git        Git
-	repo       string
-	pulls      map[string][]gitops.Pull
-	created    int
-	autos      []string
-	disabled   int
-	incomplete bool
-	disableErr error
-	autoErr    error
-	createErr  error
-	onList     func(string)
-	onDisable  func()
-}
-
-func (h *pullHost) Repository() string { return h.repo }
-func (h *pullHost) PullsForBranch(ctx context.Context, base, branch string) ([]gitops.Pull, bool, []gitops.CommandResult, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.onList != nil {
-		h.onList(branch)
-	}
-	var out []gitops.Pull
-	for _, pr := range h.pulls[base+":"+branch] {
-		if pr.State == "OPEN" && !pr.IsCrossRepository {
-			id, err := h.git.RemoteBranchHead(ctx, "fixture", branch)
-			if err != nil {
-				return nil, false, nil, err
-			}
-			if id != "" {
-				pr.HeadRefOid = id
-			}
-		}
-		if pr.IsCrossRepository {
-			out = append([]gitops.Pull{pr}, out...)
-		} else {
-			out = append(out, pr)
-		}
-	}
-	return out, h.incomplete, []gitops.CommandResult{{Argv: []string{"gh", "pr", "list", "--base", base, "--head", branch}, Stdout: "fixture list"}}, nil
-}
-func (h *pullHost) CreatePull(ctx context.Context, base, branch, title, bodyFile string) (int, string, []gitops.CommandResult, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	body, err := os.ReadFile(bodyFile)
-	if err != nil || !strings.Contains(string(body), "g1/") || !strings.HasPrefix(title, "T-") {
-		return 0, "", nil, fmt.Errorf("PR 본문/제목: %s: %v", body, err)
-	}
-	if h.createErr != nil {
-		return 0, "", []gitops.CommandResult{{Argv: []string{"gh", "pr", "create"}, ExitCode: 1}}, h.createErr
-	}
-	h.created++
-	id, err := h.git.RemoteBranchHead(ctx, "fixture", branch)
-	pr := gitops.Pull{Number: h.created, URL: fmt.Sprintf("https://github.com/test/repo/pull/%d", h.created), State: "OPEN", HeadRefOid: id}
-	h.pulls[base+":"+branch] = append(h.pulls[base+":"+branch], pr)
-	return pr.Number, pr.URL, []gitops.CommandResult{{Argv: []string{"gh", "pr", "create"}}}, err
-}
-func (h *pullHost) AutoMerge(ctx context.Context, n int, head string) ([]gitops.CommandResult, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.autos = append(h.autos, head)
-	for key, prs := range h.pulls {
-		for i := range prs {
-			if prs[i].Number == n {
-				_, branch, _ := strings.Cut(key, ":")
-				actual, err := h.git.RemoteBranchHead(ctx, "fixture", branch)
-				if err != nil || actual != head {
-					return nil, fmt.Errorf("auto-merge의 검증 head 불일치: %s/%s: %v", actual, head, err)
-				}
-				prs[i].AutoMergeRequest = &struct{}{}
-				prs[i].HeadRefOid = head
-			}
-		}
-		h.pulls[key] = prs
-	}
-	exit := 0
-	if h.autoErr != nil {
-		exit = 1
-	}
-	return []gitops.CommandResult{{Argv: []string{"gh", "pr", "merge", fmt.Sprint(n), "--auto", "--match-head-commit", head}, ExitCode: exit}}, h.autoErr
-}
-func (h *pullHost) DisableAutoMerge(_ context.Context, n int) ([]gitops.CommandResult, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.disabled++
-	if h.onDisable != nil {
-		h.mu.Unlock()
-		h.onDisable()
-		h.mu.Lock()
-	}
-	if h.disableErr == nil {
-		for key, prs := range h.pulls {
-			for i := range prs {
-				if prs[i].Number == n {
-					prs[i].AutoMergeRequest = nil
-				}
-			}
-			h.pulls[key] = prs
-		}
-	}
-	return []gitops.CommandResult{{Argv: []string{"gh", "pr", "merge", fmt.Sprint(n), "--disable-auto"}}}, h.disableErr
-}
-func (*pullHost) MergePull(context.Context, int, string) ([]gitops.CommandResult, error) {
-	panic("예상하지 않은 MergePull")
-}
-func (*pullHost) RequiredChecks(context.Context, int) ([]gitops.PullCheck, []gitops.CommandResult, error) {
-	panic("예상하지 않은 RequiredChecks")
-}
-func (*pullHost) FailedLog(context.Context, int) (string, bool, []gitops.CommandResult, error) {
-	panic("예상하지 않은 FailedLog")
-}
-
-func newPullFixture(t *testing.T, tasks []graph.Task) (*fixture, *pullHost, *pullClock) {
-	f := newFixture(t, tasks, nil)
-	return attachPullFixture(f)
-}
-
-func attachPullFixture(f *fixture) (*fixture, *pullHost, *pullClock) {
-	f.deps = f.e.deps
-	h := &pullHost{git: f.git, repo: "github.com/test/repo", pulls: map[string][]gitops.Pull{}}
-	c := &pullClock{Clock: f.clock, waits: make(chan chan struct{})}
-	f.deps.Pulls, f.deps.Clock = h, c
-	f.e = New(f.deps)
-	return f, h, c
-}
-func pullWait(t *testing.T, f *fixture, c *pullClock) chan struct{} {
-	return awaitSignal(t, f.waitCtx, c.waits)
-}
-func pullBranch(f *fixture, id string) string { _, b := f.e.taskTree(f.task(id), 1); return b }
-func pullSnapshot(h *pullHost, branch string) gitops.Pull {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.pulls["main:"+branch][0]
-}
-func pullCommitFor(f *fixture, parent string, extra string) string {
-	g := f.git.(*fakeGit)
-	g.state.mu.Lock()
-	defer g.state.mu.Unlock()
-	files := fakeClone(g.state.commits[parent].files)
-	files[extra] = []byte(extra)
-	return g.state.commit([]string{parent}, files, extra)
-}
-func landPull(f *fixture, h *pullHost, branch, old, prHead string, squash bool) string {
-	g := f.git.(*fakeGit)
-	g.state.mu.Lock()
-	parents := []string{old, prHead}
-	if squash {
-		parents = parents[:1]
-	}
-	next := g.state.commit(parents, g.state.commits[prHead].files, "GitHub merge")
-	g.state.remote["main"] = next
-	g.state.mu.Unlock()
-	h.mu.Lock()
-	prs := h.pulls["main:"+branch]
-	prs[0].State, prs[0].HeadRefOid, prs[0].AutoMergeRequest = "MERGED", prHead, nil
-	prs[0].MergeCommit = &struct{ OID string }{next}
-	h.pulls["main:"+branch] = prs
-	h.mu.Unlock()
-	return next
-}
-func lastPullIntent(t *testing.T, f *fixture) mergeValidated {
-	runs := runsAt(f.runs("t1"), "merge")
-	events, err := f.db.Events(f.waitCtx, runs[len(runs)-1].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	values, err := readMergeValidated(events)
-	if err != nil || len(values) == 0 {
-		t.Fatal(values, err)
-	}
-	return values[len(values)-1]
-}
 func pullUnknown(t *testing.T, f *fixture) {
 	runs := runsAt(f.runs("t1"), "merge")
 	run := runs[len(runs)-1]
@@ -220,13 +21,6 @@ func pullUnknown(t *testing.T, f *fixture) {
 		t.Fatal(run, f.task("t1"))
 	}
 }
-func cancelPull(f *fixture) {
-	for _, j := range f.e.active {
-		j.cancel()
-	}
-	f.waitJobs()
-}
-
 func TestPullLanding(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -246,6 +40,8 @@ func TestPullLanding(t *testing.T) {
 		{"prior_attempt", casePullPriorAttempt},
 		{"query_error", casePullQueryError},
 		{"write_error", casePullWriteError},
+		{"remote_checks", casePullRemoteChecks},
+		{"checks_query", casePullChecksQuery},
 		{"result_error", casePullResultError},
 		{"unchanged", casePullUnchanged},
 		{"unchanged_intent", casePullUnchangedIntent},
@@ -692,48 +488,245 @@ func casePullQueryError(t *testing.T) {
 }
 
 func casePullWriteError(t *testing.T) {
-	for _, operation := range []string{"create", "auto"} {
+	for _, operation := range []string{"create", "auto", "closed", "create_cancel", "auto_cancel"} {
 		t.Run(operation, func(t *testing.T) {
-			f, h, _ := newPullFixture(t, oneTask())
-			if operation == "create" {
-				h.createErr = errors.New("저장소 거부")
-			} else {
-				h.autoErr = errors.New("저장소 거부")
+			f, h, c := newPullFixture(t, oneTask())
+			cause := errors.New("저장소 거부")
+			if strings.HasSuffix(operation, "cancel") {
+				cause = context.Canceled
+			}
+			if strings.HasPrefix(operation, "create") {
+				h.createErr = cause
+			} else if operation != "closed" {
+				h.autoErr = cause
 			}
 			f.tick()
+			if operation == "closed" {
+				w := pullWait(t, f, c)
+				h.mu.Lock()
+				h.pulls["main:"+pullBranch(f, "t1")][0].State = "CLOSED"
+				h.mu.Unlock()
+				close(w)
+			}
 			f.waitJobs()
 			run := runsAt(f.runs("t1"), "merge")[0]
-			if run.Failure != graph.InternalError || run.Status != "failed" {
-				t.Fatal("gh 쓰기 오류가 성공 또는 대기로 처리됨", run)
-			}
-			if operation == "auto" && (h.disabled != 1 || pullSnapshot(h, pullBranch(f, "t1")).AutoMergeRequest != nil) {
-				t.Fatal("쓰기 실패 뒤 auto-merge 유지")
-			}
-			events, err := f.db.Events(f.ctx, run.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			found := false
-			want := "gh pr create"
-			if operation == "auto" {
-				want = "--auto"
-			}
-			for _, event := range events {
-				var note struct {
-					GH []gitops.CommandResult `json:"gh"`
+			if strings.HasSuffix(operation, "cancel") {
+				if run.Failure != graph.Interrupted || strings.Contains(run.Result, `"question"`) {
+					t.Fatal(run)
 				}
-				if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
-					t.Fatal(err)
-				}
-				for _, command := range note.GH {
-					found = found || (command.ExitCode == 1 && strings.Contains(strings.Join(command.Argv, " "), want))
-				}
+				return
 			}
-			if !found {
-				t.Fatal("실패한 gh 호출 원문 note 누락", events)
-			}
+			checkPullQuestion(t, f, h, operation)
+			answerPullRefusal(t, f, h, c, operation)
 		})
 	}
+}
+
+func checkPullQuestion(t *testing.T, f *fixture, h *pullHost, operation string) {
+	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+	run := runsAt(f.runs("t1"), "merge")[0]
+	if run.Failure != graph.NeedsInput || run.Status != "failed" || f.task("t1").Attempt != 1 {
+		t.Fatal("저장소 거부가 질문으로 처리되지 않음", run)
+	}
+	var result map[string]any
+	if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
+		t.Fatal(err)
+	}
+	question, _ := result["question"].(string)
+	requireText(t, question, "PR 착륙이 저장소에서 막혔다", "같은 attempt의 merge", "https://github.com/test/repo/")
+	if strings.Contains(question, "저장소 거부") {
+		t.Fatal("질문에 stderr 원문 포함", question)
+	}
+	if operation == "auto" && (h.disabled != 1 || pullSnapshot(h, pullBranch(f, "t1")).AutoMergeRequest != nil) {
+		t.Fatal("쓰기 실패 뒤 auto-merge 유지")
+	}
+	requirePullRefusalNote(t, pullNotes(t, f, run.ID), operation)
+}
+
+func requirePullRefusalNote(t *testing.T, commands []gitops.CommandResult, operation string) {
+	found := false
+	want := "gh pr create"
+	if operation == "auto" {
+		want = "--auto"
+	}
+	if operation == "closed" {
+		want = "pr list"
+	}
+	for _, command := range commands {
+		found = found || ((command.ExitCode == 1 || operation == "closed") && strings.Contains(strings.Join(command.Argv, " "), want) && (operation == "closed" || command.Stderr == "저장소 거부"))
+	}
+	if !found {
+		t.Fatal("실패한 gh 호출 원문 note 누락", commands)
+	}
+}
+
+func answerPullRefusal(t *testing.T, f *fixture, h *pullHost, c *pullClock, operation string) {
+	gates := len(runsAt(f.runs("t1"), "gate"))
+	h.mu.Lock()
+	h.autoErr, h.createErr = nil, nil
+	h.mu.Unlock()
+	if err := f.db.Answer(f.ctx, ref(f.task("t1")), "저장소 설정 수정함", "human"); err != nil {
+		t.Fatal(err)
+	}
+	f.tick()
+	w := pullWait(t, f, c)
+	v := lastPullIntent(t, f)
+	wantCreated := 1
+	if operation == "closed" {
+		wantCreated = 2
+	}
+	if h.created != wantCreated || f.provider.count("t1/implementer") != 1 || f.task("t1").Attempt != 1 || len(runsAt(f.runs("t1"), "gate")) != gates {
+		t.Fatal("답 뒤 새 attempt 또는 implement/PR 반복", f.runs("t1"))
+	}
+	landPull(f, h, v.Pull.Branch, f.base, v.Commit, false)
+	close(w)
+	f.done()
+}
+
+func pullNotes(t *testing.T, f *fixture, run int64) []gitops.CommandResult {
+	events, err := f.db.Events(f.ctx, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var commands []gitops.CommandResult
+	for _, event := range events {
+		var note struct {
+			GH []gitops.CommandResult `json:"gh"`
+		}
+		if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
+			t.Fatal(err)
+		}
+		commands = append(commands, note.GH...)
+	}
+	return commands
+}
+
+func casePullRemoteChecks(t *testing.T) {
+	for _, mode := range []string{"budget_limit", "present_limit", "absent_pass"} {
+		t.Run(mode, func(t *testing.T) { checkPullRemoteChecks(t, mode) })
+	}
+}
+
+func checkPullRemoteChecks(t *testing.T, mode string) {
+	var f *fixture
+	if mode == "budget_limit" {
+		f, _ = autoLineFixture(t, 86, 0)
+	} else {
+		f = newFixture(t, oneTask(), nil)
+	}
+	if mode == "absent_pass" {
+		removeFixtureGate(t, f)
+	}
+	f, h, c := attachPullFixture(f)
+	f.e.deps.Limits.MaxAttempts = 1
+	round, proceed := make(chan string), make(chan struct{})
+	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return writeSubmit("t1.txt", "implemented\n"), nil
+		}
+		select {
+		case round <- requestText(req):
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+		select {
+		case <-proceed:
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+		return response(toolCall("submit", map[string]any{"summary": "원격 검사 실패를 확인함, 무변경", "tests_run": []string{"fixture"}})), nil
+	})
+	f.tick()
+	w := pullWait(t, f, c)
+	v := lastPullIntent(t, f)
+	if mode == "budget_limit" && v.Code == v.Commit {
+		t.Fatal("Budget 입력 없음", v)
+	}
+	pushes := len(f.calls("PushCommit"))
+	gates := len(runsAt(f.runs("t1"), "gate"))
+	h.mu.Lock()
+	h.checks = []gitops.PullCheck{{Name: "CI", Bucket: "fail", Link: "https://github.com/test/repo/actions/runs/42/job/1"}, {Name: "approval", Bucket: "cancel", Link: "https://example.org/check"}}
+	h.onDisable = func() {
+		if len(runsAt(f.runs("t1"), "gate")) != gates {
+			t.Error("auto-merge 끄기 전 gate 기록")
+		}
+	}
+	h.mu.Unlock()
+	close(w)
+	text := awaitSignal(t, f.waitCtx, round)
+	requireText(t, text, "# Round 2", "원격 필수 검사 실패 (PR #1)", "CI | fail", "approval | cancel", "action failure details", "실패 로그 잘림")
+	checkPullRemoteFailure(t, f, h, v, gates)
+	h.mu.Lock()
+	h.onDisable = nil
+	if mode == "absent_pass" {
+		h.checks = []gitops.PullCheck{{Name: "CI", Bucket: "pass"}}
+	}
+	h.mu.Unlock()
+	close(proceed)
+	finishPullChecks(t, f, h, c, mode, pushes)
+}
+
+func checkPullRemoteFailure(t *testing.T, f *fixture, h *pullHost, v mergeValidated, gates int) {
+	merges := runsAt(f.runs("t1"), "merge")
+	var result mergeResult
+	if err := json.Unmarshal([]byte(merges[0].Result), &result); err != nil {
+		t.Fatal(err)
+	}
+	if merges[0].Failure != graph.MergedGateFailed || result.Continue == nil || result.Continue.Candidate != v.Code || result.Continue.Base != v.Head || h.disabled != 1 {
+		t.Fatal(merges, result)
+	}
+	failed := runsAt(f.runs("t1"), "gate")[gates]
+	if failed.ID != result.Continue.GateRun || failed.Failure != graph.MergedGateFailed || strings.Contains(failed.Result, `"commands"`) || strings.Contains(failed.Result, "read_output") {
+		t.Fatal(failed)
+	}
+	notes, err := json.Marshal(pullNotes(t, f, failed.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireText(t, string(notes), `"checks"`, `"ExitCode":8`, `"view"`, `"42"`, `"--log-failed"`, "action failure details")
+}
+
+func finishPullChecks(t *testing.T, f *fixture, h *pullHost, c *pullClock, mode string, pushes int) {
+	if mode != "absent_pass" {
+		f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+		merges := runsAt(f.runs("t1"), "merge")
+		if len(merges) != 2 || merges[1].Failure != graph.MergedGateFailed || strings.Contains(merges[1].Result, `"continue"`) || h.disabled != 2 || f.task("t1").Attempt != 1 {
+			t.Fatal(merges, f.task("t1"), h.disabled)
+		}
+	} else {
+		w := pullWait(t, f, c)
+		last := lastPullIntent(t, f)
+		landPull(f, h, last.Pull.Branch, f.base, last.Commit, false)
+		close(w)
+		f.done()
+	}
+	if (mode != "budget_limit" && len(f.calls("PushCommit")) != pushes) || h.created != 1 || len(h.autos) != 2 {
+		t.Fatal("무변경 재게시가 새 push/PR을 만듦", f.calls("PushCommit"), h.autos)
+	}
+}
+
+func casePullChecksQuery(t *testing.T) {
+	f, h, c := newPullFixture(t, oneTask())
+	f.tick()
+	w := pullWait(t, f, c)
+	v := lastPullIntent(t, f)
+	for i := 0; i < 3; i++ {
+		h.mu.Lock()
+		h.checksErr = errors.New("검사 조회 실패")
+		if i == 2 {
+			h.checksErr = nil
+			h.checks = []gitops.PullCheck{{Name: "CI", Bucket: "pending"}}
+		}
+		h.mu.Unlock()
+		close(w)
+		w = pullWait(t, f, c)
+	}
+	if strings.Count(f.log.String(), "PR 착륙 조회 실패") != 1 || h.disabled != 0 || len(runsAt(f.runs("t1"), "gate")) != 1 {
+		t.Fatal(f.log.String(), f.runs("t1"))
+	}
+	landPull(f, h, v.Pull.Branch, f.base, v.Commit, false)
+	close(w)
+	f.done()
 }
 
 func casePullResultError(t *testing.T) {
@@ -907,5 +900,3 @@ func casePullStoppedSuccess(t *testing.T) {
 		})
 	}
 }
-
-var _ Pulls = (*pullHost)(nil)

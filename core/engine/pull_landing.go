@@ -293,8 +293,13 @@ func (e *Engine) createPull(ctx context.Context, run int64, target pullIntent, n
 		return gitops.Pull{}, err
 	}
 	n, link, records, err := e.deps.Pulls.CreatePull(ctx, target.Base, target.Branch, title, file.Name())
-	err = e.pullCommands(ctx, run, records, err)
-	return gitops.Pull{Number: n, URL: link, HeadRefOid: next, State: "OPEN"}, err
+	if noteErr := e.pullCommands(ctx, run, records, nil); noteErr != nil {
+		return gitops.Pull{}, noteErr
+	}
+	if link == "" && err != nil {
+		link = "https://" + target.Repo + "/pulls"
+	}
+	return gitops.Pull{Number: n, URL: link, HeadRefOid: next, State: "OPEN"}, pullRequestFailure(ctx, "pr create", link, records, err)
 }
 
 func (e *Engine) publishPull(ctx context.Context, a *attemptState, remote, head, next string) (bool, error) {
@@ -327,8 +332,27 @@ func (e *Engine) publishPull(ctx context.Context, a *attemptState, remote, head,
 		return err == nil, err
 	}
 	last := a.validated[len(a.validated)-1]
-	records, err := e.deps.Pulls.AutoMerge(ctx, pr.Number, last.Commit)
-	return true, e.pullCommands(ctx, a.runID, records, err)
+	return true, e.autoPull(ctx, a, pr, last.Commit)
+}
+
+type pullRequestError struct {
+	operation, link string
+	exit            int
+}
+
+func (r *pullRequestError) Error() string {
+	return fmt.Sprintf("PR 착륙이 저장소에서 막혔다 (%s, exit %d, %s). 원문은 이 merge run의 gh 호출 기록 note에 있다. 저장소 설정(auto-merge·merge commit 허용·권한·검사)을 고친 뒤 답하면 같은 attempt의 merge를 다시 한다.", r.operation, r.exit, r.link)
+}
+
+func pullRequestFailure(ctx context.Context, operation, link string, records []gitops.CommandResult, err error) error {
+	if err == nil || ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	exit := -1
+	if len(records) > 0 {
+		exit = records[len(records)-1].ExitCode
+	}
+	return &pullRequestError{operation, link, exit}
 }
 
 func (e *Engine) mergePull(ctx context.Context, a *attemptState) (err error) {
@@ -339,7 +363,17 @@ func (e *Engine) mergePull(ctx context.Context, a *attemptState) (err error) {
 		if err != nil && len(a.validated) > 0 {
 			err = e.leavePull(ctx, a, err)
 		}
+		var checks *pullCheckFailure
+		var request *pullRequestError
+		if errors.As(err, &checks) && ctx.Err() == nil {
+			err = e.remoteGate(ctx, a, checks)
+		} else if errors.As(err, &request) {
+			a.question = request.Error()
+			a.result.(*mergeResult).Question = a.question
+			err = &agent.RunError{Failure: string(graph.NeedsInput), Cause: err}
+		}
 		if err == nil && a.merged != "" {
+			a.question = ""
 			e.advanceLocal(context.WithoutCancel(ctx))
 			e.recordLessons(context.WithoutCancel(ctx), a)
 			// 대기에서 돌아온 성공 결과도 게시 잠금 안에서 저장한다.
@@ -377,7 +411,11 @@ func (e *Engine) waitPull(ctx context.Context, a *attemptState, remote string, w
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			key := err.(*pullReadError).operation
+			var read *pullReadError
+			if !errors.As(err, &read) {
+				return err
+			}
+			key := read.operation
 			if !warned[key] {
 				e.deps.Logger.Warn("PR 착륙 조회 실패", "run", a.runID, "error", err)
 				warned[key] = true
@@ -496,8 +534,7 @@ func (e *Engine) continuePull(ctx context.Context, a *attemptState, head string)
 			return false, err
 		}
 		a.budgetCodeCommit = v.Code
-		records, err := e.deps.Pulls.AutoMerge(ctx, pr.Number, v.Commit)
-		return true, e.pullCommands(ctx, a.runID, records, err)
+		return true, e.autoPull(ctx, a, pr, v.Commit)
 	}
 	return false, nil
 }
@@ -513,7 +550,9 @@ func (err *pullReadError) Unwrap() error { return err.err }
 func (e *Engine) checkWaitingPull(ctx context.Context, a *attemptState, remote string) (again bool, err error) {
 	operation := "fetch"
 	defer func() {
-		if err != nil {
+		var checks *pullCheckFailure
+		var request *pullRequestError
+		if err != nil && !errors.As(err, &checks) && !errors.As(err, &request) {
 			err = &pullReadError{operation, err}
 		}
 	}()
@@ -537,7 +576,22 @@ func (e *Engine) checkWaitingPull(ctx context.Context, a *attemptState, remote s
 	}
 	for _, pr := range pulls {
 		if pr.State == "OPEN" {
-			return pr.HeadRefOid != v.Commit || pr.MergeStateStatus == "BEHIND" || pr.MergeStateStatus == "DIRTY", nil
+			if pr.HeadRefOid != v.Commit || pr.MergeStateStatus == "BEHIND" || pr.MergeStateStatus == "DIRTY" {
+				return true, nil
+			}
+			operation = "pr checks"
+			return false, e.waitingPullChecks(ctx, a, pr)
+		}
+	}
+	for _, pr := range pulls {
+		if pr.State == "CLOSED" {
+			belongs, err := e.attemptPull(ctx, a.validated, *v.Pull, pr)
+			if err != nil {
+				return false, err
+			}
+			if belongs {
+				return false, &pullRequestError{"pr list: PR CLOSED", pr.URL, 0}
+			}
 		}
 	}
 	return true, nil

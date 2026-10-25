@@ -20,6 +20,15 @@ type mergeResult struct {
 	PushError          *int        `json:"push_error,omitempty"`
 	PublicationUnknown bool        `json:"publication_unknown,omitempty"`
 	Gate               string      `json:"gate,omitempty"`
+	Question           string      `json:"question,omitempty"`
+}
+
+func (e *Engine) autoPull(ctx context.Context, a *attemptState, pr gitops.Pull, commit string) error {
+	records, err := e.deps.Pulls.AutoMerge(ctx, pr.Number, commit)
+	if noteErr := e.pullCommands(ctx, a.runID, records, nil); noteErr != nil {
+		return noteErr
+	}
+	return pullRequestFailure(ctx, "pr merge --auto", pr.URL, records, err)
 }
 
 func (e *Engine) merge(ctx context.Context, a *attemptState) error {
