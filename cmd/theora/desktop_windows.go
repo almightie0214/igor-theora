@@ -1,7 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"runtime"
+	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -41,4 +44,243 @@ func desktopNotice(text string) error {
 		return fmt.Errorf("show desktop notice: %w", err)
 	}
 	return nil
+}
+
+// Pointer-sized fields retain the Win32 ABI's native alignment on both architectures.
+type desktopWindowClass struct {
+	size, style                        uint32
+	callback                           uintptr
+	classBytes, windowBytes            int32
+	instance, icon, cursor, background uintptr
+	menu, name                         *uint16
+	smallIcon                          uintptr
+}
+
+type desktopIconData struct {
+	size               uint32
+	window             uintptr
+	id, flags, message uint32
+	icon               uintptr
+	tip                [128]uint16
+	state, stateMask   uint32
+	info               [256]uint16
+	version            uint32
+	infoTitle          [64]uint16
+	infoFlags          uint32
+	guid               [16]byte
+	balloon            uintptr
+}
+
+type desktopMessage struct {
+	window         uintptr
+	message        uint32
+	wParam, lParam uintptr
+	time           uint32
+	point          [2]int32
+	private        uint32
+}
+
+type desktopTrayWindow struct {
+	user, shell            *windows.LazyDLL
+	menu                   func() trayMenu
+	choose                 func(int)
+	mu                     sync.Mutex
+	window, icon, instance uintptr
+	class                  *uint16
+	registered, added      bool
+	data                   desktopIconData
+	err                    error
+}
+
+func desktopTray(menu func() trayMenu, choose func(int)) (func() error, <-chan error, error) {
+	t := &desktopTrayWindow{user: windows.NewLazySystemDLL("user32.dll"), shell: windows.NewLazySystemDLL("shell32.dll"), menu: menu, choose: choose}
+	ready, done := make(chan error, 1), make(chan error, 1)
+	go t.run(ready, done)
+	if err := <-ready; err != nil {
+		<-done
+		return nil, nil, err
+	}
+	var once sync.Once
+	var stopErr error
+	stop := func() error {
+		once.Do(func() {
+			t.mu.Lock()
+			defer t.mu.Unlock()
+			if t.window != 0 {
+				stopErr = t.call("PostMessageW", t.window, 0x10, 0, 0)
+			}
+		})
+		return stopErr
+	}
+	return stop, done, nil
+}
+
+func (t *desktopTrayWindow) call(name string, args ...uintptr) error {
+	result, _, err := t.user.NewProc(name).Call(args...)
+	if result == 0 {
+		return fmt.Errorf("tray %s: %w", name, err)
+	}
+	return nil
+}
+
+func (t *desktopTrayWindow) notify(operation uintptr) error {
+	result, _, err := t.shell.NewProc("Shell_NotifyIconW").Call(operation, uintptr(unsafe.Pointer(&t.data)))
+	if result == 0 {
+		return fmt.Errorf("tray notify %d: %w", operation, err)
+	}
+	return nil
+}
+
+func (t *desktopTrayWindow) initialize() error {
+	png, err := appIcon(32)
+	if err != nil {
+		return err
+	}
+	t.icon, _, err = t.user.NewProc("CreateIconFromResourceEx").Call(uintptr(unsafe.Pointer(&png[0])), uintptr(len(png)), 1, 0x30000, 32, 32, 0)
+	if t.icon == 0 {
+		return fmt.Errorf("tray create icon: %w", err)
+	}
+	t.instance, _, err = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW").Call(0)
+	if t.instance == 0 {
+		return fmt.Errorf("tray module: %w", err)
+	}
+	t.class = windows.StringToUTF16Ptr("TheoraTray")
+	class := desktopWindowClass{style: 8, callback: windows.NewCallback(t.message), instance: t.instance, name: t.class}
+	class.size = uint32(unsafe.Sizeof(class))
+	if err := t.call("RegisterClassExW", uintptr(unsafe.Pointer(&class))); err != nil {
+		return err
+	}
+	t.registered = true
+	t.window, _, err = t.user.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(t.class)), uintptr(unsafe.Pointer(t.class)), 0, 0, 0, 0, 0, 0, 0, t.instance, 0)
+	if t.window == 0 {
+		return fmt.Errorf("tray create window: %w", err)
+	}
+	t.data = desktopIconData{window: t.window, id: 1, flags: 7, message: 0x8001, icon: t.icon}
+	t.data.size = uint32(unsafe.Sizeof(t.data))
+	t.setTip(t.menu().tooltip)
+	if err := t.notify(0); err != nil {
+		return err
+	}
+	t.added = true
+	return nil
+}
+
+func (t *desktopTrayWindow) run(ready, done chan error) {
+	defer close(done)
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := t.initialize(); err != nil {
+		ready <- errors.Join(err, t.close())
+		return
+	}
+	ready <- nil
+	var message desktopMessage
+	for {
+		result, _, err := t.user.NewProc("GetMessageW").Call(uintptr(unsafe.Pointer(&message)), 0, 0, 0)
+		if int32(result) == -1 {
+			t.err = errors.Join(t.err, fmt.Errorf("tray get message: %w", err))
+			break
+		}
+		if result == 0 {
+			break
+		}
+		t.user.NewProc("TranslateMessage").Call(uintptr(unsafe.Pointer(&message)))
+		t.user.NewProc("DispatchMessageW").Call(uintptr(unsafe.Pointer(&message)))
+	}
+	done <- errors.Join(t.err, t.close())
+}
+
+func (t *desktopTrayWindow) message(window uintptr, message uint32, wParam, lParam uintptr) uintptr {
+	switch message {
+	case 0x10:
+		t.user.NewProc("PostQuitMessage").Call(0)
+		return 0
+	case 0x8001:
+		switch uint32(lParam) {
+		case 0x203:
+			t.choose(0)
+		case 0x205, 0x7b:
+			if err := t.popup(window); err != nil {
+				t.err = errors.Join(t.err, err)
+				t.user.NewProc("PostQuitMessage").Call(0)
+			}
+		}
+		return 0
+	}
+	result, _, _ := t.user.NewProc("DefWindowProcW").Call(window, uintptr(message), wParam, lParam)
+	return result
+}
+
+func (t *desktopTrayWindow) setTip(text string) {
+	encoded := windows.StringToUTF16(text)
+	clear(t.data.tip[:])
+	copy(t.data.tip[:len(t.data.tip)-1], encoded)
+}
+
+func (t *desktopTrayWindow) popup(window uintptr) (err error) {
+	model := t.menu()
+	t.setTip(model.tooltip)
+	if err := t.notify(1); err != nil {
+		return err
+	}
+	menu, _, callErr := t.user.NewProc("CreatePopupMenu").Call()
+	if menu == 0 {
+		return fmt.Errorf("tray create menu: %w", callErr)
+	}
+	defer func() { err = errors.Join(err, t.call("DestroyMenu", menu)) }()
+	for i, label := range model.labels {
+		text, err := windows.UTF16PtrFromString(label)
+		if err != nil {
+			return fmt.Errorf("tray label: %w", err)
+		}
+		flags := uintptr(0)
+		if i == 1 && !model.engineEnabled {
+			flags = 1
+		}
+		if err := t.call("AppendMenuW", menu, flags, uintptr(i+1), uintptr(unsafe.Pointer(text))); err != nil {
+			return err
+		}
+	}
+	var point [2]int32
+	if err := t.call("GetCursorPos", uintptr(unsafe.Pointer(&point))); err != nil {
+		return err
+	}
+	// Windows requires foreground ownership for outside clicks to dismiss a tray menu.
+	if err := t.call("SetForegroundWindow", window); err != nil {
+		return err
+	}
+	kernel := windows.NewLazySystemDLL("kernel32.dll")
+	kernel.NewProc("SetLastError").Call(0)
+	selected, _, callErr := t.user.NewProc("TrackPopupMenuEx").Call(menu, 0x182, uintptr(point[0]), uintptr(point[1]), window, 0)
+	if selected == 0 && callErr != windows.ERROR_SUCCESS {
+		return fmt.Errorf("tray track menu: %w", callErr)
+	}
+	if err := t.call("PostMessageW", window, 0, 0, 0); err != nil {
+		return err
+	}
+	if selected >= 1 && selected <= 3 {
+		t.choose(int(selected - 1))
+	}
+	return nil
+}
+
+func (t *desktopTrayWindow) close() error {
+	var err error
+	if t.added {
+		err = t.notify(2)
+	}
+	t.mu.Lock()
+	window := t.window
+	t.window = 0
+	t.mu.Unlock()
+	if window != 0 {
+		err = errors.Join(err, t.call("DestroyWindow", window))
+	}
+	if t.icon != 0 {
+		err = errors.Join(err, t.call("DestroyIcon", t.icon))
+	}
+	if t.registered {
+		err = errors.Join(err, t.call("UnregisterClassW", uintptr(unsafe.Pointer(t.class)), t.instance))
+	}
+	return err
 }
