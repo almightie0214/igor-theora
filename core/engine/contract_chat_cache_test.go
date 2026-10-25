@@ -20,6 +20,7 @@ func caseDesignerChatCacheKeep(t *testing.T) {
 	}
 	t.Run("late collection", checkChatCacheLate)
 	t.Run("next turn", checkChatCacheNext)
+	t.Run("independent join", checkChatCacheIndependentJoin)
 	t.Run("shutdown", checkChatCacheShutdown)
 	for _, mode := range []string{"no ttl", "failed", "stopped", "steered", "compact", "stopping"} {
 		t.Run(mode, func(t *testing.T) { checkChatCacheExcluded(t, mode) })
@@ -302,5 +303,45 @@ func checkChatCacheShutdown(t *testing.T) {
 	designOK(t, err)
 	if !strings.Contains(events[len(events)-1].Payload, `"ka_reads":1`) {
 		t.Fatal("Run returned before Refresh result persisted", events)
+	}
+}
+
+func checkChatCacheIndependentJoin(t *testing.T) {
+	f, waits, sent := newChatCacheFixture(t)
+	call := newCacheCall(t)
+	f.provider.set("/designer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+		sent <- req
+		if req.Refresh {
+			return call.complete(ctx)
+		}
+		r := designAnswer(req, "answer")
+		r.CacheTTL = "5m"
+		return r, nil
+	})
+	first := queueCacheChat(t, f, 0)
+	f.tick()
+	awaitSignal(t, f.waitCtx, sent)
+	collectCacheChat(t, f, first, 0)
+	awaitSignal(t, f.waitCtx, waits)
+	f.clock.advance(cacheRefreshInterval)
+	awaitSignal(t, f.waitCtx, sent)
+	awaitSignal(t, f.waitCtx, call.entered)
+	next := queueCacheChat(t, f, first.ChatID)
+	f.tick()
+	awaitSignal(t, f.waitCtx, call.canceled)
+	other := queueCacheChat(t, f, 0)
+	f.tick()
+	if req := awaitSignal(t, f.waitCtx, sent); req.Refresh || req.RunID != fmt.Sprint(readDesignTurn(t, f, other).RunID) {
+		t.Fatal("another chat did not start its own main request")
+	}
+	collectCacheChat(t, f, other, 0)
+	awaitSignal(t, f.waitCtx, waits)
+	if row := readDesignTurn(t, f, other); row.Answer != "answer" || f.e.designers[other.ChatID] != nil {
+		t.Fatal("another chat's completed job was not collected", row)
+	}
+	close(call.release)
+	finishDesigner(t, f)
+	if row := readDesignTurn(t, f, next); row.Answer != "answer" {
+		t.Fatal("joining chat did not finish after release", row)
 	}
 }

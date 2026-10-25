@@ -107,10 +107,17 @@ func (e *Engine) startChatCache(ctx context.Context, job *backgroundJob) error {
 
 func (e *Engine) stopChatCache(chat int64) {
 	e.chatCacheMu.Lock()
+	worker := e.chatCaches[chat]
+	e.chatCacheMu.Unlock()
+	if worker == nil {
+		return
+	}
+	worker.cancel()
+	// Shutdown must still own this worker while its chat waits outside the map lock.
+	worker.join()
+	e.chatCacheMu.Lock()
 	defer e.chatCacheMu.Unlock()
-	if worker := e.chatCaches[chat]; worker != nil {
-		worker.cancel()
-		worker.join()
+	if e.chatCaches[chat] == worker {
 		delete(e.chatCaches, chat)
 	}
 }

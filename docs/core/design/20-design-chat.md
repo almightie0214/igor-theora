@@ -66,7 +66,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 읽기 시각은 마지막 본 요청 또는 직전 성공 Refresh 시작 + 4분 30초다. 수거 시 이미 지났으면 바로 읽으므로 첫 읽기는 수거보다 이르지 않다. 끝은 run 종료 시각 + worker 시작 때 `ChatKeepMinutes()`로 읽은 현재 `cache.chat_minutes`분(기본 10, 1–60)이며, 진행 중 호출도 이 끝에서 취소한다. 설정을 바꿔도 열린 worker의 끝은 바뀌지 않는다. 오류·failed·`ErrRefreshSkipped`는 WARN 뒤 worker만 끝내며 턴 결과를 바꾸지 않는다.
 
-같은 대화의 다음 턴 job은 `designChatContext`에서 직전 턴을 정하기 전에 worker를 cancel·join한다. 다른 대화의 worker는 남는다. 이어받는 spec은 그 뒤 직전 run의 events를 읽어 마지막 본 요청·응답·시각, 이후 마지막 성공 Refresh 요청·target·시작 시각, 압축 여부를 `PriorCache`로 넘긴다. 따라서 다음 턴 첫 응답도 §7.2의 연속성·KA 기여 조건(TTL `5m`, 마지막 성공 Refresh 시작 뒤 5분 미만 포함)으로 판정하며, 새 packet 턴에는 이 basis가 없다.
+같은 대화의 다음 턴 job은 `designChatContext`에서 직전 턴을 정하기 전에 worker를 cancel·join한다. 다른 대화의 worker는 남는다. 공유 worker map의 잠금 밖에서 합류를 기다려 한 대화의 Refresh 정리가 다른 대화의 실행·완료 수거·dispatch를 막지 않게 한다. 합류가 끝날 때까지 map에 소유권을 남기므로 엔진 종료도 합류 중인 worker를 빠뜨리지 않는다. 이어받는 spec은 그 뒤 직전 run의 events를 읽어 마지막 본 요청·응답·시각, 이후 마지막 성공 Refresh 요청·target·시작 시각, 압축 여부를 `PriorCache`로 넘긴다. 따라서 다음 턴 첫 응답도 §7.2의 연속성·KA 기여 조건(TTL `5m`, 마지막 성공 Refresh 시작 뒤 5분 미만 포함)으로 판정하며, 새 packet 턴에는 이 basis가 없다.
 
 엔진 stop은 처음에 대화방 worker들을 취소하고 마지막 완료 수거 뒤 Store를 놓기 전에 합류한다. 이 worker는 `e.designers`와 `readWorkersActive`에 포함하지 않아 dispatch나 교체 대기를 막지 않는다(§15).
 
