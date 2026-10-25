@@ -46,5 +46,9 @@
   "사용현황": "Usage status",
   "도구 더 보기": "More tools",
   "엔진 메뉴": "Engine menu",
-  "알림": "Notifications"
+  "알림": "Notifications",
+  "콘솔 열기": "Open console",
+  "Theora · 엔진 켜짐": "Theora · Engine on",
+  "Theora · 엔진 꺼짐": "Theora · Engine off",
+  "Theora · 엔진 관측 오류": "Theora · Engine status unavailable"
 }

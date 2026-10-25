@@ -166,7 +166,7 @@ func uiExitFixture(t *testing.T) (*consoleControl, *uiTestClock, context.CancelF
 	writeTestFile(t, runtimePath(c.home, "next"), other)
 	result := make(chan string, 1)
 	go func() {
-		next, err := consoleUIExitWait(ctx, c, nil, f.after)
+		next, err := consoleUIExitWait(ctx, c, nil, f.after, nil)
 		if err != nil {
 			result <- "error: " + err.Error()
 		} else {
@@ -406,6 +406,7 @@ func newUIShutdown(t *testing.T, configure func(*uiShutdownTest)) *uiShutdownTes
 	project, s := projectStore(t)
 	ctx, cancel := context.WithCancel(contractContext(t))
 	c := newConsoleControl(ctx, project, "", newConsoleSignals())
+	c.tray = trayNoop
 	c.shutdownWait = 20 * time.Millisecond
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

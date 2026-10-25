@@ -68,7 +68,10 @@ func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *stor
 	server := &http.Server{Handler: control.handler(uiHandlerControl(s, project, listener.Addr().String(), wake, signals, control)), ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
-	next, exitErr := consoleUIExit(ctx, control, done)
+	stopTray, trayDone, exitErr := control.tray(control.trayMenu, control.traySelect)
+	if exitErr == nil {
+		next, exitErr = consoleUIExit(ctx, control, done, trayDone)
+	}
 	if next != "" {
 		signals.publish(4)
 		_ = (clock{}).Wait(ctx, time.Second)
@@ -78,6 +81,9 @@ func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *stor
 	control.mu.Lock()
 	control.closing = true
 	control.mu.Unlock()
+	if stopTray != nil {
+		exitErr = errors.Join(exitErr, stopTray())
+	}
 	shutdown, stop := context.WithTimeout(context.Background(), control.shutdownWait)
 	defer stop()
 	err = exitErr
@@ -90,23 +96,40 @@ func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *stor
 			err = errors.Join(err, serveErr)
 		}
 	}
-	control.joinWork()
+	err = errors.Join(err, control.joinUI(trayDone))
 	return next, err
 }
 
 func (c *consoleControl) handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c.mu.Lock()
-		if c.closing || c.ctx.Err() != nil {
-			c.mu.Unlock()
+		if !c.admitWork() {
 			uiRequestError(w, r, lang.Text(lang.Current(), "UI가 종료 중입니다"), http.StatusServiceUnavailable)
 			return
 		}
-		c.workWG.Add(1)
-		c.mu.Unlock()
 		defer c.workWG.Done()
 		next.ServeHTTP(w, r)
 	})
+}
+
+func (c *consoleControl) joinUI(tray <-chan error) error {
+	var err error
+	if tray != nil {
+		for result := range tray {
+			err = errors.Join(err, result)
+		}
+	}
+	c.joinWork()
+	return err
+}
+
+func (c *consoleControl) admitWork() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closing || c.ctx.Err() != nil {
+		return false
+	}
+	c.workWG.Add(1)
+	return true
 }
 
 func (c *consoleControl) joinWork() {
@@ -134,14 +157,14 @@ func (u *consoleUIUpdate) ready(state consoleRow, now time.Time) bool {
 	return now.Sub(u.since) >= 15*time.Second
 }
 
-func consoleUIExit(ctx context.Context, c *consoleControl, done <-chan error) (string, error) {
+func consoleUIExit(ctx context.Context, c *consoleControl, done <-chan error, tray <-chan error) (string, error) {
 	return consoleUIExitWait(ctx, c, done, func(delay time.Duration) (<-chan time.Time, func()) {
 		timer := time.NewTimer(delay)
 		return timer.C, func() { timer.Stop() }
-	})
+	}, tray)
 }
 
-func consoleUIExitWait(ctx context.Context, c *consoleControl, done <-chan error, after func(time.Duration) (<-chan time.Time, func())) (string, error) {
+func consoleUIExitWait(ctx context.Context, c *consoleControl, done <-chan error, after func(time.Duration) (<-chan time.Time, func()), tray <-chan error) (string, error) {
 	changes, remove, err := c.signals.subscribeChanges(c.home, []string{"run.state"})
 	if err != nil {
 		return "", err
@@ -172,6 +195,8 @@ func consoleUIExitWait(ctx context.Context, c *consoleControl, done <-chan error
 	check()
 	for {
 		select {
+		case err := <-tray:
+			return "", errors.Join(errors.New("tray loop exited"), err)
 		case err := <-done:
 			return "", err
 		case <-ctx.Done():
