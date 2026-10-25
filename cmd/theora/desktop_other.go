@@ -8,6 +8,6 @@ func desktopHide() error { return errBrowserPlatform }
 
 func desktopNotice(string) error { return errBrowserPlatform }
 
-func desktopTray(func() trayMenu, func(int)) (func() error, <-chan error, error) {
+func desktopTray(func() trayMenu, func(int, string)) (func() error, <-chan error, error) {
 	return func() error { return nil }, nil, nil
 }

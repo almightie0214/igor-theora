@@ -39,7 +39,7 @@ type consoleControl struct {
 	closing           bool
 	shutdownWait      time.Duration
 	logger            *slog.Logger
-	tray              func(func() trayMenu, func(int)) (func() error, <-chan error, error)
+	tray              func(func() trayMenu, func(int, string)) (func() error, <-chan error, error)
 	openApp           func() error
 	openLogin         func(context.Context, string, string) error
 	readCookies       func(context.Context, string) ([]cdpCookie, error)

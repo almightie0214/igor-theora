@@ -32,30 +32,32 @@ func (c *consoleControl) trayMenu() trayMenu {
 	return m
 }
 
-func (c *consoleControl) traySelect(item int) {
+func (c *consoleControl) traySelect(item int, enginePath string) {
 	if !c.admitWork() {
 		return
 	}
 	defer c.workWG.Done()
-	if err := c.trayAction(item); err != nil {
+	if err := c.trayAction(item, enginePath); err != nil {
 		c.logger.Warn("tray action failed", "item", item, "error", err)
 	}
 }
 
-func (c *consoleControl) trayAction(item int) error {
+func (c *consoleControl) trayAction(item int, enginePath string) error {
 	if item == 0 {
 		return c.openApp()
 	}
 	if item != 1 && item != 2 {
 		return nil
 	}
-	menu := c.trayMenu()
-	if !menu.engineEnabled {
+	if item == 2 {
+		enginePath = c.trayMenu().enginePath
+	}
+	if enginePath != "/engine/start" && enginePath != "/engine/stop" {
 		return errors.New("tray engine observation unavailable")
 	}
 	target := consoleTarget{Path: c.home}
-	if item == 1 || menu.enginePath == "/engine/stop" {
-		if _, _, err := c.action(c.ctx, menu.enginePath, []byte("{}"), target); err != nil {
+	if item == 1 || enginePath == "/engine/stop" {
+		if _, _, err := c.action(c.ctx, enginePath, []byte("{}"), target); err != nil {
 			return err
 		}
 	}

@@ -13,6 +13,7 @@ import (
 func TestTrayMenu(t *testing.T) {
 	t.Run("model", trayModelCases)
 	t.Run("actions", trayActionCases)
+	t.Run("changed-state", trayChangedCases)
 	t.Run("closed", trayClosedCases)
 	t.Run("work-join", trayWorkJoin)
 	t.Run("serve-exit", trayServeExit)
@@ -103,9 +104,50 @@ func trayActionCases(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			c.traySelect(tc.item)
+			c.traySelect(tc.item, c.trayMenu().enginePath)
 			if opened != tc.open || started != tc.start || stopped != tc.stop || (len(c.exit) == 1) != tc.exit {
 				t.Fatal("effects", opened, started, stopped, len(c.exit), tc)
+			}
+		})
+	}
+}
+
+func trayChangedCases(t *testing.T) {
+	for _, tc := range []struct {
+		shown, latest, label string
+	}{
+		{"running", "stopped", "엔진 끄기"},
+		{"stopped", "running", "엔진 켜기"},
+	} {
+		t.Run(tc.shown+"-to-"+tc.latest, func(t *testing.T) {
+			testHome(t)
+			_, _, c, _ := writeConsole(t)
+			state := tc.shown
+			c.engineState = func(context.Context, string) (consoleRow, error) { return consoleRow{"state": state}, nil }
+			menu := c.trayMenu()
+			if menu.labels[1] != tc.label || !menu.engineEnabled {
+				t.Fatal("unexpected displayed command", menu)
+			}
+			state = tc.latest
+			if state == "running" {
+				readyConsoleExecution(t, c.home)
+			}
+			c.support = func(context.Context, string) (executionSupport, error) {
+				return executionSupport{Parent: 1, Child: 1}, nil
+			}
+			c.start = func(string, []string, string, string) (int, func() error, error) {
+				t.Error("displayed stop was replaced by engine start")
+				return 0, nil, errors.New("unexpected start")
+			}
+			c.wakeEngine = func(string, string) { t.Error("displayed start was replaced by engine stop") }
+			c.traySelect(1, menu.enginePath)
+			root, err := engineRoot()
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertFileAbsent(t, runtimePath(root, "stop"))
+			if len(c.exit) != 0 {
+				t.Fatal("engine selection requested UI exit")
 			}
 		})
 	}
@@ -124,7 +166,7 @@ func trayClosedCases(t *testing.T) {
 			c.closing = true
 		}
 		for item := 0; item < 3; item++ {
-			c.traySelect(item)
+			c.traySelect(item, "/engine/start")
 		}
 		if len(c.exit) != 0 {
 			t.Fatal("exit after closing")
@@ -144,7 +186,7 @@ func trayWorkJoin(t *testing.T) {
 			loop, joined := make(chan error, 1), make(chan error, 1)
 			failure := errors.New("loop cleanup failed")
 			c.openApp = func() error { close(entered); <-release; return nil }
-			go c.traySelect(0)
+			go c.traySelect(0, "")
 			<-entered
 			cancel()
 			go func() { joined <- c.joinUI(loop) }()
@@ -184,9 +226,9 @@ func trayServeExit(t *testing.T) {
 		t.Run(map[bool]string{false: "off", true: "on"}[running], func(t *testing.T) {
 			testHome(t)
 			stopped := false
-			choices := make(chan func(int), 1)
+			choices := make(chan func(int, string), 1)
 			f := newUIShutdown(t, func(f *uiShutdownTest) {
-				f.c.tray = func(menu func() trayMenu, choose func(int)) (func() error, <-chan error, error) {
+				f.c.tray = func(menu func() trayMenu, choose func(int, string)) (func() error, <-chan error, error) {
 					choices <- choose
 					return trayNoop(menu, choose)
 				}
@@ -201,7 +243,7 @@ func trayServeExit(t *testing.T) {
 				f.c.wakeEngine = func(string, string) { stopped = true }
 			})
 			choose := <-choices
-			choose(2)
+			choose(2, "")
 			f.finish(t, nil, false)
 			if stopped != running {
 				t.Fatal("engine stop", stopped, running)
@@ -210,7 +252,7 @@ func trayServeExit(t *testing.T) {
 	}
 }
 
-func trayNoop(func() trayMenu, func(int)) (func() error, <-chan error, error) {
+func trayNoop(func() trayMenu, func(int, string)) (func() error, <-chan error, error) {
 	return func() error { return nil }, nil, nil
 }
 
@@ -224,7 +266,7 @@ func trayServeJoin(t *testing.T) {
 	defer releaseWork()
 	defer releaseLoop()
 	stop := make(chan struct{})
-	choices := make(chan func(int), 1)
+	choices := make(chan func(int, string), 1)
 	f := newUIShutdown(t, func(f *uiShutdownTest) {
 		f.workEnded = workEnded
 		f.c.openApp = func() error {
@@ -233,7 +275,7 @@ func trayServeJoin(t *testing.T) {
 			close(workEnded)
 			return nil
 		}
-		f.c.tray = func(_ func() trayMenu, choose func(int)) (func() error, <-chan error, error) {
+		f.c.tray = func(_ func() trayMenu, choose func(int, string)) (func() error, <-chan error, error) {
 			choices <- choose
 			done := make(chan error, 1)
 			go func() {
@@ -249,7 +291,7 @@ func trayServeJoin(t *testing.T) {
 				if !closing {
 					t.Error("tray stopped before closing admission")
 				}
-				choose(0)
+				choose(0, "")
 				close(stop)
 				return nil
 			}, done, nil
@@ -265,7 +307,7 @@ func trayServeJoin(t *testing.T) {
 		}
 	})
 	choose := <-choices
-	go choose(0)
+	go choose(0, "")
 	awaitSignal(t, workEntered)
 	f.post(t, "/ui/restart", "{}")
 	awaitSignal(t, stop)
@@ -284,7 +326,7 @@ func trayServeError(t *testing.T) {
 			c := newConsoleControl(ctx, project, "", newConsoleSignals())
 			failure := errors.New("tray failure")
 			started := make(chan struct{})
-			c.tray = func(func() trayMenu, func(int)) (func() error, <-chan error, error) {
+			c.tray = func(func() trayMenu, func(int, string)) (func() error, <-chan error, error) {
 				close(started)
 				if startup {
 					return nil, nil, failure

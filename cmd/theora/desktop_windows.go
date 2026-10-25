@@ -83,7 +83,7 @@ type desktopMessage struct {
 type desktopTrayWindow struct {
 	user, shell            *windows.LazyDLL
 	menu                   func() trayMenu
-	choose                 func(int)
+	choose                 func(int, string)
 	mu                     sync.Mutex
 	window, icon, instance uintptr
 	class                  *uint16
@@ -92,7 +92,7 @@ type desktopTrayWindow struct {
 	err                    error
 }
 
-func desktopTray(menu func() trayMenu, choose func(int)) (func() error, <-chan error, error) {
+func desktopTray(menu func() trayMenu, choose func(int, string)) (func() error, <-chan error, error) {
 	t := &desktopTrayWindow{user: windows.NewLazySystemDLL("user32.dll"), shell: windows.NewLazySystemDLL("shell32.dll"), menu: menu, choose: choose}
 	ready, done := make(chan error, 1), make(chan error, 1)
 	go t.run(ready, done)
@@ -198,7 +198,7 @@ func (t *desktopTrayWindow) message(window uintptr, message uint32, wParam, lPar
 	case 0x8001:
 		switch uint32(lParam) {
 		case 0x203:
-			t.choose(0)
+			t.choose(0, "")
 		case 0x205, 0x7b:
 			if err := t.popup(window); err != nil {
 				t.err = errors.Join(t.err, err)
@@ -259,7 +259,7 @@ func (t *desktopTrayWindow) popup(window uintptr) (err error) {
 		return err
 	}
 	if selected >= 1 && selected <= 3 {
-		t.choose(int(selected - 1))
+		t.choose(int(selected-1), model.enginePath)
 	}
 	return nil
 }
