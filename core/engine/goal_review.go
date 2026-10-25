@@ -106,6 +106,10 @@ func (e *Engine) startGoalReview(ctx context.Context, r graph.TaskRef) error {
 	if err != nil {
 		return err
 	}
+	valid, err := e.designOnMain(ctx, goal)
+	if err != nil || !valid {
+		return err
+	}
 	task, err := e.deps.Store.Task(ctx, r)
 	if err != nil {
 		return err

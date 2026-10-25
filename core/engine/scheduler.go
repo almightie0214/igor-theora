@@ -75,7 +75,7 @@ func (e *Engine) schedule(ctx context.Context) error {
 }
 
 func (e *Engine) admit(ctx context.Context) error {
-	ready, err := e.ready(ctx)
+	ready, err := e.dependencyReady(ctx)
 	if err != nil {
 		return err
 	}
@@ -117,7 +117,11 @@ func (e *Engine) admit(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return e.startCandidates(ctx, ready, plan.Start, plan.Slots)
+	selected, err := e.ready(ctx, ready, plan.Start, plan.Slots)
+	if err != nil {
+		return err
+	}
+	return e.startCandidates(ctx, ready, selected, plan.Slots)
 }
 
 // Admits the non-Task roles before the Task occupancy snapshot.
@@ -156,7 +160,36 @@ func touchWaitsAfterAdmit(candidates []graph.TaskRef, occupied []graph.Task, sta
 	return graph.TouchWaits(waiting, active, shared)
 }
 
-func (e *Engine) ready(ctx context.Context) ([]graph.TaskRef, error) {
+// Only selected groups need a fresh design observation, not work waiting for slots or touches.
+func (e *Engine) ready(ctx context.Context, ready, candidates []graph.TaskRef, slots int) ([]graph.TaskRef, error) {
+	checked := map[string]bool{}
+	var selected []graph.TaskRef
+	for _, group := range compareGroups(ready, candidates) {
+		if len(group) > slots {
+			continue
+		}
+		id := group[0].GoalID
+		valid, seen := checked[id]
+		if !seen {
+			goal, err := e.deps.Store.Goal(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			valid, err = e.designOnMain(ctx, goal)
+			if err != nil {
+				return nil, err
+			}
+			checked[id] = valid
+		}
+		if valid {
+			selected = append(selected, group...)
+			slots -= len(group)
+		}
+	}
+	return selected, nil
+}
+
+func (e *Engine) dependencyReady(ctx context.Context) ([]graph.TaskRef, error) {
 	tasks, edges, err := e.graph(ctx)
 	if err != nil {
 		return nil, err

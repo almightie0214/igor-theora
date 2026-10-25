@@ -54,6 +54,7 @@ func (c Cache) validate() error {
 type Project struct {
 	Path            string `json:"-"`
 	Branch          string `json:"branch"`
+	Landing         string `json:"landing,omitempty"`
 	RoleContracts   string `json:"role_contracts"`
 	HarnessContract string `json:"harness_contract"`
 }
@@ -136,7 +137,7 @@ func Default(projectPath, roleContracts string) Config {
 		cache.KeepAlive[provider] = provider == "claude"
 	}
 	return Config{
-		Project: Project{Path: projectPath, Branch: "main", RoleContracts: roleContracts, HarnessContract: DefaultHarness()},
+		Project: Project{Path: projectPath, Branch: "main", Landing: "push", RoleContracts: roleContracts, HarnessContract: DefaultHarness()},
 		Models:  Models{Shown: []string{}},
 		Retro:   Retro{Every: "1d", At: "09:00"},
 		Cache:   cache,
@@ -321,6 +322,9 @@ func parseKnown(path string, data []byte, unknown []string) (Config, error) {
 	if err := inheritRoles(&cfg.Roles, fields["roles"]); err != nil {
 		return Config{}, err
 	}
+	if cfg.Project.Landing == "" {
+		cfg.Project.Landing = "push"
+	}
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
@@ -406,6 +410,9 @@ func SaveProject(path string, project Project) error {
 	if err := (Config{Project: project}).validateProject(); err != nil {
 		return err
 	}
+	if project.Landing == "push" {
+		project.Landing = ""
+	}
 	data, err := json.MarshalIndent(struct {
 		Project Project `json:"project"`
 	}{project}, "", "  ")
@@ -452,6 +459,9 @@ func (c Config) validateProject() error {
 	}
 	if strings.TrimSpace(c.Project.Branch) == "" {
 		return fmt.Errorf("project.branch must not be empty")
+	}
+	if c.Project.Landing != "" && c.Project.Landing != "push" && c.Project.Landing != "pr" {
+		return fmt.Errorf("project.landing must be push or pr")
 	}
 	return nil
 }

@@ -11,7 +11,7 @@ import (
 
 func (e *Engine) goalRef(goal string) (string, error) { return e.deps.Branch, nil }
 
-// Does not fetch; publication paths refresh the integration head.
+// Does not fetch; publication and admission refresh the integration head.
 func (e *Engine) goalHead(ctx context.Context, goal string) (string, error) {
 	remote, err := e.mainRemote(ctx)
 	if err != nil {
@@ -146,11 +146,13 @@ func (e *Engine) syncGoalDesigns(ctx context.Context) (bool, error) {
 		if !e.retryReady("design/"+card.ID) || !e.mergeMu.TryLock() {
 			continue
 		}
-		err := e.publishGoalDesign(ctx, card, hash)
+		published, err := e.publishGoalDesign(ctx, card, hash)
 		e.unlockMerge()
-		if err != nil {
+		if err != nil || !published {
 			e.retryLater("design/" + card.ID)
-			e.deps.Logger.Warn("design publication failed", "goal", card.ID, "stage", "design", "exit_code", pushExitCode(err))
+			if err != nil {
+				e.deps.Logger.Warn("design publication failed", "goal", card.ID, "stage", "design", "exit_code", pushExitCode(err))
+			}
 		} else {
 			e.retryMu.Lock()
 			delete(e.retryAt, "design/"+card.ID)
@@ -163,35 +165,117 @@ func (e *Engine) syncGoalDesigns(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-func (e *Engine) publishGoalDesign(ctx context.Context, card graph.Goal, hash string) error {
+func (e *Engine) publishGoalDesign(ctx context.Context, card graph.Goal, hash string) (bool, error) {
 	remote, err := e.mainRemote(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := e.refreshMain(ctx, remote); err != nil {
-		return err
+		return false, err
 	}
 	head, err := e.goalHead(ctx, card.ID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	prior, err := e.deps.Git.LatestDesignHash(ctx, card.ID, head)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if prior != hash {
-		tree, err := e.deps.Git.PrepareGoalDesign(ctx, head)
-		if err != nil {
-			return err
+		if e.deps.Pulls != nil {
+			return false, e.publishDesignPull(ctx, card, remote, head, hash)
 		}
-		next, err := e.deps.Git.CommitGoalDesign(ctx, tree, card.ID, card.Design)
+		next, err := e.designCommit(ctx, card, head)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if err := e.publishMain(ctx, remote, next, head); err != nil {
-			return err
+			return false, err
 		}
 	}
 	e.advanceLocal(ctx)
-	return e.deps.Store.SetGoalDesignPublished(ctx, card.ID, card.Design, hash)
+	return true, e.deps.Store.SetGoalDesignPublished(ctx, card.ID, card.Design, hash)
+}
+
+func (e *Engine) designCommit(ctx context.Context, card graph.Goal, head string) (string, error) {
+	tree, err := e.deps.Git.PrepareGoalDesign(ctx, head)
+	if err != nil {
+		return "", err
+	}
+	return e.deps.Git.CommitGoalDesign(ctx, tree, card.ID, card.Design)
+}
+
+func (e *Engine) publishDesignPull(ctx context.Context, card graph.Goal, remote, head, hash string) error {
+	target := pullIntent{Repo: e.deps.Pulls.Repository(), Base: e.deps.Branch, Branch: "theora/design/" + card.ID}
+	pulls, err := e.branchPulls(ctx, 0, target)
+	if err != nil {
+		return err
+	}
+	next := ""
+	for _, pr := range pulls {
+		if pr.State != "OPEN" {
+			continue
+		}
+		if err := e.pullHead(ctx, pr); err != nil {
+			return err
+		}
+		prior, err := e.deps.Git.LatestDesignHash(ctx, card.ID, pr.HeadRefOid)
+		if err != nil {
+			return err
+		}
+		if prior == hash && pr.MergeStateStatus != "BEHIND" && pr.MergeStateStatus != "DIRTY" {
+			next = pr.HeadRefOid
+		}
+		break
+	}
+	if next == "" {
+		next, err = e.designCommit(ctx, card, head)
+		if err != nil {
+			return err
+		}
+	}
+	v := mergeValidated{Head: head, Commit: next, Pull: &target}
+	pr, err := e.openPull(ctx, 0, remote, v, "Design "+card.ID, card.ID+"/design\n", nil, func(v mergeValidated) error {
+		next = v.Commit
+		return nil
+	})
+	if err != nil || pr.Number == 0 {
+		return err
+	}
+	switch pr.MergeStateStatus {
+	case "CLEAN", "HAS_HOOKS", "UNSTABLE":
+		_, err = e.deps.Pulls.MergePull(ctx, pr.Number, next)
+	}
+	return err
+}
+
+// A publication marker is only a retry cache; admission requires a fresh main observation.
+func (e *Engine) designOnMain(ctx context.Context, goal graph.Goal) (bool, error) {
+	if goal.Design == "" {
+		return true, nil
+	}
+	remote, err := e.mainRemote(ctx)
+	if err == nil && remote != "" {
+		err = e.refreshMain(ctx, remote)
+	}
+	if err != nil {
+		e.retryLater("design/" + goal.ID)
+		return false, nil
+	}
+	head, err := e.goalHead(ctx, goal.ID)
+	if err != nil {
+		return false, err
+	}
+	hash, err := e.deps.Git.LatestDesignHash(ctx, goal.ID, head)
+	if err != nil {
+		return false, err
+	}
+	if hash == store.DesignHash(goal.Design) {
+		return true, nil
+	}
+	if err := e.deps.Store.SetGoalDesignPublished(ctx, goal.ID, goal.Design, ""); err != nil {
+		return false, err
+	}
+	e.Wake()
+	return false, nil
 }

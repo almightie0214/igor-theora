@@ -20,6 +20,7 @@ func TestConfigParsing(t *testing.T) {
 		{"ParseMatchesLoad", checkParseMatchesLoad},
 		{"ProjectPathLocation", checkProjectPathLocation},
 		{"ConfigMissingKeysAndInvalidValues", checkConfigMissingKeysAndInvalidValues},
+		{"ProjectLanding", checkProjectLanding},
 		{"ParseGate", checkParseGate},
 		{"UnknownKeys", checkConfigUnknownKeys},
 		{"CacheDefault", checkConfigCacheDefault},
@@ -125,6 +126,7 @@ func TestConfigWrites(t *testing.T) {
 		{"ShownModelsConfig", checkShownModelsConfig},
 		{"AssistantSave", checkAssistantSave},
 		{"FirstSave", checkFirstConfigSave},
+		{"ProjectLanding", checkProjectLandingWrites},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -460,6 +462,8 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 		`{"project":{"role_contracts":"roles"}}`,
 		`{"project":{"harness_contract":"AGENTS.md"}}`, `{"project":{"harness_contract":null}}`,
 		`{"project":{"branch":""}}`,
+		`{"project":{"landing":"other"}}`, `{"project":{"landing":null}}`,
+		`{"project":{"landing":true}}`,
 		`{"tools":{"run_allow":[[]]}}`, `{"tools":{"run_allow":[[""]]}}`,
 		`{"tools":{"run_allow":[["git","\u0000"]]}}`,
 		`[]`, `42`, `{"assistant":null}`, `{"judge":null}`, `{"limits":{"max_attempts":"three"}}`, `null`, `{"project":null}`, `{"limits":{"max_attempts":null}}`,
@@ -472,6 +476,55 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 				t.Fatalf("Parse(%s) needs a current-rule error, got %v", data, err)
 			}
 		})
+	}
+}
+
+func checkProjectLanding(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
+	for _, tc := range []struct{ data, want string }{
+		{`{}`, "push"},
+		{`{"project":{"landing":""}}`, "push"},
+		{`{"project":{"landing":"push"}}`, "push"},
+		{`{"project":{"landing":"pr"}}`, "pr"},
+	} {
+		cfg, err := Parse(path, []byte(tc.data))
+		if err != nil || cfg.Project.Landing != tc.want || len(cfg.Unknown) != 0 {
+			t.Fatalf("Parse(%s) landing=%q unknown=%v err=%v", tc.data, cfg.Project.Landing, cfg.Unknown, err)
+		}
+	}
+}
+
+func checkProjectLandingWrites(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, ".theora", "config", "theora.json")
+	project := Default(root, DefaultRoles(root)).Project
+	for _, landing := range []string{"push", "pr"} {
+		project.Landing = landing
+		if err := SaveProject(path, project); err != nil {
+			t.Fatal(err)
+		}
+		data := assistantData(t, path)
+		var saved struct {
+			Project map[string]json.RawMessage `json:"project"`
+		}
+		if err := json.Unmarshal(data, &saved); err != nil {
+			t.Fatal(err)
+		}
+		if _, present := saved.Project["landing"]; present != (landing == "pr") {
+			t.Fatalf("landing=%s saved=%s", landing, data)
+		}
+		cfg, err := Load(path)
+		if err != nil || cfg.Project.Landing != landing {
+			t.Fatalf("saved landing=%q parsed=%q err=%v", landing, cfg.Project.Landing, err)
+		}
+	}
+	original := assistantData(t, path)
+	project.Landing = "other"
+	if err := SaveProject(path, project); err == nil {
+		t.Fatal("invalid landing saved")
+	}
+	if string(assistantData(t, path)) != string(original) {
+		t.Fatal("invalid landing changed project file")
 	}
 }
 

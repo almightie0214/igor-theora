@@ -28,6 +28,7 @@ type hostingRepository interface {
 type runRepository interface {
 	hostingRepository
 	RefHead(context.Context, string) (string, error)
+	GitHubRepo(context.Context, string) (string, error)
 }
 type gateRepository interface {
 	IntegrationHead(context.Context) (string, error)

@@ -208,6 +208,7 @@ func TestGoalDesignPublication(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"DesignTaskEditsRemainOnMain", caseDesignTaskEditsRemainOnMain},
 		{"DesignPublishFailureIsPerGoal", caseDesignPublishFailureIsPerGoal},
+		{"DesignAdmission", caseDesignAdmission},
 	})
 }
 

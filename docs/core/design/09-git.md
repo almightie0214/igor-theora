@@ -66,7 +66,7 @@ Task당 worktree 하나를 round 사이에 유지한다. done 전이 뒤, 이어
 
 ### 9.4 통합 ref와 게시 형식
 
-Task 통합 대상은 `project.branch` upstream의 remote-tracking head이며 upstream이 없으면 엔진 소유 `refs/theora/<branch>`다. `goalHead`는 저장된 tracking/ref만 읽고 fetch하지 않는다. fetch는 merge 각 시도와 설계 발행 앞에서 하며 엔진 push 성공은 remote-tracking ref도 움직인다. 로컬 모드의 따라잡기는 사용자 branch가 엔진 ref의 자손일 때 CAS로 하고, 갈라지면 상태·WARN을 알리면서 엔진 ref에서 진행한다. 병합·gate·검증 note·게시·결과 저장·done의 순서와 재진입은 §4.3-6 참고.
+Task 통합 대상은 `project.branch` upstream의 remote-tracking head이며 upstream이 없으면 엔진 소유 `refs/theora/<branch>`다. `goalHead`는 저장된 tracking/ref만 읽고 fetch하지 않는다. fetch는 merge 각 시도와 설계 발행 앞, 설계가 있는 Goal의 실제 Task admission·Goal review 시작 앞에서 하며 엔진 push 성공은 remote-tracking ref도 움직인다. 로컬 모드의 따라잡기는 사용자 branch가 엔진 ref의 자손일 때 CAS로 하고, 갈라지면 상태·WARN을 알리면서 엔진 ref에서 진행한다. 병합·gate·검증 note·게시·결과 저장·done의 순서와 재진입은 §4.3-6 참고.
 
 엔진 밖의 표시·시작 검사는 `IntegrationHead(ctx)`로 같은 선택 규칙의 통합 head를 읽는다. upstream을 조회마다 다시 읽으며 fetch하지 않는다. upstream이 없고 엔진 ref도 아직 없으면 엔진 초기화의 `resetMain`과 같은 로컬 브랜치 head를 돌려준다. upstream·ref 조회 오류는 ref 없음으로 다루지 않고 반환한다. 엔진 안의 `goalHead`는 시작 때 정한 upstream을 재시작까지 유지한다 (§9.1).
 
@@ -78,7 +78,7 @@ PR 브랜치도 `PushCommit`으로 non-force 게시한다. `RemoteBranchHead(rem
 
 로컬 branch 전진은 게시 결정과 분리된 best-effort다. `AdvanceBranch(branch,commit,expectedOld)`는 자손인지 확인하고 `worktree list --porcelain -z`의 `branch refs/heads/<branch>`로 checkout을 찾는다. checkout의 HEAD가 expectedOld일 때만 `merge --ff-only`하며 깨끗함을 미리 status로 제한하지 않는다. Git이 겹치지 않는 사용자 변경은 유지한 채 전진할 수 있기 때문이다. checkout되지 않았으면 `ErrBranchNotCheckedOut`이며 branch를 만들거나 옮기지 않는다. engine은 head마다 WARN 한 번으로 알리고 이후 다시 시도한다. 실패는 Task done을 바꾸지 않는다. 사용자 checkout 변경을 지우거나 사용자 branch에 commit하지 않으며 전진을 위해 사람에게 묻지 않는다.
 
-설계 발행은 `PrepareGoalDesign`으로 integration worktree를 준비하고 `docs/design/<goal>.md` 한 파일만 commit한다. 메시지는 `Design <goal-id>`와 빈 줄 뒤 `Design-Hash: <원문 sha256>`다. 이미 발행했는지는 통합 head에서 가장 최근의 정확한 `Design <goal-id>` 제목 commit의 hash만 본다. 파일 내용 비교나 더 오래된 같은 hash로 판단하지 않아 중간 Task의 파일 편집을 덮어쓰지 않는다. 이 commit은 별도 gate 없이 같은 merge mutex 안에서 따라잡기/fetch → commit → CAS 또는 non-force push로 게시한다. 발행 대기·실패 재시도는 §4 참고.
+설계 발행은 `PrepareGoalDesign`으로 integration worktree를 준비하고 `docs/design/<goal>.md` 한 파일만 commit한다. 메시지는 `Design <goal-id>`와 빈 줄 뒤 `Design-Hash: <원문 sha256>`다. 이미 발행했는지는 통합 head에서 가장 최근의 정확한 `Design <goal-id>` 제목 commit의 hash만 본다. 파일 내용 비교나 더 오래된 같은 hash로 판단하지 않아 중간 Task의 파일 편집을 덮어쓰지 않는다. 이 commit은 별도 gate 없이 같은 merge mutex 안에서 따라잡기/fetch → commit → 게시한다. `push` 모드의 게시 대상은 엔진 ref CAS 또는 upstream non-force push다. `pr` 모드는 `theora/design/<goal>` 브랜치를 non-force 갱신하고 같은 제목의 PR을 이어 쓴다. 같은 hash인 열린 PR head는 `pullHead`로 확보한 뒤 재사용하며 `BEHIND`·`DIRTY`이거나 hash가 다르면 fresh main 위 새 설계 commit을 만들고 `JoinCommit`으로 이전 브랜치 head를 잇는다. 병합 가능 상태에서만 현재 head를 고정한 `MergePull`을 요청하고 auto-merge를 걸지 않는다. fetch한 main에 등록 hash가 확인되기 전에는 발행 완료가 아니다. 발행 표식과 무관한 admission 판정·미완료의 1분 재시도는 §4 참고.
 
 Task 후보 diff에 `theora.budget.json`이 있으면 allowed·capture 검사에서 범위 위반이다. 엔진 승인 증가분은 병합 commit 위의 `Budget <goal>/<task>` commit, 본문 `Budget-Grant: <key> <old>→<new>`로 남긴다. 이것이 merged-tree gate·push 대상이다. fast 경로는 후보 위에 얹고 별도 merged-tree gate를 하지 않는다. 수정 round로 옮길 후보에서는 Budget commit을 빼서 Task가 상한 파일을 수정하지 않게 한다. 예산 판정은 §3, 병합 흐름은 §4 참고.
 
@@ -100,6 +100,6 @@ Task 후보 diff에 `theora.budget.json`이 있으면 allowed·capture 검사에
 | `RequiredChecks(n)` | `pr checks <n> --required --json name,bucket,link`; 정상 JSON이면 양수 exit code와 무관하게 bucket을 반환하되 취소·출력 잘림은 오류다 |
 | `FailedLog(id)` | `run view <id> --log-failed`; 로그 출력 잘림은 오류 대신 잘림 여부로 반환한다 |
 
-출력은 stdout·stderr 각각 512 KiB로 제한하며 로그 조회 외의 잘린 출력은 오류다. gh 오류에는 stderr 원문을 넣지 않는다. PR 어댑터의 연산은 엔진의 issue 사본 연결과 별개다.
+출력은 stdout·stderr 각각 512 KiB로 제한하며 로그 조회 외의 잘린 출력은 오류다. gh 오류에는 stderr 원문을 넣지 않는다. PR 어댑터의 연산은 엔진의 issue 사본 연결과 별개다. `project.landing: "pr"`인 프로젝트 참가 때는 upstream·gh 인증과 `GitHubRepo(upstream)`을 모두 확인해야 한다. 실패는 `errRunLandingHosting` 설정 오류로 그 프로젝트의 참가만 거부하며 직접 push로 물러나지 않는다. 성공하면 조회·push 주소에서 얻은 명시 저장소의 `GitHub{ProjectPath, Repo}`를 `Deps.Pulls`에 연결한다. issue용 `Deps.Hosting`은 Repo 없이 gh 기본 저장소를 계속 쓰며, 기본 `push` 모드는 PR 어댑터를 연결하지 않는다. 이 선택은 참가 때 고정하므로 변경 적용은 프로젝트 엔진 재시작으로 한다(§11.6).
 
 구현: [gh 실행](../../../core/gitops/hosting.go), [시작 조립](../../../cmd/theora/run.go).

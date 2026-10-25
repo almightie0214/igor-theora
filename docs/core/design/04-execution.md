@@ -58,7 +58,11 @@ Goal 상태는 저장하지 않고 Task에서 계산한다: 모두 done이면 `d
 
 비어 있지 않은 Goal 설계는 Task admission 전에 발행한다. 엔진은 merge 잠금을 `TryLock`으로 잡고 통합 head를 갱신한 뒤 integration worktree에서 `docs/design/<goal>.md` 한 파일만 쓴다. commit 제목은 `Design <goal-id>`, 빈 줄 뒤 본문은 `Design-Hash: <원문 SHA-256>`이며 gate하지 않는다. 이미 발행했는지는 fetch한 head의 가장 최근 `Design <goal-id>` commit의 `Design-Hash`만 본다. 파일 내용으로 판단하지 않으므로 Task가 리뷰를 거쳐 고친 설계를 되돌리지 않으며, 설계 A→B→A 갱신은 A를 다시 발행한다.
 
-게시 뒤 `design_published`에 hash를 기록한다. hash가 다른 Goal은 Task admission과 Goal review 시작을 보류한다. 설계를 비우면 파일은 건드리지 않고 `design_published`만 비운다. 발행 실패는 그 Goal만 보류하고 Goal별 예약 하나로 1분 뒤 다시 시도한다. 잠금이 사용 중이면 미루며, merge 잠금 해제 뒤 wake로 다시 판정한다. Maestro의 두 진입점도 사용자 checkout 대신 `goalHead`를 snapshot한다. issue는 진행의 전제조건이 아니다 (§19).
+`project.landing`이 `push`이면 CAS 또는 upstream non-force push로 게시한다. `pr`이면 `theora/design/<goal>` 브랜치에 게시하고 제목 `Design <goal-id>`인 PR을 열거나 이어 쓴다. 열린 PR head는 먼저 `pullHead`로 객체를 확보한다. 그 head의 최근 설계 hash가 등록 hash와 같고 `BEHIND`·`DIRTY`가 아니면 새 commit 없이 재사용하며, 아니면 fresh main 위에 설계 commit을 만들고 앞 PR head의 후손으로 잇는다(§9.4). GitHub이 `CLEAN`·`HAS_HOOKS`·`UNSTABLE`이라고 보고할 때만 `MergePull`로 현재 게시 head를 고정해 병합을 요청한다. 기다리며 권한을 끌 주체가 없는 설계 발행에는 auto-merge를 걸지 않는다. 설계를 되돌리거나 비우면 이전 판본의 열린 PR도 스스로 병합되지 않는다.
+
+fetch한 main의 최근 설계 hash가 등록 hash와 같아진 뒤 `design_published`에 hash를 기록한다. 직접 게시 성공도 표식을 기록한다. 표식은 발행 재시도를 건너뛰는 캐시일 뿐 admission의 증거가 아니다. 보통 Task의 자리를 고른 Goal은 그 Tick에 한 번 upstream을 fetch한 뒤 `designOnMain`으로 통합 head의 실제 최근 `Design-Hash`를 대조한다. 슬롯·touches 때문에 기다리기만 하는 Task는 이 fetch를 하지 않으며 upstream 없는 로컬 모드는 엔진 ref가 정본이므로 fetch하지 않는다. 표식이 같아도 main의 hash가 다르면 Task admission을 보류하고 표식을 비워 다음 동기화가 다시 발행한다. fetch가 실패하면 그 Goal은 그 Tick에 보류하고 다음 기회에 다시 판정하며 prepare의 가진 ref 사용 규칙으로 우회하지 않는다. admission fetch 뒤 prepare fetch 사이의 외부 main 변경은 다음 admission에서 다시 판정한다. Goal review 시작도 같은 최신 판정 경계를 지난다.
+
+설계를 비우면 파일은 건드리지 않고 `design_published`만 비운다. 발행 미완료는 WARN 없이, 발행 실패(gh 병합 거부 포함)는 WARN과 함께 그 Goal만 보류하고 Goal별 예약 하나로 1분 뒤 다시 시도한다. 설계 발행은 Task 질문을 만들지 않는다. 잠금이 사용 중이면 미루며, merge 잠금 해제 뒤 wake로 다시 판정한다. Maestro의 두 진입점도 사용자 checkout 대신 `goalHead`를 snapshot한다. issue는 진행의 전제조건이 아니다 (§19).
 
 prepare는 history를 읽고 §4.7의 worktree 이어받기를 먼저 판정한다. 내부 `reverts`가 있는 Task의 새 worktree만 대상 Task의 성공 게시 범위 H..N을 읽어 base=N, branch head=R로 만든다. R은 H의 tree에서 `theora.budget.json`·`docs/design/`를 N 판본으로 유지하고 부모를 N으로 둔 `Revert <goal>/<task>` commit이다 (§9.3). 범위가 없거나 저장된 `merged_commit`과 맞지 않으면 prepare가 실패한다. 역방향 변경을 모델이 다시 쓰거나 엔진만 아는 미커밋 상태로 남기지 않기 위해서다. 이어받기·재기동은 R을 보통 commit처럼 유지하며 다시 만들지 않는다. 무변경 submit도 capture가 R을 candidate로 채택하고 현재 main을 capture sync하므로 이후의 병합·충돌 round·gate·리뷰·게시는 일반 Task 경로를 그대로 쓴다.
 
@@ -345,7 +349,7 @@ deps의 Task id는 같은 Goal, `<goal>/<task>`는 다른 Goal을 가리킨다. 
 
 `WithGoalReview`는 Task가 2개 이상이고 `goal-review`가 없으며 `theora-` 예약 Goal이 아닐 때 마지막 Task를 덧붙인다. 제목은 `Goal 전체 리뷰`, spec은 “이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.”다. deps는 다른 Task 전부, 등록 시 touches·allowed는 합집합이다. touches 50·allowed 100개를 넘으면 두 목록을 같은 깊이의 상위 접두로 줄여 포함 관계를 유지한다. 다른 Task의 allowed가 하나라도 비었으면 review allowed도 빈 목록이다.
 
-그 Task의 의존과 설계 발행이 완료되면 슬롯 밖에서 한 번에 하나, reviewer 사슬로 stage `goal_review`, attempt 0·round 0 run을 연다. 결과 없는 실패·중단 run은 다음 실행 기회에 다시 열고 그동안 보통 attempt admission은 하지 않는다. `StartGoalReviewRun`의 transaction은 design hash가 인자 및 design_published와 같은지 확인해 고정한 설계를 반환한다. Goal review run이 하나라도 있으면 design 변경은 `design_fixed`로 거부한다. 이 리뷰 단계는 touches를 점유하지 않는다.
+그 Task의 의존과 설계 발행이 완료되면 시작 직전에 `designOnMain`으로 fetch한 main의 실제 설계 hash를 확인하고, 슬롯 밖에서 한 번에 하나, reviewer 사슬로 stage `goal_review`, attempt 0·round 0 run을 연다. 발행 표식이 같아도 main이 다르거나 fetch가 실패하면 그 Tick에는 시작하지 않는다. 결과 없는 실패·중단 run은 다음 실행 기회에 다시 열고 그동안 보통 attempt admission은 하지 않는다. `StartGoalReviewRun`의 transaction은 design hash가 인자 및 design_published와 같은지 확인해 고정한 설계를 반환한다. Goal review run이 하나라도 있으면 design 변경은 `design_fixed`로 거부한다. 이 리뷰 단계는 touches를 점유하지 않는다.
 
 리뷰는 Goal의 목적·설계와 Task 사이의 빠짐·어긋남을 본다. 공유 `engine.MergeRange`는 최신 성공 merge result의 `expected_old`=H·`new`=N이 `Task.MergedCommit`과 일치하는 범위를 반환한다. 성공 merge run이 없으면 범위 없음, 범위가 잘못됐거나 일치하지 않으면 오류다. 무수정 PASS Goal review와 실제 게시 Task를 구별하기 위한 규칙이며, Goal review는 `goal-review`가 아닌 done Task에 범위가 없으면 오류로 다룬다. Task별 H..N 범위와 현재 main을 함께 보고, 중간에 섞인 다른 Goal 변경을 이 Goal의 연속 diff로 취급하지 않는다. 상세 packet·역할 기준은 §7·§12를 참고한다.
 

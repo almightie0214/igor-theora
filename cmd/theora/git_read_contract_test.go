@@ -16,6 +16,7 @@ type readStub struct {
 	changed, exists   bool
 	files, localFiles map[string][]byte
 	err               error
+	github            func(string) (string, error)
 }
 
 func (f readStub) Head(context.Context) (string, error) { return "local-head", f.err }
@@ -49,6 +50,10 @@ func (f readStub) Upstream(context.Context, string) (string, bool, error) {
 }
 
 func (f readStub) RefHead(context.Context, string) (string, error) { return f.head, f.err }
+
+func (f readStub) GitHubRepo(_ context.Context, remote string) (string, error) {
+	return f.github(remote)
+}
 
 func statusGitCases(t *testing.T) {
 	testHome(t)
@@ -131,16 +136,40 @@ func hostingGitCases(t *testing.T) {
 	testHome(t)
 	cfg := config.Default(t.TempDir(), "")
 	for _, tc := range []struct {
-		name           string
+		name, landing  string
 		upstream, auth bool
-		bad            bool
+		bad, repoBad   bool
+		landingFault   bool
+		wantHost       bool
+		wantRepo       string
+		wantLookups    int
 	}{
-		{"local", false, false, false}, {"hosting", true, true, false}, {"auth-off", true, false, false}, {"read-error", true, true, true},
+		{name: "local"},
+		{name: "hosting", upstream: true, auth: true, wantHost: true},
+		{name: "auth-off", upstream: true},
+		{name: "read-error", upstream: true, auth: true, bad: true},
+		{name: "pr-local", landing: "pr", landingFault: true},
+		{name: "pr-auth-off", landing: "pr", upstream: true, landingFault: true},
+		{name: "pr-read-error", landing: "pr", upstream: true, auth: true, bad: true, landingFault: true},
+		{name: "pr-address-error", landing: "pr", upstream: true, auth: true, repoBad: true, landingFault: true, wantLookups: 1},
+		{name: "pr-hosting", landing: "pr", upstream: true, auth: true, wantHost: true, wantRepo: "github.example/owner/project", wantLookups: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := readStub{head: strings.Repeat("a", 40), exists: tc.upstream}
 			if tc.bad {
 				repo.err = errors.New("injected upstream read error")
+			}
+			cfg.Project.Landing = tc.landing
+			addresses := 0
+			repo.github = func(remote string) (string, error) {
+				addresses++
+				if remote != "origin/main" {
+					t.Fatal("PR repository lookup did not use upstream", remote)
+				}
+				if tc.repoBad {
+					return "", errors.New("injected GitHub address rejection")
+				}
+				return "github.example/owner/project", nil
 			}
 			checks := 0
 			check := func(context.Context, string) error {
@@ -150,12 +179,29 @@ func hostingGitCases(t *testing.T) {
 				}
 				return nil
 			}
-			host, err := runHosting(contractContext(t), repo, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), check)
-			if (err != nil) != tc.bad || (host != nil) != (tc.upstream && tc.auth && !tc.bad) {
+			host, pulls, err := runHosting(contractContext(t), repo, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), check)
+			failed := tc.bad || tc.landingFault
+			if (err != nil) != failed || (host != nil) != tc.wantHost {
 				t.Fatal(host, err)
+			}
+			if errors.Is(err, errRunLandingHosting) != tc.landingFault || runConfigurationError(err) != tc.landingFault {
+				t.Fatal("landing fault classification", err)
 			}
 			if !tc.upstream && checks != 0 {
 				t.Fatal("local mode called hosting")
+			}
+			if addresses != tc.wantLookups {
+				t.Fatal("PR repository lookups", addresses)
+			}
+			gotRepo := ""
+			if pulls != nil {
+				gotRepo = pulls.Repository()
+			}
+			if gotRepo != tc.wantRepo {
+				t.Fatal("PR adapter repository", gotRepo, tc.wantRepo)
+			}
+			if host != nil && host.(gitops.GitHub).Repo != "" {
+				t.Fatal("issue adapter repository changed", host)
 			}
 		})
 	}

@@ -4,7 +4,7 @@
 
 ```json
 {
-  "project": {"branch": "main", "role_contracts": "<Theora checkout의 roles 절대 경로>", "harness_contract": "<Theora checkout의 AGENTS.md 절대 경로>"}
+  "project": {"branch": "main", "landing": "push", "role_contracts": "<Theora checkout의 roles 절대 경로>", "harness_contract": "<Theora checkout의 AGENTS.md 절대 경로>"}
 }
 ```
 
@@ -30,6 +30,8 @@
 PC에 Theora 홈은 사용자 홈의 `~/.theora` 하나다. `config.HomeDir()`가 `os.UserHomeDir()` 아래 `.theora`를 정하며 홈 아래 경로의 계산은 이 함수를 쓴다. `config.SettingsDir()`는 프로젝트 인자 없이 홈의 `config` 디렉터리를 돌려준다. 바이너리도 관례상 `~/.theora/theora.exe`에 두지만 실행 파일 위치로 홈을 바꾸지 않는다. 자격과 실행 중 별도로 적용하는 파일은 §11.6에 둔다. `config.Load(projectFile)`은 프로젝트 파일의 `project`와 홈 `config/theora.json`의 `project` 밖 키를 합쳐 기본값을 채운 뒤 검증한다. `Parse`는 주어진 바이트만 해석한다. JSON object 하나만 받으며 아는 키의 null·잘못된 값은 설정 오류(exit 2)다. 모르는 키는 버리고 설정 다시 읽기(첫 tick 포함)가 경로마다 WARN `config unknown key`를 남긴다. 필드를 없애는 변경이 운영 파일 수동 정리를 요구하지 않게 하기 위해서다. engine의 주기 tick 설정은 없다.
 
 `theora project add`는 `project` 블록만 담은 프로젝트 파일을 만들며 홈 설정은 만들지 않는다. curator·retro·checker 역할, judge·assistant는 생략 시 각 기본 동작을 쓰고 나머지 일반 설정은 위 기본값을 쓴다. 실행·gate 파일 등록 절차는 [§10](10-cli.md)을 따른다.
+
+`project.landing`은 `push`(기본) 또는 `pr`이며 생략·빈 문자열은 `push`로 읽고 다른 값과 null은 설정 오류(exit 2)다. `project add`는 이 키를 쓰지 않는다. `push`는 upstream이 있으면 직접 게시하고 없으면 엔진 소유 통합 ref에 게시한다. `pr`은 검증 commit을 PR 브랜치로 게시해 GitHub의 병합을 기다린다. `pr`은 upstream과 성공한 gh 인증이 필요하며, 원격의 조회·push 주소가 각각 하나로 같고 GitHub 저장소로 해석되어야 한다. 이 조건을 확인하지 못하면 해당 프로젝트는 엔진 호스트에 참가하지 못하며 직접 push로 물러나지 않는다(§9.4·§9.5·§15.1). 설정을 바꾸면 그 프로젝트 엔진을 끄고 켜야 한다(§11.6). **PR을 기다리는 Task가 있으면 `landing`이나 원격 주소를 바꾸지 않는다.** 게시 의도에 기록된 저장소와 지금 대상이 다르면 다른 저장소의 PR을 건드리지 않고 게시 불명확으로 남기기 때문이다.
 
 `project.path`는 설정 파일에 쓰지 않는다. 프로젝트 경로의 정본은 설정 파일의 위치이며 `<프로젝트>/.theora/config/theora.json`이 있는 곳이 그 프로젝트다. 그래서 파일에 `project.path`가 있으면 모르는 키처럼 경로별로 버리고(§11.1), 폴더를 옮기거나 통째로 복사해도 새 위치가 프로젝트 경로다. `project.role_contracts`는 절대 경로, branch는 비어 있지 않아야 한다. 그 기본은 빌드 소스 Theora checkout의 `roles/`다. 소스 절대 경로를 제거한 빌드와 빌드 당시 checkout이 지금 없는 빌드는 `Parse` 기본이 프로젝트의 `roles/`, `project add`가 명령을 실행한 디렉터리의 `roles/`다. 소스 없이 바이너리를 옮기면 실제 역할 디렉터리를 지정한다.
 
