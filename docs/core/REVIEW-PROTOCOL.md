@@ -88,7 +88,7 @@ Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제�
 
 ## 5. Verdict
 
-사람 쪽 판정은 아래 형식으로 쓴다. reviewer run의 `submit_review`는 verdict·findings·summary·`prior`로 내고 각 finding에 필요한 `reraises`를 붙인다. 별도 착륙 리뷰·Goal PR 코멘트는 없다. 엔진은 마지막 Task가 done이 되면 issue를 갱신하고 닫는다 (DESIGN §19.7).
+사람 쪽 판정은 아래 형식으로 쓴다. prior·reraises·fixed·rejected와 설계 리뷰의 해결 기준은 [`roles/reviewer/agent.md`의 "Prior findings and dispositions" 절](../../roles/reviewer/agent.md#prior-findings-and-dispositions)이 정본이며 사람 쪽과 reviewer run 모두 이를 따른다. reviewer run은 `submit_review`로 판정을 낸다. 별도 착륙 리뷰·Goal PR 코멘트는 없다. 엔진은 마지막 Task가 done이 되면 issue를 갱신하고 닫는다 (DESIGN §19.7).
 
 ```text
 ## Verdict: PASS | CHANGES_REQUESTED
@@ -100,7 +100,7 @@ Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제�
 - 완료 조건 테스트: <이름> PASS/FAIL ...
 
 ### 이전 finding 해결 여부 (prior)
-| 직전 리뷰 번호 | resolved (true/false) | reason (diff·gate 근거 또는 확인 불가 사유. fixed는 원인이 닫혔는가 — 지적된 입력만 지적된 자리에서 막고 원인이 남았으면 false, reason은 `증상만 막음`으로 시작. rejected는 거절 근거가 타당한가, 설계 리뷰도 위반을 낳은 설계 방식·가정이 바뀌어 새 판본이 규칙을 어디에서도 더 위반하지 않는가 — 방식은 두고 지적된 자리에 예외를 덧댔으면 false, `증상만 막음`) |
+| 직전 리뷰 번호 | resolved (true/false) | reason (reviewer 계약의 Prior findings and dispositions 절에 따른 근거 또는 확인 불가 사유) |
 | --- | --- | --- |
 | <n> | <true/false> | <근거> |
 (이전 finding이 없으면 없음)
@@ -116,13 +116,13 @@ Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제�
 - 허용 경로 밖 파일: 없음 | <목록과 spec·adjacent 근거>   (Goal 리뷰는 해당 Goal의 Task별 병합 범위)
 ```
 
-`submit_review`의 `prior`는 `# Prior findings`가 있으면 직전 리뷰 findings 목록의 번호(매 리뷰 1부터 새로 매김)마다 정확히 한 항목 `{"finding": n, "resolved": true|false, "reason": "..."}`을 담는다. dispositions의 번호를 다시 세지 않는다. 이전 finding이 없으면 `prior: []`다. diff·gate(설계 리뷰는 제공된 초안 판본·필요한 소스)로 해결을 확인할 수 없으면 `resolved:false`와 확인 불가 사유를 쓴다. 미해결 번호마다 정확히 한 새 finding에 `reraises: n`을 붙인다. 해결된 번호는 다시 올리지 않는다. 사람 쪽도 위 표에 원래 번호를 모두 쓰고, 미해결 지적의 새 번호 옆에 `reraises`로 직전 번호를 적는다.
+사람 쪽의 이전 finding 표와 findings의 `reraises`도 reviewer 계약의 "Prior findings and dispositions" 절을 따른다.
 
 Task 리뷰의 기계 검사는 실행한 gate 명령별 exit code와 대상 head를 적는다. Goal review run은 §2대로 새 gate가 없는 run임을 밝히고 현재 main head·Task별 병합 범위와 출처를 적는다. 구조화된 `prior`·`reraises`는 Task review run result에 남는다.
 
 - `PASS`는 "Blocking findings가 0개이고 요구되는 기계 검사가 전부 통과"일 때만이다. 설계 리뷰에는 gate 요구가 없고 Goal review run에는 새 Goal-head gate 요구가 없지만, Task에 요구되는 검사 실패나 실제 blocking finding을 면제하지 않는다. 실행하지 않은 검사를 통과로 주장하지 않는다.
 - `CHANGES_REQUESTED`에는 blocking finding이 1개 이상 있어야 한다. 취향·스타일·장래 아이디어는 blocking이 아니다.
-- 리뷰어는 코드를 고치지 않는다. 수정은 구현자가 같은 Task의 fix round에서 한다 (Goal 리뷰 지적은 마지막 `goal-review` Task의 round 1 `# Findings`부터 고쳐 보통 Task처럼 gate·독립 리뷰·main 병합, DESIGN §4.9). 설계 채팅의 지적은 설계자가 초안을 고쳐 새 판본으로 다시 리뷰받는다. 다음 리뷰는 **이전 finding의 해결 여부**를 원래 번호로 먼저 `prior`에 판정하고, 미해결은 `reraises`로 다시 올린 뒤 새 커밋의 diff(설계 리뷰는 새 초안 판본)를 §4로 읽는다. 해결의 기준은 fixed는 구현자가 disposition `cause`에 적은 원인과 finding의 규칙이 코드에서 닫힌 것, rejected는 타당한 거절, 설계 리뷰는 위반을 낳은 설계 방식·가정이 바뀌어 새 판본이 finding의 규칙을 어디에서도 더 위반하지 않는 것이다. 어느 쪽이든 지적된 자리에 예외를 덧대 원인이 남은 수정은 미해결이다. 설계 담당자의 답에 적힌 원인은 주장이지 근거가 아니다. 새로 넣는 것은 blocking뿐이다.
+- 리뷰어는 코드를 고치지 않는다. 수정은 구현자가 같은 Task의 fix round에서 한다 (Goal 리뷰 지적은 마지막 `goal-review` Task의 round 1 `# Findings`부터 고쳐 보통 Task처럼 gate·독립 리뷰·main 병합, DESIGN §4.9). 설계 채팅의 지적은 설계자가 초안을 고쳐 새 판본으로 다시 리뷰받는다. 다음 리뷰는 reviewer 계약의 "Prior findings and dispositions" 절에 따라 이전 지적을 판정하고 새 커밋의 diff(설계 리뷰는 새 초안 판본)를 §4로 읽는다.
 - 리뷰어가 설계 자체의 결함을 발견하면 blocking finding으로 적되 "설계 결함"이라고 표시한다. 설계 수정은 Task가 명시적으로 허용한 범위에서만 한다. 허용하지 않은 설계 변경은 구현자가 `ask_user`로 판단을 요청하며, 승인된 설계 수정도 리뷰어가 검토한다.
 - 사람 쪽 코드 리뷰는 PR에 남긴다. gh 로그인이 PR 작성자와 같으면 승인 리뷰를 쓸 수 없으므로 `gh pr comment <n> --body-file <file>`(또는 `gh pr review <n> --comment`)로 남기고 첫 줄의 Verdict가 판정이다. 등록 전 설계 리뷰는 §5 판정을 설계 담당자에게 전달한다 (별도 설계 PR 없음).
 

@@ -66,13 +66,13 @@ Goal review는 새로운 gate나 merge를 열지 않는다. summary에 이 사�
 
 blocking은 구체적 미충족 조건·허용 입력에서 재현 가능한 결함·예산/필수 규칙 위반·필요 동작을 구별하지 못하는 필수 테스트다. 기존 기능 중복·불필요 코드·설계에서 미룬 구조도 해당 근거를 짚을 수 있을 때 blocking이다. 취향·추측·미래 기능 요구는 아니다. minor는 pass를 막지 않으며 후속 리뷰에는 새 blocking만 추가한다.
 
-이전 finding부터 prior로 해결 여부와 reason을 판정하고 확인할 수 없으면 unresolved로 둔다. 해결 기준은 처리마다 다르다: fixed는 disposition의 cause와 finding의 rule이 코드에서 닫힌 것이며 증상만 막은 수정은 `증상만 막음`으로 unresolved다. rejected는 타당한 거절이면 닫는다. 설계 review도 같은 기준으로, 위반을 낳은 설계 방식·가정이 바뀌어 새 판본이 rule을 어디에서도 더 위반하지 않을 때만 닫는다. 같은 위반이 다른 곳에 남거나 우회되면 unresolved로 재지적하고, 방식은 두고 지적된 자리에 예외·덧댐을 더한 수정도 `증상만 막음`으로 unresolved다. 설계 review prior의 reason 첫 문장은 설계자의 대응을 설명한다. blocking finding은 비롯된 rule을 적는다. 남은 지적은 reraises로 직전 번호를 연결한다(§7.3). claims·dispositions·실행 보고를 독립 검증한다. 필수 확인이 충족됐고 blocking이 없을 때만 pass하며, 실행할 도구가 없는 reviewer가 검사를 직접 돌렸다고 쓰지 않는다.
+prior·reraises·fixed·rejected와 설계 review의 해결 기준은 `roles/reviewer/agent.md`의 "Prior findings and dispositions" 절 한 곳에서 정한다. 이 계약은 대상 저장소와 roles만 묶은 배포에서도 reviewer에게 전달되므로 저장소 전용 REVIEW-PROTOCOL이 아닌 이곳을 정본으로 삼는다. 제출 구조는 §7.3을 따른다. blocking finding은 비롯된 rule을 적는다. claims·dispositions·실행 보고를 독립 검증한다. 필수 확인이 충족됐고 blocking이 없을 때만 pass하며, 실행할 도구가 없는 reviewer가 검사를 직접 돌렸다고 쓰지 않는다.
 
 #### 12.3-1 Cause
 
 `cause`는 implementer가 직전 리뷰 지적을 fixed로 제출할 때 그 원인이 닫혔는지만 다시 묻는 읽기 전용 역할이다. `roles/cause/agent.md`와 `roles/cause/tools.md`가 경계를 정하고 하네스와 공용 `roles/tools.md`를 붙인다. reviewer의 agent.md·theora.md·tools.md는 조립하지 않는다. reviewer의 모델 사슬·한도·읽기 도구 권한을 쓰며 별도 역할별 모델·예산 설정은 없다. 일반 리뷰의 모든 prior 판정·gate 대조·변경 전체 검사·새 blocking 지적·코드 예산·submit_review 의무를 받지 않는다.
 
-입력은 §7.7의 cause 전용 packet뿐이며 fixed 번호만 판정한다. 원인을 찾으려고 diff 밖의 호출 지점·형제 경로·테스트를 읽되, 새 지적·코드 수정·명령 실행은 하지 않는다. 해결 기준은 reviewer의 fixed와 같다: disposition의 cause와 finding의 rule이 코드에서 닫힌 것이며, 지적된 자리에서 입력만 막거나 예외를 덧댄 수정은 미해결이다. 깨진 가정·규칙이 적용되는 다른 자리에도 같은 원인이 남아 있지 않아야 닫는다.
+입력은 §7.7의 cause 전용 packet뿐이며 fixed 번호만 판정한다. 원인을 찾으려고 diff 밖의 호출 지점·형제 경로·테스트를 읽되, 새 지적·코드 수정·명령 실행은 하지 않는다. 해결 기준은 `roles/reviewer/agent.md`의 "Prior findings and dispositions" 절의 fixed 기준을 따른다. cause는 reviewer 계약을 받지 않으므로 그 기준 문단을 `roles/cause/agent.md`에 글자 단위로 같게 둔다.
 
 도구는 read_file·list_dir·search·read_output·diff와 종료 tool submit_cause다. submit_cause는 fixed 번호마다 finding·resolved·reason 하나씩만 제출하며 미해결 reason은 `증상만 막음`으로 시작한다. verdict·새 findings·reraises는 없다. 판정 결과의 수용·비종료 안내·실패 시 수용과 재시작은 엔진이 소유한다 (§4.3-2). 원인 판정이 모두 resolved여도 capture·gate·독립 리뷰는 그대로 수행하며, 다음 reviewer는 원래 지적 전부와 수용된 dispositions를 다시 독립 판정한다.
 
