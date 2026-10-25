@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {run,flush,move,dispatch,$,document,requests,rows,row,V,apiOverrides,writes,location,back,snapshot} from './console_dom_fixture.mjs';
+import {run,flush,move,dispatch,$,document,requests,rows,row,V,apiOverrides,writes,location,back,snapshot,mediaChange} from './console_dom_fixture.mjs';
 
 async function checkSettingsMenu() {
  snapshot.providers=[{id:'codex',name:'Codex'},{id:'claude',name:'Claude'},{id:'xai',name:'xAI'},{id:'coral',name:'Coral'},{id:'hive',name:'Hive'}];
@@ -13,6 +13,12 @@ async function checkSettingsMenu() {
  assert.deepEqual(cacheCells.slice(0,4),['opus','—','3','2,000'],'compression must count toward breaks and the reinput average');
  assert.match(cacheCells[4],/압축 2/,'compression must retain its own reason chip');
  assert.match(cacheCells[4],/앞부분 변경 1/);
+ mediaChange('(width < 689px)',true);
+ const modelName=cacheRow.querySelector('[data-col="model"] [aria-expanded]');
+ assert.ok(modelName,'cache model has no touch reading path');
+ modelName.click();assert.equal(modelName.getAttribute('aria-expanded'),'true');
+ dispatch('keydown',{target:modelName,key:' ',stopPropagation(){}});assert.equal(modelName.getAttribute('aria-expanded'),'false');
+ mediaChange('(width < 689px)',false);
  apiOverrides.delete('/api/settings/cache');
  const toggle=()=>document.querySelector('[data-settings-nav]'),links=()=>document.querySelector('.settings-links');
  const marks=()=>document.querySelectorAll('[data-settings-nav]');
@@ -106,6 +112,14 @@ async function checkSettingsMenu() {
    assert.equal(name.value,'pending name','an immediate rule save erased the pending name');
    assert.equal(document.activeElement,name,'an immediate rule save dropped the editing focus');
    assert.match($('assistant-rules').textContent,/rm/,'the rule save did not land in its rows');
+   mediaChange('(width < 689px)',true);
+   const ruleName=$('assistant-rules').querySelector('[data-col="target"] [aria-expanded]'),beforeRead=writes.length;
+   assert.ok(ruleName,'rule target has no touch reading path');
+   ruleName.click();assert.equal(ruleName.getAttribute('aria-expanded'),'true');
+   dispatch('keydown',{target:ruleName,key:'Enter',stopPropagation(){}});assert.equal(ruleName.getAttribute('aria-expanded'),'false');
+   assert.equal(writes.length,beforeRead,'reading a rule wrote settings');
+   assert.equal($('assistant-name'),name);assert.equal(name.value,'pending name');
+   mediaChange('(width < 689px)',false);
    let release=null;
    apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{keep_alive:{claude:true,codex:false,xai:true,coral:false,hive:false}},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[{kind:'run',target:['rm'],outside:false,action:'allow'}]}}));}));
    const reading=run('readPanelsOnce({project:currentProject(),tables:[]},true)');await flush();

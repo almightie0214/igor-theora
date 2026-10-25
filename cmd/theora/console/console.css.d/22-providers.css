@@ -23,3 +23,16 @@
 .badge.open{background:var(--ready-bg)}
 .badge.open::before{background:var(--ready)}
 .badge.stopped{background:var(--pending-bg)}
+@media (width < 689px){
+ .provider-table td{padding:0 4px;white-space:nowrap;overflow-x:auto;text-overflow:clip}
+ .provider-table .account-actions{padding-top:0;white-space:nowrap}
+ .provider-table .account-actions button{margin:0;vertical-align:middle}
+ .provider-table small:not(.save-status),.goal-table small{display:inline}
+ .provider-table .settings-read{display:inline-block;max-width:100%;vertical-align:middle}
+ .provider-table [data-col=account] .settings-read{max-width:calc(100% - 44px)}
+ .provider-table .quota-line{display:inline-flex;vertical-align:middle;width:300px;margin:0 8px 0 0}
+ .provider-table .quota-bar{margin-block:0}
+ .provider-table .account-detail p{display:inline;margin:0 8px 0 0;white-space:nowrap}
+ .provider-table p:empty{display:none}
+ .provider-table .error-text{white-space:normal;overflow-wrap:anywhere}
+}

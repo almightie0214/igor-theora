@@ -39,21 +39,21 @@ export function modelAbility(live,status,stored,windowEdit,effortEdit) {
  return {given,providerWindow,providerEfforts,window,efforts,tiers,windowPart:providerWindow===0,effortPart:providerEfforts===null};
 }
 const thousands=value=>Number(value).toLocaleString();
-const editable=(cell,key,part,text,note)=>`<td ${cell}>${text}${note}<button type="button" class="cell-edit" data-model-edit="${esc(key)}" data-edit-part="${part}" aria-haspopup="dialog" aria-label="${part==='window'?t('창 지정'):t('지원 강도 지정')}">${icons.pencil}</button></td>`;
+const editable=(cell,key,part,text,note)=>`<td ${cell}>${settingsRead(text+note)}<button type="button" class="cell-edit" data-model-edit="${esc(key)}" data-edit-part="${part}" aria-haspopup="dialog" aria-label="${part==='window'?t('창 지정'):t('지원 강도 지정')}">${icons.pencil}</button></td>`;
 function modelWindowCell(a,canEdit) {
  const text=a.window>0?thousands(a.window):'—', note=a.providerWindow>0||a.window<=0?'':`<small>${t('설정값')}</small>`;
  const cell=`data-col="window" data-sort-value="${a.window>0?String(a.window):''}"`;
- return canEdit?editable(cell,a.key,'window',text,note):`<td ${cell}>${text}${note}</td>`;
+ return canEdit?editable(cell,a.key,'window',text,note):`<td ${cell}>${settingsRead(text+note)}</td>`;
 }
 function modelEffortsCell(a,canEdit) {
  const list=a.efforts, text=!Array.isArray(list)?t('미확인'):!list.length?t('미지원'):list.join(' · ');
  const note=a.providerEfforts || !Array.isArray(list)?'':`<small>${t('설정값')}</small>`;
  const cell=`data-col="efforts" data-sort-value="${esc(text)}"`;
- return canEdit?editable(cell,a.key,'efforts',text,note):`<td ${cell}>${text}${note}</td>`;
+ return canEdit?editable(cell,a.key,'efforts',text,note):`<td ${cell}>${settingsRead(text+note)}</td>`;
 }
 function modelRow(a,m,state) {
  const users=modelUsers(state.roles,a.key), fast=fastTier({service_tiers:a.tiers});
- return `<tr data-model="${esc(m.id)}" data-key="${esc(a.key)}" data-used="${state.checked}"><td data-col="shown"><label class="model-check" title="${state.used?t('역할에 설정됨'):''}"><input type="checkbox" data-shown="${esc(a.key)}" ${state.checked?'checked':''} ${state.used?'disabled':''}><span class="menu-check" aria-hidden="true"></span></label></td><td data-col="model"><strong title="${esc(m.id)}">${esc(m.id)}</strong>${state.isNew?`<span class="badge">${t('새 모델')}</span>`:''}${state.used?`<small>${t('사용 중')}</small>`:''}</td>${modelWindowCell(a,state.checked&&a.windowPart)}${modelEffortsCell(a,state.checked&&a.effortPart)}<td data-col="fast">${fast?icons.zap:''}</td><td data-col="roles" data-sort-value="${esc(users)}">${esc(users)||'—'}</td></tr>`;
+ return `<tr data-model="${esc(m.id)}" data-key="${esc(a.key)}" data-used="${state.checked}"><td data-col="shown"><label class="model-check" title="${state.used?t('역할에 설정됨'):''}"><input type="checkbox" data-shown="${esc(a.key)}" ${state.checked?'checked':''} ${state.used?'disabled':''}><span class="menu-check" aria-hidden="true"></span></label></td><td data-col="model"><strong class="read-expand" role="button" tabindex="0" aria-expanded="false" title="${esc(m.id)}">${esc(m.id)}</strong>${state.isNew?`<span class="badge">${t('새 모델')}</span>`:''}${state.used?`<small>${t('사용 중')}</small>`:''}</td>${modelWindowCell(a,state.checked&&a.windowPart)}${modelEffortsCell(a,state.checked&&a.effortPart)}<td data-col="fast">${fast?icons.zap:''}</td><td data-col="roles" data-sort-value="${esc(users)}">${settingsRead(esc(users)||'—')}</td></tr>`;
 }
 export function shownModelsCard(models,shown,roles,windowEdits={},effortEdits={},saved={},newModels=new Set(),busy=false,view={}) {
  const usedOnly=view.usedOnly!==false, filtered=String(view.search||''), open=!!view.open, hidden=open?'':' hidden';
@@ -68,7 +68,7 @@ export function shownModelsCard(models,shown,roles,windowEdits={},effortEdits={}
    if(checked)picked++;
    return modelRow(ability,m,{roles,used,checked,isNew:newModels.has(ability.key)});
   }).join('');
-  return `<tbody data-provider="${provider}"><tr class="provider-group group"><td colspan="6"><div class="group-head"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><small class="menu-note" title="${esc(status?.error||'')}">${note}</small><span class="count">${picked} / ${items.length}</span></div></td></tr>${rows}</tbody>`;
+  return `<tbody data-provider="${provider}"><tr class="provider-group group"><td colspan="6"><div class="group-head"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><small class="menu-note${note?' read-expand':''}"${note?' role="button" tabindex="0" aria-expanded="false"':''} title="${esc(status?.error||'')}">${note}<span class="model-lookup-error">${esc(status?.error||'')}</span></small><span class="count">${picked} / ${items.length}</span></div></td></tr>${rows}</tbody>`;
  }).join('');
  const table=tableFrame('models','','',{arrow:icons.down}).replace('<tbody></tbody>',groups).replace('<div ',`<div data-models-body${hidden} `);
  return `<section class="settings-section models-card" id="models-card"><div class="row"><button type="button" class="icon-btn" data-action="models-fold" aria-expanded="${open}" aria-label="${open?t('사용 모델 접기'):t('사용 모델 펼치기')}">${chevron(!open)}</button><h2>${t('사용 모델')}</h2><small class="save-status" data-save="models" role="status"></small></div><p data-models-body${hidden}>${t('역할에서 선택할 모델을 고릅니다. 이미 사용 중인 모델은 목록에 남습니다. provider가 주지 않은 창·강도는 칸을 눌러 적거나 잽니다.')}</p><div class="row models-tools" data-models-body${hidden}><input type="search" class="models-search" data-models-search aria-label="${t('모델 찾기')}" placeholder="${t('모델 찾기')}" value="${esc(filtered)}"><button type="button" class="small-label" data-models-used aria-pressed="${usedOnly}">${t('쓰는 모델만')}</button>${actionButton(busy?t('갱신 중…'):t('새 모델 갱신'),'models-refresh',busy?'disabled':'')}</div>${table}<p class="menu-empty" data-models-empty hidden>${t('일치하는 모델 없음')}</p><p class="model-error"></p></section>`;
@@ -79,7 +79,7 @@ export function modelEditPanel(edit) {
  const errors=edit.errors.map(text=>`<p class="model-error">${esc(t('측정 실패 ({0})',text))}</p>`).join('');
  // Separate measurements avoid remeasuring a known window with the strengths.
  const measure=(part,label)=>`<button type="button" class="small-label" data-action="models-measure" data-part="${part}"${disabled}${edit.busy===part?' aria-busy="true"':''}>${edit.busy===part?t('측정 중…'):label}</button>`;
- return `<p class="model-edit-title"><strong>${esc(edit.model)}</strong> <small>${esc(edit.provider)}</small></p>${window}${efforts}${errors}<div class="row">${edit.windowPart?measure('window',t('창 측정')):''}${edit.effortPart?measure('efforts',t('강도 측정')):''}<button type="button" class="small-label" data-action="models-clear"${disabled}>${t('지우기')}</button></div>`;
+ return `<p class="model-edit-title"><strong class="read-expand" role="button" tabindex="0" aria-expanded="false">${esc(edit.model)}</strong> <small>${esc(edit.provider)}</small></p>${window}${efforts}${errors}<div class="row">${edit.windowPart?measure('window',t('창 측정')):''}${edit.effortPart?measure('efforts',t('강도 측정')):''}<button type="button" class="small-label" data-action="models-clear"${disabled}>${t('지우기')}</button></div>`;
 }
 export const effortOrder=['none','low','medium','high','xhigh','max'];
 export const modelLevels=c=>effortOrder.filter(e=>c.reasoning_efforts?.includes(e));
