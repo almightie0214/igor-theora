@@ -232,8 +232,9 @@ func (s *Store) HandoverTurn(ctx context.Context, key string) (DesignTurn, error
 	return turns[0], nil
 }
 
+// chat이 0이면 연결 상태와 무관한 seed를 위해 모든 Telegram 입력의 완료 턴을 읽는다.
 func (s *Store) AssistantTelegramTurns(ctx context.Context, chat int64) ([]DesignTurn, error) {
-	return designTurns(ctx, s.db, `(t.answer IS NOT NULL OR t.error<>'') AND EXISTS(SELECT 1 FROM telegram_messages m WHERE m.key='assistant-in:'||t.id AND m.chat_id=?) ORDER BY t.id`, chat)
+	return designTurns(ctx, s.db, `(t.answer IS NOT NULL OR t.error<>'') AND EXISTS(SELECT 1 FROM telegram_messages m WHERE m.key='assistant-in:'||t.id AND (?=0 OR m.chat_id=?)) ORDER BY t.id`, chat, chat)
 }
 
 func (s *Store) AssistantBlockedEvents(ctx context.Context) ([]Event, error) {

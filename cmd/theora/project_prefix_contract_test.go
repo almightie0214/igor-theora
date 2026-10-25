@@ -118,7 +118,8 @@ func caseProjectPrefixStored(t *testing.T) {
 func caseProjectPrefixAdd(t *testing.T) {
 	testHome(t)
 	home := projectHome(t)
-	entry := projectEntry{Name: "igor-theora", Path: t.TempDir()}
+	project, _ := projectStore(t)
+	entry := projectEntry{Name: "igor-theora", Path: project}
 	if err := projectRegistryUpdate(func(registry *projectRegistry) error {
 		registry.Projects = append(registry.Projects, entry)
 		return nil

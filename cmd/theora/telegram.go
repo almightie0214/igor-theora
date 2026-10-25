@@ -277,7 +277,7 @@ func (b *telegramBot) action(ctx context.Context, path string, data []byte, s *s
 		if err := b.save(cfg); err != nil {
 			return nil, 500, err
 		}
-		b.pending = nil
+		b.reset()
 		connectProjectWake(b.project, b.wake)
 	default:
 		return b.simpleAction(ctx, path, data)

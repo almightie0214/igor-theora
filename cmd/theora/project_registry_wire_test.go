@@ -28,7 +28,8 @@ func caseProjectRegistryHomeWake(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	project := t.TempDir()
+	project, s := projectStore(t)
+	designOK(t, s.Close())
 	if err := projectRegistryUpdate(func(registry *projectRegistry) error {
 		registry.Projects = append(registry.Projects, projectEntry{Name: "new", Path: project})
 		return nil
@@ -38,6 +39,8 @@ func caseProjectRegistryHomeWake(t *testing.T) {
 	if err := acceptTestConnection(t, port.listener).Close(); err != nil {
 		t.Fatal(err)
 	}
+	// A project may disappear after registration; removing it must not recreate its state.
+	designOK(t, os.Rename(filepath.Join(project, ".theora"), filepath.Join(t.TempDir(), "state")))
 	var out bytes.Buffer
 	if code, err := projectRemove(contractContext(t), "new", &out); code != 0 || err != nil {
 		t.Fatal(code, err, out.String())

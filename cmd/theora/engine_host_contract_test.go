@@ -154,6 +154,7 @@ func hostEntry(t *testing.T, name string) projectEntry {
 	designOK(t, os.MkdirAll(path, 0700))
 	cfg := config.Default(path, config.DefaultRoles(path))
 	designOK(t, config.SaveProject(projectConfigPath(path), cfg.Project))
+	designOK(t, projectDatabase(path))
 	return projectEntry{Name: name, Path: path}
 }
 
@@ -396,9 +397,10 @@ func hostAdmissionFailures(t *testing.T) {
 	_, err = activateParentExecution(ctx, active.Path, s)
 	designOK(t, err)
 	designOK(t, s.Close())
-	designOK(t, os.MkdirAll(filepath.Join(broken.Path, ".theora", "data", "core.sqlite3"), 0700))
 	h.checkUI = func(context.Context) error { return errors.New("UI does not support execution control") }
 	hostRegistry(t, active, denied, broken)
+	designOK(t, os.Remove(filepath.Join(broken.Path, ".theora", "data", "core.sqlite3")))
+	designOK(t, os.MkdirAll(filepath.Join(broken.Path, ".theora", "data", "core.sqlite3"), 0700))
 	designOK(t, h.refresh(ctx))
 	rows := readHostState(t, h)
 	if len(h.projects) != 1 || len(rows) != 3 || rows[0].Status != "running" || rows[1].Status != "unavailable" || rows[2].Status != "unavailable" {

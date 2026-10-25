@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -130,10 +132,14 @@ func projectRegistryUpdate(change func(*projectRegistry) error) (err error) {
 	if err != nil {
 		return err
 	}
+	previous := slices.Clone(registry.Projects)
 	if err := change(&registry); err != nil {
 		return err
 	}
 	if err := projectPrefixes(&registry); err != nil {
+		return err
+	}
+	if err := projectSeedNewPaths(previous, registry.Projects); err != nil {
 		return err
 	}
 	// An array makes readers without prefix support fail instead of deleting stored prefixes.
@@ -159,6 +165,24 @@ func projectRegistryUpdate(change func(*projectRegistry) error) (err error) {
 	}
 	if err := os.Rename(file.Name(), path); err != nil {
 		return err
+	}
+	return nil
+}
+
+// Only admitted paths are seeded, before the list makes them visible to the engine.
+func projectSeedNewPaths(previous, next []projectEntry) error {
+	for _, entry := range next {
+		if slices.ContainsFunc(previous, func(old projectEntry) bool { return sameProjectPath(old.Path, entry.Path) }) {
+			continue
+		}
+		target, err := consoleTargetOpen("", consoleProjectSource{Path: entry.Path, ID: entry.Name})
+		if err != nil {
+			return err
+		}
+		err = errors.Join(telegramSeedProject(context.Background(), target.Store, entry.Path, 0), target.Store.Close())
+		if err != nil {
+			return err
+		}
 	}
 	return nil
 }

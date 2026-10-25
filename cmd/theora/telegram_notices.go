@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -27,6 +28,15 @@ func telegramClip(text string, limit int) string {
 }
 
 func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]telegramNotice, error) {
+	notices, err := telegramProjectCandidates(ctx, s, project, 0, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	system, err := telegramSystemNotices(ctx, s, project)
+	return append(notices, system...), err
+}
+
+func telegramProjectCandidates(ctx context.Context, s *store.Store, project string, chat int64, now time.Time) ([]telegramNotice, error) {
 	code := lang.Current()
 	goals, err := s.Goals(ctx)
 	if err != nil {
@@ -79,8 +89,8 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 		result = append(result, ns...)
 	}
 	result = append(result, analyses...)
-	system, err := telegramSystemNotices(ctx, s, project)
-	return append(result, system...), err
+	assistant, err := telegramAssistantNotices(ctx, s, chat, now)
+	return append(result, assistant...), err
 }
 
 func telegramTaskCandidates(ctx context.Context, s *store.Store, numbers goalNumberSet, task graph.Task, closed bool, maestro store.MaestroNotice) ([]telegramNotice, error) {
@@ -252,12 +262,45 @@ func telegramMaestroNotices(n store.MaestroNotice, task graph.Task) []telegramNo
 }
 
 func (b *telegramBot) seed(ctx context.Context, s *store.Store, chat int64) error {
+	registry, err := projectRegistryRead()
+	if err != nil {
+		return err
+	}
 	notices, err := telegramCandidates(ctx, s, b.project)
 	if err != nil {
 		return err
 	}
+	if err := telegramSeed(ctx, s, notices, chat); err != nil {
+		return err
+	}
+	for _, entry := range registry.Projects {
+		if sameProjectPath(b.project, entry.Path) {
+			continue
+		}
+		target, err := consoleTargetOpen(b.project, consoleProjectSource{Path: entry.Path})
+		if err != nil {
+			return err
+		}
+		err = telegramSeedProject(ctx, target.Store, entry.Path, chat)
+		if err = errors.Join(err, target.Store.Close()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func telegramSeedProject(ctx context.Context, s *store.Store, project string, chat int64) error {
+	// Event keys outlive a connection: seed outputs from every Telegram input chat.
+	notices, err := telegramProjectCandidates(ctx, s, project, 0, time.Now())
+	if err != nil {
+		return err
+	}
+	return telegramSeed(ctx, s, notices, chat)
+}
+
+func telegramSeed(ctx context.Context, s *store.Store, notices []telegramNotice, chat int64) error {
 	for _, n := range notices {
-		if strings.HasPrefix(n.key, "input:") || strings.HasPrefix(n.key, "request:") {
+		if strings.HasPrefix(n.key, "input:") || strings.HasPrefix(n.key, "request:") || strings.HasPrefix(n.key, "assistant-ask:") {
 			continue
 		}
 		if err := s.SaveTelegramMessage(ctx, store.TelegramMessage{Key: n.key, ChatID: chat, Task: n.task, SentAt: time.Now()}); err != nil {
@@ -277,15 +320,15 @@ func (b *telegramBot) notify(ctx context.Context, s *store.Store) error {
 	if more, err := b.sendBriefings(ctx, s, now, cfg, session); err != nil || !more {
 		return err
 	}
-	notices, err := telegramCandidates(ctx, s, b.project)
+	notices, err := telegramProjectCandidates(ctx, s, b.project, cfg.ChatID, now)
 	if err != nil {
 		return err
 	}
-	assistant, err := telegramAssistantNotices(ctx, s, cfg.ChatID, now)
+	system, err := telegramSystemNotices(ctx, s, b.project)
 	if err != nil {
 		return err
 	}
-	for _, n := range append(notices, assistant...) {
+	for _, n := range append(notices, system...) {
 		more, err := b.sendNotice(ctx, s, n, cfg, session)
 		if err != nil || !more {
 			return err

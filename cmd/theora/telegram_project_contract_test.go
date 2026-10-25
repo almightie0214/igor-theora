@@ -13,6 +13,162 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func caseTelegramSeedsEveryProject(t *testing.T) {
+	for _, name := range []string{"bind", "unreadable", "register-before-bind"} {
+		t.Run(name, func(t *testing.T) { telegramSeedProjects(t, name) })
+	}
+}
+
+func telegramSeedProjects(t *testing.T, name string) {
+	homeDir := projectHome(t)
+	b, home, api := newTelegramTest(t)
+	project, other := projectStore(t)
+	ctx := contractContext(t)
+	if name == "unreadable" {
+		writeConsoleSourceRegistry(t, homeDir, []projectEntry{{Name: "B", Path: filepath.Join(project, "missing")}})
+		before := readFileString(t, b.path())
+		b.pending = &telegramChat{ID: 42, Type: "private"}
+		_, code, err := b.action(ctx, "/telegram/bind", []byte(`{"chat_id":42}`), home)
+		if code != 500 || err == nil || b.cfg.ChatID != 0 || readFileString(t, b.path()) != before {
+			t.Fatal("failed seed saved a connection", code, err, b.cfg)
+		}
+		return
+	}
+	if name == "register-before-bind" {
+		telegramSeedRegistration(t, b, home, other, project, api)
+		return
+	}
+	writeConsoleSourceRegistry(t, homeDir, []projectEntry{{Name: "A", Path: b.project}, {Name: "B", Path: project}})
+	homeKeys := telegramSeedFixture(t, home)
+	otherKeys := telegramSeedFixture(t, other)
+	state := parentState{RestartSteady: "2026-01-02T00:01:00Z", StoppedAt: "2026-01-02T00:02:00Z", StopReason: "exit"}
+	designOK(t, writeParentState(state))
+	homeKeys = append(homeKeys, "restart-steady:"+state.RestartSteady, "engine-stopped:"+state.StoppedAt)
+	telegramBind(t, b, home)
+	telegramSeedIDs(t, b.project, homeKeys)
+	telegramSeedIDs(t, project, otherKeys)
+	var systems int
+	designOK(t, compareDB(t, project).QueryRowContext(ctx, "SELECT count(*) FROM telegram_messages WHERE key LIKE 'restart-%' OR key LIKE 'engine-stopped:%'").Scan(&systems))
+	compareEqual(t, systems, 0)
+	if len(api.sends) != 0 {
+		t.Fatal("bind sent historical notices", api.sends)
+	}
+	telegramSeedPending(t, home, b.project)
+	telegramSeedPending(t, other, project)
+	designOK(t, b.notify(ctx, home))
+	if len(api.sends) != 3 {
+		t.Fatal("only the question and two approvals should send", api.sends)
+	}
+}
+
+func telegramSeedPending(t *testing.T, s *store.Store, project string) {
+	ctx := contractContext(t)
+	notices, err := telegramProjectCandidates(ctx, s, project, 42, time.Now())
+	designOK(t, err)
+	pending := 0
+	for _, n := range notices {
+		if strings.HasPrefix(n.key, "input:") || strings.HasPrefix(n.key, "request:") || strings.HasPrefix(n.key, "assistant-ask:") {
+			pending++
+			found, err := s.HasTelegramMessage(ctx, n.key)
+			if err != nil || found {
+				t.Fatal("pending request was seeded", n.key, found, err)
+			}
+		}
+	}
+	if pending != 3 {
+		t.Fatal("missing pending request fixture", notices)
+	}
+}
+
+func telegramSeedHistory(t *testing.T, s *store.Store) []string {
+	seedStatusFixGoal(t, s, "done")
+	ref, _ := telegramGateBlocked(t, s)
+	telegramEscalate(t, s)
+	task, err := s.Task(contractContext(t), ref)
+	designOK(t, err)
+	return []string{"goal:fix-7-1", telegramTaskNotice(task, nil, "").key}
+}
+
+func telegramSeedRepo(t *testing.T) (string, *store.Store) {
+	dir := t.TempDir()
+	existingRepo(t, dir)
+	s, err := store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
+	designOK(t, err)
+	t.Cleanup(func() { designOK(t, s.Close()) })
+	return dir, s
+}
+
+func telegramSeedIDs(t *testing.T, project string, keys []string) {
+	db := compareDB(t, project)
+	for _, key := range keys {
+		var message int64
+		designOK(t, db.QueryRowContext(contractContext(t), "SELECT message_id FROM telegram_messages WHERE key=?", key).Scan(&message))
+		if message != 0 {
+			t.Fatal("history was sent", key, message)
+		}
+	}
+}
+
+func telegramSeedFixture(t *testing.T, s *store.Store) []string {
+	ctx, at := contractContext(t), time.Now()
+	keys := telegramSeedHistory(t, s)
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"question","title":"question","spec":"question","tasks":[{"id":"ask","title":"ask","spec":"ask","touches":["ask.txt"]}]}`))
+	designOK(t, err)
+	designOK(t, s.AddGoal(ctx, goal, tasks, edges))
+	ref := graph.TaskRef{GoalID: "question", ID: "ask"}
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	run, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+	designOK(t, err)
+	designOK(t, s.FinishRun(ctx, run, "failed", graph.NeedsInput, `{}`, store.Usage{}, at))
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "어느 쪽?", MaxAttempts: 1})
+	maestro, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "maestro", StartedAt: at})
+	designOK(t, err)
+	designOK(t, s.FinishRun(ctx, maestro, "succeeded", "", `{"action":"escalate","to":"human","reason":"사람 선택"}`, store.Usage{}, at))
+	newRunRequest(t, s, graph.TaskRef{GoalID: "g", ID: "t"}, []string{"echo", "seed"}, "승인")
+	output, err := s.AcceptAssistantTelegram(ctx, 42, 100, "이미 답한 입력", "", "sandbox", nil, at)
+	designOK(t, err)
+	designOK(t, s.AnswerDesignTurn(ctx, output, 0, "지난 출력", store.DesignTurnMeta{}, at))
+	keys = append(keys, fmt.Sprintf("assistant-out:%d", output))
+	foreign, err := s.AcceptAssistantTelegram(ctx, 99, 100, "다른 chat의 입력", "", "sandbox", nil, at)
+	designOK(t, err)
+	designOK(t, s.AnswerDesignTurn(ctx, foreign, 0, "다른 chat의 지난 출력", store.DesignTurnMeta{}, at))
+	keys = append(keys, fmt.Sprintf("assistant-out:%d", foreign))
+	_, _, assistantRun := assistantConsoleAsk(t, s, at)
+	events, err := s.AssistantBlockedEvents(ctx)
+	designOK(t, err)
+	if len(events) != 1 || events[0].RunID != assistantRun {
+		t.Fatal(events)
+	}
+	return append(keys, fmt.Sprintf("assistant-blocked:%d:%d", assistantRun, events[0].Seq))
+}
+
+func telegramSeedRegistration(t *testing.T, b *telegramBot, home, other *store.Store, project string, api *telegramFixture) {
+	ctx, at := contractContext(t), time.Now()
+	output, err := other.AcceptAssistantTelegram(ctx, 42, 100, "연결 전 입력", "", "sandbox", nil, at)
+	designOK(t, err)
+	designOK(t, other.AnswerDesignTurn(ctx, output, 0, "지난 B 출력", store.DesignTurnMeta{}, at))
+	stub := &projectStub{}
+	var out strings.Builder
+	code, err := projectAddWithGit(ctx, arguments{project: project, name: "B"}, project, &out, projectStubInspect(t, project, stub), stubBoundary(stub))
+	passedAdd(t, code, err, out.String())
+	if b.cfg.ChatID != 0 {
+		t.Fatal("registration required a connection")
+	}
+	key := fmt.Sprintf("assistant-out:%d", output)
+	telegramSeedIDs(t, project, []string{key})
+	telegramBind(t, b, home)
+	notices, err := telegramProjectCandidates(ctx, other, project, 42, at)
+	designOK(t, err)
+	cfg, session, _ := b.sendSession()
+	for _, n := range notices {
+		_, err := b.sendNotice(ctx, other, n, cfg, session)
+		designOK(t, err)
+	}
+	if len(api.sends) != 0 {
+		t.Fatal("registered output reached the new connection", api.sends)
+	}
+}
+
 func caseTelegramReplyFindsProject(t *testing.T) {
 	for _, kind := range []string{"question", "command", "conversation", "assistant", "briefing", "unreadable"} {
 		t.Run(kind, func(t *testing.T) { telegramProjectReply(t, kind) })
