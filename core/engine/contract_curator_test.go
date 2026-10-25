@@ -118,6 +118,124 @@ func mergeCurator(t *testing.T, f *fixture) {
 	}
 }
 
+func checkReviewerBatches(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"R", "D"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			f := newCurator(t)
+			seedImplementerLessons(f)
+			before := digestText("0", "Current reviewer digest")
+			f.write(".theora/lessons/reviewer/digest.md", before)
+			f.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				packet := req.Items[0].Text
+				requireText(t, packet, "Material: reviewer", "New through: 20", before, "## "+kind+"20")
+				if strings.Contains(packet, "L42.0") {
+					t.Error("implementer pair entered reviewer packet")
+				}
+				return digestReply(digestText("20", "Reviewer digest")), nil
+			})
+			appendReviewerBatch(f, kind, 1, 19)
+			f.tick()
+			if len(curateRuns(t, f)) != 0 {
+				t.Fatal("curator started below the 20-pair boundary")
+			}
+			appendReviewerBatch(f, kind, 20, 20)
+			f.tick()
+			waitCurator(t, f)
+			runs := curateRuns(t, f)
+			if len(runs) != 1 || runs[0].Status != "succeeded" || lessonFile(t, f, "reviewer/digest.md") != digestText("20", "Reviewer digest") || lessonFile(t, f, "reviewer/digest-0.md") != before {
+				t.Fatalf("reviewer digest not published: %+v; %s", runs, f.log.String())
+			}
+			checkImplementerLessons(t, f)
+			if len(runsAt(f.runs("t1"), "merge")) != 0 || f.head() != f.base {
+				t.Fatal("reviewer batches required a Task merge")
+			}
+		})
+	}
+	for _, outcome := range []string{"succeeded", "failed", "interrupted"} {
+		t.Run(outcome, func(t *testing.T) { checkCuratorAlternation(t, outcome) })
+	}
+}
+
+func appendReviewerBatch(f *fixture, kind string, from, to int) {
+	pairs := map[string]lessonPair{}
+	for i := from; i <= to; i++ {
+		id := fmt.Sprintf("%s%d", kind, i)
+		if kind == "R" {
+			id += ".0"
+		}
+		files := "- files: [\"t1.txt\"]"
+		if kind == "R" {
+			files = "- file: t1.txt:1"
+		}
+		text := fmt.Sprintf("## %s\n- task: g1/t1\n- missed_by: 7\n%s\n- summary: Missed defect\n\n", id, files)
+		if err := f.e.appendReviewerLesson(id, text, pairs); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+}
+
+func checkCuratorAlternation(t *testing.T, outcome string) {
+	t.Parallel()
+	f := newCurator(t)
+	seedCurator(f, 20)
+	appendReviewerBatch(f, "D", 1, 20)
+	entered := make(chan struct{}, 1)
+	f.provider.set("t1/curator", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+		material := packetValue(req.Items[0].Text, "Material: ")
+		if material == "reviewer" {
+			through, _, _ := strings.Cut(packetValue(req.Items[0].Text, "New through: "), " ")
+			return digestReply(digestText(through, "Reviewer digest")), nil
+		}
+		if material != "implementer" {
+			t.Errorf("unexpected material %q", material)
+		}
+		entered <- struct{}{}
+		switch outcome {
+		case "failed":
+			return codex.Response{}, fmt.Errorf("digest failed")
+		case "interrupted":
+			<-ctx.Done()
+			return codex.Response{}, ctx.Err()
+		default:
+			return digestReply(digestText("20", "Implementer digest")), nil
+		}
+	})
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	if outcome == "interrupted" {
+		f.e.curator.cancel()
+	}
+	f.waitJobs()
+	if runs := curateRuns(t, f); len(runs) != 1 || runs[0].Status != outcome {
+		t.Fatalf("first batch: %+v; %s", runs, f.log.String())
+	}
+	if outcome == "succeeded" {
+		if err := f.e.checkCurator(f.ctx); err != nil || len(f.e.curateDue) != 1 {
+			t.Fatalf("successful worker's notification lost before collection: %v", err)
+		}
+	} else {
+		f.tick()
+		if len(curateRuns(t, f)) != 1 || len(f.e.curateDue) != 0 {
+			t.Fatal("failed or interrupted batch retried without external notification")
+		}
+		f.e = New(f.deps)
+		f.e.reset = true
+		appendReviewerBatch(f, "D", 21, 21)
+	}
+	f.tick()
+	waitCurator(t, f)
+	runs := curateRuns(t, f)
+	through := "20"
+	if outcome != "succeeded" {
+		through = "21"
+	}
+	if len(runs) != 2 || runs[1].Status != "succeeded" || lessonFile(t, f, "reviewer/digest.md") != digestText(through, "Reviewer digest") {
+		t.Fatalf("other material did not follow first batch: %+v; %s", runs, f.log.String())
+	}
+}
+
 func badDigest(mode string) string {
 	switch mode {
 	case "old":

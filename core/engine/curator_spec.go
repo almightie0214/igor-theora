@@ -16,8 +16,8 @@ import (
 
 func (e *Engine) runCurator(ctx context.Context, a *attemptState, batch curatorBatch, s Settings) error {
 	spec := e.agentSpecWith(ctx, a, "curator", s)
-	spec.Packet = fmt.Sprintf("# Task\n\nID: %s\nTarget: %s/%s\n\nNew through: %d (last input log line).\n\n# Current digest\n\n%s\n\n# New pairs (log order)\n\n%s",
-		a.task.ID, a.task.GoalID, a.task.ID, batch.through, batch.digest, strings.Join(batch.pairs, ""))
+	spec.Packet = fmt.Sprintf("# Task\n\nID: %s\nMaterial: %s\nTarget: %s/%s\n\nNew through: %d (last input log line).\n\n# Current digest\n\n%s\n\n# New pairs (log order)\n\n%s",
+		a.task.ID, batch.material, a.task.GoalID, a.task.ID, batch.through, batch.digest, strings.Join(batch.pairs, ""))
 	spec.CheckDigest = func(text string) error { return checkDigest(batch, text) }
 	result, err := agent.Run(ctx, spec)
 	a.usage.Input, a.usage.Output, a.usage.CachedInput = result.Usage.Input, result.Usage.Output, result.Usage.CachedInput
@@ -46,7 +46,13 @@ func (e *Engine) runCurator(ctx context.Context, a *attemptState, batch curatorB
 	}
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	return e.closeStage(writeCtx, a, err, "")
+	if closeErr := e.closeStage(writeCtx, a, err, ""); closeErr != nil {
+		return closeErr
+	}
+	if err == nil {
+		e.lessonsDue()
+	}
+	return nil
 }
 
 func checkDigest(batch curatorBatch, text string) error {
@@ -69,7 +75,7 @@ func (e *Engine) writeDigest(ctx context.Context, batch curatorBatch, text strin
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return replaceDigest(e.lessonsDir(), batch.digest, text)
+	return replaceDigest(batch.dir, batch.digest, text)
 }
 
 // Replace the current edition in one rename so a stopped process leaves either edition, never a missing digest.

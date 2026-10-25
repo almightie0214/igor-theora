@@ -134,6 +134,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		spec.OutputDir = ""
 	}
 	if role == "reviewer" {
+		spec.Lessons = e.reviewerLessons(ctx, a)
 		spec.DiffBases = a.diffBases
 		a.reviewPrior.apply(&spec)
 	} else if writer {

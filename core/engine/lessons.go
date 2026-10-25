@@ -45,22 +45,58 @@ func (e *Engine) lessonsDir() string {
 	return filepath.Join(e.deps.ProjectPath, ".theora", "lessons")
 }
 
-// The prepare note keeps the exact instructions across rounds and resets, even if another Task appends pairs or the digest changes.
+// Notes keep role-specific instructions stable across rounds and resets.
 func (e *Engine) readLessons(ctx context.Context, a *attemptState, _ string) string {
-	text, found, err := e.lessonSnapshot(ctx, a)
+	return e.readRoleLessons(ctx, a, "implementer")
+}
+
+func (e *Engine) reviewerLessons(ctx context.Context, a *attemptState) string {
+	if a.stage != "review" && a.stage != "goal_review" {
+		return ""
+	}
+	selection := *a
+	selection.judgeInput = nil
+	if a.stage == "goal_review" {
+		goal, err := e.deps.Store.Goal(ctx, a.task.GoalID)
+		if err != nil {
+			selection.judgeInput = &judgeInput{err: err}
+		} else {
+			selection.packet.GoalTitle = goal.Title
+			selection.task.Spec = goal.Spec
+			for _, merge := range a.goalMerges {
+				selection.task.Spec += "\n\n" + merge.Task.Title + "\n" + merge.Task.Spec
+			}
+		}
+	}
+	if err := e.prepareJudgeInput(ctx, &selection); err != nil {
+		e.lessonsWarn(a, err.Error())
+		return ""
+	}
+	return e.readRoleLessons(ctx, &selection, "reviewer")
+}
+
+func (e *Engine) readRoleLessons(ctx context.Context, a *attemptState, role string) string {
+	note, runID, err := e.lessonSnapshot(ctx, a, role)
 	if err != nil {
 		e.lessonsWarn(a, err.Error())
 		return ""
 	}
-	if found {
-		return text
+	if runID != 0 {
+		if role == "reviewer" && a.runID != runID {
+			e.saveLessons(ctx, a, note)
+		}
+		return note.Text
 	}
-	body, through := e.localDigest(a)
+	dir := e.lessonsDir()
+	if role == "reviewer" {
+		dir = filepath.Join(dir, role)
+	}
+	body, through := e.localDigest(a, dir)
 	given := &lessonsGiven{Digest: through, Types: []string{}, Selection: "none"}
 	if body != "" {
-		body = e.pickLessons(ctx, a, body, given)
+		body = e.pickLessons(ctx, a, role, body, given)
 	}
-	pairs, err := e.lessonPairs()
+	pairs, err := lessonPairs(dir)
 	if err != nil {
 		e.lessonsWarn(a, err.Error())
 	}
@@ -73,13 +109,18 @@ func (e *Engine) readLessons(ctx context.Context, a *attemptState, _ string) str
 		}
 	}
 	body = strings.TrimSpace(body)
-	if a.stage == "prepare" && a.runID != 0 {
-		note := lessonsNote{Given: given, Text: body}
+	if a.stage == "prepare" || role == "reviewer" {
+		e.saveLessons(ctx, a, lessonsNote{Given: given, Text: body})
+	}
+	return body
+}
+
+func (e *Engine) saveLessons(ctx context.Context, a *attemptState, note lessonsNote) {
+	if a.runID != 0 {
 		if err := e.writeNote(ctx, a.runID, note); err != nil {
 			e.lessonsWarn(a, err.Error())
 		}
 	}
-	return body
 }
 
 type lessonType struct {
@@ -101,12 +142,12 @@ func splitLessonTypes(body string) (string, []lessonType) {
 	return strings.TrimSpace(parts[0]), types
 }
 
-func (e *Engine) pickLessons(ctx context.Context, a *attemptState, body string, given *lessonsGiven) string {
+func (e *Engine) pickLessons(ctx context.Context, a *attemptState, role, body string, given *lessonsGiven) string {
 	start := e.deps.Clock.Now()
 	defer func() { given.MS = e.deps.Clock.Now().Sub(start).Milliseconds() }()
 	intro, types := splitLessonTypes(body)
 	var err error
-	if a.stage != "prepare" || a.runID == 0 {
+	if (a.stage != "prepare" && role != "reviewer") || a.runID == 0 {
 		err = errors.New("not_prepare")
 	} else if a.judgeInput.inputError() != nil {
 		given.Selection, given.Error = "input_error", a.judgeInput.err.Error()
@@ -198,35 +239,39 @@ func (e *Engine) lessonScores(ctx context.Context, a *attemptState, types []less
 	return answers, nil
 }
 
-func (e *Engine) lessonSnapshot(ctx context.Context, a *attemptState) (string, bool, error) {
+func (e *Engine) lessonSnapshot(ctx context.Context, a *attemptState, role string) (lessonsNote, int64, error) {
 	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
 	if err != nil {
-		return "", false, err
+		return lessonsNote{}, 0, err
+	}
+	stage := "prepare"
+	if role == "reviewer" {
+		stage = a.stage
 	}
 	for _, run := range runs {
-		if run.Stage != "prepare" {
+		if run.Stage != stage || run.ParentRun != 0 {
 			continue
 		}
 		events, err := e.deps.Store.Events(ctx, run.ID)
 		if err != nil {
-			return "", false, err
+			return lessonsNote{}, 0, err
 		}
 		for _, event := range events {
 			var note lessonsNote
 			if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Given != nil {
-				return note.Text, true, nil
+				return note, run.ID, nil
 			}
 		}
 	}
-	return "", false, nil
+	return lessonsNote{}, 0, nil
 }
 
 func (e *Engine) lessonsWarn(a *attemptState, reason string) {
 	e.deps.Logger.Warn("lessons skipped", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", a.stage, "reason", reason)
 }
 
-func (e *Engine) localDigest(a *attemptState) (string, string) {
-	data, err := os.ReadFile(filepath.Join(e.lessonsDir(), "digest.md"))
+func (e *Engine) localDigest(a *attemptState, dir string) (string, string) {
+	data, err := os.ReadFile(filepath.Join(dir, "digest.md"))
 	if err != nil {
 		e.lessonsWarn(a, "digest read failed: "+err.Error())
 		return "", ""
