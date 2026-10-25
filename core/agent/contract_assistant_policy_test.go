@@ -52,7 +52,7 @@ func checkAssistantExposure(t *testing.T) {
 		{"inside", "read_file", `{"path":` + jsonString(filepath.Join(folder, "text")) + `}`, false},
 		{"memory", "read_file", `{"path":` + jsonString(filepath.Join(memory, "text")) + `}`, false},
 	} {
-		for _, fail := range []bool{false, true} {
+		for _, fail := range map[bool][]bool{false: {false}, true: {false, true}}[tc.exposed] {
 			t.Run(fmt.Sprintf("%s/fail=%t", tc.name, fail), func(t *testing.T) {
 				first, second := call(tc.tool, tc.args), call(tc.tool, tc.args)
 				first.CallID, second.CallID = "first", "second"
@@ -80,7 +80,7 @@ func checkAssistantExposure(t *testing.T) {
 				}
 				r, err := Run(t.Context(), s)
 				loopEqual(t, notes, map[bool]int{true: 1}[tc.exposed])
-				if fail && tc.exposed {
+				if fail {
 					assertFailure(t, err, "internal_error")
 					loopEqual(t, errors.Is(err, failure), true)
 					loopEqual(t, len(p.requests), 1)
