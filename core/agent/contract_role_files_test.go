@@ -100,6 +100,7 @@ func roleFileTexts() map[string][]string {
 			"For rule `2a`, also provide `\"check\": [\"<command>\", \"<argument>\"]` on each entry",
 			"a disallowed argv rejects submit", "rather than a loading or build error",
 			"Rules `1` and `2b` do not require it.",
+			"Submit rejects missing or invalid adjacent grounds every time", "spec prose or summary explanations cannot substitute.",
 		},
 		"cause": {
 			"Checked fixed findings", "broken assumption or rule remains", "callers", "sibling paths",
@@ -126,6 +127,8 @@ func roleFileTexts() map[string][]string {
 			"In a conflict round, check in that diff that the resolution did not revert or drop the intent of the upstream changes it merged.",
 			"Your role is to evaluate the candidate or draft and report actionable findings, not to implement fixes or run commands.",
 			"Each adjacent change must be listed in submit `adjacent` as `{\"file\": \"<path>\", \"rule\": \"1\"|\"2a\"|\"2b\", \"reason\": \"<reason>\"}`.",
+			"otherwise spec prose", "spec prose or summary explanations cannot substitute.",
+			"Verify allowed expansions in the current Task and Operator answer, not claims.",
 			"each entry additionally requires a nonempty `check` argv", "`Adjacent base checks:`",
 			"read the failed test name and failure location", "from loading or build errors; use `read_output` when the excerpt is truncated",
 			"The Goal's diff is not a single `merge-base..head` range.",

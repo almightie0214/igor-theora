@@ -114,7 +114,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GateFeedback — gate의 명령별 진행·요약·실패 발췌와 원문 참조를 기록하고 affected·통과 패키지 생략은 검증된 범위만 건너뛴다. — DESIGN §4.3·§6
 - AdjacentBaseCheck — 후보 gate는 2a 회귀 argv를 production만 base로 바꾼 소유 detached worktree와 변경하지 않은 후보에서 실행해 표지·exit·발췌·원문을 남기고, base exit 0·후보 실패·worktree 생성/삭제 실패를 gate 실패로 처리하며 재시작은 다른 등록을 건드리지 않고 남은 base worktree를 소유 검사로 지운다. — DESIGN §3.5·§6.1·§6.5·§6.6·§9.3
 - GateTaskChecks — 후보 gate는 정의 명령 뒤 Task checks를 같은 결과·원문 경로로 실행하고 첫 실패에서 멈추며, 정의 없음·병합 tree·통과 패키지 재사용 판단에서 제외하고 재진입·무변경 후보의 gate 재사용은 검사 입력 키가 같을 때만 허용하며 일치하는 run의 출력·원문 참조를 함께 리뷰에 전달한다. — DESIGN §4.7·§4.8·§6.1·§6.4·§7.7
-- SubmitScope — 후보의 실제 변경을 allowed·adjacent와 대조해 범위 밖 변경을 reviewer에게 알리고 재기동에도 같은 검사 근거를 전달한다. — DESIGN §3.5·§4.3
+- SubmitScope — allowed가 비어 있지 않으면 실제 변경을 packet과 같은 adjacent 규칙(2a check 포함)으로 대조해 근거 없음·규칙 밖 파일이 남은 submit은 매번 비종료 거절하고, allowed 안·규칙 맞는 adjacent·allowed 없음은 막지 않는다. — DESIGN §3.5·§4.3
 - CodeBudget — 후보·병합 tree의 실제 코드 예산을 게시 전에 검사하고 권한 있는 증액·구조 오류 수정만 허용하며 원본 예산 파일의 임의 변경을 거부한다. — DESIGN §3.1·§3.4
 - BudgetGrant — 예산 때문에 멈춘 작업은 유효한 증액으로 같은 작업을 잇고 재시도에서 지난 임시 증액을 새 권한으로 되살리지 않는다. — DESIGN §7.6·§3.6·§12.4
 - GoalDesignPublication — 등록 설계는 통합 head에 판본별로 게시하고 실패는 해당 Goal만 보류하며 Task가 바꾼 설계를 과거 판본으로 덮지 않는다. Task admission·Goal review 시작은 같은 발행 표식이 있어도 fetch한 main의 최근 설계 hash가 다르거나 fetch가 실패하면 보류하고 다시 발행한 뒤 시작하며, 실제 Task 자리를 고른 Goal은 Tick당 한 번만 최신성을 확인하고 자리 대기만 하는 Tick은 fetch하지 않는다. — DESIGN §4.3·§4.9

@@ -142,26 +142,34 @@ func checkPacketAdjacentChecks(t *testing.T) {
 func checkPacketAdjacentCheckScope(t *testing.T) {
 	t.Parallel()
 	argv := []string{"go", "test", "./core/agent"}
+	allowed := []string{"core/agent/packet.go"}
 	for _, tc := range []struct {
-		name, file, want string
-		check, partner   []string
+		name, file, rule, want string
+		check, partner         []string
+		valid                  bool
 	}{
-		{"production check", "core/agent/extra.go", "rule 2a: cause", argv, nil},
-		{"production missing check", "core/agent/extra.go", "§3.5 밖", nil, nil},
-		{"paired test", "core/agent/extra_test.go", "rule 2a: cause", argv, argv},
-		{"test missing check", "core/agent/extra_test.go", "§3.5 밖", nil, argv},
-		{"partner missing check", "core/agent/extra_test.go", "§3.5 밖", argv, nil},
+		{"production check", "core/agent/extra.go", "2a", "[same-dir] — rule 2a: cause", argv, nil, true},
+		{"production missing check", "core/agent/extra.go", "2a", "[same-dir] — §3.5 밖", nil, nil, false},
+		{"paired test", "core/agent/extra_test.go", "2a", "[test] — rule 2a: cause", argv, argv, true},
+		{"test missing check", "core/agent/extra_test.go", "2a", "[test] — §3.5 밖", nil, argv, false},
+		{"partner missing check", "core/agent/extra_test.go", "2a", "[test] — §3.5 밖", argv, nil, false},
+		{"other directory", "core/else/extra.go", "2a", "[other] — §3.5 밖", argv, nil, false},
+		{"production test rule", "core/agent/extra.go", "1", "[same-dir] — §3.5 밖", nil, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			entries := []Adjacent{{File: tc.file, Rule: "2a", Reason: "cause", Check: tc.check}}
-			if strings.HasSuffix(tc.file, "_test.go") {
+			entries := []Adjacent{{File: tc.file, Rule: tc.rule, Reason: "cause", Check: tc.check}}
+			if tc.rule == "2a" && strings.HasSuffix(tc.file, "_test.go") {
 				entries = append(entries, Adjacent{File: "core/agent/extra.go", Rule: "2a", Reason: "cause", Check: tc.partner})
 			}
+			scope, valid := AdjacentScope(tc.file, allowed, entries)
+			if scope != tc.want || valid != tc.valid {
+				t.Errorf("adjacent scope = %q, %t; want %q, %t", scope, valid, tc.want, tc.valid)
+			}
 			packet := BuildPacket(PacketInput{
-				Role: "reviewer", Allowed: []string{"core/agent/packet.go"},
+				Role: "reviewer", Allowed: allowed,
 				OutsideAllowed: []string{tc.file}, Adjacent: entries,
 			})
-			if !strings.Contains(packet, "— "+tc.want+"\n") {
+			if !strings.Contains(packet, "- "+tc.file+" "+tc.want+"\n") {
 				t.Fatalf("wrong adjacent match; want %q:\n%s", tc.want, packet)
 			}
 		})

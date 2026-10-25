@@ -161,7 +161,7 @@ func writeAllowedReview(b *strings.Builder, in PacketInput) {
 		writeAllowedChanges(b, in)
 		return
 	}
-	b.WriteString("\n# Changes outside allowed paths\n\n이 목록의 파일은 §3에 따라 blocking이다(spec이 명시적으로 허용했거나 DESIGN §3.5의 딸린 변경으로 submit `adjacent`에 적힌 경우만 예외).\n\n")
+	b.WriteString("\n# Changes outside allowed paths\n\n이 목록의 파일은 §3에 따라 blocking이다(DESIGN §3.5의 딸린 변경으로 submit `adjacent`에 적힌 근거가 실제 diff와 맞는 경우만 예외).\n\n")
 	writeAllowedEntries(b, in)
 }
 
@@ -184,9 +184,15 @@ func writeAllowedChanges(b *strings.Builder, in PacketInput) {
 
 func writeAllowedEntries(b *strings.Builder, in PacketInput) {
 	for _, file := range in.OutsideAllowed {
-		kind := outsideKind(file, in.Allowed)
-		fmt.Fprintf(b, "- %s [%s] — %s\n", file, kind, adjacentMatch(file, kind, in.Adjacent))
+		scope, _ := AdjacentScope(file, in.Allowed, in.Adjacent)
+		fmt.Fprintf(b, "- %s %s\n", file, scope)
 	}
+}
+
+func AdjacentScope(file string, allowed []string, entries []Adjacent) (string, bool) {
+	kind := outsideKind(file, allowed)
+	match, valid := adjacentMatch(file, kind, entries)
+	return fmt.Sprintf("[%s] — %s", kind, match), valid
 }
 
 func packetPath(value string) string {
@@ -215,7 +221,7 @@ func packetProduction(file string) bool {
 	return !strings.HasSuffix(strings.ReplaceAll(file, `\`, "/"), "/") && !packetTest(packetPath(file))
 }
 
-func adjacentMatch(file, kind string, entries []Adjacent) string {
+func adjacentMatch(file, kind string, entries []Adjacent) (string, bool) {
 	for _, entry := range entries {
 		if entry.File != file {
 			continue
@@ -225,11 +231,11 @@ func adjacentMatch(file, kind string, entries []Adjacent) string {
 			valid = entry.Rule == "1" || entry.Rule == "2a" && adjacentProduction(file, entries)
 		}
 		if !valid || entry.Rule == "2a" && len(entry.Check) == 0 {
-			return "§3.5 밖"
+			return "§3.5 밖", false
 		}
-		return fmt.Sprintf("rule %s: %s", entry.Rule, entry.Reason)
+		return fmt.Sprintf("rule %s: %s", entry.Rule, entry.Reason), true
 	}
-	return "근거 없음"
+	return "근거 없음", false
 }
 
 func adjacentProduction(file string, entries []Adjacent) bool {
