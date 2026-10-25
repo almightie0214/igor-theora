@@ -783,6 +783,7 @@ func TestTelegramBinding(t *testing.T) {
 func TestTelegramConversation(t *testing.T) {
 	testHome(t)
 	t.Run("TelegramReplyAnswersTask", caseTelegramReplyAnswersTask)
+	t.Run("TelegramReplyFindsProject", caseTelegramReplyFindsProject)
 	t.Run("TelegramFreeTextCreatesBriefing", caseTelegramFreeTextCreatesBriefing)
 	t.Run("TelegramAssistantCards", caseTelegramAssistantCards)
 	t.Run("TelegramAssistantSharedSettings", caseTelegramAssistantSharedSettings)

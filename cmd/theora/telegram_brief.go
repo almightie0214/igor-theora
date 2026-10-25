@@ -15,15 +15,6 @@ func (b *telegramBot) briefRequest(ctx context.Context, s *store.Store, m *teleg
 	if text, handled := b.assistantRequest(ctx, s, m, now); handled {
 		return text
 	}
-	if m.Reply != nil {
-		_, found, err := s.TelegramQuestion(ctx, m.Chat.ID, m.Reply.ID)
-		if err != nil {
-			return lang.Text(code, "질문 조회 실패")
-		}
-		if found {
-			return b.answer(ctx, s, m)
-		}
-	}
 	exists, err := s.HasBriefing(ctx, m.Chat.ID, m.ID)
 	if err != nil {
 		return lang.Text(code, "브리핑 조회 실패")

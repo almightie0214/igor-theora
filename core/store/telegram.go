@@ -33,6 +33,15 @@ func (s *Store) HasTelegramMessage(ctx context.Context, key string) (bool, error
 	return found == 1, err
 }
 
+func (s *Store) TelegramMessageKnown(ctx context.Context, chat, message int64) (bool, error) {
+	var found int
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM telegram_messages WHERE chat_id=? AND message_id=? AND message_id<>0`, chat, message).Scan(&found)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return found == 1, err
+}
+
 func (s *Store) TelegramRunRequest(ctx context.Context, chat, message int64) (graph.TaskRef, int64, bool, error) {
 	var ref graph.TaskRef
 	var key string

@@ -63,7 +63,7 @@ func telegramHandoverCurrent(ctx context.Context, s *store.Store, n telegramNoti
 	return len(notices) == 1 && notices[0].key == n.key, err
 }
 
-func (b *telegramBot) assistantChatReply(ctx context.Context, s *store.Store, m *telegramMessage, at time.Time) (string, bool) {
+func (b *telegramBot) assistantChatReply(ctx context.Context, s *store.Store, project string, m *telegramMessage, at time.Time) (string, bool) {
 	code := lang.Current()
 	if m.Reply == nil {
 		return "", false
@@ -80,7 +80,7 @@ func (b *telegramBot) assistantChatReply(ctx context.Context, s *store.Store, m 
 	if id == 0 {
 		return lang.Text(code, "이 대화는 삭제되었습니다"), true
 	}
-	model, _, err := (&consoleControl{home: b.project}).designInputModel(ctx, nil, s, id)
+	model, _, err := (&consoleControl{home: project}).designInputModel(ctx, nil, s, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return lang.Text(code, "이 대화는 삭제되었습니다"), true
 	}
@@ -94,7 +94,7 @@ func (b *telegramBot) assistantChatReply(ctx context.Context, s *store.Store, m 
 	if err != nil {
 		return lang.Text(code, "비서에게 전달하지 못했습니다"), true
 	}
-	connectProjectWake(b.project, b.wake)
+	connectProjectWake(project, b.wake)
 	b.signals.publish(1)
 	return "", true
 }
@@ -152,7 +152,7 @@ func (b *telegramBot) resetChat(ctx context.Context, s *store.Store, at time.Tim
 	return lang.Text(code, "대화 문맥을 초기화했습니다")
 }
 
-func (b *telegramBot) assistantReply(ctx context.Context, s *store.Store, m *telegramMessage) (string, bool) {
+func (b *telegramBot) assistantReply(ctx context.Context, s *store.Store, project string, m *telegramMessage) (string, bool) {
 	code := lang.Current()
 	if m.Reply == nil {
 		return "", false
@@ -182,10 +182,10 @@ func (b *telegramBot) assistantReply(ctx context.Context, s *store.Store, m *tel
 	if decision == "" {
 		return lang.Text(code, "끝줄의 선택지로 답장하세요"), true
 	}
-	return b.assistantRecordDecision(ctx, s, m, run, seq, decision), true
+	return b.assistantRecordDecision(ctx, s, project, m, run, seq, decision), true
 }
 
-func (b *telegramBot) assistantRecordDecision(ctx context.Context, s *store.Store, m *telegramMessage, run, seq int64, decision string) string {
+func (b *telegramBot) assistantRecordDecision(ctx context.Context, s *store.Store, project string, m *telegramMessage, run, seq int64, decision string) string {
 	code := lang.Current()
 	ask, err := s.DecideAssistantAsk(ctx, run, seq, decision, "human", time.Now())
 	switch {
@@ -196,7 +196,7 @@ func (b *telegramBot) assistantRecordDecision(ctx context.Context, s *store.Stor
 	case err != nil:
 		return lang.Text(code, "비서 결정 저장 실패")
 	}
-	connectProjectWake(b.project, b.wake)
+	connectProjectWake(project, b.wake)
 	b.signals.publish(1)
 	if decision == "always" {
 		r := ask.Rule

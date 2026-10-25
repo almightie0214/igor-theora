@@ -131,13 +131,14 @@ func (b *telegramBot) accept(ctx context.Context, s *store.Store, session contex
 }
 
 func (b *telegramBot) messageText(ctx context.Context, s *store.Store, m *telegramMessage) string {
-	text, handled := b.runReply(ctx, s, m)
-	if !handled {
-		text, handled = b.assistantChatReply(ctx, s, m, time.Now())
+	if strings.TrimSpace(m.Text) == "" {
+		return lang.Text(lang.Current(), "글로 보내 주세요")
 	}
+	if m.Reply != nil {
+		return b.projectReply(ctx, s, m)
+	}
+	var text string
 	switch {
-	case handled:
-		// A command reply is not also a briefing, question answer, or control command.
 	case m.Text == "/status":
 		var err error
 		text, err = telegramStatus(ctx, s, b.project, time.Now())
@@ -159,12 +160,67 @@ func (b *telegramBot) messageText(ctx context.Context, s *store.Store, m *telegr
 	return text
 }
 
-func (b *telegramBot) runReply(ctx context.Context, s *store.Store, m *telegramMessage) (string, bool) {
-	code := lang.Current()
-	if strings.TrimSpace(m.Text) == "" {
-		return lang.Text(code, "글로 보내 주세요"), true
+func (b *telegramBot) replyProject(ctx context.Context, m *telegramMessage) (string, error) {
+	registry, registryErr := projectRegistryRead()
+	projects := append([]projectEntry{{Path: b.project}}, registry.Projects...)
+	for i, entry := range projects {
+		if i > 0 && sameProjectPath(entry.Path, b.project) {
+			continue
+		}
+		s, err := consoleProjectRead(entry.Path)
+		if err != nil {
+			return "", err
+		}
+		found, err := s.TelegramMessageKnown(ctx, m.Chat.ID, m.Reply.ID)
+		if err = errors.Join(err, s.Close()); err != nil {
+			return "", err
+		}
+		if found {
+			return entry.Path, nil
+		}
 	}
-	if text, handled := b.assistantReply(ctx, s, m); handled {
+	return "", registryErr
+}
+
+func (b *telegramBot) projectReply(ctx context.Context, home *store.Store, m *telegramMessage) (text string) {
+	project, err := b.replyProject(ctx, m)
+	if err != nil {
+		return lang.Text(lang.Current(), "질문 조회 실패")
+	}
+	if project != "" {
+		s := home
+		if !sameProjectPath(project, b.project) {
+			target, err := consoleTargetOpen(b.project, consoleProjectSource{Path: project})
+			if err != nil {
+				return lang.Text(lang.Current(), "질문 조회 실패")
+			}
+			s = target.Store
+			defer func() {
+				if err := s.Close(); err != nil {
+					text = lang.Text(lang.Current(), "질문 조회 실패")
+				}
+			}()
+		}
+		if text, handled := b.runReply(ctx, s, project, m); handled {
+			return text
+		}
+		if text, handled := b.assistantChatReply(ctx, s, project, m, time.Now()); handled {
+			return text
+		}
+		_, found, err := s.TelegramQuestion(ctx, m.Chat.ID, m.Reply.ID)
+		if err != nil {
+			return lang.Text(lang.Current(), "질문 조회 실패")
+		}
+		if found {
+			return b.answer(ctx, s, project, m)
+		}
+	}
+	return b.briefRequest(ctx, home, m, time.Now())
+}
+
+func (b *telegramBot) runReply(ctx context.Context, s *store.Store, project string, m *telegramMessage) (string, bool) {
+	code := lang.Current()
+	if text, handled := b.assistantReply(ctx, s, project, m); handled {
 		return text, true
 	}
 	if m.Reply == nil {
@@ -194,7 +250,7 @@ func (b *telegramBot) runReply(ctx context.Context, s *store.Store, m *telegramM
 	case err != nil:
 		return lang.Text(code, "명령 결정 저장 실패"), true
 	}
-	connectProjectWake(b.project, b.wake)
+	connectProjectWake(project, b.wake)
 	b.signals.publish(1)
 	return fmt.Sprintf(lang.Text(code, "명령 %s을 기록했습니다"), m.Text), true
 }
@@ -258,7 +314,7 @@ func telegramControlHelp(ctx context.Context, s *store.Store) string {
 	return lang.Text(code, "/status: 엔진·Task·한도 상태 조회\n") + commands + lang.Text(code, "\n/compact: Telegram 대화 압축\n/reset: Telegram 대화 문맥 초기화\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다\n비서 분석·비서 출력 메시지에 답장하면 해당 대화로 이어집니다\n일반 글은 Telegram 대화로, 그 밖의 답장·명령은 담당자 브리핑으로 보냅니다")
 }
 
-func (b *telegramBot) answer(ctx context.Context, s *store.Store, m *telegramMessage) string {
+func (b *telegramBot) answer(ctx context.Context, s *store.Store, project string, m *telegramMessage) string {
 	code := lang.Current()
 	ref, found, err := s.TelegramQuestion(ctx, m.Chat.ID, m.Reply.ID)
 	if err != nil {
@@ -271,7 +327,7 @@ func (b *telegramBot) answer(ctx context.Context, s *store.Store, m *telegramMes
 	if err != nil {
 		return lang.Text(code, "이미 처리됨: ") + b.clean(strings.NewReplacer("\n", " ", "\r", " ").Replace(err.Error()))
 	}
-	connectProjectWake(b.project, b.wake)
+	connectProjectWake(project, b.wake)
 	b.signals.publish(1)
 	return lang.Text(code, "답변을 기록했습니다")
 }
