@@ -81,7 +81,7 @@ func (e *Engine) designPacket(ctx context.Context, runID int64, turn store.Desig
 }
 
 func writeDesignTurn(out *strings.Builder, now time.Time, name, mode, folders, memory, project, text, base string) {
-	fmt.Fprintf(out, "이름: %s\n지금: %s\n모드: %s\n지정 폴더: %s\n메모리 폴더: %s\n프로젝트 경로: %s\n## Base: %s\n\n## Message\n%s\n", name, now.Format(time.RFC3339), mode, folders, memory, project, base, text)
+	fmt.Fprintf(out, "네 이름: %s\n지금: %s\n모드: %s\n지정 폴더: %s\n메모리 폴더: %s\n프로젝트 경로: %s\n## Base: %s\n\n## Message\n%s\n", name, now.Format(time.RFC3339), mode, folders, memory, project, base, text)
 }
 
 // A read failure is written into the packet and never blocks the turn.
