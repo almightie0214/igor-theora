@@ -40,15 +40,94 @@ func (e *Engine) stopDesigner(ctx context.Context) error {
 	return errs
 }
 
-func (e *Engine) collectDesigners() error {
+func (e *Engine) collectDesigners(ctx context.Context) error {
 	var errs error
 	for chat, slot := range e.designers {
-		errs = errors.Join(errs, collectBackground(&slot))
+		job := slot
+		err := collectBackground(&slot)
+		errs = errors.Join(errs, err)
 		if slot == nil {
 			delete(e.designers, chat)
+			if err == nil && !e.stopping {
+				errs = errors.Join(errs, e.startChatCache(ctx, job))
+			}
 		}
 	}
 	return errs
+}
+
+type chatCacheWorker struct {
+	cancel context.CancelFunc
+	join   func()
+}
+
+func (e *Engine) startChatCache(ctx context.Context, job *backgroundJob) error {
+	_, turns, err := e.deps.Store.DesignChat(ctx, job.chatID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var turn store.DesignTurn
+	for _, row := range turns {
+		if row.ID == job.turnID {
+			turn = row
+		}
+	}
+	if !chatTurnAnswered(turn) {
+		return nil
+	}
+	p := observedProvider{engine: e, task: store.DesignGoal + "/" + store.DesignTask, run: job.runID, stage: "design"}
+	snapshot, err := e.runCacheSnapshot(ctx, job.runID, p)
+	if err != nil || snapshot == nil || snapshot.request.CacheTTL == "" {
+		return err
+	}
+	runs, err := e.deps.Store.Runs(ctx, designRef(), nil)
+	if err != nil {
+		return err
+	}
+	for _, run := range runs {
+		if run.ID != job.runID {
+			continue
+		}
+		e.stopChatCache(job.chatID)
+		e.chatCacheMu.Lock()
+		defer e.chatCacheMu.Unlock()
+		if e.chatCaches == nil {
+			e.chatCaches = make(map[int64]*chatCacheWorker)
+		}
+		workCtx, cancel := context.WithCancel(ctx)
+		end := run.FinishedAt.Add(time.Duration(e.deps.ChatKeepMinutes()) * time.Minute)
+		e.chatCaches[job.chatID] = &chatCacheWorker{cancel: cancel, join: e.startCache(workCtx, snapshot, end)}
+		break
+	}
+	return nil
+}
+
+func (e *Engine) stopChatCache(chat int64) {
+	e.chatCacheMu.Lock()
+	defer e.chatCacheMu.Unlock()
+	if worker := e.chatCaches[chat]; worker != nil {
+		worker.cancel()
+		worker.join()
+		delete(e.chatCaches, chat)
+	}
+}
+
+func (e *Engine) cancelChatCaches() func() {
+	e.chatCacheMu.Lock()
+	defer e.chatCacheMu.Unlock()
+	var workers []*chatCacheWorker
+	for _, worker := range e.chatCaches {
+		worker.cancel()
+		workers = append(workers, worker)
+	}
+	return func() {
+		for _, worker := range workers {
+			worker.join()
+		}
+	}
 }
 
 func (e *Engine) linkDesigner(ctx context.Context, a *attemptState, turn store.DesignDelivery) (bool, error) {

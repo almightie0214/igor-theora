@@ -136,6 +136,7 @@ type designContinuation struct {
 	exposed      bool
 	chain        *designChain
 	target       codex.TargetAccount
+	cache        *agent.CacheBasis
 }
 
 // The latest actual request owns the conversation; every linked run keeps its exposure evidence, including calls removed by compaction.
@@ -159,6 +160,10 @@ func (e *Engine) designContinuation(ctx context.Context, id int64) (*designConti
 				return nil, err
 			}
 			_, prior.target, err = designLastFrame(events)
+			if err != nil {
+				return nil, err
+			}
+			prior.cache, err = e.runCacheBasis(ctx, id)
 			if err != nil {
 				return nil, err
 			}
@@ -215,6 +220,7 @@ func (e *Engine) continueDesignChat(ctx context.Context, a *attemptState, turn s
 	}
 	candidate := *spec
 	candidate.Prior, candidate.PriorTarget, candidate.Continued = prior.conversation, prior.target, true
+	candidate.PriorCache = prior.cache
 	chain := *prior.chain
 	chain.Turns = append([]int64(nil), chain.Turns...)
 	chain.Prior = previous.RunID
@@ -269,6 +275,7 @@ func (e *Engine) restartDesignChat(ctx context.Context, a *attemptState, turn st
 		return false, nil
 	}
 	spec.Prior, spec.PriorTarget, spec.Continued = prior.conversation, prior.target, true
+	spec.PriorCache = prior.cache
 	spec.RoundMessage = designRestartMessage + "\n\n## Base: " + e.designBase(ctx) + designReadNotice(ctx, *spec)
 	if err := e.writeNote(ctx, a.runID, map[string]any{"chat_chain": prior.chain}); err != nil {
 		return false, err
@@ -317,8 +324,12 @@ func (e *Engine) designTurnPrior(ctx context.Context, chat store.DesignChat, tur
 	if frame.Instructions != last.Instructions || !reflect.DeepEqual(frame.Tools, last.Tools) {
 		return nil, "instructions or tools changed", nil
 	}
+	basis, err := e.runCacheBasis(ctx, previous.RunID)
+	if err != nil {
+		return nil, "", err
+	}
 	exposed, err := e.deps.Store.AssistantExposedRuns(ctx, []int64{previous.RunID})
-	return &designContinuation{conversation: conversation, chain: chain, target: target, tainted: exposed[previous.RunID]}, "", err
+	return &designContinuation{conversation: conversation, chain: chain, target: target, cache: basis, tainted: exposed[previous.RunID]}, "", err
 }
 
 func (e *Engine) designBoundary(turn int64) func(context.Context) (bool, error) {

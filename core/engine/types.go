@@ -205,14 +205,14 @@ type Deps struct {
 	Pulls             Pulls
 	Judge             Judge
 	// Nil uses the default price and no cap.
-	JudgeSettings *config.Judge
-	Provider      agent.Provider
-	KeepAlive     func(provider string) bool
-	Clock         Clock
-	Limits        Limits
-	Roles         Roles
-	Retro         config.Retro
-	RunAllow      [][]string
+	JudgeSettings   *config.Judge
+	Provider        agent.Provider
+	ChatKeepMinutes func() int
+	Clock           Clock
+	Limits          Limits
+	Roles           Roles
+	Retro           config.Retro
+	RunAllow        [][]string
 	// Version zero means no successfully loaded settings yet.
 	Reload                                                 func(context.Context) (Settings, uint64, error)
 	ProjectPath, Branch, RoleContractsDir, HarnessContract string
@@ -289,6 +289,8 @@ type Engine struct {
 	approved                *backgroundJob
 	brief                   *backgroundJob
 	designers               map[int64]*backgroundJob
+	chatCacheMu             sync.Mutex // joins from chat jobs must not take the tick mutex
+	chatCaches              map[int64]*chatCacheWorker
 	retro                   *backgroundJob
 	check                   *backgroundJob
 	cardSync                *backgroundJob
@@ -343,6 +345,9 @@ func New(deps Deps) *Engine {
 		deps.Provider = projectProvider{deps.Provider, deps.ProjectKey}
 	}
 	deps.Roles = fillBriefer(deps.Roles)
+	if deps.ChatKeepMinutes == nil {
+		deps.ChatKeepMinutes = func() int { return 10 }
+	}
 	if deps.Gate == nil {
 		deps.Gate = CommandGate{}
 	}

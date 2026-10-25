@@ -23,6 +23,9 @@ type cacheClock struct {
 }
 
 func (c cacheClock) Wait(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
 	wait, cancel := c.WithTimeout(ctx, d)
 	defer cancel()
 	c.waits <- ctx
@@ -48,11 +51,11 @@ func (g cacheGate) Run(ctx context.Context, path string, commands [][]string, op
 }
 
 func caseRoundCache(t *testing.T) {
-	for _, mode := range []string{"capture", "gate", "review", "reject", "deadline", "skip", "failed", "codex", "enabled codex", "disabled claude", "toggle on", "cancel"} {
+	for _, mode := range []string{"capture", "gate", "review", "reject", "deadline", "skip", "failed", "no ttl", "cancel"} {
 		t.Run(mode, func(t *testing.T) { checkRoundCache(t, mode) })
 	}
 	t.Run("snapshot", checkCacheSnapshot)
-	for _, mode := range []string{"round kept", "disabled judgment", "tool kept after disable"} {
+	for _, mode := range []string{"round kept", "no ttl judgment", "tool kept"} {
 		t.Run(mode, func(t *testing.T) { checkRoundCacheHistory(t, mode) })
 	}
 	for _, boundary := range []string{"implement", "merge"} {
@@ -65,10 +68,6 @@ func checkRoundCache(t *testing.T, mode string) {
 	f := newFixture(t, oneTask(), nil)
 	waits, sent := make(chan context.Context, 8), make(chan codex.Request, 8)
 	f.deps.Clock = cacheClock{f.clock, waits}
-	enabled := mode == "enabled codex"
-	if mode == "enabled codex" || mode == "disabled claude" || mode == "toggle on" {
-		f.deps.KeepAlive = func(string) bool { return enabled }
-	}
 	entered, release := make(chan struct{}, 1), make(chan struct{})
 	hold := func(ctx context.Context) {
 		entered <- struct{}{}
@@ -110,11 +109,8 @@ func checkRoundCache(t *testing.T, mode string) {
 		}
 		r := goalFixedSubmit("fixed\n", strings.Contains(requestText(req), "# Round 2"))
 		r.Provider, r.Model, r.Effort, r.ServiceTier, r.CacheTTL = "claude", "implementer", "high", "sent-tier", "5m"
-		if mode == "codex" || mode == "enabled codex" {
-			r.Provider = "codex"
-		}
-		if mode == "toggle on" {
-			enabled = true
+		if mode == "no ttl" {
+			r.CacheTTL = ""
 		}
 		return r, nil
 	})
@@ -122,7 +118,7 @@ func checkRoundCache(t *testing.T, mode string) {
 	f.tick()
 	want := awaitSignal(t, f.waitCtx, sent)
 	awaitSignal(t, f.waitCtx, entered)
-	if mode == "codex" || mode == "disabled claude" {
+	if mode == "no ttl" {
 		f.clock.advance(time.Hour)
 		close(release)
 		f.done()
@@ -133,9 +129,6 @@ func checkRoundCache(t *testing.T, mode string) {
 	f.clock.advance(4*time.Minute + 30*time.Second)
 	got := awaitSignal(t, f.waitCtx, sent)
 	want.Provider, want.Model, want.Effort, want.ServiceTier, want.CacheTTL, want.Refresh, want.Fallback = "claude", "implementer", "high", "sent-tier", "5m", true, nil
-	if mode == "enabled codex" {
-		want.Provider = "codex"
-	}
 	want.Observer, want.ContextTokens, want.NeedsWindow = nil, 0, 0
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal("refresh differs from sent snapshot")
@@ -180,8 +173,6 @@ func checkCacheSnapshot(t *testing.T) {
 		t.Run(provider, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
-			enabled, selected := true, ""
-			f.e.deps.KeepAlive = func(id string) bool { selected = id; return enabled }
 			at := f.clock.Now()
 			id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "implement", Attempt: 1, Round: 1, StartedAt: at})
 			if err != nil {
@@ -206,19 +197,12 @@ func checkCacheSnapshot(t *testing.T) {
 			if err != nil || s == nil {
 				t.Fatalf("snapshot=%+v err=%v", s, err)
 			}
-			if selected != "" {
-				t.Fatal("snapshot consulted keep-alive policy")
-			}
 			want := req
 			want.Provider, want.Model, want.Refresh = provider, "actual", true
 			if !reflect.DeepEqual(s.request, want) || s.at != at {
 				t.Fatalf("snapshot request=%+v at=%s; want %+v at=%s", s.request, s.at, want, at)
 			}
-			enabled = false
-			f.e.startCache(f.ctx, s)()
-			if selected != provider {
-				t.Fatalf("start checked %q instead of response provider %q", selected, provider)
-			}
+			f.e.startCache(f.ctx, s, at.Add(time.Hour))()
 			if f.provider.requestCount() != 0 {
 				t.Fatal("disabled snapshot sent a request")
 			}
@@ -252,14 +236,11 @@ func (g *cacheSubmitGit) SubmitTree(ctx context.Context, path, base string) (str
 func checkRoundCacheHistory(t *testing.T, mode string) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	var enabled atomic.Bool
-	enabled.Store(mode != "disabled judgment")
-	f.deps.KeepAlive = func(string) bool { return enabled.Load() }
 	waits := make(chan context.Context, 32)
 	f.deps.Clock = cacheHistoryClock{cacheClock{f.clock, waits}}
 	toolEntered, toolRelease := make(chan struct{}), make(chan struct{})
 	reviewEntered, reviewRelease := make(chan struct{}), make(chan struct{})
-	if mode == "tool kept after disable" {
+	if mode == "tool kept" {
 		f.deps.Git = &cacheSubmitGit{Git: f.git, hold: func(ctx context.Context) {
 			close(toolEntered)
 			select {
@@ -282,9 +263,10 @@ func checkRoundCacheHistory(t *testing.T, mode string) {
 	})
 	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		r := goalFixedSubmit("fixed\n", strings.Contains(requestText(req), "# Round 2"))
-		r.Provider, r.Model, r.Account = "codex", "implementer", "account-a"
+		r.Provider, r.Model, r.Account, r.CacheTTL = "codex", "implementer", "account-a", "5m"
 		r.Usage = codex.Usage{Input: 10000, CachedInput: 9000, Output: 3}
-		if mode == "disabled judgment" {
+		if mode == "no ttl judgment" {
+			r.CacheTTL = ""
 			r.Usage.CachedInput = 0
 		}
 		if req.Refresh {
@@ -294,18 +276,16 @@ func checkRoundCacheHistory(t *testing.T, mode string) {
 	})
 	f.e = New(f.deps)
 	f.tick()
-	if mode == "tool kept after disable" {
+	if mode == "tool kept" {
 		awaitSignal(t, f.waitCtx, toolEntered)
 		advanceCacheRead(t, f, waits)
-		enabled.Store(false)
 		close(toolRelease)
 	}
 	awaitSignal(t, f.waitCtx, reviewEntered)
 	if mode == "round kept" {
 		advanceCacheRead(t, f, waits)
-		enabled.Store(false)
 	}
-	if mode == "disabled judgment" {
+	if mode == "no ttl judgment" {
 		f.clock.advance(5*time.Minute + time.Second)
 	} else {
 		f.clock.advance(31 * time.Second)
@@ -334,7 +314,7 @@ type cacheObservation struct {
 
 func checkCacheContinued(t *testing.T, record cacheObservation, mode string) {
 	wantResult, wantKept := "hit_5_60", 9000
-	if mode == "disabled judgment" {
+	if mode == "no ttl judgment" {
 		wantResult, wantKept = "gap_5_60", 0
 	}
 	if record.Cache.Result != wantResult || record.Cache.Add["ka_kept_tokens"] != wantKept || record.Cache.GapSeconds != 301 {
@@ -374,7 +354,7 @@ func checkCacheHistoryRecords(t *testing.T, f *fixture, mode string) {
 		}
 	}
 	wantReads := 1
-	if mode == "disabled judgment" {
+	if mode == "no ttl judgment" {
 		wantReads = 0
 	}
 	if refreshes != wantReads || !judged {
@@ -498,8 +478,9 @@ func checkCacheJoin(t *testing.T, boundary string) {
 		}
 		fix := strings.Contains(requestText(req), "# Round 2")
 		r := goalFixedSubmit("fixed\n", fix)
-		r.Provider, r.Model = "claude", "implementer"
+		r.Provider, r.Model, r.CacheTTL = "claude", "implementer", "5m"
 		if fix {
+			r.CacheTTL = ""
 			r.Provider = "codex"
 		}
 		return r, nil

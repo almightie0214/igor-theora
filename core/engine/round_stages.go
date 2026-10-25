@@ -1,6 +1,9 @@
 package engine
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Startup-only routing; after these stages, fix rounds use the ordinary path and fresh run budgets.
 func (e *Engine) roundStages(ctx context.Context, a *attemptState) error {
@@ -21,7 +24,11 @@ func (e *Engine) roundStages(ctx context.Context, a *attemptState) error {
 		}); err != nil {
 			return err
 		}
-		defer e.startCache(ctx, snapshot)()
+		end := time.Time{}
+		if snapshot != nil {
+			end = snapshot.at.Add(cacheRefreshWindow)
+		}
+		defer e.startCache(ctx, snapshot, end)()
 		entry = "capture"
 	}
 	if entry == "capture" {

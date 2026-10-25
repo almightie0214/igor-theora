@@ -62,6 +62,14 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 정상 답 판정은 `chatTurnAnswered(turn)` 하나가 store의 영속 값으로 한다. 일반·`answer`·`revise` kind이며 run 연결이 있고 답이 비어 있지 않으며 오류가 없어야 한다. 답 없는 steered 안내·실패·정지·한도 종료와 review·compact·등록 실행은 이 판정에 들지 않는다.
 
+**답 뒤 캐시 유지.** `collectDesigners`가 완료 job을 수거할 때 store에서 턴을 다시 읽어 `chatTurnAnswered`이고 run events의 마지막 본 응답에 `CacheTTL`이 있으면 대화별 캐시 유지 worker를 시작한다. 엔진 stopping 중에는 시작하지 않으며 같은 대화에 worker가 있으면 먼저 cancel·join한다. TTL이 있는 캐시만 그 시간에 만료되고 TTL은 provider 송신 한 곳이 정하므로 provider별 설정을 다시 판단하지 않는다. 다음 턴에서 같은 대화를 이을 때 접두 전체를 다시 쓰지 않도록 마지막 본 요청을 §8.2의 Refresh로 다시 읽는다. Instructions·Items·Tools·CacheKey·RunID는 그 요청 그대로, Provider·Model·Effort·ServiceTier·CacheTTL은 마지막 본 응답 값이며 Fallback은 비운다. Refresh 응답의 Items는 버리고 요청·응답과 `ka_*` 비용은 그 run events에, 사용량은 종료한 run에 `AddRunUsage`로 더한다.
+
+읽기 시각은 마지막 본 요청 또는 직전 성공 Refresh 시작 + 4분 30초다. 수거 시 이미 지났으면 바로 읽으므로 첫 읽기는 수거보다 이르지 않다. 끝은 run 종료 시각 + worker 시작 때 `ChatKeepMinutes()`로 읽은 현재 `cache.chat_minutes`분(기본 10, 1–60)이며, 진행 중 호출도 이 끝에서 취소한다. 설정을 바꿔도 열린 worker의 끝은 바뀌지 않는다. 오류·failed·`ErrRefreshSkipped`는 WARN 뒤 worker만 끝내며 턴 결과를 바꾸지 않는다.
+
+같은 대화의 다음 턴 job은 `designChatContext`에서 직전 턴을 정하기 전에 worker를 cancel·join한다. 다른 대화의 worker는 남는다. 이어받는 spec은 그 뒤 직전 run의 events를 읽어 마지막 본 요청·응답·시각, 이후 마지막 성공 Refresh 요청·target·시작 시각, 압축 여부를 `PriorCache`로 넘긴다. 따라서 다음 턴 첫 응답도 §7.2의 연속성·KA 기여 조건(TTL `5m`, 마지막 성공 Refresh 시작 뒤 5분 미만 포함)으로 판정하며, 새 packet 턴에는 이 basis가 없다.
+
+엔진 stop은 처음에 대화방 worker들을 취소하고 마지막 완료 수거 뒤 Store를 놓기 전에 합류한다. 이 worker는 `e.designers`와 `readWorkersActive`에 포함하지 않아 dispatch나 교체 대기를 막지 않는다(§15).
+
 답·실패·정지는 `DesignTurnMeta{AnsweredModel, ContextUsed, ContextWindow}`를 해당 턴 결과와 같이 기록한다. 성공 답을 내기 전에 run result를 저장하며 최종 출력은 stop·steer를 다시 검사하는 writer 경계를 거친다.
 
 | 종료 원인 | 저장 동작 |

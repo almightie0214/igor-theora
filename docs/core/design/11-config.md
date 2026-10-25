@@ -15,7 +15,7 @@
   "roles": {"implementer": [{"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}], "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "maestro": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "briefer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
   "models": {"shown": []},
   "retro": {"every": "1d", "at": "09:00"},
-  "cache": {"keep_alive": {"claude": true, "codex": false, "xai": false, "coral": false, "hive": false}},
+  "cache": {"chat_minutes": 10, "keep_alive": {"claude": true, "codex": false, "xai": false, "coral": false, "hive": false}},
   "limits": {"shared_paths": ["docs/"],
              "max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2, "compaction_percent": 50,
              "max_total_tokens": 1000000, "max_run_duration": "2h",
@@ -59,7 +59,9 @@ gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-ga
 
 limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no_progress_window는 양수, max_run_duration·provider_backoff_initial/max와 tools.run_timeout도 양수 duration이다. backoff_max는 initial 이상이어야 한다. `limits.compaction_percent`는 압축 시작 비율이며 50–95 정수만 받고 기본은 50이다. 다음 run부터 적용하고 열린 run은 시작 값을 유지한다. `limits.max_parallel_tasks` 로드는 양수면 통과하지만 콘솔 `SaveLimits(path, maxParallel, compactionPercent)`는 병렬 수 1–16과 압축 비율 50–95 정수를 받아 두 키를 함께 바꾼다. 같은 설정 쓰기 잠금 안에서 게시할 판본 검증 후 임시 파일·rename으로 쓰며 다른 아는 필드를 보존한다.
 
-최상위 선택 `cache.keep_alive`는 provider별 캐시 유지 켜짐을 담는 객체다. provider는 `claude`·`codex`·`xai`·`coral`·`hive`만 받고 값은 boolean이다. 모르는 provider·잘못된 값·null은 로드 오류이며, 키가 없는 provider는 Claude만 켜짐이고 나머지는 꺼짐이다. `cache.claude_ttl`은 모르는 키로 버린다. `SaveKeepAlive(path, map)`은 `SaveLimits`와 같은 쓰기 잠금·게시할 판본 검증·임시 파일·rename으로 `cache.keep_alive` 객체 전체만 바꾸고 다른 아는 키 원문을 보존하며 잘못된 값은 파일을 바꾸지 않고 거부한다. Claude 요청 TTL은 늘 `5m`이다. 켜짐 적용은 §7.2·§4.3-2·§11.6을 따른다.
+`cache.chat_minutes`는 정상 답 뒤 대화방 캐시 유지 시간으로 1–60 정수 분만 받고 생략하면 10이다. 0·61·소수·문자열·null은 로드 오류다. provider별 값이 아니며 도구 대기·round 사이 유지 시간에는 쓰지 않는다. TTL이 있는 마지막 응답만 유지 대상으로 삼고, 시작·끝은 §20.3을 따른다.
+
+최상위 선택 `cache.keep_alive`는 설정 파일·콘솔에서 읽고 저장하는 provider별 boolean 객체이며 engine·agent의 캐시 유지 시작 여부에는 사용하지 않는다. provider는 `claude`·`codex`·`xai`·`coral`·`hive`만 받고 값은 boolean이다. 모르는 provider·잘못된 값·null은 로드 오류이며, 키가 없는 provider는 Claude만 켜짐이고 나머지는 꺼짐이다. `cache.claude_ttl`은 모르는 키로 버린다. `SaveKeepAlive(path, map)`은 `SaveLimits`와 같은 쓰기 잠금·게시할 판본 검증·임시 파일·rename으로 `cache.keep_alive` 객체 전체만 바꾸고 다른 아는 키 원문을 보존하며 잘못된 값은 파일을 바꾸지 않고 거부한다. Claude 요청 TTL은 늘 `5m`이며 캐시 유지 시작 조건은 이 설정과 무관하게 마지막 응답의 TTL이다(§7.2·§4.3-2).
 
 `limits.shared_paths`는 병렬 판정에서 제외하는 상대 경로 접두 목록(기본 docs/, 최대 50개)이다. 절대 경로·상위 이동은 거부하며 빈 배열은 공유 접두 없음이다. 변경은 다음 admission에 적용한다. `theora.budget.json`은 Task 범위와 관계없이 엔진만 바꾸며 이 목록에 넣어 사용자 설정으로 권한을 얻는 파일이 아니다. 병렬 판정은 [§4](04-execution.md), 예산은 [§3](03-budgets.md)을 따른다.
 
@@ -117,7 +119,7 @@ SaveRole·SaveShownModels·SaveRetro·SaveLimits·SaveKeepAlive·비서 설정 �
 
 콘솔·CLI의 모든 설정·자격 writer(역할·보일 모델·limits·캐시·회고·비서·계정·순서·크레딧·인증·MCP·판정기·Telegram)는 `~/.theora/config`에 쓰며 프로젝트 파일은 바꾸지 않는다. 엔진의 설정 다시 읽기·설계 대화·설계 리뷰·MCP·인증 관측도 같은 홈 설정을 읽는다. revision은 홈 설정 파일 원본의 hash다. 판정기는 생성 시 홈 설정 디렉터리를 정하고 요청마다 그 디렉터리의 키·토글을 다시 읽는다. `uicheck`의 일반 검사와 보정은 캡처용 임시 HOME으로 바꾸기 전에 판정 설정·자격 출처를 정하므로 원래 홈의 활성 판정기를 사용하면서도 캡처 콘솔에는 원래 설정·계정·등록 목록을 노출하지 않는다. 헤더의 언어 선택은 아래 홈의 별도 언어 파일에 쓴다.
 
-일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. `cache.keep_alive`는 run snapshot이 아니라 현재 설정을 읽는 함수로 판단하므로 열린 run도 다음 도구 대기·round 사이 캐시 유지 시작부터 새 값을 쓴다. 이미 시작한 worker의 켜짐 여부는 바꾸지 않는다. Claude 요청 TTL은 설정과 무관하게 `5m`이고 다른 provider 요청은 TTL이 없다. 다시 읽기의 변경 판정은 한 판본을 이루는 두 파일(프로젝트 파일과 홈 설정 파일) bytes를 함께 hash하고 그 bytes를 그대로 파싱에 넘긴다. 그래서 홈 설정 파일만 바뀌어도 변경이고, 한 판본은 한 번 읽어 검증한다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
+일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. `cache.chat_minutes`는 run snapshot이 아니라 deps의 현재 설정 함수 `ChatKeepMinutes()`로 읽으므로 다음 대화방 캐시 유지 worker 시작부터 새 값을 쓴다. 이미 시작한 worker의 끝 시각은 바꾸지 않는다. `cache.keep_alive`의 읽기·저장은 유지하지만 engine·agent는 시작 여부를 그 값으로 판단하지 않는다. 대화방 worker는 다음 턴 문맥 결정 전과 엔진 종료 때 cancel·join하며 교체 대기의 활성 읽기 작업에는 세지 않는다(§15·§20.3). Claude 요청 TTL은 설정과 무관하게 `5m`이고 다른 provider 요청은 TTL이 없다. 다시 읽기의 변경 판정은 한 판본을 이루는 두 파일(프로젝트 파일과 홈 설정 파일) bytes를 함께 hash하고 그 bytes를 그대로 파싱에 넘긴다. 그래서 홈 설정 파일만 바뀌어도 변경이고, 한 판본은 한 번 읽어 검증한다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
 
 일반 설정과 다른 수명·비밀을 가진 파일은 분리한다. 아래 절대 홈 경로를 적은 언어 파일 외에는 모두 `~/.theora/config/` 아래다.
 

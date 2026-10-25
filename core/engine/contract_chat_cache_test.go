@@ -1,0 +1,306 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+func caseDesignerChatCacheKeep(t *testing.T) {
+	for _, minutes := range []int{10, 20} {
+		t.Run(fmt.Sprint(minutes), func(t *testing.T) { checkChatCacheSchedule(t, minutes) })
+	}
+	t.Run("late collection", checkChatCacheLate)
+	t.Run("next turn", checkChatCacheNext)
+	t.Run("shutdown", checkChatCacheShutdown)
+	for _, mode := range []string{"no ttl", "failed", "stopped", "steered", "compact", "stopping"} {
+		t.Run(mode, func(t *testing.T) { checkChatCacheExcluded(t, mode) })
+	}
+}
+
+func newChatCacheFixture(t *testing.T) (*fixture, chan context.Context, chan codex.Request) {
+	f := newDesignFixture(t, nil)
+	waits, sent := make(chan context.Context, 32), make(chan codex.Request, 32)
+	f.e.deps.Clock = cacheClock{f.clock, waits}
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		sent <- req
+		r := designAnswer(req, "answer")
+		r.CacheTTL, r.Account, r.Effort, r.ServiceTier = "5m", "account-a", req.Effort, req.ServiceTier
+		r.Usage = codex.Usage{Input: 10000, CachedInput: 9000, Output: 3}
+		if req.Refresh {
+			r.Status, r.Items = "incomplete", nil
+		}
+		return r, nil
+	})
+	t.Cleanup(func() { f.e.cancelChatCaches()() })
+	return f, waits, sent
+}
+
+func queueCacheChat(t *testing.T, f *fixture, chat int64) store.DesignTurn {
+	chat, id, err := f.db.AddDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: "continue", Model: `{"provider":"claude","model":"designer","effort":"high","context_tokens":166667}`}, f.clock.Now())
+	designOK(t, err)
+	return store.DesignTurn{ChatID: chat, ID: id}
+}
+
+func collectCacheChat(t *testing.T, f *fixture, turn store.DesignTurn, delay time.Duration) {
+	job := f.e.designers[turn.ChatID]
+	if job == nil {
+		t.Fatal("chat job missing")
+	}
+	err := waitDesigner(t, f, job)
+	job.done <- err
+	designOK(t, err)
+	f.clock.advance(delay)
+	f.tick()
+}
+
+func checkChatCacheSchedule(t *testing.T, minutes int) {
+	f, waits, sent := newChatCacheFixture(t)
+	f.e.deps.ChatKeepMinutes = func() int { return minutes }
+	turn := queueCacheChat(t, f, 0)
+	f.tick()
+	main := awaitSignal(t, f.waitCtx, sent)
+	collectCacheChat(t, f, turn, 0)
+	worker := awaitSignal(t, f.waitCtx, waits)
+	if f.e.readWorkersActive() {
+		t.Fatal("cache-only worker blocks replacement")
+	}
+	reads := 0
+	for elapsed := cacheRefreshInterval; elapsed < time.Duration(minutes)*time.Minute; elapsed += cacheRefreshInterval {
+		f.clock.advance(cacheRefreshInterval)
+		got := awaitSignal(t, f.waitCtx, sent)
+		want := main
+		want.Refresh, want.Fallback, want.CacheTTL = true, nil, "5m"
+		want.Observer, want.ContextTokens, want.NeedsWindow = nil, 0, 0
+		if !reflect.DeepEqual(got, want) {
+			t.Fatal("Refresh changed the last main request")
+		}
+		awaitSignal(t, f.waitCtx, waits)
+		reads++
+	}
+	checkChatCacheRecords(t, f, turn, reads)
+	f.clock.advance(time.Duration(minutes)*time.Minute - time.Duration(reads)*cacheRefreshInterval)
+	awaitSignal(t, f.waitCtx, worker.Done())
+	f.e.stopChatCache(turn.ChatID)
+	f.clock.advance(time.Hour)
+	if len(sent) != 0 {
+		t.Fatal("Refresh after chat deadline")
+	}
+	checkChatCacheRecords(t, f, turn, reads)
+}
+
+func checkChatCacheRecords(t *testing.T, f *fixture, turn store.DesignTurn, reads int) {
+	turn = readDesignTurn(t, f, turn)
+	events, err := f.db.Events(f.waitCtx, turn.RunID)
+	designOK(t, err)
+	requests, err := RunRequests(events)
+	designOK(t, err)
+	if len(requests) != reads+1 {
+		t.Fatalf("requests=%d want=%d", len(requests), reads+1)
+	}
+	responses := 0
+	for _, event := range events {
+		if event.Kind != agent.ModelResponse {
+			continue
+		}
+		var record cacheObservation
+		designOK(t, json.Unmarshal([]byte(event.Payload), &record))
+		if record.Refresh {
+			responses++
+			if record.Cache.Add["ka_reads"] != 1 || record.Cache.Add["ka_cached"] != 9000 {
+				t.Fatal(event.Payload)
+			}
+		}
+	}
+	if responses != reads {
+		t.Fatal("Refresh responses missing", responses, reads)
+	}
+	runs, err := f.db.Runs(f.waitCtx, designRef(), nil)
+	designOK(t, err)
+	for _, run := range runs {
+		if run.ID == turn.RunID && run.Usage != (store.Usage{Input: 10000 * (reads + 1), CachedInput: 9000 * (reads + 1), Output: 3 * (reads + 1)}) {
+			t.Fatal("Refresh usage not added to finished run", run.Usage)
+		}
+	}
+}
+
+func checkChatCacheLate(t *testing.T) {
+	f, waits, sent := newChatCacheFixture(t)
+	turn := queueCacheChat(t, f, 0)
+	f.tick()
+	awaitSignal(t, f.waitCtx, sent)
+	collectCacheChat(t, f, turn, 6*time.Minute)
+	if got := awaitSignal(t, f.waitCtx, sent); !got.Refresh {
+		t.Fatal("late collection did not Refresh immediately")
+	}
+	awaitSignal(t, f.waitCtx, waits)
+	checkChatCacheRecords(t, f, turn, 1)
+	// The deadline follows the stored run finish, not collection time.
+	f.clock.advance(4 * time.Minute)
+	f.e.stopChatCache(turn.ChatID)
+	if len(sent) != 0 {
+		t.Fatal("collection extended deadline")
+	}
+}
+
+func checkChatCacheNext(t *testing.T) {
+	f, waits, sent := newChatCacheFixture(t)
+	first := queueCacheChat(t, f, 0)
+	f.tick()
+	awaitSignal(t, f.waitCtx, sent)
+	collectCacheChat(t, f, first, 0)
+	worker := awaitSignal(t, f.waitCtx, waits)
+	other := queueCacheChat(t, f, 0)
+	f.tick()
+	awaitSignal(t, f.waitCtx, sent)
+	collectCacheChat(t, f, other, 0)
+	otherWorker := awaitSignal(t, f.waitCtx, waits)
+	first = readDesignTurn(t, f, first)
+	call := newCacheCall(t)
+	f.provider.set("/designer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+		sent <- req
+		r := designAnswer(req, "answer")
+		if req.Refresh {
+			if req.RunID == fmt.Sprint(first.RunID) {
+				var err error
+				r, err = call.complete(ctx)
+				if err != nil {
+					return r, err
+				}
+			}
+			r.Items, r.Status = nil, "incomplete"
+		}
+		r.Provider, r.Model, r.Account, r.CacheTTL = req.Provider, req.Model, "account-a", "5m"
+		r.Usage = codex.Usage{Input: 10000, CachedInput: 9000, Output: 3}
+		return r, nil
+	})
+	f.clock.advance(cacheRefreshInterval)
+	awaitSignal(t, f.waitCtx, sent)
+	awaitSignal(t, f.waitCtx, sent)
+	awaitSignal(t, f.waitCtx, call.entered)
+	awaitSignal(t, f.waitCtx, waits)
+	f.clock.advance(90 * time.Second)
+	next := queueCacheChat(t, f, first.ChatID)
+	// Context construction reads memory after joining the chat's Refresh worker.
+	f.write(".theora/assistant/memory/MEMORY.md", "- [Topic](topic.md) — topic\n")
+	f.write(".theora/assistant/memory/topic.md", "topic")
+	f.e.deps.Judge = &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
+		if worker.Err() == nil || otherWorker.Err() != nil {
+			t.Error("context selected before join, or canceled another chat")
+		}
+		select {
+		case <-call.returned:
+		default:
+			t.Error("context read before in-flight Refresh returned")
+		}
+		return map[string]float64{"topic.md": .9}, nil
+	}}
+	f.tick()
+	awaitSignal(t, f.waitCtx, call.canceled)
+	if len(sent) != 0 {
+		t.Fatal("next request crossed an unjoined Refresh")
+	}
+	close(call.release)
+	finishDesigner(t, f)
+	req := awaitSignal(t, f.waitCtx, sent)
+	if !strings.HasPrefix(req.Items[len(req.Items)-1].Text, "# Turn\n") {
+		t.Fatal("next turn did not inherit conversation")
+	}
+	for _, event := range designRunEvents(t, f, next) {
+		if event.Kind == agent.ModelResponse {
+			var record cacheObservation
+			designOK(t, json.Unmarshal([]byte(event.Payload), &record))
+			if record.Cache.Add["ka_kept_tokens"] != 9000 || record.Cache.GapSeconds != 360 {
+				t.Fatal("inherited Refresh basis lost", event.Payload)
+			}
+			return
+		}
+	}
+	t.Fatal("next response missing")
+}
+
+func checkChatCacheExcluded(t *testing.T, mode string) {
+	f, waits, sent := newChatCacheFixture(t)
+	turn := queueCacheChat(t, f, 0)
+	if mode == "no ttl" {
+		f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			sent <- req
+			return designAnswer(req, "answer"), nil
+		})
+	}
+	f.tick()
+	awaitSignal(t, f.waitCtx, sent)
+	job := f.e.designers[turn.ChatID]
+	err := waitDesigner(t, f, job)
+	job.done <- err
+	designOK(t, err)
+	turn = readDesignTurn(t, f, turn)
+	if mode != "no ttl" && mode != "stopping" {
+		applyChatCacheOutcome(t, f, turn, mode)
+	}
+	if mode == "stopping" {
+		designOK(t, f.e.stop(f.ctx))
+	} else {
+		f.tick()
+	}
+	f.clock.advance(time.Hour)
+	if len(f.e.chatCaches) != 0 || len(waits) != 0 || len(sent) != 0 {
+		t.Fatal("ineligible chat started a cache worker", mode)
+	}
+}
+
+func applyChatCacheOutcome(t *testing.T, f *fixture, turn store.DesignTurn, mode string) {
+	switch mode {
+	case "failed", "stopped", "steered":
+		applyDesignBoundary(t, f, turn, mode)
+	case "compact":
+		executionSQL(t, f, fmt.Sprintf("UPDATE design_turns SET kind='compact' WHERE id=%d", turn.ID))
+	}
+}
+
+func checkChatCacheShutdown(t *testing.T) {
+	f, waits, sent := newChatCacheFixture(t)
+	call := newCacheCall(t)
+	f.provider.set("/designer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+		sent <- req
+		if req.Refresh {
+			return call.complete(ctx)
+		}
+		r := designAnswer(req, "answer")
+		r.CacheTTL = "5m"
+		return r, nil
+	})
+	turn := queueCacheChat(t, f, 0)
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- f.e.Run(ctx) }()
+	awaitSignal(t, f.waitCtx, sent)
+	awaitSignal(t, f.waitCtx, waits)
+	f.clock.advance(cacheRefreshInterval)
+	awaitSignal(t, f.waitCtx, call.entered)
+	cancel()
+	awaitSignal(t, f.waitCtx, call.canceled)
+	select {
+	case err := <-done:
+		t.Fatal("Run returned while cache worker still held", err)
+	default:
+	}
+	close(call.release)
+	awaitSignal(t, f.waitCtx, done)
+	awaitSignal(t, f.waitCtx, call.returned)
+	turn = readDesignTurn(t, f, turn)
+	events, err := f.db.Events(f.waitCtx, turn.RunID)
+	designOK(t, err)
+	if !strings.Contains(events[len(events)-1].Payload, `"ka_reads":1`) {
+		t.Fatal("Run returned before Refresh result persisted", events)
+	}
+}

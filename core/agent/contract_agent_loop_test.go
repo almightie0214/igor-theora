@@ -293,6 +293,7 @@ func checkCacheRecord(t *testing.T) {
 		at := time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC)
 		prev := cacheNext(base, at, codex.Response{Provider: "claude", Model: "m", Account: "a", CacheTTL: "1h", Usage: codex.Usage{Input: 5000}})
 		ref := prev
+		ref.sent = at.Add(9 * time.Minute)
 		prev.refresh = &ref
 		// Identical items isolate instruction and tool changes as prefix-break causes.
 		for _, changed := range []codex.Request{
@@ -302,7 +303,7 @@ func checkCacheRecord(t *testing.T) {
 		} {
 			record, judged := prev.judge(changed, at.Add(time.Minute), codex.Response{Provider: "claude", Model: "m", Account: "a", CacheTTL: "1h"})
 			loopEqual(t, []any{judged, record.Result}, []any{true, "prefix"})
-			loopEqual(t, prev.keptTokens(changed, at.Add(10*time.Minute), codex.Response{Provider: "claude", Model: "m", Account: "a", Usage: codex.Usage{CachedInput: 5000}}), 0)
+			loopEqual(t, prev.keptTokens(changed, at.Add(10*time.Minute), codex.Response{Provider: "claude", Model: "m", Account: "a", CacheTTL: "5m", Usage: codex.Usage{CachedInput: 5000}}), 0)
 		}
 		appended := codex.Request{Instructions: base.Instructions, Tools: base.Tools, Items: append(append([]codex.Item(nil), base.Items...), codex.Item{Kind: "function_call_output", CallID: "x", Output: "out"})}
 		loopEqual(t, prev.kept(appended), len(base.Items))
@@ -628,7 +629,7 @@ type toolRefreshTrial struct {
 }
 
 func checkToolRefresh(t *testing.T) {
-	for _, mode := range []string{"run twice", "delegate", "submit join", "ask_user join", "error", "failed", "skipped", "tool error", "inflight", "parent cancel", "enabled codex", "changed account", "disabled claude", "designer", "model_request sink", "model_response sink", "note sink"} {
+	for _, mode := range []string{"run twice", "delegate", "submit join", "ask_user join", "error", "failed", "skipped", "tool error", "inflight", "parent cancel", "ttl codex", "changed account", "empty ttl claude", "designer", "kept six minutes", "expired refresh", "empty next ttl", "one hour ttl", "model_request sink", "model_response sink", "note sink"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := loopContext(t)
 			ctx, stop := context.WithCancel(ctx)
@@ -636,10 +637,7 @@ func checkToolRefresh(t *testing.T) {
 			x := &toolRefreshTrial{mode: mode, clock: &toolClock{armed: make(chan toolAlarm, 16)}, signal: make(chan string, 16), stopped: make(chan struct{}), cancel: stop, sinkErr: errors.New("refresh sink failed")}
 			s, _ := testSpec(t)
 			s.Clock, s.Provider, s.Sink = x.clock, designStreamProvider(x.complete), x.sink
-			s.KeepAlive = func(provider string) bool {
-				return map[string]bool{"claude": mode != "disabled claude", "codex": mode == "enabled codex" && x.main == 1}[provider]
-			}
-			s.ProviderName, s.Model, s.Effort, s.ServiceTier = "codex", "configured", "high", "priority"
+			s.ProviderName, s.Model, s.Effort, s.ServiceTier = map[bool]string{true: "claude", false: "codex"}[mode == "ttl codex"], "configured", "high", "priority"
 			s.RunID, s.CacheKey, s.Fallback = "run", "cache", []codex.Target{{Provider: "codex", Model: "fallback"}}
 			s.Limits.MaxTotalTokens = 6
 			s.Delegate = func(ctx context.Context, _ []Lane) (string, error) { return x.block(ctx) }
@@ -656,9 +654,6 @@ func checkToolRefresh(t *testing.T) {
 				out, err := x.block(ctx)
 				return gate.CommandResult{Stdout: []byte(out)}, err
 			}}
-			if mode == "enabled codex" {
-				s.ProviderName = "claude"
-			}
 			if mode == "designer" {
 				s.Role = "designer"
 				s.Assistant = &Assistant{ProjectDir: s.Worktree, Ask: func(ctx context.Context, _ AssistantAsk) string {
@@ -709,12 +704,16 @@ func (x *toolRefreshTrial) complete(ctx context.Context, req codex.Request) (cod
 		}
 		return r, nil
 	}
+	return x.mainResponse(), nil
+}
+
+func (x *toolRefreshTrial) mainResponse() codex.Response {
 	x.main++
 	r := response(call("list_dir", `{"path":"."}`))
 	if x.main == 1 {
 		r = response(call("delegate", `{"lanes":[{"paths":["a"],"brief":"change"}]}`))
 		switch x.mode {
-		case "run twice", "enabled codex", "disabled claude", "designer":
+		case "run twice", "ttl codex", "empty ttl claude", "designer":
 			r = response(call("run", `{"argv":["go","test"]}`))
 		case "submit join":
 			r = response(roleEnd("implementer"))
@@ -735,9 +734,15 @@ func (x *toolRefreshTrial) complete(ctx context.Context, req codex.Request) (cod
 		r.Account = "changed"
 	}
 	r.Effort, r.ServiceTier, r.CacheTTL = "low", "auto", "5m"
+	if x.mode == "empty ttl claude" || x.mode == "empty next ttl" && x.main > 1 {
+		r.CacheTTL = ""
+	}
+	if x.mode == "one hour ttl" {
+		r.CacheTTL = "1h"
+	}
 	r.Usage = codex.Usage{Input: 5000, CachedInput: 4999, Output: 1}
 	x.clock.advance(30 * time.Second)
-	return r, nil
+	return r
 }
 
 func (x *toolRefreshTrial) sink(kind string, data json.RawMessage) error {
@@ -752,6 +757,14 @@ func (x *toolRefreshTrial) sink(kind string, data json.RawMessage) error {
 	if kind == Note && strings.Contains(string(data), `"cache_refresh_error"`) {
 		x.signal <- "note"
 	}
+	if kind == ToolResult && x.main == 1 {
+		switch x.mode {
+		case "kept six minutes", "empty next ttl", "one hour ttl":
+			x.clock.advance(6*time.Minute - x.clock.Now().Sub(time.Time{}))
+		case "expired refresh":
+			x.clock.advance(10*time.Minute - x.clock.Now().Sub(time.Time{}))
+		}
+	}
 	if kind == ToolResult && x.canceling() {
 		select {
 		case <-x.stopped:
@@ -763,7 +776,7 @@ func (x *toolRefreshTrial) sink(kind string, data json.RawMessage) error {
 }
 
 func (x *toolRefreshTrial) block(ctx context.Context) (string, error) {
-	if x.mode == "disabled claude" || x.mode == "designer" {
+	if x.mode == "empty ttl claude" || x.mode == "designer" {
 		x.clock.advance(10 * time.Minute)
 		return "tool done", nil
 	}
@@ -792,7 +805,7 @@ func (x *toolRefreshTrial) block(ctx context.Context) (string, error) {
 	if _, err := x.clock.next(ctx); err != nil {
 		return "", err
 	}
-	if x.mode == "enabled codex" || x.mode == "changed account" {
+	if x.mode == "ttl codex" || x.mode == "changed account" {
 		x.clock.advance(30 * time.Second)
 	}
 	if x.mode == "tool error" {
@@ -831,7 +844,7 @@ func (x *toolRefreshTrial) tick(ctx context.Context) error {
 }
 
 func (x *toolRefreshTrial) check(t *testing.T, r Result) {
-	want, named := map[string]int{"run twice": 2, "disabled claude": 0, "designer": 0}[x.mode]
+	want, named := map[string]int{"run twice": 2, "empty ttl claude": 0, "designer": 0}[x.mode]
 	if !named {
 		want = 1
 	}
@@ -842,35 +855,30 @@ func (x *toolRefreshTrial) check(t *testing.T, r Result) {
 	}
 	wantUsage := codex.Usage{Input: x.main*5000 + charged*200000, Output: x.main + charged*7, CachedInput: x.main*4999 + charged*150000}
 	loopEqual(t, r.Usage, wantUsage)
-	if r.Last.Input != 5000 || r.Last.Model != "actual" {
-		t.Fatalf("last=%+v", r.Last)
-	}
+	loopEqual(t, []any{r.Last.Input, r.Last.Model}, []any{5000, "actual"})
 	for _, item := range r.Conversation.Items {
-		if item.Text == "discard refresh" {
-			t.Fatal("refresh changed conversation")
-		}
+		loopEqual(t, item.Text == "discard refresh", false)
 	}
 	x.checkRequests(t)
 	x.checkEvents(t, want)
 }
 
 func (x *toolRefreshTrial) checkRequests(t *testing.T) {
-	if x.mode == "disabled claude" && len(x.clock.armed) != 0 {
-		t.Fatal("disabled provider scheduled a cache refresh")
+	if x.mode == "empty ttl claude" && len(x.clock.armed) != 0 {
+		t.Fatal("empty TTL scheduled a cache refresh")
 	}
 	for _, req := range x.requests {
 		if !req.Refresh {
 			continue
 		}
 		first := x.requests[0]
-		first.Provider, first.Model, first.Effort, first.ServiceTier, first.CacheTTL = map[bool]string{true: "codex", false: "claude"}[x.mode == "enabled codex"], "actual", "low", "auto", "5m"
+		first.Provider, first.Model, first.Effort, first.ServiceTier = map[bool]string{true: "codex", false: "claude"}[x.mode == "ttl codex"], "actual", "low", "auto"
+		first.CacheTTL = map[bool]string{true: "1h", false: "5m"}[x.mode == "one hour ttl"]
 		first.Fallback, first.Refresh = nil, true
 		loopEqual(t, req, first)
 	}
 	for _, alarm := range x.clock.timers {
-		if alarm.ctx.Err() == nil {
-			t.Fatal("timer survives Run")
-		}
+		loopEqual(t, alarm.ctx.Err() != nil, true)
 	}
 }
 
@@ -904,16 +912,13 @@ func (x *toolRefreshTrial) checkEvents(t *testing.T, want int) {
 		case ModelResponse:
 			cache, judged := cacheEvent(t, json.RawMessage(event.Payload))
 			if results == 1 {
-				kept := 0
-				if x.mode == "enabled codex" || x.mode == "run twice" {
-					kept = 4999
-				}
+				kept := map[string]int{"ttl codex": 4999, "run twice": 4999, "kept six minutes": 4999}[x.mode]
 				loopEqual(t, cache.Add["ka_kept_tokens"], kept)
 			}
 			judgments = append(judgments, judged)
 		}
 	}
-	wantJudgments := []bool{false, true, true}
+	wantJudgments := []bool{false, x.mode != "empty next ttl", true}
 	loopEqual(t, judgments, wantJudgments[:x.main])
 	loopEqual(t, notes, map[bool]int{true: 1, false: 0}[x.failed()])
 }
@@ -925,9 +930,7 @@ func checkToolRefreshEvent(t *testing.T, event EventRecord, fields map[string]js
 	case ModelResponse:
 		cache, judged := cacheEvent(t, json.RawMessage(event.Payload))
 		want := map[string]int{"ka_reads": 1, "ka_input": 200000, "ka_cached": 150000, "ka_write": 50}
-		if string(fields["Items"]) != "null" || judged || !reflect.DeepEqual(cache.Add, want) {
-			t.Fatalf("refresh response: %s", fields)
-		}
+		loopEqual(t, []any{string(fields["Items"]), judged, cache.Add}, []any{"null", false, want})
 	}
 }
 
