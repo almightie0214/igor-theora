@@ -20,6 +20,7 @@ import (
 type attemptState struct {
 	task                                      graph.Task
 	compare                                   *compareMeta
+	goalMerges                                []goalReviewMerge
 	checkInput                                *checkFixInput
 	designModel                               *Role
 	designPrior                               *designContinuation
