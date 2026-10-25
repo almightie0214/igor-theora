@@ -133,7 +133,7 @@
   function paintProject(button,projects) {
    const name=projects.find(p=>p.id===chatSource)?.name||t('프로젝트 선택');
    button.value=chatSource;button.setAttribute('aria-label',t('프로젝트 선택 · ')+name);button.setAttribute('data-tip',t('프로젝트 선택 · ')+name);
-   button.innerHTML=`<span data-user>${V.esc(name)}</span>${V.chevron(false)}`;
+   button.innerHTML=`<span data-user>${V.esc(name)}</span>`;
    for(const option of $('design-project-menu').querySelectorAll('[role=option]')){
     const picked=option.dataset.value===chatSource;option.setAttribute('aria-selected',String(picked));
     option.querySelector('.menu-check').innerHTML=picked?V.icons.check:'';

@@ -232,7 +232,8 @@ test('narrow folds hide and keep the model, usage and turn detail without postin
  assert.equal(trigger('turn:1'),undefined);
  assert.equal(root.querySelector('[data-fold="turn:1"]'),null);
  assert.equal(folded(root.querySelector('#design-model-tools')),false);
- detail.turns=[{id:1,text:'hello',answer:'안녕',delivery:'done',answered_model:'gpt-6.1-sol',created_at:'2026-10-17T00:00:00Z',answered_at:'2026-10-17T00:00:10Z'}];
+ detail.turns=[{id:1,text:'hello',answer:'안녕',delivery:'done',answered_model:'gpt-6.1-sol',context_used:42800,context_window:1000000,created_at:'2026-10-17T00:00:00Z',answered_at:'2026-10-17T00:00:10Z'}];
+ Object.assign(detail.chat,{uncached:1200000,cached:0,output:0});
  globalThis.window.innerWidth=1024;
  await draw();await flush();
  for(const node of folds())assert.equal(folded(node),false,'a wide screen folded '+node.dataset.fold);
@@ -241,7 +242,8 @@ test('narrow folds hide and keep the model, usage and turn detail without postin
  const wideAnswer=root.querySelector('[data-message="1:answer"]');
  const wideLine=wideAnswer.children.filter(n=>n.tagName==='small');
  assert.equal(wideLine.length,1,'a wide screen split the answer time from its detail');
- assert.match(wideLine[0].textContent,/\d\d:\d\d · gpt-6\.1-sol · 소요/,'the wide line lost its time or detail order');
+ assert.match(wideLine[0].textContent,/^\d\d:\d\d · gpt-6\.1-sol · 소요 0분 10초 · 입력 0 \(캐시 0\) · 출력 0$/,'the wide line must contain the completed request time, model, duration and tokens');
+ assert.equal(root.querySelector('.design-chat-stats').textContent,'누적 사용량 · 입력 1.2M (캐시 0) · 출력 0');
  detail.chat.usage=undefined;detail.chat.uncached=undefined;detail.chat.cached=undefined;detail.chat.output=undefined;detail.chat.title='한 대화';
  detail.turns=[{id:1,text:'hello',answer:'안녕',delivery:'done'}];
 });

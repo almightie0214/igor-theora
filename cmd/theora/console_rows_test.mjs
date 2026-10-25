@@ -699,45 +699,46 @@ console.log('PASS composer: attachment label, one-row textarea, bubble time, one
  config.models.codex[0].context_tokens=2000000;
  await drawChoices();
  const bar=()=>control('design-context');
- const context=(text,used,tone='')=>{
+ const context=(text,percent,used,tone='')=>{
   const node=bar();
   assert.equal(globalThis.document.querySelectorAll('#design-context').length,1);
-  assert.ok(node.classList.contains('quota-bar'));assert.ok(node.classList.contains('context-bar'));
+  assert.ok(node.classList.contains('context-meter'));
   assert.equal(node.classList.contains('warning'),tone==='warning');assert.equal(node.classList.contains('critical'),tone==='critical');
-  assert.deepEqual(elements(node).map(n=>n.className),['quota-label','context-value']);
-  assert.equal(elements(node)[0].textContent,'컨텍스트');assert.equal(elements(node)[1].textContent,text);
+  assert.equal(node.querySelector('.context-label').textContent,'컨텍스트');
+  assert.equal(node.querySelector('.context-value').textContent,text);
+  assert.equal(node.querySelector('.context-percent').textContent,percent);
   assert.equal(node.getAttribute('data-used'),used);assert.equal(node.style.getPropertyValue('--used'),used);
   assert.equal(node.getAttribute('tabindex'),'0');
-  assert.equal(node.getAttribute('aria-label'),`컨텍스트 ${text} · ${node.dataset.tip}`);
+  assert.equal(node.getAttribute('aria-label'),`컨텍스트 ${text}${percent?' · '+percent:''} · ${node.dataset.tip}`);
  };
- context('116.6k / 1000.0k (12%)','12');
+ context('116.6k / 1M','12%','12');
  assert.equal(bar().dataset.tip,'마지막 완료 요청 · 턴 80 · codex/saved');
  assert.doesNotMatch(bar().dataset.tip,/다음 요청에서 확인/);
  bar().focus();const valueNode=bar().querySelector('.context-value');await drawChoices();
  assert.equal(bar().querySelector('.context-value'),valueNode);assert.equal(globalThis.document.activeElement,bar());
- for(const [used,text,fill,tone] of [
-  [900000,'900.0k / 1000.0k (90%)','90','critical'],
-  [740000,'740.0k / 1000.0k (74%)','74',''],
-  [750000,'750.0k / 1000.0k (75%)','75','warning'],
-  [1200000,'1200.0k / 1000.0k (120%)','100','critical']
+ for(const [used,text,percent,fill,tone] of [
+  [900000,'900.0k / 1M','90%','90','critical'],
+  [740000,'740.0k / 1M','74%','74',''],
+  [750000,'750.0k / 1M','75%','75','warning'],
+  [1200000,'1.2M / 1M','120%','100','critical']
  ]){
-  detail.chat.context_used=used;await drawChoices();context(text,fill,tone);
+  detail.chat.context_used=used;await drawChoices();context(text,percent,fill,tone);
  }
  await pickDesign('claude:opus');
- context('1200.0k / 1000.0k (120%)','100','critical');
+ context('1.2M / 1M','120%','100','critical');
  assert.equal(bar().dataset.tip,'선택 모델 컨텍스트: 다음 요청에서 확인 · 마지막 완료 요청 · 턴 80 · codex/saved');
  detail.chat.context_model='';detail.chat.model={provider:'codex',model:'saved',effort:'high',context_tokens:1000000};
- await drawChoices();context('— / 1000.0k','0');assert.equal(bar().dataset.tip,'측정값 없음');
+ await drawChoices();context('— / 1M','','0');assert.equal(bar().dataset.tip,'측정값 없음');
  detail.chat.model.context_tokens=0;
- await drawChoices();context('— / 2000.0k','0');
+ await drawChoices();context('— / 2M','','0');
  config.models.codex[0].context_tokens=0;
- await drawChoices();context('측정값 없음','0');
+ await drawChoices();context('측정값 없음','','0');
  Object.assign(detail.chat,{context_model:'codex/saved',context_used:116600,context_window:0});
- await drawChoices();context('116.6k / 창 크기 미확인','0');
+ await drawChoices();context('116.6k / 창 크기 미확인','','0');
  config.design_model={provider:'codex',model:'saved',effort:'high',context_tokens:1000000};
  globalThis.location.pathname='/design';
  await api.draw(designRoot,0,'running',()=>globalThis.location.pathname==='/design');await flush();
- context('— / 1000.0k','0');
+ context('— / 1M','','0');
  globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
  console.log('PASS context bar: unique composer bar, measured value and own CSSOM fill, refresh and focus retained, 74/75/90/120% tones and capped fill, changed-model tip, room/catalog/unknown windows and new chat');
 }

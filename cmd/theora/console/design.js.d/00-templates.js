@@ -2,13 +2,13 @@ import {t} from '/static/lang.js';
 import * as V from '/static/views.js';
 const $=id=>document.getElementById(id);
 const goalLink=(id,source='')=>`<a href="/projects" data-source="${V.esc(source)}" data-design-goal="${V.esc(id)}">${t('Goal {0} 확인',V.esc(id))}</a>`;
-const count=n=>n>=1000?(n/1000).toFixed(1)+'k':String(n||0);
+const count=n=>n>=1000000?(n/1000000).toFixed(1).replace(/\.0$/,'')+'M':n>=1000?(n/1000).toFixed(1)+'k':String(n||0);
 const tokens=turn=>`${t('입력 {0} (캐시 {1}) · 출력 {2}',count((turn?.uncached||0)+(turn?.cached||0)),count(turn?.cached),count(turn?.output))}`;
 const chatTitle=V.chatTitle;
 function contextValue(model,used,window) {
  if(!model||!Number.isFinite(used)||used<0)return t('측정값 없음');
  if(!window)return t('창 크기 미확인');
- return `${count(used)} / ${count(window)} (${Math.round(used/window*100)}%)`;
+ return `${count(used)} / ${count(window)}`;
 }
 function localTime(at) {
  if(!at||String(at).startsWith('0001'))return null;
@@ -37,7 +37,7 @@ function composer() {
 <div id="design-timing" role="group" aria-label="${t("메시지 전달 시점")}" hidden><button id="design-queue-mode" class="small-label" aria-pressed="true">${t("끝나면 보내기")}</button><button id="design-steer-mode" class="small-label" aria-pressed="false">${t("지금 끼어들기")}</button></div></div>
 <div id="design-files" class="design-files"></div><div class="design-compose"><button id="design-attach" class="icon-btn" aria-label="${t("파일 첨부")}">${V.icons.plus}</button><textarea id="design-text" rows="1" aria-label="${t("메시지 (32 KiB)")}"></textarea><button id="design-send" class="icon-btn btn-accent" aria-label="${t("보내기 (Ctrl+Enter)")}" hidden>${V.icons.send}</button><button id="design-stop" class="icon-btn btn-accent" aria-label="${t("중지")}" data-tip="${t("중지")}" hidden>${V.icons.square}</button></div>
 <div id="design-tools" class="design-compose-tools"><input id="design-file-input" type="file" multiple accept="${accept}" hidden>
-<div id="design-context" class="quota-bar context-bar" tabindex="0"><span class="quota-label">${t("컨텍스트")}</span><strong class="context-value"></strong></div>
+<div id="design-context" class="context-meter" tabindex="0"><span class="context-line"><span class="context-label">${t("컨텍스트")}</span><strong class="context-value"></strong><span class="context-percent"></span></span><span class="context-track" aria-hidden="true"><span class="context-fill"></span></span></div>
 ${modelTools()}
 <div id="design-model-menu" popover="auto" hidden><input id="design-model-search" class="menu-search" type="search" role="combobox" aria-label="${t("모델 검색")}" aria-autocomplete="list" aria-expanded="true" aria-controls="design-model-list"><div id="design-model-list" role="listbox" aria-label="${t("모델")}"></div></div></div><small id="design-model-note" role="status"></small>`;
 }
@@ -135,7 +135,7 @@ function thread(data,engine,profile,source) {
  };
  const turns=(data?.turns||[]).map(turn=>{
   const user=time(turn.created_at),answer=time(turn.answered_at);
-  const detail=turn.answer||turn.answered_model?`${V.esc(turn.answered_model)}${!turn.answered_model?t('실제 모델 미측정'):''}${completedDuration(turn)} · ${tokens(turn)} · ${t('마지막 완료 요청 컨텍스트')} ${contextValue(turn.answered_model,turn.context_used,turn.context_window)}`:'';
+  const detail=turn.answer||turn.answered_model?`${V.esc(turn.answered_model)}${!turn.answered_model?t('실제 모델 미측정'):''}${completedDuration(turn)} · ${tokens(turn)}`:'';
   const meta=detail?`<small ${foldAttrs('turn:'+turn.id,t('모델·토큰'))}>${answer.clock?`<span data-fold-keep>${answer.clock} · </span>`:''}<span data-fold-content>${detail}</span></small>`:answer.clock?`<small>${answer.clock}</small>`:'';
   return `<article data-thread-turn="${turn.id}">${user.divider}${turnRequest(turn,user.clock,source)}${answer.divider}<div class="design-answer" data-message="${turn.id}:answer">${turn.answer?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}${turn.forwardable===true?`<button class="small-label" data-forward-turn="${turn.id}" aria-haspopup="menu" aria-expanded="false" aria-controls="design-forward-${turn.id}">${t('다른 프로젝트로 보내기')}</button><div id="design-forward-${turn.id}" class="row-menu" popover="auto" role="menu" aria-label="${t('다른 프로젝트로 보내기')}"></div>`:''}</div>`:''}${turn.run_id||(!turn.answer&&!turn.error&&!['queued','steer','cancelled'].includes(turn.delivery))?`<div data-progress="${turn.id}"></div>`:''}${turn.error?`<p data-user class="error-text">${V.esc(t(turn.error))}</p>`:turn.delivery==='steered'?`<p data-user class="muted">${V.esc(turn.answer)}</p>`:turn.answer?`<div data-user>${V.md(turn.kind==='review'?reviewText(turn.answer):turn.answer,'design-turn-'+source+'/'+turn.id,source)}</div>`:''}${meta}${V.assistantTurn(turn)}${decisionCard(turn,data.turns,c?.pending_choice===turn.id,source)}</div></article>`;
  }).join('');

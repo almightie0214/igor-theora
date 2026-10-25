@@ -78,15 +78,17 @@
   const text=c?.context_model?(c.context_window>0?contextValue(c.context_model,c.context_used,c.context_window):`${count(c.context_used)} / ${t('창 크기 미확인')}`):window>0?`— / ${count(window)}`:t('측정값 없음');
   const percent=c?.context_model&&c.context_window>0?c.context_used/c.context_window*100:0;
   const fill=String(Math.max(0,Math.min(100,Math.round(percent)))),tone=V.quotaTone({used_percent:percent});
-  const classes='quota-bar context-bar'+(tone?' '+tone:'');
-  const value=node.querySelector('.context-value');
-  if(value.textContent!==text||node.dataset.used!==fill||node.className!==classes){
-   value.textContent=text;node.className=classes;node.setAttribute('data-used',fill);V.quotaFill(node.parentElement);
-  }
+  const classes='context-meter'+(tone?' '+tone:'');
+  const ratio=c?.context_model&&c.context_window>0?`${Math.round(percent)}%`:'';
+  const value=node.querySelector('.context-value'),percentNode=node.querySelector('.context-percent');
+  if(value.textContent!==text)value.textContent=text;
+  if(percentNode.textContent!==ratio)percentNode.textContent=ratio;
+  if(node.className!==classes)node.className=classes;
+  if(node.dataset.used!==fill){node.setAttribute('data-used',fill);node.style.setProperty('--used',fill);}
   const label=c?.context_model?`${t('마지막 완료 요청 · 턴 {0} · {1}',c.context_turn,c.context_model)}`:t('측정값 없음');
   const tip=(c?.context_model&&choice!==c.context_model?t('선택 모델 컨텍스트: 다음 요청에서 확인 · '):'')+label;
   if(node.dataset.tip!==tip)node.setAttribute('data-tip',tip);
-  const name=`${t('컨텍스트')} ${text} · ${tip}`;
+  const name=`${t('컨텍스트')} ${text}${ratio?' · '+ratio:''} · ${tip}`;
   if(node.getAttribute('aria-label')!==name)node.setAttribute('aria-label',name);
  }
  function toggleDraft(open) {
