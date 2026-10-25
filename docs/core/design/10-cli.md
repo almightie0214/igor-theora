@@ -8,8 +8,18 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 기본 프로젝트는 cwd이며 `--project <path>`로 바꾼다. `.theora/config/theora.json`을 읽는 명령과 달리 `project add`·`project list`·`project remove`·`project rename`·`project path`·`run`·`login`·`logout`·`version`·`gate`·`uicheck`는 프로젝트 설정 없이 동작한다. `run`은 cwd·프로젝트 설정과 무관하게 홈의 단일 엔진을 켠다. 로그인·로그아웃은 프로젝트 밖에서도 홈 `~/.theora/config`에 자격을 쓰고 홈 엔진 endpoint에 wake를 보낸다. `events compact`는 대상 DB를 직접 열며, DB가 없으면 새로 만들지 않고 exit 1이다. 명령에 맞지 않는 플래그·인자 수는 exit 2다 (`cmd/theora/main.go`의 `dispatch`, `validateArguments`, `flagAllowed`).
 
+**인자 없는 Windows 실행.** 프로젝트 설정·cwd와 무관하게 앱을 연다. 자기 프로세스만 붙은 콘솔(더블클릭)이면 숨기고 연결은 유지하여 자식이 물려받게 하며, 터미널에서 실행했으면 숨기지 않는다. 다른 OS는 사용법 오류 exit 2다. 나머지 시작 실패는 현재 언어의 안내 대화상자와 exit 1로 알린다.
+
+1. `git version`으로 Git을 확인한다. 실패하면 Git 필요 안내 뒤 아무것도 띄우지 않는다.
+2. 등록 목록의 첫 프로젝트를 시작 프로젝트로 쓴다. 목록이 비면 사용자 홈의 `Theora` 폴더를 이름 `Theora`로 `project add` 절차에 따라 추가한다. 추가 실패는 그 출력을 담아 안내한다.
+3. 공유 `127.0.0.1:7470`의 `/run`에서 200과 `Theora-Execution-Control: 1`을 확인한다. 지원 UI가 있으면 시작 프로젝트가 달라도 재사용한다. `Theora-Binary`가 자기 실행 경로와 다르면 그 경로를 담은 종료·재실행 안내 후 끝내며 엔진 요청·창 열기는 하지 않는다. 경로는 symlink를 해소한 절대 경로로 Windows에서 대소문자를 무시해 비교하고, 헤더가 없는 UI는 재사용한다. 알 수 없는 서비스가 포트를 쓰면 안내하고 아무것도 띄우지 않는다.
+4. UI가 없으면 자기 실행 파일의 `ui --project <시작 프로젝트>`를 숨은 새 콘솔로 한 번 띄운다(환경·cwd·로그는 §15.6). 지원 응답까지 15초 기다리고, 넘기면 `ui.log` 경로를 안내하며 엔진 요청은 하지 않는다.
+5. `/api/projects`의 홈 엔진 관측이 명시적 `stopped`로 확인되면 본문 `{}`와 Origin `http://127.0.0.1:7470`으로 `POST /engine/start`를 한 번 보낸다. 409(이미 켜짐)도 성공이다. HTTP 200만으로 관측 성공을 판단하지 않는다. 엔진 관측 행의 오류·알 수 없는 상태 또는 유효한 관측 부재는 진단과 exit 1로 끝내며 엔진 요청·창 열기를 하지 않는다. 관측 부재에서는 응답에 실린 출처·등록 목록의 읽기 진단을 유지한다. 다른 출처를 읽지 못했어도 유효한 홈 관측이 있으면 그 상태를 사용한다. `running`·`restarting`이면 시작 요청 없이 창만 연다. 플래그 없는 냉기동이 선택·자동시작을 비우므로 Task는 시작하지 않는다(§15.1의 냉기동과 §15.2의 빠른 실패 수정 Goal 정책은 유지한다).
+6. 기존 브라우저 탐색이 고른 Chrome·Edge를 `--app=http://127.0.0.1:7470/`로 띄운다. 기본 사용자 프로필을 그대로 쓰고, 보통 Start 뒤 Release하여 실행기·UI가 끝나도 창은 남는다. 브라우저가 없으면 설치 안내와 exit 1, 성공은 exit 0이다.
+
 | 명령 | 동작 |
 | --- | --- |
+| `theora` (인자 없음) | Windows에서 공유 UI 재사용·기동, 꺼진 홈 엔진 냉기동, 콘솔 앱 창 열기 |
 | `theora project add <path> [--name <이름>] [--clone <주소>]` | 프로젝트 검증·없는 것 생성(clone 포함)·설정·DB·목록 등록 (§10.2) |
 | `theora project list` | 홈 `.theora/projects.json`의 이름·Goal 접두·경로·설정의 브랜치·설정 파일 존재 여부·사용 중 이유 출력 |
 | `theora project remove <이름>` | 목록에서만 제거하고 홈 엔진을 깨움. 그 프로젝트 UI가 사용 중이면 exit 2 (§10.2) |
@@ -111,6 +121,8 @@ add 요약은 쓴 파일 `+`, 둔 파일 `· … (kept)`, `gate: 초안|없음`,
 
 `core/graph/spec.go`의 `ParseGoalSpec`은 UTF-8 JSON object 하나만 받고 알 수 없는 키·중복 키를 거부한다. id는 1–40자 소문자 영문·숫자·하이픈 slug(첫 자리에 하이픈 불가), 중복 Task id·자기 의존·중복 edge·사이클은 거부한다. Goal title은 1–40 rune, Task title은 1–200 rune, spec은 각각 1–64 KiB다. 제목은 결과 한 구절로, 범위 나열은 summary에 둔다. summary는 선택 문자열로 0–200 rune·줄바꿈 없음, design은 선택 Markdown 문자열로 최대 256 KiB이며 기본은 빈 문자열이다.
 
+`defect_of`는 선택 문자열이며 빈 문자열 또는 `<goal>/<task>` 형식이다. 양쪽 id는 위 slug 규칙을 따르고 형식 오류는 `defect_of`로 거부한다. graph는 형식만 검사하며 store는 등록·갱신 때 등록된 비예약 Goal의 done Task만 받고 그 밖은 `defect_of_unknown`으로 거부한다. 착륙한 Task의 약속이 main에서 성립하지 않는 결함 수정에만 적고 사양 변경이면 비운다 (§12.6).
+
 `deps`는 같은 Goal의 Task id 또는 등록된 다른 Goal의 `<goal>/<task>`다. 같은 Goal을 긴 표기로 쓰는 것은 `deps_format`으로 거부한다. 교차 선행이 없거나 예약 Goal을 가리키면 `missing_dependency`로 exit 2이며 부분 등록은 없다. 닫힌 Task를 선행으로 등록할 수 있지만 그 Task가 done이 되기 전까지 기다린다. 의존의 실행 의미는 §4다.
 
 `touches`는 필수 1–50개 상대 경로(파일·디렉터리), `allowed`는 이름 접두인 권한 목록으로 선택 최대 100개다. touches는 경로 포함으로 잠그고 allowed는 파일 묶음을 이름 접두로 허용한다 (§4). 절대 경로·`..` 경로 요소는 허용하지 않는다. 비어 있지 않은 allowed는 모든 touches를 포함해야 하며 위반은 `touches_outside_allowed`다. 빈 allowed는 spec 산문으로 허용 범위를 판정한다. `brief`는 선택 object 또는 null이고, object면 why·what·how 셋 모두 1–400 rune·줄바꿈 없음이며 다른 키는 거부한다. 인라인 Markdown은 허용한다.
@@ -131,11 +143,11 @@ issue는 사본이므로 등록을 막는 전제 조건이 아니다. hosting of
 
 `goal show <goal>`은 현재 저장 카드를 읽어 기존 Goal의 내용을 이어 고칠 수 있게 한다. 인자는 slug 또는 §10.1의 프로젝트 접두 번호 하나이고 플래그는 `--project`만 받는다. `config.Load` 뒤 `dispatch`가 `databaseWithCompare` 전에 분기하여 `<project>/.theora/data/core.sqlite3`를 기존 `store.OpenReadOnly`로만 연다. `databaseCommand`·`store.Open`을 거치지 않으므로 DB·디렉터리 생성, schema·run model 보충을 포함한 쓰기가 없고 엔진을 깨우지 않는다. 연결은 명령이 끝날 때 닫는다. DB가 없으면 exit 1, 읽기 schema를 지원하지 않으면 `ErrReadSchemaUnsupported`를 담은 오류와 exit 1이며 둘 다 stdout은 비고 파일·표는 만들지 않는다. `resolveGoalArg`로 해석한 id가 예약 Goal을 제외한 `Store.Goals` 목록에 없으면 `unknown goal <입력>`과 exit 2, 빈 stdout으로 끝난다. 번호 오류는 §10.1을 따른다.
 
-출력은 `Store.GoalCard`가 읽기 전용 transaction 하나로 읽은 Goal·Task·edge의 같은 snapshot으로 만든 §10.3의 `ParseGoalSpec`을 통과하는 JSON object 하나이며 2칸 들여쓰기와 끝 줄바꿈을 쓴다. 다른 대화가 조회 중 Task와 의존을 함께 갱신해도 서로 다른 판본을 섞지 않는다. Goal 키 순서는 `id, title, summary, spec, design, tasks`다. Task는 표시 번호(seq) 순서이며 키 순서는 `id, title, spec, deps, touches`이고 값이 있을 때만 `allowed`, 저장된 brief가 있을 때만 `brief`를 원문 object로 더한다. deps는 그 Task가 받는 edge를 정렬하여 같은 Goal은 Task id, 다른 Goal은 `<goal>/<task>`로 쓴다. 자동 `goal-review`도 저장된 그대로 포함한다 (`cmd/theora/goal_show.go`).
+출력은 `Store.GoalCard`가 읽기 전용 transaction 하나로 읽은 Goal·Task·edge의 같은 snapshot으로 만든 §10.3의 `ParseGoalSpec`을 통과하는 JSON object 하나이며 2칸 들여쓰기와 끝 줄바꿈을 쓴다. 다른 대화가 조회 중 Task와 의존을 함께 갱신해도 서로 다른 판본을 섞지 않는다. Goal 키 순서는 `id, title, summary, spec, design, tasks`이며 `defect_of`는 값이 있을 때만 `summary` 바로 뒤에 출력한다. Task는 표시 번호(seq) 순서이며 키 순서는 `id, title, spec, deps, touches`이고 값이 있을 때만 `allowed`, 저장된 brief가 있을 때만 `brief`를 원문 object로 더한다. deps는 그 Task가 받는 edge를 정렬하여 같은 Goal은 Task id, 다른 Goal은 `<goal>/<task>`로 쓴다. 자동 `goal-review`도 저장된 그대로 포함한다 (`cmd/theora/goal_show.go`).
 
 어느 대화에서든 등록된 일반 Goal과 같은 id의 초안을 리뷰 PASS 뒤 등록하면 새 Goal 없이 그 Goal을 갱신한다. 빠진 Task·deps와 생략한 `goal-review`는 남으며 아래 `goal update`와 같은 완료 Goal·done Task 변경·Goal review 시작 뒤 추가 및 design 변경 거부 규칙을 적용한다. `theora-` 접두 Goal은 초안으로 갱신할 수 없다. 등록한 대화의 초안만 Goal에 연결하고 다른 대화의 초안과 기록은 바꾸지 않는다. 다른 변경보다 먼저 PASS한 미등록 초안도 다시 저장·리뷰하지 않고 나중에 등록하면 그 값이 이기며 이미 등록한 같은 판본은 재등록할 수 없다 (§20.5·§20.6).
 
-`goal update`는 바꿀 부분만 담은 patch `{id, goal?, add?, update?}` 하나를 받는다. `id`만 필수이며 모르는 키는 거부한다. `goal`에는 title·spec·summary·design 중 바꿀 필드만 적는다. `update`에는 기존 Task의 id와 바꿀 필드(title·spec·brief·touches·allowed)만 적고 선행은 `add_deps`로 더한다. 적지 않은 Task·필드·deps는 저장값을 유지하며 Task 삭제·기존 deps 삭제 수단은 없다. 값 규칙은 §10.3과 같고 summary·design·brief·allowed는 각각 빈 문자열·빈 문자열·null·빈 배열이면 지운다. touches는 바꿀 때만 적으며 최종 touches·allowed의 포함 관계를 검사한다. store는 patch를 저장된 Goal·Task·edge와 합친 전체 정의로 기존 검증·쓰기를 수행한다. brief는 적지 않았거나 저장값과 같은 원문이면 저장된 바이트를 그대로 쓰고, patch에 적었으면 보낸 원문을 그대로 저장한다. 기록되는 Goal 갱신 `operator_action` note(`update_goal`)에는 새 값 `changed`와 실제로 달라진 필드의 이전 값 `before`가 있다.
+`goal update`는 바꿀 부분만 담은 patch `{id, goal?, add?, update?}` 하나를 받는다. `id`만 필수이며 모르는 키는 거부한다. `goal`에는 title·spec·summary·defect_of·design 중 바꿀 필드만 적는다. `update`에는 기존 Task의 id와 바꿀 필드(title·spec·brief·touches·allowed)만 적고 선행은 `add_deps`로 더한다. 적지 않은 Task·필드·deps는 저장값을 유지하며 Task 삭제·기존 deps 삭제 수단은 없다. 값 규칙은 §10.3과 같고 summary·defect_of·design·brief·allowed는 각각 빈 문자열·빈 문자열·빈 문자열·null·빈 배열이면 지운다. touches는 바꿀 때만 적으며 최종 touches·allowed의 포함 관계를 검사한다. store는 patch를 저장된 Goal·Task·edge와 합친 전체 정의로 기존 검증·쓰기를 수행한다. brief는 적지 않았거나 저장값과 같은 원문이면 저장된 바이트를 그대로 쓰고, patch에 적었으면 보낸 원문을 그대로 저장한다. 기록되는 Goal 갱신 `operator_action` note(`update_goal`)에는 새 값 `changed`와 실제로 달라진 필드의 이전 값 `before`가 있다.
 
 `update`의 미등록 id는 `task_unregistered`, 저장값과 같은 값은 done Task에서도 변경 0이며 다른 값이면 `done_task_changed`다. 기존 Task의 새 선행 추가는 pending·blocked이고 goal-review가 아닐 때만 허용한다(`deps_changed`). `add`는 §10.3의 Task 형식(title·spec·touches 필수)으로 새 Task를 더한다. 이미 등록된 id는 `task_exists`, Goal review run이 한 번이라도 시작됐으면 `review_started`로 거부한다. 같은 id가 add·update 안이나 둘 사이에서 반복되면 `task_duplicate`다. 새 Task의 deps는 기존·새 Task와 다른 Goal의 등록 Task를 가리킬 수 있으며 최종 그래프와 교차 선행 존재를 검사한다. 모든 Task가 done 또는 `closed: ` blocked인 완료 Goal은 `goal_completed`로, Goal review run 시작 뒤 design 변경도 거부한다. 오류 Path는 `$.add[j]…`·`$.update[j]…`처럼 patch 위치를 가리키며 patch에 없는 저장 Task(재계산된 goal-review 등)의 오류는 `$.tasks.<id>`다. 선행 위치도 최종 정의 기준이므로 `add_deps`는 최종 deps에서의 자리를, `add`의 deps는 보낸 자리를 가리키고, `cycle`은 순환에 포함된 patch 항목의 deps 위치를 가리킨다.
 

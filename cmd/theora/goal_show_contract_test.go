@@ -62,6 +62,7 @@ func caseGoalShowPrintsCard(t *testing.T) {
 	if after := projectDBImage(t, dir); before != after {
 		t.Fatal("goal show changed database rows or schema", before, after)
 	}
+	t.Run("defect_of", func(t *testing.T) { caseGoalShowDefectOf(t, dir, s) })
 }
 
 func checkShownGoal(t *testing.T, s *store.Store, stored graph.Goal, output string) {
@@ -69,14 +70,24 @@ func checkShownGoal(t *testing.T, s *store.Store, stored graph.Goal, output stri
 	if err != nil {
 		t.Fatal("output is not a Goal card", err, output)
 	}
-	if !reflect.DeepEqual([]string{goal.ID, goal.Title, goal.Summary, goal.Spec, goal.Design}, []string{stored.ID, stored.Title, stored.Summary, stored.Spec, stored.Design}) {
+	if !reflect.DeepEqual([]string{goal.ID, goal.Title, goal.Summary, goal.DefectOf, goal.Spec, goal.Design}, []string{stored.ID, stored.Title, stored.Summary, stored.DefectOf, stored.Spec, stored.Design}) {
 		t.Fatal("Goal fields changed", goal, stored)
 	}
 	var wire struct {
-		Tasks []map[string]json.RawMessage `json:"tasks"`
+		DefectOf *string                      `json:"defect_of"`
+		Tasks    []map[string]json.RawMessage `json:"tasks"`
 	}
 	if err := json.Unmarshal([]byte(output), &wire); err != nil {
 		t.Fatal(err)
+	}
+	if (wire.DefectOf != nil) != (stored.DefectOf != "") {
+		t.Fatal("optional defect_of presence changed", output)
+	}
+	if wire.DefectOf != nil {
+		at := strings.Index(output, `"defect_of":`)
+		if at < strings.Index(output, `"summary":`) || at > strings.Index(output, `"spec":`) {
+			t.Fatal("defect_of must follow summary", output)
+		}
 	}
 	rows, err := s.Tasks(contractContext(t), stored.ID)
 	if err != nil {
@@ -93,6 +104,34 @@ func checkShownGoal(t *testing.T, s *store.Store, stored graph.Goal, output stri
 	var indented bytes.Buffer
 	if err := json.Indent(&indented, []byte(output), "", "  "); err != nil || indented.String() != output || !strings.HasSuffix(output, "\n") {
 		t.Fatal("expected two-space indentation and final newline", err, output)
+	}
+}
+
+func caseGoalShowDefectOf(t *testing.T, dir string, s *store.Store) {
+	db := compareDB(t, dir)
+	compareSQL(t, db, "UPDATE tasks SET status='done' WHERE goal_id='other' AND id='x'")
+	ctx := contractContext(t)
+	for _, value := range []string{"other/x", ""} {
+		patch, err := json.Marshal(map[string]any{"id": "g", "goal": map[string]string{"defect_of": value}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.UpdateGoal(ctx, patch, "human"); err != nil {
+			t.Fatal(err)
+		}
+		before := projectDBImage(t, dir)
+		code, out, stderr := invoke(t, dir, "goal", "show", "g")
+		if code != 0 || stderr != "" {
+			t.Fatal("show defect_of", code, out, stderr)
+		}
+		goal, err := s.Goal(ctx, "g")
+		if err != nil || goal.DefectOf != value {
+			t.Fatal("stored defect_of", goal, err)
+		}
+		checkShownGoal(t, s, goal, out)
+		if after := projectDBImage(t, dir); before != after {
+			t.Fatal("goal show changed database", before, after)
+		}
 	}
 }
 

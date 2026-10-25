@@ -1,5 +1,5 @@
 #detail{flex:0 0 var(--panel-width,50%);width:var(--panel-width,50%);min-width:420px;min-height:0;max-height:100%;border-left:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;overflow:hidden;padding:12px 16px 24px}
-#detail>.detail-toolbar,#detail-heading,#detail nav{flex:none}
+#detail>.detail-head,#detail-heading,#detail nav{flex:none}
 #detail.expanded{flex:1 1 100%;width:100%;min-width:0}
 #stage:has(#detail.expanded:not([hidden])) #content-wrap{display:none}
 .detail-toolbar{display:flex;justify-content:flex-end;gap:6px}
@@ -14,6 +14,12 @@
 #task-message{flex:1;min-width:0;min-height:72px;max-height:40%;overflow:auto;resize:vertical;padding:8px 12px;line-height:20px;font-size:13px}
 .compose-row button{flex:none}
 .detail-context{color:var(--muted);font-size:12px;display:flex;align-items:center;gap:6px;overflow-wrap:anywhere}
+#detail-facts{display:flex;flex-direction:column}
+.detail-meta,.detail-path{display:contents}
+#detail-facts .detail-context{order:0}
+#detail-facts .detail-title-line{order:1}
+#detail-facts .detail-state{order:2}
+#detail-facts .detail-done{order:3}
 .detail-title-line{display:flex;align-items:baseline;gap:8px;min-width:0}
 .detail-state{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:13px;font-weight:400}
 .status-tag{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;border-radius:var(--r-sm);background:var(--bg-active);color:var(--text);font-size:12px;font-weight:500}
@@ -34,3 +40,32 @@
 .btn-danger{border-color:var(--danger-text);color:var(--danger-text)}
 #detail-facts small{font-family:"JetBrains Mono",Consolas,monospace;font-size:12px;color:var(--muted)}
 #detail-facts h2,.detail-title{font-size:15px;font-weight:600;margin:0}
+.panel-back .icon{display:none}
+@media (width < 689px){
+ #detail,#page-detail{padding:0 12px 12px}
+ #detail>.detail-head,#page-detail .detail-head:has(.project-heading){display:grid;grid-template-columns:44px minmax(0,1fr) auto;grid-template-rows:minmax(52px,auto);align-items:center;column-gap:4px;min-width:0}
+ #detail .detail-toolbar,#detail-heading,#detail-facts,#page-detail .detail-head:has(.project-heading)>.detail-toolbar{display:contents}
+ .detail-head .panel-back{grid-row:1;grid-column:1;width:44px;min-width:44px;min-height:44px;margin:0;padding:0}
+ .panel-back .panel-back-label{display:none}
+ .panel-back .icon{display:inline-flex;transform:rotate(90deg)}
+ #detail .detail-title-line{grid-row:1;grid-column:2;align-items:center;min-width:0}
+ #detail .detail-title-line>h2{min-width:0}
+ #detail .detail-title{display:block;min-width:0;min-height:44px;line-height:20px;padding-block:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+ #detail .detail-title[aria-expanded=true]{white-space:normal;overflow:visible;overflow-wrap:anywhere}
+ [data-detail-read]:focus-visible{outline:2px solid var(--accent-ring);outline-offset:-2px}
+ #detail .detail-title-line>.mono{flex:none;max-width:32%;white-space:nowrap;overflow-x:auto}
+ #detail-actions{grid-row:1;grid-column:3;margin:0;max-width:132px;overflow-x:auto;white-space:nowrap}
+ #detail-actions>*{flex:none}
+ #detail-actions .error-text{white-space:nowrap}
+ #detail .detail-meta{grid-row:2;grid-column:1/-1;display:flex;align-items:center;gap:8px;min-width:0;min-height:28px;white-space:nowrap;overflow-x:auto}
+ .detail-context{white-space:nowrap;overflow-wrap:normal;overflow-x:auto}
+ #detail .detail-context{display:block;flex:1;min-width:80px}
+ #detail .detail-path{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ #detail .detail-state{flex:none;margin:0;gap:4px;font-size:12px}
+ #detail .detail-done{flex:none;margin:0;font-size:12px}
+ #task-compose{grid-row:3;grid-column:1/-1;min-width:0;margin:0}
+ #task-compose summary{min-height:44px;padding-block:12px;line-height:20px;white-space:nowrap;overflow-x:auto}
+ #detail nav{height:auto;min-height:48px;margin:0;white-space:nowrap;overflow-x:auto}
+ #detail nav>*{flex:none}
+ .overview-values dd button{white-space:nowrap;max-width:100%;overflow-x:auto}
+}

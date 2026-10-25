@@ -1,0 +1,362 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/gate"
+)
+
+type appLaunchCase struct {
+	name, binary, state, failure, message   string
+	observation                             string
+	vacant, empty, terminal                 bool
+	status, code, launches, starts, windows int
+}
+
+func TestAppLaunch(t *testing.T) {
+	for _, tc := range []appLaunchCase{
+		{name: "new UI", vacant: true, launches: 1, starts: 1, windows: 1},
+		{name: "UI becoming ready", vacant: true, failure: "starting", launches: 1, starts: 1, windows: 1},
+		{name: "running UI", state: "running", windows: 1},
+		{name: "restarting engine", state: "restarting", windows: 1},
+		{name: "stopped engine", state: "stopped", starts: 1, windows: 1},
+		{name: "already started", status: 409, starts: 1, windows: 1},
+		{name: "different startup project", binary: "same", state: "running", windows: 1},
+		{name: "different binary", binary: "other", code: 1, message: "other.exe"},
+		{name: "same binary case", binary: "case", state: "running", windows: 1},
+		{name: "unknown service", failure: "service", code: 1, message: "7470"},
+		{name: "unresponsive service", failure: "connection", code: 1, message: "7470"},
+		{name: "UI timeout", vacant: true, failure: "timeout", code: 1, launches: 1, message: "ui.log"},
+		{name: "git missing", failure: "git", code: 1, message: "Git"},
+		{name: "empty registry", empty: true, vacant: true, launches: 1, starts: 1, windows: 1},
+		{name: "add failure", empty: true, failure: "add", code: 1, message: "project diagnostic"},
+		{name: "registry write failure", empty: true, failure: "registry write", code: 1, message: "registry diagnostic"},
+		{name: "browser missing", failure: "browser", state: "running", code: 1, message: "Chrome"},
+		{name: "terminal console", terminal: true, state: "running", windows: 1},
+		{name: "unsupported desktop", failure: "platform", code: 2, message: "Windows"},
+		{name: "UI start failure", vacant: true, failure: "launch", code: 1, launches: 1, message: "launch failed"},
+		{name: "engine failure", status: 500, starts: 1, code: 1, message: "engine failed"},
+		{name: "engine observation failure", failure: "observation", code: 1, message: "503"},
+		{name: "engine state read error", observation: `{"engines":{"source":{"error":"run.state diagnostic"}}}`, code: 1, message: "run.state diagnostic"},
+		{name: "unreadable source", observation: `{"engines":{},"projects":[{"path":"source","error":"DB diagnostic"}],"partial":true}`, code: 1, message: "DB diagnostic"},
+		{name: "no engine observation", observation: `{"engines":{}}`, code: 1, message: "no engine observation"},
+		{name: "invalid engine observation", observation: `{"engines":{"source":{"state":""}}}`, code: 1, message: "invalid state"},
+		{name: "window start failure", failure: "window", state: "running", windows: 1, code: 1, message: "window failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkAppLaunch(t, tc) })
+	}
+	t.Run("fixed UI binary header", checkAppBinaryHeader)
+	t.Run("inherited consoles", checkAppInheritedConsole)
+}
+
+type appLaunchFixture struct {
+	opts                                                  appLaunchOptions
+	project, binary                                       string
+	launches, starts, windows, hides, adds, reads, probes int
+	notices                                               []string
+	ready                                                 bool
+}
+
+func newAppLaunchFixture(t *testing.T, tc appLaunchCase) *appLaunchFixture {
+	if tc.state == "" {
+		tc.state = "stopped"
+	}
+	testHome(t)
+	project := t.TempDir()
+	binary := filepath.Join(project, "theora.exe")
+	f := &appLaunchFixture{project: project, binary: binary}
+	opts := appLaunchSettings()
+	opts.console = func() (uint32, error) {
+		if tc.failure == "platform" {
+			return 0, errBrowserPlatform
+		}
+		if tc.terminal {
+			return 2, nil
+		}
+		return 1, nil
+	}
+	opts.hide = func() error { f.hides++; return nil }
+	opts.notice = func(text string) error { f.notices = append(f.notices, text); return nil }
+	opts.git = func(context.Context) error {
+		if tc.failure == "git" {
+			return errors.New("git missing")
+		}
+		return nil
+	}
+	opts.registry = func() (projectRegistry, error) {
+		if tc.empty {
+			return projectRegistry{}, nil
+		}
+		return projectRegistry{Projects: []projectEntry{{Name: "first", Path: project}, {Name: "second", Path: "unused"}}}, nil
+	}
+	opts.add = func(_ context.Context, a arguments, _ string, out io.Writer) (int, error) {
+		f.adds++
+		home, err := os.UserHomeDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.project != filepath.Join(home, "Theora") || a.name != "Theora" {
+			t.Fatalf("project add: %+v", a)
+		}
+		if tc.failure == "add" {
+			fmt.Fprint(out, "project diagnostic")
+			return 2, errors.New("add failed")
+		}
+		if tc.failure == "registry write" {
+			out.(*projectWriteOutput).projectWarning()
+			fmt.Fprint(out, "registry diagnostic")
+			return 0, nil
+		}
+		f.project = a.project
+		return 0, os.MkdirAll(a.project, 0700)
+	}
+	opts.binary = func() (string, error) { return binary, nil }
+	opts.vacant = func() (bool, error) { return tc.vacant, nil }
+	opts.do = func(r *http.Request) (*http.Response, error) { return f.response(t, tc, r) }
+	opts.wait = func(ctx context.Context, delay time.Duration) error {
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > 15*time.Second {
+			t.Fatal("missing UI deadline")
+		}
+		if tc.failure == "starting" {
+			return nil
+		}
+		return context.DeadlineExceeded
+	}
+	opts.launch = func(binary string, args []string, project, log string, hidden ...bool) (int, func() error, error) {
+		f.launches++
+		if tc.failure == "launch" {
+			return 0, nil, errors.New("launch failed")
+		}
+		if project != f.project || binary != f.binary {
+			t.Fatalf("UI target: %s %s", binary, project)
+		}
+		checkAppConsole(t, binary, args, project, log, hidden)
+		return 10, func() error { t.Error("launcher must not wait for UI exit"); return nil }, nil
+	}
+	opts.browser = func() (string, error) {
+		if tc.failure == "browser" {
+			return "", errBrowserMissing
+		}
+		return "browser.exe", nil
+	}
+	opts.window = func(binary string, args []string) error {
+		f.windows++
+		if binary != "browser.exe" || !reflect.DeepEqual(args, []string{"--app=" + appAddress + "/"}) {
+			t.Fatalf("window: %s %q", binary, args)
+		}
+		if tc.failure == "window" {
+			return errors.New("window failed")
+		}
+		return nil
+	}
+	f.opts = opts
+	return f
+}
+
+func (f *appLaunchFixture) response(t *testing.T, tc appLaunchCase, r *http.Request) (*http.Response, error) {
+	if r.URL.Host != "127.0.0.1:7470" {
+		t.Fatalf("request URL: %s", r.URL)
+	}
+	body, status := "", 200
+	switch r.URL.Path {
+	case "/run":
+		return f.uiResponse(t, tc, r)
+	case "/api/projects":
+		if !f.ready {
+			t.Fatal("engine observation before supported UI")
+		}
+		f.reads++
+		if r.Method != http.MethodGet {
+			t.Fatal("engine observation must be GET")
+		}
+		body = fmt.Sprintf(`{"engines":{"different-startup-project":{"state":%q}}}`, tc.state)
+		if tc.observation != "" {
+			body = tc.observation
+		}
+		if tc.failure == "observation" {
+			status = 503
+		}
+	case "/engine/start":
+		return f.startResponse(t, tc, r)
+	default:
+		t.Fatalf("unexpected request: %s", r.URL)
+	}
+	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func (f *appLaunchFixture) startResponse(t *testing.T, tc appLaunchCase, r *http.Request) (*http.Response, error) {
+	f.starts++
+	data, err := io.ReadAll(r.Body)
+	if err != nil || r.Method != http.MethodPost || string(data) != "{}" || r.Header.Get("Origin") != appAddress || r.Header.Get("Content-Type") != "application/json" {
+		t.Fatalf("engine request: %s %s %v %v", r.Method, data, r.Header, err)
+	}
+	if tc.vacant && f.launches != 1 {
+		t.Fatal("engine requested before UI launch")
+	}
+	status := tc.status
+	if status == 0 {
+		status = 200
+	}
+	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"error":"engine failed"}`))}, nil
+}
+
+func (f *appLaunchFixture) uiResponse(t *testing.T, tc appLaunchCase, r *http.Request) (*http.Response, error) {
+	f.probes++
+	if tc.failure == "starting" && f.probes == 1 {
+		return nil, errors.New("starting")
+	}
+	if r.Method != http.MethodGet {
+		t.Fatal("UI probe must be GET")
+	}
+	if tc.failure == "connection" || tc.failure == "timeout" {
+		return nil, errors.New("no response")
+	}
+	header := make(http.Header)
+	if tc.failure != "service" {
+		header.Set("Theora-Execution-Control", "1")
+		f.ready = true
+	}
+	switch tc.binary {
+	case "same":
+		header.Set("Theora-Binary", f.binary)
+	case "case":
+		header.Set("Theora-Binary", strings.ToUpper(f.binary))
+	case "other":
+		header.Set("Theora-Binary", filepath.Join(f.project, "other.exe"))
+	}
+	return &http.Response{StatusCode: 200, Header: header, Body: io.NopCloser(strings.NewReader("stopped"))}, nil
+}
+
+func checkAppLaunch(t *testing.T, tc appLaunchCase) {
+	f := newAppLaunchFixture(t, tc)
+	var stderr bytes.Buffer
+	code := appLaunch(contractContext(t), "unused cwd", &stderr, f.opts)
+	if code != tc.code || f.launches != tc.launches || f.starts != tc.starts || f.windows != tc.windows {
+		t.Fatalf("code=%d launches=%d starts=%d windows=%d stderr=%s", code, f.launches, f.starts, f.windows, stderr.String())
+	}
+	wantHides := 1
+	if tc.terminal || tc.failure == "platform" {
+		wantHides = 0
+	}
+	if f.hides != wantHides {
+		t.Fatalf("console hides: %d", f.hides)
+	}
+	if tc.failure == "timeout" {
+		tc.message = runtimePath(f.project, "ui.log")
+	}
+	checkAppNotices(t, tc, f.notices, stderr.String())
+	if tc.empty && f.adds != 1 {
+		t.Fatalf("project adds: %d", f.adds)
+	}
+	if tc.binary == "other" && f.reads != 0 {
+		t.Fatal("other binary's engine was inspected")
+	}
+}
+
+func checkAppNotices(t *testing.T, tc appLaunchCase, notices []string, stderr string) {
+	if tc.code == 1 {
+		if len(notices) != 1 || !strings.Contains(notices[0], tc.message) {
+			t.Fatalf("notices: %q", notices)
+		}
+	} else if len(notices) != 0 {
+		t.Fatalf("unexpected notice: %q", notices)
+	}
+	if tc.code == 0 && stderr != "" {
+		t.Fatal(stderr)
+	}
+	if tc.code == 2 && !strings.Contains(stderr, tc.message) {
+		t.Fatal(stderr)
+	}
+}
+
+func checkAppConsole(t *testing.T, binary string, args []string, project, log string, hidden []bool) {
+	if len(hidden) != 1 || !hidden[0] || !reflect.DeepEqual(args, []string{"ui"}) || log != "ui.log" {
+		t.Fatalf("UI launch: %q %s %v", args, log, hidden)
+	}
+	cmd, file, err := prepareConsoleCommand(binary, args, project, log, hidden...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if cmd.Path != binary || !reflect.DeepEqual(cmd.Args, []string{binary, "ui", "--project", project}) || cmd.Dir != project {
+		t.Fatalf("command: %+v", cmd)
+	}
+	if file.Name() != runtimePath(project, "ui.log") || cmd.Stdout != file || cmd.Stderr != file {
+		t.Fatal("wrong UI log")
+	}
+	checkAppEnvironment(t, project, cmd.Env)
+	plain, plainFile, err := prepareConsoleCommand(binary, args, project, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plainFile.Close()
+	gate.HiddenConsole(plain)
+	if !reflect.DeepEqual(cmd.SysProcAttr, plain.SysProcAttr) {
+		t.Fatal("hidden console not applied")
+	}
+}
+
+func checkAppEnvironment(t *testing.T, project string, env []string) {
+	for _, key := range []string{"TMP", "TEMP", "GOCACHE"} {
+		dir := filepath.Join(project, ".theora", "tmp")
+		if key == "GOCACHE" {
+			dir = filepath.Join(project, ".theora", "gocache")
+		}
+		if !strings.Contains(strings.Join(env, "\n"), key+"="+dir) {
+			t.Fatalf("missing %s environment", key)
+		}
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			t.Fatalf("missing directory: %s (%v)", dir, err)
+		}
+	}
+}
+
+func checkAppBinaryHeader(t *testing.T) {
+	testHome(t)
+	dir, s := projectStore(t)
+	control := newConsoleControl(contractContext(t), dir, "", newConsoleSignals())
+	control.binary = filepath.Join(dir, "fixed.exe")
+	control.binaryError = nil
+	h := uiHandlerControl(s, dir, "127.0.0.1:7470", "", control.signals, control)
+	for _, host := range []string{"127.0.0.1:7470", "foreign.example"} {
+		r := httptest.NewRequest("GET", appAddress+"/run", nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if host == "foreign.example" {
+			if w.Code != 403 || w.Header().Get("Theora-Binary") != "" {
+				t.Fatal("binary exposed before Host check")
+			}
+		} else if w.Code != 200 || w.Header().Get("Theora-Binary") != control.binary || w.Header().Get("Theora-Execution-Control") != "1" {
+			t.Fatalf("/run headers: %d %v", w.Code, w.Header())
+		}
+	}
+}
+
+func checkAppInheritedConsole(t *testing.T) {
+	for _, name := range []string{"run", "ui"} {
+		project := t.TempDir()
+		cmd, file, err := prepareConsoleCommand("theora.exe", []string{name}, project, name+".log")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if cmd.SysProcAttr != nil || cmd.Env != nil || cmd.Dir != "" {
+			t.Fatalf("%s must inherit console and environment", name)
+		}
+	}
+}
