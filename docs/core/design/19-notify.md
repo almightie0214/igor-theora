@@ -6,7 +6,7 @@
 
 Task의 질문·막힘을 사람에게 보일지는 `engine.TaskHandedOver` 한 곳에서 판정한다. 대상은 `blocked`이면서 `closed: ` 사유가 아닌 Task이며, 현재 막힘의 run에 대한 `MaestroHandedOver` 결과를 사용한다. 소진되지 않은 사람 대상 escalate와 Maestro 한도 도달이 사람의 일이 된다. 저장된 상담 기록은 이력일 뿐 현재 알림이나 사람 넘김으로 세지 않는다. 콘솔 받은편지함·Telegram·브리핑은 막힘 넘김의 이 판정을 공유하고, Maestro 알림은 `store.HumanMaestroNotices`에서 읽는다. 이 원천은 사람 대상(to human 또는 생략)이 아닌 escalate의 Action·Text·To만 비우며 Limit·LimitSeq·RunID는 그대로 둔다. Maestro가 처리하는 중인 막힘을 사람의 일처럼 중복해서 내놓거나, 이전 human escalate가 남은 막힘에서 최신 designer escalate 본문을 사람에게 보내지 않기 위해서다. Telegram은 추가로 막히지 않은 Task에서 tell 뒤의 Maestro human escalate와 한도도 사건 키별 한 번 보내며 받은편지함·브리핑에는 넣지 않는다.
 
-분석 대화를 여는 현재 넘김은 위 bool 판정과 구별한다. `store.MaestroHandover`는 현재 막힘 run 뒤의 최신 비-consult Maestro run 하나가 성공한 human escalate이고 명령 결과·거부로 소진되지 않았을 때만 그 id를 돌려주며 나머지는 0이다. 최신 run이 실행 중이거나 reply·answer·retry 등 다른 결과이면 이전 escalate가 있어도 현재 넘김은 없다. 소진 조건은 `MaestroHandedOver`와 같은 SQL 조각을 쓴다. `engine.TaskHandover`는 blocked이고 `closed: ` 사유가 아닌 Task에만 이를 적용하고 호출자는 닫힌 Goal을 제외한다. 정체와 기록 키는 `handover:<goal>/<task>:<run id>`다. 한도 도달만 있는 막힘과 진행 중 Task의 escalate는 분석 대상이 아니며, 기존 `TaskHandedOver`의 미소진 escalate 또는 한도 도달이라는 bool 의미와 🧭/❓ 알림은 유지한다. UI 감시는 Telegram 연결과 무관하게 시작 프로젝트의 현재 넘김 대화를 연다(§20.1).
+분석 대화를 여는 현재 넘김은 위 bool 판정과 구별한다. `store.MaestroHandover`는 현재 막힘 run 뒤의 최신 비-consult Maestro run 하나가 성공한 human escalate이고 명령 결과·거부로 소진되지 않았을 때만 그 id를 돌려주며 나머지는 0이다. 최신 run이 실행 중이거나 reply·answer·retry 등 다른 결과이면 이전 escalate가 있어도 현재 넘김은 없다. 소진 조건은 `MaestroHandedOver`와 같은 SQL 조각을 쓴다. `engine.TaskHandover`는 blocked이고 `closed: ` 사유가 아닌 Task에만 이를 적용하고 호출자는 닫힌 Goal을 제외한다. 정체와 기록 키는 `handover:<goal>/<task>:<run id>`다. 한도 도달만 있는 막힘과 진행 중 Task의 escalate는 분석 대상이 아니며, 기존 `TaskHandedOver`의 미소진 escalate 또는 한도 도달이라는 bool 의미와 🧭/❓ 알림은 유지한다. UI 감시는 Telegram 연결과 무관하게 시작·등록 프로젝트 각각의 현재 넘김 대화를 그 프로젝트 store에 연다(§20.1).
 
 - ❓는 답이 필요한 질문이다. `needs_input: ` 사유에서 질문을 가져오며, Telegram은 그 질문 키에 해당하는 마지막 run의 Maestro 결과가 사람 대상 `escalate`일 때만 그 사유를 대신 보낸다. 아직 끝나지 않은 Maestro 관측이나 이전 질문의 사유를 새 질문 키로 보내지 않는다.
 - Maestro가 `answer`·`retry`로 스스로 푼 막힘은 사람의 일이 아니므로 받은편지함·Telegram에 넣지 않는다. 결정 내용은 Task 상세의 Maestro run에서 보고 이의는 UI의 지시(`tell`)로 한다.
@@ -17,7 +17,7 @@ Task의 질문·막힘을 사람에게 보일지는 `engine.TaskHandedOver` 한 
 
 ### 19.2 받은편지함 행과 이동
 
-콘솔은 모든 등록 프로젝트의 `inbox`를 합쳐 보드 필터와 무관하게 보인다. 출처별 SSE base와 rows에는 시작 프로젝트뿐 아니라 외부 프로젝트의 inbox도 실으며, 행의 `project`·`project_name`으로 출처와 이름을 보인다. 같은 Goal·Task·대화 id나 사건 key가 프로젝트마다 반복될 수 있으므로 브라우저의 항목·포커스·임시 숨김 키는 `(project,key)`다. 처리·등록·대화 이동은 행의 출처로 가고, Task 상태 조회도 그 출처의 행만 사용한다. Telegram은 연결된 프로젝트만 다룬다.
+콘솔은 모든 등록 프로젝트의 `inbox`를 합쳐 보드 필터와 무관하게 보인다. 출처별 SSE base와 rows에는 시작 프로젝트뿐 아니라 외부 프로젝트의 inbox도 실으며, 행의 `project`·`project_name`으로 출처와 이름을 보인다. 같은 Goal·Task·대화 id나 사건 key가 프로젝트마다 반복될 수 있으므로 브라우저의 항목·포커스·임시 숨김 키는 `(project,key)`다. 처리·등록·대화 이동은 행의 출처로 가고, Task 상태 조회도 그 출처의 행만 사용한다. Telegram도 시작·등록 프로젝트의 알림을 다루며 전송 기록은 사건이 생긴 프로젝트에 남긴다. 엔진 알림·브리핑과 답장 아닌 명령·일반 글은 홈(시작 프로젝트)에서만 다룬다.
 
 snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 넘김·한도(`maestro`), 명령 승인(`run_request`), 자가개선(`retro`), 등록 준비 설계(`design_ready`), 비서 분석(`handover`), 엔진 정지(`engine_stopped`), 인증 중단(`auth_paused`), 전송 실패(`push_failed`), 착륙 확인(`landing_check`)과 반복 재기동 실패(`restart_failing`)·정상화(`restart_steady`) 행이 들어간다. 행은 종류에 따라 `kind`, `id`, `goal`, `task`, `seq`, `task_title`, `title`, `text`, `at`, `url`, `run`, `limit_seq`, `key`를 가진다. 대화로 이동하는 행은 `chat`을 가진다. 명령 승인 행의 `seq`는 승인 요청 사건 번호이며 `argv`도 담는다.
 
@@ -79,7 +79,15 @@ Telegram은 콘솔의 로컬 설정 경로에서 봇 토큰을 등록하고, 봇
 
 설정은 프로젝트와 무관한 홈 `~/.theora/config/telegram.json`의 `token·chat_id·chat_title`이며 임시 파일+rename으로 저장한다. 공개 설정 응답에는 토큰 대신 configured 여부·chat 제목·대기 후보·오류만 낸다. 토큰 취급의 보안 원칙은 §13을 따른다. API 오류는 URL·응답 본문·원래 transport 오류 대신 로컬의 자격 증명 없는 문구로 만들고, 전송 문자열에 토큰이 있으면 `<token>`으로 치환한다. HTTP redirect는 따라가지 않는다.
 
-수신은 `getUpdates(timeout=50, allowed_updates=[message])` long polling이다. offset은 메모리에 있으며 세션이 바뀌면 0부터 시작한다. 실패 대기는 5초부터 두 배씩 늘려 최대 5분이다. 401은 토큰 거부 상태로 멈추고 토큰 변경·연결 해제에 따른 세션 변경을 기다린다. 알림 송신은 콘솔 신호 또는 60초 주기로 후보를 검사한다. send는 10초 제한이고, 성공한 message id를 저장한 뒤에만 보낸 것으로 취급한다.
+수신은 `getUpdates(timeout=50, allowed_updates=[message])` long polling이다. offset은 메모리에 있으며 세션이 바뀌면 0부터 시작한다. 실패 대기는 5초부터 두 배씩 늘려 최대 5분이다. 401은 토큰 거부 상태로 멈추고 토큰 변경·연결 해제에 따른 세션 변경을 기다린다. 알림 송신은 실제 DB commit 경로와 변경 번호를 기준으로 바뀐 프로젝트만 검사한다. send는 10초 제한이고, 성공한 message id를 저장한 뒤에만 보낸 것으로 취급한다.
+
+감시 대상은 UI 시작 프로젝트와 등록 프로젝트를 경로로 합친 집합이다. 시작 프로젝트는 미등록이거나 등록 파일이 없거나 깨져도 포함하며, 이때 접두는 `G`이고 이름 접미는 없다. 목록은 DB를 열어 보는 화면 출처 조회가 아니라 등록 파일만 읽는 `projectRegistryRead`로 시작 때와 홈의 `projects` 신호 때 읽는다. 60초 안전망에서도 등록 파일 수정 시각·크기가 달라졌을 때 다시 읽는다. 새 대상마다 콘솔 store와 별개인 쓰기 store 하나를 열어 등록 기간 동안 유지하고, 빠진 대상은 닫으며 열기 실패는 60초마다 다시 시도한다. 이 경계에서 등록 이름·Goal 접두를 snapshot하므로 후보 생성은 등록 파일이나 다른 프로젝트를 조회하지 않는다. 매 검사마다 store를 다시 열어 schema 보충 쓰기를 반복하지 않는다.
+
+같은 프로세스의 `changeHub.commit`과 다른 프로세스의 `openChangeHub` 수신 입구에서 감시 대상 경로를 모아 한 번 깨운다. `projects` 목록 변경은 별도로 처리하고, 그 밖에는 표 이름으로 거르지 않는다. 화면용 `receive`의 엔진 홈 DB 변경 복제와 `engineChanged`·`change`의 합성 신호는 알림 경로에 넣지 않는다. 등록 프로젝트가 아닌 엔진 홈 경로도 제외한다. 경로를 받으면 해당 store의 `DataVersion(ctx)`(`PRAGMA data_version`, §5.2) 하나만 읽고, 검사 완료 때 기억한 번호와 같으면 후보를 계산하지 않는다. 다른 프로세스가 보낸 `run.state`도 DB 번호가 같으면 여기서 끝난다.
+
+처음 연 store, 변경 번호가 달라진 store, 직전 검사가 실패한 store, Telegram 세션이 달라진 store만 넘김 대화·프로젝트 후보를 계산한다. 60초 안전망은 열린 store마다 번호 하나를 읽어 유실된 commit을 찾으며 바뀌지 않은 프로젝트 후보는 계산하지 않는다. 번호는 검사 전에 읽어 두므로 검사 도중 다른 연결에서 한 쓰기는 다음 검사에 잡히고 감시 자신의 쓰기는 자기 연결이라 번호를 바꾸지 않는다. 조회·대화 생성·전송 기록 오류 또는 API 실패·세션 변경으로 전송이 멈추면 실패로 남겨 DB 변경이 없어도 다음 깨어남에 다시 검사한다. Telegram 미설정은 실패가 아니라 세션 없음으로 기억하므로, 연결·토큰 변경·해제 뒤 첫 깨어남은 세션 변경으로 모든 프로젝트를 한 번 검사한다. 넘김 대화 생성은 연결 여부와 무관하다. 60초 ticker와 검사 프로젝트 관측 함수는 테스트에 주입하며 운영 관측 함수는 nil이다.
+
+프로젝트 후보는 `telegramProjectCandidates`가 한 목록으로 만들고 전송과 seed가 공유한다. 엔진 하나의 재시작·정상화·정지(`telegramSystemNotices`)와 브리핑(`sendBriefings`)은 프로젝트 후보에서 빼고 홈 store로만 조회·전송·기록한다. 홈의 `run.state` 신호와 60초 ticker 때는 DB 변경 번호와 무관하게 이 홈 알림을 검사한다. 엔진 상태 파일과 브리핑 시간 초과는 프로젝트 DB commit 없이 생기기 때문이다.
 
 알림 검사·전송은 설정 잠금 밖에서 그 순간의 토큰·chat과 세션으로 한다. 그래서 설정 응답과 화면이 후보 검사·전송을 기다리지 않는다. 설정 잠금은 설정·대기 chat·오류·세션만 지킨다. 사건 키 전송과 그 기록, 답장 처리는 한 전송 잠금으로 순서를 지킨다. 사건 키당 기록이 있어야 답장을 원래 요청과 그 프로젝트로 찾으므로, 보낸 질문·승인에 온 답장은 그 프로젝트 store의 기록 뒤에 처리된다. 세션이 바뀌면(토큰 변경·연결·연결 해제) 진행 중 전송을 취소하고 남은 후보를 보내지 않는다. 전송마다 그 순간의 세션이 검사 시작 시점과 같은지, 거부 상태가 아닌지, chat id가 같은지 확인한 뒤 샘플한 토큰·chat으로 보낸다. 알림·수신의 늦은 실패는 토큰 거부 표시를 덮지 않는다.
 
@@ -94,7 +102,7 @@ seed 후보는 연결 상태·chat과 무관하다. 전송할 비서 출력은 �
 | ❓ 질문 | `input:<goal>/<task>:<마지막 run id>`. Task 라벨, 질문, 답장 안내. force_reply를 붙인다. |
 | ⛔ 막힘 | `blocked:<goal>/<task>:<attempt>:<사유 sha256 앞 12 hex>`. Task 라벨과 사유. |
 | 🧭 Maestro 넘김·한도 | `maestro:<goal>/<task>:<run>`, `limit:<goal>/<task>:<limit seq>`. 같은 질문 키로 이미 보낸 escalate는 중복하지 않는다. |
-| 🧭 비서 분석 | `handover-sent:<goal>/<task>:<Maestro run>`. `🧭 T-<n> \| <제목> 비서 분석`, 첫 턴 답(없으면 오류), `이 메시지에 답장하면 이 대화로 이어집니다` 순서다. 현재 넘김이고 대화가 남아 있을 때만 보낸다. 답이 길면 전체가 4,000 rune 안에 들도록 자르고 콘솔 대화 안내를 붙인다. 같은 후보 목록을 seed하므로 연결 전에 완료된 분석은 기록만 한다. 앞선 전송이 기다리는 동안 상태가 달라질 수 있으므로 전송 잠금을 얻고 세션을 확인한 뒤 실제 분석 송신 직전에 Task와 현재 넘김·대화 존재를 다시 조회한다. 수신 응답이 같은 잠금을 점유한 동안 넘김이 풀리거나 대화가 삭제되어도 분석과 전송 기록을 남기지 않는다. |
+| 🧭 비서 분석 | `handover-sent:<goal>/<task>:<Maestro run>`. `🧭 T-<n> \| <제목> · <프로젝트 이름> 비서 분석`, 첫 턴 답(없으면 오류), `이 메시지에 답장하면 이 대화로 이어집니다` 순서다. 현재 넘김이고 대화가 남아 있을 때만 보낸다. 답이 길면 전체가 4,000 rune 안에 들도록 자르고 콘솔 대화 안내를 붙인다. 같은 후보 목록을 seed하므로 연결 전에 완료된 분석은 기록만 한다. 앞선 전송이 기다리는 동안 상태가 달라질 수 있으므로 전송 잠금을 얻고 세션을 확인한 뒤 실제 분석 송신 직전에 Task와 현재 넘김·대화 존재를 다시 조회한다. 수신 응답이 같은 잠금을 점유한 동안 넘김이 풀리거나 대화가 삭제되어도 분석과 전송 기록을 남기지 않는다. |
 | 🔧 Task 명령 승인 | `request:<goal>/<task>:<seq>`. argv·사유·`승인`/`거부` 답장 안내와 force_reply. 4,000자를 넘으면 `argv가 길어 콘솔에서 승인하세요`로 대신한다. |
 | ✅ Goal 완료 | `goal:<goal id>`. Goal 라벨과 완료 Task 수. |
 | ⚠️ issue 닫기 실패 | `issue-close:<seq>`. `issue_close_failed` note의 사건 번호별로 Goal 라벨·slug·issue 번호와 직접 닫기 안내를 보낸다(§19.7). |
@@ -105,7 +113,7 @@ seed 후보는 연결 상태·chat과 무관하다. 전송할 비서 출력은 �
 | ⚠️ 반복 재기동 실패 | parent.state의 restart_failing 시작 시각별 한 번. `엔진이 반복해서 멈추고 있습니다`와 횟수·종료 코드·stderr 첫 줄. |
 | ✅ 엔진 정상화 | restart_steady 시각별 한 번. `엔진이 다시 정상으로 돕니다`. |
 
-Task 라벨은 `T-<n> | <제목>`, Goal 완료는 `✅ <접두>-<n> | <제목> 완료 (<수> Tasks)` 형식이다. Goal 접두는 알림을 만들 때마다 연결 프로젝트 경로로 등록 목록을 읽어 정한다(§10.1). 목록 파일이 없거나 미등록 프로젝트이면 `G`, 목록 읽기 실패에도 표시만 `G`로 하고 알림은 계속한다. 이미 보낸 문구는 바꾸지 않는다. 일반 알림은 4,000 rune 안으로 자르고 말줄임표를 붙인다. 명령 요청은 argv 일부가 승인 대상으로 오인되지 않도록 자르지 않고 위 대체 안내를 쓴다.
+Task가 있는 ❓·⛔·🧭 Maestro·🧭 비서 분석·🔧의 라벨은 `T-<n> | <제목> · <프로젝트 이름>`, Goal 완료는 `✅ <접두>-<n> | <제목> 완료 (<수> Tasks)` 형식이다. Task 번호는 프로젝트별이므로 등록 이름을 붙인다. 접두·이름은 위 감시 목록을 읽을 때 잡은 해당 프로젝트 값(§10.1)을 쓰며 후보마다 등록 파일을 다시 읽지 않는다. 목록 파일이 없거나 미등록 시작 프로젝트이면 `G`와 이름 접미 없음으로 계속한다. Task 없는 비서 출력·승인·주입 감지와 엔진 알림에는 프로젝트 이름을 붙이지 않는다. 이미 보낸 문구는 바꾸지 않는다. 일반 알림은 4,000 rune 안으로 자르고 말줄임표를 붙인다. 명령 요청은 argv 일부가 승인 대상으로 오인되지 않도록 자르지 않고 위 대체 안내를 쓴다.
 
 ### 19.5 Telegram 입력·상태·브리핑
 
@@ -143,7 +151,7 @@ CLI `goal add`와 콘솔의 직접 Goal 등록은 `registerGoalCard`를 공유�
 
 Task done 전이가 영속화된 직후 엔진은 Goal별 mutex 안에서 카드를 다시 읽고 issue 본문을 편집한다. 이어 `## Task merged: <goal>/<task>` 코멘트에 병합 commit과 이번 attempt의 리뷰 round별 판정·findings를 남긴다. 마지막 Task까지 끝났으면 완료 코멘트와 함께 issue를 닫는다. 동시 병합도 잠금 뒤 재조회하므로 오래된 체크리스트가 최신 상태를 덮지 않는다. 전체 리뷰 Task의 병합도 같은 경로다.
 
-닫기 전에는 `issue_close_attempted` note를 기록하고 merge·goal_review run 기록을 확인하여 자동으로 다시 닫지 않는다. 실패는 WARN과 `issue_close_failed` note로 남긴다. note 저장에는 취소와 독립된 30초 context를 사용한다. 실패 알림은 `⚠️ <접두>-<n> | <goal slug>: main 병합됨, issue #<번호>을 닫지 못함 — 직접 닫아 주세요`로 사람이 issue를 직접 닫도록 안내한다. 접두는 §19.4와 같은 프로젝트 목록 조회·표시 규칙을 쓴다. 콘솔의 경고도 같은 형식이다. Goal 행의 `issue_close_failed`에는 실패한 issue 번호(없으면 0)를 전달하고, 화면에서 Goal의 출처와 현재 프로젝트 목록으로 번호를 붙인다. 접두는 바뀔 수 있으므로 서버에서 만든 경고 문자열을 보관하지 않으며, 시작·외부 프로젝트와 목록 재조회 뒤 그리기 모두 해당 Goal 번호와 일치한다. 외부 명령 stderr 원문을 경고에 흘리지 않는다. 등록 생성 외의 이 Goal issue 경로에는 자동 재시도를 두지 않는다.
+닫기 전에는 `issue_close_attempted` note를 기록하고 merge·goal_review run 기록을 확인하여 자동으로 다시 닫지 않는다. 실패는 WARN과 `issue_close_failed` note로 남긴다. note 저장에는 취소와 독립된 30초 context를 사용한다. 실패 알림은 `⚠️ <접두>-<n> | <goal slug>: main 병합됨, issue #<번호>을 닫지 못함 — 직접 닫아 주세요`로 사람이 issue를 직접 닫도록 안내한다. Telegram 접두는 §19.4의 감시 목록 snapshot·표시 규칙을 쓴다. 콘솔의 경고도 같은 형식이다. Goal 행의 `issue_close_failed`에는 실패한 issue 번호(없으면 0)를 전달하고, 화면에서 Goal의 출처와 현재 프로젝트 목록으로 번호를 붙인다. 접두는 바뀔 수 있으므로 서버에서 만든 경고 문자열을 보관하지 않으며, 시작·외부 프로젝트와 목록 재조회 뒤 그리기 모두 해당 Goal 번호와 일치한다. 외부 명령 stderr 원문을 경고에 흘리지 않는다. 등록 생성 외의 이 Goal issue 경로에는 자동 재시도를 두지 않는다.
 
 ### 19.8 자가개선 카드 issue 동기화
 

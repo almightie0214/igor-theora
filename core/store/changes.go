@@ -17,6 +17,13 @@ var commitNotifier func(string, []string)
 // Callbacks run outside SQLite and must not Close the notifying Store; Close waits for them.
 func SetCommitNotifier(fn func(dbPath string, tables []string)) { commitNotifier = fn }
 
+// DataVersion detects commits made outside this Store's sole connection.
+func (s *Store) DataVersion(ctx context.Context) (int64, error) {
+	var version int64
+	err := s.db.QueryRowContext(ctx, "PRAGMA data_version").Scan(&version)
+	return version, err
+}
+
 type changes struct {
 	mu      sync.Mutex
 	closed  bool

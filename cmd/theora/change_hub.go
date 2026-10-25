@@ -37,10 +37,20 @@ func (h *changeHub) commit(path string, tables []string) {
 	local := h.signals != nil
 	h.mu.Unlock()
 	if local {
-		h.receive(project, tables)
+		h.incoming(project, tables)
 	} else {
 		sendChange(project, tables)
 	}
+}
+
+func (h *changeHub) incoming(project string, tables []string) {
+	h.mu.Lock()
+	signals := h.signals
+	h.mu.Unlock()
+	if signals != nil {
+		signals.committed(project, tables)
+	}
+	h.receive(project, tables)
 }
 
 func (h *changeHub) receive(project string, tables []string) {
@@ -195,5 +205,5 @@ func startChangeHub(ctx context.Context, project string, signals *consoleSignals
 	hub.project, hub.signals, hub.sources = project, signals, consoleProjectSources(project)
 	signals.hub = hub
 	hub.mu.Unlock()
-	return openChangeHub(hub.receive)
+	return openChangeHub(hub.incoming)
 }

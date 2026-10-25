@@ -796,6 +796,7 @@ func TestTelegramNotices(t *testing.T) {
 	t.Run("TelegramNotifiesOnce", caseTelegramNotifiesOnce)
 	t.Run("TelegramSeedsWithoutSending", caseTelegramSeedsWithoutSending)
 	t.Run("TelegramSeedsEveryProject", caseTelegramSeedsEveryProject)
+	t.Run("TelegramNoticesByProject", caseTelegramNoticesByProject)
 	t.Run("TelegramWaitsForMaestroHandover", caseTelegramWaitsForMaestroHandover)
 	t.Run("TelegramSettingsDuringSend", caseTelegramSettingsDuringSend)
 }

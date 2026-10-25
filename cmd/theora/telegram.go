@@ -55,6 +55,8 @@ type telegramBot struct {
 	cancel              context.CancelFunc
 	changed             chan struct{}
 	rejected            bool
+	noticeTicks         <-chan time.Time
+	noticeObserved      func(project, event string)
 }
 
 func newTelegram(ctx context.Context, project, wake, base string, signals *consoleSignals) *telegramBot {

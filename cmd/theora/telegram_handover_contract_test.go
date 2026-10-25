@@ -148,7 +148,7 @@ func telegramWaitsEscalate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if telegramSent(api, "🧭 g/t") {
+	if telegramSent(api, "🧭 T-5 | task") {
 		t.Fatal(api.sends)
 	}
 	if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("maestro:g/t:%d", maestro)); err != nil || yes {
@@ -229,7 +229,7 @@ func telegramWaitsOutsideAnswer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(api.sends) != 1 || telegramSent(api, "🧭 g/t") {
+	if len(api.sends) != 1 || telegramSent(api, "🧭 T-5 | task") {
 		t.Fatal(api.sends)
 	}
 	if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("maestro:g/t:%d", maestro)); err != nil || yes {
@@ -274,7 +274,7 @@ func telegramDesignerAfterHuman(t *testing.T) {
 			} else if !telegramSent(api, "⛔ T-5 | task") {
 				t.Fatal(api.sends)
 			}
-			if tc.limit && !telegramSent(api, "🧭 g/t Maestro 한도 도달") {
+			if tc.limit && !telegramSent(api, "🧭 T-5 | task Maestro 한도 도달") {
 				t.Fatal(api.sends)
 			}
 			if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("maestro:g/t:%d", designer)); err != nil || yes {
@@ -314,7 +314,7 @@ func telegramRunningTellEscalate(t *testing.T) {
 			if to == "designer" {
 				want = 0
 			}
-			if len(api.sends) != want || want == 1 && api.sends[0]["text"] != "🧭 g/t\nChoose" {
+			if len(api.sends) != want || want == 1 && api.sends[0]["text"] != "🧭 T-5 | task\nChoose" {
 				t.Fatal(api.sends)
 			}
 			if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("maestro:g/t:%d", id)); err != nil || yes != (want == 1) {

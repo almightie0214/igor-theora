@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ type consoleSignals struct {
 	hub       *changeHub
 	screens   map[string]*screenSource
 	notices   map[*consoleNotice]bool
+	commits   *noticeCommits
 }
 
 // Notice subscribers consume committed table changes without building a screen.
@@ -56,6 +58,53 @@ func (s *consoleSignals) notice(project string, tables []string) {
 		default:
 		}
 	}
+}
+
+type noticeCommits struct {
+	paths   map[string]bool
+	pending map[string]bool
+	wake    chan struct{}
+}
+
+func noticeProjectKey(path string) string { return strings.ToLower(filepath.Clean(path)) }
+
+func (s *consoleSignals) committed(project string, tables []string) {
+	if slices.Contains(tables, "projects") {
+		return
+	}
+	path, err := consoleProjectPath(project)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := noticeProjectKey(path)
+	if s.commits == nil || !s.commits.paths[key] {
+		return
+	}
+	s.commits.pending[key] = true
+	select {
+	case s.commits.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (s *consoleSignals) takeCommits() map[string]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	paths := s.commits.pending
+	s.commits.pending = map[string]bool{}
+	select {
+	case <-s.commits.wake:
+	default:
+	}
+	return paths
+}
+
+func (s *consoleSignals) noticePaths(paths map[string]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.commits.paths = paths
 }
 
 func newConsoleSignals() *consoleSignals {

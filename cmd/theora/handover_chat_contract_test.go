@@ -32,6 +32,7 @@ func TestHandoverChat(t *testing.T) {
 	for _, state := range []string{"no maestro", "limit", "running", "reply", "closed", "not blocked"} {
 		t.Run(state, func(t *testing.T) { handoverChatAbsent(t, state) })
 	}
+	t.Run("other project defaults and deletion", handoverChatProject)
 	t.Run("failed admission is atomic", handoverChatAdmission)
 	for _, state := range []string{"new Maestro running", "new Maestro reply", "new escalate", "answered", "new block and limit", "closed"} {
 		t.Run("expired before admission/"+state, func(t *testing.T) { handoverChatExpired(t, state) })
@@ -109,6 +110,64 @@ func handoverChatLifetime(t *testing.T, configured bool) {
 	designOK(t, err)
 	if len(chats) != 2 {
 		t.Fatal("new escalate reused an existing handover chat", chats)
+	}
+}
+
+func (b *telegramBot) checkNotices(ctx context.Context, s *store.Store) error {
+	chatErr := b.openHandoverChats(ctx, s)
+	return errors.Join(chatErr, b.notify(ctx, s))
+}
+
+func handoverChatProject(t *testing.T) {
+	home := projectHome(t)
+	a, sa := projectStore(t)
+	b, sb := projectStore(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: a, Name: "Alpha"}, {Path: b, Name: "Beta"}})
+	ctx := contractContext(t)
+	writeTestFile(t, settingsPath(), designRoomConfig)
+	writeTestFile(t, settingsFileIn("design-model.json"), designSecondPick)
+	defaults := config.DefaultAssistant()
+	defaults.Mode, defaults.Folders = "unrestricted", []string{t.TempDir()}
+	designOK(t, config.SaveAssistantSettings(settingsPath(), "", defaults.Mode, defaults.Folders, defaults.DetectThreshold, nil))
+	model, _, err := designInitialModel(b)
+	designOK(t, err)
+	port, err := openWakePort("127.0.0.1:0")
+	designOK(t, err)
+	wakes := make(chan struct{}, 1)
+	go port.serve(func() { wakes <- struct{}{} })
+	defer port.close()
+	bot := newTelegram(ctx, a, port.listener.Addr().String(), "", newConsoleSignals())
+	defer bot.cancel()
+	// An unreadable startup configuration must not block another project's handover.
+	writeTestFile(t, projectConfigPath(a), "{")
+	_, _ = telegramAsked(t, sb)
+	run := telegramEscalate(t, sb)
+	designOK(t, bot.openHandoverChats(ctx, sb, b))
+	select {
+	case <-wakes:
+	case <-ctx.Done():
+		t.Fatal("external handover did not wake engine")
+	}
+	chats, err := sb.DesignChats(ctx)
+	designOK(t, err)
+	if len(chats) != 1 {
+		t.Fatal("external handover lacks a single chat", chats)
+	}
+	handoverChatContents(t, sb, chats[0].ID, defaults, model, "사람 선택", run)
+	other, err := sa.DesignChats(ctx)
+	designOK(t, err)
+	if len(other) != 0 {
+		t.Fatal("external handover wrote a startup chat", other)
+	}
+	_, turns, err := sb.DesignChat(ctx, chats[0].ID)
+	designOK(t, err)
+	handoverChatRecord(t, b, fmt.Sprintf("handover:g/t:%d", run), turns[0].ID)
+	designOK(t, sb.DeleteDesignChat(ctx, chats[0].ID))
+	designOK(t, bot.openHandoverChats(ctx, sb, b))
+	chats, err = sb.DesignChats(ctx)
+	designOK(t, err)
+	if len(chats) != 0 {
+		t.Fatal("deleted external handover reopened", chats)
 	}
 }
 

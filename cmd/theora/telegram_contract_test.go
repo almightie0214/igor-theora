@@ -16,6 +16,14 @@ import (
 	"time"
 )
 
+func (b *telegramBot) notify(ctx context.Context, s *store.Store) error {
+	if more, err := b.notifyHome(ctx, s); err != nil || !more {
+		return err
+	}
+	_, err := b.notifyProject(ctx, s, telegramNoticeSource(b.project))
+	return err
+}
+
 func caseTelegramBindOnlyPendingPrivateChat(t *testing.T) {
 	testHome(t)
 	b, s, api := newTelegramTest(t)

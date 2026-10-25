@@ -20,6 +20,29 @@ type telegramNotice struct {
 	task      graph.TaskRef
 }
 
+func telegramNoticeSources(project string) []consoleProjectSource {
+	registry, _ := projectRegistryRead() // A broken registry must not hide the startup project.
+	entries := append([]projectEntry{{Path: project, Prefix: "G"}}, registry.Projects...)
+	var sources []consoleProjectSource
+	seen := map[string]int{}
+	for _, entry := range entries {
+		path, _ := consoleProjectPath(entry.Path)
+		key := noticeProjectKey(path)
+		source := consoleProjectSource{Path: path, Name: entry.Name, Prefix: entry.Prefix}
+		if index, ok := seen[key]; ok {
+			sources[index] = source
+		} else {
+			seen[key] = len(sources)
+			sources = append(sources, source)
+		}
+	}
+	return sources
+}
+
+func telegramNoticeSource(project string) consoleProjectSource {
+	return telegramNoticeSources(project)[0]
+}
+
 func telegramClip(text string, limit int) string {
 	if r := []rune(text); len(r) > limit {
 		return string(r[:limit-1]) + "…"
@@ -28,7 +51,7 @@ func telegramClip(text string, limit int) string {
 }
 
 func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]telegramNotice, error) {
-	notices, err := telegramProjectCandidates(ctx, s, project, 0, time.Now())
+	notices, err := telegramProjectCandidates(ctx, s, telegramNoticeSource(project), 0, time.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +59,7 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 	return append(notices, system...), err
 }
 
-func telegramProjectCandidates(ctx context.Context, s *store.Store, project string, chat int64, now time.Time) ([]telegramNotice, error) {
+func telegramProjectCandidates(ctx context.Context, s *store.Store, source consoleProjectSource, chat int64, now time.Time) ([]telegramNotice, error) {
 	code := lang.Current()
 	goals, err := s.Goals(ctx)
 	if err != nil {
@@ -50,7 +73,7 @@ func telegramProjectCandidates(ctx context.Context, s *store.Store, project stri
 	for _, n := range notices {
 		maestro[n.Task.GoalID+"/"+n.Task.ID] = n
 	}
-	numbers := goalNumbers(project)
+	numbers := goalNumberSet{prefix: source.Prefix}
 	result := []telegramNotice{}
 	var analyses []telegramNotice
 	tasksByRef := map[string]graph.Task{}
@@ -65,6 +88,9 @@ func telegramProjectCandidates(ctx context.Context, s *store.Store, project stri
 			result = append(result, telegramNotice{key: "goal:" + g.ID, text: fmt.Sprintf(lang.Text(code, "✅ %s | %s 완료 (%d Tasks)"), numbers.Label(g.Seq), g.Title, len(tasks))})
 		}
 		for _, t := range tasks {
+			if source.Name != "" {
+				t.Title += " · " + source.Name
+			}
 			tasksByRef[g.ID+"/"+t.ID] = t
 			taskNotices, err := telegramTaskCandidates(ctx, s, numbers, t, closed[g.ID], maestro[g.ID+"/"+t.ID])
 			if err != nil {
@@ -253,10 +279,10 @@ func telegramMaestroNotices(n store.MaestroNotice, task graph.Task) []telegramNo
 	result := []telegramNotice{}
 	name := n.Task.GoalID + "/" + n.Task.ID
 	if n.Action == "escalate" && !strings.HasPrefix(task.BlockedReason, "needs_input: ") {
-		result = append(result, telegramNotice{task: n.Task, key: fmt.Sprintf("maestro:%s:%d", name, n.RunID), text: "🧭 " + name + "\n" + n.Text})
+		result = append(result, telegramNotice{task: n.Task, key: fmt.Sprintf("maestro:%s:%d", name, n.RunID), text: fmt.Sprintf("🧭 T-%d | %s\n%s", task.Seq, task.Title, n.Text)})
 	}
 	if n.Limit {
-		result = append(result, telegramNotice{task: n.Task, key: fmt.Sprintf("limit:%s:%d", name, n.LimitSeq), text: "🧭 " + name + lang.Text(lang.Current(), " Maestro 한도 도달")})
+		result = append(result, telegramNotice{task: n.Task, key: fmt.Sprintf("limit:%s:%d", name, n.LimitSeq), text: fmt.Sprintf("🧭 T-%d | %s", task.Seq, task.Title) + lang.Text(lang.Current(), " Maestro 한도 도달")})
 	}
 	return result
 }
@@ -291,7 +317,7 @@ func (b *telegramBot) seed(ctx context.Context, s *store.Store, chat int64) erro
 
 func telegramSeedProject(ctx context.Context, s *store.Store, project string, chat int64) error {
 	// Event keys outlive a connection: seed outputs from every Telegram input chat.
-	notices, err := telegramProjectCandidates(ctx, s, project, 0, time.Now())
+	notices, err := telegramProjectCandidates(ctx, s, telegramNoticeSource(project), 0, time.Now())
 	if err != nil {
 		return err
 	}
@@ -304,33 +330,6 @@ func telegramSeed(ctx context.Context, s *store.Store, notices []telegramNotice,
 			continue
 		}
 		if err := s.SaveTelegramMessage(ctx, store.TelegramMessage{Key: n.key, ChatID: chat, Task: n.task, SentAt: time.Now()}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// Candidates are read without the settings lock; each send re-checks the sampled session under sendMu.
-func (b *telegramBot) notify(ctx context.Context, s *store.Store) error {
-	cfg, session, ok := b.sendSession()
-	if !ok {
-		return nil
-	}
-	now := time.Now()
-	if more, err := b.sendBriefings(ctx, s, now, cfg, session); err != nil || !more {
-		return err
-	}
-	notices, err := telegramProjectCandidates(ctx, s, b.project, cfg.ChatID, now)
-	if err != nil {
-		return err
-	}
-	system, err := telegramSystemNotices(ctx, s, b.project)
-	if err != nil {
-		return err
-	}
-	for _, n := range append(notices, system...) {
-		more, err := b.sendNotice(ctx, s, n, cfg, session)
-		if err != nil || !more {
 			return err
 		}
 	}
@@ -356,19 +355,39 @@ func (b *telegramBot) sendNotice(ctx context.Context, s *store.Store, n telegram
 	return b.sendOrdered(ctx, session, cfg, send)
 }
 
-func (b *telegramBot) watch(ctx context.Context, s *store.Store) {
-	ticks := time.NewTicker(60 * time.Second)
-	defer ticks.Stop()
-	ch, take, remove := b.signals.subscribe()
-	defer remove()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticks.C:
-		case <-ch:
-			take()
-		}
-		_ = b.checkNotices(ctx, s)
+func (b *telegramBot) notifyProject(ctx context.Context, s *store.Store, source consoleProjectSource) (bool, error) {
+	cfg, session, ok := b.sendSession()
+	if !ok {
+		return cfg.ChatID == 0, nil
 	}
+	notices, err := telegramProjectCandidates(ctx, s, source, cfg.ChatID, time.Now())
+	if err != nil {
+		return false, err
+	}
+	for _, n := range notices {
+		if more, err := b.sendNotice(ctx, s, n, cfg, session); err != nil || !more {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func (b *telegramBot) notifyHome(ctx context.Context, s *store.Store) (bool, error) {
+	cfg, session, ok := b.sendSession()
+	if !ok {
+		return true, nil
+	}
+	if more, err := b.sendBriefings(ctx, s, time.Now(), cfg, session); err != nil || !more {
+		return false, err
+	}
+	notices, err := telegramSystemNotices(ctx, s, b.project)
+	if err != nil {
+		return false, err
+	}
+	for _, n := range notices {
+		if more, err := b.sendNotice(ctx, s, n, cfg, session); err != nil || !more {
+			return false, err
+		}
+	}
+	return true, nil
 }

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -15,13 +14,7 @@ import (
 
 const handoverRequest = "첨부의 넘김을 분석해 원인과 Maestro에게 보낼 지시 답안을 쓰고, 보내지는 말고 사람의 답을 기다린다."
 
-func (b *telegramBot) checkNotices(ctx context.Context, s *store.Store) error {
-	// A chat admission failure must not delay the original Task notice.
-	chatErr := b.openHandoverChats(ctx, s)
-	return errors.Join(chatErr, b.notify(ctx, s))
-}
-
-func (b *telegramBot) openHandoverChats(ctx context.Context, s *store.Store) error {
+func (b *telegramBot) openHandoverChats(ctx context.Context, s *store.Store, project ...string) error {
 	goals, err := s.Goals(ctx)
 	if err != nil {
 		return err
@@ -35,7 +28,7 @@ func (b *telegramBot) openHandoverChats(ctx context.Context, s *store.Store) err
 			continue
 		}
 		for _, task := range tasks {
-			if err := b.openHandoverChat(ctx, s, task); err != nil {
+			if err := b.openHandoverChat(ctx, s, task, project...); err != nil {
 				return err
 			}
 		}
@@ -43,7 +36,11 @@ func (b *telegramBot) openHandoverChats(ctx context.Context, s *store.Store) err
 	return nil
 }
 
-func (b *telegramBot) openHandoverChat(ctx context.Context, s *store.Store, task graph.Task) error {
+func (b *telegramBot) openHandoverChat(ctx context.Context, s *store.Store, task graph.Task, project ...string) error {
+	target := b.project
+	if len(project) > 0 {
+		target = project[0]
+	}
 	run, err := engine.TaskHandover(ctx, s, task)
 	if err != nil || run == 0 {
 		return err
@@ -71,7 +68,7 @@ func (b *telegramBot) openHandoverChat(ctx context.Context, s *store.Store, task
 		task.Seq, task.Title, task.GoalID, task.ID, run, task.BlockedReason, result.Reason))}
 	b.chatMu.Lock()
 	defer b.chatMu.Unlock()
-	cfg, err := config.Load(projectConfigPath(b.project))
+	cfg, err := config.Load(projectConfigPath(target))
 	if err != nil {
 		return err
 	}
@@ -79,7 +76,7 @@ func (b *telegramBot) openHandoverChat(ctx context.Context, s *store.Store, task
 	if defaults == nil {
 		defaults = config.DefaultAssistant()
 	}
-	model, _, err := designInitialModel(b.project)
+	model, _, err := designInitialModel(target)
 	if err != nil {
 		return err
 	}
@@ -89,7 +86,7 @@ func (b *telegramBot) openHandoverChat(ctx context.Context, s *store.Store, task
 		return err
 	}
 	if id != 0 {
-		connectProjectWake(b.project, b.wake)
+		connectProjectWake(target, b.wake)
 		b.signals.publish(1)
 	}
 	return nil

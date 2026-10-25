@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,6 +15,387 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+type telegramWatchEvent struct{ project, event string }
+
+type telegramWatchCase struct {
+	t                  *testing.T
+	ctx                context.Context
+	homeDir            string
+	bot                *telegramBot
+	home, other, third *store.Store
+	b, c               string
+	hub                *changeHub
+	api                *telegramFixture
+	ticks              chan time.Time
+	rounds             chan []telegramWatchEvent
+}
+
+func newTelegramWatchCase(t *testing.T, bind bool) *telegramWatchCase {
+	homeDir := projectHome(t)
+	bot, home, api := newTelegramTest(t)
+	b, other := projectStore(t)
+	c, third := projectStore(t)
+	writeConsoleSourceRegistry(t, homeDir, []projectEntry{{Name: "A", Path: bot.project, Prefix: "AA"}, {Name: "B", Path: b, Prefix: "BB"}, {Name: "C", Path: c, Prefix: "CC"}})
+	if bind {
+		telegramBind(t, bot, home)
+	}
+	w := &telegramWatchCase{t: t, ctx: contractContext(t), homeDir: homeDir, bot: bot, home: home, other: other, third: third, b: b, c: c, api: api, ticks: make(chan time.Time), rounds: make(chan []telegramWatchEvent, 10)}
+	w.hub = &changeHub{project: bot.project, signals: bot.signals, sources: consoleProjectSources(bot.project)}
+	bot.signals.hub = w.hub
+	return w
+}
+
+func (w *telegramWatchCase) start(observe ...func(string, string)) {
+	ctx, cancel := context.WithCancel(w.ctx)
+	w.bot.noticeTicks = w.ticks
+	var events []telegramWatchEvent
+	w.bot.noticeObserved = func(project, event string) {
+		for _, call := range observe {
+			call(project, event)
+		}
+		if event != "idle" {
+			events = append(events, telegramWatchEvent{project, event})
+			return
+		}
+		select {
+		case w.rounds <- events:
+			events = nil
+		case <-ctx.Done():
+		}
+	}
+	done := make(chan error, 1)
+	go func() { done <- w.bot.watch(ctx) }()
+	w.t.Cleanup(func() {
+		cancel()
+		wait := context.WithoutCancel(w.ctx)
+		if deadline, ok := w.ctx.Deadline(); ok {
+			var stop context.CancelFunc
+			wait, stop = context.WithDeadline(wait, deadline)
+			defer stop()
+		}
+		designOK(w.t, telegramWait(w.t, wait, done, "notice watcher shutdown"))
+	})
+}
+
+func (w *telegramWatchCase) next() []telegramWatchEvent {
+	return telegramWait(w.t, w.ctx, w.rounds, "notice watcher round")
+}
+
+func (w *telegramWatchCase) tick() []telegramWatchEvent {
+	select {
+	case w.ticks <- time.Now():
+	case <-w.ctx.Done():
+		w.t.Fatal(w.ctx.Err())
+	}
+	return w.next()
+}
+
+func (w *telegramWatchCase) expect(events []telegramWatchEvent, event string, paths ...string) {
+	var got []string
+	for _, e := range events {
+		if e.event == event {
+			got = append(got, noticeProjectKey(e.project))
+		}
+	}
+	want := make([]string, len(paths))
+	for i, path := range paths {
+		want[i] = noticeProjectKey(path)
+	}
+	sort.Strings(got)
+	sort.Strings(want)
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		w.t.Fatalf("%s paths: got %v want %v (events %v)", event, got, want, events)
+	}
+}
+
+func (w *telegramWatchCase) sent() []consoleRow {
+	w.api.mu.Lock()
+	defer w.api.mu.Unlock()
+	return append([]consoleRow(nil), w.api.sends...)
+}
+
+func (w *telegramWatchCase) commit(project string) {
+	w.hub.commit(filepath.Join(project, ".theora", "data", "core.sqlite3"), []string{"runs"})
+}
+
+func caseTelegramNoticesByProject(t *testing.T) {
+	t.Run("commit-tick-snapshot", telegramNoticeCommits)
+	t.Run("session", telegramNoticeSession)
+	t.Run("send-failure", telegramNoticeFailure)
+	t.Run("registry", telegramNoticeRegistry)
+	t.Run("home-only", telegramNoticeHomeOnly)
+	for _, state := range []string{"missing", "broken"} {
+		t.Run(state, func(t *testing.T) { telegramNoticeFallback(t, state) })
+	}
+}
+
+func telegramNoticeCommits(t *testing.T) {
+	w := newTelegramWatchCase(t, true)
+	w.start()
+	w.expect(w.next(), "check", w.bot.project, w.b, w.c)
+	telegramAsked(t, w.other)
+	run := telegramEscalate(t, w.other)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	designOK(t, err)
+	defer listener.Close()
+	w.bot.wake = listener.Addr().String()
+	w.commit(w.b)
+	events := w.next()
+	w.expect(events, "version", w.b)
+	w.expect(events, "check", w.b)
+	conn := acceptTestConnection(t, listener)
+	designOK(t, conn.Close())
+	key := fmt.Sprintf("input:g/t:%d", run)
+	for _, s := range []*store.Store{w.home, w.other, w.third} {
+		found, err := s.HasTelegramMessage(w.ctx, key)
+		designOK(t, err)
+		if found != (s == w.other) {
+			t.Fatal("notice recorded in wrong project", found)
+		}
+	}
+	sends := w.sent()
+	if len(sends) != 1 || sends[0]["text"] != "❓ T-5 | task · B\n사람 선택\n이 메시지에 답장하면 답변으로 기록됩니다" {
+		t.Fatal(sends)
+	}
+	for _, s := range []*store.Store{w.home, w.other} {
+		chats, err := s.DesignChats(w.ctx)
+		designOK(t, err)
+		if (s == w.other && len(chats) != 1) || (s == w.home && len(chats) != 0) {
+			t.Fatal(chats)
+		}
+	}
+	w.commit(w.b)
+	events = w.next()
+	w.expect(events, "version", w.b)
+	w.expect(events, "check")
+	w.hub.incoming(w.b, []string{"run.state"})
+	events = w.next()
+	w.expect(events, "version", w.b)
+	w.expect(events, "check")
+	root, err := engineRoot()
+	designOK(t, err)
+	w.commit(root)
+	w.bot.signals.engineChanged(w.bot.project)
+	events = w.next()
+	w.expect(events, "check")
+	w.expect(events, "version")
+	w.expect(w.tick(), "check")
+	telegramNoticeAskAgain(t, w.other)
+	w.expect(w.tick(), "check", w.b)
+	sends = w.sent()
+	if len(sends) != 2 {
+		t.Fatal(sends)
+	}
+	telegramNoticeSnapshot(w)
+}
+
+func telegramNoticeSnapshot(w *telegramWatchCase) {
+	t := w.t
+	// Registry edits without a list signal must not change labels in the commit path.
+	writeConsoleSourceRegistry(t, w.homeDir, []projectEntry{{Name: "renamed-A", Path: w.bot.project, Prefix: "XA"}, {Name: "renamed-B", Path: w.b, Prefix: "XB"}})
+	telegramNoticeAskAgain(t, w.other)
+	seedStatusFixGoal(t, w.other, "done")
+	w.commit(w.b)
+	w.expect(w.next(), "check", w.b)
+	sends := w.sent()
+	if len(sends) != 4 {
+		t.Fatal(sends)
+	}
+	var goal, question bool
+	for _, send := range sends[2:] {
+		text := send["text"].(string)
+		goal = goal || strings.HasPrefix(text, "✅ BB-")
+		question = question || strings.HasPrefix(text, "❓ T-5 | task · B\n")
+		if strings.Contains(text, "renamed") {
+			t.Fatal("candidate reread registry", text)
+		}
+	}
+	if !goal || !question {
+		t.Fatal(sends)
+	}
+}
+
+func telegramNoticeAskAgain(t *testing.T, s *store.Store) {
+	ctx := contractContext(t)
+	ref := graph.TaskRef{GoalID: "g", ID: "t"}
+	designOK(t, s.Answer(ctx, ref, "A로 진행", "human"))
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	id := seedRun(t, s, "implement", 1)
+	designOK(t, s.FinishRun(ctx, id, "failed", graph.NeedsInput, `{}`, store.Usage{}, time.Now()))
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "새 질문", MaxAttempts: 1})
+	telegramEscalate(t, s)
+}
+
+func telegramNoticeSession(t *testing.T) {
+	w := newTelegramWatchCase(t, false)
+	telegramAsked(t, w.other)
+	telegramEscalate(t, w.other)
+	// A filled model prevents store.Open's model supplement from becoming a writer at bind.
+	_, err := compareDB(t, w.b).ExecContext(w.ctx, "UPDATE runs SET model='fixture' WHERE model=''")
+	designOK(t, err)
+	armed, reached, release := make(chan struct{}, 1), make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	defer once.Do(func() { close(release) })
+	w.start(func(project, event string) {
+		if project != w.b || event != "check" {
+			return
+		}
+		select {
+		case <-armed:
+			close(reached)
+			select {
+			case <-release:
+			case <-w.ctx.Done():
+			}
+		default:
+		}
+	})
+	w.expect(w.next(), "check", w.bot.project, w.b, w.c)
+	if len(w.sent()) != 0 {
+		t.Fatal(w.sent())
+	}
+	before, err := w.other.DataVersion(w.ctx)
+	designOK(t, err)
+	armed <- struct{}{}
+	telegramBind(t, w.bot, w.home)
+	telegramWait(t, w.ctx, reached, "bound project check")
+	after, err := w.other.DataVersion(w.ctx)
+	designOK(t, err)
+	if before != after {
+		t.Fatal("bind fixture changed project DB", before, after)
+	}
+	once.Do(func() { close(release) })
+	w.expect(w.next(), "check", w.bot.project, w.b, w.c)
+	if len(w.sent()) != 1 {
+		t.Fatal(w.sent())
+	}
+	w.expect(w.tick(), "check")
+}
+
+func telegramNoticeFailure(t *testing.T) {
+	w := newTelegramWatchCase(t, true)
+	w.start()
+	w.next()
+	telegramAsked(t, w.other)
+	run := telegramEscalate(t, w.other)
+	w.api.mu.Lock()
+	w.api.status = 500
+	w.api.mu.Unlock()
+	w.commit(w.b)
+	w.expect(w.next(), "check", w.b)
+	key := fmt.Sprintf("input:g/t:%d", run)
+	found, err := w.other.HasTelegramMessage(w.ctx, key)
+	designOK(t, err)
+	if found {
+		t.Fatal("failed send recorded")
+	}
+	w.api.mu.Lock()
+	w.api.status = 0
+	w.api.mu.Unlock()
+	w.commit(w.b)
+	w.expect(w.next(), "check", w.b)
+	if len(w.sent()) != 1 {
+		t.Fatal(w.sent())
+	}
+	w.commit(w.b)
+	w.expect(w.next(), "check")
+}
+
+func telegramNoticeRegistry(t *testing.T) {
+	w := newTelegramWatchCase(t, true)
+	w.start()
+	w.next()
+	entries := []projectEntry{{Name: "A", Path: w.bot.project}, {Name: "B", Path: w.b}}
+	writeConsoleSourceRegistry(t, w.homeDir, entries)
+	w.bot.signals.change(w.c, []string{"projects"})
+	w.expect(w.next(), "close", w.c)
+	telegramAsked(t, w.third)
+	telegramEscalate(t, w.third)
+	w.commit(w.c)
+	w.expect(w.tick(), "check")
+	if len(w.sent()) != 0 {
+		t.Fatal("removed project was checked", w.sent())
+	}
+	// Re-add C, then replace it with D without a projects notification.
+	writeConsoleSourceRegistry(t, w.homeDir, append(entries, projectEntry{Name: "C", Path: w.c}))
+	w.bot.signals.change(w.c, []string{"projects"})
+	w.next()
+	d, other := projectStore(t)
+	writeConsoleSourceRegistry(t, w.homeDir, append(entries, projectEntry{Name: "D", Path: d}))
+	telegramAsked(t, other)
+	telegramEscalate(t, other)
+	events := w.tick()
+	w.expect(events, "close", w.c)
+	w.expect(events, "check", d)
+	w.expect(events, "version", w.bot.project, w.b, d)
+	w.commit(w.c)
+	w.expect(w.tick(), "check")
+}
+
+func telegramNoticeHomeOnly(t *testing.T) {
+	w := newTelegramWatchCase(t, true)
+	w.start()
+	w.next()
+	state := parentState{RestartSteady: "2026-01-02T00:01:00Z", StoppedAt: "2026-01-02T00:02:00Z", StopReason: "exit"}
+	designOK(t, writeParentState(state))
+	w.bot.signals.engineChanged(w.bot.project)
+	w.expect(w.next(), "check")
+	w.expect(w.tick(), "check")
+	for _, key := range []string{"restart-steady:" + state.RestartSteady, "engine-stopped:" + state.StoppedAt} {
+		for _, s := range []*store.Store{w.home, w.other, w.third} {
+			found, err := s.HasTelegramMessage(w.ctx, key)
+			designOK(t, err)
+			if found != (s == w.home) {
+				t.Fatal("system event recorded outside home", key, found)
+			}
+		}
+	}
+	if len(w.sent()) != 2 {
+		t.Fatal(w.sent())
+	}
+}
+
+func telegramNoticeFallback(t *testing.T, state string) {
+	projectHome(t)
+	b, s, api := newTelegramTest(t)
+	telegramBind(t, b, s)
+	path, err := projectRegistryFile()
+	designOK(t, err)
+	if state == "broken" {
+		writeTestFile(t, path, `{broken`)
+	}
+	telegramAsked(t, s)
+	telegramEscalate(t, s)
+	ctx, cancel := context.WithCancel(contractContext(t))
+	defer cancel()
+	idle := make(chan struct{}, 1)
+	b.noticeTicks = make(chan time.Time)
+	b.noticeObserved = func(_ string, event string) {
+		if event == "idle" {
+			select {
+			case idle <- struct{}{}:
+			case <-ctx.Done():
+			}
+		}
+	}
+	done := make(chan error, 1)
+	go func() { done <- b.watch(ctx) }()
+	telegramWait(t, ctx, idle, "fallback check")
+	chats, err := s.DesignChats(ctx)
+	designOK(t, err)
+	if len(chats) != 1 || len(api.sends) != 1 || api.sends[0]["text"] != "❓ T-5 | task\n사람 선택\n이 메시지에 답장하면 답변으로 기록됩니다" {
+		t.Fatal(chats, api.sends)
+	}
+	seedStatusFixGoal(t, s, "done")
+	b.signals.committed(b.project, []string{"tasks"})
+	telegramWait(t, ctx, idle, "fallback goal check")
+	if len(api.sends) != 2 || !strings.HasPrefix(api.sends[1]["text"].(string), "✅ G-") {
+		t.Fatal(api.sends)
+	}
+	cancel()
+	designOK(t, telegramWait(t, contractContext(t), done, "fallback shutdown"))
+}
 
 func caseTelegramSeedsEveryProject(t *testing.T) {
 	for _, name := range []string{"bind", "unreadable", "register-before-bind"} {
@@ -63,7 +447,7 @@ func telegramSeedProjects(t *testing.T, name string) {
 
 func telegramSeedPending(t *testing.T, s *store.Store, project string) {
 	ctx := contractContext(t)
-	notices, err := telegramProjectCandidates(ctx, s, project, 42, time.Now())
+	notices, err := telegramProjectCandidates(ctx, s, telegramNoticeSource(project), 42, time.Now())
 	designOK(t, err)
 	pending := 0
 	for _, n := range notices {
@@ -157,7 +541,7 @@ func telegramSeedRegistration(t *testing.T, b *telegramBot, home, other *store.S
 	key := fmt.Sprintf("assistant-out:%d", output)
 	telegramSeedIDs(t, project, []string{key})
 	telegramBind(t, b, home)
-	notices, err := telegramProjectCandidates(ctx, other, project, 42, at)
+	notices, err := telegramProjectCandidates(ctx, other, telegramNoticeSource(project), 42, at)
 	designOK(t, err)
 	cfg, session, _ := b.sendSession()
 	for _, n := range notices {
