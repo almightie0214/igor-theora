@@ -247,6 +247,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - CommitSignals — 변경 신호는 다른 연결에서 commit을 읽을 수 있는 시점에 표별로 합쳐 전달하고 rollback·연결 교체·종료의 알림 수명을 지키되 commit 훅 뒤 실패의 거짓 알림은 허용한다. — DESIGN §5.2·§15.3·§18.3
 - ScreenQueries — 화면 cursor·run 머리·변경 행은 같은 읽기 snapshot으로 반환하고 취소·다른 출처의 결과를 섞지 않는다. — DESIGN §18.3
 - ReadOnlyStore — 조회용 연결은 운영 schema를 바꾸거나 write하지 않으며 취소·SQL 오류를 호출자에게 돌려준다. GoalCard는 Goal·Task·edge를 한 읽기 transaction의 snapshot으로 반환하여 조회 사이 다른 연결의 Task·의존 갱신 commit에도 판본을 섞지 않는다. 설계 전달 상태는 쓰기 Open에서 초기화한 출처·상태·순서를 쓰기 조회와 같게 반환하고, 전달 상태 조회 자체는 어느 연결에서도 출처를 보충하지 않으며 빈 대화·없는 대화는 빈 결과다. 계약 읽기는 새 보드 열이 없어도 저장된 계약을 돌려주고 일부만 있는 실행 열과 없는 제어 표는 거부한다. — DESIGN §5.2·§10.4·§18.3
+- RetroMissedMetrics — 발견 자리의 missed·defect_of 포인터와 직전 round 리뷰가 있는 늦은 blocking 지적을 기간별 Task 수·리뷰 Runs로 내고, 같은 실행 경계의 cause와 첫 독립 리뷰 prior를 번호로 맞춰 resolved 일치 비율·cause Runs를 내며 비교 짝이 없으면 생략한다. — DESIGN §12.8·§12.3-1
 - RetroMetrics — 운영 지표와 attempt 장부는 지정 기간의 실행·대기·실패 근거를 보존하고 미완료·보류·비교를 성공 표본으로 꾸미지 않으며 과거 parent trigger run은 Task 대기 지표에서 제외하고 새 parent trigger 저장은 거부한다. — DESIGN §10·§12
 - IssueCopies — Goal issue 번호와 닫기 결과는 경쟁 writer에도 한 사본으로 기록되며 사본 쓰기 실패가 로컬 Goal을 지우지 않는다. — DESIGN §4.3·§10
 - AttemptRunsCurrentExecution — attempt 번호 조회는 interrupted만 있는 prepare 구간을 잇는 현재 실행의 run을 id 순으로 반환하며, prepare 없는 조회와 전체 조회는 모든 run을 유지한다. — DESIGN §5
