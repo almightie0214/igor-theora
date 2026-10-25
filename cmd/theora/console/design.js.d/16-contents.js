@@ -6,18 +6,17 @@
   const listTop=listNode?.scrollTop||0,listLeft=listNode?.scrollLeft||0,draftTop=draftNode?.querySelector('.design-draft-body')?.scrollTop||0;
   const content=thread(data,engine,settings?.assistant,chatSource);
   paintChatList(list);
-  put(root.querySelector('.design-heading'),content.heading);
+  paintHeading(content.heading);
   put(root.querySelector('.design-messages'),content.messages);
   const drafts=(data?.drafts||[]).filter(d=>!d.goal_id||d.ready),current=drafts.find(d=>d.id===selectedDraft)||drafts[0];
   selectedDraft=current?.id||'';
   put(draftNode,draftPanel(drafts,tab,current,chatSource));draftNode.querySelector('.design-draft-body').scrollTop=draftTop;
   applyFolds(root,focusFold);
   if(listNode){listNode.scrollTop=listTop;listNode.scrollLeft=listLeft;}
-  if($('design-list-toggle'))$('design-list-toggle').onclick=showList;
   if(stopTarget&&stopTarget.chat===data?.chat.id&&!data.turns.some(turn=>turn.id===stopTarget.turn&&!turn.answer&&!turn.error))stopTarget=null;
   paintSend();
   if(editor)paintModels();
-  mountProgress(root,engine,valid);paintQueue(root);mountChoice(root);bindAssistant(root);bindChatMenu();
+  mountProgress(root,engine,valid);paintQueue(root);mountChoice(root);bindAssistant(root);
   for(const {node,top} of logTops)node.scrollTop=top;
   paintContext();
   if(sameChat){reading=position;applyReading();}else watchReading(root,position);
@@ -41,9 +40,23 @@
   };
   markRead(id,valid);
  }
+ function paintHeading(html=chatHeading(data,settings?.assistant,chatSource)) {
+  const node=document.querySelector('.design-heading');if(!node)return;
+  const active=document.activeElement,focused=node.contains(active),menu=$('design-chat-menu'),open=menu?.matches(':popover-open');
+  const id=active?.id,action=active?.dataset.chatAction,goal=active?.dataset.designGoal,listHidden=$('design-list-toggle')?.hidden??true;
+  put(node,html);bindChatMenu();
+  $('design-list-toggle').hidden=listHidden;$('design-list-toggle').onclick=showList;
+  if(stream)node.append(stream.jump);
+  if(open&&bodyShown()&&!$('design-chat-menu').matches(':popover-open'))$('design-chat-menu').showPopover();
+  if(focused) {
+   const target=action?node.querySelector(`[data-chat-action="${action}"]`):goal?node.querySelector(`[data-design-goal="${goal}"]`):id?$(id):null;
+   (target||$('design-menu-button'))?.focus({preventScroll:true});
+  }
+ }
  function paintChatList(list=chatListing) {
   chatListing=list;
-  const node=listNode(),top=node.scrollTop,left=node.scrollLeft;
+  const node=listNode(),top=node.scrollTop,left=node.scrollLeft,active=document.activeElement;
+  const focused=node.contains(active),keys=['id','href','data-chat-group','data-chat-new','data-chat-more','data-chat-menu','data-project'];
   put(node,chatList(list,chatID,chatSource,chatFolded,chatLimits));
   bindRowMenu(node);
   node.scrollTop=top;node.scrollLeft=left;
@@ -51,6 +64,7 @@
   const back=$('design-list-back');
   back.hidden=!(narrowScreen()&&panel==='list'&&bodyReady());
   back.onclick=()=>returnToBody('design-list-toggle');
+  if(focused)focusList([...node.querySelectorAll('button,a')].find(next=>keys.every(key=>next.getAttribute(key)===active.getAttribute(key))));
   for(const button of node.querySelectorAll('[data-chat-new]'))button.onclick=()=>{markPick();navigate(chatPath(0,button.dataset.chatNew)).catch(fail);};
   for(const button of node.querySelectorAll('[data-chat-group]'))button.onclick=()=>{
    const key=button.dataset.chatGroup;
@@ -120,7 +134,7 @@
    const open=menu.matches(':popover-open');trigger()?.setAttribute('aria-expanded',String(open));
    if(!open){if(!chatDialog?.open)returnFocus();return;}
    paintDelete(menu,target()?.chat);V.placeSurface(menu,trigger());
-   const items=menu.querySelectorAll('button');items[last?items.length-1:0]?.focus();last=false;
+   const items=menu.querySelectorAll('[role=menuitem]');items[last?items.length-1:0]?.focus();last=false;
   };
   menu.onkeydown=event=>{if(menu.matches(':popover-open'))V.menuKeys(event,menu,trigger(),()=>menu.hidePopover());};
   for(const button of menu.querySelectorAll('[data-chat-action]'))button.onclick=()=>{

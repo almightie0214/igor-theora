@@ -243,3 +243,46 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .done-goal td[data-col=goal]{position:relative;padding-left:26px}
 .done-goal td[data-col=goal]>.chevron{position:absolute;left:6px;top:calc(50% - 8px)}
 :focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
+@media (width < 689px){
+ .assistant-actions,.design-draft-heading,.design-draft .panel-tabs,.design-queue,.design-choice-meta,.design-delivery-tools,#design-timing,.design-model-tools,.design-reasoning{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap}
+ .assistant-actions>*,.design-draft-heading>*,.design-draft .panel-tabs>*,.design-queue>*,.design-choice-meta>*,.design-delivery-tools>*,#design-timing>*,.design-reasoning>*{flex-shrink:0}
+ .design-queue,.design-choice-meta,.design-model-tools{justify-content:safe flex-end}
+ #design-list-back{margin:0;flex:none}
+ .design-group-head{margin-top:0;min-height:44px}
+ .design-chat{flex-wrap:nowrap;min-height:44px}
+ .design-chat strong{flex:1 1 0}
+ .design-heading{flex-wrap:nowrap;gap:4px;padding:4px 52px 4px 4px;min-height:52px}
+ .design-heading h2{flex:none;margin:0}
+ .design-heading h2>[data-user]{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .design-heading>p{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .design-heading>.icon-btn{flex:none}
+ #design-draft-toggle{top:4px;right:4px}
+ .design-menu-reading{padding:8px 12px;white-space:normal;overflow-wrap:anywhere}
+ .design-menu-reading p{margin:0 0 4px;white-space:pre-wrap}
+ #design-chat-menu>a[role=menuitem]{display:flex;align-items:center;min-height:44px;padding:0 12px;white-space:normal;overflow-wrap:anywhere}
+ .design-menu-reading .design-chat-stats{display:block;width:auto;white-space:normal}
+ .design-draft-heading{padding:4px 52px 4px 8px;gap:4px}
+ .design-draft-heading nav{display:flex;flex-wrap:nowrap}
+ .design-draft-heading nav>*{flex:none}
+ .design-choice-head{white-space:nowrap;overflow-x:auto}
+ .design-choice-foot>[data-choice-status]{white-space:nowrap;max-width:100%;overflow-x:auto}
+ .design-files{flex-wrap:nowrap;overflow-x:auto}
+ .design-files>*{flex:none}
+ .design-input{padding-bottom:4px}
+ body:has(#toolbar-menu #bottom-tabs) .design-input{padding-bottom:calc(4px + var(--safe-bottom))}
+ .design-compose-tools{flex-wrap:nowrap;margin:8px 0 0;gap:4px}
+ #design-project-pick{min-width:44px;max-width:28%;flex:0 1 auto}
+ #design-project{min-width:44px}
+ .context-meter{flex:1 1 0;min-width:0;max-width:none;order:1;margin-inline:0}
+ .context-line{overflow-x:auto}
+ .context-line>*{flex:none}
+ .design-model-tools{flex:none;max-width:45%;min-height:44px}
+ .design-model-tools[data-fold-open]{flex:0 1 auto;min-width:44px}
+ #design-model-menu .menu-label{white-space:normal;overflow:visible;overflow-wrap:anywhere}
+ .design-answer>small,.design-stream-status,.design-stream-item>small{white-space:nowrap;overflow-x:auto}
+ .design-progress-head{white-space:nowrap;overflow-x:auto;max-width:100%;justify-content:flex-start}
+ .design-progress-activity{flex:none;overflow:visible;text-overflow:clip}
+ .design-heading .design-stream-jump{white-space:nowrap;overflow-x:auto;flex:0 1 auto;min-width:44px}
+ .goal-checklist li{overflow-x:auto}
+ .goal-checklist button{white-space:nowrap;flex:none}
+}
