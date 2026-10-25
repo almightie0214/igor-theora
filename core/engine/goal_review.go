@@ -275,7 +275,11 @@ func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, result a
 		return e.interruptGoalReview(writeCtx, a, usage)
 	}
 	finishErr := e.deps.Store.FinishRun(writeCtx, id, status, kind, data, usage, e.deps.Clock.Now())
-	return errors.Join(finishErr, e.removeTaskTree(writeCtx, a.worktree, ""))
+	cleanupErr := e.removeTaskTree(writeCtx, a.worktree, "")
+	if finishErr == nil {
+		e.recordReviewLessons(writeCtx, a, result.Review, missed)
+	}
+	return errors.Join(finishErr, cleanupErr)
 }
 
 func (e *Engine) interruptGoalReview(ctx context.Context, a *attemptState, usage store.Usage) error {
@@ -358,33 +362,45 @@ func (e *Engine) resetGoalReviewResults(ctx context.Context) error {
 func (e *Engine) goalReviewPacket(ctx context.Context, goal graph.Goal, head string) (string, []goalReviewMerge, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Goal review\n\n# Goal\n\nGoal %s: %s\n\n%s\n\nDesign: docs/design/%s.md\n\n%s\n\n# Task\n\nID: goal-review\nTitle: Goal 전체 리뷰\n\n# Repository\n\nMain branch: %s\nHead: %s\n\n# Task merges\n", goal.ID, goal.Title, goal.Spec, goal.ID, goal.Design, e.deps.Branch, head)
-	tasks, err := e.deps.Store.Tasks(ctx, goal.ID)
+	ranges, err := e.goalReviewMerges(ctx, goal.ID)
 	if err != nil {
 		return "", nil, err
 	}
-	var ranges []goalReviewMerge
 	var files []string
+	for _, merge := range ranges {
+		task, span, changed := merge.Task, merge.DiffRange, merge.Files
+		fmt.Fprintf(&b, "\n%s %s..%s\nTitle: %s\n%s\nFiles:\n%s\n", task.ID, span.From, span.To, task.Title, task.Spec, strings.Join(changed, "\n"))
+		files = append(files, changed...)
+	}
+	changed := sortedPaths(files)
+	fmt.Fprintf(&b, "\n# Files now\n\n%s\n\n# Finish\n\n검토가 끝나면 `submit_review`를 호출한다.\n", strings.Join(changed, "\n"))
+	return b.String(), ranges, nil
+}
+
+func (e *Engine) goalReviewMerges(ctx context.Context, goal string) ([]goalReviewMerge, error) {
+	tasks, err := e.deps.Store.Tasks(ctx, goal)
+	if err != nil {
+		return nil, err
+	}
+	var ranges []goalReviewMerge
 	for _, task := range tasks {
 		if task.ID == "goal-review" || task.Status != graph.Done {
 			continue
 		}
 		span, found, err := MergeRange(ctx, e.deps.Store, task)
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		if !found {
-			return "", nil, fmt.Errorf("Task %s has no successful merge range", task.ID)
+			return nil, fmt.Errorf("Task %s has no successful merge range", task.ID)
 		}
 		changed, err := e.deps.Git.ChangedFiles(ctx, span.From, span.To)
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
-		fmt.Fprintf(&b, "\n%s %s..%s\nTitle: %s\n%s\nFiles:\n%s\n", task.ID, span.From, span.To, task.Title, task.Spec, strings.Join(changed, "\n"))
-		ranges, files = append(ranges, goalReviewMerge{DiffRange: span, Task: task, Files: changed}), append(files, changed...)
+		ranges = append(ranges, goalReviewMerge{DiffRange: span, Task: task, Files: changed})
 	}
-	changed := sortedPaths(files)
-	fmt.Fprintf(&b, "\n# Files now\n\n%s\n\n# Finish\n\n검토가 끝나면 `submit_review`를 호출한다.\n", strings.Join(changed, "\n"))
-	return b.String(), ranges, nil
+	return ranges, nil
 }
 
 func (e *Engine) goalReviewMissed(ctx context.Context, merges []goalReviewMerge, findings []agent.Finding) ([]goalReviewMiss, error) {
