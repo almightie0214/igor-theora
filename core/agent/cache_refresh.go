@@ -12,14 +12,7 @@ const cacheRefreshInterval = 4*time.Minute + 30*time.Second
 // Only the worker writes events during an implementer call; join it before
 // recording the tool result or continuing the conversation.
 func (l *loop) keepCache(ctx context.Context) func() error {
-	if !writerRole(l.spec.Role) || ctx.Err() != nil {
-		return func() error { return nil }
-	}
-	enabled := l.lastTarget.Provider == "claude"
-	if l.spec.KeepAlive != nil {
-		enabled = l.spec.KeepAlive(l.lastTarget.Provider)
-	}
-	if !enabled {
+	if !writerRole(l.spec.Role) || ctx.Err() != nil || l.lastSent.CacheTTL == "" {
 		return func() error { return nil }
 	}
 	ctx, cancel := context.WithCancel(ctx)

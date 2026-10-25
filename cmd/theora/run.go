@@ -207,8 +207,8 @@ func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Lo
 		},
 		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
 		Roles: roles, Retro: cfg.Retro,
-		KeepAlive:   provider.keepAlive,
-		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts, HarnessContract: cfg.Project.HarnessContract,
+		ChatKeepMinutes: func() int { return cfg.Cache.ChatMinutes },
+		ProjectPath:     cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts, HarnessContract: cfg.Project.HarnessContract,
 	}
 	attachGoalRegistration(&deps, &goalIssues{host: hosting, wait: clock{}.Wait})
 	return deps, nil

@@ -139,7 +139,6 @@ type Spec struct {
 	AllowedPath                                       func(rel string) bool
 	Clock                                             Clock
 	Provider                                          Provider
-	KeepAlive                                         func(provider string) bool
 	Sink                                              Sink
 	OutputDir                                         string
 	TempDir                                           string
@@ -293,6 +292,7 @@ type CacheBasis struct {
 	Response       codex.Response
 	RefreshRequest *codex.Request
 	RefreshTarget  codex.TargetAccount
+	RefreshAt      time.Time
 	Compacted      bool
 }
 
@@ -439,7 +439,7 @@ func (b *CacheBasis) state() cacheState {
 	state := cacheNext(b.Request, b.At, b.Response)
 	state.compacted = b.Compacted
 	if b.RefreshRequest != nil {
-		refresh := cacheNext(*b.RefreshRequest, time.Time{}, codex.Response{})
+		refresh := cacheNext(*b.RefreshRequest, b.RefreshAt, codex.Response{})
 		refresh.target = b.RefreshTarget
 		state.refresh = &refresh
 	}
@@ -448,7 +448,8 @@ func (b *CacheBasis) state() cacheState {
 
 func (prev cacheState) keptTokens(req codex.Request, sent time.Time, resp codex.Response) int {
 	ref := prev.refresh
-	if ref == nil || sent.Sub(prev.sent) < cacheHitGap || resp.Target() != ref.target ||
+	if ref == nil || resp.CacheTTL != "5m" || sent.Sub(ref.sent) < 0 || sent.Sub(ref.sent) >= cacheHitGap ||
+		sent.Sub(prev.sent) < cacheHitGap || resp.Target() != ref.target ||
 		req.Instructions != ref.instructions || !bytes.Equal(toolsKey(req.Tools), ref.tools) || ref.kept(req) < len(ref.items) {
 		return 0
 	}

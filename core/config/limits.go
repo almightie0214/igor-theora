@@ -29,7 +29,7 @@ func SaveKeepAlive(path string, values map[string]bool) error {
 	if values == nil {
 		return fmt.Errorf("cache.keep_alive must be an object")
 	}
-	if err := (Cache{KeepAlive: values}).validate(); err != nil {
+	if err := (Cache{KeepAlive: values}).validateKeepAlive(); err != nil {
 		return err
 	}
 	data, err := json.Marshal(values)

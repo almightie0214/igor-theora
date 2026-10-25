@@ -720,7 +720,42 @@ func TestSettingsReload(t *testing.T) {
 	t.Run("SettingsReloadInvalidJSON", caseSettingsReloadInvalidJSON)
 	t.Run("SettingsReloadSingleRead", caseSettingsReloadSingleRead)
 	t.Run("SettingsReloadKeepAlive", caseSettingsReloadKeepAlive)
+	t.Run("ChatKeepMinutes", caseSettingsReloadChatKeepMinutes)
 	t.Run("SettingsReloadSharedFile", caseSettingsReloadSharedFile)
+}
+
+func caseSettingsReloadChatKeepMinutes(t *testing.T) {
+	ctx := context.Background()
+	h, _ := newHostFixture(t)
+	designOK(t, h.loadSettings(ctx))
+	entry := hostEntry(t, "chat-minutes")
+	p, err := h.enter(ctx, "chat-minutes", entry)
+	designOK(t, err)
+	defer func() { designOK(t, p.close()) }()
+	if p.deps.ChatKeepMinutes == nil {
+		t.Fatal("project has no live chat cache minutes callback")
+	}
+	for _, tc := range []struct {
+		name, data string
+		want       int
+		rejected   bool
+	}{
+		{"default", `{}`, 10, false},
+		{"changed", `{"cache":{"chat_minutes":20}}`, 20, false},
+		{"invalid keeps accepted minutes", `{"cache":{"chat_minutes":61}}`, 20, true},
+		{"absent key", `{}`, 10, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			putSettings(t, h.reader, tc.data)
+			err := h.loadSettings(ctx)
+			if (err != nil) != tc.rejected {
+				t.Fatalf("reload error=%v", err)
+			}
+			if got := p.deps.ChatKeepMinutes(); got != tc.want {
+				t.Fatalf("next cache worker minutes=%d, want %d", got, tc.want)
+			}
+		})
+	}
 }
 
 func caseSettingsReloadKeepAlive(t *testing.T) {

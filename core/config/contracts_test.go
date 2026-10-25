@@ -24,6 +24,7 @@ func TestConfigParsing(t *testing.T) {
 		{"ParseGate", checkParseGate},
 		{"UnknownKeys", checkConfigUnknownKeys},
 		{"CacheDefault", checkConfigCacheDefault},
+		{"CacheChatMinutes", checkConfigCacheChatMinutes},
 		{"SharedSettings", checkConfigSharedSettings},
 		{"SharedSettingsKeyCase", checkConfigSharedSettingsKeyCase},
 		{"SharedSettingsDuplicates", checkConfigSharedSettingsDuplicates},
@@ -662,7 +663,8 @@ func checkSaveKeepAliveKeepsOtherKeys(t *testing.T) {
 	original := []byte(`{
  "roles": { "implementer": {"model":"custom"} },
  "limits": { "max_parallel_tasks":2 },
- "tools": { "run_allow": [["go", "test"]] }
+ "tools": { "run_allow": [["go", "test"]] },
+ "cache": { "chat_minutes":20 }
 }`)
 	if err := os.WriteFile(path, original, 0600); err != nil {
 		t.Fatal(err)
@@ -685,7 +687,7 @@ func checkSaveKeepAliveKeepsOtherKeys(t *testing.T) {
 		}
 	}
 	cfg, err := Parse(path, assistantData(t, path))
-	if err != nil || !reflect.DeepEqual(cfg.Cache.KeepAlive, map[string]bool{"claude": false, "codex": true, "xai": false, "coral": false, "hive": false}) {
+	if err != nil || !reflect.DeepEqual(cfg.Cache, Cache{ChatMinutes: 20, KeepAlive: map[string]bool{"claude": false, "codex": true, "xai": false, "coral": false, "hive": false}}) {
 		t.Fatal(cfg.Cache, err)
 	}
 	prior, err := os.ReadFile(old)
@@ -695,7 +697,9 @@ func checkSaveKeepAliveKeepsOtherKeys(t *testing.T) {
 	if err := SaveKeepAlive(path, map[string]bool{}); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, err = Parse(path, assistantData(t, path)); err != nil || !reflect.DeepEqual(cfg.Cache.KeepAlive, Default("", "").Cache.KeepAlive) {
+	want := Default("", "").Cache
+	want.ChatMinutes = 20
+	if cfg, err = Parse(path, assistantData(t, path)); err != nil || !reflect.DeepEqual(cfg.Cache, want) {
 		t.Fatal(cfg.Cache, err)
 	}
 	cache := rawFields(t, rawFields(t, assistantData(t, path))["cache"])
@@ -729,11 +733,35 @@ func checkSaveKeepAliveRejectsInvalid(t *testing.T) {
 	}
 }
 
+func checkConfigCacheChatMinutes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theora.json")
+	for _, tc := range []struct {
+		value string
+		want  int
+	}{
+		{"1", 1}, {"20", 20}, {"60", 60},
+		{"0", 0}, {"61", 0}, {"1.5", 0}, {`"20"`, 0}, {"null", 0},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			cfg, err := Parse(path, []byte(`{"cache":{"chat_minutes":`+tc.value+`}}`))
+			if tc.want == 0 {
+				if err == nil {
+					t.Fatalf("accepted chat_minutes=%s", tc.value)
+				}
+				return
+			}
+			if err != nil || cfg.Cache.ChatMinutes != tc.want || len(cfg.Unknown) != 0 {
+				t.Fatalf("chat_minutes=%s: cache=%+v unknown=%v error=%v", tc.value, cfg.Cache, cfg.Unknown, err)
+			}
+		})
+	}
+}
+
 func checkConfigCacheDefault(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "theora.json")
 	for _, data := range []string{`{}`, `{"cache":{}}`, `{"cache":{"keep_alive":{}}}`, `{"cache":{"claude_ttl":null}}`} {
 		cfg, err := Parse(path, []byte(data))
-		if err != nil || len(cfg.Cache.KeepAlive) != len(Providers) {
+		if err != nil || len(cfg.Cache.KeepAlive) != len(Providers) || cfg.Cache.ChatMinutes != 10 {
 			t.Fatalf("%s: cache=%+v err=%v", data, cfg.Cache, err)
 		}
 		for _, provider := range Providers {

@@ -137,7 +137,7 @@ func (h *engineHost) buildProject(ctx context.Context, cfg config.Config, logger
 
 func (h *engineHost) loadSettings(ctx context.Context) error {
 	if h.reader == nil {
-		h.reader = newSettingsReader(h.logger, h.provider.client).withKeepAlive(h.provider.setKeepAlive)
+		h.reader = newSettingsReader(h.logger, h.provider.client)
 	}
 	settings, version, err := h.reader.reload(ctx)
 	if err != nil || version == h.version {
@@ -286,6 +286,7 @@ func (h *engineHost) enter(ctx context.Context, key string, entry projectEntry) 
 	deps.ProjectKey = fmt.Sprintf("project:%x", sha256.Sum256([]byte(key)))
 	deps.Slots, deps.Switch = h.slots.project(key), h.replace.project(key)
 	deps.BinaryPath, deps.Reload, deps.ColdDone = h.binary, h.readSettings, 0
+	deps.ChatKeepMinutes = h.reader.chatKeepMinutes
 	afterTick := deps.AfterTick
 	deps.AfterTick = func() {
 		if afterTick != nil {

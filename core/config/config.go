@@ -28,7 +28,8 @@ type Config struct {
 }
 
 type Cache struct {
-	KeepAlive map[string]bool `json:"keep_alive"`
+	KeepAlive   map[string]bool `json:"keep_alive"`
+	ChatMinutes int             `json:"chat_minutes"`
 }
 
 func (c Cache) Enabled(provider string) bool {
@@ -39,6 +40,13 @@ func (c Cache) Enabled(provider string) bool {
 }
 
 func (c Cache) validate() error {
+	if c.ChatMinutes < 1 || c.ChatMinutes > 60 {
+		return fmt.Errorf("cache.chat_minutes must be an integer from 1 to 60")
+	}
+	return c.validateKeepAlive()
+}
+
+func (c Cache) validateKeepAlive() error {
 	for provider := range c.KeepAlive {
 		known := false
 		for _, id := range Providers {
@@ -132,7 +140,7 @@ func (d *Duration) UnmarshalJSON(data []byte) error {
 }
 
 func Default(projectPath, roleContracts string) Config {
-	cache := Cache{KeepAlive: make(map[string]bool, len(Providers))}
+	cache := Cache{KeepAlive: make(map[string]bool, len(Providers)), ChatMinutes: 10}
 	for _, provider := range Providers {
 		cache.KeepAlive[provider] = provider == "claude"
 	}

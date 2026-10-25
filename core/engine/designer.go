@@ -153,6 +153,7 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 }
 
 func (e *Engine) runDesignWork(ctx context.Context, a *attemptState, turn store.DesignTurn) (store.DesignTurnMeta, error) {
+	e.stopChatCache(turn.ChatID)
 	if turn.Kind == "review" {
 		return e.runDesignReview(ctx, a, turn)
 	}

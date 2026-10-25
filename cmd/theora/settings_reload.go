@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"reflect"
+	"sync"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -25,16 +26,24 @@ type settingsReader struct {
 	logger         *slog.Logger
 	client         func(context.Context, string) (*codex.Client, error)
 	applyKeepAlive func(map[string]bool)
+	cacheMu        sync.Mutex
+	chatMinutes    int
 	afterRead      func() // test hook: a save between reading and parsing
 }
 
 func newSettingsReader(logger *slog.Logger, client func(context.Context, string) (*codex.Client, error)) *settingsReader {
-	return &settingsReader{path: settingsPath(), logger: logger, client: client}
+	return &settingsReader{path: settingsPath(), logger: logger, client: client, chatMinutes: 10}
 }
 
 func (r *settingsReader) withKeepAlive(apply func(map[string]bool)) *settingsReader {
 	r.applyKeepAlive = apply
 	return r
+}
+
+func (r *settingsReader) chatKeepMinutes() int {
+	r.cacheMu.Lock()
+	defer r.cacheMu.Unlock()
+	return r.chatMinutes
 }
 
 func (r *settingsReader) reload(ctx context.Context) (engine.Settings, uint64, error) {
@@ -73,6 +82,9 @@ func (r *settingsReader) reload(ctx context.Context) (engine.Settings, uint64, e
 	}
 	r.current = engine.Settings{Roles: roles, Retro: cfg.Retro, Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow}
 	r.cfg, r.shared = cfg, shared
+	r.cacheMu.Lock()
+	r.chatMinutes = cfg.Cache.ChatMinutes
+	r.cacheMu.Unlock()
 	r.version++
 	return r.current, r.version, nil
 }
