@@ -1,6 +1,6 @@
 # 대화방이 직전 턴의 조사를 이어받는다 (chat-continue)
 
-대화방의 다음 턴은 직전 턴의 대화를 도구 호출·결과까지 그대로 이어받아 시작한다. 이어받은 대화는 바꾸지 않고 뒤에만 붙인다. 창이 차면 기존 압축이 줄인다. 캐시가 5분에 만료되는 Claude는 답 뒤 provider별로 설정한 시간(기본 10분)까지 엔진이 캐시를 유지한다. 설정 화면은 provider·모델마다 캐시 유지가 필요한지와 그 이유를 보인다.
+대화방의 다음 턴은 직전 턴의 대화를 도구 호출·결과까지 그대로 이어받아 시작한다. 이어받은 대화는 바꾸지 않고 뒤에만 붙인다. 창이 차면 기존 압축이 줄인다. 캐시가 5분에 만료되는 Claude는 대화방 답 뒤 설정한 시간(`cache.chat_minutes`, 기본 10분)까지, 구현 작업은 escalate 대기를 포함한 모든 대기 동안 엔진이 캐시를 유지한다. 유지 비용이 다시 쓰기 한 번에 닿으면 멈춘다. 캐시 카드는 토글 없이 "Claude 대화방은 5분 캐시와 답 뒤 [N]분의 KA를 사용합니다." 한 문장과 그 안의 분 입력만 보인다.
 
 ## 0. 결과
 
@@ -15,13 +15,17 @@
 7. "업계 공통을 따르되 우리만의 설계를 한번 해보는게 좋을것 같아."
 8. 설계 요지(답 뒤 KA 10분)를 듣고: "좋아. KA 몇분까지 할 지는 설정화면에서 설정할 수 있게 하고, 프로바이더 별로 추천/비추천 과 그 이유도 같이 알 수 있게 해줘."
 9. "생각해보니 코덱스는 캐시가 24시간 이상이라 KA 없어도 될걸?", "클로드에서 ttl=5m 으로 지정하는 대신, 15m 으로 지정해도 200 나오고 15분이 될까?", "codex에서 prompt_cache_retention을 요청에 넣으면 가격이 더 비싸지나?", 그리고 OpenAI의 "로그인 사용자는 Codex에서 캐시를 계속 유지한다"는 게시물.
+10. 프롬프트 캐시 카드 화면을 보고: "codex나 다른건 '캐시를 안쓴다' 가 아니라 '5분+KA는 사용하지 않지만 기본 캐싱기능은 사용한다.' 여야 하는데, 저러면 캐시를 꺼버리는것 같잖아."
+11. "생각해보니 저걸 꼭 껐다켰다 할 필요가 없는것 같아. 하네스 자체의 기능으로서 클로드는 5+KA로 가져가고 나머지는 프로바이더측 관리로 가져가면 될것같은데? 뭐 프로바이더 추가할때나 아니면 뭐가 업데이트된걸 확인하고 싶을때를 대비해서 캐시 보존 방식 측정기 하나 있으면 좋긴 하겠지만 말야." 이어서 대화방 KA 시간은 설정으로 남기고, 측정기는 별도 Goal로 하기로 골랐다.
+12. provider별 캐시 방식 표시를 넣은 설계를 듣고: "음? 아니야, 저 표시 자체가 필요 없는거야. 그냥, '클로드는 5분 캐시와 N분의 KA를 사용합니다.' 면 돼. 잠깐, 근데 이건 채팅에서만이야. 구현작업은 작업이 끝날때까지 쭉 이어져야되는거야."
+13. "아, escalate된걸 유저가 파악하지 못하면 계속 KA떄문에 토큰이 낭비되려나?", "그럼 escalate된 후 6분이 지나면 캐시가 지워지는거야? 구현을 claude로 했을때의 얘기지만." 이어서 비용 기준 상한을 사람 대기에도 쓰는 규칙에: "좋아. 그렇게 하자."
 
 결과:
 
 - **이어받기.** 대화방 턴 T의 직전 턴 P가 정상 답으로 끝났고(§2.1), 이어 가는 조건(§2.2)이 모두 맞으면, T의 run은 P run의 대화로 시작한다. P run의 대화는 마지막 본 요청, 그 응답, 결과가 기록된 도구 결과다. 그 뒤에 `# Turn` 메시지 하나를 붙인다. 조건이 하나라도 맞지 않으면 지금처럼 새 packet으로 시작한다.
 - **낡은 기억 막기.** 이어받는 시작마다 엔진은 이어받은 대화에 결과가 남아 있는 `read_file`·`list_dir` 호출을 같은 인자로 다시 실행한다. 기록된 결과와 다르거나 지금 실패하는 경로를 `# Turn`에 알린다. 읽은 결과 자체를 비교하므로, 어느 폴더의 파일이든, 커밋이든 미커밋이든, 중간에 바뀌었다가 되돌려졌든 정확하다. 검색·명령·웹·MCP 결과는 다시 실행하지 않는다는 것도 매 턴 쓴다.
-- **캐시 유지(Claude).** P가 정상 답으로 끝나고 P의 provider가 `cache.keep_alive`에서 켜져 있으면, 엔진이 P의 마지막 본 요청을 다시 읽는다. 시각은 그 요청 시작부터 4분 30초 간격이고, 수거보다 이르지 않으며, run 종료 + 그 provider의 `cache.chat_minutes`(기본 10분)까지다. 기본 켜짐은 지금처럼 Claude만이다.
-- **설정과 판단.** `프롬프트 캐시` 카드의 provider 머리에 기존 Keep Alive 토글과 `대화 답 뒤 <n>분` 입력(1–60)이 있고, 바꾸면 자동 저장된다. provider마다 `추천`·`불필요`·`비추천` 판단과 이유 한 줄이 보인다. 이유는 provider가 밝힌 캐시 보존 방식이다.
+- **캐시 유지는 하네스의 고정 규칙.** 요청에 캐시 TTL을 붙이는 provider(지금은 Claude, `5m`)만 캐시 유지(4분 30초마다 다시 읽기)를 한다. 나머지 provider는 provider가 보존을 관리하므로 다시 읽지 않는다. 켜고 끄는 설정은 없다. 구현 작업은 작업이 끝날 때까지 이어 간다. 도구 대기, round 사이(capture·gate·review 대기), 사람 대기(escalate로 blocked) 모두 같은 규칙이고, 시간 상한 대신 비용 상한이 있다. 다시 읽은 누적 비용(Refresh 응답에 기록된 실제 읽기·쓰기 토큰으로 센다)이 대화를 한 번 다시 쓰는 비용에 닿으면 멈춘다(Opus에서 모두 적중하면 다시 읽기 24번, 약 108분). 대화방은 P가 정상 답으로 끝나면 P의 마지막 본 요청을 다시 읽는다. 시각은 그 요청 시작부터 4분 30초 간격이고, 수거보다 이르지 않으며, run 종료 + `cache.chat_minutes`(기본 10분)까지다.
+- **화면.** `프롬프트 캐시` 카드에서 provider별 Keep Alive 토글이 없어진다. 안내는 한 문장이다: `Claude 대화방은 5분 캐시와 답 뒤 [N]분의 KA를 사용합니다.` `[N]`은 숫자 입력(1–60)이고, 바꾸면 자동 저장된다. provider별 캐시 방식 문장은 두지 않는다.
 - **Claude 요청 유효성.** 이어받기는 지시·도구를 고정하고 대화를 뒤에만 붙인다. 앞부분이 바뀌는 경우(기존 압축 등)를 위해, Claude 요청은 늘 `thinking.block_binding.prefix_mismatch_behavior: "drop_block"`과 beta `thinking-binding-controls-2026-08-01`을 보낸다. 앞부분이 바뀐 뒤의 생각 블록은 API가 버리고, 요청은 성공한다.
 - 현재 시각은 `# Turn`에만 둔다. 새 packet의 `# Chat`에서도 뺀다.
 
@@ -73,14 +77,17 @@
 - 이어받는다. 사용자는 비용을 듣고도 조사 결과를 기억해 더 나은 답을 하는 쪽을 골랐다(요청 5–7). 위 모의로는 긴 보존 provider에서 비용이 같고, Claude Opus에서 +6% 안팎이다. 품질 효과는 착륙 뒤 관측한다.
 - 이어받은 대화는 바꾸지 않는다. 오래된 도구 출력을 정리하는 안을 검토했으나 넣지 않는다. Claude는 앞부분을 고치면 그 뒤의 생각 블록이 무효가 되고, 캐시가 살아 있을 때 고치면 뒤를 전부 다시 쓴다. 크기는 기존 압축(`limits.compaction_percent`)이 맡는다.
 - 앞부분이 바뀌는 경우는 Claude 인코더 한 곳에서 `drop_block`으로 처리한다. 원인은 Claude의 생각 블록이 보낸 앞부분에 묶인다는 규칙이고, 압축·계정 차이·실수 어느 쪽이든 같은 규칙에 걸리기 때문이다. 버려진 블록은 과금되지 않지만, 모델이 그 추론을 다시 만드느라 출력이 늘 수 있다. 이런 일은 앞부분이 바뀐 뒤 그 무효 블록이 대화에 남아 있는 요청마다 생긴다. 대화를 뒤에만 붙이는 이어받기에서는 생기지 않는다.
-- 캐시 유지 판단은 provider 단위의 고정 표다. 이유는 provider가 밝힌 보존 방식이다.
-  - Claude: `추천`. 캐시가 요청 TTL 5분에 만료된다. 이어받기를 고정한 모의에서 KA 10분은 세 단가 모두 비용을 줄였다(Fable +21.6%→−6.2%, Opus +26.6%→+6.3%, Haiku +33.4%→+23.3%).
-  - Codex: `불필요`. 문서상 최소 30분 보존이고, 로그인 Codex 캐시 유지 발표가 있다.
-  - xAI: `비추천`. 보존을 보장하지 않으므로 다시 읽어도 남는다는 보장이 없고, 읽기 단가가 쓰기의 25%라 다시 읽기 비용이 크다.
-  - Hive: `불필요`. 실험에서 읽지 않고 45분 뒤에도 캐시가 남았다. 답 뒤 KA는 어차피 살아 있는 캐시를 다시 읽는다. 사용자가 물었다("아까 hive로 사용하는 딥시크는 ka 넣는게 효과적이라고 하지 않았나?"). 그 답은 5분 만료 가정의 계산이었다.
-  - Coral: 판단 없음. 보존 시간이 공개되지 않았고 실험도 없다.
-- 대화방 KA 시간은 provider별 설정 `cache.chat_minutes`이고 기본값은 10분이다. Claude에서 10분은 비교한 후보 중 Opus에서 가장 싸고 Fable에서 30분과 1.2%p 차이다. 최적값이라는 뜻은 아니다.
-- 켜기·끄기는 기존 provider별 `cache.keep_alive`를 그대로 쓴다. round 사이 상한(60분)과 구현자 도구 대기는 바꾸지 않는다.
+- 캐시 유지는 사용자가 고르는 기능이 아니라 하네스의 고정 규칙이다(요청 11). 기준은 응답의 `CacheTTL`이 비어 있지 않다는 것 하나다. 요청에 TTL을 붙이는 곳이 provider 송신(`sendAccount`) 한 곳이고, TTL이 있다는 것은 캐시가 그 시간에 만료된다는 뜻이기 때문이다. provider 이름 목록을 엔진에 두지 않는다. 근거는 provider별 보존 방식이다.
+  - Claude: 요청 TTL 5분에 만료된다. 이어받기를 고정한 모의에서 KA 10분은 세 단가 모두 비용을 줄였다(Fable +21.6%→−6.2%, Opus +26.6%→+6.3%, Haiku +33.4%→+23.3%).
+  - Codex: 문서상 최소 30분 보존이고, 실험에서 45분 공백 뒤에도 적중했다.
+  - Hive: 실험에서 읽지 않고 45분 뒤에도 적중했다. 사용자가 물었다("아까 hive로 사용하는 딥시크는 ka 넣는게 효과적이라고 하지 않았나?"). 그 답은 5분 만료 가정의 계산이었다.
+  - xAI: 보존을 보장하지 않으므로 다시 읽어도 남는다는 보장이 없고, 읽기 단가가 쓰기의 25%다.
+  - Coral: 보존 시간이 공개되지 않았다.
+- 그래서 `cache.keep_alive` 키, 카드 토글, `/settings/cache`의 `keep_alive`, 엔진·agent의 `KeepAlive` 설정 함수를 없앤다. 기존 설정 파일의 `keep_alive` 키는 모르는 키로 버려진다.
+- 대화방 KA 시간은 설정 `cache.chat_minutes` 하나(1–60 정수, 기본 10분)다. TTL이 있는 provider만 쓰므로 provider별로 두지 않는다. 10분은 비교한 후보 중 Opus에서 가장 싸고 Fable에서 30분과 1.2%p 차이다. 최적값이라는 뜻은 아니다. 분 설정은 대화방에만 쓴다(요청 12).
+- 구현 작업의 캐시 유지는 작업이 끝날 때까지 이어 가는 하나의 규칙이다(요청 12·13). 도구 대기, round 사이 대기, 사람 대기(escalate로 blocked)가 모두 들어간다. 대기가 끝나면 같은 대화가 이어지기 때문이다. 다음 implement가 지적을 받아 잇거나, 사람의 답을 받아 잇거나, 병합으로 작업이 끝난다. 사람 대기는 지금 KA를 보내지 않아서, escalate 뒤 5분이 지나면 답이 와도 대화 전체를 다시 쓴다(G-328 때 사람 대기를 없애는 방향이라 넣지 않았다).
+- 시간 상한(round 사이 60분) 대신 비용 상한을 둔다. 마지막 본 요청 뒤 Refresh들에 실제로 쓴 비용의 누계가, 캐시가 만료돼 다시 쓸 때 더 내는 비용 `(w − r) × 마지막 본 요청 Input`에 닿으면 멈춘다. r·w는 그 모델의 캐시 읽기·쓰기 배수다. 다음 Refresh는 그것이 적중할 때의 비용(`r × Input`)까지 더해도 예산 안일 때만 보낸다. 그래서 모두 적중하면 다시 읽기 `floor((w − r) / r)`번이고, 만료된 뒤의 Refresh는 실제 다시 쓰기 비용으로 세므로 그만큼 일찍 멈춘다. 대기가 아무리 길어도, 사용자가 escalate를 못 보고 지나도, Refresh에 쓰는 비용은 예산에 Refresh 한 번의 최대 비용(`w × Input`)을 더한 값을 넘지 않는다. 응답을 받지 못한 Refresh는 그 최대 비용으로 세므로, 오류·재기동이 반복돼도 더 보내지 않는다. 그보다 짧은 대기에서는 다시 쓰기를 아예 없앤다. Fable 49번(약 220분), Opus·Sonnet 24번(약 108분), Haiku 11번(약 50분)이다. 대화방은 `cache.chat_minutes`와 이 상한 중 먼저 닿는 쪽에서 멈춘다.
+- 새 provider를 더하거나 보존 방식이 바뀌었는지 확인할 캐시 보존 측정기는 별도 Goal로 한다.
 - KA 기여(`ka_kept_tokens`)는 "Refresh가 없었다면 5분 TTL로 만료됐을 앞부분"을 뜻한다. 그래서 TTL `5m` 응답에서, 마지막 성공 Refresh 시작 뒤 5분 안에 시작한 요청에만 센다. 카드의 `효과` 열은 그 가정이 맞는 Claude에만 보이고, 나머지는 `—`다.
 
 ## 1. 부족한 것
@@ -91,15 +98,16 @@
 4. 이어받은 도구 결과가 낡았는지 판단할 근거가 없다. run이 기록하는 base(`openDesignTurn`의 `goalHead`)는 엔진 ref이고, 두 시점의 checkout을 비교해도 그 사이 바뀌었다가 되돌려진 파일이나 checkout 밖 파일은 놓친다. 판단하려면 읽은 결과 자체를 지금과 비교해야 한다.
 5. `previous_turn_id`는 claim(`writeDesignClaim`)이 기록한다. `startDesignTurn`이 들고 있는 turn 값은 claim 전의 것이다. claim 뒤 첫 요청 전에 끊긴 run은 지금 새 packet으로 다시 시작한다.
 6. "정상 답으로 끝난 턴"의 판정이 한 곳에 없다. stage `design`에는 정상 답·실패·정지·steered·compact가 섞인다.
-7. 대화방 턴이 끝난 뒤 캐시를 살리는 요청이 없다. `startCache`·`keepCache`의 끝은 마지막 본 요청 시작 + 60분으로 고정돼 있다.
+7. 대화방 턴이 끝난 뒤 캐시를 살리는 요청이 없다. `startCache`·`keepCache`의 끝은 마지막 본 요청 시작 + 60분으로 고정돼 있어, 구현 작업의 gate·review 대기가 길면 작업 도중에 캐시가 끊긴다. 캐시 유지 여부는 provider별 토글(`cache.keep_alive`)로 정하는데, 다시 읽기가 이득인지는 provider의 보존 방식(TTL)으로 이미 정해진다.
 8. 다음 대화방 턴의 agent Spec에 직전 캐시 상태(`PriorCache`)가 없어서, 첫 응답의 판정과 KA 기여(`ka_kept_tokens`)가 남지 않는다.
 9. 엔진 `stop`의 마지막 tick이 완료 job을 수거한다. 그 자리에서 새 worker를 시작하지 않는다는 규칙이 필요하다.
-10. 캐시 유지 시간 설정 키·저장·화면이 없다. 저장 동작(`56-settings-save.js`)과 초안 재적용(`34-settings.js`)은 `keep_alive`만 다룬다. 효과 열은 모든 provider에 5분 만료를 가정한다.
+10. 캐시 유지 시간 설정 키·저장·화면이 없다. 카드의 provider 전원 토글은 그 provider의 캐시를 끄는 것처럼 보인다. 저장 동작(`56-settings-save.js`)과 초안 재적용(`34-settings.js`)은 `keep_alive`만 다룬다. 효과 열은 모든 provider에 5분 만료를 가정한다.
 11. `# Chat`의 `지금:`이 `# Turn`과 겹친다.
 12. Claude 생각 블록은 보낸 앞부분에 묶인다. 지금 압축은 최근 턴을 생각 블록째 남기므로, 2026-08-31 이후 만든 계정에서는 압축 뒤 요청이 400이다. 이어받기로 대화가 길어지면 압축이 더 자주 돈다.
 13. 지시·도구는 agent loop 안(`prepareSpec`·`specTools`)에서 완성되고, MCP는 `designChatContext` 뒤에 열린다. 엔진이 문맥을 정하는 시점에는 실제로 보낼 지시·도구를 모른다.
 14. agent는 지정 폴더 밖 자료 읽기·MCP 결과로 실행 중 오염 상태를 켜지만, 영속 note는 주입 감지 때만 남긴다. 원문 도구 결과를 이어받는 턴은 그 run이 외부 자료에 노출됐는지 알 수 없다.
-15. `keptTokens`는 TTL과 Refresh 시각을 보지 않아, 보존을 provider가 정하는 경우의 자연 적중이나 오래전 Refresh 뒤의 적중도 KA 기여로 센다.
+15. 구현 작업의 사람 대기(escalate로 blocked)에는 캐시 유지가 없다. round 사이 캐시 유지는 60분 시간 상한이라, 그보다 긴 gate·review 대기에서는 끊기고 짧은 대기에서는 비용과 무관하게 60분을 채운다. 비용으로 멈추는 규칙이 없다.
+16. `keptTokens`는 TTL과 Refresh 시각을 보지 않아, 보존을 provider가 정하는 경우의 자연 적중이나 오래전 Refresh 뒤의 적중도 KA 기여로 센다.
 
 ## 2. 이어받기 (Task 1 `chat-taint-record`는 §2.5의 기록, Task 2 `chat-continue`는 나머지)
 
@@ -199,24 +207,24 @@
 - `# Chat`은 `<id> — <제목>`만 담는다. 새 packet 경로의 자동 압축(§20.11)·첨부 예산은 그대로다.
 - `roles/designer/agent.md`에 다음을 더한다. 직전 턴의 도구 결과가 대화에 남아 있을 수 있다. `# Turn`의 Base가 알린 경로는 이전 결과를 근거로 삼기 전에 다시 읽는다. 검색·명령·웹·MCP의 이전 결과는 시간이 지났을 수 있음을 감안한다.
 
-## 3. 턴 뒤 캐시 유지 (Task 3)
+## 3. 대기 중 캐시 유지 (Task 3 대화방, Task 4 구현 작업 대기·비용 상한)
 
 **시작.** tick의 `collectDesigners`가 대화방 job을 수거할 때, 다음을 모두 만족하면 대화별 worker를 시작한다.
 
 - 엔진이 stopping이 아니다.
 - 그 job의 턴이 `chatTurnAnswered`다(store에서 다시 읽는다).
 - run events로 만든 `cacheSnapshot`이 있다.
-- 그 응답의 provider가 시작 시점의 현재 설정에서 켜져 있다.
+- 그 응답의 `CacheTTL`이 비어 있지 않다.
 
 같은 대화에 worker가 있으면 먼저 cancel·join한다.
 
-**일정.** `startCache`·`keepCache`는 끝 시각을 인자로 받는다. round는 지금처럼 마지막 본 요청 시작 + 60분이다. 대화방은 run 종료 + 시작 시점의 `cache.chat_minutes[provider]`분이다. 엔진은 `KeepAlive`처럼 현재 설정을 읽는 함수 `ChatKeepMinutes(provider) int`를 deps로 받는다. 읽기 시각은 지금 `keepCache`대로 마지막 본 요청(또는 직전 성공 Refresh) 시작 + 4분 30초이고, 그 시각이 지났으면 바로 읽는다. 그래서 첫 읽기는 수거보다 이를 수 없고, 마지막 요청이 오래 걸린 턴에서는 수거 직후다. 요청 모양·기록(`refreshCache`: 그 run events, `AddRunUsage`, `RefreshResponse`)은 같다.
+**일정.** `startCache`·`keepCache`는 끝 시각을 인자로 받는다(없으면 끝 없음). round의 끝은 아래 "구현 작업의 대기"를 따른다. 대화방은 run 종료 + 시작 시점의 `cache.chat_minutes`분이다. 엔진은 현재 설정을 읽는 함수 `ChatKeepMinutes() int`를 deps로 받는다. 구현자 도구 대기(agent `keepCache`)와 round 사이(`startCache`)의 시작 조건도 같은 기준(마지막 응답의 `CacheTTL`이 있음)으로 바꾸고, `Spec.KeepAlive`·`Deps.KeepAlive`를 없앤다. 읽기 시각은 지금 `keepCache`대로 마지막 본 요청(또는 직전 성공 Refresh) 시작 + 4분 30초이고, 그 시각이 지났으면 바로 읽는다. 그래서 첫 읽기는 수거보다 이를 수 없고, 마지막 요청이 오래 걸린 턴에서는 수거 직후다. 요청 모양·기록(`refreshCache`: 그 run events, `AddRunUsage`, `RefreshResponse`)은 같다.
 
 **끝.**
 
 - 같은 대화의 다음 턴 job이 `designChatContext`에서 P를 정하기 전에 cancel·join한다. 다음 턴의 문맥은 마지막 Refresh 기록까지 읽는다.
 - 끝 시각에 닿는다. 진행 중 호출도 취소한다.
-- 오류·failed·`ErrRefreshSkipped`가 나면 WARN만 남기고 끝난다.
+- 오류·failed·`ErrRefreshSkipped`가 나면 WARN을 남기고 끝난다. 같은 원본으로는 다시 시작하지 않는다(아래 "실패 뒤 멈춤").
 - 엔진 `stop`이 처음에 cancel하고, 마지막 tick 뒤 store를 놓기 전에 join한다. stopping 중에는 시작하지 않는다.
 
 worker는 `e.designers`·`readWorkersActive`에 들지 않는다. 그래서 dispatch와 엔진 교체 대기를 막지 않는다.
@@ -225,33 +233,49 @@ worker는 `e.designers`·`readWorkersActive`에 들지 않는다. 그래서 disp
 
 **KA 기여.** `keptTokens`는 지금 조건(같은 target, 같은 Instructions·Tools, Refresh Items로 시작, 직전 본 요청부터 5분 이상, CachedInput 양수)에 두 가지를 더한다. 하나는 응답의 `CacheTTL`이 `5m`이라는 것, 다른 하나는 마지막 성공 Refresh 시작부터 이 요청 시작까지 5분 미만이라는 것이다. 기여는 "Refresh가 없었다면 TTL로 만료됐을 앞부분"이다. 보존을 provider가 정하는 경우에는 자연 적중과 구별할 수 없고, 오래전에 끝난 Refresh는 그 적중을 살리지 못했다. 이 조건은 구현자 도구 대기·round 사이 캐시 유지에도 같이 적용된다. basis가 Refresh 시작 시각을 담도록 `CacheBasis`·`cacheSnapshot.read`를 고친다.
 
-**설정 키.** `cache.chat_minutes`는 provider별 1–60 정수 분 객체다. provider는 `cache.keep_alive`와 같은 다섯 개만 받는다. 키가 없는 provider는 10이다. 모르는 provider·범위 밖·정수가 아닌 값은 로드 오류다. 다시 읽기는 `keep_alive`와 같이 현재 설정 함수로 하며, 이미 시작한 worker의 끝 시각은 바꾸지 않는다.
+**구현 작업의 대기(Task 4).** 구현 작업의 대기는 두 worker가 나눠 맡는다.
+
+- 도구 대기: agent loop의 지금 worker 그대로다(run 안).
+- run 밖의 모든 대기: Task별 worker 하나가 맡는다. 지금 `roundStages`의 round worker(`defer startCache`)를 이것으로 바꾼다. 그래서 capture·gate·review 대기, 병합 잠금·병합 tree gate 대기, Maestro 판단과 사람 대기(escalate로 blocked)가 모두 한 worker의 범위다. `cacheRefreshWindow`는 없앤다.
+
+**Task worker의 수명은 저장된 run 상태로 정한다.** 특정 함수 호출(수거·답·특정 재진입 분기)에 묶지 않는다. 그 Task가 어느 경로로 다음 단계에 가든, 다음 implement가 어디서 시작하든 같은 규칙이 맞도록 하기 위해서다.
+
+- 캐시 원본: 그 Task 현재 attempt의 implement run들 중 가장 최근의 본 요청(비-checkpoint·비-Refresh)이다. 모델을 부르지 않고 끝난 implement run(받은 commit 채택 등)은 원본을 바꾸지 않는다. 원본의 응답이 TTL 응답이어야 한다. 다음 이어받기의 `PriorCache`도 같은 원본으로 만든다.
+- 배타: 그 Task에 running인 implement run이 있으면 worker는 없어야 한다.
+- 유지 조건(살아 있는 worker를 둘지): Task가 done·closed가 아니고, attempt가 끝나지 않았고, running인 implement run이 없고, 실행 선택에서 선택돼 있고 사용자 정지(paused·stopping)가 아니며, worker의 원본이 지금 캐시 원본과 같다. tick은 이 조건이 깨질 때만 살아 있는 worker를 cancel·join한다. 비용 예산과 실패 판단은 tick이 하지 않고 worker가 다음 Refresh를 보내기 직전에 스스로 한다. 그래서 응답을 기다리는 중인 정상 Refresh를 tick이 "응답 없음"으로 오인해 끊지 않는다.
+- 시작 조건(worker가 없을 때 새로 둘지): 유지 조건에 더해, 캐시 원본 뒤에 실패하거나 결과를 모르는 Refresh가 없고 다음 Refresh가 예산 안이어야 한다. 이때 응답 없는 Refresh는 소유자가 사라진 전송(이전 worker의 종료·엔진 재기동)이므로 결과를 모르는 것으로 본다. worker는 Task별로 하나라서, 살아 있는 worker가 있는 동안에는 이 판정을 하지 않는다. 그래서 escalate로 사람의 답을 기다리는 Task는 유지하고, 사용자가 Task·Goal·프로젝트 실행을 멈추면 다음 tick에 합류하며 다시 시작하지 않는다.
+- 깨우기: implement run의 종료를 저장한 뒤, 그리고 Task의 실행 선택·상태가 바뀐 뒤 엔진을 깨운다(`Wake`). 그래서 다른 일이 없는 엔진에서도 긴 gate가 시작되면 바로 다음 tick이 worker를 맞춘다.
+- 맞추기: tick이 `collectCompleted` 뒤에 모든 Task에 대해 유지·시작 조건을 store에서 읽어, 살아 있는 worker는 유지 조건이 깨질 때만 cancel·join하고, worker가 없으면 시작 조건이 맞을 때 시작한다. stopping 중에는 시작하지 않는다. 그래서 수거 뒤 Maestro가 나중에 넘김을 만들거나, Task가 닫히거나, 엔진이 다시 시작해도 다음 tick이 맞춘다.
+- 합류: `implement`는 새 implement run을 연 직후, 이어 갈 대화를 정하기 전에 그 Task의 worker를 cancel·join한다. 그 run이 running인 동안은 배타 조건으로 다시 시작되지 않는다. 그 run이 본 요청을 보냈으면 원본이 바뀌어 새 예산으로 센다. 모델을 부르지 않고 끝났으면 원본·누계가 그대로라, 다음 tick이 같은 원본으로 이어 간다. 모든 재진입 경로(지적 round, 답 뒤 `answeredImplement`, `grantedLinesEntry`, 충돌 commit 채택, 재기동)가 `implement`를 지나므로 이 한 곳으로 충분하다.
+- attempt가 끝나면(done·attempt 실패) 다음 tick이 유지 조건이 깨진 것으로 보고 합류한다. 엔진 `stop`은 처음에 cancel하고, 마지막 tick 뒤 store를 놓기 전에 join한다.
+- 이 worker는 `readWorkersActive`에 들지 않는다.
+
+**비용 상한.** 모든 캐시 유지 worker(구현자 도구 대기, Task worker, 대화방)는 같은 예산을 쓴다.
+
+- 예산: `(w − r) × I`. I는 대상인 마지막 본 요청의 응답 Input이다. 캐시가 만료돼 다음 요청이 다시 쓸 때 더 내는 비용이다.
+- 누계: 그 본 요청 뒤 기록된 Refresh 요청마다 비용을 더한다. 응답이 기록된 요청은 `cached × r + write × w + (input − cached − write)`이고, 응답이 없거나(전송 중 종료·취소·오류) 응답에 사용량이 없는 요청은 최대 비용 `w × I`다. 결과를 모르는 전송을 가장 비싸게 세므로, 재기동·worker 교체·오류가 몇 번 있어도 비용을 덜 세지 않는다. 값은 응답 Usage(`CachedInput`, `CacheWrite5m`+`CacheWrite1h`, `Input`)에서 읽는다. 그래서 만료된 뒤의 Refresh는 실제로 쓴 다시 쓰기 비용으로 들어간다.
+- 누계는 events(요청·응답 쌍)만으로 계산한다. worker가 바뀌어도(Task worker 재시작, 엔진 재기동) 다음 본 요청 전까지 이어진다. 새 본 요청이 오면 그 요청부터 다시 센다.
+- 다음 Refresh를 보내기 전에 `누계 + r × I`가 예산을 넘으면 보내지 않고 멈추며 WARN `cache refresh stopped: cost cap`(task 또는 chat·run·refreshes·spent·budget)을 남긴다. 모두 적중하면 정확히 `floor((w − r) / r)`번 보낸다. 보낸 마지막 Refresh가 다시 쓰기가 되거나 결과를 모르면 예산을 그 한 번만큼(최대 `w × I`) 넘을 수 있고, 그 뒤에는 보내지 않는다.
+- 실패 뒤 멈춤: 비용과 별개로, 캐시 원본 뒤 기록된 Refresh 중 응답이 `failed`이거나 `ErrRefreshSkipped`로 끝난 것, 또는 소유자 없이 응답이 없는 것(시작 조건 참고)이 하나라도 있으면 그 원본으로는 더 보내지 않는다. 살아 있는 worker는 자기 Refresh가 실패하면 그 자리에서 끝난다. 판정은 events의 요청·응답 쌍만으로 한다. 그래서 사용량이 기록된 실패든 결과를 모르는 전송이든, 반복 wake·재기동·worker 전환(도구 대기 worker → Task worker, 대화방 worker 재시작)이 같은 원본에 다시 보내지 않는다. 새 본 요청이 오면 원본이 바뀌어 다시 시작할 수 있다. 실패의 원인(provider 장애 등)이 한 번에 풀리지 않는 일이 흔하고, 실패한 전송을 반복하면 캐시를 살리지 못한 채 비용만 쓰기 때문이다.
+- Refresh는 한 번만 보낸다. provider Client는 `Request.Refresh`이면 스트림 단절 재시도(`retryBroken`)를 포함한 어떤 재전송도 하지 않고 오류를 돌려준다. `Fallback`은 지금처럼 nil이다. 재시도는 비용을 기록하지 않은 전송을 만들기 때문이다. 그 오류는 응답 없는 요청으로 세진다.
+- r·w는 `codex.CacheRates(provider, model)` 한 곳의 표(지금 콘솔 효과 계산의 단가 표를 옮긴 것)에서 읽는다. 표에 없는 모델의 TTL 응답은 r 0.1·w 1.25로 계산한다.
+
+**설정 키.** `cache.chat_minutes`는 1–60 정수 분이다. 키가 없으면 10이다. 범위 밖·정수가 아닌 값은 로드 오류다. 다시 읽기는 현재 설정 함수로 하며, 이미 시작한 worker의 끝 시각은 바꾸지 않는다.
 
 **표시.** 로그는 기존 `캐시 갱신` 행이다.
 
-## 4. 설정 화면과 판단 (Task 4)
+## 4. 설정 화면 (Task 5)
 
-**저장.** `/settings/cache`는 `{keep_alive?, chat_minutes?}`를 받는다. 하나 이상이 있어야 한다. 있는 키마다 그 객체 전체를 `saveKeys` 경로(`SaveKeepAlive`, 새 `SaveChatMinutes`)로 저장한다. 다른 형태·모르는 provider·잘못된 값은 400이고 파일을 바꾸지 않는다. `/api/settings`의 `cache`는 `{keep_alive, chat_minutes}`를 모든 알려진 provider에 대해 채워 준다(없는 값은 기본값). 화면 저장은 `56-settings-save.js`의 자동 저장 큐가 `keep_alive`와 같은 방식으로 `chat_minutes` 초안·전송·응답 반영·409를 다룬다. 설정 재조회 때 초안을 다시 얹는 `34-settings.js`의 `applySettingsDrafts`는 `cache`의 두 키를 따로 다룬다. 토글 초안은 `keep_alive`만, 분 초안은 `chat_minutes`만 바꾸고 나머지는 서버 값을 둔다.
+**없애는 것.** `cache.keep_alive` 키(`config.Cache.KeepAlive`·`Enabled`·검증·기본값, `SaveKeepAlive`), `fileProvider`의 `setKeepAlive`·`keepAlive`, 설정 다시 읽기의 `withKeepAlive`, 비교 실행의 `setKeepAlive`, 카드의 provider 토글과 그 저장·초안 처리, `/settings/cache`·`/api/settings`의 `keep_alive`. Task 3이 엔진·agent에서 이 설정을 더는 읽지 않으므로, 이 Task는 남은 쓰기·표시 경로를 지운다.
 
-**판단.** `cmd/theora`에 provider 판단 표 하나를 둔다. 판단은 provider 단위이고 이유는 provider가 밝힌 보존 방식이다.
+**저장.** `/settings/cache`는 `{chat_minutes}`만 받는다. `saveKeys` 경로의 `SaveChatMinutes`가 `cache.chat_minutes`만 바꾸고 다른 아는 키 원문을 보존한다. 다른 형태·범위 밖·정수가 아닌 값은 400이고 파일을 바꾸지 않는다. `/api/settings`의 `cache`는 `{chat_minutes}`(없으면 기본값 10)다. 화면 저장은 `56-settings-save.js`의 자동 저장 큐가 다른 설정과 같은 방식으로 초안·전송·응답 반영·409를 다룬다. 설정 재조회 때 초안을 다시 얹는 `34-settings.js`의 `applySettingsDrafts`는 `cache.chat_minutes` 초안만 다시 얹는다.
 
-| provider | 판단 | 이유 문장 |
-| --- | --- | --- |
-| claude | `recommend` | `캐시가 요청 TTL 5분에 만료됩니다. 답 뒤 다시 읽으면 다음 턴이 대화 전체를 다시 쓰지 않습니다.` |
-| codex | `unneeded` | `OpenAI 문서상 이 모델들의 캐시는 최소 30분 유지됩니다.` |
-| xai | `discourage` | `xAI는 캐시를 언제든 비울 수 있고 보존 시간을 밝히지 않으며, 다시 읽기 단가가 쓰기의 25%입니다.` |
-| hive | `unneeded` | `실험상 읽지 않고 45분이 지나도 캐시가 남았습니다.` |
-| coral | 없음 | `보존 시간이 공개되지 않았습니다.` |
-
-`/api/settings/cache`는 행 외에 `judgments: {<provider>: {verdict, reason}}`를 모든 알려진 provider에 대해 준다. 기록이 없어도 같다.
-
-**효과 열.** 효과는 판단 표에서 TTL로 만료되는 provider(`claude`)에만 계산하고, 나머지는 null(`—`)이다. 5분 만료를 가정한 반사실 계산이기 때문이다. 단가 표는 Claude 모델만 남긴다.
+**효과 열.** 효과는 Claude에만 계산하고, 나머지는 null(`—`)이다. 5분 만료를 가정한 반사실 계산이기 때문이다. 단가 표(`codex.CacheRates`)는 줄이지 않는다. 화면이 효과를 Claude 행에만 보일 뿐이다. 모델 행·통계 표는 지금과 같다.
 
 **카드.**
 
-- provider 머리: 이름, Keep Alive 토글, `대화 답 뒤 <n>분` 숫자 입력(1–60 정수, 접근 이름 `<provider 표시 이름> 대화 캐시 유지 시간`), 판단 칩(`추천`·`불필요`·`비추천`, 판단이 없으면 칩 없음), 이유 한 줄. 값이 바뀌면 자동 저장 큐로 `chat_minutes` 전체를 보낸다. 저장된 값은 1–60 어떤 정수든 그대로 보이고, 다른 provider를 저장해도 유지된다.
-- 모델 행은 지금과 같다. 효과 열만 위 규칙을 따른다.
-- 카드 안내 한 줄: "구현자 run이 도구 실행·리뷰 대기로 멈춘 동안(round 사이 최대 60분), 그리고 대화방 답 뒤 설정한 시간 동안 4분 30초마다 캐시를 다시 읽어 5분 캐시를 이어 갑니다. 판단은 provider가 밝힌 캐시 보존 방식으로 정합니다. 효과는 5분에 만료되는 provider에만 셉니다. 바꾼 값은 다음 캐시 유지부터 적용됩니다."
+- provider 머리: 이름만 둔다. 토글·캐시 방식 문장은 없다.
+- 카드 안내: 한 문장 `Claude 대화방은 5분 캐시와 답 뒤 [N]분의 KA를 사용합니다.` `[N]`은 숫자 입력(1–60 정수, 접근 이름 `대화 캐시 유지 시간`)이다. 값이 바뀌면 자동 저장된다. 저장된 값은 1–60 어떤 정수든 그대로 보인다.
 - 새 글자는 기존 화면 글자처럼 언어 표(`core/lang/*/board.json`)에 넣는다.
 
 ## 5. 하지 않는 것
@@ -259,9 +283,11 @@ worker는 `e.designers`·`readWorkersActive`에 들지 않는다. 그래서 disp
 - 이어받은 대화의 도구 출력·생각 블록 정리. 크기는 기존 압축이 맡는다. 서버 쪽 정리(Claude context editing·on-demand compaction)와 압축 방식 변경은 따로 검토한다.
 - 대화방에 `read_output`(저장된 원문 다시 읽기) 주기.
 - 검색·명령·웹·MCP 결과의 최신성 확인.
-- 모델별 분 설정, round 사이 상한·구현자 도구 대기의 설정화, 실제 대화 간격으로 판단을 다시 계산하는 것, 기본 켜짐 변경.
+- provider·모델별 분 설정, 구현 작업 대기의 시간 설정, 캐시 유지를 켜고 끄는 설정.
+- 캐시 보존 측정기(새 provider·보존 변경 확인용). 별도 Goal로 한다.
 - Codex 요청의 `session_id`·`prompt_cache_options` 변경. 보존 실험이 따로 진행 중이다.
 - design_review·compact·등록 run의 이어받기와 그 뒤 캐시 유지. 다른 provider·모델로의 대화 변환.
+- escalate 자동 대응 개선. 사용자가 따로 다루겠다고 했다("escalate에 대한 자동 대응을 더 완벽하게 할 수 있어야겠네.").
 
 ## 6. Task
 
@@ -291,29 +317,45 @@ worker는 `e.designers`·`readWorkersActive`에 들지 않는다. 그래서 disp
    - 전체 검사는 gate가 한다.
    - 변경 허용 경로: `core/engine/designer_continue.go`, `core/engine/designer.go`, `core/engine/designer_packet.go`, `core/engine/assistant.go`, `core/engine/design_review.go`, `docs/core/design/12-roles.md`, `core/agent/continuation.go`, `core/agent/loop.go`, `core/agent/maestro.go`, `core/store/design_chats.go`, `core/claude/encode.go`, `core/claude/options.go`, `roles/designer/agent.md`, `docs/core/design/07-agent.md`, `docs/core/design/08-providers.md`, `docs/core/design/20-design-chat.md`, `docs/core/TESTS.md`, `core/agent/contract_agent_loop_test.go`, `core/engine/contract_assistant_test.go`, `core/agent/tools.go`, `core/agent/compaction_run.go`, `core/store/design_delivery.go`, `core/store/contract_design_turns_test.go`, `core/claude/contract_claude_authentication_test.go`, `core/claude/contract_messages_protocol_test.go`, `core/engine/conversation_events.go`, `core/engine/designer_stop.go`, `core/engine/contract_designer_turn_continue_test.go`, `core/engine/contracts_test.go`, `core/engine/contract_chat_packet_test.go`, `core/engine/contract_designer_continue_test.go`, `core/engine/contract_designer_test.go`, `core/policy/tests_test.go`.
 
-3. **`chat-cache-keep` — 대화방 답 뒤 설정한 시간 동안 캐시를 이어 간다** (~220, deps `chat-continue`)
-   - 읽을 DESIGN: §4.3-2 round 캐시 유지, §7.2 캐시 판정·`ka_kept_tokens`, §8.2 Request.Refresh, §11.1·§11.3·§11.6, §15 엔진 종료·교체 대기, §20.3.
-   - 바꿀 것: `core/config/config.go`(`cache.chat_minutes` 읽기·검증·기본값), `cmd/theora/account_switch.go`·`cmd/theora/settings_reload.go`·`cmd/theora/run.go`(현재 설정 함수 전달), `core/engine/types.go`(deps `ChatKeepMinutes`, 대화별 worker), `core/engine/cache_refresh.go`(끝 시각 인자, run id로 snapshot basis 읽기, basis의 Refresh 시작 시각), `core/agent/types.go`(`CacheBasis`의 Refresh 시각, `keptTokens`의 TTL·Refresh 시각 조건), `core/engine/round_stages.go`(호출 인자), `core/engine/designer_stop.go`(수거 때 시작), `core/engine/designer.go`(다음 턴의 cancel·join, `PriorCache`), `core/engine/scheduler.go`(stop의 cancel·join, stopping 중 시작 금지).
-   - DESIGN: §20.3에 대화방 캐시 유지 문단(언제·무엇을·왜·끝), §4.3-2에 끝 시각이 호출자 인자라는 문장, §7.2에 이어받는 대화방 턴도 직전 run 상태로 판정한다는 문장과 KA 기여의 두 조건(TTL `5m`, 마지막 성공 Refresh 뒤 5분 안), §11.1 예시·§11.3에 `cache.chat_minutes`, §11.6·§15에 대화방 worker의 적용 시점과 종료·교체 규칙.
+3. **`chat-cache-keep` — Claude 대화방 답 뒤 설정한 시간 동안 캐시를 이어 간다** (~220, deps `chat-continue`)
+   - 읽을 DESIGN: §4.3-2 round 캐시 유지, §7.2 캐시 판정·도구 대기 캐시 유지·`ka_kept_tokens`, §8.2 Request.Refresh·CacheTTL, §11.1·§11.3·§11.6, §15 엔진 종료·교체 대기, §20.3.
+   - 바꿀 것: `core/config/config.go`(`cache.chat_minutes` 읽기·검증·기본값), `cmd/theora/run.go`·`cmd/theora/settings_reload.go`(현재 분 함수 전달, `KeepAlive` 전달 제거), `core/agent/types.go`·`core/agent/cache_refresh.go`(도구 대기 캐시 유지를 마지막 응답 `CacheTTL`로 시작, `Spec.KeepAlive` 제거, `CacheBasis`의 Refresh 시각, `keptTokens`의 TTL·Refresh 시각 조건), `core/engine/types.go`(deps `ChatKeepMinutes`, `Deps.KeepAlive` 제거, 대화별 worker), `core/engine/cache_refresh.go`(끝 시각 인자, `CacheTTL` 시작 조건, run id로 snapshot basis 읽기, basis의 Refresh 시작 시각), `core/engine/stages.go`(`KeepAlive` 전달 제거), `core/engine/round_stages.go`(호출 인자), `core/engine/designer_stop.go`(수거 때 시작), `core/engine/designer.go`(다음 턴의 cancel·join, `PriorCache`), `core/engine/scheduler.go`(stop의 cancel·join, stopping 중 시작 금지).
+   - DESIGN: §20.3에 대화방 캐시 유지 문단(언제·무엇을·왜·끝), §4.3-2·§7.2에 캐시 유지 시작 기준이 마지막 응답의 `CacheTTL`이라는 문장과 그 이유(TTL이 있는 캐시만 만료되며 송신 한 곳이 TTL을 정한다)·KA 기여의 두 조건(TTL `5m`, 마지막 성공 Refresh 뒤 5분 안), §11.1 예시·§11.3에 `cache.chat_minutes`, §11.6·§15에 대화방 worker의 적용 시점과 종료·교체 규칙.
    - 완료 조건 테스트:
-     1. `go test ./core/engine -run '^TestDesignConversation$' -count=1` exit 0. 행 `DesignerChatCacheKeep`을 더한다. 가짜 시계에서 Claude 대화방 턴이 정상 답으로 끝나면 다음이 성립한다. 마지막 본 요청 시작 + 4분 30초·9분에 그 run events에 마지막 본 요청과 같은 Refresh 요청과 `ka_reads` 응답이 있고 run 사용량이 더해진다. run 종료 + 10분 뒤에는 없다. `chat_minutes.claude=20`이면 18분 Refresh가 있고 종료 + 20분 뒤에는 없다. 마지막 본 요청 시작 뒤 6분에 수거된 턴은 수거 직후 첫 Refresh가 있다. 다음 턴이 시작되면 그 문맥을 정하기 전에 worker가 끝나고, 다른 대화의 worker는 남는다. `cache.keep_alive.claude=false`이거나 턴이 실패·정지·steered·compact이면 없다. 마지막 본 요청 뒤 6분(마지막 Refresh 시작 뒤 1분 30초)에 이어받은 다음 턴의 첫 응답에는 `ka_kept_tokens`가 있다. 엔진 `Run` 종료가 열린 worker를 합류한 뒤 끝나고, 종료 중 완료된 대화방 job은 worker를 만들지 않으며, worker가 있어도 `readWorkersActive`는 거짓이다.
-     2. `go test ./core/agent -run '^TestAgentLoop$' -count=1` exit 0. 직전 본 요청 0분, 성공한 Refresh 4분 30초, 같은 target의 다음 본 요청 6분이 캐시를 읽으면 TTL `5m` 응답에 `ka_kept_tokens`가 있다. 다음 본 요청이 10분(마지막 Refresh 시작 뒤 5분 30초)이거나 응답 TTL이 비었으면 없다.
-     3. `go test ./core/config -run '^TestConfigParsing$' -count=1` exit 0. `cache.chat_minutes`가 없으면 모든 provider 10이고, 알려진 provider의 1–60 정수를 읽으며, 모르는 provider·0·61·소수·문자열은 로드 오류다.
-     4. `go test ./core/engine -run '^TestTaskAttempt$' -count=1` exit 0(round 캐시 유지는 60분 그대로).
+     1. `go test ./core/engine -run '^TestDesignConversation$' -count=1` exit 0. 행 `DesignerChatCacheKeep`을 더한다. 가짜 시계에서 Claude(응답 `CacheTTL` `5m`) 대화방 턴이 정상 답으로 끝나면 다음이 성립한다. 마지막 본 요청 시작 + 4분 30초·9분에 그 run events에 마지막 본 요청과 같은 Refresh 요청과 `ka_reads` 응답이 있고 run 사용량이 더해진다. run 종료 + 10분 뒤에는 없다. `cache.chat_minutes=20`이면 18분 Refresh가 있고 종료 + 20분 뒤에는 없다. 마지막 본 요청 시작 뒤 6분에 수거된 턴은 수거 직후 첫 Refresh가 있다. 다음 턴이 시작되면 그 문맥을 정하기 전에 worker가 끝나고, 다른 대화의 worker는 남는다. 응답 `CacheTTL`이 빈 provider이거나 턴이 실패·정지·steered·compact이면 없다. 마지막 본 요청 뒤 6분(마지막 Refresh 시작 뒤 1분 30초)에 이어받은 다음 턴의 첫 응답에는 `ka_kept_tokens`가 있다. 엔진 `Run` 종료가 열린 worker를 합류한 뒤 끝나고, 종료 중 완료된 대화방 job은 worker를 만들지 않으며, worker가 있어도 `readWorkersActive`는 거짓이다.
+     2. `go test ./core/agent -run '^TestAgentLoop$' -count=1` exit 0. 구현자 도구 대기 캐시 유지는 마지막 응답 `CacheTTL`이 있으면 시작하고 비었으면 시작하지 않는다. 직전 본 요청 0분, 성공한 Refresh 4분 30초, 같은 target의 다음 본 요청 6분이 캐시를 읽으면 TTL `5m` 응답에 `ka_kept_tokens`가 있다. 다음 본 요청이 10분(마지막 Refresh 시작 뒤 5분 30초)이거나 응답 TTL이 비었으면 없다.
+     3. `go test ./core/engine -run '^TestTaskAttempt$' -count=1` exit 0. round 사이 캐시 유지는 마지막 응답 `CacheTTL`이 있을 때만 시작한다.
+     4. `go test ./core/config -run '^TestConfigParsing$' -count=1` exit 0. `cache.chat_minutes`가 없으면 10이고, 1–60 정수를 읽으며, 0·61·소수·문자열은 로드 오류다.
      5. `go test ./cmd/theora -run '^TestSettingsReload$' -count=1` exit 0(바뀐 `chat_minutes`가 다음 캐시 유지부터 쓰인다).
      6. `go test ./core/policy -count=1` exit 0.
-   - TESTS.md: DesignConversation 줄에 "정상 답으로 끝난 대화방 턴은 켜진 provider에서 run 종료 뒤 그 provider의 설정 분까지 마지막 본 요청을 다시 읽고 다음 턴 문맥 결정·엔진 종료 전에 합류하며 이어받은 다음 턴은 그 상태로 판정한다"를, ConfigParsing·SettingsReload 줄에 `cache.chat_minutes`를, AgentLoop·TaskAttempt 줄의 ka_kept_tokens 조건에 TTL `5m`과 Refresh 뒤 5분을 더한다.
+   - TESTS.md: DesignConversation 줄에 "정상 답으로 끝난 대화방 턴은 응답에 캐시 TTL이 있으면 run 종료 뒤 설정 분까지 마지막 본 요청을 다시 읽고 다음 턴 문맥 결정·엔진 종료 전에 합류하며 이어받은 다음 턴은 그 상태로 판정한다"를, AgentLoop·TaskAttempt 줄의 캐시 유지 시작 조건을 "현재 설정에서 켜진 provider"에서 "마지막 응답에 캐시 TTL이 있음"으로,  ka_kept_tokens 조건에 TTL `5m`과 Refresh 뒤 5분을, ConfigParsing·SettingsReload 줄에 `cache.chat_minutes`를 더한다.
    - 전체 검사는 gate가 한다.
-   - 변경 허용 경로: `core/agent/types.go`, `core/config/config.go`, `cmd/theora/account_switch.go`, `cmd/theora/settings_reload.go`, `cmd/theora/run.go`, `core/engine/types.go`, `core/engine/cache_refresh.go`, `core/engine/round_stages.go`, `core/engine/designer_stop.go`, `core/engine/designer.go`, `core/engine/scheduler.go`, `docs/core/design/20-design-chat.md`, `docs/core/design/04-execution.md`, `docs/core/design/07-agent.md`, `docs/core/design/11-config.md`, `docs/core/design/15-engine.md`, `docs/core/TESTS.md`, `core/agent/contract_agent_loop_test.go`, `core/engine/rebuild.go`, `core/engine/designer_continue.go`, `core/engine/contract_chat_cache_test.go`, `core/engine/contracts_test.go`, `core/engine/contract_cache_refresh_test.go`, `core/config/contracts_test.go`, `cmd/theora/contracts_test.go`, `core/policy/tests_test.go`.
+   - 변경 허용 경로: `core/config/config.go`, `cmd/theora/run.go`, `cmd/theora/settings_reload.go`, `core/agent/types.go`, `core/agent/cache_refresh.go`, `core/engine/types.go`, `core/engine/cache_refresh.go`, `core/engine/stages.go`, `core/engine/round_stages.go`, `core/engine/designer_stop.go`, `core/engine/designer.go`, `core/engine/scheduler.go`, `docs/core/design/20-design-chat.md`, `docs/core/design/04-execution.md`, `docs/core/design/07-agent.md`, `docs/core/design/11-config.md`, `docs/core/design/15-engine.md`, `docs/core/TESTS.md`, `core/agent/contract_agent_loop_test.go`, `core/agent/loop.go`, `core/engine/rebuild.go`, `core/engine/designer_continue.go`, `core/engine/contract_chat_cache_test.go`, `core/engine/contracts_test.go`, `core/engine/contract_cache_refresh_test.go`, `core/config/contracts_test.go`, `cmd/theora/contracts_test.go`, `cmd/theora/account_switch.go`, `cmd/theora/compare.go`, `core/policy/tests_test.go`.
 
-4. **`chat-ka-settings` — 설정 화면에서 대화 캐시 유지 시간을 정하고 필요 여부와 이유를 본다** (~200, deps `chat-cache-keep`)
-   - 읽을 DESIGN: §11.3·§11.6, §18.9 자동 저장과 프롬프트 캐시 카드, §18.11 `/settings/cache`·`/api/settings`·`/api/settings/cache` 행, §20.1 언어.
-   - 바꿀 것: `core/config/limits.go`(`SaveChatMinutes`), `cmd/theora/console_write.go`(`/settings/cache` 두 키), `cmd/theora/console_settings.go`(`cache` 응답), `cmd/theora/console_cache.go`(provider 판단 표·Claude 단가 표·`judgments`·효과 대상), `cmd/theora/console/console.js.d/56-settings-save.js`(`chat_minutes` 초안·전송·응답 반영·409), `cmd/theora/console/console.js.d/34-settings.js`(`applySettingsDrafts`의 두 키), `cmd/theora/console/views.js.d/42-cache.js`(분 입력·판단 칩·이유·안내), `core/lang/*/board.json`.
-   - DESIGN: §18.9 프롬프트 캐시 카드 문단(분 입력·provider 판단 표와 이유 문장·판단 근거: provider가 밝힌 보존 방식, 효과는 5분 만료 provider에만), §18.11 세 행, §11.3에 저장 함수.
+4. **`work-cache-keep` — 구현 작업이 끝날 때까지 캐시를 잇고 유지 비용이 다시 쓰기에 닿으면 멈춘다** (~220, deps `chat-cache-keep`)
+   - 읽을 DESIGN: §4.3-2 round 캐시 유지, §4.3-7 done과 attempt 실패, §4.7 사람 대기와 답, §7.2 도구 대기 캐시 유지, §8.2 Request.Refresh, §15 엔진 종료·교체 대기, §18.9 효과 계산의 단가 표.
+   - 바꿀 것: `core/codex/cache_rates.go`(새 파일: `CacheRates(provider, model)` 표, 콘솔 효과의 단가 표를 옮김), `core/codex/client.go`(`Request.Refresh`는 어떤 재전송도 없음), `core/agent/cache_refresh.go`(도구 대기 worker의 비용 예산), `core/engine/cache_refresh.go`(Task worker, 저장 상태로 유지·시작 조건 계산, 캐시 원본 = 가장 최근 본 요청, events의 요청·응답 쌍으로 비용 누계(응답 없는 요청은 최대 비용)와 실패 뒤 멈춤, `cacheRefreshWindow` 제거, 대화방 worker의 비용 예산), `core/engine/round_stages.go`(round worker 제거), `core/engine/scheduler.go`(collectCompleted 뒤 Task worker 맞추기, 실행 선택·정지 반영, stop의 cancel·join, stopping 중 시작 금지), `core/engine/attempt.go`(implement 종료 저장 뒤 `Wake`), `core/engine/stages.go`(`implement`가 새 run을 연 직후 Task worker cancel·join), `core/engine/types.go`(Task별 worker), `cmd/theora/console_cache.go`(효과 계산이 `codex.CacheRates`를 씀).
+   - DESIGN: §4.3-2에 run 밖 대기의 캐시 유지는 Task worker 하나가 저장 상태로 맞춰 시작·합류하며 시간 상한 없이 비용 예산까지라는 문장과 이유(작업 하나를 끝까지 잇고, 아무리 길어도 Refresh 비용이 다시 쓰기 추가 비용의 두 배를 넘지 않는다), §4.7에 사람 대기도 같은 worker 범위라는 문장, §7.2에 도구 대기의 비용 상한, §15에 사람 대기 worker의 종료·교체 규칙, §18.9에 단가 표의 위치, §20.3 대화방 캐시 유지의 끝을 `cache.chat_minutes`와 비용 예산 중 먼저 닿는 쪽으로, §8.2에 Refresh는 Client 재시도가 없다는 문장과 이유(비용을 기록하지 않은 전송을 만든다).
    - 완료 조건 테스트:
-     1. `go test ./cmd/theora -run '^TestConsoleSettings$' -count=1` exit 0. `console_account_cache_test.mjs`가 다음을 단언한다. provider 머리마다 분 입력이 있고 기본 10이며, 바꾸면 `/settings/cache`로 `chat_minutes` 전체만 자동 저장된다. 저장된 12분은 그대로 보이고, 다른 provider의 분을 바꿔 저장한 뒤 다시 읽어도 12분이다. 늦게 온 저장 응답은 그 뒤 편집을 덮지 않고, 분을 바꾼 뒤 토글을 누르고 설정을 다시 읽어도 두 초안이 모두 남는다. 기록이 없어도 Claude 머리는 `추천`, Codex·Hive는 `불필요`, xAI는 `비추천` 칩과 각자의 이유 문장을 보이고, Coral은 칩 없이 보존 미공개 문장을 보인다. Codex 행의 효과는 `—`다. 통계 읽기 실패 뒤에도 분 입력·판단이 남는다. 같은 테스트의 행 `ConsoleCacheSettings`는 `/settings/cache`가 `{chat_minutes}`만·`{keep_alive}`만·둘 다를 받아 그 키만 바꾸고 다른 아는 키 원문을 보존하며, 빈 본문·모르는 provider·0·61·소수는 400이고 파일을 바꾸지 않음을 확인한다.
-     2. `go test ./core/config -run '^TestConfigWrites$' -count=1` exit 0(`SaveChatMinutes`).
-     3. `go test ./core/policy -count=1` exit 0.
-   - TESTS.md: ConsoleSettings 줄에 분 입력·provider 판단 칩과 이유·Claude만의 효과와 `/settings/cache` 두 키를, ConfigWrites 줄에 `SaveChatMinutes`를 더한다.
+     1. `go test ./core/engine -run '^TestTaskAttempt$' -count=1` exit 0. 가짜 시계에서 Claude Opus(r 0.05·w 1.25) implement 뒤 gate가 90분 걸리면 그동안 4분 30초마다 Refresh가 이어지고, 모두 적중하면 정확히 24번 보낸 뒤 멈추며 `cost cap` WARN이 남는다. Haiku(r 0.1·w 1.25)는 11번이다. 첫 Refresh가 만료 뒤 다시 쓰기(write = Input)로 기록되면 그 한 번으로 예산에 닿아 더 보내지 않는다. 테스트는 엔진을 깨우는 외부 신호 없이 `Engine.Run`으로 돌려, implement가 끝나고 긴 gate가 시작되면 worker가 시작되는지 본다. 사용자가 Task를 멈추면(paused) 다음 tick에 합류하고, 다른 wake가 와도 다시 시작하지 않는다. capturedHead가 있어 모델 호출 없이 끝나는 implement 뒤에도 이전 본 요청을 원본으로 같은 누계로 이어 가고, 긴 gate 뒤 수정 round의 `PriorCache`도 그 원본이다. Refresh 요청 event만 기록하고 응답 전에 엔진이 멈추면, 재기동 뒤 그 요청이 최대 비용으로 세져 예산이 남지 않으면 다시 보내지 않는다. Refresh가 provider 오류로 끝나거나, 사용량이 기록된 `failed` 응답(cached = Input)으로 끝나면 예산이 남아도 그 뒤 wake 열 번·재기동에 추가 Refresh가 없다. 도구 대기 worker의 Refresh가 실패한 run이 끝난 뒤 Task worker도 같은 원본에 보내지 않는다. 새 본 요청 뒤에는 다시 시작한다. provider 응답을 채널로 붙잡아 둔 동안 다른 Task 완료로 wake를 다섯 번 보내도, 진행 중 Refresh는 취소되거나 두 번 보내지지 않고, 응답이 오면 유지가 계속된다. review 지적으로 다음 round가 시작되면 새 implement run을 연 직후 worker가 합류하고, 그 뒤 tick이 옛 run의 worker를 다시 시작하지 않는다. 병합 tree gate가 실패해 수정 round로 돌아오는 동안에도 Refresh가 이어진다. 비용 누계는 엔진 재기동 뒤에도 events로 이어진다. 표에 없는 모델의 TTL 응답은 r 0.1·w 1.25로 계산한다.
+     2. `go test ./core/engine -run '^TestAnswerContinuation$' -count=1` exit 0. 구현자 `ask_user` 뒤 Maestro가 다음 tick에 사람에게 넘겨도 마지막 implement run에 4분 30초마다 Refresh가 이어진다. 30분 뒤 답이 오면 새 implement run을 연 직후 worker가 합류하고, 이어진 첫 본 응답에 `ka_kept_tokens`가 있다. line 승인(`grantedLinesEntry`)으로 다시 들어가도 같다. 답이 오지 않으면 비용 예산에서 멈추고, Task를 닫거나 엔진이 멈춰도 다음 tick에 끝난다. 응답 `CacheTTL`이 빈 provider에는 worker가 없다. worker가 있어도 `readWorkersActive`는 거짓이다.
+     3. `go test ./core/engine -run '^TestDesignConversation$' -count=1` exit 0. Claude Haiku(r 0.1·w 1.25) 대화방에서 `cache.chat_minutes=60`이어도 대화방 worker가 비용 예산에서 먼저 멈춘다(모두 적중이면 정확히 11번).
+     4. `go test ./core/agent -run '^TestAgentLoop$' -count=1` exit 0. 도구 대기 worker도 같은 비용 예산(기록된 Refresh 요청·응답의 누계, 응답 없는 요청은 최대 비용)에서 멈추고 note를 남긴다.
+     5. `go test ./core/codex -run '^TestProviderRetry$' -count=1` exit 0. 입력 사용량을 보낸 뒤 스트림이 끊기면 본 요청은 지금처럼 다시 보내고, `Refresh` 요청은 한 번만 보내고 오류를 돌려준다.
+     6. `go test ./cmd/theora -run '^TestConsoleSettings$' -count=1` exit 0(효과 계산 값이 그대로다).
+     7. `go test ./core/policy -count=1` exit 0.
+   - TESTS.md: ProviderRetry 줄에 Refresh는 재시도하지 않는다를, DesignConversation 줄의 대화방 캐시 유지 끝을 설정 분과 비용 예산 중 먼저 닿는 쪽으로, TaskAttempt 줄의 round 사이 60분 상한을 Task worker와 비용 예산으로, AnswerContinuation 줄에 사람 대기 캐시 유지를, AgentLoop 줄에 도구 대기의 비용 상한을 쓴다.
    - 전체 검사는 gate가 한다.
-   - 변경 허용 경로: `core/config/limits.go`, `cmd/theora/console_write.go`, `cmd/theora/console_settings.go`, `cmd/theora/console_cache.go`, `cmd/theora/console/console.js.d/56-settings-save.js`, `cmd/theora/console/console.js.d/34-settings.js`, `cmd/theora/console/views.js.d/42-cache.js`, `core/lang/en/board.json`, `core/lang/ja/board.json`, `core/lang/zh-Hans/board.json`, `core/lang/zh-Hant/board.json`, `docs/core/design/18-console.md`, `docs/core/design/11-config.md`, `docs/core/TESTS.md`, `core/config/contracts_test.go`, `cmd/theora/console_account_cache_test.mjs`, `cmd/theora/console_account_setup.mjs`, `cmd/theora/console_write_contract_test.go`, `cmd/theora/contracts_test.go`, `core/lang/language_test.go`, `core/policy/tests_test.go`.
+   - 변경 허용 경로: `core/codex/cache_rates.go`, `core/codex/client.go`, `core/agent/cache_refresh.go`, `core/engine/cache_refresh.go`, `core/engine/round_stages.go`, `core/engine/scheduler.go`, `core/engine/stages.go`, `core/engine/attempt.go`, `core/engine/types.go`, `cmd/theora/console_cache.go`, `docs/core/design/04-execution.md`, `docs/core/design/07-agent.md`, `docs/core/design/08-providers.md`, `docs/core/design/15-engine.md`, `docs/core/design/18-console.md`, `docs/core/design/20-design-chat.md`, `docs/core/TESTS.md`, `core/codex/contract_cache_rates_test.go`, `core/codex/contract_provider_retry_test.go`, `core/agent/contract_agent_loop_test.go`, `core/engine/contract_cache_refresh_test.go`, `core/engine/contract_answer_cache_test.go`, `core/engine/contract_chat_cache_test.go`, `core/engine/contracts_test.go`, `core/engine/rebuild.go`, `core/engine/answer.go`, `core/engine/execution.go`, `core/engine/wake.go`, `core/engine/conflict_entry.go`, `core/engine/designer_continue.go`, `core/engine/designer.go`, `core/engine/line_budget.go`, `core/engine/maestro.go`, `cmd/theora/contracts_test.go`, `core/policy/tests_test.go`.
+
+5. **`chat-ka-settings` — 캐시 카드에서 토글을 없애고 Claude 대화방 KA 시간을 한 문장으로 보인다** (~200, deps `work-cache-keep`)
+   - 읽을 DESIGN: §11.3·§11.6, §18.9 자동 저장과 프롬프트 캐시 카드, §18.11 `/settings/cache`·`/api/settings`·`/api/settings/cache` 행, §20.1 언어.
+   - 바꿀 것: `core/config/config.go`·`core/config/limits.go`(`cache.keep_alive`·`SaveKeepAlive` 제거, `SaveChatMinutes`), `cmd/theora/account_switch.go`·`cmd/theora/settings_reload.go`·`cmd/theora/compare.go`·`cmd/theora/run.go`·`cmd/theora/engine_host.go`(남은 keep_alive 경로 제거: `setKeepAlive`·`keepAlive`·`withKeepAlive`와 그 호출), `cmd/theora/console_write.go`(`/settings/cache`의 `chat_minutes`), `cmd/theora/console_settings.go`(`cache` 응답), `cmd/theora/console_cache.go`(효과 대상을 Claude로), `cmd/theora/console/console.js.d/56-settings-save.js`(토글 저장 제거, `chat_minutes` 초안·전송·응답 반영·409), `cmd/theora/console/console.js.d/34-settings.js`(`applySettingsDrafts`), `cmd/theora/console/views.js.d/42-cache.js`(토글 제거, 안내 한 문장과 그 안의 분 입력), `core/lang/*/board.json`.
+   - DESIGN: §18.9 프롬프트 캐시 카드 문단(토글 없음과 그 이유: 캐시 유지는 하네스의 고정 규칙이다, 안내 한 문장과 분 입력, 효과는 Claude에만), §18.11 세 행, §11.3에서 `cache.keep_alive` 제거와 `SaveChatMinutes`.
+   - 완료 조건 테스트:
+     1. `go test ./cmd/theora -run '^TestConsoleSettings$' -count=1` exit 0. `console_account_cache_test.mjs`가 다음을 단언한다. provider 머리에 전원 토글이 없다. 카드 안내는 `Claude 대화방은 5분 캐시와 답 뒤 [N]분의 KA를 사용합니다.` 한 문장이고, `[N]`은 접근 이름 `대화 캐시 유지 시간`인 숫자 입력으로 기본 10이며, 바꾸면 `/settings/cache`로 `{chat_minutes}`만 자동 저장된다. 저장된 12분은 그대로 보이고, 늦게 온 저장 응답은 그 뒤 편집을 덮지 않으며, 분을 바꾼 뒤 설정을 다시 읽어도 초안이 남는다. Codex 행의 효과는 `—`다. 통계 읽기 실패 뒤에도 문장과 분 입력이 남는다. provider별 캐시 방식 문장은 없다. 같은 테스트의 행 `ConsoleCacheSettings`는 `/settings/cache`가 `{chat_minutes}`만 받아 그 키만 바꾸고 다른 아는 키 원문을 보존하며, `keep_alive` 키·빈 본문·0·61·소수는 400이고 파일을 바꾸지 않음을 확인한다.
+     2. `go test ./core/config -run '^TestConfigWrites$' -count=1` exit 0(`SaveChatMinutes`, 옛 `cache.keep_alive` 키가 있는 파일은 로드에서 버려진다).
+     3. `go test ./core/policy -count=1` exit 0.
+   - TESTS.md: ConsoleSettings 줄에서 provider별 Keep Alive 토글·`keep_alive` 저장을 지우고 안내 한 문장과 분 입력·Claude만의 효과와 `/settings/cache`의 `chat_minutes`를, ConfigWrites 줄에 `SaveChatMinutes`와 `cache.keep_alive` 제거를 쓴다.
+   - 전체 검사는 gate가 한다.
+   - 변경 허용 경로: `core/config/config.go`, `core/config/limits.go`, `cmd/theora/account_switch.go`, `cmd/theora/settings_reload.go`, `cmd/theora/compare.go`, `cmd/theora/run.go`, `cmd/theora/engine_host.go`, `cmd/theora/console_write.go`, `cmd/theora/console_settings.go`, `cmd/theora/console_cache.go`, `cmd/theora/console/console.js.d/56-settings-save.js`, `cmd/theora/console/console.js.d/34-settings.js`, `cmd/theora/console/views.js.d/42-cache.js`, `core/lang/en/board.json`, `core/lang/ja/board.json`, `core/lang/zh-Hans/board.json`, `core/lang/zh-Hant/board.json`, `docs/core/design/18-console.md`, `docs/core/design/11-config.md`, `docs/core/TESTS.md`, `core/config/contracts_test.go`, `core/config/settings_contract_test.go`, `core/config/files_contract_test.go`, `cmd/theora/install_home_contract_test.go`, `cmd/theora/console_route_settings_test.mjs`, `cmd/theora/console_route_focus_test.mjs`, `cmd/theora/console_account_cache_test.mjs`, `cmd/theora/console_account_setup.mjs`, `cmd/theora/console_write_contract_test.go`, `cmd/theora/contracts_test.go`, `core/lang/language_test.go`, `core/policy/tests_test.go`.
