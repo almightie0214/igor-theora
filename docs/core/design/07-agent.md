@@ -20,7 +20,7 @@
 5. 역할의 종료 tool이 검증을 통과하면 끝낸다. 일반 tool 오류·종료 인자 오류는 tool 결과로 돌려주고 계속한다. implementer의 submit 범위 보완·원인 판정 안내와 lane 합류 안내도 비종료이며, 이 경우 응답의 남은 호출은 실행하지 않고 다음 모델 응답을 받는다.
 6. 성공한 쓰기의 규칙 알림을 모아 다음 요청 전에 넣고, 무진전·예산을 검사한 뒤 반복한다.
 
-호출 없는 응답에는 tool 또는 그 역할의 종료 tool을 §7.3 표의 이름으로 요구하는 엔진 알림(§7.8)을 넣는다. lane은 `submit`만 적는다. 연속 두 번이면 `no_progress`다. `incomplete`는 해당 응답의 마지막 assistant message와 실행하지 않은 호출을 대화에서 빼고 출력을 나누라고 한 번 안내한다. 반복되면 `provider_rejected`다. 실패 상태는 기본 `provider_rejected`, context 초과는 `budget_exhausted`다. 전송 계층의 일시 장애는 `provider_unavailable`, 부모 context 취소는 `interrupted`로 구별한다(§8).
+종료 tool이 `reply` 하나인 역할(designer 대화·briefer)은 completed 응답에 function_call이 없고 assistant message 글을 이은 값이 공백이 아니면 그 글의 `reply`로 끝낸다. 여러 assistant message는 응답 순서대로 빈 줄 하나로 잇고 thinking·reasoning은 넣지 않으며 원문 공백은 유지한다. 결과는 `Result.Kind = "reply"`, `MaestroResult{Action: "reply", Text}`이며 결정 카드·초안 행동은 없다. 엔진 알림을 넣거나 `empty`를 늘리지 않는다. 모델이 사람에게 쓴 답을 버리면 화면·다음 문맥에서 빠지고 같은 답을 다시 쓰게 되기 때문이다. 그 밖의 역할과 글 없는 응답에는 tool 또는 그 역할의 종료 tool을 §7.3 표의 이름으로 요구하는 엔진 알림(§7.8)을 넣는다. lane은 `submit`만 적는다. 연속 두 번이면 `no_progress`다. `incomplete`는 해당 응답의 마지막 assistant message와 실행하지 않은 호출을 대화에서 빼고 출력을 나누라고 한 번 안내한다. 반복되면 `provider_rejected`다. 실패 상태는 기본 `provider_rejected`, context 초과는 `budget_exhausted`다. 전송 계층의 일시 장애는 `provider_unavailable`, 부모 context 취소는 `interrupted`로 구별한다(§8).
 
 원래 `model_response` event는 그대로 남긴다. 다음 요청의 대화에서는 성공한 종료 tool·submit 안내 뒤의 미실행 호출과 incomplete의 미실행 호출을 제외한다. 실행하지 않은 호출을 결과 없는 상태로 다시 보내지 않기 위해서다.
 
@@ -78,9 +78,9 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | `add_goal`·`update_goal` | maestro | `goal` 인자로 `add_goal`은 Goal 객체, `update_goal`은 Goal patch를 받는다. 검증·저장 결과를 돌려주며 비종료다. |
 | `request_run` | maestro | `argv`, `reason`. 비종료. 요청 형식·사람 승인·실행은 §12.4. |
 | `task`·`log`·`usage`·`tell` | briefer | `ref`, log의 `limit?`(기본 30·최대 100), usage의 `goal?`, tell의 `text`. 조회 또는 원문 지시 전달이며 비종료다. |
-| `reply` | briefer | `text`. 브리핑 답으로 종료한다. |
+| `reply` | briefer | `text`. 브리핑 답으로 종료한다. 호출 없는 글 응답도 같은 `reply`다(§7.2). |
 | `save_draft`·`update_card` | designer 대화 | 각각 `design`+`goal`, 또는 `id`+`status?`·`reason?`·`body?`. 검증 결과를 반환하는 비종료 tool이다. |
-| `reply` | designer 대화 | `text`, capability가 있을 때의 `decision?`, `draft_action?`(`review`·`register`). 초안 행동 제안이지 등록·삭제 실행이 아니다. review PASS는 등록하지 않고, register만 사람의 명시적 등록 요청을 나타낸다. 결정 카드 답 턴은 review만 허용한다. 상세 검증은 §20. |
+| `reply` | designer 대화 | `text`, capability가 있을 때의 `decision?`, `draft_action?`(`review`·`register`). 초안 행동 제안이지 등록·삭제 실행이 아니다. review PASS는 등록하지 않고, register만 사람의 명시적 등록 요청을 나타낸다. 결정 카드 답 턴은 review만 허용한다. 호출 없는 글 응답도 같은 `reply`다(§7.2). 상세 검증은 §20. |
 | `submit_digest` | curator | `content`. CheckDigest 통과 때 종료, 거절은 이유를 돌려주고 같은 run에서 재제출한다(§12.7). 다른 tool은 없다. |
 | `submit_cards` | retro | `cards`(0–5개). 구조와 Metrics 근거 검사를 통과하면 종료한다(§12.8). |
 | `submit_check` | checker | `items`(0–20개). 항목별 이름·pass/fail/manual·이유·증거 이름을 검증하고 `Result.Check`로 종료한다. 잘못된 형식은 tool_error 후 계속한다(§12.10). |
@@ -158,6 +158,8 @@ instructions는 run 시작의 사본으로 고정한다. 조립 순서는 하네
 7. `# Finish`: 역할에 맞는 종료 tool.
 
 reviewer packet에는 candidate, diff 통계, gate 요약, touches 밖 변경 목록, allowed 밖 변경과 adjacent 대조를 더한다(§3.5). implementer summary는 여러 줄 전체를 `# Implementer claims`로 넣고 사실이 아니라 검증할 주장이라고 명시한다. notes만으로 리뷰 근거를 전달하지 않는다. 후속 리뷰의 `# Prior findings`는 이전 findings·dispositions와 prior/reraises 의무를 준다(§7.3). 코드 예산 측정이 적용되는 프로젝트의 implementer·reviewer에는 `# Code size budget` 규칙을 붙이며 수치·승인 계약은 §3에서 정한다. Goal review·설계 review·Maestro·briefer·curator·retro·설계 대화 packet은 각각 §12·§20의 별도 입력을 쓴다.
+
+구현 대화를 복원할 때 첫 user packet의 형식과 base를 검증하지만 그 원문을 reviewer의 현재 작업 권한으로 재사용하지 않는다. 새 reviewer packet은 현재 attempt packet에서 조립한다. 재진입 시 현재 등록 Task를 `a.task`로 받아 `taskPacket`이 spec·allowed를 채우고, run 기록에서 읽은 적용할 Operator answer를 함께 전달한다. 따라서 같은 base의 구현 문맥에 예전 범위가 있어도 현재 등록 정보와 답을 가리지 않으며, base가 다른 구현 packet도 reviewer 입력을 대체하지 않는다. 현재 candidate·diff·gate 결과·이전 findings·dispositions는 리뷰 단계에서 더한다. 구현자 summary의 승인 주장은 등록 Task나 Operator answer를 대신하지 않는다.
 
 `cause` packet은 일반 Task·reviewer packet을 덜어 만드는 대신 다음 자료만 고른다. Goal 맥락, Task spec·allowed, `# Cause check`의 직전 candidate(없으면 attempt base)..submit tree 범위와 diff stat, allowed 밖 변경과 submit adjacent 대조, 현재 round의 findings 전부와 이번 dispositions(cause 포함), 판정할 fixed 번호, 질문과 submit_cause 안내다. 질문은 “이 변경이 지적이 비롯된 원인을 닫아서 지적의 규칙이 적용되는 어디에서도 더 실패하지 않는가”이며, 지적된 입력·줄만 막고 깨진 가정·규칙이 다른 호출 지점·형제 경로에 남아도 미해결이다. gate·예산·동기화 리뷰·implementer claims·이전 attempt와 일반 리뷰 지시는 넣지 않는다. allowed·prior 자료 출력과 일반 리뷰 의무를 분리해 자료만 사용하며 attempt packet·독립 리뷰의 원래 findings는 바꾸지 않는다.
 

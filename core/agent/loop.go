@@ -430,6 +430,9 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 	if count > 0 {
 		return false, nil
 	}
+	if l.textReply(items) {
+		return true, nil
+	}
 	l.empty++
 	if l.empty >= 2 {
 		return false, &RunError{Failure: "no_progress", Cause: errors.New("two responses without a tool call")}
