@@ -22,7 +22,7 @@ func (e *Engine) roundStages(ctx context.Context, a *attemptState) error {
 			}
 			if unchangedMergedCapture(a) && !adopted {
 				var err error
-				skip, err = e.mergedCandidatePassed(ctx, a)
+				skip, err = e.candidateChecksPassed(ctx, a, a.mergedTree.PreviousCandidate)
 				if err != nil {
 					return err
 				}

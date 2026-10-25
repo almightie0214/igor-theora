@@ -15,6 +15,7 @@ type PacketInput struct {
 	DiffStat, GateSummary, ImplementerSummary              string
 	Dependencies                                           []PacketDependency
 	GateCommands, RunAllow                                 [][]string
+	TaskChecks                                             [][]string
 	Previous                                               *PreviousAttempt
 	Operator                                               *OperatorAnswer
 	Round                                                  int
@@ -106,6 +107,14 @@ func writePacketGate(b *strings.Builder, in PacketInput) PacketInput {
 		in.GateSummary = "theora.gate.json 없음: 이 저장소에는 검사 명령이 없다. 검사 결과 없이 diff만으로 판정한다."
 	} else {
 		writeCommands(b, in.GateCommands)
+	}
+	if len(in.TaskChecks) > 0 {
+		b.WriteString("\nTask checks:")
+		if in.GateAbsent {
+			b.WriteString(" (gate 없음: 실행하지 않음)")
+		}
+		b.WriteByte('\n')
+		writeCommands(b, in.TaskChecks)
 	}
 	return in
 }

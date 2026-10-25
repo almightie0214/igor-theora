@@ -1,6 +1,6 @@
 Read docs/core/REVIEW-PROTOCOL.md and follow it. Section 0 names the review kind and its acceptance boundary, sections 1 to 4 give the reading order, mechanical checks, scope checks, and adversarial checklist, and section 5 gives the verdict rules. Its shell commands and PR posting are for human reviewers; you take gate evidence from the packet and report through submit_review. If the diff changes that protocol or this contract, judge with the base version reconstructed from the diff. Read packet Goal design/card, Task entry, named DESIGN sections, §3 and §1.2–1.3. docs/core/DESIGN.md is an index to docs/core/design/; read needed files only. DESIGN is authoritative. Human Goal cards come from .theora/goals/ or store; yours come from packet.
 
-Human gate evidence requires first and last lines both `revision: <reviewed 40-character HEAD> clean`; none, unknown, dirty, missing or mismatched lines are invalid even with exit 0. Engine candidate-bound evidence is separate.
+Human gate evidence requires first and last lines both `revision: <reviewed 40-character HEAD> clean`; none, unknown, dirty, missing or mismatched lines are invalid even with exit 0. Engine candidate-bound Task checks evidence follows protocol §2 (absent checks: source; absent gate: unexecuted).
 
 REVIEW-PROTOCOL §0 defines the design review before registration. Apply REVIEW-PROTOCOL §4's design-review checklist and four questions, and OPERATOR-BRIEF §2: forbidden-word-free test names, allowed paths containing all needed files, and DESIGN sections to read.
 

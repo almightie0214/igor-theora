@@ -97,4 +97,13 @@ func checkSummaryOrder(t *testing.T) {
 	if strings.Contains(got, "gate-20-4") {
 		t.Fatal("summary invented an unexecuted command")
 	}
+	for _, exit := range []int{0, 1} {
+		report := Report{Commands: []CommandResult{{Argv: []string{"go", "test"}, Label: "[base]", ExpectFailure: true, ExitCode: exit, Stdout: []byte("--- FAIL: TestRegression\n    check_test.go:1: wrong result\nFAIL\n")}}}
+		got := Summary(report, 21, "", nil)
+		for _, want := range []string{`[base] ["go" "test"]`, fmt.Sprintf("exit %d; expected nonzero exit", exit), "--- FAIL: TestRegression", "check_test.go:1: wrong result", `read_output "gate-21-1"`} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+	}
 }

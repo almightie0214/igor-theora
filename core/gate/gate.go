@@ -18,16 +18,22 @@ const maxOutput = 1 << 20
 // Zero values select a 30 minute timeout and 1 MiB per output stream. Env overrides only allowed variables.
 // Affected selects packages from ChangedFiles when a command uses {affected}; All replaces selection with ./... .
 type Options struct {
-	Timeout      time.Duration
-	OutputLimit  int
-	Env          map[string]string
-	Affected     []string
-	ChangedFiles []string
-	Packages     []string // Always added after affected selection; ignored by All.
-	All          bool
-	LowIntegrity bool // Windows Low token; other platforms reject execution.
-	Stdin        string
-	Observe      func(Progress)
+	Timeout        time.Duration
+	OutputLimit    int
+	Env            map[string]string
+	Affected       []string
+	ChangedFiles   []string
+	Packages       []string // Always added after affected selection; ignored by All.
+	All            bool
+	LowIntegrity   bool // Windows Low token; other platforms reject execution.
+	Stdin          string
+	Observe        func(Progress)
+	CommandOptions []CommandOptions // Indexed by commands, excluding affected selection.
+}
+
+type CommandOptions struct {
+	Label         string
+	ExpectFailure bool
 }
 
 // Result is set exactly once, right after the command is appended.
@@ -134,13 +140,13 @@ func (p *commandProgress) deliver() {
 	}
 }
 
-func (p *commandProgress) wait(cmd *exec.Cmd, closeGroup func() error) error {
+func (p *commandProgress) wait(cmd *exec.Cmd, finish func(error) error) error {
 	if p == nil || p.observe == nil {
-		return errors.Join(cmd.Wait(), closeGroup())
+		return finish(cmd.Wait())
 	}
 	// Wait owns the process lifetime independently of Observe; deliver remaining snapshots before the command Result.
 	done := make(chan error, 1)
-	go func() { done <- errors.Join(cmd.Wait(), closeGroup()) }()
+	go func() { done <- finish(cmd.Wait()) }()
 	for {
 		select {
 		case <-p.ready:
@@ -165,6 +171,8 @@ type CommandResult struct {
 	StdoutTruncated, StderrTruncated bool
 	Duration                         time.Duration
 	Skipped                          string `json:"skipped,omitempty"`
+	Label                            string `json:"label,omitempty"`
+	ExpectFailure                    bool   `json:"expect_failure,omitempty"`
 }
 
 func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Report, error) {
@@ -185,15 +193,19 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Re
 	if err := selectAffected(ctx, dir, commands, opts, &report, steps); err != nil {
 		return report, err
 	}
-	for _, argv := range commands {
+	for i, argv := range commands {
+		var command CommandOptions
+		if i < len(opts.CommandOptions) {
+			command = opts.CommandOptions[i]
+		}
 		p := newCommandProgress(opts, argv, len(report.Commands)+1, steps, report.Affected)
 		expanded, uses := expandAffected(argv, report.Affected)
 		if uses && len(report.Affected) == 0 {
-			report.Commands = append(report.Commands, CommandResult{Argv: append([]string(nil), argv...), Skipped: "no affected packages"})
+			report.Commands = append(report.Commands, CommandResult{Argv: append([]string(nil), argv...), Skipped: "no affected packages", Label: command.Label, ExpectFailure: command.ExpectFailure})
 			p.emit(&report.Commands[len(report.Commands)-1])
 			continue
 		}
-		result, err := runCommand(ctx, dir, expanded, opts, p)
+		result, err := runCommand(ctx, dir, expanded, opts, p, command)
 		report.Commands = append(report.Commands, result)
 		p.emit(&report.Commands[len(report.Commands)-1])
 		if err != nil {
@@ -275,12 +287,12 @@ func expandAffected(argv, packages []string) ([]string, bool) {
 
 // Cancellation and timeout errors support errors.Is with the context error.
 func RunCommand(ctx context.Context, dir string, argv []string, opts Options) (CommandResult, error) {
-	return runCommand(ctx, dir, argv, opts, nil)
+	return runCommand(ctx, dir, argv, opts, nil, CommandOptions{})
 }
 
-func runCommand(ctx context.Context, dir string, argv []string, opts Options, p *commandProgress) (CommandResult, error) {
+func runCommand(ctx context.Context, dir string, argv []string, opts Options, p *commandProgress, command CommandOptions) (CommandResult, error) {
 	started := time.Now()
-	result := CommandResult{Argv: append([]string(nil), argv...), ExitCode: -1}
+	result := CommandResult{Argv: append([]string(nil), argv...), ExitCode: -1, Label: command.Label, ExpectFailure: command.ExpectFailure}
 	opts, err := checkedOptions(opts)
 	if err != nil {
 		return result, err
@@ -302,7 +314,17 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 	cmd.WaitDelay = time.Second
 	group, err := startProcess(ctx, cmd, opts.LowIntegrity, false, false)
 	if err == nil {
-		err = p.wait(cmd, group.close)
+		err = p.wait(cmd, func(err error) error {
+			if command.ExpectFailure && ctx.Err() == nil {
+				var exit *exec.ExitError
+				if errors.As(err, &exit) && exit.ExitCode() != 0 {
+					err = nil
+				} else if err == nil {
+					err = fmt.Errorf("regression check passes without fix")
+				}
+			}
+			return errors.Join(err, group.close())
+		})
 		result.ExitCode = cmd.ProcessState.ExitCode()
 	}
 	result.Stdout, result.Stderr = stdout.data, stderr.data

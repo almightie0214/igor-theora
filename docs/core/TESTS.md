@@ -17,7 +17,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RoleInstructions — 프로젝트의 명시적 하네스·역할 대체와 Theora 전용 규칙·엔진 tool 안내를 출처 경계대로 조립하고 designer에는 worktree 전용 공용 안내를 제외하고 cause에는 reviewer 계약 없이 자기 계약·하네스·공용 도구 안내만 붙이고 checker에는 하네스 없이 자기 계약과 코드 상수 tool 안내를 붙이며 읽을 수 없는 필수 계약으로 run을 시작하지 않는다. — DESIGN §7.7·§12
 - RoleFiles — 저장소 역할 계약과 skill은 지정 길이·형식 및 역할별 권한·작업·검증 보고 규칙을 지키며 checker 계약은 착륙 뒤 항목 선정·증거 기반 pass/fail/manual·이전 실패 재확인·코드 수정 금지를 지키며 cause 계약은 fixed 원인 판정·읽기 전용·submit_cause 경계를 지키고 designer tools에는 Theora 콘솔 경로의 `theora://` 표기와 `theora project list`의 이름을 쓰는 `?project=<name>` 안내가 있다. — DESIGN §12·§20.9
 - SkillLoading — 역할의 유효한 skill만 정해진 순서·개수로 제공하고 skill 호출은 안내를 읽을 뿐 권한을 늘리지 않는다. — DESIGN §7.7·§12
-- Packet — 작업 packet은 Goal·Task·의존 결과·저장소·이전 시도·현재 round를 구분해 전달하며 이전 시도 지적을 현재 disposition 의무로 만들지 않는다. cause packet은 Goal·Task·허용 경로·판정 diff·범위 대조·직전 지적과 dispositions·fixed 번호·판정 질문만 싣는다. 범위 밖 파일은 `_test.go`·`_test.mjs`·`_test.js`를 test로, allowed 생산 파일과 같은 디렉터리를 same-dir로, 나머지를 other로 분류해 §3.5 근거와 대조한다. — DESIGN §7.7·§7.8·§3.5
+- Packet — 작업 packet은 Goal·Task·의존 결과·저장소·이전 시도·현재 round를 구분해 전달하며 이전 시도 지적을 현재 disposition 의무로 만들지 않는다. implementer·reviewer의 Repository는 값이 있을 때 Gate commands 다음 Task checks argv를 쓰고 gate가 없으면 미실행을 표시한다. cause packet은 Goal·Task·허용 경로·판정 diff·범위 대조·직전 지적과 dispositions·fixed 번호·판정 질문만 싣는다. 범위 밖 파일은 `_test.go`·`_test.mjs`·`_test.js`를 test로, allowed 생산 파일과 같은 디렉터리를 same-dir로, 나머지를 other로 분류해 §3.5 근거와 대조한다. — DESIGN §7.7·§7.8·§3.5
 - AgentLoop — 실제 요청 Instructions·Tools는 이어받기 판정과 같은 RequestFrame으로 조립한 Spec의 고정 사본을 사용하고, 준비 뒤 계약·skill 변경도 그 run의 사본을 바꾸지 않으며 다음 run은 새 사본을 읽고, ContinuationFits는 loop와 같은 창 필요량 및 전체 이미지 상한으로 판정하며, ChangedReads는 결과가 남은 read_file·list_dir만 같은 인자로 다시 실행해 다르거나 오류인 경로를 알린다. 응답의 호출을 순서대로 실행하고 종료 tool 뒤 호출은 실행하거나 다음 대화에 넣지 않으며, 직전 본 응답(compaction delta 제외, engine이 넘긴 이전 run 상태 포함)이 판정 조건을 만족하면 모델·계정·앞부분·본 요청 간격으로 끊김과 이유(압축은 compaction) 또는 간격 구간 적중을 직전 Input과 함께 model_response에 남긴다. 모든 본 응답은 판정 여부와 무관하게 Cache.Add의 비용 합을 남기며 끊김에는 reinput을 더한다. implementer의 tool·delegate·Join 대기 시작 시 마지막 본 응답에 캐시 TTL이 있으면 마지막 본 요청·실제 송신 값으로 주기적 Refresh와 ka_* 비용을 기록하고 사용량만 더하며, 성공 뒤 첫 본 응답도 직전 본 요청과 판정한다. 도구 대기는 마지막 본 요청 뒤 Refresh 요청·응답 쌍의 비용을 누계하고 응답·사용량이 없으면 최대 비용으로 세며 다음 적중 비용까지 예산 안일 때만 보내고 비용 상한 note 뒤 멈춘다. 실패·결과 없는 전송 뒤에는 같은 원본으로 재시작하지 않으며 새 본 요청만 예산을 새로 연다. 그 사이 5분 이상 지났고 같은 target·앞부분을 이은 캐시 적중 중 응답 TTL이 5m이고 마지막 성공 Refresh 시작 뒤 5분 미만에 시작한 요청만 ka_kept_tokens로 남기며 계정·접두 변경·만료된 Refresh·빈 TTL은 제외한다. 성공한 도구 Refresh 뒤 실제 압축을 거친 같은 target의 5분 이후 양수 캐시 읽기에도 기여가 없고 compaction 원인은 남는다. provider 오류는 note 뒤 worker를 끝내고 모든 호출 종료 경로에서 cancel·join하며, Refresh 요청·응답·오류 note의 저장 실패는 internal_error로 run을 끝낸다. 대화방의 지정 폴더 밖 목록·비신뢰 읽기(search 포함)·MCP·주입 감지는 첫 오염 전환에만 source·call_id를 담은 assistant_exposed note를 남기며 저장 실패는 internal_error로 끝나고 지정 폴더 안 일반 읽기·메모리 읽기는 기록하지 않는다. — DESIGN §7.2·§7.6·§12.6
 - RunLimits — step cap 없이 캐시 입력을 뺀 토큰·실행 시간·무진전·거부 한도를 적용하고, reply 역할(designer·briefer)의 호출 없는 글 응답은 assistant message만 순서대로 빈 줄로 이어 원문 공백을 유지한 답으로 끝내며, provider 실패·context 초과·취소를 해당 실패로 돌려준다. — DESIGN §7.2·§7.6
 - SubmitContract — implement와 review의 종료 결과는 summary·검증 근거·현재 지적별 disposition 및 prior 판정의 유효성을 검사한 뒤에만 받아들인다. cause의 submit_cause는 지정된 fixed 번호만 정확히 한 번씩 덮고 미해결 reason은 증상만 막음으로 시작해야 하며 submit 확인 hook은 부모 loop context를 받는다. — DESIGN §7.3·§12
@@ -112,6 +112,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ProviderAdmission — 일시 장애는 backoff만 걸고 인증 거부만 해당 provider 자격 변경까지 새 요청을 멈추며 Refresh는 admission 상태를 바꾸지 않는다. — DESIGN §4.4·§8.6
 - GateDefinition — attempt base와 병합 head의 gate 정의를 각각 사용하고 없음은 gate 없이 review로 보내되 읽기·파싱 오류를 없음으로 숨기지 않는다. — DESIGN §4.3·§6
 - GateFeedback — gate의 명령별 진행·요약·실패 발췌와 원문 참조를 기록하고 affected·통과 패키지 생략은 검증된 범위만 건너뛴다. — DESIGN §4.3·§6
+- GateTaskChecks — 후보 gate는 정의 명령 뒤 Task checks를 같은 결과·원문 경로로 실행하고 첫 실패에서 멈추며, 정의 없음·병합 tree·통과 패키지 재사용 판단에서 제외하고 무변경 후보의 gate 재사용은 검사 입력 키가 같을 때만 허용한다. — DESIGN §4.8·§6.1·§6.4·§7.7
 - SubmitScope — 후보의 실제 변경을 allowed·adjacent와 대조해 범위 밖 변경을 reviewer에게 알리고 재기동에도 같은 검사 근거를 전달한다. — DESIGN §3.5·§4.3
 - CodeBudget — 후보·병합 tree의 실제 코드 예산을 게시 전에 검사하고 권한 있는 증액·구조 오류 수정만 허용하며 원본 예산 파일의 임의 변경을 거부한다. — DESIGN §3.1·§3.4
 - BudgetGrant — 예산 때문에 멈춘 작업은 유효한 증액으로 같은 작업을 잇고 재시도에서 지난 임시 증액을 새 권한으로 되살리지 않는다. — DESIGN §7.6·§3.6·§12.4
@@ -156,10 +157,10 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/gate
 
-- GateCommands — 명령은 지정 디렉터리·리터럴 argv로 순서대로 실행되고 첫 실패에서 멈춘다. — DESIGN §6
+- GateCommands — 명령은 지정 디렉터리·리터럴 argv로 순서대로 실행되고 첫 실패에서 멈추며, 명령별 기대 exit≠0은 실제 nonzero 종료만 수용하고 시작 오류·취소·timeout은 수용하지 않으며 표지·기대값을 결과와 진행에 남긴다. — DESIGN §6
 - GateAffected — affected는 현재 정의의 placeholder만 결정된 패키지로 확장하며 빈 결과는 해당 명령을 생략하고 실패·잘림은 gate 실패다. — DESIGN §6
 - GateProcess — 전체 명령 목록의 deadline이나 취소는 자식 process tree를 끝내고 출력 핸들이 남아도 반환을 무기한 막지 않으며, desktop 실행은 창을 보이고 launcher가 먼저 끝나도 stop이 그 그룹(손자 포함)을 끝내고 launcher를 회수하며 두 번째 stop은 아무것도 하지 않는다. 배경 Start는 지정 cwd·허용 환경·출력을 적용하고 조기 종료를 Done으로 알리며 Stop은 손자까지 끝내고 exit 오류를 반환하지 않으며 재호출은 무동작이다. — DESIGN §6
-- GateOutput — 출력은 정해진 상한·생략량과 UTF-8 경계를 지키며 진행·명령 종료·실패 요약과 원문 읽기를 제공한다. — DESIGN §6·§4.3·§7.4
+- GateOutput — 출력은 정해진 상한·생략량과 UTF-8 경계를 지키며 진행·명령 종료·실패 요약과 원문 읽기를 제공하고, 표지와 기대 exit를 표시하며 nonzero 기대 명령은 기대 충족 여부와 무관하게 발췌를 남긴다. — DESIGN §6·§4.3·§7.4
 - GateEnvironment — gate 자식은 표준 범주(Windows 시스템·프로필, POSIX 사용자·locale, XDG 기본 디렉터리)와 실행 공통·명시적 예외 변수만 상속하고 호출자 덮어쓰기를 중복 없이 적용하며 THEORA_BUDGET_FILE은 명시적으로 전달한 값만 쓴다. — DESIGN §6.6
 
 GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으로 검사하지 않는다. 소스 리뷰는 `Start`와 `StartDesktop`이 모두 소유자 수명 옵션을 켜고 Windows 실행기의 같은 `endWithOwner` 경로로 `KILL_ON_JOB_CLOSE`를 설정하는지 확인한다. Windows 엔진 강제 종료 뒤 serve 자손이 남지 않는지 확인하는 일은 착륙 뒤 운영자 관찰이며 리뷰 전 필수 검사가 아니다.

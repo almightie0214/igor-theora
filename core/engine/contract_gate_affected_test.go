@@ -3,9 +3,13 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -127,5 +131,168 @@ func checkGateRecord(t *testing.T, f *fixture, run store.Run, want gate.Report) 
 	}
 	if !reflect.DeepEqual(results, want.Commands) {
 		t.Fatalf("raw results=%+v want=%+v", results, want.Commands)
+	}
+}
+
+func TestGateTaskChecks(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"pass", "check_failure", "gate_failure", "absent", "merged"} {
+		t.Run(mode, func(t *testing.T) { checkTaskChecks(t, mode) })
+	}
+	for _, mode := range []string{"same", "argv", "file", "base", "reason", "order"} {
+		t.Run("unchanged_"+mode, func(t *testing.T) { checkUnchangedChecks(t, mode) })
+	}
+	t.Run("packages", checkTaskCheckPackages)
+}
+
+func checkTaskChecks(t *testing.T, mode string) {
+	t.Parallel()
+	tasks := oneTask()
+	tasks[0].Checks = [][]string{gateArgs("pass"), gateArgs("pass")}
+	if mode == "check_failure" {
+		tasks[0].Checks[0] = gateArgs("fail")
+	}
+	f := newFixture(t, tasks, nil)
+	f.e.deps.Limits.MaxAttempts, f.e.deps.Limits.MaxFixRounds = 1, 1
+	if mode == "gate_failure" {
+		f.setGate(gateArgs("fail"))
+	}
+	if mode == "absent" {
+		if err := os.Remove(filepath.Join(f.dir, "theora.gate.json")); err != nil {
+			t.Fatal(err)
+		}
+		f.base = f.commit(nil)
+		f.moveMain(f.base)
+	}
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requireText(t, requestText(req), "Task checks:", `["fixture","pass"]`)
+		if mode == "absent" {
+			requireText(t, requestText(req), "(gate 없음: 실행하지 않음)")
+		}
+		return writeSubmit("t1.txt", "candidate\n"), nil
+	})
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 1 {
+			requireText(t, req.Items[len(req.Items)-1].Output, "gate passed", "showing 1-2")
+			return passReview(), nil
+		}
+		requireText(t, requestText(req), "Task checks:")
+		if mode == "absent" {
+			requireText(t, requestText(req), "(gate 없음: 실행하지 않음)")
+			return passReview(), nil
+		}
+		rows := runsAt(f.runs("t1"), "gate")
+		requireText(t, requestText(req), fmt.Sprintf(`read_output "gate-%d-3"`, rows[0].ID))
+		if mode == "merged" {
+			f.moveMain(f.commit(map[string]string{"external.txt": "moved\n"}))
+		}
+		return response(toolCall("read_output", map[string]any{"call_id": fmt.Sprintf("gate-%d-2", rows[0].ID)})), nil
+	})
+	failed := mode == "check_failure" || mode == "gate_failure"
+	if failed {
+		f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+	} else {
+		f.done()
+	}
+	if failed && (runsAt(f.runs("t1"), "gate")[0].Failure != graph.GateFailed || f.provider.count("t1/reviewer") != 0) {
+		t.Fatal("failed task check reached reviewer")
+	}
+	checkTaskCheckRuns(t, f, mode)
+}
+
+func checkTaskCheckRuns(t *testing.T, f *fixture, mode string) {
+	rows := runsAt(f.runs("t1"), "gate")
+	if mode == "absent" {
+		if len(rows) != 0 {
+			t.Fatal("checks ran without a gate", rows)
+		}
+		return
+	}
+	commands := append([][]string{gateArgs("pass")}, f.task("t1").Checks...)
+	if mode == "gate_failure" {
+		commands = [][]string{gateArgs("fail")}
+	}
+	wantRuns := 1
+	if mode == "merged" {
+		wantRuns = 2
+	}
+	if len(rows) != wantRuns {
+		t.Fatal("gate runs", rows)
+	}
+	for i, run := range rows {
+		var result struct {
+			ChecksKey string `json:"checks_key"`
+		}
+		if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
+			t.Fatal(err)
+		}
+		if i == 1 {
+			commands = [][]string{gateArgs("pass")}
+			if result.ChecksKey != "" || !integrationGate(run) {
+				t.Fatal("task checks leaked into merged gate", run)
+			}
+		} else if len(result.ChecksKey) != 64 {
+			t.Fatal("missing checks key", run)
+		}
+		want, err := (scriptGate{}).Run(f.ctx, f.dir, commands, gate.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkGateRecord(t, f, run, want)
+	}
+}
+
+func checkUnchangedChecks(t *testing.T, mode string) {
+	t.Parallel()
+	tasks := oneTask()
+	tasks[0].Checks = [][]string{gateArgs("pass")}
+	f := newFixture(t, tasks, nil)
+	_, a := seedTaskImplementRun(t, f, "t1")
+	if err := f.e.implement(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	a.submit.Adjacent = []agent.Adjacent{{File: "a.go", Rule: "2a", Reason: "cause"}, {File: "b.go", Rule: "2a", Reason: "cause"}}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	a.entry = "capture"
+	if err := f.e.roundStages(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	previous := a.candidate
+	changeTaskCheckInput(f, a, mode)
+	a.round, a.entry, a.fromReview = 2, "capture", true
+	if err := f.e.roundStages(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	want := 1
+	if mode == "argv" || mode == "file" || mode == "base" {
+		want = 2
+	}
+	rows := runsAt(f.runs("t1"), "gate")
+	if len(rows) != want {
+		t.Fatalf("gate runs=%d want=%d: %+v", len(rows), want, rows)
+	}
+	if a.candidate != previous {
+		t.Fatal("test unexpectedly changed candidate")
+	}
+	if want == 2 && rows[0].CandidateCommit != rows[1].CandidateCommit {
+		t.Fatal("checks were not rerun on the same candidate")
+	}
+}
+
+func changeTaskCheckInput(f *fixture, a *attemptState, mode string) {
+	switch mode {
+	case "argv":
+		a.task.Checks = append(a.task.Checks, gateArgs("pass"))
+	case "file":
+		a.submit.Adjacent[0].File = "c.go"
+	case "base":
+		a.base = f.commit(map[string]string{"external.txt": "new base\n"})
+		f.moveMain(a.base)
+	case "reason":
+		a.submit.Adjacent[0].Reason = "clearer cause"
+	case "order":
+		a.submit.Adjacent[0], a.submit.Adjacent[1] = a.submit.Adjacent[1], a.submit.Adjacent[0]
 	}
 }

@@ -2,9 +2,12 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -165,16 +168,69 @@ func (e *Engine) checkHeadSync(ctx context.Context, a *attemptState) error {
 	return nil
 }
 
-func succeededCandidate(runs []store.Run, candidate string) bool {
+func succeededCandidate(runs []store.Run, candidate string, checksKey ...string) bool {
 	for _, run := range runs {
 		if run.Stage == "gate" && !integrationGate(run) && run.Status == "succeeded" && run.CandidateCommit == candidate {
-			return true
+			if len(checksKey) == 0 {
+				return true
+			}
+			var value struct {
+				ChecksKey string `json:"checks_key"`
+			}
+			if json.Unmarshal([]byte(run.Result), &value) == nil && value.ChecksKey == checksKey[0] {
+				return true
+			}
 		}
 	}
 	return false
 }
 
 func (e *Engine) candidatePassed(ctx context.Context, a *attemptState) (bool, error) {
+	return e.candidateChecksPassed(ctx, a, a.candidate)
+}
+
+func (e *Engine) candidateChecksPassed(ctx context.Context, a *attemptState, candidate string) (bool, error) {
+	key, err := candidateChecksKey(a)
+	if err != nil {
+		return false, err
+	}
 	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
-	return succeededCandidate(runs, a.candidate), err
+	return succeededCandidate(runs, candidate, key), err
+}
+
+func candidateChecksKey(a *attemptState) (string, error) {
+	type pair struct {
+		File  string   `json:"file"`
+		Check []string `json:"check"`
+	}
+	pairs := []pair{}
+	if a.submit != nil {
+		data, err := json.Marshal(a.submit.Adjacent)
+		if err != nil {
+			return "", err
+		}
+		var entries []struct {
+			pair
+			Rule string `json:"rule"`
+		}
+		if err := json.Unmarshal(data, &entries); err != nil {
+			return "", err
+		}
+		for _, entry := range entries {
+			if entry.Rule == "2a" && !strings.HasSuffix(entry.File, "_test.go") && !strings.HasSuffix(entry.File, "_test.mjs") && !strings.HasSuffix(entry.File, "_test.js") {
+				pairs = append(pairs, entry.pair)
+			}
+		}
+	}
+	sort.Slice(pairs, func(i, j int) bool { return pairs[i].File < pairs[j].File })
+	checks := append([][]string{}, a.task.Checks...)
+	data, err := json.Marshal(struct {
+		Checks   [][]string `json:"checks"`
+		Adjacent []pair     `json:"adjacent"`
+		Base     string     `json:"base"`
+	}{checks, pairs, a.base})
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }

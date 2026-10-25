@@ -22,8 +22,8 @@ type gateSkipRecord struct {
 	Diff     string   `json:"diff"`
 }
 
-func candidateGateCheck(a *attemptState, tree string, merged bool, compared []string) bool {
-	return !merged && len(compared) == 0 && filepath.Base(tree) != "integration" && a.candidate != a.base
+func candidateGateCheck(tree string, merged bool, compared []string) bool {
+	return !merged && len(compared) == 0 && filepath.Base(tree) != "integration"
 }
 
 func gateSkipPlan(prior priorGate, base, module string, files []string) (incremental bool, packages []string) {

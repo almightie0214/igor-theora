@@ -160,13 +160,13 @@ instructions는 run 시작의 사본으로 고정한다. 조립 순서는 하네
 
 1. `# Goal`: 제목·spec·설계 위치.
 2. `# Task`: id·제목·spec·allowed, 의존 Task 제목·merged_commit. 의존이 병합됐다는 정보는 현재 수용 조건의 충족 증거가 아니다.
-3. `# Repository`: base_commit·통합 브랜치·gate 명령·run_allow. gate 없음은 검사 통과가 아니라 검사 정의 부재로 표시한다.
+3. `# Repository`: base_commit·통합 브랜치·gate 명령·run_allow. Task `checks`가 있으면 gate 명령 다음 `Task checks:`에 argv 목록을 싣는다. gate 없음은 검사 통과가 아니라 검사 정의 부재로 표시하고 `Task checks:`에도 `(gate 없음: 실행하지 않음)`을 붙인다.
 4. 해당할 때 `# Relevant files`: 새 implement 대화 round 1의 경로·선언 머리만 준다(§12.9).
 5. `# Previous attempt`: failure·이전 summary·salvage·마지막 gate 또는 findings. 이어받은 worktree의 새 대화는 patch 대신 `Inherited worktree: yes (HEAD <12자>, base <12자>)`를 쓴다. findings는 reference only이며 현재 RoundMessage에 Findings가 없으면 dispositions는 빈 배열이라고 명시한다.
 6. 해당할 때 `# Operator answer`: 질문과 답.
 7. `# Finish`: 역할에 맞는 종료 tool.
 
-reviewer packet에는 candidate, diff 통계, gate 요약, touches 밖 변경 목록, allowed 밖 변경과 adjacent 대조를 더한다(§3.5). implementer summary는 여러 줄 전체를 `# Implementer claims`로 넣고 사실이 아니라 검증할 주장이라고 명시한다. notes만으로 리뷰 근거를 전달하지 않는다. 후속 리뷰의 `# Prior findings`는 이전 findings·dispositions를 주고 해결 기준은 `roles/reviewer/agent.md`의 "Prior findings and dispositions" 절을 가리킨다(제출 구조는 §7.3). 코드 예산 측정이 적용되는 프로젝트의 implementer·reviewer에는 `# Code size budget` 규칙을 붙이며 수치·승인 계약은 §3에서 정한다. Goal review·설계 review·Maestro·briefer·curator·retro·설계 대화 packet은 각각 §12·§20의 별도 입력을 쓴다.
+reviewer packet에는 candidate, diff 통계, gate 요약, touches 밖 변경 목록, allowed 밖 변경과 adjacent 대조를 더한다(§3.5). `Gate results:`는 Task `checks` 결과도 gate 파일 명령과 같은 형식으로 싣고 원문을 `read_output`으로 참조한다. 리뷰어는 이 후보에 묶인 결과로 완료 조건 검사의 실행을 확인하며 `checks`가 없는 Task는 소스로 확인한다. implementer summary는 여러 줄 전체를 `# Implementer claims`로 넣고 사실이 아니라 검증할 주장이라고 명시한다. notes만으로 리뷰 근거를 전달하지 않는다. 후속 리뷰의 `# Prior findings`는 이전 findings·dispositions를 주고 해결 기준은 `roles/reviewer/agent.md`의 "Prior findings and dispositions" 절을 가리킨다(제출 구조는 §7.3). 코드 예산 측정이 적용되는 프로젝트의 implementer·reviewer에는 `# Code size budget` 규칙을 붙이며 수치·승인 계약은 §3에서 정한다. Goal review·설계 review·Maestro·briefer·curator·retro·설계 대화 packet은 각각 §12·§20의 별도 입력을 쓴다.
 
 구현 대화를 복원할 때 첫 user packet의 형식과 base를 검증하지만 그 원문을 reviewer의 현재 작업 권한으로 재사용하지 않는다. 새 reviewer packet은 현재 attempt packet에서 조립한다. 재진입 시 현재 등록 Task를 `a.task`로 받아 `taskPacket`이 spec·allowed를 채우고, run 기록에서 읽은 적용할 Operator answer를 함께 전달한다. 따라서 같은 base의 구현 문맥에 예전 범위가 있어도 현재 등록 정보와 답을 가리지 않으며, base가 다른 구현 packet도 reviewer 입력을 대체하지 않는다. 현재 candidate·diff·gate 결과·이전 findings·dispositions는 리뷰 단계에서 더한다. 구현자 summary의 승인 주장은 등록 Task나 Operator answer를 대신하지 않는다.
 

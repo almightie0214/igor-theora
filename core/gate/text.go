@@ -18,10 +18,17 @@ func Summary(report Report, runID int64, skipped string, runErr error) string {
 	}
 	for i, command := range report.Commands {
 		id := fmt.Sprintf("gate-%d-%d", runID, i+1)
-		fmt.Fprintf(&out, "%q: exit %d; stdout %d bytes; stderr %d bytes; read_output %q\n", command.Argv, command.ExitCode, len(command.Stdout), len(command.Stderr), id)
+		if command.Label != "" {
+			out.WriteString(command.Label + " ")
+		}
+		expected := ""
+		if command.ExpectFailure {
+			expected = "; expected nonzero exit"
+		}
+		fmt.Fprintf(&out, "%q: exit %d%s; stdout %d bytes; stderr %d bytes; read_output %q\n", command.Argv, command.ExitCode, expected, len(command.Stdout), len(command.Stderr), id)
 		if command.Skipped != "" {
 			out.WriteString(command.Skipped + "\n")
-		} else if command.ExitCode != 0 {
+		} else if command.ExitCode != 0 || command.ExpectFailure {
 			text := string(command.Stdout) + "\n" + string(command.Stderr)
 			var lines []string
 			if len(command.Argv) >= 2 && command.Argv[0] == "go" && command.Argv[1] == "test" {

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"reflect"
 	"testing"
@@ -73,5 +74,44 @@ func caseGateSkipPlan(t *testing.T) {
 	}
 	if incremental, _ := gateSkipPlan(prior, "base", "", nil); incremental {
 		t.Fatal("missing module used incremental selection")
+	}
+}
+
+type taskCheckPackagesGate struct {
+	commands [][]string
+	opts     gate.Options
+}
+
+func (g *taskCheckPackagesGate) Run(_ context.Context, _ string, commands [][]string, opts gate.Options) (gate.Report, error) {
+	g.commands, g.opts = commands, opts
+	return gate.Report{Affected: []string{"./passed", "./missing"}, Commands: []gate.CommandResult{
+		{Argv: []string{"select"}},
+		{Argv: []string{"go", "test", "./passed", "./missing"}, Stdout: []byte("ok example.org/project/passed 0.01s\n? example.org/project/missing [no test files]\n")},
+		{Argv: []string{"go", "test", "./check"}, ExitCode: 1, Stdout: []byte("ok example.org/project/missing 0.01s\nFAIL example.org/project/check 0.01s\n")},
+	}}, nil
+}
+
+func checkTaskCheckPackages(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	f.base = f.commit(map[string]string{"go.mod": "module example.org/project\n", "theora.gate.json": `{"affected":["select"],"commands":[["go","test","{affected}"]]}`})
+	f.moveMain(f.base)
+	first := f.commit(map[string]string{"a.go": "first\n"})
+	g := &taskCheckPackagesGate{}
+	f.e.deps.Gate = g
+	a := &attemptState{task: f.task("t1"), worktree: f.dir, base: f.base, candidate: first}
+	a.task.Checks = [][]string{{"go", "test", "./check"}}
+	if _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	a.candidate = f.commit(map[string]string{"b.go": "next\n"})
+	if _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(g.opts.ChangedFiles, []string{"b.go"}) || !reflect.DeepEqual(g.opts.Packages, []string{"./missing"}) {
+		t.Fatalf("checks changed package reuse: %+v", g.opts)
+	}
+	if !reflect.DeepEqual(g.commands, [][]string{{"go", "test", "{affected}"}, {"go", "test", "./check"}}) {
+		t.Fatal("task checks were not appended", g.commands)
 	}
 }

@@ -35,6 +35,7 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 	}
 	a.packet.TaskID, a.packet.TaskTitle, a.packet.TaskSpec = a.task.ID, a.task.Title, a.task.Spec
 	a.packet.Allowed = a.task.Allowed
+	a.packet.TaskChecks = a.task.Checks
 	branch, err := e.goalRef(a.task.GoalID)
 	if err != nil {
 		return err
@@ -344,7 +345,7 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 }
 
 func (e *Engine) checkedGate(ctx context.Context, a *attemptState, path, commit string, merged bool, compared ...string) error {
-	candidateGate := candidateGateCheck(a, path, merged, compared)
+	candidateGate := candidateGateCheck(path, merged, compared)
 	events := &gateEvents{engine: e, ctx: context.WithoutCancel(ctx), runID: a.runID}
 	report, skipped, runErr := e.runGate(ctx, a, path, commit, compared, candidateGate, events.observe)
 	for _, command := range report.Commands[events.delivered:] {
@@ -364,24 +365,32 @@ func (e *Engine) checkedGate(ctx context.Context, a *attemptState, path, commit 
 		StderrTruncated bool     `json:"stderr_truncated"`
 		OutputEvent     int      `json:"output_event"`
 		Skipped         string   `json:"skipped,omitempty"`
+		Label           string   `json:"label,omitempty"`
+		ExpectFailure   bool     `json:"expect_failure,omitempty"`
 	}
 	commands := make([]commandRecord, 0, len(report.Commands))
 	for index, command := range report.Commands {
 		commands = append(commands, commandRecord{Argv: command.Argv, ExitCode: command.ExitCode,
-			StdoutTruncated: command.StdoutTruncated, StderrTruncated: command.StderrTruncated, OutputEvent: index + 1, Skipped: command.Skipped})
+			StdoutTruncated: command.StdoutTruncated, StderrTruncated: command.StderrTruncated, OutputEvent: index + 1, Skipped: command.Skipped, Label: command.Label, ExpectFailure: command.ExpectFailure})
 	}
 	a.gateOutput = gate.Summary(report, a.runID, skippedText, runErr)
 	a.gateReport = report
-	a.result = struct {
-		Commands []commandRecord `json:"commands"`
-		Passed   bool            `json:"passed"`
-		Output   string          `json:"output"`
-		Affected any             `json:"affected,omitempty"`
-		Skipped  *gateSkipRecord `json:"skipped,omitempty"`
-	}{commands, report.Passed, a.gateOutput, gateAffectedRecord(report.Affected), skipped}
+	checksKey := ""
 	if candidateGate {
-		a.priorGate = &priorGate{runID: a.runID, base: a.base, candidate: a.candidate, report: a.gateReport}
+		var err error
+		checksKey, err = candidateChecksKey(a)
+		if err != nil {
+			return err
+		}
 	}
+	a.result = struct {
+		ChecksKey string          `json:"checks_key,omitempty"`
+		Commands  []commandRecord `json:"commands"`
+		Passed    bool            `json:"passed"`
+		Output    string          `json:"output"`
+		Affected  any             `json:"affected,omitempty"`
+		Skipped   *gateSkipRecord `json:"skipped,omitempty"`
+	}{checksKey, commands, report.Passed, a.gateOutput, gateAffectedRecord(report.Affected), skipped}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -464,7 +473,20 @@ func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit stri
 			opts.Env[key] = dir
 		}
 	}
-	report, err := e.deps.Gate.Run(ctx, path, definition.Commands, opts)
+	commands := append([][]string(nil), definition.Commands...)
+	if candidateGate {
+		commands = append(commands, a.task.Checks...)
+	}
+	report, err := e.deps.Gate.Run(ctx, path, commands, opts)
+	if candidateGate && a.candidate != a.base {
+		fileReport := report
+		count := len(definition.Commands)
+		if definition.UsesAffected() {
+			count++
+		}
+		fileReport.Commands = report.Commands[:min(count, len(report.Commands))]
+		a.priorGate = &priorGate{runID: a.runID, base: a.base, candidate: a.candidate, report: fileReport}
+	}
 	return report, gateSkipped(skipped, report), err
 }
 
@@ -477,7 +499,7 @@ func (e *Engine) gateOptions(ctx context.Context, a *attemptState, definition co
 	if len(compared) == 2 {
 		base, target = compared[0], compared[1]
 	}
-	if candidateGate && a.priorGate != nil && a.priorGate.base == a.base && gateSkipDefinition(definition.Commands) {
+	if candidateGate && a.candidate != a.base && a.priorGate != nil && a.priorGate.base == a.base && gateSkipDefinition(definition.Commands) {
 		files, err := e.deps.Git.ChangedFiles(ctx, a.priorGate.candidate, a.candidate)
 		if err != nil {
 			return opts, nil, err

@@ -104,7 +104,7 @@ func checkMergedRequest(t *testing.T, f *fixture, req codex.Request, fresh bool)
 func assertMergedFixDone(t *testing.T, f *fixture, g *mergedCheck) {
 	merge, next := mergedFixRecord(t, f)
 	runs := f.runs("t1")
-	if merge.Failure != graph.MergedGateFailed || len(g.trees) != 2 || f.task("t1").Attempt != 1 || f.task("t1").MergedCommit != next.Candidate {
+	if merge.Failure != graph.MergedGateFailed || len(g.trees) != 1 || f.task("t1").Attempt != 1 || f.task("t1").MergedCommit != next.Candidate {
 		t.Fatalf("wrong completion: %+v %+v", f.task("t1"), runs)
 	}
 	checkMergedFixRows(t, runs, merge, next)
@@ -118,11 +118,11 @@ func assertMergedFixDone(t *testing.T, f *fixture, g *mergedCheck) {
 
 func checkMergedFixRows(t *testing.T, runs []store.Run, merge store.Run, next *mergedNext) {
 	captures, gates, reviews, merges := runsAt(runs, "capture"), runsAt(runs, "gate"), runsAt(runs, "review"), runsAt(runs, "merge")
-	if len(captures) != 2 || len(gates) != 3 || len(reviews) != 1 || len(merges) != 2 {
+	if len(captures) != 2 || len(gates) != 3 || len(reviews) != 2 || len(merges) != 2 {
 		t.Fatalf("stages repeated or skipped: %+v", runs)
 	}
-	if gates[1].ID != next.GateRun || !integrationGate(gates[2]) || gates[2].BaseCommit != next.Base || gates[2].CandidateCommit != next.Candidate || merges[1].ID >= gates[2].ID || gates[2].Status != "succeeded" {
-		t.Fatal("unchanged merged round did not rerun integration gate")
+	if gates[1].ID != next.GateRun || integrationGate(gates[2]) || gates[2].BaseCommit != next.Base || gates[2].CandidateCommit != next.Candidate || merges[1].ID <= gates[2].ID || gates[2].Status != "succeeded" {
+		t.Fatal("changed base did not reopen candidate gate before review and merge")
 	}
 	var capture attemptRunResult
 	if err := json.Unmarshal([]byte(captures[1].Result), &capture); err != nil || capture.CandidateCommit != next.Candidate {

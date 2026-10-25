@@ -34,6 +34,8 @@ func processChild(args []string) error {
 	switch args[0] {
 	case "mark":
 		return markChild(args)
+	case "killed":
+		return killChild()
 	case "background":
 		data, err := os.ReadFile("input")
 		if err != nil {
@@ -67,13 +69,7 @@ func processChild(args []string) error {
 		_, err = io.Copy(io.Discard, conn)
 		return err
 	case "delay":
-		duration, err := time.ParseDuration(args[1])
-		if err != nil {
-			return err
-		}
-		timer := time.NewTimer(duration)
-		defer timer.Stop()
-		<-timer.C
+		return delayChild(args[1])
 	case "output":
 		fmt.Print(strings.Repeat("o", 2<<20))
 		fmt.Fprint(os.Stderr, strings.Repeat("e", 2<<20))
@@ -81,6 +77,25 @@ func processChild(args []string) error {
 		return fmt.Errorf("unknown child %q", args[0])
 	}
 	return nil
+}
+
+func delayChild(value string) error {
+	duration, err := time.ParseDuration(value)
+	if err != nil {
+		return err
+	}
+	timer := time.NewTimer(duration)
+	defer timer.Stop()
+	<-timer.C
+	return nil
+}
+
+func killChild() error {
+	process, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		return err
+	}
+	return process.Kill()
 }
 
 func treeChild(mode, address string) error {
@@ -118,6 +133,7 @@ func markChild(args []string) error {
 }
 
 func TestGateCommands(t *testing.T) {
+	t.Run("expected exit", checkCommandExpectations)
 	for _, exit := range []int{0, 7} {
 		t.Run(strconv.Itoa(exit), func(t *testing.T) {
 			dir := t.TempDir()
@@ -153,6 +169,66 @@ func TestGateCommands(t *testing.T) {
 	}
 }
 
+func checkCommandExpectations(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode string
+		wantError  string
+	}{
+		{"nonzero", "fail", ""},
+		{"process terminated", "killed", ""},
+		{"zero", "args", "regression check passes without fix"},
+		{"start error", "absent", "execute"},
+		{"cancel", "args", "context canceled"},
+		{"timeout", "delay", "context deadline exceeded"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			argv := childArgs(tc.mode, "1m")
+			if tc.mode == "absent" {
+				argv = []string{filepath.Join(t.TempDir(), "absent")}
+			}
+			if tc.name == "cancel" {
+				cancel()
+			}
+			var observed []CommandResult
+			opts := Options{CommandOptions: []CommandOptions{{Label: "[base]", ExpectFailure: true}}, Observe: func(p Progress) {
+				if p.Result != nil {
+					observed = append(observed, *p.Result)
+				}
+			}}
+			if tc.mode == "delay" {
+				opts.Timeout = time.Millisecond
+			}
+			report, err := Run(ctx, t.TempDir(), [][]string{argv, childArgs("args", "next")}, opts)
+			if (err != nil) != (tc.wantError != "") || (err != nil && !strings.Contains(err.Error(), tc.wantError)) {
+				t.Fatalf("report=%+v err=%v, want %q", report, err, tc.wantError)
+			}
+			checkExpectedReport(t, report, observed, tc.wantError == "")
+			if tc.mode == "fail" && report.Commands[0].ExitCode != 7 {
+				t.Fatal("exit code changed", report.Commands[0])
+			}
+		})
+	}
+}
+
+func checkExpectedReport(t *testing.T, report Report, observed []CommandResult, passed bool) {
+	count := 1
+	if passed {
+		count = 2
+	}
+	if report.Passed != passed || len(report.Commands) != count || len(observed) != count {
+		t.Fatalf("report=%+v observed=%+v", report, observed)
+	}
+	first := report.Commands[0]
+	if first.Label != "[base]" || !first.ExpectFailure || observed[0].Label != "[base]" || !observed[0].ExpectFailure {
+		t.Fatalf("lost metadata: %+v %+v", first, observed)
+	}
+	if passed && (report.Commands[1].Label != "" || report.Commands[1].ExpectFailure || first.ExitCode == 0) {
+		t.Fatalf("metadata shifted or exit changed: %+v", report)
+	}
+}
+
 func TestGateAffected(t *testing.T) {
 	for _, tc := range []struct {
 		name, selected       string
@@ -169,7 +245,7 @@ func TestGateAffected(t *testing.T) {
 			if tc.fail {
 				selector = childArgs("fail")
 			}
-			opts := Options{Affected: selector, ChangedFiles: []string{"old.go", "new.go"}, All: tc.all}
+			opts := Options{Affected: selector, ChangedFiles: []string{"old.go", "new.go"}, All: tc.all, CommandOptions: []CommandOptions{{Label: "[candidate]"}}}
 			if tc.truncated {
 				opts.OutputLimit = 8
 			}
@@ -186,6 +262,10 @@ func TestGateAffected(t *testing.T) {
 			}
 			if err != nil || !report.Passed {
 				t.Fatalf("report=%+v err=%v", report, err)
+			}
+			last := report.Commands[len(report.Commands)-1]
+			if last.Label != "[candidate]" || (!tc.all && report.Commands[0].Label != "") {
+				t.Fatalf("metadata shifted by selector: %+v", report)
 			}
 			checkAffectedResult(t, report, trace, tc.selected, tc.all)
 		})

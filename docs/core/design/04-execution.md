@@ -108,7 +108,7 @@ commit 직후 main head가 base와 다르면 먼저 `capture_sync{from,to,candid
 
 #### 4.3-4 gate
 
-§6의 gate를 Task worktree에서 실행한다. 정의는 attempt base에서 읽는다. 파일이 없을 때만 gate run 없이 review로 가고 capture result에 `gate: "absent"`를 남긴다. 다른 읽기 오류는 오류이며, 정의가 있으면 파싱 실패·빈 commands도 gate run 실패다. 수정 round의 검사 선택과 출력 요약·발췌·원문 참조 규칙은 §6을 따른다.
+§6의 gate를 Task worktree에서 실행한다. 정의는 attempt base에서 읽고 gate 파일 명령을 모두 통과한 뒤 Task `checks`를 순서대로 실행한다. 파일이 없을 때만 `checks`도 실행하지 않고 gate run 없이 review로 가며 capture result에 `gate: "absent"`를 남긴다. 다른 읽기 오류는 오류이며, 정의가 있으면 파싱 실패·빈 commands도 gate run 실패다. 수정 round의 검사 선택과 출력 요약·발췌·원문 참조 규칙은 §6을 따른다.
 
 실패하고 보통 round 수가 `max_fix_rounds`보다 작으면 같은 worktree·같은 implementer 대화에 gate 출력을 붙여 fix round로 간다. 상한이면 `gate_failed`로 attempt를 실패시킨다. `max_fix_rounds`는 최초 구현을 포함한 보통 round 수다. 충돌 round의 별도 한도는 §4.8을 따른다.
 
@@ -311,7 +311,7 @@ run 순서 검사는 `captureWithoutGate`로 `gate: "absent"`가 저장된 captu
 
 #### fix·무변경·병합 tree round
 
-gate·review·병합 tree·원격 필수 검사 실패가 여는 보통 round는 `max_fix_rounds`에 센다. 무변경 fix도 한 round를 쓴다. gate가 연 round에서 변경 없이 submit하면 같은 candidate로 gate를 다시 한다. review가 연 round는 candidate에 이 attempt의 성공 gate 기록이 남아 있을 때만 gate를 건너뛰고 dispositions를 담아 review로 간다. head sync가 candidate를 바꾸면 이 지름길은 쓸 수 없다.
+gate·review·병합 tree·원격 필수 검사 실패가 여는 보통 round는 `max_fix_rounds`에 센다. 무변경 fix도 한 round를 쓴다. gate가 연 round에서 변경 없이 submit하면 같은 candidate로 gate를 다시 한다. review가 연 round는 candidate와 검사 입력이 이 attempt의 성공 후보 gate 기록과 같을 때만 gate를 건너뛰고 dispositions를 담아 review로 간다. 검사 입력은 Task `checks` argv 목록, 정렬한 2a의 (production 파일, `check` argv) 목록, attempt base commit이며, 이 셋의 JSON SHA-256을 후보 gate result의 `checks_key`로 남겨 대조한다. key가 없거나 다르면 같은 candidate라도 gate를 다시 연다. head sync가 candidate·base를 바꾸거나 검사 argv·되돌릴 production 파일이 바뀌면 이 지름길은 쓸 수 없다.
 
 병합 tree gate 실패는 아래 세 조건을 모두 만족할 때 같은 merge run·동일 tree에서 한 번만 새 gate run으로 재실행한다. main 경합으로 merge를 반복해도 재실행 허용량은 하나다.
 
@@ -321,7 +321,7 @@ gate·review·병합 tree·원격 필수 검사 실패가 여는 보통 round는
 
 재실행 전 `merged_gate_rerun{gate_run,packages}` note를 남긴다. 재실행도 실패하거나 대상이 아니면, 보통 round 상한 미만에서는 merge를 `merged_gate_failed`와 `continue{base:H,candidate:M,gate_run}`으로 닫고 같은 attempt·대화의 round+1 implement로 간다. Task는 running 그대로다. 첫 요청 전에 worktree를 M으로 ff-only 이동하며 이미 M 위에 있으면 유지한다. 판정 불가능한 HEAD는 internal_error다. Budget commit이 있으면 그것을 뺀 코드 병합 commit M을 넘긴다. 상한이면 attempt를 소모한다. 원격 필수 검사 실패도 같은 continuation 생성 함수와 round 상한을 쓰며 로컬 gate 정의가 없어도 같다. PR auto-merge 끄기·확인 뒤에 실패 gate run을 기록하고 `candidate`에는 게시 의도의 `code`를 넣는다. 무변경 submit도 한 round를 쓰며, 같은 commit을 다시 게시하면 push 없이 같은 원격 실패가 다음 round를 연다. 원격 검사를 재실행하는 별도 동작은 없고, 일시 실패의 재실행은 사람이 GitHub에서 요청한다. 다음 merge는 auto-merge를 다시 걸어 검사 통과 시 착륙을 기다린다.
 
-그 round에서 변경이 있거나 충돌 commit을 채택했다면 capture sync → 후보 gate → review → merge다. 무변경으로 M을 유지하고 충돌 commit을 채택하지 않았으며 원래 후보 C의 성공 후보 gate 기록이 남아 있으면 후보 gate·review를 생략하고 merge로 간다. capture result에 `skipped: "gate_review_unchanged_after_merged_gate"`를 기록한다. `mergedGateDue`를 유지하므로 H가 그대로여도 merge는 병합 tree gate를 다시 실행한다. 통과 기록이 없으면 후보 gate·review를 생략하지 않는다. 이 무변경 M의 capture sync는 통과 기록과 무관하게 merge에 맡긴다. continue 없이 중단된 merge는 이 지름길이 아니라 §4.3-6부터 다시 판정한다.
+그 round에서 변경이 있거나 충돌 commit을 채택했다면 capture sync → 후보 gate → review → merge다. 무변경으로 M을 유지하고 충돌 commit을 채택하지 않았으며 원래 후보 C와 현재 `checks_key`에 맞는 성공 후보 gate 기록이 남아 있으면 후보 gate·review를 생략하고 merge로 간다. capture result에 `skipped: "gate_review_unchanged_after_merged_gate"`를 기록한다. `mergedGateDue`를 유지하므로 H가 그대로여도 merge는 병합 tree gate를 다시 실행한다. 통과 기록이 없으면 후보 gate·review를 생략하지 않는다. 이 무변경 M의 capture sync는 통과 기록과 무관하게 merge에 맡긴다. continue 없이 중단된 merge는 이 지름길이 아니라 §4.3-6부터 다시 판정한다.
 
 #### 충돌 round와 capture sync 완결
 

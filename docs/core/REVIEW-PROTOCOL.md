@@ -40,7 +40,7 @@ diff가 이 문서나 `roles/reviewer/agent.md`·`roles/reviewer/theora.md`를 �
 
 리뷰 증거용 사람 gate는 전체 테스트를 선택하는 `theora gate --all`을 권한다.
 
-merge 조건의 기계 검사는 `theora gate`(또는 `go run ./cmd/theora gate`) 하나다. 저장소 루트의 `theora.gate.json`을 실행하며(DESIGN §6) build·vet·변경 영향 패키지 테스트(`{affected}`, `--all`이면 전체)·structurecheck(gofmt 포함)·uicheck가 든다. `.go`가 바뀌면 `core/policy`(import 방향, §3.1 줄 수, §3.2 금지 어휘 등 §3.4)가 affected에 든다.
+merge 조건의 기계 검사는 gate다. 사람 쪽 `theora gate`(또는 `go run ./cmd/theora gate`)는 저장소 루트의 `theora.gate.json`을 실행하며(DESIGN §6) build·vet·변경 영향 패키지 테스트(`{affected}`, `--all`이면 전체)·structurecheck(gofmt 포함)·uicheck가 든다. 엔진의 후보 gate는 gate 파일 명령 뒤 Task `checks`를 순서대로 실행해 같은 `Gate results:`에 남기고 첫 실패에서 멈춘다. gate 파일이 없으면 `checks`도 실행하지 않으며 `Task checks:`의 `(gate 없음: 실행하지 않음)`은 통과가 아니다. 병합 tree gate와 사람 쪽 `theora gate`에는 Task `checks`를 덧붙이지 않는다. `.go`가 바뀌면 `core/policy`(import 방향, §3.1 줄 수, §3.2 금지 어휘 등 §3.4)가 affected에 든다.
 
 - 하나라도 실패하면 **그 자체로 `CHANGES_REQUESTED`** 다. 실패 원문을 finding에 붙인다. "Windows에서는 통과한다"는 설명은 Linux 실패를 면제하지 않는다 (DESIGN §3.2: 모든 테스트는 양쪽에서 통과).
 - **명령을 실행할 수 있는 리뷰어**는 PR head에서 직접 돌린다.
@@ -49,7 +49,7 @@ merge 조건의 기계 검사는 `theora gate`(또는 `go run ./cmd/theora gate`
 - **엔진 gate 증거**는 packet의 gate run에 기록된 candidate commit과 결과로 head를 대조한다. 사람 쪽 revision 줄 규칙으로 이를 대체하지 않는다.
 - Goal review run은 이미 main에 들어간 Task들의 병합 범위와 현재 파일을 리뷰하며 새 gate·merge를 실행하지 않는다 (DESIGN §4.9). 이것은 실행해야 할 gate의 생략이나 통과 증거가 아니다. Task 후보 gate와 필요한 병합 tree gate는 그대로 필수이며, 그 결과를 현재 main 전체에 실행한 gate 증거로 대신 쓰지 않는다. Goal review verdict에는 새 gate가 없는 run이라는 점과 입력의 현재 main head·Task별 범위 출처를 적는다. Task 리뷰에서 요구되는 검사 원문의 누락·실패·head 불일치는 위 증거 규칙을 따른다. Goal review packet은 성공한 Task merge run의 범위를 제공하며, 새 gate 결과나 각 Task의 gate 원문을 다시 요구하는 단계가 아니다. `limits.land_gate`는 모르는 키로 버려지며 착륙 gate·설정에 따른 skipped 예외는 없다 (DESIGN §11).
 
-Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제로 있고 그 계약 이름이 `docs/core/TESTS.md`에도 있는지 확인한다 (Goal 리뷰는 Task 세부 리뷰를 반복하지 않고 목적·설계 대비 누락과 Task 간 정합성을 본다). 실행할 수 있으면 `go test ./<pkg>/ -run '<TestName>' -count=1 -v`, 아니면 소스에서 확인한다. 테스트나 TESTS.md 계약 이름이 없거나 `t.Skip`되거나 요구를 단언하지 않으면 blocking.
+Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제로 있고 그 계약 이름이 `docs/core/TESTS.md`에도 있는지 확인한다 (Goal 리뷰는 Task 세부 리뷰를 반복하지 않고 목적·설계 대비 누락과 Task 간 정합성을 본다). `Task checks:`가 있으면 후보와 일치하는 `Gate results:`의 해당 argv·exit·원문 참조로 실제 실행 결과를 확인하고 필요하면 `read_output`으로 읽는다. 구현자 summary나 패키지 `ok` 줄만으로 이름 적힌 테스트의 실행을 추측하지 않는다. `checks`가 없는 Task는 소스에서 확인하며 기존 산문을 소급해 필드로 옮기라고 요구하지 않는다. 테스트나 TESTS.md 계약 이름이 없거나 `t.Skip`되거나 요구를 단언하지 않으면 blocking.
 
 ## 3. 범위 검사
 

@@ -13,6 +13,7 @@ func TestPacket(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"PacketLayout", checkPacketLayout},
+		{"TaskChecks", checkPacketTaskChecks},
 		{"PreviousFindingsAreReference", checkPreviousFindingsAreReference},
 		{"FixedCauseContext", checkFixedCauseContext},
 		{"CausePacketBoundary", checkCausePacketBoundary},
@@ -88,7 +89,7 @@ func checkPacketLayout(t *testing.T) {
 	}
 	for _, input := range []PacketInput{{Role: "implementer"}, {Role: "reviewer", Round: 1}} {
 		packet = BuildPacket(input)
-		for _, absent := range []string{"# Previous attempt", "# Operator answer", "# Changes outside declared touches", "# Prior findings"} {
+		for _, absent := range []string{"# Previous attempt", "# Operator answer", "# Changes outside declared touches", "# Prior findings", "Task checks:"} {
 			if strings.Contains(packet, absent) {
 				t.Errorf("empty packet has optional heading %q", absent)
 			}
@@ -99,6 +100,39 @@ func checkPacketLayout(t *testing.T) {
 		if !strings.Contains(round, want) {
 			t.Errorf("round message missing %q: %s", want, round)
 		}
+	}
+}
+
+func checkPacketTaskChecks(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []struct {
+		role   string
+		absent bool
+	}{
+		{"implementer", false},
+		{"reviewer", false},
+		{"implementer", true},
+		{"reviewer", true},
+	} {
+		t.Run(fmt.Sprintf("%s/gateAbsent=%t", scenario.role, scenario.absent), func(t *testing.T) {
+			packet := BuildPacket(PacketInput{
+				Role: scenario.role, GateAbsent: scenario.absent,
+				GateCommands: [][]string{{"go", "build", "./..."}},
+				TaskChecks:   [][]string{{"go", "test", "./core/engine", "-run", "TestGateTaskChecks", "-count=1"}},
+				RunAllow:     [][]string{{"go"}},
+			})
+			gateLine := "- [\"go\",\"build\",\"./...\"]\n"
+			checksLine := "Task checks:\n"
+			if scenario.absent {
+				gateLine = "(없음: theora.gate.json이 base에 없다)\n"
+				checksLine = "Task checks: (gate 없음: 실행하지 않음)\n"
+			}
+			want := "Gate commands:\n" + gateLine + "\n" + checksLine +
+				"- [\"go\",\"test\",\"./core/engine\",\"-run\",\"TestGateTaskChecks\",\"-count=1\"]\n\nrun_allow:\n"
+			if !strings.Contains(packet, want) {
+				t.Errorf("packet missing repository checks %q:\n%s", want, packet)
+			}
+		})
 	}
 }
 
