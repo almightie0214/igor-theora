@@ -13,60 +13,8 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/store"
 )
-
-func finishChild(ctx context.Context, deps engine.Deps, halted bool, err error) error {
-	var restart *engine.ErrRestartInto
-	if halted || !errors.As(err, &restart) {
-		if cleanErr := clearChildCandidate(ctx, deps); cleanErr != nil {
-			return fmt.Errorf("child cleanup after %v: %w", err, cleanErr)
-		}
-	}
-	if halted {
-		return &engine.ErrRestartInto{}
-	}
-	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
-		return nil
-	}
-	return err
-}
-
-func clearChildCandidate(ctx context.Context, deps engine.Deps) (err error) {
-	revision := engine.BinaryRevision()
-	if deps.Revision != nil {
-		revision = deps.Revision()
-	}
-	if revision == "" || deps.BinaryPath == "" {
-		return nil
-	}
-	cleanup, cancel := deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-	defer cancel()
-	exists, err := deps.Git.CommitExists(cleanup, revision)
-	if err != nil || !exists {
-		return err
-	}
-	return clearCandidateBinary(deps.BinaryPath)
-}
-
-func clearCandidateBinary(binary string) (err error) {
-	// The installing parent owns this lock until it has observed a quick failure or steady operation.
-	// Waiting here would keep that parent from observing this child's exit.
-	release, acquired, err := codex.TryLockFile(binary + ".lock")
-	if err != nil {
-		return err
-	}
-	if !acquired {
-		return errors.New("binary installation in progress")
-	}
-	defer func() { err = errors.Join(err, release()) }()
-	err = os.Remove(binary + ".new")
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
-}
 
 // One worker owns the rounds; a signal during a round only raises a mark, so it is not lost.
 type childSignals struct {
@@ -82,6 +30,7 @@ type childSignals struct {
 	halted        bool
 	stopSeen      bool
 	interrupted   bool
+	replaceSeen   bool
 	now           func() time.Time
 	// all already covers the portal session poll.
 	requests pollRequests
@@ -126,11 +75,33 @@ func (s *childSignals) check() {
 	if s.control() {
 		return
 	}
+	s.consumeReplace()
 	if err := os.Remove(runtimePath(s.project, "quota")); err != nil {
 		return
 	}
 	s.logSignal("quota", "consumed", runtimePath(s.project, "quota"))
 	s.mark(true)
+}
+
+func (s *childSignals) consumeReplace() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	path := runtimePath(s.project, "replace")
+	if err := os.Remove(path); err == nil {
+		s.logSignal("replace", "consumed", path)
+		s.replaceSeen = true
+	}
+}
+
+func (s *childSignals) takeReplace() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	seen := s.replaceSeen
+	s.replaceSeen = false
+	return seen
 }
 
 // Caller holds no mutex.

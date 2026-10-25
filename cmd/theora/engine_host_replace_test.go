@@ -4,7 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -173,7 +178,185 @@ func hostCancelledCandidate(t *testing.T) {
 	}
 }
 
+func hostExternalOutcomes(t *testing.T) {
+	for _, image := range []string{"", strings.Repeat("a", 40), strings.Repeat("c", 40), "invalid"} {
+		t.Run("candidate="+image, func(t *testing.T) {
+			h, _ := newHostFixture(t)
+			ctx, cancel := context.WithCancel(contractContext(t))
+			defer cancel()
+			h.binary = filepath.Join(t.TempDir(), "theora.exe")
+			h.revision = func() string { return strings.Repeat("a", 40) }
+			h.binaryRevision = readCandidateFixture
+			at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+			h.replace.now = func() time.Time { return at }
+			h.signals = &childSignals{project: filepath.Dir(h.home), ctx: ctx, cancel: cancel}
+			if image != "" {
+				writeTestFile(t, h.binary+".new", image)
+			}
+			designOK(t, writeRuntimeSignal(filepath.Dir(h.home), "replace"))
+			h.signals.check()
+			if !h.signals.takeReplace() {
+				t.Fatal("replace signal not consumed")
+			}
+			h.checkCandidate(ctx)
+			assertFileAbsent(t, runtimePath(filepath.Dir(h.home), "replace"))
+			pending := image == strings.Repeat("c", 40)
+			if h.replace.project("").Pending() != pending {
+				t.Fatal("invalid candidate admission", h.replace.pending)
+			}
+			if !pending {
+				return
+			}
+			deadline := h.replace.deadline()
+			if !deadline.Equal(at.Add(3*time.Minute)) || h.replace.source != "" {
+				t.Fatal("source-free candidate lacks deadline", deadline)
+			}
+			p := &hostSwitchFixture{}
+			ready, err := h.replace.decide(ctx, []hostSwitchProject{{engine: p}})
+			designOK(t, err)
+			if ready || p.cancelled {
+				t.Fatal("unsafe external switch")
+			}
+			h.replace.setSource("source")
+			h.replace.project("source").Ready("source-head")
+			if h.replace.head != "source-head" || !h.replace.deadline().Equal(deadline) {
+				t.Fatal("source Ready did not supersede external offer")
+			}
+			at = deadline
+			ready, err = h.replace.decide(ctx, []hostSwitchProject{{engine: p}})
+			designOK(t, err)
+			if !ready || !p.cancelled {
+				t.Fatal("external deadline did not force switch")
+			}
+		})
+	}
+}
+
+func readCandidateFixture(_ context.Context, path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return binaryVersion(string(data))
+}
+
+func hostExternalSignal(t *testing.T) {
+	h, _ := newHostFixture(t)
+	ctx, cancel := context.WithCancel(contractContext(t))
+	defer cancel()
+	opts := parentTestOptions(t, "theora.exe", io.Discard, io.Discard)
+	h.binary, h.binaryRevision = opts.binary, readCandidateFixture
+	writeTestFile(t, h.binary+".new", strings.Repeat("0", 40))
+	h.revision = func() string { return strings.Repeat("0", 40) }
+	checked := make(chan struct{}, 1)
+	h.binaryRevision = func(ctx context.Context, path string) (string, error) {
+		head, err := readCandidateFixture(ctx, path)
+		checked <- struct{}{}
+		return head, err
+	}
+	port, _, err := openExecutionPort(ctx, "", []string{"127.0.0.1:0"})
+	designOK(t, err)
+	done := make(chan error, 1)
+	go func() { done <- serveHost(ctx, h, port) }()
+	awaitSignal(t, checked)
+	head := strings.Repeat("c", 40)
+	release, err := codex.LockFile(ctx, h.binary+".lock")
+	designOK(t, err)
+	writeTestFile(t, h.binary+".new", head)
+	designOK(t, release())
+	designOK(t, writeRuntimeSignal(filepath.Dir(h.home), "replace"))
+	connectProjectWake("", port.listener.Addr().String())
+	select {
+	case err := <-done:
+		code, failure := runChild(ctx, "", err)
+		if code != 3 || failure != nil || h.replace.source != "" {
+			t.Fatal("source-free host did not request replacement", code, failure)
+		}
+	case <-ctx.Done():
+		t.Fatal("external signal did not wake the host")
+	}
+	assertFileAbsent(t, runtimePath(filepath.Dir(h.home), "replace"))
+	r := parentReplacement{}
+	designOK(t, r.accept(ctx, h.binary, opts))
+	designOK(t, r.complete(h.binary, opts))
+	if readFileString(t, h.binary) != head {
+		t.Fatal("parent did not install offered revision")
+	}
+}
+
+func hostExternalBuild(t *testing.T) {
+	for _, halt := range []bool{false, true} {
+		t.Run("halt="+fmt.Sprint(halt), func(t *testing.T) {
+			h, calls := newHostBuildFixture(t)
+			ctx, cancel := context.WithCancel(contractContext(t))
+			defer cancel()
+			h.binaryRevision = readCandidateFixture
+			hostRegistry(t, hostEntry(t, "a"))
+			designOK(t, h.refresh(ctx))
+			hostBuildSignal(t, calls.started)
+			head := strings.Repeat("c", 40)
+			writeTestFile(t, h.binary+".new", head)
+			if halt {
+				h.checkCandidate(ctx)
+				if !h.replace.project("").Pending() {
+					t.Fatal("build in progress rejected external candidate")
+				}
+			}
+			h.signals = &childSignals{ctx: ctx, cancel: cancel, halted: halt}
+			cancel()
+			err := h.shutdown(context.Canceled)
+			code, failure := runChild(ctx, "", err)
+			want := 0
+			if halt {
+				want = 3
+			}
+			if code != want || failure != nil || readFileString(t, h.binary+".new") != head {
+				t.Fatal("shutdown discarded external candidate", code, failure)
+			}
+			opts := parentOptions{revision: readCandidateFixture, logger: h.logger}
+			writeTestFile(t, h.binary, strings.Repeat("a", 40))
+			r := parentReplacement{}
+			designOK(t, r.accept(contractContext(t), h.binary, opts))
+			designOK(t, r.complete(h.binary, opts))
+			if readFileString(t, h.binary) != head {
+				t.Fatal("next replacement lost external build-time candidate")
+			}
+		})
+	}
+}
+
+func hostExternalStartup(t *testing.T) {
+	h, calls := newHostBuildFixture(t)
+	ctx, cancel := context.WithCancel(contractContext(t))
+	defer cancel()
+	h.binaryRevision = readCandidateFixture
+	head := strings.Repeat("c", 40)
+	writeTestFile(t, h.binary, strings.Repeat("a", 40))
+	writeTestFile(t, h.binary+".new", head)
+	hostRegistry(t, hostEntry(t, "a"))
+	designOK(t, h.refresh(ctx))
+	hostBuildSignal(t, calls.started)
+	if readFileString(t, h.binary+".new") != head {
+		t.Fatal("source startup deleted externally published candidate")
+	}
+	var restart *engine.ErrRestartInto
+	if err := h.shutdown(&engine.ErrRestartInto{}); !errors.As(err, &restart) {
+		t.Fatal("source startup candidate could not switch", err)
+	}
+	r := parentReplacement{}
+	opts := parentOptions{revision: readCandidateFixture, logger: h.logger}
+	designOK(t, r.accept(ctx, h.binary, opts))
+	designOK(t, r.complete(h.binary, opts))
+	if readFileString(t, h.binary) != head {
+		t.Fatal("source startup candidate was not installed")
+	}
+}
+
 func TestHostReplace(t *testing.T) {
+	t.Run("external candidate during source startup", hostExternalStartup)
+	t.Run("external signal without source", hostExternalSignal)
+	t.Run("external offer outcomes", hostExternalOutcomes)
+	t.Run("external candidate during source build", hostExternalBuild)
 	t.Run("host restart observation after project shutdown", hostRestartObservation)
 	t.Run("source handoff", hostSourceHandoff)
 	t.Run("pending candidate survives source departure", hostPendingCandidate)

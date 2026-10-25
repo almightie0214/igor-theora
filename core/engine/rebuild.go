@@ -367,7 +367,7 @@ func (e *Engine) clearBuildFiles() (err error) {
 		return errors.New("binary installation in progress")
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	return errors.Join(removeBuildFile(e.deps.BinaryPath+".build"), removeBuildFile(e.deps.BinaryPath+".new"))
+	return removeBuildFile(e.deps.BinaryPath + ".build")
 }
 
 func (e *Engine) buildBinary(ctx context.Context, head string) error {

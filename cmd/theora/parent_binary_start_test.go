@@ -69,7 +69,6 @@ func runBinaryStartFailure(t *testing.T, ctx context.Context, project string, de
 	}
 	started := deps.Clock.Now()
 	err = engine.New(deps).Run(ctx)
-	err = finishChild(ctx, deps, false, err)
 	if !repo.prepared || err == nil || !strings.Contains(err.Error(), "integration startup failure") || !deps.Clock.Now().Equal(started) {
 		t.Fatal("child startup failure was not returned in the quick window", repo.prepared, err)
 	}

@@ -196,7 +196,9 @@ func uiInstalledRevision(t *testing.T) {
 		{"missing-ui", "", "installed-head", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			parent := parentState{Installed: tc.installed, Revision: "parent-head"}
+			binary, err := binaryEntry()
+			designOK(t, err)
+			parent := parentState{Binary: binary, Installed: tc.installed, Revision: "parent-head"}
 			source := t.TempDir()
 			metadata := func(_ context.Context, project string, args ...string) ([]byte, error) {
 				if project != source || !reflect.DeepEqual(args, []string{"merge-base", "--is-ancestor", tc.current, tc.installed}) {
@@ -207,7 +209,7 @@ func uiInstalledRevision(t *testing.T) {
 				}
 				return nil, nil
 			}
-			if got := consoleNextReady(t.Context(), source, tc.current, parent, metadata); got != tc.want {
+			if got := consoleNextReady(t.Context(), source, tc.current, binary, parent, metadata); got != tc.want {
 				t.Fatal("readiness", got, tc.want)
 			}
 		})

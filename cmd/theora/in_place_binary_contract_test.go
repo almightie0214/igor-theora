@@ -20,8 +20,9 @@ func TestInPlaceBinary(t *testing.T) {
 	t.Run("quick-failure", inPlaceFailure)
 	t.Run("startup-failure-under-installation-lock", inPlaceStartFailure)
 	t.Run("no-candidate", inPlaceNoCandidate)
+	t.Run("halt-restart", inPlaceHalt)
 	t.Run("cleanup", inPlaceCleanup)
-	t.Run("child-candidate-owner", inPlaceChildOwner)
+	t.Run("child-candidate-kept", inPlaceChildCandidate)
 	t.Run("rename-error", inPlaceRenameError)
 	t.Run("second-rename-error", inPlaceSecondRenameError)
 }
@@ -179,48 +180,79 @@ func inPlaceCleanup(t *testing.T) {
 	}
 }
 
-type binarySource struct {
-	engine.Git
-	exists bool
-}
-
-func (s binarySource) CommitExists(context.Context, string) (bool, error) { return s.exists, nil }
-
-func inPlaceChildOwner(t *testing.T) {
+func inPlaceChildCandidate(t *testing.T) {
 	testHome(t)
 	for _, tc := range []struct {
-		name                       string
-		owner, halt, replace, fail bool
-		wantCode                   int
-		remains                    bool
+		name     string
+		halt     bool
+		runErr   error
+		wantCode int
 	}{
-		{"foreign-stop", false, false, false, false, 0, true},
-		{"source-stop", true, false, false, false, 0, false},
-		{"source-halt", true, true, true, false, 3, false},
-		{"source-replace", true, false, true, false, 3, true},
-		{"halt-cleanup-error", true, true, true, true, 1, true},
+		{"stop", false, context.Canceled, 0},
+		{"halt", true, context.Canceled, 3},
+		{"replace", false, &engine.ErrRestartInto{}, 3},
+		{"failure", false, errors.New("child failed"), 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			h, _ := newHostFixture(t)
 			binary := filepath.Join(t.TempDir(), "theora.exe")
-			if tc.fail {
-				writeTestFile(t, binary+".new/occupied", "busy")
-			} else {
-				writeTestFile(t, binary+".new", "last successful build")
-			}
-			deps := engine.Deps{BinaryPath: binary, Git: binarySource{exists: tc.owner}, Clock: &parentClock{}, Revision: func() string { return strings.Repeat("a", 40) }}
+			h.binary = binary
+			writeTestFile(t, binary+".new", "last successful build")
 			ctx, cancel := context.WithCancel(contractContext(t))
 			cancel()
-			var runErr error = context.Canceled
-			if tc.replace {
-				runErr = &engine.ErrRestartInto{}
-			}
-			code, err := runChild(ctx, t.TempDir(), finishChild(ctx, deps, tc.halt, runErr))
-			if code != tc.wantCode || (err != nil) != tc.fail {
+			h.signals = &childSignals{ctx: ctx, cancel: cancel, halted: tc.halt}
+			code, err := runChild(ctx, t.TempDir(), h.shutdown(tc.runErr))
+			if code != tc.wantCode || tc.wantCode == 1 && !errors.Is(err, tc.runErr) || tc.wantCode != 1 && err != nil {
 				t.Fatal(code, err)
 			}
-			_, statErr := os.Stat(binary + ".new")
-			if tc.remains && statErr != nil || !tc.remains && !errors.Is(statErr, os.ErrNotExist) {
-				t.Fatal(tc.name, statErr)
+			data, readErr := os.ReadFile(binary + ".new")
+			if readErr != nil || string(data) != "last successful build" {
+				t.Fatal(string(data), readErr)
+			}
+		})
+	}
+}
+
+func inPlaceHalt(t *testing.T) {
+	for _, candidate := range []bool{false, true} {
+		name := "same-revision"
+		if candidate {
+			name = "candidate-revision"
+		}
+		t.Run(name, func(t *testing.T) {
+			h, _ := newHostFixture(t)
+			ctx := contractContext(t)
+			project := t.TempDir()
+			opts := parentTestOptions(t, "theora.exe", io.Discard, io.Discard)
+			h.binary = opts.binary
+			head := strings.Repeat("0", 40)
+			if candidate {
+				head = strings.Repeat("a", 40)
+				writeTestFile(t, opts.binary+".new", head)
+			}
+			calls := 0
+			opts.launch = func(binary string, _ []string, launch parentOptions, _ *childStderr) (int, error) {
+				calls++
+				if calls == 1 {
+					haltCtx, cancel := context.WithCancel(ctx)
+					h.signals = &childSignals{ctx: haltCtx, cancel: cancel, halted: true}
+					return runChild(ctx, project, h.shutdown(context.Canceled))
+				}
+				if calls != 2 || binary != opts.binary {
+					t.Fatal(binary, calls)
+				}
+				data, err := os.ReadFile(binary)
+				state := savedParent(t, project)
+				if err != nil || string(data) != head || state.Installed != head {
+					t.Fatal(string(data), state, err)
+				}
+				if err := launch.steady(); err != nil {
+					t.Fatal(err)
+				}
+				return 0, nil
+			}
+			if code, err := superviseChildren(ctx, config.Default(project, ""), []string{"run", "--child"}, opts); code != 0 || err != nil || calls != 2 {
+				t.Fatal(code, err, calls)
 			}
 		})
 	}

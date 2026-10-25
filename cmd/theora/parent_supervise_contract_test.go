@@ -18,6 +18,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -371,4 +372,203 @@ func registerChildFailure(t *testing.T, ctx context.Context, dir string, opts pa
 	if err != nil {
 		opts.logger.Warn("register replacement startup Goal", "error", err)
 	}
+}
+
+func caseExternalInstalledRevision(t *testing.T) {
+	t.Run("constructor path binding", func(t *testing.T) {
+		testHome(t)
+		c := newConsoleControl(contractContext(t), t.TempDir(), "", newConsoleSignals())
+		for _, path := range []string{c.binary, filepath.Join(t.TempDir(), "other.exe")} {
+			write := path != c.binary
+			if write {
+				writeTestFile(t, path, "other binary")
+			}
+			designOK(t, writeParentState(parentState{Binary: path, Installed: "external-head"}))
+			row, err := c.engineState(contractContext(t), c.home)
+			designOK(t, err)
+			want := !write && row["ui_revision"] != ""
+			if row["next_ready"] != want {
+				t.Fatal("constructor did not bind readiness to its binary", row, c.binary, path)
+			}
+		}
+	})
+	binary, err := binaryEntry()
+	designOK(t, err)
+	other := filepath.Join(t.TempDir(), "theora.exe")
+	writeTestFile(t, other, "different binary")
+	for _, tc := range []struct {
+		name, binary, source, installed string
+		want                            bool
+	}{
+		{"no source changed", binary, "", "installed-head", true},
+		{"no source same", binary, "", "ui-head", false},
+		{"other path without source", other, "", "installed-head", false},
+		{"other path with source", other, t.TempDir(), "installed-head", false},
+		{"missing parent path", "", "", "installed-head", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			metadata := func(context.Context, string, ...string) ([]byte, error) {
+				t.Fatal("path mismatch or sourceless readiness must not query git")
+				return nil, nil
+			}
+			parent := parentState{Binary: tc.binary, Installed: tc.installed}
+			if got := consoleNextReady(contractContext(t), tc.source, "ui-head", binary, parent, metadata); got != tc.want {
+				t.Fatal("readiness", got, tc.want)
+			}
+		})
+	}
+	t.Run("parent symlink", func(t *testing.T) {
+		link := filepath.Join(t.TempDir(), "theora.exe")
+		if err := os.Symlink(binary, link); err != nil {
+			t.Skip("OS does not permit symlink creation:", err)
+		}
+		if !consoleNextReady(contractContext(t), "", "ui-head", binary, parentState{Binary: link, Installed: "installed-head"}, nil) {
+			t.Fatal("same physical binary was not ready")
+		}
+	})
+}
+
+func caseExternalColdCandidate(t *testing.T) {
+	for _, source := range []bool{false, true} {
+		for _, fail := range []bool{false, true} {
+			t.Run(fmt.Sprintf("source=%t fail=%t", source, fail), func(t *testing.T) {
+				checkExternalColdCandidate(t, source, fail)
+			})
+		}
+	}
+}
+
+func checkExternalColdCandidate(t *testing.T, source, fail bool) {
+	base, model := newHostFixture(t)
+	close(model.exit)
+	entries := []projectEntry{hostEntry(t, "source"), hostEntry(t, "other")}
+	ctx := contractContext(t)
+	for _, entry := range entries {
+		seedColdCandidateProject(t, entry)
+	}
+	hostRegistry(t, entries...)
+	opts := parentTestOptions(t, "theora.exe", io.Discard, io.Discard)
+	head := strings.Repeat("a", 40)
+	writeTestFile(t, opts.binary+".new", head)
+	calls := 0
+	var generations []int64
+	opts.launch = func(binary string, args []string, launch parentOptions, _ *childStderr) (int, error) {
+		calls++
+		a, err := parseArguments(args, entries[0].Path)
+		designOK(t, err)
+		installed, err := opts.revision(ctx, binary)
+		designOK(t, err)
+		if state := savedParent(t, entries[0].Path); state.Binary != binary || state.Installed != installed {
+			t.Fatal("parent did not publish launch identity", state)
+		}
+		if calls == 2 {
+			if installed != head || a.coldStart != 0 {
+				t.Fatal("candidate launch reset cold identity", installed, a)
+			}
+			if fail {
+				return 1, errors.New("candidate startup failed")
+			}
+		}
+		h := coldCandidateHost(t, base, a, opts, installed, source)
+		if calls == 1 {
+			code, err := runChild(ctx, entries[0].Path, h.Run(ctx))
+			if code != 3 || err != nil {
+				t.Fatal("first cold child did not request candidate installation", code, err)
+			}
+			generations = checkColdCandidateSelection(t, entries, nil, "")
+			return code, err
+		}
+		childCtx, cancel := context.WithCancel(ctx)
+		designOK(t, h.refresh(childCtx))
+		h.startupGoal(childCtx)
+		selected := ""
+		if fail && source {
+			selected = "replace-" + head[:12]
+		}
+		checkColdCandidateSelection(t, entries, generations, selected)
+		cancel()
+		if err := h.shutdown(context.Canceled); !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		return 0, nil
+	}
+	code, err := runParent(ctx, config.Default(entries[0].Path, ""), []string{"run", "--child"}, opts)
+	wantCalls, wantRevision := 2, head
+	if fail {
+		wantCalls, wantRevision = 3, strings.Repeat("0", 40)
+	}
+	if code != 0 || err != nil || calls != wantCalls || savedParent(t, entries[0].Path).Installed != wantRevision {
+		t.Fatal(code, err, calls, savedParent(t, entries[0].Path))
+	}
+	root, err := engineRoot()
+	designOK(t, err)
+	var state map[string]any
+	designOK(t, json.Unmarshal([]byte(readFileString(t, filepath.Join(root, ".theora", "data", "parent.state"))), &state))
+	if state["binary"] != opts.binary {
+		t.Fatal("missing literal binary field", state)
+	}
+}
+
+func coldCandidateHost(t *testing.T, base *engineHost, a arguments, opts parentOptions, installed string, source bool) *engineHost {
+	h, err := newEngineHost(quietLogger())
+	designOK(t, err)
+	h.binary, h.coldStart = opts.binary, a.coldStart
+	h.binaryRevision = opts.revision
+	h.revision = func() string { return installed }
+	h.checkUI = func(context.Context) error { return nil }
+	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
+		deps, close, err := base.build(ctx, cfg, logger)
+		deps.Git = hostSourceGit{hostGit: hostGit{chatWriteGit: chatWriteGit{dir: cfg.Project.Path}}, present: source && filepath.Base(cfg.Project.Path) == "source"}
+		deps.Revision = func() string { return "" }
+		return deps, close, err
+	}
+	return h
+}
+
+func seedColdCandidateProject(t *testing.T, entry projectEntry) {
+	s, err := store.Open(filepath.Join(entry.Path, ".theora", "data", "core.sqlite3"))
+	designOK(t, err)
+	defer s.Close()
+	_, err = s.SetRunControl(contractContext(t), store.RunControl{Mode: store.ControlStopped}, nil)
+	designOK(t, err)
+	setEndpointContract(t, entry.Path, 1)
+	seedTask(t, s)
+	control, err := s.SelectExecution(contractContext(t), store.ExecutionRequest{Action: "start", Scope: "project"})
+	designOK(t, err)
+	_, err = s.SetExecutionAutoStart(contractContext(t), true, control)
+	designOK(t, err)
+}
+
+func checkColdCandidateSelection(t *testing.T, entries []projectEntry, generations []int64, selected string) []int64 {
+	var got []int64
+	for i, entry := range entries {
+		s, err := store.Open(filepath.Join(entry.Path, ".theora", "data", "core.sqlite3"))
+		designOK(t, err)
+		defer s.Close()
+		control, err := s.ExecutionControl(contractContext(t))
+		designOK(t, err)
+		if control.AutoStart || control.Contract != 1 {
+			t.Fatal("cold start left automatic execution enabled", control)
+		}
+		if generations != nil && control.Generation != generations[i]+int64(boolCount(i == 0 && selected != "")) {
+			t.Fatal("automatic child reset execution generation", control.Generation, generations[i])
+		}
+		got = append(got, control.Generation)
+		tasks, err := s.ConsoleTasks(contractContext(t), true)
+		designOK(t, err)
+		for _, task := range tasks {
+			state, err := s.TaskExecution(contractContext(t), graph.TaskRef{GoalID: task.GoalID, ID: task.ID})
+			designOK(t, err)
+			want := i == 0 && selected != "" && task.GoalID == selected
+			if state.Selected != want {
+				t.Fatal("unexpected selected task", entry.Name, task, state)
+			}
+		}
+		if i == 0 && selected != "" {
+			if _, err := s.Goal(contractContext(t), selected); err != nil {
+				t.Fatal("startup correction Goal missing", err)
+			}
+		}
+	}
+	return got
 }

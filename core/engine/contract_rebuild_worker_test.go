@@ -370,7 +370,7 @@ func caseRebuildStartupBusy(t *testing.T) {
 	if f.e.buildChecked || f.e.buildOn || f.e.building != nil {
 		t.Fatal("rebuild ignored its retry delay")
 	}
-	checkBuildFiles(t, binary, "leftover")
+	checkBuildFiles(t, binary, "leftover", "leftover")
 	f.e.deps.BuildCommand = func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
 		return gate.CommandResult{}, errors.New("fixture build finished")
 	}
@@ -380,11 +380,11 @@ func caseRebuildStartupBusy(t *testing.T) {
 		t.Fatal("rebuild did not activate after the existing retry delay")
 	}
 	awaitBuild(f, f.e.building)
-	checkBuildFiles(t, binary, "")
+	checkBuildFiles(t, binary, "", "leftover")
 }
 
-func checkBuildFiles(t *testing.T, binary, want string) {
-	for _, suffix := range []string{".build", ".new"} {
+func checkBuildFiles(t *testing.T, binary, build, candidate string) {
+	for suffix, want := range map[string]string{".build": build, ".new": candidate} {
 		body, err := os.ReadFile(binary + suffix)
 		if want == "" {
 			if !os.IsNotExist(err) {
@@ -425,7 +425,7 @@ func caseRebuildStartupFiles(t *testing.T) {
 			if source {
 				want = ""
 			}
-			checkBuildFiles(t, f.deps.BinaryPath, want)
+			checkBuildFiles(t, f.deps.BinaryPath, want, "leftover")
 		})
 	}
 }

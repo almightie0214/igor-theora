@@ -32,8 +32,11 @@ func (h *engineHost) shutdown(err error) (result error) {
 		}
 	}
 	pending := h.replace.project("").Pending()
-	candidate, candidateErr := h.shutdownCandidate(err, pending)
-	closeErr = errors.Join(closeErr, candidateErr, h.quota.Close())
+	candidate := "not_pending"
+	if pending {
+		candidate = "kept"
+	}
+	closeErr = errors.Join(closeErr, h.quota.Close())
 	defer func() { h.logShutdown(original, result, closeErr, switching, pending, candidate) }()
 	if closeErr != nil {
 		return closeErr
@@ -42,20 +45,6 @@ func (h *engineHost) shutdown(err error) (result error) {
 		return &engine.ErrRestartInto{}
 	}
 	return err
-}
-
-func (h *engineHost) shutdownCandidate(err error, pending bool) (string, error) {
-	if !pending {
-		return "not_pending", nil
-	}
-	var restart *engine.ErrRestartInto
-	if errors.As(err, &restart) && !h.signals.isHalted() {
-		return "kept", nil
-	}
-	if err := clearCandidateBinary(h.binary); err != nil {
-		return "failed", err
-	}
-	return "removed", nil
 }
 
 func (h *engineHost) checkShutdownSignal() {

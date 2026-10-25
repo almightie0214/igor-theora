@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -487,6 +488,14 @@ func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
 }
 
 func consoleEngineFromGit(ctx context.Context, project, current string, metadata gitMetadata) (consoleRow, error) {
+	binary, err := binaryEntry()
+	if err != nil {
+		return nil, err
+	}
+	return consoleEngineAt(ctx, project, current, binary, metadata)
+}
+
+func consoleEngineAt(ctx context.Context, project, current, binary string, metadata gitMetadata) (consoleRow, error) {
 	if consoleHashError != nil {
 		return nil, fmt.Errorf("hash console files: %w", consoleHashError)
 	}
@@ -531,7 +540,7 @@ func consoleEngineFromGit(ctx context.Context, project, current string, metadata
 	row["source_project"] = state["source_project"]
 	var source string
 	_ = json.Unmarshal(state["source_project"], &source)
-	row["next_ready"] = consoleNextReady(ctx, source, current, parent, metadata)
+	row["next_ready"] = consoleNextReady(ctx, source, current, binary, parent, metadata)
 	consoleEngineUpdate(state, row)
 	return row, nil
 }
@@ -547,10 +556,24 @@ func consoleEngineUpdate(state map[string]json.RawMessage, row consoleRow) {
 	}
 }
 
-func consoleNextReady(ctx context.Context, project, current string, parent parentState, metadata gitMetadata) bool {
-	if consoleProjectPathError(project) != nil || current == "" || parent.Installed == "" || current == parent.Installed {
+func consoleNextReady(ctx context.Context, project, current, binary string, parent parentState, metadata gitMetadata) bool {
+	if current == "" || parent.Installed == "" || current == parent.Installed {
 		return false
 	}
-	_, err := metadata(ctx, project, "merge-base", "--is-ancestor", current, parent.Installed)
+	binary, err := filepath.EvalSymlinks(binary)
+	if err != nil {
+		return false
+	}
+	installed, err := filepath.EvalSymlinks(parent.Binary)
+	if err != nil || !sameProjectPath(binary, installed) {
+		return false
+	}
+	if project == "" {
+		return true
+	}
+	if consoleProjectPathError(project) != nil {
+		return false
+	}
+	_, err = metadata(ctx, project, "merge-base", "--is-ancestor", current, parent.Installed)
 	return err == nil
 }
