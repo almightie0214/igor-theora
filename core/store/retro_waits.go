@@ -17,7 +17,7 @@ func (m Metrics) waitMetrics(h retroHistory) {
 	for _, name := range []string{
 		"human_waits", "human_wait_min.sum", "maestro_wait_min.sum",
 		"maestro_queue_min.sum", "maestro_run_min.sum", "maestro_after_answer_min.sum",
-		"maestro_after_escalate_min.sum", "maestro_unanswered_min.sum",
+		"maestro_after_escalate_min.sum", "maestro_unanswered_min.sum", "maestro_after_close_min.sum",
 	} {
 		m.put(name, 0)
 	}
@@ -84,8 +84,11 @@ func (m Metrics) maestroWaitMetrics(t *retroTask, h retroHistory, e retroEpisode
 		state = "queue"
 		if r.Status == "succeeded" {
 			state = "after_answer"
-			if h.results[r.ID].Action == "escalate" {
+			switch h.results[r.ID].Action {
+			case "escalate", "reply":
 				state = "after_escalate"
+			case "close_goal":
+				state = "after_close"
 			}
 		}
 	}
