@@ -71,11 +71,12 @@ func runHost(ctx context.Context, a arguments, logger *slog.Logger) (err error) 
 }
 
 func serveHost(ctx context.Context, h *engineHost, port *wakePort) error {
+	parent := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ticker := time.NewTicker(portalPollInterval)
 	defer ticker.Stop()
-	h.signals = &childSignals{project: filepath.Dir(h.home), ctx: ctx, cancel: cancel, store: h.quota, query: h.provider.quota, now: time.Now, wakeup: make(chan struct{}, 1), ticks: ticker.C}
+	h.signals = &childSignals{project: filepath.Dir(h.home), parent: parent, ctx: ctx, cancel: cancel, store: h.quota, query: h.provider.quota, now: time.Now, wakeup: make(chan struct{}, 1), ticks: ticker.C}
 	h.signals.start()
 	go port.serve(func() { h.signals.check(); h.Wake() })
 	defer port.close()
