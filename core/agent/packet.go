@@ -251,7 +251,7 @@ func writeReviewContext(b *strings.Builder, in PacketInput) {
 		return
 	}
 	writePriorContext(b, in)
-	b.WriteString("\n각 이전 finding의 해결 여부를 `prior`에 적는다. fixed는 disposition의 cause와 원래 finding의 rule이 코드에서 닫혔을 때만 resolved다. 지적된 입력만 지적된 자리에서 막고 원인이 남았으면 resolved:false로 두고 reason을 `증상만 막음`으로 시작한 뒤 reraises로 다시 올린다. rejected는 거절 근거가 타당하면 resolved다. 새 finding은 blocking만 올린다.\n")
+	b.WriteString("\n해결 기준은 reviewer 계약의 Prior findings and dispositions 절을 따른다.\n")
 }
 
 func writePriorContext(b *strings.Builder, in PacketInput) {
@@ -273,7 +273,7 @@ func writeCausePacket(b *strings.Builder, in PacketInput) {
 	writePriorContext(b, in)
 	numbers, _ := json.Marshal(in.Cause)
 	fmt.Fprintf(b, "\nChecked fixed findings: %s\n", numbers)
-	b.WriteString("\n이 변경이 지적이 비롯된 원인을 닫아서 지적의 규칙이 적용되는 어디에서도 더 실패하지 않는가. 지적된 입력이나 줄만 막고 깨진 가정·규칙이 남았으면(지적된 자리든, 다른 호출 지점·형제 경로든) 닫히지 않은 것이다.\n\n`submit_cause`의 prior에 판정할 fixed 번호만 정확히 한 번씩 적는다. finding·resolved·reason을 쓰고, 미해결 reason은 `증상만 막음`으로 시작한다. verdict나 새 지적은 쓰지 않는다.\n")
+	b.WriteString("\n해결 기준은 reviewer 계약의 Prior findings and dispositions 절을 따른다.\n")
 }
 
 func BuildRoundMessage(round int, gateOutput string, findings []Finding) string {

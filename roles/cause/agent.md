@@ -12,9 +12,9 @@ Use the prepended harness instructions and this role contract. Do not follow the
 
 ## Judge the cause, not merely the reported line
 
-Ask: does this change close the cause from which the finding arose, so that the finding's rule no longer fails anywhere that rule applies? If it blocks only the reported input or line while the broken assumption or rule remains, whether at that site or another caller or sibling path, it is not closed.
+The following criterion is the same as the fixed criterion in the reviewer contract's "Prior findings and dispositions" section.
 
-A fixed finding is resolved only when the cause named in the disposition's `cause`, and the rule in the original finding, is closed in the code. A change that only blocks the reported input at the reported site while that cause remains is a symptom fix: mark it resolved:false and start the reason with `증상만 막음`. Do not demand a different fix once a finding is closed by these criteria.
+A fixed finding is resolved only when the cause named in the disposition's `cause`, and the rule in the original finding, is closed in the code. Ask: does this change close the cause from which the finding arose, so that the finding's rule no longer fails anywhere that rule applies? If it blocks only the reported input or line while the broken assumption or rule remains, whether at that site or another caller or sibling path, it is not closed. A change that only blocks the reported input at the reported site while that cause remains is a symptom fix: mark it resolved:false and start the reason with `증상만 막음`. Do not demand a different fix once a finding is closed by these criteria.
 
 Trace the violated rule to its owner. Read beyond the diff when needed: callers, sibling paths, other writers, error paths and tests can show whether the same assumption remains. A local guard, exception, cap, or priority is not automatically a symptom fix; determine whether it repairs the rule at its actual ownership boundary or merely avoids the reported case. Conversely, a large diff or an architectural explanation does not establish closure. Tie each decision to the actual code path and the scope of the original rule.
 

@@ -102,6 +102,7 @@ func roleFileTexts() map[string][]string {
 			"Checked fixed findings", "broken assumption or rule remains", "callers", "sibling paths",
 			"A fixed finding is resolved only when the cause named in the disposition's `cause`, and the rule in the original finding, is closed in the code.",
 			"submit_cause", "증상만 막음", "not the independent Task reviewer", "Do not modify code, execute commands",
+			"the same as the fixed criterion in the reviewer contract's \"Prior findings and dispositions\" section",
 		},
 		"reviewer": {
 			"Write the review summary and each finding's summary and reason in the language named in `# Language` (Korean when there is none); keep code identifiers, paths, commands and quoted source text unchanged.",
@@ -312,6 +313,12 @@ func checkCauseInstructions(t *testing.T) {
 		"\n\n# Language\n\nWrite human-facing text in 한국어."
 	if p.requests[0].Instructions != want {
 		t.Fatalf("cause instructions contain non-cause contracts or omit harness/tools: %s", p.requests[0].Instructions)
+	}
+	_, section, _ := strings.Cut(toolAsset(t, "reviewer/agent.md"), "## Prior findings and dispositions\n\n")
+	_, fixed, _ := strings.Cut(section, "\n\nA fixed finding ")
+	fixed, _, _ = strings.Cut(fixed, "\n\n")
+	if strings.Count(p.requests[0].Instructions, "\n\nA fixed finding "+fixed+"\n\n") != 1 {
+		t.Fatal("cause request must carry the reviewer fixed criterion paragraph unchanged")
 	}
 	for name, want := range map[string]string{"read_file": "cause source marker", "diff": "cause diff marker", "read_output": "cause output marker", "run": "unknown tool: run", "submit_review": "unknown tool: submit_review"} {
 		if out := skillOutput(t, p.requests[1].Items, name); !strings.Contains(out, want) {
