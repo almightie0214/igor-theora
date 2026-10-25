@@ -225,6 +225,10 @@ func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, result a
 	task, id := a.task, a.runID
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
+	var missed []goalReviewMiss
+	if err == nil {
+		missed, err = e.goalReviewMissed(writeCtx, a.goalMerges, result.Review.Findings)
+	}
 	if failure(err) == graph.ProviderRejected {
 		e.providerMu.Lock()
 		e.pauseAuth(task.GoalID+"/"+task.ID, id, "goal_review", err)
@@ -246,10 +250,6 @@ func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, result a
 		}
 	} else {
 		review := result.Review
-		missed, missedErr := e.goalReviewMissed(writeCtx, a.goalMerges, review.Findings)
-		if missedErr != nil {
-			return missedErr
-		}
 		value := goalReviewResult{Verdict: review.Verdict, Findings: review.Findings, Summary: review.Summary, Missed: missed}
 		if review.Verdict == "changes_requested" {
 			value.Needs, value.AddedTask = "fix", task.ID

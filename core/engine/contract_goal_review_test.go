@@ -10,6 +10,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -18,7 +19,7 @@ import (
 
 func TestGoalReviewMissed(t *testing.T) {
 	t.Parallel()
-	for _, last := range []string{"t1", "t2", "pass"} {
+	for _, last := range []string{"t1", "t2", "pass", "ancestry-error"} {
 		t.Run(last, func(t *testing.T) {
 			t.Parallel()
 			checkGoalReviewMissed(t, last)
@@ -59,21 +60,43 @@ func checkGoalReviewMissed(t *testing.T, last string) {
 		verdict, findings, want = "pass", findings[:1], []goalReviewMiss{}
 	}
 	review := agent.Review{Verdict: verdict, Findings: findings, Summary: "Goal verdict", Prior: []agent.PriorFinding{}}
-	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	git := &missedQueryGit{Git: f.git}
+	if last == "ancestry-error" {
+		activateExecution(t, f)
+		selectExecution(t, f, "project", "start", "")
+		f.e.deps.Git = git
+	}
+	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		requireText(t, requestText(req), "# Goal review", first+" "+base+".."+early, other+" "+outside+".."+late)
+		if last == "ancestry-error" && n == 0 {
+			git.mu.Lock()
+			git.fail = true
+			git.mu.Unlock()
+		}
+		checkMissedReviewDuplicate(f)
 		return response(toolCall("submit_review", review)), nil
 	})
 	f.until(func() bool { return f.e.goalReview != nil })
 	f.waitJobs()
+	wantRuns := 1
+	if last == "ancestry-error" {
+		checkMissedQueryFailure(f)
+		wantRuns = 2
+	}
+	checkMissedReviewDuplicate(f)
 	runs := f.runs("goal-review")
-	if len(runs) != 1 || runs[0].Status != "succeeded" {
+	if len(runs) != wantRuns {
+		t.Fatalf("wrong Goal review run count: %+v", runs)
+	}
+	run := runs[len(runs)-1]
+	if run.Status != "succeeded" {
 		t.Fatalf("Goal review failed: %+v; %s", runs, f.log.String())
 	}
 	var value struct {
 		goalReviewResult
 		Missed json.RawMessage `json:"missed"`
 	}
-	if err := json.Unmarshal([]byte(runs[0].Result), &value); err != nil {
+	if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
 		t.Fatal(err)
 	}
 	var missed []goalReviewMiss
@@ -85,6 +108,54 @@ func checkGoalReviewMissed(t *testing.T, last string) {
 	}
 	if (value.Needs == "fix") != (verdict == "changes_requested") {
 		t.Fatalf("fix flow changed: %+v", value.goalReviewResult)
+	}
+}
+
+type missedQueryGit struct {
+	Git
+	mu   sync.Mutex
+	fail bool
+}
+
+func (g *missedQueryGit) IsAncestor(ctx context.Context, from, to string) (bool, error) {
+	g.mu.Lock()
+	fail := g.fail
+	g.fail = false
+	g.mu.Unlock()
+	if fail {
+		return false, fmt.Errorf("missed ancestry query failed")
+	}
+	return g.Git.IsAncestor(ctx, from, to)
+}
+
+func checkMissedReviewDuplicate(f *fixture) {
+	id, _, err := f.db.StartGoalReviewRun(f.ctx, "g1", "goal-review", store.DesignHash(""), f.clock.Now())
+	if err != nil || id != 0 {
+		f.t.Errorf("duplicate Goal review admitted: id=%d err=%v", id, err)
+	}
+}
+
+func checkMissedQueryFailure(f *fixture) {
+	runs := f.runs("goal-review")
+	if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Failure != graph.InternalError {
+		f.t.Fatalf("metadata failure left run open: %+v", runs)
+	}
+	run := runs[0]
+	requireText(f.t, run.Result, `"error"`, "missed ancestry query failed")
+	if strings.Contains(run.Result, `"verdict"`) || run.Usage.Input == 0 {
+		f.t.Fatalf("metadata failure published verdict or lost usage: %+v", run)
+	}
+	path := filepath.Join(f.dir, ".theora", "worktrees", "release")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		f.t.Fatalf("failed review snapshot still exists: %v", err)
+	}
+	if task := f.task("goal-review"); task.Attempt != 0 || task.Status != graph.ReadyStatus {
+		f.t.Fatalf("metadata failure admitted a fix: %+v", task)
+	}
+	f.until(func() bool { return f.e.goalReview != nil && f.e.goalReview.runID != run.ID })
+	f.waitJobs()
+	if runs := f.runs("goal-review"); len(runs) != 2 || runs[1].Status != "succeeded" || runs[0].Result != run.Result {
+		f.t.Fatalf("review did not run again: %+v", runs)
 	}
 }
 

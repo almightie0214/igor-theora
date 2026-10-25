@@ -96,7 +96,7 @@ func goalReviewCandidate(ctx context.Context, tx *sql.Tx, goal, task string, sup
 		return current, false, err
 	}
 	var exists bool
-	err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM runs WHERE goal_id=? AND task_id=? AND stage='goal_review' AND (status='running' OR result IS NOT NULL))", goal, task).Scan(&exists)
+	err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM runs WHERE goal_id=? AND task_id=? AND stage='goal_review' AND (status='running' OR (status='succeeded' AND result IS NOT NULL)))", goal, task).Scan(&exists)
 	return current, !exists, err
 }
 
