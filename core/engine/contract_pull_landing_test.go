@@ -488,9 +488,16 @@ func casePullQueryError(t *testing.T) {
 }
 
 func casePullWriteError(t *testing.T) {
-	for _, operation := range []string{"create", "auto", "closed", "create_cancel", "auto_cancel"} {
-		t.Run(operation, func(t *testing.T) {
+	for _, name := range []string{"create", "auto", "closed", "create_cancel", "auto_cancel", "auto_after_gate"} {
+		t.Run(name, func(t *testing.T) {
+			operation := strings.TrimSuffix(name, "_after_gate")
 			f, h, c := newPullFixture(t, oneTask())
+			if name != operation {
+				f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+					f.moveMain(pullCommitFor(f, f.base, "other.txt"))
+					return passReview(), nil
+				})
+			}
 			cause := errors.New("저장소 거부")
 			if strings.HasSuffix(operation, "cancel") {
 				cause = context.Canceled
@@ -510,6 +517,9 @@ func casePullWriteError(t *testing.T) {
 			}
 			f.waitJobs()
 			run := runsAt(f.runs("t1"), "merge")[0]
+			if name != operation && len(runsAt(f.runs("t1"), "gate")) != 2 {
+				t.Fatal("중첩 gate 입력이 아님", f.runs("t1"))
+			}
 			if strings.HasSuffix(operation, "cancel") {
 				if run.Failure != graph.Interrupted || strings.Contains(run.Result, `"question"`) {
 					t.Fatal(run)
@@ -568,6 +578,10 @@ func answerPullRefusal(t *testing.T, f *fixture, h *pullHost, c *pullClock, oper
 	if err := f.db.Answer(f.ctx, ref(f.task("t1")), "저장소 설정 수정함", "human"); err != nil {
 		t.Fatal(err)
 	}
+	prior, err := f.e.answeredImplement(f.ctx, f.task("t1"))
+	if err != nil || prior == nil || prior.entry != "merge" || prior.round != 1 {
+		t.Fatal("답 뒤 merge 진입 누락", prior, err)
+	}
 	f.tick()
 	w := pullWait(t, f, c)
 	v := lastPullIntent(t, f)
@@ -575,10 +589,10 @@ func answerPullRefusal(t *testing.T, f *fixture, h *pullHost, c *pullClock, oper
 	if operation == "closed" {
 		wantCreated = 2
 	}
-	if h.created != wantCreated || f.provider.count("t1/implementer") != 1 || f.task("t1").Attempt != 1 || len(runsAt(f.runs("t1"), "gate")) != gates {
+	if h.created != wantCreated || f.provider.count("t1/implementer") != 1 || f.task("t1").Attempt != 1 || len(runsAt(f.runs("t1"), "gate")) != gates || len(runsAt(f.runs("t1"), "prepare")) != 1 {
 		t.Fatal("답 뒤 새 attempt 또는 implement/PR 반복", f.runs("t1"))
 	}
-	landPull(f, h, v.Pull.Branch, f.base, v.Commit, false)
+	landPull(f, h, v.Pull.Branch, f.publishedHead(), v.Commit, false)
 	close(w)
 	f.done()
 }
@@ -602,7 +616,7 @@ func pullNotes(t *testing.T, f *fixture, run int64) []gitops.CommandResult {
 }
 
 func casePullRemoteChecks(t *testing.T) {
-	for _, mode := range []string{"budget_limit", "present_limit", "absent_pass"} {
+	for _, mode := range []string{"budget_limit", "present_limit", "absent_pass", "log_error"} {
 		t.Run(mode, func(t *testing.T) { checkPullRemoteChecks(t, mode) })
 	}
 }
@@ -646,6 +660,9 @@ func checkPullRemoteChecks(t *testing.T, mode string) {
 	gates := len(runsAt(f.runs("t1"), "gate"))
 	h.mu.Lock()
 	h.checks = []gitops.PullCheck{{Name: "CI", Bucket: "fail", Link: "https://github.com/test/repo/actions/runs/42/job/1"}, {Name: "approval", Bucket: "cancel", Link: "https://example.org/check"}}
+	if mode == "log_error" {
+		h.logErr = errors.New("로그 조회 거부")
+	}
 	h.onDisable = func() {
 		if len(runsAt(f.runs("t1"), "gate")) != gates {
 			t.Error("auto-merge 끄기 전 gate 기록")
@@ -684,6 +701,10 @@ func checkPullRemoteFailure(t *testing.T, f *fixture, h *pullHost, v mergeValida
 		t.Fatal(err)
 	}
 	requireText(t, string(notes), `"checks"`, `"ExitCode":8`, `"view"`, `"42"`, `"--log-failed"`, "action failure details")
+	if h.logErr != nil {
+		requireText(t, failed.Result, "실패 로그 조회 실패", "로그 조회 거부")
+		requireText(t, string(notes), `"ExitCode":1`, `"Stderr":"로그 조회 거부"`)
+	}
 }
 
 func finishPullChecks(t *testing.T, f *fixture, h *pullHost, c *pullClock, mode string, pushes int) {

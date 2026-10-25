@@ -53,6 +53,7 @@ type pullHost struct {
 	onDisable  func()
 	checks     []gitops.PullCheck
 	checksErr  error
+	logErr     error
 }
 
 func (h *pullHost) Repository() string { return h.repo }
@@ -154,7 +155,11 @@ func (h *pullHost) RequiredChecks(_ context.Context, n int) ([]gitops.PullCheck,
 func (h *pullHost) FailedLog(_ context.Context, id int) (string, bool, []gitops.CommandResult, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return "action failure details", true, []gitops.CommandResult{{Argv: []string{"gh", "run", "view", fmt.Sprint(id), "--log-failed"}, Stdout: "action failure details"}}, nil
+	exit, stderr := 0, ""
+	if h.logErr != nil {
+		exit, stderr = 1, h.logErr.Error()
+	}
+	return "action failure details", true, []gitops.CommandResult{{Argv: []string{"gh", "run", "view", fmt.Sprint(id), "--log-failed"}, ExitCode: exit, Stdout: "action failure details", Stderr: stderr}}, h.logErr
 }
 
 func newPullFixture(t *testing.T, tasks []graph.Task) (*fixture, *pullHost, *pullClock) {

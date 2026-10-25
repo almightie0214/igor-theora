@@ -171,11 +171,20 @@ func (e *Engine) remoteGateText(ctx context.Context, run int64, f *pullCheckFail
 		if err != nil || id <= 0 {
 			continue
 		}
-		log, truncated, records, err := e.deps.Pulls.FailedLog(ctx, id)
-		if err = e.pullCommands(ctx, run, records, err); err != nil {
+		log, truncated, records, readErr := e.deps.Pulls.FailedLog(ctx, id)
+		if err := e.pullCommands(ctx, run, records, nil); err != nil {
 			return "", err
 		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		if errors.Is(readErr, context.Canceled) {
+			return "", readErr
+		}
 		text += log + "\n"
+		if readErr != nil {
+			text += fmt.Sprintf("[실패 로그 조회 실패: %v]\n", readErr)
+		}
 		if truncated {
 			text += "[실패 로그 잘림]\n"
 		}
