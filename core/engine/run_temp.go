@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -58,8 +59,13 @@ func (e *Engine) removeGateBase(ctx context.Context, path string) error {
 	return e.deps.Git.RemoveWorktree(cleanup, path, "")
 }
 
+func adjacentPath(file string) string {
+	return path.Clean(strings.ToLower(strings.ReplaceAll(file, `\`, "/")))
+}
+
 func adjacentProduction(file string) bool {
-	return !strings.HasSuffix(file, "_test.go") && !strings.HasSuffix(file, "_test.mjs") && !strings.HasSuffix(file, "_test.js")
+	name := adjacentPath(file)
+	return !strings.HasSuffix(strings.ReplaceAll(file, `\`, "/"), "/") && !strings.HasSuffix(name, "_test.go") && !strings.HasSuffix(name, "_test.mjs") && !strings.HasSuffix(name, "_test.js")
 }
 
 func (e *Engine) gateBaseCommands(ctx context.Context, a *attemptState, opts *gate.Options) ([][]string, string, error) {

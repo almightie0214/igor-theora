@@ -304,7 +304,7 @@ func contractBaseCheck(c *gitContract) []any {
 
 func TestAdjacentBaseCheck(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"pass", "base_pass", "candidate_fail", "build_exit", "missing_check", "absent", "merged", "add_error", "remove_error", "execution_error", "denied"} {
+	for _, mode := range []string{"pass", "base_pass", "candidate_fail", "build_exit", "missing_check", "absent", "merged", "add_error", "remove_error", "execution_error", "denied", "upper_new", "upper_existing"} {
 		t.Run(mode, func(t *testing.T) { checkAdjacentBase(t, mode) })
 	}
 	t.Run("reset", checkAdjacentBaseReset)
@@ -317,7 +317,9 @@ func checkAdjacentTestArgv(t *testing.T) {
 	f.base = f.commit(map[string]string{"pkg/cause.go": "bad\n", "pkg/other.go": "bad\n"})
 	f.moveMain(f.base)
 	f.e.deps.RunAllow = [][]string{{"fixture"}}
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) { return adjacentSubmit("pass"), nil })
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return adjacentSubmit("upper_new"), nil
+	})
 	_, a := seedTaskImplementRun(t, f, "t1")
 	if err := f.e.implement(f.ctx, a); err != nil {
 		t.Fatal(err)
@@ -331,6 +333,7 @@ func checkAdjacentTestArgv(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.submit.Adjacent[0], a.submit.Adjacent[2] = a.submit.Adjacent[2], a.submit.Adjacent[0]
+	a.submit.Adjacent[0].File = `PKG\nested\..\cause_TEST.js`
 	a.round, a.entry, a.fromReview = 2, "capture", true
 	if err := f.e.roundStages(f.ctx, a); err != nil {
 		t.Fatal(err)
@@ -369,9 +372,9 @@ func (g *adjacentGate) Run(ctx context.Context, dir string, commands [][]string,
 		}
 	}
 	for _, tree := range []string{base, dir} {
-		data, err := os.ReadFile(filepath.Join(tree, "pkg/cause_test.go"))
+		data, err := os.ReadFile(filepath.Join(tree, adjacentTestFile(g.mode)))
 		if err != nil || string(data) != "new regression\n" {
-			t.Fatalf("candidate regression lost in %s: %q %v", tree, data, err)
+			return gate.Report{}, fmt.Errorf("candidate regression lost in %s: %q %v", tree, data, err)
 		}
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "pkg/other.go"))
@@ -393,7 +396,11 @@ func checkAdjacentBase(t *testing.T, mode string) {
 	if mode == "build_exit" {
 		bad = "# example\ncause.go:1:1: invalid declaration\nFAIL example [build failed]\n"
 	}
-	f.base = f.commit(map[string]string{"pkg/cause.go": bad, "pkg/other.go": "bad\n"})
+	files := map[string]string{"pkg/cause.go": bad, "pkg/other.go": "bad\n"}
+	if mode == "upper_existing" {
+		files[adjacentTestFile(mode)] = "old regression\n"
+	}
+	f.base = f.commit(files)
 	if mode == "absent" {
 		if err := os.Remove(filepath.Join(f.dir, "theora.gate.json")); err != nil {
 			t.Fatal(err)
@@ -429,6 +436,9 @@ func checkAdjacentBase(t *testing.T, mode string) {
 		if mode == "build_exit" {
 			requireText(t, text, "[build failed]")
 		}
+		if strings.HasPrefix(mode, "upper_") {
+			requireText(t, text, "- pkg/cause_TEST.js [test] — rule 2a: regression")
+		}
 		if mode == "merged" {
 			f.moveMain(f.commit(map[string]string{"external.txt": "moved\n"}))
 		}
@@ -438,13 +448,26 @@ func checkAdjacentBase(t *testing.T, mode string) {
 	if failed {
 		f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 	} else {
-		f.done()
+		f.until(func() bool { status := f.task("t1").Status; return status == graph.Done || status == graph.Blocked })
+		if f.task("t1").Status != graph.Done {
+			t.Fatalf("valid regression check blocked: %+v", f.runs("t1"))
+		}
 	}
 	checkAdjacentBaseRuns(t, f, mode, failed)
 }
 
+func adjacentTestFile(mode string) string {
+	if strings.HasPrefix(mode, "upper_") {
+		return "pkg/cause_TEST.js"
+	}
+	return "pkg/cause_test.go"
+}
+
 func adjacentSubmit(mode string) codex.Response {
 	check := gateArgs("content", "pkg/cause.go", "fixed\n")
+	if strings.HasPrefix(mode, "upper_") {
+		check = append(check, adjacentTestFile(mode))
+	}
 	if mode == "base_pass" {
 		check = gateArgs("pass")
 	}
@@ -461,11 +484,11 @@ func adjacentSubmit(mode string) codex.Response {
 	return response(
 		toolCall("write_file", map[string]any{"path": "pkg/cause.go", "content": body}),
 		toolCall("write_file", map[string]any{"path": "pkg/other.go", "content": body}),
-		toolCall("write_file", map[string]any{"path": "pkg/cause_test.go", "content": "new regression\n"}),
+		toolCall("write_file", map[string]any{"path": adjacentTestFile(mode), "content": "new regression\n"}),
 		toolCall("submit", map[string]any{"summary": "Fix adjacent cause", "tests_run": []string{}, "adjacent": []agent.Adjacent{
 			{File: "pkg/cause.go", Rule: "2a", Reason: "gate cause", Check: check},
 			{File: "pkg/other.go", Rule: "2a", Reason: "same cause", Check: check},
-			{File: "pkg/cause_test.go", Rule: "2a", Reason: "regression", Check: check},
+			{File: adjacentTestFile(mode), Rule: "2a", Reason: "regression", Check: check},
 		}}))
 }
 

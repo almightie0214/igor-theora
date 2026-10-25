@@ -215,7 +215,7 @@ func candidateChecksKey(a *attemptState) (string, error) {
 				continue
 			}
 			for _, production := range a.submit.Adjacent {
-				if production.Rule == "2a" && adjacentProduction(production.File) && path.Dir(production.File) == path.Dir(entry.File) {
+				if production.Rule == "2a" && adjacentProduction(production.File) && path.Dir(adjacentPath(production.File)) == path.Dir(adjacentPath(entry.File)) {
 					pairs = append(pairs, pair{production.File, entry.Check})
 				}
 			}

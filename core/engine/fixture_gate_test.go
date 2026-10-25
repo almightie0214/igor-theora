@@ -106,6 +106,15 @@ func scriptCommand(dir string, argv []string) (gate.CommandResult, error) {
 		r.ExitCode = 1
 		r.Stderr = []byte("scripted gate failure\n")
 	case "content":
+		if len(argv) == 5 {
+			test, err := os.ReadFile(filepath.Join(dir, argv[4]))
+			if err != nil {
+				return r, err
+			}
+			if string(test) != "new regression\n" {
+				return r, fmt.Errorf("regression source changed: %q", test)
+			}
+		}
 		data, err := os.ReadFile(filepath.Join(dir, argv[2]))
 		if err != nil {
 			return r, err
