@@ -353,8 +353,9 @@ func (e *Engine) mergePull(ctx context.Context, a *attemptState) (err error) {
 		return err
 	}
 	warned := map[string]bool{}
+	rerun := false
 	for {
-		if err := e.pullStage(ctx, a, remote); err != nil {
+		if err := e.pullStage(ctx, a, remote, &rerun); err != nil {
 			return err
 		}
 		if a.merged != "" {
@@ -390,8 +391,7 @@ func (e *Engine) waitPull(ctx context.Context, a *attemptState, remote string, w
 	}
 }
 
-func (e *Engine) pullStage(ctx context.Context, a *attemptState, remote string) error {
-	rerun := false
+func (e *Engine) pullStage(ctx context.Context, a *attemptState, remote string, rerun *bool) error {
 	for tries := 0; tries < 4; tries++ {
 		if _, err := e.refreshMergeMain(ctx, remote); err != nil {
 			return err
@@ -403,22 +403,73 @@ func (e *Engine) pullStage(ctx context.Context, a *attemptState, remote string) 
 		if included, err := e.finishPublished(ctx, a, head); included || err != nil {
 			return err
 		}
-		if reused, err := e.continuePull(ctx, a, head); reused || err != nil {
-			return err
-		}
 		result := a.result.(*mergeResult)
 		result.HeadsTried = append(result.HeadsTried, head)
 		result.ExpectedOld = head
+		if completed, err := e.unchangedPull(ctx, a, remote, head); completed || err != nil {
+			return err
+		}
+		if reused, err := e.continuePull(ctx, a, head); reused || err != nil {
+			return err
+		}
 		a.budgetCodeCommit = ""
-		next, err := e.integrationCandidate(ctx, a, head, &rerun)
+		next, err := e.integrationCandidate(ctx, a, head, rerun)
 		if err != nil {
 			return err
+		}
+		if next == head {
+			return e.finishEmptyPull(ctx, a, remote, head)
 		}
 		if ready, err := e.publishMerge(ctx, a, remote, head, next); ready || err != nil {
 			return err
 		}
 	}
 	return &agent.RunError{Failure: string(graph.MergeRaced)}
+}
+
+func (e *Engine) unchangedPull(ctx context.Context, a *attemptState, remote, head string) (bool, error) {
+	if a.candidate != a.base || a.mergedGateDue {
+		return false, nil
+	}
+	included, err := e.deps.Git.IsAncestor(ctx, a.candidate, head)
+	if err != nil || !included {
+		return false, err
+	}
+	return true, e.finishEmptyPull(ctx, a, remote, head)
+}
+
+func (e *Engine) finishEmptyPull(ctx context.Context, a *attemptState, remote, head string) error {
+	if hasPullIntent(a.validated) {
+		for _, v := range a.validated {
+			if v.Pull == nil {
+				continue
+			}
+			if err := e.disablePulls(ctx, a.runID, *v.Pull, nil); err != nil {
+				return err
+			}
+		}
+		if _, err := e.refreshMergeMain(ctx, remote); err != nil {
+			return err
+		}
+		var err error
+		head, err = e.mergeGateHead(ctx, a)
+		if err != nil {
+			return err
+		}
+		if included, err := e.finishPublished(ctx, a, head); included || err != nil {
+			return err
+		}
+		included, err := e.deps.Git.IsAncestor(ctx, a.candidate, head)
+		if err != nil {
+			return err
+		}
+		if !included {
+			return fmt.Errorf("무변경 완료 확인 중 main이 후보를 포함하지 않게 됐습니다")
+		}
+	}
+	result := a.result.(*mergeResult)
+	result.ExpectedOld, result.New, a.merged = head, head, head
+	return nil
 }
 
 func (e *Engine) continuePull(ctx context.Context, a *attemptState, head string) (bool, error) {

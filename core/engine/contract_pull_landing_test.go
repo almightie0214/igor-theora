@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
@@ -245,6 +247,9 @@ func TestPullLanding(t *testing.T) {
 		{"query_error", casePullQueryError},
 		{"write_error", casePullWriteError},
 		{"result_error", casePullResultError},
+		{"unchanged", casePullUnchanged},
+		{"unchanged_intent", casePullUnchangedIntent},
+		{"rerun_limit", casePullRerunLimit},
 	} {
 		t.Run(tc.name, func(t *testing.T) { t.Parallel(); tc.run(t) })
 	}
@@ -746,6 +751,110 @@ func casePullResultError(t *testing.T) {
 	assertPublishedRange(t, f, f.base, next)
 	if h.created != 1 || len(h.autos) != 1 {
 		t.Fatal("결과 저장 실패 뒤 재게시", h.created, h.autos)
+	}
+}
+
+func casePullUnchanged(t *testing.T) {
+	f, h, _ := newPullFixture(t, []graph.Task{{ID: "goal-review", Touches: []string{"t1.txt"}}})
+	h.createErr = errors.New("no commits between base and head")
+	setGoalFindings(f)
+	f.provider.set("goal-review/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return response(toolCall("submit", map[string]any{"summary": "지적을 검증해 거절함", "tests_run": []string{"fixture"}, "dispositions": []any{map[string]any{"finding": 1, "action": "rejected", "reason": "실제 동작을 확인함"}}})), nil
+	})
+	f.until(func() bool { s := f.task("goal-review").Status; return s == graph.Done || s == graph.Blocked })
+	task := f.task("goal-review")
+	runs := f.runs(task.ID)
+	if task.Status != graph.Done || task.Attempt != 1 || task.MergedCommit != f.base || f.provider.count("goal-review/reviewer") != 2 {
+		t.Fatal(task, runs)
+	}
+	var result mergeResult
+	merges := runsAt(runs, "merge")
+	if len(merges) != 1 || json.Unmarshal([]byte(merges[0].Result), &result) != nil || result.ExpectedOld != f.base || result.New != f.base {
+		t.Fatal(merges)
+	}
+	if len(f.calls("PushCommit")) != 0 || h.created != 0 || len(h.autos) != 0 {
+		t.Fatal("무변경 후보를 PR로 게시함")
+	}
+}
+
+func casePullUnchangedIntent(t *testing.T) {
+	for _, mode := range []string{"disabled", "disable_error", "merged"} {
+		t.Run(mode, func(t *testing.T) {
+			f, h, _ := newPullFixture(t, oneTask())
+			a := seedMergeReady(t, f)
+			f.moveMain(a.candidate)
+			if err := f.git.PushCommit(f.ctx, "fixture", a.candidate, a.branch); err != nil {
+				t.Fatal(err)
+			}
+			v := mergeValidated{Head: a.base, Commit: a.candidate, Code: a.candidate, Pull: &pullIntent{Repo: h.repo, Base: "main", Branch: a.branch}}
+			a.validated = []mergeValidated{v}
+			h.pulls["main:"+a.branch] = []gitops.Pull{{Number: 1, State: "OPEN", HeadRefOid: a.candidate, AutoMergeRequest: &struct{}{}}}
+			want := a.candidate
+			if mode == "disable_error" {
+				h.disableErr = errors.New("denied")
+			}
+			if mode == "merged" {
+				h.onDisable = func() { want = landPull(f, h, a.branch, a.candidate, a.candidate, true) }
+			}
+			err := f.e.stage(f.ctx, a, "merge", func() error {
+				if err := f.e.writeNote(f.ctx, a.runID, map[string]any{"merge_validated": v}); err != nil {
+					return err
+				}
+				return f.e.merge(f.ctx, a)
+			})
+			if mode == "disable_error" {
+				if err == nil {
+					t.Fatal("꺼짐 확인 없이 무변경 완료")
+				}
+				if out := f.e.fail(f.ctx, a, err); out.err != nil {
+					t.Fatal(out.err)
+				}
+				pullUnknown(t, f)
+				return
+			}
+			result := a.result.(*mergeResult)
+			if err != nil || a.merged != want || result.New != want || result.ExpectedOld != a.candidate || h.disabled != 1 || h.created != 0 || len(h.autos) != 0 {
+				t.Fatal(err, result, h.disabled)
+			}
+		})
+	}
+}
+
+func casePullRerunLimit(t *testing.T) {
+	command := goPackageFailure("FAIL\texample.org/project/other\t0.100s\n", "")
+	f, g := newMergedCheck(t, command, "changed/file.go")
+	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(), nil })
+	g.failures = map[int]gate.CommandResult{1: command, 3: command, 4: command}
+	f, h, c := attachPullFixture(f)
+	f.tick()
+	w := pullWait(t, f, c)
+	v := lastPullIntent(t, f)
+	moved := pullCommitFor(f, f.base, "other-one.txt")
+	f.git.(*fakeGit).moveRemote("main", moved)
+	h.mu.Lock()
+	h.pulls["main:"+v.Pull.Branch][0].MergeStateStatus = "BEHIND"
+	h.onList = func(b string) {
+		if len(h.autos) == 2 {
+			h.pulls["main:"+b][0].MergeStateStatus = ""
+		}
+	}
+	h.mu.Unlock()
+	close(w)
+	w = pullWait(t, f, c)
+	if len(g.trees) != 2 || len(h.autos) != 2 {
+		t.Fatal("첫 재게시의 gate 재실행 실패", g.trees, h.autos)
+	}
+	moved = pullCommitFor(f, moved, "other-two.txt")
+	f.git.(*fakeGit).moveRemote("main", moved)
+	h.mu.Lock()
+	h.onList = nil
+	h.pulls["main:"+v.Pull.Branch][0].MergeStateStatus = "BEHIND"
+	h.mu.Unlock()
+	close(w)
+	f.waitJobs()
+	merges := runsAt(f.runs("t1"), "merge")
+	if len(merges) != 1 || merges[0].Failure != graph.MergedGateFailed || len(g.trees) != 3 || len(mergedNotes(t, f, merges[0])) != 1 || h.disabled != 1 || pullSnapshot(h, v.Pull.Branch).AutoMergeRequest != nil {
+		t.Fatal("같은 merge run에서 재실행 한도 초기화", merges, g.trees)
 	}
 }
 
