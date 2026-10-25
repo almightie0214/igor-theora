@@ -27,7 +27,11 @@ func (e *Engine) cacheSnapshot(ctx context.Context, a *attemptState) (*cacheSnap
 	if a.conversation == nil {
 		return nil, nil
 	}
-	events, err := e.deps.Store.Events(ctx, a.runID)
+	return e.runCacheSnapshot(ctx, a.runID, e.attemptProvider(a, "implementer"))
+}
+
+func (e *Engine) runCacheSnapshot(ctx context.Context, run int64, provider observedProvider) (*cacheSnapshot, error) {
+	events, err := e.deps.Store.Events(ctx, run)
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +39,7 @@ func (e *Engine) cacheSnapshot(ctx context.Context, a *attemptState) (*cacheSnap
 	if err != nil || len(requests) == 0 {
 		return nil, err
 	}
-	s := &cacheSnapshot{runID: a.runID, previous: requests[len(requests)-1], provider: e.attemptProvider(a, "implementer")}
+	s := &cacheSnapshot{runID: run, previous: requests[len(requests)-1], provider: provider}
 	if err := s.read(events, requests); err != nil {
 		return nil, err
 	}
@@ -69,7 +73,7 @@ func (s *cacheSnapshot) read(events []store.Event, requests []codex.Request) err
 			if request.Refresh || resp.Refresh {
 				if resp.Status != "failed" && !s.at.IsZero() {
 					req := request
-					s.basis.RefreshRequest, s.basis.RefreshTarget = &req, resp.Target()
+					s.basis.RefreshRequest, s.basis.RefreshTarget, s.basis.RefreshAt = &req, resp.Target(), at
 				}
 			} else {
 				s.basis = agent.CacheBasis{Request: request, At: at, Response: resp}
@@ -80,6 +84,14 @@ func (s *cacheSnapshot) read(events []store.Event, requests []codex.Request) err
 		}
 	}
 	return nil
+}
+
+func (e *Engine) runCacheBasis(ctx context.Context, run int64) (*agent.CacheBasis, error) {
+	snapshot, err := e.runCacheSnapshot(ctx, run, observedProvider{engine: e})
+	if err != nil || snapshot == nil {
+		return nil, err
+	}
+	return &snapshot.basis, nil
 }
 
 func (e *Engine) priorCache(ctx context.Context, a *attemptState) (*agent.CacheBasis, error) {
@@ -106,31 +118,31 @@ func (e *Engine) priorCache(ctx context.Context, a *attemptState) (*agent.CacheB
 	return nil, nil
 }
 
-func (e *Engine) startCache(ctx context.Context, s *cacheSnapshot) func() {
-	if s == nil {
+func (e *Engine) startCache(ctx context.Context, s *cacheSnapshot, end time.Time) func() {
+	if s == nil || s.request.CacheTTL == "" || ctx.Err() != nil || (!end.IsZero() && !e.deps.Clock.Now().Before(end)) {
 		return func() {}
 	}
-	enabled := s.request.Provider == "claude"
-	if e.deps.KeepAlive != nil {
-		enabled = e.deps.KeepAlive(s.request.Provider)
+	var cancel context.CancelFunc
+	if end.IsZero() {
+		ctx, cancel = context.WithCancel(ctx)
+	} else {
+		ctx, cancel = e.deps.Clock.WithTimeout(ctx, end.Sub(e.deps.Clock.Now()))
 	}
-	if !enabled {
-		return func() {}
-	}
-	ctx, cancel := e.deps.Clock.WithTimeout(ctx, s.at.Add(cacheRefreshWindow).Sub(e.deps.Clock.Now()))
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		defer cancel()
-		if err := e.keepCache(ctx, *s); err != nil {
-			e.deps.Logger.Warn("cache refresh stopped", "task", s.provider.task, "run", s.runID, "stage", "implement", "error", err)
+		if err := e.keepCache(ctx, *s, end); err != nil {
+			e.deps.Logger.Warn("cache refresh stopped", "task", s.provider.task, "run", s.runID, "stage", s.provider.stage, "error", err)
 		}
 	}()
 	return func() { cancel(); <-done }
 }
 
-func (e *Engine) keepCache(ctx context.Context, s cacheSnapshot) error {
-	end := s.at.Add(cacheRefreshWindow)
+func (e *Engine) keepCache(ctx context.Context, s cacheSnapshot, end time.Time) error {
+	if s.basis.RefreshAt.After(s.at) {
+		s.at = s.basis.RefreshAt
+	}
 	for {
 		if err := e.deps.Clock.Wait(ctx, s.at.Add(cacheRefreshInterval).Sub(e.deps.Clock.Now())); err != nil {
 			return err
@@ -138,7 +150,7 @@ func (e *Engine) keepCache(ctx context.Context, s cacheSnapshot) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !e.deps.Clock.Now().Before(end) {
+		if !end.IsZero() && !e.deps.Clock.Now().Before(end) {
 			return context.DeadlineExceeded
 		}
 		s.at = e.deps.Clock.Now()
