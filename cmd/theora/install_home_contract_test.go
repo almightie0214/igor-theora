@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 
 	"net/http"
 	"net/http/httptest"
@@ -18,7 +19,70 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
+
+type childMixedTickGit struct {
+	engine.Git
+	cancel  context.CancelFunc
+	failure error
+}
+
+func (g childMixedTickGit) LatestDesignHash(context.Context, string, string) (string, error) {
+	g.cancel()
+	return "", errors.Join(context.Canceled, g.failure)
+}
+
+func caseChildMixedTickFailure(t *testing.T) {
+	h, _ := newHostFixture(t)
+	parent := contractContext(t)
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	failure := errors.New("design observation failed")
+	build := h.build
+	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
+		deps, close, err := build(ctx, cfg, logger)
+		deps.Git = childMixedTickGit{Git: deps.Git, cancel: cancel, failure: failure}
+		return deps, close, err
+	}
+	designOK(t, h.loadSettings(ctx))
+	entry := hostEntry(t, "mixed-tick")
+	key := strings.ToLower(entry.Path)
+	h.order = []string{key}
+	h.include(ctx, key, entry)
+	p := h.projects[key]
+	if p == nil {
+		t.Fatal("project did not enter", h.failed)
+	}
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","design":"# Design","tasks":[{"id":"t","title":"task","spec":"spec","touches":["t.txt"]}]}`))
+	designOK(t, err)
+	designOK(t, p.deps.Store.AddGoal(ctx, goal, tasks, edges))
+	designOK(t, p.deps.Store.SetGoalDesignPublished(ctx, goal.ID, goal.Design, store.DesignHash(goal.Design)))
+	control, err := p.deps.Store.ExecutionControl(ctx)
+	designOK(t, err)
+	_, err = p.deps.Store.SelectExecution(ctx, store.ExecutionRequest{Action: "start", Scope: "project", ExpectedGeneration: control.Generation})
+	designOK(t, err)
+	h.startProjects(ctx, false)
+	select {
+	case err = <-p.runDone:
+		p.runDone <- err
+	case <-parent.Done():
+		t.Fatal("engine did not return its Tick failure")
+	}
+	if !errors.Is(err, failure) || errors.Is(err, context.Canceled) || ctx.Err() == nil {
+		t.Fatal("Run lost the mixed Tick failure", err, ctx.Err())
+	}
+	err = h.shutdown(context.Canceled)
+	if !errors.Is(err, failure) || errors.Is(err, context.Canceled) {
+		t.Fatal("host Leave or shutdown lost the Tick failure", err)
+	}
+	code, childErr := runChild(ctx, entry.Path, err)
+	if code != 1 || !errors.Is(childErr, failure) {
+		t.Fatal("child accepted an actual Tick failure as normal shutdown", code, childErr)
+	}
+}
 
 func TestInstallHome(t *testing.T) {
 	testHome(t)

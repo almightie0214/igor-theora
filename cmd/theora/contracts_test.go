@@ -495,6 +495,7 @@ func TestEngineParent(t *testing.T) {
 	t.Run("ReplacementWire", caseReplacementWire)
 	t.Run("RunParentRefusesSecondParent", caseRunParentRefusesSecondParent)
 	t.Run("RunHarnessFile", caseRunHarnessFile)
+	t.Run("ChildMixedTickFailure", caseChildMixedTickFailure)
 }
 
 func caseRunHarnessFile(t *testing.T) {

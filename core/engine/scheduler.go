@@ -488,18 +488,19 @@ func (e *Engine) Run(ctx context.Context) error {
 }
 
 func (e *Engine) endRun(ctx context.Context, err error) error {
-	cancelled := ctx.Err() != nil && tickInterrupted(err)
-	if cancelled {
+	cause := runFailure(ctx, err)
+	if cause != nil {
+		err = cause
+	} else if ctx.Err() != nil {
 		err = ctx.Err()
 	}
-	stopErr := e.stop(ctx)
 	var restart *ErrRestartInto
-	if stopErr != nil {
+	if stopErr := e.stop(ctx); stopErr != nil {
 		// A cancellation marker must not let the host discard a real final-collection failure.
-		if cancelled || errors.As(err, &restart) {
+		if cause == nil || errors.As(err, &restart) {
 			return stopErr
 		}
-		return errors.Join(err, stopErr)
+		return runFailure(context.WithoutCancel(ctx), errors.Join(err, stopErr))
 	}
 	if errors.As(err, &restart) {
 		e.stateRestart("rebuild: " + e.switching.head)
@@ -507,21 +508,40 @@ func (e *Engine) endRun(ctx context.Context, err error) error {
 	return err
 }
 
-func tickInterrupted(err error) bool {
+type runFault struct {
+	error
+	causes []error
+}
+
+func (e *runFault) Unwrap() []error { return e.causes }
+
+func runFailure(ctx context.Context, err error) error {
+	var causes []error
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
-		for _, cause := range joined.Unwrap() {
-			if !tickInterrupted(cause) {
-				return false
-			}
+		causes = joined.Unwrap()
+	} else if cause := errors.Unwrap(err); cause != nil {
+		causes = []error{cause}
+	} else {
+		// database/sql can report its automatic rollback; SQLite reports SQLITE_INTERRUPT (9).
+		code, ok := err.(interface{ Code() int })
+		if err == context.Canceled || ctx.Err() != nil && (err == context.DeadlineExceeded || err == sql.ErrTxDone || ok && code.Code() == 9) {
+			return nil
 		}
-		return true
+		return err
 	}
-	if cause := errors.Unwrap(err); cause != nil {
-		return tickInterrupted(cause)
+	var failures []error
+	for _, cause := range causes {
+		if failure := runFailure(ctx, cause); failure != nil {
+			failures = append(failures, failure)
+		}
 	}
-	// database/sql can report its automatic rollback; SQLite reports SQLITE_INTERRUPT (9).
-	code, ok := err.(interface{ Code() int })
-	return err == context.Canceled || err == context.DeadlineExceeded || err == sql.ErrTxDone || ok && code.Code() == 9
+	if len(failures) == 0 {
+		return nil
+	}
+	if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return &runFault{err, failures}
 }
 
 // Leave keeps the Store owned until Run and all workers have stopped.
@@ -560,6 +580,9 @@ func (e *Engine) stop(parent context.Context) error {
 	}
 	defer cancel()
 	e.stopResult = e.stopWorkers(ctx)
+	if failure := runFailure(ctx, e.stopResult); failure != nil || ctx.Err() == nil {
+		e.stopResult = failure
+	}
 	return e.stopResult
 }
 
