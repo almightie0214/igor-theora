@@ -545,30 +545,7 @@ func (h *engineHost) restart() error {
 }
 
 func (h *engineHost) Run(ctx context.Context) (err error) {
-	defer func() {
-		if h.signals != nil {
-			h.signals.close()
-		}
-		for key, p := range h.projects {
-			h.leave(key, p)
-		}
-		var closeErr error
-		for key, p := range h.projects {
-			closeErr = errors.Join(closeErr, <-p.left)
-			delete(h.projects, key)
-		}
-		var switching *engine.ErrRestartInto
-		if h.replace.project("").Pending() && (!errors.As(err, &switching) || h.signals.isHalted()) {
-			closeErr = errors.Join(closeErr, clearCandidateBinary(h.binary))
-		}
-		closeErr = errors.Join(closeErr, h.quota.Close())
-		if closeErr != nil {
-			h.logger.Warn("host shutdown failed", "cause", err, "error", closeErr)
-			err = closeErr
-		} else if h.signals.isHalted() && errors.Is(err, context.Canceled) {
-			err = &engine.ErrRestartInto{}
-		}
-	}()
+	defer func() { err = h.shutdown(err) }()
 	if err := h.refresh(ctx); err != nil {
 		return err
 	}

@@ -72,11 +72,14 @@ type childSignals struct {
 	mu            sync.Mutex
 	project, wake string
 	ctx           context.Context
+	parent        context.Context
 	cancel        context.CancelFunc
 	store         *store.Store
 	query         func(context.Context, string) (codex.Quota, error)
 	done          chan struct{}
 	halted        bool
+	stopSeen      bool
+	interrupted   bool
 	now           func() time.Time
 	// all already covers the portal session poll.
 	requests pollRequests
@@ -99,6 +102,24 @@ func (s *childSignals) isHalted() bool {
 	return s.halted
 }
 
+func (s *childSignals) cause() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.halted:
+		return "halt"
+	case s.stopSeen:
+		return "stop"
+	case s.interrupted:
+		return "interrupt"
+	default:
+		return ""
+	}
+}
+
 func (s *childSignals) check() {
 	if s.control() {
 		return
@@ -119,7 +140,12 @@ func (s *childSignals) control() bool {
 		return true
 	}
 	if _, err := os.Stat(runtimePath(s.project, "stop")); err == nil {
+		s.stopSeen = true
 		s.cancel()
+		return true
+	}
+	if s.parent != nil && s.parent.Err() != nil {
+		s.interrupted = true
 		return true
 	}
 	if s.ctx.Err() != nil {
