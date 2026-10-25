@@ -285,10 +285,10 @@ func checkDesignRevert(t *testing.T, mode string) {
 	h.pulls["main:theora/design/g1"][1].MergeStateStatus = "CLEAN"
 	designRetry(f)
 	designRetry(f)
+	awaitSignal(t, f.waitCtx, entered)
 	if len(f.runs("t1")) == 0 {
 		t.Fatal("A 재발행 뒤 시작 안 됨", designCard(t, f), h.merges, f.log.String())
 	}
-	awaitSignal(t, f.waitCtx, entered)
 	assertStartedDesign(t, f, "t1", "Design A\n")
 }
 
