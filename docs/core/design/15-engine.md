@@ -59,7 +59,7 @@ engine context 취소는 진행 중 요청·도구 프로세스와 stage·백그
 
 Ctrl+C·부모 context 취소는 교체 결정 전에는 호스트 `Run`의 `ctx.Done` 반환 전에 `control()`을 호출해 interrupt로 기록하고, 결정 뒤에는 §15.4의 합류 후 마지막 확인에서 기록한다. wake 때도 같은 `control()` 경계를 사용하며, 신호 경계가 없는 직접 호스트 실행에서는 이 호출을 건너뛴다. `cause`는 관측한 halt·stop·interrupt 순서의 신호 원인을 우선 쓰고, 신호가 없으면 교체 결정은 switch, 나머지는 error다. `result`는 최종 반환이 `ErrRestartInto`면 restart, nil이나 취소면 stop, 그 밖은 failure다. `error`에는 원래 반환 오류를 두고 정리 오류는 `cleanup_error`로 구분한다.
 
-`switch check`는 판정에 든 프로젝트 경로와 그 프로젝트의 판정을 함께 기록한다. 3분 상한으로 판정을 건너뛰면 `forced`는 true이고 `verdicts`는 빈 목록이다. 판정 오류로 중간에 멈추면 거기까지의 verdicts와 오류를 남긴다. 참여 프로젝트가 비어도 빈 projects·verdicts와 ready true를 기록하고 `switch decided`를 이어 남긴다. 부모 `action`은 `parentExit`가 종료를 고르면 stop, 빠른 실패 복귀면 rollback, code 2면 config다. code 3에서 후보를 설치하면 replace, 후보가 없거나 설치를 거부해 같은 바이너리를 다시 띄우면 restart이며, 그 밖은 retry다. 기록은 판정 입력이 아니며 이를 위한 상태 파일·DB 표·재시도·goroutine은 두지 않는다.
+`switch check`는 판정에 든 프로젝트 경로와 그 프로젝트의 판정을 함께 기록한다. 기록용 head는 모든 참여 프로젝트의 `LockSwitch`를 얻은 뒤 읽어, 잠금을 기다리는 동안 수집된 후보도 실제 판정 snapshot과 같은 head로 남긴다. 판정·결정 기록은 프로젝트 잠금을 놓기 전에 쓴다. 3분 상한으로 판정을 건너뛰면 `forced`는 true이고 `verdicts`는 빈 목록이다. 판정 오류로 중간에 멈추면 거기까지의 verdicts와 오류를 남긴다. 참여 프로젝트가 비어도 빈 projects·verdicts와 ready true를 기록하고 `switch decided`를 이어 남긴다. 부모 `action`은 `parentExit`가 종료를 고르면 stop, 빠른 실패 복귀면 rollback, code 2면 config다. code 3에서 후보를 설치하면 replace, 후보가 없거나 설치를 거부해 같은 바이너리를 다시 띄우면 restart이며, 그 밖은 retry다. 기록은 판정 입력이 아니며 이를 위한 상태 파일·DB 표·재시도·goroutine은 두지 않는다.
 
 ### 15.3 사건과 wake
 

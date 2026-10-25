@@ -11,6 +11,7 @@ import (
 )
 
 func hostSwitchCheckLog(t *testing.T) {
+	t.Run("head changes while locking", hostSwitchHeadLog)
 	for _, tc := range []struct {
 		name            string
 		projects        []hostSwitchProject
@@ -62,6 +63,59 @@ func hostSwitchCheckLog(t *testing.T) {
 			rows = logs.records(t)
 			hostLogIndex(t, rows, len(rows)-2, map[string]any{"msg": "switch pending", "head": "new head", "source": "source", "since": "2026-01-01T00:00:00Z"})
 		})
+	}
+}
+
+type hostSwitchWait struct {
+	hostSwitchFixture
+	locking chan struct{}
+	proceed chan struct{}
+}
+
+func (p *hostSwitchWait) LockSwitch() {
+	close(p.locking)
+	<-p.proceed
+	p.hostSwitchFixture.LockSwitch()
+}
+
+func hostSwitchHeadLog(t *testing.T) {
+	ctx := contractContext(t)
+	logs := &hostLogBuffer{}
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	r := hostReplace{logger: logs.logger(), now: func() time.Time { return at }}
+	r.setSource("source")
+	source := r.project("source")
+	source.Ready("first")
+	p := &hostSwitchWait{hostSwitchFixture: hostSwitchFixture{safe: true}, locking: make(chan struct{}), proceed: make(chan struct{}, 1)}
+	defer close(p.proceed)
+	done := make(chan error, 1)
+	go func() {
+		ready, err := r.decide(ctx, []hostSwitchProject{{path: "source", engine: p}})
+		if err == nil && !ready {
+			err = errors.New("safe project did not switch")
+		}
+		done <- err
+	}()
+	select {
+	case <-p.locking:
+	case <-ctx.Done():
+		t.Fatal("host did not try the project lock")
+	}
+	source.Ready("second")
+	p.proceed <- struct{}{}
+	select {
+	case err := <-done:
+		designOK(t, err)
+	case <-ctx.Done():
+		t.Fatal("host did not finish its switch check")
+	}
+	rows := logs.records(t)
+	first := hostLogIndex(t, rows, -1, map[string]any{"msg": "switch pending", "head": "first"})
+	second := hostLogIndex(t, rows, first, map[string]any{"msg": "switch pending", "head": "second"})
+	check := hostLogIndex(t, rows, second, map[string]any{"msg": "switch check", "head": "second", "ready": true, "projects": []any{"source"}, "verdicts": []any{"safe"}})
+	hostLogIndex(t, rows, check, map[string]any{"msg": "switch decided", "head": "second", "forced": false, "projects": []any{"source"}})
+	if len(rows) != 4 || !p.cancelled {
+		t.Fatal("decision did not match the locked project", rows, p.cancelled)
 	}
 }
 

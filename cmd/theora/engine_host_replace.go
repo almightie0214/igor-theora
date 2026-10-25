@@ -119,7 +119,7 @@ func (r *hostReplace) deadline() time.Time {
 
 func (r *hostReplace) decide(ctx context.Context, projects []hostSwitchProject) (ready bool, err error) {
 	r.mu.Lock()
-	pending, head := r.pending, r.head
+	pending := r.pending
 	forced := pending && !r.now().Before(r.since.Add(3*time.Minute))
 	r.mu.Unlock()
 	if !pending {
@@ -129,11 +129,6 @@ func (r *hostReplace) decide(ctx context.Context, projects []hostSwitchProject) 
 	for _, project := range projects {
 		paths = append(paths, project.path)
 	}
-	defer func() {
-		if !ready {
-			r.logCheck(head, forced, paths, verdicts, false, err)
-		}
-	}()
 	// Engine callbacks also take mu; never hold it while acquiring engine locks.
 	for _, project := range projects {
 		project.engine.LockSwitch()
@@ -141,6 +136,15 @@ func (r *hostReplace) decide(ctx context.Context, projects []hostSwitchProject) 
 	defer func() {
 		for i := len(projects) - 1; i >= 0; i-- {
 			projects[i].engine.UnlockSwitch()
+		}
+	}()
+	// Ready runs under the project locks; its head must come from the same snapshot.
+	r.mu.Lock()
+	head := r.head
+	r.mu.Unlock()
+	defer func() {
+		if !ready {
+			r.logCheck(head, forced, paths, verdicts, false, err)
 		}
 	}()
 	if !forced {
