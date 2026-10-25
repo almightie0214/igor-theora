@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {$,T,table,row,band,keys,posts,clear,point,dragTo,hostile,box,safe,role,first,openAccounts} from './console_account_setup.mjs';
-import {document,run,flush,dispatch,move,V} from './console_dom_fixture.mjs';
+import {document,run,flush,dispatch,move,V,mediaChange} from './console_dom_fixture.mjs';
 
 const css=await readFile(new URL('./console/console.css',import.meta.url),'utf8');
 const cssRule=selector=>css.slice(css.indexOf(selector+'{')).split('}')[0];
@@ -51,10 +51,28 @@ run(`accountLimits[0].windows.push({label:'1주 · Fable',used_percent:40,resets
 const longLabel=()=>row('codex').querySelectorAll('.quota-line')[2].querySelector('.quota-label');
 assert.equal(longLabel().getAttribute('tabindex'),'0');assert.equal(longLabel().dataset.tip,'1주 · Fable');
 assert.equal(longLabel().textContent,'1주 · Fable');longLabel().focus();assert.equal(document.activeElement,longLabel());
+longLabel().click();assert.equal(longLabel().getAttribute('aria-expanded'),'false','wide label keeps its tooltip');
+mediaChange('(width < 689px)',true);
+longLabel().click();assert.equal(longLabel().getAttribute('aria-expanded'),'true');
+longLabel().click();assert.equal(longLabel().getAttribute('aria-expanded'),'false');
+for(const key of ['Enter',' ']) {
+ dispatch('keydown',{target:longLabel(),key,stopPropagation(){},preventDefault(){}});
+ assert.equal(longLabel().getAttribute('aria-expanded'),String(key==='Enter'));
+}
+// The usage panel renders the same bar, inside an independently selectable account.
+{
+ const root=document.createElement('div');document.body.append(root);
+ root.innerHTML=V.quotaDetails({key:'reading-account',rank:1,windows:[{label:'사용현황 전체 라벨',used_percent:20}]},'');
+ const label=root.querySelector('.quota-label'),before=run('state.quota');
+ label.click();assert.equal(label.getAttribute('aria-expanded'),'true');assert.equal(run('state.quota'),before);
+ label.click();assert.equal(label.getAttribute('aria-expanded'),'false');root.remove();
+}
+mediaChange('(width < 689px)',false);
+console.log('PASS phone quota label click/Enter/Space toggles in account table and usage panel without account selection; wide tooltip unchanged');
 for(const line of table().querySelectorAll('.quota-line')){
  assert.deepEqual(line.children.map(n=>n.className.split(' ')[0]),['quota-bar','quota-mark']);
  const bar=line.children[0];
- assert.deepEqual(bar.children.map(n=>n.className),['quota-label','quota-reset','quota-percent']);
+ assert.deepEqual(bar.children.map(n=>n.className.split(' ')[0]),['quota-label','quota-reset','quota-percent']);
  assert.equal(bar.style.getPropertyValue('--used'),bar.dataset.used);
 }
 assert.equal(row('claude').querySelector('.quota-line .quota-mark').querySelector('.quota-skip').className,'chip quota-skip');

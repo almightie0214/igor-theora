@@ -58,4 +58,5 @@ button:hover,tr.group button:hover,.goal-checklist button:hover,#detail nav [dat
 .btn-danger:not(.icon-btn):hover,.menu-danger:not(.icon-btn):hover,#filters .small-label.btn-danger:hover{color:var(--danger-text)}
 
 .dialog-actions .btn-danger,.dialog-actions .btn-danger:hover{background:var(--danger-fill);color:var(--on-accent);border-color:var(--danger-fill)}
+@media (width < 689px){dialog h2{white-space:nowrap;overflow-x:auto}.toast-close.icon-btn.icon-btn{width:44px;min-width:44px;height:44px;min-height:44px}}
 

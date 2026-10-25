@@ -19,7 +19,7 @@ for(const [render,hours,want] of [[V.resetText,53,'2일 5시간 후'],[V.resetTe
 }
 const dayReset=new Date(now+53*3600000).toISOString();
 const dayWindow=V.quotaWindows({windows:[{label:'1주 · Fable',used_percent:12.8,resets_at:dayReset}]},now);
-const [,windowTip,windowLabel,windowReset]=dayWindow.match(/^<div class="quota-bar[^"]*" data-used="13"><span class="quota-label" tabindex="0" data-tip="([^"]*)">([^<]*)<\/span><small class="quota-reset-time">((?:(?!<\/small>)[\s\S])*)<\/small><strong class="quota-percent">13%<\/strong><\/div>$/)||[];
+const [,windowTip,windowLabel,windowReset]=dayWindow.match(/^<div class="quota-bar[^"]*" data-used="13"><span class="quota-label[^"]*"[^>]* tabindex="0" data-tip="([^"]*)">([^<]*)<\/span><small class="quota-reset-time">((?:(?!<\/small>)[\s\S])*)<\/small><strong class="quota-percent">13%<\/strong><\/div>$/)||[];
 assert.equal(windowLabel,'1주 · Fable');assert.equal(windowTip,windowLabel);assert.match(windowReset,/>2일 5시간 후<\/time>/);
 console.log('PASS day display: days plus whole hours in both directions, zero hours omitted, minutes below a day only, past reset unchanged, one bar with focusable full-label tooltip, reset, percent');
 for(const [name,want] of [['alpha@example.invalid','al***@example.invalid'],['a@example.invalid','***@example.invalid'],['ab@example.invalid','a***@example.invalid'],['팀 별칭','팀 별칭']])assert.equal(V.quotaName(name),want);
@@ -110,7 +110,7 @@ const context=vm.createContext({...L,V,state,document,$:id=>nodes.get(id),Date:P
  get:async path=>{reads.push(path);assert.ok(['/api/snapshot','/api/quotas'].includes(path));return structuredClone(path==='/api/quotas'?apiRows:apiSnapshot);},
  paintPush(){},readVisiblePanels:async()=>{state.quotas=await context.get('/api/quotas');vm.runInContext('quotas();quotaProgress();accountQuotas();roleBadges()',context);},header(){},view:async()=>{},accountQuotas(){},roleBadges(){},markSelected(){},closeToast(){},fail:e=>notices.push(e.message),remember(){},closeMenus(){},menuKey(){}});
 // The slice keeps the panel's own registration; only its wiring is needed here.
-vm.runInContext(section('function focusKeys(','function closeToast(')+section('function quotas()','function resetTables()')+section('function quotaProgress()','function readRoles()')+section('async function refresh(reloadSettings','function revealDetail()')+section("document.addEventListener('click',event=>{\n const column=","$('search').oninput"),context);
+vm.runInContext(section('function focusKeys(','function closeToast(')+section('function quotas()','function resetTables()')+section('function quotaProgress()','function readRoles()')+section('async function refresh(reloadSettings','function revealDetail()')+section("document.addEventListener('click',event=>{\n const read=","$('search').oninput"),context);
 const draw=()=>vm.runInContext('quotas()',context), receive=()=>{state.snapshot=structuredClone(apiSnapshot);return vm.runInContext('refresh()',context);};
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const menu=()=>nodes.get('quota-menu'), list=()=>nodes.get('quota-list');

@@ -6,6 +6,8 @@ document.addEventListener('click',event=>{
  if(table?.dataset.table==='roles')roleOrderHint();
 },true);
 document.addEventListener('click',event=>{
+ const read=event.target.closest?.('.read-expand');
+ if(read && window.matchMedia('(width < 689px)').matches && V.readExpansion(read,event))return;
  const column=event.target.closest?.('[data-column-filter]');
  if(column){openColumnFilter(column);return;}
  const option=event.target.closest?.('[data-column-value]');
@@ -78,6 +80,8 @@ document.addEventListener('click',event=>{
 });
 document.addEventListener('keydown',event=>{
  if(event.defaultPrevented)return;
+ const read=event.target.closest?.('.read-expand');
+ if(read && window.matchMedia('(width < 689px)').matches && V.readExpansion(read,event))return;
  const menu=state.columnMenu;
  if(menu && event.key==='Escape'){event.preventDefault();closeColumnFilter();return;}
  if(state.editPanel && event.key==='Escape' && state.editPanel.root.contains(event.target)){event.preventDefault();closeModelPanel();return;}

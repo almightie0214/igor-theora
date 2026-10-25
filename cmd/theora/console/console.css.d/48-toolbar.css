@@ -48,3 +48,4 @@ body.collapsed #quota-card summary{width:28px;min-height:28px;padding:0;border:0
 /* Some touch browsers auto-zoom editable text below 16px on focus (UI 표준 §5.7). */
 @media (hover: none),(pointer: coarse){input:not([type=checkbox]):not([type=range]),textarea,#design-text,#task-message,[contenteditable="true"]{font-size:16px}
 #toolbar-menu #bottom-tabs a,#toolbar-menu #bottom-more{min-height:44px;padding:0 8px}}
+@media (width < 689px){#toolbar-menu .bulk-execution,#toolbar-menu #engine-actions,#toolbar-menu #counts{flex-wrap:nowrap;overflow-x:auto}#toolbar-menu #page-summary{white-space:nowrap;max-width:100%;overflow-x:auto}}

@@ -74,3 +74,4 @@ table .badge.blocked::before{background:var(--blocked)}
 table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .usage-table :is(th,td):not(:first-child),.project-table :is(th,td):is([data-col=progress],[data-col=running],[data-col=pending]),.goal-table :is(th,td)[data-col=progress],td[data-col=attempt]{text-align:right;font-variant-numeric:tabular-nums}
 @media (hover: none),(pointer: coarse){.row-actions{opacity:1}.task-table .row-actions .execution-icon{width:44px;height:44px;min-height:44px}}
+@media (width < 689px){[data-table] thead th{white-space:nowrap}[data-table] .column-label,.priority-list [data-priority-item]>.clip{overflow-x:auto;text-overflow:clip}.task-table small{display:inline;margin-left:4px}}

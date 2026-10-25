@@ -13,6 +13,15 @@ export function stale(at,error) {
  const minutes=known?Math.max(0,Math.floor((Date.now()-Date.parse(at))/60000)):NaN;
  return `<span class="stale" tabindex="0" data-tip="${esc(String(error).split('\n')[0])}">${icons.alert}${known?t('마지막 확인 {0}분 전',minutes):t('관측 없음')}</span>`;
 }
+export function readExpansion(node,event) {
+ if(event.key && !['Enter',' '].includes(event.key))return false;
+ const control=event.target.closest?.('a,button,input,select,textarea');
+ if(control && control!==node)return false;
+ if(event.key)event.preventDefault();
+ event.stopPropagation();
+ node.setAttribute('aria-expanded',String(node.getAttribute('aria-expanded')!=='true'));
+ return true;
+}
 export const taskStatus = t => {
  if(t.execution?.active)return 'running';
  if(t.execution && t.status==='running' && !t.execution.stopping)return 'pending';

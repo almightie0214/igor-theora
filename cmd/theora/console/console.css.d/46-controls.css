@@ -28,3 +28,4 @@ tr.group .icon-btn.icon-btn,tr.group .bulk-execution .icon-btn.icon-btn{width:24
 tr.group .icon-btn.icon-btn:hover{background:var(--bg-hover)}
 tr.group .icon-btn.btn-accent,tr.group .bulk-execution .icon-btn.btn-accent{background:var(--accent-fill);color:var(--on-accent)}
 table,#counts,.count,.pager,time{font-variant-numeric:tabular-nums}
+@media (width < 689px){.bulk-execution .small-label{white-space:nowrap}.until.small-label{width:auto}}
