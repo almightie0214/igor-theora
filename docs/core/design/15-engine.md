@@ -41,7 +41,7 @@ wake 포트 점유는 같은 바이너리 재시도로 풀 수 없으므로 부�
 
 engine context 취소는 진행 중 요청·도구 프로세스와 stage·백그라운드 작업·빌드를 멈춘다. 착륙 확인 worker도 취소·합류 대상이며, serve의 프로세스 tree를 Stop하고 확인 worktree를 정리한 뒤 종료한다. 재시작의 reset은 running check를 interrupted로 닫고 남은 확인 worktree를 정리하며, succeeded 확인 결과의 report.md를 다시 쓴다. interrupted 확인은 요청의 실패 횟수에 넣지 않는다. 개별 Engine.Run의 기본 종료는 30초 상한 안에서 기다린 뒤 마지막 완료 수집으로 결과를 기록하지만, 호스트가 소유한 프로젝트의 수명은 아래 Leave 합류 경계를 따른다. 열린 run은 interrupted로 닫고 진행 중 Task·worktree는 다음 시작 절차에 맡긴다 (§4). 프로젝트 이탈의 `Engine.Leave(ctx)`는 같은 취소·합류·마지막 수집 단계를 쓰되 30초 상한과 호출자 취소로 합류를 끊지 않는다. Run의 취소 함수·완료 채널·이탈 의도는 외부 작업 중 잡지 않는 수명 잠금으로 발행한다. Leave는 그 잠금 아래 Run에 먼저 취소를 보내고 나서 tick 잠금 아래 새 시작을 막는다. 설계 발행 등의 네트워크 대기가 tick 잠금을 쥐고 있더라도 취소 전달을 막지 않기 위해서다. 이후 Run 반환과 모든 worker 종료를 기다린 뒤 마지막 기록 결과를 돌려준다. Store는 Leave가 반환한 뒤에만 닫을 수 있다. 프로세스 종료는 프로세스 자체가 남은 일을 끝낼 수 있지만, 프로젝트 이탈은 같은 프로세스 안의 다른 프로젝트가 계속 돌기 때문에 worker 합류를 생략할 수 없다. 호스트는 프로젝트 이탈과 전체 종료·자동 교체 모두 Leave의 합류를 마친 뒤 Store를 닫는다. 전체 자동 교체에서는 모든 프로젝트 정리가 성공해야 경로 없는 `ErrRestartInto{}`를 반환하고 자식이 홈 engine.lock을 놓은 뒤 exit 3한다. 새 자식은 Reset과 실행 기록 기반 재진입을 한다. 부모가 attempt를 복원하거나 새 저장 상태를 만들지 않는다 (`core/engine/scheduler.go`의 `Run`, `stop`, `cmd/theora/parent.go`의 `runChild`).
 
-대화방 답 뒤 캐시 유지 worker는 stop 처음에 취소하고 마지막 tick의 완료 수거 뒤 Store를 놓기 전에 합류한다. stopping 중 수거한 대화방 job은 새 캐시 유지 worker를 만들지 않는다. 종료 뒤 쓰기나 새 엔진과의 Refresh 중첩을 막기 위한 순서다(§20.3).
+대화방 답 뒤와 Task의 run 밖 캐시 유지 worker(사람 대기 포함)는 stop 처음에 취소하고 마지막 tick의 완료 수거 뒤 Store를 놓기 전에 합류한다. stopping 중 완료 수거·Task 상태 맞추기는 새 캐시 유지 worker를 만들지 않는다. 종료 뒤 쓰기나 새 엔진과의 Refresh 중첩을 막기 위한 순서다(§20.3).
 
 부모는 교체돼도 옛 바이너리로 남는다. 부모 코드 변경은 사람이 부모를 재시작해야 하며 CLI가 필요한 경우만 표시한다 (§10.5). 자식을 바꿀 수 있는 경계와 부모를 바꾸는 경계를 섞지 않기 위해서다. 홈 단일 엔진으로 운영을 전환할 때는 모든 프로젝트 엔진과 UI를 끄고, 홈에 설치한 바이너리로 UI를 띄운 뒤 엔진을 켠다. 이전 프로세스나 프로젝트별 상태를 자동으로 옮겨 읽는 전환 경로는 두지 않는다.
 
@@ -63,7 +63,7 @@ Ctrl+C·부모 context 취소는 교체 결정 전에는 호스트 `Run`의 `ctx
 
 ### 15.3 사건과 wake
 
-엔진은 시작 때 한 번 tick한 뒤 버퍼 1의 `wake chan struct{}` 또는 context 취소만 기다린다. 중복 wake는 한 비트로 합친다. stage·Maestro·빌드 등 작업은 결과를 done 채널에 넣은 직후, 엔진 store Actions는 성공한 커밋 뒤 깨운다. 점유 attempt가 implement run을 열 때도 추적 상태를 공개한 뒤 깨워 우선 후보의 자리 양보를 다시 판단한다. 이 사건은 첫 진입과 fix·충돌 등 모든 구현 재진입에 적용하여, 멈출 수 없는 단계 때문에 기다리던 후보가 attempt 전체 종료까지 밀리지 않게 한다. 주기 tick·안전망 polling은 두지 않는다. 직접 고친 설정은 다음 wake에서 읽고, 엔진 밖 upstream 변경은 보통 Task의 `attemptHead`가 fetch하여 다음 base에 반영한다 (§4.3-1, `core/engine/wake.go`, `scheduler.go`).
+엔진은 시작 때 한 번 tick한 뒤 버퍼 1의 `wake chan struct{}` 또는 context 취소만 기다린다. 중복 wake는 한 비트로 합친다. stage·Maestro·빌드 등 작업은 결과를 done 채널에 넣은 직후, 엔진 store Actions는 성공한 커밋 뒤 깨운다. 점유 attempt가 implement run을 열 때도 추적 상태를 공개한 뒤 깨워 우선 후보의 자리 양보를 다시 판단한다. implement 종료를 저장한 뒤에도 깨워 긴 gate·사람 대기의 Task 캐시 유지 worker를 외부 신호 없이 맞춘다(§4.3-2). 이 사건은 첫 진입과 fix·충돌 등 모든 구현 재진입에 적용하여, 멈출 수 없는 단계 때문에 기다리던 후보가 attempt 전체 종료까지 밀리지 않게 한다. 주기 tick·안전망 polling은 두지 않는다. 직접 고친 설정은 다음 wake에서 읽고, 엔진 밖 upstream 변경은 보통 Task의 `attemptHead`가 fetch하여 다음 base에 반영한다 (§4.3-1, `core/engine/wake.go`, `scheduler.go`).
 
 시각이 정해진 일은 스스로 wake를 예약한다. provider backoff 만료, 카드별 실패 5분, Goal 설계 발행 실패 1분, 로컬 main 전진·재빌드 판정 git 오류의 종류별 1분, 최초 교체 대기 뒤 3분 상한, retroPlan의 다음 일정이다. 기한 전 다른 wake가 와도 그 재시도는 하지 않는다. retro 설정이 바뀌면 재계산하고 off면 예약하지 않는다. 예약은 worker가 아닌 Run context에 속해 엔진 종료 때 취소된다. 빌드 명령 실패는 시간 재시도가 아니라 다음 head에서만 다시 시도한다. 모든 merge 잠금 해제는 잠금을 놓은 뒤 wake하여 미룬 설계 발행·curator 시작도 다시 판정하게 한다.
 
@@ -102,7 +102,7 @@ Ctrl+C·부모 context 취소는 교체 결정 전에는 호스트 `Run`의 `ctx
 
 **교체 대기.** 대기 중 새 attempt·재기동 재진입 attempt·Maestro·Goal review·brief·retro·착륙 확인·승인 명령의 시작은 보류한다. 이미 시작한 attempt의 capture→gate→review→merge와 fix round는 계속한다. 설계 턴은 사용자가 기다리는 대화이므로 대기 중에도 시작한다. card sync·curator 확인은 switching 분기 앞에서 계속한다. 각 tick은 새 설계 run 시작보다 교체를 먼저 판정한다 (`core/engine/scheduler.go`).
 
-안전 교체는 store의 running 행이 아니라 추적하는 작업 상태로 판정한다. 모든 attempt가 **열린 implement** 안에 있고, 그 run이 continued_from 없는 round 1이거나 model_request를 하나 이상 남겨야 한다. stage를 닫고 다음 run을 열기 전의 틈도 안전하지 않다. 이 조건과 함께 Maestro·승인 명령 실행·Goal review·brief·설계자·retro·착륙 확인·card sync가 없어야 한다(curator는 기다리지 않음). 대화방 답 뒤 캐시 유지 worker는 `readWorkersActive`에 포함하지 않아 교체 결정을 막지 않으며, 결정 뒤 종료 경계에서 취소·합류한다. 빌드 중이 아니고 마지막 빌드 시도 뒤의 판정 head에 처리 안 한 빌드 대상 변경도 없어야 한다. 안전한 snapshot을 stage mutex 아래 유지하여 판정과 취소 사이에 capture가 시작하지 않게 한다. implement는 대화를 이어 갈 수 있지만 그 밖의 stage를 끊으면 같은 검사를 다시 해야 하므로 이 경계에서 교체한다 (`canSwitchAttempt`, `readWorkersActive`, `switchAttempts`).
+안전 교체는 store의 running 행이 아니라 추적하는 작업 상태로 판정한다. 모든 attempt가 **열린 implement** 안에 있고, 그 run이 continued_from 없는 round 1이거나 model_request를 하나 이상 남겨야 한다. stage를 닫고 다음 run을 열기 전의 틈도 안전하지 않다. 이 조건과 함께 Maestro·승인 명령 실행·Goal review·brief·설계자·retro·착륙 확인·card sync가 없어야 한다(curator는 기다리지 않음). 대화방 답 뒤와 Task의 run 밖 캐시 유지 worker(사람 대기 포함)는 `readWorkersActive`에 포함하지 않아 교체 결정을 막지 않으며, 결정 뒤 종료 경계에서 취소·합류한다. 빌드 중이 아니고 마지막 빌드 시도 뒤의 판정 head에 처리 안 한 빌드 대상 변경도 없어야 한다. 안전한 snapshot을 stage mutex 아래 유지하여 판정과 취소 사이에 capture가 시작하지 않게 한다. implement는 대화를 이어 갈 수 있지만 그 밖의 stage를 끊으면 같은 검사를 다시 해야 하므로 이 경계에서 교체한다 (`canSwitchAttempt`, `readWorkersActive`, `switchAttempts`).
 
 대기 중 head에 빌드 대상 변경이 더 생기면 새 head를 빌드하고 대기는 유지한다. 성공하면 들고 있는 바이너리를 바꾸고, 실패하면 마지막 성공 바이너리를 유지한다. 실패한 head도 마지막 시도로 세므로 옛 성공 바이너리로 교체할 수 있다. 새 자식은 자기 revision 기준으로 다시 판정한다. 빌드 경로를 바꾸지 않은 head 이동은 빌드하지 않는다.
 

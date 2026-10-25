@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ func caseDesignerChatCacheKeep(t *testing.T) {
 	for _, minutes := range []int{10, 20} {
 		t.Run(fmt.Sprint(minutes), func(t *testing.T) { checkChatCacheSchedule(t, minutes) })
 	}
+	t.Run("cost cap before configured minutes", checkChatCacheCap)
 	t.Run("late collection", checkChatCacheLate)
 	t.Run("next turn", checkChatCacheNext)
 	t.Run("independent join", checkChatCacheIndependentJoin)
@@ -96,6 +98,56 @@ func checkChatCacheSchedule(t *testing.T, minutes int) {
 		t.Fatal("Refresh after chat deadline")
 	}
 	checkChatCacheRecords(t, f, turn, reads)
+}
+
+func checkChatCacheCap(t *testing.T) {
+	f, waits, sent := newChatCacheFixture(t)
+	f.e.deps.ChatKeepMinutes = func() int { return 60 }
+	stopped := make(chan string, 2)
+	f.e.deps.Logger = slog.New(cacheStopLog{f.e.deps.Logger.Handler(), stopped})
+	respond := func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		sent <- req
+		r := designAnswer(req, "answer")
+		r.Provider, r.Model, r.CacheTTL = "claude", "claude-haiku-5-5", "5m"
+		r.Usage = codex.Usage{Input: 10000, CachedInput: 10000}
+		if req.Refresh {
+			r.Status, r.Items = "incomplete", nil
+		}
+		return r, nil
+	}
+	f.provider.set("/designer", respond)
+	f.provider.set("/claude-haiku-5-5", respond)
+	turn := queueCacheChat(t, f, 0)
+	f.tick()
+	awaitSignal(t, f.waitCtx, sent)
+	collectCacheChat(t, f, turn, 0)
+	worker := awaitSignal(t, f.waitCtx, waits)
+	for n := 0; n < 11; n++ {
+		f.clock.advance(cacheRefreshInterval)
+		if req := awaitSignal(t, f.waitCtx, sent); !req.Refresh {
+			t.Fatal("not Refresh")
+		}
+		if n < 10 {
+			awaitSignal(t, f.waitCtx, waits)
+		}
+	}
+	if got := awaitSignal(t, f.waitCtx, stopped); !strings.Contains(got, "cost cap") {
+		t.Fatal(got)
+	}
+	awaitSignal(t, f.waitCtx, worker.Done())
+	f.e.stopChatCache(turn.ChatID)
+	f.clock.advance(11 * time.Minute)
+	if len(sent) != 0 {
+		t.Fatal("chat exceeded cost cap")
+	}
+	turn = readDesignTurn(t, f, turn)
+	events, err := f.db.Events(f.waitCtx, turn.RunID)
+	designOK(t, err)
+	requests, err := RunRequests(events)
+	designOK(t, err)
+	if len(requests) != 12 {
+		t.Fatal("chat Refresh count", len(requests)-1)
+	}
 }
 
 func checkChatCacheRecords(t *testing.T, f *fixture, turn store.DesignTurn, reads int) {

@@ -146,6 +146,7 @@ func TestAnswerContinuation(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"AnswerContinuesAttempt", caseAnswerContinuesAttempt},
 		{"AnswerFallbackInheritsTree", caseAnswerFallbackInheritsTree},
+		{"AnswerCache", caseAnswerCache},
 	})
 }
 
