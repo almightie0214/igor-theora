@@ -81,7 +81,7 @@ func checkPacketLayout(t *testing.T) {
 	in.PriorFindings = in.Previous.Findings
 	in.Dispositions = []Disposition{{Finding: 1, Action: "rejected", Reason: "evidence here"}}
 	packet = BuildPacket(in)
-	for _, want := range []string{"base123..candidate456", "x.go | 3 ++-", "gate passed", "# Changes outside declared touches", "outside.go", "# Implementer claims", "all complete", "검증 대상이지 사실이 아니다", "# Prior findings", "1. {", "1. rejected", "evidence here", "새 finding은 blocking만", "submit_review"} {
+	for _, want := range []string{"base123..candidate456", "x.go | 3 ++-", "gate passed", "# Changes outside declared touches", "outside.go", "# Implementer claims", "all complete", "검증 대상이지 사실이 아니다", "# Prior findings", "1. {", "1. rejected", "evidence here", "해결 기준은 reviewer 계약의 Prior findings and dispositions 절을 따른다.", "submit_review"} {
 		if !strings.Contains(packet, want) {
 			t.Errorf("reviewer packet missing %q: %s", want, packet)
 		}
@@ -112,8 +112,7 @@ func checkFixedCauseContext(t *testing.T) {
 	for _, want := range []string{
 		"1. fixed: changed at source\n   cause: shared state was guarded only at the caller\n",
 		`"rule":"shared state is guarded in one place"`,
-		"fixed는 disposition의 cause와 원래 finding의 rule이 코드에서 닫혔을 때만 resolved다",
-		"resolved:false", "증상만 막음", "reraises", "rejected는 거절 근거가 타당하면 resolved다",
+		"해결 기준은 reviewer 계약의 Prior findings and dispositions 절을 따른다.",
 	} {
 		if !strings.Contains(packet, want) {
 			t.Errorf("reviewer packet missing %q: %s", want, packet)
@@ -144,7 +143,7 @@ func checkCausePacketBoundary(t *testing.T) {
 		`Allowed paths: ["core/agent/packet.go"]`, "Diff: prior-candidate..submit-tree", "packet.go | 2 ++",
 		"core/agent/other.go [same-dir] — rule 2b: required declaration", "fixed finding", "rejected finding",
 		"1. fixed: moved guard\n   cause: owner lacked guard", "2. rejected: documented exception", "Checked fixed findings: [1]",
-		"지적의 규칙이 적용되는 어디에서도 더 실패하지 않는가", "다른 호출 지점·형제 경로", "submit_cause",
+		"해결 기준은 reviewer 계약의 Prior findings and dispositions 절을 따른다.",
 	} {
 		if !strings.Contains(packet, want) {
 			t.Errorf("cause packet missing %q: %s", want, packet)
