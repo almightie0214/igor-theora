@@ -26,6 +26,7 @@ type retroTask struct {
 	key     string
 	seq     int64
 	done    bool
+	merged  string
 	created time.Time
 	touches []string
 	deps    []string
@@ -43,11 +44,27 @@ type retroResult struct {
 	Action   string `json:"action"`
 	Output   string `json:"output"`
 	Findings []struct {
-		Reraises int `json:"reraises"`
+		Reraises int    `json:"reraises"`
+		Severity string `json:"severity"`
 	} `json:"findings"`
+	Missed []struct {
+		Task      string `json:"task"`
+		ReviewRun int64  `json:"review_run"`
+	} `json:"missed"`
+	Prior []struct {
+		Finding  int  `json:"finding"`
+		Resolved bool `json:"resolved"`
+	} `json:"prior"`
+	New string `json:"new"`
+}
+
+type retroGoal struct {
+	id, defect string
+	created    time.Time
 }
 
 type retroHistory struct {
+	goals   []retroGoal
 	tasks   map[string]*retroTask
 	runs    []Run
 	results map[int64]retroResult
@@ -68,6 +85,9 @@ func (s *Store) RetroMetrics(ctx context.Context, since, until time.Time, shared
 	if err = h.readTasks(ctx, tx); err != nil {
 		return metrics, err
 	}
+	if err = h.readGoals(ctx, tx); err != nil {
+		return metrics, err
+	}
 	if err = h.readRuns(ctx, tx); err != nil {
 		return metrics, err
 	}
@@ -83,6 +103,7 @@ func (s *Store) RetroMetrics(ctx context.Context, since, until time.Time, shared
 	metrics.taskMetrics(h, shared)
 	metrics.waitMetrics(h)
 	metrics.runMetrics(h)
+	metrics.missedMetrics(h)
 	for name, metric := range metrics.Values {
 		metric.Value = math.Round(metric.Value*100) / 100
 		slices.Sort(metric.Runs)
@@ -96,7 +117,7 @@ func (s *Store) RetroMetrics(ctx context.Context, since, until time.Time, shared
 }
 
 func (h *retroHistory) readTasks(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, `SELECT goal_id,id,COALESCE(seq,0),status,created_at,touches FROM tasks`)
+	rows, err := tx.QueryContext(ctx, `SELECT goal_id,id,COALESCE(seq,0),status,COALESCE(merged_commit,''),created_at,touches FROM tasks`)
 	if err != nil {
 		return fmt.Errorf("query retro tasks: %w", err)
 	}
@@ -104,7 +125,7 @@ func (h *retroHistory) readTasks(ctx context.Context, tx *sql.Tx) error {
 	for rows.Next() {
 		var goal, id, status, created, touches string
 		task := &retroTask{}
-		if err := rows.Scan(&goal, &id, &task.seq, &status, &created, &touches); err != nil {
+		if err := rows.Scan(&goal, &id, &task.seq, &status, &task.merged, &created, &touches); err != nil {
 			return err
 		}
 		task.key, task.done = goal+"/"+id, status == "done"
@@ -115,6 +136,26 @@ func (h *retroHistory) readTasks(ctx context.Context, tx *sql.Tx) error {
 			return fmt.Errorf("retro task %s touches: %w", task.key, err)
 		}
 		h.tasks[task.key] = task
+	}
+	return rows.Err()
+}
+
+func (h *retroHistory) readGoals(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id,created_at,defect_of FROM goals WHERE defect_of<>''`)
+	if err != nil {
+		return fmt.Errorf("query retro goals: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var goal retroGoal
+		var created string
+		if err := rows.Scan(&goal.id, &created, &goal.defect); err != nil {
+			return err
+		}
+		if goal.created, err = time.Parse(time.RFC3339, created); err != nil {
+			return fmt.Errorf("retro goal %s creation: %w", goal.id, err)
+		}
+		h.goals = append(h.goals, goal)
 	}
 	return rows.Err()
 }

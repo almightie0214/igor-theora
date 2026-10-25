@@ -11,6 +11,160 @@ import (
 	"time"
 )
 
+func TestRetroMissedMetrics(t *testing.T) {
+	t.Run("missed pointers", checkRetroMissedPointers)
+	t.Run("late findings", checkRetroLateFindings)
+	t.Run("cause agreement", checkRetroCauseAgreement)
+	t.Run("cause totals", checkRetroCauseTotals)
+}
+
+func checkRetroMissedPointers(t *testing.T) {
+	s := newStore(t)
+	retroTaskRow(t, s, "g", "work", "done", 1, `[]`)
+	retroTaskRow(t, s, "g", "other", "done", 2, `[]`)
+	retroTaskRow(t, s, "g", "goal-review", "ready", 3, `[]`)
+	if _, err := s.db.Exec(`UPDATE tasks SET merged_commit='landed' WHERE goal_id='g' AND id='work'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []Run{
+		{Stage: "review", Attempt: 1},
+		{Stage: "merge", Attempt: 1, Result: `{"new":"old"}`},
+		{Stage: "prepare", Attempt: 2},
+		{Stage: "review", Attempt: 2},
+	} {
+		r.GoalID, r.TaskID, r.StartedAt = "g", "work", retroAt(-30)
+		retroRunRow(t, s, r)
+	}
+	passed := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "review", Attempt: 2, StartedAt: retroAt(-20)})
+	retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "review", Attempt: 2, Status: "failed", Failure: graph.ReviewRejected, StartedAt: retroAt(-19)})
+	retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "review", ParentRun: passed, Attempt: 2, StartedAt: retroAt(-18)})
+	retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "merge", Attempt: 2, StartedAt: retroAt(-10), Result: `{"new":"landed"}`})
+	retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "review", Attempt: 3, StartedAt: retroAt(-5)})
+	for _, row := range []struct {
+		id, defect string
+		at         int
+	}{
+		{"fix-first", "g/work", 0}, {"fix-last", "g/work", 599},
+		{"fix-before", "g/work", -1}, {"fix-until", "g/work", 600},
+		{"spec-change", "", 10}, {"no-review", "g/other", 10},
+	} {
+		if _, err := s.db.Exec(`INSERT INTO goals(id,title,spec,created_at,defect_of) VALUES(?,?,'spec',?,?)`, row.id, row.id, timestamp(retroAt(row.at)), row.defect); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result := fmt.Sprintf(`{"missed":[{"finding":1,"task":"work","review_run":%d},{"finding":2,"task":"work","review_run":0},{"finding":3,"task":"other","review_run":0}]}`, passed)
+	for _, end := range []int{-1, 0, 600} {
+		retroRunRow(t, s, Run{GoalID: "g", TaskID: "goal-review", Stage: "goal_review", StartedAt: retroAt(-2), FinishedAt: retroAt(end), Status: "failed", Failure: graph.ReviewRejected, Result: result})
+	}
+	retroRunRow(t, s, Run{GoalID: "g", TaskID: "goal-review", Stage: "goal_review", Result: `{"verdict":"pass"}`})
+	m := retroRead(t, s)
+	retroValue(t, m, "review_missed@g/work", 4)
+	retroIDs(t, m, "review_missed@g/work", passed)
+	retroValue(t, m, "review_missed@g/other", 2)
+	if runs := m.Values["review_missed@g/other"].Runs; len(runs) != 0 {
+		t.Fatalf("review run 0 included: %v", runs)
+	}
+}
+
+func checkRetroLateFindings(t *testing.T) {
+	s := newStore(t)
+	retroTaskRow(t, s, "g", "work", "ready", 1, `[]`)
+	newFinding := `{"findings":[{"severity":"blocking"}]}`
+	var ids []int64
+	for _, row := range []struct {
+		run   Run
+		count bool
+	}{
+		{Run{Attempt: 1, Round: 1, StartedAt: retroAt(-10), Result: newFinding}, false},
+		{Run{Attempt: 1, Round: 2, StartedAt: retroAt(-1), FinishedAt: retroAt(0), Result: `{"findings":[{"severity":"blocking"},{"severity":"blocking","reraises":0},{"severity":"blocking","reraises":1},{"severity":"advisory"},{}]}`}, true},
+		{Run{Attempt: 1, Round: 3, StartedAt: retroAt(20), Result: newFinding}, true},
+		{Run{Attempt: 1, Round: 4, StartedAt: retroAt(599), FinishedAt: retroAt(600), Result: newFinding}, false},
+		{Run{Attempt: 2, Round: 2, StartedAt: retroAt(30), Result: newFinding}, false},
+		{Run{Attempt: 2, Round: 4, StartedAt: retroAt(40), Result: newFinding}, false},
+		{Run{Attempt: 3, Round: 1, StartedAt: retroAt(-20), Result: newFinding}, false},
+		{Run{Attempt: 3, Round: 2, StartedAt: retroAt(-10), Result: newFinding}, false},
+	} {
+		r := row.run
+		r.GoalID, r.TaskID, r.Stage = "g", "work", "review"
+		r.Status, r.Failure = "failed", graph.ReviewRejected
+		id := retroRunRow(t, s, r)
+		if row.count {
+			ids = append(ids, id)
+		}
+	}
+	m := retroRead(t, s)
+	retroValue(t, m, "review_late@g/work", 3)
+	retroIDs(t, m, "review_late@g/work", ids...)
+}
+
+func checkRetroCauseAgreement(t *testing.T) {
+	causePrior := `{"prior":[{"finding":1,"resolved":true},{"finding":2,"resolved":false},{"finding":3,"resolved":true},{"finding":4,"resolved":false}]}`
+	reviewPrior := `{"prior":[{"finding":3,"resolved":false},{"finding":2,"resolved":false},{"finding":1,"resolved":true},{"finding":5,"resolved":true}]}`
+	for _, tc := range []struct {
+		name    string
+		at      int
+		tail    []Run
+		want    float64
+		present bool
+	}{
+		{"number matching and rounding", 10, []Run{{Stage: "review", Result: reviewPrior}}, 0.67, true},
+		{"disagreement", 10, []Run{{Stage: "review", Result: `{"prior":[{"finding":2,"resolved":true}]}`}}, 0, true},
+		{"no matching number", 10, []Run{{Stage: "review", Result: `{"prior":[{"finding":5,"resolved":true}]}`}}, 0, false},
+		{"first independent only", 10, []Run{{Stage: "review"}, {Stage: "review", Result: reviewPrior}}, 0, false},
+		{"prepare ends execution", 10, []Run{{Stage: "prepare"}, {Stage: "review", Result: reviewPrior}}, 0, false},
+		{"reused attempt and round", 10, []Run{{Stage: "prepare", StartedAt: retroAt(5)}, {Stage: "review", Attempt: 8, Round: 9, Result: reviewPrior}}, 0.67, true},
+		{"same timestamp review", 20, []Run{{Stage: "review", Result: reviewPrior}}, 0.67, true},
+		{"same timestamp prepare", 20, []Run{{Stage: "prepare"}, {Stage: "review", Result: reviewPrior}}, 0, false},
+		{"other task", 10, []Run{{TaskID: "other", Stage: "review", Result: reviewPrior}}, 0, false},
+		{"before period", -1, []Run{{Stage: "review", Result: reviewPrior}}, 0, false},
+		{"until excluded", 600, []Run{{Stage: "review", StartedAt: retroAt(601), Result: reviewPrior}}, 0, false},
+		{"since included", 0, []Run{{Stage: "review", Result: reviewPrior}}, 0.67, true},
+		{"review beyond period", 599, []Run{{Stage: "review", StartedAt: retroAt(601), Result: reviewPrior}}, 0.67, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStore(t)
+			retroTaskRow(t, s, "g", "work", "ready", 1, `[]`)
+			retroTaskRow(t, s, "g", "other", "ready", 2, `[]`)
+			parent := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", Attempt: 1})
+			cause := retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "review", ParentRun: parent, Attempt: 1, Round: 2, StartedAt: retroAt(tc.at), FinishedAt: retroAt(tc.at + 1), Result: causePrior})
+			for i, r := range tc.tail {
+				r.GoalID = "g"
+				if r.TaskID == "" {
+					r.TaskID = "work"
+				}
+				if r.StartedAt.IsZero() {
+					r.StartedAt = retroAt(20 + i)
+				}
+				retroRunRow(t, s, r)
+			}
+			m := retroRead(t, s)
+			if _, ok := m.Values["cause_agreement"]; ok != tc.present {
+				t.Fatalf("cause_agreement presence = %v; want %v", ok, tc.present)
+			}
+			if tc.present {
+				retroValue(t, m, "cause_agreement", tc.want)
+				retroIDs(t, m, "cause_agreement", cause)
+			}
+		})
+	}
+}
+
+func checkRetroCauseTotals(t *testing.T) {
+	s := newStore(t)
+	retroTaskRow(t, s, "g", "work", "ready", 1, `[]`)
+	parent := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement"})
+	first := retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "review", ParentRun: parent, StartedAt: retroAt(10), Result: `{"prior":[{"finding":1,"resolved":true},{"finding":2,"resolved":false}]}`})
+	second := retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "review", ParentRun: parent, StartedAt: retroAt(11), Result: `{"prior":[{"finding":3,"resolved":false}]}`})
+	result := `{"prior":[{"finding":1,"resolved":true},{"finding":2,"resolved":false},{"finding":3,"resolved":true}]}`
+	retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "review", StartedAt: retroAt(5), Result: result})
+	independent := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "review", StartedAt: retroAt(20), Result: result})
+	retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "review", ParentRun: independent, StartedAt: retroAt(25), Result: result})
+	retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "review", StartedAt: retroAt(30), Result: result})
+	m := retroRead(t, s)
+	retroValue(t, m, "cause_agreement", 0.67)
+	retroIDs(t, m, "cause_agreement", first, second)
+}
+
 func TestRetroMetrics(t *testing.T) {
 	for _, scenario := range []struct {
 		name  string
