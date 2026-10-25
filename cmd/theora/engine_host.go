@@ -280,6 +280,9 @@ func (h *engineHost) enter(ctx context.Context, key string, entry projectEntry) 
 	if err := h.activate(ctx, entry.Path, deps.Store); err != nil {
 		return nil, errors.Join(err, close())
 	}
+	deps.ForwardChat = func(ctx context.Context, chat, turn int64, target, text string) (engine.ForwardedChat, error) {
+		return h.forwardChat(ctx, entry, deps.Store, chat, turn, target, text)
+	}
 	deps.ProjectKey = fmt.Sprintf("project:%x", sha256.Sum256([]byte(key)))
 	deps.Slots, deps.Switch = h.slots.project(key), h.replace.project(key)
 	deps.BinaryPath, deps.Reload, deps.ColdDone = h.binary, h.readSettings, 0
@@ -299,6 +302,50 @@ func (h *engineHost) enter(ctx context.Context, key string, entry projectEntry) 
 		return h.writeStateLocked()
 	}
 	return &hostProject{entry: entry, deps: deps, engine: engine.New(deps), close: close, runDone: make(chan error, 1)}, nil
+}
+
+var errForwardNotRunning = errors.New("forward target is not running")
+
+func (h *engineHost) forwardChat(ctx context.Context, entry projectEntry, s *store.Store, chat, turn int64, target, text string) (engine.ForwardedChat, error) {
+	var opened engine.ForwardedChat
+	registry, err := projectRegistryRead()
+	if err != nil {
+		return opened, err
+	}
+	index, err := projectFind(registry, target)
+	if err != nil {
+		return opened, err
+	}
+	path, err := projectPathValue(registry.Projects[index].Path)
+	if err != nil {
+		return opened, err
+	}
+	if sameProjectPath(entry.Path, path) {
+		return opened, errors.New("cannot forward to the source project")
+	}
+	h.stateMu.Lock()
+	status := h.states[strings.ToLower(path)].Status
+	h.stateMu.Unlock()
+	if status != "running" {
+		return opened, errForwardNotRunning
+	}
+	from, err := consoleProjectSources(entry.Path).resolve("")
+	if err != nil {
+		return opened, err
+	}
+	to, err := consoleProjectSources(path).resolve("")
+	if err != nil {
+		return opened, err
+	}
+	room, _, err := s.DesignChat(ctx, chat)
+	if err != nil {
+		return opened, err
+	}
+	opened, _, err = openForwardChat(ctx, from, to, room, turn, "글", text, h.clock.Now(), true)
+	if err == nil {
+		h.Wake()
+	}
+	return opened, err
 }
 
 func (h *engineHost) activate(ctx context.Context, project string, s *store.Store) (err error) {

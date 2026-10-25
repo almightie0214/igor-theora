@@ -36,6 +36,8 @@ func TestEngineHost(t *testing.T) {
 	t.Run("source startup correction", hostStartupFailure)
 	t.Run("shutdown signal meaning", caseHostShutdown)
 	t.Run("integration rules marker", hostRulesMarker)
+	t.Run("forward chat lifetime", hostForwardLifetime)
+	t.Run("forward admission", hostForwardAdmission)
 }
 
 type hostModel struct {
