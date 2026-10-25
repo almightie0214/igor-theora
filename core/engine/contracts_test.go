@@ -120,6 +120,8 @@ func TestRestart(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"RestartContinuesImplement", caseRestartContinuesImplement},
+		{"TickShutdownErrors", caseRestartTickErrors},
+		{"WaitShutdownError", checkRestartWaitError},
 		{"RestartInvalidMaterialResets", caseRestartInvalidMaterialResets},
 		{"LookSavedBeforeRequest", caseRestartLookSaved},
 		{"LookResponseSaved", caseRestartLookResponse},

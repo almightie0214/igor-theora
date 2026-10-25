@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -15,6 +16,130 @@ import (
 	"testing"
 	"time"
 )
+
+type tickDBError int
+
+func (e tickDBError) Error() string { return "database statement error" }
+func (e tickDBError) Code() int     { return int(e) }
+
+func caseRestartTickErrors(t *testing.T) {
+	t.Parallel()
+	failure := errors.New("tick failure")
+	for _, tc := range []struct {
+		name            string
+		cause           error
+		cancel, cleanup bool
+	}{
+		{"cancelled transaction", nil, true, false},
+		{"cancelled driver interrupt", tickDBError(9), true, false},
+		{"driver interrupt without cancellation", tickDBError(9), false, false},
+		{"tick failure", failure, false, false},
+		{"tick failure during cancellation", failure, true, false},
+		{"non-interrupt database failure during cancellation", tickDBError(11), true, false},
+		{"mixed database and tick failure", errors.Join(tickDBError(9), failure), true, false},
+		{"cancelled transaction with final collection failure", nil, true, true},
+		{"cancellation with final collection failure", context.Canceled, true, true},
+		{"tick and final collection failures", failure, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, nil, nil)
+			if err := f.e.Reset(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := db.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			entered, release := make(chan struct{}), make(chan struct{})
+			cleanup := errors.New("final collection failed")
+			calls := 0
+			j := &backgroundJob{cancel: func() {}, done: make(chan error, 1)}
+			j.done <- nil
+			j.poll = func() error {
+				calls++
+				if calls > 1 {
+					if tc.cleanup {
+						return cleanup
+					}
+					return nil
+				}
+				tx, err := db.BeginTx(f.ctx, nil)
+				if err != nil {
+					return err
+				}
+				var count int
+				if err := tx.QueryRowContext(f.ctx, "SELECT count(*) FROM tasks").Scan(&count); err != nil {
+					return errors.Join(err, tx.Rollback())
+				}
+				close(entered)
+				<-release
+				// Join database/sql's cancellation rollback before observing its terminal transaction result.
+				if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+					return err
+				}
+				if tc.cause == nil {
+					return tx.Commit()
+				}
+				return tc.cause
+			}
+			f.e.cardSync = j
+			done := make(chan error, 1)
+			go func() { done <- f.e.Run(f.ctx) }()
+			awaitSignal(t, f.waitCtx, entered)
+			if tc.cancel {
+				f.cancel()
+			}
+			close(release)
+			err = awaitSignal(t, f.waitCtx, done)
+			want := tc.cause
+			if tc.cause == nil || tc.cancel && tc.cause == tickDBError(9) {
+				want = context.Canceled
+			}
+			if tc.cleanup {
+				want = cleanup
+			}
+			if !errors.Is(err, want) || want != context.Canceled && errors.Is(err, context.Canceled) {
+				t.Fatalf("Run error = %v, want %v without masking a real failure", err, want)
+			}
+			if tc.cleanup && !tc.cancel && !errors.Is(err, tc.cause) {
+				t.Fatal("cleanup masked the original Tick failure", err)
+			}
+			if !f.e.stopped {
+				t.Fatal("Run returned before joining workers")
+			}
+		})
+	}
+}
+
+func checkRestartWaitError(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, nil)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("final collection failed after wait")
+	calls := 0
+	j := &backgroundJob{done: make(chan error, 1)}
+	j.cancel = func() { j.done <- nil }
+	j.poll = func() error {
+		calls++
+		if calls > 1 {
+			return failure
+		}
+		return nil
+	}
+	f.e.cardSync = j
+	f.e.deps.AfterTick = f.cancel
+	if err := f.e.Run(f.ctx); !errors.Is(err, failure) || errors.Is(err, context.Canceled) {
+		t.Fatal("wait cancellation hid final collection failure", err)
+	}
+}
 
 func caseRestartContinuesImplement(t *testing.T) {
 	t.Parallel()

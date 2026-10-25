@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -478,20 +479,49 @@ func (e *Engine) Run(ctx context.Context) error {
 	}
 	for {
 		if err := e.Tick(ctx); err != nil {
-			stopErr := e.stop(ctx)
-			var restart *ErrRestartInto
-			if errors.As(err, &restart) {
-				if stopErr != nil {
-					return stopErr
-				}
-				e.stateRestart("rebuild: " + e.switching.head)
-			}
-			return errors.Join(err, stopErr)
+			return e.endRun(ctx, err)
 		}
 		if err := e.waitTick(ctx); err != nil {
-			return errors.Join(err, e.stop(ctx))
+			return e.endRun(ctx, err)
 		}
 	}
+}
+
+func (e *Engine) endRun(ctx context.Context, err error) error {
+	cancelled := ctx.Err() != nil && tickInterrupted(err)
+	if cancelled {
+		err = ctx.Err()
+	}
+	stopErr := e.stop(ctx)
+	var restart *ErrRestartInto
+	if stopErr != nil {
+		// A cancellation marker must not let the host discard a real final-collection failure.
+		if cancelled || errors.As(err, &restart) {
+			return stopErr
+		}
+		return errors.Join(err, stopErr)
+	}
+	if errors.As(err, &restart) {
+		e.stateRestart("rebuild: " + e.switching.head)
+	}
+	return err
+}
+
+func tickInterrupted(err error) bool {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, cause := range joined.Unwrap() {
+			if !tickInterrupted(cause) {
+				return false
+			}
+		}
+		return true
+	}
+	if cause := errors.Unwrap(err); cause != nil {
+		return tickInterrupted(cause)
+	}
+	// database/sql can report its automatic rollback; SQLite reports SQLITE_INTERRUPT (9).
+	code, ok := err.(interface{ Code() int })
+	return err == context.Canceled || err == context.DeadlineExceeded || err == sql.ErrTxDone || ok && code.Code() == 9
 }
 
 // Leave keeps the Store owned until Run and all workers have stopped.
