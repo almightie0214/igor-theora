@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -15,7 +16,13 @@ type hostSwitchEngine interface {
 	UnlockSwitch()
 }
 
+type hostSwitchProject struct {
+	path   string
+	engine hostSwitchEngine
+}
+
 type hostReplace struct {
+	logger  *slog.Logger
 	mu      sync.Mutex
 	now     func() time.Time
 	wake    func()
@@ -79,10 +86,14 @@ func (p hostProjectSwitch) Ready(head string) {
 		r.mu.Unlock()
 		return
 	}
+	changed := !r.pending || r.head != head
 	r.head = head
 	if !r.pending {
 		r.since = r.now()
 		r.pending = true
+	}
+	if changed {
+		r.logPending()
 	}
 	r.mu.Unlock()
 	if r.wake != nil {
@@ -106,27 +117,37 @@ func (r *hostReplace) deadline() time.Time {
 	return r.since.Add(3 * time.Minute)
 }
 
-func (r *hostReplace) decide(ctx context.Context, projects []hostSwitchEngine) (bool, error) {
+func (r *hostReplace) decide(ctx context.Context, projects []hostSwitchProject) (ready bool, err error) {
 	r.mu.Lock()
-	pending := r.pending
+	pending, head := r.pending, r.head
 	forced := pending && !r.now().Before(r.since.Add(3*time.Minute))
 	r.mu.Unlock()
 	if !pending {
 		return false, nil
 	}
+	paths, verdicts := make([]string, 0, len(projects)), []string{}
+	for _, project := range projects {
+		paths = append(paths, project.path)
+	}
+	defer func() {
+		if !ready {
+			r.logCheck(head, forced, paths, verdicts, false, err)
+		}
+	}()
 	// Engine callbacks also take mu; never hold it while acquiring engine locks.
 	for _, project := range projects {
-		project.LockSwitch()
+		project.engine.LockSwitch()
 	}
 	defer func() {
 		for i := len(projects) - 1; i >= 0; i-- {
-			projects[i].UnlockSwitch()
+			projects[i].engine.UnlockSwitch()
 		}
 	}()
 	if !forced {
 		safe := true
 		for _, project := range projects {
-			ok, err := project.CanSwitch(ctx)
+			ok, err := project.engine.CanSwitch(ctx)
+			verdicts = append(verdicts, switchVerdict(ok, err))
 			if err != nil {
 				return false, err
 			}
@@ -139,8 +160,9 @@ func (r *hostReplace) decide(ctx context.Context, projects []hostSwitchEngine) (
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
+	r.logCheck(head, forced, paths, verdicts, true, nil)
 	for _, project := range projects {
-		project.CancelSwitch()
+		project.engine.CancelSwitch()
 	}
 	return true, nil
 }

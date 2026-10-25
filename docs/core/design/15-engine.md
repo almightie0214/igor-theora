@@ -45,6 +45,22 @@ engine context 취소는 진행 중 요청·도구 프로세스와 stage·백그
 
 부모는 교체돼도 옛 바이너리로 남는다. 부모 코드 변경은 사람이 부모를 재시작해야 하며 CLI가 필요한 경우만 표시한다 (§10.5). 자식을 바꿀 수 있는 경계와 부모를 바꾸는 경계를 섞지 않기 위해서다. 홈 단일 엔진으로 운영을 전환할 때는 모든 프로젝트 엔진과 UI를 끄고, 홈에 설치한 바이너리로 UI를 띄운 뒤 엔진을 켠다. 이전 프로세스나 프로젝트별 상태를 자동으로 옮겨 읽는 전환 경로는 두지 않는다.
 
+**종료 진단 기록.** 호스트·신호·교체·프로젝트 수명은 기존 호스트 logger에, 부모의 자식 종료 해석은 부모 logger에 남긴다. 모두 §3.2의 `log/slog` JSON stderr 한 경로를 쓰며, 콘솔이 띄운 엔진에서는 홈 `~/.theora/runtime/run.log`에 모인다. 부모의 `child exited` 기록도 위 부모 수명 경계를 따르므로 사람이 부모를 새 바이너리로 재시작한 뒤부터 나온다. 자식 자동 교체만으로 부모 기록이 바뀌지는 않는다. 프로젝트를 가리키는 키는 저장소 경로인 `project`다.
+
+| 메시지 | 수준 | 기록 시점 | 키와 값 |
+| --- | --- | --- | --- |
+| `host signal` | INFO | `childSignals.control`·`check`에서 stop·interrupt를 한 자식에서 처음 볼 때 한 번, halt·quota 파일을 소비할 때마다 | `signal`: stop·halt·quota·interrupt, `action`: stop·interrupt는 seen, halt·quota는 consumed, `path`: 신호 파일 경로(interrupt는 빈 값) |
+| `switch pending` | INFO | `Ready`가 대기를 시작하거나 head를 바꿀 때 | `head`, `source`, `since` |
+| `switch check` | INFO | 대기 중 모든 `decide` 호출 | `head`, `forced`, `projects`: 판정에 든 경로 목록(빈 목록도 유지), `verdicts`: 판정한 프로젝트별 safe·unsafe·`error: <오류>`, `ready`, `error` |
+| `switch decided` | INFO | `decide`가 참을 반환할 때 | `head`, `forced`, `projects` |
+| `host project` | INFO, 오류면 WARN | 참가 성공·실패, 프로젝트 `Run`이 먼저 끝남, 나감 시작·완료 | `event`: enter·enter_failed·run_ended·leave·left, `error` |
+| `host shutdown` | INFO, 정리 오류면 WARN | 호스트 `Run`의 정리 결정 직후 한 번 | `cause`: stop·halt·interrupt·switch·error, `error`: 원래 반환 오류, `halted`, `stop_seen`, `pending`, `switching`: 교체 결정 여부, `candidate`: removed·kept·failed·not_pending, `result`: restart·stop·failure, `cleanup_error` |
+| `child exited` | INFO | 부모가 자식 종료 code를 해석한 직후 launch마다 한 번 | `code`, `elapsed_ms`, `action`: stop·config·replace·restart·rollback·retry, `stop_reason`: stop일 때 user·port·exit |
+
+Ctrl+C·부모 context 취소는 교체 결정 전에는 호스트 `Run`의 `ctx.Done` 반환 전에 `control()`을 호출해 interrupt로 기록하고, 결정 뒤에는 §15.4의 합류 후 마지막 확인에서 기록한다. wake 때도 같은 `control()` 경계를 사용하며, 신호 경계가 없는 직접 호스트 실행에서는 이 호출을 건너뛴다. `cause`는 관측한 halt·stop·interrupt 순서의 신호 원인을 우선 쓰고, 신호가 없으면 교체 결정은 switch, 나머지는 error다. `result`는 최종 반환이 `ErrRestartInto`면 restart, nil이나 취소면 stop, 그 밖은 failure다. `error`에는 원래 반환 오류를 두고 정리 오류는 `cleanup_error`로 구분한다.
+
+`switch check`는 판정에 든 프로젝트 경로와 그 프로젝트의 판정을 함께 기록한다. 3분 상한으로 판정을 건너뛰면 `forced`는 true이고 `verdicts`는 빈 목록이다. 판정 오류로 중간에 멈추면 거기까지의 verdicts와 오류를 남긴다. 참여 프로젝트가 비어도 빈 projects·verdicts와 ready true를 기록하고 `switch decided`를 이어 남긴다. 부모 `action`은 `parentExit`가 종료를 고르면 stop, 빠른 실패 복귀면 rollback, code 2면 config다. code 3에서 후보를 설치하면 replace, 후보가 없거나 설치를 거부해 같은 바이너리를 다시 띄우면 restart이며, 그 밖은 retry다. 기록은 판정 입력이 아니며 이를 위한 상태 파일·DB 표·재시도·goroutine은 두지 않는다.
+
 ### 15.3 사건과 wake
 
 엔진은 시작 때 한 번 tick한 뒤 버퍼 1의 `wake chan struct{}` 또는 context 취소만 기다린다. 중복 wake는 한 비트로 합친다. stage·Maestro·빌드 등 작업은 결과를 done 채널에 넣은 직후, 엔진 store Actions는 성공한 커밋 뒤 깨운다. 점유 attempt가 implement run을 열 때도 추적 상태를 공개한 뒤 깨워 우선 후보의 자리 양보를 다시 판단한다. 이 사건은 첫 진입과 fix·충돌 등 모든 구현 재진입에 적용하여, 멈출 수 없는 단계 때문에 기다리던 후보가 attempt 전체 종료까지 밀리지 않게 한다. 주기 tick·안전망 polling은 두지 않는다. 직접 고친 설정은 다음 wake에서 읽고, 엔진 밖 upstream 변경은 보통 Task의 `attemptHead`가 fetch하여 다음 base에 반영한다 (§4.3-1, `core/engine/wake.go`, `scheduler.go`).
@@ -70,7 +86,7 @@ engine context 취소는 진행 중 요청·도구 프로세스와 stage·백그
 1. 소스 프로젝트의 detached `.theora/worktrees/build`를 판정 head에 맞춘다. 폴더가 있으면 소유권·detached 등록을 확인해 그 자리에서 `checkout --force --detach <head>` 뒤 `clean -ffdx`를 실행한다(§9.3). 실패하면 폴더를 지우거나 다시 만들지 않고 빌드 실패로 끝낸다. 폴더가 없을 때만 남은 등록·`.owner`를 정리하고 새로 만든다. 부모가 넘긴 고정 `<bin>.build`를 산출 경로로 정한다.
 2. 프로젝트 실행기(§6의 환경·프로세스 경계)로 `go build -ldflags "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=<head>" -o <bin>.build ./cmd/theora`와 `<bin>.build version`을 실행한다. 두 명령은 10분 context를 공유하며 exit 0과 version의 빌드 head를 확인한다.
 3. `<bin>.lock` 아래 `.build`를 `.new`로 이름 바꿔 게시한다. 실패는 `.build`만 지우고 마지막 성공 후보 `.new`를 유지한다. 성공·실패와 관계없이 빌드 폴더는 남겨 재빌드 바이너리의 소스 checkout으로 쓴다.
-4. 성공을 수집하면 head·최초 대기 시각을 메모리에 두고 INFO `rebuild ready; waiting`(head, 기다리는 run id 목록)으로 교체 대기에 든다. 실패는 WARN이며 계속 운영한다.
+4. 성공을 수집하면 head·최초 대기 시각을 메모리에 두고 교체 대기에 든다. 호스트가 소유한 대기는 §15.2의 INFO `switch pending`으로 기록하며, 호스트 없는 엔진은 INFO `rebuild ready; waiting`(head, 기다리는 run id 목록)을 남긴다. 실패는 WARN이며 계속 운영한다.
 
 엔진은 있는 build 폴더를 지우지 않는다. 폴더 내용은 마지막으로 맞추기를 시도한 head다. 성공 A 뒤 빌드 B가 실패하거나 부모가 이전 바이너리로 복귀하면 실행 바이너리와 계약 판본이 다를 수 있다. 맞추는 동안 run이 계약을 읽으면 섞인 판본이나 잠깐 없는 파일을 볼 수 있으며, checkout 중 쓰기 실패·잠금·취소·timeout은 섞인 파일이나 일부 계약이 빠진 폴더를 남길 수 있다. checkout 뒤 clean만 실패하면 HEAD·추적 파일은 이미 새 head다. 맞추기 실패도 같은 head를 다시 빌드하지 않으며 다음 head에서 다시 시도한다. 판본별 폴더·내장 계약·읽기 잠금·자동 복구는 두지 않는다. 계약 파일이 빠진 채 재시작하거나 폴더를 밖에서 지우면 소스 프로젝트가 참가하지 못해 다음 빌드도 시작하지 못할 수 있으므로 운영자가 복구한다. build 폴더는 실행 자료이므로 손으로 지우지 않는다.
 

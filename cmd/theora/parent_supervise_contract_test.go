@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -34,6 +35,7 @@ func TestParentSupervise(t *testing.T) {
 	t.Run("failures-and-steady", parentFailuresAndSteady)
 	t.Run("independent-writers", parentIndependentWriters)
 	t.Run("unsupported-child", parentUnsupportedChild)
+	t.Run("exit-interpretation-log", parentExitLog)
 	t.Run("replacement-goal", caseReplacementStartup)
 	t.Run("non-build-child", func(t *testing.T) {
 		dir, s := executionTestProject(t)
@@ -48,6 +50,88 @@ func TestParentSupervise(t *testing.T) {
 			t.Fatal(goals, err)
 		}
 	})
+}
+
+func parentExitLog(t *testing.T) {
+	for _, tc := range []struct {
+		name, candidate, stopReason string
+		codes                       []int
+		actions                     []string
+		finalCode                   int
+	}{
+		{name: "normal", codes: []int{0}, actions: []string{"stop"}, stopReason: "exit"},
+		{name: "configuration", codes: []int{2}, actions: []string{"config"}, finalCode: 2},
+		{name: "install", candidate: strings.Repeat("a", 40), codes: []int{3, 0}, actions: []string{"replace", "stop"}},
+		{name: "no candidate", codes: []int{3, 0}, actions: []string{"restart", "stop"}},
+		{name: "error", codes: []int{1, 0}, actions: []string{"retry", "stop"}},
+		{name: "stop file", codes: []int{3}, actions: []string{"stop"}, stopReason: "user"},
+		{name: "busy port", codes: []int{1}, actions: []string{"stop"}, stopReason: "port", finalCode: 1},
+		{name: "install rejected", candidate: "invalid", codes: []int{3, 0}, actions: []string{"restart", "stop"}},
+		{name: "early new child failure", candidate: strings.Repeat("a", 40), codes: []int{3, 1, 0}, actions: []string{"replace", "rollback", "stop"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testHome(t)
+			dir := t.TempDir()
+			var output bytes.Buffer
+			opts := parentTestOptions(t, "fake", io.Discard, io.Discard)
+			opts.logger = slog.New(slog.NewJSONHandler(&output, nil))
+			calls := 0
+			opts.launch = func(_ string, _ []string, _ parentOptions, tail *childStderr) (int, error) {
+				if calls >= len(tc.codes) {
+					t.Fatal("unexpected child launch", calls)
+				}
+				if calls == 0 && tc.candidate != "" {
+					writeTestFile(t, opts.binary+".new", tc.candidate)
+				}
+				if tc.stopReason == "user" {
+					if err := writeRuntimeSignal(dir, "stop"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tc.stopReason == "port" {
+					fmt.Fprintln(tail, "7471 포트를 쓰는 프로세스를 종료하라: busy")
+				}
+				opts.clock.(*parentClock).at = opts.clock.Now().Add(1250 * time.Millisecond)
+				code := tc.codes[calls]
+				calls++
+				return code, nil
+			}
+			code, err := superviseChildren(contractContext(t), config.Default(dir, ""), []string{"run", "--child"}, opts)
+			if code != tc.finalCode || err != nil || calls != len(tc.codes) {
+				t.Fatal(code, err, calls, output.String())
+			}
+			records := parentExitRecords(t, output.String())
+			if len(records) != len(tc.actions) {
+				t.Fatalf("launch records = %v, want %v; logs: %s", records, tc.actions, output.String())
+			}
+			for i, record := range records {
+				reason := ""
+				if tc.actions[i] == "stop" {
+					reason = tc.stopReason
+					if reason == "" {
+						reason = "exit"
+					}
+				}
+				if record["action"] != tc.actions[i] || record["stop_reason"] != reason || record["code"] != float64(tc.codes[i]) || record["elapsed_ms"] != float64(1250) || record["level"] != "INFO" {
+					t.Fatalf("launch %d: %v; want action %s, reason %s, code %d, elapsed 1250", i, record, tc.actions[i], reason, tc.codes[i])
+				}
+			}
+		})
+	}
+}
+
+func parentExitRecords(t *testing.T, output string) []map[string]any {
+	var records []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
+		var record map[string]any
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatal(err, line)
+		}
+		if record["msg"] == "child exited" {
+			records = append(records, record)
+		}
+	}
+	return records
 }
 
 func parentProcessOnly(t *testing.T) {

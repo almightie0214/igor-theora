@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,6 +70,7 @@ func clearCandidateBinary(binary string) (err error) {
 
 // One worker owns the rounds; a signal during a round only raises a mark, so it is not lost.
 type childSignals struct {
+	logger        *slog.Logger
 	mu            sync.Mutex
 	project, wake string
 	ctx           context.Context
@@ -127,6 +129,7 @@ func (s *childSignals) check() {
 	if err := os.Remove(runtimePath(s.project, "quota")); err != nil {
 		return
 	}
+	s.logSignal("quota", "consumed", runtimePath(s.project, "quota"))
 	s.mark(true)
 }
 
@@ -135,16 +138,23 @@ func (s *childSignals) control() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := os.Remove(runtimePath(s.project, "halt")); err == nil {
+		s.logSignal("halt", "consumed", runtimePath(s.project, "halt"))
 		s.halted = true
 		s.cancel()
 		return true
 	}
 	if _, err := os.Stat(runtimePath(s.project, "stop")); err == nil {
+		if !s.stopSeen {
+			s.logSignal("stop", "seen", runtimePath(s.project, "stop"))
+		}
 		s.stopSeen = true
 		s.cancel()
 		return true
 	}
 	if s.parent != nil && s.parent.Err() != nil {
+		if !s.interrupted {
+			s.logSignal("interrupt", "seen", "")
+		}
 		s.interrupted = true
 		return true
 	}
