@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
 import {$,table,row,keys,point,hostile,box,safe,sent,clearSent,save,role,openAccounts,installSettings} from './console_account_setup.mjs';
-import {document,run,flush,dispatch,move,V} from './console_dom_fixture.mjs';
+import {document,run,flush,dispatch,move,V,mediaChange} from './console_dom_fixture.mjs';
 
 await openAccounts();
 await installSettings();
+mediaChange('(width < 689px)',true);
+const accountName=row('codex').querySelector('[data-col="account"] [aria-expanded]');
+assert.ok(accountName,'account name has no touch reading path');
+clearSent();accountName.click();assert.equal(accountName.getAttribute('aria-expanded'),'true');
+dispatch('keydown',{target:accountName,key:'Enter',stopPropagation(){}});assert.equal(accountName.getAttribute('aria-expanded'),'false');
+assert.deepEqual(sent(),[],'reading an account changed settings');
+mediaChange('(width < 689px)',false);
 // Malicious alias text is text, not markup.
 box.innerHTML=V.quotaDetails({key:hostile,provider:'codex',rank:1,name:'Alias '+hostile,plan:'Plan '+hostile,error:'Error '+hostile,reason:'Reason '+hostile,connected:true,windows:[]},hostile);safe(box,hostile);assert.equal(box.querySelector('[data-quota]').dataset.quota,hostile);safe(box.querySelector('.quota-name'),hostile);
 await move('/settings/accounts');

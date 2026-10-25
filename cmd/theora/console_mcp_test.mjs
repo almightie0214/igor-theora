@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {document,run,flush,move} from './console_dom_fixture.mjs';
+import {document,run,flush,move,dispatch,mediaChange} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id), section=()=>$('mcp-section');
 const proto=Object.getPrototypeOf(document.createElement('div'));
 Object.defineProperty(proto,'disabled',{get(){return this.hasAttribute('disabled');},set(on){on?this.setAttribute('disabled',''):this.removeAttribute('disabled');}});
@@ -48,6 +48,13 @@ assert.match(row('waiting').textContent,/대기/);assert.equal(row('waiting').ch
 assert.match(row('online').textContent,/env 설정됨/);assert.match(row('broken').textContent,/토큰 설정됨/);
 assert.equal(section().querySelector('img,script,[onerror]'),null);
 assert.ok(calls.some(c=>c.path==='/api/mcp'&&c.method==='GET'));noSecrets();
+mediaChange('(width < 689px)',true);
+const serverName=row('online').querySelector('[data-col="name"] [aria-expanded]'),beforeRead=calls.length;
+assert.ok(serverName,'MCP name and command have no touch reading path');
+serverName.click();assert.equal(serverName.getAttribute('aria-expanded'),'true');
+dispatch('keydown',{target:serverName,key:' ',stopPropagation(){}});assert.equal(serverName.getAttribute('aria-expanded'),'false');
+assert.equal(calls.length,beforeRead,'reading MCP details made a request');
+mediaChange('(width < 689px)',false);
 async function add(button,body,name){
  const start=calls.length;
  button.click();

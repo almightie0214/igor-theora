@@ -7,6 +7,7 @@
 .role-table .role-group .count{color:var(--text-sub);font-weight:400;flex:none;margin-left:auto}
 .role-table td[data-col=order]{text-align:right;font-variant-numeric:tabular-nums}
 .role-table td[data-col=model]{overflow:hidden}
+.role-table .entry-state:empty{display:none}
 .role-table .model-pick{flex:0 1 auto;min-width:0}
 .role-table .model-name{width:auto;max-width:100%;min-width:0;flex-direction:row;align-items:baseline;gap:8px;padding:0;white-space:nowrap}
 
@@ -33,3 +34,18 @@
 /* A save failure may identify no row, so its message needs room in the group head (UI 표준 §5.7). */
 .role-table .save-status{position:static;display:inline-flex;flex:none;min-width:20px;justify-content:center;color:var(--muted);font-size:11px}
 .role-table .save-status:not(:empty){min-width:0;color:var(--danger-text);white-space:normal}
+@media (width < 689px){
+ .role-table td{height:44px;padding-block:0}
+ .role-table .role-group .group-head{flex-wrap:nowrap;min-height:44px}
+ .role-table .role-group :is(strong,.chip,.count,.icon-btn){flex:none}
+ .role-table .role-group :is(.role-note,.role-inherited){display:inline-block;line-height:1.667;padding-block:12px;box-sizing:border-box;min-width:44px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .role-table .role-group .role-inherited{flex:0 1 auto}
+ .role-table .role-group .role-inherited:empty,.role-table .entry-state:empty{display:none}
+ .role-table td[data-col=window],.role-table td[data-col=efforts]{white-space:nowrap;overflow-wrap:normal}
+ .role-table .effort-control{max-width:100%;gap:0}
+ .role-table .effort-control input{width:72px;min-width:72px;flex:1}
+ .role-table :is(.effort-text,.effort-control output,.entry-state){display:inline-block;line-height:1.667;padding-block:12px;box-sizing:border-box;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+ .role-table .effort-control output{min-width:44px}
+ .role-table .read-expand[aria-expanded=true]{white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip}
+ .role-table .entry-state[aria-expanded=true] .badge{white-space:normal}
+}

@@ -20,6 +20,12 @@
  if(typeof window!=='undefined'){
   const query=window.matchMedia?.('(width < 1000px)');
   if(query?.addEventListener)query.addEventListener('change',()=>paintPanels());
+  window.matchMedia?.('(width < 689px)')?.addEventListener?.('change',()=>{
+   if(!currentEditor(editor))return;
+   const focusFold=focusFoldKey();
+   changeReading(()=>{paintHeading();paintChatList();paintPanels();});
+   applyFolds(document.querySelector('.design-layout'),focusFold);
+  });
  }
  let reading=null,readingThread=null,readingClose=()=>{},readingApplied=0,readingHeight=0,readingView=0,editor=null;
  const currentEditor=e=>!!e&&editor===e&&e.input.isConnected&&$('design-text')===e.input;
