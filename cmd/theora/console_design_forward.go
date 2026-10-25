@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -37,43 +39,47 @@ func (c *consoleControl) designForward(ctx context.Context, data []byte, source 
 	if from.ID == to.ID {
 		return nil, 400, errors.New(lang.Text(lang.Current(), "다른 프로젝트를 대상으로 골라 주세요"))
 	}
-	target, err := consoleTargetOpen(c.home, to)
+	chat, answer, code, err := designForwardAnswer(ctx, source.Store, in.Chat, in.Turn)
 	if err != nil {
-		return nil, 400, err
+		return nil, code, err
+	}
+	opened, code, err := openForwardChat(ctx, from, to, chat, in.Turn, "답", answer, c.now(), false)
+	if err != nil {
+		return nil, code, err
+	}
+	c.wakeEngine(to.Path, "")
+	return consoleRow{"project": to.ID, "chat": opened.Chat, "turn": opened.Turn}, 200, nil
+}
+
+func openForwardChat(ctx context.Context, from, to consoleProjectSource, chat store.DesignChat, turn int64, kind, body string, now time.Time, keep bool) (opened engine.ForwardedChat, code int, err error) {
+	target, err := consoleTargetOpen("", to)
+	if err != nil {
+		return opened, 400, err
 	}
 	defer func() {
 		if closeErr := target.Store.Close(); closeErr != nil {
 			err, code = errors.Join(err, closeErr), 500
 		}
 	}()
-	key := fmt.Sprintf("forward:%s:%d:%d:%s", from.ID, in.Chat, in.Turn, to.ID)
+	key := fmt.Sprintf("forward:%s:%d:%d:%s", from.ID, chat.ID, turn, to.ID)
 	prior, err := target.Store.HandoverTurn(ctx, key)
 	if err == nil {
-		c.wakeEngine(target.Path, target.Wake)
-		return consoleRow{"project": to.ID, "chat": prior.ChatID, "turn": prior.ID}, 200, nil
+		return engine.ForwardedChat{Chat: prior.ChatID, Turn: prior.ID}, 200, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return nil, 500, err
+		return opened, 500, err
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.telegram.chatMu.Lock()
-	defer c.telegram.chatMu.Unlock()
-	chat, answer, code, err := designForwardAnswer(ctx, source.Store, in.Chat, in.Turn)
-	if err != nil {
-		return nil, code, err
-	}
-	file := store.DesignAttachment{Name: "forward.md", Mime: "text/plain", Data: []byte(fmt.Sprintf("# 다른 프로젝트 대화에서 보낸 답\n\n프로젝트: %s\n경로: %s\n대화: %d\n제목: %s\n턴: %d\n\n## 답\n%s", from.Name, from.Path, chat.ID, chat.Title, in.Turn, answer))}
+	file := store.DesignAttachment{Name: "forward.md", Mime: "text/plain", Data: []byte(fmt.Sprintf("# 다른 프로젝트 대화에서 보낸 %s\n\n프로젝트: %s\n경로: %s\n대화: %d\n제목: %s\n턴: %d\n\n## %s\n%s", kind, from.Name, from.Path, chat.ID, chat.Title, turn, kind, body))}
 	input, code, err := designForwardInput(target.Path, file)
 	if err != nil {
-		return nil, code, err
+		return opened, code, err
 	}
-	id, turn, err := target.Store.AddForwardChat(ctx, key, input, c.now())
+	opened.Chat, opened.Turn, err = target.Store.AddForwardChat(ctx, key, input, now, keep)
 	if err != nil {
-		return designWriteError(ctx, target.Store, 0, err)
+		_, code, err = designWriteError(ctx, target.Store, 0, err)
+		return opened, code, err
 	}
-	c.wakeEngine(target.Path, target.Wake)
-	return consoleRow{"project": to.ID, "chat": id, "turn": turn}, 200, nil
+	return opened, 200, nil
 }
 
 func designForwardInput(project string, file store.DesignAttachment) (store.DesignTurnInput, int, error) {
@@ -89,7 +95,7 @@ func designForwardInput(project string, file store.DesignAttachment) (store.Desi
 	if err != nil {
 		return store.DesignTurnInput{}, code, err
 	}
-	return store.DesignTurnInput{Text: designForwardText, Attachments: []store.DesignAttachment{file}, Model: model, Mode: "queue", ScopeMode: defaults.Mode, ScopeFolders: defaults.Folders}, 200, nil
+	return store.DesignTurnInput{Text: designForwardText, Attachments: []store.DesignAttachment{file}, Model: model, Mode: "queue", ScopeMode: defaults.Mode}, 200, nil
 }
 
 func designForwardAnswer(ctx context.Context, s *store.Store, chatID, turnID int64) (store.DesignChat, string, int, error) {

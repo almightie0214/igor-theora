@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -383,7 +386,7 @@ func forwardChatContents(t *testing.T, s *store.Store, chat, turn int64, default
 	if len(turns) != 1 {
 		t.Fatal(turns)
 	}
-	if !reflect.DeepEqual([]any{room.Kind, room.Mode, room.Folders, room.Model, turns[0].Text, turns[0].AcceptsChoices, turns[0].Model, turns[0].ID}, []any{"", defaults.Mode, defaults.Folders, model, text, false, model, turn}) {
+	if !reflect.DeepEqual([]any{room.Kind, room.Mode, room.Folders, room.Model, turns[0].Text, turns[0].AcceptsChoices, turns[0].Model, turns[0].ID}, []any{"", defaults.Mode, []string{}, model, text, false, model, turn}) {
 		t.Fatal(room, turns, defaults, model)
 	}
 	files, err := s.DesignAttachments(ctx, chat)
@@ -561,5 +564,168 @@ func forwardChatConcurrent(t *testing.T) {
 	designOK(t, err)
 	if first.Body.String() != next.Body.String() || len(chats) != 1 {
 		t.Fatal("concurrent forward duplicated chats", first.Body, next.Body, chats)
+	}
+}
+
+func hostForwardLifetime(t *testing.T) {
+	h, model := newHostFixture(t)
+	ctx := contractContext(t)
+	a, b := hostEntry(t, "Alpha"), hostEntry(t, "Beta")
+	writeTestFile(t, settingsPath(), designRoomConfig)
+	writeTestFile(t, settingsFileIn("design-model.json"), designSecondPick)
+	defaults := config.DefaultAssistant()
+	defaults.Mode, defaults.Folders = "unrestricted", []string{t.TempDir()}
+	designOK(t, config.SaveAssistantSettings(settingsPath(), "", defaults.Mode, defaults.Folders, defaults.DetectThreshold, nil))
+	wakes := make(chan struct{}, 10)
+	build := h.build
+	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
+		deps, close, err := build(ctx, cfg, logger)
+		if cfg.Project.Path == b.Path {
+			deps.AfterWake = func() { wakes <- struct{}{} }
+		}
+		return deps, close, err
+	}
+	hostRegistry(t, a, b)
+	designOK(t, h.loadSettings(ctx))
+	for _, entry := range []projectEntry{a, b} {
+		key := strings.ToLower(entry.Path)
+		h.order = append(h.order, key)
+		h.include(ctx, key, entry)
+	}
+	pa, pb := h.projects[strings.ToLower(a.Path)], h.projects[strings.ToLower(b.Path)]
+	chat, turn, err := pa.deps.Store.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "전달할 주제"}, h.clock.Now())
+	designOK(t, err)
+	designOK(t, pa.deps.Store.AnswerDesignTurn(ctx, turn, 0, "버튼으로 보낼 답", store.DesignTurnMeta{}, h.clock.Now()))
+	const text = "B에서 이어갈 글\n전문 끝"
+	opened, err := pa.deps.ForwardChat(ctx, chat, turn, "bETA", text)
+	designOK(t, err)
+	from, _ := consoleProjectSources(a.Path).resolve("")
+	to, _ := consoleProjectSources(b.Path).resolve("")
+	key := fmt.Sprintf("forward:%s:%d:%d:%s", from.ID, chat, turn, to.ID)
+	want := fmt.Sprintf("# 다른 프로젝트 대화에서 보낸 글\n\n프로젝트: Alpha\n경로: %s\n대화: %d\n제목: 전달할 주제\n턴: %d\n\n## 글\n%s", a.Path, chat, turn, text)
+	initial, _, err := designInitialModel(b.Path)
+	designOK(t, err)
+	forwardChatContents(t, pb.deps.Store, opened.Chat, opened.Turn, defaults, initial, key, want)
+	handoverChatRecord(t, b.Path, key, opened.Turn)
+	again, err := pa.deps.ForwardChat(ctx, chat, turn, "Beta", "재호출 글")
+	if err != nil || again != opened {
+		t.Fatal("retry changed identity", opened, again, err)
+	}
+	designOK(t, pb.deps.Store.DeleteDesignChat(ctx, opened.Chat))
+	_, err = pa.deps.ForwardChat(ctx, chat, turn, "Beta", text)
+	if !errors.Is(err, store.ErrForwardDeleted) {
+		t.Fatal("deleted forward reopened", err)
+	}
+	chats, err := pb.deps.Store.DesignChats(ctx)
+	designOK(t, err)
+	if len(chats) != 0 {
+		t.Fatal("deleted forward left chats", chats)
+	}
+	c := newConsoleControl(ctx, a.Path, "", newConsoleSignals())
+	t.Cleanup(c.telegram.cancel)
+	c.wakeEngine = func(string, string) {}
+	body := []byte(fmt.Sprintf(`{"chat":%d,"turn":%d,"target":%q}`, chat, turn, to.ID))
+	row, code, err := c.designForward(ctx, body, consoleTarget{Path: a.Path, Store: pa.deps.Store})
+	if err != nil || code != 200 || row["chat"] == opened.Chat {
+		t.Fatal("explicit forward did not reopen", row, code, err)
+	}
+	again, err = pa.deps.ForwardChat(ctx, chat, turn, "Beta", text)
+	if err != nil || again.Chat != row["chat"] || again.Turn != row["turn"] {
+		t.Fatal("tool did not find explicit forward", row, again, err)
+	}
+	hostForwardWake(t, h, model, pa, wakes)
+}
+
+func hostForwardWake(t *testing.T, h *engineHost, model *hostModel, pa *hostProject, wakes <-chan struct{}) {
+	ctx := contractContext(t)
+	select {
+	case <-h.wake:
+	case <-ctx.Done():
+		t.Fatal("forward did not wake host")
+	}
+	designOK(t, h.refresh(ctx))
+	hostCall(t, model.calls)
+	select {
+	case <-h.wake:
+	default:
+	}
+	chat, turn, err := pa.deps.Store.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "새 전달"}, h.clock.Now())
+	designOK(t, err)
+	designOK(t, pa.deps.Store.AnswerDesignTurn(ctx, turn, 0, "원본 답", store.DesignTurnMeta{}, h.clock.Now()))
+	_, err = pa.deps.ForwardChat(ctx, chat, turn, "Beta", "새 전달 글")
+	designOK(t, err)
+	select {
+	case <-h.wake:
+		designOK(t, h.refresh(ctx))
+	case <-ctx.Done():
+		t.Fatal("new forward did not wake host")
+	}
+	select {
+	case <-wakes:
+	case <-ctx.Done():
+		t.Fatal("host wake did not reach B engine")
+	}
+	hostCall(t, model.calls)
+}
+
+func hostForwardAdmission(t *testing.T) {
+	h, _ := newHostFixture(t)
+	ctx := contractContext(t)
+	a, b, c := hostEntry(t, "Alpha"), hostEntry(t, "Beta"), hostEntry(t, "Denied")
+	for _, entry := range []projectEntry{a, b} {
+		s, err := store.Open(filepath.Join(entry.Path, ".theora", "data", "core.sqlite3"))
+		designOK(t, err)
+		_, err = activateParentExecution(ctx, entry.Path, s)
+		designOK(t, err)
+		designOK(t, s.Close())
+	}
+	h.checkUI = func(context.Context) error { return errors.New("activation refused") }
+	hostRegistry(t, a, b, c)
+	designOK(t, h.loadSettings(ctx))
+	for _, entry := range []projectEntry{a, b, c} {
+		h.include(ctx, strings.ToLower(entry.Path), entry)
+	}
+	pa, pb := h.projects[strings.ToLower(a.Path)], h.projects[strings.ToLower(b.Path)]
+	chat, turn, err := pa.deps.Store.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "source"}, h.clock.Now())
+	designOK(t, err)
+	for _, target := range []string{"Alpha", "unknown", "Denied"} {
+		_, err := pa.deps.ForwardChat(ctx, chat, turn, target, "text")
+		if err == nil {
+			t.Fatal("invalid target accepted", target)
+		}
+	}
+	sc, err := store.Open(filepath.Join(c.Path, ".theora", "data", "core.sqlite3"))
+	designOK(t, err)
+	defer sc.Close()
+	if h.states[strings.ToLower(c.Path)].Status != "unavailable" {
+		t.Fatal("fixture lacks rejected activation")
+	}
+	_, err = pa.deps.ForwardChat(ctx, chat, turn, "Beta", string([]byte{0}))
+	if err == nil {
+		t.Fatal("invalid attachment accepted")
+	}
+	from, _ := consoleProjectSources(a.Path).resolve("")
+	to, _ := consoleProjectSources(b.Path).resolve("")
+	key := fmt.Sprintf("forward:%s:%d:%d:%s", from.ID, chat, turn, to.ID)
+	found, err := pb.deps.Store.HasTelegramMessage(ctx, key)
+	designOK(t, err)
+	if found {
+		t.Fatal("failed admission left event marker")
+	}
+	h.record(strings.ToLower(b.Path), b, "leaving", "")
+	_, err = pa.deps.ForwardChat(ctx, chat, turn, "Beta", "text")
+	if !errors.Is(err, errForwardNotRunning) {
+		t.Fatal("leaving target accepted", err)
+	}
+	for _, s := range []*store.Store{pa.deps.Store, pb.deps.Store, sc} {
+		chats, err := s.DesignChats(ctx)
+		designOK(t, err)
+		want := 0
+		if s == pa.deps.Store {
+			want = 1
+		}
+		if len(chats) != want {
+			t.Fatal("rejected forward left chats", chats)
+		}
 	}
 }

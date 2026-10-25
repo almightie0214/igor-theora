@@ -110,8 +110,10 @@ func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64
 	return turnID, tx.Commit()
 }
 
+var ErrForwardDeleted = errors.New("forwarded chat was deleted")
+
 // The key identifies a forwarded answer, even when its source metadata later changes.
-func (s *Store) AddForwardChat(ctx context.Context, key string, input DesignTurnInput, at time.Time) (chat int64, turn int64, err error) {
+func (s *Store) AddForwardChat(ctx context.Context, key string, input DesignTurnInput, at time.Time, keep bool) (chat int64, turn int64, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, 0, err
@@ -123,6 +125,19 @@ func (s *Store) AddForwardChat(ctx context.Context, key string, input DesignTurn
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return 0, 0, err
+	}
+	if keep {
+		res, err := tx.ExecContext(ctx, `INSERT INTO telegram_messages(key,chat_id,message_id,goal_id,task_id,sent_at) VALUES(?,0,0,'','',?) ON CONFLICT(key) DO NOTHING`, key, timestamp(at))
+		if err != nil {
+			return 0, 0, err
+		}
+		count, err := res.RowsAffected()
+		if err != nil {
+			return 0, 0, err
+		}
+		if count == 0 {
+			return 0, 0, ErrForwardDeleted
+		}
 	}
 	input.RequestID = key
 	if err = checkDesignChatScope(input.ScopeMode, input.ScopeFolders); err != nil {

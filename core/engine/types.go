@@ -182,6 +182,10 @@ type Switch interface {
 	Pending() bool
 }
 
+type ForwardedChat struct {
+	Chat, Turn int64
+}
+
 type Deps struct {
 	Slots      Slots
 	Switch     Switch
@@ -189,6 +193,7 @@ type Deps struct {
 	HostState  func(HostState) error
 	// RegisterGoal syncs only the issue copy after the draft's Goal transaction.
 	RegisterGoal      func(context.Context, []byte) (warning string, err error)
+	ForwardChat       func(ctx context.Context, chat, turn int64, target, text string) (ForwardedChat, error)
 	MeasureLines      func(string) (LineBudget, error)
 	ReadLineBudget    func([]byte) (LineBudget, error)
 	MeasureDuplicates func(string) ([]Duplicate, error)
