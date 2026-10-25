@@ -663,7 +663,8 @@ func checkSaveKeepAliveKeepsOtherKeys(t *testing.T) {
 	original := []byte(`{
  "roles": { "implementer": {"model":"custom"} },
  "limits": { "max_parallel_tasks":2 },
- "tools": { "run_allow": [["go", "test"]] }
+ "tools": { "run_allow": [["go", "test"]] },
+ "cache": { "chat_minutes":20 }
 }`)
 	if err := os.WriteFile(path, original, 0600); err != nil {
 		t.Fatal(err)
@@ -686,7 +687,7 @@ func checkSaveKeepAliveKeepsOtherKeys(t *testing.T) {
 		}
 	}
 	cfg, err := Parse(path, assistantData(t, path))
-	if err != nil || !reflect.DeepEqual(cfg.Cache.KeepAlive, map[string]bool{"claude": false, "codex": true, "xai": false, "coral": false, "hive": false}) {
+	if err != nil || !reflect.DeepEqual(cfg.Cache, Cache{ChatMinutes: 20, KeepAlive: map[string]bool{"claude": false, "codex": true, "xai": false, "coral": false, "hive": false}}) {
 		t.Fatal(cfg.Cache, err)
 	}
 	prior, err := os.ReadFile(old)
@@ -696,7 +697,9 @@ func checkSaveKeepAliveKeepsOtherKeys(t *testing.T) {
 	if err := SaveKeepAlive(path, map[string]bool{}); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, err = Parse(path, assistantData(t, path)); err != nil || !reflect.DeepEqual(cfg.Cache.KeepAlive, Default("", "").Cache.KeepAlive) {
+	want := Default("", "").Cache
+	want.ChatMinutes = 20
+	if cfg, err = Parse(path, assistantData(t, path)); err != nil || !reflect.DeepEqual(cfg.Cache, want) {
 		t.Fatal(cfg.Cache, err)
 	}
 	cache := rawFields(t, rawFields(t, assistantData(t, path))["cache"])

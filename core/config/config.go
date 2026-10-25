@@ -43,6 +43,10 @@ func (c Cache) validate() error {
 	if c.ChatMinutes < 1 || c.ChatMinutes > 60 {
 		return fmt.Errorf("cache.chat_minutes must be an integer from 1 to 60")
 	}
+	return c.validateKeepAlive()
+}
+
+func (c Cache) validateKeepAlive() error {
 	for provider := range c.KeepAlive {
 		known := false
 		for _, id := range Providers {
