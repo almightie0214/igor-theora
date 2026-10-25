@@ -74,8 +74,12 @@ func insertTask(ctx context.Context, tx *sql.Tx, task graph.Task, now string) er
 	if err != nil {
 		return fmt.Errorf("encode allowed: %w", err)
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,touches,allowed,status,attempt,blocked_reason,merged_commit,brief,compare,reverts,seq,created_at,updated_at)
-		SELECT ?,?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),?,?,?,COALESCE(MAX(seq),0)+1,?,? FROM tasks`, task.GoalID, task.ID, task.Title, task.Spec, string(data), string(allowed), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, task.Brief, task.Compare, task.Reverts, now, now)
+	checks, err := encodeTaskChecks(task)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,touches,allowed,status,attempt,blocked_reason,merged_commit,brief,compare,reverts,checks,seq,created_at,updated_at)
+		SELECT ?,?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),?,?,?,?,COALESCE(MAX(seq),0)+1,?,? FROM tasks`, task.GoalID, task.ID, task.Title, task.Spec, string(data), string(allowed), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, task.Brief, task.Compare, task.Reverts, checks, now, now)
 	if err != nil {
 		return fmt.Errorf("insert task %s: %w", task.ID, err)
 	}
@@ -154,13 +158,27 @@ func encodeTaskPaths(paths []string) ([]byte, error) {
 	return json.Marshal(paths)
 }
 
+func encodeTaskChecks(task graph.Task) (string, error) {
+	if task.ChecksRaw != "" {
+		return task.ChecksRaw, nil
+	}
+	if len(task.Checks) == 0 {
+		return "[]", nil
+	}
+	data, err := json.Marshal(task.Checks)
+	if err != nil {
+		return "", fmt.Errorf("encode checks: %w", err)
+	}
+	return string(data), nil
+}
+
 const goalColumns = "id,title,spec,summary,defect_of,seq,design,issue,design_published,stopped,priority"
-const taskColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,brief,allowed,compare,reverts"
+const taskColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,brief,allowed,compare,reverts,checks"
 
 func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
 	var task graph.Task
 	var touches, allowed string
-	if err := row.Scan(&task.GoalID, &task.ID, &task.Title, &task.Spec, &task.Status, &task.Attempt, &task.BlockedReason, &task.MergedCommit, &touches, &task.Seq, &task.Brief, &allowed, &task.Compare, &task.Reverts); err != nil {
+	if err := row.Scan(&task.GoalID, &task.ID, &task.Title, &task.Spec, &task.Status, &task.Attempt, &task.BlockedReason, &task.MergedCommit, &touches, &task.Seq, &task.Brief, &allowed, &task.Compare, &task.Reverts, &task.ChecksRaw); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return task, fmt.Errorf("read task: %w", ErrTaskNotFound)
 		}
@@ -174,6 +192,12 @@ func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
 	}
 	if len(task.Allowed) == 0 {
 		task.Allowed = nil
+	}
+	if err := json.Unmarshal([]byte(task.ChecksRaw), &task.Checks); err != nil {
+		return task, fmt.Errorf("decode checks: %w", err)
+	}
+	if len(task.Checks) == 0 {
+		task.Checks = nil
 	}
 	return task, nil
 }

@@ -156,13 +156,17 @@ Goal 카드의 선택 `defect_of`는 착륙한 Task가 약속한 동작이 main�
 
 Task 병합 성공 뒤 merge 잠금 안에서 그 attempt의 review findings와 다음 implement dispositions를 번호로 짝지어 fixed만 기록한다. goal-review 수정은 goal_review findings를 쓴다. `.theora/lessons/<goal>.pairs.md`에 `## L<review run>.<finding index>`와 task·file:line·finding(300자)·rule(300자)·why(disposition의 cause, 1,200자)·fix(1,200자)·fixed_in을 append하고 `.theora/lessons/log`에 id를 한 줄씩 쓴다. 같은 id는 중복 기록하지 않으며 실패는 WARN이다. log 줄 번호가 실제 기록 순서이므로 run id 크기로 최신을 정하지 않는다. 쌍이 원자료, digest는 요약이다.
 
+reviewer 쌍은 implementer 파일·log와 분리해 `.theora/lessons/reviewer/pairs.md`와 그 디렉터리의 `log`에 기록한다. Goal review 결과를 저장한 뒤 verdict와 무관하게 비어 있지 않은 `missed`의 항목마다 `## R<goal_review run>.<finding index>`와 task·file:line·finding(300자)·rule(300자)·missed_by(review_run)·그 통과 리뷰의 summary(600자)를 append한다. finding index는 원래 findings의 0부터 시작하는 위치다. 통과 리뷰가 놓친 결함의 관찰 자료이며 수용된 수정 쌍은 아니다.
+
+엔진 tick의 Goal 동기화는 `defect_of`가 있는 모든 비예약 Goal을 설계 유무·발행 여부·등록 경로와 무관하게 읽어 reviewer log에 없는 `## D<goal seq>`를 기록한다. 본문은 가리킨 task·그 Task를 완료시킨 통과 리뷰 run·`files:`·결함 Goal의 title·summary·설계 §0 첫 문단(설계가 없으면 spec 첫 문단, 600자)이다. 병합으로 done인 Task는 그 병합 attempt의 통과 독립 리뷰 run과 성공 merge의 `expected_old..new` 변경 파일을 쓴다. pass Goal review로 attempt·병합 없이 done인 Task는 그 pass goal_review run과 그 run이 검토한 `# Task merges` 범위 전체의 변경 파일을 쓴다. `files:`는 경로의 JSON 배열이며 파일은 중복을 제거하고 정렬해 최대 20개를 기록한다. 모든 유효한 `defect_of`는 이 두 완료 경로 중 하나를 가리킨다. R·D id는 각각 한 번만 쓰며 기록 뒤 `defect_of`가 바뀌어도 같은 D id를 다시 쓰지 않고 기록 실패는 WARN이다. 쌍 로더는 R의 `file`과 D의 `files`를 모두 읽어 Task touches와 파일 접두로 대조한다.
+
 implementer 교훈은 prepare에서 로컬 digest.md를 읽어 선택한다. 유형별 When과 현재 작업을 Jev로 판정해 p≥0.7인 유형을 p 내림차순(같으면 count 내림차순·id 순)으로 담고 안내 문단은 항상 넣는다. Jev 실패·비활성이면 count 내림차순·id 순으로 12,000 rune 안에 고르고 실패는 `lessons judge skipped` WARN으로 남긴다. 유형 글과 별도로 모든 *.pairs.md에서 touches와 파일 접두가 맞는 최근 쌍을 `# Lessons from the same files`에 8,000 rune까지 담는다. 특정 Goal 파일만 읽는 것은 아니다.
 
 선택한 정확한 본문은 prepare note lessons_given·lessons_text에 고정해 그 attempt의 모든 implement run에 같은 글을 준다. instructions의 마지막에만 붙이며 reviewer에게 같은 교훈으로 판단을 유도하지 않는다. 제목·경로의 단순 언급보다 현재 요구 행동과 findings에 맞는 교훈을 주려는 선택이다.
 
 #### Digest run
 
-병합 성공 뒤 버퍼 하나의 curateDue 알림과 wake를 보낸다. 알림이 있을 때만 시작 조건을 보고 mergeMu.TryLock 실패만 알림을 되넣는다. roles.curator가 설정되고 ancillary 실행이 허용되며 새 log 쌍이 이전 through보다 20개 이상이고 실행 중인 curate가 없고 새 run을 시작할 수 있어야 한다. 그 밖 불충족은 알림을 버린다. 재시작 때 알림은 비어 있고 실패한 curate의 별도 재시도·backoff는 없다. 재빌드 교체도 curate 완료를 기다리지 않으며 재빌드로 중단된 curate run은 interrupted로 닫는다.
+implementer 쌍은 Task 병합 성공 자리에서, reviewer 쌍은 R·D를 append한 Goal review 결과 저장·Goal 동기화 자리에서 같은 버퍼 하나의 curateDue 알림과 wake를 보낸다. 알림이 있을 때만 시작 조건을 보고 mergeMu.TryLock 실패만 알림을 되넣는다. roles.curator가 설정되고 ancillary 실행이 허용되며 새 log 쌍이 이전 through보다 20개 이상이고 실행 중인 curate가 없고 새 run을 시작할 수 있어야 한다. 그 밖 불충족은 알림을 버린다. 재시작 때 알림은 비어 있고 실패한 curate의 별도 재시도·backoff는 없다. 재빌드 교체도 curate 완료를 기다리지 않으며 재빌드로 중단된 curate run은 interrupted로 닫는다.
 
 curate는 슬롯 밖 stage curate, 대상은 마지막 쌍의 Task이며 별도 Goal·후보·review·gate는 없다. packet에 현재 digest와 log 순 새 쌍·새 through를 주고 tool은 submit_digest 하나뿐이다. snapshot 뒤 쌓인 쌍은 다음 batch로 남긴다. 분류와 문장은 curator가 만들며 이 run은 Jev를 호출하지 않는다.
 

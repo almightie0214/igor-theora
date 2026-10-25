@@ -39,11 +39,7 @@ func (e *Engine) merge(ctx context.Context, a *attemptState) error {
 		err = e.mergeLocked(ctx, a)
 	}
 	if err == nil && a.merged != "" {
-		select {
-		case e.curateDue <- struct{}{}:
-		default:
-		}
-		e.Wake()
+		e.lessonsDue()
 	}
 	return err
 }
