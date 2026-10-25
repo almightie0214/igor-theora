@@ -292,6 +292,9 @@ func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, p
 		a.job.last.open = false
 	}
 	a.runID = 0
+	if a.stage == "implement" {
+		e.Wake()
+	}
 	return nil
 }
 

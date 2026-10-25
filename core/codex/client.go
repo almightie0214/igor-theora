@@ -106,7 +106,7 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 				closeResponse(resp)
 				return Response{}, &ErrProviderRejected{Status: 401, Body: sent.provider + " API key rejected"}
 			}
-			if !refreshed {
+			if !refreshed && !req.Refresh {
 				resp.Body.Close()
 				if c.opts.NoRefresh {
 					return Response{}, ErrTokenExpired
@@ -158,6 +158,10 @@ func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Respons
 		closeResponse(resp)
 		return false, Response{}, stop
 	}
+	if req.Refresh {
+		result, err := c.finishRefresh(ctx, req, resp, sendErr, known)
+		return false, result, err
+	}
 	if sendErr == nil && resp != nil && !retryStatus(resp.StatusCode) {
 		result, err := c.readAttempt(ctx, req, resp, known)
 		if errors.Is(err, ErrStreamBroken) {
@@ -181,6 +185,15 @@ func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Respons
 		return false, Response{}, err
 	}
 	return true, Response{}, nil
+}
+
+// Unrecorded retransmissions would escape the caller's refresh cost budget.
+func (c *Client) finishRefresh(ctx context.Context, req Request, resp *http.Response, sendErr error, known []string) (Response, error) {
+	if sendErr != nil {
+		closeResponse(resp)
+		return Response{}, fmt.Errorf("send cache refresh: %w", ErrProviderUnavailable)
+	}
+	return c.readAttempt(ctx, req, resp, known)
 }
 
 func retryStatus(status int) bool {

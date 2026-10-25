@@ -2,17 +2,21 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
 )
 
 const cacheRefreshInterval = 4*time.Minute + 30*time.Second
 
 // Only the worker writes events during an implementer call; join it before
-// recording the tool result or continuing the conversation.
+// recording the tool result or continuing the conversation. Without a sink,
+// transmissions cannot be accounted for, so retention must not send them.
 func (l *loop) keepCache(ctx context.Context) func() error {
-	if !writerRole(l.spec.Role) || ctx.Err() != nil || l.lastSent.CacheTTL == "" {
+	if !writerRole(l.spec.Role) || ctx.Err() != nil || l.lastSent.CacheTTL == "" || l.spec.Sink == nil {
 		return func() error { return nil }
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -32,6 +36,10 @@ func (l *loop) refreshLoop(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return nil
 		}
+		allowed, err := l.refreshAllowed()
+		if err != nil || !allowed {
+			return err
+		}
 		providerErr, recordErr := l.refresh(ctx)
 		if recordErr != nil {
 			return errors.Join(recordErr, providerErr)
@@ -43,6 +51,57 @@ func (l *loop) refreshLoop(ctx context.Context) error {
 			return nil
 		}
 	}
+}
+
+func (l *loop) refreshAllowed() (bool, error) {
+	read, write, _ := codex.CacheRates(l.lastSent.Provider, l.lastSent.Model)
+	input := float64(l.lastSent.Usage.Input)
+	spent, refreshes, stopped, err := refreshSpend(l.requests.events, read, write, input)
+	if err != nil || stopped {
+		return false, err
+	}
+	budget := (write - read) * input
+	if input <= 0 || spent+read*input > budget+1e-9 {
+		return false, l.emit(Note, map[string]any{"message": "cache refresh stopped: cost cap", "run": l.spec.RunID, "refreshes": refreshes, "spent": spent, "budget": budget})
+	}
+	return true, nil
+}
+
+func refreshSpend(events []EventRecord, read, write, input float64) (spent float64, refreshes int, stopped bool, err error) {
+	pending, failed := false, false
+	for _, event := range events {
+		switch event.Kind {
+		case ModelRequest:
+			var req codex.Request
+			if err := json.Unmarshal([]byte(event.Payload), &req); err != nil {
+				return 0, 0, false, err
+			}
+			if !req.Refresh && !CheckpointRequest(req) {
+				spent, refreshes, pending, failed = 0, 0, false, false
+			} else if req.Refresh {
+				failed = failed || pending
+				spent, refreshes, pending = spent+write*input, refreshes+1, true
+			}
+		case ModelResponse:
+			if !pending {
+				continue
+			}
+			var resp codex.Response
+			if err := json.Unmarshal([]byte(event.Payload), &resp); err != nil {
+				return 0, 0, false, err
+			}
+			if !resp.Refresh {
+				continue
+			}
+			if resp.Usage.Input > 0 {
+				u := resp.Usage
+				cached, written := float64(u.CachedInput), float64(u.CacheWrite5m+u.CacheWrite1h)
+				spent += cached*read + written*write + float64(u.Input) - cached - written - write*input
+			}
+			pending, failed = false, failed || resp.Status == "failed"
+		}
+	}
+	return spent, refreshes, failed || pending, nil
 }
 
 // Provider failures end keep-alive without ending the run; recording failures

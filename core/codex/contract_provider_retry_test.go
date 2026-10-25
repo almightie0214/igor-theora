@@ -29,8 +29,85 @@ func TestProviderRetry(t *testing.T) {
 		{"OverloadedFailedStreamRetries", checkOverloadedFailedStreamRetries},
 		{"ModelUnsupportedIsNotRejected", checkModelUnsupportedIsNotRejected},
 		{"ConnectionFailureAndCancelledBackoff", checkConnectionFailureAndCancelledBackoff},
+		{"RefreshSingleSend", checkRefreshSingleSend},
+		{"BrokenStreamAfterUsage", checkBrokenStreamAfterUsage},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkRefreshSingleSend(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		code   string
+	}{
+		{"unauthorized", 401, ""},
+		{"timeout", 408, ""},
+		{"rate limit", 429, ""},
+		{"unavailable", 503, ""},
+		{"overloaded", 200, "server_is_overloaded"},
+		{"server error", 200, "server_error"},
+		{"connection failure", 0, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls, tokens := 0, 0
+			client, waits := scriptedClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/token" {
+					tokens++
+					fmt.Fprint(w, `{"access_token":"next", "expires_in":3600}`)
+					return
+				}
+				calls++
+				w.WriteHeader(tc.status)
+				if tc.code != "" {
+					fmt.Fprint(w, failedEvent(tc.code, "busy"))
+				}
+			})
+			client.opts.TokenURL = client.opts.URL + "/token"
+			if tc.status == 0 {
+				client.http.Transport = quotaTransport(func(*http.Request) (*http.Response, error) {
+					calls++
+					return nil, errors.New("connection failed")
+				})
+			}
+			got, err := client.Complete(context.Background(), Request{Model: "m", Refresh: true})
+			if calls != 1 || tokens != 0 || len(*waits) != 0 {
+				t.Fatalf("calls=%d tokens=%d waits=%v", calls, tokens, *waits)
+			}
+			if tc.code != "" {
+				if err != nil || got.Status != "failed" || got.ErrorCode != tc.code || got.Usage.Input != 9 {
+					t.Fatalf("response=%+v err=%v", got, err)
+				}
+			} else if err == nil {
+				t.Fatalf("missing failure: %+v", got)
+			}
+		})
+	}
+}
+
+func checkBrokenStreamAfterUsage(t *testing.T) {
+	for _, refresh := range []bool{false, true} {
+		t.Run(fmt.Sprintf("refresh=%t", refresh), func(t *testing.T) {
+			calls := 0
+			client, waits := scriptedClient(t, func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if calls == 1 {
+					fmt.Fprint(w, "data: {\"usage\":{\"prompt_tokens\":9,\"prompt_tokens_details\":{\"cached_tokens\":9}}}\n\n")
+					return
+				}
+				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":21}}\n\ndata: [DONE]\n\n")
+			})
+			client.opts.Decode = decodeCompletions
+			got, err := client.Complete(context.Background(), Request{Model: "m", Refresh: refresh})
+			if refresh {
+				if calls != 1 || len(*waits) != 0 || !errors.Is(err, ErrStreamBroken) || got.Usage.Input != 9 || got.Usage.CachedInput != 9 {
+					t.Fatalf("calls=%d waits=%v response=%+v err=%v", calls, *waits, got, err)
+				}
+			} else if calls != 2 || !reflect.DeepEqual(*waits, []time.Duration{2 * time.Second}) || err != nil || got.Status != "completed" || got.Usage.Input != 21 {
+				t.Fatalf("calls=%d waits=%v response=%+v err=%v", calls, *waits, got, err)
+			}
+		})
 	}
 }
 

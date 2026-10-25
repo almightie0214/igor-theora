@@ -3,9 +3,12 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,6 +17,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -25,6 +29,9 @@ type cacheClock struct {
 func (c cacheClock) Wait(ctx context.Context, d time.Duration) error {
 	if d <= 0 {
 		return ctx.Err()
+	}
+	if d != cacheRefreshInterval {
+		return c.testClock.Wait(ctx, d)
 	}
 	wait, cancel := c.WithTimeout(ctx, d)
 	defer cancel()
@@ -51,10 +58,24 @@ func (g cacheGate) Run(ctx context.Context, path string, commands [][]string, op
 }
 
 func caseRoundCache(t *testing.T) {
-	for _, mode := range []string{"capture", "gate", "review", "reject", "deadline", "skip", "failed", "no ttl", "cancel"} {
+	for _, mode := range []string{"capture", "gate", "review", "reject", "skip", "failed", "no ttl", "cancel"} {
 		t.Run(mode, func(t *testing.T) { checkRoundCache(t, mode) })
 	}
 	t.Run("snapshot", checkCacheSnapshot)
+	t.Run("tool failure and fresh main", checkToolCacheFailure)
+	t.Run("merged tree wait", checkMergedCacheWait)
+	for _, row := range []struct {
+		model, mode string
+		reads       int
+	}{
+		{"claude-opus-5-5", "hit", 24}, {"claude-haiku-5-5", "hit", 11},
+		{"unlisted", "hit", 11}, {"claude-opus-5-5", "write", 1},
+	} {
+		t.Run(row.model+"-"+row.mode, func(t *testing.T) { checkTaskCacheCap(t, row.model, row.mode, row.reads) })
+	}
+	for _, mode := range []string{"error", "failed", "unanswered", "restart", "in flight", "paused", "adopted"} {
+		t.Run(mode, func(t *testing.T) { checkTaskCacheState(t, mode) })
+	}
 	for _, mode := range []string{"round kept", "no ttl judgment", "tool kept"} {
 		t.Run(mode, func(t *testing.T) { checkRoundCacheHistory(t, mode) })
 	}
@@ -94,7 +115,7 @@ func checkRoundCache(t *testing.T, mode string) {
 	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		sent <- req
 		if req.Refresh {
-			if mode == "deadline" || mode == "cancel" {
+			if mode == "cancel" {
 				<-ctx.Done()
 				return codex.Response{}, ctx.Err()
 			}
@@ -118,6 +139,7 @@ func checkRoundCache(t *testing.T, mode string) {
 	f.tick()
 	want := awaitSignal(t, f.waitCtx, sent)
 	awaitSignal(t, f.waitCtx, entered)
+	f.tick()
 	if mode == "no ttl" {
 		f.clock.advance(time.Hour)
 		close(release)
@@ -142,9 +164,344 @@ func checkRoundCache(t *testing.T, mode string) {
 	}
 	awaitSignal(t, f.waitCtx, worker.Done())
 	f.clock.advance(time.Hour)
-	if mode != "deadline" && mode != "cancel" && mode != "skip" {
+	if mode != "cancel" && mode != "skip" {
 		checkCacheResult(t, f, true, waits)
 	}
+}
+
+type cacheStopLog struct {
+	slog.Handler
+	stopped chan string
+}
+
+func (l cacheStopLog) Handle(ctx context.Context, record slog.Record) error {
+	if strings.HasPrefix(record.Message, "cache refresh stopped") {
+		l.stopped <- record.Message
+	}
+	return l.Handler.Handle(ctx, record)
+}
+
+func newTaskCacheFixture(t *testing.T, model string) (*fixture, chan context.Context, chan codex.Request, chan string, chan struct{}) {
+	f := newFixture(t, oneTask(), nil)
+	waits, sent, stopped := make(chan context.Context, 64), make(chan codex.Request, 64), make(chan string, 16)
+	f.deps.Clock = cacheClock{f.clock, waits}
+	f.deps.Logger = slog.New(cacheStopLog{f.deps.Logger.Handler(), stopped})
+	gateEntered := make(chan struct{}, 8)
+	f.deps.Gate = cacheGate{func(ctx context.Context) { gateEntered <- struct{}{}; <-ctx.Done() }}
+	respond := func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		sent <- req
+		r := goalFixedSubmit("fixed\n", strings.Contains(requestText(req), "# Round 2"))
+		r.Provider, r.Model, r.Account, r.CacheTTL = "claude", model, "account-a", "5m"
+		r.Usage = codex.Usage{Input: 10000, CachedInput: 10000, Output: 1}
+		if req.Refresh {
+			r.Status, r.Items = "incomplete", nil
+		}
+		return r, nil
+	}
+	f.provider.set("t1/implementer", respond)
+	f.provider.set("t1/"+model, respond)
+	f.e = New(f.deps)
+	activateExecution(t, f)
+	selectExecution(t, f, "task", "start", "g1/t1")
+	t.Cleanup(func() { f.e.cancelTaskCaches()() })
+	return f, waits, sent, stopped, gateEntered
+}
+
+func runCacheEngine(t *testing.T, f *fixture) func() {
+	ctx, cancel := context.WithCancel(f.ctx)
+	done := make(chan error, 1)
+	engine := f.e
+	go func() { done <- engine.Run(ctx) }()
+	var once sync.Once
+	stop := func() {
+		once.Do(func() {
+			cancel()
+			err := awaitSignal(t, f.waitCtx, done)
+			if err != nil && !errors.Is(err, context.Canceled) {
+				t.Error(err)
+			}
+		})
+	}
+	t.Cleanup(stop)
+	return stop
+}
+
+func checkTaskCacheCap(t *testing.T, model, mode string, reads int) {
+	t.Parallel()
+	f, waits, sent, stopped, gateEntered := newTaskCacheFixture(t, model)
+	if mode == "write" {
+		f.provider.set("t1/"+model, func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			sent <- req
+			return codex.Response{Status: "incomplete", Usage: codex.Usage{Input: 10000, CacheWrite5m: 10000}}, nil
+		})
+	}
+	stop := runCacheEngine(t, f)
+	defer stop()
+	main := awaitSignal(t, f.waitCtx, sent)
+	awaitSignal(t, f.waitCtx, gateEntered)
+	worker := awaitSignal(t, f.waitCtx, waits)
+	for n := 0; n < reads; n++ {
+		f.clock.advance(cacheRefreshInterval)
+		if req := awaitSignal(t, f.waitCtx, sent); !req.Refresh || !reflect.DeepEqual(req.Items, main.Items) {
+			t.Fatalf("Refresh=%v items=%d want=%d n=%d logs=%s", req.Refresh, len(req.Items), len(main.Items), n, f.log.String())
+		}
+		if n+1 < reads {
+			awaitSignal(t, f.waitCtx, waits)
+		}
+	}
+	if got := awaitSignal(t, f.waitCtx, stopped); !strings.Contains(got, "cost cap") {
+		t.Fatal(got)
+	}
+	awaitSignal(t, f.waitCtx, worker.Done())
+	if len(sent) != 0 || len(waits) != 0 {
+		t.Fatalf("Refresh scheduled beyond budget sent=%d waits=%d logs=%s", len(sent), len(waits), f.log.String())
+	}
+	run := runsAt(f.runs("t1"), "implement")[0]
+	events, err := f.db.Events(f.waitCtx, run.ID)
+	designOK(t, err)
+	requests, err := RunRequests(events)
+	designOK(t, err)
+	if len(requests) != reads+1 || run.Usage.Input != (reads+1)*10000 {
+		t.Fatalf("Refresh accounting requests=%d usage=%+v", len(requests), run.Usage)
+	}
+}
+
+func checkTaskCacheState(t *testing.T, mode string) {
+	t.Parallel()
+	f, waits, sent, stopped, gateEntered := newTaskCacheFixture(t, "claude-opus-5-5")
+	call := make(chan struct{})
+	ticks := make(chan struct{}, 64)
+	f.e.deps.AfterTick = func() { ticks <- struct{}{} }
+	var held context.Context
+	if mode == "error" || mode == "failed" || mode == "unanswered" || mode == "in flight" {
+		f.provider.set("t1/claude-opus-5-5", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+			held = ctx
+			sent <- req
+			if mode == "unanswered" {
+				<-ctx.Done()
+				return codex.Response{}, ctx.Err()
+			}
+			if mode == "in flight" {
+				select {
+				case <-call:
+				case <-ctx.Done():
+					return codex.Response{}, ctx.Err()
+				}
+			}
+			if mode == "error" {
+				return codex.Response{}, codex.ErrProviderUnavailable
+			}
+			r := codex.Response{Status: "incomplete", Usage: codex.Usage{Input: 10000, CachedInput: 10000}}
+			if mode == "failed" {
+				r.Status = "failed"
+			}
+			return r, nil
+		})
+	}
+	stop := runCacheEngine(t, f)
+	awaitSignal(t, f.waitCtx, sent)
+	awaitSignal(t, f.waitCtx, gateEntered)
+	worker := awaitSignal(t, f.waitCtx, waits)
+	f.clock.advance(cacheRefreshInterval)
+	awaitSignal(t, f.waitCtx, sent)
+	if mode == "in flight" {
+		checkHeldCache(t, f, call, ticks, held, sent)
+	}
+	if mode != "error" && mode != "failed" && mode != "unanswered" {
+		awaitSignal(t, f.waitCtx, waits)
+	} else if mode != "unanswered" {
+		awaitSignal(t, f.waitCtx, stopped)
+	}
+	if mode == "paused" {
+		selectExecution(t, f, "task", "stop", "g1/t1")
+		f.e.Wake()
+		awaitSignal(t, f.waitCtx, worker.Done())
+	}
+	stop()
+	for len(stopped) > 0 {
+		<-stopped
+	}
+	f.e = New(f.deps)
+	checkRestartedCache(t, f, mode, waits, sent, stopped, gateEntered)
+	f.cancel()
+	f.e.cancelTaskCaches()()
+	f.waitJobs()
+}
+
+func checkRestartedCache(t *testing.T, f *fixture, mode string, waits chan context.Context, sent chan codex.Request, stopped chan string, gateEntered chan struct{}) {
+	if mode == "adopted" {
+		checkAdoptedCache(t, f)
+		f.e.reset = true
+	}
+	if mode == "paused" && f.task("t1").Status != graph.Paused {
+		t.Fatal("user stop did not pause Task", f.task("t1"))
+	}
+	f.tick()
+	if mode == "restart" || mode == "adopted" || mode == "in flight" {
+		if mode != "adopted" {
+			awaitSignal(t, f.waitCtx, gateEntered)
+		}
+		awaitSignal(t, f.waitCtx, waits)
+		f.clock.advance(cacheRefreshInterval)
+		awaitSignal(t, f.waitCtx, sent)
+		awaitSignal(t, f.waitCtx, waits)
+		if mode == "restart" {
+			checkTaskCacheTotal(t, f, waits, sent, stopped, 2)
+		}
+	} else {
+		for n := 0; n < 10; n++ {
+			f.e.Wake()
+			f.tick()
+		}
+		f.clock.advance(time.Hour)
+		if len(sent) != 0 {
+			t.Fatal("failed/paused source restarted")
+		}
+		for len(waits) > 0 {
+			if wait := <-waits; wait.Err() == nil {
+				t.Fatal("failed/paused source scheduled a live wait")
+			}
+		}
+	}
+}
+
+func checkHeldCache(t *testing.T, f *fixture, release chan struct{}, ticks chan struct{}, held context.Context, sent chan codex.Request) {
+	for len(ticks) > 0 {
+		<-ticks
+	}
+	f.e.mu.Lock()
+	f.e.deps.Gate = scriptGate{}
+	f.e.mu.Unlock()
+	for n := 0; n < 5; n++ {
+		goal := fmt.Sprintf("cache%d", n)
+		addExecutionGoal(t, f, goal, []graph.Task{{ID: goal, Touches: []string{goal + ".txt"}}}, nil)
+		selectExecution(t, f, "goal", "start", goal)
+		f.e.Wake()
+		for {
+			awaitSignal(t, f.waitCtx, ticks)
+			task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: goal, ID: goal})
+			designOK(t, err)
+			if task.Status == graph.Blocked {
+				t.Fatalf("other task blocked: %+v logs=%s", task, f.log.String())
+			}
+			if task.Status == graph.Done {
+				break
+			}
+		}
+		if held.Err() != nil || len(sent) != 0 {
+			t.Fatalf("held=%v sent=%d logs=%s", held.Err(), len(sent), f.log.String())
+		}
+	}
+	close(release)
+}
+
+func checkTaskCacheTotal(t *testing.T, f *fixture, waits <-chan context.Context, sent <-chan codex.Request, stopped <-chan string, previous int) {
+	for n := previous; n < 24; n++ {
+		f.clock.advance(cacheRefreshInterval)
+		awaitSignal(t, f.waitCtx, sent)
+		if n+1 < 24 {
+			awaitSignal(t, f.waitCtx, waits)
+		}
+	}
+	if got := awaitSignal(t, f.waitCtx, stopped); !strings.Contains(got, "cost cap") {
+		t.Fatal(got)
+	}
+	run := runsAt(f.runs("t1"), "implement")[0]
+	if run.Usage.Input != 250000 {
+		t.Fatalf("restart lost prior spend: %+v", run.Usage)
+	}
+}
+
+func checkAdoptedCache(t *testing.T, f *fixture) {
+	task := f.task("t1")
+	a := f.e.newAttempt(task, nil)
+	a.base = f.base
+	a.capturedHead = f.commit(map[string]string{"adopted.txt": "adopted"})
+	designOK(t, f.e.stage(f.ctx, a, "implement", func() error { return f.e.implement(f.ctx, a) }))
+	// A request-free implement must not hide the earlier source from either consumer.
+	a.conversation, a.runID = &agent.Conversation{}, 1<<60
+	basis, err := f.e.priorCache(f.ctx, a)
+	designOK(t, err)
+	if basis == nil || basis.Response.Usage.Input != 10000 {
+		t.Fatal("adopted commit hid prior cache")
+	}
+}
+
+func checkToolCacheFailure(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	waits, sent := make(chan context.Context, 32), make(chan codex.Request, 32)
+	f.deps.Clock = cacheHistoryClock{cacheClock{f.clock, waits}}
+	toolEntered, toolRelease := make(chan struct{}), make(chan struct{})
+	reviewEntered, reviewRelease := make(chan struct{}, 2), make(chan struct{})
+	f.deps.Git = &cacheSubmitGit{Git: f.git, hold: func(ctx context.Context) {
+		close(toolEntered)
+		select {
+		case <-toolRelease:
+		case <-ctx.Done():
+		}
+	}}
+	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		reviewEntered <- struct{}{}
+		if n == 0 {
+			select {
+			case <-reviewRelease:
+			case <-ctx.Done():
+			}
+			return rejectReview(), nil
+		}
+		<-ctx.Done()
+		return codex.Response{}, ctx.Err()
+	})
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		sent <- req
+		if req.Refresh {
+			return codex.Response{}, codex.ErrProviderUnavailable
+		}
+		r := goalFixedSubmit("fixed\n", strings.Contains(requestText(req), "# Round 2"))
+		r.Provider, r.Model, r.CacheTTL = "claude", "implementer", "5m"
+		r.Usage = codex.Usage{Input: 10000, CachedInput: 10000}
+		return r, nil
+	})
+	f.e = New(f.deps)
+	t.Cleanup(func() { f.e.cancelTaskCaches()() })
+	f.tick()
+	awaitSignal(t, f.waitCtx, sent)
+	awaitSignal(t, f.waitCtx, toolEntered)
+	for awaitSignal(t, f.waitCtx, waits).Err() != nil {
+	}
+	f.clock.advance(cacheRefreshInterval)
+	if req := awaitSignal(t, f.waitCtx, sent); !req.Refresh {
+		t.Fatal("tool did not Refresh")
+	}
+	close(toolRelease)
+	awaitSignal(t, f.waitCtx, reviewEntered)
+	for n := 0; n < 10; n++ {
+		f.tick()
+	}
+	if len(f.e.taskCaches) != 0 {
+		t.Fatal("Task worker retried failed tool Refresh")
+	}
+	f.clock.advance(cacheRefreshInterval)
+	f.tick()
+	if len(sent) != 0 {
+		t.Fatal("failed tool source sent another Refresh")
+	}
+	close(reviewRelease)
+	awaitSignal(t, f.waitCtx, reviewEntered)
+	if req := awaitSignal(t, f.waitCtx, sent); req.Refresh {
+		t.Fatal("no fresh main after review")
+	}
+	f.tick()
+	for awaitSignal(t, f.waitCtx, waits).Err() != nil {
+	}
+	f.clock.advance(cacheRefreshInterval)
+	if req := awaitSignal(t, f.waitCtx, sent); !req.Refresh {
+		t.Fatal("fresh main did not reopen budget")
+	}
+	f.cancel()
+	f.e.cancelTaskCaches()()
+	f.waitJobs()
 }
 
 func checkCacheResult(t *testing.T, f *fixture, enabled bool, waits <-chan context.Context) {
@@ -191,9 +548,9 @@ func checkCacheSnapshot(t *testing.T) {
 			appendEvent(agent.ModelRequest, req)
 			appendEvent(agent.ModelResponse, codex.Response{Provider: provider, Model: "actual", Status: "completed"})
 			later := req
-			later.Instructions = "unanswered"
+			later.Refresh = true
 			appendEvent(agent.ModelRequest, later)
-			s, err := f.e.cacheSnapshot(f.ctx, &attemptState{runID: id, conversation: &agent.Conversation{}})
+			s, err := f.e.runCacheSnapshot(f.ctx, id, observedProvider{engine: f.e})
 			if err != nil || s == nil {
 				t.Fatalf("snapshot=%+v err=%v", s, err)
 			}
@@ -282,6 +639,7 @@ func checkRoundCacheHistory(t *testing.T, mode string) {
 		close(toolRelease)
 	}
 	awaitSignal(t, f.waitCtx, reviewEntered)
+	f.tick()
 	if mode == "round kept" {
 		advanceCacheRead(t, f, waits)
 	}
@@ -364,9 +722,6 @@ func checkCacheHistoryRecords(t *testing.T, f *fixture, mode string) {
 
 func finishCacheWait(t *testing.T, f *fixture, mode string, worker context.Context, waits <-chan context.Context) {
 	switch mode {
-	case "deadline":
-		f.clock.advance(time.Hour - cacheRefreshInterval)
-		awaitSignal(t, f.waitCtx, worker.Done())
 	case "cancel":
 		f.cancel()
 	case "skip", "failed":
@@ -448,16 +803,7 @@ func checkCacheJoin(t *testing.T, boundary string) {
 		}
 		checked <- stage
 	}
-	f.deps.Logger = slog.New(cacheBoundaryLog{f.deps.Logger.Handler(), stopped, func(stage string) {
-		if stage != "implement" && stage != "merge" {
-			return
-		}
-		select {
-		case <-call.entered:
-			check(stage)
-		default:
-		}
-	}})
+	f.deps.Logger = slog.New(cacheBoundaryLog{f.deps.Logger.Handler(), stopped, func(string) {}})
 	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			close(reviewEntered)
@@ -477,6 +823,9 @@ func checkCacheJoin(t *testing.T, boundary string) {
 			return call.complete(ctx)
 		}
 		fix := strings.Contains(requestText(req), "# Round 2")
+		if fix {
+			check("implement")
+		}
 		r := goalFixedSubmit("fixed\n", fix)
 		r.Provider, r.Model, r.CacheTTL = "claude", "implementer", "5m"
 		if fix {
@@ -488,10 +837,19 @@ func checkCacheJoin(t *testing.T, boundary string) {
 	f.e = New(f.deps)
 	f.tick()
 	awaitSignal(t, f.waitCtx, reviewEntered)
+	f.tick()
 	awaitSignal(t, f.waitCtx, waits)
 	f.clock.advance(cacheRefreshInterval)
 	awaitSignal(t, f.waitCtx, call.entered)
 	close(reviewRelease)
+	finished := make(chan struct{})
+	go func() {
+		f.done()
+		if boundary == "merge" {
+			check("merge")
+		}
+		close(finished)
+	}()
 	select {
 	case <-call.canceled:
 	case stage := <-checked:
@@ -506,7 +864,7 @@ func checkCacheJoin(t *testing.T, boundary string) {
 	default:
 	}
 	close(call.release)
-	f.done()
+	awaitSignal(t, f.waitCtx, finished)
 	awaitSignal(t, f.waitCtx, call.returned)
 	if got := awaitSignal(t, f.waitCtx, checked); got != boundary {
 		t.Fatalf("first boundary = %s, want %s", got, boundary)

@@ -54,6 +54,9 @@ func (e *Engine) schedule(ctx context.Context) error {
 	if err := e.readControl(ctx); err != nil {
 		return err
 	}
+	if err := e.syncTaskCaches(ctx); err != nil {
+		return err
+	}
 	e.advanceLocal(ctx)
 	if _, err := e.syncGoalDesigns(ctx); err != nil {
 		return err
@@ -533,6 +536,7 @@ func (e *Engine) stop(parent context.Context) error {
 // Called with mu held; releases it before joining because Actions also take mu.
 func (e *Engine) stopWorkers(ctx context.Context) error {
 	joinCaches := e.cancelChatCaches()
+	joinTaskCaches := e.cancelTaskCaches()
 	reads := []*backgroundJob{e.maestro, e.approved, e.brief, e.curator, e.goalReview, e.retro, e.check, e.cardSync}
 	for _, j := range e.designers {
 		reads = append(reads, j)
@@ -554,6 +558,7 @@ func (e *Engine) stopWorkers(ctx context.Context) error {
 	// Actions also take mu; release it before waiting so a cancelled action can finish without a shutdown lock cycle.
 	e.mu.Unlock()
 	defer joinCaches()
+	defer joinTaskCaches()
 	if building != nil {
 		select {
 		case out := <-building.done:
