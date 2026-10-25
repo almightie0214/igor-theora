@@ -408,7 +408,7 @@ test('two separate Escape presses stop only an answering conversation',async t=>
 test('shell viewport listeners keep an open chat model search and failed scope form',async()=>{
  const F=await import('./console_dom_fixture.mjs'),previousDocument=globalThis.document;
  globalThis.document=F.document;
- const p=F.Element.prototype;
+ const p=F.Element.prototype,dispatch=p.dispatchEvent;
  p.toggleAttribute=function(name,on){on??=!this.hasAttribute(name);on?this.setAttribute(name,''):this.removeAttribute(name);};
  p.removeEventListener=function(type,fn){this.handlers[type]=(this.handlers[type]||[]).filter(f=>f!==fn);};
  Object.defineProperty(p,'disabled',{configurable:true,get(){return this.hasAttribute('disabled');},set(on){this.toggleAttribute('disabled',on);}});
@@ -496,14 +496,38 @@ test('shell viewport listeners keep an open chat model search and failed scope f
   assert.equal(F.document.activeElement,$('design-list-toggle'));
   F.run('window.innerWidth=390');F.mediaChange('(width < 689px)',true);await F.flush();
   assert.equal(F.document.activeElement,$('design-list-toggle'));
-  $('design-menu-button').click();
+  // Native toggle arrives after paintHeading has restored focus on the replacement menu.
+  p.dispatchEvent=function(event){
+   if(event.type==='toggle'&&this.id==='design-chat-menu'){queueMicrotask(()=>dispatch.call(this,event));return true;}
+   return dispatch.call(this,event);
+  };
+  const menuKey=value=>headMenu().onkeydown({key:value,target:F.document.activeElement,preventDefault(){},stopPropagation(){}});
+  $('design-menu-button').click();await F.flush();
+  assert.equal(F.document.activeElement,headMenu().querySelector('[data-design-goal]'));
+  for(const [phone,action] of [[false,'compact'],[true,'reset']]){
+   menuKey('Home');menuKey('ArrowDown');menuKey('ArrowDown');
+   assert.equal(F.document.activeElement,headMenu().querySelector(`[data-chat-action="${action}"]`));
+   const oldMenu=headMenu();F.run('window.innerWidth='+(phone?390:720));F.mediaChange('(width < 689px)',phone);
+   assert.notEqual(headMenu(),oldMenu,'the width crossing did not replace the menu');
+   await F.flush();
+   assert.equal(headMenu().matches(':popover-open'),true);
+   assert.equal(F.document.activeElement,headMenu().querySelector(`[data-chat-action="${action}"]`),'delayed toggle replaced the restored '+action+' focus');
+   composerKept();
+  }
+  room.chat.title+=' 갱신';await F.run('view(++state.serial)');await F.flush();
+  assert.equal(F.document.activeElement,headMenu().querySelector('[data-chat-action="reset"]'),'a data redraw lost the open menu focus');
+  menuKey('Escape');await F.flush();assert.equal(F.document.activeElement,$('design-menu-button'));
+  $('design-menu-button').onkeydown({key:'ArrowUp',preventDefault(){}});await F.flush();
+  assert.equal(F.document.activeElement,headMenu().querySelector('[data-chat-action="delete"]'),'a fresh open lost its last-item focus');
+  menuKey('Escape');await F.flush();
+  $('design-menu-button').click();await F.flush();
   const link=headMenu().querySelector('[data-design-goal]');assert.equal(F.document.activeElement,link);
   link.click();await F.flush();
   assert.equal(F.run('location.pathname'),'/projects');
   assert.equal(F.run('state.projectTab'),'goals');assert.equal(F.run('state.projectOpen'),true);
   assert.equal(F.run('state.projectDetail'),'A');
   assert.ok($('project-goal-g'),'the menu Goal did not open the project Goal list');
- } finally {globalThis.document=previousDocument;}
+ } finally {p.dispatchEvent=dispatch;globalThis.document=previousDocument;}
 });
 
 test('answer forwarding uses raw-answer eligibility and the open conversation source',async()=>{

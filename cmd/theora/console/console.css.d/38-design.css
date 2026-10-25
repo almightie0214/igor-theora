@@ -266,7 +266,8 @@ body[data-screen=design] #content-wrap{overflow:hidden}
  .design-draft-heading nav>*{flex:none}
  .design-choice-head{white-space:nowrap;overflow-x:auto}
  .design-choice-foot>[data-choice-status]{white-space:nowrap;max-width:100%;overflow-x:auto}
- .design-files{flex-wrap:nowrap;overflow-x:auto}
+ .design-files{min-width:0;max-width:100%;flex-wrap:nowrap;overflow-x:auto}
+ .design-user .design-files,.design-choice-done>.design-files{justify-content:safe flex-end}
  .design-files>*{flex:none}
  .design-input{padding-bottom:4px}
  body:has(#toolbar-menu #bottom-tabs) .design-input{padding-bottom:calc(4px + var(--safe-bottom))}
@@ -283,6 +284,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
  .design-progress-head{white-space:nowrap;overflow-x:auto;max-width:100%;justify-content:flex-start}
  .design-progress-activity{flex:none;overflow:visible;text-overflow:clip}
  .design-heading .design-stream-jump{white-space:nowrap;overflow-x:auto;flex:0 1 auto;min-width:44px}
- .goal-checklist li{overflow-x:auto}
- .goal-checklist button{white-space:nowrap;flex:none}
+ .goal-checklist{overflow-x:auto}
+ .goal-checklist li{min-width:max-content;padding-block:0}
+ .goal-checklist button{min-height:44px;white-space:nowrap;flex:none}
 }

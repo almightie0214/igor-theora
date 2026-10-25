@@ -44,7 +44,8 @@
   const node=document.querySelector('.design-heading');if(!node)return;
   const active=document.activeElement,focused=node.contains(active),menu=$('design-chat-menu'),open=menu?.matches(':popover-open');
   const id=active?.id,action=active?.dataset.chatAction,goal=active?.dataset.designGoal,listHidden=$('design-list-toggle')?.hidden??true;
-  put(node,html);bindChatMenu();
+  const keepFocus=open&&menu.contains(active);
+  put(node,html);bindChatMenu(keepFocus);
   $('design-list-toggle').hidden=listHidden;$('design-list-toggle').onclick=showList;
   if(stream)node.append(stream.jump);
   if(open&&bodyShown()&&!$('design-chat-menu').matches(':popover-open'))$('design-chat-menu').showPopover();
@@ -123,18 +124,20 @@
   if(chat?.running){button.setAttribute('aria-disabled','true');button.setAttribute('title',chatDeleteNote);button.setAttribute('data-tip',chatDeleteNote);button.setAttribute('aria-description',chatDeleteNote);}
   else for(const attr of ['aria-disabled','title','data-tip','aria-description','aria-label'])button.removeAttribute(attr);
  }
- function bindChatMenu() {
+ function bindChatMenu(keepFocus=false) {
   const menu=$('design-chat-menu'),opener=$('design-menu-button');if(!menu)return;
-  const open=wireChatMenu(menu,()=>opener,()=>({chat:data.chat,source:chatSource}),()=>focusChatTrigger());
+  const open=wireChatMenu(menu,()=>opener,()=>({chat:data.chat,source:chatSource}),()=>focusChatTrigger(),keepFocus);
   opener.onkeydown=event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();open(event.key==='ArrowUp');}};
  }
- function wireChatMenu(menu,trigger,target,returnFocus) {
+ function wireChatMenu(menu,trigger,target,returnFocus,keepFocus=false) {
   let last=false;
   menu.ontoggle=()=>{
    const open=menu.matches(':popover-open');trigger()?.setAttribute('aria-expanded',String(open));
-   if(!open){if(!chatDialog?.open)returnFocus();return;}
+   if(!open){keepFocus=false;if(!chatDialog?.open)returnFocus();return;}
    paintDelete(menu,target()?.chat);V.placeSurface(menu,trigger());
-   const items=menu.querySelectorAll('[role=menuitem]');items[last?items.length-1:0]?.focus();last=false;
+   const items=menu.querySelectorAll('[role=menuitem]');
+   if(!keepFocus)items[last?items.length-1:0]?.focus();
+   keepFocus=false;last=false;
   };
   menu.onkeydown=event=>{if(menu.matches(':popover-open'))V.menuKeys(event,menu,trigger(),()=>menu.hidePopover());};
   for(const button of menu.querySelectorAll('[data-chat-action]'))button.onclick=()=>{
@@ -143,7 +146,7 @@
    menu.hidePopover();
    chatAction(chat,source,action,returnFocus);
   };
-  return end=>{last=end;paintDelete(menu,target()?.chat);menu.showPopover();};
+  return end=>{keepFocus=false;last=end;paintDelete(menu,target()?.chat);menu.showPopover();};
  }
  function chatAction(chat,source,action,returnFocus) {
   if(action==='delete'&&chat.running){toast(chatDeleteNote,'info');return;}
