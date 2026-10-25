@@ -19,16 +19,17 @@ import (
 const telegramAssistantInstructions = "이 메시지에 '승인', '항상' 또는 '거부'로 답장하세요"
 const telegramAssistantConsole = "🔐 비서 승인 요청이 길어 콘솔에서 결정하세요"
 
-func telegramAssistantText(t store.DesignTurn, limit int) string {
+func telegramAssistantText(t store.DesignTurn, header, footer string) string {
 	text := t.DisplayAnswer()
 	if text == "" {
 		text = t.Error
 	}
-	if len([]rune(text)) > limit {
-		tail := lang.Text(lang.Current(), "… 전체는 콘솔 대화 화면")
-		text = string([]rune(text)[:limit-len([]rune(tail))]) + tail
+	text = header + text
+	if len([]rune(text+footer)) > 4000 {
+		footer = lang.Text(lang.Current(), "… 전체는 콘솔 대화 화면") + footer
+		text = string([]rune(text)[:4000-len([]rune(footer))])
 	}
-	return text
+	return text + footer
 }
 
 func telegramHandoverNotice(ctx context.Context, s *store.Store, task graph.Task, closed bool) ([]telegramNotice, error) {
@@ -50,7 +51,7 @@ func telegramHandoverNotice(ctx context.Context, s *store.Store, task graph.Task
 	}
 	header := fmt.Sprintf(lang.Text(code, "🧭 T-%d | %s 비서 분석\n"), task.Seq, task.Title)
 	footer := lang.Text(code, "\n이 메시지에 답장하면 이 대화로 이어집니다")
-	text := header + telegramAssistantText(turn, 4000-len([]rune(header+footer))) + footer
+	text := telegramAssistantText(turn, header, footer)
 	return []telegramNotice{{key: "handover-sent:" + strings.TrimPrefix(key, "handover:"), text: text, task: graph.TaskRef{GoalID: task.GoalID, ID: task.ID}}}, nil
 }
 
@@ -255,7 +256,7 @@ func telegramAssistantNotices(ctx context.Context, s *store.Store, chat int64, n
 	}
 	var notices []telegramNotice
 	for _, t := range turns {
-		text := telegramAssistantText(t, 4000)
+		text := telegramAssistantText(t, "", "")
 		notices = append(notices, telegramNotice{key: fmt.Sprintf("assistant-out:%d", t.ID), text: text})
 	}
 	asks, err := s.PendingAssistantAsks(ctx)

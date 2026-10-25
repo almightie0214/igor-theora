@@ -27,9 +27,62 @@ func TestHandoverNotice(t *testing.T) {
 			t.Run("changed while reply/"+state, func(t *testing.T) { handoverNoticeBehindReply(t, state, true) })
 		}
 	}
+	for _, row := range []struct {
+		name string
+		size int
+	}{{"at limit", 0}, {"just over", 1}, {"oversized", 4000}} {
+		t.Run("project label/"+row.name, func(t *testing.T) { handoverNoticeProjectLabel(t, row.size) })
+	}
 	t.Run("busy queue", handoverNoticeQueue)
 	t.Run("inbox", handoverNoticeInbox)
 	t.Run("question reply", handoverNoticeQuestion)
+}
+
+func handoverNoticeProjectLabel(t *testing.T, extra int) {
+	home := projectHome(t)
+	b, startup, api := newTelegramTest(t)
+	project, s := projectStore(t)
+	ctx := contractContext(t)
+	footer := "\n이 메시지에 답장하면 이 대화로 이어집니다"
+	answer := "원인"
+	width := 4000 - len([]rune("🧭 T-5 | task ·  비서 분석\n"+answer+footer)) + extra
+	if extra == 4000 {
+		width = 4000
+	}
+	name := strings.Repeat("이", width)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "A", Path: b.project}, {Name: name, Path: project}})
+	telegramBind(t, b, startup)
+	telegramAsked(t, s)
+	run := telegramEscalate(t, s)
+	designOK(t, b.openHandoverChats(ctx, s, project))
+	key := fmt.Sprintf("handover:g/t:%d", run)
+	turn, err := s.HandoverTurn(ctx, key)
+	designOK(t, err)
+	designOK(t, s.AnswerDesignTurn(ctx, turn.ID, 0, answer, store.DesignTurnMeta{}, time.Now()))
+	source := telegramNoticeSource(project)
+	notices, err := telegramProjectCandidates(ctx, s, source, 42, time.Now())
+	designOK(t, err)
+	var analysis string
+	for _, n := range notices {
+		if n.key == "handover-sent:"+strings.TrimPrefix(key, "handover:") {
+			analysis = n.text
+		}
+	}
+	if len([]rune(analysis)) != 4000 || !strings.HasPrefix(analysis, "🧭 T-5 | task · 이") || !strings.HasSuffix(analysis, footer) {
+		t.Fatal("project analysis lost its label, reply guidance or length bound", len([]rune(analysis)))
+	}
+	if extra == 0 {
+		if analysis != "🧭 T-5 | task · "+name+" 비서 분석\n"+answer+footer {
+			t.Fatal("an analysis at the limit was clipped")
+		}
+	} else if !strings.HasSuffix(analysis, "… 전체는 콘솔 대화 화면"+footer) {
+		t.Fatal("clipped label lost console guidance")
+	}
+	more, err := b.notifyProject(ctx, s, source)
+	designOK(t, err)
+	if !more || len(api.sends) != 2 || api.sends[1]["text"] != analysis {
+		t.Fatal("bounded project candidate did not reach Telegram", more, api.sends)
+	}
 }
 
 func handoverNoticeStart(t *testing.T, b *telegramBot, s *store.Store) (store.DesignTurn, string) {
