@@ -41,7 +41,7 @@ func UpdateGoalTx(ctx context.Context, tx *sql.Tx, data []byte, by string) (coun
 		return 0, err
 	}
 	var old graph.Goal
-	err = tx.QueryRowContext(ctx, "SELECT id,title,spec,summary,design FROM goals WHERE id=?", patch.ID).Scan(&old.ID, &old.Title, &old.Spec, &old.Summary, &old.Design)
+	err = tx.QueryRowContext(ctx, "SELECT id,title,spec,summary,defect_of,design FROM goals WHERE id=?", patch.ID).Scan(&old.ID, &old.Title, &old.Spec, &old.Summary, &old.DefectOf, &old.Design)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, &graph.SpecError{Rule: "goal_unregistered", Path: "$.id", Detail: "goal is not registered"}
 	}
@@ -54,6 +54,9 @@ func UpdateGoalTx(ctx context.Context, tx *sql.Tx, data []byte, by string) (coun
 	goal, tasks, edges, paths, err := mergeGoalPatch(ctx, tx, old, patch)
 	defer func() { err = goalPatchError(err, paths) }()
 	if err != nil {
+		return 0, err
+	}
+	if err := checkGoalDefectOf(ctx, tx, goal.DefectOf); err != nil {
 		return 0, err
 	}
 	if err := checkReviewDesign(ctx, tx, old, goal); err != nil {
@@ -77,7 +80,7 @@ func UpdateGoalTx(ctx context.Context, tx *sql.Tx, data []byte, by string) (coun
 
 func mergeGoalPatch(ctx context.Context, tx *sql.Tx, old graph.Goal, patch graph.GoalPatch) (graph.Goal, []graph.Task, []graph.Edge, map[string]string, error) {
 	paths := map[string]string{}
-	card := map[string]any{"id": old.ID, "title": old.Title, "spec": old.Spec, "summary": old.Summary, "design": old.Design}
+	card := map[string]any{"id": old.ID, "title": old.Title, "spec": old.Spec, "summary": old.Summary, "defect_of": old.DefectOf, "design": old.Design}
 	for key, value := range patch.Goal {
 		card[key] = value
 		paths["$."+key] = "$.goal." + key
@@ -265,7 +268,7 @@ func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, upda
 	}
 	card := goalUpdateFields(old, goal)
 	if card != nil {
-		if _, err := tx.ExecContext(ctx, "UPDATE goals SET title=?,spec=?,summary=?,design=? WHERE id=?", goal.Title, goal.Spec, goal.Summary, goal.Design, goal.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE goals SET title=?,spec=?,summary=?,defect_of=?,design=? WHERE id=?", goal.Title, goal.Spec, goal.Summary, goal.DefectOf, goal.Design, goal.ID); err != nil {
 			return 0, fmt.Errorf("update goal: %w", err)
 		}
 		count++
@@ -342,7 +345,7 @@ func recordGoalUpdate(ctx context.Context, tx *sql.Tx, old graph.Goal, goal stri
 
 func goalBeforeFields(old graph.Goal, card map[string]string) map[string]string {
 	before := map[string]string{}
-	for field, prev := range map[string]string{"title": old.Title, "spec": old.Spec, "summary": old.Summary, "design": old.Design} {
+	for field, prev := range map[string]string{"title": old.Title, "spec": old.Spec, "summary": old.Summary, "defect_of": old.DefectOf, "design": old.Design} {
 		if value, ok := card[field]; ok && value != prev {
 			before[field] = prev
 		}
@@ -368,7 +371,7 @@ func taskBeforeFields(old graph.Task, changes map[string]any) map[string]any {
 }
 
 func goalUpdateFields(old, goal graph.Goal) map[string]string {
-	if old.Title == goal.Title && old.Spec == goal.Spec && old.Summary == goal.Summary && old.Design == goal.Design {
+	if old.Title == goal.Title && old.Spec == goal.Spec && old.Summary == goal.Summary && old.DefectOf == goal.DefectOf && old.Design == goal.Design {
 		return nil
 	}
 	fields := map[string]string{"title": goal.Title, "spec": goal.Spec}
@@ -377,6 +380,9 @@ func goalUpdateFields(old, goal graph.Goal) map[string]string {
 	}
 	if old.Design != goal.Design {
 		fields["design"] = goal.Design
+	}
+	if old.DefectOf != goal.DefectOf {
+		fields["defect_of"] = goal.DefectOf
 	}
 	return fields
 }
