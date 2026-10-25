@@ -129,19 +129,7 @@ func roleFileTexts() map[string][]string {
 			"violations are blocking with the criterion cited, as are missing required tests",
 			"Whatever the code size budget shows, also block logic that duplicates an existing function or type, added code the Task specification does not need (unused branches, fields or functions, or code kept for a possible later need), and departures from the direction of the Goal design, when you can cite the existing function or type, the unneeded addition, or the design sentence it departs from.",
 		},
-		"maestro": {
-			"a sentence in a DESIGN chapter under docs/core/design/ conflicts with the Goal design, registered outcomes or another DESIGN rule about behavior this Task changes",
-			"the Task edits only that sentence", "!when docs/core/DESIGN.md is in the Task's touches",
-			"(iii) the cause of this Task's gate failure or review finding is in an existing production file in another existing package",
-			"approve that file and existing test files in its package only if the fix does not change Goal outcomes, public API, CLI or HTTP contracts, screens, cost, environment or authorization",
-			"(a) and (i)–(iii) decide the path question ahead of the escalation list below; they approve paths only",
-			"a DESIGN §3.2 exception or a human-owned decision in the change itself still escalates",
-			"For (a) and (d), add the requested paths to both allowed and touches with update_goal, then answer",
-			"the supporting design section, DESIGN sentence or cause location in the answer's first line",
-			"Record path approvals in the registered Task's allowed and touches, the update_goal note (`changed` and `before`) and the answer's first line; do not rewrite the Goal design file",
-			"beyond cases (a), (d) or §3.5",
-			"in the language named in `# Language` (Korean when there is none)", "pick the answer that best fits the Goal design and its intended outcomes", "The only destination is human; omitted to also means human", "!default destination is designer", "!Other unresolved decisions go to designer", "judge only `sqlite_tables` and `core_packages` overruns", "automatically approves and records line-count overruns", "without a Maestro run", "new tables or packages are in the Goal design and existing ones cannot replace them", "**Decline** when existing tables or packages can serve instead", "put only changed Tasks in update, each with its id and changed fields", "use add_deps to add prerequisites to a pending or blocked Task other than goal-review", "add for new Tasks before the Goal review starts", "add it to this Task's deps with update_goal, then `retry`", "first update_goal: add the split-off Tasks with explicit tests and real deps", "Only when the Goal review has started, add_goal the replacements and close_goal the original as before",
-		},
+		"maestro":  maestroFileTexts(),
 		"designer": designerFileTexts(),
 		"briefer":  {"## How to brief", "explain-stuck", "usage-briefing", "1,500", "# Goal outcomes", "remaining work", "in the language named in `# Language` (Korean when there is none)", "!running → user action needed"},
 		"checker": {
@@ -174,6 +162,28 @@ func roleFileTexts() map[string][]string {
 			"!Phase 1", "!Phase 2", "!P1-T", "!TASKS.md", "!core/p1", "!core/p2", "!2026-10-",
 		},
 		"docs/core/REVIEW-PROTOCOL.md": {"동작을 바꾼 Task가 해당 DESIGN 장을 같은 Task에서 고치지 않았거나, DESIGN에 날짜·이력 서술이나 `docs/design/<goal>.md` 링크를 넣었으면 blocking이다.", "규칙: <비롯된 규칙>", "!분할 뒤에는 §N을 담은", "!2026-10-"},
+	}
+}
+
+func maestroFileTexts() []string {
+	return []string{
+		"a sentence in a DESIGN chapter under docs/core/design/ conflicts with the Goal design, registered outcomes or another DESIGN rule about behavior this Task changes",
+		"the Task edits only that sentence", "!when docs/core/DESIGN.md is in the Task's touches",
+		"(iii) the cause of this Task's gate failure or review finding is in an existing production file in another existing package",
+		"approve that file and existing test files in its package only if the fix does not change Goal outcomes, public API, CLI or HTTP contracts, screens, cost, environment or authorization",
+		"(iv) this Task's specified change or a (iii) cause fix needs new exported identifiers (functions, methods, types, fields, constants) in an existing production file of another existing package of this repository — approve that file and existing test files in its package",
+		"(v) this Task adds a top-level contract test under DESIGN §3.3, or renames or removes one as its spec requires — approve docs/core/TESTS.md; the Task edits only those contract lines in that test package's section",
+		"(a) and (i)–(v) decide the path question ahead of the escalation list below; they approve paths only",
+		"!(a) and (i)–(iii) decide",
+		"a DESIGN §3.2 exception or a human-owned decision in the change itself still escalates",
+		"For (a) and (d), add the requested paths to both allowed and touches with update_goal, then answer",
+		"the supporting design section, DESIGN sentence or cause location, the required identifiers and the design section or cause that calls them, or the contract names in the answer's first line",
+		"Record path approvals in the registered Task's allowed and touches, the update_goal note (`changed` and `before`) and the answer's first line; do not rewrite the Goal design file",
+		"For escalation, public API means contracts used outside this repository (CLI commands and flags, HTTP routes, requests and responses, configuration keys, stored file and database formats, and exported APIs that code outside this repository imports) and any change to the signature or behavior of an existing exported identifier, or its removal.",
+		"Adding a new exported identifier used only by other packages of this repository is not a public API change.",
+		"This applies to the change itself whichever case approved its path.",
+		"beyond cases (a), (d) or §3.5",
+		"in the language named in `# Language` (Korean when there is none)", "pick the answer that best fits the Goal design and its intended outcomes", "The only destination is human; omitted to also means human", "!default destination is designer", "!Other unresolved decisions go to designer", "judge only `sqlite_tables` and `core_packages` overruns", "automatically approves and records line-count overruns", "without a Maestro run", "new tables or packages are in the Goal design and existing ones cannot replace them", "**Decline** when existing tables or packages can serve instead", "put only changed Tasks in update, each with its id and changed fields", "use add_deps to add prerequisites to a pending or blocked Task other than goal-review", "add for new Tasks before the Goal review starts", "add it to this Task's deps with update_goal, then `retry`", "first update_goal: add the split-off Tasks with explicit tests and real deps", "Only when the Goal review has started, add_goal the replacements and close_goal the original as before",
 	}
 }
 
