@@ -11,9 +11,11 @@ merge 조건의 기계 검사는 대상 프로젝트 루트에 커밋된 `theora
 
 파일 읽기의 `gitops.ErrFileNotFound`만 정의 없음이다. 이때 gate run을 열지 않고 리뷰하며 capture·merge 결과에 `gate: "absent"`를 남긴다. 다른 읽기 오류는 오류이고, 파일이 있지만 파싱 실패·빈 commands이면 gate run을 열어 실패한다. 정의를 더하거나 지우는 Task에도 자기 base의 정의가 적용된다. gate가 없을 때 reviewer packet의 `Gate commands:`는 `(없음: theora.gate.json이 base에 없다)`, `Gate results:`는 `theora.gate.json 없음: 이 저장소에는 검사 명령이 없다. 검사 결과 없이 diff만으로 판정한다.`이며 implementer의 `# Gate output`은 생략한다. gate run이 없으면 통과 패키지 기억도 읽거나 쓰지 않는다.
 
-후보 gate는 gate 파일 명령 뒤 Task `checks`의 argv를 순서대로 이어 실행한다. 첫 실패에서 멈추므로 gate 파일 명령이 실패하면 `checks`는 실행하지 않는다. `checks`의 실행·기록·요약·원문 조회·진행 표시는 gate 파일 명령과 같고 같은 전체 deadline을 쓴다. gate 정의가 없으면 `checks`도 실행하지 않으며 packet의 `Task checks:`에 `(gate 없음: 실행하지 않음)`을 붙인다. 병합 tree gate와 사람 쪽 `theora gate`는 gate 파일 명령만 실행한다. 후보 gate의 검사 입력 기록과 무변경 재사용 조건은 §4.8을 따른다.
+후보 gate는 §3.5-2a 딸린 변경의 `[base]`·`[candidate]` 검사 쌍, gate 파일 명령, Task `checks`의 argv 순서로 실행한다. 각 2a 항목의 같은 `check` argv를 `run`처럼 리터럴로 base tree와 후보 worktree에서 실행하며(`{affected}`도 치환하거나 생략하지 않는다), base tree는 후보 tree에서 모든 2a production 파일만 attempt base의 blob으로 바꾼 commit의 임시 detached worktree다(§9.3). 후보 worktree를 되돌리거나 복구하지 않으므로 중단돼도 후보 내용은 바뀌지 않는다. `[base]`는 실제 nonzero 종료만 기대하고 `[candidate]`는 exit 0을 기대한다. base exit 0은 `regression check passes without fix`로 실패하며, base nonzero의 실패 종류는 엔진이 판정하지 않고 원문을 리뷰어에게 제공한다. 시작 오류·timeout·취소와 base worktree 생성·삭제 실패는 gate 실패다.
 
-파일은 JSON 객체 하나이며, `commands`는 비지 않은 argv 배열의 배열이다. 선택 키는 argv 하나인 `affected`와 양수 duration인 `timeout`(기본 `30m`)이다. 모르는 키·null·추가 JSON 객체·빈 argv는 오류다. 셸 문자열로 해석하지 않고 지정 tree를 cwd로 명령을 차례로 실행하며, 첫 실행 오류나 exit≠0에서 멈춘다. timeout은 명령마다 새로 보장하는 시간이 아니라 affected 선택을 포함한 전체 명령 목록의 한 deadline이다. timeout·취소 때 자식 process tree 전체를 끝내고 출력 핸들 대기도 제한한다. 프로세스 경계는 Unix 프로세스 그룹과 Windows Job object 또는 process group/tree kill로 구현한다.
+명령별 `CommandOptions.Dir`가 비어 있지 않으면 그 cwd를 쓰고, 비어 있으면 후보 cwd를 쓴다. affected 선택은 명령별 cwd와 무관하게 기존 후보 cwd에서 한다. 모든 명령은 같은 전체 deadline과 실행·기록·요약·원문 조회·진행 표시를 쓰며 첫 실패에서 멈춘다. 따라서 gate 파일 명령이 실패하면 `checks`는 실행하지 않는다. gate 정의가 없으면 검사 쌍과 `checks`도 실행하지 않으며 packet의 `Task checks:`에 `(gate 없음: 실행하지 않음)`을 붙인다. 병합 tree gate와 사람 쪽 `theora gate`는 gate 파일 명령만 실행한다. 후보 gate의 검사 입력 기록과 무변경 재사용 조건은 §4.8을 따른다.
+
+파일은 JSON 객체 하나이며, `commands`는 비지 않은 argv 배열의 배열이다. 선택 키는 argv 하나인 `affected`와 양수 duration인 `timeout`(기본 `30m`)이다. 모르는 키·null·추가 JSON 객체·빈 argv는 오류다. 셸 문자열로 해석하지 않고 지정 tree를 cwd로 명령을 차례로 실행하며, 첫 실행 오류나 기대 exit 불충족에서 멈춘다(gate 파일 명령은 exit 0). timeout은 명령마다 새로 보장하는 시간이 아니라 affected 선택을 포함한 전체 명령 목록의 한 deadline이다. timeout·취소 때 자식 process tree 전체를 끝내고 출력 핸들 대기도 제한한다. 프로세스 경계는 Unix 프로세스 그룹과 Windows Job object 또는 process group/tree kill로 구현한다.
 
 `gate.Start(ctx, dir, argv, env, out)`는 창 없는 배경 프로세스 tree를 시작하고 `*Background`를 돌려준다. cwd·허용 환경의 덮어쓰기·stdout/stderr를 받을 writer는 호출자가 정한다. 빈 argv·시작 실패는 오류다. `Done()` 채널은 launcher를 회수하고 출력을 drain한 뒤 닫혀 조기 종료를 알린다. 호출자는 모든 반환 경로에서 `Stop()`을 호출한다. Stop은 그룹 종료 → launcher 회수 대기 → 그룹 핸들 해제 순서이며, 프로세스의 exit 오류는 반환하지 않고 terminate·release 실패만 반환한다. 두 번째 Stop은 아무것도 하지 않고 nil이다.
 
@@ -56,7 +58,7 @@ build·vet·structurecheck는 전체를, 테스트만 영향 패키지를 검사
 
 엔진은 직전 후보 gate의 run id·base·candidate·report를 성공·실패 모두 프로세스 메모리에만 기억한다. 같은 base이고 직전 후보 이후 변경이 모두 `.go`이며, 정의에 직접 `go test`와 `{affected}` 검사 명령이 각각 하나이고 같은 명령일 때만 선택 범위를 줄인다. 복수 검사에서는 앞 명령의 실패로 뒤 검사가 실행되지 않을 수 있어 한 출력으로 전체 통과를 판단할 수 없기 때문이다.
 
-명령 수와 마지막 완전한 `go test` 결과는 gate 파일 명령 구간에서만 고르며 Task `checks`는 이 재사용 판정에서 제외한다. 선택 범위가 줄어도 `checks` 자체를 재사용으로 생략하지 않는다. 직전 테스트가 skipped·출력 잘림·build/setup 실패·panic·timeout 없이 끝났을 때만 직전 후보..새 후보 diff로 선택한다. `ok\s+<import path>\s+[0-9.]+s` 줄이 있는 패키지만 통과로 인정하고, 직전 affected 중 통과하지 않았거나 결과가 없는 패키지는 선택에 더해 정렬·중복 제거한다. base 변경·비-Go 변경·불완전 출력이면 attempt 전체 diff를 쓴다. build·vet 등 자리 없는 검사는 매번 실행한다.
+명령 수와 마지막 완전한 `go test` 결과는 gate 파일 명령 구간에서만 고르며 앞의 `[base]`·`[candidate]` 검사 쌍과 뒤의 Task `checks`는 이 재사용 판정에서 제외한다. 선택 범위가 줄어도 검사 쌍과 `checks` 자체를 재사용으로 생략하지 않는다. 직전 테스트가 skipped·출력 잘림·build/setup 실패·panic·timeout 없이 끝났을 때만 직전 후보..새 후보 diff로 선택한다. `ok\s+<import path>\s+[0-9.]+s` 줄이 있는 패키지만 통과로 인정하고, 직전 affected 중 통과하지 않았거나 결과가 없는 패키지는 선택에 더해 정렬·중복 제거한다. base 변경·비-Go 변경·불완전 출력이면 attempt 전체 diff를 쓴다. build·vet 등 자리 없는 검사는 매번 실행한다.
 
 재시작·새 attempt·이어받기·reset은 기억 없이 시작한다. 병합 tree gate와 무변경 fix gate는 이 기억을 읽거나 바꾸지 않고, 후보 gate를 건너뛴 round는 기억을 그대로 둔다. 실제 빠진 통과 패키지가 있을 때만 result에 `skipped:{gate_run,packages,diff}`를 기록하고 요약 첫 줄에 `skipped N packages passed in gate run <id>: <목록>`을 넣어 reviewer와 로그가 생략 근거를 볼 수 있게 한다.
 
@@ -66,7 +68,7 @@ stdout·stderr는 명령마다 각각 최대 1 MiB를 캡처하고 잘림 여부
 
 round 메시지·reviewer packet·다음 attempt packet·병합 tree round와 run result `output`은 [core/gate/text.go](../../../core/gate/text.go)의 같은 요약을 쓴다.
 
-- 명령마다 argv·exit code·stdout/stderr 바이트 수·`read_output "gate-<run>-<n>"` 한 줄을 넣는다. 선택 표지와 기대 exit가 있으면 결과·요약에도 남긴다. 기본 기대는 exit 0이며 exit≠0 기대는 실제 명령의 nonzero exit만 충족한다. 시작 오류·timeout·취소는 기대 충족이 아니다. skipped와 gate 명령 실행 전 오류도 남긴다.
+- 명령마다 argv·exit code·stdout/stderr 바이트 수·`read_output "gate-<run>-<n>"` 한 줄을 넣는다. 선택 표지와 기대 exit가 있으면 결과·요약에도 남긴다. 2a 검사 쌍에는 `[base]`·`[candidate]` 표지를 붙인다. 기본 기대는 exit 0이며 exit≠0 기대는 실제 명령의 nonzero exit만 충족한다. 시작 오류·timeout·취소는 기대 충족이 아니다. skipped와 gate 명령 실행 전 오류도 남긴다. `[base]` nonzero는 실패의 종류를 기계 판정하지 않으므로 발췌의 실패 이름·지점이 지적된 회귀인지 로딩·빌드 오류인지는 리뷰어가 판단한다.
 - 실패 명령과 exit≠0을 기대한 명령에는 표시문 포함 최대 16 KiB의 발췌를 붙인다. 직접 `go test`이면 FAIL 블록과 이어진 들여쓴 단언, FAIL 줄, panic부터 두 번째 빈 줄 전까지, 패키지 머리·컴파일 오류·build failed 줄을 원래 순서로 고른다. 표시문 자리를 확보한 뒤 앞부터 줄 단위로 넣고 `[N more lines; read_output "gate-<run>-<n>"]`로 생략을 알린다.
 - 고른 실패 줄이 없거나 다른 명령이면 상한 안의 출력은 전부, 넘으면 UTF-8 경계의 꼬리와 `[first N bytes omitted; read_output "gate-<run>-<n>"]`를 넣는다. gatetest 도구 출력도 이 꼬리 규칙이다. 요약 전체를 64 KiB에서 다시 자르지 않는다. 원문은 캡처 상한이 적용된 events를 `read_output`으로 읽는다.
 
@@ -102,6 +104,8 @@ MCP 서버의 사용자 환경과 설정 env(§13), 엔진 자신의 git·`gh` �
 `THEORA_BUDGET_FILE`은 부모 환경에서 상속하지 않고 엔진이 candidate gate 자식에만 넣는다. 저장소 정책 검사는 그 파일의 main 상한+승인 증가분을 읽으며, 변수가 없으면 `ReadBudget(root)`를 쓴다. 병합 tree gate는 tree 안의 예산 파일을 읽는다. 예산 측정·승인·병합은 §3.1이 정한다.
 
 엔진 gate와 에이전트 `run` 도구의 `TMP`·`TEMP`·`TMPDIR`은 `<ProjectPath>/.theora/tmp/run-<id>-<종류>`다(gate는 `gate`, 에이전트는 역할 이름). id가 0이면 별도 폴더 없이 기존 환경을 쓴다. run이 끝나면 성공·실패와 무관하게 지우고, 엔진 시작 때 남은 `run-*`를 지운다. 삭제 실패는 WARN 뒤 다음 시작 때 다시 정리하고 다른 항목은 건드리지 않는다. 생성 실패는 명령 실행 전 오류다. 강제 종료로 테스트 임시 자료와 go-build 작업 폴더가 쌓이지 않게 실행 수명에 묶는다.
+
+2a base worktree는 `<ProjectPath>/.theora/tmp/run-<gate run>-gate-base`에 `Git.AddWorktree`로 만들고 `Git.RemoveWorktree`로 지운다. 이 경로는 일반 임시 디렉터리 삭제로 처리하지 않는다. 엔진 시작 정리도 남은 `run-*-gate-base`에 같은 `RemoveWorktree`를 사용해 §9.3의 소유 표식·등록 검사를 지키고 지정 경로만 제거한다. 저장소 전체의 worktree 등록을 건드리는 `git worktree prune`은 쓰지 않는다. 실행 시 생성·삭제 실패는 gate 실패이며 시작 정리 실패는 WARN 뒤 다음 시작에 재시도한다.
 
 ### 6.7 CLI와 초안
 

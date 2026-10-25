@@ -116,7 +116,31 @@ func writePacketGate(b *strings.Builder, in PacketInput) PacketInput {
 		b.WriteByte('\n')
 		writeCommands(b, in.TaskChecks)
 	}
+	if in.Role == "reviewer" {
+		writeAdjacentChecks(b, in)
+	}
 	return in
+}
+
+func writeAdjacentChecks(b *strings.Builder, in PacketInput) {
+	var entries []Adjacent
+	for _, entry := range in.Adjacent {
+		if entry.Rule == "2a" && len(entry.Check) > 0 {
+			entries = append(entries, entry)
+		}
+	}
+	if len(entries) == 0 {
+		return
+	}
+	b.WriteString("\nAdjacent base checks:")
+	if in.GateAbsent {
+		b.WriteString(" (gate 없음: 실행하지 않음)")
+	}
+	b.WriteByte('\n')
+	for _, entry := range entries {
+		data, _ := json.Marshal(entry.Check)
+		fmt.Fprintf(b, "- %s: %s\n", entry.File, data)
+	}
 }
 
 func writeReviewDiff(b *strings.Builder, in PacketInput) {
@@ -200,7 +224,7 @@ func adjacentMatch(file, kind string, entries []Adjacent) string {
 		if kind == "test" {
 			valid = entry.Rule == "1" || entry.Rule == "2a" && adjacentProduction(file, entries)
 		}
-		if !valid {
+		if !valid || entry.Rule == "2a" && len(entry.Check) == 0 {
 			return "§3.5 밖"
 		}
 		return fmt.Sprintf("rule %s: %s", entry.Rule, entry.Reason)
@@ -211,7 +235,7 @@ func adjacentMatch(file, kind string, entries []Adjacent) string {
 func adjacentProduction(file string, entries []Adjacent) bool {
 	for _, entry := range entries {
 		name := packetPath(entry.File)
-		if entry.Rule == "2a" && packetProduction(entry.File) && path.Dir(name) == path.Dir(packetPath(file)) {
+		if entry.Rule == "2a" && len(entry.Check) > 0 && packetProduction(entry.File) && path.Dir(name) == path.Dir(packetPath(file)) {
 			return true
 		}
 	}

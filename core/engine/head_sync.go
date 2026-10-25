@@ -6,7 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
+	"path"
+	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -205,24 +206,27 @@ func candidateChecksKey(a *attemptState) (string, error) {
 	}
 	pairs := []pair{}
 	if a.submit != nil {
-		data, err := json.Marshal(a.submit.Adjacent)
-		if err != nil {
-			return "", err
-		}
-		var entries []struct {
-			pair
-			Rule string `json:"rule"`
-		}
-		if err := json.Unmarshal(data, &entries); err != nil {
-			return "", err
-		}
-		for _, entry := range entries {
-			if entry.Rule == "2a" && !strings.HasSuffix(entry.File, "_test.go") && !strings.HasSuffix(entry.File, "_test.mjs") && !strings.HasSuffix(entry.File, "_test.js") {
-				pairs = append(pairs, entry.pair)
+		for _, entry := range a.submit.Adjacent {
+			if entry.Rule != "2a" {
+				continue
+			}
+			if adjacentProduction(entry.File) {
+				pairs = append(pairs, pair{entry.File, entry.Check})
+				continue
+			}
+			for _, production := range a.submit.Adjacent {
+				if production.Rule == "2a" && adjacentProduction(production.File) && path.Dir(production.File) == path.Dir(entry.File) {
+					pairs = append(pairs, pair{production.File, entry.Check})
+				}
 			}
 		}
 	}
-	sort.Slice(pairs, func(i, j int) bool { return pairs[i].File < pairs[j].File })
+	slices.SortFunc(pairs, func(a, b pair) int {
+		if cmp := strings.Compare(a.File, b.File); cmp != 0 {
+			return cmp
+		}
+		return slices.Compare(a.Check, b.Check)
+	})
 	checks := append([][]string{}, a.task.Checks...)
 	data, err := json.Marshal(struct {
 		Checks   [][]string `json:"checks"`

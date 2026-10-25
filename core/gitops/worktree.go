@@ -12,15 +12,19 @@ import (
 )
 
 func (r *Repo) treePath(path string) (string, error) {
+	return r.treeAreaPath(path, "worktrees")
+}
+
+func (r *Repo) treeAreaPath(path, area string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return "", err
 	}
-	root := filepath.Join(r.path, ".theora", "worktrees")
+	root := filepath.Join(r.path, ".theora", area)
 	parent := filepath.Dir(abs)
 	reserved := filepath.Dir(parent)
-	if filepath.Base(parent) != "worktrees" || filepath.Base(reserved) != ".theora" || !samePath(filepath.Dir(reserved), r.path) {
-		return "", errors.New("worktree must be a direct child of .theora/worktrees")
+	if filepath.Base(parent) != area || filepath.Base(reserved) != ".theora" || !samePath(filepath.Dir(reserved), r.path) {
+		return "", fmt.Errorf("worktree must be a direct child of .theora/%s", area)
 	}
 	abs = filepath.Join(root, filepath.Base(abs))
 	if err := checkPathLength(abs); err != nil {

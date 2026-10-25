@@ -22,6 +22,7 @@ func TestSubmitContract(t *testing.T) {
 		{"CauseAndRule", checkCauseAndRule},
 		{"ValidateReviewRequiresPrior", checkValidateReviewRequiresPrior},
 		{"SubmitAdjacentCheckOrder", checkSubmitAdjacentCheckOrder},
+		{"AdjacentCommandScope", checkAdjacentCommandScope},
 		{"SubmitAdjacentNoticeDropsTrailingCalls", checkSubmitAdjacentNoticeDropsTrailingCalls},
 		{"CauseSubmission", checkCauseSubmission},
 		{"SubmitNoticeContext", checkSubmitNoticeContext},
@@ -130,6 +131,72 @@ func checkValidateReviewRequiresPrior(t *testing.T) {
 			}
 		})
 	}
+}
+
+func checkAdjacentCommandScope(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, rule, check string
+		rejected          bool
+	}{
+		{"allowed prefix", "2a", `,"check":["go","test","./core/agent"]`, false},
+		{"different subcommand", "2a", `,"check":["go","build"]`, true},
+		{"incomplete prefix", "2a", `,"check":["go"]`, true},
+		{"missing check", "2a", ``, false},
+		{"test setup without check", "1", ``, false},
+		{"declaration without check", "2b", ``, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := `{"summary":"done","tests_run":[],"adjacent":[{"file":"x.go","rule":"` + tc.rule + `","reason":"cause"` + tc.check + `}]}`
+			s, p := testSpec(t, response(call("submit", args)))
+			s.RunAllow = [][]string{{"go", "test"}}
+			checked := false
+			s.CheckSubmit = func() error { checked = true; return nil }
+			r, err := Run(context.Background(), s)
+			if tc.rejected {
+				if err == nil || checked || r.Submit != nil || len(p.requests) != 2 {
+					t.Fatalf("disallowed check accepted: result=%+v checked=%t err=%v", r, checked, err)
+				}
+				if out := skillOutput(t, p.requests[1].Items, "submit"); !strings.Contains(out, "does not match run_allow") {
+					t.Fatalf("rejection=%q", out)
+				}
+				return
+			}
+			if err != nil || !checked || r.Submit == nil || len(p.requests) != 1 {
+				t.Fatalf("valid submit rejected: result=%+v checked=%t err=%v", r, checked, err)
+			}
+			if tc.name == "allowed prefix" {
+				data, err := json.Marshal(r.Submit.Adjacent[0])
+				var wire map[string]any
+				if err != nil || json.Unmarshal(data, &wire) != nil || fmt.Sprint(wire["check"]) != "[go test ./core/agent]" {
+					t.Fatalf("check not retained in submit: %s, err=%v", data, err)
+				}
+				checkAdjacentSchema(t, p.requests[0].Tools)
+			}
+		})
+	}
+}
+
+func checkAdjacentSchema(t *testing.T, tools []codex.ToolSpec) {
+	for _, tool := range tools {
+		if tool.Name != "submit" {
+			continue
+		}
+		var schema struct {
+			Properties map[string]struct {
+				Items struct{ Properties map[string]json.RawMessage }
+			}
+		}
+		if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+			t.Fatal(err)
+		}
+		check := schema.Properties["adjacent"].Items.Properties["check"]
+		if string(check) != `{"items":{"type":"string"},"type":"array"}` {
+			t.Fatalf("submit schema must expose check argv: %s", check)
+		}
+		return
+	}
+	t.Fatal("submit schema missing")
 }
 
 func checkSubmitAdjacentCheckOrder(t *testing.T) {

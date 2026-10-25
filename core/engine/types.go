@@ -88,6 +88,7 @@ type Git interface {
 	CommitGoalDesign(context.Context, string, string, string) (string, error)
 	CommitBudget(context.Context, string, []byte, string) (string, error)
 	RevertCommit(context.Context, string, string, string) (string, error)
+	BaseCheckCommit(context.Context, string, string, []string) (string, error)
 	LatestDesignHash(context.Context, string, string) (string, error)
 	AddWorktree(context.Context, string, string, string) error
 	CheckoutDetached(context.Context, string, string) error

@@ -112,6 +112,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ProviderAdmission — 일시 장애는 backoff만 걸고 인증 거부만 해당 provider 자격 변경까지 새 요청을 멈추며 Refresh는 admission 상태를 바꾸지 않는다. — DESIGN §4.4·§8.6
 - GateDefinition — attempt base와 병합 head의 gate 정의를 각각 사용하고 없음은 gate 없이 review로 보내되 읽기·파싱 오류를 없음으로 숨기지 않는다. — DESIGN §4.3·§6
 - GateFeedback — gate의 명령별 진행·요약·실패 발췌와 원문 참조를 기록하고 affected·통과 패키지 생략은 검증된 범위만 건너뛴다. — DESIGN §4.3·§6
+- AdjacentBaseCheck — 후보 gate는 2a 회귀 argv를 production만 base로 바꾼 소유 detached worktree와 변경하지 않은 후보에서 실행해 표지·exit·발췌·원문을 남기고, base exit 0·후보 실패·worktree 생성/삭제 실패를 gate 실패로 처리하며 재시작은 다른 등록을 건드리지 않고 남은 base worktree를 소유 검사로 지운다. — DESIGN §3.5·§6.1·§6.5·§6.6·§9.3
 - GateTaskChecks — 후보 gate는 정의 명령 뒤 Task checks를 같은 결과·원문 경로로 실행하고 첫 실패에서 멈추며, 정의 없음·병합 tree·통과 패키지 재사용 판단에서 제외하고 무변경 후보의 gate 재사용은 검사 입력 키가 같을 때만 허용한다. — DESIGN §4.8·§6.1·§6.4·§7.7
 - SubmitScope — 후보의 실제 변경을 allowed·adjacent와 대조해 범위 밖 변경을 reviewer에게 알리고 재기동에도 같은 검사 근거를 전달한다. — DESIGN §3.5·§4.3
 - CodeBudget — 후보·병합 tree의 실제 코드 예산을 게시 전에 검사하고 권한 있는 증액·구조 오류 수정만 허용하며 원본 예산 파일의 임의 변경을 거부한다. — DESIGN §3.1·§3.4
@@ -157,7 +158,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/gate
 
-- GateCommands — 명령은 지정 디렉터리·리터럴 argv로 순서대로 실행되고 첫 실패에서 멈추며, 명령별 기대 exit≠0은 실제 nonzero 종료만 수용하고 시작 오류·취소·timeout은 수용하지 않으며 표지·기대값을 결과와 진행에 남긴다. — DESIGN §6
+- GateCommands — 명령은 기본 또는 명령별 지정 디렉터리에서 순서대로 실행되어 첫 실패에서 멈추고, 2a 검사 argv는 리터럴로 유지하며 affected 선택은 기본 디렉터리에서 하고, 명령별 기대 exit≠0은 실제 nonzero 종료만 수용하고 시작 오류·취소·timeout은 수용하지 않으며 표지·기대값을 결과와 진행에 남긴다. — DESIGN §6
 - GateAffected — affected는 현재 정의의 placeholder만 결정된 패키지로 확장하며 빈 결과는 해당 명령을 생략하고 실패·잘림은 gate 실패다. — DESIGN §6
 - GateProcess — 전체 명령 목록의 deadline이나 취소는 자식 process tree를 끝내고 출력 핸들이 남아도 반환을 무기한 막지 않으며, desktop 실행은 창을 보이고 launcher가 먼저 끝나도 stop이 그 그룹(손자 포함)을 끝내고 launcher를 회수하며 두 번째 stop은 아무것도 하지 않는다. 배경 Start는 지정 cwd·허용 환경·출력을 적용하고 조기 종료를 Done으로 알리며 Stop은 손자까지 끝내고 exit 오류를 반환하지 않으며 재호출은 무동작이다. — DESIGN §6
 - GateOutput — 출력은 정해진 상한·생략량과 UTF-8 경계를 지키며 진행·명령 종료·실패 요약과 원문 읽기를 제공하고, 표지와 기대 exit를 표시하며 nonzero 기대 명령은 기대 충족 여부와 무관하게 발췌를 남긴다. — DESIGN §6·§4.3·§7.4
@@ -172,12 +173,12 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - BuildChanged — 실제 git diff에서 `roles/`·`AGENTS.md`·`contracts.go`만 바뀐 head도 재빌드 대상이며 `docs/`만 바뀌면 아니다. — DESIGN §15.4
 - Repository — primary non-bare 저장소를 검증하고 WithBranch는 원본을 바꾸지 않은 채 해당 branch의 실제 head를 가리킨다. — DESIGN §9.1
 - ProjectInitialization — 프로젝트 초기화는 대상 파일만 임시 index로 commit·CAS하고 사용자 staged·worktree 변경을 보존하며, 실제 Git에서 clone한 저장소는 기본 브랜치·upstream을 갖고 빈 bare 원격은 방금 clone했거나 미리 clone해 둔 저장소에서 fetch한 뒤에도 첫 게시가 원격 브랜치·upstream을 만들고 없는 저장소 주소는 `repository_not_found`다. — DESIGN §10·§9.1
-- OwnedWorktree — 생성·이동·삭제·중단 뒤 재진입은 소유가 확인된 worktree와 branch만 다루고 재사용된 타인 경로를 지우지 않으며, 소유 detached worktree만 전체 commit id로 그 자리에서 맞춰 추적 수정·untracked·무시 파일을 지우고 소유권·경로·branch·head 검증 실패는 폴더를 바꾸지 않으며, 등록·owner만 남고 .git 연결이 없을 때도 거부하여 상위 사용자 checkout의 HEAD·branch·index·미커밋 내용을 바꾸지 않는다. — DESIGN §9.3
+- OwnedWorktree — 생성·이동·삭제·중단 뒤 재진입은 임시 run-<id>-gate-base detached tree를 포함해 소유가 확인된 worktree와 branch만 다루고 재사용된 타인 경로를 지우지 않으며, 소유 detached worktree만 전체 commit id로 그 자리에서 맞춰 추적 수정·untracked·무시 파일을 지우고 소유권·경로·branch·head 검증 실패는 폴더를 바꾸지 않으며, 등록·owner만 남고 .git 연결이 없을 때도 거부하여 상위 사용자 checkout의 HEAD·branch·index·미커밋 내용을 바꾸지 않는다. — DESIGN §9.3
 - CandidateCapture — capture와 submit tree는 gitignore를 지키며 남은 변경·pending merge를 올바른 candidate로 만들고 읽기·salvage는 사용자 index를 바꾸지 않는다. — DESIGN §9.3
 - MergeHead — 깨끗한 병합·충돌 표식·dirty 거부를 구별하고 abort는 병합 전 작업 상태로 돌려준다. — DESIGN §9.3
 - RevertCommit — 착륙 범위의 역방향 tree와 마지막 commit을 부모로 가진 commit을 사용자 index·worktree·ref 변경 없이 만들고 예산·설계 경로는 마지막 판본으로 유지하며 이후 main 병합의 무관한 변경·충돌을 보존한다. — DESIGN §9.3
 - RefPublication — 엔진 ref CAS는 기대 head와 symbolic ref 경계를 지키고 원격 게시·조회는 non-force push의 거절과 fetch한 head를 정확히 돌려주며, PR 갱신 commit은 검사한 tree와 두 부모를 유지해 non-force 게시되고 PR head fetch는 양수 번호만 받으며, GitHub 대상은 system URL 재작성을 포함한 단일 동일 조회·push 주소의 세 지원 형식만 허용하고 IntegrationHead는 fetch 없이 upstream tracking·엔진 ref·ref가 없을 때 로컬 브랜치 순으로 고르고 조회 오류를 반환한다. — DESIGN §4.3·§9
-- TreeReads — commit·staged blob·diff·조상 관계·upstream 조회는 요청한 판본과 literal 경로만 읽고 없거나 유효하지 않은 대상을 오류와 구별한다. — DESIGN §9
+- TreeReads — commit·staged blob·diff·조상 관계·upstream 조회는 요청한 판본과 literal 경로만 읽고 없거나 유효하지 않은 대상을 오류와 구별하며, base 회귀 commit은 지정 production blob만 base로 바꾸고 후보 테스트·다른 변경·checkout·index·HEAD·refs는 유지한다. — DESIGN §9
 - LocalBranchAdvance — checkout된 사용자 branch만 기대 head에서 ff-only로 전진시키며 dirty·다른 checkout·분기 상태를 덮지 않는다. — DESIGN §4.3·§9
 - GitSafety — 엔진 Git 명령은 remote get-url 조회의 --push만 허용하면서 다른 push·force 인자와 상속 GIT 환경을 차단하고 hook·fsmonitor 및 읽기 명령의 외부 diff·textconv를 억제하며, 네트워크 분류 명령(fetch·push·ls-remote·clone)과 GitHub 대상 URL 조회만 system 설정을 읽고 나머지 로컬 명령은 숨기며, 오류에 private 경로·자격을 내보내지 않고 실패 원인을 원문 없이 고정 이름으로 분류한다. — DESIGN §9.1·§9.2·§13
 - GitConcurrency — 같은 Repo와 branch 사본의 로컬 reader는 병행하되 writer는 배타 처리하고 대기 취소·실행 실패 뒤 잠금을 풀며 네트워크 명령은 잠금 밖에 둔다. — DESIGN §9.2

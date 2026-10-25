@@ -97,6 +97,9 @@ func roleFileTexts() map[string][]string {
 			"Create executable temporary files, such as bulk-edit scripts, only under `{tmp}/`, never in the source tree.",
 			"Delete them when finished; the engine's cleanup at run end is only a safety net.",
 			"Only the implementer may use `{tmp}/` paths to access the run's temporary directory.",
+			"For rule `2a`, also provide `\"check\": [\"<command>\", \"<argument>\"]` on each entry",
+			"a disallowed argv rejects submit", "rather than a loading or build error",
+			"Rules `1` and `2b` do not require it.",
 		},
 		"cause": {
 			"Checked fixed findings", "broken assumption or rule remains", "callers", "sibling paths",
@@ -123,6 +126,8 @@ func roleFileTexts() map[string][]string {
 			"In a conflict round, check in that diff that the resolution did not revert or drop the intent of the upstream changes it merged.",
 			"Your role is to evaluate the candidate or draft and report actionable findings, not to implement fixes or run commands.",
 			"Each adjacent change must be listed in submit `adjacent` as `{\"file\": \"<path>\", \"rule\": \"1\"|\"2a\"|\"2b\", \"reason\": \"<reason>\"}`.",
+			"each entry additionally requires a nonempty `check` argv", "`Adjacent base checks:`",
+			"read the failed test name and failure location", "from loading or build errors; use `read_output` when the excerpt is truncated",
 			"The Goal's diff is not a single `merge-base..head` range.",
 			"This run opens no new gate or merge. State that fact, the current main head, and the source of the Task merge ranges.",
 			"Do not run gh, merge, or push.",

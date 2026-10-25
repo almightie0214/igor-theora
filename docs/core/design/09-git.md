@@ -46,7 +46,7 @@ Task branch는 `theora/<goal>/<task>/a<n>`, 경로는 `.theora/worktrees/` 아�
 
 엔진 소유 detached `build` worktree는 빌드 때 `CheckoutDetached`로 판정 head에 맞춘다. `.theora/worktrees` 바로 아래 경로, 빈 `.owner`와 detached 등록의 일치, 전체 commit id를 검증한 뒤 `checkout --force --detach <head>`와 `clean -ffdx`를 실행한다. 사용자 변경이 들어갈 자리가 아니므로 추적 파일 수정과 untracked·무시 파일을 모두 지우며 폴더 자체는 지우지 않는다. 두 명령은 §9.2의 쓰기이며 맞추기는 원자적이지 않다.
 
-읽기용 detached worktree 허용 이름은 `maestro`·`build`·`release`(Goal review 경로)·`designer`·`designer-<chat>`·`retro`·`check`(착륙 확인 경로)다. chat은 1 이상 10진수이고 앞 0이 없다. integration도 전용 detached worktree이며 등록·owner 확인을 거친다.
+읽기용 detached worktree 허용 이름은 `maestro`·`build`·`release`(Goal review 경로)·`designer`·`designer-<chat>`·`retro`·`check`(착륙 확인 경로)다. chat은 1 이상 10진수이고 앞 0이 없다. integration도 전용 detached worktree이며 등록·owner 확인을 거친다. 회귀 검사 전용 detached worktree는 `.theora/tmp/run-<gate run>-gate-base`만 허용하며 run은 1 이상 10진수이고 앞 0이 없다. `AddWorktree`·`RemoveWorktree`가 같은 소유 표식·등록·실제 경로 검사를 사용하므로 시작 정리도 이 API로 지정 경로만 지운다. 다른 등록까지 지우는 `git worktree prune`은 사용하지 않는다.
 
 capture는 `git add -A` 뒤 `Theora Implementer <theora@local>` 신원으로 `commit -q -F -`를 실행한다. 메시지는 submit.summary의 첫 줄(72 rune 초과면 71 rune + `…`)과 빈 줄 뒤 `Task: <goal>/<task>`, `Attempt: <n>`, `Round: <r>`다. fix round는 amend하지 않고 같은 branch에 새 commit을 쌓으며 마지막 commit이 candidate다.
 
@@ -55,6 +55,8 @@ engine은 stage 뒤 삭제되지 않은 경로의 staged blob에서 세 줄 짝�
 `SubmitTree(ctx,worktree,base)`는 소유 Task worktree와 base 형식을 검사하고 Git이 알려 준 실제 index의 사본을 `.theora/` 아래 호출별 임시 index로 만든다. index가 없으면 빈 상태에서 시작하고 다른 읽기 오류는 거부한다. 임시 index에서 `add -A` → `write-tree` 후 `ChangedFiles(base,tree)`의 `--no-renames -z` 결과를 정렬·중복 제거한다. 실제 index·HEAD·branch·작업 파일·MERGE_HEAD는 바꾸지 않고 commit·ref도 만들지 않는다. 이미 stage된 무시 파일까지 capture와 같게 포함하려고 HEAD가 아닌 실제 index에서 시작한다. 정상·오류·취소 모두 임시 파일을 정리하고 정리 오류도 반환한다. snapshot부터 capture까지 같은 worktree의 writer는 엔진 흐름 하나이며 최종 리뷰는 실제 candidate를 다시 대조한다(범위 판정은 §3.5).
 
 `RevertCommit(ctx,from,to,message)`는 착륙 범위 H=from·N=to의 역방향 commit R을 ref 없이 만든다. 호출별 임시 index에 H를 읽고 `theora.budget.json`·`docs/design/` 아래 항목을 모두 지운 뒤 N의 같은 항목으로 채워 `write-tree`·`commit-tree -p N`을 실행한다. 보호 경로는 N에서 삭제된 항목도 그대로 삭제된 상태로 두므로 코드 상한을 낮추거나 설계 기록을 되돌리지 않는다. 임시 index는 `.theora/` 아래에 만들고 정상·오류·취소에서 정리하며 정리 오류도 반환한다. 사용자 index·worktree·HEAD·ref는 바꾸지 않는다. 부모 N과 역방향 tree를 가진 commit이므로 생성 시 충돌이 없고, 그 뒤 main 변경과의 충돌은 기존 Task 병합 경로에서 처리한다 (§4.3).
+
+`BaseCheckCommit(ctx,candidate,base,files)`는 후보 tree의 지정 production 파일만 attempt base의 blob으로 바꾼 commit을 ref 없이 만든다. `RevertCommit`과 같은 `.theora/` 아래 호출별 임시 index 경계에서 후보를 `read-tree`한 뒤 지정 경로를 index에서 지우고 base의 blob·mode를 채운다. base에 없던 파일은 삭제하고 후보에서 삭제된 파일도 base에 있으면 되살린다. 경로는 literal로 처리하고 디렉터리는 거부한다. 나머지 후보 파일(회귀 테스트 포함)은 그대로 유지하며 `write-tree`·`commit-tree -p candidate`로 끝낸다. 실제 index·worktree·HEAD·ref는 바꾸지 않고 정상·오류·취소에서 임시 index를 정리하며 정리 오류도 반환한다. 엔진은 이 commit을 위 임시 detached worktree에 꺼내 검사하므로 중단돼도 후보 파일을 복구할 필요가 없다 (§6).
 
 salvage는 별도 임시 index에 `read-tree HEAD` → `add -A` → `diff --cached --binary <base>`를 실행해 patch 파일을 쓴다. 실제 index는 건드리지 않고 임시 파일은 정리한다. 파일 위치·run result 참조는 §5 참고.
 

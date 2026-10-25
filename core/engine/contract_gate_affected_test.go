@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -278,6 +279,292 @@ func checkUnchangedChecks(t *testing.T, mode string) {
 	}
 	if want == 2 && rows[0].CandidateCommit != rows[1].CandidateCommit {
 		t.Fatal("checks were not rerun on the same candidate")
+	}
+}
+
+func contractBaseCheck(c *gitContract) []any {
+	path := c.tree("task", c.base)
+	c.write(path, "base.txt", "corrected\n")
+	c.write(path, "new.go", "new production\n")
+	c.write(path, "cause_test.go", "regression\n")
+	candidate := c.capture(path)
+	id, err := c.git.BaseCheckCommit(c.ctx, candidate, c.base, []string{"base.txt", "new.go"})
+	c.must(err)
+	baseTree := filepath.Join(c.dir, ".theora", "tmp", "run-32-gate-base")
+	c.must(c.git.AddWorktree(c.ctx, baseTree, "", id))
+	before, regression := c.disk(baseTree, "base.txt"), c.disk(baseTree, "cause_test.go")
+	c.must(c.git.RemoveWorktree(c.ctx, baseTree, ""))
+	c.must(c.git.AddWorktree(c.ctx, baseTree, "", id))
+	c.must(c.git.RemoveWorktree(c.ctx, baseTree, ""))
+	_, statErr := os.Stat(baseTree + ".owner")
+	_, badCandidate := c.git.BaseCheckCommit(c.ctx, strings.Repeat("0", 40), c.base, []string{"base.txt"})
+	_, badBase := c.git.BaseCheckCommit(c.ctx, candidate, strings.Repeat("0", 40), []string{"base.txt"})
+	return []any{c.changes(candidate, id), before, regression, c.disk(path, "base.txt"), c.treeHead(path) == candidate, os.IsNotExist(statErr), badCandidate != nil, badBase != nil}
+}
+
+func TestAdjacentBaseCheck(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"pass", "base_pass", "candidate_fail", "build_exit", "missing_check", "absent", "merged", "add_error", "remove_error", "execution_error", "denied"} {
+		t.Run(mode, func(t *testing.T) { checkAdjacentBase(t, mode) })
+	}
+	t.Run("reset", checkAdjacentBaseReset)
+	t.Run("test_argv_changed", checkAdjacentTestArgv)
+}
+
+func checkAdjacentTestArgv(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	f.base = f.commit(map[string]string{"pkg/cause.go": "bad\n", "pkg/other.go": "bad\n"})
+	f.moveMain(f.base)
+	f.e.deps.RunAllow = [][]string{{"fixture"}}
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) { return adjacentSubmit("pass"), nil })
+	_, a := seedTaskImplementRun(t, f, "t1")
+	if err := f.e.implement(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	a.submit.Adjacent[2].Check = gateArgs("content", "pkg/other.go", "fixed\n")
+	a.entry = "capture"
+	if err := f.e.roundStages(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	a.submit.Adjacent[0], a.submit.Adjacent[2] = a.submit.Adjacent[2], a.submit.Adjacent[0]
+	a.round, a.entry, a.fromReview = 2, "capture", true
+	if err := f.e.roundStages(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if rows := runsAt(f.runs("t1"), "gate"); len(rows) != 1 {
+		t.Fatal("unchanged sorted inputs reran gate", rows)
+	}
+	a.submit.Adjacent[0].Check = gateArgs("fail")
+	a.round, a.entry, a.fromReview = 3, "capture", true
+	if err := f.e.roundStages(f.ctx, a); failure(err) != graph.GateFailed {
+		t.Fatalf("changed test check must rerun gate and fail candidate: %v; gate runs=%d", err, len(runsAt(f.runs("t1"), "gate")))
+	}
+}
+
+type adjacentGate struct {
+	f    *fixture
+	mode string
+}
+
+func (g *adjacentGate) Run(ctx context.Context, dir string, commands [][]string, opts gate.Options) (gate.Report, error) {
+	if len(opts.CommandOptions) == 0 {
+		return (scriptGate{}).Run(ctx, dir, commands, opts)
+	}
+	t := g.f.t
+	if len(commands) != 7 || len(opts.CommandOptions) != 6 {
+		t.Fatalf("check pair order: %v %+v", commands, opts.CommandOptions)
+	}
+	if !opts.CommandOptions[0].LiteralArgs || !opts.CommandOptions[1].LiteralArgs {
+		t.Fatal("check argv must be literal")
+	}
+	base := opts.CommandOptions[0].Dir
+	for _, path := range []string{"pkg/cause.go", "pkg/other.go"} {
+		data, err := os.ReadFile(filepath.Join(base, path))
+		if err != nil || string(data) == "fixed\n" {
+			t.Fatalf("base %s=%q: %v", path, data, err)
+		}
+	}
+	for _, tree := range []string{base, dir} {
+		data, err := os.ReadFile(filepath.Join(tree, "pkg/cause_test.go"))
+		if err != nil || string(data) != "new regression\n" {
+			t.Fatalf("candidate regression lost in %s: %q %v", tree, data, err)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "pkg/other.go"))
+	if err != nil || string(data) != "fixed\n" {
+		t.Fatalf("candidate changed during base check: %q %v", data, err)
+	}
+	if g.mode == "execution_error" {
+		return gate.Report{}, context.Canceled
+	}
+	return (scriptGate{}).Run(ctx, dir, commands, opts)
+}
+
+func checkAdjacentBase(t *testing.T, mode string) {
+	t.Parallel()
+	tasks := oneTask()
+	tasks[0].Allowed = []string{"pkg/target.go"}
+	f := newFixture(t, tasks, nil)
+	bad := "bad\n"
+	if mode == "build_exit" {
+		bad = "# example\ncause.go:1:1: invalid declaration\nFAIL example [build failed]\n"
+	}
+	f.base = f.commit(map[string]string{"pkg/cause.go": bad, "pkg/other.go": "bad\n"})
+	if mode == "absent" {
+		if err := os.Remove(filepath.Join(f.dir, "theora.gate.json")); err != nil {
+			t.Fatal(err)
+		}
+		f.base = f.commit(nil)
+	}
+	f.moveMain(f.base)
+	f.e.deps.RunAllow = [][]string{{"fixture"}}
+	f.e.deps.Limits.MaxAttempts, f.e.deps.Limits.MaxFixRounds = 1, 1
+	g := &adjacentGate{f: f, mode: mode}
+	f.e.deps.Gate = g
+	if mode == "add_error" || mode == "remove_error" {
+		f.e.deps.Git = adjacentGit{Git: f.git, mode: mode}
+	}
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if mode == "denied" && n > 0 {
+			var outputs strings.Builder
+			for _, item := range req.Items {
+				outputs.WriteString(item.Output)
+			}
+			requireText(t, outputs.String(), "does not match run_allow")
+			return adjacentSubmit("pass"), nil
+		}
+		return adjacentSubmit(mode), nil
+	})
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		text := requestText(req)
+		if mode == "missing_check" {
+			requireText(t, text, "§3.5 밖")
+		} else if mode != "absent" {
+			requireText(t, text, "Adjacent base checks:", "[base]", "[candidate]", "exit 1", "gate expected corrected content")
+		}
+		if mode == "build_exit" {
+			requireText(t, text, "[build failed]")
+		}
+		if mode == "merged" {
+			f.moveMain(f.commit(map[string]string{"external.txt": "moved\n"}))
+		}
+		return passReview(), nil
+	})
+	failed := mode == "base_pass" || mode == "candidate_fail" || mode == "add_error" || mode == "remove_error" || mode == "execution_error"
+	if failed {
+		f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+	} else {
+		f.done()
+	}
+	checkAdjacentBaseRuns(t, f, mode, failed)
+}
+
+func adjacentSubmit(mode string) codex.Response {
+	check := gateArgs("content", "pkg/cause.go", "fixed\n")
+	if mode == "base_pass" {
+		check = gateArgs("pass")
+	}
+	if mode == "candidate_fail" {
+		check = gateArgs("fail")
+	}
+	if mode == "missing_check" {
+		check = nil
+	}
+	if mode == "denied" {
+		check = []string{"notallowed"}
+	}
+	body := "fixed\n"
+	return response(
+		toolCall("write_file", map[string]any{"path": "pkg/cause.go", "content": body}),
+		toolCall("write_file", map[string]any{"path": "pkg/other.go", "content": body}),
+		toolCall("write_file", map[string]any{"path": "pkg/cause_test.go", "content": "new regression\n"}),
+		toolCall("submit", map[string]any{"summary": "Fix adjacent cause", "tests_run": []string{}, "adjacent": []agent.Adjacent{
+			{File: "pkg/cause.go", Rule: "2a", Reason: "gate cause", Check: check},
+			{File: "pkg/other.go", Rule: "2a", Reason: "same cause", Check: check},
+			{File: "pkg/cause_test.go", Rule: "2a", Reason: "regression", Check: check},
+		}}))
+}
+
+func checkAdjacentBaseRuns(t *testing.T, f *fixture, mode string, failed bool) {
+	rows := runsAt(f.runs("t1"), "gate")
+	if mode == "absent" {
+		if len(rows) != 0 || len(f.calls("BaseCheckCommit")) != 0 {
+			t.Fatal("base checks ran without gate")
+		}
+		return
+	}
+	wantRuns := 1
+	if mode == "merged" {
+		wantRuns = 2
+	}
+	if len(rows) != wantRuns {
+		t.Fatal("gate runs", rows)
+	}
+	if failed {
+		if rows[0].Failure != graph.GateFailed || f.provider.count("t1/reviewer") != 0 {
+			t.Fatal("bad check reached review", rows[0])
+		}
+		if mode == "base_pass" {
+			requireText(t, rows[0].Result, "regression check passes without fix")
+		}
+	} else if mode != "missing_check" {
+		requireText(t, rows[0].Result, `"label":"[base]"`, `"label":"[candidate]"`, `"expect_failure":true`)
+		raw, err := f.db.ToolOutput(f.ctx, ref(f.task("t1")), fmt.Sprintf("gate-%d-1", rows[0].ID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireText(t, raw, "gate expected corrected content")
+	}
+	if mode == "merged" && strings.Contains(rows[1].Result, "[base]") {
+		t.Fatal("adjacent checks leaked into merge gate")
+	}
+	checkAdjacentBaseCleanup(t, f, rows[0], mode, failed)
+}
+
+func checkAdjacentBaseCleanup(t *testing.T, f *fixture, run store.Run, mode string, failed bool) {
+	path := f.e.runTemp(run.ID, "gate-base")
+	if mode == "remove_error" {
+		return
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("base worktree remains: %v", err)
+	}
+	if _, registered, err := f.git.RegisteredBranch(f.ctx, path); err != nil || registered {
+		t.Fatal("base worktree registration remains")
+	}
+	if failed {
+		candidate := run.Worktree
+		data, err := os.ReadFile(filepath.Join(candidate, "pkg/other.go"))
+		if err != nil || string(data) != "fixed\n" {
+			t.Fatalf("failed gate changed candidate: %q %v", data, err)
+		}
+	}
+}
+
+type adjacentGit struct {
+	Git
+	mode string
+}
+
+func (g adjacentGit) AddWorktree(ctx context.Context, path, branch, commit string) error {
+	if g.mode == "add_error" && strings.HasSuffix(path, "-gate-base") {
+		return fmt.Errorf("base worktree creation failed")
+	}
+	return g.Git.AddWorktree(ctx, path, branch, commit)
+}
+func (g adjacentGit) RemoveWorktree(ctx context.Context, path, branch string) error {
+	if g.mode == "remove_error" && strings.HasSuffix(path, "-gate-base") {
+		return fmt.Errorf("base worktree removal failed")
+	}
+	return g.Git.RemoveWorktree(ctx, path, branch)
+}
+
+func checkAdjacentBaseReset(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	base := f.e.runTemp(31, "gate-base")
+	other := filepath.Join(f.dir, ".theora", "worktrees", "check")
+	for _, path := range []string{base, other} {
+		if err := f.git.AddWorktree(f.ctx, path, "", f.base); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.e.resetRunTemp(f.ctx)
+	if _, err := os.Stat(base); !os.IsNotExist(err) {
+		t.Fatal("leftover base worktree remains", err)
+	}
+	if _, registered, err := f.git.RegisteredBranch(f.ctx, base); err != nil || registered {
+		t.Fatal("leftover base registration remains")
+	}
+	if _, registered, err := f.git.RegisteredBranch(f.ctx, other); err != nil || !registered {
+		t.Fatal("unrelated registration removed", err)
+	}
+	if len(f.calls("RemoveWorktree")) == 0 {
+		t.Fatal("base cleanup bypassed ownership check")
 	}
 }
 

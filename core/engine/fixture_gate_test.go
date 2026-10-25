@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -41,7 +42,16 @@ func (scriptGate) Run(ctx context.Context, dir string, commands [][]string, opts
 		if opts.Observe != nil {
 			opts.Observe(gate.Progress{Step: i + 1, Steps: len(commands), Argv: argv})
 		}
-		command, err := scriptCommand(dir, argv)
+		var option gate.CommandOptions
+		if i < len(opts.CommandOptions) {
+			option = opts.CommandOptions[i]
+		}
+		cwd := dir
+		if option.Dir != "" {
+			cwd = option.Dir
+		}
+		command, err := scriptCommand(cwd, argv)
+		command.Label, command.ExpectFailure = option.Label, option.ExpectFailure
 		report.Commands = append(report.Commands, command)
 		if opts.Observe != nil {
 			opts.Observe(gate.Progress{Step: i + 1, Steps: len(commands), Argv: argv, Result: &command})
@@ -49,12 +59,39 @@ func (scriptGate) Run(ctx context.Context, dir string, commands [][]string, opts
 		if err != nil {
 			return report, err
 		}
-		if command.ExitCode != 0 {
+		if (command.ExitCode != 0) != option.ExpectFailure {
 			report.Passed = false
+			if option.ExpectFailure {
+				return report, fmt.Errorf("regression check passes without fix")
+			}
 			break
 		}
 	}
 	return report, nil
+}
+
+func (g *fakeGitBound) BaseCheckCommit(ctx context.Context, candidate, base string, paths []string) (string, error) {
+	err := g.begin(ctx, "BaseCheckCommit", candidate, base, paths)
+	defer g.state.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	after, ok := g.state.commits[candidate]
+	if !ok {
+		return "", errors.New("unknown candidate commit")
+	}
+	before, ok := g.state.commits[base]
+	if !ok {
+		return "", errors.New("unknown base commit")
+	}
+	files := fakeClone(after.files)
+	for _, path := range paths {
+		delete(files, path)
+		if data, ok := before.files[path]; ok {
+			files[path] = data
+		}
+	}
+	return g.state.commit([]string{candidate}, files), nil
 }
 
 func scriptCommand(dir string, argv []string) (gate.CommandResult, error) {

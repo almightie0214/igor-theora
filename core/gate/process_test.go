@@ -44,14 +44,9 @@ func processChild(args []string) error {
 		fmt.Fprintf(os.Stdout, "%s:%s:%s", data, os.Getenv("TMPDIR"), os.Getenv("SECRET"))
 		fmt.Fprint(os.Stderr, ":stderr")
 	case "select":
-		data, err := io.ReadAll(os.Stdin)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(args[1], data, 0600); err != nil {
-			return err
-		}
-		fmt.Print(args[2])
+		return selectChild(args[1], args[2])
+	case "regression":
+		return regressionChild()
 	case "args":
 		fmt.Print(strings.Join(args[1:], "\n"))
 	case "fail":
@@ -75,6 +70,30 @@ func processChild(args []string) error {
 		fmt.Fprint(os.Stderr, strings.Repeat("e", 2<<20))
 	default:
 		return fmt.Errorf("unknown child %q", args[0])
+	}
+	return nil
+}
+
+func selectChild(trace, selected string) error {
+	data, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(trace, data, 0600); err != nil {
+		return err
+	}
+	fmt.Print(selected)
+	return nil
+}
+
+func regressionChild() error {
+	data, err := os.ReadFile("input")
+	if err != nil {
+		return err
+	}
+	fmt.Print(string(data))
+	if string(data) == "base" {
+		os.Exit(7)
 	}
 	return nil
 }
@@ -134,6 +153,8 @@ func markChild(args []string) error {
 
 func TestGateCommands(t *testing.T) {
 	t.Run("expected exit", checkCommandExpectations)
+	t.Run("command directories", checkCommandDirectories)
+	t.Run("literal checks", checkLiteralChecks)
 	for _, exit := range []int{0, 7} {
 		t.Run(strconv.Itoa(exit), func(t *testing.T) {
 			dir := t.TempDir()
@@ -165,6 +186,54 @@ func TestGateCommands(t *testing.T) {
 		result, err := RunCommand(context.Background(), t.TempDir(), tc.argv, tc.opts)
 		if err == nil || result.ExitCode != -1 {
 			t.Fatalf("invalid command: %+v %v", result, err)
+		}
+	}
+}
+
+func checkLiteralChecks(t *testing.T) {
+	argv := childArgs("args", "{affected}")
+	report, err := Run(context.Background(), t.TempDir(), [][]string{argv}, Options{
+		Affected: childArgs("fail"), CommandOptions: []CommandOptions{{LiteralArgs: true}},
+	})
+	if err != nil || !report.Passed || len(report.Commands) != 1 {
+		t.Fatalf("literal check report=%+v err=%v", report, err)
+	}
+	if got := string(report.Commands[0].Stdout); got != "{affected}" {
+		t.Fatalf("literal argv changed: %q", got)
+	}
+}
+
+func checkCommandDirectories(t *testing.T) {
+	base, candidate := t.TempDir(), t.TempDir()
+	for dir, text := range map[string]string{base: "base", candidate: "candidate"} {
+		if err := os.WriteFile(filepath.Join(dir, "input"), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commands := [][]string{childArgs("regression"), childArgs("regression"), childArgs("args", "{affected}"), childArgs("mark", "trace", "check", "0")}
+	opts := Options{
+		Affected: childArgs("select", "selected", "./chosen\n"), ChangedFiles: []string{"changed.go"},
+		CommandOptions: []CommandOptions{{Dir: base, Label: "[base]", ExpectFailure: true}, {Label: "[candidate]"}},
+	}
+	report, err := Run(context.Background(), candidate, commands, opts)
+	if err != nil || !report.Passed || len(report.Commands) != 5 {
+		t.Fatalf("report=%+v err=%v", report, err)
+	}
+	for i, want := range []string{"./chosen\n", "base", "candidate", "./chosen"} {
+		if string(report.Commands[i].Stdout) != want {
+			t.Fatalf("command %d output=%q, want %q", i, report.Commands[i].Stdout, want)
+		}
+	}
+	if report.Commands[1].Label != "[base]" || report.Commands[1].ExitCode != 7 || report.Commands[2].Label != "[candidate]" {
+		t.Fatalf("wrong pair results: %+v", report)
+	}
+	for name, want := range map[string]string{"selected": "changed.go\n", "trace": "check\n"} {
+		data, err := os.ReadFile(filepath.Join(candidate, name))
+		if err != nil || string(data) != want {
+			t.Fatalf("candidate %s=%q err=%v", name, data, err)
+		}
+		if _, err := os.Stat(filepath.Join(base, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("base %s unexpectedly written: %v", name, err)
 		}
 	}
 }

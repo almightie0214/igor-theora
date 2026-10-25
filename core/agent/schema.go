@@ -106,7 +106,7 @@ func toolAvailable(role, name string) bool {
 
 func submitSchema() codex.ToolSpec {
 	d := object("finding action reason", map[string]any{"finding": field("integer"), "action": map[string]any{"type": "string", "enum": []string{"fixed", "rejected"}}, "reason": field("string"), "cause": field("string")})
-	a := array(object("file rule reason", map[string]any{"file": field("string"), "rule": map[string]any{"type": "string", "enum": []string{"1", "2a", "2b"}}, "reason": field("string")}))
+	a := array(object("file rule reason", map[string]any{"file": field("string"), "rule": map[string]any{"type": "string", "enum": []string{"1", "2a", "2b"}}, "reason": field("string"), "check": array(field("string"))}))
 	a["maxItems"] = 50
 	return toolSchema("submit", "Finish implementation. Summary first line <=72 characters. In fix rounds report every numbered finding exactly once; fixed needs cause.", "summary tests_run", map[string]any{"summary": field("string"), "tests_run": array(field("string")), "dispositions": array(d), "notes": field("string"), "adjacent": a})
 }

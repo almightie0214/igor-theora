@@ -213,9 +213,10 @@ type Submit struct {
 }
 
 type Adjacent struct {
-	File   string `json:"file"`
-	Rule   string `json:"rule"`
-	Reason string `json:"reason"`
+	File   string   `json:"file"`
+	Rule   string   `json:"rule"`
+	Reason string   `json:"reason"`
+	Check  []string `json:"check,omitempty"`
 }
 
 type Disposition struct {

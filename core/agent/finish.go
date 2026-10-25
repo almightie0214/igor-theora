@@ -19,6 +19,9 @@ func (l *loop) finishSubmit(ctx context.Context, call codex.Item) (bool, string,
 	if err == nil {
 		err = validateSubmit(value, l.spec.RoundMessage, l.spec.Lane)
 	}
+	if err == nil && !l.spec.Lane {
+		err = validateAdjacentCommands(value.Adjacent, l.spec.RunAllow)
+	}
 	if err == nil && l.spec.CheckSubmit != nil {
 		err = l.spec.CheckSubmit()
 	}
@@ -132,6 +135,15 @@ func validateDispositions(dispositions []Disposition, indices []int) error {
 	for _, index := range indices {
 		if !seen[index] {
 			return errors.New("dispositions must cover every finding exactly once")
+		}
+	}
+	return nil
+}
+
+func validateAdjacentCommands(entries []Adjacent, allowed [][]string) error {
+	for _, entry := range entries {
+		if entry.Rule == "2a" && len(entry.Check) > 0 && !argvAllowed(entry.Check, allowed) {
+			return fmt.Errorf("adjacent check for %s does not match run_allow", entry.File)
 		}
 	}
 	return nil

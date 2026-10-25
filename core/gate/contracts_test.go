@@ -15,7 +15,7 @@ func TestGateOutput(t *testing.T) {
 		t.Run(tc.name, tc.run)
 	}
 	var observed []Progress
-	p := newCommandProgress(Options{Observe: func(p Progress) { observed = append(observed, p) }}, []string{"go", "test", "{affected}"}, 1, 1, []string{"m/a", "m/b", "m/c"})
+	p := newCommandProgress(Options{Observe: func(p Progress) { observed = append(observed, p) }}, []string{"go", "test", "{affected}"}, 1, 1, []string{"m/a", "m/b", "m/c"}, false)
 	out := cappedOutput{limit: 1, progress: p}
 	// Fragmented and duplicate lines count each package once even after the raw output cap.
 	for _, text := range []string{"o", "k\tm/a\t0.1s\nFAIL\tm/b\t0.2s\nok\tm/a\t0.1s\n", "? m/c [no test files]\n"} {

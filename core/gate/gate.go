@@ -32,8 +32,10 @@ type Options struct {
 }
 
 type CommandOptions struct {
+	Dir           string // Empty selects the Run directory; affected selection always uses that directory.
 	Label         string
 	ExpectFailure bool
+	LiteralArgs   bool // Auxiliary checks use argv literally, not gate placeholders.
 }
 
 // Result is set exactly once, right after the command is appended.
@@ -50,6 +52,7 @@ type commandProgress struct {
 	Progress
 	observe  func(Progress)
 	packages []string
+	affected bool
 	seen     map[string]bool
 	line     []byte
 	long     bool
@@ -58,10 +61,11 @@ type commandProgress struct {
 	ready    chan struct{}
 }
 
-func newCommandProgress(opts Options, argv []string, step, steps int, packages []string) *commandProgress {
+func newCommandProgress(opts Options, argv []string, step, steps int, packages []string, literal bool) *commandProgress {
 	p := &commandProgress{Progress: Progress{Step: step, Steps: steps, Argv: argv}, observe: opts.Observe, packages: packages, seen: make(map[string]bool)}
 	_, uses := expandAffected(argv, nil)
-	if uses {
+	p.affected = uses && !literal
+	if p.affected {
 		p.Packages = len(packages)
 		for _, pkg := range packages {
 			if strings.Contains(pkg, "...") {
@@ -103,8 +107,7 @@ func (p *commandProgress) write(data []byte) {
 }
 
 func (p *commandProgress) countLine() {
-	_, uses := expandAffected(p.Argv, nil)
-	if !uses || len(p.line) == 0 || (p.line[0] != 'o' && p.line[0] != 'F' && p.line[0] != '?') {
+	if !p.affected || len(p.line) == 0 || (p.line[0] != 'o' && p.line[0] != 'F' && p.line[0] != '?') {
 		return
 	}
 	fields := strings.Fields(string(p.line))
@@ -184,8 +187,8 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Re
 	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
 	steps := len(commands)
-	for _, argv := range commands {
-		if _, uses := expandAffected(argv, nil); uses {
+	for i, argv := range commands {
+		if _, uses := commandArgs(argv, nil, opts, i); uses {
 			steps++
 			break
 		}
@@ -198,14 +201,18 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Re
 		if i < len(opts.CommandOptions) {
 			command = opts.CommandOptions[i]
 		}
-		p := newCommandProgress(opts, argv, len(report.Commands)+1, steps, report.Affected)
-		expanded, uses := expandAffected(argv, report.Affected)
+		p := newCommandProgress(opts, argv, len(report.Commands)+1, steps, report.Affected, command.LiteralArgs)
+		expanded, uses := commandArgs(argv, report.Affected, opts, i)
 		if uses && len(report.Affected) == 0 {
 			report.Commands = append(report.Commands, CommandResult{Argv: append([]string(nil), argv...), Skipped: "no affected packages", Label: command.Label, ExpectFailure: command.ExpectFailure})
 			p.emit(&report.Commands[len(report.Commands)-1])
 			continue
 		}
-		result, err := runCommand(ctx, dir, expanded, opts, p, command)
+		commandDir := dir
+		if command.Dir != "" {
+			commandDir = command.Dir
+		}
+		result, err := runCommand(ctx, commandDir, expanded, opts, p, command)
 		report.Commands = append(report.Commands, result)
 		p.emit(&report.Commands[len(report.Commands)-1])
 		if err != nil {
@@ -221,8 +228,8 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Re
 
 func selectAffected(ctx context.Context, dir string, commands [][]string, opts Options, report *Report, steps int) error {
 	uses := false
-	for _, argv := range commands {
-		_, found := expandAffected(argv, nil)
+	for i, argv := range commands {
+		_, found := commandArgs(argv, nil, opts, i)
 		uses = uses || found
 	}
 	if !uses {
@@ -241,7 +248,7 @@ func selectAffected(ctx context.Context, dir string, commands [][]string, opts O
 	if len(opts.ChangedFiles) > 0 {
 		input.Stdin += "\n"
 	}
-	p := newCommandProgress(opts, opts.Affected, 1, steps, nil)
+	p := newCommandProgress(opts, opts.Affected, 1, steps, nil, false)
 	result, err := RunCommand(ctx, dir, opts.Affected, input)
 	report.Commands = append(report.Commands, result)
 	p.emit(&report.Commands[len(report.Commands)-1])
@@ -269,6 +276,13 @@ func selectAffected(ctx context.Context, dir string, commands [][]string, opts O
 		sort.Strings(report.Affected)
 	}
 	return nil
+}
+
+func commandArgs(argv, packages []string, opts Options, i int) ([]string, bool) {
+	if i < len(opts.CommandOptions) && opts.CommandOptions[i].LiteralArgs {
+		return argv, false
+	}
+	return expandAffected(argv, packages)
 }
 
 func expandAffected(argv, packages []string) ([]string, bool) {

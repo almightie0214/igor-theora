@@ -159,6 +159,197 @@ func checkRevertMainMerge(t *testing.T, r *Repo, dir, commit, later string) {
 	}
 }
 
+func checkCheckDetached(t *testing.T) {
+	t.Parallel()
+	r, dir, base := repository(t)
+	ctx := context.Background()
+	path := filepath.Join(dir, ".theora", "worktrees", "check")
+	if err := r.AddWorktree(ctx, path, "", base); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitTest(t, path, "branch", "--show-current"); got != "" {
+		t.Fatal("check worktree is not detached", got)
+	}
+	if got := gitTest(t, path, "rev-parse", "HEAD"); got != base {
+		t.Fatal("check worktree has wrong head", got)
+	}
+	if owner, err := os.ReadFile(path + ".owner"); err != nil || len(owner) != 0 {
+		t.Fatalf("detached owner = %q, %v", owner, err)
+	}
+	if err := r.RemoveWorktree(ctx, path, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{path, path + ".owner"} {
+		if _, err := os.Lstat(name); !os.IsNotExist(err) {
+			t.Fatalf("check worktree removal left %s: %v", name, err)
+		}
+	}
+}
+
+func checkBaseCheckCommit(t *testing.T) {
+	t.Parallel()
+	r, dir, _ := repository(t)
+	ctx := context.Background()
+	for name, value := range map[string]string{"pkg/[rule].go": "original\x00blob\n", "pkg/deleted.go": "deleted original\n"} {
+		put(t, dir, name, value)
+	}
+	gitTest(t, dir, "add", "-A")
+	gitTest(t, dir, "commit", "-qm", "base files")
+	base := gitTest(t, dir, "rev-parse", "HEAD")
+	path := taskTree(t, r, dir, base)
+	for name, value := range map[string]string{"file": "fixed\n", "pkg/[rule].go": "fixed literal\n", "pkg/added.go": "new production\n", "pkg/regression_test.go": "candidate regression test\n", "other": "candidate change\n"} {
+		put(t, path, name, value)
+	}
+	if err := os.Remove(filepath.Join(path, "pkg/deleted.go")); err != nil {
+		t.Fatal(err)
+	}
+	candidate := capture(t, r, path, 1)
+	put(t, path, "file", "staged candidate\n")
+	gitTest(t, path, "add", "file")
+	put(t, path, "file", "unstaged candidate\n")
+	put(t, dir, "file", "staged user\n")
+	gitTest(t, dir, "add", "file")
+	put(t, dir, "file", "unstaged user\n")
+	states := map[string]string{}
+	indexes := map[string][]byte{}
+	for _, worktree := range []string{dir, path} {
+		states[worktree] = gitTest(t, worktree, "status", "--porcelain=v2", "--branch")
+		index := gitTest(t, worktree, "rev-parse", "--path-format=absolute", "--git-path", "index")
+		data, err := os.ReadFile(index)
+		if err != nil {
+			t.Fatal(err)
+		}
+		indexes[index] = data
+	}
+	refs := gitTest(t, dir, "show-ref")
+	commit, err := r.BaseCheckCommit(ctx, candidate, base, []string{"file", "pkg/[rule].go", "pkg/added.go", "pkg/deleted.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkBaseCheckTree(t, r, dir, candidate, commit)
+	checkBaseCheckErrors(t, r, candidate, base)
+	for worktree, state := range states {
+		if got := gitTest(t, worktree, "status", "--porcelain=v2", "--branch"); got != state {
+			t.Fatal("worktree or HEAD changed", got)
+		}
+	}
+	for index, before := range indexes {
+		if after, err := os.ReadFile(index); err != nil || !bytes.Equal(before, after) {
+			t.Fatal("index changed", err)
+		}
+	}
+	if got := gitTest(t, dir, "show-ref"); got != refs {
+		t.Fatal("base check changed refs", got)
+	}
+	if paths, err := filepath.Glob(filepath.Join(dir, ".theora", "index-*")); err != nil || len(paths) != 0 {
+		t.Fatal("temporary index remains", paths, err)
+	}
+}
+
+func checkBaseCheckTree(t *testing.T, r *Repo, dir, candidate, commit string) {
+	ctx := context.Background()
+	if parents := gitTest(t, dir, "show", "-s", "--format=%P", commit); parents != candidate {
+		t.Fatal("base check parent", parents)
+	}
+	for name, want := range map[string]string{"file": "base\n", "pkg/[rule].go": "original\x00blob\n", "pkg/deleted.go": "deleted original\n", "pkg/regression_test.go": "candidate regression test\n", "other": "candidate change\n"} {
+		if got, err := r.FileAt(ctx, commit, name); err != nil || string(got) != want {
+			t.Fatalf("base check %s = %q, %v", name, got, err)
+		}
+	}
+	if _, err := r.FileAt(ctx, commit, "pkg/added.go"); !errors.Is(err, ErrFileNotFound) {
+		t.Fatal("new production file not removed", err)
+	}
+}
+
+func checkBaseCheckErrors(t *testing.T, r *Repo, candidate, base string) {
+	for _, tc := range []struct {
+		candidate, base string
+		files           []string
+	}{
+		{"HEAD", base, []string{"file"}},
+		{candidate, "--bad", []string{"file"}},
+		{strings.Repeat("0", 40), base, []string{"file"}},
+		{candidate, strings.Repeat("0", 40), []string{"file"}},
+		{candidate, base, nil},
+		{candidate, base, []string{"../file"}},
+		{candidate, base, []string{"file\x00other"}},
+		{candidate, base, []string{"pkg"}},
+	} {
+		if commit, err := r.BaseCheckCommit(context.Background(), tc.candidate, tc.base, tc.files); err == nil || commit != "" {
+			t.Fatalf("invalid base check %+v = %q, %v", tc, commit, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if commit, err := r.BaseCheckCommit(ctx, candidate, base, []string{"file"}); !errors.Is(err, context.Canceled) || commit != "" {
+		t.Fatal("base check cancellation", commit, err)
+	}
+}
+
+func checkGateBaseDetached(t *testing.T) {
+	t.Run("invalid-paths", func(t *testing.T) {
+		r, dir, base := repository(t)
+		for _, path := range []string{
+			filepath.Join(dir, ".theora", "tmp", "run-042-gate-base"),
+			filepath.Join(dir, "tmp", "run-42-gate-base"),
+		} {
+			if err := r.AddWorktree(context.Background(), path, "", base); err == nil {
+				t.Fatal("accepted invalid base worktree path")
+			}
+		}
+	})
+	for _, mode := range []string{"owned", "no-owner", "wrong-owner", "wrong-registration"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			r, dir, base := repository(t)
+			ctx := context.Background()
+			other := taskTree(t, r, dir, base)
+			path := filepath.Join(dir, ".theora", "tmp", "run-42-gate-base")
+			gateBaseTree(t, r, dir, path, base, mode)
+			if mode == "owned" && gitTest(t, path, "branch", "--show-current") != "" {
+				t.Fatal("base worktree is not detached")
+			}
+			reopened, err := Open(ctx, dir, "main")
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = reopened.RemoveWorktree(ctx, path, "")
+			if (err != nil) != (mode != "owned") {
+				t.Fatalf("base worktree removal %s: %v", mode, err)
+			}
+			if gitTest(t, other, "rev-parse", "HEAD") != base || gitTest(t, dir, "rev-parse", "HEAD") != base {
+				t.Fatal("unrelated worktree changed")
+			}
+			if mode == "owned" {
+				for _, name := range []string{path, path + ".owner"} {
+					if _, err := os.Lstat(name); !os.IsNotExist(err) {
+						t.Fatal("base worktree remains", name, err)
+					}
+				}
+			} else if gitTest(t, path, "rev-parse", "HEAD") != base {
+				t.Fatal("refused base worktree changed")
+			}
+		})
+	}
+}
+
+func gateBaseTree(t *testing.T, r *Repo, dir, path, base, mode string) {
+	if mode == "wrong-registration" {
+		gitTest(t, dir, "worktree", "add", "-b", "foreign", path, base)
+		put(t, dir, ".theora/tmp/run-42-gate-base.owner", "")
+	} else if err := r.AddWorktree(context.Background(), path, "", base); err != nil {
+		t.Fatal(err)
+	}
+	if mode == "no-owner" {
+		if err := os.Remove(path + ".owner"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if mode == "wrong-owner" {
+		put(t, dir, ".theora/tmp/run-42-gate-base.owner", "theora/g/t/a1")
+	}
+}
+
 func put(t *testing.T, dir, name, data string) {
 	path := filepath.Join(dir, name)
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {

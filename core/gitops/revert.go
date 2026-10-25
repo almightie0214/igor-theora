@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -16,20 +15,15 @@ func (r *Repo) RevertCommit(ctx context.Context, from, to, message string) (comm
 			return "", err
 		}
 	}
-	root := filepath.Join(r.path, ".theora")
-	if err := os.MkdirAll(root, 0700); err != nil {
-		return "", err
-	}
-	dir, err := os.MkdirTemp(root, "index-")
+	dir, env, err := r.temporaryIndex()
 	if err != nil {
-		return "", fmt.Errorf("revert temporary index directory: %w", err)
+		return "", err
 	}
 	defer func() {
 		if cleanup := os.RemoveAll(dir); cleanup != nil {
 			err = errors.Join(err, fmt.Errorf("remove revert temporary index: %w", cleanup))
 		}
 	}()
-	env := []string{"GIT_INDEX_FILE=" + filepath.Join(dir, "index")}
 	if _, err := r.run(ctx, r.path, nil, env, "read-tree", from); err != nil {
 		return "", err
 	}

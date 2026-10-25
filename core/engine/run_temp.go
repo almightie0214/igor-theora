@@ -1,10 +1,15 @@
 package engine
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/gate"
 )
 
 func (e *Engine) runTemp(runID int64, kind string) string {
@@ -20,7 +25,7 @@ func (e *Engine) removeRunTemp(path string) {
 	}
 }
 
-func (e *Engine) resetRunTemp() {
+func (e *Engine) resetRunTemp(ctx context.Context) {
 	dir := filepath.Join(e.deps.ProjectPath, ".theora", "tmp")
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
@@ -30,9 +35,69 @@ func (e *Engine) resetRunTemp() {
 		e.deps.Logger.Warn("read run temp", "error", err)
 		return
 	}
+	seen := make(map[string]bool)
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), "run-") {
+		name := strings.TrimSuffix(entry.Name(), ".owner")
+		if strings.HasPrefix(name, "run-") && strings.HasSuffix(name, "-gate-base") {
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			if err := e.deps.Git.RemoveWorktree(ctx, filepath.Join(dir, name), ""); err != nil {
+				e.deps.Logger.Warn("remove gate base worktree", "path", name, "error", err)
+			}
+		} else if strings.HasPrefix(name, "run-") {
 			e.removeRunTemp(filepath.Join(dir, entry.Name()))
 		}
 	}
+}
+
+func (e *Engine) removeGateBase(ctx context.Context, path string) error {
+	cleanup, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	return e.deps.Git.RemoveWorktree(cleanup, path, "")
+}
+
+func adjacentProduction(file string) bool {
+	return !strings.HasSuffix(file, "_test.go") && !strings.HasSuffix(file, "_test.mjs") && !strings.HasSuffix(file, "_test.js")
+}
+
+func (e *Engine) gateBaseCommands(ctx context.Context, a *attemptState, opts *gate.Options) ([][]string, string, error) {
+	var files []string
+	var commands [][]string
+	if a.submit == nil {
+		return nil, "", nil
+	}
+	for _, entry := range a.submit.Adjacent {
+		if entry.Rule != "2a" {
+			continue
+		}
+		if adjacentProduction(entry.File) {
+			files = append(files, entry.File)
+		}
+		if len(entry.Check) > 0 {
+			commands = append(commands, entry.Check, entry.Check)
+		}
+	}
+	if len(commands) == 0 {
+		return nil, "", nil
+	}
+	path := e.runTemp(a.runID, "gate-base")
+	if path == "" {
+		return nil, "", fmt.Errorf("gate base worktree requires a run id")
+	}
+	sort.Strings(files)
+	commit, err := e.deps.Git.BaseCheckCommit(ctx, a.candidate, a.base, files)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := e.deps.Git.AddWorktree(ctx, path, "", commit); err != nil {
+		return nil, path, err
+	}
+	for range len(commands) / 2 {
+		opts.CommandOptions = append(opts.CommandOptions,
+			gate.CommandOptions{Dir: path, Label: "[base]", ExpectFailure: true, LiteralArgs: true},
+			gate.CommandOptions{Label: "[candidate]", LiteralArgs: true})
+	}
+	return commands, path, nil
 }

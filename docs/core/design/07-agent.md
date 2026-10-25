@@ -94,7 +94,7 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | `submit_cards` | retro | `cards`(0–5개). 구조와 Metrics 근거 검사를 통과하면 종료한다(§12.8). |
 | `submit_check` | checker | `items`(0–20개). 항목별 이름·pass/fail/manual·이유·증거 이름을 검증하고 `Result.Check`로 종료한다. 잘못된 형식은 tool_error 후 계속한다(§12.10). |
 
-`submit.dispositions`는 현재 RoundMessage의 `# Findings` 번호마다 finding·action(fixed/rejected)·비어 있지 않은 reason 하나씩이다. `fixed`는 비어 있지 않은 `cause`(깨진 가정·규칙과 그 자리, 같은 원인의 다른 자리 처리)를 더하며 없으면 거절이다. 현재 findings가 없으면 빈 배열이며 이전 attempt의 findings는 의무를 만들지 않는다. `adjacent`는 최대 50개의 file·rule(1/2a/2b)·reason으로 파일 중복을 거부한다. 허용되는 딸린 변경의 내용은 §3.5에서 정한다.
+`submit.dispositions`는 현재 RoundMessage의 `# Findings` 번호마다 finding·action(fixed/rejected)·비어 있지 않은 reason 하나씩이다. `fixed`는 비어 있지 않은 `cause`(깨진 가정·규칙과 그 자리, 같은 원인의 다른 자리 처리)를 더하며 없으면 거절이다. 현재 findings가 없으면 빈 배열이며 이전 attempt의 findings는 의무를 만들지 않는다. `adjacent`는 최대 50개의 file·rule(1/2a/2b)·reason과 선택 check argv로 파일 중복을 거부한다. 2a의 비어 있지 않은 check는 submit 구조 검증 뒤 CheckSubmit 전에 `run`과 같은 `tools.run_allow` 접두 검사를 거치며 불일치는 제출 거부다. check 없는 2a는 제출 자체를 거부하지 않고 packet 대조에서 `§3.5 밖`으로 표시한다. 허용되는 딸린 변경의 내용은 §3.5에서 정한다.
 
 `submit_review.prior`는 엔진이 준 직전 findings 개수의 각 번호마다 finding·resolved·reason 하나씩이다. 없으면 빈 배열이다. unresolved 번호는 정확히 한 새 finding의 reraises로 다시 올리고 resolved 번호는 다시 올리지 않는다. 새 리뷰의 번호는 새로 매기되 reraises가 직전 목록을 연결한다. 해결 기준은 `roles/reviewer/agent.md`의 "Prior findings and dispositions" 절을 따른다. prior에는 해결 안의 분류 필드가 없다.
 
@@ -102,7 +102,7 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 
 `Spec.Lane`인 implementer는 `delegate`·`ask_user` 없이 `submit`으로 끝낸다. summary는 첫 줄 72자와 전체 2,000자 상한을 모두 지키며 tests_run을 제출한다. dispositions는 빈 배열이어야 하고 adjacent는 무시한다. summary 상한은 여러 lane의 합류 안내를 일반 tool 출력 상한 안에 담기 위한 것이다. 엔진은 lane에 Delegate·Join·Close·제출 검사 콜백을 연결하지 않는다.
 
-submit은 합류 뒤 decode → 구조 검증 → CheckSubmit → implementer `Spec.SubmitNotice(ctx, submit)` 순서다. hook은 submit을 처리하는 loop context를 받고, 엔진의 submitNotice는 checkSubmitScope 안내가 없을 때만 checkCause를 실행해 먼저 나온 안내를 돌려준다. 범위 보완·원인 판정 안내이면 제출 결과를 확정하지 않고 tool_result로 안내한 뒤 남은 호출을 버린다. 일반 hook 오류는 제출 거절이지만 context 오류는 loop 오류로 전파해 부모 취소·시간 한도 분류를 유지한다. 안내 저장 실패도 성공으로 처리하지 않는다. 실제 범위 대조·알림 중복 억제·원인 판정은 §3.5·§4.3-2를 따른다.
+submit은 합류 뒤 decode → 구조·명령 권한 검증 → CheckSubmit → implementer `Spec.SubmitNotice(ctx, submit)` 순서다. hook은 submit을 처리하는 loop context를 받고, 엔진의 submitNotice는 checkSubmitScope 안내가 없을 때만 checkCause를 실행해 먼저 나온 안내를 돌려준다. 범위 보완·원인 판정 안내이면 제출 결과를 확정하지 않고 tool_result로 안내한 뒤 남은 호출을 버린다. 일반 hook 오류는 제출 거절이지만 context 오류는 loop 오류로 전파해 부모 취소·시간 한도 분류를 유지한다. 안내 저장 실패도 성공으로 처리하지 않는다. 실제 범위 대조·알림 중복 억제·원인 판정은 §3.5·§4.3-2를 따른다.
 
 #### 대화 도구
 
@@ -160,13 +160,13 @@ instructions는 run 시작의 사본으로 고정한다. 조립 순서는 하네
 
 1. `# Goal`: 제목·spec·설계 위치.
 2. `# Task`: id·제목·spec·allowed, 의존 Task 제목·merged_commit. 의존이 병합됐다는 정보는 현재 수용 조건의 충족 증거가 아니다.
-3. `# Repository`: base_commit·통합 브랜치·gate 명령·run_allow. Task `checks`가 있으면 gate 명령 다음 `Task checks:`에 argv 목록을 싣는다. gate 없음은 검사 통과가 아니라 검사 정의 부재로 표시하고 `Task checks:`에도 `(gate 없음: 실행하지 않음)`을 붙인다.
+3. `# Repository`: base_commit·통합 브랜치·gate 명령·run_allow. Task `checks`가 있으면 gate 명령 다음 `Task checks:`에 argv 목록을 싣는다. reviewer에는 2a check가 있으면 이어 `Adjacent base checks:`에 파일별 argv를 싣는다. gate 없음은 검사 통과가 아니라 검사 정의 부재로 표시하고 `Task checks:`와 `Adjacent base checks:`에도 `(gate 없음: 실행하지 않음)`을 붙인다.
 4. 해당할 때 `# Relevant files`: 새 implement 대화 round 1의 경로·선언 머리만 준다(§12.9).
 5. `# Previous attempt`: failure·이전 summary·salvage·마지막 gate 또는 findings. 이어받은 worktree의 새 대화는 patch 대신 `Inherited worktree: yes (HEAD <12자>, base <12자>)`를 쓴다. findings는 reference only이며 현재 RoundMessage에 Findings가 없으면 dispositions는 빈 배열이라고 명시한다.
 6. 해당할 때 `# Operator answer`: 질문과 답.
 7. `# Finish`: 역할에 맞는 종료 tool.
 
-reviewer packet에는 candidate, diff 통계, gate 요약, touches 밖 변경 목록, allowed 밖 변경과 adjacent 대조를 더한다(§3.5). `Gate results:`는 Task `checks` 결과도 gate 파일 명령과 같은 형식으로 싣고 원문을 `read_output`으로 참조한다. 리뷰어는 이 후보에 묶인 결과로 완료 조건 검사의 실행을 확인하며 `checks`가 없는 Task는 소스로 확인한다. implementer summary는 여러 줄 전체를 `# Implementer claims`로 넣고 사실이 아니라 검증할 주장이라고 명시한다. notes만으로 리뷰 근거를 전달하지 않는다. 후속 리뷰의 `# Prior findings`는 이전 findings·dispositions를 주고 해결 기준은 `roles/reviewer/agent.md`의 "Prior findings and dispositions" 절을 가리킨다(제출 구조는 §7.3). 코드 예산 측정이 적용되는 프로젝트의 implementer·reviewer에는 `# Code size budget` 규칙을 붙이며 수치·승인 계약은 §3에서 정한다. Goal review·설계 review·Maestro·briefer·curator·retro·설계 대화 packet은 각각 §12·§20의 별도 입력을 쓴다.
+reviewer packet에는 candidate, diff 통계, gate 요약, touches 밖 변경 목록, allowed 밖 변경과 adjacent 대조를 더한다(§3.5). `Gate results:`는 Task `checks`와 2a의 `[base]`·`[candidate]` 결과도 gate 파일 명령과 같은 형식으로 싣고 원문을 `read_output`으로 참조한다. reviewer는 2a의 base 실패 원문에서 테스트 이름·실패 지점이 지적된 회귀인지, 로딩·빌드 오류가 아닌지 판정한다. 리뷰어는 이 후보에 묶인 결과로 완료 조건 검사의 실행을 확인하며 `checks`가 없는 Task는 소스로 확인한다. implementer summary는 여러 줄 전체를 `# Implementer claims`로 넣고 사실이 아니라 검증할 주장이라고 명시한다. notes만으로 리뷰 근거를 전달하지 않는다. 후속 리뷰의 `# Prior findings`는 이전 findings·dispositions를 주고 해결 기준은 `roles/reviewer/agent.md`의 "Prior findings and dispositions" 절을 가리킨다(제출 구조는 §7.3). 코드 예산 측정이 적용되는 프로젝트의 implementer·reviewer에는 `# Code size budget` 규칙을 붙이며 수치·승인 계약은 §3에서 정한다. Goal review·설계 review·Maestro·briefer·curator·retro·설계 대화 packet은 각각 §12·§20의 별도 입력을 쓴다.
 
 구현 대화를 복원할 때 첫 user packet의 형식과 base를 검증하지만 그 원문을 reviewer의 현재 작업 권한으로 재사용하지 않는다. 새 reviewer packet은 현재 attempt packet에서 조립한다. 재진입 시 현재 등록 Task를 `a.task`로 받아 `taskPacket`이 spec·allowed를 채우고, run 기록에서 읽은 적용할 Operator answer를 함께 전달한다. 따라서 같은 base의 구현 문맥에 예전 범위가 있어도 현재 등록 정보와 답을 가리지 않으며, base가 다른 구현 packet도 reviewer 입력을 대체하지 않는다. 현재 candidate·diff·gate 결과·이전 findings·dispositions는 리뷰 단계에서 더한다. 구현자 summary의 승인 주장은 등록 Task나 Operator answer를 대신하지 않는다.
 
@@ -176,7 +176,7 @@ allowed가 비어 있지 않고 범위 밖 변경이 있으면 `# Changes outsid
 
 - 분류는 `_test.go`·`_test.mjs`·`_test.js` 파일이면 `test`, 그 밖에 allowed의 생산 파일과 같은 디렉터리이면 `same-dir`, 나머지는 `other`다. 분류 경로는 슬래시·소문자·clean으로 정규화하며 디렉터리 접두와 테스트 파일은 생산 파일로 세지 않는다.
 - 해당 파일의 adjacent 항목이 없으면 `근거 없음`, 항목이 있어도 분류와 rule이 맞지 않으면 `§3.5 밖`, 맞으면 `rule <n>: <reason>`을 표시한다. adjacent의 file은 변경 파일과 정확히 일치해야 한다.
-- `same-dir`는 2a·2b, `test`는 1 또는 같은 디렉터리의 2a 생산 파일이 adjacent에 함께 있는 2a만 맞는 것으로 표시한다. `other`는 맞는 rule이 없다. 이는 packet의 기계 대조이며 실제 허용 여부의 독립 판정은 §3.5를 따른다.
+- `same-dir`는 2a·2b, `test`는 1 또는 같은 디렉터리의 check 있는 2a 생산 파일이 adjacent에 함께 있는 2a만 맞는 것으로 표시한다. 2a 항목 자체에도 비어 있지 않은 check가 없으면 `§3.5 밖`이다. `other`는 맞는 rule이 없다. 이는 packet의 기계 대조이며 실제 허용 여부의 독립 판정은 §3.5를 따른다.
 - allowed가 비어 있으면 이 분류는 하지 않고 adjacent가 있을 때 `# Adjacent changes` 아래 file·rule·reason을 그대로 나열한다.
 
 캐시 키는 attempt 역할 run `<goal>/<task>/a<n>/<role>`(원인 판정은 role `cause`), lane `<goal>/<task>/a<n>/lane<i>`, Maestro `<goal>/<task>/maestro`, 브리핑 `briefing:<id>`, 설계 대화 `design-chat:<chat id>`다. 같은 일을 잇는 접두를 공유하되 서로 다른 작업의 instructions를 섞지 않는다.

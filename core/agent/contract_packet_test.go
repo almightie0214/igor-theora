@@ -14,6 +14,8 @@ func TestPacket(t *testing.T) {
 	}{
 		{"PacketLayout", checkPacketLayout},
 		{"TaskChecks", checkPacketTaskChecks},
+		{"AdjacentChecks", checkPacketAdjacentChecks},
+		{"AdjacentCheckScope", checkPacketAdjacentCheckScope},
 		{"PreviousFindingsAreReference", checkPreviousFindingsAreReference},
 		{"FixedCauseContext", checkFixedCauseContext},
 		{"CausePacketBoundary", checkCausePacketBoundary},
@@ -100,6 +102,69 @@ func checkPacketLayout(t *testing.T) {
 		if !strings.Contains(round, want) {
 			t.Errorf("round message missing %q: %s", want, round)
 		}
+	}
+}
+
+func checkPacketAdjacentChecks(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, role string
+		absent     bool
+	}{
+		{"review", "reviewer", false},
+		{"without gate", "reviewer", true},
+		{"implement", "implementer", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			packet := BuildPacket(PacketInput{
+				Role: tc.role, GateAbsent: tc.absent,
+				Adjacent: []Adjacent{
+					{File: "x.go", Rule: "2a", Reason: "cause", Check: []string{"go", "test", "./x"}},
+					{File: "y.go", Rule: "2b", Reason: "declaration"},
+					{File: "z.go", Rule: "2a", Reason: "missing check"},
+				},
+			})
+			heading := "Adjacent base checks:"
+			if tc.absent {
+				heading += " (gate 없음: 실행하지 않음)"
+			}
+			want := heading + "\n- x.go: [\"go\",\"test\",\"./x\"]\n\nrun_allow:\n"
+			if tc.role == "reviewer" && !strings.Contains(packet, want) {
+				t.Fatalf("missing adjacent repository checks %q:\n%s", want, packet)
+			}
+			if tc.role == "implementer" && strings.Contains(packet, "Adjacent base checks:") {
+				t.Fatalf("review-only checks in implementer packet:\n%s", packet)
+			}
+		})
+	}
+}
+
+func checkPacketAdjacentCheckScope(t *testing.T) {
+	t.Parallel()
+	argv := []string{"go", "test", "./core/agent"}
+	for _, tc := range []struct {
+		name, file, want string
+		check, partner   []string
+	}{
+		{"production check", "core/agent/extra.go", "rule 2a: cause", argv, nil},
+		{"production missing check", "core/agent/extra.go", "§3.5 밖", nil, nil},
+		{"paired test", "core/agent/extra_test.go", "rule 2a: cause", argv, argv},
+		{"test missing check", "core/agent/extra_test.go", "§3.5 밖", nil, argv},
+		{"partner missing check", "core/agent/extra_test.go", "§3.5 밖", argv, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entries := []Adjacent{{File: tc.file, Rule: "2a", Reason: "cause", Check: tc.check}}
+			if strings.HasSuffix(tc.file, "_test.go") {
+				entries = append(entries, Adjacent{File: "core/agent/extra.go", Rule: "2a", Reason: "cause", Check: tc.partner})
+			}
+			packet := BuildPacket(PacketInput{
+				Role: "reviewer", Allowed: []string{"core/agent/packet.go"},
+				OutsideAllowed: []string{tc.file}, Adjacent: entries,
+			})
+			if !strings.Contains(packet, "— "+tc.want+"\n") {
+				t.Fatalf("wrong adjacent match; want %q:\n%s", tc.want, packet)
+			}
+		})
 	}
 }
 

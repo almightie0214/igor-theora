@@ -450,12 +450,13 @@ func (events *gateEvents) observe(p gate.Progress) {
 }
 
 // A command failure still returns the report the caller records; a load or selection error does not.
-func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit string, compared []string, candidateGate bool, observe func(gate.Progress)) (gate.Report, *gateSkipRecord, error) {
+func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit string, compared []string, candidateGate bool, observe func(gate.Progress)) (report gate.Report, skipped *gateSkipRecord, err error) {
 	definition, err := e.loadGate(ctx, commit)
 	if err != nil {
 		return gate.Report{}, nil, err
 	}
-	opts, skipped, err := e.gateOptions(ctx, a, definition, compared, candidateGate)
+	var opts gate.Options
+	opts, skipped, err = e.gateOptions(ctx, a, definition, compared, candidateGate)
 	if err != nil {
 		return gate.Report{}, nil, err
 	}
@@ -473,18 +474,36 @@ func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit stri
 			opts.Env[key] = dir
 		}
 	}
-	commands := append([][]string(nil), definition.Commands...)
+	var commands [][]string
+	if candidateGate {
+		var basePath string
+		commands, basePath, err = e.gateBaseCommands(ctx, a, &opts)
+		if basePath != "" {
+			defer func() {
+				err = errors.Join(err, e.removeGateBase(ctx, basePath))
+				if err != nil {
+					report.Passed = false
+				}
+			}()
+		}
+		if err != nil {
+			return gate.Report{}, nil, err
+		}
+	}
+	prefix := len(commands)
+	commands = append(commands, definition.Commands...)
 	if candidateGate {
 		commands = append(commands, a.task.Checks...)
 	}
-	report, err := e.deps.Gate.Run(ctx, path, commands, opts)
+	report, err = e.deps.Gate.Run(ctx, path, commands, opts)
 	if candidateGate && a.candidate != a.base {
 		fileReport := report
 		count := len(definition.Commands)
 		if definition.UsesAffected() {
-			count++
+			prefix++
 		}
-		fileReport.Commands = report.Commands[:min(count, len(report.Commands))]
+		start := min(prefix, len(report.Commands))
+		fileReport.Commands = report.Commands[start:min(start+count, len(report.Commands))]
 		a.priorGate = &priorGate{runID: a.runID, base: a.base, candidate: a.candidate, report: fileReport}
 	}
 	return report, gateSkipped(skipped, report), err
