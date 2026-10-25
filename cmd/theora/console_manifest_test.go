@@ -1,0 +1,154 @@
+package main
+
+import (
+	"encoding/json"
+	"encoding/xml"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestConsoleAppManifest(t *testing.T) {
+	testHome(t)
+	dir, s := projectStore(t)
+	h := uiHandler(s, dir, "127.0.0.1:7470", "")
+	for _, base := range []string{"http://127.0.0.1:7470", "https://pc.tailnet.ts.net"} {
+		t.Run(base, func(t *testing.T) {
+			checkConsoleAppManifest(t, h, base)
+		})
+	}
+	t.Run("request boundaries", func(t *testing.T) {
+		for _, tc := range []struct {
+			method, url string
+			status      int
+		}{
+			{"GET", "http://127.0.0.1:7470/icon-64.png", 404},
+			{"POST", "http://127.0.0.1:7470/manifest.webmanifest", 405},
+			{"POST", "http://127.0.0.1:7470/icon-192.png", 405},
+			{"GET", "http://foreign.test:7470/manifest.webmanifest", 403},
+			{"GET", "http://foreign.test:7470/icon-192.png", 403},
+		} {
+			out := httptest.NewRecorder()
+			h.ServeHTTP(out, httptest.NewRequest(tc.method, tc.url, nil))
+			if out.Code != tc.status {
+				t.Fatalf("%s %s: %d, want %d", tc.method, tc.url, out.Code, tc.status)
+			}
+			if tc.status == 405 && out.Header().Get("Allow") != "GET" {
+				t.Fatalf("%s: Allow = %q", tc.url, out.Header().Get("Allow"))
+			}
+		}
+	})
+}
+
+func checkConsoleAppManifest(t *testing.T, h http.Handler, base string) {
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, httptest.NewRequest("GET", base+"/manifest.webmanifest", nil))
+	if out.Code != 200 || out.Header().Get("Content-Type") != "application/manifest+json" {
+		t.Fatalf("manifest: %d %v %s", out.Code, out.Header(), out.Body)
+	}
+	if out.Header().Get("Content-Security-Policy") != "default-src 'self'" || out.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("manifest headers: %v", out.Header())
+	}
+	var manifest struct {
+		Name       string
+		ShortName  string `json:"short_name"`
+		StartURL   string `json:"start_url"`
+		Scope      string
+		Display    string
+		ThemeColor string `json:"theme_color"`
+		Icons      []struct{ Src, Sizes, Type, Purpose string }
+	}
+	if err := json.Unmarshal(out.Body.Bytes(), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []struct{ got, want string }{
+		{manifest.Name, "Theora"}, {manifest.ShortName, "Theora"},
+		{manifest.StartURL, "/"}, {manifest.Scope, "/"}, {manifest.Display, "standalone"},
+	} {
+		if field.got != field.want {
+			t.Fatalf("manifest: %+v", manifest)
+		}
+	}
+	if len(manifest.Icons) != 2 {
+		t.Fatalf("icons: %+v", manifest.Icons)
+	}
+	sizes := map[string]int{"192x192": 192, "512x512": 512}
+	for _, icon := range manifest.Icons {
+		n := sizes[icon.Sizes]
+		if n == 0 || icon.Type != "image/png" || icon.Purpose != "any" {
+			t.Fatalf("icon: %+v", icon)
+		}
+		checkConsoleAppPNG(t, h, base+icon.Src, n)
+		delete(sizes, icon.Sizes)
+	}
+	checkConsoleAppPNG(t, h, base+"/icon-180.png", 180)
+	checkConsoleAppHead(t, h, base, manifest.ThemeColor)
+}
+
+func checkConsoleAppPNG(t *testing.T, h http.Handler, url string, size int) {
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, httptest.NewRequest("GET", url, nil))
+	if out.Code != 200 || out.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("%s: %d %v", url, out.Code, out.Header())
+	}
+	if out.Header().Get("Content-Security-Policy") != "default-src 'self'" || out.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("%s headers: %v", url, out.Header())
+	}
+	picture, err := png.Decode(out.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if picture.Bounds().Dx() != size || picture.Bounds().Dy() != size {
+		t.Fatalf("%s: size %v, want %dx%d", url, picture.Bounds(), size, size)
+	}
+}
+
+func checkConsoleAppHead(t *testing.T, h http.Handler, base, theme string) {
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, httptest.NewRequest("GET", base+"/", nil))
+	if out.Code != 200 {
+		t.Fatalf("index: %d %s", out.Code, out.Body)
+	}
+	decoder := xml.NewDecoder(out.Body)
+	decoder.Strict = false
+	inHead := false
+	found := map[string]string{}
+	for {
+		token, err := decoder.RawToken()
+		if err != nil {
+			t.Fatalf("read head: %v", err)
+		}
+		if end, ok := token.(xml.EndElement); ok && end.Name.Local == "head" {
+			break
+		}
+		start, ok := token.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		if start.Name.Local == "head" {
+			inHead = true
+		}
+		if !inHead {
+			continue
+		}
+		attrs := map[string]string{}
+		for _, attr := range start.Attr {
+			attrs[attr.Name.Local] = attr.Value
+		}
+		switch start.Name.Local {
+		case "link":
+			found[attrs["rel"]] = attrs["href"]
+		case "meta":
+			found[attrs["name"]] = attrs["content"]
+		}
+	}
+	if theme == "" {
+		t.Fatal("manifest theme is missing")
+	}
+	for key, want := range map[string]string{"manifest": "/manifest.webmanifest", "apple-touch-icon": "/icon-180.png", "theme-color": theme} {
+		if found[key] != want {
+			t.Fatalf("head %s: got %q, want %q", key, found[key], want)
+		}
+	}
+}
