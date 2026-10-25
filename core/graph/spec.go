@@ -116,12 +116,15 @@ func specPathRune(r rune) bool {
 }
 
 func ParseGoalSpec(data []byte) (Goal, []Task, []Edge, error) {
-	fields, err := objectFields(data, "$", []string{"id", "title", "spec", "summary", "design", "tasks"})
+	fields, err := objectFields(data, "$", []string{"id", "title", "spec", "summary", "defect_of", "design", "tasks"})
 	if err != nil {
 		return Goal{}, nil, nil, err
 	}
 	goal, err := parseIdentity(fields, "$", 40)
 	if err != nil {
+		return Goal{}, nil, nil, err
+	}
+	if err = applyDefectOf(fields, &goal); err != nil {
 		return Goal{}, nil, nil, err
 	}
 	if err = applyDesign(fields, &goal); err != nil {
@@ -152,6 +155,19 @@ func ParseGoalSpec(data []byte) (Goal, []Task, []Edge, error) {
 		return Goal{}, nil, nil, se
 	}
 	return goal, tasks, edges, nil
+}
+
+func applyDefectOf(fields map[string]json.RawMessage, goal *Goal) error {
+	if err := decodeField(fields, "defect_of", "$", &goal.DefectOf); err != nil {
+		return err
+	}
+	if goal.DefectOf != "" {
+		goalID, taskID, found := strings.Cut(goal.DefectOf, "/")
+		if !found || !validID(goalID) || !validID(taskID) {
+			return &SpecError{"defect_of", "$.defect_of", "expected goal/task"}
+		}
+	}
+	return nil
 }
 
 func applyDesign(fields map[string]json.RawMessage, goal *Goal) error {

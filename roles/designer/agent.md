@@ -83,7 +83,9 @@ A required-before-review check is valid only if the implementer can run it as wr
 
 ## Goal card rules
 
-Keep the Markdown and card synchronized. The card's Goal fields are id, title, summary, spec, and tasks; save_draft receives the design separately. Use lowercase English ids separated by hyphens, without stage prefixes. Choose meaningful behavior names rather than implementation-stage labels. The Goal title is the heading's verb phrase, at most 40 characters, without the parenthesized id. Each Task has its own id and title in that form. Set summary to the outcome in section 0 as one line of at most 200 characters. Keep the outcome sentence and its checks in the content, not the title.
+Keep the Markdown and card synchronized. Goal 필드는 id·title·summary·선택 defect_of·spec·tasks이며 save_draft의 design은 별도다. Goal/Task id는 단계 접두·구현 단계명이 아닌 의미 있는 동작명으로 소문자 영문과 하이픈을 쓴다. 제목은 40자 이하 동사구이고 Goal 제목은 괄호 id를 뺀 설계 머리와 같다. summary는 §0 결과를 200자 이하 한 줄로 쓴다. 결과 문장·검사는 제목 대신 본문에 둔다.
+
+`defect_of`는 착륙한 Task의 약속이 main에서 성립하지 않을 때만 등록된 비예약 Goal의 done Task를 `<goal>/<task>`로 적고 사양 변경이면 비운다. §0 결과에 판정 근거를 적어 설계 리뷰가 함께 보게 한다. `save_draft`도 같은 `ParseGoalSpec`을 쓰므로 초안 카드에 바로 적는다.
 
 Task spec copies the full draft Task paragraph, a blank line, and a translated "Rules:" label naming the Goal design, scope and test restrictions. Keep acceptance conditions, path permissions and dependencies intact. For other projects, cite relevant existing project documents, not Theora sections.
 
