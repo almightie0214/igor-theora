@@ -27,33 +27,12 @@ type Config struct {
 }
 
 type Cache struct {
-	KeepAlive   map[string]bool `json:"keep_alive"`
-	ChatMinutes int             `json:"chat_minutes"`
-}
-
-func (c Cache) Enabled(provider string) bool {
-	if enabled, ok := c.KeepAlive[provider]; ok {
-		return enabled
-	}
-	return provider == "claude"
+	ChatMinutes int `json:"chat_minutes"`
 }
 
 func (c Cache) validate() error {
 	if c.ChatMinutes < 1 || c.ChatMinutes > 60 {
 		return fmt.Errorf("cache.chat_minutes must be an integer from 1 to 60")
-	}
-	return c.validateKeepAlive()
-}
-
-func (c Cache) validateKeepAlive() error {
-	for provider := range c.KeepAlive {
-		known := false
-		for _, id := range Providers {
-			known = known || provider == id
-		}
-		if !known {
-			return fmt.Errorf("cache.keep_alive: unknown provider %q", provider)
-		}
 	}
 	return nil
 }
@@ -139,15 +118,11 @@ func (d *Duration) UnmarshalJSON(data []byte) error {
 }
 
 func Default(projectPath, roleContracts string) Config {
-	cache := Cache{KeepAlive: make(map[string]bool, len(Providers)), ChatMinutes: 10}
-	for _, provider := range Providers {
-		cache.KeepAlive[provider] = provider == "claude"
-	}
 	return Config{
 		Project: Project{Path: projectPath, Branch: "main", Landing: "push", RoleContracts: roleContracts, HarnessContract: DefaultHarness()},
 		Models:  Models{Shown: []string{}},
 		Retro:   Retro{Every: "1d", At: "09:00"},
-		Cache:   cache,
+		Cache:   Cache{ChatMinutes: 10},
 		Roles: Roles{
 			Implementer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 			Reviewer:    Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},

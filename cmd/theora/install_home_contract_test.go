@@ -206,7 +206,7 @@ func caseConsoleSharedSettingsWrite(t *testing.T) {
 	testHome(t)
 	dir, _, c, h := writeConsole(t)
 	shared := settingsDir()
-	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"limits":{"max_attempts":7},"cache":{"keep_alive":{"claude":false}}}`)
+	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"limits":{"max_attempts":7},"cache":{"chat_minutes":10}}`)
 	writeTestFile(t, projectConfigPath(dir), sharedOwnSettings(t, shared))
 	ownBefore := readFileString(t, projectConfigPath(dir))
 	c.wakeEngine = func(project, address string) {
@@ -223,14 +223,14 @@ func caseConsoleSharedSettingsWrite(t *testing.T) {
 	}
 	for _, save := range []struct{ path, body string }{
 		{"/settings/limits", `{"max_parallel_tasks":4,"compaction_percent":80}`},
-		{"/settings/cache", `{"keep_alive":{"claude":true,"xai":true}}`},
+		{"/settings/cache", `{"chat_minutes":12}`},
 	} {
 		if r := consolePost(h, save.path, save.body); r.Code != 200 {
 			t.Fatal(save.path, r.Code, r.Body)
 		}
 	}
 	cfg, err := config.Load(projectConfigPath(dir))
-	if err != nil || cfg.Limits.MaxParallelTasks != 4 || !cfg.Cache.Enabled("claude") || !cfg.Cache.Enabled("xai") || cfg.Limits.MaxAttempts != 7 {
+	if err != nil || cfg.Limits.MaxParallelTasks != 4 || cfg.Cache.ChatMinutes != 12 || cfg.Limits.MaxAttempts != 7 {
 		t.Fatal("shared file did not take the saves", cfg, err)
 	}
 	if readFileString(t, projectConfigPath(dir)) != ownBefore {

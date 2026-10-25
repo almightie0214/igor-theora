@@ -36,17 +36,17 @@ for(const row of cases){
 // The table observer must decorate the old real report before capture; its row index changes with the preceding provider's model count.
 run('state.snapshot.providers=[{id:"codex",name:"Codex"},{id:"claude",name:"Claude"}]');
 const report=count=>({since:null,rows:[...Array.from({length:count},(_,i)=>({provider:'codex',model:'m'+i,counts:{},effect:null})),{provider:'claude',model:'c',counts:{},effect:null}]});
-box.innerHTML=F.V.cacheReport(report(1),{keep_alive:{claude:true}});await flush();
-const oldToggle=box.querySelector('[data-cache="claude"]'),oldGroup=oldToggle.closest('tr');
-assert.ok(oldGroup.hasAttribute('data-drawn'),'the actual table observer decorated the provider group before focus capture');
-const oldDrawn=oldGroup.getAttribute('data-drawn');oldToggle.focus();assert.equal(document.activeElement,oldToggle);
+box.innerHTML=F.V.cacheReport(report(1));await flush();
+const oldControl=box.querySelector('[data-cache-row="claude/c"] .read-expand'),oldGroup=oldControl.closest('tr');
+assert.ok(oldGroup.hasAttribute('data-drawn'),'the actual table observer decorated the model row before focus capture');
+const oldDrawn=oldGroup.getAttribute('data-drawn');oldControl.focus();assert.equal(document.activeElement,oldControl);
 F.context.focusReport=report(3);
-run('keepFocus(document.getElementById("focus-case"),()=>{document.getElementById("focus-case").innerHTML=V.cacheReport(focusReport,{keep_alive:{claude:true}});})');
-const newToggle=box.querySelector('[data-cache="claude"]');
-assert.equal(oldToggle.isConnected,false);assert.notEqual(newToggle,oldToggle);
-assert.ok(document.activeElement===newToggle,'a provider toggle survives runtime row metadata without naming that metadata in the focus rule');
-assert.equal(newToggle.dataset.cache,'claude');assert.equal(newToggle.focusOptions?.preventScroll,true);
+run('keepFocus(document.getElementById("focus-case"),()=>{document.getElementById("focus-case").innerHTML=V.cacheReport(focusReport);})');
+const newControl=box.querySelector('[data-cache-row="claude/c"] .read-expand');
+assert.equal(oldControl.isConnected,false);assert.notEqual(newControl,oldControl);
+assert.ok(document.activeElement===newControl,'a model reading control survives runtime row metadata without naming that metadata in the focus rule');
+assert.equal(newControl.textContent,'c');assert.equal(newControl.focusOptions?.preventScroll,true);
 await flush();
-assert.notEqual(newToggle.closest('tr').getAttribute('data-drawn'),oldDrawn,'the new report really changes the provider group index');
-assert.equal(document.activeElement,newToggle,'table adoption leaves the restored provider toggle focused');
+assert.notEqual(newControl.closest('tr').getAttribute('data-drawn'),oldDrawn,'the new report really changes the model row index');
+assert.equal(document.activeElement,newControl,'table adoption leaves the restored model reading control focused');
 console.log('PASS focus replacement: automatic data keys, unkeyed ordinal, changing tooltip, real decorated cache report, missing group/control/ancestors, disabled controls, first, alternatives, outside focus and no candidate');
