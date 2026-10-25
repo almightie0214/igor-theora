@@ -186,7 +186,14 @@ func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Lo
 		Judge:        judge, JudgeSettings: judgeSettings(cfg.Judge), Hosting: hosting,
 		Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Logger: logger,
 		MeasureDuplicates: measureDuplicates,
-		Limits:            engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
+		Screenshot: func(ctx context.Context, url, png string, width, height int) error {
+			browser := uicheckBrowser()
+			if browser == "" {
+				return errors.New("no headless browser")
+			}
+			return uicheckCapture(ctx, browser, url, png, width, height)
+		},
+		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
 		Roles: roles, Retro: cfg.Retro,
 		KeepAlive:   provider.keepAlive,
 		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts, HarnessContract: cfg.Project.HarnessContract,

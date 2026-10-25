@@ -152,6 +152,187 @@ func appendRestartEvent(t *testing.T, f *fixture, id int64, kind string, value a
 	}
 }
 
+func caseRestartLookSaved(t *testing.T) {
+	t.Parallel()
+	for _, boundary := range []string{"tool_result", "checkpoint", "refresh"} {
+		t.Run(boundary, func(t *testing.T) {
+			t.Parallel()
+			checkRestartLook(t, boundary)
+		})
+	}
+}
+
+func caseRestartLookResponse(t *testing.T) {
+	t.Parallel()
+	for _, status := range []string{"completed", "incomplete", "failed"} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+			checkRestartLook(t, status)
+		})
+	}
+}
+
+func checkRestartLook(t *testing.T, boundary string) {
+	f := newFixture(t, oneTask(), nil)
+	_, a := seedTaskImplementRun(t, f, "t1")
+	image := codex.Image{Mime: "image/png", Data: []byte("same stored look bytes")}
+	spec := f.e.agentSpec(f.ctx, a, "implementer")
+	spec.Packet = "ID: t1\nContinue looking."
+	spec.Look = func(context.Context, agent.LookRequest) (string, codex.Image, error) {
+		return "look-1.png", image, nil
+	}
+	ctx, cancel := context.WithCancel(f.waitCtx)
+	defer cancel()
+	responses := 0
+	atResult := boundary == "tool_result" || boundary == "checkpoint" || boundary == "refresh"
+	spec.Sink = func(kind string, payload json.RawMessage) error {
+		if err := f.db.AppendEvent(f.ctx, a.runID, kind, string(payload), f.clock.Now()); err != nil {
+			return err
+		}
+		if kind == agent.ModelResponse {
+			responses++
+		}
+		if atResult && kind == agent.ToolResult || !atResult && kind == agent.ModelResponse && responses == 2 {
+			cancel()
+		}
+		return nil
+	}
+	var sent codex.Request
+	var sentJSON []byte
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return response(toolCall("look", map[string]string{"path": "screen.png"})), nil
+		}
+		if atResult || n != 1 {
+			t.Fatalf("request after interruption boundary: %d", n)
+		}
+		assertRestartLook(t, req, image, false)
+		sent, sentJSON = req, restartLookJSON(t, req)
+		resp := response(codex.Item{Kind: "message", Role: "assistant", Text: "saw the image"})
+		resp.Status = boundary
+		return resp, nil
+	})
+	if _, err := agent.Run(ctx, spec); !errors.Is(err, context.Canceled) {
+		t.Fatalf("interrupted agent: %v", err)
+	}
+	events, err := f.db.Events(f.ctx, a.runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if boundary == "checkpoint" || boundary == "refresh" {
+		events = appendRestartLookSide(t, f, a.runID, events, boundary)
+	}
+	prior, found, err := conversationFromEvents(events)
+	if err != nil || !found {
+		t.Fatalf("look conversation: found=%v err=%v", found, err)
+	}
+	priorCopy := *prior
+	priorCopy.Items = append([]codex.Item(nil), prior.Items...)
+	before, err := RunRequests(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeJSON := restartLookJSON(t, before)
+	checkRestartLookRequest(t, f, spec, prior, image, boundary == "completed")
+	if !reflect.DeepEqual(*prior, priorCopy) {
+		t.Fatal("continuation rewrote its saved prior")
+	}
+	after, err := RunRequests(events)
+	if err != nil || string(restartLookJSON(t, after)) != string(beforeJSON) {
+		t.Fatalf("continuation rewrote saved requests: %v", err)
+	}
+	if sentJSON != nil && string(restartLookJSON(t, sent)) != string(sentJSON) {
+		t.Fatal("delivery rewrote original image request")
+	}
+}
+
+func appendRestartLookSide(t *testing.T, f *fixture, id int64, events []store.Event, boundary string) []store.Event {
+	prior, found, err := conversationFromEvents(events)
+	if err != nil || !found {
+		t.Fatalf("look before side request: %v %v", found, err)
+	}
+	req := codex.Request{Items: prior.Items}
+	resp := response(codex.Item{Kind: "message", Role: "assistant", Text: "side response must not enter the conversation"})
+	if boundary == "checkpoint" {
+		req.OutputSchema = json.RawMessage(`{}`)
+	} else {
+		req.Refresh, resp.Refresh = true, true
+	}
+	appendRestartEvent(t, f, id, agent.ModelRequest, req, f.clock.Now())
+	appendRestartEvent(t, f, id, agent.ModelResponse, resp, f.clock.Now())
+	events, err = f.db.Events(f.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return events
+}
+
+func checkRestartLookRequest(t *testing.T, f *fixture, spec agent.Spec, prior *agent.Conversation, image codex.Image, delivered bool) {
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		assertRestartLook(t, req, image, delivered)
+		if strings.Contains(requestText(req), "side response") {
+			t.Fatal("checkpoint or refresh entered continued conversation")
+		}
+		return response(toolCall("submit", map[string]any{"summary": "Look checked", "tests_run": []string{}})), nil
+	})
+	spec.Prior, spec.RoundMessage, spec.Sink = prior, restartMessage, nil
+	spec.CheckSubmit, spec.SubmitNotice, spec.Join, spec.Close = nil, nil, nil, nil
+	result, err := agent.Run(f.ctx, spec)
+	if err != nil || result.Kind != "submit" {
+		t.Fatalf("continued look: kind=%s err=%v", result.Kind, err)
+	}
+}
+
+func assertRestartLook(t *testing.T, req codex.Request, image codex.Image, delivered bool) {
+	_ = restartLookJSON(t, req)
+	for _, item := range req.Items {
+		if item.Text == "# Look delivered" {
+			t.Fatal("delivery marker entered the provider request")
+		}
+	}
+	if delivered {
+		for _, item := range req.Items {
+			if len(item.Images) != 0 {
+				t.Fatal("completed image remains in the continued request")
+			}
+		}
+	}
+	message := restartLookMessage(t, req.Items)
+	if delivered {
+		if len(message.Images) != 0 || message.Text != "look-1.png을 보였다. 다시 보려면 look{evidence}를 부른다" {
+			t.Fatalf("completed look was not replaced by its name: %+v", message)
+		}
+	} else if !reflect.DeepEqual(message.Images, []codex.Image{image}) {
+		t.Fatalf("undelivered look lost its original image: %+v", message)
+	}
+}
+
+func restartLookMessage(t *testing.T, items []codex.Item) codex.Item {
+	for index, item := range items {
+		if item.Kind != "function_call_output" || item.CallID != "look" {
+			continue
+		}
+		if item.Output != "look-1.png" || index+1 >= len(items) {
+			t.Fatalf("missing saved look result: %+v", item)
+		}
+		message := items[index+1]
+		if message.Kind != "message" || message.Role != "user" {
+			t.Fatalf("look is not followed by a user message: %+v", message)
+		}
+		return message
+	}
+	t.Fatal("saved look output absent from continued request")
+	return codex.Item{}
+}
+
+func restartLookJSON(t *testing.T, value any) []byte {
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
 func caseRestartInvalidMaterialResets(t *testing.T) {
 	t.Parallel()
 	for _, cause := range []string{"owner", "branch", "events", "order"} {

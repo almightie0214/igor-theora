@@ -4,7 +4,96 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
+
+const CheckGoal = "theora-check"
+const CheckTask = "check"
+
+func (s *Store) AddCheckFix(ctx context.Context, checkRun int64, goal graph.Goal, tasks []graph.Task) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin check fix: %w", err)
+	}
+	defer rollback(tx, &err)
+	var stage, status string
+	var linked bool
+	if err = tx.QueryRowContext(ctx, `SELECT stage,status,EXISTS(SELECT 1 FROM events
+	 WHERE run_id=r.id AND kind='note' AND json_valid(payload) AND json_type(payload,'$.fix_goal')='text')
+	 FROM runs r WHERE id=?`, checkRun).Scan(&stage, &status, &linked); err != nil {
+		return fmt.Errorf("read check fix run: %w", err)
+	}
+	if linked {
+		return nil
+	}
+	if stage != "check" || status != "succeeded" {
+		return fmt.Errorf("check fix requires a succeeded check run")
+	}
+	if err = AddGoalTx(ctx, tx, goal, tasks, nil); err != nil {
+		return err
+	}
+	var generation int64
+	if err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT command_generation FROM run_control WHERE id=1),0)`).Scan(&generation); err != nil {
+		return fmt.Errorf("read check fix generation: %w", err)
+	}
+	request := ExecutionRequest{Scope: "goal", Action: "start", Target: goal.ID, ExpectedGeneration: generation}
+	if _, err = executionSelectionTx(ctx, tx, request, true); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',json_object('fix_goal',?))`, checkRun, timestamp(time.Now()), goal.ID); err != nil {
+		return fmt.Errorf("link check fix: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("commit check fix: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) StartCheckRun(ctx context.Context, run Run) (id int64, err error) {
+	run.GoalID, run.TaskID, run.Stage = CheckGoal, CheckTask, "check"
+	if err := checkCheckRunStart(run); err != nil {
+		return 0, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin check run: %w", err)
+	}
+	defer rollback(tx, &err)
+	at := timestamp(run.StartedAt)
+	if _, err = tx.ExecContext(ctx, `INSERT INTO goals(id,title,spec,seq,created_at)
+ SELECT ?,?,?,COALESCE(MAX(seq),0)+1,? FROM goals WHERE true ON CONFLICT(id) DO NOTHING`, CheckGoal, "Landing checks", "Reserved for landing checks", at); err != nil {
+		return 0, fmt.Errorf("insert check goal: %w", err)
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,status,blocked_reason,seq,created_at,updated_at)
+ SELECT ?,?,?,?,'blocked','closed: reserved for landing checks',COALESCE(MAX(seq),0)+1,?,? FROM tasks WHERE true
+ ON CONFLICT(goal_id,id) DO NOTHING`, CheckGoal, CheckTask, "Landing checks", "Reserved for landing checks", at, at); err != nil {
+		return 0, fmt.Errorf("insert check task: %w", err)
+	}
+	result, err := tx.ExecContext(ctx, `INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at,worktree,base_commit,candidate_commit,merged_commit,parent_run)
+ VALUES(?,?,?,?,'check','running',?,NULLIF(?,''),NULLIF(?,''),NULLIF(?,''),NULLIF(?,''),NULLIF(?,0))`, CheckGoal, CheckTask, run.Attempt, run.Round, at, run.Worktree, run.BaseCommit, run.CandidateCommit, run.MergedCommit, run.ParentRun)
+	if err != nil {
+		return 0, fmt.Errorf("start check run: %w", err)
+	}
+	id, err = result.LastInsertId()
+	if err != nil {
+		return 0, fmt.Errorf("read check run id: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit check run: %w", err)
+	}
+	return id, nil
+}
+
+func checkCheckRunStart(run Run) error {
+	if run.ID != 0 || run.Failure != "" || !run.FinishedAt.IsZero() || run.Result != "" || run.Progress != "" || run.Model != "" || run.Usage != (Usage{}) {
+		return fmt.Errorf("start check run requires empty output fields")
+	}
+	if (run.Status != "" && run.Status != "running") || run.StartedAt.IsZero() {
+		return fmt.Errorf("start check run requires running status and a nonzero start time")
+	}
+	return checkRunStage(run)
+}
 
 type CheckRequest struct {
 	Seq, RunID int64

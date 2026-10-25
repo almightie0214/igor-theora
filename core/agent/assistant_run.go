@@ -81,8 +81,6 @@ func (l *loop) assistantPermit(ctx context.Context, action AssistantAction, ask 
 		return nil
 	case "deny":
 		return pathDenial(lang.Text(lang.Current(), "사용자가 거부했다"))
-	case "expired":
-		return pathDenial(lang.Text(lang.Current(), "승인 요청이 10분 안에 답이 없어 만료되었다(실행하지 않음)"))
 	default:
 		return pathDenial(lang.Text(lang.Current(), assistantChanged))
 	}

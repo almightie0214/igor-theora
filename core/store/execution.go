@@ -55,7 +55,18 @@ func (s *Store) executionSelection(ctx context.Context, request ExecutionRequest
 		return 0, fmt.Errorf("begin execution selection: %w", err)
 	}
 	defer rollback(tx, &err)
-	generation, err = lockExecutionRequest(ctx, tx, request.ExpectedGeneration)
+	generation, err = executionSelectionTx(ctx, tx, request, apply)
+	if err != nil || !apply {
+		return generation, err
+	}
+	if err = tx.Commit(); err != nil {
+		return generation, fmt.Errorf("commit execution selection: %w", err)
+	}
+	return generation + 1, nil
+}
+
+func executionSelectionTx(ctx context.Context, tx *sql.Tx, request ExecutionRequest, apply bool) (int64, error) {
+	generation, err := lockExecutionRequest(ctx, tx, request.ExpectedGeneration)
 	if err != nil {
 		return generation, err
 	}
@@ -77,10 +88,7 @@ func (s *Store) executionSelection(ctx context.Context, request ExecutionRequest
 	if err = writeExecutionSelection(ctx, tx, request, refs, generation+1); err != nil {
 		return generation, err
 	}
-	if err = tx.Commit(); err != nil {
-		return generation, fmt.Errorf("commit execution selection: %w", err)
-	}
-	return generation + 1, nil
+	return generation, nil
 }
 
 func writeExecutionSelection(ctx context.Context, tx *sql.Tx, request ExecutionRequest, refs []graph.TaskRef, generation int64) error {

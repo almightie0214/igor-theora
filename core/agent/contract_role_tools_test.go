@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 )
 
@@ -27,6 +28,8 @@ func TestRoleTools(t *testing.T) {
 		{"CheckerSubmission", checkCheckerSubmission},
 		{"ReviewerHasNoWriteOrRunTools", checkReviewerHasNoWriteOrRunTools},
 		{"hidden lane tools", checkHiddenLaneTools},
+		{"look input boundary", checkLookInputBoundary},
+		{"look image lifetime", checkLookImageLifetime},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -400,3 +403,140 @@ type recordedActions struct {
 }
 
 func cardJSON(cards Cards) string { data, _ := json.Marshal(cards); return string(data) }
+
+func checkLookInputBoundary(t *testing.T) {
+	for _, role := range []string{"implementer", "reviewer", "cause", "maestro", "briefer", "curator", "designer", "retro", "checker"} {
+		for _, enabled := range []bool{false, true} {
+			s := Spec{Role: role}
+			if enabled {
+				s.Look = func(context.Context, LookRequest) (string, codex.Image, error) { return "", codex.Image{}, nil }
+			}
+			found := false
+			for _, tool := range specTools(s) {
+				found = found || tool.Name == "look"
+			}
+			if found != enabled {
+				t.Fatalf("%s look enabled=%v advertised=%v", role, enabled, found)
+			}
+		}
+	}
+	out, denied := executeTool(t.Context(), Spec{}, call("look", `{"evidence":"look-1.png"}`))
+	if !denied || !strings.HasPrefix(out, "tool_denied:") {
+		t.Fatalf("unavailable look: %s denied=%v", out, denied)
+	}
+	for _, raw := range []string{`{}`, `null`, `[]`, `{} {}`, `{"path":null}`, `{"path":" "}`, `{"path":42}`, `{"path":"a","url":"b"}`, `{"path":"a","evidence":"b"}`, `{"url":"a","evidence":"b"}`, `{"path":"a","url":""}`, `{"path":"a","other":1}`, `{"url":"a","width":null}`, `{"url":"a","height":"1"}`, `{"path":"screen.png","URL":"http://localhost/"}`, `{"path":"","Evidence":"look-1.png"}`, `{"path":"screen.png","Width":1440}`} {
+		t.Run(raw, func(t *testing.T) {
+			s := Spec{Look: func(context.Context, LookRequest) (string, codex.Image, error) {
+				t.Fatal("invalid input reached callback")
+				return "", codex.Image{}, nil
+			}}
+			out, denied := executeTool(t.Context(), s, call("look", raw))
+			if denied || !strings.HasPrefix(out, "tool_error:") {
+				t.Fatalf("invalid look: %s denied=%v", out, denied)
+			}
+		})
+	}
+	for _, blocked := range []bool{false, true} {
+		s := Spec{Look: func(context.Context, LookRequest) (string, codex.Image, error) {
+			var err error = fmt.Errorf("capture unavailable")
+			if blocked {
+				err = pathDenial("outside evidence")
+			}
+			return "", codex.Image{}, err
+		}}
+		out, denied, stats := executeToolObserved(t.Context(), s, call("look", `{"evidence":"look-1.png"}`), nil)
+		prefix := "tool_error:"
+		if blocked {
+			prefix = "tool_denied:"
+		}
+		if denied != blocked || !strings.HasPrefix(out, prefix) || stats.look != nil {
+			t.Fatalf("callback error: %s denied=%v image=%v", out, denied, stats.look)
+		}
+	}
+}
+
+func checkLookImageLifetime(t *testing.T) {
+	for _, tc := range []struct{ role, terminal, args string }{
+		{"implementer", "submit", `{"summary":"done","tests_run":[]}`},
+		{"reviewer", "submit_review", `{"verdict":"pass","summary":"done","findings":[],"prior":[]}`},
+		{"designer", "reply", `{"text":"done"}`},
+		{"curator", "submit_digest", `{"content":"done"}`},
+		{"briefer", "reply", `{"text":"done"}`},
+	} {
+		t.Run(tc.role, func(t *testing.T) {
+			first := call("look", `{"path":"screen.png"}`)
+			second := call("look", `{"evidence":"look-1.png"}`)
+			second.CallID = "look-again"
+			s, p := testSpec(t, response(first), response(second), response(call(tc.terminal, tc.args)))
+			s.Role = tc.role
+			s.Sink = func(string, json.RawMessage) error { return nil }
+			image := codex.Image{Mime: "image/png", Data: []byte("exact stored bytes")}
+			var seen []LookRequest
+			s.Look = func(_ context.Context, args LookRequest) (string, codex.Image, error) {
+				seen = append(seen, args)
+				return "look-1.png", image, nil
+			}
+			result, err := Run(t.Context(), s)
+			if err != nil || result.Kind != tc.terminal || len(p.requests) != 3 {
+				t.Fatalf("kind=%s requests=%d err=%v", result.Kind, len(p.requests), err)
+			}
+			if !reflect.DeepEqual(seen, []LookRequest{{Path: "screen.png"}, {Evidence: "look-1.png"}}) {
+				t.Fatalf("callback arguments: %+v", seen)
+			}
+			assertLookMessage(t, p.requests[1].Items, first.CallID, image)
+			assertLookMessage(t, p.requests[2].Items, second.CallID, image)
+			for _, item := range result.Conversation.Items {
+				if len(item.Images) != 0 {
+					t.Fatal("delivered image retained in conversation")
+				}
+			}
+			text := "look-1.png을 보였다. 다시 보려면 look{evidence}를 부른다"
+			if p.requests[2].Items[3].Text != text || result.Conversation.Items[6].Text != text {
+				t.Fatal("delivered image did not become an evidence-name reminder")
+			}
+		})
+	}
+	t.Run("url dimensions", func(t *testing.T) {
+		s := Spec{Look: func(_ context.Context, args LookRequest) (string, codex.Image, error) {
+			if args != (LookRequest{URL: "http://localhost/", Width: 1440, Height: 900}) {
+				t.Fatalf("capture args: %+v", args)
+			}
+			return "look-2.png", codex.Image{}, nil
+		}}
+		out, denied := executeTool(t.Context(), s, call("look", `{"url":"http://localhost/","width":1440,"height":900}`))
+		if denied || out != "look-2.png" {
+			t.Fatalf("capture: %s denied=%v", out, denied)
+		}
+	})
+	t.Run("incomplete retains image", checkLookIncomplete)
+}
+
+func assertLookMessage(t *testing.T, items []codex.Item, id string, image codex.Image) {
+	for index, item := range items {
+		if item.Kind == "function_call_output" && item.CallID == id {
+			if item.Output != "look-1.png" || index+1 >= len(items) {
+				t.Fatalf("look result: %+v", item)
+			}
+			message := items[index+1]
+			if message.Kind != "message" || message.Role != "user" || !reflect.DeepEqual(message.Images, []codex.Image{image}) {
+				t.Fatalf("look result not followed by exact image: %+v", message)
+			}
+			return
+		}
+	}
+	t.Fatalf("look output %s absent", id)
+}
+
+func checkLookIncomplete(t *testing.T) {
+	partial := response(codex.Item{Kind: "message", Role: "assistant", Text: "cut off"})
+	partial.Status = "incomplete"
+	s, p := testSpec(t, response(call("look", `{"path":"screen.png"}`)), partial, response(call("submit", `{"summary":"done","tests_run":[]}`)))
+	image := codex.Image{Mime: "image/jpeg", Data: []byte("same bytes after incomplete")}
+	s.Look = func(context.Context, LookRequest) (string, codex.Image, error) { return "look-1.png", image, nil }
+	result, err := Run(t.Context(), s)
+	if err != nil || result.Kind != "submit" || len(p.requests) != 3 {
+		t.Fatalf("kind=%s requests=%d err=%v", result.Kind, len(p.requests), err)
+	}
+	assertLookMessage(t, p.requests[1].Items, "look", image)
+	assertLookMessage(t, p.requests[2].Items, "look", image)
+}

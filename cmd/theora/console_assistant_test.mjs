@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {webcrypto} from 'node:crypto';
-import {document,run,flush,move} from './console_dom_fixture.mjs';
+import {document,run,flush,move,timers} from './console_dom_fixture.mjs';
 globalThis.document=document;
 const $=id=>document.getElementById(id),proto=Object.getPrototypeOf(document.createElement('div'));
 proto.toggleAttribute=function(name,on){on??=!this.hasAttribute(name);on?this.setAttribute(name,''):this.removeAttribute(name);};
@@ -59,7 +59,7 @@ assert.ok(document.querySelector('.design-group-head [data-chat-new]'));assert.o
 assert.ok(calls.some(c=>c.path==='/api/design/1'));
 const answerHeads=document.querySelectorAll('.assistant-answer-heading');
 assert.ok(answerHeads.length>=2);
-for(const head of answerHeads){assert.equal(head.textContent,'비서');assert.ok(head.querySelector('.assistant-photo'));assert.ok(head.querySelector('svg'));}
+for(const head of answerHeads){assert.equal(head.querySelector('[data-user]').textContent,'비서');assert.ok(head.querySelector('.assistant-photo'));assert.ok(head.querySelector('svg'));}
 assert.equal(document.querySelector('.design-answer-heading'),null,'assistant must retain its profile heading, not Theora');
 let card=document.querySelector('.assistant-ask');
 const source=run('assistantStreams.find(s=>s.path.startsWith("/api/design/stream/"))');assert.ok(source,'assistant did not open the shared stream');
@@ -113,7 +113,7 @@ assert.equal(activity(),'마지막 줄');assert.deepEqual(streamTexts(),['답 sn
 source.handlers.snapshot({lastEventId:'18',data:JSON.stringify({chat,turn:streamTurn,run:streamRun,items:[]})});
 assert.equal(activity(),'시작하는 중','empty snapshot retained old commentary');
 console.log('PASS stream progress: thinking header and latest last line, commentary excluded from reply preview, reset fallback, stale seq ignored, reply whitespace/limit, snapshot and empty snapshot');
-assert.ok(card);assert.match(card.textContent,/승인 요청.*남은 시간/);assert.match(card.textContent,/샌드박스 밖/);
+assert.ok(card);assert.match(card.textContent,/승인 요청/);assert.match(card.textContent,/샌드박스 밖/);
 assert.match(card.querySelector('code').textContent,/"echo"/);assert.match(card.querySelector('code').textContent,/<img src=x onerror=alert\(1\)>  two/);
 assert.match(card.querySelector('code').textContent,/cwd C:\\work/);assert.match(card.textContent,/항상 허용 규칙/);
 assert.equal(card.querySelector('img,script,[onerror]'),null);
@@ -126,7 +126,7 @@ const runID=Number(card.dataset.askRun),seq=Number(card.dataset.askSeq);
 const askCard=seq=>document.querySelector(`[data-ask-seq="${seq}"]`);
 const mcp=askCard(2);assert.match(mcp.textContent,/MCP/);assert.equal(mcp.querySelector('code').textContent,'mail.send\n{"body":"<img src=x>","token":"[redacted]"}');assert.equal(mcp.querySelector('img'),null);
 const edit=askCard(3);assert.equal(edit.querySelector('code').textContent,'고치기\nC:\\notes\\<draft>.txt\n42 바이트\nold:\n<script>old</script>\n  old\nnew:\n<img src=x>\n  new');assert.equal(edit.querySelector('[data-assistant-decision="always"]'),null);assert.equal(edit.querySelector('img,script'),null);
-assert.equal(askCard(4),null);assert.match($('content').textContent,/만료 · 실행하지 않음/);
+assert.ok(askCard(4));assert.match(askCard(4).textContent,/old-open/);assert.match($('content').textContent,/만료 · 실행하지 않음/);
 assert.match(askCard(5).querySelector('code').textContent,/만들기.*\nC:/);assert.match(askCard(5).querySelector('code').textContent,/<b>preview<\/b>/);
 assert.equal(askCard(6).querySelector('code').textContent,'지우기\nC:\\delete.txt\n20 바이트\n');
 assert.match(askCard(7).querySelector('code').textContent,/덮어쓰기/);assert.match(askCard(7).querySelector('code').textContent,/<b>replace<\/b>/);assert.equal(askCard(7).querySelector('b'),null);
@@ -144,10 +144,12 @@ const external=await fetch(new URL('/design/decide',process.argv[2]),{method:'PO
 await Promise.all([frame('log',note),frame('log',note)]);await waitFor(()=>!askCard(7));
 assert.equal(readCount(),beforeEvents+1,'assistant decision note did not refresh the card');
 await frame('log',note);await flush();assert.equal(readCount(),beforeEvents+1,'duplicate note reread assistant history');
+const progressTimers=[...timers.values()].filter(timer=>timer.ms===1000);assert.ok(progressTimers.length);
+for(let i=0;i<3;i++)for(const timer of progressTimers)timer.fn();
 card=askCard(1);
 card.querySelector('[data-assistant-decision="always"]').click();
 await waitFor(()=>!askCard(1));
-for(const [seq,decision] of [[2,'deny'],[3,'allow'],[5,'allow'],[6,'deny'],[8,'allow']]) {
+for(const [seq,decision] of [[2,'deny'],[3,'allow'],[4,'allow'],[5,'allow'],[6,'deny'],[8,'allow']]) {
  askCard(seq).querySelector(`[data-assistant-decision="${decision}"]`).click();await waitFor(()=>!askCard(seq));
  assert.ok(calls.some(c=>c.path==='/design/decide'&&c.body.seq===seq&&c.body.decision===decision));
 }

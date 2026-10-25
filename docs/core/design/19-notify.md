@@ -19,7 +19,7 @@ Task의 질문·막힘을 사람에게 보일지는 `engine.TaskHandedOver` 한 
 
 콘솔은 모든 등록 프로젝트의 `inbox`를 합쳐 보드 필터와 무관하게 보인다. 출처별 SSE base와 rows에는 시작 프로젝트뿐 아니라 외부 프로젝트의 inbox도 실으며, 행의 `project`·`project_name`으로 출처와 이름을 보인다. 같은 Goal·Task·대화 id나 사건 key가 프로젝트마다 반복될 수 있으므로 브라우저의 항목·포커스·임시 숨김 키는 `(project,key)`다. 처리·등록·대화 이동은 행의 출처로 가고, Task 상태 조회도 그 출처의 행만 사용한다. Telegram은 연결된 프로젝트만 다룬다.
 
-snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 넘김·한도(`maestro`), 명령 승인(`run_request`), 자가개선(`retro`), 등록 준비 설계(`design_ready`), 비서 분석(`handover`), 엔진 정지(`engine_stopped`), 인증 중단(`auth_paused`), 전송 실패(`push_failed`)와 반복 재기동 실패(`restart_failing`)·정상화(`restart_steady`) 행이 들어간다. 행은 종류에 따라 `kind`, `id`, `goal`, `task`, `seq`, `task_title`, `title`, `text`, `at`, `url`, `run`, `limit_seq`, `key`를 가진다. 대화로 이동하는 행은 `chat`을 가진다. 명령 승인 행의 `seq`는 승인 요청 사건 번호이며 `argv`도 담는다.
+snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 넘김·한도(`maestro`), 명령 승인(`run_request`), 자가개선(`retro`), 등록 준비 설계(`design_ready`), 비서 분석(`handover`), 엔진 정지(`engine_stopped`), 인증 중단(`auth_paused`), 전송 실패(`push_failed`), 착륙 확인(`landing_check`)과 반복 재기동 실패(`restart_failing`)·정상화(`restart_steady`) 행이 들어간다. 행은 종류에 따라 `kind`, `id`, `goal`, `task`, `seq`, `task_title`, `title`, `text`, `at`, `url`, `run`, `limit_seq`, `key`를 가진다. 대화로 이동하는 행은 `chat`을 가진다. 명령 승인 행의 `seq`는 승인 요청 사건 번호이며 `argv`도 담는다.
 
 종은 받은편지함을 열고 닫으며 개수는 보이는 행 수다. 개수 글자는 계속 갱신하되 0이면 숫자 배지를 숨기고, 양수이면 다시 보인다. 받은편지함과 종 밖을 누르면 닫히고 그 클릭의 원래 동작은 그대로 일어난다. Esc로 닫으면 포커스는 종으로 돌아간다. 열린 열 필터·메뉴·대화상자가 Esc를 먼저 소비하며, 받은편지함이 닫혀 있을 때 Esc는 포커스를 옮기지 않는다. 안쪽을 눌러도 닫히지 않지만 자가개선 카드의 상담 시작 창 열기와 등록 준비 설계의 대화 이동은 아래 규칙대로 닫는다. 종의 `aria-expanded`는 모든 여닫기 경로에서 열림 상태를 따른다. 여닫기는 한 함수에서 `hidden`과 `aria-expanded`를 함께 바꾸어 화면과 보조기기의 상태가 어긋나지 않게 한다.
 
@@ -34,11 +34,14 @@ snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 넘�
 | 자가개선 | 카드 전체가 받은편지함을 닫고 모델·추론 선택 창을 여는 버튼이다. `설계 시작`으로 확정해야 상담을 전송한다. |
 | 비서 분석 | 종류 이름은 `비서 분석`이다. Task 라벨과 답 앞 두 줄을 담은 카드 버튼은 받은편지함을 닫고 `/design/<chat>`으로 간다. 등록 버튼은 없다. |
 | 등록 준비 설계 | 종류 이름은 `설계 등록`이다. 제목·글을 담은 카드 버튼은 받은편지함을 닫고 `/design/<chat>`으로 간다. 형제 `등록` 버튼은 `/design/register`에 chat·goal·revision을 보내 즉시 등록한다. 버튼을 중첩하지 않는다. 성공 토스트는 `Goal <id>를 등록했습니다.`이며 warning은 덧붙이고 실패는 기존 오류 표시를 쓴다. |
+| 착륙 확인 | Goal마다 소비된 마지막 확인 결과를 보인다. 수정 Goal이 있으면 그 Goal의 `fix` Task 상세로 이동하고, 없으면 이동 없는 상태 행이다. |
 | 그 밖의 행 | 안전한 외부 URL이 있으면 링크, 없으면 상태를 표시한다. |
 
 비서 분석 행은 `TaskHandover`가 돌려준 현재 넘김 run의 `handover:<goal>/<task>:<run>` 키를 request id로 가진 첫 턴에 답·안내 또는 오류가 있고 대화가 남아 있을 때만 보인다. 행은 `kind:handover`, chat·goal·task, 같은 사건 key, title(Task 라벨), text(답 앞 두 줄, 답이 없으면 오류), at를 가진다. 넘김이 풀리거나 대화를 지우면 행이 빠진다. Telegram 전송·감추기와 대화 수명은 별개다.
 
 등록 준비 설계 행은 id `<chat>/<goal>`, chat·goal·revision, title(대화 제목), text `대화 <제목>에서 등록 준비가 된 설계가 있습니다.`, key `design-ready:<chat>/<goal>:r<revision>`을 가진다. 등록되거나 판본이 바뀌어 준비가 아니면 다음 snapshot에서 빠진다. 감추기는 다른 카드와 같은 dismiss이며 새 판본은 별도 키다.
+
+착륙 확인 행은 `kind: landing_check`, 확인한 Goal의 제목, run·완료 시각과 `landing-check:<goal>:<run>` 키를 가진다. 요청을 소비한 성공 run 또는 interrupted를 제외한 두 번째 실패 run만 대상이다. 실패 항목이 있으면 `실패 n개 · 수정 Goal <번호>를 등록했습니다`, 수정 Goal 자체의 재실패면 `다시 실패 n개 · 직접 확인이 필요합니다`, 등록 연결이 없으면 `수정 Goal을 등록하지 못했습니다`를 보인다. `manual` 항목은 `직접 볼 것: <최대 3개 이름>(외 n개)`, 두 번의 run 실패로 포기하면 `착륙 확인을 실행하지 못했습니다: <오류 첫 줄>`을 보인다. 해당 문구를 `·`로 잇고 `.theora/evidence/<goal>/check-<run>/` 경로를 붙인다. 항목 이름에 개행이 있어도 뒤따르는 항목·외 n개·증거 폴더를 잃지 않도록 착륙 확인 본문은 줄 수로 자르지 않고 요약 전체를 보인다. 수정 Goal이 있으면 그 Goal·Task를 이동 필드로 싣되 제목은 확인한 Goal의 것으로 유지한다. 모두 통과하고 사람 몫이 없으면 행이 없으며 Telegram으로는 보내지 않는다. 확인 실행과 수정 Goal 등록은 §12.10을 따른다.
 
 자가개선 카드를 누르면 전송하지 않고 받은편지함을 닫고 `설계 상담 시작` 창을 하나 연다. 설명은 `retro 카드 <id>를 상담할 모델과 추론을 고릅니다.`이며 모델 선택·추론 강도·안내 줄·오류 줄(`role="alert"`)과 [취소] [설계 시작]을 둔다. 포커스는 모델 선택으로 간다. 창을 열 때마다 `/api/settings`를 한 번 읽고 응답의 `design_model`을 초기값으로 쓴다. 이 값은 §20.2의 현재 쓸 수 있는 마지막 명시 선택이며, 없으면 reviewer 역할 첫 항목을 쓴다. 읽는 동안 또는 실패하면 `설계 시작`은 비활성이며 오류를 창에 보인다. 초기값과 reviewer 첫 항목이 모두 없으면 모델 선택 전까지 비활성이다. `취소`·Esc는 전송 없이 닫고 종으로 포커스를 돌린다. 선택은 창 안에서만 쓰고 설정이나 `/design/model`을 저장하지 않는다.
 
@@ -48,7 +51,7 @@ snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 넘�
 
 ### 19.3 감추기의 사건 키와 저장
 
-키가 이미 있는 행은 그대로 쓴다. 대표적으로 엔진 정지는 `engine-stopped:<stopped_at>`, 명령 승인은 `request:<goal>/<task>:<seq>`다. 나머지는 `kind·id·goal·task·run·text·발생값`을 NUL로 이어 sha256 앞 8바이트를 16자리 hex로 만든다.
+키가 이미 있는 행은 그대로 쓴다. 대표적으로 엔진 정지는 `engine-stopped:<stopped_at>`, 명령 승인은 `request:<goal>/<task>:<seq>`, 착륙 확인은 `landing-check:<goal>:<run>`이다. 착륙 확인의 수정 Goal 등록 여부나 표시 언어가 바뀌어도 같은 run은 같은 키를 유지한다. 나머지는 `kind·id·goal·task·run·text·발생값`을 NUL로 이어 sha256 앞 8바이트를 16자리 hex로 만든다.
 
 발생값은 `blocked`·`needs_input`이면 Maestro가 아닌 stage의 마지막 run id(없으면 0), 나머지는 `at`이다. Task 수정 시각은 제목·spec 편집에도 움직이고 같은 초의 재발생도 구분하지 못하므로 질문·막힘의 사건 기준으로 쓰지 않는다. Maestro run은 막힘을 다루는 관측이므로 성공·실패 모두 제외한다. 새 시도가 run을 하나도 열지 못하고 같은 사유로 다시 막히면 같은 사건으로 취급하지만 Task는 보드에 남는다.
 
@@ -105,7 +108,7 @@ Task 라벨은 `T-<n> | <제목>`, Goal 완료는 `✅ <접두>-<n> | <제목> �
 - Task 명령 승인 답장은 저장된 chat·message id로 요청을 찾고 `승인` 또는 `거부`의 모든 지원 언어 표현(`lang.All`)을 수용한다. 비서 승인의 `항상`도 같은 규칙을 쓴다. 보냈던 카드의 제목·끝줄도 모든 지원 언어로 판독하므로 전송 뒤 언어를 바꿔도 답장할 수 있다. 잘린 카드나 본문이 없는 답장은 콘솔 안내만 하고 결정하지 않는다. `ApproveRun` 성공 뒤 연결 프로젝트를 깨운다. 만료·기결정은 다시 실행하지 않고 안내한다.
 - 비서 분석(`handover-sent:`)·비서 출력(`assistant-out:<turn>`) 답장은 저장된 chat·message id로 해당 턴의 대화를 찾아 queue 입력으로 수용한다. 넘김 분석은 `handover:` request id로 대화를 찾는다. 대화 종류와 관계없이 `AcceptAssistantTelegram`이 대상 대화의 존재를 writer transaction에서 확인하고 `assistant-in:` 기록과 입력을 함께 저장하며 대기열 정지를 푼다. 삭제된 대화는 다시 만들지 않고 `이 대화는 삭제되었습니다`로 답한다. 수용한 입력의 답은 `assistant-out:`으로 한 번 보내며 그 출력에 답장해 계속할 수 있다. seed의 message id 0과 다른 chat의 기록은 답장 대상이 아니다.
 - ❓ 메시지 답장은 `TelegramQuestion`으로 원래 Task를 찾아 `Store.Answer(..., human)`로 기록한다. 이미 처리됐으면 그 사실을 답한다.
-- 답장이 아니고 `/`로 시작하지 않는 일반 글은 설정의 assistant 키 유무와 관계없이 `kind='telegram'` 대화의 queue 입력으로 수용한다. 호출자는 설정의 `assistant.mode`·`assistant.folders`(키가 없으면 `DefaultAssistant()` 값)를 전달한다. `TelegramChat`은 기존 대화를 읽고 없을 때만 쓰기 잠금 안에서 제목 `Telegram`과 전달한 기본 범위를 한 INSERT에 저장하므로 콘솔에서 삭제한 뒤 다음 글은 새 대화를 만든다. 기존 대화의 개별 범위는 설정 변경이나 새 입력·명령으로 덮지 않는다. `/compact`·`/reset`이 첫 입력인 경우와 입력 수용 transaction에서 대화를 다시 만드는 경우에도 같은 생성 규칙을 쓴다. 이 대화는 콘솔 목록에도 보인다. 출력·승인 요청·차단의 키는 각각 `assistant-out:<turn>`, `assistant-ask:<run>:<seq>`, `assistant-blocked:<run>:<seq>`로 유지한다. 출력은 대화 종류와 관계없이 `assistant-in:` 기록이 있는 Telegram 수용 입력만 보내고, 승인 요청·차단은 모든 대화의 run에서 보낸다. 승인 요청은 10분 유효하며 `승인`·규칙이 있을 때 `항상`·`거부` 답장을 원래 run·seq에 결정한다. 대화 실행·권한 정책은 §7·§13을 따른다.
+- 답장이 아니고 `/`로 시작하지 않는 일반 글은 설정의 assistant 키 유무와 관계없이 `kind='telegram'` 대화의 queue 입력으로 수용한다. 호출자는 설정의 `assistant.mode`·`assistant.folders`(키가 없으면 `DefaultAssistant()` 값)를 전달한다. `TelegramChat`은 기존 대화를 읽고 없을 때만 쓰기 잠금 안에서 제목 `Telegram`과 전달한 기본 범위를 한 INSERT에 저장하므로 콘솔에서 삭제한 뒤 다음 글은 새 대화를 만든다. 기존 대화의 개별 범위는 설정 변경이나 새 입력·명령으로 덮지 않는다. `/compact`·`/reset`이 첫 입력인 경우와 입력 수용 transaction에서 대화를 다시 만드는 경우에도 같은 생성 규칙을 쓴다. 이 대화는 콘솔 목록에도 보인다. 출력·승인 요청·차단의 키는 각각 `assistant-out:<turn>`, `assistant-ask:<run>:<seq>`, `assistant-blocked:<run>:<seq>`로 유지한다. 출력은 대화 종류와 관계없이 `assistant-in:` 기록이 있는 Telegram 수용 입력만 보내고, 승인 요청·차단은 모든 대화의 run에서 보낸다. 승인 요청은 `🔐 비서 승인 요청` 제목으로 보내며 `승인`·규칙이 있을 때 `항상`·`거부` 답장을 원래 run·seq에 결정한다. 시간 만료 없이 활성 run의 미답 턴에서 결정·닫음 note가 없을 때 유효하며, 사람 결정과 엔진 닫음은 같은 store 전이의 첫 기록 하나로 확정한다(§12.6). 콘솔은 닫힌 요청을 `만료 · 실행하지 않음`으로 보이고 남은 시간은 표시하지 않는다. Telegram 답장은 저장된 chat·message 연결로 요청을 찾은 뒤 제목보다 먼저 읽기 전용 상태를 확인하여 닫혔으면 `만료됨`, 사람이 결정했으면 `이미 처리됨`으로 답한다. 열린 요청만 잘린 카드 확인과 결정 수용 시 유효성 재검사를 거친다. 재시작으로 닫힌 옛 제목 카드도 상태부터 판정하며 옛 제목을 수용하는 별도 판독은 두지 않는다. 대화 실행·권한 정책은 §7·§13을 따른다.
 - `/compact`는 같은 Telegram 입력 수용 transaction 안에서 방 모델을 snapshot한 kind `compact` 턴과 중복 방지 키를 저장하고 대기열을 연다. 엔진이 §20.11대로 완료 턴을 접은 뒤 `압축했습니다 (<n>턴)`(실패하면 `압축하지 못했습니다.`)을 `assistant-out` 키로 보낸다. `/reset`은 §20.11대로 완료 턴에 표식을 찍고 checkpoint·오염을 비운 뒤 `대화 문맥을 초기화했습니다`를 보낸다. 두 명령 모두 기록·초안은 지우지 않는다.
 - 그 밖의 텍스트(다른 메시지에 대한 답장 포함)는 브리핑 요청이다. 같은 chat·message id는 중복 수용하지 않는다. 엔진이 stopped이면 저장하지 않고 `엔진이 꺼져 있어 담당자가 없습니다`와 상태를 즉시 답한다. 실행 중이면 저장하고 깨운다. chat별 최근 10분의 미완료 요청은 세 개까지이며 초과하면 `앞의 질문을 처리 중입니다`다.
 - 브리핑의 답·실패 또는 10분 경과 결과를 원문 message id에 답장으로 보낸다. 시간 초과는 `담당자가 답하지 못했습니다(시간 초과)`다. 전송 성공 뒤 `sent_at`을 기록하여 재전송을 막는다. briefer의 실행 계약은 §12를 따른다.

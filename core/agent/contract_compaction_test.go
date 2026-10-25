@@ -27,6 +27,7 @@ func TestCompaction(t *testing.T) {
 		{"CompactionFitsTargetWindow", checkCompactionFitsTargetWindow},
 		{"CompactionPercent", checkCompactionPercent},
 		{"CompactionSplitsDeltas", checkCompactionSplitsDeltas},
+		{"look delivery across compaction", checkLookCompaction},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -724,4 +725,71 @@ func compactionExchange(id string, size int) []codex.Item {
 
 func compactionPacket() []codex.Item {
 	return []codex.Item{{Kind: "message", Role: "user", Text: "packet"}}
+}
+
+func checkLookCompaction(t *testing.T) {
+	t.Run("pending images are protected independently", func(t *testing.T) {
+		image := codex.Image{Mime: "image/png", Data: []byte("protected bytes")}
+		items := compactionPacket()
+		items = append(items, codex.Item{Kind: "message", Role: "user", Text: lookHead + "look-1.png", Images: []codex.Image{image}})
+		items = append(items, compactionExchange("large", 700000)...)
+		items = append(items, codex.Item{Kind: "message", Role: "assistant", Text: "latest"})
+		plan, err := planCompaction(items, 300000, 2.4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, item := range plan.Suffix {
+			if reflect.DeepEqual(item.Images, []codex.Image{image}) {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("pending look removed before delivery")
+		}
+	})
+	s, _ := compactionSpec(t, 500000, 700000)
+	image := codex.Image{Mime: "image/png", Data: []byte("exact bytes across compaction")}
+	s.Look = func(context.Context, LookRequest) (string, codex.Image, error) { return "look-1.png", image, nil }
+	normal, deltas := 0, 0
+	s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
+		if CheckpointRequest(req) {
+			deltas++
+			for _, item := range req.Items {
+				if len(item.Images) > 0 {
+					t.Fatal("checkpoint received image bytes")
+				}
+			}
+			if deltas == 2 && !strings.Contains(req.Items[0].Text, "look-1.png을 보였다") {
+				t.Fatal("delivered image was not summarized as a name reminder")
+			}
+			return deltaResponse(`{"notes":["compacted"]}`), nil
+		}
+		normal++
+		switch normal {
+		case 1:
+			return response(call("look", `{"path":"screen.png"}`)), nil
+		case 2, 5:
+			return narrowWindow(300000)
+		case 3:
+			assertLookMessage(t, req.Items, "look", image)
+			if !checkpointMessage(req.Items[1]) {
+				t.Fatal("image request was not compacted")
+			}
+			return response(codex.Item{Kind: "message", Role: "assistant", Text: strings.Repeat("a", 400000)}, call("list_dir", `{"path":"."}`)), nil
+		case 4:
+			for _, item := range req.Items {
+				if len(item.Images) > 0 {
+					t.Fatal("successful response did not retire image")
+				}
+			}
+			return response(call("read_file", `{"path":"missing"}`)), nil
+		default:
+			return response(call("submit", `{"summary":"done","tests_run":[]}`)), nil
+		}
+	})
+	r, err := Run(t.Context(), s)
+	if err != nil || r.Kind != "submit" || normal != 6 || deltas != 2 {
+		t.Fatalf("kind=%s normal=%d deltas=%d err=%v", r.Kind, normal, deltas, err)
+	}
 }

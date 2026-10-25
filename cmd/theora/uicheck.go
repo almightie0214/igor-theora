@@ -67,6 +67,7 @@ type uicheck struct {
 	out, browser, evidence string
 	head                   string // names the current tree in a kept FAIL capture directory
 	calibrate              bool
+	port                   int
 	questions              []uicheckQuestion
 	judge                  liveJudge
 	capture                func(ctx context.Context, browser, url, png string, width, height int) error
@@ -80,22 +81,25 @@ func uicheckCommand(ctx context.Context, a arguments, out io.Writer) (int, error
 
 // The judge keeps its original settings source; only the captured console uses a private home.
 func (u uicheck) command(ctx context.Context, a arguments, metadata gitMetadata) (code int, err error) {
-	lines := func() []string { return u.reportLines(nil, 0, 0, 0) }
-	checkout, err := uicheckCheckout(ctx, a.project, metadata)
-	if err != nil {
-		return u.skip(lines(), err.Error())
-	}
-	u.evidence, u.head = checkout, uicheckHead(ctx, a.project, metadata)
-	cfg, err := config.Load(filepath.Join(checkout, ".theora", "config", "theora.json"))
-	if err != nil {
-		return u.skip(lines(), err.Error())
-	}
-	u.judge = runJudge(cfg).(liveJudge)
-	if u.browser == "" {
-		u.browser = uicheckBrowser()
-	}
-	if u.browser == "" {
-		return u.skip(lines(), "no headless browser")
+	u.port = a.serve
+	if u.port == 0 {
+		lines := func() []string { return u.reportLines(nil, 0, 0, 0) }
+		checkout, err := uicheckCheckout(ctx, a.project, metadata)
+		if err != nil {
+			return u.skip(lines(), err.Error())
+		}
+		u.evidence, u.head = checkout, uicheckHead(ctx, a.project, metadata)
+		cfg, err := config.Load(filepath.Join(checkout, ".theora", "config", "theora.json"))
+		if err != nil {
+			return u.skip(lines(), err.Error())
+		}
+		u.judge = runJudge(cfg).(liveJudge)
+		if u.browser == "" {
+			u.browser = uicheckBrowser()
+		}
+		if u.browser == "" {
+			return u.skip(lines(), "no headless browser")
+		}
 	}
 	home, err := os.MkdirTemp("", "theora-uicheck-home-")
 	if err != nil {
@@ -130,6 +134,18 @@ func (u uicheck) run(ctx context.Context) (int, error) {
 		return 2, err
 	}
 	defer func() { _ = s.Close() }()
+	if u.port != 0 {
+		address, stop, err := u.serve(ctx, s, tmp, "")
+		if err != nil {
+			return 2, err
+		}
+		defer stop()
+		if _, err := fmt.Fprintln(u.stdout, "uicheck: serving http://"+address+"/"); err != nil {
+			return 2, err
+		}
+		<-ctx.Done()
+		return 0, nil
+	}
 	captures := filepath.Join(tmp, "captures")
 	if u.out != "" {
 		captures = u.out
@@ -313,7 +329,7 @@ func (u uicheck) skip(lines []string, reason string) (int, error) {
 }
 
 func (u uicheck) serve(ctx context.Context, s *store.Store, project, css string) (string, func(), error) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(u.port)))
 	if err != nil {
 		return "", nil, err
 	}

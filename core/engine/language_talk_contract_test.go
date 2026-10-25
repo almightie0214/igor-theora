@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +30,7 @@ func TestLanguageTalk(t *testing.T) {
 	t.Run("compact notice", languageTalkCompact)
 	t.Run("registration", languageTalkRegistration)
 	t.Run("approval denied", func(t *testing.T) { languageTalkApproval(t, false) })
-	t.Run("approval expired", func(t *testing.T) { languageTalkApproval(t, true) })
+	t.Run("approval closed", func(t *testing.T) { languageTalkApproval(t, true) })
 	t.Run("MCP omission", languageTalkMCP)
 	t.Run("English stop", languageTalkStop)
 	designOK(t, lang.Save(home, "ko"))
@@ -177,19 +178,26 @@ func languageTalkRegistration(t *testing.T) {
 	}
 }
 
-func languageTalkApproval(t *testing.T, expired bool) {
+func languageTalkApproval(t *testing.T, closed bool) {
 	f, chat := newAssistantFixture(t)
 	f.writeSettings(`{"assistant":{"mode":"sandbox","folders":[],"rules":[{"kind":"run","target":["theora","status"],"outside":true,"action":"ask"}],"detect_threshold":0.8}}`)
 	clock := chatAskClock{testClock: f.clock, entered: make(chan struct{}), release: make(chan struct{})}
 	f.e.deps.Clock = clock
+	f.e.deps.Judge = &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
+		return nil, errors.New("judge unavailable")
+	}}
+	path := filepath.Join(f.dir, "action.txt")
 	turn := queueAssistant(t, f, chat, "show status")
 	output := make(chan string, 1)
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
+			if closed {
+				return response(toolCall("write_file", map[string]any{"path": path, "content": "not written"})), nil
+			}
 			return response(toolCall("run", map[string]any{"argv": []string{"theora", "status"}, "outside": true})), nil
 		}
 		for _, item := range req.Items {
-			if item.Kind == "function_call_output" && item.CallID == "run" {
+			if item.Kind == "function_call_output" {
 				output <- item.Output
 			}
 		}
@@ -197,15 +205,15 @@ func languageTalkApproval(t *testing.T, expired bool) {
 	})
 	designOK(t, f.e.startDesigner(f.ctx))
 	awaitSignal(t, f.waitCtx, clock.entered)
-	asks, err := f.db.PendingAssistantAsks(f.ctx, f.clock.Now())
+	asks, err := f.db.PendingAssistantAsks(f.ctx)
 	designOK(t, err)
 	if len(asks) != 1 {
 		t.Fatal(asks)
 	}
 	want := "user denied approval"
-	if expired {
-		f.clock.advance(10 * time.Minute)
-		want = "expired after 10 minutes"
+	if closed {
+		f.write("action.txt", "changed while waiting")
+		want = "target changed or the request was interrupted"
 	} else {
 		_, err = f.db.DecideAssistantAsk(f.ctx, asks[0].RunID, asks[0].Seq, "deny", "human", f.clock.Now())
 		designOK(t, err)
@@ -228,7 +236,7 @@ func languageTalkApproval(t *testing.T, expired bool) {
 			Output string
 		}
 		designOK(t, json.Unmarshal([]byte(event.Payload), &value))
-		if value.CallID == "run" {
+		if value.CallID == "run" || value.CallID == "write_file" {
 			found = true
 			talkEnglish(t, value.Output)
 			requireText(t, value.Output, want)

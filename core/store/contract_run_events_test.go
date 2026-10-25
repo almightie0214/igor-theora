@@ -20,11 +20,85 @@ func TestRunEvents(t *testing.T) {
 		{"RunAndEventRejections", checkRunAndEventRejections},
 		{"EventsAreAppendOnly", checkEventsAreAppendOnly},
 		{"CheckStage", checkCheckStage},
+		{"CheckRunReservation", checkCheckRunReservation},
+		{"CheckRunAtomic", checkCheckRunAtomic},
 		{"CheckQueue", checkCheckQueue},
 		{"CheckNotes", checkCheckNotes},
 		{"CheckOrder", checkCheckOrder},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkCheckRunReservation(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	ref := graph.TaskRef{GoalID: CheckGoal, ID: CheckTask}
+	if _, err := s.Task(ctx, ref); !errors.Is(err, ErrTaskNotFound) {
+		t.Fatalf("check task must be created lazily: %v", err)
+	}
+	addSeqGoal(t, s, seqGoal("g", "a"))
+	goal, goalErr := s.GoalBySeq(ctx, 5)
+	task, taskErr := s.TaskBySeq(ctx, 5)
+	if goalErr != nil || taskErr != nil || goal.ID != "g" || task.GoalID != "g" {
+		t.Fatalf("first human numbers changed: %+v %+v %v %v", goal, task, goalErr, taskErr)
+	}
+	checkCheckRunRepeated(t, s)
+	addSeqGoal(t, s, seqGoal("h", "b"))
+	goal, goalErr = s.GoalBySeq(ctx, 7)
+	task, taskErr = s.TaskBySeq(ctx, 7)
+	if goalErr != nil || taskErr != nil || goal.ID != "h" || task.GoalID != "h" {
+		t.Fatalf("repeated reservation consumed numbers: %+v %+v %v %v", goal, task, goalErr, taskErr)
+	}
+}
+
+func checkCheckRunRepeated(t *testing.T, s *Store) {
+	ctx := context.Background()
+	ref := graph.TaskRef{GoalID: CheckGoal, ID: CheckTask}
+	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
+	var previous int64
+	for range 2 {
+		id, err := s.StartCheckRun(ctx, Run{StartedAt: at, Worktree: "check-tree", BaseCommit: "main-head"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, err := s.LastRun(ctx, ref, "check")
+		want := Run{ID: id, GoalID: CheckGoal, TaskID: CheckTask, Stage: "check", Status: "running", StartedAt: at, Worktree: "check-tree", BaseCommit: "main-head"}
+		if err != nil || id <= previous || !reflect.DeepEqual(run, want) {
+			t.Fatalf("check run: %+v %v; want %+v", run, err, want)
+		}
+		previous = id
+	}
+	task, err := s.Task(ctx, ref)
+	if err != nil || task.Seq != 6 || task.Status != graph.Blocked || !strings.HasPrefix(task.BlockedReason, "closed:") {
+		t.Fatalf("reserved task: %+v %v", task, err)
+	}
+	goals, err := s.Goals(ctx)
+	if err != nil || len(goals) != 1 || goals[0].ID != "g" {
+		t.Fatalf("reserved goal visible: %+v %v", goals, err)
+	}
+}
+
+func checkCheckRunAtomic(t *testing.T) {
+	for _, table := range []string{"goals", "tasks", "runs"} {
+		t.Run(table, func(t *testing.T) {
+			s := newStore(t)
+			ctx := context.Background()
+			before := seqState(t, s)
+			if _, err := s.db.Exec(fmt.Sprintf(`CREATE TRIGGER reject_check BEFORE INSERT ON %s BEGIN SELECT RAISE(ABORT,'injected check failure'); END`, table)); err != nil {
+				t.Fatal(err)
+			}
+			if id, err := s.StartCheckRun(ctx, Run{StartedAt: time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)}); err == nil || id != 0 {
+				t.Fatalf("failed check run accepted: %d %v", id, err)
+			}
+			if after := seqState(t, s); after != before {
+				t.Fatalf("partial reservation remains: %s; before %s", after, before)
+			}
+			var runs int
+			if err := s.db.QueryRow("SELECT COUNT(*) FROM runs").Scan(&runs); err != nil || runs != 0 {
+				t.Fatalf("partial run remains: %d %v", runs, err)
+			}
+		})
 	}
 }
 

@@ -120,6 +120,8 @@ func TestRestart(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"RestartContinuesImplement", caseRestartContinuesImplement},
 		{"RestartInvalidMaterialResets", caseRestartInvalidMaterialResets},
+		{"LookSavedBeforeRequest", caseRestartLookSaved},
+		{"LookResponseSaved", caseRestartLookResponse},
 		{"RefreshTransparent", caseRestartRefreshTransparent},
 		{"RefreshBudgetBoundaries", caseRefreshBudgetBoundaries},
 		{"CauseCheck", caseCauseRestart},
@@ -231,6 +233,12 @@ func TestLandingCheck(t *testing.T) {
 		{"AlreadyDone", caseCheckAlreadyDone},
 		{"DefinitionReadFailure", caseCheckDefinitionReadFailure},
 		{"DefinitionAtMergedHead", caseCheckDefinitionAtMergedHead},
+		{"RunEvidence", caseCheckRunEvidence},
+		{"AppStart", caseCheckAppStart},
+		{"RunFailures", caseCheckRunFailures},
+		{"Reset", caseCheckReset},
+		{"LookAccess", caseCheckLookAccess},
+		{"ServeTimeout", caseCheckServeTimeout},
 	})
 }
 

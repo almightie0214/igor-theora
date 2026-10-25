@@ -110,6 +110,42 @@ func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64
 	return turnID, tx.Commit()
 }
 
+// The key identifies a forwarded answer, even when its source metadata later changes.
+func (s *Store) AddForwardChat(ctx context.Context, key string, input DesignTurnInput, at time.Time) (chat int64, turn int64, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer rollback(tx, &err)
+	err = tx.QueryRowContext(ctx, `SELECT chat_id,id FROM design_turns WHERE request_id=?`, key).Scan(&chat, &turn)
+	if err == nil {
+		return chat, turn, tx.Commit()
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, err
+	}
+	input.RequestID = key
+	if err = checkDesignChatScope(input.ScopeMode, input.ScopeFolders); err != nil {
+		return 0, 0, err
+	}
+	if err = checkDesignTurnInput(input); err != nil {
+		return 0, 0, err
+	}
+	chat, err = createDesignInputChat(ctx, tx, input, at)
+	if err != nil {
+		return 0, 0, err
+	}
+	hash, err := designRequestHash(chat, input)
+	if err != nil {
+		return 0, 0, err
+	}
+	turn, err = insertDesignTurn(ctx, tx, chat, input, hash, at)
+	if err != nil {
+		return 0, 0, err
+	}
+	return chat, turn, tx.Commit()
+}
+
 func (s *Store) AddHandoverChat(ctx context.Context, task graph.TaskRef, run int64, key, text string, attachment DesignAttachment, model, mode string, folders []string, at time.Time) (id int64, err error) {
 	if run == 0 {
 		return 0, nil
