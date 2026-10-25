@@ -99,7 +99,7 @@ func newEngineHost(logger *slog.Logger) (*engineHost, error) {
 	h.provider = newFileProviderState(filepath.Dir(home), filepath.Join(home, "data", "accounts.state"), logger, h.clock.Now)
 	h.provider.useStore(context.Background(), s)
 	h.slots.wake = h.Wake
-	h.replace.now, h.replace.wake = h.clock.Now, h.Wake
+	h.replace.now, h.replace.wake, h.replace.logger = h.clock.Now, h.Wake, logger
 	h.build = h.buildProject
 	h.checkUI = func(ctx context.Context) error {
 		return checkParentUIExecution(ctx, filepath.Dir(home), parentOptions{})
@@ -255,9 +255,11 @@ func (h *engineHost) include(ctx context.Context, key string, entry projectEntry
 	}
 	p, err := h.enter(ctx, key, entry)
 	if err != nil {
+		h.logProject(entry.Path, "enter_failed", err)
 		h.record(key, entry, "unavailable", err.Error())
 		return
 	}
+	h.logProject(entry.Path, "enter", nil)
 	h.projects[key] = p
 	h.record(key, entry, "running", "")
 }
@@ -474,6 +476,8 @@ func (h *engineHost) leave(key string, p *hostProject) {
 	if _, failed := h.failed[key]; !failed {
 		h.record(key, p.entry, "leaving", lang.Text(lang.Current(), "내보내는 중"))
 	}
+	project := p.entry.Path
+	h.logProject(project, "leave", nil)
 	p.left = make(chan error, 1)
 	go func() {
 		err := p.engine.Leave(context.Background())
@@ -487,7 +491,9 @@ func (h *engineHost) leave(key string, p *hostProject) {
 		if p.deps.Switch.BuildEnabled() && !p.deps.Switch.Pending() {
 			err = finishChild(context.Background(), p.deps, false, err)
 		}
-		p.left <- errors.Join(err, p.close())
+		err = errors.Join(err, p.close())
+		h.logProject(project, "left", err)
+		p.left <- err
 		h.signal()
 	}()
 }
@@ -498,7 +504,6 @@ func (h *engineHost) collect() {
 			select {
 			case err := <-p.left:
 				if err != nil {
-					h.logger.Warn("leave project", "project", p.entry.Path, "error", err)
 					h.failed[key] = err.Error()
 					h.record(key, p.entry, "unavailable", err.Error())
 				}
@@ -512,6 +517,7 @@ func (h *engineHost) collect() {
 		}
 		select {
 		case err := <-p.runDone:
+			h.logProject(p.entry.Path, "run_ended", err)
 			p.runDone <- err
 			h.failed[key] = fmt.Sprint(err)
 			h.record(key, p.entry, "unavailable", fmt.Sprint(err))
@@ -522,11 +528,11 @@ func (h *engineHost) collect() {
 }
 
 // CanSwitch can start builds, so only engines still accepting work may participate.
-func (h *engineHost) switchProjects() []hostSwitchEngine {
-	projects := []hostSwitchEngine{}
+func (h *engineHost) switchProjects() []hostSwitchProject {
+	projects := []hostSwitchProject{}
 	for _, key := range h.order {
 		if p := h.projects[key]; p != nil && p.left == nil {
-			projects = append(projects, p.engine)
+			projects = append(projects, hostSwitchProject{path: p.entry.Path, engine: p.engine})
 		}
 	}
 	return projects
@@ -560,6 +566,7 @@ func (h *engineHost) Run(ctx context.Context) (err error) {
 		}
 		select {
 		case <-ctx.Done():
+			h.checkShutdownSignal()
 			return ctx.Err()
 		case <-h.wake:
 			clear(h.failed)

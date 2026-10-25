@@ -138,6 +138,7 @@ func superviseChildren(ctx context.Context, cfg config.Config, args []string, op
 		}
 		if exit, cause, stopReason := parentExit(ctx, cfg.Project.Path, code, tail.data, err); stopReason != "" {
 			reason = stopReason
+			logChildExit(opts.logger, code, opts.clock.Now().Sub(start), "stop", stopReason)
 			return exit, cause
 		}
 		if nextCode, nextErr := replacement.next(ctx, cfg.Project.Path, opts, &state, &failures, code, opts.clock.Now().Sub(start), tail.data); nextCode != 0 {
@@ -284,6 +285,7 @@ func parentSteady(project string, opts parentOptions, state *parentState, replac
 
 func (r *parentReplacement) next(ctx context.Context, project string, opts parentOptions, state *parentState, failures *parentFailures, code int, elapsed time.Duration, data []byte) (int, error) {
 	if replacementFailed(code, r.old, elapsed) {
+		logChildExit(opts.logger, code, elapsed, "rollback", "")
 		state.ReplaceFailed = &parentReplaceFailed{Revision: r.head, Binary: opts.binary, Exit: code, Stderr: stderrEnd(data), At: opts.clock.Now().UTC().Format(time.RFC3339Nano)}
 		opts.logger.Warn("new child binary failed; returning to previous binary", "binary", opts.binary, "exit", code)
 		if err := r.rollback(opts.binary); err != nil {
@@ -294,15 +296,20 @@ func (r *parentReplacement) next(ctx context.Context, project string, opts paren
 			return 1, err
 		}
 	} else if code == 2 {
+		logChildExit(opts.logger, code, elapsed, "config", "")
 		return 2, nil
 	} else if code == 3 {
+		action := "restart"
 		if err := r.accept(ctx, opts.binary, opts); err != nil {
 			opts.logger.Warn("replacement not accepted; returning to requesting binary", "error", err)
 		} else if r.old != "" {
 			state.Installed = r.head
+			action = "replace"
 		}
+		logChildExit(opts.logger, code, elapsed, action, "")
 		failures.at = nil
 	} else {
+		logChildExit(opts.logger, code, elapsed, "retry", "")
 		if err := r.complete(opts.binary, opts); err != nil {
 			return 1, err
 		}

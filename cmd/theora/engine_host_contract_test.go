@@ -35,12 +35,14 @@ func TestEngineHost(t *testing.T) {
 	t.Run("events exclusion", caseEventsEngineLock)
 	t.Run("source startup correction", hostStartupFailure)
 	t.Run("shutdown signal meaning", caseHostShutdown)
+	t.Run("shutdown log", caseHostShutdownLog)
 	t.Run("integration rules marker", hostRulesMarker)
 	t.Run("forward chat lifetime", hostForwardLifetime)
 	t.Run("forward admission", hostForwardAdmission)
 }
 
 type hostModel struct {
+	logs      *hostLogBuffer
 	provider  *fileProvider
 	calls     chan codex.Request
 	cancelled chan string
@@ -61,13 +63,15 @@ func (p *hostModel) Complete(ctx context.Context, req codex.Request) (codex.Resp
 }
 
 func newHostFixture(t *testing.T) (*engineHost, *hostModel) {
+	logs := &hostLogBuffer{}
+	t.Cleanup(func() { logs.output(t.Failed(), t.Log) })
 	testHome(t)
-	h, err := newEngineHost(quietLogger())
+	h, err := newEngineHost(logs.logger())
 	designOK(t, err)
 	h.revision = func() string { return "" }
 	h.checkUI = func(context.Context) error { return nil }
-	model := &hostModel{provider: h.provider, calls: make(chan codex.Request, 10), cancelled: make(chan string, 10), exit: make(chan struct{})}
-	h.build = func(ctx context.Context, cfg config.Config, _ *slog.Logger) (engine.Deps, func() error, error) {
+	model := &hostModel{logs: logs, provider: h.provider, calls: make(chan codex.Request, 10), cancelled: make(chan string, 10), exit: make(chan struct{})}
+	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
 		if strings.Contains(filepath.Base(cfg.Project.Path), "not-repo") {
 			return engine.Deps{}, nil, errors.New("not a repository")
 		}
@@ -76,7 +80,7 @@ func newHostFixture(t *testing.T) (*engineHost, *hostModel) {
 			return engine.Deps{}, nil, err
 		}
 		role := engine.Role{Provider: "codex", Model: "fixture", ContextTokens: 200000}
-		deps := engine.Deps{Store: s, Git: hostGit{chatWriteGit: chatWriteGit{dir: cfg.Project.Path}}, Provider: model, Clock: chatWriteClock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}, Logger: quietLogger(),
+		deps := engine.Deps{Store: s, Git: hostGit{chatWriteGit: chatWriteGit{dir: cfg.Project.Path}}, Provider: model, Clock: chatWriteClock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}, Logger: logger,
 			ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts, HarnessContract: cfg.Project.HarnessContract,
 			Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role}, Revision: h.revision}
 		return deps, s.Close, nil

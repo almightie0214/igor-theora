@@ -10,6 +10,115 @@ import (
 	"time"
 )
 
+func hostSwitchCheckLog(t *testing.T) {
+	t.Run("head changes while locking", hostSwitchHeadLog)
+	for _, tc := range []struct {
+		name            string
+		projects        []hostSwitchProject
+		paths, verdicts []any
+		forced, ready   bool
+		err             string
+	}{
+		{name: "empty", paths: []any{}, verdicts: []any{}, ready: true},
+		{name: "safe and unsafe", projects: []hostSwitchProject{{path: "one", engine: &hostSwitchFixture{safe: true}}, {path: "two", engine: &hostSwitchFixture{}}}, paths: []any{"one", "two"}, verdicts: []any{"safe", "unsafe"}},
+		{name: "query error", projects: []hostSwitchProject{{path: "one", engine: &hostSwitchFixture{err: errors.New("query failed")}}, {path: "two", engine: &hostSwitchFixture{safe: true}}}, paths: []any{"one", "two"}, verdicts: []any{"error: query failed"}, err: "query failed"},
+		{name: "deadline", projects: []hostSwitchProject{{path: "one", engine: &hostSwitchFixture{}}}, paths: []any{"one"}, verdicts: []any{}, forced: true, ready: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := &hostLogBuffer{}
+			at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+			r := hostReplace{logger: logs.logger(), now: func() time.Time { return at }}
+			r.setSource("source")
+			source := r.project("source")
+			source.Ready("next")
+			source.Ready("next")
+			if tc.forced {
+				at = at.Add(3 * time.Minute)
+			}
+			ready, err := r.decide(contractContext(t), tc.projects)
+			if ready != tc.ready || (err != nil) != (tc.err != "") {
+				t.Fatal(ready, err)
+			}
+			if err != nil && err.Error() != tc.err {
+				t.Fatal(err)
+			}
+			rows := logs.records(t)
+			pending := hostLogIndex(t, rows, -1, map[string]any{"msg": "switch pending", "head": "next", "source": "source", "since": "2026-01-01T00:00:00Z", "level": "INFO"})
+			var wantError any
+			if tc.err != "" {
+				wantError = tc.err
+			}
+			check := hostLogIndex(t, rows, pending, map[string]any{"msg": "switch check", "head": "next", "forced": tc.forced, "projects": tc.paths, "verdicts": tc.verdicts, "ready": tc.ready, "error": wantError, "level": "INFO"})
+			if tc.ready {
+				hostLogIndex(t, rows, check, map[string]any{"msg": "switch decided", "head": "next", "forced": tc.forced, "projects": tc.paths, "level": "INFO"})
+			}
+			wantCount := 2
+			if tc.ready {
+				wantCount++
+			}
+			if len(rows) != wantCount {
+				t.Fatal("unexpected records", rows)
+			}
+			source.Ready("new head")
+			rows = logs.records(t)
+			hostLogIndex(t, rows, len(rows)-2, map[string]any{"msg": "switch pending", "head": "new head", "source": "source", "since": "2026-01-01T00:00:00Z"})
+		})
+	}
+}
+
+type hostSwitchWait struct {
+	hostSwitchFixture
+	locking chan struct{}
+	proceed chan struct{}
+}
+
+func (p *hostSwitchWait) LockSwitch() {
+	close(p.locking)
+	<-p.proceed
+	p.hostSwitchFixture.LockSwitch()
+}
+
+func hostSwitchHeadLog(t *testing.T) {
+	ctx := contractContext(t)
+	logs := &hostLogBuffer{}
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	r := hostReplace{logger: logs.logger(), now: func() time.Time { return at }}
+	r.setSource("source")
+	source := r.project("source")
+	source.Ready("first")
+	p := &hostSwitchWait{hostSwitchFixture: hostSwitchFixture{safe: true}, locking: make(chan struct{}), proceed: make(chan struct{}, 1)}
+	defer close(p.proceed)
+	done := make(chan error, 1)
+	go func() {
+		ready, err := r.decide(ctx, []hostSwitchProject{{path: "source", engine: p}})
+		if err == nil && !ready {
+			err = errors.New("safe project did not switch")
+		}
+		done <- err
+	}()
+	select {
+	case <-p.locking:
+	case <-ctx.Done():
+		t.Fatal("host did not try the project lock")
+	}
+	source.Ready("second")
+	p.proceed <- struct{}{}
+	select {
+	case err := <-done:
+		designOK(t, err)
+	case <-ctx.Done():
+		t.Fatal("host did not finish its switch check")
+	}
+	rows := logs.records(t)
+	first := hostLogIndex(t, rows, -1, map[string]any{"msg": "switch pending", "head": "first"})
+	second := hostLogIndex(t, rows, first, map[string]any{"msg": "switch pending", "head": "second"})
+	check := hostLogIndex(t, rows, second, map[string]any{"msg": "switch check", "head": "second", "ready": true, "projects": []any{"source"}, "verdicts": []any{"safe"}})
+	hostLogIndex(t, rows, check, map[string]any{"msg": "switch decided", "head": "second", "forced": false, "projects": []any{"source"}})
+	if len(rows) != 4 || !p.cancelled {
+		t.Fatal("decision did not match the locked project", rows, p.cancelled)
+	}
+}
+
 func hostRestartObservation(t *testing.T) {
 	h, calls := newHostBuildFixture(t)
 	calls.finish = true
@@ -52,7 +161,7 @@ func hostCancelledCandidate(t *testing.T) {
 		ctx, cancel := context.WithCancel(contractContext(t))
 		r := hostReplace{pending: true, since: at, now: func() time.Time { return at }}
 		x := &hostSwitchFixture{safe: true}
-		projects := []hostSwitchEngine{x}
+		projects := []hostSwitchProject{{path: "x", engine: x}}
 		if joined {
 			projects = nil
 		}
@@ -71,6 +180,7 @@ func TestHostReplace(t *testing.T) {
 	t.Run("source project", hostBuildSource)
 	t.Run("pending holds admission", hostPendingAdmission)
 	t.Run("cancelled pending candidate", hostCancelledCandidate)
+	t.Run("switch check log", hostSwitchCheckLog)
 	for _, tc := range []struct {
 		name       string
 		safe       bool
@@ -103,7 +213,7 @@ func TestHostReplace(t *testing.T) {
 			if tc.queryError {
 				y.err = errors.New("query failed")
 			}
-			ready, err := r.decide(contractContext(t), []hostSwitchEngine{x, y})
+			ready, err := r.decide(contractContext(t), []hostSwitchProject{{path: "x", engine: x}, {path: "y", engine: y}})
 			if ready != tc.want || (err != nil) != tc.queryError || x.cancelled != tc.want || y.cancelled != tc.want {
 				t.Fatal("switch was not atomic across projects", ready, err, x.cancelled, y.cancelled)
 			}
