@@ -3,7 +3,7 @@
 .project-table td,.usage-table td{overflow:hidden}
 .project-table small{white-space:nowrap}
 .project-table td:first-child>small{display:inline;color:var(--muted);margin-left:6px}
-.project-engine-state>small{display:inline;margin-left:6px}
+.project-engine-state>small,.project-goal-state>small{display:inline;margin-left:6px}
 .goal-title{height:auto;max-width:100%;padding:0;border:0;background:transparent;color:var(--accent-text);font-weight:600;text-align:left;text-decoration:none}
 .project-table th,.goal-table th,.usage-table th{height:32px}
 .goal-table{table-layout:fixed}
@@ -33,13 +33,15 @@ tr[data-project]:hover{background:var(--bg-hover)}
  .project-heading [data-detail-read]{display:block;min-height:44px;padding-block:12px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
  .project-heading [data-detail-read][aria-expanded=true]{white-space:normal;overflow-wrap:anywhere;overflow:visible}
  .project-heading .detail-state{grid-row:2;grid-column:1/-1;margin:0;min-height:28px;font-size:12px;white-space:nowrap;overflow-x:auto}
- .project-table .row-actions{flex-wrap:nowrap;overflow-x:auto;min-width:0}
+ .project-table td[data-col=detail]>.detail-actions{justify-content:flex-start;overflow-x:auto;scrollbar-width:none}
+ .project-table .row-actions{flex:none;flex-wrap:nowrap;max-width:none;justify-content:flex-start}
  .project-table .row-actions>*,.project-table .row-menu{flex:none}
+ .project-table td[data-col=detail] button{min-width:44px;min-height:44px}
  .project-table .project-engine-state{display:flex;align-items:center;gap:6px;white-space:nowrap;overflow-x:auto}
  .project-engine-state>small{flex:none;margin:0}
  .project-goal-state{display:flex;align-items:center;gap:6px;white-space:nowrap;overflow-x:auto}
  .project-goal-state>*{flex:none}
- .project-goal-state small{display:inline;margin:0}
+ .project-goal-state>small{margin:0}
  .goal-line [data-detail-read]{cursor:pointer;min-height:44px;padding-block:12px;line-height:20px}
  .goal-line [data-detail-read][aria-expanded=true]{white-space:normal;overflow-wrap:anywhere;overflow:visible}
  .panel-tabs{flex-wrap:nowrap;overflow-x:auto;margin-block:0}
