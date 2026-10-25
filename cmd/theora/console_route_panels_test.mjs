@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import {run,flush,move,$,document,rows,goals,V,apiOverrides,location,back} from './console_dom_fixture.mjs';
+import {run,flush,move,$,document,rows,goals,V,apiOverrides,location,back,mediaChange,push} from './console_dom_fixture.mjs';
 
 assert.notEqual(V.taskKey(rows[0]),V.taskKey(rows[1]));assert.notEqual(V.goalKey(goals[0]),V.goalKey(goals[1]));
 {
+ mediaChange('(width < 689px)',true);document.defaultView.innerWidth=390;
  await move('/tasks?view=status&project=B&q=Beta&page=2');
- const stage=$('stage');stage.bounds={width:600,height:800,bottom:0};
+ const stage=$('stage');stage.bounds={width:390,height:800,bottom:0};
  run('sizePanels()');
  const boardRow=()=>document.querySelector('#board tr[data-task="B/g/t"]');
  const row=boardRow();assert.ok(row,'the narrow board lost its row');
@@ -12,7 +13,23 @@ assert.notEqual(V.taskKey(rows[0]),V.taskKey(rows[1]));assert.notEqual(V.goalKey
  assert.equal($('detail').hidden,false);assert.equal($('content-wrap').inert,true,'a covering detail left the hidden list operable');
  assert.equal(run('state.selected'),'B/g/t');
  assert.equal(location.searchParams.get('project'),'B');assert.equal(location.searchParams.get('q'),'Beta');assert.equal(location.searchParams.get('page'),'2');
- $('detail-back').onclick();await flush();
+ assert.equal($('detail-back').getAttribute('aria-label'),'뒤로');
+ const title=()=>document.querySelector('#detail .detail-title');
+ assert.equal(title().getAttribute('aria-expanded'),'false');
+ title().click();assert.equal(title().getAttribute('aria-expanded'),'true');
+ title().click();assert.equal(title().getAttribute('aria-expanded'),'false');
+ title().focus();
+ for(const key of ['Enter',' ']) {
+  title().dispatchEvent({type:'keydown',key,preventDefault(){},stopPropagation(){}});
+  assert.equal(title().getAttribute('aria-expanded'),key==='Enter'?'true':'false');
+ }
+ title().click();title().focus();
+ const previous=rows[1].title;rows[1].title='Updated full Task title';await push();
+ assert.equal(title().textContent,rows[1].title);
+ assert.equal(title().getAttribute('aria-expanded'),'true','a refresh folded the title being read');
+ assert.equal(document.activeElement,title(),'a refresh lost title focus');
+ rows[1].title=previous;
+ $('detail-back').click();await flush();
  assert.equal($('detail').hidden,true);assert.equal($('content-wrap').inert,false);
  assert.equal(run('state.selected'),'');
  assert.equal(location.pathname,'/tasks');assert.equal(location.searchParams.get('project'),'B');assert.equal(location.searchParams.get('q'),'Beta');assert.equal(location.searchParams.get('view'),'status');assert.equal(location.searchParams.get('page'),'2');
@@ -25,8 +42,14 @@ assert.notEqual(V.taskKey(rows[0]),V.taskKey(rows[1]));assert.notEqual(V.goalKey
  run('board()');await flush();assert.equal($('content-wrap').inert,true,'a list repaint under a covering detail made it operable');
  $('close-detail').onclick();await flush();assert.equal($('content-wrap').inert,false);assert.equal(run('state.selected'),'');
  assert.equal(document.activeElement.dataset.task,'B/g/t');
+ mediaChange('(width < 689px)',false);document.defaultView.innerWidth=1440;
+ stage.bounds={width:1440,height:900,bottom:0};run('sizePanels()');
+ boardRow().click();await flush();
+ $('expand').click();assert.equal($('detail').classList.contains('expanded'),true);assert.equal($('content-wrap').inert,true);
+ $('expand').click();assert.equal($('detail').classList.contains('expanded'),false);assert.equal($('content-wrap').inert,false);
+ $('close-detail').click();await flush();assert.equal($('detail').hidden,true);assert.equal(document.activeElement,boardRow());
  delete stage.bounds;run('sizePanels()');
- console.log('PASS narrow detail: the covered list is inert to the repaint, the back button and browser back return the same scope/search/view/page with selection cleared and focus on the opener');
+ console.log('PASS narrow detail: title click/Enter/Space and refresh retain expanded reading and focus; wide expand/close retain focus; the covered list is inert to the repaint, the back button and browser back return the same scope/search/view/page with selection cleared and focus on the opener');
 }
 {
  const compare=(id,arms)=>({id,created_at:'2026-10-15T12:00:00Z',arms:arms.map(name=>({name,provider:'codex',model:'fixture'})),pairs:2,tasks:{total:2,done:1,running:0},summary:arms.map(name=>({arm:name,passed:1,n:2}))});
