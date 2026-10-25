@@ -24,7 +24,9 @@ func consoleSourceHost(t *testing.T) (*engineHost, string) {
 			"other": {Path: t.TempDir(), Status: "running"}, "source": {Path: source, Status: "running"},
 		}}
 	writeConsoleSourceRegistry(t, root, []projectEntry{{Name: "other", Path: h.states["other"].Path}, {Name: "source", Path: source}})
-	if err := writeParentState(parentState{Installed: "installed-head"}); err != nil {
+	binary, err := binaryEntry()
+	designOK(t, err)
+	if err := writeParentState(parentState{Binary: binary, Installed: "installed-head"}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := json.Marshal(executionEndpoint{PID: os.Getpid(), Address: "127.0.0.1:12345"})
@@ -56,7 +58,7 @@ func caseConsoleHostSource(t *testing.T) {
 	}{
 		{"different-ui-project", "source", true, nil},
 		{"source-handoff", "other", true, nil},
-		{"no-source", "", false, nil},
+		{"no-source", "", true, nil},
 		{"unrelated-installed-revision", "source", false, errors.New("not a descendant")},
 		{"source-git-failure", "source", false, errors.New("source git failed")},
 		{"relative-source", "relative", false, nil},
@@ -88,7 +90,7 @@ func caseConsoleHostSource(t *testing.T) {
 					t.Fatalf("next_ready=%v want=%t metadata calls=%d error=%v", row["next_ready"], tc.ready, calls, err)
 				}
 			}
-			if (calls > 0) != (tc.ready || tc.gitErr != nil) {
+			if (calls > 0) != (tc.key != "" && (tc.ready || tc.gitErr != nil)) {
 				t.Fatal("unexpected comparison calls", calls)
 			}
 			state, err := readEngineState()

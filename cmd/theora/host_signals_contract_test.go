@@ -30,7 +30,7 @@ func caseHostShutdown(t *testing.T) {
 	}{
 		{name: "halt", signal: "halt", code: 3},
 		{name: "halt with pending candidate", signal: "halt", pending: true, code: 3},
-		{name: "halt cleanup error", signal: "halt", badCandidate: true, code: 1},
+		{name: "halt project close error", signal: "halt", badCandidate: true, code: 1},
 		{name: "stop", signal: "stop"},
 		{name: "stop with pending candidate", signal: "stop", pending: true},
 		{name: "context cancellation"},
@@ -41,6 +41,13 @@ func caseHostShutdown(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, model, entry := hostShutdownFixture(t)
+			if tc.badCandidate {
+				build := h.build
+				h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
+					deps, close, err := build(ctx, cfg, logger)
+					return deps, func() error { return errors.Join(close(), errors.New("project close failed")) }, err
+				}
+			}
 			var elapsed atomic.Int64
 			at := h.clock.Now()
 			if tc.decided {
@@ -63,11 +70,7 @@ func caseHostShutdown(t *testing.T) {
 				}
 			}()
 			hostCall(t, model.calls)
-			if tc.badCandidate {
-				writeTestFile(t, h.binary+".new/occupied", "busy")
-			} else {
-				writeTestFile(t, h.binary+".new", "pending image")
-			}
+			writeTestFile(t, h.binary+".new", "pending image")
 			if tc.pending {
 				h.replace.project(strings.ToLower(entry.Path)).Ready("next")
 			}
@@ -211,7 +214,7 @@ func checkHostShutdownSummary(t *testing.T, rows []map[string]any, last int, sig
 		result = "failure"
 	}
 	if pending {
-		candidate = "removed"
+		candidate = "kept"
 	}
 	if kept {
 		cause, result, candidate = "switch", "restart", "kept"
@@ -317,7 +320,7 @@ func checkHostShutdown(t *testing.T, err error, binary string, entry projectEntr
 		}
 	}
 	_, err = os.Stat(binary + ".new")
-	if (badCandidate || keepCandidate) && err != nil || !badCandidate && !keepCandidate && !errors.Is(err, os.ErrNotExist) {
+	if err != nil {
 		t.Fatal("host shutdown candidate ownership", err)
 	}
 	s, err := store.Open(filepath.Join(entry.Path, ".theora", "data", "core.sqlite3"))

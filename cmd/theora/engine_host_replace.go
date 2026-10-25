@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"os"
 	"sync"
 	"time"
 
@@ -86,6 +88,15 @@ func (p hostProjectSwitch) Ready(head string) {
 		r.mu.Unlock()
 		return
 	}
+	r.offer(head)
+	r.mu.Unlock()
+	if r.wake != nil {
+		r.wake()
+	}
+}
+
+// Caller holds mu so a Ready cannot overtake a candidate inspection.
+func (r *hostReplace) offer(head string) {
 	changed := !r.pending || r.head != head
 	r.head = head
 	if !r.pending {
@@ -95,9 +106,38 @@ func (p hostProjectSwitch) Ready(head string) {
 	if changed {
 		r.logPending()
 	}
-	r.mu.Unlock()
-	if r.wake != nil {
-		r.wake()
+}
+
+func (h *engineHost) checkCandidate(ctx context.Context) {
+	requested := false
+	if h.signals != nil {
+		h.signals.consumeReplace()
+		requested = h.signals.takeReplace()
+	}
+	if h.binary == "" {
+		return
+	}
+	h.replace.mu.Lock()
+	defer h.replace.mu.Unlock()
+	read := h.binaryRevision
+	if read == nil {
+		read = readBinaryRevision
+	}
+	head, err := read(ctx, h.binary+".new")
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		h.logger.Warn("read replacement candidate", "error", err)
+		return
+	}
+	if skip := os.Getenv("THEORA_REBUILD_SKIP"); !h.candidateChecked && !requested && skip != "" && head == skip {
+		h.logger.Warn("replacement candidate skipped after failure", "head", head)
+		return
+	}
+	if head != h.revision() {
+		h.replace.offer(head)
+		h.Wake()
 	}
 }
 

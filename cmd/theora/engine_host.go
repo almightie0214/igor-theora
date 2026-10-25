@@ -44,34 +44,36 @@ type hostRestartState struct {
 
 // Membership is owned by Run; callbacks only publish observations or coalesced notices.
 type engineHost struct {
-	home, binary string
-	coldStart    int
-	startAll     bool
-	signals      *childSignals
-	clock        engine.Clock
-	logger       *slog.Logger
-	provider     *fileProvider
-	quota        *store.Store
-	judge        engine.Judge
-	projects     map[string]*hostProject
-	failed       map[string]string
-	order        []string
-	wake, notice chan struct{}
-	slots        hostSlots
-	replace      hostReplace
-	build        func(context.Context, config.Config, *slog.Logger) (engine.Deps, func() error, error)
-	checkUI      func(context.Context) error
-	revision     func() string
-	settingsMu   sync.RWMutex
-	settings     engine.Settings
-	version      uint64
-	cfg          config.Config
-	shared       []byte
-	reader       *settingsReader
-	stateMu      sync.Mutex
-	states       map[string]hostProjectState
-	coldDone     int
-	lastRestart  *hostRestartState
+	home, binary     string
+	coldStart        int
+	startAll         bool
+	signals          *childSignals
+	clock            engine.Clock
+	logger           *slog.Logger
+	provider         *fileProvider
+	quota            *store.Store
+	judge            engine.Judge
+	projects         map[string]*hostProject
+	failed           map[string]string
+	order            []string
+	wake, notice     chan struct{}
+	slots            hostSlots
+	replace          hostReplace
+	build            func(context.Context, config.Config, *slog.Logger) (engine.Deps, func() error, error)
+	checkUI          func(context.Context) error
+	revision         func() string
+	binaryRevision   func(context.Context, string) (string, error)
+	candidateChecked bool
+	settingsMu       sync.RWMutex
+	settings         engine.Settings
+	version          uint64
+	cfg              config.Config
+	shared           []byte
+	reader           *settingsReader
+	stateMu          sync.Mutex
+	states           map[string]hostProjectState
+	coldDone         int
+	lastRestart      *hostRestartState
 }
 
 func newEngineHost(logger *slog.Logger) (*engineHost, error) {
@@ -208,6 +210,10 @@ func (h *engineHost) update(ctx context.Context, wakeExisting bool) error {
 	h.order = order
 	h.stateMu.Unlock()
 	h.chooseSource(ctx)
+	if !h.candidateChecked {
+		h.checkCandidate(ctx)
+		h.candidateChecked = true
+	}
 	// No engine writes project snapshots until all cold markers and the host completion are durable.
 	h.stateMu.Lock()
 	if h.coldStart != 0 {
@@ -488,9 +494,6 @@ func (h *engineHost) leave(key string, p *hostProject) {
 				err = errors.Join(err, runErr)
 			}
 		}
-		if p.deps.Switch.BuildEnabled() && !p.deps.Switch.Pending() {
-			err = finishChild(context.Background(), p.deps, false, err)
-		}
 		err = errors.Join(err, p.close())
 		h.logProject(project, "left", err)
 		p.left <- err
@@ -569,6 +572,9 @@ func (h *engineHost) Run(ctx context.Context) (err error) {
 			h.checkShutdownSignal()
 			return ctx.Err()
 		case <-h.wake:
+			if h.signals.takeReplace() {
+				h.checkCandidate(ctx)
+			}
 			clear(h.failed)
 			if err := h.refresh(ctx); err != nil {
 				h.logger.Warn("refresh engine projects", "error", err)

@@ -34,6 +34,7 @@ type parentState struct {
 	Restarts          int                   `json:"restarts"`
 	LastExit          int                   `json:"last_exit"`
 	Installed         string                `json:"installed"`
+	Binary            string                `json:"binary"`
 	Revision          string                `json:"binary_revision"`
 	PID               int                   `json:"pid"`
 	StoppedAt         string                `json:"stopped_at,omitempty"`
@@ -101,6 +102,7 @@ func superviseChildren(ctx context.Context, cfg config.Config, args []string, op
 		opts.logger.Warn("binary cleanup failed", "error", cleanErr)
 	}
 	state := parentIdentity(opts.cold)
+	state.Binary = opts.binary
 	installed, probeErr := opts.revision(ctx, binary)
 	state.Installed = installed
 	if probeErr != nil {

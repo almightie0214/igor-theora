@@ -435,30 +435,7 @@ func (e *Engine) mergedReviewRun(ctx context.Context, task graph.Task) (int64, e
 	if err != nil {
 		return 0, err
 	}
-	attempt := 0
-	for i := len(runs) - 1; i >= 0; i-- {
-		run := runs[i]
-		if attempt == 0 {
-			if run.Stage != "merge" || run.Status != "succeeded" {
-				continue
-			}
-			var value mergeResult
-			if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
-				return 0, err
-			}
-			if value.New == task.MergedCommit {
-				attempt = run.Attempt
-			}
-			continue
-		}
-		if run.Attempt != attempt || run.Stage == "prepare" {
-			break
-		}
-		if run.Stage == "review" && run.Status == "succeeded" && run.ParentRun == 0 {
-			return run.ID, nil
-		}
-	}
-	return 0, nil
+	return store.MergedReviewRun(runs, task.MergedCommit)
 }
 
 func (e *Engine) taskGoalReview(ctx context.Context, task graph.Task) (*goalReviewResult, error) {

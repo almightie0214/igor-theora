@@ -19,10 +19,63 @@ import (
 
 func TestGoalReviewMissed(t *testing.T) {
 	t.Parallel()
+	t.Run("review-run-boundaries", checkMissedRunBoundaries)
 	for _, last := range []string{"t1", "t2", "pass", "ancestry-error"} {
 		t.Run(last, func(t *testing.T) {
 			t.Parallel()
 			checkGoalReviewMissed(t, last)
+		})
+	}
+}
+
+func checkMissedRunBoundaries(t *testing.T) {
+	review := store.Run{Attempt: 1, Stage: "review", Status: "succeeded"}
+	merge := store.Run{Attempt: 1, Stage: "merge", Status: "succeeded", Result: `{"new":"published"}`}
+	for _, tc := range []struct {
+		name string
+		runs []store.Run
+		want int
+		bad  bool
+	}{
+		{name: "matching-commit", runs: []store.Run{review, merge, {Attempt: 2, Stage: "review", Status: "succeeded"}, {Attempt: 2, Stage: "merge", Status: "succeeded", Result: `{"new":"other"}`}}, want: 1},
+		{name: "last-matching-merge", runs: []store.Run{review, merge, {Attempt: 2, Stage: "review", Status: "succeeded"}, {Attempt: 2, Stage: "merge", Status: "succeeded", Result: merge.Result}}, want: 3},
+		{name: "prepare-boundary", runs: []store.Run{review, {Attempt: 1, Stage: "prepare", Status: "succeeded"}, merge}},
+		{name: "attempt-boundary", runs: []store.Run{review, {Attempt: 2, Stage: "gate", Status: "succeeded"}, merge}},
+		{name: "independent-review", runs: []store.Run{review, {Attempt: 1, Stage: "review", Status: "succeeded", ParentRun: 1}, merge}, want: 1},
+		{name: "no-matching-merge", runs: []store.Run{review, {Attempt: 1, Stage: "merge", Status: "succeeded", Result: `{"new":"other"}`}}},
+		{name: "invalid-merge-json", runs: []store.Run{review, {Attempt: 1, Stage: "merge", Status: "succeeded", Result: `{`}}, bad: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			ids := []int64{0}
+			for _, run := range tc.runs {
+				run.GoalID, run.TaskID, run.Round, run.StartedAt = "g1", "t1", 1, f.clock.Now()
+				started := run
+				started.Status, started.Result = "", ""
+				id, err := f.db.StartRun(f.ctx, started)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := f.db.FinishRun(f.ctx, id, run.Status, "", run.Result, store.Usage{}, f.clock.Now()); err != nil {
+					t.Fatal(err)
+				}
+				ids = append(ids, id)
+			}
+			task := f.task("t1")
+			task.MergedCommit = "published"
+			got, err := f.e.goalReviewMissed(f.ctx, []goalReviewMerge{{Task: task, Files: []string{"t1.txt"}}}, []agent.Finding{{Severity: "blocking", File: "t1.txt"}})
+			if tc.bad {
+				if err == nil {
+					t.Fatalf("invalid merge JSON accepted: missed = %+v", got)
+				}
+				requireText(t, err.Error(), "unexpected end of JSON input")
+				return
+			}
+			want := []goalReviewMiss{{Finding: 1, Task: "t1", ReviewRun: ids[tc.want]}}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("missed = %+v, want %+v: %v", got, want, err)
+			}
 		})
 	}
 }
