@@ -162,8 +162,9 @@ func (e *Engine) ready(ctx context.Context, ready, candidates []graph.TaskRef, o
 	for {
 		e.stageMu.Lock()
 		plan := e.admissionPlan(candidates, occupied, limit, shared)
-		id := uncheckedDesign(ready, plan.Start, plan.Slots, checked)
+		selected, id := designSelection(ready, plan.Start, plan.Slots, checked)
 		if id == "" {
+			plan.Start = selected
 			plan, err := e.holdAdmission(ctx, plan)
 			e.stageMu.Unlock()
 			return plan, err
@@ -190,17 +191,19 @@ func (e *Engine) ready(ctx context.Context, ready, candidates []graph.TaskRef, o
 	}
 }
 
-func uncheckedDesign(ready, candidates []graph.TaskRef, slots int, checked map[string]bool) string {
+func designSelection(ready, candidates []graph.TaskRef, slots int, checked map[string]bool) ([]graph.TaskRef, string) {
+	var selected []graph.TaskRef
 	for _, group := range compareGroups(ready, candidates) {
 		if len(group) > slots {
 			continue
 		}
 		if id := group[0].GoalID; !checked[id] {
-			return id
+			return nil, id
 		}
+		selected = append(selected, group...)
 		slots -= len(group)
 	}
-	return ""
+	return selected, ""
 }
 
 func (e *Engine) dependencyReady(ctx context.Context) ([]graph.TaskRef, error) {

@@ -391,6 +391,12 @@ func caseDesignAdmissionIsolation(t *testing.T) {
 			checkDesignAdmissionIsolation(t, failed)
 		})
 	}
+	for _, changed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("deselection/hash_changed=%t", changed), func(t *testing.T) {
+			t.Parallel()
+			checkDesignDeselection(t, changed)
+		})
+	}
 }
 
 func checkDesignAdmissionIsolation(t *testing.T, failed bool) {
@@ -449,6 +455,83 @@ func checkDesignAdmissionIsolation(t *testing.T, failed bool) {
 	awaitSignal(t, f.waitCtx, entered)
 	if task := reviewTask(f, "g2", "g2"); task.Status != graph.Running || len(runsAt(f.runs("t1"), "prepare")) != 0 {
 		t.Fatal("설계 확인 실패가 다른 Goal의 실제 시작을 막음", task, f.runs("t1"))
+	}
+}
+
+func newDesignDeselection(t *testing.T, changed bool) *fixture {
+	f := newFixture(t, oneTask(), nil)
+	seedPublishedDesign(t, f, "Design A\n")
+	addExecutionGoal(t, f, "g2", []graph.Task{{ID: "g2", Touches: []string{"g2.txt"}}}, nil)
+	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g2","goal":{"design":"Design B\n"}}`), "human"); err != nil {
+		t.Fatal(err)
+	}
+	card, err := f.db.Goal(f.ctx, "g2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := f.e.designCommit(f.ctx, card, f.publishedHead())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.moveMain(head)
+	if err := f.db.SetGoalDesignPublished(f.ctx, card.ID, card.Design, store.DesignHash(card.Design)); err != nil {
+		t.Fatal(err)
+	}
+	if changed {
+		card.Design = "Changed B\n"
+		head, err = f.e.designCommit(f.ctx, card, head)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.git.(*fakeGit).moveRemote("main", head)
+	}
+	return f
+}
+
+func checkDesignDeselection(t *testing.T, changed bool) {
+	f := newDesignDeselection(t, changed)
+	activateExecution(t, f)
+	selectExecution(t, f, "project", "start", "")
+	f.e.deps.Limits.MaxParallelTasks = 1
+	calls := 0
+	f.e.deps.Git = publicationGit{Git: f.git, fetch: func(ctx context.Context, remote, branch string) (gitops.CommandResult, error) {
+		calls++
+		if calls == 1 {
+			selectExecution(t, f, "task", "stop", "g1/t1")
+		}
+		return f.git.Fetch(ctx, remote, branch)
+	}}
+	entered, _ := holdControlTask(f, "g2")
+	dispatch := make(chan struct{})
+	released := false
+	defer func() {
+		if !released {
+			close(dispatch)
+		}
+	}()
+	f.e.beforeAttempt = func() { <-dispatch }
+	f.tick()
+	if calls != 1 || len(f.e.active) != 0 || reviewTask(f, "g2", "g2").Attempt != 0 {
+		t.Fatal("선택 해제 뒤 미검증 Goal을 대체 dispatch함", calls, f.e.active)
+	}
+	close(dispatch)
+	released = true
+	f.tick()
+	if changed {
+		card, err := f.db.Goal(f.ctx, "g2")
+		if err != nil || card.DesignPublished != "" || len(f.e.active) != 0 {
+			t.Fatal("대체 후보의 다른 main 설계를 보류하지 않음", card, err, f.e.active)
+		}
+		designRetry(f)
+	}
+	awaitSignal(t, f.waitCtx, entered)
+	runs, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: "g2", ID: "g2"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepare := runsAt(runs, "prepare")
+	if len(prepare) != 1 || f.fileAt(f.treeHead(prepare[0].Worktree), "docs/design/g2.md") != "Design B\n" {
+		t.Fatal("대체 후보가 등록 설계의 base에서 시작하지 않음", runs)
 	}
 }
 
