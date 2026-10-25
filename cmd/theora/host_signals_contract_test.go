@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,20 +18,29 @@ import (
 
 func caseHostShutdown(t *testing.T) {
 	for _, tc := range []struct {
-		name, signal          string
-		pending, badCandidate bool
-		code                  int
+		name, signal           string
+		pending, badCandidate  bool
+		decided, keepCandidate bool
+		code                   int
 	}{
-		{"halt", "halt", false, false, 3},
-		{"halt with pending candidate", "halt", true, false, 3},
-		{"halt cleanup error", "halt", false, true, 1},
-		{"stop", "stop", false, false, 0},
-		{"stop with pending candidate", "stop", true, false, 0},
-		{"context cancellation", "", false, false, 0},
-		{"context cancellation with pending candidate", "", true, false, 0},
+		{name: "halt", signal: "halt", code: 3},
+		{name: "halt with pending candidate", signal: "halt", pending: true, code: 3},
+		{name: "halt cleanup error", signal: "halt", badCandidate: true, code: 1},
+		{name: "stop", signal: "stop"},
+		{name: "stop with pending candidate", signal: "stop", pending: true},
+		{name: "context cancellation"},
+		{name: "context cancellation with pending candidate", pending: true},
+		{name: "switch decision without signal", pending: true, decided: true, keepCandidate: true, code: 3},
+		{name: "stop after switch decision", signal: "stop", pending: true, decided: true},
+		{name: "interrupt after switch decision", pending: true, decided: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, model, entry := hostShutdownFixture(t)
+			var elapsed atomic.Int64
+			at := h.clock.Now()
+			if tc.decided {
+				h.replace.now = func() time.Time { return at.Add(time.Duration(elapsed.Load())) }
+			}
 			ctx, cancel := context.WithCancel(contractContext(t))
 			port, _, err := openExecutionPort(ctx, "", []string{"127.0.0.1:0"})
 			designOK(t, err)
@@ -56,16 +66,24 @@ func caseHostShutdown(t *testing.T) {
 			if tc.pending {
 				h.replace.project(strings.ToLower(entry.Path)).Ready("next")
 			}
-			hostSendShutdown(t, tc.signal, cancel)
+			if tc.decided {
+				elapsed.Store(int64(3 * time.Minute))
+				h.Wake()
+			} else {
+				hostSendShutdown(t, tc.signal, cancel)
+			}
 			select {
 			case <-model.cancelled:
 			case <-contractContext(t).Done():
 				t.Fatal("host worker was not cancelled")
 			}
+			if tc.decided && !tc.keepCandidate {
+				hostSendShutdown(t, tc.signal, cancel)
+			}
 			close(model.exit)
 			select {
 			case err := <-done:
-				checkHostShutdown(t, err, h.binary, entry, tc.code, tc.badCandidate)
+				checkHostShutdown(t, err, h.binary, entry, tc.code, tc.badCandidate, tc.keepCandidate)
 			case <-contractContext(t).Done():
 				t.Fatal("host did not join its worker")
 			}
@@ -74,7 +92,7 @@ func caseHostShutdown(t *testing.T) {
 	}
 }
 
-func checkHostShutdown(t *testing.T, err error, binary string, entry projectEntry, wantCode int, badCandidate bool) {
+func checkHostShutdown(t *testing.T, err error, binary string, entry projectEntry, wantCode int, badCandidate, keepCandidate bool) {
 	code, failure := runChild(context.Background(), "", err)
 	if code != wantCode || (failure != nil) != badCandidate {
 		t.Fatal("host lost shutdown meaning", code, failure)
@@ -85,7 +103,7 @@ func checkHostShutdown(t *testing.T, err error, binary string, entry projectEntr
 		}
 	}
 	_, err = os.Stat(binary + ".new")
-	if badCandidate && err != nil || !badCandidate && !errors.Is(err, os.ErrNotExist) {
+	if (badCandidate || keepCandidate) && err != nil || !badCandidate && !keepCandidate && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("host shutdown candidate ownership", err)
 	}
 	s, err := store.Open(filepath.Join(entry.Path, ".theora", "data", "core.sqlite3"))
