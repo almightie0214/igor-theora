@@ -384,6 +384,74 @@ func checkDesignGoalFetch(t *testing.T) {
 	}
 }
 
+func caseDesignAdmissionIsolation(t *testing.T) {
+	for _, failed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("fetch_error=%t", failed), func(t *testing.T) {
+			t.Parallel()
+			checkDesignAdmissionIsolation(t, failed)
+		})
+	}
+}
+
+func checkDesignAdmissionIsolation(t *testing.T, failed bool) {
+	f := newFixture(t, oneTask(), nil)
+	seedPublishedDesign(t, f, "Design A\n")
+	for _, id := range []string{"g2", "g3"} {
+		addExecutionGoal(t, f, id, []graph.Task{{ID: id, Touches: []string{"t1.txt"}}}, nil)
+	}
+	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g3","goal":{"design":"Design C\n"}}`), "human"); err != nil {
+		t.Fatal(err)
+	}
+	card, err := f.db.Goal(f.ctx, "g3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := f.e.designCommit(f.ctx, card, f.publishedHead())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.moveMain(head)
+	if err := f.db.SetGoalDesignPublished(f.ctx, card.ID, card.Design, store.DesignHash(card.Design)); err != nil {
+		t.Fatal(err)
+	}
+	if !failed {
+		card = designCard(t, f)
+		card.Design = "Design B\n"
+		head, err = f.e.designCommit(f.ctx, card, head)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.git.(*fakeGit).moveRemote("main", head)
+	}
+	calls := 0
+	f.e.deps.Git = publicationGit{Git: f.git, fetch: func(ctx context.Context, remote, branch string) (gitops.CommandResult, error) {
+		calls++
+		if failed && calls == 1 {
+			return gitops.CommandResult{}, errors.New("admission fetch denied")
+		}
+		return f.git.Fetch(ctx, remote, branch)
+	}}
+	entered, _ := holdControlTask(f, "g2")
+	release := make(chan struct{})
+	defer func() {
+		if release != nil {
+			close(release)
+		}
+	}()
+	arrival := release
+	f.e.beforeAttempt = func() { <-arrival }
+	f.tick()
+	if calls != 1 || f.e.active[taskKey{"g2", "g2"}] == nil || len(f.e.active) != 1 {
+		t.Fatal("보류 Goal의 touches가 다른 Goal을 막거나 대기 Goal을 fetch함", calls, f.e.active)
+	}
+	close(release)
+	release = nil
+	awaitSignal(t, f.waitCtx, entered)
+	if task := reviewTask(f, "g2", "g2"); task.Status != graph.Running || len(runsAt(f.runs("t1"), "prepare")) != 0 {
+		t.Fatal("설계 확인 실패가 다른 Goal의 실제 시작을 막음", task, f.runs("t1"))
+	}
+}
+
 func checkDesignWaitingSlots(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)

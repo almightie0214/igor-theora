@@ -129,10 +129,8 @@ func (e *Engine) executionGroup(ctx context.Context, group []graph.TaskRef) (boo
 	return err == nil && before.Generation == after.Generation, err
 }
 
-// Keep the stage snapshot through marking: an implement cannot advance into gate between these decisions.
-func (e *Engine) priorityAdmission(ctx context.Context, candidates []graph.TaskRef, occupied []graph.Task, limit int, shared []string) (graph.AdmissionPlan, error) {
-	e.stageMu.Lock()
-	defer e.stageMu.Unlock()
+// Called with stageMu held so the final plan and its effects share a stage snapshot.
+func (e *Engine) admissionPlan(candidates []graph.TaskRef, occupied []graph.Task, limit int, shared []string) graph.AdmissionPlan {
 	owners := make([]graph.PriorityOccupant, 0, len(occupied))
 	for _, task := range occupied {
 		owner := graph.PriorityOccupant{Task: ref(task)}
@@ -144,7 +142,10 @@ func (e *Engine) priorityAdmission(ctx context.Context, candidates []graph.TaskR
 		}
 		owners = append(owners, owner)
 	}
-	plan := graph.PriorityAdmission(candidates, owners, e.ctl.priority, e.ctl.groups, limit, shared)
+	return graph.PriorityAdmission(candidates, owners, e.ctl.priority, e.ctl.groups, limit, shared)
+}
+
+func (e *Engine) holdAdmission(ctx context.Context, plan graph.AdmissionPlan) (graph.AdmissionPlan, error) {
 	if len(plan.Stop) == 0 {
 		return plan, nil
 	}

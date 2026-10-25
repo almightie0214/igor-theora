@@ -113,15 +113,11 @@ func (e *Engine) admit(ctx context.Context) error {
 	if e.deps.Slots != nil {
 		limit = e.deps.Slots.Available()
 	}
-	plan, err := e.priorityAdmission(ctx, candidates, occupied, limit, limits.SharedPaths)
+	plan, err := e.ready(ctx, ready, candidates, occupied, limit, limits.SharedPaths)
 	if err != nil {
 		return err
 	}
-	selected, err := e.ready(ctx, ready, plan.Start, plan.Slots)
-	if err != nil {
-		return err
-	}
-	return e.startCandidates(ctx, ready, selected, plan.Slots)
+	return e.startCandidates(ctx, ready, plan.Start, plan.Slots)
 }
 
 // Admits the non-Task roles before the Task occupancy snapshot.
@@ -160,33 +156,51 @@ func touchWaitsAfterAdmit(candidates []graph.TaskRef, occupied []graph.Task, sta
 	return graph.TouchWaits(waiting, active, shared)
 }
 
-// Only selected groups need a fresh design observation, not work waiting for slots or touches.
-func (e *Engine) ready(ctx context.Context, ready, candidates []graph.TaskRef, slots int) ([]graph.TaskRef, error) {
+// Replan without rejected Goals before reserving touches or yielding occupied slots.
+func (e *Engine) ready(ctx context.Context, ready, candidates []graph.TaskRef, occupied []graph.Task, limit int, shared []string) (graph.AdmissionPlan, error) {
 	checked := map[string]bool{}
-	var selected []graph.TaskRef
+	for {
+		e.stageMu.Lock()
+		plan := e.admissionPlan(candidates, occupied, limit, shared)
+		id := uncheckedDesign(ready, plan.Start, plan.Slots, checked)
+		if id == "" {
+			plan, err := e.holdAdmission(ctx, plan)
+			e.stageMu.Unlock()
+			return plan, err
+		}
+		e.stageMu.Unlock()
+		goal, err := e.deps.Store.Goal(ctx, id)
+		if err != nil {
+			return graph.AdmissionPlan{}, err
+		}
+		valid, err := e.designOnMain(ctx, goal)
+		if err != nil {
+			return graph.AdmissionPlan{}, err
+		}
+		checked[id] = true
+		if !valid {
+			var eligible []graph.TaskRef
+			for _, candidate := range candidates {
+				if candidate.GoalID != id {
+					eligible = append(eligible, candidate)
+				}
+			}
+			candidates = eligible
+		}
+	}
+}
+
+func uncheckedDesign(ready, candidates []graph.TaskRef, slots int, checked map[string]bool) string {
 	for _, group := range compareGroups(ready, candidates) {
 		if len(group) > slots {
 			continue
 		}
-		id := group[0].GoalID
-		valid, seen := checked[id]
-		if !seen {
-			goal, err := e.deps.Store.Goal(ctx, id)
-			if err != nil {
-				return nil, err
-			}
-			valid, err = e.designOnMain(ctx, goal)
-			if err != nil {
-				return nil, err
-			}
-			checked[id] = valid
+		if id := group[0].GoalID; !checked[id] {
+			return id
 		}
-		if valid {
-			selected = append(selected, group...)
-			slots -= len(group)
-		}
+		slots -= len(group)
 	}
-	return selected, nil
+	return ""
 }
 
 func (e *Engine) dependencyReady(ctx context.Context) ([]graph.TaskRef, error) {
