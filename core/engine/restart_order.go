@@ -84,7 +84,7 @@ func checkRunLink(runs []store.Run, i int) error {
 	}
 	if prev.Stage == "implement" && run.Round < prev.Round {
 		trigger, err := fixTrigger(runs[:i])
-		if err != nil || trigger.Stage != run.Stage || trigger.Round != run.Round {
+		if err != nil || trigger.Round != run.Round || (trigger.Stage != run.Stage && !(trigger.Stage == "review" && run.Stage == "gate")) {
 			return fmt.Errorf("run %d has no fix trigger", run.ID)
 		}
 	}
@@ -188,6 +188,10 @@ func validAttemptStep(prev, run store.Run) bool {
 	}
 	if run.Round != prev.Round {
 		return false
+	}
+	// Review re-entry can require a fresh gate when the recorded inspection inputs have changed.
+	if run.Stage == "gate" && prev.Stage == "review" {
+		return true
 	}
 	if run.Stage == "review" && captureWithoutGate(prev) && prev.Status == "succeeded" {
 		return true

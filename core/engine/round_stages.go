@@ -1,16 +1,30 @@
 package engine
 
-import "context"
+import (
+	"context"
+	"strings"
+)
 
 // Startup-only routing; after these stages, fix rounds use the ordinary path and fresh run budgets.
-func (e *Engine) roundStages(ctx context.Context, a *attemptState) error {
+func (e *Engine) roundEntry(ctx context.Context, a *attemptState) (string, error) {
 	entry := a.entry
 	a.entry = ""
+	if entry == "review" {
+		return e.reviewEntry(ctx, a)
+	}
 	if entry == "" || entry == "implement" {
 		if err := e.stage(ctx, a, "implement", func() error { return e.implement(ctx, a) }); err != nil {
-			return err
+			return "", err
 		}
 		entry = "capture"
+	}
+	return entry, nil
+}
+
+func (e *Engine) roundStages(ctx context.Context, a *attemptState) error {
+	entry, err := e.roundEntry(ctx, a)
+	if err != nil {
+		return err
 	}
 	if entry == "capture" {
 		previous := a.candidate
@@ -74,6 +88,27 @@ func (e *Engine) captureForRound(ctx context.Context, a *attemptState) error {
 		result["gate"] = "absent"
 	}
 	return nil
+}
+
+func (e *Engine) reviewEntry(ctx context.Context, a *attemptState) (string, error) {
+	if a.packet.GateAbsent {
+		return "review", nil
+	}
+	passed, err := e.candidatePassed(ctx, a)
+	if err != nil {
+		return "", err
+	}
+	if !passed {
+		a.reviewPrior = nil
+		return "gate", nil
+	}
+	if prior := a.reviewPrior; prior != nil {
+		_, output, _ := strings.Cut(prior.conversation.Items[0].Text, "\nGate results:\n")
+		if !strings.HasPrefix(output, a.gateOutput+"\n\n# ") {
+			a.reviewPrior = nil
+		}
+	}
+	return "review", nil
 }
 
 func (e *Engine) roundGate(ctx context.Context, a *attemptState) error {

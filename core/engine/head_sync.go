@@ -169,21 +169,26 @@ func (e *Engine) checkHeadSync(ctx context.Context, a *attemptState) error {
 	return nil
 }
 
-func succeededCandidate(runs []store.Run, candidate string, checksKey ...string) bool {
-	for _, run := range runs {
-		if run.Stage == "gate" && !integrationGate(run) && run.Status == "succeeded" && run.CandidateCommit == candidate {
+func succeededCandidate(runs []store.Run, candidate string) bool {
+	return successfulCandidate(runs, candidate) != nil
+}
+
+func successfulCandidate(runs []store.Run, candidate string, checksKey ...string) *store.Run {
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := &runs[i]
+		if run.Stage == "gate" && !integrationGate(*run) && run.Status == "succeeded" && run.CandidateCommit == candidate {
 			if len(checksKey) == 0 {
-				return true
+				return run
 			}
 			var value struct {
 				ChecksKey string `json:"checks_key"`
 			}
 			if json.Unmarshal([]byte(run.Result), &value) == nil && value.ChecksKey == checksKey[0] {
-				return true
+				return run
 			}
 		}
 	}
-	return false
+	return nil
 }
 
 func (e *Engine) candidatePassed(ctx context.Context, a *attemptState) (bool, error) {
@@ -196,7 +201,19 @@ func (e *Engine) candidateChecksPassed(ctx context.Context, a *attemptState, can
 		return false, err
 	}
 	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
-	return succeededCandidate(runs, candidate, key), err
+	if err != nil {
+		return false, err
+	}
+	run := successfulCandidate(runs, candidate, key)
+	if run == nil {
+		return false, nil
+	}
+	var value struct{ Output string }
+	if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+		return false, err
+	}
+	a.gateOutput = value.Output
+	return true, nil
 }
 
 func candidateChecksKey(a *attemptState) (string, error) {

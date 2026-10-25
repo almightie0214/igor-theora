@@ -144,6 +144,13 @@ func TestGateTaskChecks(t *testing.T) {
 		t.Run("unchanged_"+mode, func(t *testing.T) { checkUnchangedChecks(t, mode) })
 	}
 	t.Run("packages", checkTaskCheckPackages)
+	for _, mode := range []string{"review_pass", "review_fail", "requestless_fix"} {
+		t.Run("restart_"+mode, func(t *testing.T) { checkTaskChecksRestart(t, mode) })
+	}
+	t.Run("earlier_results", checkEarlierCheckResults)
+	for _, check := range []string{"A", "B"} {
+		t.Run("reused_review_restart_"+check, func(t *testing.T) { checkReusedReviewRestart(t, check) })
+	}
 }
 
 func checkTaskChecks(t *testing.T, mode string) {

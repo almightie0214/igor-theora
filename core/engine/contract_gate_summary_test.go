@@ -2,12 +2,238 @@ package engine
 
 import (
 	"context"
-	"github.com/almightie0214/igor-theora/core/codex"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/graph"
 )
+
+func seedChecksReview(t *testing.T, mode string) *fixture {
+	f := newFixture(t, oneTask(), nil)
+	_, a := seedTaskImplementRun(t, f, "t1")
+	if err := f.e.implement(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	f.provider.set("t1/reviewer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if mode == "requestless_fix" {
+			return rejectReview(), nil
+		}
+		if n == 0 {
+			return response(codex.Item{Kind: "message", Role: "assistant", Text: "OLD CHECK CONTEXT"}), nil
+		}
+		cancel()
+		return codex.Response{}, ctx.Err()
+	})
+	a.entry = "capture"
+	err := f.e.roundStages(ctx, a)
+	if err == nil {
+		t.Fatal("fixture review did not stop")
+	}
+	if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
+		t.Fatal(err)
+	}
+	if mode == "requestless_fix" {
+		a.round = 2
+		if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return f
+}
+
+func checkTaskChecksRestart(t *testing.T, mode string) {
+	t.Parallel()
+	f := seedChecksReview(t, mode)
+	check := gateArgs("content", "t1.txt", "implemented\n")
+	if mode == "review_fail" {
+		check = gateArgs("fail")
+	}
+	patch, _ := json.Marshal(map[string]any{"id": "g1", "update": []any{map[string]any{"id": "t1", "checks": [][]string{check}}}})
+	if _, err := f.db.UpdateGoal(f.ctx, patch, "human"); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	if err := f.e.interruptOpenRuns(f.ctx, f.task("t1")); err != nil {
+		t.Fatal(err)
+	}
+	a, err := f.e.restartAttempt(f.ctx, f.task("t1"))
+	if err != nil || a == nil {
+		t.Fatalf("restart: %v", err)
+	}
+	reviewed := false
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		reviewed = true
+		rows := runsAt(f.runs("t1"), "gate")
+		if len(rows) != 2 || strings.Contains(requestText(req), "OLD CHECK CONTEXT") {
+			t.Fatalf("review reused old gate or conversation: gates=%d packet=%s", len(rows), requestText(req))
+		}
+		encoded, _ := json.Marshal(check)
+		requireText(t, requestText(req), "Task checks:\n- "+string(encoded), fmt.Sprintf(`read_output "gate-%d-2"`, rows[1].ID))
+		return passPacketReview(req), nil
+	})
+	err = f.e.roundStages(f.ctx, a)
+	if mode == "review_fail" {
+		if failure(err) != graph.GateFailed || reviewed {
+			t.Fatalf("failed updated check reached review: %v, reviewed=%v", err, reviewed)
+		}
+	} else if err != nil || !reviewed {
+		t.Fatalf("updated check review: %v, reviewed=%v", err, reviewed)
+	}
+	rows := runsAt(f.runs("t1"), "gate")
+	if len(rows) != 2 || rows[0].CandidateCommit != rows[1].CandidateCommit {
+		t.Fatal("updated checks did not run on the same candidate", rows)
+	}
+	if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	if _, err := f.e.restartAttempt(f.ctx, f.task("t1")); err != nil {
+		t.Fatalf("second restart after updated gate: %v", err)
+	}
+}
+
+func checkEarlierCheckResults(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	f.base = f.commit(map[string]string{"pkg/cause.go": "bad\n"})
+	f.moveMain(f.base)
+	f.e.deps.RunAllow = [][]string{{"fixture"}}
+	f.e.deps.Limits.MaxFixRounds = 3
+	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		check := gateArgs("content", "pkg/cause.go", "fixed\n")
+		if n == 1 {
+			check = append(check, "pkg/cause_test.go")
+		}
+		dispositions := []agent.Disposition{}
+		if n > 0 {
+			dispositions = append(dispositions, agent.Disposition{Finding: 1, Action: "rejected", Reason: "Candidate already meets the contract"})
+		}
+		return response(
+			toolCall("write_file", map[string]any{"path": "pkg/cause.go", "content": "fixed\n"}),
+			toolCall("write_file", map[string]any{"path": "pkg/cause_test.go", "content": "new regression\n"}),
+			toolCall("submit", map[string]any{"summary": "Check current candidate", "tests_run": []string{}, "dispositions": dispositions,
+				"adjacent": []agent.Adjacent{{File: "pkg/cause.go", Rule: "2a", Reason: "cause", Check: check}}})), nil
+	})
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n < 2 {
+			if n == 1 {
+				return rejectReview(1), nil
+			}
+			return rejectReview(), nil
+		}
+		rows := runsAt(f.runs("t1"), "gate")
+		if len(rows) != 2 || rows[0].CandidateCommit != rows[1].CandidateCommit {
+			t.Fatalf("fixture must reuse A after A and B on one candidate: %+v", rows)
+		}
+		if n == 2 {
+			var first struct{ Output string }
+			if err := json.Unmarshal([]byte(rows[0].Result), &first); err != nil {
+				t.Fatal(err)
+			}
+			requireText(t, requestText(req), "Adjacent base checks:\n- pkg/cause.go: [\"fixture\",\"content\",\"pkg/cause.go\",\"fixed\\n\"]", "Gate results:\n"+first.Output)
+			if strings.Contains(requestText(req), fmt.Sprintf(`read_output "gate-%d-`, rows[1].ID)) {
+				t.Error("packet references B instead of the reused A results")
+			}
+			return response(
+				toolCall("read_output", map[string]any{"call_id": fmt.Sprintf("gate-%d-1", rows[0].ID)}),
+				toolCall("read_output", map[string]any{"call_id": fmt.Sprintf("gate-%d-2", rows[0].ID)})), nil
+		}
+		requireText(t, req.Items[len(req.Items)-2].Output, fmt.Sprintf("gate-%d-1:", rows[0].ID), "gate expected corrected content, got bad")
+		requireText(t, req.Items[len(req.Items)-1].Output, fmt.Sprintf("gate-%d-2: 1 lines, showing 1-1", rows[0].ID))
+		return passReview(1), nil
+	})
+	f.done()
+	if f.provider.count("t1/reviewer") != 4 || f.task("t1").Attempt != 1 {
+		t.Fatal("A/B/A review did not complete in one attempt")
+	}
+}
+
+func checkReusedReviewRestart(t *testing.T, current string) {
+	t.Parallel()
+	tasks := oneTask()
+	tasks[0].Checks = [][]string{gateArgs("pass", "A")}
+	f := newFixture(t, tasks, nil)
+	_, a := seedTaskImplementRun(t, f, "t1")
+	if err := f.e.implement(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.stage(f.ctx, a, "capture", func() error { return f.e.captureForRound(f.ctx, a) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.roundGate(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	setReviewTaskChecks(t, f, a, "B")
+	if err := f.e.roundGate(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	setReviewTaskChecks(t, f, a, "A")
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			requireText(t, requestText(req), `["fixture","pass","A"]`)
+			return response(codex.Item{Kind: "message", Role: "assistant", Text: "REVIEW USED A"}), nil
+		}
+		cancel()
+		return codex.Response{}, ctx.Err()
+	})
+	a.entry = "review"
+	err := f.e.roundStages(ctx, a)
+	if err == nil {
+		t.Fatal("reused review was not interrupted")
+	}
+	if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
+		t.Fatal(err)
+	}
+	setReviewTaskChecks(t, f, a, current)
+	f.e = New(f.e.deps)
+	a, err = f.e.restartAttempt(f.ctx, f.task("t1"))
+	if err != nil || a == nil {
+		t.Fatalf("restart reused review: %v", err)
+	}
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		rows := runsAt(f.runs("t1"), "gate")
+		continued := strings.Contains(requestText(req), "REVIEW USED A")
+		if len(rows) != 2 || continued != (current == "A") {
+			t.Fatalf("wrong gate or inherited review: %s", requestText(req))
+		}
+		selected := rows[0]
+		if current == "B" {
+			selected = rows[1]
+		}
+		requireText(t, requestText(req), fmt.Sprintf("Task checks:\n- [\"fixture\",\"pass\",\"%s\"]", current), fmt.Sprintf(`read_output "gate-%d-2"`, selected.ID))
+		return passReview(), nil
+	})
+	if err := f.e.roundStages(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func setReviewTaskChecks(t *testing.T, f *fixture, a *attemptState, name string) {
+	patch, _ := json.Marshal(map[string]any{"id": "g1", "update": []any{map[string]any{"id": "t1", "checks": [][]string{gateArgs("pass", name)}}}})
+	if _, err := f.db.UpdateGoal(f.ctx, patch, "human"); err != nil {
+		t.Fatal(err)
+	}
+	a.task = f.task("t1")
+	if err := f.e.taskPacket(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func caseReadOutputGateResult(t *testing.T) {
 	t.Parallel()
