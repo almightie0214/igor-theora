@@ -12,7 +12,7 @@ await run('readPanels({tables:["projects"]})');await move('/projects');
 assert.equal(document.querySelector('header .release-chip'),null);
 for(const p of projects) {
  document.querySelector(`[data-project="${p.id}"]`).click();await flush();
- const panel=$('page-detail-body');
+ const panel=$('page-detail');
  assert.equal($('page-detail').hidden,false);
  assert.equal(panel.querySelector('.detail-context'),null);
  assert.equal(panel.querySelectorAll('h2').length,1);
@@ -60,13 +60,38 @@ console.log('PASS panel heads: one project h2 on both tabs, no context row; Goal
 console.log('PASS Goal card summary/id fallback, issue wait and failed issue close');
 {
  const back=F.back;
+ F.mediaChange('(width < 689px)',true);document.defaultView.innerWidth=390;
  await move('/projects');
  const listRow=id=>document.querySelector(`[data-project="${id}"]`);
  const opener=listRow('B');
  opener.click();await flush();
  assert.equal($('page-detail').hidden,false);assert.equal(run('state.projectDetail'),'B');
  assert.equal(run("location.pathname"),'/projects','the opened panel left its list address');
- const stage=$('stage');stage.bounds={width:600,height:800,bottom:0};run('sizePanels()');
+ const stage=$('stage');stage.bounds={width:390,height:800,bottom:0};run('sizePanels()');
+ assert.equal(document.querySelector('[data-page-back]').getAttribute('aria-label'),'뒤로');
+ const heading=$('page-detail-heading').querySelector('[data-detail-read]');
+ assert.equal(heading.textContent,projects.find(p=>p.id==='B').name);
+ assert.equal(heading.getAttribute('aria-expanded'),'false');
+ heading.click();assert.equal(heading.getAttribute('aria-expanded'),'true');
+ heading.click();assert.equal(heading.getAttribute('aria-expanded'),'false');
+ for(const key of ['Enter',' ']) {
+  heading.dispatchEvent({type:'keydown',target:heading,key,preventDefault(){},stopPropagation(){}});
+  assert.equal(heading.getAttribute('aria-expanded'),key==='Enter'?'true':'false');
+ }
+ const summary=$('project-goal-g').querySelector('small [data-detail-read]');
+ summary.click();assert.equal(summary.getAttribute('aria-expanded'),'true');
+ summary.click();assert.equal(summary.getAttribute('aria-expanded'),'false');
+ const taskless=$('project-goal-empty').querySelector('strong [data-detail-read]');
+ taskless.click();assert.equal(taskless.getAttribute('aria-expanded'),'true');
+ taskless.click();assert.equal(taskless.getAttribute('aria-expanded'),'false');
+ heading.click();heading.focus();summary.click();
+ const project=projects.find(p=>p.id==='B'), name=project.name;
+ project.name=name+' updated';await run('readPanels({tables:["projects"]})');run('paintPagePanel()');
+ const updated=$('page-detail-heading').querySelector('[data-detail-read]');
+ assert.equal(updated.textContent,project.name);
+ assert.equal(updated.getAttribute('aria-expanded'),'true');assert.equal(document.activeElement,updated);
+ assert.equal($('project-goal-g').querySelector('small [data-detail-read]').getAttribute('aria-expanded'),'true');
+ project.name=name;
  assert.equal($('content-wrap').inert,true,'a narrow project panel left its covered list operable');
  document.querySelector('[data-page-back]').click();await flush();
  assert.equal($('page-detail').hidden,true);assert.equal(run('state.projectOpen'),false);
@@ -78,7 +103,15 @@ console.log('PASS Goal card summary/id fallback, issue wait and failed issue clo
  assert.equal($('page-detail').hidden,true,'browser back did not leave the project panel');assert.equal(run('state.projectOpen'),false);
  assert.equal(run("location.pathname"),'/projects','browser back left the list');
  assert.equal(document.activeElement,listRow('B'),'browser back lost the panel opener');
+ F.mediaChange('(width < 689px)',false);document.defaultView.innerWidth=1440;
+ stage.bounds={width:1440,height:900,bottom:0};
  listRow('A').click();await flush();assert.equal(run('state.projectDetail'),'A');
+ document.querySelector('[data-page-expand]').click();
+ assert.equal($('page-detail').classList.contains('expanded'),true);
+ assert.equal($('content-wrap').inert,true);
+ document.querySelector('[data-page-expand]').click();
+ assert.equal($('page-detail').classList.contains('expanded'),false);
+ assert.equal($('content-wrap').inert,false);
  document.querySelector('[data-page-close]').click();await flush();
  assert.equal($('page-detail').hidden,true);assert.equal(run("location.pathname"),'/projects');
  assert.equal(document.activeElement,listRow('A'));

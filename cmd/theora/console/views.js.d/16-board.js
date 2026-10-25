@@ -80,7 +80,7 @@ export function detailFacts(task) {
   const context=[task.project_name?esc(task.project_name):'',`<span class="mono">${esc(goalLabel({project:task.project,seq:task.goal_seq,id:task.goal}))}</span>`,esc(task.goal_title)].filter(Boolean).join(' · ');
   const hash=task.merged_commit||'', status=taskStatus(task);
   const done=task.status==='done'?`<p class="detail-done muted"><span class="mono" title="${esc(hash)}">Commit ${esc(hash.slice(0,12)||'—')}</span><span> ${esc(t('완료'))} ${timeTag(task.updated_at)}</span></p>`:'';
-  return `<div data-user class="detail-context">${context}</div><div class="detail-title-line"><h2 data-user class="detail-title">${esc(task.title||taskLabel(task))}</h2><span class="mono muted">${esc(taskLabel(task,false))}</span></div><div class="detail-state"><span class="status-tag ${esc(status)}">${esc(statusName(status))}</span><span>${processText(task.attempt,task.round)}</span></div>${done}`;
+  return `<div class="detail-title-line"><h2><span data-user class="detail-title" data-detail-read role="button" tabindex="0" aria-expanded="false">${esc(task.title||taskLabel(task))}</span></h2><span data-user class="mono muted">${esc(taskLabel(task,false))}</span></div><div class="detail-meta"><div data-user class="detail-context"><span class="detail-path">${context}</span></div><div class="detail-state"><span class="status-tag ${esc(status)}">${esc(statusName(status))}</span><span>${processText(task.attempt,task.round)}</span></div>${done}</div>`;
 }
 export function detailActions(task) {
   const run=(task.status!=='blocked'||task.execution?.selected)?taskExecution(task,true):'';

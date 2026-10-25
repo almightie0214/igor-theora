@@ -51,7 +51,7 @@ Go 직접 의존은 §2.2의 허용 목록(세 모듈)의 부분집합이다. �
 
 | 파일 | 실제 실행 경계 |
 | --- | --- |
-| `core/gitops/smoke_test.go` | 병합 commit·충돌 표식·worktree·ref CAS·push 거절·crash 뒤 디스크 상태, `WithBranch`·`InspectProject`. 실제 git 스모크는 테스트 열 개 이하. |
+| `core/gitops/smoke_test.go` | 병합 commit·충돌 표식·worktree·ref CAS·push 거절·crash 뒤 디스크 상태, `WithBranch`·`InspectProject`·`BuildChanged`. 실제 git 스모크는 테스트 열 개 이하. |
 | `core/engine/fake_git_contract_test.go` | 가짜 결과 종류(commit·parent·ff/no-ff/충돌·CAS 실패·push 거절·파일 없음·빈 후보·dirty)마다 같은 시나리오를 가짜와 실제 `gitops.Repo`에 돌려 결과 일치를 확인. 일반 fixture의 `Deps.Git`은 `fake_git_test.go`의 기록형 가짜만 사용. |
 | `core/gate/process_test.go` | 실행기의 deadline·process tree 종료. |
 | `core/agent/boundary_test.go` | §7.3의 실제 디렉터리 링크 경계. 다른 agent 도구 실행은 가짜 실행기. |

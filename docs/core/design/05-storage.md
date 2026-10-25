@@ -10,6 +10,7 @@ Goal 우선순위 목록은 `goals.priority`에 저장하며 없는 순위는 �
 CREATE TABLE IF NOT EXISTS goals (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, spec TEXT NOT NULL,
   summary TEXT NOT NULL DEFAULT '',
+  defect_of TEXT NOT NULL DEFAULT '',
   stopped INTEGER NOT NULL DEFAULT 0,
   priority INTEGER NOT NULL DEFAULT 0 CHECK (priority >= 0),
   first_request_order INTEGER NOT NULL DEFAULT 0 CHECK (first_request_order >= 0),
@@ -165,6 +166,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 | `task_edges.from_goal`·선행 FK | 열이 없으면 `task_edges_next`로 재구성. `from_goal=goal_id`로 복사하고 선행 FK를 `(from_goal,from_task)`로 설정 | FK OFF → transaction → FK ON. 첫 쓰기 뒤 재검사, 충돌 후 열이 있으면 성공 |
 | `judge_usage.purpose` CHECK | `memory`가 없으면 schema 정의의 `judge_usage_next`로 복사·DROP·RENAME | transaction 첫 쓰기로 직렬화하고 CHECK 재검사. 행·id·AUTOINCREMENT 다음 id 유지, 충돌 후 CHECK가 있으면 성공 |
 | `goals.summary`·`design`·`issue`·`pr`·`landed_commit` | 없는 열에 각각 `TEXT NOT NULL DEFAULT ''`·`TEXT NOT NULL DEFAULT ''`·`INTEGER NOT NULL DEFAULT 0`·`INTEGER NOT NULL DEFAULT 0`·`TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
+| `goals.defect_of` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가. 별도 백필 없음 | 중복 열 허용 |
 | `goals.seq`·`tasks.seq` | 없는 `INTEGER` 열 추가. NULL 행만 현재 최댓값 뒤에서 Goal `(created_at,rowid)`, Task `(Goal seq,created_at,rowid)` 순으로 채움. `goals_seq`·`tasks_seq` unique index 생성 | 열 추가는 중복 허용. 예약 행 생성 뒤 최댓값·대상 조회 전에 `BEGIN IMMEDIATE`, 채움·두 인덱스는 함께 commit |
 | `tasks.allowed` | 없으면 `TEXT NOT NULL DEFAULT '[]'` 추가 | 중복 열 허용 |
 | `tasks.compare`·`reverts` | 없으면 각각 `TEXT NOT NULL DEFAULT ''` 추가. 별도 백필 없음 | 중복 열 허용 |
@@ -220,6 +222,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 
 - Task 전이는 §4의 순수 전이 판정과 store 적용 메서드를 지난다. answer·retry·close·update·grant·tell은 메서드 하나가 transaction 하나이며, 전이 검증·관련 note를 함께 저장한다. `by`는 Answer에서 human·maestro, 나머지 호출자 표시를 받는 동작에서는 human·maestro·designer·engine이다. 이 동작들의 현재 시각은 store가 `time.Now`로 잡는다. `operator_answer`(+by)는 질문 run에, `operator_action`은 영향 Task의 최근 run에 같은 transaction으로 남긴다. 기록할 run이 없는 Task에는 action note를 만들지 않는다.
 - Goal·Task의 slug가 키이고 `seq`는 프로젝트별 표시 번호다. `AddGoal`의 INSERT 안에서 `COALESCE(MAX(seq),0)+1`로 정하며 Task는 입력 JSON 순서대로 받는다. 번호는 close·retry·update에서 다시 쓰지 않는다. 새 DB는 예약 Goal briefer·designer·retro·lanes가 G-1~4/T-1~4를 먼저 받아 첫 사용자 Goal은 G-5다. `summary`는 Goal의 짧은 설명이다. `AddGoalTx`·`UpdateGoalTx`는 같은 쓰기를 호출자의 transaction 안에서 하므로 초안 등록이 Goal 쓰기와 등록 결과를 함께 commit하거나 함께 되돌릴 수 있다. 기존 `AddGoal`·`UpdateGoal`은 그 tx 변형을 감싼다.
+- `goals.defect_of`는 결함 수정 대상 `<goal>/<task>` 또는 빈 문자열이다. 등록·갱신의 writer transaction에서 등록된 비예약 Goal의 done Task인지 검사하며 그 밖은 `defect_of_unknown`으로 거부한다. 빈 문자열은 포인터가 없음을 뜻하고 갱신에서 지우는 값이다. 자동 결함 분류나 의존 edge는 만들지 않는다.
 - `tasks.touches`·`allowed`는 JSON 배열로 저장하며 생략값은 `[]`다. 경로 판정은 §4·§3.5 참고. `brief`는 JSON 원문을 그대로 저장한다. `compare`는 빈 문자열(일반 Task) 또는 `{source,pair,base,arm,role}` JSON 원문이며 `UpdateGoal`은 바꾸지 않는다. engine은 이를 unmarshal하고 실패하면 해당 attempt의 internal_error로 처리한다. 내부 `reverts`는 되돌릴 `<goal>/<task>` 또는 빈 문자열이며 등록 때만 쓰고 조회한다. Goal JSON·update patch·show 카드에는 노출하지 않아 사람이 파일로 되돌림 Task를 지정하거나 변경하지 못하게 한다.
 - `task_edges.goal_id`는 받는 Task의 Goal, `from_goal`은 선행 Task의 Goal이다. 양쪽 FK로 등록된 Task만 가리킨다. 의존 변경의 등록 검증·교차 Goal 사이클 거부는 같은 쓰기 transaction 안에서 이루어진다(§4).
 - `SetGoalStopped`는 실제 변경 때만 true다. 없는 Goal·`theora-` 예약 Goal은 `ErrGoalUnknown`, 모든 Task가 done·closed인 Goal은 `ErrGoalFinished`다. `theora-compare-`는 허용하며 비교 선택·명령 세대도 같은 transaction에서 바꾼다. 실행 선택·자동시작의 등록 경계는 §4 참고.

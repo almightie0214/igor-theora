@@ -8,7 +8,8 @@
 | `cmd/affected/` | gate의 affected 패키지 선택기. 표준 라이브러리만 쓴다 (§6). |
 | `cmd/gatetest/` | 선택된 Go 테스트 묶음 실행·진행 출력 (§6). |
 | `cmd/structurecheck/`·`internal/structurecheck/` | Go 구조 검사 CLI와 구현. 제품 패키지가 import하지 않고 gate가 명령으로 실행한다. |
-| `core/config/` | 설정 로드·검증·기본값·부분 저장 (§11). |
+| `contracts.go` (루트 `theora` 패키지) | `AGENTS.md`·`roles/`를 담은 `Contracts embed.FS`. 소스 없는 배포의 계약 원본이며 `core/config`에서만 import한다 (§11·§12). |
+| `core/config/` | 설정 로드·검증·기본값·부분 저장과 내장 계약 게시 (§11). |
 | `core/lang/` | PC 전체의 홈 언어 파일과 Go·콘솔 공용 번역 표. 표준 라이브러리·embed만 쓰는 leaf 패키지 (§11.6·§18.4). |
 | `core/graph/` | Goal·Task·edge 모델, DAG 검증, ready 계산, 순수 상태 전이. SQLite를 모른다 (§4). |
 | `core/store/` | SQLite open·schema·쿼리. graph 타입을 저장한다 (§5). |
@@ -27,7 +28,7 @@ core 패키지는 12개다. 새 패키지는 설계가 경계를 정한 뒤 §3.
 
 ### 2.2 import와 외부 의존
 
-`core/**`·`cmd/theora/**`는 Go 표준 라이브러리, 아래 직접 의존 허용 목록, 허용 방향의 `core/**`만 import한다. 테스트에도 같은 방향을 적용하며 외부 테스트가 자기 패키지를 import하는 것은 허용한다. `internal/**`·`web/**`·그 밖의 서드파티는 import하지 않는다. 폐기된 코어를 import하지 않고 필요한 작은 코드는 현재 경계 안에 둔다. 의존을 늘리려면 설계부터 바꾼다. 검사기와 제품의 결합을 막기 위해 `internal/structurecheck`는 gate의 `go run ./cmd/structurecheck`로만 연결한다.
+`core/**`·`cmd/theora/**`는 Go 표준 라이브러리, 아래 직접 의존 허용 목록, 허용 방향의 `core/**`만 import한다. 테스트에도 같은 방향을 적용하며 외부 테스트가 자기 패키지를 import하는 것은 허용한다. 내장 계약을 읽는 `core/config`만 루트 `theora` 패키지를 import할 수 있다. `internal/**`·`web/**`·그 밖의 서드파티는 import하지 않는다. 폐기된 코어를 import하지 않고 필요한 작은 코드는 현재 경계 안에 둔다. 의존을 늘리려면 설계부터 바꾼다. 검사기와 제품의 결합을 막기 위해 `internal/structurecheck`는 gate의 `go run ./cmd/structurecheck`로만 연결한다.
 
 Go 직접 의존은 `modernc.org/sqlite`·`golang.org/x/sys`·`github.com/modelcontextprotocol/go-sdk`의 부분집합이다. MCP SDK(MIT·Apache-2.0)는 `core/agent`에서만 import한다. 간접 의존 목록을 제품의 새 직접 의존 허가로 사용하지 않는다.
 
@@ -40,6 +41,7 @@ briefer    → codex, gate, graph, store
 agent      → codex, gate
 claude     → codex
 store      → graph
+config     → theora (모듈 루트, 내장 계약)
 config, graph, gitops, gate, codex, policy → lang
 lang       → (core 내부 import 없음)
 cmd/affected → (표준 라이브러리만)

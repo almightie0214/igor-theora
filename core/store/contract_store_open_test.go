@@ -19,6 +19,7 @@ func TestStoreOpen(t *testing.T) {
 	}{
 		{"OpenIsIdempotent", checkOpenIsIdempotent},
 		{"OpenPragmas", checkOpenPragmas},
+		{"GoalDefectColumn", checkOpenDefectColumn},
 		{"RunsRebuildKeepsRows", checkRunsRebuildKeepsRows},
 		{"RunsRebuildWithTriggers", checkRunsRebuildWithTriggers},
 		{"RunsRebuildFailureLeavesOriginal", checkRunsRebuildFailureLeavesOriginal},
@@ -42,6 +43,42 @@ func checkOpenIsIdempotent(t *testing.T) {
 		}
 		if err != nil || count != 15 {
 			t.Fatalf("tables = %d, %v; want 15", count, err)
+		}
+	}
+}
+
+func checkOpenDefectColumn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "core.sqlite3")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if s != nil {
+			s.Close()
+		}
+	})
+	addGoalText(t, s, seqGoal("g", "a"))
+	if _, err := s.db.Exec("ALTER TABLE goals DROP COLUMN defect_of"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		s, err = Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		goal, err := s.Goal(context.Background(), "g")
+		if err != nil || goal.DefectOf != "" || goal.Title != "short" {
+			t.Fatalf("old Goal = %+v, %v", goal, err)
+		}
+		if _, err := s.db.Exec("UPDATE goals SET defect_of=NULL WHERE id='g'"); err == nil {
+			t.Fatal("defect_of accepted NULL")
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

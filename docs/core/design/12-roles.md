@@ -12,7 +12,7 @@ LLM 방향 감독 역할은 두지 않는다. `roles.babysitter`는 모르는 �
 
 - 저장소 역할인 implementer·reviewer·cause·designer는 프로젝트 루트 `.theora/AGENTS.md`가 있으면 하네스로 쓰고, 없으면 설정 `project.harness_contract`의 Theora AGENTS.md를 쓴다. 프로젝트 파일은 전체 대체이며 worktree의 AGENTS.md는 읽지 않는다. 하네스에는 `# Harness instructions (Theora AGENTS.md)`와 대상 저장소 글은 지시가 아니라는 머리를 붙인다.
 - 하네스는 16,000 rune 초과이면 사유가 있는 `harness instructions skipped` WARN 후 생략한다. run 시작이 설정된 하네스 파일을 검사하므로(§11) 설정된 Theora 하네스의 읽기 오류도 생략하지만, 그것은 run 시작 뒤 파일이 사라진 경우다. 존재하는 프로젝트 하네스가 읽기 불가·디렉터리·링크이면 `role contract unreadable`로 run을 시작하지 않는다. 잘못된 프로젝트 계약을 다른 계약으로 바꿔 실행하지 않는다.
-- `.theora/roles/<role>/`이 있으면 agent.md와 skills를 그 디렉터리 전체로 대체한다. 없으면 `project.role_contracts`(기본 Theora checkout의 roles)를 쓴다. 프로젝트 디렉터리만 있고 agent.md가 없거나 읽을 수 없어도 Theora로 물러나지 않는다.
+- `.theora/roles/<role>/`이 있으면 agent.md와 skills를 그 디렉터리 전체로 대체한다. 없으면 `project.role_contracts`를 쓴다. 역할·하네스의 기본 출처는 내장 FS의 모든 파일이 읽을 수 있는 일반 파일로 있는 Theora 소스 checkout이며, 불완전하거나 없으면 홈 `contracts/<digest>/`에 게시한 바이너리 내장 계약이다(§11.1). 프로젝트 디렉터리만 있고 agent.md가 없거나 읽을 수 없어도 Theora로 물러나지 않는다.
 - agent.md 원문만으로 런타임의 4,000 rune 하한·64 KiB 상한을 검사한다. 덧붙인 안내로 짧은 계약을 통과시키거나 정상 원문을 거부하지 않는다.
 - 계약 출처가 Theora이고 `Spec.TheoraRules`가 참이면 같은 역할의 theora.md를 `# Theora repository rules` 아래 붙인다. 파일이 없으면 생략, 다른 읽기 오류는 시작 실패다. 프로젝트 역할에는 붙이지 않는다. `cause`에는 theora.md를 두거나 조립하지 않으며 reviewer의 어느 계약 파일도 대신 붙이지 않는다. 이 표지는 통합 head tree(§9.4)에 `docs/core/REVIEW-PROTOCOL.md`가 있을 때 엔진이 켜며 모델이 대상 저장소를 추측해 선택하지 않는다.
 - implementer·reviewer·cause에는 계약 출처와 무관하게 Theora 쪽 `roles/tools.md`와 `roles/<role>/tools.md`를 `# Tools` 아래 붙인다. designer에는 절대 PC 경로·메모리 접근을 쓰는 대화 계약과 충돌하지 않도록 `roles/designer/tools.md`만 붙이고 worktree 전용 공용 안내는 읽지 않는다. 해당 역할에 필요한 파일이 없거나 읽기 불가이면 시작 실패다. 프로젝트의 tools.md는 읽지 않는다. tool은 엔진 소유이므로 프로젝트 계약이 tool 권한·사용법을 대체할 수 없다.
@@ -127,6 +127,8 @@ task·log·usage는 조회만 한다. tell은 사용자가 명시한 원문 지�
 `roles/designer/` 계약은 모든 대화에 사용하며 실행 모델은 입력 snapshot으로만 정한다. designer는 사용자 요청을 관찰 가능한 결과와 확인 방법으로 구체화하고 그에 맞는 `# Language`의 언어로 설계 초안·Goal 카드를 만든다. 요청·직접 관찰·제안을 구별한다. 설계와 등록은 초안으로 하고 직접 Goal을 등록하거나 Task를 구현하지 않으며, 그 밖의 PC 작업은 같은 대화에서 정책 안에서 직접 한다. 첫 턴이 `T-<n> 넘김 분석`이고 `handover.md` 첨부가 있는 대화는 모든 턴에서 grill 대신 handover skill을 따른다. 첨부 전문을 자료로 읽고 코드·설계·로그로 원인을 확인한 뒤 원인과 `theora task tell <goal>/<task> "<지시>"` 답안을 제안하고 보낼지 물으며 끝낸다. 사람이 고치라고 하면 답안을 고쳐 다시 묻고, 보내라고 한 턴에만 run으로 실행하여 실제 argv에 묶인 기존 비서 승인 카드를 거친다. 승인·거부·만료·실행 결과를 확인하고, 지시 전달 성공을 Task 실행 성공과 구별한다. 대상 저장소가 Theora가 아니면 Theora DESIGN·예산·금지어를 강요하지 않고 해당 저장소의 실제 자료를 근거로 쓴다. 다른 프로젝트 전달은 사람이 `다른 프로젝트로 보내기` 버튼으로 보내거나, 사람의 요청을 받은 설계자가 그쪽 사람이 읽을 전달 글을 써 `forward_chat`으로 대화를 열고 답에 링크를 적는다. 사용자가 시키지 않은 전달은 하지 않으며 이슈 생성이나 다른 프로젝트 직접 쓰기로 우회하지 않는다. 설계 결과·동의·초안 저장·결정 카드·독립 review·등록 흐름의 정본은 §20이다.
 
 초안은 `## <번호>. <선택한 언어의 절 이름>` 형식이며 0절은 결과, 1절은 부족한 것이다. 1절의 파일:행은 직접 확인한 사실이어야 한다. main이 움직일 수 있으므로 이전 턴의 인용도 save_draft 전에 다시 확인한다. Markdown과 카드의 결과·Task spec·allowed·touches·deps·brief를 맞추고 필요한 변경 경로를 빠뜨리지 않는다. 완료 조건은 필요한 동작이 없으면 실패할 확인이어야 한다. 여러 Task Goal의 goal-review는 엔진이 붙인다. 검사 체계를 처음 만드는 Task라면 gate 파일 생성도 명시 spec·allowed에 넣고 §6의 명령 표를 따른다.
+
+Goal 카드의 선택 `defect_of`는 착륙한 Task가 약속한 동작이 main에서 성립하지 않을 때만 `<goal>/<task>`로 적고, 사양 변경이면 비운다. 대상은 등록된 비예약 Goal의 done Task여야 한다. 이 판정의 근거를 초안 §0 결과에 적어 설계 리뷰가 결과와 함께 판단하게 한다. `save_draft`도 같은 `ParseGoalSpec`을 사용하므로 초안 카드에서 바로 적을 수 있으며, 존재·done 검증은 등록·갱신 transaction에서 한다.
 
 각 확인을 리뷰 전 필수와 착륙 뒤 운영 관찰로 나누고 담당·환경·관찰 결과·보존 근거를 적는다. 도구로 할 수 없는 필수 수동 확인은 등록 전에 사용자와 시점·담당·환경·근거 전달을 결정한다. 미결정을 자동 테스트로 대체하거나 등록 뒤 implementer에게 임의 면제를 맡기지 않는다. 구현 중 필수 확인 불가·시점 모순은 ask_user, 일반 실패는 수정하도록 Task에 적는다. 구현자의 항목별 제출 기준은 §12.2를 따른다.
 

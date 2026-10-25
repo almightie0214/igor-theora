@@ -79,7 +79,7 @@ Ctrl+C·부모 context 취소는 교체 결정 전에는 호스트 `Run`의 `ctx
 
 판정 head는 Task base·병합과 같은 goalHead다. upstream이면 remote-tracking `<remote>/<project.branch>`, 없으면 `refs/theora/<branch>`다 (§9). 재빌드 판정 자체는 fetch하지 않는다. upstream 모드의 로컬 main에만 있는 commit은 빌드 대상이 아니다. head 조회 실패·빈 head면 그 tick은 판정하지 않는다. head가 바뀌면 마지막 빌드 시도 revision과 비교한다. 초기 기준은 자식 revision이지만, 부모가 복귀 launch에 준 `THEORA_REBUILD_SKIP`이 전체 commit id이고 `CommitExists`가 참이면 첫 판정 전에 그 실패 head를 기준으로 둔다. 표시용 바이너리 revision은 바꾸지 않는다. 값이 없거나 형식·존재 확인에 실패하면 WARN 후 자기 revision을 쓴다. 첫 판정 head가 이미 움직였어도 실패 head와의 diff로 판단해야 같은 실패의 반복을 막으면서 후속 제품 변경은 빌드할 수 있다.
 - head가 그 revision의 엄격한 조상이면 건너뛰며 `rebuild skipped: head is not a descendant` WARN을 같은 head에 한 번 남긴다.
-- 자손이거나 서로 갈라졌으면 `core`·`cmd/theora`·`go.mod`·`go.sum` diff로 빌드 대상 변경을 본다. docs만 바뀌었으면 빌드하지 않는다. 갈라진 head로 빌드를 시작할 때 INFO `rebuild from diverged revision`을 남긴다.
+- 자손이거나 서로 갈라졌으면 `core`·`cmd/theora`·`go.mod`·`go.sum`·`contracts.go`·`AGENTS.md`·`roles` diff로 빌드 대상 변경을 본다. 계약도 바이너리 입력이므로 계약만 바뀌어도 다시 빌드한다. docs만 바뀌었으면 빌드하지 않는다. 갈라진 head로 빌드를 시작할 때 INFO `rebuild from diverged revision`을 남긴다.
 - 빌드 시작 때 마지막 시도 revision을 head로 바꾸고 건너뜀 기록을 비운다. 명령 실패 head를 같은 자식이 반복 빌드하지 않는다. git 조회·diff 오류는 §15.3의 예약 재시도다.
 
 빌드 job 하나가 tick mutex 밖에서 다음 절차를 수행한다. 빌드 중에도 기존 완료 수집·병합·Maestro action·admission은 계속된다.
@@ -88,7 +88,7 @@ Ctrl+C·부모 context 취소는 교체 결정 전에는 호스트 `Run`의 `ctx
 3. `<bin>.lock` 아래 `.build`를 `.new`로 이름 바꿔 게시한다. 실패는 `.build`만 지우고 마지막 성공 후보 `.new`를 유지한다. 성공·실패와 관계없이 빌드 폴더는 남겨 재빌드 바이너리의 소스 checkout으로 쓴다.
 4. 성공을 수집하면 head·최초 대기 시각을 메모리에 두고 교체 대기에 든다. 호스트가 소유한 대기는 §15.2의 INFO `switch pending`으로 기록하며, 호스트 없는 엔진은 INFO `rebuild ready; waiting`(head, 기다리는 run id 목록)을 남긴다. 실패는 WARN이며 계속 운영한다.
 
-엔진은 있는 build 폴더를 지우지 않는다. 폴더 내용은 마지막으로 맞추기를 시도한 head다. 성공 A 뒤 빌드 B가 실패하거나 부모가 이전 바이너리로 복귀하면 실행 바이너리와 계약 판본이 다를 수 있다. 맞추는 동안 run이 계약을 읽으면 섞인 판본이나 잠깐 없는 파일을 볼 수 있으며, checkout 중 쓰기 실패·잠금·취소·timeout은 섞인 파일이나 일부 계약이 빠진 폴더를 남길 수 있다. checkout 뒤 clean만 실패하면 HEAD·추적 파일은 이미 새 head다. 맞추기 실패도 같은 head를 다시 빌드하지 않으며 다음 head에서 다시 시도한다. 판본별 폴더·내장 계약·읽기 잠금·자동 복구는 두지 않는다. 계약 파일이 빠진 채 재시작하거나 폴더를 밖에서 지우면 소스 프로젝트가 참가하지 못해 다음 빌드도 시작하지 못할 수 있으므로 운영자가 복구한다. build 폴더는 실행 자료이므로 손으로 지우지 않는다.
+엔진은 있는 build 폴더를 지우지 않는다. 폴더 내용은 마지막으로 맞추기를 시도한 head다. 성공 A 뒤 빌드 B가 실패하거나 부모가 이전 바이너리로 복귀하면 실행 바이너리와 계약 판본이 다를 수 있다. 맞추는 동안 run이 계약을 읽으면 섞인 판본이나 잠깐 없는 파일을 볼 수 있으며, checkout 중 쓰기 실패·잠금·취소·timeout은 섞인 파일이나 일부 계약이 빠진 폴더를 남길 수 있다. checkout 뒤 clean만 실패하면 HEAD·추적 파일은 이미 새 head다. 맞추기 실패도 같은 head를 다시 빌드하지 않으며 다음 head에서 다시 시도한다. build 폴더의 판본별 분리·읽기 잠금·자동 복구는 두지 않는다. 기본 계약 출처 판정은 내장 FS의 모든 파일이 읽히는지 확인하고, 파일이 빠졌거나 build 폴더가 없으면 바이너리 내장 계약을 홈에 게시해 쓴다(§11.1). 따라서 불완전한 기본 소스 계약만으로 프로젝트 참가를 막지 않으며, 명시한 경로와 프로젝트 계약의 오류는 여전히 오류다. build 폴더는 실행 자료이므로 손으로 지우지 않는다.
 
 **운영자 복구(엔진을 멈춘 상태, 소스 프로젝트 루트).**
 1. `git worktree list --porcelain`으로 `.theora/worktrees/build` 등록을 확인한다. 등록이 있으면 `git worktree unlock .theora/worktrees/build`(잠겨 있지 않으면 오류는 무시) 뒤 `git worktree remove --force --force .theora/worktrees/build`를 실행한다.

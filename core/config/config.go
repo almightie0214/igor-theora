@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -339,50 +338,6 @@ func parseKnown(path string, data []byte, unknown []string) (Config, error) {
 	sort.Strings(unknown)
 	cfg.Unknown = unknown
 	return cfg, nil
-}
-
-func DefaultRoles(projectPath string) string {
-	return rolesFromSource(projectPath, sourceCheckout())
-}
-
-func rolesFromSource(projectPath, root string) string {
-	if root == "" {
-		return filepath.Join(projectPath, "roles")
-	}
-	return filepath.Join(root, "roles")
-}
-
-// The target project's AGENTS.md is not Theora's harness contract.
-func DefaultHarness() string {
-	return harnessFromSource(sourceCheckout())
-}
-
-func harnessFromSource(root string) string {
-	if root == "" {
-		return ""
-	}
-	return filepath.Join(root, "AGENTS.md")
-}
-
-func sourceCheckout() string {
-	_, source, _, ok := runtime.Caller(0)
-	if !ok {
-		return ""
-	}
-	return checkoutOf(source)
-}
-
-// Without the compile-time source tree the defaults are empty or project-relative.
-func checkoutOf(source string) string {
-	if !filepath.IsAbs(source) {
-		return ""
-	}
-	root := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
-	info, err := os.Stat(root)
-	if err != nil || !info.IsDir() {
-		return ""
-	}
-	return root
 }
 
 // JSON null must not silently retain a default for an explicitly supplied key.

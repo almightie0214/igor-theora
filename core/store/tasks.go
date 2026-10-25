@@ -31,10 +31,13 @@ func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task
 
 // Caller-owned transaction, so one writer can join registration with its own effects.
 func AddGoalTx(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) error {
+	if err := checkGoalDefectOf(ctx, tx, goal.DefectOf); err != nil {
+		return err
+	}
 	tasks, edges = graph.WithGoalReview(tasks, edges, lang.Text(lang.Current(), "Goal 전체 리뷰"))
 	now := timestamp(time.Now())
-	if _, err := tx.ExecContext(ctx, `INSERT INTO goals(id,title,spec,summary,design,issue,seq,created_at,stopped) SELECT ?,?,?,?,?,?,COALESCE(MAX(seq),0)+1,?,
-		CASE WHEN ? AND COALESCE((SELECT execution_contract FROM run_control WHERE id=1),0)=1 THEN 1 ELSE 0 END FROM goals`, goal.ID, goal.Title, goal.Spec, goal.Summary, goal.Design, goal.Issue, now, strings.HasPrefix(goal.ID, "theora-compare-")); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO goals(id,title,spec,summary,defect_of,design,issue,seq,created_at,stopped) SELECT ?,?,?,?,?,?,?,COALESCE(MAX(seq),0)+1,?,
+		CASE WHEN ? AND COALESCE((SELECT execution_contract FROM run_control WHERE id=1),0)=1 THEN 1 ELSE 0 END FROM goals`, goal.ID, goal.Title, goal.Spec, goal.Summary, goal.DefectOf, goal.Design, goal.Issue, now, strings.HasPrefix(goal.ID, "theora-compare-")); err != nil {
 		return fmt.Errorf("insert goal: %w", err)
 	}
 	if err := checkGoalDependencies(ctx, tx, tasks, edges); err != nil {
@@ -111,6 +114,23 @@ func checkGoalDependencies(ctx context.Context, tx *sql.Tx, tasks []graph.Task, 
 	return nil
 }
 
+func checkGoalDefectOf(ctx context.Context, tx *sql.Tx, target string) error {
+	if target == "" {
+		return nil
+	}
+	goal, task, _ := strings.Cut(target, "/")
+	var exists bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tasks t JOIN goals g ON g.id=t.goal_id
+		WHERE t.goal_id=? AND t.id=? AND t.status='done' AND g.id NOT IN `+reservedGoals+`)`, goal, task).Scan(&exists)
+	if err != nil {
+		return fmt.Errorf("check defect target: %w", err)
+	}
+	if !exists {
+		return &graph.SpecError{Rule: "defect_of_unknown", Path: "$.defect_of", Detail: target + " is not a registered non-reserved done Task"}
+	}
+	return nil
+}
+
 func checkNewTask(task graph.Task) error {
 	if task.Status != graph.Pending && task.Status != graph.ReadyStatus {
 		return fmt.Errorf("new task status must be pending or ready, got %q", task.Status)
@@ -134,7 +154,7 @@ func encodeTaskPaths(paths []string) ([]byte, error) {
 	return json.Marshal(paths)
 }
 
-const goalColumns = "id,title,spec,summary,seq,design,issue,design_published,stopped,priority"
+const goalColumns = "id,title,spec,summary,defect_of,seq,design,issue,design_published,stopped,priority"
 const taskColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,brief,allowed,compare,reverts"
 
 func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
