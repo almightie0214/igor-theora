@@ -25,6 +25,8 @@
 
 그 밖의 `/static/<이름>`은 이름에 `/`가 없고 확장자가 `.js`·`.css`·`.txt`일 때만 보낸다. 이름 목록은 없다. `console/<이름>.d/`가 있으면 그 안의 파일을 이름순으로 구분자 없이 이어 붙여 보내고, 없으면 `console/<이름>` 파일을 보낸다. 둘 다 없거나 확장자·이름 조건을 어기면 404다. MIME은 확장자로 정한다(`.css`는 `text/css`, `.txt`는 `text/plain`, `.js`는 `text/javascript`, 모두 `charset=utf-8`). `console.js`·`views.js`·`design.js`·`console.css`는 묶음이고, 그 밖 `.js`·`.css`·`.txt` 파일은 그대로 보낸다. `/visual`은 별도 HTML과 CSP를 갖는다(18.6).
 
+콘솔은 같은 Host·GET 경계에서 `/manifest.webmanifest`와 `/icon-180.png`·`/icon-192.png`·`/icon-512.png`를 제공한다. manifest의 `name`·`short_name`은 `Theora`, `start_url`·`scope`는 `/`, `display`는 `standalone`이며 `background_color`·`theme_color`는 기본 테마 바탕색 `#ffffff`로 고정한다. `icons`는 192·512 크기의 PNG 두 항목이고 `purpose`는 `any`다. 아이콘은 공통 `appIcon(size)`로 생성하며 그 밖의 크기 경로는 404다. 화면 shell의 head는 manifest·180 크기의 apple-touch-icon link와 같은 theme-color meta를 담는다. 기존 `default-src 'self'` CSP로 같은 출처 자산을 허용하며 service worker·오프라인 캐시는 두지 않는다. PC 브라우저의 앱 설치와 Tailscale HTTPS 폰의 홈 화면 추가는 PC UI에 붙는 독립 창을 제공하며, UI가 없으면 연결 오류다.
+
 요청 검증은 [ui.go](../../../cmd/theora/ui.go), [쓰기 디스패치](../../../cmd/theora/console_write.go), [출처별 상세·쓰기 경계](../../../cmd/theora/console_project_detail.go)에 모여 있다.
 
 ### 18.3 출처와 화면 갱신
@@ -362,6 +364,8 @@ API가 사람에게 돌려주는 오류·안내 문구는 응답을 만들 때 �
 | `/design`, `/design/<chat>` | 한 대화 화면. `/assistant`는 404다. 대화와 승인 계약은 §20·§12. |
 | `/static/lang.js` | 현재 `langCode`·사전·`languages`(`{code,name}` 목록)·`t`를 제공하는 동적 leaf 모듈. `no-store`(18.2). |
 | `/visual`, `/static/<name>` | 격리 그림 shell과 그 밖의 정적 자산(18.2·18.6). |
+| `/manifest.webmanifest` | `application/manifest+json`의 Theora 앱 이름·시작 주소·standalone 표시·192/512 PNG 아이콘 선언(18.2). |
+| `/icon-180.png`, `/icon-192.png`, `/icon-512.png` | 선언한 크기로 생성한 `image/png`. 다른 크기는 404(18.2). |
 | `/events[?project=<id,...>]` | 18.3의 출처별 SSE. 모르는·읽을 수 없는 출처와 다른 query는 400. |
 | `/run` | 홈 엔진의 `stopped` 또는 `running <pid>` 텍스트. `Theora-Execution-Control: 1` 헤더는 프로젝트 DB 계약이 아니라 UI 서버의 실행 제어 보호 지원을 나타낸다. |
 | `/api/snapshot` | 시작 프로젝트의 `project,engine,execution,counts,providers,goals,tasks,graph_tasks,inbox,judge,design_unread`. design_unread는 해당 프로젝트의 대화별 안 읽은 정상 답+오류 수 맵이며 없으면 {}다. 브라우저 보드 갱신용 재조회 경로로 쓰지 않는다. |
