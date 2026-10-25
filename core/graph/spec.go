@@ -302,7 +302,7 @@ func parseTasks(goal string, entries []json.RawMessage) ([]Task, []Edge, map[str
 }
 
 func parseTask(goal string, data []byte, path string) (Task, []string, error) {
-	fields, err := objectFields(data, path, []string{"id", "title", "spec", "deps", "touches", "brief", "allowed"})
+	fields, err := objectFields(data, path, []string{"id", "title", "spec", "deps", "touches", "brief", "allowed", "checks"})
 	if err != nil {
 		return Task{}, nil, err
 	}
@@ -341,16 +341,59 @@ func parseTask(goal string, data []byte, path string) (Task, []string, error) {
 		status = Pending
 	}
 	task := Task{GoalID: goal, ID: identity.ID, Title: identity.Title, Spec: identity.Spec, Status: status, Touches: touches, Allowed: allowed, AllowedSet: allowedSet}
+	if err := applyTaskBrief(fields, path, &task); err != nil {
+		return Task{}, nil, err
+	}
+	if err := applyTaskChecks(fields, path, &task); err != nil {
+		return Task{}, nil, err
+	}
+	return task, deps, nil
+}
+
+func applyTaskBrief(fields map[string]json.RawMessage, path string, task *Task) error {
 	if raw, ok := fields["brief"]; ok {
 		task.BriefSet = true
 		if !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 			if err := checkBrief(raw, path+".brief"); err != nil {
-				return Task{}, nil, err
+				return err
 			}
 			task.Brief = string(raw)
 		}
 	}
-	return task, deps, nil
+	return nil
+}
+
+func applyTaskChecks(fields map[string]json.RawMessage, path string, task *Task) error {
+	raw, ok := fields["checks"]
+	if !ok {
+		return nil
+	}
+	var checks [][]string
+	if err := decodeField(fields, "checks", path, &checks); err != nil {
+		return err
+	}
+	path += ".checks"
+	if len(checks) > 8 {
+		return &SpecError{"checks", path, "maximum 8 commands"}
+	}
+	size := 0
+	for i, argv := range checks {
+		at := fmt.Sprintf("%s[%d]", path, i)
+		if len(argv) == 0 {
+			return &SpecError{"checks", at, "expected nonempty argv"}
+		}
+		for j, arg := range argv {
+			size += len(arg)
+			if arg == "" || strings.Contains(arg, "{affected}") {
+				return &SpecError{"checks", fmt.Sprintf("%s[%d]", at, j), "expected nonempty string without {affected}"}
+			}
+		}
+	}
+	if size > 4096 {
+		return &SpecError{"checks", path, "maximum 4096 argument bytes"}
+	}
+	task.Checks, task.ChecksRaw = checks, string(raw)
+	return nil
 }
 
 func checkBrief(raw []byte, path string) error {

@@ -26,6 +26,8 @@ type Task struct {
 	BriefSet                    bool
 	Allowed                     []string
 	AllowedSet                  bool
+	Checks                      [][]string
+	ChecksRaw                   string
 	Seq                         int
 	Compare                     string
 	Reverts                     string

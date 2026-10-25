@@ -63,6 +63,7 @@ func caseGoalShowPrintsCard(t *testing.T) {
 		t.Fatal("goal show changed database rows or schema", before, after)
 	}
 	t.Run("defect_of", func(t *testing.T) { caseGoalShowDefectOf(t, dir, s) })
+	t.Run("TaskChecks", func(t *testing.T) { caseGoalShowTaskChecks(t, dir, s) })
 }
 
 func checkShownGoal(t *testing.T, s *store.Store, stored graph.Goal, output string) {
@@ -135,8 +136,36 @@ func caseGoalShowDefectOf(t *testing.T, dir string, s *store.Store) {
 	}
 }
 
+func caseGoalShowTaskChecks(t *testing.T, dir string, s *store.Store) {
+	for _, checks := range []string{`[["go","test","./core/graph","-run","TestTaskChecks"],["node","line one\nline two", "한글 <값>"]]`, `[["go","` + strings.Repeat("<", 4094) + `"]]`, `[]`} {
+		patch := `{"id":"g","update":[{"id":"z","checks":` + checks + `}]}`
+		if _, err := s.UpdateGoal(contractContext(t), []byte(patch), "human"); err != nil {
+			t.Fatal(err)
+		}
+		before := projectDBImage(t, dir)
+		code, out, stderr := invoke(t, dir, "goal", "show", "g")
+		if code != 0 || stderr != "" {
+			t.Fatal("show checks", code, out, stderr)
+		}
+		goal, err := s.Goal(contractContext(t), "g")
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkShownGoal(t, s, goal, out)
+		if checks != `[]` {
+			at := strings.Index(out, `"checks":`)
+			if at < strings.Index(out, `"allowed":`) || at > strings.Index(out, `"brief":`) {
+				t.Fatal("checks must follow allowed and precede brief", out)
+			}
+		}
+		if after := projectDBImage(t, dir); before != after {
+			t.Fatal("goal show checks changed database", before, after)
+		}
+	}
+}
+
 func checkShownTask(t *testing.T, task, row graph.Task, wire map[string]json.RawMessage, wantDeps []string) {
-	if !reflect.DeepEqual([]any{task.ID, task.Title, task.Spec, task.Touches, task.Allowed}, []any{row.ID, row.Title, row.Spec, row.Touches, row.Allowed}) {
+	if !reflect.DeepEqual([]any{task.ID, task.Title, task.Spec, task.Touches, task.Allowed, task.Checks}, []any{row.ID, row.Title, row.Spec, row.Touches, row.Allowed, row.Checks}) {
 		t.Fatal("Task fields or seq order changed", task, row)
 	}
 	var deps []string
@@ -152,7 +181,7 @@ func checkShownTask(t *testing.T, task, row graph.Task, wire map[string]json.Raw
 			t.Fatal(err)
 		}
 	}
-	if !reflect.DeepEqual(gotBrief, wantBrief) || (wire["brief"] != nil) != (row.Brief != "") || (wire["allowed"] != nil) != (len(row.Allowed) > 0) {
+	if !reflect.DeepEqual(gotBrief, wantBrief) || (wire["brief"] != nil) != (row.Brief != "") || (wire["allowed"] != nil) != (len(row.Allowed) > 0) || (wire["checks"] != nil) != (len(row.Checks) > 0) {
 		t.Fatal("optional Task fields changed", wire, row)
 	}
 }

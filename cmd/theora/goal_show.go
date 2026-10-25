@@ -29,6 +29,7 @@ type goalTask struct {
 	Deps    []string        `json:"deps"`
 	Touches []string        `json:"touches"`
 	Allowed []string        `json:"allowed,omitempty"`
+	Checks  [][]string      `json:"checks,omitempty"`
 	Brief   json.RawMessage `json:"brief,omitempty"`
 }
 
@@ -81,7 +82,7 @@ func goalCardTasks(tasks []graph.Task, edges []graph.Edge) []goalTask {
 			deps = append(deps, dep)
 		}
 		slices.Sort(deps)
-		cards = append(cards, goalTask{task.ID, task.Title, task.Spec, deps, task.Touches, task.Allowed, json.RawMessage(task.Brief)})
+		cards = append(cards, goalTask{task.ID, task.Title, task.Spec, deps, task.Touches, task.Allowed, task.Checks, json.RawMessage(task.Brief)})
 	}
 	return cards
 }

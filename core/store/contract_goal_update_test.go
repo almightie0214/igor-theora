@@ -22,6 +22,7 @@ func TestGoalUpdate(t *testing.T) {
 		{"GoalUpdateAddsPrerequisiteToOpenTask", checkGoalUpdateAddsPrerequisiteToOpenTask},
 		{"GoalUpdateAddsTask", checkGoalUpdateAddsTask},
 		{"TaskBriefAndAllowedUpdates", checkTaskBriefAndAllowedUpdates},
+		{"TaskChecks", checkTaskChecks},
 		{"GoalUpdateKeepsBriefWhenMissing", checkGoalUpdateKeepsBriefWhenMissing},
 		{"GoalUpdateRollsBackWriteFailure", checkGoalUpdateRollsBackWriteFailure},
 		{"GoalUpdateRecordsChangedBefore", checkGoalUpdateRecordsChangedBefore},
@@ -610,6 +611,118 @@ func assertTaskBrief(t *testing.T, s *Store, want string) {
 	bySeq, err := s.TaskBySeq(ctx, task.Seq)
 	if err != nil || bySeq.Brief != want {
 		t.Fatalf("by seq = %+v, %v", bySeq, err)
+	}
+}
+
+func checkTaskChecks(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	first := `[ ["go", "test", "./core/store", "<원문>&"] ]`
+	next := `[ ["go", "test", "./core/graph"] ]`
+	seedTaskAddition(t, s, strings.Replace(updateOriginal, `"spec":"first spec"`, `"spec":"first spec","checks":`+first, 1))
+	ref := graph.TaskRef{GoalID: "g", ID: "a"}
+	assertTaskChecks(t, s, ref, first)
+	run := actionRun(t, s, ref, "implement", "")
+	for _, tc := range []struct {
+		name, fields, want string
+		count              int
+	}{
+		{"omit", `,"spec":"edited"`, first, 1},
+		{"set", `,"checks":` + next, next, 1},
+		{"clear", `,"checks":[]`, "[]", 1},
+		{"same empty", `,"checks":[]`, "[]", 0},
+		{"set again", `,"checks":` + first, first, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"a"`+tc.fields+`}]}`), "human")
+			if err != nil || count != tc.count {
+				t.Fatalf("update: %d %v; want %d", count, err, tc.count)
+			}
+			assertTaskChecks(t, s, ref, tc.want)
+		})
+	}
+	checkTaskChecksNote(t, s, run, first, next)
+	before := goalUpdateSnapshot(t, s)
+	if _, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"a","spec":"bad","checks":null}]}`), "human"); err == nil || before != goalUpdateSnapshot(t, s) {
+		t.Fatalf("invalid checks partially applied: %v", err)
+	}
+	count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","add":[{"id":"c","title":"C","spec":"new","touches":["core/"],"checks":`+next+`}]}`), "human")
+	if err != nil || count != 2 {
+		t.Fatalf("addition: %d %v", count, err)
+	}
+	assertTaskChecks(t, s, graph.TaskRef{GoalID: "g", ID: "c"}, next)
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "done"})
+	before = goalUpdateSnapshot(t, s)
+	for _, raw := range []string{first, `[["go","test","./core/store","<원문>&"]]`} {
+		count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"a","checks":`+raw+`}]}`), "human")
+		if err != nil || count != 0 || before != goalUpdateSnapshot(t, s) {
+			t.Fatalf("same done checks: %d %v", count, err)
+		}
+	}
+	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"a","checks":`+next+`}]}`), "human"); err == nil || count != 0 || before != goalUpdateSnapshot(t, s) {
+		t.Fatalf("done checks changed: %d %v", count, err)
+	}
+	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","goal":{"summary":"other edit"}}`), "human"); err != nil || count != 1 {
+		t.Fatalf("unrelated done edit: %d %v", count, err)
+	}
+	assertTaskChecks(t, s, ref, first)
+}
+
+func assertTaskChecks(t *testing.T, s *Store, ref graph.TaskRef, raw string) {
+	ctx := context.Background()
+	var want [][]string
+	if err := json.Unmarshal([]byte(raw), &want); err != nil {
+		t.Fatal(err)
+	}
+	if len(want) == 0 {
+		want = nil
+	}
+	task, err := s.Task(ctx, ref)
+	if err != nil || task.ChecksRaw != raw || !reflect.DeepEqual(task.Checks, want) {
+		t.Fatalf("task checks: %+v %v; want %s", task, err, raw)
+	}
+	var stored string
+	if err := s.db.QueryRow("SELECT checks FROM tasks WHERE goal_id=? AND id=?", ref.GoalID, ref.ID).Scan(&stored); err != nil || stored != raw {
+		t.Fatalf("stored checks: %q %v; want %s", stored, err, raw)
+	}
+	bySeq, err := s.TaskBySeq(ctx, task.Seq)
+	if err != nil || !reflect.DeepEqual(bySeq, task) {
+		t.Fatalf("seq checks: %+v %v", bySeq, err)
+	}
+	tasks, err := s.Tasks(ctx, ref.GoalID)
+	if err != nil || !slices.ContainsFunc(tasks, func(value graph.Task) bool { return reflect.DeepEqual(value, task) }) {
+		t.Fatalf("list checks: %+v %v", tasks, err)
+	}
+	_, tasks, _, err = s.GoalCard(ctx, ref.GoalID)
+	if err != nil || !slices.ContainsFunc(tasks, func(value graph.Task) bool { return reflect.DeepEqual(value, task) }) {
+		t.Fatalf("card checks: %+v %v", tasks, err)
+	}
+}
+
+func checkTaskChecksNote(t *testing.T, s *Store, run int64, first, next string) {
+	events, err := s.Events(context.Background(), run)
+	if err != nil || len(events) != 4 {
+		t.Fatalf("checks notes: %+v %v", events, err)
+	}
+	var note struct {
+		Action struct {
+			Changed struct{ Task struct{ Checks [][]string } }
+			Before  struct{ Task struct{ Checks [][]string } }
+		} `json:"operator_action"`
+	}
+	if err := json.Unmarshal([]byte(events[1].Payload), &note); err != nil {
+		t.Fatal(err)
+	}
+	var oldChecks, newChecks [][]string
+	if err := json.Unmarshal([]byte(first), &oldChecks); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(next), &newChecks); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(note.Action.Before.Task.Checks, oldChecks) || !reflect.DeepEqual(note.Action.Changed.Task.Checks, newChecks) {
+		t.Fatalf("checks note: %s", events[1].Payload)
 	}
 }
 
