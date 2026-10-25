@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -16,19 +17,32 @@ func loopEqual(t *testing.T, got, want any) {
 }
 
 func checkContinuationFrame(t *testing.T) {
-	s, p := testSpec(t, response(roleEnd("designer")))
+	s, p := testSpec(t, response(call("skill", `{"name":"inspect"}`)), response(roleEnd("designer")))
 	s.Role = "designer"
+	skillPath := filepath.Join(s.RoleContracts, s.Role, "skills", "inspect.md")
+	putSkillText(t, skillPath, skillFileText("inspect before", "body before"))
 	s.Assistant = &Assistant{ProjectDir: s.Worktree}
 	s.Prior = &Conversation{Items: []codex.Item{{Kind: "message", Role: "user", Text: "prior"}}, CharsPerToken: 4}
 	s.RoundMessage = "# Turn\nnext"
 	s.RoundImages = []codex.Image{{Data: []byte("new image")}}
-	frame, err := RequestFrame(s)
+	frame, err := RequestFrame(&s)
 	loopEqual(t, err, nil)
+	loopEqual(t, s.Skills, []Skill{{Name: "inspect", Description: "inspect before", Body: "body before"}})
+	instructions, limits := s.Instructions, s.Limits
+	putSkillText(t, filepath.Join(s.RoleContracts, s.Role, "agent.md"), strings.Repeat("changed contract ", 500))
+	putSkillText(t, skillPath, skillFileText("inspect after", "body after"))
+	putSkillText(t, filepath.Join(s.RoleContracts, s.Role, "skills", "added.md"), skillFileText("added", "new body"))
+	again, err := RequestFrame(&s)
+	loopEqual(t, err, nil)
+	loopEqual(t, again, frame)
+	loopEqual(t, s.Instructions, instructions)
+	loopEqual(t, s.Limits, limits)
 	_, err = Run(t.Context(), s)
 	loopEqual(t, err, nil)
 	loopEqual(t, p.requests[0].Instructions, frame.Instructions)
 	loopEqual(t, p.requests[0].Tools, frame.Tools)
 	loopEqual(t, p.requests[0].Items, frame.Items)
+	loopEqual(t, skillOutput(t, p.requests[1].Items, "skill"), "body before")
 	need := p.requests[0].NeedsWindow
 	for _, tc := range []struct {
 		name                string

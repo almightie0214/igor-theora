@@ -101,6 +101,7 @@ func (s Spec) commands() executor {
 }
 
 type Spec struct {
+	contract                                          *requestContract
 	executor                                          executor
 	Role, Worktree, BaseCommit, CandidateCommit       string
 	DiffBases                                         []string

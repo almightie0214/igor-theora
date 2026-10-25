@@ -7,20 +7,32 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// RequestFrame assembles the exact instructions and tools used by the loop.
-func RequestFrame(spec Spec) (codex.Request, error) {
-	_, req, err := requestFrame(spec)
+type requestContract struct {
+	instructions string
+	tools        []codex.ToolSpec
+}
+
+// RequestFrame fixes the contract snapshot consumed by the loop and later checks.
+func RequestFrame(spec *Spec) (codex.Request, error) {
+	prepared, req, err := requestFrame(*spec)
+	if err == nil {
+		*spec = prepared
+	}
 	return req, err
 }
 
 func requestFrame(spec Spec) (Spec, codex.Request, error) {
-	spec, err := prepareSpec(spec)
-	if err != nil {
-		return spec, codex.Request{}, err
+	if spec.contract == nil {
+		var err error
+		spec, err = prepareSpec(spec)
+		if err != nil {
+			return spec, codex.Request{}, err
+		}
+		spec.contract = &requestContract{instructions: spec.Instructions, tools: specTools(spec)}
 	}
 	req := codex.Request{Provider: spec.ProviderName, Model: spec.Model, Effort: spec.Effort,
-		ServiceTier: spec.ServiceTier, Fallback: spec.Fallback, Instructions: spec.Instructions,
-		RunID: spec.RunID, CacheKey: spec.CacheKey, Tools: specTools(spec), ContextTokens: spec.ContextTokens}
+		ServiceTier: spec.ServiceTier, Fallback: spec.Fallback, Instructions: spec.contract.instructions,
+		RunID: spec.RunID, CacheKey: spec.CacheKey, Tools: spec.contract.tools, ContextTokens: spec.ContextTokens}
 	req.Items = []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet, Images: spec.Images}}
 	if spec.Prior != nil {
 		req.Items = lookConversation(spec.Prior.Items)

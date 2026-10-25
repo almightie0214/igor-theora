@@ -35,6 +35,7 @@ func caseDesignerContinuesPriorTurn(t *testing.T) {
 	t.Run("restart", checkDesignTurnRestart)
 	t.Run("review answers", checkDesignInterveningReview)
 	t.Run("memory", checkDesignTurnMemory)
+	t.Run("contract snapshot", checkDesignContractSnapshot)
 	t.Run("reset in flight", checkDesignResetInFlight)
 	t.Run("packet checkpoint changed", checkDesignPacketReset)
 	t.Run("exposure", checkDesignExposureCarry)
@@ -461,6 +462,55 @@ func checkDesignTurnMemory(t *testing.T) {
 			}
 		})
 	}
+}
+
+func checkDesignContractSnapshot(t *testing.T) {
+	f := newDesignFixture(t, nil)
+	f.write(".theora/assistant/memory/MEMORY.md", "- [Topic](topic.md) — topic\n")
+	f.write(".theora/assistant/memory/topic.md", "topic")
+	selections := 0
+	changed := false
+	f.e.deps.Judge = &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
+		selections++
+		if selections == 2 {
+			f.write(".theora/roles/designer/agent.md", strings.Repeat("Use the newly selected role contract. ", 160))
+			changed = true
+		}
+		return map[string]float64{"topic.md": .9}, nil
+	}}
+	requests := make(chan codex.Request, 3)
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requests <- req
+		return designAnswer(req, "answer"), nil
+	})
+	first := queueDesign(t, f, 0, "first")
+	f.tick()
+	finishDesigner(t, f)
+	original := awaitSignal(t, f.waitCtx, requests)
+	prior, _, err := conversationFromEvents(designRunEvents(t, f, first))
+	designOK(t, err)
+	next := queueDesign(t, f, first.ChatID, "next")
+	f.tick()
+	finishDesigner(t, f)
+	if row := readDesignTurn(t, f, next); row.Answer != "answer" {
+		t.Fatal(row, f.log.String())
+	}
+	actual := awaitSignal(t, f.waitCtx, requests)
+	if !changed || selections != 2 {
+		t.Fatal("contract must change during continuation memory selection", changed, selections)
+	}
+	checkDesignPrefix(t, actual, prior.Items, "# Turn\n")
+	if actual.Instructions != original.Instructions || !reflect.DeepEqual(actual.Tools, original.Tools) {
+		t.Fatalf("compared contract differs from transmitted contract: instructions=%t tools=%t", actual.Instructions != original.Instructions, !reflect.DeepEqual(actual.Tools, original.Tools))
+	}
+	third := queueDesign(t, f, first.ChatID, "after contract change")
+	f.tick()
+	finishDesigner(t, f)
+	later := awaitSignal(t, f.waitCtx, requests)
+	if later.Instructions == original.Instructions || len(later.Items) != 1 || designChainAt(t, f, third).Start == designChainAt(t, f, next).Start {
+		t.Fatal("next run must read the new contract", later.Items)
+	}
+	requireText(t, later.Instructions, "Use the newly selected role contract.")
 }
 
 func checkDesignPacketReset(t *testing.T) {

@@ -205,7 +205,7 @@ func (e *Engine) continueDesignChat(ctx context.Context, a *attemptState, turn s
 	if a.designPrior != nil {
 		return e.restartDesignChat(ctx, a, turn, spec, chat, turns)
 	}
-	prior, reason, err := e.designTurnPrior(ctx, chat, turns, previous.DesignTurn, *spec)
+	prior, reason, err := e.designTurnPrior(ctx, chat, turns, previous.DesignTurn, spec)
 	if err != nil {
 		return false, err
 	}
@@ -281,7 +281,7 @@ func (e *Engine) designFresh(turn store.DesignTurn, run int64, reason string) {
 	e.deps.Logger.Warn("design turn starts fresh", "chat", turn.ChatID, "turn", turn.ID, "prior_run", run, "reason", reason)
 }
 
-func (e *Engine) designTurnPrior(ctx context.Context, chat store.DesignChat, turns []store.DesignDelivery, previous store.DesignTurn, spec agent.Spec) (*designContinuation, string, error) {
+func (e *Engine) designTurnPrior(ctx context.Context, chat store.DesignChat, turns []store.DesignDelivery, previous store.DesignTurn, spec *agent.Spec) (*designContinuation, string, error) {
 	if !chatTurnAnswered(previous) {
 		return nil, "prior turn has no normal answer", nil
 	}

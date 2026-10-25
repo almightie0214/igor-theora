@@ -96,7 +96,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 - 이번 턴은 일반·answer·revise이며, claim 뒤 다시 읽은 `previous_turn_id`의 직전 턴이 `chatTurnAnswered`이고 그 run에 `chat_chain`이 있다.
 - 직전 사슬 turns에 든 모든 턴(직전 턴 자신 포함)에 지금 `compacted_at`이 없으며, 지금 대화 checkpoint hash가 사슬 checkpoint와 같다. 시각이 아니라 영속 값으로 검사하므로 packet 조립 도중이나 실행 중의 압축·초기화도 다음 판정에 반영한다.
 - `conversationFromEvents`가 직전 run의 마지막 본 요청·그 응답·기록된 도구 결과를 복원한다.
-- 이번 spec의 provider·모델이 직전 run의 마지막 본 응답과 같고, 실제로 보낼 Instructions·Tools가 마지막 본 요청과 바이트 단위로 같다. 최종 지시·도구는 loop도 쓰는 `agent.RequestFrame(spec)` 하나로 만든다. MCP 접속·계약 변경도 이 비교에 포함한다. 모델·지시·도구가 바뀐 채 이전 생각 블록을 보내지 않기 위한 조건이다.
+- 이번 spec의 provider·모델이 직전 run의 마지막 본 응답과 같고, 실제로 보낼 Instructions·Tools가 마지막 본 요청과 바이트 단위로 같다. 최종 지시·도구는 loop도 쓰는 `agent.RequestFrame(&spec)` 하나로 만들고 준비된 계약·skill·언어·도구 사본을 그 Spec에 고정한다. 동일성 비교·창 판정·실제 loop는 같은 사본을 쓰며, 그 사이 메모리 선택이나 읽기 재확인 중 계약 파일이 바뀌어도 다시 읽지 않는다. 다음 run의 새 Spec은 그때의 계약을 읽으므로 MCP 접속·계약 변경도 이 비교에 포함한다. 모델·지시·도구가 바뀐 채 이전 생각 블록을 보내지 않기 위한 조건이다.
 - 복원 Items·턴 메시지·이번 이미지와 RequestFrame을 합친 첫 후보 요청이 `agent.ContinuationFits(spec)`를 통과한다. loop의 `requestWindow`와 같은 창 필요량 계산으로 압축 시작점 아래인지 보며, 이전·이번 이미지를 합친 전체가 새 packet의 이미지 상한 안이어야 한다. 이어받자마자 압축할 요청은 새 packet의 예산으로 다시 담는다.
 
 이어받는 spec은 Prior에 복원 대화, PriorTarget에 직전 마지막 본 응답 target, Continued에 참, RoundMessage에 턴 메시지, RoundImages에 이번 이미지 첨부를 둔다. CacheKey·한도는 같은 규칙을 따른다.
