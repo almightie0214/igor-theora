@@ -291,6 +291,8 @@ type Engine struct {
 	designers               map[int64]*backgroundJob
 	chatCacheMu             sync.Mutex // joins from chat jobs must not take the tick mutex
 	chatCaches              map[int64]*chatCacheWorker
+	taskCacheMu             sync.Mutex // worker map and post-open implement joins
+	taskCaches              map[taskKey]*taskCacheWorker
 	retro                   *backgroundJob
 	check                   *backgroundJob
 	cardSync                *backgroundJob

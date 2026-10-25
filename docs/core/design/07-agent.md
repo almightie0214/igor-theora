@@ -28,6 +28,14 @@ implementer의 `delegate`는 엔진의 `Spec.Delegate(ctx, lanes)`를 호출하�
 
 implementer의 tool 호출 처리에는 캐시 유지 worker를 둔다. 마지막 본 응답의 `CacheTTL`이 비어 있지 않고 context가 살아 있을 때만 ToolCall 기록 뒤 시작해 tool 실행·`delegate`의 lane 대기·`submit`·`ask_user`의 Join 대기를 포함하며, 모든 정상·오류·취소 경로에서 finishCall 전에 cancel하고 join한다. 이 대기는 끝난 뒤 같은 대화를 잇기 때문에 tool 처리가 5분을 넘겨 다음 본 요청이 접두 전체를 다시 쓰지 않도록 마지막 요청 시작부터 `cacheRefreshInterval = 4분 30초`마다 접두를 읽는다. 성공하면 그 refresh 요청 시작부터 간격을 다시 잰다. 마지막 본 요청의 Instructions·Items·Tools·CacheKey·RunID를 그대로 쓰고 Provider·Model·Effort·ServiceTier·CacheTTL은 마지막 본 응답 값으로, Fallback은 nil, Refresh는 true로 보낸다(§8.2). 요청은 참조 압축으로 기록하고, 응답은 Items를 버리고 Refresh 표시와 사용량을 model_response에 남긴다. provider 오류·failed·ErrRefreshSkipped·진행 중 호출의 취소는 `cache_refresh_error` note 뒤 무시하고 그 호출 처리의 worker를 끝내며 즉시 다시 보내지 않는다. 요청 참조 직렬화·요청/응답/note 저장 실패는 무시하지 않고 cancel·join 결과로 호출자에게 전달해 `internal_error`로 run을 끝낸다. 기록되지 않은 요청·응답이나 오류를 전제로 다음 tool 결과·본 요청·종료를 진행하지 않기 위해서다. designer·assistant·maestro·reviewer·cause·curator와 compaction delta에는 이 worker를 두지 않는다. 구현자 tool 처리 중에는 worker만 Sink·요청 기록을 쓰며, lane은 자기 Sink를 쓴다. 시작 여부는 provider별 설정이 아니라 마지막 본 응답의 `CacheTTL`로 정한다. TTL이 있는 캐시만 그 시간에 만료되며, 모든 요청이 지나는 provider 송신 한 곳이 TTL을 정하므로 engine·agent에 provider 목록이나 별도 켜짐 함수를 두지 않는다(§8.2).
 
+Sink가 없는 agent 실행은 비용 누계를 기록할 수 없으므로 캐시 유지 전송도 시작하지 않는다.
+
+모든 캐시 유지 worker(도구 대기·Task·대화방)는 마지막 본 요청의 응답 Input을 I, `codex.CacheRates(provider, model)`의 읽기·쓰기 배수를 r·w로 삼아 비용 예산 `(w − r) × I`를 쓴다. 이는 캐시가 만료돼 한 번 다시 쓸 때 더 내는 입력 비용이다. 표에 없는 모델의 TTL 응답은 r 0.1·w 1.25로 센다. 마지막 본 요청 뒤 기록된 Refresh 요청·응답 쌍으로만 누계하므로 worker 전환·엔진 재기동에도 같은 원본의 누계가 이어지고 새 본 요청만 예산을 새로 연다.
+
+Refresh 응답에 사용량이 있으면 비용은 `CachedInput × r + (CacheWrite5m + CacheWrite1h) × w + (Input − CachedInput − CacheWrite5m − CacheWrite1h)`다. 응답이 없거나 사용량이 없으면 최대 비용 `w × I`로 센다. 다음 Refresh는 `누계 + r × I ≤ 예산`일 때만 보낸다. 모두 적중하면 `floor((w − r) / r)`번이며 마지막 전송이 다시 쓰기이거나 결과를 모르면 그 한 번의 최대 비용만큼 예산을 넘을 수 있지만 이후에는 보내지 않는다. 전체 비용의 상한은 `예산 + w × I`다. 엔진 worker는 `cache refresh stopped: cost cap` WARN(run·task 또는 chat·refreshes·spent·budget)을, 도구 worker는 비용 상한 note를 남기고 끝낸다. 시간 대신 비용으로 제한하여 긴 대기를 잇되 사용자가 답을 못 보고 지나쳐도 무한히 과금하지 않는다.
+
+비용과 별개로 같은 원본 뒤의 Refresh가 failed·ErrRefreshSkipped이거나 소유자 없이 응답이 없으면 그 원본으로는 다시 시작하지 않는다. 살아 있는 worker는 자기 실패에서 끝내고, 뒤의 도구 호출·Task worker·반복 wake·재기동도 저장된 요청·응답 쌍의 실패를 따른다. 진행 중인 정상 Refresh는 그 소유 worker가 기다리므로 응답 없는 과거 전송으로 취급하지 않는다. provider Client는 Refresh를 재전송하지 않는다(§8.2). 기록되지 않은 전송 비용이나 반복되는 실패로 예산이 새는 것을 막기 위한 규칙이다.
+
 설계 대화에는 `ChatBoundary` steer 검사와 본 요청의 공개 답변·생각 요약 stream observer가 연결된다. 끝난 tool 결과까지만 남기는 경계·preview·최종 저장은 §20에서 정한다. checkpoint 요청에는 이 observer를 붙이지 않는다.
 
 ### 7.3 Tool

@@ -202,6 +202,7 @@ func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent
 }
 
 func (e *Engine) implement(ctx context.Context, a *attemptState) error {
+	e.stopTaskCache(a.task)
 	if err := e.goalFixInput(ctx, a); err != nil {
 		return err
 	}

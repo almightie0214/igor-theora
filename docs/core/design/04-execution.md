@@ -84,9 +84,17 @@ submit은 lane 합류와 구조·예산 검증, 허용 경로 확인을 거친 �
 
 판정 context는 submit 호출을 처리하는 부모 loop context에서 만든다. 부모 취소·시간 한도·사용자 정지이면 자식을 interrupted로 닫고 submit을 받지 않으며 부모가 자기 취소·한도 경로로 끝난다. 부모 context 종료 없이 provider 실패·no_submit·자식 한도·internal_error 등으로 판정을 얻지 못하면 실패를 기록해 행을 닫고 WARN 뒤 submit은 받는다. provider 인증 정지·backoff 효과는 없애지 않는다. 자식은 Task run 순서·교훈 기록에 끼지 않고 사용량만 부모 Implement에 귀속된다 (§5).
 
-implement가 성공해 대화와 마지막 본 응답이 있으면 캐시 TTL 유무와 무관하게 `roundStages`는 implement run을 닫기 전에 run id·마지막 비-checkpoint·비-Refresh 요청·그 응답의 송신 Provider/Model/Effort/ServiceTier/CacheTTL·요청 시작 시각·attempt provider를 snapshot으로 고정한다. 마지막 본 응답의 `CacheTTL`이 비어 있지 않을 때만 worker를 시작한다. TTL이 있는 캐시만 그 시간에 만료되며 모든 요청이 지나는 provider 송신 한 곳이 TTL을 정하므로 provider별 켜짐 설정을 다시 판단하지 않는다(§8.2). TTL이 없어도 snapshot은 만든다. run 종료 뒤 worker는 이 snapshot만 읽으며 capture·gate·review 대기 중 마지막 본 요청 또는 직전 성공 refresh 요청 시작부터 4분 30초마다 §8.2의 Refresh를 보낸다. gate·review 대기가 캐시 수명을 넘기면 다음 round에서 접두 전체를 다시 쓰므로 같은 접두를 읽어 살린다. 마지막 본 요청 시작부터 60분을 상한으로 두어 보통의 대기를 덮되 긴 대기의 반복 읽기를 제한하며, deadline은 진행 중 호출도 취소한다. 요청·응답은 고정 implement run의 events에 남기고 사용량은 `AddRunUsage`로 그 종료 행에 한 번 더한다(§5). 오류·failed·`ErrRefreshSkipped`·취소는 WARN 뒤 worker만 끝내며 attempt 결과를 바꾸지 않는다. 모든 `roundStages` 반환은 cancel+join하므로 다음 implement·merge와 겹치지 않고 blocked·paused에는 보내지 않는다.
+run 밖의 캐시 유지는 Task별 worker 하나가 맡는다. 캐시 원본은 현재 attempt의 implement run들 중 가장 최근의 비-checkpoint·비-Refresh 본 요청과 그 응답이다. 모델 호출 없이 끝난 implement(받은 commit 채택 등)은 원본이나 비용 누계를 바꾸지 않는다. 응답의 `CacheTTL`이 비어 있지 않을 때만 유지한다. TTL이 있는 캐시만 그 시간에 만료되고 provider 송신 한 곳이 TTL을 정하므로 provider별 켜짐 설정을 다시 판단하지 않는다(§8.2). TTL이 없어도 다음 implement에 넘길 캐시 상태는 읽는다.
 
-대화를 잇는 다음 implement run은 round worker의 cancel+join 뒤 직전 implement run의 events를 다시 읽는다. snapshot 읽기는 마지막 본 요청·시작 시각·응답(Input과 provider·model·account target), 그 뒤 마지막으로 성공한 캐시 유지 요청·target·시작 시각, 그 뒤 checkpoint에 의한 대화 재작성 여부를 함께 만든다. 이를 agent Spec의 직전 캐시 상태로 넘겨 다음 round의 첫 본 응답도 직전 본 요청 시작과 비교한다(§7.2). 도구 대기와 round 사이 캐시 유지는 같은 events에 남으므로 보낸 worker에 관계없이 같은 경로로 읽는다. TTL이 없는 provider도 끊김을 판정한다. `ka_kept_tokens`는 같은 캐시 항목의 5분 이상 적중 중 응답 TTL이 `5m`이고 마지막 성공 Refresh 시작 뒤 5분 미만에 시작한 본 요청에만 남긴다. 자연 적중이나 만료된 Refresh를 기여로 세지 않기 위한 조건이다(§7.2). round 캐시 유지 응답의 비용 기록은 agent 도구 대기와 같은 함수로 만들며 판정 결과 없이 `ka_*` 합만 남긴다(§5·§7.2).
+Task worker의 수명은 특정 수거·답·재진입 함수가 아니라 저장 상태로 맞춘다. tick은 `collectCompleted` 뒤 다음 조건을 읽는다.
+
+- 유지: Task가 done·closed가 아니고 현재 attempt가 끝나지 않았으며, running implement run이 없고, 실행 선택에 포함되고 사용자 정지(paused·stopping)가 아니며, worker의 원본이 지금 원본과 같다. 살아 있는 worker는 이 조건이 깨질 때만 cancel·join한다. 예산·실패 판정은 worker가 다음 전송 직전에 하므로, 정상 Refresh의 응답을 기다리는 동안 다른 wake가 와도 그 요청을 끊거나 중복 전송하지 않는다.
+- 시작: worker가 없을 때 유지 조건에 더해, 원본 뒤 실패하거나 소유자 없이 응답이 없는 Refresh가 없고 다음 적중 비용이 §7.2의 예산 안이어야 시작한다. stopping 중에는 시작하지 않는다. 반복 wake·재기동은 끝난 원본의 실패·누계를 지우지 않는다.
+- 합류: 새 implement run을 연 직후, 이어 갈 대화를 정하기 전에 Task worker를 cancel·join한다. 열린 implement가 있는 동안 tick은 옛 원본으로 worker를 다시 시작하지 않는다. implement 종료 저장 뒤 `Wake`하므로 외부 신호 없이 긴 gate가 시작되어도 다음 tick이 worker를 맞춘다. 실행 선택·Task 상태 변경도 wake한다.
+
+capture·gate·review, 병합 잠금·병합 tree gate와 그 실패 뒤 수정 round 진입 전, Maestro·사람 대기를 모두 같은 worker가 잇는다. 마지막 본 요청 또는 직전 성공 Refresh 시작부터 4분 30초마다 §8.2의 Refresh를 보내며 시간 상한 없이 §7.2의 비용 예산에서 멈춘다. 작업 하나를 끝까지 잇되 대기가 아무리 길어도 유지 비용은 예산에 Refresh 한 번의 최대 비용을 더한 값 이하다. 요청·응답은 원본 implement run의 events에 남기고 사용량은 `AddRunUsage`로 그 종료 행에 더한다(§5). 오류·failed·`ErrRefreshSkipped`·취소는 WARN 뒤 worker만 끝내며 attempt 결과를 바꾸지 않는다. 도구 대기 worker의 실패도 같은 원본의 events에서 보므로 Task worker가 다시 보내지 않는다. 새 본 요청은 새 원본과 예산을 만든다.
+
+대화를 잇는 다음 implement run은 Task worker의 cancel+join 뒤 현재 attempt의 가장 최근 본 요청을 가진 implement run의 events를 다시 읽는다. 모델을 부르지 않은 implement run이 사이에 있어도 같은 원본을 쓴다. snapshot 읽기는 마지막 본 요청·시작 시각·응답(Input과 provider·model·account target), 그 뒤 마지막으로 성공한 캐시 유지 요청·target·시작 시각, 그 뒤 checkpoint에 의한 대화 재작성 여부를 함께 만든다. 이를 agent Spec의 직전 캐시 상태로 넘겨 다음 round의 첫 본 응답도 직전 본 요청 시작과 비교한다(§7.2). 도구 대기와 Task 캐시 유지는 같은 events에 남으므로 보낸 worker에 관계없이 같은 경로로 읽는다. TTL이 없는 provider도 끊김을 판정한다. `ka_kept_tokens`는 같은 캐시 항목의 5분 이상 적중 중 응답 TTL이 `5m`이고 마지막 성공 Refresh 시작 뒤 5분 미만에 시작한 본 요청에만 남긴다. 자연 적중이나 만료된 Refresh를 기여로 세지 않기 위한 조건이다(§7.2). Task 캐시 유지 응답의 비용 기록은 agent 도구 대기와 같은 함수로 만들며 판정 결과 없이 `ka_*` 합만 남긴다(§5·§7.2).
 
 #### 4.3-3 capture
 
@@ -170,7 +178,7 @@ merge queue를 쓰는 base는 지원하지 않는다. 큐에서는 auto-merge �
 
 #### 4.3-7 done과 attempt 실패
 
-게시 결과 저장 뒤 `merged_commit`과 done 전이를 기록하고 의존 Task의 준비 여부를 다시 계산한다. 그 뒤 Task worktree·브랜치·attempt 출력을 정리한다. 정리 실패여도 done과 적용된 commit은 유지하며 오류를 반환해 엔진 실행을 끝낸다. 같은 candidate를 다시 병합해 정리를 숨기지 않는다.
+게시 결과 저장 뒤 `merged_commit`과 done 전이를 기록하고 의존 Task의 준비 여부를 다시 계산한다. 그 뒤 Task worktree·브랜치·attempt 출력을 정리한다. 정리 실패여도 done과 적용된 commit은 유지하며 오류를 반환해 엔진 실행을 끝낸다. 같은 candidate를 다시 병합해 정리를 숨기지 않는다. done 또는 attempt 실패가 저장되면 다음 tick이 Task 캐시 유지 worker를 cancel·join한다(§4.3-2).
 
 소모 실패는 salvage 전에 진행 중 merge를 abort하고 §4.8의 `after_abort`를 기록한다. base 대비 diff(untracked 포함)를 `<project>/.theora/salvage/<goal>--<task>--a<attempt>.patch`에 쓰고 run을 닫는다. worktree·브랜치·소유 표식·attempt 출력은 남기며 다음 prepare가 이어받기를 판정한다. 삭제는 done 뒤, 이어받지 않기로 판정한 prepare, 사람이 정리할 때뿐이다. Goal close도 worktree를 지우지 않는다.
 
@@ -210,8 +218,8 @@ run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejec
 엔진은 시작 시 한 번, 이후에는 wake를 받아 Tick한다. 주기 tick 타이머는 없다. wake 전달·자기 시각 예약·프로세스 종료·재빌드와 교체의 소유권은 §15를 참고한다. Tick의 순서는 다음과 같다 (`core/engine/scheduler.go`).
 
 1. 호스트가 전달한 공유 설정과 판본 읽기. 같은 판본은 엔진별로 재적용하지 않는다.
-2. `e.mu` 아래 최초 reset, designer 중단·Task 중단 처리, 완료 수집. 엔진이 정지 중이면 여기서 끝낸다.
-3. 회고 카드 동기화 시작, 실행 제어 읽기, 로컬 main 전진, 설계 발행, curator, 재빌드·교체 판정. 교체 대기 중이면 designer만 시작하고 admission을 하지 않는다.
+2. `e.mu` 아래 최초 reset, designer 중단·Task 중단 처리, 완료 수집. 엔진이 정지 중이면 새 worker를 시작하지 않고 여기서 끝낸다.
+3. 회고 카드 동기화 시작, 실행 제어 읽기 뒤 Task 캐시 유지 worker를 저장 상태로 맞추고(§4.3-2), 로컬 main 전진, 설계 발행, curator, 재빌드·교체 판정을 한다. 교체 대기 중이면 designer만 시작하고 admission을 하지 않는다.
 4. ready 계산, Goal review 처리·시작. `canStart`가 참이면 brief → designer → (ancillary 허용 시) retro → Maestro를 확인하고 빈 슬롯만큼 attempt를 시작한다.
 5. 승인된 명령을 확인한다. 정상 Tick 종료 시 다음 회고 시각을 예약한다.
 
@@ -272,6 +280,8 @@ review 대화의 첫 item은 user message이며 `\nDiff: <base>..<candidate>\n`�
 run 순서 검사는 `captureWithoutGate`로 `gate: "absent"`가 저장된 capture → review를 round 1부터 허용한다. 표식 없는 gate 생략이나 근거 없는 merge 직행은 거부한다. worktree·소유 표식·브랜치 누락, event 파싱·run 순서 불일치로 복원할 수 없으면 시작 시에는 그 Task만 reset한다. 실행 중 ready 재진입의 provider·답 경로는 WARN 뒤 같은 attempt의 prepare로 간다. history는 provider 실패 run의 salvage를 전달하되 그 앞 실패 요약·gate 출력·findings를 provider 실패로 덮지 않는다.
 
 시작 밖에서도 같은 복원 함수를 쓴다: provider 실패 뒤 `providerEntry`, 답·한도 승인 뒤 `answeredImplement`·`budgetLimit`, interrupted merge의 `pendingMerge`, 코드 예산 승인 뒤 `grantedLinesEntry`, 계약 1 paused 재시작이다. `sameAsInterrupted`는 interrupted와 provider 실패를 같은 순서 검사 대상으로 받는다. 이들은 새 attempt를 강제로 만드는 경로가 아니다.
+
+사람의 답을 기다리는 blocked Task도 §4.3-2 Task worker의 범위다. implementer의 `ask_user` 뒤 Maestro가 사람에게 넘겨도 같은 원본과 비용 누계로 유지하며, 답·한도 승인·line 승인 뒤 새 implement run을 연 직후 합류한다. Task 닫기·사용자 정지는 다음 tick에 합류하고 다시 시작하지 않는다. worker는 `readWorkersActive`에 들지 않아 엔진 교체 대기를 막지 않는다(§15).
 
 #### implement를 열기 전 head sync
 
