@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"go/ast"
 	"go/build"
+	"go/importer"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -86,6 +88,16 @@ func checkPolicyNoDirectClock(t *testing.T) {
 		{"timeout", map[string]string{"core/codex/a_test.go": "package codex\nimport (\"context\"; \"time\")\nfunc f() { context.WithTimeout(context.Background(), 2*time.Second) }"}, "constant test wallclock call"},
 		{"named_constant", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { const count = 2; const delay = count*time.Second; time.Sleep(delay) }"}, "constant test wallclock call"},
 		{"duration_conversion", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { time.After(time.Duration(2)*time.Second) }"}, "constant test wallclock call"},
+		{"constant_builtin", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { time.Sleep(max(time.Second, 2*time.Second)) }"}, "constant test wallclock call"},
+		{"constant_conversions", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { time.Sleep(time.Duration(real(complex(float64(time.Second), 0)))) }"}, "constant test wallclock call"},
+		{"implicit_constant", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { const (first = time.Second; second); time.Sleep(second) }"}, "constant test wallclock call"},
+		{"constant_other_file", map[string]string{
+			"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { time.Sleep(delay) }",
+			"core/codex/b_test.go": "package codex\nimport clock \"time\"\nconst (first, second = iota, clock.Second; count, delay)",
+		}, "constant test wallclock call"},
+		{"nonconstant_call", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc choose(d time.Duration) time.Duration { return d }\nfunc f() { time.Sleep(choose(time.Second)) }"}, ""},
+		{"builtin_shadow", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f(max func(...time.Duration) time.Duration) { time.Sleep(max(time.Second, 2*time.Second)) }"}, ""},
+		{"builtin_variable", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f(d time.Duration) { time.Sleep(max(d, time.Second)) }"}, ""},
 		{"context_alias", map[string]string{"core/codex/a_test.go": "package codex\nimport (ctx \"context\"; clock \"time\")\nfunc f() { (ctx.WithTimeout)(ctx.Background(), clock.Minute / 2) }"}, "constant test wallclock call"},
 		{"context_dot", map[string]string{"core/codex/a_test.go": "package codex\nimport (. \"context\"; . \"time\")\nfunc f() { WithTimeout(Background(), Second) }"}, "constant test wallclock call"},
 		{"variable", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { duration := 2*time.Second; time.Sleep(duration) }"}, ""},
@@ -126,6 +138,10 @@ func checkPolicyModuleDependencies(t *testing.T) {
 }
 
 func sourceFiles(root string, directories ...string) (map[string]*ast.File, error) {
+	return parseSourceFiles(root, token.NewFileSet(), directories...)
+}
+
+func parseSourceFiles(root string, fset *token.FileSet, directories ...string) (map[string]*ast.File, error) {
 	paths, err := sourcePaths(root, directories...)
 	if err != nil {
 		return nil, err
@@ -135,7 +151,7 @@ func sourceFiles(root string, directories ...string) (map[string]*ast.File, erro
 		if !strings.HasSuffix(path, ".go") {
 			continue
 		}
-		file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(root, path), nil, parser.ParseComments)
+		file, err := parser.ParseFile(fset, filepath.Join(root, path), nil, parser.ParseComments)
 		if err != nil {
 			return nil, err
 		}
@@ -334,10 +350,12 @@ func packageDeclares(files map[string]*ast.File, path, name string) bool {
 }
 
 func checkClock(root string) error {
-	files, err := sourceFiles(root, "core", "cmd")
+	fset := token.NewFileSet()
+	files, err := parseSourceFiles(root, fset, "core", "cmd")
 	if err != nil {
 		return err
 	}
+	values, origins := clockValues(fset, files)
 	for path, file := range files {
 		dir := filepath.ToSlash(filepath.Dir(path))
 		direct := dir == "core/engine" || dir == "core/agent" || dir == "core/briefer"
@@ -351,8 +369,11 @@ func checkClock(root string) error {
 			if direct && (member == "Now" || member == "Sleep") {
 				err = fmt.Errorf("%s: direct time call", path)
 			}
-			if strings.HasSuffix(path, "_test.go") && constantWait(call, clock, ctx) {
-				err = fmt.Errorf("%s: constant test wallclock call", path)
+			if strings.HasSuffix(path, "_test.go") {
+				arg := waitArgument(call, clock, ctx)
+				if arg != nil && values.Types[arg].Value != nil && usesClockUnit(arg, values, origins, make(map[types.Object]bool)) {
+					err = fmt.Errorf("%s: constant test wallclock call", path)
+				}
 			}
 			return true
 		})
@@ -392,61 +413,88 @@ func packageMember(expression ast.Expr, name string) string {
 	return ""
 }
 
-func constantWait(call *ast.CallExpr, clock, ctx string) bool {
+func waitArgument(call *ast.CallExpr, clock, ctx string) ast.Expr {
 	index := 0
 	switch packageMember(call.Fun, clock) {
 	case "Sleep", "After", "AfterFunc", "NewTimer", "NewTicker", "Tick":
 	default:
 		if packageMember(call.Fun, ctx) != "WithTimeout" {
-			return false
+			return nil
 		}
 		index = 1
 	}
 	if len(call.Args) <= index {
-		return false
+		return nil
 	}
-	constant, unit := durationExpression(call.Args[index], clock, make(map[*ast.Object]bool))
-	return constant && unit
+	return call.Args[index]
 }
 
-func durationExpression(expression ast.Expr, clock string, seen map[*ast.Object]bool) (bool, bool) {
-	switch expr := ast.Unparen(expression).(type) {
-	case *ast.BasicLit:
-		return true, false
-	case *ast.UnaryExpr:
-		return durationExpression(expr.X, clock, seen)
-	case *ast.BinaryExpr:
-		left, leftUnit := durationExpression(expr.X, clock, seen)
-		right, rightUnit := durationExpression(expr.Y, clock, seen)
-		return left && right, leftUnit || rightUnit
-	case *ast.Ident:
-		if expr.Obj != nil && expr.Obj.Kind == ast.Con && !seen[expr.Obj] {
-			seen[expr.Obj] = true
-			defer delete(seen, expr.Obj)
-			if value := constantValue(expr); value != nil {
-				return durationExpression(value, clock, seen)
-			}
-		}
-	case *ast.CallExpr:
-		if packageMember(expr.Fun, clock) == "Duration" && len(expr.Args) == 1 {
-			return durationExpression(expr.Args[0], clock, seen)
-		}
+func clockValues(fset *token.FileSet, files map[string]*ast.File) (*types.Info, map[types.Object]ast.Expr) {
+	groups := make(map[string][]*ast.File)
+	for path, file := range files {
+		key := filepath.Dir(path) + "/" + file.Name.Name
+		groups[key] = append(groups[key], file)
 	}
-	switch packageMember(expression, clock) {
-	case "Nanosecond", "Microsecond", "Millisecond", "Second", "Minute", "Hour":
-		return true, true
+	values := &types.Info{Types: make(map[ast.Expr]types.TypeAndValue), Defs: make(map[*ast.Ident]types.Object), Uses: make(map[*ast.Ident]types.Object)}
+	// Build errors belong to gate; source fixtures and excluded files can be incomplete.
+	config := types.Config{Importer: importer.Default(), Error: func(error) {}}
+	for name, group := range groups {
+		_, _ = config.Check(name, fset, group, values)
 	}
-	return false, false
+	return values, clockOrigins(files, values)
 }
 
-func constantValue(id *ast.Ident) ast.Expr {
-	spec, ok := id.Obj.Decl.(*ast.ValueSpec)
-	if ok {
-		for index, name := range spec.Names {
-			if name.Name == id.Name && index < len(spec.Values) {
-				return spec.Values[index]
+func clockOrigins(files map[string]*ast.File, values *types.Info) map[types.Object]ast.Expr {
+	origins := make(map[types.Object]ast.Expr)
+	for _, file := range files {
+		ast.Inspect(file, func(node ast.Node) bool {
+			decl, ok := node.(*ast.GenDecl)
+			if !ok || decl.Tok != token.CONST {
+				return true
+			}
+			var expressions []ast.Expr
+			for _, raw := range decl.Specs {
+				spec := raw.(*ast.ValueSpec)
+				if len(spec.Values) != 0 {
+					expressions = spec.Values
+				}
+				for index, name := range spec.Names {
+					if index < len(expressions) {
+						origins[values.Defs[name]] = expressions[index]
+					}
+				}
+			}
+			return false
+		})
+	}
+	return origins
+}
+
+func usesClockUnit(expression ast.Expr, values *types.Info, origins map[types.Object]ast.Expr, seen map[types.Object]bool) bool {
+	found := false
+	ast.Inspect(expression, func(node ast.Node) bool {
+		if found {
+			return false
+		}
+		id, ok := node.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		object, ok := values.Uses[id].(*types.Const)
+		if !ok || seen[object] {
+			return true
+		}
+		seen[object] = true
+		if pkg := object.Pkg(); pkg != nil && pkg.Path() == "time" {
+			switch object.Name() {
+			case "Nanosecond", "Microsecond", "Millisecond", "Second", "Minute", "Hour":
+				found = true
 			}
 		}
-	}
-	return nil
+		if origin := origins[object]; origin != nil {
+			found = found || usesClockUnit(origin, values, origins, seen)
+		}
+		return !found
+	})
+	return found
 }
