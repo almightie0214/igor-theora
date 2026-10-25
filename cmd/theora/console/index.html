@@ -53,16 +53,16 @@
 </header>
 <div id="stage">
 <div id="content-wrap"><main id="content"></main></div>
-<aside id="page-detail" hidden aria-label="{{t "상세 분석"}}"><div class="panel-size" role="separator" tabindex="0" aria-label="{{t "프로젝트 상세 폭"}}" aria-orientation="vertical" aria-controls="page-detail" aria-valuenow="50"></div><div class="detail-toolbar"><button class="small-label panel-back" data-page-back>{{t "뒤로"}}</button><button class="icon-btn" data-page-expand aria-label="{{t "확대"}}"><span class="icon" data-icon="expand"></span></button><button class="icon-btn" data-page-close aria-label="{{t "닫기"}}"><span class="icon" data-icon="x"></span></button></div><div id="page-detail-body"></div></aside>
+<aside id="page-detail" hidden aria-label="{{t "상세 분석"}}"><div class="panel-size" role="separator" tabindex="0" aria-label="{{t "프로젝트 상세 폭"}}" aria-orientation="vertical" aria-controls="page-detail" aria-valuenow="50"></div><div class="detail-head"><div class="detail-toolbar"><button class="small-label panel-back" data-page-back aria-label="{{t "뒤로"}}"><span class="icon" data-icon="down"></span><span class="panel-back-label">{{t "뒤로"}}</span></button><button class="icon-btn" data-page-expand aria-label="{{t "확대"}}"><span class="icon" data-icon="expand"></span></button><button class="icon-btn" data-page-close aria-label="{{t "닫기"}}"><span class="icon" data-icon="x"></span></button></div><div id="page-detail-heading"></div></div><div id="page-detail-body"></div></aside>
 <aside id="detail" hidden aria-label="{{t "Task 상세"}}">
 <div class="panel-size" role="separator" tabindex="0" aria-label="{{t "Task 상세 폭"}}" aria-orientation="vertical" aria-controls="detail" aria-valuenow="50"></div>
-<div class="detail-toolbar">
-<button id="detail-back" class="small-label panel-back" type="button">{{t "뒤로"}}</button>
+<div class="detail-head"><div class="detail-toolbar">
+<button id="detail-back" class="small-label panel-back" type="button" aria-label="{{t "뒤로"}}"><span class="icon" data-icon="down"></span><span class="panel-back-label">{{t "뒤로"}}</span></button>
 <span id="detail-actions" class="detail-actions"></span>
 <button id="expand" class="icon-btn" type="button" aria-label="{{t "확대"}}"><span class="icon" data-icon="expand"></span></button>
 <button id="close-detail" class="icon-btn" type="button" aria-label="{{t "닫기"}}"><span class="icon" data-icon="x"></span></button>
 </div>
-<div id="detail-heading"></div>
+<div id="detail-heading"></div></div>
 <nav aria-label="{{t "Task 상세"}}" role="tablist"><button type="button" role="tab" data-detail-tab="log" class="active" aria-selected="true">{{t "로그"}}</button><button type="button" role="tab" data-detail-tab="task" aria-selected="false" tabindex="-1">{{t "개요"}}</button><button type="button" role="tab" data-detail-tab="goal" aria-selected="false" tabindex="-1">Goal</button><span class="tab-tools"><button id="raw" class="icon-btn" type="button" aria-pressed="false" aria-label="{{t "원본 보기"}}"><span class="icon" data-icon="code"></span></button><button id="log-copy" class="icon-btn" type="button" aria-label="{{t "복사"}}"><span class="icon" data-icon="copy"></span></button></span></nav>
 <div id="log-pane"><div id="detail-log"></div></div><div id="detail-goal" hidden></div><div id="detail-overview" hidden></div>
 </aside>

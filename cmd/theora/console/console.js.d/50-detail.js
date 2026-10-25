@@ -137,7 +137,15 @@ async function openTask(key,changeURL=true,opener=null) {
 function taskFacts(task) {
  task=executionTask(task);
  const facts=$('detail-facts'), html=V.detailFacts(task);
- if(facts.innerHTML!==html)facts.innerHTML=html;
+ if(facts.dataset.html!==html){
+  const title=facts.querySelector('[data-detail-read]'), expanded=title?.getAttribute('aria-expanded')==='true', focused=document.activeElement===title;
+  facts.innerHTML=html;facts.dataset.html=html;
+  const node=facts.querySelector('[data-detail-read]');
+  node.setAttribute('aria-expanded',String(expanded));
+  const read=event=>{if(window.matchMedia('(width < 689px)').matches)V.readExpansion(node,event);};
+  node.onclick=read;node.onkeydown=read;
+  if(focused)node.focus({preventScroll:true});
+ }
  const actions=$('detail-actions'), actionHTML=V.detailActions(task);
  if(actions&&actions.innerHTML!==actionHTML){const focused=actions.contains(document.activeElement)?document.activeElement?.dataset.executionKey:null;actions.innerHTML=actionHTML;if(focused)focusExecution(actions,focused);}
  const compose=$('task-compose'), answer=task.status==='blocked'&&(task.blocked_reason||'').startsWith('needs_input:'), tell=task.status==='running' && task.stage!=='goal_review';
