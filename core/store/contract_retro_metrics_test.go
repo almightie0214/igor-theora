@@ -90,101 +90,111 @@ func checkRetroTaskMetrics(t *testing.T) {
 	})
 }
 
+type retroWaitCase struct {
+	name, note          string
+	human, parent, open bool
+	runs                []Run
+	end                 int
+	noQuestion          bool
+	segments            [6]float64
+}
+
 func checkRetroWaitEpisodes(t *testing.T) {
-	for _, tc := range []struct {
-		name, note          string
-		human, parent, open bool
-		runs                []Run
-		end                 int
-		noQuestion          bool
-		segments            [5]float64
-	}{
+	for _, tc := range []retroWaitCase{
 		{name: "answer", note: `{"operator_answer":{"by":"human"}}`, human: true},
 		{name: "retry", note: `{"operator_action":{"by":"human","action":"retry"}}`, human: true},
 		{name: "budget", note: `{"budget_grant":{"by":"human"}}`, human: true},
 		{name: "lines", note: `{"line_grant":{"by":"human"}}`, human: true},
-		{name: "tell", note: `{"operator_message":{"by":"human"}}`, segments: [5]float64{10, 10, 0, 40, 0}},
-		{name: "update", note: `{"operator_action":{"by":"human","action":"update_goal"}}`, segments: [5]float64{10, 10, 0, 40, 0}},
-		{name: "maestro", note: `{"operator_answer":{"by":"maestro"}}`, segments: [5]float64{10, 10, 0, 40, 0}},
-		{name: "parent", parent: true}, {name: "unfinished", open: true, segments: [5]float64{10, 10, 0, 560, 0}},
-		{name: "maestro answer", end: 55, segments: [5]float64{10, 5, 20, 0, 0}, runs: []Run{
+		{name: "tell", note: `{"operator_message":{"by":"human"}}`, segments: [6]float64{10, 10, 0, 40, 0, 0}},
+		{name: "update", note: `{"operator_action":{"by":"human","action":"update_goal"}}`, segments: [6]float64{10, 10, 0, 40, 0, 0}},
+		{name: "maestro", note: `{"operator_answer":{"by":"maestro"}}`, segments: [6]float64{10, 10, 0, 40, 0, 0}},
+		{name: "parent", parent: true}, {name: "unfinished", open: true, segments: [6]float64{10, 10, 0, 560, 0, 0}},
+		{name: "maestro answer", end: 55, segments: [6]float64{10, 5, 20, 0, 0, 0}, runs: []Run{
 			{StartedAt: retroAt(30), FinishedAt: retroAt(35), Result: `{"action":"answer"}`},
 		}},
-		{name: "escalate", end: 55, segments: [5]float64{10, 5, 0, 20, 0}, runs: []Run{
+		{name: "escalate", end: 55, segments: [6]float64{10, 5, 0, 20, 0, 0}, runs: []Run{
 			{StartedAt: retroAt(30), FinishedAt: retroAt(35), Result: `{"action":"escalate"}`},
 		}},
-		{name: "no maestro", segments: [5]float64{0, 0, 0, 0, 60}, runs: []Run{}},
-		{name: "escalate start", noQuestion: true, segments: [5]float64{0, 5, 15, 20, 0}, runs: []Run{
+		{name: "reply", end: 55, segments: [6]float64{10, 5, 0, 20, 0, 0}, runs: []Run{
+			{StartedAt: retroAt(30), FinishedAt: retroAt(35), Result: `{"action":"reply"}`},
+		}},
+		{name: "close goal", open: true, segments: [6]float64{10, 5, 0, 0, 0, 565}, runs: []Run{
+			{StartedAt: retroAt(30), FinishedAt: retroAt(35), Result: `{"action":"close_goal"}`},
+		}},
+		{name: "no maestro", segments: [6]float64{0, 0, 0, 0, 60, 0}, runs: []Run{}},
+		{name: "escalate start", noQuestion: true, segments: [6]float64{0, 5, 15, 20, 0, 0}, runs: []Run{
 			{StartedAt: retroAt(30), FinishedAt: retroAt(40), Result: `{"action":"escalate"}`},
 			{StartedAt: retroAt(60), FinishedAt: retroAt(65), Result: `{"action":"answer"}`},
 		}},
-		{name: "failed then answer", end: 60, segments: [5]float64{20, 10, 10, 0, 0}, runs: []Run{
+		{name: "failed then answer", end: 60, segments: [6]float64{20, 10, 10, 0, 0, 0}, runs: []Run{
 			{StartedAt: retroAt(30), FinishedAt: retroAt(35), Status: "failed"},
 			{StartedAt: retroAt(45), FinishedAt: retroAt(50), Result: `{"action":"answer"}`},
 		}},
-		{name: "contained", segments: [5]float64{10, 30, 20, 0, 0}, runs: []Run{
+		{name: "contained", segments: [6]float64{10, 30, 20, 0, 0, 0}, runs: []Run{
 			{StartedAt: retroAt(30), FinishedAt: retroAt(60), Result: `{"action":"answer"}`},
 			{StartedAt: retroAt(40), FinishedAt: retroAt(50), Status: "failed"},
 		}},
-		{name: "partial overlap", segments: [5]float64{10, 30, 0, 20, 0}, runs: []Run{
+		{name: "partial overlap", segments: [6]float64{10, 30, 0, 20, 0, 0}, runs: []Run{
 			{StartedAt: retroAt(30), FinishedAt: retroAt(50), Result: `{"action":"answer"}`},
 			{StartedAt: retroAt(40), FinishedAt: retroAt(60), Result: `{"action":"escalate"}`},
 		}},
-		{name: "equal ends", segments: [5]float64{10, 20, 30, 0, 0}, runs: []Run{
+		{name: "equal ends", segments: [6]float64{10, 20, 30, 0, 0, 0}, runs: []Run{
 			{StartedAt: retroAt(30), FinishedAt: retroAt(50), Result: `{"action":"answer"}`},
 			{StartedAt: retroAt(40), FinishedAt: retroAt(50), Result: `{"action":"escalate"}`},
 		}},
-		{name: "running at period end", open: true, segments: [5]float64{570, 10, 0, 0, 0}, runs: []Run{
+		{name: "running at period end", open: true, segments: [6]float64{570, 10, 0, 0, 0, 0}, runs: []Run{
 			{StartedAt: retroAt(590), Status: "running"},
 		}},
-		{name: "parent run", segments: [5]float64{0, 0, 0, 0, 60}, runs: []Run{
+		{name: "parent run", segments: [6]float64{0, 0, 0, 0, 60, 0}, runs: []Run{
 			{StartedAt: retroAt(30), FinishedAt: retroAt(40)},
 		}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s := newStore(t)
-			retroTaskRow(t, s, "g", "t", "ready", 1, `["x"]`)
-			if !tc.parent && !tc.noQuestion {
-				retroRunRow(t, s, Run{GoalID: "g", TaskID: "t", Stage: "implement", StartedAt: retroAt(10), FinishedAt: retroAt(20), Status: "failed", Failure: graph.NeedsInput})
-			}
-			id, maestroIDs := retroWaitMaestros(t, s, tc.runs, tc.parent || tc.name == "parent run")
-			if tc.note != "" {
-				if err := s.AppendEvent(context.Background(), id, "note", tc.note, retroAt(50)); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if !tc.open {
-				end := tc.end
-				if end == 0 {
-					end = 80
-				}
-				retroRunRow(t, s, Run{GoalID: "g", TaskID: "t", Stage: "prepare", StartedAt: retroAt(end)})
-			}
-			m := retroRead(t, s)
-			human, maestro, count := float64(0), float64(60), float64(0)
-			if tc.human {
-				human, maestro, count = 60, 0, 1
-			}
-			if tc.parent {
-				maestro = 0
-			}
-			if tc.open {
-				maestro = 580
-			}
-			if tc.runs != nil {
-				maestro = 0
-				for _, minutes := range tc.segments {
-					maestro += minutes
-				}
-			}
-			retroWaitSegments(t, m, tc.segments, maestroIDs)
-			retroValue(t, m, "human_waits", count)
-			retroValue(t, m, "human_wait_min.sum", human)
-			retroValue(t, m, "maestro_wait_min.sum", maestro)
-			if tc.human {
-				retroValue(t, m, "human_wait_min@g/t", 60)
-			}
-		})
+		t.Run(tc.name, func(t *testing.T) { retroWaitEpisode(t, tc) })
+	}
+}
+
+func retroWaitEpisode(t *testing.T, tc retroWaitCase) {
+	s := newStore(t)
+	retroTaskRow(t, s, "g", "t", "ready", 1, `["x"]`)
+	if !tc.parent && !tc.noQuestion {
+		retroRunRow(t, s, Run{GoalID: "g", TaskID: "t", Stage: "implement", StartedAt: retroAt(10), FinishedAt: retroAt(20), Status: "failed", Failure: graph.NeedsInput})
+	}
+	id, maestroIDs := retroWaitMaestros(t, s, tc.runs, tc.parent || tc.name == "parent run")
+	if tc.note != "" {
+		if err := s.AppendEvent(context.Background(), id, "note", tc.note, retroAt(50)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !tc.open {
+		end := tc.end
+		if end == 0 {
+			end = 80
+		}
+		retroRunRow(t, s, Run{GoalID: "g", TaskID: "t", Stage: "prepare", StartedAt: retroAt(end)})
+	}
+	m := retroRead(t, s)
+	human, maestro, count := float64(0), float64(60), float64(0)
+	if tc.human {
+		human, maestro, count = 60, 0, 1
+	}
+	if tc.parent {
+		maestro = 0
+	}
+	if tc.open {
+		maestro = 580
+	}
+	if tc.runs != nil {
+		maestro = 0
+		for _, minutes := range tc.segments {
+			maestro += minutes
+		}
+	}
+	retroWaitSegments(t, m, tc.segments, maestroIDs)
+	retroValue(t, m, "human_waits", count)
+	retroValue(t, m, "human_wait_min.sum", human)
+	retroValue(t, m, "maestro_wait_min.sum", maestro)
+	if tc.human {
+		retroValue(t, m, "human_wait_min@g/t", 60)
 	}
 }
 
@@ -219,9 +229,9 @@ func retroWaitMaestros(t *testing.T, s *Store, runs []Run, parent bool) (id int6
 	return id, ids
 }
 
-func retroWaitSegments(t *testing.T, m Metrics, want [5]float64, maestroIDs []int64) {
+func retroWaitSegments(t *testing.T, m Metrics, want [6]float64, maestroIDs []int64) {
 	var sum float64
-	for i, name := range []string{"queue", "run", "after_answer", "after_escalate", "unanswered"} {
+	for i, name := range []string{"queue", "run", "after_answer", "after_escalate", "unanswered", "after_close"} {
 		key := "maestro_" + name + "_min.sum"
 		retroValue(t, m, key, want[i])
 		metric := m.Values[key]
