@@ -370,7 +370,7 @@ pass는 구현 attempt·worktree·merge 없이 현재 main head를 merged_commit
 
 사용자 종료는 선택 해제를 먼저 저장한 뒤 해당 job만 취소한다. worker 종료·그 run 임시 자료 정리를 확인할 때까지 running의 슬롯·touches를 유지한다. worktree·브랜치·대화·attempt·출력·사용량은 남기고 paused를 기록한다. 종료 도중 start는 최신 선택·generation만 기록하며 기존 job이 끝나기 전에 새 job을 띄우지 않는다. 늦은 lifecycle·run 결과는 선택·generation을 쓰지 않는다. 확정 게시가 있으면 done이며 게시 여부가 불명확하면 새 게시 없는 확인 경로로 판정하기 전까지 running과 자료를 유지한다. 중단·정리·기록 실패를 paused 성공으로 숨기지 않는다. 같은 프로세스의 paused 재시작은 §4.7을 재사용하며 전체 reset·integration 재생성·전체 임시 자료 삭제를 하지 않는다.
 
-정지 확인에 기록된 PR 의도가 있으면 merge mutex 안의 짧은 확인 단계에서 §4.3-6-6의 auto-merge 끄기·확인을 먼저 한다. 미병합이고 꺼짐을 확인했을 때만 paused이며 PR은 열린 채 남는다. 끄기 직전 병합돼 fetch한 main에 포함되면 done이다. 대상 저장소 불일치·PR 호출 부재·끄기 실패·목록 잘림 가능성·main 포함 미확인을 미게시로 처리하지 않으며, 확인 오류로 running과 자료를 유지하고 새 게시 없이 다시 확인한다.
+정지 확인에 기록된 PR 의도가 있으면 merge mutex 안의 짧은 확인 단계에서 §4.3-6-6의 auto-merge 끄기·확인을 먼저 한다. 성공 merge 결과가 이미 영속화돼 있으면 PR 안전 확인 뒤 그 결과의 범위와 commit으로 done을 마친다. H..H 무변경 성공은 PR이 열린 채 남을 수 있으므로 그 의도를 다시 미완료로 판정하지 않는다. 저장된 성공이 없는 경우에만 미병합과 꺼짐을 확인해 paused로 두며 PR은 열린 채 남는다. 끄기 직전 병합돼 fetch한 main에 포함되면 done이다. 대상 저장소 불일치·PR 호출 부재·끄기 실패·목록 잘림 가능성·main 포함 미확인을 미게시로 처리하지 않으며, 확인 오류로 running과 자료를 유지하고 새 게시 없이 다시 확인한다.
 
 우선 후보를 위한 자리 양보도 사용자 종료와 같은 종료·정리·paused 경로를 쓰되 실행 선택은 유지한다. worktree·브랜치·대화·attempt를 남기므로 자리가 나면 선택된 paused Task는 같은 attempt로 다시 시작한다. 구현 단계는 이 자료로 이어 갈 수 있어 잃는 것이 provider 캐시뿐인 반면, gate·review·merge는 다시 실행하는 비용이 크거나 게시 중단이 안전하지 않으므로 양보 대상으로 삼지 않는다. 시작·보류·멈춤은 §4.5의 한 판단으로 정하며 새 Goal 등록이나 병렬 수 감소만으로는 멈추지 않는다.
 

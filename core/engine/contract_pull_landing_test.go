@@ -249,6 +249,7 @@ func TestPullLanding(t *testing.T) {
 		{"result_error", casePullResultError},
 		{"unchanged", casePullUnchanged},
 		{"unchanged_intent", casePullUnchangedIntent},
+		{"unchanged_stop", casePullStoppedSuccess},
 		{"rerun_limit", casePullRerunLimit},
 	} {
 		t.Run(tc.name, func(t *testing.T) { t.Parallel(); tc.run(t) })
@@ -780,15 +781,7 @@ func casePullUnchanged(t *testing.T) {
 func casePullUnchangedIntent(t *testing.T) {
 	for _, mode := range []string{"disabled", "disable_error", "merged"} {
 		t.Run(mode, func(t *testing.T) {
-			f, h, _ := newPullFixture(t, oneTask())
-			a := seedMergeReady(t, f)
-			f.moveMain(a.candidate)
-			if err := f.git.PushCommit(f.ctx, "fixture", a.candidate, a.branch); err != nil {
-				t.Fatal(err)
-			}
-			v := mergeValidated{Head: a.base, Commit: a.candidate, Code: a.candidate, Pull: &pullIntent{Repo: h.repo, Base: "main", Branch: a.branch}}
-			a.validated = []mergeValidated{v}
-			h.pulls["main:"+a.branch] = []gitops.Pull{{Number: 1, State: "OPEN", HeadRefOid: a.candidate, AutoMergeRequest: &struct{}{}}}
+			f, h, a := seedPullIntent(t)
 			want := a.candidate
 			if mode == "disable_error" {
 				h.disableErr = errors.New("denied")
@@ -797,7 +790,7 @@ func casePullUnchangedIntent(t *testing.T) {
 				h.onDisable = func() { want = landPull(f, h, a.branch, a.candidate, a.candidate, true) }
 			}
 			err := f.e.stage(f.ctx, a, "merge", func() error {
-				if err := f.e.writeNote(f.ctx, a.runID, map[string]any{"merge_validated": v}); err != nil {
+				if err := f.e.writeNote(f.ctx, a.runID, map[string]any{"merge_validated": a.validated[0]}); err != nil {
 					return err
 				}
 				return f.e.merge(f.ctx, a)
@@ -855,6 +848,63 @@ func casePullRerunLimit(t *testing.T) {
 	merges := runsAt(f.runs("t1"), "merge")
 	if len(merges) != 1 || merges[0].Failure != graph.MergedGateFailed || len(g.trees) != 3 || len(mergedNotes(t, f, merges[0])) != 1 || h.disabled != 1 || pullSnapshot(h, v.Pull.Branch).AutoMergeRequest != nil {
 		t.Fatal("같은 merge run에서 재실행 한도 초기화", merges, g.trees)
+	}
+}
+
+func seedPullIntent(t *testing.T) (*fixture, *pullHost, *attemptState) {
+	f, h, _ := newPullFixture(t, oneTask())
+	a := seedMergeReady(t, f)
+	f.moveMain(a.candidate)
+	if err := f.git.PushCommit(f.ctx, "fixture", a.candidate, a.branch); err != nil {
+		t.Fatal(err)
+	}
+	a.validated = []mergeValidated{{Head: a.base, Commit: a.candidate, Code: a.candidate, Pull: &pullIntent{Repo: h.repo, Base: "main", Branch: a.branch}}}
+	h.pulls["main:"+a.branch] = []gitops.Pull{{Number: 1, State: "OPEN", HeadRefOid: a.candidate, AutoMergeRequest: &struct{}{}}}
+	return f, h, a
+}
+
+func casePullStoppedSuccess(t *testing.T) {
+	for _, mode := range []string{"disabled", "enabled", "disable_error"} {
+		t.Run(mode, func(t *testing.T) {
+			f, h, a := seedPullIntent(t)
+			activateExecution(t, f)
+			selectExecution(t, f, "project", "start", "")
+			if err := f.e.stage(f.ctx, a, "merge", func() error {
+				if err := f.e.writeNote(f.ctx, a.runID, map[string]any{"merge_validated": a.validated[0]}); err != nil {
+					return err
+				}
+				return f.e.merge(f.ctx, a)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if f.task("t1").Status != graph.Running || runsAt(f.runs("t1"), "merge")[0].Status != "succeeded" {
+				t.Fatal("Task 전이 전 성공 저장 입력이 아님")
+			}
+			selectExecution(t, f, "project", "stop", "")
+			if mode != "disabled" {
+				h.pulls["main:"+a.branch][0].AutoMergeRequest = &struct{}{}
+			}
+			if mode == "disable_error" {
+				h.disableErr = errors.New("denied")
+			}
+			f.e = New(f.deps)
+			err := f.e.Tick(f.ctx)
+			if mode == "disable_error" {
+				if err == nil || f.task("t1").Status != graph.Running {
+					t.Fatal("성공 결과가 PR 안전 확인 오류를 우회함", err, f.task("t1"))
+				}
+				h.disableErr = nil
+				err = f.e.Tick(f.ctx)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertPublishedRange(t, f, a.candidate, a.candidate)
+			pr := pullSnapshot(h, a.branch)
+			if pr.State != "OPEN" || pr.AutoMergeRequest != nil || len(runsAt(f.runs("t1"), "merge")) != 1 || h.created != 0 || len(h.autos) != 0 {
+				t.Fatal("성공 기록을 다시 게시하거나 PR 안전 확인을 생략함", pr)
+			}
+		})
 	}
 }
 
