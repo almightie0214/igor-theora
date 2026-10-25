@@ -1,6 +1,6 @@
 // Reuse the existing isolated project DOM/API, but execute shipped controller handlers.
 import assert from 'node:assert/strict';
-import {document,run,flush,dispatch,move,rows,goals,projects,requests,V,push,back} from './console_dom_fixture.mjs';
+import {document,run,flush,dispatch,move,rows,goals,projects,requests,V,push,back,mediaChange} from './console_dom_fixture.mjs';
 import * as F from './console_dom_fixture.mjs';
 const base={...rows[0]},goalBase={...goals[0]};
 rows.splice(0);goals.splice(0);
@@ -33,6 +33,20 @@ const assertPick=(g,id)=>{
 node('A/g','A/g/a').click();await flush();assertPick('A/g','A/g/a');
 assert.equal(run('state.selected'),'A/g/a');assert.ok(requests.some(p=>p.startsWith('/api/task/g/a?project=A')));
 assert.equal(sources('A/h').length,0);assert.equal(sources('B/g').length,0);assert.equal(sources('B/h').length,0);
+mediaChange('(width < 689px)',true);
+{
+ const title=group('A/g').querySelector('.graph-label .clip');
+ title.click();assert.equal(title.getAttribute('aria-expanded'),'true');assertPick('A/g','A/g/a');
+ title.click();assert.equal(title.getAttribute('aria-expanded'),'false');assertPick('A/g','A/g/a');
+ for(const key of ['Enter',' ']) {
+  dispatch('keydown',{target:title,key,stopPropagation(){},preventDefault(){}});
+  assert.equal(title.getAttribute('aria-expanded'),String(key==='Enter'));assertPick('A/g','A/g/a');
+ }
+ group('A/g').querySelector('.graph-scroll').click();assert.equal(run('state.graphPick'),null);
+ dispatch('keydown',{target:node('A/g','A/g/a'),key:' '});assertPick('A/g','A/g/a');
+}
+mediaChange('(width < 689px)',false);
+console.log('PASS phone Goal label click/Enter/Space toggles full reading without clearing selection; blank still clears');
 assert.ok(originals('A/g').some(e=>e.dataset.edgeSource==='A/g/b'),'fixture has indirect output that must not be copied');
 node('A/g','A/g/a').click();await flush();assert.equal(sources('A/g').length,0);assert.equal(document.querySelectorAll('.graph-node.selected').length,0);assert.equal(run('state.selected'),'');
 assert.equal(document.getElementById('detail').hidden,true);assert.equal(run('state.graphPick'),null);assert.ok(document.querySelectorAll('.graph-node').every(n=>n.getAttribute('aria-pressed')==='false'));assert.equal(run('location.pathname'),'/tasks');

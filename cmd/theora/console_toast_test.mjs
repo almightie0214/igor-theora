@@ -1,7 +1,7 @@
 // Timers and fetch responses are synthetic; browser layout is not measured.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {document,run,flush,move,requests} from './console_dom_fixture.mjs';
+import {document,run,flush,move,requests,mediaChange} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id), stack=()=>[...$('toasts').children];
 const keyed=key=>stack().find(n=>n.dataset.toastKey===key);
 const messages=()=>stack().map(n=>n.dataset.message);
@@ -76,6 +76,38 @@ await advance(5000);assert.ok(stack().includes(held),'hover pauses the timer');
 for(const fn of held.handlers.pointerleave||[])fn();
 await advance(4999);assert.ok(stack().includes(held));await advance(1);assert.equal(stack().includes(held),false);
 console.log('PASS dedup moves newest down, keys are independent, replacement/close, alert/status, exact 5s timer, hover pause');
+
+mediaChange('(width < 689px)',true);
+for(const description of [false,true]) {
+ run(`toast('긴 제목을 전체로 읽습니다','info','phone',${description?"document.createTextNode('설명 전문')":'null'})`);
+ const node=keyed('phone'),copy=node.querySelector('.toast-copy'),title=node.querySelector('.toast-title');
+ assert.equal(copy.getAttribute('aria-expanded'),'false');
+ await advance(1200);title.click();assert.equal(copy.getAttribute('aria-expanded'),'true');
+ if(description)assert.equal(copy.querySelector('.toast-desc').textContent,'설명 전문');
+ for(const fn of node.handlers.pointerleave||[])fn();
+ for(const fn of node.handlers.focusout||[])fn({relatedTarget:null});
+ await advance(6000);assert.equal(keyed('phone'),node,'expanded body pauses even after pointer/focus leave');
+ title.click();assert.equal(copy.getAttribute('aria-expanded'),'false');
+ await advance(3799);assert.equal(keyed('phone'),node);await advance(1);assert.equal(keyed('phone'),undefined);
+}
+run(`const toastLink=document.createElement('a');toastLink.href='https://login.invalid/phone';toastLink.textContent='링크';toast('본문','info','phone-link',toastLink)`);
+{
+ const node=keyed('phone-link'),copy=node.querySelector('.toast-copy'),link=node.querySelector('a');
+ const linkEvent={type:'click',target:link,button:0,bubbles:true,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};
+ link.dispatchEvent(linkEvent);assert.ok(!linkEvent.defaultPrevented);assert.equal(copy.getAttribute('aria-expanded'),'false');assert.equal(link.href,'https://login.invalid/phone');
+ let prevented=false;
+ copy.dispatchEvent({type:'keydown',key:'Enter',bubbles:true,preventDefault(){prevented=true;},stopPropagation(){this.stopped=true;}});
+ assert.equal(prevented,true);assert.equal(copy.getAttribute('aria-expanded'),'true');
+ link.click();assert.equal(copy.getAttribute('aria-expanded'),'true','nested link keeps expansion');
+ copy.dispatchEvent({type:'keydown',key:' ',bubbles:true,preventDefault(){},stopPropagation(){this.stopped=true;}});
+ assert.equal(copy.getAttribute('aria-expanded'),'false');
+ copy.click();node.querySelector('.toast-close').click();assert.equal(keyed('phone-link'),undefined);assert.equal(copy.getAttribute('aria-expanded'),'true','close does not toggle the body');
+}
+mediaChange('(width < 689px)',false);
+run(`toast('넓은 화면','info','wide')`);
+keyed('wide').querySelector('.toast-copy').click();assert.equal(keyed('wide').querySelector('.toast-copy').getAttribute('aria-expanded'),'false');
+await advance(5000);assert.equal(keyed('wide'),undefined);
+console.log('PASS phone toast body/title toggles with and without description, Enter/Space, paused remaining timer, nested link and close; wide timer unchanged');
 
 faults.set('/api/quotas',()=>bad('snapshot unavailable'));await run('refreshOnce()');
 assert.match(keyed('refresh').textContent,/snapshot unavailable/);

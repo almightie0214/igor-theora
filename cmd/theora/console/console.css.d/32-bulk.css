@@ -30,3 +30,4 @@ tr.group .goal-stop.btn-accent{background:var(--accent-fill);color:var(--on-acce
 .compare-arm-chip{display:inline-block;margin:2px 0}
 tr[data-compare][tabindex]{cursor:pointer}
 tr[data-compare][tabindex]:hover{background:var(--bg-hover)}
+@media (width < 689px){.bulk-execution,.goal-group-actions:has(.bulk-execution),.graph-label:has(.bulk-execution){flex-wrap:nowrap;overflow-x:auto}.bulk-execution button,tr.group .bulk-execution button,.bulk-execution small{white-space:nowrap}.bulk-execution .error-text{flex-basis:auto;white-space:normal}}
