@@ -156,7 +156,7 @@ func prepareSpec(s Spec) (Spec, error) {
 		return s, err
 	}
 	s.Instructions += "\n\n# Language\n\nWrite human-facing text in " + lang.Name(lang.Current()) + "."
-	if s.Role == "implementer" && s.Lessons != "" {
+	if (s.Role == "implementer" || s.Role == "reviewer") && s.Lessons != "" {
 		s.Instructions += "\n\n" + s.Lessons
 	}
 	return s, nil

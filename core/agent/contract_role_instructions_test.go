@@ -18,6 +18,7 @@ func TestRoleInstructions(t *testing.T) {
 		{"ProjectHarnessInstructionsOverrideTheora", checkProjectHarnessInstructionsOverrideTheora},
 		{"ProjectContractUnreadableFails", checkProjectContractUnreadableFails},
 		{"TheoraRulesInstructionOrder", checkTheoraRulesInstructionOrder},
+		{"LessonsExcludedRoles", checkLessonsExcludedRoles},
 		{"SharedToolsForRepositoryRoles", checkSharedToolsForRepositoryRoles},
 		{"CheckerContractAndConstantTools", checkCheckerContractAndConstantTools},
 	} {
@@ -160,18 +161,44 @@ func checkProjectContractUnreadableFails(t *testing.T) {
 
 func checkTheoraRulesInstructionOrder(t *testing.T) {
 	t.Parallel()
-	s, p, contract := theoraRuleSpec(t, "implementer", "enabled")
-	s.Lessons = "# Lessons\nFinal lesson marker."
-	putSkillText(t, filepath.Join(s.RoleContracts, s.Role, "skills", "check.md"), skillFileText("Check the change", "Check body"))
-	if _, err := Run(context.Background(), s); err != nil {
-		t.Fatal(err)
+	for _, role := range []string{"implementer", "reviewer"} {
+		t.Run(role, func(t *testing.T) {
+			s, p, contract := theoraRuleSpec(t, role, "enabled")
+			s.Lessons = "# Lessons\nFinal lesson marker."
+			putSkillText(t, filepath.Join(s.RoleContracts, s.Role, "skills", "check.md"), skillFileText("Check the change", "Check body"))
+			if _, err := Run(context.Background(), s); err != nil {
+				t.Fatal(err)
+			}
+			want := repositoryInstructions + "\n\nHarness marker\n\n" + contract +
+				"\n\n# Theora repository rules\n\n" + theoraRuleText +
+				"\n\n" + roleToolText(s.Role) + "\n\n" + skillInstructions + "\n\n- check: Check the change" +
+				"\n\n# Language\n\nWrite human-facing text in 한국어.\n\n" + s.Lessons
+			if len(p.requests) != 1 || p.requests[0].Instructions != want {
+				t.Fatal("expected harness, contract, Theora rules, tool guidance, skills, lessons")
+			}
+		})
 	}
-	want := repositoryInstructions + "\n\nHarness marker\n\n" + contract +
-		"\n\n# Theora repository rules\n\n" + theoraRuleText +
-		"\n\n" + roleToolText(s.Role) + "\n\n" + skillInstructions + "\n\n- check: Check the change" +
-		"\n\n# Language\n\nWrite human-facing text in 한국어.\n\n" + s.Lessons
-	if len(p.requests) != 1 || p.requests[0].Instructions != want {
-		t.Fatal("expected harness, contract, Theora rules, tool guidance, skills, lessons")
+}
+
+func checkLessonsExcludedRoles(t *testing.T) {
+	for _, role := range []string{"cause", "designer", "curator"} {
+		t.Run(role, func(t *testing.T) {
+			end := roleEnd(role)
+			if role == "cause" {
+				end = call("submit_cause", `{"prior":[]}`)
+			}
+			s, p := skillRunSpec(t, role, response(end))
+			if role == "cause" {
+				putSkillText(t, filepath.Join(s.RoleContracts, role, "tools.md"), toolAsset(t, role+"/tools.md"))
+			}
+			s.Lessons = "# Lessons\nMust not enter this role."
+			if _, err := Run(t.Context(), s); err != nil {
+				t.Fatal(err)
+			}
+			if len(p.requests) != 1 || strings.Contains(p.requests[0].Instructions, s.Lessons) {
+				t.Fatal("lessons entered a role without independent code review or implementation")
+			}
+		})
 	}
 }
 

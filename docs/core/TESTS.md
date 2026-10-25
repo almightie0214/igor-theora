@@ -142,6 +142,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RelevantFiles — 새 대화에는 직접 대상·이름 신호에 따른 파일 선언만 추천하고 미추천·실패·실제 사용을 구별해 기록하며 추천을 코드 사실로 간주하지 않는다. — DESIGN §12.9
 - JudgeAdmission — 판정은 월 상한·현재 토글·키별 인증 멈춤을 따르고 꺼짐·키 없음·실패가 Task 진행을 막지 않는다. — DESIGN §12.9
 - CuratorDigest — 검토 지적과 수정의 새 쌍만 digest에 반영하고 검증 실패·불완전 쌍·게시 실패가 현재 교훈판이나 처리 위치를 잃게 하지 않는다. — DESIGN §12.7
+- ReviewerLessons — reviewer 자료만으로 역할별 digest batch를 교대 실행하고 독립 Task·Goal 리뷰에 관련 교훈을 마지막 instructions와 run note로 고정하며 설계 리뷰·cause와 implementer 자료를 분리한다. — DESIGN §12.7·§7.7
 - RetroCards — 정해진 기간의 운영 지표와 현재 작업 트리의 코드 중복·패키지별 줄 수 근거로 회고 카드를 만들고 같은 제안을 중복 등록하지 않으며 초안별 PASS 등록의 Goal을 채택·알림·완료 동기화하고 issue 연동 실패가 엔진 tick을 막지 않는다. — DESIGN §12.8·§19.8
 - Comparison — 비교 arm은 원 Task의 base·모델을 고정하고 독립 실행·리뷰·사용량만 남기며 일반 Task 병합과 실행 선택에 참여하지 않는다. — DESIGN §4.2·§4.3·§10
 - SettingsReload — 유효한 새 설정은 다음 run·admission부터 적용하고 열린 run의 모델·한도를 바꾸거나 잘못된 설정으로 마지막 유효 값을 잃지 않으며 각 엔진은 같은 판본을 재적용하지 않고 바뀐 판본을 적용한다. — DESIGN §15.5·§11.6

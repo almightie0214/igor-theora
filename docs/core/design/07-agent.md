@@ -154,7 +154,7 @@ compaction 전 Items는 append-only이며, 전달 완료한 `look` 이미지 메
 
 ### 7.7 프롬프트와 packet
 
-instructions는 run 시작의 사본으로 고정한다. 조립 순서는 하네스 → agent.md → 해당할 때 Theora 규칙 → tool 안내 → skill 목록 → `# Language` → implementer 교훈이다. `prepareSpec`이 모든 run(이어가는 run 포함) 시작마다 `lang.Current()`를 한 번 읽고 `lang.Name`의 자기 이름과 사람에게 쓰는 글의 언어 지시를 `# Language`에 붙인다. 같은 run 중에는 고정하며 engine·Spec에 언어 필드를 두지 않는다. 언어 변경을 다음 run부터 공통 조립 경계에서 적용하고 이미 저장된 대화는 번역하지 않기 위해서다. 출처·대체·길이·skill 형식은 §12.1, 교훈 선택과 고정은 §12.7에서 정한다. 모든 대화는 designer 계약과 같은 tool 집합을 받으며 PC 경로는 §12.6, 턴 packet은 §20.4를 따른다.
+instructions는 run 시작의 사본으로 고정한다. 조립 순서는 하네스 → agent.md → 해당할 때 Theora 규칙 → tool 안내 → skill 목록 → `# Language` → implementer 또는 독립 코드 reviewer의 역할별 `# Lessons`다. reviewer 교훈은 Task 리뷰·Goal 리뷰에만 주고 설계 리뷰·cause에는 주지 않으며 implementer 교훈과 섞지 않는다. `prepareSpec`이 모든 run(이어가는 run 포함) 시작마다 `lang.Current()`를 한 번 읽고 `lang.Name`의 자기 이름과 사람에게 쓰는 글의 언어 지시를 `# Language`에 붙인다. 같은 run 중에는 고정하며 engine·Spec에 언어 필드를 두지 않는다. 언어 변경을 다음 run부터 공통 조립 경계에서 적용하고 이미 저장된 대화는 번역하지 않기 위해서다. 출처·대체·길이·skill 형식은 §12.1, 교훈 선택과 고정은 §12.7에서 정한다. 모든 대화는 designer 계약과 같은 tool 집합을 받으며 PC 경로는 §12.6, 턴 packet은 §20.4를 따른다.
 
 일반 Task의 첫 user packet 순서는 다음과 같다.
 

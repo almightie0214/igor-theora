@@ -18,6 +18,16 @@ import (
 	"unicode/utf8"
 )
 
+func TestReviewerLessons(t *testing.T) {
+	t.Parallel()
+	t.Run("batches", checkReviewerBatches)
+	t.Run("requests", checkReviewerLessonRequests)
+	t.Run("snapshot", checkReviewerLessonSnapshot)
+	for _, mode := range []string{"judge_off", "judge_error"} {
+		t.Run(mode, func(t *testing.T) { checkReviewerLessonFallback(t, mode) })
+	}
+}
+
 func caseLessonsPickByJudge(t *testing.T) {
 	t.Parallel()
 	scores := map[string]float64{"a": .9, "b": .5, "c": .75}
@@ -171,6 +181,133 @@ func prepareLessonsPick(t *testing.T, f *fixture, a *attemptState) lessonsNote {
 
 func pickThree() string {
 	return pickIntro + "\n\n" + pickBlock("a", 1, "") + "\n\n" + pickBlock("b", 9, "") + "\n\n" + pickBlock("c", 2, "")
+}
+
+const reviewerIntro = "# Lessons\n\n교훈은 diff에서 볼 자리이며 판정이 아니다."
+
+func reviewerBlock(id string, count int, padding string) string {
+	return fmt.Sprintf("## %s (%d)\n- When: Review changes %s\n- Look: missed sign\n- Where: source boundary%s", id, count, id, padding)
+}
+
+func seedReviewerLessonFiles(f *fixture) {
+	f.write(".theora/lessons/digest.md", "<!-- theora-lessons through=12 -->\n# Lessons\nIMPLEMENTER_ONLY")
+	f.write(".theora/lessons/g1.pairs.md", "## L1.0\n- file: t1.txt:1\nIMPLEMENTER_PAIR\n")
+	f.write(".theora/lessons/reviewer/digest.md", "<!-- theora-lessons through=20 -->\n"+reviewerIntro)
+	f.write(".theora/lessons/reviewer/pairs.md", "## D7\n- task: g1/t1\n- files: [\"t1.txt\"]\n- summary: REVIEWER_PAIR\n")
+	f.write(".theora/lessons/reviewer/log", "D7\n")
+}
+
+func lessonsEvent(t *testing.T, f *fixture, id int64) lessonsNote {
+	events, err := f.db.Events(f.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events {
+		var note lessonsNote
+		if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Given != nil {
+			return note
+		}
+	}
+	t.Fatalf("run %d did not persist lessons", id)
+	return lessonsNote{}
+}
+
+func checkReviewerLessonRequests(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, twoReviewTasks(), nil)
+	seedReviewerLessonFiles(f)
+	f.done()
+	f.waitJobs()
+	f.provider.mu.Lock()
+	requests := append([]codex.Request(nil), f.provider.requests...)
+	f.provider.mu.Unlock()
+	seen := map[string]bool{}
+	for _, req := range requests {
+		if req.Model != "reviewer" {
+			continue
+		}
+		id := packetValue(req.Items[0].Text, "ID: ")
+		seen[id] = true
+		runs := f.runs(id)
+		stage := "review"
+		if id == "goal-review" {
+			stage = "goal_review"
+		}
+		run := runsAt(runs, stage)[0]
+		note := lessonsEvent(t, f, run.ID)
+		if !strings.HasSuffix(req.Instructions, "\n\n"+note.Text) || !strings.HasPrefix(note.Text, reviewerIntro) || note.Given.Digest != "20" {
+			t.Fatalf("review instructions/note differ: %q %+v", req.Instructions, note)
+		}
+		if strings.Contains(req.Instructions, "IMPLEMENTER_") || strings.Contains(note.Text, "REVIEWER_PAIR") != (id != "t2") {
+			t.Fatalf("cross-role or unrelated lessons entered %s: %q", id, note.Text)
+		}
+	}
+	if len(seen) != 3 || !seen["goal-review"] || !seen["t1"] || !seen["t2"] {
+		t.Fatalf("missing reviewer request: %v", seen)
+	}
+}
+
+func checkReviewerLessonSnapshot(t *testing.T) {
+	t.Parallel()
+	j := &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
+		return map[string]float64{"a": .9, "b": .5, "c": .75}, nil
+	}}
+	f, a := newLessonsPick(t, j, pickThree())
+	seedReviewerLessonFiles(f)
+	f.write(".theora/lessons/reviewer/digest.md", "<!-- theora-lessons through=20 -->\n"+reviewerIntro+"\n\n"+reviewerBlock("a", 1, "")+"\n\n"+reviewerBlock("b", 9, "")+"\n\n"+reviewerBlock("c", 2, ""))
+	var first lessonsNote
+	for round := 1; round <= 2; round++ {
+		a.round = round
+		if err := f.e.openStage(f.ctx, a, "review"); err != nil {
+			t.Fatal(err)
+		}
+		spec := f.e.agentSpec(f.ctx, a, "reviewer")
+		note := lessonsEvent(t, f, a.runID)
+		if spec.Lessons != note.Text || !reflect.DeepEqual(note.Given.Types, []string{"a", "c"}) || !reflect.DeepEqual(note.Given.Pairs, []string{"D7"}) {
+			t.Fatalf("review selection = %+v, %q", note, spec.Lessons)
+		}
+		if round == 1 {
+			first = note
+		} else if !reflect.DeepEqual(note, first) {
+			t.Fatalf("review snapshot changed: %+v want %+v", note, first)
+		}
+		if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		f.write(".theora/lessons/reviewer/digest.md", "<!-- theora-lessons through=99 -->\nCHANGED")
+		f.write(".theora/lessons/reviewer/pairs.md", "")
+		f.e = New(f.deps)
+	}
+	if j.calls != 1 || first.Given.Selection != "ranked" || first.Given.Requests != 1 || first.Given.InputTokens != 99 {
+		t.Fatalf("review reselected or missing usage: calls=%d %+v", j.calls, first.Given)
+	}
+	for _, roleStage := range [][2]string{{"reviewer", "design_review"}, {"cause", "review"}} {
+		a.stage = roleStage[1]
+		if got := f.e.agentSpec(f.ctx, a, roleStage[0]).Lessons; got != "" {
+			t.Fatalf("%s/%s received lessons: %q", roleStage[0], a.stage, got)
+		}
+	}
+}
+
+func checkReviewerLessonFallback(t *testing.T, mode string) {
+	t.Parallel()
+	var j Judge
+	if mode == "judge_error" {
+		j = &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
+			return nil, errors.New("judge_error")
+		}}
+	}
+	body := reviewerIntro + "\n\n" + reviewerBlock("a", 1, "") + "\n\n" + reviewerBlock("b", 9, strings.Repeat("가", 12000)) + "\n\n" + reviewerBlock("c", 2, "")
+	f, a := newLessonsPick(t, j, "IMPLEMENTER_ONLY")
+	f.write(".theora/lessons/reviewer/digest.md", "<!-- theora-lessons through=20 -->\n"+body)
+	if err := f.e.openStage(f.ctx, a, "review"); err != nil {
+		t.Fatal(err)
+	}
+	spec := f.e.agentSpec(f.ctx, a, "reviewer")
+	note := lessonsEvent(t, f, a.runID)
+	if spec.Lessons != note.Text || utf8.RuneCountInString(note.Text) > lessonsFallbackRunes || !reflect.DeepEqual(note.Given.Types, []string{"c", "a"}) || note.Given.Selection != mode {
+		t.Fatalf("review fallback: %+v %q", note.Given, note.Text)
+	}
 }
 
 func seedLessonsRestart(t *testing.T, f *fixture, a *attemptState, missing bool) {

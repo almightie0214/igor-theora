@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -19,14 +20,19 @@ func curatorTask(string) bool     { return false }
 func implementRole(string) string { return "implementer" }
 
 type curatorBatch struct {
-	digest  string
-	through int
-	pairs   []string
-	task    graph.Task
+	dir, material string
+	digest        string
+	through       int
+	pairs         []string
+	task          graph.Task
 }
 
 // Snapshot under the same mutex as pair recording; the worker never rereads the log, so pairs appended during the run belong to the next digest.
 func (e *Engine) checkCurator(ctx context.Context) error {
+	// A successful worker signals before its completion is collected; keep that signal until the slot is free.
+	if e.curator != nil {
+		return nil
+	}
 	select {
 	case <-e.curateDue:
 	default:
@@ -36,7 +42,7 @@ func (e *Engine) checkCurator(ctx context.Context) error {
 		return nil
 	}
 	s := e.settings()
-	if (s.Roles.Curator.Provider == "" && len(s.Roles.Curator.Fallback) == 0) || e.curator != nil || !e.canStart() {
+	if (s.Roles.Curator.Provider == "" && len(s.Roles.Curator.Fallback) == 0) || !e.canStart() {
 		return nil
 	}
 	// A merged-tree gate may hold this mutex for minutes; do not block completion or admission on the lessons snapshot.
@@ -62,6 +68,9 @@ func (e *Engine) checkCurator(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := e.writeNote(ctx, a.runID, map[string]string{"material": batch.material}); err != nil {
+		return errors.Join(err, e.closeStage(ctx, a, err, ""))
+	}
 	e.startBackground(ctx, &e.curator, &backgroundJob{runID: a.runID}, func(workCtx context.Context) error {
 		return e.runCurator(workCtx, a, batch, s)
 	})
@@ -69,8 +78,69 @@ func (e *Engine) checkCurator(ctx context.Context) error {
 }
 
 func (e *Engine) curatorInput(ctx context.Context) (curatorBatch, error) {
-	var batch curatorBatch
-	data, err := os.ReadFile(filepath.Join(e.lessonsDir(), "log"))
+	implementer, err := e.curatorDirectory(ctx, e.lessonsDir(), "implementer")
+	if err != nil {
+		return curatorBatch{}, err
+	}
+	reviewer, err := e.curatorDirectory(ctx, filepath.Join(e.lessonsDir(), "reviewer"), "reviewer")
+	if err != nil {
+		return curatorBatch{}, err
+	}
+	if len(implementer.pairs) < curatorMinPairs {
+		return reviewer, nil
+	}
+	if len(reviewer.pairs) < curatorMinPairs {
+		return implementer, nil
+	}
+	last, err := e.lastCuratorMaterial(ctx)
+	if err != nil {
+		return curatorBatch{}, err
+	}
+	if last == "implementer" {
+		return reviewer, nil
+	}
+	return implementer, nil
+}
+
+func (e *Engine) lastCuratorMaterial(ctx context.Context) (string, error) {
+	tasks, _, err := e.graph(ctx)
+	if err != nil {
+		return "", err
+	}
+	var last store.Run
+	for _, task := range tasks {
+		run, err := e.deps.Store.LastRun(ctx, ref(task), "curate")
+		if errors.Is(err, store.ErrRunNotFound) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if run.ID > last.ID {
+			last = run
+		}
+	}
+	if last.ID == 0 {
+		return "", nil
+	}
+	events, err := e.deps.Store.Events(ctx, last.ID)
+	if err != nil {
+		return "", err
+	}
+	for _, event := range events {
+		var note struct {
+			Material string `json:"material"`
+		}
+		if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Material != "" {
+			return note.Material, nil
+		}
+	}
+	return "implementer", nil
+}
+
+func (e *Engine) curatorDirectory(ctx context.Context, dir, material string) (curatorBatch, error) {
+	batch := curatorBatch{dir: dir, material: material}
+	data, err := os.ReadFile(filepath.Join(dir, "log"))
 	if errors.Is(err, os.ErrNotExist) {
 		return batch, nil
 	}
@@ -81,7 +151,7 @@ func (e *Engine) curatorInput(ctx context.Context) (curatorBatch, error) {
 	if len(data) == 0 {
 		return batch, nil
 	}
-	digest, err := os.ReadFile(filepath.Join(e.lessonsDir(), "digest.md"))
+	digest, err := os.ReadFile(filepath.Join(dir, "digest.md"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return batch, err
 	}
@@ -99,7 +169,7 @@ func (e *Engine) curatorInput(ctx context.Context) (curatorBatch, error) {
 	if len(lines)-start < curatorMinPairs {
 		return batch, nil
 	}
-	pairs, err := e.lessonPairs()
+	pairs, err := lessonPairs(dir)
 	if err != nil {
 		return batch, err
 	}
@@ -113,6 +183,7 @@ func (e *Engine) curatorInput(ctx context.Context) (curatorBatch, error) {
 	batch.through = len(lines)
 	last := batch.pairs[len(batch.pairs)-1]
 	_, taskLine, _ := strings.Cut(last, "\n- task: ")
+	taskLine, _, _ = strings.Cut(taskLine, "\n")
 	name, _, _ := strings.Cut(taskLine, " attempt ")
 	goal, task, ok := strings.Cut(name, "/")
 	if !ok {
