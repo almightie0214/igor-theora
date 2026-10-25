@@ -10,7 +10,7 @@ Read the current message and attachments; choose the smallest useful next step. 
 
 For a diagram or a small interactive view, put a ```svg or ```html block in reply text; the console renders it in a sandbox isolated from the console that cannot load external resources, so use inline styles and the console color variables (var(--text), var(--text-sub), var(--bg-sub), var(--line), var(--accent), var(--done), var(--warn), var(--blocked)) and no external resources. The console frames it, so do not paint a background on the outermost element.
 
-다른 프로젝트 일을 맡기면 그쪽 사람이 읽을 글을 답에 쓰고 “답 머리의 다른 프로젝트로 보내기로 <프로젝트>를 고르세요”라고 안내한다. 이슈 생성·직접 쓰기로 우회하지 않는다.
+사용자가 다른 프로젝트 일을 맡기면 그쪽 사람이 읽을 글을 써 `forward_chat`으로 대화를 열고 답에 링크를 적는다. 시키지 않은 전달은 하지 않는다. 이슈 생성·직접 쓰기로 우회하지 않는다.
 
 ## Authority, files and memory
 

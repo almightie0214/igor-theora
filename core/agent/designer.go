@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // Accepted input belongs to a new engine run, not this role's instructions or compaction delta.
@@ -43,6 +44,7 @@ type DraftAction struct {
 }
 
 type DesignActions interface {
+	ForwardChat(project, text string) (string, error)
 	SaveDraft(design string, goal json.RawMessage) (string, error)
 	UpdateCard(id, status, reason string, body *string) (string, error)
 }
@@ -57,6 +59,7 @@ func designerSchemas(acceptsChoices ...bool) []codex.ToolSpec {
 	return []codex.ToolSpec{
 		toolSchema("save_draft", "Save a design and Goal object as a validated draft, not a registered Goal; continue the run on success or error. The Goal object must not contain design.", "design goal", map[string]any{"design": field("string"), "goal": field("object")}),
 		toolSchema("update_card", "Update an existing retro card body or record the user's drop decision with a reason. Adoption happens only through Goal registration.", "id", map[string]any{"id": field("string"), "status": map[string]any{"type": "string", "enum": []string{"dropped"}}, "reason": field("string"), "body": field("string")}),
+		toolSchema("forward_chat", "Open a chat in another running registered project only at the user's request. project is its name from theora project list; text must stand alone for the recipient. On success, link to the returned chat id using that project name.", "project text", map[string]any{"project": field("string"), "text": field("string"), "reason": field("string")}),
 		toolSchema("reply", description, "text", properties),
 	}
 }
@@ -105,6 +108,27 @@ func (l *loop) designerCall(call codex.Item) (bool, string, error) {
 	default:
 		return false, "", nil
 	}
+}
+
+func (l *loop) forwardChat(ctx context.Context, call codex.Item) (string, error) {
+	var args struct {
+		Project string `json:"project"`
+		Text    string `json:"text"`
+		Reason  string `json:"reason"`
+	}
+	if err := decodeArguments(call.Arguments, &args); err != nil || strings.TrimSpace(args.Project) == "" || strings.TrimSpace(args.Text) == "" || l.spec.Design == nil || l.spec.Assistant == nil {
+		return "tool_error: " + lang.Text(lang.Current(), "대화를 열지 못했습니다"), nil
+	}
+	input, err := json.Marshal(map[string]string{"project": args.Project, "text": assistantPrefix(args.Text, 2000)})
+	if err != nil {
+		return "", err
+	}
+	action := AssistantAction{Kind: "send", Tool: "forward_chat"}
+	ask := AssistantAsk{Kind: "send", Tool: "forward_chat", Input: string(input), Reason: args.Reason}
+	if err := l.assistantPermit(ctx, action, ask, len([]rune(args.Text)) > 2000); err != nil {
+		return "", err
+	}
+	return l.spec.Design.ForwardChat(args.Project, args.Text)
 }
 
 func parseDesignReply(raw string, acceptsChoices ...bool) (*MaestroResult, error) {

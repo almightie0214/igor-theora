@@ -346,6 +346,7 @@ func TestAssistantTurn(t *testing.T) {
 		{"AssistantTurn", caseAssistantTurn},
 		{"AssistantTurnContinues", caseAssistantTurnContinues},
 		{"AssistantTurnReview", caseAssistantTurnReview},
+		{"ForwardChat", caseAssistantForwardChat},
 	})
 }
 

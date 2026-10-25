@@ -17,6 +17,7 @@ import (
 )
 
 func TestAssistantPolicy(t *testing.T) {
+	t.Run("forward chat", checkAssistantForward)
 	t.Run("approved commands", checkAssistantCommands)
 	t.Run("final write target changed", checkAssistantWriteChanged)
 	t.Run("approved MCP sends", checkAssistantMCPAll)

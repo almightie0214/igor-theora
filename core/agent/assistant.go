@@ -76,6 +76,16 @@ func (l *loop) assistantCall(ctx context.Context, call codex.Item) (bool, string
 		return false, "", err
 	}
 	switch call.Name {
+	case "forward_chat":
+		out, err := l.forwardChat(ctx, call)
+		if err != nil {
+			var denied bool
+			out, denied = toolFailure(call.Name, err)
+			if !denied {
+				return false, "", err
+			}
+		}
+		return false, out, nil
 	case "save_draft", "update_card", "reply":
 		return l.designerCall(call)
 	}
