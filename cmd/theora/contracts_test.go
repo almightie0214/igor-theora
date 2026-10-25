@@ -495,6 +495,7 @@ func TestEngineParent(t *testing.T) {
 	t.Run("ReplacementWire", caseReplacementWire)
 	t.Run("RunParentRefusesSecondParent", caseRunParentRefusesSecondParent)
 	t.Run("RunHarnessFile", caseRunHarnessFile)
+	t.Run("ChildMixedTickFailure", caseChildMixedTickFailure)
 }
 
 func caseRunHarnessFile(t *testing.T) {
@@ -721,7 +722,6 @@ func TestSettingsReload(t *testing.T) {
 	t.Run("SettingsReloadFileVersions", caseSettingsReloadFileVersions)
 	t.Run("SettingsReloadInvalidJSON", caseSettingsReloadInvalidJSON)
 	t.Run("SettingsReloadSingleRead", caseSettingsReloadSingleRead)
-	t.Run("SettingsReloadKeepAlive", caseSettingsReloadKeepAlive)
 	t.Run("ChatKeepMinutes", caseSettingsReloadChatKeepMinutes)
 	t.Run("SettingsReloadSharedFile", caseSettingsReloadSharedFile)
 }
@@ -755,38 +755,6 @@ func caseSettingsReloadChatKeepMinutes(t *testing.T) {
 			}
 			if got := p.deps.ChatKeepMinutes(); got != tc.want {
 				t.Fatalf("next cache worker minutes=%d, want %d", got, tc.want)
-			}
-		})
-	}
-}
-
-func caseSettingsReloadKeepAlive(t *testing.T) {
-	testHome(t)
-	path := settingsFileIn("theora.json")
-	writeTestFile(t, path, `{"cache":{"keep_alive":{"claude":false}}}`)
-	p := newFileProvider(t.TempDir(), quietLogger())
-	r := newSettingsReader(quietLogger(), func(context.Context, string) (*codex.Client, error) {
-		return nil, codex.ErrNotLoggedIn
-	}).withKeepAlive(p.setKeepAlive)
-	for _, tc := range []struct {
-		name        string
-		data        string
-		claude, xai bool
-	}{
-		{"unchanged file", `{"cache":{"keep_alive":{"claude":false}}}`, false, false},
-		{"invalid", `{"cache":{"keep_alive":{"xai":null}}}`, false, false},
-		{"changed", `{"cache":{"keep_alive":{"claude":false,"xai":true}}}`, false, true},
-		{"absent key", `{}`, true, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			writeTestFile(t, path, tc.data)
-			s, version, err := r.reload(context.Background())
-			rejected := tc.name == "invalid"
-			if (err != nil) != rejected || version == 0 {
-				t.Fatalf("reload = %v, %v", s, err)
-			}
-			if p.keepAlive("claude") != tc.claude || p.keepAlive("xai") != tc.xai {
-				t.Fatalf("keep alive claude=%v xai=%v", p.keepAlive("claude"), p.keepAlive("xai"))
 			}
 		})
 	}

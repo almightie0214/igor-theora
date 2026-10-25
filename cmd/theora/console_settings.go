@@ -129,15 +129,7 @@ func consoleSettings(project string) (consoleRow, error) {
 	if model, _, err := designInitialModel(project); err == nil {
 		designModel = json.RawMessage(model)
 	}
-	return consoleRow{"language": language, "design_model": designModel, "assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks, "compaction_percent": cfg.Limits.CompactionPercent}, "cache": consoleRow{"keep_alive": consoleKeepAlive(cfg.Cache)}, "roles": roleLists, "roles_inherited": consoleRolesInherited(written), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "telegram": telegram, "credits": consoleCredits(settingsDir(), accounts), "judge": consoleRow{"key": readJudgeKey(settingsDir()) != "", "enabled": judgeEnabled(settingsDir()), "url": judgeConsoleHome}}, nil
-}
-
-func consoleKeepAlive(cache config.Cache) map[string]bool {
-	values := make(map[string]bool)
-	for _, provider := range codex.Providers {
-		values[provider.ID] = cache.Enabled(provider.ID)
-	}
-	return values
+	return consoleRow{"language": language, "design_model": designModel, "assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks, "compaction_percent": cfg.Limits.CompactionPercent}, "cache": cfg.Cache, "roles": roleLists, "roles_inherited": consoleRolesInherited(written), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "telegram": telegram, "credits": consoleCredits(settingsDir(), accounts), "judge": consoleRow{"key": readJudgeKey(settingsDir()) != "", "enabled": judgeEnabled(settingsDir()), "url": judgeConsoleHome}}, nil
 }
 
 type consoleModelItem struct {

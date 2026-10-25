@@ -3,7 +3,7 @@ import {run,flush,move,dispatch,$,document,requests,rows,row,V,apiOverrides,writ
 
 async function checkSettingsMenu() {
  snapshot.providers=[{id:'codex',name:'Codex'},{id:'claude',name:'Claude'},{id:'xai',name:'xAI'},{id:'coral',name:'Coral'},{id:'hive',name:'Hive'}];
- const settings=(extra={})=>({revision:'r0',accounts:[],roles:{},models:{},models_shown:[],limits:{max_parallel_tasks:2},cache:{keep_alive:{claude:true,codex:false,xai:false,coral:false,hive:false}},telegram:{},assistant:{name:'',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]},...extra});
+ const settings=(extra={})=>({revision:'r0',accounts:[],roles:{},models:{},models_shown:[],limits:{max_parallel_tasks:2},cache:{chat_minutes:10},telegram:{},assistant:{name:'',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]},...extra});
  apiOverrides.set('/api/settings',settings());
  apiOverrides.set('/api/settings/cache',{days:7,since:'2026-01-01T00:00:00Z',rows:[{provider:'claude',model:'opus',effect:null,counts:{input:100,cached:50,write:0,follows:4,compaction:2,prefix:1,reinput:6000}}]});
  await move('/settings/execution');await flush();
@@ -27,36 +27,34 @@ async function checkSettingsMenu() {
  assert.deepEqual(links().querySelectorAll('a').map(a=>a.getAttribute('href')),['/settings/accounts','/settings/roles','/settings/execution','/settings/mcp','/settings/chat','/settings/notify','/settings/theme']);
  assert.equal(toggle().textContent,V.esc('실행 설정'));
  const writesBefore=writes.length;
- const toggles=()=>document.querySelectorAll('#cache-section [data-cache]');
- const checked=()=>toggles().filter(input=>input.getAttribute('aria-pressed')==='true').map(input=>input.dataset.cache);
- const form=$('cache-section'),node=$('cache-section').querySelector('[data-cache="xai"]');
+ const form=$('cache-section'),node=$('chat-minutes');
  toggle().click();assert.equal(toggle().getAttribute('aria-expanded'),'true');
  toggle().click();assert.equal(toggle().getAttribute('aria-expanded'),'false');
  assert.equal($('cache-section'),form,'the menu rebuilt the settings body');
- assert.equal($('cache-section').querySelector('[data-cache="xai"]'),node,'the menu replaced the control being edited');
- assert.deepEqual(checked(),['claude'],'the saved choice left its control');
- node.click();
- assert.equal(run('state.saveDrafts.get("cache").keep_alive.xai'),true);
+ assert.equal($('chat-minutes'),node,'the menu replaced the control being edited');
+ assert.equal(node.value,'10','the saved choice left its control');
+ node.value='12';node.validity={valid:true};dispatch('input',{target:node});
+ assert.equal(run('state.saveDrafts.get("cache").chat_minutes'),12);
  toggle().click();toggle().click();
- assert.equal(run('state.saveDrafts.get("cache").keep_alive.xai'),true,'the menu dropped the unsaved choice');
+ assert.equal(run('state.saveDrafts.get("cache").chat_minutes'),12,'the menu dropped the unsaved choice');
  assert.equal($('cache-section'),form,'opening the menu rebuilt the settings body');
  assert.equal(writes.length,writesBefore,'menu operations wrote to the server');
  const sentJson=()=>writes.slice(writesBefore).map(write=>({path:write.url.pathname,body:JSON.parse(write.options.body)}));
  await run('leaveSettings()');await flush();
- assert.deepEqual(sentJson(),[{path:'/settings/cache',body:{keep_alive:{codex:false,claude:true,xai:true,coral:false,hive:false}}}]);
- apiOverrides.set('/api/settings',settings({cache:{keep_alive:{claude:true,codex:false,xai:true,coral:false,hive:false}}}));
+ assert.deepEqual(sentJson(),[{path:'/settings/cache',body:{chat_minutes:12}}]);
+ apiOverrides.set('/api/settings',settings({cache:{chat_minutes:12}}));
  await run('refresh(true)');await flush();
  {
   const readsBefore=requests.filter(path=>path.startsWith('/api/settings')).length;
   let release=null;
-  apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{keep_alive:{claude:true,codex:false,xai:true,coral:false,hive:false}},telegram:{token_set:true}}));}));
+  apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{chat_minutes:12},telegram:{token_set:true}}));}));
   const held=run('refresh(true)');await flush();
   assert.equal(release!==null,true,'the held settings reply was never armed');
   assert.equal(requests.filter(path=>path.startsWith('/api/settings')).length,readsBefore+1,'the held settings GET never reached the API');
   release();await held;await flush();
   assert.equal(run('state.settings.telegram.token_set'),true,'the released settings reply never applied');
  }
- apiOverrides.set('/api/settings',settings({cache:{keep_alive:{claude:true,codex:false,xai:true,coral:false,hive:false}},assistant:{name:'saved name',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]}}));
+ apiOverrides.set('/api/settings',settings({cache:{chat_minutes:12},assistant:{name:'saved name',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]}}));
  await run('clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();state.saveDrafts.clear();state.saveMarks.clear();state.settingsSerial++;');
  await move('/settings/chat');await run('refresh(true)');await flush();
  {
@@ -66,7 +64,7 @@ async function checkSettingsMenu() {
   dispatch('input',{target:field});
   const body=$('assistant-settings'),readsBefore=requests.filter(path=>path.startsWith('/api/settings')).length;
   let release=null;
-  apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{keep_alive:{claude:true,codex:false,xai:true,coral:false,hive:false}},assistant:{name:'other name',mode:'unrestricted',folders:[],detect_threshold:0.95,rules:[]}}));}));
+  apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{chat_minutes:12},assistant:{name:'other name',mode:'unrestricted',folders:[],detect_threshold:0.95,rules:[]}}));}));
   const reading=run('readPanelsOnce({project:currentProject(),tables:[]},true)');
   await flush();
   assert.equal(release!==null,true,'the base read never asked for settings');
@@ -83,7 +81,7 @@ async function checkSettingsMenu() {
   assert.equal(field.value,'unsaved name','the menu erased the unsaved input');
   assert.equal(document.activeElement,field,'the menu dropped the editing focus');
   field.value='saved name';dispatch('input',{target:field});
-  apiOverrides.set('/api/settings',settings({cache:{keep_alive:{claude:true,codex:false,xai:true,coral:false,hive:false}},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep','/w/drop'],detect_threshold:0.65,rules:[]}}));
+  apiOverrides.set('/api/settings',settings({cache:{chat_minutes:12},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep','/w/drop'],detect_threshold:0.65,rules:[]}}));
   await run('refresh(true)');await flush();
   const rowOf=path=>[...document.querySelectorAll('#assistant-folders [data-assistant-folder]')].find(n=>n.value===path)?.closest('.assistant-folder');
   assert.equal(rowOf('/w/drop')!==undefined,true,'the folder row was not drawn');
@@ -91,22 +89,22 @@ async function checkSettingsMenu() {
   assert.equal(rowOf('/w/drop'),undefined,'the remove button left its row');
   {
    let release=null;
-   apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{keep_alive:{claude:true,codex:false,xai:true,coral:false,hive:false}},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep','/w/drop'],detect_threshold:0.65,rules:[]}}));}));
+   apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{chat_minutes:12},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep','/w/drop'],detect_threshold:0.65,rules:[]}}));}));
    const reading=run('readPanelsOnce({project:currentProject(),tables:[]},true)');await flush();
    assert.equal(release!==null,true,'the base read never asked for settings');
    release();await reading;await flush();
    assert.equal(rowOf('/w/drop'),undefined,'a late settings reply resurrected a removed folder row');
    assert.equal(rowOf('/w/keep')!==undefined,true);
   }
-  apiOverrides.set('/api/settings',settings({cache:{keep_alive:{claude:true,codex:false,xai:true,coral:false,hive:false}},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[]}}));
+  apiOverrides.set('/api/settings',settings({cache:{chat_minutes:12},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[]}}));
   document.querySelector('#assistant-settings [data-action="assistant-save"]').click();await flush();
   assert.deepEqual([...document.querySelectorAll('#assistant-folders [data-assistant-folder]')].map(n=>n.value),['/w/keep'],'the folder save did not draw the accepted list');
-  apiOverrides.set('/api/settings',settings({cache:{keep_alive:{claude:true,codex:false,xai:true,coral:false,hive:false}},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[]}}));
+  apiOverrides.set('/api/settings',settings({cache:{chat_minutes:12},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[]}}));
   await run('refresh(true)');await flush();
   {
    const name=$('assistant-name');name.value='pending name';name.focus();dispatch('input',{target:name});
    $('assistant-rule-target').value='rm';
-   apiOverrides.set('/api/settings',settings({cache:{keep_alive:{claude:true,codex:false,xai:true,coral:false,hive:false}},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[{kind:'run',target:['rm'],outside:false,action:'allow'}]}}));
+   apiOverrides.set('/api/settings',settings({cache:{chat_minutes:12},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[{kind:'run',target:['rm'],outside:false,action:'allow'}]}}));
    document.querySelector('#assistant-settings [data-action="assistant-rule-add"]').click();await flush();
    assert.equal($('assistant-name'),name,'the rule save replaced the form holding the pending name');
    assert.equal(name.value,'pending name','an immediate rule save erased the pending name');
@@ -121,7 +119,7 @@ async function checkSettingsMenu() {
    assert.equal($('assistant-name'),name);assert.equal(name.value,'pending name');
    mediaChange('(width < 689px)',false);
    let release=null;
-   apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{keep_alive:{claude:true,codex:false,xai:true,coral:false,hive:false}},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[{kind:'run',target:['rm'],outside:false,action:'allow'}]}}));}));
+   apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{chat_minutes:12},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[{kind:'run',target:['rm'],outside:false,action:'allow'}]}}));}));
    const reading=run('readPanelsOnce({project:currentProject(),tables:[]},true)');await flush();
    assert.equal(release!==null,true,'the reply was never armed');
    release();await reading;await flush();
@@ -129,33 +127,33 @@ async function checkSettingsMenu() {
    assert.equal(document.activeElement,$('assistant-name'),'a later reply dropped the editing focus');
   }
   field.value='saved name';dispatch('input',{target:field});
-  apiOverrides.set('/api/settings',settings({cache:{keep_alive:{claude:true,codex:false,xai:true,coral:false,hive:false}},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[{kind:'run',target:['rm'],outside:false,action:'allow'}]}}));
+  apiOverrides.set('/api/settings',settings({cache:{chat_minutes:12},assistant:{name:'saved name',mode:'sandbox',folders:['/w/keep'],detect_threshold:0.65,rules:[{kind:'run',target:['rm'],outside:false,action:'allow'}]}}));
   document.querySelector('#assistant-settings [data-action="assistant-save"]').click();await flush();
   await move('/settings/accounts');await flush();
   {
-   apiOverrides.set('/api/settings',settings({cache:{keep_alive:{claude:true,codex:false,xai:true,coral:false,hive:false}},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'}}));
+   apiOverrides.set('/api/settings',settings({cache:{chat_minutes:12},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'}}));
    await run('refresh(true)');await flush();
    assert.match($('judge-key').textContent,/키 없음/);
    const input=$('judge-key-input');input.value='typed-key';input.focus();dispatch('input',{target:input});
-   apiOverrides.set('/api/settings',settings({cache:{keep_alive:{claude:true,codex:false,xai:true,coral:false,hive:false}},judge:{key:true,enabled:true,url:'https://typesafe.invalid/'}}));
+   apiOverrides.set('/api/settings',settings({cache:{chat_minutes:12},judge:{key:true,enabled:true,url:'https://typesafe.invalid/'}}));
    document.querySelector('#judge-key [data-action="judge-key"]').click();await flush();
    assert.equal(input.value,'','the accepted key stayed in its field');
    assert.match($('judge-key').textContent,/키 있음/,'a saved key was not drawn as present');
    assert.equal(document.querySelector('#judge-key [data-action="judge-delete"]').hasAttribute('disabled'),false,'a saved key left its delete action disabled');
   }
   {
-   apiOverrides.set('/api/settings',settings({cache:{keep_alive:{claude:true,codex:false,xai:true,coral:false,hive:false}},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'}}));
+   apiOverrides.set('/api/settings',settings({cache:{chat_minutes:12},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'}}));
    await run('refresh(true)');await flush();
    const input=$('judge-key-input');input.value='typed-key';dispatch('input',{target:input});
    document.querySelector('#judge-key [data-action="key-cancel"]').click();
    assert.equal(input.value,'','the cancel left the typed key');
-   apiOverrides.set('/api/settings',settings({cache:{keep_alive:{claude:true,codex:false,xai:true,coral:false,hive:false}},judge:{key:true,enabled:true,url:'https://typesafe.invalid/'}}));
+   apiOverrides.set('/api/settings',settings({cache:{chat_minutes:12},judge:{key:true,enabled:true,url:'https://typesafe.invalid/'}}));
    await run('refresh(true)');await flush();
    assert.match($('judge-key').textContent,/키 있음/,'cancelling the key field still withheld the reply');
   }
  }
  const writesAfterForms=writes.length;
- apiOverrides.set('/api/settings',settings({cache:{keep_alive:{claude:true,codex:false,xai:true,coral:false,hive:false}},assistant:{name:'accepted name',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]}}));
+ apiOverrides.set('/api/settings',settings({cache:{chat_minutes:12},assistant:{name:'accepted name',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]}}));
  await move('/settings/chat');await run('refresh(true)');await flush();
  toggle().click();assert.equal(toggle().getAttribute('aria-expanded'),'true');
  document.querySelector('.settings-links a[href="/settings/roles"]').click();await flush();

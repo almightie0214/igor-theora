@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -408,7 +409,7 @@ func (e *Engine) collect(ctx context.Context) error {
 				} else {
 					delete(e.active, key)
 				}
-				return result.err
+				return workerError(result.err)
 			}
 			delete(e.active, key)
 			if e.stopping && result.event.Failure == graph.Interrupted && !j.userStop {
@@ -447,7 +448,7 @@ func (e *Engine) applyCompleted(ctx context.Context, task graph.Task, result out
 			return err
 		}
 	}
-	return result.err
+	return workerError(result.err)
 }
 
 // Selects startup entries once, then ticks only on wake; waits at most 30 seconds for model requests and child processes to stop.
@@ -478,20 +479,72 @@ func (e *Engine) Run(ctx context.Context) error {
 	}
 	for {
 		if err := e.Tick(ctx); err != nil {
-			stopErr := e.stop(ctx)
-			var restart *ErrRestartInto
-			if errors.As(err, &restart) {
-				if stopErr != nil {
-					return stopErr
-				}
-				e.stateRestart("rebuild: " + e.switching.head)
-			}
-			return errors.Join(err, stopErr)
+			return e.endRun(ctx, err)
 		}
 		if err := e.waitTick(ctx); err != nil {
-			return errors.Join(err, e.stop(ctx))
+			return e.endRun(ctx, err)
 		}
 	}
+}
+
+func (e *Engine) endRun(ctx context.Context, err error) error {
+	cause := runFailure(ctx, err)
+	if cause != nil {
+		err = cause
+	} else if ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	var restart *ErrRestartInto
+	if stopErr := e.stop(ctx); stopErr != nil {
+		// A cancellation marker must not let the host discard a real final-collection failure.
+		if cause == nil || errors.As(err, &restart) {
+			return stopErr
+		}
+		return runFailure(context.WithoutCancel(ctx), errors.Join(err, stopErr))
+	}
+	if errors.As(err, &restart) {
+		e.stateRestart("rebuild: " + e.switching.head)
+	}
+	return err
+}
+
+type runFault struct {
+	error
+	causes []error
+}
+
+func (e *runFault) Unwrap() []error { return e.causes }
+
+func runFailure(ctx context.Context, err error) error {
+	if fault, ok := err.(*workerFault); ok {
+		return runFailure(context.WithoutCancel(ctx), fault.error)
+	}
+	var causes []error
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		causes = joined.Unwrap()
+	} else if cause := errors.Unwrap(err); cause != nil {
+		causes = []error{cause}
+	} else {
+		// database/sql can report its automatic rollback; SQLite reports SQLITE_INTERRUPT (9).
+		code, ok := err.(interface{ Code() int })
+		if err == context.Canceled || ctx.Err() != nil && (err == sql.ErrTxDone || ok && code.Code() == 9) {
+			return nil
+		}
+		return err
+	}
+	var failures []error
+	for _, cause := range causes {
+		if failure := runFailure(ctx, cause); failure != nil {
+			failures = append(failures, failure)
+		}
+	}
+	if len(failures) == 0 {
+		return nil
+	}
+	if !errors.Is(err, context.Canceled) {
+		return err
+	}
+	return &runFault{err, failures}
 }
 
 // Leave keeps the Store owned until Run and all workers have stopped.
@@ -530,6 +583,9 @@ func (e *Engine) stop(parent context.Context) error {
 	}
 	defer cancel()
 	e.stopResult = e.stopWorkers(ctx)
+	if failure := runFailure(ctx, e.stopResult); failure != nil || ctx.Err() == nil {
+		e.stopResult = failure
+	}
 	return e.stopResult
 }
 

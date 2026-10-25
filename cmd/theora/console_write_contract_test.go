@@ -208,23 +208,23 @@ func caseConsoleCacheSettings(t *testing.T) {
 	c.wakeEngine = func(project, address string) {
 		wakes++
 		cfg, err := config.Load(path)
-		if project != c.home || address != "127.0.0.1:1234" || err != nil || cfg.Cache.Enabled("claude") || !cfg.Cache.Enabled("xai") {
+		if project != c.home || address != "127.0.0.1:1234" || err != nil || cfg.Cache.ChatMinutes != 12 {
 			t.Error("wake before save", cfg, err)
 		}
 	}
-	if settings, err := consoleSettings(dir); err != nil || !reflect.DeepEqual(settings["cache"].(consoleRow)["keep_alive"], map[string]bool{"claude": true, "codex": false, "xai": false, "coral": false, "hive": false}) {
+	if settings, err := consoleSettings(dir); err != nil || settings["cache"].(config.Cache).ChatMinutes != 10 {
 		t.Fatal(settings, err)
 	}
-	cacheSaveRejections(t, h, wakes)
-	if r := consolePost(h, "/settings/cache", `{"keep_alive":{"claude":false,"xai":true}}`); r.Code != 200 {
+	cacheSaveRejections(t, h, path, original, &wakes)
+	if r := consolePost(h, "/settings/cache", `{"chat_minutes":12}`); r.Code != 200 || r.Body.String() != "{\"chat_minutes\":12}\n" {
 		t.Fatal(r.Code, r.Body)
 	}
 	cacheSaveKeepsKeys(t, path, original, wakes)
-	if settings, err := consoleSettings(dir); err != nil || !reflect.DeepEqual(settings["cache"].(consoleRow)["keep_alive"], map[string]bool{"claude": false, "codex": false, "xai": true, "coral": false, "hive": false}) {
+	if settings, err := consoleSettings(dir); err != nil || settings["cache"].(config.Cache).ChatMinutes != 12 {
 		t.Fatal(settings, err)
 	}
 	writeTestFile(t, path, `{"tools":{"run_timeout":"-1s"}}`)
-	if r := consolePost(h, "/settings/cache", `{"keep_alive":{}}`); r.Code != 500 {
+	if r := consolePost(h, "/settings/cache", `{"chat_minutes":12}`); r.Code != 500 {
 		t.Fatal(r.Code, r.Body)
 	}
 	data, err := os.ReadFile(path)
@@ -241,14 +241,14 @@ func caseConsoleCacheSettings(t *testing.T) {
 	cacheReportFailure(t, s, h)
 }
 
-func cacheSaveRejections(t *testing.T, h http.Handler, wakes int) {
-	for _, body := range []string{`{}`, `{"claude_ttl":"5m"}`, `{"keep_alive":null}`, `{"keep_alive":[]}`, `{"keep_alive":{"other":true}}`, `{"keep_alive":{"claude":null}}`, `{"keep_alive":{"claude":"true"}}`, `{"keep_alive":{"claude":1}}`, `{"keep_alive":{},"unknown":1}`} {
+func cacheSaveRejections(t *testing.T, h http.Handler, path, original string, wakes *int) {
+	for _, body := range []string{``, `{}`, `{"keep_alive":{"claude":true}}`, `{"chat_minutes":0}`, `{"chat_minutes":61}`, `{"chat_minutes":1.5}`, `{"chat_minutes":null}`, `{"chat_minutes":"12"}`, `{"chat_minutes":12,"unknown":1}`} {
 		if r := consolePost(h, "/settings/cache", body); r.Code != 400 {
 			t.Fatal(body, r.Code, r.Body)
 		}
-	}
-	if wakes != 0 {
-		t.Fatal("rejected save woke engine", wakes)
+		if after := readFileString(t, path); after != original || *wakes != 0 {
+			t.Fatal("rejected save changed file or woke engine", body, after, *wakes)
+		}
 	}
 }
 
@@ -268,7 +268,7 @@ func cacheSaveKeepsKeys(t *testing.T, path, original string, wakes int) {
 		}
 	}
 	cfg, err := config.Load(path)
-	if err != nil || cfg.Cache.Enabled("claude") || !cfg.Cache.Enabled("xai") || wakes != 1 {
+	if err != nil || cfg.Cache.ChatMinutes != 12 || wakes != 1 {
 		t.Fatal(cfg, wakes, err)
 	}
 }
@@ -368,14 +368,14 @@ func caseCacheEffects(t *testing.T) {
 		{"fable", "claude", "claude-fable-5-1", 1, 500, 1000, -64.0},
 		{"opus", "claude", "claude-opus-5-5", 1, 500, 1000, -61.0},
 		{"haiku", "claude", "claude-haiku-5-5", 1, 500, 1000, -55.1},
-		{"xai", "xai", "grok-4.7", 1, 500, 1000, -30.6},
-		{"hive flash", "hive", "deepseek-ai/deepseek-v4.1-flash-1017", 1, 500, 1000, -59.9},
-		{"hive glm", "hive", "zai-org/glm-5.3-flash", 1, 500, 1000, -36.8},
-		{"codex", "codex", "gpt-6.1-sol", 1, 500, 1000, -57.0},
-		{"extra spending", "xai", "grok-4.7", 1, 0, 1000, 34.4},
-		{"no keep alive", "xai", "grok-4.7", 0, 500, 1000, nil},
-		{"unknown price", "coral", "deepseek-v4.1-flash-fast", 1, 500, 1000, nil},
-		{"zero denominator", "xai", "grok-4.7", 1, 0, 0, nil},
+		{"xai", "xai", "grok-4.7", 1, 500, 1000, nil},
+		{"hive", "hive", "deepseek-ai/deepseek-v4.1-flash-1017", 1, 500, 1000, nil},
+		{"codex", "codex", "gpt-6.1-sol", 1, 500, 1000, nil},
+		{"coral", "coral", "deepseek-v4.1-flash-fast", 1, 500, 1000, nil},
+		{"extra spending", "claude", "claude-opus-5-5", 1, 0, 1000, 27.4},
+		{"no keep alive", "claude", "claude-opus-5-5", 0, 500, 1000, nil},
+		{"unknown price", "claude", "unknown", 1, 500, 1000, nil},
+		{"zero denominator", "claude", "claude-opus-5-5", 1, 0, 0, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, s, _, h := cacheConsole(t)

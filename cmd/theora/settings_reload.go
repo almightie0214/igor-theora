@@ -17,27 +17,21 @@ import (
 
 // The host calls reload serially; consumers each track the returned version (§15.5).
 type settingsReader struct {
-	path           string
-	last           string
-	current        engine.Settings
-	version        uint64
-	cfg            config.Config
-	shared         []byte
-	logger         *slog.Logger
-	client         func(context.Context, string) (*codex.Client, error)
-	applyKeepAlive func(map[string]bool)
-	cacheMu        sync.Mutex
-	chatMinutes    int
-	afterRead      func() // test hook: a save between reading and parsing
+	path        string
+	last        string
+	current     engine.Settings
+	version     uint64
+	cfg         config.Config
+	shared      []byte
+	logger      *slog.Logger
+	client      func(context.Context, string) (*codex.Client, error)
+	cacheMu     sync.Mutex
+	chatMinutes int
+	afterRead   func() // test hook: a save between reading and parsing
 }
 
 func newSettingsReader(logger *slog.Logger, client func(context.Context, string) (*codex.Client, error)) *settingsReader {
 	return &settingsReader{path: settingsPath(), logger: logger, client: client, chatMinutes: 10}
-}
-
-func (r *settingsReader) withKeepAlive(apply func(map[string]bool)) *settingsReader {
-	r.applyKeepAlive = apply
-	return r
 }
 
 func (r *settingsReader) chatKeepMinutes() int {
@@ -76,9 +70,6 @@ func (r *settingsReader) reload(ctx context.Context) (engine.Settings, uint64, e
 	if r.version != 0 && !reflect.DeepEqual(cfg.Judge, r.cfg.Judge) {
 		r.logger.Warn("settings change needs restart", "key", "judge")
 		cfg.Judge = r.cfg.Judge
-	}
-	if r.applyKeepAlive != nil {
-		r.applyKeepAlive(cfg.Cache.KeepAlive)
 	}
 	r.current = engine.Settings{Roles: roles, Retro: cfg.Retro, Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow}
 	r.cfg, r.shared = cfg, shared

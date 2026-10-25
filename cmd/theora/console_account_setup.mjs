@@ -126,11 +126,12 @@ async function installSettings(){run(`
  const cacheServer=tag=>({days:7,since:cacheSince,rows:cacheEmpty?[]:[
   {provider:'claude',model:'m',effect:-12.3-tag,counts:{input:100000,compaction:5,prefix:6,target:4,gap_5_60:3,gap_60:2,unknown:1,reinput:25935}},
   {provider:'claude',model:'n',effect:4.2,counts:{input:100000,reinput:0}},
-  {provider:'xai',model:'x',effect:null,counts:{input:20000,gap_5_60:1,reinput:12346}}
+  {provider:'codex',model:'c',effect:null,counts:{input:10000}},
+   {provider:'xai',model:'x',effect:null,counts:{input:20000,gap_5_60:1,reinput:12346}}
  ]});
  const target=(provider,model)=>({provider,model,effort:'high',service_tier:'default'});
  const settingsObjects={};
- const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2,compaction_percent:50},cache:{keep_alive:{claude:true,codex:false,xai:false,coral:false,hive:false}},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],maestro:[target('codex','sol')],briefer:[target('codex','sol')],curator:[],retro:[],checker:[]},roles_inherited:{maestro:'implementer',briefer:'maestro'}};
+ const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2,compaction_percent:50},cache:{chat_minutes:10},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],maestro:[target('codex','sol')],briefer:[target('codex','sol')],curator:[],retro:[],checker:[]},roles_inherited:{maestro:'implementer',briefer:'maestro'}};
  const modelCatalog={codex:[{id:'sol',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'unknown',provider_tokens:0,context_tokens:0,listed:true},{id:'tabled',provider_tokens:0,context_tokens:1000000,listed:true},{id:'retired',provider_tokens:0,context_tokens:0,listed:false}],claude:[{id:'a',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]}],xai:[{id:'x',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','high']}],status:{codex:{ok:true},claude:{ok:false,error:'lookup failed'},xai:{ok:true}}};
  // /api/settings carries the saved selection and its stored capabilities, not the live lookup.
  settingsServer.models={codex:[{id:'sol',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'tabled',context_tokens:0,listed:true}],claude:[{id:'a',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]},{id:'retained',context_tokens:234567,listed:true,reasoning_efforts:['high','max'],service_tiers:[]}],xai:[{id:'x',context_tokens:100,listed:true,reasoning_efforts:['low','high']}]};
@@ -146,7 +147,7 @@ async function installSettings(){run(`
    }
    if(settingsHold)await new Promise(resolve=>settingsRelease=resolve);
    const body=JSON.parse(options.body);let status=settingsStatus;
-   if(status===200&&url.pathname==='/settings/cache'){settingsServer.cache={keep_alive:{...body.keep_alive}};}
+   if(status===200&&url.pathname==='/settings/cache'){settingsServer.cache={chat_minutes:body.chat_minutes};}
    if(status===200&&url.pathname==='/settings/roles'){
     if(JSON.stringify(body.before)!==JSON.stringify(settingsServer.roles[body.role]))status=409;
     else {

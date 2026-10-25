@@ -344,24 +344,23 @@ func engineLimits(c config.Config) engine.Limits {
 }
 
 type fileProvider struct {
-	mu              sync.Mutex
-	files           map[string]*providerFile
-	dir             string
-	project         string
-	order           accountOrderCache
-	state           accountsState
-	statePath       string
-	logger          *slog.Logger
-	store           *store.Store
-	wake            string
-	now             func() time.Time
-	latest          func(context.Context, string) (string, error)
-	keepAliveValues map[string]bool
-	portalBase      string // empty reads codex.HivePortalBase; a test owns its own value
-	quotas          map[string]codex.Quota
-	credits         creditsCache
-	skipping        map[string]codex.QuotaWindow
-	queried         map[string]time.Time
+	mu         sync.Mutex
+	files      map[string]*providerFile
+	dir        string
+	project    string
+	order      accountOrderCache
+	state      accountsState
+	statePath  string
+	logger     *slog.Logger
+	store      *store.Store
+	wake       string
+	now        func() time.Time
+	latest     func(context.Context, string) (string, error)
+	portalBase string // empty reads codex.HivePortalBase; a test owns its own value
+	quotas     map[string]codex.Quota
+	credits    creditsCache
+	skipping   map[string]codex.QuotaWindow
+	queried    map[string]time.Time
 }
 
 type providerFile struct {

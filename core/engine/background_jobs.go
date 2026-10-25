@@ -6,6 +6,18 @@ import (
 	"sync"
 )
 
+// Completion errors belong to the worker's execution and recording contexts, not the collecting Run.
+type workerFault struct{ error }
+
+func (e *workerFault) Unwrap() error { return e.error }
+
+func workerError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &workerFault{err}
+}
+
 // Tick owns slot creation and collection under e.mu; workers only send completion.
 type backgroundJob struct {
 	cancel         context.CancelFunc
@@ -48,10 +60,10 @@ func collectBackground(slot **backgroundJob) error {
 		}
 		if err != nil && (*slot).poll != nil {
 			(*slot).done <- err
-			return err
+			return workerError(err)
 		}
 		*slot = nil
-		return err
+		return workerError(err)
 	default:
 		return nil
 	}
