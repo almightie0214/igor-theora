@@ -13,9 +13,9 @@ export function groupRow(status,count,collapsed,columns,paused=0,selected='',act
 export function projectGroup(project,count,folded,columns) {
  return `<tr class="group"><td colspan="${columns}"><button data-project-group="${esc(project.id)}" aria-expanded="${!folded}">${chevron(folded)}<strong data-user class="clip" title="${esc(project.name)}">${esc(project.name)}</strong><span class="mono muted">${esc(project.prefix||'G')}</span><span class="count">${count}</span></button></td></tr>`;
 }
-export function groupConfirm(action,groups,blocked=[]) {
+export function groupConfirm(action,groups,blocked=[],status='') {
  const count=groups.reduce((total,group)=>total+group.tasks.length,0), stop=action==='stop';
- const note=(stop?t('일시정지할 Task {0}개를 확인하세요. ',count):t('시작할 Task {0}개를 확인하세요. ',count))+(stop?t('Task만 일시정지하며 엔진과 자동시작은 끄지 않습니다.'):t('필터 밖의 필요한 미완료 선행 Task도 함께 시작합니다.'));
+ const note=stop && status==='pending'?t('선택을 풀 Task {0}개를 확인하세요. 시작한 적 없는 Task는 대기로 돌아가고, 이미 시작했던 Task는 일시정지됩니다. 엔진과 자동시작은 끄지 않습니다.',count):(stop?t('일시정지할 Task {0}개를 확인하세요. ',count):t('시작할 Task {0}개를 확인하세요. ',count))+(stop?t('Task만 일시정지하며 엔진과 자동시작은 끄지 않습니다.'):t('필터 밖의 필요한 미완료 선행 Task도 함께 시작합니다.'));
  const body=groups.map(group=>`<p><strong data-user>${esc(group.name)}</strong> ${esc(t('{0}개',group.tasks.length))} <span class="muted mono">${esc(group.tasks.join(', '))}</span></p>`).join('');
  const reason=blocked.length?`<p class="error-text" role="alert">${blocked.map(item=>esc(item.name+' '+item.task+' · '+item.reason)).join('<br>')}</p>`:'';
  return {note,body:body+reason};
