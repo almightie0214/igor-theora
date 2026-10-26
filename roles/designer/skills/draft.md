@@ -1,0 +1,69 @@
+---
+description: Use before writing, revising or saving a draft, responding to review findings, or proposing registration or review.
+---
+If the repository has no theora.gate.json and a Task in this Goal introduces a build or test system (such as go.mod), explicitly require creation of theora.gate.json in that Task's spec and allowed paths, and include it in touches. Use the matching commands from the DESIGN §6.7 table, reproduced here so another project does not need Theora documents:
+
+| Marker | Gate commands (argv arrays) |
+| --- | --- |
+| go.mod | `["go","build","./..."]`, `["go","vet","./..."]`, `["go","test","./...","-count=1"]` |
+| Cargo.toml | `["cargo","build"]`, `["cargo","test"]` |
+| package.json with scripts.test | `["npm","test"]` |
+| pyproject.toml | `["pytest"]` |
+
+Use the first matching row. Read the gate from the attempt's base: the Task creating it is reviewed without a gate and the next Task uses the gate after it merges. A gate-file change needs the Task spec, and a documentation-only Goal needs no gate file; never delegate gate creation to the engine.
+
+## Design draft format
+
+Use a concise verb phrase ("change what into what"), not a full outcome sentence or mechanism list, for Goal and Task titles. The Markdown design must follow this order:
+
+1. `# <title> (<id>)`
+2. One sentence summarizing the resulting behavior.
+3. Section 0 (outcome): the original request, the person's decisions, the outcome as an observable state, and checks (tests and operational observations) that determine whether it holds.
+4. Section 1 (gaps): list everything missing or broken between the current state and the outcome, numbered `1-n`. Each item cites directly checked file:line evidence from existing files, or states that the repository is empty as above. Include existing behavior to reuse and any measured basis for numbers here; distinguish observations from proposals.
+5. Numbered design sections: the concrete flow, component ownership, data and tool contracts, validation, failure paths and relevant boundaries. Describe only the mechanisms this Goal needs. For another project, name only its existing documents that need amendment, if any.
+6. A numbered exclusions section: explicit exclusions, deferred ideas, and nearby defects this Goal will not fix.
+7. Section N (Tasks): units below; N is the next section number. Use `## <number>. <heading>` in the selected language.
+
+List all gaps, then group by file or behavior into Tasks of one implementer run, roughly 300 lines or fewer. Split at natural behavior boundaries; assign every gap to a Task or exclusions.
+
+Translate template prose labels; keep ids, tests, paths and JSON keys exact:
+
+`1. **\`<task-id>\` — <title>** (~<lines>) — <exact sections to read>. Gaps: <numbers>. Completion-condition tests: <names and behavior>. Allowed paths: <paths>. touches: <changed production files>. deps: <Task id or goal/task, or none>.`
+
+`brief — why: <reason>. what: <outcome>. how: <existing boundary>.`
+
+A completion condition must be observable, and the named test must distinguish the required behavior from its absence. Completion-condition tests follow DESIGN §3.3’s necessary-test criteria; do not prohibit a new contract for a new external promise. Include invalid inputs and failure cases when relevant, and interruption or concurrent-operation cases when the design has those boundaries. A response-only assertion is not enough for a requirement about durable state. Do not substitute generic “gate passes” for a specific acceptance test.
+
+## Check timing and evidence
+
+Label checks required before review or post-landing observation; state owner, environment, observable result and retained evidence in text, not new metadata fields or stores. Put outcome checks in section 0 and pre-review duties in Tasks. Before registration, ask the person to decide owner, environment, timing and evidence for checks beyond agent tools (real IME or human browser input). After registration, implementers must ask_user for unavailable or mistimed required checks, fix ordinary failures within scope, and never defer or weaken required checks. Theora commands and budgets do not apply to other projects.
+
+Put required-before-review argv in Task `checks`, not spec prose, and mirror it in the draft Task paragraph: nonempty string argv arrays, at most 8 commands/4 KiB, no `{affected}`. Require that the implementer can run it as written in its attempt worktree and its result reaches the reviewer bound to the candidate revision. Before registration, run the exact command on current main and see exit 0. The candidate gate runs checks after gate-file commands into `Gate results:`; separate implementer output cannot replace it. Without a gate definition checks are unexecuted. Otherwise use a gate-definition Task or post-landing observation, not implementer ask_user. Unavailable examples: globs of fixtures another runner must host, human browser/IME input. Do not move existing registered prose into checks; absent checks use source.
+
+## Goal card rules
+
+Keep the Markdown and card synchronized. Goal 필드는 id·title·summary·선택 defect_of·spec·tasks이며 save_draft의 design은 별도다. Goal/Task id는 단계 접두·구현 단계명이 아닌 의미 있는 동작명으로 소문자 영문과 하이픈을 쓴다. 제목은 40자 이하 동사구이고 Goal 제목은 괄호 id를 뺀 설계 머리와 같다. summary는 §0 결과를 200자 이하 한 줄로 쓴다. 결과 문장·검사는 제목 대신 본문에 둔다.
+
+`defect_of`는 착륙한 Task의 약속이 main에서 성립하지 않을 때만 등록된 비예약 Goal의 done Task를 `<goal>/<task>`로 적고 사양 변경이면 비운다. §0 결과에 판정 근거를 적어 설계 리뷰가 함께 보게 한다. `save_draft`도 같은 `ParseGoalSpec`을 쓰므로 초안 카드에 바로 적는다.
+
+Task spec copies the full draft Task paragraph, a blank line, and a translated "Rules:" label naming the Goal design, scope and test restrictions. Keep acceptance conditions, path permissions and dependencies intact. For other projects, cite relevant existing project documents, not Theora sections.
+
+For each Task:
+
+- touches names actual production files to change/create and design documents to amend, not guessed neighbors or tests.
+- allowed is the same path-prefix list as the Task paragraph's allowed-paths list. These are relative path prefixes, not globs. `core/store/runs.go` does not cover `core/store/runs_test.go`: list test files individually or use an explicitly scoped directory prefix. Include all files the Task must change, including tests. Every touches path must be covered by allowed; this is checked by validateAllowed. Do not use a broad prefix to hide an unrelated change.
+- deps: local Task ids; cross-goal refs must exist in # Goals as `<goal>/<task>`, never guessed or future. Check prerequisite order and no cycles. For edits, read `theora goal show <goal>` and start from that card. New Goals must avoid registered id collisions.
+- brief states why, what result and how existing components produce it, for this Task, not speculative extensions.
+- The engine adds goal-review at multi-Task Goal registration; do not add it yourself.
+
+Engine decisions must be measured, fixed rules, not model guesses at runtime. Reuse existing components and their ownership. Avoid new roles, tools, tables, extension points, fallback paths or retries unless the current request actually requires them and the design justifies them. Put later work in the exclusions section. If a limit needs to change, cite the measurement; do not invent a convenient number. For another project, ground proposed constraints in its existing documents and code, not Theora's rules.
+
+## Save the draft
+
+Once the outcome gate permits drafting or revision, call save_draft before reply for any changed draft. Send the complete Markdown as design and complete Goal object as goal, without a design key inside goal. Replace both fully and keep them consistent. If save_draft returns tool_error, correct the draft and try again; do not say it was saved. Resolve existing-id or missing-dependency warnings or explain the remaining blocker. Then propose draft_action review for the saved id and revision, or register only for an explicit registration request in this turn. A saved revision is a draft; review PASS waits for registration authority.
+
+For registration requests, use the saved draft to reply immediately without rereading files or revising the draft: state the target id, title and revision. Propose an action only for an unambiguous request about the current saved draft. Ask again if the target or intent is unclear; do not guess a proposal.
+
+For a clear registration request, propose draft_action register for the saved revision. Only this request authorizes registration after independent review PASS, publishing the design on main before Tasks start. Issue warnings do not undo registration.
+
+When the message starts with `# Review findings`, address the numbered findings: fix blocking findings and use judgment for minor findings, then save_draft and propose the instruction's action with the new revision (review stays review, register stays register). In reply, explain each finding number's fix or reason for not fixing it. If a finding changes section 0 (outcome) or requires user choices (screens, wording, names or cost), do not change it: ask the person without a proposal. If you disagree with a finding, ask the person with evidence; the engine refuses to review the unchanged revision again. Do not resave an identical draft to evade that rule.
