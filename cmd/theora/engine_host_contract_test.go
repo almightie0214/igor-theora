@@ -24,6 +24,7 @@ import (
 
 func TestEngineHost(t *testing.T) {
 	t.Run("membership and shared provider", hostMembership)
+	t.Run("shared lessons home", hostSharedLessonsHome)
 	t.Run("activation", hostActivation)
 	t.Run("isolated activation and store failures", hostAdmissionFailures)
 	t.Run("settings versions", hostSettingsVersions)
@@ -62,6 +63,14 @@ func (p *hostModel) Complete(ctx context.Context, req codex.Request) (codex.Resp
 	return codex.Response{}, ctx.Err()
 }
 
+func (p *hostModel) stop() {
+	select {
+	case <-p.exit:
+	default:
+		close(p.exit)
+	}
+}
+
 func newHostFixture(t *testing.T) (*engineHost, *hostModel) {
 	logs := &hostLogBuffer{}
 	t.Cleanup(func() { logs.output(t.Failed(), t.Log) })
@@ -86,11 +95,7 @@ func newHostFixture(t *testing.T) (*engineHost, *hostModel) {
 		return deps, s.Close, nil
 	}
 	t.Cleanup(func() {
-		select {
-		case <-model.exit:
-		default:
-			close(model.exit)
-		}
+		model.stop()
 		for key, p := range h.projects {
 			h.leave(key, p)
 		}
@@ -173,6 +178,17 @@ func hostCall(t *testing.T, calls <-chan codex.Request) codex.Request {
 	case <-contractContext(t).Done():
 		t.Fatal("provider did not start")
 		return codex.Request{}
+	}
+}
+
+func hostSharedLessonsHome(t *testing.T) {
+	h, _ := newHostFixture(t)
+	a, b := hostEntry(t, "one"), hostEntry(t, "two")
+	hostRegistry(t, a, b)
+	designOK(t, h.refresh(contractContext(t)))
+	first, second := h.projects[strings.ToLower(a.Path)].deps, h.projects[strings.ToLower(b.Path)].deps
+	if first.SharedLessonsDir != filepath.Join(h.home, "lessons") || second.SharedLessonsDir != first.SharedLessonsDir || first.ProjectKey == "" || second.ProjectKey == "" || first.ProjectKey == second.ProjectKey {
+		t.Fatal("shared lessons require host home and distinct project keys", first.SharedLessonsDir, second.SharedLessonsDir, first.ProjectKey, second.ProjectKey)
 	}
 }
 
@@ -284,11 +300,7 @@ func hostRunningRegistry(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- serveHost(ctx, h, port) }()
 	defer func() {
-		select {
-		case <-model.exit:
-		default:
-			close(model.exit)
-		}
+		model.stop()
 		cancel()
 		select {
 		case err := <-done:
@@ -499,11 +511,7 @@ func slotsEngineJobs(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- h.Run(ctx) }()
 	defer func() {
-		select {
-		case <-model.exit:
-		default:
-			close(model.exit)
-		}
+		model.stop()
 		cancel()
 		select {
 		case err := <-done:
@@ -613,11 +621,7 @@ func startHostFixture(t *testing.T, h *engineHost, model *hostModel) {
 	done := make(chan error, 1)
 	go func() { done <- h.Run(ctx) }()
 	t.Cleanup(func() {
-		select {
-		case <-model.exit:
-		default:
-			close(model.exit)
-		}
+		model.stop()
 		cancel()
 		if err := <-done; !errors.Is(err, context.Canceled) {
 			t.Error(err)

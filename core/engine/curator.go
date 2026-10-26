@@ -262,6 +262,7 @@ func (e *Engine) resetCurator(ctx context.Context) error {
 			}
 		}
 	}
+	e.shareLessons(ctx)
 	e.lessonsDue()
 	return nil
 }

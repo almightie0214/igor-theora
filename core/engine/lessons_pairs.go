@@ -59,6 +59,7 @@ func (e *Engine) recordLessons(ctx context.Context, a *attemptState) {
 	if err := e.appendTaskLessons(ctx, a); err != nil {
 		e.deps.Logger.Warn("lesson recording failed", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "merge", "reason", err.Error())
 	}
+	e.shareLessons(ctx)
 }
 
 func (e *Engine) appendTaskLessons(ctx context.Context, a *attemptState) error {
@@ -203,6 +204,7 @@ func (e *Engine) appendReviewLessons(ctx context.Context, a *attemptState, findi
 	// A merge gate can hold this lock beyond the run's closing deadline; finish all store reads before waiting for it.
 	e.mergeMu.Lock()
 	defer e.unlockMerge()
+	defer e.shareLessons(ctx)
 	pairs, err := lessonPairs(filepath.Join(e.lessonsDir(), "reviewer"))
 	if err != nil {
 		return err
@@ -252,6 +254,7 @@ func (e *Engine) recordDefectLessons(ctx context.Context, goals []graph.Goal) {
 		if err := e.appendDefectLesson(ctx, goal, pairs); err != nil {
 			e.deps.Logger.Warn("reviewer lesson recording failed", "goal", goal.ID, "stage", "design", "reason", err.Error())
 		}
+		e.shareLessons(ctx)
 	}
 }
 

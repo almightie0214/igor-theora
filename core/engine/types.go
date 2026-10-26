@@ -188,10 +188,11 @@ type ForwardedChat struct {
 }
 
 type Deps struct {
-	Slots      Slots
-	Switch     Switch
-	ProjectKey string
-	HostState  func(HostState) error
+	Slots            Slots
+	Switch           Switch
+	ProjectKey       string
+	SharedLessonsDir string
+	HostState        func(HostState) error
 	// RegisterGoal syncs only the issue copy after the draft's Goal transaction.
 	RegisterGoal      func(context.Context, []byte) (warning string, err error)
 	ForwardChat       func(ctx context.Context, chat, turn int64, target, text string) (ForwardedChat, error)
@@ -273,7 +274,8 @@ type Engine struct {
 	issueMu                 sync.Mutex // guards the Goal lock map
 	issueLocks              map[string]*sync.Mutex
 	wake                    chan struct{}
-	curateDue               chan struct{}   // merge notices, coalesced until the next tick
+	curateDue               chan struct{} // merge notices, coalesced until the next tick
+	lockLessons             func(context.Context, string) (func() error, error)
 	runCtx                  context.Context // guarded by providerMu
 	mu, mergeMu, providerMu sync.Mutex
 	settingsMu              sync.Mutex // guards roles, limits and run_allow after New
@@ -366,7 +368,7 @@ func New(deps Deps) *Engine {
 	if deps.ApprovedCommand == nil {
 		deps.ApprovedCommand = gate.RunCommand
 	}
-	return &Engine{deps: deps, wake: make(chan struct{}, 1), curateDue: make(chan struct{}, 1), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
+	return &Engine{deps: deps, lockLessons: codex.LockFile, wake: make(chan struct{}, 1), curateDue: make(chan struct{}, 1), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
 		ctl: control{mode: store.ControlRunning}, state: runState{HostState: HostState{BinaryRevision: deps.Revision(), ColdDone: deps.ColdDone}}}
 }
 

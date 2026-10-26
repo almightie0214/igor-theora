@@ -386,6 +386,11 @@ func TestCuratorDigest(t *testing.T) {
 		{"CuratorWaitsForRebuild", caseCuratorWaitsForRebuild},
 		{"CuratorStartsAfterRestart", caseCuratorStartsAfterRestart},
 		{"CuratorSkipsFailedBatch", caseCuratorSkipsFailedBatch},
+		{"SharedPairsCopy", caseSharedPairsCopy},
+		{"SharedPairsMerge", caseSharedPairsMerge},
+		{"SharedPairsStartRace", caseSharedPairsStartRace},
+		{"SharedPairsDisabled", caseSharedPairsDisabled},
+		{"SharedPairsFailures", caseSharedPairsFailures},
 	})
 }
 
