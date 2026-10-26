@@ -159,6 +159,9 @@
  --p-assistant-request-bg:var(--bg-sub);
  --p-chat-on-bg:var(--accent-soft);
  --p-chat-on-line:var(--accent-ring);
+ --p-state-icon-pending-icon:var(--pending-icon);
+ --p-state-icon-ready-icon:var(--ready-icon);
+ --p-state-icon-done-icon:var(--done-icon);
  --p-state-icon-running-icon:var(--running-icon);
  --p-state-icon-blocked-icon:var(--blocked-icon);
  --p-chat-on-text:var(--accent-text);

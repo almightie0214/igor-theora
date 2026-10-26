@@ -357,8 +357,11 @@ assert.equal(hasClass(rows(table)[0],'group'),true,'the sample opens with its gr
 click(table,'task');assert.equal(hasClass(rows(table)[0],'group'),true,'sorting keeps the sample group row in place');
 assert.ok(table.querySelector('th[data-col="task"] .column-sort').querySelector('.chevron').querySelector('svg'),'the sorted sample head shows its direction arrow');
 const sampleTask=n=>rows(table)[n].querySelector('[data-col="task"]').textContent;
-assert.deepEqual([sampleTask(1),sampleTask(2)],[...['일반 행','선택 행']].sort((a,b)=>a.localeCompare(b,'ko',{numeric:true})),'only the data rows sort, in Korean order');
-assert.equal(rows(table).length,3);
+assert.deepEqual([1,2,3,4].map(sampleTask),['선택 행','실행 중 행','일반 행','hover 행'],'only the four data rows sort, in Korean order');
+assert.equal(rows(table).length,5);
 assert.equal(hasClass(rows(table)[1],'theme-selected'),true,'the sorted sample keeps its selected row');
-console.log('PASS theme sample: the settings sample renders the shared theme-sample frame, its group row stays in place when sorted, and its head shows the direction chevron');
+click(table,'task');assert.deepEqual([1,2,3,4].map(sampleTask),['hover 행','일반 행','실행 중 행','선택 행'],'sample descending order');
+click(table,'task');assert.deepEqual([1,2,3,4].map(sampleTask),['실행 중 행','hover 행','선택 행','일반 행'],'sample default order');
+assert.equal(hasClass(rows(table)[0],'group'),true);
+console.log('PASS theme sample: the settings sample renders the shared theme-sample frame, its group row stays in place through three-state sorting of four data rows, and its head shows the direction chevron');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped views.js/table.js/design.js/theme.js, restart_dom fixture; browser layout NOT tested`);
