@@ -53,16 +53,17 @@ func consoleAssetHashes(fsys fs.FS) (string, string, error) {
 type consoleRow map[string]any
 
 type consoleData struct {
-	Project      consoleRow      `json:"project"`
-	Engine       consoleRow      `json:"engine"`
-	Execution    consoleRow      `json:"execution"`
-	Counts       map[string]int  `json:"counts"`
-	Providers    []consoleRow    `json:"providers"`
-	Goals        []consoleRow    `json:"goals"`
-	Tasks        []consoleRow    `json:"tasks"`
-	GraphTasks   []consoleRow    `json:"graph_tasks"`
-	Inbox        []consoleRow    `json:"inbox"`
-	DesignUnread map[int64]int64 `json:"design_unread"`
+	Project       consoleRow      `json:"project"`
+	Engine        consoleRow      `json:"engine"`
+	Execution     consoleRow      `json:"execution"`
+	Counts        map[string]int  `json:"counts"`
+	Providers     []consoleRow    `json:"providers"`
+	Goals         []consoleRow    `json:"goals"`
+	Tasks         []consoleRow    `json:"tasks"`
+	GraphTasks    []consoleRow    `json:"graph_tasks"`
+	Inbox         []consoleRow    `json:"inbox"`
+	DesignUnread  map[int64]int64 `json:"design_unread"`
+	DesignChoices []int64         `json:"design_choices"`
 	// Sidebar Jev line; null when judge is neither configured nor used.
 	Judge     consoleRow `json:"judge"`
 	dismissed []string
@@ -89,6 +90,9 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	}
 	d.Execution = consoleExecutionControl(control)
 	if d.DesignUnread, err = s.DesignUnreadByChat(ctx); err != nil {
+		return d, err
+	}
+	if d.DesignChoices, err = s.DesignChoiceChats(ctx); err != nil {
 		return d, err
 	}
 	goals, tasks, stored, err := consoleTasks(ctx, s)

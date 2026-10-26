@@ -56,6 +56,7 @@ func validateRoles(roles Roles) error {
 		{"curator", roles.Curator},
 		{"retro", roles.Retro},
 		{"checker", roles.Checker},
+		{"librarian", roles.Librarian},
 	} {
 		if err := validateRoleList(entry.name, entry.role); err != nil {
 			return err

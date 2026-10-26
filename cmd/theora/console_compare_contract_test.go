@@ -4,10 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 	"io"
+	"net/url"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -63,4 +68,85 @@ func consoleCompareFixture(t *testing.T, id string, sources ...string) (string, 
 	compareSQL(t, db, "UPDATE goals SET created_at=? WHERE id=?", compareAt(0).Format(time.RFC3339), "theora-compare-"+id)
 	compareSQL(t, db, "UPDATE tasks SET status='pending',attempt=0 WHERE goal_id=?", "theora-compare-"+id)
 	return dir, s, db
+}
+
+func caseConsoleComparePlan(t *testing.T) {
+	testHome(t)
+	dir, s, _ := compareFixture(t)
+	ctx := context.Background()
+	candidates, err := consoleCompareCandidates(ctx, s, url.Values{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	compareEqual(t, candidates["without_tools"], engine.CompareTools())
+	path := settingsFileIn("theora.json")
+	writeTestFile(t, path, `{"roles":{"reviewer":[{"provider":"codex","model":"reviewer","effort":"high"}]},"models":{"shown":["codex:first","claude:second","codex:other","codex:reviewer","claude:grader"],"capabilities":{"codex:first":{"context_tokens":400000},"claude:second":{"context_tokens":200000},"codex:other":{"context_tokens":300000},"codex:reviewer":{"context_tokens":250000,"reasoning_efforts":["high"]},"claude:grader":{"context_tokens":200000,"reasoning_efforts":["high"]}}}}`)
+	c := &consoleControl{home: dir}
+	target := consoleTarget{Path: dir, Store: s}
+	valid := string(comparePlanJSON("console-settings", "a", "b"))
+	for _, role := range []string{"reviewer", "grader"} {
+		t.Run(role, func(t *testing.T) {
+			data := valid
+			if role == "reviewer" {
+				data = strings.Replace(data, `"b":{"implementer":`, `"b":{"reviewer":[{"provider":"codex","model":"reviewer","effort":"low"}],"implementer":`, 1)
+			} else {
+				data = strings.Replace(data, `"model":"grader","effort":"high"`, `"model":"grader","effort":"low"`, 1)
+			}
+			if _, code, err := c.compareAdd(ctx, []byte(data), target); code != 400 || err == nil {
+				t.Fatal("unsupported effort accepted", code, err)
+			}
+			if _, err := s.Goal(ctx, "theora-compare-console-settings"); !errors.Is(err, store.ErrGoalNotFound) {
+				t.Fatal("invalid comparison was registered", err)
+			}
+		})
+	}
+	// An omitted reviewer is an execution-setting snapshot, not a new catalog pick.
+	settings := readFileString(t, path)
+	settings = strings.Replace(settings, `"model":"reviewer"`, `"model":"gpt-6.1-sol"`, 1)
+	writeTestFile(t, path, strings.Replace(settings, `"codex:other","codex:reviewer","claude:grader"`, `"codex:other","claude:grader"`, 1))
+	if _, code, err := c.compareAdd(ctx, []byte(valid), target); code != 200 || err != nil {
+		t.Fatal(code, err)
+	}
+	tasks, err := s.Tasks(ctx, "theora-compare-console-settings")
+	if err != nil || len(tasks) != 4 || tasks[0].Status != graph.ReadyStatus {
+		t.Fatal(tasks, err)
+	}
+}
+
+func caseConsoleCompareDialog(t *testing.T) {
+	testHome(t)
+	dir := consoleModuleDir(t, "console_dom_fixture.mjs")
+	writeTestFile(t, filepath.Join(dir, "compare_plan_test.mjs"), `
+import assert from 'node:assert/strict';
+import {boot,flush,run,document,apiOverrides,$,V,Element} from './console_dom_fixture.mjs';
+const matches=Element.prototype.matches;
+Element.prototype.matches=function(selector){return (!selector.includes(':checked')||this.checked)&&matches.call(this,selector);};
+const models={codex:[{id:'impl',reasoning_efforts:['high'],service_tiers:[{id:'priority',name:'Fast'}]}],claude:[{id:'review',reasoning_efforts:['high']},{id:'grade',reasoning_efforts:['high']}]};
+apiOverrides.set('/api/settings',{models});
+apiOverrides.set('/api/compare',{compares:[]});
+apiOverrides.set('/api/compare/candidates',{rows:[],total:0,without_tools:['delegate','run']});
+boot('http://fixture.invalid/compare');await flush();
+V.setProviderSource(()=>[{id:'codex',name:'Codex',connected:true},{id:'claude',name:'Claude',connected:true}]);
+await run('compareDialog()');await flush();
+const form=$('compare-form'),cards=[...document.querySelectorAll('.compare-arm-card')];
+const pick=(entry,key)=>entry.querySelector('[data-pick="'+key+'"]').click();
+for(const card of cards)pick(card.querySelector('[data-compare-role=implementer]'),'codex:impl');
+form.dispatchEvent({type:'submit',bubbles:true,preventDefault(){}});await flush();
+assert.equal($('compare-error').textContent,'심판 모델을 선택하세요.');
+pick(form.querySelector('[data-compare-role=grader]'),'claude:grade');
+pick(cards[0].querySelector('[data-compare-role=reviewer]'),'claude:review');
+cards[0].querySelector('[name=without][value=delegate]').checked=true;
+cards[0].querySelector('[name=contracts]').value='experiments/contracts';
+cards[0].querySelector('.fast-toggle').click();
+run("state.compareForm.selected.add('source/one')");
+const plan=JSON.parse(run('JSON.stringify(comparePlan(state.compareForm))'));
+assert.deepEqual(plan.grader,[{provider:'claude',model:'grade',effort:'high',service_tier:'default'}]);
+assert.deepEqual(plan.arms.a,{implementer:[{provider:'codex',model:'impl',effort:'high',service_tier:'priority'}],reviewer:[{provider:'claude',model:'review',effort:'high',service_tier:'default'}],without:['delegate'],contracts:'experiments/contracts'});
+assert.deepEqual(plan.arms.b,{implementer:[{provider:'codex',model:'impl',effort:'high',service_tier:''}]});
+assert.deepEqual(plan.tasks,['source/one']);
+cards[0].querySelector('[data-action=compare-model-clear]').click();
+assert.equal(Object.hasOwn(JSON.parse(run('JSON.stringify(comparePlan(state.compareForm))')).arms.a,'reviewer'),false);
+console.log('PASS comparison dialog: required grader, optional reviewer, server tool choices, contract path and Fast reach plan');
+`)
+	runConsoleBrowser(t, dir, "compare_plan_test.mjs")
 }

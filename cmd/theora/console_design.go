@@ -60,6 +60,9 @@ func (c *consoleControl) designAction(ctx context.Context, path string, data []b
 	if path == "/design/choice/answer" {
 		return c.designChoiceAnswer(ctx, data, s, target)
 	}
+	if path == "/design/choice/close" {
+		return c.designChoiceClose(ctx, data, s, target)
+	}
 	return c.designRegister(ctx, data, s, target)
 }
 
@@ -176,6 +179,7 @@ func consoleDesignList(ctx context.Context, s *store.Store, project string) cons
 		source.Error = ""
 		for _, chat := range chats {
 			row := designChatRow(chat)
+			row["preview"], row["preview_mine"] = designListPreview(chat.Preview), chat.PreviewMine
 			row["project"], row["project_name"] = source.ID, source.Name
 			rows = append(rows, row)
 		}
@@ -184,6 +188,27 @@ func consoleDesignList(ctx context.Context, s *store.Store, project string) cons
 		return rows[i]["updated_at"].(time.Time).After(rows[j]["updated_at"].(time.Time))
 	})
 	return consoleRow{"chats": rows, "projects": sources.Sources, "partial": partial, "registry_error": sources.Error}
+}
+
+func designListPreview(text string) string {
+	prefix := regexp.MustCompile(`^(?:>+\s*|(?:#{1,6}|[-+*]|[0-9]+[.)])\s+)+`)
+	for _, line := range strings.Split(text, "\n") {
+		line = prefix.ReplaceAllString(strings.Join(strings.Fields(line), " "), "")
+		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			continue
+		}
+		line = strings.NewReplacer("*", "", "_", "", "`", "").Replace(line)
+		line = strings.Join(strings.Fields(line), " ")
+		if line == "" {
+			continue
+		}
+		runes := []rune(line)
+		if len(runes) > 80 {
+			return string(runes[:80]) + "…"
+		}
+		return line
+	}
+	return ""
 }
 
 func consoleSourceChats(ctx context.Context, s *store.Store, sources consoleProjects, source consoleProjectSource) (chats []store.DesignChat, err error) {
@@ -216,17 +241,21 @@ func consoleDesignDetail(r *http.Request, s *store.Store) (any, error, int) {
 	if !ok {
 		return nil, errors.New("not found"), 404
 	}
-	return consoleDesignChat(r, s, id)
+	return consoleDesignChat(r, s, id, s.DesignChatSnapshot)
 }
 
-func consoleDesignChat(r *http.Request, s *store.Store, id int64) (consoleRow, error, int) {
+func consoleDesignChat(r *http.Request, s *store.Store, id int64, readChat func(context.Context, int64) (store.DesignChat, []store.DesignDelivery, error)) (consoleRow, error, int) {
 	ctx := r.Context()
-	c, turns, err := s.DesignChat(ctx, id)
+	c, deliveries, err := readChat(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errors.New("not found"), 404
 	}
 	if err != nil {
 		return nil, err, 500
+	}
+	turns := make([]store.DesignTurn, len(deliveries))
+	for i, d := range deliveries {
+		turns[i] = d.DesignTurn
 	}
 	stopping, err := designStopping(ctx, s, turns)
 	if err != nil {
@@ -235,10 +264,6 @@ func consoleDesignChat(r *http.Request, s *store.Store, id int64) (consoleRow, e
 	cleaning := false
 	rows := []consoleRow{}
 	uncached, cached, output := 0, 0, 0
-	deliveries, err := s.DesignDeliveries(ctx, id)
-	if err != nil {
-		return nil, err, 500
-	}
 	for _, d := range deliveries {
 		t := d.DesignTurn
 		row, err := designTurnRow(t, stopping[t.RunID])
@@ -299,6 +324,9 @@ func designTurnRow(t store.DesignTurn, stopping bool) (consoleRow, error) {
 	row["forwardable"] = t.Answer != ""
 	if len(t.Decision) != 0 {
 		row["decision"] = t.Decision
+	}
+	if !t.ChoiceClosedAt.IsZero() {
+		row["choice_closed_at"] = t.ChoiceClosedAt
 	}
 	if t.DraftAction != nil {
 		row["draft_action"] = t.DraftAction

@@ -23,15 +23,151 @@ func TestRoleTools(t *testing.T) {
 		{"BrieferToolsAndTerminal", checkBrieferToolsAndTerminal},
 		{"SubmitDigestEndsRun", checkSubmitDigestEndsRun},
 		{"RetroCardsValidation", checkRetroCardsValidation},
+		{"LibrarianFiles", checkLibrarianFiles},
+		{"LibrarianSubmission", checkLibrarianSubmission},
+		{"LibrarianInvalidSubmission", checkLibrarianInvalidSubmission},
 		{"CheckerFiles", checkCheckerFiles},
 		{"CheckerRun", checkCheckerRun},
 		{"CheckerSubmission", checkCheckerSubmission},
 		{"ReviewerHasNoWriteOrRunTools", checkReviewerHasNoWriteOrRunTools},
+		{"DesignerNewChat", checkDesignerNewChat},
+		{"DesignerNewChatArguments", checkDesignerNewChatArguments},
 		{"hidden lane tools", checkHiddenLaneTools},
+		{"fixed tools exclusion", checkExcludedTools},
+		{"arm contracts", checkArmContracts},
+		{"invalid arm contracts", checkInvalidArmContracts},
 		{"look input boundary", checkLookInputBoundary},
 		{"look image lifetime", checkLookImageLifetime},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkLibrarianFiles(t *testing.T) {
+	s := Spec{Role: "librarian", Worktree: t.TempDir()}
+	putSkillText(t, filepath.Join(s.Worktree, "source.txt"), "source")
+	for _, name := range []string{"write_file", "edit_file", "delete_file"} {
+		putSkillText(t, filepath.Join(s.Worktree, "docs/wiki/page.md"), "first")
+		out, denied := invokeTool(t, s, name, ruleWriteArgs(name, "docs/wiki/page.md", "first", "next"))
+		if denied || strings.HasPrefix(out, "tool_error:") {
+			t.Fatalf("%s: %s denied=%v", name, out, denied)
+		}
+		for _, path := range []string{"source.txt", "docs/wiki/human/page.md", "docs/wiki/Human/page.md", "docs/wikimore/page.md", "docs/wiki/human./page.md", "Docs/wiki/Core.md", "docs/Wiki/Core.md", "docs/wiki./Core.md", "docs/wiki /Core.md", "docs./wiki/Core.md", "docs /wiki/Core.md"} {
+			out, denied = invokeTool(t, s, name, ruleWriteArgs(name, path, "source", "changed"))
+			if !denied {
+				t.Fatalf("%s %s allowed: %s", name, path, out)
+			}
+		}
+	}
+	out, denied := invokeTool(t, s, "read_file", map[string]any{"path": "source.txt"})
+	if denied || !strings.Contains(out, "1: source") {
+		t.Fatalf("repository read: %s", out)
+	}
+	out, _ = invokeTool(t, s, "run", map[string]any{"argv": []string{"go", "version"}})
+	if !strings.HasPrefix(out, "unknown tool:") {
+		t.Fatalf("librarian run: %s", out)
+	}
+	t.Run("link into human", func(t *testing.T) {
+		putSkillText(t, filepath.Join(s.Worktree, "docs/wiki/human/kept.md"), "human text")
+		if err := os.Symlink("human", filepath.Join(s.Worktree, "docs/wiki/link")); err != nil {
+			t.Skipf("cannot create directory symlink: %v", err)
+		}
+		for _, name := range []string{"write_file", "edit_file", "delete_file"} {
+			out, denied := invokeTool(t, s, name, ruleWriteArgs(name, "docs/wiki/link/kept.md", "human text", "bad"))
+			if !denied {
+				t.Fatalf("%s followed human link: %s", name, out)
+			}
+		}
+		data, err := os.ReadFile(filepath.Join(s.Worktree, "docs/wiki/human/kept.md"))
+		if err != nil || string(data) != "human text" {
+			t.Fatalf("human content changed: %q %v", data, err)
+		}
+	})
+}
+
+func checkLibrarianSubmission(t *testing.T) {
+	s, p := skillRunSpec(t, "librarian", response(call("submit_wiki", `{"summary":"first"}`)), response(call("submit_wiki", `{"summary":"fixed"}`), call("write_file", `{"path":"docs/wiki/late.md","content":"bad"}`)))
+	checked := 0
+	s.CheckWiki = func() error {
+		checked++
+		if checked == 1 {
+			return fmt.Errorf("broken wiki link")
+		}
+		return nil
+	}
+	r, err := Run(t.Context(), s)
+	if err != nil || r.Kind != "submit_wiki" || r.Wiki == nil || r.Wiki.Summary != "fixed" || checked != 2 {
+		t.Fatalf("wiki submission: %+v %v checked=%d", r, err, checked)
+	}
+	if out := skillOutput(t, p.requests[1].Items, "submit_wiki"); !strings.HasPrefix(out, "tool_error:") {
+		t.Fatalf("rejection not delivered: %s", out)
+	}
+	var names []string
+	for _, tool := range p.requests[0].Tools {
+		names = append(names, tool.Name)
+	}
+	if strings.Join(names, ",") != "read_file,list_dir,search,write_file,edit_file,delete_file,submit_wiki" {
+		t.Fatalf("librarian tools: %v", names)
+	}
+	if _, err := os.Stat(filepath.Join(s.Worktree, "docs/wiki/late.md")); !os.IsNotExist(err) {
+		t.Fatalf("trailing call executed: %v", err)
+	}
+}
+
+func checkLibrarianInvalidSubmission(t *testing.T) {
+	for _, raw := range []string{`{}`, `{"summary":" "}`, `{"summary":null}`, `{"summary":4}`, `{"summary":"ok","extra":1}`} {
+		l := loop{spec: Spec{CheckWiki: func() error { t.Fatal("invalid input reached validator"); return nil }}}
+		done, out, err := l.wikiCall(call("submit_wiki", raw))
+		if done || err != nil || !strings.HasPrefix(out, "tool_error:") {
+			t.Fatalf("invalid submit %s: done=%v out=%s err=%v", raw, done, out, err)
+		}
+	}
+	l := loop{}
+	if done, out, _ := l.wikiCall(call("submit_wiki", `{"summary":"ok"}`)); done || !strings.HasPrefix(out, "tool_error:") {
+		t.Fatalf("missing validator: done=%v out=%s", done, out)
+	}
+}
+
+func checkDesignerNewChat(t *testing.T) {
+	s, p := testSpec(t, response(call("reply", `{"text":"done"}`)))
+	s.Role = "designer"
+	if _, err := Run(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range p.requests[0].Tools {
+		if tool.Name != "new_chat" {
+			continue
+		}
+		var schema struct {
+			Required   []string `json:"required"`
+			Properties map[string]struct {
+				Type  string `json:"type"`
+				Items struct {
+					Type string `json:"type"`
+				} `json:"items"`
+			} `json:"properties"`
+		}
+		if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(schema.Required, []string{"text"}) || schema.Properties["text"].Type != "string" || schema.Properties["attachments"].Type != "array" || schema.Properties["attachments"].Items.Type != "string" {
+			t.Fatalf("new_chat schema: %s", tool.Parameters)
+		}
+		return
+	}
+	t.Fatal("designer did not advertise new_chat")
+}
+
+func checkDesignerNewChatArguments(t *testing.T) {
+	l := newAssistantLoop(t, t.TempDir())
+	l.spec.Design = &draftRecorder{out: "unexpected"}
+	for _, raw := range []string{`{}`, `null`, `{"text":null}`, `{"text":" "}`, `{"text":4}`, `{"text":"topic","extra":1}`, `{"text":"topic"} {}`, `{"text":"topic","attachments":"memo.txt"}`, `{"text":"topic","attachments":[4]}`, `{"text":"topic","attachments":[null]}`, `{"text":"topic","attachments":null}`} {
+		t.Run(raw, func(t *testing.T) {
+			done, out, err := l.assistantCall(t.Context(), call("new_chat", raw))
+			if err != nil || done || !strings.HasPrefix(out, "tool_error: ") || strings.Contains(out, "extra") {
+				t.Fatalf("invalid new_chat: done=%v out=%q err=%v", done, out, err)
+			}
+		})
 	}
 }
 
@@ -212,11 +348,158 @@ func checkHiddenLaneTools(t *testing.T) {
 			}
 			for _, req := range p.requests[1:] {
 				out := req.Items[len(req.Items)-1].Output
-				if !strings.HasPrefix(out, "tool_denied:") {
+				if !strings.HasPrefix(out, "unknown tool:") {
 					t.Fatalf("hidden tool not denied: %q", out)
 				}
 			}
 		})
+	}
+}
+
+func checkExcludedTools(t *testing.T) {
+	hidden := []codex.Item{
+		call("write_file", `{"path":"hidden.txt","content":"bad"}`),
+		call("delegate", `{"lanes":[{"paths":["a"],"brief":"work"}]}`),
+		call("ask_user", `{"question":"must not end"}`),
+		call("look", `{"evidence":"look-1.png"}`),
+		call("skill", `{"name":"check"}`),
+		call("mcp__arm__hidden", `{}`),
+	}
+	s, p := testSpec(t, response(hidden...), response(roleEnd("implementer")))
+	s.Delegate = func(context.Context, []Lane) (string, error) {
+		t.Fatal("hidden delegate called")
+		return "", nil
+	}
+	s.Look = func(context.Context, LookRequest) (string, codex.Image, error) {
+		t.Fatal("hidden look called")
+		return "", codex.Image{}, nil
+	}
+	putSkillText(t, filepath.Join(s.RoleContracts, "implementer", "skills", "check.md"), skillFileText("Check", "Hidden body"))
+	s.MCP = &MCPSession{tools: map[string]mcpTool{"mcp__arm__hidden": {spec: codex.ToolSpec{Name: "mcp__arm__hidden"}}}}
+	for _, item := range hidden {
+		s.Without = append(s.Without, item.Name)
+	}
+	frame, err := RequestFrame(&s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range frame.Tools {
+		for _, item := range hidden {
+			if tool.Name == item.Name {
+				t.Fatalf("excluded tool advertised: %s", tool.Name)
+			}
+		}
+	}
+	// Execution must use the fixed frame, not reassemble tools from this field.
+	s.Without = nil
+	r, err := Run(t.Context(), s)
+	if err != nil || r.Kind != "submit" || len(p.requests) != 2 {
+		t.Fatalf("excluded calls: result=%+v err=%v requests=%d", r, err, len(p.requests))
+	}
+	for _, item := range hidden {
+		if out := skillOutput(t, p.requests[1].Items, item.CallID); out != "unknown tool: "+item.Name {
+			t.Fatalf("excluded %s: %s", item.Name, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(s.Worktree, "hidden.txt")); !os.IsNotExist(err) {
+		t.Fatalf("excluded write executed: %v", err)
+	}
+}
+
+func checkArmContracts(t *testing.T) {
+	for _, source := range []string{"arm", "project", "theora"} {
+		for _, projectHarness := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/harness=%t", source, projectHarness), func(t *testing.T) {
+				armContractRun(t, source, projectHarness)
+			})
+		}
+	}
+}
+
+func armContractRun(t *testing.T, source string, projectHarness bool) {
+	s, p := skillRunSpec(t, "reviewer", response(call("skill", `{"name":"check"}`)), response(roleEnd("reviewer")))
+	s.ArmContracts, s.ProjectContracts = t.TempDir(), t.TempDir()
+	s.HarnessContract = filepath.Join(t.TempDir(), "AGENTS.md")
+	s.TheoraRules = true
+	putSkillText(t, s.HarnessContract, "Theora harness")
+	putSkillText(t, filepath.Join(s.ArmContracts, "AGENTS.md"), "Arm harness must not enter")
+	if source == "arm" {
+		putSkillText(t, filepath.Join(s.ArmContracts, "roles", "reviewer", "tools.md"), "Arm tools must not enter")
+	}
+	harness := "Theora harness"
+	if projectHarness {
+		harness = "Project harness"
+		putSkillText(t, filepath.Join(s.ProjectContracts, "AGENTS.md"), harness)
+	}
+	selected := map[string]string{"arm": s.ArmContracts, "project": s.ProjectContracts, "theora": s.RoleContracts}[source]
+	contract := strings.Repeat(source+" role contract. ", 300)
+	for _, entry := range []struct{ dir, name string }{
+		{filepath.Join(s.RoleContracts, "reviewer"), "theora"},
+		{filepath.Join(s.ProjectContracts, "roles", "reviewer"), "project"},
+		{filepath.Join(s.ArmContracts, "roles", "reviewer"), "arm"},
+	} {
+		putSkillText(t, filepath.Join(entry.dir, "agent.md"), strings.Repeat(entry.name+" role contract. ", 300))
+		putSkillText(t, filepath.Join(entry.dir, "skills", "check.md"), skillFileText("Check", entry.name+" skill body"))
+		if entry.name == source {
+			break
+		}
+	}
+	path, origin, root, err := s.ContractPath(filepath.Join("roles", "reviewer"))
+	if err != nil || path == "" || origin != source || root != selected {
+		t.Fatalf("selected path=%s source=%s root=%s err=%v", path, origin, root, err)
+	}
+	if _, err := Run(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	text := p.requests[0].Instructions
+	if !strings.HasPrefix(text, repositoryInstructions+"\n\n"+harness+"\n\n"+contract) || !strings.Contains(text, sharedToolBlock("reviewer")) || strings.Contains(text, "Arm harness must not enter") || strings.Contains(text, "Arm tools must not enter") {
+		t.Fatalf("wrong contract assembly: %s", text)
+	}
+	if out := skillOutput(t, p.requests[1].Items, "skill"); out != source+" skill body" {
+		t.Fatalf("wrong selected skill body: %s", out)
+	}
+}
+
+func checkInvalidArmContracts(t *testing.T) {
+	for _, mode := range []string{"missing-agent", "agent-directory", "root-link", "short-agent", "skill-link"} {
+		t.Run(mode, func(t *testing.T) {
+			invalidArmContractRun(t, mode)
+		})
+	}
+}
+
+func invalidArmContractRun(t *testing.T, mode string) {
+	s, p := skillRunSpec(t, "reviewer", response(roleEnd("reviewer")))
+	s.ArmContracts = t.TempDir()
+	dir := filepath.Join(s.ArmContracts, "roles", "reviewer")
+	putSkillText(t, filepath.Join(dir, "agent.md"), s.Instructions)
+	putSkillText(t, filepath.Join(s.RoleContracts, "reviewer", "skills", "check.md"), skillFileText("Check", "Must not mix"))
+	switch mode {
+	case "missing-agent", "agent-directory":
+		if err := os.Remove(filepath.Join(dir, "agent.md")); err != nil {
+			t.Fatal(err)
+		}
+		if mode == "agent-directory" {
+			if err := os.Mkdir(filepath.Join(dir, "agent.md"), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+	case "root-link":
+		link := filepath.Join(t.TempDir(), "contracts")
+		toolDirectoryLink(t, s.ArmContracts, link)
+		s.ArmContracts = link
+	case "short-agent":
+		putSkillText(t, filepath.Join(dir, "agent.md"), "short")
+	case "skill-link":
+		toolDirectoryLink(t, filepath.Join(s.RoleContracts, "reviewer", "skills"), filepath.Join(dir, "skills"))
+	}
+	_, err := Run(t.Context(), s)
+	if mode == "skill-link" {
+		if err != nil || len(p.requests) != 1 || strings.Contains(p.requests[0].Instructions, "# Skills") {
+			t.Fatalf("invalid skill followed: err=%v requests=%d", err, len(p.requests))
+		}
+	} else if err == nil || len(p.requests) != 0 {
+		t.Fatalf("invalid arm started: err=%v requests=%d", err, len(p.requests))
 	}
 }
 

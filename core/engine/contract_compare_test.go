@@ -3,9 +3,14 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -41,11 +46,342 @@ func caseCompareAttemptPinsBaseAndModel(t *testing.T) {
 		t.Fatal("used configured implementer")
 	}
 	checkCompareDone(t, f, "t1", base, main)
+	task := f.task("t1")
+	if retained, err := f.git.CompareRef(f.ctx, task.GoalID, task.ID, ""); err != nil || retained != task.MergedCommit {
+		t.Fatal("compare candidate lost after cleanup", retained, task.MergedCommit, err)
+	}
+	t.Run("ref-write-fails", func(t *testing.T) {
+		t.Parallel()
+		f := newCompareFixture(t, "t1")
+		f.e.deps.Git = compareRefDenied{Git: f.git}
+		f.e.deps.Limits.MaxAttempts = 1
+		f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+		if task := f.task("t1"); task.BlockedReason != string(graph.InternalError) || task.MergedCommit != "" {
+			t.Fatal("unretained candidate completed", task)
+		}
+		reviews := runsAt(f.runs("t1"), "review")
+		if len(reviews) != 1 || reviews[0].Status != "failed" || !strings.Contains(reviews[0].Result, "compare ref denied") {
+			t.Fatal("ref failure was reported as review success", reviews)
+		}
+	})
+}
+
+func caseCompareGrade(t *testing.T) {
+	for _, verdict := range []string{"pass", "changes_requested"} {
+		t.Run(verdict, func(t *testing.T) {
+			t.Parallel()
+			f := newCompareFixture(t, "t1")
+			arm := compareArmSetup(t, f)
+			meta, err := json.Marshal(arm.compare)
+			if err != nil {
+				t.Fatal(err)
+			}
+			scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id=? AND id='t1'", string(meta), f.goalID)
+			installCompareRoles(t, f, false)
+			entered, release := make(chan struct{}), make(chan struct{})
+			f.provider.set("t1/grader", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+				run := runsAt(f.runs("t1"), "grade")[0]
+				task := f.task("t1")
+				if req.Provider != "claude" || f.treeHead(run.Worktree) != task.MergedCommit || run.BaseCommit != f.base || run.CandidateCommit != task.MergedCommit {
+					t.Error("grade lost fixed model or candidate", req, run, task)
+				}
+				requireText(t, requestText(req), "Diff: "+f.base+".."+task.MergedCommit, "base_commit: "+f.base)
+				if strings.Contains(requestText(req), "# Prior findings") || strings.Contains(req.Instructions, "Arm reviewer contract") {
+					t.Error("grade inherited arm review history or contract")
+				}
+				close(entered)
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return codex.Response{}, ctx.Err()
+				}
+				if verdict == "pass" {
+					return passReview(), nil
+				}
+				return rejectReview(), nil
+			})
+			f.done()
+			awaitSignal(t, f.waitCtx, entered)
+			before := f.task("t1")
+			if len(f.e.active) != 0 || !f.e.readWorkersActive() || len(f.e.waitingRuns()) != 1 {
+				t.Fatal("grade did not use slot-free worker ownership", f.e.waitingRuns())
+			}
+			f.e.LockSwitch()
+			safe, err := f.e.CanSwitch(f.ctx)
+			f.e.UnlockSwitch()
+			if err != nil || safe {
+				t.Fatal("binary switch ignored grade", safe, err)
+			}
+			close(release)
+			f.until(func() bool { return f.e.grade == nil })
+			checkGradeResult(t, f, verdict)
+			if !reflect.DeepEqual(before, f.task("t1")) {
+				t.Fatal("grade changed arm result", before, f.task("t1"))
+			}
+			f.e.reset = false
+			if err := f.e.Reset(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			f.tick()
+			if len(runsAt(f.runs("t1"), "grade")) != 1 {
+				t.Fatal("successful grade repeated after reset")
+			}
+		})
+	}
+}
+
+func checkGradeResult(t *testing.T, f *fixture, verdict string) {
+	grades := runsAt(f.runs("t1"), "grade")
+	var result gradeResult
+	if len(grades) != 1 || grades[0].Status != "succeeded" || json.Unmarshal([]byte(grades[0].Result), &result) != nil || result.Verdict != verdict || result.Lines != 1 || grades[0].Usage.Output == 0 {
+		t.Fatal("grade result lost", grades, result)
+	}
+}
+
+func compareGradeTask(t *testing.T, f *fixture, mode string) {
+	candidate := f.commit(map[string]string{"answer.txt": "answer\n"})
+	scopeSQL(t, f, "UPDATE tasks SET status='done',attempt=1,merged_commit=? WHERE goal_id=? AND id='t1'", candidate, f.goalID)
+	if mode != "missing" {
+		head := candidate
+		if mode == "different" {
+			head = f.base
+		}
+		if _, err := f.git.CompareRef(f.ctx, f.goalID, "t1", head); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if mode == "reset" {
+		if _, err := f.db.StartRun(f.ctx, store.Run{GoalID: f.goalID, TaskID: "t1", Attempt: 1, Round: 1, Stage: "grade", StartedAt: f.clock.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func caseCompareGradeFailures(t *testing.T) {
+	for _, mode := range []string{"failure", "missing", "different", "auth", "stop", "reset"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			f := newCompareFixture(t, "t1")
+			compareGradeTask(t, f, mode)
+			entered := make(chan struct{})
+			f.provider.set("t1/grader", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+				switch mode {
+				case "auth":
+					return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "grader authentication denied"}
+				case "stop":
+					close(entered)
+					<-ctx.Done()
+					return codex.Response{}, ctx.Err()
+				case "reset":
+					return passReview(), nil
+				default:
+					return codex.Response{}, errors.New("grader failed")
+				}
+			})
+			f.tick()
+			if mode == "stop" {
+				awaitSignal(t, f.waitCtx, entered)
+				if err := f.e.Leave(f.ctx); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				f.until(func() bool { return f.e.grade == nil })
+				f.tick()
+			}
+			grades := runsAt(f.runs("t1"), "grade")
+			want := 1
+			switch mode {
+			case "failure", "reset":
+				want = 2
+			}
+			if len(grades) != want || f.task("t1").Status != graph.Done || f.task("t1").Attempt != 1 {
+				t.Fatal("grade failure changed arm or retry count", grades, f.task("t1"))
+			}
+			if mode == "stop" && grades[0].Status != "interrupted" || mode == "reset" && (grades[0].Status != "interrupted" || grades[1].Status != "succeeded") {
+				t.Fatal("grade interruption was not retriable", grades)
+			}
+			if mode == "auth" && (!f.e.authPaused || f.e.authRole().Model != "grader") {
+				t.Fatal("grade authentication used arm role", f.e.authRole())
+			}
+		})
+	}
+}
+
+func caseCompareRoleRuns(t *testing.T) {
+	for _, lanes := range []bool{true, false} {
+		t.Run(fmt.Sprintf("lanes-%t", lanes), func(t *testing.T) {
+			t.Parallel()
+			f := newCompareFixture(t, "t1")
+			a := compareArmSetup(t, f)
+			if !lanes {
+				a.compare.Without = append(a.compare.Without, "delegate")
+			}
+			data, err := json.Marshal(a.compare)
+			if err != nil {
+				t.Fatal(err)
+			}
+			scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id=? AND id='t1'", string(data), f.goalID)
+			spec := f.e.agentSpec(f.ctx, a, "implementer")
+			if (spec.Delegate != nil) != lanes {
+				t.Fatal("delegate callback does not follow arm", spec.Delegate != nil)
+			}
+			installCompareRoles(t, f, lanes)
+			f.done()
+			children := causeChildren(t, f)
+			if len(children) != 1 || children[0].Status != "succeeded" {
+				t.Fatal("arm cause did not complete", children, f.log.String())
+			}
+			rows, err := f.db.Runs(f.ctx, lanesRef(), nil)
+			if err != nil || len(runsAt(rows, "implement")) != map[bool]int{true: 1, false: 0}[lanes] {
+				t.Fatal("arm lane runs", rows, err)
+			}
+			if f.provider.count("t1/reviewer") != 0 || f.task("t1").Attempt != 1 {
+				t.Fatal("arm fell back to configured reviewer", f.task("t1"))
+			}
+		})
+	}
+}
+
+func compareArmSetup(t *testing.T, f *fixture) *attemptState {
+	a := f.e.newAttempt(f.task("t1"), nil)
+	a.compare.Reviewer = Role{Provider: "claude", Model: "arm-review", Effort: "high", ServiceTier: "default", ContextTokens: 166667,
+		Fallback: []codex.Target{{Provider: "codex", Model: "arm-fallback", ContextTokens: 166667}}}
+	a.compare.Without = []string{"search"}
+	a.compare.Contracts = strings.Repeat("a", 64)
+	root := filepath.Join(".theora", "compare", "contracts", a.compare.Contracts)
+	for _, role := range []string{"implementer", "reviewer", "cause"} {
+		f.write(filepath.Join(root, "roles", role, "agent.md"), strings.Repeat("Arm "+role+" contract. ", 220))
+	}
+	f.write(filepath.Join(root, "AGENTS.md"), "ARM HARNESS MUST NOT REACH MODEL")
+	f.write(".theora/AGENTS.md", "Project harness remains fixed.")
+	f.write(".theora/roles/cause/tools.md", "Use read-only tools and submit_cause.")
+	return a
+}
+
+func installCompareRoles(t *testing.T, f *fixture, lanes bool) {
+	step, reviews := 0, 0
+	f.provider.set("t1/arm-a", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		checkCompareRequest(t, req, "implementer", false)
+		if laneRequestIndex(req) > 0 {
+			return writeSubmit("left.txt", "lane answer\n"), nil
+		}
+		step++
+		if lanes && step == 1 {
+			return response(toolCall("delegate", map[string]any{"lanes": []agent.Lane{{Paths: []string{"left.txt"}, Brief: "Write left"}}})), nil
+		}
+		initial := 1
+		if lanes {
+			initial = 3
+		}
+		if step <= initial {
+			return writeSubmit("t1.txt", "initial\n"), nil
+		}
+		return response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "fixed\n"}), causeSubmit("fixed")), nil
+	})
+	f.provider.set("t1/arm-review", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		role := "reviewer"
+		if strings.Contains(req.Items[0].Text, "# Cause check") {
+			role = "cause"
+		}
+		checkCompareRequest(t, req, role, true)
+		if req.Provider != "claude" || req.Effort != "high" || req.ServiceTier != "default" || len(req.Fallback) != 1 || req.Fallback[0].Model != "arm-fallback" {
+			t.Error("review chain lost arm settings", req)
+		}
+		if role == "cause" {
+			return causeReply(true), nil
+		}
+		reviews++
+		if reviews == 1 {
+			return response(toolCall("submit_review", agent.Review{Prior: []agent.PriorFinding{}, Verdict: "changes_requested", Summary: "Fix", Findings: causeFindings()})), nil
+		}
+		return passReview(1, 2), nil
+	})
+}
+
+func checkCompareRequest(t *testing.T, req codex.Request, role string, search bool) {
+	requireText(t, req.Instructions, "Arm "+role+" contract.", "Project harness remains fixed.")
+	if strings.Contains(req.Instructions, "ARM HARNESS") {
+		t.Error("arm changed harness")
+	}
+	found := false
+	for _, tool := range req.Tools {
+		found = found || tool.Name == "search"
+	}
+	if found != search {
+		t.Error("arm tool removal crossed role boundary", role, found)
+	}
+}
+
+func caseCompareAuthModels(t *testing.T) {
+	for _, role := range []string{"implementer", "lane", "reviewer", "cause", "implement-finish", "review-finish"} {
+		t.Run(role, func(t *testing.T) {
+			t.Parallel()
+			f := newCompareFixture(t, "t1")
+			a := laneAttempt(t, f)
+			a.compare = compareArmSetup(t, f).compare
+			model := a.compare.Role
+			spec := f.e.agentSpec(f.ctx, a, "implementer")
+			switch role {
+			case "lane":
+				spec = f.e.laneSpec(f.ctx, a, &laneState{index: 1, runID: a.runID}, []agent.Lane{{Paths: []string{"left.txt"}}}, f.e.settings())
+			case "reviewer", "review-finish":
+				a.stage = "review"
+				spec = f.e.agentSpec(f.ctx, a, "reviewer")
+				model = a.compare.Reviewer
+			case "cause":
+				var err error
+				spec, err = f.e.causeSpec(f.ctx, a, agent.Submit{}, []int{1}, a.runID, a.base, a.base)
+				if err != nil {
+					t.Fatal(err)
+				}
+				model = a.compare.Reviewer
+			}
+			finish := strings.HasSuffix(role, "-finish")
+			f.provider.set("t1/"+model.Model, func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+				if finish {
+					return codex.Response{Status: "incomplete"}, nil
+				}
+				return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "arm authentication denied"}
+			})
+			_, err := agent.Run(f.ctx, spec)
+			if failure(err) != graph.ProviderRejected {
+				t.Fatal("script did not reject", err)
+			}
+			if finish {
+				out := f.e.fail(f.ctx, a, err)
+				if out.err != nil {
+					t.Fatal(out.err)
+				}
+			}
+			f.e.providerMu.Lock()
+			paused, got := f.e.authPaused, f.e.authRole()
+			f.e.providerMu.Unlock()
+			if !paused || !reflect.DeepEqual(got, model) {
+				t.Fatal("authentication pause lost arm chain", paused, got, model)
+			}
+		})
+	}
 }
 
 func caseCompareMetadataRejected(t *testing.T) {
 	t.Parallel()
-	for _, text := range []string{"{", "null", "{}", `{"pair":1,"base":"bad","role":{"Provider":"codex","Model":"arm-a"}}`} {
+	texts := []string{"{", "null", "{}"}
+	valid := compareMeta{Pair: 1, Base: strings.Repeat("a", 40), Role: Role{Provider: "codex", Model: "arm-a"}, Reviewer: Role{Provider: "codex", Model: "reviewer"}, Grader: Role{Provider: "claude", Model: "grader"}}
+	for _, change := range []func(*compareMeta){
+		func(m *compareMeta) { m.Base = "bad" },
+		func(m *compareMeta) { m.Contracts = "../outside" },
+		func(m *compareMeta) { m.Reviewer = Role{} },
+		func(m *compareMeta) { m.Grader = Role{} },
+	} {
+		meta := valid
+		change(&meta)
+		data, err := json.Marshal(meta)
+		if err != nil {
+			t.Fatal(err)
+		}
+		texts = append(texts, string(data))
+	}
+	for _, text := range texts {
 		t.Run(text, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}, Compare: text}}, nil)
@@ -108,10 +444,15 @@ func setCompareStopped(t *testing.T, f *fixture, stopped bool) {
 func newCompareFixture(t *testing.T, ids ...string) *fixture {
 	f := newFixture(t, nil, nil)
 	f.goalID = "theora-compare-x"
+	for _, id := range ids {
+		f.provider.set(id+"/grader", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) { return passReview(), nil })
+	}
 	var tasks []graph.Task
 	for i, id := range ids {
 		meta := compareMeta{Source: "source/t1", Pair: i/2 + 1, Base: f.base, Arm: id,
-			Role: Role{Provider: "codex", Model: "arm-a", ContextTokens: 166667}}
+			Role:     Role{Provider: "codex", Model: "arm-a", ContextTokens: 166667},
+			Reviewer: Role{Provider: "codex", Model: "reviewer", ContextTokens: 166667},
+			Grader:   Role{Provider: "claude", Model: "grader", ContextTokens: 166667}}
 		data, err := json.Marshal(meta)
 		if err != nil {
 			t.Fatal(err)
@@ -152,4 +493,141 @@ func checkCompareDone(t *testing.T, f *fixture, id, base, main string) {
 			t.Errorf("not collected: %s: %v", name, err)
 		}
 	}
+}
+
+type compareRefDenied struct{ Git }
+
+func (g compareRefDenied) CompareRef(context.Context, string, string, string) (string, error) {
+	return "", errors.New("compare ref denied")
+}
+
+func (g *fakeGitBound) CompareRef(ctx context.Context, goal, task, commit string) (string, error) {
+	err := g.begin(ctx, "CompareRef", goal, task, commit)
+	defer g.state.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	ref := "refs/theora-compare/" + goal + "/" + task
+	if !fakeCompareRefName(ref) {
+		return "", errors.New("invalid compare ref")
+	}
+	if commit == "" {
+		return g.state.branches[ref], nil
+	}
+	if _, ok := g.state.commits[commit]; !ok {
+		return "", errors.New("unknown compare commit")
+	}
+	g.state.branches[ref] = commit
+	return commit, nil
+}
+
+func contractCompareRef(c *gitContract) []any {
+	missing, err := c.git.CompareRef(c.ctx, "goal", "task", "")
+	c.must(err)
+	path := c.tree("task", c.base)
+	c.write(path, "answer.txt", "answer\n")
+	candidate := c.capture(path)
+	stat, err := c.git.Local(c.ctx, c.dir, "diff", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", c.base+".."+candidate, "--")
+	c.must(err)
+	if stat != "1\t0\tanswer.txt\x00" {
+		c.t.Fatalf("candidate numstat: %q", stat)
+	}
+	c.write(path, "answer.txt", "changed\n")
+	c.write(path, "binary-name", "\x00data")
+	next := c.capture(path)
+	e := &Engine{deps: Deps{Git: c.git, ProjectPath: c.dir}}
+	if lines, err := e.gradeLines(c.ctx, candidate, next); err != nil || lines != 2 {
+		c.t.Fatal("grade lines must add insertions and deletions, excluding binary", lines, err)
+	}
+	written, err := c.git.CompareRef(c.ctx, "goal", "task", candidate)
+	c.must(err)
+	bound, err := c.git.Bind(c.ctx, "theora/g/task/a1")
+	c.must(err)
+	c.must(c.git.RemoveWorktree(c.ctx, path, "theora/g/task/a1"))
+	kept, err := bound.CompareRef(c.ctx, "goal", "task", "")
+	c.must(err)
+	_, err = c.git.CasRef(c.ctx, "refs/theora/main", c.base, "")
+	c.must(err)
+	_, err = c.git.CompareRef(c.ctx, "goal", "task", c.base)
+	c.must(err)
+	updated, err := c.git.CompareRef(c.ctx, "goal", "task", "")
+	c.must(err)
+	integration, err := c.git.RefHead(c.ctx, "refs/theora/main")
+	c.must(err)
+	invalid := true
+	for _, names := range [][2]string{{"", "task"}, {"goal", "bad..task"}, {"goal.lock", "task"}, {"goal", "bad\nname"}} {
+		for _, commit := range []string{"", candidate} {
+			_, err := c.git.CompareRef(c.ctx, names[0], names[1], commit)
+			invalid = invalid && err != nil
+		}
+	}
+	badCommit := true
+	for _, commit := range []string{"HEAD", strings.Repeat("f", 40)} {
+		_, err := c.git.CompareRef(c.ctx, "goal", "task", commit)
+		badCommit = badCommit && err != nil
+	}
+	final, err := c.git.CompareRef(c.ctx, "goal", "task", "")
+	c.must(err)
+	return []any{missing == "", written == candidate, kept == candidate, updated == c.base, integration == c.base, invalid, badCommit, final == c.base}
+}
+
+func (g *fakeGitBound) localGradeStat(revisions string) (string, error) {
+	base, head, ok := strings.Cut(revisions, "..")
+	before, hasBase := g.state.commits[base]
+	after, hasHead := g.state.commits[head]
+	if !ok || !hasBase || !hasHead {
+		return "", errors.New("invalid numstat revisions")
+	}
+	var stat strings.Builder
+	for _, name := range fakeChanges(before.files, after.files) {
+		left, right := string(before.files[name]), string(after.files[name])
+		if strings.ContainsRune(left+right, '\x00') {
+			fmt.Fprintf(&stat, "-\t-\t%s\x00", name)
+			continue
+		}
+		added, deleted := fakeLineCounts(left, right)
+		fmt.Fprintf(&stat, "%d\t%d\t%s\x00", added, deleted, name)
+	}
+	return stat.String(), nil
+}
+
+func fakeLineCounts(left, right string) (int, int) {
+	lines := func(text string) []string {
+		if text == "" {
+			return nil
+		}
+		return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	}
+	a, b := lines(left), lines(right)
+	lengths := make([]int, len(b)+1)
+	for _, line := range a {
+		previous := 0
+		for j, other := range b {
+			next := lengths[j+1]
+			if line == other {
+				lengths[j+1] = previous + 1
+			} else {
+				lengths[j+1] = max(lengths[j], lengths[j+1])
+			}
+			previous = next
+		}
+	}
+	return len(b) - lengths[len(b)], len(a) - lengths[len(b)]
+}
+
+func fakeCompareRefName(ref string) bool {
+	if strings.Contains(ref, "..") || strings.Contains(ref, "@{") || strings.HasSuffix(ref, ".") {
+		return false
+	}
+	for _, c := range ref {
+		if c <= ' ' || c == 127 || strings.ContainsRune("~^:?*[\\", c) {
+			return false
+		}
+	}
+	for _, part := range strings.Split(ref, "/") {
+		if part == "" || strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".lock") {
+			return false
+		}
+	}
+	return true
 }

@@ -23,18 +23,26 @@ import (
 func ContractSources(projectPath, roles, harness string) (map[string]string, error) {
 	s := agent.Spec{ProjectContracts: filepath.Join(projectPath, ".theora"), RoleContracts: roles, HarnessContract: harness}
 	sources := make(map[string]string)
-	for _, name := range []string{"harness", "implementer", "reviewer", "cause", "maestro", "briefer", "designer", "curator", "retro", "checker"} {
+	for _, name := range []string{"harness", "implementer", "reviewer", "cause", "maestro", "briefer", "designer", "curator", "retro", "checker", "librarian"} {
 		relative := filepath.Join("roles", name)
 		if name == "harness" {
 			relative = "AGENTS.md"
 		}
-		_, source, err := s.ContractPath(relative)
+		_, source, _, err := s.ContractPath(relative)
 		if err != nil {
 			return nil, fmt.Errorf("role contract unreadable: %w", err)
 		}
 		sources[name] = source
 	}
 	return sources, nil
+}
+
+// CompareTools exposes the agent-owned tool domain at the CLI boundary.
+func CompareTools() []string { return agent.OmittableTools() }
+
+func CompareContract(root, role string) (string, error) {
+	path, _, _, err := (agent.Spec{ArmContracts: root}).ContractPath(filepath.Join("roles", role))
+	return path, err
 }
 
 type Clock interface {
@@ -73,6 +81,7 @@ type Git interface {
 	IntegrationHead(context.Context) (string, error)
 	BranchHead(context.Context, string) (string, bool, error)
 	CommitExists(context.Context, string) (bool, error)
+	CompareRef(context.Context, string, string, string) (string, error)
 	BuildChanged(context.Context, string, string) (bool, error)
 	IsAncestor(context.Context, string, string) (bool, error)
 	Upstream(context.Context, string) (string, bool, error)
@@ -90,6 +99,12 @@ type Git interface {
 	RevertCommit(context.Context, string, string, string) (string, error)
 	BaseCheckCommit(context.Context, string, string, []string) (string, error)
 	LatestDesignHash(context.Context, string, string) (string, error)
+	WikiAt(context.Context, string) (map[string]gitops.WikiFile, error)
+	WikiWorktree(context.Context, string) (map[string]gitops.WikiFile, error)
+	WikiHistory(context.Context, string) (map[string]bool, string, error)
+	CommitWiki(context.Context, string, string, int64, []string) (string, error)
+	ReleaseWiki(context.Context, int64) error
+	CherryPickWiki(context.Context, string, string) (string, error)
 	AddWorktree(context.Context, string, string, string) error
 	CheckoutDetached(context.Context, string, string) error
 	RemoveWorktree(context.Context, string, string) error
@@ -158,7 +173,7 @@ type Role struct {
 	Provider, Model, Effort, ServiceTier string
 	ContextTokens                        int
 }
-type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Curator, Retro, Checker Role }
+type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Curator, Retro, Checker, Librarian Role }
 
 type Limits struct {
 	SharedPaths                                 []string
@@ -298,6 +313,8 @@ type Engine struct {
 	taskCaches              map[taskKey]*taskCacheWorker
 	retro                   *backgroundJob
 	check                   *backgroundJob
+	grade                   *backgroundJob
+	wiki                    *backgroundJob
 	cardSync                *backgroundJob
 	cardMu                  sync.Mutex
 	cardLocks               map[string]*sync.Mutex
@@ -346,6 +363,24 @@ type Engine struct {
 	afterSetupWait func()
 	// Test hook after priority planning and before durable revalidation.
 	beforePriorityPause func()
+}
+
+// The slot inventory is shared by collection, shutdown and safe binary switching.
+func (e *Engine) backgroundSlots() []**backgroundJob {
+	return []**backgroundJob{&e.brief, &e.cardSync, &e.retro, &e.check, &e.grade, &e.wiki, &e.maestro, &e.approved, &e.goalReview, &e.curator}
+}
+
+func (e *Engine) backgroundWorkers() []*backgroundJob {
+	var workers []*backgroundJob
+	for _, slot := range e.backgroundSlots() {
+		if *slot != nil {
+			workers = append(workers, *slot)
+		}
+	}
+	for _, worker := range e.designers {
+		workers = append(workers, worker)
+	}
+	return workers
 }
 
 func New(deps Deps) *Engine {

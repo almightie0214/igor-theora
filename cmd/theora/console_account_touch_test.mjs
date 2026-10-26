@@ -52,10 +52,10 @@ async function cancelledAccount(end){
  captureLosses.length=0;
  at('pointerdown',source,24,y0);at('pointermove',source,24,y0+10);at('pointermove',source,24,y1);
  assert.ok(captureLosses.includes(source),'the icon capture did not transfer before cancellation');
- assert.equal(owner.hasPointerCapture(1),true);
+ assert.equal(owner.closest('tbody').hasPointerCapture(1),true);
  assert.ok(run('state.dragging'),end+' never started the handle drag');
  assert.notDeepEqual(order(),before,end+' did not move the row before cancelling');
- if(end==='lostpointercapture')owner.releasePointerCapture(1);else at(end,source,24,y1);
+ if(end==='lostpointercapture')owner.closest('tbody').releasePointerCapture(1);else at(end,source,24,y1);
  at('pointerup',source,24,y1);await flush();
  assert.deepEqual(order(),before,end+' left the dragged account order');
  assert.deepEqual(posts(),[],end+' saved account order');
@@ -139,10 +139,10 @@ async function cancelledRole(end){
  captureLosses.length=0;
  at('pointerdown',source,24,y0);at('pointermove',source,24,y0+10);at('pointermove',source,24,y1);
  assert.ok(captureLosses.includes(source),'the role icon capture did not transfer before cancellation');
- assert.equal(owner.hasPointerCapture(1),true);
+ assert.equal(owner.closest('tbody').hasPointerCapture(1),true);
  assert.ok(run('state.dragging'),end+' never started the role handle drag');
  assert.notDeepEqual(models(),before,end+' did not move the role row before cancelling');
- if(end==='lostpointercapture')owner.releasePointerCapture(1);else at(end,source,24,y1);
+ if(end==='lostpointercapture')owner.closest('tbody').releasePointerCapture(1);else at(end,source,24,y1);
  at('pointerup',source,24,y1);await flush();await advance(500);
  assert.deepEqual(models(),before,end+' left the dragged role order');
  assert.deepEqual(sent(),[],end+' saved role order');

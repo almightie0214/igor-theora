@@ -137,7 +137,7 @@ for(const by of ['stage','model']){
 }
 await move('/compare/report/comparison');translated($('content'));
 await move('/compare');await run('compareDialog()');await flush();translated($('compare-dialog'));
-const form=$('compare-form'),arms=[...$('compare-arms').querySelectorAll('.compare-arm')],beforeReject=writes.length;
+const form=$('compare-form'),arms=[...$('compare-arms').querySelectorAll('.compare-arm-card')],beforeReject=writes.length;
 async function rejectCompare(message) {
  form.dispatchEvent({type:'submit',bubbles:true,preventDefault(){this.defaultPrevented=true;}});await flush();
  translated($('compare-error'));assert.equal($('compare-error').textContent,message);
@@ -149,14 +149,15 @@ await rejectCompare(english?'Choose a model for each arm.':'각 arm의 모델을
 for(const arm of arms){
  arm.querySelector('.model-name').click();await flush();
  const option=arm.querySelector('[data-pick="codex:m"]');assert.ok(option);option.click();await flush();
- assert.equal(arm.dataset.model,'codex:m');
+ assert.equal(arm.querySelector('[data-compare-role=implementer]').dataset.model,'codex:m');
 }
 arms[1].querySelector('[name=arm]').value='a';
 await rejectCompare(english?'Arm names must be unique.':'arm 이름이 중복됩니다.');
 assert.equal(arms[1].querySelector('[name=arm]').value,'a');
 arms[1].querySelector('[name=arm]').value='b';
+form.querySelector('[data-compare-role=grader] [data-pick="codex:m"]').click();await flush();
 await rejectCompare(english?'Select Tasks.':'Task를 선택하세요.');
-for(const arm of arms)assert.equal(arm.dataset.model,'codex:m');
+for(const arm of arms)assert.equal(arm.querySelector('[data-compare-role=implementer]').dataset.model,'codex:m');
 $('compare-dialog').close();await flush();
 assert.deepEqual(untranslated,[],'platform text must use the selected language');
 console.log('PASS '+code+' all seven settings tab bodies/navigation, projects/folder/dialogs, usage, model/role/account/cache states, compare reports/dialogs; quota label_text and raw Normal/data-user decisions');

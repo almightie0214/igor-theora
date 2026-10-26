@@ -19,7 +19,24 @@ var (
 	ErrDesignChoiceStale   = errors.New("design question is absent, foreign or already answered")
 )
 
-const designChoicePending = `q.decision IS NOT NULL AND NOT EXISTS(SELECT 1 FROM design_turns b WHERE b.kind='answer' AND b.source_turn_id=q.id)`
+const designChoicePending = `q.decision IS NOT NULL AND q.choice_closed_at IS NULL AND NOT EXISTS(SELECT 1 FROM design_turns b WHERE b.kind='answer' AND b.source_turn_id=q.id)`
+
+func (s *Store) DesignChoiceChats(ctx context.Context) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT c.id FROM design_chats c WHERE c.kind<>'telegram' AND EXISTS(SELECT 1 FROM design_turns q WHERE q.chat_id=c.id AND `+designChoicePending+`) ORDER BY c.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	chats := make([]int64, 0)
+	for rows.Next() {
+		var chat int64
+		if err := rows.Scan(&chat); err != nil {
+			return nil, err
+		}
+		chats = append(chats, chat)
+	}
+	return chats, rows.Err()
+}
 
 func checkDesignChoice(ctx context.Context, tx *sql.Tx, chat int64) error {
 	var pending bool
@@ -128,6 +145,31 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, answ
 		return d, err
 	}
 	return d, tx.Commit()
+}
+
+func (s *Store) CloseDesignChoice(ctx context.Context, chat, source int64, at time.Time) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx, &err)
+	if _, err = designChatForWrite(ctx, tx, chat); err != nil {
+		return err
+	}
+	var closed sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT q.choice_closed_at FROM design_turns q WHERE q.id=? AND q.chat_id=? AND q.decision IS NOT NULL AND NOT EXISTS(SELECT 1 FROM design_turns b WHERE b.kind='answer' AND b.source_turn_id=q.id)`, source, chat).Scan(&closed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrDesignChoiceStale
+	}
+	if err != nil {
+		return err
+	}
+	if !closed.Valid {
+		if _, err = tx.ExecContext(ctx, `UPDATE design_turns SET choice_closed_at=? WHERE id=?`, timestamp(at), source); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func insertDesignChoice(ctx context.Context, tx *sql.Tx, chat, source int64, text, hash string, answers []DesignAnswer, input DesignTurnInput, at time.Time) (int64, error) {

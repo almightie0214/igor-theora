@@ -42,6 +42,9 @@ func caseConsoleAssetsOffline(t *testing.T) {
 }
 
 func assertConsoleAssetOffline(t *testing.T, name, text string) {
+	if strings.HasSuffix(name, ".svg") {
+		text = strings.ReplaceAll(text, `xmlns="http://www.w3.org/2000/svg"`, "")
+	}
 	lower := strings.ToLower(text)
 	for _, banned := range []string{"http://", "https://", "@import"} {
 		if strings.Contains(lower, banned) {
@@ -64,11 +67,15 @@ func externalURLRef(name, text string) bool {
 		if at < 0 {
 			return false
 		}
-		body := strings.TrimLeft(rest[at+4:], " \t\"'")
-		if !strings.HasPrefix(body, "none") && !strings.HasPrefix(body, "#") {
+		body, tail, ok := strings.Cut(rest[at+4:], ")")
+		if !ok {
 			return true
 		}
-		rest = rest[at+4:]
+		body = strings.Trim(body, " \t\r\n\"'")
+		if !strings.HasPrefix(body, "none") && !strings.HasPrefix(body, "#") && !consoleStaticKnown(consoleFiles, body) {
+			return true
+		}
+		rest = tail
 	}
 }
 

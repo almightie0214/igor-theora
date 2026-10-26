@@ -301,9 +301,11 @@ func checkOpenPragmas(t *testing.T) {
 
 func checkRunsRebuildKeepsRows(t *testing.T) {
 	for _, cached := range []string{"native", "appended", "absent"} {
-		t.Run(cached, func(t *testing.T) { checkRunsRebuild(t, cached, false) })
+		t.Run(cached, func(t *testing.T) { checkRunsRebuild(t, cached, "") })
 	}
-	t.Run("only check absent", func(t *testing.T) { checkRunsRebuild(t, "native", true) })
+	for _, stage := range []string{"check", "wiki"} {
+		t.Run("only "+stage+" absent", func(t *testing.T) { checkRunsRebuild(t, "native", stage) })
+	}
 }
 
 func checkRunsRebuildFailureLeavesOriginal(t *testing.T) {
@@ -486,11 +488,11 @@ func oldRunsStore(t *testing.T, path, cached string) *Store {
 	return runsStoreWithDefinition(t, path, cached, definition)
 }
 
-func checkRunsRebuild(t *testing.T, cached string, onlyCheck bool) {
+func checkRunsRebuild(t *testing.T, cached, onlyStage string) {
 	path := filepath.Join(t.TempDir(), "core.sqlite3")
 	var s *Store
-	if onlyCheck {
-		s = runsStoreWithDefinition(t, path, cached, strings.Replace(schema, ",'check'", "", 1))
+	if onlyStage != "" {
+		s = runsStoreWithDefinition(t, path, cached, strings.Replace(schema, ",'"+onlyStage+"'", "", 1))
 	} else {
 		s = oldRunsStore(t, path, cached)
 	}
@@ -506,7 +508,7 @@ func checkRunsRebuild(t *testing.T, cached string, onlyCheck bool) {
 		t.Fatal(err)
 	}
 	assertRunsRebuilt(t, s, ref, before, events)
-	for _, stage := range []string{"maestro", "design", "check"} {
+	for _, stage := range []string{"maestro", "design", "check", "wiki"} {
 		id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 2, Round: 1, Stage: stage, StartedAt: at})
 		if err != nil || id <= 200 {
 			t.Fatalf("%s insert / sequence: %d %v", stage, id, err)

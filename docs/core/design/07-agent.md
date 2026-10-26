@@ -10,13 +10,13 @@
 
 ### 7.2 루프
 
-1. `RequestFrame(&spec)` 하나가 계약·tool·skill 사본을 반영한 최종 Instructions·Tools를 만들고 준비된 Spec에 고정한다(§12.1). 같은 Spec의 이어받기 판정·창 검사·실제 agent loop는 이 사본을 공유하며 계약 파일을 다시 읽거나 도구를 다시 조립하지 않는다. 따라서 판정 뒤 파일이 바뀌어도 비교한 지시·도구와 skill 본문이 실제 실행에서 달라지지 않는다. 요청 대상·창·대화·현재 턴은 고정 사본이 아니라 현재 Spec에서 조립한다. 새 대화이면 packet과 Spec.Images를 첫 user message에만 둔다. 이어 가는 대화이면 기존 Items 뒤에 현재 round 메시지와 RoundImages를 붙인다. 마지막 본 응답의 provider·model·input은 Result.Last에 남긴다.
+1. `RequestFrame(&spec)` 하나가 계약·tool·skill 사본을 반영한 최종 Instructions·Tools를 만들고 준비된 Spec에 고정한다(§12.1). 이 Tools가 모델에 보이는 목록이자 실제 호출의 허용 목록이다. 역할별 tool과 look·skill·MCP를 모두 조립한 뒤 `Spec.Without`의 이름을 빼므로 추가 도구도 제외를 우회하지 않는다. 같은 Spec의 이어받기 판정·창 검사·실제 agent loop는 이 사본을 공유하며 계약 파일을 다시 읽거나 도구를 다시 조립하지 않는다. 따라서 판정 뒤 파일이 바뀌어도 비교한 지시·도구와 skill 본문이 실제 실행에서 달라지지 않는다. 요청 대상·창·대화·현재 턴은 고정 사본이 아니라 현재 Spec에서 조립한다. 새 대화이면 packet과 Spec.Images를 첫 user message에만 둔다. 이어 가는 대화이면 기존 Items 뒤에 현재 round 메시지와 RoundImages를 붙인다. 마지막 본 응답의 provider·model·input은 Result.Last에 남긴다.
 2. 남은 토큰·시간을 검사하고 필요하면 compaction한다. 준비된 instructions와 전체 Items로 provider를 호출한다. provider의 서버 측 대화 저장에 의존하지 않는 stateless 요청이다.
 3. 요청·응답·사용량을 events에 기록하고 응답 Items를 대화에 붙인다. Sink 저장 오류는 `internal_error`로 run을 끝낸다. 기록되지 않은 성공을 전제로 다음 동작을 하지 않기 위해서다. 모든 본 응답은 판정 여부와 무관하게 model_response의 `Cache.Add`에 정수 비용 합 `input`(Input)·`cached`(CachedInput)·`write`(CacheWrite5m+CacheWrite1h)를 남긴다. Refresh 응답은 같은 기록 함수로 `ka_reads`(1)·`ka_input`·`ka_cached`·`ka_write`를 남기며, checkpoint 응답은 이 비용 합에서 제외한다. 행 키는 실제 응답의 `<provider>/<model>`이다.
    직전 본 응답이 있고 그 Input이 4,096 이상이며 두 응답의 CacheTTL이 같을 때 캐시 연속성을 판정해 `Cache`에 `Result`·`GapSeconds`·`TTL`·`PrevInput`을 더한다. PrevInput은 직전 본 응답의 Input이다. engine이 넘긴 직전 run의 상태도 같은 기준이며, 성공한 Refresh 뒤 첫 본 응답도 직전 본 요청과 판정한다. 넘길 상태가 없는 첫 응답, 직전 Input이 4,096 미만인 응답, TTL이 달라진 응답과 Refresh는 Result가 없다. 판정한 응답만 follows를 센다. 간격은 직전 본 요청 시작부터 이번 본 요청 시작까지다. 이번 CachedInput이 직전 Input의 절반 미만이면 끊김이며 Add에 `reinput`(Input−CachedInput)을 남긴다. 이유는 이 순서로 처음 맞는 하나다: `compaction` 또는 `prefix`(Instructions·Tools가 다르거나 Items가 직전 요청 Items를 앞에서부터 덜 유지하며, 그 사이 checkpoint가 대화를 다시 썼으면 compaction), `target`(provider·model·account 중 하나라도 다름), `gap_60`(60분 이상), `gap_5_60`(5분 이상), `unknown`. 끊김이 아니면 5분 이상 60분 미만은 `hit_5_60`, 60분 이상은 `hit_60`, 그 밖은 빈 Result다. 빈 Result도 판정이므로 follows에 포함한다.
    성공한 Refresh는 해당 요청의 앞부분(Instructions·Tools·Items)과 실제 송신 target(provider·model·account)·요청 시작 시각을 보관한다. 다음 본 응답의 `CacheTTL`이 `5m`이고 같은 target이며 Instructions·Tools가 같고 Items가 그 Refresh의 Items로 시작하며, 직전 본 요청 시작부터 5분 이상 지났고 마지막 성공 Refresh 시작부터 이번 본 요청 시작까지 5분 미만이며 CachedInput이 양수이면 Add에 `ka_kept_tokens`로 CachedInput을 남긴다. 계정 변경이나 압축은 같은 캐시 항목을 잇지 않으므로 이 조건에 들지 않는다. 이 합은 끊김 판정과 독립이며, 캐시 유지가 없었다면 5분 만료로 다시 들어갔을 앞부분을 뜻한다. TTL이 없는 provider의 자연 적중이나 이미 만료된 Refresh 뒤의 적중을 KA 기여로 세지 않기 위한 조건이다.
    판정의 직전 요청·응답은 `complete`가 보낸 본 응답이다. §7.5의 compaction delta 응답과 checkpoint 요청은 사슬에 들지 않는다. delta를 직전 응답으로 삼으면 간격·target·접두 비교가 실제 대화와 다른 대상을 가리키기 때문이다. compaction 직후 응답은 압축 전 마지막 본 응답과 비교하며 바뀐 접두의 이유를 `compaction`으로 구별한다. 대화 턴 사이의 checkpoint(§20.11)도 사슬 밖이다.
-4. 응답의 function_call을 응답에 나온 순서대로 하나씩 실행하고 호출·결과를 기록한다. 독립 호출도 한 응답에 묶을 수 있지만 tool을 병렬 실행하지 않는다. `look` 성공 결과 뒤에는 증거 이름과 이미지를 가진 user message를 하나 붙인다. 다음 본 응답이 completed로 성공하고 기록되면 그 메시지의 이미지를 비우고 `<이름>을 보였다. 다시 보려면 look{evidence}를 부른다`로 바꾼다. 창 거절·전송 오류·incomplete는 전달 완료가 아니므로 이미지를 유지한다. packet·round의 첨부 이미지는 이 수명 규칙의 대상이 아니다. look 결과와 이미지 메시지는 같은 ToolResult 이벤트에 저장한다. 이미지가 실린 본 요청의 completed 응답은 ModelResponse에 `look_delivered`를 남기며, EventItems는 이를 대화 복원용 전달 표식으로 읽는다. 정상 실행과 재진입은 같은 agent 비공개 정규화 함수에서 표식 앞의 look 이미지를 이름 안내로 바꾸고 표식을 제거한다. 따라서 결과 저장 직후 중단되어도 미전달 이미지는 다음 요청에 남고, completed 응답 저장 직후 중단되어도 이미 전달한 이미지를 다시 보내지 않는다. checkpoint·Refresh는 전달 표식을 만들지 않으며, 저장된 요청 원문은 이 전환으로 바꾸지 않는다.
+4. 응답의 function_call을 응답에 나온 순서대로 하나씩 실행하고 호출·결과를 기록한다. 고정 Tools에 없는 이름은 역할별 종료·파일·명령 처리 전에 `unknown tool: <name>`으로 거절하며 거부 횟수에 센다. 계약·spec의 후속 변경으로 숨긴 도구가 실행되지 않게 호출 허용 판단도 고정 사본만 쓴다. 독립 호출도 한 응답에 묶을 수 있지만 tool을 병렬 실행하지 않는다. `look` 성공 결과 뒤에는 증거 이름과 이미지를 가진 user message를 하나 붙인다. 다음 본 응답이 completed로 성공하고 기록되면 그 메시지의 이미지를 비우고 `<이름>을 보였다. 다시 보려면 look{evidence}를 부른다`로 바꾼다. 창 거절·전송 오류·incomplete는 전달 완료가 아니므로 이미지를 유지한다. packet·round의 첨부 이미지는 이 수명 규칙의 대상이 아니다. look 결과와 이미지 메시지는 같은 ToolResult 이벤트에 저장한다. 이미지가 실린 본 요청의 completed 응답은 ModelResponse에 `look_delivered`를 남기며, EventItems는 이를 대화 복원용 전달 표식으로 읽는다. 정상 실행과 재진입은 같은 agent 비공개 정규화 함수에서 표식 앞의 look 이미지를 이름 안내로 바꾸고 표식을 제거한다. 따라서 결과 저장 직후 중단되어도 미전달 이미지는 다음 요청에 남고, completed 응답 저장 직후 중단되어도 이미 전달한 이미지를 다시 보내지 않는다. checkpoint·Refresh는 전달 표식을 만들지 않으며, 저장된 요청 원문은 이 전환으로 바꾸지 않는다.
 5. 역할의 종료 tool이 검증을 통과하면 끝낸다. 일반 tool 오류·종료 인자 오류는 tool 결과로 돌려주고 계속한다. implementer의 submit 범위 보완·원인 판정 안내와 lane 합류 안내도 비종료이며, 이 경우 응답의 남은 호출은 실행하지 않고 다음 모델 응답을 받는다.
 6. 성공한 쓰기의 규칙 알림을 모아 다음 요청 전에 넣고, 무진전·예산을 검사한 뒤 반복한다.
 
@@ -40,7 +40,7 @@ Refresh 응답에 사용량이 있으면 비용은 `CachedInput × r + (CacheWri
 
 ### 7.3 Tool
 
-tool의 제공 여부와 인자 검증은 역할별 schema와 실행 분기가 함께 제한한다. 계약이나 skill·저장소 글이 새로운 권한을 주지 않는다. 보안상 이유와 실행 환경은 §13, 역할의 판단 기준은 §12를 참고한다.
+tool의 제공 여부와 호출 허용 여부는 RequestFrame의 고정 목록으로 먼저 제한하고 인자·경계 검증은 역할별 실행 분기가 소유한다. 계약이나 skill·저장소 글이 새로운 권한을 주지 않는다. 보안상 이유와 실행 환경은 §13, 역할의 판단 기준은 §12를 참고한다.
 
 #### 파일·명령 경계
 
@@ -54,20 +54,22 @@ worktree의 `write_file`·`edit_file`·`delete_file`은 실제 경로 검사 뒤
 
 `run`은 argv 배열을 허용 접두(`tools.run_allow`)와 먼저 대조한 뒤 `{tmp}` 인자를 확장한다. shell 문자열을 실행하는 tool이 아니다. cwd는 worktree, timeout은 `tools.run_timeout`(기본 15분)이다. TMP·TEMP·TMPDIR는 run 전용 경로를 가리키며 기록된 tool_call에는 원래 argv가 남는다. checker도 같은 실행 경로를 쓰되 허용 접두는 확인 run에 전달된 `Spec.RunAllow`다. 이 tool의 허용 목록은 사람 승인 명령의 별도 경로와 섞지 않는다(§12.4).
 
+librarian은 worktree 전체를 읽고 `docs/wiki/` 아래만 쓰며 `docs/wiki/human/` 아래의 생성·수정·삭제는 거부한다. 쓰기 경계는 `checkFileWrite`의 역할별 판정에서 실제 경로에도 적용한다. 허용 루트는 철자 그대로의 `docs/wiki/`이며 대소문자나 끝 점·공백을 정규화해 별도 루트에 쓰기를 허용하지 않는다. human의 대소문자·끝 점·공백 별칭은 거부에만 사용한다. `{tmp}` 예외와 `run`은 제공하지 않는다. 위키 제출의 형식·링크·사람 파일 보호 검사는 §12.11을 따른다.
+
 #### 저장소 tool
 
 | tool | 역할 | 인자와 동작 |
 | --- | --- | --- |
-| `read_file` | implementer·reviewer·cause·maestro·designer·retro·checker | `path`, `offset?`, `limit?` 또는 저장소 tool의 `paths`(문자열 1–20개). path·paths는 배타이고 paths와 함께 준 offset·limit은 파일마다 같은 값으로 적용한다. offset은 1부터, limit 기본·최대 2,000이다. 경로·전체 줄 수·실제 표시 범위 머리와 번호 줄을 반환하며 파일 사이는 빈 줄 하나다. 빈 범위는 0–0, NUL 포함 파일은 오류다. paths의 개별 오류는 해당 자리에 tool_error/tool_denied 한 줄로 남기고 계속하며 경계 거부는 run 거부 횟수에 센다. |
-| `list_dir` | 위 일곱 역할 | `path`. 한 단계만 나열하고 디렉터리에 `/`를 붙인다. 이름은 바이트 순이며 제어 문자가 든 이름은 줄을 JSON 문자열로 써서 그 이름이 두 줄로 갈라지지 않게 한다. |
-| `search` | 위 일곱 역할 | `pattern`(Go regexp), `path?`, `glob?`, `max?`(기본 200). 파일:줄:내용을 반환하며 ignore 규칙과 Git 메타데이터 제외를 적용한다. |
-| `write_file` | implementer·designer·checker(`{tmp}`만) | `path`, `content`. 파일 생성·덮어쓰기, 상위 디렉터리 생성. |
-| `edit_file` | implementer·designer·checker(`{tmp}`만) | `path`, `old`, `new` 또는 저장소 tool의 `edits`(1–20개)와 선택 `path`. 단일 인자와 배열은 배타이며 상위 `old`·`new`는 `edits`와 함께 쓸 수 없다. 항목은 `old`·`new`와 선택 `path` 문자열이고, 항목 `path`가 없으면 상위 `path`를 쓰며 둘 다 있으면 바이트가 같을 때만 허용하고 다르면 아무것도 적용하지 않고 오류다. 상위 `path`도 항목 `path`도 없는 항목은 오류다. 채운 경로는 항목에 쓴 경로와 똑같이 해석·표시한다. old가 그 시점 내용에 정확히 한 번 있을 때만 치환한다. 0회·여러 번이면 오류다. 배열 순서대로 적용하며 첫 실패 뒤는 적용하지 않고 `<path>: not applied`로 남긴다. 앞 성공은 유지하고 경계 거부는 run 거부 횟수에 센다. 성공마다 치환 첫 줄 앞 5줄부터 마지막 줄 뒤 5줄까지를 read_file 머리·번호 형식으로 반환하며 항목 사이는 빈 줄 하나다. 줄 번호는 각 항목 직후 기준이다. 64 KiB 예산은 결과만 줄이고 적용 여부를 바꾸지 않는다(§7.4). write_file·delete_file은 ok를 유지하며 PC 도구의 단일 치환은 바꾸지 않는다. |
-| `delete_file` | implementer·designer·checker(`{tmp}`만) | `path`. 파일만 지우며 디렉터리는 지우지 않는다. |
+| `read_file` | implementer·reviewer·cause·maestro·designer·retro·checker·librarian | `path`, `offset?`, `limit?` 또는 저장소 tool의 `paths`(문자열 1–20개). path·paths는 배타이고 paths와 함께 준 offset·limit은 파일마다 같은 값으로 적용한다. offset은 1부터, limit 기본·최대 2,000이다. 경로·전체 줄 수·실제 표시 범위 머리와 번호 줄을 반환하며 파일 사이는 빈 줄 하나다. 빈 범위는 0–0, NUL 포함 파일은 오류다. paths의 개별 오류는 해당 자리에 tool_error/tool_denied 한 줄로 남기고 계속하며 경계 거부는 run 거부 횟수에 센다. |
+| `list_dir` | 위 여덟 역할 | `path`. 한 단계만 나열하고 디렉터리에 `/`를 붙인다. 이름은 바이트 순이며 제어 문자가 든 이름은 줄을 JSON 문자열로 써서 그 이름이 두 줄로 갈라지지 않게 한다. |
+| `search` | 위 여덟 역할 | `pattern`(Go regexp), `path?`, `glob?`, `max?`(기본 200). 파일:줄:내용을 반환하며 ignore 규칙과 Git 메타데이터 제외를 적용한다. |
+| `write_file` | implementer·designer·checker(`{tmp}`만)·librarian(위키만) | `path`, `content`. 파일 생성·덮어쓰기, 상위 디렉터리 생성. |
+| `edit_file` | implementer·designer·checker(`{tmp}`만)·librarian(위키만) | `path`, `old`, `new` 또는 저장소 tool의 `edits`(1–20개)와 선택 `path`. 단일 인자와 배열은 배타이며 상위 `old`·`new`는 `edits`와 함께 쓸 수 없다. 항목은 `old`·`new`와 선택 `path` 문자열이고, 항목 `path`가 없으면 상위 `path`를 쓰며 둘 다 있으면 바이트가 같을 때만 허용하고 다르면 아무것도 적용하지 않고 오류다. 상위 `path`도 항목 `path`도 없는 항목은 오류다. 채운 경로는 항목에 쓴 경로와 똑같이 해석·표시한다. old가 그 시점 내용에 정확히 한 번 있을 때만 치환한다. 0회·여러 번이면 오류다. 배열 순서대로 적용하며 첫 실패 뒤는 적용하지 않고 `<path>: not applied`로 남긴다. 앞 성공은 유지하고 경계 거부는 run 거부 횟수에 센다. 성공마다 치환 첫 줄 앞 5줄부터 마지막 줄 뒤 5줄까지를 read_file 머리·번호 형식으로 반환하며 항목 사이는 빈 줄 하나다. 줄 번호는 각 항목 직후 기준이다. 64 KiB 예산은 결과만 줄이고 적용 여부를 바꾸지 않는다(§7.4). write_file·delete_file은 ok를 유지하며 PC 도구의 단일 치환은 바꾸지 않는다. |
+| `delete_file` | implementer·designer·checker(`{tmp}`만)·librarian(위키만) | `path`. 파일만 지우며 디렉터리는 지우지 않는다. |
 | `run` | implementer·designer·checker | `argv`. 허용 명령을 실행해 출력·exit를 돌려준다. 실행 자체의 오류와 명령의 nonzero exit를 구별한다. |
 | `diff` | reviewer·cause | `from?`, `to?`, `path?`. 기본 base..candidate. 일반 Task에서 to가 없으면 from은 BaseCommit만 허용한다. 명시 to는 엔진의 DiffRanges에 있는 정확한 from/to 쌍만 허용한다. path는 literal pathspec이다. |
 | `read_output` | implementer·reviewer·cause | `call_id`, `offset?`, `limit?`. 같은 Task의 저장 출력 원문을 줄 단위로 읽는다(§7.4). |
-| `look` | `Spec.Look`이 있는 run의 역할 | `path?`, `url?`, `evidence?`, `width?`, `height?`. path·url·evidence 중 정확히 하나의 비어 있지 않은 문자열을 받는다. 모든 키는 schema의 소문자 이름과 정확히 일치해야 하며, 키 검사와 값 디코딩에 같은 허용 목록을 적용한다. 역할과 무관하게 specTools가 노출하며, 콜백이 없으면 호출도 tool_denied다. 엔진 콜백 `Look(ctx, LookRequest)`가 증거 이름·codex.Image 또는 오류를 돌려준다. path는 worktree·`{tmp}`의 PNG·JPEG, url은 해당 run의 serve와 같은 origin만 받으며, 콜백이 복사·캡처한 이미지를 증거 폴더의 `look-<n>.<ext>`로 남긴다. evidence는 연결된 확인 run 폴더에 실제 있는 그 이름만 받고 경로 문법은 받지 않는다. 수정 Goal의 implementer·reviewer 콜백은 evidence만 허용한다. 콜백은 접근 경계와 §20.2의 이미지 검사(5 MiB 이하·MIME 일치·설정 decode·가로와 세로 2,000 이하)를 소유한다. 콜백 오류는 일반 tool_error 또는 경계 tool_denied이며 run은 계속한다. evidence 재열람은 같은 저장 바이트를 다시 싣는다. |
+| `look` | `Spec.Look`이 있는 run의 역할 | `path?`, `url?`, `evidence?`, `width?`, `height?`. path·url·evidence 중 정확히 하나의 비어 있지 않은 문자열을 받는다. 모든 키는 schema의 소문자 이름과 정확히 일치해야 하며, 키 검사와 값 디코딩에 같은 허용 목록을 적용한다. 역할과 무관하게 specTools가 노출하되 Without에 있으면 제외하며, 콜백이 없거나 고정 목록에 없으면 호출도 unknown tool로 거절한다. 엔진 콜백 `Look(ctx, LookRequest)`가 증거 이름·codex.Image 또는 오류를 돌려준다. path는 worktree·`{tmp}`의 PNG·JPEG, url은 해당 run의 serve와 같은 origin만 받으며, 콜백이 복사·캡처한 이미지를 증거 폴더의 `look-<n>.<ext>`로 남긴다. evidence는 연결된 확인 run 폴더에 실제 있는 그 이름만 받고 경로 문법은 받지 않는다. 수정 Goal의 implementer·reviewer 콜백은 evidence만 허용한다. 콜백은 접근 경계와 §20.2의 이미지 검사(5 MiB 이하·MIME 일치·설정 decode·가로와 세로 2,000 이하)를 소유한다. 콜백 오류는 일반 tool_error 또는 경계 tool_denied이며 run은 계속한다. evidence 재열람은 같은 저장 바이트를 다시 싣는다. |
 | `skill` | 유효한 skill이 있는 역할 | `name` 하나만 받으며 이번 run에 읽은 본문을 그대로 반환한다. 모르는 이름·추가 인자는 오류이고 run은 계속된다. |
 
 Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new 쌍이다. 단일 merge-base..head 범위로 다른 Goal의 끼어든 변경까지 이 Goal에 귀속시키지 않는다(§12.3). retro의 worktree는 main head 읽기 전용이다. designer 대화는 worktree 없이 PC 파일·명령 도구와 초안 도구를 함께 쓰며 read_output은 없다. PC 경로·승인·되돌림 경계는 §12.6을 따른다.
@@ -78,7 +80,7 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | --- | --- | --- |
 | `submit` | implementer | `summary`(필수, 첫 줄 72자 이하), `tests_run`(문자열 배열), `dispositions?`(fixed는 cause 필수), `notes?`, `adjacent?`. 구조·예산·허용 경로 점검과 해당할 때 원인 판정의 안내 처리를 거쳐야 성공 종료한다. |
 | `ask_user` | implementer | `question`(필수, 2,000자 이하), `context?`. 합류 안내가 없으면 `needs_input`으로 끝낸다. Lane에는 제공하지 않고 호출도 거부한다. |
-| `delegate` | implementer | `lanes`(1–4개), 각 항목은 `paths`(1–16개, 각 200바이트 이하)와 `brief`(1–4,000자). 엔진이 허용 범위·lane 간 겹침·열린 lane 부재를 검사한다. 같은 worktree에서 맡기고 비종료로 돌아온다. `Spec.Delegate`가 nil이면 제공하지 않고 호출도 `tool_denied`로 센다. |
+| `delegate` | implementer | `lanes`(1–4개), 각 항목은 `paths`(1–16개, 각 200바이트 이하)와 `brief`(1–4,000자). 엔진이 허용 범위·lane 간 겹침·열린 lane 부재를 검사한다. 같은 worktree에서 맡기고 비종료로 돌아온다. `Spec.Delegate`가 nil이거나 Without에 있으면 제공하지 않고 호출도 unknown tool로 거절하여 거부 횟수에 센다. |
 | `submit_review` | reviewer | `verdict`, `summary`, `findings`, `prior`. finding은 severity·file·line?·summary·reason·trigger?·fix?·rule?·reraises?를, prior는 finding·resolved·reason을 담으며 blocking은 rule과 공백 아닌 trigger 필수다. blocking이 있으면 changes_requested, 없으면 pass만 유효하다. |
 | `submit_cause` | cause | `prior` 배열만 받는다. 판정할 fixed 번호마다 finding·resolved·reason을 정확히 한 번씩 쓰며 verdict·새 findings는 없다. 검증을 통과하면 `Result.Cause`에 저장하고 종료한다. |
 | `answer`·`retry`·`grant_budget`·`close_goal` | maestro | 각각 `text` 또는 `reason`이며 `retry.reason`은 생략할 수 있다. 엔진 action 성공 뒤 종료한다. |
@@ -88,11 +90,13 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | `task`·`log`·`usage`·`tell` | briefer | `ref`, log의 `limit?`(기본 30·최대 100), usage의 `goal?`, tell의 `text`. 조회 또는 원문 지시 전달이며 비종료다. |
 | `reply` | briefer | `text`. 브리핑 답으로 종료한다. 호출 없는 글 응답도 같은 `reply`다(§7.2). |
 | `save_draft`·`update_card` | designer 대화 | 각각 `design`+`goal`, 또는 `id`+`status?`·`reason?`·`body?`. 검증 결과를 반환하는 비종료 tool이다. |
+| `new_chat` | designer 대화 | 필수 `text`(공백 아닌 문자열), 선택 `attachments`(문자열 배열). 같은 프로젝트에 주제 글과 이름으로 고른 첨부를 담아 대화를 여는 비종료 tool이다. 승인·행동 판정 없이 실행하며 결과는 현재 언어의 고정 문구와 숫자 대화 id뿐이다(§20.5). |
 | `forward_chat` | designer 대화 | `project`·`text`, 선택 `reason`. 사용자의 요청에 따라 다른 실행 중인 등록 프로젝트에 대화를 여는 비종료 tool이며 send 규칙·행동 판정·승인을 거친다. 결과는 현재 언어의 고정 문구와 숫자 대화 id뿐이다(§20.12). |
 | `reply` | designer 대화 | `text`, capability가 있을 때의 `decision?`, `draft_action?`(`review`·`register`). 초안 행동 제안이지 등록·삭제 실행이 아니다. review PASS는 등록하지 않고, register만 사람의 명시적 등록 요청을 나타낸다. 결정 카드 답 턴은 review만 허용한다. 호출 없는 글 응답도 같은 `reply`다(§7.2). 상세 검증은 §20. |
 | `submit_digest` | curator | `content`. CheckDigest 통과 때 종료, 거절은 이유를 돌려주고 같은 run에서 재제출한다(§12.7). 다른 tool은 없다. |
 | `submit_cards` | retro | `cards`(0–5개). 구조와 Metrics 근거 검사를 통과하면 종료한다(§12.8). |
 | `submit_check` | checker | `items`(0–20개). 항목별 이름·pass/fail/manual·이유·증거 이름을 검증하고 `Result.Check`로 종료한다. 잘못된 형식은 tool_error 후 계속한다(§12.10). |
+| `submit_wiki` | librarian | `summary`. 필수 `Spec.CheckWiki` 콜백으로 변경 검사를 통과해야 종료한다. 거절은 사유를 tool_error로 돌려주고 같은 run에서 고쳐 다시 낸다(§12.11). |
 
 `submit.dispositions`는 현재 RoundMessage의 `# Findings` 번호마다 finding·action(fixed/rejected)·비어 있지 않은 reason 하나씩이다. `fixed`는 비어 있지 않은 `cause`(깨진 가정·규칙과 그 자리, 같은 원인의 다른 자리 처리)를 더하며 없으면 거절이다. 현재 findings가 없으면 빈 배열이며 이전 attempt의 findings는 의무를 만들지 않는다. `adjacent`는 최대 50개의 file·rule(1/2a/2b)·reason과 선택 check argv로 파일 중복을 거부한다. 2a의 비어 있지 않은 check는 submit 구조 검증 뒤 CheckSubmit 전에 `run`과 같은 `tools.run_allow` 접두 검사를 거치며 불일치는 제출 거부다. check 없는 2a는 `§3.5 밖`으로 표시하며, 비어 있지 않은 allowed 밖의 실제 변경에 그 근거가 필요하면 제출 범위 점검에서 거절한다. 허용되는 딸린 변경의 내용은 §3.5에서 정한다.
 

@@ -57,8 +57,8 @@ func checkConsoleAppManifest(t *testing.T, h http.Handler, base string) {
 		t.Fatalf("manifest headers: %v", out.Header())
 	}
 	var manifest struct {
-		ID              string   `json:"id"`
-		DisplayOverride []string `json:"display_override"`
+		ID              string          `json:"id"`
+		DisplayOverride json.RawMessage `json:"display_override"`
 		Name            string
 		ShortName       string `json:"short_name"`
 		StartURL        string `json:"start_url"`
@@ -78,7 +78,7 @@ func checkConsoleAppManifest(t *testing.T, h http.Handler, base string) {
 			t.Fatalf("manifest: %+v", manifest)
 		}
 	}
-	if len(manifest.DisplayOverride) != 1 || manifest.DisplayOverride[0] != "window-controls-overlay" {
+	if manifest.DisplayOverride != nil {
 		t.Fatalf("display_override: %q", manifest.DisplayOverride)
 	}
 	var listed []int

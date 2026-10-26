@@ -22,7 +22,8 @@ func TestRoleConfiguration(t *testing.T) {
 			t.Fatalf("role=%+v err=%v", cfg.Roles.Implementer, err)
 		}
 	})
-	t.Run("checker save and disable", checkCheckerRoleSave)
+	t.Run("optional roles", checkOptionalRoleConfiguration)
+	t.Run("invalid roles", func(t *testing.T) { checkRoleConfigurationErrors(t, path) })
 	for _, tc := range []struct {
 		name, roles string
 		check       func(*testing.T, Roles)
@@ -30,20 +31,6 @@ func TestRoleConfiguration(t *testing.T) {
 		{"empty required roles", ``, func(t *testing.T, r Roles) {
 			if !reflect.DeepEqual(r, Roles{}) || validateRoles(r) != nil {
 				t.Fatal(r)
-			}
-		}},
-		{"checker omitted", ``, func(t *testing.T, r Roles) {
-			data, err := json.Marshal(r)
-			var fields map[string]json.RawMessage
-			if err != nil || json.Unmarshal(data, &fields) != nil || fields["checker"] != nil || !rolesEqual(r.Checker, Role{}) {
-				t.Fatal(string(data), r, err)
-			}
-		}},
-		{"checker chooses model", `"maestro":` + listJSON + `,"checker":{"provider":"xai","model":"grok-4.7","effort":"low"}`, func(t *testing.T, r Roles) {
-			want := r.Maestro.Entries()[0]
-			want.Effort = "low"
-			if !reflect.DeepEqual(r.Checker, want) {
-				t.Fatal(r.Checker, want)
 			}
 		}},
 		{"coral", `"implementer":{"provider":"coral","model":"deepseek","effort":"high"}`, func(t *testing.T, r Roles) {
@@ -109,12 +96,16 @@ func checkRequiredRoleFields(t *testing.T, path string) {
 		{"maestro", `{"effort":"high"}`, "provider"},
 		{"briefer", `{"model":"m","effort":"high"}`, "provider"},
 		{"curator", `{"provider":"codex","model":"m"}`, "effort"},
+		{"librarian", `{"provider":"codex","model":"m"}`, "effort"},
 	} {
 		raw := `{"roles":{"implementer":{"provider":"codex","model":"m","effort":"high"},"` + tc.role + `":` + tc.entry + `}}`
 		if _, err := Parse(path, []byte(raw)); err == nil || !strings.Contains(err.Error(), tc.field) {
 			t.Fatalf("accepted missing %s in %s: %v", tc.field, tc.role, err)
 		}
 	}
+}
+
+func checkRoleConfigurationErrors(t *testing.T, path string) {
 	for _, raw := range []string{
 		`"implementer":1`, `"implementer":[]`, `"implementer":[{"model":"m","effort":"high"}]`,
 		`"implementer":[{"provider":"codex","model":"","effort":"high"}]`,
@@ -123,7 +114,7 @@ func checkRequiredRoleFields(t *testing.T, path string) {
 		`"implementer":{"provider":"xai","service_tier":"priority"}`, `"implementer":{"provider":"claude","service_tier":"priority"}`,
 		`"implementer":{"provider":"openai"}`, `"curator":null`, `"curator":[]`,
 		`"implementer":{"provider":""}`, `"implementer":{"model":""}`, `"implementer":{"effort":""}`,
-		`"curator":{"effort":" "}`, `"checker":{"provider":""}`,
+		`"curator":{"effort":" "}`, `"checker":{"provider":""}`, `"librarian":{"provider":""}`,
 	} {
 		if _, err := Parse(path, []byte(`{"roles":{`+raw+`}}`)); err == nil {
 			t.Fatalf("accepted %s", raw)
@@ -131,33 +122,66 @@ func checkRequiredRoleFields(t *testing.T, path string) {
 	}
 }
 
-func checkCheckerRoleSave(t *testing.T) {
+func checkOptionalRoleConfiguration(t *testing.T) {
+	for name, read := range map[string]func(Roles) Role{
+		"checker":   func(r Roles) Role { return r.Checker },
+		"librarian": func(r Roles) Role { return r.Librarian },
+	} {
+		t.Run(name+" omitted", func(t *testing.T) {
+			cfg, err := Parse("theora.json", []byte(`{}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := json.Marshal(cfg.Roles)
+			var fields map[string]json.RawMessage
+			if err != nil || json.Unmarshal(data, &fields) != nil || fields[name] != nil || !rolesEqual(read(cfg.Roles), Role{}) {
+				t.Fatal(string(data), cfg.Roles, err)
+			}
+		})
+		t.Run(name+" chooses model", func(t *testing.T) {
+			cfg, err := Parse("theora.json", []byte(`{"roles":{"maestro":`+listJSON+`,"`+name+`":{"provider":"xai","model":"grok-4.7","effort":"low"}}}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := cfg.Roles.Maestro.Entries()[0]
+			want.Effort = "low"
+			if !reflect.DeepEqual(read(cfg.Roles), want) {
+				t.Fatal(read(cfg.Roles), want)
+			}
+		})
+		t.Run(name+" save and disable", func(t *testing.T) { checkOptionalRoleSave(t, name) })
+	}
+}
+
+func checkOptionalRoleSave(t *testing.T, name string) {
 	path, _, _ := rolesFile(t, `{"roles":{"maestro":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"},"retro":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`)
 	want := Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "low"}
-	if _, err := SaveRole(path, "checker", nil, want.Entries()); err != nil {
+	if _, err := SaveRole(path, name, nil, want.Entries()); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := Parse(path, assistantData(t, path))
-	if err != nil || !reflect.DeepEqual(cfg.Roles.Checker, Role{Provider: want.Provider, Model: want.Model, Effort: want.Effort, ServiceTier: "default"}) {
-		t.Fatal(cfg.Roles.Checker, err)
+	role := map[string]Role{"checker": cfg.Roles.Checker, "librarian": cfg.Roles.Librarian}[name]
+	if err != nil || !reflect.DeepEqual(role, Role{Provider: want.Provider, Model: want.Model, Effort: want.Effort, ServiceTier: "default"}) {
+		t.Fatal(role, err)
 	}
 	data, err := json.Marshal(cfg.Roles)
 	var fields map[string]json.RawMessage
-	if err != nil || json.Unmarshal(data, &fields) != nil || fields["checker"] == nil {
+	if err != nil || json.Unmarshal(data, &fields) != nil || fields[name] == nil {
 		t.Fatal(string(data), err)
 	}
-	if _, err := SaveRole(path, "checker", cfg.Roles.Checker.Entries(), nil); err != nil {
+	if _, err := SaveRole(path, name, role.Entries(), nil); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err = Parse(path, assistantData(t, path))
-	if err != nil || !rolesEqual(cfg.Roles.Checker, Role{}) || cfg.Roles.Retro.Provider == "" {
+	role = map[string]Role{"checker": cfg.Roles.Checker, "librarian": cfg.Roles.Librarian}[name]
+	if err != nil || !rolesEqual(role, Role{}) || cfg.Roles.Retro.Provider == "" {
 		t.Fatal(cfg.Roles, err)
 	}
 	var saved struct {
 		Roles map[string]json.RawMessage
 	}
 	data = assistantData(t, path)
-	if err := json.Unmarshal(data, &saved); err != nil || saved.Roles["checker"] != nil {
+	if err := json.Unmarshal(data, &saved); err != nil || saved.Roles[name] != nil {
 		t.Fatal(string(data), err)
 	}
 }

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -50,47 +51,51 @@ func (s *Store) AddCheckFix(ctx context.Context, checkRun int64, goal graph.Goal
 	return nil
 }
 
-func (s *Store) StartCheckRun(ctx context.Context, run Run) (id int64, err error) {
+func (s *Store) StartCheckRun(ctx context.Context, run Run) (int64, error) {
 	run.GoalID, run.TaskID, run.Stage = CheckGoal, CheckTask, "check"
-	if err := checkCheckRunStart(run); err != nil {
+	return s.startSideRun(ctx, run, "Landing checks", "Reserved for landing checks")
+}
+
+func (s *Store) startSideRun(ctx context.Context, run Run, title, spec string) (id int64, err error) {
+	if err := checkSideRunStart(run); err != nil {
 		return 0, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, fmt.Errorf("begin check run: %w", err)
+		return 0, fmt.Errorf("begin %s run: %w", run.Stage, err)
 	}
 	defer rollback(tx, &err)
 	at := timestamp(run.StartedAt)
 	if _, err = tx.ExecContext(ctx, `INSERT INTO goals(id,title,spec,seq,created_at)
- SELECT ?,?,?,COALESCE(MAX(seq),0)+1,? FROM goals WHERE true ON CONFLICT(id) DO NOTHING`, CheckGoal, "Landing checks", "Reserved for landing checks", at); err != nil {
-		return 0, fmt.Errorf("insert check goal: %w", err)
+ SELECT ?,?,?,COALESCE(MAX(seq),0)+1,? FROM goals WHERE true ON CONFLICT(id) DO NOTHING`, run.GoalID, title, spec, at); err != nil {
+		return 0, fmt.Errorf("insert %s goal: %w", run.Stage, err)
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,status,blocked_reason,seq,created_at,updated_at)
- SELECT ?,?,?,?,'blocked','closed: reserved for landing checks',COALESCE(MAX(seq),0)+1,?,? FROM tasks WHERE true
- ON CONFLICT(goal_id,id) DO NOTHING`, CheckGoal, CheckTask, "Landing checks", "Reserved for landing checks", at, at); err != nil {
-		return 0, fmt.Errorf("insert check task: %w", err)
+ SELECT ?,?,?,?,'blocked',?,COALESCE(MAX(seq),0)+1,?,? FROM tasks WHERE true
+ ON CONFLICT(goal_id,id) DO NOTHING`, run.GoalID, run.TaskID, title, spec, "closed: "+strings.ToLower(spec), at, at); err != nil {
+		return 0, fmt.Errorf("insert %s task: %w", run.Stage, err)
 	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at,worktree,base_commit,candidate_commit,merged_commit,parent_run)
- VALUES(?,?,?,?,'check','running',?,NULLIF(?,''),NULLIF(?,''),NULLIF(?,''),NULLIF(?,''),NULLIF(?,0))`, CheckGoal, CheckTask, run.Attempt, run.Round, at, run.Worktree, run.BaseCommit, run.CandidateCommit, run.MergedCommit, run.ParentRun)
+ VALUES(?,?,?,?,?,'running',?,NULLIF(?,''),NULLIF(?,''),NULLIF(?,''),NULLIF(?,''),NULLIF(?,0))`, run.GoalID, run.TaskID, run.Attempt, run.Round, run.Stage, at, run.Worktree, run.BaseCommit, run.CandidateCommit, run.MergedCommit, run.ParentRun)
 	if err != nil {
-		return 0, fmt.Errorf("start check run: %w", err)
+		return 0, fmt.Errorf("start %s run: %w", run.Stage, err)
 	}
 	id, err = result.LastInsertId()
 	if err != nil {
-		return 0, fmt.Errorf("read check run id: %w", err)
+		return 0, fmt.Errorf("read %s run id: %w", run.Stage, err)
 	}
 	if err = tx.Commit(); err != nil {
-		return 0, fmt.Errorf("commit check run: %w", err)
+		return 0, fmt.Errorf("commit %s run: %w", run.Stage, err)
 	}
 	return id, nil
 }
 
-func checkCheckRunStart(run Run) error {
+func checkSideRunStart(run Run) error {
 	if run.ID != 0 || run.Failure != "" || !run.FinishedAt.IsZero() || run.Result != "" || run.Progress != "" || run.Model != "" || run.Usage != (Usage{}) {
-		return fmt.Errorf("start check run requires empty output fields")
+		return fmt.Errorf("start %s run requires empty output fields", run.Stage)
 	}
 	if (run.Status != "" && run.Status != "running") || run.StartedAt.IsZero() {
-		return fmt.Errorf("start check run requires running status and a nonzero start time")
+		return fmt.Errorf("start %s run requires running status and a nonzero start time", run.Stage)
 	}
 	return checkRunStage(run)
 }

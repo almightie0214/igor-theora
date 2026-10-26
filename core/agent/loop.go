@@ -124,9 +124,9 @@ func (l *loop) run(parent context.Context) (Result, error) {
 
 func prepareSpec(s Spec) (Spec, error) {
 	switch s.Role {
-	case "implementer", "reviewer", "cause", "maestro", "briefer", "curator", "designer", "retro", "checker":
+	case "implementer", "reviewer", "cause", "maestro", "briefer", "curator", "designer", "retro", "checker", "librarian":
 	default:
-		return s, errors.New("role must be implementer, reviewer, cause, maestro, briefer, curator, designer, retro, or checker")
+		return s, errors.New("role must be implementer, reviewer, cause, maestro, briefer, curator, designer, retro, checker, or librarian")
 	}
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
@@ -172,6 +172,8 @@ func toolGuidance(role string) string {
 		return retroToolInstructions
 	case "checker":
 		return checkerToolInstructions
+	case "librarian":
+		return librarianToolInstructions
 	case "implementer", "reviewer", "cause", "designer":
 		return ""
 	case "curator":
@@ -378,6 +380,8 @@ func (l *loop) finishTools() string {
 		return "`submit_cards`"
 	case "checker":
 		return "`submit_check`"
+	case "librarian":
+		return "`submit_wiki`"
 	case "designer", "briefer":
 		return "`reply`"
 	case "maestro":
@@ -454,6 +458,10 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 	if err := l.emit(ToolCall, call); err != nil {
 		return false, err
 	}
+	if !l.hasTool(call.Name) {
+		l.denials++
+		return false, l.finishCall(call, "unknown tool: "+call.Name, batchStats{})
+	}
 	stop := l.keepCache(ctx)
 	done, out, err := l.acceptTerminal(ctx, call)
 	if err != nil {
@@ -506,13 +514,6 @@ func (l *loop) finishCall(call codex.Item, out string, stats batchStats) error {
 	return nil
 }
 
-func (l *loop) acceptTerminal(ctx context.Context, call codex.Item) (bool, string, error) {
-	if call.Name == "skill" && len(l.spec.Skills) > 0 {
-		return false, loadSkill(l.spec.Skills, call.Arguments), nil
-	}
-	return l.dispatchTerminal(ctx, call)
-}
-
 func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, string, error) {
 	if call.Name == "look" {
 		return false, "", nil
@@ -526,6 +527,8 @@ func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, str
 		return l.retroCall(call)
 	case "checker":
 		return l.checkCall(call)
+	case "librarian":
+		return l.wikiCall(call)
 	case "designer":
 		return l.assistantCall(ctx, call)
 	case "curator":

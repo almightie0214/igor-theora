@@ -398,7 +398,8 @@ func (e *Engine) registerDesignReview(ctx context.Context, turn store.DesignTurn
 		return err
 	}
 	// Admission repeats the send checks under the same writer authority; the external call owns no transaction.
-	if err := e.deps.Store.BeginDesignReviewRegistration(ctx, turn.ChatID, turn.ID, runID, value.Revision, value.Goal, meta, e.deps.Clock.Now()); err != nil {
+	started, err := e.deps.Store.BeginDesignReviewRegistration(ctx, turn.ChatID, turn.ID, runID, value.Revision, value.Goal, meta, e.deps.Clock.Now())
+	if err != nil {
 		if errors.Is(err, store.ErrDesignDraftChanged) || errors.Is(err, store.ErrDesignProposalAbsent) {
 			meta.Notice = lang.Text(code, "등록할 초안 또는 요청 출처가 바뀌어 등록하지 않았습니다. 다시 등록을 요청하세요.")
 			return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, meta.Notice, meta)
@@ -414,7 +415,11 @@ func (e *Engine) registerDesignReview(ctx context.Context, turn store.DesignTurn
 		return e.deps.Store.AnswerDesignTurn(ctx, turn.ID, runID, answer, meta, e.deps.Clock.Now())
 	}
 	value.registering = true
-	meta.Notice = fmt.Sprintf(lang.Text(code, "Goal %s를 등록했습니다. [Goal 확인](/projects)."), value.Goal)
+	notice := "Goal %s를 등록했습니다. [Goal 확인](/projects)."
+	if started {
+		notice = "Goal %s를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects)."
+	}
+	meta.Notice = fmt.Sprintf(lang.Text(code, notice), value.Goal)
 	if e.deps.RegisterGoal != nil {
 		bodyCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 		warning, callErr := e.deps.RegisterGoal(bodyCtx, value.card)

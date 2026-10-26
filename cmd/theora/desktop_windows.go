@@ -10,6 +10,14 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func init() {
+	awareness := windows.NewLazySystemDLL("user32.dll").NewProc("SetProcessDpiAwarenessContext")
+	if awareness.Find() == nil {
+		// Request per-monitor v2 before any window; unavailable or preselected levels stay unchanged.
+		awareness.Call(^uintptr(3))
+	}
+}
+
 func desktopConsole() (uint32, error) {
 	kernel := windows.NewLazySystemDLL("kernel32.dll")
 	window, _, _ := kernel.NewProc("GetConsoleWindow").Call()

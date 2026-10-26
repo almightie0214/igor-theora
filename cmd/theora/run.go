@@ -224,7 +224,7 @@ func logContractSources(project config.Project, logger *slog.Logger) error {
 		return err
 	}
 	attrs := []any{"harness_file", file}
-	for _, name := range []string{"harness", "implementer", "reviewer", "maestro", "briefer", "designer", "curator", "retro", "checker"} {
+	for _, name := range []string{"harness", "implementer", "reviewer", "maestro", "briefer", "designer", "curator", "retro", "checker", "librarian"} {
 		attrs = append(attrs, name, sources[name])
 	}
 	logger.Info("contracts", attrs...)
@@ -272,7 +272,7 @@ func runRoles(ctx context.Context, roles config.Roles, models config.Models, ava
 		name string
 		role config.Role
 		dest *engine.Role
-	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}, {"maestro", roles.Maestro, &result.Maestro}, {"briefer", roles.Briefer, &result.Briefer}, {"curator", roles.Curator, &result.Curator}, {"retro", roles.Retro, &result.Retro}, {"checker", roles.Checker, &result.Checker}} {
+	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}, {"maestro", roles.Maestro, &result.Maestro}, {"briefer", roles.Briefer, &result.Briefer}, {"curator", roles.Curator, &result.Curator}, {"retro", roles.Retro, &result.Retro}, {"checker", roles.Checker, &result.Checker}, {"librarian", roles.Librarian, &result.Librarian}} {
 		if entry.role.Provider == "" {
 			continue
 		}

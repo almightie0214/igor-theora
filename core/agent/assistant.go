@@ -76,6 +76,9 @@ func (l *loop) assistantCall(ctx context.Context, call codex.Item) (bool, string
 		return false, "", err
 	}
 	switch call.Name {
+	case "new_chat":
+		out, err := l.newChat(call)
+		return false, out, err
 	case "forward_chat":
 		out, err := l.forwardChat(ctx, call)
 		if err != nil {

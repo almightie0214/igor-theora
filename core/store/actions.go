@@ -86,6 +86,17 @@ func (s *Store) Retry(ctx context.Context, ref graph.TaskRef, by string, reasons
 	if err != nil {
 		return err
 	}
+	if err := retryTask(ctx, tx, task, by, reasons...); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit retry: %w", err)
+	}
+	return nil
+}
+
+func retryTask(ctx context.Context, tx *sql.Tx, task graph.Task, by string, reasons ...string) error {
+	ref := graph.TaskRef{GoalID: task.GoalID, ID: task.ID}
 	missing, err := dependenciesMissing(ctx, tx, ref.GoalID, ref.ID)
 	if err != nil {
 		return err
@@ -102,13 +113,7 @@ func (s *Store) Retry(ctx context.Context, ref graph.TaskRef, by string, reasons
 	if len(reasons) > 0 {
 		reason = reasons[0]
 	}
-	if err := appendAction(ctx, tx, ref, map[string]any{"by": by, "action": "retry", "reason": reason}, now); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit retry: %w", err)
-	}
-	return nil
+	return appendAction(ctx, tx, ref, map[string]any{"by": by, "action": "retry", "reason": reason}, now)
 }
 
 func appendAction(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, action map[string]any, now time.Time) error {

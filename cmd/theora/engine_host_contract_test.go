@@ -28,6 +28,7 @@ func TestEngineHost(t *testing.T) {
 	t.Run("activation", hostActivation)
 	t.Run("isolated activation and store failures", hostAdmissionFailures)
 	t.Run("settings versions", hostSettingsVersions)
+	t.Run("project settings reentry", hostProjectSettings)
 	t.Run("running host registration", hostRunningRegistry)
 	t.Run("outside project entry", hostOutsideProject)
 	t.Run("home process locks", hostWireLocks)
@@ -157,15 +158,6 @@ func hostRulesMarker(t *testing.T) {
 			}
 		})
 	}
-}
-
-func hostEntry(t *testing.T, name string) projectEntry {
-	path := filepath.Join(t.TempDir(), name)
-	designOK(t, os.MkdirAll(path, 0700))
-	cfg := config.Default(path, config.DefaultRoles(path))
-	designOK(t, config.SaveProject(projectConfigPath(path), cfg.Project))
-	designOK(t, projectDatabase(path))
-	return projectEntry{Name: name, Path: path}
 }
 
 func hostRegistry(t *testing.T, entries ...projectEntry) {

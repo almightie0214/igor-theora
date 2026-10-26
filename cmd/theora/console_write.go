@@ -80,7 +80,13 @@ func newConsoleControl(ctx context.Context, home, wake string, signals *consoleS
 }
 
 func newConsoleControlAt(ctx context.Context, home, wake string, signals *consoleSignals, binary, current string, binaryError error) *consoleControl {
-	return &consoleControl{tray: desktopTray, openApp: func() error { return appWindow(findBrowserExecutable, appBrowserProfile, startAppWindow) }, logger: slog.Default(), shutdownWait: 5 * time.Second, openLogin: openLogin, readCookies: readCookies, projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: func(ctx context.Context, project string) (consoleRow, error) {
+	return &consoleControl{tray: desktopTray, openApp: func() error {
+		entry, err := binaryEntry()
+		if err != nil {
+			return err
+		}
+		return startAppWindow(entry, []string{"window"})
+	}, logger: slog.Default(), shutdownWait: 5 * time.Second, openLogin: openLogin, readCookies: readCookies, projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: func(ctx context.Context, project string) (consoleRow, error) {
 		return consoleEngineAt(ctx, project, current, binary, consoleGitMetadata)
 	}, wakeEngine: connectConsoleWake, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, home, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), binary: binary, binaryError: binaryError, start: func(binary string, args []string, project, logName string) (int, func() error, error) {
 		return startConsoleCommand(binary, args, project, logName)
@@ -91,7 +97,7 @@ func newConsoleControlAt(ctx context.Context, home, wake string, signals *consol
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/language", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/execution/priority", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/forward", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/project/folder", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/language", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/execution/priority", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/forward", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/design/choice/close", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/project/folder", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -199,7 +205,7 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, t
 		return c.telegram.action(ctx, path, data, target.Store)
 	case "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/project/folder", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/settings/cache", "/settings/retro":
 		return c.configuration(ctx, path, data, target)
-	case "/design/decide", "/design/undo", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/forward", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer":
+	case "/design/decide", "/design/undo", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/forward", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/design/choice/close":
 		return c.designAction(ctx, path, data, target)
 	case "/goal/add", "/compare/add":
 		return c.addConsoleGoal(ctx, path, data, target)
@@ -255,6 +261,32 @@ func consoleProjectPathError(path string) error {
 	return nil
 }
 
+func projectInspectInvalid(err error) consoleRow {
+	return consoleRow{"state": "invalid", "branches": []string{}, "head": "", "actions": consoleRow{"init": false, "files": []string{}, "gate": "", "guide": false}, "failures": []string{err.Error()}}
+}
+
+func projectInspectRow(path, branch string, plan projectPlan, failures []error) consoleRow {
+	lines := make([]string, 0, len(failures))
+	for _, err := range failures {
+		if err != nil {
+			lines = append(lines, err.Error())
+		}
+	}
+	if plan.Files == nil {
+		plan.Files = []string{}
+	}
+	row := consoleRow{
+		"state":   projectInspectState(path, failures),
+		"branch":  branch,
+		"actions": plan,
+		"theora":  projectHasSettings(path),
+	}
+	if len(lines) > 0 {
+		row["failures"] = lines
+	}
+	return row
+}
+
 type projectWriteOutput struct {
 	bytes.Buffer
 	warn bool
@@ -281,9 +313,11 @@ func projectWriteResult(code int, err error, output *projectWriteOutput) (consol
 
 func (c *consoleControl) addProject(ctx context.Context, data []byte) (consoleRow, int, error) {
 	var input struct {
-		Name  string `json:"name"`
-		Path  string `json:"path"`
-		Clone string `json:"clone"`
+		Name      string `json:"name"`
+		Path      string `json:"path"`
+		Clone     string `json:"clone"`
+		Branch    string `json:"branch"`
+		NewBranch bool   `json:"new_branch"`
 	}
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
@@ -292,7 +326,7 @@ func (c *consoleControl) addProject(ctx context.Context, data []byte) (consoleRo
 		return nil, 400, err
 	}
 	var output projectWriteOutput
-	a := arguments{project: filepath.Clean(input.Path), name: strings.TrimSpace(input.Name), clone: strings.TrimSpace(input.Clone)}
+	a := arguments{project: filepath.Clean(input.Path), name: strings.TrimSpace(input.Name), clone: strings.TrimSpace(input.Clone), branch: input.Branch, newBranch: input.NewBranch}
 	code, err := c.projectAdd(ctx, a, c.home, &output)
 	return projectWriteResult(code, err, &output)
 }

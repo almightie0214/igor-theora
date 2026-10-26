@@ -170,6 +170,13 @@
   "요청 취소": "Request cancelled",
   "arm 이름이 중복됩니다.": "Arm names must be unique.",
   "각 arm의 모델을 선택하세요.": "Choose a model for each arm.",
+  "심판": "Grader",
+  "심판 모델을 선택하세요.": "Choose a grader model.",
+  "리뷰어 (선택)": "Reviewer (optional)",
+  "실행 설정 리뷰어 사용": "Use the configured reviewer",
+  "뺄 도구": "Tools to omit",
+  "계약 폴더 (선택)": "Contracts folder (optional)",
+  "프로젝트 루트 기준 상대 경로": "Path relative to the project root",
   "Task를 선택하세요.": "Select Tasks.",
   "clone 뒤 결정": "Decided after clone",
   "설정 유지": "Keep settings",
@@ -200,5 +207,6 @@
   "더 씀": "more used",
   "다시 시도": "Try again",
   "선택": "Select",
-  "잔액은 {0}에서 확인": "Check your balance in {0}"
+  "잔액은 {0}에서 확인": "Check your balance in {0}",
+  "프로젝트 위키 갱신 · 모델의 끄기를 선택하면 끄기": "Update the project wiki · Select Off in models to disable"
 }

@@ -138,6 +138,7 @@ async function checkProjectCreate() {
   const projectOutput='+ .theora/config/theora.json\\ngate: 없음\\ngit: initialized\\ncommit: abcdef123456\\n목록: 기록됨';
   fetch=async(path,options)=>{
    const url=new URL(path,location);
+   if(url.pathname==='/api/project/inspect')return {ok:true,status:200,json:async()=>({state:'empty',branch:'main',head:'',branches:[],actions:{init:true,files:[]}})};
    if(url.pathname==='/project/add'){
     projectBody=JSON.parse(options.body);projectTarget=url.searchParams.get('project');
     const ok=projectMode!=='failure',data=ok?{output:projectMode==='warn'?projectOutput.replace('목록: 기록됨','목록: WARN locked'):projectOutput,warn:projectMode==='warn'}:{error:'invalid primary repository\\nbranch mismatch\\n프로젝트 검증 실패'};
@@ -149,6 +150,7 @@ async function checkProjectCreate() {
   };
  `);
  opener.click();await flush();$('project-path').value='/isolated/new';$('project-name').value='새 프로젝트';
+ await run('readProjectInspect($("project-dialog"))');await flush();
  const nameInput=$('project-name');nameInput.focus();nameInput.selectionStart=1;nameInput.selectionEnd=4;
  const count=writes.length;viewport.height=500;viewport.offsetTop=32;viewportEvent('resize');viewportEvent('scroll');
  assert.equal($('project-name')===nameInput,true);assert.equal(document.activeElement===nameInput,true);
@@ -156,11 +158,11 @@ async function checkProjectCreate() {
  $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
  assert.equal($('project-dialog').open,true);assert.equal($('project-path').value,'/isolated/new');assert.equal($('project-name').value,'새 프로젝트');
  assert.equal($('project-error').textContent,'invalid primary repository\nbranch mismatch\n프로젝트 검증 실패');
- assert.equal(run('projectTarget'),null);assert.deepEqual(JSON.parse(run('JSON.stringify(projectBody)')),{name:'새 프로젝트',path:'/isolated/new'});
+ assert.equal(run('projectTarget'),null);assert.deepEqual(JSON.parse(run('JSON.stringify(projectBody)')),{name:'새 프로젝트',path:'/isolated/new',branch:'main',new_branch:false});
  $('project-name').value='';
  $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
- assert.deepEqual(JSON.parse(run('JSON.stringify(projectBody)')),{path:'/isolated/new'});
- assert.equal(Object.hasOwn(JSON.parse(run('JSON.stringify(projectBody)')),'branch'),false);
+ assert.deepEqual(JSON.parse(run('JSON.stringify(projectBody)')),{path:'/isolated/new',branch:'main',new_branch:false});
+ assert.equal(Object.hasOwn(JSON.parse(run('JSON.stringify(projectBody)')),'branch'),true);
  run("projectMode='warn'");
  $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
  assert.equal($('project-dialog'),null);assert.equal(document.activeElement,opener);
@@ -169,6 +171,7 @@ async function checkProjectCreate() {
  assert.equal(document.querySelector('.project-table a[href="/tasks?project=C"]'),null);assert.ok(run('projectReads')>0);
  projects.push({id:'C',name:'New project',path:'/isolated/new',branch:'main',current:false});
  run("projectMode='success';projectReads=0");opener.click();await flush();$('project-path').value='/isolated/new';$('project-name').value='새 프로젝트';
+ await run('readProjectInspect($("project-dialog"))');await flush();
  $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
  assert.equal($('project-dialog'),null);assert.equal(document.activeElement,opener);assert.ok(run('projectReads')>0);
  assert.ok(document.querySelector('.project-table a[href="/tasks?project=C"]'),'successful add did not refresh the project rows');

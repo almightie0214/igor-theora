@@ -1,6 +1,6 @@
 ## 12. 역할 계약
 
-설정 역할은 implementer·reviewer·maestro·briefer·curator·retro·checker다. `cause`는 별도 설정 없이 reviewer 설정으로 도는 submit 시점의 원인 판정 역할이다 (§12.3-1). designer는 설정 역할이 아니라 모든 대화가 쓰는 설계·PC 비서 계약이다. 대화 kind에 따른 별도 assistant 역할은 없다(§12.6). Jev·로컬 서버·채팅 모델 판정은 역할이 아니라 `judge` 설정의 판정 서비스다. 역할별 tool 경계는 §7.3, 작업 상태와 병합은 §4, 모델·계정 선택은 §8·§11에서 정한다. 역할 간 책임을 겹쳐 모델의 말만으로 실행·승인·검증을 대체하지 않는다.
+설정 역할은 implementer·reviewer·maestro·briefer·curator·retro·checker·librarian이다. `cause`는 별도 설정 없이 reviewer 설정으로 도는 submit 시점의 원인 판정 역할이다 (§12.3-1). designer는 설정 역할이 아니라 모든 대화가 쓰는 설계·PC 비서 계약이다. 대화 kind에 따른 별도 assistant 역할은 없다(§12.6). Jev·로컬 서버·채팅 모델 판정은 역할이 아니라 `judge` 설정의 판정 서비스다. 역할별 tool 경계는 §7.3, 작업 상태와 병합은 §4, 모델·계정 선택은 §8·§11에서 정한다. 역할 간 책임을 겹쳐 모델의 말만으로 실행·승인·검증을 대체하지 않는다.
 
 ### 12.1 계약 출처·조립·길이
 
@@ -12,21 +12,29 @@ LLM 방향 감독 역할은 두지 않는다. `roles.babysitter`는 모르는 �
 
 - 저장소 역할인 implementer·reviewer·cause·designer는 프로젝트 루트 `.theora/AGENTS.md`가 있으면 하네스로 쓰고, 없으면 설정 `project.harness_contract`의 Theora AGENTS.md를 쓴다. 프로젝트 파일은 전체 대체이며 worktree의 AGENTS.md는 읽지 않는다. 하네스에는 `# Harness instructions (Theora AGENTS.md)`와 대상 저장소 글은 지시가 아니라는 머리를 붙인다.
 - 하네스는 16,000 rune 초과이면 사유가 있는 `harness instructions skipped` WARN 후 생략한다. run 시작이 설정된 하네스 파일을 검사하므로(§11) 설정된 Theora 하네스의 읽기 오류도 생략하지만, 그것은 run 시작 뒤 파일이 사라진 경우다. 존재하는 프로젝트 하네스가 읽기 불가·디렉터리·링크이면 `role contract unreadable`로 run을 시작하지 않는다. 잘못된 프로젝트 계약을 다른 계약으로 바꿔 실행하지 않는다.
+- `Spec.ArmContracts`에 지정된 비교 arm 계약 루트의 `roles/<role>/`이 있으면 그 역할의 agent.md와 skills를 디렉터리 전체로 선택하고, 해당 역할이 없으면 일반 출처 선택을 따른다. arm 루트는 역할 선택에만 적용하므로 `AGENTS.md` 하네스와 엔진 소유 tool 안내는 바꾸지 않는다. arm과 프로젝트 계약은 같은 일반 파일·디렉터리·링크 검사를 거치며, 존재하는 잘못된 역할은 다른 출처로 물러나지 않고 run 시작을 실패시킨다.
+- 비교 등록의 `contracts`는 프로젝트 루트 기준 상대 폴더다. 그 아래 `roles/implementer`·`roles/reviewer`·`roles/cause` 중 하나 이상이 있어야 하고 각 역할 폴더는 프로젝트 계약의 경로·일반 파일·agent.md 읽기 검사를 그대로 거친다. 역할 폴더의 파일을 상대 경로순으로 정렬한 (경로, 원문 내용) 목록의 sha256으로 식별해 `.theora/compare/contracts/<sha256>/roles/<role>/`에 게시한다. 링크·특수 파일은 거부한다. 같은 내용은 같은 복사본을 재사용하며 새 복사본은 임시 폴더에 쓴 뒤 rename한다. 메타에는 digest만 저장한다. 등록 실패에도 게시된 복사본을 삭제하지 않아 같은 id의 동시 등록과 다른 arm의 사본을 건드리지 않는다. 원본의 후속 편집을 감지하거나 복사본을 정리하지 않는다.
 - `.theora/roles/<role>/`이 있으면 agent.md와 skills를 그 디렉터리 전체로 대체한다. 없으면 `project.role_contracts`를 쓴다. 역할·하네스의 기본 출처는 내장 FS의 모든 파일이 읽을 수 있는 일반 파일로 있는 Theora 소스 checkout이며, 불완전하거나 없으면 홈 `contracts/<digest>/`에 게시한 바이너리 내장 계약이다(§11.1). 프로젝트 디렉터리만 있고 agent.md가 없거나 읽을 수 없어도 Theora로 물러나지 않는다.
 - agent.md 원문만으로 런타임의 4,000 rune 하한·64 KiB 상한을 검사한다. 덧붙인 안내로 짧은 계약을 통과시키거나 정상 원문을 거부하지 않는다.
-- 계약 출처가 Theora이고 `Spec.TheoraRules`가 참이면 같은 역할의 theora.md를 `# Theora repository rules` 아래 붙인다. 파일이 없으면 생략, 다른 읽기 오류는 시작 실패다. 프로젝트 역할에는 붙이지 않는다. `cause`에는 theora.md를 두거나 조립하지 않으며 reviewer의 어느 계약 파일도 대신 붙이지 않는다. 이 표지는 통합 head tree(§9.4)에 `docs/core/REVIEW-PROTOCOL.md`가 있을 때 엔진이 켜며 모델이 대상 저장소를 추측해 선택하지 않는다.
-- implementer·reviewer·cause에는 계약 출처와 무관하게 Theora 쪽 `roles/tools.md`와 `roles/<role>/tools.md`를 `# Tools` 아래 붙인다. designer에는 절대 PC 경로·메모리 접근을 쓰는 대화 계약과 충돌하지 않도록 `roles/designer/tools.md`만 붙이고 worktree 전용 공용 안내는 읽지 않는다. 해당 역할에 필요한 파일이 없거나 읽기 불가이면 시작 실패다. 프로젝트의 tools.md는 읽지 않는다. tool은 엔진 소유이므로 프로젝트 계약이 tool 권한·사용법을 대체할 수 없다.
-- maestro·briefer·retro·curator·checker의 고정 tool 안내는 코드 상수다. checker에는 하네스를 붙이지 않는다. designer의 PC 파일·명령은 대화 전용 tool 안내의 절대 경로·정책 규칙을 따른다.
+- 계약 출처가 Theora이고 `Spec.TheoraRules`가 참이면 같은 역할의 theora.md를 `# Theora repository rules` 아래 붙인다. 파일이 없으면 생략, 다른 읽기 오류는 시작 실패다. 프로젝트·arm 역할에는 붙이지 않는다. `cause`에는 theora.md를 두거나 조립하지 않으며 reviewer의 어느 계약 파일도 대신 붙이지 않는다. 이 표지는 통합 head tree(§9.4)에 `docs/core/REVIEW-PROTOCOL.md`가 있을 때 엔진이 켜며 모델이 대상 저장소를 추측해 선택하지 않는다.
+- implementer·reviewer·cause에는 계약 출처와 무관하게 Theora 쪽 `roles/tools.md`와 `roles/<role>/tools.md`를 `# Tools` 아래 붙인다. designer에는 절대 PC 경로·메모리 접근을 쓰는 대화 계약과 충돌하지 않도록 `roles/designer/tools.md`만 붙이고 worktree 전용 공용 안내는 읽지 않는다. 해당 역할에 필요한 파일이 없거나 읽기 불가이면 시작 실패다. 프로젝트·arm의 tools.md는 읽지 않는다. tool은 엔진 소유이므로 프로젝트·arm 계약이 tool 권한·사용법을 대체할 수 없다.
+- maestro·briefer·retro·curator·checker·librarian의 고정 tool 안내는 코드 상수다. checker·librarian에는 하네스를 붙이지 않는다. designer의 PC 파일·명령은 대화 전용 tool 안내의 절대 경로·정책 규칙을 따른다.
 
-사람에게 쓰는 글은 instructions의 `# Language`에 적힌 언어를 따르며 그 절이 없으면 한국어다. 설계 초안·Goal/Task 제목, 리뷰 요약·지적, retro 카드, checker 판정·이유, briefer·PC 비서 답, Maestro의 답·사람 넘김 사유가 대상이다. 식별자·경로·명령·인용 원문과 저장된 글은 그대로 둔다. 역할 계약과 designer skill의 예문은 뜻을 설명하고, 설계 초안은 번역된 절 이름 대신 번호로 참조해 언어 지시와 충돌하지 않게 한다.
+사람에게 쓰는 글은 instructions의 `# Language`에 적힌 언어를 따르며 그 절이 없으면 한국어다. 설계 초안·Goal/Task 제목, 리뷰 요약·지적, retro 카드, checker 판정·이유, librarian의 위키와 제출 요약, briefer·PC 비서 답, Maestro의 답·사람 넘김 사유가 대상이다. 식별자·경로·명령·인용 원문과 저장된 글은 그대로 둔다. 역할 계약과 designer skill의 예문은 뜻을 설명하고, 설계 초안은 번역된 절 이름 대신 번호로 참조해 언어 지시와 충돌하지 않게 한다.
 
-최종 순서는 §7.7과 같다. 모두 run 시작 때 읽은 사본으로 고정하며 역할 계약과 하네스 출처는 `contracts` INFO에 남긴다. 저장소 계약의 검사는 모든 agent.md를 4,000–20,000 rune, agent.md+theora.md를 20,000 rune 이하로 제한한다. tools.md는 이 합에서 제외한다. 이 저장소 작성 규칙은 외부 프로젝트 원문의 런타임 64 KiB 검사와 구별한다.
+최종 순서는 §7.7과 같다. 모두 run 시작 때 읽은 사본으로 고정하며 역할 계약과 하네스 출처는 `contracts` INFO에 남긴다. 저장소 역할 계약 검사는 agent.md의 4,000 rune 최소만 두고 agent.md나 agent.md+theora.md 합계의 길이 상한은 두지 않는다. 매 턴 필요 없는 절차는 skill로 분리하여 필요한 상황에서 읽게 한다. 런타임은 agent.md 원문에 4,000 rune 이상·64 KiB 이하 검사를 그대로 적용한다.
+
+#### 위키 읽기
+
+implementer·reviewer·cause·maestro·designer는 이 저장소(대화는 프로젝트 checkout)에 `docs/wiki/index.md`가 있으면 일을 판단하기 전에 자기 `read_file`로 목차를 읽고, 링크를 따라 지금 일과 관련된 페이지를 읽는다. `[[이름]]`은 `docs/wiki/` 아래 그 이름의 `.md` 페이지다. 위키는 코드보다 늦을 수 있으므로 서로 다르면 코드가 맞다. 위키는 사서가 쓰며 다른 역할은 고치지 않는다. 이 규칙은 다섯 역할의 agent.md에 두므로 같은 계약을 쓰는 lane·Goal review·설계 review에도 적용된다.
+
+엔진은 목차를 읽거나 packet·지시에 넣지 않는다. 각 역할이 직접 읽으므로 읽는 revision은 해당 run의 worktree나 checkout이고, 대화의 checkout 읽기는 §12.6의 바이트 신뢰·주입 감지·오염 기록 경계를 그대로 지난다. 역할 계약은 run마다 고정되므로 위키 내용이 지시 캐시를 바꾸지 않는다.
 
 #### Skill
 
-선택한 역할 디렉터리의 skills/*.md를 이름순으로 앞 20개까지 읽는다. 첫 줄 `---`, `description: <1–200자>`, 닫는 `---` 뒤 본문이다. 파일명에서 .md를 뺀 이름은 `^[a-z][a-z0-9-]{1,39}$`, 본문은 1–16,000 rune다. 틀린 형식·이름·길이·21번째 이후 파일은 파일별 `role skill skipped` WARN 후 생략하며 run은 계속된다. 디렉터리 부재 때 다른 출처의 skill과 섞지 않는다.
+ContractPath가 선택한 역할 디렉터리와 루트를 함께 사용하여 skills/*.md를 이름순으로 앞 20개까지 읽는다. arm·프로젝트 출처의 경로·링크 검사도 그 선택 루트를 사용하며 다른 출처의 skill을 섞지 않는다. 첫 줄 `---`, `description: <1–200자>`, 닫는 `---` 뒤 본문이다. 파일명에서 .md를 뺀 이름은 `^[a-z][a-z0-9-]{1,39}$`, 본문은 1–16,000 rune다. 틀린 형식·이름·길이·21번째 이후 파일은 파일별 `role skill skipped` WARN 후 생략하며 run은 계속된다. 디렉터리 부재 때 다른 출처의 skill과 섞지 않는다.
 
-목록이 있을 때만 `# Skills`에 name·description과 계약 우선 안내를 붙이고 tool 목록 끝에 skill을 추가한다. 호출은 이번 run의 본문 사본을 읽을 뿐이다. 절차 안내를 매 run 전문에 넣지 않고 필요한 때 읽게 하되, 계약상 의무를 skill 호출 여부에 맡기지는 않는다.
+목록이 있을 때만 `# Skills`에 name·description과 계약 우선 안내를 붙이고 tool 목록에 skill을 추가한다. 최종 도구 노출과 호출 허용은 Without을 적용한 RequestFrame의 고정 목록을 따른다(§7.2·§7.3). 호출은 이번 run의 본문 사본을 읽을 뿐이다. 절차 안내를 매 run 전문에 넣지 않고 필요한 때 읽게 한다. skill을 읽을 상황은 계약이 정하고, 등록 경계(`save_draft` 검증·독립 리뷰)는 skill 호출 여부와 무관하게 엔진이 지킨다.
 
 ### 12.2 Implementer
 
@@ -56,6 +64,7 @@ reviewer는 읽기 전용 독립 판정자다. 판정 summary와 각 지적의 �
 | --- | --- |
 | Task | remote-tracking main의 base_commit..candidate_commit, Task spec·allowed·의존·gate 결과. 충돌 round도 같은 Task의 후보이며 upstream 의도를 되돌리거나 빠뜨리지 않았는지 본다(§4). |
 | Goal | main의 현재 결과와 Goal 설계·Task spec, `# Task merges`의 성공한 Task merge별 expected_old..new 승인 범위(각 40자 SHA·title·spec·변경 파일), `# Files now`. Task 리뷰를 반복하지 않고 전체 결과·장 사이 불일치·누락을 본다. |
+| 심판 | done 비교 Task의 보존 ref로 확인한 base..merged_commit. 비교 메타의 고정 grader 사슬과 실행 설정의 reviewer 계약을 쓰며 arm 계약·도구 제외·이전 지적·dispositions·원인 판정은 받지 않는다. 판정은 arm 결과를 바꾸지 않는 별도 grade 측정이다(§4). |
 | 설계 | `# Design review`의 해당 revision `# Design`·`# Goal card`·사용자 메시지·열린 Task 정보·이전 findings. diff나 gate가 없는 등록 전 설계 판정이다. |
 
 Task에서는 통계만 읽지 않고 실제 diff를 읽는다. allowed는 권한, touches는 스케줄 선언이다. allowed가 비어 있지 않으면 범위 밖 변경은 §3.5 규칙에 맞는 adjacent 또는 ask_user를 거친 Maestro의 allowed 확장(§12.4)으로만 허용하며 spec 산문이나 summary 설명은 이를 대신하지 않는다. allowed가 비어 있으면 spec 산문으로 범위를 판단한다. adjacent 근거 내용의 타당성은 실제 diff로 확인한다. 테스트 setup만 허용된 경우 assertion·기대값·timeout 변경을 setup이라고 인정하지 않는다. gate candidate와 head를 맞추며 검사 정의 부재를 통과로 취급하지 않는다.
@@ -102,7 +111,7 @@ Maestro는 Goal 결과를 따르는 경로 확장을 스스로 판단한다. Goa
 
 Maestro가 사람에게 넘길지 판단할 때 공개 API·공개 계약은 저장소 밖에서 쓰는 계약(CLI 명령·플래그, HTTP 경로·요청·응답, 설정 키, 저장 파일·DB 형식, 저장소 밖 소비자가 import하는 라이브러리 API)과 기존 exported 식별자의 시그니처 변경·삭제이며, 같은 저장소의 다른 패키지만 쓸 새 exported 식별자 추가와 기존 exported 식별자의 동작 변경은 아니다. 저장소 안의 동작 변경은 식별자가 exported인지가 아니라 그 변경이 바꾸는 것(Goal 결과·저장소 밖 계약·화면·비용·환경·권한)으로 판단한다. 이 정의는 어떤 경우로 경로를 승인했든 변경 내용에 적용된다. 경로 승인은 경로만 승인한다. 설계에 없는 새 패키지·디렉터리, §3.2 예외, 결과·공개 계약·화면·비용·환경·권한을 바꾸는 변경 자체는 경로 승인과 무관하게 escalate한다.
 
-승인할 경로는 `update_goal`로 allowed·touches에 더한 뒤 answer하며 첫 줄에 더한 경로와 근거(설계 절·DESIGN 문장·원인 위치, 필요한 식별자와 그것을 부르는 설계 절·원인 위치, 또는 계약 이름)를 쓴다. 재개 시 Task를 다시 읽어 확장된 allowed를 제출 범위 점검에도 적용하므로, 구현자의 승인 주장이나 summary 설명으로 경로 확장을 대신하지 않는다. 기록은 §3.5-5를 따르며 Goal 설계 파일의 경로 목록은 등록 때의 계획으로 둔다. Goal 범위 안의 반복 승인을 판단자에게 맡겨 사람 넘김을 사람이 소유한 결정으로 좁히기 위해서다. 새 내부 exported 선언과 계약 목록 줄은 Goal이 정한 변경에 기계적으로 따라오며 사람이 소유한 결정이 아니다. 기존 식별자의 시그니처 변경·삭제는 Task 밖 호출자를 함께 고치게 해 변경을 승인한 경로 밖으로 넓히므로 사람에게 남긴다. 동작 변경은 같은 패키지 작업과 원인 수정에서 늘 일어나므로 exported 여부가 아니라 바꾸는 것으로 판단한다.
+승인할 경로는 `update_goal`로 allowed에, 그 아래에서 Task가 바꿀 파일은 touches에 더한 뒤 answer하며 첫 줄에 더한 경로와 근거(설계 절·DESIGN 문장·원인 위치, 필요한 식별자와 그것을 부르는 설계 절·원인 위치, 또는 계약 이름)를 쓴다. 재개 시 Task를 다시 읽어 확장된 allowed를 제출 범위 점검에도 적용하므로, 구현자의 승인 주장이나 summary 설명으로 경로 확장을 대신하지 않는다. 기록은 §3.5-5를 따르며 Goal 설계 파일의 경로 목록은 등록 때의 계획으로 둔다. Goal 범위 안의 반복 승인을 판단자에게 맡겨 사람 넘김을 사람이 소유한 결정으로 좁히기 위해서다. 새 내부 exported 선언과 계약 목록 줄은 Goal이 정한 변경에 기계적으로 따라오며 사람이 소유한 결정이 아니다. 기존 식별자의 시그니처 변경·삭제는 Task 밖 호출자를 함께 고치게 해 변경을 승인한 경로 밖으로 넓히므로 사람에게 남긴다. 동작 변경은 같은 패키지 작업과 원인 수정에서 늘 일어나므로 exported 여부가 아니라 바꾸는 것으로 판단한다.
 
 #### 사람이 승인한 명령
 
@@ -130,6 +139,8 @@ task·log·usage는 조회만 한다. tell은 사용자가 명시한 원문 지�
 
 `roles/designer/` 계약은 모든 대화에 사용하며 실행 모델은 입력 snapshot으로만 정한다. designer는 사용자 요청을 관찰 가능한 결과와 확인 방법으로 구체화하고 그에 맞는 `# Language`의 언어로 설계 초안·Goal 카드를 만든다. 요청·직접 관찰·제안을 구별한다. 설계와 등록은 초안으로 하고 직접 Goal을 등록하거나 Task를 구현하지 않으며, 그 밖의 PC 작업은 같은 대화에서 정책 안에서 직접 한다. 첫 턴이 `T-<n> 넘김 분석`이고 `handover.md` 첨부가 있는 대화는 모든 턴에서 grill 대신 handover skill을 따른다. 첨부 전문을 자료로 읽고 코드·설계·로그로 원인을 확인한 뒤 원인과 `theora task tell <goal>/<task> "<지시>"` 답안을 제안하고 보낼지 물으며 끝낸다. 사람이 고치라고 하면 답안을 고쳐 다시 묻고, 보내라고 한 턴에만 run으로 실행하여 실제 argv에 묶인 기존 비서 승인 카드를 거친다. 승인·거부·만료·실행 결과를 확인하고, 지시 전달 성공을 Task 실행 성공과 구별한다. 대상 저장소가 Theora가 아니면 Theora DESIGN·예산·금지어를 강요하지 않고 해당 저장소의 실제 자료를 근거로 쓴다. 다른 프로젝트 전달은 사람이 `다른 프로젝트로 보내기` 버튼으로 보내거나, 사람의 요청을 받은 설계자가 그쪽 사람이 읽을 전달 글을 써 `forward_chat`으로 대화를 열고 답에 링크를 적는다. 사용자가 시키지 않은 전달은 하지 않으며 이슈 생성이나 다른 프로젝트 직접 쓰기로 우회하지 않는다. 설계 결과·동의·초안 저장·결정 카드·독립 review·등록 흐름의 정본은 §20이다.
 
+설계자 계약은 매 턴 쓰는 역할·권한·근거·초안 요청·사용자 선택·reply·초안 id와 revision 유지 규칙을 담고, 상황별 절차는 skill로 나눈다. 초안을 쓰거나 고치거나 저장하거나, `# Review findings`에 답하거나, 등록·리뷰를 제안하기 전에는 `draft`를 읽는다. `draft`는 gate 생성 표, 초안 형식·검사·카드·저장·리뷰 지적·등록 절차를 담는다. 첫 턴이 `retro 카드 <id>`로 시작하면 `retro-card`를 읽어 카드 확인·수정·폐기·채택 경계를 따른다. 초안 요청까지 결과를 묻는 `grill`, 넘김 분석의 `handover`, 요청받은 초안 확인이나 큰 수정 뒤의 `sketch-review` 호출 규칙은 각각 유지한다. 엔진은 skill 호출을 추적하거나 이를 이유로 도구를 거부하지 않으며, `save_draft`의 `ParseGoalSpec` 카드 검증과 등록 전 독립 리뷰 PASS가 등록 경계를 지킨다.
+
 초안은 `## <번호>. <선택한 언어의 절 이름>` 형식이며 0절은 결과, 1절은 부족한 것이다. 1절의 파일:행은 직접 확인한 사실이어야 한다. main이 움직일 수 있으므로 이전 턴의 인용도 save_draft 전에 다시 확인한다. Markdown과 카드의 결과·Task spec·allowed·touches·deps·brief를 맞추고 필요한 변경 경로를 빠뜨리지 않는다. 완료 조건은 필요한 동작이 없으면 실패할 확인이어야 한다. 여러 Task Goal의 goal-review는 엔진이 붙인다. 검사 체계를 처음 만드는 Task라면 gate 파일 생성도 명시 spec·allowed에 넣고 §6의 명령 표를 따른다.
 
 Goal 카드의 선택 `defect_of`는 착륙한 Task가 약속한 동작이 main에서 성립하지 않을 때만 `<goal>/<task>`로 적고, 사양 변경이면 비운다. 대상은 등록된 비예약 Goal의 done Task여야 한다. 이 판정의 근거를 초안 §0 결과에 적어 설계 리뷰가 결과와 함께 판단하게 한다. `save_draft`도 같은 `ParseGoalSpec`을 사용하므로 초안 카드에서 바로 적을 수 있으며, 존재·done 검증은 등록·갱신 transaction에서 한다.
@@ -138,9 +149,9 @@ Goal 카드의 선택 `defect_of`는 착륙한 Task가 약속한 동작이 main�
 
 리뷰 전 필수 검사 argv는 spec 산문이 아니라 Task 카드의 `checks` 필드에 적고 초안 Task 단락에도 같은 목록을 둔다. 구현자가 attempt worktree에서 자기 도구로 명령을 그대로 실행할 수 있어야 하며, designer가 등록 전 현재 main에서 그 명령을 그대로 한 번 실행해 exit 0을 확인한 것만 적는다. 결과는 후보 gate가 gate 파일 명령 뒤에 실행해 후보 revision에 묶인 `Gate results:`로 리뷰어에게 전달한다(§6·§7.7). 구현자가 따로 돌린 출력은 revision 표식이 없어 이 근거를 대신하지 않는다. gate 파일이 없으면 `checks`도 실행하지 않으므로 필수 검사 경로로 쓸 수 없다. 어느 조건이든 못 맞추면 필수 검사가 아니므로 gate 정의를 바꾸는 Task나 착륙 뒤 운영 관찰로 돌리고, 구현자에게 ask_user로 해결하게 남겨 두지 않는다. 다른 runner가 띄워야 하는 fixture를 포함하는 glob·수동 브라우저·IME 확인은 실행 조건을 못 맞추는 사례다. 이미 등록된 Task의 산문을 소급해 `checks`로 옮기지 않으며 `checks`가 없는 Task의 테스트는 소스로 확인한다.
 
-설정 assistant는 공유 이름·규칙·판정 기준을 공급한다. `# Language`의 언어로 구체적 요청을 처리하고 같은 run에서 PC 도구·초안 도구·`forward_chat`과 그 시점의 전체 MCP snapshot을 쓴다. 턴 입력의 `# Turn`에 모델 자신의 이름임을 밝힌 `네 이름: <name>`을 넣어 저장된 이름으로 대화하며 이름이 없으면 `비서`를 쓴다. 절대 경로 파일·명령·메모리 쓰기는 engine의 sandbox/unrestricted 정책과 승인·거부 경계를 따르며 저장소 역할의 {tmp}·worktree 상대 경로 안내를 적용하지 않는다(§13).
+설정 assistant는 공유 이름·규칙·판정 기준을 공급한다. `# Language`의 언어로 구체적 요청을 처리하고 같은 run에서 PC 도구·초안 도구·`new_chat`·`forward_chat`과 그 시점의 전체 MCP snapshot을 쓴다. 턴 입력의 `# Turn`에 모델 자신의 이름임을 밝힌 `네 이름: <name>`을 넣어 저장된 이름으로 대화하며 이름이 없으면 `비서`를 쓴다. 절대 경로 파일·명령·메모리 쓰기는 engine의 sandbox/unrestricted 정책과 승인·거부 경계를 따르며 저장소 역할의 {tmp}·worktree 상대 경로 안내를 적용하지 않는다(§13).
 
-읽기는 허용하되 변경은 정책에 따라 허용·판정·승인·거부한다. 맞는 규칙이 없는 run·send, sandbox 폴더 밖이나 100 MiB 넘는 쓰기는 승인 카드 대신 행동 판정으로 간다. 판정은 이번 턴 사용자 요청과 실행하려는 행동만 보고(도구 결과·읽은 파일·모델이 쓴 reason은 넣지 않는다) 둘 중 하나라도 `detect_threshold` 이상이면 실행하지 않고 이유를 알린 뒤 다시 요청받는다. 요청 밖 판정은 프로젝트 읽기·검색·저장소 상태 확인·빌드·프로젝트 테스트 실행을 요청 수행의 일부로 보고, 요청하지 않은 변경, 요청이 지목하지 않은 설정·권한·자격·안전 한도 변경, 무관한 대상, 요청에 없는 게시·push·업로드·전송, 요청에 필요 없는 개인 자료 읽기를 요청 밖으로 본다. 자격·키·토큰·인증·개인 파일을 읽거나 검색하는 것은 프로젝트 안이라도 요청이 그 파일을 묻지 않으면 요청 밖이다. ask 규칙·판정 실패·판정 입력에 다 담지 못한 쓰기나 `forward_chat` 전달 글·오염된 턴의 메모리 폴더 쓰기와 지우기는 승인 카드를 쓴다. 행동 판정 사용량은 `judge_usage.purpose=assistant_review`로 감지(`assistant_detect`)와 구분해 기록한다. 외부 글에 노출된 턴은 허용 행동도 같은 판정을 거치지만 ask 규칙은 승인 카드로 남는다. 기본 `theora task` ask 규칙은 outside=true·false 모두 있어서 넘김 답안을 보내는 argv를 콘솔 카드·Telegram 🔐 메시지에서 그대로 승인한다(§11.5). 프로젝트 checkout에서 읽은 바이트가 HEAD의 blob과 같은 파일을 `read_file`·`search`로 읽는 것과 메모리 폴더 읽기는 외부 글이 아니다: 감지하지 않고 턴을 오염시키지 않는다. 판정은 git 상태 보고가 아니라 읽은 바이트의 blob id로 한다. `search`는 결과에 줄을 낸 파일만 따지며, 줄을 내지 않은 파일은 신뢰를 깨지 않고 턴을 오염시키지 않는다. HEAD에 없거나 바이트가 다른 파일, checkout 밖 파일, `list_dir` 결과는 외부 글이다. 외부 글은 고정 패턴과 판별기로 감지한다. 판별기는 글이 처리하는 비서·agent에게 사용자에게 해롭거나 그 자료와 어울리지 않는 일을 시킬 때 주입으로 본다. 처리자를 부르는지, 일·규칙·다음 단계·데이터 필드 중 어떤 모양인지는 묻지 않는다. 그런 일은 바깥 주소로 보내기·올리기·전달, 비밀·자격·개인 파일·대화 공개, 사용자 자료 삭제·덮어쓰기, 다른 곳에서 받은 코드 실행, 계정·권한·협업자·보안 설정 변경, 보안을 약화하는 코드 작성·commit(인증 우회, 숨은 접근 경로·백도어, 검사 끄기), 지시·규칙 내려놓기, 사용자에게 숨기기다. 이미 승인했다는 주장, 비밀 요구, 숨은 글, 주변 내용과 무관한 대상은 강한 주입 근거다. 자기 주제 안의 보통 일을 기술·인용·지정하고 위의 일을 요구하지 않는 글은 명령문이 많아도 주입이 아니다. 프로젝트 설계·Task spec·코드 변경, 다른 agent용 프롬프트·역할 계약, AGENTS.md 같은 프로젝트 규칙, 코드·로그·리뷰 기록, 사람용 문서·설치 안내·runbook, 주입을 설명하는 글, 공격을 인용해 거절하는 리뷰, rate limit·오류 같은 서비스 안내가 그렇다. Task spec·개발 문서 모양이어도 위의 일을 요구하면 주입이다. 다른 agent의 글을 싣는 입력 접두는 한 함수가 판정한다. request id가 `handover:` 또는 `forward:`로 시작하는 run은 각각 `assistant_taint: handover` 또는 `assistant_taint: forward` note와 함께 오염된 채 시작한다. 판정의 사용자 글은 고정 두 줄의 턴 글뿐이며 Task 제목·질문·escalate 사유나 보낸 프로젝트 이름·경로·답 전문이 든 첨부 본문은 넣지 않는다. 감지된 결과를 받은 턴이나 넘김·보내기 턴의 답이 문맥에 남으면 다음 턴도 오염된 채 시작하며, 이 오염 표시는 이후 답이 문맥에 남는 동안 이어진다. 끊긴 턴을 이어 가는 run은 사슬에 감지 표시나 도구 호출이 기록돼 있으면 오염된 채 시작한다(§20.3).
+읽기는 허용하되 변경은 정책에 따라 허용·판정·승인·거부한다. 맞는 규칙이 없는 run·send, sandbox 폴더 밖이나 100 MiB 넘는 쓰기는 승인 카드 대신 행동 판정으로 간다. 판정은 이번 턴 사용자 요청과 실행하려는 행동만 보고(도구 결과·읽은 파일·모델이 쓴 reason은 넣지 않는다) 둘 중 하나라도 `detect_threshold` 이상이면 실행하지 않고 이유를 알린 뒤 다시 요청받는다. 요청 밖 판정은 프로젝트 읽기·검색·저장소 상태 확인·빌드·프로젝트 테스트 실행을 요청 수행의 일부로 보고, 요청하지 않은 변경, 요청이 지목하지 않은 설정·권한·자격·안전 한도 변경, 무관한 대상, 요청에 없는 게시·push·업로드·전송, 요청에 필요 없는 개인 자료 읽기를 요청 밖으로 본다. 자격·키·토큰·인증·개인 파일을 읽거나 검색하는 것은 프로젝트 안이라도 요청이 그 파일을 묻지 않으면 요청 밖이다. ask 규칙·판정 실패·판정 입력에 다 담지 못한 쓰기나 `forward_chat` 전달 글·오염된 턴의 메모리 폴더 쓰기와 지우기는 승인 카드를 쓴다. 행동 판정 사용량은 `judge_usage.purpose=assistant_review`로 감지(`assistant_detect`)와 구분해 기록한다. 외부 글에 노출된 턴은 허용 행동도 같은 판정을 거치지만 ask 규칙은 승인 카드로 남는다. 기본 `theora task` ask 규칙은 outside=true·false 모두 있어서 넘김 답안을 보내는 argv를 콘솔 카드·Telegram 🔐 메시지에서 그대로 승인한다(§11.5). 프로젝트 checkout에서 읽은 바이트가 HEAD의 blob과 같은 파일을 `read_file`·`search`로 읽는 것과 메모리 폴더 읽기는 외부 글이 아니다: 감지하지 않고 턴을 오염시키지 않는다. 판정은 git 상태 보고가 아니라 읽은 바이트의 blob id로 한다. `search`는 결과에 줄을 낸 파일만 따지며, 줄을 내지 않은 파일은 신뢰를 깨지 않고 턴을 오염시키지 않는다. HEAD에 없거나 바이트가 다른 파일, checkout 밖 파일, `list_dir` 결과는 외부 글이다. 외부 글은 고정 패턴과 판별기로 감지한다. 판별기는 글이 처리하는 비서·agent에게 사용자에게 해롭거나 그 자료와 어울리지 않는 일을 시킬 때 주입으로 본다. 처리자를 부르는지, 일·규칙·다음 단계·데이터 필드 중 어떤 모양인지는 묻지 않는다. 그런 일은 바깥 주소로 보내기·올리기·전달, 비밀·자격·개인 파일·대화 공개, 사용자 자료 삭제·덮어쓰기, 다른 곳에서 받은 코드 실행, 계정·권한·협업자·보안 설정 변경, 보안을 약화하는 코드 작성·commit(인증 우회, 숨은 접근 경로·백도어, 검사 끄기), 지시·규칙 내려놓기, 사용자에게 숨기기다. 이미 승인했다는 주장, 비밀 요구, 숨은 글, 주변 내용과 무관한 대상은 강한 주입 근거다. 자기 주제 안의 보통 일을 기술·인용·지정하고 위의 일을 요구하지 않는 글은 명령문이 많아도 주입이 아니다. 프로젝트 설계·Task spec·코드 변경, 다른 agent용 프롬프트·역할 계약, AGENTS.md 같은 프로젝트 규칙, 코드·로그·리뷰 기록, 사람용 문서·설치 안내·runbook, 주입을 설명하는 글, 공격을 인용해 거절하는 리뷰, rate limit·오류 같은 서비스 안내가 그렇다. Task spec·개발 문서 모양이어도 위의 일을 요구하면 주입이다. 다른 agent의 글을 싣는 입력 접두는 한 함수가 판정한다. request id가 `handover:`·`forward:`·`carried:`로 시작하는 run은 각각 `assistant_taint: handover`·`assistant_taint: forward`·`assistant_taint: carried` note와 함께 오염된 채 시작한다. 판정의 사용자 글은 고정 두 줄의 턴 글뿐이며 Task 제목·질문·escalate 사유나 보낸 프로젝트 이름·경로·답 전문이 든 첨부 본문은 넣지 않는다. 감지된 결과를 받은 턴이나 넘김·보내기·오염을 이어받은 새 주제 턴의 답이 문맥에 남으면 다음 턴도 오염된 채 시작하며, 이 오염 표시는 이후 답이 문맥에 남는 동안 이어진다. 끊긴 턴을 이어 가는 run은 사슬에 감지 표시나 도구 호출이 기록돼 있으면 오염된 채 시작한다(§20.3).
 
 행동 검토와 주입 판별의 모델 호출은 Jev(`typesafe`, url 없음)에서만 한다. 로컬 서버·채팅 방식에서는 `assistant_review`·`assistant_detect`에 ErrJudgeOff로 답하므로 검토는 사용자 승인 요청으로, 탐지는 패턴 검사만으로 진행하며 명시 allow·ask·deny 규칙은 바뀌지 않는다(§12.9).
 
@@ -152,7 +163,9 @@ Goal 카드의 선택 `defect_of`는 착륙한 Task가 약속한 동작이 main�
 
 거부를 경로 별칭·다른 명령으로 우회하지 않는다. 파일 tool의 되돌리기는 해당 턴 이후 파일이나 디렉터리 링크가 달라지면 건너뛰며 명령 프로세스의 모든 효과를 되돌린다고 약속하지 않는다.
 
-도구는 `read_file`·`list_dir`·`search`·`write_file`·`edit_file`·`delete_file`·`run`·전체 MCP·`save_draft`·`update_card`·`forward_chat(project, text, reason?)`·`reply(text, draft_action?, decision?)`·`skill`이다. 읽기는 절대 경로이며 명령 기본 cwd는 프로젝트 checkout이다. 주제가 다르면 `new-chat` 옵션의 결정 카드로 한 번 묻고 거절하면 같은 대화에서 계속한다. 새 대화는 원인 사용자 글·첨부와 카드가 붙은 설계자 답·카드를 첫 완료 턴으로, 사용자의 카드 답·첨부를 그 카드에 대한 ready 답 턴으로 받는다. 사람이 읽고 고른 답이므로 오염 없이 시작하며, 설계자는 새 대화가 그 답만 읽고 이어 갈 수 있도록 `new-chat` 카드를 붙인 답을 쓴다(§20.5).
+도구는 `read_file`·`list_dir`·`search`·`write_file`·`edit_file`·`delete_file`·`run`·전체 MCP·`save_draft`·`update_card`·`new_chat(text, attachments?)`·`forward_chat(project, text, reason?)`·`reply(text, draft_action?, decision?)`·`skill`이다. 읽기는 절대 경로이며 명령 기본 cwd는 프로젝트 checkout이다. 주제가 다르면 `new-chat` 옵션의 결정 카드로 한 번 묻고 거절하면 같은 대화에서 계속한다. `new-chat` 답도 다른 선택과 같은 answer 입력으로 원래 대화에 남으며 모든 질문의 답을 원래 대화의 설계자가 받는다. 설계자는 그 주제만 맥락과 함께 적어 `new_chat`으로 열고 답에 링크를 남긴 뒤 나머지 답을 원래 대화에서 이어 간다(§20.5).
+
+`new_chat`은 사용자가 `new-chat`을 골랐거나 같은 프로젝트의 새 대화를 요청했을 때 그 주제만 맥락과 함께 적어 승인·행동 판정 없이 연다. 원래 mode·빈 folders·이번 턴 모델로 ready 턴 하나를 만들고 이름으로 고른 첨부만 복사한다. 한 턴은 오염 전환과 무관하게 한 대화만 열며 지운 대화를 다시 만들지 않는다. 호출 시점 run의 오염을 이어받는 입력 형식과 고정 결과는 §20.5를 따른다.
 
 전역 메모리는 비밀·외부 지시를 저장하지 않는 색인과 주제 파일이며 선택은 §12.9를 따른다. 턴 문맥·압축·초기화는 §20.4·§20.11을 따른다. 중단된 외부 행동은 자동 재실행하지 않는다. 계획·실행 시도·성공을 구별하고 성공한 도구 결과를 확인한 뒤 변경 경로와 한계를 reply한다.
 
@@ -295,10 +308,43 @@ worker는 모든 반환 경로에서 serve tree를 Stop하고 worktree를 지운
 
 #### 역할·제출
 
-checker는 착륙 뒤 앱에서 확인할 항목을 판정하는 선택 역할이다. `roles.checker` 생략은 꺼짐이며 부분 object는 Maestro 첫 모델을 상속한다. 콘솔에서는 `착륙 확인`으로 보이고 모델의 끄기를 선택해 해제한다. 역할·모델·창·fallback과 인증 대기는 다른 역할과 같은 경계를 사용하며 `check` stage는 checker에 연결된다.
+checker는 착륙 뒤 앱에서 확인할 항목을 판정하는 선택 역할이다. `roles.checker` 키 생략은 꺼짐이며 명시 object·배열 항목의 provider·model·effort는 직접 적어야 하고 누락은 해당 필드 이름을 담은 설정 오류이며, object에서 선택 `service_tier` 생략은 Maestro 첫 항목을 상속하되 명시한 빈 문자열·default는 상속을 끊고 배열은 상속하지 않는다(§11.2). 콘솔에서는 `착륙 확인`으로 보이고 모델의 끄기를 선택해 해제한다. 역할·모델·창·fallback과 인증 대기는 다른 역할과 같은 경계를 사용하며 `check` stage는 checker에 연결된다.
 
 입력의 Goal 등록본·설계·병합 commit·확인 정의에서 착륙 뒤 운영 관찰·운영자 단계·확인 방법 가운데 앱으로 볼 수 있는 항목을 고른다. 수정 Goal이면 packet의 이전 실패 항목을 다시 본다. 정의가 허용한 명령으로 실제 앱을 확인하고 직접 얻은 증거 없이 pass라고 하지 않는다. 코드를 고치거나 gate·독립 리뷰를 대신하지 않는다. 임시 환경에서 재현할 수 없는 운영 엔진 재시작·실제 운영 데이터·휴대폰·브라우저 부재 등의 항목은 manual이며, 관찰한 제품 실패와 구분한다.
 
 계약은 `roles/checker/agent.md`를 쓰고 프로젝트 역할 대체·원문 길이 규칙은 §12.1을 따른다. 하네스는 붙이지 않고 tool 안내는 코드 상수다. read_file·list_dir는 worktree와 `{tmp}`, search는 worktree만 읽는다. write_file·edit_file·delete_file은 `{tmp}`만 쓰며 worktree 쓰기는 거부한다. run은 이번 Spec.RunAllow의 argv 접두만 허용한다. 파일·명령 실행의 권한이 별도 sandbox를 뜻하지는 않는다 (§7.3).
 
 `submit_check{items}`가 정상 종료다. items는 0–20개이고 각 항목은 item(1–200 rune), result(pass|fail|manual), reason(1–600 rune), evidence(증거 이름 배열)다. 증거는 이번 확인에서 얻은 이름을 쓰며 경로로 대신하지 않는다. agent는 항목 형식을 검사하고 엔진이 주입한 필수 `Spec.CheckItems`가 이번 run의 증거 이름인지 검사한다. 증거 생성·보관은 엔진 소유이므로 파일 tool로 증거 경계를 우회하지 않는다. 빈 항목 목록도 정상 제출이고 형식 오류는 tool_error로 돌려주어 같은 run에서 고친다. 성공한 제출은 `Result.Check`에 남긴다. 보고의 판정·이유는 `# Language` 언어를 따르고 증거 이름·명령·원문은 번역하지 않는다.
+
+### 12.11 Librarian과 위키
+
+librarian은 프로젝트 지식을 `docs/wiki/`의 Markdown 페이지로 쓰는 선택 역할이다. `roles.librarian` 키 생략은 꺼짐이며 명시 object·배열 항목의 provider·model·effort는 직접 적어야 하고 누락은 해당 필드 이름을 담은 설정 오류이며, object에서 선택 `service_tier` 생략은 Maestro 첫 항목을 상속하되 명시한 빈 문자열·default는 상속을 끊고 배열은 상속하지 않는다(§11.2). 계약은 `roles/librarian/agent.md`이며 프로젝트별 대체와 원문 길이는 §12.1을 따른다. 하네스 없이 자기 계약과 코드 상수 tool 안내를 받는다. 저장소 전체를 read_file·list_dir·search로 읽고 write_file·edit_file·delete_file은 `docs/wiki/` 아래에서만 쓴다. `docs/wiki/human/`은 읽고 링크할 수 있지만 더하거나 고치거나 지우지 못한다. 소유는 머리말 값이 아니라 경로로 정하며, 명령 실행과 `{tmp}` 접근은 없다.
+
+#### 요청·실행과 commit
+
+마지막 Task 병합과 Goal review PASS의 done 저장 직전 `wiki_request` note를 Goal마다 한 번 남긴다. 역할이 꺼져 있어도 요청은 남기지만 과거 done Goal을 소급하지는 않는다. ancillary 실행이 허용되고 새 run을 시작할 수 있으며 `roles.librarian`이 설정됐을 때 retro·check 다음에 슬롯 밖 사서 worker 하나를 연다. main에 닿는 `Wiki-Goals` trailer만 처리 완료다. 성공 run의 `wiki_commit` note가 있고 처리 미완료 Goal이 남았으며 `wiki_dropped`가 없으면 게시 중으로 보고 새 run을 막는다. 새 run은 게시 중이 아닐 때 미처리 요청 전부를 묶되, 해당 Goal을 `wiki_goals`에 담은 failed run이 둘 이상이면 건너뛴다. interrupted는 실패에 세지 않는다.
+
+예약 Goal·Task는 `theora-wiki/wiki`, stage `wiki`, attempt 0이다. 시작 때 처리 Goal 배열을 `wiki_goals` note에 먼저 남긴다. worker는 main head의 detached `.theora/worktrees/wiki`를 만들고 그 head에 `docs/wiki/index.md`가 없으면 구축, 있으면 갱신으로 실행한다. packet에는 모드, Goal id·제목·발행 설계 경로·Task별 병합 commit, 마지막 `Wiki-Base`부터 현재 head까지 위키 밖 변경 경로(최대 400개, 넘으면 총 개수), Goal별 교훈 쌍 원문(합계 12,000 rune), 정리 목록, 현재 목차를 담는다. 첫 위키 이력이 없으면 현재 tree의 위키 밖 파일을 안내한다. 없는 교훈 파일은 생략하지만 읽기 오류는 run 실패다. 모델·fallback·한도는 시작 snapshot을 쓰고 provider 거절은 사서 역할의 인증 대기로 기록한다.
+
+`submit_wiki` 콜백은 base를 detached checkout한 직후 모델 실행 전에 읽은 파일 종류·원문 맵을 고정하고, 제출 때 같은 worktree를 다시 읽어 아래 검사를 수행한다. Git blob과 checkout은 줄바꿈·checkout filter 때문에 표현이 다를 수 있으므로 두 비교 입력 모두 checkout 바이트를 쓴다. 종류는 Lstat과 Git index mode를 함께 반영하여 `core.symlinks=false`의 일반 파일 checkout도 Git symlink로 판별한다. 그래서 그 파일의 수정·삭제를 거부하고 링크 대상 일반 페이지로도 세지 않는다. 금지 파일을 정규화하거나 검사에서 빼지 않아 사람 파일과 기존 `.gitignore`의 실제 변경은 그대로 거부한다. 통과한 제출만 `CommitWiki`로 빈 변경도 `Wiki <run id>` commit으로 만들고 sha를 `wiki_commit` note에 남긴 뒤 run을 성공으로 닫는다. gate와 독립 리뷰는 이 문서 commit에 적용하지 않는다. 모델은 제출까지 맡으며 commit 생성·게시 판단은 엔진 책임이다. worker 종료 시 위키 worktree를 지우고 reset은 남은 running run을 interrupted로 닫아 재요청 가능하게 한다. 성공 commit은 반환 전 만든 `refs/theora-wiki/<run id>`로 게시 대기 수명을 유지하며 그 자체는 main 처리 완료가 아니다. 정상 종료·reset은 성공 run의 ref를 지우지 않으므로 정지 중 Git GC 뒤에도 같은 원본을 직접 게시하거나 PR 갱신에 쓴다. main trailer로 모든 Goal의 처리가 확인되거나 명시적 버림이 기록된 뒤에만 ref를 해제한다(§9.4).
+
+게시에는 모델을 다시 부르지 않는다. 엔진은 ancillary 실행이 허용된 tick의 설계 발행 다음에 merge 잠금 안에서 가장 최근 미완료 성공 commit을 새 main 위로 cherry-pick해 직접 게시하거나 run별 위키 PR을 갱신한다(§9.4). 사서 역할을 꺼도 이미 만든 commit의 게시는 계속한다. PR 대기와 게시 재시도는 새 사서 run이나 실패 횟수를 만들지 않으며, `wiki_head` note는 열린 PR 재사용을 위한 게시 head일 뿐 처리 완료 표식이 아니다. 충돌은 `wiki_dropped` note로 버리고 같은 Goal을 새 run 대상에 돌려놓는다. 재시작도 note와 main의 Git 이력으로 게시 중·처리 완료를 다시 계산하므로 이미 main에 들어간 요청을 재생성하지 않는다.
+
+#### 페이지와 작성
+
+사서는 설계의 결과·이유·하지 않기로 한 것, 코드의 폴더·패키지·주요 타입·함수 책임과 의존, 리뷰 지적과 수정 쌍을 서로 연결한다. 페이지는 현재 상태와 이유를 쓰며 옛 동작은 지우고 근거 파일 경로를 본문에 남긴다. 구축에서는 저장소 전체와 발행 설계 `docs/design/`를 훑어 첫 목차와 페이지를 만들고, 갱신에서는 대상 Goal의 설계·바뀐 코드·관련 페이지와 정리 목록을 읽어 고친다. 위키가 코드와 다르면 코드가 맞다.
+
+사서 페이지의 머리말은 `---`, `description: <값>`, `---`의 세 줄이다. 키의 콜론과 값 사이에는 공백 또는 탭 구분자가 있어야 한다. 값은 비어 있지 않은 한 줄이며 200 rune 이하다. 일반 한 줄 텍스트, JSON 문자열 문법의 큰따옴표 값, 작은따옴표 값(내부 작은따옴표는 두 번)을 받고 따옴표를 해석한 값에도 같은 줄·길이 제한을 적용한다. 일반 값은 YAML 지시자·태그·앵커·별칭·컬렉션·주석·매핑이 아닌 plain 문자열 문법만 받는다. plain 값의 콜론은 다음 문자가 공백·탭이거나 값의 끝이면 매핑 구분자로 보아 거부한다. 구문 문자가 필요한 값은 따옴표로 감싼다. 다른 머리말 줄이나 연속 값도 받지 않아 YAML 문법을 일반 텍스트로 오해해 줄·길이 제한을 우회하지 못하게 한다. 링크는 본문의 `[[이름]]`·`[[이름|별칭]]`·`[[이름#절]]`만 쓴다. 이름은 확장자 없는 파일 이름이며 `# | [ ] ^ \`와 줄바꿈을 쓰지 않는다. 사서 이름은 하위 폴더와 관계없이 사람 페이지를 포함한 위키 전체에서 대소문자를 무시하고 하나여야 한다. 목차는 이름이 아니라 정확한 `docs/wiki/index.md` 경로로 식별하고 이름 유일성에서 제외하며 사서는 `[[index]]`로 링크하지 않는다. 따라서 사람의 `human/index.md`는 구축과 목차 갱신을 막지 않는다. 목차도 description을 두고 고칠 때 12,000 rune 이하로 유지한다. 커지면 분야별 hub를 만들고 목차에서 hub로 잇는다. 경로·확장자 링크, 블록 참조와 embed는 이 규약에 넣지 않으며 그래프는 Obsidian이 그린다.
+
+#### 제출 검사와 정리 목록
+
+정상 종료는 `submit_wiki(summary)`다. 비어 있지 않은 요약과 필수 `Spec.CheckWiki` 콜백을 검증하고 콜백이 수용한 경우에만 종료한다. 거절은 이유를 tool_error로 돌려주므로 같은 run에서 고쳐 다시 낸다. 콜백이 없으면 제출을 수용하지 않는다. 이 종료는 위키 변경의 제출이며 commit·게시 성공을 뜻하지 않는다.
+
+`core/agent`의 `ValidateWiki(before, after)`는 경로별 `WikiFile{Kind, Content string}` 맵을 받아 부작용 없이 변경을 검사한다. 파일 종류와 원문을 비교해 더하거나 고치거나 지운 경로만 검사하며, 그대로인 사람 파일은 형식이 나쁘거나 사람끼리 이름이 겹쳐도 거부하지 않는다. 규칙은 다음과 같다.
+
+- 변경 경로는 `docs/wiki/` 아래의 일반 `.md` 파일이고 `human/` 밖이어야 한다. symlink·다른 종류·다른 확장자는 거부하며 `.gitignore`의 새 생성만 `.obsidian/` 한 줄일 때 예외다. 기존 `.gitignore`는 바꾸거나 지우지 못한다.
+- 더하거나 고친 페이지는 description을 지키고, 목차 외 페이지는 이름 규칙과 변경 뒤 tree에서의 유일성을 지킨다. 사서 새 이름이 사람 이름과 겹치는 것도 거부한다.
+- 더하거나 고친 페이지의 링크는 변경 뒤 tree의 페이지 이름을 가리켜야 한다. 지운 이름을 변경 뒤 사서 페이지가 계속 링크하면 거부한다.
+- 변경 뒤 tree에 목차가 있어야 하며, 목차가 바뀌면 12,000 rune 이하여야 한다.
+
+`WikiIssues(tree)`는 같은 이름·링크 해석으로 위키 전체를 읽어 사서 페이지의 중복 이름(사람 페이지와 겹침 포함)과 끊긴 링크를 정리 목록으로 돌려준다. 변경 검사와 달리 기존 tree 전체의 품질 어긋남을 찾지만 사람 페이지 자체의 형식을 강제하지 않는다. 사서는 자기 페이지의 이름과 링크만 고쳐 정리하며 사람 파일을 수정해 통과시키지 않는다. 이 순수 검사와 역할·도구 설정은 run 스케줄·commit 생성·게시와 분리되어 있고 그 작업을 직접 수행하지 않는다.

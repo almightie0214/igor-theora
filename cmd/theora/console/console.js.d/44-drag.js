@@ -28,7 +28,8 @@ document.addEventListener('pointermove',event=>{
   Object.assign(d.ghost.style,{position:'fixed',pointerEvents:'none',left:'0',top:'0',width:rect.width+'px'});
   document.body.append(d.ghost);
   d.entry.style.height=rect.height+'px';d.entry.classList.add('drag-placeholder');
-  state.dragging=d;d.line.setPointerCapture(event.pointerId);
+  // Re-inserting the row drops capture held by it or its handle, so the list that stays put holds it.
+  state.dragging=d;d.list.setPointerCapture(event.pointerId);
  }
  event.preventDefault();
  d.ghost.style.transform=`translate(${event.clientX-d.offsetX}px, ${event.clientY-d.offsetY}px)`;
@@ -72,7 +73,7 @@ function finishDrag(cancel=false,discard=false) {
  if(cancel)for(const entry of d.order)list.append(entry);
  d.ghost.remove();d.entry.classList.remove('drag-placeholder');d.entry.style.height='';
  for(const entry of d.order){entry.style.transform='';entry.style.transition='';}
- if(d.line.hasPointerCapture(d.id))d.line.releasePointerCapture(d.id);
+ if(d.list.hasPointerCapture(d.id))d.list.releasePointerCapture(d.id);
  state.dragging=null;
  const changed=!cancel && d.order.some((entry,index)=>list.querySelectorAll(d.kind.item)[index]!==entry);
  d.kind.drop(d,changed,discard);

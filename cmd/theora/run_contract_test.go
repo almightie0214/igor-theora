@@ -68,13 +68,13 @@ func roleAccounts(t *testing.T) {
 			writeTestFile(t, filepath.Join(p.dir, "claude-auth.json"), `{"provider":"claude","api_key":"test-key"}`)
 			available = roleProviders(ctx, p.client)
 		}
-		roles, err := runRoles(ctx, config.Roles{Implementer: role}, config.Models{}, available, failedCatalog, quietLogger())
+		roles, err := runRoles(ctx, config.Roles{Implementer: role, Librarian: role}, config.Models{}, available, failedCatalog, quietLogger())
 		designOK(t, err)
 		want := engine.Role{}
 		if connected {
 			want = engine.Role{Provider: "claude", Model: "claude-opus-5-5", Effort: "high", ContextTokens: 1000000}
 		}
-		if !reflect.DeepEqual(roles.Implementer, want) {
+		if !reflect.DeepEqual(roles.Implementer, want) || !reflect.DeepEqual(roles.Librarian, want) {
 			t.Fatal("account filtering", roles, want)
 		}
 	}
@@ -85,9 +85,11 @@ func roleCompareAccounts(t *testing.T) {
 	_, s, cfg := compareFixture(t)
 	var plan map[string]any
 	designOK(t, json.Unmarshal(comparePlanJSON("accountless", "a", "b"), &plan))
+	cfg.Roles.Reviewer = config.Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}
+	plan["grader"] = []config.Role{{Provider: "xai", Model: "grok-4.7", Effort: "high"}}
 	plan["arms"] = map[string]any{
-		"a": []config.Role{{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}},
-		"b": []config.Role{{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}},
+		"a": map[string]any{"implementer": []config.Role{{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}}},
+		"b": map[string]any{"implementer": []config.Role{{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}}},
 	}
 	catalog := func(role config.Role) (map[string]map[string]int, error) {
 		return runRoleCatalog(context.Background(), config.Roles{Implementer: role}, config.Models{}, failedCatalog, quietLogger())
@@ -104,7 +106,8 @@ func roleCompareAccounts(t *testing.T) {
 	for _, task := range tasks {
 		var meta compareTaskMeta
 		designOK(t, json.Unmarshal([]byte(task.Compare), &meta))
-		if meta.Role.Model == "" || meta.Role.ContextTokens == 0 {
+		want := map[string]string{"a": "claude-opus-5-5", "b": "gpt-6.1-sol"}[meta.Arm]
+		if meta.Role.Model != want || meta.Role.ContextTokens == 0 || meta.Reviewer.Model != "gpt-6.1-sol" || meta.Grader.Model != "grok-4.7" {
 			t.Fatal("comparison did not freeze accountless models", meta)
 		}
 	}

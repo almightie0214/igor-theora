@@ -186,6 +186,15 @@ func installHomeSaves(t *testing.T) {
 	}
 }
 
+func hostEntry(t *testing.T, name string) projectEntry {
+	path := filepath.Join(t.TempDir(), name)
+	designOK(t, os.MkdirAll(path, 0700))
+	cfg := config.Default(path, config.DefaultRoles(path))
+	designOK(t, config.SaveProject(projectConfigPath(path), cfg.Project))
+	designOK(t, projectDatabase(path))
+	return projectEntry{Name: name, Path: path}
+}
+
 func installHomeEngine(t *testing.T) {
 	h, model := newHostFixture(t)
 	ctx := contractContext(t)

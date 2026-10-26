@@ -68,6 +68,24 @@ func designRoleWindow(role config.Role, models config.Models) (config.RoleWindow
 	return config.NewRoleWindow(role, window), nil
 }
 
+func (c *consoleControl) designChoiceClose(ctx context.Context, data []byte, s *store.Store, target consoleTarget) (consoleRow, int, error) {
+	var input struct {
+		Chat   int64 `json:"chat"`
+		Source int64 `json:"source_turn_id"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	if input.Chat <= 0 || input.Source <= 0 {
+		return nil, 400, errors.New(lang.Text(lang.Current(), "chat과 source_turn_id는 양수여야 합니다"))
+	}
+	if err := s.CloseDesignChoice(ctx, input.Chat, input.Source, c.now()); err != nil {
+		return designWriteError(ctx, s, input.Chat, err)
+	}
+	c.wakeEngine(target.Path, target.Wake)
+	return consoleRow{"chat": input.Chat}, 200, nil
+}
+
 func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s *store.Store, target consoleTarget) (consoleRow, int, error) {
 	language := lang.Current()
 	var in struct {

@@ -5,8 +5,9 @@ boot('http://fixture.invalid/projects');await flush();
 
 // Product debounce advances independently of the runner's wall clock.
 let now=0;
-const scheduled=new Map(),folderReads=[],inspects=[],creates=[],answers=new Map();
-let creation=response({path:'/isolated/new'});
+const scheduled=new Map(),folderReads=[],inspects=[],creates=[],answers=new Map(),inspectAnswers=new Map();
+let creation=response({path:'/isolated/new'}),inspectValue={state:'empty',actions:{}};
+const projectAdds=[];
 function installBoundary(){
  F.context.setTimeout=(fn,ms)=>{const id={};scheduled.set(id,{fn,at:now+ms});return id;};
  F.context.clearTimeout=id=>scheduled.delete(id);
@@ -18,9 +19,11 @@ function installBoundary(){
    assert.ok(answers.has(value),'prepared folder request '+value);return await answers.get(value);
   }
   if(url.pathname==='/api/project/inspect'){
-   inspects.push(url.searchParams.get('path'));return response({state:'empty',actions:{}});
+   const value=url.searchParams.get('path');inspects.push(value);
+   return inspectAnswers.has(value)?await inspectAnswers.get(value):response(inspectValue);
   }
   if(url.pathname==='/project/folder'){creates.push(JSON.parse(options.body));return await creation;}
+  if(url.pathname==='/project/add'){projectAdds.push(JSON.parse(options.body));return failure('등록 거부');}
   return baseFetch(path,options);
  };
 }
@@ -41,7 +44,7 @@ const pathIs=value=>{assert.equal($('folder-path').textContent,value);assert.dee
 const choose=async path=>{row(path).click();await flush();pathIs(path);};
 const toggle=async path=>{const control=row(path).querySelector('[data-folder-toggle]');assert.ok(control,'expand control '+path);control.click();await flush();};
 const double=async path=>{const target=row(path).querySelector('[data-user]');target.click();target.click();target.dispatchEvent(new F.context.Event('dblclick',{bubbles:true,cancelable:true}));await flush();};
-function hold(path){let resolve;answers.set(path,new Promise(done=>resolve=done));return value=>resolve(value);}
+function hold(path,map=answers){let resolve;map.set(path,new Promise(done=>resolve=done));return value=>resolve(value);}
 async function escape(){const event=new F.context.Event('keydown',{cancelable:true});event.key='Escape';event.target=document.activeElement;F.dispatch('keydown',event);await flush();}
 async function browse(path){input('project-path',path);await advance(300);inspects.length=0;await click('folder-browse');}
 function roots(){show('/isolated','/',['A','B']);show('/','',['isolated']);wire('','',[{name:'/',path:'/'}]);}
@@ -232,4 +235,65 @@ for(const name of ['folder-new','folder-pick'])assert.equal(action(name).disable
 start=folderReads.length;assert.equal(await treeKey('ArrowDown'),true);focusedPath('/');assert.equal(folderReads.length,start);
 for(const name of ['folder-new','folder-pick'])assert.equal(action(name).disabled,false);
 await click('folder-cancel');await click('project-cancel');
-console.log('folder picker: initial chains, canonical keys, selection, keyboard navigation, cached expansion, races, creation, debounce, cancel and move passed');
+// An edit invalidates the old branch before debounce, and only that path's result permits add.
+const branchData=branch=>({state:'git',branch,head:branch,branches:[branch,'topic'],actions:{init:false,files:[]}});
+const change=(id,value)=>{const node=$(id);node.value=value;node.dispatchEvent(new F.context.Event('change',{bubbles:true}));};
+const noAdd=async()=>{const count=projectAdds.length;assert.equal(action('project-submit').disabled,true);await click('project-submit');assert.equal(projectAdds.length,count);};
+await click('project-add');await noAdd();assert.equal($('project-branch-row').hidden,true);
+inspectValue=branchData('develop');input('project-path','/isolated/A');await noAdd();await advance(300);
+change('project-branch-choice','topic');
+const finishB=hold('/isolated/B',inspectAnswers);input('project-path','/isolated/B');await noAdd();
+assert.equal($('project-branch-row').hidden,true);await advance(300);await noAdd();
+finishB(response(branchData('release')));await flush();await click('project-submit');
+assert.deepEqual(projectAdds.at(-1),{name:'B',path:'/isolated/B',branch:'release',new_branch:false});
+await click('project-cancel');inspectAnswers.clear();
+
+// Old success or failure cannot repopulate branches during debounce or after a newer result.
+for(const afterNew of [false,true])for(const oldResult of [response(branchData('old')),failure('옛 조회 실패')]){
+ await click('project-add');const finishA=hold('/isolated/A',inspectAnswers);
+ input('project-path','/isolated/A');await advance(300);input('project-path','/isolated/B');
+ if(!afterNew){finishA(oldResult);await flush();await noAdd();assert.equal($('project-status').textContent,'');}
+ inspectValue=branchData('release');await advance(300);change('project-branch-choice','topic');
+ if(afterNew){finishA(oldResult);await flush();}
+ assert.equal($('project-branch-choice').value,'topic');assert.equal($('project-error').textContent,'');
+ assert.equal($('project-status').textContent,'git 있음 · release');await click('project-submit');
+ assert.deepEqual(projectAdds.at(-1),{name:'B',path:'/isolated/B',branch:'topic',new_branch:false});
+ await click('project-cancel');inspectAnswers.clear();
+}
+// The folder picker dispatches the same path input boundary as direct editing.
+roots();await click('project-add');inspectValue=branchData('develop');
+input('project-path','/isolated/A');await advance(300);change('project-branch-choice','topic');
+show('/isolated/A','/isolated',[]);await click('folder-browse');await choose('/isolated/B');await click('folder-pick');
+assert.equal($('project-path').value,'/isolated/B');await noAdd();
+const finishFolder=hold('/isolated/B',inspectAnswers);await advance(300);await noAdd();
+finishFolder(failure('현재 경로 조회 실패'));await flush();await noAdd();assert.match($('project-status').textContent,/현재 경로 조회 실패/);
+inspectAnswers.clear();input('project-path','/isolated/B');inspectValue=branchData('release');await advance(300);
+await click('project-submit');assert.deepEqual(projectAdds.at(-1),{name:'B',path:'/isolated/B',branch:'release',new_branch:false});
+await click('project-cancel');
+
+// Branch choices are the local list, with the inspected default and an explicit new-name path.
+await click('project-add');
+inspectValue={state:'git',branch:'develop',head:'develop',branches:['develop','topic'],actions:{init:false,files:[]}};
+input('project-path','/isolated/repo');await advance(300);
+assert.equal($('project-branch-choice').hidden,false);
+assert.deepEqual($('project-branch-choice').options.map(option=>option.value),['develop','topic','']);
+assert.equal($('project-branch-choice').value,'develop');assert.equal($('project-branch-name-row').hidden,true);
+change('project-branch-choice','topic');await click('project-submit');
+assert.deepEqual(projectAdds.at(-1),{name:'repo',path:'/isolated/repo',branch:'topic',new_branch:false});
+assert.equal($('project-dialog').open,true);assert.equal($('project-branch-choice').value,'topic');assert.match($('project-error').textContent,/등록 거부/);
+change('project-branch-choice','');assert.equal($('project-branch-name-row').hidden,false);
+const addCount=projectAdds.length;await click('project-submit');assert.equal(projectAdds.length,addCount);assert.match($('project-error').textContent,/브랜치 이름/);
+input('project-branch-name','theora-main');await click('project-submit');
+assert.deepEqual(projectAdds.at(-1),{name:'repo',path:'/isolated/repo',branch:'theora-main',new_branch:true});
+assert.equal($('project-branch-name').value,'theora-main');
+inspectValue={state:'empty',branch:'main',head:'',branches:[],actions:{init:true,files:[]}};
+input('project-path','/isolated/empty');await advance(300);
+assert.equal($('project-branch-choice').hidden,true);assert.equal($('project-branch-name').value,'main');
+input('project-branch-name','start');await click('project-submit');
+assert.deepEqual(projectAdds.at(-1),{name:'empty',path:'/isolated/empty',branch:'start',new_branch:false});
+const clone=document.querySelector('#project-start input[value="clone"]');clone.checked=true;
+clone.dispatchEvent(new F.context.Event('change',{bubbles:true}));
+assert.equal($('project-branch-row').hidden,true);input('project-clone','https://example.invalid/repo.git');
+await click('project-submit');assert.deepEqual(projectAdds.at(-1),{name:'empty',path:'/isolated/empty',clone:'https://example.invalid/repo.git'});
+await click('project-cancel');
+console.log('folder picker: navigation, races, creation, cancel, move and project branch choices passed');

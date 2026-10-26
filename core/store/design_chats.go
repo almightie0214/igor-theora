@@ -11,7 +11,7 @@ import (
 
 const DesignGoal = "theora-designer"
 const DesignTask = "designer"
-const reservedGoals = "('theora-briefer','theora-babysitter','theora-designer','theora-retro','theora-lanes','theora-check')"
+const reservedGoals = "('theora-briefer','theora-babysitter','theora-designer','theora-retro','theora-lanes','theora-check','theora-wiki')"
 
 var (
 	ErrDesignTurnPending  = errors.New("design turn is pending")
@@ -23,7 +23,8 @@ type DesignChat struct {
 	Model                                                 string
 	ID, Revision, GoalSeq                                 int64
 	Title, DraftID, DraftTitle, GoalID, Error, Kind, Mode string
-	Checkpoint                                            string
+	Checkpoint, Preview                                   string
+	PreviewMine                                           bool
 	CheckpointTainted                                     bool
 	Draft                                                 []byte
 	Folders                                               []string
@@ -35,17 +36,17 @@ type DesignChat struct {
 }
 
 type DesignTurn struct {
-	ID, ChatID, RunID                  int64
-	Kind, Text, Answer, Notice, Error  string
-	CreatedAt, AnsweredAt, CompactedAt time.Time
-	Uncached, Cached, Output           int
-	Model, AnsweredModel               string
-	ContextUsed, ContextWindow         int64
-	Attachments                        []DesignAttachmentInfo
-	DraftAction                        *DraftAction
-	Decision, Answers                  json.RawMessage
-	AcceptsChoices                     bool
-	Unread                             bool
+	ID, ChatID, RunID                                  int64
+	Kind, Text, Answer, Notice, Error                  string
+	CreatedAt, AnsweredAt, CompactedAt, ChoiceClosedAt time.Time
+	Uncached, Cached, Output                           int
+	Model, AnsweredModel                               string
+	ContextUsed, ContextWindow                         int64
+	Attachments                                        []DesignAttachmentInfo
+	DraftAction                                        *DraftAction
+	Decision, Answers                                  json.RawMessage
+	AcceptsChoices                                     bool
+	Unread                                             bool
 }
 
 type DesignTurnInput struct {
@@ -204,7 +205,7 @@ func checkDesignTurnInput(input DesignTurnInput) error {
 }
 
 func designChatForWrite(ctx context.Context, tx *sql.Tx, id int64) (DesignChat, error) {
-	return scanDesignChat(tx.QueryRowContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id WHERE c.id=?`, id))
+	return scanDesignChat(tx.QueryRowContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id WHERE c.id=?`, id), false)
 }
 
 func (s *Store) PendingDesignTurn(ctx context.Context) (*DesignTurn, error) {
@@ -406,10 +407,18 @@ const designChatColumns = `c.model,c.kind,c.id,c.title,c.draft,c.draft_revision,
  CASE WHEN c.kind='telegram' THEN 0 ELSE (SELECT count(*) FROM design_turns t WHERE t.chat_id=c.id AND t.unread=1 AND t.error='') END,
  CASE WHEN c.kind='telegram' THEN 0 ELSE (SELECT count(*) FROM design_turns t WHERE t.chat_id=c.id AND t.unread=1 AND t.error<>'') END`
 
-func scanDesignChat(row interface{ Scan(...any) error }) (DesignChat, error) {
+const designChatPreviewColumns = `,
+ COALESCE((SELECT substr(CASE WHEN COALESCE(t.answer,'')<>'' THEN t.answer WHEN t.error<>'' THEN t.error ELSE t.text END,1,1000) FROM design_turns t WHERE t.chat_id=c.id AND t.delivery<>'cancelled' ORDER BY t.id DESC LIMIT 1),''),
+ COALESCE((SELECT COALESCE(t.answer,'')='' AND t.error='' FROM design_turns t WHERE t.chat_id=c.id AND t.delivery<>'cancelled' ORDER BY t.id DESC LIMIT 1),0)`
+
+func scanDesignChat(row interface{ Scan(...any) error }, preview bool) (DesignChat, error) {
 	var c DesignChat
 	var draft, created, updated, registered, folders string
-	err := row.Scan(&c.Model, &c.Kind, &c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Running, &c.Error, &c.PendingChoiceID, &c.Mode, &folders, &c.Checkpoint, &c.CheckpointTainted, &c.UnreadAnswers, &c.UnreadErrors)
+	fields := []any{&c.Model, &c.Kind, &c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Running, &c.Error, &c.PendingChoiceID, &c.Mode, &folders, &c.Checkpoint, &c.CheckpointTainted, &c.UnreadAnswers, &c.UnreadErrors}
+	if preview {
+		fields = append(fields, &c.Preview, &c.PreviewMine)
+	}
+	err := row.Scan(fields...)
 	if err != nil {
 		return c, err
 	}
@@ -434,14 +443,14 @@ func scanDesignChat(row interface{ Scan(...any) error }) (DesignChat, error) {
 }
 
 func (s *Store) DesignChats(ctx context.Context) ([]DesignChat, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id ORDER BY c.updated_at DESC,c.id DESC`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+designChatColumns+designChatPreviewColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id ORDER BY c.updated_at DESC,c.id DESC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	chats := []DesignChat{}
 	for rows.Next() {
-		c, err := scanDesignChat(rows)
+		c, err := scanDesignChat(rows, true)
 		if err != nil {
 			return nil, err
 		}
@@ -456,7 +465,7 @@ func (s *Store) DesignChat(ctx context.Context, id int64) (chat DesignChat, turn
 		return chat, nil, err
 	}
 	defer rollback(tx, &err)
-	chat, err = scanDesignChat(tx.QueryRowContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id WHERE c.id=?`, id))
+	chat, err = scanDesignChat(tx.QueryRowContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id WHERE c.id=?`, id), false)
 	if err != nil {
 		return chat, nil, err
 	}
@@ -485,8 +494,10 @@ func (s *Store) DesignChatSnapshot(ctx context.Context, id int64) (chat DesignCh
 	return chat, turns, tx.Commit()
 }
 
+const designTurnColumns = `t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),t.notice,COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END,COALESCE(t.decision,''),t.accepts_choices,COALESCE(t.compacted_at,''),t.unread,COALESCE(t.answers,''),COALESCE(t.choice_closed_at,'')`
+
 func designTurns(ctx context.Context, q designQuery, where string, args ...any) ([]DesignTurn, error) {
-	rows, err := q.QueryContext(ctx, `SELECT t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),t.notice,COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END,COALESCE(t.decision,''),t.accepts_choices,COALESCE(t.compacted_at,''),t.unread,COALESCE(t.answers,'') FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
+	rows, err := q.QueryContext(ctx, `SELECT `+designTurnColumns+` FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -494,22 +505,22 @@ func designTurns(ctx context.Context, q designQuery, where string, args ...any) 
 	turns := []DesignTurn{}
 	for rows.Next() {
 		var t DesignTurn
-		var created, answered, result, decision, compacted, answers string
-		if err := rows.Scan(&t.ID, &t.ChatID, &t.Kind, &t.Text, &created, &t.RunID, &t.Answer, &t.Notice, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result, &decision, &t.AcceptsChoices, &compacted, &t.Unread, &answers); err != nil {
+		var created, answered, result, decision, compacted, answers, closed string
+		if err := rows.Scan(&t.ID, &t.ChatID, &t.Kind, &t.Text, &created, &t.RunID, &t.Answer, &t.Notice, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result, &decision, &t.AcceptsChoices, &compacted, &t.Unread, &answers, &closed); err != nil {
 			return nil, err
 		}
 		t.CreatedAt, err = time.Parse(time.RFC3339, created)
 		if err != nil {
 			return nil, err
 		}
-		if answered != "" {
-			t.AnsweredAt, err = time.Parse(time.RFC3339, answered)
-			if err != nil {
-				return nil, err
+		for _, entry := range []struct {
+			text   string
+			target *time.Time
+		}{{answered, &t.AnsweredAt}, {compacted, &t.CompactedAt}, {closed, &t.ChoiceClosedAt}} {
+			if entry.text == "" {
+				continue
 			}
-		}
-		if compacted != "" {
-			t.CompactedAt, err = time.Parse(time.RFC3339, compacted)
+			*entry.target, err = time.Parse(time.RFC3339, entry.text)
 			if err != nil {
 				return nil, err
 			}

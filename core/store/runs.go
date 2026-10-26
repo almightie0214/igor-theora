@@ -59,8 +59,8 @@ func checkRunStage(run Run) error {
 	if run.Stage == "goal_review" {
 		return fmt.Errorf("Goal review requires StartGoalReviewRun to pin design")
 	}
-	if run.Attempt < 0 || (run.Attempt == 0 && !map[string]bool{"maestro": true, "brief": true, "watch": true, "curate": true, "design": true, "retro": true, "design_review": true, "check": true}[run.Stage]) || run.Round < 0 {
-		return fmt.Errorf("start run requires positive attempt (maestro, brief, watch, curate, design, retro, design_review and check may use zero) and nonnegative round")
+	if run.Attempt < 0 || (run.Attempt == 0 && !map[string]bool{"maestro": true, "brief": true, "watch": true, "curate": true, "design": true, "retro": true, "design_review": true, "check": true, "wiki": true}[run.Stage]) || run.Round < 0 {
+		return fmt.Errorf("start run requires positive attempt (maestro, brief, watch, curate, design, retro, design_review, check and wiki may use zero) and nonnegative round")
 	}
 	return nil
 }
@@ -184,6 +184,9 @@ func (s *Store) Runs(ctx context.Context, ref graph.TaskRef, attempt *int) ([]Ru
 	}
 	start, onlyInterrupted := 0, true
 	for i, run := range runs {
+		if run.Stage == "grade" {
+			continue
+		}
 		if run.Stage == "prepare" && !onlyInterrupted {
 			start, onlyInterrupted = i, true
 		}

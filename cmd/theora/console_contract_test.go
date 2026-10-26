@@ -177,13 +177,22 @@ func caseConsoleRoutesAndHeaders(t *testing.T) {
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
-	for _, path := range []string{"/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/theme", "/static/theme.js", "/static/console.css", "/static/console.js", "/static/views.js", "/api/snapshot", "/api/done", "/api/task/g/t", "/api/log/g/t", "/api/usage", "/api/quotas", "/api/settings"} {
+	for _, path := range []string{"/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/theme", "/static/theme.js", "/static/pipette.svg", "/static/console.css", "/static/console.js", "/static/views.js", "/api/snapshot", "/api/done", "/api/task/g/t", "/api/log/g/t", "/api/usage", "/api/quotas", "/api/settings"} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 			out := httptest.NewRecorder()
 			handler.ServeHTTP(out, req)
 			if out.Code != 200 || out.Header().Get("Content-Security-Policy") != "default-src 'self'" || out.Header().Get("Cache-Control") != "no-store" {
 				t.Fatalf("%d %s %v", out.Code, out.Body, out.Header())
+			}
+			if path == "/static/pipette.svg" {
+				want, err := consoleFiles.ReadFile("console/pipette.svg")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if out.Header().Get("Content-Type") != "image/svg+xml" || out.Body.String() != string(want) {
+					t.Fatalf("%q body %q want %q", out.Header().Get("Content-Type"), out.Body.String(), want)
+				}
 			}
 			req.Method = "POST"
 			allow := "GET"
@@ -205,7 +214,7 @@ func caseConsoleRoutesAndHeaders(t *testing.T) {
 			}
 		})
 	}
-	for _, path := range []string{"/settings/nope", "/static/index.html", "/static/../ui.go", "/api/nope", "/api/task/g/t/extra", "/tasks/extra"} {
+	for _, path := range []string{"/settings/nope", "/static/nope.svg", "/static/index.html", "/static/../ui.go", "/api/nope", "/api/task/g/t/extra", "/tasks/extra"} {
 		req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 		out := httptest.NewRecorder()
 		handler.ServeHTTP(out, req)

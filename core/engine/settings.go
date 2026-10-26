@@ -17,7 +17,7 @@ type Settings struct {
 }
 
 func validateSettings(s Settings) error {
-	for name, role := range map[string]Role{"implementer": s.Roles.Implementer, "reviewer": s.Roles.Reviewer, "maestro": s.Roles.Maestro, "briefer": s.Roles.Briefer, "curator": s.Roles.Curator, "retro": s.Roles.Retro, "checker": s.Roles.Checker} {
+	for name, role := range map[string]Role{"implementer": s.Roles.Implementer, "reviewer": s.Roles.Reviewer, "maestro": s.Roles.Maestro, "briefer": s.Roles.Briefer, "curator": s.Roles.Curator, "retro": s.Roles.Retro, "checker": s.Roles.Checker, "librarian": s.Roles.Librarian} {
 		if role.Model != "" && role.ContextTokens <= 0 {
 			return fmt.Errorf("engine role %s ContextTokens must be positive", name)
 		}
@@ -48,6 +48,10 @@ func (e *Engine) attemptSettings(ctx context.Context, a *attemptState) Settings 
 			return *s
 		}
 	}
+	return e.contextSettings(ctx)
+}
+
+func (e *Engine) contextSettings(ctx context.Context) Settings {
 	if s, ok := ctx.Value(modelSettingsKey{}).(Settings); ok {
 		return s
 	}

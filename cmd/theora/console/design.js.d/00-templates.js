@@ -26,7 +26,7 @@ const accept='image/png,image/jpeg,text/*,.md,.go,.js,.ts,.json,.yaml,.yml,.toml
 const size=n=>n>=1048576?(n/1048576).toFixed(1)+' MiB':(n/1024).toFixed(1)+' KiB';
 const foldAttrs=(key,label)=>`data-fold="${V.esc(key)}" data-fold-label="${V.esc(label)}"`;
 function modelTools() {
- return `<div id="design-model-tools" class="design-model-tools" ${foldAttrs('model',t('모델·추론'))}><button id="design-fast" class="icon-btn" aria-label="${t("빠른 모드")}" aria-pressed="false" aria-describedby="design-fast-note">${V.icons.zap}<small id="design-fast-note" hidden></small></button><button id="design-model" aria-label="${t("모델")}" aria-haspopup="listbox" aria-expanded="false"></button><input id="design-effort" type="hidden"><div class="design-reasoning effort-control"><small>${t("추론")}</small><input id="design-reasoning" type="range" min="0" step="1" aria-label="${t("추론 강도")}" aria-describedby="design-effort-note" list="design-effort-ticks"><datalist id="design-effort-ticks"></datalist><small id="design-effort-note"></small></div></div>`;
+ return `<div id="design-model-tools" class="design-model-tools" ${foldAttrs('model',t('모델·추론'))}><button id="design-fast" class="icon-btn" aria-label="${t("빠른 모드")}" aria-pressed="false" aria-describedby="design-fast-note">${V.icons.zap}<small id="design-fast-note" hidden></small></button><button id="design-model" aria-label="${t("모델")}" aria-haspopup="listbox" aria-expanded="false"></button><input id="design-effort" type="hidden"></div>`;
 }
 const projectPath=(path,source)=>source?path+(path.includes('?')?'&':'?')+'project='+encodeURIComponent(source):path;
 const chatPath=(id,source)=>'/design'+(id?'/'+id:'')+(source?'?source='+encodeURIComponent(source):'');
@@ -40,7 +40,7 @@ function composer() {
 <div id="design-tools" class="design-compose-tools"><input id="design-file-input" type="file" multiple accept="${accept}" hidden>
 <div id="design-context" class="context-meter" tabindex="0"><span class="context-line"><span class="context-label">${t("컨텍스트")}</span><strong class="context-value"></strong><span class="context-percent"></span></span><span class="context-track" aria-hidden="true"><span class="context-fill"></span></span></div>
 ${modelTools()}
-<div id="design-model-menu" popover="auto" hidden><input id="design-model-search" class="menu-search" type="search" role="combobox" aria-label="${t("모델 검색")}" aria-autocomplete="list" aria-expanded="true" aria-controls="design-model-list"><div id="design-model-list" role="listbox" aria-label="${t("모델")}"></div></div></div><small id="design-model-note" role="status"></small>`;
+<div id="design-model-menu" popover="auto" hidden><div class="design-reasoning effort-control"><small>${t("추론")}</small><input id="design-reasoning" type="range" min="0" step="1" aria-label="${t("추론 강도")}" aria-describedby="design-effort-note" list="design-effort-ticks"><datalist id="design-effort-ticks"></datalist><small id="design-effort-note"></small></div><input id="design-model-search" class="menu-search" type="search" role="combobox" aria-label="${t("모델 검색")}" aria-autocomplete="list" aria-expanded="true" aria-controls="design-model-list"><div id="design-model-list" role="listbox" aria-label="${t("모델")}"></div></div></div><small id="design-model-note" role="status"></small>`;
 }
 
 function chatBadge(c,open) {
@@ -116,7 +116,11 @@ function decisionCard(turn,answers,pending,source) {
   body=choiceAnswerLines(answer.text,d.questions.map(q=>q.title)).map(line=>`<p data-user class="design-choice-answer">✓ ${V.esc(line)}</p>`).join('');
   body+=`<div class="design-files">${attachments(answer.attachments,source)}</div><div class="design-choice-meta">${timeMark(answer.created_at)}<small class="design-choice-reply">${t("결정 카드에 답함")}</small><small class="small-label" data-delivery="${answer.id}" role="status"></small></div>`;
  }
- else if(pending) body=`<div class="design-choice-questions">${d.questions.map(choiceQuestion).join('')}</div><div class="design-choice-foot" hidden><small data-choice-status role="status"></small><p data-choice-error class="error-text" role="alert"></p></div>`;
+ else if(turn.choice_closed_at) {
+  cls+=' design-choice-closed';
+  body=d.questions.map(q=>`<h3>${V.esc(q.title)}</h3>`).join('')+`<div class="design-choice-meta">${timeMark(turn.choice_closed_at)}<small class="design-choice-reply">${t("닫음")}</small></div>`;
+ }
+ else if(pending) body=`<button class="icon-btn design-choice-close" data-choice-close aria-label="${t("결정 카드 닫기")}" data-tip="${t("결정 카드 닫기")}">${V.icons.x}</button><div class="design-choice-questions">${d.questions.map(choiceQuestion).join('')}</div><div class="design-choice-foot" hidden><small data-choice-status role="status"></small><p data-choice-error class="error-text" role="alert"></p></div>`;
  else body=d.questions.map(q=>`<h3>${V.esc(q.title)}</h3>`).join('');
  return `<section class="${cls}" data-choice="${turn.id}" aria-label="${t("결정 질문")}">${body}</section>`;
 }

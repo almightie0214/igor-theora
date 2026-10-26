@@ -45,18 +45,25 @@ func consoleExecutionDecode(data []byte) (consoleExecutionInput, error) {
 	if input.Project == "" || input.Target == nil || input.Expected == nil || *input.Expected < 0 {
 		return input, errors.New("project, target and nonnegative expected_generation are required")
 	}
-	if input.Action == "auto" {
-		if input.Scope != "project" || *input.Target != "" || input.Enabled == nil {
-			return input, errors.New("auto requires project scope, empty target and enabled boolean")
-		}
-	} else if (input.Action != "start" && input.Action != "stop") || input.Enabled != nil {
-		return input, errors.New("invalid execution action or enabled field")
+	if err := consoleExecutionAction(input); err != nil {
+		return input, err
 	}
 	_, err := graph.ExecutionScope(nil, nil, input.Scope, *input.Target, false)
 	if errors.Is(err, graph.ErrExecutionTargetUnknown) {
 		err = nil // Existence is checked in the destination transaction.
 	}
 	return input, err
+}
+
+func consoleExecutionAction(input consoleExecutionInput) error {
+	if input.Action == "auto" {
+		if input.Scope != "project" || *input.Target != "" || input.Enabled == nil {
+			return errors.New("auto requires project scope, empty target and enabled boolean")
+		}
+	} else if (input.Action != "start" && input.Action != "stop" && input.Action != "restart") || (input.Action == "restart" && input.Scope != "task") || input.Enabled != nil {
+		return errors.New("invalid execution action or enabled field")
+	}
+	return nil
 }
 
 // encoding/json keeps the last duplicate; reject repeated fields, including generation.

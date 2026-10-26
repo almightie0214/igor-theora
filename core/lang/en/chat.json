@@ -1,4 +1,8 @@
 {
+  "chat과 source_turn_id는 양수여야 합니다": "chat and source_turn_id must be positive",
+  "결정 카드 닫기": "Close decision card",
+  "결정 카드 닫는 중…": "Closing decision card…",
+  "닫음": "Closed",
   "Goal {0} 확인": "View Goal {0}",
   "입력 {0} (캐시 {1}) · 출력 {2}": "Input {0} (cached {1}) · Output {2}",
   "새 대화": "New chat",
@@ -15,6 +19,7 @@
   "빠른 모드": "Fast mode",
   "추론": "Reasoning",
   "추론 강도": "Reasoning effort",
+  "모델 {0} · 추론 {1}": "Model {0} · Reasoning {1}",
   "수정 닫기": "Close edit",
   "파일 첨부": "Attach file",
   "메시지 (32 KiB)": "Message (32 KiB)",

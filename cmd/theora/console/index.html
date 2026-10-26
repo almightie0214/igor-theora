@@ -26,7 +26,7 @@
 <a title="{{t "Task 보드"}}" href="/tasks"><span class="icon" data-icon="board"></span><span>{{t "Task 보드"}}</span></a>
 <a title="{{t "작업 이력"}}" href="/done"><span class="icon" data-icon="check"></span><span>{{t "작업 이력"}}</span></a>
 
-<a title="{{t "대화"}}" href="/design"><span class="nav-icon"><span class="icon" data-icon="chat"></span><span class="unread-count" data-design-unread aria-hidden="true" hidden></span></span><span>{{t "대화"}}</span></a>
+<a title="{{t "대화"}}" href="/design"><span class="nav-icon"><span class="icon" data-icon="chat"></span><span data-design-choice aria-hidden="true" hidden></span><span class="unread-count" data-design-unread aria-hidden="true" hidden></span></span><span>{{t "대화"}}</span></a>
 <a title="{{t "사용량"}}" href="/usage"><span class="icon" data-icon="chart"></span><span>{{t "사용량"}}</span></a>
 <a title="{{t "비교"}}" href="/compare"><span class="icon" data-icon="compare"></span><span>{{t "비교"}}</span></a>
 <a title="{{t "설정"}}" href="/settings"><span class="icon" data-icon="settings"></span><span>{{t "설정"}}</span></a>
@@ -51,11 +51,15 @@
 <span id="engine-actions"></span>
 <button id="toolbar-more" class="icon-btn" type="button" aria-label="{{t "더 보기"}}" aria-haspopup="menu" aria-expanded="false" aria-controls="toolbar-menu" hidden><span class="icon" data-icon="more"></span></button>
 <div id="top-right">
-<button id="app-install" class="icon-btn" type="button" aria-label="{{t "앱으로 설치"}}" data-tip="{{t "앱으로 설치"}}" hidden><span class="icon" data-icon="download"></span></button>
 <button id="language" class="icon-btn" type="button" aria-label="{{t "언어"}}" aria-haspopup="menu" aria-expanded="false" aria-controls="language-menu" popovertarget="language-menu"><span class="icon" data-icon="globe"></span></button>
 <button id="theme" class="icon-btn" type="button" aria-label="{{t "테마"}}" popovertarget="theme-menu"><span class="icon" data-icon="moon"></span></button>
 <button id="engine" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="engine-menu"></button>
 <button id="bell" class="icon-btn" type="button" aria-label="{{t "받은편지함"}}" aria-expanded="false"><span class="icon" data-icon="bell"></span><span id="inbox-count">0</span></button>
+<div id="window-controls" hidden>
+<button id="window-minimize" class="icon-btn" type="button" aria-label="{{t "최소화"}}" data-tip="{{t "최소화"}}"><span class="icon" data-icon="minimize"></span></button>
+<button id="window-maximize" class="icon-btn" type="button" aria-label="{{t "최대화"}}" data-tip="{{t "최대화"}}"><span class="icon" data-icon="maximize"></span></button>
+<button id="window-close" class="icon-btn" type="button" aria-label="{{t "닫기"}}" data-tip="{{t "닫기"}}"><span class="icon" data-icon="close"></span></button>
+</div>
 </div>
 </div>
 </header>
@@ -76,7 +80,7 @@
 </aside>
 </div>
 <nav id="bottom-tabs" aria-label="{{t "탐색"}}">
-<a href="/tasks"><span class="icon" data-icon="board"></span>{{t "Task 보드"}}</a><a href="/done"><span class="icon" data-icon="check"></span>{{t "작업 이력"}}</a><a href="/design"><span class="nav-icon"><span class="icon" data-icon="chat"></span><span class="unread-count" data-design-unread aria-hidden="true" hidden></span></span>{{t "대화"}}</a><a href="/projects"><span class="icon" data-icon="folder"></span>{{t "프로젝트"}}</a><button id="bottom-more" class="icon-btn" aria-label="{{t "탐색 더 보기"}}" aria-expanded="false" popovertarget="bottom-menu"><span class="icon" data-icon="more"></span></button>
+<a href="/tasks"><span class="icon" data-icon="board"></span>{{t "Task 보드"}}</a><a href="/done"><span class="icon" data-icon="check"></span>{{t "작업 이력"}}</a><a href="/design"><span class="nav-icon"><span class="icon" data-icon="chat"></span><span data-design-choice aria-hidden="true" hidden></span><span class="unread-count" data-design-unread aria-hidden="true" hidden></span></span>{{t "대화"}}</a><a href="/projects"><span class="icon" data-icon="folder"></span>{{t "프로젝트"}}</a><button id="bottom-more" class="icon-btn" aria-label="{{t "탐색 더 보기"}}" aria-expanded="false" popovertarget="bottom-menu"><span class="icon" data-icon="more"></span></button>
 </nav>
 </div>
 <div id="bottom-menu" popover aria-label="{{t "탐색 더 보기"}}"><a href="/usage">{{t "사용량"}}</a><a href="/compare">{{t "비교"}}</a><a href="/settings">{{t "설정"}}</a><button id="bottom-quota" class="small-label">{{t "사용현황"}}</button><div id="phone-quota"></div></div>

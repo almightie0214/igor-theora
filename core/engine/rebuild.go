@@ -179,7 +179,12 @@ func (e *Engine) collectBuild(ctx context.Context) error {
 }
 
 func (e *Engine) readWorkersActive() bool {
-	return e.maestro != nil || e.approved != nil || e.goalReview != nil || e.brief != nil || len(e.designers) > 0 || e.retro != nil || e.check != nil || e.cardSync != nil
+	for _, slot := range e.backgroundSlots() {
+		if slot != &e.curator && *slot != nil {
+			return true
+		}
+	}
+	return len(e.designers) > 0
 }
 
 func (e *Engine) waitingRuns() []int64 {
@@ -191,10 +196,7 @@ func (e *Engine) waitingRuns() []int64 {
 		}
 		worker.mu.Unlock()
 	}
-	workers := []*backgroundJob{e.maestro, e.approved, e.goalReview, e.brief, e.retro, e.check}
-	for _, worker := range e.designers {
-		workers = append(workers, worker)
-	}
+	workers := e.backgroundWorkers()
 	for _, worker := range workers {
 		if worker == nil {
 			continue

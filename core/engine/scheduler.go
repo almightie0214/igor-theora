@@ -59,7 +59,7 @@ func (e *Engine) schedule(ctx context.Context) error {
 		return err
 	}
 	e.advanceLocal(ctx)
-	if _, err := e.syncGoalDesigns(ctx); err != nil {
+	if err := e.syncDocuments(ctx); err != nil {
 		return err
 	}
 	if err := e.checkRebuild(ctx); err != nil {
@@ -135,13 +135,12 @@ func (e *Engine) startAncillary(ctx context.Context) error {
 	if !e.ctl.ancillary() {
 		return nil
 	}
-	if err := e.startRetro(ctx); err != nil {
-		return err
+	for _, start := range []func(context.Context) error{e.startRetro, e.startCheck, e.startGrade, e.startWiki, e.startMaestro} {
+		if err := start(ctx); err != nil {
+			return err
+		}
 	}
-	if err := e.startCheck(ctx); err != nil {
-		return err
-	}
-	return e.startMaestro(ctx)
+	return nil
 }
 
 func touchWaitsAfterAdmit(candidates []graph.TaskRef, occupied []graph.Task, started func(graph.TaskRef) bool, shared []string) map[string][]string {
@@ -387,7 +386,7 @@ func (e *Engine) collectCompleted(ctx context.Context) error {
 	if err := e.collect(ctx); err != nil {
 		return err
 	}
-	for _, slot := range []**backgroundJob{&e.brief, &e.cardSync, &e.retro, &e.check, &e.maestro, &e.approved, &e.goalReview, &e.curator} {
+	for _, slot := range e.backgroundSlots() {
 		if err := collectBackground(slot); err != nil {
 			return err
 		}
@@ -593,10 +592,7 @@ func (e *Engine) stop(parent context.Context) error {
 func (e *Engine) stopWorkers(ctx context.Context) error {
 	joinCaches := e.cancelChatCaches()
 	joinTaskCaches := e.cancelTaskCaches()
-	reads := []*backgroundJob{e.maestro, e.approved, e.brief, e.curator, e.goalReview, e.retro, e.check, e.cardSync}
-	for _, j := range e.designers {
-		reads = append(reads, j)
-	}
+	reads := e.backgroundWorkers()
 	for _, j := range reads {
 		if j != nil {
 			j.cancel()

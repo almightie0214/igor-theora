@@ -39,6 +39,11 @@ func lanesRef() graph.TaskRef { return graph.TaskRef{GoalID: store.LanesGoal, ID
 
 func (e *Engine) bindLanes(spec *agent.Spec, a *attemptState, s Settings) {
 	spec.Delegate = func(ctx context.Context, lanes []agent.Lane) (string, error) { return e.delegate(ctx, a, lanes, s) }
+	for _, name := range spec.Without {
+		if name == "delegate" {
+			spec.Delegate = nil
+		}
+	}
 	spec.Join = func(ctx context.Context) (string, error) { return joinLanes(ctx, a) }
 	spec.Close = func() { closeLanes(a) }
 	spec.Locked = func(rel string) bool { return lockedLane(a, rel) }
@@ -140,7 +145,7 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 	spec.CheckSubmit, spec.SubmitNotice, spec.Delegate, spec.Join, spec.Close = nil, nil, nil, nil, nil
 	spec.Lane = true
 	spec.Limits = agent.Limits{MaxTotalTokens: s.Limits.MaxTotalTokens, CompactionPercent: s.Limits.CompactionPercent, MaxRunDuration: s.Limits.MaxRunDuration, NoProgressWindow: s.Limits.NoProgressWindow, RunTimeout: s.Limits.RunTimeout}
-	provider := e.attemptProvider(a, "implementer")
+	provider := e.attemptProvider(a, "implementer", s)
 	provider.run = lane.runID
 	spec.Provider = provider
 	spec.Logger = e.deps.Logger.With("task", a.task.GoalID+"/"+a.task.ID, "run", lane.runID, "stage", a.stage)

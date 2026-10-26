@@ -6,7 +6,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 ### 10.1 명령과 인자
 
-기본 프로젝트는 cwd이며 `--project <path>`로 바꾼다. `.theora/config/theora.json`을 읽는 명령과 달리 `project add`·`project list`·`project remove`·`project rename`·`project path`·`run`·`login`·`logout`·`version`·`gate`·`uicheck`는 프로젝트 설정 없이 동작한다. `run`은 cwd·프로젝트 설정과 무관하게 홈의 단일 엔진을 켠다. 로그인·로그아웃은 프로젝트 밖에서도 홈 `~/.theora/config`에 자격을 쓰고 홈 엔진 endpoint에 wake를 보낸다. `events compact`는 대상 DB를 직접 열며, DB가 없으면 새로 만들지 않고 exit 1이다. 명령에 맞지 않는 플래그·인자 수는 exit 2다 (`cmd/theora/main.go`의 `dispatch`, `validateArguments`, `flagAllowed`).
+기본 프로젝트는 cwd이며 `--project <path>`로 바꾼다. `.theora/config/theora.json`을 읽는 명령과 달리 `project add`·`project list`·`project remove`·`project rename`·`project path`·`run`·`login`·`logout`·`window`·`version`·`gate`·`uicheck`는 프로젝트 설정 없이 동작한다. `run`은 cwd·프로젝트 설정과 무관하게 홈의 단일 엔진을 켠다. 로그인·로그아웃은 프로젝트 밖에서도 홈 `~/.theora/config`에 자격을 쓰고 홈 엔진 endpoint에 wake를 보낸다. `events compact`는 대상 DB를 직접 열며, DB가 없으면 새로 만들지 않고 exit 1이다. 명령에 맞지 않는 플래그·인자 수는 exit 2다 (`cmd/theora/main.go`의 `dispatch`, `validateArguments`, `flagAllowed`).
 
 **인자 없는 Windows 실행.** 프로젝트 설정·cwd와 무관하게 앱을 연다. 자기 프로세스만 붙은 콘솔(더블클릭)이면 숨기고 연결은 유지하여 자식이 물려받게 하며, 터미널에서 실행했으면 숨기지 않는다. 다른 OS는 사용법 오류 exit 2다. 나머지 시작 실패는 현재 언어의 안내 대화상자와 exit 1로 알린다.
 
@@ -15,7 +15,15 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 3. 공유 `127.0.0.1:7470`의 `/run`에서 200과 `Theora-Execution-Control: 1`을 확인한다. 지원 UI가 있으면 시작 프로젝트가 달라도 재사용한다. `Theora-Binary`가 자기 실행 경로와 다르면 그 경로를 담은 종료·재실행 안내 후 끝내며 엔진 요청·창 열기는 하지 않는다. 경로는 symlink를 해소한 절대 경로로 Windows에서 대소문자를 무시해 비교하고, 헤더가 없는 UI는 재사용한다. 알 수 없는 서비스가 포트를 쓰면 안내하고 아무것도 띄우지 않는다.
 4. UI가 없으면 자기 실행 파일의 `ui --project <시작 프로젝트>`를 숨은 새 콘솔로 한 번 띄운다(환경·cwd·로그는 §15.6). 지원 응답까지 15초 기다리고, 넘기면 `ui.log` 경로를 안내하며 엔진 요청은 하지 않는다.
 5. `/api/projects`의 홈 엔진 관측이 명시적 `stopped`로 확인되면 본문 `{}`와 Origin `http://127.0.0.1:7470`으로 `POST /engine/start`를 한 번 보낸다. 409(이미 켜짐)도 성공이다. HTTP 200만으로 관측 성공을 판단하지 않는다. 엔진 관측 행의 오류·알 수 없는 상태 또는 유효한 관측 부재는 진단과 exit 1로 끝내며 엔진 요청·창 열기를 하지 않는다. 관측 부재에서는 응답에 실린 출처·등록 목록의 읽기 진단을 유지한다. 다른 출처를 읽지 못했어도 유효한 홈 관측이 있으면 그 상태를 사용한다. `running`·`restarting`이면 시작 요청 없이 창만 연다. 플래그 없는 냉기동이 선택·자동시작을 비우므로 Task는 시작하지 않는다(§15.1의 냉기동과 §15.2의 빠른 실패 수정 Goal 정책은 유지한다).
-6. 기존 브라우저 탐색이 고른 Chrome·Edge의 현재 프로필에 콘솔 앱이 설치돼 있으면 `--profile-directory=<현재 프로필> --app-id=<앱 id>`로, 아니면 `--app=http://127.0.0.1:7470/`로 띄운다. 트레이의 앱 열기도 같은 경계를 쓴다. 사용자 데이터 루트는 `os.UserCacheDir()`이며 실행 파일 이름(대소문자 무시)이 `msedge.exe`면 `Microsoft/Edge/User Data`, `chrome.exe`면 `Google/Chrome/User Data`를 읽는다. 현재 프로필은 그 아래 `Local State`의 `profile.last_used`이고 파일·키가 없거나 값이 비면 `Default`다. 그 프로필의 `Web Applications/Manifest Resources/<앱 id>` 디렉터리만 설치로 판단하며 다른 프로필은 훑지 않는다. 앱 id는 고정 manifest id `http://127.0.0.1:7470/`를 SHA-256 두 번 해시한 앞 16바이트의 각 반바이트를 `a-p`로 바꾼 32글자다. 경로 부재·미지원 브라우저는 미설치이고, 그 밖의 읽기·JSON·stat 오류는 `read installed app: %w`로 감싸 창 없이 시작 실패로 알린다. 보통 Start 뒤 Release하여 실행기·UI가 끝나도 창은 남는다. 브라우저가 없으면 설치 안내와 exit 1, 성공은 exit 0이다.
+6. 확인한 홈 바이너리를 `["window"]` 인자로 한 번 띄워 WebView2 자체 창을 연다. 트레이의 `콘솔 열기`는 `binaryEntry()`의 진입 바이너리에 같은 인자를 준다. 두 경로 모두 `startAppWindow`로 Start 뒤 Release하여 실행기·UI가 끝나도 창은 남는다. 시작 실패는 안내와 exit 1, 성공은 exit 0이다. 브라우저 프로필·설치된 앱 id를 찾지 않으며, 포털 로그인의 브라우저 탐색은 별개로 유지한다.
+
+**자체 앱 창.** `theora window`는 인자·플래그 없이 `Theora` 창을 열며, 창은 Windows 기본 제목 표시줄을 가진 상태로 시작한다. 콘솔 페이지와 호스트가 맨 위 줄 지원을 양방향으로 확인한 뒤 자체 머리줄과 창 버튼을 쓰며, 허용되는 `titlebar`·`minimize`·`maximize`·`close` 명령과 문서 신뢰 경계의 상세는 §18.4를 따른다. 프로젝트 설정·엔진·UI 잠금·DB를 건드리지 않는 별도 프로세스여서 UI 재시작·판본 교체에도 남아 콘솔의 기존 재연결·새로고침을 따른다. 클래스 `TheoraWindow`의 창이 있으면 최소화돼 있을 때 복원하고 전면 전환을 요청한 뒤 exit 0한다. Windows가 전면 전환을 거부하면 작업 표시줄의 창 단추를 깜빡여 알린다. 거의 동시 실행의 중복 창을 막는 잠금은 두지 않는다. 첫 창의 바깥 크기는 논리 1280×800이며, 보이지 않게 만든 창의 DPI/96을 곱해 실제 픽셀 크기를 정한 뒤 표시한다(125%면 1600×1000). 위치는 Windows 기본값이며 내장 Theora 아이콘을 쓴다. 모니터별 v2 배율 인식으로 비트맵 확대의 번짐을 막고, 모니터 이동 때 `WM_DPICHANGED`의 Windows 제안 사각형을 따라 위치·크기를 바꾸며 이어지는 `WM_SIZE`로 WebView2 영역을 맞춘다. 크기·위치는 기억하지 않는다. 사용자 데이터는 홈 `data/webview`에 두며 브라우저 저장소의 화면 설정을 옮기지 않는다. 닫기는 창만 끝내며, 트레이 `종료`는 UI·엔진만 끄므로 창은 남는다.
+
+첫 주소는 `http://127.0.0.1:7470/`다. scheme이 `http`이고 host가 정확히 `127.0.0.1:7470`인 주소만 창 안에서 이동한다. 그 밖의 http·https는 탐색을 취소하고 기본 브라우저로 열며, 다른 scheme·해석 실패는 취소한다. 새 창 요청은 언제나 처리 완료로 표시해 추가 WebView 창을 만들지 않고, 안쪽 주소는 현재 창에서, 바깥 http·https는 기본 브라우저에서 연다. 직접 실행한 `window`는 UI가 없어도 창을 열고 WebView2 연결 오류 화면을 보이며 재시도·대기를 만들지 않는다.
+
+WebView2 런타임 판본이 없거나 창 끌기용 Settings9 설정을 지원하지 않으면 현재 언어의 `WebView2 런타임이 필요합니다: %s` 대화상자에 `https://go.microsoft.com/fwlink/p/?LinkId=2124703`을 알려 주고 exit 1한다. 런타임을 자동 설치하거나 브라우저 창으로 대신 열지 않는다. 나머지 준비 실패(환경·컨트롤러·webview·처리기 등록·완료 콜백 HRESULT 실패 포함)는 `앱 창 오류: %v` 안내와 exit 1이다. 이벤트 처리 중 인자 읽기·비문자열 메시지·알 수 없는 명령·기본 브라우저 열기의 실패는 stderr 한 줄과 그 이벤트 버림으로 끝내며 창 종료나 대화상자를 부르지 않는다. 주 스레드·플랫폼 경계는 §3.2를 따른다. 다른 OS의 `window`는 인자 없는 실행과 같은 미지원 오류와 exit 2다.
+
+COM vtable 호출은 호스트의 `com` 하나가 소유하며 `//go:uintptrescapes`로 호출 인자의 Go 메모리를 살려 둔다. 포인터의 uintptr 변환은 호출식 안에서만 하고, 비동기 처리기와 그 vtable은 힙에 만들어 창 수명 동안 Go 참조를 유지한다. 환경·컨트롤러·webview는 호스트의 AddRef를 붙들고, 설정·Settings9 출력 참조는 사용 뒤 Release하며 반환 문자열은 변환 직후 CoTaskMemFree한다. `WM_DESTROY`는 컨트롤러 Close와 보관 참조 Release 뒤 메시지 루프를 끝낸다.
 
 **홈 설치·판본 게시.** 홈 바이너리는 `config.HomeDir()`의 `theora.exe`다. 자기 실행 파일과 기존 홈 바이너리를 모두 `gitops.PhysicalPath`로 절대·물리 경로로 정규화하여 비교하고, 같으면 설치를 건너뛴다. 홈 또는 `.theora`의 디렉터리 링크·junction도 해소하므로 홈 실행기를 다시 띄우는 반복이 생기지 않는다. 홈 바이너리 부재만 첫 설치로 처리하며 다른 경로 해석 오류는 시작 실패로 알린다. 실행 중인 프로세스를 끄거나 홈 바이너리를 덮어쓰지 않는다.
 
@@ -27,8 +35,8 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 | 명령 | 동작 |
 | --- | --- |
-| `theora` (인자 없음) | Windows에서 홈 설치·판본 게시·바로가기 생성 뒤 공유 UI 재사용·기동, 꺼진 홈 엔진 냉기동, 콘솔 앱 창 열기 |
-| `theora project add <path> [--name <이름>] [--clone <주소>]` | 프로젝트 검증·없는 것 생성(clone 포함)·설정·DB·목록 등록 (§10.2) |
+| `theora` (인자 없음) | Windows에서 홈 설치·판본 게시·바로가기 생성 뒤 공유 UI 재사용·기동, 꺼진 홈 엔진 냉기동, WebView2 자체 창 열기 |
+| `theora project add <path> [--name <이름>] [--clone <주소>] [--branch <이름> [--new-branch]]` | 프로젝트 검증·없는 것 생성(clone 포함)·설정·DB·목록 등록 (§10.2) |
 | `theora project list` | 홈 `.theora/projects.json`의 이름·Goal 접두·경로·설정의 브랜치·설정 파일 존재 여부·사용 중 이유 출력 |
 | `theora project remove <이름>` | 목록에서만 제거하고 홈 엔진을 깨움. 그 프로젝트 UI가 사용 중이면 exit 2 (§10.2) |
 | `theora project rename <이름> <새 이름>` | 목록 이름 변경. 사용 중에도 된다 (§10.2) |
@@ -57,6 +65,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 | `theora usage [goal]` | Goal별 또는 지정 Goal의 Task별 토큰 집계. run 없는 예약 Goal은 제외 (§5) |
 | `theora retro metrics [--since 7d\|36h] [--json]` | store 운영 지표와 현재 작업 트리의 중복 코드 지표. 이름순 이름·값·근거 run 표 또는 JSON (§12) |
 | `theora retro attempts [--since 7d\|36h] [--json]` | 실행 단위 attempt 장부 (§10.7) |
+| `theora window` | Windows에서 WebView2 자체 콘솔 창 열기·기존 창 전면 전환. UI·엔진은 시작하지 않으며 인자·플래그는 받지 않음 |
 | `theora ui` | `127.0.0.1:7470`의 공유 콘솔·Telegram. 엔진과 별개 프로세스, Ctrl+C로 종료 (§15·§18·§19) |
 | `theora ui stop` | HTTP 종료 요청과 제한된 pid 종료 경로 (§15) |
 | `theora gate [--all]` | 현재 tree의 gate 실행. exit 0은 그 정의의 검사 통과이며, 정의가 없으면 검사 없음. 상세는 [§6](06-gate.md) |
@@ -93,11 +102,13 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 `project add`는 “있으면 두고 없으면 만든다”는 한 절차다. 이름을 생략하면 디렉터리 마지막 이름을 쓴다. 경로는 절대 경로로 정규화하고, 목록에 같은 이름이나 같은 경로가 있으면 파일·설정을 만들기 전에 exit 1이다. 검증은 쓰기·네트워크 없이 판정(`projectPlan`)과 적용으로 나뉘므로 계획을 두 번 세워도 파일이 바뀌지 않는다. 검증 실패는 모아서 출력하고 exit 2이며 없는 경로를 만들지 않는다.
 
-브랜치는 입력이 아니라 자동이다. 설정이 있으면 그 `project.branch`이고 HEAD가 다르면 checkout을 안내하고 exit 2다. 설정이 없고 저장소가 있으면 HEAD가 `main`·`master`여야 한다 (detached·다른 브랜치는 exit 2). 저장소가 없으면 `git init -b main`, 설정이 있으면 그 브랜치다. clone이면 받아 온 기본 브랜치다(main·master가 아니면 exit 2). 있는 설정을 읽지 못하거나 `project.branch`가 비었으면 설정 부재로 보지 않고 파일·commit·DB·목록을 쓰기 전에 exit 2다. 그런 프로젝트는 등록을 성공으로 보고해도 실행할 수 없기 때문이다.
+통합 브랜치는 `--branch <이름>`으로 고르고 `--new-branch`면 현재 HEAD에서 새로 만든다. 입력을 생략하면 설정의 `project.branch` → 현재 HEAD 브랜치 → 저장소가 없으면 `main` 순서다. main·master로 제한하지 않는다. 기존 브랜치는 로컬에 있어야 하고 새 이름은 `git check-ref-format --branch`를 통과한 그대로의 이름이며 미존재여야 한다. 새 표시만 있거나 clone과 브랜치 입력을 함께 쓰면 exit 2다. 저장소가 없으면 고른 이름으로 `git init -b <이름>`이며 clone은 받아 온 기본 브랜치를 쓴다. detached HEAD는 브랜치를 고르면 등록할 수 있고 고르지 않으면 exit 2다.
+
+기존 저장소는 입력을 검증하고 HEAD와 다르면 `git switch <이름>`, 새 브랜치면 `git switch -c <이름>`을 먼저 한다. 그 checkout에서 파일·링크·dirty 검사와 `projectPlan` 전체를 다시 만들어야 선택한 브랜치의 파일 상태로 추가할 수 있다. 전환 자체가 거부되면 Git 원인 오류를 알리고 파일·commit·설정·DB·목록을 쓰지 않는다. 재검사가 실패하면 원래 브랜치로 `git switch`, 원래가 detached면 원래 commit으로 `git switch --detach`한 뒤 이번에 만든 브랜치만 `git branch -d`한다. 되돌림도 거부되면 원래 HEAD와 현재 브랜치 및 되돌림 오류를 함께 알린다. 이 실패 경계에서도 추가 파일은 쓰지 않는다. 재검사가 성공한 뒤에는 아래의 파일·commit·원격 게시·설정·DB·목록 절차를 따른다. 있는 설정을 읽지 못하거나 `project.branch`가 비었으면 설정 부재로 보지 않고 쓰기 전에 exit 2다. 그런 프로젝트는 등록을 성공으로 보고해도 실행할 수 없기 때문이다.
 
 `--clone <주소>`는 git이 없는 경로를 저장소 주소에서 시작한다. 주소는 `https://`·`ssh://`·`git@host:path`·로컬 절대 경로만 받고, `-`·`+`로 시작하면 git 실행 전에 exit 2다. 이미 `.git`이 있거나 비어 있지 않은 디렉터리도 clone을 부르기 전에 exit 2다. 받아 온 디렉터리는 지우지 않으며, clone 뒤 어느 단계가 실패해도(목록 쓰기와 `project path`의 마지막 사용 중 재검사 포함) 그 경로를 출력에 적는다. exit 코드는 실패 종류를 따른다: 검증(브랜치·dirty)·head 비교 불일치는 exit 2, 게시 거부를 포함한 실행 실패는 exit 1이다. clone 실행·오류 분류는 §9.1의 경계를 쓴다.
 
-디렉터리·primary non-bare 저장소·toplevel 일치·통합 worktree 경로 200자 이하를 검증하며, 발견된 상위 저장소의 하위 디렉터리를 새 저장소로 취급하지 않는다. 저장소가 없어도 설정이 있으면 clone 주소가 없으므로 init 뒤 목록에 오르고 설정은 그대로 둔다.
+디렉터리·primary non-bare 저장소·toplevel 일치·통합 worktree 경로 200자 이하를 검증하며, 발견된 상위 저장소의 하위 디렉터리를 새 저장소로 취급하지 않는다. 저장소가 없어도 설정이 있으면 clone 주소가 없으므로 init 뒤 목록에 오르고, 다른 이름을 명시하지 않으면 설정은 그대로 둔다.
 
 `.gitignore`는 줄 끝 CR을 뗀 뒤 끝 ASCII 공백을 떼어 `.theora/` 또는 `/.theora/`와 정확히 일치하는 줄이 없을 때만 `.theora/`를 더한다. 앞 공백·탭과 escape된 끝 공백은 일치하지 않는다. 기존 gate 파일은 두고, 없으면 표지에 따라 §6의 초안을 생성한다. 표지가 없으면 gate 파일을 만들지 않고 검사 정의를 직접 commit하라는 안내와 형식 링크를 출력한다. 대상 파일(`.gitignore`·`theora.gate.json`)과 상태 경로(`.theora`·`.theora/config`·`.theora/tmp`·`.theora/data`·`.theora/data/core.sqlite3`)의 링크는 쓰기 전에 거부한다. DB 경로도 같은 검사의 대상이므로 `.theora/data`가 밖을 가리키는 프로젝트는 등록되지 않고 바깥 디렉터리도 바뀌지 않는다.
 
@@ -105,7 +116,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 **원격이 있는 프로젝트는 add가 끝나면 원격 브랜치가 add의 commit을 담는다.** add가 commit을 만들 때(`commit: none`이 아닐 때) 로컬 branch head가 원격 추적 head와 같아야 한다. 원격 유무는 설정이 아니라 그 branch의 remote 설정(`branch.<b>.remote`)으로 보고, 이미 있던 저장소는 비교 전에 그 원격의 설정된 refspec으로 `fetch`한다. 아직 없는 원격 branch를 이름으로 요청하지 않으므로 빈 원격도 fetch를 마친 뒤 추적 ref 없음으로 비교한다. 방금 clone한 저장소는 받아 오지 않으며, 로컬이 unborn이고 추적 ref가 없는 것도 같은 상태로 본다. 다르면 아무것도 쓰지 않고 exit 2다("원격과 맞춘 뒤 다시 실행"). 같으면 위 commit을 `PushCommit`으로 non-force 게시하고, 성공한 뒤에 로컬 CAS와 index 맞추기를 한다. 게시가 거부되면 exit 1이며 설정·목록은 쓰지 않는다. 빈 원격이면 이 게시가 원격 branch를 처음 만들고 따로 upstream을 설정하지 않는다. 쓸 파일이 없으면 게시도 없으므로 비교·fetch·push를 하지 않고, 로컬이 뒤처져 있어도 목록에 오른다. 원격이 없으면 로컬 CAS만 한다.
 
-프로젝트 설정은 없을 때만 `project` 블록의 `branch`만 써서 만든다 ([§11](11-config.md)). `role_contracts`·`harness_contract`는 생략하여 판본이 바뀌면 그 판본의 기본 계약을 읽고, 이미 키가 있는 기존 설정은 그대로 둔다. 실행 위치에 관계없이 같은 형식이며 일반 설정·`project.settings`는 쓰지 않는다. 홈 설정 `~/.theora/config/theora.json`이 없어도 만들지 않고 기본값으로 읽으며 첫 설정 저장이 파일을 만든다. 프로젝트 경로는 설정 파일에 쓰지 않으며 그 위치가 정본이다. 등록 끝에 프로젝트 DB(`.theora/data/core.sqlite3`)를 열어 만들고 migration을 마치며, DB를 만들지 못하면 목록은 바뀌지 않고 exit 1이다. 목록 잠금 경합·홈 조회·쓰기 실패는 WARN만 내고 add는 성공한다. 콘솔 응답의 `warn` 필드는 이 목록 기록 경고를 나타내며 출력 문장의 언어와 무관하다. 콘솔은 이 필드로 경고 토스트를 판정하고 사용자가 닫을 때까지 남긴다. 등록을 마친 프로젝트는 엔진을 한 번 띄우지 않고도 콘솔에서 읽힌다.
+프로젝트 설정은 없을 때 `project` 블록의 `branch`만 써서 만든다. 기존 설정과 다른 브랜치를 골랐으면 저장된 `project` 객체의 다른 아는 필드 값과 생략 여부를 유지하고 `project.branch`만 고른 이름으로 저장한다. 로드 때 채운 기본 계약 경로는 쓰지 않으므로 생략된 계약은 다음 판본의 기본 계약을 계속 따른다 ([§11](11-config.md)). 새 프로젝트의 `role_contracts`·`harness_contract`는 생략하여 판본이 바뀌면 그 판본의 기본 계약을 읽고, 이미 키가 있는 기존 설정은 그대로 둔다. 실행 위치에 관계없이 같은 형식이며 일반 설정·`project.settings`는 쓰지 않는다. 홈 설정 `~/.theora/config/theora.json`이 없어도 만들지 않고 기본값으로 읽으며 첫 설정 저장이 파일을 만든다. 프로젝트 경로는 설정 파일에 쓰지 않으며 그 위치가 정본이다. 등록 끝에 프로젝트 DB(`.theora/data/core.sqlite3`)를 열어 만들고 migration을 마치며, DB를 만들지 못하면 목록은 바뀌지 않고 exit 1이다. 목록 잠금 경합·홈 조회·쓰기 실패는 WARN만 내고 add는 성공한다. 콘솔 응답의 `warn` 필드는 이 목록 기록 경고를 나타내며 출력 문장의 언어와 무관하다. 콘솔은 이 필드로 경고 토스트를 판정하고 사용자가 닫을 때까지 남긴다. 등록을 마친 프로젝트는 엔진을 한 번 띄우지 않고도 콘솔에서 읽힌다.
 
 사용 중 판정은 CLI와 콘솔이 함께 그 프로젝트의 `.theora/runtime/ui.pid`만 본다. 홈 엔진이 맡은 프로젝트나 실행 중 Task는 제거·경로 변경을 막지 않으며, 엔진은 목록에서 빠진 프로젝트를 내보내는 중으로 표시하고 worker 합류·마지막 기록 뒤 Store를 닫는다 (§15.2). `project remove`는 목록에서만 빼고 디렉터리·`.theora/`·DB는 그대로 둔다. `project rename`은 목록 이름만 바꾸므로 사용 중에도 되며, 새 이름이 비면 목록을 쓰기 전에 exit 2다(이름 없는 항목은 읽기 형식 오류다). `project path`는 새 디렉터리에 추가 절차를 먼저 밟은 뒤 목록 잠금 안에서 새 DB의 알림 이력을 seed하고 경로만 바꾸며, 새 경로가 다른 이름으로 이미 등록돼 있거나 그 프로젝트에서 UI가 사용 중이면 exit 2이고 절차가 실패하면 목록은 그대로다. 사용 중 조건은 절차 전과 목록 잠금 안에서 두 번 보므로, 절차 중에 그 프로젝트의 콘솔이 뜬 경우에도 목록이 바뀌지 않는다. 이름·경로 중복과 없는 이름은 exit 2다.
 
@@ -193,16 +204,16 @@ text log(UI `/log` 포함)의 model_request Instructions는 run마다 첫 요청
 
 ### 10.7 운영 지표와 비교 등록
 
-`usage`의 Goal·Task 토큰과 attempt 장부의 implement 토큰은 lane 사용량을 부모에 더한다. run·실패 수와 장부의 결과·시간은 lane 없이 계산하며, 비교 보고의 arm 비용도 lane 토큰을 포함한다.
+`usage`의 Goal·Task 토큰은 모든 run 사용량을 포함한다. attempt 장부는 자식 stage implement인 lane의 사용량은 Implement에, 자식 stage review인 원인 판정의 사용량은 Review에 더한다. run·실패 수와 장부의 결과·시간은 자식 run 없이 계산하며, 비교 보고의 arm 비용도 lane·원인 판정 토큰을 포함한다. 심판 grade는 측정 비용이므로 usage에는 포함하지만 장부의 Implement·Review·Other와 arm 비용·결과·시간에는 넣지 않고 Grade로 따로 보인다.
 
 `retro metrics`·`retro attempts`는 기본 최근 7일, 끝은 현재 시각이다. `--since`는 양의 기간(`7d`, `36h` 등)이며 잘못되면 설정 로드 전에 exit 2다. `--json`은 store 반환값 그대로에 `retro metrics`의 현재 트리 지표(`dup_groups`·`dup_lines`)를 더해 출력한다. 두 중복 지표는 `cfg.Project.Path`의 현재 작업 트리를 재는 값이라 `--since`와 무관하며 표와 JSON 양쪽에 들어간다 (`cmd/theora/retro.go`).
 
-attempt 표는 `NO source arm attempt exec finished models rounds outcome findings rejected impl(unc/cached/out) review(unc/cached/out) impl_min review_min gate_min wall_min spec touches allowed deps` 열이다. NO는 §10.1의 프로젝트 접두로 `<접두>-<n>/T-<n>`, 모델은 쉼표로 잇고 unc는 input−cached다. 행이 없으면 `해당 기간 attempt 없음`이다.
+attempt 표는 `NO source arm attempt exec finished models rounds outcome findings rejected grade grade_blocking grade_lines grade(unc/cached/out) lanes cause_fixed cause_unresolved impl(unc/cached/out) review(unc/cached/out) impl_min review_min gate_min wall_min spec touches allowed deps` 열이다. NO는 §10.1의 프로젝트 접두로 `<접두>-<n>/T-<n>`, 모델은 쉼표로 잇고 unc는 input−cached다. grade는 심판 verdict, grade_blocking은 blocking 수, grade_lines는 base..candidate의 추가·삭제 줄 수 합이며 없는 판정·줄 수는 `–`다(측정한 0줄과 구분한다). lanes는 자식 implement run 수, cause_fixed는 원인 판정한 fixed 번호 수, cause_unresolved는 그중 미해결 수다. 행이 없으면 `해당 기간 attempt 없음`이다.
 
-장부는 예약 Goal을 빼고 첫 run 시작이 기간 안인 실행을 시작순으로 돌려준다. 같은 Task·attempt에서 interrupted만 있던 구간을 제외하고 다음 prepare가 나오면 execution을 늘려 별도 행으로 나누므로 retry로 attempt 번호를 다시 써도 실행이 합쳐지지 않는다. finished는 마지막 실행이 현재 attempt이고 Task가 running·ready·pending일 때 거짓이다. 성공 merge 또는 pass Goal review는 merged, 비교의 마지막 성공 review는 passed, 그 밖에는 마지막 실패 종류·open·interrupted를 보인다. models는 implement에서 쓴 순서의 중복 없는 목록, rounds는 최대 implement round, findings는 review 지적 수 합, rejected는 review_rejected 수다. 토큰은 implement·review·나머지 stage로 합치고 시간은 implement/review/gate 합 및 처음 시작부터 가장 늦은 종료까지의 wall 분(소수 첫째 자리)이다. 열린 run은 조회 끝 시각까지 센다. spec rune 수·touches/allowed 수·deps 수는 과거 snapshot이 아닌 현재 Task 값이다 (`core/store/attempt_ledger.go`, 저장 규칙은 [§5](05-storage.md)).
+장부는 예약 Goal을 빼고 첫 run 시작이 기간 안인 실행을 시작순으로 돌려준다. grade run은 실행 경계·Outcome·시간·FirstRun·LastRun에 들지 않으며 심판 verdict·blocking 수·변경 줄 수와 심판 사용량만 별도 필드에 기록한다. 같은 Task·attempt에서 interrupted만 있던 구간을 제외하고 다음 prepare가 나오면 execution을 늘려 별도 행으로 나누므로 retry로 attempt 번호를 다시 써도 실행이 합쳐지지 않는다. finished는 마지막 실행이 현재 attempt이고 Task가 running·ready·pending일 때 거짓이다. 성공 merge 또는 pass Goal review는 merged, 비교의 마지막 성공 review는 passed, 그 밖에는 마지막 실패 종류·open·interrupted를 보인다. models는 implement에서 쓴 순서의 중복 없는 목록, rounds는 최대 implement round, findings는 review 지적 수 합, rejected는 review_rejected 수다. 토큰은 implement·review·나머지 stage로 합치고 시간은 implement/review/gate 합 및 처음 시작부터 가장 늦은 종료까지의 wall 분(소수 첫째 자리)이다. 열린 run은 조회 끝 시각까지 센다. spec rune 수·touches/allowed 수·deps 수는 과거 snapshot이 아닌 현재 Task 값이다 (`core/store/attempt_ledger.go`, 저장 규칙은 [§5](05-storage.md)).
 
-비교 plan은 `{"id":"trial","arms":{"a":[{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}],"b":[{"provider":"claude","model":"claude-opus-4-1","effort":"high"}]},"tasks":["sample/first"]}` 형태다. arm 항목의 모르는 키는 거부한다. 모델 값의 실행 가능성은 §8을 따른다. id는 `[a-z0-9-]{1,24}`, arm 이름은 `[a-z0-9]{1,12}`, arm 둘 이상·각각 역할 목록 배열, source Task 하나 이상이어야 한다. 같은 비교 id·예약 Goal·goal-review·비교 Task·성공 merge 없는 Task는 거부한다. 슬롯이 arm 수보다 적으면 `compare needs max_parallel_tasks >= <n>`으로 거부한다.
+비교 plan은 `{"id":"trial","grader":[{"provider":"claude","model":"claude-opus-5-5","effort":"high"}],"arms":{"a":{"implementer":[{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}]},"b":{"implementer":[{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}],"without":["delegate"]}},"tasks":["sample/first"]}` 형태다. arm은 필수 `implementer` 목록과 선택 `reviewer` 목록·`without`·`contracts` 객체다. 리뷰어 생략은 등록 시점 실행 설정의 리뷰어 사슬을 같은 창 검증과 `resolveRoleList`로 해석해 고정한다. 필수 grader도 같은 역할 목록 규칙을 따르며 모든 provider/model이 모든 arm의 구현·리뷰어 사슬과 달라야 한다. `without`은 agent의 구현자 tool 목록 중 submit을 뺀 이름의 중복 없는 목록이다. `contracts`는 프로젝트 루트 기준 상대 폴더이며 복사본 게시 규칙은 §12.1을 따른다. plan·arm 항목의 모르는 키는 거부한다. 모델 값의 실행 가능성은 §8을 따른다. id는 `[a-z0-9-]{1,24}`, arm 이름은 `[a-z0-9]{1,12}`, arm 둘 이상·각 역할 모델은 목록 배열, source Task 하나 이상이어야 한다. 같은 비교 id·예약 Goal·goal-review·비교 Task·성공 merge 없는 Task는 거부한다. 슬롯이 arm 수보다 적으면 `compare needs max_parallel_tasks >= <n>`으로 거부한다.
 
-base는 source의 마지막 성공 merge와 같은 attempt에서 그 merge보다 앞선 마지막 round 1 implement의 base_commit이다. 각 arm Task는 `p<i>-<arm>`, 제목은 `[<arm>] <원 제목>`(200 rune 상한), spec·touches·allowed·brief는 원본 그대로, deps는 없다. arm 사전순을 쌍마다 한 칸씩 돌려 seq를 부여한다. Goal id는 `theora-compare-<id>`, 제목은 `비교 <id>`, spec은 plan 원문이며 issue·자동 goal-review 없이 등록 후 wake한다. 출력은 §10.1의 프로젝트 접두로 `<접두>-<seq> theora-compare-<id>: <n>쌍 <m>Task 등록`이다. 비교의 admission·비병합 결과 처리는 §4다 (`cmd/theora/compare.go`).
+base는 source의 마지막 성공 merge와 같은 attempt에서 그 merge보다 앞선 마지막 round 1 implement의 base_commit이다. 각 arm Task는 `p<i>-<arm>`, 제목은 `[<arm>] <원 제목>`(200 rune 상한), 작업과 수용 조건인 spec·touches·allowed·brief·checks·reverts는 저장 원문 그대로 복제하고, 식별·순서·실행 상태·compare는 새로 정하며 deps는 없다. 필드 분류 계약 테스트가 graph.Task의 모든 필드를 복제 또는 새 지정으로 분류하여 새 필드의 누락을 막는다. arm 사전순을 쌍마다 한 칸씩 돌려 seq를 부여한다. Goal id는 `theora-compare-<id>`, 제목은 `비교 <id>`, spec은 plan 원문이며 issue·자동 goal-review 없이 등록 후 wake한다. 출력은 §10.1의 프로젝트 접두로 `<접두>-<seq> theora-compare-<id>: <n>쌍 <m>Task 등록`이다. 비교의 admission·비병합 결과 처리는 §4다 (`cmd/theora/compare.go`).
 
 일반 종료 코드는 0 성공, 1 실행 실패, 2 인자·설정·명세 오류다. 자식의 3은 부모에게 보내는 교체 요청이며 사용자 완료 코드가 아니다 (§15).

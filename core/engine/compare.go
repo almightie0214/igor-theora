@@ -5,16 +5,25 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
+	"strconv"
+	"time"
 
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 type compareMeta struct {
-	Source string `json:"source"`
-	Pair   int    `json:"pair"`
-	Base   string `json:"base"`
-	Arm    string `json:"arm"`
-	Role   Role   `json:"role"`
+	Source    string   `json:"source"`
+	Pair      int      `json:"pair"`
+	Base      string   `json:"base"`
+	Arm       string   `json:"arm"`
+	Role      Role     `json:"role"`
+	Reviewer  Role     `json:"reviewer"`
+	Grader    Role     `json:"grader"`
+	Without   []string `json:"without,omitempty"`
+	Contracts string   `json:"contracts,omitempty"`
 }
 
 func readCompare(text string) (*compareMeta, error) {
@@ -26,8 +35,18 @@ func readCompare(text string) (*compareMeta, error) {
 		return nil, fmt.Errorf("parse task compare: %w", err)
 	}
 	_, err := hex.DecodeString(meta.Base)
-	if err != nil || len(meta.Base) != 40 || meta.Pair <= 0 || meta.Role.Provider == "" || meta.Role.Model == "" {
+	if err != nil || len(meta.Base) != 40 || meta.Pair <= 0 {
 		return nil, fmt.Errorf("invalid task compare metadata")
+	}
+	for _, role := range []Role{meta.Role, meta.Reviewer, meta.Grader} {
+		if role.Provider == "" || role.Model == "" {
+			return nil, fmt.Errorf("invalid task compare role metadata")
+		}
+	}
+	if meta.Contracts != "" {
+		if _, err := hex.DecodeString(meta.Contracts); err != nil || len(meta.Contracts) != 64 {
+			return nil, fmt.Errorf("invalid task compare contracts digest")
+		}
 	}
 	return &meta, nil
 }
@@ -43,19 +62,68 @@ func ref(task graph.Task) graph.TaskRef {
 	return r
 }
 
-func attemptModel(a *attemptState, s Settings, role string) Role {
-	if role == "implementer" && a.compare != nil {
-		return a.compare.Role
+func (e *Engine) attemptRole(a *attemptState, s Settings, role string) (Role, string, []string) {
+	model := agentModel(s, role)
+	if a.compare == nil {
+		return model, "", nil
 	}
-	return agentModel(s, role)
+	var without []string
+	switch role {
+	case "implementer":
+		model, without = a.compare.Role, append([]string(nil), a.compare.Without...)
+	case "reviewer", "cause":
+		model = a.compare.Reviewer
+	default:
+		return model, "", nil
+	}
+	root := ""
+	if a.compare.Contracts != "" {
+		root = filepath.Join(e.deps.ProjectPath, ".theora", "compare", "contracts", a.compare.Contracts)
+	}
+	return model, root, without
 }
 
-func (e *Engine) attemptProvider(a *attemptState, role string) observedProvider {
-	p := observedProvider{engine: e, task: a.task.GoalID + "/" + a.task.ID, run: a.runID, stage: a.stage}
-	if role == "implementer" && a.compare != nil {
-		p.model = &a.compare.Role
+func (e *Engine) attemptProvider(a *attemptState, role string, s Settings) observedProvider {
+	model, _, _ := e.attemptRole(a, s, role)
+	return observedProvider{engine: e, task: a.task.GoalID + "/" + a.task.ID, run: a.runID, stage: a.stage, model: &model}
+}
+
+func (e *Engine) roleSpec(ctx context.Context, a *attemptState, role string, s Settings) agent.Spec {
+	model, contracts, without := e.attemptRole(a, s, role)
+	writer := role == "implementer" || role == "curator"
+	a.packet.Role, a.packet.Round = role, a.round
+	l := s.Limits
+	spec := agent.Spec{Role: role, Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate,
+		ProjectContracts: filepath.Join(e.deps.ProjectPath, ".theora"), HarnessContract: e.deps.HarnessContract, RoleContracts: e.deps.RoleContractsDir, Packet: agent.BuildPacket(a.packet), PriorFindings: len(a.packet.PriorFindings), ProviderName: model.Provider, Model: model.Model, Effort: model.Effort, ServiceTier: model.ServiceTier,
+		TheoraRules: e.deps.TheoraRules, ArmContracts: contracts, Without: without,
+		Fallback: model.Fallback, ContextTokens: model.ContextTokens, OutputDir: e.attemptOutputs(a.task, a.task.Attempt),
+		CacheKey: fmt.Sprintf("%s/%s/a%d/%s", a.task.GoalID, a.task.ID, a.task.Attempt, role),
+		RunID:    strconv.FormatInt(a.runID, 10), TempDir: e.runTemp(a.runID, role), RunAllow: s.RunAllow, Clock: e.deps.Clock,
+		Provider: e.attemptProvider(a, role, s), Logger: e.deps.Logger.With("task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", a.stage),
+		Limits: agent.Limits{MaxTotalTokens: l.MaxTotalTokens, CompactionPercent: l.CompactionPercent,
+			NoProgressWindow: l.NoProgressWindow, MaxRunDuration: l.MaxRunDuration, RunTimeout: l.RunTimeout},
+		CheckSubmit: func() error { return e.checkBudgetWorktree(ctx, a) },
+		ReadOutput: func(callID string) (string, error) {
+			return e.deps.Store.ToolOutput(ctx, graph.TaskRef{GoalID: a.task.GoalID, ID: a.task.ID}, callID)
+		},
+		Sink: func(kind string, payload json.RawMessage) error {
+			if writer && kind == agent.ModelResponse {
+				var resp codex.Response
+				if err := json.Unmarshal(payload, &resp); err != nil {
+					return err
+				}
+				if !resp.Refresh {
+					a.priorTarget = resp.Target()
+				}
+			}
+			writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			return e.deps.Store.AppendEvent(writeCtx, a.runID, kind, string(payload), e.deps.Clock.Now())
+		}}
+	if path, _ := e.taskTree(a.task, a.task.Attempt); a.worktree != path {
+		spec.OutputDir = ""
 	}
-	return p
+	return spec
 }
 
 func (e *Engine) attemptHead(ctx context.Context, a *attemptState) (string, error) {

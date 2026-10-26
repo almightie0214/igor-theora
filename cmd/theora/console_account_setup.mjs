@@ -37,7 +37,8 @@ proto.matches=function(selector){return selector.split(',').some(part=>{
  if(s.includes(':checked')&&!this.checked)return false;
  return baseMatch.call(this,s.replace(/:last-child|:not\(:disabled\)|:not\(\[hidden\]\)|:checked/g,'').replace(/\[([\w-]+)=([^"\]]+)\]/g,'[$1="$2"]'));
 });};
-proto.insertBefore=function(node,next){node.remove();node.parent=this;this.children.splice(next?this.children.indexOf(next):this.children.length,0,node);};
+// Browsers drop capture held by a moved node or anything inside it; lostpointercapture follows at the next pointer event.
+proto.insertBefore=function(node,next){for(const [id,owner] of pendingCapture)if(node.contains(owner))pendingCapture.delete(id);node.remove();node.parent=this;this.children.splice(next?this.children.indexOf(next):this.children.length,0,node);};
 proto.showModal=function(){this.open=true;};proto.close=function(value=''){this.open=false;this.returnValue=value;this.onclose?.();for(const fn of this.handlers.close||[])fn();};
 const pointerCapture=new Map(), pendingCapture=new Map();
 proto.setPointerCapture=function(id){pendingCapture.set(id,this);};

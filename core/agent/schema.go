@@ -43,6 +43,9 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 		toolSchema("delete_file", "Delete a file, never a directory.", "path", map[string]any{"path": field("string")}),
 		toolSchema("run", "Execute an allowed argv prefix with the run timeout and 64 KiB output cap.", "argv", map[string]any{"argv": array(field("string"))}),
 	)
+	if role == "librarian" {
+		return append([]codex.ToolSpec{tools[0], tools[2], tools[3], tools[4], tools[5], tools[6]}, toolSchema("submit_wiki", "Submit the wiki changes for validation; correct rejections and submit again.", "summary", map[string]any{"summary": field("string")}))
+	}
 	if role == "checker" {
 		tools = append([]codex.ToolSpec{tools[0], tools[2], tools[3]}, tools[4:]...)
 		tools = append(tools, checkSchema())
@@ -63,6 +66,17 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 		}
 	}
 	return tools
+}
+
+// OmittableTools is the implementer tool domain, excluding its required finish tool.
+func OmittableTools() []string {
+	var names []string
+	for _, tool := range append(toolSpecs("implementer"), lookSchema(), skillSchema(nil)) {
+		if tool.Name != "submit" {
+			names = append(names, tool.Name)
+		}
+	}
+	return names
 }
 
 type toolArguments struct {
@@ -93,10 +107,15 @@ type toolArguments struct {
 func toolAvailable(role, name string) bool {
 	switch name {
 	case "read_file", "list_dir", "search":
-		return writerRole(role) || role == "reviewer" || role == "cause" || role == "maestro" || role == "designer" || role == "retro" || role == "checker"
+		switch role {
+		case "implementer", "reviewer", "cause", "maestro", "designer", "retro", "checker", "librarian":
+			return true
+		}
 	case "read_output":
 		return writerRole(role) || role == "reviewer" || role == "cause"
-	case "write_file", "edit_file", "delete_file", "run":
+	case "write_file", "edit_file", "delete_file":
+		return writerRole(role) || role == "checker" || role == "librarian"
+	case "run":
 		return writerRole(role) || role == "checker"
 	case "diff":
 		return role == "reviewer" || role == "cause"

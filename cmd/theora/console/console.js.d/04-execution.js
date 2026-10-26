@@ -79,7 +79,7 @@ async function confirmBulk() {
  dialog.close();await bulkCommand(fake);
 }
 const groupOrder=['running','blocked','pending'];
-const groupOn=row=>row.execution_pending?row.execution_pending==='start':!row.execution?.stopping && !!(row.execution?.selected || row.execution?.active);
+const groupOn=row=>row.execution_pending?row.execution_pending!=='stop':!row.execution?.stopping && !!(row.execution?.selected || row.execution?.active);
 const groupActionOf=(status,rows)=>(status==='pending'?rows.every(groupOn):rows.some(groupOn))?'stop':'start';
 const groupVerb=action=>action==='stop'?t('정지'):t('시작');
 function projectName(id) {return state.projects.find(p=>p.id===id)?.name||id;}

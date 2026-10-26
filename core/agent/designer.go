@@ -44,6 +44,7 @@ type DraftAction struct {
 }
 
 type DesignActions interface {
+	NewChat(text string, attachments []string, tainted bool) (string, error)
 	ForwardChat(project, text string) (string, error)
 	SaveDraft(design string, goal json.RawMessage) (string, error)
 	UpdateCard(id, status, reason string, body *string) (string, error)
@@ -59,6 +60,7 @@ func designerSchemas(acceptsChoices ...bool) []codex.ToolSpec {
 	return []codex.ToolSpec{
 		toolSchema("save_draft", "Save a design and Goal object as a validated draft, not a registered Goal; continue the run on success or error. The Goal object must not contain design.", "design goal", map[string]any{"design": field("string"), "goal": field("object")}),
 		toolSchema("update_card", "Update an existing retro card body or record the user's drop decision with a reason. Adoption happens only through Goal registration.", "id", map[string]any{"id": field("string"), "status": map[string]any{"type": "string", "enum": []string{"dropped"}}, "reason": field("string"), "body": field("string")}),
+		toolSchema("new_chat", "Open one chat in this project only when the user chooses new-chat or requests a new chat. text must cover only that topic and stand alone; attachments names select files from this chat. No approval or action review. Continue here after linking to the returned chat id.", "text", map[string]any{"text": field("string"), "attachments": array(field("string"))}),
 		toolSchema("forward_chat", "Open a chat in another running registered project only at the user's request. project is its name from theora project list; text must stand alone for the recipient. On success, link to the returned chat id using that project name.", "project text", map[string]any{"project": field("string"), "text": field("string"), "reason": field("string")}),
 		toolSchema("reply", description, "text", properties),
 	}
@@ -108,6 +110,31 @@ func (l *loop) designerCall(call codex.Item) (bool, string, error) {
 	default:
 		return false, "", nil
 	}
+}
+
+func (l *loop) newChat(call codex.Item) (string, error) {
+	var args struct {
+		Text        string          `json:"text"`
+		Attachments json.RawMessage `json:"attachments"`
+	}
+	failure := "tool_error: " + lang.Text(lang.Current(), "대화를 열지 못했습니다")
+	if err := decodeArguments(call.Arguments, &args); err != nil || strings.TrimSpace(args.Text) == "" || l.spec.Design == nil {
+		return failure, nil
+	}
+	var attachments []string
+	if len(args.Attachments) > 0 {
+		var names []*string
+		if err := json.Unmarshal(args.Attachments, &names); err != nil || names == nil {
+			return failure, nil
+		}
+		for _, name := range names {
+			if name == nil {
+				return failure, nil
+			}
+			attachments = append(attachments, *name)
+		}
+	}
+	return l.spec.Design.NewChat(args.Text, attachments, l.assistantTainted())
 }
 
 func (l *loop) forwardChat(ctx context.Context, call codex.Item) (string, error) {

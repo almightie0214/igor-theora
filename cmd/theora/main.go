@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -31,7 +32,7 @@ type arguments struct {
 	binary                                      string
 	attempt                                     int
 	run, seq                                    int64
-	deny                                        bool
+	deny, newBranch                             bool
 	raw, child, all, now, start, jsonOutput     bool
 	calibrate                                   bool
 	serve                                       int
@@ -44,6 +45,10 @@ type arguments struct {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "window" {
+		runtime.LockOSThread()
+		os.Exit(appWindowRun(os.Stderr))
+	}
 	hub := &changeHub{}
 	store.SetCommitNotifier(hub.commit)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -94,6 +99,8 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.StringVar(&a.project, "project", cwd, "project directory")
 	fs.StringVar(&a.name, "name", "", "project name")
 	fs.StringVar(&a.clone, "clone", "", "repository address to clone into the project")
+	fs.StringVar(&a.branch, "branch", "", "integration branch for project add")
+	fs.BoolVar(&a.newBranch, "new-branch", false, "create the branch from HEAD")
 	fs.StringVar(&a.provider, "provider", "codex", "authentication provider: codex|claude|xai")
 	fs.StringVar(&a.account, "account", "", "account key for logout")
 	fs.IntVar(&a.attempt, "attempt", 0, "attempt number")
@@ -130,7 +137,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		}
 		flags = append(flags, word)
 		name := strings.TrimLeft(strings.SplitN(word, "=", 2)[0], "-")
-		if !map[string]bool{"raw": true, "child": true, "all": true, "now": true, "start": true, "json": true, "deny": true, "calibrate": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
+		if !map[string]bool{"raw": true, "child": true, "all": true, "now": true, "start": true, "json": true, "deny": true, "calibrate": true, "new-branch": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
 			i++
 			flags = append(flags, args[i])
 		}
@@ -143,7 +150,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		a.nowSet = a.nowSet || f.Name == "now"
 	})
 	if len(words) == 0 {
-		return a, errors.New("usage: theora <project add|project remove|project rename|project path|project list|login|logout|goal add|goal show|compare add|goal update|goal close|goal revert|goal issue|goal stop|goal start|run|start|stop|status|log|events compact|task retry|task answer|task tell|task grant|task approve|usage|retro metrics|retro attempts|ui|gate|uicheck|version>")
+		return a, errors.New("usage: theora <project add|project remove|project rename|project path|project list|login|logout|goal add|goal show|compare add|goal update|goal close|goal revert|goal issue|goal stop|goal start|run|start|stop|status|log|events compact|task retry|task answer|task tell|task grant|task approve|usage|retro metrics|retro attempts|ui|window|gate|uicheck|version>")
 	}
 	a.command, a.values = words[0], words[1:]
 	switch a.command {
@@ -164,7 +171,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	if strings.TrimSpace(a.project) == "" {
 		return errors.New("--project must not be blank")
 	}
-	counts := map[string][2]int{"project add": {1, 1}, "project list": {0, 0}, "project remove": {1, 1}, "project rename": {2, 2}, "project path": {2, 2}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 1}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "goal show": {1, 1}, "compare add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal revert": {1, 1}, "goal issue": {1, 1}, "goal stop": {1, 1}, "goal start": {1, 1}, "task approve": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "task grant": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "retro metrics": {0, 0}, "retro attempts": {0, 0}, "uicheck": {0, 0}, "version": {0, 0}}
+	counts := map[string][2]int{"project add": {1, 1}, "project list": {0, 0}, "project remove": {1, 1}, "project rename": {2, 2}, "project path": {2, 2}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 1}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "goal show": {1, 1}, "compare add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal revert": {1, 1}, "goal issue": {1, 1}, "goal stop": {1, 1}, "goal start": {1, 1}, "task approve": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "task grant": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "retro metrics": {0, 0}, "retro attempts": {0, 0}, "uicheck": {0, 0}, "window": {0, 0}, "version": {0, 0}}
 	count, ok := counts[a.command]
 	if !ok || len(a.values) < count[0] || len(a.values) > count[1] {
 		return fmt.Errorf("invalid command or arguments for %q", a.command)
@@ -232,7 +239,8 @@ func validateUICheckFlags(a arguments, fs *flag.FlagSet) error {
 // Each command has a closed flag set; only the shared data-directory flag is open to every other command.
 func flagAllowed(command, name string) bool {
 	flags := map[string][]string{
-		"project add":    {"project", "name", "clone"},
+		"window":         {},
+		"project add":    {"project", "name", "clone", "branch", "new-branch"},
 		"project path":   {"project", "clone"},
 		"task approve":   {"project", "seq", "deny"},
 		"run":            {"project", "child", "cold-start", "binary", "start", "until"},
@@ -300,6 +308,8 @@ func dispatchSettingsFree(ctx context.Context, a arguments, cwd string, out, std
 	case "login", "logout":
 		err := authenticate(ctx, a.command, a.provider, a.account, a.project, out, logins...)
 		return resultCode(err), true, err
+	case "window":
+		return appWindowRun(stderr), true, nil
 	case "version":
 		code, err := versionCommand(out)
 		return code, true, err

@@ -12,34 +12,41 @@ import (
 )
 
 type AttemptRow struct {
-	Goal         string    `json:"goal"`
-	Task         string    `json:"task"`
-	Source       string    `json:"source"`
-	Arm          string    `json:"arm"`
-	GoalSeq      int       `json:"goal_seq"`
-	TaskSeq      int       `json:"task_seq"`
-	Attempt      int       `json:"attempt"`
-	Execution    int       `json:"execution"`
-	Questions    int       `json:"questions"`
-	Finished     bool      `json:"finished"`
-	Models       []string  `json:"models"`
-	Rounds       int       `json:"rounds"`
-	Outcome      string    `json:"outcome"`
-	Findings     int       `json:"findings"`
-	Rejected     int       `json:"rejected"`
-	Implement    Usage     `json:"implement"`
-	Review       Usage     `json:"review"`
-	Other        Usage     `json:"other"`
-	ImplementMin float64   `json:"implement_min"`
-	ReviewMin    float64   `json:"review_min"`
-	GateMin      float64   `json:"gate_min"`
-	WallMin      float64   `json:"wall_min"`
-	SpecChars    int       `json:"spec_chars"`
-	Touches      int       `json:"touches"`
-	Allowed      int       `json:"allowed"`
-	Deps         int       `json:"deps"`
-	FirstRun     time.Time `json:"first_run"`
-	LastRun      time.Time `json:"last_run"`
+	Goal            string    `json:"goal"`
+	Task            string    `json:"task"`
+	Source          string    `json:"source"`
+	Arm             string    `json:"arm"`
+	GoalSeq         int       `json:"goal_seq"`
+	TaskSeq         int       `json:"task_seq"`
+	Attempt         int       `json:"attempt"`
+	Execution       int       `json:"execution"`
+	Questions       int       `json:"questions"`
+	Finished        bool      `json:"finished"`
+	Models          []string  `json:"models"`
+	Rounds          int       `json:"rounds"`
+	Outcome         string    `json:"outcome"`
+	Findings        int       `json:"findings"`
+	Rejected        int       `json:"rejected"`
+	Implement       Usage     `json:"implement"`
+	Review          Usage     `json:"review"`
+	Other           Usage     `json:"other"`
+	GradeVerdict    string    `json:"grade"`
+	GradeBlocking   int       `json:"grade_blocking"`
+	GradeLines      *int      `json:"grade_lines"`
+	Grade           Usage     `json:"grade_usage"`
+	Lanes           int       `json:"lanes"`
+	CauseFixed      int       `json:"cause_fixed"`
+	CauseUnresolved int       `json:"cause_unresolved"`
+	ImplementMin    float64   `json:"implement_min"`
+	ReviewMin       float64   `json:"review_min"`
+	GateMin         float64   `json:"gate_min"`
+	WallMin         float64   `json:"wall_min"`
+	SpecChars       int       `json:"spec_chars"`
+	Touches         int       `json:"touches"`
+	Allowed         int       `json:"allowed"`
+	Deps            int       `json:"deps"`
+	FirstRun        time.Time `json:"first_run"`
+	LastRun         time.Time `json:"last_run"`
 }
 
 type attemptTask struct {
@@ -156,6 +163,9 @@ func readAttemptRows(ctx context.Context, tx *sql.Tx, tasks map[attemptTaskKey]a
 				newRow, execution = true, previous.Execution+1
 			}
 		}
+		if newRow && run.Stage == "grade" {
+			continue
+		}
 		if newRow {
 			task := tasks[attemptTaskKey{run.GoalID, run.TaskID}]
 			row := attemptRow{AttemptRow: task.row, compare: task.compare, onlyInterrupted: true}
@@ -191,11 +201,11 @@ func (r AttemptRow) contains(run Run) bool {
 }
 
 func (r *attemptRow) addRun(run Run, until time.Time) error {
+	if run.Stage == "grade" {
+		return r.addGrade(run)
+	}
 	if run.ParentRun != 0 {
-		r.Implement.Input += run.Usage.Input
-		r.Implement.CachedInput += run.Usage.CachedInput
-		r.Implement.Output += run.Usage.Output
-		return nil
+		return r.addChild(run)
 	}
 	if run.Status != "interrupted" {
 		r.onlyInterrupted = false
@@ -236,6 +246,61 @@ func (r *attemptRow) addRun(run Run, until time.Time) error {
 	usage.CachedInput += run.Usage.CachedInput
 	usage.Output += run.Usage.Output
 	return r.addRunOutcome(run)
+}
+
+func (r *attemptRow) addChild(run Run) error {
+	usage := &r.Implement
+	if run.Stage == "implement" {
+		r.Lanes++
+	} else if run.Stage == "review" {
+		usage = &r.Review
+		var result struct {
+			Prior []struct {
+				Resolved bool `json:"resolved"`
+			} `json:"prior"`
+		}
+		if run.Result != "" {
+			if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
+				return fmt.Errorf("attempt child run %d result: %w", run.ID, err)
+			}
+		}
+		r.CauseFixed += len(result.Prior)
+		for _, prior := range result.Prior {
+			if !prior.Resolved {
+				r.CauseUnresolved++
+			}
+		}
+	}
+	usage.Input += run.Usage.Input
+	usage.CachedInput += run.Usage.CachedInput
+	usage.Output += run.Usage.Output
+	return nil
+}
+
+func (r *attemptRow) addGrade(run Run) error {
+	r.Grade.Input += run.Usage.Input
+	r.Grade.CachedInput += run.Usage.CachedInput
+	r.Grade.Output += run.Usage.Output
+	if run.Status != "succeeded" {
+		return nil
+	}
+	var result struct {
+		Verdict  string `json:"verdict"`
+		Lines    *int   `json:"lines"`
+		Findings []struct {
+			Severity string `json:"severity"`
+		} `json:"findings"`
+	}
+	if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
+		return fmt.Errorf("attempt grade run %d result: %w", run.ID, err)
+	}
+	r.GradeVerdict, r.GradeLines, r.GradeBlocking = result.Verdict, result.Lines, 0
+	for _, finding := range result.Findings {
+		if finding.Severity == "blocking" {
+			r.GradeBlocking++
+		}
+	}
+	return nil
 }
 
 func (r *attemptRow) addRunOutcome(run Run) error {
