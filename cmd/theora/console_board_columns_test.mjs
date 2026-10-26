@@ -91,6 +91,36 @@ bulkIcons($('#project-operations'));
  console.log('PASS bulk toggle: one button, all selected/active vs mixed/stopping, reserved/closed/ended exclusions, Goal isolation, labelled detail and confirmed Goal stop request');
 }
 {
+ const savedRows=structuredClone(rows),savedTab=run('state.detailTab');
+ for(const [path,selector] of [
+  ['/tasks?project=A&view=status','#project-operations'],
+  ['/tasks?project=A&view=goals','#goal-board .goal-group-actions'],
+  ['/tasks?project=A&view=graph','.graph-label'],
+  ['/task/g/ready?source=A&from=tasks&project=A&view=goals','#goal-data'],
+  ['/projects','.project-table']
+ ]) {
+  for(const row of rows)row.execution={selected:false,active:false,stopping:false};
+  await move(path);
+  if(selector==='#goal-data'){$('[data-detail-tab="goal"]').click();await flush();}
+  const toggle=()=>$(selector+' [data-action="bulk-execution"][data-execution-source="A"]');
+  assert.equal(toggle().dataset.executionAction,'start');toggle().focus();assert.equal(document.activeElement,toggle());
+  for(const on of [true,false]) {
+   for(const row of rows)row.execution={selected:on,active:false,stopping:false};
+   await push();assert.equal(toggle().dataset.executionAction,on?'stop':'start');
+   assert.equal(document.activeElement===toggle(),true,'SSE changed the focused toggle in '+selector);
+   assert.equal(document.activeElement.focusOptions.preventScroll,true);
+  }
+  if(selector==='#project-operations') {
+   const auto=()=>$('#project-operations [data-execution-action="auto"]');auto().focus();
+   for(const row of rows)row.execution.selected=true;
+   await push();assert.equal(toggle().dataset.executionAction,'stop');assert.equal(document.activeElement===auto(),true,'SSE moved auto focus to execution');
+  }
+  if(selector==='#goal-data'){$('[data-detail-tab="'+savedTab+'"]').click();$('#close-detail').click();await flush();}
+ }
+ rows.splice(0,rows.length,...savedRows);await move('/tasks?project=A&view=status');
+ console.log('PASS bulk focus: SSE start/stop transitions retain the toolbar, Goal head, graph head, Goal detail and project row toggle; auto focus stays separate');
+}
+{
  for(const [task,status] of [
   [{status:'running',execution:{selected:true,active:false}},'pending'],
   [{status:'running',execution:{active:true}},'running'],
