@@ -22,6 +22,12 @@ LLM 방향 감독 역할은 두지 않는다. `roles.babysitter`는 모르는 �
 
 최종 순서는 §7.7과 같다. 모두 run 시작 때 읽은 사본으로 고정하며 역할 계약과 하네스 출처는 `contracts` INFO에 남긴다. 저장소 역할 계약 검사는 agent.md의 4,000 rune 최소만 두고 agent.md나 agent.md+theora.md 합계의 길이 상한은 두지 않는다. 매 턴 필요 없는 절차는 skill로 분리하여 필요한 상황에서 읽게 한다. 런타임은 agent.md 원문에 4,000 rune 이상·64 KiB 이하 검사를 그대로 적용한다.
 
+#### 위키 읽기
+
+implementer·reviewer·cause·maestro·designer는 이 저장소(대화는 프로젝트 checkout)에 `docs/wiki/index.md`가 있으면 일을 판단하기 전에 자기 `read_file`로 목차를 읽고, 링크를 따라 지금 일과 관련된 페이지를 읽는다. `[[이름]]`은 `docs/wiki/` 아래 그 이름의 `.md` 페이지다. 위키는 코드보다 늦을 수 있으므로 서로 다르면 코드가 맞다. 위키는 사서가 쓰며 다른 역할은 고치지 않는다. 이 규칙은 다섯 역할의 agent.md에 두므로 같은 계약을 쓰는 lane·Goal review·설계 review에도 적용된다.
+
+엔진은 목차를 읽거나 packet·지시에 넣지 않는다. 각 역할이 직접 읽으므로 읽는 revision은 해당 run의 worktree나 checkout이고, 대화의 checkout 읽기는 §12.6의 바이트 신뢰·주입 감지·오염 기록 경계를 그대로 지난다. 역할 계약은 run마다 고정되므로 위키 내용이 지시 캐시를 바꾸지 않는다.
+
 #### Skill
 
 선택한 역할 디렉터리의 skills/*.md를 이름순으로 앞 20개까지 읽는다. 첫 줄 `---`, `description: <1–200자>`, 닫는 `---` 뒤 본문이다. 파일명에서 .md를 뺀 이름은 `^[a-z][a-z0-9-]{1,39}$`, 본문은 1–16,000 rune다. 틀린 형식·이름·길이·21번째 이후 파일은 파일별 `role skill skipped` WARN 후 생략하며 run은 계속된다. 디렉터리 부재 때 다른 출처의 skill과 섞지 않는다.
