@@ -312,6 +312,9 @@ func validateReview(r Review, count int) error {
 			if strings.TrimSpace(f.Rule) == "" {
 				return errors.New("blocking finding requires rule: the rule or principle the finding comes from")
 			}
+			if strings.TrimSpace(f.Trigger) == "" {
+				return errors.New("blocking finding requires trigger: the allowed input or situation and the steps that expose the defect")
+			}
 			blocking++
 		}
 	}
