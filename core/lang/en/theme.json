@@ -237,5 +237,14 @@
   "{0} 뱃지": "{0} badge",
   "{0} 점": "{0} dot",
   "{0} 제공자 아이콘": "{0} provider icon",
-  "hover 행": "Hover row"
+  "hover 행": "Hover row",
+  "배경": "Background",
+  "아이콘": "Icon",
+  "테두리": "Border",
+  "채움": "Fill",
+  "눈금": "Ticks",
+  "공통 색": "Shared color",
+  "공통 색 바꾸기": "Change shared color",
+  "공통 색 '{0}'을 따름": "Follows shared color '{0}'",
+  "기본값 {0}": "Default {0}"
 }

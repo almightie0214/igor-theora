@@ -33,6 +33,7 @@ func TestDraftRegister(t *testing.T) {
 
 func checkDraftRegistration(t *testing.T, mode string) {
 	f := newDesignFixture(t, nil)
+	activateExecution(t, f)
 	card := draftGoal("draft")
 	if mode == "duplicate" {
 		card["id"] = "theora-compare-draft"
@@ -115,7 +116,11 @@ func checkDraftRegistration(t *testing.T, mode string) {
 
 func checkDraftSuccess(t *testing.T, f *fixture, turn store.DesignTurn, mode string) {
 	row := readDesignTurn(t, f, turn)
-	if row.Error != "" || !strings.Contains(row.Answer, "PASS") || !strings.Contains(row.Notice, "Goal draft를 등록했습니다") {
+	notice := "Goal draft를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects)."
+	if mode == "update" {
+		notice = "Goal draft를 등록했습니다. [Goal 확인](/projects)."
+	}
+	if row.Error != "" || !strings.Contains(row.Answer, "PASS") || !strings.HasPrefix(row.Notice, notice) {
 		t.Fatal(row)
 	}
 	if (mode == "warning" || mode == "issue-error") && !strings.Contains(row.Notice, "issue 경고") {
@@ -177,7 +182,8 @@ func checkDraftReset(t *testing.T, after bool) {
 	value := &designReviewResult{Goal: "draft", Revision: 1, Review: &agent.Review{Verdict: "pass", Summary: "Verified diff"}}
 	designOK(t, f.db.SetDesignRunResult(f.ctx, run, value, store.Usage{}))
 	if after {
-		designOK(t, f.db.BeginDesignReviewRegistration(f.ctx, turn.ChatID, turn.ID, run, 1, "draft", store.DesignTurnMeta{}, f.clock.Now()))
+		_, err := f.db.BeginDesignReviewRegistration(f.ctx, turn.ChatID, turn.ID, run, 1, "draft", store.DesignTurnMeta{}, f.clock.Now())
+		designOK(t, err)
 	}
 	// Matching content without this run's marker must not be treated as registration.
 	if !after {

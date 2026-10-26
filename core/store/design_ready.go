@@ -99,10 +99,15 @@ func (s *Store) RegisterReadyDesign(ctx context.Context, chat int64, goal string
 	if len(ready) == 0 || registering {
 		return nil, ErrDesignNotReady
 	}
-	if err = registerDesignDraft(ctx, tx, chat, ready[0].PassRun, revision, goal, at); err != nil {
+	started, err := registerDesignDraft(ctx, tx, chat, ready[0].PassRun, revision, goal, at)
+	if err != nil {
 		return nil, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE design_turns SET notice=? WHERE chat_id=? AND kind='review' AND run_id=?`, fmt.Sprintf(lang.Text(lang.Current(), "Goal %s를 등록했습니다. [Goal 확인](/projects)."), goal), chat, ready[0].PassRun); err != nil {
+	notice := "Goal %s를 등록했습니다. [Goal 확인](/projects)."
+	if started {
+		notice = "Goal %s를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects)."
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE design_turns SET notice=? WHERE chat_id=? AND kind='review' AND run_id=?`, fmt.Sprintf(lang.Text(lang.Current(), notice), goal), chat, ready[0].PassRun); err != nil {
 		return nil, err
 	}
 	return []byte(body), tx.Commit()

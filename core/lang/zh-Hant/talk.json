@@ -31,6 +31,7 @@
   "r%d은 이미 등록했습니다 (Goal %s).": "r%d 已註冊（Goal %s）。",
   "Goal을 등록하지 못했습니다: ": "無法註冊 Goal：",
   "Goal %s를 등록했습니다. [Goal 확인](/projects).": "已註冊 Goal %s。[查看 Goal](/projects)。",
+  "Goal %s를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects).": "已註冊 Goal %s。立即開始。[查看 Goal](/projects)。",
   " issue 경고: %s theora goal issue %s로 다시 동기화하세요.": " issue 警告：%s 請使用 theora goal issue %s 重新同步。",
   "| 지적 | 심각도 | 내용 | 대응 | 결과 |\n| --- | --- | --- | --- | --- |\n": "| 意見 | 嚴重程度 | 內容 | 處理 | 結果 |\n| --- | --- | --- | --- | --- |\n",
   "다음 리뷰가 판정하지 않음": "後續審查未判定",
