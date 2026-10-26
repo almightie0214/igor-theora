@@ -93,7 +93,8 @@ func checkConsoleAppManifest(t *testing.T, h http.Handler, base string) {
 	checkConsoleSidebarLockup(t, h, base)
 }
 
-// checkConsoleSidebarLockup checks that the sidebar draws docs/brand/logo/lockup-light.svg as is,
+// checkConsoleSidebarLockup checks that the sidebar draws docs/brand/logo/lockup-light.svg as is
+// (inline HTML takes the SVG namespace without xmlns, which the offline asset check forbids),
 // with the six letters the console CSS recolors one by one.
 func checkConsoleSidebarLockup(t *testing.T, h http.Handler, base string) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "brand", "logo", "lockup-light.svg"))
@@ -107,7 +108,7 @@ func checkConsoleSidebarLockup(t *testing.T, h http.Handler, base string) {
 	}
 	out := httptest.NewRecorder()
 	h.ServeHTTP(out, httptest.NewRequest("GET", base+"/", nil))
-	opening := `<svg class="lockup" xmlns="http://www.w3.org/2000/svg" viewBox="-4.63 28.62 168.44 49.16" role="img" aria-label="Theora">`
+	opening := `<svg class="lockup" viewBox="-4.63 28.62 168.44 49.16" role="img" aria-label="Theora">`
 	if !strings.Contains(out.Body.String(), `<a class="brand" href="/tasks">`) || !strings.Contains(out.Body.String(), opening+art) {
 		t.Fatal("sidebar brand does not draw docs/brand/logo/lockup-light.svg")
 	}
