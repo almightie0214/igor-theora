@@ -19,6 +19,7 @@ import (
 func TestAssistantPolicy(t *testing.T) {
 	t.Run("forward chat", checkAssistantForward)
 	t.Run("approved commands", checkAssistantCommands)
+	t.Run("default GitHub rules", checkAssistantGitHubRules)
 	t.Run("final write target changed", checkAssistantWriteChanged)
 	t.Run("approved MCP sends", checkAssistantMCPAll)
 	for _, scenario := range []struct {

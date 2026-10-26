@@ -93,7 +93,91 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no
       {"kind":"run", "target":["theora","status"], "outside":true, "action":"allow"},
       {"kind":"run", "target":["theora","usage"], "outside":true, "action":"allow"},
       {"kind":"run", "target":["theora","task"], "outside":true, "action":"ask"},
-      {"kind":"run", "target":["theora","task"], "outside":false, "action":"ask"}
+      {"kind":"run", "target":["theora","task"], "outside":false, "action":"ask"},
+      {"kind":"run","target":["gh","status"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","status"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","issue","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","issue","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","issue","view"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","issue","view"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","issue","status"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","issue","status"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","view"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","view"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","status"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","status"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","diff"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","diff"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","checks"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","checks"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","run","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","run","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","run","view"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","run","view"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","run","watch"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","run","watch"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","workflow","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","workflow","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","workflow","view"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","workflow","view"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","search","issues"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","search","issues"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","search","prs"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","search","prs"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","search","repos"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","search","repos"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","search","code"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","search","code"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","search","commits"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","search","commits"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","repo","view"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","repo","view"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","repo","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","repo","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","release","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","release","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","release","view"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","release","view"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","label","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","label","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","extension","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","extension","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","secret","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","secret","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","variable","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","variable","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","issue","create"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","issue","create"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","issue","comment"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","issue","comment"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","issue","edit"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","issue","edit"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","issue","close"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","issue","close"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","issue","reopen"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","issue","reopen"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","create"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","create"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","comment"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","comment"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","edit"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","edit"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","close"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","close"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","reopen"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","reopen"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","review"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","review"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","ready"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","ready"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","run","rerun"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","run","rerun"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","run","cancel"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","run","cancel"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","workflow","run"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","workflow","run"],"outside":true,"action":"allow"}
     ]
   }
 }
@@ -103,9 +187,13 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no
 
 mode는 sandbox 또는 unrestricted, folders는 쓰기 허용 절대 경로(대소문자 무시 중복 금지), detect_threshold는 0보다 크고 1 이하인 주입 감지와 행동 판정의 기준값이다. name·rules·detect_threshold는 다음 대화 턴부터 적용한다. 실행 정책의 mode·folders는 설정 기본값이 아니라 해당 대화의 저장된 범위를 쓰며 메모리 폴더를 허용 폴더에 더한다.
 
-rules의 kind는 run 또는 send(MCP 쓰기 도구 또는 `forward_chat`), target은 비어 있지 않은 argv 접두 또는 send 도구 이름 하나, action은 allow·ask·deny다. outside는 run에만 쓰며 sandbox 밖 실행 여부도 일치해야 한다. 기본 읽기 두 명령은 DB를 열어야 해 outside=true다. `theora task` 접두는 retry·answer·tell·grant·approve 등 Task를 바꾸는 명령을 묶어 outside=true·false 모두 ask다. sandbox·unrestricted 어느 범위에서든 사람이 실제 실행 argv를 승인 카드에서 보고 결정하며, 오염된 run에서도 ask는 행동 판정으로 바뀌지 않는다. 맞는 규칙은 거부 > 묻기 > 허용 순, 없으면 행동 판정을 거친다. 파일 쓰기에는 항상 허용 규칙이 없다. 실행·주입 감지와 승인 경계는 §7·§12·§13을 따른다.
+rules의 kind는 run 또는 send(MCP 쓰기 도구 또는 `forward_chat`), target은 비어 있지 않은 argv 접두 또는 send 도구 이름 하나, action은 allow·ask·deny다. outside는 run에만 쓰며 sandbox 밖 실행 여부도 일치해야 한다. theora 기본 읽기 두 명령은 DB를 열어야 해 outside=true다. `theora task` 접두는 retry·answer·tell·grant·approve 등 Task를 바꾸는 명령을 묶어 outside=true·false 모두 ask다. sandbox·unrestricted 어느 범위에서든 사람이 실제 실행 argv를 승인 카드에서 보고 결정하며, 오염된 run에서도 ask는 행동 판정으로 바뀌지 않는다. 맞는 규칙은 거부 > 묻기 > 허용 순, 없으면 행동 판정을 거친다. 파일 쓰기에는 항상 허용 규칙이 없다. 실행·주입 감지와 승인 경계는 §7·§12·§13을 따른다.
 
-SaveAssistantSettings는 최신 rules를 둔 채 name·mode·folders·threshold를 바꾸며 assistant 키를 삭제하지 않는다. 켜기·끄기는 없고 키가 없으면 기본 프로필·규칙을 쓴다. AddAssistantRule은 정확히 같은 규칙의 중복을 막고 DeleteAssistantRule은 정확히 같은 규칙 하나만 지우며 없으면 오류다. assistant 키가 이미 있는 설정에 기본 규칙을 자동으로 더하지 않으며, 필요한 `theora task` ask 두 규칙은 운영자가 추가한다. 모두 같은 설정 쓰기 잠금 아래 assistant 밖 아는 키의 원문 값을 보존한다. after(old,new)는 파일 저장 뒤 같은 잠금 안에서 한 번 부르며 callback 오류는 반환하지만 저장을 되돌리지 않는다.
+gh 기본 규칙은 위 표의 끝 명령 42개만 프로젝트 안·밖(`outside=false`·`true`) 모두 allow한다. 조회 27개는 어떤 인자를 붙여도 GitHub나 외부에 쓰거나 보내지 않고, 사용자 파일을 바꾸지 않고, 인자를 다른 프로그램에 넘기지 않고, 자격 정보를 출력하지 않는 명령이다. gh 자체의 로그 캐시 기록과 `--web` 브라우저 열기는 허용한다. `secret list`는 이름만, `variable list`는 비밀이 아닌 변수를 조회한다. 일반 쓰기 15개는 사용자가 묻지 않기로 정한 issue·PR 생성·댓글·수정·닫기·다시 열기, PR 리뷰·ready, 실행 재시도·취소, 워크플로 실행이다. 이 쓰기의 `--body-file`·`-F`를 통한 로컬 파일 내용 업로드와 `pr close --delete-branch`의 로컬·원격 PR 브랜치 삭제 위험도 허용 범위에 포함한다.
+
+`gh`나 `gh issue` 같은 상위 접두와 묻기 예외 규칙은 두지 않는다. 원래 argv 앞부분만 비교하므로 끝 명령 앞 플래그(`gh issue -R o/r delete`)·별칭(`gh pr co`)은 맞지 않으며, 나열하지 않은 merge·로컬 쓰기·인자 넘김·자격 출력·삭제·관리 명령도 모두 판정에 남는다. Jev가 활성화돼 있으면 판정이 결정하고 그렇지 않으면 승인 요청이다. 외부 글로 오염된 대화에서는 gh allow도 기존대로 판정한다. 새 끝 명령은 조회 기준을 만족하거나 사용자가 일반 쓰기로 허용한 경우에만 이 규칙 표에 더한다.
+
+SaveAssistantSettings는 최신 rules를 둔 채 name·mode·folders·threshold를 바꾸며 assistant 키를 삭제하지 않는다. 켜기·끄기는 없고 키가 없으면 기본 프로필·규칙을 쓴다. AddAssistantRule은 정확히 같은 규칙의 중복을 막고 DeleteAssistantRule은 정확히 같은 규칙 하나만 지우며 없으면 오류다. assistant 키가 이미 있는 설정의 rules는 바꾸지 않으며 gh 기본 규칙이나 `theora task` ask 두 규칙을 자동으로 더하지 않는다. 필요한 규칙은 운영자가 추가한다. 모두 같은 설정 쓰기 잠금 아래 assistant 밖 아는 키의 원문 값을 보존한다. after(old,new)는 파일 저장 뒤 같은 잠금 안에서 한 번 부르며 callback 오류는 반환하지만 저장을 되돌리지 않는다.
 
 sandbox 폴더의 Low 라벨은 등록된 모든 프로젝트의 sandbox 대화 folders와 sandbox 기본값 folders, 공용 tmp의 합집합이다. OS 라벨은 호스트 전역 권한이므로 기본값 저장도 범위 변경·삭제와 같은 전체 프로젝트 대화 목록을 쓴다. 기본값 저장·대화 범위 변경·삭제 뒤 합집합에서 빠진 폴더만 해제하므로 다른 대화나 다음 새 대화의 권한을 잃지 않는다. 실행 중 run의 snapshot 때문에 해제를 미루지는 않는다. 콘솔의 첫 입력·선택 답의 새 대화 분기·범위 변경·삭제·기본값 저장과 Telegram의 생성·재생성, 넘김 분석 대화 생성은 UI 인스턴스가 소유한 같은 대화 범위 잠금 안에서 처리한다. 설정 읽기부터 대화 생성·입력 수용, 범위 목록 읽기부터 저장·라벨 적용까지 한 경계로 묶어, 지난 기본값을 가진 Telegram 대화가 그 폴더의 라벨 해제 뒤 생성되지 않게 한다. 다른 프로젝트에서 전달받는 대화는 버튼·엔진 경로 모두 대상 기본값의 mode만 쓰고 folders는 빈 목록으로 시작한다. 지정 폴더가 없어 Low 라벨 합집합을 바꾸지 않으므로 이 생성은 UI의 대화 범위 잠금 밖에서 처리하며 엔진에서도 할 수 있다. 전달 뒤 사용자가 폴더를 고르면 기존 범위 변경 경계에서 라벨을 붙인다.
 

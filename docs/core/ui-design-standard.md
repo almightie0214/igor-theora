@@ -223,7 +223,7 @@
   - `--on-accent`: `--accent-fill`·`--danger-fill` 위에서 4.5:1.
 - 부분 토큰은 역할 접미사가 아니라 위 공통 색 조합에 대응하는 쓰임으로 판정합니다. 정의된 부분 역할에 다음 면·기준을 적용합니다.
   - 4.5:1: `link` text와 `nav-on`·`tab-on` text(기본값이 `--accent-text`·`--text`·`--text-sub`인 경우)는 다섯 면, `danger-text`·`halt` text·`diff-add`·`diff-del` text·`quota-reset` text는 기본·보조면, `table-head` text는 보조면, `segment-on` text는 누름 면입니다.
-  - 4.5:1: `badge-<상태>` text는 자기 bg를 기본·보조·선택 면에 합성한 색 위, `primary`·`logo`·`danger` text와 `popover`·`dialog`·`toast` text는 자기 bg 위입니다.
+  - 4.5:1: `badge-<상태>` text는 자기 bg를 기본·보조·선택 면에 합성한 색 위, `primary`·`danger` text와 `popover`·`dialog`·`toast` text는 자기 bg 위입니다.
   - 3:1: `state-icon-<상태>` icon과 `input` line은 기본·보조면, `selected-row` line은 다섯 면입니다.
   - 라벨과 짝인 `badge-<상태>` icon·`dot-<상태>`·`engine-*`·`provider-*`·`toast-*` 아이콘은 판정하지 않습니다. 현행 공통 색 조합에 없는 로그 태그 글자/바탕·사용량 바 글자/채움·게이지 채움/트랙·체크박스 아이콘·`input-focus` line·툴팁·연결선·뒤 가림도 판정하지 않습니다.
 - 토큰을 고칠 때마다 `TestThemeContrast`가 같은 계산을 다시 돌려 미달 조합을 막습니다. 사용자 테마의 대비는 판정하지 않습니다.

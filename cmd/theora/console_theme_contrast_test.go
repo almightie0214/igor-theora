@@ -181,7 +181,7 @@ func checkThemePartContrast(t *testing.T, values map[string]string) {
 			}
 		}
 	}
-	for _, part := range []string{"primary", "logo", "danger", "popover", "dialog", "toast", "segment-on", "graph-node"} {
+	for _, part := range []string{"primary", "danger", "popover", "dialog", "toast", "segment-on", "graph-node"} {
 		ink, bg := "--p-"+part+"-text", "--p-"+part+"-bg"
 		check(ink, bg, color(bg), 4.5)
 	}
