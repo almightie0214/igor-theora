@@ -118,15 +118,11 @@ func (e *Engine) releaseSharedCurator(ctx context.Context, release func() error)
 		return errors.Join(err, release())
 	}
 	defer func() { err = errors.Join(err, release(), syncRelease()) }()
-	for _, material := range []string{"implementer", "reviewer"} {
-		dir := e.deps.SharedLessonsDir
-		if material == "reviewer" {
-			dir = filepath.Join(dir, material)
-		}
-		batch, err := e.curatorDirectory(ctx, dir, "shared-"+material)
-		if err != nil {
-			return err
-		}
+	batches, _, err := e.curatorCandidates(ctx, true)
+	if err != nil {
+		return err
+	}
+	for _, batch := range batches[2:] {
 		if len(batch.pairs) >= curatorMinPairs {
 			e.lessonsDue()
 			return nil

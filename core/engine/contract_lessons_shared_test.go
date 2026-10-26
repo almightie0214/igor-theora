@@ -36,7 +36,6 @@ func TestCuratorDigest(t *testing.T) {
 		{"SharedCurateRotation", caseSharedCurateRotation},
 		{"SharedDigestProjects", caseSharedDigestProjects},
 		{"SharedCurateTaskSource", caseSharedCurateTaskSource},
-		{"SharedCurateLockError", caseSharedCurateLockError},
 	})
 }
 
@@ -714,6 +713,8 @@ func seedCrossRolePairs(t *testing.T, dir, key, role string, count int) {
 
 func caseSharedCurateReleaseRace(t *testing.T) {
 	t.Parallel()
+	t.Run("SyncLockErrorNoNotify", checkSyncLockErrorNoNotify)
+	t.Run("SyncLockCanceledNotify", checkSyncLockCanceledNotify)
 	for _, order := range []string{"append before release", "append after release"} {
 		t.Run(order, func(t *testing.T) {
 			t.Parallel()

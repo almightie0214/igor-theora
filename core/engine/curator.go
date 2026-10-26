@@ -108,9 +108,23 @@ func (e *Engine) startCurator(ctx context.Context, batch curatorBatch, s Setting
 }
 
 func (e *Engine) curatorInput(ctx context.Context, shared bool) (curatorBatch, error) {
-	last, recent, err := e.curatorHistory(ctx)
+	batches, lastIndex, err := e.curatorCandidates(ctx, shared)
 	if err != nil {
 		return curatorBatch{}, err
+	}
+	for step := 1; step <= len(batches); step++ {
+		batch := batches[(lastIndex+step)%len(batches)]
+		if len(batch.pairs) >= curatorMinPairs {
+			return batch, nil
+		}
+	}
+	return curatorBatch{}, nil
+}
+
+func (e *Engine) curatorCandidates(ctx context.Context, shared bool) ([]curatorBatch, int, error) {
+	last, recent, err := e.curatorHistory(ctx)
+	if err != nil {
+		return nil, 0, err
 	}
 	materials := []string{"implementer", "reviewer", "shared-implementer", "shared-reviewer"}
 	dirs := []string{e.lessonsDir(), filepath.Join(e.lessonsDir(), "reviewer"), e.deps.SharedLessonsDir, filepath.Join(e.deps.SharedLessonsDir, "reviewer")}
@@ -125,20 +139,14 @@ func (e *Engine) curatorInput(ctx context.Context, shared bool) (curatorBatch, e
 		}
 		batch, err := e.curatorDirectory(ctx, dirs[i], material)
 		if err != nil {
-			return curatorBatch{}, err
+			return nil, 0, err
 		}
 		prior := recent[material]
 		if i >= 2 || !(prior.failed && prior.Through == batch.through) {
 			batches[i] = batch
 		}
 	}
-	for step := 1; step <= len(batches); step++ {
-		batch := batches[(lastIndex+step)%len(batches)]
-		if len(batch.pairs) >= curatorMinPairs {
-			return batch, nil
-		}
-	}
-	return curatorBatch{}, nil
+	return batches, lastIndex, nil
 }
 
 type curatorRecord struct {

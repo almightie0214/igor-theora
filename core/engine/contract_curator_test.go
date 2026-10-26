@@ -729,7 +729,11 @@ func caseSharedCurateTaskSource(t *testing.T) {
 			if err := f.db.ApplyTransition(f.ctx, ref(otherTask), closed, f.clock.Now()); err != nil {
 				t.Fatal(err)
 			}
-			seedSharedCurator(t, dir, "project:a", 21, 21)
+			if target == "g1/t1" {
+				seedSharedCurator(t, dir, "project:a", 21, 21)
+			} else {
+				seedSharedCurator(t, dir, "project:a", 1, 20)
+			}
 			other := strings.ReplaceAll(sharedPairFile(t, dir, "pairs.md"), "g1/t1 attempt", "g2/t2 attempt")
 			if err := os.WriteFile(filepath.Join(dir, "pairs.md"), []byte(other), 0600); err != nil {
 				t.Fatal(err)
@@ -758,22 +762,31 @@ func caseSharedCurateTaskSource(t *testing.T) {
 			if target == "g1/t1" {
 				assertSharedCuratorRun(t, f, 1, "succeeded", "shared-reviewer", 20)
 			} else {
-				if len(curateRuns(t, f)) != 0 || f.provider.requestCount() != 0 || len(f.e.curateDue) != 0 {
-					t.Fatal("invalid selected-role Task was bypassed or retried")
-				}
-				requireText(t, f.log.String(), "WARN", "curator input unavailable")
+				checkSharedCuratorTaskRefusal(t, f)
 			}
 		})
 	}
 }
 
-func caseSharedCurateLockError(t *testing.T) {
+func checkSharedCuratorTaskRefusal(t *testing.T, f *fixture) {
+	if len(curateRuns(t, f)) != 0 || f.provider.requestCount() != 0 || len(f.e.curateDue) != 0 {
+		t.Fatal("invalid selected-role Task was bypassed or retried")
+	}
+	requireText(t, f.log.String(), "WARN", "curator input unavailable")
+	before := f.log.String()
+	f.tick()
+	f.tick()
+	if f.log.String() != before || len(f.e.curateDue) != 0 || f.provider.requestCount() != 0 || len(curateRuns(t, f)) != 0 {
+		t.Fatal("invalid shared candidate generated its own retry, warning or run")
+	}
+}
+
+func checkSyncLockErrorNoNotify(t *testing.T) {
 	t.Parallel()
 	for _, row := range []struct {
-		name   string
-		due    int
-		ctxErr error
-	}{{"file error", 0, nil}, {"ctx stopped", 1, context.Canceled}} {
+		name string
+		err  error
+	}{{"file error", nil}, {"canceled error with live context", context.Canceled}, {"deadline error with live context", context.DeadlineExceeded}} {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
@@ -782,44 +795,101 @@ func caseSharedCurateLockError(t *testing.T) {
 			if err := os.Mkdir(filepath.Join(dir, "sync.lock"), 0700); err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithCancel(f.ctx)
-			defer cancel()
 			calls := 0
 			f.e.lockLessons = func(ctx context.Context, path string) (func() error, error) {
 				calls++
-				if row.name == "ctx stopped" {
-					cancel()
+				if row.err != nil {
+					return nil, row.err
 				}
 				return codex.LockFile(ctx, path)
 			}
 			f.e.lessonsDue()
-			err := f.e.Tick(ctx)
-			if err != nil && !errors.Is(err, ctx.Err()) {
-				t.Fatal(err)
-			}
+			f.tick()
 			requireText(t, f.log.String(), "WARN", "curator input unavailable")
-			if ctx.Err() != row.ctxErr {
-				t.Fatalf("lock wait context: %v, want %v", ctx.Err(), row.ctxErr)
+			if f.ctx.Err() != nil || calls != 1 || len(f.e.curateDue) != 0 || len(curateRuns(t, f)) != 0 {
+				t.Fatalf("live-context lock error: ctx=%v calls=%d due=%d", f.ctx.Err(), calls, len(f.e.curateDue))
 			}
-			if calls != 1 || len(f.e.curateDue) != row.due || len(curateRuns(t, f)) != 0 {
-				t.Fatalf("lock error notification: calls=%d due=%d, want %d", calls, len(f.e.curateDue), row.due)
+			before := f.log.String()
+			f.tick()
+			f.tick()
+			if calls != 1 || f.log.String() != before || len(f.e.curateDue) != 0 || f.provider.requestCount() != 0 {
+				t.Fatal("persistent lock failure generated its own retry, warning or request")
 			}
-			if row.name == "file error" {
-				before := f.log.String()
-				f.tick()
-				f.tick()
-				if calls != 1 || f.log.String() != before || len(f.e.curateDue) != 0 {
-					t.Fatal("persistent lock I/O failure generated its own retry or warning")
-				}
-			}
-			release, acquired, err := codex.TryLockFile(filepath.Join(dir, "curate.lock"))
-			if err != nil || !acquired {
-				t.Fatalf("failed recheck retained curate.lock: %v", err)
-			}
-			if err := release(); err != nil {
-				t.Fatal(err)
-			}
+			assertSharedCuratorUnlocked(t, dir)
 		})
+	}
+}
+
+func checkSyncLockCanceledNotify(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	f := newSharedCurator(t, dir, "project:a")
+	seedSharedCurator(t, dir, "project:a", 1, 19)
+	held, err := codex.LockFile(f.ctx, filepath.Join(dir, "sync.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := held(); err != nil {
+			t.Error(err)
+		}
+	}()
+	arrived, abort := make(chan context.Context, 1), make(chan struct{})
+	f.e.lockLessons = func(ctx context.Context, path string) (func() error, error) {
+		release, acquired, err := codex.TryLockFile(path)
+		if err != nil || acquired {
+			if acquired {
+				err = errors.Join(err, release())
+			}
+			return nil, fmt.Errorf("expected held sync.lock: acquired=%t: %v", acquired, err)
+		}
+		arrived <- ctx
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-abort:
+			return nil, context.Canceled
+		}
+	}
+	ctx, cancel := context.WithCancel(f.ctx)
+	done := make(chan error, 1)
+	joined := false
+	defer func() {
+		cancel()
+		close(abort)
+		if !joined {
+			awaitSignal(t, f.waitCtx, done)
+		}
+	}()
+	f.e.lessonsDue()
+	go func() { done <- f.e.Tick(ctx) }()
+	requestCtx := awaitSignal(t, f.waitCtx, arrived)
+	if requestCtx.Err() != nil {
+		t.Fatal("sync.lock request arrived already canceled: ", requestCtx.Err())
+	}
+	cancel()
+	if requestCtx.Err() != context.Canceled {
+		t.Fatal("sync.lock wait did not receive the caller's cancellation")
+	}
+	err = awaitSignal(t, f.waitCtx, done)
+	joined = true
+	if err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	requireText(t, f.log.String(), "WARN", "curator input unavailable")
+	if len(f.e.curateDue) != 1 || len(curateRuns(t, f)) != 0 || f.provider.requestCount() != 0 {
+		t.Fatal("canceled lock wait did not retain exactly one notification without a run")
+	}
+	assertSharedCuratorUnlocked(t, dir)
+}
+
+func assertSharedCuratorUnlocked(t *testing.T, dir string) {
+	release, acquired, err := codex.TryLockFile(filepath.Join(dir, "curate.lock"))
+	if err != nil || !acquired {
+		t.Fatalf("failed recheck retained curate.lock: %v", err)
+	}
+	if err := release(); err != nil {
+		t.Fatal(err)
 	}
 }
 
