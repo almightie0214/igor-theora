@@ -19,6 +19,7 @@ func TestStoreOpen(t *testing.T) {
 	}{
 		{"OpenIsIdempotent", checkOpenIsIdempotent},
 		{"OpenPragmas", checkOpenPragmas},
+		{"EventsKindIndex", checkOpenEventsKindIndex},
 		{"GoalDefectColumn", checkOpenDefectColumn},
 		{"TaskChecks", checkOpenTaskChecks},
 		{"RunsRebuildKeepsRows", checkRunsRebuildKeepsRows},
@@ -45,6 +46,63 @@ func checkOpenIsIdempotent(t *testing.T) {
 		if err != nil || count != 15 {
 			t.Fatalf("tables = %d, %v; want 15", count, err)
 		}
+	}
+}
+
+func checkOpenEventsKindIndex(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "core.sqlite3")
+	definition := strings.Replace(schema, "CREATE INDEX IF NOT EXISTS events_kind ON events(kind);", "", 1)
+	s := runsStoreWithDefinition(t, path, "native", definition)
+	ref := addTasks(t, s)
+	id := actionRun(t, s, ref, "implement", "")
+	ctx := context.Background()
+	if err := s.AppendEvent(ctx, id, "note", `{"kept":true}`, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.Runs(ctx, ref, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, err := s.Events(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='events_kind'").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("fixture index count = %d, %v; want 0", count, err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		s, err = Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		assertEventsKindIndex(t, s)
+		after, err := s.Runs(ctx, ref, nil)
+		if err != nil || !reflect.DeepEqual(before, after) {
+			t.Fatalf("runs changed: %+v, %v", after, err)
+		}
+		got, err := s.Events(ctx, id)
+		if err != nil || !reflect.DeepEqual(events, got) {
+			t.Fatalf("events changed: %+v, %v", got, err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func assertEventsKindIndex(t *testing.T, s *Store) {
+	var count int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND tbl_name='events' AND name='events_kind'").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("index count = %d, %v; want 1", count, err)
+	}
+	var columns string
+	if err := s.db.QueryRow("SELECT group_concat(name) FROM pragma_index_info('events_kind')").Scan(&columns); err != nil || columns != "kind" {
+		t.Fatalf("index columns = %q, %v; want kind", columns, err)
 	}
 }
 
