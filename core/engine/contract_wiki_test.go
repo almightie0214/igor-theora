@@ -394,7 +394,7 @@ func wikiWorkerLifetime(t *testing.T) {
 		t.Fatalf("running librarian was duplicated: %+v", runs)
 	}
 	f.e.LockSwitch()
-	safe, err := f.e.CanSwitch(f.ctx)
+	safe, err := f.e.CanSwitch(f.ctx, false)
 	waiting := f.e.waitingRuns()
 	f.e.UnlockSwitch()
 	if err != nil || safe || !reflect.DeepEqual(waiting, []int64{runs[0].ID}) {

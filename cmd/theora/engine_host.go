@@ -557,6 +557,17 @@ func (h *engineHost) restart() error {
 	return &engine.ErrRestartInto{}
 }
 
+func (h *engineHost) switchDeadline(timer *time.Timer) <-chan time.Time {
+	at := h.replace.deadline()
+	if !at.IsZero() {
+		if delay := at.Sub(h.clock.Now()); delay > 0 {
+			timer.Reset(delay)
+			return timer.C
+		}
+	}
+	return nil
+}
+
 func (h *engineHost) Run(ctx context.Context) (err error) {
 	defer func() { err = h.shutdown(err) }()
 	if err := h.refresh(ctx); err != nil {
@@ -566,11 +577,7 @@ func (h *engineHost) Run(ctx context.Context) (err error) {
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
 	for {
-		var deadline <-chan time.Time
-		if at := h.replace.deadline(); !at.IsZero() {
-			timer.Reset(at.Sub(h.clock.Now()))
-			deadline = timer.C
-		}
+		deadline := h.switchDeadline(timer)
 		select {
 		case <-ctx.Done():
 			h.checkShutdownSignal()

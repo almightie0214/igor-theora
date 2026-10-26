@@ -160,7 +160,7 @@ func caseRebuildHostClosed(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.e.LockSwitch()
-			safe, err := f.e.CanSwitch(f.ctx)
+			safe, err := f.e.CanSwitch(f.ctx, false)
 			job := f.e.building
 			f.e.UnlockSwitch()
 			if job != nil {
@@ -196,15 +196,23 @@ func caseRebuildHostSafety(t *testing.T) {
 	awaitSignal(t, f.waitCtx, g.entered)
 	s.pending = true
 	f.e.LockSwitch()
-	safe, err := f.e.CanSwitch(f.ctx)
+	safe, err := f.e.CanSwitch(f.ctx, false)
 	f.e.UnlockSwitch()
 	if err != nil || safe || requestCtx.Err() != nil {
 		t.Fatalf("unsafe switch cancelled work: safe=%t error=%v request=%v", safe, err, requestCtx.Err())
 	}
 	close(g.finish)
-	f.until(func() bool { return f.task("t1").Status == graph.Done })
+	f.until(func() bool {
+		j := f.e.active[taskKey{"g1", "t1"}]
+		if j == nil {
+			return false
+		}
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		return j.held && j.last.stage == "merge"
+	})
 	f.e.LockSwitch()
-	safe, err = f.e.CanSwitch(f.ctx)
+	safe, err = f.e.CanSwitch(f.ctx, false)
 	if err == nil && safe {
 		f.e.CancelSwitch()
 	}
@@ -212,6 +220,7 @@ func caseRebuildHostSafety(t *testing.T) {
 	if err != nil || !safe || requestCtx.Err() == nil {
 		t.Fatalf("safe switch did not cancel work: safe=%t error=%v request=%v", safe, err, requestCtx.Err())
 	}
+	awaitAttempt(f, f.e.active[taskKey{"g1", "t1"}])
 	awaitAttempt(f, f.e.active[taskKey{"g1", "t2"}])
 	f.tick() // The completion wake can run before the host calls Leave.
 	if task := f.task("t2"); task.Status != graph.Running {

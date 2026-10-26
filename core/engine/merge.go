@@ -45,44 +45,28 @@ func (e *Engine) merge(ctx context.Context, a *attemptState) error {
 }
 
 func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
-	e.mergeMu.Lock()
-	defer e.unlockMerge()
 	result := &mergeResult{}
 	a.result = result
-	defer func() {
-		if err != nil && len(a.validated) > 0 {
-			check, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-			defer cancel()
-			remote, readErr := e.mainRemote(check)
-			if readErr == nil {
-				_, readErr = e.refreshMergeMain(check, remote)
-			}
-			if readErr == nil {
-				var head string
-				head, readErr = e.mergeGateHead(check, a)
-				if readErr == nil {
-					var included bool
-					included, readErr = e.finishPublished(check, a, head)
-					if included && readErr == nil {
-						err = nil
-					}
-				}
-			}
-			if readErr != nil {
-				result.PublicationUnknown = true
-				result.Continue = nil
-				err = &agent.RunError{Failure: string(graph.Interrupted), Cause: readErr}
-			}
+	err = e.lockAttemptMerge(ctx, a)
+	if err != nil {
+		if len(a.validated) == 0 {
+			return err
 		}
-		if err == nil && a.merged != "" {
-			e.advanceLocal(context.WithoutCancel(ctx))
-			e.recordLessons(ctx, a)
-		}
-	}()
+		e.mergeMu.Lock() // Confirm an earlier publication before returning.
+	}
+	defer e.unlockMerge()
+	defer func() { err = e.finishDirectMerge(ctx, a, result, err) }()
+	if err != nil {
+		return err
+	}
 	remote, err := e.mainRemote(ctx)
 	if err != nil {
 		return err
 	}
+	return e.publishDirect(ctx, a, remote, result)
+}
+
+func (e *Engine) publishDirect(ctx context.Context, a *attemptState, remote string, result *mergeResult) error {
 	gateRerun := false
 	for tries := 0; tries < 4; tries++ {
 		raced, err := e.refreshMergeMain(ctx, remote)
@@ -121,6 +105,134 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 		}
 	}
 	return &agent.RunError{Failure: string(graph.MergeRaced)}
+}
+
+func (e *Engine) finishDirectMerge(ctx context.Context, a *attemptState, result *mergeResult, err error) error {
+	if err != nil && len(a.validated) > 0 {
+		check, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		remote, readErr := e.mainRemote(check)
+		if readErr == nil {
+			_, readErr = e.refreshMergeMain(check, remote)
+		}
+		if readErr == nil {
+			var head string
+			head, readErr = e.mergeGateHead(check, a)
+			if readErr == nil {
+				var included bool
+				included, readErr = e.finishPublished(check, a, head)
+				if included && readErr == nil {
+					err = nil
+				}
+			}
+		}
+		if readErr != nil {
+			result.PublicationUnknown, result.Continue = true, nil
+			err = &agent.RunError{Failure: string(graph.Interrupted), Cause: readErr}
+		}
+	}
+	if err == nil && a.merged != "" {
+		e.advanceLocal(context.WithoutCancel(ctx))
+		e.recordLessons(ctx, a)
+	}
+	return err
+}
+
+func (e *Engine) mergePull(ctx context.Context, a *attemptState) (err error) {
+	a.result = &mergeResult{}
+	err = e.lockAttemptMerge(ctx, a)
+	if err != nil {
+		if len(a.validated) == 0 {
+			return err
+		}
+		e.mergeMu.Lock() // Existing PR intent must be disabled and checked before returning.
+	}
+	defer e.unlockMerge()
+	defer func() {
+		if err != nil && len(a.validated) > 0 {
+			err = e.leavePull(ctx, a, err)
+		}
+		var checks *pullCheckFailure
+		var request *pullRequestError
+		if errors.As(err, &checks) && ctx.Err() == nil {
+			err = e.remoteGate(ctx, a, checks)
+		} else if errors.As(err, &request) {
+			a.question = request.Error()
+			a.result.(*mergeResult).Question = a.question
+			err = &agent.RunError{Failure: string(graph.NeedsInput), Cause: err}
+		}
+		if err == nil && a.merged != "" {
+			a.question = ""
+			e.advanceLocal(context.WithoutCancel(ctx))
+			e.recordLessons(ctx, a)
+			// 대기에서 돌아온 성공 결과도 게시 잠금 안에서 저장한다.
+			write, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			err = e.closeStage(write, a, nil, "")
+			cancel()
+		}
+	}()
+	if err != nil {
+		return err
+	}
+	remote, err := e.mainRemote(ctx)
+	if err != nil {
+		return err
+	}
+	warned := map[string]bool{}
+	rerun := false
+	for {
+		if err := e.pullStage(ctx, a, remote, &rerun); err != nil {
+			return err
+		}
+		if a.merged != "" {
+			return nil
+		}
+		e.holdAttempt(a, true)
+		e.unlockMerge()
+		waitErr := e.waitPull(ctx, a, remote, warned)
+		if err := e.lockAttemptMerge(ctx, a); err != nil {
+			e.mergeMu.Lock() // Cleanup must still serialize with publication.
+			return err
+		}
+		if waitErr != nil || a.merged != "" {
+			return waitErr
+		}
+	}
+}
+
+// A waiter never holds stageMu while acquiring mergeMu; the decision uses the same stage snapshot.
+func (e *Engine) holdAttempt(a *attemptState, held bool) {
+	if a.job == nil {
+		return
+	}
+	e.stageMu.Lock()
+	a.job.mu.Lock()
+	a.job.held = held
+	a.job.mu.Unlock()
+	e.stageMu.Unlock()
+	if held {
+		e.Wake()
+	}
+}
+
+func (e *Engine) lockAttemptMerge(ctx context.Context, a *attemptState) error {
+	e.holdAttempt(a, true)
+	e.mergeMu.Lock()
+	if a.job == nil {
+		return nil
+	}
+	e.stageMu.Lock()
+	a.job.mu.Lock()
+	held := e.pendingSwitch() || ctx.Err() != nil
+	a.job.held = held
+	a.job.mu.Unlock()
+	e.stageMu.Unlock()
+	if !held {
+		return nil
+	}
+	e.unlockMerge()
+	<-ctx.Done()
+	return ctx.Err()
 }
 
 func (e *Engine) integrationCandidate(ctx context.Context, a *attemptState, head string, gateRerun *bool) (string, error) {

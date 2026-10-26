@@ -13,7 +13,7 @@ import (
 
 type hostSwitchEngine interface {
 	LockSwitch()
-	CanSwitch(context.Context) (bool, error)
+	CanSwitch(context.Context, bool) (bool, error)
 	CancelSwitch()
 	UnlockSwitch()
 }
@@ -187,19 +187,17 @@ func (r *hostReplace) decide(ctx context.Context, projects []hostSwitchProject) 
 			r.logCheck(head, forced, paths, verdicts, false, err)
 		}
 	}()
-	if !forced {
-		safe := true
-		for _, project := range projects {
-			ok, err := project.engine.CanSwitch(ctx)
-			verdicts = append(verdicts, switchVerdict(ok, err))
-			if err != nil {
-				return false, err
-			}
-			safe = safe && ok
+	safe := true
+	for _, project := range projects {
+		ok, err := project.engine.CanSwitch(ctx, forced)
+		verdicts = append(verdicts, switchVerdict(ok, err))
+		if err != nil {
+			return false, err
 		}
-		if !safe {
-			return false, nil
-		}
+		safe = safe && ok
+	}
+	if !safe {
+		return false, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return false, err

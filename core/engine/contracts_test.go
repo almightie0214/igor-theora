@@ -464,7 +464,7 @@ func TestSettingsReload(t *testing.T) {
 }
 
 func TestRebuild(t *testing.T) {
-	checkInputs(t, []contractInput{
+	checkInputs(t, append([]contractInput{
 		{"RebuildSkip", caseRebuildSkip},
 		{"RebuildGitRetry", caseRebuildGitRetry},
 		{"RebuildWorkerAllowsActionsAndCompletedAttempts", caseRebuildWorkerAllowsActionsAndCompletedAttempts},
@@ -474,7 +474,7 @@ func TestRebuild(t *testing.T) {
 		{"RebuildPendingCandidate", caseRebuildPendingCandidate},
 		{"HostSource", caseRebuildHostSource},
 		{"HostSafety", caseRebuildHostSafety},
-	})
+	}, rebuildStageInputs()...))
 }
 
 func TestEventWake(t *testing.T) {
