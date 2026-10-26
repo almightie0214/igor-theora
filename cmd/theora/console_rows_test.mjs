@@ -158,7 +158,7 @@ const D=await import('data:text/javascript;base64,'+Buffer.from(designCode).toSt
 const detail={chat:{id:7,pending:true,model:{provider:'codex',model:'outside',effort:'high',service_tier:'priority',context_tokens:200}},turns:[{id:70,text:'question',delivery:'running',run_id:700,model:{provider:'codex',model:'earlier',effort:'low',context_tokens:200},created_at:'2026-10-17T00:00:00Z'}]};
 const five=['low','medium','high','xhigh','max'];
 const config={roles:{reviewer:[{provider:'codex',model:'fixture',effort:'high'}],implementer:[{provider:'claude',model:'opus',effort:'ultra'}]},models_shown:['codex:saved','claude:unknown-cap','claude:opus','claude:disabled'],models:{orca:[{id:'ocean'}],codex:[{id:'saved',reasoning_efforts:['high'],service_tiers:[{id:'priority',name:'Fast'}]}],claude:[{id:'unknown-cap'},{id:'opus',reasoning_efforts:five,service_tiers:[]},{id:'disabled',reasoning_efforts:[],service_tiers:[]}],xai:[{id:'grok',reasoning_efforts:['low','medium','high','xhigh'],service_tiers:[]}]}};
-const designReads=[],modelPosts=[],choicePosts=[],composerPosts=[];let fetchedRuns=[],delayRead=null,designValid=true,choiceReply={status:200},choiceReload=()=>{},composerReply={status:503,error:'결과 확인 필요'};
+const designReads=[],modelPosts=[],choicePosts=[],closePosts=[],composerPosts=[];let fetchedRuns=[],delayRead=null,designValid=true,choiceReply={status:200},closeReply={status:200},choiceReload=()=>{},composerReply={status:503,error:'결과 확인 필요'};
 // The console fixture realm has no height, so each row is sized as one fixture line.
 const consoleDraw=run('drawLogRun');
 const fitRow=node=>{if(!Number.isFinite(node.height))Object.defineProperty(node,'height',{value:20,configurable:true});};
@@ -166,12 +166,12 @@ const drawRows=(section,entry,key)=>{const after=consoleDraw(section,entry,key);
 const api=D.create(async path=>{
  designReads.push(path);
  if(path==='/api/design')return {chats:[detail.chat]};
- if(path==='/api/design/7')return structuredClone(detail);
+ if(path==='/api/design/7'||path==='/api/design/7?project=B')return structuredClone(detail);
  if(path==='/api/settings')return config;
  if(path==='/api/settings/models')assert.fail('chat queried live models');
  if(path.startsWith('/api/log/'))return delayRead?await delayRead:fetchedRuns;
  throw Error('unexpected design read '+path);
-},async(path,body)=>{if(['/design/stop','/design/send'].includes(path)){composerPosts.push({path,body:structuredClone(body)});return await composerReply;}if(path==='/design/choice/answer'){choicePosts.push(structuredClone(body));return await choiceReply;}assert.equal(path,'/design/model');assert.equal(body.chat,7);modelPosts.push(structuredClone(body));detail.chat.model=structuredClone(body.model);return {status:200,model:detail.chat.model};},()=>{},error=>assert.fail(error.message),()=>choiceReload(),drawRows);
+},async(path,body,source)=>{if(path==='/design/choice/close'){closePosts.push({body:structuredClone(body),source});if(closeReply instanceof Error)throw closeReply;return await closeReply;}if(['/design/stop','/design/send'].includes(path)){composerPosts.push({path,body:structuredClone(body)});return await composerReply;}if(path==='/design/choice/answer'){choicePosts.push(structuredClone(body));return await choiceReply;}assert.equal(path,'/design/model');assert.equal(body.chat,7);modelPosts.push(structuredClone(body));detail.chat.model=structuredClone(body.model);return {status:200,model:detail.chat.model};},()=>{},error=>assert.fail(error.message),()=>choiceReload(),drawRows);
 await move('/design/7');
 await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathname==='/design/7');await flush();
 Object.assign(run('design'),{log:api.log,refreshLogs:api.refreshLogs});
@@ -397,6 +397,10 @@ const field=i=>questionCard(i).querySelector('[data-choice-fieldset]');
 const advance=i=>questionCard(i).querySelector('[data-choice-advance]');
 const choiceKey=(target,extra={})=>target.dispatchEvent({type:'keydown',bubbles:true,key:'Enter',ctrlKey:true,preventDefault(){this.defaultPrevented=true;},...extra});
 assert.equal(waitingCard.className,'design-choice');
+const closeButton=waitingCard.querySelector('[data-choice-close]');
+assert.ok(closeButton?.checkVisibility());
+assert.equal(closeButton.getAttribute('aria-label'),'결정 카드 닫기');assert.equal(closeButton.getAttribute('data-tip'),'결정 카드 닫기');
+assert.ok(closeButton.querySelector('[data-icon="x"]'));assert.equal(closeButton.disabled,false);
 assert.equal(waitingCard.querySelectorAll('.design-choice').length,0,'questions must not be separate cards');
 assert.equal(radios(0).length,3,'the first question shows its options and direct input');
 assert.equal(field(1).hidden,true,'a later question shows only its title');
@@ -538,6 +542,7 @@ choiceKey(radios(1).at(-1));choiceKey(radios(1).at(-1));await flush();
 assert.equal(choicePosts.length,1,'card Ctrl+Enter must send exactly once while busy');
 assert.equal(advance(1).disabled,true);assert.equal(note(1).disabled,true);
 assert.equal(waitingCard.querySelector('[data-choice-status]').textContent,'답 확인 중…');
+assert.equal(closeButton.disabled,true);closeButton.click();assert.equal(closePosts.length,0,'answer in flight must not close the card');
 const posted=choicePosts.at(-1);
 assert.deepEqual(posted.answers,[{option_id:'a',text:'이 부분 수정'},{text:'  직접 쓴 답\n',attachments:[{name:'shot.png',mime:'image/png',data:Buffer.from(png).toString('base64')}]}]);
 assert.equal(posted.source_turn_id,73);assert.equal(posted.option_id,undefined);assert.equal(posted.text,undefined);
@@ -602,6 +607,59 @@ for(const [index,value] of ['', '덧붙인 답'].entries()) {
  finishClick({status:200});await flush();
 }
 console.log('PASS choice entry: hint follows the same textarea; whitespace/text/clear/file button forms retain node, focus and selection; text/icon clicks and Ctrl+Enter advance or send once');
+{
+ const drawClose=()=>api.draw(designRoot,7,'running',()=>globalThis.location.pathname==='/design/7',{source:'B'});
+ globalThis.location.search='?source=B';
+ detail.chat.pending_choice=95;detail.chat.pending=false;
+ detail.turns=[{id:95,text:'닫기 질문',answer:'고르세요',delivery:'done',decision:cardData}];
+ await drawClose();
+ const card=designRoot.querySelector('[data-choice="95"]'),close=card.querySelector('[data-choice-close]');
+ card.querySelector('[data-choice-option]').onchange();
+ const input=card.querySelector('[data-choice-note]');input.value='실패해도 남길 글';input.dispatchEvent({type:'input'});
+ control('design-text').value='닫은 뒤 보낼 글';control('design-text').dispatchEvent({type:'input'});
+ assert.equal(control('design-text').disabled,true);
+ let rereads=0;choiceReload=async()=>{rereads++;await drawClose();};
+ for(const failure of [{status:503,error:'닫기 저장 실패'},new Error('닫기 연결 실패')]) {
+  closeReply=failure;close.click();await flush();
+  assert.equal(card.querySelector('[data-choice-error]').textContent,failure.error||failure.message);
+  assert.equal(designRoot.querySelector('[data-choice="95"]'),card);assert.equal(input.value,'실패해도 남길 글');
+  assert.equal(close.disabled,false);assert.equal(rereads,0,'failed close must keep the card without a read');
+ }
+ let finishClose;closeReply=new Promise(resolve=>finishClose=resolve);
+ close.click();close.click();await flush();
+ assert.equal(closePosts.length,3,'an in-flight close must not be sent twice');
+ assert.deepEqual(closePosts.at(-1),{body:{chat:7,source_turn_id:95},source:'B'});
+ assert.equal(close.disabled,true);assert.equal(input.disabled,true);
+ assert.equal(card.querySelector('[data-choice-status]').textContent,'결정 카드 닫는 중…');
+ detail.chat.pending_choice=0;detail.turns[0].choice_closed_at='2026-10-17T00:05:00Z';
+ await drawClose();
+ finishClose({status:200});await flush();
+ assert.equal(rereads,1);
+ const closed=designRoot.querySelector('[data-choice="95"]');
+ assert.deepEqual(closed.querySelectorAll('h3').map(node=>node.textContent),cardData.questions.map(q=>q.title));
+ assert.equal(closed.querySelectorAll('input,textarea,button,fieldset').length,0);
+ assert.equal(closed.querySelector('.design-choice-reply').textContent,'닫음');
+ assert.equal(closed.querySelector('time').getAttribute('datetime'),'2026-10-17T00:05:00Z');
+ assert.equal(closed.querySelector('.design-choice-meta').textContent,closed.querySelector('time').textContent+'닫음');
+ assert.equal(control('design-text').disabled,false);assert.equal(control('design-attach').disabled,false);
+ assert.equal(control('design-send').hidden,false);assert.equal(control('design-text').value,'닫은 뒤 보낼 글');
+ assert.ok(globalThis.document.activeElement===control('design-text'),'closing must focus the unlocked composer');
+ await drawClose();assert.equal(designRoot.querySelector('[data-choice="95"]').querySelectorAll('button,input,textarea').length,0);
+ detail.turns[0].choice_closed_at='0001-01-01T00:00:00Z';await drawClose();
+ const withoutTime=designRoot.querySelector('[data-choice="95"]');
+ assert.equal(withoutTime.querySelector('time'),null);assert.equal(withoutTime.querySelector('.design-choice-meta').textContent,'닫음');
+ detail.chat.pending_choice=96;detail.turns.push({id:96,text:'다른 곳에서 답할 질문',answer:'고르세요',delivery:'done',decision:cardData});await drawClose();
+ closeReply={status:409,error:'카드가 더 이상 열려 있지 않습니다.'};
+ choiceReload=async()=>{
+  rereads++;detail.chat.pending_choice=0;detail.turns.push({id:97,kind:'answer',source_turn_id:96,text:'다른 곳의 답',delivery:'done'});await drawClose();
+ };
+ designRoot.querySelector('[data-choice="96"]').querySelector('[data-choice-close]').click();await flush();
+ const answered=designRoot.querySelector('[data-choice="96"]');
+ assert.equal(rereads,2);assert.equal(answered.querySelectorAll('button,input,textarea,[data-choice-error]').length,0);
+ assert.equal(answered.querySelector('.design-choice-answer').textContent,'✓ 다른 곳의 답');
+ globalThis.location.search='';
+ console.log('PASS choice close: source-bound request, disabled while answer/close is in flight, failure keeps card/note, 200 re-reads closed titles/time/status and unlocks/focuses composer, 409 re-reads without error');
+}
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
 console.log('PASS design choices: one card, head toggles, option notes and Next, card direct input/files/paste/preview and shared five-file limit, unchanged composer draft, attachment-only validity, Ctrl+Enter/IME, frozen same-request retry and 409 convergence');
 

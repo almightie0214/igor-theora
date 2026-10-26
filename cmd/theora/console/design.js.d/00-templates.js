@@ -116,7 +116,11 @@ function decisionCard(turn,answers,pending,source) {
   body=choiceAnswerLines(answer.text,d.questions.map(q=>q.title)).map(line=>`<p data-user class="design-choice-answer">✓ ${V.esc(line)}</p>`).join('');
   body+=`<div class="design-files">${attachments(answer.attachments,source)}</div><div class="design-choice-meta">${timeMark(answer.created_at)}<small class="design-choice-reply">${t("결정 카드에 답함")}</small><small class="small-label" data-delivery="${answer.id}" role="status"></small></div>`;
  }
- else if(pending) body=`<div class="design-choice-questions">${d.questions.map(choiceQuestion).join('')}</div><div class="design-choice-foot" hidden><small data-choice-status role="status"></small><p data-choice-error class="error-text" role="alert"></p></div>`;
+ else if(turn.choice_closed_at) {
+  cls+=' design-choice-closed';
+  body=d.questions.map(q=>`<h3>${V.esc(q.title)}</h3>`).join('')+`<div class="design-choice-meta">${timeMark(turn.choice_closed_at)}<small class="design-choice-reply">${t("닫음")}</small></div>`;
+ }
+ else if(pending) body=`<button class="icon-btn design-choice-close" data-choice-close aria-label="${t("결정 카드 닫기")}" data-tip="${t("결정 카드 닫기")}">${V.icons.x}</button><div class="design-choice-questions">${d.questions.map(choiceQuestion).join('')}</div><div class="design-choice-foot" hidden><small data-choice-status role="status"></small><p data-choice-error class="error-text" role="alert"></p></div>`;
  else body=d.questions.map(q=>`<h3>${V.esc(q.title)}</h3>`).join('');
  return `<section class="${cls}" data-choice="${turn.id}" aria-label="${t("결정 질문")}">${body}</section>`;
 }

@@ -304,6 +304,7 @@ func TestConsoleDesign(t *testing.T) {
 	testHome(t)
 	t.Run("ConsoleDesignSend", caseConsoleDesignSend)
 	t.Run("ConsoleDesignChoiceFiles", caseConsoleDesignChoiceFiles)
+	t.Run("ConsoleDesignChoiceClose", caseConsoleDesignChoiceClose)
 	t.Run("ConsoleDesignSourceScope", caseConsoleDesignSourceScope)
 	t.Run("ConsoleDesignAllProjects", caseConsoleDesignAllProjects)
 	t.Run("ConsoleDesignStartPathScope", checkDesignStartPathScope)

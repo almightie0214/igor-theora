@@ -35,17 +35,17 @@ type DesignChat struct {
 }
 
 type DesignTurn struct {
-	ID, ChatID, RunID                  int64
-	Kind, Text, Answer, Notice, Error  string
-	CreatedAt, AnsweredAt, CompactedAt time.Time
-	Uncached, Cached, Output           int
-	Model, AnsweredModel               string
-	ContextUsed, ContextWindow         int64
-	Attachments                        []DesignAttachmentInfo
-	DraftAction                        *DraftAction
-	Decision, Answers                  json.RawMessage
-	AcceptsChoices                     bool
-	Unread                             bool
+	ID, ChatID, RunID                                  int64
+	Kind, Text, Answer, Notice, Error                  string
+	CreatedAt, AnsweredAt, CompactedAt, ChoiceClosedAt time.Time
+	Uncached, Cached, Output                           int
+	Model, AnsweredModel                               string
+	ContextUsed, ContextWindow                         int64
+	Attachments                                        []DesignAttachmentInfo
+	DraftAction                                        *DraftAction
+	Decision, Answers                                  json.RawMessage
+	AcceptsChoices                                     bool
+	Unread                                             bool
 }
 
 type DesignTurnInput struct {
@@ -485,8 +485,10 @@ func (s *Store) DesignChatSnapshot(ctx context.Context, id int64) (chat DesignCh
 	return chat, turns, tx.Commit()
 }
 
+const designTurnColumns = `t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),t.notice,COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END,COALESCE(t.decision,''),t.accepts_choices,COALESCE(t.compacted_at,''),t.unread,COALESCE(t.answers,''),COALESCE(t.choice_closed_at,'')`
+
 func designTurns(ctx context.Context, q designQuery, where string, args ...any) ([]DesignTurn, error) {
-	rows, err := q.QueryContext(ctx, `SELECT t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),t.notice,COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END,COALESCE(t.decision,''),t.accepts_choices,COALESCE(t.compacted_at,''),t.unread,COALESCE(t.answers,'') FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
+	rows, err := q.QueryContext(ctx, `SELECT `+designTurnColumns+` FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -494,22 +496,22 @@ func designTurns(ctx context.Context, q designQuery, where string, args ...any) 
 	turns := []DesignTurn{}
 	for rows.Next() {
 		var t DesignTurn
-		var created, answered, result, decision, compacted, answers string
-		if err := rows.Scan(&t.ID, &t.ChatID, &t.Kind, &t.Text, &created, &t.RunID, &t.Answer, &t.Notice, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result, &decision, &t.AcceptsChoices, &compacted, &t.Unread, &answers); err != nil {
+		var created, answered, result, decision, compacted, answers, closed string
+		if err := rows.Scan(&t.ID, &t.ChatID, &t.Kind, &t.Text, &created, &t.RunID, &t.Answer, &t.Notice, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result, &decision, &t.AcceptsChoices, &compacted, &t.Unread, &answers, &closed); err != nil {
 			return nil, err
 		}
 		t.CreatedAt, err = time.Parse(time.RFC3339, created)
 		if err != nil {
 			return nil, err
 		}
-		if answered != "" {
-			t.AnsweredAt, err = time.Parse(time.RFC3339, answered)
-			if err != nil {
-				return nil, err
+		for _, entry := range []struct {
+			text   string
+			target *time.Time
+		}{{answered, &t.AnsweredAt}, {compacted, &t.CompactedAt}, {closed, &t.ChoiceClosedAt}} {
+			if entry.text == "" {
+				continue
 			}
-		}
-		if compacted != "" {
-			t.CompactedAt, err = time.Parse(time.RFC3339, compacted)
+			*entry.target, err = time.Parse(time.RFC3339, entry.text)
 			if err != nil {
 				return nil, err
 			}
