@@ -1,10 +1,15 @@
 #sidebar{position:fixed;inset:0 auto 0 0;width:220px;background:var(--p-side-bg);border-right:1px solid var(--p-side-line);padding:12px 10px;display:flex;flex-direction:column;z-index:4;overflow:auto}
 .side-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #collapse{flex:none}
-.logo{width:28px;height:28px;display:block;flex:none}
-.brand{display:flex;align-items:center;gap:8px;min-width:0;color:var(--text)}
-.brand strong{display:block;font-size:14px}
-.brand small{display:block;color:var(--muted);font-size:11px}
+.logo{width:28px;height:28px;display:none;flex:none}
+.brand{display:flex;align-items:center;min-width:0}
+/* The lockup letters fade from the check's blue to the theme's text color, as docs/brand/logo does in OKLab. */
+.lockup{display:block;width:auto;height:40px;flex:none}
+.lockup g[transform]>:nth-child(2){fill:color-mix(in oklab,#2b7cff 80%,var(--text))}
+.lockup g[transform]>:nth-child(3){fill:color-mix(in oklab,#2b7cff 60%,var(--text))}
+.lockup g[transform]>:nth-child(4){fill:color-mix(in oklab,#2b7cff 40%,var(--text))}
+.lockup g[transform]>:nth-child(5){fill:color-mix(in oklab,#2b7cff 20%,var(--text))}
+.lockup g[transform]>:nth-child(6){fill:var(--text)}
 .nav-label{margin:14px 8px 4px;color:var(--muted);font-size:11px}
 #sidebar nav{display:grid;gap:2px}
 #sidebar nav a{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 8px;border-radius:8px;color:var(--text)}

@@ -23,7 +23,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 - 홈 바이너리의 revision이 자기 revision과 같으면 판본 파일을 쓰거나 신호를 보내지 않는다. 다르면 같은 잠금 아래 `.new`를 확인하여 이미 자기 revision이면 다시 쓰지 않고, 아니면 검증한 `.install`을 `.new`로 rename한다. 다른 판본 후보는 덮어쓴다. 두 설치기의 게시도 이 잠금으로 직렬화한다.
 - 판본 게시 뒤 잠금을 놓고 홈 runtime `replace` 신호를 쓰고 홈 엔진을 wake한다. 엔진이 꺼져 wake가 실패해도 게시는 성공이며, 남은 후보는 다음 자식 시작에서 받는다(§15.4). 복사·검증·게시 실패는 자기 `.install`을 지우고 안내와 exit 1로 끝내며 홈 바이너리와 기존 후보는 유지한다.
 - 홈 `theora.ico`를 아이콘으로 쓰는 시작 메뉴(`%APPDATA%\Microsoft\Windows\Start Menu\Programs`)·바탕화면 `Theora.lnk`를 없을 때만 만든다. 대상은 인자 없는 홈 바이너리이고, PowerShell `-NoProfile -NonInteractive`의 `WScript.Shell.CreateShortcut`을 쓴다. 기존 바로가기는 사용자 변경을 보존하기 위해 덮어쓰지 않는다. 생성 실패는 한 번 안내하되 설치·홈 바이너리 실행은 계속한다.
-- `appIcon(size)`는 확정 로고 [`docs/brand/logo/`](../../brand/logo/README.md)의 `i/t` 앱 아이콘 PNG를 `cmd/theora/brand/`에서 바이너리에 내장해 32·180·192·512 크기 그대로 반환하고, 그 밖의 크기는 오류다. 내장 PNG는 `docs/brand/logo/icon-<크기>.png`와 같은 바이트여야 하며 로고를 바꿀 때는 두 곳을 함께 바꾼다. `theora.ico`는 `appIcon(32)`와 같은 32×32 PNG 하나를 담은 ICO다. 바로가기를 확인할 때 홈 `theora.ico`가 없거나 내용이 다르면 다시 써서 기존 바로가기도 현재 로고를 쓰게 한다.
+- `appIcon(size)`는 확정 로고 [`docs/brand/logo/`](../../brand/logo/README.md)의 `i/t` 앱 아이콘 PNG를 `cmd/theora/brand/`에서 바이너리에 내장해 16·20·24·30·32·36·40·48·64·180·192·256·512 크기 그대로 반환하고, 그 밖의 크기는 오류다. 64 이하는 축소본이 아니라 그 크기에서 획을 굵게 따로 그린 그림이며 투명 픽셀은 흰색 바탕색이라 축소해도 가장자리가 어두워지지 않는다. 내장 PNG는 `docs/brand/logo/icon-<크기>.png`와 같은 바이트여야 하며 로고를 바꿀 때는 두 곳을 함께 바꾼다. `theora.ico`는 16·20·24·30·32·36·40·48·64·256 PNG를 모두 담은 ICO여서 Windows가 100~200% 배율의 바로가기·작업 표시줄 크기를 확대 없이 고른다. 바로가기를 확인할 때 홈 `theora.ico`가 없거나 내용이 다르면 다시 써서 기존 바로가기도 현재 로고를 쓰게 한다.
 
 | 명령 | 동작 |
 | --- | --- |
