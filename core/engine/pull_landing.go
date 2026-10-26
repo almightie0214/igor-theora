@@ -375,7 +375,7 @@ func (e *Engine) mergePull(ctx context.Context, a *attemptState) (err error) {
 		if err == nil && a.merged != "" {
 			a.question = ""
 			e.advanceLocal(context.WithoutCancel(ctx))
-			e.recordLessons(context.WithoutCancel(ctx), a)
+			e.recordLessons(ctx, a)
 			// 대기에서 돌아온 성공 결과도 게시 잠금 안에서 저장한다.
 			write, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			err = e.closeStage(write, a, nil, "")

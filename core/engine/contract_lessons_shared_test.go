@@ -11,6 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func newSharedPairs(t *testing.T, dir, key string) *fixture {
@@ -54,6 +55,8 @@ func caseSharedPairsCopy(t *testing.T) {
 	}
 	wantReview := "## project:a/R7.0\n- task: g1/t1\n- summary: missed  boundary\n\n"
 	for range 2 {
+		f.e = New(f.deps)
+		resetSharedPairs(t, f)
 		if got := sharedPairFile(t, dir, "log"); got != "project:a/L2.0\nproject:a/L9.0\nproject:a/L5.0\n" {
 			t.Fatalf("shared log order or duplicates: %q", got)
 		}
@@ -63,7 +66,6 @@ func caseSharedPairsCopy(t *testing.T) {
 		if sharedPairFile(t, dir, "pairs.md") != want || sharedPairFile(t, dir, "reviewer/pairs.md") != wantReview {
 			t.Fatal("reset changed shared bodies")
 		}
-		resetSharedPairs(t, f)
 	}
 }
 
@@ -214,7 +216,8 @@ func caseSharedPairsReview(t *testing.T) {
 
 func caseSharedPairsFailures(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"write error", "cancelled", "body without log"} {
+	t.Run("cancelled", caseSharedPairsCancelled)
+	for _, mode := range []string{"write error", "body without log"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			dir := filepath.Join(t.TempDir(), "lessons")
@@ -224,12 +227,6 @@ func caseSharedPairsFailures(t *testing.T) {
 			case "write error":
 				if err := os.WriteFile(dir, []byte("not a directory"), 0600); err != nil {
 					t.Fatal(err)
-				}
-			case "cancelled":
-				f.e.lockLessons = func(ctx context.Context, path string) (func() error, error) {
-					cancelled, cancel := context.WithCancel(ctx)
-					cancel()
-					return codex.LockFile(cancelled, path)
 				}
 			case "body without log":
 				text := strings.Replace(lessonFile(t, f, "kept.pairs.md"), "## L42.0", "## project:a/L42.0", 1)
@@ -257,4 +254,151 @@ func caseSharedPairsFailures(t *testing.T) {
 			}
 		})
 	}
+}
+
+func caseSharedPairsCancelled(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"direct", "pull", "goal review"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			checkSharedPairsCancelled(t, mode)
+		})
+	}
+}
+
+func checkSharedPairsCancelled(t *testing.T, mode string) {
+	dir := filepath.Join(t.TempDir(), "lessons")
+	f, execute, material := sharedCancelWork(t, mode, dir)
+	release, err := codex.LockFile(f.ctx, filepath.Join(dir, "sync.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(f.ctx)
+	arrived := make(chan context.Context, 1)
+	f.e.lockLessons = func(ctx context.Context, path string) (func() error, error) {
+		arrived <- ctx
+		return codex.LockFile(ctx, path)
+	}
+	done := make(chan error, 1)
+	joined := false
+	defer func() {
+		cancel()
+		if release != nil {
+			if err := release(); err != nil {
+				t.Error(err)
+			}
+		}
+		if !joined {
+			awaitSignal(t, f.waitCtx, done)
+		}
+	}()
+	go func() { done <- execute(ctx) }()
+	var lockCtx context.Context
+	select {
+	case lockCtx = <-arrived:
+	case err := <-done:
+		joined = true
+		t.Fatal("operation ended before shared lock wait", err)
+	case <-f.waitCtx.Done():
+		t.Fatal("operation did not reach shared lock wait")
+	}
+	local := lessonFile(t, f, filepath.Join(material, "log"))
+	if local == "" {
+		t.Fatal("no local pair before shared lock wait")
+	}
+	cancel()
+	if lockCtx.Err() != context.Canceled {
+		t.Fatal("shared lock context did not receive execution cancellation")
+	}
+	err = awaitSignal(t, f.waitCtx, done)
+	joined = true
+	if err != nil {
+		t.Fatal("shared cancellation changed the saved outcome", err)
+	}
+	if !f.e.mergeMu.TryLock() {
+		t.Fatal("shared cancellation retained the merge lock")
+	}
+	f.e.mergeMu.Unlock()
+	if got := lessonFile(t, f, filepath.Join(material, "log")); got != local {
+		t.Fatalf("cancellation changed local pairs: %q, want %q", got, local)
+	}
+	if _, err := os.Stat(filepath.Join(dir, material, "log")); !os.IsNotExist(err) {
+		t.Fatalf("shared append ran while another writer held sync.lock: %v", err)
+	}
+	requireText(t, f.log.String(), "WARN", "shared lesson sync failed")
+	if err := release(); err != nil {
+		t.Fatal(err)
+	}
+	release = nil
+	f.e = New(f.deps)
+	resetSharedPairs(t, f)
+	if got := sharedPairFile(t, filepath.Join(dir, material), "log"); got != "project:a/"+local {
+		t.Fatalf("next start did not share cancelled pairs: %q, local %q", got, local)
+	}
+}
+
+func sharedCancelWork(t *testing.T, mode, dir string) (*fixture, func(context.Context) error, string) {
+	if mode == "goal review" {
+		return sharedCancelReview(t, dir)
+	}
+	f := newSharedPairs(t, dir, "project:a")
+	if mode == "pull" {
+		f, _, _ = attachPullFixture(f)
+	}
+	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	writeMissedRun(f, "t1", 1, "review", "failed", graph.ReviewRejected, `{"verdict":"changes_requested","findings":[{"file":"t1.txt","summary":"Missing behavior"}]}`)
+	writeMissedRun(f, "t1", 1, "implement", "succeeded", "", `{"dispositions":[{"finding":1,"action":"fixed","cause":"Wrong assumption","reason":"Corrected source"}]}`)
+	a := &attemptState{task: f.task("t1"), base: f.base, candidate: f.base}
+	return f, func(ctx context.Context) error {
+		if err := f.e.stage(ctx, a, "merge", func() error { return f.e.merge(ctx, a) }); err != nil {
+			return err
+		}
+		if a.merged != f.base {
+			return fmt.Errorf("merge did not finish: %q", a.merged)
+		}
+		return nil
+	}, ""
+}
+
+func sharedCancelReview(t *testing.T, dir string) (*fixture, func(context.Context) error, string) {
+	f := newFixture(t, twoReviewTasks(), nil)
+	f.deps.SharedLessonsDir, f.deps.ProjectKey = dir, "project:a"
+	f.e = New(f.deps)
+	first := f.commit(map[string]string{"t1.txt": "first\n"})
+	last := f.commit(map[string]string{"t2.txt": "last\n"})
+	f.moveMain(last)
+	seedReviewerTask(f, "t1", f.base, first)
+	seedReviewerTask(f, "t2", first, last)
+	f.transition("goal-review", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	if err := f.db.SetGoalDesignPublished(f.ctx, "g1", "", store.DesignHash("")); err != nil {
+		t.Fatal(err)
+	}
+	a := &attemptState{task: f.task("goal-review"), stage: "goal_review"}
+	var err error
+	a.goalMerges, err = f.e.goalReviewMerges(f.ctx, "g1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.runID, _, err = f.db.StartGoalReviewRun(f.ctx, "g1", "goal-review", store.DesignHash(""), f.clock.Now())
+	if err != nil || a.runID == 0 {
+		t.Fatalf("Goal review did not start: id=%d err=%v", a.runID, err)
+	}
+	run := a.runID
+	result := agent.Result{Review: &agent.Review{Verdict: "changes_requested", Summary: "Missed defect", Findings: []agent.Finding{{Severity: "blocking", File: "t1.txt", Summary: "Broken behavior"}}}}
+	return f, func(ctx context.Context) error {
+		if err := f.e.finishGoalReview(ctx, a, result, nil); err != nil {
+			return err
+		}
+		rows, err := f.db.Runs(f.waitCtx, ref(a.task), nil)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if row.ID == run && row.Status == "succeeded" {
+				return nil
+			}
+		}
+		return fmt.Errorf("Goal review outcome was not saved")
+	}, "reviewer"
 }
