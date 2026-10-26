@@ -136,7 +136,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - AssistantTurn — AssistantExposedRuns는 요청 run 중 assistant_blocked·assistant_taint·assistant_exposed note가 있는 run을 반환하고 새 packet의 시작 오염 판정은 assistant_exposed만으로 바뀌지 않는다. 일반 대화의 PC 도구·초안·답·승인·되돌림은 같은 turn에 귀속되고 승인은 11분 뒤에도 기다리며 대상 변경 때 닫음 저장 실패를 재시도해 종료 기록을 남긴 뒤 행동과 늦은 승인을 거부하며 저장 실패 중 취소도 run을 닫아 늦은 승인을 거부하고 끊긴 run 연결 일반 입력은 기록된 대화에서 이어 가 결과가 기록된 도구를 다시 실행하지 않으며 끊긴 run의 오염을 물려받고 외부 노출·규칙 없는 행동은 이번 요청과 행동만 보는 판정으로 실행·차단하며, 결정 답은 카드 run의 오염과 무관하게 질문·고른 id의 선택지 설명·사용자 글만 요청에 넣고 답 구조 없는 턴은 답 글만 쓰며, handover·forward 입력은 시작부터 각각의 assistant_taint note와 함께 오염되어 첨부를 제외한 고정 두 줄의 턴 글로 허용 행동을 판정하고 Task 명령은 승인 카드로 보낸다. forward_chat은 현재 chat·turn과 대상·전달 글을 엔진 이음새에 넘기며 결과·nil·원인별 오류는 한국어와 영어의 고정 문구와 숫자 id만 포함하고 주입성 이름이나 원문 오류는 포함하지 않는다. — DESIGN §12·§20
 - ChatTurn — review 턴은 재시작 뒤 새 review run으로 실행하고 읽기 도구는 프로세스 cwd와 다른 프로젝트 checkout을 기준으로 읽으며 답을 저장하고, save_draft는 다른 대화의 같은 id 초안을 경고하되 현재 대화의 revision 갱신은 충돌로 경고하지 않고, 등록된 같은 id의 일반 Goal은 등록 시 갱신됨을, `theora-` 접두 Goal은 초안으로 갱신 불가함을 경고한다. — DESIGN §20
 - ChatCheckpoint — 긴 대화는 새 packet 턴 시작에 오래된 완료 턴을 절반까지, 수동 압축은 완료 턴 전부를 접어 checkpoint·오염을 유지하고 미완료 입력은 보존하며 실패에도 진행하고 압축한 일반 턴이 끊겨도 기록된 대화·도구 결과를 이어 가며 초기화는 기록을 남긴다. — DESIGN §20.3·§20.11
-- ChatPacket — 모든 새 대화 packet은 지정 순서와 대화 범위·checkout Base를 담고 Chat은 id·제목 한 줄, 현재 시각은 Turn에만 두며 이전 도구 결과·notice·등록 초안을 제외하고 Base 조회 실패는 표시만 하고 대화를 막지 않는다. — DESIGN §20.4
+- ChatPacket — 모든 새 대화 packet은 지정 순서와 대화 범위·checkout Base를 담고 Chat은 id·제목 한 줄, 현재 시각은 Turn에만 두며 이전 도구 결과·notice·등록 초안을 제외하고 Base 조회 실패는 표시만 하고 대화를 막지 않으며, new-chat으로 옮긴 대화의 첫 packet은 옮긴 사용자 글·설계자 답을 Conversation에, 카드 답을 Message에 담고 오염 없이 시작한다. — DESIGN §20.4
 - DesignNoWorktree — 일반 설계 대화는 designer worktree 없이 실행한다. — DESIGN §20.3
 - MemoryPick — 모든 대화는 현재 요청·초기화나 압축으로 접히지 않은 직전 답으로 전역 메모리를 판정해 새 packet에 색인과 p≥0.7 본문을 확률 순·12,000 rune까지 넣고, 판정 불가 때 색인 8,000 rune으로 진행하며 선택 note·목적별 사용량을 남긴다. 이어받는 Turn은 선택 본문만 넣고 본문이 없으면 Memory 절을 생략한다. — DESIGN §12.9·§12.6·§20.4
 - ReviewerPairs — Goal review의 missed와 비예약 결함 Goal의 defect_of는 각각 R·D reviewer 쌍으로 분리 기록하며, D는 설계 유무·발행 여부·등록 및 갱신 경로와 무관하게 완료 Task의 통과 리뷰와 병합 또는 pass Goal review의 검토 범위 파일을 담고, 같은 id는 한 번만 기록하며 implementer 쌍·log를 바꾸지 않는다. — DESIGN §12.7
@@ -241,7 +241,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - DesignChatScope — 대화의 mode·folders는 저장 전에 검증하고 실패는 저장값을 바꾸지 않으며 새 대화는 설정 기본값을 복사한다. — DESIGN §5.1·§20.1
 - GoalWriteTx — Goal·Task 쓰기의 transaction 변형은 바깥 transaction의 되돌림에 함께 되돌려진다. — DESIGN §5.3
 - DesignQueue — 대기 입력의 순서·편집·claim은 최신 유효 snapshot만 dispatch하고 동시 입력·중단·재기동에도 수용한 입력을 잃거나 동시에 중복 dispatch하지 않는다. — DESIGN §20.1·§20.7
-- NewChatChoice — new-chat 선택은 사용자 글·첨부·범위를 새 대화의 ready 입력으로 옮기고 원래 답 턴에 안내하며 재요청은 중복 생성하지 않는다. — DESIGN §20.5
+- NewChatChoice — new-chat 선택은 원인 사용자 글·첨부와 카드가 붙은 설계자 답·카드를 새 대화의 완료 턴으로, 카드 답·첨부를 그 카드에 대한 ready 답 턴으로 범위와 함께 옮기고 원래 답 턴에 안내하며 재요청은 중복 생성하지 않는다. — DESIGN §20.5
 - DesignDecisions — 선택 카드의 답은 질문 순서의 option id·원문 글·첨부 수와 답 글·답별 첨부를 답 턴에 원자 저장하고 동일 요청 재전송은 같은 행을 반환하고 Open 열 보충·재전송은 기존 답의 빈 구조를 채우지 않으며 첨부만인 직접 입력도 받고 해당 질문에 한 번만 적용되고 오래된 카드나 첨부 bytes를 포함해 불일치하는 요청을 거부한다. — DESIGN §12·§20.5·§20.6
 - DesignProjection — 설계 progress·stream 읽기는 연결된 채팅·run의 유효 판본만 반환하고 확정된 답을 preview로 덮지 않는다. — DESIGN §20.8
 - ExecutionCommands — 계약 1 실행 선택은 요청 generation·범위·선행 closure·최초 순서·프로젝트 종료의 자동시작 OFF를 함께 commit하고 stale 요청은 바꾸지 않으며, Goal 우선순위도 generation 경계에서 원자 저장하고 부적격 목록은 거부하며 끝난 Goal의 순위를 지우는 쓰기도 generation을 올린다. — DESIGN §4.2·§4.10
