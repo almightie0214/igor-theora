@@ -26,6 +26,8 @@
 .theme-sample-scroll{overflow:auto;max-width:100%;padding:4px}
 .theme-sample{display:grid;grid-template-columns:160px minmax(0,1fr);min-width:760px;background:var(--bg);color:var(--text)}
 .theme-sample-side{padding:12px 8px;background:var(--p-side-bg);border-right:1px solid var(--p-side-line)}
+.theme-sample-side .brand{flex-wrap:wrap;gap:8px}
+body.collapsed .theme-sample-side .lockup{display:block}
 .theme-sample-side .settings-nav{padding:12px 0;border:0}
 .theme-sample-side .theme-nav-on{display:flex;align-items:center;gap:8px}
 .theme-sample-side .theme-nav-on .icon{color:var(--p-nav-on-icon)}

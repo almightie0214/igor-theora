@@ -65,6 +65,10 @@ for(const [enter,leave] of [['pointerover','pointerout'],['focusin','focusout']]
 }
 emit(badge,'pointerover');emit(sample,'pointerleave');
 assert.equal(sample.querySelectorAll('.theme-part-hover').length,0);assert.equal(nameTag.hidden,true);assert.equal(nameTag.textContent,'');
+emit(sample.querySelector('.brand .lockup path'),'pointerover');
+assert.equal(sample.querySelector('.theme-part-hover').dataset.part,'side');assert.equal(nameTag.textContent,'사이드바');
+emit(sample.querySelector('.brand .lockup path'),'pointerout');
+assert.equal(nameTag.hidden,true);assert.equal(nameTag.textContent,'');
 assert.deepEqual(['pending','ready','running','blocked','done','warn'].map(state=>sample.querySelector(`[data-part="badge-${state}"]`).textContent),['대기','열림','실행 중','막힘','완료','경고']);
 assert.deepEqual(sample.querySelectorAll('.kind-chip').map(n=>n.textContent),['구현','모델','기록','읽기','수정','명령','제출','지적','동작']);
 const sampleRows=q('.theme-sample table').querySelectorAll('tr');
@@ -179,6 +183,13 @@ for(const rule of Array.from(document.styleSheets[0].cssRules))for(const key of 
 assert.ok(defaults.size>0,'the shipped part declarations must be loaded');
 const roles=new Set(sampleParts.flatMap(p=>Object.values(p.roles)));
 for(const key of defaults.keys())assert.equal(roles.has(key),true,key+' has no selectable part role');
+function checkPartRoles(entries) {
+ for(const entry of entries)for(const key of Object.values(entry.roles))if(key.startsWith('--p-'))assert.ok(defaults.has(key),key+' has no declared part default');
+}
+for(const [entries,missing] of [[sampleParts,''],[[...sampleParts,{roles:{bg:'--p-unlisted-bg'}}],'--p-unlisted-bg']]) {
+ if(missing)assert.throws(()=>checkPartRoles(entries),{message:missing+' has no declared part default'});
+ else checkPartRoles(entries);
+}
 const reached=new Set([...roles].filter(key=>!key.startsWith('--p-')));
 for(const key of roles)for(const match of (defaults.get(key)||'').matchAll(/var\((--[\w-]+)\)/g))reached.add(match[1]);
 const colorKeys=[...keys,'danger-icon'];
