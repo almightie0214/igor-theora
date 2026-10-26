@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -399,6 +400,9 @@ func checkAppInstallShortcuts(t *testing.T) {
 			home := t.TempDir()
 			binary := filepath.Join(home, "theora.exe")
 			folders := []string{filepath.Join(home, "Programs"), filepath.Join(home, "Desktop")}
+			if err := os.WriteFile(filepath.Join(home, "theora.ico"), []byte("older logo"), 0600); err != nil {
+				t.Fatal(err)
+			}
 			calls := 0
 			create := func(_ context.Context, path, target, icon string) error {
 				calls++
@@ -441,6 +445,10 @@ func checkAppInstallIcons(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		brand, err := os.ReadFile(filepath.Join("..", "..", "docs", "brand", "logo", fmt.Sprintf("icon-%d.png", size)))
+		if err != nil || !bytes.Equal(data, brand) {
+			t.Fatalf("icon %d differs from docs/brand/logo: %v", size, err)
+		}
 		picture, err := png.Decode(bytes.NewReader(data))
 		if err != nil {
 			t.Fatal(err)
@@ -448,6 +456,9 @@ func checkAppInstallIcons(t *testing.T) {
 		if picture.Bounds().Dx() != size || picture.Bounds().Dy() != size {
 			t.Fatalf("icon size %d: %v", size, picture.Bounds())
 		}
+	}
+	if _, err := appIcon(64); err == nil {
+		t.Fatal("unsupported icon size returned a PNG")
 	}
 	checkAppInstallICO(t)
 }

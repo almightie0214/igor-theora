@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -182,11 +183,12 @@ func createAppShortcuts(ctx context.Context, binary string) error {
 
 func appShortcuts(ctx context.Context, binary string, folders []string, create func(context.Context, string, string, string) error) error {
 	icon := filepath.Join(filepath.Dir(binary), "theora.ico")
-	if _, err := os.Lstat(icon); errors.Is(err, os.ErrNotExist) {
-		data, err := appICO()
-		if err != nil {
-			return err
-		}
+	data, err := appICO()
+	if err != nil {
+		return err
+	}
+	// Rewrite a missing or older icon so existing shortcuts pick up the current logo.
+	if current, err := os.ReadFile(icon); errors.Is(err, os.ErrNotExist) || (err == nil && !bytes.Equal(current, data)) {
 		if err := os.WriteFile(icon, data, 0600); err != nil {
 			return err
 		}
