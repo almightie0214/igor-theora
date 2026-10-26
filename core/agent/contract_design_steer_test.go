@@ -93,6 +93,10 @@ func (d *draftRecorder) SaveDraft(design string, goal json.RawMessage) (string, 
 	return d.out, d.err
 }
 
+func (d *draftRecorder) NewChat(text string, attachments []string, tainted bool) (string, error) {
+	return d.out, d.err
+}
+
 func (d *draftRecorder) ForwardChat(project, text string) (string, error) {
 	return d.out, d.err
 }

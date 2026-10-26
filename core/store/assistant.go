@@ -114,12 +114,29 @@ var ErrForwardDeleted = errors.New("forwarded chat was deleted")
 
 // The key identifies a forwarded answer, even when its source metadata later changes.
 func (s *Store) AddForwardChat(ctx context.Context, key string, input DesignTurnInput, at time.Time, keep bool) (chat int64, turn int64, err error) {
+	input.RequestID = key
+	return s.addInputChat(ctx, key, key, input, at, keep)
+}
+
+// Creation identity stays fixed even if a later call changes the input's trust.
+func (s *Store) AddTopicChat(ctx context.Context, chat, turn int64, tainted bool, input DesignTurnInput, at time.Time) (chatID int64, turnID int64, err error) {
+	key := fmt.Sprintf("newchat:%d:%d", chat, turn)
+	carried := fmt.Sprintf("carried:%d:%d", chat, turn)
+	input.RequestID = key
+	if tainted {
+		input.RequestID = carried
+	}
+	input.Mode, input.ScopeFolders = "queue", nil
+	return s.addInputChat(ctx, key, carried, input, at, true)
+}
+
+func (s *Store) addInputChat(ctx context.Context, key, alternate string, input DesignTurnInput, at time.Time, keep bool) (chat int64, turn int64, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, 0, err
 	}
 	defer rollback(tx, &err)
-	err = tx.QueryRowContext(ctx, `SELECT chat_id,id FROM design_turns WHERE request_id=?`, key).Scan(&chat, &turn)
+	err = tx.QueryRowContext(ctx, `SELECT chat_id,id FROM design_turns WHERE request_id IN (?,?)`, key, alternate).Scan(&chat, &turn)
 	if err == nil {
 		return chat, turn, tx.Commit()
 	}
@@ -139,7 +156,6 @@ func (s *Store) AddForwardChat(ctx context.Context, key string, input DesignTurn
 			return 0, 0, ErrForwardDeleted
 		}
 	}
-	input.RequestID = key
 	if err = checkDesignChatScope(input.ScopeMode, input.ScopeFolders); err != nil {
 		return 0, 0, err
 	}
