@@ -207,7 +207,7 @@ func lockExecutionRequest(ctx context.Context, tx *sql.Tx, expected int64) (int6
 }
 
 func executionSnapshot(ctx context.Context, tx *sql.Tx) ([]graph.Task, []graph.Edge, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE compare='' AND goal_id NOT IN "+reservedGoals+" ORDER BY seq,goal_id,id")
+	rows, err := tx.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE compare='' AND substr(goal_id,1,7)<>'theora-' ORDER BY seq,goal_id,id")
 	if err != nil {
 		return nil, nil, fmt.Errorf("query execution tasks: %w", err)
 	}

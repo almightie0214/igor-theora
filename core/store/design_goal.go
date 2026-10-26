@@ -24,13 +24,13 @@ func writeDesignGoal(ctx context.Context, tx *sql.Tx, body []byte) error {
 		return err
 	}
 	if !exists || !DesignGoalUpdatable(goal.ID) {
-		return AddGoalTx(ctx, tx, goal, tasks, edges)
+		return addGoalTx(ctx, tx, goal, tasks, edges, false)
 	}
 	body, err = designGoalUpdate(ctx, tx, body, goal.ID, tasks)
 	if err != nil {
 		return err
 	}
-	_, err = UpdateGoalTx(ctx, tx, body, "designer")
+	_, err = updateGoalTx(ctx, tx, body, "designer", false)
 	return err
 }
 
@@ -84,6 +84,53 @@ func designGoalUpdate(ctx context.Context, tx *sql.Tx, body []byte, goal string,
 	}
 	patch["add"], patch["update"] = append([]map[string]json.RawMessage{}, add...), append([]map[string]json.RawMessage{}, update...)
 	return json.Marshal(patch)
+}
+
+func startDesignTasks(ctx context.Context, tx *sql.Tx, goal string, before map[string]graph.Task) (bool, error) {
+	var contract int
+	var generation int64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT execution_contract FROM run_control WHERE id=1),0),
+		COALESCE((SELECT command_generation FROM run_control WHERE id=1),0)`).Scan(&contract, &generation); err != nil {
+		return false, err
+	}
+	if contract != 1 || !DesignGoalUpdatable(goal) {
+		return false, nil
+	}
+	tasks, edges, err := executionSnapshot(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	chosen := make(map[string]bool)
+	var refs []graph.TaskRef
+	for _, task := range tasks {
+		if task.GoalID != goal {
+			continue
+		}
+		if _, exists := before[task.ID]; exists {
+			continue
+		}
+		scope, err := graph.ExecutionScope(tasks, edges, "task", goal+"/"+task.ID, true)
+		if err != nil {
+			return false, err
+		}
+		for _, ref := range scope {
+			key := ref.GoalID + "/" + ref.ID
+			if !chosen[key] {
+				chosen[key] = true
+				refs = append(refs, ref)
+			}
+		}
+	}
+	if len(refs) == 0 {
+		return false, nil
+	}
+	if _, err := lockExecutionRequest(ctx, tx, generation); err != nil {
+		return false, err
+	}
+	if err := writeExecutionSelection(ctx, tx, ExecutionRequest{Scope: "task", Action: "start"}, refs, generation+1); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func readGoalDeps(ctx context.Context, tx *sql.Tx, goal string) (map[string][]string, error) {

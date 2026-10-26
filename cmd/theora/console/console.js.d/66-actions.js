@@ -15,7 +15,7 @@ async function commitWrite(button, def) {
  const engine=!!def.engine, goalAction=!!def.goalPending;
  if(goalAction){state.goalPending={goal:button.dataset.goal,action:button.dataset.action};if(screen==='compare')paintCompare();}
  // Open synchronously so OAuth isn't blocked as an unsolicited popup.
- const popup=def.login?window.open('about:blank','_blank'):null;
+ const popup=def.login && !appWindow?window.open('about:blank','_blank'):null;
  if(popup)popup.opener=null;
  try {
   if(def.login)state.loginPending=loginMark(state.settings,button.dataset.provider);
