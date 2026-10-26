@@ -183,7 +183,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - GitSafety — 엔진 Git 명령은 remote get-url 조회의 --push만 허용하면서 다른 push·force 인자와 상속 GIT 환경을 차단하고 hook·fsmonitor 및 읽기 명령의 외부 diff·textconv를 억제하며, 네트워크 분류 명령(fetch·push·ls-remote·clone)과 GitHub 대상 URL 조회만 system 설정을 읽고 나머지 로컬 명령은 숨기며, 오류에 private 경로·자격을 내보내지 않고 실패 원인을 원문 없이 고정 이름으로 분류한다. — DESIGN §9.1·§9.2·§13
 - GitConcurrency — 같은 Repo와 branch 사본의 로컬 reader는 병행하되 writer는 배타 처리하고 대기 취소·실행 실패 뒤 잠금을 풀며 네트워크 명령은 잠금 밖에 둔다. — DESIGN §9.2
 - HostingCommands — GitHub 호출은 유효한 issue·PR 입력과 기대 head로 실행되고 Repo가 있으면 --repo로 고정하며 Repository()는 빈 값도 포함해 Repo를 그대로 반환하고, PR 목록 잘림 가능성과 검사 bucket은 JSON으로 읽어 checks의 양수 exit code와 구별하고 실패·취소·비밀을 안전한 오류로 돌려준다. — DESIGN §9·§10
-- GitPathSkipsWrapper — PATH의 Git이 `cmd/git.exe`이고 같은 설치의 `mingw64/bin/git.exe`가 있으면 직접 실행하고, 없거나 다른 설치 형태면 PATH 결과를 그대로 쓴다. — DESIGN §9.1
+- GitPathSkipsWrapper — PATH의 Git이 `cmd/git.exe`이고 같은 설치의 `mingw64/bin/git.exe`가 있으면 직접 실행하고, 없거나 다른 설치 형태면 PATH 결과를 그대로 쓴다. PATH에서 못 찾으면 Windows 레지스트리 Path의 Git을 찾아 자기 PATH 앞에 붙이며 실패 오류는 설치 명령·주소를 안내한다. — DESIGN §9.1
 
 ## core/graph
 
@@ -204,7 +204,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 ## core/policy
 
 - ContractList — core/**·cmd/**의 디렉터리별 최상위 Test 이름과 TESTS.md 그 디렉터리 절의 계약 이름은 서로 같은 집합이다. — DESIGN §3.3·§3.4
-- ExecAllowedFiles — `core/**`·`cmd/**`의 `_test.go`는 허용 파일 목록 안에서만 `os/exec`를 import한다. — DESIGN §3.3·§3.4(9번)
+- ExecAllowedFiles — `core/**`·`cmd/**`의 `_test.go`는 허용 파일 목록 안에서만 `os/exec`를 import하고 production은 `core/gitops` 밖에서 `exec.Command`·`CommandContext`에 `"git"`을 직접 넘기지 않는다. — DESIGN §3.3·§3.4(9번)·§9.1
 - RepositoryPolicy — 실제 저장소는 코드·표·패키지 예산, import 방향·의존성, 금지 식별자, 직접 시계·플랫폼 테스트 금지를 지키며 core·cmd의 Go 테스트는 time 단위 상수를 쓰는 상수식 벽시계 대기를 거부하고 별칭·dot import를 해석하되 변수·매개변수·테스트 deadline·문자열은 오탐하지 않는다. — DESIGN §2.2·§3.4
 - BudgetMeasurement — 저장소 예산은 지정 범위의 Go 토큰 줄·패키지·테이블을 재고 잘못된 예산 입력이나 측정 실패를 성공으로 숨기지 않는다. — DESIGN §3.1·§3.4
 - DuplicateScan — 저장소의 정규화 본문이 같은 6줄 이상 함수 묶음을 테스트·vendor 밖에서 물리 줄로 결정적으로 세고, Go 파일이 없으면 빈 결과를 내며 파싱 실패를 0으로 숨기지 않는다 — DESIGN §12.8
@@ -298,7 +298,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - ConsoleDesignDefaultReads — 기본 모델의 설정·창 해석 실패는 저장 대화 읽기를 막지 않고 입력 검증에서만 거부하며 숨긴 모델의 능력을 창으로 쓰지 않는다. — DESIGN §20.2·§20.10
 - ConsoleDesignRoomModels — 명시 선택은 새 방 생성 없이 홈 설정 디렉터리에 마지막 모델·추론·Fast로 기록되어 설정·모델 없는 방·Telegram·생략 입력의 초기값이 되고, 없거나 잘못된 기록은 reviewer 첫 항목으로 돌아가며 읽기·전송·거부는 기록을 바꾸지 않는다. 방 선택의 즉시 저장·입력·질문 답 snapshot과 저장 능력 창 검증을 지키며 파일 쓰기 실패는 500이고 이미 저장한 방 선택은 남는다. 마지막 고름이 없거나 무효이고 reviewer 첫 target이 보일 목록 밖이어도 실제 새 대화 화면의 고정 시작값 payload를 수용하며, 이후 다른 기기의 고름으로 작성 중 선택을 바꾸거나 전송으로 마지막 고름을 덮지 않는다. 창 생략 입력도 같은 reviewer target을 수용하되 다른 target·effort·tier·잘못된 창과 목록 밖 고름 저장은 거부한다. — DESIGN §11.6·§20.2·§20.10
 
-- AppLaunch — 인자 없는 Windows 실행이 공유 UI 확인·냉기동·앱 창과 실패 안내를 제공한다. 선택한 Chrome·Edge의 현재 프로필(Local State의 profile.last_used, 파일·키 부재·빈 값은 Default)에 설치된 앱만 고정 Chromium 앱 id와 프로필 인자로 열고, 다른 프로필·브라우저의 설치는 쓰지 않으며 미설치는 --app=로 연다. 설치 조회의 읽기·JSON 오류는 창 없이 안내와 exit 1로 끝낸다. 엔진은 명시적 stopped 관측에서만 시작하며 HTTP 200의 오류 행·관측 부재·알 수 없는 상태는 진단을 유지하고 엔진 변경·창 열기 없이 거부한다. — DESIGN §10.1·§15.6
+- AppLaunch — 인자 없는 Windows 실행이 Git 설치 안내 창에서 주기적·즉시 재확인과 취소 직전 마지막 확인을 제공하며, 설치 감지·중단·오류 모두 창의 반환을 기다린 뒤 공유 UI 확인·냉기동·앱 창 또는 실패 안내로 이어진다. 창이 뜨기 전의 종료 요청도 큐에 남아 창이 뜨자마자 닫힌다. 선택한 Chrome·Edge의 현재 프로필(Local State의 profile.last_used, 파일·키 부재·빈 값은 Default)에 설치된 앱만 고정 Chromium 앱 id와 프로필 인자로 열고, 다른 프로필·브라우저의 설치는 쓰지 않으며 미설치는 --app=로 연다. 설치 조회의 읽기·JSON 오류는 창 없이 안내와 exit 1로 끝낸다. 엔진은 명시적 stopped 관측에서만 시작하며 HTTP 200의 오류 행·관측 부재·알 수 없는 상태는 진단을 유지하고 엔진 변경·창 열기 없이 거부한다. — DESIGN §10.1·§15.6
 - CLICommands — 명령은 지정된 인자·프로젝트·종료 코드로 store와 엔진 경계를 호출하고 잘못된 입력으로 상태나 잠금을 만들지 않는다. — DESIGN §10
 - AppInstall — 인자 없는 실행이 검증한 홈 바이너리 또는 잠금 아래 완전한 .new를 게시하고 replace·wake 뒤 홈으로 넘기며, 동일 판본·기존 바로가기는 유지하고 바로가기 실패는 비치명으로 처리한다. 디렉터리 링크·junction을 거친 홈도 물리 경로로 같은 실행 파일이면 재실행 없이 앱 시작을 계속한다. PNG 아이콘과 단일 PNG 항목 ICO를 제공한다. — DESIGN §10.1·§15.4
 - InstallHome — 임시 홈과 별도 프로젝트에서 홈 설정이 없어도 콘솔 역할 첫 저장·API 키 저장은 홈 config만 바꾸며 홈 config 디렉터리가 없는 MCP 첫 저장도 성공하고, project add는 project 블록만 써 홈 목록에 등록하며, 프로젝트 밖의 가짜 login은 홈 자격 저장과 등록 프로젝트 엔진 wake를 하고 홈 설정 변경은 재로딩에 보인다. — DESIGN §10.1·§10.2·§11.1·§11.6

@@ -49,7 +49,11 @@ func TestContractList(t *testing.T) {
 
 func TestExecAllowedFiles(t *testing.T) {
 	t.Run("repository", func(t *testing.T) {
-		if err := checkExecFiles(filepath.Join("..", ".."), execAllowedFiles()); err != nil {
+		root := filepath.Join("..", "..")
+		if err := checkExecFiles(root, execAllowedFiles()); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkGitExecutions(root); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -65,10 +69,25 @@ func TestExecAllowedFiles(t *testing.T) {
 		{"comment", "core/p/a_test.go", "package p\n// import _ \"os/exec\"", false, false},
 		{"excluded", "core/p/a_windows_test.go", "//go:build windows\n\npackage p\nimport _ \"os/exec\"", false, true},
 		{"invalid", "cmd/other/a_test.go", "package", false, true},
+		{"git_command", "core/agent/a.go", "package agent\nimport \"os/exec\"\nvar cmd = exec.Command(\"git\", \"version\")", false, true},
+		{"git_context", "cmd/theora/a.go", "package main\nimport \"os/exec\"\nvar cmd = exec.CommandContext(ctx, \"git\", \"version\")", false, true},
+		{"git_other_cmd", "cmd/other/a.go", "package main\nimport \"os/exec\"\nvar cmd = exec.Command(\"git\")", false, true},
+		{"git_alias", "core/agent/a.go", "package agent\nimport command \"os/exec\"\nvar cmd = command.CommandContext(ctx, `git`)", false, true},
+		{"git_dot", "core/agent/a.go", "package agent\nimport . \"os/exec\"\nvar cmd = Command(\"git\")", false, true},
+		{"git_parentheses", "core/agent/a.go", "package agent\nimport \"os/exec\"\nvar cmd = (exec.Command)((\"git\"))", false, true},
+		{"git_platform", "core/agent/a_windows.go", "//go:build windows\n\npackage agent\nimport \"os/exec\"\nvar cmd = exec.Command(\"git\")", false, true},
+		{"git_owner", "core/gitops/a.go", "package gitops\nimport \"os/exec\"\nvar cmd = exec.Command(\"git\")", false, false},
+		{"git_test", "core/p/a_test.go", "package p\nimport \"os/exec\"\nvar cmd = exec.Command(\"git\")", true, false},
+		{"other_command", "core/agent/a.go", "package agent\nimport \"os/exec\"\nvar cmd = exec.Command(\"gh\")", false, false},
+		{"resolved_command", "core/agent/a.go", "package agent\nimport \"os/exec\"\nfunc f(path string) { exec.Command(path) }", false, false},
+		{"shadow_command", "core/agent/a.go", "package agent\nimport \"os/exec\"\nfunc f(exec interface { Command(string) }) { exec.Command(\"git\") }", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := fixtureRoot(t, map[string]string{tc.path: tc.source})
 			err := checkExecFiles(root, map[string]bool{tc.path: tc.allowed})
+			if err == nil {
+				err = checkGitExecutions(root)
+			}
 			if (err != nil) != tc.want {
 				t.Fatalf("got %v; want error=%v", err, tc.want)
 			}
@@ -584,6 +603,8 @@ func checkPolicyImports(t *testing.T) {
 		{"codex_claude", map[string]string{"core/codex/a.go": "package codex\nimport _ \"example.org/project/core/claude\""}, "forbidden import"},
 		{"claude_agent", map[string]string{"core/claude/a.go": "package claude\nimport _ \"example.org/project/core/agent\""}, "forbidden import"},
 		{"agent_claude", map[string]string{"core/agent/a.go": "package agent\nimport _ \"example.org/project/core/claude\""}, "forbidden import"},
+		{"agent_gitops", map[string]string{"core/agent/a.go": "package agent\nimport _ \"example.org/project/core/gitops\""}, ""},
+		{"gitops_agent", map[string]string{"core/gitops/a.go": "package gitops\nimport _ \"example.org/project/core/agent\""}, "forbidden import"},
 		{"external_test", map[string]string{"core/graph/a_test.go": "package graph_test\nimport _ \"example.org/project/core/graph\""}, ""},
 		{"reverse", map[string]string{"core/graph/a.go": "package graph\nimport _ \"example.org/project/core/store\""}, "forbidden import"},
 		{"old_package", map[string]string{"core/graph/a.go": "package graph\nimport _ \"example.org/project/internal/old\""}, "forbidden import"},

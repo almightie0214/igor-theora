@@ -32,13 +32,13 @@ core 패키지는 12개다. 새 패키지는 설계가 경계를 정한 뒤 §3.
 
 Go 직접 의존은 `modernc.org/sqlite`·`golang.org/x/sys`·`github.com/modelcontextprotocol/go-sdk`의 부분집합이다. MCP SDK(MIT·Apache-2.0)는 `core/agent`에서만 import한다. 간접 의존 목록을 제품의 새 직접 의존 허가로 사용하지 않는다.
 
-허용 방향은 다음과 같으며 역방향은 금지다. 모든 core 패키지와 `cmd/theora`는 아래 기존 방향에 더해 `lang`을 import할 수 있고, `lang`은 다른 core 패키지를 import하지 않는다. `graph`는 `lang`을 쓰더라도 파일을 읽지 않는 표 조회만 사용하여 순수성을 지킨다. `agent → gate`는 tool의 프로세스 실행, `claude → codex`는 프로토콜 타입·오류·Options·Frames 연결에 쓴다.
+허용 방향은 다음과 같으며 역방향은 금지다. 모든 core 패키지와 `cmd/theora`는 아래 기존 방향에 더해 `lang`을 import할 수 있고, `lang`은 다른 core 패키지를 import하지 않는다. `graph`는 `lang`을 쓰더라도 파일을 읽지 않는 표 조회만 사용하여 순수성을 지킨다. `agent → gitops`는 Git 실행 경로 탐색만, `agent → gate`는 tool의 프로세스 실행, `claude → codex`는 프로토콜 타입·오류·Options·Frames 연결에 쓴다.
 
 ```text
 cmd/theora → engine, config, store, graph, gitops, gate, codex, claude, briefer, policy
 engine     → graph, store, gitops, gate, codex, agent, config, briefer
 briefer    → codex, gate, graph, store
-agent      → codex, gate
+agent      → codex, gate, gitops
 claude     → codex
 store      → graph
 config     → theora (모듈 루트, 내장 계약)

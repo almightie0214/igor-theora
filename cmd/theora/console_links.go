@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
 // Local Git metadata only; the console makes no hosting request.
@@ -52,7 +54,11 @@ func consoleRepoURLFromGit(ctx context.Context, project, branch string, metadata
 }
 
 func consoleGitMetadata(ctx context.Context, project string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	path, err := gitops.Executable()
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir = project
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
