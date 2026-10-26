@@ -82,6 +82,7 @@ body.collapsed .theme-sample-side .lockup{display:block}
 .theme-sample .graph-stamp{pointer-events:auto}
 .theme-sample .graph-highlight{pointer-events:stroke}
 .theme-sample [data-part]{cursor:pointer;scroll-margin:8px}
+.theme-sample.theme-picking,.theme-sample.theme-picking *{cursor:url(/static/pipette.svg) 2 22,crosshair}
 .theme-sample .theme-part-hover,.theme-sample [data-part]:focus-visible{outline:2px solid var(--accent-ring);outline-offset:-2px}
 .theme-part-name{position:fixed;inset:auto;margin:0;max-width:var(--surface-width);background:var(--text);color:var(--bg);border:0;border-radius:var(--r-sm);padding:4px 8px;font-size:11px;pointer-events:none}
 .theme-final.theme-final,.theme-final.theme-final:hover{background:var(--danger-fill);color:var(--on-accent);border-color:var(--danger-fill)}

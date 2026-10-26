@@ -111,6 +111,7 @@
   "펼치기": "Expand",
   "접기": "Collapse",
   "대화 · 읽지 않은 답 {0}개": "Chats · {0} unread replies",
+  " · 답할 결정 카드 {0}개": " · {0} decision cards to answer",
   "UI 재시작 중": "UI restarting",
   "명령 접수를 확인할 수 없습니다.": "Could not confirm command acceptance.",
   "명령 출처가 일치하지 않습니다.": "Command source does not match.",

@@ -248,9 +248,10 @@ func roleWindowCompare(t *testing.T) {
 	ctx := context.Background()
 	_, s, cfg := compareFixture(t)
 	models := config.Models{
-		Shown: []string{"codex:first", "claude:second", "codex:other"},
+		Shown: []string{"codex:first", "claude:second", "codex:other", "codex:reviewer", "claude:grader"},
 		Capabilities: map[string]config.ModelCapability{
 			"codex:first": {ContextTokens: 400000}, "claude:second": {ContextTokens: 200000}, "codex:other": {ContextTokens: 300000},
+			"codex:reviewer": {ContextTokens: 250000}, "claude:grader": {ContextTokens: 200000},
 		},
 	}
 	catalog := func(role config.Role) (map[string]map[string]int, error) {

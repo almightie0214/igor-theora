@@ -139,7 +139,7 @@ function parse(text,root){
 const head=new Element('head'),body=new Element('body');body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
 const handlers={},windowHandlers={},overlayHandlers={};
 const windowControlsOverlay={addEventListener:(type,fn)=>overlayHandlers[type]=fn};
-const getComputedStyle=node=>({paddingLeft:'12px',paddingRight:'12px',backgroundColor:'rgb(255, 255, 255)',...node.computedStyle});
+const getComputedStyle=node=>({paddingLeft:'12px',paddingRight:'12px',backgroundColor:'rgb(255, 255, 255)',...document.computedStyle?.(node),...node.computedStyle});
 // Media queries and the visible viewport are inputs a test can change between boots.
 const mediaDefaults=new Map(),queries=new Map(),viewport={width:390,height:844,offsetTop:0,offsetLeft:0,scale:1},viewportHandlers={};
 // A media query object keeps its identity so a test can flip it after boot and fire change.
@@ -165,7 +165,7 @@ const projects=[{id:'A',name:'Alpha',prefix:'AL',path:'/isolated/A',current:true
 const row=p=>({depth:0,project:p.id,project_name:p.name,goal:'g',id:'t',seq:1,goal_seq:1,goal_title:p.name+' Goal',title:p.name+' Task',status:p.current?'ready':'blocked',blocked_reason:p.current?'':'budget_exhausted: fixture',questions:['fixture question'],attempt:0,spec:'spec',before:[],after:[],touches:[],deps:[],links:[],runs:[],related:[],merged_commit:'',updated_at:'2026-10-15T12:00:00Z'});
 const rows=projects.map(row);
 const goals=projects.map(p=>({project:p.id,project_name:p.name,id:'g',seq:1,title:p.name+' Goal',status:'open',stopped:false,done:0,total:1,summary:'summary',tasks:[{...row(p),project:undefined}]}));
-const snapshot={project:{name:'Alpha',branch:'main',path:'/isolated/A'},engine:{state:'stopped',revision:'x',ui_revision:'x',ui_page:'page-a',ui_style:'style-a',restarts:0,last_exit:0},control:{mode:'stopped',scope:[],target:''},counts:counts(1),tasks:[{...rows[0],project:undefined}],graph_tasks:[],goals:[{...goals[0],project:undefined}],inbox:[]};
+const snapshot={project:{name:'Alpha',branch:'main',path:'/isolated/A'},engine:{state:'stopped',revision:'x',ui_revision:'x',ui_page:'page-a',ui_style:'style-a',restarts:0,last_exit:0},control:{mode:'stopped',scope:[],target:''},design_choices:[],counts:counts(1),tasks:[{...rows[0],project:undefined}],graph_tasks:[],goals:[{...goals[0],project:undefined}],inbox:[]};
 const engines={B:{...snapshot.engine}};
 const apiOverrides=new Map(),sourceInboxes=new Map();
 let requests=[],writes=[],slow=null,partial=false,doneRows=null,executionControls={};

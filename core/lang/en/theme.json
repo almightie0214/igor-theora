@@ -246,5 +246,17 @@
   "공통 색": "Shared color",
   "공통 색 바꾸기": "Change shared color",
   "공통 색 '{0}'을 따름": "Follows shared color '{0}'",
-  "기본값 {0}": "Default {0}"
+  "기본값 {0}": "Default {0}",
+  "가져오기": "Pick",
+  "연결": "Connect",
+  "가져올 부분을 누르세요 · Esc 취소": "Click a part to pick its color · Esc to cancel",
+  "연결할 부분을 누르세요 · Esc 취소": "Click a part to connect · Esc to cancel",
+  "가져오기 · {0}": "Pick · {0}",
+  "연결 · {0}": "Connect · {0}",
+  "가져올 색 · {0}": "Color to pick · {0}",
+  "연결할 색 · {0}": "Color to connect · {0}",
+  "연결 · {0} {1}": "Connected · {0} {1}",
+  "색을 읽을 수 없습니다": "Cannot read the color",
+  "같이 바뀜 · {0}": "Also changes · {0}",
+  "외 {0}곳": "{0} more"
 }

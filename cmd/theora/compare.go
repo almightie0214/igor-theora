@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -23,17 +25,30 @@ import (
 )
 
 type comparePlan struct {
-	ID    string                     `json:"id"`
-	Arms  map[string]json.RawMessage `json:"arms"`
-	Tasks []string                   `json:"tasks"`
+	ID     string                     `json:"id"`
+	Arms   map[string]json.RawMessage `json:"arms"`
+	Tasks  []string                   `json:"tasks"`
+	Grader json.RawMessage            `json:"grader"`
+}
+
+type compareArm struct {
+	Implementer config.Role
+	Reviewer    config.Role
+	ReviewerSet bool
+	Without     []string
+	Contracts   string
 }
 
 type compareTaskMeta struct {
-	Source string      `json:"source"`
-	Pair   int         `json:"pair"`
-	Base   string      `json:"base"`
-	Arm    string      `json:"arm"`
-	Role   engine.Role `json:"role"`
+	Source    string      `json:"source"`
+	Pair      int         `json:"pair"`
+	Base      string      `json:"base"`
+	Arm       string      `json:"arm"`
+	Role      engine.Role `json:"role"`
+	Reviewer  engine.Role `json:"reviewer"`
+	Grader    engine.Role `json:"grader"`
+	Without   []string    `json:"without,omitempty"`
+	Contracts string      `json:"contracts,omitempty"`
 }
 
 // compare add is issue-free, so it does not go through the ordinary DB commands.
@@ -72,7 +87,7 @@ func compareAddCommand(ctx context.Context, a arguments, cfg config.Config, cwd 
 	return addCompare(ctx, s, data, cfg, out, a.wakeAt, catalog, logger)
 }
 
-func parseComparePlan(data []byte, cfg config.Config) (comparePlan, map[string]config.Role, error) {
+func parseComparePlan(data []byte, cfg config.Config) (comparePlan, map[string]compareArm, error) {
 	var plan comparePlan
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -86,7 +101,7 @@ func parseComparePlan(data []byte, cfg config.Config) (comparePlan, map[string]c
 	return plan, lists, err
 }
 
-func validateComparePlan(plan comparePlan, cfg config.Config) (map[string]config.Role, error) {
+func validateComparePlan(plan comparePlan, cfg config.Config) (map[string]compareArm, error) {
 	if !regexp.MustCompile(`^[a-z0-9-]{1,24}$`).MatchString(plan.ID) {
 		return nil, fmt.Errorf("compare id must match [a-z0-9-]{1,24}")
 	}
@@ -99,25 +114,89 @@ func validateComparePlan(plan comparePlan, cfg config.Config) (map[string]config
 	if len(plan.Tasks) == 0 {
 		return nil, fmt.Errorf("compare needs at least 1 task")
 	}
-	roles := make(map[string]config.Role)
+	grader, err := compareRoleList(plan.Grader, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("compare grader: %w", err)
+	}
+	roles := make(map[string]compareArm)
 	for name, raw := range plan.Arms {
 		if !regexp.MustCompile(`^[a-z0-9]{1,12}$`).MatchString(name) {
 			return nil, fmt.Errorf("compare arm %q must match [a-z0-9]{1,12}", name)
 		}
-		if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
-			return nil, fmt.Errorf("compare arm %s requires a role list", name)
-		}
-		// Parse uses the same list and value validation as the run configuration.
-		validated, err := config.Parse(filepath.Join(cfg.Project.Path, ".theora", "config", "theora.json"), []byte(fmt.Sprintf(`{"roles":{"implementer":%s}}`, raw)))
+		arm, err := parseCompareArm(raw, cfg)
 		if err != nil {
 			return nil, fmt.Errorf("compare arm %s: %w", name, err)
 		}
-		if len(validated.Unknown) > 0 {
-			return nil, fmt.Errorf("compare arm %s: unknown key %s", name, validated.Unknown[0])
+		if err := compareGrader(grader, arm); err != nil {
+			return nil, fmt.Errorf("compare arm %s: %w", name, err)
 		}
-		roles[name] = validated.Roles.Implementer
+		roles[name] = arm
 	}
 	return roles, nil
+}
+
+func compareRoleList(raw json.RawMessage, cfg config.Config) (config.Role, error) {
+	if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
+		return config.Role{}, fmt.Errorf("requires a role list")
+	}
+	validated, err := config.Parse(filepath.Join(cfg.Project.Path, ".theora", "config", "theora.json"), []byte(fmt.Sprintf(`{"roles":{"implementer":%s}}`, raw)))
+	if err != nil {
+		return config.Role{}, err
+	}
+	if len(validated.Unknown) > 0 {
+		return config.Role{}, fmt.Errorf("unknown key %s", validated.Unknown[0])
+	}
+	return validated.Roles.Implementer, nil
+}
+
+func parseCompareArm(raw json.RawMessage, cfg config.Config) (compareArm, error) {
+	var input struct {
+		Implementer json.RawMessage `json:"implementer"`
+		Reviewer    json.RawMessage `json:"reviewer"`
+		Without     []string        `json:"without"`
+		Contracts   string          `json:"contracts"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		return compareArm{}, err
+	}
+	arm := compareArm{Reviewer: cfg.Roles.Reviewer, Without: input.Without, Contracts: input.Contracts}
+	var err error
+	arm.Implementer, err = compareRoleList(input.Implementer, cfg)
+	if err != nil {
+		return arm, err
+	}
+	if len(input.Reviewer) > 0 {
+		arm.ReviewerSet = true
+		arm.Reviewer, err = compareRoleList(input.Reviewer, cfg)
+		if err != nil {
+			return arm, fmt.Errorf("reviewer: %w", err)
+		}
+	}
+	seen := make(map[string]bool)
+	for _, name := range arm.Without {
+		if seen[name] || !slices.Contains(engine.CompareTools(), name) {
+			return arm, fmt.Errorf("invalid or duplicate without tool %q", name)
+		}
+		seen[name] = true
+	}
+	return arm, nil
+}
+
+func compareGrader(grader config.Role, arm compareArm) error {
+	models := make(map[string]bool)
+	for _, judge := range grader.Entries() {
+		models[judge.Provider+"/"+judge.Model] = true
+	}
+	for _, role := range []config.Role{arm.Implementer, arm.Reviewer} {
+		for _, entry := range role.Entries() {
+			if models[entry.Provider+"/"+entry.Model] {
+				return fmt.Errorf("grader overlaps %s/%s", entry.Provider, entry.Model)
+			}
+		}
+	}
+	return nil
 }
 
 type compareIDError struct{ id string }
@@ -168,7 +247,7 @@ func compareOriginal(ctx context.Context, s *store.Store, task graph.Task) (grap
 	return task, "", &compareInputError{message: source + ": no merged attempt"}
 }
 
-func compareCard(plan comparePlan, data []byte, originals []graph.Task, bases []string, roles map[string]engine.Role) (graph.Goal, []graph.Task, []graph.Edge, error) {
+func compareCard(plan comparePlan, data []byte, originals []graph.Task, bases []string, roles map[string]compareTaskMeta) (graph.Goal, []graph.Task, []graph.Edge, error) {
 	names := make([]string, 0, len(roles))
 	for name := range roles {
 		names = append(names, name)
@@ -189,7 +268,9 @@ func compareCard(plan comparePlan, data []byte, originals []graph.Task, bases []
 				entry["brief"] = json.RawMessage(task.Brief)
 			}
 			entries = append(entries, entry)
-			metas = append(metas, compareTaskMeta{Source: plan.Tasks[i], Pair: i + 1, Base: bases[i], Arm: arm, Role: roles[arm]})
+			meta := roles[arm]
+			meta.Source, meta.Pair, meta.Base, meta.Arm = plan.Tasks[i], i+1, bases[i], arm
+			metas = append(metas, meta)
 		}
 	}
 	card, err := json.Marshal(map[string]any{"id": "theora-compare-" + plan.ID, "title": lang.Text(lang.Current(), "비교 ") + plan.ID, "spec": string(data), "tasks": entries})
@@ -206,10 +287,164 @@ func compareCard(plan comparePlan, data []byte, originals []graph.Task, bases []
 			return goal, nil, nil, err
 		}
 		tasks[i].Compare = string(meta)
-		// Retain the original brief's bytes, not JSON encoder normalization.
-		tasks[i].Brief = originals[i/len(names)].Brief
+		// Parsing assigns identity and validates the card; stored acceptance fields retain their original bytes.
+		original := originals[i/len(names)]
+		tasks[i].Spec, tasks[i].Touches, tasks[i].Allowed = original.Spec, original.Touches, original.Allowed
+		tasks[i].Brief, tasks[i].BriefSet, tasks[i].AllowedSet = original.Brief, original.BriefSet, original.AllowedSet
+		tasks[i].Checks, tasks[i].ChecksRaw, tasks[i].Reverts = original.Checks, original.ChecksRaw, original.Reverts
 	}
 	return goal, tasks, edges, nil
+}
+
+func resolveCompareRoles(plan comparePlan, arms map[string]compareArm, cfg config.Config, catalog func(config.Role) (map[string]map[string]int, error), logger *slog.Logger) (map[string]compareTaskMeta, int, error) {
+	resolve := func(name string, list config.Role) (engine.Role, int, error) {
+		windows, err := catalog(list)
+		if err != nil {
+			return engine.Role{}, 1, err
+		}
+		role, err := resolveRoleList(name, list, windows, false, logger)
+		return role, 2, err
+	}
+	list, err := compareRoleList(plan.Grader, cfg)
+	if err != nil {
+		return nil, 2, err
+	}
+	grader, code, err := resolve("grader", list)
+	if err != nil {
+		return nil, code, err
+	}
+	roles := make(map[string]compareTaskMeta)
+	for name, arm := range arms {
+		role, code, err := resolve(name, arm.Implementer)
+		if err != nil {
+			return nil, code, err
+		}
+		reviewer, code, err := resolve(name+" reviewer", arm.Reviewer)
+		if err != nil {
+			return nil, code, err
+		}
+		digest, err := compareContracts(cfg.Project.Path, arm.Contracts)
+		if err != nil {
+			return nil, 2, err
+		}
+		roles[name] = compareTaskMeta{Role: role, Reviewer: reviewer, Grader: grader, Without: arm.Without, Contracts: digest}
+	}
+	return roles, 0, nil
+}
+
+type compareContractFile struct {
+	Path    string
+	Content []byte
+}
+
+func compareContractFiles(project, relative string) ([]compareContractFile, error) {
+	relative = filepath.FromSlash(strings.ReplaceAll(relative, "\\", "/"))
+	if !filepath.IsLocal(relative) {
+		return nil, fmt.Errorf("contracts must be a project-relative folder")
+	}
+	root := project
+	for _, part := range strings.Split(relative, string(filepath.Separator)) {
+		root = filepath.Join(root, part)
+		info, err := os.Lstat(root)
+		if err != nil {
+			return nil, err
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("contracts must contain only regular directories: %s", root)
+		}
+	}
+	var files []compareContractFile
+	for _, role := range []string{"implementer", "reviewer", "cause"} {
+		selector := filepath.Join("roles", role)
+		_, err := os.Lstat(filepath.Join(root, selector))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		dir, err := engine.CompareContract(root, role)
+		if err != nil {
+			return nil, err
+		}
+		err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			if !entry.Type().IsRegular() {
+				return fmt.Errorf("not a regular contract file: %s", path)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(root, path)
+			if err == nil {
+				files = append(files, compareContractFile{Path: filepath.ToSlash(rel), Content: data})
+			}
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("contracts needs at least one implementer, reviewer or cause role")
+	}
+	slices.SortFunc(files, func(a, b compareContractFile) int { return strings.Compare(a.Path, b.Path) })
+	return files, nil
+}
+
+func compareContracts(project, relative string) (string, error) {
+	if relative == "" {
+		return "", nil
+	}
+	files, err := compareContractFiles(project, relative)
+	if err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(files)
+	if err != nil {
+		return "", err
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	err = publishCompareContracts(filepath.Join(project, ".theora", "compare", "contracts"), digest, files)
+	return digest, err
+}
+
+func publishCompareContracts(parent, digest string, files []compareContractFile) (err error) {
+	target := filepath.Join(parent, digest)
+	if info, statErr := os.Lstat(target); statErr == nil && info.IsDir() {
+		return nil
+	} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+		return statErr
+	}
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(parent, ".contracts-")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(tmp)) }()
+	for _, file := range files {
+		path := filepath.Join(tmp, filepath.FromSlash(file.Path))
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, file.Content, 0600); err != nil {
+			return err
+		}
+	}
+	if err := os.Rename(tmp, target); err != nil {
+		if info, statErr := os.Lstat(target); statErr != nil || !info.IsDir() {
+			return err
+		}
+	}
+	return nil
 }
 
 func addCompare(ctx context.Context, s *store.Store, data []byte, cfg config.Config, out io.Writer, wake string, catalog func(config.Role) (map[string]map[string]int, error), logger *slog.Logger) (int, error) {
@@ -243,16 +478,9 @@ func addComparePlan(ctx context.Context, s *store.Store, plan comparePlan, data 
 		}
 		originals, bases = append(originals, task), append(bases, base)
 	}
-	roles := make(map[string]engine.Role)
-	for name, list := range lists {
-		windows, err := catalog(list)
-		if err != nil {
-			return 1, err
-		}
-		roles[name], err = resolveRoleList(name, list, windows, false, logger)
-		if err != nil {
-			return 2, err
-		}
+	roles, code, err := resolveCompareRoles(plan, lists, cfg, catalog, logger)
+	if err != nil {
+		return code, err
 	}
 	goal, tasks, edges, err := compareCard(plan, data, originals, bases, roles)
 	if err != nil {

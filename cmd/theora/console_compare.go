@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -82,7 +83,7 @@ func consoleCompareCandidates(ctx context.Context, s *store.Store, query url.Val
 		start = min((page-1)*50, total)
 	}
 	result, err := compareCandidatePage(ctx, s, selected[start:min(start+50, total)])
-	return consoleRow{"rows": result, "total": total, "page": page}, err
+	return consoleRow{"rows": result, "total": total, "page": page, "without_tools": engine.CompareTools()}, err
 }
 
 func compareCandidatePage(ctx context.Context, s *store.Store, rows []consoleRow) ([]consoleRow, error) {
@@ -125,7 +126,18 @@ func (c *consoleControl) compareAdd(ctx context.Context, data []byte, target con
 	if err != nil {
 		return nil, 400, err
 	}
-	for _, list := range lists {
+	grader, err := compareRoleList(plan.Grader, cfg)
+	if err != nil {
+		return nil, 400, err
+	}
+	roles := []config.Role{grader}
+	for _, arm := range lists {
+		roles = append(roles, arm.Implementer)
+		if arm.ReviewerSet {
+			roles = append(roles, arm.Reviewer)
+		}
+	}
+	for _, list := range roles {
 		for _, entry := range list.Entries() {
 			if !containsAccount(cfg.Models.Shown, entry.Provider+":"+entry.Model) {
 				return nil, 400, errors.New(lang.Text(language, "목록에 없는 모델입니다"))
