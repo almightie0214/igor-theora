@@ -79,7 +79,7 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | `submit` | implementer | `summary`(필수, 첫 줄 72자 이하), `tests_run`(문자열 배열), `dispositions?`(fixed는 cause 필수), `notes?`, `adjacent?`. 구조·예산·허용 경로 점검과 해당할 때 원인 판정의 안내 처리를 거쳐야 성공 종료한다. |
 | `ask_user` | implementer | `question`(필수, 2,000자 이하), `context?`. 합류 안내가 없으면 `needs_input`으로 끝낸다. Lane에는 제공하지 않고 호출도 거부한다. |
 | `delegate` | implementer | `lanes`(1–4개), 각 항목은 `paths`(1–16개, 각 200바이트 이하)와 `brief`(1–4,000자). 엔진이 허용 범위·lane 간 겹침·열린 lane 부재를 검사한다. 같은 worktree에서 맡기고 비종료로 돌아온다. `Spec.Delegate`가 nil이면 제공하지 않고 호출도 `tool_denied`로 센다. |
-| `submit_review` | reviewer | `verdict`, `summary`, `findings`, `prior`. finding은 severity·file·line?·summary·reason·rule?·reraises?를, prior는 finding·resolved·reason을 담으며 blocking은 rule 필수다. blocking이 있으면 changes_requested, 없으면 pass만 유효하다. |
+| `submit_review` | reviewer | `verdict`, `summary`, `findings`, `prior`. finding은 severity·file·line?·summary·reason·trigger?·fix?·rule?·reraises?를, prior는 finding·resolved·reason을 담으며 blocking은 rule과 공백 아닌 trigger 필수다. blocking이 있으면 changes_requested, 없으면 pass만 유효하다. |
 | `submit_cause` | cause | `prior` 배열만 받는다. 판정할 fixed 번호마다 finding·resolved·reason을 정확히 한 번씩 쓰며 verdict·새 findings는 없다. 검증을 통과하면 `Result.Cause`에 저장하고 종료한다. |
 | `answer`·`retry`·`grant_budget`·`close_goal` | maestro | 각각 `text` 또는 `reason`이며 `retry.reason`은 생략할 수 있다. 엔진 action 성공 뒤 종료한다. |
 | `reply`·`escalate` | maestro | `text` 또는 `reason`, escalate의 `to?`. 판단만 기록하고 종료한다. 목적지는 human 하나이며 생략도 human, 다른 값은 tool 오류다. |
@@ -95,6 +95,8 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | `submit_check` | checker | `items`(0–20개). 항목별 이름·pass/fail/manual·이유·증거 이름을 검증하고 `Result.Check`로 종료한다. 잘못된 형식은 tool_error 후 계속한다(§12.10). |
 
 `submit.dispositions`는 현재 RoundMessage의 `# Findings` 번호마다 finding·action(fixed/rejected)·비어 있지 않은 reason 하나씩이다. `fixed`는 비어 있지 않은 `cause`(깨진 가정·규칙과 그 자리, 같은 원인의 다른 자리 처리)를 더하며 없으면 거절이다. 현재 findings가 없으면 빈 배열이며 이전 attempt의 findings는 의무를 만들지 않는다. `adjacent`는 최대 50개의 file·rule(1/2a/2b)·reason과 선택 check argv로 파일 중복을 거부한다. 2a의 비어 있지 않은 check는 submit 구조 검증 뒤 CheckSubmit 전에 `run`과 같은 `tools.run_allow` 접두 검사를 거치며 불일치는 제출 거부다. check 없는 2a는 `§3.5 밖`으로 표시하며, 비어 있지 않은 allowed 밖의 실제 변경에 그 근거가 필요하면 제출 범위 점검에서 거절한다. 허용되는 딸린 변경의 내용은 §3.5에서 정한다.
+
+Task·Goal·설계 리뷰는 같은 `submit_review` 스키마와 검증을 쓴다. 지적의 `reason`은 직접 확인한 사실(file:line·인용)·영향·어긴 요구의 근거, `trigger`는 허용된 입력·상황에서 결함이 드러나는 순서, 선택 `fix`는 닫히기 위한 변경 제안이다. implementer는 제안과 별개로 원인을 자기 말로 쓴다. 세 칸의 뜻은 스키마 description이 안내하고 blocking의 trigger 누락·공백은 같은 run에 제출 거부로 돌려준다. 새 칸이 없는 저장 결과는 빈 값으로 읽고, packet JSON은 있는 칸을 그대로 전달한다. issue 병합 댓글은 근거 아래에 값이 있는 Trigger·Fix 줄만 덧붙인다. 계약이 바이너리와 다른 판본이어도 모순되지 않도록 칸 정의·필수 여부는 스키마와 검증이 소유하며 계약은 칸 이름을 고정하지 않는다(§12.3).
 
 `submit_review.prior`는 엔진이 준 직전 findings 개수의 각 번호마다 finding·resolved·reason 하나씩이다. 없으면 빈 배열이다. unresolved 번호는 정확히 한 새 finding의 reraises로 다시 올리고 resolved 번호는 다시 올리지 않는다. 새 리뷰의 번호는 새로 매기되 reraises가 직전 목록을 연결한다. 해결 기준은 `roles/reviewer/agent.md`의 "Prior findings and dispositions" 절을 따른다. prior에는 해결 안의 분류 필드가 없다.
 

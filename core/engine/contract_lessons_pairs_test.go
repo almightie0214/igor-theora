@@ -93,9 +93,9 @@ func checkReviewerResult(t *testing.T, mode string) {
 	}
 	findings := []agent.Finding{
 		{Severity: "minor", File: "t1.txt", Summary: "Advice", Reason: "Optional"},
-		{Severity: "blocking", File: "t1.txt", Line: 9, Summary: strings.Repeat("결", 320), Rule: strings.Repeat("규", 320), Reason: "Broken behavior"},
-		{Severity: "blocking", File: "t2.txt", Line: 3, Summary: "No passing review", Rule: "DESIGN §14", Reason: "Broken behavior"},
-		{Severity: "blocking", File: "outside.txt", Summary: "Outside", Rule: "DESIGN §14", Reason: "Not a Task merge"},
+		{Severity: "blocking", File: "t1.txt", Line: 9, Summary: strings.Repeat("결", 320), Rule: strings.Repeat("규", 320), Reason: "Broken behavior", Trigger: "Run the first Task behavior"},
+		{Severity: "blocking", File: "t2.txt", Line: 3, Summary: "No passing review", Rule: "DESIGN §14", Reason: "Broken behavior", Trigger: "Run the second Task behavior"},
+		{Severity: "blocking", File: "outside.txt", Summary: "Outside", Rule: "DESIGN §14", Reason: "Not a Task merge", Trigger: "Run the unrelated behavior"},
 	}
 	verdict := "changes_requested"
 	if mode == "pass" {

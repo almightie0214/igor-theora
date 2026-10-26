@@ -251,6 +251,7 @@ func TestLandingCheck(t *testing.T) {
 func TestGoalIssueCopy(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
+		{"IssueReviewFields", caseIssueReviewFields},
 		{"IssueFailureDoesNotBlockMerge", caseIssueFailureDoesNotBlockMerge},
 		{"IssueClosedWhenLastTaskDone", caseIssueClosedWhenLastTaskDone},
 	})

@@ -48,16 +48,78 @@ for(const t of rows.filter(t=>t.status!=='done')) {
  assert.match(button.getAttribute('aria-label'),new RegExp('Alpha.*Column Goal.*T-'+t.seq));
  assert.equal(button.getAttribute('title'),null);
 }
-function bulkIcons(root) {
- for(const action of ['start','stop']) {
-  const b=root.querySelector(`[data-action="bulk-execution"][data-execution-action="${action}"]`);
-  assert.ok(b);assert.equal(b.textContent,'');assert.ok(b.querySelector('svg'));
-  assert.equal(b.dataset.icon,action==='start'?'playall':'pause');
-  assert.match(b.getAttribute('aria-label'),action==='start'?/전체 시작/:/전체 일시정지/);
-  assert.equal(b.getAttribute('title'),null);
- }
+function bulkIcons(root,action='start') {
+ const buttons=root.querySelectorAll('[data-action="bulk-execution"]').filter(b=>b.dataset.executionAction!=='auto');
+ assert.equal(buttons.length,1);
+ const b=buttons[0];assert.equal(b.dataset.executionAction,action);
+ assert.equal(b.textContent,'');assert.ok(b.querySelector('svg'));
+ assert.equal(b.dataset.icon,action==='start'?'playall':'pause');
+ assert.equal(b.getAttribute('data-app-label'),action==='start'?'전체 시작':'전체 일시정지');
+ assert.match(b.getAttribute('aria-label'),action==='start'?/전체 시작$/:/전체 일시정지$/);
+ assert.equal(b.getAttribute('title'),null);
+ return b;
 }
 bulkIcons($('#project-operations'));
+{
+ const savedRows=structuredClone(rows),savedGoals=structuredClone(goals),originalFetch=globalThis.fetch;
+ await move('/tasks?project=A&view=goals');
+ const head=()=>$('#goal-board [data-goal-group="A/g"]').closest('tr');
+ bulkIcons(head());
+ rows.push({...base,goal:'theora-maintenance',id:'off',status:'ready',execution:{}},
+  {...base,goal:'closed',id:'off',status:'ready',closed:true,execution:{}});
+ for(const [i,row] of rows.filter(t=>t.goal==='g' && t.status!=='done').entries())row.execution={selected:i%2===0,active:i%2!==0,stopping:false};
+ await push();bulkIcons($('#project-operations'),'stop');bulkIcons(head(),'stop');
+ const goalDetail=document.createElement('div');
+ goalDetail.innerHTML=V.goalOverview({...goals[0],execution_ui:run("bulkTarget('goal','A','g')")},'');
+ assert.deepEqual(goalDetail.querySelectorAll('[data-action="bulk-execution"]').map(b=>b.textContent),['전체 일시정지']);
+ rows.find(t=>t.id==='running').execution.stopping=true;
+ await push();bulkIcons($('#project-operations'));bulkIcons(head());
+ goalDetail.innerHTML=V.goalOverview({...goals[0],execution_ui:run("bulkTarget('goal','A','g')")},'');
+ assert.equal(goalDetail.querySelector('[data-action="bulk-execution"]').textContent,'전체 시작');
+ rows.find(t=>t.id==='running').execution.stopping=false;
+ rows.push({...base,goal:'peer',id:'off',status:'ready',execution:{}});
+ goals.push({project:'A',id:'peer',seq:8,title:'Other Goal',status:'open',total:1,done:0});
+ await push();bulkIcons($('#project-operations'));const stop=bulkIcons(head(),'stop');
+ const bulkPosts=[];
+ globalThis.fetch=async(path,options)=>{bulkPosts.push({path,body:JSON.parse(options.body)});return {ok:true,status:200,json:async()=>({project:'A',generation:1000,accepted:true,control:{contract:1,generation:1000}})};};
+ stop.click();await flush();assert.equal(bulkPosts.length,0);
+ assert.ok($('#confirm-dialog'));$('#confirm-dialog [data-action="confirm-ok"]').click();await flush();
+ assert.equal(bulkPosts.length,1);assert.equal(bulkPosts[0].path,'/execution?project=A');
+ assert.equal(bulkPosts[0].body.scope,'goal');assert.equal(bulkPosts[0].body.action,'stop');assert.equal(bulkPosts[0].body.target,'g');
+ globalThis.fetch=originalFetch;rows.splice(0,rows.length,...savedRows);goals.splice(0,goals.length,...savedGoals);
+ await move('/tasks?project=A&view=status');
+ console.log('PASS bulk toggle: one button, all selected/active vs mixed/stopping, reserved/closed/ended exclusions, Goal isolation, labelled detail and confirmed Goal stop request');
+}
+{
+ const savedRows=structuredClone(rows),savedTab=run('state.detailTab');
+ for(const [path,selector] of [
+  ['/tasks?project=A&view=status','#project-operations'],
+  ['/tasks?project=A&view=goals','#goal-board .goal-group-actions'],
+  ['/tasks?project=A&view=graph','.graph-label'],
+  ['/task/g/ready?source=A&from=tasks&project=A&view=goals','#goal-data'],
+  ['/projects','.project-table']
+ ]) {
+  for(const row of rows)row.execution={selected:false,active:false,stopping:false};
+  await move(path);
+  if(selector==='#goal-data'){$('[data-detail-tab="goal"]').click();await flush();}
+  const toggle=()=>$(selector+' [data-action="bulk-execution"][data-execution-source="A"]');
+  assert.equal(toggle().dataset.executionAction,'start');toggle().focus();assert.equal(document.activeElement,toggle());
+  for(const on of [true,false]) {
+   for(const row of rows)row.execution={selected:on,active:false,stopping:false};
+   await push();assert.equal(toggle().dataset.executionAction,on?'stop':'start');
+   assert.equal(document.activeElement===toggle(),true,'SSE changed the focused toggle in '+selector);
+   assert.equal(document.activeElement.focusOptions.preventScroll,true);
+  }
+  if(selector==='#project-operations') {
+   const auto=()=>$('#project-operations [data-execution-action="auto"]');auto().focus();
+   for(const row of rows)row.execution.selected=true;
+   await push();assert.equal(toggle().dataset.executionAction,'stop');assert.equal(document.activeElement===auto(),true,'SSE moved auto focus to execution');
+  }
+  if(selector==='#goal-data'){$('[data-detail-tab="'+savedTab+'"]').click();$('#close-detail').click();await flush();}
+ }
+ rows.splice(0,rows.length,...savedRows);await move('/tasks?project=A&view=status');
+ console.log('PASS bulk focus: SSE start/stop transitions retain the toolbar, Goal head, graph head, Goal detail and project row toggle; auto focus stays separate');
+}
 {
  for(const [task,status] of [
   [{status:'running',execution:{selected:true,active:false}},'pending'],
@@ -477,7 +539,7 @@ for(const t of rows.filter(t=>t.status!=='done')) {
 const detail=document.createElement('div');detail.innerHTML=V.detailActions(rows[0]);
 assert.equal(detail.querySelector('[data-action="task-execution"]').getAttribute('data-app-label'),'일시정지');
 const goalDetail=document.createElement('div');goalDetail.innerHTML=V.goalOverview({...goals[0],execution_ui:run("bulkTarget('goal','A','g')")},'');
-assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent.includes('전체'));
+assert.equal(goalDetail.querySelector('[data-action="bulk-execution"]').textContent,'전체 시작');
 {
  const originalRows=structuredClone(rows),originalGoals=structuredClone(goals),originalControls={A:executionControls.A,B:executionControls.B};
  const task=(project,goal,id,seq,status,extra={})=>({...base,project,project_name:project==='A'?'Alpha':'Beta',goal,goal_seq:goal==='g'?7:8,goal_title:'Goal '+goal,id,seq,title:[project,goal,id].join(' '),status,stage:'',round:0,deps:[],waits:[],blocked_reason:'',execution:{selected:false,active:false,stopping:false},...extra});
@@ -707,7 +769,7 @@ assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent
  await move('/tasks?view=status');
  console.log('PASS status heads: filtered/folded target list, real click/keyboard confirm, cancel/Escape and frozen list, per-project task-scope start/stop, chip exclusion, reserved/compare Goal exclusion, mixed-source unreadable rows named, unsupported and vanished targets, pre-send lock, partial result across views');
 }
-await move('/projects');await flush();bulkIcons($('.project-table'));
+await move('/projects');await flush();for(const cell of all('.project-table .bulk-execution'))bulkIcons(cell);
 await move('/done?project=A&view=tasks');await flush();headers('.done-table',['Goal','ID','제목','시도','Commit','완료']);
 assert.equal($('.done-table td[data-col="id"]').textContent,'T-530');assert.equal($('.done-table .project-origin'),null);
 const old=document.createElement('div');old.innerHTML=V.goalTaskRow({...rows[3],execution:null},rows,null,'running');
