@@ -4,7 +4,7 @@ A Goal that changes console screens must cite the [UI design standard](../../doc
 
 DESIGN describes only current behavior and its reasons. Name the DESIGN sections this Goal changes, and put each section in both allowed and touches of the Task that changes that behavior; that same Task must rewrite the section in place. Do not make DESIGN point to a Goal design file: the file remains the record of that Goal's decisions, while current rules belong in DESIGN itself. Do not add dates, observations, decision history or old behavior to DESIGN. Name the exact DESIGN sections to read (including section 3) in each Task's rules.
 
-The budget file is a global rule, not a Task change (DESIGN §3.1). Never list `theora.budget.json`; it is a global rule: the engine automatically approves and records line-count increases, while Maestro judges table (`sqlite_tables`) and package-count (`core_packages`) overruns; the engine raises the approved caps on main when the Task merges (DESIGN §3.1).
+Never list `theora.budget.json` as a Task change; it is a global rule: the engine automatically approves and records line-count increases, Maestro judges table (`sqlite_tables`) and package-count (`core_packages`) overruns, and the engine raises approved caps on main when the Task merges (DESIGN §3.1).
 
 Respect DESIGN budgets, import direction, deterministic clocks and platform rules in the work you propose.
 
