@@ -447,6 +447,9 @@ func TestConsoleScreen(t *testing.T) {
 	t.Run("ScreenBaseFirst", caseScreenBaseFirst)
 	t.Run("ScreenProjectEngine", caseScreenProjectEngine)
 	t.Run("ScreenEngineFailure", caseScreenEngineFailure)
+	t.Run("JudgeScreenAvailability", caseJudgeScreenAvailability)
+	t.Run("JudgeScreenSettings", caseJudgeScreenSettings)
+	t.Run("JudgeScreenSources", caseJudgeScreenSources)
 	t.Run("ScreenRemovedKeys", caseScreenRemovedKeys)
 	t.Run("ScreenSharedProviderAccounts", caseScreenSharedProviderAccounts)
 }
@@ -618,6 +621,7 @@ func TestJudgeSettings(t *testing.T) {
 	t.Run("ConsoleJudgeKey", caseConsoleJudgeKey)
 	t.Run("ChatJudge", caseChatJudge)
 	t.Run("ChatAvailability", caseJudgeAvailability)
+	t.Run("ChildStateChanges", caseJudgeChildStateChanges)
 	t.Run("LiveSaveAvailability", caseJudgeLiveSaveAvailability)
 	t.Run("CredentialRead", caseJudgeCredentialRead)
 	t.Run("StoppedAvailability", caseJudgeStoppedAvailability)
@@ -641,6 +645,7 @@ func TestLoginAccounts(t *testing.T) {
 	t.Run("CoralKey", caseCoralKey)
 	t.Run("LoginAddsNextAccount", caseLoginAddsNextAccount)
 	t.Run("LogoutAccountRemovesFileAndOrder", caseLogoutAccountRemovesFileAndOrder)
+	t.Run("ScreenAccountChanges", caseJudgeScreenCLIAccounts)
 	t.Run("AccountLoginFailureCleanup", caseAccountLoginFailureCleanup)
 }
 

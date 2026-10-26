@@ -2,17 +2,26 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
 )
 
 func caseConsoleJudgeKey(t *testing.T) {
@@ -250,6 +259,550 @@ func checkJudgeSettingsRejected(t *testing.T, h http.Handler, project string) {
 		if !bytes.Equal(before, after) {
 			t.Fatal("invalid settings changed file", body)
 		}
+	}
+}
+
+type judgeScreenProbe struct {
+	source    *screenSource
+	control   *consoleControl
+	handler   http.Handler
+	events    <-chan screenWire
+	marks     chan struct{}
+	readMarks chan struct{}
+	peerMarks chan struct{}
+	readMark  string
+	reads     chan []string
+	changes   chan []string
+	count     atomic.Int32
+	root      string
+}
+
+func newJudgeScreen(t *testing.T) (*judgeAvailabilityFixture, *judgeScreenProbe) {
+	return newJudgeScreenFor(t, false, true, nil)
+}
+
+func newJudgeScreenFor(t *testing.T, second, wantReady bool, prepare func(*judgeAvailabilityFixture)) (*judgeAvailabilityFixture, *judgeScreenProbe) {
+	ticks := make(chan string, 8)
+	f := newJudgeAvailabilityFor(t, second, func(f *judgeAvailabilityFixture) {
+		hostRegistry(t, projectEntry{Name: "screen", Path: f.project})
+		build := f.host.build
+		f.host.build = func(ctx context.Context, cfg config.Config, log *slog.Logger) (engine.Deps, func() error, error) {
+			deps, close, err := build(ctx, cfg, log)
+			if err != nil {
+				return deps, close, err
+			}
+			after := deps.AfterTick
+			deps.AfterTick = func() {
+				if after != nil {
+					after()
+				}
+				select {
+				case ticks <- cfg.Project.Path:
+				default:
+				}
+			}
+			return deps, close, nil
+		}
+		if prepare != nil {
+			prepare(f)
+		}
+	})
+	waitJudgeScreenTicks(t, f.project, ticks)
+	ready, err := judgeActive(contractContext(t), settingsDir(), f.live().settings)
+	if err != nil || ready != wantReady {
+		t.Fatal("host is not ready", ready, err)
+	}
+	p := &judgeScreenProbe{marks: make(chan struct{}, 1), readMarks: make(chan struct{}, 1), peerMarks: make(chan struct{}, 1), readMark: "judge-read-mark", reads: make(chan []string, 32), changes: make(chan []string, 32)}
+	p.root, err = engineRoot()
+	designOK(t, err)
+	signals := screenSignals(contractContext(t), f.project)
+	p.control = newConsoleControl(contractContext(t), f.project, "", signals)
+	p.handler = uiHandlerControl(f.store, f.project, "127.0.0.1:1234", "", signals, p.control)
+	stop, err := openChangeHub(func(project string, tables []string) {
+		if slices.Contains(tables, "judge-test-mark") {
+			p.marks <- struct{}{}
+			return
+		}
+		if slices.Contains(tables, "judge-read-mark") {
+			p.readMarks <- struct{}{}
+			return
+		}
+		if slices.Contains(tables, "judge-peer-mark") {
+			p.peerMarks <- struct{}{}
+			return
+		}
+		signals.hub.incoming(project, tables)
+		select {
+		case p.changes <- tables:
+		case <-signals.ctx.Done():
+		}
+	})
+	designOK(t, err)
+	t.Cleanup(stop)
+	registry := consoleProjectSources(f.project)
+	source, err := registry.resolve("")
+	designOK(t, err)
+	p.source = signals.screenSource(registry, source)
+	t.Cleanup(func() { signals.screenRemove(p.source, nil) })
+	p.watchReads()
+	p.events = openScreen(t, signals, f.project, "")
+	return f, p
+}
+
+func waitJudgeScreenTicks(t *testing.T, project string, ticks <-chan string) {
+	pending := consoleProjectSources(project).Sources
+	for len(pending) != 0 {
+		select {
+		case path := <-ticks:
+			pending = slices.DeleteFunc(pending, func(source consoleProjectSource) bool { return sameProjectPath(source.Path, path) })
+		case <-contractContext(t).Done():
+			t.Fatal("project engine did not reach its first tick", pending)
+		}
+	}
+}
+
+func newJudgeScreenPeer(t *testing.T, f *judgeAvailabilityFixture, first *judgeScreenProbe, project string) *judgeScreenProbe {
+	signals := first.control.signals
+	registry := consoleProjectSources(f.project)
+	var source consoleProjectSource
+	for _, candidate := range registry.Sources {
+		if sameProjectPath(candidate.Path, project) {
+			source = candidate
+		}
+	}
+	if source.ID == "" {
+		t.Fatal("missing second project", project)
+	}
+	p := &judgeScreenProbe{control: first.control, handler: first.handler, marks: first.marks, readMarks: first.peerMarks, readMark: "judge-peer-mark", reads: make(chan []string, 32), changes: make(chan []string, 32), root: first.root}
+	p.source = signals.screenSource(registry, source)
+	t.Cleanup(func() { signals.screenRemove(p.source, nil) })
+	p.watchReads()
+	p.events = openScreen(t, signals, f.project, "?project="+url.QueryEscape(source.ID))
+	return p
+}
+
+func (p *judgeScreenProbe) watchReads() {
+	p.source.read.Lock()
+	defer p.source.read.Unlock()
+	load := p.source.load
+	p.source.load = func(ctx context.Context, last screenView, tables []string) (screenView, error) {
+		view, err := load(ctx, last, tables)
+		if err != nil {
+			return view, err
+		}
+		p.count.Add(1)
+		sendChange(p.root, []string{p.readMark})
+		select {
+		case <-p.readMarks:
+		case <-ctx.Done():
+			return view, ctx.Err()
+		}
+		p.source.mu.Lock()
+		pending := append([]string(nil), p.source.pending...)
+		p.source.mu.Unlock()
+		select {
+		case p.reads <- pending:
+		case <-ctx.Done():
+			return view, ctx.Err()
+		}
+		return view, nil
+	}
+}
+
+func (p *judgeScreenProbe) readDone(t *testing.T) {
+	select {
+	case pending := <-p.reads:
+		if len(pending) != 0 {
+			t.Fatal("read caused another screen change", pending)
+		}
+	case <-contractContext(t).Done():
+		t.Fatal("screen did not finish reading")
+	}
+}
+
+func (p *judgeScreenProbe) idle(t *testing.T, before int32) {
+	sendChange(p.root, []string{"judge-test-mark"})
+	awaitSignal(t, p.marks)
+	p.source.mu.Lock()
+	pending := append([]string(nil), p.source.pending...)
+	p.source.mu.Unlock()
+	if len(pending) != 0 || p.count.Load() != before {
+		t.Fatal("idle observation repeated a screen read", pending, before, p.count.Load())
+	}
+	select {
+	case tables := <-p.changes:
+		t.Fatal("idle observation emitted another change", tables)
+	default:
+	}
+	select {
+	case event, ok := <-p.events:
+		t.Fatal("idle stream emitted another event", event, ok)
+	default:
+	}
+}
+
+func (p *judgeScreenProbe) changed(t *testing.T) {
+	sendChange(p.root, []string{"judge-test-mark"})
+	awaitSignal(t, p.marks)
+	select {
+	case tables := <-p.changes:
+		if !slices.Contains(tables, "login") {
+			t.Fatal("account change used the wrong signal", tables)
+		}
+	default:
+		t.Fatal("account change was not published")
+	}
+}
+
+func (p *judgeScreenProbe) directChange(t *testing.T, before int32) {
+	p.source.mu.Lock()
+	busy := p.source.busy || len(p.source.pending) != 0
+	p.source.mu.Unlock()
+	if !busy && p.count.Load() == before {
+		t.Fatal("configuration change did not schedule a screen read")
+	}
+}
+
+func (p *judgeScreenProbe) noDirectChange(t *testing.T, before int32) {
+	p.source.read.Lock()
+	p.source.mu.Lock()
+	pending := len(p.source.pending)
+	busy := p.source.busy
+	p.source.mu.Unlock()
+	p.source.read.Unlock()
+	if pending != 0 || busy || p.count.Load() != before {
+		t.Fatal("unchanged or failed configuration emitted a screen change", pending, busy, before, p.count.Load())
+	}
+	p.idle(t, before)
+}
+
+func caseJudgeScreenAvailability(t *testing.T) {
+	for _, name := range []string{"rejected", "quota", "exhausted", "state write failure", "quota write failure"} {
+		t.Run(name, func(t *testing.T) {
+			f, p := newJudgeScreen(t)
+			checkJudgeScreenBase(t, p, true)
+			blockJudgeScreen(t, f, name)
+			p.changed(t)
+			checkJudgeScreenChange(t, f, p, false)
+			if name == "quota" {
+				f.provider.mu.Lock()
+				q := f.provider.quotas["codex"]
+				f.provider.mu.Unlock()
+				before := p.count.Load()
+				f.provider.saveQuota(contractContext(t), "codex", q)
+				p.idle(t, before)
+			}
+			if name == "quota" || name == "exhausted" {
+				unblockJudgeScreen(t, f, name)
+				p.changed(t)
+				checkJudgeScreenChange(t, f, p, true)
+				if name == "exhausted" {
+					before := p.count.Load()
+					unblockJudgeScreen(t, f, name)
+					p.idle(t, before)
+				}
+			}
+		})
+	}
+}
+
+func checkJudgeScreenBase(t *testing.T, p *judgeScreenProbe, ready bool) {
+	base := nextScreen(t, p.events)
+	if base.event != "base" {
+		t.Fatal("missing screen base", base)
+	}
+	snapshot := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)
+	if (snapshot["judge"] != nil) != ready {
+		t.Fatal("wrong judge in screen base", snapshot)
+	}
+	p.readDone(t)
+	p.idle(t, p.count.Load())
+}
+
+func blockJudgeScreen(t *testing.T, f *judgeAvailabilityFixture, name string) {
+	if name == "exhausted" {
+		f.provider.accountResult(contractContext(t), "codex", "codex", "cheap-model", codex.Response{}, &codex.ErrModelUnsupported{Status: 404, Body: "unsupported"})
+		return
+	}
+	f.block(t, name)
+}
+
+func unblockJudgeScreen(t *testing.T, f *judgeAvailabilityFixture, name string) {
+	ctx := contractContext(t)
+	if name == "exhausted" {
+		f.provider.accountResult(ctx, "codex", "codex", "cheap-model", codex.Response{Status: "completed"}, nil)
+		return
+	}
+	f.provider.keepQueried("codex", codex.Quota{Windows: []codex.QuotaWindow{{Label: "week · cheap", UsedPercent: 0, ResetsAt: time.Now().Add(time.Hour)}}})
+}
+
+func checkJudgeScreenChange(t *testing.T, f *judgeAvailabilityFixture, p *judgeScreenProbe, ready bool) {
+	batch := screenBatch(t, p.events)
+	p.readDone(t)
+	rows := screenFind(t, batch, "rows").data
+	tables := screenFind(t, batch, "tables").data["tables"].([]any)
+	if (rows["judge"] != nil) != ready || !slices.Contains(tables, any("login")) {
+		t.Fatal("account change did not reach the screen", rows, tables)
+	}
+	before := p.count.Load()
+	text := servedConsoleText(t, f.handler, "/api/settings")
+	var data struct {
+		Judge struct {
+			Ready  bool     `json:"ready"`
+			Unused []string `json:"unused"`
+		} `json:"judge"`
+	}
+	designOK(t, json.Unmarshal([]byte(text), &data))
+	if data.Judge.Ready != ready || len(data.Judge.Unused) != 6-3*boolCount(ready) || f.live().Ready() != ready {
+		t.Fatal("settings card or execution disagrees with account change", data.Judge, f.live().Ready())
+	}
+	p.idle(t, before)
+}
+
+func caseJudgeScreenSources(t *testing.T) {
+	var other projectEntry
+	f, first := newJudgeScreenFor(t, true, false, func(f *judgeAvailabilityFixture) {
+		writeTestFile(t, f.provider.files["codex"].path, `invalid authentication`)
+		other = hostEntry(t, "other")
+		hostRegistry(t, projectEntry{Name: "screen", Path: f.project}, other)
+	})
+	checkJudgeScreenBase(t, first, false)
+	second := newJudgeScreenPeer(t, f, first, other.Path)
+	checkJudgeScreenBase(t, second, false)
+	before := second.count.Load()
+	first.control.signals.change(f.project, []string{"tasks"})
+	batch := screenBatch(t, first.events)
+	first.readDone(t)
+	if !slices.Contains(screenFind(t, batch, "tables").data["tables"].([]any), any("tasks")) {
+		t.Fatal("project change not delivered", batch)
+	}
+	second.noDirectChange(t, before)
+	first.idle(t, first.count.Load())
+	first.control.signals.change(f.project, []string{"login", "tasks"})
+	checkJudgeTables(t, first, []any{"login", "tasks"})
+	checkJudgeTables(t, second, []any{"login"})
+	first.control.signals.change(filepath.Join(t.TempDir(), "missing"), []string{"login", "tasks"})
+	checkJudgeTables(t, first, []any{"login"})
+	checkJudgeTables(t, second, []any{"login"})
+	changeJudgeBoth(t, f, first, second, "/provider/order", `{"provider":"codex","accounts":["codex-2","codex"]}`, true)
+	before = second.count.Load()
+	postJudgeSetting(t, first, "/provider/order", `{"provider":"codex","accounts":["codex-2","codex"]}`, 200, false)
+	second.noDirectChange(t, before)
+	f.provider.saveQuota(contractContext(t), "codex-2", codex.Quota{Windows: []codex.QuotaWindow{{Label: "week · cheap", UsedPercent: 100, ResetsAt: time.Now().Add(time.Hour)}}})
+	first.changed(t)
+	checkJudgeScreenChange(t, f, first, false)
+	checkJudgeScreenChange(t, f, second, false)
+	changeJudgeBoth(t, f, first, second, "/provider/credits", `{"account":"codex-2","allow":true}`, true)
+	before = second.count.Load()
+	postJudgeSetting(t, first, "/provider/credits", `{"account":"codex-2","allow":true}`, 200, false)
+	second.noDirectChange(t, before)
+	changeJudgeBoth(t, f, first, second, "/provider/disconnect", `{"provider":"codex","account":"codex-2"}`, false)
+}
+
+func checkJudgeTables(t *testing.T, p *judgeScreenProbe, want []any) {
+	batch := screenBatch(t, p.events)
+	p.readDone(t)
+	got := screenFind(t, batch, "tables").data["tables"].([]any)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("wrong change scope", got, want)
+	}
+	p.idle(t, p.count.Load())
+}
+
+func changeJudgeBoth(t *testing.T, f *judgeAvailabilityFixture, first, second *judgeScreenProbe, path, body string, ready bool) {
+	before := second.count.Load()
+	postJudgeSetting(t, first, path, body, 200, true)
+	second.directChange(t, before)
+	checkJudgeScreenChange(t, f, first, ready)
+	checkJudgeScreenChange(t, f, second, ready)
+}
+
+func caseJudgeScreenSettings(t *testing.T) {
+	t.Run("credits", caseJudgeScreenCredits)
+	t.Run("order", caseJudgeScreenOrder)
+}
+
+func caseJudgeScreenCredits(t *testing.T) {
+	f, p := newJudgeScreen(t)
+	checkJudgeScreenBase(t, p, true)
+	f.block(t, "quota")
+	p.changed(t)
+	checkJudgeScreenChange(t, f, p, false)
+	postJudgeSetting(t, p, "/provider/credits", `{"account":"codex","allow":false}`, 200, false)
+	postJudgeSetting(t, p, "/provider/credits", `{"account":"codex","allow":true}`, 200, true)
+	checkJudgeScreenChange(t, f, p, true)
+	postJudgeSetting(t, p, "/provider/credits", `{"account":"codex","allow":true}`, 200, false)
+	postJudgeSetting(t, p, "/provider/credits", `{"account":"unknown","allow":false}`, 400, false)
+	postJudgeSetting(t, p, "/provider/credits", `{"account":"codex","allow":"invalid"}`, 400, false)
+	postJudgeSetting(t, p, "/provider/credits", `{"account":"codex","allow":false}`, 200, true)
+	checkJudgeScreenChange(t, f, p, false)
+	path := filepath.Join(settingsDir(), "credits.json")
+	designOK(t, os.Remove(path))
+	designOK(t, os.Mkdir(path, 0700))
+	postJudgeSetting(t, p, "/provider/credits", `{"account":"codex","allow":true}`, 500, false)
+	if info, err := os.Stat(path); err != nil || !info.IsDir() || f.live().Ready() {
+		t.Fatal("failed credits save changed availability", info, err)
+	}
+}
+
+func caseJudgeScreenOrder(t *testing.T) {
+	f, p := newJudgeScreenFor(t, true, false, func(f *judgeAvailabilityFixture) {
+		writeTestFile(t, f.provider.files["codex"].path, `invalid authentication`)
+	})
+	checkJudgeScreenBase(t, p, false)
+	postJudgeSetting(t, p, "/provider/order", `{"provider":"codex","accounts":["codex","codex-2"]}`, 200, false)
+	postJudgeSetting(t, p, "/provider/order", `{"provider":"codex","accounts":["codex-2","codex"]}`, 200, true)
+	checkJudgeScreenChange(t, f, p, true)
+	postJudgeSetting(t, p, "/provider/order", `{"provider":"codex","accounts":["codex-2","codex"]}`, 200, false)
+	postJudgeSetting(t, p, "/provider/order", `{"provider":"codex","accounts":["codex","codex"]}`, 400, false)
+	checkJudgeOrderWriteFailure(t, p)
+	path := filepath.Join(settingsDir(), "accounts.json")
+	designOK(t, os.Remove(path))
+	designOK(t, os.Mkdir(path, 0700))
+	postJudgeSetting(t, p, "/provider/order", `{"provider":"codex","accounts":["codex","codex-2"]}`, 500, false)
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		t.Fatal("failed order save changed the target", info, err)
+	}
+}
+
+func checkJudgeOrderWriteFailure(t *testing.T, p *judgeScreenProbe) {
+	path := filepath.Join(settingsDir(), "accounts.json")
+	original, err := os.ReadFile(path)
+	designOK(t, err)
+	before := p.count.Load()
+	failure := errors.New("order write failed")
+	calls := 0
+	_, status, err := p.control.orderWith([]byte(`{"provider":"codex","accounts":["codex","codex-2"]}`), consoleTarget{}, func(_ string, doc accountOrderDoc) error {
+		calls++
+		if !slices.Equal(doc["codex"], []string{"codex", "codex-2"}) {
+			t.Error("wrong order sent to writer", doc)
+		}
+		return failure
+	})
+	if status != 500 || !errors.Is(err, failure) || calls != 1 {
+		t.Fatal("order write failure was not returned", status, err, calls)
+	}
+	p.noDirectChange(t, before)
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(original, after) {
+		t.Fatal("failed order write changed the stored order", string(after), err)
+	}
+}
+
+func postJudgeSetting(t *testing.T, p *judgeScreenProbe, path, body string, status int, changed bool) {
+	before := p.count.Load()
+	out := consolePost(p.handler, path, body)
+	if out.Code != status {
+		t.Fatalf("%s status %d, want %d: %s", path, out.Code, status, out.Body.String())
+	}
+	if changed {
+		p.directChange(t, before)
+	} else {
+		p.noDirectChange(t, before)
+	}
+}
+
+func caseJudgeScreenCLIAccounts(t *testing.T) {
+	f, p := newJudgeScreen(t)
+	checkJudgeScreenBase(t, p, true)
+	code, err := judgeAccountCommand(t, f.project, []string{"logout"})
+	if code != 0 || err != nil {
+		t.Fatal("logout failed", code, err)
+	}
+	p.changed(t)
+	checkJudgeScreenChange(t, f, p, false)
+	code, err = judgeAccountCommand(t, f.project, []string{"login"}, loginWriter("codex", "new", ""))
+	if code != 0 || err != nil {
+		t.Fatal("login failed", code, err)
+	}
+	p.changed(t)
+	checkJudgeScreenChange(t, f, p, true)
+	before := p.count.Load()
+	code, err = judgeAccountCommand(t, f.project, []string{"logout", "--account", "codex"})
+	if code == 0 || err == nil {
+		t.Fatal("missing account logout succeeded", code, err)
+	}
+	p.noDirectChange(t, before)
+	before = p.count.Load()
+	code, err = judgeAccountCommand(t, f.project, []string{"login"}, loginWriter("xai", "wrong", ""))
+	if code == 0 || err == nil {
+		t.Fatal("wrong-provider login succeeded", code, err)
+	}
+	p.noDirectChange(t, before)
+	before = p.count.Load()
+	code, err = judgeAccountCommand(t, f.project, []string{"login"}, loginWriter("codex", "new", ""))
+	if code == 0 || err == nil {
+		t.Fatal("duplicate account login succeeded", code, err)
+	}
+	p.noDirectChange(t, before)
+	writeTestFile(t, filepath.Join(settingsDir(), "claude-auth.json"), `{"provider":"claude","api_key":"same-key"}`)
+	before = p.count.Load()
+	duplicate := func(_ context.Context, path string) error {
+		return os.WriteFile(path, []byte(`{"provider":"claude","api_key":"same-key"}`), 0600)
+	}
+	code, err = judgeAccountCommand(t, f.project, []string{"login", "--provider", "claude"}, duplicate)
+	if code != 0 || err != nil {
+		t.Fatal("duplicate key login failed", code, err)
+	}
+	p.noDirectChange(t, before)
+}
+
+func judgeAccountCommand(t *testing.T, project string, args []string, login ...func(context.Context, string) error) (int, error) {
+	parsed, err := parseArguments(args, project)
+	designOK(t, err)
+	code, handled, err := dispatchSettingsFree(contractContext(t), parsed, project, io.Discard, io.Discard, login...)
+	if !handled {
+		t.Fatal("account command was not dispatched", args)
+	}
+	return code, err
+}
+
+func caseJudgeChildStateChanges(t *testing.T) {
+	testHome(t)
+	project := t.TempDir()
+	notices := make(chan []string, 8)
+	stop, err := openChangeHub(func(_ string, tables []string) { notices <- tables })
+	designOK(t, err)
+	defer stop()
+	state := map[string]json.RawMessage{"value": json.RawMessage("1")}
+	designOK(t, writeChildState(project, state))
+	checkChildNotice(t, notices, "run.state")
+	path := filepath.Join(project, ".theora", "data", "run.state")
+	old := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
+	designOK(t, os.Chtimes(path, old, old))
+	designOK(t, writeChildState(project, state))
+	sendChange(project, []string{"marker"})
+	checkChildNotice(t, notices, "marker")
+	info, err := os.Stat(path)
+	if err != nil || !info.ModTime().Equal(old) {
+		t.Fatal("unchanged state was replaced", info, err)
+	}
+	state["value"] = json.RawMessage("3")
+	designOK(t, writeChildState(project, state))
+	checkChildNotice(t, notices, "run.state")
+	writeTestFile(t, path, `{"value":2}`)
+	designOK(t, writeChildState(project, state))
+	checkChildNotice(t, notices, "run.state")
+	if err := writeChildState(project, map[string]json.RawMessage{"value": json.RawMessage("{")}); err == nil {
+		t.Fatal("invalid state encoded as unchanged")
+	}
+	bad := filepath.Join(t.TempDir(), ".theora", "data", "run.state")
+	designOK(t, os.MkdirAll(bad, 0700))
+	if err := writeChildState(filepath.Dir(filepath.Dir(filepath.Dir(bad))), state); err == nil {
+		t.Fatal("unreadable state was accepted")
+	}
+	sendChange(project, []string{"marker"})
+	checkChildNotice(t, notices, "marker")
+}
+
+func checkChildNotice(t *testing.T, notices <-chan []string, want string) {
+	select {
+	case got := <-notices:
+		if !reflect.DeepEqual(got, []string{want}) {
+			t.Fatal("unexpected state change", got, want)
+		}
+	case <-contractContext(t).Done():
+		t.Fatal("missing state change", want)
 	}
 }
 

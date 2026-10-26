@@ -251,13 +251,17 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 	}
 	p.mu.Lock()
 	// Rejection lasts for the child lifetime, so a later success or model denial does not clear it (§8.4).
-	if prior := p.state.Accounts[key]; prior.State == "rejected" {
+	prior := p.state.Accounts[key]
+	if prior.State == "rejected" {
 		state = prior
 	} else {
 		p.state.Accounts[key] = state
 		p.saveAccountState()
 	}
 	p.mu.Unlock()
+	if prior != state {
+		accountChanged(p.dir)
+	}
 	return state, key
 }
 

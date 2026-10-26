@@ -210,8 +210,14 @@ func providerReasoning(input []codex.Item, provider string, switched bool) []cod
 }
 
 func (p *fileProvider) markAccountActive(provider, key string) {
+	changed := false
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer func() {
+		p.mu.Unlock()
+		if changed {
+			accountChanged(p.dir)
+		}
+	}()
 	state := p.state.Accounts[key]
 	if state.State == "active" || state.State == "rejected" {
 		return
@@ -229,4 +235,9 @@ func (p *fileProvider) markAccountActive(provider, key string) {
 	}
 	p.state.Accounts[key] = accountState{State: "active", At: p.now().UTC()}
 	p.saveAccountState()
+	changed = true
+}
+
+func accountChanged(dir string) {
+	sendChange(filepath.Dir(filepath.Dir(dir)), []string{"login"})
 }

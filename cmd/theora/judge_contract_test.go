@@ -417,6 +417,10 @@ type judgeAvailabilityFixture struct {
 }
 
 func newJudgeAvailability(t *testing.T, second bool) *judgeAvailabilityFixture {
+	return newJudgeAvailabilityFor(t, second, nil)
+}
+
+func newJudgeAvailabilityFor(t *testing.T, second bool, prepare func(*judgeAvailabilityFixture)) *judgeAvailabilityFixture {
 	f := &judgeAvailabilityFixture{sent: make(chan string, 8)}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/model" {
@@ -455,6 +459,9 @@ func newJudgeAvailability(t *testing.T, second bool) *judgeAvailabilityFixture {
 	f.provider.useStore(contractContext(t), f.host.quota)
 	f.project, f.store, _, f.handler = writeConsole(t)
 	writeTestFile(t, settingsPath(), `{"judge":{"provider":"codex","model":"cheap-model"}}`)
+	if prepare != nil {
+		prepare(f)
+	}
 	designOK(t, f.host.loadSettings(contractContext(t)))
 	var err error
 	f.port, _, err = openExecutionPort(contractContext(t), "", []string{"127.0.0.1:0"})

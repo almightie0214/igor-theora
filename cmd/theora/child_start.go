@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -68,7 +69,20 @@ func childColdDone(state map[string]json.RawMessage) (int, error) {
 }
 
 func writeChildState(project string, state map[string]json.RawMessage) error {
+	data, err := json.Marshal(state)
+	if err != nil {
+		return fmt.Errorf("encode run.state: %w", err)
+	}
+	data = append(data, '\n')
 	dir := filepath.Join(project, ".theora", "data")
+	path := filepath.Join(dir, "run.state")
+	before, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read run.state: %w", err)
+	}
+	if bytes.Equal(before, data) {
+		return nil
+	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
@@ -77,11 +91,11 @@ func writeChildState(project string, state map[string]json.RawMessage) error {
 		return err
 	}
 	defer os.Remove(file.Name())
-	err = json.NewEncoder(file).Encode(state)
+	_, err = file.Write(data)
 	if err = errors.Join(err, file.Close()); err != nil {
 		return err
 	}
-	if err = os.Rename(file.Name(), filepath.Join(dir, "run.state")); err != nil {
+	if err = os.Rename(file.Name(), path); err != nil {
 		return err
 	}
 	sendChange(project, []string{"run.state"})

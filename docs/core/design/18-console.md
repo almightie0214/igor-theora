@@ -41,7 +41,7 @@
 
 #### 변경 전달
 
-화면 데이터는 `/events`의 SSE로 받는다. 처음에는 `base`, 이후에는 `rows`·`log`·`tables`를 보낸다. 서버의 변경 허브는 커밋된 변경을 출처와 표 이름으로 묶는다. `projects`, `run.state`, `inbox.hidden`, `login`은 파일·등록·프로세스 변경을 나타내는 특수 이름이다. UI는 홈 엔진 endpoint의 pid·주소를 검증한 지속 wake 감시 하나를 소유하며 SSE 연결 수·프로젝트 수와 무관하다. endpoint가 아직 없으면 대기하다 자식이 발행한 주소로 접속한다. `projects` 신호는 출처 목록을 다시 읽게 한다. 사건의 기본 출처는 Current를 resolve하여 정한다. 홈 wake 연결의 성립·끊김은 모든 출처에 엔진 `run.state` 변경을 만들고, tick 바이트는 버린다. tick마다 화면을 다시 읽지 않는다.
+화면 데이터는 `/events`의 SSE로 받는다. 처음에는 `base`, 이후에는 `rows`·`log`·`tables`를 보낸다. 서버의 변경 허브는 커밋된 변경을 출처와 표 이름으로 묶는다. `projects`, `run.state`, `inbox.hidden`, `login`은 파일·등록·프로세스 변경을 나타내는 특수 이름이다. `login`은 계정 연결뿐 아니라 요청 결과의 계정 상태와 quota 관측, 저장된 계정 순서·크레딧 허용값의 실제 변경도 알리며 발신 프로젝트와 무관하게 모든 출처에 전달한다. `projects`가 없는 프로젝트 발신 `login` 통지에 함께 담긴 일반 표는 그 프로젝트에만 전달한다. UI는 홈 엔진 endpoint의 pid·주소를 검증한 지속 wake 감시 하나를 소유하며 SSE 연결 수·프로젝트 수와 무관하다. endpoint가 아직 없으면 대기하다 자식이 발행한 주소로 접속한다. `projects` 신호는 출처 목록을 다시 읽게 한다. 사건의 기본 출처는 Current를 resolve하여 정한다. 홈 wake 연결의 성립·끊김은 모든 출처에 엔진 `run.state` 변경을 만들고, tick 바이트는 버린다. tick마다 화면을 다시 읽지 않는다.
 
 | SSE 이벤트 | 데이터와 소비 방식 |
 |---|---|
