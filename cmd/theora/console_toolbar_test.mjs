@@ -13,8 +13,8 @@ run(`
  fetch=async(path,options)=>{
   const url=new URL(path,location), reply=data=>({ok:true,status:200,json:async()=>data});
   if(url.pathname==='/api/usage')return reply({rows:[{id:url.searchParams.get('by')==='model'?'codex/sol':'sample',uncached:10,input:20,output:30,runs:2,failed:0,responses:4,jev:'$1'}],total:{uncached:10,input:20,output:30,...(url.searchParams.get('by')==='model'?{responses:4}:{runs:2}),jev:'$1'},judge:{name:'Jev',status:'정상',url:'https://typesafe.invalid',today:{requests:1,input:2,output:3,cost:'$1'},month:{requests:2,input:4,output:6,cost:'$2'},all:{requests:3,input:6,output:9,cost:'$3'}}});
-  if(url.pathname==='/api/compare')return reply({compares:[{id:'sample',arms:[{name:'a',provider:'codex',model:'m'}],pairs:2,tasks:{done:1,total:4},summary:[{arm:'a',passed:1,n:2}]}]});
-  if(url.pathname==='/api/compare/report/sample')return reply({id:'sample',goal:'g',arms:[{name:'a',provider:'codex',model:'m'}],summary:[{arm:'a',n:2,passed:1,r1_passed:1,r1_pass_rate:0.5,rounds_mean:1.5,implement_uncached:12000,implement_output:3000,wall_mean_min:4.5,findings:7}],pairs:[{pair:1,source:'g/t',source_title:'<img src=x onerror=bad> \"',source_seq:{goal:7,task:71},arms:{a:{task:'p1-a',finished:true,outcome:'passed',rounds:2,implement_uncached:12000,implement_output:3000,wall_min:4.5}}}],tasks:{done:1,total:2},pairs_total:1});
+  if(url.pathname==='/api/compare')return reply({compares:[{id:'sample',arms:[{name:'a',provider:'codex',model:'m'}],pairs:2,tasks:{done:1,total:4},summary:[{arm:'a',passed:1,n:2,grade_passed:1}]}]});
+  if(url.pathname==='/api/compare/report/sample')return reply({id:'sample',goal:'g',grader:{provider:'claude',model:'judge'},arms:[{name:'a',provider:'codex',model:'m',implementer:{provider:'codex',model:'m'},reviewer:{provider:'claude',model:'review'},without:['delegate'],contracts:'123456789'}],summary:[{arm:'a',n:2,passed:1,grade_passed:1,grade_blocking:3,r1_passed:1,rounds_mean:1.5,questions:2,outcomes:{gate_failed:1},findings:7,cause_unresolved:1,cause_total:2,implement_uncached:12000,implement_output:3000,review_uncached:1000,review_output:200,other_uncached:50,other_output:10,cache_rate:0.5,implement_mean_min:1,review_mean_min:2,gate_mean_min:0.5,wall_mean_min:4.5,lanes:2,lines_median:30,grade_uncached:40,grade_output:4}],paired:[],pairs:[{pair:1,source:'g/t',source_title:'<img src=x onerror=bad> \"',source_seq:{goal:7,task:71},arms:{a:{task:'p1-a',finished:true,outcome:'passed',grade:'pass',grade_blocking:3,attempt:1,rounds:2,tokens:16260,wall_min:4.5}}}],tasks:{done:1,total:2},pairs_total:1});
   if(url.pathname==='/api/settings')return reply({accounts:[],models:{},roles:{},telegram:{}});
   if(url.pathname==='/api/settings/cache')return reply({days:7,since:null,rows:[]});
   const response=await toolbarFetch(path,options);
@@ -362,10 +362,13 @@ assert.deepEqual($('content').querySelectorAll('th').map(n=>n.textContent),['비
 assert.match($('content').textContent,/sample.*codex\/m.*2.*전체 4 \/ 완료 1.*1\/2/);
 $('content').querySelector('tr[data-compare]').click();await flush();
 assert.equal(run('route'),'/compare/report/sample');
-assert.deepEqual($('content').querySelectorAll('table')[0].querySelectorAll('th').map(n=>n.textContent),['arm','시도','passed','r1 PASS','라운드 평균','impl uncached','impl output','wall 평균','findings']);
-const summaryCells=$('content').querySelectorAll('table')[0].querySelectorAll('tbody td').map(n=>n.textContent);
-assert.deepEqual(summaryCells,['a','2','1','1/2 (50.0%)','1.5','12000','3000','4.5m','7']);
-for(const text of ['DESIGN §18.8','20쌍 이상','15%p 이내','비용 절반 이하','AL-7/T-71','검토 2회차','12.0k/3.0k','4.5m'])assert.ok($('content').textContent.includes(text),text);
+const reportTable=name=>$('content').querySelector('[data-table="'+name+'"]');
+assert.deepEqual(reportTable('compare-summary').querySelectorAll('th').map(n=>n.textContent),['arm','시도','passed','심판 pass','심판 blocking','r1 PASS','라운드 평균','질문','실패 종류','findings','원인 미해결']);
+const summaryCells=reportTable('compare-summary').querySelectorAll('tbody td').map(n=>n.textContent);
+assert.deepEqual(summaryCells,['a','2','1','1','3','1','1.5','2','gate_failed: 1','7','1/2']);
+for(const text of ['AL-7/T-71','검토 2회차','16260','4.5m','claude/judge'])assert.ok($('content').textContent.includes(text),text);
+assert.equal(reportTable('compare-cost').querySelector('tbody td[data-col="implement_uncached"]').textContent,'12000');
+assert.equal(reportTable('compare-cost').querySelector('tbody td[data-col="implement_output"]').textContent,'3000');
 assert.equal($('content').querySelector('img'),null);assert.ok($('content').textContent.includes('<img src=x onerror=bad> "'));
 for(const [action,label] of [['goal-start','시작 중…'],['goal-stop','일시정지 중…']]) {
  run('state.goalPending='+JSON.stringify({goal:'g',action})+';paintCompare()');
@@ -374,7 +377,7 @@ for(const [action,label] of [['goal-start','시작 중…'],['goal-stop','일시
 run('state.goalPending=null;state.usage="goal"');await move('/usage');
 assert.ok($('content').querySelectorAll('th').some(n=>n.textContent==='Jev (추정)'));
 for(const text of ['오늘 (UTC)','이번 달 (UTC)','전체','비용 (추정)'])assert.ok($('judge-usage').textContent.includes(text));
-console.log('PASS comparison list/report headers, summary/cell formats, escaped source, rules, row navigation/pending; Jev usage table');
+console.log('PASS comparison list/report headers, summary/cell formats, escaped source, row navigation/pending; Jev usage table');
 
 {
  const root=document.createElement('div'),hostile='<img src=x onerror="bad"> \"',url='https://typesafe.invalid/?q=\" onclick=\"bad';

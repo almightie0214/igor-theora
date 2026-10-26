@@ -241,6 +241,7 @@ func TestComparisonViews(t *testing.T) {
 	t.Run("CompareTaskFields", caseCompareTaskFields)
 	t.Run("ConsoleComparePlan", caseConsoleComparePlan)
 	t.Run("ConsoleCompareDialog", caseConsoleCompareDialog)
+	t.Run("ConsoleCompareReport", caseConsoleCompareReport)
 	t.Run("CompareProjection", caseCompareProjection)
 	t.Run("CompareLaneCost", caseCompareLaneCost)
 }
@@ -311,6 +312,7 @@ func TestConsoleDesign(t *testing.T) {
 	t.Run("ConsoleDesignChoiceClose", caseConsoleDesignChoiceClose)
 	t.Run("ConsoleDesignSourceScope", caseConsoleDesignSourceScope)
 	t.Run("ConsoleDesignAllProjects", caseConsoleDesignAllProjects)
+	t.Run("ConsoleDesignListPreview", caseConsoleDesignListPreview)
 	t.Run("ConsoleDesignStartPathScope", checkDesignStartPathScope)
 	t.Run("ConsoleDesignCompareScope", checkDesignCompareScope)
 	t.Run("ConsoleDesignAttachment", caseConsoleDesignAttachment)
