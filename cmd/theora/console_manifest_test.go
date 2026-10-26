@@ -80,19 +80,24 @@ func checkConsoleAppManifest(t *testing.T, h http.Handler, base string) {
 	}
 	var listed []int
 	for _, icon := range manifest.Icons {
-		n := 0
-		if _, err := fmt.Sscanf(icon.Sizes, "%dx%d", &n, &n); err != nil || icon.Sizes != fmt.Sprintf("%dx%d", n, n) ||
-			icon.Src != fmt.Sprintf("/icon-%d.png", n) || icon.Type != "image/png" || icon.Purpose != "any" {
-			t.Fatalf("icon: %+v", icon)
-		}
-		checkConsoleAppPNG(t, h, base+icon.Src, n)
-		listed = append(listed, n)
+		listed = append(listed, checkConsoleAppIcon(t, h, base, icon.Src, icon.Sizes, icon.Type, icon.Purpose))
 	}
 	if want := slices.DeleteFunc(slices.Clone(appIconSizes), func(n int) bool { return n == 180 }); !slices.Equal(listed, want) {
 		t.Fatalf("manifest icons %v, want %v", listed, want)
 	}
 	checkConsoleAppPNG(t, h, base+"/icon-180.png", 180)
 	checkConsoleAppHead(t, h, base, manifest.ThemeColor)
+}
+
+// checkConsoleAppIcon checks one manifest icon entry and the PNG it serves, returning its size.
+func checkConsoleAppIcon(t *testing.T, h http.Handler, base, src, sizes, kind, purpose string) int {
+	n := 0
+	if _, err := fmt.Sscanf(sizes, "%dx%d", &n, &n); err != nil || sizes != fmt.Sprintf("%dx%d", n, n) ||
+		src != fmt.Sprintf("/icon-%d.png", n) || kind != "image/png" || purpose != "any" {
+		t.Fatalf("icon: %s %s %s %s", src, sizes, kind, purpose)
+	}
+	checkConsoleAppPNG(t, h, base+src, n)
+	return n
 }
 
 func checkConsoleAppPNG(t *testing.T, h http.Handler, url string, size int) {

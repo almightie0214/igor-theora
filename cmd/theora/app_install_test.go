@@ -468,29 +468,34 @@ func checkAppInstallICO(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	get16, get32 := binary.LittleEndian.Uint16, binary.LittleEndian.Uint32
+	get16 := binary.LittleEndian.Uint16
 	count := len(appICOSizes)
 	if len(ico) < 6+16*count || get16(ico) != 0 || get16(ico[2:]) != 1 || int(get16(ico[4:])) != count {
 		t.Fatalf("invalid ICO header: %x", ico[:6])
 	}
 	end := uint32(6 + 16*count)
 	for i, size := range appICOSizes {
-		entry := ico[6+16*i:]
-		width := int(entry[0])
-		if width == 0 {
-			width = 256
-		}
-		offset, length := get32(entry[12:]), get32(entry[8:])
-		if width != size || entry[1] != entry[0] || get16(entry[4:]) != 1 || get16(entry[6:]) != 32 || offset != end {
-			t.Fatalf("ICO entry %d: %x", size, entry[:16])
-		}
-		want, err := appIcon(size)
-		if err != nil || !bytes.Equal(ico[offset:offset+length], want) {
-			t.Fatalf("ICO entry %d differs from appIcon: %v", size, err)
-		}
-		end += length
+		end += checkAppInstallICOEntry(t, ico, ico[6+16*i:], size, end)
 	}
 	if end != uint32(len(ico)) {
 		t.Fatalf("ICO has %d trailing bytes", len(ico)-int(end))
 	}
+}
+
+// checkAppInstallICOEntry checks one directory entry and the PNG it points at, returning its length.
+func checkAppInstallICOEntry(t *testing.T, ico, entry []byte, size int, offset uint32) uint32 {
+	get16, get32 := binary.LittleEndian.Uint16, binary.LittleEndian.Uint32
+	width := int(entry[0])
+	if width == 0 {
+		width = 256
+	}
+	length := get32(entry[8:])
+	if width != size || entry[1] != entry[0] || get16(entry[4:]) != 1 || get16(entry[6:]) != 32 || get32(entry[12:]) != offset {
+		t.Fatalf("ICO entry %d: %x", size, entry[:16])
+	}
+	want, err := appIcon(size)
+	if err != nil || !bytes.Equal(ico[offset:offset+length], want) {
+		t.Fatalf("ICO entry %d differs from appIcon: %v", size, err)
+	}
+	return length
 }
