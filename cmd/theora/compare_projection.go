@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -13,6 +14,7 @@ type compareTaskIndex struct {
 	arms   []consoleRow
 	counts consoleRow
 	pairs  []comparePair
+	grader engine.Role
 }
 
 type comparePair struct {
@@ -47,7 +49,8 @@ func indexCompareTasks(tasks []graph.Task) (compareTaskIndex, error) {
 		if err := json.Unmarshal([]byte(task.Compare), &meta); err != nil {
 			return compareTaskIndex{}, err
 		}
-		armsByName[meta.Arm] = consoleRow{"name": meta.Arm, "provider": meta.Role.Provider, "model": meta.Role.Model, "effort": meta.Role.Effort, "service_tier": meta.Role.ServiceTier}
+		armsByName[meta.Arm] = consoleRow{"name": meta.Arm, "provider": meta.Role.Provider, "model": meta.Role.Model, "effort": meta.Role.Effort, "service_tier": meta.Role.ServiceTier, "implementer": compareRoleRow(meta.Role), "reviewer": compareRoleRow(meta.Reviewer), "without": meta.Without, "contracts": meta.Contracts}
+		index.grader = meta.Grader
 		pair := pairsByNumber[meta.Pair]
 		if pair == nil {
 			ref, err := taskReference(meta.Source)
@@ -79,19 +82,41 @@ func indexCompareTasks(tasks []graph.Task) (compareTaskIndex, error) {
 }
 
 type compareSummary struct {
-	Arm               string   `json:"arm"`
-	N                 int      `json:"n"`
-	Passed            int      `json:"passed"`
-	R1Passed          int      `json:"r1_passed"`
-	PassRate          *float64 `json:"pass_rate"`
-	R1PassRate        *float64 `json:"r1_pass_rate"`
-	RoundsMean        *float64 `json:"rounds_mean"`
-	ImplementUncached int      `json:"implement_uncached"`
-	ImplementOutput   int      `json:"implement_output"`
-	WallMeanMin       *float64 `json:"wall_mean_min"`
-	Findings          int      `json:"findings"`
-	rounds            int
-	wall              float64
+	Arm               string         `json:"arm"`
+	N                 int            `json:"n"`
+	Passed            int            `json:"passed"`
+	GradePassed       int            `json:"grade_passed"`
+	GradeBlocking     int            `json:"grade_blocking"`
+	R1Passed          int            `json:"r1_passed"`
+	RoundsMean        *float64       `json:"rounds_mean"`
+	Questions         int            `json:"questions"`
+	Outcomes          map[string]int `json:"outcomes"`
+	Findings          int            `json:"findings"`
+	CauseUnresolved   int            `json:"cause_unresolved"`
+	CauseTotal        int            `json:"cause_total"`
+	ImplementUncached int            `json:"implement_uncached"`
+	ImplementOutput   int            `json:"implement_output"`
+	ReviewUncached    int            `json:"review_uncached"`
+	ReviewOutput      int            `json:"review_output"`
+	OtherUncached     int            `json:"other_uncached"`
+	OtherOutput       int            `json:"other_output"`
+	CacheRate         *float64       `json:"cache_rate"`
+	ImplementMeanMin  *float64       `json:"implement_mean_min"`
+	ReviewMeanMin     *float64       `json:"review_mean_min"`
+	GateMeanMin       *float64       `json:"gate_mean_min"`
+	WallMeanMin       *float64       `json:"wall_mean_min"`
+	Lanes             int            `json:"lanes"`
+	LinesMedian       *float64       `json:"lines_median"`
+	GradeUncached     int            `json:"grade_uncached"`
+	GradeOutput       int            `json:"grade_output"`
+}
+
+func compareRoleRow(role engine.Role) consoleRow {
+	fallback := []consoleRow{}
+	for _, target := range role.Fallback {
+		fallback = append(fallback, consoleRow{"provider": target.Provider, "model": target.Model, "effort": target.Effort, "service_tier": target.ServiceTier})
+	}
+	return consoleRow{"provider": role.Provider, "model": role.Model, "effort": role.Effort, "service_tier": role.ServiceTier, "fallback": fallback}
 }
 
 func compareNumber(value float64, digits float64) *float64 {
@@ -99,58 +124,141 @@ func compareNumber(value float64, digits float64) *float64 {
 	return &value
 }
 
+func compareMedian(values []float64) *float64 {
+	if len(values) == 0 {
+		return nil
+	}
+	slices.Sort(values)
+	mid := len(values) / 2
+	if len(values)%2 != 0 {
+		return &values[mid]
+	}
+	value := (values[mid-1] + values[mid]) / 2
+	return &value
+}
+
 func compareSummaries(names []string, ledger []store.AttemptRow) []compareSummary {
 	summaries := make([]compareSummary, 0, len(names))
 	for _, name := range names {
-		summary := compareSummary{Arm: name}
+		s := compareSummary{Arm: name, Outcomes: map[string]int{}}
+		var rounds, impl, review, gate, wall float64
+		var input, cached int
+		var lines []float64
 		for _, row := range ledger {
 			if row.Arm != name || !row.Finished {
 				continue
 			}
-			summary.N++
+			s.N++
 			if row.Outcome == "passed" {
-				summary.Passed++
+				s.Passed++
 				if row.Rounds == 1 {
-					summary.R1Passed++
+					s.R1Passed++
 				}
+			} else {
+				s.Outcomes[row.Outcome]++
 			}
-			summary.rounds += row.Rounds
-			summary.wall += row.WallMin
-			summary.ImplementUncached += row.Implement.Input - row.Implement.CachedInput
-			summary.ImplementOutput += row.Implement.Output
-			summary.Findings += row.Findings
+			if row.GradeVerdict == "pass" {
+				s.GradePassed++
+			}
+			s.GradeBlocking += row.GradeBlocking
+			s.Questions += row.Questions
+			s.Findings += row.Findings
+			s.CauseTotal += row.CauseFixed
+			s.CauseUnresolved += row.CauseUnresolved
+			s.ImplementUncached += row.Implement.Input - row.Implement.CachedInput
+			s.ImplementOutput += row.Implement.Output
+			s.ReviewUncached += row.Review.Input - row.Review.CachedInput
+			s.ReviewOutput += row.Review.Output
+			s.OtherUncached += row.Other.Input - row.Other.CachedInput
+			s.OtherOutput += row.Other.Output
+			s.GradeUncached += row.Grade.Input - row.Grade.CachedInput
+			s.GradeOutput += row.Grade.Output
+			for _, usage := range []store.Usage{row.Implement, row.Review, row.Other} {
+				input += usage.Input
+				cached += usage.CachedInput
+			}
+			rounds += float64(row.Rounds)
+			impl += row.ImplementMin
+			review += row.ReviewMin
+			gate += row.GateMin
+			wall += row.WallMin
+			s.Lanes += row.Lanes
+			if row.GradeLines != nil {
+				lines = append(lines, float64(*row.GradeLines))
+			}
 		}
-		if summary.N > 0 {
-			n := float64(summary.N)
-			summary.PassRate = compareNumber(float64(summary.Passed)/n, 1000)
-			summary.R1PassRate = compareNumber(float64(summary.R1Passed)/n, 1000)
-			summary.RoundsMean = compareNumber(float64(summary.rounds)/n, 10)
-			summary.WallMeanMin = compareNumber(summary.wall/n, 10)
+		if s.N > 0 {
+			n := float64(s.N)
+			s.RoundsMean = compareNumber(rounds/n, 10)
+			s.ImplementMeanMin = compareNumber(impl/n, 10)
+			s.ReviewMeanMin = compareNumber(review/n, 10)
+			s.GateMeanMin = compareNumber(gate/n, 10)
+			s.WallMeanMin = compareNumber(wall/n, 10)
 		}
-		summaries = append(summaries, summary)
+		if input != 0 {
+			rate := float64(cached) / float64(input)
+			s.CacheRate = &rate
+		}
+		s.LinesMedian = compareMedian(lines)
+		summaries = append(summaries, s)
 	}
 	return summaries
 }
 
-func compareRule(summary []compareSummary, pairs int) any {
-	if len(summary) == 0 {
-		return nil
+func compareTokens(row store.AttemptRow) int {
+	return row.Implement.Input - row.Implement.CachedInput + row.Implement.Output + row.Review.Input - row.Review.CachedInput + row.Review.Output + row.Other.Input - row.Other.CachedInput + row.Other.Output
+}
+
+func compareGradeRank(verdict string) int {
+	switch verdict {
+	case "pass":
+		return 2
+	case "changes_requested":
+		return 1
 	}
-	for _, arm := range summary {
-		if arm.N == 0 {
-			return nil
+	return 0
+}
+
+func comparePaired(index compareTaskIndex, latest map[string]store.AttemptRow) []consoleRow {
+	result := []consoleRow{}
+	if len(index.arms) == 0 {
+		return result
+	}
+	base := index.arms[0]["name"].(string)
+	for _, arm := range index.arms[1:] {
+		name := arm["name"].(string)
+		var rounds, wall, tokens []float64
+		var baseTotal, armTotal, better, equal, worse int
+		for _, pair := range index.pairs {
+			rows := map[string]store.AttemptRow{}
+			for _, entry := range pair.tasks {
+				rows[entry.meta.Arm] = latest[entry.task.ID]
+			}
+			a, b := rows[base], rows[name]
+			if !a.Finished || !b.Finished {
+				continue
+			}
+			switch d := compareGradeRank(b.GradeVerdict) - compareGradeRank(a.GradeVerdict); {
+			case d > 0:
+				better++
+			case d < 0:
+				worse++
+			default:
+				equal++
+			}
+			rounds = append(rounds, float64(b.Rounds-a.Rounds))
+			wall = append(wall, b.WallMin-a.WallMin)
+			at, bt := compareTokens(a), compareTokens(b)
+			baseTotal += at
+			armTotal += bt
+			tokens = append(tokens, float64(bt-at))
 		}
-	}
-	first := summary[0]
-	gaps, ratios := consoleRow{}, consoleRow{}
-	for _, arm := range summary[1:] {
-		// Use exact counts rather than the display-rounded rates.
-		gap := math.Abs(float64(arm.R1Passed)/float64(arm.N)-float64(first.R1Passed)/float64(first.N)) * 100
-		gaps[arm.Arm] = compareNumber(gap, 10)
-		ratios[arm.Arm] = nil
-		if tokens := first.ImplementUncached + first.ImplementOutput; tokens != 0 {
-			ratios[arm.Arm] = float64(arm.ImplementUncached+arm.ImplementOutput) / float64(tokens)
+		var ratio *float64
+		if baseTotal != 0 {
+			value := float64(armTotal) / float64(baseTotal)
+			ratio = &value
 		}
+		result = append(result, consoleRow{"arm": name, "n": len(rounds), "better": better, "equal": equal, "worse": worse, "rounds_delta": compareMedian(rounds), "wall_delta": compareMedian(wall), "tokens_delta": compareMedian(tokens), "token_ratio": ratio})
 	}
-	return consoleRow{"pairs": pairs, "pass_gap_points": gaps, "implement_token_ratio": ratios}
+	return result
 }
