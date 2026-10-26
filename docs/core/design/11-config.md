@@ -73,9 +73,9 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no
 
 ### 11.4 판정 모델 설정
 
-`judge`가 없으면 typesafe·jev-preview가 기본이다. 명시할 때 provider는 typesafe, model은 비어 있지 않은 문자열이어야 한다. 선택 url은 자격·fragment 없는 절대 http(s) URL로 같은 System One 프로토콜 서버를 지정한다. `usd_per_million_input`은 유한한 0 이상 숫자(생략=0.042), `monthly_usd_cap`도 유한한 0 이상 숫자이며 0/생략은 상한 없음이다. 추정 비용은 입력 토큰×단가/1,000,000이고 출력 비용은 더하지 않는다. 이번 달 UTC 추정 비용이 상한 이상이면 판정 요청 없이 진행하는 경로를 쓴다. 판정 실패·401·교훈 선택은 §12, 외부로 보내는 자료는 §13이 정한다.
+`judge`가 없으면 typesafe·jev-preview가 기본이다. provider는 `typesafe` 또는 `core/config.Providers`의 채팅 provider다. model은 비어 있지 않은 문자열이어야 하며 채팅 provider에서는 반드시 명시한다. `typesafe`의 선택 url은 자격·fragment 없는 절대 http(s) URL로 같은 System One 프로토콜의 로컬 서버를 지정하고, 이 주소에는 TypeSafe 키를 보내지 않는다. 채팅 provider에는 url을 허용하지 않는다. 로컬 서버 자격은 지원하지 않는다. `usd_per_million_input`은 유한한 0 이상 숫자(생략=0.042), `monthly_usd_cap`도 유한한 0 이상 숫자이며 0/생략은 상한 없음이다. 추정 비용은 TypeSafe 행의 입력 토큰×단가/1,000,000이고 출력 비용은 더하지 않는다. 현재 방식이 Jev(`typesafe`, url 없음)일 때만 이번 달 UTC TypeSafe 행의 추정 비용을 상한과 비교하고 상한 이상이면 판정 요청 없이 진행한다. 로컬·채팅 행에는 달러 비용을 붙이지 않는다. 판정 실패·401·교훈 선택과 행 출처 해석은 §12, 외부로 보내는 자료는 §13이 정한다.
 
-`~/.theora/config/judge.json`의 `{"enabled":<bool>}`은 기본 켜짐이며 파일이 없거나 읽지 못하거나 enabled가 없으면 켜짐이다. 활성 조건은 토글이 켜져 있고 (비어 있지 않은 TypeSafe 키 또는 judge.url이 있음)이다. 키 없음으로 run 시작을 막지 않는다. 토글·키 저장·키 삭제는 다음 판정부터 적용하고, judge의 model·url·단가는 재시작이 필요하다. 비밀 파일과 키 확인은 §13을 따른다.
+`~/.theora/config/judge.json`의 `{"enabled":<bool>}`은 기본 켜짐이며 파일이 없거나 읽지 못하거나 enabled가 없으면 켜짐이다. 활성 조건은 토글이 켜져 있고 Jev는 비어 있지 않은 TypeSafe 키, 로컬 서버는 url, 채팅은 해당 provider의 쓸 수 있는 계정이 있는 것이다. 준비되지 않아도 run 시작을 막지 않는다. 판정 호출마다 현재 설정과 토글·Jev 키 snapshot 하나를 고정하고 admission·실제 요청·사용량·입력 기록에 함께 쓴다. 토글·Jev 키·방식·provider·model·url·단가·상한 변경은 다음 판정 호출부터 적용하며 진행 중 호출은 시작 설정으로 끝난다. 채팅 계정은 묶음마다 현재 계정 상태로 고르고 자격 갱신·quota 관측은 §8의 provider 경계를 따른다. 비밀 파일과 키 확인은 §13을 따른다.
 
 근거 구현: [judge 설정·비용](../../../core/config/judge.go), [실행 시 토글·키](../../../cmd/theora/judge.go).
 
@@ -93,7 +93,91 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no
       {"kind":"run", "target":["theora","status"], "outside":true, "action":"allow"},
       {"kind":"run", "target":["theora","usage"], "outside":true, "action":"allow"},
       {"kind":"run", "target":["theora","task"], "outside":true, "action":"ask"},
-      {"kind":"run", "target":["theora","task"], "outside":false, "action":"ask"}
+      {"kind":"run", "target":["theora","task"], "outside":false, "action":"ask"},
+      {"kind":"run","target":["gh","status"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","status"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","issue","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","issue","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","issue","view"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","issue","view"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","issue","status"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","issue","status"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","view"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","view"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","status"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","status"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","diff"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","diff"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","checks"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","checks"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","run","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","run","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","run","view"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","run","view"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","run","watch"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","run","watch"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","workflow","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","workflow","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","workflow","view"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","workflow","view"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","search","issues"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","search","issues"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","search","prs"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","search","prs"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","search","repos"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","search","repos"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","search","code"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","search","code"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","search","commits"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","search","commits"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","repo","view"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","repo","view"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","repo","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","repo","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","release","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","release","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","release","view"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","release","view"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","label","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","label","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","extension","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","extension","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","secret","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","secret","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","variable","list"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","variable","list"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","issue","create"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","issue","create"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","issue","comment"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","issue","comment"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","issue","edit"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","issue","edit"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","issue","close"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","issue","close"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","issue","reopen"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","issue","reopen"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","create"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","create"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","comment"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","comment"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","edit"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","edit"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","close"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","close"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","reopen"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","reopen"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","review"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","review"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","pr","ready"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","pr","ready"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","run","rerun"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","run","rerun"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","run","cancel"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","run","cancel"],"outside":true,"action":"allow"},
+      {"kind":"run","target":["gh","workflow","run"],"outside":false,"action":"allow"},
+      {"kind":"run","target":["gh","workflow","run"],"outside":true,"action":"allow"}
     ]
   }
 }
@@ -103,9 +187,13 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no
 
 mode는 sandbox 또는 unrestricted, folders는 쓰기 허용 절대 경로(대소문자 무시 중복 금지), detect_threshold는 0보다 크고 1 이하인 주입 감지와 행동 판정의 기준값이다. name·rules·detect_threshold는 다음 대화 턴부터 적용한다. 실행 정책의 mode·folders는 설정 기본값이 아니라 해당 대화의 저장된 범위를 쓰며 메모리 폴더를 허용 폴더에 더한다.
 
-rules의 kind는 run 또는 send(MCP 쓰기 도구 또는 `forward_chat`), target은 비어 있지 않은 argv 접두 또는 send 도구 이름 하나, action은 allow·ask·deny다. outside는 run에만 쓰며 sandbox 밖 실행 여부도 일치해야 한다. 기본 읽기 두 명령은 DB를 열어야 해 outside=true다. `theora task` 접두는 retry·answer·tell·grant·approve 등 Task를 바꾸는 명령을 묶어 outside=true·false 모두 ask다. sandbox·unrestricted 어느 범위에서든 사람이 실제 실행 argv를 승인 카드에서 보고 결정하며, 오염된 run에서도 ask는 행동 판정으로 바뀌지 않는다. 맞는 규칙은 거부 > 묻기 > 허용 순, 없으면 행동 판정을 거친다. 파일 쓰기에는 항상 허용 규칙이 없다. 실행·주입 감지와 승인 경계는 §7·§12·§13을 따른다.
+rules의 kind는 run 또는 send(MCP 쓰기 도구 또는 `forward_chat`), target은 비어 있지 않은 argv 접두 또는 send 도구 이름 하나, action은 allow·ask·deny다. outside는 run에만 쓰며 sandbox 밖 실행 여부도 일치해야 한다. theora 기본 읽기 두 명령은 DB를 열어야 해 outside=true다. `theora task` 접두는 retry·answer·tell·grant·approve 등 Task를 바꾸는 명령을 묶어 outside=true·false 모두 ask다. sandbox·unrestricted 어느 범위에서든 사람이 실제 실행 argv를 승인 카드에서 보고 결정하며, 오염된 run에서도 ask는 행동 판정으로 바뀌지 않는다. 맞는 규칙은 거부 > 묻기 > 허용 순, 없으면 행동 판정을 거친다. 파일 쓰기에는 항상 허용 규칙이 없다. 실행·주입 감지와 승인 경계는 §7·§12·§13을 따른다.
 
-SaveAssistantSettings는 최신 rules를 둔 채 name·mode·folders·threshold를 바꾸며 assistant 키를 삭제하지 않는다. 켜기·끄기는 없고 키가 없으면 기본 프로필·규칙을 쓴다. AddAssistantRule은 정확히 같은 규칙의 중복을 막고 DeleteAssistantRule은 정확히 같은 규칙 하나만 지우며 없으면 오류다. assistant 키가 이미 있는 설정에 기본 규칙을 자동으로 더하지 않으며, 필요한 `theora task` ask 두 규칙은 운영자가 추가한다. 모두 같은 설정 쓰기 잠금 아래 assistant 밖 아는 키의 원문 값을 보존한다. after(old,new)는 파일 저장 뒤 같은 잠금 안에서 한 번 부르며 callback 오류는 반환하지만 저장을 되돌리지 않는다.
+gh 기본 규칙은 위 표의 끝 명령 42개만 프로젝트 안·밖(`outside=false`·`true`) 모두 allow한다. 조회 27개는 어떤 인자를 붙여도 GitHub나 외부에 쓰거나 보내지 않고, 사용자 파일을 바꾸지 않고, 인자를 다른 프로그램에 넘기지 않고, 자격 정보를 출력하지 않는 명령이다. gh 자체의 로그 캐시 기록과 `--web` 브라우저 열기는 허용한다. `secret list`는 이름만, `variable list`는 비밀이 아닌 변수를 조회한다. 일반 쓰기 15개는 사용자가 묻지 않기로 정한 issue·PR 생성·댓글·수정·닫기·다시 열기, PR 리뷰·ready, 실행 재시도·취소, 워크플로 실행이다. 이 쓰기의 `--body-file`·`-F`를 통한 로컬 파일 내용 업로드와 `pr close --delete-branch`의 로컬·원격 PR 브랜치 삭제 위험도 허용 범위에 포함한다.
+
+`gh`나 `gh issue` 같은 상위 접두와 묻기 예외 규칙은 두지 않는다. 원래 argv 앞부분만 비교하므로 끝 명령 앞 플래그(`gh issue -R o/r delete`)·별칭(`gh pr co`)은 맞지 않으며, 나열하지 않은 merge·로컬 쓰기·인자 넘김·자격 출력·삭제·관리 명령도 모두 판정에 남는다. Jev가 활성화돼 있으면 판정이 결정하고 그렇지 않으면 승인 요청이다. 외부 글로 오염된 대화에서는 gh allow도 기존대로 판정한다. 새 끝 명령은 조회 기준을 만족하거나 사용자가 일반 쓰기로 허용한 경우에만 이 규칙 표에 더한다.
+
+SaveAssistantSettings는 최신 rules를 둔 채 name·mode·folders·threshold를 바꾸며 assistant 키를 삭제하지 않는다. 켜기·끄기는 없고 키가 없으면 기본 프로필·규칙을 쓴다. AddAssistantRule은 정확히 같은 규칙의 중복을 막고 DeleteAssistantRule은 정확히 같은 규칙 하나만 지우며 없으면 오류다. assistant 키가 이미 있는 설정의 rules는 바꾸지 않으며 gh 기본 규칙이나 `theora task` ask 두 규칙을 자동으로 더하지 않는다. 필요한 규칙은 운영자가 추가한다. 모두 같은 설정 쓰기 잠금 아래 assistant 밖 아는 키의 원문 값을 보존한다. after(old,new)는 파일 저장 뒤 같은 잠금 안에서 한 번 부르며 callback 오류는 반환하지만 저장을 되돌리지 않는다.
 
 sandbox 폴더의 Low 라벨은 등록된 모든 프로젝트의 sandbox 대화 folders와 sandbox 기본값 folders, 공용 tmp의 합집합이다. OS 라벨은 호스트 전역 권한이므로 기본값 저장도 범위 변경·삭제와 같은 전체 프로젝트 대화 목록을 쓴다. 기본값 저장·대화 범위 변경·삭제 뒤 합집합에서 빠진 폴더만 해제하므로 다른 대화나 다음 새 대화의 권한을 잃지 않는다. 실행 중 run의 snapshot 때문에 해제를 미루지는 않는다. 콘솔의 첫 입력·선택 답의 새 대화 분기·범위 변경·삭제·기본값 저장과 Telegram의 생성·재생성, 넘김 분석 대화 생성은 UI 인스턴스가 소유한 같은 대화 범위 잠금 안에서 처리한다. 설정 읽기부터 대화 생성·입력 수용, 범위 목록 읽기부터 저장·라벨 적용까지 한 경계로 묶어, 지난 기본값을 가진 Telegram 대화가 그 폴더의 라벨 해제 뒤 생성되지 않게 한다. 다른 프로젝트에서 전달받는 대화는 버튼·엔진 경로 모두 대상 기본값의 mode만 쓰고 folders는 빈 목록으로 시작한다. 지정 폴더가 없어 Low 라벨 합집합을 바꾸지 않으므로 이 생성은 UI의 대화 범위 잠금 밖에서 처리하며 엔진에서도 할 수 있다. 전달 뒤 사용자가 폴더를 고르면 기존 범위 변경 경계에서 라벨을 붙인다.
 
@@ -117,9 +205,9 @@ SaveRole·SaveShownModels·SaveRetro·SaveLimits·SaveChatMinutes·비서 설정
 
 콘솔은 `{role,before,entries}`로 역할 하나를 SaveRole에 저장한다. 창 검사도 대상 역할만 본다. SaveRole은 길이 1을 object, 2 이상을 배열로 쓴다. 키가 없던 상속 역할이 부모와 같은 목록이면 생략하고 선택 역할은 비면 삭제, 비지 않으면 항상 쓴다. object의 선택값은 부모 첫 항목과 비교해 상속을 끊어야 할 때 tier `default`를 명시한다. 저장 비교에서 빈 tier와 default는 같은 끔이다. 배열은 상속 없이 받은 항목을 쓰고 빈 tier는 생략한다.
 
-콘솔·CLI의 모든 설정·자격 writer(역할·보일 모델·limits·캐시·회고·비서·계정·순서·크레딧·인증·MCP·판정기·Telegram)는 `~/.theora/config`에 쓰며 프로젝트 파일은 바꾸지 않는다. 엔진의 설정 다시 읽기·설계 대화·설계 리뷰·MCP·인증 관측도 같은 홈 설정을 읽는다. revision은 홈 설정 파일 원본의 hash다. 판정기는 생성 시 홈 설정 디렉터리를 정하고 요청마다 그 디렉터리의 키·토글을 다시 읽는다. `uicheck`의 일반 검사와 보정은 캡처용 임시 HOME으로 바꾸기 전에 판정 설정·자격 출처를 정하므로 원래 홈의 활성 판정기를 사용하면서도 캡처 콘솔에는 원래 설정·계정·등록 목록을 노출하지 않는다. 헤더의 언어 선택은 아래 홈의 별도 언어 파일에 쓴다.
+콘솔·CLI의 모든 설정·자격 writer(역할·보일 모델·limits·캐시·회고·비서·계정·순서·크레딧·인증·MCP·판정기·Telegram)는 `~/.theora/config`에 쓰며 프로젝트 파일은 바꾸지 않는다. 엔진의 설정 다시 읽기·설계 대화·설계 리뷰·MCP·인증 관측도 같은 홈 설정을 읽는다. revision은 홈 설정 파일 원본의 hash다. 판정기는 생성 시 홈 설정 디렉터리를 정하고 요청마다 그 디렉터리의 키·토글을 다시 읽는다. `uicheck`의 일반 검사와 보정은 캡처용 임시 HOME으로 바꾸기 전에 판정 설정·자격 출처를 정하므로 원래 홈 설정의 Jev 전용 목적 사용 여부로 검사·보정을 결정하면서도 캡처 콘솔에는 원래 설정·계정·등록 목록을 노출하지 않는다. 헤더의 언어 선택은 아래 홈의 별도 언어 파일에 쓴다.
 
-일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. `cache.chat_minutes`는 run snapshot이 아니라 deps의 현재 설정 함수 `ChatKeepMinutes()`로 읽으므로 다음 대화방 캐시 유지 worker 시작부터 새 값을 쓴다. 이미 시작한 worker의 끝 시각은 바꾸지 않는다. 대화방 worker는 다음 턴 문맥 결정 전과 엔진 종료 때 cancel·join하며 교체 대기의 활성 읽기 작업에는 세지 않는다(§15·§20.3). Claude 요청 TTL은 설정과 무관하게 `5m`이고 다른 provider 요청은 TTL이 없다. 홈 역할 다시 읽기의 변경 판정은 홈 `theora.json` bytes의 hash와 쓸 수 있는 계정이 있는 provider 이름 집합을 함께 본다. 따라서 설정 파일을 바꾸지 않은 로그인·로그아웃도 역할을 다시 풀며, 네 필수 역할이 모두 실행 가능해지면 다음 admission부터 새 run을 시작한다. 미설정 역할이 있어도 엔진은 시작하고 이미 열린 run은 건드리지 않으며 `setup_needed`로 빠진 역할을 안내한다. 인증 멈춤은 자격 파일 시각 또는 설정 판(version)이 바뀌면 풀어 새 판의 요청 결과로 다시 판단한다(§8.6·§15.5). 한 판본의 bytes를 그대로 파싱에 넘겨 읽은 판본과 검증하는 판본이 다르지 않게 한다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
+일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project 변경은 WARN `settings change needs restart`와 재시작이 필요하며 judge 변경은 다음 판정 호출부터, models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. `cache.chat_minutes`는 run snapshot이 아니라 deps의 현재 설정 함수 `ChatKeepMinutes()`로 읽으므로 다음 대화방 캐시 유지 worker 시작부터 새 값을 쓴다. 이미 시작한 worker의 끝 시각은 바꾸지 않는다. 대화방 worker는 다음 턴 문맥 결정 전과 엔진 종료 때 cancel·join하며 교체 대기의 활성 읽기 작업에는 세지 않는다(§15·§20.3). Claude 요청 TTL은 설정과 무관하게 `5m`이고 다른 provider 요청은 TTL이 없다. 홈 역할 다시 읽기의 변경 판정은 홈 `theora.json` bytes의 hash와 쓸 수 있는 계정이 있는 provider 이름 집합을 함께 본다. 따라서 설정 파일을 바꾸지 않은 로그인·로그아웃도 역할을 다시 풀며, 네 필수 역할이 모두 실행 가능해지면 다음 admission부터 새 run을 시작한다. 미설정 역할이 있어도 엔진은 시작하고 이미 열린 run은 건드리지 않으며 `setup_needed`로 빠진 역할을 안내한다. 인증 멈춤은 자격 파일 시각 또는 설정 판(version)이 바뀌면 풀어 새 판의 요청 결과로 다시 판단한다(§8.6·§15.5). 한 판본의 bytes를 그대로 파싱에 넘겨 읽은 판본과 검증하는 판본이 다르지 않게 한다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
 
 일반 설정과 다른 수명·비밀을 가진 파일은 분리한다. 아래 절대 홈 경로를 적은 언어 파일 외에는 모두 `~/.theora/config/` 아래다.
 

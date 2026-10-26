@@ -18,6 +18,7 @@ import (
 type Judge struct {
 	Model, Key, URL string
 	HTTP            *http.Client
+	Batch           func(context.Context, any, map[string]JudgeImage, []JudgeQuestion) ([]byte, JudgeUsage, error)
 }
 
 type JudgeQuestion struct {
@@ -27,8 +28,9 @@ type JudgeQuestion struct {
 }
 
 type JudgeUsage struct {
-	Requests    int `json:"requests"`
-	InputTokens int `json:"input_tokens"`
+	Requests     int `json:"requests"`
+	InputTokens  int `json:"input_tokens"`
+	OutputTokens int `json:"output_tokens"`
 }
 
 // Callers stop judging only on 401, and the text holds no key.
@@ -99,14 +101,12 @@ batches:
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
-			batch, tokens, completed, err := j.noulBatch(ctx, state, images, batchQs)
+			batch, spent, err := j.noulBatch(ctx, state, images, batchQs)
 			mu.Lock()
 			defer mu.Unlock()
-			// Canceled requests have no completed response to account for.
-			if completed {
-				usage.Requests++
-				usage.InputTokens += tokens
-			}
+			usage.Requests += spent.Requests
+			usage.InputTokens += spent.InputTokens
+			usage.OutputTokens += spent.OutputTokens
 			if err != nil {
 				if firstErr == nil {
 					firstErr = err
@@ -129,7 +129,34 @@ batches:
 	return answers, usage, nil
 }
 
-func (j Judge) noulBatch(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) (map[string]float64, int, bool, error) {
+func (j Judge) noulBatch(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) (map[string]float64, JudgeUsage, error) {
+	var values map[string]*float64
+	var usage JudgeUsage
+	var data []byte
+	var err error
+	if j.Batch != nil {
+		data, usage, err = j.Batch(ctx, state, images, qs)
+		if err == nil && json.Unmarshal(data, &values) != nil {
+			err = j.responseError("invalid JSON", data)
+		}
+	} else {
+		values, usage, data, err = j.systemBatch(ctx, state, images, qs)
+	}
+	if err != nil {
+		return nil, usage, err
+	}
+	answers := make(map[string]float64, len(qs))
+	for _, q := range qs {
+		value := values[q.ID]
+		if value == nil || math.IsNaN(*value) || *value < 0 || *value > 1 {
+			return nil, usage, j.responseError("missing or invalid answer", data)
+		}
+		answers[q.ID] = *value
+	}
+	return answers, usage, nil
+}
+
+func (j Judge) systemBatch(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) (map[string]*float64, JudgeUsage, []byte, error) {
 	questions := map[string]noulQuestion{}
 	for _, q := range qs {
 		questions[q.ID] = noulQuestion{"noul", q.Instructions, map[string]string{"true": q.True, "false": q.False}}
@@ -145,33 +172,34 @@ func (j Judge) noulBatch(ctx context.Context, state any, images map[string]Judge
 		Questions map[string]noulQuestion `json:"questions"`
 	}{state, j.Model, assets, questions})
 	if err != nil {
-		return nil, 0, false, fmt.Errorf("encode judge request")
+		return nil, JudgeUsage{}, nil, fmt.Errorf("encode judge request")
 	}
 	data, err := j.post(ctx, body, len(images) > 0)
 	if err != nil {
 		var status *JudgeStatusError
-		return nil, 0, len(data) > 0 || errors.As(err, &status), err
+		usage := JudgeUsage{}
+		if len(data) > 0 || errors.As(err, &status) {
+			usage.Requests = 1
+		}
+		return nil, usage, data, err
 	}
 	var response struct {
 		Answers map[string]struct {
 			Noul *float64 `json:"noul"`
 		} `json:"answers"`
 		Usage struct {
-			InputTokens int `json:"input_tokens"`
+			InputTokens  int `json:"input_tokens"`
+			OutputTokens int `json:"output_tokens"`
 		} `json:"usage"`
 	}
 	if json.Unmarshal(data, &response) != nil {
-		return nil, 0, true, j.responseError("invalid JSON", data)
+		return nil, JudgeUsage{Requests: 1}, data, j.responseError("invalid JSON", data)
 	}
-	answers := map[string]float64{}
-	for _, q := range qs {
-		value := response.Answers[q.ID].Noul
-		if value == nil || math.IsNaN(*value) || *value < 0 || *value > 1 {
-			return nil, response.Usage.InputTokens, true, j.responseError("missing or invalid answer", data)
-		}
-		answers[q.ID] = *value
+	values := make(map[string]*float64, len(response.Answers))
+	for id, answer := range response.Answers {
+		values[id] = answer.Noul
 	}
-	return answers, response.Usage.InputTokens, true, nil
+	return values, JudgeUsage{Requests: 1, InputTokens: response.Usage.InputTokens, OutputTokens: response.Usage.OutputTokens}, data, nil
 }
 
 func (j Judge) post(ctx context.Context, body []byte, images bool) ([]byte, error) {

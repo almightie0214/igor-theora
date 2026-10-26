@@ -2,18 +2,21 @@ package codex
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestJudgeRequests(t *testing.T) {
@@ -26,8 +29,242 @@ func TestJudgeRequests(t *testing.T) {
 		{"JudgeImageRequest", checkJudgeImageRequest},
 		{"JudgeWithoutImages", checkJudgeWithoutImages},
 		{"JudgeImageValidation", checkJudgeImageValidation},
+		{"BatchRequests", checkJudgeBatchRequests},
+		{"BatchAnswers", checkJudgeBatchAnswers},
+		{"SentAuthRevision", checkJudgeSentAuthRevision},
+		{"LateAuthRevision", checkJudgeLateAuthRevision},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkJudgeSentAuthRevision(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		expired    bool
+		apiKey     bool
+		tokenFails bool
+		models     int
+	}{
+		{"before_model_refresh", true, false, false, 1},
+		{"first_401_refresh", false, false, false, 2},
+		{"api_key", false, true, false, 1},
+		{"token_exchange_401", true, false, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+			auth := &Auth{Provider: "codex", AccessToken: "old-access", RefreshToken: "refresh", AccountID: "account", ExpiresAt: now.Add(time.Hour), path: filepath.Join(t.TempDir(), "auth.json")}
+			if tc.expired {
+				auth.ExpiresAt = now
+			}
+			if tc.apiKey {
+				auth.Provider, auth.APIKey, auth.AccessToken = "coral", "judge-secret-key", ""
+			}
+			if err := saveAuth(auth); err != nil {
+				t.Fatal(err)
+			}
+			models, tokens := 0, 0
+			last := ""
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/token" {
+					tokens++
+					if tc.tokenFails {
+						w.WriteHeader(401)
+						return
+					}
+					fmt.Fprint(w, `{"access_token":"new-access","expires_in":3600}`)
+					return
+				}
+				models++
+				last = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+				w.WriteHeader(401)
+				fmt.Fprint(w, "model rejected "+last)
+			}))
+			defer server.Close()
+			client := NewClient(auth, Options{URL: server.URL + "/model", TokenURL: server.URL + "/token", Now: func() time.Time { return now }})
+			_, err := client.Complete(context.Background(), Request{Model: "judge"})
+			want := ""
+			if tc.apiKey {
+				want = fmt.Sprintf("%x", sha256.Sum256([]byte("judge-secret-key\x00")))
+			} else if !tc.tokenFails {
+				want = fmt.Sprintf("%x", sha256.Sum256([]byte("\x00new-access")))
+			}
+			assertJudgeAuthRevision(t, err, want)
+			wantLast, wantTokens := "new-access", 1
+			if tc.apiKey {
+				wantLast, wantTokens = "judge-secret-key", 0
+			} else if tc.tokenFails {
+				wantLast = ""
+			}
+			if models != tc.models || tokens != wantTokens || last != wantLast {
+				t.Fatalf("model calls=%d token calls=%d last credential matched=%v", models, tokens, last == wantLast)
+			}
+		})
+	}
+}
+
+func checkJudgeLateAuthRevision(t *testing.T) {
+	ctx, cancel := authTestContext(t)
+	defer cancel()
+	auth := &Auth{Provider: "coral", APIKey: "old-judge-secret-key", path: filepath.Join(t.TempDir(), "auth.json")}
+	if err := saveAuth(auth); err != nil {
+		t.Fatal(err)
+	}
+	arrived, release := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer old-judge-secret-key" {
+			t.Error("unexpected sent credential")
+		}
+		close(arrived)
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return
+		}
+		w.WriteHeader(401)
+	}))
+	defer server.Close()
+	defer cancel()
+	client := NewClient(auth, Options{URL: server.URL})
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.Complete(ctx, Request{Model: "judge"})
+		done <- err
+	}()
+	awaitAuthStep(t, ctx, arrived, done)
+	if err := saveAuth(&Auth{Provider: "coral", APIKey: "new-judge-secret-key", path: auth.path}); err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	select {
+	case err := <-done:
+		want := fmt.Sprintf("%x", sha256.Sum256([]byte("old-judge-secret-key\x00")))
+		assertJudgeAuthRevision(t, err, want)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func assertJudgeAuthRevision(t *testing.T, err error, want string) {
+	var rejected *ErrProviderRejected
+	if !errors.As(err, &rejected) || rejected.Status != 401 {
+		t.Fatalf("want provider 401, got %v", err)
+	}
+	if rejected.AuthRevision != want {
+		t.Fatalf("sent credential hash=%q want=%q", rejected.AuthRevision, want)
+	}
+	raw, marshalErr := json.Marshal(rejected)
+	if marshalErr != nil {
+		t.Fatal(marshalErr)
+	}
+	if strings.Contains(string(raw), "AuthRevision") || want != "" && (strings.Contains(err.Error(), want) || strings.Contains(string(raw), want)) {
+		t.Fatal("internal credential hash leaked")
+	}
+	for _, secret := range []string{"old-access", "new-access", "judge-secret-key"} {
+		if strings.Contains(err.Error(), secret) || strings.Contains(string(raw), secret) {
+			t.Fatal("credential leaked")
+		}
+	}
+}
+
+func checkJudgeBatchRequests(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	if deadline, ok := t.Deadline(); ok {
+		cancel()
+		ctx, cancel = context.WithDeadline(context.Background(), deadline)
+	}
+	defer cancel()
+	arrivals := make(chan batchArrival, 5)
+	active := make(chan struct{}, 4)
+	j := Judge{Batch: func(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) ([]byte, JudgeUsage, error) {
+		select {
+		case active <- struct{}{}:
+			defer func() { <-active }()
+		default:
+			t.Error("more than four concurrent batches")
+		}
+		if state != "state" || string(images["shot"].Data) != "png" || len(qs) != 40 {
+			t.Errorf("batch input: %v %v %d", state, images, len(qs))
+		}
+		id, _ := strconv.Atoi(qs[0].ID)
+		a := batchArrival{id: id / 40, release: make(chan int, 1), written: make(chan struct{})}
+		arrivals <- a
+		select {
+		case <-a.release:
+		case <-ctx.Done():
+			return nil, JudgeUsage{}, ctx.Err()
+		}
+		answers := map[string]float64{}
+		for _, q := range qs {
+			n, _ := strconv.Atoi(q.ID)
+			answers[q.ID] = float64(n) / 200
+		}
+		data, err := json.Marshal(answers)
+		close(a.written)
+		return data, JudgeUsage{Requests: 1, InputTokens: a.id + 1, OutputTokens: 2 * (a.id + 1)}, err
+	}}
+	qs := make([]JudgeQuestion, 200)
+	for i := range qs {
+		qs[i] = JudgeQuestion{ID: fmt.Sprint(i)}
+	}
+	done := make(chan batchResult, 1)
+	go func() {
+		a, u, err := j.NoulsImages(ctx, "state", map[string]JudgeImage{"shot": {Format: "png", Data: []byte("png")}}, qs)
+		done <- batchResult{a, u, err}
+	}()
+	first := make([]batchArrival, 4)
+	for i := range first {
+		first[i] = takeBatch(t, ctx, arrivals)
+	}
+	writeBatch(t, ctx, first[3])
+	writeBatch(t, ctx, takeBatch(t, ctx, arrivals))
+	for i := 2; i >= 0; i-- {
+		writeBatch(t, ctx, first[i])
+	}
+	r := takeBatchResult(t, ctx, done)
+	if r.err != nil || r.usage != (JudgeUsage{Requests: 5, InputTokens: 15, OutputTokens: 30}) || len(r.answers) != 200 {
+		t.Fatalf("batch result: %+v", r)
+	}
+	for i := range qs {
+		if r.answers[fmt.Sprint(i)] != float64(i)/200 {
+			t.Fatalf("ID %d merged incorrectly", i)
+		}
+	}
+}
+
+func checkJudgeBatchAnswers(t *testing.T) {
+	for _, tc := range []struct {
+		name, data string
+		err        error
+		valid      bool
+	}{
+		{"valid", `{"q":0.75}`, nil, true},
+		{"missing", `{}`, nil, false},
+		{"null", `{"q":null}`, nil, false},
+		{"not_number", `{"q":"0.5"}`, nil, false},
+		{"outside", `{"q":-0.1}`, nil, false},
+		{"malformed", `{"q":`, nil, false},
+		{"failed", ``, errors.New("provider failed"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spent := JudgeUsage{Requests: 1, InputTokens: 17, OutputTokens: 13}
+			j := Judge{Batch: func(context.Context, any, map[string]JudgeImage, []JudgeQuestion) ([]byte, JudgeUsage, error) {
+				return []byte(tc.data), spent, tc.err
+			}}
+			a, u, err := j.Nouls(context.Background(), "state", []JudgeQuestion{{ID: "q"}})
+			if (err == nil) != tc.valid || u != spent {
+				t.Fatalf("answers=%v usage=%+v err=%v", a, u, err)
+			}
+			if tc.err != nil && !errors.Is(err, tc.err) {
+				t.Fatalf("lost provider error: %v", err)
+			}
+			if tc.valid && a["q"] != .75 {
+				t.Fatal(a)
+			}
+		})
 	}
 }
 
@@ -122,7 +359,7 @@ func checkJudgeImageRequest(t *testing.T) {
 		if q, ok := body.Questions["clipped"]; !ok || len(body.Questions) != 1 || q.Type != "noul" || q.Criteria["true"] != "yes" {
 			t.Errorf("questions: %+v", body.Questions)
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"answers": map[string]any{"clipped": map[string]float64{"noul": .25}}, "usage": map[string]int{"input_tokens": 5}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"answers": map[string]any{"clipped": map[string]float64{"noul": .25}}, "usage": map[string]int{"input_tokens": 5, "output_tokens": 7}})
 	}))
 	defer server.Close()
 	images := map[string]JudgeImage{
@@ -131,7 +368,7 @@ func checkJudgeImageRequest(t *testing.T) {
 	}
 	qs := []JudgeQuestion{{"clipped", "is it clipped?", "yes", "no"}}
 	answers, usage, err := (Judge{URL: server.URL, HTTP: server.Client()}).NoulsImages(context.Background(), map[string]string{"screen": "shot"}, images, qs)
-	if err != nil || answers["clipped"] != .25 || usage != (JudgeUsage{Requests: 1, InputTokens: 5}) {
+	if err != nil || answers["clipped"] != .25 || usage != (JudgeUsage{Requests: 1, InputTokens: 5, OutputTokens: 7}) {
 		t.Fatalf("answers=%v usage=%+v err=%v", answers, usage, err)
 	}
 }

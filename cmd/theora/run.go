@@ -193,7 +193,7 @@ func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Lo
 	}
 	deps := engine.Deps{
 		StateChanged: func() { sendChange(cfg.Project.Path, []string{"run.state"}) },
-		Judge:        judge, JudgeSettings: judgeSettings(cfg.Judge), Hosting: hosting, Pulls: pulls,
+		Judge:        judge, Hosting: hosting, Pulls: pulls,
 		Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Logger: logger,
 		MeasureDuplicates: measureDuplicates,
 		Screenshot: func(ctx context.Context, url, png string, width, height int) error {

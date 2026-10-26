@@ -23,6 +23,7 @@ func TestConfigParsing(t *testing.T) {
 		{"ProjectLanding", checkProjectLanding},
 		{"ParseGate", checkParseGate},
 		{"UnknownKeys", checkConfigUnknownKeys},
+		{"JudgeSettings", checkJudgeConfig},
 		{"CacheDefault", checkConfigCacheDefault},
 		{"CacheChatMinutes", checkConfigCacheChatMinutes},
 		{"SharedSettings", checkConfigSharedSettings},
@@ -32,6 +33,52 @@ func TestConfigParsing(t *testing.T) {
 		{"SharedSettingsErrors", checkConfigSharedSettingsErrors},
 	} {
 		t.Run(tc.name, tc.run)
+	}
+}
+
+func checkJudgeConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theora.json")
+	for _, provider := range append([]string{"typesafe"}, Providers...) {
+		data, err := json.Marshal(map[string]any{"judge": Judge{Provider: provider, Model: "chosen"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Parse(path, data)
+		if err != nil || cfg.Judge == nil || cfg.Judge.Provider != provider || cfg.Judge.Model != "chosen" || len(cfg.Unknown) != 0 {
+			t.Fatalf("provider %s: judge=%+v err=%v", provider, cfg.Judge, err)
+		}
+	}
+	for _, data := range []string{
+		`{"judge":{"provider":"unknown","model":"chosen"}}`,
+		`{"judge":{"provider":"codex","model":" "}}`,
+		`{"judge":{"provider":"codex"}}`,
+		`{"judge":{"provider":"codex","model":"chosen","url":"http://localhost"}}`,
+		`{"judge":{"provider":"typesafe","model":"chosen","url":"file:///judge"}}`,
+	} {
+		if _, err := Parse(path, []byte(data)); err == nil {
+			t.Fatalf("accepted %s", data)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		j    *Judge
+		id   string
+		jev  bool
+	}{
+		{"default", nil, "typesafe:jev-preview", true},
+		{"jev", &Judge{Provider: "typesafe", Model: "jev-preview", MonthlyUSDCap: .01}, "typesafe:jev-preview", true},
+		{"local", &Judge{Provider: "typesafe", Model: "laya", URL: "http://localhost/v1/systemone", MonthlyUSDCap: .01}, "local:laya", false},
+		{"chat", &Judge{Provider: "codex", Model: "luna", MonthlyUSDCap: .01}, "codex:luna", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.j.ModelID() != tc.id || tc.j.IsJev() != tc.jev {
+				t.Fatalf("model=%s jev=%v", tc.j.ModelID(), tc.j.IsJev())
+			}
+			wantCap := tc.j != nil && tc.jev
+			if tc.j.Capped(1000000) != wantCap {
+				t.Fatalf("cap=%v want=%v", tc.j.Capped(1000000), wantCap)
+			}
+		})
 	}
 }
 
@@ -158,6 +205,23 @@ func checkAssistantDefaults(t *testing.T) {
 			{Kind: "run", Target: []string{"theora", "task"}, Outside: true, Action: "ask"},
 			{Kind: "run", Target: []string{"theora", "task"}, Outside: false, Action: "ask"},
 		}}
+	for _, command := range []string{
+		"gh status",
+		"gh issue list", "gh issue view", "gh issue status",
+		"gh pr list", "gh pr view", "gh pr status", "gh pr diff", "gh pr checks",
+		"gh run list", "gh run view", "gh run watch",
+		"gh workflow list", "gh workflow view",
+		"gh search issues", "gh search prs", "gh search repos", "gh search code", "gh search commits",
+		"gh repo view", "gh repo list", "gh release list", "gh release view",
+		"gh label list", "gh extension list", "gh secret list", "gh variable list",
+		"gh issue create", "gh issue comment", "gh issue edit", "gh issue close", "gh issue reopen",
+		"gh pr create", "gh pr comment", "gh pr edit", "gh pr close", "gh pr reopen",
+		"gh pr review", "gh pr ready", "gh run rerun", "gh run cancel", "gh workflow run",
+	} {
+		for _, outside := range []bool{false, true} {
+			want.Rules = append(want.Rules, AssistantRule{Kind: "run", Target: strings.Fields(command), Outside: outside, Action: "allow"})
+		}
+	}
 	if got := DefaultAssistant(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("assistant defaults = %#v; want %#v", got, want)
 	}
@@ -340,19 +404,20 @@ func checkAssistantSave(t *testing.T) {
 
 func testAssistantSavedRules(t *testing.T, path string, original []byte) {
 	rule := AssistantRule{Kind: "send", Target: []string{"mail_send"}, Action: "allow"}
+	defaults := len(DefaultAssistant().Rules)
 	for i := 0; i < 2; i++ {
 		if err := AddAssistantRule(path, rule); err != nil {
 			t.Fatal(err)
 		}
 		checkAssistantFields(t, original, assistantData(t, path))
 	}
-	if a := loadAssistant(t, path); len(a.Rules) != 5 || !reflect.DeepEqual(a.Rules[4], rule) {
+	if a := loadAssistant(t, path); len(a.Rules) != defaults+1 || !reflect.DeepEqual(a.Rules[defaults], rule) {
 		t.Fatalf("duplicate rule or wrong target: %#v", a)
 	}
 	if err := SaveAssistantSettings(path, "  나래  ", "unrestricted", nil, 1, nil); err != nil {
 		t.Fatal(err)
 	}
-	if a := loadAssistant(t, path); len(a.Rules) != 5 || a.Name != "나래" || a.Mode != "unrestricted" || a.DetectThreshold != 1 || len(a.Folders) != 0 || strings.Contains(string(assistantData(t, path)), "  나래  ") {
+	if a := loadAssistant(t, path); len(a.Rules) != defaults+1 || a.Name != "나래" || a.Mode != "unrestricted" || a.DetectThreshold != 1 || len(a.Folders) != 0 || strings.Contains(string(assistantData(t, path)), "  나래  ") {
 		t.Fatalf("settings lost rules or were not updated: %#v", a)
 	}
 	checkAssistantFields(t, original, assistantData(t, path))

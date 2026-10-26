@@ -206,15 +206,13 @@ type Deps struct {
 	Hosting           Hosting
 	Pulls             Pulls
 	Judge             Judge
-	// Nil uses the default price and no cap.
-	JudgeSettings   *config.Judge
-	Provider        agent.Provider
-	ChatKeepMinutes func() int
-	Clock           Clock
-	Limits          Limits
-	Roles           Roles
-	Retro           config.Retro
-	RunAllow        [][]string
+	Provider          agent.Provider
+	ChatKeepMinutes   func() int
+	Clock             Clock
+	Limits            Limits
+	Roles             Roles
+	Retro             config.Retro
+	RunAllow          [][]string
 	// Version zero means no successfully loaded settings yet.
 	Reload                                                 func(context.Context) (Settings, uint64, error)
 	ProjectPath, Branch, RoleContractsDir, HarnessContract string
@@ -326,7 +324,7 @@ type Engine struct {
 	authNotified            map[int64]bool
 	judgeMu                 sync.Mutex
 	judgeStopped            bool   // a 401 stops judging until the key changes
-	judgeStoppedKey         string // judgeRevision at the 401
+	judgeStoppedKey         string // settings and credentials revision at the 401
 	judgeCapMonth           string // UTC month whose cap WARN was logged
 	stateMu                 sync.Mutex
 	state                   runState

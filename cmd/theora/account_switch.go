@@ -10,11 +10,15 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 // Selection and state changes hold the provider mutex; model, query, and refresh I/O do not (§8.4).
 // This request's attempted set is an account, or an account and model after a usage stop, even if a reset passes meanwhile (§8.4).
 func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
+	if ctx.Value(judgeRequestKey{}) != nil {
+		return p.judgeComplete(ctx, req)
+	}
 	if req.Refresh {
 		return p.refreshAccount(ctx, req)
 	}
@@ -115,6 +119,33 @@ func (p *fileProvider) refreshAccount(ctx context.Context, req codex.Request) (c
 	return result, err
 }
 
+type judgeRequestKey struct{}
+
+// Judging reads account eligibility but is not a turn of the account's conversation (§8.4).
+func (p *fileProvider) judgeComplete(ctx context.Context, req codex.Request) (codex.Response, error) {
+	file, key, _ := p.nextAccount(req.Provider, req.Model, nil)
+	if file == nil {
+		return codex.Response{}, codex.ErrNotLoggedIn
+	}
+	result, err := p.sendAccount(ctx, req, file, key, codex.TargetAccount{}, accountState{})
+	if result.Quota != nil {
+		p.saveQuota(context.WithoutCancel(ctx), key, *result.Quota)
+	}
+	var reached *codex.ErrQuotaReached
+	if errors.As(err, &reached) && (len(reached.Quota.Windows) > 0 || reached.Quota.CreditState != "") {
+		p.saveQuota(context.WithoutCancel(ctx), key, reached.Quota)
+	}
+	if err != nil {
+		var rejected *codex.ErrProviderRejected
+		revision := ""
+		if errors.As(err, &rejected) && rejected.AuthRevision != "" {
+			revision = judgeIdentity(&config.Judge{Provider: req.Provider, Model: req.Model}, rejected.AuthRevision)
+		}
+		err = keyedJudgeError{err: err, revision: revision}
+	}
+	return result, err
+}
+
 func appendFailed(tried []codex.Tried, result codex.Response) []codex.Tried {
 	if result.Status == "failed" {
 		tried = append(tried, codex.Tried{Provider: result.Provider, Model: result.Model, Account: result.Account, ErrorCode: result.ErrorCode, Usage: result.Usage})
@@ -158,7 +189,9 @@ func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file 
 	client, err := p.loadClient(req.Provider, file)
 	if err == nil {
 		p.updateUserAgent(ctx, req.Provider, file)
-		req = p.accountRequest(key, req)
+		if ctx.Value(judgeRequestKey{}) == nil {
+			req = p.accountRequest(key, req)
+		}
 	}
 	// Publish the destination cache record before switch INFO and wake I/O.
 	to := codex.TargetAccount{Provider: req.Provider, Model: req.Model, Account: key}

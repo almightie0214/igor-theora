@@ -93,7 +93,10 @@ func (u uicheck) command(ctx context.Context, a arguments, metadata gitMetadata)
 		if err != nil {
 			return u.skip(lines(), err.Error())
 		}
-		u.judge = runJudge(cfg).(liveJudge)
+		u.judge = liveJudge{dir: settingsDir(), settings: judgeSettings(cfg.Judge), http: u.judge.http}
+		if !u.judge.Supports("uicheck") {
+			return u.skip(lines(), "판정 방식이 화면 판정을 하지 않음")
+		}
 		if u.browser == "" {
 			u.browser = uicheckBrowser()
 		}
@@ -163,6 +166,9 @@ func (u uicheck) run(ctx context.Context) (int, error) {
 func (u uicheck) judgeRun(ctx context.Context, s *store.Store, project string, fixture uicheckFixture, captures string, started time.Time) (int, error) {
 	pngs, values, tokens := []string{}, []uicheckValue{}, 0
 	lines := func() []string { return u.reportLines(values, len(pngs), tokens, time.Since(started)) }
+	if !u.judge.Supports("uicheck") {
+		return u.skip(lines(), "판정 방식이 화면 판정을 하지 않음")
+	}
 	if !u.judge.Ready() {
 		return u.skip(lines(), "judge off")
 	}
@@ -423,6 +429,9 @@ func (u uicheck) calibrateRun(ctx context.Context, s *store.Store, project strin
 	samples := map[string]*uicheckSamples{}
 	for _, q := range u.questions {
 		samples[q.ID] = &uicheckSamples{}
+	}
+	if !u.judge.Supports("uicheck") {
+		return u.skip(u.calibrateLines(samples, 0), "판정 방식이 화면 판정을 하지 않음")
 	}
 	if !u.judge.Ready() {
 		return u.skip(u.calibrateLines(samples, 0), "judge off")

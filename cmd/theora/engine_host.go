@@ -67,7 +67,6 @@ type engineHost struct {
 	settingsMu       sync.RWMutex
 	settings         engine.Settings
 	version          uint64
-	cfg              config.Config
 	shared           []byte
 	reader           *settingsReader
 	stateMu          sync.Mutex
@@ -147,13 +146,13 @@ func (h *engineHost) loadSettings(ctx context.Context) error {
 		return err
 	}
 	if h.version == 0 {
-		h.judge = runJudge(h.reader.cfg)
+		h.judge = liveJudge{dir: settingsDir(), read: h.reader.judgeSettings, provider: h.provider}
 	}
 	h.settingsMu.Lock()
 	h.settings, h.version = settings, version
 	h.slots.setLimit(settings.Limits.MaxParallelTasks)
 	h.settingsMu.Unlock()
-	h.cfg, h.shared = h.reader.cfg, h.reader.shared
+	h.shared = h.reader.shared
 	return nil
 }
 
@@ -281,7 +280,6 @@ func (h *engineHost) enter(ctx context.Context, key string, entry projectEntry) 
 	if err != nil {
 		return nil, err
 	}
-	cfg.Judge = h.cfg.Judge
 	deps, close, err := h.build(ctx, cfg, h.logger.With("project", entry.Path))
 	if err != nil {
 		return nil, err

@@ -27,8 +27,11 @@
 | `lockup-light.svg` / `lockup-dark.svg` | 가로 로고 (흰 배경 / 어두운 배경) |
 | `icon.svg` / `icon-dark.svg` | 앱 아이콘 (흰 타일 / 검은 타일) |
 | `mark.svg` / `mark-dark.svg` | 타일 없는 `i/t` 마크 (밝은 배경 / 어두운 배경) |
-| `icon-{16,32,48,64,180,192,512}.png` | 래스터 아이콘. 180은 apple-touch-icon, 192·512는 PWA용 |
-| `favicon.ico` | 16·32·48px 파비콘 |
+| `icon-{16,20,24,30,32,36,40,48,64}.png` | 작은 크기 아이콘. 줄인 그림이 아니라 그 크기에서 획을 굵게 따로 그렸다 |
+| `icon-{180,192,256,512}.png` | 큰 아이콘. 180은 apple-touch-icon, 192·256·512는 설치 앱용 |
+| `favicon.ico` | 16~64·256px를 담은 파비콘·Windows 아이콘 |
 | `values.json` | 튜너 값. 이 값으로 위 파일을 그대로 다시 만들 수 있다 |
+
+PNG의 투명 픽셀은 흰색 바탕색으로 두어 Windows·브라우저가 줄여도 모서리가 회색으로 번지지 않는다. 앱은 `icon-*.png` 전부를 `cmd/theora/brand/`에 같은 바이트로 복사해 내장한다(파비콘·홈 화면·설치 앱·Windows 바로가기와 작업 표시줄·트레이, 접힌 콘솔 사이드바 로고). 펼친 콘솔 사이드바는 `lockup-light.svg`를 `cmd/theora/console/index.html`에 그대로 넣고(`xmlns`만 뺌), 콘솔 CSS가 `theora` 여섯 글자만 테마 본문색 쪽으로 다시 칠한다. 로고를 바꾸면 이 사본들도 함께 바꾼다. 테스트가 사본이 원본과 같은지 확인한다.
 
 시안 과정은 `../logo-concepts*/` 폴더에 있다.

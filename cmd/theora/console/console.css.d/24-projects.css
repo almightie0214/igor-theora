@@ -4,7 +4,7 @@
 .project-table small{white-space:nowrap}
 .project-table td:first-child>small{display:inline;color:var(--muted);margin-left:6px}
 .project-engine-state>small,.project-goal-state>small{display:inline;margin-left:6px}
-.goal-title{height:auto;max-width:100%;padding:0;border:0;background:transparent;color:var(--accent-text);font-weight:600;text-align:left;text-decoration:none}
+.goal-title{height:auto;max-width:100%;padding:0;border:0;background:transparent;color:var(--p-link-text);font-weight:600;text-align:left;text-decoration:none}
 .project-table th,.goal-table th,.usage-table th{height:32px}
 .goal-table{table-layout:fixed}
 .quota-line{display:flex;align-items:center;gap:8px;margin:8px 0;white-space:nowrap}
@@ -12,14 +12,14 @@
 .quota-line .quota-mark{flex:none;width:5em;min-width:0;overflow:hidden}
 tr[data-project]{cursor:pointer}
 tr[data-project]:hover{background:var(--bg-hover)}
-#page-detail{flex:0 0 var(--panel-width,50%);width:var(--panel-width,50%);min-width:420px;min-height:0;max-height:100%;border-left:1px solid var(--line);overflow:auto;background:var(--bg);padding:12px 16px 24px}
+#page-detail{flex:0 0 var(--panel-width,50%);width:var(--panel-width,50%);min-width:420px;min-height:0;max-height:100%;border-left:1px solid var(--p-detail-line);overflow:auto;background:var(--p-detail-bg);padding:12px 16px 24px}
 #page-detail .detail-head>.detail-toolbar{float:right}
 .project-heading .detail-title-line{display:block}
 #page-detail.expanded{flex:1 1 100%;width:100%;min-width:0}
 #stage:has(#page-detail.expanded:not([hidden])) #content-wrap{display:none}
 .panel-tabs{display:flex;gap:16px;border-bottom:1px solid var(--line);margin:8px 0 12px}
 .panel-tabs button{border:0;border-radius:0;background:transparent;color:var(--muted);height:auto;padding:8px 0}
-.panel-tabs .active{color:var(--text);font-weight:600;background:var(--bg-active)}
+.panel-tabs .active{color:var(--p-tab-on-text);font-weight:600;background:var(--p-tab-on-bg)}
 .quota-analysis{margin:20px 0}
 .quota-analysis .row{justify-content:space-between}
 .quota-analysis strong{font-size:28px}

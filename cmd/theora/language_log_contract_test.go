@@ -120,7 +120,8 @@ func checkLanguageLogUsage(t *testing.T, home string) {
 	if err := lang.Save(home, "en"); err != nil {
 		t.Fatal(err)
 	}
-	judge := &config.Judge{URL: "http://judge.invalid"}
+	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"language-test-key"}`)
+	judge := &config.Judge{Provider: "typesafe", Model: "jev-preview"}
 	view, err := judgeView(t.Context(), s, judge, dir, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	if err != nil || view == nil || view["status"] != "정상" {
 		t.Fatal(view, err)

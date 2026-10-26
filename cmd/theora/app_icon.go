@@ -1,47 +1,45 @@
 package main
 
 import (
-	"bytes"
+	"embed"
 	"encoding/binary"
-	"image"
-	"image/color"
-	"image/png"
+	"fmt"
 )
 
+// brandIcons holds the i/t app icon from docs/brand/logo, one PNG per served size.
+// Small sizes are drawn with heavier strokes, so each size is its own file rather than a resize.
+//
+//go:embed brand/icon-*.png
+var brandIcons embed.FS
+
+// appIconSizes are the embedded sizes, smallest first.
+var appIconSizes = []int{16, 20, 24, 30, 32, 36, 40, 48, 64, 180, 192, 256, 512}
+
+// appICOSizes cover the shortcut and taskbar sizes Windows uses at 100% to 200% scale,
+// so it picks an exact size instead of shrinking a nearby one.
+var appICOSizes = []int{16, 20, 24, 30, 32, 36, 40, 48, 64, 256}
+
 func appIcon(size int) ([]byte, error) {
-	picture := image.NewNRGBA(image.Rect(0, 0, size, size))
-	radius := size / 5
-	for y := 0; y < size; y++ {
-		for x := 0; x < size; x++ {
-			dx := max(radius-x, 0, x-(size-1-radius))
-			dy := max(radius-y, 0, y-(size-1-radius))
-			if dx*dx+dy*dy <= radius*radius {
-				picture.SetNRGBA(x, y, color.NRGBA{R: 0x5b, G: 0x5b, B: 0xd6, A: 255})
-			}
-			bar := x >= size/4 && x < size*3/4 && y >= size/4 && y < size*3/8
-			stem := x >= size*7/16 && x < size*9/16 && y >= size/4 && y < size*3/4
-			if bar || stem {
-				picture.SetNRGBA(x, y, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
-			}
-		}
-	}
-	var output bytes.Buffer
-	err := png.Encode(&output, picture)
-	return output.Bytes(), err
+	return brandIcons.ReadFile(fmt.Sprintf("brand/icon-%d.png", size))
 }
 
 func appICO() ([]byte, error) {
-	data, err := appIcon(32)
-	if err != nil {
-		return nil, err
-	}
-	header := make([]byte, 22)
+	header := make([]byte, 6+16*len(appICOSizes))
 	binary.LittleEndian.PutUint16(header[2:], 1)
-	binary.LittleEndian.PutUint16(header[4:], 1)
-	header[6], header[7] = 32, 32
-	binary.LittleEndian.PutUint16(header[10:], 1)
-	binary.LittleEndian.PutUint16(header[12:], 32)
-	binary.LittleEndian.PutUint32(header[14:], uint32(len(data)))
-	binary.LittleEndian.PutUint32(header[18:], uint32(len(header)))
-	return append(header, data...), nil
+	binary.LittleEndian.PutUint16(header[4:], uint16(len(appICOSizes)))
+	var images []byte
+	for i, size := range appICOSizes {
+		data, err := appIcon(size)
+		if err != nil {
+			return nil, err
+		}
+		entry := header[6+16*i:]
+		entry[0], entry[1] = byte(size%256), byte(size%256) // 0 means 256
+		binary.LittleEndian.PutUint16(entry[4:], 1)
+		binary.LittleEndian.PutUint16(entry[6:], 32)
+		binary.LittleEndian.PutUint32(entry[8:], uint32(len(data)))
+		binary.LittleEndian.PutUint32(entry[12:], uint32(len(header)+len(images)))
+		images = append(images, data...)
+	}
+	return append(header, images...), nil
 }

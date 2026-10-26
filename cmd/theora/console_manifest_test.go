@@ -3,9 +3,14 @@ package main
 import (
 	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -23,7 +28,8 @@ func TestConsoleAppManifest(t *testing.T) {
 			method, url string
 			status      int
 		}{
-			{"GET", "http://127.0.0.1:7470/icon-64.png", 404},
+			{"GET", "http://127.0.0.1:7470/icon-100.png", 404},
+			{"GET", "http://127.0.0.1:7470/icon-032.png", 404},
 			{"POST", "http://127.0.0.1:7470/manifest.webmanifest", 405},
 			{"POST", "http://127.0.0.1:7470/icon-192.png", 405},
 			{"GET", "http://foreign.test:7470/manifest.webmanifest", 403},
@@ -75,20 +81,48 @@ func checkConsoleAppManifest(t *testing.T, h http.Handler, base string) {
 	if len(manifest.DisplayOverride) != 1 || manifest.DisplayOverride[0] != "window-controls-overlay" {
 		t.Fatalf("display_override: %q", manifest.DisplayOverride)
 	}
-	if len(manifest.Icons) != 2 {
-		t.Fatalf("icons: %+v", manifest.Icons)
-	}
-	sizes := map[string]int{"192x192": 192, "512x512": 512}
+	var listed []int
 	for _, icon := range manifest.Icons {
-		n := sizes[icon.Sizes]
-		if n == 0 || icon.Type != "image/png" || icon.Purpose != "any" {
-			t.Fatalf("icon: %+v", icon)
-		}
-		checkConsoleAppPNG(t, h, base+icon.Src, n)
-		delete(sizes, icon.Sizes)
+		listed = append(listed, checkConsoleAppIcon(t, h, base, icon.Src, icon.Sizes, icon.Type, icon.Purpose))
+	}
+	if want := slices.DeleteFunc(slices.Clone(appIconSizes), func(n int) bool { return n == 180 }); !slices.Equal(listed, want) {
+		t.Fatalf("manifest icons %v, want %v", listed, want)
 	}
 	checkConsoleAppPNG(t, h, base+"/icon-180.png", 180)
 	checkConsoleAppHead(t, h, base, manifest.ThemeColor)
+	checkConsoleSidebarLockup(t, h, base)
+}
+
+// checkConsoleSidebarLockup checks that the sidebar draws docs/brand/logo/lockup-light.svg as is
+// (inline HTML takes the SVG namespace without xmlns, which the offline asset check forbids),
+// with the six letters the console CSS recolors one by one.
+func checkConsoleSidebarLockup(t *testing.T, h http.Handler, base string) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "brand", "logo", "lockup-light.svg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, art, _ := strings.Cut(strings.TrimSpace(string(data)), ">")
+	_, letters, _ := strings.Cut(art, "<g transform=")
+	if strings.Count(letters, "<path ") != 6 {
+		t.Fatalf("lockup letters: %d paths, want 6", strings.Count(letters, "<path "))
+	}
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, httptest.NewRequest("GET", base+"/", nil))
+	opening := `<svg class="lockup" viewBox="-4.63 28.62 168.44 49.16" role="img" aria-label="Theora">`
+	if !strings.Contains(out.Body.String(), `<a class="brand" href="/tasks">`) || !strings.Contains(out.Body.String(), opening+art) {
+		t.Fatal("sidebar brand does not draw docs/brand/logo/lockup-light.svg")
+	}
+}
+
+// checkConsoleAppIcon checks one manifest icon entry and the PNG it serves, returning its size.
+func checkConsoleAppIcon(t *testing.T, h http.Handler, base, src, sizes, kind, purpose string) int {
+	n := 0
+	if _, err := fmt.Sscanf(sizes, "%dx%d", &n, &n); err != nil || sizes != fmt.Sprintf("%dx%d", n, n) ||
+		src != fmt.Sprintf("/icon-%d.png", n) || kind != "image/png" || purpose != "any" {
+		t.Fatalf("icon: %s %s %s %s", src, sizes, kind, purpose)
+	}
+	checkConsoleAppPNG(t, h, base+src, n)
+	return n
 }
 
 func checkConsoleAppPNG(t *testing.T, h http.Handler, url string, size int) {
@@ -151,7 +185,7 @@ func checkConsoleAppHead(t *testing.T, h http.Handler, base, theme string) {
 	if theme == "" {
 		t.Fatal("manifest theme is missing")
 	}
-	for key, want := range map[string]string{"manifest": "/manifest.webmanifest", "apple-touch-icon": "/icon-180.png", "theme-color": theme} {
+	for key, want := range map[string]string{"manifest": "/manifest.webmanifest", "icon": "/icon-64.png", "apple-touch-icon": "/icon-180.png", "theme-color": theme} {
 		if found[key] != want {
 			t.Fatalf("head %s: got %q, want %q", key, found[key], want)
 		}

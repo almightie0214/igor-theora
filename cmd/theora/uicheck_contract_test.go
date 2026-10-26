@@ -28,6 +28,7 @@ func TestUICheck(t *testing.T) {
 	t.Run("ScreensAndQuestions", caseUICheckScreens)
 	t.Run("Verdict", caseUICheckVerdict)
 	t.Run("JudgeOff", caseUICheckJudgeOff)
+	t.Run("UnsupportedJudge", caseUICheckUnsupportedJudge)
 	t.Run("CaptureFailure", caseUICheckCaptureFailure)
 	t.Run("LateCaptureFailure", caseUICheckLateCaptureFailure)
 	t.Run("JudgeError", caseUICheckJudgeError)
@@ -97,12 +98,13 @@ type uicheckHarness struct {
 func newUICheckHarness(t *testing.T, out string) *uicheckHarness {
 	h := &uicheckHarness{out: &bytes.Buffer{}, score: func(bool) float64 { return 0.1 }}
 	h.serverURL = h.serve(t)
+	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"test-key"}`)
 	h.check = uicheck{
 		out:       out,
 		evidence:  t.TempDir(),
 		questions: uicheckTestQuestions(),
 		stdout:    h.out,
-		judge:     liveJudge{dir: settingsDir(), settings: &config.Judge{Provider: "typesafe", Model: "jev-preview", URL: h.serverURL}},
+		judge:     liveJudge{dir: settingsDir(), settings: &config.Judge{Provider: "typesafe", Model: "jev-preview"}, http: judgeTestHTTP(h.serverURL)},
 	}
 	h.check.capture = h.capture
 	return h
@@ -289,6 +291,27 @@ func caseUICheckVerdict(t *testing.T) {
 				t.Fatalf("%s: disabled answer not reported without a mark: %q", c.name, h.out)
 			}
 		})
+	}
+}
+
+func caseUICheckUnsupportedJudge(t *testing.T) {
+	for _, mode := range []string{"local", "chat"} {
+		for _, calibrate := range []bool{false, true} {
+			t.Run(fmt.Sprint(mode, calibrate), func(t *testing.T) {
+				testHome(t)
+				h := newUICheckHarness(t, t.TempDir())
+				h.check.calibrate = calibrate
+				h.check.judge.settings = &config.Judge{Provider: "codex", Model: "cheap"}
+				if mode == "local" {
+					h.check.judge.settings = &config.Judge{Provider: "typesafe", Model: "local", URL: h.serverURL}
+				}
+				code, err := h.check.run(context.Background())
+				if code != 0 || err != nil || len(h.seen()) != 0 || h.captured() != 0 || !strings.Contains(h.out.String(), "uicheck: SKIPPED 판정 방식이 화면 판정을 하지 않음") {
+					t.Fatal(code, err, h.out.String(), h.seen())
+				}
+				uicheckCheckSkipReport(t, h)
+			})
+		}
 	}
 }
 
@@ -586,7 +609,7 @@ func caseUICheckHomeSource(t *testing.T) {
 	}{
 		{"judge", false, true, true, 4},
 		{"calibrate", true, true, true, 18},
-		{"URL without key", false, false, true, 4},
+		{"URL without key", false, false, true, 0},
 		{"disabled", false, true, false, 0},
 	} {
 		t.Run(row.name, func(t *testing.T) {
@@ -595,13 +618,19 @@ func caseUICheckHomeSource(t *testing.T) {
 			h.check.browser, h.check.calibrate = "fake-browser", row.calibrate
 			project, source := t.TempDir(), settingsDir()
 			writeTestFile(t, projectConfigPath(project), `{}`)
+			judgeURL := ""
+			if !row.key {
+				judgeURL = h.serverURL
+			}
 			writeTestFile(t, settingsPath(), string(mustJSON(t, map[string]any{
-				"judge":     map[string]any{"provider": "typesafe", "model": "home-judge", "url": h.serverURL},
+				"judge":     map[string]any{"provider": "typesafe", "model": "home-judge", "url": judgeURL},
 				"assistant": map[string]any{"name": "HOME-PRIVATE", "mode": "sandbox", "detect_threshold": 0.65},
 			})))
 			writeTestFile(t, settingsFileIn("judge.json"), fmt.Sprintf(`{"enabled":%t}`, row.enabled))
 			if row.key {
 				writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"initial-key"}`)
+			} else {
+				designOK(t, os.Remove(settingsFileIn("typesafe-auth.json")))
 			}
 			writeTestFile(t, settingsFileIn("coral-auth.json"), `{"provider":"coral","api_key":"HOME-PRIVATE-account"}`)
 			registry, err := projectRegistryFile()
@@ -643,7 +672,7 @@ func caseUICheckHomeSource(t *testing.T) {
 					t.Fatal("judge did not use the source configuration and current key", request)
 				}
 			}
-			if strings.Contains(h.out.String(), "SKIPPED") != !row.enabled {
+			if strings.Contains(h.out.String(), "SKIPPED") != (!row.enabled || !row.key) {
 				t.Fatal(h.out.String())
 			}
 		})

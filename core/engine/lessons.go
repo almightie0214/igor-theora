@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
@@ -160,11 +161,11 @@ func (e *Engine) pickLessons(ctx context.Context, a *attemptState, role, intro s
 	} else if a.judgeInput.inputError() != nil {
 		given.Selection, given.Error = "input_error", a.judgeInput.err.Error()
 		err = errors.New("input_error")
-	} else if !e.judgeReady() {
-		err = ErrJudgeOff
 	} else if len(types) > 0 {
 		given.Selection = "below_threshold"
 		given.Scores, err = e.lessonScores(ctx, a, types, given)
+	} else if !e.judgeReady() {
+		err = ErrJudgeOff
 	}
 	if err != nil {
 		given.Fallback = err.Error()
@@ -224,11 +225,11 @@ func (e *Engine) lessonScores(ctx context.Context, a *attemptState, types []less
 	bounded, cancel := e.deps.Clock.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	var answers map[string]float64
-	err := e.judgeCall(bounded, "lessons", a.task.GoalID, a.task.ID, a.runID, func(ctx context.Context) (codex.JudgeUsage, error) {
+	err := e.judgeCall(bounded, "lessons", a.task.GoalID, a.task.ID, a.runID, func(ctx context.Context, judge Judge, settings *config.Judge) (codex.JudgeUsage, error) {
 		var usage codex.JudgeUsage
 		var err error
-		given.Input = e.judgeCallInput(a, questions)
-		answers, usage, err = e.deps.Judge.Nouls(ctx, given.Input.State, questions)
+		given.Input = e.judgeCallInput(a, questions, settings)
+		answers, usage, err = judge.Nouls(ctx, given.Input.State, questions)
 		given.Requests, given.InputTokens = usage.Requests, usage.InputTokens
 		if ctx.Err() != nil || e.deps.Clock.Now().Sub(start) >= 60*time.Second {
 			return usage, fmt.Errorf("selection exceeded 60 seconds")

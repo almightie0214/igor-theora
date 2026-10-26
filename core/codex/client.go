@@ -3,6 +3,7 @@ package codex
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -104,7 +105,7 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 		if err == nil && resp.StatusCode == http.StatusUnauthorized {
 			if sent.apiKey != "" {
 				closeResponse(resp)
-				return Response{}, &ErrProviderRejected{Status: 401, Body: sent.provider + " API key rejected"}
+				return Response{}, &ErrProviderRejected{Status: 401, Body: sent.provider + " API key rejected", AuthRevision: sent.revision()}
 			}
 			if !refreshed && !req.Refresh {
 				resp.Body.Close()
@@ -129,10 +130,22 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 				total.Windows = append([]QuotaWindow(nil), seen.Windows...)
 				result.Quota = &total
 			}
-			return result, done
+			return result, authRejection(done, sent)
 		}
 		retries++
 	}
+}
+
+func (v authValues) revision() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(v.apiKey+"\x00"+v.access)))
+}
+
+func authRejection(err error, sent authValues) error {
+	var rejected *ErrProviderRejected
+	if errors.As(err, &rejected) && rejected.Status == http.StatusUnauthorized {
+		rejected.AuthRevision = sent.revision()
+	}
+	return err
 }
 
 func closeResponse(resp *http.Response) {

@@ -1,8 +1,15 @@
 package main
 
-import "net/http"
+import (
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+)
 
-const consoleAppManifest = `{
+// The manifest lists every embedded size but the apple-touch one, so browsers that build
+// taskbar and shortcut icons from it pick a drawn size instead of shrinking a large one.
+var consoleAppManifest = fmt.Sprintf(`{
   "name": "Theora",
   "short_name": "Theora",
   "id": "/",
@@ -12,20 +19,24 @@ const consoleAppManifest = `{
   "display_override": ["window-controls-overlay"],
   "background_color": "#ffffff",
   "theme_color": "#ffffff",
-  "icons": [
-    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
-  ]
-}`
+  "icons": [%s]
+}`, consoleAppManifestIcons())
+
+func consoleAppManifestIcons() string {
+	var icons []string
+	for _, size := range appIconSizes {
+		if size != 180 {
+			icons = append(icons, fmt.Sprintf(`{"src": "/icon-%d.png", "sizes": "%dx%d", "type": "image/png", "purpose": "any"}`, size, size, size))
+		}
+	}
+	return strings.Join(icons, ", ")
+}
 
 func consoleAppIconSize(path string) int {
-	switch path {
-	case "/icon-180.png":
-		return 180
-	case "/icon-192.png":
-		return 192
-	case "/icon-512.png":
-		return 512
+	for _, size := range appIconSizes {
+		if path == "/icon-"+strconv.Itoa(size)+".png" {
+			return size
+		}
 	}
 	return 0
 }
