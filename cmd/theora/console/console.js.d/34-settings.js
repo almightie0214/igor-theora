@@ -141,10 +141,16 @@ function rememberJudgeForm() {
  [...body.querySelectorAll(settingsFormField)].forEach((node,i)=>{if(form.contains(node))state.settingsDrawn[i]=values[i];});
 }
 onAction('judge-settings-cancel', async ()=>{
- const form=$('judge-settings'),before=JSON.stringify(settingsFormValues(form));
- const data=await get('/api/settings'),j=data.judge;
- if($('judge-settings')!==form||JSON.stringify(settingsFormValues(form))!==before)return;
- state.saveDrafts.delete('judge-settings');state.saveQueue.delete('judge-settings');state.saveMarks.delete('judge-settings');state.settings.judge=j;
+ const form=$('judge-settings'),before=JSON.stringify(settingsFormValues(form)),revision=form.dataset.revision;
+ const settings=state.settings,settingsRevision=settings.revision,serial=state.settingsSerial;
+ const data=await get('/api/settings');
+ if($('judge-settings')!==form||JSON.stringify(settingsFormValues(form))!==before||form.dataset.revision!==revision||state.settings!==settings||state.settings.revision!==settingsRevision||state.settingsSerial!==serial)return;
+ // Accept one full snapshot and invalidate reads that began before this cancel.
+ state.settingsSerial++;
+ state.saveDrafts.delete('judge-settings');state.saveQueue.delete('judge-settings');state.saveMarks.delete('judge-settings');
+ data.savedModels=data.models;applySettingsDrafts(data);state.settings=data;
+ if(state.models)data.models=state.models;
+ const j=data.judge;
  $('judge-mode').value=j.mode;$('judge-url').value=j.url;$('judge-model').value=j.mode==='local'?j.model:'';
  const select=$('judge-chat-model');select.dataset.current=j.mode==='chat'?j.provider+':'+j.model:'';
  select.innerHTML=V.judgeModels(state.models,state.settings.accounts,select.dataset.current);select.value=select.dataset.current;

@@ -120,7 +120,7 @@ async function openAccounts(){await move('/settings/accounts');await run('refres
 async function installSettings(){run(`
  const settingsFetch=fetch, settingsPosts=[], settingsReplies=[], settingsReads=[], settingsTimers=new Map();let settingsTimerID=0,settingsTick=0;
  setTimeout=(fn,ms)=>{const id=++settingsTimerID;settingsTimers.set(id,{fn,at:settingsTick+ms});return id;};clearTimeout=id=>settingsTimers.delete(id);
- let settingsHold=false,settingsRelease,settingsStatus=200,settingsRoleError='roles.implementer[0]: invalid model',settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,modelsFail=false,settingsReadHold=false,settingsReadRelease,cacheReads=[],cacheHold=false,cachePending=[],cacheFail=false,cacheEmpty=false,cacheSince='2026-10-20T00:00:00Z',cacheTag=0;
+ let settingsHold=false,settingsRelease,settingsJudgeReplyHold=false,settingsJudgeReplyRelease,settingsStatus=200,settingsRoleError='roles.implementer[0]: invalid model',settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,modelsFail=false,settingsReadHold=false,settingsReadRelease,cacheReads=[],cacheHold=false,cachePending=[],cacheFail=false,cacheEmpty=false,cacheSince='2026-10-20T00:00:00Z',cacheTag=0;
  let measureHold=false,measureRelease,measureReply={};
  const measure={reply:value=>measureReply=value,hold:on=>{measureHold=on;}};
  // Each read carries the tag from when it started, so a test can tell which reply painted.
@@ -173,10 +173,12 @@ async function installSettings(){run(`
    }
    if(status===200&&url.pathname==='/judge/enabled')settingsServer.judge.enabled=body.enabled;
    const j=settingsJudgeState();
-   settingsReplies.push(status);settingsServer.revision='r'+(++settingsRevision);
-   return {ok:status===200,status,text:async()=>JSON.stringify(status===200?{revision:settingsServer.revision,roles:settingsServer.roles,roles_inherited:settingsServer.roles_inherited,...(url.pathname==='/judge/settings'?{judge:j}:{})}:{error:url.pathname==='/settings/roles'?settingsRoleError:'test refusal'})};
+   settingsReplies.push(status);if(status===200)settingsServer.revision='r'+(++settingsRevision);
+   const result=JSON.stringify(status===200?{revision:settingsServer.revision,roles:settingsServer.roles,roles_inherited:settingsServer.roles_inherited,...(url.pathname==='/judge/settings'?{judge:j}:{})}:{error:url.pathname==='/settings/roles'?settingsRoleError:'test refusal'});
+   if(url.pathname==='/judge/settings'&&status===200&&settingsJudgeReplyHold)await new Promise(resolve=>settingsJudgeReplyRelease=resolve);
+   return {ok:status===200,status,text:async()=>result};
   }
-  if(url.pathname==='/api/settings'){settingsReads.push(url.pathname+url.search);if(settingsReadHold)await new Promise(resolve=>settingsReadRelease=resolve);settingsJudgeState();return reply(settingsServer);}
+  if(url.pathname==='/api/settings'){settingsReads.push(url.pathname+url.search);settingsJudgeState();const snapshot=JSON.parse(JSON.stringify(settingsServer));if(settingsReadHold)await new Promise(resolve=>settingsReadRelease=resolve);return reply(snapshot);}
   if(url.pathname==='/api/settings/models'){const fail=modelsFail;modelsReads++;if(modelsHold)await new Promise(resolve=>modelsRelease=resolve);if(fail)throw new Error('model list unavailable');return reply(modelCatalog);}
   if(url.pathname==='/api/settings/cache'){
    const request={tag:cacheTag,fail:cacheFail,body:cacheServer(cacheTag)};cacheReads.push(url.search);

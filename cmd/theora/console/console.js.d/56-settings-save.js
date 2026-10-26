@@ -78,20 +78,26 @@ async function sendSettings() {
  const payload=state.saveDrafts.get(kind);
  if(['retro','models'].includes(kind)&&!payload.revision)payload.revision=state.settings.revision;
  if(kind.startsWith('role:'))state.saveMarks.set(kind,{...state.saveMarks.get(kind),sent:payload.entries.map(r=>({...r}))});
+ // The form and the latest settings read can have different revision baselines.
+ const sentRevision=payload.revision||state.settings.revision;
  saveMark(kind,'saving');
  try {
   const path=kind.startsWith('role:')?'/settings/roles':kind==='judge-settings'?'/judge/settings':kind==='judge'?'/judge/enabled':kind.startsWith('credits:')?'/provider/credits':'/settings/'+kind;
   const result=await post(path,['retro','models'].includes(kind)?{revision:state.settings.revision,...payload}:payload);
   if(result.status===200) {
    const beforeRoles=state.settings.roles;
+   const form=$('judge-settings'),sameForm=form?.dataset.revision===sentRevision,sameSettings=state.settings.revision===sentRevision;
    if(result.revision){
-    if($('judge-settings')?.dataset.revision===state.settings.revision)$('judge-settings').dataset.revision=result.revision;
+    if(sameForm)form.dataset.revision=result.revision;
     const draft=state.saveDrafts.get('judge-settings');
-    if(draft?.revision===state.settings.revision)draft.revision=result.revision;
-    state.settings.revision=result.revision;
+    if(draft&&draft!==payload&&draft.revision===sentRevision)draft.revision=result.revision;
+    if(sameSettings)state.settings.revision=result.revision;
    }
    const judge=result.judge||(kind==='judge'?(await get('/api/settings')).judge:null);
-   if(judge){state.settings.judge=judge;if($('judge-state'))$('judge-state').innerHTML=V.judgeState(judge);}
+   if(judge){
+    if(kind!=='judge-settings'||sameSettings)state.settings.judge=judge;
+    if((kind!=='judge-settings'||sameForm)&&$('judge-state'))$('judge-state').innerHTML=V.judgeState(judge);
+   }
    if(kind==='models'){
     const beforeSaved=state.settings.savedModels;
     state.settings.savedModels=Object.fromEntries(V.providers().map(p=>p.id).map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));

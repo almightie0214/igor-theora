@@ -200,3 +200,69 @@ console.log('PASS settings behavior: account states/escape, chip matrix, lazy mo
  assert.match($('judge-model-note').textContent,/연결된 계정/);assert.deepEqual(sent(),[]);
  console.log('PASS judge model routes: default, explicit and fallback account forms use connected candidates; selection, focus, failures and late replies are kept across mode and tab changes');
 }
+
+{
+ await move('/settings/execution');
+ run('settingsStatus=200;settingsServer.revision="initial-r0";settingsServer.judge={...settingsServer.judge,key:true,enabled:true,mode:"jev",provider:"typesafe",model:"jev-preview",url:""};state.settingsDirty=true;state.settingsSerial++');
+ await move('/settings/accounts');await run('refresh(true)');await flush();
+ const form=$('judge-settings'),key=$('judge-key-input');key.value='unsent-key';
+ run('settingsServer.revision="external-r1";settingsServer.limits.max_parallel_tasks=7');
+ judge().querySelector('[data-action="judge-settings-cancel"]').click();await flush();
+ assert.equal(form.dataset.revision,'external-r1');
+ choose('local');$('judge-url').value='http://127.0.0.1:9000/v1/systemone';$('judge-model').value='first';clearSent();
+ judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ const firstRevision=run('settingsServer.revision');
+ assert.equal(sent()[0].body.revision,'external-r1');
+ assert.equal(form.dataset.revision,firstRevision,'a successful save did not advance its form baseline');
+ assert.equal(run('state.settings.limits.max_parallel_tasks'),7,'cancel lost other settings in the accepted snapshot');
+ $('judge-model').value='second';judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ assert.equal(sent()[1].body.revision,firstRevision);assert.equal(run('settingsReplies.at(-1)'),200);
+ assert.equal($('judge-key-input')===key,true);assert.equal(key.value,'unsent-key');assert.equal($('judge-model').value,'second');
+
+ const formRevision=form.dataset.revision;
+ run('settingsServer.revision="other-observed"');await run('refresh(true)');await flush();
+ assert.equal(run('state.settings.revision'),'other-observed');assert.equal(form.dataset.revision,formRevision);
+ run('settingsServer.revision='+JSON.stringify(formRevision));clearSent();$('judge-model').value='form-only';
+ judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ const formSuccess=run('settingsServer.revision');
+ assert.equal(form.dataset.revision,formSuccess,'form did not follow its own successful base');
+ assert.equal(run('state.settings.revision'),'other-observed','save replaced another observed revision');
+ $('judge-model').value='form-next';judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ assert.equal(sent().at(-1).body.revision,formSuccess);assert.equal(run('settingsReplies.at(-1)'),200);assert.equal(key.value,'unsent-key');
+
+ const retryRevision=form.dataset.revision;run('settingsStatus=400');$('judge-model').value='retry-model';
+ judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ assert.match($('judge-settings').querySelector('.model-error').textContent,/test refusal/);assert.equal(key.value,'unsent-key');
+ run('settingsStatus=200');clearSent();$('judge-settings').querySelector('[data-action="settings-retry"]').click();await flush();await save();
+ assert.equal(sent()[0].body.revision,retryRevision);assert.equal(run('settingsReplies.at(-1)'),200);
+ assert.equal(form.dataset.revision,run('settingsServer.revision'));assert.equal(key.value,'unsent-key');
+
+ clearSent();run('settingsHold=true');$('judge-model').value='in-flight';judge().querySelector('[data-action="judge-settings-save"]').click();
+ const inFlight=run('clearTimeout(state.saveTimer);state.saveTimer=null;flushSettings()');await flush();
+ $('judge-model').value='queued';judge().querySelector('[data-action="judge-settings-save"]').click();
+ run('settingsHold=false;settingsRelease()');await inFlight;await flush();const accepted=run('settingsServer.revision');await save();
+ assert.equal(sent().length,2);assert.equal(sent()[1].body.revision,accepted,'queued draft did not follow its successful predecessor');
+ assert.equal(run('settingsReplies.at(-1)'),200);assert.equal(key.value,'unsent-key');
+
+ clearSent();run('settingsJudgeReplyHold=true');$('judge-model').value='old-save';judge().querySelector('[data-action="judge-settings-save"]').click();
+ const delayedSave=run('clearTimeout(state.saveTimer);state.saveTimer=null;flushSettings()');await flush();
+ run('settingsServer.revision="accepted-r3";settingsServer.judge={...settingsServer.judge,mode:"jev",provider:"typesafe",model:"jev-preview",url:""}');
+ judge().querySelector('[data-action="judge-settings-cancel"]').click();await flush();
+ assert.equal(form.dataset.revision,'accepted-r3');assert.equal(mode().value,'jev');assert.equal(unused().length,0);
+ run('settingsJudgeReplyHold=false;settingsJudgeReplyRelease()');await delayedSave;await flush();
+ assert.equal(form.dataset.revision,'accepted-r3','late save overwrote the accepted form baseline');
+ assert.equal(run('state.settings.revision'),'accepted-r3','late save overwrote the accepted settings baseline');
+ assert.equal(run('state.settings.judge.mode'),'jev');assert.equal(unused().length,0);assert.equal(key.value,'unsent-key');
+ choose('local');$('judge-url').value='http://127.0.0.1:9000/v1/systemone';$('judge-model').value='after-cancel';
+ judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ assert.equal(sent().at(-1).body.revision,'accepted-r3');assert.equal(run('settingsReplies.at(-1)'),200);assert.equal(key.value,'unsent-key');
+
+ run('settingsReadHold=true');const oldRead=run('refresh(true)');await flush();
+ run('settingsReadHold=false;settingsServer.revision="accepted-r4";settingsServer.limits.max_parallel_tasks=8');
+ judge().querySelector('[data-action="judge-settings-cancel"]').click();await flush();
+ assert.equal(form.dataset.revision,'accepted-r4');
+ run('settingsReadRelease()');await oldRead;await flush();
+ assert.equal(run('state.settings.revision'),'accepted-r4','an earlier settings reply replaced the accepted snapshot');
+ assert.equal(run('state.settings.limits.max_parallel_tasks'),8);assert.equal(form.dataset.revision,'accepted-r4');assert.equal(key.value,'unsent-key');
+ console.log('PASS judge revisions: cancel snapshot, chained saves, newer accepted cancel and stale settings reads keep their own baselines and independent key edit');
+}
