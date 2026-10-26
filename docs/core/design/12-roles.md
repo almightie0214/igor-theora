@@ -325,7 +325,7 @@ librarian은 프로젝트 지식을 `docs/wiki/`의 Markdown 페이지로 쓰는
 
 예약 Goal·Task는 `theora-wiki/wiki`, stage `wiki`, attempt 0이다. 시작 때 처리 Goal 배열을 `wiki_goals` note에 먼저 남긴다. worker는 main head의 detached `.theora/worktrees/wiki`를 만들고 그 head에 `docs/wiki/index.md`가 없으면 구축, 있으면 갱신으로 실행한다. packet에는 모드, Goal id·제목·발행 설계 경로·Task별 병합 commit, 마지막 `Wiki-Base`부터 현재 head까지 위키 밖 변경 경로(최대 400개, 넘으면 총 개수), Goal별 교훈 쌍 원문(합계 12,000 rune), 정리 목록, 현재 목차를 담는다. 첫 위키 이력이 없으면 현재 tree의 위키 밖 파일을 안내한다. 없는 교훈 파일은 생략하지만 읽기 오류는 run 실패다. 모델·fallback·한도는 시작 snapshot을 쓰고 provider 거절은 사서 역할의 인증 대기로 기록한다.
 
-`submit_wiki` 콜백은 고정 base와 worktree의 파일 종류·원문 맵으로 아래 검사를 수행한다. 통과한 제출만 `CommitWiki`로 빈 변경도 `Wiki <run id>` commit으로 만들고 sha를 `wiki_commit` note에 남긴 뒤 run을 성공으로 닫는다. gate와 독립 리뷰는 이 문서 commit에 적용하지 않는다. 모델은 제출까지 맡으며 commit 생성·게시 판단은 엔진 책임이다. worker 종료 시 위키 worktree를 지우고 reset은 남은 running run을 interrupted로 닫아 재요청 가능하게 한다. 성공 commit은 게시 대기로 유지하며 그 자체는 main 처리 완료가 아니다.
+`submit_wiki` 콜백은 base를 detached checkout한 직후 모델 실행 전에 읽은 파일 종류·원문 맵을 고정하고, 제출 때 같은 worktree를 다시 읽어 아래 검사를 수행한다. Git blob과 checkout은 줄바꿈·checkout filter 때문에 표현이 다를 수 있으므로 두 비교 입력 모두 checkout 바이트를 쓴다. 금지 파일을 정규화하거나 검사에서 빼지 않아 사람 파일과 기존 `.gitignore`의 실제 변경은 그대로 거부한다. 통과한 제출만 `CommitWiki`로 빈 변경도 `Wiki <run id>` commit으로 만들고 sha를 `wiki_commit` note에 남긴 뒤 run을 성공으로 닫는다. gate와 독립 리뷰는 이 문서 commit에 적용하지 않는다. 모델은 제출까지 맡으며 commit 생성·게시 판단은 엔진 책임이다. worker 종료 시 위키 worktree를 지우고 reset은 남은 running run을 interrupted로 닫아 재요청 가능하게 한다. 성공 commit은 게시 대기로 유지하며 그 자체는 main 처리 완료가 아니다.
 
 #### 페이지와 작성
 

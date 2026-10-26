@@ -144,7 +144,8 @@ func (e *Engine) runWiki(ctx context.Context, a *attemptState, spec agent.Spec, 
 }
 
 func (e *Engine) executeWiki(ctx context.Context, a *attemptState, spec agent.Spec, goals []string, lastBase string) error {
-	files, err := e.deps.Git.WikiAt(ctx, a.base)
+	// Compare checkout bytes on both sides, including Git's checkout filters.
+	files, err := e.deps.Git.WikiWorktree(ctx, a.worktree)
 	if err != nil {
 		return err
 	}

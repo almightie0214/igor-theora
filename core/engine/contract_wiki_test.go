@@ -35,6 +35,7 @@ func TestWikiRun(t *testing.T) {
 		{"dropped", wikiDropped},
 		{"worker-lifetime", wikiWorkerLifetime},
 		{"reset-open", wikiResetOpen},
+		{"checkout", wikiCheckout},
 	} {
 		t.Run(row.name, row.run)
 	}
