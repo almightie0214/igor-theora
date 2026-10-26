@@ -103,6 +103,7 @@ type Git interface {
 	WikiWorktree(context.Context, string) (map[string]gitops.WikiFile, error)
 	WikiHistory(context.Context, string) (map[string]bool, string, error)
 	CommitWiki(context.Context, string, string, int64, []string) (string, error)
+	ReleaseWiki(context.Context, int64) error
 	CherryPickWiki(context.Context, string, string) (string, error)
 	AddWorktree(context.Context, string, string, string) error
 	CheckoutDetached(context.Context, string, string) error
@@ -310,6 +311,7 @@ type Engine struct {
 	taskCaches              map[taskKey]*taskCacheWorker
 	retro                   *backgroundJob
 	check                   *backgroundJob
+	grade                   *backgroundJob
 	wiki                    *backgroundJob
 	cardSync                *backgroundJob
 	cardMu                  sync.Mutex
@@ -356,6 +358,24 @@ type Engine struct {
 	beforeAttempt func()
 	// Test hook after priority planning and before durable revalidation.
 	beforePriorityPause func()
+}
+
+// The slot inventory is shared by collection, shutdown and safe binary switching.
+func (e *Engine) backgroundSlots() []**backgroundJob {
+	return []**backgroundJob{&e.brief, &e.cardSync, &e.retro, &e.check, &e.grade, &e.wiki, &e.maestro, &e.approved, &e.goalReview, &e.curator}
+}
+
+func (e *Engine) backgroundWorkers() []*backgroundJob {
+	var workers []*backgroundJob
+	for _, slot := range e.backgroundSlots() {
+		if *slot != nil {
+			workers = append(workers, *slot)
+		}
+	}
+	for _, worker := range e.designers {
+		workers = append(workers, worker)
+	}
+	return workers
 }
 
 func New(deps Deps) *Engine {

@@ -95,6 +95,7 @@ func wikiPublishWaiting(t *testing.T) {
 		f.e = New(f.deps)
 		f.tick()
 		wikiPublishUnchanged(t, f, count, runs)
+		wikiPublishHeld(t, f, run.ID, true)
 	}
 	if h.created != 1 || len(h.merges) != 0 || len(h.autos) != 0 || len(f.calls("CherryPickWiki")) != picks || wikiPublishPull(t, f, h, run).HeadRefOid != first || f.publishedHead() != f.base {
 		t.Fatal("열린 PR 대기 중 재생성/병합/모델 호출")

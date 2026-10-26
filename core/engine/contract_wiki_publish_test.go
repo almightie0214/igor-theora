@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -32,6 +33,7 @@ func TestWikiPublish(t *testing.T) {
 		{"published-before-record", wikiPublishRestart},
 		{"backoff", wikiPublishBackoff},
 		{"merge-lock", wikiPublishLock},
+		{"git-gc", wikiPublishGC},
 	} {
 		t.Run(row.name, row.run)
 	}
@@ -80,7 +82,8 @@ func wikiPublishUnchanged(t *testing.T, f *fixture, count int, runs []store.Run)
 
 func wikiPublishDirect(t *testing.T) {
 	t.Parallel()
-	f, _ := newWikiPublish(t)
+	f, run := newWikiPublish(t)
+	wikiPublishHeld(t, f, run.ID, true)
 	count, runs := f.provider.requestCount(), wikiRuns(t, f)
 	f.tick()
 	head := wikiPublishMain(t, f)
@@ -91,7 +94,18 @@ func wikiPublishDirect(t *testing.T) {
 		t.Fatal("읽은 main 위 게시 아님", f.parents(head), f.base)
 	}
 	f.tick()
+	wikiPublishHeld(t, f, run.ID, false)
 	wikiPublishUnchanged(t, f, count, runs)
+}
+
+func wikiPublishHeld(t *testing.T, f *fixture, run int64, want bool) {
+	g := f.git.(*fakeGit)
+	g.state.mu.Lock()
+	defer g.state.mu.Unlock()
+	held := g.state.branches[fmt.Sprintf("refs/theora-wiki/%d", run)] != ""
+	if held != want {
+		t.Fatalf("wiki original ref held=%t, want %t", held, want)
+	}
 }
 
 func wikiPublishMoved(t *testing.T) {
@@ -138,6 +152,7 @@ func wikiPublishConflict(t *testing.T) {
 		f.tick()
 	}
 	second := wikiFinish(t, f)
+	wikiPublishHeld(t, f, first.ID, false)
 	if second.ID == first.ID || second.Status != "succeeded" || len(wikiRuns(t, f)) != 2 || string(wikiNotes(t, f, second.ID)["wiki_goals"]) != `["g1"]` {
 		t.Fatal("버린 commit의 Goal이 실패 소모 없이 새 run으로 돌아오지 않음", wikiRuns(t, f))
 	}

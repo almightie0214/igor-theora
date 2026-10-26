@@ -56,6 +56,42 @@ func caseRetroAttemptsCommand(t *testing.T) {
 		}
 	}
 	t.Run("argument validation before configuration", checkRetroAttemptsArguments)
+	t.Run("grade table", checkRetroGradeTable)
+}
+
+func checkRetroGradeTable(t *testing.T) {
+	changedLines := 29
+	row := store.AttemptRow{Source: "sample/work", Arm: "a", Models: []string{"codex/A"}, Outcome: "passed", GradeBlocking: 2,
+		Grade: store.Usage{Input: 73, CachedInput: 31, Output: 17}, Lanes: 3, CauseFixed: 5, CauseUnresolved: 1}
+	for _, test := range []struct {
+		name    string
+		verdict string
+		lines   *int
+		want    []string
+	}{
+		{"graded zero lines", "changes_requested", new(int), []string{"changes_requested", "2", "0", "42/31/17", "3", "5", "1"}},
+		{"graded lines", "changes_requested", &changedLines, []string{"changes_requested", "2", "29", "42/31/17", "3", "5", "1"}},
+		{"ungraded", "", nil, []string{"–", "–", "–", "42/31/17", "3", "5", "1"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			row.GradeVerdict, row.GradeLines = test.verdict, test.lines
+			var out strings.Builder
+			if err := retroAttemptsOutput(&out, []store.AttemptRow{row}, false, goalNumberSet{}); err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+			header, values := strings.Fields(lines[0]), strings.Fields(lines[1])
+			if len(header) != len(values) {
+				t.Fatalf("column count: %s", out.String())
+			}
+			for i, name := range []string{"grade", "grade_blocking", "grade_lines", "grade(unc/cached/out)", "lanes", "cause_fixed", "cause_unresolved"} {
+				column := slices.Index(header, name)
+				if column < 0 || values[column] != test.want[i] {
+					t.Errorf("%s: want %q: %s", name, test.want[i], out.String())
+				}
+			}
+		})
+	}
 }
 
 func caseRetroMetricsCommand(t *testing.T) {

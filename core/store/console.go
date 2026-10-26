@@ -27,10 +27,10 @@ func (s *Store) TaskTimes(ctx context.Context) (map[string]string, error) {
 	return times, rows.Err()
 }
 
-// Maestro and release are separate work and must not replace a Task's current stage.
+// Ancillary runs must not replace a Task's current stage.
 func (s *Store) LatestTaskRuns(ctx context.Context) ([]Run, error) {
 	return s.runs(ctx, `id IN (SELECT MAX(id) FROM runs WHERE status='running'
- AND goal_id NOT IN `+reservedGoals+` AND stage NOT IN ('maestro','release','brief','watch','design','retro','check','wiki') GROUP BY goal_id,task_id)`)
+ AND goal_id NOT IN `+reservedGoals+` AND stage NOT IN ('maestro','release','brief','watch','design','retro','check','wiki','grade') GROUP BY goal_id,task_id)`)
 }
 
 type ConsoleTask struct {

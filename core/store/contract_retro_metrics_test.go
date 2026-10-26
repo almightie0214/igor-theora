@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -233,6 +235,10 @@ func TestRetroMetrics(t *testing.T) {
 		{"AttemptLedgerSplitsExecutions", checkAttemptLedgerSplitsExecutions},
 		{"AttemptLedgerCompareRows", checkAttemptLedgerCompareRows},
 		{"AttemptLedgerLaneTokens", checkAttemptLedgerLaneTokens},
+		{"GradeMeasurements", checkGradeMeasurements},
+		{"PendingGrades", checkPendingGrades},
+		{"CauseLedger", checkCauseLedger},
+		{"GradeSchema", checkGradeSchema},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -593,6 +599,7 @@ func checkAttemptLedgerLaneTokens(t *testing.T) {
 		want[i].Implement.Input += extra.Input
 		want[i].Implement.CachedInput += extra.CachedInput
 		want[i].Implement.Output += extra.Output
+		want[i].Lanes = []int{4, 2, 2}[i]
 	}
 	ledgerEqual(t, laneLedgerRows(t, true), want)
 }
@@ -636,6 +643,129 @@ func laneLedgerRows(t *testing.T, lanes bool) []AttemptRow {
 		}
 	}
 	return ledgerRead(t, s, ledgerAt(0), ledgerAt(600))
+}
+
+func checkGradeMeasurements(t *testing.T) {
+	for _, tc := range []struct {
+		name, status, result, verdict string
+		blocking                      int
+		lines                         *int
+	}{
+		{name: "pass zero lines", status: "succeeded", result: `{"verdict":"pass","lines":0}`, verdict: "pass", lines: new(int)},
+		{name: "blocking", status: "succeeded", result: `{"verdict":"changes_requested","lines":14,"findings":[{"severity":"blocking"},{"severity":"advisory"}]}`, verdict: "changes_requested", blocking: 1, lines: newInt(14)},
+		{name: "failed", status: "failed", result: `{"verdict":"pass","lines":99}`},
+		{name: "interrupted", status: "interrupted"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStore(t)
+			retroTaskRow(t, s, "g", "work", "done", 1, `[]`)
+			ledgerRun(t, s, Run{GoalID: "g", TaskID: "work", Attempt: 1, Stage: "implement", StartedAt: ledgerAt(0), FinishedAt: ledgerAt(60)})
+			ledgerRun(t, s, Run{GoalID: "g", TaskID: "work", Attempt: 1, Stage: "merge", StartedAt: ledgerAt(60), FinishedAt: ledgerAt(120)})
+			want := ledgerRead(t, s, ledgerAt(0), ledgerAt(600))
+			failure := graph.InternalError
+			if tc.status == "succeeded" {
+				failure = ""
+			}
+			if tc.status == "interrupted" {
+				failure = graph.Interrupted
+			}
+			grade := Run{GoalID: "g", TaskID: "work", Attempt: 1, Stage: "grade", Round: 9, Status: tc.status, Failure: failure, Result: tc.result, Usage: Usage{Input: 200, CachedInput: 100, Output: 20}, StartedAt: ledgerAt(300), FinishedAt: ledgerAt(400)}
+			id := ledgerRun(t, s, grade)
+			want[0].GradeVerdict, want[0].GradeBlocking, want[0].GradeLines, want[0].Grade = tc.verdict, tc.blocking, tc.lines, grade.Usage
+			ledgerEqual(t, ledgerRead(t, s, ledgerAt(0), ledgerAt(600)), want)
+			m := retroRead(t, s)
+			for _, key := range []string{"tokens_m@grade", "cached_pct@grade", "aux_failed@grade", "interrupted@grade"} {
+				if _, ok := m.Values[key]; ok {
+					t.Fatalf("grade entered retro metric %s", key)
+				}
+			}
+			if _, err := s.db.Exec("UPDATE runs SET status='running',finished_at=NULL WHERE id=?", id); err != nil {
+				t.Fatal(err)
+			}
+			latest, err := s.LatestTaskRuns(context.Background())
+			if err != nil || len(latest) != 0 {
+				t.Fatalf("grade entered current stage: %+v %v", latest, err)
+			}
+			usage, err := s.Usage(context.Background(), "g")
+			if err != nil || len(usage) != 1 || usage[0].Input != 200 || usage[0].Output != 20 || usage[0].Cached != 100 {
+				t.Fatalf("grade usage missing: %+v %v", usage, err)
+			}
+		})
+	}
+}
+
+func newInt(value int) *int { return &value }
+
+func checkPendingGrades(t *testing.T) {
+	for _, tc := range []struct {
+		name, meta, status string
+		runs               []Run
+		pending            bool
+	}{
+		{name: "done", meta: `{"grader":{}}`, status: "done", pending: true},
+		{name: "not done", meta: `{"grader":{}}`, status: "running"},
+		{name: "no grader", meta: `{"arm":"a"}`, status: "done"},
+		{name: "ordinary", status: "done"},
+		{name: "success", meta: `{"grader":{}}`, status: "done", runs: []Run{{Status: "succeeded"}}},
+		{name: "missing candidate", meta: `{"grader":{}}`, status: "done", runs: []Run{{Status: "failed", Result: `{"unavailable":true}`}}},
+		{name: "one failure", meta: `{"grader":{}}`, status: "done", runs: []Run{{Status: "failed"}}, pending: true},
+		{name: "two failures", meta: `{"grader":{}}`, status: "done", runs: []Run{{Status: "failed"}, {Status: "failed"}}},
+		{name: "interrupted", meta: `{"grader":{}}`, status: "done", runs: []Run{{Status: "interrupted"}, {Status: "failed", Failure: graph.Interrupted}}, pending: true},
+		{name: "prior attempt", meta: `{"grader":{}}`, status: "done", runs: []Run{{Status: "succeeded", Attempt: 1}}, pending: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStore(t)
+			retroTaskRow(t, s, "g", "work", tc.status, 1, `[]`)
+			if _, err := s.db.Exec("UPDATE tasks SET attempt=2,compare=? WHERE goal_id='g'", tc.meta); err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range tc.runs {
+				r.GoalID, r.TaskID, r.Stage = "g", "work", "grade"
+				if r.Attempt == 0 {
+					r.Attempt = 2
+				}
+				ledgerRun(t, s, r)
+			}
+			pending, err := s.PendingGrades(context.Background())
+			if err != nil || (len(pending) == 1) != tc.pending {
+				t.Fatalf("pending: %+v %v; want %v", pending, err, tc.pending)
+			}
+		})
+	}
+}
+
+func checkCauseLedger(t *testing.T) {
+	s := newStore(t)
+	retroTaskRow(t, s, "g", "work", "done", 1, `[]`)
+	parent := ledgerRun(t, s, Run{GoalID: "g", TaskID: "work", Attempt: 1, Stage: "implement", StartedAt: ledgerAt(0), FinishedAt: ledgerAt(60)})
+	want := ledgerRead(t, s, ledgerAt(0), ledgerAt(600))
+	usage := Usage{Input: 300, CachedInput: 200, Output: 20}
+	ledgerRun(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, ParentRun: parent, Attempt: 1, Stage: "review", Usage: usage, Result: `{"prior":[{"finding":1,"resolved":true},{"finding":2,"resolved":false}]}`, StartedAt: ledgerAt(200), FinishedAt: ledgerAt(900)})
+	want[0].Review, want[0].CauseFixed, want[0].CauseUnresolved = usage, 2, 1
+	ledgerEqual(t, ledgerRead(t, s, ledgerAt(0), ledgerAt(600)), want)
+}
+
+func checkGradeSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "grade.sqlite3")
+	s := runsStoreWithDefinition(t, path, "native", strings.Replace(schema, ",'grade'", "", 1))
+	ref := addTasks(t, s)
+	before, events := seedOldRuns(t, s, ref, "native")
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	assertRunsRebuilt(t, s, ref, before, events)
+	id, err := s.StartRun(context.Background(), Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 2, Round: 1, Stage: "grade", StartedAt: ledgerAt(0)})
+	if err != nil || id <= 200 {
+		t.Fatalf("grade insert: %d %v", id, err)
+	}
+	if _, err := s.StartRun(context.Background(), Run{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "grade", StartedAt: ledgerAt(0)}); err == nil {
+		t.Fatal("grade accepted zero attempt")
+	}
 }
 
 func ledgerAt(seconds int) time.Time {
