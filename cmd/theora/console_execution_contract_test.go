@@ -62,6 +62,7 @@ func caseConsoleExecutionScope(t *testing.T) {
 	}
 	selectedConsoleExecution(t, sa, "g/a")
 	selectedConsoleExecution(t, sb, "other/a")
+	checkConsoleRestart(t, h, a, b, id, sb, wake)
 	setEndpointContract(t, b, 0)
 	beforeB := projectDBImage(t, b)
 	out = projectRequest(h, "POST", "/execution", "application/json", executionBody(id, "project", "start", "", 6))
@@ -69,6 +70,43 @@ func caseConsoleExecutionScope(t *testing.T) {
 		t.Fatal("contract 0 must be unavailable without writes", out.Code, out.Body)
 	}
 	log("registered source isolation; strict invalid/terminal/foreign/comparison refusal; Host/Origin; contract 0 unavailable: verified")
+}
+
+func checkConsoleRestart(t *testing.T, h http.Handler, a, b, id string, s *store.Store, wake <-chan struct{}) {
+	beforeA := projectDBImage(t, a)
+	control, err := s.ExecutionControl(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := graph.TaskRef{GoalID: "g", ID: "a"}
+	consoleTransition(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	consoleTransition(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+	for _, tc := range []struct {
+		scope, target string
+		code          int
+	}{{"goal", "g", 400}, {"task", "g/a", 200}} {
+		beforeB := projectDBImage(t, b)
+		out := projectRequest(h, "POST", "/execution?project="+id, "application/json", executionBody(id, tc.scope, "restart", tc.target, control.Generation))
+		t.Logf("%s restart -> HTTP %d %s", tc.scope, out.Code, out.Body.String())
+		if out.Code != tc.code || projectDBImage(t, a) != beforeA {
+			t.Fatal(tc, out.Code, out.Body)
+		}
+		if tc.code == 400 {
+			if projectDBImage(t, b) != beforeB {
+				t.Fatal("rejected restart changed target database")
+			}
+			continue
+		}
+		if !strings.Contains(out.Body.String(), `"accepted":true`) {
+			t.Fatal(out.Body)
+		}
+		awaitSignal(t, wake)
+		selectedConsoleExecution(t, s, "g/a", "other/a")
+		task, err := s.Task(context.Background(), ref)
+		if err != nil || task.Status != graph.ReadyStatus || task.Attempt != 0 {
+			t.Fatal(task, err)
+		}
+	}
 }
 
 func assertExecutionRejected(t *testing.T, h http.Handler, a, b, path, body string, code int, log func(string, ...any)) {
