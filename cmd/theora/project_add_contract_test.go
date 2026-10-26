@@ -43,7 +43,9 @@ func TestProjectAdd(t *testing.T) {
 	t.Run("console", caseConsoleProjectAdd)
 	t.Run("console-manage", caseConsoleProjectManage)
 	t.Run("console-input", caseConsoleProjectInput)
+	t.Run("console-branches", caseConsoleProjectBranches)
 	t.Run("branch", caseProjectAddBranch)
+	t.Run("branch-choice", caseProjectBranchChoice)
 	t.Run("missing-path", caseProjectAddMissingPath)
 	t.Run("existing-project", caseProjectAddExisting)
 	t.Run("settings-no-git", caseProjectAddSettingsNoGit)
@@ -142,45 +144,6 @@ func checkRefusedAdd(t *testing.T, mode, dir string, calls []projectCall) {
 	}
 	if slices.ContainsFunc(calls, func(c projectCall) bool { return c.args[0] == "reset" }) {
 		t.Fatal("refused add reset the index")
-	}
-}
-
-func caseProjectAddBranch(t *testing.T) {
-	testHome(t)
-	for _, tc := range []struct {
-		name, settings, head string
-		hasSettings, hasRepo bool
-		want                 string
-	}{
-		{"head-main", "", "main", false, true, "main"},
-		{"head-master", "", "master", false, true, "master"},
-		{"head-other", "", "topic", false, true, ""},
-		{"head-detached", "", "", false, true, ""},
-		{"settings-win", "develop", "develop", true, true, "develop"},
-		{"settings-head-mismatch", "develop", "main", true, true, ""},
-		{"init-main", "", "", false, false, "main"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			branch, failures := projectBranch(tc.head, tc.settings, tc.hasSettings, tc.hasRepo)
-			if branch != tc.want || (len(failures) == 0) != (tc.want != "") {
-				t.Fatal(branch, failures)
-			}
-		})
-	}
-	projectHome(t)
-	dir := t.TempDir()
-	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
-	writeTestFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/topic\n")
-	blocked := func(context.Context, string) (projectRepository, string, []error) {
-		return &projectStub{}, "topic", nil
-	}
-	var out bytes.Buffer
-	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, dir, &out, blocked, stubBoundary(&projectStub{}))
-	if code != 2 || err == nil || !strings.Contains(out.String(), "main 또는 master") {
-		t.Fatal(code, err, out.String())
-	}
-	if registry, _ := projectRegistryRead(); len(registry.Projects) != 0 {
-		t.Fatal("refused branch was registered", registry)
 	}
 }
 
@@ -390,12 +353,12 @@ func caseConsoleProjectAddMode(t *testing.T, mode string) {
 		t.Fatal(err, r.Body)
 	}
 	result := map[string]string{"output": response.Output, "error": response.Error}
-	want := map[string]int{"create": 200, "name": 200, "registry-busy": 200, "inspect-error": 400, "duplicate": 400, "branch-key": 400, "cas-error": 500}[mode]
+	want := map[string]int{"create": 200, "name": 200, "registry-busy": 200, "inspect-error": 400, "duplicate": 400, "branch-key": 200, "cas-error": 500}[mode]
 	if r.Code != want {
 		t.Fatal(r.Code, r.Body)
 	}
 	if want != 200 {
-		text := map[string]string{"inspect-error": "invalid repository path too long 프로젝트 검증 실패", "cas-error": "cause: permission_denied", "duplicate": "이미 추가된 프로젝트", "branch-key": "unknown field"}[mode]
+		text := map[string]string{"inspect-error": "invalid repository path too long 프로젝트 검증 실패", "cas-error": "cause: permission_denied", "duplicate": "이미 추가된 프로젝트"}[mode]
 		if !strings.Contains(result["error"], text) || !strings.Contains(result["error"], strings.ReplaceAll(output, "\n", " ")) {
 			t.Fatal("lost add failure output", r.Body)
 		}
@@ -452,7 +415,7 @@ func caseConsoleProjectInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, body := range []string{`{}`, `{"path":""}`, `{"path":"relative"}`, `{"path":` + string(path) + `,"unknown":1}`, `{"path":` + string(path) + `,"branch":""}`, `{"path":` + string(path) + `,"branch":null}`, `{"path":` + string(path) + `,"branch":1}`, `{"path":` + string(path) + `,"name":1}`} {
+	for _, body := range []string{`{}`, `{"path":""}`, `{"path":"relative"}`, `{"path":` + string(path) + `,"unknown":1}`, `{"path":` + string(path) + `,"new_branch":"yes"}`, `{"path":` + string(path) + `,"branch":1}`, `{"path":` + string(path) + `,"name":1}`} {
 		if r := consolePost(h, "/project/add", body); r.Code != 400 {
 			t.Fatal(body, r.Code, r.Body)
 		}
@@ -709,10 +672,15 @@ func caseChangeHubListSignal(t *testing.T) {
 func caseProjectArguments(t *testing.T) {
 	testHome(t)
 	dir := t.TempDir()
+	a, err := parseArguments([]string{"project", "add", "--new-branch", dir, "--branch", "develop"}, dir)
+	if err != nil || a.branch != "develop" || !a.newBranch || !slices.Equal(a.values, []string{dir}) {
+		t.Fatal("branch flags were not parsed", a, err)
+	}
 	for _, args := range [][]string{
 		{"project", "add"},
 		{"project", "add", dir, "extra"},
-		{"project", "add", dir, "--branch", "main"},
+		{"project", "add", dir, "--new-branch"},
+		{"project", "add", dir, "--branch", "main", "--clone", "https://host/repo"},
 		{"project", "remove"},
 		{"project", "remove", "a", "b"},
 		{"project", "rename", "a"},
@@ -901,9 +869,11 @@ func caseProjectLateAddSeed(t *testing.T) {
 	stub := &projectStub{}
 	var keys []string
 	inspect := func(ctx context.Context, path string) (projectRepository, string, []error) {
-		code, err, out := addFor(t, dir, &projectStub{})
-		passedAdd(t, code, err, out)
-		keys = telegramSeedHistory(t, s)
+		if keys == nil {
+			code, err, out := addFor(t, dir, &projectStub{})
+			passedAdd(t, code, err, out)
+			keys = telegramSeedHistory(t, s)
+		}
 		return projectStubInspect(t, dir, stub)(ctx, path)
 	}
 	var out bytes.Buffer

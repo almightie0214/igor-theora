@@ -6,7 +6,8 @@ boot('http://fixture.invalid/projects');await flush();
 // Product debounce advances independently of the runner's wall clock.
 let now=0;
 const scheduled=new Map(),folderReads=[],inspects=[],creates=[],answers=new Map();
-let creation=response({path:'/isolated/new'});
+let creation=response({path:'/isolated/new'}),inspectValue={state:'empty',actions:{}};
+const projectAdds=[];
 function installBoundary(){
  F.context.setTimeout=(fn,ms)=>{const id={};scheduled.set(id,{fn,at:now+ms});return id;};
  F.context.clearTimeout=id=>scheduled.delete(id);
@@ -18,9 +19,10 @@ function installBoundary(){
    assert.ok(answers.has(value),'prepared folder request '+value);return await answers.get(value);
   }
   if(url.pathname==='/api/project/inspect'){
-   inspects.push(url.searchParams.get('path'));return response({state:'empty',actions:{}});
+   inspects.push(url.searchParams.get('path'));return response(inspectValue);
   }
   if(url.pathname==='/project/folder'){creates.push(JSON.parse(options.body));return await creation;}
+  if(url.pathname==='/project/add'){projectAdds.push(JSON.parse(options.body));return failure('등록 거부');}
   return baseFetch(path,options);
  };
 }
@@ -232,4 +234,30 @@ for(const name of ['folder-new','folder-pick'])assert.equal(action(name).disable
 start=folderReads.length;assert.equal(await treeKey('ArrowDown'),true);focusedPath('/');assert.equal(folderReads.length,start);
 for(const name of ['folder-new','folder-pick'])assert.equal(action(name).disabled,false);
 await click('folder-cancel');await click('project-cancel');
-console.log('folder picker: initial chains, canonical keys, selection, keyboard navigation, cached expansion, races, creation, debounce, cancel and move passed');
+// Branch choices are the local list, with the inspected default and an explicit new-name path.
+await click('project-add');
+inspectValue={state:'git',branch:'develop',head:'develop',branches:['develop','topic'],actions:{init:false,files:[]}};
+input('project-path','/isolated/repo');await advance(300);
+assert.equal($('project-branch-choice').hidden,false);
+assert.deepEqual($('project-branch-choice').options.map(option=>option.value),['develop','topic','']);
+assert.equal($('project-branch-choice').value,'develop');assert.equal($('project-branch-name-row').hidden,true);
+const change=(id,value)=>{const node=$(id);node.value=value;node.dispatchEvent(new F.context.Event('change',{bubbles:true}));};
+change('project-branch-choice','topic');await click('project-submit');
+assert.deepEqual(projectAdds.at(-1),{name:'repo',path:'/isolated/repo',branch:'topic',new_branch:false});
+assert.equal($('project-dialog').open,true);assert.equal($('project-branch-choice').value,'topic');assert.match($('project-error').textContent,/등록 거부/);
+change('project-branch-choice','');assert.equal($('project-branch-name-row').hidden,false);
+const addCount=projectAdds.length;await click('project-submit');assert.equal(projectAdds.length,addCount);assert.match($('project-error').textContent,/브랜치 이름/);
+input('project-branch-name','theora-main');await click('project-submit');
+assert.deepEqual(projectAdds.at(-1),{name:'repo',path:'/isolated/repo',branch:'theora-main',new_branch:true});
+assert.equal($('project-branch-name').value,'theora-main');
+inspectValue={state:'empty',branch:'main',head:'',branches:[],actions:{init:true,files:[]}};
+input('project-path','/isolated/empty');await advance(300);
+assert.equal($('project-branch-choice').hidden,true);assert.equal($('project-branch-name').value,'main');
+input('project-branch-name','start');await click('project-submit');
+assert.deepEqual(projectAdds.at(-1),{name:'empty',path:'/isolated/empty',branch:'start',new_branch:false});
+const clone=document.querySelector('#project-start input[value="clone"]');clone.checked=true;
+clone.dispatchEvent(new F.context.Event('change',{bubbles:true}));
+assert.equal($('project-branch-row').hidden,true);input('project-clone','https://example.invalid/repo.git');
+await click('project-submit');assert.deepEqual(projectAdds.at(-1),{name:'empty',path:'/isolated/empty',clone:'https://example.invalid/repo.git'});
+await click('project-cancel');
+console.log('folder picker: navigation, races, creation, cancel, move and project branch choices passed');

@@ -156,11 +156,11 @@ async function checkProjectCreate() {
  $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
  assert.equal($('project-dialog').open,true);assert.equal($('project-path').value,'/isolated/new');assert.equal($('project-name').value,'새 프로젝트');
  assert.equal($('project-error').textContent,'invalid primary repository\nbranch mismatch\n프로젝트 검증 실패');
- assert.equal(run('projectTarget'),null);assert.deepEqual(JSON.parse(run('JSON.stringify(projectBody)')),{name:'새 프로젝트',path:'/isolated/new'});
+ assert.equal(run('projectTarget'),null);assert.deepEqual(JSON.parse(run('JSON.stringify(projectBody)')),{name:'새 프로젝트',path:'/isolated/new',branch:'main',new_branch:false});
  $('project-name').value='';
  $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
- assert.deepEqual(JSON.parse(run('JSON.stringify(projectBody)')),{path:'/isolated/new'});
- assert.equal(Object.hasOwn(JSON.parse(run('JSON.stringify(projectBody)')),'branch'),false);
+ assert.deepEqual(JSON.parse(run('JSON.stringify(projectBody)')),{path:'/isolated/new',branch:'main',new_branch:false});
+ assert.equal(Object.hasOwn(JSON.parse(run('JSON.stringify(projectBody)')),'branch'),true);
  run("projectMode='warn'");
  $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
  assert.equal($('project-dialog'),null);assert.equal(document.activeElement,opener);

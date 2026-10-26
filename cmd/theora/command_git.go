@@ -64,15 +64,31 @@ type projectTarget struct {
 }
 
 func projectTargetFor(ctx context.Context, a *arguments, out io.Writer, inspect projectInspect, clone projectCloneBoundary) (projectTarget, int, error) {
-	repo, branch, plan, failures := projectSetup(ctx, a.project, inspect)
+	if err := projectBranchArguments(*a); err != nil {
+		return projectTarget{}, 2, err
+	}
+	if a.clone == "" && projectHasGit(a.project) {
+		return projectSelectTarget(ctx, a, out, inspect)
+	}
+	repo, branch, plan, failures := projectSetup(ctx, a.project, inspect, a.branch)
 	if len(failures) > 0 {
 		return projectTargetFailures(out, failures)
 	}
 	if a.clone != "" {
 		return projectClone(ctx, a, out, inspect, clone, repo)
 	}
-	if !plan.Init {
-		return projectTarget{repo: repo, branch: branch, plan: plan, git: "already a repo"}, 0, nil
+	if a.branch != "" {
+		boundary := repo
+		if boundary == nil {
+			var err error
+			boundary, err = clone(a.project)
+			if err != nil {
+				return projectTarget{}, 1, err
+			}
+		}
+		if err := projectBranchName(ctx, boundary, branch); err != nil {
+			return projectTarget{}, 2, err
+		}
 	}
 	if err := os.MkdirAll(a.project, 0700); err != nil {
 		return projectTarget{}, 1, err
@@ -83,16 +99,122 @@ func projectTargetFor(ctx context.Context, a *arguments, out io.Writer, inspect 
 		return projectTarget{}, 1, err
 	}
 	a.project = physical
-	if repo, _, _, failures = projectSetup(ctx, physical, inspect); len(failures) > 0 {
+	if repo, _, _, failures = projectSetup(ctx, physical, inspect, branch); len(failures) > 0 {
 		return projectTarget{}, 1, errors.Join(failures...)
 	}
 	if _, err := repo.LocalIndex(ctx, "", "init", "-b", branch); err != nil {
 		return projectTarget{}, 1, err
 	}
-	if repo, branch, plan, failures = projectSetup(ctx, physical, inspect); len(failures) > 0 {
+	if repo, branch, plan, failures = projectSetup(ctx, physical, inspect, branch); len(failures) > 0 {
 		return projectTarget{}, 1, errors.Join(failures...)
 	}
 	return projectTarget{repo: repo, branch: branch, plan: plan, git: "initialized"}, 0, nil
+}
+
+func projectSelectTarget(ctx context.Context, a *arguments, out io.Writer, inspect projectInspect) (projectTarget, int, error) {
+	repo, original, failures := inspect(ctx, a.project)
+	if len(failures) > 0 {
+		return projectTargetFailures(out, failures)
+	}
+	branch := a.branch
+	if branch == "" {
+		settings, hasSettings, err := projectSettingsBranch(a.project)
+		if err != nil {
+			return projectTargetFailures(out, []error{err})
+		}
+		branch, failures = projectBranch(original, settings, hasSettings, true)
+		if len(failures) > 0 {
+			return projectTargetFailures(out, failures)
+		}
+	}
+	if a.branch != "" || branch != original {
+		if err := projectBranchChoice(ctx, repo, branch, original, a.newBranch); err != nil {
+			return projectTarget{}, 2, err
+		}
+	}
+	changed := a.newBranch || branch != original
+	previous := original
+	if changed {
+		var err error
+		previous, err = projectSwitchBranch(ctx, repo, original, branch, a.newBranch)
+		if err != nil {
+			return projectTarget{}, 1, err
+		}
+	}
+	selected := repo
+	repo, branch, plan, failures := projectSetup(ctx, a.project, inspect, branch)
+	if len(failures) > 0 {
+		if changed {
+			if err := projectRestoreHead(context.WithoutCancel(ctx), selected, previous, original == "", a.branch, a.newBranch); err != nil {
+				failures = append(failures, err)
+			}
+		}
+		return projectTargetFailures(out, failures)
+	}
+	return projectTarget{repo: repo, branch: branch, plan: plan, git: "already a repo"}, 0, nil
+}
+
+func projectSwitchBranch(ctx context.Context, repo projectRepository, original, branch string, create bool) (string, error) {
+	previous := original
+	if original == "" {
+		var err error
+		previous, err = repo.LocalIndex(ctx, "", "rev-parse", "--verify", "HEAD")
+		if err != nil {
+			return "", err
+		}
+	}
+	args := []string{"switch", branch}
+	if create {
+		args = []string{"switch", "-c", branch}
+	}
+	_, err := repo.LocalIndex(ctx, "", args...)
+	return previous, err
+}
+
+func projectBranchName(ctx context.Context, repo projectRepository, branch string) error {
+	name, err := repo.LocalIndex(ctx, "", "check-ref-format", "--branch", branch)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(name) != branch {
+		return fmt.Errorf(lang.Text(lang.Current(), "브랜치 이름을 그대로 적어라: %s"), branch)
+	}
+	return nil
+}
+
+func projectBranchChoice(ctx context.Context, repo projectRepository, branch, current string, create bool) error {
+	if err := projectBranchName(ctx, repo, branch); err != nil {
+		return err
+	}
+	if !create && branch == current {
+		return nil
+	}
+	head, err := projectHead(func(index string, args ...string) (string, error) {
+		return repo.LocalIndex(ctx, index, args...)
+	}, branch)
+	if err != nil {
+		return err
+	}
+	if (head != "") == create {
+		return fmt.Errorf(lang.Text(lang.Current(), "브랜치가 없거나 이미 있다: %s"), branch)
+	}
+	return nil
+}
+
+func projectRestoreHead(ctx context.Context, repo projectRepository, previous string, detached bool, created string, remove bool) error {
+	args := []string{"switch", previous}
+	if detached {
+		args = []string{"switch", "--detach", previous}
+	}
+	if _, err := repo.LocalIndex(ctx, "", args...); err != nil {
+		current, readErr := repo.LocalIndex(ctx, "", "rev-parse", "--abbrev-ref", "HEAD")
+		return errors.Join(fmt.Errorf(lang.Text(lang.Current(), "원래 HEAD %s로 되돌리지 못했다, 지금 %s: %w"), previous, strings.TrimSpace(current), err), readErr)
+	}
+	if remove {
+		_, err := repo.LocalIndex(ctx, "", "branch", "-d", created)
+		return err
+	}
+	return nil
 }
 
 func projectTargetFailures(out io.Writer, failures []error) (projectTarget, int, error) {

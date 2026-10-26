@@ -603,32 +603,24 @@ func projectInspectAPI(r *http.Request) (any, error, int) {
 	if err := consoleProjectPathError(path); err != nil {
 		return projectInspectInvalid(err), nil, 200
 	}
-	_, branch, plan, failures := projectSetup(r.Context(), filepath.Clean(path), consoleProjectInspect)
-	return projectInspectRow(filepath.Clean(path), branch, plan, failures), nil, 200
-}
-
-func projectInspectInvalid(err error) consoleRow {
-	return consoleRow{"state": "invalid", "actions": consoleRow{"init": false, "files": []string{}, "gate": "", "guide": false}, "failures": []string{err.Error()}}
-}
-
-func projectInspectRow(path, branch string, plan projectPlan, failures []error) consoleRow {
-	lines := make([]string, 0, len(failures))
-	for _, err := range failures {
+	head := ""
+	inspect := func(ctx context.Context, path string) (projectRepository, string, []error) {
+		repo, current, failures := consoleProjectInspect(ctx, path)
+		head = current
+		return repo, current, failures
+	}
+	repo, branch, plan, failures := projectSetup(r.Context(), filepath.Clean(path), inspect)
+	branches := []string{}
+	if repo != nil && projectHasGit(path) {
+		text, err := repo.LocalIndex(r.Context(), "", "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/")
 		if err != nil {
-			lines = append(lines, err.Error())
+			failures = append(failures, err)
+		} else {
+			branches = append(branches, strings.Fields(text)...)
+			sort.Strings(branches)
 		}
 	}
-	if plan.Files == nil {
-		plan.Files = []string{}
-	}
-	row := consoleRow{
-		"state":   projectInspectState(path, failures),
-		"branch":  branch,
-		"actions": plan,
-		"theora":  projectHasSettings(path),
-	}
-	if len(lines) > 0 {
-		row["failures"] = lines
-	}
-	return row
+	row := projectInspectRow(filepath.Clean(path), branch, plan, failures)
+	row["branches"], row["head"] = branches, head
+	return row, nil, 200
 }

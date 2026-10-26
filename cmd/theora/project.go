@@ -26,7 +26,20 @@ func projectArguments(a arguments) error {
 	if s := strings.TrimSpace(a.values[0]); s == "" {
 		return errors.New("--project must not be blank (project path)")
 	}
+	if err := projectBranchArguments(a); err != nil {
+		return err
+	}
 	return projectAddressError(a.clone)
+}
+
+func projectBranchArguments(a arguments) error {
+	if a.clone != "" && (a.branch != "" || a.newBranch) {
+		return errors.New(lang.Text(lang.Current(), "clone에는 브랜치를 고를 수 없다"))
+	}
+	if a.newBranch && a.branch == "" {
+		return errors.New(lang.Text(lang.Current(), "--new-branch에는 --branch가 필요하다"))
+	}
+	return nil
 }
 
 func projectCommand(ctx context.Context, a arguments, cwd string, out io.Writer) (int, error) {
@@ -346,6 +359,14 @@ func projectInstall(ctx context.Context, a *arguments, cwd string, out io.Writer
 			return 1, err
 		}
 		settings = "+ .theora/config/theora.json"
+	} else if cfg, err := config.Load(projectConfigPath(a.project)); err != nil {
+		return 1, err
+	} else if cfg.Project.Branch != a.branch {
+		cfg.Project.Branch = a.branch
+		if err := config.SaveProject(projectConfigPath(a.project), cfg.Project); err != nil {
+			return 1, err
+		}
+		settings = "+ .theora/config/theora.json"
 	}
 	if err := projectDatabase(a.project); err != nil {
 		return 1, fmt.Errorf(lang.Text(language, "프로젝트 DB를 열지 못했다: %w"), err)
@@ -379,12 +400,16 @@ func projectInspectState(path string, failures []error) string {
 }
 
 // Validates without writing, so a refused add leaves the target untouched.
-func projectSetup(ctx context.Context, path string, inspect projectInspect) (projectRepository, string, projectPlan, []error) {
+func projectSetup(ctx context.Context, path string, inspect projectInspect, choice ...string) (projectRepository, string, projectPlan, []error) {
 	if _, err := os.Stat(path); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			return nil, "", projectPlan{}, []error{err}
 		}
-		return nil, "main", projectPlan{Init: true, Gate: "없음"}, projectMissing(path)
+		branch, _ := projectBranch("", "", false, false)
+		if len(choice) > 0 && choice[0] != "" {
+			branch = choice[0]
+		}
+		return nil, branch, projectPlan{Init: true, Gate: "없음"}, projectMissing(path)
 	}
 	repo, head, failures := inspect(ctx, path)
 	if repo == nil {
@@ -395,6 +420,9 @@ func projectSetup(ctx context.Context, path string, inspect projectInspect) (pro
 	settings, hasSettings, err := projectSettingsBranch(path)
 	if err != nil {
 		return repo, "", projectPlan{}, append(failures, err)
+	}
+	if len(choice) > 0 && choice[0] != "" {
+		settings, hasSettings = choice[0], true
 	}
 	branch, branchFailures := projectBranch(head, settings, hasSettings, hasRepo)
 	failures = append(failures, branchFailures...)
@@ -425,16 +453,13 @@ func projectMissing(path string) []error {
 func projectBranch(head, settings string, hasSettings, hasRepo bool) (string, []error) {
 	language := lang.Current()
 	if hasSettings {
-		if hasRepo && head != settings {
-			return "", []error{fmt.Errorf(lang.Text(language, "HEAD가 %s다: %s로 checkout한 뒤 다시 실행"), projectHeadName(head), settings)}
-		}
 		return settings, nil
 	}
 	if !hasRepo {
 		return "main", nil
 	}
-	if head != "main" && head != "master" {
-		return "", []error{fmt.Errorf(lang.Text(language, "HEAD가 %s다: main 또는 master를 checkout한 뒤 다시 실행"), projectHeadName(head))}
+	if head == "" {
+		return "", []error{errors.New(lang.Text(language, "detached HEAD다: 브랜치를 골라 다시 실행"))}
 	}
 	return head, nil
 }
