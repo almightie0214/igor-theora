@@ -17,6 +17,7 @@ func consoleRoleLists(roles config.Roles) map[string][]config.Role {
 		"curator":     consoleWatchEntries(roles.Curator),
 		"retro":       consoleWatchEntries(roles.Retro),
 		"checker":     consoleWatchEntries(roles.Checker),
+		"librarian":   consoleWatchEntries(roles.Librarian),
 	}
 }
 
@@ -29,7 +30,7 @@ func consoleWatchEntries(role config.Role) []config.Role {
 
 func consoleRoleEntries(lists map[string][]config.Role) []config.Role {
 	var entries []config.Role
-	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "curator", "retro", "checker"} {
+	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "curator", "retro", "checker", "librarian"} {
 		entries = append(entries, lists[name]...)
 	}
 	return entries

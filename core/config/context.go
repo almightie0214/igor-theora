@@ -69,7 +69,12 @@ func validateRoles(roles Roles) error {
 		}
 	}
 	if !rolesEqual(roles.Checker, Role{}) {
-		return validateRoleList("checker", roles.Checker)
+		if err := validateRoleList("checker", roles.Checker); err != nil {
+			return err
+		}
+	}
+	if !rolesEqual(roles.Librarian, Role{}) {
+		return validateRoleList("librarian", roles.Librarian)
 	}
 	return nil
 }
