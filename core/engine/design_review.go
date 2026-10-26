@@ -308,23 +308,6 @@ func designReviewTask(out *strings.Builder, task graph.Task, edges []graph.Edge,
 	}
 }
 
-func designReviewFindings(findings []agent.Finding) string {
-	code := lang.Current()
-	var out strings.Builder
-	for i, finding := range findings {
-		file := finding.File
-		if finding.Line > 0 {
-			file += fmt.Sprintf(":%d", finding.Line)
-		}
-		fmt.Fprintf(&out, "%d. [%s] %s — %s\n", i+1, finding.Severity, file, finding.Summary)
-		if finding.Rule != "" {
-			fmt.Fprintf(&out, lang.Text(code, "규칙: %s\n"), finding.Rule)
-		}
-		fmt.Fprintf(&out, "%s\n", finding.Reason)
-	}
-	return out.String()
-}
-
 func (e *Engine) finishDesignReview(ctx context.Context, turn store.DesignTurn, runID int64, result any, meta store.DesignTurnMeta, err error) error {
 	code := lang.Current()
 	if err != nil {
@@ -364,8 +347,11 @@ func (e *Engine) finishDesignReview(ctx context.Context, turn store.DesignTurn, 
 				minor++
 			}
 		}
-		body := designReviewFindings(review.Findings) + lang.Text(code, "리뷰 요약: ") + review.Summary
-		answer = fmt.Sprintf("설계 리뷰 r%d: 수정 요청 — blocking %d, minor %d\n%s", value.Revision, blocking, minor, body)
+		body, err := e.designChangesBody(ctx, turn, value)
+		if err != nil {
+			return err
+		}
+		answer = fmt.Sprintf("설계 리뷰 r%d: 수정 요청 — blocking %d, minor %d\n\n%s", value.Revision, blocking, minor, body)
 		model, err := e.designReviseModel(ctx, turn.ChatID)
 		if err != nil {
 			return err
@@ -471,49 +457,6 @@ func (e *Engine) designPassAnswer(ctx context.Context, turn store.DesignTurn, va
 	}
 	rounds = append(rounds, *value)
 	return fmt.Sprintf("설계 리뷰 r%d: PASS. %s\n\n%s", value.Revision, value.Review.Summary, designReviewTable(rounds)), nil
-}
-
-func designReviewTable(rounds []designReviewResult) string {
-	code := lang.Current()
-	var out strings.Builder
-	cell := strings.NewReplacer("|", "\\|", "\r\n", " ", "\n", " ", "\r", " ")
-	for i, round := range rounds {
-		for n, finding := range round.Review.Findings {
-			if out.Len() == 0 {
-				out.WriteString(lang.Text(code, "| 지적 | 심각도 | 내용 | 대응 | 결과 |\n| --- | --- | --- | --- | --- |\n"))
-			}
-			reason, fix := lang.Text(code, "다음 리뷰가 판정하지 않음"), ""
-			if round.Review.Verdict == "pass" {
-				reason, fix = finding.Reason, lang.Text(code, "미해결 (PASS minor)")
-			} else if i+1 < len(rounds) {
-				reason, fix = designFindingResponse(rounds[i+1], n+1)
-			}
-			fmt.Fprintf(&out, "| r%d-%d | %s | %s | %s | %s |\n", round.Revision, n+1, cell.Replace(finding.Severity), cell.Replace(finding.Summary), cell.Replace(reason), fix)
-		}
-	}
-	if out.Len() == 0 {
-		return lang.Text(code, "지적 없이 PASS")
-	}
-	return strings.TrimSuffix(out.String(), "\n")
-}
-
-func designFindingResponse(next designReviewResult, index int) (string, string) {
-	code := lang.Current()
-	for _, prior := range next.Review.Prior {
-		if prior.Finding != index {
-			continue
-		}
-		if !prior.Resolved {
-			for n, finding := range next.Review.Findings {
-				if finding.Reraises == index {
-					return prior.Reason, fmt.Sprintf(lang.Text(code, "미해결 (r%d-%d 재지적)"), next.Revision, n+1)
-				}
-			}
-			return prior.Reason, lang.Text(code, "미해결")
-		}
-		return prior.Reason, lang.Text(code, "해결")
-	}
-	return lang.Text(code, "다음 리뷰가 판정하지 않음"), ""
 }
 
 func designReadyNotice(revision int64) string {
