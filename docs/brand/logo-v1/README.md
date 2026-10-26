@@ -1,4 +1,4 @@
-# Igor Theora 로고 후보 (i/theora)
+# Igor Theora 로고 1차 완성본 (i/theora)
 
 이어 쓴 고리 위에 도넛을 얹어 필기체 i로 만들고, 그 꼬리에서 체크를 이어 쓴 뒤 `theora`를 붙였다. `i/theora`로 읽힌다.
 
@@ -15,3 +15,5 @@
 | `values.json` | 튜너 값. 이 값으로 위 파일을 다시 만들 수 있다 |
 
 <img src="lockup-light.svg" height="56" alt="i/theora"> <img src="icon-it.svg" width="56" alt="i/t">
+
+이 1차 완성본을 기준으로 아이콘의 t와 theora 글자 색 변형을 비교하고 있다. 글자 색이 정해지면 이 폴더의 파일을 그 색으로 다시 만든다.
