@@ -47,7 +47,7 @@ func checkLibrarianFiles(t *testing.T) {
 		if denied || strings.HasPrefix(out, "tool_error:") {
 			t.Fatalf("%s: %s denied=%v", name, out, denied)
 		}
-		for _, path := range []string{"source.txt", "docs/wiki/human/page.md", "docs/wiki/Human/page.md", "docs/wikimore/page.md", "docs/wiki/human./page.md"} {
+		for _, path := range []string{"source.txt", "docs/wiki/human/page.md", "docs/wiki/Human/page.md", "docs/wikimore/page.md", "docs/wiki/human./page.md", "Docs/wiki/Core.md", "docs/Wiki/Core.md", "docs/wiki./Core.md", "docs/wiki /Core.md", "docs./wiki/Core.md", "docs /wiki/Core.md"} {
 			out, denied = invokeTool(t, s, name, ruleWriteArgs(name, path, "source", "changed"))
 			if !denied {
 				t.Fatalf("%s %s allowed: %s", name, path, out)

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"fmt"
 	"path"
 	"slices"
@@ -43,12 +44,12 @@ func (l *loop) wikiCall(call codex.Item) (bool, string, error) {
 }
 
 func wikiWritable(name string) bool {
-	parts := strings.Split(strings.ToLower(strings.ReplaceAll(name, "\\", "/")), "/")
-	for i := range parts {
-		parts[i] = strings.TrimRight(parts[i], " .")
+	if !strings.HasPrefix(name, "docs/wiki/") {
+		return false
 	}
-	name = strings.Join(parts, "/")
-	return strings.HasPrefix(name, "docs/wiki/") && name != "docs/wiki/human" && !strings.HasPrefix(name, "docs/wiki/human/")
+	// Denial aliases must never grant access to a differently spelled root.
+	first, _, _ := strings.Cut(strings.TrimPrefix(name, "docs/wiki/"), "/")
+	return !strings.EqualFold(strings.TrimRight(first, " ."), "human")
 }
 
 // ValidateWiki checks changes only; untouched human content is deliberately not validated.
@@ -114,28 +115,42 @@ func wikiPage(name, text string, names map[string][]string) error {
 }
 
 func wikiHeader(text string) error {
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	if len(lines) < 3 || lines[0] != "---" {
-		return fmt.Errorf("description frontmatter is required")
+	lines := strings.SplitN(strings.ReplaceAll(text, "\r\n", "\n"), "\n", 4)
+	if len(lines) < 3 || lines[0] != "---" || lines[2] != "---" || !strings.HasPrefix(lines[1], "description:") {
+		return fmt.Errorf("description requires three-line frontmatter")
 	}
-	found := false
-	for _, line := range lines[1:] {
-		if line == "---" {
-			if found {
-				return nil
-			}
-			break
+	return wikiDescription(strings.TrimSpace(strings.TrimPrefix(lines[1], "description:")))
+}
+
+func wikiDescription(value string) error {
+	if strings.HasPrefix(value, "\"") {
+		if err := json.Unmarshal([]byte(value), &value); err != nil {
+			return fmt.Errorf("description must be a complete single-line string: %w", err)
 		}
-		if !strings.HasPrefix(line, "description:") {
-			continue
+	} else if strings.HasPrefix(value, "'") {
+		if len(value) < 2 || value[len(value)-1] != '\'' || strings.Contains(strings.ReplaceAll(value[1:len(value)-1], "''", ""), "'") {
+			return fmt.Errorf("description must be a complete single-line string")
 		}
-		value := strings.TrimSpace(strings.TrimPrefix(line, "description:"))
-		if found || value == "" || utf8.RuneCountInString(value) > 200 || strings.ContainsAny(value, "\r\n") || strings.HasPrefix(value, "|") || strings.HasPrefix(value, ">") {
-			return fmt.Errorf("description must be one line of 1–200 characters")
-		}
-		found = true
+		value = strings.ReplaceAll(value[1:len(value)-1], "''", "'")
+	} else if !wikiPlain(value) {
+		return fmt.Errorf("description must use a plain or quoted single-line string")
 	}
-	return fmt.Errorf("description frontmatter is required")
+	if strings.TrimSpace(value) == "" || utf8.RuneCountInString(value) > 200 || strings.ContainsAny(value, "\r\n\u0085\u2028\u2029") {
+		return fmt.Errorf("description must be one line of 1–200 characters")
+	}
+	return nil
+}
+
+func wikiPlain(value string) bool {
+	if strings.IndexAny(value, ",[]{}#&*!|>%@`") == 0 || strings.Contains(value, ": ") || strings.Contains(value, ":\t") || strings.Contains(value, " #") || strings.Contains(value, "\t#") {
+		return false
+	}
+	for _, marker := range []string{"-", "?", ":"} {
+		if value == marker || strings.HasPrefix(value, marker+" ") || strings.HasPrefix(value, marker+"\t") {
+			return false
+		}
+	}
+	return true
 }
 
 func wikiStem(name string) string { return strings.TrimSuffix(path.Base(name), ".md") }

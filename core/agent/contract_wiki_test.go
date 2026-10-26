@@ -26,7 +26,7 @@ func TestWikiSubmit(t *testing.T) {
 			m["docs/wiki/index.md"] = page("[[Core|핵심]] [[Core#구조]] [[free]]")
 		}, ""},
 		{"description is not body", func(m map[string]WikiFile) {
-			m["docs/wiki/Core.md"] = WikiFile{"file", "---\ndescription: [[not-a-link]]\n---\n[[free]]"}
+			m["docs/wiki/Core.md"] = WikiFile{"file", "---\ndescription: \"[[not-a-link]]\"\n---\n[[free]]"}
 		}, ""},
 		{"new page", func(m map[string]WikiFile) { m["docs/wiki/sub/New.md"] = page("[[core]]") }, ""},
 		{"human create", func(m map[string]WikiFile) { m["docs/wiki/human/new.md"] = page("") }, "only wiki Markdown"},
@@ -79,6 +79,53 @@ func TestWikiSubmit(t *testing.T) {
 		})
 	}
 	checkWikiTree(t, base, page)
+	checkWikiRoots(t, base, page)
+	checkWikiDescriptions(t, base)
+}
+
+func checkWikiRoots(t *testing.T, base map[string]WikiFile, page func(string) WikiFile) {
+	for _, root := range []string{"Docs/wiki/", "docs/Wiki/", "docs/wiki./", "docs/wiki /", "docs./wiki/", "docs /wiki/"} {
+		t.Run(root, func(t *testing.T) {
+			after := maps.Clone(base)
+			after[root+"Core.md"] = page("outside")
+			if err := ValidateWiki(base, after); err == nil {
+				t.Fatal("accepted a different wiki root")
+			}
+		})
+	}
+}
+
+func checkWikiDescriptions(t *testing.T, base map[string]WikiFile) {
+	for _, name := range []string{"docs/wiki/Core.md", "docs/wiki/index.md"} {
+		for _, tc := range []struct {
+			value string
+			valid bool
+		}{
+			{"a\n  " + strings.Repeat("가", 201), false},
+			{"\"a\n  value\"", false},
+			{"'a\n  value'", false},
+			{"\"open", false},
+			{"'open", false},
+			{`"escaped\nline"`, false},
+			{`!!str "a\nb"`, false},
+			{`&d "a\nb"`, false},
+			{`*d`, false},
+			{`["a\nb"]`, false},
+			{`{key: "a\nb"}`, false},
+			{"text # comment", false},
+			{"key: value", false},
+			{"- value", false},
+			{`"a\u2028b"`, false},
+			{"\"" + strings.Repeat("가", 200) + "\"", true},
+			{"'it''s one line'", true},
+		} {
+			after := maps.Clone(base)
+			after[name] = WikiFile{"file", "---\ndescription: " + tc.value + "\n---\nbody"}
+			if err := ValidateWiki(base, after); (err == nil) != tc.valid {
+				t.Fatalf("%s: description %q valid=%v: %v", name, tc.value, tc.valid, err)
+			}
+		}
+	}
 }
 
 func checkWikiTree(t *testing.T, base map[string]WikiFile, page func(string) WikiFile) {
