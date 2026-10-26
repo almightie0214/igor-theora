@@ -118,13 +118,16 @@ $BenchAuthDir = Join-Path (Get-Location) '.theora/swebench/auth'
 | `eval-dataset.jsonl` | 같은 문제·이미지로 채점하기 위한 원본 평가 데이터. 풀이에 전달 금지 |
 | `summary.json` | 풀이 완료 상태와 공식 해결률을 구분한 요약, 모델별 토큰 |
 | `<문제 ID>/result.json` | Theora/Git version, 이미지 HEAD, 준비 commit, 결과 commit, 시간·오류 |
-| `<문제 ID>/patch.diff` | 준비 단계의 변경을 제외한 최종 패치 |
+| `<문제 ID>/patch.diff` | 준비 단계의 변경을 제외한 최종 패치 (테스트 파일 포함, 기록용) |
+| `<문제 ID>/patch.submitted.diff` | 공식 채점에 제출한 패치. 테스트 경로(`tests/`, `test_*.py`, `*_test.py`, `conftest.py`) 블록을 뺀 것 |
 | `<문제 ID>/engine.log`, `container.log` | 준비·엔진·컨테이너 진단 |
 | `<문제 ID>/image-build.log` | 풀이 이미지 빌드·캐시와 원본 digest 기록 |
 | `<문제 ID>/runs.json`, `events.jsonl` | 구현·리뷰·Maestro 등 모든 run과 이벤트 |
 | `<문제 ID>/judge_usage.json` | 판정기 사용량 |
 | `<문제 ID>/effective-settings.json` | 해당 풀이에 적용한 설정 |
 | `logs/evaluation/<run_id>/results.json` | 공식 SWE-bench 평가 결과 |
+
+공식 평가기는 숨겨진 채점용 테스트 패치를 우리 패치 위에 적용한다. 우리 패치가 같은 테스트 파일을 고치면 그 적용이 실패해 맞는 수정도 unresolved가 되므로, 제출 패치에서는 테스트 경로 블록을 뺀다. Theora가 작성한 테스트는 `patch.diff`에 남는다.
 
 Theora의 `done`은 SWE-bench 정답 판정이 아니다. 공식 채점 전 `resolved`는 `null`이다. 실패·시간 초과·빈 패치도 선택한 전체 문제 수에 포함한다. `blocked`는 Maestro가 처리할 수 있으므로 곧바로 종료하지 않는다. 끝내 완료하지 못한 실행의 후보 패치는 제출하지 않는다.
 

@@ -166,7 +166,9 @@ def report(run, quiet=False):
         path = run / row['instance_id'] / 'runs.json'
         if path.is_file():
             for event in json.loads(path.read_text(encoding='utf-8')):
-                bucket = usage[event.get('model') or 'unspecified']
+                if not event.get('model'):  # stage rows without a model call (gate, merge) carry no usage
+                    continue
+                bucket = usage[event['model']]
                 for key in bucket:
                     bucket[key] += event.get(key) or 0
     summary['usage_by_model'] = dict(usage)

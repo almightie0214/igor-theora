@@ -51,6 +51,22 @@ def pin_image(image):
     raise RuntimeError('Pulled image has no immutable digest for the requested repository')
 
 
+TEST_PATH = re.compile(r'(^|/)(tests?|testing)/|(^|/)(test_[^/]*|[^/]*_test|conftest)\.py$')
+
+
+def source_patch(patch):
+    """Drop test-file blocks from a unified diff before official grading.
+
+    The evaluator applies its own hidden test patch on top of ours; a block that edits the same
+    test file can make that patch fail to apply, which grades a correct fix as unresolved.
+    The full patch stays in patch.diff for the record.
+    """
+    blocks = re.split(r'(?m)^(?=diff --git )', patch)
+    kept = [block for block in blocks if block and not (
+        block.startswith('diff --git ') and TEST_PATH.search(block.split('\n', 1)[0].split(' b/', 1)[-1]))]
+    return ''.join(kept)
+
+
 def stage_inputs(directory, instance, binary, settings, auth_dir):
     directory.mkdir(parents=True)
     write_json(directory / 'input.json', validate_instance(instance))
@@ -241,7 +257,8 @@ def _run_instances(output, binary, settings, timeout, label, manifest, rows, met
                 result = run_instance(instance, target, binary, settings, credentials, timeout)
                 patch_file = target / 'patch.diff'
                 if result['status'] == 'done' and patch_file.exists():
-                    patch = patch_file.read_text(encoding='utf-8')
+                    patch = source_patch(patch_file.read_text(encoding='utf-8'))
+                    (target / 'patch.submitted.diff').write_text(patch, encoding='utf-8', newline='')
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
                 if isinstance(error, AuthStateError):
                     auth_blocker = str(error)

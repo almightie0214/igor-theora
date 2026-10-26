@@ -183,3 +183,15 @@ class RunnerContract(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SourcePatch(unittest.TestCase):
+    def test_test_file_blocks_are_dropped_and_source_kept(self):
+        def block(path, body='-a\n+b\n', mode=''):
+            return f'diff --git a/{path} b/{path}\n{mode}--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n{body}'
+        patch = (block('pkg/core.py') + block('tests/test_core.py') + block('pkg/conftest.py', mode='new file mode 100644\n')
+                 + block('pkg/testing_utils.py') + block('src/x_test.py'))
+        kept = runner.source_patch(patch)
+        self.assertEqual([line for line in kept.splitlines() if line.startswith('diff --git')],
+                         ['diff --git a/pkg/core.py b/pkg/core.py', 'diff --git a/pkg/testing_utils.py b/pkg/testing_utils.py'])
+        self.assertEqual(runner.source_patch(''), '')
