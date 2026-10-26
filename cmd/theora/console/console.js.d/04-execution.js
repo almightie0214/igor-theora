@@ -14,7 +14,9 @@ function bulkTarget(scope,source,goal='',control=state.browse?.execution?.[sourc
  if(!source || control?.contract!==1 || scope==='goal' && goal.startsWith('theora-'))return;
  const project=state.projects.find(p=>p.id===source);
  const title=boardData()?.goals?.find(g=>g.project===source && g.id===goal);
- return executionUI().decorate({project:source,goal,execution_scope:scope,execution_control:control,execution_name:[project?.name||source,scope==='goal'?V.goalLabel(title||{id:goal,title:goal},true):t('프로젝트')].join(' · ')});
+ const rows=(sourceViews.get(source)?.tasks||[]).filter(row=>!groupExcluded(row) && (scope!=='goal' || row.goal===goal)).map(row=>executionTask({...row,project:source,execution_control:control}));
+ const next=rows.length && rows.every(groupOn)?'stop':'start';
+ return executionUI().decorate({project:source,goal,execution_scope:scope,execution_control:control,execution_next:next,execution_name:[project?.name||source,scope==='goal'?V.goalLabel(title||{id:goal,title:goal},true):t('프로젝트')].join(' · ')});
 }
 function projectOperations() {
  const box=$('project-operations'), p=state.projects.find(p=>p.id===state.project);

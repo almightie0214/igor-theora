@@ -85,18 +85,23 @@ import {boot,run,flush,move,dispatch,$,document,counts,requests,rows,goals,row,e
  assert.equal(labelled.textContent,'일시정지');assert.equal(labelled.getAttribute('data-app-label'),'일시정지');
  assert.equal(labelled.getAttribute('aria-label').split(' · ').at(-1),'일시정지 요청 중…');
  assert.equal(labelRoot.querySelector('small'),null);
- const bulk={execution_control:{contract:1,available:true,generation:3,auto_start:false},execution_scope:'goal',execution_key:'A/g/@goal',execution_name:'Alpha · G-1',execution_busy:true,execution_pending:'stop'};
- for(const [auto,compact] of [[false,false],[false,true]]) {
-  labelRoot.innerHTML=V.bulkExecution(bulk,auto,compact);
-  for(const [action,text] of [['start','전체 시작'],['stop','전체 일시정지']]) {
-   const b=labelRoot.querySelector(`[data-execution-action="${action}"]`);
-   assert.equal(b.getAttribute('data-app-label'),text,'a bulk request replaced its label');
-   if(compact){assert.equal(b.textContent,'');assert.equal(b.dataset.icon,action==='stop'?'spinner':'playall');}
-   else assert.equal(b.textContent,text);
-   if(action==='stop'){assert.equal(b.getAttribute('aria-busy'),'true');assert.equal(b.getAttribute('aria-label').split(' · ').at(-1),'전체 일시정지 요청 중…');}
-   else assert.equal(b.getAttribute('aria-busy'),null);
-  }
+ const bulk={execution_control:{contract:1,available:true,generation:3,auto_start:false},execution_scope:'goal',execution_key:'A/g/@goal',execution_name:'Alpha · G-1',execution_next:'start',execution_busy:true,execution_pending:'stop'};
+ for(const compact of [false,true]) {
+  labelRoot.innerHTML=V.bulkExecution(bulk,false,compact);
+  const buttons=labelRoot.querySelectorAll('[data-action="bulk-execution"]');assert.equal(buttons.length,1);
+  const b=buttons[0];assert.equal(b.dataset.executionAction,'stop');
+  assert.equal(b.getAttribute('data-app-label'),'전체 일시정지','a bulk request replaced its label');
+  if(compact){assert.equal(b.textContent,'');assert.equal(b.dataset.icon,'spinner');assert.ok(b.querySelector('svg[data-icon="spinner"]'));}
+  else assert.equal(b.textContent,'전체 일시정지');
+  assert.ok(b.disabled);assert.equal(b.getAttribute('aria-busy'),'true');
+  assert.equal(b.getAttribute('aria-label').split(' · ').at(-1),'전체 일시정지 요청 중…');
  }
+ labelRoot.innerHTML=V.bulkExecution({...bulk,execution_pending:'auto'},true,true);
+ const toggle=labelRoot.querySelectorAll('[data-action="bulk-execution"]').filter(b=>b.dataset.executionAction!=='auto');
+ assert.equal(toggle.length,1);assert.equal(toggle[0].dataset.executionAction,'start');assert.equal(toggle[0].dataset.icon,'playall');
+ assert.ok(toggle[0].disabled);assert.equal(toggle[0].getAttribute('aria-busy'),null);
+ assert.equal(toggle[0].getAttribute('aria-label').split(' · ').at(-1),'전체 시작');
+ assert.equal(labelRoot.querySelector('[data-execution-action="auto"]').getAttribute('aria-busy'),'true');
  delete rows[0].execution;setExecutionControls({});
  console.log('PASS Task button waiting: clicked action, disabled, aria-busy and spinner with no side note before and after the reply, stop once the row reaches it; the label form keeps its text and names the request');
  boot('http://fixture.invalid/tasks');await flush();

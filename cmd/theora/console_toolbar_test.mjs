@@ -51,7 +51,7 @@ assert.equal($('title').textContent,'Task 보드');
 assert.equal($('project-filter').value,'A');assert.equal($('search').value,'Alpha');
 assert.equal($('project-operations').parent,$('toolbar-right'));
 assert.equal($('project-operations').hidden,false);
-assert.deepEqual($('project-operations').querySelectorAll('button').map(n=>n.textContent),['','','자동시작 OFF']);
+assert.deepEqual($('project-operations').querySelectorAll('button').map(n=>n.textContent),['','자동시작 OFF']);
 const auto=$('project-operations').querySelector('[data-execution-action="auto"]');
 assert.match(auto.getAttribute('title'),/기본 OFF.*ON 이후 새 등록만.*기존 작업 소급 시작 안 함/);
 assert.equal(auto.getAttribute('aria-pressed'),'false');
