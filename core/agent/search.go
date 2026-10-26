@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
 func searchTool(ctx context.Context, spec Spec, args toolArguments) (string, error) {
@@ -170,6 +171,10 @@ func diffTool(ctx context.Context, spec Spec, args toolArguments) (string, error
 }
 
 func (commandExecutor) ReadGit(ctx context.Context, worktree string, out io.Writer, args ...string) (err error) {
+	git, err := gitops.Executable()
+	if err != nil {
+		return err
+	}
 	hooks, err := os.MkdirTemp("", "theora-agent-hooks-")
 	if err != nil {
 		return fmt.Errorf("create temporary hooks directory: %w", err)
@@ -180,7 +185,7 @@ func (commandExecutor) ReadGit(ctx context.Context, worktree string, out io.Writ
 		}
 	}()
 	argv := append([]string{"-C", worktree, "-c", "core.hooksPath=" + hooks, "-c", "commit.gpgsign=false", "-c", "advice.detachedHead=false"}, args...)
-	cmd := exec.CommandContext(ctx, "git", argv...)
+	cmd := exec.CommandContext(ctx, git, argv...)
 	cmd.Env = append(gate.Environment(nil), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1")
 	cmd.Stdout = out
 	return cmd.Run()

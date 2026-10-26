@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 const outputLimit = 1 << 20
@@ -158,12 +160,32 @@ func (r *Repo) repositoryChecks(ctx context.Context, allowAbsent bool) []error {
 	return failures
 }
 
-func gitExecutable() (string, error) {
+func gitExecutable() (string, error) { return Executable() }
+
+// Executable also checks installed Windows paths so a running process can see a new Git installation.
+func Executable() (string, error) { return gitPath(installedGitPaths) }
+
+func gitPath(paths func() []string) (string, error) {
 	path, err := exec.LookPath("git")
-	if err != nil {
-		return "", fmt.Errorf("find git executable: %w", err)
+	if err == nil {
+		return directGitPath(path), nil
 	}
-	return directGitPath(path), nil
+	for _, value := range paths() {
+		for _, dir := range filepath.SplitList(value) {
+			if dir == "" {
+				continue
+			}
+			path, findErr := exec.LookPath(filepath.Join(dir, "git.exe"))
+			if findErr != nil {
+				continue
+			}
+			if err := os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
+				return "", fmt.Errorf("add git directory to PATH: %w", err)
+			}
+			return directGitPath(path), nil
+		}
+	}
+	return "", fmt.Errorf("%s\nfind git executable: %w", lang.Text(lang.Current(), "Git을 설치하세요.\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\n설치가 끝나면 자동으로 시작합니다. 확인: 지금 다시 확인, 취소: 시작 중단."), err)
 }
 
 func directGitPath(path string) string {

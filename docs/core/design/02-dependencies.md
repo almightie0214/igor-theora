@@ -24,7 +24,7 @@
 | `roles/<role>/` | 일곱 역할의 `agent.md`·Theora 전용 `theora.md`·`tools.md`·`skills/*.md`. 역할마다 필요한 파일을 두고 공용 tool 설명은 `roles/tools.md`다 (§12). |
 | `theora.gate.json` | 이 저장소 merge gate. 통합 조건은 gate exit 0이다 (§6). |
 
-core 패키지는 12개다. 새 패키지는 설계가 경계를 정한 뒤 §3.1의 `core_packages` 승인으로 늘린다. 패키지를 나눈다는 이유만으로 역방향 import나 새 상태 소유자를 만들지 않는다. 교훈 digest는 curator가 로컬 `.theora/lessons/digest.md`에 작성하며 저장소 루트 파일이 아니다 (§12). gate 출력 요약은 `core/gate.Summary`에 모아 여러 소비자가 같은 실패 발췌 경계를 쓴다. 실패 명령의 발췌는 최대 16 KiB이며 stdout·stderr 캡처는 각각 최대 1 MiB다 (§6).
+core 패키지는 12개다. 새 패키지는 설계가 경계를 정한 뒤 §3.1의 `core_packages` 승인으로 늘린다. 패키지를 나눈다는 이유만으로 역방향 import나 새 상태 소유자를 만들지 않는다. 교훈 digest는 curator가 프로젝트 `.theora/lessons/digest.md`와 홈 공용 `~/.theora/lessons/digest.md`에 각각 작성하고, reviewer 자료는 각 디렉터리의 `reviewer/digest.md`에 분리하며 저장소 루트 파일이 아니다 (§12). gate 출력 요약은 `core/gate.Summary`에 모아 여러 소비자가 같은 실패 발췌 경계를 쓴다. 실패 명령의 발췌는 최대 16 KiB이며 stdout·stderr 캡처는 각각 최대 1 MiB다 (§6).
 
 ### 2.2 import와 외부 의존
 
@@ -32,13 +32,13 @@ core 패키지는 12개다. 새 패키지는 설계가 경계를 정한 뒤 §3.
 
 Go 직접 의존은 `modernc.org/sqlite`·`golang.org/x/sys`·`github.com/modelcontextprotocol/go-sdk`의 부분집합이다. MCP SDK(MIT·Apache-2.0)는 `core/agent`에서만 import한다. 간접 의존 목록을 제품의 새 직접 의존 허가로 사용하지 않는다.
 
-허용 방향은 다음과 같으며 역방향은 금지다. 모든 core 패키지와 `cmd/theora`는 아래 기존 방향에 더해 `lang`을 import할 수 있고, `lang`은 다른 core 패키지를 import하지 않는다. `graph`는 `lang`을 쓰더라도 파일을 읽지 않는 표 조회만 사용하여 순수성을 지킨다. `agent → gate`는 tool의 프로세스 실행, `claude → codex`는 프로토콜 타입·오류·Options·Frames 연결에 쓴다.
+허용 방향은 다음과 같으며 역방향은 금지다. 모든 core 패키지와 `cmd/theora`는 아래 기존 방향에 더해 `lang`을 import할 수 있고, `lang`은 다른 core 패키지를 import하지 않는다. `graph`는 `lang`을 쓰더라도 파일을 읽지 않는 표 조회만 사용하여 순수성을 지킨다. `agent → gitops`는 Git 실행 경로 탐색만, `agent → gate`는 tool의 프로세스 실행, `claude → codex`는 프로토콜 타입·오류·Options·Frames 연결에 쓴다.
 
 ```text
 cmd/theora → engine, config, store, graph, gitops, gate, codex, claude, briefer, policy
 engine     → graph, store, gitops, gate, codex, agent, config, briefer
 briefer    → codex, gate, graph, store
-agent      → codex, gate
+agent      → codex, gate, gitops
 claude     → codex
 store      → graph
 config     → theora (모듈 루트, 내장 계약)

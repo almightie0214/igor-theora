@@ -241,7 +241,7 @@ func allowedCoreImport(from, to string) bool {
 		"core/claude":  {"codex"},
 		"core/engine":  {"graph", "store", "gitops", "gate", "codex", "agent", "config", "briefer"},
 		"core/briefer": {"codex", "gate", "graph", "store"},
-		"core/agent":   {"codex", "gate"},
+		"core/agent":   {"codex", "gate", "gitops"},
 		"core/store":   {"graph"},
 	}
 	if from == to || to == "core/lang" && (from == "cmd/theora" || strings.HasPrefix(from, "core/")) {
@@ -253,6 +253,48 @@ func allowedCoreImport(from, to string) bool {
 		}
 	}
 	return false
+}
+
+func checkGitExecutions(root string) error {
+	files, err := sourceFiles(root, "core", "cmd")
+	if err != nil {
+		return err
+	}
+	for path, file := range files {
+		if strings.HasSuffix(path, "_test.go") || strings.HasPrefix(path, "core/gitops/") {
+			continue
+		}
+		name := importName(file, "os/exec")
+		ast.Inspect(file, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			index := 0
+			switch packageMember(call.Fun, name) {
+			case "Command":
+			case "CommandContext":
+				index = 1
+			default:
+				return true
+			}
+			if len(call.Args) <= index {
+				return true
+			}
+			literal, ok := ast.Unparen(call.Args[index]).(*ast.BasicLit)
+			if ok {
+				value, _ := strconv.Unquote(literal.Value)
+				if value == "git" {
+					err = fmt.Errorf("%s: direct git execution outside core/gitops", path)
+				}
+			}
+			return true
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func checkPlatformTests(root string) error {
@@ -388,7 +430,7 @@ func importName(file *ast.File, path string) string {
 			if spec.Name != nil {
 				return spec.Name.Name
 			}
-			return path
+			return filepath.Base(path)
 		}
 	}
 	return ""

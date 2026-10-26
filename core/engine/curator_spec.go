@@ -14,7 +14,10 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-func (e *Engine) runCurator(ctx context.Context, a *attemptState, batch curatorBatch, s Settings) error {
+func (e *Engine) runCurator(ctx context.Context, a *attemptState, batch curatorBatch, s Settings) (outErr error) {
+	if batch.release != nil {
+		defer func() { outErr = errors.Join(outErr, batch.release(ctx)) }()
+	}
 	spec := e.agentSpecWith(ctx, a, "curator", s)
 	spec.Packet = fmt.Sprintf("# Task\n\nID: %s\nMaterial: %s\nTarget: %s/%s\n\nNew through: %d (last input log line).\n\n# Current digest\n\n%s\n\n# New pairs (log order)\n\n%s",
 		a.task.ID, batch.material, a.task.GoalID, a.task.ID, batch.through, batch.digest, strings.Join(batch.pairs, ""))
@@ -46,10 +49,10 @@ func (e *Engine) runCurator(ctx context.Context, a *attemptState, batch curatorB
 	}
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	if closeErr := e.closeStage(writeCtx, a, err, ""); closeErr != nil {
+	if closeErr := e.closeCurator(writeCtx, a, batch, err); closeErr != nil {
 		return closeErr
 	}
-	if err == nil {
+	if err == nil && batch.release == nil {
 		e.lessonsDue()
 	}
 	return nil
@@ -63,7 +66,57 @@ func checkDigest(batch curatorBatch, text string) error {
 	if through != batch.through {
 		return fmt.Errorf("digest through %d must equal input log line %d", through, batch.through)
 	}
+	if strings.HasPrefix(batch.material, "shared-") {
+		return checkDigestProjects(batch, text)
+	}
 	return nil
+}
+
+func checkDigestProjects(batch curatorBatch, text string) error {
+	_, types := splitLessonTypes(text)
+	seen := make(map[string]bool)
+	for _, section := range types {
+		keys, err := digestProjects(section.text)
+		if err != nil {
+			return fmt.Errorf("type %s: %w", section.id, err)
+		}
+		for _, key := range keys {
+			if !batch.projects[key] {
+				return fmt.Errorf("Projects key %q has no pair through %d", key, batch.through)
+			}
+			seen[key] = true
+		}
+	}
+	for _, pair := range batch.pairs {
+		id, _, _ := strings.Cut(strings.TrimPrefix(pair, "## "), "\n")
+		key, _, _ := strings.Cut(id, "/")
+		if !seen[key] {
+			return fmt.Errorf("batch project %q is missing from Projects", key)
+		}
+	}
+	return nil
+}
+
+func digestProjects(text string) ([]string, error) {
+	var keys []string
+	lines := 0
+	for _, line := range strings.Split(text, "\n") {
+		if !strings.HasPrefix(line, "- Projects:") {
+			continue
+		}
+		lines++
+		for _, key := range strings.Split(strings.TrimPrefix(line, "- Projects:"), ",") {
+			key = strings.TrimSpace(key)
+			if key == "" {
+				return nil, errors.New("Projects must contain at least one nonempty key")
+			}
+			keys = append(keys, key)
+		}
+	}
+	if lines != 1 {
+		return nil, errors.New("each type must have exactly one Projects line")
+	}
+	return keys, nil
 }
 
 func (e *Engine) writeDigest(ctx context.Context, batch curatorBatch, text string) error {

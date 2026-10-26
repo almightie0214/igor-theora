@@ -2,7 +2,7 @@
 
 ### 9.1 저장소와 실행 경계
 
-`Open`은 PATH의 Git을 찾아 `git --version`으로 2.36 이상인지 검사한다. `worktree list --porcelain -z`로 경로를 NUL 구분해 읽기 위한 최소 버전이다. PATH 결과가 `<root>/cmd/git.exe`이고 `<root>/mingw64/bin/git.exe`가 있으면 후자를 직접 실행해 래퍼 프로세스를 줄인다. 다른 설치 형태는 PATH 결과를 쓴다. 검증한 실행 경로는 Repo 사본도 공유한다.
+모든 production Git 실행의 경로 탐색은 `gitops.Executable`이 소유한다. 프로세스 PATH에서 먼저 찾고, Windows에서 없으면 매 호출마다 레지스트리의 `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment`와 `HKCU\Environment`의 Path를 환경 변수 확장 후 읽어 `git.exe`를 찾는다. 발견한 폴더를 자기 PATH 앞에 붙여 이후 자식도 같은 Git을 찾게 한다. 실행 중인 UI·엔진도 다음 호출에서 설치를 감지하며 호스트는 참가 실패 프로젝트를 다음 갱신에 다시 시도한다. 탐색 실패 오류는 현재 언어의 설치 안내(`winget install --id Git.Git -e --source winget`, `https://git-scm.com/download/win`)를 담는다. Windows 밖은 PATH 탐색만 한다. `Open`은 찾은 Git의 `git --version`으로 2.36 이상인지 검사한다. `worktree list --porcelain -z`로 경로를 NUL 구분해 읽기 위한 최소 버전이다. PATH 결과가 `<root>/cmd/git.exe`이고 `<root>/mingw64/bin/git.exe`가 있으면 후자를 직접 실행해 래퍼 프로세스를 줄인다. 다른 설치 형태는 PATH 결과를 쓴다. 검증한 실행 경로는 Repo 사본도 공유한다.
 
 프로젝트 경로는 물리 경로 기준 저장소 toplevel과 같아야 하고, `.git`은 디렉터리여야 하며 bare·linked worktree를 프로젝트 루트로 쓰지 않는다. `project.branch`가 존재해야 한다. worktree 경로가 200자를 넘으면 거부한다. upstream은 선택이고 엔진 시작 때 정한 upstream은 재시작 뒤 다시 읽는다.
 
