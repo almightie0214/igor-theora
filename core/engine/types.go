@@ -37,6 +37,14 @@ func ContractSources(projectPath, roles, harness string) (map[string]string, err
 	return sources, nil
 }
 
+// CompareTools exposes the agent-owned tool domain at the CLI boundary.
+func CompareTools() []string { return agent.OmittableTools() }
+
+func CompareContract(root, role string) (string, error) {
+	path, _, _, err := (agent.Spec{ArmContracts: root}).ContractPath(filepath.Join("roles", role))
+	return path, err
+}
+
 type Clock interface {
 	Now() time.Time
 	WithTimeout(context.Context, time.Duration) (context.Context, context.CancelFunc)
@@ -73,6 +81,7 @@ type Git interface {
 	IntegrationHead(context.Context) (string, error)
 	BranchHead(context.Context, string) (string, bool, error)
 	CommitExists(context.Context, string) (bool, error)
+	CompareRef(context.Context, string, string, string) (string, error)
 	BuildChanged(context.Context, string, string) (bool, error)
 	IsAncestor(context.Context, string, string) (bool, error)
 	Upstream(context.Context, string) (string, bool, error)

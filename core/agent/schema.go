@@ -68,6 +68,17 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 	return tools
 }
 
+// OmittableTools is the implementer tool domain, excluding its required finish tool.
+func OmittableTools() []string {
+	var names []string
+	for _, tool := range append(toolSpecs("implementer"), lookSchema(), skillSchema(nil)) {
+		if tool.Name != "submit" {
+			names = append(names, tool.Name)
+		}
+	}
+	return names
+}
+
 type toolArguments struct {
 	Edits   []toolEdit `json:"edits"`
 	Reason  string     `json:"reason"`

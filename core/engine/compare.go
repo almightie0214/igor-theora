@@ -20,7 +20,8 @@ type compareMeta struct {
 	Base      string   `json:"base"`
 	Arm       string   `json:"arm"`
 	Role      Role     `json:"role"`
-	Reviewer  Role     `json:"reviewer,omitempty"`
+	Reviewer  Role     `json:"reviewer"`
+	Grader    Role     `json:"grader"`
 	Without   []string `json:"without,omitempty"`
 	Contracts string   `json:"contracts,omitempty"`
 }
@@ -34,8 +35,13 @@ func readCompare(text string) (*compareMeta, error) {
 		return nil, fmt.Errorf("parse task compare: %w", err)
 	}
 	_, err := hex.DecodeString(meta.Base)
-	if err != nil || len(meta.Base) != 40 || meta.Pair <= 0 || meta.Role.Provider == "" || meta.Role.Model == "" {
+	if err != nil || len(meta.Base) != 40 || meta.Pair <= 0 {
 		return nil, fmt.Errorf("invalid task compare metadata")
+	}
+	for _, role := range []Role{meta.Role, meta.Reviewer, meta.Grader} {
+		if role.Provider == "" || role.Model == "" {
+			return nil, fmt.Errorf("invalid task compare role metadata")
+		}
 	}
 	if meta.Contracts != "" {
 		if _, err := hex.DecodeString(meta.Contracts); err != nil || len(meta.Contracts) != 64 {
@@ -66,9 +72,7 @@ func (e *Engine) attemptRole(a *attemptState, s Settings, role string) (Role, st
 	case "implementer":
 		model, without = a.compare.Role, append([]string(nil), a.compare.Without...)
 	case "reviewer", "cause":
-		if a.compare.Reviewer.Model != "" {
-			model = a.compare.Reviewer
-		}
+		model = a.compare.Reviewer
 	default:
 		return model, "", nil
 	}
