@@ -14,6 +14,21 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func TestCuratorDigest(t *testing.T) {
+	t.Parallel()
+	checkInputs(t, []contractInput{
+		{"CuratorCorrectsRejectedDigest", caseCuratorCorrectsRejectedDigest},
+		{"CuratorPublicationFailureKeepsDigest", caseCuratorPublicationFailureKeepsDigest},
+		{"CuratorWaitsForRebuild", caseCuratorWaitsForRebuild},
+		{"CuratorStartsAfterRestart", caseCuratorStartsAfterRestart},
+		{"CuratorSkipsFailedBatch", caseCuratorSkipsFailedBatch},
+		{"SharedPairsCopy", caseSharedPairsCopy},
+		{"SharedPairsMerge", caseSharedPairsMerge},
+		{"SharedPairsStartRace", caseSharedPairsStartRace},
+		{"SharedPairsFailures", caseSharedPairsFailures},
+	})
+}
+
 func newSharedPairs(t *testing.T, dir, key string) *fixture {
 	f := newFixture(t, oneTask(), nil)
 	f.deps.SharedLessonsDir, f.deps.ProjectKey = dir, key

@@ -380,21 +380,6 @@ func TestJudgeAdmission(t *testing.T) {
 	})
 }
 
-func TestCuratorDigest(t *testing.T) {
-	t.Parallel()
-	checkInputs(t, []contractInput{
-		{"CuratorCorrectsRejectedDigest", caseCuratorCorrectsRejectedDigest},
-		{"CuratorPublicationFailureKeepsDigest", caseCuratorPublicationFailureKeepsDigest},
-		{"CuratorWaitsForRebuild", caseCuratorWaitsForRebuild},
-		{"CuratorStartsAfterRestart", caseCuratorStartsAfterRestart},
-		{"CuratorSkipsFailedBatch", caseCuratorSkipsFailedBatch},
-		{"SharedPairsCopy", caseSharedPairsCopy},
-		{"SharedPairsMerge", caseSharedPairsMerge},
-		{"SharedPairsStartRace", caseSharedPairsStartRace},
-		{"SharedPairsFailures", caseSharedPairsFailures},
-	})
-}
-
 func TestRetroCards(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
