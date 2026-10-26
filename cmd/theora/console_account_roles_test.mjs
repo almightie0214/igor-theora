@@ -4,6 +4,7 @@ import {document,run,flush,dispatch,move,V,viewport,viewportEvent,mediaChange} f
 
 await openAccounts();
 await installSettings();
+run('settingsServer.roles.librarian=[]');
 const hiddenAbove=node=>{for(let n=node;n;n=n.parentElement)if(n.hidden)return true;return false;};
 await move('/settings/roles');assert.equal(run('modelsReads'),1);await advance();assert.deepEqual(sent(),[]);
 {
@@ -14,10 +15,13 @@ await move('/settings/roles');assert.equal(run('modelsReads'),1);await advance()
  assert.ok(hiddenAbove(card.querySelector('[data-table="models"]')),'the collapsed model table is visible');
  assert.ok(hiddenAbove(card.querySelector('[data-models-search]')),'the collapsed search tools are visible');
  assert.equal(roles.querySelector('h2').textContent,'역할별 모델');
- assert.deepEqual(roles.querySelectorAll('tbody[data-role]').map(n=>n.dataset.role),['implementer','reviewer','maestro','briefer','curator','retro','checker']);
+ assert.deepEqual(roles.querySelectorAll('tbody[data-role]').map(n=>n.dataset.role),['implementer','reviewer','maestro','briefer','curator','retro','checker','librarian']);
  assert.equal(role('checker').querySelector('strong').textContent,'착륙 확인');
  assert.equal(role('checker').querySelector('.role-note').textContent,'착륙 뒤 앱 확인 · 모델의 끄기를 선택하면 끄기');
  assert.equal(role('checker').dataset.off,'true');
+ assert.equal(role('librarian').querySelector('strong').textContent,'사서');
+ assert.equal(role('librarian').querySelector('.role-note').textContent,'프로젝트 위키 갱신 · 모델의 끄기를 선택하면 끄기');
+ assert.equal(role('librarian').dataset.off,'true');
  assert.equal(roles.querySelector('p').textContent,'역할마다 쓸 모델과 대체 순서를 고릅니다. 변경은 다음 run부터 적용됩니다.');
  assert.ok(roles.querySelector('[data-table="roles"]'));
  assert.equal(roles.querySelector('[data-action="models-fold"]'),null,'the roles section must not fold');
@@ -534,7 +538,7 @@ entries('maestro')[0].querySelector('.model-name').click();assert.equal(entries(
 await move('/settings/accounts');await move('/settings/roles');first().querySelector('.fast-toggle').click();await save();
 assert.equal(sent().at(-1).body.role,'implementer');assert.deepEqual(Array.from(entries('maestro'),r=>r.dataset.model),['codex:extra','codex:sol']);
 assert.deepEqual(Array.from(entries('briefer'),r=>r.dataset.model),['codex:extra','codex:sol']);
-for(const name of ['curator','retro','checker']){
+for(const name of ['curator','retro','checker','librarian']){
  pick(entries(name)[0],'codex:sol');await save();
  assert.equal(sent().at(-1).body.role,name);assert.deepEqual(sent().at(-1).body.entries.map(r=>r.model),['sol']);
  assert.ok(mRow('codex:sol').querySelector('[data-col=roles]').textContent.includes(V.roleName(name)+' 1'));

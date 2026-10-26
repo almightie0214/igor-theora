@@ -156,6 +156,7 @@ type Spec struct {
 	CheckDigest func(string) error
 	CheckCards  func([]Card) error
 	CheckItems  func([]CheckItem) error
+	CheckWiki   func() error
 	// Accepted steering belongs to the next run, not this run's model input.
 	ChatBoundary func(context.Context) (bool, error)
 	// Events already stored in this run before the loop starts.
@@ -191,6 +192,7 @@ type Result struct {
 	Digest         *Digest
 	Cards          *Cards
 	Check          *Check
+	Wiki           *Wiki
 	RejectedDigest *Digest
 	Conversation   Conversation
 	Usage          codex.Usage

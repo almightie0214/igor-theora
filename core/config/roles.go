@@ -31,6 +31,9 @@ func (roles Roles) MarshalJSON() ([]byte, error) {
 	if !rolesEqual(roles.Checker, Role{}) {
 		values["checker"] = roles.Checker
 	}
+	if !rolesEqual(roles.Librarian, Role{}) {
+		values["librarian"] = roles.Librarian
+	}
 	return json.Marshal(values)
 }
 
@@ -50,7 +53,7 @@ func SaveRole(path, name string, before, entries []Role) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	current := map[string]Role{"implementer": cfg.Roles.Implementer, "reviewer": cfg.Roles.Reviewer, "maestro": cfg.Roles.Maestro, "briefer": cfg.Roles.Briefer, "curator": cfg.Roles.Curator, "retro": cfg.Roles.Retro, "checker": cfg.Roles.Checker}
+	current := map[string]Role{"implementer": cfg.Roles.Implementer, "reviewer": cfg.Roles.Reviewer, "maestro": cfg.Roles.Maestro, "briefer": cfg.Roles.Briefer, "curator": cfg.Roles.Curator, "retro": cfg.Roles.Retro, "checker": cfg.Roles.Checker, "librarian": cfg.Roles.Librarian}
 	role, ok := current[name]
 	if !ok {
 		return "", errors.New("unknown role: " + name)
@@ -71,10 +74,10 @@ func SaveRole(path, name string, before, entries []Role) (string, error) {
 		if err := json.Unmarshal(raw, &next); err != nil {
 			return "", err
 		}
-	} else if name != "curator" && name != "retro" && name != "checker" {
+	} else if name != "curator" && name != "retro" && name != "checker" && name != "librarian" {
 		return "", errors.New("role list must not be empty")
 	}
-	parent := current[map[string]string{"maestro": "implementer", "briefer": "maestro", "curator": "maestro", "retro": "maestro", "checker": "maestro"}[name]]
+	parent := current[map[string]string{"maestro": "implementer", "briefer": "maestro", "curator": "maestro", "retro": "maestro", "checker": "maestro", "librarian": "maestro"}[name]]
 	updated, err := encodeRoleChange(data, name, next, parent)
 	if err != nil {
 		return "", err

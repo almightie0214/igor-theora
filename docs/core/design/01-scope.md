@@ -4,7 +4,7 @@
 
 - 단일 바이너리 `cmd/theora`가 CLI, 감독 부모·엔진 자식(§15), `127.0.0.1` 운영 콘솔(§18)을 제공한다. UI는 엔진과 별개 프로세스여서 엔진 정지·교체 중에도 조회와 조작을 할 수 있다.
 - provider는 `codex`(ChatGPT 계정 Responses)·`claude`(Messages)·`xai`(Responses)·`coral`(Coral Bricks API 키 Responses)·`hive`(Hive API 키 Chat Completions)이다. 로그인·refresh는 외부 provider CLI 없이 직접 한다 (§8).
-- 설정 역할은 implementer·reviewer·maestro·briefer·curator·retro·checker 일곱이며 설계 대화 계약(`roles/designer/`)은 별도로 유지한다. 별도 판정기 Jev를 쓴다. 역할별 권한·활성 조건은 §12에 둔다.
+- 설정 역할은 implementer·reviewer·maestro·briefer·curator·retro·checker·librarian 여덟이며 설계 대화 계약(`roles/designer/`)은 별도로 유지한다. 별도 판정기 Jev를 쓴다. 역할별 권한·활성 조건은 §12에 둔다.
 - Goal의 Task DAG에서 실행 가능한 Task를 선택하고 Task별 worktree에서 병렬 실행하되 통합은 직렬화한다. attempt·round·재시작 뒤 이어 가기·충돌 round와 프로젝트별 실행 선택은 §4, 기본 한도는 §11을 따른다.
 - 홈 `~/.theora`의 엔진 프로세스 하나가 등록된 모든 프로젝트를 맡고 콘솔도 함께 본다. 프로젝트별 `engine.Engine`은 Store·Git·gate·worktree·병합을 따로 소유하고, provider·계정 상태·사용량 관측·설정 판본·동시 Task 한도·바이너리 교체는 호스트 하나가 소유한다. 프로젝트 등록·명령 경계는 §10, 화면은 §18을 따른다.
 
