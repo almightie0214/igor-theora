@@ -24,20 +24,20 @@ var (
 	ErrExecutionTargetEnded      = errors.New("execution target has no unfinished project tasks")
 )
 
-// Does not dispatch, cancel, or change lifecycle, and does not expose an operational command under contract 0.
+// Does not dispatch or cancel jobs, and does not expose an operational command under contract 0.
 // The returned generation is current even on a generation mismatch.
 func (s *Store) SelectExecution(ctx context.Context, request ExecutionRequest) (int64, error) {
 	return s.executionSelection(ctx, request, true)
 }
 
-// Same snapshot and generation, without saving selection, so a console can start a waiting parent first.
+// Same snapshot and generation, without saving selection or lifecycle, so a console can start a waiting parent first.
 func (s *Store) CheckExecution(ctx context.Context, request ExecutionRequest) error {
 	_, err := s.executionSelection(ctx, request, false)
 	return err
 }
 
 func (s *Store) executionSelection(ctx context.Context, request ExecutionRequest, apply bool) (generation int64, err error) {
-	if request.Action != "start" && request.Action != "stop" {
+	if (request.Action != "start" && request.Action != "stop" && request.Action != "restart") || (request.Action == "restart" && request.Scope != "task") {
 		return 0, fmt.Errorf("invalid execution action %q", request.Action)
 	}
 	if request.ExpectedGeneration < 0 {
@@ -74,7 +74,7 @@ func executionSelectionTx(ctx context.Context, tx *sql.Tx, request ExecutionRequ
 	if err != nil {
 		return generation, err
 	}
-	start := request.Action == "start"
+	start := request.Action != "stop"
 	refs, err := graph.ExecutionScope(tasks, edges, request.Scope, request.Target, start)
 	if err != nil {
 		return generation, err
@@ -85,6 +85,15 @@ func executionSelectionTx(ctx context.Context, tx *sql.Tx, request ExecutionRequ
 	if !apply {
 		return generation, nil
 	}
+	if request.Action == "restart" {
+		for _, task := range tasks {
+			if request.Target == task.GoalID+"/"+task.ID && task.Status == graph.Blocked {
+				if err := retryTask(ctx, tx, task, "human"); err != nil {
+					return generation, err
+				}
+			}
+		}
+	}
 	if err = writeExecutionSelection(ctx, tx, request, refs, generation+1); err != nil {
 		return generation, err
 	}
@@ -92,7 +101,7 @@ func executionSelectionTx(ctx context.Context, tx *sql.Tx, request ExecutionRequ
 }
 
 func writeExecutionSelection(ctx context.Context, tx *sql.Tx, request ExecutionRequest, refs []graph.TaskRef, generation int64) error {
-	start := request.Action == "start"
+	start := request.Action != "stop"
 	if start {
 		if err := executionOrder(ctx, tx, refs); err != nil {
 			return err
