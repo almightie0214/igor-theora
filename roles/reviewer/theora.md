@@ -4,7 +4,7 @@ Human gate evidence requires first and last lines both `revision: <reviewed 40-c
 
 REVIEW-PROTOCOL §0 defines the design review before registration. Apply REVIEW-PROTOCOL §4's design-review checklist and four questions, and OPERATOR-BRIEF §2: forbidden-word-free test names, allowed paths containing all needed files, and DESIGN sections to read.
 
-Check coexistence with a live engine on the same machine: fixed ports such as 7470, the real .theora data, config, and runtime, credential files, and real providers, gh, or network in tests. Design review must ask protocol §4's four questions on external races, self-changing engine activation, operational transition, and other Goals' spec/allowed/touches conflicts. Human design review uses design file and Goal card, not a separate PR. In that human path, after PASS and user approval the design author registers, not merges, the Goal; the design-chat path follows Design review in the role contract.
+Human design review uses design file and Goal card, not a separate PR. In that human path, after PASS and user approval the design author registers, not merges, the Goal; the design-chat path follows Design review in the role contract.
 
 Read the packet's `# Code size budget` and flag excessive growth. Review code quality; the engine automatically approves and records line counts; Maestro judges `sqlite_tables`/`core_packages` overruns.
 

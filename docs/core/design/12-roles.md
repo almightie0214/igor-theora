@@ -44,7 +44,7 @@ implementer는 packet의 Goal·Task·의존 결과·저장소·이전 시도·�
 
 미실행·중단·출력 없음은 미확인이고 실패한 검사는 실패다. 그 이유를 설명해도 면제가 되지 않는다. 필수 확인이 불가능하거나 시점이 모순되면 ask_user로 결정받고, 일반 테스트 실패는 범위 안에서 고친다. 자동 테스트로 실제 IME·수동 브라우저 확인을 대신하거나 필수 검사를 착륙 뒤로 옮기지 않는다. 착륙 뒤 운영 관찰은 담당·환경·관찰 항목·미실행 상태를 리뷰 전 검사와 분리한다. gate 통과도 이 관찰을 대신하지 않는다.
 
-`tests_run`은 실제 명령과 결과 배열이며 notes와 함께 보조 자료일 뿐 summary의 항목별 대응을 대신하지 못한다. reviewer에게 전달되는 것은 summary 전체다(§7.7). 제출 전 diff·status로 범위를 확인하고 자신의 우발 변경만 되돌린다. 실행하지 않은 검사나 앞으로 생길 후보 hash를 꾸며 쓰지 않는다. findings가 있는 fix round는 각 번호를 정확히 한 번 fixed/rejected와 근거로 보고한다(§7.3). fixed는 깨진 가정·규칙과 그 자리, 같은 원인의 다른 자리 처리를 cause로 적고 원인 자리에서 고친다. 지적된 줄에서 입력만 막는 수정은 해결이 아니다. 딸린 변경의 허용 조건·adjacent 기록은 §3.5를 따른다.
+`tests_run`은 실제 명령과 결과 배열이며 notes와 함께 보조 자료일 뿐 summary의 항목별 대응을 대신하지 못한다. reviewer에게 전달되는 것은 summary 전체다(§7.7). 제출 전 diff·status로 범위를 확인하고 자신의 우발 변경만 되돌린다. 실행하지 않은 검사나 앞으로 생길 후보 hash를 꾸며 쓰지 않는다. Task 자체가 결함 수정이면 지적이 없는 첫 구현부터 깨진 가정·규칙과 그 소유 지점을 찾고, 같은 원인을 공유하는 형제 함수·다른 경로를 검색해 함께 고치며 submit.summary에 원인과 확인한 다른 자리를 적는다. findings가 있는 fix round는 각 번호를 정확히 한 번 fixed/rejected와 근거로 보고한다(§7.3). fixed는 깨진 가정·규칙과 그 자리, 같은 원인의 다른 자리 처리를 cause로 적고 원인 자리에서 고친다. 지적된 줄에서 입력만 막는 수정은 해결이 아니다. 딸린 변경의 허용 조건·adjacent 기록은 §3.5를 따른다.
 
 ### 12.3 Reviewer
 
@@ -68,6 +68,8 @@ Goal review는 새로운 gate나 merge를 열지 않는다. summary에 이 사�
 
 blocking은 구체적 미충족 조건·허용 입력에서 재현 가능한 결함·예산/필수 규칙 위반·필요 동작을 구별하지 못하는 필수 테스트다. 기존 기능 중복·불필요 코드·설계에서 미룬 구조도 해당 근거를 짚을 수 있을 때 blocking이다. 취향·추측·미래 기능 요구는 아니다. minor는 pass를 막지 않으며 후속 리뷰에는 새 blocking만 추가한다.
 
+diff가 고치려는 결함과 reviewer가 지적하는 결함마다 깨진 가정·규칙과 그 소유 지점을 적고, 같은 원인을 공유하는 호출·형제 경로를 찾는다. 수정 뒤에도 같은 결함이 남은 형제 경로는 불완전한 수정으로 blocking이다. 찾은 경로는 다음 round로 미루지 않고 지적에 전부 적어 한 round에서 닫을 수 있게 한다. 새 지적은 원인 하나에 finding 하나로 묶는다. 미해결 이전 지적은 번호마다 정확히 하나의 finding을 `reraises`로 다시 올리고, 그 원인에서 찾은 경로를 다시 올린 finding에 적으며 같은 원인으로 별도 새 finding을 만들지 않는다. 두 이전 지적이 같은 원인이면 각각 다시 올리고 각 finding에 공통 원인을 적는다. 같은 원인의 경로를 확인하는 의무를 첫 리뷰부터 적용해 경로 하나씩만 고치는 반복을 줄인다.
+
 prior·reraises·fixed·rejected와 설계 review의 해결 기준은 `roles/reviewer/agent.md`의 "Prior findings and dispositions" 절 한 곳에서 정한다. 이 계약은 대상 저장소와 roles만 묶은 배포에서도 reviewer에게 전달되므로 저장소 전용 REVIEW-PROTOCOL이 아닌 이곳을 정본으로 삼는다. 제출 구조는 §7.3을 따른다. blocking finding은 비롯된 rule을 적는다. claims·dispositions·실행 보고를 독립 검증한다. 필수 확인이 충족됐고 blocking이 없을 때만 pass하며, 실행할 도구가 없는 reviewer가 검사를 직접 돌렸다고 쓰지 않는다.
 
 #### 12.3-1 Cause
@@ -76,7 +78,7 @@ prior·reraises·fixed·rejected와 설계 review의 해결 기준은 `roles/rev
 
 입력은 §7.7의 cause 전용 packet뿐이며 fixed 번호만 판정한다. 원인을 찾으려고 diff 밖의 호출 지점·형제 경로·테스트를 읽되, 새 지적·코드 수정·명령 실행은 하지 않는다. 해결 기준은 `roles/reviewer/agent.md`의 "Prior findings and dispositions" 절의 fixed 기준을 따른다. cause는 reviewer 계약을 받지 않으므로 그 기준 문단을 `roles/cause/agent.md`에 글자 단위로 같게 둔다.
 
-도구는 read_file·list_dir·search·read_output·diff와 종료 tool submit_cause다. submit_cause는 fixed 번호마다 finding·resolved·reason 하나씩만 제출하며 미해결 reason은 `증상만 막음`으로 시작한다. verdict·새 findings·reraises는 없다. 판정 결과의 수용·비종료 안내·실패 시 수용과 재시작은 엔진이 소유한다 (§4.3-2). 원인 판정이 모두 resolved여도 capture·gate·독립 리뷰는 그대로 수행하며, 다음 reviewer는 원래 지적 전부와 수용된 dispositions를 다시 독립 판정한다.
+도구는 read_file·list_dir·search·read_output·diff와 종료 tool submit_cause다. submit_cause는 fixed 번호마다 finding·resolved·reason 하나씩만 제출하며 미해결 reason은 `증상만 막음`으로 시작하고, 남은 깨진 규칙과 그 원인이 남은 자리를 찾은 만큼 전부 적는다. verdict·새 findings·reraises는 없다. 판정 결과의 수용·비종료 안내·실패 시 수용과 재시작은 엔진이 소유한다 (§4.3-2). 원인 판정이 모두 resolved여도 capture·gate·독립 리뷰는 그대로 수행하며, 다음 reviewer는 원래 지적 전부와 수용된 dispositions를 다시 독립 판정한다.
 
 ### 12.4 Maestro
 
