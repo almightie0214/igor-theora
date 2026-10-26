@@ -141,7 +141,7 @@ type assistantMCPPeer struct {
 }
 
 func (p *assistantMCPPeer) open(ctx context.Context) (*agent.MCPSession, error) {
-	session, states := agent.OpenMCP(ctx, []agent.MCPServer{{Name: "srv", URL: p.url, Tools: []string{"web_read", "mail_send"}}}, "", false)
+	session, states := agent.OpenMCP(ctx, []agent.MCPServer{{Name: "srv", URL: p.url, Tools: []string{"web_read", "mail_send"}}}, agent.MCPScope{Approval: true})
 	if len(states) != 1 || states[0].State != "connected" || states[0].Tools != 2 {
 		return nil, errors.Join(fmt.Errorf("MCP fixture connection: %+v", states), session.Close())
 	}

@@ -569,41 +569,40 @@ func checkLookImages(t *testing.T) {
 		out   *bytes.Buffer
 		width int
 	}{{&pngData, 2}, {&wideData, 2001}} {
-		if err := png.Encode(row.out, image.NewRGBA(image.Rect(0, 0, row.width, 2))); err != nil {
-			t.Fatal(err)
-		}
+		designOK(t, png.Encode(row.out, image.NewRGBA(image.Rect(0, 0, row.width, 2))))
 	}
-	if err := jpeg.Encode(&jpegData, image.NewRGBA(image.Rect(0, 0, 2, 2)), nil); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, jpeg.Encode(&jpegData, image.NewRGBA(image.Rect(0, 0, 2, 2)), nil))
 	for _, row := range []struct {
 		name, ext, mime string
 		data            []byte
 		valid           bool
 	}{
 		{"JPEG", ".jpg", "image/jpeg", jpegData.Bytes(), true},
-		{"MIME mismatch", ".jpg", "", pngData.Bytes(), false},
-		{"invalid configuration", ".png", "", append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 32)...), false},
-		{"oversized", ".png", "", append(pngData.Bytes(), make([]byte, 5*1024*1024+1-pngData.Len())...), false},
-		{"dimensions", ".png", "", wideData.Bytes(), false},
+		{"unsupported MIME", ".webp", "image/webp", pngData.Bytes(), false},
+		{"MIME mismatch", ".jpg", "image/jpeg", pngData.Bytes(), false},
+		{"invalid configuration", ".png", "image/png", append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 32)...), false},
+		{"oversized", ".png", "image/png", append(pngData.Bytes(), make([]byte, 5*1024*1024+1-pngData.Len())...), false},
+		{"dimensions", ".png", "image/png", wideData.Bytes(), false},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			f.write("shot"+row.ext, string(row.data))
 			dir := filepath.Join(f.dir, ".theora", "evidence", "g1", "check-1")
 			look, _ := f.e.checkLook(f.dir, dir, "", "")
-			name, img, err := look(f.ctx, agent.LookRequest{Path: "shot" + row.ext})
-			if !row.valid {
-				if err == nil {
-					t.Fatal("invalid image accepted")
+			for i, args := range []agent.LookRequest{{Path: "shot" + row.ext}, {Image: &codex.Image{Mime: row.mime, Data: row.data}}} {
+				name, img, err := look(f.ctx, args)
+				if !row.valid {
+					if err == nil || name != "" {
+						t.Fatalf("invalid image accepted: %q %v", name, err)
+					}
+					continue
 				}
-				if name != "" {
-					t.Fatalf("invalid image assigned evidence %q", name)
+				if err != nil || name != fmt.Sprintf("look-%d%s", i+1, row.ext) || img.Mime != row.mime || !bytes.Equal(img.Data, row.data) {
+					t.Fatalf("image result: %q %s %v", name, img.Mime, err)
 				}
-				return
-			}
-			if err != nil || name == "" || img.Mime != row.mime || !bytes.Equal(img.Data, row.data) {
-				t.Fatalf("image result: %q %s %v", name, img.Mime, err)
+				if _, same, err := look(f.ctx, agent.LookRequest{Evidence: name}); err != nil || !bytes.Equal(same.Data, row.data) {
+					t.Fatalf("image re-read: %v", err)
+				}
 			}
 		})
 	}
@@ -752,6 +751,11 @@ func checkFixPackets(t *testing.T) {
 	f, run, pixels := failingCheck(t)
 	id := fmt.Sprintf("check-%d", run.ID)
 	for _, role := range []string{"implementer", "reviewer"} {
+		spec := agent.Spec{Role: role}
+		applyCheckFix(&checkFixInput{dir: f.e.checkEvidence("g1", run.ID)}, &spec)
+		if _, _, err := spec.Look(f.ctx, agent.LookRequest{Evidence: "look-1.png", Image: &codex.Image{Mime: "image/png", Data: pixels}}); err == nil {
+			t.Fatalf("%s evidence-only callback accepted bytes", role)
+		}
 		f.provider.set("fix/"+role, checkFixRole(t, role, pixels))
 	}
 	f.goalID = id
@@ -764,8 +768,15 @@ func checkFixPackets(t *testing.T) {
 			t.Fatalf("%s did not see evidence: %d %s", role, n, f.log.String())
 		}
 	}
-	f.tick()
-	second := finishCheck(t, f)
+	f.until(func() bool {
+		runs := checkRuns(t, f)
+		return len(runs) > 1 && runs[len(runs)-1].Status != "running"
+	})
+	runs := checkRuns(t, f)
+	second := runs[len(runs)-1]
+	if f.e.check != nil {
+		second = finishCheck(t, f)
+	}
 	if second.Status != "succeeded" || !strings.Contains(second.Result, "다시 실패") {
 		t.Fatalf("second check: %+v", second)
 	}

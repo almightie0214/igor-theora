@@ -67,7 +67,7 @@ UI의 쓰기는 [§18](18-console.md)의 등록된 POST 경로만 받는다. Hos
 
 ### 13.5 MCP와 대화의 PC 경계
 
-MCP는 mcp.json의 서버 선언을 명시적으로 신뢰하는 연결이다. command transport는 셸 없이 지정 argv를 실행하며 사용자 환경에 설정 env를 더한다. Task run_allow를 서버 실행의 sandbox로 쓰지 않는다. HTTP transport는 자격정보 없는 절대 https URL에만 연결하고 Bearer token을 보내며 redirect를 따르지 않는다. 연결·도구 목록은 30초 제한이다. 모든 대화에 전체 도구를 노출하고 읽기 도구는 바로 호출하며 나머지는 send 규칙·행동 판정·승인을 따른다. implementer·reviewer Task run에는 `{worktree}`가 있는 command 서버의 읽기 선언 도구만 노출하여 MCP 쓰기가 allowed·lane 파일 경계를 우회하지 않게 한다. 서버의 읽기 선언은 OS 격리나 외부 서비스의 무해함을 증명하지 않는다. 역할별 노출·턴 수명은 §7을 따른다.
+MCP는 mcp.json의 서버 선언을 명시적으로 신뢰하는 연결이다. command transport는 셸 없이 지정 argv를 실행하며 사용자 환경 전체에 설정 env를 더한다. gate·serve와 같은 프로세스 그룹으로 띄워 세션을 닫을 때 launcher가 먼저 끝나도 후손까지 종료하고 Windows에서는 소유 엔진이 끝나도 job이 종료된다. Task run_allow를 서버 실행의 sandbox로 쓰지 않는다. HTTP transport는 자격정보 없는 절대 https URL에만 연결하고 Bearer token을 보내며 redirect를 따르지 않는다. 연결·도구 목록은 30초 제한이다. 연결 가능한 서버의 전체 도구를 대화에 노출하고 읽기 도구는 바로 호출하며 나머지는 send 규칙·행동 판정·승인을 따른다. implementer·reviewer Task run에는 `{worktree}`가 있는 command 서버의 읽기 선언 도구만 노출하여 MCP 쓰기가 allowed·lane 파일 경계를 우회하지 않게 한다. checker는 `{serve}` command 서버의 읽기·쓰기 도구를 승인 없이 실행하며 브라우저 조작은 이번 임시 serve만 대상으로 하도록 역할에 지시한다. 서버 옵션의 `--allowed-origins`와 이 지시는 보안 경계가 아니고 Theora가 다른 origin으로의 이동을 막지도 않는다. 사용자 로그인이 없는 격리 브라우저 프로필을 권한다. 서버의 읽기 선언은 OS 격리나 외부 서비스의 무해함을 증명하지 않는다. 역할별 노출·턴 수명은 §7을 따른다.
 
 MCP 반환값은 신뢰하지 않는 외부 자료다. 알려진 token·env 값은 결과·오류에서 가리고 비밀이 이름·schema에 섞인 도구는 노출하지 않는다. 대화에서 주입 패턴에 걸리거나 판별기 점수가 기준 이상인 결과는 버리지 않고 머리말과 JSON 문자열로 이스케이프해 자료로 넘기며 `assistant_blocked` note에 원문의 앞 16,000 rune을 남긴다(§7.4). 비서의 MCP 쓰기·외부 실행은 assistant 규칙과 행동 판정·사람 결정 경로를 따르며 Task 파일 도구와 같은 권한이라고 가정하지 않는다. 행동 판정 입력은 이번 턴 사용자 글과 실행하려는 행동만 담고 도구 결과·읽은 파일·모델이 쓴 reason은 담지 않는다. 대화 mode·폴더와 설정 임계값·규칙은 §11.5, 실행·주입 감지·승인은 §7·§12를 따른다.
 

@@ -11,11 +11,12 @@ import (
 )
 
 type LookRequest struct {
-	Path     string `json:"path,omitempty"`
-	URL      string `json:"url,omitempty"`
-	Evidence string `json:"evidence,omitempty"`
-	Width    int    `json:"width,omitempty"`
-	Height   int    `json:"height,omitempty"`
+	Path     string       `json:"path,omitempty"`
+	URL      string       `json:"url,omitempty"`
+	Evidence string       `json:"evidence,omitempty"`
+	Image    *codex.Image `json:"-"`
+	Width    int          `json:"width,omitempty"`
+	Height   int          `json:"height,omitempty"`
 }
 
 const lookHead = "# Look\n\n"
@@ -60,9 +61,31 @@ func executeToolObserved(ctx context.Context, spec Spec, call codex.Item, rules 
 		return lookTool(ctx, spec, call.Arguments)
 	}
 	if spec.MCP != nil && strings.HasPrefix(call.Name, "mcp__") {
-		return spec.MCP.Call(ctx, call.Name, call.Arguments), false, batchStats{}
+		return mcpLook(ctx, spec, call)
 	}
 	return executeTextTool(ctx, spec, call, rules)
+}
+
+func mcpLook(ctx context.Context, spec Spec, call codex.Item) (string, bool, batchStats) {
+	var names []string
+	var images []codex.Image
+	var receive func(codex.Image) (string, error)
+	if spec.Look != nil {
+		receive = func(image codex.Image) (string, error) {
+			name, checked, err := spec.Look(ctx, LookRequest{Image: &image})
+			if err == nil {
+				names = append(names, spec.MCP.redact(name))
+				images = append(images, checked)
+			}
+			return name, err
+		}
+	}
+	out := spec.MCP.call(ctx, call.Name, call.Arguments, receive)
+	var stats batchStats
+	if len(images) > 0 {
+		stats.look = &codex.Item{Kind: "message", Role: "user", Text: lookHead + strings.Join(names, "\n"), Images: images}
+	}
+	return out, false, stats
 }
 
 func lookTool(ctx context.Context, spec Spec, raw string) (string, bool, batchStats) {
