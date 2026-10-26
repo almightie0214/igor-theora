@@ -164,6 +164,13 @@ func (h *appWindowHost) create() error {
 	if h.window == 0 {
 		return fmt.Errorf("create window: %w", err)
 	}
+	dpi, _, _ := h.user.NewProc("GetDpiForWindow").Call(h.window)
+	if dpi != 0 {
+		ok, _, err := h.user.NewProc("SetWindowPos").Call(h.window, 0, 0, 0, 1280*dpi/96, 800*dpi/96, 0x16)
+		if ok == 0 {
+			return fmt.Errorf("window initial size: %w", err)
+		}
+	}
 	h.user.NewProc("ShowWindow").Call(h.window, 5)
 	return nil
 }
@@ -202,6 +209,14 @@ func (h *appWindowHost) message(window uintptr, message uint32, wParam, lParam u
 			memory.Call(lParam+unsafe.Sizeof(top), uintptr(unsafe.Pointer(&top)), unsafe.Sizeof(top))
 			return r
 		}
+	case 0x02e0: // WM_DPICHANGED
+		var bounds [4]int32
+		windows.NewLazySystemDLL("kernel32.dll").NewProc("RtlMoveMemory").Call(uintptr(unsafe.Pointer(&bounds)), lParam, unsafe.Sizeof(bounds))
+		ok, _, err := h.user.NewProc("SetWindowPos").Call(window, 0, uintptr(bounds[0]), uintptr(bounds[1]), uintptr(bounds[2]-bounds[0]), uintptr(bounds[3]-bounds[1]), 0x14)
+		if ok == 0 {
+			h.event(fmt.Errorf("window DPI bounds: %w", err))
+		}
+		return 0
 	case 5: // WM_SIZE
 		if h.controller != nil {
 			h.event(h.resize())
