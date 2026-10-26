@@ -92,4 +92,62 @@ func caseConsoleDesignStop(t *testing.T) {
 	if err != nil || others[0].Error != "" {
 		t.Fatal(others, err)
 	}
+	t.Run("waiting inputs unaffected", testConsoleDesignStopQueue)
+}
+
+func consoleDesignRunningQueue(t *testing.T, s *store.Store, c *consoleControl) (store.DesignDelivery, store.DesignDelivery, store.DesignDelivery) {
+	ctx, at := context.Background(), c.now()
+	running, err := s.AcceptDesignTurn(ctx, 0, store.DesignTurnInput{Text: "active"}, at)
+	designOK(t, err)
+	run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
+	designOK(t, err)
+	running, err = s.ClaimDesignQueue(ctx, running.ChatID, running.ID, running.EditVersion, run, at)
+	designOK(t, err)
+	queued, err := s.AcceptDesignTurn(ctx, running.ChatID, store.DesignTurnInput{Text: "waiting", Mode: "queue", RequestID: "queue-id"}, at)
+	designOK(t, err)
+	steer, err := s.AcceptDesignTurn(ctx, running.ChatID, store.DesignTurnInput{Text: "interrupt", Mode: "steer", RequestID: "steer-id"}, at)
+	designOK(t, err)
+	state, err := s.DesignInputState(ctx, running.ChatID)
+	if err != nil || running.Delivery != "running" || running.RunID != run || queued.Delivery != "queued" || steer.Delivery != "steer" || state.QueuePaused || state.CurrentRun != run {
+		t.Fatal("queue setup", running, queued, steer, state, err)
+	}
+	return running, queued, steer
+}
+
+func testConsoleDesignStopQueue(t *testing.T) {
+	testHome(t)
+	_, s, c, h := writeConsole(t)
+	ctx := context.Background()
+	running, queued, steer := consoleDesignRunningQueue(t, s, c)
+	wakes := 0
+	c.wakeEngine = func(string, string) { wakes++ }
+	body := fmt.Sprintf(`{"chat":%d,"turn":%d}`, running.ChatID, running.ID)
+	out := consolePost(h, "/design/stop", body)
+	designStatus(t, out, 200, fmt.Sprintf(`"turn":%d`, running.ID))
+	designStatus(t, out, 200, fmt.Sprintf(`"chat":%d`, running.ChatID))
+	state, err := s.DesignInputState(ctx, running.ChatID)
+	if err != nil || state.QueuePaused || state.CurrentRun != running.RunID || wakes != 1 {
+		t.Fatal("stop state", state, err, wakes)
+	}
+	rows, err := s.DesignDeliveries(ctx, running.ChatID)
+	if err != nil || len(rows) != 3 {
+		t.Fatal("stop deliveries", rows, err)
+	}
+	stopped := []string{rows[0].Error, rows[0].Delivery}
+	if !reflect.DeepEqual(stopped, []string{store.DesignTurnStopped, "done"}) || !reflect.DeepEqual(rows[1:], []store.DesignDelivery{queued, steer}) {
+		t.Fatal("stop deliveries", rows)
+	}
+	detail := designRead(t, h, fmt.Sprintf("/api/design/%d", running.ChatID))
+	chat := detail["chat"].(map[string]any)
+	turns := detail["turns"].([]any)
+	if chat["queue_paused"] != false || chat["stopping"] != true || len(turns) != 3 {
+		t.Fatal("stop detail", detail)
+	}
+	for i, want := range []store.DesignDelivery{queued, steer} {
+		row := turns[i+1].(map[string]any)
+		fields := []any{row["id"], row["delivery"], row["edit_version"]}
+		if !reflect.DeepEqual(fields, []any{float64(want.ID), want.Delivery, float64(want.EditVersion)}) {
+			t.Fatal("stop waiting input", row, want)
+		}
+	}
 }

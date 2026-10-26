@@ -241,6 +241,74 @@ func caseConsoleDesignSend(t *testing.T) {
 	designStatus(t, consolePost(h, "/design/send", `{"chat":0,"text":"x","extra":1}`), 400, "")
 	t.Run("models", testDesignSendModels)
 	t.Run("attachments", testDesignSendFiles)
+	t.Run("hold", testConsoleDesignHold)
+}
+
+func testConsoleDesignHold(t *testing.T) {
+	testHome(t)
+	project, s, c, h := writeConsole(t)
+	ctx := context.Background()
+	running, queued, steer := consoleDesignRunningQueue(t, s, c)
+	wakes := 0
+	c.wakeEngine = func(path, wake string) {
+		if path != project || wake != "127.0.0.1:1" {
+			t.Errorf("wrong wake target %q %q", path, wake)
+		}
+		wakes++
+	}
+	before, err := s.DesignDeliveries(ctx, steer.ChatID)
+	designOK(t, err)
+	body := func(chat, turn, version int64) string {
+		return fmt.Sprintf(`{"chat":%d,"turn":%d,"edit_version":%d}`, chat, turn, version)
+	}
+	for _, tc := range []struct {
+		name, body string
+		code       int
+	}{
+		{"run bound", body(running.ChatID, running.ID, running.EditVersion), 409},
+		{"already queued", body(queued.ChatID, queued.ID, queued.EditVersion), 409},
+		{"unknown field", fmt.Sprintf(`{"chat":%d,"turn":%d,"edit_version":%d,"extra":true}`, steer.ChatID, steer.ID, steer.EditVersion), 400},
+		{"missing chat", body(steer.ChatID+99999, steer.ID, steer.EditVersion), 404},
+	} {
+		if !t.Run(tc.name, func(t *testing.T) {
+			out := consolePost(h, "/design/queue/hold", tc.body)
+			designStatus(t, out, tc.code, "")
+			after, err := s.DesignDeliveries(ctx, steer.ChatID)
+			if err != nil || !reflect.DeepEqual(before, after) || wakes != 0 {
+				t.Fatal("rejected hold changed state", after, err, wakes)
+			}
+		}) {
+			t.FailNow()
+		}
+	}
+	request := body(steer.ChatID, steer.ID, steer.EditVersion)
+	out := consolePost(h, "/design/queue/hold", request)
+	designStatus(t, out, 200, "")
+	var got map[string]any
+	designOK(t, json.Unmarshal(out.Body.Bytes(), &got))
+	input, ok := got["input"].(map[string]any)
+	if !ok {
+		t.Fatal("hold response missing input", got)
+	}
+	fields := []any{got["chat"], got["turn"], input["id"], input["delivery"], input["edit_version"], input["text"], input["request_id"], wakes}
+	want := []any{float64(steer.ChatID), float64(steer.ID), float64(steer.ID), "queued", float64(steer.EditVersion + 1), steer.Text, steer.RequestID, 1}
+	if !reflect.DeepEqual(fields, want) {
+		t.Fatal("hold response", got, wakes)
+	}
+	repeat := consolePost(h, "/design/queue/hold", request)
+	designStatus(t, repeat, 200, "")
+	var again map[string]any
+	designOK(t, json.Unmarshal(repeat.Body.Bytes(), &again))
+	if !reflect.DeepEqual(got, again) || wakes != 2 {
+		t.Fatal("hold retry", got, again, wakes)
+	}
+	designStatus(t, consolePost(h, "/design/queue/hold", body(steer.ChatID, steer.ID, steer.EditVersion+1)), 409, "")
+	after, err := s.DesignDeliveries(ctx, steer.ChatID)
+	before[2].Delivery = "queued"
+	before[2].EditVersion++
+	if err != nil || !reflect.DeepEqual(before, after) || wakes != 2 {
+		t.Fatal("hold state", after, err, wakes)
+	}
 }
 
 func assertDesignGoal(t *testing.T, s *store.Store, card string) {
