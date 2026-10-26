@@ -127,7 +127,7 @@ def evaluate(run, workers=1):
         if not (run / name).is_file():
             raise ValueError(f'Incomplete experiment: missing {name}')
     identifier = 'theora-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ-') + uuid.uuid4().hex[:8]
-    command = [sys.executable, str(Path(__file__).with_name('evaluate_entry.py')),
+    command = [sys.executable, '-X', 'utf8', str(Path(__file__).with_name('evaluate_entry.py')),
                '--dataset_name', str(run / 'eval-dataset.jsonl'),
                '--predictions_path', str(run / 'predictions.jsonl'),
                '--run_id', identifier, '--max_workers', str(workers)]
@@ -238,7 +238,8 @@ def main():
         elif args.command == 'run':
             if doctor(args):
                 return 1
-            prepare_images(args.prepared)
+            if not (Path(args.prepared) / 'solver-images.json').exists():
+                prepare_images(args.prepared)
             run_suite(args.prepared, args.out, args.theora, args.settings, args.auth_dir, args.timeout, args.label)
             if args.evaluate:
                 evaluate(args.out)

@@ -151,6 +151,7 @@ class ContainerRuntime(unittest.TestCase):
         self.assertEqual(fixture.starts, 1)
         self.assertEqual(len(results['instances']), 2)
         self.assertEqual([row['status'] for row in results['instances']], ['error', 'error'])
+        self.assertEqual([row['solver_image_id'] for row in results['instances']], [SOLVER, SOLVER])
         self.assertFalse(any(c[0] == 'rm' for c in fixture.calls))
         self.assertEqual(json.loads((self.auth / '.benchmark-lock.json').read_text())['container'], fixture.container)
         with self.assertRaises(ValueError):

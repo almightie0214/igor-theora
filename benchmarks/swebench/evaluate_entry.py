@@ -16,6 +16,8 @@ def force_lf():
 
 
 if __name__ == '__main__':
+    if not sys.flags.utf8_mode:  # the evaluator reads and writes text without naming an encoding
+        sys.exit('Run the evaluator with python -X utf8 so grading data stays UTF-8 on every host')
     force_lf()
     sys.argv[0] = 'swebench.harness.run_evaluation'
     runpy.run_module('swebench.harness.run_evaluation', run_name='__main__', alter_sys=True)

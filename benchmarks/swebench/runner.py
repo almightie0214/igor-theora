@@ -247,7 +247,7 @@ def _run_instances(output, binary, settings, timeout, label, manifest, rows, met
                     auth_blocker = str(error)
                 target.mkdir(exist_ok=True)
                 result = {'instance_id': instance['instance_id'], 'status': 'error', 'error': str(error),
-                          'image_digest': instance['image']}
+                          'image_digest': instance['image'], 'solver_image_id': instance.get('solver_image')}
                 write_json(target / 'result.json', result)
             predictions.write(json.dumps({'instance_id': instance['instance_id'],
                                           'model_name_or_path': label, 'model_patch': patch}) + '\n')

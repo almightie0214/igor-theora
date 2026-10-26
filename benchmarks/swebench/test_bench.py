@@ -39,6 +39,8 @@ class EvaluationContract(unittest.TestCase):
         def evaluate(command, cwd):
             identifier = command[command.index('--run_id') + 1]
             identifiers.append(identifier)
+            self.assertEqual(command[1:3], ['-X', 'utf8'])
+            self.assertTrue(command[3].endswith('evaluate_entry.py'))
             self.assertEqual(command[command.index('--dataset_name') + 1],
                              str(self.root / 'eval-dataset.jsonl'))
             self.assertEqual(command[command.index('--predictions_path') + 1],

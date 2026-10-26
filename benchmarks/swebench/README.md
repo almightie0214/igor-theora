@@ -98,7 +98,7 @@ $BenchAuthDir = Join-Path (Get-Location) '.theora/swebench/auth'
 
 `--timeout`은 컨테이너 안의 준비·구현·리뷰·재작업을 포함한 문제별 풀이 시간 한도(초)다. 이미지 다운로드·빌드 시간은 이 한도 밖이며 호스트에는 결과 수집용 여유 시간이 추가로 있다. 이 값은 달러 비용 상한이 아니다. 토큰·재시도 설정은 지정한 Theora 설정을 따른다.
 
-각 문제는 공식 이미지 digest와 풀이 이미지 ID를 기록하고 별도 컨테이너에서 실행한다. `images`를 생략했으면 `run`이 먼저 선택한 모든 문제의 이미지를 준비한 뒤 모델을 호출한다. 호스트 포트나 저장소를 마운트하지 않는다. 결과는 허용된 일반 파일만 회수하며 심볼릭 링크를 거부한다. 인증 회수가 성공한 종료에서는 해당 도구가 생성한 컨테이너만 제거하고, 내려받은 이미지는 다음 실행을 위해 남긴다.
+각 문제는 공식 이미지 digest와 풀이 이미지 ID를 기록하고 별도 컨테이너에서 실행한다. `images`를 생략했으면 `run`이 먼저 선택한 모든 문제의 이미지를 준비한 뒤 모델을 호출한다. 이미 `solver-images.json`이 있으면 `run`은 이미지를 다시 만들지 않으며, 기록된 풀이 이미지가 사라졌으면 중단하고 `images` 재실행을 요구한다. 호스트 포트나 저장소를 마운트하지 않는다. 결과는 허용된 일반 파일만 회수하며 심볼릭 링크를 거부한다. 인증 회수가 성공한 종료에서는 해당 도구가 생성한 컨테이너만 제거하고, 내려받은 이미지는 다음 실행을 위해 남긴다.
 
 `--evaluate`를 빼면 풀이 결과만 저장한다. 이후 별도로 채점할 수 있다.
 
@@ -107,7 +107,7 @@ $BenchAuthDir = Join-Path (Get-Location) '.theora/swebench/auth'
 & $BenchPython benchmarks/swebench/bench.py report --run .theora/swebench/after-review
 ```
 
-공식 평가기는 `requirements.txt`의 정확한 Git commit으로 고정했다. 평가기는 `evaluate_entry.py`를 통해 실행해 컨테이너로 복사되는 `patch.diff`·`eval.sh`가 Windows 호스트에서도 LF로 쓰이게 한다. 평가에는 준비해둔 **로컬 평가 데이터**를 사용하고, 풀이 때 확인한 이미지 digest를 반영한다. 새 평가마다 다른 `run_id`를 만들어 이전 채점 캐시가 새 패치에 재사용되지 않게 한다.
+공식 평가기는 `requirements.txt`의 정확한 Git commit으로 고정했다. 평가기는 `python -X utf8`로 `evaluate_entry.py`를 통해 실행해, 평가 데이터 읽기와 컨테이너로 복사되는 `patch.diff`·`eval.sh` 쓰기가 Windows 호스트에서도 UTF-8·LF로 이뤄지게 한다. 평가에는 준비해둔 **로컬 평가 데이터**를 사용하고, 풀이 때 확인한 이미지 digest를 반영한다. 새 평가마다 다른 `run_id`를 만들어 이전 채점 캐시가 새 패치에 재사용되지 않게 한다.
 
 ## 결과 읽기
 
