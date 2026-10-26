@@ -458,6 +458,10 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 	if err := l.emit(ToolCall, call); err != nil {
 		return false, err
 	}
+	if !l.hasTool(call.Name) {
+		l.denials++
+		return false, l.finishCall(call, "unknown tool: "+call.Name, batchStats{})
+	}
 	stop := l.keepCache(ctx)
 	done, out, err := l.acceptTerminal(ctx, call)
 	if err != nil {
@@ -508,13 +512,6 @@ func (l *loop) finishCall(call codex.Item, out string, stats batchStats) error {
 		return err
 	}
 	return nil
-}
-
-func (l *loop) acceptTerminal(ctx context.Context, call codex.Item) (bool, string, error) {
-	if call.Name == "skill" && len(l.spec.Skills) > 0 {
-		return false, loadSkill(l.spec.Skills, call.Arguments), nil
-	}
-	return l.dispatchTerminal(ctx, call)
 }
 
 func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, string, error) {

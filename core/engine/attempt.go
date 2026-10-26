@@ -455,11 +455,12 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	err = errors.Join(err, e.closeStage(ctx, a, cause, patch))
 	if kind == graph.ProviderRejected {
 		e.providerMu.Lock()
-		var model *Role
-		if a.stage == "implement" && a.compare != nil {
-			model = &a.compare.Role
+		role := implementRole(a.task.GoalID)
+		if a.stage == "review" {
+			role = "reviewer"
 		}
-		e.pauseAuth(a.task.GoalID+"/"+a.task.ID, failedRun, a.stage, cause, model)
+		model, _, _ := e.attemptRole(a, e.settings(), role)
+		e.pauseAuth(a.task.GoalID+"/"+a.task.ID, failedRun, a.stage, cause, &model)
 		e.providerMu.Unlock()
 	}
 	return outcome{event: event, err: err}

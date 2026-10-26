@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -102,24 +100,10 @@ func (e *Engine) causeSpec(ctx context.Context, a *attemptState, submit agent.Su
 			packet.OutsideAllowed = append(packet.OutsideAllowed, file)
 		}
 	}
-	s := e.settings()
-	model, l := agentModel(s, "cause"), s.Limits
-	spec := agent.Spec{Role: "cause", Worktree: a.worktree, BaseCommit: base, CandidateCommit: tree,
-		ProjectContracts: filepath.Join(e.deps.ProjectPath, ".theora"), HarnessContract: e.deps.HarnessContract, RoleContracts: e.deps.RoleContractsDir,
-		TheoraRules: e.deps.TheoraRules, Packet: agent.BuildPacket(packet), Cause: fixed,
-		ProviderName: model.Provider, Model: model.Model, Effort: model.Effort, ServiceTier: model.ServiceTier,
-		Fallback: model.Fallback, ContextTokens: model.ContextTokens, Clock: e.deps.Clock,
-		RunID: strconv.FormatInt(id, 10), TempDir: e.runTemp(id, "cause"),
-		CacheKey: fmt.Sprintf("%s/%s/a%d/cause", a.task.GoalID, a.task.ID, a.task.Attempt),
-		Logger:   e.deps.Logger.With("task", a.task.GoalID+"/"+a.task.ID, "run", id, "stage", "review"),
-		Provider: observedProvider{engine: e, task: a.task.GoalID + "/" + a.task.ID, run: id, stage: "review", model: &model},
-		Limits: agent.Limits{MaxTotalTokens: l.MaxTotalTokens, CompactionPercent: l.CompactionPercent,
-			NoProgressWindow: l.NoProgressWindow, MaxRunDuration: l.MaxRunDuration, RunTimeout: l.RunTimeout}}
-	spec.Sink = func(kind string, payload json.RawMessage) error {
-		writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-		return e.deps.Store.AppendEvent(writeCtx, id, kind, string(payload), e.deps.Clock.Now())
-	}
+	child := *a
+	child.runID, child.stage, child.base, child.candidate, child.packet = id, "review", base, tree, packet
+	spec := e.roleSpec(ctx, &child, "cause", e.settings())
+	spec.Cause, spec.OutputDir, spec.CheckSubmit = fixed, "", nil
 	spec.ReadOutput = func(callID string) (string, error) { return e.deps.Store.RunToolOutput(ctx, id, callID) }
 	return spec, nil
 }
