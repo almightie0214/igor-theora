@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {run,flush,move,dispatch,$,document,body,html,counts,requests,rows,push,apiOverrides,writes,eventStream,snapshot,sourceInboxes,location,back,boardRows,designDraws} from './console_dom_fixture.mjs';
+import {run,flush,move,dispatch,$,document,body,html,counts,requests,rows,projects,engines,push,apiOverrides,writes,eventStream,snapshot,sourceInboxes,location,back,boardRows,designDraws} from './console_dom_fixture.mjs';
 
 async function checkInbox() {
  const hostile='<img src=x onerror="bad"> "';
@@ -74,6 +74,13 @@ await checkInbox();
 async function checkFirstSetup() {
  const providers=[{id:'codex',name:'Codex',login:true,key:false,connected:true}];
  run(`t=(id,...args)=>id.replace(/\\{(\\d+)\\}/g,(_,n)=>args[n]??'')`);
+ const initialEngine=snapshot.engine;
+ snapshot.providers=providers;snapshot.engine={error:'startup engine unreadable',ui_revision:'x',ui_page:'page-a',ui_style:'style-a'};
+ engines.B.setup_needed=['reviewer'];await push();
+ assert.ok(document.querySelector('#inbox [data-setup]'),'a readable source must supply setup before the startup observation is available');
+ engines.B.setup_needed=[];await push();
+ assert.equal(document.querySelector('#inbox [data-setup]'),null,'a fresh fallback observation must update setup');
+ snapshot.engine=initialEngine;delete engines.B.setup_needed;
  snapshot.providers=providers.map(provider=>({...provider,connected:false}));
  snapshot.engine.setup_needed=['implementer','reviewer','maestro','briefer'];
  snapshot.inbox=[{key:'existing',kind:'push_failed',title:'existing notice'}];
@@ -84,10 +91,15 @@ async function checkFirstSetup() {
  assert.deepEqual(setup().querySelectorAll('a').map(a=>a.getAttribute('href')),['/settings/accounts','/settings/roles']);
  assert.match(setup().textContent,/구현자 · 검토자 · 조율자 · 보고자/);
  assert.equal($('inbox-count').textContent,'2');
- snapshot.providers=providers;await push();
- assert.deepEqual(setup().querySelectorAll('a').map(a=>a.getAttribute('href')),['/settings/roles']);
+ document.querySelector('[data-action="inbox-dismiss-all"]').click();await flush();
+ assert.ok(setup(),'marking notices read hid the required setup');assert.equal($('inbox-count').textContent,'1');
+ snapshot.inbox=[];await push();snapshot.inbox=[{key:'existing',kind:'push_failed',title:'existing notice'}];await push();
  apiOverrides.set('/api/settings',{roles:{},models:{},accounts:[],telegram:{}});
  apiOverrides.set('/api/settings/models',{});
+ setup().querySelector('a').click();await flush();
+ assert.equal(location.pathname,'/settings/accounts');await move('/tasks');
+ snapshot.providers=providers;await push();
+ assert.deepEqual(setup().querySelectorAll('a').map(a=>a.getAttribute('href')),['/settings/roles']);
  setup().querySelector('a').click();await flush();
  assert.equal(location.pathname,'/settings/roles');
  await move('/tasks');apiOverrides.delete('/api/settings');apiOverrides.delete('/api/settings/models');
@@ -97,9 +109,29 @@ async function checkFirstSetup() {
  assert.equal(setup(),null);assert.equal($('inbox-count').textContent,'1');
  snapshot.providers=[];await push();
  assert.deepEqual(setup().querySelectorAll('a').map(a=>a.getAttribute('href')),['/settings/accounts']);
- snapshot.providers=providers;snapshot.inbox=[];await push();run('t=id=>id');
+ snapshot.providers=providers;snapshot.inbox=[];await push();
  assert.equal(setup(),null);assert.equal($('inbox-count').hidden,true);
- console.log('PASS first setup: first inbox item, only missing account/role steps and links, role names and count, completion removes item');
+ snapshot.engine.setup_needed=['reviewer'];engines.B.setup_needed=['reviewer'];await push();
+ snapshot.engine.setup_needed=[];await push();
+ assert.equal(setup(),null,'an older external observation overrode the current home engine');
+ const primaryEngine=snapshot.engine;
+ const unreadable={error:'startup engine unreadable',ui_revision:'x',ui_page:'page-a',ui_style:'style-a'};
+ snapshot.engine=unreadable;await push();
+ assert.equal(!!setup(),false,'an engine error revived an older external observation');
+ snapshot.engine=primaryEngine;snapshot.engine.setup_needed=['reviewer'];await push();
+ assert.ok(setup(),'the current home engine reported a missing role');
+ snapshot.engine=unreadable;await push();
+ assert.ok(setup(),'an engine error was mistaken for completed setup');
+ apiOverrides.set('/api/projects',{projects:projects.map(p=>p.id==='B'?{...p,error:'database unreadable'}:p)});
+ await eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['projects']})});await flush();
+ assert.ok(setup(),'an unreadable external source erased the last home observation');
+ apiOverrides.set('/api/projects',{projects:projects.filter(p=>p.id!=='B')});
+ await eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['projects']})});await flush();
+ assert.ok(setup(),'a removed external source erased the last home observation');
+ engines.B.setup_needed=[];snapshot.engine=primaryEngine;snapshot.engine.setup_needed=[];apiOverrides.delete('/api/projects');
+ await eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['projects']})});await flush();
+ await push();assert.equal(setup(),null,'a valid completed observation did not remove setup');run('t=id=>id');
+ console.log('PASS first setup: first inbox item, missing steps and working links, read protection, completion ignores stale sources and observation failures');
 }
 await checkFirstSetup();
 

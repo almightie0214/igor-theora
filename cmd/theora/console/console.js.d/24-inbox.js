@@ -1,4 +1,4 @@
-Object.assign(state,{inboxHidden:new Set()});
+Object.assign(state,{inboxHidden:new Set(),setupRoles:undefined,setupFromStartup:false});
 const inboxTitle=n=>{
  const text=String(n.title||''),prefix={run_request:'🔧 ',decision:'🧭 ',engine_stopped:'🛑 '}[n.kind];
  const title=text?V.chatTitle({title:prefix&&text.startsWith(prefix)?text.slice(prefix.length):text}):'';
@@ -9,9 +9,14 @@ const inboxKey=(project,key)=>JSON.stringify([project,key]);
 const inboxButtonKey=button=>button?inboxKey(button.dataset.source,button.dataset.key):null;
 const inboxItems=()=>state.projects.flatMap(p=>(sourceViews.get(p.id)?.inbox||[]).map(n=>({...n,project:p.id,project_name:n.project_name||p.name})));
 function setupInbox() {
- const providers=state.snapshot?.providers, roles=new Set([state.snapshot,...sourceViews.values()].flatMap(view=>view?.engine?.setup_needed||[]));
+ const providers=state.snapshot?.providers, engine=state.snapshot?.engine;
+ if(!engine?.error && Array.isArray(engine?.setup_needed)){state.setupRoles=engine.setup_needed;state.setupFromStartup=true;}
+ else if(!state.setupFromStartup) {
+  const view=state.projects.filter(p=>!p.error).map(p=>sourceViews.get(p.id)).find(view=>!view?.engine?.error&&Array.isArray(view?.engine?.setup_needed));
+  if(view)state.setupRoles=view.engine.setup_needed;
+ }
  const accountsMissing=Array.isArray(providers)&&!providers.some(provider=>provider.connected);
- const needed=V.roleTableOrder.filter(name=>roles.has(name));
+ const needed=V.roleTableOrder.filter(name=>(state.setupRoles||[]).includes(name));
  if(!accountsMissing&&!needed.length)return '';
  const steps=[];
  if(accountsMissing)steps.push(`<a href="/settings/accounts">${t('프로바이더 계정 추가')}</a>`);
