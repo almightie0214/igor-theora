@@ -17,10 +17,11 @@
 - 목업 방향(2026-10-26 대화의 두 번째 목업)으로 초안을 쓴다.
 - (설계 리뷰 r1 지적 1에 대한 답) 팝오버·대화상자·토스트·툴팁·그래프 연결선, 버튼 hover·누름 바탕도 **전부 샘플에 넣고 각자 전용 색**으로 나눈다.
 - 사용량 표 막대는 브라우저 기본 막대 대신 직접 그린 막대로 바꿔 트랙 색을 따로 둔다. **트랙 기본값은 투명**이다. 지금의 브라우저 기본 회색 트랙은 보이지 않게 되며, 내장 겉모습이 바뀌는 유일한 예외다.
+- (PR #919 뒤 결정) 사이드바 로고는 DESIGN §18.2의 i/theora 가로 로고로 샘플에 보인다. 색 편집 부분은 아니며, `theora` 글자 끝은 실제와 같이 '본문' 공통 색을 따른다. 사이드바를 접으면 보이는 작은 아이콘은 고정 그림이다.
 
 **결과(관찰할 상태)**
 1. `/settings/theme`에는 이름·저장·삭제·CSS로 복사·라이트/다크 선택·비율 슬라이더와 콘솔 축소판 샘플만 있다. 색 토큰 줄 목록, `쓰인 곳` 토글, `섞기` 모드는 없다.
-2. 샘플에 포인터를 올리면 가장 안쪽 부분에 외곽선이 생기고 부분 이름(예: "막힘 뱃지")이 뜬다. 누르거나 포커스한 뒤 Enter·Space를 누르면 그 부분의 색 항목(배경·글자·아이콘·테두리·채움·눈금 중 쓰인 것)이 색 견본·현재 상태와 함께 작은 메뉴로 뜬다.
+2. 샘플에 포인터를 올리면 가장 안쪽 부분에 외곽선이 생기고 부분 이름(예: "막힘 뱃지")이 뜬다. 누르거나 포커스한 뒤 Enter·Space를 누르면 그 부분의 색 항목(배경·글자·아이콘·테두리·채움·눈금 중 쓰인 것)이 색 견본·현재 상태와 함께 작은 메뉴로 뜬다. 샘플 사이드바 머리의 가로 로고는 부분이 아니어서, 그 위의 포인터 표시와 누름은 둘러싼 사이드바 부분에 간다.
 3. 항목을 고르면 팔레트가 그 부분 옆에 열린다. 팔레트에는 `자동 · 직접 · 가져오기 · 연결`이 있다. 뱃지 글자 항목만 `자동 · 검정 · 흰색`이다. 바꾼 색은 그 부분 전용 토큰(`--p-*`)에만 들어가므로 콘솔의 같은 종류 부분만 바뀌고 다른 부분은 바뀌지 않는다.
 4. 자동인 항목은 따르는 공통 색을 알려 주고 `공통 색 바꾸기`로 그 공통 색을 편집할 수 있다. 공통 색을 바꾸면 그 색을 자동으로 따르는 모든 부분이 함께 바뀐다.
 5. 가져오기는 샘플의 다른 부분 색을 그 순간 값으로 복사한다. 반투명 색은 투명도까지 복사한다. 이때 커서는 같은 출처 `/static/pipette.svg`의 스포이드 그림이다. 연결은 다른 부분 색을 참조로 걸어 그 색을 따라가게 하며, 순환이 생기면 거부한다.
@@ -33,9 +34,14 @@
 - 착륙 뒤 관찰(운영자, 설치 앱 콘솔의 실제 브라우저, [REVIEW-PROTOCOL §8](../../docs/core/REVIEW-PROTOCOL.md#8-콘솔-화면-검수-착륙-뒤-운영자)):
   - 넓은 화면(1440)과 휴대폰 폭(390)에서 다음을 직접 해 본다: hover 외곽선·이름, 누름·Enter로 메뉴 열기, 색 바꾸기, 가져오기 스포이드 커서(그림이 실제로 보이는지)와 복사, 연결과 따라 바뀜, 공통 색 바꾸기.
   - 내장 테마 몇 개(light·dark·paper-clay·paper-plane)에서 샘플과 실제 화면(메뉴·대화상자·토스트·툴팁·그래프 포함)의 겉모습이 착륙 전과 같은지 본다. 사용량 표 막대 트랙만 투명으로 바뀐 것이 맞다.
+  - 샘플 사이드바의 가로 로고가 실제 사이드바와 같게 보이는지, '본문' 공통 색을 바꾸면 글자 끝이 함께 바뀌는지, 콘솔 사이드바를 접어 둔 상태에서도 샘플은 펼친 모습인지 본다.
   - 결과는 §8 검수 기록으로 남긴다.
 
 ## 1. 빈틈
+
+이 절의 줄 번호는 등록 때(2026-10-26) main의 관찰이다. `part-tokens`(`fa649622`)·`surface-tokens`(`d51cc989`) 착륙 뒤 CSS 조각의 줄과 읽는 토큰은 바뀌었다.
+
+**판본(r4 개정)**: 기준은 엔진의 통합 head `origin/main`(2026-10-26 `f003c7ff`, PR #919 병합 `4a6f0e5a` 포함)이다. 프로젝트 checkout `I:\project\igor-theora`의 로컬 `main`은 사람의 결정으로 이 통합 head 위에 rebase했다(`git status` = `[ahead 2]`). 위에 남은 것은 푸시하지 않은 벤치 커밋 2개(`9b5d0b59`·`c738c6fe`)뿐이고, 이 커밋들은 `benchmarks/swebench/` 아래 8파일만 바꾼다. 그래서 checkout 작업 트리의 콘솔·문서 파일은 통합 head와 같다. 아래 1-4의 로고 근거는 rebase 뒤 작업 트리에서 직접 읽은 값이다.
 
 1-1. 편집기 왼쪽은 토큰 50개를 7묶음으로 접지 않고 줄마다 늘어놓는다(`cmd/theora/console/theme.js:13-45`의 `tokens`, `:175-178` `row()`, `:185` 묶음 그리기, `docs/core/design/18-console.md:289`).
 
@@ -45,13 +51,18 @@
 
 1-4. 샘플에는 상태 뱃지 6, 표, 로그 5, 주/위험 버튼, 링크, 입력, 변경량만 있다(`theme.js:180`). 실제 콘솔에서 색을 쓰는 다음 요소는 빠져 있다.
 - 게이지: 사이드바 사용량 바(`04-sidebar.css:36-44`), 컨텍스트 게이지(`38-design.css:134-144`), 추론 강도 슬라이더(`18-settings-menus.css:73-78`), 사용량 표 막대(`02-base.css:38-40`, `views.js.d/26-usage.js:25`)
-- 활성 메뉴, 로고·사진 자리, 엔진 점, 켜진 아이콘 버튼
+- 활성 메뉴, 사진 자리, 엔진 점, 켜진 아이콘 버튼
 - 선택된 세그먼트(`18-settings-menus.css:95`)·선택된 탭(`02-base.css:65`, `14-detail.css:8`, `24-projects.css:22`)·상태 태그(`14-detail.css:25`)·열린 메뉴 버튼(`38-design.css:157`)
 - 실행 중 행·선택 행·hover 행, 단독 아이콘, 시작·모델·메모·기타 로그 태그, 체크박스, 제공자 아이콘
 - 정지 길게 누르기(`00-tokens.css:21-23`), 포커스된 입력칸(`44-dense.css:4`), 그래프 노드·대화 목록 활성 행·고른 설계 선택지
 - 떠 있는 표면: 팝오버 메뉴(`06-header.css:24`, `54-dialogs.css:51`, `48-toolbar.css:13,38`, `30-models.css:18`, `04-sidebar.css:24`, `18-settings-menus.css:23`), 메뉴 항목 hover(`06-header.css:27`), 대화상자·뒤 가림(`54-dialogs.css:1-4`), 토스트와 종류별 아이콘(`06-header.css:46-55`), 툴팁(`46-controls.css:25`)
 - 그래프 연결선(`36-graph.css:9`), 버튼 hover(`02-base.css:11`, `54-dialogs.css:57`)
 - 근거: `console.css.d` 아래 CSS를 색 토큰·선택자로 검색한 결과(2026-10-26)
+- 사이드바 로고(색 부분이 아닌 이유):
+  - 펼친 머리는 `docs/brand/logo/lockup-light.svg`를 넣은 `<svg class="lockup">` 가로 로고다(`cmd/theora/console/index.html:21`). i 표시의 선과 `t`는 고정 브랜드색(`t`는 `#2b7cff`)이다. 나머지 글자 다섯은 `cmd/theora/console/console.css.d/04-sidebar.css:8-12`가 `color-mix(in oklab,#2b7cff n%,var(--text))`와 `var(--text)`로 칠한다. 읽는 테마 색은 공통 부분 '본문'의 `--text` 하나다.
+  - 접으면 가로 로고를 숨기고(`18-settings-menus.css:83`) 28px `<img class="logo">` `/icon-32.png`(고밀도 화면은 `/icon-64.png`)를 보인다(`index.html:21`, `04-sidebar.css:4`, `18-settings-menus.css:85`). 색 토큰을 읽지 않는 고정 그림이다.
+  - DESIGN §18.2(`docs/core/design/18-console.md:28`)가 이 동작을 적는다.
+  - 경위: Goal 밖 커밋 `c407e1de`가 로고를 i/theora 그림으로 바꿨다. 그 병합 `fcc1df8f`가 `01-parts.css`의 `--p-logo-bg`·`--p-logo-text`, `console_theme_contrast_test.go` 판정 목록의 `logo`, UI 표준 §3.9의 `logo` 판정을 지웠다(`git diff 62402ea7 fcc1df8f`). 이어 PR #919(`4a6f0e5a`)가 펼친 머리를 가로 로고로 바꿨다. 셋 다 `origin/main`의 조상이다.
 
 1-5. 부품이 공통 색을 함께 쓴다. 그래서 한 부분만 바꿀 수 없다.
 - 컨텍스트 채움(`38-design.css:141`), 추론 슬라이더 채움·손잡이(`18-settings-menus.css:75,77`), 진행 막대(`02-base.css:38`)가 모두 `--accent`를 쓴다.
@@ -90,7 +101,7 @@
 - 적용·저장·삭제·CSS 복사: `:56-71`, `:258-272`
 - 표면 배치 `V.placeSurface`: `:281`
 - 실제 부품 그리기 `V.badge`·`V.tableFrame('theme-sample')`·`V.eventChip`: `:180`
-- 실제 마크업: 사용량 바 `views.js.d/22-quota.js:45`, 컨텍스트 게이지 `design.js.d/00-templates.js:41`, 강도 슬라이더 `views.js.d/32-roles.js:14`, 툴팁 `views.js.d/10-shell.js:30`
+- 실제 마크업: 사용량 바 `views.js.d/22-quota.js:45`, 컨텍스트 게이지 `design.js.d/00-templates.js:41`, 강도 슬라이더 `views.js.d/32-roles.js:14`, 툴팁 `views.js.d/10-shell.js:30`, 사이드바 가로 로고 `index.html:21`(DOM fixture도 `index.html`을 싣는다, `console_dom_fixture.mjs:21`)
 - 대비 판정 조합: UI 표준 §3.9(`ui-design-standard.md:211-221`)
 - 정적 자산 제공: `consoleAssetType`·`consoleAssetBytes`·`consoleServeStatic`(`console_api.go:216-264`)
 
@@ -108,6 +119,7 @@
     - 테마 편집기 자신(`58-theme-edit.css`)
     - 테마 패널 카드의 견본(`48-toolbar.css`의 `#theme-menu .theme-card`·`.theme-mock`~`.theme-link`). 카드마다 그 테마의 공통 색을 미리 보이는 것이 역할이다.
   - 같은 부분인데 규칙마다 읽던 값이 다르면, 내장 겉모습이 바뀌지 않게 부분을 나눈다. 아래 표에 없는 부품 종류가 나오면 같은 원칙으로 부분을 더하고, Task 응답에 더한 목록을 적는다.
+  - 사이드바 로고는 부분이 아니다(사람의 결정). 가로 로고 글자는 공통 부분 '본문'의 `--text`를 직접 읽으므로 적용 범위 규칙 안이다. 나머지 색은 고정 브랜드색이고, 접힌 아이콘은 고정 그림이다(1-4). 그래서 부분 표·`01-parts.css`·대비 판정에 `logo`를 넣지 않고, `04-sidebar.css`의 로고 규칙도 바꾸지 않는다(§9-8).
 - **포커스된 입력칸의 바깥 빛**은 `color-mix(in srgb, var(--p-input-focus-line) var(--mix-soft), transparent)`로 만들어 자기 테두리를 따른다. 기본값은 지금의 `--accent-soft`와 같다.
 - **사용량 표 막대**는 `<progress>`를 `appearance:none`으로 두고, 트랙(`::-webkit-progress-bar`, Firefox는 요소 자체)과 채움(`::-webkit-progress-value`·`::-moz-progress-bar`)을 부분 토큰으로 칠한다. 마크업(`26-usage.js:25`)은 바꾸지 않는다.
 
@@ -126,7 +138,6 @@
 
 - 셸
   - 사이드바 `side`: bg(`--bg-sub`)·line(`--line`)
-  - 로고 `logo`: bg(`--accent-fill`)·text(`--on-accent`)
   - 사진 자리 `avatar`: bg(`--accent-fill`)
   - 활성 메뉴 `nav-on`: bg(`--accent-soft`)·text(지금 값). 사이드바·설정 메뉴·하단 탭이 해당한다.
   - 사용량 바 `quota`: bg(`transparent`)·fill(`--accent-soft`)·text(`--text`)
@@ -191,7 +202,7 @@
   - 대화 목록 활성 행 `chat-on`: bg(`--accent-soft`)
   - 고른 설계 선택지 `choice-done`: bg(`--done-bg`)
 
-모든 공통 토큰은 공통 부분의 역할이거나 어떤 부분 역할의 기본값이다. 그래서 `공통 색 바꾸기`로 모두 닿는다(§4). 비율 6개는 지금처럼 슬라이더로 바꾼다. 그림자(`--shadow-pop`)는 색 토큰이 아니라 대상이 아니다.
+모든 공통 토큰은 공통 부분의 역할이거나 어떤 부분 역할의 기본값이다. 그래서 `공통 색 바꾸기`로 모두 닿는다(§4). 로고를 뺀 뒤에도 `--accent-fill`·`--on-accent`는 `primary`의 기본값으로 닿는다. 비율 6개는 지금처럼 슬라이더로 바꾼다. 그림자(`--shadow-pop`)는 색 토큰이 아니라 대상이 아니다.
 
 **대비**: 판정 대상은 역할 접미사로 정하지 않는다. UI 표준 §3.9(`ui-design-standard.md:211-221`)가 지금 판정하는 조합을 그대로 쓰고, 그 조합의 공통 토큰을 기본값으로 갖는 부분 역할만 같은 면·같은 기준으로 판정한다.
 - 글자 4.5:1
@@ -200,7 +211,7 @@
   - `table-head` text: 보조면
   - `segment-on` text: 누름 면
   - `badge-<상태>` text: 자기 `badge-<상태>` bg를 기본·보조·선택 면에 얹은 색
-  - `primary`·`logo`·`danger` text: 자기 bg 위
+  - `primary`·`danger` text: 자기 bg 위
   - `popover`·`dialog`·`toast` text: 자기 bg 위(기본면 조합과 같다)
 - 3:1
   - `state-icon-<상태>` icon: 기본·보조면
@@ -220,7 +231,7 @@
 ## 3. 샘플
 
 - 편집 본문은 위에서부터 이름·저장·삭제·CSS로 복사 → 라이트/다크 선택 → 비율 슬라이더 6개 → 샘플 순서다. 샘플은 본문 폭 전체를 쓴다.
-- 샘플은 콘솔 축소판이다. 왼쪽에 사이드바(로고·활성/보통 메뉴·사용량 바 3단계·리셋 시각·엔진 점 2), 오른쪽에 머리줄(선택된 세그먼트·선택된 탭·열린 메뉴 버튼·켜진 아이콘 버튼·메타 글자)과 본문을 둔다. 본문 내용은 다음과 같다.
+- 샘플은 콘솔 축소판이다. 왼쪽에 사이드바(가로 로고·활성/보통 메뉴·사용량 바 3단계·리셋 시각·엔진 점 2), 오른쪽에 머리줄(선택된 세그먼트·선택된 탭·열린 메뉴 버튼·켜진 아이콘 버튼·메타 글자)과 본문을 둔다. 본문 내용은 다음과 같다.
   - 본문·보조 글자
   - `theme-sample` 공통 틀의 표: 머리, 그룹 행과 점, 실행 중·hover·선택·일반 행
   - 상태 뱃지 6, 단독 아이콘 6, 상태 태그, 로그 태그 9
@@ -234,6 +245,8 @@
   - 샘플 요소는 `data-part="<부분 id>"`와 `tabindex="0"`을 가진다.
   - 샘플 바깥 틀 자체가 `기본 배경` 부분이다.
   - 게이지·버튼 안의 글자는 해당 공통 부분(본문·보조·메타 글자) 요소로 둔다.
+  - 사이드바 머리에는 실제 가로 로고를 둔다. 문서의 실제 `.brand .lockup` 요소를 복제해 넣으므로 SVG 원문을 `theme.js`에 다시 쓰지 않는다. 같은 `.lockup` 규칙이 샘플의 `--text`로 글자를 칠한다. 그래서 '본문' 공통 색을 바꾸면 샘플 로고의 글자 끝도 실제와 같이 바뀐다. 로고는 부분이 아니어서 `data-part`·`tabindex`가 없고, 그 위의 포인터 표시와 누름은 둘러싼 사이드바(`side`) 부분에 간다.
+  - 샘플 사이드바는 늘 펼친 모습이다. 콘솔 사이드바가 접힌 상태(`body.collapsed`, `18-settings-menus.css:83,85`)에서도 샘플 안의 가로 로고·메뉴 이름·사용량 글자가 숨지 않도록 `58-theme-edit.css`가 샘플 범위에서 접힘 숨김을 되돌린다. 접힌 아이콘은 고정 그림이라 샘플에 두지 않는다.
   - 샘플 안의 실제 입력·버튼·링크는 동작하지 않는다(누름은 고르기다).
 - 부분 표(id·이름·역할→토큰·뱃지 글자 여부)는 `theme.js` 한 곳에 둔다. 샘플 그리기, 메뉴, 테스트가 같은 표를 읽는다. 별도 모듈은 만들지 않는다(fixture가 `theme.js`의 import를 지워 싣는다, `console_dom_fixture.mjs:20`). `01-parts.css`에 선언된 모든 `--p-*`는 이 표의 어떤 역할이어야 한다.
 - 좁은 화면(900px 미만·휴대폰)에서는 샘플이 자기 틀 안에서 가로로 스크롤한다. 머리·비율 줄은 한 열이다.
@@ -301,10 +314,11 @@
 
 - `part-tokens`: DESIGN §18.9 `#### 테마`(`18-console.md:287-297`) 첫머리에 색 층 문단을 둔다. 내용은 부품 규칙이 부분 토큰을 읽는다는 것, 기본값과 공통 색의 관계, 적용 범위다. 같은 Task에서 UI 표준 §3.1(`ui-design-standard.md:23`)의 토큰 층과 §3.9 판정 조합, TESTS.md의 ThemeContrast 문장과 새 ThemeParts 계약도 고친다.
 - `surface-tokens`: §18.9 색 층 문단에 떠 있는 표면·사용량 표 막대 트랙·적용 범위 완결을 더한다. UI 표준 §3.1과 TESTS.md ThemeParts 문장도 고친다.
-- `sample-parts`: §18.9의 샘플 문단을 고친다.
+- `sample-parts`: §18.9의 샘플 문단을 고친다. 샘플 사이드바의 가로 로고는 부분이 아니라는 문장도 넣는다.
 - `part-menu`: §18.9의 목록·모드·`쓰인 곳`·값 문단, `:285`의 테마 문구, UI 표준 §4 휴대폰 설정(`:240`)을 고친다.
 - `pick-link`: §18.9의 가져오기·연결 문단을 고친다. §18.2 정적 자산 문단(`18-console.md:26`)의 확장자·MIME 목록에 `.svg`(`image/svg+xml`)를 더하고, 표(`:370`)는 그대로 둔다. 정적 경로 계약이 SVG를 포함하도록 TESTS.md의 HTTPBoundary 문장도 고친다.
 - TESTS.md의 ConsoleTheme·LanguageTheme 문장은 해당 Task가 고친다.
+- 로고 교체(`c407e1de`·`fcc1df8f`)와 가로 로고(PR #919, `4a6f0e5a`)가 이미 고친 문서는 이 Goal이 다시 고치지 않는다. §18.2 로고 문장(`docs/core/design/18-console.md:28`)과 UI 표준 §3.9의 `logo` 판정 제거가 여기에 해당한다. 로고 마크업·규칙(`index.html:21`, `04-sidebar.css:4-12`, `18-settings-menus.css:83,85`)도 이 Goal이 바꾸지 않는다. 그래서 로고를 바꾸는 선행 Task나 허용 경로가 없다.
 
 ## 9. 제외
 
@@ -315,6 +329,8 @@
 5. 공통 색 층의 새 토큰과 비율 추가는 하지 않는다.
 6. 이전 섞기 값을 부분 토큰으로 옮기는 변환은 하지 않는다. 공통 토큰 값으로 그대로 둔다.
 7. CSP(`ui.go:54`)는 바꾸지 않는다. 다른 이미지 형식(PNG 등)을 `/static/`에 여는 일도 하지 않는다.
+8. 사이드바 로고의 색은 편집하지 않는다. 로고 전용 부분 토큰을 두지 않고, 고정 브랜드색(i 표시·`t`), 접힌 아이콘 그림, `04-sidebar.css`·`18-settings-menus.css`의 로고 규칙도 바꾸지 않는다. 글자 끝이 '본문' 색을 따르는 것은 PR #919의 현행 동작 그대로다.
+9. checkout 위에 남은 벤치 커밋 2개(`9b5d0b59`·`c738c6fe`)를 푸시하거나 정리하는 일은 이 Goal이 하지 않는다.
 
 ## 10. Task
 
@@ -334,15 +350,15 @@
 
    brief — why: 사용자는 팝오버·대화상자·토스트·툴팁·그래프·버튼 hover까지 모든 부분을 각자 바꾸기를 원한다. what: 적용 범위의 모든 부품 규칙이 부분 토큰을 읽고, 공통 색은 공통 부분 7개만 직접 쓰인다. how: Task 1과 같은 기본값 블록·검사에 나머지 CSS 조각을 옮긴다.
 
-3. **`sample-parts` — 샘플을 콘솔 축소판으로 넓힌다** (~350, 번역 JSON 포함) — 읽을 절: 이 설계 §2·§3·§4-1, DESIGN §3·§14·§18.9, UI 표준 §5, UI/UX 원칙. Gaps: 1-4, 1-7, 1-11(ConsoleTheme 샘플), 1-12. 완료 조건 테스트: `TestConsoleTheme`는 다음을 확인한다.
+3. **`sample-parts` — 샘플을 콘솔 축소판으로 넓힌다** (~350, 번역 JSON 포함) — 읽을 절: 이 설계 §1-4(로고 판본)·§2·§3·§4-1·§9-8, DESIGN §3·§14·§18.2(로고 문장)·§18.9, UI 표준 §5, UI/UX 원칙. Gaps: 1-4, 1-7, 1-11(ConsoleTheme 샘플), 1-12. 완료 조건 테스트: `TestConsoleTheme`는 다음을 확인한다.
    - (a) `theme.js` 부분 표의 모든 부분이 샘플에 `data-part`로 정확히 한 번 있고, `01-parts.css`에 선언된 모든 `--p-*`가 부분 표의 어떤 역할이다.
    - (b) 공통 토큰 50개가 모두 공통 부분 역할이거나 어떤 부분 역할의 기본값이다.
    - (c) 중첩된 뱃지 위 pointerover는 바깥 행이 아니라 뱃지에 외곽선 class를 붙이고 이름표에 "막힘 뱃지"를 쓰며, pointerout은 둘 다 지운다.
    - (d) 샘플 요소는 포커스할 수 있다.
 
-   `TestLanguageTheme`: en에서 부분 이름·이름표가 번역된다. `TestConsoleTables`: 샘플 표가 `theme-sample` 공통 틀을 유지한다. 이 Task에서는 목록 편집이 그대로 동작한다. 검사(checks): 위와 같은 argv. Allowed paths: `cmd/theora/console/theme.js`, `cmd/theora/console/console.css.d/58-theme-edit.css`, `core/lang/en/theme.json`, `core/lang/ja/theme.json`, `core/lang/zh-Hans/theme.json`, `core/lang/zh-Hant/theme.json`, `cmd/theora/console_theme_test.mjs`, `cmd/theora/language_theme_contract_test.go`, `cmd/theora/console_table_views_test.mjs`, `cmd/theora/console_dom_fixture.mjs`, `docs/core/design/18-console.md`, `docs/core/TESTS.md`. touches: `cmd/theora/console/theme.js`, `cmd/theora/console/console.css.d/58-theme-edit.css`, `core/lang/en/theme.json`, `core/lang/ja/theme.json`, `core/lang/zh-Hans/theme.json`, `core/lang/zh-Hant/theme.json`, `docs/core/design/18-console.md`. deps: `surface-tokens`.
+   `TestLanguageTheme`: en에서 부분 이름·이름표가 번역된다. `TestConsoleTables`: 샘플 표가 `theme-sample` 공통 틀을 유지한다. 이 Task에서는 목록 편집이 그대로 동작한다. 사이드바 가로 로고는 부분이 아니며, 실제 `.lockup`을 복제해 펼친 모습으로 둔다(§1-4·§2·§3·§9-8). 검사(checks): 위와 같은 argv. Allowed paths: `cmd/theora/console/theme.js`, `cmd/theora/console/console.css.d/58-theme-edit.css`, `cmd/theora/console/console.css.d/01-parts.css`, `core/lang/en/theme.json`, `core/lang/ja/theme.json`, `core/lang/zh-Hans/theme.json`, `core/lang/zh-Hant/theme.json`, `cmd/theora/console_theme_test.mjs`, `cmd/theora/language_theme_contract_test.go`, `cmd/theora/console_table_views_test.mjs`, `cmd/theora/console_dom_fixture.mjs`, `docs/core/design/18-console.md`, `docs/core/TESTS.md`. touches: `cmd/theora/console/theme.js`, `cmd/theora/console/console.css.d/58-theme-edit.css`, `cmd/theora/console/console.css.d/01-parts.css`, `core/lang/en/theme.json`, `core/lang/ja/theme.json`, `core/lang/zh-Hans/theme.json`, `core/lang/zh-Hant/theme.json`, `docs/core/design/18-console.md`. deps: `surface-tokens`.
 
-   brief — why: 목록을 없애려면 모든 색이 샘플 어딘가에 보여야 하고, 무엇을 누를지 보여야 한다. what: 실제 부품과 같은 규칙으로 그린 콘솔 축소판 샘플이 모든 부분을 담고 hover로 부분 이름을 보인다. how: 기존 `sample()`과 `V.badge`·`V.tableFrame`·`V.eventChip`, 실제 마크업, 같은 부분 토큰을 읽는 떠 있는 표면 견본을 부분 표 하나로 그린다.
+   brief — why: 목록을 없애려면 모든 색이 샘플 어딘가에 보여야 하고, 무엇을 누를지 보여야 한다. what: 실제 부품과 같은 규칙으로 그린 콘솔 축소판 샘플이 모든 부분을 담고 hover로 부분 이름을 보인다. 가로 로고는 실제와 같이 보이되 부분이 아니다. how: 기존 `sample()`과 `V.badge`·`V.tableFrame`·`V.eventChip`, 실제 마크업, 같은 부분 토큰을 읽는 떠 있는 표면 견본을 부분 표 하나로 그린다.
 
 4. **`part-menu` — 샘플 부분을 눌러 그 색을 바꾼다** (~300) — 읽을 절: 이 설계 §4·§6·§7, DESIGN §3·§14·§18.9, UI 표준 §4·§5.10, UI/UX 원칙. Gaps: 1-1, 1-2, 1-3, 1-8(섞기 제거), 1-9, 1-10, 1-11(ConsoleTheme 편집), 1-12. 목록·`쓰인 곳`·`섞기` 제거는 리뷰가 diff로 확인하며 부재 단언 테스트는 두지 않는다(DESIGN §3.3). 완료 조건 테스트: `TestConsoleTheme`는 다음을 확인한다.
    - (a) '막힘 뱃지'를 누르거나 Enter를 누르면 배경·글자·아이콘 항목이 `--p-badge-blocked-bg/-text/-icon`에 대응해 열린다.
