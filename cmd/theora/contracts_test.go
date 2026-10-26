@@ -415,6 +415,7 @@ func caseConsoleRefreshProjection(t *testing.T) {
 func TestConsoleMCP(t *testing.T) {
 	testHome(t)
 	t.Run("ConsoleMCPAddPreset", caseConsoleMCPAddPreset)
+	t.Run("ConsoleMCPDirect", caseConsoleMCPDirect)
 	t.Run("ConsoleMCPDamaged", caseConsoleMCPDamaged)
 	t.Run("ConsoleMCPCredentialSnapshot", caseConsoleMCPCredentialSnapshot)
 	t.Run("ConsoleMCPDOM", caseConsoleMCPDOM)

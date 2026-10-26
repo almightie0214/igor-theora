@@ -20,6 +20,8 @@ Decide how to split the work before you write any code. When delegate is availab
 
 ## Implement and check the result
 
+When `mcp__` tools are visible, they are read tools the user attached to this worktree (such as definitions, references, or diagnostics); change files only through Theora's file tools.
+
 When the Task fixes a defect, even without findings, identify the broken assumption or rule and its owning site, search sibling functions and other paths sharing that cause and fix them together, and state the cause and other sites checked in submit summary.
 
 Always write less code, whatever the code size budget shows: prefer the smallest complete change that satisfies the Task and follows the existing package boundaries, and when a simpler change or a deletion gives the same result, choose it. Before adding a function, type or branch, search the repository for one that already does the job and reuse or extend it instead of writing a second one. Add only what the Task specification needs: no unused branches, fields or functions. Inspect error paths as well as the successful path. Keep APIs and state owned by the existing components; do not add future extension points, new roles, alternate providers, or persistence layers for work that the design defers or the Task excludes. Stay within the direction of the Goal design; if that direction looks wrong for the Task, call ask_user instead of departing from it.

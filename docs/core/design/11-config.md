@@ -230,6 +230,6 @@ SaveRole·SaveShownModels·SaveJudge·SaveRetro·SaveLimits·SaveChatMinutes·�
 
 `design-model.json`은 `~/.theora/config`에 두어 모든 프로젝트·기기가 한 선택을 본다. `/design/model`의 명시 선택만 같은 디렉터리 0600 임시 파일과 rename으로 기록하고 동시 저장은 마지막 쓰기가 남는다. 다음 초기값 요청마다 현재 설정으로 검증하여 읽으며 없거나 잘못된 선택은 reviewer 첫 항목으로 돌아간다. `theora.json`의 revision과 엔진 설정 다시 읽기를 고를 때마다 바꾸지 않도록 별도 파일로 둔다. 이미 작성 중인 대화의 선택을 실시간으로 바꾸는 파일은 아니다.
 
-MCP 자격 파일은 `{"servers":{"<이름>":{...}}}`다. 이름은 소문자·숫자·하이픈 1–16자, 서버는 command(argv 배열) 또는 url 중 정확히 하나다. url은 자격정보 없는 절대 https, command 첫 값은 비지 않아야 한다. 선택 env는 문자열 사전, token은 HTTP Bearer, tools는 노출할 도구 이름 배열이다. 파일 없음은 서버 없음, 잘못된 서버 항목은 비밀 값 없이 개별 오류로 격리한다. turn별 연결·조회 범위는 §7을 따른다.
+MCP 자격 파일은 `{"servers":{"<이름>":{...}}}`다. 이름은 소문자·숫자·하이픈 1–16자, 서버는 command(argv 배열) 또는 url 중 정확히 하나다. url은 자격정보 없는 절대 https, command 첫 값은 비지 않아야 한다. 선택 env는 문자열 사전, token은 HTTP Bearer, tools는 annotations가 없는 도구의 읽기 이름 배열이다. command의 argv와 env 값에는 `{worktree}`를 쓸 수 있으며 연결 때 Task run의 worktree 또는 대화 프로젝트 checkout으로 각각 치환한다. 파일 없음은 서버 없음, 잘못된 서버 항목은 비밀 값 없이 개별 오류로 격리한다. run별 연결·조회 범위는 §7을 따른다.
 
 근거 구현: [역할 저장](../../../core/config/roles.go), [설정 다시 읽기](../../../cmd/theora/settings_reload.go), [MCP 자격 형식](../../../core/config/mcp.go).

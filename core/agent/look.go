@@ -59,6 +59,9 @@ func executeToolObserved(ctx context.Context, spec Spec, call codex.Item, rules 
 	if call.Name == "look" {
 		return lookTool(ctx, spec, call.Arguments)
 	}
+	if spec.MCP != nil && strings.HasPrefix(call.Name, "mcp__") {
+		return spec.MCP.Call(ctx, call.Name, call.Arguments), false, batchStats{}
+	}
 	return executeTextTool(ctx, spec, call, rules)
 }
 

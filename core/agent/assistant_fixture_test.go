@@ -10,7 +10,7 @@ import (
 )
 
 func openMCPTest(t *testing.T, entry MCPServer, server *mcp.Server) (*MCPSession, []MCPServerStatus) {
-	session, statuses := openMCP(context.Background(), []MCPServer{entry}, func(MCPServer) mcp.Transport {
+	session, statuses := openMCP(context.Background(), []MCPServer{entry}, "", false, func(MCPServer) mcp.Transport {
 		clientTransport, serverTransport := mcp.NewInMemoryTransports()
 		ss, err := server.Connect(context.Background(), serverTransport, nil)
 		if err != nil {
