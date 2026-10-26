@@ -116,6 +116,7 @@
  --p-run-head-bg:var(--bg-sub);
  --p-nav-on-text:var(--accent-text);
  --p-fast-on-icon:var(--accent);
+ --p-fast-compare-on-icon:var(--accent-text);
  --p-menu-head-bg:var(--bg-sub);
  --p-check-line:var(--line-strong);
  --p-check-off-bg:var(--bg);

@@ -56,7 +56,6 @@ body.collapsed .theme-sample-side .lockup{display:block}
 .theme-sample-surfaces{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px;margin:16px 0}
 .theme-sample-popover{background:var(--p-popover-bg);color:var(--p-popover-text);border:1px solid var(--p-popover-line);border-radius:var(--r-lg);box-shadow:var(--shadow-pop);padding:4px}
 .theme-sample .theme-menu-hover{background:var(--p-menu-hover-bg)}
-.theme-sample .menu-item .menu-check{color:var(--p-menu-on-icon)}
 .theme-sample-backdrop{background:var(--p-backdrop-bg);padding:16px;border-radius:var(--r-lg)}
 .theme-sample-dialog{background:var(--p-dialog-bg);color:var(--p-dialog-text);padding:16px;border-radius:var(--r-lg);box-shadow:var(--shadow-pop)}
 .theme-sample-toasts{display:grid;gap:8px;background:var(--p-toast-bg);color:var(--p-toast-text)}
