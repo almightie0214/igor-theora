@@ -35,6 +35,16 @@ function projectStatusText(data) {
  if(data?.state==='git')return t('git 있음')+(data.branch?' · '+data.branch:'');
  return '';
 }
+function projectExistingRepo(data) {
+ return !!data?.head || (data?.branches||[]).length>0 || data?.state==='git' || data?.state==='invalid' && data?.actions?.init===false;
+}
+function syncProjectBranch() {
+ const row=$('project-branch-row');if(!row)return;
+ const data=$('project-dialog')?.inspect, existing=projectExistingRepo(data);
+ row.hidden=!data || projectStartChoice()==='clone';
+ $('project-branch-choice').hidden=!existing;
+ $('project-branch-name-row').hidden=existing && $('project-branch-choice').value!=='';
+}
 function applyProjectInspect(data) {
  const status=$('project-status');if(!status)return;
  status.dataset.state=data.state||'';
@@ -42,6 +52,15 @@ function applyProjectInspect(data) {
  const choice=['missing','empty','no_git'].includes(data.state);
  const start=$('project-start');if(start)start.hidden=!choice;
  if(!choice){const init=start?.querySelector('input[value="init"]');if(init)init.checked=true;const row=$('project-clone-row');if(row)row.hidden=true;}
+ const branch=$('project-branch-choice');
+ if(branch){
+  const branches=[...(data.branches||[])];
+  if(data.branch && data.branch===data.head && !branches.includes(data.branch))branches.push(data.branch);
+  branch.innerHTML=branches.map(name=>`<option data-user value="${V.esc(name)}">${V.esc(name)}</option>`).join('')+`<option value="">${V.esc(t('새 브랜치…'))}</option>`;
+  branch.value=branches.includes(data.branch)?data.branch:'';
+  $('project-branch-name').value=projectExistingRepo(data)?'':data.branch||'main';
+  syncProjectBranch();
+ }
  if($('project-actions'))$('project-actions').textContent=projectActionsText(data);
  if($('project-error'))$('project-error').textContent=(data.failures||[]).join('\n');
 }
@@ -50,26 +69,35 @@ function bindProjectDialog(dialog) {
  path?.addEventListener('input',()=>{
   if(name && !dialog.nameEdited)name.value=projectPathName(path.value);
   clearTimeout(dialog.inspectTimer);
+  ++dialog.inspectSerial;dialog.inspect=null;dialog.inspectedPath=null;
+  if(dialog.kind==='add'){
+   dialog.querySelector('[data-action="project-submit"]').disabled=true;
+   applyProjectInspect({state:''});
+   $('project-actions').textContent='';
+  }
   dialog.inspectTimer=setTimeout(()=>readProjectInspect(dialog),300);
  });
  name?.addEventListener('input',()=>{dialog.nameEdited=true;});
  const syncStart=()=>{
   const clone=projectStartChoice()==='clone', row=$('project-clone-row');
   if(row)row.hidden=!clone;
+  syncProjectBranch();
   if($('project-actions'))$('project-actions').textContent=projectActionsText(dialog.inspect);
  };
  $('project-start')?.addEventListener('change',syncStart);
  $('project-start')?.addEventListener('click',syncStart);
+ $('project-branch-choice')?.addEventListener('change',syncProjectBranch);
 }
 async function readProjectInspect(dialog) {
  const path=$('project-path');if(!path || !dialog.isConnected)return;
- const serial=++dialog.inspectSerial;
- if(!path.value.trim()){applyProjectInspect({state:''});return;}
+ const serial=++dialog.inspectSerial, requestedPath=path.value;
+ if(!requestedPath.trim())return;
  try {
-  const data=await get('/api/project/inspect?path='+encodeURIComponent(path.value));
-  if(serial!==dialog.inspectSerial || !dialog.isConnected || dialog.busy)return;
-  dialog.inspect=data;applyProjectInspect(data);
- }catch(error){if(serial===dialog.inspectSerial && dialog.isConnected && $('project-status'))$('project-status').textContent=error.message;}
+  const data=await get('/api/project/inspect?path='+encodeURIComponent(requestedPath));
+  if(serial!==dialog.inspectSerial || path.value!==requestedPath || !dialog.isConnected || dialog.busy)return;
+  dialog.inspect=data;dialog.inspectedPath=requestedPath;applyProjectInspect(data);
+  if(dialog.kind==='add')dialog.querySelector('[data-action="project-submit"]').disabled=false;
+ }catch(error){if(serial===dialog.inspectSerial && path.value===requestedPath && dialog.isConnected && $('project-status'))$('project-status').textContent=error.message;}
 }
 function projectDialog(opener, options={}) {
  if($('project-dialog'))return;
@@ -84,6 +112,7 @@ function projectDialog(opener, options={}) {
  dialog.onclose=()=>{clearTimeout(dialog.inspectTimer);dialog.projectAbort?.abort();const back=dialog.returnFocus;dialog.remove();queueMicrotask(()=>returnFocus(back));};
  dialog.oncancel=()=>{dialog.projectAbort?.abort();};
  document.body.append(dialog);bindProjectDialog(dialog);dialog.showModal();
+ if(kind==='add')dialog.querySelector('[data-action="project-submit"]').disabled=true;
  (kind==='prefix'?$('project-prefix'):kind==='rename'?$('project-name'):$('project-path'))?.focus();
  if(kind==='move')readProjectInspect(dialog);
 }
@@ -100,7 +129,7 @@ function askProjectRemove(button) {
 }
 async function projectWrite(dialog, path, body, title) {
  if(dialog.busy||state.writeBusy)return;
- const controls=[...dialog.querySelectorAll('button,input')].filter(node=>node.dataset.action!=='project-cancel' && node.dataset.action!=='project-remove-cancel');
+ const controls=[...dialog.querySelectorAll('button,input,select')].filter(node=>node.dataset.action!=='project-cancel' && node.dataset.action!=='project-remove-cancel');
  const controller=new AbortController();
  dialog.projectAbort=controller;dialog.busy=true;state.writeBusy=true;controls.forEach(node=>node.disabled=true);
  if($('project-error'))$('project-error').textContent='';
@@ -117,6 +146,7 @@ function projectSubmitBody(dialog) {
  const kind=dialog.kind||'add', body={};
  if(kind==='prefix')return {name:dialog.projectName,prefix:$('project-prefix').value};
  if(kind==='rename'){body.name=dialog.projectName;body.new_name=$('project-name').value.trim();return body;}
+ if(kind==='add' && (!dialog.inspect || dialog.inspectedPath!==$('project-path').value))return null;
  if(kind==='move')body.name=dialog.projectName;
  else {const name=$('project-name').value.trim();if(name)body.name=name;}
  body.path=$('project-path').value;
@@ -124,6 +154,11 @@ function projectSubmitBody(dialog) {
   const address=$('project-clone').value.trim();
   if(!address){$('project-error').textContent=t('저장소 주소를 입력하세요.');return null;}
   body.clone=address;
+ }else if(kind==='add'){
+  const choice=$('project-branch-choice'), fresh=!choice.hidden && choice.value==='';
+  body.branch=choice.hidden || fresh?$('project-branch-name').value.trim():choice.value;
+  body.new_branch=fresh;
+  if(!body.branch){$('project-error').textContent=t('브랜치 이름을 입력하세요.');return null;}
  }
  return body;
 }

@@ -28,6 +28,7 @@ func TestEngineHost(t *testing.T) {
 	t.Run("activation", hostActivation)
 	t.Run("isolated activation and store failures", hostAdmissionFailures)
 	t.Run("settings versions", hostSettingsVersions)
+	t.Run("project settings reentry", hostProjectSettings)
 	t.Run("running host registration", hostRunningRegistry)
 	t.Run("outside project entry", hostOutsideProject)
 	t.Run("home process locks", hostWireLocks)

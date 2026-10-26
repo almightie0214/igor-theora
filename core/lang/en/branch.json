@@ -1,0 +1,12 @@
+{
+  "통합 브랜치": "Integration branch",
+  "브랜치 이름": "Branch name",
+  "새 브랜치…": "New branch…",
+  "브랜치 이름을 입력하세요.": "Enter a branch name.",
+  "clone에는 브랜치를 고를 수 없다": "Branch selection is not available when cloning.",
+  "--new-branch에는 --branch가 필요하다": "--new-branch requires --branch.",
+  "detached HEAD다: 브랜치를 골라 다시 실행": "HEAD is detached: select a branch and try again.",
+  "브랜치 이름을 그대로 적어라: %s": "Enter the literal branch name: %s",
+  "브랜치가 없거나 이미 있다: %s": "The branch is missing or already exists: %s",
+  "원래 HEAD %s로 되돌리지 못했다, 지금 %s: %w": "Could not return to original HEAD %s; currently on %s: %w"
+}
