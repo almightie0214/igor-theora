@@ -3,13 +3,10 @@ package engine
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func wikiCheckout(t *testing.T) {
@@ -40,22 +37,8 @@ func wikiCheckoutRun(t *testing.T, template, mode, changed string) {
 	if mode == "autocrlf" {
 		c.command("config", "core.autocrlf", "true")
 	}
-	db, err := store.Open(filepath.Join(c.dir, ".theora", "data", "core.sqlite3"))
-	c.must(err)
-	t.Cleanup(func() { c.must(db.Close()) })
-	c.must(db.AddGoal(c.ctx, graph.Goal{ID: "g1", Title: "Fixture", Spec: "Wiki checkout"},
-		[]graph.Task{{GoalID: "g1", ID: "t1", Title: "Task", Spec: "Fixture", Status: graph.Pending, Touches: []string{"base.txt"}}}, nil))
-	c.write(c.dir, ".theora/roles/librarian/agent.md", strings.Repeat("Document current repository knowledge and reasons. ", 180))
-	provider := &testProvider{scripts: map[string]script{}, counts: map[string]int{}}
-	e := New(Deps{Store: db, Git: c.git, Clock: newClock(), Provider: provider, ProjectPath: c.dir, Limits: fixtureLimits(),
-		Roles: Roles{Librarian: Role{Provider: "codex", Model: "librarian", ContextTokens: 166667}}})
-	a := &attemptState{task: graph.Task{GoalID: store.WikiGoal, ID: store.WikiTask}, stage: "wiki", round: 1, base: c.base,
-		worktree: filepath.Join(c.dir, ".theora", "worktrees", "wiki")}
-	a.runID, err = db.StartWikiRun(c.ctx, store.Run{StartedAt: e.deps.Clock.Now(), BaseCommit: a.base, Worktree: a.worktree})
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := a.runID
+	e, provider, a := wikiCheckoutEngine(c)
+	db, id := e.deps.Store, a.runID
 	provider.set("wiki/librarian", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n != 0 {
 			requireText(t, lastTopicOutput(req), "tool_error", changed)
