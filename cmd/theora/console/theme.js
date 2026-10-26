@@ -43,6 +43,58 @@ const tokens=[
  ['log-submit','제출 로그','제출 태그 배경','로그 태그',['done-bg',100,'transparent']],
  ['log-flag','지적 로그','지적 태그 배경','로그 태그',['blocked-bg',100,'transparent']]
 ].map(([key,name,use,group,mix])=>({key:'--'+key,name:t(name),use:t(use),group:t(group),mix:mix||null}));
+const parts=[
+ ['base-bg','기본 배경',{bg:'--bg'}],['body','본문',{text:'--text'}],
+ ['subtext','보조 글자',{text:'--text-sub'}],['meta','메타 글자',{text:'--muted'}],
+ ['divider','구분선',{line:'--line'}],['hover-row','포인터가 닿은 자리',{bg:'--bg-hover'}],
+ ['focus-ring','포커스 링',{line:'--accent-ring'}],
+ ['side','사이드바','bg line'],['avatar','사진 자리','bg text'],
+ ['nav-on','활성 메뉴','bg text line icon'],['quota','사용량 바','bg fill text'],
+ ['quota-warn','사용량 바(주의)','fill'],['quota-crit','사용량 바(위험)','fill'],
+ ['quota-reset','사용량 리셋 시각','text'],['engine-on','엔진 점(실행)','icon'],['engine-restart','엔진 점(재시작)','icon'],
+ ['header','머리줄','bg line'],['segment','세그먼트 바탕','bg'],['segment-on','선택된 세그먼트','bg text line'],
+ ['tab-on','선택된 탭','bg text'],['tab-accent','강조 탭 글자','text'],['trigger-open','열린 메뉴 버튼','bg'],
+ ['icon-on','켜진 아이콘 버튼','bg icon'],['icon-accent','강조 아이콘 버튼','icon'],
+ ['table-head','표 머리','bg line'],['table-head-meta','표 머리 글자','text'],
+ ['group-row','그룹 행','bg'],['running-row','실행 중 행','bg'],['selected-row','선택 행','bg line'],
+ ['scope-row','실행 범위 행','bg'],['column-size','열 경계','line'],['column-size-hover','열 경계 hover','line'],
+ ['priority-on','고른 작업 순서','bg text'],['badge-plain','일반 뱃지','bg'],['badge-closed-table','표의 닫힘 뱃지 점','icon'],
+ ...states.map(s=>['badge-'+s.key,t('{0} 뱃지',badgeName(s)),'bg text icon']),
+ ...states.map(s=>['state-icon-'+s.key,t('{0} 아이콘',badgeName(s)),'icon']),
+ ...states.filter(s=>['pending','running','blocked','done'].includes(s.key)).map(s=>['dot-'+s.key,t('{0} 점',badgeName(s)),'icon']),
+ ['status-tag','상태 태그','bg'],
+ ['log-start','시작 로그 태그','bg text'],['log-model','모델 로그 태그','bg text'],['log-note','메모 로그 태그','bg text'],
+ ['log-read','읽기 로그 태그','bg text'],['log-edit','수정 로그 태그','bg text'],['log-run','명령 로그 태그','bg text'],
+ ['log-submit','제출 로그 태그','bg text'],['log-flag','지적 로그 태그','bg text'],['log-other','기타 로그 태그','bg text'],
+ ['ctx','컨텍스트 게이지','bg fill'],['ctx-warn','컨텍스트 게이지(주의)','fill'],['ctx-crit','컨텍스트 게이지(위험)','fill'],
+ ['effort','추론 강도 슬라이더','bg fill tick'],['range','비율 슬라이더','fill'],
+ ['usage','사용량 표 막대','bg fill'],['usage-warn','사용량 표 막대(주의)','fill'],['usage-crit','사용량 표 막대(위험)','fill'],
+ ['halt','정지 길게 누르기','fill text line'],['primary','주 버튼','bg text'],['danger','위험 버튼','bg text'],
+ ['danger-text','위험 글자 버튼','text line'],['button','보통 버튼','bg line'],['button-hover','버튼 hover','bg text'],
+ ['link','링크','text'],['until','기간 버튼 글자','text'],['until-on','켜진 기간 버튼','bg line'],
+ ['check','체크박스','bg icon line'],['check-off','빈 체크박스','bg'],
+ ['input','입력칸','bg line'],['input-focus','포커스된 입력칸','line'],['input-error','입력 오류 테두리','line'],
+ ...['codex','claude','coral','hive','xai'].map(p=>['provider-'+p,t('{0} 제공자 아이콘',p),'icon']),
+ ['diff-add','추가 변경량','text'],['diff-del','삭제 변경량','text'],['diff-line','변경량 행 바탕','bg'],
+ ['popover','팝오버 메뉴','bg text line'],['menu-hover','메뉴 항목 hover','bg'],['menu-head','메뉴 묶음 머리','bg'],['menu-on','고른 메뉴 항목','text icon'],
+ ['dialog','대화상자','bg text'],['backdrop','대화상자 뒤 가림','bg'],['toast','토스트','bg text'],
+ ['toast-error','오류 토스트 아이콘','icon'],['toast-warn','경고 토스트 아이콘','icon'],['toast-done','완료 토스트 아이콘','icon'],['toast-info','정보 토스트 아이콘','icon'],
+ ['tooltip','툴팁','bg text'],['graph-edge','그래프 연결선','line'],['graph-highlight','고른 그래프 연결선','line'],
+ ['graph-goal','그래프 Goal 바탕','bg line'],['graph-node','그래프 노드','bg line text'],['graph-stamp','그래프 완료 도장','text line'],
+ ['graph-selected','그래프 노드 선택','bg line'],['graph-match','그래프 검색 일치','bg'],['chat-on','대화 목록 활성 행','bg line text'],
+ ['choice-done','고른 설계 선택지','bg'],['choice','설계 선택지 바탕','bg'],
+ ['quota-summary','사용량 요약','bg line'],['quota-account-on','고른 사용량 계정','bg line text'],
+ ['chip','종류 칩','bg'],['unread','안 읽은 수','bg text'],['card','카드 바탕','bg line'],['detail','상세 패널','bg line'],
+ ['log','로그 바탕','bg'],['log-new','새 로그 안내','bg'],['log-open','펼친 로그 행','bg'],
+ ['log-ok','로그 성공 결과','text'],['log-error','로그 오류 결과','text'],['run-head','실행 머리줄','bg'],
+ ['fast-on','켜진 Fast 아이콘','icon'],['drag','순서 이동 중인 행','bg'],['photo','대화 사진 자리','bg'],
+ ['mode-on','고른 대화 방식','bg line'],['radio','선택 라디오','fill'],['credit','크레딧 글자','text'],['judge-link','Jev 링크','text'],
+ ['assistant-request','도우미 요청','bg'],['draft','설계 초안 바탕','bg'],['chat-message','대화 메시지','bg'],['attachment','첨부','bg'],
+ ['model-trigger','모델 버튼','bg'],['code','코드 바탕','bg'],['danger-hover','위험 아이콘 hover','icon'],['danger-dark-hover','다크 위험 아이콘 hover','icon'],
+ ['label-on','켜진 라벨 버튼','bg text'],['danger-label','위험 라벨 테두리','line'],
+ ['bottom-nav','하단 탐색 바탕','bg line'],['bottom-nav-on','활성 하단 탐색 선','line'],
+ ['folder-on','고른 폴더','bg line'],['source','원문 상자','bg'],['callout-error','오류 안내 아이콘','icon']
+].map(([id,name,roles])=>({id,name:t(name),roles:typeof roles==='string'?Object.fromEntries(roles.split(' ').map(role=>[role,`--p-${id}-${role}`])):roles,badgeText:id.startsWith('badge-')&&typeof roles==='string'&&roles.includes('text')}));
 const ratios=[
  ['hover','hover 바탕 = 글자색을 바탕에 얹는 양','bg-hover',5],
  ['active','누름 바탕 = 글자색을 바탕에 얹는 양','bg-active',9],
@@ -176,15 +228,87 @@ function row(token,decl) {
  const isLabel=token.key.endsWith('-label'),chosen=rowMode(token.key),swatch=`<i class="theme-swatch" data-swatch="${token.key}"></i>`,name=`<span>${V.esc(token.name)}<small>${V.esc(token.use)}</small></span>`;
  return `<div class="theme-color" data-token="${token.key}"><div class="theme-color-head">${isLabel?`<div class="theme-color-name">${swatch}${name}</div>`:`<button type="button" class="theme-color-name" data-palette="${token.key}">${swatch}${name}</button>`}<small class="theme-source" data-origin>${chosen==='auto'?V.esc(sourceText(token.key,decl)):''}</small><button type="button" class="small-label" data-locate aria-pressed="false">${t('쓰인 곳')}</button><nav class="segments" aria-label="${V.esc(t('{0} 모드',token.name))}">${(isLabel?labelModes:rowModes).map(([key,title])=>`<button type="button" data-mode="${key}" aria-pressed="${chosen===key}">${t(title)}</button>`).join('')}</nav></div><div class="theme-color-controls">${controls(token)}</div><small class="error-text" role="status" data-cycle></small></div>`;
 }
+function samplePart(id,markup) {
+ const part=parts.find(part=>part.id===id);
+ return markup.replace(/^<[^>]+>/,tag=>tag.replace(/\s(?:aria-label|tabindex)="[^"]*"/g,'').replace(/^(<[^ >]+)/,`$1 data-part="${id}" tabindex="0" aria-label="${V.esc(part.name)}"`));
+}
+function sampleItem(id,classes='',tag='span',content) {
+ return samplePart(id,`<${tag} class="${classes}">${content??V.esc(parts.find(part=>part.id===id).name)}</${tag}>`);
+}
+function sampleTable() {
+ const rows=samplePart('group-row',`<tr class="group"><td colspan="2">${sampleItem('dot-running','dot running','i','')}${t('실행 중')}<span class="count">4</span></td></tr>`)
+  +samplePart('running-row',`<tr data-task="theme-running" data-status="running"><td data-col="task">${t('실행 중 행')}</td><td data-col="status">${V.badge('running')}</td></tr>`)
+  +samplePart('hover-row',`<tr class="theme-row-hover"><td data-col="task">${t('hover 행')}</td><td data-col="status">—</td></tr>`)
+  +samplePart('selected-row',`<tr class="selected theme-selected"><td data-col="task">${t('선택 행')}</td><td data-col="status">${t('선택됨')}</td></tr>`)
+  +`<tr><td data-col="task">${t('일반 행')}</td><td data-col="status">${samplePart('badge-closed-table',V.badge('closed'))}</td></tr>`;
+ return V.tableFrame('theme-sample','',rows,{arrow:V.icons.down}).replace('<thead>',samplePart('table-head','<thead>')).replace('<th ', '<th data-part="table-head-meta" tabindex="0" aria-label="'+V.esc(parts.find(p=>p.id==='table-head-meta').name)+'" ');
+}
+function sampleGauges() {
+ const quota=['quota','quota-warn','quota-crit'].map((id,index)=>samplePart(id,`<div class="quota-bar ${['','warning','critical'][index]}" data-used="${[35,80,95][index]}"><span class="quota-label">${V.esc(parts.find(p=>p.id===id).name)}</span>${index===0?sampleItem('quota-reset','quota-reset','span','12:00'):''}<span class="quota-percent">${[35,80,95][index]}%</span></div>`)).join('');
+ const context=['ctx','ctx-warn','ctx-crit'].map((id,index)=>samplePart(id,`<div class="context-meter ${['','warning','critical'][index]}" data-used="${[35,80,95][index]}"><div class="context-line"><span class="context-label">${V.esc(parts.find(p=>p.id===id).name)}</span><span class="context-value">${[35,80,95][index]} / 100</span>${index===0?sampleItem('subtext','context-percent','span','35%'):`<span class="context-percent">${[35,80,95][index]}%</span>`}</div><div class="context-track"><i class="context-fill"></i></div></div>`)).join('');
+ const usage=['usage','usage-warn','usage-crit'].map((id,index)=>`<label class="${['','warning','critical'][index]}">${V.esc(parts.find(p=>p.id===id).name)}${samplePart(id,`<progress max="100" value="${[35,80,95][index]}"></progress>`)}</label>`).join('');
+ return {quota,body:`<div class="row">${context}</div><div class="row">${samplePart('effort',`<label class="effort-control"><input type="range" min="0" max="3" value="2" step="1" aria-label="${t('추론 강도 슬라이더')}"><output>high</output></label>`)}${samplePart('range',`<input type="range" min="0" max="100" value="40" aria-label="${t('비율')}">`)}</div><div class="theme-sample-meters">${usage}</div>`};
+}
+function sampleSurfaces() {
+ const menu=samplePart('popover',`<div class="theme-sample-popover">${sampleItem('menu-head','menu-head','div')}${sampleItem('menu-hover','menu-item theme-menu-hover','button')}${samplePart('menu-on',`<button class="menu-item" aria-selected="true"><span class="menu-check">${V.icons.check}</span><span class="menu-label">${t('선택됨')}</span></button>`)}</div>`);
+ const dialog=samplePart('backdrop',`<div class="theme-sample-backdrop">${samplePart('dialog',`<div class="theme-sample-dialog"><h2>${t('대화상자')}</h2><p class="dialog-note">${t('변경 사항 확인')}</p><div class="dialog-actions"><button type="button">${t('닫기')}</button></div></div>`)}</div>`);
+ const toasts=['error','warn','done','info'].map(kind=>`<div class="toast toast-${kind}">${samplePart('toast-'+kind,`<span class="toast-icon">${V.icons[kind==='done'?'check':kind==='error'?'x':'alert']}</span>`)}<span class="toast-copy"><strong class="toast-title">${V.esc(parts.find(p=>p.id==='toast-'+kind).name)}</strong></span><button type="button" class="icon-btn toast-close" aria-label="${t('닫기')}">${V.icons.x}</button></div>`).join('');
+ return `<div class="theme-sample-surfaces">${menu}${dialog}${samplePart('toast',`<div class="theme-sample-toasts">${toasts}</div>`)}${sampleItem('tooltip','theme-sample-tooltip')}</div>`;
+}
+function sampleExtras() {
+ return `<div class="theme-sample-extras">
+ <div class="row">${sampleItem('quota-summary','theme-quota-summary','div')}${sampleItem('quota-account-on','theme-quota-account','button')}${sampleItem('chip','chip')}${sampleItem('unread','unread-count','span','3')}</div>
+ ${sampleItem('scope-row','theme-scope-row','div')}
+ <div class="row">${sampleItem('column-size','theme-column-line')}${sampleItem('column-size-hover','theme-column-hover')}${sampleItem('priority-on','theme-priority','button')}${sampleItem('badge-plain','badge')}${sampleItem('fast-on','fast-toggle','button',V.icons.zap).replace('class="fast-toggle"','class="fast-toggle" aria-pressed="true"')}${sampleItem('drag','drag-ghost','div')}</div>
+ ${samplePart('card',`<div class="card">${samplePart('detail',`<div class="theme-detail">${sampleItem('run-head','run-heading','div')}${samplePart('log',`<div class="theme-log">${sampleItem('log-open','theme-log-open','div')}${sampleItem('log-new','theme-log-new','button')}${sampleItem('log-ok','event-result','span','+42').replace('class="event-result"','class="event-result" data-tone="ok"')}${sampleItem('log-error','event-result','span',t('지적')).replace('class="event-result"','class="event-result" data-tone="error"')}</div>`)}</div>`)}</div>`)}
+ <div class="row">${sampleItem('photo','assistant-photo','span',V.icons.users)}<div class="assistant-modes">${samplePart('mode-on',`<label><input type="radio" checked aria-label="${t('선택됨')}">${t('선택됨')}</label>`)}</div>${samplePart('radio',`<div class="design-choice"><input type="radio" checked aria-label="${t('선택됨')}"></div>`)}${sampleItem('credit','chip quota-credit')}${sampleItem('judge-link','theme-judge-link','a','Jev')}</div>
+ ${sampleItem('assistant-request','assistant-ask','div')}${sampleItem('draft','design-draft','div')}${sampleItem('chat-message','design-message','p')}${sampleItem('choice','design-choice','div')}${sampleItem('attachment','design-file')}
+ <div class="row">${sampleItem('model-trigger','theme-model-trigger','button')}<div class="markdown">${sampleItem('code','','code','console.js')}</div>${sampleItem('danger-hover','icon-btn theme-danger-hover','button',V.icons.trash)}${sampleItem('danger-dark-hover','icon-btn theme-danger-dark-hover','button',V.icons.trash)}${sampleItem('label-on','small-label','button').replace('class="small-label"','class="small-label" aria-pressed="true"')}${sampleItem('danger-label','small-label btn-danger','button')}</div>
+ ${samplePart('bottom-nav',`<nav class="theme-bottom-nav">${sampleItem('bottom-nav-on','theme-bottom-on','a',t('활성 메뉴'))}</nav>`)}${sampleItem('folder-on','folder-row','button').replace('class="folder-row"','class="folder-row" aria-selected="true"')}${sampleItem('source','source-box','pre','console.js')}${samplePart('callout-error',`<p class="callout error-text">${V.icons.triangle}${t('지적')}</p>`)}
+ </div>`;
+}
 function sample() {
- return `<aside class="theme-sample"><h3>${t('샘플')}</h3><div class="row">${[['pending','대기'],['open','열림'],['running','실행 중'],['blocked','막힘'],['done','완료'],['warning','경고']].map(([status,label])=>V.badge(status,t(label))).join('')}</div>${V.tableFrame('theme-sample','',`<tr class="group"><td colspan="2"><span class="dot running"></span>${t('실행 중')}<span class="count">1</span></td></tr><tr><td data-col="task">${t('일반 행')}</td><td data-col="status">${V.badge('running')}</td></tr><tr class="theme-selected"><td data-col="task">${t('선택 행')}</td><td data-col="status">${t('선택됨')}</td></tr>`,{arrow:V.icons.down})}${['read_file','edit_file','run','submit','지적'].map(label=>`<div class="theme-sample-log">${V.eventChip({kind:'tool_call',label,tone:label==='지적'?'error':''})}<span>console.js · ${t('변경 사항 확인')}</span></div>`).join('')}<div class="row"><button type="button" class="theme-primary-button">${t('주 버튼')}</button><button type="button" class="btn-danger theme-final">${t('위험 버튼')}</button><a href="#theme-editor">${t('링크')}</a></div><label>${t('입력칸')}<input placeholder="${t('입력 예시')}"></label><p><span class="diff-add">+42</span> <span class="diff-del">−6</span></p></aside>`;
+ const gauges=sampleGauges();
+ const badges=states.filter(s=>s.key!=='blocked').map(s=>samplePart('badge-'+s.key,V.badge(s.key==='ready'?'open':s.key==='warn'?'warning':s.key,badgeName(s)))).join('');
+ const icons=states.map(s=>sampleItem('state-icon-'+s.key,'theme-state-icon theme-state-'+s.key,'span',V.icons[s.key==='running'?'spinner':s.key==='blocked'||s.key==='warn'?'triangle':s.key==='done'?'check':s.key==='ready'?'play':'pause'])).join('');
+ const dots=['pending','blocked','done'].map(s=>samplePart('dot-'+s,`<span class="graph-node-status"><i class="dot ${s}"></i>${V.esc(parts.find(p=>p.id==='dot-'+s).name)}</span>`)).join('');
+ const logKinds=[['start','stage_start','implement'],['model','model_request','모델'],['note','note','note'],['read','tool_call','read_file'],['edit','tool_call','edit_file'],['run','tool_call','run'],['submit','tool_call','submit'],['flag','tool_call','지적'],['other','operator_action','operator_action']];
+ const logs=logKinds.map(([id,kind,label])=>`<div class="theme-sample-log">${samplePart('log-'+id,V.eventChip({kind,label,tone:id==='flag'?'error':''}))}<span>console.js · ${t('변경 사항 확인')}</span></div>`).join('');
+ const controls=`<div class="row">${sampleItem('primary','btn-accent','button')}${samplePart('danger',`<span class="dialog-actions"><button class="btn-danger" type="button">${t('위험 버튼')}</button></span>`)}${sampleItem('danger-text','btn-danger','button')}${sampleItem('button','','button')}${sampleItem('button-hover','theme-button-hover','button')}${sampleItem('halt','halt theme-halt','button')}${sampleItem('link','theme-link','a').replace('<a ','<a href="#theme-editor" ')}${sampleItem('until','until','button')}${sampleItem('until-on','until','button').replace('class="until"','class="until" aria-pressed="true"')}</div>
+ <div class="row">${samplePart('check',`<label class="model-check"><input type="checkbox" checked aria-label="${t('체크박스')}"><span class="menu-check"></span></label>`)}${samplePart('check-off',`<label class="model-check"><input type="checkbox" aria-label="${t('빈 체크박스')}"><span class="menu-check"></span></label>`)}${['codex','claude','coral','hive','xai'].map(p=>samplePart('provider-'+p,`<span class="theme-dot-label"><i class="dot provider-${p}"></i>${p}</span>`)).join('')}</div>
+ <div class="row">${samplePart('input',`<input readonly placeholder="${t('입력 예시')}">`)}${samplePart('input-focus',`<input readonly class="theme-input-focus" placeholder="${t('포커스된 입력칸')}">`)}${samplePart('input-error',`<input readonly class="theme-input-error" placeholder="${t('입력 오류 테두리')}">`)}</div>
+ <p>${sampleItem('diff-add','diff-add','span','+42')} ${sampleItem('diff-del','diff-del','span','−6')}</p>${sampleItem('diff-line','diff-add-line','code','+ console.js')}${sampleItem('choice-done','design-choice design-choice-done','div')}`;
+ const graph=samplePart('graph-goal',`<div class="graph-goal"><div class="row">${samplePart('graph-node',`<div class="graph-node">Task 1${sampleItem('graph-stamp','graph-stamp','span','DONE')}</div>`)}<svg width="80" height="64" viewBox="0 0 80 64">${samplePart('graph-edge','<path class="graph-edge" d="M 4 16 H 76"/>')}${samplePart('graph-highlight','<path class="graph-highlight" d="M 4 48 H 76"/>')}</svg>${sampleItem('graph-selected','graph-node selected','div','Task 2')}${sampleItem('graph-match','graph-node match','div','Task 3')}</div></div>`);
+ return `<aside class="theme-sample-wrap"><h3>${t('샘플')}</h3><span class="theme-part-name" data-part-name popover="manual" hidden></span><div class="theme-sample-scroll">${samplePart('base-bg',`<div class="theme-sample"><aside class="theme-sample-side" data-part="side" tabindex="0" aria-label="${t('사이드바')}"><div class="brand">${sampleItem('avatar','avatar','span','A')}</div><nav class="settings-nav">${sampleItem('nav-on','active theme-nav-on','a',`<i class="icon">${V.icons.board}</i>${t('활성 메뉴')}`)}<a>${t('일반 행')}</a></nav>${gauges.quota}<div class="row">${sampleItem('engine-on','eng-dot running','span','')}${sampleItem('engine-restart','eng-dot restarting','span','')}</div></aside><div class="theme-sample-main">${samplePart('header',`<header>${samplePart('segment',`<nav class="segments">${sampleItem('segment-on','active','button',t('선택됨'))}</nav>`)}<nav class="panel-tabs">${sampleItem('tab-on','active','button',t('선택된 탭'))}</nav><nav class="tabs">${sampleItem('tab-accent','active','button',t('강조 탭 글자'))}</nav>${sampleItem('trigger-open','theme-trigger-open','button',V.icons.down)}${sampleItem('icon-on','icon-btn','button',V.icons.check).replace('class="icon-btn"','class="icon-btn" aria-pressed="true"')}<div class="settings-section">${sampleItem('icon-accent','icon-btn','button',V.icons.zap).replace('class="icon-btn"','class="icon-btn" aria-pressed="true"')}</div>${sampleItem('meta','muted','small','12:00')}</header>`)}<div class="theme-sample-body">${sampleItem('body','row','div',`${t('본문')}${samplePart('badge-blocked',V.badge('blocked',t('막힘')))}`)}${sampleItem('divider','menu-sep','div','')}<div class="row">${badges}${sampleItem('status-tag','status-tag running')}</div><div class="row">${icons}${dots}</div>${sampleTable()}${logs}${gauges.body}${controls}${graph}${sampleItem('chat-on','design-chat-row active','div',`<span class="design-chat active">${t('대화 목록 활성 행')}</span>`)}${sampleItem('focus-ring','theme-focus-ring','button')}${sampleSurfaces()}${sampleExtras()}</div></div></div>`)}</div></aside>`;
 }
 export function settingsTheme(current) {
  edit={base:current.base||current.id,scheme:current.scheme,vars:{...current.vars}};
  const groups=[...new Set(tokens.map(t=>t.group))],decl=declarations();
  return `<section id="theme-editor"><div class="theme-edit-heading"><label>${t('이름')}<input id="theme-name" value="${V.esc(current.base?current.name:t('나의 테마'))}"></label><button type="button" data-theme-save>${t('저장')}</button>${current.base?`<button type="button" class="btn-danger" data-theme-delete>${t('삭제')}</button>`:''}<button type="button" data-theme-copy>${t('CSS로 복사')}</button></div><label>${t('상태색·그림자 기본값')}<select id="theme-scheme"><option value="light"${edit.scheme==='light'?' selected':''}>${t('라이트')}</option><option value="dark"${edit.scheme==='dark'?' selected':''}>${t('다크')}</option></select></label><div class="theme-edit-layout"><div><div class="theme-ratios">${ratios.map(([key,description,result])=>`<label>${description}<span><input type="range" min="0" max="100" step="1" data-ratio="--mix-${key}" value="${ratioAmount(key)}"><output></output><i class="theme-swatch" data-swatch="--${result}"></i></span><small class="error-text" role="status" data-cycle></small></label>`).join('')}</div>${groups.map(group=>`<section class="theme-color-group"><h3>${group}</h3>${tokens.filter(t=>t.group===group).map(t=>row(t,decl)).join('')}</section>`).join('')}</div>${sample()}</div><div id="theme-palette" popover aria-label="${t('색 팔레트')}"><div class="theme-palette-colors"></div><div class="theme-color-area" data-area><i class="theme-color-point" data-point></i></div>${[['h','색상',360],['s','채도',100],['v','명도',100]].map(([key,name,max])=>`<label class="theme-color-row">${t(name)}<span><input type="range" min="0" max="${max}" step="1" data-hsv="${key}"><input type="number" min="0" max="${max}" step="1" data-hsv="${key}" aria-label="${V.esc(t('{0} 값',t(name)))}"></span></label>`).join('')}<label class="theme-color-row">${t('16진수')}<input id="theme-color-input" type="text" maxlength="7" autocomplete="off" spellcheck="false"></label></div></section>`;
 }
+function bindSample(root) {
+ const sample=root.querySelector('.theme-sample'),name=root.querySelector('[data-part-name]');
+ sample.querySelector('.brand').prepend(document.querySelector('#sidebar .brand .lockup').cloneNode(true));
+ V.quotaFill(sample);V.effortTrack(sample.querySelector('.effort-control input'));
+ let marked=null;
+ const clear=()=>{marked?.classList.remove('theme-part-hover');marked=null;name.hidePopover();name.textContent='';name.hidden=true;};
+ const show=event=>{
+  clear();
+  if(event.pointerType==='touch')return;
+  const target=event.target.closest('[data-part]');
+  if(!target||!sample.contains(target))return;
+  marked=target;marked.classList.add('theme-part-hover');
+  name.textContent=parts.find(part=>part.id===target.dataset.part).name;name.hidden=false;
+  name.showPopover();V.placeSurface(name,target);
+ };
+ for(const type of ['pointerover','focusin'])sample.addEventListener(type,show);
+ for(const type of ['pointerout','pointerleave','focusout'])sample.addEventListener(type,clear);
+ // Sample controls illustrate colors; they do not navigate or change their own values.
+ for(const type of ['click','pointerdown','input','change'])sample.addEventListener(type,event=>{event.preventDefault();event.stopPropagation();});
+ sample.addEventListener('keydown',event=>{if(event.key!=='Tab'){event.preventDefault();event.stopPropagation();}});
+}
 export function bind(root,current,selected,notice) {
+ bindSample(root);
  let paletteKey='',lit='',confirmDelete=false,hsv={h:0,s:0,v:0};
  const palette=root.querySelector('#theme-palette'),area=palette.querySelector('[data-area]'),point=palette.querySelector('[data-point]');
  const paint=()=>apply({...edit,vars:lit?{...edit.vars,[lit]:'#ff00ff'}:edit.vars});
