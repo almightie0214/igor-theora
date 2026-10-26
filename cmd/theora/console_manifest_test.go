@@ -51,24 +51,29 @@ func checkConsoleAppManifest(t *testing.T, h http.Handler, base string) {
 		t.Fatalf("manifest headers: %v", out.Header())
 	}
 	var manifest struct {
-		Name       string
-		ShortName  string `json:"short_name"`
-		StartURL   string `json:"start_url"`
-		Scope      string
-		Display    string
-		ThemeColor string `json:"theme_color"`
-		Icons      []struct{ Src, Sizes, Type, Purpose string }
+		ID              string   `json:"id"`
+		DisplayOverride []string `json:"display_override"`
+		Name            string
+		ShortName       string `json:"short_name"`
+		StartURL        string `json:"start_url"`
+		Scope           string
+		Display         string
+		ThemeColor      string `json:"theme_color"`
+		Icons           []struct{ Src, Sizes, Type, Purpose string }
 	}
 	if err := json.Unmarshal(out.Body.Bytes(), &manifest); err != nil {
 		t.Fatal(err)
 	}
 	for _, field := range []struct{ got, want string }{
-		{manifest.Name, "Theora"}, {manifest.ShortName, "Theora"},
+		{manifest.Name, "Theora"}, {manifest.ShortName, "Theora"}, {manifest.ID, "/"},
 		{manifest.StartURL, "/"}, {manifest.Scope, "/"}, {manifest.Display, "standalone"},
 	} {
 		if field.got != field.want {
 			t.Fatalf("manifest: %+v", manifest)
 		}
+	}
+	if len(manifest.DisplayOverride) != 1 || manifest.DisplayOverride[0] != "window-controls-overlay" {
+		t.Fatalf("display_override: %q", manifest.DisplayOverride)
 	}
 	if len(manifest.Icons) != 2 {
 		t.Fatalf("icons: %+v", manifest.Icons)
