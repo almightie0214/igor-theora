@@ -265,7 +265,7 @@ func languageTalkMCP(t *testing.T) {
 	}))
 	defer server.Close()
 	ctx := testContext(t)
-	session, states := agent.OpenMCP(ctx, []agent.MCPServer{{Name: "fixture", URL: server.URL}})
+	session, states := agent.OpenMCP(ctx, []agent.MCPServer{{Name: "fixture", URL: server.URL}}, "", false)
 	defer func() { designOK(t, session.Close()) }()
 	if len(states) != 1 || states[0].State != "connected" {
 		t.Fatal(states)

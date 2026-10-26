@@ -43,7 +43,7 @@ type loop struct {
 	trustedRead                bool
 }
 
-func Run(ctx context.Context, spec Spec) (Result, error) {
+func runLoop(ctx context.Context, spec Spec, statuses []MCPServerStatus) (Result, error) {
 	tempDir := ""
 	defer func() {
 		if spec.Close != nil {
@@ -79,6 +79,9 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 		if err := l.requests.record(event.Kind, json.RawMessage(event.Payload)); err != nil {
 			return Result{}, &RunError{Failure: "internal_error", Cause: fmt.Errorf("read recorded %s: %w", event.Kind, err)}
 		}
+	}
+	if err := l.mcpNotes(statuses); err != nil {
+		return Result{}, err
 	}
 	l.result.Conversation.Items = frame.Items
 	if spec.Prior != nil {

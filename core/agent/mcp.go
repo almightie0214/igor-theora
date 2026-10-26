@@ -48,28 +48,85 @@ type MCPSession struct {
 	secrets     []string
 }
 
-func OpenMCP(ctx context.Context, servers []MCPServer) (*MCPSession, []MCPServerStatus) {
-	return openMCP(ctx, servers, mcpTransport)
+func Run(ctx context.Context, spec Spec) (Result, error) {
+	return runMCP(ctx, spec, OpenMCP)
 }
 
-func openMCP(ctx context.Context, servers []MCPServer, transport func(MCPServer) mcp.Transport) (*MCPSession, []MCPServerStatus) {
+func runMCP(ctx context.Context, spec Spec, open func(context.Context, []MCPServer, string, bool) (*MCPSession, []MCPServerStatus)) (result Result, runErr error) {
+	statuses := spec.MCPInvalid
+	if spec.MCP == nil && len(spec.MCPServers) > 0 {
+		var opened []MCPServerStatus
+		spec.MCP, opened = open(ctx, spec.MCPServers, spec.Worktree, true)
+		statuses = append(statuses, opened...)
+		defer func() {
+			if err := spec.MCP.Close(); err != nil {
+				runErr = errors.Join(runErr, &RunError{Failure: "internal_error", Cause: err})
+			}
+		}()
+	}
+	return runLoop(ctx, spec, statuses)
+}
+
+func (l *loop) mcpNotes(statuses []MCPServerStatus) error {
+	for _, status := range statuses {
+		if status.State != "error" {
+			continue
+		}
+		if l.spec.MCP != nil {
+			status.Name, status.Error = l.spec.MCP.redact(status.Name), l.spec.MCP.redact(status.Error)
+		}
+		if err := l.emit(Note, map[string]any{"mcp_error": map[string]string{"server": status.Name, "error": status.Error}}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func OpenMCP(ctx context.Context, servers []MCPServer, worktree string, task bool) (*MCPSession, []MCPServerStatus) {
+	return openMCP(ctx, servers, worktree, task, mcpTransport)
+}
+
+func openMCP(ctx context.Context, servers []MCPServer, worktree string, task bool, transport func(MCPServer) mcp.Transport) (*MCPSession, []MCPServerStatus) {
 	s := &MCPSession{tools: map[string]mcpTool{}}
 	servers = slices.Clone(servers)
 	sort.Slice(servers, func(i, j int) bool { return servers[i].Name < servers[j].Name })
-	for _, server := range servers {
+	var selected []MCPServer
+	for _, original := range servers {
+		server, usesWorktree := mcpWorktree(original, worktree)
 		s.secrets = append(s.secrets, server.Token)
-		for _, value := range server.Env {
-			s.secrets = append(s.secrets, value)
+		for key, value := range original.Env {
+			s.secrets = append(s.secrets, value, server.Env[key])
+		}
+		if !task || len(server.Command) > 0 && usesWorktree {
+			selected = append(selected, server)
 		}
 	}
 	sort.Slice(s.secrets, func(i, j int) bool { return len(s.secrets[i]) > len(s.secrets[j]) })
 	var statuses []MCPServerStatus
-	for _, server := range servers {
-		status := s.connect(ctx, server, transport(server))
+	for _, server := range selected {
+		status := s.connect(ctx, server, transport(server), task)
 		status.Error = s.redact(status.Error)
 		statuses = append(statuses, status)
 	}
 	return s, statuses
+}
+
+func mcpWorktree(server MCPServer, worktree string) (MCPServer, bool) {
+	found := false
+	replace := func(value string) string {
+		found = found || strings.Contains(value, "{worktree}")
+		return strings.ReplaceAll(value, "{worktree}", worktree)
+	}
+	server.Command = slices.Clone(server.Command)
+	for i, value := range server.Command {
+		server.Command[i] = replace(value)
+	}
+	env := make(map[string]string, len(server.Env))
+	for key, value := range server.Env {
+		env[key] = replace(value)
+	}
+	server.Env = env
+	return server, found
 }
 
 func mcpTransport(s MCPServer) mcp.Transport {
@@ -95,7 +152,7 @@ func (b mcpBearer) RoundTrip(req *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(req)
 }
 
-func (s *MCPSession) connect(ctx context.Context, server MCPServer, transport mcp.Transport) MCPServerStatus {
+func (s *MCPSession) connect(ctx context.Context, server MCPServer, transport mcp.Transport, task bool) MCPServerStatus {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	status := MCPServerStatus{Name: server.Name, State: "error"}
@@ -110,6 +167,9 @@ func (s *MCPSession) connect(ctx context.Context, server MCPServer, transport mc
 		if err != nil {
 			status.Error = errors.Join(err, cs.Close()).Error()
 			return status
+		}
+		if task && !mcpReadOnly(server, tool) {
+			continue
 		}
 		entry, reason := s.mcpToolEntry(server, cs, tool)
 		if reason != "" {
@@ -135,14 +195,18 @@ func (s *MCPSession) mcpToolEntry(server MCPServer, cs *mcp.ClientSession, tool 
 	if err != nil {
 		return mcpTool{}, "omitted MCP tool with sensitive metadata"
 	}
-	schema, reasonAdded := mcpReason(schema)
+	readOnly := mcpReadOnly(server, tool)
+	reasonAdded := false
+	if !readOnly {
+		schema, reasonAdded = mcpReason(schema)
+	}
 	var metadata any
 	description := s.redact(tool.Description)
 	// Redacting schema keys or constraints would change their meaning; decode too so escaping cannot hide secrets.
 	if json.Unmarshal(schema, &metadata) != nil || s.mcpMetadataSecret([]any{name, description, string(schema), metadata}) {
 		return mcpTool{}, "omitted MCP tool with sensitive metadata"
 	}
-	return mcpTool{spec: codex.ToolSpec{Name: name, Description: description, Parameters: schema}, name: tool.Name, session: cs, readOnly: mcpReadOnly(server, tool), reasonAdded: reasonAdded}, ""
+	return mcpTool{spec: codex.ToolSpec{Name: name, Description: description, Parameters: schema}, name: tool.Name, session: cs, readOnly: readOnly, reasonAdded: reasonAdded}, ""
 }
 
 func (s *MCPSession) mcpMetadataSecret(value any) bool {

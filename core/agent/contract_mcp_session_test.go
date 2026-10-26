@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
 	"net/http/httptest"
@@ -24,6 +25,8 @@ func TestMCPSession(t *testing.T) {
 		{"MCPSessionRedacts", checkMCPSessionRedacts},
 		{"MCPRemoteNoRedirect", checkMCPRemoteNoRedirect},
 		{"DesignChatDetection", checkDesignChatDetection},
+		{"worktree selection and schemas", checkMCPWorktree},
+		{"task run and failure note", checkMCPTaskRun},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -172,7 +175,7 @@ func checkMCPSessionRedacts(t *testing.T) {
 		}
 	}))
 	defer failed.Close()
-	remote, states := OpenMCP(context.Background(), []MCPServer{{Name: "srv", URL: failed.URL, Token: entry.Token, Env: entry.Env}})
+	remote, states := OpenMCP(context.Background(), []MCPServer{{Name: "srv", URL: failed.URL, Token: entry.Token, Env: entry.Env}}, "", false)
 	defer func() {
 		if err := remote.Close(); err != nil {
 			t.Error(err)
@@ -194,7 +197,7 @@ func checkMCPRemoteNoRedirect(t *testing.T) {
 		http.Redirect(w, r, destination.URL, 307)
 	}))
 	defer origin.Close()
-	s, statuses := OpenMCP(context.Background(), []MCPServer{{Name: "srv", URL: origin.URL, Token: "secret-token"}})
+	s, statuses := OpenMCP(context.Background(), []MCPServer{{Name: "srv", URL: origin.URL, Token: "secret-token"}}, "", false)
 	defer func() {
 		if err := s.Close(); err != nil {
 			t.Error(err)
@@ -288,24 +291,6 @@ func newMCPTest(t *testing.T, entry MCPServer) (*MCPSession, []MCPServerStatus, 
 	return session, statuses, calls
 }
 
-func mcpTestSchema(t *testing.T, schema json.RawMessage) json.RawMessage {
-	var value map[string]any
-	if err := json.Unmarshal(schema, &value); err != nil {
-		t.Fatal(err)
-	}
-	properties, _ := value["properties"].(map[string]any)
-	if properties == nil {
-		properties = map[string]any{}
-		value["properties"] = properties
-	}
-	properties["reason"] = map[string]any{"type": "string", "description": "Reason for this action, displayed on an approval card."}
-	data, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data
-}
-
 func checkMCPMetadataCall(t *testing.T, s *MCPSession, name, remoteName string, schema json.RawMessage, calls chan *mcp.CallToolParamsRaw) {
 	var parameters json.RawMessage
 	for _, tool := range s.Tools() {
@@ -314,8 +299,7 @@ func checkMCPMetadataCall(t *testing.T, s *MCPSession, name, remoteName string, 
 		}
 	}
 	var got, want any
-	expected := mcpTestSchema(t, schema)
-	if json.Unmarshal(parameters, &got) != nil || json.Unmarshal(expected, &want) != nil || !reflect.DeepEqual(got, want) {
+	if json.Unmarshal(parameters, &got) != nil || json.Unmarshal(schema, &want) != nil || !reflect.DeepEqual(got, want) {
 		t.Fatal("safe tool schema changed or is invalid JSON")
 	}
 	if s.Call(context.Background(), name, `{"query":"facts"}`) != "facts" || len(calls) != 1 {
@@ -324,6 +308,203 @@ func checkMCPMetadataCall(t *testing.T, s *MCPSession, name, remoteName string, 
 	call := <-calls
 	if call.Name != remoteName || string(call.Arguments) != `{"query":"facts"}` {
 		t.Fatal("remote name or call arguments changed")
+	}
+}
+
+func checkMCPWorktree(t *testing.T) {
+	servers := []MCPServer{
+		{Name: "cmd", Command: []string{"bin", "--root={worktree}"}, Tools: []string{"listed"}},
+		{Name: "env", Command: []string{"bin"}, Env: map[string]string{"ROOT": "pre-{worktree}-{worktree}"}},
+		{Name: "fixed", Command: []string{"bin"}},
+		{Name: "url", URL: "https://example.invalid", Env: map[string]string{"ROOT": "{worktree}"}},
+	}
+	for _, task := range []bool{false, true} {
+		t.Run(map[bool]string{false: "conversation", true: "task"}[task], func(t *testing.T) {
+			var connected []MCPServer
+			server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+			for _, name := range []string{"read", "listed", "write"} {
+				tool := &mcp.Tool{Name: name, InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}}}`)}
+				if name == "read" {
+					tool.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: true}
+				}
+				server.AddTool(tool, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+					return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "facts"}}}, nil
+				})
+			}
+			s, statuses := openMCP(t.Context(), servers, "/work", task, func(entry MCPServer) mcp.Transport {
+				connected = append(connected, entry)
+				client, remote := mcp.NewInMemoryTransports()
+				ss, err := server.Connect(t.Context(), remote, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := ss.Close(); err != nil {
+						t.Error(err)
+					}
+				})
+				return client
+			})
+			defer func() {
+				if err := s.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			want := []string{"cmd", "env", "fixed", "url"}
+			if task {
+				want = want[:2]
+			}
+			var names []string
+			for _, entry := range connected {
+				names = append(names, entry.Name)
+			}
+			if !reflect.DeepEqual(names, want) || len(statuses) != len(want) {
+				t.Fatal(names, statuses)
+			}
+			if connected[0].Command[1] != "--root=/work" || connected[1].Env["ROOT"] != "pre-/work-/work" || servers[0].Command[1] != "--root={worktree}" || servers[1].Env["ROOT"] != "pre-{worktree}-{worktree}" {
+				t.Fatal("workspace substitution or original snapshot changed", connected)
+			}
+			checkMCPSchemas(t, s, task)
+		})
+	}
+}
+
+func checkMCPSchemas(t *testing.T, s *MCPSession, task bool) {
+	byName := map[string]codex.ToolSpec{}
+	for _, tool := range s.Tools() {
+		byName[tool.Name] = tool
+	}
+	for _, name := range []string{"read", "listed", "write"} {
+		tool, exists := byName["mcp__cmd__"+name]
+		if exists != (!task || name != "write") {
+			t.Fatal("wrong task visibility", name, exists)
+		}
+		if !exists {
+			continue
+		}
+		var schema struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+		}
+		if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+			t.Fatal(err)
+		}
+		_, hasReason := schema.Properties["reason"]
+		if hasReason != (name == "write") {
+			t.Fatal("wrong reason field", name, string(tool.Parameters))
+		}
+	}
+	if task && s.Call(t.Context(), "mcp__cmd__write", `{}`) != "tool_error: unknown MCP tool" {
+		t.Fatal("write callable")
+	}
+	if task {
+		if _, ok := byName["mcp__env__listed"]; ok {
+			t.Fatal("unlisted tool exposed")
+		}
+	}
+}
+
+type mcpTestFailure string
+
+func (f mcpTestFailure) Connect(context.Context) (mcp.Connection, error) {
+	return nil, errors.New(string(f))
+}
+
+func mcpListFailureServer() *mcp.Server {
+	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method == "tools/list" {
+				return nil, errors.New("listing failed: s3cret-value")
+			}
+			return next(ctx, method, req)
+		}
+	})
+	return server
+}
+
+func checkMCPTaskRun(t *testing.T) {
+	for _, role := range []string{"implementer", "lane", "reviewer"} {
+		t.Run(role, func(t *testing.T) {
+			actualRole := role
+			if role == "lane" {
+				actualRole = "implementer"
+			}
+			spec, provider := testSpec(t, response(call("mcp__srv__read", `{}`), call("mcp__srv__write", `{}`)), response(roleEnd(actualRole)))
+			spec.Role, spec.Lane = actualRole, role == "lane"
+			spec.MCPServers = []MCPServer{
+				{Name: "srv", Command: []string{"fake", "{worktree}"}},
+				{Name: "bad", Command: []string{"fake", "{worktree}"}, Env: map[string]string{"TOKEN": "s3cret-value"}},
+				{Name: "badlist", Command: []string{"fake", "{worktree}"}},
+			}
+			var notes []string
+			spec.Sink = func(kind string, raw json.RawMessage) error {
+				if kind == Note {
+					notes = append(notes, string(raw))
+				}
+				return nil
+			}
+			var session *MCPSession
+			var remote *mcp.ServerSession
+			opened := func(ctx context.Context, entries []MCPServer, dir string, task bool) (*MCPSession, []MCPServerStatus) {
+				if dir != spec.Worktree || !task {
+					t.Fatal("wrong run workspace or mode", dir, task)
+				}
+				server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+				server.AddTool(&mcp.Tool{Name: "read", InputSchema: json.RawMessage(`{"type":"object"}`), Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+					return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "the definition"}}}, nil
+				})
+				var states []MCPServerStatus
+				session, states = openMCP(ctx, entries, dir, task, func(entry MCPServer) mcp.Transport {
+					if entry.Name == "bad" {
+						return mcpTestFailure("cannot connect s3cret-value")
+					}
+					client, peer := mcp.NewInMemoryTransports()
+					if entry.Name == "badlist" {
+						ss, err := mcpListFailureServer().Connect(ctx, peer, nil)
+						if err != nil {
+							t.Fatal(err)
+						}
+						t.Cleanup(func() {
+							if err := ss.Close(); err != nil {
+								t.Error(err)
+							}
+						})
+						return client
+					}
+					var err error
+					remote, err = server.Connect(ctx, peer, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					return client
+				})
+				return session, states
+			}
+			result, err := runMCP(t.Context(), spec, opened)
+			if err != nil || result.Kind != roleEnd(actualRole).Name || len(provider.requests) != 2 {
+				t.Fatal(result.Kind, err)
+			}
+			if got := skillOutput(t, provider.requests[1].Items, "mcp__srv__read"); got != "the definition" {
+				t.Fatal(got)
+			}
+			if got := skillOutput(t, provider.requests[1].Items, "mcp__srv__write"); got != "unknown tool: mcp__srv__write" {
+				t.Fatal(got)
+			}
+			joined := strings.Join(notes, "\n")
+			if !strings.Contains(joined, `"server":"bad"`) || !strings.Contains(joined, `"server":"badlist"`) || !strings.Contains(joined, "[redacted]") || strings.Contains(joined, "s3cret-value") {
+				t.Fatal(joined)
+			}
+			if session.Call(t.Context(), "mcp__srv__read", `{}`) != "tool_error: unknown MCP tool" {
+				t.Fatal("session still callable")
+			}
+			done := make(chan error, 1)
+			go func() { done <- remote.Wait() }()
+			select {
+			case <-done:
+			case <-t.Context().Done():
+				t.Fatal("server remained connected after run")
+			}
+		})
 	}
 }
 

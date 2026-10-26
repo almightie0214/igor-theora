@@ -112,6 +112,8 @@ type Spec struct {
 	Design                                            DesignActions
 	Assistant                                         *Assistant
 	MCP                                               *MCPSession
+	MCPServers                                        []MCPServer
+	MCPInvalid                                        []MCPServerStatus
 	Detect                                            func(context.Context, string) (float64, error)
 	DetectThreshold                                   float64
 	Instructions, RoleContracts, Packet, RoundMessage string

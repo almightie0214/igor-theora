@@ -37,7 +37,7 @@ document.addEventListener('keydown',event=>{
 });
 // A reply that replaced an explicit-save form would resurrect a removed folder or a typed name, so it is withheld while the live form differs (§18.9).
 // The compaction range also keeps its live node until change hands the edit to the auto-save draft.
-const settingsFormField='#compaction-percent,#assistant-name,#assistant-threshold,#assistant-folders [data-assistant-folder],#assistant-folder-new,#assistant-rule-kind,#assistant-rule-outside,#assistant-rule-action,#assistant-rule-target,#assistant-rule-tool,#mcp-name,#mcp-command,#mcp-url,#mcp-token,#telegram-token,#judge-key-input,#judge-mode,#judge-url,#judge-model,#judge-chat-model';
+const settingsFormField='#compaction-percent,#assistant-name,#assistant-threshold,#assistant-folders [data-assistant-folder],#assistant-folder-new,#assistant-rule-kind,#assistant-rule-outside,#assistant-rule-action,#assistant-rule-target,#assistant-rule-tool,#mcp-pat,#mcp-name,#mcp-command,#mcp-url,#mcp-token,#mcp-tools,#telegram-token,#judge-key-input,#judge-mode,#judge-url,#judge-model,#judge-chat-model';
 // The rule server's options arrive after the form is drawn, so only the person's own fields are read.
 function settingsFormValues(root) {
  const out=[];

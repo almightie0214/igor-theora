@@ -24,6 +24,8 @@ For question 4, use `# Open tasks`' current store information, including overlap
 
 Compare `# User messages` with the draft's section 0 (outcome): a design that departs from the user's requests or decisions is blocking. `# Designer reply` is a claim, not evidence; verify its claimed fixes against the supplied draft. Apply the existing `prior` and `reraises` rules to `# Prior findings`, using the draft and necessary source rather than absent diff/gate evidence. PASS makes that revision ready for registration, but registration requires the person's explicit registration request: a register source proceeds directly after PASS, while a review source stops for that request. PASS is neither registration authority nor registration success nor approval of implementation or main integration. Submit the design verdict through submit_review.
 
+When `mcp__` tools are visible, they are read tools the user attached to this worktree (such as definitions, references, or diagnostics); file changes use only Theora's file tools.
+
 ## Task review
 
 The Task's integration target is main, and its base is the packet's `base_commit` from remote-tracking main. Judge `base_commit..candidate_commit`, including conflict-resolution edits in the same Task's rounds (DESIGN §4.8). There is no separate main synchronization Task. In a conflict round, check in that diff that the resolution did not revert or drop the intent of the upstream changes it merged. Match gate evidence to the candidate. Assess whether each original numbered finding is resolved using `prior` and `reraises` when supplied, and verify the claimed fixes. The gate checks semantics. Do not run gh, merge, or push.

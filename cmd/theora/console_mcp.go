@@ -115,13 +115,13 @@ func consoleMCP(project string) (consoleRow, error) {
 
 func consoleMCPInput(data []byte) (string, config.MCPServer, error) {
 	language := lang.Current()
-	var input struct{ Preset, Name, Command, URL, Token string }
+	var input struct{ Preset, Name, Command, URL, Token, Tools string }
 	if decodeConsole(data, &input) != nil {
 		return "", config.MCPServer{}, errors.New(lang.Text(language, "MCP 요청 형식 오류"))
 	}
-	name, s := input.Name, config.MCPServer{Command: strings.Fields(input.Command), URL: input.URL, Token: input.Token}
+	name, s := input.Name, config.MCPServer{Command: strings.Fields(input.Command), URL: input.URL, Token: input.Token, Tools: strings.Fields(input.Tools)}
 	if input.Preset != "" {
-		if input.Name != "" || input.Command != "" || input.URL != "" {
+		if input.Name != "" || input.Command != "" || input.URL != "" || input.Tools != "" {
 			return "", s, errors.New(lang.Text(language, "프리셋과 직접 추가는 함께 쓸 수 없습니다"))
 		}
 		name = input.Preset
