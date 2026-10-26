@@ -26,7 +26,7 @@ export function quotaCredits(value) {
 }
 export function quotaDetails(q,selected) {
  const issue=['exhausted','rejected'].includes(q.state)?accountBadge({...q,reason:quotaName(q.reason)}):'';
- return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><span class="quota-head"><strong data-user class="quota-name">${q.rank}. ${esc(quotaName(q.name,q.key)||t('계정 {0}',q.rank))}</strong>${quotaTracked(q)?`<small class="quota-observed">${t('관측 {0}',timeTag(q.observed_at))}</small>`:''}</span>${issue}${q.kind==='api_key'?'':`<small class="quota-meta">${esc(quotaName(q.plan)||t('플랜 —'))}${q.provider==='codex'?' · credits '+esc(quotaCredits(q.credits)):''}</small>`}${quotaWindows(q)}${quotaTracked(q)&&q.error?stale(q.observed_at,quotaName(q.error)):''}</div>`;
+ return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><span class="quota-head"><strong data-user class="quota-name">${q.rank}. ${esc(quotaName(q.name,q.key)||t('계정 {0}',q.rank))}</strong></span>${issue}${q.kind==='api_key'?'':`<small class="quota-meta">${esc(quotaName(q.plan)||t('플랜 —'))}${q.provider==='codex'?' · credits '+esc(quotaCredits(q.credits)):''}</small>`}${quotaWindows(q)}${quotaTracked(q)&&q.error?stale(q.observed_at,quotaName(q.error)):''}</div>`;
 }
 let source = () => [];
 export const setProviderSource = fn => { source = fn; };

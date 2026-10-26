@@ -255,6 +255,32 @@ func consoleProjectPathError(path string) error {
 	return nil
 }
 
+func projectInspectInvalid(err error) consoleRow {
+	return consoleRow{"state": "invalid", "branches": []string{}, "head": "", "actions": consoleRow{"init": false, "files": []string{}, "gate": "", "guide": false}, "failures": []string{err.Error()}}
+}
+
+func projectInspectRow(path, branch string, plan projectPlan, failures []error) consoleRow {
+	lines := make([]string, 0, len(failures))
+	for _, err := range failures {
+		if err != nil {
+			lines = append(lines, err.Error())
+		}
+	}
+	if plan.Files == nil {
+		plan.Files = []string{}
+	}
+	row := consoleRow{
+		"state":   projectInspectState(path, failures),
+		"branch":  branch,
+		"actions": plan,
+		"theora":  projectHasSettings(path),
+	}
+	if len(lines) > 0 {
+		row["failures"] = lines
+	}
+	return row
+}
+
 type projectWriteOutput struct {
 	bytes.Buffer
 	warn bool
@@ -281,9 +307,11 @@ func projectWriteResult(code int, err error, output *projectWriteOutput) (consol
 
 func (c *consoleControl) addProject(ctx context.Context, data []byte) (consoleRow, int, error) {
 	var input struct {
-		Name  string `json:"name"`
-		Path  string `json:"path"`
-		Clone string `json:"clone"`
+		Name      string `json:"name"`
+		Path      string `json:"path"`
+		Clone     string `json:"clone"`
+		Branch    string `json:"branch"`
+		NewBranch bool   `json:"new_branch"`
 	}
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
@@ -292,7 +320,7 @@ func (c *consoleControl) addProject(ctx context.Context, data []byte) (consoleRo
 		return nil, 400, err
 	}
 	var output projectWriteOutput
-	a := arguments{project: filepath.Clean(input.Path), name: strings.TrimSpace(input.Name), clone: strings.TrimSpace(input.Clone)}
+	a := arguments{project: filepath.Clean(input.Path), name: strings.TrimSpace(input.Name), clone: strings.TrimSpace(input.Clone), branch: input.Branch, newBranch: input.NewBranch}
 	code, err := c.projectAdd(ctx, a, c.home, &output)
 	return projectWriteResult(code, err, &output)
 }

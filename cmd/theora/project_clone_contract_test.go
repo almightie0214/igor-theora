@@ -108,6 +108,8 @@ func (f *projectStub) LocalIndex(_ context.Context, index string, args ...string
 		return "", stubGitFailure
 	}
 	switch args[0] {
+	case "check-ref-format":
+		return args[len(args)-1], nil
 	case "status":
 		return f.dirty, nil
 	case "symbolic-ref":
@@ -219,15 +221,12 @@ func caseProjectCloneDefaultBranch(t *testing.T) {
 	projectHome(t)
 	dir := filepath.Join(t.TempDir(), "fresh")
 	code, err, out := addWith(t, arguments{project: dir, clone: "https://host/r.git"}, dir, &projectStub{branch: "trunk"})
-	refusedAdd(t, 2, code, err, out)
-	if !strings.Contains(out, dir) {
-		t.Fatal("refusal did not name the kept directory", out)
+	passedAdd(t, code, err, out)
+	if branch, err := readProjectBranch(dir); err != nil || branch != "trunk" {
+		t.Fatal("clone did not register its default branch", branch, err)
 	}
-	if info, statErr := os.Stat(dir); statErr != nil || !info.IsDir() {
-		t.Fatal("refusal removed the cloned directory", statErr)
-	}
-	if registry, _ := projectRegistryRead(); len(registry.Projects) != 0 {
-		t.Fatal("refused clone reached the list", registry)
+	if registry, _ := projectRegistryRead(); len(registry.Projects) != 1 {
+		t.Fatal("clone did not reach the list", registry)
 	}
 }
 
