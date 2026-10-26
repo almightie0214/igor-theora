@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -44,6 +45,24 @@ func caseCompareAttemptPinsBaseAndModel(t *testing.T) {
 		t.Fatal("used configured implementer")
 	}
 	checkCompareDone(t, f, "t1", base, main)
+	task := f.task("t1")
+	if retained, err := f.git.CompareRef(f.ctx, task.GoalID, task.ID, ""); err != nil || retained != task.MergedCommit {
+		t.Fatal("compare candidate lost after cleanup", retained, task.MergedCommit, err)
+	}
+	t.Run("ref-write-fails", func(t *testing.T) {
+		t.Parallel()
+		f := newCompareFixture(t, "t1")
+		f.e.deps.Git = compareRefDenied{Git: f.git}
+		f.e.deps.Limits.MaxAttempts = 1
+		f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+		if task := f.task("t1"); task.BlockedReason != string(graph.InternalError) || task.MergedCommit != "" {
+			t.Fatal("unretained candidate completed", task)
+		}
+		reviews := runsAt(f.runs("t1"), "review")
+		if len(reviews) != 1 || reviews[0].Status != "failed" || !strings.Contains(reviews[0].Result, "compare ref denied") {
+			t.Fatal("ref failure was reported as review success", reviews)
+		}
+	})
 }
 
 func caseCompareRoleRuns(t *testing.T) {
@@ -204,7 +223,23 @@ func caseCompareAuthModels(t *testing.T) {
 
 func caseCompareMetadataRejected(t *testing.T) {
 	t.Parallel()
-	for _, text := range []string{"{", "null", "{}", `{"pair":1,"base":"bad","role":{"Provider":"codex","Model":"arm-a"}}`, `{"pair":1,"base":"` + strings.Repeat("a", 40) + `","role":{"Provider":"codex","Model":"arm-a"},"contracts":"../outside"}`} {
+	texts := []string{"{", "null", "{}"}
+	valid := compareMeta{Pair: 1, Base: strings.Repeat("a", 40), Role: Role{Provider: "codex", Model: "arm-a"}, Reviewer: Role{Provider: "codex", Model: "reviewer"}, Grader: Role{Provider: "claude", Model: "grader"}}
+	for _, change := range []func(*compareMeta){
+		func(m *compareMeta) { m.Base = "bad" },
+		func(m *compareMeta) { m.Contracts = "../outside" },
+		func(m *compareMeta) { m.Reviewer = Role{} },
+		func(m *compareMeta) { m.Grader = Role{} },
+	} {
+		meta := valid
+		change(&meta)
+		data, err := json.Marshal(meta)
+		if err != nil {
+			t.Fatal(err)
+		}
+		texts = append(texts, string(data))
+	}
+	for _, text := range texts {
 		t.Run(text, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}, Compare: text}}, nil)
@@ -270,7 +305,9 @@ func newCompareFixture(t *testing.T, ids ...string) *fixture {
 	var tasks []graph.Task
 	for i, id := range ids {
 		meta := compareMeta{Source: "source/t1", Pair: i/2 + 1, Base: f.base, Arm: id,
-			Role: Role{Provider: "codex", Model: "arm-a", ContextTokens: 166667}}
+			Role:     Role{Provider: "codex", Model: "arm-a", ContextTokens: 166667},
+			Reviewer: Role{Provider: "codex", Model: "reviewer", ContextTokens: 166667},
+			Grader:   Role{Provider: "claude", Model: "grader", ContextTokens: 166667}}
 		data, err := json.Marshal(meta)
 		if err != nil {
 			t.Fatal(err)
@@ -311,4 +348,85 @@ func checkCompareDone(t *testing.T, f *fixture, id, base, main string) {
 			t.Errorf("not collected: %s: %v", name, err)
 		}
 	}
+}
+
+type compareRefDenied struct{ Git }
+
+func (g compareRefDenied) CompareRef(context.Context, string, string, string) (string, error) {
+	return "", errors.New("compare ref denied")
+}
+
+func (g *fakeGitBound) CompareRef(ctx context.Context, goal, task, commit string) (string, error) {
+	err := g.begin(ctx, "CompareRef", goal, task, commit)
+	defer g.state.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	ref := "refs/theora-compare/" + goal + "/" + task
+	if !fakeCompareRefName(ref) {
+		return "", errors.New("invalid compare ref")
+	}
+	if commit == "" {
+		return g.state.branches[ref], nil
+	}
+	if _, ok := g.state.commits[commit]; !ok {
+		return "", errors.New("unknown compare commit")
+	}
+	g.state.branches[ref] = commit
+	return commit, nil
+}
+
+func contractCompareRef(c *gitContract) []any {
+	missing, err := c.git.CompareRef(c.ctx, "goal", "task", "")
+	c.must(err)
+	path := c.tree("task", c.base)
+	c.write(path, "answer.txt", "answer\n")
+	candidate := c.capture(path)
+	written, err := c.git.CompareRef(c.ctx, "goal", "task", candidate)
+	c.must(err)
+	bound, err := c.git.Bind(c.ctx, "theora/g/task/a1")
+	c.must(err)
+	c.must(c.git.RemoveWorktree(c.ctx, path, "theora/g/task/a1"))
+	kept, err := bound.CompareRef(c.ctx, "goal", "task", "")
+	c.must(err)
+	_, err = c.git.CasRef(c.ctx, "refs/theora/main", c.base, "")
+	c.must(err)
+	_, err = c.git.CompareRef(c.ctx, "goal", "task", c.base)
+	c.must(err)
+	updated, err := c.git.CompareRef(c.ctx, "goal", "task", "")
+	c.must(err)
+	integration, err := c.git.RefHead(c.ctx, "refs/theora/main")
+	c.must(err)
+	invalid := true
+	for _, names := range [][2]string{{"", "task"}, {"goal", "bad..task"}, {"goal.lock", "task"}, {"goal", "bad\nname"}} {
+		for _, commit := range []string{"", candidate} {
+			_, err := c.git.CompareRef(c.ctx, names[0], names[1], commit)
+			invalid = invalid && err != nil
+		}
+	}
+	badCommit := true
+	for _, commit := range []string{"HEAD", strings.Repeat("f", 40)} {
+		_, err := c.git.CompareRef(c.ctx, "goal", "task", commit)
+		badCommit = badCommit && err != nil
+	}
+	final, err := c.git.CompareRef(c.ctx, "goal", "task", "")
+	c.must(err)
+	return []any{missing == "", written == candidate, kept == candidate, updated == c.base, integration == c.base, invalid, badCommit, final == c.base}
+}
+
+func fakeCompareRefName(ref string) bool {
+	if strings.Contains(ref, "..") || strings.Contains(ref, "@{") || strings.HasSuffix(ref, ".") {
+		return false
+	}
+	for _, c := range ref {
+		if c <= ' ' || c == 127 || strings.ContainsRune("~^:?*[\\", c) {
+			return false
+		}
+	}
+	for _, part := range strings.Split(ref, "/") {
+		if part == "" || strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".lock") {
+			return false
+		}
+	}
+	return true
 }

@@ -80,7 +80,7 @@ func checkDesignCompareScope(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
 	wake := readyConsoleExecution(t, a)
-	writeTestFile(t, settingsFileIn("theora.json"), `{"models":{"shown":["codex:first","claude:second","codex:other"],"capabilities":{"codex:first":{"context_tokens":400000},"claude:second":{"context_tokens":200000},"codex:other":{"context_tokens":300000}}}}`)
+	writeTestFile(t, settingsFileIn("theora.json"), `{"roles":{"reviewer":[{"provider":"codex","model":"reviewer","effort":"high"}]},"models":{"shown":["codex:first","claude:second","codex:other","codex:reviewer","claude:grader"],"capabilities":{"codex:first":{"context_tokens":400000},"claude:second":{"context_tokens":200000},"codex:other":{"context_tokens":300000},"codex:reviewer":{"context_tokens":250000},"claude:grader":{"context_tokens":200000}}}}`)
 	signals := newConsoleSignals(context.Background())
 	c := newConsoleControl(context.Background(), a, "", signals)
 	c.issues = testIssues()
@@ -105,7 +105,7 @@ func checkDesignCompareScope(t *testing.T) {
 func checkSavedCompareModels(t *testing.T) {
 	dir, s, _ := compareFixture(t)
 	path := settingsFileIn("theora.json")
-	writeTestFile(t, path, `{"models":{"shown":["codex:first","claude:second","codex:other"],"capabilities":{"codex:first":{"context_tokens":400000},"claude:second":{"context_tokens":200000},"codex:other":{"context_tokens":300000}}}}`)
+	writeTestFile(t, path, `{"roles":{"reviewer":[{"provider":"codex","model":"reviewer","effort":"high"}]},"models":{"shown":["codex:first","claude:second","codex:other","codex:reviewer","claude:grader"],"capabilities":{"codex:first":{"context_tokens":400000},"claude:second":{"context_tokens":200000},"codex:other":{"context_tokens":300000},"codex:reviewer":{"context_tokens":250000},"claude:grader":{"context_tokens":200000}}}}`)
 	c := &consoleControl{home: dir, models: func(context.Context, string, string) (consoleModelList, error) {
 		t.Error("comparison queried provider")
 		return consoleModelList{}, nil
@@ -116,7 +116,7 @@ func checkSavedCompareModels(t *testing.T) {
 	if _, code, err := c.compareAdd(context.Background(), plan, target); code != 200 || err != nil {
 		t.Fatal(code, err)
 	}
-	writeTestFile(t, path, `{"models":{"shown":["codex:first","claude:first","codex:other"],"capabilities":{"codex:first":{"context_tokens":100000},"claude:first":{"context_tokens":400000},"codex:other":{"context_tokens":300000}}}}`)
+	writeTestFile(t, path, `{"roles":{"reviewer":[{"provider":"codex","model":"reviewer","effort":"high"}]},"models":{"shown":["codex:first","claude:first","codex:other","codex:reviewer","claude:grader"],"capabilities":{"codex:first":{"context_tokens":100000},"claude:first":{"context_tokens":400000},"codex:other":{"context_tokens":300000},"codex:reviewer":{"context_tokens":250000},"claude:grader":{"context_tokens":200000}}}}`)
 	shared := strings.ReplaceAll(string(comparePlanJSON("shared", "a", "b")), `"second"`, `"first"`)
 	if _, code, err := c.compareAdd(context.Background(), []byte(shared), target); code != 200 || err != nil {
 		t.Fatal(code, err)

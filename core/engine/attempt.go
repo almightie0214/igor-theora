@@ -250,6 +250,11 @@ func (e *Engine) stage(ctx context.Context, a *attemptState, stage string, execu
 	if err := execute(); err != nil {
 		return err
 	}
+	if stage == "review" && a.compare != nil {
+		if _, err := e.deps.Git.CompareRef(ctx, a.task.GoalID, a.task.ID, a.candidate); err != nil {
+			return err
+		}
+	}
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	return e.closeStage(writeCtx, a, nil, "")

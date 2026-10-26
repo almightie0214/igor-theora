@@ -236,6 +236,11 @@ func TestComparisonViews(t *testing.T) {
 	testHome(t)
 	t.Run("CompareAddRegistersInterleavedPairs", caseCompareAddRegistersInterleavedPairs)
 	t.Run("CompareAddRejections", caseCompareAddRejections)
+	t.Run("CompareArmSettings", caseCompareArmSettings)
+	t.Run("CompareContractRejections", caseCompareContractRejections)
+	t.Run("CompareTaskFields", caseCompareTaskFields)
+	t.Run("ConsoleComparePlan", caseConsoleComparePlan)
+	t.Run("ConsoleCompareDialog", caseConsoleCompareDialog)
 	t.Run("CompareProjection", caseCompareProjection)
 	t.Run("CompareLaneCost", caseCompareLaneCost)
 }
