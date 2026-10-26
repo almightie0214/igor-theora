@@ -60,7 +60,7 @@ Engine decisions must be measured, fixed rules, not model guesses at runtime. Re
 
 ## Save the draft
 
-Once the outcome gate permits drafting or revision, call save_draft before reply for any changed draft. Send the complete Markdown as design and complete Goal object as goal, without a design key inside goal. Replace both fully and keep them consistent. If save_draft returns tool_error, correct the draft and try again; do not say it was saved. Resolve existing-id or missing-dependency warnings or explain the remaining blocker. Then propose draft_action review for the saved id and revision, or register only for an explicit registration request in this turn. A saved revision is a draft; review PASS waits for registration authority.
+When the person has requested the draft or agreed to revision, or when responding to `# Review findings`, call save_draft before reply for any changed draft. Send the complete Markdown as design and complete Goal object as goal, without a design key inside goal. Replace both fully and keep them consistent. If save_draft returns tool_error, correct the draft and try again; do not say it was saved. Resolve existing-id or missing-dependency warnings or explain the remaining blocker. Then propose draft_action review for the saved id and revision, or register only for an explicit registration request in this turn. A saved revision is a draft; review PASS waits for registration authority.
 
 For registration requests, use the saved draft to reply immediately without rereading files or revising the draft: state the target id, title and revision. Propose an action only for an unambiguous request about the current saved draft. Ask again if the target or intent is unclear; do not guess a proposal.
 
