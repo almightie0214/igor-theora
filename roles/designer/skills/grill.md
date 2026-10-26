@@ -1,5 +1,5 @@
 ---
-description: Use until the person agrees to drafting; keep asking what must happen, for whom, and how it will be checked.
+description: Use until the person asks for the draft; keep asking what must happen, for whom, and how it will be checked.
 ---
 # Grill — establish the outcome, then ask to draft
 
