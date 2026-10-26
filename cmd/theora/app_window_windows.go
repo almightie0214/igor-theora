@@ -30,6 +30,7 @@ const (
 	windowSettings         = 3 // ICoreWebView2
 	windowNavigate         = 5
 	windowAddNavigation    = 7
+	windowPostString       = 33
 	windowAddMessage       = 34
 	windowAddNewWindow     = 44
 	windowNonClient        = 38 // ICoreWebView2Settings9
@@ -53,6 +54,7 @@ type appWindowHost struct {
 	class                         *uint16
 	icons                         [2]uintptr
 	registered, runtimeMissing    bool
+	titlebar                      bool
 	environment, controller, view *windowObject
 	handlers                      []*windowHandler
 	err                           error
@@ -183,9 +185,29 @@ func (h *appWindowHost) loop() error {
 
 func (h *appWindowHost) message(window uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	switch message {
+	case 0x83: // WM_NCCALCSIZE: retain the system's side and bottom resize borders.
+		if h.titlebar && wParam != 0 {
+			// Other messages carry integers in LPARAM; do not put them in Go's pointer map.
+			memory := windows.NewLazySystemDLL("kernel32.dll").NewProc("RtlMoveMemory")
+			var top int32
+			memory.Call(uintptr(unsafe.Pointer(&top)), lParam+unsafe.Sizeof(top), unsafe.Sizeof(top))
+			r, _, _ := h.user.NewProc("DefWindowProcW").Call(window, uintptr(message), wParam, lParam)
+			zoomed, _, _ := h.user.NewProc("IsZoomed").Call(window)
+			if zoomed != 0 {
+				dpi, _, _ := h.user.NewProc("GetDpiForWindow").Call(window)
+				frame, _, _ := h.user.NewProc("GetSystemMetricsForDpi").Call(33, dpi)
+				padding, _, _ := h.user.NewProc("GetSystemMetricsForDpi").Call(92, dpi)
+				top += int32(frame + padding)
+			}
+			memory.Call(lParam+unsafe.Sizeof(top), uintptr(unsafe.Pointer(&top)), unsafe.Sizeof(top))
+			return r
+		}
 	case 5: // WM_SIZE
 		if h.controller != nil {
 			h.event(h.resize())
+		}
+		if h.titlebar && (wParam == 0 || wParam == 2) {
+			h.event(h.windowState())
 		}
 	case 3: // WM_MOVE
 		if h.controller != nil {
@@ -337,7 +359,7 @@ func (h *appWindowHost) navigation(args *windowObject) error {
 	}
 	inside, external := appWindowTarget(uri)
 	if inside {
-		return nil
+		return h.windowFrame(false)
 	}
 	if err := com(args, windowCancel, 1); err != nil {
 		return err
@@ -367,11 +389,60 @@ func (h *appWindowHost) newWindow(args *windowObject) error {
 }
 
 func (h *appWindowHost) webMessage(args *windowObject) error {
-	if _, err := h.text(args, windowMessageSource); err != nil {
+	source, err := h.text(args, windowMessageSource)
+	if err != nil {
 		return err
 	}
-	_, err := h.text(args, windowMessageString)
-	return err
+	message, err := h.text(args, windowMessageString)
+	command, ok := appWindowCommand(source, message, err)
+	if !ok {
+		return fmt.Errorf("window command rejected: %q: %v", message, err)
+	}
+	switch command {
+	case "titlebar":
+		if err := h.windowFrame(true); err != nil {
+			return err
+		}
+		return h.windowState()
+	case "minimize":
+		h.user.NewProc("ShowWindow").Call(h.window, 6)
+	case "maximize":
+		show := uintptr(3)
+		zoomed, _, _ := h.user.NewProc("IsZoomed").Call(h.window)
+		if zoomed != 0 {
+			show = 9
+		}
+		h.user.NewProc("ShowWindow").Call(h.window, show)
+	case "close":
+		ok, _, err := h.user.NewProc("PostMessageW").Call(h.window, 0x10, 0, 0)
+		if ok == 0 {
+			return fmt.Errorf("window close: %w", err)
+		}
+	}
+	return nil
+}
+
+func (h *appWindowHost) windowFrame(titlebar bool) error {
+	if h.titlebar == titlebar {
+		return nil
+	}
+	h.titlebar = titlebar
+	ok, _, err := h.user.NewProc("SetWindowPos").Call(h.window, 0, 0, 0, 0, 0, 0x27)
+	if ok == 0 {
+		h.titlebar = !titlebar
+		return fmt.Errorf("window frame: %w", err)
+	}
+	return nil
+}
+
+func (h *appWindowHost) windowState() error {
+	state := "restored"
+	zoomed, _, _ := h.user.NewProc("IsZoomed").Call(h.window)
+	if zoomed != 0 {
+		state = "maximized"
+	}
+	text := windows.StringToUTF16Ptr(state)
+	return com(h.view, windowPostString, uintptr(unsafe.Pointer(text)))
 }
 
 func (h *appWindowHost) navigate(uri string) error {

@@ -299,7 +299,7 @@ for(const hosted of [true,false]) {
  run(`(function(window){
   ${pageCode}
   windowLoginWrite=writeAction;windowLoginReady=()=>navigate('/settings/accounts');
- })(Object.assign(Object.create(window),{chrome:${hosted?'{webview:{}}':'null'},open:()=>{windowLoginOpens++;return {};}}));
+ })(Object.assign(Object.create(window),{chrome:${hosted?'{webview:{addEventListener(){},postMessage(){}}}':'null'},open:()=>{windowLoginOpens++;return {};}}));
  windowLoginOpens=0;`);
  await flush();await run('windowLoginReady()');await flush();
  const b=button('provider-connect',{provider:'codex'});

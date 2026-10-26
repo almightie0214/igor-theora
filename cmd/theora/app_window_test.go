@@ -1,8 +1,17 @@
 package main
 
-import "testing"
+import (
+	"bytes"
+	"errors"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+)
 
 func TestAppWindow(t *testing.T) {
+	testHome(t)
+	t.Run("commands and documents", func(t *testing.T) { checkWindowCommands(t) })
 	for _, tc := range []struct {
 		uri              string
 		inside, external bool
@@ -31,5 +40,57 @@ func TestAppWindow(t *testing.T) {
 		if (err == nil) != (len(args) == 1) {
 			t.Fatalf("arguments %q: %v", args, err)
 		}
+	}
+}
+
+func checkWindowCommands(t *testing.T) {
+	shell := httptest.NewRecorder()
+	consoleRead(shell, httptest.NewRequest("GET", "http://127.0.0.1:7470/", nil), nil, "")
+	if shell.Code != 200 || shell.Body.Len() == 0 {
+		t.Fatalf("shell: %d %s", shell.Code, shell.Body)
+	}
+	for _, tc := range []struct {
+		source string
+		allow  bool
+	}{
+		{"http://127.0.0.1:7470/", true},
+		{"http://127.0.0.1:7470/tasks", true},
+		{"http://127.0.0.1:7470/usage", true},
+		{"http://127.0.0.1:7470/settings/theme", true},
+		{"http://127.0.0.1:7470/visual#%3Cb%3Ex%3C%2Fb%3E", false},
+		{"http://127.0.0.1:7470/api/snapshot", false},
+		{"http://127.0.0.1:7470/static/console.js", false},
+		{"https://example.com/", false},
+		{"about:blank", false},
+		{"%zz", false},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			for _, message := range []string{"titlebar", "minimize", "maximize", "close", "drag", ""} {
+				for _, read := range []error{nil, errors.New("not a string")} {
+					command, ok := appWindowCommand(tc.source, message, read)
+					want := tc.allow && message != "drag" && message != "" && read == nil
+					wantCommand := ""
+					if want {
+						wantCommand = message
+					}
+					if ok != want || command != wantCommand {
+						t.Fatalf("command %q read %v: (%q, %t), want allow %t", message, read, command, ok, want)
+					}
+				}
+			}
+			u, err := url.Parse(tc.source)
+			inside, _ := appWindowTarget(tc.source)
+			if err != nil || !inside || strings.HasPrefix(u.Path, "/api/") {
+				return
+			}
+			request := httptest.NewRequest("GET", tc.source, nil)
+			request.Header.Set("Accept", "text/html")
+			out := httptest.NewRecorder()
+			consoleRead(out, request, nil, "")
+			servedShell := bytes.Equal(out.Body.Bytes(), shell.Body.Bytes())
+			if servedShell != consoleShellPath(u.Path) || servedShell != tc.allow {
+				t.Fatalf("document %q: served shell %t, boundary %t, want %t", u.Path, servedShell, consoleShellPath(u.Path), tc.allow)
+			}
+		})
 	}
 }

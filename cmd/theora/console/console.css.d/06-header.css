@@ -1,10 +1,14 @@
 #workspace{margin-left:220px;margin-top:var(--view-top,0px);height:var(--view-height,100dvh);min-height:0;padding-left:var(--safe-left);padding-right:var(--safe-right);display:flex;flex-direction:column;overflow:hidden}
 header{position:relative;z-index:2;min-height:40px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--p-header-bg);border-bottom:1px solid var(--p-header-line);flex-wrap:nowrap;flex:none}
-@media (display-mode: window-controls-overlay){
- #filters{min-height:max(40px,env(titlebar-area-height,0px));padding-right:calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,100vw) + 12px)}
- header,.side-head{-webkit-app-region:drag;app-region:drag}
- :is(header,.side-head) :is(button,a,input,select,[role],[tabindex]){-webkit-app-region:no-drag;app-region:no-drag}
-}
+html.app-window :is(header,.side-head){-webkit-app-region:drag;app-region:drag}
+html.app-window :is(header,.side-head) :is(button,a,input,select,[role],[tabindex]){-webkit-app-region:no-drag;app-region:no-drag}
+html.app-window #filters{padding:0 0 0 12px}
+html.app-window :is(#toolbar-right,#top-right){align-self:stretch}
+#window-controls{display:flex;align-self:stretch;flex:none;gap:0}
+#window-controls[hidden]{display:none}
+#window-controls>button{width:46px;min-width:46px;min-height:40px;align-self:stretch;border-radius:0;color:var(--text)}
+#window-controls>button:hover{background:var(--p-menu-hover-bg);color:var(--text)}
+#window-controls>#window-close:hover{background:var(--p-danger-bg);color:var(--p-danger-text)}
 #title{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 #filters{min-width:0;max-width:100%}
 #toolbar-left,#toolbar-right{display:flex;align-items:center;gap:8px;flex:none;min-width:0;white-space:nowrap}
@@ -20,7 +24,7 @@ header{position:relative;z-index:2;min-height:40px;display:flex;align-items:cent
 .count.running .dot{background:var(--p-dot-running-icon)}
 .count.pending .dot{background:var(--p-dot-pending-icon)}
 #top-right{display:flex;align-items:center;gap:4px;flex:none;flex-wrap:nowrap}
-#app-install,#language,#theme,#bell,#engine-actions{flex:0 0 auto}
+#language,#theme,#bell,#engine-actions{flex:0 0 auto}
 #engine-menu,#language-menu{position:fixed;inset:auto;margin:0;padding:4px;border:0;border-radius:var(--r-lg);background:var(--p-popover-bg);color:var(--p-popover-text);box-shadow:var(--shadow-pop);max-width:var(--surface-width);max-height:var(--menu-surface-limit);overflow:auto}
 #engine-menu:popover-open,#language-menu:popover-open{display:flex;flex-direction:column;gap:0}
 #engine-menu .btn,.row-menu .btn{min-height:28px;font-size:13px;justify-content:flex-start;padding:0 10px;border:0;border-radius:var(--r-md);background:transparent}
