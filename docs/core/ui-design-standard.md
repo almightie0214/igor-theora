@@ -22,6 +22,8 @@
 
 표의 라이트·다크는 기본 테마 둘의 값이다. 테마 블록(`[data-theme=<id>]`)은 기본 토큰 11개(`--bg`·`--bg-sub`·`--line`·`--line-strong`·`--text`·`--text-sub`·`--muted`·`--accent`·`--accent-text`·`--accent-fill`·`--on-accent`)와 `color-scheme`, 덧씌움(§3.9 보정 또는 사용자 테마의 섞기·직접 값)만 적고 파생 토큰은 `:root,[data-theme]`·scheme 블록의 비율 변수와 `color-mix` 규칙이 만든다. 테마 카드도 자기 기본색으로 다시 계산되도록 `[data-theme]` 경계마다 규칙을 둔다. 덧씌움이 있는 테마 블록은 파생 규칙 뒤에 둔다. 상태 기본색·`--danger-fill`·`--shadow-pop`·별칭(`--danger*`·`--log-*`·`--accent-ring:var(--accent)`)은 scheme 기본값을 받는다. 테마 목록은 `views.js`의 `themes`이며 색은 CSS에만 있다.
 
+색은 공통 색과 부분 색 두 층이다. 위의 기본·상태·파생 토큰은 공통 색이며, 부품 전용 색은 `--p-<부분>-<역할>`이다. 역할은 `bg`·`text`·`icon`·`line`·`fill`·`tick`이고 기본값은 `01-parts.css`의 `:root,[data-theme]` 블록 하나에 둔다. 각 기본값은 해당 규칙의 공통 토큰 `var()`이며, 리터럴은 뒤 가림의 `rgb(0 0 0 / .32)`과 트랙의 `transparent`만 허용한다. 같은 부분이 서로 다른 값을 읽으면 부분을 나눠 내장 테마의 겉모습을 유지한다. 겉모습 유지의 유일한 예외로 사용량 표 막대 트랙은 투명으로 두며 `<progress>`의 마크업은 유지하고 `appearance:none`과 progress 가상 요소로 트랙·채움을 칠한다. 셸·사용량 바·토스트·버튼 hover·탭·표·상태·로그·사용량 표 막대의 부품 규칙에 부분 층을 적용한다. 기본 배경(`--bg`)·본문(`--text`)·보조 글자(`--text-sub`)·메타 글자(`--muted`)·구분선(`--line`)·포인터가 닿은 자리(`--bg-hover`)·포커스 링(`--accent-ring`)은 공통 색 자체를 대표하므로 직접 읽는다. 아래의 색 표는 공통 색과 부분 기본값의 관계를 나타낸다.
+
 | 토큰 | 라이트 | 다크 | 용도 |
 |---|---|---|---|
 | `--bg` | #FFFFFF | #0F1011 | 기본 배경 |
@@ -211,7 +213,7 @@
 - 글자: 4.5:1 이상. 입력 테두리, 선택 링, 단독 아이콘: 3:1 이상.
 - 배경 5종(기본, 보조, hover, 누름, 선택)과 그룹 행 면의 해당 글자 조합을 따로 판정합니다. 반투명 배경은 실제 기본면과 보조면 각각에 합성한 뒤 계산합니다.
 - 판정은 반올림하기 전 값으로 합니다(4.495는 미달).
-- `TestThemeContrast`가 테마 28개의 실제 선언과 scheme을 읽어 `var()`·`color-mix()`의 sRGB 채널 보간·알파 합성과 WCAG 대비를 같은 수식으로 셉니다. 테마 블록이 어떤 토큰을 적든 판정 조합은 같습니다(보정값은 테마 블록 안).
+- `TestThemeContrast`가 테마 28개의 실제 선언과 scheme, `01-parts.css`의 부분 기본값을 공유·scheme·테마 층에 함께 풀어 `var()`·`color-mix()`의 sRGB 채널 보간·알파 합성과 WCAG 대비를 같은 수식으로 셉니다. 테마 블록이 어떤 토큰을 적든 판정 조합은 같습니다(보정값은 테마 블록 안).
   - `--text`·`--text-sub`·`--accent-text`: 위 다섯 면에서 4.5:1.
   - `--muted`·`--danger-text`·`--add-text`·`--del-text`: 기본·보조면에서 4.5:1.
   - `--text`·`--text-sub`·`--muted`: 그룹 행 면(`--bg-group`)에서 4.5:1.
@@ -219,7 +221,12 @@
   - 모든 scheme의 상태 6종 `--*-icon`: 기본·보조면에서 3:1(점은 라벨과 짝이라 판정하지 않음).
   - 상태 6종 `--*-label`: 자기 뱃지 바탕(자기 바탕을 기본·보조·선택 면 위에 얹은 색) 위에서 4.5:1.
   - `--on-accent`: `--accent-fill`·`--danger-fill` 위에서 4.5:1.
-- 토큰을 고칠 때마다 `TestThemeContrast`가 같은 계산을 다시 돌려 미달 조합을 막습니다.
+- 부분 토큰은 역할 접미사가 아니라 위 공통 색 조합에 대응하는 쓰임으로 판정합니다. 정의된 부분 역할에 다음 면·기준을 적용합니다.
+  - 4.5:1: `link` text와 `nav-on`·`tab-on` text(기본값이 `--accent-text`·`--text`·`--text-sub`인 경우)는 다섯 면, `danger-text`·`halt` text·`diff-add`·`diff-del` text·`quota-reset` text는 기본·보조면, `table-head` text는 보조면, `segment-on` text는 누름 면입니다.
+  - 4.5:1: `badge-<상태>` text는 자기 bg를 기본·보조·선택 면에 합성한 색 위, `primary`·`logo`·`danger` text와 `popover`·`dialog`·`toast` text는 자기 bg 위입니다.
+  - 3:1: `state-icon-<상태>` icon과 `input` line은 기본·보조면, `selected-row` line은 다섯 면입니다.
+  - 라벨과 짝인 `badge-<상태>` icon·`dot-<상태>`·`engine-*`·`provider-*`·`toast-*` 아이콘은 판정하지 않습니다. 현행 공통 색 조합에 없는 로그 태그 글자/바탕·사용량 바 글자/채움·게이지 채움/트랙·체크박스 아이콘·`input-focus` line·툴팁·연결선·뒤 가림도 판정하지 않습니다.
+- 토큰을 고칠 때마다 `TestThemeContrast`가 같은 계산을 다시 돌려 미달 조합을 막습니다. 사용자 테마의 대비는 판정하지 않습니다.
 
 ## 4. 레이아웃
 
