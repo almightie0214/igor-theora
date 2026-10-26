@@ -112,7 +112,9 @@ func (e *Engine) lockSharedCurator() (func() error, error) {
 func (e *Engine) releaseSharedCurator(ctx context.Context, release func() error) (err error) {
 	syncRelease, err := e.lockLessons(ctx, filepath.Join(e.deps.SharedLessonsDir, "sync.lock"))
 	if err != nil {
-		e.lessonsDue()
+		if ctx.Err() != nil {
+			e.lessonsDue()
+		}
 		return errors.Join(err, release())
 	}
 	defer func() { err = errors.Join(err, release(), syncRelease()) }()
@@ -131,6 +133,22 @@ func (e *Engine) releaseSharedCurator(ctx context.Context, release func() error)
 		}
 	}
 	return nil
+}
+
+func (e *Engine) otherSharedCuratorTask(ctx context.Context, material string) (graph.Task, error) {
+	dir := e.deps.SharedLessonsDir
+	if material == "shared-implementer" {
+		dir = filepath.Join(dir, "reviewer")
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "log"))
+	if err != nil {
+		return graph.Task{}, err
+	}
+	pairs, err := lessonPairs(dir)
+	if err != nil {
+		return graph.Task{}, err
+	}
+	return e.curatorPairTask(ctx, pairs, e.lastSharedPair(strings.Fields(string(data))))
 }
 
 func (batch *curatorBatch) sharedRange(lines []string, start int) (bool, error) {

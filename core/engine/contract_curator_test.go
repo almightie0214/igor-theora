@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -705,6 +706,118 @@ func caseSharedDigestProjects(t *testing.T) {
 			assertSharedCuratorRun(t, f, 1, "succeeded", "shared-implementer", through)
 			if f.provider.count("t1/curator") != 2 || sharedPairFile(t, dir, "digest.md") != accepted {
 				t.Fatal("corrected digest did not publish in the same run")
+			}
+		})
+	}
+}
+
+func caseSharedCurateTaskSource(t *testing.T) {
+	t.Parallel()
+	for _, target := range []string{"g1/t1", "invalid", "g1/absent"} {
+		t.Run(target, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			f := newSharedCurator(t, dir, "project:a")
+			otherTask := graph.Task{GoalID: "g2", ID: "t2", Status: graph.Pending}
+			if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "g2", Title: "Other", Spec: "Other"}, []graph.Task{otherTask}, nil); err != nil {
+				t.Fatal(err)
+			}
+			closed, err := graph.Next(otherTask, graph.Event{Kind: graph.Close, Reason: "digest fixture"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.db.ApplyTransition(f.ctx, ref(otherTask), closed, f.clock.Now()); err != nil {
+				t.Fatal(err)
+			}
+			seedSharedCurator(t, dir, "project:a", 21, 21)
+			other := strings.ReplaceAll(sharedPairFile(t, dir, "pairs.md"), "g1/t1 attempt", "g2/t2 attempt")
+			if err := os.WriteFile(filepath.Join(dir, "pairs.md"), []byte(other), 0600); err != nil {
+				t.Fatal(err)
+			}
+			reviewerDir := filepath.Join(dir, "reviewer")
+			seedSharedCurator(t, reviewerDir, "project:other", 1, 19)
+			seedSharedCurator(t, reviewerDir, "project:a", 20, 20)
+			pairs := sharedPairFile(t, reviewerDir, "pairs.md")
+			pairs = strings.ReplaceAll(pairs, "g1/t1 attempt", target+" attempt")
+			if err := os.WriteFile(filepath.Join(reviewerDir, "pairs.md"), []byte(pairs), 0600); err != nil {
+				t.Fatal(err)
+			}
+			f.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				requireText(t, req.Items[0].Text, "Material: shared-reviewer", "Target: g1/t1")
+				text := sharedCuratorDigest(20, "project:a", "project:other")
+				text = strings.ReplaceAll(strings.ReplaceAll(text, "- Don't:", "- Look:"), "- Fix:", "- Where:")
+				return digestReply(text), nil
+			})
+			f.e.lessonsDue()
+			f.tick()
+			waitCurator(t, f)
+			otherRuns, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: "g2", ID: "t2"}, nil)
+			if err != nil || len(otherRuns) != 0 {
+				t.Fatalf("selected role used the other role's Task: %+v, %v", otherRuns, err)
+			}
+			if target == "g1/t1" {
+				assertSharedCuratorRun(t, f, 1, "succeeded", "shared-reviewer", 20)
+			} else {
+				if len(curateRuns(t, f)) != 0 || f.provider.requestCount() != 0 || len(f.e.curateDue) != 0 {
+					t.Fatal("invalid selected-role Task was bypassed or retried")
+				}
+				requireText(t, f.log.String(), "WARN", "curator input unavailable")
+			}
+		})
+	}
+}
+
+func caseSharedCurateLockError(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		name   string
+		due    int
+		ctxErr error
+	}{{"file error", 0, nil}, {"ctx stopped", 1, context.Canceled}} {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			f := newSharedCurator(t, dir, "project:a")
+			seedSharedCurator(t, dir, "project:a", 1, 19)
+			if err := os.Mkdir(filepath.Join(dir, "sync.lock"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(f.ctx)
+			defer cancel()
+			calls := 0
+			f.e.lockLessons = func(ctx context.Context, path string) (func() error, error) {
+				calls++
+				if row.name == "ctx stopped" {
+					cancel()
+				}
+				return codex.LockFile(ctx, path)
+			}
+			f.e.lessonsDue()
+			err := f.e.Tick(ctx)
+			if err != nil && !errors.Is(err, ctx.Err()) {
+				t.Fatal(err)
+			}
+			requireText(t, f.log.String(), "WARN", "curator input unavailable")
+			if ctx.Err() != row.ctxErr {
+				t.Fatalf("lock wait context: %v, want %v", ctx.Err(), row.ctxErr)
+			}
+			if calls != 1 || len(f.e.curateDue) != row.due || len(curateRuns(t, f)) != 0 {
+				t.Fatalf("lock error notification: calls=%d due=%d, want %d", calls, len(f.e.curateDue), row.due)
+			}
+			if row.name == "file error" {
+				before := f.log.String()
+				f.tick()
+				f.tick()
+				if calls != 1 || f.log.String() != before || len(f.e.curateDue) != 0 {
+					t.Fatal("persistent lock I/O failure generated its own retry or warning")
+				}
+			}
+			release, acquired, err := codex.TryLockFile(filepath.Join(dir, "curate.lock"))
+			if err != nil || !acquired {
+				t.Fatalf("failed recheck retained curate.lock: %v", err)
+			}
+			if err := release(); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

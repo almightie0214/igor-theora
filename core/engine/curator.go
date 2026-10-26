@@ -220,9 +220,6 @@ func (e *Engine) curatorDirectory(ctx context.Context, dir, material string) (cu
 	lastID := lines[len(lines)-1]
 	if shared {
 		lastID = e.lastSharedPair(lines)
-		if lastID == "" {
-			return batch, nil
-		}
 	}
 	digest, start, err := readCuratorDigest(dir, len(lines))
 	if err != nil {
@@ -251,11 +248,11 @@ func (e *Engine) curatorDirectory(ctx context.Context, dir, material string) (cu
 		}
 		batch.pairs = append(batch.pairs, pair.text)
 	}
-	last, found := pairs[strings.TrimSuffix(lastID, "\r")]
-	if !found {
-		return batch, fmt.Errorf("target pair %q is missing", lastID)
+	if shared && lastID == "" {
+		batch.task, err = e.otherSharedCuratorTask(ctx, material)
+	} else {
+		batch.task, err = e.curatorPairTask(ctx, pairs, lastID)
 	}
-	batch.task, err = e.curatorPairTask(ctx, last.text)
 	return batch, err
 }
 
@@ -277,8 +274,12 @@ func readCuratorDigest(dir string, logEnd int) (string, int, error) {
 	return string(digest), start, nil
 }
 
-func (e *Engine) curatorPairTask(ctx context.Context, text string) (graph.Task, error) {
-	_, taskLine, _ := strings.Cut(text, "\n- task: ")
+func (e *Engine) curatorPairTask(ctx context.Context, pairs map[string]lessonPair, id string) (graph.Task, error) {
+	pair, found := pairs[strings.TrimSuffix(id, "\r")]
+	if !found {
+		return graph.Task{}, fmt.Errorf("target pair %q is missing", id)
+	}
+	_, taskLine, _ := strings.Cut(pair.text, "\n- task: ")
 	taskLine, _, _ = strings.Cut(taskLine, "\n")
 	name, _, _ := strings.Cut(taskLine, " attempt ")
 	goal, task, ok := strings.Cut(name, "/")

@@ -35,6 +35,8 @@ func TestCuratorDigest(t *testing.T) {
 		{"SharedCurateFailed", caseSharedCurateFailed},
 		{"SharedCurateRotation", caseSharedCurateRotation},
 		{"SharedDigestProjects", caseSharedDigestProjects},
+		{"SharedCurateTaskSource", caseSharedCurateTaskSource},
+		{"SharedCurateLockError", caseSharedCurateLockError},
 	})
 }
 
@@ -515,6 +517,15 @@ func caseSharedDigestBatches(t *testing.T) {
 
 func caseSharedCurateHandoff(t *testing.T) {
 	t.Parallel()
+	for _, row := range []struct{ name, role string }{
+		{"CrossRoleImplementerToReviewer", "implementer"},
+		{"CrossRoleReviewerToImplementer", "reviewer"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			checkCrossRoleHandoff(t, row.role)
+		})
+	}
 	dir := filepath.Join(t.TempDir(), "lessons")
 	a, b := newSharedCurator(t, dir, "project:a"), newSharedCurator(t, dir, "project:b")
 	seedSharedCurator(t, dir, "project:a", 1, 160)
@@ -563,6 +574,141 @@ func caseSharedCurateHandoff(t *testing.T) {
 	b.tick()
 	if len(curateRuns(t, a))+len(curateRuns(t, b)) != 2 || len(a.e.curateDue) != 0 || len(b.e.curateDue) != 0 {
 		t.Fatal("shared handoff did not terminate after exactly two runs")
+	}
+}
+
+func checkCrossRoleHandoff(t *testing.T, own string) {
+	dir := filepath.Join(t.TempDir(), "lessons")
+	a, b := newSharedCurator(t, dir, "project:a"), newSharedCurator(t, dir, "project:b")
+	other, ownDir, otherDir := "reviewer", dir, filepath.Join(dir, "reviewer")
+	if own == "reviewer" {
+		other, ownDir, otherDir = "implementer", otherDir, dir
+	}
+	seedCrossRolePairs(t, ownDir, "project:a", own, 20)
+	seedCrossRolePairs(t, otherDir, "project:b", other, 19)
+	for role, path := range map[string]string{own: ownDir, other: otherDir} {
+		if err := os.WriteFile(filepath.Join(path, "digest.md"), []byte(digestText("0", role+" baseline")), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+	a.provider.set("t1/curator", crossRoleCurator(t, dir, own, entered, release))
+	a.e.lessonsDue()
+	a.tick()
+	awaitSignal(t, a.waitCtx, entered)
+	if other == "implementer" {
+		appendSharedCuratorMerge(t, b)
+	} else {
+		source := writeMissedRun(b, "t1", 1, "review", "succeeded", "", `{"verdict":"pass","summary":"Missed boundary"}`)
+		a := &attemptState{task: b.task("t1"), runID: 99}
+		review := &agent.Review{Findings: []agent.Finding{{File: "t1.txt", Summary: "Missed defect"}}}
+		b.e.recordReviewLessons(b.ctx, a, review, []goalReviewMiss{{Task: "t1", Finding: 1, ReviewRun: source}})
+	}
+	ids := strings.Fields(sharedPairFile(t, otherDir, "log"))
+	if len(ids) != 20 || !strings.HasPrefix(ids[19], "project:b/") || strings.Contains(strings.Join(ids, "\n"), "project:a/") {
+		t.Fatalf("other role must have exactly twenty B pairs and no A pair: %v", ids)
+	}
+	b.tick()
+	if len(curateRuns(t, b)) != 0 || len(b.e.curateDue) != 0 {
+		t.Fatal("cross-role contender retained a notification or opened a run")
+	}
+	close(release)
+	waitCurator(t, a)
+	assertSharedCuratorRun(t, a, 1, "succeeded", "shared-"+own, 20)
+	if len(a.e.curateDue) != 1 {
+		t.Fatal("owner did not notify for the other role at release")
+	}
+	a.tick()
+	waitCurator(t, a)
+	assertSharedCuratorRun(t, a, 2, "succeeded", "shared-"+other, 20)
+	assertCrossRolePublished(t, own, other, ownDir, otherDir)
+	a.tick()
+	b.tick()
+	if len(curateRuns(t, a)) != 2 || len(curateRuns(t, b)) != 0 || len(a.e.curateDue)+len(b.e.curateDue) != 0 || a.provider.count("t1/curator") != 2 {
+		t.Fatal("cross-role handoff left extra notifications or runs")
+	}
+}
+
+func assertCrossRolePublished(t *testing.T, own, other, ownDir, otherDir string) {
+	for role, path := range map[string]string{own: ownDir, other: otherDir} {
+		key := "project:a"
+		if role == other {
+			key = "project:b"
+		}
+		if got := sharedPairFile(t, path, "digest.md"); got != crossRoleDigest(role, key) {
+			t.Fatalf("%s published mixed material: %s", role, got)
+		}
+		if got := sharedPairFile(t, path, "digest-0.md"); got != digestText("0", role+" baseline") {
+			t.Fatalf("%s archive changed: %s", role, got)
+		}
+	}
+}
+
+func crossRoleCurator(t *testing.T, dir, own string, entered chan<- struct{}, release <-chan struct{}) script {
+	return func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		role, key := own, "project:a"
+		if n == 1 {
+			role, key = "implementer", "project:b"
+			if own == "implementer" {
+				role = "reviewer"
+			}
+		}
+		if n > 1 {
+			return codex.Response{}, fmt.Errorf("extra cross-role request %d", n)
+		}
+		path := dir
+		if role == "reviewer" {
+			path = filepath.Join(dir, role)
+		}
+		packet := req.Items[0].Text
+		if packetValue(packet, "Material: ") != "shared-"+role || packetValue(packet, "Target: ") != "g1/t1" || packetValue(packet, "New through: ") != "20 (last input log line)." {
+			t.Errorf("wrong cross-role run target or material: %s", packet)
+		}
+		current, pairs, ok := strings.Cut(packet, "# New pairs (log order)\n\n")
+		requireText(t, current, digestText("0", role+" baseline"))
+		if !ok || strings.TrimSpace(pairs) != strings.TrimSpace(sharedPairFile(t, path, "pairs.md")) {
+			t.Error("cross-role packet mixed or omitted input pairs")
+		}
+		if n == 0 {
+			close(entered)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return codex.Response{}, ctx.Err()
+			}
+		}
+		return digestReply(crossRoleDigest(role, key)), nil
+	}
+}
+
+func crossRoleDigest(role, key string) string {
+	if role == "implementer" {
+		return sharedCuratorDigest(20, key)
+	}
+	return digestText("20", "Check recurring review omissions across projects.\n\n## missed_boundary (20)\n- When: Reviewing multi-step changes.\n- Look: Check effects against the final observed state.\n- Where: At each write boundary.\n- Projects: "+key+"\n")
+}
+
+func seedCrossRolePairs(t *testing.T, dir, key, role string, count int) {
+	if role == "implementer" {
+		seedSharedCurator(t, dir, key, 100, 99+count)
+		return
+	}
+	var log, pairs strings.Builder
+	for i := 1; i <= count; i++ {
+		fmt.Fprintf(&log, "%s/R%d.0\n", key, i)
+		fmt.Fprintf(&pairs, "## %s/R%d.0\n- task: g1/t1\n- file: t1.txt:1\n- missed_by: 7\n- summary: Missed boundary %d\n\n", key, i, i)
+	}
+	for name, text := range map[string]string{"log": log.String(), "pairs.md": pairs.String()} {
+		if err := appendLessonFile(filepath.Join(dir, name), text); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

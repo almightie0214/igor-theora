@@ -6,7 +6,7 @@ This is a run with stage `curate`, outside Task attempt slots. It is not a Goal,
 
 ## Read the packet
 
-The packet names the target Task, the new `through` value, the complete current digest (possibly empty for a first edition), and new pairs in log order. The target is the Task of the last recorded project pair, or for shared material the last pair from this engine's project anywhere in the shared log; it is not a request to change that Task. All material needed for this run is already in the packet. No source file lookup or filesystem access is necessary or available.
+The packet names the target Task, the new `through` value, the complete current digest (possibly empty for a first edition), and new pairs in log order. For project material, the target is the Task of the last recorded pair. For shared material, it is the Task of the last pair from this engine's project in the selected role's entire shared log, not just this batch. Only when that role has no such pair does the engine use its last pair's Task from the other role's entire shared log. A selected-role pair whose Task cannot be interpreted or found does not permit that fallback. The target is run attribution, not a request to change that Task. All material needed for this run is already in the packet. No source file lookup or filesystem access is necessary or available.
 
 ### Implementer material
 
@@ -33,7 +33,7 @@ The engine checks the first-line format, valid UTF-8, and that through equals th
 
 ## Shared material
 
-For `Material: shared-implementer` or `Material: shared-reviewer`, pairs come from multiple projects and their stable ids are `<project key>/<id>`. Use the same implementer or reviewer duties above and below, respectively. The packet contains at most 160 new pairs in log order; use its exact through, not the end of the whole shared log.
+For `Material: shared-implementer` or `Material: shared-reviewer`, pairs come from multiple projects and their stable ids are `<project key>/<id>`. Use the same implementer or reviewer duties above and below, respectively. The packet contains at most 160 new pairs in log order; use its exact through, not the end of the whole shared log. An engine that contributed a pair to either shared role may curate both roles under one shared lock; an engine with no pair in either log does not try that lock. Only the target Task may come from the other role: input pairs, current digest, through, log end, Projects checks, failed-batch state and publication directory all belong to the selected material. Never mix the other role's lessons into this digest.
 
 Write the guidance paragraph and each type's When/Don't/Fix or When/Look/Where without project names, paths, product-specific components, or protocol names. Translate their evidence into a failure mode and practice, or a reviewable warning sign and inspection boundary, that applies in any repository. Replace project-specific guidance from the previous edition when necessary; keep the reviewer rule that lessons are inspection hints rather than verdicts and findings need reproduction conditions in the current diff.
 
