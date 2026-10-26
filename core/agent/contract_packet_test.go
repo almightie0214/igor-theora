@@ -266,7 +266,7 @@ func checkCausePacketBoundary(t *testing.T) {
 func checkPreviousFindingsAreReference(t *testing.T) {
 	t.Parallel()
 	findings := []Finding{
-		{Severity: "blocking", File: "a.go", Line: 3, Summary: "first", Reason: "because"},
+		{Severity: "blocking", File: "a.go", Line: 3, Summary: "first", Reason: "because", Trigger: "concurrent writes", Fix: "guard the owner"},
 		{Severity: "minor", File: "b.go", Summary: "second", Reason: "note"},
 	}
 	packet := BuildPacket(PacketInput{Previous: &PreviousAttempt{
@@ -288,6 +288,15 @@ func checkPreviousFindingsAreReference(t *testing.T) {
 		line := fmt.Sprintf("%d. %s\n", i+1, data)
 		if !strings.Contains(section, line) {
 			t.Errorf("missing numbered finding %s", line)
+		}
+		if i == 0 {
+			for _, want := range []string{`"trigger":"concurrent writes"`, `"fix":"guard the owner"`} {
+				if !strings.Contains(line, want) {
+					t.Errorf("finding JSON missing %s: %s", want, line)
+				}
+			}
+		} else if strings.Contains(line, `"fix"`) {
+			t.Errorf("empty fix must be omitted: %s", line)
 		}
 	}
 }

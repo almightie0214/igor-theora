@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"os"
@@ -11,6 +13,37 @@ import (
 	"sync"
 	"testing"
 )
+
+func caseIssueReviewFields(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	h := setIssueHost(f)
+	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		return response(toolCall("submit_review", agent.Review{
+			Verdict: "pass", Summary: "Reviewed", Prior: []agent.PriorFinding{}, Findings: []agent.Finding{
+				{Severity: "minor", File: "t1.txt", Line: 1, Summary: "All fields", Reason: "First evidence", Trigger: "First situation", Fix: "First proposal"},
+				{Severity: "minor", File: "t1.txt", Line: 2, Summary: "Trigger only", Reason: "Second evidence", Trigger: "Second situation"},
+				{Severity: "minor", File: "t1.txt", Line: 3, Summary: "Fix only", Reason: "Third evidence", Fix: "Third proposal"},
+				{Severity: "minor", File: "t1.txt", Line: 4, Summary: "No optional fields", Reason: "Fourth evidence"},
+			},
+		})), nil
+	})
+	f.done()
+	if task := f.task("t1"); task.Status != graph.Done || task.MergedCommit == "" || task.MergedCommit != f.remoteHead() {
+		t.Fatal("reviewed Task was not merged", task)
+	}
+	if len(h.comments) != 1 {
+		t.Fatal("expected one merge comment", h.comments)
+	}
+	comment := h.comments[0]
+	requireText(t, comment, "## Task review: g1/t1", "Verdict: pass", "1. [minor] t1.txt:1 — All fields\n   First evidence\n   Trigger: First situation\n   Fix: First proposal\n"+
+		"2. [minor] t1.txt:2 — Trigger only\n   Second evidence\n   Trigger: Second situation\n"+
+		"3. [minor] t1.txt:3 — Fix only\n   Third evidence\n   Fix: Third proposal\n"+
+		"4. [minor] t1.txt:4 — No optional fields\n   Fourth evidence\n")
+	if strings.Count(comment, "   Trigger:") != 2 || strings.Count(comment, "   Fix:") != 2 {
+		t.Fatal("empty optional fields received labels", comment)
+	}
+}
 
 func caseIssueClosedWhenLastTaskDone(t *testing.T) {
 	t.Parallel()

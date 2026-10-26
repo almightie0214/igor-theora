@@ -28,8 +28,8 @@ func causeSubmit(action string) codex.Item {
 }
 
 func causeFindings() []agent.Finding {
-	return []agent.Finding{{Severity: "blocking", Rule: "Every writer validates", File: "t1.txt", Summary: "First original finding", Reason: "Writer misses validation"},
-		{Severity: "blocking", Rule: "Keep input", File: "t1.txt", Summary: "Second original finding", Reason: "Check retained input"}}
+	return []agent.Finding{{Severity: "blocking", Rule: "Every writer validates", File: "t1.txt", Summary: "First original finding", Reason: "Writer misses validation", Trigger: "Write an input that requires validation"},
+		{Severity: "blocking", Rule: "Keep input", File: "t1.txt", Summary: "Second original finding", Reason: "Check retained input", Trigger: "Submit an input and read it back"}}
 }
 
 func causeReply(resolved bool) codex.Response {

@@ -112,9 +112,16 @@ func submitSchema() codex.ToolSpec {
 }
 
 func reviewSchema() codex.ToolSpec {
-	f := object("severity file summary reason", map[string]any{"severity": map[string]any{"type": "string", "enum": []string{"blocking", "minor"}}, "file": field("string"), "line": field("integer"), "summary": field("string"), "reason": field("string"), "rule": field("string"), "reraises": field("integer")})
+	f := object("severity file summary reason", map[string]any{
+		"severity": map[string]any{"type": "string", "enum": []string{"blocking", "minor"}},
+		"file":     field("string"), "line": field("integer"), "summary": field("string"),
+		"reason":  map[string]any{"type": "string", "description": "Required evidence: directly checked facts (file:line or quotes), their impact, and the violated requirement."},
+		"trigger": map[string]any{"type": "string", "description": "Required for blocking, optional for minor: the allowed input or situation and the steps that expose the defect."},
+		"fix":     map[string]any{"type": "string", "description": "Optional proposal: what change would close the finding. The implementer still states the cause in its own words."},
+		"rule":    field("string"), "reraises": field("integer"),
+	})
 	p := priorSchema()
-	return toolSchema("submit_review", "Finish review. Judge every prior finding exactly once; each unresolved finding must be reraised exactly once. changes_requested requires blocking findings; pass permits only minor findings; blocking needs rule.", "verdict findings summary prior", map[string]any{"verdict": map[string]any{"type": "string", "enum": []string{"pass", "changes_requested"}}, "findings": array(f), "summary": field("string"), "prior": array(p)})
+	return toolSchema("submit_review", "Finish review. Judge every prior finding exactly once; each unresolved finding must be reraised exactly once. changes_requested requires blocking findings; pass permits only minor findings; blocking needs rule and trigger.", "verdict findings summary prior", map[string]any{"verdict": map[string]any{"type": "string", "enum": []string{"pass", "changes_requested"}}, "findings": array(f), "summary": field("string"), "prior": array(p)})
 }
 
 func priorSchema() map[string]any {
