@@ -43,19 +43,10 @@ func saveKeys(path, object string, changes map[string]json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	values := map[string]json.RawMessage{}
-	if raw, ok := fields[object]; ok {
-		if err := json.Unmarshal(raw, &values); err != nil {
-			return err
-		}
-		if values == nil {
-			return fmt.Errorf("%s must be an object", object)
-		}
+	fields[object], err = replaceConfigMembers(fields[object], changes)
+	if err != nil {
+		return fmt.Errorf("%s: %w", object, err)
 	}
-	for key, value := range changes {
-		values[key] = value
-	}
-	fields[object] = rawConfig(values)
 	_, err = writeConfig(path, rawConfig(fields))
 	return err
 }

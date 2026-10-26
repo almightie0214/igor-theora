@@ -59,7 +59,8 @@ function rememberSettingsForm(tab) {
  state.settingsDrawn=state.settingsDrawnNode?settingsFormValues(live):[];
 }
 function paintSettings(data,force=false) {
- const tab=route?.split('/')[2]||'accounts';
+ const requested=route?.split('/')[2]||'accounts';
+ const tab=V.settingsMenus.some(([key])=>key===requested)?requested:'accounts';
  if(tab==='theme'&&$('theme-editor'))return;
  // A full redraw replaces the table the panel sits over, so the panel goes with it: nothing to return to.
  closeModelPanel(false);
@@ -110,17 +111,22 @@ async function loadCache() {
  }
 }
 async function loadJudgeModels() {
- if(route!=='/settings/accounts'||$('judge-mode')?.value!=='chat')return;
- const select=$('judge-chat-model'), current=select.value||select.dataset.current;
- const fill=()=>{if(select.isConnected){select.innerHTML=V.judgeModels(state.models,state.settings.accounts,current);select.value=current;}};
+ const form=$('judge-settings'),mode=$('judge-mode'),select=$('judge-chat-model'),note=$('judge-model-note');
+ if(!form||!mode||mode.value!=='chat'||!select||!note)return;
+ const active=()=>form.isConnected && $('judge-settings')===form && mode.value==='chat';
+ const fill=()=>{
+  if(!active())return;
+  const current=select.value;
+  select.innerHTML=V.judgeModels(state.models,state.settings.accounts,current);select.value=current;
+  note.textContent=t('연결된 계정의 모델만 고를 수 있습니다.');
+ };
  if(state.models){fill();return;}
- $('judge-model-note').textContent=t('목록 받는 중…');
+ note.textContent=t('목록 받는 중…');
  try {
   state.judgeModelsRequest??=get('/api/settings/models');
   state.models=await state.judgeModelsRequest;state.modelsRequested=true;state.settings.models=state.models;
   fill();
-  if(select.isConnected)$('judge-model-note').textContent=t('연결된 계정의 모델만 고를 수 있습니다.');
- }catch(error){if(!error.cancelled&&select.isConnected)$('judge-model-note').textContent=error.message;}
+ }catch(error){if(!error.cancelled&&active())note.textContent=error.message;}
  finally{state.judgeModelsRequest=null;}
 }
 function judgeModeFields() {

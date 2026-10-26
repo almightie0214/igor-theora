@@ -96,19 +96,17 @@ func encodeRoleChange(data []byte, name string, next, parent Role) ([]byte, erro
 			return nil, err
 		}
 	}
-	if values == nil {
-		values = make(map[string]json.RawMessage)
-	}
-	if rolesEqual(next, Role{}) || (values[name] == nil && (name == "maestro" || name == "briefer") && rolesEqual(next, parent)) {
-		delete(values, name)
-	} else {
-		value, err := json.Marshal(savedRole(next, parent))
+	changes := map[string]json.RawMessage{name: nil}
+	if !rolesEqual(next, Role{}) && !(values[name] == nil && (name == "maestro" || name == "briefer") && rolesEqual(next, parent)) {
+		changes[name], err = json.Marshal(savedRole(next, parent))
 		if err != nil {
 			return nil, err
 		}
-		values[name] = value
 	}
-	fields["roles"] = rawConfig(values)
+	fields["roles"], err = replaceConfigMembers(fields["roles"], changes)
+	if err != nil {
+		return nil, err
+	}
 	return rawConfig(fields), nil
 }
 
@@ -199,6 +197,38 @@ func inheritedRole(role, parent Role) map[string]json.RawMessage {
 		value["service_tier"] = json.RawMessage(`"default"`)
 	}
 	return value
+}
+
+func replaceConfigMembers(data []byte, changes map[string]json.RawMessage) ([]byte, error) {
+	if data == nil {
+		data = []byte("{}")
+	}
+	members, err := settingsMembers(data, func(key string) bool {
+		for name := range changes {
+			if strings.EqualFold(name, key) {
+				return false
+			}
+		}
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+	keys := make([]string, 0, len(changes))
+	for key, value := range changes {
+		if value != nil {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		name, err := json.Marshal(key)
+		if err != nil {
+			return nil, err
+		}
+		members = append(members, append(append(name, ':'), changes[key]...))
+	}
+	return append(append([]byte{'{'}, bytes.Join(members, []byte(","))...), '}'), nil
 }
 
 func rawConfig(fields map[string]json.RawMessage) []byte {

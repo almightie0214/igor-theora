@@ -120,7 +120,7 @@ async function openAccounts(){await move('/settings/accounts');await run('refres
 async function installSettings(){run(`
  const settingsFetch=fetch, settingsPosts=[], settingsReplies=[], settingsReads=[], settingsTimers=new Map();let settingsTimerID=0,settingsTick=0;
  setTimeout=(fn,ms)=>{const id=++settingsTimerID;settingsTimers.set(id,{fn,at:settingsTick+ms});return id;};clearTimeout=id=>settingsTimers.delete(id);
- let settingsHold=false,settingsRelease,settingsStatus=200,settingsRoleError='roles.implementer[0]: invalid model',settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease,cacheReads=[],cacheHold=false,cachePending=[],cacheFail=false,cacheEmpty=false,cacheSince='2026-10-20T00:00:00Z',cacheTag=0;
+ let settingsHold=false,settingsRelease,settingsStatus=200,settingsRoleError='roles.implementer[0]: invalid model',settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,modelsFail=false,settingsReadHold=false,settingsReadRelease,cacheReads=[],cacheHold=false,cachePending=[],cacheFail=false,cacheEmpty=false,cacheSince='2026-10-20T00:00:00Z',cacheTag=0;
  let measureHold=false,measureRelease,measureReply={};
  const measure={reply:value=>measureReply=value,hold:on=>{measureHold=on;}};
  // Each read carries the tag from when it started, so a test can tell which reply painted.
@@ -177,7 +177,7 @@ async function installSettings(){run(`
    return {ok:status===200,status,text:async()=>JSON.stringify(status===200?{revision:settingsServer.revision,roles:settingsServer.roles,roles_inherited:settingsServer.roles_inherited,...(url.pathname==='/judge/settings'?{judge:j}:{})}:{error:url.pathname==='/settings/roles'?settingsRoleError:'test refusal'})};
   }
   if(url.pathname==='/api/settings'){settingsReads.push(url.pathname+url.search);if(settingsReadHold)await new Promise(resolve=>settingsReadRelease=resolve);settingsJudgeState();return reply(settingsServer);}
-  if(url.pathname==='/api/settings/models'){modelsReads++;if(modelsHold)await new Promise(resolve=>modelsRelease=resolve);return reply(modelCatalog);}
+  if(url.pathname==='/api/settings/models'){const fail=modelsFail;modelsReads++;if(modelsHold)await new Promise(resolve=>modelsRelease=resolve);if(fail)throw new Error('model list unavailable');return reply(modelCatalog);}
   if(url.pathname==='/api/settings/cache'){
    const request={tag:cacheTag,fail:cacheFail,body:cacheServer(cacheTag)};cacheReads.push(url.search);
    if(cacheHold){cachePending.push(request);await new Promise(resolve=>request.release=resolve);}

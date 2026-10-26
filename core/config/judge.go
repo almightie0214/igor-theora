@@ -65,22 +65,20 @@ func SaveJudge(path string, judge Judge, revision string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	values := make(map[string]json.RawMessage)
-	if raw := fields["judge"]; raw != nil {
-		if err := json.Unmarshal(raw, &values); err != nil {
+	changes := map[string]json.RawMessage{"url": nil}
+	for key, value := range map[string]string{"provider": judge.Provider, "model": judge.Model, "url": judge.URL} {
+		if key == "url" && value == "" {
+			continue
+		}
+		changes[key], err = json.Marshal(value)
+		if err != nil {
 			return "", err
 		}
 	}
-	if values == nil {
-		values = make(map[string]json.RawMessage)
+	fields["judge"], err = replaceConfigMembers(fields["judge"], changes)
+	if err != nil {
+		return "", err
 	}
-	for key, value := range map[string]string{"provider": judge.Provider, "model": judge.Model, "url": judge.URL} {
-		values[key], _ = json.Marshal(value)
-	}
-	if judge.URL == "" {
-		delete(values, "url")
-	}
-	fields["judge"] = rawConfig(values)
 	return writeConfig(path, rawConfig(fields))
 }
 

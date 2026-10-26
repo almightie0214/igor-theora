@@ -130,3 +130,73 @@ console.log('PASS settings behavior: account states/escape, chip matrix, lazy mo
  await move('/settings/accounts');await run('refresh(true)');await flush();
  console.log('PASS settings menu: collapse names the current tab with all seven links, opening and Escape touch only the nav and return to the trigger, menu hits send nothing while a real edit saves once, a late settings reply keeps the tab and its edit, and a picked tab navigates, closes and names itself');
 }
+
+{
+ run('state.models=null;state.modelsRequested=false;modelsHold=true;modelsFail=false');
+ const before=run('modelsReads');await move('/settings');clearSent();
+ assert.equal(document.querySelector('.settings-body').dataset.settingsTab,'accounts');
+ choose('chat');await flush();
+ assert.equal(run('modelsReads'),before+1,'the default settings account form did not request chat models');
+ assert.match($('judge-model-note').textContent,/목록 받는 중/);
+ run('modelsHold=false;modelsRelease()');await flush();
+ const select=$('judge-chat-model'),sol=select.querySelector('option[value="codex:sol"]');
+ assert.ok(sol&&!sol.disabled,'the default settings account form did not offer the connected model');
+ assert.equal(select.querySelector('option[value="claude:a"]'),null,'a disconnected provider was offered');
+ select.value='codex:sol';dispatch('change',{target:select});judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ assert.deepEqual({...sent().at(-1).body,revision:'revision'},{mode:'chat',provider:'codex',model:'sol',revision:'revision'});
+
+ run('state.models=null;state.modelsRequested=false;modelsHold=true');
+ const reads=run('modelsReads');await move('/settings/accounts');
+ assert.equal(run('modelsReads'),reads+1,'the account route did not request the saved chat model');
+ const selected=$('judge-chat-model');assert.equal(selected.value,'codex:sol');
+ selected.value='';dispatch('change',{target:selected});selected.focus();clearSent();
+ run('modelsHold=false;modelsRelease()');await flush();
+ assert.equal(selected.value,'','a model reply restored a selection the user cleared');
+ assert.equal(document.activeElement,selected);assert.deepEqual(sent(),[]);
+ assert.ok(selected.querySelector('option[value="codex:extra"]'));
+ selected.value='codex:extra';dispatch('change',{target:selected});judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ assert.deepEqual({...sent().at(-1).body,revision:'revision'},{mode:'chat',provider:'codex',model:'extra',revision:'revision'});
+
+ run('state.models=null;state.modelsRequested=false;modelsHold=false');
+ const fallbackReads=run('modelsReads');await move('/settings/other');
+ assert.equal(document.querySelector('.settings-body').dataset.settingsTab,'accounts');
+ assert.equal(run('modelsReads'),fallbackReads+1,'an account fallback did not request its chat candidates');
+ assert.ok($('judge-chat-model').querySelector('option[value="codex:sol"]'));
+ const fallback=$('judge-chat-model');fallback.value='codex:sol';dispatch('change',{target:fallback});fallback.focus();clearSent();
+ run('settingsReadHold=true');const fallbackRead=run('refresh(true)');await flush();
+ run('settingsReadHold=false;settingsReadRelease()');await fallbackRead;await flush();
+ assert.ok($('judge-chat-model')===fallback,'a fallback account refresh replaced the edited form');
+ assert.equal(fallback.value,'codex:sol');assert.equal(document.activeElement,fallback);assert.deepEqual(sent(),[]);
+ run('state.models=null;state.modelsRequested=false');
+ const nonAccountReads=run('modelsReads');await move('/settings/execution');
+ assert.equal(run('modelsReads'),nonAccountReads,'an unrelated settings tab requested judge models');
+
+ run('modelsHold=true');await move('/settings');
+ const delayed=$('judge-chat-model');assert.match($('judge-model-note').textContent,/목록 받는 중/);
+ choose('local');const url=$('judge-url');url.value='http://127.0.0.1:8000/v1/systemone';url.focus();clearSent();
+ run('modelsHold=false;modelsRelease()');await flush();
+ assert.equal($('judge-url'),url);assert.equal(document.activeElement,url);assert.match(url.value,/127\.0\.0\.1/);
+ const cachedReads=run('modelsReads');choose('chat');await flush();
+ assert.equal(run('modelsReads'),cachedReads,'returning to chat ignored the completed catalog');
+ assert.equal($('judge-chat-model'),delayed);assert.equal(delayed.value,'codex:extra');
+ assert.match($('judge-model-note').textContent,/연결된 계정/);assert.deepEqual(sent(),[]);
+
+ choose('jev');$('judge-key-input').value='unfinished';
+ run('state.models=null;state.modelsRequested=false;modelsFail=true');
+ choose('chat');delayed.focus();await flush();
+ assert.match($('judge-model-note').textContent,/model list unavailable/);
+ assert.equal(delayed.value,'codex:extra');assert.equal(document.activeElement,delayed);assert.equal($('judge-key-input').value,'unfinished');
+ run('modelsFail=false');choose('local');choose('chat');await flush();
+ assert.match($('judge-model-note').textContent,/연결된 계정/);assert.equal(delayed.value,'codex:extra');assert.deepEqual(sent(),[]);
+
+ run('state.models=null;state.modelsRequested=false;modelsHold=true;modelsFail=true');
+ await move('/settings/other');const oldRelease=run('modelsRelease');
+ await move('/settings/execution');run('modelsFail=false');await move('/settings/accounts');
+ const latest=$('judge-chat-model');latest.focus();
+ run('modelsHold=false;modelsRelease()');await flush();
+ assert.ok(latest.querySelector('option[value="codex:extra"]'));assert.match($('judge-model-note').textContent,/연결된 계정/);
+ oldRelease();await flush();
+ assert.equal($('judge-chat-model'),latest);assert.equal(document.activeElement,latest);assert.equal(latest.value,'codex:extra');
+ assert.match($('judge-model-note').textContent,/연결된 계정/);assert.deepEqual(sent(),[]);
+ console.log('PASS judge model routes: default, explicit and fallback account forms use connected candidates; selection, focus, failures and late replies are kept across mode and tab changes');
+}

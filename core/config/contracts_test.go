@@ -25,6 +25,7 @@ func TestConfigParsing(t *testing.T) {
 		{"UnknownKeys", checkConfigUnknownKeys},
 		{"JudgeSettings", checkJudgeConfig},
 		{"SaveJudge", checkJudgeSave},
+		{"SaveJudgeKeyCase", checkJudgeKeyCase},
 		{"SaveJudgeRejected", checkJudgeSaveRejected},
 		{"CacheDefault", checkConfigCacheDefault},
 		{"CacheChatMinutes", checkConfigCacheChatMinutes},
@@ -222,6 +223,7 @@ func TestConfigWrites(t *testing.T) {
 		run  func(*testing.T)
 	}{
 		{"AmbiguousTopLevelKeys", checkAmbiguousTopLevelKeys},
+		{"FoldedUpdates", checkFoldedUpdates},
 		{"SaveRoleKeepsOtherKeys", checkSaveRoleKeepsOtherKeys},
 		{"SaveRoleConcurrent", checkSaveRoleConcurrent},
 		{"SaveRoleConflict", checkSaveRoleConflict},

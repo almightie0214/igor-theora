@@ -17,6 +17,7 @@ import (
 
 func caseConsoleJudgeKey(t *testing.T) {
 	t.Run("modes", caseConsoleJudgeModes)
+	t.Run("key_case", caseJudgeSettingsCase)
 	testHome(t)
 	_, _, c, h := writeConsole(t)
 	var hits atomic.Int32
@@ -160,6 +161,43 @@ func caseConsoleJudgeModes(t *testing.T) {
 	want := []string{"assistant_review", "assistant_detect", "uicheck"}
 	if j := card["judge"].(consoleRow); j["ready"] != true || !reflect.DeepEqual(j["unused"], want) {
 		t.Fatal("connected chat state", j)
+	}
+}
+
+func caseJudgeSettingsCase(t *testing.T) {
+	testHome(t)
+	project, _, c, h := writeConsole(t)
+	c.wakeEngine = func(string, string) {}
+	original := `{"judge":{"provider":"typesafe","model":"laya","URL":"http://localhost:8","usd_per_million_input":0.7,"monthly_usd_cap":3}}`
+	for _, row := range []struct{ mode, provider, model string }{
+		{"jev", "typesafe", "jev-preview"}, {"chat", "codex", "luna"},
+	} {
+		t.Run(row.mode, func(t *testing.T) {
+			writeTestFile(t, settingsPath(), original)
+			settings, err := consoleSettings(project)
+			designOK(t, err)
+			body := consoleRow{"mode": row.mode, "provider": row.provider, "model": row.model, "revision": settings["revision"]}
+			r := consolePost(h, "/judge/settings", string(mustJSON(t, body)))
+			if r.Code != 200 {
+				t.Fatal(r.Code, r.Body)
+			}
+			var result struct {
+				Judge struct {
+					Mode, Provider, Model, URL string
+				} `json:"judge"`
+			}
+			if err := json.Unmarshal(r.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			if result.Judge.Mode != row.mode || result.Judge.Provider != row.provider || result.Judge.Model != row.model || result.Judge.URL != "" {
+				t.Fatal("response kept the old server", result.Judge)
+			}
+			cfg, err := config.Load(projectConfigPath(project))
+			designOK(t, err)
+			if cfg.Judge.URL != "" || *cfg.Judge.USDPerMillionInput != .7 || cfg.Judge.MonthlyUSDCap != 3 {
+				t.Fatal("stored judge or prices changed", cfg.Judge)
+			}
+		})
 	}
 }
 
