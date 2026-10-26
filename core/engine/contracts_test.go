@@ -383,6 +383,9 @@ func TestCuratorDigest(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"CuratorCorrectsRejectedDigest", caseCuratorCorrectsRejectedDigest},
 		{"CuratorPublicationFailureKeepsDigest", caseCuratorPublicationFailureKeepsDigest},
+		{"CuratorWaitsForRebuild", caseCuratorWaitsForRebuild},
+		{"CuratorStartsAfterRestart", caseCuratorStartsAfterRestart},
+		{"CuratorSkipsFailedBatch", caseCuratorSkipsFailedBatch},
 	})
 }
 

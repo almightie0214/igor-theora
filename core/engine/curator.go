@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -45,8 +46,8 @@ func (e *Engine) checkCurator(ctx context.Context) error {
 	if (s.Roles.Curator.Provider == "" && len(s.Roles.Curator.Fallback) == 0) || !e.canStart() {
 		return nil
 	}
-	// A merged-tree gate may hold this mutex for minutes; do not block completion or admission on the lessons snapshot.
-	if !e.mergeMu.TryLock() {
+	// Keep the signal across rebuilds and a merged-tree gate's potentially long-held mutex.
+	if e.building != nil || e.switching != nil || (e.deps.Switch != nil && e.deps.Switch.Pending()) || !e.mergeMu.TryLock() {
 		select {
 		case e.curateDue <- struct{}{}:
 		default:
@@ -62,13 +63,18 @@ func (e *Engine) checkCurator(ctx context.Context) error {
 	if len(batch.pairs) < curatorMinPairs {
 		return nil
 	}
+	return e.startCurator(ctx, batch, s)
+}
+
+func (e *Engine) startCurator(ctx context.Context, batch curatorBatch, s Settings) error {
 	a := &attemptState{task: batch.task, stage: "curate", worktree: e.deps.ProjectPath}
+	var err error
 	a.runID, err = e.deps.Store.StartRun(ctx, store.Run{GoalID: a.task.GoalID, TaskID: a.task.ID,
 		Stage: "curate", StartedAt: e.deps.Clock.Now()})
 	if err != nil {
 		return err
 	}
-	if err := e.writeNote(ctx, a.runID, map[string]string{"material": batch.material}); err != nil {
+	if err := e.writeNote(ctx, a.runID, map[string]any{"material": batch.material, "through": batch.through}); err != nil {
 		return errors.Join(err, e.closeStage(ctx, a, err, ""))
 	}
 	e.startBackground(ctx, &e.curator, &backgroundJob{runID: a.runID}, func(workCtx context.Context) error {
@@ -86,56 +92,86 @@ func (e *Engine) curatorInput(ctx context.Context) (curatorBatch, error) {
 	if err != nil {
 		return curatorBatch{}, err
 	}
-	if len(implementer.pairs) < curatorMinPairs {
-		return reviewer, nil
-	}
-	if len(reviewer.pairs) < curatorMinPairs {
-		return implementer, nil
-	}
-	last, err := e.lastCuratorMaterial(ctx)
+	last, recent, err := e.curatorHistory(ctx)
 	if err != nil {
 		return curatorBatch{}, err
 	}
-	if last == "implementer" {
-		return reviewer, nil
+	var eligible []curatorBatch
+	for _, batch := range []curatorBatch{implementer, reviewer} {
+		prior := recent[batch.material]
+		if len(batch.pairs) >= curatorMinPairs && !(prior.failed && prior.Through == batch.through) {
+			eligible = append(eligible, batch)
+		}
 	}
-	return implementer, nil
+	if len(eligible) == 0 {
+		return curatorBatch{}, nil
+	}
+	if len(eligible) == 2 && last == "implementer" {
+		return eligible[1], nil
+	}
+	return eligible[0], nil
 }
 
-func (e *Engine) lastCuratorMaterial(ctx context.Context) (string, error) {
+type curatorRecord struct {
+	Material string `json:"material"`
+	Through  int    `json:"through"`
+	failed   bool
+}
+
+func (e *Engine) curatorHistory(ctx context.Context) (string, map[string]curatorRecord, error) {
 	tasks, _, err := e.graph(ctx)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	var last store.Run
+	var runs []store.Run
 	for _, task := range tasks {
-		run, err := e.deps.Store.LastRun(ctx, ref(task), "curate")
-		if errors.Is(err, store.ErrRunNotFound) {
-			continue
-		}
+		rows, err := e.deps.Store.Runs(ctx, ref(task), nil)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
-		if run.ID > last.ID {
-			last = run
+		for _, run := range rows {
+			if run.Stage == "curate" {
+				runs = append(runs, run)
+			}
 		}
 	}
-	if last.ID == 0 {
-		return "", nil
+	sort.Slice(runs, func(i, j int) bool { return runs[i].ID > runs[j].ID })
+	last := ""
+	recent := map[string]curatorRecord{}
+	for _, run := range runs {
+		note, err := e.curatorRunNote(ctx, run.ID)
+		if err != nil {
+			return "", nil, err
+		}
+		if last == "" {
+			last = note.Material
+		}
+		if _, found := recent[note.Material]; !found {
+			note.failed = run.Status == "failed"
+			recent[note.Material] = note
+		}
+		if len(recent) == 2 {
+			break
+		}
 	}
-	events, err := e.deps.Store.Events(ctx, last.ID)
+	return last, recent, nil
+}
+
+func (e *Engine) curatorRunNote(ctx context.Context, runID int64) (curatorRecord, error) {
+	events, err := e.deps.Store.Events(ctx, runID)
 	if err != nil {
-		return "", err
+		return curatorRecord{}, err
 	}
 	for _, event := range events {
-		var note struct {
-			Material string `json:"material"`
-		}
-		if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Material != "" {
-			return note.Material, nil
+		var note curatorRecord
+		if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && (note.Material != "" || note.Through != 0) {
+			if note.Material == "" {
+				note.Material = "implementer"
+			}
+			return note, nil
 		}
 	}
-	return "implementer", nil
+	return curatorRecord{Material: "implementer"}, nil
 }
 
 func (e *Engine) curatorDirectory(ctx context.Context, dir, material string) (curatorBatch, error) {
@@ -226,5 +262,6 @@ func (e *Engine) resetCurator(ctx context.Context) error {
 			}
 		}
 	}
+	e.lessonsDue()
 	return nil
 }

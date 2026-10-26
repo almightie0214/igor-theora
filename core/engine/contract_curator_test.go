@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -234,6 +235,235 @@ func checkCuratorAlternation(t *testing.T, outcome string) {
 	if len(runs) != 2 || runs[1].Status != "succeeded" || lessonFile(t, f, "reviewer/digest.md") != digestText(through, "Reviewer digest") {
 		t.Fatalf("other material did not follow first batch: %+v; %s", runs, f.log.String())
 	}
+}
+
+func caseCuratorWaitsForRebuild(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"building", "switching", "host pending"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			f := newCurator(t)
+			seedCurator(f, 20)
+			host := &testSwitch{}
+			f.e.deps.Switch = host
+			switch state {
+			case "building":
+				f.e.building = &buildJob{done: make(chan buildOutcome, 1)}
+			case "switching":
+				f.e.switching = &buildReady{since: f.clock.Now()}
+			default:
+				host.pending = true
+			}
+			f.e.lessonsDue()
+			f.tick()
+			runs, due := len(curateRuns(t, f)), len(f.e.curateDue)
+			f.e.building, f.e.switching, host.pending = nil, nil, false
+			if runs != 0 || due != 1 {
+				t.Fatalf("curator not deferred: runs=%d due=%d", runs, due)
+			}
+			f.tick()
+			waitCurator(t, f)
+			assertCuratorRun(t, f, 1, "succeeded", "implementer", 20)
+		})
+	}
+	t.Run("merge starts build before curate", checkCuratorMergeBuild)
+	t.Run("running curator permits switch", checkCuratorSwitch)
+}
+
+func checkCuratorMergeBuild(t *testing.T) {
+	t.Parallel()
+	f := newCurator(t)
+	enableBuild(f)
+	f.e.reset = true
+	if err := f.e.initRebuild(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	candidate := f.commit(map[string]string{"core/change.go": "new source\n"})
+	seedCurator(f, 20)
+	a := &attemptState{task: f.task("t1"), base: f.base, candidate: candidate}
+	a.task.Attempt = 1
+	if err := f.e.stage(f.ctx, a, "merge", func() error { return f.e.merge(f.ctx, a) }); err != nil || a.merged != candidate {
+		t.Fatalf("merge source change: merged=%s error=%v", a.merged, err)
+	}
+	f.tick()
+	if f.e.building == nil || len(curateRuns(t, f)) != 0 || len(f.e.curateDue) != 1 {
+		t.Fatalf("merge tick opened curate before build: %+v; %s", curateRuns(t, f), f.log.String())
+	}
+	awaitBuild(f, f.e.building)
+	if err := f.e.collectBuild(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.e.switching, f.e.buildOn = nil, false
+	f.tick()
+	waitCurator(t, f)
+	assertCuratorRun(t, f, 1, "succeeded", "implementer", 20)
+}
+
+func checkCuratorSwitch(t *testing.T) {
+	t.Parallel()
+	f := newCurator(t)
+	seedCurator(f, 20)
+	entered, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	f.provider.set("t1/curator", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		close(entered)
+		select {
+		case <-release:
+			return digestReply(digestText("20", "Digest")), nil
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+	})
+	f.e.lessonsDue()
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	if safe, err := f.e.canSwitchJobs(f.ctx); err != nil || !safe {
+		t.Fatalf("curator blocked replacement: safe=%t err=%v", safe, err)
+	}
+}
+
+func caseCuratorStartsAfterRestart(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"interrupted", "deferred"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			f := newCurator(t)
+			seedCurator(f, 20)
+			before := 0
+			if state == "interrupted" {
+				entered := make(chan struct{})
+				f.provider.set("t1/curator", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+					if n > 0 {
+						return digestReply(digestText("20", "Restarted digest")), nil
+					}
+					close(entered)
+					<-ctx.Done()
+					return codex.Response{}, ctx.Err()
+				})
+				f.e.lessonsDue()
+				f.tick()
+				awaitSignal(t, f.waitCtx, entered)
+				f.e.curator.cancel()
+				waitCurator(t, f)
+				assertCuratorRun(t, f, 1, "interrupted", "implementer", 20)
+				before = 1
+			} else {
+				f.e.deps.Switch = &testSwitch{pending: true}
+				f.e.lessonsDue()
+				f.tick()
+				if len(curateRuns(t, f)) != 0 || len(f.e.curateDue) != 1 {
+					t.Fatal("notification was not deferred before restart")
+				}
+			}
+			f.e = New(f.deps)
+			f.tick()
+			if !f.e.reset {
+				t.Fatal("restart did not pass through reset")
+			}
+			waitCurator(t, f)
+			assertCuratorRun(t, f, before+1, "succeeded", "implementer", 20)
+			for i := 0; i < 3; i++ {
+				f.tick()
+			}
+			assertCuratorRun(t, f, before+1, "succeeded", "implementer", 20)
+		})
+	}
+}
+
+func caseCuratorSkipsFailedBatch(t *testing.T) {
+	t.Parallel()
+	t.Run("per-material failed batch", checkCuratorFailedMaterial)
+	t.Run("old note without through", func(t *testing.T) {
+		t.Parallel()
+		f := newCurator(t)
+		seedCurator(f, 20)
+		run, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "curate", StartedAt: f.clock.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.db.AppendEvent(f.ctx, run, "note", `{"material":"implementer"}`, f.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.db.FinishRun(f.ctx, run, "failed", graph.NoSubmit, "", store.Usage{}, f.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+		f.e = New(f.deps)
+		f.tick()
+		waitCurator(t, f)
+		assertCuratorRun(t, f, 2, "succeeded", "implementer", 20)
+	})
+}
+
+func checkCuratorFailedMaterial(t *testing.T) {
+	t.Parallel()
+	f := newCurator(t)
+	seedCurator(f, 20)
+	appendReviewerBatch(f, "D", 1, 20)
+	f.provider.set("t1/curator", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return codex.Response{}, fmt.Errorf("digest failed")
+		}
+		through, _, _ := strings.Cut(packetValue(req.Items[0].Text, "New through: "), " ")
+		return digestReply(digestText(through, "Digest")), nil
+	})
+	f.tick()
+	waitCurator(t, f)
+	assertCuratorRun(t, f, 1, "failed", "implementer", 20)
+	f.e = New(f.deps)
+	f.tick()
+	waitCurator(t, f)
+	assertCuratorRun(t, f, 2, "succeeded", "reviewer", 20)
+	for i := 0; i < 3; i++ {
+		f.tick()
+		assertCuratorRun(t, f, 2, "succeeded", "reviewer", 20)
+	}
+	f.e = New(f.deps)
+	for i := 0; i < 3; i++ {
+		f.tick()
+		assertCuratorRun(t, f, 2, "succeeded", "reviewer", 20)
+	}
+	appendReviewerBatch(f, "D", 21, 40)
+	f.tick()
+	waitCurator(t, f)
+	assertCuratorRun(t, f, 3, "succeeded", "reviewer", 40)
+	seedCurator(f, 21)
+	f.e.lessonsDue()
+	f.tick()
+	waitCurator(t, f)
+	assertCuratorRun(t, f, 4, "succeeded", "implementer", 21)
+}
+
+func assertCuratorRun(t *testing.T, f *fixture, count int, status, material string, through int) {
+	runs := curateRuns(t, f)
+	if len(runs) != count || runs[len(runs)-1].Status != status {
+		t.Fatalf("curate runs: %+v; want %d runs ending %s; %s", runs, count, status, f.log.String())
+	}
+	if status == "succeeded" {
+		path := "digest.md"
+		if material == "reviewer" {
+			path = "reviewer/digest.md"
+		}
+		if text := lessonFile(t, f, path); !strings.HasPrefix(text, fmt.Sprintf("<!-- theora-lessons through=%d -->\n", through)) {
+			t.Fatalf("digest did not advance to %d: %s", through, text)
+		}
+	}
+	events, err := f.db.Events(f.ctx, runs[len(runs)-1].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events {
+		if event.Kind != "note" {
+			continue
+		}
+		var note map[string]any
+		if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
+			t.Fatal(err)
+		}
+		if note["material"] == material && note["through"] == float64(through) {
+			return
+		}
+	}
+	t.Fatalf("run %d missing one note with material=%s through=%d: %+v", runs[len(runs)-1].ID, material, through, events)
 }
 
 func badDigest(mode string) string {

@@ -62,10 +62,10 @@ func (e *Engine) schedule(ctx context.Context) error {
 	if _, err := e.syncGoalDesigns(ctx); err != nil {
 		return err
 	}
-	if err := e.checkCurator(ctx); err != nil {
+	if err := e.checkRebuild(ctx); err != nil {
 		return err
 	}
-	if err := e.checkRebuild(ctx); err != nil {
+	if err := e.checkCurator(ctx); err != nil {
 		return err
 	}
 	if e.switching != nil || (e.deps.Switch != nil && e.deps.Switch.Pending()) {
