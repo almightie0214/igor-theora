@@ -6,7 +6,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 ### 10.1 명령과 인자
 
-기본 프로젝트는 cwd이며 `--project <path>`로 바꾼다. `.theora/config/theora.json`을 읽는 명령과 달리 `project add`·`project list`·`project remove`·`project rename`·`project path`·`run`·`login`·`logout`·`version`·`gate`·`uicheck`는 프로젝트 설정 없이 동작한다. `run`은 cwd·프로젝트 설정과 무관하게 홈의 단일 엔진을 켠다. 로그인·로그아웃은 프로젝트 밖에서도 홈 `~/.theora/config`에 자격을 쓰고 홈 엔진 endpoint에 wake를 보낸다. `events compact`는 대상 DB를 직접 열며, DB가 없으면 새로 만들지 않고 exit 1이다. 명령에 맞지 않는 플래그·인자 수는 exit 2다 (`cmd/theora/main.go`의 `dispatch`, `validateArguments`, `flagAllowed`).
+기본 프로젝트는 cwd이며 `--project <path>`로 바꾼다. `.theora/config/theora.json`을 읽는 명령과 달리 `project add`·`project list`·`project remove`·`project rename`·`project path`·`run`·`login`·`logout`·`window`·`version`·`gate`·`uicheck`는 프로젝트 설정 없이 동작한다. `run`은 cwd·프로젝트 설정과 무관하게 홈의 단일 엔진을 켠다. 로그인·로그아웃은 프로젝트 밖에서도 홈 `~/.theora/config`에 자격을 쓰고 홈 엔진 endpoint에 wake를 보낸다. `events compact`는 대상 DB를 직접 열며, DB가 없으면 새로 만들지 않고 exit 1이다. 명령에 맞지 않는 플래그·인자 수는 exit 2다 (`cmd/theora/main.go`의 `dispatch`, `validateArguments`, `flagAllowed`).
 
 **인자 없는 Windows 실행.** 프로젝트 설정·cwd와 무관하게 앱을 연다. 자기 프로세스만 붙은 콘솔(더블클릭)이면 숨기고 연결은 유지하여 자식이 물려받게 하며, 터미널에서 실행했으면 숨기지 않는다. 다른 OS는 사용법 오류 exit 2다. 나머지 시작 실패는 현재 언어의 안내 대화상자와 exit 1로 알린다.
 
@@ -15,7 +15,15 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 3. 공유 `127.0.0.1:7470`의 `/run`에서 200과 `Theora-Execution-Control: 1`을 확인한다. 지원 UI가 있으면 시작 프로젝트가 달라도 재사용한다. `Theora-Binary`가 자기 실행 경로와 다르면 그 경로를 담은 종료·재실행 안내 후 끝내며 엔진 요청·창 열기는 하지 않는다. 경로는 symlink를 해소한 절대 경로로 Windows에서 대소문자를 무시해 비교하고, 헤더가 없는 UI는 재사용한다. 알 수 없는 서비스가 포트를 쓰면 안내하고 아무것도 띄우지 않는다.
 4. UI가 없으면 자기 실행 파일의 `ui --project <시작 프로젝트>`를 숨은 새 콘솔로 한 번 띄운다(환경·cwd·로그는 §15.6). 지원 응답까지 15초 기다리고, 넘기면 `ui.log` 경로를 안내하며 엔진 요청은 하지 않는다.
 5. `/api/projects`의 홈 엔진 관측이 명시적 `stopped`로 확인되면 본문 `{}`와 Origin `http://127.0.0.1:7470`으로 `POST /engine/start`를 한 번 보낸다. 409(이미 켜짐)도 성공이다. HTTP 200만으로 관측 성공을 판단하지 않는다. 엔진 관측 행의 오류·알 수 없는 상태 또는 유효한 관측 부재는 진단과 exit 1로 끝내며 엔진 요청·창 열기를 하지 않는다. 관측 부재에서는 응답에 실린 출처·등록 목록의 읽기 진단을 유지한다. 다른 출처를 읽지 못했어도 유효한 홈 관측이 있으면 그 상태를 사용한다. `running`·`restarting`이면 시작 요청 없이 창만 연다. 플래그 없는 냉기동이 선택·자동시작을 비우므로 Task는 시작하지 않는다(§15.1의 냉기동과 §15.2의 빠른 실패 수정 Goal 정책은 유지한다).
-6. 기존 브라우저 탐색이 고른 Chrome·Edge의 현재 프로필에 콘솔 앱이 설치돼 있으면 `--profile-directory=<현재 프로필> --app-id=<앱 id>`로, 아니면 `--app=http://127.0.0.1:7470/`로 띄운다. 트레이의 앱 열기도 같은 경계를 쓴다. 사용자 데이터 루트는 `os.UserCacheDir()`이며 실행 파일 이름(대소문자 무시)이 `msedge.exe`면 `Microsoft/Edge/User Data`, `chrome.exe`면 `Google/Chrome/User Data`를 읽는다. 현재 프로필은 그 아래 `Local State`의 `profile.last_used`이고 파일·키가 없거나 값이 비면 `Default`다. 그 프로필의 `Web Applications/Manifest Resources/<앱 id>` 디렉터리만 설치로 판단하며 다른 프로필은 훑지 않는다. 앱 id는 고정 manifest id `http://127.0.0.1:7470/`를 SHA-256 두 번 해시한 앞 16바이트의 각 반바이트를 `a-p`로 바꾼 32글자다. 경로 부재·미지원 브라우저는 미설치이고, 그 밖의 읽기·JSON·stat 오류는 `read installed app: %w`로 감싸 창 없이 시작 실패로 알린다. 보통 Start 뒤 Release하여 실행기·UI가 끝나도 창은 남는다. 브라우저가 없으면 설치 안내와 exit 1, 성공은 exit 0이다.
+6. 확인한 홈 바이너리를 `["window"]` 인자로 한 번 띄워 WebView2 자체 창을 연다. 트레이의 `콘솔 열기`는 `binaryEntry()`의 진입 바이너리에 같은 인자를 준다. 두 경로 모두 `startAppWindow`로 Start 뒤 Release하여 실행기·UI가 끝나도 창은 남는다. 시작 실패는 안내와 exit 1, 성공은 exit 0이다. 브라우저 프로필·설치된 앱 id를 찾지 않으며, 포털 로그인의 브라우저 탐색은 별개로 유지한다.
+
+**자체 앱 창.** `theora window`는 인자·플래그 없이 Windows 기본 제목 표시줄을 가진 `Theora` 창을 연다. 프로젝트 설정·엔진·UI 잠금·DB를 건드리지 않는 별도 프로세스여서 UI 재시작·판본 교체에도 남아 콘솔의 기존 재연결·새로고침을 따른다. 클래스 `TheoraWindow`의 창이 있으면 최소화돼 있을 때 복원하고 전면 전환을 요청한 뒤 exit 0한다. Windows가 전면 전환을 거부하면 작업 표시줄의 창 단추를 깜빡여 알린다. 거의 동시 실행의 중복 창을 막는 잠금은 두지 않는다. 첫 창은 1280×800, 위치는 Windows 기본값이며 내장 Theora 아이콘을 쓴다. 크기·위치는 기억하지 않는다. 사용자 데이터는 홈 `data/webview`에 두며 브라우저 저장소의 화면 설정을 옮기지 않는다. 닫기는 창만 끝내며, 트레이 `종료`는 UI·엔진만 끄므로 창은 남는다.
+
+첫 주소는 `http://127.0.0.1:7470/`다. scheme이 `http`이고 host가 정확히 `127.0.0.1:7470`인 주소만 창 안에서 이동한다. 그 밖의 http·https는 탐색을 취소하고 기본 브라우저로 열며, 다른 scheme·해석 실패는 취소한다. 새 창 요청은 언제나 처리 완료로 표시해 추가 WebView 창을 만들지 않고, 안쪽 주소는 현재 창에서, 바깥 http·https는 기본 브라우저에서 연다. 직접 실행한 `window`는 UI가 없어도 창을 열고 WebView2 연결 오류 화면을 보이며 재시도·대기를 만들지 않는다.
+
+WebView2 런타임 판본이 없거나 창 끌기용 Settings9 설정을 지원하지 않으면 현재 언어의 `WebView2 런타임이 필요합니다: %s` 대화상자에 `https://go.microsoft.com/fwlink/p/?LinkId=2124703`을 알려 주고 exit 1한다. 런타임을 자동 설치하거나 브라우저 창으로 대신 열지 않는다. 나머지 준비 실패(환경·컨트롤러·webview·처리기 등록·완료 콜백 HRESULT 실패 포함)는 `앱 창 오류: %v` 안내와 exit 1이다. 이벤트 처리 중 인자 읽기·비문자열 메시지·알 수 없는 명령·기본 브라우저 열기의 실패는 stderr 한 줄과 그 이벤트 버림으로 끝내며 창 종료나 대화상자를 부르지 않는다. 창은 페이지의 메시지를 읽고 버리므로 페이지가 창을 제어하지 않는다. 주 스레드·플랫폼 경계는 §3.2를 따른다. 다른 OS의 `window`는 인자 없는 실행과 같은 미지원 오류와 exit 2다.
+
+COM vtable 호출은 호스트의 `com` 하나가 소유하며 `//go:uintptrescapes`로 호출 인자의 Go 메모리를 살려 둔다. 포인터의 uintptr 변환은 호출식 안에서만 하고, 비동기 처리기와 그 vtable은 힙에 만들어 창 수명 동안 Go 참조를 유지한다. 환경·컨트롤러·webview는 호스트의 AddRef를 붙들고, 설정·Settings9 출력 참조는 사용 뒤 Release하며 반환 문자열은 변환 직후 CoTaskMemFree한다. `WM_DESTROY`는 컨트롤러 Close와 보관 참조 Release 뒤 메시지 루프를 끝낸다.
 
 **홈 설치·판본 게시.** 홈 바이너리는 `config.HomeDir()`의 `theora.exe`다. 자기 실행 파일과 기존 홈 바이너리를 모두 `gitops.PhysicalPath`로 절대·물리 경로로 정규화하여 비교하고, 같으면 설치를 건너뛴다. 홈 또는 `.theora`의 디렉터리 링크·junction도 해소하므로 홈 실행기를 다시 띄우는 반복이 생기지 않는다. 홈 바이너리 부재만 첫 설치로 처리하며 다른 경로 해석 오류는 시작 실패로 알린다. 실행 중인 프로세스를 끄거나 홈 바이너리를 덮어쓰지 않는다.
 
@@ -27,7 +35,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 | 명령 | 동작 |
 | --- | --- |
-| `theora` (인자 없음) | Windows에서 홈 설치·판본 게시·바로가기 생성 뒤 공유 UI 재사용·기동, 꺼진 홈 엔진 냉기동, 콘솔 앱 창 열기 |
+| `theora` (인자 없음) | Windows에서 홈 설치·판본 게시·바로가기 생성 뒤 공유 UI 재사용·기동, 꺼진 홈 엔진 냉기동, WebView2 자체 창 열기 |
 | `theora project add <path> [--name <이름>] [--clone <주소>] [--branch <이름> [--new-branch]]` | 프로젝트 검증·없는 것 생성(clone 포함)·설정·DB·목록 등록 (§10.2) |
 | `theora project list` | 홈 `.theora/projects.json`의 이름·Goal 접두·경로·설정의 브랜치·설정 파일 존재 여부·사용 중 이유 출력 |
 | `theora project remove <이름>` | 목록에서만 제거하고 홈 엔진을 깨움. 그 프로젝트 UI가 사용 중이면 exit 2 (§10.2) |
@@ -57,6 +65,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 | `theora usage [goal]` | Goal별 또는 지정 Goal의 Task별 토큰 집계. run 없는 예약 Goal은 제외 (§5) |
 | `theora retro metrics [--since 7d\|36h] [--json]` | store 운영 지표와 현재 작업 트리의 중복 코드 지표. 이름순 이름·값·근거 run 표 또는 JSON (§12) |
 | `theora retro attempts [--since 7d\|36h] [--json]` | 실행 단위 attempt 장부 (§10.7) |
+| `theora window` | Windows에서 WebView2 자체 콘솔 창 열기·기존 창 전면 전환. UI·엔진은 시작하지 않으며 인자·플래그는 받지 않음 |
 | `theora ui` | `127.0.0.1:7470`의 공유 콘솔·Telegram. 엔진과 별개 프로세스, Ctrl+C로 종료 (§15·§18·§19) |
 | `theora ui stop` | HTTP 종료 요청과 제한된 pid 종료 경로 (§15) |
 | `theora gate [--all]` | 현재 tree의 gate 실행. exit 0은 그 정의의 검사 통과이며, 정의가 없으면 검사 없음. 상세는 [§6](06-gate.md) |

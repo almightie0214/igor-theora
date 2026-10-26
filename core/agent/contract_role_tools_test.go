@@ -30,6 +30,8 @@ func TestRoleTools(t *testing.T) {
 		{"CheckerRun", checkCheckerRun},
 		{"CheckerSubmission", checkCheckerSubmission},
 		{"ReviewerHasNoWriteOrRunTools", checkReviewerHasNoWriteOrRunTools},
+		{"DesignerNewChat", checkDesignerNewChat},
+		{"DesignerNewChatArguments", checkDesignerNewChatArguments},
 		{"hidden lane tools", checkHiddenLaneTools},
 		{"look input boundary", checkLookInputBoundary},
 		{"look image lifetime", checkLookImageLifetime},
@@ -120,6 +122,49 @@ func checkLibrarianInvalidSubmission(t *testing.T) {
 	l := loop{}
 	if done, out, _ := l.wikiCall(call("submit_wiki", `{"summary":"ok"}`)); done || !strings.HasPrefix(out, "tool_error:") {
 		t.Fatalf("missing validator: done=%v out=%s", done, out)
+	}
+}
+
+func checkDesignerNewChat(t *testing.T) {
+	s, p := testSpec(t, response(call("reply", `{"text":"done"}`)))
+	s.Role = "designer"
+	if _, err := Run(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range p.requests[0].Tools {
+		if tool.Name != "new_chat" {
+			continue
+		}
+		var schema struct {
+			Required   []string `json:"required"`
+			Properties map[string]struct {
+				Type  string `json:"type"`
+				Items struct {
+					Type string `json:"type"`
+				} `json:"items"`
+			} `json:"properties"`
+		}
+		if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(schema.Required, []string{"text"}) || schema.Properties["text"].Type != "string" || schema.Properties["attachments"].Type != "array" || schema.Properties["attachments"].Items.Type != "string" {
+			t.Fatalf("new_chat schema: %s", tool.Parameters)
+		}
+		return
+	}
+	t.Fatal("designer did not advertise new_chat")
+}
+
+func checkDesignerNewChatArguments(t *testing.T) {
+	l := newAssistantLoop(t, t.TempDir())
+	l.spec.Design = &draftRecorder{out: "unexpected"}
+	for _, raw := range []string{`{}`, `null`, `{"text":null}`, `{"text":" "}`, `{"text":4}`, `{"text":"topic","extra":1}`, `{"text":"topic"} {}`, `{"text":"topic","attachments":"memo.txt"}`, `{"text":"topic","attachments":[4]}`, `{"text":"topic","attachments":[null]}`, `{"text":"topic","attachments":null}`} {
+		t.Run(raw, func(t *testing.T) {
+			done, out, err := l.assistantCall(t.Context(), call("new_chat", raw))
+			if err != nil || done || !strings.HasPrefix(out, "tool_error: ") || strings.Contains(out, "extra") {
+				t.Fatalf("invalid new_chat: done=%v out=%q err=%v", done, out, err)
+			}
+		})
 	}
 }
 
