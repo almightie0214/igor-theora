@@ -327,6 +327,8 @@ librarian은 프로젝트 지식을 `docs/wiki/`의 Markdown 페이지로 쓰는
 
 `submit_wiki` 콜백은 base를 detached checkout한 직후 모델 실행 전에 읽은 파일 종류·원문 맵을 고정하고, 제출 때 같은 worktree를 다시 읽어 아래 검사를 수행한다. Git blob과 checkout은 줄바꿈·checkout filter 때문에 표현이 다를 수 있으므로 두 비교 입력 모두 checkout 바이트를 쓴다. 금지 파일을 정규화하거나 검사에서 빼지 않아 사람 파일과 기존 `.gitignore`의 실제 변경은 그대로 거부한다. 통과한 제출만 `CommitWiki`로 빈 변경도 `Wiki <run id>` commit으로 만들고 sha를 `wiki_commit` note에 남긴 뒤 run을 성공으로 닫는다. gate와 독립 리뷰는 이 문서 commit에 적용하지 않는다. 모델은 제출까지 맡으며 commit 생성·게시 판단은 엔진 책임이다. worker 종료 시 위키 worktree를 지우고 reset은 남은 running run을 interrupted로 닫아 재요청 가능하게 한다. 성공 commit은 게시 대기로 유지하며 그 자체는 main 처리 완료가 아니다.
 
+게시에는 모델을 다시 부르지 않는다. 엔진은 ancillary 실행이 허용된 tick의 설계 발행 다음에 merge 잠금 안에서 가장 최근 미완료 성공 commit을 새 main 위로 cherry-pick해 직접 게시하거나 run별 위키 PR을 갱신한다(§9.4). 사서 역할을 꺼도 이미 만든 commit의 게시는 계속한다. PR 대기와 게시 재시도는 새 사서 run이나 실패 횟수를 만들지 않으며, `wiki_head` note는 열린 PR 재사용을 위한 게시 head일 뿐 처리 완료 표식이 아니다. 충돌은 `wiki_dropped` note로 버리고 같은 Goal을 새 run 대상에 돌려놓는다. 재시작도 note와 main의 Git 이력으로 게시 중·처리 완료를 다시 계산하므로 이미 main에 들어간 요청을 재생성하지 않는다.
+
 #### 페이지와 작성
 
 사서는 설계의 결과·이유·하지 않기로 한 것, 코드의 폴더·패키지·주요 타입·함수 책임과 의존, 리뷰 지적과 수정 쌍을 서로 연결한다. 페이지는 현재 상태와 이유를 쓰며 옛 동작은 지우고 근거 파일 경로를 본문에 남긴다. 구축에서는 저장소 전체와 발행 설계 `docs/design/`를 훑어 첫 목차와 페이지를 만들고, 갱신에서는 대상 Goal의 설계·바뀐 코드·관련 페이지와 정리 목록을 읽어 고친다. 위키가 코드와 다르면 코드가 맞다.
