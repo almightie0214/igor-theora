@@ -98,7 +98,7 @@ func compareListRow(goal compareListGoal, ledger []store.AttemptRow) consoleRow 
 	}
 	summary := []consoleRow{}
 	for _, arm := range compareSummaries(names, ledger) {
-		summary = append(summary, consoleRow{"arm": arm.Arm, "n": arm.N, "passed": arm.Passed})
+		summary = append(summary, consoleRow{"arm": arm.Arm, "n": arm.N, "passed": arm.Passed, "grade_passed": arm.GradePassed})
 	}
 	return consoleRow{"id": strings.TrimPrefix(goal.goal.ID, "theora-compare-"), "goal": goal.goal.ID, "title": goal.goal.Title, "created_at": goal.created, "arms": goal.index.arms, "pairs": len(goal.index.pairs), "tasks": goal.index.counts, "summary": summary}
 }

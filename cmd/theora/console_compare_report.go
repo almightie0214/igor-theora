@@ -51,7 +51,7 @@ func consoleCompareReport(ctx context.Context, s *store.Store, id string, now ti
 		names = append(names, arm["name"].(string))
 	}
 	summary := compareSummaries(names, ledger)
-	return consoleRow{"id": id, "goal": goal.ID, "goal_seq": goal.Seq, "created_at": created, "stopped": goal.Stopped, "arms": index.arms, "tasks": index.counts, "summary": summary, "pairs": pairs, "pairs_total": len(pairs), "rule": compareRule(summary, len(pairs))}, nil
+	return consoleRow{"id": id, "goal": goal.ID, "goal_seq": goal.Seq, "created_at": created, "stopped": goal.Stopped, "arms": index.arms, "tasks": index.counts, "summary": summary, "grader": compareRoleRow(index.grader), "paired": comparePaired(index, latest), "pairs": pairs, "pairs_total": len(pairs)}, nil
 }
 
 func compareReportTasks(ctx context.Context, s *store.Store, index compareTaskIndex, latest map[string]store.AttemptRow) ([]consoleRow, error) {
@@ -90,7 +90,8 @@ func compareCell(task graph.Task, row store.AttemptRow) consoleRow {
 	cell := consoleRow{"task": task.ID, "status": task.Status, "attempt": task.Attempt, "execution": row.Execution, "finished": row.Finished, "questions": row.Questions}
 	if row.Finished {
 		cell["outcome"], cell["rounds"], cell["findings"] = row.Outcome, row.Rounds, row.Findings
-		cell["implement_uncached"], cell["implement_output"], cell["wall_min"] = row.Implement.Input-row.Implement.CachedInput, row.Implement.Output, row.WallMin
+		cell["grade"], cell["grade_blocking"], cell["tokens"], cell["wall_min"] = row.GradeVerdict, row.GradeBlocking, compareTokens(row), row.WallMin
+		cell["implement_uncached"], cell["implement_output"] = row.Implement.Input-row.Implement.CachedInput, row.Implement.Output
 	}
 	return cell
 }
