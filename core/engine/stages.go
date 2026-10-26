@@ -6,13 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
-	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -101,39 +98,9 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 }
 
 func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string, s Settings) agent.Spec {
-	model := attemptModel(a, s, role)
+	spec := e.roleSpec(ctx, a, role, s)
 	writer := role == "implementer" || role == "curator"
-	a.packet.Role, a.packet.Round = role, a.round
 	l := s.Limits
-	spec := agent.Spec{Role: role, Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate,
-		ProjectContracts: filepath.Join(e.deps.ProjectPath, ".theora"), HarnessContract: e.deps.HarnessContract, RoleContracts: e.deps.RoleContractsDir, Packet: agent.BuildPacket(a.packet), PriorFindings: len(a.packet.PriorFindings), ProviderName: model.Provider, Model: model.Model, Effort: model.Effort, ServiceTier: model.ServiceTier,
-		TheoraRules: e.deps.TheoraRules, Fallback: model.Fallback, ContextTokens: model.ContextTokens, OutputDir: e.attemptOutputs(a.task, a.task.Attempt),
-		CacheKey: fmt.Sprintf("%s/%s/a%d/%s", a.task.GoalID, a.task.ID, a.task.Attempt, role),
-		RunID:    strconv.FormatInt(a.runID, 10), TempDir: e.runTemp(a.runID, role), RunAllow: s.RunAllow, Clock: e.deps.Clock,
-		Provider: e.attemptProvider(a, role), Logger: e.deps.Logger.With("task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", a.stage),
-		Limits: agent.Limits{MaxTotalTokens: l.MaxTotalTokens, CompactionPercent: l.CompactionPercent,
-			NoProgressWindow: l.NoProgressWindow, MaxRunDuration: l.MaxRunDuration, RunTimeout: l.RunTimeout},
-		CheckSubmit: func() error { return e.checkBudgetWorktree(ctx, a) },
-		ReadOutput: func(callID string) (string, error) {
-			return e.deps.Store.ToolOutput(ctx, graph.TaskRef{GoalID: a.task.GoalID, ID: a.task.ID}, callID)
-		},
-		Sink: func(kind string, payload json.RawMessage) error {
-			if writer && kind == agent.ModelResponse {
-				var resp codex.Response
-				if err := json.Unmarshal(payload, &resp); err != nil {
-					return err
-				}
-				if !resp.Refresh {
-					a.priorTarget = resp.Target()
-				}
-			}
-			writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-			defer cancel()
-			return e.deps.Store.AppendEvent(writeCtx, a.runID, kind, string(payload), e.deps.Clock.Now())
-		}}
-	if path, _ := e.taskTree(a.task, a.task.Attempt); a.worktree != path {
-		spec.OutputDir = ""
-	}
 	if role == "reviewer" {
 		spec.Lessons = e.reviewerLessons(ctx, a)
 		spec.DiffBases = a.diffBases

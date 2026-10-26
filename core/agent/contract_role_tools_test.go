@@ -33,6 +33,9 @@ func TestRoleTools(t *testing.T) {
 		{"DesignerNewChat", checkDesignerNewChat},
 		{"DesignerNewChatArguments", checkDesignerNewChatArguments},
 		{"hidden lane tools", checkHiddenLaneTools},
+		{"fixed tools exclusion", checkExcludedTools},
+		{"arm contracts", checkArmContracts},
+		{"invalid arm contracts", checkInvalidArmContracts},
 		{"look input boundary", checkLookInputBoundary},
 		{"look image lifetime", checkLookImageLifetime},
 	} {
@@ -345,11 +348,158 @@ func checkHiddenLaneTools(t *testing.T) {
 			}
 			for _, req := range p.requests[1:] {
 				out := req.Items[len(req.Items)-1].Output
-				if !strings.HasPrefix(out, "tool_denied:") {
+				if !strings.HasPrefix(out, "unknown tool:") {
 					t.Fatalf("hidden tool not denied: %q", out)
 				}
 			}
 		})
+	}
+}
+
+func checkExcludedTools(t *testing.T) {
+	hidden := []codex.Item{
+		call("write_file", `{"path":"hidden.txt","content":"bad"}`),
+		call("delegate", `{"lanes":[{"paths":["a"],"brief":"work"}]}`),
+		call("ask_user", `{"question":"must not end"}`),
+		call("look", `{"evidence":"look-1.png"}`),
+		call("skill", `{"name":"check"}`),
+		call("mcp__arm__hidden", `{}`),
+	}
+	s, p := testSpec(t, response(hidden...), response(roleEnd("implementer")))
+	s.Delegate = func(context.Context, []Lane) (string, error) {
+		t.Fatal("hidden delegate called")
+		return "", nil
+	}
+	s.Look = func(context.Context, LookRequest) (string, codex.Image, error) {
+		t.Fatal("hidden look called")
+		return "", codex.Image{}, nil
+	}
+	putSkillText(t, filepath.Join(s.RoleContracts, "implementer", "skills", "check.md"), skillFileText("Check", "Hidden body"))
+	s.MCP = &MCPSession{tools: map[string]mcpTool{"mcp__arm__hidden": {spec: codex.ToolSpec{Name: "mcp__arm__hidden"}}}}
+	for _, item := range hidden {
+		s.Without = append(s.Without, item.Name)
+	}
+	frame, err := RequestFrame(&s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range frame.Tools {
+		for _, item := range hidden {
+			if tool.Name == item.Name {
+				t.Fatalf("excluded tool advertised: %s", tool.Name)
+			}
+		}
+	}
+	// Execution must use the fixed frame, not reassemble tools from this field.
+	s.Without = nil
+	r, err := Run(t.Context(), s)
+	if err != nil || r.Kind != "submit" || len(p.requests) != 2 {
+		t.Fatalf("excluded calls: result=%+v err=%v requests=%d", r, err, len(p.requests))
+	}
+	for _, item := range hidden {
+		if out := skillOutput(t, p.requests[1].Items, item.CallID); out != "unknown tool: "+item.Name {
+			t.Fatalf("excluded %s: %s", item.Name, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(s.Worktree, "hidden.txt")); !os.IsNotExist(err) {
+		t.Fatalf("excluded write executed: %v", err)
+	}
+}
+
+func checkArmContracts(t *testing.T) {
+	for _, source := range []string{"arm", "project", "theora"} {
+		for _, projectHarness := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/harness=%t", source, projectHarness), func(t *testing.T) {
+				armContractRun(t, source, projectHarness)
+			})
+		}
+	}
+}
+
+func armContractRun(t *testing.T, source string, projectHarness bool) {
+	s, p := skillRunSpec(t, "reviewer", response(call("skill", `{"name":"check"}`)), response(roleEnd("reviewer")))
+	s.ArmContracts, s.ProjectContracts = t.TempDir(), t.TempDir()
+	s.HarnessContract = filepath.Join(t.TempDir(), "AGENTS.md")
+	s.TheoraRules = true
+	putSkillText(t, s.HarnessContract, "Theora harness")
+	putSkillText(t, filepath.Join(s.ArmContracts, "AGENTS.md"), "Arm harness must not enter")
+	if source == "arm" {
+		putSkillText(t, filepath.Join(s.ArmContracts, "roles", "reviewer", "tools.md"), "Arm tools must not enter")
+	}
+	harness := "Theora harness"
+	if projectHarness {
+		harness = "Project harness"
+		putSkillText(t, filepath.Join(s.ProjectContracts, "AGENTS.md"), harness)
+	}
+	selected := map[string]string{"arm": s.ArmContracts, "project": s.ProjectContracts, "theora": s.RoleContracts}[source]
+	contract := strings.Repeat(source+" role contract. ", 300)
+	for _, entry := range []struct{ dir, name string }{
+		{filepath.Join(s.RoleContracts, "reviewer"), "theora"},
+		{filepath.Join(s.ProjectContracts, "roles", "reviewer"), "project"},
+		{filepath.Join(s.ArmContracts, "roles", "reviewer"), "arm"},
+	} {
+		putSkillText(t, filepath.Join(entry.dir, "agent.md"), strings.Repeat(entry.name+" role contract. ", 300))
+		putSkillText(t, filepath.Join(entry.dir, "skills", "check.md"), skillFileText("Check", entry.name+" skill body"))
+		if entry.name == source {
+			break
+		}
+	}
+	path, origin, root, err := s.ContractPath(filepath.Join("roles", "reviewer"))
+	if err != nil || path == "" || origin != source || root != selected {
+		t.Fatalf("selected path=%s source=%s root=%s err=%v", path, origin, root, err)
+	}
+	if _, err := Run(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	text := p.requests[0].Instructions
+	if !strings.HasPrefix(text, repositoryInstructions+"\n\n"+harness+"\n\n"+contract) || !strings.Contains(text, sharedToolBlock("reviewer")) || strings.Contains(text, "Arm harness must not enter") || strings.Contains(text, "Arm tools must not enter") {
+		t.Fatalf("wrong contract assembly: %s", text)
+	}
+	if out := skillOutput(t, p.requests[1].Items, "skill"); out != source+" skill body" {
+		t.Fatalf("wrong selected skill body: %s", out)
+	}
+}
+
+func checkInvalidArmContracts(t *testing.T) {
+	for _, mode := range []string{"missing-agent", "agent-directory", "root-link", "short-agent", "skill-link"} {
+		t.Run(mode, func(t *testing.T) {
+			invalidArmContractRun(t, mode)
+		})
+	}
+}
+
+func invalidArmContractRun(t *testing.T, mode string) {
+	s, p := skillRunSpec(t, "reviewer", response(roleEnd("reviewer")))
+	s.ArmContracts = t.TempDir()
+	dir := filepath.Join(s.ArmContracts, "roles", "reviewer")
+	putSkillText(t, filepath.Join(dir, "agent.md"), s.Instructions)
+	putSkillText(t, filepath.Join(s.RoleContracts, "reviewer", "skills", "check.md"), skillFileText("Check", "Must not mix"))
+	switch mode {
+	case "missing-agent", "agent-directory":
+		if err := os.Remove(filepath.Join(dir, "agent.md")); err != nil {
+			t.Fatal(err)
+		}
+		if mode == "agent-directory" {
+			if err := os.Mkdir(filepath.Join(dir, "agent.md"), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+	case "root-link":
+		link := filepath.Join(t.TempDir(), "contracts")
+		toolDirectoryLink(t, s.ArmContracts, link)
+		s.ArmContracts = link
+	case "short-agent":
+		putSkillText(t, filepath.Join(dir, "agent.md"), "short")
+	case "skill-link":
+		toolDirectoryLink(t, filepath.Join(s.RoleContracts, "reviewer", "skills"), filepath.Join(dir, "skills"))
+	}
+	_, err := Run(t.Context(), s)
+	if mode == "skill-link" {
+		if err != nil || len(p.requests) != 1 || strings.Contains(p.requests[0].Instructions, "# Skills") {
+			t.Fatalf("invalid skill followed: err=%v requests=%d", err, len(p.requests))
+		}
+	} else if err == nil || len(p.requests) != 0 {
+		t.Fatalf("invalid arm started: err=%v requests=%d", err, len(p.requests))
 	}
 }
 
