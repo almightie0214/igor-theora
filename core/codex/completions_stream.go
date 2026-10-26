@@ -25,6 +25,7 @@ type completionToolCall struct {
 }
 
 type completionChunk struct {
+	Model   json.RawMessage `json:"model"`
 	Choices []struct {
 		Delta        completionDelta `json:"delta"`
 		FinishReason *string         `json:"finish_reason"`
@@ -62,6 +63,10 @@ func decodeCompletions(r io.Reader, observer StreamObserver) (Response, error) {
 		var chunk completionChunk
 		if json.Unmarshal([]byte(data), &chunk) != nil {
 			return false, fmt.Errorf("invalid Chat Completions chunk JSON: %w", ErrProviderUnavailable)
+		}
+		var model string
+		if json.Unmarshal(chunk.Model, &model) == nil {
+			result.recordServed(model)
 		}
 		if chunk.Error != nil && chunk.Error.Message != "" {
 			result.Status, result.Error, result.ErrorCode = "failed", chunk.Error.Message, chunk.Error.Code

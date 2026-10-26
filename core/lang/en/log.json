@@ -4,6 +4,7 @@
   "조직 id가 없음": "Organization ID is missing",
   "1주": "1 week",
   "모델": "Model",
+  "응답 모델": "Response model",
   "요청": "Requests",
   "토큰": "Tokens",
   "%s · %d줄": "%s · %d lines",
