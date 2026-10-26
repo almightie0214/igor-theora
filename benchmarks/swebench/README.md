@@ -119,7 +119,7 @@ $BenchAuthDir = Join-Path (Get-Location) '.theora/swebench/auth'
 | `summary.json` | 풀이 완료 상태와 공식 해결률을 구분한 요약, 모델별 토큰 |
 | `<문제 ID>/result.json` | Theora/Git version, 이미지 HEAD, 준비 commit, 결과 commit, 시간·오류 |
 | `<문제 ID>/patch.diff` | 준비 단계의 변경을 제외한 최종 패치 (테스트 파일 포함, 기록용) |
-| `<문제 ID>/patch.submitted.diff` | 공식 채점에 제출한 패치. 테스트 경로(`tests/`, `test_*.py`, `*_test.py`, `conftest.py`) 블록을 뺀 것 |
+| `<문제 ID>/patch.submitted.diff` | 공식 채점에 제출한 패치. 테스트 경로 블록을 뺀 것. 테스트 경로는 어느 깊이든 `tests/` 아래, 최상위 `test/`·`testing/` 아래, `test_*.py`·`*_test.py`·`conftest.py`이며 rename의 이전 경로도 본다. `django/test/`·`sympy/testing/` 같은 라이브러리 패키지는 소스로 남긴다 |
 | `<문제 ID>/engine.log`, `container.log` | 준비·엔진·컨테이너 진단 |
 | `<문제 ID>/image-build.log` | 풀이 이미지 빌드·캐시와 원본 digest 기록 |
 | `<문제 ID>/runs.json`, `events.jsonl` | 구현·리뷰·Maestro 등 모든 run과 이벤트 |

@@ -186,12 +186,21 @@ if __name__ == '__main__':
 
 
 class SourcePatch(unittest.TestCase):
+    @staticmethod
+    def block(path, new=None, mode=''):
+        new = new or path
+        return (f'diff --git a/{path} b/{new}\n{mode}--- a/{path}\n+++ b/{new}\n@@ -1 +1 @@\n-a\n+b\n')
+
     def test_test_file_blocks_are_dropped_and_source_kept(self):
-        def block(path, body='-a\n+b\n', mode=''):
-            return f'diff --git a/{path} b/{path}\n{mode}--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n{body}'
-        patch = (block('pkg/core.py') + block('tests/test_core.py') + block('pkg/conftest.py', mode='new file mode 100644\n')
-                 + block('pkg/testing_utils.py') + block('src/x_test.py'))
-        kept = runner.source_patch(patch)
-        self.assertEqual([line for line in kept.splitlines() if line.startswith('diff --git')],
-                         ['diff --git a/pkg/core.py b/pkg/core.py', 'diff --git a/pkg/testing_utils.py b/pkg/testing_utils.py'])
+        patch = ''.join(self.block(p) for p in [
+            'pkg/core.py', 'tests/test_core.py', 'pkg/conftest.py', 'sympy/testing/runtests.py', 'django/test/client.py',
+            'testing/acceptance.py', 'lib/matplotlib/tests/test_axes.py', 'src/x_test.py', 'src/pytest_plugin.py'])
+        kept = [line.split(' b/')[-1] for line in runner.source_patch(patch).splitlines() if line.startswith('diff --git')]
+        self.assertEqual(kept, ['pkg/core.py', 'sympy/testing/runtests.py', 'django/test/client.py', 'src/pytest_plugin.py'])
         self.assertEqual(runner.source_patch(''), '')
+
+    def test_renamed_and_quoted_test_paths_are_dropped(self):
+        renamed = self.block('tests/helper.py', new='pkg/helper.py')
+        quoted = 'diff --git "a/pkg/test_\\303\\251.py" "b/pkg/test_\\303\\251.py"\n--- x\n+++ y\n@@ -1 +1 @@\n-a\n+b\n'
+        spaced = self.block('pkg/my file.py')
+        self.assertEqual(runner.source_patch(renamed + quoted + spaced), spaced)
