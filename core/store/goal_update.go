@@ -33,6 +33,10 @@ func (s *Store) UpdateGoal(ctx context.Context, data []byte, by string) (count i
 
 // Same JSON as UpdateGoal inside a caller-owned transaction, so registration can write the Goal and its own result together.
 func UpdateGoalTx(ctx context.Context, tx *sql.Tx, data []byte, by string) (count int, err error) {
+	return updateGoalTx(ctx, tx, data, by, true)
+}
+
+func updateGoalTx(ctx context.Context, tx *sql.Tx, data []byte, by string, autoSelect bool) (count int, err error) {
 	if err := checkBy(by); err != nil {
 		return 0, err
 	}
@@ -75,7 +79,7 @@ func UpdateGoalTx(ctx context.Context, tx *sql.Tx, data []byte, by string) (coun
 	if err != nil {
 		return 0, err
 	}
-	return writeGoalUpdate(ctx, tx, old, goal, update, edges, by, time.Now())
+	return writeGoalUpdate(ctx, tx, old, goal, update, edges, by, time.Now(), autoSelect)
 }
 
 func mergeGoalPatch(ctx context.Context, tx *sql.Tx, old graph.Goal, patch graph.GoalPatch) (graph.Goal, []graph.Task, []graph.Edge, map[string]string, error) {
@@ -257,10 +261,10 @@ func goalPatchError(err error, paths map[string]string) error {
 	return err
 }
 
-func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, update goalTaskUpdate, edges []graph.Edge, by string, now time.Time) (int, error) {
+func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, update goalTaskUpdate, edges []graph.Edge, by string, now time.Time, autoSelect bool) (int, error) {
 	count := len(update.changed) + len(update.added)
 	for _, task := range update.added {
-		if err := insertTask(ctx, tx, task, timestamp(now)); err != nil {
+		if err := insertTask(ctx, tx, task, timestamp(now), autoSelect); err != nil {
 			return 0, err
 		}
 	}

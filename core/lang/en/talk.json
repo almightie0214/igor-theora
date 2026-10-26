@@ -31,6 +31,7 @@
   "r%d은 이미 등록했습니다 (Goal %s).": "Revision r%d is already registered (Goal %s).",
   "Goal을 등록하지 못했습니다: ": "Could not register the Goal: ",
   "Goal %s를 등록했습니다. [Goal 확인](/projects).": "Registered Goal %s. [View Goal](/projects).",
+  "Goal %s를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects).": "Registered Goal %s and started it. [View Goal](/projects).",
   " issue 경고: %s theora goal issue %s로 다시 동기화하세요.": " Issue warning: %s Resync with theora goal issue %s.",
   "| 지적 | 심각도 | 내용 | 대응 | 결과 |\n| --- | --- | --- | --- | --- |\n": "| Finding | Severity | Content | Response | Result |\n| --- | --- | --- | --- | --- |\n",
   "다음 리뷰가 판정하지 않음": "Not assessed by the next review",

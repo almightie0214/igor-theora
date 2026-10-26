@@ -31,6 +31,10 @@ func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task
 
 // Caller-owned transaction, so one writer can join registration with its own effects.
 func AddGoalTx(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) error {
+	return addGoalTx(ctx, tx, goal, tasks, edges, true)
+}
+
+func addGoalTx(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []graph.Task, edges []graph.Edge, autoSelect bool) error {
 	if err := checkGoalDefectOf(ctx, tx, goal.DefectOf); err != nil {
 		return err
 	}
@@ -47,7 +51,7 @@ func AddGoalTx(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []graph.T
 		if task.GoalID != goal.ID {
 			return fmt.Errorf("task %s belongs to a different goal", task.ID)
 		}
-		if err := insertTask(ctx, tx, task, now); err != nil {
+		if err := insertTask(ctx, tx, task, now, autoSelect); err != nil {
 			return err
 		}
 	}
@@ -62,7 +66,7 @@ func AddGoalTx(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []graph.T
 	return nil
 }
 
-func insertTask(ctx context.Context, tx *sql.Tx, task graph.Task, now string) error {
+func insertTask(ctx context.Context, tx *sql.Tx, task graph.Task, now string, autoSelect bool) error {
 	if err := checkNewTask(task); err != nil {
 		return fmt.Errorf("insert task %s: %w", task.ID, err)
 	}
@@ -83,7 +87,10 @@ func insertTask(ctx context.Context, tx *sql.Tx, task graph.Task, now string) er
 	if err != nil {
 		return fmt.Errorf("insert task %s: %w", task.ID, err)
 	}
-	return selectRegisteredTask(ctx, tx, task)
+	if autoSelect {
+		return selectRegisteredTask(ctx, tx, task)
+	}
+	return nil
 }
 
 func insertEdge(ctx context.Context, tx *sql.Tx, edge graph.Edge) error {
