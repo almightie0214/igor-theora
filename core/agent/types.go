@@ -117,6 +117,8 @@ type Spec struct {
 	Instructions, RoleContracts, Packet, RoundMessage string
 	HarnessContract                                   string
 	ProjectContracts                                  string
+	ArmContracts                                      string
+	Without                                           []string
 	TheoraRules                                       bool
 	Lessons                                           string
 	Skills                                            []Skill

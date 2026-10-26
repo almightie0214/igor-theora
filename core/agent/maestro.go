@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -67,14 +69,6 @@ func maestroSchemas() []codex.ToolSpec {
 
 func specTools(s Spec) []codex.ToolSpec {
 	tools := toolSpecs(s.Role, s.AcceptsChoices)
-	visible := tools[:0]
-	for _, tool := range tools {
-		if tool.Name == "delegate" && s.Delegate == nil || tool.Name == "ask_user" && s.Lane {
-			continue
-		}
-		visible = append(visible, tool)
-	}
-	tools = visible
 	if s.Look != nil {
 		tools = append(tools, lookSchema())
 	}
@@ -84,7 +78,30 @@ func specTools(s Spec) []codex.ToolSpec {
 	if s.MCP != nil {
 		tools = append(tools, s.MCP.Tools()...)
 	}
-	return tools
+	visible := tools[:0]
+	for _, tool := range tools {
+		if slices.Contains(s.Without, tool.Name) || tool.Name == "delegate" && s.Delegate == nil || tool.Name == "ask_user" && s.Lane {
+			continue
+		}
+		visible = append(visible, tool)
+	}
+	return visible
+}
+
+func (l *loop) hasTool(name string) bool {
+	for _, tool := range l.frame.Tools {
+		if tool.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *loop) acceptTerminal(ctx context.Context, call codex.Item) (bool, string, error) {
+	if call.Name == "skill" && len(l.spec.Skills) > 0 {
+		return false, loadSkill(l.spec.Skills, call.Arguments), nil
+	}
+	return l.dispatchTerminal(ctx, call)
 }
 
 func (l *loop) maestroCall(call codex.Item) (bool, string, error) {
