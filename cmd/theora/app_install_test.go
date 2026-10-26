@@ -134,6 +134,7 @@ func checkAppInstall(t *testing.T, tc appInstallCase) {
 	if tc.atHome {
 		self = binary
 	}
+	f.binary = self
 	writeAppInstallImage(t, self, "a")
 	writeAppInstallImage(t, binary, tc.home)
 	writeAppInstallImage(t, binary+".new", tc.candidate)

@@ -291,3 +291,22 @@ console.log('PASS retro card payload, inbox closes and design route; vanished ca
  faults.delete('/design/register');data.snapshot.inbox=[];run('state.snapshot.inbox=[]');await move('/tasks');clear();
 }
 console.log('PASS ready design sibling controls, registration payload/conflict/warning, snapshot removal and read-only chat navigation');
+
+// Execute the shipped page script with the host present before its constants initialize.
+const pageCode=js.replace(/^import .*;\r?\n/gm,'');
+for(const hosted of [true,false]) {
+ clear();run('state.loginPending=null');run(`toastPost={url:'https://login.invalid/window'}`);
+ run(`(function(window){
+  ${pageCode}
+  windowLoginWrite=writeAction;windowLoginReady=()=>navigate('/settings/accounts');
+ })(Object.assign(Object.create(window),{chrome:${hosted?'{webview:{}}':'null'},open:()=>{windowLoginOpens++;return {};}}));
+ windowLoginOpens=0;`);
+ await flush();await run('windowLoginReady()');await flush();
+ const b=button('provider-connect',{provider:'codex'});
+ b.onclick=event=>{event.stopPropagation();run('windowLoginWrite')(b);};
+ b.click();await flush();b.remove();
+ assert.equal(run('windowLoginOpens'),hosted?0:1);
+ if(hosted){assert.equal(keyed('login').querySelector('a').href,'https://login.invalid/window');assert.match(keyed('login').textContent,/로그인 페이지 열기/);}
+ else assert.equal(keyed('login'),undefined);
+}
+clear();console.log('PASS WebView login click opens no blank popup and offers the result link; browser still opens its popup');
