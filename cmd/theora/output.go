@@ -221,22 +221,23 @@ func usageOutput(ctx context.Context, s *store.Store, args []string, out io.Writ
 		return err
 	}
 	// The Jev column and table appear only once judge is configured or used.
-	cell := func(input int64) string { return "" }
+	cell := func(total store.JudgeTotal) string { return "" }
 	if view != nil {
-		cell = func(input int64) string { return "\t" + judgeCostText(judge.Cost(input)) }
+		cell = func(total store.JudgeTotal) string { return "\t" + judgeUsageCost(judge, total) }
 	}
 	table := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintf(table, "ID\tRUNS\tFAILED\tINPUT\tCACHED\tOUTPUT%s\n", map[bool]string{true: "\tJEV(EST)"}[view != nil])
 	total := store.UsageRow{ID: "TOTAL"}
-	var jevTotal int64
+	var jevTotal store.JudgeTotal
 	for _, row := range rows {
-		fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\t%d%s\n", row.ID, row.Runs, row.Failed, row.Input, row.Cached, row.Output, cell(jev[row.ID].InputTokens))
+		fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\t%d%s\n", row.ID, row.Runs, row.Failed, row.Input, row.Cached, row.Output, cell(jev[row.ID]))
 		total.Runs += row.Runs
 		total.Failed += row.Failed
 		total.Input += row.Input
 		total.Cached += row.Cached
 		total.Output += row.Output
-		jevTotal += jev[row.ID].InputTokens
+		jevTotal.TypeSafeInputTokens += jev[row.ID].TypeSafeInputTokens
+		jevTotal.TypeSafeRows += jev[row.ID].TypeSafeRows
 	}
 	fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\t%d%s\n", total.ID, total.Runs, total.Failed, total.Input, total.Cached, total.Output, cell(jevTotal))
 	if err := table.Flush(); err != nil || view == nil {

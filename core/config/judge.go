@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -28,7 +29,22 @@ func (j *Judge) Cost(inputTokens int64) float64 {
 }
 
 func (j *Judge) Capped(monthInputTokens int64) bool {
-	return j != nil && j.MonthlyUSDCap > 0 && j.Cost(monthInputTokens) >= j.MonthlyUSDCap
+	return j != nil && j.IsJev() && j.MonthlyUSDCap > 0 && j.Cost(monthInputTokens) >= j.MonthlyUSDCap
+}
+
+func (j *Judge) IsJev() bool {
+	return j == nil || j.Provider == "typesafe" && j.URL == ""
+}
+
+func (j *Judge) ModelID() string {
+	if j == nil {
+		return "typesafe:jev-preview"
+	}
+	prefix := j.Provider
+	if prefix == "typesafe" && j.URL != "" {
+		prefix = "local"
+	}
+	return prefix + ":" + j.Model
 }
 
 func validateModelSettings(c Config) error {
@@ -42,8 +58,8 @@ func validateJudge(j *Judge) error {
 	if j == nil {
 		return nil
 	}
-	if j.Provider != "typesafe" {
-		return fmt.Errorf("judge.provider must be typesafe")
+	if j.Provider != "typesafe" && !slices.Contains(Providers, j.Provider) {
+		return fmt.Errorf("judge.provider must be typesafe or one of %s", strings.Join(Providers, ", "))
 	}
 	if strings.TrimSpace(j.Model) == "" {
 		return fmt.Errorf("judge.model must not be empty")
@@ -53,6 +69,9 @@ func validateJudge(j *Judge) error {
 	}
 	if j.URL == "" {
 		return nil
+	}
+	if j.Provider != "typesafe" {
+		return fmt.Errorf("judge.url is only allowed for typesafe")
 	}
 	u, err := url.Parse(j.URL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.Fragment != "" {

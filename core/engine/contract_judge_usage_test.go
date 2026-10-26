@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -17,11 +20,180 @@ import (
 	"time"
 )
 
+type judgeChoice struct {
+	Judge
+	settings      config.Judge
+	afterSnapshot func()
+}
+
+func (j *judgeChoice) Snapshot() (Judge, *config.Judge) {
+	snapshot := *j
+	if j.afterSnapshot != nil {
+		j.afterSnapshot()
+		j.afterSnapshot = nil
+	}
+	return &snapshot, &snapshot.settings
+}
+
+func (j *judgeChoice) Ready() bool      { return j.Judge != nil }
+func (j *judgeChoice) Revision() string { return j.settings.ModelID() }
+func (j *judgeChoice) Supports(purpose string) bool {
+	return j.settings.IsJev() || purpose != "assistant_review" && purpose != "assistant_detect" && purpose != "uicheck"
+}
+
+func caseJudgeSettingsSnapshot(t *testing.T) {
+	t.Parallel()
+	for _, purpose := range []string{"relevant_files", "lessons", "memory"} {
+		t.Run(purpose, func(t *testing.T) {
+			t.Parallel()
+			f, old := relevantFixture(t)
+			next := passingLessonJudge()
+			choice := &judgeChoice{Judge: old, settings: config.Judge{Provider: "typesafe", Model: "old"}}
+			choice.afterSnapshot = func() {
+				choice.Judge = next
+				choice.settings = config.Judge{Provider: "codex", Model: "next", MonthlyUSDCap: .000001}
+			}
+			f.deps.Judge = choice
+			f.e = New(f.deps)
+			a := f.e.newAttempt(f.task("t1"), nil)
+			a.base = f.base
+			if err := f.e.prepareJudgeInput(f.ctx, a); err != nil {
+				t.Fatal(err)
+			}
+			for _, model := range []string{"typesafe:old", "codex:next"} {
+				input := snapshotSelection(t, f, a, purpose)
+				if input != nil && input.Model != model {
+					t.Fatalf("input model=%q want %q", input.Model, model)
+				}
+			}
+			if old.calls != 1 || next.calls != 1 {
+				t.Fatalf("requests old=%d next=%d", old.calls, next.calls)
+			}
+			checkJudgeModels(t, f, "typesafe:old,codex:next")
+		})
+	}
+}
+
+func snapshotSelection(t *testing.T, f *fixture, a *attemptState, purpose string) *judgeInputNote {
+	var err error
+	var input *judgeInputNote
+	switch purpose {
+	case "relevant_files":
+		note := relevantNote{}
+		_, err = f.e.relevantAnswers(f.ctx, a, []codex.JudgeQuestion{{ID: "file"}}, &note, f.clock.Now())
+		input = note.Input
+	case "lessons":
+		note := lessonsGiven{}
+		_, err = f.e.lessonScores(f.ctx, a, []lessonType{{id: "lesson"}}, &note)
+		input = note.Input
+	case "memory":
+		_, err = f.e.memoryScores(f.ctx, 0, "memory request", []memoryTopic{{file: "topic.md", description: "topic"}})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return input
+}
+
+func checkJudgeModels(t *testing.T, f *fixture, want string) {
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var models string
+	if err := db.QueryRowContext(f.ctx, `SELECT group_concat(model, ',') FROM (SELECT model FROM judge_usage ORDER BY rowid)`).Scan(&models); err != nil || models != want {
+		t.Fatalf("recorded models=%q want %q: %v", models, want, err)
+	}
+}
+
+func caseJudgeModeSwitch(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		provider string
+		late     bool
+	}{{"typesafe", false}, {"typesafe", true}, {"codex", false}} {
+		t.Run(fmt.Sprintf("%s/late=%t", tc.provider, tc.late), func(t *testing.T) {
+			t.Parallel()
+			late := tc.late
+			f, j := relevantFixture(t)
+			choice := &judgeChoice{Judge: j, settings: config.Judge{Provider: tc.provider, Model: "jev-test"}}
+			firstModel := choice.settings.ModelID()
+			switchMode := func() { choice.settings = config.Judge{Provider: "codex", Model: "chat-test"} }
+			f.write(".theora/data/run.state", "{}")
+			j.run = func(_ context.Context, _ []codex.JudgeQuestion) (map[string]float64, error) {
+				if late {
+					switchMode()
+				}
+				if tc.provider == "codex" {
+					return nil, &codex.ErrProviderRejected{Status: http.StatusUnauthorized, Body: "chat key rejected"}
+				}
+				return nil, fmt.Errorf("judge HTTP 401: %w", &codex.JudgeStatusError{Status: http.StatusUnauthorized})
+			}
+			f.deps.Judge = choice
+			f.e = New(f.deps)
+			a := prepareRankedRelevant(t, f)
+			if note := judgeNote(t, f, a); !strings.Contains(note.Error, "HTTP 401") {
+				t.Fatal(note)
+			}
+			state := readState(t, f)
+			if (state.JudgeUnauthorized == nil) != late {
+				t.Fatalf("late=%t state=%+v", late, state)
+			}
+			switchMode()
+			j.run = nil
+			if err := nextJudgeSelection(f, a); err != nil || j.calls != 2 || judgeNote(t, f, a).Error != "" {
+				t.Fatalf("chat blocked by old 401: %v calls=%d", err, j.calls)
+			}
+			if readState(t, f).JudgeUnauthorized != nil {
+				t.Fatal("chat kept old 401 state")
+			}
+			checkJudgeModels(t, f, firstModel+",codex:chat-test")
+		})
+	}
+}
+
+func caseJudgePurpose(t *testing.T) {
+	t.Parallel()
+	for _, settings := range []config.Judge{{Provider: "codex", Model: "chat"}, {Provider: "typesafe", Model: "local", URL: "http://localhost/"}} {
+		t.Run(settings.Model, func(t *testing.T) {
+			t.Parallel()
+			f, j := relevantFixture(t)
+			f.deps.Judge = &judgeChoice{Judge: j, settings: settings}
+			f.e = New(f.deps)
+			if _, err := f.e.reviewAssistant(f.ctx, 0, "write the file", agent.AssistantAsk{Kind: "write"}); !errors.Is(err, ErrJudgeOff) {
+				t.Fatalf("review=%v", err)
+			}
+			if _, err := f.e.detectAssistant(f.ctx, 0, "tool result"); !errors.Is(err, ErrJudgeOff) {
+				t.Fatalf("detect=%v", err)
+			}
+			totals, err := f.db.JudgeTotals(f.ctx, f.clock.Now())
+			if err != nil || totals.All.Requests != 0 || j.calls != 0 {
+				t.Fatalf("unsupported purpose sent or recorded: %+v calls=%d %v", totals, j.calls, err)
+			}
+		})
+	}
+}
+
+func assistantModeJudge(mode string) Judge {
+	switch mode {
+	case "chat judge":
+		return &judgeChoice{Judge: &testJudge{}, settings: config.Judge{Provider: "codex", Model: "chat"}}
+	case "local judge":
+		return &judgeChoice{Judge: &testJudge{}, settings: config.Judge{Provider: "typesafe", Model: "local", URL: "http://localhost/"}}
+	default:
+		return &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
+			return nil, errors.New("judge unavailable")
+		}}
+	}
+}
+
 func caseJudgeMonthlyCap(t *testing.T) {
 	t.Parallel()
 	f, j := relevantFixture(t)
 
-	f.deps.JudgeSettings = &config.Judge{Provider: "typesafe", Model: "jev-test", MonthlyUSDCap: .001}
+	choice := &judgeChoice{Judge: j, settings: config.Judge{Provider: "typesafe", Model: "jev-test", MonthlyUSDCap: .001}}
+	f.deps.Judge = choice
 	f.e = New(f.deps)
 	spent := store.JudgeUsage{At: f.clock.Now(), Purpose: "relevant_files", GoalID: "g1", TaskID: "t1", Model: "jev-test", Requests: 1, InputTokens: 23810, OutputTokens: 900}
 	if err := f.db.AddJudgeUsage(f.ctx, spent); err != nil {
@@ -38,20 +210,39 @@ func caseJudgeMonthlyCap(t *testing.T) {
 	if err := nextJudgeSelection(f, a); err != nil || j.calls != 0 || capWarns() != 1 {
 		t.Fatalf("second capped selection: %v calls=%d warns=%d", err, j.calls, capWarns())
 	}
+	checkCapModeSwitch(t, f, j, a, choice)
 	checkCapNextMonth(t, f, j, a, spent)
 	if capWarns() != 2 {
 		t.Fatalf("cap WARN count = %d; want once per month", capWarns())
 	}
 }
 
-func checkCapNextMonth(t *testing.T, f *fixture, j *testJudge, a *attemptState, spent store.JudgeUsage) {
+func checkCapModeSwitch(t *testing.T, f *fixture, j *testJudge, a *attemptState, choice *judgeChoice) {
+	original := choice.settings
+	for i, settings := range []config.Judge{
+		{Provider: "codex", Model: "chat-test", MonthlyUSDCap: original.MonthlyUSDCap},
+		{Provider: "typesafe", Model: "local-test", URL: "http://localhost/", MonthlyUSDCap: original.MonthlyUSDCap},
+	} {
+		choice.settings = settings
+		if err := nextJudgeSelection(f, a); err != nil || j.calls != i+1 || judgeNote(t, f, a).Error != "" {
+			t.Fatalf("%s blocked by Jev cap: %v calls=%d", settings.Model, err, j.calls)
+		}
+	}
+	choice.settings = original
+}
 
+func checkCapNextMonth(t *testing.T, f *fixture, j *testJudge, a *attemptState, spent store.JudgeUsage) {
+	calls := j.calls
 	f.clock.advance(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC).Sub(f.clock.Now()))
 	spent.At, spent.InputTokens, spent.OutputTokens = f.clock.Now(), 23000, 1000000
+	local := store.JudgeUsage{At: spent.At, Purpose: spent.Purpose, Model: "local:laya", Requests: 1, InputTokens: 1000000}
+	if err := f.db.AddJudgeUsage(f.ctx, local); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.db.AddJudgeUsage(f.ctx, spent); err != nil {
 		t.Fatal(err)
 	}
-	if err := nextJudgeSelection(f, a); err != nil || j.calls != 1 || a.packet.RelevantFiles == "" {
+	if err := nextJudgeSelection(f, a); err != nil || j.calls != calls+1 || a.packet.RelevantFiles == "" {
 		t.Fatalf("new month did not send: %v calls=%d", err, j.calls)
 	}
 	spent.InputTokens, spent.OutputTokens = 800, 0
@@ -59,7 +250,7 @@ func checkCapNextMonth(t *testing.T, f *fixture, j *testJudge, a *attemptState, 
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := nextJudgeSelection(f, a); err != nil || j.calls != 1 {
+		if err := nextJudgeSelection(f, a); err != nil || j.calls != calls+1 {
 			t.Fatalf("November cap sent: %v calls=%d", err, j.calls)
 		}
 	}
@@ -74,8 +265,8 @@ func caseJudgeStopsAfterUnauthorized(t *testing.T) {
 	server := &judgeServer{statuses: []int{429, 529, 200, 401}}
 	h := httptest.NewServer(server)
 	defer h.Close()
-	f.deps.Judge = codex.Judge{Model: "jev-test", Key: "secret-judge-key", URL: h.URL, HTTP: h.Client()}
-	f.deps.JudgeSettings = &config.Judge{Provider: "typesafe", Model: "jev-test", URL: h.URL}
+	f.deps.Judge = &judgeChoice{Judge: codex.Judge{Model: "jev-test", Key: "secret-judge-key", URL: h.URL, HTTP: h.Client()},
+		settings: config.Judge{Provider: "typesafe", Model: "jev-test"}}
 	f.e = New(f.deps)
 	a := prepareRankedRelevant(t, f)
 	for i, want := range []string{"HTTP 429", "HTTP 529", "", "HTTP 401", "judge_unauthorized", "judge_unauthorized"} {
@@ -127,7 +318,7 @@ func checkJudgeStateReset(t *testing.T, f *fixture) {
 
 func checkJudgeRows(t *testing.T, f *fixture, a *attemptState) {
 	rows, err := f.db.JudgeUsageBy(f.ctx, "g1")
-	if err != nil || rows["t1"] != (store.JudgeTotal{Requests: 4, InputTokens: 70}) {
+	if err != nil || rows["t1"] != (store.JudgeTotal{Requests: 4, InputTokens: 70, TypeSafeInputTokens: 70, TypeSafeRows: 4}) {
 		t.Fatalf("judge rows: %+v, %v", rows, err)
 	}
 	totals, err := f.db.JudgeTotals(f.ctx, f.clock.Now())
@@ -141,7 +332,7 @@ func checkJudgeRows(t *testing.T, f *fixture, a *attemptState) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	err = db.QueryRowContext(f.ctx, `SELECT COUNT(*),SUM(run_id=? AND purpose='relevant_files' AND model='jev-test'),group_concat(error,'|') FROM judge_usage`, a.runID).Scan(&count, &runs, &errorsText)
+	err = db.QueryRowContext(f.ctx, `SELECT COUNT(*),SUM(run_id=? AND purpose='relevant_files' AND model='typesafe:jev-test'),group_concat(error,'|') FROM judge_usage`, a.runID).Scan(&count, &runs, &errorsText)
 	if err != nil || count != 4 || runs != 4 || !strings.Contains(errorsText, "HTTP 401") || strings.Contains(errorsText, "secret-judge-key") {
 		t.Fatalf("rows=%d prepare rows=%d errors=%q %v", count, runs, errorsText, err)
 	}

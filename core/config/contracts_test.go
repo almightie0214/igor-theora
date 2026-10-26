@@ -23,6 +23,7 @@ func TestConfigParsing(t *testing.T) {
 		{"ProjectLanding", checkProjectLanding},
 		{"ParseGate", checkParseGate},
 		{"UnknownKeys", checkConfigUnknownKeys},
+		{"JudgeSettings", checkJudgeConfig},
 		{"CacheDefault", checkConfigCacheDefault},
 		{"CacheChatMinutes", checkConfigCacheChatMinutes},
 		{"SharedSettings", checkConfigSharedSettings},
@@ -32,6 +33,52 @@ func TestConfigParsing(t *testing.T) {
 		{"SharedSettingsErrors", checkConfigSharedSettingsErrors},
 	} {
 		t.Run(tc.name, tc.run)
+	}
+}
+
+func checkJudgeConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theora.json")
+	for _, provider := range append([]string{"typesafe"}, Providers...) {
+		data, err := json.Marshal(map[string]any{"judge": Judge{Provider: provider, Model: "chosen"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Parse(path, data)
+		if err != nil || cfg.Judge == nil || cfg.Judge.Provider != provider || cfg.Judge.Model != "chosen" || len(cfg.Unknown) != 0 {
+			t.Fatalf("provider %s: judge=%+v err=%v", provider, cfg.Judge, err)
+		}
+	}
+	for _, data := range []string{
+		`{"judge":{"provider":"unknown","model":"chosen"}}`,
+		`{"judge":{"provider":"codex","model":" "}}`,
+		`{"judge":{"provider":"codex"}}`,
+		`{"judge":{"provider":"codex","model":"chosen","url":"http://localhost"}}`,
+		`{"judge":{"provider":"typesafe","model":"chosen","url":"file:///judge"}}`,
+	} {
+		if _, err := Parse(path, []byte(data)); err == nil {
+			t.Fatalf("accepted %s", data)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		j    *Judge
+		id   string
+		jev  bool
+	}{
+		{"default", nil, "typesafe:jev-preview", true},
+		{"jev", &Judge{Provider: "typesafe", Model: "jev-preview", MonthlyUSDCap: .01}, "typesafe:jev-preview", true},
+		{"local", &Judge{Provider: "typesafe", Model: "laya", URL: "http://localhost/v1/systemone", MonthlyUSDCap: .01}, "local:laya", false},
+		{"chat", &Judge{Provider: "codex", Model: "luna", MonthlyUSDCap: .01}, "codex:luna", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.j.ModelID() != tc.id || tc.j.IsJev() != tc.jev {
+				t.Fatalf("model=%s jev=%v", tc.j.ModelID(), tc.j.IsJev())
+			}
+			wantCap := tc.j != nil && tc.jev
+			if tc.j.Capped(1000000) != wantCap {
+				t.Fatalf("cap=%v want=%v", tc.j.Capped(1000000), wantCap)
+			}
+		})
 	}
 }
 

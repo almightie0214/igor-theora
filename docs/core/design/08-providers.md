@@ -153,6 +153,8 @@ failed 중 `context_length_exceeded`는 전환하지 않고, 사용량 code 세 
 
 **Refresh 계정 고정.** 모든 provider의 Refresh는 역할 모델 사슬을 돌지 않고 CacheKey(없으면 RunID)의 마지막 계정 하나만 쓴다. 기록 없음·provider/model 불일치·계정 rejected/exhausted·그 계정과 모델의 quotaSkip이면 보내지 않고 `codex.ErrRefreshSkipped`다. 요청의 model·effort·service tier는 되덮지 않는다. CacheTTL은 본 요청과 같이 Claude는 `5m`, 다른 provider는 빈 값으로 고정한다. reasoning 필터는 그대로 적용하되 계정 상태·cache_keys·reasoning 계정 기록·Tried를 바꾸거나 다른 계정·모델로 전환하지 않는다. 이 읽기는 본 대화의 진행이나 계정 거부 판정이 아니기 때문이다. compaction delta와 Refresh는 모두 계정 기록을 읽기만 한다.
 
+**채팅 모델 판정.** 판정은 Refresh와 마찬가지로 본 대화가 아닌 요청이다. `fileProvider`는 현재 계정 순서와 rejected·exhausted·(계정, 모델) 사용량 막힘을 읽어 보낼 계정을 고르고, 응답의 quota 관측은 저장한다. 판정 결과로 rejected·exhausted·active 상태, cache key, reasoning 계정 전환 기록을 쓰지 않는다. 묶음마다 고정 판정 지시문, state·질문 JSON을 담은 사용자 항목 하나, 질문 id마다 필수 `number` 속성과 `additionalProperties:false`를 둔 OutputSchema로 한 번 요청한다. 숫자 범위는 응답 검사가 맡으므로 schema에 minimum·maximum은 넣지 않는다. 판정은 engine의 `observedProvider`를 거치지 않아 400·401·실패가 역할 요청의 인증 대기나 Task admission을 바꾸지 않는다. Jev 전용 목적은 이 경로로 보내지 않는다(§12.9).
+
 **reasoning과 계정 기록.** Coral preset은 decodeProgress의 미리보기 callback은 유지하되 최종 Response.Items에서 reasoning을 버린다. Hive preset의 Chat Completions 디코더도 reasoning을 미리보기에만 보내고 최종 Items에 남기지 않는다. Coral·Hive reasoning의 출처 모양을 추정하지 않아 대화 기록에 남거나 다른 provider로 다시 전송되지 않게 한다. 전송할 Items 사본에는 대상 provider가 만든 reasoning만 남긴다. Raw.type이 thinking/redacted_thinking이면 Claude, reasoning 중 id가 `rs_`+8-4-4-4-12 소문자 hex UUID면 xAI, 나머지 reasoning은 Codex다. 판정 불가 reasoning은 뺀다. 비-reasoning Items와 agent 대화·events는 바꾸지 않는다. provider 왕복·같은 provider의 모델 변경만으로 자기 reasoning을 지우지 않아 앞 모델의 prefix cache를 다시 쓸 수 있다.
 
 CacheKey(없으면 RunID)별로 provider→마지막 계정 `accounts`와 계정이 바뀐 provider의 정렬·중복 없는 `switched_providers`를 기록한다. 기존 계정과 다르거나, 기록은 없는데 해당 provider reasoning이 있으면 출처 계정을 모르므로 그 provider를 전환됨으로 둔다. 전환됨인 Codex·xAI 요청은 자기 reasoning도 빼며 Claude는 계정 전환에도 자기 thinking을 남긴다. compaction delta는 필터만 적용하고 계정 기록은 읽기만 한다. delta에 reasoning이 없다는 것이 본 대화의 계정 출처를 증명하지 않기 때문이다.
@@ -163,9 +165,9 @@ CacheKey(없으면 RunID)별로 provider→마지막 계정 `accounts`와 계정
 
 ### 8.5 사용량·한도·크레딧·프로필
 
-**사용량.** Input은 캐시 읽기를 포함한 전체 입력, CachedInput은 그중 캐시 읽기, Output은 출력이다. 구독 모델 사용량에는 단가를 붙이지 않는다. run 사용량과 모델별 응답 사용량은 구분하며 모델별 집계는 model_response와 전환 전 Tried를 합친다. `theora usage [goal]`의 Goal/Task 집계는 runs를 사용한다. Jev 요청·입력·출력과 입력 단가로 계산한 추정 비용은 provider 구독과 따로 표시한다. 설정·상한은 §11, 역할과 판정 동작은 [§12](12-roles.md), 저장은 [§5](05-storage.md), CLI 출력은 [§10](10-cli.md)을 따른다.
+**사용량.** Input은 캐시 읽기를 포함한 전체 입력, CachedInput은 그중 캐시 읽기, Output은 출력이다. 구독 모델 사용량에는 단가를 붙이지 않는다. run 사용량과 모델별 응답 사용량은 구분하며 모델별 집계는 model_response와 전환 전 Tried를 합친다. `theora usage [goal]`의 Goal/Task 집계는 runs를 사용한다. 판정 요청·입력·출력은 provider 구독과 따로 표시한다. TypeSafe 행만 입력 단가로 추정 비용을 계산하고 로컬 서버·채팅 판정 행은 요청·토큰만 표시한다(§12.9). 설정·상한은 §11, 역할과 판정 동작은 [§12](12-roles.md), 저장은 [§5](05-storage.md), CLI 출력은 [§10](10-cli.md)을 따른다.
 
-**Quota.** 계정별 값은 Plan·Credits(잔액 문자열)·CreditState(`usable|none|""`)와 창 목록이다. 창은 Label·UsedPercent·ResetsAt(모르면 zero)·Severity다. 응답 2xx·429의 헤더로 실제 받은 필드만 병합한다. 없는 헤더를 0%로 만들지 않는다. Refresh도 응답·429의 quota 헤더는 저장한다. 계정 상태를 바꾸지 않는 캐시 읽기여도 실제 받은 한도 관측은 다음 본 요청의 선택에 필요하기 때문이다. 조회는 Options.QuotaURL 응답을 Options.Quota 파서로 읽으며 URL이 비거나 파서가 nil이면 ErrQuotaUnsupported다. 각 preset이 아래 해석을 소유하고 Claude 조회 파서는 core/claude에 둔다.
+**Quota.** 계정별 값은 Plan·Credits(잔액 문자열)·CreditState(`usable|none|""`)와 창 목록이다. 창은 Label·UsedPercent·ResetsAt(모르면 zero)·Severity다. 응답 2xx·429의 헤더로 실제 받은 필드만 병합한다. 없는 헤더를 0%로 만들지 않는다. Refresh와 채팅 모델 판정도 응답·429의 quota 헤더는 저장한다. 계정 상태를 바꾸지 않는 캐시 읽기여도 실제 받은 한도 관측은 다음 본 요청의 선택에 필요하기 때문이다. 조회는 Options.QuotaURL 응답을 Options.Quota 파서로 읽으며 URL이 비거나 파서가 nil이면 ErrQuotaUnsupported다. 각 preset이 아래 해석을 소유하고 Claude 조회 파서는 core/claude에 둔다.
 
 **포털 조회.** API 키 헤더와 고정 URL을 쓰는 공용 조회로는 Hive·Claude 키 조직 잔액을 읽을 수 없다. 잔액은 포털 세션 쿠키로만 인증되고 URL에 조직 id가 들어가기 때문이다. 그래서 `core/codex`의 `Portal`(API host의 `PortalCookie` 목록과 조직 id)이 요청을 직접 보내고, 명령 계층은 §8.1의 provider 표에서 잔액·조직 함수를 고른다. `HiveOrg`는 `GET {base}/api/organization`의 `data.results`에서 `default`가 참인 조직의 숫자 `id`를, 없으면 조직이 하나일 때 그 `id`를 10진 문자열로 `Portal.Org`에 둔다. 여럿인데 기본이 없으면 오류다. `HiveBalance`는 `GET {base}/api/organization/{org}/balance`의 `data.billing_info.balance` 문자열을 숫자로 읽어 Coral과 같은 `$<소수 둘째 자리>` Credits와 양수면 `usable`·아니면 `none`인 CreditState로 만든다. 필드가 없거나 숫자가 아니거나 유한하지 않으면(NaN·Infinity 포함) ErrQuotaFormat이다.
 
@@ -205,7 +207,7 @@ CreditState는 필드가 실제 있으면 갱신하고 없으면 남긴다. Clau
 
 fileProvider가 전환할 대상을 다 살핀 뒤 engine의 observedProvider가 결과를 본다. completed는 backoff를 지우고 unavailable은 전역 admission backoff를 늘린다. 거부 또는 context_length_exceeded가 아닌 failed 응답은 전역 인증 대기다. context 초과는 agent의 budget_exhausted이지 인증 대기가 아니며 모델 미지원·크레딧·사용량은 unavailable 계열로 구분한다. 인증 대기는 새 attempt를 열어 같은 거부를 반복하지 않기 위한 것이다. 실패 뒤 같은 작업의 재진입·타이머·wake 규칙은 [§4.4](04-execution.md), 프로세스는 [§15](15-engine.md)을 따른다.
 
-Refresh는 결과를 그대로 반환하며 backoff·startAfter·인증 대기를 만들거나 지우지 않는다. 보조 캐시 읽기의 실패가 본 작업의 admission 상태를 바꾸면 안 되기 때문이다.
+Refresh는 결과를 그대로 반환하며 backoff·startAfter·인증 대기를 만들거나 지우지 않는다. 채팅 모델 판정도 observedProvider 밖에서 실행하여 같은 admission 상태를 바꾸지 않는다. 보조 캐시 읽기·판정의 실패가 본 작업의 admission 상태를 바꾸면 안 되기 때문이다.
 
 대기는 거부한 역할 목록의 provider 자격 파일(기본과 n ≥ 2 번호 파일)의 mtime 최댓값을 본다. 로그인·계정 추가 뒤 wake로 자격 변경을 다시 검사해 풀며 목록 밖 provider·표시 파일·로그인 임시 파일은 해제 신호가 아니다. 역할 설정만 바꾸는 것은 인증 대기를 풀지 않는다. stage design과 assistant는 입력 모델 snapshot의 provider 자격 변경으로 풀린다. design_review는 reviewer, maestro는 maestro 역할 목록 provider의 자격 변경으로 풀린다.
 

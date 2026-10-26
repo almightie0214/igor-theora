@@ -31,6 +31,7 @@ func TestAccountProfiles(t *testing.T) {
 func TestAccountSelection(t *testing.T) {
 	testHome(t)
 	t.Run("CoralChain", caseCoralChain)
+	t.Run("JudgeAccountIsolation", caseJudgeAccountIsolation)
 	t.Run("FileProviderSwitchesOnExhausted", caseFileProviderSwitchesOnExhausted)
 	t.Run("FileProviderSwitchesOnRejected", caseFileProviderSwitchesOnRejected)
 	t.Run("FileProviderFallsToNextModel", caseFileProviderFallsToNextModel)
@@ -603,6 +604,9 @@ func TestHTTPBoundary(t *testing.T) {
 func TestJudgeSettings(t *testing.T) {
 	testHome(t)
 	t.Run("ConsoleJudgeKey", caseConsoleJudgeKey)
+	t.Run("ChatJudge", caseChatJudge)
+	t.Run("LocalJudgeKey", caseLocalJudgeKey)
+	t.Run("SourceCosts", caseJudgeSourceCosts)
 	t.Run("RunJudgeFailsOpen", caseRunJudgeFailsOpen)
 }
 
@@ -720,6 +724,7 @@ func TestSettingsReload(t *testing.T) {
 		}
 	})
 	t.Run("SettingsReloadFileVersions", caseSettingsReloadFileVersions)
+	t.Run("JudgeSnapshot", caseSettingsReloadJudge)
 	t.Run("SettingsReloadInvalidJSON", caseSettingsReloadInvalidJSON)
 	t.Run("SettingsReloadSingleRead", caseSettingsReloadSingleRead)
 	t.Run("ChatKeepMinutes", caseSettingsReloadChatKeepMinutes)

@@ -26,8 +26,108 @@ func TestJudgeRequests(t *testing.T) {
 		{"JudgeImageRequest", checkJudgeImageRequest},
 		{"JudgeWithoutImages", checkJudgeWithoutImages},
 		{"JudgeImageValidation", checkJudgeImageValidation},
+		{"BatchRequests", checkJudgeBatchRequests},
+		{"BatchAnswers", checkJudgeBatchAnswers},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkJudgeBatchRequests(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	if deadline, ok := t.Deadline(); ok {
+		cancel()
+		ctx, cancel = context.WithDeadline(context.Background(), deadline)
+	}
+	defer cancel()
+	arrivals := make(chan batchArrival, 5)
+	active := make(chan struct{}, 4)
+	j := Judge{Batch: func(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) ([]byte, JudgeUsage, error) {
+		select {
+		case active <- struct{}{}:
+			defer func() { <-active }()
+		default:
+			t.Error("more than four concurrent batches")
+		}
+		if state != "state" || string(images["shot"].Data) != "png" || len(qs) != 40 {
+			t.Errorf("batch input: %v %v %d", state, images, len(qs))
+		}
+		id, _ := strconv.Atoi(qs[0].ID)
+		a := batchArrival{id: id / 40, release: make(chan int, 1), written: make(chan struct{})}
+		arrivals <- a
+		select {
+		case <-a.release:
+		case <-ctx.Done():
+			return nil, JudgeUsage{}, ctx.Err()
+		}
+		answers := map[string]float64{}
+		for _, q := range qs {
+			n, _ := strconv.Atoi(q.ID)
+			answers[q.ID] = float64(n) / 200
+		}
+		data, err := json.Marshal(answers)
+		close(a.written)
+		return data, JudgeUsage{Requests: 1, InputTokens: a.id + 1}, err
+	}}
+	qs := make([]JudgeQuestion, 200)
+	for i := range qs {
+		qs[i] = JudgeQuestion{ID: fmt.Sprint(i)}
+	}
+	done := make(chan batchResult, 1)
+	go func() {
+		a, u, err := j.NoulsImages(ctx, "state", map[string]JudgeImage{"shot": {Format: "png", Data: []byte("png")}}, qs)
+		done <- batchResult{a, u, err}
+	}()
+	first := make([]batchArrival, 4)
+	for i := range first {
+		first[i] = takeBatch(t, ctx, arrivals)
+	}
+	writeBatch(t, ctx, first[3])
+	writeBatch(t, ctx, takeBatch(t, ctx, arrivals))
+	for i := 2; i >= 0; i-- {
+		writeBatch(t, ctx, first[i])
+	}
+	r := takeBatchResult(t, ctx, done)
+	if r.err != nil || r.usage != (JudgeUsage{Requests: 5, InputTokens: 15}) || len(r.answers) != 200 {
+		t.Fatalf("batch result: %+v", r)
+	}
+	for i := range qs {
+		if r.answers[fmt.Sprint(i)] != float64(i)/200 {
+			t.Fatalf("ID %d merged incorrectly", i)
+		}
+	}
+}
+
+func checkJudgeBatchAnswers(t *testing.T) {
+	for _, tc := range []struct {
+		name, data string
+		err        error
+		valid      bool
+	}{
+		{"valid", `{"q":0.75}`, nil, true},
+		{"missing", `{}`, nil, false},
+		{"null", `{"q":null}`, nil, false},
+		{"not_number", `{"q":"0.5"}`, nil, false},
+		{"outside", `{"q":-0.1}`, nil, false},
+		{"malformed", `{"q":`, nil, false},
+		{"failed", ``, errors.New("provider failed"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spent := JudgeUsage{Requests: 1, InputTokens: 17}
+			j := Judge{Batch: func(context.Context, any, map[string]JudgeImage, []JudgeQuestion) ([]byte, JudgeUsage, error) {
+				return []byte(tc.data), spent, tc.err
+			}}
+			a, u, err := j.Nouls(context.Background(), "state", []JudgeQuestion{{ID: "q"}})
+			if (err == nil) != tc.valid || u != spent {
+				t.Fatalf("answers=%v usage=%+v err=%v", a, u, err)
+			}
+			if tc.err != nil && !errors.Is(err, tc.err) {
+				t.Fatalf("lost provider error: %v", err)
+			}
+			if tc.valid && a["q"] != .75 {
+				t.Fatal(a)
+			}
+		})
 	}
 }
 

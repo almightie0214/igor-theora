@@ -20,7 +20,7 @@ Theora는 사용자의 작업 tree를 임의 수정하지 않는다. 예외는 c
 
 - provider의 `<provider>-auth.json`·번호 auth 파일과 API 키 필드·갱신은 [§8.1](08-providers.md)을 따른다.
 - Telegram 봇 토큰은 telegram.json과 메모리에만 두고 provider 토큰과 같은 비노출 규칙을 쓴다. 알림 설정 응답에도 토큰은 없다([§19](19-notify.md)).
-- TypeSafe 키는 typesafe-auth.json의 api_key다. 판정 호출마다 다시 읽고 theora.json·DB·로그에는 넣지 않는다. 키는 1–1,024바이트의 공백 없는 출력 가능한 ASCII만 받아 `GET https://api.typesafe.ai/v1/models`(Bearer, 10초, redirect 금지)로 확인한다. 연결 실패·비200이면 저장하지 않고 상태 코드만 안내하며 200이면 저장한다. judge.url을 지정해도 이 키의 확인은 TypeSafe에 한다. 설정 응답은 키 유무·enabled·콘솔 링크만 준다. 삭제는 파일이 없어도 성공이며 다음 판정부터 반영한다.
+- TypeSafe 키는 typesafe-auth.json의 api_key다. 판정 호출마다 다시 읽고 theora.json·DB·로그에는 넣지 않는다. 키는 1–1,024바이트의 공백 없는 출력 가능한 ASCII만 받아 `GET https://api.typesafe.ai/v1/models`(Bearer, 10초, redirect 금지)로 확인한다. 연결 실패·비200이면 저장하지 않고 상태 코드만 안내하며 200이면 저장한다. judge.url을 지정해도 이 키의 확인은 TypeSafe에 한다. 판정 요청에는 url이 없는 Jev 방식에서만 TypeSafe 키를 보내며 로컬 서버 url과 채팅 provider에는 보내지 않는다. 설정 응답은 키 유무·enabled·콘솔 링크만 준다. 삭제는 파일이 없어도 성공이며 다음 판정부터 반영한다.
 - MCP 서버 토큰·환경 값은 mcp.json 자격 파일에 둔다. 화면은 token 유무·환경 키 이름을 보이고 원문을 돌려주지 않는다.
 
 provider 오류 본문은 구조화 비밀 필드(access/refresh/id token·api_key·x-api-key 등), 문자열 패턴(같은 필드·Bearer·sk-ant-…), 알려진 자격 값으로 scrub한다. 요청을 보낼 때의 secrets와 다시 읽은 현재 자격 secrets를 함께 써서 갱신 도중 옛 키로 보낸 요청의 오류도 가린다. broken stream의 reader 오류도 이 경로로 가린 뒤 로그에 넣는다. 원문을 가리는 것은 비밀을 자유 서술 자료에 넣어도 된다는 보증이 아니다.
@@ -54,7 +54,7 @@ UI의 쓰기는 [§18](18-console.md)의 등록된 POST 경로만 받는다. Hos
 | Telegram | telegram.json이 있을 때 api.telegram.org, §19의 polling·발송 |
 | GitHub issue 사본 | main에 upstream이 있을 때 그 remote의 git fetch·non-force push, 연결된 gh의 GitHub API |
 | 프로젝트 clone | `project add --clone <주소>`·`project path --clone <주소>`가 받아 오는 사용자 지정 git 주소. 진행 중 취소는 호출자 context로 끊긴다 |
-| Jev | 활성일 때 api.typesafe.ai/v1/systemone 또는 judge.url, 키 확인은 api.typesafe.ai/v1/models |
+| 판정 | Jev는 활성일 때 api.typesafe.ai/v1/systemone, 로컬은 키 없이 judge.url, 채팅은 선택 provider의 위 모델 endpoint. 키 확인은 api.typesafe.ai/v1/models |
 | MCP | 사용자가 등록한 https URL 또는 command가 연결하는 서비스 |
 
 한도·잔액 조회는 provider 모두 UI가 아니라 엔진이 한다. 수동 새로고침(사용현황 패널 열기 포함), 사용량 거절 뒤 필요할 때의 즉시 조회(계정당 1분당 한 번), 포털 세션 키 계정(Hive·Claude)의 30초 잔액 조회가 있다. 예외로 포털 로그인의 확인 요청(Hive 조직 찾기, Claude 키 조직 조회와 첫 잔액 한 번)은 UI의 로그인 goroutine이 한다. 모델 후보와 API 키 확인, Claude·xAI 프로필도 콘솔의 provider 요청이다. UI는 토큰 refresh를 하지 않는다. 각각의 endpoint·시간 제한·저장 규칙은 §8이 소유한다.
@@ -63,7 +63,7 @@ UI의 쓰기는 [§18](18-console.md)의 등록된 POST 경로만 받는다. Hos
 
 **포털 계정 브라우저 프로필.** 로그인 창의 전용 프로필 폴더(`<자격 파일 stem>.browser/`)도 같은 비밀로 다룬다. 브라우저가 그 안에 사이트 세션·쿠키를 두므로 파일을 복사·공유하지 않고, 경로·디렉터리 목록·오류에도 그 내용을 내보내지 않는다. 오류 문구는 고정 한국어 문장이며 프로필 경로나 응답 본문을 담지 않고, 띄운 브라우저는 어느 반환 경로에서도 남기지 않는다(§8.1). 프로필을 지우는 것은 계정 삭제 경로다(§8.4).
 
-**판정 자료.** Jev가 활성일 때 관련 파일·교훈 선택은 현재 Task id/title, Goal title, Task spec, touches/allowed, 최신 유효 finding의 번호·file·summary·reason과 출처 run/attempt를 총 6,000 rune state(머리·잘림 표시 포함)로 보낸다. 관련 파일 질문에는 base tree의 경로·선언 머리만, 교훈 선택 질문에는 유형별 When 조건을 보낸다. Goal 전체 spec·다른 Task 상세·본문·초기값·literal·diff·log·worktree 내용은 보내지 않는다. 자유 서술 필드가 새롭게 비밀 없음으로 보증되는 것은 아니다. 관련 파일 이름 신호가 0–20개면 파일 판정을 보내지 않고 20개 초과일 때 이름 붙은 후보만 최대 600문항 보낸다(교훈 선택 전송과는 별개). 이 파일·교훈 선택과 별개로, 주입 판별 `detectAssistant`는 패턴에 걸리지 않아 판별기를 호출하는 도구 출력 원문을 판정 서비스로 보낸다. 이 자료에는 읽은 파일·명령 출력·MCP 결과 내용이 들어갈 수 있으며 위의 파일·교훈 선택용 state 제한은 적용하지 않는다. 키와 토글을 켜 두는 것은 이 전송에 대한 동의이며 사용자 지정 url도 같은 자료를 받는다. 활성·월 상한은 [§11](11-config.md), 선택·fail-open은 [§12](12-roles.md)을 따른다.
+**판정 자료.** 고른 판정 방식이 활성일 때 관련 파일·교훈 선택은 현재 Task id/title, Goal title, Task spec, touches/allowed, 최신 유효 finding의 번호·file·summary·reason과 출처 run/attempt를 총 6,000 rune state(머리·잘림 표시 포함)로 보낸다. 관련 파일 질문에는 base tree의 경로·선언 머리만, 교훈 선택 질문에는 유형별 When 조건을 보낸다. Goal 전체 spec·다른 Task 상세·본문·초기값·literal·diff·log·worktree 내용은 보내지 않는다. 자유 서술 필드가 새롭게 비밀 없음으로 보증되는 것은 아니다. 관련 파일 이름 신호가 0–20개면 파일 판정을 보내지 않고 20개 초과일 때 이름 붙은 후보만 최대 600문항 보낸다(교훈 선택 전송과는 별개). 이 파일·교훈 선택과 별개로, 주입 판별 `detectAssistant`는 Jev(`typesafe`, url 없음) 방식에서만 패턴에 걸리지 않아 판별기를 호출하는 도구 출력 원문을 TypeSafe로 보낸다. 이 자료에는 읽은 파일·명령 출력·MCP 결과 내용이 들어갈 수 있으며 위의 파일·교훈 선택용 state 제한은 적용하지 않는다. Jev 키와 토글을 켜 두는 것은 이 원문 전송에 대한 동의다. 로컬 서버·채팅 방식은 주입 판별 원문·비서 행동 검토·화면 판정 이미지를 받지 않으며 주입 감지는 패턴 검사만 한다(§12.9). 활성·월 상한은 [§11](11-config.md), 선택·fail-open은 [§12](12-roles.md)을 따른다.
 
 ### 13.5 MCP와 대화의 PC 경계
 

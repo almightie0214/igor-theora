@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"reflect"
 	"sync"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -21,12 +20,12 @@ type settingsReader struct {
 	last        string
 	current     engine.Settings
 	version     uint64
-	cfg         config.Config
 	shared      []byte
 	logger      *slog.Logger
 	client      func(context.Context, string) (*codex.Client, error)
 	cacheMu     sync.Mutex
 	chatMinutes int
+	judge       *config.Judge
 	afterRead   func() // test hook: a save between reading and parsing
 }
 
@@ -38,6 +37,12 @@ func (r *settingsReader) chatKeepMinutes() int {
 	r.cacheMu.Lock()
 	defer r.cacheMu.Unlock()
 	return r.chatMinutes
+}
+
+func (r *settingsReader) judgeSettings() *config.Judge {
+	r.cacheMu.Lock()
+	defer r.cacheMu.Unlock()
+	return judgeSettings(r.judge)
 }
 
 func (r *settingsReader) reload(ctx context.Context) (engine.Settings, uint64, error) {
@@ -67,14 +72,11 @@ func (r *settingsReader) reload(ctx context.Context) (engine.Settings, uint64, e
 	for _, path := range cfg.Unknown {
 		r.logger.Warn("config unknown key", "path", path)
 	}
-	if r.version != 0 && !reflect.DeepEqual(cfg.Judge, r.cfg.Judge) {
-		r.logger.Warn("settings change needs restart", "key", "judge")
-		cfg.Judge = r.cfg.Judge
-	}
 	r.current = engine.Settings{Roles: roles, Retro: cfg.Retro, Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow}
-	r.cfg, r.shared = cfg, shared
+	r.shared = shared
 	r.cacheMu.Lock()
 	r.chatMinutes = cfg.Cache.ChatMinutes
+	r.judge = judgeSettings(cfg.Judge)
 	r.cacheMu.Unlock()
 	r.version++
 	return r.current, r.version, nil
