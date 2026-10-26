@@ -1,0 +1,139 @@
+package agent
+
+import (
+	"maps"
+	"strings"
+	"testing"
+)
+
+func TestWikiSubmit(t *testing.T) {
+	page := func(body string) WikiFile { return WikiFile{"file", "---\ndescription: 설명\n---\n" + body} }
+	base := map[string]WikiFile{
+		"docs/wiki/index.md":        page("[[Core]]"),
+		"docs/wiki/Core.md":         page("현재 코드"),
+		"docs/wiki/human/free.md":   {"file", "no header [[missing]]"},
+		"docs/wiki/human/index.md":  {"file", "human index"},
+		"docs/wiki/human/a/Same.md": {"file", "human"},
+		"docs/wiki/human/b/same.md": {"file", "duplicate human name"},
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(map[string]WikiFile)
+		want   string
+	}{
+		{"untouched human files", func(map[string]WikiFile) {}, ""},
+		{"index update with human index", func(m map[string]WikiFile) {
+			m["docs/wiki/index.md"] = page("[[Core|핵심]] [[Core#구조]] [[free]]")
+		}, ""},
+		{"description is not body", func(m map[string]WikiFile) {
+			m["docs/wiki/Core.md"] = WikiFile{"file", "---\ndescription: [[not-a-link]]\n---\n[[free]]"}
+		}, ""},
+		{"new page", func(m map[string]WikiFile) { m["docs/wiki/sub/New.md"] = page("[[core]]") }, ""},
+		{"human create", func(m map[string]WikiFile) { m["docs/wiki/human/new.md"] = page("") }, "only wiki Markdown"},
+		{"human edit", func(m map[string]WikiFile) { m["docs/wiki/human/free.md"] = page("") }, "only wiki Markdown"},
+		{"human delete", func(m map[string]WikiFile) { delete(m, "docs/wiki/human/free.md") }, "only wiki Markdown"},
+		{"outside wiki", func(m map[string]WikiFile) { m["README.md"] = page("") }, "only wiki Markdown"},
+		{"other extension", func(m map[string]WikiFile) { m["docs/wiki/data.json"] = page("") }, "only wiki Markdown"},
+		{"symlink", func(m map[string]WikiFile) { m["docs/wiki/link.md"] = WikiFile{"symlink", "Core.md"} }, "regular file"},
+		{"other kind", func(m map[string]WikiFile) { m["docs/wiki/dir.md"] = WikiFile{"tree", ""} }, "regular file"},
+		{"missing header", func(m map[string]WikiFile) { m["docs/wiki/Core.md"] = WikiFile{"file", "no header"} }, "description"},
+		{"empty description", func(m map[string]WikiFile) { m["docs/wiki/Core.md"] = WikiFile{"file", "---\ndescription: \n---\n"} }, "description"},
+		{"description bound", func(m map[string]WikiFile) {
+			m["docs/wiki/Core.md"] = WikiFile{"file", "---\ndescription: " + strings.Repeat("가", 200) + "\n---\n"}
+		}, ""},
+		{"long description", func(m map[string]WikiFile) {
+			m["docs/wiki/Core.md"] = WikiFile{"file", "---\ndescription: " + strings.Repeat("가", 201) + "\n---\n"}
+		}, "description"},
+		{"multiline description", func(m map[string]WikiFile) {
+			m["docs/wiki/Core.md"] = WikiFile{"file", "---\ndescription: |\n  text\n---\n"}
+		}, "description"},
+		{"bad page name", func(m map[string]WikiFile) { m["docs/wiki/Bad#name.md"] = page("") }, "invalid or duplicate"},
+		{"librarian duplicate", func(m map[string]WikiFile) { m["docs/wiki/sub/core.md"] = page("") }, "duplicate"},
+		{"human collision", func(m map[string]WikiFile) { m["docs/wiki/Free.md"] = page("") }, "duplicate"},
+		{"broken link", func(m map[string]WikiFile) { m["docs/wiki/Core.md"] = page("[[absent]]") }, "broken wiki link"},
+		{"root index link", func(m map[string]WikiFile) { m["docs/wiki/Core.md"] = page("[[index]]") }, "invalid wiki link"},
+		{"path link", func(m map[string]WikiFile) { m["docs/wiki/Core.md"] = page("[[sub/Core]]") }, "invalid wiki link"},
+		{"embed", func(m map[string]WikiFile) { m["docs/wiki/Core.md"] = page("![[Core]]") }, "invalid wiki link"},
+		{"block link", func(m map[string]WikiFile) { m["docs/wiki/Core.md"] = page("[[Core#^block]]") }, "invalid wiki link"},
+		{"mixed link", func(m map[string]WikiFile) { m["docs/wiki/Core.md"] = page("[[Core#절|별칭]]") }, "invalid wiki link"},
+		{"linked deletion", func(m map[string]WikiFile) { delete(m, "docs/wiki/Core.md") }, "still linked"},
+		{"unlinked deletion", func(m map[string]WikiFile) {
+			delete(m, "docs/wiki/Core.md")
+			m["docs/wiki/index.md"] = page("[[free]]")
+		}, ""},
+		{"missing index", func(m map[string]WikiFile) { delete(m, "docs/wiki/index.md") }, "must exist"},
+		{"index exact bound", func(m map[string]WikiFile) {
+			m["docs/wiki/index.md"] = page(strings.Repeat("가", 12000-len([]rune(page("").Content))))
+		}, ""},
+		{"index bound", func(m map[string]WikiFile) { m["docs/wiki/index.md"] = page(strings.Repeat("가", 12000)) }, "12000"},
+		{"new ignore", func(m map[string]WikiFile) { m["docs/wiki/.gitignore"] = WikiFile{"file", ".obsidian/\n"} }, ""},
+		{"wrong ignore", func(m map[string]WikiFile) { m["docs/wiki/.gitignore"] = WikiFile{"file", "other\n"} }, "only wiki Markdown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			after := maps.Clone(base)
+			tc.change(after)
+			err := ValidateWiki(base, after)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+		})
+	}
+	checkWikiTree(t, base, page)
+}
+
+func checkWikiTree(t *testing.T, base map[string]WikiFile, page func(string) WikiFile) {
+	t.Run("build with human index", func(t *testing.T) {
+		before := maps.Clone(base)
+		delete(before, "docs/wiki/index.md")
+		delete(before, "docs/wiki/Core.md")
+		if err := ValidateWiki(before, base); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("unchanged index size and existing ignore", func(t *testing.T) {
+		before := maps.Clone(base)
+		before["docs/wiki/index.md"] = page(strings.Repeat("가", 12000))
+		before["docs/wiki/.gitignore"] = WikiFile{"file", "personal\n"}
+		after := maps.Clone(before)
+		after["docs/wiki/Core.md"] = page("updated")
+		if err := ValidateWiki(before, after); err != nil {
+			t.Fatal(err)
+		}
+		after["docs/wiki/.gitignore"] = WikiFile{"file", ".obsidian/\n"}
+		if err := ValidateWiki(before, after); err == nil {
+			t.Fatal("existing ignore changed")
+		}
+	})
+	t.Run("untouched collision remains cleanup work", func(t *testing.T) {
+		before := maps.Clone(base)
+		before["docs/wiki/human/Core.md"] = WikiFile{"file", "human"}
+		after := maps.Clone(before)
+		after["docs/wiki/index.md"] = page("[[Core]] [[free]]")
+		if err := ValidateWiki(before, after); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("deletion scans past old invalid links", func(t *testing.T) {
+		before := maps.Clone(base)
+		before["docs/wiki/index.md"] = page("![[free]] [[Core]]")
+		after := maps.Clone(before)
+		delete(after, "docs/wiki/Core.md")
+		if err := ValidateWiki(before, after); err == nil || !strings.Contains(err.Error(), "still linked") {
+			t.Fatalf("missed deletion reference: %v", err)
+		}
+	})
+	t.Run("cleanup", func(t *testing.T) {
+		tree := maps.Clone(base)
+		tree["docs/wiki/Free.md"] = page("[[gone]] [[another]]")
+		tree["docs/wiki/sub/core.md"] = page("[[other]]")
+		issues := strings.Join(WikiIssues(tree), "\n")
+		for _, want := range []string{"docs/wiki/Free.md: duplicate", "docs/wiki/Core.md: duplicate", "docs/wiki/sub/core.md: duplicate", `broken wiki link "gone"`, `broken wiki link "other"`, `broken wiki link "another"`} {
+			if !strings.Contains(issues, want) {
+				t.Fatalf("missing %s in %s", want, issues)
+			}
+		}
+		if strings.Contains(issues, "human/") || strings.Contains(issues, "index.md") {
+			t.Fatalf("human or index name checked: %s", issues)
+		}
+	})
+}

@@ -44,6 +44,9 @@ func checkFileWrite(spec Spec, path, name string) error {
 	if !isWrite(name) {
 		return nil
 	}
+	if spec.Role == "librarian" && !wikiWritable(filepath.ToSlash(path)) {
+		return pathDenial("librarian may only write under docs/wiki outside human/")
+	}
 	if spec.Role == "checker" {
 		return pathDenial("checker may only write under {tmp}")
 	}

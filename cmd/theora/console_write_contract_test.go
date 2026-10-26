@@ -119,7 +119,7 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 	path := settingsFileIn("theora.json")
 	writeTestFile(t, path, `{"roles":{"maestro":{},"curator":{},"retro":{},"checker":{}}}`)
 	settings, err := consoleSettings(dir)
-	if err != nil || len(settings["roles"].(map[string][]config.Role)) != 7 {
+	if err != nil || len(settings["roles"].(map[string][]config.Role)) != 8 {
 		t.Fatal(settings, err)
 	}
 	roles := settings["roles"].(map[string][]config.Role)

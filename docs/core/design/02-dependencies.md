@@ -21,7 +21,7 @@
 | `core/engine/` | 스케줄러·attempt·단계 전이·통합 직렬화·재기동 초기화 (§4). |
 | `core/briefer/` | briefer packet·읽기 tool·로그 요약. engine에는 run 수명과 `briefPacket` 어댑터를 둔다 (§12). |
 | `core/policy/` | 저장소 기계 규칙 테스트와 검사·콘솔이 함께 쓰는 예산 읽기·측정 (§3.4). |
-| `roles/<role>/` | 일곱 역할의 `agent.md`·Theora 전용 `theora.md`·`tools.md`·`skills/*.md`. 역할마다 필요한 파일을 두고 공용 tool 설명은 `roles/tools.md`다 (§12). |
+| `roles/<role>/` | 설정 역할 여덟(librarian 포함)과 designer·cause의 `agent.md`·Theora 전용 `theora.md`·`tools.md`·`skills/*.md`. 역할마다 필요한 파일을 두고 공용 tool 설명은 `roles/tools.md`다 (§12). |
 | `theora.gate.json` | 이 저장소 merge gate. 통합 조건은 gate exit 0이다 (§6). |
 
 core 패키지는 12개다. 새 패키지는 설계가 경계를 정한 뒤 §3.1의 `core_packages` 승인으로 늘린다. 패키지를 나눈다는 이유만으로 역방향 import나 새 상태 소유자를 만들지 않는다. 교훈 digest는 curator가 프로젝트 `.theora/lessons/digest.md`와 홈 공용 `~/.theora/lessons/digest.md`에 각각 작성하고, reviewer 자료는 각 디렉터리의 `reviewer/digest.md`에 분리하며 저장소 루트 파일이 아니다 (§12). gate 출력 요약은 `core/gate.Summary`에 모아 여러 소비자가 같은 실패 발췌 경계를 쓴다. 실패 명령의 발췌는 최대 16 KiB이며 stdout·stderr 캡처는 각각 최대 1 MiB다 (§6).

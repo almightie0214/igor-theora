@@ -200,5 +200,6 @@
   "더 씀": "more used",
   "다시 시도": "Try again",
   "선택": "Select",
-  "잔액은 {0}에서 확인": "Check your balance in {0}"
+  "잔액은 {0}에서 확인": "Check your balance in {0}",
+  "프로젝트 위키 갱신 · 모델의 끄기를 선택하면 끄기": "Update the project wiki · Select Off in models to disable"
 }

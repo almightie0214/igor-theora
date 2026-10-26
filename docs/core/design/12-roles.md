@@ -1,6 +1,6 @@
 ## 12. 역할 계약
 
-설정 역할은 implementer·reviewer·maestro·briefer·curator·retro·checker다. `cause`는 별도 설정 없이 reviewer 설정으로 도는 submit 시점의 원인 판정 역할이다 (§12.3-1). designer는 설정 역할이 아니라 모든 대화가 쓰는 설계·PC 비서 계약이다. 대화 kind에 따른 별도 assistant 역할은 없다(§12.6). Jev·로컬 서버·채팅 모델 판정은 역할이 아니라 `judge` 설정의 판정 서비스다. 역할별 tool 경계는 §7.3, 작업 상태와 병합은 §4, 모델·계정 선택은 §8·§11에서 정한다. 역할 간 책임을 겹쳐 모델의 말만으로 실행·승인·검증을 대체하지 않는다.
+설정 역할은 implementer·reviewer·maestro·briefer·curator·retro·checker·librarian이다. `cause`는 별도 설정 없이 reviewer 설정으로 도는 submit 시점의 원인 판정 역할이다 (§12.3-1). designer는 설정 역할이 아니라 모든 대화가 쓰는 설계·PC 비서 계약이다. 대화 kind에 따른 별도 assistant 역할은 없다(§12.6). Jev·로컬 서버·채팅 모델 판정은 역할이 아니라 `judge` 설정의 판정 서비스다. 역할별 tool 경계는 §7.3, 작업 상태와 병합은 §4, 모델·계정 선택은 §8·§11에서 정한다. 역할 간 책임을 겹쳐 모델의 말만으로 실행·승인·검증을 대체하지 않는다.
 
 ### 12.1 계약 출처·조립·길이
 
@@ -16,9 +16,9 @@ LLM 방향 감독 역할은 두지 않는다. `roles.babysitter`는 모르는 �
 - agent.md 원문만으로 런타임의 4,000 rune 하한·64 KiB 상한을 검사한다. 덧붙인 안내로 짧은 계약을 통과시키거나 정상 원문을 거부하지 않는다.
 - 계약 출처가 Theora이고 `Spec.TheoraRules`가 참이면 같은 역할의 theora.md를 `# Theora repository rules` 아래 붙인다. 파일이 없으면 생략, 다른 읽기 오류는 시작 실패다. 프로젝트 역할에는 붙이지 않는다. `cause`에는 theora.md를 두거나 조립하지 않으며 reviewer의 어느 계약 파일도 대신 붙이지 않는다. 이 표지는 통합 head tree(§9.4)에 `docs/core/REVIEW-PROTOCOL.md`가 있을 때 엔진이 켜며 모델이 대상 저장소를 추측해 선택하지 않는다.
 - implementer·reviewer·cause에는 계약 출처와 무관하게 Theora 쪽 `roles/tools.md`와 `roles/<role>/tools.md`를 `# Tools` 아래 붙인다. designer에는 절대 PC 경로·메모리 접근을 쓰는 대화 계약과 충돌하지 않도록 `roles/designer/tools.md`만 붙이고 worktree 전용 공용 안내는 읽지 않는다. 해당 역할에 필요한 파일이 없거나 읽기 불가이면 시작 실패다. 프로젝트의 tools.md는 읽지 않는다. tool은 엔진 소유이므로 프로젝트 계약이 tool 권한·사용법을 대체할 수 없다.
-- maestro·briefer·retro·curator·checker의 고정 tool 안내는 코드 상수다. checker에는 하네스를 붙이지 않는다. designer의 PC 파일·명령은 대화 전용 tool 안내의 절대 경로·정책 규칙을 따른다.
+- maestro·briefer·retro·curator·checker·librarian의 고정 tool 안내는 코드 상수다. checker·librarian에는 하네스를 붙이지 않는다. designer의 PC 파일·명령은 대화 전용 tool 안내의 절대 경로·정책 규칙을 따른다.
 
-사람에게 쓰는 글은 instructions의 `# Language`에 적힌 언어를 따르며 그 절이 없으면 한국어다. 설계 초안·Goal/Task 제목, 리뷰 요약·지적, retro 카드, checker 판정·이유, briefer·PC 비서 답, Maestro의 답·사람 넘김 사유가 대상이다. 식별자·경로·명령·인용 원문과 저장된 글은 그대로 둔다. 역할 계약과 designer skill의 예문은 뜻을 설명하고, 설계 초안은 번역된 절 이름 대신 번호로 참조해 언어 지시와 충돌하지 않게 한다.
+사람에게 쓰는 글은 instructions의 `# Language`에 적힌 언어를 따르며 그 절이 없으면 한국어다. 설계 초안·Goal/Task 제목, 리뷰 요약·지적, retro 카드, checker 판정·이유, librarian의 위키와 제출 요약, briefer·PC 비서 답, Maestro의 답·사람 넘김 사유가 대상이다. 식별자·경로·명령·인용 원문과 저장된 글은 그대로 둔다. 역할 계약과 designer skill의 예문은 뜻을 설명하고, 설계 초안은 번역된 절 이름 대신 번호로 참조해 언어 지시와 충돌하지 않게 한다.
 
 최종 순서는 §7.7과 같다. 모두 run 시작 때 읽은 사본으로 고정하며 역할 계약과 하네스 출처는 `contracts` INFO에 남긴다. 저장소 역할 계약 검사는 agent.md의 4,000 rune 최소만 두고 agent.md나 agent.md+theora.md 합계의 길이 상한은 두지 않는다. 매 턴 필요 없는 절차는 skill로 분리하여 필요한 상황에서 읽게 한다. 런타임은 agent.md 원문에 4,000 rune 이상·64 KiB 이하 검사를 그대로 적용한다.
 
@@ -304,3 +304,26 @@ checker는 착륙 뒤 앱에서 확인할 항목을 판정하는 선택 역할�
 계약은 `roles/checker/agent.md`를 쓰고 프로젝트 역할 대체·원문 길이 규칙은 §12.1을 따른다. 하네스는 붙이지 않고 tool 안내는 코드 상수다. read_file·list_dir는 worktree와 `{tmp}`, search는 worktree만 읽는다. write_file·edit_file·delete_file은 `{tmp}`만 쓰며 worktree 쓰기는 거부한다. run은 이번 Spec.RunAllow의 argv 접두만 허용한다. 파일·명령 실행의 권한이 별도 sandbox를 뜻하지는 않는다 (§7.3).
 
 `submit_check{items}`가 정상 종료다. items는 0–20개이고 각 항목은 item(1–200 rune), result(pass|fail|manual), reason(1–600 rune), evidence(증거 이름 배열)다. 증거는 이번 확인에서 얻은 이름을 쓰며 경로로 대신하지 않는다. agent는 항목 형식을 검사하고 엔진이 주입한 필수 `Spec.CheckItems`가 이번 run의 증거 이름인지 검사한다. 증거 생성·보관은 엔진 소유이므로 파일 tool로 증거 경계를 우회하지 않는다. 빈 항목 목록도 정상 제출이고 형식 오류는 tool_error로 돌려주어 같은 run에서 고친다. 성공한 제출은 `Result.Check`에 남긴다. 보고의 판정·이유는 `# Language` 언어를 따르고 증거 이름·명령·원문은 번역하지 않는다.
+
+### 12.11 Librarian과 위키
+
+librarian은 프로젝트 지식을 `docs/wiki/`의 Markdown 페이지로 쓰는 선택 역할이다. `roles.librarian` 생략은 꺼짐이고 부분 object는 Maestro 첫 항목의 빠진 값을 상속한다(§11.2). 계약은 `roles/librarian/agent.md`이며 프로젝트별 대체와 원문 길이는 §12.1을 따른다. 하네스 없이 자기 계약과 코드 상수 tool 안내를 받는다. 저장소 전체를 read_file·list_dir·search로 읽고 write_file·edit_file·delete_file은 `docs/wiki/` 아래에서만 쓴다. `docs/wiki/human/`은 읽고 링크할 수 있지만 더하거나 고치거나 지우지 못한다. 소유는 머리말 값이 아니라 경로로 정하며, 명령 실행과 `{tmp}` 접근은 없다.
+
+#### 페이지와 작성
+
+사서는 설계의 결과·이유·하지 않기로 한 것, 코드의 폴더·패키지·주요 타입·함수 책임과 의존, 리뷰 지적과 수정 쌍을 서로 연결한다. 페이지는 현재 상태와 이유를 쓰며 옛 동작은 지우고 근거 파일 경로를 본문에 남긴다. 구축에서는 저장소 전체와 발행 설계 `docs/design/`를 훑어 첫 목차와 페이지를 만들고, 갱신에서는 대상 Goal의 설계·바뀐 코드·관련 페이지와 정리 목록을 읽어 고친다. 위키가 코드와 다르면 코드가 맞다.
+
+사서 페이지는 첫머리에 YAML `---` 머리말과 한 줄의 비어 있지 않은 `description:`(200 rune 이하)을 둔다. 링크는 본문의 `[[이름]]`·`[[이름|별칭]]`·`[[이름#절]]`만 쓴다. 이름은 확장자 없는 파일 이름이며 `# | [ ] ^ \`와 줄바꿈을 쓰지 않는다. 사서 이름은 하위 폴더와 관계없이 사람 페이지를 포함한 위키 전체에서 대소문자를 무시하고 하나여야 한다. 목차는 이름이 아니라 정확한 `docs/wiki/index.md` 경로로 식별하고 이름 유일성에서 제외하며 사서는 `[[index]]`로 링크하지 않는다. 따라서 사람의 `human/index.md`는 구축과 목차 갱신을 막지 않는다. 목차도 description을 두고 고칠 때 12,000 rune 이하로 유지한다. 커지면 분야별 hub를 만들고 목차에서 hub로 잇는다. 경로·확장자 링크, 블록 참조와 embed는 이 규약에 넣지 않으며 그래프는 Obsidian이 그린다.
+
+#### 제출 검사와 정리 목록
+
+정상 종료는 `submit_wiki(summary)`다. 비어 있지 않은 요약과 필수 `Spec.CheckWiki` 콜백을 검증하고 콜백이 수용한 경우에만 종료한다. 거절은 이유를 tool_error로 돌려주므로 같은 run에서 고쳐 다시 낸다. 콜백이 없으면 제출을 수용하지 않는다. 이 종료는 위키 변경의 제출이며 commit·게시 성공을 뜻하지 않는다.
+
+`core/agent`의 `ValidateWiki(before, after)`는 경로별 `WikiFile{Kind, Content string}` 맵을 받아 부작용 없이 변경을 검사한다. 파일 종류와 원문을 비교해 더하거나 고치거나 지운 경로만 검사하며, 그대로인 사람 파일은 형식이 나쁘거나 사람끼리 이름이 겹쳐도 거부하지 않는다. 규칙은 다음과 같다.
+
+- 변경 경로는 `docs/wiki/` 아래의 일반 `.md` 파일이고 `human/` 밖이어야 한다. symlink·다른 종류·다른 확장자는 거부하며 `.gitignore`의 새 생성만 `.obsidian/` 한 줄일 때 예외다. 기존 `.gitignore`는 바꾸거나 지우지 못한다.
+- 더하거나 고친 페이지는 description을 지키고, 목차 외 페이지는 이름 규칙과 변경 뒤 tree에서의 유일성을 지킨다. 사서 새 이름이 사람 이름과 겹치는 것도 거부한다.
+- 더하거나 고친 페이지의 링크는 변경 뒤 tree의 페이지 이름을 가리켜야 한다. 지운 이름을 변경 뒤 사서 페이지가 계속 링크하면 거부한다.
+- 변경 뒤 tree에 목차가 있어야 하며, 목차가 바뀌면 12,000 rune 이하여야 한다.
+
+`WikiIssues(tree)`는 같은 이름·링크 해석으로 위키 전체를 읽어 사서 페이지의 중복 이름(사람 페이지와 겹침 포함)과 끊긴 링크를 정리 목록으로 돌려준다. 변경 검사와 달리 기존 tree 전체의 품질 어긋남을 찾지만 사람 페이지 자체의 형식을 강제하지 않는다. 사서는 자기 페이지의 이름과 링크만 고쳐 정리하며 사람 파일을 수정해 통과시키지 않는다. 이 순수 검사와 역할·도구 설정은 run 스케줄·commit 생성·게시와 분리되어 있고 그 작업을 직접 수행하지 않는다.

@@ -23,6 +23,9 @@ func TestRoleTools(t *testing.T) {
 		{"BrieferToolsAndTerminal", checkBrieferToolsAndTerminal},
 		{"SubmitDigestEndsRun", checkSubmitDigestEndsRun},
 		{"RetroCardsValidation", checkRetroCardsValidation},
+		{"LibrarianFiles", checkLibrarianFiles},
+		{"LibrarianSubmission", checkLibrarianSubmission},
+		{"LibrarianInvalidSubmission", checkLibrarianInvalidSubmission},
 		{"CheckerFiles", checkCheckerFiles},
 		{"CheckerRun", checkCheckerRun},
 		{"CheckerSubmission", checkCheckerSubmission},
@@ -32,6 +35,91 @@ func TestRoleTools(t *testing.T) {
 		{"look image lifetime", checkLookImageLifetime},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkLibrarianFiles(t *testing.T) {
+	s := Spec{Role: "librarian", Worktree: t.TempDir()}
+	putSkillText(t, filepath.Join(s.Worktree, "source.txt"), "source")
+	for _, name := range []string{"write_file", "edit_file", "delete_file"} {
+		putSkillText(t, filepath.Join(s.Worktree, "docs/wiki/page.md"), "first")
+		out, denied := invokeTool(t, s, name, ruleWriteArgs(name, "docs/wiki/page.md", "first", "next"))
+		if denied || strings.HasPrefix(out, "tool_error:") {
+			t.Fatalf("%s: %s denied=%v", name, out, denied)
+		}
+		for _, path := range []string{"source.txt", "docs/wiki/human/page.md", "docs/wiki/Human/page.md", "docs/wikimore/page.md", "docs/wiki/human./page.md"} {
+			out, denied = invokeTool(t, s, name, ruleWriteArgs(name, path, "source", "changed"))
+			if !denied {
+				t.Fatalf("%s %s allowed: %s", name, path, out)
+			}
+		}
+	}
+	out, denied := invokeTool(t, s, "read_file", map[string]any{"path": "source.txt"})
+	if denied || !strings.Contains(out, "1: source") {
+		t.Fatalf("repository read: %s", out)
+	}
+	out, _ = invokeTool(t, s, "run", map[string]any{"argv": []string{"go", "version"}})
+	if !strings.HasPrefix(out, "unknown tool:") {
+		t.Fatalf("librarian run: %s", out)
+	}
+	t.Run("link into human", func(t *testing.T) {
+		putSkillText(t, filepath.Join(s.Worktree, "docs/wiki/human/kept.md"), "human text")
+		if err := os.Symlink("human", filepath.Join(s.Worktree, "docs/wiki/link")); err != nil {
+			t.Skipf("cannot create directory symlink: %v", err)
+		}
+		for _, name := range []string{"write_file", "edit_file", "delete_file"} {
+			out, denied := invokeTool(t, s, name, ruleWriteArgs(name, "docs/wiki/link/kept.md", "human text", "bad"))
+			if !denied {
+				t.Fatalf("%s followed human link: %s", name, out)
+			}
+		}
+		data, err := os.ReadFile(filepath.Join(s.Worktree, "docs/wiki/human/kept.md"))
+		if err != nil || string(data) != "human text" {
+			t.Fatalf("human content changed: %q %v", data, err)
+		}
+	})
+}
+
+func checkLibrarianSubmission(t *testing.T) {
+	s, p := skillRunSpec(t, "librarian", response(call("submit_wiki", `{"summary":"first"}`)), response(call("submit_wiki", `{"summary":"fixed"}`), call("write_file", `{"path":"docs/wiki/late.md","content":"bad"}`)))
+	checked := 0
+	s.CheckWiki = func() error {
+		checked++
+		if checked == 1 {
+			return fmt.Errorf("broken wiki link")
+		}
+		return nil
+	}
+	r, err := Run(t.Context(), s)
+	if err != nil || r.Kind != "submit_wiki" || r.Wiki == nil || r.Wiki.Summary != "fixed" || checked != 2 {
+		t.Fatalf("wiki submission: %+v %v checked=%d", r, err, checked)
+	}
+	if out := skillOutput(t, p.requests[1].Items, "submit_wiki"); !strings.HasPrefix(out, "tool_error:") {
+		t.Fatalf("rejection not delivered: %s", out)
+	}
+	var names []string
+	for _, tool := range p.requests[0].Tools {
+		names = append(names, tool.Name)
+	}
+	if strings.Join(names, ",") != "read_file,list_dir,search,write_file,edit_file,delete_file,submit_wiki" {
+		t.Fatalf("librarian tools: %v", names)
+	}
+	if _, err := os.Stat(filepath.Join(s.Worktree, "docs/wiki/late.md")); !os.IsNotExist(err) {
+		t.Fatalf("trailing call executed: %v", err)
+	}
+}
+
+func checkLibrarianInvalidSubmission(t *testing.T) {
+	for _, raw := range []string{`{}`, `{"summary":" "}`, `{"summary":null}`, `{"summary":4}`, `{"summary":"ok","extra":1}`} {
+		l := loop{spec: Spec{CheckWiki: func() error { t.Fatal("invalid input reached validator"); return nil }}}
+		done, out, err := l.wikiCall(call("submit_wiki", raw))
+		if done || err != nil || !strings.HasPrefix(out, "tool_error:") {
+			t.Fatalf("invalid submit %s: done=%v out=%s err=%v", raw, done, out, err)
+		}
+	}
+	l := loop{}
+	if done, out, _ := l.wikiCall(call("submit_wiki", `{"summary":"ok"}`)); done || !strings.HasPrefix(out, "tool_error:") {
+		t.Fatalf("missing validator: done=%v out=%s", done, out)
 	}
 }
 

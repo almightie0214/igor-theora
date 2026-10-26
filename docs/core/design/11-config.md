@@ -29,7 +29,7 @@
 
 PC에 Theora 홈은 사용자 홈의 `~/.theora` 하나다. `config.HomeDir()`가 `os.UserHomeDir()` 아래 `.theora`를 정하며 홈 아래 경로의 계산은 이 함수를 쓴다. `config.SettingsDir()`는 프로젝트 인자 없이 홈의 `config` 디렉터리를 돌려준다. 바이너리도 관례상 `~/.theora/theora.exe`에 두지만 실행 파일 위치로 홈을 바꾸지 않는다. 자격과 실행 중 별도로 적용하는 파일은 §11.6에 둔다. `config.Load(projectFile)`은 프로젝트 파일의 `project`와 홈 `config/theora.json`의 `project` 밖 키를 합쳐 기본값을 채운 뒤 검증한다. `Parse`는 주어진 바이트만 해석한다. JSON object 하나만 받으며 아는 키의 null·잘못된 값은 설정 오류(exit 2)다. 모르는 키는 버리고 설정 다시 읽기(첫 tick 포함)가 경로마다 WARN `config unknown key`를 남긴다. 필드를 없애는 변경이 운영 파일 수동 정리를 요구하지 않게 하기 위해서다. engine의 주기 tick 설정은 없다.
 
-`theora project add`는 `project.branch`만 담은 프로젝트 파일을 만들며 계약 경로를 고정하거나 홈 설정을 만들지 않는다. curator·retro·checker 역할, judge·assistant는 생략 시 각 기본 동작을 쓰고 나머지 일반 설정은 위 기본값을 쓴다. 실행·gate 파일 등록 절차는 [§10](10-cli.md)을 따른다.
+`theora project add`는 `project.branch`만 담은 프로젝트 파일을 만들며 계약 경로를 고정하거나 홈 설정을 만들지 않는다. curator·retro·checker·librarian 역할, judge·assistant는 생략 시 각 기본 동작을 쓰고 나머지 일반 설정은 위 기본값을 쓴다. 실행·gate 파일 등록 절차는 [§10](10-cli.md)을 따른다.
 
 `project.landing`은 `push`(기본) 또는 `pr`이며 생략·빈 문자열은 `push`로 읽고 다른 값과 null은 설정 오류(exit 2)다. `project add`는 이 키를 쓰지 않는다. `push`는 upstream이 있으면 직접 게시하고 없으면 엔진 소유 통합 ref에 게시한다. `pr`은 검증 commit을 PR 브랜치로 게시해 GitHub의 병합을 기다린다. `pr`은 upstream과 성공한 gh 인증이 필요하며, 원격의 조회·push 주소가 각각 하나로 같고 GitHub 저장소로 해석되어야 한다. 이 조건을 확인하지 못하면 해당 프로젝트는 엔진 호스트에 참가하지 못하며 직접 push로 물러나지 않는다(§9.4·§9.5·§15.1). 프로젝트 설정 파일이 바뀌면 호스트가 그 프로젝트를 퇴장 후 새 설정으로 다시 참가시킨다(§11.6). **PR을 기다리는 Task가 있으면 `landing`이나 원격 주소를 바꾸지 않는다.** 게시 의도에 기록된 저장소와 지금 대상이 다르면 다른 저장소의 PR을 건드리지 않고 게시 불명확으로 남기기 때문이다.
 
@@ -47,7 +47,7 @@ gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-ga
 
 `roles.<role>`은 object(길이 1) 또는 비어 있지 않은 배열이다. 배열 순서가 요청 우선순위다. 각 배열 항목에는 provider·model·effort를 직접 쓰며 상속하지 않는다. provider는 `core/config.Providers` 허용 목록(등록 표와 같다, §8.1)의 이름만 허용한다. 빈 배열·빈 필수 값·같은 (provider,model) 중복은 오류다. object도 상속을 적용한 provider·model·effort에 배열 항목과 같은 빈 값 검사를 받으므로, 키 생략은 상속하지만 명시한 빈 문자열·공백은 로드 오류다. 모델/effort 값의 실제 수용 여부와 계정·모델 전환은 [§8](08-providers.md)을 따른다.
 
-상속은 Maestro ← Implementer, Briefer ← Maestro다. 키가 없으면 부모 목록 전체, object면 부모 첫 항목의 빠진 키만 받아 길이 1, 배열이면 상속 없음이다. reviewer는 implementer를 상속하지 않고 자기 기본값을 쓴다. 선택 Curator·Retro·Checker는 키 없음이면 끄고, object는 Maestro 첫 항목에서 키별 상속, 배열은 상속 없이 받는다. 역할의 책임은 [§12](12-roles.md)을 따른다. curator가 없으면 로컬 digest를 갱신하는 curate run을 열지 않을 뿐 짝 기록과 교훈 주입은 계속한다. checker의 콘솔 이름은 `착륙 확인`이며 모델의 끄기를 고르면 역할 키를 삭제한다. checker도 다른 역할과 같은 모델 창·한도를 쓰고 `check` stage의 모델과 인증 대기는 checker의 provider·fallback 목록을 따른다.
+상속은 Maestro ← Implementer, Briefer ← Maestro다. 키가 없으면 부모 목록 전체, object면 부모 첫 항목의 빠진 키만 받아 길이 1, 배열이면 상속 없음이다. reviewer는 implementer를 상속하지 않고 자기 기본값을 쓴다. 선택 Curator·Retro·Checker·Librarian은 키 없음이면 끄고, object는 Maestro 첫 항목에서 키별 상속, 배열은 상속 없이 받는다. 역할의 책임은 [§12](12-roles.md)을 따른다. librarian의 콘솔 이름은 `사서`이며 다른 선택 역할과 같이 저장·해제하고 모델 창·fallback을 해석한다. curator가 없으면 로컬 digest를 갱신하는 curate run을 열지 않을 뿐 짝 기록과 교훈 주입은 계속한다. checker의 콘솔 이름은 `착륙 확인`이며 모델의 끄기를 고르면 역할 키를 삭제한다. checker도 다른 역할과 같은 모델 창·한도를 쓰고 `check` stage의 모델과 인증 대기는 checker의 provider·fallback 목록을 따른다.
 
 `service_tier`는 선택 문자열(기본 빈 값)이다. 빈 값·`default`는 Fast 끔으로 모든 provider에 허용하고 요청 키를 생략한다. 그 밖은 Codex 역할에만 허용하고 값은 검증·변환하지 않고 전달한다(예: `priority`). object 상속에서 키 생략만 상속이며 명시적 빈 문자열·default는 상속 해제다. 로드는 빈 문자열을 default로 바꾸지 않는다.
 
