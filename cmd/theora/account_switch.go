@@ -263,6 +263,10 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 
 // An empty model is a start check, so usage is not judged (§8.4).
 func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool) (*providerFile, string, blockedTargets) {
+	return p.selectAccount(provider, model, tried, true)
+}
+
+func (p *fileProvider) selectAccount(provider, model string, tried map[string]bool, record bool) (*providerFile, string, blockedTargets) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var blocked blockedTargets
@@ -279,7 +283,9 @@ func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool
 		}
 		if model != "" {
 			w, skip := p.quotaSkip(provider, key, model, now)
-			blocked.changed = p.noteSkip(provider, key, model, w, skip) || blocked.changed
+			if record {
+				blocked.changed = p.noteSkip(provider, key, model, w, skip) || blocked.changed
+			}
 			if skip {
 				blocked.add(w.ResetsAt)
 				continue
@@ -292,7 +298,9 @@ func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool
 		if file == nil {
 			_, number, _ := accountNumberFromKey(provider, key)
 			file = &providerFile{path: filepath.Join(p.dir, accountFileName(provider, number, ".json"))}
-			p.files[key] = file
+			if record {
+				p.files[key] = file
+			}
 		}
 		return file, key, blocked
 	}

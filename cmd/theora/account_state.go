@@ -57,28 +57,39 @@ func (p *fileProvider) resetAccountState() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.state = accountsState{Accounts: make(map[string]accountState), CacheKeys: make(map[string]accountCache)}
-	data, err := os.ReadFile(p.statePath)
+	saved, err := readAccountState(p.statePath)
 	if errors.Is(err, os.ErrNotExist) {
 		return
-	}
-	var saved accountsState
-	if err == nil {
-		err = json.Unmarshal(data, &saved)
 	}
 	if err != nil {
 		p.logger.Warn("read accounts state", "error", err)
 		return
 	}
-	for key, state := range saved.Accounts {
-		until, err := time.Parse(time.RFC3339, state.Until)
-		if state.State == "exhausted" && err == nil && until.After(p.now()) && strings.HasPrefix(state.Reason, "model_unsupported: ") {
-			p.state.Accounts[key] = state
+	p.state = resetAccounts(saved, p.now())
+	p.saveAccountState()
+}
+
+func readAccountState(path string) (accountsState, error) {
+	var saved accountsState
+	data, err := os.ReadFile(path)
+	if err == nil {
+		err = json.Unmarshal(data, &saved)
+	}
+	return saved, err
+}
+
+func resetAccounts(saved accountsState, now time.Time) accountsState {
+	state := accountsState{Accounts: make(map[string]accountState), CacheKeys: make(map[string]accountCache)}
+	for key, account := range saved.Accounts {
+		until, err := time.Parse(time.RFC3339, account.Until)
+		if account.State == "exhausted" && err == nil && until.After(now) && strings.HasPrefix(account.Reason, "model_unsupported: ") {
+			state.Accounts[key] = account
 		}
 	}
 	for key, cache := range saved.CacheKeys {
-		p.state.CacheKeys[key] = accountCacheFromRecord(cache)
+		state.CacheKeys[key] = accountCacheFromRecord(cache)
 	}
-	p.saveAccountState()
+	return state
 }
 
 // Caller holds the provider mutex. A failed write cannot change a model result.

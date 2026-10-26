@@ -63,7 +63,7 @@ func (c *consoleControl) judgeSave(data []byte, target consoleTarget) (consoleRo
 	return consoleRow{"revision": result["revision"], "judge": result["judge"]}, 200, nil
 }
 
-func consoleJudge(settings *config.Judge) consoleRow {
+func consoleJudge(settings *config.Judge) (consoleRow, error) {
 	settings = judgeSettings(settings)
 	dir := settingsDir()
 	mode := "chat"
@@ -73,7 +73,10 @@ func consoleJudge(settings *config.Judge) consoleRow {
 			mode = "jev"
 		}
 	}
-	ready := judgeActive(dir, settings)
+	ready, err := judgeActive(context.Background(), dir, settings)
+	if err != nil {
+		return nil, err
+	}
 	judge := liveJudge{dir: dir, settings: settings}
 	unused := []string{}
 	for _, purpose := range []string{"lessons", "relevant_files", "memory", "assistant_review", "assistant_detect", "uicheck"} {
@@ -81,7 +84,7 @@ func consoleJudge(settings *config.Judge) consoleRow {
 			unused = append(unused, purpose)
 		}
 	}
-	return consoleRow{"mode": mode, "provider": settings.Provider, "model": settings.Model, "url": settings.URL, "key": readJudgeKey(dir) != "", "enabled": judgeEnabled(dir), "console_url": judgeConsoleHome, "ready": ready, "unused": unused}
+	return consoleRow{"mode": mode, "provider": settings.Provider, "model": settings.Model, "url": settings.URL, "key": readJudgeKey(dir) != "", "enabled": judgeEnabled(dir), "console_url": judgeConsoleHome, "ready": ready, "unused": unused}, nil
 }
 
 // Checked with GET /v1/models and stored in typesafe-auth.json; the key never reaches a response or an error (§13.2).

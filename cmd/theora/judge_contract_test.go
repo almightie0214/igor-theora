@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -399,6 +400,400 @@ func caseJudgeSourceCosts(t *testing.T) {
 	console, err = consoleUsage(ctx, s, project, "goal")
 	if err != nil || !strings.Contains(out.String(), "$0.0420") || console["total"].(consoleRow)["jev"] != "$0.0420" {
 		t.Fatal("mixed sources priced together", console, out.String(), err)
+	}
+}
+
+type judgeAvailabilityFixture struct {
+	provider *fileProvider
+	host     *engineHost
+	port     *wakePort
+	project  string
+	store    *store.Store
+	handler  http.Handler
+	calls    atomic.Int32
+	tokens   atomic.Int32
+	refuse   atomic.Bool
+	sent     chan string
+}
+
+func newJudgeAvailability(t *testing.T, second bool) *judgeAvailabilityFixture {
+	f := &judgeAvailabilityFixture{sent: make(chan string, 8)}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/model" {
+			if r.URL.Path == "/token" {
+				f.tokens.Add(1)
+			}
+			w.WriteHeader(404)
+			return
+		}
+		f.calls.Add(1)
+		select {
+		case f.sent <- r.Header.Get("Authorization"):
+		default:
+		}
+		if f.refuse.Load() && r.Header.Get("Authorization") == "Bearer codex-access" {
+			w.WriteHeader(400)
+			fmt.Fprint(w, `{"error":{"message":"role denied"}}`)
+			return
+		}
+		fmt.Fprint(w, "event: response.output_item.done\ndata: {\"item\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"{\\\"q\\\":0.8}\"}]}}\n\nevent: response.completed\ndata: {\"response\":{\"status\":\"completed\"}}\n\n")
+	}))
+	t.Cleanup(server.Close)
+	f.provider = newAccountProvider(t, "codex", server.URL)
+	f.provider.now = time.Now
+	if !second {
+		designOK(t, os.Remove(f.provider.files["codex-2"].path))
+		delete(f.provider.files, "codex-2")
+	}
+	for key, file := range f.provider.files {
+		if file.auth != nil {
+			switchClient(f.provider, key, server.URL, nil)
+		}
+	}
+	f.host, _ = newHostFixture(t)
+	f.host.provider = f.provider
+	f.provider.useStore(contractContext(t), f.host.quota)
+	f.project, f.store, _, f.handler = writeConsole(t)
+	writeTestFile(t, settingsPath(), `{"judge":{"provider":"codex","model":"cheap-model"}}`)
+	designOK(t, f.host.loadSettings(contractContext(t)))
+	var err error
+	f.port, _, err = openExecutionPort(contractContext(t), "", []string{"127.0.0.1:0"})
+	designOK(t, err)
+	remove, err := publishExecutionEndpoint(f.port)
+	designOK(t, err)
+	ctx, cancel := context.WithCancel(contractContext(t))
+	done := make(chan error, 1)
+	go func() { done <- serveHost(ctx, f.host, f.port) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+		designOK(t, remove())
+	})
+	f.calls.Store(0)
+	return f
+}
+
+func (f *judgeAvailabilityFixture) live() liveJudge {
+	return liveJudge{dir: f.provider.dir, settings: &config.Judge{Provider: "codex", Model: "cheap-model"}, provider: f.provider}
+}
+
+func caseJudgeAvailability(t *testing.T) {
+	for _, row := range []struct {
+		name   string
+		second bool
+		ready  bool
+	}{
+		{"ready", false, true}, {"rejected", false, false}, {"exhausted", false, false},
+		{"quota", false, false}, {"other model", false, true}, {"second account", true, true}, {"state write failure", false, false}, {"quota write failure", false, false},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			f := newJudgeAvailability(t, row.second)
+			f.block(t, row.name)
+			checkJudgeAvailability(t, f, row.ready)
+		})
+	}
+}
+
+func (f *judgeAvailabilityFixture) block(t *testing.T, name string) {
+	ctx := contractContext(t)
+	switch name {
+	case "rejected", "second account":
+		f.refuse.Store(true)
+		result, err := f.provider.Complete(ctx, codex.Request{Provider: "codex", Model: "cheap-model", CacheKey: "role"})
+		f.refuse.Store(false)
+		var rejected *codex.ErrProviderRejected
+		if name == "rejected" && !errors.As(err, &rejected) || name == "second account" && (err != nil || result.Account != "codex-2") {
+			t.Fatal("role request did not produce the expected account state", result, err)
+		}
+	case "exhausted":
+		f.provider.accountResult(ctx, "codex", "codex", "cheap-model", codex.Response{}, &codex.ErrCreditExhausted{Status: 429, Body: "no credits"})
+	case "quota", "other model":
+		label := "week · cheap"
+		if name == "other model" {
+			label = "week · different"
+		}
+		f.provider.saveQuota(ctx, "codex", codex.Quota{Windows: []codex.QuotaWindow{{Label: label, UsedPercent: 100, ResetsAt: time.Now().Add(time.Hour)}}})
+	case "state write failure":
+		designOK(t, os.MkdirAll(f.provider.statePath, 0700))
+		f.provider.accountResult(ctx, "codex", "codex", "cheap-model", codex.Response{}, &codex.ErrProviderRejected{Status: 400, Body: "denied"})
+	case "quota write failure":
+		failed, err := store.Open(filepath.Join(t.TempDir(), "quota.sqlite3"))
+		designOK(t, err)
+		designOK(t, failed.Close())
+		f.provider.store = failed
+		f.provider.saveQuota(ctx, "codex", codex.Quota{Windows: []codex.QuotaWindow{{Label: "week · cheap", UsedPercent: 100, ResetsAt: time.Now().Add(time.Hour)}}})
+		rows, err := homeQuotas(ctx)
+		if err != nil || len(rows) != 0 {
+			t.Fatal("fixture did not leave disk behind memory", rows, err)
+		}
+	}
+}
+
+func checkJudgeAvailability(t *testing.T, f *judgeAvailabilityFixture, ready bool) {
+	f.provider.mu.Lock()
+	before := mustJSON(t, f.provider.state)
+	skips := mustJSON(t, f.provider.skipping)
+	f.provider.mu.Unlock()
+	auth := readFileString(t, filepath.Join(f.provider.dir, "codex-auth.json"))
+	if _, err := os.Stat(f.provider.statePath); err == nil {
+		old := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
+		designOK(t, os.Chtimes(f.provider.statePath, old, old))
+	} else if !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	stateBytes, stateStamp, stateExists := judgeStateFile(t, f.provider.statePath)
+	beforeCalls, beforeTokens := f.calls.Load(), f.tokens.Load()
+	r := httptest.NewRecorder()
+	f.handler.ServeHTTP(r, httptest.NewRequest("GET", "http://localhost:1234/api/settings", nil))
+	if r.Code != 200 {
+		t.Fatal(r.Code, r.Body)
+	}
+	var response struct {
+		Judge struct {
+			Ready  bool     `json:"ready"`
+			Unused []string `json:"unused"`
+		} `json:"judge"`
+	}
+	designOK(t, json.Unmarshal(r.Body.Bytes(), &response))
+	want := []string{"assistant_review", "assistant_detect", "uicheck"}
+	if !ready {
+		want = []string{"lessons", "relevant_files", "memory", "assistant_review", "assistant_detect", "uicheck"}
+	}
+	if response.Judge.Ready != ready || !reflect.DeepEqual(response.Judge.Unused, want) {
+		t.Fatal("card does not match account selection", response.Judge)
+	}
+	checkJudgeUsageAvailability(t, f, ready)
+	f.provider.mu.Lock()
+	after, afterSkips := mustJSON(t, f.provider.state), mustJSON(t, f.provider.skipping)
+	f.provider.mu.Unlock()
+	afterBytes, afterStamp, afterExists := judgeStateFile(t, f.provider.statePath)
+	if !bytes.Equal(before, after) || !bytes.Equal(skips, afterSkips) || auth != readFileString(t, filepath.Join(f.provider.dir, "codex-auth.json")) || f.calls.Load() != beforeCalls || f.tokens.Load() != beforeTokens || !bytes.Equal(stateBytes, afterBytes) || !stateStamp.Equal(afterStamp) || stateExists != afterExists {
+		t.Fatal("availability read changed account state, credentials, skip records or sent a request")
+	}
+	checkJudgeAvailabilityCall(t, f, ready, beforeCalls)
+}
+
+func judgeStateFile(t *testing.T, path string) ([]byte, time.Time, bool) {
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, time.Time{}, false
+	}
+	designOK(t, err)
+	if info.IsDir() {
+		return nil, info.ModTime(), true
+	}
+	data, err := os.ReadFile(path)
+	designOK(t, err)
+	return data, info.ModTime(), true
+}
+
+func checkJudgeUsageAvailability(t *testing.T, f *judgeAvailabilityFixture, ready bool) {
+	ctx := contractContext(t)
+	view, err := judgeView(ctx, f.store, f.live().settings, f.project, time.Now())
+	if err != nil || (view != nil) != ready {
+		t.Fatal("empty usage view does not match account selection", view, err)
+	}
+	designOK(t, f.store.AddJudgeUsage(ctx, store.JudgeUsage{At: time.Now(), Purpose: "lessons", Model: "codex:cheap-model", Requests: 1}))
+	view, err = judgeView(ctx, f.store, f.live().settings, f.project, time.Now())
+	if err != nil || view == nil || (view["status"] == "정상") != ready {
+		t.Fatal("usage status does not match account selection", view, err)
+	}
+}
+
+func checkJudgeAvailabilityCall(t *testing.T, f *judgeAvailabilityFixture, ready bool, beforeCalls int32) {
+	answers, _, err := f.live().Nouls(contractContext(t), "s", []codex.JudgeQuestion{{ID: "q"}})
+	if ready {
+		if err != nil || answers["q"] != .8 {
+			t.Fatal("available account did not judge", answers, err)
+		}
+	} else if !errors.Is(err, engine.ErrJudgeOff) || f.calls.Load() != beforeCalls {
+		t.Fatal("unavailable account did not fail open", answers, err)
+	}
+}
+
+func caseJudgeCredentialRead(t *testing.T) {
+	f := newJudgeAvailability(t, false)
+	file := f.provider.files["codex"]
+	file.mu.Lock()
+	before := file.auth.AccessToken
+	file.mu.Unlock()
+	writeProviderLogin(t, file.path, "codex", "new", time.Now().Add(time.Hour), time.Now().Add(time.Second))
+	authFile := readFileString(t, file.path)
+	tokens := f.tokens.Load()
+	r := httptest.NewRecorder()
+	f.handler.ServeHTTP(r, httptest.NewRequest("GET", "http://localhost:1234/api/settings", nil))
+	if r.Code != 200 {
+		t.Fatal(r.Code, r.Body)
+	}
+	file.mu.Lock()
+	after := file.auth.AccessToken
+	file.mu.Unlock()
+	if before != after || authFile != readFileString(t, file.path) || f.tokens.Load() != tokens || f.calls.Load() != 0 {
+		t.Fatal("availability query reloaded or refreshed credentials")
+	}
+	answers, _, err := f.live().Nouls(contractContext(t), "s", []codex.JudgeQuestion{{ID: "q"}})
+	if err != nil || answers["q"] != .8 {
+		t.Fatal("changed credentials could not be used by the real request", answers, err)
+	}
+	select {
+	case sent := <-f.sent:
+		if sent != "Bearer new-access" {
+			t.Fatal("real request did not adopt changed credentials", sent)
+		}
+	case <-contractContext(t).Done():
+		t.Fatal("real request did not arrive")
+	}
+}
+
+func caseJudgeLiveSaveAvailability(t *testing.T) {
+	f := newJudgeAvailability(t, false)
+	settings, err := consoleSettings(f.project)
+	designOK(t, err)
+	revision := settings["revision"]
+	for _, row := range []struct {
+		provider, model string
+		ready           bool
+	}{
+		{"coral", "deepseek", false}, {"codex", "cheap-model", true},
+	} {
+		body := consoleRow{"mode": "chat", "provider": row.provider, "model": row.model, "revision": revision}
+		r := consolePost(f.handler, "/judge/settings", string(mustJSON(t, body)))
+		if r.Code != 200 {
+			t.Fatal("saved mode did not become observable", r.Code, r.Body)
+		}
+		var result struct {
+			Revision string `json:"revision"`
+			Judge    struct {
+				Provider string   `json:"provider"`
+				Ready    bool     `json:"ready"`
+				Unused   []string `json:"unused"`
+			} `json:"judge"`
+		}
+		designOK(t, json.Unmarshal(r.Body.Bytes(), &result))
+		if result.Judge.Provider != row.provider || result.Judge.Ready != row.ready || len(result.Judge.Unused) != 6-3*boolCount(row.ready) {
+			t.Fatal("save response used the previous judge", result.Judge)
+		}
+		revision = result.Revision
+	}
+}
+
+func caseJudgeStoppedAvailability(t *testing.T) {
+	for _, row := range []struct {
+		name, state, reason, until string
+		quota, ready               bool
+	}{
+		{"missing state", "", "", "", false, true},
+		{"rejected", "rejected", "denied", "", false, true},
+		{"credit reset", "exhausted", "credit: empty", "future", false, true},
+		{"model reset", "exhausted", "model_unsupported: missing", "future", false, false},
+		{"expired model", "exhausted", "model_unsupported: missing", "past", false, true},
+		{"stored quota", "active", "", "", true, false},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			testHome(t)
+			project, _, _, handler := writeConsole(t)
+			writeTestFile(t, settingsPath(), `{"judge":{"provider":"codex","model":"cheap-model"}}`)
+			now := time.Now()
+			writeProviderLogin(t, settingsFileIn("codex-auth.json"), "codex", "codex", now.Add(time.Hour), now)
+			until := ""
+			if row.until == "future" {
+				until = now.Add(time.Hour).UTC().Format(time.RFC3339)
+			} else if row.until == "past" {
+				until = now.Add(-time.Hour).UTC().Format(time.RFC3339)
+			}
+			path := filepath.Join(filepath.Dir(settingsDir()), "data", "accounts.state")
+			if row.state != "" {
+				designOK(t, writeAccountState(path, accountsState{Accounts: map[string]accountState{"codex": {State: row.state, Reason: row.reason, Until: until}}, CacheKeys: map[string]accountCache{}}))
+				old := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
+				designOK(t, os.Chtimes(path, old, old))
+			}
+			before, stamp, exists := judgeStateFile(t, path)
+			quota := homeQuotaStore(t)
+			if row.quota {
+				designOK(t, quota.SaveQuota(contractContext(t), "codex", store.Quota{Windows: []store.QuotaWindow{{Label: "week · cheap", UsedPercent: 100, ResetsAt: now.Add(time.Hour)}}}, now))
+			}
+			r := httptest.NewRecorder()
+			handler.ServeHTTP(r, httptest.NewRequest("GET", "http://localhost:1234/api/settings", nil))
+			if r.Code != 200 {
+				t.Fatal(r.Code, r.Body)
+			}
+			var result struct {
+				Judge struct {
+					Ready  bool     `json:"ready"`
+					Unused []string `json:"unused"`
+				} `json:"judge"`
+			}
+			designOK(t, json.Unmarshal(r.Body.Bytes(), &result))
+			after, afterStamp, afterExists := judgeStateFile(t, path)
+			if result.Judge.Ready != row.ready || len(result.Judge.Unused) != 6-3*boolCount(row.ready) || !bytes.Equal(before, after) || !stamp.Equal(afterStamp) || exists != afterExists {
+				t.Fatal("stopped read changed state or did not apply restart selection", result.Judge)
+			}
+			p := newFileProvider(project, quietLogger())
+			p.useStore(contractContext(t), quota)
+			judge := liveJudge{dir: settingsDir(), settings: &config.Judge{Provider: "codex", Model: "cheap-model"}, provider: p}
+			if judge.Ready() != row.ready {
+				t.Fatal("stopped view disagrees with actual initialization", judge.Ready())
+			}
+		})
+	}
+}
+
+func caseJudgeAvailabilityFailure(t *testing.T) {
+	t.Run("settings mismatch", func(t *testing.T) {
+		f := newJudgeAvailability(t, false)
+		f.host.settingsMu.Lock()
+		f.host.judge = liveJudge{dir: f.provider.dir, settings: &config.Judge{Provider: "codex", Model: "different"}, provider: f.provider}
+		f.host.settingsMu.Unlock()
+		assertJudgeReadFailure(t, f)
+	})
+	t.Run("endpoint missing while child is alive", func(t *testing.T) {
+		f := newJudgeAvailability(t, false)
+		path := runtimePath(filepath.Dir(f.host.home), "execution.json")
+		data := readFileString(t, path)
+		designOK(t, os.Remove(path))
+		t.Cleanup(func() { writeTestFile(t, path, data) })
+		assertJudgeReadFailure(t, f)
+	})
+	t.Run("endpoint unavailable", func(t *testing.T) {
+		f := newJudgeAvailability(t, false)
+		designOK(t, f.port.listener.Close())
+		select {
+		case <-f.port.done:
+		case <-contractContext(t).Done():
+			t.Fatal("host port did not stop")
+		}
+		assertJudgeReadFailure(t, f)
+	})
+	for _, name := range []string{"invalid endpoint", "invalid account state"} {
+		t.Run(name, func(t *testing.T) {
+			testHome(t)
+			_, _, _, handler := writeConsole(t)
+			writeTestFile(t, settingsPath(), `{"judge":{"provider":"codex","model":"cheap-model"}}`)
+			path := runtimePath(filepath.Dir(filepath.Dir(settingsDir())), "execution.json")
+			if name == "invalid account state" {
+				path = filepath.Join(filepath.Dir(settingsDir()), "data", "accounts.state")
+			}
+			writeTestFile(t, path, "not-json")
+			r := httptest.NewRecorder()
+			handler.ServeHTTP(r, httptest.NewRequest("GET", "http://localhost:1234/api/settings", nil))
+			if r.Code != 500 || readFileString(t, path) != "not-json" {
+				t.Fatal("invalid observation was treated as an account state", r.Code, r.Body)
+			}
+		})
+	}
+}
+
+func assertJudgeReadFailure(t *testing.T, f *judgeAvailabilityFixture) {
+	r := httptest.NewRecorder()
+	f.handler.ServeHTTP(r, httptest.NewRequest("GET", "http://localhost:1234/api/settings", nil))
+	if r.Code != 500 || !strings.Contains(r.Body.String(), "judge availability") {
+		t.Fatal("failed observation was presented as a state", r.Code, r.Body)
+	}
+	view, err := judgeView(contractContext(t), f.store, f.live().settings, f.project, time.Now())
+	if err == nil || view != nil {
+		t.Fatal("usage hid failed observation", view, err)
 	}
 }
 

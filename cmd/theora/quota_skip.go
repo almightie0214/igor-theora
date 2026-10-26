@@ -149,6 +149,10 @@ func (p *fileProvider) useStore(ctx context.Context, s *store.Store) {
 		p.logger.Warn("read provider quotas", "error", err)
 		return
 	}
+	p.setQuotas(rows)
+}
+
+func (p *fileProvider) setQuotas(rows []store.Quota) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, row := range rows {
