@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import {run,flush,move,$,document,body,rows,goals,projects,row,push,writes,engines,snapshot} from './console_dom_fixture.mjs';
+import {run,flush,move,$,document,body,rows,goals,projects,row,push,writes,engines,snapshot,executionControls} from './console_dom_fixture.mjs';
 
 await move('/task/g/t?project=B');assert.equal(run('state.selected'),'A/g/t');assert.ok($('task-compose'));assert.match($('detail-heading').textContent,/Alpha Task/);
 await run("detailTab('goal')");await flush();assert.equal(document.querySelector('#detail [data-action="run-until"]'),null);
 $('task-message').value='current message';
-for(const action of ['retry','answer','tell','grant']) {
+for(const action of ['answer','tell','grant']) {
  await run(`sendAction('${action}',{dataset:{}})`);const write=writes.at(-1);
  assert.equal(write.url.pathname,'/task/'+action);assert.equal(write.url.searchParams.get('project'),'A');assert.equal(new URLSearchParams(write.options.body).get('task'),'g/t');
 }
@@ -23,15 +23,21 @@ assert.ok(foreignRow,'the foreign board row is missing');
 assert.equal(document.querySelector('#board tr[data-task="A/g/t"] [data-action="run-until"]'),null);
 assert.equal(foreignRow.querySelector('[data-action="run-until"]'),null,'the startup project run scope was offered on another project row');
 assert.equal(foreignRow.getAttribute('aria-label').includes('Beta'),true,'a whole-project row did not name its project');
+executionControls.B={contract:1,generation:0,available:true,auto_start:false};
+rows[1].execution={selected:false,active:false,generation:0};rows[1].execution_control={...executionControls.B};
+globalThis.fetch=async(path,options)=>{
+ const url=new URL(path,'http://fixture.invalid');writes.push({url,options});
+ return {ok:true,status:200,json:async()=>({project:'B',accepted:true,generation:0,control:{...executionControls.B}})};
+};
 rows[1].status='blocked';rows[1].blocked_reason='budget_exhausted: fixture';await push();
-const rowRetry=document.querySelector('#board tr[data-task="B/g/t"] [data-action="retry"]');assert.ok(rowRetry,'the foreign row lost its retry');
-rowRetry.click();await flush();
-{const write=writes.at(-1);assert.equal(write.url.pathname,'/task/retry');assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('task'),'g/t');}
+const rowStart=document.querySelector('#board tr[data-task="B/g/t"] [data-action="task-execution"]');assert.ok(rowStart);
+rowStart.click();await flush();
+{const write=writes.at(-1);assert.equal(write.url.pathname,'/execution');assert.equal(write.url.searchParams.get('project'),'B');assert.deepEqual(JSON.parse(write.options.body),{project:'B',scope:'task',action:'restart',target:'g/t',expected_generation:0});}
 await move('/tasks?project=A');await flush();
 assert.equal(document.querySelector('#board tr[data-task="A/g/t"] .row-project'),null,'a one-project row repeated its project');
 await move('/task/g/t?source=B');const before=writes.length;
 assert.equal(document.querySelector('#detail [data-action="run-until"]'),null,'the startup project run scope was offered for another project');
-assert.ok(document.querySelector('#detail [data-action="retry"]'));
+assert.equal(document.querySelector('#detail [data-action="task-execution"]').getAttribute('data-app-label'),'다시 시작');
 $('task-message').value='';rows[1].status='running';rows[1].stage='implement';rows[1].blocked_reason='';await push();
 const tell=$('task-compose').querySelector('[data-action="tell"]');assert.equal(tell.hidden,false,'the running foreign detail hid its instruction action');
 $('task-message').value='please instruct';tell.click();await flush();
@@ -45,8 +51,8 @@ const grant=$('task-compose').querySelector('[data-action="grant"]');assert.equa
 $('task-message').value='need budget';grant.click();await flush();
 {const write=writes.at(-1);assert.equal(write.url.pathname,'/task/grant');assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('reason'),'need budget');}
 $('task-message').value='';
-document.querySelector('#detail [data-action="retry"]').click();await flush();
-{const write=writes.at(-1);assert.equal(write.url.pathname,'/task/retry');assert.equal(write.url.searchParams.get('project'),'B');}
+document.querySelector('#detail [data-action="task-execution"]').click();await flush();
+{const write=writes.at(-1);assert.equal(write.url.pathname,'/execution');assert.equal(write.url.searchParams.get('project'),'B');assert.deepEqual(JSON.parse(write.options.body),{project:'B',scope:'task',action:'restart',target:'g/t',expected_generation:0});}
 await run("detailTab('goal')");await flush();
 $('close-reason').value='done here';
 document.querySelector('#detail [data-action="goal-close"]').click();await flush();

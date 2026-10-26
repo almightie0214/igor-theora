@@ -41,7 +41,7 @@ for(const t of rows.filter(t=>t.status!=='done')) {
  if(t.id==='ready')assert.equal(stage.textContent,'시작 대기');
  if(t.status==='paused'){assert.equal(stage.textContent,'일시정지 · 시작 대기');assert.equal(row.querySelector('.dot'),null);}
  if(t.status==='pending')assert.match(stage.textContent,/선행 대기: T-531/);
- if(t.status==='blocked'){assert.equal(stage.querySelector('.blocked-mark'),null);assert.match(stage.textContent,/choose branch/);assert.doesNotMatch(stage.textContent,/second line/);assert.equal(row.querySelector('[data-action="task-execution"]'),null);continue;}
+ if(t.status==='blocked'){assert.equal(stage.querySelector('.blocked-mark'),null);assert.match(stage.textContent,/choose branch/);assert.doesNotMatch(stage.textContent,/second line/);continue;}
  const button=row.querySelector('[data-action="task-execution"]');
  assert.equal(button.closest('td').dataset.col,'actions');assert.equal(button.textContent,'');
  assert.equal(button.dataset.icon,t.execution.active?'pause':'play');assert.ok(button.querySelector('svg'));
@@ -508,18 +508,39 @@ for(const id of ['ready','running']) {
  assert.ok(run('state.selected')==='','command opened row');
 }
 assert.equal(posts.length,2);
-run(`state.taskRef='g/running';state.source='B';
- const rowRetryFetch=fetch;let rowRetryRequest=null;
- fetch=async(path,options)=>{if(String(path).startsWith('/task/retry'))rowRetryRequest={path,task:new URLSearchParams(options.body).get('task')};return rowRetryFetch(path,options);};`);
-const retry=$('#board tr[data-task="A/g/blocked"] [data-action="retry"]');
-assert.equal(retry.textContent,'재시도');assert.ok(retry.classList.contains('small-label'));
-retry.click();await flush();const sent=run('rowRetryRequest');assert.equal(new URL(sent.path,'http://fixture.invalid').pathname,'/task/retry');assert.equal(sent.task,'g/blocked');assert.equal(new URL(sent.path,'http://fixture.invalid').searchParams.get('project'),'A');
-assert.equal(run('state.taskRef'),'g/running');
-assert.match(V.goalTaskRow(rows[3],rows),/data-action="retry"[^>]*data-source="A"/);
-assert.match(V.detailActions(rows[3]),/class="small-label" data-action="retry" data-source="A"/);
-const selectedBlocked={...rows[3],execution:{selected:true,active:false}};
-for(const markup of [V.detailActions(selectedBlocked),V.goalTaskRow(selectedBlocked,rows)]){assert.match(markup,/data-action="retry"/);assert.match(markup,/data-execution-action="stop"/);}
-run("state.source=''");
+for(const [selected,path,selector] of [
+ [false,'/tasks?project=A&view=status','#board tr[data-task="A/g/blocked"]'],
+ [true,'/tasks?project=A&view=goals','#goal-board tr[data-task="A/g/blocked"]'],
+ [false,'/task/g/blocked?source=A&from=tasks&project=A','#detail-actions']
+]) {
+ rows[3].execution.selected=selected;await move(path);
+ const button=()=>$(selector+' [data-action="task-execution"]');
+ assert.ok(button());assert.equal(button().getAttribute('data-app-label'),'다시 시작');assert.equal(button().dataset.icon,'play');
+ button().click();await flush();
+ assert.deepEqual(posts.at(-1),{path:'/execution?project=A',body:{project:'A',scope:'task',action:'restart',target:'g/blocked',expected_generation:1000}});
+ assert.equal(button().getAttribute('aria-busy'),'true');assert.match(button().getAttribute('aria-label'),/다시 시작 요청 중…$/);
+ release();await flush();assert.equal(button().getAttribute('aria-busy'),null);
+}
+$('#close-detail').click();await flush();
+{
+ const savedRows=structuredClone(rows);
+ for(const row of rows.filter(t=>t.status!=='done'))row.execution.selected=true;
+ await move('/tasks?project=A&view=goals');
+ $('#goal-board tr[data-task="A/g/blocked"] [data-action="task-execution"]').click();await flush();
+ bulkIcons($('#project-operations'),'stop');bulkIcons($('#goal-board tr.group'),'stop');
+ await move('/tasks?project=A&view=status');
+ rows[3].status='ready';rows[3].blocked_reason='';await push();
+ assert.equal($('#group-pending [data-group-action]').textContent,'정지');
+ const button=()=>$('#board tr[data-task="A/g/blocked"] [data-action="task-execution"]');
+ assert.equal(button().getAttribute('aria-busy'),'true');assert.match(button().getAttribute('aria-label'),/다시 시작 요청 중…$/);
+ bulkIcons($('#project-operations'),'stop');
+ release();await flush();
+ assert.equal(button().getAttribute('aria-busy'),null);assert.equal(button().dataset.executionAction,'stop');
+ assert.equal($('#group-pending [data-group-action]').textContent,'정지');bulkIcons($('#project-operations'),'stop');
+ await move('/tasks?project=A&view=goals');bulkIcons($('#goal-board tr.group'),'stop');
+ rows.splice(0,rows.length,...savedRows);
+}
+console.log('PASS blocked task restart: unselected/selected row and detail send task-scoped source-bound requests, retain busy name until reply; pending restart stays on for bulk toggles and a streamed pending-group move');
 await move('/tasks?project=A&view=goals');await flush();headers('#goal-board',['ID','제목','상태','동작']);
 bulkIcons($('#goal-board tr.group'));
 assert.ok($('#goal-board td[data-col="status"] .badge'));assert.equal($('#goal-board td[data-col="status"] [data-action]'),null);
@@ -772,8 +793,6 @@ assert.equal(goalDetail.querySelector('[data-action="bulk-execution"]').textCont
 await move('/projects');await flush();for(const cell of all('.project-table .bulk-execution'))bulkIcons(cell);
 await move('/done?project=A&view=tasks');await flush();headers('.done-table',['Goal','ID','제목','시도','Commit','완료']);
 assert.equal($('.done-table td[data-col="id"]').textContent,'T-530');assert.equal($('.done-table .project-origin'),null);
-const old=document.createElement('div');old.innerHTML=V.goalTaskRow({...rows[3],execution:null},rows,null,'running');
-assert.ok(old.querySelector('[data-action="retry"]'));
 await move('/tasks?view=status');
 for(const row of all('#board tr[data-task]')) {
  assert.equal(row.querySelector('.row-project'),null);

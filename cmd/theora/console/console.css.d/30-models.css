@@ -46,3 +46,4 @@
  .provider-table .account-actions button{margin-bottom:0}
 }
 @media (width < 900px){.split,.settings-layout{grid-template-columns:1fr}.settings-layout{min-height:0}.settings-nav{border-right:0;border-bottom:1px solid var(--line);padding:8px 12px;gap:0}.settings-nav-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;border:0;background:transparent;padding:0 4px;font-size:13px;font-weight:600;color:var(--text);text-align:left}.settings-links{display:none}.settings-nav.nav-open .settings-links{display:flex}.settings-nav.nav-open{padding-bottom:8px}.mcp-fields,.assistant-modes{grid-template-columns:minmax(0,1fr)}.settings-body{padding:16px 12px}.provider-table .account-actions{white-space:normal}.account-actions button{margin-bottom:4px}.effort-control{max-width:160px}#content{padding:12px}}
+@media (hover: hover) and (pointer: fine){#content{padding-right:4px}}
