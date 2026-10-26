@@ -24,8 +24,11 @@ type curatorBatch struct {
 	dir, material string
 	digest        string
 	through       int
+	logEnd        int
 	pairs         []string
+	projects      map[string]bool
 	task          graph.Task
+	release       func(context.Context) error
 }
 
 // Snapshot under the same mutex as pair recording; the worker never rereads the log, so pairs appended during the run belong to the next digest.
@@ -54,8 +57,7 @@ func (e *Engine) checkCurator(ctx context.Context) error {
 		}
 		return nil
 	}
-	batch, err := e.curatorInput(ctx)
-	e.unlockMerge()
+	batch, err := e.curatorSelection(ctx)
 	if err != nil {
 		e.deps.Logger.Warn("curator input unavailable", "stage", "curate", "reason", err.Error())
 		return nil
@@ -66,16 +68,38 @@ func (e *Engine) checkCurator(ctx context.Context) error {
 	return e.startCurator(ctx, batch, s)
 }
 
-func (e *Engine) startCurator(ctx context.Context, batch curatorBatch, s Settings) error {
+// The caller holds mergeMu; only a selected shared worker takes ownership of the file lock.
+func (e *Engine) curatorSelection(ctx context.Context) (curatorBatch, error) {
+	release, err := e.lockSharedCurator()
+	var batch curatorBatch
+	if err == nil {
+		batch, err = e.curatorInput(ctx, release != nil)
+	}
+	e.unlockMerge()
+	if release != nil {
+		if err == nil && strings.HasPrefix(batch.material, "shared-") {
+			batch.release = func(ctx context.Context) error { return e.releaseSharedCurator(ctx, release) }
+		} else {
+			err = errors.Join(err, e.releaseSharedCurator(ctx, release))
+		}
+	}
+	return batch, err
+}
+
+func (e *Engine) startCurator(ctx context.Context, batch curatorBatch, s Settings) (err error) {
+	defer func() {
+		if err != nil && batch.release != nil {
+			err = errors.Join(err, batch.release(ctx))
+		}
+	}()
 	a := &attemptState{task: batch.task, stage: "curate", worktree: e.deps.ProjectPath}
-	var err error
 	a.runID, err = e.deps.Store.StartRun(ctx, store.Run{GoalID: a.task.GoalID, TaskID: a.task.ID,
 		Stage: "curate", StartedAt: e.deps.Clock.Now()})
 	if err != nil {
 		return err
 	}
 	if err := e.writeNote(ctx, a.runID, map[string]any{"material": batch.material, "through": batch.through}); err != nil {
-		return errors.Join(err, e.closeStage(ctx, a, err, ""))
+		return errors.Join(err, e.closeCurator(ctx, a, batch, err))
 	}
 	e.startBackground(ctx, &e.curator, &backgroundJob{runID: a.runID}, func(workCtx context.Context) error {
 		return e.runCurator(workCtx, a, batch, s)
@@ -83,33 +107,38 @@ func (e *Engine) startCurator(ctx context.Context, batch curatorBatch, s Setting
 	return nil
 }
 
-func (e *Engine) curatorInput(ctx context.Context) (curatorBatch, error) {
-	implementer, err := e.curatorDirectory(ctx, e.lessonsDir(), "implementer")
-	if err != nil {
-		return curatorBatch{}, err
-	}
-	reviewer, err := e.curatorDirectory(ctx, filepath.Join(e.lessonsDir(), "reviewer"), "reviewer")
-	if err != nil {
-		return curatorBatch{}, err
-	}
+func (e *Engine) curatorInput(ctx context.Context, shared bool) (curatorBatch, error) {
 	last, recent, err := e.curatorHistory(ctx)
 	if err != nil {
 		return curatorBatch{}, err
 	}
-	var eligible []curatorBatch
-	for _, batch := range []curatorBatch{implementer, reviewer} {
-		prior := recent[batch.material]
-		if len(batch.pairs) >= curatorMinPairs && !(prior.failed && prior.Through == batch.through) {
-			eligible = append(eligible, batch)
+	materials := []string{"implementer", "reviewer", "shared-implementer", "shared-reviewer"}
+	dirs := []string{e.lessonsDir(), filepath.Join(e.lessonsDir(), "reviewer"), e.deps.SharedLessonsDir, filepath.Join(e.deps.SharedLessonsDir, "reviewer")}
+	batches := make([]curatorBatch, len(materials))
+	lastIndex := -1
+	for i, material := range materials {
+		if material == last {
+			lastIndex = i
+		}
+		if i >= 2 && !shared {
+			continue
+		}
+		batch, err := e.curatorDirectory(ctx, dirs[i], material)
+		if err != nil {
+			return curatorBatch{}, err
+		}
+		prior := recent[material]
+		if i >= 2 || !(prior.failed && prior.Through == batch.through) {
+			batches[i] = batch
 		}
 	}
-	if len(eligible) == 0 {
-		return curatorBatch{}, nil
+	for step := 1; step <= len(batches); step++ {
+		batch := batches[(lastIndex+step)%len(batches)]
+		if len(batch.pairs) >= curatorMinPairs {
+			return batch, nil
+		}
 	}
-	if len(eligible) == 2 && last == "implementer" {
-		return eligible[1], nil
-	}
-	return eligible[0], nil
+	return curatorBatch{}, nil
 }
 
 type curatorRecord struct {
@@ -146,7 +175,7 @@ func (e *Engine) curatorHistory(ctx context.Context) (string, map[string]curator
 		if last == "" {
 			last = note.Material
 		}
-		if _, found := recent[note.Material]; !found {
+		if _, found := recent[note.Material]; !found && (note.Material == "implementer" || note.Material == "reviewer") {
 			note.failed = run.Status == "failed"
 			recent[note.Material] = note
 		}
@@ -187,46 +216,76 @@ func (e *Engine) curatorDirectory(ctx context.Context, dir, material string) (cu
 	if len(data) == 0 {
 		return batch, nil
 	}
-	digest, err := os.ReadFile(filepath.Join(dir, "digest.md"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	shared := strings.HasPrefix(material, "shared-")
+	lastID := lines[len(lines)-1]
+	if shared {
+		lastID = e.lastSharedPair(lines)
+		if lastID == "" {
+			return batch, nil
+		}
+	}
+	digest, start, err := readCuratorDigest(dir, len(lines))
+	if err != nil {
 		return batch, err
 	}
-	start := 0
-	if err == nil {
-		start, err = digestThrough(string(digest))
-		if err != nil {
-			return batch, err
-		}
-		batch.digest = string(digest)
-	}
-	if start > len(lines) {
-		return batch, fmt.Errorf("digest through %d exceeds log length %d", start, len(lines))
-	}
+	batch.digest = digest
 	if len(lines)-start < curatorMinPairs {
 		return batch, nil
+	}
+	batch.logEnd = len(lines)
+	batch.through = len(lines)
+	if shared {
+		blocked, err := batch.sharedRange(lines, start)
+		if err != nil || blocked {
+			return batch, err
+		}
 	}
 	pairs, err := lessonPairs(dir)
 	if err != nil {
 		return batch, err
 	}
-	for _, id := range lines[start:] {
+	for _, id := range lines[start:batch.through] {
 		pair, ok := pairs[strings.TrimSuffix(id, "\r")]
 		if !ok {
 			return batch, fmt.Errorf("logged pair %q is missing", id)
 		}
 		batch.pairs = append(batch.pairs, pair.text)
 	}
-	batch.through = len(lines)
-	last := batch.pairs[len(batch.pairs)-1]
-	_, taskLine, _ := strings.Cut(last, "\n- task: ")
+	last, found := pairs[strings.TrimSuffix(lastID, "\r")]
+	if !found {
+		return batch, fmt.Errorf("target pair %q is missing", lastID)
+	}
+	batch.task, err = e.curatorPairTask(ctx, last.text)
+	return batch, err
+}
+
+func readCuratorDigest(dir string, logEnd int) (string, int, error) {
+	digest, err := os.ReadFile(filepath.Join(dir, "digest.md"))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", 0, nil
+	}
+	if err != nil {
+		return "", 0, err
+	}
+	start, err := digestThrough(string(digest))
+	if err != nil {
+		return "", 0, err
+	}
+	if start > logEnd {
+		return "", 0, fmt.Errorf("digest through %d exceeds log length %d", start, logEnd)
+	}
+	return string(digest), start, nil
+}
+
+func (e *Engine) curatorPairTask(ctx context.Context, text string) (graph.Task, error) {
+	_, taskLine, _ := strings.Cut(text, "\n- task: ")
 	taskLine, _, _ = strings.Cut(taskLine, "\n")
 	name, _, _ := strings.Cut(taskLine, " attempt ")
 	goal, task, ok := strings.Cut(name, "/")
 	if !ok {
-		return batch, fmt.Errorf("last pair has invalid task %q", name)
+		return graph.Task{}, fmt.Errorf("last pair has invalid task %q", name)
 	}
-	batch.task, err = e.deps.Store.Task(ctx, graph.TaskRef{GoalID: goal, ID: task})
-	return batch, err
+	return e.deps.Store.Task(ctx, graph.TaskRef{GoalID: goal, ID: task})
 }
 
 func digestThrough(text string) (int, error) {

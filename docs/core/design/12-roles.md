@@ -176,21 +176,31 @@ implementer 쌍은 Task 병합 성공 자리에서, reviewer 쌍은 R·D를 appe
 
 알림이 있을 때만 시작 조건을 보며 실행 중인 curate가 있으면 알림을 그대로 둔다. roles.curator가 설정되고 ancillary 실행이 허용되며 새 run을 시작할 수 있어야 한다. 이 조건이 불충족이면 알림을 버린다. 그 뒤 재빌드 중(`building`), 엔진 교체 대기(`switching`), host Switch.Pending 중 하나라도 참이거나 mergeMu.TryLock에 실패하면 알림을 되넣어 다음 Tick에서 다시 본다. 재빌드·교체 판정이 curator 확인보다 먼저여서 병합 뒤 같은 Tick에 시작한 빌드도 이 조건을 적용한다. 교체는 curate 완료를 기다리지 않고 중단된 run은 interrupted로 닫으며 재시작 뒤 같은 batch를 처음부터 다시 실행할 수 있다. 별도 시간 기반 재시도·backoff는 없다.
 
-curate는 슬롯 밖 stage curate, 대상은 마지막 쌍의 Task이며 별도 Goal·후보·review·gate는 없다. 한 run은 한 디렉터리의 batch만 다룬다. implementer와 reviewer 각각 이전 digest through보다 새 log 쌍이 20개 이상이고, 그 자료의 최근 curate run이 failed이면서 note through가 현재 batch through와 같은 경우가 아니어야 시작 대상이다. 막힌 자료는 선택에서 빼므로 다른 자료의 batch를 미루지 않는다. 대상이 둘이면 전역 마지막 curate run의 다른 자료를 먼저 고르고 첫 run은 implementer를 고른다.
+curate는 슬롯 밖 stage curate이며 별도 Goal·후보·review·gate는 없다. 한 run은 한 디렉터리의 batch만 다룬다. 자료의 고정 순서는 `implementer`, `reviewer`, `shared-implementer`, `shared-reviewer`다. 프로젝트 두 자료는 `.theora/lessons/`와 그 `reviewer/`, 공용 두 자료는 홈 `~/.theora/lessons/`와 그 `reviewer/`를 쓴다. 이전 digest through보다 새 log 쌍이 20개 이상이어야 시작 대상이다. 프로젝트 batch는 새 쌍 전부를 담고 대상은 마지막 쌍의 Task다. 공용 batch는 log 순으로 최대 160쌍만 담아 through를 `이전 through + 담은 수`로 정하며, snapshot의 전체 log 줄 수인 log end도 가진다. 공용 대상 Task는 batch 안이 아니라 공용 log 전체에서 `<자기 ProjectKey>/`로 시작하는 마지막 쌍에서 찾는다. 따라서 자기 쌍을 하나라도 낸 엔진은 다른 프로젝트 쌍만 남은 batch도 접을 수 있다. 자기 쌍이 없는 엔진은 공용 자료를 후보로 넣거나 공용 잠금을 시도하지 않는다.
 
-run note 하나에 `{"material": <implementer|reviewer>, "through": <batch.through>}`를 남긴다. 모든 Task의 curate run을 id 내림차순으로 보면서 자료마다 처음 만나는 run을 최근 run으로 삼고 두 자료를 찾으면 멈추며, 같은 조회의 전역 마지막 자료로 교대한다. material이 없는 note는 implementer, through가 없으면 0으로 보므로 through 없는 failed run은 현재 batch를 막지 않는다.
+시작 조건과 mergeMu.TryLock을 지난 뒤 공용 쌍을 낸 엔진은 공용 디렉터리의 `curate.lock`을 `codex.TryLockFile`로 잡아 본다. 잡았을 때만 공용 두 자료를 후보로 넣고, 경합이면 공용 자료만 빼고 프로젝트 batch를 판정한다. 경합 알림은 되넣지 않는다. merge 잠금 해제의 wake와 맞물려 같은 판정을 반복하지 않도록 남은 공용 작업의 다음 알림은 공용 잠금을 가진 엔진이 책임진다. 공용 run을 열면 run 종료·실패 기록 뒤에, 프로젝트 자료를 고르거나 대상이 없거나 시작에 실패하면 그 판정 직후에 아래 절차로 공용 잠금을 놓는다.
 
-자료별 판정이므로 다른 자료의 성공·재시작·외부 알림이 사이에 있어도 같은 실패 batch를 반복하지 않고 그 자료의 새 쌍으로 through가 바뀌면 다시 대상이 된다. interrupted·succeeded·run 없음은 실패 차단 대상이 아니다. 성공 run을 닫은 뒤에만 curateDue 알림과 wake를 한 번 더 보내 남은 자료를 다음 검사에서 본다. 실패·중단 자체는 재알림하지 않아 알림 없는 Tick에는 다시 열지 않는다. 시작 대상이 없으면 알림을 버린다.
+공용 잠금 해제는 append와 직렬화한다. `curate.lock`을 가진 채 쌍 동기화와 같은 잠금 함수로 `sync.lock`을 기다려 잡고, 그 아래에서 공용 두 자료의 20쌍 기준과 실패 차단을 다시 판정한다. 대상이 하나라도 있으면 자기 엔진에 curateDue 알림과 wake를 넣은 뒤 `curate.lock`, `sync.lock` 순서로 놓는다. 대상이 없으면 알림을 넣지 않는다. 잠금 순서는 언제나 `curate.lock` → `sync.lock`이며 동기화 writer는 `curate.lock`을 잡지 않는다. 따라서 append는 재판정 전에 보여 다음 알림에 포함되거나 두 잠금 해제 뒤에 기록되어 append 엔진의 다음 판정에 걸린다. sync 잠금 대기가 ctx 취소로 끝나면 자기 알림을 넣고 curate 잠금을 놓아 중단된 판정을 남긴다.
 
-packet 머리의 `Material: implementer|reviewer`로 자료를 구분하고 해당 디렉터리의 현재 digest와 log 순 새 쌍·새 through를 준다. tool은 submit_digest 하나뿐이다. snapshot 뒤 쌓인 쌍은 다음 batch로 남긴다. 분류와 문장은 curator가 만들며 이 run은 Jev를 호출하지 않는다.
+공용 run 성공 뒤 남은 batch, run 중 새 쌍이 붙은 실패 batch, 또는 순환 선택이 프로젝트 자료를 고른 뒤 남은 공용 batch는 이 해제 재판정 알림으로 이어진다. 프로젝트 curate 실행 중에는 그 알림을 소비하지 않으므로 종료 뒤 다음 Tick이 공용 자료를 본다. 잠금 소유 엔진의 정지·이탈 때는 run이 interrupted로 닫히고 OS 잠금이 풀리며, 남은 쌍은 쌍을 낸 엔진의 다음 기록·시작 reset·성공 재알림에서 이어진다. 다른 엔진을 직접 깨우거나 시간 기반으로 재시도하지 않는다. 떠난 프로젝트의 쌍도 공용 log에 남아 다른 기여 엔진이 접는다.
+
+프로젝트 자료는 그 자료의 최근 curate run이 failed이고 note through가 현재 batch through와 같으면 차단한다. 모든 Task의 curate run을 id 내림차순으로 보면서 프로젝트 두 자료마다 처음 만나는 run을 최근 run으로 삼고 두 자료를 찾으면 멈춘다. material이 없는 note는 implementer, through가 없으면 0으로 보므로 through 없는 failed run은 현재 batch를 막지 않는다. interrupted·succeeded·run 없음은 실패 차단 대상이 아니다. 다른 자료의 성공·재시작·외부 알림은 이 차단을 풀지 않고 새 쌍으로 through가 바뀌어야 다시 대상이 된다.
+
+공용 자료의 실패 차단은 여러 프로젝트 DB를 가로질러야 하므로 해당 공용 디렉터리의 `failed` 파일에 `<through> <log end>` 정수 두 개 한 줄로 둔다. 공용 run이 failed로 닫히면 curate 잠금을 가진 채 snapshot의 두 값을 쓰고, succeeded로 게시하면 지우며, interrupted는 건드리지 않는다. 지금 batch의 through와 log end가 둘 다 같을 때만 차단하므로 상한 때문에 through가 그대로여도 새 쌍 하나가 붙으면 다시 대상이다. 새 쌍이 없으면 실패 뒤 해제 재판정도 알림을 남기지 않는다. run 중 쌍이 붙었다면 log end가 달라 해제 재판정이 재시작 알림을 넣는다.
+
+막힌 자료는 선택에서 빼 다른 자료를 미루지 않는다. 대상이 여럿이면 이 엔진 DB의 전역 마지막 curate run의 material 다음부터 고정 순서를 돌며 처음 만나는 대상을 고른다. 마지막 run이 없으면 implementer부터 본다. 프로젝트 두 자료만 대상이면 다른 쪽을 먼저 고르는 규칙과 같다. run note 하나에 `{"material": <implementer|reviewer|shared-implementer|shared-reviewer>, "through": <batch.through>}`를 남긴다. 전역 마지막 material은 공용 자료도 포함하며, 프로젝트 자료별 최근 run 조회와 구별한다. 프로젝트 성공 run을 닫으면 curateDue 알림과 wake를 한 번 더 보내 남은 자료를 본다. 프로젝트 실패·중단 자체는 재알림하지 않는다. 공용 잠금 해제 알림은 위 재판정을 따르며, 시작 대상 없는 알림은 버린다.
+
+packet 머리의 `Material: implementer|reviewer|shared-implementer|shared-reviewer`로 자료를 구분하고 해당 디렉터리의 현재 digest와 log 순 새 쌍·새 through를 준다. tool은 submit_digest 하나뿐이다. snapshot 뒤 쌓인 쌍과 공용 상한 뒤의 쌍은 다음 batch로 남긴다. 분류와 문장은 curator가 만들며 이 run은 Jev를 호출하지 않는다.
 
 digest 첫 줄은 정확히 `<!-- theora-lessons through=<정수> -->`다. `# Lessons`·안내 뒤 유형 `## <snake_case id> (<count>)`와 자료별 세 줄을 둔다. implementer는 When·Don't·Fix다. 새 쌍은 정확히 한 유형에 넣고 기타 유형은 없다. 같은 실패 양상은 기존 유형에 접고, 합칠 때 count를 더하고 사라진 id와 기존 별칭을 `- Merged:`에 보존한다. id는 제목과 Merged 전체에서 한 번만 나온다. 유형·조건·파일 크기 상한을 맞추려고 의미를 합치지 않는다.
 
 implementer 자료의 When은 현재 Task가 구현/검증할 행동 또는 현재 지적이 고치라는 실패 조건이다. 문서/코드/테스트 여부나 같은 파일명·인용·allowed 목록의 단순 언급만으로 포함·제외하지 않는다. Don't는 실수, Fix는 실제 수용된 수정에서 나온 구체적 실천이다.
 
-reviewer 자료 R·D는 통과 리뷰가 놓친 결함이며 수용된 수정이 없으므로 해결책을 만들지 않는다. reviewer 유형의 줄은 When(어떤 변경을 리뷰할 때)·Look(무엇이 보였는데 지나갔나)·Where(diff·소스의 어느 자리를 읽어야 했나)이며 Fix는 쓰지 않는다. 안내 문단은 교훈이 diff에서 볼 자리이며 판정이 아니고, 지금 diff에서 재현 조건을 적을 수 있을 때만 지적한다는 원칙을 담는다. 첫 줄·유형 id·count·Merged 규칙과 최소 형식 검사·게시 절차는 두 자료에 같다. 도구가 내는 최소 형식 검사만으로 분류 품질을 보장하지 않는다.
+reviewer 자료 R·D는 통과 리뷰가 놓친 결함이며 수용된 수정이 없으므로 해결책을 만들지 않는다. reviewer 유형의 줄은 When(어떤 변경을 리뷰할 때)·Look(무엇이 보였는데 지나갔나)·Where(diff·소스의 어느 자리를 읽어야 했나)이며 Fix는 쓰지 않는다. 안내 문단은 교훈이 diff에서 볼 자리이며 판정이 아니고, 지금 diff에서 재현 조건을 적을 수 있을 때만 지적한다는 원칙을 담는다. 첫 줄·유형 id·count·Merged 규칙과 기본 형식 검사·게시 절차는 implementer·reviewer에 같다. 도구가 내는 최소 형식 검사만으로 분류 품질을 보장하지 않는다.
 
-CheckDigest는 UTF-8·첫 줄·through 일치를 검사한다. 거절은 같은 run에 이유를 돌려주고 재제출하게 하며 마지막 거절 본문은 RejectedDigest와 실패 결과 digest에 남긴다. run 예산은 계속 적용한다. 성공이면 이전 판을 `digest-<이전 through>.md` hard link로 남기고 temp+rename으로 digest.md를 게시한다. digest 자체에는 크기 상한이 없다.
+공용 digest는 자료별 세 줄 다음에 `- Projects: <key>, <key>`를 반드시 한 줄 두고 그 뒤에 선택 `- Merged:`를 둔다. Projects에는 그 유형에 접은 이번 batch와 이전 판의 모든 쌍을 낸 프로젝트 key를 적고, 유형 병합 때는 합집합으로 하며 이전 key를 지우지 않는다. 공용 쌍 id는 `<project key>/<id>`다. 공용 안내 문단과 유형 문장에는 프로젝트 이름·경로·제품 고유 구성요소·프로토콜 이름을 쓰지 않고 어느 저장소에서도 성립하는 실패 양상과 실천으로 옮긴다. 프로젝트 digest 형식에는 Projects 줄을 요구하지 않는다.
+
+CheckDigest는 UTF-8·첫 줄·through 일치를 검사한다. 공용 자료에는 추가로 모든 유형의 Projects 줄이 정확히 하나이고 key가 하나 이상인지, 이번 batch 쌍의 모든 key가 적어도 한 유형에 있는지, Projects의 모든 key가 공용 log의 through까지 쌍 id에 나오는지 검사한다. 프로젝트의 통째 누락이나 없는 key 삽입은 막되 쌍별 유형 배정과 프로젝트 무관한 문장 품질은 curator의 책임이다. 거절은 같은 run에 이유를 돌려주고 재제출하게 하며 마지막 거절 본문은 RejectedDigest와 실패 결과 digest에 남긴다. run 예산은 계속 적용한다. 성공이면 해당 자료 디렉터리의 이전 판을 `digest-<이전 through>.md` hard link로 남기고 temp+rename으로 digest.md를 게시한다. 공용 게시는 curate 잠금을 가진 채 수행하고 프로젝트 digest를 바꾸지 않는다. digest 자체에는 크기 상한이 없다.
 
 ### 12.8 Retro
 

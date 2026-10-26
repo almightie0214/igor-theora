@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -26,6 +27,14 @@ func TestCuratorDigest(t *testing.T) {
 		{"SharedPairsMerge", caseSharedPairsMerge},
 		{"SharedPairsStartRace", caseSharedPairsStartRace},
 		{"SharedPairsFailures", caseSharedPairsFailures},
+		{"SharedDigestBatches", caseSharedDigestBatches},
+		{"SharedCurateHandoff", caseSharedCurateHandoff},
+		{"SharedCurateReleaseRace", caseSharedCurateReleaseRace},
+		{"SharedCurateProjectFirst", caseSharedCurateProjectFirst},
+		{"SharedCurateDeparted", caseSharedCurateDeparted},
+		{"SharedCurateFailed", caseSharedCurateFailed},
+		{"SharedCurateRotation", caseSharedCurateRotation},
+		{"SharedDigestProjects", caseSharedDigestProjects},
 	})
 }
 
@@ -375,6 +384,315 @@ func sharedCancelWork(t *testing.T, mode, dir string) (*fixture, func(context.Co
 		}
 		return nil
 	}, ""
+}
+
+func newSharedCurator(t *testing.T, dir, key string) *fixture {
+	f := newCurator(t)
+	f.deps.SharedLessonsDir, f.deps.ProjectKey = dir, key
+	f.e = New(f.deps)
+	f.e.reset = true
+	f.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		var through int
+		if _, err := fmt.Sscanf(packetValue(req.Items[0].Text, "New through: "), "%d", &through); err != nil {
+			return codex.Response{}, err
+		}
+		ids := strings.Fields(sharedPairFile(t, dir, "log"))
+		if through > len(ids) {
+			return codex.Response{}, fmt.Errorf("through %d exceeds shared input %d", through, len(ids))
+		}
+		var keys []string
+		for _, id := range ids[:through] {
+			project, _, _ := strings.Cut(id, "/")
+			keys = append(keys, project)
+		}
+		return digestReply(sharedCuratorDigest(through, sortedPaths(keys)...)), nil
+	})
+	return f
+}
+
+func sharedCuratorPair(key string, index int) string {
+	return fmt.Sprintf("## %s/L%d.0\n- task: g1/t1 attempt 1\n- file: t1.txt:1\n- finding: finding %d\n- why: missed boundary %d\n- fix: accepted fix %d\n\n", key, index, index, index, index)
+}
+
+func seedSharedCurator(t *testing.T, dir, key string, from, to int) {
+	var log, pairs strings.Builder
+	for i := from; i <= to; i++ {
+		fmt.Fprintf(&log, "%s/L%d.0\n", key, i)
+		pairs.WriteString(sharedCuratorPair(key, i))
+	}
+	if err := appendLessonFile(filepath.Join(dir, "pairs.md"), pairs.String()); err != nil {
+		t.Fatal(err)
+	}
+	if err := appendLessonFile(filepath.Join(dir, "log"), log.String()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func sharedCuratorDigest(through int, keys ...string) string {
+	return digestText(fmt.Sprint(through), fmt.Sprintf("Apply recurring failure patterns across projects.\n\n## torn_update (%d)\n- When: Coordinating multi-step updates.\n- Don't: Apply effects using stale observations.\n- Fix: Recheck observations at the write boundary.\n- Projects: %s\n", through, strings.Join(keys, ", ")))
+}
+
+func assertSharedCuratorRun(t *testing.T, f *fixture, count int, status, material string, through int) {
+	runs := curateRuns(t, f)
+	if len(runs) != count || runs[len(runs)-1].Status != status {
+		t.Fatalf("shared curate runs: %+v; want %d ending %s; %s", runs, count, status, f.log.String())
+	}
+	events, err := f.db.Events(f.ctx, runs[len(runs)-1].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, event := range events {
+		if event.Kind != "note" {
+			continue
+		}
+		var note map[string]any
+		if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
+			t.Fatal(err)
+		}
+		found = found || note["material"] == material && note["through"] == float64(through)
+	}
+	if !found {
+		t.Fatalf("run %d missing material=%s through=%d: %+v", runs[len(runs)-1].ID, material, through, events)
+	}
+	if status == "succeeded" {
+		dir := f.deps.SharedLessonsDir
+		if material == "shared-reviewer" {
+			dir = filepath.Join(dir, "reviewer")
+		}
+		text := sharedPairFile(t, dir, "digest.md")
+		if got, err := digestThrough(text); err != nil || got != through {
+			t.Fatalf("shared digest through: %d, %v; want %d", got, err, through)
+		}
+	}
+}
+
+func caseSharedDigestBatches(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "lessons")
+	f := newSharedCurator(t, dir, "project:a")
+	seedSharedCurator(t, dir, "project:a", 1, 350)
+	before := digestText("0", "Keep project digest unchanged")
+	f.write(".theora/lessons/digest.md", before)
+	ends := []int{160, 320, 350}
+	f.provider.set("t1/curator", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n >= len(ends) {
+			return codex.Response{}, fmt.Errorf("unexpected extra shared run %d", n)
+		}
+		through, start := ends[n], 1
+		if n > 0 {
+			start = ends[n-1] + 1
+		}
+		packet := req.Items[0].Text
+		if packetValue(packet, "Material: ") != "shared-implementer" || packetValue(packet, "New through: ") != fmt.Sprintf("%d (last input log line).", through) {
+			t.Errorf("incorrect batch material or through: %s", packet)
+		}
+		_, pairs, ok := strings.Cut(packet, "# New pairs (log order)\n\n")
+		var want strings.Builder
+		for i := start; i <= through; i++ {
+			want.WriteString(sharedCuratorPair("project:a", i))
+		}
+		if !ok || strings.TrimSpace(pairs) != strings.TrimSpace(want.String()) {
+			t.Errorf("packet %d did not contain exactly pairs %d through %d", n, start, through)
+		}
+		return digestReply(sharedCuratorDigest(through, "project:a")), nil
+	})
+	f.e.lessonsDue()
+	for n, through := range ends {
+		f.tick()
+		waitCurator(t, f)
+		assertSharedCuratorRun(t, f, n+1, "succeeded", "shared-implementer", through)
+	}
+	for _, through := range ends[:2] {
+		if got := sharedPairFile(t, dir, fmt.Sprintf("digest-%d.md", through)); got != sharedCuratorDigest(through, "project:a") {
+			t.Fatalf("shared archive %d changed: %s", through, got)
+		}
+	}
+	if lessonFile(t, f, "digest.md") != before || len(f.e.curateDue) != 0 || f.provider.count("t1/curator") != 3 {
+		t.Fatal("shared batches changed the project digest, left a notification, or opened extra runs")
+	}
+}
+
+func caseSharedCurateHandoff(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "lessons")
+	a, b := newSharedCurator(t, dir, "project:a"), newSharedCurator(t, dir, "project:b")
+	seedSharedCurator(t, dir, "project:a", 1, 160)
+	seedSharedCurator(t, dir, "project:b", 161, 180)
+	entered, release := make(chan struct{}), make(chan struct{})
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+	a.provider.set("t1/curator", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n != 0 {
+			return digestReply(sharedCuratorDigest(180, "project:a", "project:b")), nil
+		}
+		close(entered)
+		select {
+		case <-release:
+			return digestReply(sharedCuratorDigest(160, "project:a")), nil
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+	})
+	a.e.lessonsDue()
+	b.e.lessonsDue()
+	a.tick()
+	awaitSignal(t, a.waitCtx, entered)
+	b.tick()
+	if len(curateRuns(t, b)) != 0 || len(b.e.curateDue) != 0 {
+		t.Fatal("contending engine opened a run or requeued its notification")
+	}
+	b.e.mergeMu.Lock()
+	b.tick()
+	due := len(b.e.curateDue)
+	b.e.mergeMu.Unlock()
+	if due != 0 {
+		t.Fatal("idle contender retried the merge mutex check")
+	}
+	close(release)
+	waitCurator(t, a)
+	assertSharedCuratorRun(t, a, 1, "succeeded", "shared-implementer", 160)
+	a.tick()
+	waitCurator(t, a)
+	assertSharedCuratorRun(t, a, 2, "succeeded", "shared-implementer", 180)
+	b.tick()
+	if len(curateRuns(t, a))+len(curateRuns(t, b)) != 2 || len(a.e.curateDue) != 0 || len(b.e.curateDue) != 0 {
+		t.Fatal("shared handoff did not terminate after exactly two runs")
+	}
+}
+
+func caseSharedCurateReleaseRace(t *testing.T) {
+	t.Parallel()
+	for _, order := range []string{"append before release", "append after release"} {
+		t.Run(order, func(t *testing.T) {
+			t.Parallel()
+			checkSharedCurateRelease(t, order)
+		})
+	}
+}
+
+func checkSharedCurateRelease(t *testing.T, order string) {
+	dir := filepath.Join(t.TempDir(), "lessons")
+	a, b := newSharedCurator(t, dir, "project:a"), newSharedCurator(t, dir, "project:b")
+	seedSharedCurator(t, dir, "project:a", 1, 19)
+	arrived, permit := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	joined := false
+	defer func() {
+		select {
+		case <-permit:
+		default:
+			close(permit)
+		}
+		if !joined {
+			awaitSignal(t, a.waitCtx, done)
+		}
+	}()
+	a.e.lockLessons = func(ctx context.Context, path string) (func() error, error) {
+		if path != filepath.Join(dir, "sync.lock") {
+			return nil, fmt.Errorf("unexpected lock %s", path)
+		}
+		close(arrived)
+		select {
+		case <-permit:
+			return codex.LockFile(ctx, path)
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	a.e.lessonsDue()
+	go func() { done <- a.e.Tick(a.ctx) }()
+	select {
+	case <-arrived:
+	case err := <-done:
+		joined = true
+		t.Fatalf("curate release skipped the serialized sync lock check: %v", err)
+	case <-a.waitCtx.Done():
+		t.Fatal("curate release never requested sync.lock")
+	}
+	if order == "append before release" {
+		appendSharedCuratorMerge(t, b)
+		b.tick()
+		if len(curateRuns(t, b)) != 0 || len(b.e.curateDue) != 0 {
+			t.Fatal("append engine did not discard the contended notification")
+		}
+	}
+	close(permit)
+	err := awaitSignal(t, a.waitCtx, done)
+	joined = true
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.e.lockLessons = codex.LockFile
+	if order == "append before release" {
+		a.tick()
+		waitCurator(t, a)
+		assertSharedCuratorRun(t, a, 1, "succeeded", "shared-implementer", 20)
+	} else {
+		if len(a.e.curateDue) != 0 {
+			t.Fatal("release below the threshold left a notification")
+		}
+		appendSharedCuratorMerge(t, b)
+		b.tick()
+		waitCurator(t, b)
+		assertSharedCuratorRun(t, b, 1, "succeeded", "shared-implementer", 20)
+	}
+}
+
+func appendSharedCuratorMerge(t *testing.T, f *fixture) {
+	task := f.task("t1")
+	task.Attempt = 1
+	source := writeMissedRun(f, "t1", task.Attempt, "review", "failed", graph.ReviewRejected, `{"verdict":"changes_requested","findings":[{"file":"t1.txt","summary":"Missing behavior","rule":"DESIGN §12.7"}]}`)
+	writeMissedRun(f, "t1", task.Attempt, "implement", "succeeded", "", `{"dispositions":[{"finding":1,"action":"fixed","cause":"Wrong assumption at source","reason":"Corrected source"}]}`)
+	head := f.head()
+	a := &attemptState{task: task, base: head, candidate: head}
+	if err := f.e.merge(f.ctx, a); err != nil || a.merged == "" {
+		t.Fatalf("pair-producing merge: %v merged=%q", err, a.merged)
+	}
+	ids := strings.Fields(sharedPairFile(t, f.deps.SharedLessonsDir, "log"))
+	if len(ids) != 20 || ids[19] != fmt.Sprintf("%s/L%d.0", f.deps.ProjectKey, source) {
+		t.Fatalf("actual merge did not append the twentieth shared pair: %v", ids)
+	}
+}
+
+func caseSharedCurateDeparted(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "lessons")
+	seedSharedCurator(t, dir, "project:a", 1, 160)
+	pairs := sharedPairFile(t, dir, "pairs.md")
+	pairs = strings.ReplaceAll(pairs, "- task: g1/t1 attempt 1", "- task: departed/absent attempt 1")
+	if err := os.WriteFile(filepath.Join(dir, "pairs.md"), []byte(pairs), 0600); err != nil {
+		t.Fatal(err)
+	}
+	seedSharedCurator(t, dir, "project:b", 161, 180)
+	c := newSharedCurator(t, dir, "project:c")
+	c.e.lockLessons = func(context.Context, string) (func() error, error) {
+		t.Error("engine without its own pair requested a shared lock")
+		return nil, fmt.Errorf("no own pair")
+	}
+	c.e.lessonsDue()
+	c.tick()
+	if _, err := os.Stat(filepath.Join(dir, "curate.lock")); !os.IsNotExist(err) {
+		t.Fatalf("engine without its own pair tried curate.lock: %v", err)
+	}
+	if len(curateRuns(t, c)) != 0 || len(c.e.curateDue) != 0 {
+		t.Fatal("engine without its own pair opened a run or kept a notification")
+	}
+	b := newSharedCurator(t, dir, "project:b")
+	b.e.lessonsDue()
+	for n, through := range []int{160, 180} {
+		b.tick()
+		waitCurator(t, b)
+		assertSharedCuratorRun(t, b, n+1, "succeeded", "shared-implementer", through)
+	}
+	if len(b.e.curateDue) != 0 {
+		t.Fatal("departed input left a notification after both batches")
+	}
 }
 
 func sharedCancelReview(t *testing.T, dir string) (*fixture, func(context.Context) error, string) {

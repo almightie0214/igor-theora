@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -464,6 +466,248 @@ func assertCuratorRun(t *testing.T, f *fixture, count int, status, material stri
 		}
 	}
 	t.Fatalf("run %d missing one note with material=%s through=%d: %+v", runs[len(runs)-1].ID, material, through, events)
+}
+
+func caseSharedCurateProjectFirst(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	f := newSharedCurator(t, dir, "project:a")
+	seedCurator(f, 20)
+	seedSharedCurator(t, dir, "project:a", 1, 20)
+	entered, release := make(chan struct{}), make(chan struct{}, 1)
+	defer close(release)
+	f.provider.set("t1/curator", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		material := packetValue(req.Items[0].Text, "Material: ")
+		if n > 0 {
+			if material != "shared-implementer" {
+				t.Errorf("second material = %q", material)
+			}
+			return digestReply(sharedCuratorDigest(20, "project:a")), nil
+		}
+		if material != "implementer" {
+			t.Errorf("first material = %q", material)
+		}
+		close(entered)
+		select {
+		case <-release:
+			return digestReply(digestText("20", "Project digest")), nil
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+	})
+	f.e.lessonsDue()
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	if len(f.e.curateDue) != 1 {
+		t.Fatal("choosing the project batch lost the shared notification")
+	}
+	f.tick()
+	if len(f.e.curateDue) != 1 || len(curateRuns(t, f)) != 1 {
+		t.Fatal("running project curator consumed the shared notification")
+	}
+	release <- struct{}{}
+	waitCurator(t, f)
+	assertCuratorRun(t, f, 1, "succeeded", "implementer", 20)
+	f.tick()
+	waitCurator(t, f)
+	assertSharedCuratorRun(t, f, 2, "succeeded", "shared-implementer", 20)
+}
+
+func caseSharedCurateFailed(t *testing.T) {
+	t.Parallel()
+	t.Run("another engine and changed log end", checkSharedFailedLogEnd)
+	t.Run("append during failed run", checkSharedFailedAppend)
+}
+
+func checkSharedFailedLogEnd(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	a, b := newSharedCurator(t, dir, "project:a"), newSharedCurator(t, dir, "project:b")
+	seedSharedCurator(t, dir, "project:a", 1, 349)
+	seedSharedCurator(t, dir, "project:b", 350, 350)
+	a.provider.set("t1/curator", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return codex.Response{}, fmt.Errorf("shared digest failed")
+	})
+	a.e.lessonsDue()
+	a.tick()
+	waitCurator(t, a)
+	assertSharedCuratorRun(t, a, 1, "failed", "shared-implementer", 160)
+	if got := strings.TrimSpace(sharedPairFile(t, dir, "failed")); got != "160 350" {
+		t.Fatalf("failed input version = %q", got)
+	}
+	b.e.lessonsDue()
+	b.tick()
+	if len(curateRuns(t, b)) != 0 || len(b.e.curateDue) != 0 || len(a.e.curateDue) != 0 {
+		t.Fatal("unchanged failed input retried or retained a notification")
+	}
+	seedImplementerLessons(b)
+	mergeCurator(t, b)
+	if got := len(strings.Fields(sharedPairFile(t, dir, "log"))); got != 351 {
+		t.Fatalf("append did not advance shared log: %d", got)
+	}
+	b.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requireText(t, req.Items[0].Text, "Material: shared-implementer", "New through: 160")
+		return digestReply(sharedCuratorDigest(160, "project:a")), nil
+	})
+	b.tick()
+	waitCurator(t, b)
+	assertSharedCuratorRun(t, b, 1, "succeeded", "shared-implementer", 160)
+	if _, err := os.Stat(filepath.Join(dir, "failed")); !os.IsNotExist(err) {
+		t.Fatalf("successful publication retained failed marker: %v", err)
+	}
+}
+
+func checkSharedFailedAppend(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	a, b := newSharedCurator(t, dir, "project:a"), newSharedCurator(t, dir, "project:b")
+	seedSharedCurator(t, dir, "project:a", 1, 350)
+	entered, release := make(chan struct{}), make(chan struct{}, 1)
+	defer close(release)
+	a.provider.set("t1/curator", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n > 0 {
+			return digestReply(sharedCuratorDigest(160, "project:a")), nil
+		}
+		close(entered)
+		select {
+		case <-release:
+			return codex.Response{}, fmt.Errorf("shared digest failed")
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+	})
+	a.e.lessonsDue()
+	a.tick()
+	awaitSignal(t, a.waitCtx, entered)
+	seedImplementerLessons(b)
+	mergeCurator(t, b)
+	b.tick()
+	if len(curateRuns(t, b)) != 0 || len(b.e.curateDue) != 0 {
+		t.Fatal("competing append engine retried while curator held the lock")
+	}
+	release <- struct{}{}
+	waitCurator(t, a)
+	assertSharedCuratorRun(t, a, 1, "failed", "shared-implementer", 160)
+	if got := strings.TrimSpace(sharedPairFile(t, dir, "failed")); got != "160 350" {
+		t.Fatalf("failed marker did not retain the consumed snapshot: %q", got)
+	}
+	if len(a.e.curateDue) != 1 {
+		t.Fatal("failed worker did not notify after observing the concurrent append")
+	}
+	a.tick()
+	waitCurator(t, a)
+	assertSharedCuratorRun(t, a, 2, "succeeded", "shared-implementer", 160)
+	if _, err := os.Stat(filepath.Join(dir, "failed")); !os.IsNotExist(err) {
+		t.Fatalf("successful retry retained failed marker: %v", err)
+	}
+}
+
+func caseSharedCurateRotation(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct{ last, want string }{
+		{"reviewer", "shared-implementer"},
+		{"shared-reviewer", "implementer"},
+	} {
+		t.Run(row.last, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			f := newSharedCurator(t, dir, "project:a")
+			seedCurator(f, 20)
+			appendReviewerBatch(f, "D", 1, 20)
+			seedSharedCurator(t, dir, "project:a", 1, 20)
+			seedSharedCurator(t, filepath.Join(dir, "reviewer"), "project:a", 1, 20)
+			run, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "curate", StartedAt: f.clock.Now()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			note := fmt.Sprintf(`{"material":%q,"through":0}`, row.last)
+			if err := f.db.AppendEvent(f.ctx, run, "note", note, f.clock.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.db.FinishRun(f.ctx, run, "succeeded", "", "", store.Usage{}, f.clock.Now()); err != nil {
+				t.Fatal(err)
+			}
+			f.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				if got := packetValue(req.Items[0].Text, "Material: "); got != row.want {
+					t.Errorf("last %s selected %s, want %s", row.last, got, row.want)
+				}
+				text := digestText("20", "Project digest")
+				if row.want == "shared-implementer" {
+					text = sharedCuratorDigest(20, "project:a")
+				}
+				return digestReply(text), nil
+			})
+			f.e.lessonsDue()
+			f.tick()
+			waitCurator(t, f)
+			if row.want == "implementer" {
+				assertCuratorRun(t, f, 2, "succeeded", row.want, 20)
+			} else {
+				assertSharedCuratorRun(t, f, 2, "succeeded", row.want, 20)
+			}
+		})
+	}
+}
+
+func caseSharedDigestProjects(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct{ name, key string }{
+		{"missing type Projects", "Projects"},
+		{"empty Projects", "nonempty"},
+		{"missing batch key", "project:b"},
+		{"unknown key", "project:absent"},
+		{"key beyond through", "project:future"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			f := newSharedCurator(t, dir, "project:a")
+			seedSharedCurator(t, dir, "project:a", 1, 10)
+			seedSharedCurator(t, dir, "project:b", 11, 20)
+			through := 20
+			if row.name == "key beyond through" {
+				seedSharedCurator(t, dir, "project:a", 21, 160)
+				seedSharedCurator(t, dir, "project:future", 161, 161)
+				through = 160
+			}
+			accepted := sharedCuratorDigest(through, "project:a", "project:b")
+			bad := accepted
+			switch row.name {
+			case "missing type Projects":
+				bad += "\n## untagged (1)\n- When: A result changes.\n- Don't: Drop it.\n- Fix: Retain it.\n"
+			case "empty Projects":
+				bad = sharedCuratorDigest(through, "")
+			case "missing batch key":
+				bad = sharedCuratorDigest(through, "project:a")
+			case "unknown key":
+				bad = sharedCuratorDigest(through, "project:a", "project:b", "project:absent")
+			case "key beyond through":
+				bad = sharedCuratorDigest(through, "project:a", "project:b", "project:future")
+			}
+			f.provider.set("t1/curator", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+				if n == 0 {
+					requireText(t, req.Items[0].Text, "Material: shared-implementer", "project:a/L1.0", "project:b/L20.0")
+					return digestReply(bad), nil
+				}
+				if n > 1 {
+					return codex.Response{}, fmt.Errorf("corrected digest rejected again")
+				}
+				out := req.Items[len(req.Items)-1].Output
+				requireText(t, out, "submit_digest rejected:", row.key, "Fix it and call submit_digest again.")
+				if _, err := os.Stat(filepath.Join(dir, "digest.md")); !os.IsNotExist(err) {
+					t.Errorf("rejected digest was published: %v", err)
+				}
+				return digestReply(accepted), nil
+			})
+			f.e.lessonsDue()
+			f.tick()
+			waitCurator(t, f)
+			assertSharedCuratorRun(t, f, 1, "succeeded", "shared-implementer", through)
+			if f.provider.count("t1/curator") != 2 || sharedPairFile(t, dir, "digest.md") != accepted {
+				t.Fatal("corrected digest did not publish in the same run")
+			}
+		})
+	}
 }
 
 func badDigest(mode string) string {
