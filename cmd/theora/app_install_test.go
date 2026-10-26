@@ -460,11 +460,6 @@ func checkAppInstallIcons(t *testing.T) {
 	if _, err := appIcon(100); err == nil {
 		t.Fatal("unsupported icon size returned a PNG")
 	}
-	for px, want := range map[int]int{0: 16, 16: 16, 17: 20, 28: 30, 33: 36, 64: 64, 65: 256, 400: 256} {
-		if got := appIconFor(px); got != want {
-			t.Fatalf("appIconFor(%d) = %d, want %d", px, got, want)
-		}
-	}
 	checkAppInstallICO(t)
 }
 

@@ -1,15 +1,15 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 )
 
 // The manifest lists every embedded size but the apple-touch one, so browsers that build
 // taskbar and shortcut icons from it pick a drawn size instead of shrinking a large one.
-const consoleAppManifest = `{
+var consoleAppManifest = fmt.Sprintf(`{
   "name": "Theora",
   "short_name": "Theora",
   "id": "/",
@@ -19,61 +19,44 @@ const consoleAppManifest = `{
   "display_override": ["window-controls-overlay"],
   "background_color": "#ffffff",
   "theme_color": "#ffffff",
-  "icons": [
-    {"src": "/icon-16.png", "sizes": "16x16", "type": "image/png", "purpose": "any"},
-    {"src": "/icon-20.png", "sizes": "20x20", "type": "image/png", "purpose": "any"},
-    {"src": "/icon-24.png", "sizes": "24x24", "type": "image/png", "purpose": "any"},
-    {"src": "/icon-30.png", "sizes": "30x30", "type": "image/png", "purpose": "any"},
-    {"src": "/icon-32.png", "sizes": "32x32", "type": "image/png", "purpose": "any"},
-    {"src": "/icon-36.png", "sizes": "36x36", "type": "image/png", "purpose": "any"},
-    {"src": "/icon-40.png", "sizes": "40x40", "type": "image/png", "purpose": "any"},
-    {"src": "/icon-48.png", "sizes": "48x48", "type": "image/png", "purpose": "any"},
-    {"src": "/icon-64.png", "sizes": "64x64", "type": "image/png", "purpose": "any"},
-    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-    {"src": "/icon-256.png", "sizes": "256x256", "type": "image/png", "purpose": "any"},
-    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
-  ]
-}`
+  "icons": [%s]
+}`, consoleAppManifestIcons())
+
+func consoleAppManifestIcons() string {
+	var icons []string
+	for _, size := range appIconSizes {
+		if size != 180 {
+			icons = append(icons, fmt.Sprintf(`{"src": "/icon-%d.png", "sizes": "%dx%d", "type": "image/png", "purpose": "any"}`, size, size, size))
+		}
+	}
+	return strings.Join(icons, ", ")
+}
 
 func consoleAppIconSize(path string) int {
-	name, ok := strings.CutPrefix(path, "/icon-")
-	if !ok {
-		return 0
+	for _, size := range appIconSizes {
+		if path == "/icon-"+strconv.Itoa(size)+".png" {
+			return size
+		}
 	}
-	digits, ok := strings.CutSuffix(name, ".png")
-	if !ok {
-		return 0
-	}
-	size, err := strconv.Atoi(digits)
-	if err != nil || strconv.Itoa(size) != digits || !slices.Contains(appIconSizes, size) {
-		return 0
-	}
-	return size
+	return 0
 }
 
 func consoleAppAsset(w http.ResponseWriter, r *http.Request) bool {
-	switch r.URL.Path {
-	case "/manifest.webmanifest":
+	if r.URL.Path == "/manifest.webmanifest" {
 		w.Header().Set("Content-Type", "application/manifest+json")
 		_, _ = w.Write([]byte(consoleAppManifest))
 		return true
-	case "/favicon.ico":
-		return consoleAppImage(w, "image/x-icon", appICO)
 	}
 	size := consoleAppIconSize(r.URL.Path)
 	if size == 0 {
 		return false
 	}
-	return consoleAppImage(w, "image/png", func() ([]byte, error) { return appIcon(size) })
-}
-
-func consoleAppImage(w http.ResponseWriter, kind string, load func() ([]byte, error)) bool {
-	data, err := load()
+	data, err := appIcon(size)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return true
 	}
-	w.Header().Set("Content-Type", kind)
+	w.Header().Set("Content-Type", "image/png")
 	_, _ = w.Write(data)
 	return true
 }

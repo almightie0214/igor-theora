@@ -1,11 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"embed"
 	"encoding/binary"
 	"fmt"
-	"slices"
 )
 
 // brandIcons holds the i/t app icon from docs/brand/logo, one PNG per served size.
@@ -17,29 +15,12 @@ var brandIcons embed.FS
 // appIconSizes are the embedded sizes, smallest first.
 var appIconSizes = []int{16, 20, 24, 30, 32, 36, 40, 48, 64, 180, 192, 256, 512}
 
-// appICOSizes cover the shortcut, taskbar and tray sizes Windows uses at 100% to 200% scale,
+// appICOSizes cover the shortcut and taskbar sizes Windows uses at 100% to 200% scale,
 // so it picks an exact size instead of shrinking a nearby one.
 var appICOSizes = []int{16, 20, 24, 30, 32, 36, 40, 48, 64, 256}
 
 func appIcon(size int) ([]byte, error) {
-	if !slices.Contains(appIconSizes, size) {
-		return nil, fmt.Errorf("app icon %dpx is not embedded", size)
-	}
-	data, err := brandIcons.ReadFile(fmt.Sprintf("brand/icon-%d.png", size))
-	if err != nil {
-		return nil, fmt.Errorf("app icon %dpx: %w", size, err)
-	}
-	return bytes.Clone(data), nil
-}
-
-// appIconFor returns the smallest ICO size that covers px, so Windows never upscales.
-func appIconFor(px int) int {
-	for _, size := range appICOSizes {
-		if size >= px {
-			return size
-		}
-	}
-	return appICOSizes[len(appICOSizes)-1]
+	return brandIcons.ReadFile(fmt.Sprintf("brand/icon-%d.png", size))
 }
 
 func appICO() ([]byte, error) {
