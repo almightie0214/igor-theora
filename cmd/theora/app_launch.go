@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -26,6 +27,8 @@ type appLaunchOptions struct {
 	hide     func() error
 	notice   func(string) error
 	git      func(context.Context) error
+	gitGuide func(string, chan<- func() error) (bool, error)
+	gitTicks func() (<-chan time.Time, func())
 	registry func() (projectRegistry, error)
 	add      func(context.Context, arguments, string, io.Writer) (int, error)
 	home     func() (string, error)
@@ -44,7 +47,18 @@ func appLaunchSettings() appLaunchOptions {
 	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return appLaunchOptions{
 		console: desktopConsole, hide: desktopHide, notice: desktopNotice,
-		git:      func(ctx context.Context) error { return exec.CommandContext(ctx, "git", "version").Run() },
+		git: func(ctx context.Context) error {
+			path, err := gitops.Executable()
+			if err != nil {
+				return err
+			}
+			return exec.CommandContext(ctx, path, "version").Run()
+		},
+		gitGuide: desktopGitGuide,
+		gitTicks: func() (<-chan time.Time, func()) {
+			ticker := time.NewTicker(2 * time.Second)
+			return ticker.C, ticker.Stop
+		},
 		registry: projectRegistryRead, add: projectAdd, home: os.UserHomeDir, binary: binaryEntry,
 		vacant: func() (bool, error) {
 			listener, err := net.Listen("tcp", "127.0.0.1:7470")
@@ -83,8 +97,8 @@ func appLaunch(ctx context.Context, cwd string, stderr io.Writer, opts appLaunch
 }
 
 func runAppLaunch(ctx context.Context, cwd string, opts appLaunchOptions) error {
-	if err := opts.git(ctx); err != nil {
-		return fmt.Errorf(lang.Text(lang.Current(), "Git이 필요합니다: %v"), err)
+	if err := awaitAppGit(ctx, opts); err != nil {
+		return err
 	}
 	binary, err := opts.binary()
 	if err != nil {
@@ -125,6 +139,57 @@ func runAppLaunch(ctx context.Context, cwd string, opts appLaunchOptions) error 
 		return err
 	}
 	return appWindow(opts.browser, opts.profile, opts.window)
+}
+
+type appGitReply struct {
+	again bool
+	err   error
+}
+
+func awaitAppGit(ctx context.Context, opts appLaunchOptions) error {
+	err := opts.git(ctx)
+	for err != nil {
+		if ctx.Err() != nil {
+			return errors.Join(err, ctx.Err())
+		}
+		again, next := appGitDialog(ctx, opts, err)
+		if !again {
+			return next
+		}
+		err = next
+	}
+	return nil
+}
+
+func appGitDialog(ctx context.Context, opts appLaunchOptions, missing error) (bool, error) {
+	ready := make(chan func() error)
+	done := make(chan appGitReply, 1)
+	go func() {
+		defer close(ready)
+		again, err := opts.gitGuide(missing.Error(), ready)
+		done <- appGitReply{again: again, err: err}
+	}()
+	stop, ok := <-ready
+	if !ok {
+		return false, errors.Join(missing, (<-done).err)
+	}
+	ticks, endTicks := opts.gitTicks()
+	defer endTicks()
+	for {
+		select {
+		case reply := <-done:
+			err := opts.git(ctx)
+			return reply.again && err != nil && reply.err == nil, errors.Join(err, reply.err)
+		case <-ticks:
+			if err := opts.git(ctx); err == nil {
+				stopErr := stop()
+				return false, errors.Join(stopErr, (<-done).err)
+			}
+		case <-ctx.Done():
+			stopErr := stop()
+			return false, errors.Join(missing, ctx.Err(), stopErr, (<-done).err)
+		}
+	}
 }
 
 func appProject(ctx context.Context, cwd string, opts appLaunchOptions) (string, error) {

@@ -1,0 +1,3 @@
+{
+  "Git을 설치하세요.\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\n설치가 끝나면 자동으로 시작합니다. 확인: 지금 다시 확인, 취소: 시작 중단.": "Git をインストールしてください。\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\nインストール後、自動的に起動を続けます。OK: 今すぐ再確認、キャンセル: 起動中止。"
+}

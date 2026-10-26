@@ -69,6 +69,19 @@ func TestAppLaunch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkAppLaunch(t, tc) })
 	}
+	for _, tc := range []appGitCase{
+		{name: "git wait then installed", action: "tick", foundAt: 2, guides: 1},
+		{name: "git confirm checks immediately", action: "confirm", foundAt: 2, guides: 1},
+		{name: "git confirm still missing", action: "confirm", foundAt: 3, guides: 2},
+		{name: "git cancel", action: "cancel", code: 1, guides: 1},
+		{name: "git appears on cancel", action: "cancel", foundAt: 2, guides: 1},
+		{name: "git quit queued before display", action: "early", foundAt: 2, guides: 1},
+		{name: "git wait interrupted", action: "interrupt", code: 1, guides: 1, diagnostic: "context canceled"},
+		{name: "git dialog failure", action: "error", code: 1, guides: 1, diagnostic: "dialog diagnostic"},
+		{name: "git dialog close failure", action: "close error", foundAt: 2, code: 1, guides: 1, diagnostic: "close diagnostic"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkAppGitGuide(t, tc) })
+	}
 	t.Run("fixed app id", func(t *testing.T) {
 		if got := consoleAppID(); got != "hmjjpkfofnkhbfeohihlbakllidmblpm" {
 			t.Fatalf("app id: %q", got)
@@ -76,6 +89,84 @@ func TestAppLaunch(t *testing.T) {
 	})
 	t.Run("fixed UI binary header", checkAppBinaryHeader)
 	t.Run("inherited consoles", checkAppInheritedConsole)
+}
+
+type appGitCase struct {
+	name, action, diagnostic string
+	foundAt, code, guides    int
+}
+
+func checkAppGitGuide(t *testing.T, tc appGitCase) {
+	f := newAppLaunchFixture(t, appLaunchCase{state: "running"})
+	ctx, cancel := context.WithCancel(contractContext(t))
+	defer cancel()
+	checks, guides, exits := 0, 0, 0
+	missing := errors.New("Git: winget install --id Git.Git -e --source winget\nhttps://git-scm.com/download/win")
+	f.opts.git = func(context.Context) error {
+		checks++
+		if tc.foundAt > 0 && checks >= tc.foundAt {
+			return nil
+		}
+		return missing
+	}
+	f.opts.gitGuide = func(text string, ready chan<- func() error) (bool, error) {
+		guides++
+		defer func() { exits++ }()
+		if !strings.Contains(text, "winget install --id Git.Git -e --source winget") || !strings.Contains(text, "https://git-scm.com/download/win") {
+			t.Error("missing Git installation instructions")
+		}
+		if tc.action == "error" {
+			return false, errors.New("dialog diagnostic")
+		}
+		quit, display := make(chan struct{}, 1), make(chan struct{})
+		ready <- func() error {
+			quit <- struct{}{}
+			close(display)
+			if tc.action == "close error" {
+				return errors.New("close diagnostic")
+			}
+			return nil
+		}
+		if tc.action == "confirm" || tc.action == "cancel" {
+			return tc.action == "confirm", nil
+		}
+		if tc.action == "early" {
+			// Display cannot begin until the close request is already queued.
+			<-display
+		}
+		<-quit
+		return false, nil
+	}
+	f.opts.gitTicks = func() (<-chan time.Time, func()) {
+		ticks := make(chan time.Time, 1)
+		if tc.action == "interrupt" {
+			cancel()
+		} else if tc.action != "confirm" && tc.action != "cancel" {
+			ticks <- time.Time{}
+		}
+		return ticks, func() {}
+	}
+	f.opts.install = func(_ context.Context, binary string) (string, error) {
+		if exits != guides || exits == 0 {
+			t.Error("installation continued before the Git dialog returned")
+		}
+		return binary, nil
+	}
+	var stderr bytes.Buffer
+	code := appLaunch(ctx, "unused cwd", &stderr, f.opts)
+	wantWindows := 1
+	if tc.code != 0 {
+		wantWindows = 0
+	}
+	if code != tc.code || f.windows != wantWindows || guides != tc.guides || exits != guides {
+		t.Fatalf("code=%d windows=%d guides=%d exits=%d stderr=%s", code, f.windows, guides, exits, stderr.String())
+	}
+	if tc.diagnostic != "" && !strings.Contains(stderr.String(), tc.diagnostic) {
+		t.Fatalf("lost dialog diagnostic %q: %s", tc.diagnostic, stderr.String())
+	}
+	if tc.action == "cancel" && tc.code == 1 && (!strings.Contains(stderr.String(), "winget install --id Git.Git -e --source winget") || !strings.Contains(stderr.String(), "https://git-scm.com/download/win")) {
+		t.Fatalf("cancel lost installation instructions: %s", stderr.String())
+	}
 }
 
 type appLaunchFixture struct {
@@ -108,10 +199,15 @@ func newAppLaunchFixture(t *testing.T, tc appLaunchCase) *appLaunchFixture {
 	opts.notice = func(text string) error { f.notices = append(f.notices, text); return nil }
 	opts.git = func(context.Context) error {
 		if tc.failure == "git" {
-			return errors.New("git missing")
+			return errors.New("Git missing")
 		}
 		return nil
 	}
+	opts.gitGuide = func(_ string, ready chan<- func() error) (bool, error) {
+		ready <- func() error { return nil }
+		return false, nil
+	}
+	opts.gitTicks = func() (<-chan time.Time, func()) { return nil, func() {} }
 	opts.registry = func() (projectRegistry, error) {
 		if tc.empty {
 			return projectRegistry{}, nil

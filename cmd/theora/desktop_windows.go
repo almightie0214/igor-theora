@@ -46,6 +46,52 @@ func desktopNotice(text string) error {
 	return nil
 }
 
+func desktopGitGuide(text string, ready chan<- func() error) (bool, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	message, err := windows.UTF16PtrFromString(text)
+	if err != nil {
+		return false, fmt.Errorf("encode Git guide: %w", err)
+	}
+	user := windows.NewLazySystemDLL("user32.dll")
+	var queued desktopMessage
+	// PostThreadMessage needs a queue even when the dialog has not opened yet.
+	user.NewProc("PeekMessageW").Call(uintptr(unsafe.Pointer(&queued)), 0, 0, 0, 0)
+	thread := windows.GetCurrentThreadId()
+	stopping := make(chan struct{})
+	var mu sync.Mutex
+	finished := false
+	ready <- func() error {
+		mu.Lock()
+		defer mu.Unlock()
+		if finished {
+			return nil
+		}
+		close(stopping)
+		result, _, err := user.NewProc("PostThreadMessageW").Call(uintptr(thread), 0x12, 0, 0)
+		if result == 0 {
+			return fmt.Errorf("close Git guide: %w", err)
+		}
+		return nil
+	}
+	title := windows.StringToUTF16Ptr("Theora")
+	result, _, err := user.NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(message)), uintptr(unsafe.Pointer(title)), 0x41)
+	mu.Lock()
+	finished = true
+	// A modal loop may repost WM_QUIT; do not leave it on a reusable Go thread.
+	user.NewProc("PeekMessageW").Call(uintptr(unsafe.Pointer(&queued)), 0, 0x12, 0x12, 1)
+	mu.Unlock()
+	if result == 0 {
+		select {
+		case <-stopping:
+			return false, nil
+		default:
+			return false, fmt.Errorf("show Git guide: %w", err)
+		}
+	}
+	return result == 1, nil
+}
+
 // Pointer-sized fields retain the Win32 ABI's native alignment on both architectures.
 type desktopWindowClass struct {
 	size, style                        uint32
