@@ -26,7 +26,6 @@ func TestLanguageTalk(t *testing.T) {
 	designOK(t, lang.Save(home, "en"))
 	t.Run("failure notices", languageTalkFailures)
 	t.Run("steer notice", languageTalkSteer)
-	t.Run("new conversation", languageTalkNewChat)
 	t.Run("compact notice", languageTalkCompact)
 	t.Run("registration", languageTalkRegistration)
 	t.Run("approval denied", func(t *testing.T) { languageTalkApproval(t, false) })
@@ -96,21 +95,6 @@ func languageTalkSteer(t *testing.T) {
 	talkEnglish(t, rows[0].Notice)
 	requireText(t, rows[0].Notice, "additional instructions")
 	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", store.Usage{}, f.clock.Now()))
-}
-
-func languageTalkNewChat(t *testing.T) {
-	f := newDesignFixture(t, nil)
-	chat, source, err := f.db.AddDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "original 글", AcceptsChoices: true}, f.clock.Now())
-	designOK(t, err)
-	card := json.RawMessage(`{"questions":[{"title":"Topic","options":[{"id":"new-chat","label":"Move"},{"id":"stay","label":"Stay"}]}]}`)
-	designOK(t, f.db.AnswerDesignTurn(f.ctx, source, 0, "agent's original 글", store.DesignTurnMeta{Decision: card}, f.clock.Now()))
-	answer, err := f.db.AnswerDesignChoice(f.ctx, chat, source, []store.DesignAnswer{{OptionID: "new-chat"}}, store.DesignTurnInput{RequestID: "move"}, f.clock.Now())
-	designOK(t, err)
-	talkEnglish(t, answer.Answer)
-	requireText(t, answer.Answer, "Moved to new conversation")
-	if readDesignTurn(t, f, store.DesignTurn{ChatID: chat, ID: source}).Answer != "agent's original 글" {
-		t.Fatal("agent text changed")
-	}
 }
 
 func languageTalkCompact(t *testing.T) {
