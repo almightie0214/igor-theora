@@ -73,9 +73,9 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no
 
 ### 11.4 판정 모델 설정
 
-`judge`가 없으면 typesafe·jev-preview가 기본이다. 명시할 때 provider는 typesafe, model은 비어 있지 않은 문자열이어야 한다. 선택 url은 자격·fragment 없는 절대 http(s) URL로 같은 System One 프로토콜 서버를 지정한다. `usd_per_million_input`은 유한한 0 이상 숫자(생략=0.042), `monthly_usd_cap`도 유한한 0 이상 숫자이며 0/생략은 상한 없음이다. 추정 비용은 입력 토큰×단가/1,000,000이고 출력 비용은 더하지 않는다. 이번 달 UTC 추정 비용이 상한 이상이면 판정 요청 없이 진행하는 경로를 쓴다. 판정 실패·401·교훈 선택은 §12, 외부로 보내는 자료는 §13이 정한다.
+`judge`가 없으면 typesafe·jev-preview가 기본이다. provider는 `typesafe` 또는 `core/config.Providers`의 채팅 provider다. model은 비어 있지 않은 문자열이어야 하며 채팅 provider에서는 반드시 명시한다. `typesafe`의 선택 url은 자격·fragment 없는 절대 http(s) URL로 같은 System One 프로토콜의 로컬 서버를 지정하고, 이 주소에는 TypeSafe 키를 보내지 않는다. 채팅 provider에는 url을 허용하지 않는다. 로컬 서버 자격은 지원하지 않는다. `usd_per_million_input`은 유한한 0 이상 숫자(생략=0.042), `monthly_usd_cap`도 유한한 0 이상 숫자이며 0/생략은 상한 없음이다. 추정 비용은 TypeSafe 행의 입력 토큰×단가/1,000,000이고 출력 비용은 더하지 않는다. 현재 방식이 Jev(`typesafe`, url 없음)일 때만 이번 달 UTC TypeSafe 행의 추정 비용을 상한과 비교하고 상한 이상이면 판정 요청 없이 진행한다. 로컬·채팅 행에는 달러 비용을 붙이지 않는다. 판정 실패·401·교훈 선택과 행 출처 해석은 §12, 외부로 보내는 자료는 §13이 정한다.
 
-`~/.theora/config/judge.json`의 `{"enabled":<bool>}`은 기본 켜짐이며 파일이 없거나 읽지 못하거나 enabled가 없으면 켜짐이다. 활성 조건은 토글이 켜져 있고 (비어 있지 않은 TypeSafe 키 또는 judge.url이 있음)이다. 키 없음으로 run 시작을 막지 않는다. 토글·키 저장·키 삭제는 다음 판정부터 적용하고, judge의 model·url·단가는 재시작이 필요하다. 비밀 파일과 키 확인은 §13을 따른다.
+`~/.theora/config/judge.json`의 `{"enabled":<bool>}`은 기본 켜짐이며 파일이 없거나 읽지 못하거나 enabled가 없으면 켜짐이다. 활성 조건은 토글이 켜져 있고 Jev는 비어 있지 않은 TypeSafe 키, 로컬 서버는 url, 채팅은 해당 provider의 쓸 수 있는 계정이 있는 것이다. 준비되지 않아도 run 시작을 막지 않는다. 판정 호출마다 현재 설정과 토글·Jev 키 snapshot 하나를 고정하고 admission·실제 요청·사용량·입력 기록에 함께 쓴다. 토글·Jev 키·방식·provider·model·url·단가·상한 변경은 다음 판정 호출부터 적용하며 진행 중 호출은 시작 설정으로 끝난다. 채팅 계정은 묶음마다 현재 계정 상태로 고르고 자격 갱신·quota 관측은 §8의 provider 경계를 따른다. 비밀 파일과 키 확인은 §13을 따른다.
 
 근거 구현: [judge 설정·비용](../../../core/config/judge.go), [실행 시 토글·키](../../../cmd/theora/judge.go).
 
@@ -205,9 +205,9 @@ SaveRole·SaveShownModels·SaveRetro·SaveLimits·SaveChatMinutes·비서 설정
 
 콘솔은 `{role,before,entries}`로 역할 하나를 SaveRole에 저장한다. 창 검사도 대상 역할만 본다. SaveRole은 길이 1을 object, 2 이상을 배열로 쓴다. 키가 없던 상속 역할이 부모와 같은 목록이면 생략하고 선택 역할은 비면 삭제, 비지 않으면 항상 쓴다. object의 선택값은 부모 첫 항목과 비교해 상속을 끊어야 할 때 tier `default`를 명시한다. 저장 비교에서 빈 tier와 default는 같은 끔이다. 배열은 상속 없이 받은 항목을 쓰고 빈 tier는 생략한다.
 
-콘솔·CLI의 모든 설정·자격 writer(역할·보일 모델·limits·캐시·회고·비서·계정·순서·크레딧·인증·MCP·판정기·Telegram)는 `~/.theora/config`에 쓰며 프로젝트 파일은 바꾸지 않는다. 엔진의 설정 다시 읽기·설계 대화·설계 리뷰·MCP·인증 관측도 같은 홈 설정을 읽는다. revision은 홈 설정 파일 원본의 hash다. 판정기는 생성 시 홈 설정 디렉터리를 정하고 요청마다 그 디렉터리의 키·토글을 다시 읽는다. `uicheck`의 일반 검사와 보정은 캡처용 임시 HOME으로 바꾸기 전에 판정 설정·자격 출처를 정하므로 원래 홈의 활성 판정기를 사용하면서도 캡처 콘솔에는 원래 설정·계정·등록 목록을 노출하지 않는다. 헤더의 언어 선택은 아래 홈의 별도 언어 파일에 쓴다.
+콘솔·CLI의 모든 설정·자격 writer(역할·보일 모델·limits·캐시·회고·비서·계정·순서·크레딧·인증·MCP·판정기·Telegram)는 `~/.theora/config`에 쓰며 프로젝트 파일은 바꾸지 않는다. 엔진의 설정 다시 읽기·설계 대화·설계 리뷰·MCP·인증 관측도 같은 홈 설정을 읽는다. revision은 홈 설정 파일 원본의 hash다. 판정기는 생성 시 홈 설정 디렉터리를 정하고 요청마다 그 디렉터리의 키·토글을 다시 읽는다. `uicheck`의 일반 검사와 보정은 캡처용 임시 HOME으로 바꾸기 전에 판정 설정·자격 출처를 정하므로 원래 홈 설정의 Jev 전용 목적 사용 여부로 검사·보정을 결정하면서도 캡처 콘솔에는 원래 설정·계정·등록 목록을 노출하지 않는다. 헤더의 언어 선택은 아래 홈의 별도 언어 파일에 쓴다.
 
-일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. `cache.chat_minutes`는 run snapshot이 아니라 deps의 현재 설정 함수 `ChatKeepMinutes()`로 읽으므로 다음 대화방 캐시 유지 worker 시작부터 새 값을 쓴다. 이미 시작한 worker의 끝 시각은 바꾸지 않는다. 대화방 worker는 다음 턴 문맥 결정 전과 엔진 종료 때 cancel·join하며 교체 대기의 활성 읽기 작업에는 세지 않는다(§15·§20.3). Claude 요청 TTL은 설정과 무관하게 `5m`이고 다른 provider 요청은 TTL이 없다. 다시 읽기의 변경 판정은 한 판본을 이루는 두 파일(프로젝트 파일과 홈 설정 파일) bytes를 함께 hash하고 그 bytes를 그대로 파싱에 넘긴다. 그래서 홈 설정 파일만 바뀌어도 변경이고, 한 판본은 한 번 읽어 검증한다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
+일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project 변경은 WARN `settings change needs restart`와 재시작이 필요하며 judge 변경은 다음 판정 호출부터, models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. `cache.chat_minutes`는 run snapshot이 아니라 deps의 현재 설정 함수 `ChatKeepMinutes()`로 읽으므로 다음 대화방 캐시 유지 worker 시작부터 새 값을 쓴다. 이미 시작한 worker의 끝 시각은 바꾸지 않는다. 대화방 worker는 다음 턴 문맥 결정 전과 엔진 종료 때 cancel·join하며 교체 대기의 활성 읽기 작업에는 세지 않는다(§15·§20.3). Claude 요청 TTL은 설정과 무관하게 `5m`이고 다른 provider 요청은 TTL이 없다. 다시 읽기의 변경 판정은 한 판본을 이루는 두 파일(프로젝트 파일과 홈 설정 파일) bytes를 함께 hash하고 그 bytes를 그대로 파싱에 넘긴다. 그래서 홈 설정 파일만 바뀌어도 변경이고, 한 판본은 한 번 읽어 검증한다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
 
 일반 설정과 다른 수명·비밀을 가진 파일은 분리한다. 아래 절대 홈 경로를 적은 언어 파일 외에는 모두 `~/.theora/config/` 아래다.
 

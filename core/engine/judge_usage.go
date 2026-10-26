@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -19,24 +20,28 @@ var (
 )
 
 // No usage row when admit skips the call or the call returns ErrJudgeOff; every other result, including failure, records one.
-func (e *Engine) judgeCall(ctx context.Context, purpose, goal, task string, runID int64, call func(context.Context) (codex.JudgeUsage, error)) error {
-	key, err := e.judgeAdmit(ctx, goal+"/"+task, runID)
+func (e *Engine) judgeCall(ctx context.Context, purpose, goal, task string, runID int64, call func(context.Context, Judge, *config.Judge) (codex.JudgeUsage, error)) error {
+	judge, settings := e.deps.Judge, (*config.Judge)(nil)
+	if live, ok := judge.(interface{ Snapshot() (Judge, *config.Judge) }); ok {
+		judge, settings = live.Snapshot()
+	}
+	key, err := e.judgeAdmit(ctx, judge, settings, purpose, goal+"/"+task, runID)
 	if err != nil {
 		return err
 	}
-	usage, err := call(ctx)
+	usage, err := call(ctx, judge, settings)
 	if !errors.Is(err, ErrJudgeOff) {
-		e.judgeRecord(ctx, purpose, goal, task, runID, key, usage, err)
+		e.judgeRecord(ctx, settings, purpose, goal, task, runID, key, usage, err)
 	}
 	return err
 }
 
 // Records the row even on failure; a 401 stops judging for the key the request reports, else the admitted key.
-func (e *Engine) judgeRecord(ctx context.Context, purpose, goal, task string, runID int64, key string, usage codex.JudgeUsage, err error) {
+func (e *Engine) judgeRecord(ctx context.Context, settings *config.Judge, purpose, goal, task string, runID int64, key string, usage codex.JudgeUsage, err error) {
 	row := store.JudgeUsage{At: e.deps.Clock.Now(), Purpose: purpose, GoalID: goal, TaskID: task, RunID: runID,
-		Requests: int64(usage.Requests), InputTokens: int64(usage.InputTokens)}
-	if e.deps.JudgeSettings != nil {
-		row.Model = e.deps.JudgeSettings.Model
+		Requests: int64(usage.Requests), InputTokens: int64(usage.InputTokens), OutputTokens: int64(usage.OutputTokens)}
+	if settings != nil {
+		row.Model = settings.ModelID()
 	}
 	if err != nil {
 		row.Error = err.Error()
@@ -51,7 +56,8 @@ func (e *Engine) judgeRecord(ctx context.Context, purpose, goal, task string, ru
 		key = keyed.KeyRevision()
 	}
 	var status *codex.JudgeStatusError
-	if errors.As(err, &status) && status.Status == http.StatusUnauthorized {
+	var rejected *codex.ErrProviderRejected
+	if errors.As(err, &status) && status.Status == http.StatusUnauthorized || errors.As(err, &rejected) && rejected.Status == http.StatusUnauthorized {
 		e.judgeStop(goal+"/"+task, runID, key)
 	}
 }
@@ -65,26 +71,32 @@ func (e *Engine) judgeReady() bool {
 	return !ok || live.Ready()
 }
 
-// Identifies the current key without exposing it; empty when the judge does not read its key live.
-func (e *Engine) judgeRevision() string {
-	if live, ok := e.deps.Judge.(interface{ Revision() string }); ok {
+// Identifies settings and credentials without exposing them.
+func judgeRevision(judge Judge) string {
+	if live, ok := judge.(interface{ Revision() string }); ok {
 		return live.Revision()
 	}
 	return ""
 }
 
 // judgeMu is held across the run.state write so a stop and a key change cannot reorder.
-func (e *Engine) judgeAdmit(ctx context.Context, task string, runID int64) (string, error) {
-	if !e.judgeReady() {
+func (e *Engine) judgeAdmit(ctx context.Context, judge Judge, settings *config.Judge, purpose, task string, runID int64) (string, error) {
+	if judge == nil {
 		return "", ErrJudgeOff
 	}
+	if live, ok := judge.(interface{ Ready() bool }); ok && !live.Ready() {
+		return "", ErrJudgeOff
+	}
+	if live, ok := judge.(interface{ Supports(string) bool }); ok && !live.Supports(purpose) {
+		return "", ErrJudgeOff
+	}
+	key := judgeRevision(judge)
 	e.judgeMu.Lock()
-	key := e.judgeRevision()
 	if e.judgeStopped && e.judgeStoppedKey == key {
 		e.judgeMu.Unlock()
 		return key, errJudgeUnauthorized
 	}
-	if e.judgeStopped {
+	if e.judgeStopped && key == judgeRevision(e.deps.Judge) {
 		e.judgeStopped = false
 		e.deps.Logger.Info("judge restarted after key change", "task", task, "run", runID)
 		e.stateMu.Lock()
@@ -93,17 +105,20 @@ func (e *Engine) judgeAdmit(ctx context.Context, task string, runID int64) (stri
 		e.stateMu.Unlock()
 	}
 	e.judgeMu.Unlock()
-	settings := e.deps.JudgeSettings
-	if settings == nil || settings.MonthlyUSDCap <= 0 {
-		return key, nil
+	return key, e.judgeMonthlyCap(ctx, settings, task, runID)
+}
+
+func (e *Engine) judgeMonthlyCap(ctx context.Context, settings *config.Judge, task string, runID int64) error {
+	if settings == nil || !settings.IsJev() || settings.MonthlyUSDCap <= 0 {
+		return nil
 	}
 	now := e.deps.Clock.Now().UTC()
 	totals, err := e.deps.Store.JudgeTotals(ctx, now)
 	if err != nil {
-		return key, fmt.Errorf("read judge cost: %w", err)
+		return fmt.Errorf("read judge cost: %w", err)
 	}
-	if !settings.Capped(totals.Month.InputTokens) {
-		return key, nil
+	if !settings.Capped(totals.Month.TypeSafeInputTokens) {
+		return nil
 	}
 	month := now.Format("2006-01")
 	e.judgeMu.Lock()
@@ -112,9 +127,9 @@ func (e *Engine) judgeAdmit(ctx context.Context, task string, runID int64) (stri
 	e.judgeMu.Unlock()
 	if first {
 		e.deps.Logger.Warn("judge monthly cap reached", "task", task, "run", runID, "reason", errJudgeCap.Error(), "month", month,
-			"estimated_usd", settings.Cost(totals.Month.InputTokens), "cap_usd", settings.MonthlyUSDCap)
+			"estimated_usd", settings.Cost(totals.Month.TypeSafeInputTokens), "cap_usd", settings.MonthlyUSDCap)
 	}
-	return key, errJudgeCap
+	return errJudgeCap
 }
 
 // A 401 stops judging only for the key the request was sent with (§12.9).
@@ -122,7 +137,7 @@ func (e *Engine) judgeAdmit(ctx context.Context, task string, runID int64) (stri
 func (e *Engine) judgeStop(task string, runID int64, key string) {
 	e.judgeMu.Lock()
 	defer e.judgeMu.Unlock()
-	if key != e.judgeRevision() || e.judgeStopped && e.judgeStoppedKey == key {
+	if key != judgeRevision(e.deps.Judge) || e.judgeStopped && e.judgeStoppedKey == key {
 		return
 	}
 	e.judgeStopped, e.judgeStoppedKey = true, key

@@ -522,12 +522,14 @@ func consoleUsage(ctx context.Context, s *store.Store, project, by string) (cons
 	if err != nil {
 		return nil, err
 	}
-	var all int64
+	var all store.JudgeTotal
 	for _, row := range result["rows"].([]consoleRow) {
-		input := jev[row["id"].(string)].InputTokens
-		row["jev"], all = judgeCostText(judge.Cost(input)), all+input
+		total := jev[row["id"].(string)]
+		row["jev"] = judgeUsageCost(judge, total)
+		all.TypeSafeInputTokens += total.TypeSafeInputTokens
+		all.TypeSafeRows += total.TypeSafeRows
 	}
-	result["total"].(consoleRow)["jev"] = judgeCostText(judge.Cost(all))
+	result["total"].(consoleRow)["jev"] = judgeUsageCost(judge, all)
 	return result, nil
 }
 
