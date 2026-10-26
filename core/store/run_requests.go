@@ -164,6 +164,20 @@ func (s *Store) RunRequests(ctx context.Context, ref graph.TaskRef) ([]RunReques
 	return s.runRequests(ctx, ` AND r.goal_id=? AND r.task_id=?`, ref.GoalID, ref.ID)
 }
 
+func (s *Store) UndecidedRunRequests(ctx context.Context) ([]RunRequest, error) {
+	requests, err := s.runRequests(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	undecided := requests[:0]
+	for _, request := range requests {
+		if request.Approval == nil && request.Result == nil {
+			undecided = append(undecided, request)
+		}
+	}
+	return undecided, nil
+}
+
 // Includes expired approvals so the executor can record an expired result on the original run instead of losing the job.
 func (s *Store) PendingRunRequests(ctx context.Context) ([]RunRequest, error) {
 	return s.runRequests(ctx, ` AND EXISTS(SELECT 1 FROM events e WHERE e.run_id=r.id AND e.kind='note' AND json_valid(e.payload)

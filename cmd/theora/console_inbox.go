@@ -259,19 +259,29 @@ func consoleHandoverInbox(ctx context.Context, s *store.Store, d *consoleData, t
 	return nil
 }
 
+func runRequestsByTask(ctx context.Context, s *store.Store) (map[string][]store.RunRequest, error) {
+	requests, err := s.UndecidedRunRequests(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byTask := map[string][]store.RunRequest{}
+	for _, request := range requests {
+		key := request.Task.GoalID + "/" + request.Task.ID
+		byTask[key] = append(byTask[key], request)
+	}
+	return byTask, nil
+}
+
 func consoleRunRequestInbox(ctx context.Context, s *store.Store, d *consoleData, tasks []graph.Task, closed map[string]bool) error {
+	byTask, err := runRequestsByTask(ctx, s)
+	if err != nil {
+		return err
+	}
 	for _, task := range tasks {
 		if closed[task.GoalID] {
 			continue
 		}
-		requests, err := s.RunRequests(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID})
-		if err != nil {
-			return err
-		}
-		for _, request := range requests {
-			if request.Approval != nil || request.Result != nil {
-				continue
-			}
+		for _, request := range byTask[task.GoalID+"/"+task.ID] {
 			argv, _ := json.Marshal(request.Argv)
 			d.Inbox = append(d.Inbox, consoleRow{"kind": "run_request", "goal": task.GoalID, "task": task.ID,
 				"seq": request.Seq, "key": fmt.Sprintf("request:%s/%s:%d", task.GoalID, task.ID, request.Seq),

@@ -69,6 +69,10 @@ func telegramProjectCandidates(ctx context.Context, s *store.Store, source conso
 	if err != nil {
 		return nil, err
 	}
+	requests, err := runRequestsByTask(ctx, s)
+	if err != nil {
+		return nil, err
+	}
 	maestro := map[string]store.MaestroNotice{}
 	for _, n := range notices {
 		maestro[n.Task.GoalID+"/"+n.Task.ID] = n
@@ -92,7 +96,7 @@ func telegramProjectCandidates(ctx context.Context, s *store.Store, source conso
 				t.Title += " · " + source.Name
 			}
 			tasksByRef[g.ID+"/"+t.ID] = t
-			taskNotices, err := telegramTaskCandidates(ctx, s, numbers, t, closed[g.ID], maestro[g.ID+"/"+t.ID])
+			taskNotices, err := telegramTaskCandidates(ctx, s, numbers, t, closed[g.ID], maestro[g.ID+"/"+t.ID], requests[g.ID+"/"+t.ID])
 			if err != nil {
 				return nil, err
 			}
@@ -119,7 +123,7 @@ func telegramProjectCandidates(ctx context.Context, s *store.Store, source conso
 	return append(result, assistant...), err
 }
 
-func telegramTaskCandidates(ctx context.Context, s *store.Store, numbers goalNumberSet, task graph.Task, closed bool, maestro store.MaestroNotice) ([]telegramNotice, error) {
+func telegramTaskCandidates(ctx context.Context, s *store.Store, numbers goalNumberSet, task graph.Task, closed bool, maestro store.MaestroNotice, requests []store.RunRequest) ([]telegramNotice, error) {
 	runs, err := s.Runs(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, nil)
 	if err != nil {
 		return nil, err
@@ -132,28 +136,20 @@ func telegramTaskCandidates(ctx context.Context, s *store.Store, numbers goalNum
 	if err != nil {
 		return nil, err
 	}
-	requests, err := telegramRunRequests(ctx, s, task, closed)
-	return append(append(issues, notices...), requests...), err
+	return append(append(issues, notices...), telegramRunRequests(task, closed, requests)...), nil
 }
 
 const telegramRunInstructions = "이 메시지에 '승인' 또는 '거부'로 답장하세요"
 const telegramRunConsole = "🔧 argv가 길어 콘솔에서 승인하세요"
 
-func telegramRunRequests(ctx context.Context, s *store.Store, task graph.Task, closed bool) ([]telegramNotice, error) {
+func telegramRunRequests(task graph.Task, closed bool, requests []store.RunRequest) []telegramNotice {
 	code := lang.Current()
 	if closed {
-		return nil, nil
+		return nil
 	}
 	ref := graph.TaskRef{GoalID: task.GoalID, ID: task.ID}
-	requests, err := s.RunRequests(ctx, ref)
-	if err != nil {
-		return nil, err
-	}
 	var result []telegramNotice
 	for _, request := range requests {
-		if request.Approval != nil || request.Result != nil {
-			continue
-		}
 		argv, _ := json.Marshal(request.Argv)
 		text := fmt.Sprintf("🔧 T-%d | %s\n%s\n%s\n%s", task.Seq, task.Title, argv, request.Reason, lang.Text(code, telegramRunInstructions))
 		if len([]rune(text)) > 4000 {
@@ -161,7 +157,7 @@ func telegramRunRequests(ctx context.Context, s *store.Store, task graph.Task, c
 		}
 		result = append(result, telegramNotice{task: ref, key: fmt.Sprintf("request:%s/%s:%d", ref.GoalID, ref.ID, request.Seq), text: text})
 	}
-	return result, nil
+	return result
 }
 
 func telegramCurrentMaestro(ctx context.Context, s *store.Store, n store.MaestroNotice, task graph.Task) ([]telegramNotice, error) {
