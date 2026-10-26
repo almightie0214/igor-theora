@@ -35,7 +35,7 @@ func checkConsoleChatWrite(t *testing.T, s *store.Store, project string, chat in
 	parent := contractContext(t)
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	e := engine.New(engine.Deps{Store: s, ProjectPath: project, Branch: "main", RoleContractsDir: roles, Git: chatWriteGit{dir: project}, Provider: provider, Judge: judge, Clock: chatWriteClock{at: time.Now()}, Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role}, Revision: func() string { return "" }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), AfterTick: func() {
+	e := engine.New(engine.Deps{Store: s, ProjectPath: project, Branch: "main", RoleContractsDir: roles, Git: chatWriteGit{dir: project}, Provider: provider, Judge: judge, Clock: chatWriteClock{at: time.Now()}, Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role}, Revision: func() string { return "" }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), AfterTick: func() {
 		_, turns, err := s.DesignChat(parent, chat)
 		if err == nil && len(turns) > 0 && turns[0].Complete() {
 			cancel()

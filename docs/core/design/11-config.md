@@ -12,7 +12,7 @@
 
 ```json
 {
-  "roles": {"implementer": [{"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}], "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "maestro": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "briefer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
+  "roles": {},
   "models": {"shown": []},
   "retro": {"every": "1d", "at": "09:00"},
   "cache": {"chat_minutes": 10},
@@ -45,13 +45,13 @@ gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-ga
 
 ### 11.2 역할 목록과 모델 창
 
-`roles.<role>`은 object(길이 1) 또는 비어 있지 않은 배열이다. 배열 순서가 요청 우선순위다. 각 배열 항목에는 provider·model·effort를 직접 쓰며 상속하지 않는다. provider는 `core/config.Providers` 허용 목록(등록 표와 같다, §8.1)의 이름만 허용한다. 빈 배열·빈 필수 값·같은 (provider,model) 중복은 오류다. object도 상속을 적용한 provider·model·effort에 배열 항목과 같은 빈 값 검사를 받으므로, 키 생략은 상속하지만 명시한 빈 문자열·공백은 로드 오류다. 모델/effort 값의 실제 수용 여부와 계정·모델 전환은 [§8](08-providers.md)을 따른다.
+`roles.<role>`은 object(길이 1) 또는 비어 있지 않은 배열이다. 배열 순서가 요청 우선순위다. object와 배열의 각 항목에는 provider·model·effort를 모두 직접 쓰며 기본값이나 부모에서 채우지 않는다. 빠진 필드·빈 문자열·공백은 그 필드 이름을 담은 오류다. provider는 `core/config.Providers` 허용 목록(등록 표와 같다, §8.1)의 이름만 허용한다. 빈 배열·같은 (provider,model) 중복도 오류다. 홈 설정에 roles가 없으면 네 필수 역할은 모두 미설정이며 특정 provider를 요구하지 않는다. 모델/effort 값의 실제 수용 여부와 계정·모델 전환은 [§8](08-providers.md)을 따른다.
 
-상속은 Maestro ← Implementer, Briefer ← Maestro다. 키가 없으면 부모 목록 전체, object면 부모 첫 항목의 빠진 키만 받아 길이 1, 배열이면 상속 없음이다. reviewer는 implementer를 상속하지 않고 자기 기본값을 쓴다. 선택 Curator·Retro·Checker는 키 없음이면 끄고, object는 Maestro 첫 항목에서 키별 상속, 배열은 상속 없이 받는다. 역할의 책임은 [§12](12-roles.md)을 따른다. curator가 없으면 로컬 digest를 갱신하는 curate run을 열지 않을 뿐 짝 기록과 교훈 주입은 계속한다. checker의 콘솔 이름은 `착륙 확인`이며 모델의 끄기를 고르면 역할 키를 삭제한다. checker도 다른 역할과 같은 모델 창·한도를 쓰고 `check` stage의 모델과 인증 대기는 checker의 provider·fallback 목록을 따른다.
+상속은 설정 로드의 `inheritRoles` 하나가 소유하며 Maestro ← Implementer, Briefer ← Maestro다. 역할 키가 없으면 부모 목록 전체를 받고, object면 필수 필드를 직접 적은 길이 1, 배열이면 상속 없음이다. reviewer는 implementer를 상속하지 않고 생략하면 미설정이다. implementer만 적으면 maestro·briefer도 그 값을 받지만 reviewer는 미설정이다. 선택 Curator·Retro·Checker는 키 없음이면 끄고, object와 배열의 필수 필드도 직접 쓴다. 역할의 책임은 [§12](12-roles.md)을 따른다. curator가 없으면 로컬 digest를 갱신하는 curate run을 열지 않을 뿐 짝 기록과 교훈 주입은 계속한다. checker의 콘솔 이름은 `착륙 확인`이며 모델의 끄기를 고르면 역할 키를 삭제한다. checker도 다른 역할과 같은 모델 창·한도를 쓰고 `check` stage의 모델과 인증 대기는 checker의 provider·fallback 목록을 따른다.
 
 `service_tier`는 선택 문자열(기본 빈 값)이다. 빈 값·`default`는 Fast 끔으로 모든 provider에 허용하고 요청 키를 생략한다. 그 밖은 Codex 역할에만 허용하고 값은 검증·변환하지 않고 전달한다(예: `priority`). object 상속에서 키 생략만 상속이며 명시적 빈 문자열·default는 상속 해제다. 로드는 빈 문자열을 default로 바꾸지 않는다.
 
-역할 항목에는 창 필드가 없다. 창의 정본은 모델마다 `models.capabilities`의 `context_tokens` 하나다. run 시작과 설정 다시 읽기에서 항목별로 **`models.shown`에 있는 저장 능력의 양수 창 → 그 provider 카탈로그 양수 창 → 코드 표** 순으로 정한다. provider별 카탈로그 필드는 §8.3을 따른다. 역할 목록에 쓰인 provider마다 한 번 조회하고 실패는 INFO 후 표로 간다. 카탈로그는 provider별 map이며 같은 모델 이름이라도 다른 provider의 창을 쓰지 않는다. 표는 `gpt-6.1-sol` 1,050,000, `grok-4.7` 500,000, 접두 `claude-opus-` 1,000,000이다. 각 항목의 값·출처(catalog/table, 저장 능력도 catalog)·service_tier를 INFO `role context window`로 남긴다. 창을 모르는 항목은 WARN `role context window unknown`(role·index·provider·model) 후 그 역할의 모델 사슬에서 빼고, 남는 항목이 없을 때만 오류(exit 2)다.
+역할 항목에는 창 필드가 없다. 창의 정본은 모델마다 `models.capabilities`의 `context_tokens` 하나다. run 시작과 설정 다시 읽기에서 항목별로 **`models.shown`에 있는 저장 능력의 양수 창 → 그 provider 카탈로그 양수 창 → 코드 표** 순으로 정한다. provider별 카탈로그 필드는 §8.3을 따른다. 엔진 실행 판에서는 먼저 `fileProvider`가 쓸 수 있는 계정이 없다고 답한 provider 항목을 빼고 남은 항목의 창을 푼다. 남은 항목이 처음부터 없으면 설정 오류가 아니라 미설정 역할이다. 이 제외는 저장 설정을 바꾸지 않으며 비교 arm 고정·콘솔 역할 저장에는 적용하지 않는다. 남은 역할 목록에 쓰인 provider마다 한 번 조회하고 실패는 INFO 후 표로 간다. 카탈로그는 provider별 map이며 같은 모델 이름이라도 다른 provider의 창을 쓰지 않는다. 표는 `gpt-6.1-sol` 1,050,000, `grok-4.7` 500,000, 접두 `claude-opus-` 1,000,000이다. 각 항목의 값·출처(catalog/table, 저장 능력도 catalog)·service_tier를 INFO `role context window`로 남긴다. 창을 모르는 항목은 WARN `role context window unknown`(role·index·provider·model) 후 그 역할의 모델 사슬에서 빼고, 남는 항목이 없을 때만 오류(exit 2)다.
 
 역할 창(`engine.Role.ContextTokens`)은 남은 첫 항목의 값이고, 각 fallback 항목은 자기 창을 실행 사슬에 실어 보내는 모델의 창으로 쓴다. 시작선과 compaction 판정은 그 요청을 받을 모델의 창으로 한다([§7](07-agent.md)). 창을 모르는 항목은 실행 사슬에서 빠지고 역할의 모든 항목이 그럴 때만 실행이 실패한다. 남은 첫 항목이 주 모델, 나머지가 대체 순서다. 비교 arm은 항목을 빼지 않고 창을 모르는 항목이 있으면 거부한다. 콘솔 역할 저장은 같은 창 해석을 먼저 검사해 미확인이면 400과 role·index·model 안내를 주며 파일을 쓰지 않는다. provider별 카탈로그와 표시 metadata는 §8.3이 소유한다.
 
@@ -119,7 +119,7 @@ SaveRole·SaveShownModels·SaveRetro·SaveLimits·SaveChatMinutes·비서 설정
 
 콘솔·CLI의 모든 설정·자격 writer(역할·보일 모델·limits·캐시·회고·비서·계정·순서·크레딧·인증·MCP·판정기·Telegram)는 `~/.theora/config`에 쓰며 프로젝트 파일은 바꾸지 않는다. 엔진의 설정 다시 읽기·설계 대화·설계 리뷰·MCP·인증 관측도 같은 홈 설정을 읽는다. revision은 홈 설정 파일 원본의 hash다. 판정기는 생성 시 홈 설정 디렉터리를 정하고 요청마다 그 디렉터리의 키·토글을 다시 읽는다. `uicheck`의 일반 검사와 보정은 캡처용 임시 HOME으로 바꾸기 전에 판정 설정·자격 출처를 정하므로 원래 홈의 활성 판정기를 사용하면서도 캡처 콘솔에는 원래 설정·계정·등록 목록을 노출하지 않는다. 헤더의 언어 선택은 아래 홈의 별도 언어 파일에 쓴다.
 
-일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. `cache.chat_minutes`는 run snapshot이 아니라 deps의 현재 설정 함수 `ChatKeepMinutes()`로 읽으므로 다음 대화방 캐시 유지 worker 시작부터 새 값을 쓴다. 이미 시작한 worker의 끝 시각은 바꾸지 않는다. 대화방 worker는 다음 턴 문맥 결정 전과 엔진 종료 때 cancel·join하며 교체 대기의 활성 읽기 작업에는 세지 않는다(§15·§20.3). Claude 요청 TTL은 설정과 무관하게 `5m`이고 다른 provider 요청은 TTL이 없다. 다시 읽기의 변경 판정은 한 판본을 이루는 두 파일(프로젝트 파일과 홈 설정 파일) bytes를 함께 hash하고 그 bytes를 그대로 파싱에 넘긴다. 그래서 홈 설정 파일만 바뀌어도 변경이고, 한 판본은 한 번 읽어 검증한다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
+일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. `cache.chat_minutes`는 run snapshot이 아니라 deps의 현재 설정 함수 `ChatKeepMinutes()`로 읽으므로 다음 대화방 캐시 유지 worker 시작부터 새 값을 쓴다. 이미 시작한 worker의 끝 시각은 바꾸지 않는다. 대화방 worker는 다음 턴 문맥 결정 전과 엔진 종료 때 cancel·join하며 교체 대기의 활성 읽기 작업에는 세지 않는다(§15·§20.3). Claude 요청 TTL은 설정과 무관하게 `5m`이고 다른 provider 요청은 TTL이 없다. 홈 역할 다시 읽기의 변경 판정은 홈 `theora.json` bytes의 hash와 쓸 수 있는 계정이 있는 provider 이름 집합을 함께 본다. 따라서 설정 파일을 바꾸지 않은 로그인·로그아웃도 역할을 다시 풀며, 네 필수 역할이 모두 실행 가능해지면 다음 admission부터 새 run을 시작한다. 미설정 역할이 있어도 엔진은 시작하고 이미 열린 run은 건드리지 않으며 `setup_needed`로 빠진 역할을 안내한다. 인증 멈춤은 자격 파일 시각 또는 설정 판(version)이 바뀌면 풀어 새 판의 요청 결과로 다시 판단한다(§8.6·§15.5). 한 판본의 bytes를 그대로 파싱에 넘겨 읽은 판본과 검증하는 판본이 다르지 않게 한다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
 
 일반 설정과 다른 수명·비밀을 가진 파일은 분리한다. 아래 절대 홈 경로를 적은 언어 파일 외에는 모두 `~/.theora/config/` 아래다.
 

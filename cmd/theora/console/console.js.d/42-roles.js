@@ -69,7 +69,7 @@ function pickModel(option) {
  const colon=value.indexOf(':');
  const provider=value.slice(0,colon), model=value.slice(colon+1);
  const fast=V.fastTier(state.settings.models?.[provider]?.find(m=>m.id===model)||{});
- roleEdit(name,entries=>{const at=entries[index]||{};entries[index]={...at,provider,model,service_tier:fast?(at.service_tier||''):''};});
+ roleEdit(name,entries=>{const at=entries[index]||V.newRoleEntry();entries[index]={...at,provider,model,service_tier:fast?(at.service_tier||''):''};});
  roleRowsOf(name)[index]?.querySelector('.model-name')?.focus({preventScroll:true});
 }
 function toggleFast(button) {
@@ -125,7 +125,7 @@ function editRole(action,button) {
  const body=button.closest('tbody[data-role]'), name=body?.dataset.role||button.dataset.roleAdd;
  if(!name)return;
  const row=button.closest('tr[data-role-row]'), index=row?Number(row.dataset.roleRow):0, count=roleArray(name).length;
- if(action==='role-add'){roleEdit(name,entries=>entries.push({provider:'',model:'',effort:'high'}));openMenu(roleRowsOf(name).at(-1)?.querySelector('.model-name'));return;}
+ if(action==='role-add'){roleEdit(name,entries=>entries.push(V.newRoleEntry()));openMenu(roleRowsOf(name).at(-1)?.querySelector('.model-name'));return;}
  if(action==='role-delete'){if(count>1)roleEdit(name,entries=>entries.splice(index,1));return;}
  const next=index+(action==='role-up'?-1:1);
  if(action==='role-up'||action==='role-down'){

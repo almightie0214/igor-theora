@@ -25,10 +25,11 @@ function roleHead(name,{list,off,collapsed,view}) {
  const parent=view.edited?.has?.(name)?'':(view.inherited||{})[name], count=list.length;
  return `<tr class="role-group group"><td colspan="7"><div class="group-head"><button type="button" class="icon-btn role-fold" data-role-fold="${esc(name)}" aria-expanded="${!collapsed}" aria-label="${esc(roleName(name))} ${collapsed?t('펼치기'):t('접기')}">${chevron(collapsed)}</button><strong>${roleName(name)}</strong><small class="role-note read-expand" role="button" tabindex="0" aria-expanded="false" title="${esc(roleNotes[name])}">${esc(roleNotes[name])}</small><small class="role-inherited read-expand" role="button" tabindex="0" aria-expanded="false">${parent?esc(t('{0} 설정을 따름',roleName(parent))):''}</small>${off?`<span class="chip">${t('꺼짐')}</span>`:''}<span class="count">${count}</span><small class="save-status" data-save="role:${esc(name)}" role="status"></small>${actionButton(t('모델 추가'),'role-add',`data-role-add="${esc(name)}"`)}</div></td></tr>`;
 }
-// Keep an empty role editable so a disabled optional role can be enabled again (§18.9).
+export const newRoleEntry=()=>({provider:'',model:'',effort:'high'});
+// An empty role keeps a model picker so first setup and re-enabling use the same edit (§18.9).
 export function roleRows(name,view={}) {
  const list=(view.roles||{})[name]||[], off=offRoles.includes(name)&&!list.length, collapsed=!!view.collapsed?.has?.(name);
- const shown=list.length?list:[{provider:'',model:'',effort:'high'}];
+ const shown=list.length?list:[newRoleEntry()];
  return roleHead(name,{list,off,collapsed,view})+shown.map((r,i)=>roleRow(name,r,i,Math.max(1,list.length),view,collapsed)).join('');
 }
 export function roleGroup(name,view={}) {

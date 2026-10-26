@@ -449,6 +449,7 @@ func TestSettingsReload(t *testing.T) {
 			}
 		}},
 		{"SettingsReloadRejected", caseSettingsReloadRejected},
+		{"UnsetRolesKeepOpenRun", caseSettingsUnsetOpenRun},
 	})
 }
 

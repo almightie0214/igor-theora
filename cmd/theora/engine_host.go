@@ -442,6 +442,9 @@ func (h *engineHost) writeStateLocked() error {
 	for _, key := range h.order {
 		row := h.states[key]
 		rows = append(rows, row)
+		if len(row.Observation.SetupNeeded) > 0 {
+			state.SetupNeeded = row.Observation.SetupNeeded
+		}
 		if row.Observation.AuthPaused != nil {
 			state.AuthPaused = row.Observation.AuthPaused
 		}
@@ -450,6 +453,19 @@ func (h *engineHost) writeStateLocked() error {
 		}
 		if row.Observation.Rebuild != nil {
 			state.Rebuild = row.Observation.Rebuild
+		}
+	}
+	if len(rows) == 0 {
+		h.settingsMu.RLock()
+		roles := h.settings.Roles
+		h.settingsMu.RUnlock()
+		for _, entry := range []struct {
+			name string
+			role engine.Role
+		}{{"implementer", roles.Implementer}, {"reviewer", roles.Reviewer}, {"maestro", roles.Maestro}, {"briefer", roles.Briefer}} {
+			if entry.role.Model == "" {
+				state.SetupNeeded = append(state.SetupNeeded, entry.name)
+			}
 		}
 	}
 	data, err := json.Marshal(struct {

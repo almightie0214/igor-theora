@@ -1,4 +1,7 @@
 {
+  "처음 설정": "First-time setup",
+  "프로바이더 계정 추가": "Add a provider account",
+  "역할별 모델 고르기 ({0})": "Choose models for roles ({0})",
   "착륙 확인 실패를 고친다": "Fix landing check failures",
   "%s 착륙 확인 실패를 고친다": "Fix landing check failures for %s",
   "원 Goal %s · %s": "Original Goal %s · %s",

@@ -526,6 +526,9 @@ func consoleEngineAt(ctx context.Context, project, current, binary string, metad
 	if raw := state["auth_paused"]; len(raw) > 0 && string(raw) != "null" {
 		row["auth_paused"] = raw
 	}
+	setup := []string{}
+	_ = json.Unmarshal(state["setup_needed"], &setup)
+	row["setup_needed"] = setup
 	row["restart_failing"], row["restart_steady"] = parent.RestartFailing, parent.RestartSteady
 	row["parent_restart_required"] = string(state["parent_restart_required"]) == "true"
 	row["projects"] = state["projects"]

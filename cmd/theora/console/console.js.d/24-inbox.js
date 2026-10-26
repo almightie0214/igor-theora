@@ -8,13 +8,24 @@ const inboxTitle=n=>{
 const inboxKey=(project,key)=>JSON.stringify([project,key]);
 const inboxButtonKey=button=>button?inboxKey(button.dataset.source,button.dataset.key):null;
 const inboxItems=()=>state.projects.flatMap(p=>(sourceViews.get(p.id)?.inbox||[]).map(n=>({...n,project:p.id,project_name:n.project_name||p.name})));
+function setupInbox() {
+ const providers=state.snapshot?.providers, roles=new Set([state.snapshot,...sourceViews.values()].flatMap(view=>view?.engine?.setup_needed||[]));
+ const accountsMissing=Array.isArray(providers)&&!providers.some(provider=>provider.connected);
+ const needed=V.roleTableOrder.filter(name=>roles.has(name));
+ if(!accountsMissing&&!needed.length)return '';
+ const steps=[];
+ if(accountsMissing)steps.push(`<a href="/settings/accounts">${t('프로바이더 계정 추가')}</a>`);
+ if(needed.length)steps.push(`<a href="/settings/roles">${V.esc(t('역할별 모델 고르기 ({0})',needed.map(V.roleName).join(' · ')))}</a>`);
+ return `<div class="inbox-item" data-setup><strong class="inbox-title">${t('처음 설정')}</strong><ol>${steps.map(step=>`<li>${step}</li>`).join('')}</ol></div>`;
+}
 function paintInbox() {
  const all=inboxItems(),present=new Set(all.map(n=>inboxKey(n.project,n.key)));
  for(const key of state.inboxHidden)if(!present.has(key))state.inboxHidden.delete(key);
  const shown=all.filter(n=>!state.inboxHidden.has(inboxKey(n.project,n.key)));
  const focus=$('inbox').contains(document.activeElement)?inboxButtonKey(document.activeElement?.closest('[data-action="inbox-dismiss"]')):null;
  const kinds={needs_input:t("질문"),blocked:V.statusName('blocked'),maestro:t('{0} 결정',V.roleName('maestro')),decision:t('{0} 결정',V.roleName('maestro')),retro:t("자가개선"),landing_check:t("착륙 확인"),design_ready:t("설계 등록"),handover:t("비서 분석"),engine_stopped:t("엔진 정지"),restart_failing:t('엔진 재시작 중'),restart_steady:t('엔진 실행 중'),release:'release',auth_paused:t("계정"),push_failed:t("전송 실패")};
- $('inbox-count').textContent=shown.length;$('inbox-count').hidden=shown.length===0;
+ const setup=setupInbox(),count=shown.length+(setup?1:0);
+ $('inbox-count').textContent=count;$('inbox-count').hidden=count===0;
  const items=shown.map(n=>{
   const task=n.task?sourceViews.get(n.project)?.tasks?.find(t=>t.goal===n.goal && t.id===n.task):null;
   const source=`data-source="${V.esc(n.project)}"`,project=`<span data-user>${V.esc(n.project_name)}</span>`;
@@ -34,7 +45,7 @@ function paintInbox() {
   if (n.url && /^https?:\/\//i.test(n.url)) return `<a class="inbox-item" href="${V.esc(n.url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
   return `<div class="inbox-item">${text}</div>`;
  }).map((item,i)=>`<div class="inbox-row">${item}<button class="icon-btn inbox-dismiss" data-action="inbox-dismiss" data-key="${V.esc(shown[i].key)}" data-source="${V.esc(shown[i].project)}" aria-label="${V.esc(t("알림 지우기"))}">${V.icons.x}</button></div>`).join('');
- $('inbox').innerHTML=items?`<div class="inbox-head"><strong>${t("알림")}</strong><button class="small-label" data-action="inbox-dismiss-all">${V.icons.checkcheck}${t('모두 읽음')}</button></div>${items}`:V.empty(t("볼 것이 없습니다"));
+ $('inbox').innerHTML=setup||items?`<div class="inbox-head"><strong>${t("알림")}</strong>${items?`<button class="small-label" data-action="inbox-dismiss-all">${V.icons.checkcheck}${t('모두 읽음')}</button>`:''}</div>${setup}${items}`:V.empty(t("볼 것이 없습니다"));
  if(focus)[...$('inbox').querySelectorAll('[data-action="inbox-dismiss"]')].find(b=>inboxButtonKey(b)===focus)?.focus({preventScroll:true});
 }
 function dismissInbox(selected,button) {

@@ -149,9 +149,39 @@ func caseSettingsReloadRejected(t *testing.T) {
 		return good, 1, nil
 	}
 	f.tick()
-	if !reflect.DeepEqual(f.e.settings().Roles.Briefer, original.Roles.Maestro) {
+	if f.e.settings().Roles.Briefer.Model != "" || !reflect.DeepEqual(readState(t, f).SetupNeeded, []string{"briefer"}) {
 		t.Fatal(f.e.settings())
 	}
+}
+
+func caseSettingsUnsetOpenRun(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
+	f.e.deps.Limits.MaxParallelTasks = 1
+	entered := make(chan context.Context, 1)
+	release := make(chan struct{})
+	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		entered <- ctx
+		select {
+		case <-release:
+			return writeSubmit("t1.txt", "open run\n"), nil
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+	})
+	f.tick()
+	ctx := awaitSignal(t, f.waitCtx, entered)
+	ready := f.e.settings()
+	missing := ready
+	missing.Roles = Roles{}
+	useSettings(f, missing)
+	f.tick()
+	if ctx.Err() != nil || len(f.e.active) != 1 || len(f.runs("t2")) != 0 || len(readState(t, f).SetupNeeded) != 4 {
+		t.Fatal("unset roles changed open run or admitted next task")
+	}
+	useSettings(f, ready)
+	close(release)
+	f.done()
 }
 
 func useSettings(f *fixture, s Settings) {

@@ -123,12 +123,6 @@ func Default(projectPath, roleContracts string) Config {
 		Models:  Models{Shown: []string{}},
 		Retro:   Retro{Every: "1d", At: "09:00"},
 		Cache:   Cache{ChatMinutes: 10},
-		Roles: Roles{
-			Implementer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
-			Reviewer:    Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
-			Maestro:     Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
-			Briefer:     Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
-		},
 		Limits: Limits{
 			SharedPaths:      []string{"docs/"},
 			MaxParallelTasks: 2, CompactionPercent: 50, MaxAttempts: 3, MaxFixRounds: 2,

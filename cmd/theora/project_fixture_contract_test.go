@@ -15,7 +15,10 @@ func configProject(t *testing.T, dir string) {
 		if err := os.MkdirAll(settingsDir(), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := config.Save(settingsPath(), config.Default(dir, config.DefaultRoles(dir))); err != nil {
+		cfg := config.Default(dir, config.DefaultRoles(dir))
+		role := config.Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}
+		cfg.Roles = config.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role}
+		if err := config.Save(settingsPath(), cfg); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -317,6 +317,7 @@ type Engine struct {
 	startAfter              time.Time
 	authPaused              bool
 	authStamp               time.Time
+	authVersion             uint64
 	authProvider            string
 	authStage               string
 	authModel               *Role // guarded by providerMu; nil uses settings
@@ -349,7 +350,6 @@ func New(deps Deps) *Engine {
 	if deps.ProjectKey != "" && deps.Provider != nil {
 		deps.Provider = projectProvider{deps.Provider, deps.ProjectKey}
 	}
-	deps.Roles = fillBriefer(deps.Roles)
 	if deps.ChatKeepMinutes == nil {
 		deps.ChatKeepMinutes = func() int { return 10 }
 	}

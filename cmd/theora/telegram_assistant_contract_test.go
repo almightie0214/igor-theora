@@ -69,7 +69,7 @@ func telegramChatInput(t *testing.T) {
 	telegramBind(t, b, s)
 	ctx, at := context.Background(), time.Now()
 	// No assistant settings: ordinary text must still reach the conversation.
-	writeTestFile(t, settingsFileIn("theora.json"), `{}`)
+	writeTestFile(t, settingsFileIn("theora.json"), `{"roles":{"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`)
 	m := &telegramMessage{ID: 1, Chat: telegramChat{ID: 42}, Text: "첫 글"}
 	b.accept(ctx, s, b.session, telegramUpdate{Message: m})
 	chat, err := s.TelegramChat(ctx, "sandbox", nil, at)

@@ -16,16 +16,9 @@ type Settings struct {
 	RunAllow [][]string
 }
 
-func fillBriefer(roles Roles) Roles {
-	if roles.Briefer.Model == "" && len(roles.Briefer.Fallback) == 0 {
-		roles.Briefer = roles.Maestro
-	}
-	return roles
-}
-
 func validateSettings(s Settings) error {
-	for name, role := range map[string]Role{"implementer": s.Roles.Implementer, "reviewer": s.Roles.Reviewer, "maestro": s.Roles.Maestro} {
-		if role.ContextTokens <= 0 {
+	for name, role := range map[string]Role{"implementer": s.Roles.Implementer, "reviewer": s.Roles.Reviewer, "maestro": s.Roles.Maestro, "briefer": s.Roles.Briefer, "curator": s.Roles.Curator, "retro": s.Roles.Retro, "checker": s.Roles.Checker} {
+		if role.Model != "" && role.ContextTokens <= 0 {
 			return fmt.Errorf("engine role %s ContextTokens must be positive", name)
 		}
 	}
@@ -64,7 +57,6 @@ func (e *Engine) reloadSettings(ctx context.Context) {
 		if unchanged {
 			return
 		}
-		next.Roles = fillBriefer(next.Roles)
 		err = validateSettings(next)
 	}
 	if err != nil {

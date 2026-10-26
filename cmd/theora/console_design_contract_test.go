@@ -324,6 +324,7 @@ func caseConsoleDesignSourceScope(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
+	writeTestFile(t, settingsPath(), `{"roles":{"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`)
 	wakeA := readyConsoleExecution(t, a)
 	wakeB := readyConsoleExecution(t, b)
 	signals := newConsoleSignals(context.Background())
