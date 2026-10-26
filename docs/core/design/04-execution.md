@@ -219,7 +219,7 @@ run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejec
 
 1. 호스트가 전달한 공유 설정과 판본 읽기. 같은 판본은 엔진별로 재적용하지 않는다.
 2. `e.mu` 아래 최초 reset, designer 중단·Task 중단 처리, 완료 수집. 엔진이 정지 중이면 새 worker를 시작하지 않고 여기서 끝낸다.
-3. 회고 카드 동기화 시작, 실행 제어 읽기 뒤 Task 캐시 유지 worker를 저장 상태로 맞추고(§4.3-2), 로컬 main 전진, 설계 발행, 재빌드·교체 판정, curator 확인을 한다. 같은 Tick에서 시작한 빌드도 curate 시작을 미루며 빌드·교체 대기 중에는 curate 알림만 남긴다. 교체가 결정되면 curator를 확인하지 않고 재시작 reset의 알림으로 남은 쌍을 다시 본다. 교체 대기 중이면 designer만 시작하고 admission을 하지 않는다.
+3. 회고 카드 동기화 시작, 실행 제어 읽기 뒤 Task 캐시 유지 worker를 저장 상태로 맞추고(§4.3-2), 로컬 main 전진, 설계 발행, 위키 게시, 재빌드·교체 판정, curator 확인을 한다. 같은 Tick에서 시작한 빌드도 curate 시작을 미루며 빌드·교체 대기 중에는 curate 알림만 남긴다. 교체가 결정되면 curator를 확인하지 않고 재시작 reset의 알림으로 남은 쌍을 다시 본다. 교체 대기 중이면 designer만 시작하고 admission을 하지 않는다.
 4. ready 계산, Goal review 처리·시작. `canStart`가 참이면 brief → designer → (ancillary 허용 시) retro → check → wiki → Maestro를 확인하고 빈 슬롯만큼 attempt를 시작한다.
 5. 승인된 명령을 확인한다. 정상 Tick 종료 시 다음 회고 시각을 예약한다.
 
@@ -408,7 +408,7 @@ attempt 0 Goal review도 소유 Task의 선택을 수집 시 확인해 Task·Goa
 
 until 범위 `graph.UpTo`는 target의 경계 seq 이하인 끝나지 않은 Task와 역방향 edge로 찾은 끝나지 않은 선행 전부다. 경계는 판정마다 target Task의 seq 또는 target Goal 소속 Task의 최대 seq로 계산한다. 경계 밖의 새 Task는 선행 closure에 들지 않는 한 포함하지 않는다. `scope`는 전체 범위, `LiveScope`는 stopped Goal의 running 아닌 Task를 뺀 범위다. stopped Goal은 새 attempt·Goal review를 막지만 진행 중 attempt는 끊지 않는다. 시작하지 않은 stopped Goal Task는 touches를 점유하지 않는다.
 
-| mode | 새 attempt·Goal review | 이어 가기 | Maestro·curator·retro·check·wiki·설계 발행 | brief·designer |
+| mode | 새 attempt·Goal review | 이어 가기 | Maestro·curator·retro·check·wiki·설계 발행·위키 게시 | brief·designer |
 | --- | --- | --- | --- | --- |
 | running | 허용 | 허용 | 허용 | 허용 |
 | until | live 안 | scope 안 | 허용 | 허용 |
