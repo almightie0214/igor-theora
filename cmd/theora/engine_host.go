@@ -292,6 +292,7 @@ func (h *engineHost) enter(ctx context.Context, key string, entry projectEntry) 
 		return h.forwardChat(ctx, entry, deps.Store, chat, turn, target, text)
 	}
 	deps.ProjectKey = fmt.Sprintf("project:%x", sha256.Sum256([]byte(key)))
+	deps.SharedLessonsDir = filepath.Join(h.home, "lessons")
 	deps.Slots, deps.Switch = h.slots.project(key), h.replace.project(key)
 	deps.BinaryPath, deps.Reload, deps.ColdDone = h.binary, h.readSettings, 0
 	deps.ChatKeepMinutes = h.reader.chatKeepMinutes

@@ -277,7 +277,7 @@ func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, result a
 	finishErr := e.deps.Store.FinishRun(writeCtx, id, status, kind, data, usage, e.deps.Clock.Now())
 	cleanupErr := e.removeTaskTree(writeCtx, a.worktree, "")
 	if finishErr == nil {
-		e.recordReviewLessons(writeCtx, a, result.Review, missed)
+		e.recordReviewLessons(ctx, a, result.Review, missed)
 	}
 	return errors.Join(finishErr, cleanupErr)
 }

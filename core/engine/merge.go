@@ -76,7 +76,7 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 		}
 		if err == nil && a.merged != "" {
 			e.advanceLocal(context.WithoutCancel(ctx))
-			e.recordLessons(context.WithoutCancel(ctx), a)
+			e.recordLessons(ctx, a)
 		}
 	}()
 	remote, err := e.mainRemote(ctx)

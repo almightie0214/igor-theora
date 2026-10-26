@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -56,9 +57,10 @@ func lessonPath(value string) string {
 
 // Under the merge mutex, only after the Goal ref has advanced, and only this successful attempt's store rows.
 func (e *Engine) recordLessons(ctx context.Context, a *attemptState) {
-	if err := e.appendTaskLessons(ctx, a); err != nil {
+	if err := e.appendTaskLessons(context.WithoutCancel(ctx), a); err != nil {
 		e.deps.Logger.Warn("lesson recording failed", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "merge", "reason", err.Error())
 	}
+	e.shareLessons(ctx)
 }
 
 func (e *Engine) appendTaskLessons(ctx context.Context, a *attemptState) error {
@@ -186,12 +188,14 @@ func (e *Engine) recordReviewLessons(ctx context.Context, a *attemptState, revie
 	if len(missed) == 0 {
 		return
 	}
-	if err := e.appendReviewLessons(ctx, a, review.Findings, missed); err != nil {
+	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if err := e.appendReviewLessons(writeCtx, ctx, a, review.Findings, missed); err != nil {
 		e.deps.Logger.Warn("reviewer lesson recording failed", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "goal_review", "reason", err.Error())
 	}
 }
 
-func (e *Engine) appendReviewLessons(ctx context.Context, a *attemptState, findings []agent.Finding, missed []goalReviewMiss) error {
+func (e *Engine) appendReviewLessons(ctx, shareCtx context.Context, a *attemptState, findings []agent.Finding, missed []goalReviewMiss) error {
 	texts := make([]string, 0, len(missed))
 	for _, miss := range missed {
 		text, err := e.reviewLessonText(ctx, a, findings[miss.Finding-1], miss)
@@ -203,6 +207,7 @@ func (e *Engine) appendReviewLessons(ctx context.Context, a *attemptState, findi
 	// A merge gate can hold this lock beyond the run's closing deadline; finish all store reads before waiting for it.
 	e.mergeMu.Lock()
 	defer e.unlockMerge()
+	defer e.shareLessons(shareCtx)
 	pairs, err := lessonPairs(filepath.Join(e.lessonsDir(), "reviewer"))
 	if err != nil {
 		return err
@@ -252,6 +257,7 @@ func (e *Engine) recordDefectLessons(ctx context.Context, goals []graph.Goal) {
 		if err := e.appendDefectLesson(ctx, goal, pairs); err != nil {
 			e.deps.Logger.Warn("reviewer lesson recording failed", "goal", goal.ID, "stage", "design", "reason", err.Error())
 		}
+		e.shareLessons(ctx)
 	}
 }
 

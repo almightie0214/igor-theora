@@ -286,6 +286,6 @@ CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
 - 실패 변경 patch는 `.theora/salvage/`에 둔다. 실패 attempt 마지막 run result의 `salvage_patch`가 경로를 가리키고, `budget="limit"`이면 `salvage_bytes`에 크기도 기록한다. 큰 patch 본문을 DB에 넣지 않는다.
 - 전체 tool 출력은 `.theora/outputs/` 아래 attempt 파일이며 §7이 읽기·삭제 수명을 정한다.
 - 홈 `~/.theora/data/accounts.state`는 모든 프로젝트가 공유하는 계정·대화 전환 상태 파일이다(§8).
-- 교훈 log·digest는 `.theora/lessons/`에 둔다(§12).
+- 프로젝트 교훈 log·쌍·digest는 `.theora/lessons/`에 두며 reviewer 자료는 그 아래 `reviewer/`에 분리한다. 모든 프로젝트의 공용 log·`pairs.md`는 홈 `~/.theora/lessons/`와 그 `reviewer/`에 모으고, `<ProjectKey>/<id>`별로 `sync.lock` 아래 append한다. 공용 digest(`digest.md`·`digest-<n>.md`)와 실패 batch의 `failed`도 해당 홈 자료 디렉터리를 쓴다. 엔진은 홈을 계산하지 않고 host가 준 경로를 쓴다(§12.7).
 - 회고 카드는 `.theora/retro/cards/R<run>.<n>.md`다. 머리 6줄과 `---` 뒤 본문 형식이며 64 KiB 초과·형식 오류는 WARN 뒤 무시한다. temp+rename으로 발행하며 성공 result의 누락 파일만 보충한다(§12).
 - 일반 설정·자격은 홈 `~/.theora/config/`, 계정 프로필 캐시는 `~/.theora/data/account-profiles.json`에 둔다(§11·§8). 프로젝트 설정 파일은 `project` 블록만 담는다. 등록 목록 `~/.theora/projects.json`·UI 변경 주소 `~/.theora/ui-changes.addr`·언어 `~/.theora/language.json`도 홈에 두며 홈 경로 계산은 `config.HomeDir()`를 쓴다(언어는 `core/lang` 소유). 사용량 관측 DB와 `accounts.state`도 홈 `data/`에 둔다. 엔진 제어·상태 파일은 §15 참고. 프로젝트 최초 활성화의 실행 계약 백업은 해당 프로젝트의 `.theora/backups/execution-0-*.sqlite3`이며 활성화 경계는 §4·§15 참고.
