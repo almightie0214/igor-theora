@@ -87,7 +87,7 @@ func checkRoleContractsLengthAndContent(t *testing.T) {
 }
 
 func roleFileTexts() map[string][]string {
-	return map[string][]string{
+	texts := map[string][]string{
 		"implementer": {
 			"=rewrite that section in this same Task to describe the new behavior and its reasons",
 			"=without dates, history or Goal design links; if the section is outside the allowed paths, call ask_user.",
@@ -177,6 +177,11 @@ func roleFileTexts() map[string][]string {
 		},
 		"docs/core/REVIEW-PROTOCOL.md": {"동작을 바꾼 Task가 해당 DESIGN 장을 같은 Task에서 고치지 않았거나, DESIGN에 날짜·이력 서술이나 `docs/design/<goal>.md` 링크를 넣었으면 blocking이다.", "규칙: <비롯된 규칙>", "!분할 뒤에는 §N을 담은", "!2026-10-"},
 	}
+	for _, role := range []string{"implementer", "reviewer", "cause", "maestro", "designer"} {
+		file := "roles/" + role + "/agent.md"
+		texts[file] = append(texts[file], "If `docs/wiki/index.md` exists in this repository (the project checkout for conversations), read it with `read_file` before judging the work, then follow its links to read pages relevant to the current task. `[[name]]` means the `.md` page with that name under `docs/wiki/`. The wiki may lag behind the code; when they disagree, the code is authoritative. The librarian writes the wiki; do not edit it in other roles.")
+	}
+	return texts
 }
 
 func reviewerFileTexts() []string {
