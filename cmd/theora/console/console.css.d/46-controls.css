@@ -8,6 +8,8 @@ tr .icon-btn.icon-btn,.design-file .icon-btn.icon-btn{width:24px;min-width:24px;
 #design-send.btn-accent,#design-stop.btn-accent{background:var(--p-primary-bg);color:var(--p-primary-text)}
 #design-stop svg rect{fill:currentColor}
 .icon-btn[aria-pressed=true],.icon-btn[aria-pressed=true]:hover{background:var(--p-icon-on-bg);color:var(--p-icon-on-icon)}
+.icon-btn.fast-toggle[aria-pressed=true],.icon-btn.fast-toggle[aria-pressed=true]:hover{color:var(--p-fast-on-icon)}
+.compare-arm .icon-btn.fast-toggle[aria-pressed=true],.compare-arm .icon-btn.fast-toggle[aria-pressed=true]:hover{color:var(--p-fast-compare-on-icon)}
 .small-label.small-label,#filters .small-label{min-height:24px;padding:0 8px;font-size:12px;line-height:20px;font-weight:500;border:1px solid var(--line);border-radius:var(--r-sm);color:var(--text-sub);background:transparent;gap:6px}
 .small-label.small-label:hover,#filters .small-label:hover{background:var(--p-button-hover-bg);color:var(--p-button-hover-text)}
 .small-label[aria-pressed=true],.small-label[aria-pressed=true]:hover,#filters .small-label[aria-pressed=true]:hover{background:var(--p-label-on-bg);color:var(--p-label-on-text)}
@@ -21,7 +23,7 @@ tr .icon-btn.icon-btn,.design-file .icon-btn.icon-btn{width:24px;min-width:24px;
 .chevron.up{transform:rotate(180deg)}
 .segments.segments{min-height:28px;padding:2px;border:0;background:var(--p-segment-bg);gap:4px}
 .segments button{min-height:24px;font-weight:500}
-.segments .active,.theme-color .segments [aria-pressed=true]{background:var(--p-segment-on-bg);box-shadow:inset 0 0 0 1px var(--p-segment-on-line)}
+.segments .active,#theme-palette .segments [aria-pressed=true]{background:var(--p-segment-on-bg);box-shadow:inset 0 0 0 1px var(--p-segment-on-line)}
 .control-tip{position:fixed;inset:auto;margin:0;width:max-content;max-width:calc(100vw - 8px);padding:4px 8px;border:0;border-radius:var(--r-sm);background:var(--p-tooltip-bg);color:var(--p-tooltip-text);font-size:11px;font-weight:500;line-height:16px;pointer-events:none;white-space:pre-wrap;overflow-wrap:anywhere}
 .control-tip kbd{font:inherit;color:inherit;opacity:.65}
 tr.group .icon-btn.icon-btn,tr.group .bulk-execution .icon-btn.icon-btn{width:24px;min-height:24px;padding:0;border:0;background:transparent}
