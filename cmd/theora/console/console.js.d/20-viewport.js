@@ -34,7 +34,7 @@ document.addEventListener('toggle',event=>{
 },true);
 function touchRows() {
  const limit=touchLayout.matches?1:2;
- for(const cell of document.querySelectorAll('td[data-col=actions],.project-table td:last-child,.goal-group-actions>.bulk-execution')) {
+ for(const cell of document.querySelectorAll('td[data-col=actions]')) {
   const region=cell.querySelector('.row-actions')||cell, prior=region.querySelector('.row-more');
   if(prior && region.dataset.actionLimit===String(limit))continue;
   if(prior){prior.before(...prior.querySelector('[popover]').children);prior.remove();}

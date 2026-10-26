@@ -231,7 +231,7 @@ func designReviewResponse() codex.Response {
 	r := response(toolCall("submit_review", agent.Review{
 		Verdict: "changes_requested", Summary: "直してください", Prior: []agent.PriorFinding{},
 		Findings: []agent.Finding{
-			{Severity: "blocking", File: "design.md", Line: 12, Summary: "結果を訂正", Reason: "ユーザーの決定と異なる", Rule: "設計はユーザーの決定に従う"},
+			{Severity: "blocking", File: "design.md", Line: 12, Summary: "結果を訂正", Reason: "ユーザーの決定と異なる", Trigger: "この設計で実装する", Rule: "設計はユーザーの決定に従う"},
 			{Severity: "minor", File: "card.json", Summary: "説明を追加", Reason: "情報が不足"},
 		},
 	}))
