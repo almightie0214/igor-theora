@@ -19,11 +19,10 @@ import (
 )
 
 type appLaunchCase struct {
-	name, binary, state, failure, message       string
-	observation                                 string
-	browser, localState, installed, wantProfile string
-	vacant, empty, terminal, chromeInstall      bool
-	status, code, launches, starts, windows     int
+	name, binary, state, failure, message   string
+	observation                             string
+	vacant, empty, terminal                 bool
+	status, code, launches, starts, windows int
 }
 
 func TestAppLaunch(t *testing.T) {
@@ -31,6 +30,7 @@ func TestAppLaunch(t *testing.T) {
 		{name: "new UI", vacant: true, launches: 1, starts: 1, windows: 1},
 		{name: "UI becoming ready", vacant: true, failure: "starting", launches: 1, starts: 1, windows: 1},
 		{name: "running UI", state: "running", windows: 1},
+		{name: "home window binary", binary: "installed", state: "running", windows: 1},
 		{name: "restarting engine", state: "restarting", windows: 1},
 		{name: "stopped engine", state: "stopped", starts: 1, windows: 1},
 		{name: "already started", status: 409, starts: 1, windows: 1},
@@ -44,7 +44,6 @@ func TestAppLaunch(t *testing.T) {
 		{name: "empty registry", empty: true, vacant: true, launches: 1, starts: 1, windows: 1},
 		{name: "add failure", empty: true, failure: "add", code: 1, message: "project diagnostic"},
 		{name: "registry write failure", empty: true, failure: "registry write", code: 1, message: "registry diagnostic"},
-		{name: "browser missing", failure: "browser", state: "running", code: 1, message: "Chrome"},
 		{name: "terminal console", terminal: true, state: "running", windows: 1},
 		{name: "unsupported desktop", failure: "platform", code: 2, message: "Windows"},
 		{name: "UI start failure", vacant: true, failure: "launch", code: 1, launches: 1, message: "launch failed"},
@@ -55,17 +54,6 @@ func TestAppLaunch(t *testing.T) {
 		{name: "no engine observation", observation: `{"engines":{}}`, code: 1, message: "no engine observation"},
 		{name: "invalid engine observation", observation: `{"engines":{"source":{"state":""}}}`, code: 1, message: "invalid state"},
 		{name: "window start failure", failure: "window", state: "running", windows: 1, code: 1, message: "window failed"},
-		{name: "installed current profile", browser: "MSEDGE.EXE", localState: `{"profile":{"last_used":"Profile 2"}}`, installed: "Profile 2", wantProfile: "Profile 2", state: "running", windows: 1},
-		{name: "installed other profile", browser: "msedge.exe", localState: `{"profile":{"last_used":"Profile 2"}}`, installed: "Default", state: "running", windows: 1},
-		{name: "installed default profile", browser: "msedge.exe", installed: "Default", wantProfile: "Default", state: "running", windows: 1},
-		{name: "installed other browser", browser: "chrome.exe", installed: "Default", state: "running", windows: 1},
-		{name: "installed Chrome profile", browser: "chrome.exe", installed: "Default", chromeInstall: true, wantProfile: "Default", state: "running", windows: 1},
-		{name: "missing profile key", browser: "msedge.exe", localState: `{}`, installed: "Default", wantProfile: "Default", state: "running", windows: 1},
-		{name: "empty current profile", browser: "msedge.exe", localState: `{"profile":{"last_used":""}}`, installed: "Default", wantProfile: "Default", state: "running", windows: 1},
-		{name: "invalid browser state", browser: "msedge.exe", localState: `{`, state: "running", code: 1, message: "read installed app"},
-		{name: "unreadable browser state", browser: "msedge.exe", failure: "local state", state: "running", code: 1, message: "read installed app"},
-		{name: "installation path error", browser: "msedge.exe", localState: `{"profile":{"last_used":"\u0000"}}`, state: "running", code: 1, message: "read installed app"},
-		{name: "installation is not directory", browser: "msedge.exe", installed: "Default", failure: "app file", state: "running", windows: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkAppLaunch(t, tc) })
 	}
@@ -82,11 +70,6 @@ func TestAppLaunch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkAppGitGuide(t, tc) })
 	}
-	t.Run("fixed app id", func(t *testing.T) {
-		if got := consoleAppID(); got != "hmjjpkfofnkhbfeohihlbakllidmblpm" {
-			t.Fatalf("app id: %q", got)
-		}
-	})
 	t.Run("fixed UI binary header", checkAppBinaryHeader)
 	t.Run("inherited consoles", checkAppInheritedConsole)
 }
@@ -235,8 +218,13 @@ func newAppLaunchFixture(t *testing.T, tc appLaunchCase) *appLaunchFixture {
 		f.project = a.project
 		return 0, os.MkdirAll(a.project, 0700)
 	}
-	opts.binary = func() (string, error) { return binary, nil }
-	opts.install = func(_ context.Context, binary string) (string, error) { return binary, nil }
+	opts.binary = func() (string, error) {
+		if tc.binary == "installed" {
+			return filepath.Join(project, "launcher.exe"), nil
+		}
+		return binary, nil
+	}
+	opts.install = func(context.Context, string) (string, error) { return binary, nil }
 	opts.vacant = func() (bool, error) { return tc.vacant, nil }
 	opts.do = func(r *http.Request) (*http.Response, error) { return f.response(t, tc, r) }
 	opts.wait = func(ctx context.Context, delay time.Duration) error {
@@ -259,66 +247,16 @@ func newAppLaunchFixture(t *testing.T, tc appLaunchCase) *appLaunchFixture {
 		checkAppConsole(t, binary, args, project, log, hidden)
 		return 10, func() error { t.Error("launcher must not wait for UI exit"); return nil }, nil
 	}
-	f.setBrowser(t, tc, &opts)
+	f.setWindow(t, tc, &opts)
 	f.opts = opts
 	return f
 }
 
-func (f *appLaunchFixture) setBrowser(t *testing.T, tc appLaunchCase, opts *appLaunchOptions) {
-	root := t.TempDir()
-	data := filepath.Join(root, "Microsoft", "Edge", "User Data")
-	if tc.chromeInstall {
-		data = filepath.Join(root, "Google", "Chrome", "User Data")
-	}
-	if err := os.MkdirAll(data, 0700); err != nil {
-		t.Fatal(err)
-	}
-	statePath := filepath.Join(data, "Local State")
-	if tc.localState != "" {
-		if err := os.WriteFile(statePath, []byte(tc.localState), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if tc.failure == "local state" {
-		if err := os.Mkdir(statePath, 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if tc.installed != "" {
-		path := filepath.Join(data, tc.installed, "Web Applications", "Manifest Resources", "hmjjpkfofnkhbfeohihlbakllidmblpm")
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			t.Fatal(err)
-		}
-		var err error
-		if tc.failure == "app file" {
-			err = os.WriteFile(path, nil, 0600)
-		} else {
-			err = os.Mkdir(path, 0700)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	browser := tc.browser
-	if browser == "" {
-		browser = "browser.exe"
-	}
-	browser = filepath.Join(root, browser)
-	opts.browser = func() (string, error) {
-		if tc.failure == "browser" {
-			return "", errBrowserMissing
-		}
-		return browser, nil
-	}
-	opts.profile = func(binary string) (string, error) { return installedAppProfile(root, binary) }
+func (f *appLaunchFixture) setWindow(t *testing.T, tc appLaunchCase, opts *appLaunchOptions) {
 	opts.window = func(binary string, args []string) error {
 		f.windows++
-		want := []string{"--app=" + appAddress + "/"}
-		if tc.wantProfile != "" {
-			want = []string{"--profile-directory=" + tc.wantProfile, "--app-id=hmjjpkfofnkhbfeohihlbakllidmblpm"}
-		}
-		if binary != browser || !reflect.DeepEqual(args, want) {
-			t.Fatalf("window: %s %q, want %s %q", binary, args, browser, want)
+		if binary != f.binary || !reflect.DeepEqual(args, []string{"window"}) {
+			t.Fatalf("window: %s %q, want home binary %s [window]", binary, args, f.binary)
 		}
 		if tc.failure == "window" {
 			return errors.New("window failed")

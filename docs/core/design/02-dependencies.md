@@ -30,7 +30,7 @@ core 패키지는 12개다. 새 패키지는 설계가 경계를 정한 뒤 §3.
 
 `core/**`·`cmd/theora/**`는 Go 표준 라이브러리, 아래 직접 의존 허용 목록, 허용 방향의 `core/**`만 import한다. 테스트에도 같은 방향을 적용하며 외부 테스트가 자기 패키지를 import하는 것은 허용한다. 내장 계약을 읽는 `core/config`만 루트 `theora` 패키지를 import할 수 있다. `internal/**`·`web/**`·그 밖의 서드파티는 import하지 않는다. 폐기된 코어를 import하지 않고 필요한 작은 코드는 현재 경계 안에 둔다. 의존을 늘리려면 설계부터 바꾼다. 검사기와 제품의 결합을 막기 위해 `internal/structurecheck`는 gate의 `go run ./cmd/structurecheck`로만 연결한다.
 
-Go 직접 의존은 `modernc.org/sqlite`·`golang.org/x/sys`·`github.com/modelcontextprotocol/go-sdk`의 부분집합이다. MCP SDK(MIT·Apache-2.0)는 `core/agent`에서만 import한다. 간접 의존 목록을 제품의 새 직접 의존 허가로 사용하지 않는다.
+Go 직접 의존은 `modernc.org/sqlite`·`golang.org/x/sys`·`github.com/modelcontextprotocol/go-sdk`·`github.com/wailsapp/go-webview2`의 부분집합이다. MCP SDK(MIT·Apache-2.0)는 `core/agent`에서만 import한다. WebView2 모듈(MIT)은 `cmd/theora`의 Windows 창 호스트에서 `webviewloader` 패키지만 import한다. 순수 Go 로더로 설치된 런타임을 쓰고 별도 DLL을 배포하지 않는다. `pkg/edge`·`pkg/webview2`는 인자 ABI와 입력 오류 시 강제 종료 정책이 호스트의 수명·오류 경계에 맞지 않아 쓰지 않으며, COM 호출과 이벤트 처리기는 호스트가 직접 소유한다. 간접 의존 목록을 제품의 새 직접 의존 허가로 사용하지 않는다.
 
 허용 방향은 다음과 같으며 역방향은 금지다. 모든 core 패키지와 `cmd/theora`는 아래 기존 방향에 더해 `lang`을 import할 수 있고, `lang`은 다른 core 패키지를 import하지 않는다. `graph`는 `lang`을 쓰더라도 파일을 읽지 않는 표 조회만 사용하여 순수성을 지킨다. `agent → gitops`는 Git 실행 경로 탐색만, `agent → gate`는 tool의 프로세스 실행, `claude → codex`는 프로토콜 타입·오류·Options·Frames 연결에 쓴다.
 

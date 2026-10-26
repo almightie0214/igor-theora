@@ -1,4 +1,5 @@
 Object.assign(state,{editFocus:false,navFolded:false,navHold:false});
+const appWindow=!!window.chrome?.webview;
 const sidebarWidth=window.matchMedia('(width < 1024px)');
 let sidebarSaved;
 try{sidebarSaved=localStorage.getItem('sidebarFold');}catch{}

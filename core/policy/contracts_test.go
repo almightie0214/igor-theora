@@ -249,7 +249,7 @@ func checkModule(root string) error {
 		return err
 	}
 	for _, dependency := range dependencies {
-		if dependency != "modernc.org/sqlite" && dependency != "golang.org/x/sys" && dependency != "github.com/modelcontextprotocol/go-sdk" {
+		if dependency != "modernc.org/sqlite" && dependency != "golang.org/x/sys" && dependency != "github.com/modelcontextprotocol/go-sdk" && dependency != "github.com/wailsapp/go-webview2" {
 			return fmt.Errorf("forbidden direct module: %s", dependency)
 		}
 	}
@@ -597,6 +597,11 @@ func checkPolicyImports(t *testing.T) {
 		{"command_claude", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"example.org/project/core/claude\""}, ""},
 		{"engine_briefer", map[string]string{"core/engine/a.go": "package engine\nimport _ \"example.org/project/core/briefer\""}, ""},
 		{"command_briefer", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"example.org/project/core/briefer\""}, ""},
+		{"command_webview_loader", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"github.com/wailsapp/go-webview2/webviewloader\""}, ""},
+		{"command_webview_edge", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"github.com/wailsapp/go-webview2/pkg/edge\""}, "forbidden import"},
+		{"command_webview_api", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"github.com/wailsapp/go-webview2/pkg/webview2\""}, "forbidden import"},
+		{"core_webview_loader", map[string]string{"core/agent/a.go": "package agent\nimport _ \"github.com/wailsapp/go-webview2/webviewloader\""}, "forbidden import"},
+		{"affected_webview_loader", map[string]string{"cmd/affected/a.go": "package main\nimport _ \"github.com/wailsapp/go-webview2/webviewloader\""}, "forbidden import"},
 		{"briefer_codex", map[string]string{"core/briefer/a.go": "package briefer\nimport _ \"example.org/project/core/codex\""}, ""},
 		{"briefer_engine", map[string]string{"core/briefer/a.go": "package briefer\nimport _ \"example.org/project/core/engine\""}, "forbidden import"},
 		{"engine_release", map[string]string{"core/engine/a.go": "package engine\nimport _ \"example.org/project/core/release\""}, "forbidden import"},

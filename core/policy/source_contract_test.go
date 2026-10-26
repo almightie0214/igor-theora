@@ -131,6 +131,7 @@ func checkPolicyModuleDependencies(t *testing.T) {
 		{"empty", nil, ""},
 		{"allowed", map[string]string{"go.mod": "module example.org/project\nrequire (\nmodernc.org/sqlite v1.0.0\ngolang.org/x/sys v0.1.0\nexample.org/transitive v1.0.0 // indirect\n)\n"}, ""},
 		{"single", map[string]string{"go.mod": "module example.org/project\nrequire golang.org/x/sys v0.1.0\n"}, ""},
+		{"webview", map[string]string{"go.mod": "module example.org/project\nrequire github.com/wailsapp/go-webview2 v1.0.23\n"}, ""},
 		{"single_bad", map[string]string{"go.mod": "module example.org/project\nrequire example.org/extra v1.0.0\n"}, "forbidden direct module"},
 		{"block_bad", map[string]string{"go.mod": "module example.org/project\nrequire (\ngithub.com/mattn/go-isatty v0.0.24\n)\n"}, "forbidden direct module"},
 		{"no_module", map[string]string{"go.mod": "go 1.26\n"}, "missing module"},
@@ -217,6 +218,9 @@ func checkImports(root string) error {
 func allowedImport(module, from, target string) bool {
 	if target == module {
 		return from == "core/config"
+	}
+	if target == "github.com/wailsapp/go-webview2/webviewloader" {
+		return from == "cmd/theora"
 	}
 	if strings.HasPrefix(target, "github.com/modelcontextprotocol/go-sdk/") {
 		return from == "core/agent"
