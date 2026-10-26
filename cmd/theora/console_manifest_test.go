@@ -7,7 +7,10 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -87,6 +90,27 @@ func checkConsoleAppManifest(t *testing.T, h http.Handler, base string) {
 	}
 	checkConsoleAppPNG(t, h, base+"/icon-180.png", 180)
 	checkConsoleAppHead(t, h, base, manifest.ThemeColor)
+	checkConsoleSidebarLockup(t, h, base)
+}
+
+// checkConsoleSidebarLockup checks that the sidebar draws docs/brand/logo/lockup-light.svg as is,
+// with the six letters the console CSS recolors one by one.
+func checkConsoleSidebarLockup(t *testing.T, h http.Handler, base string) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "brand", "logo", "lockup-light.svg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, art, _ := strings.Cut(strings.TrimSpace(string(data)), ">")
+	_, letters, _ := strings.Cut(art, "<g transform=")
+	if strings.Count(letters, "<path ") != 6 {
+		t.Fatalf("lockup letters: %d paths, want 6", strings.Count(letters, "<path "))
+	}
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, httptest.NewRequest("GET", base+"/", nil))
+	opening := `<svg class="lockup" xmlns="http://www.w3.org/2000/svg" viewBox="-4.63 28.62 168.44 49.16" role="img" aria-label="Theora">`
+	if !strings.Contains(out.Body.String(), `<a class="brand" href="/tasks">`) || !strings.Contains(out.Body.String(), opening+art) {
+		t.Fatal("sidebar brand does not draw docs/brand/logo/lockup-light.svg")
+	}
 }
 
 // checkConsoleAppIcon checks one manifest icon entry and the PNG it serves, returning its size.
