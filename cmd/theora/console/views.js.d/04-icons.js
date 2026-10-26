@@ -5,6 +5,7 @@ export const icons = {
  pause: icon('pause','<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>'),
  playall: icon('playall','<path d="M3 6h11M3 12h7M3 18h7"/><path d="M15 10l6 4-6 4z"/>'),
  retry: icon('retry','<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>'),
+ download: icon('download','<path d="M12 3v12m-5-5 5 5 5-5M5 16v5h14v-5"/>'),
  plus: icon('plus','<path d="M5 12h14M12 5v14"/>'),
  refresh: icon('refresh','<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>'),
  send: icon('send','<path d="M14.54 21.69a.5.5 0 0 0 .94-.03l6.5-19a.5.5 0 0 0-.64-.64l-19 6.5a.5.5 0 0 0-.03.94l7.93 3.18a2 2 0 0 1 1.11 1.11z"/><path d="M21.85 2.15 10.91 13.09"/>'),

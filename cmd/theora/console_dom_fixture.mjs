@@ -89,7 +89,7 @@ class Element {
  dispatchEvent(event){event.target??=this;if(event.type==='toggle')dispatch('toggle',event);for(let node=this;node;node=event.bubbles?node.parentElement:null){node['on'+event.type]?.(event);for(const fn of node.handlers[event.type]||[])fn(event);if(event.stopped)break;}if(event.bubbles&&!event.stopped)dispatch(event.type,event);return !event.defaultPrevented;}
  showModal(){this.modal=true;this.open=true;this.setAttribute('open','');for(const fn of this.handlers.toggle||[])fn({newState:'open'});}
  close(value=''){this.open=false;this.returnValue=value;this.removeAttribute('open');this.dispatchEvent({type:'close'});}
- matches(selector){if(selector===':popover-open')return !!this.popoverOpen;return selector.split(',').some(s=>match(this,s.trim()));}
+ matches(selector){if(selector===':popover-open')return !!this.popoverOpen;if(selector===':focus')return document.activeElement===this;return selector.split(',').some(s=>match(this,s.trim()));}
  showPopover({source=null}={}){
   if(this.popoverOpen)return;
   if(this.getAttribute('popover')!=='manual')for(const menu of document.querySelectorAll('[popover]')){
@@ -137,7 +137,9 @@ function parse(text,root){
  }
 }
 const head=new Element('head'),body=new Element('body');body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
-const handlers={},windowHandlers={};
+const handlers={},windowHandlers={},overlayHandlers={};
+const windowControlsOverlay={addEventListener:(type,fn)=>overlayHandlers[type]=fn};
+const getComputedStyle=node=>({paddingLeft:'12px',paddingRight:'12px',backgroundColor:'rgb(255, 255, 255)',...node.computedStyle});
 // Media queries and the visible viewport are inputs a test can change between boots.
 const mediaDefaults=new Map(),queries=new Map(),viewport={width:390,height:844,offsetTop:0,offsetLeft:0,scale:1},viewportHandlers={};
 // A media query object keeps its identity so a test can flip it after boot and fire change.
@@ -244,11 +246,11 @@ function boot(path,initialHTML=html,hidden=false,designModule=null) {
  timers.clear();body.inert=false;for(const watch of mutationWatches)watch.disconnect();document.hidden=hidden;
  head.innerHTML=initialHTML.slice(initialHTML.indexOf('<head>')+6,initialHTML.indexOf('</head>'));
  body.innerHTML=initialHTML.slice(initialHTML.indexOf('<body>')+6,initialHTML.indexOf('</body>'));
- for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];
+ for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];for(const key of Object.keys(overlayHandlers))delete overlayHandlers[key];
  // Each boot reads the media defaults afresh, so a test can set the phone width before it runs.
  queries.clear();
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
- context=vm.createContext({AbortController,queueMicrotask,Event:class{constructor(type,init={}){this.type=type;this.bubbles=!!init.bubbles;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable)this.defaultPrevented=true;}stopPropagation(){this.stopped=true;}},MutationObserver,ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}unobserve(node){delete node.resize;}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),t:id=>id,langCode:'ko',V,T,E,D:designModule||{create:()=>({chatIdle:async()=>false,draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
+ context=vm.createContext({AbortController,queueMicrotask,getComputedStyle,Event:class{constructor(type,init={}){this.type=type;this.bubbles=!!init.bubbles;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable)this.defaultPrevented=true;}stopPropagation(){this.stopped=true;}},MutationObserver,ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}unobserve(node){delete node.resize;}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),t:id=>id,langCode:'ko',V,T,E,D:designModule||{create:()=>({chatIdle:async()=>false,draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{windowControlsOverlay,clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
  document.documentElement=new Element('html');
  context.Th=vm.runInContext('(function(){'+themeCode+';return {apply,customThemes,themeRules,settingsTheme,bind};})()',context);
  vm.runInContext(code,context);
@@ -292,4 +294,4 @@ function getDoneRows(){return doneRows;}
 function setSlow(value){slow=value;}
 function setPartial(value){partial=value;}
 function setExecutionControls(value){for(const key of Object.keys(executionControls))delete executionControls[key];Object.assign(executionControls,value);}
-export {boot,run,flush,move,dispatch,$,document,body,html,Element,response,counts,requests,rows,goals,projects,row,executionControls,setExecutionControls,baseFor,push,timers,V,apiOverrides,writes,storage,context,eventStream,snapshot,sourceInboxes,engines,E,tick,designDraws,location,windowHandlers,mediaDefaults,mediaChange,viewport,viewportEvent,back,boardRows,filterBar,check,visibleKeys,setDoneRows,getDoneRows,setSlow,setPartial};
+export {boot,run,flush,move,dispatch,$,document,body,html,Element,response,counts,requests,rows,goals,projects,row,executionControls,setExecutionControls,baseFor,push,timers,V,apiOverrides,writes,storage,context,eventStream,snapshot,sourceInboxes,engines,E,tick,designDraws,location,windowHandlers,overlayHandlers,mediaDefaults,mediaChange,viewport,viewportEvent,back,boardRows,filterBar,check,visibleKeys,setDoneRows,getDoneRows,setSlow,setPartial};
