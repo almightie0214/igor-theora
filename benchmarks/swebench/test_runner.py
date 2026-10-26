@@ -183,3 +183,24 @@ class RunnerContract(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SourcePatch(unittest.TestCase):
+    @staticmethod
+    def block(path, new=None, mode=''):
+        new = new or path
+        return (f'diff --git a/{path} b/{new}\n{mode}--- a/{path}\n+++ b/{new}\n@@ -1 +1 @@\n-a\n+b\n')
+
+    def test_test_file_blocks_are_dropped_and_source_kept(self):
+        patch = ''.join(self.block(p) for p in [
+            'pkg/core.py', 'tests/test_core.py', 'pkg/conftest.py', 'sympy/testing/runtests.py', 'django/test/client.py',
+            'testing/acceptance.py', 'lib/matplotlib/tests/test_axes.py', 'src/x_test.py', 'src/pytest_plugin.py'])
+        kept = [line.split(' b/')[-1] for line in runner.source_patch(patch).splitlines() if line.startswith('diff --git')]
+        self.assertEqual(kept, ['pkg/core.py', 'sympy/testing/runtests.py', 'django/test/client.py', 'src/pytest_plugin.py'])
+        self.assertEqual(runner.source_patch(''), '')
+
+    def test_renamed_and_quoted_test_paths_are_dropped(self):
+        renamed = self.block('tests/helper.py', new='pkg/helper.py')
+        quoted = 'diff --git "a/pkg/test_\\303\\251.py" "b/pkg/test_\\303\\251.py"\n--- x\n+++ y\n@@ -1 +1 @@\n-a\n+b\n'
+        spaced = self.block('pkg/my file.py')
+        self.assertEqual(runner.source_patch(renamed + quoted + spaced), spaced)

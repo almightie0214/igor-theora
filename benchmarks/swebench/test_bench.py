@@ -147,3 +147,21 @@ class EvaluatorEntry(unittest.TestCase):
                 self.assertNotIn(b'\r', target.read_bytes())
         finally:
             Path.write_text = original
+
+
+class UsageSummary(unittest.TestCase):
+    def test_stage_rows_skipped_but_failed_requests_with_tokens_counted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            run = Path(folder)
+            write_json(run / 'run.json', {'label': 'x', 'instances': [{'instance_id': 'a__a-1', 'status': 'done'}]})
+            (run / 'a__a-1').mkdir()
+            write_json(run / 'a__a-1' / 'runs.json', [
+                {'model': '', 'input_tokens': 0, 'cached_input_tokens': 0, 'output_tokens': 0},
+                {'model': '', 'input_tokens': 500, 'cached_input_tokens': 0, 'output_tokens': 0},
+                {'model': 'codex/m', 'input_tokens': 10, 'cached_input_tokens': 4, 'output_tokens': 2}])
+            with contextlib.redirect_stdout(io.StringIO()):
+                bench.report(run)
+            usage = json.loads((run / 'summary.json').read_text())['usage_by_model']
+            self.assertEqual(set(usage), {'unspecified', 'codex/m'})
+            self.assertEqual(usage['unspecified']['input_tokens'], 500)
+            self.assertEqual(usage['codex/m']['uncached_input_tokens'], 6)
