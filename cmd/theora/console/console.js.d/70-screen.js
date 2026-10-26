@@ -46,19 +46,23 @@ async function readPanelsOnce(message,base) {
  if(failed)throw failed.reason;
 }
 function paintDesignUnread() {
- let total=0;
+ let total=0,choices=0;
  const open=screen==='design'?Number(route.split('/')[2]||0):0;
  const source=state.source||currentProject();
  for(const p of state.projects) {
   if(p.error)continue;
+  choices+=(sourceViews.get(p.id)?.design_choices||[]).length;
   for(const [id,n] of Object.entries(sourceViews.get(p.id)?.design_unread||{})) {
    if(p.id!==source || Number(id)!==open)total+=n;
   }
  }
+ for(const mark of document.querySelectorAll('[data-design-choice]'))mark.hidden=choices===0;
+ let label=total>0?t('대화 · 읽지 않은 답 {0}개',total):t('대화');
+ if(choices>0)label+=t(' · 답할 결정 카드 {0}개',choices);
  for(const badge of document.querySelectorAll('[data-design-unread]')) {
   badge.textContent=String(total);badge.hidden=total===0;
   const link=badge.closest('a');
-  if(total>0)link.setAttribute('aria-label',t('대화 · 읽지 않은 답 {0}개',total));
+  if(total>0 || choices>0)link.setAttribute('aria-label',label);
   else link.removeAttribute('aria-label');
  }
 }
