@@ -39,7 +39,7 @@ func uiAtAddress(ctx context.Context, project, address, wakeAt string) (err erro
 }
 
 func uiHandler(s *store.Store, project, address, wakeAt string) http.Handler {
-	return uiHandlerSignals(s, project, address, wakeAt, newConsoleSignals())
+	return uiHandlerSignals(s, project, address, wakeAt, newConsoleSignals(context.Background()))
 }
 
 func uiHandlerSignals(s *store.Store, project, address, wakeAt string, signals *consoleSignals) http.Handler {

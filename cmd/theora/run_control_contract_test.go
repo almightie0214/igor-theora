@@ -99,7 +99,7 @@ func caseExecutionRemovedCommands(t *testing.T) {
 			t.Fatal(args, code, out, stderr)
 		}
 	}
-	b := newTelegram(context.Background(), a, "", "http://unused.invalid", newConsoleSignals())
+	b := newTelegram(context.Background(), a, "", "http://unused.invalid", newConsoleSignals(context.Background()))
 	text := b.control(context.Background(), sa, "/halt")
 	log("Telegram /halt: %s", text)
 	if !strings.Contains(text, "제거") {

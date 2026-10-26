@@ -294,7 +294,7 @@ func designDraft(t *testing.T, s *store.Store, card string) int64 {
 }
 
 func designFresh(project string, s *store.Store) http.Handler {
-	signals := newConsoleSignals()
+	signals := newConsoleSignals(context.Background())
 	c := newConsoleControl(context.Background(), project, "127.0.0.1:1", signals)
 	c.issues = testIssues()
 	return uiHandlerControl(s, project, "127.0.0.1:1234", "127.0.0.1:1", signals, c)
@@ -326,7 +326,7 @@ func caseConsoleDesignSourceScope(t *testing.T) {
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
 	wakeA := readyConsoleExecution(t, a)
 	wakeB := readyConsoleExecution(t, b)
-	signals := newConsoleSignals()
+	signals := newConsoleSignals(context.Background())
 	c := newConsoleControl(context.Background(), a, "", signals)
 	h := uiHandlerControl(sa, a, "127.0.0.1:1234", "", signals, c)
 	id := consoleProjectSources(a).Sources[1].ID
@@ -431,7 +431,7 @@ func checkDesignSourceStream(t *testing.T, a, b string, sa, sb *store.Store, sou
 		_, err = s.ClaimDesignQueue(ctx, 1, 1, 0, run, at)
 		designOK(t, err)
 	}
-	signals := newConsoleSignals()
+	signals := newConsoleSignals(t.Context())
 	h := uiHandlerSignals(sa, a, "127.0.0.1:1234", "", signals)
 	server := httptest.NewServer(h)
 	defer server.Close()
@@ -497,7 +497,7 @@ func checkDesignStartPathScope(t *testing.T) {
 	a, sa := executionTestProject(t)
 	start := a + string(filepath.Separator) + "."
 	labels := map[string]bool{}
-	signals := newConsoleSignals()
+	signals := newConsoleSignals(context.Background())
 	c := newConsoleControl(context.Background(), start, "", signals)
 	c.labelLow = func(path string) error { labels[path] = true; return nil }
 	c.unlabelLow = func(path string) error { delete(labels, path); return nil }

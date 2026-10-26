@@ -211,7 +211,7 @@ func caseProviderSnapshots(t *testing.T) {
 	if err := json.Unmarshal(out.Body.Bytes(), &api); err != nil {
 		t.Fatal(err)
 	}
-	base := nextScreen(t, openScreen(t, screenSignals(project), project, ""))
+	base := nextScreen(t, openScreen(t, screenSignals(t.Context(), project), project, ""))
 	if base.event != "base" {
 		t.Fatal(base)
 	}

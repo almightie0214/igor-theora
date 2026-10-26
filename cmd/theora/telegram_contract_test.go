@@ -448,7 +448,7 @@ func newTelegramTest(t *testing.T) (*telegramBot, *store.Store, *telegramFixture
 	t.Cleanup(server.Close)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	b := newTelegram(ctx, dir, testWakeAddress(t), server.URL, newConsoleSignals())
+	b := newTelegram(ctx, dir, testWakeAddress(t), server.URL, newConsoleSignals(ctx))
 	_, code, err := b.action(ctx, "/telegram/token", []byte(`{"token":"secret-test-token"}`), s)
 	if code != 200 || err != nil {
 		t.Fatal(code, err)

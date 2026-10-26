@@ -270,7 +270,7 @@ func caseConsoleExecutionWriteScope(t *testing.T) {
 	wakeB := readyConsoleExecution(t, b)
 	wakeA := wakeB
 	// No injected endpoint: every wake resolves from the project it names.
-	signals := newConsoleSignals()
+	signals := newConsoleSignals(context.Background())
 	c := newConsoleControl(context.Background(), a, "", signals)
 	c.issues = testIssues()
 	h := uiHandlerControl(sa, a, "127.0.0.1:1234", "", signals, c)
@@ -449,7 +449,7 @@ func consoleExecutionFixture(t *testing.T) (string, *store.Store, string, *store
 		t.Fatal(err)
 	}
 	id := consoleProjectSources(a).Sources[1].ID
-	signals := newConsoleSignals()
+	signals := newConsoleSignals(context.Background())
 	c := newConsoleControl(context.Background(), a, "127.0.0.1:1", signals)
 	c.binary = "fixture.exe"
 	c.support = func(context.Context, string) (executionSupport, error) {

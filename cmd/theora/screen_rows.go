@@ -77,7 +77,7 @@ func (s *consoleSignals) screenSource(registry consoleProjects, source consolePr
 	}
 	src := s.screens[source.ID]
 	if src == nil {
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(s.ctx)
 		src = &screenSource{source: source, registry: registry, ctx: ctx, cancel: cancel, feeds: map[*screenFeed]bool{}}
 		src.load = src.snapshot
 		s.screens[source.ID] = src

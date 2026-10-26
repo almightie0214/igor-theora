@@ -195,7 +195,7 @@ func sendRevertRequest(t *testing.T, f revertRequestFixture, mode, arg string, o
 	home, err := os.UserHomeDir()
 	designOK(t, err)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: f.project, Prefix: "G"}})
-	c := newConsoleControl(ctx, homeProject, "", newConsoleSignals())
+	c := newConsoleControl(ctx, homeProject, "", newConsoleSignals(ctx))
 	c.issues = actions.issues
 	before := projectDBImage(t, homeProject)
 	code, err := c.goalRevert(ctx, consoleTarget{Path: f.project, Store: f.s}, arg, out, actions.open)

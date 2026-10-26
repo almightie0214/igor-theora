@@ -13,6 +13,7 @@ import (
 )
 
 type consoleSignals struct {
+	ctx       context.Context
 	mu        sync.Mutex
 	listeners map[chan struct{}]uint8
 	hub       *changeHub
@@ -107,8 +108,8 @@ func (s *consoleSignals) noticePaths(paths map[string]bool) {
 	s.commits.paths = paths
 }
 
-func newConsoleSignals() *consoleSignals {
-	return &consoleSignals{listeners: map[chan struct{}]uint8{}}
+func newConsoleSignals(ctx context.Context) *consoleSignals {
+	return &consoleSignals{ctx: ctx, listeners: map[chan struct{}]uint8{}}
 }
 
 func (s *consoleSignals) publish(bits uint8) {

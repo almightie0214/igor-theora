@@ -81,7 +81,7 @@ func checkDesignCompareScope(t *testing.T) {
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
 	wake := readyConsoleExecution(t, a)
 	writeTestFile(t, settingsFileIn("theora.json"), `{"models":{"shown":["codex:first","claude:second","codex:other"],"capabilities":{"codex:first":{"context_tokens":400000},"claude:second":{"context_tokens":200000},"codex:other":{"context_tokens":300000}}}}`)
-	signals := newConsoleSignals()
+	signals := newConsoleSignals(context.Background())
 	c := newConsoleControl(context.Background(), a, "", signals)
 	c.issues = testIssues()
 	if address, err := projectWakeAddress(context.Background(), b, ""); err != nil || address == wakeAddress {
