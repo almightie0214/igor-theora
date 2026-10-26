@@ -13,6 +13,45 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
+func (e *Engine) sharedLessonTypes(a *attemptState, role string) (string, []lessonType, string) {
+	if e.deps.SharedLessonsDir == "" || e.deps.ProjectKey == "" {
+		return "", nil, ""
+	}
+	dir := e.deps.SharedLessonsDir
+	if role == "reviewer" {
+		dir = filepath.Join(dir, role)
+	}
+	body, through := e.lessonDigest(a, dir, "shared digest")
+	intro, types := splitLessonTypes(body)
+	chosen := []lessonType{}
+	for _, typ := range types {
+		keys, err := digestProjects(typ.text)
+		if err != nil {
+			e.lessonsWarn(a, "shared digest: "+err.Error())
+			return "", nil, ""
+		}
+		hidden := false
+		for _, key := range keys {
+			if key == e.deps.ProjectKey {
+				hidden = true
+			}
+		}
+		if hidden {
+			continue
+		}
+		lines := []string{}
+		for _, line := range strings.Split(typ.text, "\n") {
+			if !strings.HasPrefix(line, "- Projects:") {
+				lines = append(lines, line)
+			}
+		}
+		typ.id = "shared/" + typ.id
+		typ.text = strings.TrimSpace(strings.Join(lines, "\n"))
+		chosen = append(chosen, typ)
+	}
+	return intro, chosen, through
+}
+
 // Call under mergeMu, or during reset before the first tick starts writers.
 func (e *Engine) shareLessons(ctx context.Context) {
 	if e.deps.SharedLessonsDir == "" || e.deps.ProjectKey == "" {

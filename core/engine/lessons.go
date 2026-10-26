@@ -28,17 +28,19 @@ type lessonsNote struct {
 	Text  string        `json:"lessons_text"`
 }
 type lessonsGiven struct {
-	Digest      string             `json:"digest"`
-	Pairs       []string           `json:"pairs"`
-	Types       []string           `json:"types"`
-	Scores      map[string]float64 `json:"scores,omitempty"`
-	Fallback    string             `json:"fallback"`
-	Selection   string             `json:"selection,omitempty"`
-	Error       string             `json:"error,omitempty"`
-	Input       *judgeInputNote    `json:"input,omitempty"`
-	Requests    int                `json:"requests"`
-	InputTokens int                `json:"input_tokens"`
-	MS          int64              `json:"ms"`
+	Digest       string             `json:"digest"`
+	SharedDigest string             `json:"shared_digest"`
+	SharedTypes  []string           `json:"shared_types"`
+	Pairs        []string           `json:"pairs"`
+	Types        []string           `json:"types"`
+	Scores       map[string]float64 `json:"scores,omitempty"`
+	Fallback     string             `json:"fallback"`
+	Selection    string             `json:"selection,omitempty"`
+	Error        string             `json:"error,omitempty"`
+	Input        *judgeInputNote    `json:"input,omitempty"`
+	Requests     int                `json:"requests"`
+	InputTokens  int                `json:"input_tokens"`
+	MS           int64              `json:"ms"`
 }
 
 func (e *Engine) lessonsDir() string {
@@ -91,10 +93,17 @@ func (e *Engine) readRoleLessons(ctx context.Context, a *attemptState, role stri
 	if role == "reviewer" {
 		dir = filepath.Join(dir, role)
 	}
-	body, through := e.localDigest(a, dir)
-	given := &lessonsGiven{Digest: through, Types: []string{}, Selection: "none"}
-	if body != "" {
-		body = e.pickLessons(ctx, a, role, body, given)
+	body, through := e.lessonDigest(a, dir, "digest")
+	intro, types := splitLessonTypes(body)
+	sharedIntro, sharedTypes, sharedThrough := e.sharedLessonTypes(a, role)
+	if body == "" {
+		intro = sharedIntro
+	}
+	types = append(types, sharedTypes...)
+	given := &lessonsGiven{Digest: through, SharedDigest: sharedThrough, SharedTypes: []string{}, Types: []string{}, Selection: "none"}
+	body = intro
+	if body != "" || len(types) > 0 {
+		body = e.pickLessons(ctx, a, role, intro, types, given)
 	}
 	pairs, err := lessonPairs(dir)
 	if err != nil {
@@ -142,10 +151,9 @@ func splitLessonTypes(body string) (string, []lessonType) {
 	return strings.TrimSpace(parts[0]), types
 }
 
-func (e *Engine) pickLessons(ctx context.Context, a *attemptState, role, body string, given *lessonsGiven) string {
+func (e *Engine) pickLessons(ctx context.Context, a *attemptState, role, intro string, types []lessonType, given *lessonsGiven) string {
 	start := e.deps.Clock.Now()
 	defer func() { given.MS = e.deps.Clock.Now().Sub(start).Milliseconds() }()
-	intro, types := splitLessonTypes(body)
 	var err error
 	if (a.stage != "prepare" && role != "reviewer") || a.runID == 0 {
 		err = errors.New("not_prepare")
@@ -183,6 +191,9 @@ func (e *Engine) pickLessons(ctx context.Context, a *attemptState, role, body st
 		}
 		intro = next
 		given.Types = append(given.Types, typ.id)
+		if strings.HasPrefix(typ.id, "shared/") {
+			given.SharedTypes = append(given.SharedTypes, strings.TrimPrefix(typ.id, "shared/"))
+		}
 	}
 	lessonsOutcome(given, err)
 	return intro
@@ -270,15 +281,18 @@ func (e *Engine) lessonsWarn(a *attemptState, reason string) {
 	e.deps.Logger.Warn("lessons skipped", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", a.stage, "reason", reason)
 }
 
-func (e *Engine) localDigest(a *attemptState, dir string) (string, string) {
+func (e *Engine) lessonDigest(a *attemptState, dir, source string) (string, string) {
 	data, err := os.ReadFile(filepath.Join(dir, "digest.md"))
+	if source == "shared digest" && errors.Is(err, os.ErrNotExist) {
+		return "", ""
+	}
 	if err != nil {
-		e.lessonsWarn(a, "digest read failed: "+err.Error())
+		e.lessonsWarn(a, source+" read failed: "+err.Error())
 		return "", ""
 	}
 	body, reason := parseDigest(string(data))
 	if reason != "" {
-		e.lessonsWarn(a, reason)
+		e.lessonsWarn(a, source+": "+reason)
 		return "", ""
 	}
 	first, _, _ := strings.Cut(string(data), "\n")

@@ -361,6 +361,8 @@ func TestLessonSelection(t *testing.T) {
 		{"LessonsPickByJudge", caseLessonsPickByJudge},
 		{"LessonsPickFallback", caseLessonsPickFallback},
 		{"LessonsPickSnapshot", caseLessonsPickSnapshot},
+		{"SharedLessonsPick", caseSharedLessonsPick},
+		{"SharedLessonsPickLag", caseSharedLessonsPickLag},
 	})
 }
 

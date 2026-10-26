@@ -23,6 +23,7 @@ func TestReviewerLessons(t *testing.T) {
 	t.Run("batches", checkReviewerBatches)
 	t.Run("requests", checkReviewerLessonRequests)
 	t.Run("snapshot", checkReviewerLessonSnapshot)
+	t.Run("SharedReviewerLessons", checkSharedReviewerLessons)
 	for _, mode := range []string{"judge_off", "judge_error"} {
 		t.Run(mode, func(t *testing.T) { checkReviewerLessonFallback(t, mode) })
 	}
@@ -329,5 +330,350 @@ func seedLessonsRestart(t *testing.T, f *fixture, a *attemptState, missing bool)
 	}
 	if err := f.db.FinishRun(f.ctx, id, "interrupted", graph.Interrupted, "null", store.Usage{}, f.clock.Now()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+const sharedPickIntro = "# Lessons\n\nChecklist from past reviews across projects."
+
+func sharedPickBlock(id string, count int, projects string) string {
+	return pickBlock(id, count, "") + "\n- Projects: " + projects
+}
+
+func enableSharedPick(f *fixture, key string) {
+	f.deps.SharedLessonsDir = filepath.Join(f.dir, ".theora", "shared-lessons")
+	f.deps.ProjectKey = key
+	f.e = New(f.deps)
+}
+
+func passingLessonJudge() *testJudge {
+	return &testJudge{run: func(_ context.Context, qs []codex.JudgeQuestion) (map[string]float64, error) {
+		answers := map[string]float64{}
+		for _, q := range qs {
+			answers[q.ID] = .9
+		}
+		return answers, nil
+	}}
+}
+
+func checkLessonQuestions(t *testing.T, j *testJudge, ids ...string) {
+	got, want := map[string]bool{}, map[string]bool{}
+	for _, q := range j.questions {
+		got[q.ID] = true
+	}
+	for _, id := range ids {
+		want[id] = true
+	}
+	if j.calls != 1 || !reflect.DeepEqual(got, want) {
+		t.Fatalf("judge calls=%d questions=%v want=%v", j.calls, got, want)
+	}
+}
+
+func checkSharedNoteFields(t *testing.T, f *fixture, runID int64) {
+	events, err := f.db.Events(f.ctx, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events {
+		if event.Kind != "note" {
+			continue
+		}
+		var note map[string]any
+		if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
+			t.Fatal(err)
+		}
+		given, ok := note["lessons_given"].(map[string]any)
+		if !ok {
+			continue
+		}
+		if given["shared_digest"] != "160" || !reflect.DeepEqual(given["shared_types"], []any{"A"}) {
+			t.Fatalf("shared note wire fields: %s", event.Payload)
+		}
+		return
+	}
+	t.Fatal("missing lessons_given wire note")
+}
+
+func caseSharedLessonsPick(t *testing.T) {
+	t.Parallel()
+	t.Run("shared_only", checkSharedPickOnly)
+	t.Run("projects", checkSharedPickProjects)
+	t.Run("same_name", checkSharedPickSameName)
+	t.Run("fallback", checkSharedPickFallback)
+	t.Run("invalid_or_absent", checkSharedPickInvalid)
+	t.Run("disabled", checkSharedPickDisabled)
+	t.Run("snapshot", checkSharedPickSnapshot)
+}
+
+func checkSharedPickOnly(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	j := &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
+		return map[string]float64{"shared/A": .9, "shared/B": .2}, nil
+	}}
+	f.deps.Judge = j
+	enableSharedPick(f, "project:c")
+	f.write(".theora/shared-lessons/digest.md", "<!-- theora-lessons through=160 -->\n"+sharedPickIntro+"\n\n"+sharedPickBlock("A", 10, "project:a")+"\n\n"+sharedPickBlock("B", 20, "project:b"))
+	f.done()
+	f.waitJobs()
+	note := lessonsEvent(t, f, runsAt(f.runs("t1"), "prepare")[0].ID)
+	want := sharedPickIntro + "\n\n" + pickBlock("A", 10, "")
+	if note.Text != want || note.Given.SharedDigest != "160" || !reflect.DeepEqual(note.Given.SharedTypes, []string{"A"}) || !reflect.DeepEqual(note.Given.Types, []string{"shared/A"}) {
+		t.Fatalf("shared-only note: %+v text=%q", note.Given, note.Text)
+	}
+	checkLessonQuestions(t, j, "shared/A", "shared/B")
+	checkSharedNoteFields(t, f, runsAt(f.runs("t1"), "prepare")[0].ID)
+	f.provider.mu.Lock()
+	defer f.provider.mu.Unlock()
+	seen := false
+	for _, req := range f.provider.requests {
+		if req.Model == "implementer" {
+			seen = true
+			if !strings.HasSuffix(req.Instructions, "\n\n"+want) {
+				t.Fatalf("provider instructions do not end with selected shared lessons: %q", req.Instructions)
+			}
+		}
+	}
+	if !seen {
+		t.Fatal("no implementer request")
+	}
+}
+
+func checkSharedPickProjects(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		key string
+		ids []string
+	}{
+		{"project:a", []string{"torn_write", "shared/T2"}},
+		{"project:b", []string{"torn_write", "shared/T1"}},
+		{"project:c", []string{"torn_write", "shared/T1", "shared/T2", "shared/T3"}},
+	} {
+		t.Run(row.key, func(t *testing.T) {
+			t.Parallel()
+			j := passingLessonJudge()
+			f, a := newLessonsPick(t, j, pickIntro+"\n\n"+pickBlock("torn_write", 1, ""))
+			enableSharedPick(f, row.key)
+			f.write(".theora/shared-lessons/digest.md", "<!-- theora-lessons through=160 -->\n"+sharedPickIntro+"\n\n"+sharedPickBlock("T1", 1, "project:a")+"\n\n"+sharedPickBlock("T2", 1, "project:b")+"\n\n"+sharedPickBlock("T3", 1, "project:a, project:b"))
+			note := prepareLessonsPick(t, f, a)
+			checkLessonQuestions(t, j, row.ids...)
+			if !strings.HasPrefix(note.Text, pickIntro) || strings.Contains(note.Text, "- Projects:") {
+				t.Fatalf("wrong introduction or leaked origins: %q", note.Text)
+			}
+		})
+	}
+}
+
+func checkSharedPickSameName(t *testing.T) {
+	t.Parallel()
+	j := passingLessonJudge()
+	f, a := newLessonsPick(t, j, pickIntro+"\n\n"+pickBlock("x", 1, "LOCAL_X"))
+	enableSharedPick(f, "project:a")
+	f.write(".theora/shared-lessons/digest.md", "<!-- theora-lessons through=160 -->\n"+sharedPickIntro+"\n\n"+sharedPickBlock("x", 2, "project:b"))
+	note := prepareLessonsPick(t, f, a)
+	checkLessonQuestions(t, j, "x", "shared/x")
+	if strings.Count(note.Text, "## x (") != 2 || !strings.Contains(note.Text, "LOCAL_X") || !reflect.DeepEqual(note.Given.SharedTypes, []string{"x"}) {
+		t.Fatalf("same-name types were conflated: %+v %q", note.Given, note.Text)
+	}
+}
+
+func checkSharedPickFallback(t *testing.T) {
+	t.Parallel()
+	local := pickBlock("local", 5, strings.Repeat("가", 11000))
+	shared := pickBlock("shared", 9, "")
+	f, a := newLessonsPick(t, nil, pickIntro+"\n\n"+local+"\n\n"+pickBlock("tail", 1, ""))
+	enableSharedPick(f, "project:a")
+	f.write(".theora/shared-lessons/digest.md", "<!-- theora-lessons through=160 -->\n"+sharedPickIntro+"\n\n"+shared+"\n- Projects: project:b\n\n"+pickBlock("too_large", 10, strings.Repeat("나", 14000))+"\n- Projects: project:b")
+	note := prepareLessonsPick(t, f, a)
+	want := pickIntro + "\n\n" + shared + "\n\n" + local + "\n\n" + pickBlock("tail", 1, "")
+	if note.Text != want || utf8.RuneCountInString(note.Text) > lessonsFallbackRunes || note.Given.Selection != "judge_off" || !reflect.DeepEqual(note.Given.Types, []string{"shared/shared", "local", "tail"}) || !reflect.DeepEqual(note.Given.SharedTypes, []string{"shared"}) {
+		t.Fatalf("combined fallback note: %+v runes=%d", note.Given, utf8.RuneCountInString(note.Text))
+	}
+}
+
+func checkSharedPickInvalid(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"invalid", "absent", "read_error"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			j := passingLessonJudge()
+			f, a := newLessonsPick(t, j, pickIntro+"\n\n"+pickBlock("local", 1, ""))
+			enableSharedPick(f, "project:a")
+			if mode == "invalid" {
+				f.write(".theora/shared-lessons/digest.md", "wrong through marker\n"+sharedPickIntro+"\n\n"+sharedPickBlock("bad", 1, "project:b"))
+			} else if mode == "read_error" {
+				f.write(".theora/shared-lessons/digest.md/child", "not a digest file")
+			}
+			note := prepareLessonsPick(t, f, a)
+			checkLessonQuestions(t, j, "local")
+			if note.Text != pickIntro+"\n\n"+pickBlock("local", 1, "") || note.Given.SharedDigest != "" || len(note.Given.SharedTypes) != 0 {
+				t.Fatalf("invalid shared digest changed local selection: %+v %q", note.Given, note.Text)
+			}
+			log := f.log.String()
+			if mode == "absent" {
+				if strings.Contains(log, `"level":"WARN"`) {
+					t.Fatalf("absent shared digest warned: %s", log)
+				}
+			} else {
+				reason := "first line"
+				if mode == "read_error" {
+					reason = "read failed"
+				}
+				requireText(t, log, `"msg":"lessons skipped"`, `"level":"WARN"`, "shared digest", reason)
+			}
+		})
+	}
+}
+
+func checkSharedPickDisabled(t *testing.T) {
+	t.Parallel()
+	for _, field := range []string{"path", "key"} {
+		t.Run(field, func(t *testing.T) {
+			t.Parallel()
+			j := passingLessonJudge()
+			f, a := newLessonsPick(t, j, pickIntro+"\n\n"+pickBlock("local", 1, ""))
+			enableSharedPick(f, "project:a")
+			f.write(".theora/shared-lessons/digest.md", "invalid digest must not be read")
+			if field == "path" {
+				f.deps.SharedLessonsDir = ""
+			} else {
+				f.deps.ProjectKey = ""
+			}
+			f.e = New(f.deps)
+			note := prepareLessonsPick(t, f, a)
+			checkLessonQuestions(t, j, "local")
+			if note.Text != pickIntro+"\n\n"+pickBlock("local", 1, "") || note.Given.SharedDigest != "" || len(note.Given.SharedTypes) != 0 || strings.Contains(f.log.String(), `"level":"WARN"`) {
+				t.Fatalf("disabled shared input read: %+v logs=%s", note, f.log.String())
+			}
+		})
+	}
+}
+
+func checkSharedPickSnapshot(t *testing.T) {
+	t.Parallel()
+	j := passingLessonJudge()
+	f, a := newLessonsPick(t, j, pickIntro)
+	enableSharedPick(f, "project:a")
+	f.write(".theora/shared-lessons/digest.md", "<!-- theora-lessons through=160 -->\n"+sharedPickIntro+"\n\n"+sharedPickBlock("fixed", 1, "project:b"))
+	note := prepareLessonsPick(t, f, a)
+	seedLessonsRestart(t, f, a, false)
+	f.write(".theora/shared-lessons/digest.md", "<!-- theora-lessons through=180 -->\n"+sharedPickIntro+"\n\n"+sharedPickBlock("changed", 1, "project:b"))
+	var delivered []string
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		delivered = append(delivered, req.Instructions)
+		return response(toolCall("submit", map[string]any{"summary": "done", "tests_run": []string{}})), nil
+	})
+	for run := 1; run <= 2; run++ {
+		if err := f.e.stage(f.ctx, a, "implement", func() error {
+			if err := f.e.taskPacket(f.ctx, a); err != nil {
+				return err
+			}
+			_, err := f.e.agent(f.ctx, a, "implementer")
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.e = New(f.deps)
+	restarted, err := f.e.restartAttempt(f.ctx, a.task)
+	if err != nil || restarted == nil || restarted.lessons != note.Text || j.calls != 1 {
+		t.Fatalf("shared snapshot changed on restart: attempt=%+v calls=%d err=%v", restarted, j.calls, err)
+	}
+	if err := f.e.stage(f.ctx, restarted, "implement", func() error {
+		_, err := f.e.agent(f.ctx, restarted, "implementer")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(delivered) != 3 || !reflect.DeepEqual(lessonsEvent(t, f, runsAt(f.runs("t1"), "prepare")[0].ID), note) {
+		t.Fatalf("implement requests=%d or prepare note changed", len(delivered))
+	}
+	for _, instructions := range delivered {
+		if !strings.HasSuffix(instructions, "\n\n"+note.Text) {
+			t.Fatalf("shared snapshot changed in provider request: %q", instructions)
+		}
+	}
+}
+
+func caseSharedLessonsPickLag(t *testing.T) {
+	t.Parallel()
+	for _, folded := range []bool{false, true} {
+		t.Run(fmt.Sprintf("folded=%t", folded), func(t *testing.T) {
+			t.Parallel()
+			j := passingLessonJudge()
+			f, a := newLessonsPick(t, j, pickIntro+"\n\n"+pickBlock("U", 20, ""))
+			enableSharedPick(f, "project:b")
+			var log strings.Builder
+			for i := 0; i < 180; i++ {
+				key := "project:a"
+				if i >= 160 {
+					key = "project:b"
+				}
+				fmt.Fprintf(&log, "%s/L%d.0\n", key, i)
+			}
+			f.write(".theora/shared-lessons/log", log.String())
+			through, projects := 160, "project:a"
+			if folded {
+				through, projects = 180, "project:a, project:b"
+			}
+			body := strings.Replace(sharedPickBlock("T", 160, projects), "Task changes T", "Task changes U", 1)
+			if folded {
+				body += "\n\n" + sharedPickBlock("V", 1, "project:b")
+			}
+			f.write(".theora/shared-lessons/digest.md", fmt.Sprintf("<!-- theora-lessons through=%d -->\n", through)+sharedPickIntro+"\n\n"+body)
+			note := prepareLessonsPick(t, f, a)
+			ids := []string{"U"}
+			if !folded {
+				ids = append(ids, "shared/T")
+			}
+			checkLessonQuestions(t, j, ids...)
+			if strings.Contains(note.Text, "## T (") == folded || strings.Contains(note.Text, "## V (") || !strings.Contains(note.Text, "## U (") {
+				t.Fatalf("unexpected lag selection: %q", note.Text)
+			}
+		})
+	}
+}
+
+func checkSharedReviewerLessons(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, twoReviewTasks(), nil)
+	seedReviewerLessonFiles(f)
+	enableSharedPick(f, "project:a")
+	f.write(".theora/shared-lessons/digest.md", "<!-- theora-lessons through=160 -->\n"+sharedPickIntro+"\n\n"+sharedPickBlock("SHARED_IMPLEMENTER", 1, "project:b"))
+	f.write(".theora/shared-lessons/reviewer/digest.md", "<!-- theora-lessons through=160 -->\n"+reviewerIntro+"\n\n"+reviewerBlock("SHARED_REVIEWER", 1, "")+"\n- Projects: project:b")
+	f.write(".theora/shared-lessons/pairs.md", "## project:b/L1.0\n- file: t1.txt:1\nSHARED_IMPLEMENTER_PAIR\n")
+	f.write(".theora/shared-lessons/log", "project:b/L1.0\n")
+	f.write(".theora/shared-lessons/reviewer/pairs.md", "## project:b/D1\n- files: [\"t1.txt\"]\nSHARED_REVIEWER_PAIR\n")
+	f.write(".theora/shared-lessons/reviewer/log", "project:b/D1\n")
+	f.done()
+	f.waitJobs()
+	f.provider.mu.Lock()
+	requests := append([]codex.Request(nil), f.provider.requests...)
+	f.provider.mu.Unlock()
+	seen := map[string]bool{}
+	for _, req := range requests {
+		id := packetValue(req.Items[0].Text, "ID: ")
+		if req.Model != "implementer" && req.Model != "reviewer" {
+			continue
+		}
+		seen[id+"/"+req.Model] = true
+		want, reject := "SHARED_IMPLEMENTER", "SHARED_REVIEWER"
+		if req.Model == "reviewer" {
+			want, reject = reject, want
+		}
+		if !strings.Contains(req.Instructions, "## "+want+" (") || strings.Contains(req.Instructions, reject) || strings.Contains(req.Instructions, "- Projects:") || strings.Contains(req.Instructions, "SHARED_IMPLEMENTER_PAIR") || strings.Contains(req.Instructions, "SHARED_REVIEWER_PAIR") {
+			t.Fatalf("shared role or file isolation failed in %s/%s: %q logs=%s", id, req.Model, req.Instructions, f.log.String())
+		}
+	}
+	for _, id := range []string{"t1/implementer", "t1/reviewer", "t2/reviewer", "goal-review/reviewer"} {
+		if !seen[id] {
+			t.Fatalf("missing request %s: %v", id, seen)
+		}
+	}
+	a := f.e.newAttempt(f.task("t1"), nil)
+	for _, roleStage := range [][2]string{{"reviewer", "design_review"}, {"cause", "review"}} {
+		a.stage = roleStage[1]
+		if got := f.e.agentSpec(f.ctx, a, roleStage[0]).Lessons; got != "" {
+			t.Fatalf("%s/%s received shared lessons: %q", roleStage[0], a.stage, got)
+		}
 	}
 }

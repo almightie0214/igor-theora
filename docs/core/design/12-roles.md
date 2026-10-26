@@ -164,11 +164,17 @@ reviewer 쌍은 implementer 파일·log와 분리해 `.theora/lessons/reviewer/p
 
 host는 프로젝트 엔진에 홈 `~/.theora/lessons/` 경로(`Deps.SharedLessonsDir`)와 정규화한 프로젝트 경로의 key(`ProjectKey`)를 넘긴다. 둘 중 하나라도 비면 공용 동기화를 하지 않는다. Task 병합 기록과 R·D append 직후에는 같은 `mergeMu` 안에서, 시작 reset에서는 첫 tick 전에 run ctx로 프로젝트의 implementer·reviewer log를 공용 디렉터리와 그 `reviewer/`에 맞춘다. 이미 쌓인 쌍도 이 reset에서 채운다. 병합의 지역 쌍 기록은 취소를 차단하고 R 쌍 기록은 취소와 독립인 30초 저장 context를 쓰되, 공용 동기화에는 원래 실행 ctx를 넘겨 정지 시 잠금 대기를 취소한다. 공용 `sync.lock`은 ctx로 취소할 수 있는 기다리는 `codex.LockFile`로 잡아 동시 시작도 건너뛰지 않는다. 잠금 아래에서는 파일 읽기·append만 하며 `mergeMu`·`curate.lock`을 획득하거나 모델·네트워크를 호출하지 않는다. 프로젝트 log 순으로 `<ProjectKey>/<id>`가 공용 log에 없는 쌍을 더하고, 본문은 첫 줄만 `## <ProjectKey>/<id>`로 바꿔 공용 `pairs.md`에 먼저 append한 뒤 log에 한 줄을 쓴다. 본문만 남은 쌍은 다시 쓰지 않고 log만 채운다. 같은 key·id는 중복 기록하지 않는다. 읽기·쓰기·잠금 대기 취소·해제 실패는 `shared lesson sync failed` WARN이며 프로젝트 쌍 기록·병합·리뷰 결과를 바꾸지 않는다. 다음 기록이나 시작 reset이 빠진 id를 채운다. 이름 변경은 key를 유지하고 경로 이동은 새 key로 다시 모으며 자동으로 합치지 않는다.
 
-implementer 교훈은 prepare에서 로컬 digest.md를 읽어 선택한다. 유형별 When과 현재 작업을 Jev로 판정해 p≥0.7인 유형을 p 내림차순(같으면 count 내림차순·id 순)으로 담고 안내 문단은 항상 넣는다. Jev 실패·비활성이면 count 내림차순·id 순으로 12,000 rune 안에 고르고 실패는 `lessons judge skipped` WARN으로 남긴다. 유형 글과 별도로 모든 *.pairs.md에서 touches와 파일 접두가 맞는 최근 쌍을 `# Lessons from the same files`에 8,000 rune까지 담는다. 특정 Goal 파일만 읽는 것은 아니다.
+implementer 교훈은 prepare에서 프로젝트 `.theora/lessons/digest.md`와 공용 `SharedLessonsDir/digest.md`를 읽어 선택한다. `SharedLessonsDir`나 `ProjectKey`가 비면 공용 자료를 읽지 않는다. 공용 digest가 없으면 WARN 없이 프로젝트 자료만 쓰고, 읽기 오류나 잘못된 첫 줄은 공용 사유의 `lessons skipped` WARN을 남기며 프로젝트 선택은 유지한다.
 
-선택한 정확한 본문은 prepare note lessons_given·lessons_text에 고정해 그 attempt의 모든 implement run에 같은 글을 준다. instructions의 마지막에만 붙인다. 제목·경로의 단순 언급보다 현재 요구 행동과 findings에 맞는 교훈을 주려는 선택이다.
+공용 유형의 `- Projects:`에 자기 `ProjectKey`가 있으면 그 유형을 후보에서 뺀다. 이름·별칭·의미를 비교하거나 공용 log의 아직 접히지 않은 쌍으로 가림을 앞당기지 않는다. 남은 공용 유형과 프로젝트 유형을 한 목록으로 합치되 공용 유형의 Jev 질문 id와 lessons_given의 `types` 값에는 `shared/<id>`를 써 같은 이름의 프로젝트 유형과 구별한다. 지시에 넣는 공용 유형 글에서는 Projects 줄을 뺀다. 안내 문단은 프로젝트 digest의 것을 우선하고 프로젝트 digest가 없으면 공용 안내를 쓴다.
 
-독립 Task 리뷰와 Goal 리뷰는 `.theora/lessons/reviewer/`의 digest·쌍만 같은 선택 규칙으로 받아 instructions 마지막에 `# Lessons`를 붙인다. implementer 자료는 reviewer에게 주지 않는다. reviewer 유형도 When을 Jev로 판정해 p≥0.7인 유형을 고르고, 실패·비활성이면 count 순 12,000 rune으로 제한하며 touches와 맞는 최근 R·D 쌍은 별도 8,000 rune으로 담는다. 첫 review run의 lessons_given·lessons_text note를 같은 attempt의 다음 review run note에도 그대로 복사하여 fix round와 재시작에서 다시 선택하지 않는다. 설계 리뷰와 cause에는 주지 않는다. 교훈은 diff에서 볼 자리의 힌트이지 판정이 아니며 지적에는 지금 diff의 재현 조건이 필요하다.
+유형별 When과 현재 작업을 같은 Jev 선택으로 판정해 p≥0.7인 유형을 p 내림차순(같으면 count 내림차순·id 순)으로 담고 안내 문단은 항상 넣는다. Jev 실패·비활성이면 두 자료를 합친 count 내림차순·id 순으로 12,000 rune 안에 고르고 실패는 `lessons judge skipped` WARN으로 남긴다. 유형 글과 별도로 프로젝트의 모든 *.pairs.md에서 touches와 파일 접두가 맞는 최근 쌍을 `# Lessons from the same files`에 8,000 rune까지 담는다. 특정 Goal 파일만 읽는 것은 아니며 공용 쌍은 넣지 않는다.
+
+두 digest는 따로 갱신되므로 같은 양상의 프로젝트 유형과 공용 유형이 잠시 함께 들어갈 수 있다. 자기 새 쌍이 공용 log에 있지만 공용 digest에 아직 접히지 않았으면 출처 가림은 적용되지 않는다. 반대로 자기 쌍이 공용 digest에는 접혔지만 프로젝트 digest에는 아직 없으면 공용 유형은 가려지고 프로젝트 유형에도 그 양상이 없을 수 있다. 이 중복·숨김은 해당 curate가 쌍을 접을 때까지 받아들이며 이름·의미 비교로 보정하지 않는다.
+
+선택한 정확한 본문은 prepare note lessons_given·lessons_text에 고정해 그 attempt의 모든 implement run에 같은 글을 준다. lessons_given에는 공용 through인 `shared_digest`(없으면 빈 값)와 선택한 공용 유형의 원래 id 목록인 `shared_types`(없으면 빈 배열)도 남긴다. 공용 digest가 바뀌어도 같은 attempt와 재시작 뒤에는 이 note의 글을 쓰며 다시 선택하지 않는다. instructions의 마지막에만 붙인다. 제목·경로의 단순 언급보다 현재 요구 행동과 findings에 맞는 교훈을 주려는 선택이다.
+
+독립 Task 리뷰와 Goal 리뷰는 프로젝트 `.theora/lessons/reviewer/`와 공용 `SharedLessonsDir/reviewer/`의 digest를 같은 후보 합치기·출처 가림·Jev 선택 규칙으로 받아 instructions 마지막에 `# Lessons`를 붙인다. reviewer 유형도 p≥0.7을 적용하고 실패·비활성이면 합친 count 순 12,000 rune으로 제한하며, touches와 맞는 최근 R·D 쌍은 프로젝트 자료에서만 별도 8,000 rune으로 담는다. 첫 review run의 lessons_given·lessons_text note는 공용 출처와 본문까지 같은 attempt의 다음 review run note에 그대로 복사하여 fix round와 재시작에서 다시 선택하지 않는다. implementer에는 공용을 포함한 reviewer 자료를 주지 않고 reviewer에는 implementer 자료를 주지 않는다. 설계 리뷰와 cause에는 프로젝트·공용 교훈 모두 주지 않는다. 교훈은 diff에서 볼 자리의 힌트이지 판정이 아니며 지적에는 지금 diff의 재현 조건이 필요하다.
 
 #### Digest run
 
