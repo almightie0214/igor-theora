@@ -69,8 +69,11 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-chat-stats{min-width:0;font-size:11px;line-height:1.7;color:var(--muted)}
 .design-files{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .design-user .design-files{justify-content:flex-end}
-.design-choice{border:1px solid var(--line);border-radius:var(--r-lg);padding:var(--sp-4);margin-top:var(--sp-4);background:var(--p-choice-bg)}
+.design-choice{position:relative;border:1px solid var(--line);border-radius:var(--r-lg);padding:var(--sp-4);margin-top:var(--sp-4);background:var(--p-choice-bg)}
 .design-choice h3{margin:0;font-size:15px}
+.design-choice>.design-choice-close.icon-btn{position:absolute;top:var(--sp-3);right:var(--sp-3);width:24px;min-width:24px;min-height:24px}
+.design-choice:has(>.design-choice-close) .design-choice-question:first-child>h3{padding-right:32px}
+@media (hover:none),(pointer:coarse){.design-choice>.design-choice-close.icon-btn{width:44px;min-width:44px;min-height:44px}.design-choice:has(>.design-choice-close) .design-choice-question:first-child>h3{padding-right:48px}}
 .design-choice p,.design-choice label span{white-space:pre-wrap}
 .design-choice fieldset{min-width:0;border:0;padding:0;margin:0}
 .design-choice legend{font-size:12px;color:var(--muted)}

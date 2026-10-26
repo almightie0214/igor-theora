@@ -3,12 +3,14 @@ package store
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDesignDecisions(t *testing.T) {
@@ -22,6 +24,9 @@ func TestDesignDecisions(t *testing.T) {
 		{"DesignChoiceNoteFiles", checkDesignChoiceNoteFiles},
 		{"DesignChoiceAtomic", checkDesignChoiceAtomic},
 		{"DesignChoiceAnswersColumn", checkDesignChoiceAnswersColumn},
+		{"DesignChoiceClose", checkDesignChoiceClose},
+		{"DesignChoiceCloseStale", checkDesignChoiceCloseStale},
+		{"DesignChoiceCloseFailure", checkDesignChoiceCloseFailure},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -307,6 +312,89 @@ func checkDesignChoiceAnswersColumn(t *testing.T) {
 	designError(t, err, nil)
 	if again.ID != answer.ID || again.Answers != nil {
 		t.Fatalf("retry filled an existing answer: %+v", again)
+	}
+}
+
+func checkDesignChoiceClose(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "choices.sqlite3")
+	s, err := Open(path)
+	designError(t, err, nil)
+	defer func() { s.Close() }()
+	ctx, at := context.Background(), designAt()
+	d, queued, run := choiceSource(t, s)
+	publishChoice(t, s, d, run)
+	_, err = s.CancelDesignQueue(ctx, d.ChatID, queued.ID, queued.EditVersion, at)
+	designError(t, err, nil)
+	designError(t, s.PauseDesignQueue(ctx, d.ChatID), nil)
+	before, turnsBefore := readDesignChat(t, s, d.ChatID)
+	if before.PendingChoiceID != d.ID || !before.Pending {
+		t.Fatal(before)
+	}
+	input := DesignTurnInput{Text: "ordinary input", RequestID: "ordinary"}
+	_, err = s.AcceptDesignTurn(ctx, d.ChatID, input, at)
+	designError(t, err, ErrDesignChoicePending)
+	designError(t, s.CloseDesignChoice(ctx, d.ChatID, d.ID, at.Add(time.Minute)), nil)
+	designError(t, s.CloseDesignChoice(ctx, d.ChatID, d.ID, at.Add(2*time.Minute)), nil)
+	designError(t, s.Close(), nil)
+	s, err = Open(path)
+	designError(t, err, nil)
+	after, turns := readDesignChat(t, s, d.ChatID)
+	state, err := s.DesignInputState(ctx, d.ChatID)
+	designError(t, err, nil)
+	if after.PendingChoiceID != 0 || after.Pending || !after.UpdatedAt.Equal(before.UpdatedAt) || !state.QueuePaused || after.UnreadAnswers != before.UnreadAnswers || len(turns) != len(turnsBefore) || !turns[0].ChoiceClosedAt.Equal(at.Add(time.Minute)) {
+		t.Fatalf("close not durable or changed unrelated state: %+v %+v %+v", after, state, turns)
+	}
+	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "a"}, {Text: "free"}}, DesignTurnInput{RequestID: "late"}, at)
+	designError(t, err, ErrDesignChoiceStale)
+	_, err = s.AcceptDesignTurn(ctx, d.ChatID, input, at)
+	designError(t, err, nil)
+}
+
+func checkDesignChoiceCloseStale(t *testing.T) {
+	for _, kind := range []string{"answered", "foreign", "ordinary", "absent", "missing chat"} {
+		t.Run(kind, func(t *testing.T) {
+			s := newStore(t)
+			ctx, at := context.Background(), designAt()
+			d, queued, run := choiceSource(t, s)
+			publishChoice(t, s, d, run)
+			chat, source, want := d.ChatID, d.ID, ErrDesignChoiceStale
+			switch kind {
+			case "answered":
+				_, err := s.AnswerDesignChoice(ctx, chat, source, []DesignAnswer{{OptionID: "a"}, {Text: "free"}}, DesignTurnInput{RequestID: "answer"}, at)
+				designError(t, err, nil)
+			case "foreign":
+				chat, _ = newDesignChat(t, s, "foreign", at)
+			case "ordinary":
+				source = queued.ID
+			case "absent":
+				source += 100
+			case "missing chat":
+				chat += 100
+				want = sql.ErrNoRows
+			}
+			designError(t, s.CloseDesignChoice(ctx, chat, source, at), want)
+			turn, err := s.DesignTurn(ctx, d.ID)
+			designError(t, err, nil)
+			if !turn.ChoiceClosedAt.IsZero() {
+				t.Fatal("rejected close changed question", turn)
+			}
+		})
+	}
+}
+
+func checkDesignChoiceCloseFailure(t *testing.T) {
+	s := newStore(t)
+	ctx, at := context.Background(), designAt()
+	d, _, run := choiceSource(t, s)
+	publishChoice(t, s, d, run)
+	_, err := s.db.Exec(`CREATE TRIGGER reject_close BEFORE UPDATE OF choice_closed_at ON design_turns BEGIN SELECT RAISE(ABORT,'close failed'); END`)
+	designError(t, err, nil)
+	if err := s.CloseDesignChoice(ctx, d.ChatID, d.ID, at); err == nil {
+		t.Fatal("close write error hidden")
+	}
+	chat, turns := readDesignChat(t, s, d.ChatID)
+	if chat.PendingChoiceID != d.ID || !turns[0].ChoiceClosedAt.IsZero() {
+		t.Fatal("failed close changed state", chat, turns)
 	}
 }
 
