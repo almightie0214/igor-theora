@@ -138,7 +138,7 @@ head가 base와 같고 `mergedGateDue`가 아니면 이미 후보 gate가 검사
 
 게시 전에 merge run에 `merge_validated:{head:H,commit:N}` note를 쓴다. upstream 모드는 N을 remote main에 non-force push하고, 로컬 모드는 `refs/theora/<branch>`를 H에서 N으로 원자 CAS한다. 사용자 브랜치를 먼저 쓰지 않는다. 게시 성공 또는 포함 확인 뒤 성공 merge run result의 `expected_old=H`, `new=N`을 영속화한 다음에만 Task를 done으로 전이한다. 결과 저장 실패는 `interrupted`와 `publication_unknown`으로 남겨 attempt·worktree를 유지한다. 재진입은 게시 기록을 확인해 마친다.
 
-Goal의 마지막 미완료 Task라면 성공 merge 결과 저장 뒤 done 전이 직전에 착륙 확인 요청을 판정한다. `roles.checker`가 설정되고 게시한 head에 `theora.check.json`이 있으며 Goal 등록 설계가 비어 있지 않거나 확인이 등록한 수정 Goal이면, 완료 run에 `{"landing_check_request":"<goal>"}` note를 Goal마다 한 번 쓴다. 파일 조회는 게시한 commit에서 하며 `gitops.ErrFileNotFound`만 정의 없음이다. 조건이 빠지면 INFO `landing check: none <goal> <이유>`를 남기고 완료한다. 조회·요청 저장 오류는 완료를 막는다. 요청 저장과 done 사이에 끊겨도 note가 남으며, 대기열은 Goal이 done인 뒤에만 이를 돌려주므로 완료됐는데 요청이 없는 틈을 만들지 않는다. 이미 done인 Goal에는 소급 요청하지 않는다. 요청의 저장·소비 규칙은 §5를 따른다.
+Goal의 마지막 미완료 Task라면 성공 merge 결과 저장 뒤 done 전이 직전에 완료 run에 `{"wiki_request":"<goal>"}` note를 Goal마다 한 번 쓴다. 사서·checker 설정이나 설계·확인 정의 유무와 무관하며, 저장 오류는 완료를 막는다. 이미 done인 Goal에는 소급 요청하지 않고 대기열은 Goal이 done인 뒤에만 이를 돌려준다. 같은 자리에서 착륙 확인 요청도 판정한다. `roles.checker`가 설정되고 게시한 head에 `theora.check.json`이 있으며 Goal 등록 설계가 비어 있지 않거나 확인이 등록한 수정 Goal이면, 완료 run에 `{"landing_check_request":"<goal>"}` note를 Goal마다 한 번 쓴다. 파일 조회는 게시한 commit에서 하며 `gitops.ErrFileNotFound`만 정의 없음이다. 조건이 빠지면 INFO `landing check: none <goal> <이유>`를 남기고 완료한다. 조회·요청 저장 오류는 완료를 막는다. 요청 저장과 done 사이에 끊겨도 note가 남으며, 대기열은 Goal이 done인 뒤에만 이를 돌려주므로 완료됐는데 요청이 없는 틈을 만들지 않는다. 이미 done인 Goal에는 소급 요청하지 않는다. 요청의 저장·소비 규칙은 §5를 따른다.
 
 ##### 4.3-6-4 경합과 불명확한 게시
 
@@ -220,12 +220,12 @@ run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejec
 1. 호스트가 전달한 공유 설정과 판본 읽기. 같은 판본은 엔진별로 재적용하지 않는다.
 2. `e.mu` 아래 최초 reset, designer 중단·Task 중단 처리, 완료 수집. 엔진이 정지 중이면 새 worker를 시작하지 않고 여기서 끝낸다.
 3. 회고 카드 동기화 시작, 실행 제어 읽기 뒤 Task 캐시 유지 worker를 저장 상태로 맞추고(§4.3-2), 로컬 main 전진, 설계 발행, 재빌드·교체 판정, curator 확인을 한다. 같은 Tick에서 시작한 빌드도 curate 시작을 미루며 빌드·교체 대기 중에는 curate 알림만 남긴다. 교체가 결정되면 curator를 확인하지 않고 재시작 reset의 알림으로 남은 쌍을 다시 본다. 교체 대기 중이면 designer만 시작하고 admission을 하지 않는다.
-4. ready 계산, Goal review 처리·시작. `canStart`가 참이면 brief → designer → (ancillary 허용 시) retro → Maestro를 확인하고 빈 슬롯만큼 attempt를 시작한다.
+4. ready 계산, Goal review 처리·시작. `canStart`가 참이면 brief → designer → (ancillary 허용 시) retro → check → wiki → Maestro를 확인하고 빈 슬롯만큼 attempt를 시작한다.
 5. 승인된 명령을 확인한다. 정상 Tick 종료 시 다음 회고 시각을 예약한다.
 
-백그라운드 슬롯은 brief·cardSync·retro·maestro·approved·goalReview·curator와 설계 대화별 designer다. Task 슬롯을 쓰지 않으며 역할별 시작 정책은 §12·§20을 따른다. brief는 한 번에 하나, 가장 오래된 미완료 요청부터이며 예약 Goal `theora-briefer`의 stage `brief`, attempt 0을 쓴다. Maestro는 한 번에 하나, stage `maestro`, 대상 Task의 현재 attempt와 그 Task의 n번째 Maestro round를 쓴다.
+백그라운드 슬롯은 brief·cardSync·retro·check·wiki·maestro·approved·goalReview·curator와 설계 대화별 designer다. Task 슬롯을 쓰지 않으며 역할별 시작 정책은 §12·§20을 따른다. brief는 한 번에 하나, 가장 오래된 미완료 요청부터이며 예약 Goal `theora-briefer`의 stage `brief`, attempt 0을 쓴다. Maestro는 한 번에 하나, stage `maestro`, 대상 Task의 현재 attempt와 그 Task의 n번째 Maestro round를 쓴다.
 
-Tick이 `e.mu` 아래 슬롯 생성·수집을 소유한다. `startBackground`는 메타·슬롯을 공개한 뒤 worker를 시작하고 worker는 완료 값을 보내고 wake할 뿐이다. 완료 수집은 attempt → brief → cardSync → retro → maestro → approved → goalReview → curator → 대화별 designer 순이며 첫 오류에서 멈춘다. 완료 값은 한 번 소비한다. poll이 있는 Goal review는 Task 마무리 확인 실패 시 결과를 되돌려 소유권을 유지한다. `waitBackground`는 받은 완료 값을 채널에 돌려놓아 마지막 수집에 남긴다. 대기 상한 30초 초과 오류는 `read job shutdown exceeded 30s`다.
+Tick이 `e.mu` 아래 슬롯 생성·수집을 소유한다. `startBackground`는 메타·슬롯을 공개한 뒤 worker를 시작하고 worker는 완료 값을 보내고 wake할 뿐이다. 완료 수집은 attempt → brief → cardSync → retro → check → wiki → maestro → approved → goalReview → curator → 대화별 designer 순이며 첫 오류에서 멈춘다. 완료 값은 한 번 소비한다. poll이 있는 Goal review는 Task 마무리 확인 실패 시 결과를 되돌려 소유권을 유지한다. `waitBackground`는 받은 완료 값을 채널에 돌려놓아 마지막 수집에 남긴다. 대기 상한 30초 초과 오류는 `read job shutdown exceeded 30s`다.
 
 승인된 명령은 admission 뒤 승인됐고 결과 없는 요청의 첫 항목 하나를 시작한다. Task 슬롯·실행 선택·mode·provider 상태와 무관하되 교체 대기나 엔진 정지 중에는 시작하지 않는다. 실행 직전 요청의 유효성을 다시 검사한다. 정지·교체 대기의 읽기 작업에 포함되며, 결과 저장 전에 엔진이 끊기면 다시 실행될 수 있다. 승인·출력·보안 계약은 §12·§13을 참고한다.
 
@@ -367,7 +367,7 @@ Goal review 결과를 저장할 때 verdict와 무관하게 `missed` 목록을 �
 
 changes_requested 결과를 run에 저장하기 전에 `goal-review` Task의 touches를 리뷰 지적(findings)의 File 목록으로 바꾼다. 현재 status·allowed 읽기와 빈 파일·allowed 밖 파일 거르기, 정렬·중복 제거·touches 저장은 같은 쓰기 transaction에서 수행하며, done Task는 바꾸지 않고 allowed도 유지한다. 거른 결과가 비거나 touches 상한을 넘으면 저장된 합집합을 유지하며 상위 접두로 축약하지 않는다. 축약은 allowed 밖 경로를 만들 수 있기 때문이다. fix 범위는 지적이 정하며, Goal 전체 변경 파일을 쓰면 상한을 넘어 넓은 등록 합집합이 남아 지적과 무관한 파일까지 잠글 수 있기 때문이다. touches는 스케줄 선언이므로 allowed 안이면서 touches 밖인 파일의 수정도 허용되며 다른 Task와의 충돌은 병합 시 충돌 round로 푼다.
 
-pass는 구현 attempt·worktree·merge 없이 현재 main head를 merged_commit으로 바로 done 처리한다. `CompleteReviewedTask` 직전에 같은 착륙 확인 요청 판정(§4.3-6)을 거치며 요청은 성공한 `goal_review` run에 남긴다. 저장된 PASS를 재기동에서 마칠 때도 같은 경계를 지나므로 완료 전 중단으로 요청을 잃거나 중복하지 않는다. changes_requested result는 `{needs:"fix",findings,added_task,verdict,summary,missed}`이며 이제 `goal-review` Task가 보통 attempt로 admission된다. round 1 메시지에 `# Findings`를 넣고 dispositions를 필수로 받는다. attempt 2 이후도 같은 findings를 받고 재시작 시 Task review 판정이 대신하기 전까지 이전 findings로 유지한다. base와 같은 무변경 candidate도 모든 findings를 rejected로 덮었으면 `unchanged: true`로 gate·review에 간다. 수정한 후보는 보통 Task처럼 main에 게시된다.
+pass는 구현 attempt·worktree·merge 없이 현재 main head를 merged_commit으로 바로 done 처리한다. `CompleteReviewedTask` 직전에 같은 위키 요청 저장과 착륙 확인 요청 판정(§4.3-6)을 거치며 요청은 성공한 `goal_review` run에 남긴다. 저장된 PASS를 재기동에서 마칠 때도 같은 경계를 지나므로 완료 전 중단으로 요청을 잃거나 중복하지 않는다. changes_requested result는 `{needs:"fix",findings,added_task,verdict,summary,missed}`이며 이제 `goal-review` Task가 보통 attempt로 admission된다. round 1 메시지에 `# Findings`를 넣고 dispositions를 필수로 받는다. attempt 2 이후도 같은 findings를 받고 재시작 시 Task review 판정이 대신하기 전까지 이전 findings로 유지한다. base와 같은 무변경 candidate도 모든 findings를 rejected로 덮었으면 `unchanged: true`로 gate·review에 간다. 수정한 후보는 보통 Task처럼 main에 게시된다.
 
 구현 위치: `core/graph/spec.go`·`dag.go`·`ready.go`·`goal_review.go`, `core/store/goal_update.go`의 `checkPrerequisiteTarget`·`checkAdditionCycles`, `goal_review.go`, `core/engine/goal_review.go`·`scheduler.go`.
 
@@ -408,7 +408,7 @@ attempt 0 Goal review도 소유 Task의 선택을 수집 시 확인해 Task·Goa
 
 until 범위 `graph.UpTo`는 target의 경계 seq 이하인 끝나지 않은 Task와 역방향 edge로 찾은 끝나지 않은 선행 전부다. 경계는 판정마다 target Task의 seq 또는 target Goal 소속 Task의 최대 seq로 계산한다. 경계 밖의 새 Task는 선행 closure에 들지 않는 한 포함하지 않는다. `scope`는 전체 범위, `LiveScope`는 stopped Goal의 running 아닌 Task를 뺀 범위다. stopped Goal은 새 attempt·Goal review를 막지만 진행 중 attempt는 끊지 않는다. 시작하지 않은 stopped Goal Task는 touches를 점유하지 않는다.
 
-| mode | 새 attempt·Goal review | 이어 가기 | Maestro·curator·retro·설계 발행 | brief·designer |
+| mode | 새 attempt·Goal review | 이어 가기 | Maestro·curator·retro·check·wiki·설계 발행 | brief·designer |
 | --- | --- | --- | --- | --- |
 | running | 허용 | 허용 | 허용 | 허용 |
 | until | live 안 | scope 안 | 허용 | 허용 |

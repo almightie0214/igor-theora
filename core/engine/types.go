@@ -99,6 +99,10 @@ type Git interface {
 	RevertCommit(context.Context, string, string, string) (string, error)
 	BaseCheckCommit(context.Context, string, string, []string) (string, error)
 	LatestDesignHash(context.Context, string, string) (string, error)
+	WikiAt(context.Context, string) (map[string]gitops.WikiFile, error)
+	WikiWorktree(context.Context, string) (map[string]gitops.WikiFile, error)
+	WikiHistory(context.Context, string) (map[string]bool, string, error)
+	CommitWiki(context.Context, string, string, int64, []string) (string, error)
 	AddWorktree(context.Context, string, string, string) error
 	CheckoutDetached(context.Context, string, string) error
 	RemoveWorktree(context.Context, string, string) error
@@ -305,6 +309,7 @@ type Engine struct {
 	taskCaches              map[taskKey]*taskCacheWorker
 	retro                   *backgroundJob
 	check                   *backgroundJob
+	wiki                    *backgroundJob
 	cardSync                *backgroundJob
 	cardMu                  sync.Mutex
 	cardLocks               map[string]*sync.Mutex

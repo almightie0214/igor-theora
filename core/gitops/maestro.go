@@ -43,8 +43,8 @@ func (r *Repo) maestroPath(path string) (string, error) {
 	name := filepath.Base(path)
 	digits := strings.TrimPrefix(name, "designer-")
 	chatTree := digits != name && decimalID(digits)
-	if name != "maestro" && name != "build" && name != "release" && name != "designer" && name != "retro" && name != "check" && !chatTree {
-		return "", errors.New("empty branch requires the maestro, build, release, designer, designer-<chat>, retro, check detached worktree")
+	if name != "maestro" && name != "build" && name != "release" && name != "designer" && name != "retro" && name != "check" && name != "wiki" && !chatTree {
+		return "", errors.New("empty branch requires the maestro, build, release, designer, designer-<chat>, retro, check, wiki detached worktree")
 	}
 	return path, nil
 }

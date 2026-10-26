@@ -122,6 +122,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GoalReviewMissed — Goal review 결과는 blocking finding마다 해당 파일을 마지막으로 병합한 이 Goal의 Task와 그 병합 attempt의 마지막 통과 독립 리뷰 run을 missed로 가리키며, Goal 밖 파일·minor는 제외하고 통과 리뷰가 없으면 0, blocking이 없으면 빈 목록을 저장하고, 계산 실패는 오류·사용량 기록과 snapshot 정리 뒤 fix 없이 후속 리뷰를 허용하되 실행 중·성공 판정의 중복 시작은 막는다. — DESIGN §4.9
 - GoalReview — 복수 Task Goal의 마지막 리뷰는 touches를 점유하지 않고 현재 결과 전체를 독립 판정해 pass면 바로 done으로, 지적이면 현재 allowed로 원자적으로 거른 지적 파일을 touches로 저장해 재기동 뒤에도 fix round의 잠금에 쓰며 비거나 상한을 넘으면 등록 합집합을 유지한다. — DESIGN §4.2·§4.3·§4.9
 - GoalRevert — 되돌림 Task의 새 worktree는 착륙 N을 base로 한 역방향 commit R에서 시작하고 무변경 submit·main 동기화·충돌 round·이어받기·prepare 직후 재기동이 이를 일반 후보처럼 처리하며 게시 범위 누락·불일치는 준비를 거부한다. — DESIGN §4.3-1·§4.3-3·§4.7·§4.8
+- WikiRun — 마지막 Task 병합과 Goal review PASS는 checker 설정과 무관하게 위키 요청을 한 번 남기며, 사서는 미처리 요청을 묶어 구축·갱신 자료와 정리 목록을 받고 검사를 통과한 변경만 commit note로 기록한다. 역할 꺼짐·요청 없음·git 처리 완료·게시 중에는 시작하지 않고 중단을 제외한 두 실패는 해당 요청을 건너뛴다. 실행 중 중복을 막고 안전 교체를 기다리며 Leave와 reset은 run을 interrupted로 닫고 위키 worktree를 정리한다. 실제 Git의 eol=crlf·autocrlf checkout에서도 손대지 않은 사람 파일과 기존 .gitignore는 제출을 막지 않고 두 파일의 실제 변경은 거부한다. — DESIGN §4.5·§12.11·§15.2·§15.4
 - LandingCheck — 착륙 확인 요청이 있는 done Goal을 정의의 앱으로 확인해 증거와 결과를 남기고, 실패를 한 번만 합집합 경로의 수정 Goal로 등록·시작하며 재시작에도 사용자 종료를 유지한다. 수정 역할은 연결된 결과와 evidence 전용 look을 받고 수정 Goal의 재실패는 새 Goal을 만들지 않으며, 정의·설계가 없거나 역할이 꺼지면 요청하지 않고 두 번 실패하면 원인을 남기고 포기한다. — DESIGN §12.10
 - GoalIssueCopy — issue는 로컬 Goal의 사본일 뿐이며 생성·댓글·checklist·닫기 실패나 응답 유실이 검증된 Task 병합을 취소하지 않는다. 병합 댓글은 리뷰 지적의 근거와 값이 있는 Trigger·Fix 칸을 전달한다. — DESIGN §4.3·§10
 - LocalMain — upstream 없는 프로젝트는 엔진 ref를 통합 head로 쓰고 사용자 main의 dirty·분기·다른 checkout을 덮지 않으며 가능한 경우에만 ff-only로 따라가고, 조상 판정 git 오류는 정상적인 뒤처짐 판정과 다른 WARN(exit_code 포함)을 남긴 후 1분 뒤 재시도하며 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. — DESIGN §4.3·§9·§15.3
@@ -154,7 +155,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - EngineState — 엔진은 자기 관측과 냉기동 완료 부모 pid를 run.state에 유지하며 HostState가 있으면 엔진 관측은 callback에, 프로젝트 관측은 파일에 나누고 한쪽 쓰기 실패가 다른 쪽이나 작업 결과·부모 기록을 덮지 않는다. — DESIGN §15.6
 - ProjectProviderKeys — ProjectKey가 있으면 provider에 전달하는 cache key와 run id에 프로젝트 접두를 붙이고 빈 키는 원래 식별자를 쓴다. — DESIGN §15.6
 - ProjectLeave — 프로젝트 이탈은 tick 잠금을 쥔 설계 발행의 네트워크 대기에도 Run 취소를 먼저 전달하고 새 시작을 막으며 Run과 worker에 무기한 합류한 뒤 마지막 run 기록을 마친다. — DESIGN §15.2
-- FakeGitContract — 엔진 가짜 Git의 반환 결과 종류는 실제 gitops의 성공·충돌·거부·오류와 같은 의미다. — DESIGN §3.3
+- FakeGitContract — 엔진 가짜 Git의 반환 결과 종류는 실제 gitops의 성공·충돌·거부·오류와 같은 의미이며 위키 종류·원문 읽기, 위키만 commit·빈 commit과 닿는 trailer 판정도 같은 입력으로 대조한다. — DESIGN §3.3·§9.4
 - ConflictRoundsDoNotCountAsFixRounds — 충돌 round는 보통 수정 round 한도 밖에서 attempt의 현재 실행당 두 번까지 열리며, retry 뒤 같은 attempt 번호에도 새 충돌 round를 연다. — DESIGN §4.8
 
 ## core/gate
@@ -228,7 +229,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - GoalClose — 닫기는 done을 유지하고 미완료만 사유와 함께 닫으며 running이 있거나 기록 실패면 전체를 바꾸지 않는다. — DESIGN §4.2·§10
 - TaskActions — retry·answer·tell·grant는 의존·현재 질문·권한을 다시 검사해 전이와 행위자 note를 한 transaction에 기록한다. — DESIGN §4.2·§5.3·§12.4
 - TaskStateWriter — Task 상태·attempt·merged commit은 유효한 전이 결과만 쓰고 FOREIGN KEY·trigger가 잘못된 직접 쓰기를 거부한다. — DESIGN §5
-- RunEvents — run의 식별·결과·실패·사용량과 append-only events는 자기 Task에 귀속되며 실패한 쓰기는 부분 결과를 남기지 않는다. 첫 착륙 확인의 예약 행·run도 원자적으로 생성해 재사용한다. — DESIGN §5·§12.10
+- RunEvents — run의 식별·결과·실패·사용량과 append-only events는 자기 Task에 귀속되며 실패한 쓰기는 부분 결과를 남기지 않는다. 첫 착륙 확인과 위키의 예약 행·run도 원자적으로 생성해 재사용하며 위키 요청은 done Goal만 돌려주고 두 실패를 센다. — DESIGN §5·§12.10·§12.11
 - RequestReferences — 대화 요청 압축·치환은 검증된 run만 원자 변경하고 실패 run과 다른 run의 events를 바꾸지 않는다. — DESIGN §5.4·§10.6
 - TaskLogs — 필터·증분·원문 조회는 해당 Task의 run·event만 일관된 snapshot으로 읽고 event 없는 run 머리와 중첩 gate 관계를 잃지 않는다. — DESIGN §5.4·§18.6
 - UsageQueries — Goal·Task·stage·모델·attempt 집계는 캐시·tried와 종료 run의 Refresh 사용량 가산을 구별해 실제 사용량을 합산하고 사용 기록 없는 예약 Goal을 숨기며, 응답 비용 Add와 판정한 Result는 run에 실제 provider/model별로 누적되고 Result 없는 비용은 follows를 세지 않는다. CacheStats는 input 키가 있는 모델 통계 행만 기간 안 run에서 합산하며 집계 시작도 같은 정의로 기간과 무관하게 구한다. Open은 다른 본문의 캐시 트리거를 원자적으로 교체하고 기존 합은 유지하며 백필 없이 새 응답부터 더한다. — DESIGN §5.4·§8.5·§10.7
