@@ -230,6 +230,7 @@ func checkDesignChatDetection(t *testing.T) {
 	session, _ := openMCPTest(t, MCPServer{Name: "srv", Tools: []string{"web", "plain"}}, server)
 	events, calls := &assistantEvents{}, 0
 	l := &loop{spec: Spec{Role: "designer", MCP: session, DetectThreshold: .8, Sink: events.sink}}
+	l.frame.Tools = specTools(l.spec)
 	l.spec.Detect = func(context.Context, string) (float64, error) { calls++; return .2, nil }
 	designCall := func(name string) string {
 		if _, err := l.executeChatCall(context.Background(), context.Background(), call(name, `{}`)); err != nil {

@@ -28,7 +28,7 @@ func ContractSources(projectPath, roles, harness string) (map[string]string, err
 		if name == "harness" {
 			relative = "AGENTS.md"
 		}
-		_, source, err := s.ContractPath(relative)
+		_, source, _, err := s.ContractPath(relative)
 		if err != nil {
 			return nil, fmt.Errorf("role contract unreadable: %w", err)
 		}
