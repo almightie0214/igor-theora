@@ -39,12 +39,8 @@ function translated(root,english) {
 }
 async function scenario(url,english) {
  const {document,run,boot,flush,move}=await import(url.href);
- const q=selector=>document.querySelector(selector),row=key=>q('[data-token="--'+key+'"]');
- const mode=(key,value)=>row(key).querySelector('[data-mode="'+value+'"]').click();
- function change(node,value) {
-  node.value=value;
-  for(let n=node;n;n=n.parentElement)for(const fn of n.handlers.change||[])fn({target:node});
- }
+ const q=selector=>document.querySelector(selector);
+ const palette=()=>q('#theme-palette');
  // Supply the actual shipped declarations so source labels and palette choices render too.
  const css=await readFile(new URL('console/console.css',url),'utf8');
  const rules=[...css.matchAll(/(?:^|\n)([^{}\n]+)\{([^{}]*)\}/g)].filter(([,selector])=>selector.includes(':root')||selector.includes('[data-theme')||selector.includes('[data-scheme')).map(([,selector,body])=>{
@@ -76,17 +72,24 @@ async function scenario(url,english) {
  assert.equal(sample.querySelectorAll('th').length,2,'sample must use the real table header');
  const errors=sample.querySelectorAll('.kind-chip').map((node,index)=>node.classList.contains('kind-error')?index:null).filter(index=>index!==null);
  assert.deepEqual(errors,[7],'only the flag log is an error');
- for(const kind of ['mix','direct']) {
-  mode('accent',kind);translated(row('accent'),english);
+ for(const [id,labels] of [['effort',english?['Background','Fill','Ticks']:['배경','채움','눈금']],['side',english?['Background','Border']:['배경','테두리']]]) {
+  sample.querySelector('[data-part="'+id+'"]').click();translated(q('#theme-part-menu'),english);
+  assert.deepEqual(q('#theme-part-menu').querySelectorAll('.menu-label').map(n=>n.textContent),labels);
  }
- row('accent').querySelector('[data-palette]').click();
- assert.ok(q('#theme-palette').querySelector('[data-color]'));
- translated(q('#theme-palette'),english);q('#theme-palette').hidePopover();
- mode('accent','mix');
- const before=document.documentElement.style.getPropertyValue('--accent');
- change(row('accent').querySelector('[data-part="from"]'),'--accent');
- assert.equal(document.documentElement.style.getPropertyValue('--accent'),before,'cycle rejection changed across languages');
- assert.equal(row('accent').querySelector('[data-cycle]').textContent,english?'Cycle':'순환');
+ blocked.click();
+ const menu=q('#theme-part-menu');translated(menu,english);
+ assert.equal(menu.querySelector('[data-part-title]').textContent,blockedName);
+ assert.deepEqual(menu.querySelectorAll('.menu-label').map(n=>n.textContent),english?['Background','Text','Icon']:['배경','글자','아이콘']);
+ menu.querySelector('[data-role="--p-badge-blocked-bg"]').click();translated(palette(),english);
+ assert.equal(palette().querySelector('[data-origin]').textContent,english?"Follows shared color 'Blocked background'":"공통 색 '막힘 바탕'을 따름");
+ assert.equal(palette().querySelector('[data-shared]').textContent,english?'Change shared color':'공통 색 바꾸기');
+ palette().querySelector('[data-shared]').click();translated(palette(),english);
+ assert.equal(palette().querySelector('[data-palette-title]').textContent,english?'Shared color · Blocked background':'공통 색 · 막힘 바탕');
+ palette().querySelector('[data-mode="direct"]').click();
+ assert.ok(palette().querySelector('[data-color]'));translated(palette(),english);
+ const before=document.documentElement.style.getPropertyValue('--blocked-bg');
+ palette().hidePopover();menu.hidePopover();
+
  translated(editor,english);
  q('[data-theme-copy]').click();await flush();translated(q('#toasts'),english);
  // A generated default is translated; a user's saved name and map are not.
@@ -96,14 +99,20 @@ async function scenario(url,english) {
  translated(q('#theme-editor'),english);
  q('#theme-name').value='사용자 테마';q('[data-theme-save]').click();await flush();
  saved=JSON.parse(run("localStorage.getItem('customThemes')"))[0];
- assert.equal(saved.name,'사용자 테마');assert.equal(saved.vars['--accent'],before);
+ assert.equal(saved.name,'사용자 테마');assert.equal(saved.vars['--blocked-bg'],before);
  await move('/settings/theme');assert.equal(q('#theme-name').value,'사용자 테마');
  translated(q('#theme-editor'),english);
  q('[data-theme-delete]').click();translated(q('[data-theme-delete]'),english);
  assert.equal(JSON.parse(run("localStorage.getItem('customThemes')")).length,1);
  q('[data-theme-delete]').click();await flush();
  assert.equal(run("localStorage.getItem('customThemes')"),'[]');
- console.log('PASS '+(english?'en':'ko')+' actual theme panel, editor, part names and pointer label, sample table/9 log chips, sources, mix/direct/palette, cycle, copy, default/custom name, two-step delete');
+ run('remember("customThemes",'+JSON.stringify(JSON.stringify([{id:'custom-cycle',name:'Stored',base:'light',scheme:'light',vars:{'--text':'var(--bg-hover)','--bg-hover':'#ffffff'}}]))+');remember("theme","custom-cycle");');
+ boot('http://fixture.invalid/settings/theme');await flush();
+ q('.theme-sample [data-part="hover-row"]').click();q('#theme-part-menu [data-role]').click();
+ palette().querySelector('[data-mode="auto"]').click();
+ assert.equal(document.documentElement.style.getPropertyValue('--bg-hover'),'#ffffff');
+ assert.equal(palette().querySelector('[data-cycle]').textContent,english?'Cycle':'순환');translated(palette(),english);
+ console.log('PASS '+(english?'en':'ko')+' actual theme panel, editor, role menu/shared color, pointer label, sample table/9 log chips, direct palette, cycle, copy, default/custom name, two-step delete');
  return errors;
 }
 const ko=await scenario(new URL('./console_dom_fixture.mjs',import.meta.url),false);
