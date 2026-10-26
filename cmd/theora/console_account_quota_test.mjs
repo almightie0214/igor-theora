@@ -4,7 +4,8 @@ import {$,T,table,row,band,keys,posts,clear,point,dragTo,hostile,box,safe,role,f
 import {document,run,flush,dispatch,move,V,mediaChange} from './console_dom_fixture.mjs';
 
 const css=await readFile(new URL('./console/console.css',import.meta.url),'utf8');
-const cssRule=selector=>css.slice(css.indexOf(selector+'{')).split('}')[0];
+const partColors=new Map([...css.matchAll(/(--p-[\w-]+)\s*:\s*([^;{}]+);/g)].map(([,name,value])=>[name,value.trim()]));
+const cssRule=selector=>css.slice(css.indexOf(selector+'{')).split('}')[0].replace(/var\((--p-[\w-]+)\)/g,(_,name)=>partColors.get(name));
 assert.ok(!/--(?:tick|fill)\b/.test(css),'obsolete effort track variables');
 assert.ok(cssRule('.effort-control input').includes('background:radial-gradient(circle at 2px 50%,var(--line-strong) 2px,transparent 2px) 4px 50%/calc((100% - 12px) / var(--gaps,1)) 4px repeat-x,linear-gradient(to right,var(--accent) calc(6px + (100% - 12px) * var(--at,0) / var(--gaps,1)),var(--line) 0)'));
 assert.match(cssRule('.effort-control input[max="0"]'),/background-repeat:no-repeat/);

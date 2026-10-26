@@ -164,12 +164,13 @@ func checkThemePartContrast(t *testing.T, values map[string]string) {
 		overlay string
 		minimum float64
 	}{
-		{"link-text tab-on-text tab-accent-text until-text priority-on-text", "all", 4.5},
+		{"link-text nav-on-text tab-on-text tab-accent-text until-text priority-on-text menu-on-text chat-on-text label-on-text quota-account-on-text", "all", 4.5},
+		{"segment-on-text", "active", 4.5},
 		{"danger-text-text halt-text diff-add-text diff-del-text quota-reset-text log-ok-text log-error-text", "", 4.5},
 		{"table-head-meta-text", "sub", 4.5},
 		{"input-line", "", 3},
-		{"selected-row-line", "all", 3},
-		{"state-icon-warn-icon", "", 3},
+		{"selected-row-line nav-on-line chat-on-line quota-account-on-line graph-selected-line folder-on-line", "all", 3},
+		{"state-icon-warn-icon state-icon-running-icon state-icon-blocked-icon", "", 3},
 	} {
 		for _, part := range strings.Fields(row.parts) {
 			ink := "--p-" + part
@@ -180,12 +181,12 @@ func checkThemePartContrast(t *testing.T, values map[string]string) {
 			}
 		}
 	}
-	for _, part := range []string{"primary", "logo", "popover", "toast"} {
+	for _, part := range []string{"primary", "logo", "danger", "popover", "dialog", "toast", "segment-on", "graph-node"} {
 		ink, bg := "--p-"+part+"-text", "--p-"+part+"-bg"
 		check(ink, bg, color(bg), 4.5)
 	}
-	for _, state := range []string{"pending", "running", "blocked", "done", "warn"} {
-		bg, ink := "--p-badge-"+state+"-bg", "--"+state+"-label"
+	for _, state := range []string{"pending", "ready", "running", "blocked", "done", "warn"} {
+		bg, ink := "--p-badge-"+state+"-bg", "--p-badge-"+state+"-text"
 		for _, label := range []string{"--bg", "--bg-sub", "--bg--accent-soft"} {
 			check(ink, bg+" over "+label, themeOver(color(bg), faces[label]), 4.5)
 		}
@@ -193,6 +194,9 @@ func checkThemePartContrast(t *testing.T, values map[string]string) {
 }
 
 func themePartFace(label, overlay string) bool {
+	if overlay == "active" {
+		return strings.HasSuffix(label, "--bg-active")
+	}
 	return overlay == "all" || label == "--bg-sub" || overlay == "" && label == "--bg"
 }
 

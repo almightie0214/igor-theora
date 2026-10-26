@@ -8,7 +8,7 @@
 .nav-label{margin:14px 8px 4px;color:var(--muted);font-size:11px}
 #sidebar nav{display:grid;gap:2px}
 #sidebar nav a{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 8px;border-radius:8px;color:var(--text)}
-#sidebar nav a.active,#project-list a.active{background:var(--p-nav-on-bg);color:var(--p-nav-accent-text)}
+#sidebar nav a.active,#project-list a.active{background:var(--p-nav-on-bg)}
 .icon{width:16px;height:16px;display:inline-grid;flex:none}
 .icon svg{display:block}
 #project-list a{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;color:var(--text)}
@@ -21,7 +21,7 @@
 .quota-who{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .quota-pct{font-weight:600}
 .chip{font-size:11px;padding:1px 6px;border-radius:4px;background:var(--p-chip-bg);color:var(--muted);border:1px solid var(--line);white-space:nowrap}
-#quota-list{position:fixed;inset:auto;width:320px;min-width:0;max-width:var(--surface-width);max-height:var(--menu-surface-limit);overflow:auto;background:var(--p-popover-bg);border:0;border-radius:var(--r-lg);box-shadow:var(--shadow-pop);z-index:7;padding:4px}
+#quota-list{position:fixed;inset:auto;width:320px;min-width:0;max-width:var(--surface-width);max-height:var(--menu-surface-limit);overflow:auto;background:var(--p-popover-bg);color:var(--p-popover-text);border:0;border-radius:var(--r-lg);box-shadow:var(--shadow-pop);z-index:7;padding:4px}
 #quota-list .quota-account{padding:5px 6px;border-top:1px solid var(--line);cursor:pointer;min-width:0}
 #quota-list .quota-account.selected{background:var(--p-quota-account-on-bg)}
 #quota-list .quota-account:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
