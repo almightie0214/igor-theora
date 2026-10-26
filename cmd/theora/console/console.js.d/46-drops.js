@@ -35,8 +35,8 @@ document.addEventListener('pointerup',event=>{
 document.addEventListener('pointercancel',event=>{if(dragPointer?.id===event.pointerId)finishDrag(true);});
 document.addEventListener('lostpointercapture',event=>{
  const d=dragPointer;
- // A child's implicit capture can move to our handle; only losing the handle's ownership cancels (§18.9).
- if(d?.id===event.pointerId && !d.line.hasPointerCapture(d.id))finishDrag(true);
+ // A child's implicit capture can move to our list; only losing the list's ownership cancels (§18.9).
+ if(d?.id===event.pointerId && !d.list.hasPointerCapture(d.id))finishDrag(true);
 });
 document.addEventListener('pointerout',event=>{if(!event.relatedTarget)finishDrag(true);});
 window.addEventListener('blur',()=>finishDrag(true));

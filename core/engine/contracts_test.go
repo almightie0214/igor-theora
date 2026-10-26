@@ -411,6 +411,8 @@ func TestComparison(t *testing.T) {
 		{"CompareRoleRuns", caseCompareRoleRuns},
 		{"CompareAuthModels", caseCompareAuthModels},
 		{"CompareStopPausesRunningArms", caseCompareStopPausesRunningArms},
+		{"CompareGrade", caseCompareGrade},
+		{"CompareGradeFailures", caseCompareGradeFailures},
 	})
 }
 
