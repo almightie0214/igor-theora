@@ -140,6 +140,7 @@ func (h *engineHost) buildProject(ctx context.Context, cfg config.Config, logger
 func (h *engineHost) loadSettings(ctx context.Context) error {
 	if h.reader == nil {
 		h.reader = newSettingsReader(h.logger, h.provider.client)
+		h.reader.accept = h.provider.resetRejected
 	}
 	settings, version, err := h.reader.reload(ctx)
 	if err != nil || version == h.version {
@@ -442,9 +443,6 @@ func (h *engineHost) writeStateLocked() error {
 	for _, key := range h.order {
 		row := h.states[key]
 		rows = append(rows, row)
-		if len(row.Observation.SetupNeeded) > 0 {
-			state.SetupNeeded = row.Observation.SetupNeeded
-		}
 		if row.Observation.AuthPaused != nil {
 			state.AuthPaused = row.Observation.AuthPaused
 		}
@@ -455,17 +453,15 @@ func (h *engineHost) writeStateLocked() error {
 			state.Rebuild = row.Observation.Rebuild
 		}
 	}
-	if len(rows) == 0 {
-		h.settingsMu.RLock()
-		roles := h.settings.Roles
-		h.settingsMu.RUnlock()
-		for _, entry := range []struct {
-			name string
-			role engine.Role
-		}{{"implementer", roles.Implementer}, {"reviewer", roles.Reviewer}, {"maestro", roles.Maestro}, {"briefer", roles.Briefer}} {
-			if entry.role.Model == "" {
-				state.SetupNeeded = append(state.SetupNeeded, entry.name)
-			}
+	h.settingsMu.RLock()
+	roles := h.settings.Roles
+	h.settingsMu.RUnlock()
+	for _, entry := range []struct {
+		name string
+		role engine.Role
+	}{{"implementer", roles.Implementer}, {"reviewer", roles.Reviewer}, {"maestro", roles.Maestro}, {"briefer", roles.Briefer}} {
+		if entry.role.Model == "" {
+			state.SetupNeeded = append(state.SetupNeeded, entry.name)
 		}
 	}
 	data, err := json.Marshal(struct {

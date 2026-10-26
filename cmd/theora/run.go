@@ -366,12 +366,13 @@ type fileProvider struct {
 }
 
 type providerFile struct {
-	mu      sync.Mutex
-	path    string
-	stamp   time.Time
-	current *codex.Client
-	auth    *codex.Auth
-	checked time.Time
+	mu          sync.Mutex
+	path        string
+	stamp       time.Time
+	current     *codex.Client
+	auth        *codex.Auth
+	checked     time.Time
+	deniedStamp time.Time // Provider mutex; credential version that was rejected.
 }
 
 func newFileProvider(project string, logger *slog.Logger) *fileProvider {

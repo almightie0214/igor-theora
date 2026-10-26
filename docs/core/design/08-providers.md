@@ -141,7 +141,7 @@ Chat Completions SSE는 event 이름 없는 `data:` frame을 읽으며 `[DONE]`�
 | 구독 사용량 정지 | §8.5대로 (계정, 모델)만 건너뜀. 계정 상태를 exhausted로 쓰지 않음 |
 | 모델 미지원 | 계정 전체 exhausted, 지금+1시간, reason `model_unsupported: <본문>`; 다음 계정·항목 |
 | API 크레딧 소진 | 계정 전체 exhausted, 지금+1시간, reason `credit: <본문>`; 다음 계정·항목 |
-| 거부·일반 failed | 계정 rejected, 다음 계정·항목. 자식 수명 동안 유지 |
+| 거부·일반 failed | 계정 rejected, 다음 계정·항목. 성공적으로 적용한 홈 설정 판본 변경 또는 해당 계정 자격 파일 시각 변경까지 유지 |
 | 창 부족(대상 창 < NeedsWindow) | 보내지 않고 `ErrWindowTooSmall` 반환, 전환 없음 |
 | context 초과·모델 요청 일시 장애·ctx 취소·observer 실패·기타 오류 | 그대로 반환, 전환 없음 |
 
@@ -207,7 +207,7 @@ fileProvider가 전환할 대상을 다 살핀 뒤 engine의 observedProvider가
 
 Refresh는 결과를 그대로 반환하며 backoff·startAfter·인증 대기를 만들거나 지우지 않는다. 보조 캐시 읽기의 실패가 본 작업의 admission 상태를 바꾸면 안 되기 때문이다.
 
-대기는 거부한 역할 목록의 provider 자격 파일(기본과 n ≥ 2 번호 파일)의 mtime 최댓값을 본다. 로그인·계정 추가 뒤 wake로 자격 변경을 다시 검사해 풀며 목록 밖 provider·표시 파일·로그인 임시 파일은 자격 변경 신호가 아니다. 성공적으로 적용한 설정 판본이 바뀌어도 인증 대기를 푼다. 다른 provider로 바꾸면 새 판본의 첫 요청이 결과를 정하고, 같은 provider가 다시 거부하면 다시 멈춘다. stage design과 assistant는 입력 모델 snapshot의 provider 자격을, design_review는 reviewer, maestro는 maestro 역할 목록 provider의 자격을 검사한다.
+대기는 거부한 역할 목록의 provider 자격 파일(기본과 n ≥ 2 번호 파일)의 mtime 최댓값을 본다. 로그인·계정 추가 뒤 wake로 자격 변경을 다시 검사해 풀며 목록 밖 provider·표시 파일·로그인 임시 파일은 자격 변경 신호가 아니다. 성공적으로 적용한 홈 설정 판본이 바뀌어도 인증 대기를 푼다. 요청의 rejected·소진은 연결 계정의 부재가 아니며 provider 집합이나 역할을 비우지 않는다. fileProvider의 계정 rejected도 이 판본 변경에서만 전체 해제하고, 해당 계정 자격 파일 시각이 바뀌면 그 계정의 rejected만 해제한다. 사용량·크레딧·모델 미지원 소진과 캐시 기록은 유지한다. 같은 판본 wake·잘못된 설정·Refresh만으로는 rejected를 해제하지 않는다. 다른 provider로 바꾸거나 같은 provider를 유지해도 새 판본의 첫 기존 요청이 결과를 정하며, 다시 거부되면 다시 멈춘다. stage design과 assistant는 입력 모델 snapshot의 provider 자격을, design_review는 reviewer, maestro는 maestro 역할 목록 provider의 자격을 검사한다.
 
 ctx가 취소되지 않은 provider 오류는 상태 코드·scrub한 본문을 포함한 `provider_error` note로 run에 남긴다. 최종 응답의 provider·model·account와 전환 전 Tried를 구분해 기록하며, 사건 기록·사용량·예산의 정본은 §7이다.
 

@@ -97,7 +97,7 @@ func (e *Engine) selectionPacket(ctx context.Context, a *attemptState, base stri
 }
 
 func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) agent.Spec {
-	return e.agentSpecWith(ctx, a, role, e.settings())
+	return e.agentSpecWith(ctx, a, role, e.attemptSettings(ctx, a))
 }
 
 func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string, s Settings) agent.Spec {

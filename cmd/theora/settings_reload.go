@@ -29,6 +29,7 @@ type settingsReader struct {
 	cacheMu     sync.Mutex
 	chatMinutes int
 	afterRead   func() // test hook: a save between reading and parsing
+	accept      func() // Only a successfully resolved new version clears request rejections.
 }
 
 func newSettingsReader(logger *slog.Logger, client func(context.Context, string) (*codex.Client, error)) *settingsReader {
@@ -78,6 +79,9 @@ func (r *settingsReader) reload(ctx context.Context) (engine.Settings, uint64, e
 	r.cacheMu.Lock()
 	r.chatMinutes = cfg.Cache.ChatMinutes
 	r.cacheMu.Unlock()
+	if r.accept != nil {
+		r.accept()
+	}
 	r.version++
 	return r.current, r.version, nil
 }

@@ -210,6 +210,10 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 			return err
 		}
 	}
+	settings, err := e.modelSettings(ctx, stage)
+	if err != nil {
+		return err
+	}
 	if a.job != nil {
 		e.stageMu.Lock()
 		defer e.stageMu.Unlock()
@@ -218,6 +222,7 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 		if a.job.switching || a.job.userStop {
 			return context.Canceled
 		}
+		a.job.runSettings = settings
 	}
 	a.stage, a.result, a.usage = stage, nil, store.Usage{}
 	id, err := e.deps.Store.StartRun(ctx, store.Run{GoalID: a.task.GoalID, TaskID: a.task.ID,

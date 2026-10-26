@@ -6,8 +6,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -45,6 +48,39 @@ func newAccountProvider(t *testing.T, name, endpoint string) *fileProvider {
 		file.current = codex.NewClient(file.auth, opts)
 	}
 	return p
+}
+
+func rejectingProvider(t *testing.T) (*fileProvider, *[]string) {
+	calls := &[]string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/models" {
+			_, _ = io.WriteString(w, `{}`)
+			return
+		}
+		*calls = append(*calls, strings.TrimSuffix(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "-access"))
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, "rejected")
+	}))
+	t.Cleanup(srv.Close)
+	p := newAccountProvider(t, "codex", srv.URL)
+	for _, file := range p.files {
+		if file.current == nil {
+			continue
+		}
+		opts := codex.CodexOptions(file.auth)
+		opts.URL, opts.ModelsURL, opts.QuotaURL = srv.URL+"/model", srv.URL+"/models", ""
+		opts.Now = p.now
+		file.current = codex.NewClient(file.auth, opts)
+	}
+	return p, calls
+}
+
+func assertRequestRejected(t *testing.T, p *fileProvider) {
+	_, err := p.Complete(t.Context(), switchRequest())
+	var rejected *codex.ErrProviderRejected
+	if !errors.As(err, &rejected) {
+		t.Fatal("request did not stop for rejection", err)
+	}
 }
 
 func writeProviderOrder(t *testing.T, p *fileProvider, body string, stamp time.Time) {

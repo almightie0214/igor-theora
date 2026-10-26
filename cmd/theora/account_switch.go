@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -217,34 +218,48 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 		return state, key + "\x00" + model
 	}
 	p.mu.Lock()
-	// Rejection lasts for the child lifetime, so a later success or model denial does not clear it (§8.4).
+	// Only settings or credentials clear a rejection; late success/model denial cannot (§8.4).
 	if prior := p.state.Accounts[key]; prior.State == "rejected" {
 		state = prior
 	} else {
 		p.state.Accounts[key] = state
+		if state.State == "rejected" {
+			if file := p.files[key]; file != nil {
+				if info, err := os.Stat(file.path); err == nil {
+					file.deniedStamp = info.ModTime()
+				}
+			}
+		}
 		p.saveAccountState()
 	}
 	p.mu.Unlock()
 	return state, key
 }
 
-// An empty model is a start check, so usage is not judged (§8.4).
+// An empty model checks connected accounts, not request eligibility (§8.4).
 func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool) (*providerFile, string, blockedTargets) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var blocked blockedTargets
 	now := p.now()
 	for _, key := range readAccountOrderIfChanged(p.dir, provider, &p.order, p.logger) {
-		state := p.state.Accounts[key]
-		until, _ := time.Parse(time.RFC3339, state.Until)
-		if state.State == "exhausted" && until.After(now) {
-			blocked.add(until)
-			continue
-		}
-		if state.State == "rejected" || tried[key] {
-			continue
+		file := p.files[key]
+		if file == nil {
+			_, number, _ := accountNumberFromKey(provider, key)
+			file = &providerFile{path: filepath.Join(p.dir, accountFileName(provider, number, ".json"))}
+			p.files[key] = file
 		}
 		if model != "" {
+			p.checkRejectedCredentials(key, file)
+			state := p.state.Accounts[key]
+			until, _ := time.Parse(time.RFC3339, state.Until)
+			if state.State == "exhausted" && until.After(now) {
+				blocked.add(until)
+				continue
+			}
+			if state.State == "rejected" || tried[key] {
+				continue
+			}
 			w, skip := p.quotaSkip(provider, key, model, now)
 			blocked.changed = p.noteSkip(provider, key, model, w, skip) || blocked.changed
 			if skip {
@@ -254,12 +269,6 @@ func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool
 		}
 		if tried[key+"\x00"+model] {
 			continue
-		}
-		file := p.files[key]
-		if file == nil {
-			_, number, _ := accountNumberFromKey(provider, key)
-			file = &providerFile{path: filepath.Join(p.dir, accountFileName(provider, number, ".json"))}
-			p.files[key] = file
 		}
 		return file, key, blocked
 	}

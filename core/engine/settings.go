@@ -37,6 +37,67 @@ func (e *Engine) settings() Settings {
 	return Settings{Retro: e.deps.Retro, Roles: e.deps.Roles, Limits: e.deps.Limits, RunAllow: e.deps.RunAllow}
 }
 
+type modelSettingsKey struct{}
+
+func (e *Engine) attemptSettings(ctx context.Context, a *attemptState) Settings {
+	if a.job != nil {
+		a.job.mu.Lock()
+		s := a.job.runSettings
+		a.job.mu.Unlock()
+		if s != nil {
+			return *s
+		}
+	}
+	if s, ok := ctx.Value(modelSettingsKey{}).(Settings); ok {
+		return s
+	}
+	return e.settings()
+}
+
+func setupRoles(roles Roles) []string {
+	var needed []string
+	for _, entry := range []struct {
+		name string
+		role Role
+	}{
+		{"implementer", roles.Implementer}, {"reviewer", roles.Reviewer},
+		{"maestro", roles.Maestro}, {"briefer", roles.Briefer},
+	} {
+		if entry.role.Model == "" {
+			needed = append(needed, entry.name)
+		}
+	}
+	return needed
+}
+
+// A successor model stage waits without opening a run or consuming the scheduler's wake.
+func (e *Engine) modelSettings(ctx context.Context, stage string) (*Settings, error) {
+	if stage != "implement" && stage != "review" {
+		return nil, nil
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		e.settingsMu.Lock()
+		s := Settings{Retro: e.deps.Retro, Roles: e.deps.Roles, Limits: e.deps.Limits, RunAllow: e.deps.RunAllow}
+		changed := e.settingsChanged
+		e.settingsMu.Unlock()
+		if len(setupRoles(s.Roles)) == 0 {
+			return &s, nil
+		}
+		e.Wake()
+		if e.afterSetupWait != nil {
+			e.afterSetupWait()
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-changed:
+		}
+	}
+}
+
 func equalLimits(a, b Limits) bool {
 	if !slices.Equal(a.SharedPaths, b.SharedPaths) {
 		return false
@@ -82,6 +143,8 @@ func (e *Engine) reloadSettings(ctx context.Context) {
 	e.settingsVersion = version
 	e.deps.Retro = next.Retro
 	e.deps.Roles, e.deps.Limits, e.deps.RunAllow = next.Roles, next.Limits, next.RunAllow
+	close(e.settingsChanged)
+	e.settingsChanged = make(chan struct{})
 	e.settingsMu.Unlock()
 	if len(changed) != 0 {
 		e.deps.Logger.Info("settings reloaded", "changed", changed)

@@ -196,18 +196,7 @@ func (e *Engine) canStart() bool {
 	e.settingsMu.Lock()
 	roles, version := e.deps.Roles, e.settingsVersion
 	e.settingsMu.Unlock()
-	var needed []string
-	for _, entry := range []struct {
-		name string
-		role Role
-	}{
-		{"implementer", roles.Implementer}, {"reviewer", roles.Reviewer},
-		{"maestro", roles.Maestro}, {"briefer", roles.Briefer},
-	} {
-		if entry.role.Model == "" {
-			needed = append(needed, entry.name)
-		}
-	}
+	needed := setupRoles(roles)
 	e.stateSetup(needed)
 	if e.authPaused {
 		stamp := e.authTime()

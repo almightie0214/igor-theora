@@ -99,6 +99,7 @@ func TestInstallHome(t *testing.T) {
 	testHome(t)
 	t.Run("first console saves", installHomeSaves)
 	t.Run("empty roles engine startup and first model save", installHomeEngine)
+	t.Run("unavailable projects retain home setup guidance", installHomeUnavailable)
 	t.Run("first auxiliary save", func(t *testing.T) {
 		testHome(t)
 		project, _, _, handler := writeConsole(t)
@@ -258,6 +259,63 @@ func installHomeEngine(t *testing.T) {
 	designOK(t, err)
 	if len(state["setup_needed"]) != 0 {
 		t.Fatal("setup did not clear", string(state["setup_needed"]))
+	}
+}
+
+func installHomeUnavailable(t *testing.T) {
+	h, _ := newHostFixture(t)
+	ctx := contractContext(t)
+	designOK(t, os.RemoveAll(settingsDir()))
+	writeProviderLogin(t, authPath("codex"), "codex", "first", h.clock.Now().AddDate(5, 0, 0), h.clock.Now())
+	catalog := settingsClients(t)
+	h.reader = newSettingsReader(h.logger, func(ctx context.Context, name string) (*codex.Client, error) {
+		if _, err := h.provider.client(ctx, name); err != nil {
+			return nil, err
+		}
+		return catalog(ctx, name)
+	})
+	a, b := hostEntry(t, "not-repo-one"), hostEntry(t, "not-repo-two")
+	hostRegistry(t, a, b)
+	s, err := store.Open(filepath.Join(a.Path, ".theora", "data", "core.sqlite3"))
+	designOK(t, err)
+	defer s.Close()
+	for _, step := range []struct {
+		name, needed string
+		configure    bool
+	}{
+		{"unset roles", "implementer,reviewer,maestro,briefer", false},
+		{"configured roles", "", true},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			if step.configure {
+				installHomeRoleSelection(t, ctx, a.Path, s)
+			}
+			designOK(t, h.refresh(ctx))
+			rows := readHostState(t, h)
+			if len(h.projects) != 0 || len(rows) != 2 || rows[0].Status != "unavailable" || rows[1].Status != "unavailable" {
+				t.Fatal("failed project participation changed", rows)
+			}
+			state, err := readRunState(filepath.Dir(h.home))
+			designOK(t, err)
+			var needed []string
+			if len(state["setup_needed"]) > 0 {
+				designOK(t, json.Unmarshal(state["setup_needed"], &needed))
+			}
+			if strings.Join(needed, ",") != step.needed {
+				t.Fatal("failed projects hid home setup status", needed)
+			}
+			snapshot, err := consoleSnapshot(ctx, s, a.Path)
+			designOK(t, err)
+			connected := 0
+			for _, provider := range snapshot.Providers {
+				if provider["connected"] == true {
+					connected++
+				}
+			}
+			if connected != 1 || strings.Join(snapshot.Engine["setup_needed"].([]string), ",") != step.needed {
+				t.Fatal("snapshot lost home setup guidance", snapshot.Providers, snapshot.Engine)
+			}
+		})
 	}
 }
 

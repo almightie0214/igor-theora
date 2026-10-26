@@ -245,14 +245,15 @@ type outcome struct {
 	err   error
 }
 type job struct {
-	started   time.Time
-	task      graph.Task
-	cancel    context.CancelFunc
-	done      chan outcome
-	mu        sync.Mutex
-	last      attemptRun
-	switching bool // guarded by mu and the engine's stageMu
-	userStop  bool // set under stageMu and mu; scheduler reads under Engine.mu
+	started     time.Time
+	task        graph.Task
+	cancel      context.CancelFunc
+	done        chan outcome
+	mu          sync.Mutex
+	last        attemptRun
+	runSettings *Settings // guarded by mu; fixed when the model stage opens
+	switching   bool      // guarded by mu and the engine's stageMu
+	userStop    bool      // set under stageMu and mu; scheduler reads under Engine.mu
 }
 
 // Kept after close, until the worker opens its next run.
@@ -280,6 +281,7 @@ type Engine struct {
 	mu, mergeMu, providerMu sync.Mutex
 	settingsMu              sync.Mutex // guards roles, limits and run_allow after New
 	settingsVersion         uint64
+	settingsChanged         chan struct{}
 	stopMu                  sync.Mutex         // serializes Run shutdown and Leave
 	runMu                   sync.Mutex         // lifetime publication only; never held during tick work
 	leaving                 bool               // guarded by runMu
@@ -342,6 +344,8 @@ type Engine struct {
 	afterGroupArm func(graph.TaskRef)
 	// Test hook before the worker opens its first stage.
 	beforeAttempt func()
+	// Test hook after a model stage observes missing setup, before waiting for settings.
+	afterSetupWait func()
 	// Test hook after priority planning and before durable revalidation.
 	beforePriorityPause func()
 }
@@ -368,7 +372,7 @@ func New(deps Deps) *Engine {
 	if deps.ApprovedCommand == nil {
 		deps.ApprovedCommand = gate.RunCommand
 	}
-	return &Engine{deps: deps, lockLessons: codex.LockFile, wake: make(chan struct{}, 1), curateDue: make(chan struct{}, 1), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
+	return &Engine{deps: deps, lockLessons: codex.LockFile, settingsChanged: make(chan struct{}), wake: make(chan struct{}, 1), curateDue: make(chan struct{}, 1), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
 		ctl: control{mode: store.ControlRunning}, state: runState{HostState: HostState{BinaryRevision: deps.Revision(), ColdDone: deps.ColdDone}}}
 }
 

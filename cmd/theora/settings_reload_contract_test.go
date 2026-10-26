@@ -19,6 +19,7 @@ import (
 
 func caseSettingsReloadFileVersions(t *testing.T) {
 	t.Run("account changes without settings edits", settingsAccountChanges)
+	t.Run("valid version retries rejected provider once", settingsRejectedProvider)
 	testHome(t)
 	r, log := settingsFile(t)
 	putSettings(t, r, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","old_window":null}},"limits":{"max_attempts":7}}`)
@@ -228,6 +229,50 @@ func settingsAccountChanges(t *testing.T) {
 	if readFileString(t, r.path) != original {
 		t.Fatal("account changes rewrote settings")
 	}
+}
+
+func settingsRejectedProvider(t *testing.T) {
+	p, calls := rejectingProvider(t)
+	r := newSettingsReader(quietLogger(), p.client)
+	r.accept = p.resetRejected
+	valid := `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`
+	putSettings(t, r, valid)
+	first, version, err := r.reload(t.Context())
+	if err != nil || version == 0 || first.Roles.Implementer.Provider != "codex" {
+		t.Fatal(first, version, err)
+	}
+	assertRequestRejected(t, p)
+	for _, tc := range []struct {
+		name, data string
+		invalid    bool
+	}{
+		{"same version wake", valid, false},
+		{"invalid json", `{broken`, true},
+		{"invalid json again", `{broken`, false},
+		{"invalid role", `{"roles":{"implementer":{"provider":"codex","model":"unknown-window","effort":"high"}}}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			putSettings(t, r, tc.data)
+			s, same, err := r.reload(t.Context())
+			if (err != nil) != tc.invalid || same != version || !reflect.DeepEqual(s, first) {
+				t.Fatal("rejection changed the admitted version", s, same, err)
+			}
+			assertRequestRejected(t, p)
+			assertAccountCalls(t, *calls, []string{"codex", "codex-2"})
+		})
+	}
+	putSettings(t, r, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"medium"}}}`)
+	s, next, err := r.reload(t.Context())
+	if err != nil || next <= version || s.Roles.Implementer.Provider != "codex" {
+		t.Fatal("valid settings did not keep the connected provider", s, next, err)
+	}
+	assertRequestRejected(t, p)
+	assertAccountCalls(t, *calls, []string{"codex", "codex-2", "codex", "codex-2"})
+	if s, same, err := r.reload(t.Context()); err != nil || same != next || s.Roles.Implementer.Provider != "codex" {
+		t.Fatal("request rejection changed the provider set/version", s, same, next, err)
+	}
+	assertRequestRejected(t, p)
+	assertAccountCalls(t, *calls, []string{"codex", "codex-2", "codex", "codex-2"})
 }
 
 func settingsClients(t *testing.T) func(context.Context, string) (*codex.Client, error) {

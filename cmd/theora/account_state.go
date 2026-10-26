@@ -81,6 +81,36 @@ func (p *fileProvider) resetAccountState() {
 	p.saveAccountState()
 }
 
+// A valid new settings version permits the next ordinary request, without discarding usage or cache history.
+func (p *fileProvider) resetRejected() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	changed := false
+	for key, state := range p.state.Accounts {
+		if state.State == "rejected" {
+			delete(p.state.Accounts, key)
+			changed = true
+		}
+	}
+	if changed {
+		p.saveAccountState()
+	}
+}
+
+// Caller holds the provider mutex; Refresh never enters this selection path.
+func (p *fileProvider) checkRejectedCredentials(key string, file *providerFile) {
+	if p.state.Accounts[key].State != "rejected" {
+		return
+	}
+	info, err := os.Stat(file.path)
+	if err != nil || info.ModTime().Equal(file.deniedStamp) {
+		return
+	}
+	delete(p.state.Accounts, key)
+	p.saveAccountState()
+	file.deniedStamp = info.ModTime()
+}
+
 // Caller holds the provider mutex. A failed write cannot change a model result.
 func (p *fileProvider) saveAccountState() {
 	cutoff := p.now().Add(-7 * 24 * time.Hour)
