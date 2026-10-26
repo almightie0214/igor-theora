@@ -80,7 +80,7 @@ const nested=$('log-run-3');assert.ok(nested);assert.equal(nested.parentElement.
 translated(nested);translated($('log-run-2').querySelector('.run-heading'));
 const chip=nested.querySelector('.kind-chip');assert.ok(chip.classList.contains('kind-error'));assert.equal(chip.textContent,english?'Failed':'실패');
 const failed=render(V.eventChip({kind:'tool_result',label:'실패',tone:'error'}));translated(failed);assert.ok(failed.querySelector('.kind-error'));
-for(const label of ['read_file','list_dir','search','edit_file','write_file','delete_file','run','submit','ask_user','submit_review','모델','모델 전환','캐시 갱신','needs_input'])translated(render(V.eventChip({kind:'note',label})));
+for(const label of ['read_file','list_dir','search','edit_file','write_file','delete_file','run','submit','ask_user','submit_review','모델','모델 전환','응답 모델','캐시 갱신','needs_input'])translated(render(V.eventChip({kind:'note',label})));
 console.log('PASS '+code+' raw merge gate grouped under merge run, English display, unchanged failure tone');
 
 for(const [kind,icon] of [['api_key','trash'],['oauth','x']]){
