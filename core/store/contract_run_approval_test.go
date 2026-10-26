@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"path/filepath"
 	"reflect"
@@ -18,6 +19,7 @@ func TestRunApproval(t *testing.T) {
 		{"ApproveRunOnce", checkApproveRunOnce},
 		{"ApproveRunConcurrentStores", checkApproveRunConcurrentStores},
 		{"RecordRunResultAtomic", checkRecordRunResultAtomic},
+		{"UndecidedRunRequests", checkUndecidedRunRequests},
 		{"CurrentHandover", checkCurrentHandover},
 	} {
 		t.Run(scenario.name, scenario.check)
@@ -76,6 +78,45 @@ func checkApproveRunOnce(t *testing.T) {
 		assertRequestExpired(t, s, ref, request.Seq)
 	})
 	t.Run("deny atomic", testApproveRunDenial)
+}
+
+func checkUndecidedRunRequests(t *testing.T) {
+	for _, decision := range []string{"approved", "denied", "result"} {
+		t.Run(decision, func(t *testing.T) {
+			ctx := context.Background()
+			s := newStore(t)
+			if err := s.AddGoal(ctx, graph.Goal{ID: "g", Title: "goal", Spec: "spec"}, []graph.Task{
+				{GoalID: "g", ID: "a", Status: graph.ReadyStatus},
+				{GoalID: "g", ID: "b", Status: graph.ReadyStatus},
+			}, nil); err != nil {
+				t.Fatal(err)
+			}
+			var want []RunRequest
+			for _, id := range []string{"a", "b"} {
+				ref := graph.TaskRef{GoalID: "g", ID: id}
+				moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+				actionRun(t, s, ref, "implement", graph.NeedsInput)
+				moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Choose?", MaxAttempts: 1})
+				want = append(want, addRunRequest(t, s, ref))
+			}
+			if got, err := s.UndecidedRunRequests(ctx); err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("all tasks undecided=%+v err=%v want=%+v", got, err, want)
+			}
+			first := want[0]
+			var err error
+			if decision == "result" {
+				err = s.AppendEvent(ctx, first.RunID, "note", fmt.Sprintf(`{"run_result":{"request":%d,"output":"done"}}`, first.Seq), time.Now())
+			} else {
+				err = s.ApproveRun(ctx, first.Task, first.Seq, decision == "approved", "human")
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := s.UndecidedRunRequests(ctx); err != nil || !reflect.DeepEqual(got, want[1:]) {
+				t.Fatalf("remaining undecided=%+v err=%v want=%+v", got, err, want[1:])
+			}
+		})
+	}
 }
 
 func checkApproveRunConcurrentStores(t *testing.T) {
