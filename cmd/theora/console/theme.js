@@ -73,7 +73,7 @@ const ratios=[
  ['status-ink','단독 아이콘 = 글자색 쪽으로 섞는 양','blocked-icon',25],
  ['status-text','위험·변경량 글자 = 글자색 쪽으로 섞는 양','add-text',30]
 ].map(([key,description,result,amount])=>[key,t(description),result,amount]);
-const colorModes=[['auto','자동'],['direct','직접']],labelModes=[['auto','자동'],['black','검정'],['white','흰색']];
+const colorModes=[['auto','자동'],['direct','직접'],['import','가져오기'],['link','연결']],labelModes=[['auto','자동'],['black','검정'],['white','흰색']];
 let edit, applied=[];
 export function apply(theme) {
  const root=document.documentElement;
@@ -170,11 +170,32 @@ function ratioAmount(key) {
  return ratios.find(r=>r[0]===key)[3];
 }
 const roleNames={bg:'배경',text:'글자',icon:'아이콘',line:'테두리',fill:'채움',tick:'눈금'};
-function mode(key) {return edit.vars[key]?'direct':'auto';}
+function linkedKey(key) {return key.startsWith('--p-')?edit.vars[key]?.match(/^var\((--p-[\w-]+)\)$/)?.[1]:undefined;}
+function roleTitle(key,connection=false) {
+ const part=parts.find(p=>Object.values(p.roles).includes(key));
+ if(!part)return key;
+ const role=t(roleNames[Object.keys(part.roles).find(role=>part.roles[role]===key)]);
+ return connection?t('연결 · {0} {1}',part.name,role):part.name+' '+role;
+}
+function mode(key) {return linkedKey(key)?'link':edit.vars[key]?'direct':'auto';}
 function labelMode(key) {const value=edit.vars[key];return !value?'auto':value.toLowerCase()==='#000000'?'black':'white';}
 function badgeText(key) {return key.endsWith('-label')||parts.some(p=>p.badgeText&&p.roles.text===key);}
 function partDefault(key) {return declarations()[key]?.match(/^var\((--[\w-]+)\)$/)?.[1];}
-function valueText(key) {return edit.vars[key]||t('자동');}
+function valueText(key) {return linkedKey(key)?roleTitle(linkedKey(key),true):edit.vars[key]||t('자동');}
+function sampledColor(key,root) {
+ const probe=document.createElement('span');probe.hidden=true;probe.style.setProperty('color',`var(${key})`);root.append(probe);
+ let color;
+ try {color=getComputedStyle(probe).color;}finally{probe.remove();}
+ const match=color?.match(/^(rgba?|color)\((.*?)\)$/);
+ if(!match)return null;
+ const srgb=match[1]==='color';
+ if(srgb&&!match[2].startsWith('srgb '))return null;
+ const values=(srgb?match[2].slice(5):match[2]).trim().split(/[\s,\/]+/).map(Number);
+ if(![3,4].includes(values.length)||!values.every(Number.isFinite))return null;
+ const clamp=value=>Math.max(0,Math.min(1,value)),alpha=clamp(values[3]??1);
+ const hex='#'+values.slice(0,3).map(value=>Math.round(clamp(value/(srgb?1:255))*255).toString(16).padStart(2,'0')).join('');
+ return alpha===1?hex:`color-mix(in srgb, ${hex} ${alpha*100}%, transparent)`;
+}
 function samplePart(id,markup) {
  const part=parts.find(part=>part.id===id);
  return markup.replace(/^<[^>]+>/,tag=>tag.replace(/\s(?:aria-label|tabindex)="[^"]*"/g,'').replace(/^(<[^ >]+)/,`$1 data-part="${id}" tabindex="0" aria-label="${V.esc(part.name)}"`));
@@ -226,13 +247,13 @@ function sample() {
  <div class="row">${samplePart('input',`<input readonly placeholder="${t('입력 예시')}">`)}${samplePart('input-focus',`<input readonly class="theme-input-focus" placeholder="${t('포커스된 입력칸')}">`)}${samplePart('input-error',`<input readonly class="theme-input-error" placeholder="${t('입력 오류 테두리')}">`)}</div>
  <p>${sampleItem('diff-add','diff-add','span','+42')} ${sampleItem('diff-del','diff-del','span','−6')}</p>${sampleItem('diff-line','diff-add-line','code','+ console.js')}${sampleItem('choice-done','design-choice design-choice-done','div')}`;
  const graph=samplePart('graph-goal',`<div class="graph-goal"><div class="row">${samplePart('graph-node',`<div class="graph-node">Task 1${sampleItem('graph-stamp','graph-stamp','span','DONE')}</div>`)}<svg width="80" height="64" viewBox="0 0 80 64">${samplePart('graph-edge','<path class="graph-edge" d="M 4 16 H 76"/>')}${samplePart('graph-highlight','<path class="graph-highlight" d="M 4 48 H 76"/>')}</svg>${sampleItem('graph-selected','graph-node selected','div','Task 2')}${sampleItem('graph-match','graph-node match','div','Task 3')}</div></div>`);
- return `<aside class="theme-sample-wrap"><h3>${t('샘플')}</h3><span class="theme-part-name" data-part-name popover="manual" hidden></span><div class="theme-sample-scroll">${samplePart('base-bg',`<div class="theme-sample"><aside class="theme-sample-side" data-part="side" tabindex="0" aria-label="${t('사이드바')}"><div class="brand">${sampleItem('avatar','avatar','span','A')}</div><nav class="settings-nav">${sampleItem('nav-on','active theme-nav-on','a',`<i class="icon">${V.icons.board}</i>${t('활성 메뉴')}`)}<a>${t('일반 행')}</a></nav>${gauges.quota}<div class="row">${sampleItem('engine-on','eng-dot running','span','')}${sampleItem('engine-restart','eng-dot restarting','span','')}</div></aside><div class="theme-sample-main">${samplePart('header',`<header>${samplePart('segment',`<nav class="segments">${sampleItem('segment-on','active','button',t('선택됨'))}</nav>`)}<nav class="panel-tabs">${sampleItem('tab-on','active','button',t('선택된 탭'))}</nav><nav class="tabs">${sampleItem('tab-accent','active','button',t('강조 탭 글자'))}</nav>${sampleItem('trigger-open','theme-trigger-open','button',V.icons.down)}${sampleItem('icon-on','icon-btn','button',V.icons.check).replace('class="icon-btn"','class="icon-btn" aria-pressed="true"')}<div class="settings-section">${sampleItem('icon-accent','icon-btn','button',V.icons.zap).replace('class="icon-btn"','class="icon-btn" aria-pressed="true"')}</div>${sampleItem('meta','muted','small','12:00')}</header>`)}<div class="theme-sample-body">${sampleItem('body','row','div',`${t('본문')}${samplePart('badge-blocked',V.badge('blocked',t('막힘')))}`)}${sampleItem('divider','menu-sep','div','')}<div class="row">${badges}${sampleItem('status-tag','status-tag running')}</div><div class="row">${icons}${dots}</div>${sampleTable()}${logs}${gauges.body}${controls}${graph}${sampleItem('chat-on','design-chat-row active','div',`<span class="design-chat active">${t('대화 목록 활성 행')}</span>`)}${sampleItem('focus-ring','theme-focus-ring','button')}${sampleSurfaces()}${sampleExtras()}</div></div></div>`)}</div></aside>`;
+ return `<aside class="theme-sample-wrap"><h3>${t('샘플')}</h3><p class="theme-source" data-pick-note role="status" hidden></p><span class="theme-part-name" data-part-name popover="manual" hidden></span><div class="theme-sample-scroll">${samplePart('base-bg',`<div class="theme-sample"><aside class="theme-sample-side" data-part="side" tabindex="0" aria-label="${t('사이드바')}"><div class="brand">${sampleItem('avatar','avatar','span','A')}</div><nav class="settings-nav">${sampleItem('nav-on','active theme-nav-on','a',`<i class="icon">${V.icons.board}</i>${t('활성 메뉴')}`)}<a>${t('일반 행')}</a></nav>${gauges.quota}<div class="row">${sampleItem('engine-on','eng-dot running','span','')}${sampleItem('engine-restart','eng-dot restarting','span','')}</div></aside><div class="theme-sample-main">${samplePart('header',`<header>${samplePart('segment',`<nav class="segments">${sampleItem('segment-on','active','button',t('선택됨'))}</nav>`)}<nav class="panel-tabs">${sampleItem('tab-on','active','button',t('선택된 탭'))}</nav><nav class="tabs">${sampleItem('tab-accent','active','button',t('강조 탭 글자'))}</nav>${sampleItem('trigger-open','theme-trigger-open','button',V.icons.down)}${sampleItem('icon-on','icon-btn','button',V.icons.check).replace('class="icon-btn"','class="icon-btn" aria-pressed="true"')}<div class="settings-section">${sampleItem('icon-accent','icon-btn','button',V.icons.zap).replace('class="icon-btn"','class="icon-btn" aria-pressed="true"')}</div>${sampleItem('meta','muted','small','12:00')}</header>`)}<div class="theme-sample-body">${sampleItem('body','row','div',`${t('본문')}${samplePart('badge-blocked',V.badge('blocked',t('막힘')))}`)}${sampleItem('divider','menu-sep','div','')}<div class="row">${badges}${sampleItem('status-tag','status-tag running')}</div><div class="row">${icons}${dots}</div>${sampleTable()}${logs}${gauges.body}${controls}${graph}${sampleItem('chat-on','design-chat-row active','div',`<span class="design-chat active">${t('대화 목록 활성 행')}</span>`)}${sampleItem('focus-ring','theme-focus-ring','button')}${sampleSurfaces()}${sampleExtras()}</div></div></div>`)}</div></aside>`;
 }
 export function settingsTheme(current) {
  edit={base:current.base||current.id,scheme:current.scheme,vars:{...current.vars}};
- return `<section id="theme-editor"><div class="theme-edit-heading"><label>${t('이름')}<input id="theme-name" value="${V.esc(current.base?current.name:t('나의 테마'))}"></label><button type="button" data-theme-save>${t('저장')}</button>${current.base?`<button type="button" class="btn-danger" data-theme-delete>${t('삭제')}</button>`:''}<button type="button" data-theme-copy>${t('CSS로 복사')}</button></div><label>${t('상태색·그림자 기본값')}<select id="theme-scheme"><option value="light"${edit.scheme==='light'?' selected':''}>${t('라이트')}</option><option value="dark"${edit.scheme==='dark'?' selected':''}>${t('다크')}</option></select></label><div class="theme-edit-layout"><div><div class="theme-ratios">${ratios.map(([key,description,result])=>`<label>${description}<span><input type="range" min="0" max="100" step="1" data-ratio="--mix-${key}" value="${ratioAmount(key)}"><output></output><i class="theme-swatch" data-swatch="--${result}"></i></span><small class="error-text" role="status" data-cycle></small></label>`).join('')}</div></div>${sample()}</div><div id="theme-part-menu" popover="manual"><h3 data-part-title></h3><div role="menu" data-role-list></div></div><div id="theme-palette" popover="manual" aria-label="${t('색 팔레트')}"><h3 data-palette-title></h3><nav class="segments" data-palette-modes></nav><p class="theme-source" data-origin></p><button type="button" class="small-label" data-shared>${t('공통 색 바꾸기')}</button><code data-raw></code><small class="error-text" role="status" data-cycle></small><div data-palette-body><div class="theme-palette-colors"></div><div class="theme-color-area" data-area><i class="theme-color-point" data-point></i></div>${[['h','색상',360],['s','채도',100],['v','명도',100]].map(([key,name,max])=>`<label class="theme-color-row">${t(name)}<span><input type="range" min="0" max="${max}" step="1" data-hsv="${key}"><input type="number" min="0" max="${max}" step="1" data-hsv="${key}" aria-label="${V.esc(t('{0} 값',t(name)))}"></span></label>`).join('')}<label class="theme-color-row">${t('16진수')}<input id="theme-color-input" type="text" maxlength="7" autocomplete="off" spellcheck="false"></label></div></div></section>`;
+ return `<section id="theme-editor"><div class="theme-edit-heading"><label>${t('이름')}<input id="theme-name" value="${V.esc(current.base?current.name:t('나의 테마'))}"></label><button type="button" data-theme-save>${t('저장')}</button>${current.base?`<button type="button" class="btn-danger" data-theme-delete>${t('삭제')}</button>`:''}<button type="button" data-theme-copy>${t('CSS로 복사')}</button></div><label>${t('상태색·그림자 기본값')}<select id="theme-scheme"><option value="light"${edit.scheme==='light'?' selected':''}>${t('라이트')}</option><option value="dark"${edit.scheme==='dark'?' selected':''}>${t('다크')}</option></select></label><div class="theme-edit-layout"><div><div class="theme-ratios">${ratios.map(([key,description,result])=>`<label>${description}<span><input type="range" min="0" max="100" step="1" data-ratio="--mix-${key}" value="${ratioAmount(key)}"><output></output><i class="theme-swatch" data-swatch="--${result}"></i></span><small class="error-text" role="status" data-cycle></small></label>`).join('')}</div></div>${sample()}</div><div id="theme-part-menu" popover="manual"><h3 data-part-title></h3><div role="menu" data-role-list></div></div><div id="theme-palette" popover="manual" aria-label="${t('색 팔레트')}"><h3 data-palette-title></h3><nav class="segments" data-palette-modes></nav><p class="theme-source" data-origin></p><button type="button" class="small-label" data-shared>${t('공통 색 바꾸기')}</button><code data-raw></code><small class="error-text" role="status" data-cycle></small><p class="theme-source" data-followers></p><div data-palette-body><div class="theme-palette-colors"></div><div class="theme-color-area" data-area><i class="theme-color-point" data-point></i></div>${[['h','색상',360],['s','채도',100],['v','명도',100]].map(([key,name,max])=>`<label class="theme-color-row">${t(name)}<span><input type="range" min="0" max="${max}" step="1" data-hsv="${key}"><input type="number" min="0" max="${max}" step="1" data-hsv="${key}" aria-label="${V.esc(t('{0} 값',t(name)))}"></span></label>`).join('')}<label class="theme-color-row">${t('16진수')}<input id="theme-color-input" type="text" maxlength="7" autocomplete="off" spellcheck="false"></label></div></div></section>`;
 }
-function bindSample(root,openPart) {
+function bindSample(root,openPart,pickKind) {
  const sample=root.querySelector('.theme-sample'),name=root.querySelector('[data-part-name]');
  sample.querySelector('.brand').prepend(document.querySelector('#sidebar .brand .lockup').cloneNode(true));
  V.quotaFill(sample);V.effortTrack(sample.querySelector('.effort-control input'));
@@ -246,21 +267,23 @@ function bindSample(root,openPart) {
   const target=event.target.closest('[data-part]');
   if(!target||!sample.contains(target))return;
   marked=target;marked.classList.add('theme-part-hover');
-  name.textContent=parts.find(part=>part.id===target.dataset.part).name;name.hidden=false;
+  const title=parts.find(part=>part.id===target.dataset.part).name,kind=pickKind();
+  name.textContent=kind==='import'?t('가져오기 · {0}',title):kind==='link'?t('연결 · {0}',title):title;name.hidden=false;
   name.showPopover();V.placeSurface(name,target);
  };
  for(const type of ['pointerover','focusin'])sample.addEventListener(type,show);
  for(const type of ['pointerout','pointerleave','focusout'])sample.addEventListener(type,clear);
  // Sample controls illustrate colors; they do not navigate or change their own values.
  for(const type of ['click','pointerdown','input','change'])sample.addEventListener(type,event=>{event.preventDefault();event.stopPropagation();if(type==='click')openPart(event.target.closest('[data-part]'));});
- sample.addEventListener('keydown',event=>{if(event.key!=='Tab'){event.preventDefault();event.stopPropagation();if(['Enter',' '].includes(event.key))openPart(event.target.closest('[data-part]'));}});
+ sample.addEventListener('keydown',event=>{if(!['Tab','Escape'].includes(event.key)){event.preventDefault();event.stopPropagation();if(['Enter',' '].includes(event.key))openPart(event.target.closest('[data-part]'));}});
+ return clear;
 }
 export function bind(root,current,selected,notice) {
- let paletteKey='',partNode=null,roleOpener=null,confirmDelete=false,hsv={h:0,s:0,v:0};
+ let paletteKey='',partNode=null,roleOpener=null,pickMode='',sourceNode=null,confirmDelete=false,hsv={h:0,s:0,v:0};
  const palette=root.querySelector('#theme-palette'),area=palette.querySelector('[data-area]'),point=palette.querySelector('[data-point]');
  const menu=root.querySelector('#theme-part-menu');
  const paint=()=>apply(edit);
- bindSample(root,openPart);
+ const clearMark=bindSample(root,openPart,()=>pickMode);
  paint();
  const update=(key,value,row)=>{
   const next={...edit.vars};if(value)next[key]=value;else delete next[key];
@@ -307,11 +330,14 @@ export function bind(root,current,selected,notice) {
   try {
    const target=event.target;
    const role=target.closest('[data-role]');
-   if(role)openPalette(role.dataset.role,role);
+   if(role){event.stopPropagation();if(pickMode)takeSource(role.dataset.role);else openPalette(role.dataset.role,role);return;}
    if(target.closest('[data-shared]'))openPalette(partDefault(paletteKey),roleOpener);
    const button=target.closest('[data-mode]');
    if(button) {
-    const pick=button.dataset.mode,value=pick==='auto'?'':badgeText(paletteKey)?pick==='black'?'#000000':'#ffffff':edit.vars[paletteKey]||'#000000';
+    const pick=button.dataset.mode;
+    if(['import','link'].includes(pick)){event.stopPropagation();startPick(pick);return;}
+    const value=pick==='auto'?'':badgeText(paletteKey)?pick==='black'?'#000000':'#ffffff':linkedKey(paletteKey)?sampledColor(paletteKey,root):edit.vars[paletteKey]||'#000000';
+    if(value===null){palette.querySelector('[data-cycle]').textContent=t('색을 읽을 수 없습니다');return;}
     if(update(paletteKey,value,palette)&&pick==='direct'){hsv=hsvOf(value.match(/^#[\da-f]{6}$/i)?.[0]||'#000000');showHsv();}
    }
    const choice=target.closest('[data-color]');
@@ -338,24 +364,64 @@ export function bind(root,current,selected,notice) {
  });
  function openPart(node) {
   if(!node)return;
-  palette.hidePopover();menu.hidePopover();partNode=node;
   const part=parts.find(p=>p.id===node.dataset.part);
-  menu.querySelector('[data-part-title]').textContent=part.name;
+  if(pickMode) {
+   if(pickMode==='link'&&!Object.values(part.roles).every(key=>key.startsWith('--p-')))return;
+   sourceNode=node;
+   const keys=Object.values(part.roles);
+   if(keys.length===1){takeSource(keys[0]);return;}
+  }else partNode=node;
+  palette.hidePopover();menu.hidePopover();
+  menu.querySelector('[data-part-title]').textContent=pickMode==='import'?t('가져올 색 · {0}',part.name):pickMode==='link'?t('연결할 색 · {0}',part.name):part.name;
   menu.querySelector('[data-role-list]').innerHTML=Object.entries(part.roles).map(([role,key])=>`<button type="button" class="menu-item" role="menuitem" data-role="${key}"><span class="menu-check"></span><i class="theme-swatch"></i><span class="menu-label">${t(roleNames[role])}</span><small data-value>${V.esc(valueText(key))}</small></button>`).join('');
   for(const button of menu.querySelectorAll('[data-role]'))button.querySelector('.theme-swatch').style.setProperty('background',`var(${button.dataset.role})`);
   menu.showPopover();V.placeSurface(menu,node);menu.querySelector('[data-role]').focus({preventScroll:true});
+ }
+ function startPick(kind) {
+  pickMode=kind;palette.hidePopover();menu.hidePopover();clearMark();
+  root.querySelector('.theme-sample').classList.add('theme-picking');
+  const note=root.querySelector('[data-pick-note]');note.hidden=false;
+  note.textContent=kind==='import'?t('가져올 부분을 누르세요 · Esc 취소'):t('연결할 부분을 누르세요 · Esc 취소');
+  partNode.focus({preventScroll:true});
+ }
+ function endPick() {
+  pickMode='';sourceNode=null;clearMark();menu.hidePopover();
+  root.querySelector('.theme-sample').classList.remove('theme-picking');
+  const note=root.querySelector('[data-pick-note]');note.hidden=true;note.textContent='';
+ }
+ function takeSource(key) {
+  const value=pickMode==='link'?`var(${key})`:sampledColor(key,root),target=paletteKey,openerKey=roleOpener.dataset.role;
+  endPick();openPart(partNode);openPalette(target,menu.querySelector(`[data-role="${openerKey}"]`));
+  if(value===null){palette.querySelector('[data-cycle]').textContent=t('색을 읽을 수 없습니다');return;}
+  if(chooseColor(value)){hsv=hsvOf(value.match(/#[\da-f]{6}/i)?.[0]||'#000000');showHsv();}
+ }
+ function paintFollowers(key) {
+  const shared=!key.startsWith('--p-'),vars={...declarations(),...edit.vars},names=[];
+  const follows=(target,seen=new Set())=>{
+   if(target===key)return true;
+   if(seen.has(target))return false;
+   seen.add(target);
+   return [...String(vars[target]||'').matchAll(/var\(\s*(--[\w-]+)/g)].some(([,ref])=>follows(ref,seen));
+  };
+  for(const part of parts)for(const target of Object.values(part.roles)) {
+   if(!target.startsWith('--p-')||target===key)continue;
+   if((shared?!edit.vars[target]:linkedKey(target))&&follows(target))names.push(roleTitle(target));
+  }
+  const text=names.slice(0,4).join(' · ')+(names.length>4?' · '+t('외 {0}곳',names.length-4):'');
+  palette.querySelector('[data-followers]').textContent=text?t('같이 바뀜 · {0}',text):'';
  }
  function paintPalette() {
   const key=paletteKey,isLabel=badgeText(key),chosen=isLabel?labelMode(key):mode(key),source=partDefault(key),shared=!key.startsWith('--p-');
   const part=parts.find(p=>Object.values(p.roles).includes(key)),role=part&&Object.keys(part.roles).find(role=>part.roles[role]===key);
   palette.querySelector('[data-palette-title]').textContent=shared?t('공통 색')+' · '+(tokens.find(token=>token.key===key)?.name||sourceText(key,declarations())):part.name+' · '+t(roleNames[role]);
   const modes=palette.querySelector('[data-palette-modes]');
-  if(modes.dataset.key!==key){modes.innerHTML=(isLabel?labelModes:colorModes).map(([value,name])=>`<button type="button" data-mode="${value}">${t(name)}</button>`).join('');modes.dataset.key=key;}
+  if(modes.dataset.key!==key){modes.innerHTML=(isLabel?labelModes:colorModes.filter(([value])=>!shared||value!=='link')).map(([value,name])=>`<button type="button" data-mode="${value}">${t(name)}</button>`).join('');modes.dataset.key=key;}
   for(const button of modes.querySelectorAll('[data-mode]'))button.setAttribute('aria-pressed',String(button.dataset.mode===chosen));
-  palette.querySelector('[data-origin]').textContent=chosen==='auto'?(shared?sourceText(key,declarations()):source?t("공통 색 '{0}'을 따름",sourceText(key,declarations())):t('기본값 {0}',declarations()[key]||'')):'';
+  palette.querySelector('[data-origin]').textContent=chosen==='auto'?(shared?sourceText(key,declarations()):source?t("공통 색 '{0}'을 따름",sourceText(key,declarations())):t('기본값 {0}',declarations()[key]||'')):chosen==='link'?valueText(key):'';
+  paintFollowers(key);
   palette.querySelector('[data-shared]').hidden=shared||chosen!=='auto'||!source;
   palette.querySelector('[data-raw]').textContent=chosen==='direct'?edit.vars[key]:'';
-  palette.querySelector('[data-palette-body]').hidden=isLabel||chosen==='auto';
+  palette.querySelector('[data-palette-body]').hidden=isLabel||chosen!=='direct';
   if(palette.matches(':popover-open'))V.placeSurface(palette,partNode);
  }
  function openPalette(key,opener) {
@@ -370,6 +436,7 @@ export function bind(root,current,selected,notice) {
  function chooseColor(value) {return update(paletteKey,value,palette);}
  const dismiss=event=>{
   if(!menu.isConnected||event.defaultPrevented||event.key!=='Escape')return;
+  if(pickMode){event.preventDefault();event.stopPropagation();endPick();partNode.focus({preventScroll:true});return;}
   const surface=palette.matches(':popover-open')?palette:menu.matches(':popover-open')?menu:null;
   if(surface){event.preventDefault();event.stopPropagation();surface.hidePopover();}
  };
@@ -377,11 +444,13 @@ export function bind(root,current,selected,notice) {
  watch.observe(document.body,{childList:true,subtree:true});
  root.addEventListener('keydown',dismiss);
  document.addEventListener('keydown',dismiss,{capture:true,signal:events.signal});
- menu.addEventListener('keydown',event=>{dismiss(event);V.menuKeys(event,menu,partNode,()=>menu.hidePopover());});
+ menu.addEventListener('keydown',event=>{dismiss(event);V.menuKeys(event,menu,sourceNode||partNode,()=>menu.hidePopover());});
  menu.addEventListener('toggle',event=>{if(event.newState==='closed'&&partNode?.checkVisibility())partNode.focus({preventScroll:true});});
  // Manual popovers let an outside press dismiss only the innermost surface, not the whole auto stack.
  document.addEventListener('click',event=>{
-  if(!menu.isConnected||menu.contains(event.target)||palette.contains(event.target)||partNode?.contains(event.target))return;
+  if(!menu.isConnected)return;
+  if(pickMode){if(!root.querySelector('.theme-sample').contains(event.target)&&!menu.contains(event.target))endPick();return;}
+  if(menu.contains(event.target)||palette.contains(event.target)||partNode?.contains(event.target))return;
   if(palette.matches(':popover-open'))palette.hidePopover();else menu.hidePopover();
  },{signal:events.signal});
  palette.addEventListener('toggle',event=>{if(event.newState==='closed'&&roleOpener?.checkVisibility())roleOpener.focus({preventScroll:true});});
