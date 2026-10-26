@@ -56,7 +56,7 @@ func uiKnownPath(path string) bool {
 	if _, ok := designAddress(path, "/api/design/stream/"); ok {
 		return true
 	}
-	if consolePage(path) || consoleWritePath(path) || path == "/manifest.webmanifest" || consoleAppIconSize(path) != 0 {
+	if consolePage(path) || consoleWritePath(path) || path == "/manifest.webmanifest" || path == "/favicon.ico" || consoleAppIconSize(path) != 0 {
 		return true
 	}
 	if strings.HasPrefix(path, "/static/") {

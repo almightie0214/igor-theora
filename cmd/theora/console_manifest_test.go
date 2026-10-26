@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 )
 
@@ -23,7 +26,9 @@ func TestConsoleAppManifest(t *testing.T) {
 			method, url string
 			status      int
 		}{
-			{"GET", "http://127.0.0.1:7470/icon-64.png", 404},
+			{"GET", "http://127.0.0.1:7470/icon-100.png", 404},
+			{"GET", "http://127.0.0.1:7470/icon-032.png", 404},
+			{"POST", "http://127.0.0.1:7470/favicon.ico", 405},
 			{"POST", "http://127.0.0.1:7470/manifest.webmanifest", 405},
 			{"POST", "http://127.0.0.1:7470/icon-192.png", 405},
 			{"GET", "http://foreign.test:7470/manifest.webmanifest", 403},
@@ -75,20 +80,31 @@ func checkConsoleAppManifest(t *testing.T, h http.Handler, base string) {
 	if len(manifest.DisplayOverride) != 1 || manifest.DisplayOverride[0] != "window-controls-overlay" {
 		t.Fatalf("display_override: %q", manifest.DisplayOverride)
 	}
-	if len(manifest.Icons) != 2 {
-		t.Fatalf("icons: %+v", manifest.Icons)
-	}
-	sizes := map[string]int{"192x192": 192, "512x512": 512}
+	var listed []int
 	for _, icon := range manifest.Icons {
-		n := sizes[icon.Sizes]
-		if n == 0 || icon.Type != "image/png" || icon.Purpose != "any" {
+		n := 0
+		if _, err := fmt.Sscanf(icon.Sizes, "%dx%d", &n, &n); err != nil || icon.Sizes != fmt.Sprintf("%dx%d", n, n) ||
+			icon.Src != fmt.Sprintf("/icon-%d.png", n) || icon.Type != "image/png" || icon.Purpose != "any" {
 			t.Fatalf("icon: %+v", icon)
 		}
 		checkConsoleAppPNG(t, h, base+icon.Src, n)
-		delete(sizes, icon.Sizes)
+		listed = append(listed, n)
+	}
+	if want := slices.DeleteFunc(slices.Clone(appIconSizes), func(n int) bool { return n == 180 }); !slices.Equal(listed, want) {
+		t.Fatalf("manifest icons %v, want %v", listed, want)
 	}
 	checkConsoleAppPNG(t, h, base+"/icon-180.png", 180)
+	checkConsoleAppFavicon(t, h, base)
 	checkConsoleAppHead(t, h, base, manifest.ThemeColor)
+}
+
+func checkConsoleAppFavicon(t *testing.T, h http.Handler, base string) {
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, httptest.NewRequest("GET", base+"/favicon.ico", nil))
+	want, err := appICO()
+	if err != nil || out.Code != 200 || out.Header().Get("Content-Type") != "image/x-icon" || !bytes.Equal(out.Body.Bytes(), want) {
+		t.Fatalf("favicon: %d %v %v", out.Code, out.Header(), err)
+	}
 }
 
 func checkConsoleAppPNG(t *testing.T, h http.Handler, url string, size int) {
@@ -151,7 +167,7 @@ func checkConsoleAppHead(t *testing.T, h http.Handler, base, theme string) {
 	if theme == "" {
 		t.Fatal("manifest theme is missing")
 	}
-	for key, want := range map[string]string{"manifest": "/manifest.webmanifest", "icon": "/icon-192.png", "apple-touch-icon": "/icon-180.png", "theme-color": theme} {
+	for key, want := range map[string]string{"manifest": "/manifest.webmanifest", "icon": "/favicon.ico", "apple-touch-icon": "/icon-180.png", "theme-color": theme} {
 		if found[key] != want {
 			t.Fatalf("head %s: got %q, want %q", key, found[key], want)
 		}

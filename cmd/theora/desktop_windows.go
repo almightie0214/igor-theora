@@ -178,11 +178,13 @@ func (t *desktopTrayWindow) notify(operation uintptr) error {
 }
 
 func (t *desktopTrayWindow) initialize() error {
-	png, err := appIcon(32)
+	small, _, _ := t.user.NewProc("GetSystemMetrics").Call(49) // SM_CXSMICON: tray icon size at the current scale
+	size := appIconFor(int(small))
+	png, err := appIcon(size)
 	if err != nil {
 		return err
 	}
-	t.icon, _, err = t.user.NewProc("CreateIconFromResourceEx").Call(uintptr(unsafe.Pointer(&png[0])), uintptr(len(png)), 1, 0x30000, 32, 32, 0)
+	t.icon, _, err = t.user.NewProc("CreateIconFromResourceEx").Call(uintptr(unsafe.Pointer(&png[0])), uintptr(len(png)), 1, 0x30000, uintptr(size), uintptr(size), 0)
 	if t.icon == 0 {
 		return fmt.Errorf("tray create icon: %w", err)
 	}
