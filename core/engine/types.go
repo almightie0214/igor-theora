@@ -103,6 +103,7 @@ type Git interface {
 	WikiWorktree(context.Context, string) (map[string]gitops.WikiFile, error)
 	WikiHistory(context.Context, string) (map[string]bool, string, error)
 	CommitWiki(context.Context, string, string, int64, []string) (string, error)
+	ReleaseWiki(context.Context, int64) error
 	CherryPickWiki(context.Context, string, string) (string, error)
 	AddWorktree(context.Context, string, string, string) error
 	CheckoutDetached(context.Context, string, string) error
