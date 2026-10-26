@@ -5,6 +5,12 @@ body.collapsed #quota-card summary{width:28px;min-height:28px;padding:0;border:0
 #sidebar nav a.active .icon{color:var(--p-nav-on-icon)}
 #toolbar-right>#page-summary{font-size:12px}
 #toolbar-right .bulk-execution,#engine-actions{flex-wrap:nowrap}
+/* 공통 헤더·버튼의 둥근 모서리와 높이가 창 버튼을 덮지 않게 뒤에 둔다. */
+#window-controls{display:flex;align-self:stretch;flex:none;gap:0}
+#window-controls[hidden]{display:none}
+#window-controls>button{width:46px;min-width:46px;min-height:40px;align-self:stretch;border-radius:0;color:var(--text)}
+#window-controls>button:hover{background:var(--p-menu-hover-bg);color:var(--text)}
+#window-controls>#window-close:hover{background:var(--p-danger-bg);color:var(--p-danger-text)}
 #toolbar-right .error-text{max-width:240px;white-space:normal}
 #toolbar-right:has(.error-text) #project-operations{max-height:28px;overflow:auto}
 #filters.search-folded #search{display:none}
