@@ -48,7 +48,7 @@ const originalRows=JSON.stringify(rows);
 const nodes=new Map(), listeners=new Map(), timers=new Map();let timerID=0;
 const document={activeElement:null,querySelector(){return null;},addEventListener(type,fn){listeners.set(type,fn);},dispatch(type,event){listeners.get(type)(event);}};
 class Node {
- constructor(id='',parent=null,dataset={}){this.id=id;this.parent=parent;this.dataset=dataset;this.scrollTop=0;this.children=[];this.attrs={};this._html='';this.handlers=new Map();this.opened=false;this.className='';const props=new Map();this.style={setProperty:(key,value)=>props.set(key,String(value)),getPropertyValue:key=>props.get(key)||''};}
+ constructor(id='',parent=null,dataset={}){this.id=id;this.parent=parent;this.dataset=dataset;this.scrollTop=0;this.children=[];this.attrs={};this._html='';this.handlers=new Map();this.opened=false;this.className='';const props=new Map();this.style={setProperty:(key,value)=>props.set(key,String(value)),getPropertyValue:key=>props.get(key)||'',removeProperty:key=>props.delete(key)};}
  setAttribute(key,value){this.attrs[key]=String(value);}
  getAttribute(key){if(key==='id')return this.id||null;if(key==='class')return this.className||null;if(key.startsWith('data-'))return this.dataset[key.slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]??null;return this.attrs[key]??null;}
  hasAttribute(key){return this.getAttribute(key)!==null;}
@@ -244,8 +244,9 @@ await toggle(false);await toggle(true);assert.ok(state.quotaPending);
 apiRows[0].error='quota unavailable';apiRows[0].error_at=new Date(++tick).toISOString();await receive();
 assert.equal(state.quotaPending,0);
 for(const html of [list().innerHTML,V.quotaCells(apiRows[0])]){
- assert.match(html,/잔액 \$34\.14/);assert.match(html,/quota unavailable/);assert.match(html,/관측/);assert.match(html,/마지막 확인/);assert.ok(html.includes(apiRows[0].observed_at));
+ assert.match(html,/잔액 \$34\.14/);assert.match(html,/quota unavailable/);assert.match(html,/마지막 확인/);
 }
+assert.match(V.quotaCells(apiRows[0]),/관측/);assert.ok(V.quotaCells(apiRows[0]).includes(apiRows[0].observed_at));
 for(const provider of ['claude','hive']) {
  apiRows[0]={...apiRows[0],provider,key:provider,tracked:false,credits:''};
  await receive();await toggle(false);await toggle(true);

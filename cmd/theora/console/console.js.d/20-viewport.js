@@ -12,7 +12,7 @@ function viewportFit() {
  }
  for(const surface of document.querySelectorAll('[popover]'))if(surface.matches(':popover-open') && surface.surfaceAnchor)V.placeSurface(surface,surface.surfaceAnchor);
  if(!$('inbox').hidden)V.placeSurface($('inbox'),$('bell'),document.querySelector('.design-input'));
- const quota=$('quota-menu');if(quota?.open)V.placeSurface($('quota-list'),quota.querySelector('summary'));
+ const quota=$('quota-menu');if(quota?.open)placeQuota();
 }
 window.addEventListener('resize',viewportFit);
 window.visualViewport?.addEventListener('resize',viewportFit);
@@ -23,7 +23,7 @@ document.addEventListener('toggle',event=>{
  const target=event.target;
  if(target.id==='quota-menu'){
   const summary=target.querySelector('summary');
-  if(target.open)V.placeSurface($('quota-list'),summary);
+  if(target.open)placeQuota();
   else (summary.checkVisibility()?summary:$('bottom-more')).focus({preventScroll:true});
  }
  if(target.matches('.project-row-menu .row-menu')){
