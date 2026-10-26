@@ -234,6 +234,18 @@ assert.equal(inline('accent'),'#561212','a hue change lost the unrounded saturat
 change($('theme-color-input'),'#12','input');
 assert.equal(inline('accent'),'#561212','an invalid hex value was applied');
 $('theme-palette').hidePopover();
+// Newly selected swatches are fixed direct colors, even when their roles have referenced or mixed defaults.
+for(const [key,source,ratio] of [['p-badge-blocked-bg','blocked',63],['p-primary-bg','accent-fill',null],['blocked-bg','blocked',29],['accent-ring','accent',null]]) {
+ mode(key,'direct');
+ const swatch=$('theme-palette').querySelector('[data-color]');assert.ok(swatch,key+' needs a direct color choice');swatch.click();
+ const pickedColor=inline(key);assert.match(pickedColor,/^#[\da-f]{6}$/i,key+' swatch stored a live declaration instead of a fixed color');
+ assert.equal($('theme-color-input').value,pickedColor,key+' swatch did not update the hex field');
+ closeSurfaces();
+ if(ratio!==null)change(q('[data-ratio="--mix-status-bg"]'),ratio,'input');
+ choose(source,'#010203');assert.equal(inline(source),'#010203');
+ assert.equal(inline(key),pickedColor,key+' direct swatch followed a shared color or ratio change');
+ mode(key,'auto');mode(source,'auto');closeSurfaces();
+}
 // Existing mixed maps remain raw direct values; auto removal still validates the full declaration graph.
 const storedMix='color-mix(in srgb, var(--accent) 20%, transparent)';
 run('remember("customThemes",'+JSON.stringify(JSON.stringify([{id:'custom-old',name:'Stored',base:'light',scheme:'light',vars:{'--ready-bg':storedMix}}]))+');remember("theme","custom-old");');

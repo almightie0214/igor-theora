@@ -360,7 +360,7 @@ export function bind(root,current,selected,notice) {
  }
  function openPalette(key,opener) {
   paletteKey=key;roleOpener=opener;
-  const values=[...new Set(themeRules().map(r=>r.vars[paletteKey]).filter(Boolean))];
+  const values=[...new Set(themeRules().flatMap(r=>Object.values(r.vars)).filter(value=>/^#[\da-f]{6}$/i.test(value)))];
   palette.querySelector('.theme-palette-colors').innerHTML=values.map((value,i)=>`<button type="button" data-color="${V.esc(value)}" title="${V.esc(value)}" aria-label="${t('색 {0}',i+1)}"></button>`).join('');
   for(const button of palette.querySelectorAll('[data-color]'))button.style.setProperty('background',button.dataset.color);
   hsv=hsvOf(edit.vars[paletteKey]?.match(/^#[\da-f]{6}$/i)?.[0]||'#000000');showHsv();paintPalette();
