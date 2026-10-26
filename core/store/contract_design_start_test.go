@@ -37,6 +37,8 @@ func TestDesignRegistrationStart(t *testing.T) {
 		{name: "GenerationFull", route: "review", change: "generation", failure: ErrExecutionSequenceFull},
 		{name: "OrderFull", route: "ready", change: "order", cross: true, failure: ErrExecutionSequenceFull},
 		{name: "Reserved", route: "review", change: "reserved", auto: true},
+		{name: "ReservedPredecessorReady", route: "ready", change: "reserved-dep", cross: true, selected: []string{"prior/root", "prior/need", "ready/one", "ready/two", "ready/goal-review"}},
+		{name: "ReservedPredecessorReview", route: "review", change: "reserved-dep", cross: true, selected: []string{"prior/root", "prior/need", "ready/one", "ready/two", "ready/goal-review"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkDesignStart(t, tc) })
 	}
@@ -87,6 +89,9 @@ func designStartCard(goal, title, change string, cross bool) string {
 	deps := `[]`
 	if cross {
 		deps = `["prior/need","prior/done"]`
+	}
+	if change == "reserved-dep" {
+		deps = `["prior/need","prior/done","theora-sample/one"]`
 	}
 	firstTitle := "One"
 	if change == "refused" {
@@ -139,6 +144,9 @@ func prepareDesignStart(t *testing.T, s *Store, tc designStartCase) (string, str
 		_, err = s.db.Exec(`UPDATE goals SET first_request_order=? WHERE id='prior'`, int64(math.MaxInt64))
 		designError(t, err, nil)
 	}
+	if tc.change == "reserved-dep" {
+		addExecutionGoal(t, s, "theora-sample", "one")
+	}
 	return goal, designStartCard(goal, "Registered", tc.change, tc.cross)
 }
 
@@ -189,6 +197,9 @@ func checkDesignStart(t *testing.T, tc designStartCase) {
 	}
 	after := readDesignStartState(t, s)
 	checkDesignStartRows(t, tc, before, after, goal)
+	if tc.change == "reserved-dep" {
+		checkDesignStartReservedTarget(t, s, after)
+	}
 	if tc.route == "ready" {
 		want := fmt.Sprintf("Goal %s를 등록했습니다. [Goal 확인](/projects).", goal)
 		if wantStarted {
@@ -204,6 +215,21 @@ func checkDesignStart(t *testing.T, tc designStartCase) {
 		if got := readDesignStartState(t, s); !reflect.DeepEqual(got, after) {
 			t.Fatalf("stale request changed DB: %+v", got)
 		}
+	}
+}
+
+func checkDesignStartReservedTarget(t *testing.T, s *Store, before designStartState) {
+	ctx := context.Background()
+	for _, request := range []ExecutionRequest{
+		{Scope: "task", Action: "start", Target: "theora-sample/one", ExpectedGeneration: before.Generation},
+		{Scope: "goal", Action: "start", Target: "theora-sample", ExpectedGeneration: before.Generation},
+	} {
+		designError(t, s.CheckExecution(ctx, request), graph.ErrExecutionTargetUnknown)
+		_, err := s.SelectExecution(ctx, request)
+		designError(t, err, graph.ErrExecutionTargetUnknown)
+	}
+	if after := readDesignStartState(t, s); !reflect.DeepEqual(after, before) {
+		t.Fatalf("reserved target changed DB: before=%+v after=%+v", before, after)
 	}
 }
 
