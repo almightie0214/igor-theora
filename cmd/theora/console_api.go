@@ -228,6 +228,8 @@ func consoleAssetType(name string) string {
 		return "text/plain; charset=utf-8"
 	case ".js":
 		return "text/javascript; charset=utf-8"
+	case ".svg":
+		return "image/svg+xml"
 	default:
 		return ""
 	}

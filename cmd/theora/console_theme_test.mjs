@@ -296,5 +296,85 @@ run('releaseThemeSettings()');await reading;await flush();assert.equal(q('.theme
  toggle().click();assert.equal(inline('accent'),'#abcdef','the menu restored the saved theme over the edit');
  console.log('PASS ConsoleTheme menu and viewport continuity: the collapsed menu names the theme tab, opening and closing it and a visible-viewport or width change keep the edited value, the name, its selection and the focus, and the menu never restores the saved theme over the edit map');
 }
+// Computed color is a scripted browser boundary; CSS evaluation itself belongs to the browser.
+run("remember('customThemes','[]');remember('theme','light');");
+boot('http://fixture.invalid/settings/theme');await flush();
+const palette=()=>$('theme-palette'),partMenu=()=>$('theme-part-menu');
+const start=(key,kind)=>{openToken(key);palette().querySelector('[data-mode="'+kind+'"]').click();};
+const selectSource=(id,key)=>{node(id).click();if(key)partMenu().querySelector('[data-role="--'+key+'"]').click();};
+const colorReads=[],computedInputs=new Map([
+ ['--p-backdrop-bg','rgba(0, 0, 0, 0.32)'],['--p-usage-bg','color(srgb 0 0 0 / 0)'],
+ ['--p-ctx-warn-fill','color(srgb 0.2 0.4 0.6 / 0.5)'],['--p-graph-edge-line','lab(50 0 0)']
+]);
+const resolvedHex=key=>{
+ const value=document.documentElement.style.getPropertyValue(key),alias=value.match(/^var\((--[\w-]+)\)$/);
+ return alias?resolvedHex(alias[1]):value;
+};
+document.computedStyle=probe=>{
+ const requested=probe.style.getPropertyValue('color');if(!requested)return {};
+ const key=requested.match(/^var\((--[\w-]+)\)$/)?.[1];
+ assert.ok(key,'the probe must read a token, not a reconstructed declaration');
+ assert.equal(probe.isConnected,true,'computed colors need a connected probe');colorReads.push(key);
+ const hex=resolvedHex(key);
+ return {color:computedInputs.get(key)||(/^#[\da-f]{6}$/i.test(hex)?'rgb('+[1,3,5].map(at=>parseInt(hex.slice(at,at+2),16)).join(', ')+')':'unreadable')};
+};
+choose('p-primary-bg','#123456');
+start('p-link-text','import');
+assert.equal(palette().matches(':popover-open'),false);assert.equal(q('[data-pick-note]').hidden,false);
+assert.equal(q('[data-pick-note]').textContent,'가져올 부분을 누르세요 · Esc 취소');
+emit(node('primary'),'pointerover');assert.equal(q('[data-part-name]').textContent,'가져오기 · 주 버튼');
+node('primary').click();assert.equal(partMenu().querySelector('[data-part-title]').textContent,'가져올 색 · 주 버튼');
+emit(partMenu(),'keydown',{key:'End'});assert.equal(document.activeElement.dataset.role,'--p-primary-text');
+emit(partMenu(),'keydown',{key:'Home'});assert.equal(document.activeElement.dataset.role,'--p-primary-bg');
+partMenu().querySelector('[data-role="--p-primary-bg"]').click();
+assert.equal(inline('p-link-text'),'#123456');assert.equal(inline('p-primary-bg'),'#123456');assert.equal(colorReads.at(-1),'--p-primary-bg');
+assert.equal(palette().matches(':popover-open'),true);assert.equal(palette().querySelector('[data-palette-title]').textContent,'링크 · 글자');
+assert.equal(palette().querySelector('[data-mode][aria-pressed="true"]').textContent,'직접');assert.equal($('theme-color-input').value,'#123456');
+emit($('theme-color-input'),'keydown',{key:'Escape'});assert.equal(document.activeElement.dataset.role,'--p-link-text');assert.equal(document.activeElement.isConnected,true);closeSurfaces();
+choose('p-primary-bg','#654321');assert.equal(inline('p-link-text'),'#123456','import followed a later source edit');
+for(const [id,key,expected] of [
+ ['backdrop',null,'color-mix(in srgb, #000000 32%, transparent)'],
+ ['ctx-warn',null,'color-mix(in srgb, #336699 50%, transparent)'],
+ ['usage','p-usage-bg','color-mix(in srgb, #000000 0%, transparent)']
+]) {
+ start('p-link-text','import');selectSource(id,key);
+ assert.equal(inline('p-link-text'),expected);assert.equal(palette().matches(':popover-open'),true,'single-role source did not finish immediately');
+ assert.equal(partMenu().querySelector('[data-part-title]').textContent,'링크');closeSurfaces();
+}
+// Cancellation must leave the whole map intact, both before and during source-role selection.
+const map=()=>JSON.stringify(Object.entries(document.documentElement.style).filter(([key])=>key.startsWith('--')));
+for(const kind of ['import','link'])for(const stage of ['part','role'])for(const cancel of ['Escape','outside']) {
+ const before=map();start('p-link-text',kind);if(stage==='role')node('primary').click();
+ if(cancel==='Escape'){const event=emit(document.activeElement,'keydown',{key:'Escape'});assert.equal(event.defaultPrevented,true);}else $('theme-name').click();
+ assert.equal(map(),before,kind+' '+stage+' '+cancel+' changed the map');assert.equal(q('[data-pick-note]').hidden,true);
+ assert.equal(partMenu().matches(':popover-open'),false);assert.equal(palette().matches(':popover-open'),false);
+ node('primary').click();assert.equal(partMenu().querySelector('[data-part-title]').textContent,'주 버튼','cancellation left the source-picking mode active');closeSurfaces();
+}
+const beforeFailure=map();start('p-link-text','import');selectSource('graph-edge');
+assert.equal(map(),beforeFailure);assert.equal(palette().querySelector('[data-cycle]').textContent,'색을 읽을 수 없습니다');closeSurfaces();
+start('p-link-text','link');
+const beforeShared=map();node('body').click();
+assert.equal(map(),beforeShared);assert.equal(q('[data-pick-note]').hidden,false,'a shared part ended linking');assert.equal(partMenu().matches(':popover-open'),false);
+selectSource('primary','p-primary-bg');
+assert.equal(inline('p-link-text'),'var(--p-primary-bg)');assert.equal(inline('p-primary-bg'),'#654321');
+assert.equal(palette().querySelector('[data-origin]').textContent,'연결 · 주 버튼 배경');
+assert.equal(partMenu().querySelector('[data-value]').textContent,'연결 · 주 버튼 배경');closeSurfaces();
+openToken('p-primary-bg');assert.equal(palette().querySelector('[data-followers]').textContent,'같이 바뀜 · 링크 글자');closeSurfaces();
+choose('p-primary-bg','#abcdef');assert.equal(resolvedHex('--p-link-text'),'#abcdef');
+// Consume the linked color through importing it into a third part after the source changes.
+start('p-danger-text-text','import');selectSource('link');assert.equal(inline('p-danger-text-text'),'#abcdef');closeSurfaces();
+start('p-primary-bg','link');const beforeCycle=map();selectSource('link');
+assert.equal(map(),beforeCycle);assert.equal(palette().querySelector('[data-cycle]').textContent,'순환');closeSurfaces();
+// Direct and auto both sever an existing link.
+mode('p-link-text','direct');assert.equal(inline('p-link-text'),'#abcdef');closeSurfaces();
+start('p-link-text','link');selectSource('primary','p-primary-bg');mode('p-link-text','auto');assert.equal(inline('p-link-text'),'');closeSurfaces();
+openToken('accent-fill');assert.doesNotMatch(palette().querySelector('[data-followers]').textContent,/주 버튼 배경/);closeSurfaces();
+mode('p-primary-bg','auto');openToken('accent-fill');assert.match(palette().querySelector('[data-followers]').textContent,/주 버튼 배경/);closeSurfaces();choose('p-primary-bg','#abcdef');
+// Shared targets can import without acquiring a part-to-part link.
+start('text','import');selectSource('primary','p-primary-bg');assert.equal(inline('text'),'#abcdef');assert.equal(inline('p-primary-bg'),'#abcdef');closeSurfaces();
+for(const key of ['p-link-text','p-graph-edge-line','p-toast-info-icon','p-ctx-warn-fill','p-usage-crit-fill']){start(key,'link');selectSource('primary','p-primary-bg');closeSurfaces();}
+openToken('p-primary-bg');assert.equal(palette().querySelector('[data-followers]').textContent,'같이 바뀜 · 컨텍스트 게이지(주의) 채움 · 사용량 표 막대(위험) 채움 · 링크 글자 · 정보 토스트 아이콘 아이콘 · 외 1곳');closeSurfaces();
+delete document.computedStyle;
+console.log('PASS ConsoleTheme import/link: target/source isolation, current computed RGB/sRGB and alpha copies, single-role source, cancellation at both stages, unreadable color, shared-source exclusion, links/followers, cycle rejection, auto/direct unlink and shared-target import');
 console.log('PASS ConsoleTheme: sample roles by click/Enter/Space, isolated part edits and saved revisit, shared-color/literal sources, badge text modes, inner-first Escape/outside focus return; CSSOM palette/HSV, saved mixed values and auto cycle rejection, ratios, scheme, copy/save/delete and menu/viewport continuity');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped theme.js/console.js/views.js and CSS declarations; isolated DOM/API and in-memory localStorage; native layout/CSS color computation NOT tested`);

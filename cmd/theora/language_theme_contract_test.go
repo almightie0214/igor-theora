@@ -89,6 +89,24 @@ async function scenario(url,english) {
  assert.ok(palette().querySelector('[data-color]'));translated(palette(),english);
  const before=document.documentElement.style.getPropertyValue('--blocked-bg');
  palette().hidePopover();menu.hidePopover();
+ const openLink=()=>{sample.querySelector('[data-part="link"]').click();menu.querySelector('[data-role]').click();};
+ for(const kind of ['import','link']) {
+  openLink();palette().querySelector('[data-mode="'+kind+'"]').click();
+  const note=q('[data-pick-note]');translated(note,english);
+  assert.equal(note.hidden,false);
+  assert.equal(note.textContent,kind==='import'?(english?'Click a part to pick its color · Esc to cancel':'가져올 부분을 누르세요 · Esc 취소'):(english?'Click a part to connect · Esc to cancel':'연결할 부분을 누르세요 · Esc 취소'));
+  const primary=sample.querySelector('[data-part="primary"]');primary.dispatchEvent({type:'pointerover',bubbles:true});translated(nameTag,english);
+  primary.click();translated(menu,english);
+  assert.equal(menu.querySelector('[data-part-title]').textContent,kind==='import'?(english?'Color to pick · Primary button':'가져올 색 · 주 버튼'):(english?'Color to connect · Primary button':'연결할 색 · 주 버튼'));
+  document.computedStyle=()=>({color:'lab(50 0 0)'});
+  menu.querySelector('[data-role="--p-primary-bg"]').click();translated(palette(),english);
+  if(kind==='import')assert.equal(palette().querySelector('[data-cycle]').textContent,english?'Cannot read the color':'색을 읽을 수 없습니다');
+  else assert.equal(palette().querySelector('[data-origin]').textContent,english?'Connected · Primary button Background':'연결 · 주 버튼 배경');
+  palette().hidePopover();menu.hidePopover();
+ }
+ sample.querySelector('[data-part="primary"]').click();menu.querySelector('[data-role="--p-primary-bg"]').click();translated(palette(),english);
+ assert.equal(palette().querySelector('[data-followers]').textContent,english?'Also changes · Link Text':'같이 바뀜 · 링크 글자');
+ palette().hidePopover();menu.hidePopover();delete document.computedStyle;
 
  translated(editor,english);
  q('[data-theme-copy]').click();await flush();translated(q('#toasts'),english);
