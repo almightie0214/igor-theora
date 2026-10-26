@@ -240,6 +240,8 @@ type Finding struct {
 	Line     int    `json:"line,omitempty"`
 	Summary  string `json:"summary"`
 	Reason   string `json:"reason"`
+	Trigger  string `json:"trigger,omitempty"`
+	Fix      string `json:"fix,omitempty"`
 }
 
 type Cause struct {

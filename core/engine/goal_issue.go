@@ -156,6 +156,12 @@ func (e *Engine) issueReviews(ctx context.Context, task graph.Task, commit strin
 		fmt.Fprintf(&b, "## Task review: %s/%s\n\nAttempt %d, round %d, run %d\n\nVerdict: %s\n\n", task.GoalID, task.ID, run.Attempt, run.Round, run.ID, review.Verdict)
 		for i, f := range review.Findings {
 			fmt.Fprintf(&b, "%d. [%s] %s:%d — %s\n   %s\n", i+1, f.Severity, f.File, f.Line, f.Summary, f.Reason)
+			if f.Trigger != "" {
+				fmt.Fprintf(&b, "   Trigger: %s\n", f.Trigger)
+			}
+			if f.Fix != "" {
+				fmt.Fprintf(&b, "   Fix: %s\n", f.Fix)
+			}
 		}
 	}
 	return b.String(), nil

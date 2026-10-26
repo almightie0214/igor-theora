@@ -20,6 +20,7 @@ func TestSubmitContract(t *testing.T) {
 		{"SubmitInFixRoundRequiresAllDispositions", checkSubmitInFixRoundRequiresAllDispositions},
 		{"SubmitReviewConsistency", checkSubmitReviewConsistency},
 		{"CauseAndRule", checkCauseAndRule},
+		{"ReviewFieldSchema", checkReviewFieldSchema},
 		{"ValidateReviewRequiresPrior", checkValidateReviewRequiresPrior},
 		{"SubmitAdjacentCheckOrder", checkSubmitAdjacentCheckOrder},
 		{"AdjacentCommandScope", checkAdjacentCommandScope},
@@ -65,7 +66,9 @@ func checkCauseAndRule(t *testing.T) {
 		{"rejected without cause", "implementer", "submit", `{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"rejected","reason":"requirement contradicts claim"}]}`, ""},
 		{"blocking without rule", "reviewer", "submit_review", `{"verdict":"changes_requested","summary":"bad","prior":[],"findings":[{"severity":"blocking","file":"x.go","summary":"race","reason":"unguarded writes"}]}`, "blocking finding requires rule: the rule or principle the finding comes from"},
 		{"blocking blank rule", "reviewer", "submit_review", `{"verdict":"changes_requested","summary":"bad","prior":[],"findings":[{"severity":"blocking","file":"x.go","summary":"race","reason":"unguarded writes","rule":" \n"}]}`, "blocking finding requires rule"},
-		{"blocking with rule", "reviewer", "submit_review", `{"verdict":"changes_requested","summary":"bad","prior":[],"findings":[{"severity":"blocking","file":"x.go","summary":"race","reason":"unguarded writes","rule":"shared state is guarded in one place"}]}`, ""},
+		{"blocking without trigger", "reviewer", "submit_review", `{"verdict":"changes_requested","summary":"bad","prior":[],"findings":[{"severity":"blocking","file":"x.go","summary":"race","reason":"unguarded writes","rule":"shared state is guarded in one place"}]}`, "blocking finding requires trigger: the allowed input or situation and the steps that expose the defect"},
+		{"blocking blank trigger", "reviewer", "submit_review", `{"verdict":"changes_requested","summary":"bad","prior":[],"findings":[{"severity":"blocking","file":"x.go","summary":"race","reason":"unguarded writes","rule":"shared state is guarded in one place","trigger":" \n\t"}]}`, "blocking finding requires trigger"},
+		{"blocking with rule and fields", "reviewer", "submit_review", `{"verdict":"changes_requested","summary":"bad","prior":[],"findings":[{"severity":"blocking","file":"x.go","summary":"race","reason":"unguarded writes","rule":"shared state is guarded in one place","trigger":"two callers write concurrently","fix":"guard writes at the state owner"}]}`, ""},
 		{"minor without rule", "reviewer", "submit_review", `{"verdict":"pass","summary":"ok","prior":[],"findings":[{"severity":"minor","file":"x.go","summary":"wording","reason":"unclear"}]}`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -79,6 +82,12 @@ func checkCauseAndRule(t *testing.T) {
 				if err != nil || r.Kind != tc.tool || len(p.requests) != 1 {
 					t.Fatalf("result=%+v requests=%d err=%v", r, len(p.requests), err)
 				}
+				if tc.role == "reviewer" && r.Review.Findings[0].Severity == "blocking" {
+					f := r.Review.Findings[0]
+					if f.Trigger != "two callers write concurrently" || f.Fix != "guard writes at the state owner" {
+						t.Fatalf("review fields lost: %+v", f)
+					}
+				}
 				return
 			}
 			if err == nil || r.Kind != "" || len(p.requests) != 2 {
@@ -91,6 +100,44 @@ func checkCauseAndRule(t *testing.T) {
 			}
 		})
 	}
+}
+
+func checkReviewFieldSchema(t *testing.T) {
+	t.Parallel()
+	s, p := testSpec(t, response(call("submit_review", `{"verdict":"pass","findings":[],"summary":"ok","prior":[]}`)))
+	s.Role = "reviewer"
+	if _, err := Run(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range p.requests[0].Tools {
+		if tool.Name != "submit_review" {
+			continue
+		}
+		var schema struct {
+			Properties map[string]struct {
+				Items struct {
+					Properties           map[string]struct{ Type, Description string }
+					AdditionalProperties *bool
+					Required             []string
+				}
+			}
+		}
+		if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+			t.Fatal(err)
+		}
+		finding := schema.Properties["findings"].Items
+		for _, name := range []string{"reason", "trigger", "fix"} {
+			f := finding.Properties[name]
+			if f.Type != "string" || strings.TrimSpace(f.Description) == "" {
+				t.Errorf("%s needs a string field and description: %+v", name, f)
+			}
+		}
+		if finding.AdditionalProperties == nil || *finding.AdditionalProperties || strings.Join(finding.Required, " ") != "severity file summary reason" {
+			t.Fatalf("finding schema boundaries changed: %s", tool.Parameters)
+		}
+		return
+	}
+	t.Fatal("review schema missing")
 }
 
 func checkSubmitReviewConsistency(t *testing.T) {

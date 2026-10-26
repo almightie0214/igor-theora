@@ -102,10 +102,10 @@ func checkGoalReviewMissed(t *testing.T, last string) {
 	ids := map[string]int64{first: earlyReview, other: lateReview}
 	findings := []agent.Finding{
 		{Severity: "minor", File: "shared.txt", Summary: "Minor", Reason: "Advice"},
-		{Severity: "blocking", File: "shared.txt", Summary: "Shared", Reason: "Defect", Rule: "DESIGN §14"},
-		{Severity: "blocking", File: "t1.txt", Summary: "First", Reason: "Defect", Rule: "DESIGN §14"},
-		{Severity: "blocking", File: "t2.txt", Summary: "Second", Reason: "Defect", Rule: "DESIGN §14"},
-		{Severity: "blocking", File: "outside.txt", Summary: "Outside", Reason: "Defect", Rule: "DESIGN §14"},
+		{Severity: "blocking", File: "shared.txt", Summary: "Shared", Reason: "Defect", Trigger: "Run the shared behavior", Rule: "DESIGN §14"},
+		{Severity: "blocking", File: "t1.txt", Summary: "First", Reason: "Defect", Trigger: "Run the first behavior", Rule: "DESIGN §14"},
+		{Severity: "blocking", File: "t2.txt", Summary: "Second", Reason: "Defect", Trigger: "Run the second behavior", Rule: "DESIGN §14"},
+		{Severity: "blocking", File: "outside.txt", Summary: "Outside", Reason: "Defect", Trigger: "Run the outside behavior", Rule: "DESIGN §14"},
 	}
 	verdict := "changes_requested"
 	want := []goalReviewMiss{{Finding: 2, Task: other, ReviewRun: ids[other]}, {Finding: 3, Task: "t1", ReviewRun: ids["t1"]}, {Finding: 4, Task: "t2", ReviewRun: ids["t2"]}}
@@ -363,7 +363,7 @@ func setGoalFindings(f *fixture) {
 func goalFileFindings(files ...string) codex.Response {
 	findings := make([]agent.Finding, 0, len(files))
 	for _, file := range files {
-		findings = append(findings, agent.Finding{Severity: "blocking", File: file, Summary: "Check behavior", Reason: "Needs evidence", Rule: "DESIGN §14 requires evidence"})
+		findings = append(findings, agent.Finding{Severity: "blocking", File: file, Summary: "Check behavior", Reason: "Needs evidence", Trigger: "Run the requested behavior without evidence", Rule: "DESIGN §14 requires evidence"})
 	}
 	return response(toolCall("submit_review", agent.Review{Verdict: "changes_requested", Findings: findings, Summary: "Requires correction", Prior: []agent.PriorFinding{}}))
 }

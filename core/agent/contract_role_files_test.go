@@ -37,7 +37,16 @@ func TestRoleFiles(t *testing.T) {
 		{"RoleSkillFilesValid", checkRoleSkillFilesValid},
 		{"CauseInstructions", checkCauseInstructions},
 		{"ReviewerCodeBudgetInstructions", func(t *testing.T) {
-			roleContractContent(t, "reviewer", toolAsset(t, "reviewer/agent.md"))
+			base := toolAsset(t, "reviewer/agent.md")
+			roleContractContent(t, "reviewer", base)
+			if !strings.Contains(base, "스키마가 설명한 칸에 나눠 쓰고 칸이 없으면 reason에 쓴다") {
+				t.Error("reviewer must follow schema fields without fixing their names in the contract")
+			}
+			for _, name := range []string{"`trigger`", "`fix`"} {
+				if strings.Contains(base, name) {
+					t.Errorf("reviewer contract must not name %s", name)
+				}
+			}
 		}},
 		{"SkillsCarryNoContractRules", checkSkillsCarryNoContractRules},
 	} {
@@ -109,7 +118,7 @@ func roleFileTexts() map[string][]string {
 			"the same as the fixed criterion in the reviewer contract's \"Prior findings and dispositions\" section",
 		},
 		"reviewer": {
-			"Write the review summary and each finding's summary and reason in the language named in `# Language` (Korean when there is none); keep code identifiers, paths, commands and quoted source text unchanged.",
+			"Write the review summary and each finding's text fields in the language named in `# Language` (Korean when there is none); keep code identifiers, paths, commands and quoted source text unchanged.",
 			"=It is blocking if a Task changes behavior without updating the corresponding DESIGN section in that same Task",
 			"=or adds dates, history or `docs/design/<goal>.md` links to DESIGN.",
 			"=Read the packet's `# Code size budget` and flag excessive growth.",
