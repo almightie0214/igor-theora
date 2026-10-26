@@ -56,7 +56,7 @@ function projectKey(node,key,extra={}) {
  if(!event.stopped)F.dispatch('keydown',event);
  return event;
 }
-const chip=m=>{assert.equal($('design-model').textContent,m.model);assert.equal($('design-effort').value,m.effort);assert.equal($('design-fast').getAttribute('aria-pressed'),String(m.service_tier==='priority'));};
+const chip=m=>{assert.equal($('design-model').textContent.split(' · ')[0],m.model);assert.equal($('design-effort').value,m.effort);assert.equal($('design-fast').getAttribute('aria-pressed'),String(m.service_tier==='priority'));};
 F.snapshot.providers=[{id:'codex',name:'Codex',connected:true}];
 apiOverrides.set('/api/settings',config(picks.S));
 apiOverrides.set('/api/design',{chats:['A','B'].map(project=>({id:1,title:'same id',project,project_name:project==='A'?'Alpha':'Beta'}))});

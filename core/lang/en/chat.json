@@ -19,6 +19,7 @@
   "빠른 모드": "Fast mode",
   "추론": "Reasoning",
   "추론 강도": "Reasoning effort",
+  "모델 {0} · 추론 {1}": "Model {0} · Reasoning {1}",
   "수정 닫기": "Close edit",
   "파일 첨부": "Attach file",
   "메시지 (32 KiB)": "Message (32 KiB)",

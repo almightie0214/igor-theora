@@ -129,11 +129,15 @@
    if(selected.startsWith(provider+':'))names.add(selected.slice(provider.length+1));
    for(const model of [...names].sort())modelOptions.push({value:provider+':'+model,label:provider+' / '+model});
   }
-  select.value=selected;select.title=modelOptions.find(o=>o.value===selected)?.label||selected;put(select,`<span>${V.esc(currentModel().model||'')}</span>`);
+  const m=currentModel(),strength=m.effort||'',name=m.model||'',target=m.provider+'/'+name;
+  select.value=selected;select.title=modelOptions.find(o=>o.value===selected)?.label||selected;
+  put(select,`<span>${V.esc(name+(strength?' · '+strength:''))}</span>`);
+  select.setAttribute('aria-label',strength?t('모델 {0} · 추론 {1}',target,strength):t('모델')+' '+target);
   const tools=$('design-model-tools'),button=tools?.designFold;
   if(button)foldFace(button,foldName(tools),button.getAttribute('aria-expanded')==='true');
+  paintEffort();
   if(!$('design-model-menu').hidden)paintModelList();
-  paintEffort();paintContext();
+  paintContext();
  }
  function paintEffort() {
   const select=$('design-effort');if(!select)return;
