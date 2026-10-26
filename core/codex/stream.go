@@ -49,6 +49,14 @@ func Frames(r io.Reader, fn func(event, data string) (terminal bool, err error))
 }
 
 func applyEvent(result *Response, name, data string) (bool, error) {
+	var reported struct {
+		Response struct {
+			Model string `json:"model"`
+		} `json:"response"`
+	}
+	if json.Unmarshal([]byte(data), &reported) == nil {
+		result.recordServed(reported.Response.Model)
+	}
 	name = eventName(name, data)
 	switch name {
 	case "response.output_item.done", "response.completed", "response.failed", "response.incomplete":

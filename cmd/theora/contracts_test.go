@@ -362,6 +362,8 @@ func TestConsoleInbox(t *testing.T) {
 func TestConsoleLog(t *testing.T) {
 	testHome(t)
 	t.Run("ConsoleLogSummaries", caseConsoleLogSummaries)
+	t.Run("ServedSummary", caseConsoleServedSummary)
+	t.Run("ServedProjection", caseConsoleServedProjection)
 	t.Run("ConsoleLogEventDetail", caseConsoleLogEventDetail)
 	t.Run("ConsoleLogFoldsMergedGate", caseConsoleLogFoldsMergedGate)
 	t.Run("RefreshProjection", caseConsoleRefreshProjection)
