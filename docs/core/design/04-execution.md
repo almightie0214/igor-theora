@@ -82,7 +82,7 @@ submit은 lane 합류와 구조·예산 검증, 허용 경로 확인을 거친 �
 
 `submit_cause.prior`가 모두 resolved면 submit을 받는다. 미해결이 있으면 `cause check notice: round <n>`과 번호별 reason, 원인을 고쳐 같은 번호로 재제출하거나 근거와 함께 rejected로 바꾸라는 비종료 안내를 돌려준다 (§7.8). 안내 뒤 같은 round의 submit은 판정을 다시 열지 않는다. 안내가 아직 없으면 이 attempt·round의 implement run들을 부모로 둔 succeeded review 자식을 먼저 찾고 그 저장 결과로 수용 또는 안내하므로, 판정 저장과 안내 저장 사이의 중단도 미해결 판정을 없애지 않는다. 다음 독립 리뷰에는 원래 findings 전부와 최종 수용된 dispositions를 그대로 준다.
 
-판정 context는 submit 호출을 처리하는 부모 loop context에서 만든다. 부모 취소·시간 한도·사용자 정지이면 자식을 interrupted로 닫고 submit을 받지 않으며 부모가 자기 취소·한도 경로로 끝난다. 부모 context 종료 없이 provider 실패·no_submit·자식 한도·internal_error 등으로 판정을 얻지 못하면 실패를 기록해 행을 닫고 WARN 뒤 submit은 받는다. provider 인증 정지·backoff 효과는 없애지 않는다. 자식은 Task run 순서·교훈 기록에 끼지 않고 사용량만 부모 Implement에 귀속된다 (§5).
+판정 context는 submit 호출을 처리하는 부모 loop context에서 만든다. 부모 취소·시간 한도·사용자 정지이면 자식을 interrupted로 닫고 submit을 받지 않으며 부모가 자기 취소·한도 경로로 끝난다. 부모 context 종료 없이 provider 실패·no_submit·자식 한도·internal_error 등으로 판정을 얻지 못하면 실패를 기록해 행을 닫고 WARN 뒤 submit은 받는다. provider 인증 정지·backoff 효과는 없애지 않는다. 자식은 Task run 순서·교훈 기록에 끼지 않고 사용량만 부모 실행의 Review에 귀속된다 (§5).
 
 run 밖의 캐시 유지는 Task별 worker 하나가 맡는다. 캐시 원본은 현재 attempt의 implement run들 중 가장 최근의 비-checkpoint·비-Refresh 본 요청과 그 응답이다. 모델 호출 없이 끝난 implement(받은 commit 채택 등)은 원본이나 비용 누계를 바꾸지 않는다. 응답의 `CacheTTL`이 비어 있지 않을 때만 유지한다. TTL이 있는 캐시만 그 시간에 만료되고 provider 송신 한 곳이 TTL을 정하므로 provider별 켜짐 설정을 다시 판단하지 않는다(§8.2). TTL이 없어도 다음 implement에 넘길 캐시 상태는 읽는다.
 
@@ -114,7 +114,11 @@ commit 직후 main head가 base와 다르면 먼저 `capture_sync{from,to,candid
 
 #### 4.3-5 review
 
-reviewer는 읽기 전용 tool로 `base_commit..candidate_commit`을 보고 `submit_review`로 끝낸다. `changes_requested`면 같은 implementer 대화에 findings를 붙여 fix round로 간다. implementer는 각 finding을 고치거나 근거와 함께 거절하고 `submit.dispositions`에 모든 번호를 정확히 한 번씩 보고한다. 다음 review는 새 대화로 이전 findings·dispositions를 받아 해결 여부부터 본다. 보통 round 상한이면 `review_rejected`다. pass면 merge로 간다. 비교 Task는 merge run 없이 candidate를 `refs/theora-compare/<goal>/<task>`에 먼저 기록한 뒤 `ReviewPassed`로 done 처리한다. ref 쓰기 실패는 완료를 막으며, 완료 뒤 Task worktree·브랜치가 정리되어도 ref는 지우지 않는다. 같은 Task의 새 attempt는 ref를 새 통과 candidate로 덮어쓴다. 심판 사슬은 메타에 저장하되 arm의 리뷰 통과와 완료 판정에는 쓰지 않는다.
+reviewer는 읽기 전용 tool로 `base_commit..candidate_commit`을 보고 `submit_review`로 끝낸다. `changes_requested`면 같은 implementer 대화에 findings를 붙여 fix round로 간다. implementer는 각 finding을 고치거나 근거와 함께 거절하고 `submit.dispositions`에 모든 번호를 정확히 한 번씩 보고한다. 다음 review는 새 대화로 이전 findings·dispositions를 받아 해결 여부부터 본다. 보통 round 상한이면 `review_rejected`다. pass면 merge로 간다. 비교 Task는 merge run 없이 candidate를 `refs/theora-compare/<goal>/<task>`에 먼저 기록한 뒤 `ReviewPassed`로 done 처리한다. ref 쓰기 실패는 완료를 막으며, 완료 뒤 Task worktree·브랜치가 정리되어도 ref는 지우지 않는다. 같은 Task의 새 attempt는 ref를 새 통과 candidate로 덮어쓴다. 심판 사슬은 arm의 리뷰 통과와 완료 판정에는 쓰지 않는다.
+
+메타에 grader가 있는 done 비교 Task는 별도 측정 run `grade`로 판정한다. 현재 attempt에 성공한 grade가 없고 interrupted가 아닌 실패가 2개 미만이면 대기한다. ancillary 허용·provider 시작 조건에서 한 번에 하나를 Task 슬롯 밖 background job으로 실행한다. 보존 ref가 Task의 merged_commit과 일치할 때만 `.theora/worktrees/grade`에 그 candidate를 detached로 펼치며, ref가 없거나 다르면 실패로 기록하고 다시 대기하지 않는다. 다른 실행 실패는 최대 두 번 시도하고 interrupted는 실패 횟수에 넣지 않는다.
+
+심판은 메타 grader 모델·fallback과 실행 설정의 reviewer 계약을 쓴다. arm 계약·without 없이 round 1 리뷰와 같은 Task·base..candidate·검사 근거·구현 주장을 주되 이전 findings·dispositions·원인 판정은 주지 않는다. `submit_review` 결과의 pass와 changes_requested 모두 성공한 측정이며 결과에 Git numstat의 추가+삭제 줄 합 `lines`를 기록한다(이진 파일은 줄 수 없음). grade의 실패·취소·재시작은 arm의 상태·attempt·결과·비용·시간을 바꾸지 않는다. 심판 비용은 일반 usage·model_usage에는 들고 arm 장부에는 별도 Grade로 기록하며 Jev judge_usage·retro 지표·현재 Task stage·issue 알림에서는 제외한다. 인증 거부는 착륙 확인과 같은 일시정지를 하되 실제 grader 모델 사슬을 따른다.
 
 구현 위치: `core/engine/stages.go`, `round_stages.go`, `attempt.go`·`compare.go`. agent의 종료·dispositions 계약은 §7을 참고한다.
 
@@ -220,12 +224,12 @@ run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejec
 1. 호스트가 전달한 공유 설정과 판본 읽기. 같은 판본은 엔진별로 재적용하지 않는다.
 2. `e.mu` 아래 최초 reset, designer 중단·Task 중단 처리, 완료 수집. 엔진이 정지 중이면 새 worker를 시작하지 않고 여기서 끝낸다.
 3. 회고 카드 동기화 시작, 실행 제어 읽기 뒤 Task 캐시 유지 worker를 저장 상태로 맞추고(§4.3-2), 로컬 main 전진, 설계 발행, 재빌드·교체 판정, curator 확인을 한다. 같은 Tick에서 시작한 빌드도 curate 시작을 미루며 빌드·교체 대기 중에는 curate 알림만 남긴다. 교체가 결정되면 curator를 확인하지 않고 재시작 reset의 알림으로 남은 쌍을 다시 본다. 교체 대기 중이면 designer만 시작하고 admission을 하지 않는다.
-4. ready 계산, Goal review 처리·시작. `canStart`가 참이면 brief → designer → (ancillary 허용 시) retro → check → wiki → Maestro를 확인하고 빈 슬롯만큼 attempt를 시작한다.
+4. ready 계산, Goal review 처리·시작. `canStart`가 참이면 brief → designer → (ancillary 허용 시) retro → check → grade → wiki → Maestro를 확인하고 빈 슬롯만큼 attempt를 시작한다.
 5. 승인된 명령을 확인한다. 정상 Tick 종료 시 다음 회고 시각을 예약한다.
 
-백그라운드 슬롯은 brief·cardSync·retro·check·wiki·maestro·approved·goalReview·curator와 설계 대화별 designer다. Task 슬롯을 쓰지 않으며 역할별 시작 정책은 §12·§20을 따른다. brief는 한 번에 하나, 가장 오래된 미완료 요청부터이며 예약 Goal `theora-briefer`의 stage `brief`, attempt 0을 쓴다. Maestro는 한 번에 하나, stage `maestro`, 대상 Task의 현재 attempt와 그 Task의 n번째 Maestro round를 쓴다.
+백그라운드 슬롯은 brief·cardSync·retro·check·grade·wiki·maestro·approved·goalReview·curator와 설계 대화별 designer다. 고정 칸은 `backgroundSlots` 한 목록에서 완료 수거·종료 취소와 합류·교체 대기 조회에 공급하며, curator를 교체에서 기다리지 않는 정책은 별도로 유지한다. Task 슬롯을 쓰지 않으며 역할별 시작 정책은 §12·§20을 따른다. brief는 한 번에 하나, 가장 오래된 미완료 요청부터이며 예약 Goal `theora-briefer`의 stage `brief`, attempt 0을 쓴다. Maestro는 한 번에 하나, stage `maestro`, 대상 Task의 현재 attempt와 그 Task의 n번째 Maestro round를 쓴다.
 
-Tick이 `e.mu` 아래 슬롯 생성·수집을 소유한다. `startBackground`는 메타·슬롯을 공개한 뒤 worker를 시작하고 worker는 완료 값을 보내고 wake할 뿐이다. 완료 수집은 attempt → brief → cardSync → retro → check → wiki → maestro → approved → goalReview → curator → 대화별 designer 순이며 첫 오류에서 멈춘다. 완료 값은 한 번 소비한다. poll이 있는 Goal review는 Task 마무리 확인 실패 시 결과를 되돌려 소유권을 유지한다. `waitBackground`는 받은 완료 값을 채널에 돌려놓아 마지막 수집에 남긴다. 대기 상한 30초 초과 오류는 `read job shutdown exceeded 30s`다.
+Tick이 `e.mu` 아래 슬롯 생성·수집을 소유한다. `startBackground`는 메타·슬롯을 공개한 뒤 worker를 시작하고 worker는 완료 값을 보내고 wake할 뿐이다. 완료 수집은 attempt → brief → cardSync → retro → check → grade → wiki → maestro → approved → goalReview → curator → 대화별 designer 순이며 첫 오류에서 멈춘다. 완료 값은 한 번 소비한다. poll이 있는 Goal review는 Task 마무리 확인 실패 시 결과를 되돌려 소유권을 유지한다. `waitBackground`는 받은 완료 값을 채널에 돌려놓아 마지막 수집에 남긴다. 대기 상한 30초 초과 오류는 `read job shutdown exceeded 30s`다.
 
 승인된 명령은 admission 뒤 승인됐고 결과 없는 요청의 첫 항목 하나를 시작한다. Task 슬롯·실행 선택·mode·provider 상태와 무관하되 교체 대기나 엔진 정지 중에는 시작하지 않는다. 실행 직전 요청의 유효성을 다시 검사한다. 정지·교체 대기의 읽기 작업에 포함되며, 결과 저장 전에 엔진이 끊기면 다시 실행될 수 있다. 승인·출력·보안 계약은 §12·§13을 참고한다.
 
@@ -247,7 +251,7 @@ reset은 슬롯 밖 열린 run을 정리하고 running Task의 열린 run 전부
 
 #### 같은 attempt의 복원
 
-별도 attempt checkpoint를 저장하지 않는다. 현재 attempt의 runs·events·worktree를 읽고 Maestro run은 attempt stage 순서에서 제외한다. base·candidate·round·submit·gate 출력·findings·dispositions·질문·답을 복원한다. `continue`, `synced`, `head_sync`도 적용하며 `after_abort`의 base·candidate는 같은 run의 continue보다 우선한다. merge의 continuation은 그 안의 gate 기록을 검사한 뒤 적용한다.
+별도 attempt checkpoint를 저장하지 않는다. 현재 attempt의 runs·events·worktree를 읽고 Maestro run은 attempt stage 순서에서 제외한다. done 비교 Task의 grade는 attempt 재진입 대상이 아니다. reset은 열린 grade를 interrupted로 닫고 전용 worktree를 정리하며, 성공 기록이 없으면 별도 대기열에서 다시 시작한다. base·candidate·round·submit·gate 출력·findings·dispositions·질문·답을 복원한다. `continue`, `synced`, `head_sync`도 적용하며 `after_abort`의 base·candidate는 같은 run의 continue보다 우선한다. merge의 continuation은 그 안의 gate 기록을 검사한 뒤 적용한다.
 
 예약 Task의 lane·원인 판정 자식 run은 부모 Task의 복원 순서에 들어가지 않는다. 판정 중 중단된 열린 자식은 초기화에서 interrupted로 닫고 부모 implement를 잇는다. 결과 없는 submit 호출은 대화에서 빠지므로 재제출하면 succeeded 판정이 없는 경우 다시 판정한다. succeeded 저장 뒤 안내 저장 전에 중단됐다면 새 판정 없이 저장 결과를 사용한다 (§4.3-2).
 

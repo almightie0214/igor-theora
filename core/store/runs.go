@@ -184,6 +184,9 @@ func (s *Store) Runs(ctx context.Context, ref graph.TaskRef, attempt *int) ([]Ru
 	}
 	start, onlyInterrupted := 0, true
 	for i, run := range runs {
+		if run.Stage == "grade" {
+			continue
+		}
 		if run.Stage == "prepare" && !onlyInterrupted {
 			start, onlyInterrupted = i, true
 		}
