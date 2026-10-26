@@ -283,7 +283,6 @@ func TestConsoleChat(t *testing.T) {
 	t.Run("ConsoleAssistantAPI", caseConsoleAssistantAPI)
 	t.Run("ConsoleDesignForward", caseConsoleDesignForward)
 	t.Run("ChatActions", caseConsoleChatActions)
-	t.Run("choice scope serialization", checkConsoleChatChoiceScope)
 	t.Run("Telegram scope serialization", checkConsoleChatTelegramScope)
 	t.Run("label warning", checkConsoleChatLabelError)
 	t.Run("shared default labels", checkConsoleChatSharedDefaults)

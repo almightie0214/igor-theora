@@ -85,22 +85,21 @@ func checkChatPacket(t *testing.T) {
 func checkChatNewChatPacket(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	origin, err := f.db.AcceptDesignTurn(f.ctx, 0, store.DesignTurnInput{
-		Text: "original task", RequestID: "handover:origin", AcceptsChoices: true,
+		Text: "original task", RequestID: "origin", AcceptsChoices: true,
 		Model: `{"provider":"codex","model":"designer","context_tokens":166667}`,
 	}, f.clock.Now())
 	designOK(t, err)
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
 	designOK(t, err)
-	designOK(t, f.db.AppendEvent(f.ctx, run, agent.Note, `{"assistant_taint":"handover"}`, f.clock.Now()))
-	card := []byte(`{"questions":[{"title":"어디서 할까요","recommended":"new-chat","options":[{"id":"new-chat","label":"새 대화로"},{"id":"stay","label":"여기서"}]}]}`)
+	card := []byte(`{"questions":[{"title":"어디서 할까요","recommended":"new-chat","options":[{"id":"new-chat","label":"새 대화로"},{"id":"stay","label":"여기서"}]},{"title":"나머지는 어떻게 할까요","recommended":"continue","options":[{"id":"continue","label":"계속 진행"},{"id":"wait","label":"기다리기"}]}]}`)
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, origin.ID, run, "PLAN-BODY", store.DesignTurnMeta{Decision: card}, f.clock.Now()))
 	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "{}", store.Usage{}, f.clock.Now()))
-	answer, err := f.db.AnswerDesignChoice(f.ctx, origin.ChatID, origin.ID, []store.DesignAnswer{{OptionID: "new-chat", Text: "continue with the plan"}}, store.DesignTurnInput{RequestID: "handover:choice", Model: origin.Model}, f.clock.Now())
+	answer, err := f.db.AnswerDesignChoice(f.ctx, origin.ChatID, origin.ID, []store.DesignAnswer{{OptionID: "new-chat", Text: "separate this topic"}, {OptionID: "continue", Text: "keep the other work here"}}, store.DesignTurnInput{RequestID: "choice", Model: origin.Model}, f.clock.Now())
 	designOK(t, err)
 	pending, err := f.db.PendingDesignTurn(f.ctx)
 	designOK(t, err)
-	if pending == nil || pending.ChatID == origin.ChatID {
-		t.Fatal("new chat input missing", pending)
+	if pending == nil || pending.ChatID != origin.ChatID || pending.ID != answer.ID {
+		t.Fatal("original chat answer is not pending", pending)
 	}
 	requests := make(chan codex.Request, 1)
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -108,28 +107,24 @@ func checkChatNewChatPacket(t *testing.T) {
 		return response(toolCall("reply", map[string]any{"text": "continued plan"})), nil
 	})
 	f.tick()
+	if f.e.designers[origin.ChatID] == nil {
+		t.Fatal("original chat run did not start", f.log.String())
+	}
 	finishDesigner(t, f)
 	row := readDesignTurn(t, f, *pending)
 	if row.Answer != "continued plan" || row.Error != "" || row.RunID == 0 || row.RunID == run {
-		t.Fatal("new chat did not run independently", row, f.log.String())
+		t.Fatal("original chat answer did not run", row, f.log.String())
 	}
 	req := awaitSignal(t, f.waitCtx, requests)
-	_, conversation, ok := strings.Cut(req.Items[0].Text, "# Conversation\n")
+	_, message, ok := strings.Cut(req.Items[0].Text, "\n## Message\n")
 	if !ok {
-		t.Fatal("Conversation missing", req.Items)
+		t.Fatal("Message missing", req.Items)
 	}
-	conversation, _, ok = strings.Cut(conversation, "\n# Draft\n")
-	if !ok {
-		t.Fatal("Conversation boundary missing", req.Items)
-	}
-	requireText(t, conversation, "사용자: original task", "비서: PLAN-BODY")
-	requireText(t, req.Items[0].Text, "## Message\n"+answer.Text)
-	events, err := f.db.Events(f.ctx, row.RunID)
+	requireText(t, message, "어디서 할까요: 새 대화로 — separate this topic\n나머지는 어떻게 할까요: 계속 진행 — keep the other work here")
+	chats, err := f.db.DesignChats(f.ctx)
 	designOK(t, err)
-	for _, event := range events {
-		if event.Kind == agent.Note && strings.Contains(event.Payload, `"assistant_taint"`) {
-			t.Fatal("new chat inherited taint", event)
-		}
+	if len(chats) != 1 || chats[0].ID != origin.ChatID {
+		t.Fatal("choice answer created another chat", chats)
 	}
 }
 
