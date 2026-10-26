@@ -339,6 +339,7 @@ func TestAssistantTurn(t *testing.T) {
 		{"AssistantTurnContinues", caseAssistantTurnContinues},
 		{"AssistantTurnReview", caseAssistantTurnReview},
 		{"ForwardChat", caseAssistantForwardChat},
+		{"NewChat", caseAssistantNewChat},
 		{"AssistantExposedRuns", func(t *testing.T) {
 			f, _ := newAssistantFixture(t)
 			for i, payload := range []string{`{"assistant_blocked":{}}`, `{"assistant_taint":"continued"}`, `{"assistant_exposed":{"source":"read_file","call_id":"read"}}`, `{"assistant_blocked":"text","assistant_taint":{},"assistant_exposed":"text"}`, `{}`} {
