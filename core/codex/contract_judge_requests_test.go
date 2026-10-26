@@ -204,7 +204,7 @@ func checkJudgeBatchRequests(t *testing.T) {
 		}
 		data, err := json.Marshal(answers)
 		close(a.written)
-		return data, JudgeUsage{Requests: 1, InputTokens: a.id + 1}, err
+		return data, JudgeUsage{Requests: 1, InputTokens: a.id + 1, OutputTokens: 2 * (a.id + 1)}, err
 	}}
 	qs := make([]JudgeQuestion, 200)
 	for i := range qs {
@@ -225,7 +225,7 @@ func checkJudgeBatchRequests(t *testing.T) {
 		writeBatch(t, ctx, first[i])
 	}
 	r := takeBatchResult(t, ctx, done)
-	if r.err != nil || r.usage != (JudgeUsage{Requests: 5, InputTokens: 15}) || len(r.answers) != 200 {
+	if r.err != nil || r.usage != (JudgeUsage{Requests: 5, InputTokens: 15, OutputTokens: 30}) || len(r.answers) != 200 {
 		t.Fatalf("batch result: %+v", r)
 	}
 	for i := range qs {
@@ -250,7 +250,7 @@ func checkJudgeBatchAnswers(t *testing.T) {
 		{"failed", ``, errors.New("provider failed"), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			spent := JudgeUsage{Requests: 1, InputTokens: 17}
+			spent := JudgeUsage{Requests: 1, InputTokens: 17, OutputTokens: 13}
 			j := Judge{Batch: func(context.Context, any, map[string]JudgeImage, []JudgeQuestion) ([]byte, JudgeUsage, error) {
 				return []byte(tc.data), spent, tc.err
 			}}
@@ -359,7 +359,7 @@ func checkJudgeImageRequest(t *testing.T) {
 		if q, ok := body.Questions["clipped"]; !ok || len(body.Questions) != 1 || q.Type != "noul" || q.Criteria["true"] != "yes" {
 			t.Errorf("questions: %+v", body.Questions)
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"answers": map[string]any{"clipped": map[string]float64{"noul": .25}}, "usage": map[string]int{"input_tokens": 5}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"answers": map[string]any{"clipped": map[string]float64{"noul": .25}}, "usage": map[string]int{"input_tokens": 5, "output_tokens": 7}})
 	}))
 	defer server.Close()
 	images := map[string]JudgeImage{
@@ -368,7 +368,7 @@ func checkJudgeImageRequest(t *testing.T) {
 	}
 	qs := []JudgeQuestion{{"clipped", "is it clipped?", "yes", "no"}}
 	answers, usage, err := (Judge{URL: server.URL, HTTP: server.Client()}).NoulsImages(context.Background(), map[string]string{"screen": "shot"}, images, qs)
-	if err != nil || answers["clipped"] != .25 || usage != (JudgeUsage{Requests: 1, InputTokens: 5}) {
+	if err != nil || answers["clipped"] != .25 || usage != (JudgeUsage{Requests: 1, InputTokens: 5, OutputTokens: 7}) {
 		t.Fatalf("answers=%v usage=%+v err=%v", answers, usage, err)
 	}
 }

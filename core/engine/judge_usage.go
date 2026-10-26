@@ -39,7 +39,7 @@ func (e *Engine) judgeCall(ctx context.Context, purpose, goal, task string, runI
 // Records the row even on failure; a 401 stops judging for the key the request reports, else the admitted key.
 func (e *Engine) judgeRecord(ctx context.Context, settings *config.Judge, purpose, goal, task string, runID int64, key string, usage codex.JudgeUsage, err error) {
 	row := store.JudgeUsage{At: e.deps.Clock.Now(), Purpose: purpose, GoalID: goal, TaskID: task, RunID: runID,
-		Requests: int64(usage.Requests), InputTokens: int64(usage.InputTokens)}
+		Requests: int64(usage.Requests), InputTokens: int64(usage.InputTokens), OutputTokens: int64(usage.OutputTokens)}
 	if settings != nil {
 		row.Model = settings.ModelID()
 	}

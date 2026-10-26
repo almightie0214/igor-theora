@@ -28,8 +28,9 @@ type JudgeQuestion struct {
 }
 
 type JudgeUsage struct {
-	Requests    int `json:"requests"`
-	InputTokens int `json:"input_tokens"`
+	Requests     int `json:"requests"`
+	InputTokens  int `json:"input_tokens"`
+	OutputTokens int `json:"output_tokens"`
 }
 
 // Callers stop judging only on 401, and the text holds no key.
@@ -105,6 +106,7 @@ batches:
 			defer mu.Unlock()
 			usage.Requests += spent.Requests
 			usage.InputTokens += spent.InputTokens
+			usage.OutputTokens += spent.OutputTokens
 			if err != nil {
 				if firstErr == nil {
 					firstErr = err
@@ -186,7 +188,8 @@ func (j Judge) systemBatch(ctx context.Context, state any, images map[string]Jud
 			Noul *float64 `json:"noul"`
 		} `json:"answers"`
 		Usage struct {
-			InputTokens int `json:"input_tokens"`
+			InputTokens  int `json:"input_tokens"`
+			OutputTokens int `json:"output_tokens"`
 		} `json:"usage"`
 	}
 	if json.Unmarshal(data, &response) != nil {
@@ -196,7 +199,7 @@ func (j Judge) systemBatch(ctx context.Context, state any, images map[string]Jud
 	for id, answer := range response.Answers {
 		values[id] = answer.Noul
 	}
-	return values, JudgeUsage{Requests: 1, InputTokens: response.Usage.InputTokens}, data, nil
+	return values, JudgeUsage{Requests: 1, InputTokens: response.Usage.InputTokens, OutputTokens: response.Usage.OutputTokens}, data, nil
 }
 
 func (j Judge) post(ctx context.Context, body []byte, images bool) ([]byte, error) {

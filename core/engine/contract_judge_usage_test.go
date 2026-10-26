@@ -294,6 +294,72 @@ func assistantModeJudge(mode string) Judge {
 	}
 }
 
+func caseJudgeOutputUsage(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"success", "error", "cancelled"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			ctx, cancel := context.WithCancel(f.ctx)
+			defer cancel()
+			var wantErr error
+			if mode == "error" {
+				wantErr = errors.New("judge request failed")
+			} else if mode == "cancelled" {
+				wantErr = context.Canceled
+			}
+			j := codex.Judge{Batch: func(context.Context, any, map[string]codex.JudgeImage, []codex.JudgeQuestion) ([]byte, codex.JudgeUsage, error) {
+				if mode == "cancelled" {
+					cancel()
+				}
+				return []byte(`{"answer":0.8}`), codex.JudgeUsage{Requests: 1, InputTokens: 70, OutputTokens: 23}, wantErr
+			}}
+			f.deps.Judge = &judgeChoice{Judge: j, settings: config.Judge{Provider: "codex", Model: "chat"}}
+			f.e = New(f.deps)
+			err := f.e.judgeCall(ctx, "memory", "g1", "t1", 0, func(ctx context.Context, judge Judge, _ *config.Judge) (codex.JudgeUsage, error) {
+				_, usage, err := judge.Nouls(ctx, "request", []codex.JudgeQuestion{{ID: "answer"}})
+				return usage, err
+			})
+			if !errors.Is(err, wantErr) {
+				t.Fatalf("judge result=%v want %v", err, wantErr)
+			}
+			checkJudgeOutputUsage(t, f, wantErr)
+		})
+	}
+}
+
+func checkJudgeOutputUsage(t *testing.T, f *fixture, wantErr error) {
+	want := store.JudgeTotal{Requests: 1, InputTokens: 70, OutputTokens: 23}
+	totals, err := f.db.JudgeTotals(f.ctx, f.clock.Now())
+	if err != nil || totals != (store.JudgeTotals{Today: want, Month: want, All: want}) {
+		t.Fatalf("judge totals=%+v want %+v: %v", totals, want, err)
+	}
+	for _, goal := range []string{"", "g1"} {
+		rows, err := f.db.JudgeUsageBy(f.ctx, goal)
+		id := "g1"
+		if goal != "" {
+			id = "t1"
+		}
+		if err != nil || len(rows) != 1 || rows[id] != want {
+			t.Fatalf("judge usage by %q=%+v want %+v: %v", goal, rows, want, err)
+		}
+	}
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var output int
+	var text, model string
+	wantText := ""
+	if wantErr != nil {
+		wantText = wantErr.Error()
+	}
+	if err := db.QueryRowContext(f.ctx, `SELECT output_tokens,error,model FROM judge_usage`).Scan(&output, &text, &model); err != nil || output != 23 || text != wantText || model != "codex:chat" {
+		t.Fatalf("judge row output=%d error=%q model=%q: %v", output, text, model, err)
+	}
+}
+
 func caseJudgeMonthlyCap(t *testing.T) {
 	t.Parallel()
 	f, j := relevantFixture(t)

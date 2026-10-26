@@ -159,6 +159,7 @@ func (j judgeSnapshot) NoulsImages(ctx context.Context, state any, images map[st
 		answers, more, err = c.NoulsImages(ctx, state, images, qs)
 		usage.Requests += more.Requests
 		usage.InputTokens += more.InputTokens
+		usage.OutputTokens += more.OutputTokens
 	}
 	var keyed interface{ KeyRevision() string }
 	if err != nil && !errors.As(err, &keyed) {
@@ -194,7 +195,7 @@ func (j liveJudge) chatBatch(settings *config.Judge) func(context.Context, any, 
 		}
 		ctx = context.WithValue(ctx, judgeRequestKey{}, true)
 		result, err := j.provider.Complete(ctx, codex.Request{Provider: settings.Provider, Model: settings.Model, Instructions: judgeInstructions, Items: []codex.Item{item}, OutputSchema: schema})
-		usage := codex.JudgeUsage{Requests: 1, InputTokens: result.Usage.Input}
+		usage := codex.JudgeUsage{Requests: 1, InputTokens: result.Usage.Input, OutputTokens: result.Usage.Output}
 		if err != nil {
 			return nil, usage, err
 		}

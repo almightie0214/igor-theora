@@ -74,7 +74,7 @@ func checkJudgeFallback(t *testing.T, cfg config.Config) {
 		case "jev-401":
 			w.WriteHeader(401)
 		case "jev-latest":
-			_, _ = w.Write([]byte(`{"answers":{"q":{"noul":0.5}},"usage":{"input_tokens":7}}`))
+			_, _ = w.Write([]byte(`{"answers":{"q":{"noul":0.5}},"usage":{"input_tokens":7,"output_tokens":4}}`))
 		default:
 			w.WriteHeader(400)
 		}
@@ -97,7 +97,7 @@ func checkJudgeFallback(t *testing.T, cfg config.Config) {
 			judge.http = judgeTestHTTP(srv.URL)
 			writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"test-key"}`)
 			answers, usage, err := judge.NoulsImages(context.Background(), call.state, call.images, qs)
-			if (err == nil) != c.ok || strings.Join(models, ",") != strings.Join(c.want, ",") || usage.Requests != len(c.want) || assets != (call.images != nil) || (c.ok && (answers["q"] != 0.5 || usage.InputTokens != 7)) {
+			if (err == nil) != c.ok || strings.Join(models, ",") != strings.Join(c.want, ",") || usage.Requests != len(c.want) || assets != (call.images != nil) || (c.ok && (answers["q"] != 0.5 || usage.InputTokens != 7 || usage.OutputTokens != 4)) {
 				t.Fatalf("%s state=%v: models=%v assets=%v usage=%+v err=%v", c.model, call.state, models, assets, usage, err)
 			}
 		}
@@ -175,7 +175,7 @@ func caseChatJudge(t *testing.T) {
 		if !strings.Contains(body.Input[0].Text, "judge-state") || !strings.Contains(body.Input[0].Text, "a question") {
 			t.Error("missing judge input", body.Input)
 		}
-		fmt.Fprint(w, "event: response.output_item.done\ndata: {\"item\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"{\\\"q\\\":0.8,\\\"other\\\":0.2}\"}]}}\n\nevent: response.completed\ndata: {\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":17}}}\n\n")
+		fmt.Fprint(w, "event: response.output_item.done\ndata: {\"item\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"{\\\"q\\\":0.8,\\\"other\\\":0.2}\"}]}}\n\nevent: response.completed\ndata: {\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":17,\"output_tokens\":9}}}\n\n")
 	}))
 	defer srv.Close()
 	p := newAccountProvider(t, "codex", srv.URL)
@@ -183,7 +183,7 @@ func caseChatJudge(t *testing.T) {
 	j := liveJudge{dir: p.dir, settings: &config.Judge{Provider: "codex", Model: "cheap-model"}, provider: p}
 	qs := []codex.JudgeQuestion{{ID: "q", Instructions: "a question"}, {ID: "other"}}
 	answers, usage, err := j.Nouls(context.Background(), "judge-state", qs)
-	if err != nil || answers["q"] != .8 || usage.InputTokens != 17 || usage.Requests != 1 || calls != 1 {
+	if err != nil || answers["q"] != .8 || usage != (codex.JudgeUsage{Requests: 1, InputTokens: 17, OutputTokens: 9}) || calls != 1 {
 		t.Fatal(answers, usage, calls, err)
 	}
 	frozen, _ := j.Snapshot()
@@ -371,11 +371,11 @@ func caseJudgeSourceCosts(t *testing.T) {
 	designOK(t, err)
 	writeTestFile(t, settingsPath(), `{"judge":{"provider":"codex","model":"cheap"}}`)
 	for _, model := range []string{"local:text", "codex:cheap"} {
-		designOK(t, s.AddJudgeUsage(ctx, store.JudgeUsage{At: time.Now(), Purpose: "lessons", GoalID: "prices", TaskID: "work", Model: model, Requests: 1, InputTokens: 1000000}))
+		designOK(t, s.AddJudgeUsage(ctx, store.JudgeUsage{At: time.Now(), Purpose: "lessons", GoalID: "prices", TaskID: "work", Model: model, Requests: 1, InputTokens: 1000000, OutputTokens: 9}))
 	}
 	settings := &config.Judge{Provider: "typesafe", Model: "text", URL: "http://localhost:9", MonthlyUSDCap: .001}
 	view, err := judgeView(ctx, s, settings, project, time.Now())
-	if err != nil || view["all"].(consoleRow)["cost"] != "" || view["cap"] != "" || view["name"] != "로컬 서버 text" {
+	if err != nil || !reflect.DeepEqual(view["all"], consoleRow{"requests": int64(2), "input": int64(2000000), "output": int64(18), "cost": ""}) || view["cap"] != "" || view["name"] != "로컬 서버 text" {
 		t.Fatal(view, err)
 	}
 	var out bytes.Buffer
