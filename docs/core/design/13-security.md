@@ -20,7 +20,7 @@ Theora는 사용자의 작업 tree를 임의 수정하지 않는다. 예외는 c
 
 - provider의 `<provider>-auth.json`·번호 auth 파일과 API 키 필드·갱신은 [§8.1](08-providers.md)을 따른다.
 - Telegram 봇 토큰은 telegram.json과 메모리에만 두고 provider 토큰과 같은 비노출 규칙을 쓴다. 알림 설정 응답에도 토큰은 없다([§19](19-notify.md)).
-- TypeSafe 키는 typesafe-auth.json의 api_key다. 판정 호출마다 다시 읽고 theora.json·DB·로그에는 넣지 않는다. 키는 1–1,024바이트의 공백 없는 출력 가능한 ASCII만 받아 `GET https://api.typesafe.ai/v1/models`(Bearer, 10초, redirect 금지)로 확인한다. 연결 실패·비200이면 저장하지 않고 상태 코드만 안내하며 200이면 저장한다. judge.url을 지정해도 이 키의 확인은 TypeSafe에 한다. 판정 요청에는 url이 없는 Jev 방식에서만 TypeSafe 키를 보내며 로컬 서버 url과 채팅 provider에는 보내지 않는다. 설정 응답은 키 유무·enabled·콘솔 링크만 준다. 삭제는 파일이 없어도 성공이며 다음 판정부터 반영한다.
+- TypeSafe 키는 typesafe-auth.json의 api_key다. 판정 호출마다 다시 읽고 theora.json·DB·로그에는 넣지 않는다. 키는 1–1,024바이트의 공백 없는 출력 가능한 ASCII만 받아 `GET https://api.typesafe.ai/v1/models`(Bearer, 10초, redirect 금지)로 확인한다. 연결 실패·비200이면 저장하지 않고 상태 코드만 안내하며 200이면 저장한다. judge.url을 지정해도 이 키의 확인은 TypeSafe에 한다. 판정 요청에는 url이 없는 Jev 방식에서만 TypeSafe 키를 보내며 로컬 서버 url과 채팅 provider에는 보내지 않는다. 설정 응답의 judge는 키 유무·enabled·mode·provider·model·로컬 서버 url·ready·unused(판정을 쓰지 않는 기능 id)·TypeSafe 콘솔 링크(console_url)를 준다. 키·토큰 원문은 어느 방식에서도 싣지 않는다. 삭제는 파일이 없어도 성공이며 다음 판정부터 반영한다.
 - MCP 서버 토큰·환경 값은 mcp.json 자격 파일에 둔다. 화면은 token 유무·환경 키 이름을 보이고 원문을 돌려주지 않는다.
 
 provider 오류 본문은 구조화 비밀 필드(access/refresh/id token·api_key·x-api-key 등), 문자열 패턴(같은 필드·Bearer·sk-ant-…), 알려진 자격 값으로 scrub한다. 요청을 보낼 때의 secrets와 다시 읽은 현재 자격 secrets를 함께 써서 갱신 도중 옛 키로 보낸 요청의 오류도 가린다. broken stream의 reader 오류도 이 경로로 가린 뒤 로그에 넣는다. 원문을 가리는 것은 비밀을 자유 서술 자료에 넣어도 된다는 보증이 아니다.

@@ -24,6 +24,8 @@ func TestConfigParsing(t *testing.T) {
 		{"ParseGate", checkParseGate},
 		{"UnknownKeys", checkConfigUnknownKeys},
 		{"JudgeSettings", checkJudgeConfig},
+		{"SaveJudge", checkJudgeSave},
+		{"SaveJudgeRejected", checkJudgeSaveRejected},
 		{"CacheDefault", checkConfigCacheDefault},
 		{"CacheChatMinutes", checkConfigCacheChatMinutes},
 		{"SharedSettings", checkConfigSharedSettings},
@@ -79,6 +81,76 @@ func checkJudgeConfig(t *testing.T) {
 				t.Fatalf("cap=%v want=%v", tc.j.Capped(1000000), wantCap)
 			}
 		})
+	}
+}
+
+func checkJudgeSave(t *testing.T) {
+	for _, initial := range []string{`{}`, `{"judge":{"provider":"typesafe","model":"jev-preview","usd_per_million_input":0.12300,"monthly_usd_cap":4.50},"cache":{"chat_minutes":12}}`} {
+		path := filepath.Join(t.TempDir(), "theora.json")
+		writeSettingsFile(t, path, initial)
+		revision := rolesRevision([]byte(initial))
+		for _, next := range []Judge{
+			{Provider: "typesafe", Model: "laya", URL: "http://localhost:8080/v1/systemone"},
+			{Provider: "codex", Model: "luna"},
+			{Provider: "typesafe", Model: "jev-preview"},
+		} {
+			before := rawFields(t, assistantData(t, path))
+			var err error
+			revision, err = SaveJudge(path, next, revision)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data := assistantData(t, path)
+			cfg, err := Parse(path, data)
+			if err != nil || cfg.Judge == nil {
+				t.Fatalf("saved judge=%+v err=%v", cfg.Judge, err)
+			}
+			if got := []string{cfg.Judge.Provider, cfg.Judge.Model, cfg.Judge.URL, revision}; !reflect.DeepEqual(got, []string{next.Provider, next.Model, next.URL, rolesRevision(data)}) {
+				t.Fatalf("saved selection=%v", got)
+			}
+			after := rawFields(t, data)
+			priorJudge := map[string]json.RawMessage{}
+			if before["judge"] != nil {
+				priorJudge = rawFields(t, before["judge"])
+			}
+			gotJudge := rawFields(t, after["judge"])
+			for _, key := range []string{"usd_per_million_input", "monthly_usd_cap"} {
+				if string(gotJudge[key]) != string(priorJudge[key]) {
+					t.Fatalf("judge.%s changed: %s", key, data)
+				}
+			}
+			if next.URL == "" && gotJudge["url"] != nil {
+				t.Fatalf("empty url retained: %s", data)
+			}
+			delete(before, "judge")
+			delete(after, "judge")
+			if !reflect.DeepEqual(before, after) {
+				t.Fatalf("other settings changed: %s", data)
+			}
+		}
+	}
+}
+
+func checkJudgeSaveRejected(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theora.json")
+	original := `{"judge":{"provider":"typesafe","model":"jev-preview"}}`
+	writeSettingsFile(t, path, original)
+	valid := Judge{Provider: "codex", Model: "luna"}
+	if _, err := SaveJudge(path, valid, "stale"); err != ErrConfigChanged {
+		t.Fatalf("revision error: %v", err)
+	}
+	for _, invalid := range []Judge{
+		{Provider: "unknown", Model: "luna"},
+		{Provider: "codex", Model: " "},
+		{Provider: "codex", Model: "luna", URL: "http://localhost"},
+		{Provider: "typesafe", Model: "laya", URL: "file:///judge"},
+	} {
+		if _, err := SaveJudge(path, invalid, rolesRevision([]byte(original))); err == nil {
+			t.Fatalf("accepted %+v", invalid)
+		}
+	}
+	if string(assistantData(t, path)) != original {
+		t.Fatal("rejected save changed configuration")
 	}
 }
 

@@ -1,4 +1,4 @@
-Object.assign(state,{settingsTab:'',settingsLinkPick:false,settingsDrawnNode:null,settingsDrawn:[],cacheSerial:0});
+Object.assign(state,{settingsTab:'',settingsLinkPick:false,settingsDrawnNode:null,settingsDrawn:[],cacheSerial:0,judgeModelsRequest:null});
 function applySettingsDrafts(data) {
  for(const [kind,mark] of state.saveMarks)if(!state.saveDrafts.has(kind)&&['invalid','error'].includes(mark.phase))state.saveMarks.delete(kind);
  for(const [kind,payload] of state.saveDrafts){
@@ -7,6 +7,7 @@ function applySettingsDrafts(data) {
   if(kind==='limits')data.limits={max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent};
   if(kind==='cache')data.cache={chat_minutes:payload.chat_minutes};
   if(kind==='judge')data.judge={...data.judge,enabled:payload.enabled};
+  if(kind==='judge-settings')Object.assign(data.judge,payload);
   if(kind.startsWith('credits:')){
    if(data.accounts.some(a=>a.key===payload.account))data.credits={...data.credits,[payload.account]:payload.allow};
    else{state.saveDrafts.delete(kind);state.saveMarks.delete(kind);}
@@ -36,7 +37,7 @@ document.addEventListener('keydown',event=>{
 });
 // A reply that replaced an explicit-save form would resurrect a removed folder or a typed name, so it is withheld while the live form differs (§18.9).
 // The compaction range also keeps its live node until change hands the edit to the auto-save draft.
-const settingsFormField='#compaction-percent,#assistant-name,#assistant-threshold,#assistant-folders [data-assistant-folder],#assistant-folder-new,#assistant-rule-kind,#assistant-rule-outside,#assistant-rule-action,#assistant-rule-target,#assistant-rule-tool,#mcp-name,#mcp-command,#mcp-url,#mcp-token,#telegram-token,#judge-key-input';
+const settingsFormField='#compaction-percent,#assistant-name,#assistant-threshold,#assistant-folders [data-assistant-folder],#assistant-folder-new,#assistant-rule-kind,#assistant-rule-outside,#assistant-rule-action,#assistant-rule-target,#assistant-rule-tool,#mcp-name,#mcp-command,#mcp-url,#mcp-token,#telegram-token,#judge-key-input,#judge-mode,#judge-url,#judge-model,#judge-chat-model';
 // The rule server's options arrive after the form is drawn, so only the person's own fields are read.
 function settingsFormValues(root) {
  const out=[];
@@ -64,7 +65,8 @@ function paintSettings(data,force=false) {
  closeModelPanel(false);
  const layout=V.settings({...data,roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,modelsOpen:state.modelsOpen,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheReport:state.cacheReport},tab);
  if(!force && settingsFormDirty(tab)){accountQuotas();paintSettingsNav();return;}
- $('content').innerHTML=layout;
+ keepFocus($('content'),()=>{$('content').innerHTML=layout;});
+ if($('judge-settings'))$('judge-settings').dataset.revision=data.revision;
  rememberSettingsForm(tab);
  paintSettingsNav();
  if(tab==='theme'){const theme=currentTheme(savedTheme),body=document.querySelector('.settings-body');body.innerHTML=Th.settingsTheme(theme);themePaint=Th.bind(body,theme,selectTheme,(message,kind='success')=>toast(message,kind));return;}
@@ -76,6 +78,7 @@ function paintSettings(data,force=false) {
  syncRoleCards();paintSaveMarks();
  tableSizing.layout();
  loadSettingsModels();
+ loadJudgeModels();
  loadCache();
  loadMCP();
 }
@@ -106,6 +109,45 @@ async function loadCache() {
   });
  }
 }
+async function loadJudgeModels() {
+ if(route!=='/settings/accounts'||$('judge-mode')?.value!=='chat')return;
+ const select=$('judge-chat-model'), current=select.value||select.dataset.current;
+ const fill=()=>{if(select.isConnected){select.innerHTML=V.judgeModels(state.models,state.settings.accounts,current);select.value=current;}};
+ if(state.models){fill();return;}
+ $('judge-model-note').textContent=t('목록 받는 중…');
+ try {
+  state.judgeModelsRequest??=get('/api/settings/models');
+  state.models=await state.judgeModelsRequest;state.modelsRequested=true;state.settings.models=state.models;
+  fill();
+  if(select.isConnected)$('judge-model-note').textContent=t('연결된 계정의 모델만 고를 수 있습니다.');
+ }catch(error){if(!error.cancelled&&select.isConnected)$('judge-model-note').textContent=error.message;}
+ finally{state.judgeModelsRequest=null;}
+}
+function judgeModeFields() {
+ const mode=$('judge-mode').value;
+ for(const node of document.querySelectorAll('[data-judge-mode]'))node.hidden=node.dataset.judgeMode!==mode;
+ loadJudgeModels();
+}
+function rememberJudgeForm() {
+ const form=$('judge-settings'),body=state.settingsDrawnNode;
+ if(!form||body!==form.closest('.settings-body'))return;
+ const values=settingsFormValues(body);
+ [...body.querySelectorAll(settingsFormField)].forEach((node,i)=>{if(form.contains(node))state.settingsDrawn[i]=values[i];});
+}
+onAction('judge-settings-cancel', async ()=>{
+ const form=$('judge-settings'),before=JSON.stringify(settingsFormValues(form));
+ const data=await get('/api/settings'),j=data.judge;
+ if($('judge-settings')!==form||JSON.stringify(settingsFormValues(form))!==before)return;
+ state.saveDrafts.delete('judge-settings');state.saveQueue.delete('judge-settings');state.saveMarks.delete('judge-settings');state.settings.judge=j;
+ $('judge-mode').value=j.mode;$('judge-url').value=j.url;$('judge-model').value=j.mode==='local'?j.model:'';
+ const select=$('judge-chat-model');select.dataset.current=j.mode==='chat'?j.provider+':'+j.model:'';
+ select.innerHTML=V.judgeModels(state.models,state.settings.accounts,select.dataset.current);select.value=select.dataset.current;
+ form.dataset.revision=data.revision;
+ $('judge-state').innerHTML=V.judgeState(j);judgeModeFields();paintSaveMarks();$('judge-mode').focus({preventScroll:true});
+ rememberJudgeForm();
+});
+onAction('judge-settings-save', ()=>{autosave('judge-settings');rememberJudgeForm();});
+document.addEventListener('change',event=>{if(event.target.id==='judge-mode')judgeModeFields();});
 onAction('settings-retry', async button=>{autosave(button.dataset.kind);clearTimeout(state.saveTimer);state.saveTimer=null;await flushSettings();});
 for(const [name, accepted] of [['settings-confirm-ok',true],['settings-confirm-cancel',false]])
  onAction(name, ()=>$('settings-confirm')?.close(accepted?'ok':''));
