@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,6 +36,7 @@ type appLaunchOptions struct {
 	launch   func(string, []string, string, string, ...bool) (int, func() error, error)
 	wait     func(context.Context, time.Duration) error
 	browser  func() (string, error)
+	profile  func(string) (string, error)
 	window   func(string, []string) error
 }
 
@@ -53,7 +55,7 @@ func appLaunchSettings() appLaunchOptions {
 		},
 		install: installApp,
 		do:      client.Do, launch: startConsoleCommand, wait: sleepContext,
-		browser: findBrowserExecutable, window: startAppWindow,
+		browser: findBrowserExecutable, profile: appBrowserProfile, window: startAppWindow,
 	}
 }
 
@@ -122,7 +124,7 @@ func runAppLaunch(ctx context.Context, cwd string, opts appLaunchOptions) error 
 	if err := startAppEngine(ctx, opts); err != nil {
 		return err
 	}
-	return appWindow(opts.browser, opts.window)
+	return appWindow(opts.browser, opts.profile, opts.window)
 }
 
 func appProject(ctx context.Context, cwd string, opts appLaunchOptions) (string, error) {
@@ -252,12 +254,77 @@ func startAppEngine(ctx context.Context, opts appLaunchOptions) error {
 	return nil
 }
 
-func appWindow(find func() (string, error), start func(string, []string) error) error {
+func consoleAppID() string {
+	first := sha256.Sum256([]byte(appAddress + "/"))
+	second := sha256.Sum256(first[:])
+	var id [32]byte
+	for i, b := range second[:16] {
+		id[2*i], id[2*i+1] = 'a'+(b>>4), 'a'+(b&15)
+	}
+	return string(id[:])
+}
+
+func installedAppProfile(dataRoot, browser string) (string, error) {
+	var data string
+	switch strings.ToLower(filepath.Base(browser)) {
+	case "msedge.exe":
+		data = filepath.Join(dataRoot, "Microsoft", "Edge", "User Data")
+	case "chrome.exe":
+		data = filepath.Join(dataRoot, "Google", "Chrome", "User Data")
+	default:
+		return "", nil
+	}
+	var state struct {
+		Profile struct {
+			LastUsed string `json:"last_used"`
+		} `json:"profile"`
+	}
+	body, err := os.ReadFile(filepath.Join(data, "Local State"))
+	if err == nil {
+		err = json.Unmarshal(body, &state)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("read installed app: %w", err)
+	}
+	profile := state.Profile.LastUsed
+	if profile == "" {
+		profile = "Default"
+	}
+	info, err := os.Stat(filepath.Join(data, profile, "Web Applications", "Manifest Resources", consoleAppID()))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read installed app: %w", err)
+	}
+	if !info.IsDir() {
+		return "", nil
+	}
+	return profile, nil
+}
+
+func appBrowserProfile(browser string) (string, error) {
+	dataRoot, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("read installed app: %w", err)
+	}
+	return installedAppProfile(dataRoot, browser)
+}
+
+func appWindow(find func() (string, error), profile func(string) (string, error), start func(string, []string) error) error {
 	binary, err := find()
 	if err != nil {
 		return err
 	}
-	return start(binary, []string{"--app=" + appAddress + "/"})
+	current, err := profile(binary)
+	if err != nil {
+		return err
+	}
+	args := []string{"--app=" + appAddress + "/"}
+	if current != "" {
+		args = []string{"--profile-directory=" + current, "--app-id=" + consoleAppID()}
+	}
+	return start(binary, args)
 }
 
 // Unlike a login window, the app belongs to the user, not the launcher's job.
