@@ -1,0 +1,8 @@
+{
+  "judge.unused.lessons": "교훈 선택 — 점수 없이 자주 나온 유형 순으로 넣습니다.",
+  "judge.unused.relevant_files": "관련 파일 선택 — 후보가 20개를 넘으면 현재 지적 파일 우선, 경로순으로 최대 5개를 넣습니다.",
+  "judge.unused.memory": "메모리 선택 — 색인만 넣고 주제 본문은 넣지 않습니다.",
+  "judge.unused.assistant_review": "비서 행동 검토 — review 규칙의 행동은 사용자 승인을 요청합니다.",
+  "judge.unused.assistant_detect": "비서 주입 탐지 — 패턴 검사만 합니다.",
+  "judge.unused.uicheck": "화면 판정 검사 — uicheck는 SKIPPED로 건너뜁니다."
+}
