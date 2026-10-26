@@ -423,6 +423,56 @@ func caseConsoleDesignAllProjects(t *testing.T) {
 	t.Run("source stream", func(t *testing.T) { checkDesignSourceStream(t, a, b, sa, sb, id) })
 }
 
+func caseConsoleDesignListPreview(t *testing.T) {
+	testHome(t)
+	a, sa := executionTestProject(t)
+	b, sb := executionTestProject(t)
+	home := filepath.Join(a, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
+	ctx, at := contractContext(t), time.Now()
+	for _, s := range []*store.Store{sa, sb} {
+		_, err := s.AddDesignChat(ctx, "sandbox", nil, at)
+		designOK(t, err)
+		for _, answer := range []string{"# 제목\n\n본문", "\n```go\n> 1. **여러   단어**\n", strings.Repeat("가", 81), "error"} {
+			_, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "질문"}, at)
+			designOK(t, err)
+			run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
+			designOK(t, err)
+			if answer == "error" {
+				designOK(t, s.FailDesignTurn(ctx, turn, run, "실패 문구", store.DesignTurnMeta{}))
+			} else {
+				designOK(t, s.AnswerDesignTurn(ctx, turn, run, answer, store.DesignTurnMeta{}, at))
+			}
+		}
+		chat, _, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "첫 글\n둘째 줄"}, at)
+		designOK(t, err)
+		queued, err := s.AcceptDesignTurn(ctx, chat, store.DesignTurnInput{Text: "취소 글", Mode: "queue", RequestID: "queued"}, at)
+		designOK(t, err)
+		_, err = s.CancelDesignQueue(ctx, chat, queued.ID, queued.EditVersion, at)
+		designOK(t, err)
+	}
+	rows := designRead(t, designFresh(a, sa), "/api/design")["chats"].([]any)
+	want := map[int]struct {
+		text string
+		mine bool
+	}{
+		1: {"", false}, 2: {"제목", false}, 3: {"여러 단어", false},
+		4: {strings.Repeat("가", 80) + "…", false}, 5: {"실패 문구", false}, 6: {"첫 글", true},
+	}
+	if len(rows) != len(want)*2 {
+		t.Fatal(rows)
+	}
+	for _, raw := range rows {
+		row := raw.(map[string]any)
+		w, ok := want[int(row["id"].(float64))]
+		if !ok || row["preview"] != w.text || row["preview_mine"] != w.mine {
+			t.Fatalf("preview row=%v want=%+v", row, w)
+		}
+	}
+}
+
 func checkDesignSourceStream(t *testing.T, a, b string, sa, sb *store.Store, source string) {
 	ctx, at := contractContext(t), time.Now()
 	for _, s := range []*store.Store{sa, sb} {

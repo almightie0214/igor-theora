@@ -179,6 +179,7 @@ func consoleDesignList(ctx context.Context, s *store.Store, project string) cons
 		source.Error = ""
 		for _, chat := range chats {
 			row := designChatRow(chat)
+			row["preview"], row["preview_mine"] = designListPreview(chat.Preview), chat.PreviewMine
 			row["project"], row["project_name"] = source.ID, source.Name
 			rows = append(rows, row)
 		}
@@ -187,6 +188,28 @@ func consoleDesignList(ctx context.Context, s *store.Store, project string) cons
 		return rows[i]["updated_at"].(time.Time).After(rows[j]["updated_at"].(time.Time))
 	})
 	return consoleRow{"chats": rows, "projects": sources.Sources, "partial": partial, "registry_error": sources.Error}
+}
+
+func designListPreview(text string) string {
+	prefix := regexp.MustCompile(`^(?:(?:#{1,6}|>+|[-+*]|[0-9]+[.)])\s+)+`)
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			continue
+		}
+		line = prefix.ReplaceAllString(line, "")
+		line = strings.NewReplacer("*", "", "_", "", "`", "").Replace(line)
+		line = strings.Join(strings.Fields(line), " ")
+		if line == "" {
+			continue
+		}
+		runes := []rune(line)
+		if len(runes) > 80 {
+			return string(runes[:80]) + "…"
+		}
+		return line
+	}
+	return ""
 }
 
 func consoleSourceChats(ctx context.Context, s *store.Store, sources consoleProjects, source consoleProjectSource) (chats []store.DesignChat, err error) {
