@@ -67,6 +67,7 @@ func caseSharedPairsCopy(t *testing.T) {
 			t.Fatal("reset changed shared bodies")
 		}
 	}
+	t.Run("SharedPairsDisabled", caseSharedPairsDisabled)
 }
 
 func caseSharedPairsMerge(t *testing.T) {

@@ -390,7 +390,6 @@ func TestCuratorDigest(t *testing.T) {
 		{"SharedPairsCopy", caseSharedPairsCopy},
 		{"SharedPairsMerge", caseSharedPairsMerge},
 		{"SharedPairsStartRace", caseSharedPairsStartRace},
-		{"SharedPairsDisabled", caseSharedPairsDisabled},
 		{"SharedPairsFailures", caseSharedPairsFailures},
 	})
 }
