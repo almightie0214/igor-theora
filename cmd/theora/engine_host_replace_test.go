@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -538,21 +539,23 @@ func hostDeadlineTimer(t *testing.T) {
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	for _, tc := range []struct {
-		name    string
-		pending bool
-		elapsed time.Duration
-		want    bool
+		name             string
+		pending, checked bool
+		elapsed          time.Duration
+		timer, due       bool
 	}{
-		{"no pending", false, 0, false},
-		{"future", true, time.Minute, true},
-		{"deadline", true, 3 * time.Minute, false},
-		{"past deadline", true, 4 * time.Minute, false},
+		{"no pending", false, false, 0, false, false},
+		{"future", true, false, time.Minute, true, false},
+		{"deadline before check", true, false, 3 * time.Minute, false, true},
+		{"deadline checked", true, true, 3 * time.Minute, false, false},
+		{"past deadline checked", true, true, 4 * time.Minute, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h.replace.pending = tc.pending
+			h.replace.pending, h.replace.forcedChecked = tc.pending, tc.checked
 			h.clock = chatWriteClock{at: at.Add(tc.elapsed)}
-			if got := h.switchDeadline(timer) != nil; got != tc.want {
-				t.Fatal("incorrect deadline timer", got, tc.want)
+			deadline, due := h.switchDeadline(timer)
+			if (deadline != nil) != tc.timer || due != tc.due {
+				t.Fatal("incorrect deadline wait", deadline != nil, due, tc.timer, tc.due)
 			}
 			timer.Stop()
 		})
@@ -614,11 +617,157 @@ func hostDeadlineLoop(t *testing.T) {
 	h.signal()
 	close(clock.proceed)
 	awaitSignal(t, writer.checks)
+	select {
+	case <-h.notice:
+		t.Fatal("forced recheck did not wait for the signal")
+	default:
+	}
 	rows = model.logs.records(t)
 	hostLogIndex(t, rows, first, map[string]any{"msg": "switch check", "forced": true, "ready": false, "projects": []any{entry.Path}, "verdicts": []any{"unsafe"}})
 }
 
+type hostDeadlineClock struct {
+	chatWriteClock
+	mu sync.Mutex
+	at time.Time
+}
+
+func (c *hostDeadlineClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.at
+}
+
+func (c *hostDeadlineClock) set(at time.Time) {
+	c.mu.Lock()
+	c.at = at
+	c.mu.Unlock()
+}
+
+type hostDeadlineGit struct {
+	hostSourceGit
+	mu               sync.Mutex
+	armed            bool
+	entered, release chan struct{}
+}
+
+func (g *hostDeadlineGit) RefHead(ctx context.Context, ref string) (string, error) {
+	g.mu.Lock()
+	armed := g.armed
+	g.armed = false
+	g.mu.Unlock()
+	if armed {
+		close(g.entered)
+		select {
+		case <-g.release:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	return g.hostSourceGit.RefHead(ctx, ref)
+}
+
+func hostDeadlineDuringCheck(t *testing.T) {
+	h, model, entry := hostShutdownFixture(t)
+	ctx, cancel := context.WithCancel(contractContext(t))
+	defer cancel()
+	designOK(t, h.loadSettings(ctx))
+	key := strings.ToLower(entry.Path)
+	h.include(ctx, key, entry)
+	p := h.projects[key]
+	g := &hostDeadlineGit{hostSourceGit: p.deps.Git.(hostSourceGit), entered: make(chan struct{}), release: make(chan struct{})}
+	p.deps.Git = g
+	ticked, proceed := make(chan struct{}, 1), make(chan struct{})
+	afterTick := p.deps.AfterTick
+	p.deps.AfterTick = func() {
+		select {
+		case ticked <- struct{}{}:
+		default:
+		}
+		<-proceed
+		afterTick()
+	}
+	p.engine = engine.New(p.deps)
+	h.replace.setSource(key)
+	h.candidateChecked = true
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	clock := &hostDeadlineClock{at: start.Add(2 * time.Minute)}
+	normalStarted := make(chan struct{}, 1)
+	h.clock = clock
+	h.replace.now = func() time.Time {
+		select {
+		case normalStarted <- struct{}{}:
+		default:
+		}
+		return clock.Now()
+	}
+	writer := &hostCheckWriter{logs: model.logs, armed: make(chan struct{}, 1), checks: make(chan struct{}, 1)}
+	h.replace.logger = slog.New(slog.NewJSONHandler(writer, nil))
+	done, joined := make(chan error, 1), make(chan struct{})
+	go func() { defer close(joined); done <- h.Run(ctx) }()
+	defer func() {
+		cancel()
+		model.stop()
+		select {
+		case <-proceed:
+		default:
+			close(proceed)
+		}
+		select {
+		case <-g.release:
+		default:
+			close(g.release)
+		}
+		awaitSignal(t, joined)
+	}()
+	hostCall(t, model.calls)
+	awaitSignal(t, ticked)
+	p.engine.LockSwitch()
+	locked := true
+	defer func() {
+		if locked {
+			p.engine.UnlockSwitch()
+		}
+	}()
+	h.replace.mu.Lock()
+	h.replace.pending, h.replace.head, h.replace.since = true, "next", start
+	h.replace.mu.Unlock()
+	h.signal()
+	awaitSignal(t, normalStarted)
+	g.mu.Lock()
+	g.armed = true
+	g.mu.Unlock()
+	p.engine.UnlockSwitch()
+	locked = false
+	awaitSignal(t, g.entered)
+	clock.set(start.Add(3 * time.Minute))
+	close(g.release)
+	awaitSignal(t, writer.checks)
+	rows := model.logs.records(t)
+	first := hostLogIndex(t, rows, -1, map[string]any{"msg": "switch check", "forced": false, "ready": false, "verdicts": []any{"unsafe"}})
+	select {
+	case <-model.cancelled:
+	case <-ctx.Done():
+		t.Fatal("deadline crossing did not cancel the read worker")
+	}
+	close(proceed)
+	model.stop()
+	select {
+	case err := <-done:
+		var restart *engine.ErrRestartInto
+		if !errors.As(err, &restart) {
+			t.Fatal("deadline crossed during a normal check did not switch", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("host did not finish switching")
+	}
+	rows = model.logs.records(t)
+	forced := hostLogIndex(t, rows, first, map[string]any{"msg": "switch check", "forced": true, "ready": true, "verdicts": []any{"safe"}})
+	hostLogIndex(t, rows, forced, map[string]any{"msg": "switch decided", "forced": true, "head": "next"})
+}
+
 func TestHostReplace(t *testing.T) {
+	t.Run("deadline during normal check", hostDeadlineDuringCheck)
 	t.Run("deadline timer", hostDeadlineTimer)
 	t.Run("deadline host loop waits for signal", hostDeadlineLoop)
 	t.Run("rejected candidate keeps host operating", hostRejectedOperating)
