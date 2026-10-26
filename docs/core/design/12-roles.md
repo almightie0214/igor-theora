@@ -168,9 +168,15 @@ implementer 교훈은 prepare에서 로컬 digest.md를 읽어 선택한다. 유
 
 #### Digest run
 
-implementer 쌍은 Task 병합 성공 자리에서, reviewer 쌍은 R·D를 append한 Goal review 결과 저장·Goal 동기화 자리에서 같은 버퍼 하나의 curateDue 알림과 wake를 보낸다. 알림이 있을 때만 시작 조건을 보고 mergeMu.TryLock 실패만 알림을 되넣는다. roles.curator가 설정되고 ancillary 실행이 허용되며 새 log 쌍이 이전 through보다 20개 이상이고 실행 중인 curate가 없고 새 run을 시작할 수 있어야 한다. 그 밖 불충족은 알림을 버린다. 재시작 때 알림은 비어 있고 실패한 curate의 별도 재시도·backoff는 없다. 재빌드 교체도 curate 완료를 기다리지 않으며 재빌드로 중단된 curate run은 interrupted로 닫는다.
+implementer 쌍은 Task 병합 성공 자리에서, reviewer 쌍은 R·D를 append한 Goal review 결과 저장·Goal 동기화 자리에서 같은 버퍼 하나의 curateDue 알림과 wake를 보낸다. 시작 reset은 열린 curate run을 interrupted로 닫은 뒤 알림을 한 번 넣어 중단되거나 미뤄진 batch의 남은 쌍을 다시 본다.
 
-curate는 슬롯 밖 stage curate, 대상은 마지막 쌍의 Task이며 별도 Goal·후보·review·gate는 없다. 한 run은 한 디렉터리의 batch만 다루며 implementer와 reviewer 디렉터리 각각 이전 through보다 새 쌍이 20개 이상인지 검사한다. 둘 다 due이면 마지막 curate run이 다룬 디렉터리의 다른 쪽을 먼저 고르고 첫 run은 implementer를 고른다. 자료 종류는 run note에 남겨 실패·중단과 재시작 뒤에도 교대를 유지한다. 성공 run을 닫은 뒤에만 curateDue 알림과 wake를 한 번 더 보내 남은 디렉터리를 다음 검사에서 보게 한다. 실패·중단은 재알림하지 않으며 다음 자료의 알림에서 다른 쪽이 먼저 선택되므로 실패 batch를 새 자료 없이 반복하지 않는다.
+알림이 있을 때만 시작 조건을 보며 실행 중인 curate가 있으면 알림을 그대로 둔다. roles.curator가 설정되고 ancillary 실행이 허용되며 새 run을 시작할 수 있어야 한다. 이 조건이 불충족이면 알림을 버린다. 그 뒤 재빌드 중(`building`), 엔진 교체 대기(`switching`), host Switch.Pending 중 하나라도 참이거나 mergeMu.TryLock에 실패하면 알림을 되넣어 다음 Tick에서 다시 본다. 재빌드·교체 판정이 curator 확인보다 먼저여서 병합 뒤 같은 Tick에 시작한 빌드도 이 조건을 적용한다. 교체는 curate 완료를 기다리지 않고 중단된 run은 interrupted로 닫으며 재시작 뒤 같은 batch를 처음부터 다시 실행할 수 있다. 별도 시간 기반 재시도·backoff는 없다.
+
+curate는 슬롯 밖 stage curate, 대상은 마지막 쌍의 Task이며 별도 Goal·후보·review·gate는 없다. 한 run은 한 디렉터리의 batch만 다룬다. implementer와 reviewer 각각 이전 digest through보다 새 log 쌍이 20개 이상이고, 그 자료의 최근 curate run이 failed이면서 note through가 현재 batch through와 같은 경우가 아니어야 시작 대상이다. 막힌 자료는 선택에서 빼므로 다른 자료의 batch를 미루지 않는다. 대상이 둘이면 전역 마지막 curate run의 다른 자료를 먼저 고르고 첫 run은 implementer를 고른다.
+
+run note 하나에 `{"material": <implementer|reviewer>, "through": <batch.through>}`를 남긴다. 모든 Task의 curate run을 id 내림차순으로 보면서 자료마다 처음 만나는 run을 최근 run으로 삼고 두 자료를 찾으면 멈추며, 같은 조회의 전역 마지막 자료로 교대한다. material이 없는 note는 implementer, through가 없으면 0으로 보므로 through 없는 failed run은 현재 batch를 막지 않는다.
+
+자료별 판정이므로 다른 자료의 성공·재시작·외부 알림이 사이에 있어도 같은 실패 batch를 반복하지 않고 그 자료의 새 쌍으로 through가 바뀌면 다시 대상이 된다. interrupted·succeeded·run 없음은 실패 차단 대상이 아니다. 성공 run을 닫은 뒤에만 curateDue 알림과 wake를 한 번 더 보내 남은 자료를 다음 검사에서 본다. 실패·중단 자체는 재알림하지 않아 알림 없는 Tick에는 다시 열지 않는다. 시작 대상이 없으면 알림을 버린다.
 
 packet 머리의 `Material: implementer|reviewer`로 자료를 구분하고 해당 디렉터리의 현재 digest와 log 순 새 쌍·새 through를 준다. tool은 submit_digest 하나뿐이다. snapshot 뒤 쌓인 쌍은 다음 batch로 남긴다. 분류와 문장은 curator가 만들며 이 run은 Jev를 호출하지 않는다.
 

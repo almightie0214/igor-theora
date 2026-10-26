@@ -219,7 +219,7 @@ run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejec
 
 1. 호스트가 전달한 공유 설정과 판본 읽기. 같은 판본은 엔진별로 재적용하지 않는다.
 2. `e.mu` 아래 최초 reset, designer 중단·Task 중단 처리, 완료 수집. 엔진이 정지 중이면 새 worker를 시작하지 않고 여기서 끝낸다.
-3. 회고 카드 동기화 시작, 실행 제어 읽기 뒤 Task 캐시 유지 worker를 저장 상태로 맞추고(§4.3-2), 로컬 main 전진, 설계 발행, curator, 재빌드·교체 판정을 한다. 교체 대기 중이면 designer만 시작하고 admission을 하지 않는다.
+3. 회고 카드 동기화 시작, 실행 제어 읽기 뒤 Task 캐시 유지 worker를 저장 상태로 맞추고(§4.3-2), 로컬 main 전진, 설계 발행, 재빌드·교체 판정, curator 확인을 한다. 같은 Tick에서 시작한 빌드도 curate 시작을 미루며 빌드·교체 대기 중에는 curate 알림만 남긴다. 교체가 결정되면 curator를 확인하지 않고 재시작 reset의 알림으로 남은 쌍을 다시 본다. 교체 대기 중이면 designer만 시작하고 admission을 하지 않는다.
 4. ready 계산, Goal review 처리·시작. `canStart`가 참이면 brief → designer → (ancillary 허용 시) retro → Maestro를 확인하고 빈 슬롯만큼 attempt를 시작한다.
 5. 승인된 명령을 확인한다. 정상 Tick 종료 시 다음 회고 시각을 예약한다.
 
