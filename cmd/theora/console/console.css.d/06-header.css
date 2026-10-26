@@ -1,14 +1,9 @@
 #workspace{margin-left:220px;margin-top:var(--view-top,0px);height:var(--view-height,100dvh);min-height:0;padding-left:var(--safe-left);padding-right:var(--safe-right);display:flex;flex-direction:column;overflow:hidden}
 header{position:relative;z-index:2;min-height:40px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--p-header-bg);border-bottom:1px solid var(--p-header-line);flex-wrap:nowrap;flex:none}
-html.app-window :is(header,.side-head){-webkit-app-region:drag;app-region:drag}
-html.app-window :is(header,.side-head) :is(button,a,input,select,[role],[tabindex]){-webkit-app-region:no-drag;app-region:no-drag}
+html.app-window :is(#filters,#sidebar>.side-head){-webkit-app-region:drag;app-region:drag}
+html.app-window :is(#filters,#sidebar>.side-head) :is(button,a,input,select,[role],[tabindex]){-webkit-app-region:no-drag;app-region:no-drag}
 html.app-window #filters{padding:0 0 0 12px}
 html.app-window :is(#toolbar-right,#top-right){align-self:stretch}
-#window-controls{display:flex;align-self:stretch;flex:none;gap:0}
-#window-controls[hidden]{display:none}
-#window-controls>button{width:46px;min-width:46px;min-height:40px;align-self:stretch;border-radius:0;color:var(--text)}
-#window-controls>button:hover{background:var(--p-menu-hover-bg);color:var(--text)}
-#window-controls>#window-close:hover{background:var(--p-danger-bg);color:var(--p-danger-text)}
 #title{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 #filters{min-width:0;max-width:100%}
 #toolbar-left,#toolbar-right{display:flex;align-items:center;gap:8px;flex:none;min-width:0;white-space:nowrap}
